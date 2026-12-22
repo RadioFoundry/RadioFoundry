@@ -135,6 +135,33 @@ int codeplug_sys_entry_next(int *at, uint8_t system, uint8_t cls, codeplug_sys_e
 	return best;
 }
 
+void codeplug_sys_entries_begin(codeplug_kv_cursor_t *c)
+{
+	codeplug_kv_begin(c, CODEPLUG_KEY_SYS_CHAN, (uint16_t)(CODEPLUG_KEY_SYS_CHAN + 0xFFu));
+}
+
+int codeplug_sys_entries_next(codeplug_kv_cursor_t *c, uint8_t system, codeplug_sys_entry_t *e, uint8_t *body,
+			      uint16_t cap)
+{
+	uint8_t v[CODEPLUG_SYS_ENTRY_HDR + 64u];
+	uint16_t k;
+	int len;
+	while ((len = codeplug_kv_next(c, &k, v, sizeof v)) >= 0) {
+		if (len < (int)CODEPLUG_SYS_ENTRY_HDR || v[0] != system) {
+			continue;
+		}
+		e->system = v[0];
+		e->cls = v[1];
+		e->group = v[2];
+		e->flags = v[3];
+		e->len = (uint16_t)(len - (int)CODEPLUG_SYS_ENTRY_HDR);
+		int fit = len > (int)sizeof v ? (int)sizeof v - (int)CODEPLUG_SYS_ENTRY_HDR : (int)e->len;
+		memcpy(body, &v[CODEPLUG_SYS_ENTRY_HDR], (size_t)(fit < (int)cap ? fit : (int)cap));
+		return k - CODEPLUG_KEY_SYS_CHAN;
+	}
+	return -1;
+}
+
 int codeplug_system_secret(uint8_t n, uint8_t *buf, uint16_t cap)
 {
 	return n == CODEPLUG_SYSTEM_NONE ? -1 : codeplug_kv_get((uint16_t)(CODEPLUG_KEY_SYS_KEY + n), buf, cap);
