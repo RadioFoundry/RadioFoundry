@@ -679,10 +679,24 @@ static void sensors_section(dl_text_t *t)
 
 // The board's name and its own keys, each prefixed "board." (bring-up readings a HIL test checks; docs/spec/debuglink.md
 // 3.7)
-static void board_section(dl_text_t *t)
+// The board's own keys (board_t.view_line) from line first to the one before end. Two sections share them, as one with
+// many outgrows a reply
+#define DL_BOARD_LINES	24u
+
+static void board_lines(dl_text_t *t, uint8_t first, uint8_t end)
 {
 	char line[80];
 
+	for (uint8_t i = first; board.view_line != NULL && i < end && !t->full; i++) {
+		if (!board.view_line(i, line, sizeof(line))) {
+			break;
+		}
+		dl_text(t, "board.%s\n", line);
+	}
+}
+
+static void board_section(dl_text_t *t)
+{
 	dl_text_kv_str(t, "board.name", board.name);
 	dl_text(t, "board.variant_mismatch=%u\n", board_variant_mismatch() ? 1u : 0u);
 	// The bands in Hz, so a HIL test skips a frequency the radio can't tune. In the core section until view version
@@ -704,12 +718,7 @@ static void board_section(dl_text_t *t)
 		}
 	}
 	dl_text(t, "\n");
-	for (uint8_t i = 0; board.view_line != NULL && i < 0xFFu && !t->full; i++) {
-		if (!board.view_line(i, line, sizeof(line))) {
-			break;
-		}
-		dl_text(t, "board.%s\n", line);
-	}
+	board_lines(t, 0, DL_BOARD_LINES);
 }
 
 // The voice frames captured, in order: 18 hex digits a frame, L a lost one
@@ -919,6 +928,12 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_RADIO_SET:
 		debuglink_view_radio_set(t);
+		break;
+	case DL_VIEW_NET_TCP:
+		debuglink_view_net_tcp(t);
+		break;
+	case DL_VIEW_BOARD_MORE:
+		board_lines(t, DL_BOARD_LINES, 0xFFu);
 		break;
 	case DL_VIEW_USRP:
 #if CONFIG_NET_USRP

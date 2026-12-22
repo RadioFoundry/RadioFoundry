@@ -74,7 +74,9 @@ void debuglink_start(void);
 	X(APRS_RX, 47, "aprs_rx")	/* the APRS receiver and the newest message (were in DL_VIEW_APRS until view version 8) */ \
 	X(DMR_MODEM, 48, "dmr_modem")	/* the DMR modem's health and the last over's mic content (in DL_VIEW_DMR until view version 9) */ \
 	X(P25_P2, 49, "p25_p2")	/* the P25 Phase 2 slot receiver's counters (in DL_VIEW_P25_TRUNK until view version 9) */ \
-	X(RADIO_SET, 50, "radio_set")	/* the radio settings (in DL_VIEW_FEATURES until view version 9) */
+	X(RADIO_SET, 50, "radio_set")	/* the radio settings (in DL_VIEW_FEATURES until view version 9) */ \
+	X(NET_TCP, 51, "net_tcp")	/* the TCP and network link counters (in DL_VIEW_NET until view version 9) */ \
+	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -203,6 +205,8 @@ bool debuglink_cmd_position(const uint8_t *req, uint16_t len, uint8_t *st);
 
 // The net section (debuglink_view_net.c); built without any of the radio's own services (CONFIG_NET_LOCAL) it says "net.built=0"
 void debuglink_view_net(dl_text_t *t);
+// The net_tcp section ("net_tcp.built=0" without CONFIG_NET_LOCAL)
+void debuglink_view_net_tcp(dl_text_t *t);
 // The net_svc section (debuglink_view_net.c): mDNS and TFTP; "net_svc.built=0" without either
 void debuglink_view_net_svc(dl_text_t *t);
 // The air section (debuglink_view_air.c): "airq.built=0" / "zs.built=0" without the air queue / zone sharing
