@@ -119,6 +119,9 @@ void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int
 // Icons drawn from primitives
 // Battery outline w x h with a fill proportional to pct (0..100)
 void gfx_icon_battery(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill);
+// The battery with a lightning bolt through it (charging): the bolt reaches up to 1 px past the top and bottom, a gap
+// in bg around it
+void gfx_icon_battery_charging(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill, color_t bg);
 // Signal bars: count bars of rising height in a w x h box, lit = how many are on
 void gfx_icon_bars(int x, int y, int w, int h, uint8_t count, uint8_t lit, color_t on, color_t off);
 // A filled pill with text, padded; returns its width

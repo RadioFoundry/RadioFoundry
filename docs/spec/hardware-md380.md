@@ -184,8 +184,8 @@ Our allocation, following the DM-1701 (`boards/dm1701`), since the same MCU pins
 | OTG_FS | USB (platform) | platform |
 
 FreeRTOS's `configMAX_SYSCALL_INTERRUPT_PRIORITY` is 4 (`platform/stm32f4/FreeRTOSConfig.h`; even so that a part with 3
-priority bits can hold the level, [gotchas.md](gotchas.md) 13.11), and only the voice port read uses 4: the timeslot line,
-which pends the rest of the tick at 5 ([gotchas.md](gotchas.md) 1.16). The modem ISRs at 5 notify the DMR task, and a
+priority bits can hold the level, [gotchas](gotchas/13-build.md) 13.11), and only the voice port read uses 4: the timeslot line,
+which pends the rest of the tick at 5 ([gotchas](gotchas/01-hrc6000-timing.md) 1.16). The modem ISRs at 5 notify the DMR task, and a
 masked section at the syscall level makes every configuration-port and synthesizer transaction atomic.
 
 ---
@@ -233,7 +233,7 @@ The chip description in `hrc5000.c` carries these; the HR_C6000 description in `
 | Reg 0x5F (sync / slot report) | read at every burst | absent: DMO / RMO come from the channel | (unverified) not in the manual's table |
 | Embedded LC LCSS | chip | MCU writes it in 0x50 for every voice burst: A-F = 0x08 0x19 0x2B 0x3B 0x4A 0x58 | (unverified) |
 | CRC_MCU_Control (0x40 bit 3) | present | absent: for CSBK, MBC header and data header write 10 bytes and the chip appends the CRC | on air 2026-10-20: CSBKs and data from the MD-380 decode with good CRC on a DM-32UV and an MMDVM hotspot |
-| CACH TC report | 0x52 bit 2, refreshed in received slots | 0x52 bit 2 too (the manual calls bits 3-0 reserved), but **it changes only in slots opened for receive**, and 1 means TS2 is starting | per-tick probe of a hotspot downlink, 2026-10-21: with receive open in both slots the bit alternates every tick (0x55555555 over 32 ticks); with one slot closed it stops changing. That froze the engine's lock (it closed the other slot once locked) and every repeater key-up was rejected or landed on either slot. The chip flag `tc_last_rx` keeps both slots open; the engine reads the bit only after two received slots in a row ([gotchas 1.10](gotchas.md)), so the first read after our own transmission is skipped. Unconfirmed on this chip: whether that first read is frozen or already right. Polarity from the calls: read as the slot that had ended, every call landed on the other slot |
+| CACH TC report | 0x52 bit 2, refreshed in received slots | 0x52 bit 2 too (the manual calls bits 3-0 reserved), but **it changes only in slots opened for receive**, and 1 means TS2 is starting | per-tick probe of a hotspot downlink, 2026-10-21: with receive open in both slots the bit alternates every tick (0x55555555 over 32 ticks); with one slot closed it stops changing. That froze the engine's lock (it closed the other slot once locked) and every repeater key-up was rejected or landed on either slot. The chip flag `tc_last_rx` keeps both slots open; the engine reads the bit only after two received slots in a row ([gotchas 1.10](gotchas/01-hrc6000-timing.md)), so the first read after our own transmission is skipped. Unconfirmed on this chip: whether that first read is frozen or already right. Polarity from the calls: read as the slot that had ended, every call landed on the other slot |
 | Mic gain | 0xE4 = 0x20 + gain | 0x0F = raw value (`C5000_MIC_GAIN` in `radio_md380.c`) | (unverified) |
 
 DMR set-up (`hrc5000_set_mode_dmr`) writes 0x06 before the reset-release block (0x00 = 0xFF) and FM after it (unverified);
@@ -362,11 +362,11 @@ starts the decoder (0x22 = 0x27, bits 2-0 keeping the 0x11 block's 0x07), the vo
 first read whose frames check (two of three C0 words with at most one error) locks the slot, and that slot's reads go to
 the stack as bursts A to F. The port is read first, from the timeslot line at a priority above the system line: the chip
 holds a burst there for only about 1 ms after the tick, then overwrites the burst with bytes that don't check, and a
-system interrupt takes up to 1.15 ms ([gotchas 1.16](gotchas.md)). A read that hasn't changed since the last tick, or
+system interrupt takes up to 1.15 ms ([gotchas 1.16](gotchas/01-hrc6000-timing.md)). A read that hasn't changed since the last tick, or
 has no frame that checks, is a lost burst; six in a row end the reception (0x22 = 0x17). The port is read at every tick,
 the other slot's too: a silent talker's bursts are the same bytes every time, so only a port that stopped moving is a
 lost burst. A read compared with this slot's last burst lost every burst of a silent call after the first ([gotchas
-1.11](gotchas.md)). That the port moves at the other slot's tick on a direct channel with nothing on that slot comes
+1.11](gotchas/01-hrc6000-timing.md)). That the port moves at the other slot's tick on a direct channel with nothing on that slot comes
 from the on-air table above; if the port stays, the same bytes stay lost bursts. The diagnostics line `tr c b same bad`
 counts receptions, bursts and lost reads by cause. The chip's voice class reports are ignored, and its 25 ms report
 delay doesn't count as out of step.
@@ -374,7 +374,7 @@ delay doesn't count as out of step.
 So on this chip an empty `drx` trace shows only that no read was taken. It doesn't show that the chip went quiet.
 
 A reception lost mid-call costs more than its gap (`drx` and log times of a bench run, two gaps alike;
-[gotchas 1.12](gotchas.md)):
+[gotchas 1.12](gotchas/01-hrc6000-timing.md)):
 
 | Step | Time after the last burst | What happens |
 |---|---|---|
@@ -444,7 +444,7 @@ burst.
 The chip receives the other slot as it does when idle, and its bursts go to the stack as heard while sending. On the
 SDR bench, 45 key-ups of 45 got through a repeater whose hang ended around the key-up, against 13 of 15 without it.
 
-The modem holds its timing while the over listens (0x40 MasterMode, [gotchas.md](gotchas.md) 14.6.1, issue 609).
+The modem holds its timing while the over listens (0x40 MasterMode, [gotchas](gotchas/14-sfr.md) 14.6.1, issue 609).
 Before, in passive timing, the HR_C5000 stepped its bursts by half a symbol every 3 s or so on the bench, and the burst
 at a step reached the repeater with bit errors; the SDR bench read those bursts as a carrier 100-320 Hz off. The
 retune itself was clean: lock detect about 60 us after the retune, the PA keyed 2447 us after the RF TX interrupt on
@@ -476,6 +476,12 @@ The HR_C5000's receive tap is one area, page 2 from 0x30, rewritten per burst re
 burst's 48-bit sync / EMB / RC field at 0x30-0x35, then the voice bits. A BS's dedicated RC burst lands there too,
 though it has no sync and the chip reports nothing for it: that is how the engine hears a reverse channel cease while
 sending ([dmr-modem.md](dmr-modem.md), reverse channel).
+
+The tap holds a received voice burst's field when the voice port holds its voice bits, at the same tick. The engine
+reads the tap with each voice burst: the sync names A, the EMB names B and E, and B-E's fragments give the slot's embedded
+LC, which page 2 doesn't always get ([modem-hrc6000.md](modem-hrc6000.md) 5.2). SDR bench, repeater outbound: every
+burst's EMB decoded with the channel's color code, and the LC put together each superframe was the read slot's call's
+while page 2 held the other slot's.
 
 ### 4.10 Codec and audio routing
 
@@ -524,7 +530,7 @@ a call or after our own transmit, the key beep in DMR and FM, and FM receive.
 
 ### 4.11 Air interface (`CONFIG_P25`, `CONFIG_NXDN`)
 
-`board.air` is the shared HR_C5000/HR_C6000 provider (`stm32_hrc_air`, `drivers/modem/hrc_common/hrc6000_air.c`): the
+`board.air` is the shared HR_C5000/HR_C6000 provider (`hrc_glue_air`, `drivers/modem/hrc_common/hrc6000_air.c`): the
 chip's physical layer mode, with this chip's differences from its chip description
 ([modem-hrc6000.md](modem-hrc6000.md) 10.7). The HR_C5000 manual documents the mode (0x10 LayerMode bits 4-3 = 00,
 0x82 bit 0, 36 bytes of physical layer data in page 2). Every fit carries `AIR_FIT_UNTESTED` (`air_verified` is not
@@ -547,7 +553,7 @@ on it.
   the sub-audio removed, and a 4-level mode needs the band down to 1/100 of the symbol rate. No `board.baseband`.
 - **Keying.** The session's board mode is DMR, so the PA goes up through the DMR RF switch (`md380_rf_dmr_switch`).
   The key-up points (TIM7) stop at full power while a continuous transmission runs
-  (`stm32_hrc_dmr_tx_continuous`), and the PA drops only at the switch back to receive, not at the 30 ms burst hold.
+  (`hrc_glue_dmr_tx_continuous`), and the PA drops only at the switch back to receive, not at the 30 ms burst hold.
 - **Deviation.** The provider scales the channel's 0x45 / 0x46 pair from the 1944 Hz calibration; the pair drives
   MOD1 (VCO) and MOD2 (TCXO through U603), the same two-point path as DMR.
 - **After close** the slot engine writes the channel's 0x10 again (0x6B, or 0x4F on a repeater channel).
@@ -679,7 +685,7 @@ The line is within 1 dB from -115 to -70 dBm (2.7 dB worst single reading) and f
 -67 dBm up, the same top in every session seen). Cabled, the no-signal floor reads 1197-1243 (about -121 dBm). On an
 antenna it read 1800-1900, and it wanders by about 100 counts (3 dB) over minutes with a full battery; earlier
 firmware read 690-760 and 1736 with no signal, so the DMR scan
-still counts the reading from the floor the scan measures ([gotchas](gotchas.md) 17.4). VHF radios use the same line
+still counts the reading from the floor the scan measures ([gotchas](gotchas/17-scan.md) 17.4). VHF radios use the same line
 (unverified).
 
 **BUSY** falls with a signal (larger = more noise); RadioFoundry reports noise = raw / 16. Reference dBm below is the reference radio's RSSI reading, not a measured input.
@@ -692,7 +698,7 @@ still counts the reading from the floor the scan measures ([gotchas](gotchas.md)
 On a quiet channel the reading stayed at 78 or above from 401.5 to 479 MHz (400-1000 readings per frequency, the
 reference oscillator's other harmonics 403.2, 436.8, 453.6 and 470.4 MHz among them) except at 420.000 MHz, its 25th
 harmonic, where BUSY reads 61-97 (under 64 in 0-2 % of the readings). The HR_C5000 stops decoding at
-about -101 dBm. The DMR engine reads BUSY under 64 as the channel's carrier (`stm32_hrc_dmr_board_t.carrier`;
+about -101 dBm. The DMR engine reads BUSY under 64 as the channel's carrier (`hrc_glue_dmr_board_t.carrier`;
 `radio_status_t.carrier` the same): its sync hunt waits while the channel is quiet
 ([modem-hrc6000.md](modem-hrc6000.md) 5.3).
 
@@ -787,7 +793,7 @@ interrupt, before the rule:
 The lowest level sets the point: a higher drive comes up sooner. The levels above 1 W are not measured.
 
 A TIM7 timer runs the points from the RF TX interrupt and drops the PA 30 ms after it
-([gotchas.md](gotchas.md) 3.4), and the slot engine's PA-off at the next timeslot interrupt stays as the fallback.
+([gotchas](gotchas/03-tx-rx-pa.md) 3.4), and the slot engine's PA-off at the next timeslot interrupt stays as the fallback.
 
 The radio has one synthesizer, so it can't receive while it is set up to transmit. The switch to TX (receiver off,
 the HR_C5000's transmit set, the TX VCO locked, TX_5V up) happens before the first burst, never at it: done in the RF TX
@@ -913,10 +919,10 @@ and battery readings cover 6 ms instead of 3 ms. The detector (`subaudio_rx.h`):
 
 | | CTCSS | DCS |
 |---|---|---|
-| Method | Goertzel at the tone and 3 Hz either side, over overlapping 0.2 s windows, a result every 0.1 s | slicer with peak-tracked threshold, clock recovery on the edges, 23-bit register against the Golay word |
+| Method | Goertzel at the tone and 3 Hz either side, over overlapping 0.2 s windows, a result every 0.1 s | slicer with peak-tracked threshold around the DC (the mean of the input so far, then a 0.4 s tracker), clock recovery on the edges, 23-bit register against the Golay word |
 | Opens | tone holds 30 % of the AC power, beats both guard bins by 1 dB, amplitude at least 8 counts; two results in a row | word matches with at most 2 bit errors, twice 23 bits (+-1) apart |
 | Closes | three bad results in a row (0.3 s); a 150 ms phase reversal at the end of a transmission is ridden out | no match for three words (0.5 s) |
-| Tested | all 50 standard tones, neighbors rejected, +-1 Hz sender error, noise only for 60 s | all 104 codes both polarities, wrong code and polarity rejected, +-1 % bit rate |
+| Tested | all 50 standard tones, neighbors rejected, +-1 Hz sender error, noise only for 60 s | all 104 codes both polarities, wrong code and polarity rejected, +-1 % bit rate, locked within 0.7 s after a retune's offset |
 
 `status().tone_ok` is the detector's verdict (true for a channel without an RX tone); the core debounces it and gates
 the squelch (`radio-features.md`). An inverted code is the same bits inverted on the wire; if the analog path inverts
@@ -1116,8 +1122,8 @@ clamped to the first and last point outside them. Power and tuning bytes go to t
 ### 12.1 Device and bus
 
 Winbond W25Q128FV, 16 MB, on SPI1 (PB3-PB5, AF5) with chip select PD7, mode 0, 4.5 MHz (unverified). Some
-early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). `flash_md380.c` accepts any W25Q (JEDEC type 0x40) and probes the
-size.
+early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). RadioFoundry accepts a part of any family in the
+shared table ([flash-parts.md](flash-parts.md)) and probes the size.
 
 ### 12.2 Map
 
@@ -1291,10 +1297,6 @@ configuration registers, audio routing), and [gotchas.md](gotchas.md) 2.6, 3.3, 
 
 Flash: the table in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380) and the per-feature figures in
 [feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 472,036 B of 868,352 B (848 KB), maximal 500,956 B.
-
-`CONFIG_NET_WEBCTL` follows `CONFIG_NET_HTTP_GZIP` on this radio (`boards/md380/config.mk`): web control's files,
-stored uncompressed, need more flash than the default image leaves free. With gzip off the radio serves the plain
-status page.
 
 ## 20. Facts moved from the shared specs
 

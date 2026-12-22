@@ -172,6 +172,18 @@ static uint8_t bs_space(int8_t ts)
 	return (uint8_t)(SSIM_Q - ssim.qn[(ts == 1) ? 0 : 1]);
 }
 
+static bool bs_pending(void)
+{
+	for (int k = 0; k < 2; k++) {
+		for (uint8_t n = 0; n < ssim.qn[k]; n++) {
+			if (ssim.q[k][n].b.kind != DMR_BURST_IDLE) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 static void bs_stop(void)
 {
 	ssim.bs = false;
@@ -189,7 +201,8 @@ const hal_dmr_modem_t ssim_modem = {
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting,
 	.now_us = now_us, .slot_clock = slot_clock, .bs_start = bs_start, .bs_key = bs_key, .bs_queue = bs_queue,
-	.bs_space = bs_space, .bs_stop = bs_stop, .bs_keyed = bs_keyed, .bs_cach = DMR_BS_CACH_OURS,
+	.bs_space = bs_space, .bs_pending = bs_pending, .bs_stop = bs_stop, .bs_keyed = bs_keyed,
+	.bs_cach = DMR_BS_CACH_OURS,
 	.bs_queue_at = bs_queue_at, .bs_restart = bs_restart, .bs_air_delay_us = SSIM_AIR_DELAY,
 	.bs_slew = bs_slew, .bs_slew_step_us = SSIM_SLEW_STEP,
 };
@@ -201,7 +214,8 @@ const hal_dmr_modem_t ssim_modem_noslew = {
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting,
 	.now_us = now_us, .slot_clock = slot_clock, .bs_start = bs_start, .bs_key = bs_key, .bs_queue = bs_queue,
-	.bs_space = bs_space, .bs_stop = bs_stop, .bs_keyed = bs_keyed, .bs_cach = DMR_BS_CACH_OURS,
+	.bs_space = bs_space, .bs_pending = bs_pending, .bs_stop = bs_stop, .bs_keyed = bs_keyed,
+	.bs_cach = DMR_BS_CACH_OURS,
 	.bs_queue_at = bs_queue_at, .bs_restart = bs_restart, .bs_air_delay_us = SSIM_AIR_DELAY,
 };
 

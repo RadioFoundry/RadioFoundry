@@ -69,11 +69,11 @@ bool aprs_amateur_hz(uint32_t hz)
 	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
 }
 
-bool aprs_callsign_ok(const char *call)
+static bool call_ok(const char *call, size_t max)
 {
 	size_t n = strlen(call);
 	bool digit = false, letter = false;
-	if (n < 3 || n > AX25_CALL_LEN || strcmp(call, "N0CALL") == 0 || strcmp(call, "NOCALL") == 0) {
+	if (n < 3 || n > max || strcmp(call, "N0CALL") == 0 || strcmp(call, "NOCALL") == 0) {
 		return false;
 	}
 	for (size_t i = 0; i < n; i++) {
@@ -87,6 +87,11 @@ bool aprs_callsign_ok(const char *call)
 		}
 	}
 	return digit && letter;
+}
+
+bool aprs_callsign_ok(const char *call)
+{
+	return call_ok(call, AX25_CALL_LEN);
 }
 
 // The codeplug record's two path entries as an aprs_path_t, APRS_PATH_COUNT for a path we don't offer
@@ -325,7 +330,7 @@ void aprs_ax25_identity(void)
 static bool band_tx(uint32_t hz)
 {
 	for (uint8_t i = 0; i < board_band_count(); i++) {
-		if (board.bands[i].tx && hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz) {
+		if (board_bands()[i].tx && hz >= board_bands()[i].lo_hz && hz <= board_bands()[i].hi_hz) {
 			return true;
 		}
 	}
@@ -792,6 +797,33 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
 	}
 }
 
+// A station by a position in a voice call; text says how
+static void voice_heard(const char *call, const char *text, int32_t lat, int32_t lon, uint32_t now_ms)
+{
+	LOCK();
+	aprs_s.now = now_ms;
+	aprs_station_t *s = station_find(call);
+	bool same = s != NULL && s->has_pos && s->lat == lat && s->lon == lon && now_ms - s->heard_ms < 30000u;
+	if (!same) {
+		s = station_touch(call);
+		s->heard_ms = now_ms;
+		s->direct = true;
+		s->type = APRS_T_POSITION;
+		s->count++;
+		s->has_pos = true;
+		s->lat = lat;
+		s->lon = lon;
+		s->pos_ms = now_ms;
+		s->sym_table = '/';
+		s->sym_code = '[';
+		s->course = s->speed_kn = 0xFFFFu;
+		memcpy(s->text, text, 4);
+		aprs_s.v.stations = aprs_s.nst;
+		aprs_changed();
+	}
+	UNLOCK();
+}
+
 void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms)
 {
 	// The alias's first word when it is a callsign, else the DMR ID (AX.25 calls are 6 characters plus the SSID)
@@ -815,28 +847,22 @@ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, ui
 		}
 		call[n] = '\0';
 	}
-	LOCK();
-	aprs_s.now = now_ms;
-	aprs_station_t *s = station_find(call);
-	bool same = s != NULL && s->has_pos && s->lat == lat && s->lon == lon && now_ms - s->heard_ms < 30000u;
-	if (!same) {
-		s = station_touch(call);
-		s->heard_ms = now_ms;
-		s->direct = true;
-		s->type = APRS_T_POSITION;
-		s->count++;
-		s->has_pos = true;
-		s->lat = lat;
-		s->lon = lon;
-		s->pos_ms = now_ms;
-		s->sym_table = '/';
-		s->sym_code = '[';
-		s->course = s->speed_kn = 0xFFFFu;
-		memcpy(s->text, "DMR", 4);
-		aprs_s.v.stations = aprs_s.nst;
-		aprs_changed();
-	}
-	UNLOCK();
+	voice_heard(call, "DMR", lat, lon, now_ms);
+}
+
+#define YSF_CALL_MAX	7u	// a callsign with a 4 letter suffix ("Q00TEST"): one more than AX.25 carries, and only shown
+
+void aprs_ysf_heard(const char *src, int32_t lat, int32_t lon, uint32_t now_ms)
+{
+	char call[AX25_CALL_LEN + 4];
+	size_t n = strcspn(src, "-/ ");
+
+	if (n > YSF_CALL_MAX)
+		return;
+	memcpy(call, src, n);
+	call[n] = '\0';
+	if (call_ok(call, YSF_CALL_MAX))
+		voice_heard(call, "YSF", lat, lon, now_ms);
 }
 
 static void message_in(const ax25_frame_t *f, const aprs_parsed_t *p)
@@ -976,7 +1002,7 @@ void aprs_rx_audio(const int16_t *s, size_t n, uint32_t now_ms)
 static bool rx_by_board(void)
 {
 	const hal_afsk_t *h = board.afsk;
-	return h != NULL && h->rx_start != NULL && h->rx_read != NULL;
+	return h != NULL && h->rx_start != NULL && (h->rx_read != NULL || h->rx_frame != NULL);
 }
 
 static bool rx_by_stream(void)
@@ -1032,8 +1058,10 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	// The wait only after a refusal: an old rx_retry_ms compared 24.8 days later would read as in the future
 	if (want && !aprs_s.rx_running && (!aprs_s.rx_retry_wait || (int32_t)(now_ms - aprs_s.rx_retry_ms) >= 0)) {
 		aprs_s.rx_peak = 0;
-		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start
-		bool ok = afsk_demod_init(&aprs_s.demod, own ? h->rx_rate_hz : 8000u, demod_frame, NULL);
+		// A rate over AFSK_RATE_MAX fails the init: counted and retried later, as a refused start. A board that only
+		// decodes frames has no audio rate: the demodulator is set up all the same, and idle
+		bool ok = afsk_demod_init(&aprs_s.demod, own && h->rx_rate_hz != 0 ? h->rx_rate_hz : 8000u, demod_frame,
+					  NULL);
 		if (ok && own) {
 			ok = h->rx_start();
 		} else if (ok) {
@@ -1055,9 +1083,13 @@ void aprs_ax25_rx_service(const aprs_radio_t *r, uint32_t now_ms)
 	}
 	if (aprs_s.rx_running && own) {
 		int16_t buf[64];	// 8 ms at 8 kHz; the mux's audio is read in place
+		const uint8_t *frame;
 		uint16_t k;
-		while ((k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
+		while (h->rx_read != NULL && (k = h->rx_read(buf, (uint16_t)(sizeof(buf) / sizeof(buf[0])))) != 0) {
 			aprs_rx_audio(buf, k, now_ms);
+		}
+		while (h->rx_frame != NULL && (k = h->rx_frame(&frame)) != 0) {
+			aprs_rx_frame(frame, k, now_ms);
 		}
 	}
 #if RFOUNDRY_APRS_TAP

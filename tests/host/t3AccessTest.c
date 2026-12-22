@@ -359,6 +359,31 @@ static uint32_t addr_at(const uint8_t *d, unsigned i)
 
 // Registration with a talkgroup subscription list (6.4.4.1.13.2): two or more listened to go as a list to TATTSI,
 // uploaded as UDT Address Format when the TSCC asks; the acknowledgement says which were taken
+// A dedicated TSCC carries the Aloha on both slots, and the radio sends on TS1. Camped on a TS2 Aloha before the TS1
+// one, the registration still goes on TS1 (on TS2, the radio refused every try)
+static void test_access_slot_learned(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	T += 30;
+	t3_ms_slot(&ms, T, 1, at_known, at_busy);
+	poll_all(&ms);
+	T += 30;
+	t3_ms_slot(&ms, T, 2, at_known, at_busy);
+	poll_all(&ms);
+	t3_csbk_t p = { .lb = true, .op = T3_OP_C_ALOHA };
+	p.u.aloha = al;
+	rx(&ms, 2, &p);
+	CHECK(ms.state == T3_CAMPED && ms.ax.svc == T3_SVC_REGISTER && ms.ax.slot == 2, "camped on the TS2 Aloha");
+	for (int i = 0; i < 20 && nsent == 0; i++) {
+		frame(&ms);
+	}
+	CHECK(nsent == 1 && sent_act[0].slot == 1, "registration on TS1, sent %d slot %u", nsent,
+	      nsent ? sent_act[0].slot : 0);
+}
+
 static void test_reg_list(void)
 {
 	t3_ms_t ms;
@@ -2571,7 +2596,7 @@ static void test_fid08_pdata_grant(void)
 	uint8_t crc_data[2 * T3_CSBK_BYTES - 2];
 	memcpy(crc_data, first, sizeof first);
 	memcpy(crc_data + sizeof first, last, sizeof last - 2);
-	uint16_t crc = dmr_crc_ccitt(crc_data, sizeof crc_data);
+	uint16_t crc = fec_crc_ccitt(crc_data, sizeof crc_data);
 	last[10] = (uint8_t)(crc >> 8);
 	last[11] = (uint8_t)crc;
 
@@ -3446,6 +3471,7 @@ static void test_bad_crc_registered(void)
 int main(void)
 {
 	test_register();
+	test_access_slot_learned();
 	test_bad_crc_registered();
 	test_foacsu_pages();
 	test_reg_list();

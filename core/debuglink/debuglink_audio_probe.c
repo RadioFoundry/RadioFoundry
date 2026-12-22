@@ -17,8 +17,8 @@
 #include "hal_time.h"
 #if CONFIG_AUDIO_PROBE
 #include "dmr/ambe/ambeVoice.h"
-#if CONFIG_P25 && CONFIG_IMBE
-#include "p25/p25Voice.h"
+#if CONFIG_IMBE
+#include "imbe/imbeVoice.h"
 #endif
 #endif
 
@@ -197,8 +197,8 @@ static void probe_block(const int16_t *mic, int16_t *spk, void *ctx)
 static uint8_t voice_owner(void)
 {
 	uint8_t v = ambeVoiceStreaming() ? PROBE_VOICE_DMR : 0u;
-#if CONFIG_P25 && CONFIG_IMBE
-	if (p25VoiceStreaming()) {
+#if CONFIG_IMBE
+	if (imbeVoiceStreaming()) {
 		v |= PROBE_VOICE_P25;
 	}
 #endif
