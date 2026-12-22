@@ -222,3 +222,49 @@ test("BL2 on the radio: the BL2 first and only when it changed, then the applica
 	await again.writeImage(b.owned, [[base, img2]], { bl2: fs });
 	assert.ok(equal(sim.flash.subarray(o, o + img2.length), img2) && (await again.committed()), "the next run commits");
 });
+
+// A progress draw while the application is written swaps the part's record for the board's own and back (f4stub.js
+// draw). A reply lost on the way, to the DRAW or to a CONFIG around it, costs at most that step of the bar; the
+// application's record must be back before the next write
+test("BL2 on the radio: a draw whose reply is lost skips that step of the bar, and the install goes on; a stub gone silent stops it", async () => {
+	const id = NAND[0], b = fb.f4stub.boards[id], base = b.app_base, size = 0x4000, o = base - 0x08000000;
+	// lose: the requests of the first draws whose reply never comes (the stub does each one), counted from the first draw's
+	// CONFIG: 0 that CONFIG, 1 the DRAW, 2 the CONFIG after it
+	for (const [lose, gone] of [[0, false], [1, false], [2, false], [1, true]]) {
+		const sim = new FakeGd32Stub({ flash: randomBytes(rng(7), 0x100000), nandSize: 0x40000 });
+		const fs = { size, head: "00c00020" };
+		sim.flash.set([0x00, 0xC0, 0x00, 0x20, ...[0, 8, 16, 24].map((k) => ((base + 0x101) >>> k) & 0xFF)], o);
+		sim.flash.set(new TextEncoder().encode("BGF1"), o + 0x40);
+		const img = randomBytes(rng(8), 0x20000);
+		img.set(sim.flash.subarray(o, o + size));	// the radio's BL2: the application is the only part
+		img.set([0x00, 0x10, 0x00, 0x20], size);
+		const s = await attached(id, sim);
+		const write = sim.write.bind(sim), draw = s.draw.bind(s);
+		let n = -1, lost = false;
+		s.draw = async (cmds) => {
+			if (n < 0) n = 0;
+			return draw(cmds);
+		};
+		sim.write = async (f) => {
+			if (gone && lost) return;
+			await write(f);
+			if (n >= 0 && n++ === lose) {
+				lost = true;
+				sim.clear();
+			}
+		};
+		sim.erased = [];
+		const run = s.writeImage(b.owned, [[base, img]], { bl2: fs });
+		const what = `reply ${lose} lost`;
+		if (gone) {
+			await assert.rejects(run);
+			assert.deepEqual(sim.erased, [], "stopped before the first erase");
+			continue;
+		}
+		await run;
+		assert.ok(lost && s.screen && s.screenOn, `${what}: the screen is tried again at the next step`);
+		assert.equal(sim.draws.at(-1).at(-1), 100, `${what}: the bar reaches the end`);
+		assert.equal(sim.base(), base + size, `${what}: the application's record back after the last draw`);
+		assert.ok(equal(sim.flash.subarray(o, o + img.length), img) && (await s.committed()), `${what}: the install finished`);
+	}
+});
