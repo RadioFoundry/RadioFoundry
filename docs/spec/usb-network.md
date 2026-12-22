@@ -66,6 +66,13 @@ adapter (`pid_network`), with their own descriptors. Switching drops the D+ pull
   (suspend): the link goes down at once, and comes back with the configuration after the cable is plugged in again.
 - macOS sometimes never activates the link after a cold boot in network mode: with the device configured and no frame
   from the host within 5 s, the radio re-enumerates once.
+- A switch either way, a link gone quiet and a frame the host hasn't taken for 3 s take the USB stack and the
+  controller down and start them again, off the bus for 500 ms, and again every 4 s (for about a minute) until the
+  host is heard (`usb_device_replug`). A soft disconnect isn't enough: a host that misses it keeps the old
+  personality's port, and the radio's stack stays configured, so neither side notices. The restart waits until the
+  host has had the radio configured for 3 s: macOS can miss an unplug that comes while it attaches its drivers. It can
+  still happen later, rarely: macOS then ignores the port until the cable is replugged or a program resets the port,
+  whatever the radio does. Frames and timers of the last connection don't carry over.
 - A host that never configures the network personality at all (seen on macOS 26, Apple Silicon, 2026-10-10: the
   device shows unmatched, no interfaces) would leave no serial port and no debug link to switch back. After a switch
   to network mode, at run time or by the power-on setting, the radio goes back to serial when the host hasn't

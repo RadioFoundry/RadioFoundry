@@ -40,6 +40,10 @@
     "FM"
    ]
   },
+  "home_charging": {
+   "group": "home",
+   "needs": []
+  },
   "home_gps_off": {
    "group": "home",
    "needs": [
@@ -85,7 +89,8 @@
   "home_vfo_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_copy_to_vfo": {
@@ -177,25 +182,29 @@
   "quick_vfo_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_vfo_split_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_vfo_dmr_tx": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "quick_vfo_cc_editor": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "tx": {
@@ -253,7 +262,8 @@
   "talk_target_picker_vfo": {
    "group": "calls",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "recent": {
@@ -860,34 +870,26 @@
   },
   "volume_bar": {
    "group": "home",
-   "needs": [
-    "VOLUME_BAR"
-   ]
+   "needs": []
   },
   "volume_bar_call": {
    "group": "calls",
    "needs": [
-    "VOLUME_BAR",
     "DMR"
    ]
   },
   "volume_bar_quick": {
    "group": "home",
-   "needs": [
-    "VOLUME_BAR"
-   ]
+   "needs": []
   },
   "volume_bar_ab": {
    "group": "home",
-   "needs": [
-    "VOLUME_BAR"
-   ],
+   "needs": [],
    "knobs": 2
   },
   "volume_bar_ab_dual": {
    "group": "home",
    "needs": [
-    "VOLUME_BAR",
     "DUAL_WATCH"
    ],
    "knobs": 2
@@ -936,6 +938,12 @@
   "about": {
    "group": "settings",
    "needs": []
+  },
+  "fota_receiving": {
+   "group": "tools",
+   "needs": [
+    "FOTA"
+   ]
   },
   "settings_signaling": {
    "group": "settings",

@@ -85,6 +85,8 @@ uint8_t db25d_cal_squelch_db(uint32_t hz, uint8_t level);
 // The open threshold in dBm at the main chip for levels 1..9, as radio_sql_rssi_levels takes them. False without a page
 // or with entries that aren't thresholds
 bool db25d_cal_squelch_open_dbm(uint32_t hz, bool fd6818, int16_t open_dbm[RADIO_SQUELCH_MAX]);
+// The signal strength at the antenna from the main chip's RSSI at the IF: the front end's gain for hz's band taken out
+int16_t db25d_rssi_antenna_dbm(uint32_t hz, int16_t chip_dbm);
 
 // --- DMR burst timing (hardware-db25d.md 4.5; the arithmetic is platform/hrc7000/dmr_rfburst_timing.h) ---
 // The PA's point (pa_us, the key-up rule's) comes after the TX on sequence: the main chip's tune and the LO off end
@@ -113,15 +115,23 @@ static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 }
 
 // --- SPI NAND (nand_db25d.c, hardware-db25d.md 6.5) ---
-// RadioFoundry's own block range, the only blocks it programs or erases (hardware-db25d.md 6.6): 32 blocks (4 MB) from block
-// 1920, far above every stock area and below the stock firmware's scratch blocks at the top of the chip
-#define DB25D_NAND_RFOUNDRY_FIRST	1920u
+// RadioFoundry's own block ranges, the only blocks it programs or erases (hardware-db25d.md 6.6): the ID database's
+// (nand-blocks.md), 144 blocks, then the sector layer's 32 blocks (4 MB) ending 96 blocks below the end of the chip,
+// above the factory data and below the factory scratch blocks at the top. Counted from the top, not from block 0: the
+// radios are fitted with either a 1 Gbit NAND (1024 blocks) or a 2 Gbit one (2048), and a fixed first block that suits
+// one is off the end of the other. The store works the first block out once the part is known
+// (spi_nand_t.write_from_top): 1776-1919 and 1920-1951 on a 2 Gbit radio, 752-895 and 896-927 on a 1 Gbit one
+#define DB25D_NAND_IDDB_BLOCKS		144u
+#define DB25D_NAND_IDDB_LOGICAL		128u	// logical blocks: 16 MB, the rest spares for wear and bad blocks
+#define DB25D_NAND_RFOUNDRY_FROM_TOP	128u	// the sector layer's first block, below the end of the chip
+#define DB25D_NAND_FROM_TOP		(DB25D_NAND_RFOUNDRY_FROM_TOP + DB25D_NAND_IDDB_BLOCKS)	// the window's: 272
 #define DB25D_NAND_RFOUNDRY_BLOCKS	32u
 // The lock, the reads and the core's storage (board.flash = nand_store_flash, hardware-db25d.md 6.6) are the shared
 // store's (drivers/flash/nand_store); this file sets the bus up and gives it the geometry and the map
 #include "flash/nand_store/nand_store.h"
 bool db25d_nand_init(void);
 uint32_t db25d_nand_corrected(void);	// pages read with corrected bit errors
+uint16_t db25d_nand_first_block(void);	// the ID database's first block, worked out from the part fitted (0 before init)
 
 // --- Diagnostics (diag_db25d.c) ---
 uint32_t db25d_input_raw(void);		// the last key scan before debouncing

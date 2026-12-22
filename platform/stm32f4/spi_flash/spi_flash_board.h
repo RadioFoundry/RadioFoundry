@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// What a board gives the STM32F4 data flash (spi_flash.h): the chip's wiring, the parts it accepts and the core's areas
+// What a board gives the STM32F4 data flash (spi_flash.h): the chip's wiring and the core's areas.
+// The parts accepted are those of flash/flash_parts.h.
 #ifndef STM32_SPI_FLASH_BOARD_H
 #define STM32_SPI_FLASH_BOARD_H
 
@@ -16,7 +17,6 @@ typedef struct {
 	uint16_t cs_pin;
 	bool cpol, cpha;		// SPI mode
 	uint8_t br;			// clock PCLK / 2^(br + 1) (stm32_spi_master_init)
-	uint16_t device, device_mask;	// the JEDEC memory type and capacity accepted: (id & mask) == device
 	// The core's areas, given only on a part that holds them all (hal_flash_map_end). small_map: optional, the areas
 	// on a part too small for map (a radio sold with two chip sizes); a part that holds neither stores nothing
 	const hal_flash_map_t *map;

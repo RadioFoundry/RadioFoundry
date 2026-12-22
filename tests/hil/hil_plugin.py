@@ -8,6 +8,7 @@ import os
 import pytest
 
 import bringup_plugin
+import rfoundry_hil
 from hil_run import SERIAL_OFF, RigError
 from rfoundry_hil import (DebugLinkError, Radio, SdrBench, board_id, find_network_radios, find_ports, need_radio_tx,
                           skip, skip_kind, skip_mark)
@@ -46,6 +47,59 @@ def pytest_collection_modifyitems(config, items):
                 not (marked(item, "by_ear") and config.getoption("--microphone")):
             item.add_marker(skip_mark("opt_in", "needs a person at the radio: run with --manual -s" +
                                       (", or --microphone to listen with it" if marked(item, "by_ear") else "")))
+    # The HIL zone holds what the tests that will run declare, in the order they first ask for it (hil_zone fixture)
+    wanted = {}
+    for item in items:
+        if not marked(item, "skip"):
+            for m in item.iter_markers("hil_channels"):
+                for key in m.args:
+                    wanted.setdefault(key, None)
+    config._hil_wanted = list(wanted)
+
+
+_requests = {}      # nodeid -> debug link requests in its setup, call and teardown
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    """Count each test's debug link requests (setup, call and teardown) for the summary's top five: a setup step that
+    asks the radio more than it needs shows there."""
+    n0 = rfoundry_hil.LINK_REQUESTS[0]
+    try:
+        return (yield)
+    finally:
+        n = rfoundry_hil.LINK_REQUESTS[0] - n0
+        if n:
+            _requests[item.nodeid] = n
+
+
+def pytest_terminal_summary(terminalreporter, config):
+    if _requests:
+        top = sorted(_requests.items(), key=lambda kv: -kv[1])[:5]
+        terminalreporter.write_line(f"rfoundry-hil: {sum(_requests.values())} debug link requests in "
+                                    f"{len(_requests)} tests; most: " + ", ".join(f"{k.split('::')[-1]} {n}"
+                                                                                  for k, n in top))
+        if config.option.verbose > 1:       # -vv: every test's
+            for k, n in _requests.items():
+                terminalreporter.write_line(f"rfoundry-hil: requests {n:5d} {k}")
+
+
+def pytest_collection_finish(session):
+    """Pre-flight (README.md, "Fail fast and resume"): before the first test, the bench board the selected tests use
+    must answer, so a rig mistake stops the run at once, not at the first bench test 20 minutes in. The transmit
+    frequencies were checked against tx_mhz at configure (hil_config.configure)."""
+    config = session.config
+    api = config.getoption("--bench-api")
+    if config.option.collectonly or config.getoption("--rig-errors") != "stop" or not api:
+        return          # without --bench-api the bench tests skip (kind bench)
+    if not any("sdr_bench" in getattr(item, "fixturenames", ()) and item.get_closest_marker("skip") is None
+               for item in session.items):
+        return
+    b = SdrBench(api=api, api_rx=config.getoption("--bench-api-rx"), api_level=config.getoption("--bench-api-level"))
+    if not b.reachable():
+        pytest.exit(f"rfoundry-hil pre-flight: bench board {b.api} (receive {b.api_rx}) not answering on the line "
+                    "protocol, with a TX frequency and its receiver running. Fix the rig, or run with --rig-errors "
+                    "continue", returncode=4)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -58,6 +112,9 @@ def pytest_runtest_makereport(item, call):
         if report.skip_kind and ("skip_kind", report.skip_kind) not in item.user_properties:
             item.user_properties.append(("skip_kind", report.skip_kind))
     return report
+
+
+_live = None    # the session's radio once its fixture ran (restore_radio pauses its hold)
 
 
 @pytest.fixture(scope="session")
@@ -87,7 +144,14 @@ def radio(pytestconfig):
     if lang:
         print(f"rfoundry-hil: the radio's language was {lang}: set back to English (the tests read English text)")
     r.tx_gate(False)        # blocked from the start: module fixtures run before any test's own gate
+    global _live
+    _live = r
     yield r
+    _live = None
+    try:
+        r.dmr_vfo_put_back()        # the VFO's own settings as the session found them (Radio.dmr_vfo)
+    except (DebugLinkError, OSError, AssertionError) as e:
+        print(f"rfoundry-hil: couldn't put the VFO's settings back ({e}); the VFO stays on the DMR test channel")
     try:
         r.tx_gate_end()
     except (DebugLinkError, OSError) as e:     # serial errors are OSErrors: the port may be gone
@@ -128,6 +192,13 @@ def restore_radio(request):
     # "ws", whose test puts the radio back where it was. test_ppp_link.py's "ppp" has PPP on the serial port, which
     # a debug link frame there would end (ppp.md 4); its tests change nothing
     if "radio" not in request.fixturenames or any(f in request.fixturenames for f in SERIAL_OFF):
+        if "radio" not in request.fixturenames and _live is not None:
+            # A test without the radio can run for minutes (test_bringup.py's): the session link lets go of its hold,
+            # whose link watch would otherwise restart the radio, and holds again at its next request
+            try:
+                _live.link.pause_hold()
+            except (DebugLinkError, OSError):
+                pass
         yield
         return
     r = request.getfixturevalue("radio")
@@ -160,7 +231,9 @@ def sdr_bench(pytestconfig):
     b = SdrBench(allow_rf=pytestconfig.getoption("--allow-rf"),
                  wait_max=pytestconfig.getoption("--bench-wait-max"), api=pytestconfig.getoption("--bench-api"),
                  api_rx=pytestconfig.getoption("--bench-api-rx"),
-                 api_level=pytestconfig.getoption("--bench-api-level"))
+                 api_level=pytestconfig.getoption("--bench-api-level"),
+                 api_tx_port=pytestconfig.getoption("--bench-api-tx-port"),
+                 continue_on_bench_error=pytestconfig.getoption("--continue-on-bench-error"))
     if not b.api:
         skip("bench", "no bench board: give --bench-api HOST[:PORT] (no bench test runs, the DMR audio smoke neither)")
     if not b.reachable():
@@ -172,19 +245,30 @@ def sdr_bench(pytestconfig):
 
 
 @pytest.fixture(scope="session")
-def sdr_bench_2(pytestconfig):
-    """A second bench transmitter (--bench-api-2), for a test that needs two signals at once"""
-    api = pytestconfig.getoption("--bench-api-2")
-    if not api:
-        skip("bench", "no second bench transmitter: give --bench-api-2 HOST[:PORT]")
-    b = SdrBench(allow_rf=pytestconfig.getoption("--allow-rf"), wait_max=pytestconfig.getoption("--bench-wait-max"),
-                 api=api, api_level=pytestconfig.getoption("--bench-api-level"))
-    if not b.reachable():
-        skip("bench", f"the second bench board {b.api} not answering on the line protocol, with a TX frequency and "
-                      "its receiver running")
-    yield b
-    b.remove_run_dirs()
+def hil_zone(pytestconfig, radio):
+    """The HIL zone, checked (and written where it lacks something) once per session for every channel the selected
+    tests declare (hil_zone.py). --keep-codeplug: skip."""
+    import hil_zone as hz
+    if pytestconfig.getoption("--keep-codeplug"):
+        skip("opt_in", "needs the HIL zone, and --keep-codeplug keeps the codeplug as it is")
+    specs = hz.specs(pytestconfig.getoption)
+    wanted = {k: specs[k] for k in getattr(pytestconfig, "_hil_wanted", []) if isinstance(specs.get(k), tuple)}
+    radio.hil_zone_ensure(wanted)
+    return specs
 
+
+@pytest.fixture(autouse=True)
+def hil_channels(request):
+    """A test marked hil_channels(...) gets the HIL zone, or skips (opt_in) for a channel whose option is missing"""
+    keys = [k for m in request.node.iter_markers("hil_channels") for k in m.args]
+    if not keys:
+        return
+    specs = request.getfixturevalue("hil_zone")
+    for key in keys:
+        if key not in specs:
+            raise AssertionError(f"no HIL channel {key!r} (hil_zone.specs)")
+        if not isinstance(specs[key], tuple):
+            skip("opt_in", f"HIL channel {key!r} {specs[key]}")
 
 @pytest.fixture
 def shots(pytestconfig, tmp_path):
@@ -194,8 +278,3 @@ def shots(pytestconfig, tmp_path):
         return d
     return str(tmp_path)
 
-
-@pytest.fixture
-def backup_dir(pytestconfig, tmp_path):
-    """Where codeplug_write tests keep their codeplug backups (--codeplug-backup-dir, else the test's tmp dir)."""
-    return pytestconfig.getoption("--codeplug-backup-dir") or str(tmp_path)

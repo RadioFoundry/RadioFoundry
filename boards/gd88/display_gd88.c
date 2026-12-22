@@ -136,13 +136,18 @@ static void set_key_light(bool on)
 }
 
 hal_display_t gd88_display = {	// not const: the panel found at init sets the size
-	.inset_top = CONFIG_DISPLAY_INSET_TOP, .inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
-	.inset_left = CONFIG_DISPLAY_INSET_LEFT, .inset_right = CONFIG_DISPLAY_INSET_RIGHT,
+	.inset_top = DISPLAY_INSET_TOP, .inset_bottom = DISPLAY_INSET_BOTTOM,
+	.inset_left = DISPLAY_INSET_LEFT, .inset_right = DISPLAY_INSET_RIGHT,
 	.width = PANEL_W,
 	.height = PANEL_H,
 	.bpp = 4,
 	.init = init,
 	.flush_indexed = flush,
 	.set_backlight = set_backlight,
+#if CONFIG_BACKLIGHT_TEST
+	.backlight_raw_max = HRC_BACKLIGHT_PERIOD,
+	.set_backlight_raw = hrc_backlight_raw,
+	.backlight_raw = hrc_backlight_raw_get,
+#endif
 	.set_key_light = set_key_light,
 };

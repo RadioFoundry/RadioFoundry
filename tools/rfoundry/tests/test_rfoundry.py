@@ -27,15 +27,22 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import home  # noqa: E402,F401 (the settings folder in a temporary folder)
 from rfoundry import boards, bootkey, cli, codecmap, codecsave, debuglink, fakedfu, manifest as mf, plan, state, stockfw  # noqa: E402
-from rfoundry import dfu as dfumod  # noqa: E402
+from rfoundry import dfu as dfumod, stamp  # noqa: E402
 
 DM1701 = boards.get("dm1701")
 KEY = fakedfu.synthetic_key()
 
 
+def with_stamp(img, at=0x100):
+    """img with a blank image stamp record at `at`, as every build carries one (docs/spec/image-stamp.md)"""
+    if len(img) < at + stamp.SIZE:
+        return img
+    return img[:at] + stamp.MAGIC + bytes([stamp.VERSION]) + bytes(19) + img[at + stamp.SIZE:]
+
+
 def app_image(n, seed=1):
     rng = random.Random(seed)
-    return struct.pack("<II", 0x2001FFFC, 0x0800C1C1) + stockfw.random_bytes(rng, n - 8)
+    return with_stamp(struct.pack("<II", 0x2001FFFC, 0x0800C1C1) + stockfw.random_bytes(rng, n - 8))
 
 
 def run_cli(argv):
@@ -120,7 +127,7 @@ class BuildOptions(unittest.TestCase):
                          % (self.b.id, sfx, self.b.id, sfx))
         self.assertEqual(self.b.release_id(oth, "full"), self.b.id + sfx)
         self.assertEqual(mf.image_name(self.b.release_id(oth, "amateur"), "v1"), "rfoundry-%s-amateur%s-v1.bin" % (self.b.id, sfx))
-        db = next((b for b in boards.BOARDS.values() if b.first_stage), None)
+        db = next((b for b in boards.BOARDS.values() if b.bl2), None)
         if db:
             self.assertEqual(db.build_image({}), "build/%s/rfoundry_%s_install.bin" % (db.id, db.id))
 
@@ -300,8 +307,9 @@ class SectorMap(unittest.TestCase):
         self.assertIn("#define CODEC_TABLES_LEN\t0x%05Xu" % prof["placement"]["tables_len"], voc)
         self.assertIn("#define CODEC_TABLES_CRC\t0x%08Xu" % prof["placed"]["tables"][0], voc)
         self.assertIn('"%s"' % prof["codec_profile"], voc)
-        desc = open(os.path.join(HERE, "..", "..", "..", "platform", "stm32f4", "codec_desc.h")).read()
-        self.assertIn("#define CODEC_DESC_ADDR\t\t0x%08Xu" % stockfw.DESC_ADDR, desc)
+        desc = open(os.path.join(HERE, "..", "..", "..", "platform", "cortexm", "codec_desc.h")).read()
+        self.assertIn("#define CODEC_FLASH_END\t\t0x%08Xu" % (stockfw.DESC_ADDR + stockfw.DESC_LEN), desc)
+        self.assertIn("#define CODEC_DESC_ADDR\t\t(CODEC_FLASH_END - 0x%Xu)" % stockfw.DESC_LEN, desc)
         self.assertIn("#define CODEC_DESC_MAGIC\t0x%08Xu" % stockfw.DESC_MAGIC, desc)
 
     def test_dm1801pro_matches_its_linker_script(self):
@@ -324,7 +332,7 @@ class SectorMap(unittest.TestCase):
             self.assertFalse(b.codec_present(bad), bad)
 
     def test_gd88_boards(self):
-        """Both SoCs: the DB25-D's map (loader below 0x0300C000, first stage, codec slot), each with its own codec
+        """Both SoCs: the DB25-D's map (loader below 0x0300C000, BL2, codec slot), each with its own codec
         maps, and only A answers on the debug link"""
         from rfoundry import codecmap
         maps = codecmap.load_maps()
@@ -333,7 +341,7 @@ class SectorMap(unittest.TestCase):
             b = boards.get(bid)
             self.assertEqual((b.app_base, b.flash_end, b.family), (0x0300C000, 0x03100000, db25d.family))
             self.assertEqual(b.codec.windows, db25d.codec.windows)
-            self.assertEqual((b.protected, b.first_stage), (db25d.protected, db25d.first_stage))
+            self.assertEqual((b.protected, b.bl2), (db25d.protected, db25d.bl2))
             self.assertIn(b.codec.id, maps)
             self.assertEqual(maps[b.codec.id]["board"], bid)
         self.assertEqual(sorted(p for p, m in maps.items() if m["board"] == "gd88"),
@@ -557,6 +565,10 @@ class Manifests(unittest.TestCase):
             mine[:len(img)] = img
             struct.pack_into("<I", mine, 0x08074714 - 0x0800C000, stockfw.CODEC_SIG)
             release.check_no_codec(DM1701, bytes(mine))
+            # a radio with no codec in the MCU's flash: nothing to look for, the release is made
+            nocodec = boards.get("d578uv")
+            self.assertFalse(nocodec.codec.windows)
+            release.check_no_codec(nocodec, bytes(mine))
 
     def test_release_build_option(self):
         """--build-option: a non-default value of a board's [[build_options]] gets its own names and manifest field;
@@ -585,9 +597,79 @@ class Manifests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.main(common[:1] + ["no-such-board"] + common[2:])
 
-    def test_release_needs_the_first_stage(self):
-        """The DB25-D's image goes to 0x0300C000, its first stage's sector: the application alone is refused, the
-        install image (first stage, then the application) is released."""
+    def test_release_every_board(self):
+        """Every board packages, part_of boards too: a board whose image carries the stamp gets the manifest's stamp
+        and is refused without one; a second SoC that builds no stamp releases without one (#2100)."""
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        import release
+        self.assertFalse(boards.get("gd88b").image_stamp)
+        with tempfile.TemporaryDirectory() as d:
+            bp = os.path.join(d, "in.bin")
+            for b in boards.BOARDS.values():
+                with self.subTest(board=b.id):
+                    img = bytearray(app_image(0x2000))
+                    if not b.image_stamp:
+                        img = img.replace(stamp.MAGIC, bytes(len(stamp.MAGIC)))
+                    if b.bl2:			# the installer image: its BL2, then the application
+                        size, head = b.bl2
+                        img = bytearray(head) + bytes(size - len(head)) + img
+                    out = os.path.join(d, b.id)
+                    common = ["--board", b.id, "--version", "v9.9.9", "--out", out, "--git", "d" * 40,
+                              "--features", "FM", "--toolchain", "test"]
+                    open(bp, "wb").write(img)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        release.main(common + ["--bin", bp])
+                    m = json.load(open(os.path.join(out, "rfoundry-%s-v9.9.9.json" % b.id)))
+                    self.assertEqual("stamp" in m, b.image_stamp)
+                    # the other kind of image is refused: a stamped board's without its stamp, and the other way round
+                    at = img.find(stamp.MAGIC)
+                    other = (img[:at] + bytes(len(stamp.MAGIC)) + img[at + len(stamp.MAGIC):] if b.image_stamp else
+                             img[:-0x100] + stamp.MAGIC + bytes(0x100 - len(stamp.MAGIC)))
+                    open(bp, "wb").write(other)
+                    with self.assertRaises(SystemExit):
+                        release.main(common + ["--bin", bp])
+
+    def test_release_sign(self):
+        """--sign-key: the application's FOTA signature beside the image, in SHA256SUMS and the manifest; an image
+        without an app header (a build without CONFIG_FOTA) is refused."""
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        import release
+        import fota_sign
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tests", "host"))
+        import fota_push_check as keys	# the host tests' RSA-2048 test key
+        d578 = boards.get("d578uv")
+        img = bytearray(app_image(8192))
+        start = d578.app_region[0]
+        fota_sign.APP_HDR.pack_into(img, fota_sign.APP_HDR_OFFSET, fota_sign.APP_MAGIC, 1, fota_sign.APP_HDR.size,
+                                    start, start + len(img), 77, 0, 0, b"d578uv")
+        img = bytes(img)
+        # the install image: the BL2, then the application the signature covers
+        size, head = d578.bl2
+        stage = head + bytes(size - len(head))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(fota_sign, "load_key", lambda path: (keys.TEST_N, keys.TEST_D)):
+            bp = os.path.join(d, "in.bin")
+            open(bp, "wb").write(stage + img)
+            out = os.path.join(d, "dist")
+            common = ["--board", "d578uv", "--version", "v9.9.9", "--bin", bp, "--out", out, "--git", "d" * 40,
+                      "--features", "FM", "--toolchain", "test", "--sign-key", "k.pem"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                release.main(common + ["--sign-slot", "1"])
+            sig = open(os.path.join(out, "rfoundry-d578uv-v9.9.9.bin.rfsig"), "rb").read()
+            m = sig[:fota_sign.MANIFEST.size]
+            self.assertEqual(m, fota_sign.manifest(img, 1))
+            self.assertTrue(fota_sign.verify_bytes(m, sig[fota_sign.MANIFEST.size:], keys.TEST_N))
+            self.assertEqual(mf.load(os.path.join(out, "rfoundry-d578uv-v9.9.9.json"))["fota_sig"],
+                             {"file": "rfoundry-d578uv-v9.9.9.bin.rfsig", "slot": 1})
+            self.assertIn(hashlib.sha256(sig).hexdigest() + "  rfoundry-d578uv-v9.9.9.bin.rfsig",
+                          open(os.path.join(out, "SHA256SUMS")).read().splitlines())
+            open(bp, "wb").write(stage + app_image(8192))
+            with self.assertRaises(SystemExit) as e:
+                release.main(common)
+            self.assertIn("CONFIG_FOTA", str(e.exception))
+
+    def test_release_needs_bl2(self):
+        """The DB25-D's image goes to 0x0300C000, its BL2's sector: the application alone is refused, the
+        install image (BL2, then the application) is released."""
         sys.path.insert(0, os.path.join(HERE, "..", ".."))
         import release
         stage = bytes([0x2C, 0x11, 0x01, 0xC0]) + bytes(0x1000 - 4)
@@ -602,7 +684,7 @@ class Manifests(unittest.TestCase):
             self.assertIn("_install.bin", str(e.exception))
             open(bp, "wb").write(stage)
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
-                release.main(args)							# the first stage alone
+                release.main(args)							# the BL2 alone
             open(bp, "wb").write(stage + app)
             with contextlib.redirect_stdout(io.StringIO()):
                 release.main(args)
@@ -857,7 +939,9 @@ MD9600_STOCK = tuple(k for k, p in stockfw.PROFILES.items() if p["board"] == "md
 MD9600_ONLY = {"MD9600-CSV-V06.03.bin", "MD9600-CSV-GPS-P06.03.bin", "MD9600-REC-D06.03.bin", "MD9600-GPS-REC-S06.03.bin",
                "MD9600-REC-D03.28.bin", "MD9600-REC-D03.29.bin", "MD9600-REC-D04.03.bin",
                "RT90-CSV(2571V5)-V26.41.bin", "RT90-CSV-GPS(2571V5)-P26.41.bin", "RT90-REC(2571V5)-D26.38.bin",
-               "RT90-GPS-REC(2571V5)-S26.42.bin", "MD9600-AES-GPS-REC(2571V5)-S126.61.bin"}
+               "RT90-GPS-REC(2571V5)-S26.42.bin", "MD9600-AES-GPS-REC(2571V5)-S126.61.bin",
+               "MD9600-CSV-V05.05.bin", "MD9600-CSV-GPS-P05.05.bin", "MD9600-REC-D05.05.bin",
+               "MD9600-CSV-V06.bin", "MD9600-REC(2571V5)-D26.80.bin", "MD9600-AES-REC(2571V5)-D126.61.bin"}
 
 
 class StockLibrary(unittest.TestCase):
@@ -1604,7 +1688,7 @@ class MdUv380(unittest.TestCase):
     def test_board(self):
         b = self.B
         self.assertEqual(b.codec.id, "mduv380-1926-s11")
-        self.assertEqual(len(b.codec_stock), 41)
+        self.assertEqual(len(b.codec_stock), 69)
         self.assertEqual(b.codec_stock[0], self.V1926)		# the first: what the simulations use
         self.assertEqual([s.index for s in b.codec_sectors()], [10, 11])
         self.assertEqual(b.app_region, (0x0800C000, 0x080C0000))
@@ -1649,7 +1733,7 @@ class MdUv380(unittest.TestCase):
             self.assertEqual(tw["min_len"], pl["tables_len"])
             wins = stockfw.layout(prof)
             self.assertEqual(wins[-1][:2], (stockfw.DESC_ADDR, stockfw.DESC_LEN))
-        self.assertEqual(len(tags), 41)
+        self.assertEqual(len(tags), 69)
 
     def synthetic(self):
         return stockfw.build_synthetic_stock(KEY, random.Random(19), self.V1926)
