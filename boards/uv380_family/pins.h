@@ -101,7 +101,8 @@
 #if defined(RFOUNDRY_POWER_10W) && RFOUNDRY_POWER_10W
 #define PIN_LCD_BACKLIGHT	GPIOC, GPIO_PIN_6	// the 10 W radio
 #elif UVF_PINS_MD2017
-#define PIN_LCD_BACKLIGHT	GPIOB, GPIO_PIN_2
+#define PIN_LCD_BACKLIGHT	GPIOE, GPIO_PIN_4
+#define PIN_HOLD_HIGH		GPIOB, GPIO_PIN_2	// role unknown, not traced: held high from start-up as a cautious default
 #else
 #define PIN_LCD_BACKLIGHT	GPIOD, GPIO_PIN_8
 #endif

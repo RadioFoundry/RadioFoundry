@@ -29,8 +29,8 @@ clock = { rtc = "unknown", note = "STM32 RTC on a 32.768 kHz crystal, as on the 
 level = "bring-up"
 summary = """\
 Built on the UV380 family code with the MD-2017's own pins, keys, navigation ring and second AT1846S. FM and DMR \
-voice work both ways on a radio. The second receiver stays off. Open: the navigation ring, the backlight and the power \
-levels."""
+voice work both ways on a radio. P25 and NXDN transmit. The second receiver stays off. Open: P25 and NXDN receive and the \
+power levels."""
 release = "testing"
 
 [flash]

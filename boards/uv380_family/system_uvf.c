@@ -87,6 +87,9 @@ static void reset_levels(void)
 #ifdef PIN_RX2_AUDIO_MUX
 	stm32_pin_out(PIN_PORT(PIN_RX2_AUDIO_MUX), PIN_MASK(PIN_RX2_AUDIO_MUX), false, false);
 #endif
+#ifdef PIN_HOLD_HIGH
+	stm32_pin_out(PIN_PORT(PIN_HOLD_HIGH), PIN_MASK(PIN_HOLD_HIGH), true, false);
+#endif
 	stm32_pin_out(PIN_PORT(PIN_FLASH_CS), PIN_MASK(PIN_FLASH_CS), true, false);
 	stm32_pin_out(PIN_PORT(PIN_CTCSS_PWM), PIN_MASK(PIN_CTCSS_PWM), true, true);
 }
