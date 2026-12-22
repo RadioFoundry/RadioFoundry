@@ -87,7 +87,7 @@ def f4_vectors(out):
 	tb = f4.test_board()
 	doc["test_board"] = {"id": f4.TEST_BOARD, "name": tb["name"], "stub_id": tb["id"], "record": f4.record(tb).hex(),
 			     "owned": [list(r) for r in tb["owned"]], "codec": list(tb["codec"]),
-			     "v2_wiring": f4.record(tb)[1:] == f4.V2_WIRING}
+			     "ram_end": tb["ram_end"], "v2_wiring": f4.record(tb)[1:] == f4.V2_WIRING}
 	with open(os.path.join(out, "f4-vectors.json"), "w") as f:
 		json.dump(doc, f, indent=1)
 

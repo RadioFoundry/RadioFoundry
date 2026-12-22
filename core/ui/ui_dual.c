@@ -190,6 +190,8 @@ static uint8_t shown_mode(const channel_t *c)
 		return RADIO_MODE_P25;
 	case CODEPLUG_KIND_NXDN:
 		return RADIO_MODE_NXDN;
+	case CODEPLUG_KIND_YSF:
+		return RADIO_MODE_YSF;
 	default:
 		return c->mode;
 	}
@@ -229,7 +231,7 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
-	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN)
+	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
@@ -461,7 +463,18 @@ static void watch_on(ui_dual_t *d)
 	state_save();
 }
 
-// B with no last B to use: the next channel of a's zone, else the first one of a later zone, else the VFO. False: none
+// ui_svc_dual would take r: the VFO, or a channel that can be read and isn't trunked. The last B or A may not be: a
+// codeplug edit can change it, and a trunked channel picked during the watch is kept as the last one
+static bool can_watch(const ui_dual_ref_t *r)
+{
+	if (r->vfo)
+		return CONFIG_VFO;
+	return codeplug_zone(r->zone, z) && r->pos < z->count && r->pos < CODEPLUG_ZONE_MAX &&
+		codeplug_channel(z->channels[r->pos], &ui_tmp_ch) && !codeplug_kind_trunked(ui_tmp_ch.kind);
+}
+
+// B with no last B to use: the next channel of a's zone that can be watched, else the first one of a later zone, else
+// the VFO. False: none
 static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 {
 	uint16_t n = codeplug_zone_count();
@@ -473,7 +486,8 @@ static bool b_default(const ui_dual_ref_t *a, ui_dual_ref_t *out)
 		uint16_t start = k == 0 && !a->vfo ? (uint16_t)(a->pos + 1u) : 0;
 		for (uint16_t j = 0; j < z->count && j < CODEPLUG_ZONE_MAX; j++) {
 			ui_dual_ref_t r = { false, zi, (uint16_t)((start + j) % z->count) };
-			if (!ref_same(&r, a) && codeplug_channel(z->channels[r.pos], &ui_tmp_ch)) {
+			if (!ref_same(&r, a) && codeplug_channel(z->channels[r.pos], &ui_tmp_ch) &&
+			    !codeplug_kind_trunked(ui_tmp_ch.kind)) {
 				*out = r;
 				return true;
 			}
@@ -495,7 +509,7 @@ bool ui_dual_start(const ui_dual_ref_t *b)
 	ref_here(ui_view(), &ref[0]);
 	ref[1] = *b;
 	// The last B is where the radio is now (moved there since): the last A takes its place, else the next channel
-	if (ref_same(&ref[0], &ref[1]) && a_known && !ref_same(&keep[0], &ref[0]))
+	if (ref_same(&ref[0], &ref[1]) && a_known && !ref_same(&keep[0], &ref[0]) && can_watch(&keep[0]))
 		ref[1] = keep[0];
 	else if (ref_same(&ref[0], &ref[1]) && !b_default(&ref[0], &ref[1]))
 		ref[1] = ref[0];
@@ -764,31 +778,56 @@ void ui_dual_ab_key(void)
 			TEXT_ALT_NEXT "Dual watch is off" TEXT_ALT_CLOSE));
 }
 
+// The selected channel to zone zi, on its first channel that isn't the other one. False: the zone has no such channel
+static bool zone_enter_first(uint16_t zi)
+{
+	ui_dual_t *d = dual();
+	static char msg[CODEPLUG_NAME_LEN + 12];
+	if (!codeplug_zone(zi, z))
+		return false;
+	ui_dual_ref_t r = { false, zi, 0 };
+	while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
+		r.pos++;
+	if (r.pos >= z->count)
+		return false;
+	sbuf_t b;	// the name first: set_pane reads zones into ui_tmp_zone
+	sb_init(&b, msg, sizeof msg);
+	sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
+	sb_str(&b, z->name);
+	if (ref_same(&r, &ref[d->sel]) || set_pane(d->sel, &r))
+		ui_toast(msg);
+	return true;
+}
+
 // The zone keys while it runs: the selected channel goes to the next or previous zone (from the VFO, the zone the
 // radio was last on), on its first channel that isn't the other one. A zone with no such channel is passed over
 static void zone_to(uint16_t zi, int dir)
 {
-	ui_dual_t *d = dual();
 	uint16_t n = codeplug_zone_count();
-	static char msg[CODEPLUG_NAME_LEN + 12];
-	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n)) {
-		if (!codeplug_zone(zi, z))
-			continue;
-		ui_dual_ref_t r = { false, zi, 0 };
-		while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
-			r.pos++;
-		if (r.pos >= z->count)
-			continue;
-		sbuf_t b;	// the name first: set_pane reads zones into ui_tmp_zone
-		sb_init(&b, msg, sizeof msg);
-		sb_str(&b, d->sel ? TR(DUAL_TOAST_B_ZONE, "B zone: ") : TR(DUAL_TOAST_A_ZONE, "A zone: "));
-		sb_str(&b, z->name);
-		if (!ref_same(&r, &ref[d->sel]) && !set_pane(d->sel, &r))
+	for (uint16_t k = 0; k < n; k++, zi = (uint16_t)((zi + n + dir) % n))
+		if (zone_enter_first(zi))
 			return;
-		ui_toast(msg);
-		return;
-	}
 	ui_toast(TR(DUAL_TOAST_NO_OTHER_ZONE, "No other zone"));
+}
+
+// A zone picked in the Zones list or Find: as the zone keys, but a zone with no channel but the other one stays
+// unpicked. A plain zone request would tune its first channel, and that being the other one selects it (#1057)
+bool ui_dual_zone_pick(uint16_t zi)
+{
+	ui_dual_t *d = dual();
+	if (!d->on)
+		return false;
+	ui_go_home();
+	if (zone_enter_first(zi))
+		return true;
+	if (!codeplug_zone(zi, z) || z->count == 0)
+		ui_toast(TR(ZONE_EMPTY_NO_CHANNELS, "Empty zone"));
+	else
+		ui_toast(d->sel ? TR(DUAL_TOAST_A_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: A has it"
+				     TEXT_ALT_NEXT "A has the other channel" TEXT_ALT_CLOSE) :
+				  TR(DUAL_TOAST_B_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: B has it"
+				     TEXT_ALT_NEXT "B has the other channel" TEXT_ALT_CLOSE));
+	return true;
 }
 
 bool ui_dual_zone_step(int dir)
@@ -815,14 +854,14 @@ bool ui_dual_zone_home(void)
 	return true;
 }
 
-// Dual watch on with the last B (the first time, the next channel: B is changed as while it runs), or off: Quick
-// tile 7, the Dual watch key, long SK2
+// Dual watch on with the last B (the first time, or when the last B can't be watched, the next channel: B is changed
+// as while it runs), or off: Quick tile 7, the Dual watch key, long SK2
 void ui_dual_key(void)
 {
 	ui_go_home();
 	if (dual()->on) {
 		ui_dual_stop();
-	} else if (b_last()) {
+	} else if (b_last() && can_watch(&ref[1])) {
 		ui_dual_start(&ref[1]);
 	} else {
 		ui_dual_ref_t here, b;
@@ -845,6 +884,8 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_P25_CALL, "P25 call");
 	if (p->mode == RADIO_MODE_NXDN)
 		return TR(DUAL_VALUE_NXDN_CALL, "NXDN call");
+	if (p->mode == RADIO_MODE_YSF)
+		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 
@@ -877,6 +918,28 @@ static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr
 	}
 	sb_str(&b, TEXT_ALT_CLOSE);
 }
+
+#if CONFIG_YSF
+// "DN: N1ABC 12km", "DN: N1ABC", "N1ABC": the callsign gives way last (caller_buf holds all three of a
+// callsign up to 9 characters)
+static void caller_ysf(char *out, size_t len, const ui_dual_rx_t *x)
+{
+	sbuf_t b;
+
+	sb_init(&b, out, len);
+	sb_str(&b, TEXT_ALT_OPEN);
+	if (x->gps_range && strlen(x->src_name) <= 9) {
+		sb_ysf_caller(&b, x->ysf_sub, x->src_name);
+		sb_chr(&b, ' ');
+		sb_u32(&b, (x->gps_dist_m + 500u) / 1000u, 1);
+		sb_str(&b, "km" TEXT_ALT_NEXT);
+	}
+	sb_ysf_caller(&b, x->ysf_sub, x->src_name);
+	sb_str(&b, TEXT_ALT_NEXT);
+	sb_str(&b, x->src_name);
+	sb_str(&b, TEXT_ALT_CLOSE);
+}
+#endif
 
 // A call that ended on pane i goes to the top of the list
 static void call_ended(ui_dual_t *d, uint8_t i, uint32_t now)
@@ -1139,12 +1202,23 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			ui_dual_rx_t *x = &r[t];
 			x->active = x->heard = true;
 			x->rssi_dbm = v->rssi_dbm;
-			x->dmr = shown_mode(&v->ch) == RADIO_MODE_DMR;	// a P25 or NXDN record keeps DMR
+			x->dmr = shown_mode(&v->ch) == RADIO_MODE_DMR;	// a P25, NXDN or YSF record keeps DMR
+#if CONFIG_YSF
+			if (shown_mode(&v->ch) == RADIO_MODE_YSF && v->ysf.src[0]) {
+				x->ysf = true;
+				x->ysf_sub = radio_ysf_sub(&v->ysf);
+				str_copy(x->src_name, sizeof x->src_name, v->ysf.src);
+				x->gps_range = v->ysf.gps_range;
+				x->gps_dist_m = v->ysf.gps_dist_m;
+				x->gps_bearing = v->ysf.gps_bearing;
+			}
+#endif
 #if CONFIG_DMR
 			x->src = v->dmr.call.src;
 			x->dst = v->dmr.call.dst;
 			x->group = v->dmr.call.group;
-			strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
+			if (!x->ysf)
+				strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
 #endif
 		}
 	}
@@ -1159,7 +1233,12 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				talk_back(d, i, now);
 		}
 		if (x->active) {
-			caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group);
+#if CONFIG_YSF
+			if (x->ysf)
+				caller_ysf(caller_buf, sizeof caller_buf, x);
+			else
+#endif
+				caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group);
 			if (strcmp(caller_buf, p->caller) != 0) {
 				strcpy(p->caller, caller_buf);
 				dirty = true;
@@ -1167,6 +1246,14 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			if (x->heard || heard == UI_DUAL_NONE)
 				heard = i;
 		}
+#if CONFIG_YSF
+		bool range = x->active && x->ysf && x->gps_range;
+		if (p->range != range || p->dist_m != x->gps_dist_m || p->bearing != x->gps_bearing)
+			dirty = true;
+		p->range = range;
+		p->dist_m = x->gps_dist_m;
+		p->bearing = x->gps_bearing;
+#endif
 		bool busy = !own && !x->active && (v->dual_busy & (1u << i)) != 0;
 		if (p->rx != x->active || p->heard != x->heard || p->rssi_dbm != x->rssi_dbm || p->busy != busy)
 			dirty = true;

@@ -66,6 +66,8 @@ int16_t dm1801pro_accel_id(void);	// WHO_AM_I, -1 = no acknowledge
 bool dm1801pro_diag_line(uint8_t i, char *buf, uint8_t len);
 void dm1801pro_diag_reset(void);
 
+// The debug link's CHIP_REG for the FD6818 (board.chip_reg)
+bool dm1801pro_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 bool dm1801pro_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
 
 #endif
