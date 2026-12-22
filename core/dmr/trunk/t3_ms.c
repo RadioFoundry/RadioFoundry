@@ -329,6 +329,17 @@ static bool is_broadcast(const t3_ms_t *ms, uint32_t tg)
 	return false;
 }
 
+// A talkgroup the radio is set to listen to, by its ID
+static bool listed(const t3_ms_t *ms, uint32_t tg)
+{
+	for (uint8_t i = 0; i < ms->cfg->ntg; i++) {
+		if (ms->cfg->tg[i].id == tg && (ms->cfg->tg[i].flags & T3_TG_LISTEN)) {
+			return true;
+		}
+	}
+	return t3_ms_is_dgna(ms, tg);
+}
+
 bool t3_ms_wants_group(const t3_ms_t *ms, uint32_t tg, bool emergency)
 {
 	const t3_cfg_t *c = ms->cfg;
@@ -341,12 +352,7 @@ bool t3_ms_wants_group(const t3_ms_t *ms, uint32_t tg, bool emergency)
 	if ((c->opts & T3_OPT_MONITOR) || (emergency && (c->opts & T3_OPT_EMERGENCY_ANY))) {
 		return true;
 	}
-	for (uint8_t i = 0; i < c->ntg; i++) {
-		if (c->tg[i].id == tg && (c->tg[i].flags & T3_TG_LISTEN)) {
-			return true;
-		}
-	}
-	return t3_ms_is_dgna(ms, tg);
+	return listed(ms, tg);
 }
 
 bool t3_ms_is_dgna(const t3_ms_t *ms, uint32_t tg)
@@ -2434,6 +2440,19 @@ static void udt_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, const ui
 	}
 }
 
+// Accept invalid CRC, a voice grant heard once: a call set up while the TSCC is busy gets one grant, and its late entry
+// repeat comes seconds later. One that names a talkgroup in the radio's list and a listed or learned channel is no
+// noise: the 24 bits of the talkgroup and the 12 of the channel stand in for the CRC. Not a frequency the fixed plan
+// gives, as its formula has one for nearly any number
+static bool grant_fits(const t3_ms_t *ms, const t3_csbk_t *p)
+{
+	t3_chan_t c, f;
+	return ms->state == T3_CAMPED && p->lb && !p->pf && p->fid == 0 &&
+	       (p->op == T3_OP_TV_GRANT || p->op == T3_OP_BTV_GRANT) && listed(ms, p->u.grant.dst) &&
+	       chan_lookup(ms, p->u.grant.lpcn, &c) &&
+	       !(t3_fixed_lookup(&ms->cfg->plan.fixed, p->u.grant.lpcn, &f) && f.rx_hz == c.rx_hz);
+}
+
 void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, const uint8_t d[T3_CSBK_BYTES])
 {
 	// Killed (6.4.10): nothing heard, nothing answered
@@ -2488,7 +2507,9 @@ void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, c
 	}
 	// A continuation carries the whole MBC's CRC, with no mask
 	bool good = t3_crc_ok(d, dt == T3_DT_CSBK ? T3_CRC_MASK_CSBK : cont ? 0 : T3_CRC_MASK_MBC_HDR);
-	if (!good && !((ms->cfg->opts & T3_OPT_ACCEPT_BAD_CRC) && rx_seen(&ms->seen, d, T3_CSBK_BYTES))) {
+	bool known = !cont && t3_csbk_parse(d, &p);
+	if (!good && !((ms->cfg->opts & T3_OPT_ACCEPT_BAD_CRC) &&
+		       (rx_seen(&ms->seen, d, T3_CSBK_BYTES) || (known && dt == T3_DT_CSBK && grant_fits(ms, &p))))) {
 		ms->st.crc_bad++;
 		return;
 	}
@@ -2506,7 +2527,6 @@ void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, c
 		return;
 	}
 	ms->st.csbk += good;
-	bool known = t3_csbk_parse(d, &p);
 	if (ms->state == T3_FOLLOW && slot == ms->call.slot) {
 		// Any CSBK taken on the call's slot keeps it alive, one with another FID included
 		ms->last_act_ms = now;
