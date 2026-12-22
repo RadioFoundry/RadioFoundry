@@ -47,6 +47,16 @@ const board_t board = {
 	.power_default = 4, .display = &disp,
 };
 
+static int lit_pixels(void)
+{
+	int n = 0;
+	color_t bg = gfx_get_pixel(0, gfx_height() - 1);
+	for (int y = 0; y < gfx_height(); y++)
+		for (int x = 0; x < gfx_width(); x++)
+			n += gfx_get_pixel(x, y) != bg;
+	return n;
+}
+
 static void save(const char *name)
 {
 	char path[128];
@@ -139,6 +149,16 @@ static void render_set(const char *cls)
 	snprintf(name, sizeof name, "%s_home_toast", cls); save(name);
 	s.toast = NULL;
 
+	// Charging: a bolt inside the battery in place of the level, so the status bar changes
+	ui_draw_home(&v, &s);
+	int lit_off = lit_pixels(), lit_on;
+	s.charging = true;
+	ui_draw_home(&v, &s);
+	lit_on = lit_pixels();
+	CHECK(lit_on != lit_off);
+	snprintf(name, sizeof name, "%s_home_charging", cls); save(name);
+	s.charging = false;
+
 	s.quick_focus = QT_SQUELCH; s.quick_edit = true;
 	ui_draw_quick(&v, &s);
 	snprintf(name, sizeof name, "%s_quick", cls); save(name);
@@ -216,7 +236,7 @@ static void render_set(const char *cls)
 	v.temporary = true;
 	ui_draw_home(&v, &s);
 	snprintf(name, sizeof name, "%s_home_temp", cls); save(name);
-	char label[20], value[12];
+	char label[20], value[16];
 	CHECK(ui_quick_tile(QT_BANDWIDTH, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(label, "8Width") == 0 && strcmp(value, GLYPH_DOT "12.5k") == 0);
 	s.quick_edit = false;
@@ -225,6 +245,22 @@ static void render_set(const char *cls)
 	v.ch.rx_tone.type = TONE_NONE;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(value, GLYPH_DOT "T100.0") == 0);
+	// TX and RX differ: both, as on Home; RX only: marked R
+	v.ch.rx_tone.type = TONE_CTCSS; v.ch.rx_tone.value = 670;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "T100.0 R67.0") == 0);
+	v.ch.tx_tone.type = TONE_DCS_INV; v.ch.tx_tone.value = 0754;
+	v.ch.rx_tone.type = TONE_DCS; v.ch.rx_tone.value = 023;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "TD754I RD023N") == 0);	// the longest: fits the grid's buffer
+	s.quick_focus = 0;
+	ui_draw_quick(&v, &s);
+	snprintf(name, sizeof name, "%s_quick_tone_split", cls); save(name);
+	v.ch.tx_tone.type = TONE_NONE;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "RD023N") == 0);
+	v.ch.tx_tone.type = TONE_CTCSS; v.ch.tx_tone.value = 1000;
+	v.ch.rx_tone.type = TONE_NONE;
 	s.quick_focus = QT_TONE; s.quick_edit = true; s.tone_target = RADIO_TONE_TX;
 	s.tone_edit.type = TONE_DCS_INV; s.tone_edit.value = 0754;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));

@@ -19,7 +19,7 @@ _Ccm_Spare = 256;		/* CCM the heap leaves free, so the build's memory report sho
 
 SECTIONS
 {
-	.isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); } >FLASH
+	.isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); INCLUDE fota_app_hdr.ld } >FLASH
 
 	.text :
 	{

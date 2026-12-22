@@ -49,6 +49,9 @@ the radio its position).
 The symbol, comment and the DMR destination are set with the debug tool for now
 (`tools/rfoundry_debug.py aprs set ...`), later with qdmr.
 
+With dual watch on, positions over DMR go out on the selected channel. A position that comes due while the radio
+listens on the other channel waits up to 30 seconds for the radio to return.
+
 ## Station details
 
 Open **Stations heard**, select a callsign, and press **OK**. **Message** is first; press OK again to open a message
@@ -144,9 +147,11 @@ The position comes from:
 
 Auto takes a fresh GPS position, else the computer's, else the fixed one.
 
-The position is not only APRS's: DMR calls and location requests (LRRP) use the same one. Its settings are under
-**Settings > Location**: **Position source** (Auto, GPS, Computer, Fixed) and **Fixed position**, a page with
-**Latitude** and **Longitude**. To set the fixed position:
+APRS, DMR calls and replies to location requests (LRRP) use the same position. Choose the source under
+**Settings > Location > Position source**. Firmware without GPS support skips GPS in this list and omits
+**Tools > Position**. You can still enter a fixed position or use a computer that supplies one.
+
+To enter a fixed position, follow these steps.
 
 1. Open Settings > Location > Fixed position, select Latitude and press OK. The value opens for editing.
 2. Type the degrees with the digits, decimal places included: `3`,`3`,`7`,`4`,`9`,`0` is 33.7490. The decimal point is

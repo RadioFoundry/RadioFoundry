@@ -74,7 +74,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Default power | The radio's power levels | The radio's default level ([Radio reference](23-radios.md)) | The transmit power of channels whose power is the radio's ("Radio's" in the channel editor, 0 in the codeplug). Channels with a power of their own keep it. Dimmed on a radio with one level | Works |
 | VFO step | Auto, 2.5, 5, 6.25, 8.33, 10, 12.5, 20, 25, 50, 100 kHz | Auto | The step of Up, Down and the knob in the VFO. Auto is 25 kHz at width 25K and in AM, else 12.5 kHz. 8.33 kHz, the air band spacing, is listed only on radios with air band receive. Only on radios with a VFO | Works |
 | FM broadcast step | 200 kHz, 100 kHz | 200 kHz | The VFO step in the broadcast band. 200 kHz lands on the odd tenths (88.1, 88.3), the stations in the Americas. You can still type any frequency. Only on radios with a broadcast receiver ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) | Works |
-| Mic gain | 0 to 10 | 5 | Microphone level, 2 dB a step. 5 is the radio's normal level. Sets digital voice (DMR, P25 and NXDN), and FM on the radios that set the level in their microphone path ([Radio reference](23-radios.md)). A loud voice is held back rather than distorted. A change counts from the next transmission. Shows "AGC" and can't be changed while Mic AGC is on | Works (digital voice); FM checked on air on one radio |
+| Mic gain | 0 to 10 | 5 | Microphone level, 2 dB a step. 5 is the radio's normal level. Sets digital voice (DMR, P25, NXDN and YSF), and FM on the radios that set the level in their microphone path ([Radio reference](23-radios.md)). A loud voice is held back rather than distorted. A change counts from the next transmission. Not applied to audio a linked program transmits ([USB network](15-usb-network.md#linking-audio-allstarlink-and-dvswitch)). Shows "AGC" and can't be changed while Mic AGC is on | Works (digital voice); FM checked on air on one radio |
 | Mic AGC | On, Off | Off | Evens out your level on DMR: a quiet voice is raised and a loud one lowered, so you don't need to set Mic gain. While it's on, Mic gain stays at 5. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
 | Mic noise reduction | On, Off | On | Reduces steady background noise (fans, engines, wind) in what you send on DMR, also between words. Turn it off if a steady sound you want heard is cut. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
 | Monitor by default | On, Off | Off | Digital monitor (DMR: every talkgroup, promiscuous; Tier III: every talkgroup's call on the system) goes on each time you select a DMR channel, and a scan started from it keeps it on at every channel. **Back** on Home turns it off until the next channel | Works |
@@ -131,8 +131,39 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | USB network at start | On, Off | Off | The radio starts as a USB network adapter instead of a serial port ([USB network](15-usb-network.md#starting-in-network-mode)) | Works |
 | PC answers data | On, Off | Off | Control station mode: while the computer is connected in USB network mode, it answers the data sent to your radio instead of the radio ([USB network](15-usb-network.md#control-station-for-dispatch-software)) | Works |
 | USB address | By DMR ID, 192.168.10.x | By DMR ID | The addresses of the USB network link: from your DMR ID, or the fixed pair 192.168.10.1 (radio) and 192.168.10.2 (computer) | Works |
-| Bluetooth | On, Off | On | Uses the Bluetooth module, on radios with one ([Radios](23-radios.md)). Off makes the radio ignore a paired PTT button or hand mic; the module stays powered. Dimmed until a module answers | Works |
+| Bluetooth | Menu | | Pairing and Bluetooth settings, on radios with a module ([Radios](23-radios.md)); see [Bluetooth](#bluetooth) below | Works |
 | Data services | ARS server, IP gateway: a DMR ID or Off | Off | Opens a screen with the ARS presence server ([ARS](10-messages-and-signaling.md#registration-ars-and-location-lrrp)) and the gateway radio for other networks ([USB network](15-usb-network.md#other-networks-through-a-gateway-radio)). Type an ID and press **OK**; 0 is Off. Both are saved in the codeplug | Works |
+
+#### Bluetooth
+
+| Row | What it does |
+|---|---|
+| Bluetooth | On or Off. Off makes the radio ignore every Bluetooth device; the module stays powered |
+| Pair a device | Searches for devices in pairing mode. Select a device and press **OK** to connect. The radio remembers the last 8 devices |
+| Pair a PTT button | Press the PTT button when the radio asks |
+| Paired devices | The devices the radio remembers. Select one to connect, disconnect or forget the device, and to choose what the device may do: **Auto connect** (connects when Bluetooth comes on), **Audio**, **PTT and keys**, **Computer link** |
+| Disconnect all | Ends every Bluetooth connection |
+| Forget all devices | Clears the paired list and ends every connection, after a question that defaults to **No** |
+| Radio name | The name other devices show for the radio. A new module gets the radio name from the codeplug |
+| Pairing PIN | The 4- or 6-digit code a phone or computer asks for |
+| PTT button press | **Hold** transmits while the button is held; **Toggles** starts and stops with a press each |
+| Headset mic level, Headset volume | 5 steps each, on radios with Bluetooth audio |
+| Radio speaker too | The radio's speaker plays as well while a headset is connected |
+| Computer link | A paired phone or computer gets the same link as the USB cable. Off after every restart, on firmware built with the option |
+
+Rows for something the radio's Bluetooth module can't do are dimmed and show **Not on this radio**.
+
+A device you search for or connect gets the usual choices for its kind: a headset gets audio and PTT, a phone gets PTT
+only. A device that connects without a search first shows **Bluetooth Pairing**: choose **Pair** to keep the device, or
+**Don't pair** (or Back) to turn the device away. Until you answer, the device can't key the radio or use its audio.
+A device turned away gets nothing until the next search or restart. The radio disconnects the device unless that
+would also disconnect another device, since the module ends every classic connection together. **Forget** works the
+same way: the device leaves the list and can't key the radio or use its audio at once, but stays connected while
+another headset, car kit or phone is connected. For the same reason a device's **Disconnect** row reads **Disconnect
+all** while another such device is connected.
+
+Rows that need the module are dimmed until the module is on. A BT01 speaker microphone pairs as a device; its PTT and
+keys work like the radio's own.
 
 ### Power saving (key 7)
 

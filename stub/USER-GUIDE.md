@@ -40,10 +40,10 @@ To read only part of a memory, add `--progmem-range START:END` or `--q128-range 
 If the radio runs a RadioFoundry build with the loader option, you do not need to switch it off.
 
 1. Leave the radio **on** at its normal screen, connected by the cable.
-2. Run the same command and add `--rfoundry-enter`:
+2. Run the same command. The tool finds RadioFoundry running and loads the loader through it:
 
    ```
-   python3 stubtool.py PORT --rfoundry-enter --progmem progmem.bin --q128 q128.bin
+   python3 stubtool.py PORT --progmem progmem.bin --q128 q128.bin
    ```
 
 3. The screen shows "Do Not Power Off" and then stops responding to the keys. This is expected. The LED blinks
@@ -59,24 +59,26 @@ switching off.
 2. Run (`rfoundry_dm1801pro.bin` is the build you want to install):
 
    ```
-   python3 stubtool.py PORT --rfoundry-enter --write-app rfoundry_dm1801pro.bin
+   python3 stubtool.py PORT --write-app rfoundry_dm1801pro.bin
    ```
 
 3. The screen shows "Do Not Power Off". The tool first checks the cable: a few seconds of full-size frames both ways,
    each checked. A cable that damages one stops the install with nothing erased or written. The tool then compares the
    new build with what is in the radio, writes only the blocks that changed (a rebuilt image is often a few seconds, a
-   very different one about 70 seconds), and checks every block after writing. The tool prints how many blocks were written.
-4. Start the new build:
+   very different one about 70 seconds), and checks every block after writing. The tool prints how many blocks were
+   written, then restarts the radio into the new build. Add `--stay` to keep the loader running for further commands.
 
-   ```
-   python3 stubtool.py PORT --attach --board dm1801pro --boot reset
-   ```
+The tool works out the rest from the radio: whether RadioFoundry or a loader left by an earlier run answers, which radio
+it is, and whether the radio starts through RadioFoundry's BL2. The same command works in every one of these states.
 
-`rfoundry flash rfoundry_dm1801pro.bin --board dm1801pro --port PORT` does steps 2 to 4 in one run, and checks the radio
+`rfoundry flash rfoundry_dm1801pro.bin --board dm1801pro --port PORT` does the same, and checks the radio
 afterwards ([tools/rfoundry/README.md](../tools/rfoundry/README.md#the-dm-1801-pro)).
 
-**DB25-D:** the same, with the install image (`rfoundry_db25d_install.bin`) and the script `db25d_update.sh IMAGE PORT`,
-which also restarts the radio and checks that it answers. The tool picks the loader that matches the running build by
+**Radios with a BL2** (see [README.md, The BL2](README.md#the-bl2)): install the install image
+(`rfoundry_<board>_install.bin`), which carries the BL2. Given the application alone (`rfoundry_<board>.bin`), the tool
+installs the install image next to it when that holds the same application, and otherwise refuses before writing
+anything. On the DB25-D, the script `db25d_update.sh IMAGE PORT` also checks that the radio
+answers after the restart. The tool picks the loader that matches the running build by
 itself (a build with DMR keeps it in a different place than one without), so the same command installs a DMR build over
 a build without DMR, one DMR build over another, and a build without DMR over a DMR build. Use `--rfoundry-stub FILE` only
 for a stub built elsewhere; the tool refuses one that does not match the running build, before the radio is touched.
@@ -140,15 +142,18 @@ the backup, small differences in settings are normal.
 ## Leave loader mode
 
 Leave loader mode from the computer, not by switching the radio off: an install that stopped part way leaves the radio
-without firmware, and only the loader can finish the install. Run this with your radio's `--board` id:
+without firmware, and only the loader can finish the install. Run:
 
 ```
-python3 stubtool.py PORT --attach --board dm1801pro --boot reset
+python3 stubtool.py PORT --boot reset
 ```
 
 The radio restarts into its normal firmware. When an install stopped part way, the tool reads that from the radio,
 sends no restart and says to run the install again. If the tool cannot reach the loader, remove all power (battery or
 supply, and the USB cable) for 15 seconds, then switch the radio on.
+
+`--attach` and `--rfoundry-enter` both work on a radio that is on: the tool checks whether the loader, RadioFoundry or a
+radio with no firmware answers, and takes the right route.
 
 ## What the LED means
 
@@ -157,6 +162,7 @@ supply, and the USB cable) for 15 seconds, then switch the radio on.
 | Slow yellow blink (half a second on, half a second off) | The radio is in loader mode and waiting. Nothing is being copied. |
 | Fast yellow blink (an eighth of a second on and off) | Data is being read. Do not touch the radio or the cable. |
 | Three green flashes | Finished. The slow yellow blink comes back after. |
+| Dot dot dash (Morse U), screen dark | No firmware is installed (an install was cut short). The radio waits for a computer: run the install command (`--write-app`). With no computer for a minute it turns off or goes dark, and wakes again when the cable goes in. |
 | Nothing, screen dark, tool says "waiting" | The radio is not in loader mode yet: switch it off, make sure the tool is waiting, then switch it on. |
 
 Yellow is the red and the green LED both full on, so it looks the same on every model. The tool drives each radio's own LED pins (its `pins.h`); `--led-red` and

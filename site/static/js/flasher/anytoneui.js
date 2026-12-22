@@ -14,7 +14,7 @@
 //   update    update (app.js: the running radio named its board, so the variant is known), connect, write, done
 //   restore   at_files (the .CDD, .CDI and .spi), connect, restore (reached from the help task, the radio known)
 
-import { h, t, notice, button, panel, progressBar, logBox } from "./dom.js";
+import { h, t, notice, button, panel, progressBar, logBox, keyedError } from "./dom.js";
 import { register } from "./backends.js";
 import { serialSupported, SerialStream } from "./link.js";
 import { radioPicture, holdKeys, keyList } from "./radiotop.js";
@@ -28,6 +28,7 @@ import { acceptVariant, identifyLink } from "./variantdialogs.js";
 import { detectControl } from "./detectui.js";
 import { verdict, writable } from "./variant.js";
 import { PROBES as VARIANT_PROBES } from "./anytonedetect.js";
+import { stampedImage } from "./stamp.js";
 
 export const BACKEND = "anytone-update";
 export const INSTALL = ["radio", "build", "at_channels", "connect", "write", "done"];
@@ -39,6 +40,12 @@ export const UPDATE = ["update", "connect", "write", "done"];
 let ctx = null;		// from app.js: {S, next, render, fb, flashStarted, flashFinished, flashMark, errorText, dropSerial, stepsFor}
 const S = () => ctx.S;
 const board = () => ctx.fb().boards[S().radio.flash.board];
+// An install's steps: the channel read only where the radio's codeplug has the layout readAnytone reads
+// (anytone_channels)
+const withChannels = (list) => {
+	const b = ctx && S()?.radio ? board() : null;
+	return b ? list.filter((s) => s !== "at_channels" || b.anytone_channels !== false) : list;
+};
 const errText = (e) => (ctx.errorText ? ctx.errorText(e) : String(e?.message || e));
 const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
 // the update mode's key steps beside the radio's picture, with the keys to hold marked (radiotop.js)
@@ -94,7 +101,7 @@ async function openPort() {
 	const a = session();
 	if (a.stream && !a.stream.lost) return a.stream;
 	if (S().sim) return (a.stream = simRadio().stream);
-	if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+	if (!serialSupported()) throw keyedError("flash.err.no_serial");
 	// the chooser lists the variants' USB ids, which the update mode and the PC mode share with the normal mode (seen on
 	// the GD32; the AT32's assumed), and RadioFoundry's; allPortsLink lists every port
 	const port = await navigator.serial.requestPort(a.everyPort ? {} : { filters: portFilters(S().radio) });
@@ -113,7 +120,7 @@ function probeOpener() {
 	let port = null, every = false;
 	const open = async (baud) => {
 		if (S().sim) return simRadio().stream;
-		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+		if (!serialSupported()) throw keyedError("flash.err.no_serial");
 		port ||= await navigator.serial.requestPort(every ? {} : { filters: portFilters(S().radio) });
 		return SerialStream.open(port, baud || BAUD);
 	};
@@ -231,7 +238,7 @@ export function connectView() {
 			// an update's connection to the running radio is gone once the radio is in update mode
 			await ctx.dropSerial?.();
 			const stream = await openPort();
-			const u = new AnytoneUpdate(stream, { log: (l) => a.log.add(l) });
+			const u = new AnytoneUpdate(stream, { log: (l) => a.log.add(l), hello: board().anytone_hello });
 			await u.hello();
 			a.ident = await u.identify();
 			a.radio = u;
@@ -361,8 +368,10 @@ function writePanel({ title, rows, addr, data, report, okText, onDone }) {
 export function writeView() {
 	const a = session();
 	const fw = S().firmware;
-	const data = fw.image;
+	let data;
 	try {
+		// the radio's model in the image stamp: the update mode's identity answer can settle it (stamp.js)
+		data = stampedImage(S(), fw, { identity: a.ident?.model }).image;
 		checkFits(board(), board().app_base, data);
 	} catch (e) {
 		return panel(t("flash.c7.write.title"), errorNotice(errText(e)));
@@ -463,7 +472,7 @@ register({
 	// shared steps), where the board backs up
 	available: (radio, fbd, tk) => (tk === "backup" ? radio.backup.rfoundry === "full"
 		: tk === "install" && !!Object.keys(fbd.boards[radio.flash.board]?.anytone_models || {}).length),
-	steps: (tk, { recovering }) => (tk === "install" ? (recovering ? RECOVER : INSTALL) : tk === "update" ? UPDATE : tk === "restore" ? RESTORE : null),
+	steps: (tk, { recovering }) => (tk === "install" ? withChannels(recovering ? RECOVER : INSTALL) : tk === "update" ? UPDATE : tk === "restore" ? RESTORE : null),
 	stepLabel: (step) => LABELS[step] || step,
 	views: { at_channels: channelsView, connect: connectView, write: writeView, done: doneView, at_files: filesView, restore: restoreView,
 		backup: () => ctx.backupView() },

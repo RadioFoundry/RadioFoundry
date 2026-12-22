@@ -87,7 +87,7 @@ def f4_vectors(out):
 	tb = f4.test_board()
 	doc["test_board"] = {"id": f4.TEST_BOARD, "name": tb["name"], "stub_id": tb["id"], "record": f4.record(tb).hex(),
 			     "owned": [list(r) for r in tb["owned"]], "codec": list(tb["codec"]),
-			     "v2_wiring": f4.record(tb)[1:] == f4.V2_WIRING}
+			     "ram_end": tb["ram_end"], "v2_wiring": f4.record(tb)[1:] == f4.V2_WIRING}
 	with open(os.path.join(out, "f4-vectors.json"), "w") as f:
 		json.dump(doc, f, indent=1)
 
@@ -300,7 +300,7 @@ def main(out):
 	fb = repo.flash_boards()
 	fb["codec_maps"].update(test_maps)
 	fb["c7000"]["codec_maps"].update(test_maps)
-	for name, obj in (("c7000-stub.json", repo.c7000_stub()), ("f4-stub.json", repo.f4_stub()), ("flash-boards.json", fb), ("features.json", {"features": feats}),
+	for name, obj in (("c7000-stub.json", repo.c7000_stub()), ("f4-stub.json", repo.f4_stub()), ("flash-boards.json", fb), ("features.json", {"features": feats, "reported": repo.reported_features()}),
 			  ("variants.json", {"variants": variants}), ("radios.json", {"radios": radios})):
 		with open(os.path.join(out, name), "w") as f:
 			json.dump(obj, f)
