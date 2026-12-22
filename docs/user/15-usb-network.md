@@ -164,8 +164,9 @@ only. `tools/rfoundry_ws.py --radio <radio address> "select?zone=1"` tries it fr
 
 ### The radio's GPS on your computer
 
-On a radio with a GPS, a program on the computer the radio is plugged into can have its position once a second, with
-altitude, speed, course, satellites and the time: it sends `gps` over the web page's connection (`gps?off` stops it).
+On a radio with a GPS, a program on the computer the radio is plugged into can have its position once a second (every 3
+seconds on the programming cable while the radio sends audio linking voice), with altitude, speed, course, satellites
+and the time: it sends `gps` over the web page's connection (`gps?off` stops it).
 `tools/rfoundry_gps.py` does this for you. It prints the positions, or turns them into NMEA sentences for gpsd or a
 mapping program:
 
@@ -177,6 +178,23 @@ python3 tools/rfoundry_gps.py --nmea-udp 127.0.0.1:4349  # NMEA for gpsd: gpsd -
 While the tool runs, takRF can't connect and the radio's web page shows the status only. The position is the radio's own GPS, never one your computer or phone gave the radio, and it is
 exact, whatever the position ambiguity setting. Nothing comes while Settings > Location > GPS is off or without a fix.
 
+### A rig control page in your browser
+
+`tools/ws_rig_control.html` is a demo of all of the above in one web page: the status, zone and channel stepping and
+selecting, the GPS position, the radio's screen, receive audio, its keys and PTT, and a box to send any message. It
+is also a working example for writing your own program.
+
+**Serve it from a web server on the computer the radio is plugged into. Double-clicking the file does not work:** the
+radio refuses a page opened from disk. Python's built-in server is enough:
+
+```
+cd tools
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000/ws_rig_control.html`, enter the radio's address and press **Connect**. Close the
+radio's own web page and takRF first: the radio takes one connection at a time.
+
 > **Warning: send only to the radio's own address.** The radio passes messages for other addresses in its range to
 > the air as DMR data, so a message to another address makes the radio transmit. Messages to the radio's own address
 > never go on the air: to a port the radio doesn't serve, your program gets a "port unreachable" error back. Whenever
@@ -186,15 +204,34 @@ exact, whatever the position ambiguity setting. Nothing comes while Settings > L
 ## Linking audio: AllStarLink and DVSwitch
 
 The radio speaks the USRP voice protocol on UDP port 34001, the protocol AllStarLink's USRP channel driver and DVSwitch
-Analog_Bridge use. A node on your computer hears what the radio receives and talks through it, as an RF link:
+Analog_Bridge use. A node on your computer hears what the radio receives and talks through it, as an RF link.
 
-- AllStarLink: `rxchannel = usrp/<radio address>:34001:32001` in the node's `rpt.conf` section.
+A radio with USB links directly:
+
+- AllStarLink: `rxchannel = USRP/<radio address>:34001:32001` in the node's `rpt.conf` section.
 - Analog_Bridge: `txPort = 34001`, `rxPort = 32001`, the radio's address as the destination.
+
+A radio without USB links over its programming cable ([PPP](#network-over-the-programming-cable-ppp)). The standard
+installation leaves audio linking out to save memory. To add it, turn on **Audio linking (USRP over UDP, port 34001)**
+in a **Custom** build ([Installing](02-installing.md#install-with-the-web-installer)). The cable is too slow for plain
+audio, so these radios send ADPCM, a quarter of the bytes. AllStarLink and Analog_Bridge take plain audio only, so
+these radios need a bridge program on the node's computer that converts between ADPCM and plain audio. RadioFoundry
+does not include one yet.
 
 While the radio receives a signal (the squelch open, or a DMR call playing), it sends the audio to your computer's
 UDP port 32001, with the squelch as the keyup flag. When the program keys up, the radio transmits its audio on the
 current channel: on FM through the radio's own transmit audio (its tone and deviation limit apply), on DMR as a call
 to the channel's contact. The radio stops transmitting when the program unkeys, stops sending, or after 3 minutes.
+
+On DMR the program's audio goes out at the level it is sent. The radio's Mic gain, Mic AGC and Mic noise reduction
+are for the microphone only and are not applied to it, so set the level in the program (peaks near -6 dBFS work
+well), or turn on its own AGC. Earlier builds raised this audio by the Mic gain; a program set up for them now
+sounds quieter by that much.
+
+On a radio connected by a serial cable, the radio does nothing else while the program transmits: its keys, PTT and
+knob are ignored, the screen updates once a second, and APRS and other background services wait. The power key or
+switch still turns the radio off. Its web page, SNMP, TFTP and the debug link don't answer over the network until the
+program unkeys, so a program should not ask the radio anything while it transmits. A radio connected by USB keeps working normally.
 Received audio follows the volume knob. `tools/usrp_client.py` is a small test program
 (`tools/usrp_client.py <radio address> tone 1000 3` transmits a tone for 3 seconds).
 

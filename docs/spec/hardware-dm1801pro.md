@@ -111,8 +111,8 @@ Bluetooth.
 Three-wire serial, bit-banged: clock PTA7, data PTA8, chip select PTA30. A frame is CS low, an 8-bit address (bit 7 set
 for a read), 16 data bits MSB first, CS high. The radio's wait per half clock is five passes of a short busy loop,
 well under a microsecond at the 168 MHz core clock, so with the GPIO calls a frame takes some tens of microseconds (unverified;
-an earlier reading took the loop for 5 microseconds). RadioFoundry clocks it at 1 us per half clock, still slower than the
-radio; the per-burst switch (5.6) needs the speed.
+an earlier reading took the loop for 5 microseconds). RadioFoundry clocks it at the shared 3-wire timing
+(`RFBUS_3W_*_US` in `drivers/rf/rfbus/rfbus.h`), fast enough for the per-burst switch (5.6).
 
 ### 5.2 Frequency and band
 
@@ -192,7 +192,7 @@ which gives receive audio on the speaker path (measured).
   still follows that order with 1 ms waits, and FM transmit works with it.
 - RSSI register 0x67, low 9 bits: dBm = value / 2 - 160 (FD6818 programming guide; 0x2C = 0x0022 sets 2 dB of external
   LNA gain). On this radio that formula reads high, by an amount that changes with frequency, so RadioFoundry adds a correction
-  table (`rssi_cal` in `radio_dm1801pro.c`, `fd6818_rssi_cal_db`), measured against another radio (2026-10-20).
+  table (`rssi_cal` in `radio_dm1801pro.c`, `rssi_cal_db`), measured against another radio (2026-10-20).
   - UHF: the SDR bench's carrier at three levels from -125 to -99 dBm, both radios side by side on identical dummy
     loads, read +16 dB at 451.5 MHz, +11 dB at two test frequencies near 461 MHz, +10 dB near 467 MHz (linear, an offset only; the
     same in FM and DMR). Corrections -16 dB at 400-451, -11 at 461, -10 at 467-470. 400-450 isn't measured: 451's value
@@ -232,8 +232,9 @@ per-burst handlers (5.4), the bandwidth word and the sub-audio bytes (0x201 / 0x
 the HR_C7000 side the code examined writes FM_BANDWIDTH once (0x5F) and FM_DEV_COEF once at start-up (0x33500), and no
 SUBVOICE_COEF write with a band test was found (?). So the per-band modulation byte is the only VHF deviation value:
 on the radio examined the VHF bytes are about three times the UHF ones, which keeps f x byte about the same on both
-bands, as the DM-32UV's K / f model assumes ([hardware-dm32.md](hardware-dm32.md) 11.3). RadioFoundry uses the UHF tone
-deviations on VHF too (`modem-hrc7000.md` 8.3, unverified).
+bands, as the DM-32UV's K / f model assumes ([hardware-dm32.md](hardware-dm32.md) 11.3). RadioFoundry uses the same tone
+deviations on both bands, and on air the CTCSS and 1750 Hz deviations on VHF match UHF (`modem-hrc7000.md` 8.2, 8.3,
+measured).
 
 Transmitter safe state (`board_rf_safe`, [crash-log.md](crash-log.md) 8), at every fault, reset and stub entry and first
 in `main()`: the TX path selects (0x1F, 0x27) low, DAC B (the PA drive) 0 and powered down; on the fault and reset
@@ -321,7 +322,7 @@ The modem is the HR_C7000's, so the slot engine, the interrupt glue and the PCM 
 
 Voice-access slot polarity: this board kept the driver's old default of `HRC7000_RX_NEXT_SLOT_XOR` = 1 and played every DMR
 call silent (2026-10-22, bench speech: `voice.rx_peak` 6 with 1, 32768 with 0), every other counter clean. The board
-config sets 0 now, the driver's default ([gotchas.md](gotchas.md) 14.16, [modem-hrc7000.md](modem-hrc7000.md) 5.3).
+config sets 0 now, the driver's default ([gotchas](gotchas/14-sfr.md) 14.16, [modem-hrc7000.md](modem-hrc7000.md) 5.3).
 
 ### 5.7 FD6818 register fields
 
@@ -525,26 +526,35 @@ The power level is one value for the three arrays: 0 = low (0x40 / 0xD0), 1 = mi
 (0x4A / 0xDA, also used for 3). The radio's menu shows the setting as High / Low / Middle and stores 2 / 0 / 1, and the
 drive bytes rise with the level in every segment. RadioFoundry's L / M / H use the same arrays and the same lookup.
 
-RadioFoundry has five power levels: 2, 3 and 4 are L, M and H. Levels 0 and 1 are 37 % and 65 % of the low array's
-drive: drafts, to be set with a wattmeter ([power-calibration.md](../testing/power-calibration.md)). On the SDR bench
-at 445 MHz (DMR bursts, relative to L, drive 1616):
+RadioFoundry has five power levels: 250 mW, 1 W, 2.5 W, 4 W and 7 W. The top three are the low, middle and high
+rows. The two lower levels are parts of the low row's drive, placed with the shared row helper
+(`bf_cal_drive_pos`): 410 and 730 thousandths on VHF, 460 and 740 on UHF. The watts take the high row as the rated
+7 W; the SDR bench measures output relative to the rows.
 
-| Drive | 300 | 450 | 600 | 750 | 900 | 1050 | 1200 | 1400 |
-|---|---|---|---|---|---|---|---|---|
-| dB | -22.6 | -13.9 | -10.3 | -7.7 | -6.2 | -4.7 | -3.7 | -1.7 |
+Output on the SDR bench, FM carrier, every full point (dB relative to the low row):
 
-At 146 MHz the curve is flatter and not monotonic below drive 450.
+| MHz | Middle row | High row | 250 mW level | 1 W level |
+|---|---|---|---|---|
+| 137.5 | +3.5 | +5.0 | -5.6 | -2.1 |
+| 146.5 | +3.0 | +4.8 | -7.7 | -2.6 |
+| 155.5 | +2.6 | +4.7 | -8.5 | -2.9 |
+| 164.5 | +3.3 | +4.7 | -8.7 | -3.4 |
+| 173.5 | +2.2 | +5.0 | -9.3 | -3.6 |
+| 400.5 | +2.2 | +4.0 | -8.9 | -2.8 |
+| 417.75 | +3.4 | +5.3 | -8.9 | -2.9 |
+| 435 | +2.5 | +5.0 | -8.1 | -2.8 |
+| 452.25 | +2.4 | +4.5 | -7.6 | -2.7 |
+| 469.5 | +2.2 | +4.3 | -7.3 | -2.6 |
 
-M and H gave 3.1 and 3.7 dB over L at 445 MHz, and 3.8 and 5.5 dB over L at 146 MHz.
+With the high row at 7 W, the low row gives 2.1-2.8 W and the middle row 3.6-5.0 W. The 250 mW level gives 260-610 mW
+and the 1 W level 0.96-1.45 W, the lowest at the top of the VHF band. Output against drive falls smoothly to about 10 %
+of the low row's drive, where the PA stops: the 250 mW level's drive is at least 3 times that drive at every point. The
+output against drive doesn't follow from the rows: the drive for 1 W less 10 dB ranges from 22 % to 46 % of the low row
+over the bands, and the slope between the rows doesn't predict which. Hence fixed parts per band, set from the measured
+curve, with the margin on the low side.
 
-**L / M / H on air.** At the test frequency (between the 452.5 and 470 MHz points) the radio examined gets a middle drive 1.40
-times the low drive and a high drive 1.46 times the middle, in DAC counts. The bench run used RadioFoundry's older lookup,
-within 9 counts of the radio's own; the lookup is now the radio's. The drive steps are about even, so the 0.4 dB
-between L and M against 4.4 dB between M and H on the SDR bench (section 10) doesn't come from the calibration or from
-RadioFoundry's lookup. It points at the PA's response to the drive
-voltage, or at the measurement. Diagnostics lines `pa 145`, `pa 435` and `pa tx` show L / M / H as DAC counts (`pa
-tx` at the last TX frequency) and `pa <kHz>k dac` the drive the last transmission used, so a wattmeter reading can be
-set against them.
+Diagnostics lines `pa 145`, `pa 435` and `pa tx` show L / M / H as DAC counts (`pa tx` at the last TX
+frequency) and `pa <kHz>k dac` the drive the last transmission used, so a wattmeter reading can be set against them.
 
 ### 6.5 The codec in the program flash
 
@@ -657,8 +667,8 @@ Direct inputs: PTB11 PTT, PTB12 SOS, PTB26 SK1 (upper side key), PTB27 SK2 (lowe
 PTB11 (PTT) is also the programming cable's host-to-radio serial line, as on the DM-32UV (hardware-dm32.md 6.2):
 every 0 bit the host sends pulls it low. Before the fix, two low key scans passed the debounce and made 13 short DMR
 keyups during a debug link soak and one during an MMDVM network call (2026-10-16). The key scan now counts a low PTT
-pin as pressed only after 50 ms without a good byte from the host, held low that way for 20 ms
-(`drivers/input/sharedptt`, gotchas 16.2); diagnostics line 0
+pin as pressed only after 50 ms without a good byte from the host, held low that way for 20 ms with no flagged
+character, which starts the hold over (`drivers/input/sharedptt`, gotchas 16.2); diagnostics line 0
 counts the ignored lows (`ptt ign`). On the radio (measured): 30 s of debug link polling gave `ptt ign 20`, and the two
 hotspot network cases another 14, with no PTT press.
 
@@ -684,13 +694,11 @@ receiving and orange flashing while scanning.
 
 ## 10. Open items
 
-- VHF transmit on air. The code follows the radio's (5.5, "VHF transmit"), but no VHF transmission has been checked.
-  To check: the carrier on frequency at L / M / H (the `pa 145` line gives the drive), CTCSS, DCS and the 1750 Hz tone
-  deviation against the UHF values (the tone deviations are the UHF ones, unverified), and a DMR burst decoded on VHF.
-- The power levels on air: on the SDR bench L and M are only 0.4 dB apart and H is 4.4 dB above M (2026-10-16, the test
-  frequency, the drive from the 0x40 / 0x45 / 0x4A arrays). The drive itself steps evenly (6.4, "L / M / H on air"), so the
-  cause is the PA or the measurement. The SDR's levels are relative and the radio is in its near field, so this wants
-  a wattmeter, read against the `pa tx` diagnostics line.
+- VHF transmit on air. The code follows the radio's (5.5, "VHF transmit"). CTCSS and the 1750 Hz tone deviation on VHF
+  match UHF (`modem-hrc7000.md` 8.2, 8.3, measured). To check: the carrier on frequency at L / M / H (the `pa 145` line
+  gives the drive), DCS, and a DMR burst decoded on VHF.
+- The power levels in watts: the levels take the high row as 7 W (6.4). A wattmeter reading at the high row would
+  confirm the scale.
 - The display controller part and its contrast.
 - FM transmit deviation at 12.5 kHz. The TX limiter is 5 there, scaled from the 25 kHz results (section 12); not
   measured. Speech deviation at both bandwidths with the new limiter needs a cable-out session. The radio itself
@@ -864,4 +872,15 @@ after RF on. Fixed by switching the FD6818 straight between RX and TX per burst 
 
 ## Receive past the rated bands
 
-16-65, 174-400 and 470-740 MHz: the FD6818 band table. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Not measured on the radio.
+16-65, 174-400, 470-584 and 740-880 MHz. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2).
+
+| Range | Basis |
+|---|---|
+| 16-65, 174-400, 470-584 MHz | The synthesizer's lower half ([rf-fd6818.md](rf-fd6818.md#synthesizer-lock)). This radio writes no band word (5.2), so the chip picks its own divider. The bench unit locks from 15.5 MHz to 585.0 MHz; the 1 MHz margin is for temperature. |
+| 585-739 MHz | Not listed: the synthesizer never locks from 585.25 to 738.0 MHz on the bench unit, whatever the band words. |
+| 740-880 MHz | The synthesizer's upper half, which locks from 738.25 MHz to 1262.5 MHz. The top is the last frequency that reaches 12 dB SINAD. |
+
+Measured on the bench unit, cabled, FM 12 dB SINAD (in band, 430.2875 MHz: -123 dBm): -122 at 180 MHz, -114 to -116 at
+220-300, -122 at 350, -108.5 at 580, -71 at 740, -70.5 at 761, -59.5 at 790, -50 to -54 at 820-880. Past 740 MHz only strong nearby
+signals are heard. The receiver's gain word (0x13) reads 0x03DF in every band; full gain (0x03FF) changes nothing
+from 180 to 851 MHz, so this radio keeps one word. 16-65 MHz is not measured.

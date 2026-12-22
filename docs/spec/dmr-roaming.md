@@ -353,10 +353,12 @@ zone has it, only those channels are sites. Whether qdmr exposes this bit for th
 
 - `radio_req_roam(cmd)` (`RREQ_ROAM`): `RROAM_ZONE_OFF` 0, `RROAM_ZONE_ON` 1, `RROAM_ZONE_TOGGLE` 2, `RROAM_NOW` 3,
   `RROAM_LOCK` 4, `RROAM_UNLOCK` 5, `RROAM_LOCK_TOGGLE` 6.
-- `radio_view_t.roam` (`radio_roam_view_t`): zone flag, state, trigger, block reason, site count, current and home
-  index, the current average, counters, and per site its channel number and last measurement; for the survey the
-  visit kind, the schedule's confidence and next window, the pending confirm, the survey counters, and per site its
-  survey average, its age, its beacon phase and whether it is fresh.
+- `radio_view_t.roam` (`radio_roam_view_t`), what the screens show: zone flag, state, trigger, block reason, site
+  count, current and home index, the current average, the moves to another site; for the survey the visit, the
+  schedule's confidence and the pending confirm.
+- `radio_with_roam_detail()` (`radio_roam_detail_t`), the rest, for the debug link, one copy outside the view: the
+  other counters, the next window, and per site its channel number, last measurement, survey average, its age, its
+  beacon phase and whether it is fresh.
 - `radio_sm_shown_view()`: the view the screens get during a survey visit (the site the radio returns to).
 - The engine is `core/radio/roam.c` (pure logic: sites, averages, triggers, the search sequence, the choice; no
   hardware and no codeplug, like `scan.c`); `core/radio/radio_sm.c` builds the site list, tunes, measures and applies
@@ -420,7 +422,7 @@ later. MMDVM duplex hosts send their own beacons (the host's setting), not throu
 | `ROAM_SITES_MAX` | 16 | RAM; a wide-area zone rarely has more |
 | `ROAM_SETTLE_MS` | 400 | the call stack's 300 ms repeater hold plus the retune |
 | `ROAM_LISTEN_MS` | 1500 | four superframes: a busy repeater is heard, an idle one is not |
-| `ROAM_PROBE_MS` | 2500 | three wake-up attempts of 600 ms plus the measurement |
+| `ROAM_PROBE_MS` | 2500 | includes the wake-up attempts and the measurement |
 | `ROAM_DWELL_MS` | 30000 | minimum time on a site before an automatic search |
 | `ROAM_WEAK_MS` / `ROAM_WEAK_SAMPLES` | 5000 / 20 | a weak site, not a fade |
 | `ROAM_QUIET_MS` | 3000 | after the last reception or transmission (hang time, the answer) |

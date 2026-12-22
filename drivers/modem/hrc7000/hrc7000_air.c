@@ -85,7 +85,7 @@ uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias)
 
 // TX_SPACE events in a row are one (the count is tx_space's), and the last place is kept for TX_DONE: the core's TX
 // off waits on it
-static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t)
+static AIR_ISR void ev_push_arg(hrc7000_air_t *a, uint8_t kind, uint32_t t, uint8_t arg)
 {
 	uint8_t used = (uint8_t)(a->ev_head - a->ev_tail);
 	if (kind == AIR_EV_TX_SPACE && used > 0 && a->evq[(uint8_t)(a->ev_head - 1u) % HRC7000_AIR_EVQ].kind == kind) {
@@ -97,9 +97,15 @@ static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t)
 	}
 	hrc7000_air_ev_t *e = &a->evq[a->ev_head % HRC7000_AIR_EVQ];
 	e->kind = kind;
+	e->arg = arg;
 	e->t_us = t;
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	a->ev_head++;
+}
+
+static AIR_ISR void ev_push(hrc7000_air_t *a, uint8_t kind, uint32_t t)
+{
+	ev_push_arg(a, kind, t, 0);
 }
 
 static uint8_t txq_count(const hrc7000_air_t *a)
@@ -274,10 +280,12 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 			w(a, C7_WORK_MODE, C7_WORK_MODE_FM);
 		}
 	}
+	hrc7000_air_tx_pre_on(a->dev, false, chip && a->mod_saved);	// the board's again, for its DMR bursts
 	a->mod_saved = false;
 	a->tx = HRC7000_AIR_RX;
 	a->st.tx_done++;
-	ev_push(a, AIR_EV_TX_DONE, t);
+	ev_push_arg(a, AIR_EV_TX_DONE, t, a->stalled ? 1u : 0u);
+	a->stalled = false;
 }
 
 // A slot boundary: set up the slot that goes on air about 5 ms from now
@@ -387,9 +395,10 @@ AIR_ISR void hrc7000_air_isr_rftx(hrc7000_air_t *a)
 // --- Task side ---
 
 void hrc7000_air_init(hrc7000_air_t *a, hrc7000_t *dev, const hrc7000_dmr_ops_t *ops, hrc7000_air_buf_t *buf,
-		      air_softmodem_t *sm)
+		      air_softmodem_t *sm, const hal_baseband_t *tap_desc)
 {
 	memset(a, 0, sizeof(*a));
+	a->tap_desc = tap_desc;
 	a->dev = dev;
 	a->ops = ops;
 	a->buf = buf;
@@ -467,7 +476,8 @@ bool hrc7000_air_open(hrc7000_air_t *a, const air_profile_t *p, uint32_t fit, ai
 		return false;
 	}
 	if ((fit & AIR_FIT_RX) != 0
-	    && !air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, sm_out, a)) {
+	    && (!air_softmodem_rx_open(a->sm, p, HRC7000_AIR_RATE_HZ, 0, 0, sm_out, a)
+		|| (a->tap_desc != NULL && !air_softmodem_rx_path(a->sm, a->tap_desc)))) {
 		return false;
 	}
 	lock(a);
@@ -505,6 +515,7 @@ void hrc7000_air_close(hrc7000_air_t *a, bool chip)
 				w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 				if (mod) {
 					w(a, C7_RF_MOD_BIAS, a->mod_bias);
+					hrc7000_air_tx_pre_on(a->dev, false, true);
 				}
 			}
 		}
@@ -536,7 +547,11 @@ void hrc7000_air_suspend(hrc7000_air_t *a)
 	lock(a);
 	if (a->open || a->tap) {
 		if (a->tx != HRC7000_AIR_RX) {
+			bool mod = a->mod_saved;
 			tx_stop(a, now(a), false);
+			if (mod) {
+				hrc7000_air_tx_pre_on(a->dev, false, true);	// the slot engine's transmissions need the board's
+			}
 		}
 		a->copy = false;	// the saved registers stay: they are put back at the end
 		a->suspended = true;
@@ -587,6 +602,7 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 		uint32_t last = a->tick_any ? a->t_tick : a->t_begin;
 		if ((uint32_t)(t - last) > STALL_US || (!a->pa && (uint32_t)(t - a->t_begin) > NO_KEY_US)) {
 			a->st.stalls++;		// no slot clock or no RF TX interrupt: never leave the PA up without them
+			a->stalled = true;
 			tx_stop(a, t, true);
 		}
 	}
@@ -607,7 +623,7 @@ void hrc7000_air_poll(hrc7000_air_t *a)
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		hrc7000_air_ev_t e = a->evq[a->ev_tail % HRC7000_AIR_EVQ];
 		a->ev_tail++;
-		air_event_t ev = { .kind = e.kind, .t_us = e.t_us, .arg = 0, .chunk = NULL };
+		air_event_t ev = { .kind = e.kind, .t_us = e.t_us, .arg = e.arg, .chunk = NULL };
 		air_event_cb_t cb = a->cb;
 		if (cb != NULL) {
 			cb(&ev, a->cb_ctx);
@@ -626,6 +642,9 @@ bool hrc7000_air_tx_begin(hrc7000_air_t *a)
 		a->mod_bias = r(a, C7_RF_MOD_BIAS);
 		a->mod_saved = true;
 		w(a, C7_RF_MOD_BIAS, hrc7000_air_mod_bias(a->p, a->mod_bias));
+		// The chip's own TX data advance: with a board's larger one (for its DMR bursts) the RF TX interrupt came for
+		// the session's first transmission only, and every later one ended unkeyed (modem-hrc7000.md 10.2)
+		hrc7000_air_tx_pre_on(a->dev, true, true);
 		w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
 		w(a, C7_LAYER2_SLOTON, 0);
 		w(a, C7_WORK_MODE, C7_WORK_MODE_FM);	// through FM: resets the state machine

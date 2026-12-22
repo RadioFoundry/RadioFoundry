@@ -146,9 +146,14 @@ retune not yet taken and what was queued after it.
 
 **A bad CRC.** A CSBK or MBC block whose CRC fails the standard check (TS 102 361-1 B.3.12) is dropped and counted.
 With the channel's Accept invalid CRC (`channel_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md)
-7.3.3; the radio core sets `T3_OPT_ACCEPT_BAD_CRC`) it is taken when the same 12 octets failed among the last four
-failures (`core/fec/rx_seen.h`): a system whose control channel fails the check on every PDU repeats its PDUs, and one
-damaged on the air rarely decodes the same twice. An MBC counts as failed when its header or its continuation failed.
+7.3.3; the radio core sets `T3_OPT_ACCEPT_BAD_CRC`) it is taken when the same 12 octets are among the last 12 different ones that
+failed (`core/fec/rx_seen.h`): a system whose control channel fails the check on every PDU repeats its PDUs, and one
+damaged on the air rarely decodes the same twice. The table has to hold the TSCC's whole rotation (Alohas, broadcasts,
+one PDU per adjacent site): with fewer places each PDU is pushed out before its next copy. A voice grant is taken the
+first time, since a call may get one grant and its late entry repeat only seconds later, when its talkgroup is in the
+radio's list (not follow all) and its channel was learned or is programmed (`grant_fits`): those 36 bits stand in for
+the CRC. Not a frequency the fixed plan gives, as its formula has one for nearly any number. An MBC counts as failed
+when its header or its continuation failed.
 While the last PDU taken failed its check, the engine is listen-only (`t3_ms_t.unverified`, `may_send`): it doesn't
 register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that.
 
@@ -224,6 +229,7 @@ one, else the TSCC's. On the payload channel:
 
 | Heard on the call's slot | Result |
 |---|---|
+| voice, its header missed or its LC not readable | played as the granted call ([dmr-voice.md](dmr-voice.md) 4) |
 | any burst with voice or data sync, idle bursts in the hang included (6.6.2.3.2.9 a) | the call stays alive |
 | P_CLEAR for the call, or to ALLMSI | return; to the LPCN it names, or to the frequencies of its appended block (LPCN 0xFFF, an MBC), else to the last TSCC |
 | P_MAINT disconnect from the call's source (either party of a private call) | return |
@@ -268,10 +274,10 @@ One request at a time, on the TSCC's first slot (TS1 on a dedicated TSCC).
 |---|---|
 | Before the first try | an Aloha heard since the radio came to this TSCC |
 | Each inbound slot | the AT bit for the slot's inbound decoded and free (below); the Aloha's Mask matches the radio's ID; the Service Function allows the service (table below). An emergency skips Mask and Service Function unless the Mask is 24 |
-| A slot not permitted | wait for the next permitted one |
+| A selected slot is barred or withdrawn | if Mask or Service Function bars the request, or the AT bit is busy or not decoded, pick another slot at random 1 to Backoff frames later without counting a try (6.2.1.1.6, table 6.3) |
 | After a try | the answer may come in any of the NWait + 1 frames after the try's own (6.2.1.1.5, figure 6.7); no new try before the last of them has passed. The wait runs from the burst on air: the radio's stack reports it sent, and a burst it dropped goes to the backoff at once |
 | No answer | try again 1 to Backoff frames later, at random (table 6.3); NRand_NR tries (NRand_NE for an emergency), then no answer |
-| Overall | TRand_TC from the request, then timeout |
+| Overall | TRand_TC from the request. At expiry, no new try starts. If an answer window is open, wait through its last frame before timing out (6.2.1.1.7 b) |
 | C_WACKD, C_QACKD | stop retrying; TP_Timer for a call, TNP_Timer for the rest; a further one restarts it |
 
 Which CACH's AT bit describes the TSCC's inbound depends on the Aloha's Offset bit. A CACH describes the inbound slot
@@ -318,12 +324,19 @@ list when none was sent, or for a list since changed, gets nothing.
 | another ACK-class reason | not a registration answer (table 7.41): ignored |
 | C_NACKD Reg_Refused | hunt; registers again on returning, after 30 s at the earliest |
 | C_NACKD Reg_Denied | the area is denied; hunt |
-| none (NRand_NR tries) | the record stays as it was; tries again after 30 s |
+| NRand_NR tries exhausted or TRand_TC expires | resume the hunt at the next candidate (6.3.3.1 h); no further change to the registration record, and the next attempt waits at least 30 s |
 
-C_NACKD MS_Not_Registered to any other request (6.4.4.1.12) means the TSCC has no record of the radio: it registers
-again before asking for anything else.
+C_NACKD MS_Not_Registered to a request other than registration or de-registration (6.4.4.1.12) means the TSCC has no
+record of the radio: it registers again before asking for anything else.
 
-De-registration is the same request with Reg_Dereg 0. After it the engine doesn't register again until restarted.
+De-registration (6.4.6) is the same request with Reg_Dereg 0. Sending it discards the retained SYS_AREA and marks
+registration as needed. Only C_ACKD Reg_Accepted from REGI completes the debug link's DEREG and suppresses
+registration until restart. Other acknowledgements, including a late reply to a canceled status, leave it pending.
+The attempt ends after unanswered retries or at T_Dereg (2 s from the start), whichever comes first.
+If it was sent but not acknowledged, the engine tries to register again because the debug command stays on the
+system. If it was never sent, the old record stays. In the standard, either Reg_Accepted or expiry of T_Dereg
+allows the radio to finish switching off or changing networks. RadioFoundry does not send a Tier III
+de-registration on those paths (section 12.4).
 
 ### 7.3 Calls (6.6.1, 6.6.2.2)
 
