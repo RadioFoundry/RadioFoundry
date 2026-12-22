@@ -71,9 +71,15 @@ def tool(name):
     return mod
 
 
+def slot_base(board):
+    """Address of the codec slot (the board's one codec window), None on a board with no codec in flash."""
+    return board.codec.windows[0][0] if board.codec.windows else None
+
+
 def slot_offset(board):
-    """Offset of the codec slot from the application base (the board's one codec window)."""
-    return board.codec.windows[0][0] - board.app_base
+    """Offset of the codec slot from the application base, None on a board with no codec in flash."""
+    base = slot_base(board)
+    return None if base is None else base - board.app_base
 
 
 def split_slot(board, image):
@@ -81,7 +87,7 @@ def split_slot(board, image):
     merged in (the build's _codec.bin, tools/hrc7000_codec.py) carries "DDRC" at the slot; everything between the
     application and the slot must be 0xFF, as hrc7000_codec.merge() pads it."""
     off = slot_offset(board)
-    if len(image) < off + 4 or struct.unpack_from("<I", image, off)[0] != SLOT_MAGIC:
+    if off is None or len(image) < off + 4 or struct.unpack_from("<I", image, off)[0] != SLOT_MAGIC:
         return image, None
     app = image[:off].rstrip(b"\xFF")
     return app, image[off:]
@@ -90,12 +96,18 @@ def split_slot(board, image):
 def contiguous(board, app, slot=None):
     """What a serial route writes from the application base: the application, then 0xFF and the slot."""
     off = slot_offset(board)
+    if off is None:
+        if slot is not None:
+            raise SerialError("%s keeps no codec in flash, so there is no codec slot to write" % board.name)
+        if len(app) > board.flash_end - board.app_base:
+            raise SerialError("the application (%d bytes) does not fit before the end of flash" % len(app))
+        return bytes(app)
     if len(app) > off:
         raise SerialError("the application (%d bytes) runs into the codec slot at 0x%08X"
-                          % (len(app), board.codec.windows[0][0]))
+                          % (len(app), slot_base(board)))
     if slot is None:
         return bytes(app)
-    if len(slot) > board.flash_end - board.codec.windows[0][0]:
+    if len(slot) > board.flash_end - slot_base(board):
         raise SerialError("the codec slot (%d bytes) does not fit before the end of flash" % len(slot))
     return bytes(app) + b"\xFF" * (off - len(app)) + bytes(slot)
 
@@ -222,6 +234,13 @@ def decide_codec(board, route, requested, slot_in_image, have_file, probe_result
     stays as it is, and the check after the restart says whether DMR voice is ready."""
     hint = ("give --stock FILE with your codec source (DM-1801 Pro: a program flash read, stubtool.py PORT --progmem "
             "FILE; DM-32UV: the stock firmware file)")
+    if slot_base(board) is None:
+        # no codec in flash: nothing to keep or write, on either route; a modem that plays the voice reports its own
+        if requested == "merge":
+            raise SerialError("%s keeps no codec in flash, so --codec merge has nothing to write" % board.name)
+        present = board.codec_present((probe_result or {}).get("codec"))
+        return "keep", "this radio keeps no codec in flash, so the update writes the application only", None, \
+            present, None
     if requested == "merge" and not (slot_in_image or have_file):
         raise SerialError("--codec merge needs the codec: " + hint)
     if requested != "keep":
@@ -249,12 +268,12 @@ def describe(board, route, raw, mode):
     """The plan's lines."""
     lo, hi = board.app_base, board.app_base + len(raw)
     kb = (len(raw) + 1023) // 1024
-    slot = board.codec.windows[0][0]
+    slot = slot_base(board)
     lines = ["board %s, route: %s, codec mode: %s" % (board.name, route, mode)]
     if route == STUB:
         lines.append("RadioFoundry loads the stub into RAM; the stub compares 0x%08X..0x%08X (%d KB) with the flash by CRC and "
                      "erases and writes only the 4 KB sectors that differ, then checks every one" % (lo, hi - 1, kb))
-        if mode == "keep":
+        if mode == "keep" and slot is not None:
             lines.append("not written: the codec slot 0x%08X..0x%08X" % (slot, board.flash_end - 1))
         lines.append("then the stub restarts the radio into the new firmware")
     else:

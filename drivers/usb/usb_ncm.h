@@ -26,6 +26,9 @@ int usbNcmReceive(uint8_t *buf, int max);
 // quirk (no traffic from a configured host: re-enumerate once, hardware-dm1701.md 16)
 void usbNcmTick(uint32_t now_ms);
 
+// The stack goes down (usb_device.c, under its lock): nothing of the old connection may count for the next one
+void usbNcmStackDown(void);
+
 // The two MAC addresses: the host's adapter (the descriptor's iMACAddress) and the radio's side of the link
 void usbNcmMacs(uint8_t host[6], uint8_t radio[6]);
 

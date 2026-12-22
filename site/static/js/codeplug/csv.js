@@ -359,6 +359,8 @@ export const TABLES = {
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
+		// a Mode the file gives that is neither FM nor DMR skips a new row, rather than making it an FM channel
+		strict: ["mode"],
 		// A new channel the file gave no TX frequency transmits where it listens, never on the blank channel's default.
 		// With a TX cell that can't be read it is receive only, as a CHIRP row without a usable transmit frequency is
 		fresh: (r, set, bad) => {
@@ -483,8 +485,9 @@ export function importTable(m, text, table = detect(text)) {
 			} catch (e) {
 				if (!(e instanceof Bad)) throw e;
 				bad.add(col.key);
-				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it
-				const lost = fresh && spec.required.includes(col.key);
+				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it.
+				// A strict column may be missing or blank, but a bad value in it skips a new record too
+				const lost = fresh && (spec.required.includes(col.key) || !!spec.strict?.includes(col.key));
 				problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost });
 				skip ||= lost;
 			}

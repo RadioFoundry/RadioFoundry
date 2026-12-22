@@ -85,11 +85,14 @@ def test_mem_changes_need_the_key(radio):
     assert L.pin(0) == state
 
 
-@pytest.mark.feature("debug_mem")
+@pytest.mark.feature("debug_mem", optional=True)     # a second SoC running RadioFoundry: most radios have one SoC
 def test_mem_on_second_soc(radio):
     L = radio.link
-    if "forward" not in L.rx2_info():
-        skip("not_built", "no second SoC (or no RX2 FORWARD)")
+    info = L.rx2_info()
+    if "present" not in info:
+        skip("other_board", "a radio with one SoC")
+    if "forward" not in info:
+        skip("not_built", "no RX2 FORWARD")
     L.rx2 = True
     try:
         _need_mem(L)

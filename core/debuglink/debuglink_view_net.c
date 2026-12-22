@@ -46,6 +46,9 @@ __attribute__((noinline)) static void unreachable_line(dl_text_t *t)
 
 	ipGatewayGetStats(&gs);
 	dl_text(t, "net_svc.unreachable=%u\n", (unsigned)gs.ownUnreachable);
+#if USRP_ADPCM
+	dl_text(t, "net_svc.quiet_drops=%u\n", (unsigned)gs.quietDrops);
+#endif
 }
 #endif
 
