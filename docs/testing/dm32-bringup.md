@@ -199,6 +199,21 @@ The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). AP
 - Manual on-air testing confirmed NXDN96 AES-256 voice interoperability between the DM-32UV and commercial radios.
 - HIL testing verified the radio refused PTT with missing AES key.
 
+## P25 AES-256
+
+Manual on-air testing at commit `eb2cb16a9` with a Kenwood NX-5200, reported in
+[#2081](https://github.com/RadioFoundry/RadioFoundry/pull/2081):
+
+| Test | Result |
+|---|---|
+| Clear P25, both ways | Pass |
+| AES-256 voice, both ways, with the caller's ID | Pass |
+| Late entry, both ways | Pass |
+| Encrypted IDs, DM-32UV to the commercial radio | Pass; a software decoder showed the link control as protected |
+| Encrypted IDs, between DM-32UV radios | Pass |
+| Encrypted IDs, commercial radio to the DM-32UV | Not tested |
+| Key ID mismatch | Pass: no radio played the call |
+
 ## NXDN Scrambler interoperability
 
 Manual on-air testing with build `21bf5df8` (firmware source matching `c11d6e83`) confirmed scrambled NXDN voice
