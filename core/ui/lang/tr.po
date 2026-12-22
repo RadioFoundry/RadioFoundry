@@ -20,12 +20,12 @@ msgstr "Uydu TLE kaydedilemedi"
 #: core/stubentry/stub_entry.h
 msgctxt "STUB_TITLE_PC_LOADER"
 msgid "PC Loader Connected"
-msgstr "PC Yükleyici Bağlı"
+msgstr "PC yükleyici bağlı"
 
 #: core/stubentry/stub_entry.h
 msgctxt "STUB_HINT_POWER_CYCLE"
 msgid "Power-cycle to exit"
-msgstr "Çıkmak için kapatıp açın"
+msgstr "Çıkmak için kapat aç"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_OFFICIAL"
@@ -35,12 +35,12 @@ msgstr "CI derlemesi"
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_SERVICE"
 msgid "Build service"
-msgstr "Derleme hizmeti"
+msgstr "Derleme servisi"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_PR"
 msgid "Pull request"
-msgstr "Çekme isteği"
+msgstr "Pull request"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_LOCAL"
@@ -90,7 +90,7 @@ msgstr "Donanım: "
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
-msgstr "ayarlanmamış"
+msgstr "ayarsız"
 
 #: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
@@ -100,22 +100,22 @@ msgstr "Kapalı"
 #: core/ui/fmt.c
 msgctxt "PART_AGO"
 msgid " ago"
-msgstr " ago"
+msgstr " önce"
 
 #: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "HOME_HINT_MENU_QUICK"
 msgid "OK Menu  * Quick"
-msgstr "OK Menu  * Quick"
+msgstr "OK Menü  * Hızlı"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_HINT_MENU_HOLD_QUICK"
 msgid "OK Menu  Hold OK Quick"
-msgstr "OK Menu  OK basılı tut hızlı menü"
+msgstr "OK Menü  OK uzun Hızlı"
 
 #: core/ui/ui_app.c
 msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
-msgstr "Kurtarılmadı"
+msgstr "Kaydedilmedi"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ALL_CALL"
@@ -125,237 +125,237 @@ msgstr "Genel çağrı"
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_FOR_NOW_ONLY"
 msgid "For now only: save it in qdmr"
-msgstr "Şimdilik sadece: Onu qdmr'da kurtar"
+msgstr "Geçici: qdmr'de kaydet"
 
 #: core/ui/ui_app.c
 msgctxt "WHY_TALK_TARGET_NOT_IN_BUILD"
 msgid "Talk target: not in this build"
-msgstr "Konuşma hedefi: Bu inşada değil"
+msgstr "Hedef: bu sürümde yok"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_DEFAULT_NOW"
 msgid "Default now: "
-msgstr "Şimdi Tembel: "
+msgstr "Yeni varsayılan: "
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_TALKING_TO"
 msgid "Talking to "
-msgstr "Konuşmak için konuşmak "
+msgstr "Hedef: "
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
 msgid "No calls heard yet"
-msgstr "Hiçbir arama henüz duymadı"
+msgstr "Henüz çağrı yok"
 
 #: core/ui/ui_app.c
 msgctxt "MSG_BANNER_FROM"
 msgid "Message from "
-msgstr "Mesaj şu kişiden "
+msgstr "Mesaj: "
 
 #: core/ui/ui_app.c
 msgctxt "BANNER_SENT_TO"
 msgid "Sent to "
-msgstr "Yout to "
+msgstr "Gönderildi: "
 
 #: core/ui/ui_app.c
 msgctxt "MSG_BANNER_DELIVERED_TO"
 msgid "Delivered to "
-msgstr "Teslime teslim edilmek için "
+msgstr "İletildi: "
 
 #: core/ui/ui_app.c
 msgctxt "BANNER_NO_ANSWER_FROM"
 msgid "No answer from "
-msgstr "Hiç cevap yok "
+msgstr "Cevap yok: "
 
 #: core/ui/ui_app.c
 msgctxt "MSG_BANNER_NOT_DELIVERED"
 msgid "Not delivered: send again"
-msgstr "Teslim edilmedi: Tekrar gönder"
+msgstr "İletilmedi: tekrar dene"
 
 #: core/ui/ui_app.c
 msgctxt "ALERT_BANNER_FROM"
 msgid "Call alert from "
-msgstr "Uyarı Çağrı Uyarısı "
+msgstr "Çağrı uyarısı: "
 
 #: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "HINT_PTT_REPLIES"
 msgid "PTT replies"
-msgstr "PTT cevaplar"
+msgstr "PTT ile cevapla"
 
 #: core/ui/ui_app.c
 msgctxt "CALL_BANNER_PRIVATE_FROM"
 msgid "Private call from "
-msgstr "Private call from "
+msgstr "Özel çağrı: "
 
 #: core/ui/ui_app.c
 msgctxt "CHECK_BANNER_ANSWERED"
 msgid "answered ("
-msgstr "Cevap ( cevap verdi)"
+msgstr "cevapladı ("
 
 #: core/ui/ui_app.c
 msgctxt "BANNER_OFF_OR_OUT_OF_RANGE"
 msgid "Off or out of range: try later"
-msgstr "Off or out of range: Daha sonra deneyin"
+msgstr "Kapalı/menzil dışı: sonra dene"
 
 #: core/ui/ui_app.c
 msgctxt "HOTSPOT_BANNER_STARTED_BY_HOST"
 msgid "Hotspot started by host"
-msgstr "Estonya ev sahibi olarak başladı"
+msgstr "Hotspot'u PC başlattı"
 
 #: core/ui/ui_app.c
 msgctxt "HOTSPOT_BANNER_OK_STOPS"
 msgid "OK stops it"
-msgstr "OK stops it"
+msgstr "OK durdurur"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "TOAST_SAVE_FAILED"
 msgid "Couldn't save: try again"
-msgstr "Cann't save: try again"
+msgstr "Kaydedilemedi: tekrar dene"
 
 #: core/ui/ui_app.c
 msgctxt "ALERT_BANNER_ANSWERED"
 msgid " answered the alert"
-msgstr " Uyarıya cevap verdi"
+msgstr " uyarıya cevap verdi"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_FAILED"
 msgid "Couldn't switch off"
-msgstr "Cann't switch off"
+msgstr "Kapatılamadı"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_TURN_KNOB_OFF"
 msgid "Turn the knob off"
-msgstr "Düğmeyi kapalı konuma çevirin"
+msgstr "Düğmeyi kapalıya çevir"
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_CHANNEL_FROM"
 msgid "⤓ Channel from "
-msgstr "⤓ Channel from "
+msgstr "⤓ Kanal: "
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_ZONE_FROM"
 msgid "⤓ Zone from "
-msgstr "⤓ Zone from "
+msgstr "⤓ Bölge: "
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_NOT_SENT_TO"
 msgid "Not sent to "
-msgstr "Not sent to "
+msgstr "Gönderilemedi: "
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_TRY_ON_DMR"
 msgid "Try again on a DMR channel"
-msgstr "Bir DMR kanalı üzerinde tekrar deneyin"
+msgstr "DMR kanalında tekrar dene"
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_UPDATED"
 msgid "Updated "
-msgstr "Güncelleme "
+msgstr "Güncellendi: "
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_IMPORTED"
 msgid "Imported "
-msgstr "ithal edildi "
+msgstr "Aktarıldı: "
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_SYSTEM_MISSING"
 msgid " trunked: system not set up"
-msgstr " gövdeli: Sistem ayarlanmamış"
+msgstr " trunk: sistem ayarsız"
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_CHANNEL_RX_ONLY"
 msgid " channel, receive only"
-msgstr " kanal, sadece alın"
+msgstr " kanal, sadece alış"
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_CHANNELS_RX_ONLY"
 msgid " channels, receive only"
-msgstr " Kanallar, sadece alın"
+msgstr " kanal, sadece alış"
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_NOT_IMPORTED"
 msgid "Zone not imported"
-msgstr "Bölgesi ithal edilmedi"
+msgstr "Bölge aktarılmadı"
 
 #: core/ui/ui_app.c
 msgctxt "FREQ_TOAST_BANDS"
 msgid "Bands: "
-msgstr "Bands: "
+msgstr "Bantlar: "
 
 #: core/ui/ui_app.c
 msgctxt "FREQ_TOAST_TYPE_MHZ_DIGITS"
 msgid "Type at least the MHz digits"
-msgstr "Tip en azından MHz basamakları"
+msgstr "En az MHz hanelerini gir"
 
 #: core/ui/ui_app.c
 msgctxt "FREQ_TOAST_NOT_IN_BAND"
 msgid "Not in a band: type more digits"
-msgstr "Bir grupta değil: daha fazla basamak"
+msgstr "Bant dışı: devam et"
 
 #: core/ui/ui_app.c
 msgctxt "FREQ_TOAST_ALL_DIGITS_TYPED"
 msgid "All digits typed: OK or # tunes"
-msgstr "Tüm rakamlar girildi: OK veya # ayarlar"
+msgstr "Tamam: OK veya # ile geç"
 
 #: core/ui/ui_app.c
 msgctxt "DMON_TOAST_ON"
 msgid "Digital monitor on"
-msgstr "Dijital monitör üzerinde"
+msgstr "Dijital dinleme açık"
 
 #: core/ui/ui_app.c
 msgctxt "DMON_TOAST_OFF"
 msgid "Digital monitor off"
-msgstr "Dijital monitör kapalı"
+msgstr "Dijital dinleme kapalı"
 
 #: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "LOCK_HINT_HOLD_STAR"
 msgid "{Keys locked: hold * to unlock|Locked: hold * to unlock}"
-msgstr "{Anahtarlar kilitli: kilidini açmak için * tutun|Locked: kilidini açmak için * tutun}"
+msgstr "{Tuş kilitli: açmak için * basılı tut|Kilitli: * basılı tut}"
 
 #: core/ui/ui_app.c
 msgctxt "LOCK_HINT_HOLD_BACK"
 msgid "{Keys locked: hold Back to unlock|Locked: hold Back to unlock}"
-msgstr "{Anahtarlar kilitlendi: kilidini açmak için geri tutun|Locked: kilidini açmak için geri tutun}"
+msgstr "{Tuş kilitli: açmak için Geri basılı tut|Kilitli: Geri basılı tut}"
 
 #: core/ui/ui_app.c
 msgctxt "CHAN_TOAST_VFO_SAVES_ITSELF"
 msgid "VFO settings save automatically"
-msgstr "VFO ayarları otomatik olarak tasarruf sağlar"
+msgstr "VFO ayarları oto. kaydedilir"
 
 #: core/ui/ui_app.c
 msgctxt "CHAN_TOAST_STOP_HOTSPOT_TO_SAVE"
 msgid "Stop hotspot to save"
-msgstr "Hedefleri kurtarmak için durakları durdurun"
+msgstr "Kaydetmek için hotspot'u durdur"
 
 #: core/ui/ui_app.c
 msgctxt "CHAN_TOAST_NOTHING_TO_SAVE"
 msgid "Nothing to save"
-msgstr "kurtarmak için hiçbir şey"
+msgstr "Kaydedilecek bir şey yok"
 
 #: core/ui/ui_app.c
 msgctxt "CHAN_TOAST_PICK_SAVED_CHANNEL"
 msgid "Pick a saved channel"
-msgstr "Kurtarılan bir kanal seçin"
+msgstr "Kayıtlı bir kanal seç"
 
 #: core/ui/ui_app.c
 msgctxt "CHAN_TOAST_SAVING_UNAVAILABLE"
 msgid "Channel saving unavailable"
-msgstr "Kanal tasarrufu mevcut değil"
+msgstr "Kanal kaydı kullanılamıyor"
 
 #: core/ui/ui_app.c
 msgctxt "CHAN_TOAST_SAVED_TO_CHANNEL"
 msgid "Saved to channel"
-msgstr "Kanala Kurtarıldı"
+msgstr "Kanala kaydedildi"
 
 #: core/ui/ui_app.c
 msgctxt "CHAN_TOAST_SAVE_BUSY"
 msgid "Save busy: try again"
-msgstr "Güçlü Kaydet: Tekrar deneyin"
+msgstr "Kayıt meşgul: tekrar dene"
 
 #: core/ui/ui_app.c
 msgctxt "ZONE_TOAST_HOME_ZONE"
 msgid "Home zone: "
-msgstr "Ev Bölgesi: "
+msgstr "Ana bölge: "
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ZONE"
@@ -365,12 +365,12 @@ msgstr "Bölge: "
 #: core/ui/ui_app.c core/ui/ui_dual.c
 msgctxt "ZONE_TOAST_ONLY_ONE"
 msgid "Only one zone"
-msgstr "Sadece bir bölge"
+msgstr "Tek bölge var"
 
 #: core/ui/ui_app.c
 msgctxt "VFO_TOAST_COPIED"
 msgid "Copied to VFO"
-msgstr "VFO'ya gönderildi"
+msgstr "VFO'ya kopyalandı"
 
 #: core/ui/ui_app.c
 msgctxt "VFO_TOAST_ALREADY_IN_VFO"
@@ -380,47 +380,47 @@ msgstr "Zaten VFO'da"
 #: core/ui/ui_app.c
 msgctxt "WHY_VFO_NO_DMR_IN_BUILD"
 msgid "VFO: no DMR in this build"
-msgstr "VFO: Bu inşada DMR yok"
+msgstr "VFO: bu sürümde DMR yok"
 
 #: core/ui/ui_app.c
 msgctxt "WHY_VFO_NO_FM_IN_BUILD"
 msgid "VFO: no FM in this build"
-msgstr "VFO: Bu inşada FM yok"
+msgstr "VFO: bu sürümde FM yok"
 
 #: core/ui/ui_app.c
 msgctxt "VFO_WHY_OUTSIDE_BANDS"
 msgid "VFO: frequency outside its bands"
-msgstr "VFO: Gruplarının dışında frekans"
+msgstr "VFO: frekans bant dışı"
 
 #: core/ui/ui_app.c
 msgctxt "WHY_VFO_NOT_IN_BUILD"
 msgid "VFO: not in this build"
-msgstr "VFO: Bu inşada değil"
+msgstr "VFO: bu sürümde yok"
 
 #: core/ui/ui_app.c core/ui/ui_dual.c core/ui/ui_menus.c
 msgctxt "VFO_TOAST_BACK_TO_CHANNELS"
 msgid "Back to channels"
-msgstr "Kanallara Geri Dönüş"
+msgstr "Kanallara dön"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
 msgid "Scan: not in this build"
-msgstr "Scan: Bu inşada değil"
+msgstr "Tarama: bu sürümde yok"
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_STOPPED"
 msgid "Scan stopped"
-msgstr "Scan durduruldu"
+msgstr "Tarama durdu"
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_BAND"
 msgid "Scanning the band"
-msgstr "bandını tarayın"
+msgstr "Bant taranıyor"
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
 msgid "Scanning this zone"
-msgstr "Bu bölgeyi taramak"
+msgstr "Bölge taranıyor"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_DEFAULT"
@@ -435,12 +435,12 @@ msgstr "Hızlı arama "
 #: core/ui/ui_app.c
 msgctxt "DIAL_TOAST_IS_EMPTY"
 msgid " is empty: set it in qdmr"
-msgstr " Boş: Bunu qdmr'da ayarlayın"
+msgstr " boş: qdmr'de ayarla"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_REPLY_ENDED"
 msgid "Reply ended"
-msgstr "Reply sonuncusu sona erdi."
+msgstr "Cevap süresi bitti"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_CHANGES_UNDONE"
@@ -450,62 +450,62 @@ msgstr "Değişiklikler geri alındı"
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_CANT_TX_THERE"
 msgid "Can't transmit there"
-msgstr "Orada yayınlayamam"
+msgstr "Orada TX yapılamaz"
 
 #: core/ui/ui_app.c
 msgctxt "WHY_COLOR_CODE_NOT_IN_BUILD"
 msgid "Color code: not in this build"
-msgstr "Renk kodu: Bu inşada değil"
+msgstr "Renk kodu: bu sürümde yok"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_WHY_FM_ONLY_DMR_CHANNEL"
 msgid "FM only: this is a DMR channel"
-msgstr "FM sadece: Bu bir DMR kanalı"
+msgstr "Sadece FM: bu kanal DMR"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_WHY_FM_ONLY_P25_CHANNEL"
 msgid "FM only: this is a P25 channel"
-msgstr "FM sadece: Bu bir P25 kanalı"
+msgstr "Sadece FM: bu kanal P25"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_WHY_FM_ONLY_NXDN_CHANNEL"
 msgid "FM only: this is NXDN"
-msgstr "FM sadece: Bu NXDN"
+msgstr "Sadece FM: bu NXDN"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
-msgstr "Bu derlemede yok"
+msgstr "Bu sürümde yok"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_PRIVACY_NOT_IN_BUILD"
 msgid "Privacy: not in this build"
-msgstr "Gizlilik: Bu inşada değil"
+msgstr "Gizlilik: bu sürümde yok"
 
 #: core/ui/ui_app.c
 msgctxt "WHY_VFO_ONE_MODE_IN_BUILD"
 msgid "VFO: one mode in this build"
-msgstr "VFO: Bu inşada bir mod"
+msgstr "VFO: bu sürümde tek mod"
 
 #: core/ui/ui_app.c
 msgctxt "WHY_VOX_NOT_ON_RADIO_YET"
 msgid "VOX: not on this radio yet"
-msgstr "VOX: Henüz bu radyoda değil"
+msgstr "VOX: bu telsizde henüz yok"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
-msgstr "25 kHz"
+msgstr "Bant genişliği 25 kHz"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_12_5_KHZ"
 msgid "Bandwidth 12.5 kHz"
-msgstr "Band genişlik 12.5 kHz"
+msgstr "Bant gen. 12.5 kHz"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TONE_KEYS"
 msgid "Up/Dn tone  # TX/RX"
-msgstr "Up/Dn tone  # TX/RX"
+msgstr "Up/Dn ton  # TX/RX"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_WHY_AM_ONLY_AIR_BAND"
@@ -515,7 +515,7 @@ msgstr "AM sadece hava bandında"
 #: core/ui/ui_app.c
 msgctxt "QUICK_WHY_FM_ONLY_BROADCAST"
 msgid "FM only in the broadcast band"
-msgstr "FM sadece yayın bandında"
+msgstr "FM sadece radyo bandında"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_VOX_OFF"
@@ -525,7 +525,7 @@ msgstr "VOX kapalı"
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_VOX_ON"
 msgid "VOX on: speak to transmit"
-msgstr "VOX üzerinde: İletmek için konuşun"
+msgstr "VOX açık: konuşunca TX"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TIMESLOT_1"
@@ -540,17 +540,17 @@ msgstr "Zaman dilimi 2"
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TIMESLOT_1_FOR_NOW"
 msgid "Timeslot 1 for now"
-msgstr "Timeslot 1 şimdilik"
+msgstr "Şimdilik zaman dilimi 1"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
 msgid "Timeslot 2 for now"
-msgstr "Timeslot 2 şimdilik"
+msgstr "Şimdilik zaman dilimi 2"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
 msgid "Privacy on for now"
-msgstr "Şimdilik Gizlilik"
+msgstr "Gizlilik şimdilik açık"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_OFF"
@@ -560,7 +560,7 @@ msgstr "Gizlilik kapalı"
 #: core/ui/ui_app.c
 msgctxt "QUICK_WHY_NO_PRIVACY_KEY"
 msgid "No privacy key: set one in Settings > Privacy"
-msgstr "Gizli anahtar yok: Ayarlarda bir tane ayarla > Gizlilik"
+msgstr "Anahtar yok: Ayarlar > Gizlilik'te ekle"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_POWER"
@@ -570,57 +570,57 @@ msgstr "Güç "
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_ALL_DIGITS_TYPED"
 msgid "All digits typed: OK sets TX"
-msgstr "Tüm rakamlar girildi: OK TX ayarlar"
+msgstr "Tamam: OK ile TX ayarla"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TONE_RX_AND_TX"
 msgid "Tone for RX and TX"
-msgstr "RX ve TX için ton"
+msgstr "RX ve TX tonu"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TONE_TX_ONLY"
 msgid "Tone for TX only"
-msgstr "TX için ton sadece"
+msgstr "Sadece TX tonu"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TONE_RX_ONLY"
 msgid "Tone for RX only"
-msgstr "RX için ton sadece"
+msgstr "Sadece RX tonu"
 
 #: core/ui/ui_app.c
 msgctxt "TOAST_NO_ACTIONS_HERE"
 msgid "No actions here"
-msgstr "Burada hiçbir eylem yok"
+msgstr "Burada işlem yok"
 
 #: core/ui/ui_app.c
 msgctxt "EMERG_TOAST_ACKNOWLEDGED"
 msgid "Emergency acknowledged"
-msgstr "Acil durum kabul edildi"
+msgstr "Acil durum onaylandı"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "HOTSPOT_TOAST_STOPPED"
 msgid "Hotspot stopped"
-msgstr "Pazar durduruldu"
+msgstr "Hotspot durdu"
 
 #: core/ui/ui_app.c
 msgctxt "HOTSPOT_TOAST_ON_OK_STOPS"
 msgid "Hotspot on: OK stops it"
-msgstr "Hotspot on: OK stops it"
+msgstr "Hotspot açık: OK durdurur"
 
 #: core/ui/ui_app.c
 msgctxt "LIST_TOAST_NO_ITEM_NUMBER"
 msgid "No item with that number"
-msgstr "Bu numara ile hiçbir öğe yok"
+msgstr "Bu numarada öğe yok"
 
 #: core/ui/ui_app.c
 msgctxt "LIST_TOAST_NOTHING_TO_SAVE"
 msgid "Nothing to save here"
-msgstr "Burada kurtarmak için hiçbir şey yok"
+msgstr "Burada kaydedilecek şey yok"
 
 #: core/ui/ui_app.c
 msgctxt "LIST_TOAST_NOTHING_TO_OPEN"
 msgid "Nothing to open"
-msgstr "Hiçbir şey açılmak için"
+msgstr "Açılacak bir şey yok"
 
 #: core/ui/ui_app.c
 msgctxt "LIST_TITLE_FIND"
@@ -630,92 +630,92 @@ msgstr "Ara: "
 #: core/ui/ui_app.c core/ui/ui_find.c
 msgctxt "LIST_EMPTY_NO_MATCH"
 msgid "No match: Back deletes a key"
-msgstr "Maç yok: Geri anahtarı siliyor"
+msgstr "Sonuç yok: Geri harf siler"
 
 #: core/ui/ui_app.c
 msgctxt "SET_TOAST_RX_PAST_BANDS"
 msgid "Receive only. Sensitivity not rated"
-msgstr "Sadece kabul edilmez. Hassasiyet dikkate alınmaz"
+msgstr "Sadece alış. Hassasiyet belirsiz"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_EMERGENCY_NOT_IN_BUILD"
 msgid "Emergency: not in this build"
-msgstr "Acil Durum: Bu inşada değil"
+msgstr "Acil durum: bu sürümde yok"
 
 #: core/ui/ui_app.c
 msgctxt "EMERG_WHY_NEEDS_DMR_AND_ID"
 msgid "Emergency needs a DMR channel and ID"
-msgstr "Acil durum bir DMR kanalına ve ID'ye ihtiyaç duyar"
+msgstr "Acil için DMR kanalı ve ID gerek"
 
 #: core/ui/ui_app.c
 msgctxt "EMERG_TOAST_SENT"
 msgid "EMERGENCY sent: hold again to cancel"
-msgstr "gönderildi: iptal etmek için tekrar tutun"
+msgstr "ACİL gönderildi: iptal için basılı tut"
 
 #: core/ui/ui_app.c
 msgctxt "EMERG_TOAST_CANCELED"
 msgid "Emergency canceled"
-msgstr "Acil durum iptali iptal etti"
+msgstr "Acil durum iptal edildi"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_WHY_CALL_BACK_DMR_ONLY"
 msgid "Call back: DMR only"
-msgstr "Tekrar arayın: DMR sadece"
+msgstr "Geri arama: sadece DMR"
 
 #: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_PTT_OFF_HOLD_STAR"
 msgid "PTT is off while locked: hold * to unlock"
-msgstr "PTT kilitliyken kapalıdır: kilidini açmak için *"
+msgstr "Kilitliyken PTT kapalı: * basılı tut"
 
 #: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_PTT_OFF_HOLD_BACK"
 msgid "PTT is off while locked: hold Back to unlock"
-msgstr "PTT kilitliyken kapalıdır: kilidini açmak için geri tutun"
+msgstr "Kilitliyken PTT kapalı: Geri basılı tut"
 
 #: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_UNLOCKED"
 msgid "Keys unlocked"
-msgstr "Anahtarlar kilitlendi"
+msgstr "Tuş kilidi açıldı"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
 msgid "Talk target: DMR channels only"
-msgstr "Konuşma hedefi: DMR kanalları sadece"
+msgstr "Hedef: sadece DMR kanalında"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
 msgid "Talkgroup name first"
-msgstr "Talkgrup adı ilk önce"
+msgstr "Önce grup adı"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_TG_NUMBER_FIRST"
 msgid "Talkgroup number first"
-msgstr "Talkgrup numarası ilk önce"
+msgstr "Önce grup numarası"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_VOLUME_USE_KNOB"
 msgid "Volume: use the knob"
-msgstr "Cilt: knob kullanın"
+msgstr "Ses: düğmeyi kullan"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
 msgid "Voice prompts: not in this build"
-msgstr "Ses çabuklar: Bu inşada değil"
+msgstr "Sesli uyarı: bu sürümde yok"
 
 #: core/ui/ui_app.c
 msgctxt "HOME_TOAST_KEY_NOT_USED"
 msgid "Not used here"
-msgstr "Burada kullanılmadı"
+msgstr "Burada kullanılmaz"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
 msgid "Switching off in 1 min"
-msgstr "1 dakika içinde geçiş"
+msgstr "1 dk sonra kapanacak"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_ANY_KEY_KEEPS_ON"
 msgid "Any key keeps it on"
-msgstr "Herhangi bir anahtar onu tutar"
+msgstr "Açık kalması için tuşa bas"
 
 #: core/ui/ui_app.c
 msgctxt "BATT_BANNER_BATTERY"
@@ -725,52 +725,52 @@ msgstr "Pil "
 #: core/ui/ui_app.c
 msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
-msgstr "%: şarj yakında"
+msgstr "%: yakında şarj et"
 
 #: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
-msgstr "Back on Back on Back "
+msgstr "Tekrar: "
 
 #: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_POLL_NO_DATA"
 msgid "Poll: no short data"
-msgstr "Anket: Kısa veri yok"
+msgstr "Sorgu: kısa veri yok"
 
 #: core/ui/ui_app.c
 msgctxt "ZONE_TOAST_WAS_DELETED"
 msgid "That zone was deleted"
-msgstr "Bu bölge silindi"
+msgstr "O bölge silinmiş"
 
 #: core/ui/ui_app.c
 msgctxt "ROAM_TOAST_MOVED_TO"
 msgid "Moved to "
-msgstr "Moved to "
+msgstr "Taşındı: "
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_1_MIN"
 msgid "1 min"
-msgstr "1 min"
+msgstr "1 dk"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_2_MIN"
 msgid "2 min"
-msgstr "2 min"
+msgstr "2 dk"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_5_MIN"
 msgid "5 min"
-msgstr "5 dakika"
+msgstr "5 dk"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_10_MIN"
 msgid "10 min"
-msgstr "10 min"
+msgstr "10 dk"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "VALUE_30_MIN"
 msgid "30 min"
-msgstr "30 min"
+msgstr "30 dk"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
@@ -800,7 +800,7 @@ msgstr "Sabit"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_REGION_N_AMERICA"
 msgid "N America"
-msgstr "N America"
+msgstr "K. Amerika"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_REGION_EUROPE"
@@ -835,27 +835,27 @@ msgstr "Özel"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_NO_CALLSIGN"
 msgid "Set your callsign (the radio name) in qdmr."
-msgstr "Callsign (The radio name) in qdmr."
+msgstr "qdmr'de çağrı işaretini (telsiz adı) ayarla."
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_NO_FREQUENCY"
 msgid "No APRS frequency: pick a region."
-msgstr "Hiçbir APRS frekansı: bir bölge seçin."
+msgstr "APRS frekansı yok: bölge seç."
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_NOT_HAM_BAND"
 msgid "Pick a frequency in a ham band this radio sends on."
-msgstr "Bu radyoda bir ham bandında bir frekansı seçin."
+msgstr "TX yapılabilen bir amatör bant frekansı seç."
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_NO_TONES"
 msgid "No APRS tones on this radio; DMR positions work."
-msgstr "Bu radyoda APRS tones yok; DMR pozisyonları çalışır."
+msgstr "Bu telsizde APRS tonu yok; DMR konumu çalışır."
 
 #: core/ui/ui_aprs.c
 msgctxt "WHY_APRS_NOT_IN_BUILD"
 msgid "APRS: not in this build"
-msgstr "APRS: Bu inşada değil"
+msgstr "APRS: bu sürümde yok"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_NO_CALLSIGN"
@@ -865,37 +865,37 @@ msgstr "Çağrı işareti yok"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_ON"
 msgid " on "
-msgstr " Açık "
+msgstr " @ "
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_SENDING"
 msgid " (sending)"
-msgstr " (sending)"
+msgstr " (gidiyor)"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_NO_POSITION"
 msgid "No position"
-msgstr "Hiçbir pozisyon yok"
+msgstr "Konum yok"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_NEXT_IN"
 msgid "Next in "
-msgstr "Sonraki sırada, "
+msgstr "Sonraki: "
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_SENT"
 msgid "  Sent "
-msgstr "  Sent "
+msgstr "  Giden "
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_ROW_SEND_NOW"
 msgid "Send position now"
-msgstr "Şimdi pozisyon gönder"
+msgstr "Konumu şimdi gönder"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_BEACONS"
 msgid "Automatic beacons"
-msgstr "Otomatik beacons"
+msgstr "Otomatik beacon"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_FREQUENCY"
@@ -925,27 +925,27 @@ msgstr "SmartBeaconing"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_SEND_VIA"
 msgid "Send via"
-msgstr "Send via"
+msgstr "Gönderim yolu"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_KISS_ON_USB"
 msgid "KISS on USB"
-msgstr "KISS on USB"
+msgstr "USB'de KISS"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_ROW_STATIONS_HEARD"
 msgid "Stations heard"
-msgstr "İstasyonlar duydu"
+msgstr "Duyulan istasyonlar"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_MUTE"
 msgid "Mute APRS audio"
-msgstr "APRS sesini kes"
+msgstr "APRS sesini kapat"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
-msgstr "NMEA USB üzerinde"
+msgstr "USB'de NMEA"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
@@ -955,47 +955,47 @@ msgstr "Açık"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
-msgstr "Kanal olarak"
+msgstr "Kanaldaki gibi"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
 msgid "Sending position"
-msgstr "Sending pozisyonu gönder"
+msgstr "Konum gönderiliyor"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
 msgid "Set your callsign first"
-msgstr "Çağrınızı ilk önce ayarlayın"
+msgstr "Önce çağrı işaretini ayarla"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_CANT_SEND_NOW"
 msgid "Can't send now"
-msgstr "Şimdi gönderemiyorum"
+msgstr "Şu an gönderilemez"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_BEACONS_ON"
 msgid "Beacons on"
-msgstr "Beacons on"
+msgstr "Beacon açık"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_BEACONS_OFF"
 msgid "Beacons off"
-msgstr "Beacons off"
+msgstr "Beacon kapalı"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
-msgstr "Bu radyo APRS alamaz"
+msgstr "Bu telsiz APRS alamaz"
 
 #: core/ui/ui_aprs.c
 msgctxt "HINT_0_9_PICK_BACK"
 msgid "0-9 pick  Back"
-msgstr "0-9 pick  Geri"
+msgstr "0-9 seç  Geri"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
 msgid "Heard"
-msgstr "Duyuldu"
+msgstr "Duyulan"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
@@ -1005,7 +1005,7 @@ msgstr "Geri"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_EMPTY_NOTHING_HEARD"
 msgid "Nothing heard yet"
-msgstr "Hiçbir şey henüz duymadı"
+msgstr "Henüz bir şey duyulmadı"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "WORD_MESSAGE"
@@ -1015,12 +1015,12 @@ msgstr "Mesaj"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BODY_STATION_GONE"
 msgid "No longer in list"
-msgstr "Listede artık yok"
+msgstr "Artık listede yok"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_DISTANCE"
 msgid "{Distance|Dist|}"
-msgstr "{Uzak|Dist|}"
+msgstr "{Mesafe|Mes.|}"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_DIRECT"
@@ -1030,12 +1030,12 @@ msgstr "Doğrudan"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_VIA_DIGIPEATER"
 msgid "Via digipeater"
-msgstr "Via Qingipeater"
+msgstr "Digipeater ile"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_POSITION_AGE"
 msgid "{Position age|Pos age}"
-msgstr "{Pozisyon yaşı|Pos age}"
+msgstr "{Konum yaşı|K. yaşı}"
 
 #: core/ui/ui_aprs.c core/ui/ui_gps.c
 msgctxt "LABEL_SPEED"
@@ -1050,7 +1050,7 @@ msgstr "Yön"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_SYMBOL"
 msgid "Symbol"
-msgstr "Sembol sembolü"
+msgstr "Sembol"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_PACKETS"
@@ -1065,92 +1065,92 @@ msgstr "OK seç  Geri"
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
 msgid "Air Band AM"
-msgstr "Air Band AM"
+msgstr "Hava bandı AM"
 
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "CHIP_NO_TONE"
 msgid "No tone"
-msgstr "Hayır ton"
+msgstr "Ton yok"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_CANT_WATCH_CHANNEL"
 msgid "{Can't watch that channel: pick another|Can't watch that channel}"
-msgstr "{Bu kanalı izleyemezsiniz: Başkasını seçin|Bu kanalı izleyemeyebilir}"
+msgstr "{O kanal dinlenemez: başka seç|O kanal dinlenemez}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
-msgstr "B sizin üzerinizde olduğunuz kanaldır: Başkasını seçin"
+msgstr "B zaten bu kanal: başka seç"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
-msgstr "Çift izleme açık"
+msgstr "Çift dinleme açık"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_OFF_ON_B"
 msgid "Dual watch off: on B"
-msgstr "Dual watch off: on B"
+msgstr "Çift dinleme kapalı: B'de"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_OFF_ON_A"
 msgid "Dual watch off: on A"
-msgstr "Dual watch off: on A"
+msgstr "Çift dinleme kapalı: A'da"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_BACK_AGAIN_STOPS"
 msgid "{Press Back again to stop dual watch|Back again: stop watch}"
-msgstr "{Press Tekrar dual saati durdurmak için geri döndü|Tekrar geri dön: Saati Dur}"
+msgstr "{Bitirmek için tekrar Geri'ye bas|Tekrar Geri: bitir}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TALKING_ON_B"
 msgid "Talking on B"
-msgstr "BB hakkında konuşmak"
+msgstr "B'de konuşuluyor"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TALKING_ON_A"
 msgid "Talking on A"
-msgstr "Konuşmak Üzerine Bir Konuşuyor"
+msgstr "A'da konuşuluyor"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TALK_BACK_ON_B"
 msgid "Talk back on B"
-msgstr "BB'de Tekrar Konuşun"
+msgstr "B'den cevapla"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TALK_BACK_ON_A"
 msgid "Talk back on A"
-msgstr "Konuşmaya geri dön"
+msgstr "A'dan cevapla"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_THAT_IS_A"
 msgid "That is A: pick another"
-msgstr "Bu A: Başkasını seçin"
+msgstr "O zaten A: başka seç"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_THAT_IS_B"
 msgid "That is B: pick another"
-msgstr "Bu B: Başkasını seçin"
+msgstr "O zaten B: başka seç"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
 msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Bu bölgede sadece bir kanal|Bölgede Bir Kanal}"
+msgstr "{Bu bölgede tek kanal var|Bölgede tek kanal}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
-msgstr "{Burada başka bir kanal yok: A has it it|A'nın diğer kanalı var}"
+msgstr "{Başka kanal yok: diğeri A'da|Diğer kanal A'da}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
-msgstr "{Burada başka bir kanal yok: B has it it|B'nin diğer kanalı var}"
+msgstr "{Başka kanal yok: diğeri B'de|Diğer kanal B'de}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
 msgid "{Turn on dual watch first|Dual watch is off}"
-msgstr "{İlk önce çift saati açın|Dual saat kapalı}"
+msgstr "{Önce çift dinlemeyi aç|Çift dinleme kapalı}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_B_ZONE"
@@ -1160,17 +1160,17 @@ msgstr "B bölgesi: "
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_ZONE"
 msgid "A zone: "
-msgstr "Bir bölge: "
+msgstr "A bölgesi: "
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
-msgstr "Başka bir bölge yok"
+msgstr "Başka bölge yok"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
 msgid "{No other channel to watch|No other channel}"
-msgstr "{izlemek için başka bir kanal yok|Başka bir kanal yok}"
+msgstr "{Dinlenecek başka kanal yok|Başka kanal yok}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_DMR_CALL"
@@ -1180,22 +1180,22 @@ msgstr "DMR çağrısı"
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_P25_CALL"
 msgid "P25 call"
-msgstr "P25 çağrı çağrısı"
+msgstr "P25 çağrısı"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_NXDN_CALL"
 msgid "NXDN call"
-msgstr "NXDN call"
+msgstr "NXDN çağrısı"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
-msgstr "AM sinyal"
+msgstr "AM sinyali"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_FM_SIGNAL"
 msgid "FM signal"
-msgstr "FM sinyal sinyali"
+msgstr "FM sinyali"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_TO_YOU"
@@ -1205,12 +1205,12 @@ msgstr " sana"
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_OFF_ON"
 msgid "Dual watch off: on "
-msgstr "Dual watch off: on "
+msgstr "Çift dinleme kapalı: "
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_OFF_SCANNING"
 msgid "Dual watch off: scanning"
-msgstr "Dual watch off: tarama"
+msgstr "Çift dinleme kapalı: tarama"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_B_VFO"
@@ -1225,22 +1225,22 @@ msgstr "A: VFO"
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_TALK_ON_B"
 msgid "Talk on B"
-msgstr "BB'de Konuşuyor"
+msgstr "B'de konuş"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_TALK_ON_A"
 msgid "Talk on A"
-msgstr "Talk on A"
+msgstr "A'da konuş"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CHANGE_A"
 msgid "Change A"
-msgstr "Bir Değişim"
+msgstr "A'yı değiştir"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CHANGE_B"
 msgid "Change B"
-msgstr "B Change"
+msgstr "B'yi değiştir"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_CALLER"
@@ -1250,22 +1250,22 @@ msgstr "Arayan"
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_STOP_ON_B"
 msgid "Stop, stay on B"
-msgstr "Dur, B'de kal"
+msgstr "Bitir, B'de kal"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_STOP_ON_A"
 msgid "Stop, stay on A"
-msgstr "Dur, A'da kal"
+msgstr "Bitir, A'da kal"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TITLE"
 msgid "Dual Watch"
-msgstr "Çift İzleme"
+msgstr "Çift Dinleme"
 
 #: core/ui/ui_dual.c core/ui/ui_menus.c
 msgctxt "HINT_1_5_PICK_BACK"
 msgid "1-5 pick  Back"
-msgstr "1-5 pick  Geri"
+msgstr "1-5 seç  Geri"
 
 #: core/ui/ui_dual.c core/ui/ui_menus.c
 msgctxt "WORD_ZONE"
@@ -1275,17 +1275,17 @@ msgstr "Bölge"
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TITLE_WATCH_ON"
 msgid "Watch on"
-msgstr "Watch on Watch"
+msgstr "Dinle"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_HINT_PICK"
 msgid "{OK watch  0-9 find  Back|OK watch  Back}"
-msgstr "{OK izle  0-9 ara  Geri|OK izle  Geri}"
+msgstr "{OK dinle  0-9 ara  Geri|OK dinle  Geri}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
-msgstr "Bölge için"
+msgstr "Bölge"
 
 #: core/ui/ui_dual.c core/ui/ui_menus.c
 msgctxt "HINT_OK_PICK_BACK"
@@ -1305,7 +1305,7 @@ msgstr "Mesajlar"
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "TITLE_RECENT"
 msgid "Recent"
-msgstr "Son kullanılanlar"
+msgstr "Son kullanılan"
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "TITLE_CHANNELS"
@@ -1330,7 +1330,7 @@ msgstr "Dolaşım"
 #: core/ui/ui_find.c
 msgctxt "FIND_ROW_CH"
 msgid "Ch "
-msgstr "Ch "
+msgstr "K "
 
 #: core/ui/ui_find.c
 msgctxt "FIND_CHIP_CHANNEL"
@@ -1350,32 +1350,32 @@ msgstr "{Kişi|}"
 #: core/ui/ui_find.c
 msgctxt "FIND_ROW_TALK_TO_TG"
 msgid "Talk to TG "
-msgstr "TG ile Konuşmak "
+msgstr "TG ile konuş: "
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "CHIP_NOT_SAVED"
 msgid "{Not saved|}"
-msgstr "{Kurtarılmadı|}"
+msgstr "{Kayıtsız|}"
 
 #: core/ui/ui_find.c
 msgctxt "FIND_ROW_PRIVATE_CALL"
 msgid "Private call "
-msgstr "Özel Çağrı "
+msgstr "Özel çağrı: "
 
 #: core/ui/ui_find.c
 msgctxt "FIND_ROW_TUNE_VFO_TO"
 msgid "Tune VFO to "
-msgstr "Tune VFO to "
+msgstr "VFO frekansı: "
 
 #: core/ui/ui_find.c
 msgctxt "FIND_ROW_CREATE_CONTACT"
 msgid "Create contact "
-msgstr "Create contact contact "
+msgstr "Kişi oluştur: "
 
 #: core/ui/ui_find.c
 msgctxt "TRUNK_ROW_PHONE_CALL"
 msgid "Phone call "
-msgstr "Telefon arama "
+msgstr "Telefon: "
 
 #: core/ui/ui_find.c
 msgctxt "FIND_CHIP_MENU"
@@ -1385,17 +1385,17 @@ msgstr "Menü"
 #: core/ui/ui_find.c
 msgctxt "FIND_TOAST_NO_ACTIONS"
 msgid "No actions for this result"
-msgstr "Bu sonuç için hiçbir eylem yok"
+msgstr "Bu sonuç için işlem yok"
 
 #: core/ui/ui_find.c
 msgctxt "FIND_HINT"
 msgid "PTT talk  OK open  # more"
-msgstr "PTT talk  OK aç  # daha fazla"
+msgstr "PTT konuş  OK aç  # diğer"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_TITLE_STATUS"
 msgid "Status"
-msgstr "Durum durumu"
+msgstr "Durum"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_TITLE_SKY"
@@ -1415,27 +1415,27 @@ msgstr "Kare"
 #: core/ui/ui_gps.c
 msgctxt "GPS_VALUE_GOOD"
 msgid " good"
-msgstr " good"
+msgstr " iyi"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_VALUE_FAIR"
 msgid " fair"
-msgstr " adil"
+msgstr " orta"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_VALUE_POOR"
 msgid " poor"
-msgstr " fakir"
+msgstr " zayıf"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_STATE_3D_FIX"
 msgid "3D Fix"
-msgstr "3D Fix"
+msgstr "3D konum"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_STATE_2D_FIX"
 msgid "2D Fix"
-msgstr "2D Fix"
+msgstr "2D konum"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_STATE_FIX"
@@ -1445,27 +1445,27 @@ msgstr "Konum"
 #: core/ui/ui_gps.c
 msgctxt "GPS_STATE_SEARCHING"
 msgid "Searching"
-msgstr "Arama"
+msgstr "Aranıyor"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_STATE_NO_SIGNAL"
 msgid "No signal"
-msgstr "sinyal yok"
+msgstr "Sinyal yok"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_BODY_USED"
 msgid " used, "
-msgstr " kullanılmış, "
+msgstr " kullanılan, "
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_BODY_SEEN"
 msgid " seen"
-msgstr " Gördüldül görüldü"
+msgstr " görülen"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_LABEL_SATS"
 msgid "Sats"
-msgstr "Sats Sat"
+msgstr "Uydu"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_LABEL_LAT"
@@ -1480,12 +1480,12 @@ msgstr "Boylam"
 #: core/ui/ui_gps.c
 msgctxt "GPS_LABEL_ALT"
 msgid "Alt"
-msgstr "Alt"
+msgstr "Rakım"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_EMPTY_NO_POSITIONS"
 msgid "No positions yet"
-msgstr "Henüz pozisyon yok"
+msgstr "Henüz konum yok"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_EMPTY_NO_SATELLITES"
@@ -1495,22 +1495,22 @@ msgstr "Henüz uydu yok"
 #: core/ui/ui_gps.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "PART_OF"
 msgid " of "
-msgstr " Of "
+msgstr " / "
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_BODY_IN_THE_FIX"
 msgid " in the fix"
-msgstr " Kur'an'da"
+msgstr " konumda"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_EMPTY_NO_FIX"
 msgid "No fix yet"
-msgstr "Henüz düzeltme yok"
+msgstr "Henüz konum alınamadı"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_WHY_NO_GPS_OR_OFF"
 msgid "No GPS, or it is off"
-msgstr "Hayır GPS, ya da kapalı"
+msgstr "GPS yok ya da kapalı"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_FIX_SETTINGS_LOCATION"
@@ -1520,7 +1520,7 @@ msgstr "Ayarlar > Konum"
 #: core/ui/ui_gps.c
 msgctxt "GPS_HINT"
 msgid "Up Down page  Back"
-msgstr "Up Down page  Geri"
+msgstr "Up/Dn sayfa  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_ROW_LAST_CALLER"
@@ -1535,7 +1535,7 @@ msgstr "Bölgeler"
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_NEW"
 msgid " new"
-msgstr " new"
+msgstr " yeni"
 
 #: core/ui/ui_menus.c
 msgctxt "HUB_VALUE_SCANNING"
@@ -1545,22 +1545,22 @@ msgstr "Taranıyor"
 #: core/ui/ui_menus.c
 msgctxt "WHY_CHANNELS_NOT_IN_BUILD"
 msgid "Channels: not in this build"
-msgstr "Kanallar: Bu inşada değil"
+msgstr "Kanallar: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_OPEN_BACK"
 msgid "1-7 open  Back"
-msgstr "1-7 open  Geri"
+msgstr "1-7 aç  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_TALK_TO"
 msgid "Talk to "
-msgstr "Konuşmak "
+msgstr "Konuş: "
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "ACT_ROW_PRIVATE_CALL"
 msgid "Private call"
-msgstr "Özel Çağrı"
+msgstr "Özel çağrı"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_RADIO_CHECK"
@@ -1570,7 +1570,7 @@ msgstr "Telsiz kontrolü"
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_CALL_ALERT"
 msgid "Call alert"
-msgstr "Çağrı Uyarısı"
+msgstr "Çağrı uyarısı"
 
 #: core/ui/ui_menus.c
 msgctxt "TITLE_POSITION"
@@ -1580,82 +1580,82 @@ msgstr "Konum"
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_IN_CONTACTS"
 msgid "In contacts"
-msgstr "kontaktlarda"
+msgstr "Kişilerde var"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_SAVE_AS_CONTACT"
 msgid "Save as contact"
-msgstr "İletişim olarak Kaydet"
+msgstr "Kişi olarak kaydet"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_SPEAK_STATUS"
 msgid "Speak status"
-msgstr "Konuşma durumu"
+msgstr "Durumu seslendir"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_SAVE_TO_CHANNEL"
 msgid "Save to channel"
-msgstr "Kanala Kurtarın"
+msgstr "Kanala kaydet"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_ROW_MAKE_CHANNEL_DEFAULT"
 msgid "Make channel default"
-msgstr "Kanal varsayılan varsayılan"
+msgstr "Kanal varsayılanı yap"
 
 #: core/ui/ui_menus.c
 msgctxt "TRUNK_ROW_POLL_SHORT_DATA"
 msgid "Poll short data"
-msgstr "Kısa Anket verileri"
+msgstr "Kısa veri sorgula"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MESSAGES_NOT_IN_BUILD"
 msgid "Messages: not in this build"
-msgstr "Mesajlar: Bu inşada değil"
+msgstr "Mesajlar: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_TOAST_CHECKING"
 msgid "Checking "
-msgstr "Checking "
+msgstr "Kontrol: "
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_RADIO_CHECK_NOT_IN_BUILD"
 msgid "Radio check: not in this build"
-msgstr "Radyo kontrolü: Bu inşada değil"
+msgstr "Telsiz kontrolü: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_TOAST_CALL_ALERT_TO"
 msgid "Call alert to "
-msgstr "Uyarıyı çağırın "
+msgstr "Çağrı uyarısı: "
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_CALL_ALERT_NOT_IN_BUILD"
 msgid "Call alert: not in this build"
-msgstr "Çağrı Uyarısı: Bu inşada değil"
+msgstr "Çağrı uyarısı: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_POS_REQUESTS_NOT_IN_BUILD"
 msgid "Position requests: not in this build"
-msgstr "Pozisyon Talepleri: Bu inşada değil"
+msgstr "Konum isteği: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_TOAST_ALREADY_IN_CONTACTS"
 msgid "Already in your contacts"
-msgstr "Zaten iletişimlerinizde"
+msgstr "Zaten kişilerinde"
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_TOAST_ADD_CONTACTS_IN_QDMR"
 msgid "Add contacts in qdmr"
-msgstr "qdmr'daki bağlantıları ekleyin"
+msgstr "qdmr'de kişi ekle"
 
 #: core/ui/ui_menus.c
 msgctxt "TRUNK_TOAST_POLLING"
 msgid "Polling "
-msgstr "Kirliliğin Kirliliği "
+msgstr "Sorgu: "
 
 #: core/ui/ui_menus.c
 msgctxt "ACT_HINT"
 msgid "1-9 pick  PTT talk  Back"
-msgstr "1-9 pick  PTT talk  Geri"
+msgstr "1-9 seç  PTT konuş  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_BODY_CANNED_OK"
@@ -1665,22 +1665,22 @@ msgstr "OK"
 #: core/ui/ui_menus.c
 msgctxt "MSG_BODY_CANNED_ON_MY_WAY"
 msgid "On my way"
-msgstr "On my way"
+msgstr "Geliyorum"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_BODY_CANNED_CALL_ME"
 msgid "Call me"
-msgstr "Call me"
+msgstr "Beni ara"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_BODY_CANNED_CANT_TALK"
 msgid "Can't talk now"
-msgstr "Can't talk now"
+msgstr "Şu an konuşamam"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_LABEL_TO_CALLSIGN"
 msgid "To callsign"
-msgstr "Callsign"
+msgstr "Kime (işaret)"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_VALUE_ENTER"
@@ -1695,22 +1695,22 @@ msgstr "Yaz..."
 #: core/ui/ui_menus.c
 msgctxt "MSG_LABEL_REQUEST_ACK"
 msgid "Request acknowledgment"
-msgstr "İstek acknowledgment"
+msgstr "Alındı onayı iste"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_LABEL_INCLUDE_POSITION"
 msgid "Include position"
-msgstr "Konum Ekle pozisyonu ekleyin"
+msgstr "Konumu ekle"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_TOAST_SEND_FAILED"
 msgid "Couldn't send: try again"
-msgstr "Cann't send: Tekrar deneyin"
+msgstr "Gönderilemedi: tekrar dene"
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_SENDING_TO"
 msgid "Sending to "
-msgstr "Göndermek için "
+msgstr "Gönderiliyor: "
 
 #: core/ui/ui_menus.c
 msgctxt "TEXT_TITLE_CALLSIGN"
@@ -1730,32 +1730,32 @@ msgstr "OK gönder  Geri"
 #: core/ui/ui_menus.c
 msgctxt "VALUE_NO_NAME"
 msgid "(no name)"
-msgstr "(Hayır adı)"
+msgstr "(isimsiz)"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_ROW_NEW"
 msgid "New contact"
-msgstr "Yeni temas"
+msgstr "Yeni kişi"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_HINT_LIST"
 msgid "{0-9 find  OK talk  # more|0-9  OK talk  # more}"
-msgstr "{0-9 ara  OK talk  # daha fazla|0-9  OK talk  # daha fazla}"
+msgstr "{0-9 ara  OK konuş  # diğer|0-9  OK konuş  # diğer}"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_EMPTY_NO_MATCH"
 msgid "No contact matches"
-msgstr "No contact maçları"
+msgstr "Eşleşen kişi yok"
 
 #: core/ui/ui_menus.c
 msgctxt "EMPTY_NO_CONTACTS_USE_QDMR"
 msgid "No contacts: add them in qdmr"
-msgstr "No contact: add them in qdmr"
+msgstr "Kişi yok: qdmr'de ekle"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_CONTACTS_NOT_IN_BUILD"
 msgid "Contacts: not in this build"
-msgstr "İletişim: Bu inşada değil"
+msgstr "Kişiler: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_NEW_APRS"
@@ -1765,7 +1765,7 @@ msgstr "Yeni APRS mesajı"
 #: core/ui/ui_menus.c
 msgctxt "MSG_HINT_LIST"
 msgid "OK open  # reply  Back"
-msgstr "OK aç  # yanıtla  Geri"
+msgstr "OK aç  # cevapla  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_EMPTY"
@@ -1780,17 +1780,17 @@ msgstr "Mesajın tamamı"
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_REPLY_OK"
 msgid "Reply \"OK\""
-msgstr "Reply \"OK\""
+msgstr "Cevap: \"OK\""
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_REPLY_ON_MY_WAY"
 msgid "Reply \"On my way\""
-msgstr "Reply \"On my way\""
+msgstr "Cevap: \"Geliyorum\""
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_CALL"
 msgid "Call"
-msgstr "Çağrı"
+msgstr "Ara"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_DELETE"
@@ -1805,27 +1805,27 @@ msgstr "Mesaj silindi"
 #: core/ui/ui_menus.c
 msgctxt "MSG_TOAST_DELETE_FAILED"
 msgid "Couldn't delete: try again"
-msgstr "Bir daha silemez: Tekrar deneyin"
+msgstr "Silinemedi: tekrar dene"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_BODY_FROM"
 msgid "From "
-msgstr "Kimden "
+msgstr "Kimden: "
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_BODY_TO"
 msgid "To "
-msgstr "Kime "
+msgstr "Kime: "
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_MORE_BACK"
 msgid "OK choose  # more  Back"
-msgstr "OK seç  # daha fazla  Geri"
+msgstr "OK seç  # diğer  Geri"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "CALL_VALUE_TO_YOU"
 msgid "To you"
-msgstr "Sizin için"
+msgstr "Sana"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_PRIVATE"
@@ -1835,72 +1835,72 @@ msgstr "Özel"
 #: core/ui/ui_menus.c
 msgctxt "RECENT_HINT"
 msgid "PTT talk  # more  Back"
-msgstr "PTT talk  # daha fazla  Geri"
+msgstr "PTT konuş  # diğer  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_CREATE"
 msgid "Create New Zone"
-msgstr "Yeni Bölge Oluşturun"
+msgstr "Yeni bölge oluştur"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_VALUE_HERE_AND"
 msgid "Here, "
-msgstr "İşte, "
+msgstr "Burada, "
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_VALUE_HERE"
 msgid "Here"
-msgstr "İşte"
+msgstr "Burada"
 
 #: core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "UNIT_CHANNEL"
 msgid " channel"
-msgstr " Kanal"
+msgstr " kanal"
 
 #: core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "UNIT_CHANNELS"
 msgid " channels"
-msgstr " Kanallar"
+msgstr " kanal"
 
 #: core/ui/ui_menus.c
 msgctxt "UNIT_CH"
 msgid " ch"
-msgstr " ch"
+msgstr " kn"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_VFO_TYPE_FREQUENCY"
 msgid "VFO: type a frequency"
-msgstr "VFO: Bir frekans türü"
+msgstr "VFO: frekans gir"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_VFO_NO_CHANNEL_LIST"
 msgid "The VFO has no channel list"
-msgstr "VFO'nun kanal listesi yok"
+msgstr "VFO'da kanal listesi yok"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_HINT_LIST"
 msgid "{OK go  # channels  0-9 find|OK go  # channels}"
-msgstr "{OK git  # channels  0-9 ara|OK git  # channels}"
+msgstr "{OK git  # kanallar  0-9 ara|OK git  # kanallar}"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_EMPTY_NO_ZONES"
 msgid "No zones"
-msgstr "Hiçbir bölge yok"
+msgstr "Bölge yok"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TRUNK_WHY_SYSTEM_NOT_SET_UP"
 msgid "System not set up"
-msgstr "Sistem ayarlanmamış"
+msgstr "Sistem ayarsız"
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_CANT_SAVE_NOW"
 msgid "Couldn't save now: try again"
-msgstr "Şimdi tasarruf edemezdi: Tekrar deneyin"
+msgstr "Kaydedilemedi: tekrar dene"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_ADD_CHANNEL"
 msgid "Add channel"
-msgstr "Kanal Ekle"
+msgstr "Kanal ekle"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_OPTIONS"
@@ -1910,47 +1910,47 @@ msgstr "Bölge seçenekleri"
 #: core/ui/ui_menus.c
 msgctxt "SHARE_ROW_ZONE_TO"
 msgid "⤒ Share zone to..."
-msgstr "⤒ Share zone to..."
+msgstr "⤒ Bölgeyi paylaş..."
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_ROW_CHANNEL_TO"
 msgid "⤒ Share channel to..."
-msgstr "⤒ Share channel to..."
+msgstr "⤒ Kanalı paylaş..."
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_ZONE_SHARING_NOT_IN_BUILD"
 msgid "Zone sharing: not in this build"
-msgstr "Bölge Paylaşımı: Bu inşada değil"
+msgstr "Bölge paylaşımı: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_SAVING_ZONE"
 msgid "Saving the zone: try again"
-msgstr "Bölgeyi kurtarmak: Tekrar deneyin"
+msgstr "Bölge kaydediliyor: tekrar dene"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_ROW_PRIVATE_ID"
 msgid "Private ID "
-msgstr "Özel kimlik "
+msgstr "Özel ID "
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_GO_TO_DMR_CHANNEL"
 msgid "Go to a DMR channel to send"
-msgstr "göndermek için bir DMR kanalına gidin"
+msgstr "Göndermek için DMR kanalına geç"
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_CANT_SEND_NOW"
 msgid "Can't send now: try again"
-msgstr "Şimdi gönderemiyorum: Tekrar deneyin"
+msgstr "Şu an gönderilemez: tekrar dene"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_VIA"
 msgid " via "
-msgstr " via "
+msgstr " > "
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_SENDING_COUNT"
 msgid "Sending "
-msgstr "Gönderiliyor "
+msgstr "Gönderiliyor: "
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_SENDING"
@@ -1960,27 +1960,27 @@ msgstr "Gönderiliyor"
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TITLE_TO"
 msgid "Share To"
-msgstr "Şununla paylaş"
+msgstr "Paylaş"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_HINT_TO"
 msgid "{0-9 find or ID  OK send  Back|0-9 find or ID  OK send}"
-msgstr "{0-9 find or ID  OK gönder  Geri|0-9 find or ID  OK gönder}"
+msgstr "{0-9 ara/ID  OK gönder  Geri|0-9 ara/ID  OK gönder}"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_EMPTY_TYPE_AN_ID"
 msgid "No contacts: type an ID"
-msgstr "No contact: type an ID"
+msgstr "Kişi yok: ID gir"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_ROW_IMPORT"
 msgid "Import"
-msgstr "İthalat İthalatı"
+msgstr "İçe aktar"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_ROW_PREVIEW"
 msgid "Preview"
-msgstr "Ölçeği"
+msgstr "Önizle"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_ROW_REJECT"
@@ -1990,22 +1990,22 @@ msgstr "Reddet"
 #: core/ui/ui_menus.c
 msgctxt "TOAST_BUSY_SAVING"
 msgid "Busy saving: try again"
-msgstr "Busy tasarrufu: Tekrar deneyin"
+msgstr "Kayıt sürüyor: tekrar dene"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_IMPORTING"
 msgid "Importing..."
-msgstr "İthalat..."
+msgstr "Aktarılıyor..."
 
 #: core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_NO_CHANNEL_IN_BANDS"
 msgid "No channel in this radio's bands"
-msgstr "Bu radyonun gruplarında kanal yok"
+msgstr "Bu telsizin bandında kanal yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_OFFER_REJECTED"
 msgid "Offer rejected"
-msgstr "Teklif reddedildi"
+msgstr "Paylaşım reddedildi"
 
 #: core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "SHARE_BODY_CHANNEL"
@@ -2020,67 +2020,67 @@ msgstr "Bölge "
 #: core/ui/ui_menus.c
 msgctxt "SHARE_BODY_FROM"
 msgid ", from "
-msgstr "Ama ondan, "
+msgstr ", gönderen "
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_BODY_NOT_IN_BAND"
 msgid " not in band"
-msgstr " Grupta değil"
+msgstr " bant dışı"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_BODY_CHANNEL_NO_SYSTEM"
 msgid " trunked channel unavailable: system not set up"
-msgstr " gövdeli kanal mevcut değil: sistem ayarlanmamış"
+msgstr " trunk kanalı yok: sistem ayarsız"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_BODY_CHANNELS_NO_SYSTEM"
 msgid " trunked channels unavailable: system not set up"
-msgstr " Bağlantılı kanallar mevcut değildir: sistem ayarlanmamış"
+msgstr " trunk kanalı yok: sistem ayarsız"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TITLE_CHANNEL_RECEIVED"
 msgid "{Channel Share Received ⤓|Ch Share Received ⤓|Ch Received ⤓|Ch Received}"
-msgstr "{Channel Share Kabul Edildi|Ch Share Kabul Edildi|Ch Kabul Edildi|Ch Kabul Edildi}"
+msgstr "{Kanal paylaşımı geldi ⤓|Kanal geldi ⤓|Kn geldi ⤓|Kn geldi}"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TITLE_ZONE_RECEIVED"
 msgid "{Zone Share Received ⤓|Zone Received ⤓|Zone Received}"
-msgstr "{Bölge Paylaşımı Kabul Edildi|Zone Received ⤓|Bölge Onaylandı}"
+msgstr "{Bölge paylaşımı geldi ⤓|Bölge geldi ⤓|Bölge geldi}"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_EMPTY_NO_SHARE_WAITING"
 msgid "No share waiting"
-msgstr "Hiçbir pay bekleme"
+msgstr "Bekleyen paylaşım yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_CHIP_NOT_IN_BAND"
 msgid "{Not in band|Out}"
-msgstr "{Grupta Değil|Out}"
+msgstr "{Bant dışı|Dışı}"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_VALUE_NO_SYSTEM"
 msgid "{System not set up|No system}"
-msgstr "{Sistem ayarlanmamış|Hiçbir sistem yok}"
+msgstr "{Sistem ayarsız|Sistemsiz}"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_HINT_PREVIEW"
 msgid "OK or Back returns"
-msgstr "OK or Back returns"
+msgstr "OK veya Geri döner"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_EMPTY_NO_ZONE_OFFER"
 msgid "No zone offer waiting"
-msgstr "No zone offer waiting waiting"
+msgstr "Bekleyen bölge paylaşımı yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_UNIT_CHANNELS"
 msgid "{ channels| ch}"
-msgstr "{ Kanallar| ch}"
+msgstr "{ kanal| kn}"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TITLE_ADD_TO_ZONE"
 msgid "Add to Zone"
-msgstr "Bölgeye Ekle"
+msgstr "Bölgeye ekle"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_HINT_ADD_TO_ZONE"
@@ -2090,12 +2090,12 @@ msgstr "OK ekle  Geri"
 #: core/ui/ui_menus.c
 msgctxt "ZONE_HINT_CHANNELS_EDIT"
 msgid "{OK go  # edit  0-9 find|OK go  # edit}"
-msgstr "{OK git  # edit  0-9 ara|OK git  # edit}"
+msgstr "{OK git  # düzenle  0-9 ara|OK git  # düzenle}"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_HINT_CHANNELS_SHARE"
 msgid "{OK go  # share  0-9 find|OK go  # share}"
-msgstr "{OK git  # share  0-9 ara|OK git  # share}"
+msgstr "{OK git  # paylaş  0-9 ara|OK git  # paylaş}"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_HINT_CHANNELS"
@@ -2110,7 +2110,7 @@ msgstr "Boş bölge"
 #: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
 msgid "That's the most it can hold"
-msgstr "Bu, tutabileceği en çok"
+msgstr "Daha fazlasını almaz"
 
 #: core/ui/ui_menus.c
 msgctxt "LABEL_NAME"
@@ -2155,57 +2155,57 @@ msgstr "2 abc"
 #: core/ui/ui_menus.c
 msgctxt "TEXT_HINT_KEEP"
 msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
-msgstr "{Geri sil  # ABC/123/abc  OK keep|Back del  # mode  OK}"
+msgstr "{Geri sil  # ABC/123/abc  OK tamam|Geri sil  # mod  OK}"
 
 #: core/ui/ui_menus.c
 msgctxt "TEXT_HINT_SEND"
 msgid "{Back delete  # ABC/123/abc  OK send|Back del  # mode  OK}"
-msgstr "{Geri sil  # ABC/123/abc  OK gönder|Back del  # mode  OK}"
+msgstr "{Geri sil  # ABC/123/abc  OK gönder|Geri sil  # mod  OK}"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_ROW_NEW_FROM_CURRENT"
 msgid "New from current"
-msgstr "New from current from current"
+msgstr "Mevcuttan yeni"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NOT_IN_ANY_ZONE"
 msgid "Not in any zone: add it to one to use it"
-msgstr "Herhangi bir bölgede değil: onu kullanmak için bir tane ekleyin"
+msgstr "Hiçbir bölgede yok: kullanmak için ekle"
 
 #: core/ui/ui_menus.c core/ui/ui_svc_storage.c
 msgctxt "TOAST_NO_FREE_CHANNEL"
 msgid "No free channel"
-msgstr "ücretsiz kanal yok"
+msgstr "Boş kanal yeri yok"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_HINT_LIST"
 msgid "{OK details  # go  0-9 find|OK details  # go}"
-msgstr "{OK ayrıntı  # go  0-9 ara|OK ayrıntı  # go}"
+msgstr "{OK detay  # git  0-9 ara|OK detay  # git}"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_EMPTY_NO_CHANNELS"
 msgid "No channels"
-msgstr "Hiçbir kanal yok"
+msgstr "Kanal yok"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_NEW"
 msgid "New Channel"
-msgstr "Yeni Kanal"
+msgstr "Yeni kanal"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_UNIT_ZONE"
 msgid " zone"
-msgstr " Bölge"
+msgstr " bölge"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_UNIT_ZONES"
 msgid " zones"
-msgstr " Bölgeler"
+msgstr " bölge"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_RADIO_DEFAULT"
 msgid "Radio's"
-msgstr "Radio's"
+msgstr "Telsizinki"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_NUMBER"
@@ -2220,22 +2220,22 @@ msgstr "Mod"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
 msgid "Rate"
-msgstr "Puan"
+msgstr "Hız"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "WORD_RX_ONLY"
 msgid "RX only"
-msgstr "Sadece alım"
+msgstr "Sadece RX"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_BANDWIDTH"
 msgid "Bandwidth"
-msgstr "Bant Genişliği"
+msgstr "Bant genişliği"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RX_TONE"
 msgid "RX CTCSS/DCS"
-msgstr "RX CTCSS /DCS"
+msgstr "RX CTCSS/DCS"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TX_TONE"
@@ -2245,12 +2245,12 @@ msgstr "TX CTCSS/DCS"
 #: core/ui/ui_menus.c
 msgctxt "WORD_TONE_BURST"
 msgid "Tone burst"
-msgstr "Tone patlama"
+msgstr "Ton burst"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_COLOR_CODE"
 msgid "Color code"
-msgstr "Renk Kodu"
+msgstr "Renk kodu"
 
 #: core/ui/ui_menus.c
 msgctxt "LABEL_TIMESLOT"
@@ -2270,7 +2270,7 @@ msgstr "RX grup listesi"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_OWN_ID"
 msgid "Own ID"
-msgstr "Kendi kimliği"
+msgstr "Kendi ID'si"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_DIRECT_MODE"
@@ -2280,7 +2280,7 @@ msgstr "Doğrudan mod"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TALK_PERMIT_BEEPS"
 msgid "Talk permit beeps"
-msgstr "Konuşma izni beeps"
+msgstr "Konuşma izni bipi"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TALKER_ALIAS_TS1"
@@ -2295,12 +2295,12 @@ msgstr "Talker alias TS2"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TX_TIMEOUT"
 msgid "TX time-out"
-msgstr "TX zamanı-out"
+msgstr "TX zaman aşımı"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "WORD_SCAN"
 msgid "Scan"
-msgstr "TARA"
+msgstr "Tarama"
 
 #: core/ui/ui_menus.c
 msgctxt "LABEL_BATTERY_SAVER"
@@ -2310,7 +2310,7 @@ msgstr "Pil tasarrufu"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_ROW_TUNE_TO"
 msgid "Tune to this ch"
-msgstr "Tune to this ch"
+msgstr "Bu kanala geç"
 
 #: core/ui/ui_menus.c
 msgctxt "ROW_SAVE"
@@ -2320,12 +2320,12 @@ msgstr "Kaydet"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_ROW_SAVE_AS_NEW"
 msgid "Save as new channel"
-msgstr "Yeni kanal olarak tasarruf edin"
+msgstr "Yeni kanal olarak kaydet"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TALKAROUND"
 msgid "Talkaround"
-msgstr "Doğrudan görüşme"
+msgstr "Talkaround"
 
 #: core/ui/ui_menus.c
 msgctxt "VALUE_YES"
@@ -2340,117 +2340,117 @@ msgstr "Hayır"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
 msgid "Skipped"
-msgstr "Atlandı"
+msgstr "Atlanır"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCANNED"
 msgid "Scanned"
-msgstr "Scannedildi"
+msgstr "Taranır"
 
 #: core/ui/ui_menus.c core/ui/ui_svc_storage.c
 msgctxt "TOAST_NAME_FIRST"
 msgid "Give it a name first"
-msgstr "İlk önce ona bir isim verin"
+msgstr "Önce bir ad ver"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_WHY_RX_OUTSIDE_BANDS"
 msgid "RX is outside the radio's bands"
-msgstr "RX radyonun bantlarının dışındadır"
+msgstr "RX telsizin bantları dışında"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_WHY_TX_NOT_ALLOWED"
 msgid "TX can't transmit there: set RX only"
-msgstr "TX orada iletişim kuramaz: sadece RX set"
+msgstr "Orada TX yok: Sadece RX yap"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_WHY_RX_ONLY_BAND_SET_FM"
 msgid "Receive only band: set FM"
-msgstr "Sadece grup alın: FM set"
+msgstr "Sadece alış bandı: FM yap"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_WHY_PICK_TX_CONTACT"
 msgid "Pick a TX contact first"
-msgstr "Bir TX temasını ilk önce seçin"
+msgstr "Önce TX kişisi seç"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NXDN_ID_MAX"
 msgid "NXDN IDs go up to 65519"
-msgstr "NXDN IDs 65519'a kadar gidiyor"
+msgstr "NXDN ID en fazla 65519"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NO_CHANGES"
 msgid "No changes to save"
-msgstr "kurtarmak için hiçbir değişiklik yok"
+msgstr "Kaydedilecek değişiklik yok"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_SAVED_AS"
 msgid "Saved as channel "
-msgstr "Kanal olarak Kurtarıldı "
+msgstr "Kaydedildi, kanal "
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_SAVED"
 msgid "Saved channel "
-msgstr "Saved kanal "
+msgstr "Kanal kaydedildi: "
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_ID_MAX_PRIVATE"
 msgid "IDs go up to 16776415"
-msgstr "IDs 16775415'a kadar gidiyor"
+msgstr "ID en fazla 16776415"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_DCS_DIGITS"
 msgid "DCS codes use digits 0-7"
-msgstr "DCS kodları 0-7"
+msgstr "DCS kodunda rakamlar 0-7"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NAC_REPEATER"
 msgid "F7F is for repeaters"
-msgstr "F7F tekrarlayıcılar içindir"
+msgstr "F7F röleler içindir"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_TIMEOUT_RANGE"
 msgid "Not changed: 0 to 495, steps of 15"
-msgstr "Değişme: 0 ila 495, 15 adım"
+msgstr "Değişmedi: 0-495, 15'er adım"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NOT_DCS_CODE"
 msgid "Not a DCS code"
-msgstr "DCS kodu değil"
+msgstr "Geçerli DCS kodu değil"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_CTCSS_RANGE"
 msgid "CTCSS goes 60.0 to 260.0"
-msgstr "CTCSS 60.0 ila 260.0"
+msgstr "CTCSS 60.0-260.0 arası"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_SAVE_FIRST"
 msgid "Save first: hold OK"
-msgstr "Önce kaydet: OK'yi basılı tut"
+msgstr "Önce kaydet: OK basılı tut"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "WHY_AIR_BAND_RX_ONLY"
 msgid "Air band: receive only"
-msgstr "Hava grubu: Sadece sadece almak"
+msgstr "Hava bandı: sadece alış"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "WHY_BROADCAST_RX_ONLY"
 msgid "Broadcast: receive only"
-msgstr "Yayın: Sadece sadece alın"
+msgstr "FM radyo: sadece alış"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TONES_NOT_IN_BUILD"
 msgid "Tones: not in this build"
-msgstr "Tonlar: Bu inşada değil"
+msgstr "Tonlar: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_NUMBER_IS_FIXED"
 msgid "Save as new channel to use another number"
-msgstr "Başka bir sayı kullanmak için yeni kanal olarak tasarruf edin"
+msgstr "Başka numara için yeni kanal olarak kaydet"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_ZONES_USE_QDMR"
 msgid "Zones: change them with qdmr for now"
-msgstr "Bölgeler: Onları şimdi için qdmr ile değiştirin"
+msgstr "Bölgeler: şimdilik qdmr ile değiştir"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_EMPTY_CHANNEL"
@@ -2460,62 +2460,62 @@ msgstr "Boş kanal"
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHANGE_HOLD_OK_SAVE"
 msgid "{OK change  hold OK save  Back|OK change  hold OK save}"
-msgstr "{OK değiştir  OK basılı tut kaydet  Geri|OK değiştir  OK basılı tut kaydet}"
+msgstr "{OK değiştir  OK uzun kaydet  Geri|OK değiştir  OK uzun kaydet}"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_HINT_TUNE"
 msgid "OK tunes to it  Back"
-msgstr "OK tunes to it  Geri"
+msgstr "OK kanala geçer  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_ROW_KEEP_EDITING"
 msgid "No, keep editing"
-msgstr "Hayır, düzenlemeye devam edin"
+msgstr "Hayır, düzenlemeye devam"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_ROW_SAVE"
 msgid "Yes, save"
-msgstr "Evet, tasarruf edin"
+msgstr "Evet, kaydet"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_ROW_DISCARD"
 msgid "Yes, discard"
-msgstr "Evet, discard"
+msgstr "Evet, vazgeç"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_ASK_KIND"
 msgid " settings will be removed"
-msgstr " ayarlar kaldırılacaktır."
+msgstr " ayar silinecek"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_ASK_NEW_CONTACT"
 msgid "Discard this new contact?"
-msgstr "Bu yeni temasa izin vermek?"
+msgstr "Bu yeni kişiden vazgeçilsin mi?"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_ASK_CHANNEL_CHANGES"
 msgid "Discard the changes to this channel?"
-msgstr "Bu kanaldaki değişiklikleri atlatın mı?"
+msgstr "Kanal değişiklikleri atılsın mı?"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_TITLE"
 msgid "Unsaved Changes"
-msgstr "Kaydedilmemiş Değişiklikler"
+msgstr "Kaydedilmemiş değişiklik"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_TITLE_DMR"
 msgid "Save as DMR?"
-msgstr "DMR olarak tasarruf edin?"
+msgstr "DMR olarak kaydedilsin mi?"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_TITLE_FM"
 msgid "Save as FM?"
-msgstr "FM olarak tasarruf edin?"
+msgstr "FM olarak kaydedilsin mi?"
 
 #: core/ui/ui_menus.c
 msgctxt "DISCARD_HINT"
 msgid "{OK choose  Back keep editing|OK choose  Back}"
-msgstr "{OK seç  Geri düzenlemeye dön|OK seç  Geri}"
+msgstr "{OK seç  Geri düzenle|OK seç  Geri}"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_LABEL_TYPE"
@@ -2525,77 +2525,77 @@ msgstr "Tür"
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_VALUE_TALKGROUP"
 msgid "Talkgroup"
-msgstr "Konuşma Grubu"
+msgstr "Konuşma grubu"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
-msgstr "Channel'ss"
+msgstr "Kanalınki"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
 msgid "Type its ID first"
-msgstr "ID'sini ilk önce yazın"
+msgstr "Önce ID gir"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_PRIVATE_ID_MAX"
 msgid "Private IDs go up to 16776415"
-msgstr "Özel kimlikler 16775415'a kadar gidiyor"
+msgstr "Özel ID en fazla 16776415"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_TALKGROUP_MAX"
 msgid "Talkgroups go up to 16777214"
-msgstr "Konuşma grupları 16777214'e kadar devam ediyor"
+msgstr "Grup ID en fazla 16777214"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ALREADY_EXISTS"
 msgid "Already a contact: "
-msgstr "Zaten bir iletişim: "
+msgstr "Bu kişi zaten var: "
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_NO_ROOM"
 msgid "No room for more contacts"
-msgstr "Daha fazla temas için yer yok"
+msgstr "Yeni kişiye yer yok"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_TOAST_SAVED"
 msgid "Saved contact "
-msgstr "Kurtarılmış temas "
+msgstr "Kişi kaydedildi: "
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_TOAST_ID_MAX"
 msgid "IDs go up to 16777214"
-msgstr "IDs 16777214'e kadar gidiyor"
+msgstr "ID en fazla 16777214"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_TITLE_NEW"
 msgid "New Contact"
-msgstr "Yeni İletişim"
+msgstr "Yeni kişi"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_MOVE_UP"
 msgid "Move up"
-msgstr "Move up up up"
+msgstr "Yukarı taşı"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_MOVE_DOWN"
 msgid "Move down"
-msgstr "Move down down"
+msgstr "Aşağı taşı"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_COPY_HERE"
 msgid "Copy here"
-msgstr "Burada kopyalayın buraya"
+msgstr "Buraya kopyala"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_EDIT_CHANNEL"
 msgid "Edit channel"
-msgstr "Edit kanal"
+msgstr "Kanalı düzenle"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_REMOVE_CHANNEL"
 msgid "Remove from zone"
-msgstr "Bölgeden Kaldırın"
+msgstr "Bölgeden çıkar"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_FIRST"
@@ -2605,12 +2605,12 @@ msgstr "Zaten ilk sırada"
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ALREADY_LAST"
 msgid "Already last"
-msgstr "Zaten son zamanlarda zaten son"
+msgstr "Zaten son sırada"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_POSITION"
 msgid "Position "
-msgstr "Konum "
+msgstr "Sıra "
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_FULL"
@@ -2620,22 +2620,22 @@ msgstr "Bölge dolu"
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_REMOVED_FROM"
 msgid "Removed from "
-msgstr "Kaldırıldıktan "
+msgstr "Çıkarıldı: "
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_6_PICK_BACK"
 msgid "1-6 pick  Back"
-msgstr "1-6 pick  Geri"
+msgstr "1-6 seç  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ADDED_TO"
 msgid "Added to "
-msgstr "Eklenenlere eklendi "
+msgstr "Eklendi: "
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TITLE_ADD_CHANNEL"
 msgid "Add Channel"
-msgstr "Kanal Ekle"
+msgstr "Kanal ekle"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_HINT_ADD_CHANNEL"
@@ -2645,12 +2645,12 @@ msgstr "{OK ekle  0-9 ara  Geri|OK ekle  Geri}"
 #: core/ui/ui_menus.c
 msgctxt "ZONE_EMPTY_ALL_CHANNELS_IN"
 msgid "Every channel is in it"
-msgstr "Her kanal içinde"
+msgstr "Tüm kanallar zaten içinde"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_VALUE_IN"
 msgid "In"
-msgstr "In"
+msgstr "Var"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_RENAME"
@@ -2660,82 +2660,82 @@ msgstr "Yeniden adlandır"
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_COPY_AS_NEW"
 msgid "Copy as new zone"
-msgstr "Yeni bölge olarak kopyalayın"
+msgstr "Yeni bölge olarak kopyala"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_DELETE"
 msgid "Delete zone"
-msgstr "Delete bölgesi"
+msgstr "Bölgeyi sil"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_RENAMED"
 msgid "Renamed"
-msgstr "Yeniden adlandırıldı"
+msgstr "Ad değiştirildi"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ADDED"
 msgid "Added "
-msgstr "Added "
+msgstr "Eklendi: "
 
 #: core/ui/ui_menus.c core/ui/ui_svc_storage.c core/ui/ui_svc_zone.c
 msgctxt "ZONE_ERR_NO_ROOM"
 msgid "No room for another zone"
-msgstr "Başka bir bölge için yer yok"
+msgstr "Yeni bölgeye yer yok"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_COPIED_AS"
 msgid "Copied as "
-msgstr "Şu adla kopyalandı "
+msgstr "Şu adla kopyalandı: "
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_EMPTY_NOTHING_TO_SEND"
 msgid "Empty zone: nothing to send"
-msgstr "Boş bölge: göndermek için hiçbir şey"
+msgstr "Boş bölge: gönderilecek şey yok"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_HOLDS_EVERY_CHANNEL"
 msgid "It holds every channel: it stays"
-msgstr "Her kanala sahiptir: kalır"
+msgstr "Tüm kanallar bunda: silinemez"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_4_PICK_BACK"
 msgid "1-4 pick  Back"
-msgstr "1-4 pick  Geri"
+msgstr "1-4 seç  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_3_PICK_BACK"
 msgid "1-3 pick  Back"
-msgstr "1-3 pick  Geri"
+msgstr "1-3 seç  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_KEEP"
 msgid "No, keep it"
-msgstr "Hayır, onu tut"
+msgstr "Hayır, kalsın"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_CONFIRM_DELETE"
 msgid "Yes, delete"
-msgstr "Evet, silin"
+msgstr "Evet, sil"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_DELETED"
 msgid "Deleted "
-msgstr "Silindi "
+msgstr "Silindi: "
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ASK_DELETE"
 msgid "Delete "
-msgstr "Sil "
+msgstr "Sil: "
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ASK_CHANNELS_STAY"
 msgid "? Channels stay."
-msgstr "Kanallar kalıyor."
+msgstr "? Kanallar kalır."
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TITLE_DELETE"
 msgid "Delete Zone"
-msgstr "Delete Bölgesi"
+msgstr "Bölgeyi sil"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
@@ -2760,7 +2760,7 @@ msgstr "OK seç  0-9 ara  Geri"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_EMPTY_NONE_STORED"
 msgid "None stored"
-msgstr "Hiçbir depolamayı saklamadı"
+msgstr "Kayıtlı yok"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_HOTSPOT"
@@ -2775,17 +2775,17 @@ msgstr "Hakkında"
 #: core/ui/ui_menus.c
 msgctxt "TITLE_CODEPLUG"
 msgid "Codeplug"
-msgstr "Kod"
+msgstr "Codeplug"
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_TITLE"
 msgid "USB Network"
-msgstr "USB Ağı"
+msgstr "USB ağı"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_TITLE"
 msgid "Single-Freq Repeater"
-msgstr "Single-Freq Againer"
+msgstr "Tek frekans röle"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_VALUE_USER"
@@ -2800,67 +2800,67 @@ msgstr "Kullanıcı (ERDM)"
 #: core/ui/ui_menus.c
 msgctxt "SFR_VALUE_REPEATER"
 msgid "Repeater"
-msgstr "Tekrarlayıcı"
+msgstr "Röle"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_VALUE_REPEATER_ERDM"
 msgid "Repeater (ERDM style)"
-msgstr "Tekrarlayıcı (ERDM tarzı)"
+msgstr "Röle (ERDM tarzı)"
 
 #: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_GPS_OR_OFF"
 msgid "No GPS, or it is off (Settings > Location)"
-msgstr "Hayır GPS, ya da kapalı (Settings > Konum)"
+msgstr "GPS yok ya da kapalı (Ayarlar > Konum)"
 
 #: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_FIX_GO_OUTSIDE"
 msgid "No fix yet. Go outside, away from buildings."
-msgstr "Henüz düzeltme yok. Dışarı çık, binalardan uzak."
+msgstr "Henüz konum yok. Dışarı çık, binalardan uzaklaş."
 
 #: core/ui/ui_menus.c
 msgctxt "POS_BODY_FIX"
 msgid "Fix, "
-msgstr "Fix, "
+msgstr "Konum, "
 
 #: core/ui/ui_menus.c
 msgctxt "POS_UNIT_SATELLITES"
 msgid " satellites"
-msgstr " Uydular"
+msgstr " uydu"
 
 #: core/ui/ui_menus.c
 msgctxt "POS_BODY_ALTITUDE"
 msgid "Altitude "
-msgstr "Altitude "
+msgstr "Rakım "
 
 #: core/ui/ui_menus.c
 msgctxt "HOTSPOT_BODY_HOW_TO_START"
 msgid "Start MMDVMHost or Pi-Star on a computer on USB: hotspot mode starts by itself."
-msgstr "MMD VMHost veya Pi-Star'ı USB'de bir bilgisayarda başlatın: nokta modu kendi başına başlar."
+msgstr "USB'deki bilgisayarda MMDVMHost veya Pi-Star başlat: hotspot modu kendiliğinden açılır."
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_HOTSPOT_NOT_IN_BUILD"
 msgid "Hotspot: not in this build"
-msgstr "Bugün: Bu inşada değil"
+msgstr "Hotspot: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_VALUE_NONE_BUILT_IN"
 msgid "None: built-in channels"
-msgstr "No: built-in kanalları"
+msgstr "Yok: yerleşik kanallar"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_VALUE_BUILT_IN"
 msgid "Built-in channels"
-msgstr "Yapılı kanallar"
+msgstr "Yerleşik kanallar"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_VALUE_WRITTEN_BY_CPS"
 msgid "Written by the CPS"
-msgstr "CPS tarafından yazılan"
+msgstr "CPS ile yazıldı"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_BODY_OTHER_FIRMWARE"
 msgid "Other firmware's codeplug: ignored"
-msgstr "Diğer Donanımın kod fişi: görmezden gelin"
+msgstr "Başka yazılımın codeplug'ı: yok sayıldı"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_BODY_ZONES"
@@ -2870,62 +2870,62 @@ msgstr "Bölgeler: "
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_BODY_CHANNELS_UP_TO"
 msgid "Channels: up to "
-msgstr "Kanallar: yukarı ton "
+msgstr "Kanallar: en fazla "
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_BODY_IS_NETWORK"
 msgid "USB is a network adapter: IP over DMR. qdmr and the hotspot are off until you switch back."
-msgstr "USB bir ağ adaptörüdür: DMR. qdmr üzerinde IP ve nokta geri dönüşene kadar kapalıdır."
+msgstr "USB ağ bağdaştırıcısı: DMR üzerinden IP. Geri alana dek qdmr ve hotspot kapalı."
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_BODY_IS_SERIAL"
 msgid "USB is a serial port: qdmr, hotspot. As a network adapter it carries IP over DMR."
-msgstr "USB bir seri port: qdmr, nokta. Bir ağ adaptörü olarak DMR üzerinde IP taşır."
+msgstr "USB seri port: qdmr, hotspot. Ağ bağdaştırıcısı olursa DMR üzerinden IP taşır."
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_USB_NETWORK_NOT_IN_BUILD"
 msgid "USB network: not in this build"
-msgstr "USB ağ: Bu inşada değil"
+msgstr "USB ağı: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_VFO_NO_ROLE"
 msgid "The VFO has no SFR role. Pick one below."
-msgstr "VFO'nun SFR rolü yoktur. Aşağıda birini seçin."
+msgstr "VFO'da SFR rolü yok. Aşağıdan birini seç."
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_OFF_NEEDS_DMR_SIMPLEX"
 msgid "Off here: the role needs DMR and one frequency (no split)."
-msgstr "Off here: rol DMR ve bir frekansına ihtiyaç duyar (no bölünmüş)."
+msgstr "Burada kapalı: rol için DMR ve tek frekans gerekir (split olmaz)."
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_CHANNEL_NO_ROLE"
 msgid "This channel has no SFR role. Set Repeater or User in the Codeplug Editor, on a channel with one frequency."
-msgstr "Bu kanal SFR rolüne sahip değildir. Seter veya Kullanıcıyı bir frekansı olan bir kanalda tekrarlayın."
+msgstr "Bu kanalda SFR rolü yok. Codeplug Editor'de, tek frekanslı kanalda Röle veya Kullanıcı seç."
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_IN_TS"
 msgid "In TS"
-msgstr "TSK'da"
+msgstr "Giriş TS"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_OUT_TS"
 msgid ", out TS"
-msgstr "TSK dışında"
+msgstr ", çıkış TS"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_STATE_OFF_TX_NOT_ALLOWED"
 msgid "Off: transmit not allowed now"
-msgstr "Off: Artık izin verilmez"
+msgstr "Kapalı: şu an TX izni yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_STATE_SENDING_CW_ID"
 msgid "Sending its CW ID"
-msgstr "Ona Audi ID'sini gönder"
+msgstr "CW ID gönderiliyor"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_STATE_REPEATING"
 msgid "Repeating a call"
-msgstr "Bir çağrıyı tekrarlamak"
+msgstr "Çağrı tekrarlanıyor"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_STATE_HANG_TIME"
@@ -2935,37 +2935,37 @@ msgstr "Bekleme süresi"
 #: core/ui/ui_menus.c
 msgctxt "SFR_STATE_LISTENING"
 msgid "Listening"
-msgstr "Dinlemeyi dinlemek"
+msgstr "Dinliyor"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_USER_OF_ERDM"
 msgid "User of an ERDM repeater"
-msgstr "Bir ERDM kullanıcıları tekrarlayıcı"
+msgstr "ERDM röle kullanıcısı"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_USER_OF_REPEATER"
 msgid "User of a repeater"
-msgstr "Tekrarlayıcı Kullanıcı"
+msgstr "Röle kullanıcısı"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_TALK_ON_TS"
 msgid "Talk on TS"
-msgstr "TSK hakkında konuşma"
+msgstr "Konuş TS"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_HEAR_TS"
 msgid ", hear TS"
-msgstr "TSK'yı Duyun"
+msgstr ", dinle TS"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_BODY_AND_TS"
 msgid " and TS"
-msgstr " ve TSK"
+msgstr " ve TS"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_SFR_NOT_IN_BUILD"
 msgid "Single-freq repeater: not in this build"
-msgstr "Single-freq tekrarlayıcı: Bu inşada değil"
+msgstr "Tek frekans röle: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_LABEL_ROLE"
@@ -2975,42 +2975,42 @@ msgstr "Rol"
 #: core/ui/ui_menus.c
 msgctxt "SFR_LABEL_INBOUND_SLOT"
 msgid "Inbound slot"
-msgstr "Alım dilimi"
+msgstr "Giriş dilimi"
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_ROW_SWITCH_TO_SERIAL"
 msgid "Switch USB to serial"
-msgstr "Anahtar USB'yi seriye gönder"
+msgstr "USB'yi seri yap"
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_ROW_SWITCH_TO_NETWORK"
 msgid "Switch USB to network"
-msgstr "USB'yi ağlayacak"
+msgstr "USB'yi ağ yap"
 
 #: core/ui/ui_menus.c
 msgctxt "HOTSPOT_ROW_STOP"
 msgid "Stop hotspot"
-msgstr "Uzaklığı Dur"
+msgstr "Hotspot'u durdur"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_TOAST_PICK_ROLE_FIRST"
 msgid "Pick a role first"
-msgstr "İlk önce bir rol seçin"
+msgstr "Önce bir rol seç"
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_WHY_NOT_ON_RADIO"
 msgid "No USB network on this radio"
-msgstr "Bu radyo ağı No USB network on this radyo"
+msgstr "Bu telsizde USB ağı yok"
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_TOAST_NETWORK_NOW"
 msgid "USB is a network adapter now"
-msgstr "USB şimdi bir ağ adaptörü"
+msgstr "USB artık ağ bağdaştırıcısı"
 
 #: core/ui/ui_menus.c
 msgctxt "USBNET_TOAST_SERIAL_AGAIN"
 msgid "USB is a serial port again"
-msgstr "USB yine bir seri port"
+msgstr "USB yine seri port"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_DMR_ID"
@@ -3020,32 +3020,32 @@ msgstr "DMR ID"
 #: core/ui/ui_menus.c core/ui/ui_position.c
 msgctxt "VALUE_NOT_SET"
 msgid "Not set"
-msgstr "Set Not set Not set"
+msgstr "Ayarsız"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
-msgstr "Radyo adı"
+msgstr "Telsiz adı"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_BOOT_1"
 msgid "Boot 1"
-msgstr "1."
+msgstr "Açılış 1"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_BOOT_2"
 msgid "Boot 2"
-msgstr "Boot 2"
+msgstr "Açılış 2"
 
 #: core/ui/ui_menus.c
 msgctxt "BODY_SAVED_IN_CODEPLUG"
 msgid "Saved in the codeplug"
-msgstr "Kod fişinde kurtarıldı"
+msgstr "Codeplug'a kayıtlı"
 
 #: core/ui/ui_menus.c
 msgctxt "BODY_RADIO"
 msgid "Radio: "
-msgstr "Radyo: "
+msgstr "Telsiz: "
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_SAVED"
@@ -3055,17 +3055,17 @@ msgstr "Kaydedildi"
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
 msgid "IDs start at 1"
-msgstr "IDs 1'de başlıyor"
+msgstr "ID 1'den başlar"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_SAVED"
 msgid "DMR ID saved"
-msgstr "DMR ID kurtarıldı"
+msgstr "DMR ID kaydedildi"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TYPING_NOT_IN_BUILD"
 msgid "Typing: not in this build"
-msgstr "Typing: Bu inşada değil"
+msgstr "Yazma: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_MY_RADIO"
@@ -3075,7 +3075,7 @@ msgstr "Telsizim"
 #: core/ui/ui_menus.c
 msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
 msgid "0-9 type  OK edit/save  Back"
-msgstr "0-9 yaz  OK edit/save  Geri"
+msgstr "0-9 yaz  OK düzenle/kaydet  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_OK_EDIT_BACK"
@@ -3085,7 +3085,7 @@ msgstr "OK düzenle  Geri"
 #: core/ui/ui_menus.c
 msgctxt "DATA_LABEL_ARS_SERVER"
 msgid "ARS server"
-msgstr "ARS server"
+msgstr "ARS sunucusu"
 
 #: core/ui/ui_menus.c
 msgctxt "DATA_LABEL_IP_GATEWAY"
@@ -3095,22 +3095,22 @@ msgstr "IP ağ geçidi"
 #: core/ui/ui_menus.c
 msgctxt "DATA_STATE_REGISTERING"
 msgid "Registering"
-msgstr "Kayıt olun"
+msgstr "Kaydolunuyor"
 
 #: core/ui/ui_menus.c
 msgctxt "DATA_STATE_REGISTERED"
 msgid "Registered"
-msgstr "Kayıt Edildi"
+msgstr "Kayıtlı"
 
 #: core/ui/ui_menus.c
 msgctxt "DATA_STATE_REFUSED"
 msgid "Refused"
-msgstr "Refüzyon"
+msgstr "Reddedildi"
 
 #: core/ui/ui_menus.c
 msgctxt "DATA_STATE_NO_ANSWER"
 msgid "No answer"
-msgstr "Hiçbir cevap cevap yok"
+msgstr "Cevap yok"
 
 #: core/ui/ui_menus.c
 msgctxt "DATA_BODY_ARS"
@@ -3120,27 +3120,27 @@ msgstr "ARS: "
 #: core/ui/ui_menus.c
 msgctxt "DATA_TITLE"
 msgid "Data Services"
-msgstr "Veri hizmetleri"
+msgstr "Veri servisleri"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_TITLE"
 msgid "Freq Trim"
-msgstr "Frekans Ayarı"
+msgstr "Frekans ince ayar"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_BODY_AT"
 msgid "At "
-msgstr "At "
+msgstr "Frekans: "
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_BODY_PLUS_RAISES"
 msgid "+ to increase frequency"
-msgstr "+ frekansı artırmak"
+msgstr "+ frekansı artırır"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_BODY_PLUS_RAISES_SHORT"
 msgid "+ to increase freq"
-msgstr "+ freq artırmak için"
+msgstr "+ frek. artırır"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_HINT_TYPING"
@@ -3150,12 +3150,12 @@ msgstr "0-9 yaz  # +/-  OK ayarla"
 #: core/ui/ui_menus.c
 msgctxt "TRIM_HINT"
 msgid "Up Down  # +/-  OK done"
-msgstr "Up Down  # +/-  OK tamam"
+msgstr "Up/Dn  # +/-  OK tamam"
 
 #: core/ui/ui_menus.c
 msgctxt "TRIM_TOAST_MAX"
 msgid "Up to 10.0 ppm"
-msgstr "1.0.0 ppm"
+msgstr "En fazla 10.0 ppm"
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_LABEL_SOURCE"
@@ -3165,7 +3165,7 @@ msgstr "Kaynak: "
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_LABEL_IMAGE"
 msgid "Image: "
-msgstr "Yazılım: "
+msgstr "İmaj: "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_VALUE_IMAGE_CHECKING"
@@ -3175,12 +3175,12 @@ msgstr "denetleniyor"
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_FIRMWARE"
 msgid "Firmware: "
-msgstr "Şirketware: "
+msgstr "Yazılım: "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_RELEASE"
 msgid "Release: "
-msgstr "Yayın: "
+msgstr "Sürüm: "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_BUILD"
@@ -3200,12 +3200,12 @@ msgstr "Lisans: "
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_MAINTAINERS"
 msgid "Maintainers:"
-msgstr "koruyucular:"
+msgstr "Geliştiriciler:"
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_MAINTAINER"
 msgid "Maintainer:"
-msgstr "Keeper:"
+msgstr "Geliştirici:"
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_CONTRIBUTORS"
@@ -3230,47 +3230,47 @@ msgstr "Noto Sans CJK SC font: OFL-1.1"
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_CODEC_AMBE"
 msgid "AMBE+2 codec: DVSI (stock)"
-msgstr "AMBE+2 codec: DVSI (stock)"
+msgstr "AMBE+2 codec: DVSI (stok)"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_VALUE_SYNCED"
 msgid "Synced"
-msgstr "Youed"
+msgstr "Senkron"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_VALUE_PER_SITE"
 msgid "Per site"
-msgstr "Per site"
+msgstr "Sahaya göre"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_WHY_CHANNELS_NOT_VFO"
 msgid "Roaming works on channels, not the VFO."
-msgstr "Roaming kanalları üzerinde çalışıyor, VFO değil."
+msgstr "Dolaşım kanallarda çalışır, VFO'da değil."
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_WHY_OFF_IN_ZONE"
 msgid "Off in this zone. On, the radio moves between the zone's repeaters."
-msgstr "Bu bölgeden geçiyor. On, bölgenin tekrarlayıcıları arasında radyo hareket ediyor."
+msgstr "Bu bölgede kapalı. Açıkken telsiz bölgedeki röleler arasında geçer."
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_WHY_NOT_A_SITE"
 msgid "This channel is not a repeater site."
-msgstr "Bu kanal tekrarlayıcı bir site değildir."
+msgstr "Bu kanal bir röle sahası değil."
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_WHY_NEEDS_TWO_SITES"
 msgid "Needs two sites in the zone with the same talkgroup."
-msgstr "Aynı konuşma grubu ile bölgedeki iki siteye ihtiyaç vardır."
+msgstr "Bölgede aynı konuşma grubunda iki saha gerekir."
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_BODY_SEARCHING"
 msgid "Searching sites..."
-msgstr "Siteleri bulun..."
+msgstr "Sahalar aranıyor..."
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_BODY_SITE"
 msgid "Site "
-msgstr "İstasyon "
+msgstr "Saha "
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_BODY_SIGNAL"
@@ -3285,42 +3285,42 @@ msgstr " dBm, zayıf"
 #: core/ui/ui_menus.c
 msgctxt "ROAM_BODY_LOCKED"
 msgid "Locked to this site"
-msgstr "Bu siteye kilitlendi"
+msgstr "Bu sahaya kilitli"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_BODY_BEACONS_SURVEYING"
 msgid "Beacons: surveying"
-msgstr "Beacons: Araştırma"
+msgstr "Beacon: taranıyor"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_BODY_BEACONS_LEARNING"
 msgid "Beacons: learning"
-msgstr "Beacons: learning"
+msgstr "Beacon: öğreniliyor"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_ROAMING_NOT_IN_BUILD"
 msgid "Roaming: not in this build"
-msgstr "Roaming: Bu inşada değil"
+msgstr "Dolaşım: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_IN_THIS_ZONE"
 msgid "Roam in this zone"
-msgstr "Roam in this region"
+msgstr "Bu bölgede dolaş"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_ROW_ROAM_NOW"
 msgid "Roam now"
-msgstr "Roam şimdi"
+msgstr "Şimdi dolaş"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_LOCK_TO_SITE"
 msgid "Lock to this site"
-msgstr "Bu siteye kilit"
+msgstr "Bu sahaya kilitle"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_SITE_SURVEY"
 msgid "Site survey"
-msgstr "Site araştırması"
+msgstr "Saha taraması"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_BEACON_INTERVAL"
@@ -3330,37 +3330,37 @@ msgstr "Beacon aralığı"
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_BEACON_LENGTH"
 msgid "Beacon length"
-msgstr "Beacon uzunluğu"
+msgstr "Beacon süresi"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_WAKE_PROBE"
 msgid "Wake probe"
-msgstr "Uyanma yoklaması"
+msgstr "Uyandırma denemesi"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_MUST_MATCH_REPEATERS"
 msgid "Must match the repeaters"
-msgstr "Tekrarlayıcıları eşleştirmeli"
+msgstr "Rölelerle aynı olmalı"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_WAKE_PROBE_ON"
 msgid "Wake probe on: transmits on silent sites"
-msgstr "Wake probe on: Sessiz sitelerde yayınlar"
+msgstr "Uyandırma açık: sessiz sahada TX yapar"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_WAKE_PROBE_OFF"
 msgid "Wake probe off: listening only"
-msgstr "Wake probe off: Sadece dinlemek"
+msgstr "Uyandırma kapalı: sadece dinler"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_CHANNELS_ONLY"
 msgid "Roaming works on channels"
-msgstr "Roaming kanalları üzerinde çalışıyor"
+msgstr "Dolaşım kanallarda çalışır"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_ON_FOR"
 msgid "Roaming on for "
-msgstr "Roaming on for for for "
+msgstr "Dolaşım açık: "
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_OFF"
@@ -3370,37 +3370,37 @@ msgstr "Dolaşım kapalı"
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_TURN_ON_FIRST"
 msgid "Turn roaming on first"
-msgstr "İlk önce roaming"
+msgstr "Önce dolaşımı aç"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_CANT_ON_CHANNEL"
 msgid "Can't roam on this channel"
-msgstr "Bu kanalda roam yapamaz"
+msgstr "Bu kanalda dolaşılamaz"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_ALREADY_SEARCHING"
 msgid "Already searching"
-msgstr "Zaten zaten aramayı zaten"
+msgstr "Zaten aranıyor"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_SEARCHING"
 msgid "Searching sites"
-msgstr "Arama siteleri"
+msgstr "Sahalar aranıyor"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_LOCKED_TO"
 msgid "Locked to "
-msgstr "Locked to "
+msgstr "Kilitlendi: "
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_TOAST_ROAMING_AGAIN"
 msgid "Roaming again"
-msgstr "Roaming again again"
+msgstr "Dolaşım yine açık"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_1_7_PICK_BACK"
 msgid "1-7 pick  Back"
-msgstr "1-7 pick  Geri"
+msgstr "1-7 seç  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_VALUE_ASK"
@@ -3410,37 +3410,37 @@ msgstr "Sor"
 #: core/ui/ui_menus.c
 msgctxt "CRASH_BODY_NONE"
 msgid "No crash recorded."
-msgstr "Hiçbir kaza kaydedilmedi."
+msgstr "Kayıtlı çökme yok."
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_BODY_RESTARTED_SEND_TO"
 msgid "Restarted after a crash. Send the report to "
-msgstr "Bir kazadan sonra yeniden başlayın. Raporu gönderin "
+msgstr "Çökme sonrası yeniden başladı. Raporu şuna gönder: "
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_BODY_REPORT_SENT"
 msgid "Report sent"
-msgstr "Rapor gönderilen rapor"
+msgstr "Rapor gönderildi"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_BODY_IN_A_ROW"
 msgid " crashes in a row"
-msgstr " Bir satırda çöküntü"
+msgstr " kez üst üste çöktü"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_BODY_RAN_FOR"
 msgid "Ran for "
-msgstr "Ran for Ran for Ran "
+msgstr "Çalışma süresi: "
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_BODY_BUILD"
 msgid ", build "
-msgstr ", inşa et "
+msgstr ", sürüm "
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_ROW_SEND_REPORT"
 msgid "Send report"
-msgstr "Rapor Gönder"
+msgstr "Raporu gönder"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_LABEL_SEND_TO"
@@ -3450,7 +3450,7 @@ msgstr "Alıcı"
 #: core/ui/ui_menus.c
 msgctxt "CRASH_LABEL_AFTER_A_CRASH"
 msgid "After a crash"
-msgstr "Bir kazadan sonra"
+msgstr "Çökme sonrası"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_ROW_CLEAR"
@@ -3460,47 +3460,47 @@ msgstr "Temizle"
 #: core/ui/ui_menus.c
 msgctxt "CRASH_ROW_NOT_NOW"
 msgid "Not now"
-msgstr "Şimdi Değil"
+msgstr "Şimdi değil"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_NONE"
 msgid "No crash recorded"
-msgstr "Hiçbir kaza kaydedilmedi"
+msgstr "Kayıtlı çökme yok"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_PICK_SEND_TO_FIRST"
 msgid "Pick Send to first"
-msgstr "İlk önce Gönder"
+msgstr "Önce alıcı seç"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_SENDING"
 msgid "Sending crash report"
-msgstr "Kaza raporunu gönderin"
+msgstr "Çökme raporu gönderiliyor"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_PICK_SEND_TO_AS_WELL"
 msgid "Pick Send to as well"
-msgstr "Pick Send to as well"
+msgstr "Alıcıyı da seç"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_CLEARED"
 msgid "Crash record cleared"
-msgstr "Crash kaydı silindi"
+msgstr "Çökme kaydı silindi"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TITLE"
 msgid "Crash Log"
-msgstr "Çökme günlüğü"
+msgstr "Çökme kaydı"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_REPORTS_TO"
 msgid "Crash reports to "
-msgstr "Crash raporlarına "
+msgstr "Çökme raporu alıcısı: "
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_THIS_CONTACT"
 msgid "this contact"
-msgstr "Bu temas"
+msgstr "bu kişi"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TITLE_SEND_TO"
@@ -3515,42 +3515,42 @@ msgstr "0-9 ara  OK seç  Geri"
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_SENT"
 msgid "Crash report sent"
-msgstr "Crash Report sent"
+msgstr "Çökme raporu gönderildi"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_NOT_SENT"
 msgid "Crash report not sent"
-msgstr "Crash raporu gönderilmedi"
+msgstr "Çökme raporu gönderilmedi"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_HINT_OPEN_BACK"
 msgid " open  Back"
-msgstr " Aç  Geri"
+msgstr " aç  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_USB_NETWORK"
 msgid "USB network"
-msgstr "USB Ağı"
+msgstr "USB ağı"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SFR"
 msgid "Single-freq repeater"
-msgstr "Single-freq tekrarlayıcı"
+msgstr "Tek frekans röle"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_DIAGNOSTICS"
 msgid "Diagnostics"
-msgstr "Tanıklar"
+msgstr "Tanılama"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
-msgstr "Bölgeler /Chs Kabul Edildi"
+msgstr "Gelen bölge/kanal"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
-msgstr "Çift İzleme"
+msgstr "Çift dinleme"
 
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_VALUE_USB_NETWORK"
@@ -3565,27 +3565,27 @@ msgstr "Seri"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_10S_DIM"
 msgid "10s/dim"
-msgstr "10s /dim"
+msgstr "10sn/loş"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_30S_DIM"
 msgid "30s/dim"
-msgstr "30s/dim"
+msgstr "30sn/loş"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_1M_DIM"
 msgid "1m/dim"
-msgstr "1m /dim"
+msgstr "1dk/loş"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BACKLIGHT_2M_DIM"
 msgid "2m/dim"
-msgstr "2m /dim"
+msgstr "2dk/loş"
 
 #: core/ui/ui_menus.c
 msgctxt "VALUE_NEVER"
 msgid "Never"
-msgstr "Hiçbir zaman"
+msgstr "Asla"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_DARK"
@@ -3595,7 +3595,7 @@ msgstr "Koyu"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_LIGHT"
 msgid "Light"
-msgstr "Işık Işık Işığı"
+msgstr "Açık"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_HIGH_CONTRAST"
@@ -3625,22 +3625,22 @@ msgstr "Turuncu"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_ACCENT_YELLOW"
 msgid "Yellow"
-msgstr "Sarı sarı sarı sarı"
+msgstr "Sarı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_ACCENT_TEAL"
 msgid "Teal"
-msgstr "Teal"
+msgstr "Turkuaz"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_ACCENT_LIGHT_BLUE"
 msgid "Light blue"
-msgstr "Işık mavi mavi mavi"
+msgstr "Açık mavi"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_ACCENT_PURPLE"
 msgid "Purple"
-msgstr "mor"
+msgstr "Mor"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_ACCENT_PINK"
@@ -3650,27 +3650,27 @@ msgstr "Pembe"
 #: core/ui/ui_menus.c
 msgctxt "VALUE_3_MIN"
 msgid "3 min"
-msgstr "3 min"
+msgstr "3 dk"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEGREES"
 msgid "Degrees"
-msgstr "Dereceler"
+msgstr "Derece"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
 msgid "Deg min sec"
-msgstr "Deg min gizliliği"
+msgstr "Der dk sn"
 
 #: core/ui/ui_menus.c
 msgctxt "VALUE_15_MIN"
 msgid "15 min"
-msgstr "15 min"
+msgstr "15 dk"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NOTHING"
 msgid "Nothing"
-msgstr "Boş"
+msgstr "Yok"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_MONITOR"
@@ -3690,22 +3690,22 @@ msgstr "Güç seviyesi"
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_NEXT_ZONE"
 msgid "Next zone"
-msgstr "Sonraki Bölge"
+msgstr "Sonraki bölge"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_PREV_ZONE"
 msgid "Prev zone"
-msgstr "Prev bölgesi"
+msgstr "Önceki bölge"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
-msgstr "Tuş Kilidi"
+msgstr "Tuş kilidi"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_HOME_ZONE"
 msgid "Home zone"
-msgstr "Ev Bölgesi"
+msgstr "Ana bölge"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_COPY_TO_VFO"
@@ -3715,17 +3715,17 @@ msgstr "VFO'ya kopyala"
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_VFO_CHANNEL"
 msgid "VFO/Channel"
-msgstr "VFO/Channel"
+msgstr "VFO/Kanal"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_CALL_BACK"
 msgid "Call back"
-msgstr "Tekrar çağırın"
+msgstr "Geri ara"
 
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
-msgstr "TG adı / numara"
+msgstr "TG adı / numarası"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
@@ -3750,7 +3750,7 @@ msgstr "ETSI kısa"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_USB_ADDR_BY_DMR_ID"
 msgid "By DMR ID"
-msgstr "Tarafından DMR ID"
+msgstr "DMR ID ile"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SFR_RX_FIRST_COPY"
@@ -3765,17 +3765,17 @@ msgstr "Çift yollu RX"
 #: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_SPEAKER"
 msgid "Speaker"
-msgstr "Konuşmacı"
+msgstr "Hoparlör"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_ON_AIR"
 msgid "On air"
-msgstr "Havada"
+msgstr "Havadan"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_SPEAKER_AIR"
 msgid "Speaker + air"
-msgstr "Konuşmacı + hava"
+msgstr "Hoparlör + hava"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_VOLUME"
@@ -3795,97 +3795,97 @@ msgstr "Ton sesi"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_TALK_PERMIT_TONE"
 msgid "Talk permit tone"
-msgstr "Konuşma izni tonne"
+msgstr "Konuşma izni tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_CALL_END_TONE"
 msgid "Call end tone"
-msgstr "Çağrı bitiş sesi"
+msgstr "Çağrı bitiş tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_TOT_WARNING_TONE"
 msgid "TOT warning tone"
-msgstr "TOT uyarı tone"
+msgstr "TOT uyarı tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BATTERY_TONE"
 msgid "Battery tone"
-msgstr "Pil uyarı sesi"
+msgstr "Pil uyarı tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_TX_DENIED_TONE"
 msgid "TX denied tone"
-msgstr "TX inkar etti tone"
+msgstr "TX ret tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SCAN_STOP_TONE"
 msgid "Scan stop tone"
-msgstr "Scan stop tonene"
+msgstr "Tarama durma tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_EMERGENCY_TONE"
 msgid "Emergency tone"
-msgstr "Acil durum"
+msgstr "Acil durum tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VOICE_PROMPTS"
 msgid "Voice prompts"
-msgstr "Ses hızlılar"
+msgstr "Sesli uyarılar"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MESSAGE_TONE"
 msgid "Message tone"
-msgstr "Mesaj tone"
+msgstr "Mesaj tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
-msgstr "Öpün"
+msgstr "Titreşim"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
 msgid "DMR start tone"
-msgstr "DMR tone"
+msgstr "DMR başlangıç tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_END_TONE"
 msgid "DMR end tone"
-msgstr "DMR sonunda tone"
+msgstr "DMR bitiş tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_IDLE_TONE"
 msgid "DMR idle tone"
-msgstr "DMR idle tone"
+msgstr "DMR bekleme tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_FM_START_TONE"
 msgid "FM start tone"
-msgstr "FM başlangıç tonene"
+msgstr "FM başlangıç tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_FM_END_TONE"
 msgid "FM end tone"
-msgstr "FM son tonene"
+msgstr "FM bitiş tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_FM_IDLE_TONE"
 msgid "FM idle tone"
-msgstr "FM idle tone"
+msgstr "FM bekleme tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_START_STEPS"
 msgid "Start steps"
-msgstr "Adımları Başlayın"
+msgstr "Başlangıç adımları"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_END_STEPS"
 msgid "End steps"
-msgstr "Son adımlar"
+msgstr "Bitiş adımları"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_IDLE_STEPS"
 msgid "Idle steps"
-msgstr "Idle adım"
+msgstr "Bekleme adımları"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
@@ -3895,7 +3895,7 @@ msgstr "Parlaklık"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BACKLIGHT_DIM_OFF"
 msgid "Backlight Dim/Off"
-msgstr "Backlight Dim /Off"
+msgstr "Işık loş/kapalı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_THEME"
@@ -3905,22 +3905,22 @@ msgstr "Tema"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HIGHLIGHT_COLOR"
 msgid "Highlight color"
-msgstr "Yüksek ışık rengi"
+msgstr "Vurgu rengi"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_FILLED_STATUS_BAR"
 msgid "Filled status bar"
-msgstr "Doldurulan statü barı"
+msgstr "Dolu durum çubuğu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LARGE_TEXT"
 msgid "Large text"
-msgstr "Büyük metin"
+msgstr "Büyük yazı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
-msgstr "Hint satırları"
+msgstr "İpucu satırı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
@@ -3930,72 +3930,72 @@ msgstr "Dil"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
 msgid "Reply window"
-msgstr "Reply pencere"
+msgstr "Cevap süresi"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_TX_TIMEOUT"
 msgid "TX timeout"
-msgstr "TX zamanout"
+msgstr "TX zaman aşımı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DEFAULT_SQUELCH"
 msgid "Default squelch"
-msgstr "Varsayılan olarak squelch"
+msgstr "Varsayılan squelch"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
 msgid "VFO step"
-msgstr "VFO adım adım"
+msgstr "VFO adımı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_FM_BROADCAST_STEP"
 msgid "FM broadcast step"
-msgstr "FM yayın adım adım adım"
+msgstr "FM radyo adımı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_GAIN"
 msgid "Mic gain"
-msgstr "Mic kazanç kazanır"
+msgstr "Mikrofon kazancı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_AGC"
 msgid "Mic AGC"
-msgstr "Mic AGC"
+msgstr "Mikrofon AGC"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MIC_NOISE_REDUCTION"
 msgid "Mic noise reduction"
-msgstr "Mic gürültü azaltımı"
+msgstr "Mik. gürültü azaltma"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MONITOR_BY_DEFAULT"
 msgid "Monitor by default"
-msgstr "Monitor by default"
+msgstr "Varsayılan dinleme"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SHOW_TALKER_ALIAS"
 msgid "Show talker alias"
-msgstr "Konuşan adını göster"
+msgstr "Talker alias göster"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DUAL_TALK_BACK"
 msgid "Dual watch talk back"
-msgstr "Dual watch talk back"
+msgstr "Çift dinlemede cevap"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DUAL_DELAY"
 msgid "Dual watch delay"
-msgstr "Çift izleme gecikmesi"
+msgstr "Çift dinleme bekleme"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SFR_RECEIVE"
 msgid "SFR receive"
-msgstr "SFR alır"
+msgstr "SFR alış"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
-msgstr "SFR Audi ID"
+msgstr "SFR CW ID"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
@@ -4015,42 +4015,42 @@ msgstr "Otomatik kilit"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PTT_WHEN_LOCKED"
 msgid "PTT when locked"
-msgstr "PTT kilitliyken"
+msgstr "Kilitliyken PTT"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KNOB_WHEN_LOCKED"
 msgid "Knob when locked"
-msgstr "Knob kilitlendiğinde"
+msgstr "Kilitliyken düğme"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_POSITION_FORMAT"
 msgid "Position format"
-msgstr "Pozisyon formatı"
+msgstr "Konum biçimi"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SEND_POSITION"
 msgid "Send position"
-msgstr "pozisyon gönderin"
+msgstr "Konum gönder"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ANSWER_GPS_REQUESTS"
 msgid "Answer GPS requests"
-msgstr "Cevap: GPS requests"
+msgstr "GPS isteğine cevap"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_POSITION_SOURCE"
 msgid "Position source"
-msgstr "Pozisyon kaynağı"
+msgstr "Konum kaynağı"
 
 #: core/ui/ui_menus.c core/ui/ui_position.c
 msgctxt "SET_LABEL_FIXED_POSITION"
 msgid "Fixed position"
-msgstr "Sabit pozisyon"
+msgstr "Sabit konum"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SEND_IN_DMR_CALLS"
 msgid "Send in DMR calls"
-msgstr "DMR çağrılarında Gönder"
+msgstr "DMR çağrısında gönder"
 
 #: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
@@ -4060,42 +4060,42 @@ msgstr "GPS konumunu kaydet"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
 msgid "Hotspot allowed"
-msgstr "Hotspot izin verdi"
+msgstr "Hotspot izni"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ANSWER_RADIO_CHECKS"
 msgid "Answer radio checks"
-msgstr "Cevap radyo kontrolleri"
+msgstr "Telsiz kontrolüne cevap"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ANSWER_CALL_ALERTS"
 msgid "Answer call alerts"
-msgstr "Cevap çağrı uyarıları"
+msgstr "Çağrı uyarısına cevap"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_TFTP_CODEPLUG_WRITE"
 msgid "TFTP codeplug write"
-msgstr "LEXP kodu"
+msgstr "TFTP codeplug yazma"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MESSAGE_FORMAT"
 msgid "Message format"
-msgstr "Mesaj formatı"
+msgstr "Mesaj biçimi"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ACCEPT_ZONE_SHARES"
 msgid "Accept zone shares"
-msgstr "Kabul bölge hisseleri"
+msgstr "Bölge paylaşımı al"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_USB_NETWORK_AT_START"
 msgid "USB network at start"
-msgstr "USB ağ başlangıçta"
+msgstr "Açılışta USB ağı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PC_ANSWERS_DATA"
 msgid "PC answers data"
-msgstr "PC answers data"
+msgstr "Veriye PC cevaplar"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_USB_ADDRESS"
@@ -4105,7 +4105,7 @@ msgstr "USB adresi"
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_DATA_SERVICES"
 msgid "Data services"
-msgstr "Veri hizmetleri"
+msgstr "Veri servisleri"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_AUTO_POWER_OFF"
@@ -4115,22 +4115,22 @@ msgstr "Otomatik kapanma"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LOW_BATTERY_WARNING"
 msgid "Low battery warning"
-msgstr "Low Battery Uyarı"
+msgstr "Düşük pil uyarısı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_N"
 msgid "Key "
-msgstr "Anahtar "
+msgstr "Tuş "
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_N_HOLD"
 msgid " hold"
-msgstr " Beklet"
+msgstr " uzun"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LONG_PRESS_TIME"
 msgid "Long press time"
-msgstr "Uzun basın zamanı"
+msgstr "Uzun basma süresi"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_KEY_REPEAT"
@@ -4140,32 +4140,32 @@ msgstr "Tuş tekrarı"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_UP_DOWN_ON_HOME"
 msgid "Up/Down on Home"
-msgstr "Up/Down on Home"
+msgstr "Ana ekranda Up/Dn"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_DMR_ID_AND_NAME"
 msgid "DMR ID and name"
-msgstr "DMR ID ve adı"
+msgstr "DMR ID ve ad"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_FACTORY_RESET"
 msgid "Factory reset"
-msgstr "Fabrika Ayarları"
+msgstr "Fabrika ayarları"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_CRASH_LOG"
 msgid "Crash log"
-msgstr "Çökme günlüğü"
+msgstr "Çökme kaydı"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_RX_PAST_BANDS"
 msgid "RX past bands"
-msgstr "RX geçmiş gruplar"
+msgstr "Bant dışı RX"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_FREQ_TRIM"
 msgid "Freq trim"
-msgstr "Frekans Ayarı"
+msgstr "Frekans ince ayar"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_SOUND"
@@ -4180,12 +4180,12 @@ msgstr "Ekran"
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_TALK_LISTEN"
 msgid "Talk & listen"
-msgstr "Konuşma ve dinlemek"
+msgstr "Konuşma ve dinleme"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_TALK_LISTEN"
 msgid "Talk & Listen"
-msgstr "Talk & Dinle"
+msgstr "Konuşma ve Dinleme"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_PRIVACY"
@@ -4195,7 +4195,7 @@ msgstr "Gizlilik"
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_LOCATION"
 msgid "Location"
-msgstr "Konum Konum Location"
+msgstr "Konum"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_CONNECTIONS"
@@ -4210,12 +4210,12 @@ msgstr "Güç tasarrufu"
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_POWER_SAVING"
 msgid "Power Saving"
-msgstr "Güç tasarrufu"
+msgstr "Güç Tasarrufu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_KEYS"
 msgid "Keys"
-msgstr "Anahtarlar"
+msgstr "Tuşlar"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_MY_RADIO"
@@ -4225,12 +4225,12 @@ msgstr "Telsizim"
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_SIGNALING_TONES"
 msgid "Signaling tones"
-msgstr "Sinyal sesleri"
+msgstr "Sinyal tonları"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_SIGNALING_TONES"
 msgid "Signaling Tones"
-msgstr "Sinyal sesleri"
+msgstr "Sinyal Tonları"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_ROW_ADVANCED"
@@ -4240,7 +4240,7 @@ msgstr "Gelişmiş"
 #: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
-msgstr "0-9 open  Geri"
+msgstr "0-9 aç  Geri"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "HOME_LABEL_STEP"
@@ -4255,42 +4255,42 @@ msgstr "Standart ses"
 #: core/ui/ui_menus.c
 msgctxt "SIG_LABEL_LENGTH"
 msgid "Length: "
-msgstr "Uzunluk: "
+msgstr "Süre: "
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_TITLE_START_TONE"
 msgid "Start Tone"
-msgstr "Başlangıç Tone"
+msgstr "Başlangıç Tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_TITLE_END_TONE"
 msgid "End Tone"
-msgstr "Bitiş Sesi"
+msgstr "Bitiş Tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_TITLE_IDLE_TONE"
 msgid "Idle Tone"
-msgstr "Bekleme Sesi"
+msgstr "Bekleme Tonu"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TOAST_NOT_CHANGED"
 msgid "Not changed: "
-msgstr "Değişme: "
+msgstr "Değişmedi: "
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TOAST_RANGE_TO"
 msgid " to "
-msgstr " Kime "
+msgstr " - "
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TOAST_STEPS_OF"
 msgid ", steps of "
-msgstr ", adımların "
+msgstr ", adım "
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_HINT_TYPE_OK_NEXT_BACK"
 msgid "0-9 type  OK next  Back"
-msgstr "0-9 yaz  OK next  Geri"
+msgstr "0-9 yaz  OK ileri  Geri"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_STANDARD"
@@ -4305,27 +4305,27 @@ msgstr " adım"
 #: core/ui/ui_menus.c
 msgctxt "SIG_UNIT_STEPS"
 msgid " steps"
-msgstr " steps"
+msgstr " adım"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
-msgstr "Konuşma izni ton: Bu inşada değil"
+msgstr "Konuşma izni tonu: bu sürümde yok"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "WHY_DMR_NOT_IN_BUILD"
 msgid "DMR: not in this build"
-msgstr "DMR: Bu inşada değil"
+msgstr "DMR: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"
 msgid "This radio has no vibration motor"
-msgstr "Bu radyonun titreşim motoru yok"
+msgstr "Bu telsizde titreşim motoru yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_COLOR_SCREENS_ONLY"
 msgid "Colors are for color screens"
-msgstr "Renkler renk ekranları içindir"
+msgstr "Renkler renkli ekranlar için"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NIGHT_RED_ONLY"
@@ -4335,57 +4335,57 @@ msgstr "Gece teması: sadece kırmızı"
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_GAIN_NOT_IN_BUILD"
 msgid "Mic gain: not in this build"
-msgstr "Mic kazanır: Bu inşada değil"
+msgstr "Mik. kazancı: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_MIC_AGC_SETS_LEVEL"
 msgid "Mic AGC sets the level"
-msgstr "Mic AGC seviyeyi ayarlar"
+msgstr "Seviyeyi mikrofon AGC ayarlar"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_NOISE_REDUCTION_NOT_IN_BUILD"
 msgid "Noise reduction: not in this build"
-msgstr "Gürültü azaltımı: Bu inşada değil"
+msgstr "Gürültü azaltma: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_NOT_ON_THIS_RADIO"
 msgid "Not on this radio"
-msgstr "Bu radyoda değil"
+msgstr "Bu telsizde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
-msgstr "Mic AGC: Bu inşada değil"
+msgstr "Mikrofon AGC: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMON_NOT_IN_BUILD"
 msgid "Digital monitor: not in this build"
-msgstr "Dijital monitör: Bu inşada değil"
+msgstr "Dijital dinleme: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TALKER_ALIAS_NOT_IN_BUILD"
 msgid "Talker alias: not in this build"
-msgstr "Talker alias: Bu inşada değil"
+msgstr "Talker alias: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PICK_KEY_TYPE_FIRST"
 msgid "Pick a key type first"
-msgstr "İlk önce bir anahtar türü seçin"
+msgstr "Önce anahtar türü seç"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_GPS_ON_RADIO"
 msgid "No GPS on this radio"
-msgstr "Bu radyoda hiçbir GPS"
+msgstr "Bu telsizde GPS yok"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
 msgid "DMR position: not in this build"
-msgstr "DMR pozisyonu: Bu inşada değil"
+msgstr "DMR konumu: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DIAGNOSTICS_NOT_IN_BUILD"
 msgid "Diagnostics: not in this build"
-msgstr "Tanılar: Bu inşada değil"
+msgstr "Tanılama: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "GPS_POSITION_SAVED"
@@ -4400,7 +4400,7 @@ msgstr "Güncel GPS konumu yok"
 #: core/ui/ui_menus.c
 msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
 msgid "Settings are saved as you change them"
-msgstr "Ayarlar onları değiştirirken kaydedilir"
+msgstr "Ayarlar değiştikçe kaydedilir"
 
 #: core/ui/ui_menus.c core/ui/ui_position.c
 msgctxt "HINT_OK_CHANGE_BACK"
@@ -4410,27 +4410,27 @@ msgstr "OK değiştir  Geri"
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
 msgid "No, keep settings"
-msgstr "Hayır, ayarlar"
+msgstr "Hayır, ayarlar kalsın"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_CONFIRM"
 msgid "Yes, reset"
-msgstr "Evet, sıfırlama"
+msgstr "Evet, sıfırla"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TOAST_DONE"
 msgid "Factory settings restored"
-msgstr "Fabrika ayarları restore etti"
+msgstr "Fabrika ayarlarına dönüldü"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_RESET_NOT_IN_BUILD"
 msgid "Reset: not in this build"
-msgstr "Tamam: Bu inşada değil"
+msgstr "Sıfırlama: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
 msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "Tüm ayarları fabrika varsayılanlarına geri yükleyin mi? Kanallar kalıyor. Bu geri alınamaz."
+msgstr "Tüm ayarlar fabrika değerlerine dönsün mü? Kanallar kalır. Bu geri alınamaz."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"
@@ -4440,7 +4440,7 @@ msgstr "Fabrika Ayarları"
 #: core/ui/ui_menus.c
 msgctxt "SET_EMPTY_USE_QDMR"
 msgid "Set them with qdmr"
-msgstr "Onları qdmr ile ayarlayın"
+msgstr "qdmr ile ayarla"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"
@@ -4450,7 +4450,7 @@ msgstr "Geçerli"
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_REPLY"
 msgid "Reply"
-msgstr "BeğenBeğen Cevap"
+msgstr "Cevapla"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_LISTEN"
@@ -4460,57 +4460,57 @@ msgstr "Dinle"
 #: core/ui/ui_menus.c
 msgctxt "PICKER_ROW_TYPE_NUMBER"
 msgid "Type a number..."
-msgstr "Bir sayı yazın..."
+msgstr "Numara gir..."
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_ROW_SELECT_CONTACT"
 msgid "Select contact..."
-msgstr "İletişim seçin..."
+msgstr "Kişi seç..."
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_TITLE"
 msgid "Talk to"
-msgstr "Konuşmak"
+msgstr "Konuş"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_HINT"
 msgid "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
-msgstr "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
+msgstr "{PTT tek sefer  OK seç  OK uzun ayarla|OK seç  OK uzun ayarla}"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_SKIP_FOR_NOW"
 msgid "Skip channel for now"
-msgstr "Şimdi için kanal girin"
+msgstr "Kanalı şimdilik atla"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_STAY_HERE"
 msgid "Stay here"
-msgstr "Burada kalın"
+msgstr "Burada kal"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ROW_ALWAYS_SKIP"
 msgid "Always skip"
-msgstr "Her zaman atla"
+msgstr "Hep atla"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_SKIPPED_UNTIL_STOP"
 msgid "Skipped until the scan stops"
-msgstr "Tarama durakları durıncaya kadar kayak yaptı"
+msgstr "Tarama bitene dek atlanacak"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_NOTHING_TO_SKIP"
 msgid "Nothing to skip yet"
-msgstr "Henüz atlamak için hiçbir şey yok"
+msgstr "Henüz atlanacak bir şey yok"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_STOPPED_HERE"
 msgid "Scan stopped here"
-msgstr "Scan burada durdu"
+msgstr "Tarama burada durdu"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_LISTS_USE_QDMR"
 msgid "Edit scan lists in qdmr"
-msgstr "Edit tarama listeleri qdmr"
+msgstr "Tarama listeleri qdmr'de"
 
 #: core/ui/ui_menus.c
 msgctxt "LANG_VALUE_IN_USE"
@@ -4530,47 +4530,47 @@ msgstr "Yeni başlat"
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ROW_USE_ANYWAY"
 msgid "Use anyway"
-msgstr "Her neyse Kullanın"
+msgstr "Yine de kullan"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TOAST_NEW_STARTED"
 msgid "New codeplug started"
-msgstr "Yeni kod yeni başladı"
+msgstr "Yeni codeplug başlatıldı"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TOAST_OLD_KEPT"
 msgid "Old codeplug kept: edit again"
-msgstr "Eski kod sakladı: yeniden düzenleme"
+msgstr "Eski codeplug kaldı: tekrar düzenle"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
 msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "Başka bir bilgisayardan kod fişi başlatın? Yeni silinmelere başlayın, çağrısign ve DMR ID. İlk önce geri dönün."
+msgstr "Başka yazılımın codeplug'ı mı? Yeni başlatmak kişileri, çağrı işaretini ve DMR ID'yi siler. Önce yedekle."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
 msgid "Old codeplug"
-msgstr "Eski kod"
+msgstr "Eski codeplug"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LATITUDE"
 msgid "Latitude"
-msgstr "bok"
+msgstr "Enlem"
 
 #: core/ui/ui_position.c
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
-msgstr "Uzunlık"
+msgstr "Boylam"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
-msgstr "90 N/S, 180 E/W"
+msgstr "En fazla 90 K/G, 180 D/B"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
 msgid "TLE is 14+ days old; refresh from site"
-msgstr "TLE 14+ günlük, siteden yenile"
+msgstr "TLE 14+ günlük; siteden yenile"
 
 #: core/ui/ui_satellite.c
 msgctxt "TLE_UPDATE_FAILED_2"
@@ -4630,7 +4630,7 @@ msgstr "Geçişler hesaplanıyor"
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
 msgid "No TLEs: load from site"
-msgstr "TLE yok, siteden yükle"
+msgstr "TLE yok: siteden yükle"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_AGE"
@@ -4655,7 +4655,7 @@ msgstr "Sonraki geçişler"
 #: core/ui/ui_satellite.c
 msgctxt "UP_DOWN_PICK_BACK"
 msgid "Up Down pick  Back"
-msgstr "Up Down seç  Geri"
+msgstr "Up/Dn seç  Geri"
 
 #: core/ui/ui_satellite.c
 msgctxt "CATALOG"
@@ -4690,12 +4690,12 @@ msgstr "Tahmin aralığı dışında"
 #: core/ui/ui_satellite.c
 msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
 msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
-msgstr "Up Down uydu  OK takip  Hold OK hazırla  # TLE  Geri"
+msgstr "Up/Dn uydu  OK takip  OK uzun hazırla  # TLE  Geri"
 
 #: core/ui/ui_satellite.c
 msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
 msgid "Up Down satellite  OK track  # TLE  Back"
-msgstr "Up Down uydu  OK takip  # TLE  Geri"
+msgstr "Up/Dn uydu  OK takip  # TLE  Geri"
 
 #: core/ui/ui_satellite.c
 msgctxt "SO_50_ARM_REQUESTED"
@@ -4720,7 +4720,7 @@ msgstr "BOŞ"
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
-msgstr "TX YOK"
+msgstr "TXYOK"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_DUAL"
@@ -4735,12 +4735,12 @@ msgstr "TARA"
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_ROAM"
 msgid "ROAM"
-msgstr "DOLAŞ"
+msgstr "GEZ"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
 msgid "Finding system"
-msgstr "Sistem bulmak sistemi bulmak"
+msgstr "Sistem aranıyor"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_WAIT"
@@ -4760,12 +4760,12 @@ msgstr "Reddedildi"
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_REG_DENIED"
 msgid "Reg. denied"
-msgstr "Reg. inkar etti."
+msgstr "Kayıt reddi"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_REG"
 msgid "Registering"
-msgstr "Kayıt olun"
+msgstr "Kaydolunuyor"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
@@ -4775,22 +4775,22 @@ msgstr "Kontrol kanalı"
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_FOLLOW"
 msgid "Following"
-msgstr "Takip"
+msgstr "Takipte"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
-msgstr "No TX frekansı"
+msgstr "TX frekansı yok"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
 msgid "Broadcast FM"
-msgstr "Yayınlama FM"
+msgstr "FM radyo"
 
 #: core/ui/ui_screens.c
 msgctxt "HW_BODY_RESTART_TO_APPLY"
 msgid "Restart to apply"
-msgstr "Uygulamaya Yeniden Başlayın"
+msgstr "Yeniden başlatınca geçerli"
 
 #: core/ui/ui_screens.c
 msgctxt "HW_BODY_SET"
@@ -4800,42 +4800,42 @@ msgstr "Ayar: "
 #: core/ui/ui_screens.c
 msgctxt "HW_FIX_POWER_CYCLE"
 msgid "Turn the radio off and on"
-msgstr "Radyoyu kapat ve on"
+msgstr "Telsizi kapatıp aç"
 
 #: core/ui/ui_screens.c
 msgctxt "HW_FIX_SETTINGS_PATH"
 msgid "Settings>Advanced>Hardware"
-msgstr "Ayarlar>Advanced>Hardware"
+msgstr "Ayarlar>Gelişmiş>Donanım"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_RX_ONLY"
 msgid "This channel is RX only"
-msgstr "Bu kanal sadece RX'dir"
+msgstr "Bu kanal sadece RX"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_BANDS"
 msgid "Bands "
-msgstr "Bands "
+msgstr "Bantlar "
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TIMEOUT"
 msgid "TX time-out reached"
-msgstr "TX zamana ulaştı"
+msgstr "TX süresi doldu"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_SYSTEM_STOPPED"
 msgid "System stopped TX"
-msgstr "Sistem TX'i durdurdu"
+msgstr "TX'i sistem durdurdu"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_NO_TX_FREQ"
 msgid "No TX frequency set"
-msgstr "No TX frekansı set"
+msgstr "TX frekansı ayarsız"
 
 #: core/ui/ui_screens.c
 msgctxt "WHY_MODE_NOT_IN_BUILD"
 msgid "Mode: not in this build"
-msgstr "Mode: Bu inşada değil"
+msgstr "Mod: bu sürümde yok"
 
 #: core/ui/ui_screens.c
 msgctxt "WHY_NO_CODEC"
@@ -4855,7 +4855,7 @@ msgstr "Kanal meşgul"
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_NO_REPEATER"
 msgid "No repeater answered"
-msgstr "Hiçbir tekrarlayıcı cevap vermedi"
+msgstr "Röle cevap vermedi"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_REFUSED"
@@ -4865,42 +4865,42 @@ msgstr "Modem göndermeyi reddetti"
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
-msgstr "Pazar modu: PTT off"
+msgstr "Hotspot modu: PTT kapalı"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_NO_DMR_ID"
 msgid "No DMR ID in codeplug"
-msgstr "No DMR ID in code scrap"
+msgstr "Codeplug'da DMR ID yok"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_REPEATER_CHANNEL"
 msgid "Repeater channel: PTT off"
-msgstr "Tekrarlayıcı kanal: PTT off"
+msgstr "Röle kanalı: PTT kapalı"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_RADIO_REFUSED"
 msgid "Radio refused to send"
-msgstr "Radyo göndermeyi reddetti"
+msgstr "Telsiz göndermeyi reddetti"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
 msgid "Air bench: PTT off"
-msgstr "Hava tezgahı: PTT off"
+msgstr "Test modu: PTT kapalı"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_NO_TX"
 msgid "This mode: receive only"
-msgstr "Bu mod: Sadece sadece almak"
+msgstr "Bu mod: sadece alış"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_NO_CC"
 msgid "No control channel"
-msgstr "Hiçbir kontrol kanalı"
+msgstr "Kontrol kanalı yok"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_NOT_REG"
 msgid "Not registered yet"
-msgstr "Henüz kayıtlı değil"
+msgstr "Henüz kayıt olunmadı"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_DENIED"
@@ -4915,12 +4915,12 @@ msgstr "Sistemden cevap yok"
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_NO_CHAN"
 msgid "Voice channel unusable"
-msgstr "Ses kanalı güvenilmez"
+msgstr "Ses kanalı kullanılamıyor"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_OTHER_SYS"
 msgid "Another system heard"
-msgstr "Başka bir sistem duydu"
+msgstr "Başka sistem duyuldu"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_OTHER_KIND"
@@ -4940,22 +4940,22 @@ msgstr "Bilinmeyen kanal "
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_NOT_ALLOWED"
 msgid "Not allowed here"
-msgstr "Buraya izin verilmiyor"
+msgstr "Burada izin yok"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_INTO_BAND"
 msgid "Tune into a band, then PTT"
-msgstr "Tune bir gruba, sonra PTT"
+msgstr "Bir banda geç, sonra PTT"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_PICK_ANOTHER_CHANNEL"
 msgid "Pick another channel"
-msgstr "Başka bir kanal seçin"
+msgstr "Başka kanal seç"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_PTT"
 msgid "Release PTT to talk again"
-msgstr "Konuşma PTT tekrar konuşmak için"
+msgstr "Konuşmak için PTT'yi bırak bas"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_ADD_CODEC"
@@ -4965,7 +4965,7 @@ msgstr "rfoundry ile kodek ekle"
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_WAIT_FOR_CALL_END"
 msgid "Wait for the call to end"
-msgstr "Çağrının sona ermesi için bekleyin"
+msgstr "Çağrının bitmesini bekle"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_CC_AND_RANGE"
@@ -4975,42 +4975,42 @@ msgstr "CC ve menzili kontrol et"
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_AND_RETRY"
 msgid "Release PTT, try again"
-msgstr "Salı PTT, tekrar deneyin"
+msgstr "PTT'yi bırak, tekrar dene"
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_HINT_OK_STOPS"
 msgid "OK stop hotspot"
-msgstr "OK stop hotspot"
+msgstr "OK hotspot'u durdur"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_SET_DMR_ID"
 msgid "Set your DMR ID in qdmr"
-msgstr "DMR ID'nizi qdmr"
+msgstr "qdmr'de DMR ID'ni ayarla"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
 msgid "Tune out of the band"
-msgstr "Bant dışı frekans ayarı"
+msgstr "Bant dışına çık"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_PICK_USER_CHANNEL"
 msgid "Pick a user channel to talk"
-msgstr "Konuşmak için bir kullanıcı kanalı seçin"
+msgstr "Konuşmak için kullanıcı kanalı seç"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
-msgstr "PC'deki tezgaha son verin"
+msgstr "Testi PC'den bitir"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"
 msgid "Check system settings"
-msgstr "Kontrol sistemi ayarları"
+msgstr "Sistem ayarlarını kontrol et"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_ASK_TO_ADD_ID"
 msgid "Ask to add your ID"
-msgstr "ID'nizi eklemek için sorun"
+msgstr "ID'nin eklenmesini iste"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_WORD_PHONE_LINE"
@@ -5020,32 +5020,32 @@ msgstr "Telefon hattı"
 #: core/ui/ui_screens.c
 msgctxt "CALL_VALUE_PRIVATE_TO_YOU"
 msgid "Private to you"
-msgstr "Size özel olarak"
+msgstr "Sana özel"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_VALUE_PRIVATE_TO"
 msgid "Private to "
-msgstr "Özel olarak özel olarak "
+msgstr "Özel: "
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_SFR_SENDING_ID"
 msgid "Sending ID"
-msgstr "Gönderme ID"
+msgstr "ID gönderiliyor"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_SFR_REPEATING"
 msgid "Repeating"
-msgstr "Tekrar tekrarlamak"
+msgstr "Tekrarlanıyor"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_SFR_REPEATER"
 msgid "SFR repeater"
-msgstr "SFR tekrarlayıcı"
+msgstr "SFR röle"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_DMR_MODEM_OFF"
 msgid "DMR modem off"
-msgstr "DMR modem out"
+msgstr "DMR modem kapalı"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_TITLE_INCOMING_CALL"
@@ -5055,12 +5055,12 @@ msgstr "Gelen özel çağrı"
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_HINT_PTT_ANSWER"
 msgid "Press PTT to answer"
-msgstr "Yanıt için PTT'ye bas"
+msgstr "Cevap için PTT'ye bas"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_FALLBACK"
 msgid "Fallback"
-msgstr "Yedek seçenek"
+msgstr "Yedek"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_OTHER_SYSTEM"
@@ -5070,12 +5070,12 @@ msgstr "Diğer sistem"
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REG_REFUSED"
 msgid "Reg. refused"
-msgstr "Reg. reddetti."
+msgstr "Kayıt reddi"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_SEARCHING"
 msgid "Searching"
-msgstr "Arama"
+msgstr "Aranıyor"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_IN_CALL"
@@ -5090,12 +5090,12 @@ msgstr "Aranıyor"
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"
 msgid "Refused"
-msgstr "Refüzyon"
+msgstr "Reddedildi"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REGISTERING"
 msgid "Registering"
-msgstr "Kayıt olun"
+msgstr "Kaydolunuyor"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_READY"
@@ -5110,7 +5110,7 @@ msgstr "Sistem"
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_ROAM_LOCK"
 msgid "Lock"
-msgstr "Kilitle"
+msgstr "Lock"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_ROAM_WEAK"
@@ -5120,7 +5120,7 @@ msgstr "Roam?"
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_ROAM"
 msgid "Roam"
-msgstr "DOLAŞ"
+msgstr "GEZ"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_DMON"
@@ -5145,7 +5145,7 @@ msgstr "Katılınamıyor"
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_MODEL_TINY"
 msgid "Tiny"
-msgstr "Çok küçük"
+msgstr "Minik"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_MODEL_SMALL"
@@ -5160,32 +5160,32 @@ msgstr "Büyük"
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_MODEL_HUGE"
 msgid "Huge"
-msgstr "Büyük"
+msgstr "Dev"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_OTHER_HEARD"
 msgid "Heard: "
-msgstr "Duyuldu: "
+msgstr "Duyulan: "
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_OTHER_NET"
 msgid ", net "
-msgstr ", net "
+msgstr ", ağ "
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_OTHER_SITE"
 msgid "site "
-msgstr "İstasyon "
+msgstr "saha "
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_OTHER_CAT_A"
 msgid ", category A only"
-msgstr "kategori A Only"
+msgstr ", sadece A kategorisi"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_OTHER_CAT_B"
 msgid ", category B only"
-msgstr "Kategori B sadece"
+msgstr ", sadece B kategorisi"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
@@ -5195,27 +5195,27 @@ msgstr "Özel "
 #: core/ui/ui_screens.c
 msgctxt "STATE_TALKING"
 msgid "TALKING"
-msgstr "KONUŞMA"
+msgstr "KONUŞUYOR"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_STATE_WAKING_RPT"
 msgid "WAKING RPT"
-msgstr "WAKING RPT"
+msgstr "RÖLE UYANIYOR"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_STATE_WAITING"
 msgid "WAITING"
-msgstr "WAITING"
+msgstr "BEKLİYOR"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_STATE_ADMITTED"
 msgid "ADMITTED"
-msgstr "ADMITTED"
+msgstr "KABUL"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_STATE_ENDING"
 msgid "ENDING"
-msgstr "ENDING"
+msgstr "BİTİYOR"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_BODY_TO_PRIVATE"
@@ -5225,17 +5225,17 @@ msgstr " Özel"
 #: core/ui/ui_screens.c
 msgctxt "CALL_BODY_TO_GROUP"
 msgid " Group"
-msgstr " Group"
+msgstr " Grup"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_FINISHING"
 msgid "Finishing the call"
-msgstr "Çağrıyı bitirin"
+msgstr "Çağrı bitiriliyor"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_RELEASE_PTT"
 msgid "Release PTT to stop"
-msgstr "Salı PTT'yi durdurmak için"
+msgstr "Durmak için PTT'yi bırak"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_CHIP_LATE"
@@ -5245,57 +5245,57 @@ msgstr " geç"
 #: core/ui/ui_screens.c
 msgctxt "CALL_CHIP_EMERGENCY"
 msgid " EMERGENCY"
-msgstr " Acil durum"
+msgstr " ACİL"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_ENCRYPTED"
 msgid "Encrypted: not played"
-msgstr "Şifrelendi: oynamadı"
+msgstr "Şifreli: çalınmadı"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_OTHER_TG"
 msgid "Other TG: not played"
-msgstr "Diğer TG: oynamadı"
+msgstr "Başka TG: çalınmadı"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_HINT_MON_DMON"
 msgid "MON: digital monitor"
-msgstr "P: dijital monitör"
+msgstr "MON: dijital dinleme"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
 msgid "Squelch open"
-msgstr "Susturma açık"
+msgstr "Squelch açık"
 
 #: core/ui/ui_screens.c
 msgctxt "STATE_RECEIVING"
 msgid "Receiving"
-msgstr "Reggle"
+msgstr "Alınıyor"
 
 #: core/ui/ui_screens.c
 msgctxt "STATE_SENDING"
 msgid "SENDING"
-msgstr "Gönderiliyor"
+msgstr "GİDİYOR"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_LEFT_OF"
 msgid " left of "
-msgstr " Soldan soldan ayrıldı "
+msgstr " kaldı / "
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_NO_TIME_LIMIT"
 msgid "No time limit"
-msgstr "Zaman sınırı yok"
+msgstr "Süre sınırı yok"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_CANT_TRANSMIT"
 msgid "Can't transmit"
-msgstr "Can't iletme"
+msgstr "TX yapılamaz"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_TX_WAITS"
 msgid "Transmit waits for it"
-msgstr "Transmit bunun için bekler"
+msgstr "TX bitmesini bekler"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_LAST"
@@ -5305,52 +5305,52 @@ msgstr "Son etkinlik "
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_EMPTY"
 msgid "No activity yet"
-msgstr "Henüz aktivite yok"
+msgstr "Henüz etkinlik yok"
 
 #: core/ui/ui_screens.c
 msgctxt "FREQ_HINT_ENTRY"
 msgid "OK tune  Back delete"
-msgstr "OK ayarla  Geri sil"
+msgstr "OK geç  Geri sil"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_SCANNING"
 msgid "# skip  Back stop scan"
-msgstr "# skip  Back stop scan"
+msgstr "# atla  Geri taramayı bitir"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_REPLY"
 msgid "# caller  Back end reply"
-msgstr "# caller  Back end reply"
+msgstr "# arayan  Geri cevabı bitir"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_DMON"
 msgid "Digital monitor  Back off"
-msgstr "Dijital monitör  Back off"
+msgstr "Dijital dinleme  Geri kapat"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_UNSAVED"
 msgid "Back undo  Hold OK save"
-msgstr "Back undo  OK basılı tut kaydet"
+msgstr "Geri geri al  OK uzun kaydet"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_TALK_TARGET_VFO"
 msgid "{Back: VFO's talk target|Back default target}"
-msgstr "{Back: VFO'nun konuşma hedefi|Back default Target}"
+msgstr "{Geri: VFO'nun hedefi|Geri varsayılan}"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_TALK_TARGET_CHANNEL"
 msgid "{Back: channel's talkgroup|Back default target}"
-msgstr "{Back: kanalın konuşması grubu|Back default Target}"
+msgstr "{Geri: kanalın grubu|Geri varsayılan}"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_VFO"
 msgid "0-9 freq  * Quick  Up/Dn"
-msgstr "0-9 freq  * Quick  Up/Dn"
+msgstr "0-9 frek  * Hızlı  Up/Dn"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_BODY_HEARD"
 msgid "Heard "
-msgstr "Duyuldu "
+msgstr "Duyulan "
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_STATE_BUSY"
@@ -5360,62 +5360,62 @@ msgstr "Meşgul"
 #: core/ui/ui_screens.c
 msgctxt "DUAL_STATE_SENDING_ON"
 msgid "SENDING on "
-msgstr "SENİN "
+msgstr "GİDİYOR: "
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_STATE_TALKING_ON"
 msgid "TALKING on "
-msgstr "TALKING on "
+msgstr "KONUŞUYOR: "
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_STATE_RECEIVING_ON_BOTH"
 msgid "Receiving on A and B"
-msgstr "A ve B'yi Öğrenin"
+msgstr "A ve B'de alınıyor"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_STATE_RECEIVING_ON"
 msgid "Receiving on "
-msgstr "Reggle on "
+msgstr "Alınıyor: "
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_STATE_MUTED"
 msgid ", muted"
-msgstr "Ama, muted"
+msgstr ", sessiz"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_BACK_TO_B"
 msgid "{# 1 back to B  Back stop|# 1 back to B}"
-msgstr "{# 1 geri B'ye  Back stop|# 1 geri B'ye}"
+msgstr "{# 1 B'ye dön  Geri bitir|# 1 B'ye dön}"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_BACK_TO_A"
 msgid "{# 1 back to A  Back stop|# 1 back to A}"
-msgstr "{# 1 geri A A A'ya  Back stop|# 1 geri A A A'ya}"
+msgstr "{# 1 A'ya dön  Geri bitir|# 1 A'ya dön}"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_TALK_ON_B"
 msgid "{# 1 talk on B  Back stop|# 1 talk on B}"
-msgstr "{# 1 B B hakkında konuş  Back stop|# 1 B B hakkında konuş}"
+msgstr "{# 1 B'de konuş  Geri bitir|# 1 B'de konuş}"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_TALK_ON_A"
 msgid "{# 1 talk on A  Back stop|# 1 talk on A}"
-msgstr "{# 1 A'da Konuşuyor  Back stop|# 1 A'da Konuşuyor}"
+msgstr "{# 1 A'da konuş  Geri bitir|# 1 A'da konuş}"
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_HINT_OPTIONS"
 msgid "# options  Back stop"
-msgstr "# options  Back stop"
+msgstr "# seçenekler  Geri bitir"
 
 #: core/ui/ui_screens.c
 msgctxt "BANNER_HINT_OPEN"
 msgid "# Open"
-msgstr "# Open Open"
+msgstr "# Aç"
 
 #: core/ui/ui_screens.c
 msgctxt "BANNER_HINT_ACTIONS"
 msgid "# Actions"
-msgstr "# Actions"
+msgstr "# İşlemler"
 
 #: core/ui/ui_screens.c
 msgctxt "BANNER_HINT_HIDE"
@@ -5425,12 +5425,12 @@ msgstr "Geri gizle"
 #: core/ui/ui_screens.c
 msgctxt "PAGE_HINT_MORE"
 msgid "Up/Dn more  Back"
-msgstr "Up/Dn more  Geri"
+msgstr "Up/Dn devamı  Geri"
 
 #: core/ui/ui_screens.c
 msgctxt "EMERG_STATE_EMERGENCY"
 msgid "EMERGENCY"
-msgstr "Acil durum"
+msgstr "ACİL DURUM"
 
 #: core/ui/ui_screens.c
 msgctxt "EMERG_HINT"
@@ -5440,27 +5440,27 @@ msgstr "OK onayla  Geri gizle"
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"
 msgid "Vol"
-msgstr "Vol"
+msgstr "Ses"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_VALUE_MUTED"
 msgid "Muted"
-msgstr "Mutedi"
+msgstr "Sessiz"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_HINT"
 msgid "Up Down change  OK done"
-msgstr "Up Down change  OK tamam"
+msgstr "Up/Dn değiştir  OK tamam"
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_STARTING"
 msgid "STARTING"
-msgstr "YARATIMA"
+msgstr "BAŞLIYOR"
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_TX_NET"
 msgid "TX NET"
-msgstr "TX"
+msgstr "TX AĞ"
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_RX_RF"
@@ -5470,7 +5470,7 @@ msgstr "RX RF"
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_STATE_READY"
 msgid "READY"
-msgstr "OKUYUM"
+msgstr "HAZIR"
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_BODY_NO_FREQUENCY"
@@ -5480,22 +5480,22 @@ msgstr "Henüz frekans yok"
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_BODY_FROM_NET"
 msgid "Net "
-msgstr "Net "
+msgstr "Ağ "
 
 #: core/ui/ui_screens.c
 msgctxt "HOTSPOT_EMPTY_NO_CALLS"
 msgid "No calls yet"
-msgstr "Henüz arama yok"
+msgstr "Henüz çağrı yok"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_POWER"
 msgid "{Power|Pwr}"
-msgstr "{Güç|Pwr}"
+msgstr "{Çıkış gücü|Güç}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_SQUELCH"
 msgid "{Squelch|SQL}"
-msgstr "{Susturma|SQL}"
+msgstr "{Squelch|SQL}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE"
@@ -5505,17 +5505,17 @@ msgstr "Ton"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_MONITOR"
 msgid "{Monitor|MON}"
-msgstr "{Dinle|P}"
+msgstr "{Dinle|MON}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_DUAL_WATCH"
 msgid "{Dual watch|Dual}"
-msgstr "{Çift İzleme|ÇİFT}"
+msgstr "{Çift dinleme|Çift}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_WIDTH"
 msgid "Width"
-msgstr "Genişlik genişliği"
+msgstr "Genişlik"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_BRIGHT"
@@ -5530,12 +5530,12 @@ msgstr "{Zaman dilimi|Slot}"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_COLOR"
 msgid "Color"
-msgstr "Renkli Renk Renk"
+msgstr "Renk"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_DMON"
 msgid "{Digital monitor|DMon}"
-msgstr "{Dijital monitör|DMon}"
+msgstr "{Dijital dinleme|DMon}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_PRIVACY"
@@ -5545,7 +5545,7 @@ msgstr "{Gizlilik|Priv}"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TALK_TO"
 msgid "{Talk to|Talk}"
-msgstr "{Konuşmak|Konuşma}"
+msgstr "{Konuşma|Konuş}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_COPY_TO_VFO"
@@ -5555,17 +5555,17 @@ msgstr "{VFO'ya kopyala|VFO'ya}"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TX_FREQ"
 msgid "{TX freq|TXFreq}"
-msgstr "{TX freq|TXFreq}"
+msgstr "{TX frek.|TXFrek}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
 msgid "Tone TX"
-msgstr "Ton TX"
+msgstr "TX tonu"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_RX"
 msgid "Tone RX"
-msgstr "Ton RX"
+msgstr "RX tonu"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_COPY"
@@ -5580,124 +5580,124 @@ msgstr "Tümü"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_SPLIT"
 msgid "{Up/Dn: +/- offset  Type: TX freq|Up/Dn +/- offset  0-9 TX freq|Up/Dn offset  0-9 TX freq|Up/Dn +/-  0-9 TX freq}"
-msgstr "{Up/Dn: +/- offset  Type: TX freq|Up/Dn +/- offset  0-9 TX freq|Up/Dn offset  0-9 TX freq|Up/Dn +/-  0-9 TX freq}"
+msgstr "{Up/Dn: +/- ofset  Yaz: TX frek|Up/Dn +/- ofset  0-9 TX frek|Up/Dn ofset  0-9 TX frek|Up/Dn +/-  0-9 TX frek}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_OK_SETS"
 msgid "  OK sets"
-msgstr "  OK ayarla"
+msgstr "  OK ayarlar"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_TITLE"
 msgid "Quick"
-msgstr "Hızlı Menü"
+msgstr "Hızlı"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT"
 msgid "1-9 change  Hold OK save"
-msgstr "1-9 change  OK basılı tut kaydet"
+msgstr "1-9 değiştir  OK uzun kaydet"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_HINT_ALL_SETTINGS"
 msgid "0 All settings  Hold OK save"
-msgstr "0 All settings  OK basılı tut kaydet"
+msgstr "0 Tüm ayarlar  OK uzun kaydet"
 
 #: core/ui/ui_screens.c
 msgctxt "DIAG_VARIANT_MISMATCH"
 msgid "This firmware may be for another version of this radio"
-msgstr "Bu aygıt yazılımı telsizin başka bir sürümü için olabilir"
+msgstr "Bu yazılım telsizin başka bir sürümü için olabilir"
 
 #: core/ui/ui_screens.c
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
-msgstr "* more  Geri"
+msgstr "* diğer  Geri"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"
 msgid "Couldn't write the codeplug: not saved"
-msgstr "Kod fişini yazamaz: kurtarılmadı"
+msgstr "Codeplug yazılamadı: kaydedilmedi"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CHANNEL_READ"
 msgid "Couldn't read the channel: not saved"
-msgstr "Kanalı okuyamazdı: kurtarılmadı"
+msgstr "Kanal okunamadı: kaydedilmedi"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_ZONE_FULL"
 msgid "Zone full: not saved"
-msgstr "Bölge tam olarak: kurtarılmadı"
+msgstr "Bölge dolu: kaydedilmedi"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_ALREADY_IN_ZONE"
 msgid "Already in this zone"
-msgstr "Zaten bu bölgede zaten"
+msgstr "Zaten bu bölgede"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_ALREADY_AT_END"
 msgid "Already at the end"
-msgstr "Zaten sonunda"
+msgstr "Zaten sonda"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_ZONE_GONE"
 msgid "That zone is gone"
-msgstr "Bu bölge gitti"
+msgstr "O bölge artık yok"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CHANNEL_GONE"
 msgid "That channel is gone"
-msgstr "Bu kanal gitti"
+msgstr "O kanal artık yok"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_TARGET_CHANNEL_READ"
 msgid "Couldn't read the channel: for now only"
-msgstr "Kanalı okuyamıyor olabilir: şimdilik sadece"
+msgstr "Kanal okunamadı: geçici"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_TARGET_NOT_STORED"
 msgid "Not a stored contact: for now only"
-msgstr "Güvenli bir iletişim değil: şimdilik sadece"
+msgstr "Kayıtlı kişi değil: geçici"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_TARGET_NOT_WRITTEN"
 msgid "Codeplug not written: for now only"
-msgstr "Kod fişi yazmıyor: şimdilik sadece"
+msgstr "Codeplug yazılmadı: geçici"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_RESET_SETTINGS"
 msgid "Reset: the settings couldn't be saved"
-msgstr "Tamam: ayarlar kurtarılamaz"
+msgstr "Sıfırlama: ayarlar kaydedilemedi"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_RESET_ERASE"
 msgid "Reset: native area couldn't be erased"
-msgstr "Tamam: yerli bölge silinemez"
+msgstr "Sıfırlama: yerel alan silinemedi"
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_KEYS_NOT_SAVED"
 msgid "Couldn't save the keys: for now only"
-msgstr "Anahtarları kurtaramaz: şimdilik sadece"
+msgstr "Tuşlar kaydedilemedi: geçici"
 
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_ZONE_FULL"
 msgid "That zone is full"
-msgstr "Bu bölge tam dolu"
+msgstr "O bölge dolu"
 
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_FREE_CHANNELS"
 msgid "Not enough free channels"
-msgstr "Yeterli ücretsiz kanal değil"
+msgstr "Yeterli boş kanal yok"
 
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_FREE_CONTACTS"
 msgid "Not enough free contacts"
-msgstr "Yeterli ücretsiz kontakt değil"
+msgstr "Yeterli boş kişi yeri yok"
 
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_NOT_A_ZONE"
 msgid "Not a zone this radio reads"
-msgstr "Bu radyo okuması bir bölge değil"
+msgstr "Bu telsizin okuduğu bir bölge değil"
 
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
-msgstr "Teklif gitti"
+msgstr "Paylaşım artık yok"
