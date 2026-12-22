@@ -22,6 +22,7 @@
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
 #include "fuzz.h"
 #include "ui/ui_svc_aprs.h"
+#include "ui/ui_svc.h"
 
 static int failures;
 static int checks;
@@ -56,6 +57,10 @@ static struct {
 
 static uint32_t now;
 uint32_t hal_millis(void) { return now; }	// ui_svc_aprs.c
+
+static ui_event_t last_ev;
+static int n_ev;
+bool ui_notify(const ui_event_t *ev) { last_ev = *ev; n_ev++; return true; }
 static char frames[8][AX25_TNC2_MAX];	// what went out, decoded from the tones
 static int nframes;
 
@@ -278,6 +283,7 @@ codeplug_source_t codeplug_source(void) { return CODEPLUG_OPENFW; }
 static uint32_t cp_serial = 1;
 static char cp_path[2][10];		// the APRS record's path entries
 static uint8_t cp_ssid;			// ... and its SSID
+static uint32_t cp_hz;			// ... and its frequency (0 = none)
 uint32_t codeplug_serial(void) { return cp_serial; }
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi) { (void)c; (void)lo; (void)hi; }	// no settings area
 int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
@@ -323,6 +329,7 @@ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
 	strcpy(out->path[0], cp_path[0]);
 	strcpy(out->path[1], cp_path[1]);
 	out->ssid = cp_ssid;
+	out->tx_hz = cp_hz;
 	return true;
 }
 bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
@@ -344,6 +351,23 @@ bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
 	cp_ssid = ssid;
 	cp_ssid_writes++;
 	cp_serial++;
+	return true;
+}
+static unsigned cp_hz_writes;
+static void (*cp_hz_hook)(void);	// once, after a frequency write: what another task does meanwhile
+bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
+{
+	if (n != 1) {
+		return false;
+	}
+	cp_hz = hz;
+	cp_hz_writes++;
+	cp_serial++;
+	void (*hook)(void) = cp_hz_hook;
+	cp_hz_hook = NULL;
+	if (hook != NULL) {
+		hook();
+	}
 	return true;
 }
 void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1])
@@ -417,6 +441,9 @@ static void reset(void)
 	strcpy(cp_path[1], "WIDE2-1");
 	cp_ssid = APRS_SSID_DEFAULT;
 	cp_ssid_writes = 0;
+	cp_hz = 0;
+	cp_hz_writes = 0;
+	cp_hz_hook = NULL;
 	settings_init();
 	radio_sm_init(&sm, now);
 	aprs_set_test_call("");
@@ -556,6 +583,22 @@ static void test_tx_limit(void)
 #endif
 }
 
+// A board whose AFSK isn't ready (tx_ready false: a part fitted without the tone path) is never keyed for a beacon, so
+// no bare carrier; ready again, the beacon goes
+static bool afsk_not_ready(void) { return false; }
+static void test_afsk_not_ready(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	fake_afsk.tx_ready = afsk_not_ready;
+	configure(60, false);
+	run(70u * 1000u);
+	CHECK(hw.tx_calls == 0 && hw.starts == 0 && !hw.keyed && hw.rx_hz == CH_HZ && sm.view.state == RS_IDLE);
+	fake_afsk.tx_ready = NULL;
+	CHECK(wait_start(1, 70000) && hw.tx_hz == APRS_HZ);
+	wait_idle();
+}
+
 static void test_min_interval(void)
 {
 	reset();
@@ -581,6 +624,41 @@ static void test_busy_channel(void)
 	hw.noise_on_aprs = 120;
 	run(20u * 1000u);	// tried again after the retry wait
 	CHECK(hw.starts == 1);
+}
+
+// The wait after a busy or failed try is only for the try that follows it. Its time stamp is not compared again
+// later: half the clock's range on (24.8 days) it would read as still to come, and nothing would be sent
+static void test_retry_wait_uptime(void)
+{
+	// Never a failed try: the stamp is still 0 when the clock passes 2^31 ms
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	CHECK(wait_start(1, 70000));
+	wait_idle();
+	now = 0x80000000u + 1000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+	// A busy try, then the next one sent: 2^31 ms after that wait the gate is open
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(71u * 1000u);
+	aprs_get_view(&v);
+	CHECK(v.rf_busy == 1 && hw.starts == 0);
+	hw.noise_on_aprs = 120;
+	uint32_t t0 = now;
+	CHECK(wait_start(1, 30000));
+	wait_idle();
+	now = t0 + 0x80000000u + 20000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
 }
 
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
@@ -791,7 +869,7 @@ static void test_manual_and_ptt_trigger(void)
 	req(RREQ_PTT, 0);
 	run(5000);
 	CHECK(hw.starts == 2);
-#if !CONFIG_APRS_DMR
+#if !(CONFIG_APRS && CONFIG_DMR)
 	// A build without the DMR backend (this one) has one way out: "Send via: DMR" left in the settings by another
 	// build is not asked, and the beacon goes out on RF
 	c.tx_on = false;
@@ -918,6 +996,44 @@ static void test_host_kiss_nmea(void)
 	CHECK(aprs_send_now());
 	run(1000);
 	CHECK(host_out_has("GQ1TST-7>" APRS_TOCALL ",TCPIP*:!/"));	// compressed, no messaging (no receive path)
+}
+
+// The transmit queue is one pool: a frame of near the longest kind and the longest of ours fit, two long ones don't
+static void test_queue_pool(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	char big[400], info[AX25_INFO_MAX + 1];
+	memset(info, 'x', AX25_INFO_MAX);
+	info[AX25_INFO_MAX] = 0;
+	snprintf(big, sizeof(big), "Q1TST>APRS,D1,D2,D3,D4,D5,D6,D7,D8:>%s", info + 2);	// a byte short: hdlc_dec's limit
+	ax25_frame_t f;
+	uint8_t frame[AX25_FRAME_MAX];
+	CHECK(ax25_from_tnc2(big, strlen(big), &f));
+	f.dst.h = true;
+	size_t n = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(n == AX25_FRAME_MAX - 1u);
+	CHECK(aprs_host_frame(frame, n, now));
+	CHECK(!aprs_host_frame(frame, n, now));
+	// Behind it, the longest of ours: a message (67 characters and an ID) with a 3-hop path
+	const char *small = "Q1TST>APRS,WIDE1-1,WIDE2-2,WIDE3-3::Q1ABC-15 :"
+			    "0123456789012345678901234567890123456789012345678901234567890123456{12345";
+	CHECK(ax25_from_tnc2(small, strlen(small), &f));
+	f.dst.h = true;
+	size_t m = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(m == 121u);
+	CHECK(aprs_host_frame(frame, m, now));
+	nframes = 0;
+	for (int i = 0; i < 3 && nframes < 2; i++) {
+		CHECK(wait_start(hw.starts + 1, 15000));
+		wait_idle();
+	}
+	CHECK(nframes == 2 && strcmp(frames[0], big) == 0 && strcmp(frames[1], small) == 0);
 }
 
 // The last try's ack wait ends while the frequency is blocked: the message is over, not pending forever
@@ -1104,6 +1220,34 @@ static void test_message_replaces_pending(void)
 	CHECK(strstr(frames[2], "::K1ABC-9  :Second{") != NULL);
 }
 
+// The last try's ack wait runs out while APRS is blocked (the call taken away): the message still ends
+static void test_message_ends_while_blocked(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	run(30u * 1000u);
+	CHECK(wait_start(2, 6000));
+	wait_idle();
+	aprs_set_test_call("");		// blocked: no try goes out now
+	run(70u * 1000u);
+	CHECK(hw.starts == 2);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.msg_pending && v.block != APRS_OK);
+	aprs_set_test_call("Q1TST");	// the third try goes out once the call is back
+	CHECK(wait_start(3, 6000));
+	wait_idle();
+	aprs_set_test_call("");
+	run(130u * 1000u);		// past the last try's 120 s ack wait, still blocked
+	aprs_get_view(&v);
+	CHECK(!v.msg_pending && !v.msg_acked && v.msg_tries == APRS_MSG_TRIES);
+	CHECK(hw.starts == 3);
+}
+
 #if CONFIG_APRS_RX
 static void test_message_rejection(void)
 {
@@ -1165,6 +1309,104 @@ static void test_stations_digi_igate(void)
 #endif
 
 #if CONFIG_APRS_RX
+// A frame the transmit queue has no room for is counted (aprs.txq_dropped): here a digipeat behind a host frame of
+// near the longest kind. Dedup has marked it seen, so its repeat in the window is dropped without a try (aprs.md 6)
+static void test_queue_refused_counted(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.digi = 1;		// fill-in
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	char big[400], info[AX25_INFO_MAX + 1];
+	memset(info, 'x', AX25_INFO_MAX);
+	info[AX25_INFO_MAX] = 0;
+	snprintf(big, sizeof(big), "Q1TST>APRS,D1,D2,D3,D4,D5,D6,D7,D8:>%s", info + 2);
+	ax25_frame_t f;
+	uint8_t frame[AX25_FRAME_MAX];
+	CHECK(ax25_from_tnc2(big, strlen(big), &f));
+	f.dst.h = true;
+	size_t n = ax25_encode(&f, frame, sizeof(frame));
+	CHECK(aprs_host_frame(frame, n, now));
+	aprs_view_t v0, v1;
+	aprs_get_view(&v0);
+	char heard[300];
+	snprintf(heard, sizeof(heard), "Q1ABC-9>APZTST,WIDE1-1:=4903.50N/07201.75W>%.130s", info);	// 187 B digipeated
+	rx_line(heard);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u && v1.digi_sent == v0.digi_sent);
+	rx_line(heard);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u && v1.digi_sent == v0.digi_sent);
+	CHECK(wait_start(1, 15000));
+	wait_idle();
+	CHECK(nframes == 1 && strcmp(frames[0], big) == 0);
+	aprs_get_view(&v1);
+	CHECK(v1.txq_dropped == v0.txq_dropped + 1u);
+}
+
+// The output ring holds plain frames: the serial port gets them KISS-escaped a byte at a time, net.c whole; a frame
+// the serial port had begun is lost to the other, never passed on in part
+static void test_host_output_framing(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	aprs_set_cfg(&c, now);
+	host_out_has("");
+	const char *line = "Q1ABC-9>APZTST:>a\xC0" "b\xDB" "c";
+	ax25_frame_t f;
+	uint8_t want[1 + AX25_FRAME_MAX], got[KISS_FRAME_MAX];
+	CHECK(ax25_from_tnc2(line, strlen(line), &f));
+	f.dst.h = true;
+	want[0] = KISS_CMD_DATA;
+	size_t wn = 1u + ax25_encode(&f, want + 1, sizeof(want) - 1u);
+	// Serial, one byte per read: the same frame back from a decoder, FEND and FESC escaped
+	rx_line(line);
+	static kiss_dec_t k;
+	kiss_dec_init(&k);
+	size_t n = 0, wire = 0;
+	uint8_t b;
+	while (n == 0 && aprs_host_output(&b, 1) == 1) {
+		wire++;
+		n = kiss_dec_byte(&k, b);
+	}
+	CHECK(n == wn && memcmp(k.buf, want, wn) == 0 && wire == wn + 4u);	// two FENDs, two escapes
+	CHECK(aprs_host_output(&b, 1) == 0);
+	// Whole frames
+	rx_line(line);
+	rx_line(line);
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && memcmp(got, want, wn) == 0);
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && aprs_host_frame_take(got, sizeof(got)) == 0);
+	// The serial port begins one, then net.c takes: the serial host gets that frame whole, net.c the next. Up to the
+	// closing FEND, and on an escape's second byte, net.c waits
+	rx_line(line);
+	rx_line(line);
+	kiss_dec_init(&k);
+	n = 0;
+	bool waited = true;
+	while (n == 0 && aprs_host_output(&b, 1) == 1) {
+		n = kiss_dec_byte(&k, b);
+		waited = waited && (n != 0 || aprs_host_frame_take(got, sizeof(got)) == 0);
+	}
+	CHECK(waited && n == wn && memcmp(k.buf, want, wn) == 0);
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == wn && memcmp(got, want, wn) == 0);
+	CHECK(aprs_host_frame_take(got, sizeof(got)) == 0 && aprs_host_output(&b, 1) == 0);
+	// A frame longer than the caller's buffer is dropped and counted
+	aprs_view_t v0, v1;
+	aprs_get_view(&v0);
+	rx_line(line);
+	CHECK(aprs_host_frame_take(got, wn - 1u) == 0);
+	aprs_get_view(&v1);
+	CHECK(v1.host_dropped == v0.host_dropped + 1u);
+}
+
 static unsigned station_locks, station_unlocks;
 static bool station_locked;
 
@@ -1348,6 +1590,17 @@ static void test_dmr_position(void)
 	CHECK(aprs_station(1, &st) && strcmp(st.call, "9990001") == 0);
 	CHECK(aprs_station(2, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 1 && st.lat == 337490000 &&
 	      st.pos_ms == now);	// the position's time, as for RF stations
+	// A YSF caller's: what is before the sign, the same station as DMR's; no callsign, no station
+	aprs_ysf_heard("QD9XYZ/P", 337500000, -843880000, now);
+	aprs_ysf_heard("QD9XYZ-7", 337500000, -843880000, now);
+	aprs_ysf_heard("LONGNAME1", 337500000, -843880000, now);
+	aprs_ysf_heard("ROOM", 337500000, -843880000, now);
+	// A 4 letter suffix: 7 characters, which AX.25 can't carry and a list can
+	aprs_ysf_heard("QD9WXYZ/M", 337600000, -843880000, now);
+	CHECK(!aprs_callsign_ok("QD9WXYZ") && aprs_callsign_ok("QD9XYZ"));
+	CHECK(aprs_station_count() == n0 + 4 && aprs_station(0, &st) && strcmp(st.call, "QD9WXYZ") == 0 && st.lat == 337600000);
+	CHECK(aprs_station(1, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 2 &&
+	      st.lat == 337500000 && strcmp(st.text, "YSF") == 0);
 #endif
 }
 
@@ -1403,6 +1656,71 @@ static void test_gps_status(void)
 	CHECK(!position_gps(&g, now));			// until the module speaks again
 	position_nmea(nofix, strlen(nofix), true, now);
 	CHECK(position_gps(&g, now) && !g.fix);		// the old fix was dropped with the setting
+}
+
+// A fix long out of date is forgotten. Its time stamp is not compared for good: half the clock's range later
+// (24.8 days) its age would read as negative, and the old position would count as new
+static void test_stale_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	static const uint32_t later[] = { 0x40000000u, 0x80000000u, 0xC0000000u };
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	uint32_t t0 = now;
+	position_nmea(rmc, strlen(rmc), false, now);	// a host on the port for a while, then gone
+	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST && fx.lat == 481173000);
+	CHECK(position_fix(&fx, now + 61000) == POSITION_SRC_FIXED);	// a look ahead leaves the fix as it is
+	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST);
+	run(61000);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		now = t0 + later[k];
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	}
+	// The board's GPS, silent since: not heard, at a minute and after
+	t0 = now;
+	position_nmea(rmc, strlen(rmc), true, now);
+	CHECK(position_gps(&g, now) && g.fix);
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		CHECK(!position_gps(&g, t0 + 61000));
+		CHECK(!position_gps(&g, t0 + later[k]));
+	}
+	position_nmea(rmc, strlen(rmc), true, t0 + 0xC0000000u);	// until it speaks again
+	CHECK(position_gps(&g, t0 + 0xC0000000u) && g.fix);
+}
+
+// A stamp nothing reads goes out of date for good too (position_tick, from the radio's poll): a host position taken
+// once is not back as new when the board GPS, in use for 30 days since, loses its fix. The same for the GPS last heard,
+// which only the Position screen asks about
+static void test_unread_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	position_nmea(rmc, strlen(rmc), false, now);
+	for (int day = 0; day < 30; day++) {
+		position_nmea(rmc, strlen(rmc), true, now);
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_GPS);
+		now += 86400000u;
+	}
+	run(RADIO_POLL_MS);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (int day = 0; day < 30; day++) {
+		now += 86400000u;
+		run(RADIO_POLL_MS);
+	}
+	CHECK(!position_gps(&g, now));
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
 }
 
 // DMR destination: EP the default and stored values (a stored 5057 is kept as stored), BVA at the ends of the
@@ -1604,9 +1922,10 @@ static void test_codeplug_ssid(void)
 	aprs_get_cfg(&c);
 	aprs_get_view(&v);
 	CHECK(c.ssid == 5 && strcmp(v.call, "Q1TST-5") == 0);
-	// ... and the storage job writes it into the codeplug, leaving the path (unchanged) unwritten
+	// ... and the storage job writes it into the codeplug, leaving the path (unchanged) unwritten. The record had no
+	// frequency: the one in use goes in with it
 	uint32_t ser = cp_serial;
-	CHECK(aprs_to_codeplug() && cp_ssid == 5 && cp_ssid_writes == 1u && cp_serial == ser + 1u);
+	CHECK(aprs_to_codeplug() && cp_ssid == 5 && cp_ssid_writes == 1u && cp_hz == 144390000u && cp_serial == ser + 2u);
 	run(200);
 	aprs_get_cfg(&c);
 	settings_read(&st);
@@ -1626,6 +1945,176 @@ static void test_codeplug_ssid(void)
 	run(200);
 	aprs_get_cfg(&c);
 	CHECK(c.path == APRS_PATH_WIDE2 && c.ssid == 0);
+}
+
+// The page picks Australia, as the UI task does while the storage job runs
+static void pick_australia(void)
+{
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.region = APRS_REGION_AU;
+	aprs_set_cfg(&c, now);
+}
+
+// The APRS frequency lives in the codeplug record too (aprs.md 11): a CPS's new one is taken (a region's becomes that
+// region, any other Custom), the radio's own change isn't taken back and is written into the record
+static void test_codeplug_freq(void)
+{
+	aprs_cfg_t c;
+	aprs_view_t v;
+	settings_t st;
+	reset();
+	strcpy(cp_name, "Q1TST");
+	run(200);
+	aprs_get_cfg(&c);
+	settings_read(&st);
+	CHECK(c.region == APRS_REGION_NA && st.aprs_cp_freq == SETTINGS_APRS_FREQ_EMPTY);	// none in the record: seen
+	cp_hz = 145570000u;			// a CPS writes 145.570 (Brazil)
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	aprs_get_view(&v);
+	settings_read(&st);
+	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 145570000u && aprs_cfg_freq(&c) == 145570000u);
+	CHECK(st.aprs_region == APRS_REGION_CUSTOM && st.aprs_freq_hz == 145570000u);
+	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(145570000u) && v.block == APRS_OK);
+	CHECK(c.ssid == APRS_SSID_DEFAULT && c.path == APRS_PATH_WIDE1_WIDE2);	// the rest unchanged
+	// The menu picks Europe: the record's unchanged 145.570 doesn't take it back
+	c.region = APRS_REGION_EU;
+	aprs_set_cfg(&c, now);
+	aprs_reload();
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.region == APRS_REGION_EU);
+	// ... and the storage job writes Europe's frequency into the record, once
+	CHECK(aprs_to_codeplug() && cp_hz == 144800000u && cp_hz_writes == 1u);
+	run(200);
+	aprs_get_cfg(&c);
+	settings_read(&st);
+	CHECK(c.region == APRS_REGION_EU && st.aprs_cp_freq == settings_aprs_freq_mark(144800000u));
+	CHECK(aprs_to_codeplug() && cp_hz_writes == 1u);	// nothing differs: no write
+	// A region's frequency becomes that region; the custom frequency stays for the next Custom
+	cp_hz = 144390000u;
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.region == APRS_REGION_NA && c.freq_hz == 145570000u);
+	// One outside the ham bands is taken, and the page says why nothing goes out
+	cp_hz = 151000000u;
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	aprs_get_view(&v);
+	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u && v.block == APRS_NOT_AMATEUR);
+	// A record without a frequency leaves ours
+	cp_hz = 0;
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u);
+	// A page change while the job writes the one before (the record holds it, its marker not yet) isn't taken back
+	c.region = APRS_REGION_EU;
+	aprs_set_cfg(&c, now);
+	cp_hz_hook = pick_australia;
+	CHECK(aprs_to_codeplug() && cp_hz == 145175000u);
+	run(200);
+	aprs_get_cfg(&c);
+	settings_read(&st);
+	CHECK(c.region == APRS_REGION_AU && st.aprs_cp_freq == settings_aprs_freq_mark(145175000u));
+}
+
+// The first take after an upgrade (no frequency marker yet) leaves a region picked on the radio alone: the record's
+// frequency may be a revert channel no one meant for APRS. A radio on the default keeps it too
+// (test_codeplug_freq_first_take_default)
+static void test_codeplug_freq_first_take(void)
+{
+	aprs_cfg_t c;
+	settings_t st;
+	reset();
+	strcpy(cp_name, "Q1TST");
+	run(200);
+	aprs_get_cfg(&c);
+	c.region = APRS_REGION_EU;		// picked on the radio
+	aprs_set_cfg(&c, now);
+	run(200);
+	settings_t *s = settings_begin();	// settings from before the marker
+	s->aprs_cp_freq = 0;
+	settings_end(now);
+	settings_read(&st);
+	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_EU && st.aprs_cp_freq == 0);
+	cp_hz = 145570000u;			// a record from before the marker holds a frequency
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	settings_read(&st);
+	CHECK(c.region == APRS_REGION_EU && st.aprs_region == APRS_REGION_EU);
+	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(145570000u));	// marked as taken: not looked at again
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.region == APRS_REGION_EU);
+	cp_hz = 146520000u;			// a later CPS write is taken
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 146520000u);
+}
+
+// The first take on a radio left on the default region with APRS settings of its own keeps N America: such a radio
+// took a stray record frequency and stopped hearing 144.390. A later CPS write is taken
+static void test_codeplug_freq_first_take_default(void)
+{
+	aprs_cfg_t c;
+	settings_t st;
+	reset();
+	strcpy(cp_name, "Q1TST");
+	run(200);
+	aprs_get_cfg(&c);
+	c.ssid = 9;				// something else set on the radio: the settings are stored, the region not touched
+	aprs_set_cfg(&c, now);
+	run(200);
+	settings_t *s = settings_begin();	// settings from before the marker
+	s->aprs_cp_freq = 0;
+	settings_end(now);
+	settings_read(&st);
+	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_NA && st.aprs_cp_freq == 0);
+	cp_hz = 145570000u;			// ... and a record that holds another frequency
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	settings_read(&st);
+	CHECK(c.region == APRS_REGION_NA && aprs_cfg_freq(&c) == 144390000u && st.aprs_region == APRS_REGION_NA);
+	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(145570000u));
+	cp_hz = 146520000u;			// a later CPS write is taken
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 146520000u);
+}
+
+// The first look on a radio from before the marker: a record's revert channel is marked and left, N America stays; a
+// later CPS write is taken (one outside the ham bands too: the page says why nothing is sent)
+static void test_codeplug_freq_first_take_not_ham(void)
+{
+	aprs_cfg_t c;
+	settings_t st;
+	reset();
+	strcpy(cp_name, "Q1TST");
+	settings_t *s = settings_begin();	// settings from before the marker
+	s->aprs_cp_freq = 0;
+	settings_end(now);
+	cp_hz = 462562500u;			// ... and a record with a revert channel
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	settings_read(&st);
+	CHECK(c.region == APRS_REGION_NA && aprs_cfg_freq(&c) == 144390000u);
+	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(462562500u));
+	cp_hz = 151000000u;
+	cp_serial++;
+	run(200);
+	aprs_get_cfg(&c);
+	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u);
 }
 
 // The first take after an upgrade (no SSID marker yet) leaves a codeplug SSID of 0 alone: the radio keeps sending
@@ -1812,6 +2301,42 @@ static void test_mute(void)
 	mute_case(true);
 }
 
+// The squelch on the APRS frequency while APRS listens: held 300 ms after the carrier (RADIO_SQL_CLOSE_POLLS_APRS), so
+// the decoder hears a packet's end; a board whose decoder audio doesn't follow the squelch (hal_afsk_t.rx_ungated)
+// closes it as on any channel (docs/spec/aprs.md 5.3)
+static void hold_case(bool ungated)
+{
+	fake_afsk.rx_ungated = ungated;
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	memset(&pcm, 0, sizeof(pcm));
+	reset();
+	zone.count = 2;
+	zone.channels[1] = 2;
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	hw.noise_on_aprs = 30;	// a carrier on 144.390
+	run(200);
+	CHECK(spk_on && aprs_rx_listening());
+	hw.noise_on_aprs = 120;
+	run(150);
+	CHECK(spk_on == !ungated);	// 150 ms after the carrier
+	run(300);
+	CHECK(!spk_on && aprs_rx_listening());
+	CHECK(ungated ? sm.view.sql_close < RADIO_SQL_CLOSE_POLLS_APRS : sm.view.sql_close == RADIO_SQL_CLOSE_POLLS_APRS);
+	req(RREQ_CH_STEP, 1);	// off the APRS frequency: the path stops before the tap goes
+	run(200);
+	CHECK(!aprs_rx_listening());
+	fake_tap.caps = 0;
+	fake_afsk.rx_ungated = false;
+}
+
+static void test_aprs_squelch_hold(void)
+{
+	hold_case(false);
+	hold_case(true);
+}
+
 // FM receive audio on the PCM stream (AUDIO_TAP_FM_RX) into the demodulator: only on the APRS frequency, battery saving
 // held off while it listens (docs/spec/aprs.md 5.3)
 static void test_rx_stream(void)
@@ -1996,17 +2521,194 @@ static void test_rx_board_only(void)
 	aprs_set_cfg(&c, now);
 	run(200);
 	CHECK(aprs_rx_listening() && brx.starts == 5);
+	// A receive rate over the build's AFSK_RATE_MAX: the demodulator refuses, counted and tried again a second later
+	c.rx_on = false;
+	aprs_set_cfg(&c, now);
+	run(200);
+	fake_afsk.rx_rate_hz = AFSK_RATE_MAX + AFSK_BAUD;
+	brx.starts = 0;
+	aprs_rx_stats(&rs);
+	uint32_t fails = rs.start_fails;
+	c.rx_on = true;
+	aprs_set_cfg(&c, now);
+	run(2500);
+	aprs_rx_stats(&rs);
+	CHECK(!aprs_rx_listening() && brx.starts == 0 && rs.start_fails >= fails + 2u && rs.start_fails <= fails + 4u);
+	fake_afsk = saved;
+}
+
+// A board whose receiver decodes the packets itself (rx_frame, no audio): its frames reach the station list only
+// while the core listens, and nothing is taken from it after the stop
+static struct {
+	uint8_t frame[AX25_FRAME_MAX];
+	uint16_t n;
+	int reads;
+} bfr;
+static uint16_t b_rx_frame(const uint8_t **frame)
+{
+	uint16_t n = bfr.n;
+	bfr.reads++;
+	bfr.n = 0;
+	*frame = bfr.frame;
+	return n;
+}
+
+static void put_frame(const char *line)
+{
+	ax25_frame_t f;
+	CHECK(ax25_from_tnc2(line, strlen(line), &f));
+	bfr.n = (uint16_t)ax25_encode(&f, bfr.frame, sizeof(bfr.frame));
+	CHECK(bfr.n != 0);
+}
+
+static void test_rx_board_frames(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_start = b_rx_start, .rx_frame = b_rx_frame, .rx_stop = b_rx_stop };
+	reset();	// may stop a path the last test left running
+	memset(&brx, 0, sizeof(brx));
+	memset(&bfr, 0, sizeof(bfr));
+	CHECK(aprs_can_receive());
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	strcpy(cp_name, "Q1TST");
+	configure(60, false);
+	run(200);
+	CHECK(aprs_rx_listening() && brx.starts == 1);
+	put_frame("Q1ABC-9>APRS,WIDE2-1:!4903.50N/07201.75W-Board TNC");
+	run(100);
+	aprs_station_t st;
+	CHECK(aprs_station_count() == 1 && aprs_station(0, &st) && strcmp(st.call, "Q1ABC-9") == 0);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rx_frames == 1);
+	// Receive off: the board is no longer read, and a frame it holds stays there
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.rx_on = false;
+	aprs_set_cfg(&c, now);
+	run(200);
+	CHECK(!aprs_rx_listening() && brx.stops == 1);
+	int reads = bfr.reads;
+	put_frame("Q1XYZ>APRS:>status");
+	run(500);
+	CHECK(bfr.reads == reads && bfr.n != 0 && aprs_station_count() == 1);
 	fake_afsk = saved;
 }
 #endif
+
+// ui_svc_aprs_msg_poll: fires UI_EV_APRS_MESSAGE on a new inbound message; does not re-fire for the same message;
+// aprs_view_t carries last_msg_ms and last_msg_from after receipt
+#if CONFIG_APRS_RX
+static void test_msg_poll(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	n_ev = 0;
+
+	// no message yet: poll is silent
+	ui_svc_aprs_msg_poll();
+	CHECK(n_ev == 0);
+
+	// receive a message addressed to us
+	rx_line("Q1ABC-9>APRS,WIDE1-1::Q1TST-7  :Hello poll{51");
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	CHECK(aprs_msg_count() == 1);
+
+	// first poll after receipt: fires one event with the right callsign and text
+	ui_svc_aprs_msg_poll();
+	CHECK(n_ev == 1);
+	CHECK(last_ev.kind == UI_EV_APRS_MESSAGE);
+	CHECK(strcmp(last_ev.name, "Q1ABC-9") == 0);
+	CHECK(strcmp(last_ev.text, "Hello poll") == 0);
+
+	// second poll with the same msg_serial: no new event
+	ui_svc_aprs_msg_poll();
+	CHECK(n_ev == 1);
+
+	// the view carries the sender and the timestamp
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.msg_serial == 1);
+	CHECK(v.last_msg_ms != 0);
+	CHECK(strcmp(v.last_msg_from, "Q1ABC-9") == 0);
+
+	// a second message from a different sender: poll fires again with the new message
+	rx_line("Q1XYZ-3>APRS,WIDE1-1::Q1TST-7  :Second message{52");
+	CHECK(wait_start(2, 5000));
+	wait_idle();
+	CHECK(aprs_msg_count() == 2);
+	ui_svc_aprs_msg_poll();
+	CHECK(n_ev == 2);
+	CHECK(last_ev.kind == UI_EV_APRS_MESSAGE);
+	// peek(0) is the newest message in the inbox
+	aprs_msg_t m;
+	CHECK(aprs_msg_peek(0, &m));
+	CHECK(strcmp(last_ev.name, m.from) == 0);
+
+	// duplicate of the second message: msg_serial stays the same, poll stays silent
+	rx_line("Q1XYZ-3>APRS,WIDE1-1::Q1TST-7  :Second message{52");
+	run(500);
+	ui_svc_aprs_msg_poll();
+	CHECK(n_ev == 2);
+
+	aprs_get_view(&v);
+	CHECK(v.msg_serial == 2);
+}
+#endif
+
+// The serial port and KISS over TCP share one decoder: the source mid-frame keeps it, the other's bytes are dropped,
+// and a source taking it over never passes on part of a frame. TXDELAY frames: decoded, then ignored
+static void test_kiss_shared_decoder(void)
+{
+	static const uint8_t head[] = { KISS_FEND, KISS_CMD_TXDELAY, 5 };
+	static const uint8_t tail[] = { 6, KISS_FEND };
+	static const uint8_t whole[] = { KISS_FEND, KISS_CMD_TXDELAY, 7, KISS_FEND };
+	static const uint8_t cut[] = { 8, 9, KISS_FEND, KISS_CMD_TXDELAY, 7, KISS_FEND };
+	uint32_t t = 500000u;
+	uint32_t c0 = aprs_host_kiss_contended();
+	aprs_host_kiss_end(APRS_KISS_SERIAL);
+	aprs_host_kiss_end(APRS_KISS_TCP);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t) == 0);
+	CHECK(!aprs_host_in_frame());	// TCP's frame doesn't hold the serial port
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 10u) == 0);
+	CHECK(aprs_host_kiss_contended() == c0 + sizeof(whole));
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, tail, sizeof(tail), t + 20u) == 1);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 30u) == 1);
+	// The serial port mid-frame, then silent: TCP waits, then takes over after APRS_KISS_STALE_MS
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, head, sizeof(head), t + 40u) == 0 && aprs_host_in_frame());
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, whole, sizeof(whole), t + 50u) == 0);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, whole, sizeof(whole), t + 40u + APRS_KISS_STALE_MS) == 1);
+	// The serial port's rest after losing it: its tail is no frame; the next whole one is
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, cut, sizeof(cut), t + 60u + APRS_KISS_STALE_MS) == 1);
+	// A TCP client gone mid-frame: its half frame doesn't block the serial port
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t + 3000u) == 0);
+	aprs_host_kiss_end(APRS_KISS_TCP);
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_SERIAL, whole, sizeof(whole), t + 3010u) == 1);
+	// The serial port mid-frame while TCP holds the decoder: still in its frame for the host link, and a '$' inside
+	// starts no NMEA line (which would hold the port past the closing FEND)
+	static const uint8_t ser_head[] = { KISS_FEND, KISS_CMD_DATA, '$', 'G' };
+	static const uint8_t ser_tail[] = { 'P', KISS_FEND };
+	CHECK(aprs_host_kiss_bytes(APRS_KISS_TCP, head, sizeof(head), t + 4000u) == 0);
+	aprs_host_feed(ser_head, sizeof(ser_head), t + 4010u);
+	CHECK(aprs_host_in_frame());
+	aprs_host_feed(ser_tail, sizeof(ser_tail), t + 4020u);
+	CHECK(!aprs_host_in_frame());
+	aprs_host_kiss_end(APRS_KISS_TCP);
+}
 
 int main(void)
 {
 	test_defaults();
 	test_beacon_on_air();
 	test_tx_limit();
+	test_afsk_not_ready();
 	test_min_interval();
 	test_busy_channel();
+	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH
@@ -2020,29 +2722,43 @@ int main(void)
 	test_tx_power();
 	test_tx_power_own();
 	test_host_kiss_nmea();
+	test_kiss_shared_decoder();
+	test_queue_pool();
 	test_messages();
 	test_message_ends_blocked();
 	test_third_party_messages();
 	test_message_options();
 	test_message_replaces_pending();
+	test_message_ends_while_blocked();
 #if CONFIG_APRS_RX
 	test_message_rejection();
+	test_msg_poll();
 #endif
 	test_dmr_position();
 	test_gps_setting();
 	test_gps_status();
+	test_stale_fix_uptime();
+	test_unread_fix_uptime();
 	test_cfg_store();
 	test_dmr_dst();
 	test_codeplug_path();
 	test_codeplug_ssid();
 	test_codeplug_ssid_first_zero();
+	test_codeplug_freq();
+	test_codeplug_freq_first_take();
+	test_codeplug_freq_first_take_default();
+	test_codeplug_freq_first_take_not_ham();
 	test_rf_failures();
 #if CONFIG_APRS_RX
 	test_stations_digi_igate();
+	test_queue_refused_counted();
+	test_host_output_framing();
 	test_rx_stream();
 	test_rx_release_on_retune();
 	test_mute();
+	test_aprs_squelch_hold();
 	test_rx_board_only();
+	test_rx_board_frames();
 	test_station_lookup();
 	test_station_range();
 #endif

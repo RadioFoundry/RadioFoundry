@@ -5,6 +5,8 @@
 
 [English](README.md) · **简体中文**
 
+中文网站与中文固件由 BG2LNY 贡献。
+
 **面向平价 DMR 电台的免费 MIT 许可固件。** 一套共享核心承载 DMR 协议栈、界面、电台配置数据和主机工具；每款电台只增加一层薄薄的板级代码。它补齐了低价原厂固件缺少的 FM 与 DMR 功能，界面从零开始设计。任何人都可以把它用于任何用途，包括商业产品。
 
 ### 🌐 [radiofoundry.org](https://radiofoundry.org)
@@ -42,7 +44,7 @@
 <!-- generated: tools/boards.py docs radios; edit boards/*/board.toml [status] and docs/spec/radios.md -->
 | 电台 | 构建 | 主机测试 | 实机 | 支持情况 |
 |---|:---:|:---:|:---:|---|
-| [Baofeng DM-32UV](docs/testing/dm32-bringup.md) | ● | ● | ● | FM 与 DMR 双向语音、CTCSS/DCS、APRS 双向、GPS 数据、热点以及双工分离的每一半都已在空中验证。待办：12.5 kHz 下的 FM 频偏和室外 GPS 定位。 |
+| [Baofeng DM-32UV](docs/testing/dm32-bringup.md) | ● | ● | ● | FM 与 DMR 双向语音、CTCSS/DCS、APRS 双向、GPS、热点以及双工分离的每一半都已在空中验证。待办：双工热点的双时隙同时工作。 |
 | [Baofeng DM-1701](docs/spec/hardware-dm1701.md), Retevis RT84 | ● | ● | ● | FM、DMR 语音与数据、文本消息、告警、紧急呼叫、扫描、热点、单频中继、双工分离的每一半以及 USB 网络服务都已在空中验证。待办：独立 SFR 和两台电台组成的双工分离对。 |
 | [Baofeng DM-1801 Pro](docs/testing/dm1801pro-bringup.md), DM-1801 | ● | ● | ● | 带 CTCSS/DCS 的 FM、使用电台自带声码器的 DMR 语音、DMR 数据与文本、热点、单频中继、PPP 网络服务以及双工分离的每一半都已在空中验证。待办：VHF 发射和 VOX。 |
 | [Radioddity DB25-D PRO](docs/spec/hardware-db25d.md), Kydera CDR-300UV（车载台） | ● | ● | ● | FM 与 DMR 双向语音、热点、DMR VFO、PPP 网络服务、有线写频和设置存储都已在实机上验证。较早的 FD6818 批次运行同一镜像，但未经实机验证。待办：Retevis RT73。 |
@@ -98,11 +100,11 @@
 
 | 领域 | 现已支持 | 计划中 |
 |---|---|---|
-| 空中接口 | ETSI DMR Tier II：直通、中继、MMDVM SFR（单频中继）、中继漫游 | 独立 SFR（一个信道上同时承担中继和用户角色）；ETSI Tier III 集群 |
+| 空中接口 | ETSI DMR Tier II：直通、中继、MMDVM SFR（单频中继）、中继漫游；ETSI DMR Tier III 集群（电台侧，[已记录的实机检查很少](docs/feature-matrix.md#checked-on-each-radio)） | 独立 SFR（一个信道上同时承担中继和用户角色） |
 | 文本消息 | ETSI IP 文本（默认，个呼文本已验证）；Motorola TMS；7 位、ISO 8859、UTF-8、UTF-16 编码的 ETSI 短数据；ETSI UDT 文本 | Hytera 文本格式 |
 | 位置 | Motorola LRRP 位置应答与 ARS 注册；语音呼叫中的 ETSI GPS Info（显示呼叫者的位置、距离和方位，我方位置取自 APRS）；FM 上的 APRS 位置、状态与消息（Bell 202 AFSK），以及经 DMR 发往 APRS 网关 ID 的位置；USB 上的 KISS TNC | 电台 GPS 接收机的 NMEA、ETSI UDT 位置报告；在可采样接收音频的电台上的 APRS 接收与 iGate |
 | 信令 | 呼叫提示、电台检查和紧急呼叫，各自支持 Motorola 与 ETSI 两种形式；全部四种 ETSI 格式的呼号别名 | FM 上的 DTMF 与五音信令 |
-| 加密 | Motorola Basic Privacy、Anytone 16 位 Basic Privacy | 按 DMR Association 互操作规范实现 ARC4 与 AES-256 |
+| 加密 | Motorola Basic Privacy、Anytone 16 位 Basic Privacy；按 DMR Association 互操作规范实现的 AES-256 语音（[尚无实机检查记录](docs/feature-matrix.md#checked-on-each-radio)；多数电台发出的加密语音只有 RadioFoundry 电台能解码） | 按 DMR Association 互操作规范实现 ARC4；让所有电台都能向其他品牌发送 AES-256 语音 |
 | 写频 | 网站上的电台频率编辑器：所有 RadioFoundry 电台经 USB 或写频线连接，支持 CSV 与 qdmr YAML 导入导出、来自 RadioID.net 的 DMR ID 数据库和联系人；qdmr 使用其开放固件配置数据协议 | 一个公开、自有的原生配置数据格式及其 qdmr 驱动 |
 | 热点与网络 | MMDVM 调制解调器协议（MMDVMHost、Pi-Star、WPSD 及其背后的网络）；电台作为 USB 网卡实现 IP over DMR（已验证数据、SAP 3 压缩 UDP 头、供调度软件使用的控制站模式）；USB 链路上的 HTTP 状态页、Hamlib rigctld、KISS over TCP、APRS-IS、mDNS、TFTP 和 SNMPv2c；两台电台组成一个全双工中继（实验性，有构建开关；每一半都已通过空中验证，一对已在实验台验证） | 双工分离的主机侧（`tools/split_duplex_host.py` 是测试用主机） |
 | 音频接入电脑 | | UDP 上的 USRP（AllStarLink、DVSwitch）、带串口 PTT 的 USB 声卡（[usb-audio](docs/spec/usb-audio.md)） |
@@ -214,6 +216,6 @@ RadioFoundry 建立在社区多年来开放这些电台的努力之上。那些�
 | `tools/` | 刷写（`rfoundry`）、发行打包、声码器合并、写频客户端、调试链路客户端（`rfoundry_debug.py`）、CI、SDR 实验台工具 |
 | `tests/host/` | 单元与软件在环测试、界面模拟器（`tests/host/sim`） |
 | `tests/hil/` | 硬件在环测试：用 pytest 连接电台与 SDR 实验台 |
-| `docs/spec/` | 行为、硬件事实与协议；`gotchas.md` 按子系统列出过往的坑 |
+| `docs/spec/` | 行为、硬件事实与协议；`gotchas.md` 是过往的坑的索引，每个子系统一页，位于 `gotchas/` |
 | `docs/ux/` | 界面原则、流程、截图库 |
 | `docs/user/`、`docs/dev/`、`docs/testing/` | 用户手册（发行标签上构建为 PDF）、开发者文档、测试流程 |

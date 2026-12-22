@@ -114,6 +114,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x1800 | Target lists | record list | 0x1800-0x18FF: receive lists of targets ([channel-modes.md](channel-modes.md) 5.3) | none | a kind that uses them built |
 | 0x1900 | Traffic keys | record list | 0x1900-0x1CFF: keys that encrypt traffic, each a system's ([channel-modes.md](channel-modes.md) 5.4) | none | a type that uses them built |
 | 0x1D00 | Zone tags | record list | 0x1D00-0x1DFF: reserved for per-zone mode records ([channel-modes.md](channel-modes.md) 5.6) | none | none yet |
+| 0x1E00 | Bluetooth devices | record list | 0x1E00-0x1E0F: the Bluetooth paired list, oldest first: kind (1 byte, bit 7 set: a choices byte follows the address), address (6 bytes, most significant first), choices (1 byte: bits 0-2 Audio, PTT and keys, Computer link; bit 7 Auto connect), name (the rest, at most 20 bytes). A record with bit 7 clear has no choices byte and takes its kind's defaults ([bluetooth.md](bluetooth.md) 3) | none | Bluetooth in the build (`CONFIG_BT`) |
 
 **Radio's own copy** is the setting's field in the settings store ([settings-store.md](settings-store.md) 3). Every
 scalar key has one (3.2).
@@ -227,7 +228,7 @@ it had them, and the other five follow):
 
 | Call | |
 |---|---|
-| `codeplug_kv_get(key, buf, max)` | The value's length (copies at most `max` bytes), or -1 when the key is absent or the area invalid. Checks the whole area (its CRC) each call |
+| `codeplug_kv_get(key, buf, max)` | The value's length (copies at most `max` bytes), or -1 when the key is absent or the area invalid. Checks the whole area (its CRC) only when the header or `codeplug_kv_serial()` changed since the last check |
 | `codeplug_kv_begin(&c, lo, hi)`, `codeplug_kv_next(&c, &key, buf, max)` | A walk over the keys `lo`..`hi` in the area's order, a later entry of a key skipped. The area is checked once, at the first `next`; each later one reads the header again and ends the walk if the area changed. The cursor is on the caller's stack |
 | `codeplug_kv_uint`, `codeplug_kv_int`, `codeplug_kv_id` | A scalar from a value already read (3.1); false for one the reader can't take |
 | `codeplug_kv_write(ops, n)` | Applies `n` sets and removes (`len` = `CODEPLUG_KV_REMOVE`) in order, then one journaled rewrite through the shared sector buffer. `len \| CODEPLUG_KV_HEAD` sets a record from the front (4). All or nothing. Moves `codeplug_kv_serial()` when a byte changed, not `codeplug_serial()`, so a key written doesn't reload the whole codeplug; a batch that changes nothing writes nothing |
@@ -235,10 +236,12 @@ it had them, and the other five follow):
 | `codeplug_kv_commit(addr, sector)` | A raw sector write at flash address `addr` under the transfer rule (6): the sector is written unless the radio's must stay (`codeplug_kv_keep`), which counts as written |
 | `codeplug_kv_serial()` | Moves whenever the keys may read differently: a key written, and every change of `codeplug_serial()` (a CPS commit, a TFTP write, another firmware's codeplug found, accepted or replaced). The one thing an owner of keyed settings watches |
 
-Reads keep nothing of the area in RAM. A cache of the checked state was left out: it would cost RAM on every radio,
-every path that writes the sector raw (CPS shim, fast protocol, TFTP) and every change of the foreign-codeplug state
-would have to drop it, and a write made outside the running firmware (the stub, the bootloader) can't. A walk gives
-the same saving for keys read together.
+The firmware keeps the last valid check in RAM (12 bytes): the header's CRC, data and header lengths, the entry count
+and `codeplug_kv_serial()` at the time. A later read that finds the same header at the same serial skips the CRC and
+framing walks and reads only the header and the entries up to its key. Any rewrite through the store, a CPS or TFTP
+commit and every foreign-codeplug change move the serial or the CRC. A flip under an unchanged header goes unseen
+until the serial moves. A restart clears the RAM, so the first read after a start checks a write made outside the
+running firmware (the stub, the bootloader). A walk still saves the per-key lookups for keys read together.
 
 The writes need no built-in codeplug to be stored first. The area is apart from the channel records, so it
 doesn't materialize the built-in set ([codeplug-native.md](codeplug-native.md) 2). It fails while a CPS session holds
@@ -338,9 +341,13 @@ to a radio it sends (`areaForWrite`):
 | Case | What goes to the radio |
 |---|---|
 | The radio's area is of a newer version | The radio's own, untouched |
-| The edit changed no key | The radio's own. A file opened before the radio's menu changed a key doesn't put the old value back |
+| A file or draft was opened, or the destination radio changed | The file's valid area, including its channel tags and systems |
+| The codeplug was read from or successfully written to this connection, and the edit changed no key | The radio's own. An unchanged key doesn't put an old menu value back |
 | The edit changed keys and the radio has a valid area | The radio's area with only those keys set or removed. Every other key keeps the radio's value |
 | The edit changed keys and the radio has no valid area | The file's area |
+
+The merge baseline applies only to the radio connection that supplied it. Opening a file or draft clears that
+association. A successful write establishes a new baseline; a different or unknown chip UID clears it.
 
 ## 8. The native codeplug
 

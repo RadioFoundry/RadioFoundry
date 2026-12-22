@@ -96,3 +96,12 @@ export function setStartLanguage(features, sel, code, { include = false } = {}) 
 	if (pick?.name) sel.set(pick.name, true);	// its pack too (the start switch needs it)
 	return pick?.name && sel.on.has(pick.name) ? code : "en";
 }
+
+// A build too big for the radio loses its language packs first: every pack on but the one the radio starts in (a radio
+// starting in English keeps none). Returns the pack switches turned off.
+export function dropOtherPacks(features, sel) {
+	const start = startLanguage(features, sel);
+	const off = features.map((f) => f.name).filter((n) => packCode(n) && packCode(n) !== start && sel.on.has(n));
+	for (const n of off) sel.set(n, false);
+	return off;
+}

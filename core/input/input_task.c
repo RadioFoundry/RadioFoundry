@@ -6,6 +6,7 @@
 #include <string.h>
 #include "board.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hal_time.h"
 #include "input/input.h"
 #include "input/input_engine.h"
@@ -19,7 +20,9 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define INPUT_TASK_PRIORITY	3
-#define INPUT_TASK_STACK	256	// words
+#ifndef INPUT_TASK_STACK
+#define INPUT_TASK_STACK	256	// words; a board short of RAM sizes it to its chain (board.mk)
+#endif
 #define INPUT_QUEUE_LEN		16
 
 static input_engine_t engine;
@@ -139,9 +142,19 @@ static void input_task(void *arg)
 		uint32_t now = hal_millis();
 		int8_t ienc;
 		uint32_t inj_keys = take_injected(now, &ienc);
-		uint32_t keys = board.input->scan();
+		// While a host transmits (radio/host_tx.h) the keypad isn't scanned: the host keyed the radio and unkeys it, and
+		// the scan's cost goes to the codec. A key held when the host keyed is still scanned until it is released, so
+		// the hold neither releases it nor keeps it held: frozen, a local PTT kept the radio in TX after its release
+		// (the session's tx_lost never fired) and a held key repeated until the unkey. Only those keys are read, so
+		// nothing new is pressed. The knob's steps and the channel switch are dropped the whole time, the carried steps
+		// too, not saved up for the unkey
+		bool host_tx = radio_host_tx();
+		uint32_t keys = !host_tx ? board.input->scan() : raw_keys != 0 ? (board.input->scan() & raw_keys) : 0;
 		int8_t enc = board.input->encoder != NULL ? board.input->encoder() : 0;	// keypad-only radios have none
-		if (board.input->position != NULL) {
+		if (host_tx) {
+			enc = 0;
+			enc_carry = 0;
+		} else if (board.input->position != NULL) {
 			switch_poll(now);
 		}
 		raw_keys = keys;
@@ -282,6 +295,14 @@ bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred)
 		return false;
 	memset(st, 0, sizeof(*st));	// a board fills only the fields it has
 	board.input->encoder_stats(st);
+	return true;
+}
+
+bool input_hand_mic_stats(hal_hand_mic_stats_t *st)
+{
+	if (board.input == NULL || board.input->hand_mic_stats == NULL)
+		return false;
+	board.input->hand_mic_stats(st);
 	return true;
 }
 

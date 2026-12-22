@@ -6,7 +6,8 @@
 #include "i18n.h"
 #include "gfx.h"
 
-void sb_init(sbuf_t *b, char *buf, size_t len)
+// noinline: LTO would copy it into its many callers, which costs flash
+void __attribute__((noinline)) sb_init(sbuf_t *b, char *buf, size_t len)
 {
 	b->p = buf;
 	b->end = buf + (len ? len - 1 : 0);

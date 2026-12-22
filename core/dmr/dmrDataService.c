@@ -198,6 +198,7 @@ static uint8_t tmsAckL4[DMR_TMS_ACK_UDP_MAX];		// a confirmed TMS ACK's datagram
 static struct
 {
 	bool active;
+	bool failed;
 	uint32_t dst;
 	bool group;
 	uint8_t fid;
@@ -249,6 +250,7 @@ static uint16_t arsAckRefreshMinutes = DMR_ARS_REFRESH_NOT_GIVEN;
 static bool arsQueryReceived = false;
 
 DMR_DATA_BUFFER static dmrDataMessage_t inbox[DMR_DATA_INBOX_SIZE];
+static uint16_t lastInboxId;
 static uint8_t inboxNewest = 0;
 static uint8_t inboxUsed = 0;
 
@@ -628,11 +630,18 @@ static void ipFinish(uint8_t result)
 	ipx.result = result;
 }
 
+// The source address: ours (DMR_DATA_IP_OURS) and our peripheral's (DMR_DATA_IP_OUR_PERIPHERAL) follow the channel's ID,
+// the one the packet goes from, whenever it was queued
+static uint32_t ipSource(uint32_t srcIp)
+{
+	return (srcIp == DMR_DATA_IP_OURS) ? dmrDataIdAddress(false, channel.ownId) :
+		   (srcIp == DMR_DATA_IP_OUR_PERIPHERAL) ? dmrDataPeripheralAddress(channel.ownId) : srcIp;
+}
+
 static void ipTransmit(void)
 {
 	const uint8_t *pdu;
-	// Our own address follows the channel's ID (sent from the channel's ID, as the gateway's packets are)
-	uint32_t srcIp = (ipx.srcIp != DMR_DATA_IP_OURS) ? ipx.srcIp : dmrDataIdAddress(false, channel.ownId);
+	uint32_t srcIp = ipSource(ipx.srcIp);
 	uint32_t dstIp = (ipx.dstIp != DMR_DATA_IP_OURS) ? ipx.dstIp : dmrDataIdAddress(ipx.group, ipx.dst);
 	int n = dmrDataEncodeIP(ipx.group, ipx.dst, channel.ownId, dstIp, srcIp, ipx.ttl, ipx.protocol, ipx.l4, ipx.length,
 							ipx.compress, ipx.ipId, &pdu, &ipx.sap);
@@ -797,7 +806,7 @@ static int ipPacketBursts(bool group, uint32_t dst, uint32_t srcIp, uint32_t dst
 	uint8_t sap;
 	int n = dmrDataEncodeIP(group, dst, channel.ownId,
 							(dstIp != DMR_DATA_IP_OURS) ? dstIp : dmrDataIdAddress(group, dst),
-							(srcIp != DMR_DATA_IP_OURS) ? srcIp : dmrDataIdAddress(false, channel.ownId), ttl, protocol, l4,
+							ipSource(srcIp), ttl, protocol, l4,
 							length, compress, ipId, &pdu, &sap);
 
 	return (n > 0) ? dmrDataPacketBursts(n, IP_UNCONFIRMED_RATE) : 0;
@@ -1056,19 +1065,21 @@ static bool ipResponse(const dmrDataPacket_t *packet)
 
 // --- Our SMS ---
 
-static void smsFinish(uint8_t state)
+// event: what the UI is told (DMR_DATA_EV_SMS_*)
+static void smsEnd(uint8_t state, uint8_t event)
 {
 	sms.state = state;
 	sms.waiting = false;
-	if (state == DMR_REQ_OK)
-	{
-		post(DMR_DATA_EV_SMS_SENT, sms.dst);
-	}
-	else
+	if (state != DMR_REQ_OK)
 	{
 		stats.smsFailed++;
-		post(DMR_DATA_EV_SMS_FAILED, sms.dst);
 	}
+	post(event, sms.dst);
+}
+
+static void smsFinish(uint8_t state)
+{
+	smsEnd(state, (state == DMR_REQ_OK) ? DMR_DATA_EV_SMS_SENT : DMR_DATA_EV_SMS_FAILED);
 }
 
 // Our text as confirmed data: an individual ETSI IP text that wants delivery confirmed (sms.ack has the setting), and
@@ -1170,7 +1181,8 @@ static bool smsTransmit(void)
 	{
 		if (count > 0)
 		{
-			smsFinish(DMR_REQ_FAILED);// built, but the channel's privacy can't protect it: no try will go
+			// Built, but the channel's privacy can't protect it: no try will go, and the UI says why
+			smsEnd(DMR_REQ_FAILED, DMR_DATA_EV_SMS_BLOCKED);
 		}
 		return false;
 	}
@@ -1447,6 +1459,7 @@ bool dmrDataServiceEmergencyAlarm(uint32_t dst, bool group, uint8_t fid, uint8_t
 	emg.tries = tries;
 	emg.waiting = false;
 	emg.due = now;
+	emg.failed = false;
 	emg.active = true;
 	if (!canTransmit())
 	{
@@ -1495,13 +1508,14 @@ static void emergencyTxDone(bool ok)
 		return;
 	}
 	emg.waiting = false;
+	emg.failed |= !ok;
 	if (emg.tries > 0)
 	{
 		emg.tries--;
 	}
 	if (emg.tries == 0)
 	{
-		emergencyFinish(ok);
+		emergencyFinish(!emg.failed);
 		return;
 	}
 	emg.due = now + DMR_DATA_EMERGENCY_GAP_MS;
@@ -1509,11 +1523,11 @@ static void emergencyTxDone(bool ok)
 
 // --- ARS ---
 
-// What a registration is for: the server, our ID and the channel. 0 when there is nothing to register (ARS off, or
-// a channel we can't send data on)
+// What a registration is for: the server, our ID and the channel. 0 when there is nothing to register (ARS off, a
+// channel we can't send data on, or one whose privacy holds packets back: each try there would be refused)
 static uint32_t arsContext(uint32_t server)
 {
-	if ((server == 0) || !canTransmit())
+	if ((server == 0) || !canTransmit() || (channel.privacy.mode == DMR_DATA_PRIVACY_BLOCK))
 	{
 		return 0;
 	}
@@ -2354,6 +2368,9 @@ static void inboxStore(uint32_t src, uint32_t dst, bool group, uint8_t seq, uint
 	lock();
 	uint8_t next = (inboxUsed == 0) ? 0 : ((inboxNewest + 1) % DMR_DATA_INBOX_SIZE);
 	dmrDataMessage_t *message = &inbox[next];
+	if (++lastInboxId > DMR_DATA_INBOX_ID_MAX)
+		lastInboxId = 1;
+	message->inboxId = lastInboxId;
 	message->src = src;
 	message->dst = dst;
 	message->group = group;
@@ -2417,7 +2434,8 @@ static void handlePacket(const dmrDataPacket_t *packet)
 	// to: usually the APRS gateway's ID, as FM APRS hears every station. Only this hook sees a packet not for us.
 	// Both ports, not appPort: 10110 isn't one of the well known ports appPort picks, and the radios send from it too.
 	// A compressed header names its destination network: only DAID 0 (radio) or 2 (group) is the ID's own, 1 (USB
-	// network, TS 102 361-3 7.2.4.2) a host behind it (dmrDataGetUDP takes the address from the ID either way)
+	// network, TS 102 361-3 7.2.4.2) a host behind it (dmrDataGetUDP gives a radio's 13.x.y.z then, but a talkgroup's
+	// 225.x.y.z whatever the DAID)
 	uint8_t daid = (isUDP && (packet->sap == DMR_SAP_UDPIP_COMPRESSION)) ? (packet->data[2] & 0x0F) : 0;
 	if (isUDP && (udp.dstPort == DMR_UDP_PORT_NMEA) && (udp.srcPort == DMR_UDP_PORT_NMEA) &&
 			((daid == 0) || (daid == 2)) && dmrDataIpIsId(udp.dstIp, packet->group, packet->dst) &&
@@ -2975,11 +2993,11 @@ void sms_inbox_mark_read(int i)
 	unlock();
 }
 
-bool sms_inbox_delete(int i)
+// Called with the inbox locked.
+static bool inboxDelete(int i)
 {
 	bool ok = false;
 
-	lock();
 	if ((i >= 0) && (i < inboxUsed))
 	{
 		// Logical index k is inbox[(newest - k) mod N]: each older message moves one place towards the newest, the
@@ -2993,6 +3011,50 @@ bool sms_inbox_delete(int i)
 		dataSerial++;
 		ok = true;
 	}
+	return ok;
+}
+
+bool sms_inbox_delete(int i)
+{
+	lock();
+	bool ok = inboxDelete(i);
+	unlock();
+	return ok;
+}
+
+static int inboxIndexById(uint16_t id)
+{
+	for (int i = 0; i < inboxUsed; i++)
+	{
+		if (dmrDataServiceMessage(i)->inboxId == id)
+			return i;
+	}
+	return -1;
+}
+
+int sms_inbox_find(uint16_t id, dmrDataMessage_t *out, bool mark_read)
+{
+	lock();
+	int i = inboxIndexById(id);
+	if ((i >= 0) && (i < inboxUsed))
+	{
+		dmrDataMessage_t *m = (dmrDataMessage_t *)dmrDataServiceMessage(i);
+		if (mark_read && m->unread)
+		{
+			m->unread = false;
+			dataSerial++;
+		}
+		if (out != NULL)
+			*out = *m;
+	}
+	unlock();
+	return i;
+}
+
+bool sms_inbox_delete_id(uint16_t id)
+{
+	lock();
+	bool ok = inboxDelete(inboxIndexById(id));
 	unlock();
 	return ok;
 }

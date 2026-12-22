@@ -116,6 +116,9 @@ void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int
 // Icons drawn from primitives
 // Battery outline w x h with a fill proportional to pct (0..100)
 void gfx_icon_battery(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill);
+// The battery with a lightning bolt through it (charging): the bolt reaches up to 1 px past the top and bottom, a gap
+// in bg around it
+void gfx_icon_battery_charging(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill, color_t bg);
 // Signal bars: count bars of rising height in a w x h box, lit = how many are on
 void gfx_icon_bars(int x, int y, int w, int h, uint8_t count, uint8_t lit, color_t on, color_t off);
 // A filled pill with text, padded; returns its width
@@ -123,6 +126,12 @@ int gfx_pill(const font_t *f, int x, int y, int h, const char *s, color_t fg, co
 
 // Send the rows that changed since the last flush (compared by a hash per row) to the display
 void gfx_flush(void);
+// Rows sent to the display in one call: a full frame of a large panel on an 8-bit bus costs 30-140 ms of CPU, many times
+// that in wall time while busier tasks share the CPU, so a flush goes out in bands this tall with the rest hook between
+// them
+#define GFX_SEND_ROWS	16
+// Called between bands of a flush (NULL: none): the UI task lets the idle task in there (core/ui/ui.c)
+void gfx_set_rest(void (*rest)(void));
 // Freeze the frame buffer for a screen capture: the UI skips redraws until ms (hal_millis) or gfx_hold(0)
 void gfx_hold(uint32_t until_ms);
 bool gfx_held(uint32_t now_ms);
