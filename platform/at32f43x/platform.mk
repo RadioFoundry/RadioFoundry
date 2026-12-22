@@ -36,7 +36,7 @@ TUSB_SRC := $(TUSB)/tusb.c $(TUSB)/common/tusb_fifo.c $(TUSB)/device/usbd.c \
 	$(TUSB)/portable/synopsys/dwc2/dwc2_common.c \
 	$(if $(filter y,$(CONFIG_USB_NETWORK)),$(TUSB)/class/net/ncm_device.c)
 
-# platform/cortexm: the shared Cortex-M crash log (crash_cm.c) and FOTA flash port (fota_iflash.c)
+# platform/cortexm: the shared Cortex-M crash log (crash_cm.c), clock (dwt_time.c) and FOTA flash port (fota_iflash.c)
 PLATFORM_DIRS := platform/at32f43x platform/cortexm
 PLATFORM_INC := -I$(CMSIS_CORE)/Include -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F -I$(TUSB) -Idrivers/usb
 

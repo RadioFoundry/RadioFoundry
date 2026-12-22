@@ -77,6 +77,6 @@ void crash_assert(unsigned line) __attribute__((noreturn));
 
 #define vPortSVCHandler				SVC_Handler
 #define xPortPendSVHandler			PendSV_Handler
-// SysTick_Handler is platform/gd32f30x/time.c's: the hang check, then xPortSysTickHandler
+// SysTick_Handler is platform/cortexm/dwt_time.c's: the hang check, then xPortSysTickHandler
 
 #endif

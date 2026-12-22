@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Millisecond clock from the DWT cycle counter, so it runs before the scheduler and inside critical sections.
+// The clock of a Cortex-M platform that builds platform/cortexm (PLATFORM_DIRS): milliseconds and microseconds from the
+// DWT cycle counter, so it runs before the scheduler and inside critical sections. main() calls dwt_time_init.
 // The 32-bit cycle counter wraps every 35 s at 120 MHz; its progress is folded into running microsecond and
 // millisecond counts on every read (time_fold.h: 32-bit divides, no 64-bit libgcc call), and the RTOS tick hook reads
 // it every millisecond, so no wrap is missed. hal_delay_us spins on the counter alone: the bit-banged buses wait 1 us
@@ -14,8 +15,8 @@
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
-#include "../cortexm/msp_stack.h"
-#include "../cortexm/dwt_clock.h"
+#include "msp_stack.h"
+#include "dwt_clock.h"
 #include "time_fold.h"
 
 static time_fold_t clk;
@@ -26,7 +27,7 @@ __attribute__((hot)) static void fold(void)
 	time_fold(&clk, dwt_cycles(clk.last), SystemCoreClock / 1000000u);	// restarted if a debugger stopped it
 }
 
-void gd32_time_init(void)
+void dwt_time_init(void)
 {
 	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
 	DWT->CYCCNT = 0;
@@ -100,7 +101,7 @@ void hal_delay_ms(uint32_t ms)
 
 __attribute__((hot)) void vApplicationTickHook(void)
 {
-	// The interrupt handlers' stack (../cortexm/msp_stack.h): from the tick, which runs on it with room to spare
+	// The interrupt handlers' stack (msp_stack.h): from the tick, which runs on it with room to spare
 	if (!msp_stack_canary_ok()) {
 		vApplicationStackOverflowHook(NULL, (char *)"irq");
 	}

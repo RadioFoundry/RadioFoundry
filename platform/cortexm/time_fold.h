@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The GD32F30x clocks' arithmetic (time.c): the DWT cycle counter's progress folded into running microsecond and
+// The clock's arithmetic (dwt_time.c): the DWT cycle counter's progress folded into running microsecond and
 // millisecond counts with 32-bit divides only. A 64-bit count divided on each read is a libgcc call
 // (__aeabi_uldivmod, about 2 us at 120 MHz), and hal_micros runs in the DMR burst interrupt. Pure, so the host tests
 // run it.
-#ifndef GD32_TIME_FOLD_H
-#define GD32_TIME_FOLD_H
+#ifndef CORTEXM_TIME_FOLD_H
+#define CORTEXM_TIME_FOLD_H
 
 #include <stdint.h>
 
