@@ -40,7 +40,7 @@ import { suggestPack, packCode, startCode, startLanguages, startLanguage, setSta
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, describedCodec, loadCodec, readCodec, saveCodec } from "./codecsave.js";
 import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
-import { t, tOr, num, LANG, ROOT, HOME, h, tNodes, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning } from "./dom.js";
+import { t, tOr, num, LANG, ROOT, HOME, API, h, tNodes, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning, keyedError } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
@@ -154,8 +154,6 @@ const initialState = () => ({
 });
 const S = initialState();
 
-// Custom builds and the flash log
-const API = "https://api.radiofoundry.org/v1/";
 // minimal non-invasive reporting for helping the RadioFoundry project track programming failures; opt out with
 // ?reporting=0
 const FLASH_LOG = new URLSearchParams(location.search).get("reporting") !== "0";
@@ -362,6 +360,7 @@ async function flashMark(started, event, outcome = null) {
 
 async function flashFinished(started, error = null) {
 	stopBars();	// a bar left short of 100% by a failure or a cancel stops saying it waits
+	if (error && started) diag.inFlashLog(error);	// before errorText records it
 	if (error) errorText(error);
 	else diag.note("flash finished");
 	if (!started) return;
@@ -585,7 +584,7 @@ async function connectSerial() {
 	if (S.fakeRadio) stream = S.fakeRadio.serialStream();
 	else {
 		practiceStop();
-		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+		if (!serialSupported()) throw keyedError("flash.err.no_serial");
 		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
 		const granted = await grantedRFoundryPorts();
 		stream = granted.length ? await SerialStream.open(granted[0]) : await SerialStream.request();
@@ -722,16 +721,16 @@ async function connectBootloader() {
 		return tr;
 	}
 	if (S.fakeRadio) {
-		if (S.fakeRadio.mode !== "bootloader") throw new Error(t("flash.err.not_in_bootloader"));
+		if (S.fakeRadio.mode !== "bootloader") throw keyedError("flash.err.not_in_bootloader");
 		return S.fakeRadio.dfuTransport();
 	}
 	practiceStop();
-	if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
+	if (!usbSupported()) throw keyedError("flash.err.no_usb");
 	let tr;
 	try {
 		tr = await WebUsbTransport.request(S.board);
 	} catch (e) {
-		if (e instanceof NormalModeError) throw new Error(t("flash.err.normal_mode"));
+		if (e instanceof NormalModeError) throw keyedError("flash.err.normal_mode");
 		throw e;
 	}
 	useAdapter(adapter.fromUsbDevice(tr.device));
@@ -1025,7 +1024,7 @@ async function connectForUpdate(status) {
 	else if (S.fakeVersion) link = new Link(stream = S.fakeVersion.stream(), { timeout: 1200 });
 	else {
 		practiceStop();
-		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+		if (!serialSupported()) throw keyedError("flash.err.no_serial");
 		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
 		// a port granted before where RadioFoundry answers needs no chooser
 		const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
@@ -2001,7 +2000,7 @@ function originalVersionPanel() {
 		try {
 			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
 			else {
-				if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
+				if (!usbSupported()) throw keyedError("flash.err.no_usb");
 				tr = await WebUsbTransport.request(S.board);
 				useAdapter(adapter.fromUsbDevice(tr.device));
 			}
@@ -2053,12 +2052,12 @@ function originalBackupPanel() {
 		try {
 			if (S.fakeRadio) tr = S.fakeRadio.dfuTransport();
 			else {
-				if (!usbSupported()) throw new Error(t("flash.err.no_usb"));
+				if (!usbSupported()) throw keyedError("flash.err.no_usb");
 				tr = await WebUsbTransport.request(S.board);
 				useAdapter(adapter.fromUsbDevice(tr.device));
 			}
 			const kind = deviceKind(S.board, await tr.fingerprint?.());
-			if (!kind) throw new Error(t("flash.origbackup.unknown_device"));
+			if (!kind) throw keyedError("flash.origbackup.unknown_device");
 			status.replaceChildren(prog.el, h("p", {}, stop),
 				kind === "bootloader" ? notice(t("flash.origbackup.loader_note", { mb: spec.loader_spi / 0x100000 })) : "");
 			const res = await readOriginal(tr, S.board, kind, { spi: choice, signal: abort.signal,
@@ -3121,6 +3120,7 @@ async function backupAfterInstall(status, { onDone }) {
 		const p = await probe(link);
 		if (!p) throw await noAnswer(link);
 		if (!S.board.debuglink_names.includes(p.board)) throw new Error(t("flash.err.wrong_board", { board: p.board, name: S.radio.name }));
+		flashMark(S.lastStarted, "verify", { ok: true });
 		// only a radio that answers with nothing foreign skips the backup; an unanswered query still offers one
 		const st = await link.storageInfo().catch(() => null);
 		if (st && st.region !== "foreign" && !st.rangeForeign) {
@@ -3132,6 +3132,8 @@ async function backupAfterInstall(status, { onDone }) {
 			actions: (b) => S.forward([button(t("flash.nav.finish_no_backup"), onDone, { quiet: true }), b]) }));
 	} catch (e) {
 		await dropSerial();
+		// a radio that doesn't come back after the write: only the flash log hears of it (report.js ordinary)
+		if (!noDeviceChosen(e)) flashMark(S.lastStarted, "verify", { ok: false, reason: String(e?.message || e) });
 		status.replaceChildren(connectError(e), helpLink());
 		throw e;
 	}

@@ -370,6 +370,7 @@ channels of their own, so they run on any codeplug and never touch the user's zo
 | `fm` | `HIL FM`: FM simplex | `--fm-mhz` |
 | `fm_tone` | `HIL FM tone`: FM, receive only, a 233.6 Hz CTCSS receive tone | `--dmr-freq` |
 | `watch` | `HIL watch`: FM, receive only, 100 kHz below the DMR test frequency (the other channel for scan and dual watch) | `--dmr-freq` |
+| `dmr_bad_crc` | `HIL DMR bad CRC`: DMR, receive only, the DMR test channel with Accept invalid CRC | `--dmr-freq` |
 | `dmr_duplex` | `HIL DMR duplex`: DMR, receiving the repeater outbound, transmitting on the split | `--outbound-mhz`, `--split-tx-mhz` |
 
 A test whose channel can't be made (its option is missing) skips as `opt_in`. The code is in `hil_zone.py`; its

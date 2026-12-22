@@ -359,6 +359,9 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   terminator, named by its slot type, still ends the call (also `lc_valid` false). The
   call starts from the next LC the chip reports, a superframe later at most, as a late entry. Kept, that LC would
   hold back the chip's next report of it as a repeat, and the call would never show.
+- An embedded LC whose checksum fails is not reported, with byte 3 bit 5 set too: of a call joined late whose embedded
+  LCs all fail, only the terminator comes (measured). Accept invalid CRC has nothing to accept there, so such a call
+  plays only from its header.
 - After a data header with A set (response requested), the chip reports every data block as a confirmed one: it
   clears the 9 bits it takes for the serial number's CRC-9 (octet 0 bit 0 and octet 1) and keeps the rest. That
   harms nothing in a confirmed packet (the stack lets the CRC-32 decide), but in a defined short data packet with a

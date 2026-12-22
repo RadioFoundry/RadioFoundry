@@ -34,6 +34,11 @@
 #define DMR_FLCO_TA_BLOCK2		0x06
 #define DMR_FLCO_TA_BLOCK3		0x07
 #define DMR_FLCO_GPS			0x08	// GPS info
+// With FID 0x10
+#define DMR_FLCO_MFR_GROUP_VOICE	0x10
+#define DMR_FLCO_MFR_TA_HEADER		0x14
+#define DMR_FLCO_MFR_TA_BLOCK3		0x17
+#define DMR_FLCO_MFR_GROUP_PRIVACY	0x20
 
 // Service options (TS 102 361-2 7.2.1)
 #define DMR_SVC_EMERGENCY		0x80
@@ -68,6 +73,8 @@ void dmr_lc_pack(const dmr_lc_t *lc, uint8_t out[DMR_LC_BYTES]);
 void dmr_lc_unpack(const uint8_t in[DMR_LC_BYTES], dmr_lc_t *lc);
 // FLCO 0 (group) or 3 (private): an LC that names a voice call's addresses
 bool dmr_lc_is_voice(const uint8_t lc[DMR_LC_BYTES]);
+// Some trunking systems send a call's LCs with a manufacturer's numbers (dmr-voice.md 1): rewritten in the standard's
+void dmr_lc_to_standard(uint8_t lc[DMR_LC_BYTES]);
 
 // --- RS(12,9) over GF(256) (primitive polynomial 0x11D, generator roots alpha^1..alpha^3) ---
 
@@ -99,21 +106,42 @@ uint8_t dmr_emb_lc_checksum(const uint8_t lc[DMR_LC_BYTES]);
 void dmr_emb_lc_encode_bits(const uint8_t lc[DMR_LC_BYTES], uint8_t bits[16]);
 // The same as the four 32-bit fragments of bursts B, C, D, E
 void dmr_emb_lc_encode(const uint8_t lc[DMR_LC_BYTES], uint8_t frag[4][4]);
-// The 128 interleaved bits back to the LC: Hamming(16,11,4) single error per row corrected, column parity and checksum
-// checked. Returns false if the LC can't be trusted
+// Both with the checksum given (a sender whose checksum differs, for tests and the bench)
+void dmr_emb_lc_encode_bits_cs(const uint8_t lc[DMR_LC_BYTES], uint8_t cs, uint8_t bits[16]);
+void dmr_emb_lc_encode_cs(const uint8_t lc[DMR_LC_BYTES], uint8_t cs, uint8_t frag[4][4]);
+// The 128 interleaved bits back to the LC: Hamming(16,11,4) single error per row corrected, one row with two errors
+// rebuilt from the column parity, column parity and checksum checked. Returns false if the LC can't be trusted
 bool dmr_emb_lc_decode_bits(const uint8_t bits[16], uint8_t lc[DMR_LC_BYTES]);
+// The same, telling a checksum failure (the FEC held, lc written) from an LC that can't be read at all
+typedef enum { DMR_EMB_NONE, DMR_EMB_LC, DMR_EMB_LC_BAD_CS } dmr_emb_result_t;
+dmr_emb_result_t dmr_emb_lc_decode(const uint8_t bits[16], uint8_t lc[DMR_LC_BYTES]);
+// The same from B-D alone (bits[0..11]), for an E that can't be read: E holds only Hamming parity (columns 12-15), so
+// nothing is corrected; each row's first parity bit and the column parities of columns 0-11 must hold
+dmr_emb_result_t dmr_emb_lc_decode_bd(const uint8_t bits[12], uint8_t lc[DMR_LC_BYTES]);
 // The LCSS a voice burst carries when its superframe holds an embedded LC: A 0 (no EMB), B 1, C 3, D 3, E 2, F 0
 uint8_t dmr_emb_lcss(uint8_t voice_index);
 
 // Reassembly of received fragments in LCSS order (first, continuation x 2, last)
+#define DMR_EMB_KEEP	4	// superframes kept to decode a damaged one with
+#define DMR_EMB_NEAR	40	// a kept one is used at most this many of 128 bits from it
+#define DMR_EMB_FIT	24	// what they decode to is at most this many bits from it
 typedef struct {
 	uint8_t bits[16];
 	uint8_t next;		// fragments held, 0 = waiting for a first
+	uint8_t kept, at;
+	uint8_t past[DMR_EMB_KEEP][16];	// this reception's last superframes, as received
 } dmr_emb_rx_t;
 
+// The fragments held are dropped (a burst missed)
+void dmr_emb_rx_drop(dmr_emb_rx_t *rx);
+// The superframes kept are another call's: forgotten, the fragments held are not
+void dmr_emb_rx_forget(dmr_emb_rx_t *rx);
+// Both: another slot or channel
 void dmr_emb_rx_reset(dmr_emb_rx_t *rx);
 // One burst's 32 embedded bits with its EMB LCSS. True when an LC was completed and checked (written to lc)
 bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES]);
+// The same, with the LC of a failed checksum too (DMR_EMB_LC_BAD_CS)
+dmr_emb_result_t dmr_emb_rx_take(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES]);
 
 // --- Talker alias (TS 102 361-2 7.1.1.3, 7.1.1.4, 7.2.18) ---
 

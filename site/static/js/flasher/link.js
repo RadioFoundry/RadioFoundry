@@ -64,6 +64,18 @@ export function browserErrorKey(e) {
 	}
 }
 
+// No connection to a radio, for a reason on the user's side: no port, driver or permission, the wrong port, a radio that
+// is off or runs something else, a cable that fails or was pulled out, a browser without the API. Not the port this page
+// left open itself (InvalidStateError), which is a fault of the page
+const CONNECT_KEYS = new Set(["no_device", "disconnected", "usb_busy", "port_busy", "gesture", "not_allowed", "connection_lost", "usb_chip", "no_answer",
+	"not_rfoundry", "openfw", "rfoundry_nodebug", "no_serial", "no_usb", "normal_mode", "not_in_bootloader"].map((k) => `flash.err.${k}`).concat("flash.origbackup.unknown_device"));
+const CONNECT_CODES = new Set(["no_serial", "no_answer", "no_answer_cable", "not_rfoundry", "openfw"]);	// transport.js TransportError
+export function connectFailure(e) {
+	if (e instanceof CableError) return true;
+	if (e?.name === "TransportError") return CONNECT_CODES.has(e.code);
+	return CONNECT_KEYS.has(typeof e?.key === "string" ? e.key : browserErrorKey(e));
+}
+
 // Web Serial, or WebUSB standing in for it where Web Serial reaches no USB device (usbserial.js)
 export const serialSupported = () => typeof navigator !== "undefined" && ("serial" in navigator || usbSerialNeeded());
 

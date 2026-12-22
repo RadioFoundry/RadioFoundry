@@ -1466,6 +1466,7 @@ bool hrc_glue_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 	case 24:	// embedded LCs put together from the tap, voice indexes the EMB corrected; voice bursts with a CRC
 			// error, the last one's voice index and its place in the LC look
 		put_kv(&o, "emb", m->tr_emb_lcs);
+		put_kv(&o, " bd", m->tr_emb_bd);
 		put_kv(&o, " fix", m->tr_index_fix);
 		put_kv(&o, " cv", m->rx_crc_voice);
 		put_kv(&o, " i", m->crc_voice_idx);

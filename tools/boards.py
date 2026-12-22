@@ -154,6 +154,8 @@ HIL_LIMITS = {
     "beep_dropouts": "tone dropouts allowed in one run of tests/hil/test_speaker.py test_speaker_beeps",
     "fm_squelch_tail_ms": "the noise heard after an FM carrier ends, until the squelch closes (tests/hil/test_speaker.py "
                           "test_fm_rx_speaker)",
+    "dmr_bad_lc_joins": "calls joined late that open when every embedded LC fails its checksum: 1, or 0 on a DMR chip "
+                        "that gives no voice for them (tests/hil/test_dmr_rx.py test_dmr_rx_bad_embedded_lc)",
 }
 HIL_LIMIT = {"value": _req(float), "reason": _req(str)}
 RANGE = ("list", int)
