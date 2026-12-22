@@ -5,7 +5,7 @@
  *
  * Program flash (XIP at 0x03000000): the loader 0x03000000..0x0300C000 (never written), then the application region
  * up to 0x0310C000, where the stock firmware's data area starts; the stock calibration copy at 0x031FE000 is far above
- * it. The loader jumps to 0x0300C000. RadioFoundry's first 4 KB sector there is the first stage (docs/spec/hardware-db25d.md 7):
+ * it. The loader jumps to 0x0300C000. RadioFoundry's first 4 KB sector there is the BL2 (docs/spec/hardware-db25d.md 7):
  * it answers a stub load on the PC cable as the serial boot ROM does on UART0, then jumps here, to 0x0300D000
  * (__app_start: board.mk APP_BASE + BOOT_SIZE).
  *
@@ -29,7 +29,7 @@ SECTIONS
 {
 	.text :
 	{
-		KEEP(*(.entry))	/* crt0: the first stage jumps to the first byte */
+		KEEP(*(.entry))	/* crt0: the BL2 jumps to the first byte */
 		*(.text .text.*)
 		*(.flashfunc .flashfunc.*)
 		. = ALIGN(4);

@@ -111,6 +111,9 @@ typedef struct {
 	uint8_t lcf;
 	uint8_t mfid;
 	bool emergency;		// group calls
+#if CONFIG_P25_TRUNK
+	bool regroup_enc;	// protected MFID 90 group voice
+#endif
 	uint16_t tgid;		// group calls
 	uint32_t dst;		// unit to unit calls
 	uint32_t src;
@@ -191,6 +194,9 @@ typedef struct {
 	const p25_call_sink_t *sink;
 	void *ctx;
 	bool active;
+#if CONFIG_P25_TRUNK
+	bool control_only;	// pass units to the follower without opening a voice call
+#endif
 	p25_call_t call;
 	p25_call_stats_t stats;
 } p25_call_rx_t;

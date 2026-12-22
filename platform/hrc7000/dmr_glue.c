@@ -613,6 +613,9 @@ HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, vo
 		air_give();
 		return false;
 	}
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(p);
+	}
 	air_on = true;
 	unlock(NULL);
 	return true;
@@ -625,6 +628,9 @@ HRC_FLASHFUNC static void air_close(void)
 	}
 	lock(NULL);
 	hrc7000_air_close(AIR, active);
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(NULL);
+	}
 	air_cb = NULL;
 	air_give();
 }

@@ -95,6 +95,9 @@ bool radio_nxdn_in_force(radio_nxdn_settings_t *out);
 bool radio_nxdn_begin(const channel_t *ch, uint16_t number);
 void radio_nxdn_end(void);
 bool radio_nxdn_running(void);
+// Running and its modem ready (hal_nxdn_modem_t.ready): a transmission is taken. A modem that restarts its chip
+// for NXDN needs seconds after the begin
+bool radio_nxdn_ready(void);
 void radio_nxdn_retuned(void);
 // The settings changed: the engine takes them (not while transmitting). A new rate starts the engine over
 void radio_nxdn_apply(const channel_t *ch, uint16_t number);

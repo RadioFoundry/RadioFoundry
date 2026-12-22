@@ -183,7 +183,7 @@ static bool queue(hrc6000_dmr_t *e, bool tagged, uint32_t counter, int8_t ts, co
 
 	if (ok) {
 		// Every place of the ring holds a burst: one place was once left without storage, and the ISR read
-		// past q[k] there (every fourth TS2 burst went out as a zeroed PI header; gotchas 8.x)
+		// past q[k] there (every fourth TS2 burst went out as a zeroed PI header; gotchas 8.14)
 		uint8_t at = bs->head[k];
 
 		bs->q_at[k][at] = tagged;

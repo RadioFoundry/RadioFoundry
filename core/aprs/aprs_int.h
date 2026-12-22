@@ -35,6 +35,7 @@ typedef struct {
 	aprs_beacon_t bc;
 	uint32_t now;
 	bool dmr_due;		// a digital beacon to send (outside the lock)
+	uint32_t dmr_due_ms;	// ... since when: it waits for a DMR channel up to APRS_DMR_WAIT_MS
 	bool reload;
 	aprs_view_t v;
 #if CONFIG_APRS_AFSK
