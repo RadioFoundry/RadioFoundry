@@ -440,7 +440,8 @@ export class Stub {
 	// The ROM giving up ends the wait with a code: rom-deaf when its greeting was seen and answers were on their way
 	// (nothing the cable sends reaches the radio: no slower sending helps), rom-booted otherwise. rom-garbled: the
 	// ROM's two frames came in a shape that can only be them, but not as their bytes (the cable reads the line wrong).
-	// greeted (with repeat): the greeting came during a load (a rom-restarted error): the bytes after it are kept
+	// greeted (with repeat): the greeting came during a load (a rom-restarted error): the bytes after it are kept, and a
+	// ROM that gives up doesn't end the wait (never rom-deaf)
 	async waitForRom(timeout, { signal, repeat = 0, greeted = false } = {}) {
 		const until = Date.now() + timeout;
 		if (!greeted) this.s.clear();
@@ -491,6 +492,13 @@ export class Stub {
 				if (heard && gaveUp(b)) {
 					this.log(`after the boot ROM greeting: ${hexBytes(b.subarray(0, 16))}`);
 					this.s.take(b.length);
+					// it took an answer before it restarted, so the cable carries them: the next greeting may go better
+					if (greeted) {
+						heard = had = 0;
+						bursts = [];
+						seen = [];
+						continue;
+					}
 					throw new StubError("the radio's boot ROM greeted, but none of the answers sent ahead reached it and it started the firmware: "
 						+ "the radio does not receive what the cable sends", "rom-deaf");
 				}

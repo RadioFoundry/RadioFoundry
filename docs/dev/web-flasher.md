@@ -705,6 +705,8 @@ for a quiet line before block 0, is `rom-restarted`: the radio started again. A 
 power it draws through some cables, and then restarts at the first block. So the listening step, with its instruction
 to switch the radio on, stays on screen until the ROM acknowledges block 0. A restart before that answers the new
 greeting (`waitForRom({ greeted })` keeps the bytes after it) and loads again, with a line saying the radio restarted.
+A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
+listening.
 After `connectLimits.restartWait` (60 s) of restarts, the step ends with a message that the radio restarted at every
 load, with Try Again and the factory update mode. A restart after block 0 fails the load as before.
 
