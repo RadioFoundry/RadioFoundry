@@ -2039,7 +2039,7 @@ static void tr_emb(hrc6000_dmr_t *e)
 		dmr_emb_rx_reset(&e->tr_emb);	// A's sync, or a field that can't be trusted: no fragment
 		return;
 	}
-	if (dmr_emb_rx_push(&e->tr_emb, &f[1], lcss, e->tr_emb_lc)) {
+	if (dmr_emb_rx_push(&e->tr_emb, e->tr_index, e->tick * 30u, &f[1], lcss, e->tr_emb_lc)) {
 		e->tr_emb_ok = true;
 		e->tr_emb_tick = e->tick;
 		e->st.tr_emb_lcs++;

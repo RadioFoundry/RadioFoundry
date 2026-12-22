@@ -39,6 +39,8 @@ Transmitting keeps the channel's color code even while listening on any color co
 
 Unless digital monitor is on, a repeater channel hears only its own timeslot. A call the radio joins partway
 through shows that call's caller and talkgroup, never those of a call on the other timeslot or of an earlier call.
+If it misses the end of one transmission and the start of the next, the radio may briefly mute while it identifies
+the new caller.
 
 ## Who you talk to
 
@@ -259,6 +261,9 @@ and plays the error tone. Release **PTT** before trying again.
 On a repeater channel set to **Polite to own color code**, a data transfer on your color code and timeslot can
 hold off **PTT** even when you hear no audio. Once the slot is quiet, it becomes available again.
 
+On a radio that can detect a repeater dropping mid-transmission, the radio sends a clean end to the transmission
+before trying to wake the repeater again. It makes one recovery attempt per press while you hold **PTT**.
+
 ## The talk permit tone
 
 The talk permit tone tells you the radio has the channel and you can talk. Turn it off for every channel in
@@ -277,6 +282,11 @@ beep just before it transmits instead ([the radio's notes](23-radios.md)):
 The wait for the beep is under half a second. Releasing **PTT** during it cancels the call.
 
 The beep at the end of a call you hear is the call end tone. The channel's **Talk permit beeps** field turns it off too.
+
+The transmit timeout starts when you press **PTT**, so a wait for the channel or the talk permit tone counts toward
+it. At the limit, the radio finishes the current group of DMR voice bursts and sends the end of call. No new group
+of voice bursts starts, even if an end tone is still playing after you let go. To talk again after a timeout, release
+**PTT** and press it again.
 
 ## Digital monitor
 
@@ -393,8 +403,8 @@ and one of these asks for it:
 | The codeplug: a channel's talker alias setting for its timeslot set to APRS or Both | calls on that channel |
 
 The codeplug setting is the one to use when radios are programmed from a computer: nothing has to be set on the radio. This works on a radio without APRS, and on a radio
-without a GPS when you set a fixed position. Every other superframe carries it, taking turns with your
-talker alias.
+without a GPS when you set a fixed position. Your position and talker alias take turns in every other superframe,
+even on long calls. The intervening superframes carry the call's IDs so other radios can join late.
 
 ## Talker alias
 
