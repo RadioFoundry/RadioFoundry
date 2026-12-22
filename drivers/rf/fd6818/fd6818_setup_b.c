@@ -41,11 +41,15 @@ static const fd6818_regval_t dmr_table[] = {
 	{ 0x47, 0x0140 }, { 0x48, 0xB2F5 }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 };
 
+// 0x7E in DMR on the two variants below: the TX DC filter at 120 Hz (bits 5:3 = 100), as on the default set-up, where
+// 15 Hz (B03F) flipped bits in every burst's first voice frame (hardware-dm32.md 8.2). Not measured on set-up B
+#define DMR_7E		0xB027u
+
 // The second variant's DMR words (hardware-dm32.md 8.10): on an RF section where the table above gave the modem no DMR
 // signal (no sync ticks), 0x47 = 6943 and 0x48 = B2FD sync.
 // 0x48 b3:0 (AF level into the modem) at 0xF, its top: 0xD gave no sync from a hotspot's MS bursts (8.10)
 static const fd6818_regval_t dmr_table_6943[] = {
-	{ 0x47, 0x6943 }, { 0x48, 0xB2FF }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
+	{ 0x47, 0x6943 }, { 0x48, 0xB2FF }, { 0x7E, DMR_7E }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 };
 
 // 0x48 = B2F8: a lower DMR level into the HR_C7000, for a board where B2FD (the table above) overdrives its AF input. On
@@ -57,7 +61,7 @@ static const fd6818_regval_t dmr_table_6943[] = {
 // time (within about 500 Hz of the receiver's center) and a continuous carrier as well as with the AFC on (its
 // hardware page has the counts)
 static const fd6818_regval_t dmr_table_b2f8[] = {
-	{ 0x47, 0x6943 }, { 0x48, 0xB2F8 }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
+	{ 0x47, 0x6943 }, { 0x48, 0xB2F8 }, { 0x7E, DMR_7E }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 	{ 0x73, AFC_OFF },
 };
 
@@ -93,10 +97,13 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 // a lower AF level into the modem, full receive gain, the squelch's noise thresholds up and the AFC off
 // (hardware-dm32.md 8.10)
 #define BW_WIDE		0x3028u
+// The TX DC filter back at 15 Hz: P25 and NXDN are continuous, and their transmit path was measured with it
+#define AIR_7E		0xB03Fu
 static const fd6818_regval_t air_6943[] = {
 	{ FD6818_REG_VOLUME, 0xB2F2 }, { FD6818_REG_GAIN, 0x03FF }, { FD6818_REG_SQ_NOISE, 0x3630 },
-	{ FD6818_REG_AFC, AFC_OFF },
+	{ FD6818_REG_AFC, AFC_OFF }, { 0x7E, AIR_7E },
 };
+static const fd6818_regval_t air_b2f8[] = { { 0x7E, AIR_7E } };
 _Static_assert(sizeof(air_6943) / sizeof(air_6943[0]) <= FD6818_AIR_WORDS, "more air words than fd6818_t saves");
 
 #define SETUP_B(fm_tbl, dmr_tbl) \
@@ -119,5 +126,6 @@ const fd6818_variant_t fd6818_variant_b_dmr6943 = {
 	SETUP_B(fm_table, dmr_table_6943), .bw_c4fm = BW_WIDE, .bw_air = BW_WIDE, .air = air_6943, .air_n = TBL_N(air_6943)
 };
 const fd6818_variant_t fd6818_variant_b_dmr_b2f8 = {
-	SETUP_B(fm_gated, dmr_table_b2f8), .am = am_b2f8, .am_n = TBL_N(am_b2f8), .bw_c4fm = BW_WIDE
+	SETUP_B(fm_gated, dmr_table_b2f8), .am = am_b2f8, .am_n = TBL_N(am_b2f8), .bw_c4fm = BW_WIDE,
+	.air = air_b2f8, .air_n = TBL_N(air_b2f8)
 };

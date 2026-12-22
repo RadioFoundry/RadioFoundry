@@ -704,7 +704,7 @@ like an AGC/gain table).
 30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140. 48 bits 3:0 (the AF level into the
 modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
 
-**TX DC filter in DMR (set-up A).** 0x7E bits 5:3 set the high-pass on the modem's 4FSK into the FD6818: 111 = 15 Hz,
+**TX DC filter in DMR.** 0x7E bits 5:3 set the high-pass on the modem's 4FSK into the FD6818: 111 = 15 Hz,
 110 = 30, 101 = 60, 100 = 120, 011 = 240, 010 = 480 Hz, 000 = bypassed. At 15 Hz (7E=B03F) each burst's key-up step
 was still settling 4-7 ms into the burst: the hotspot downlink, heard by the SDR bench, had bit errors in the first voice
 frame of most bursts (bits 43 and 66-71), 80-85 of 105 frames bit-exact. Hotspot downlink by cutoff, frames bit-exact
@@ -715,7 +715,8 @@ of 105:
 | Runs | 85, 83; 80 with bit 7 set | 104, 105 | 104, 103 | 105, 105, 105 | 103, 105 | 104, 105 | 6 |
 
 Errors left between 30 and 480 Hz were single bits, mostly in a burst's first symbol. 120 Hz is the only cutoff with no
-bit error in any run. Bypassed, the modem's DC reached the modulator.
+bit error in any run. Bypassed, the modem's DC reached the modulator. These are set-up A's. Set-up B (8.10) takes the same
+7E=B027 in DMR, not measured there.
 
 **AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
 73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
@@ -1182,7 +1183,7 @@ and 0x0C read back by hand, and air band AM.
 | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
 | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |
 | DMR 0x47 / 0x48 | 0x0140 / 0xBBB8, with the modem's AF receive gain (RF_MODE bits 23:16) at 0x4C. With 8.2's 0xBBBF and the modem's default 0x26, a strong carrier put PHASE_OUT on its rails and DMR lost sync about 1 kHz off frequency, and at -40 dBm a carrier 2.5 kHz low was lost. These decoded every call from -2500 to +2500 Hz (the bench's limit) at -40 dBm, at 0.0-1.1 corrected bits per frame. On frequency they corrected about 0.05 bits per frame, against up to 0.3 before. In seven interleaved rounds each, these decoded 771 bursts in total and the earlier levels 781; the count varied more than that from one round to the next. The bench unit's reference sits about 250 Hz high, so its low edge has less margin | 0x6943 / 0xB2FF; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) on a repeater, but gave no sync at all from an MMDVM hotspot's MS bursts at -101 dBm; 0x48 bits 3:0 (the AF level into the modem) at 0xF took its calls (user, 3) |
-| DAC C in DMR (the modem's AF ADC bias) | 0x0728 (1832), below; 0x06E2 at start-up and in FM | 0x06E2 (not measured) |
+| DAC C in DMR (the modem's AF ADC bias) | 0x0728 (1832), below; 0x06E2 at start-up and in FM | 0x06E2 (not measured); `make BOARD=dm32 DM32_RF_B_DMR_DAC_C=0x728` tries the classic level |
 | 0x50 around TX | 0x3B18 after each switch to TX (FM, and each DMR burst), 0xBB18 when the transmission ends (b15 = TX audio mute, b9:0 the limit) | same |
 | 0x40 on FM transmit | 0x3400 \| the calibration byte | 0x3480 + the calibration byte |
 | 0x24 (tone decoder input selects) | 0 on FM transmit, the value before it back at the next switch to RX | same |
@@ -1227,10 +1228,12 @@ ones (`fd6818_set_air`), and the DMR ones return when it closes:
 | 0x13 (receive gain) | 0x03DF | 0x03FF |
 | 0x4F (squelch noise thresholds) | 0x2A28 | 0x3630 |
 | 0x73 (AFC) | 0x6681, on | 0x6691, off |
+| 0x7E (TX DC filter, 8.2) | 0xB027, 120 Hz | 0xB03F, 15 Hz |
 
 They were found on radios with the newer section (user). Scanning P25 for half an hour beside a radio with the classic
 section, one with these words decoded 38 calls to its 42 and 7074 voice frames to its 7209. Not checked on a
-RadioFoundry test radio. A transmission keeps 0x43 = 0x3048, and the session's word returns with receive.
+RadioFoundry test radio. The 0x7E word is for transmit: P25 and NXDN are continuous, and the transmit path of 8.11 was
+measured with it. A transmission keeps 0x43 = 0x3048, and the session's word returns with receive.
 
 **Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
 and NXDN receive from, isn't measured. RadioFoundry takes it as flat: the inverse it applies on set-up A was measured

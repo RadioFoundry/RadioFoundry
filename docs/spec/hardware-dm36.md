@@ -57,11 +57,15 @@ On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 
 
 ### 8.5 P25 Phase 1 receive filter
 
-On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028. At a −2 kHz offset on one UHF handset, the
-narrower 0x3048 setting split a single transmission into multiple calls (`fd6818_variant_b_dmr_b2f8`, `bw_c4fm`). Opening the session selects the filter
-after the initial tune. Retunes keep it, and closing the session restores the digital receive bandwidth. FM uses
-the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8), tracking (0x7E =
-0xB03F) and transmit settings stay the same.
+On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028 (`fd6818_variant_b_dmr_b2f8`, `bw_c4fm`). At a
+−2 kHz offset on one UHF handset, the narrower 0x3048 setting split a single transmission into multiple calls. Opening
+the session selects the filter after the initial tune. Retunes keep it, and closing the session restores the digital
+receive bandwidth. FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8)
+stays the same.
+
+DMR sets the TX DC filter to 120 Hz (0x7E = 0xB027), as on the DM-32UV ([hardware-dm32.md](hardware-dm32.md) 8.2), not
+measured on a DM-36. A P25 or NXDN session sets it to 15 Hz (0xB03F), with which 10.2 was measured. The AF bias in DMR
+(DAC C) is the start-up level; `make BOARD=dm36 DM32_RF_B_DMR_DAC_C=0x728` tries the DM-32UV's.
 
 ## 9. Audio and power
 

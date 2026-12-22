@@ -16,9 +16,15 @@
 #define BOARD_DMR_DAC_C		0x0728u
 #endif
 
+// DMR on set-up B: not measured, so the start-up level. A bench knob sets another (config.mk)
+#ifndef DM32_RF_B_DMR_DAC_C
+#define DM32_RF_B_DMR_DAC_C	DM32_DAC_C_INIT
+#endif
+_Static_assert(DM32_RF_B_DMR_DAC_C >= 0 && DM32_RF_B_DMR_DAC_C <= 0xFFF, "DM32_RF_B_DMR_DAC_C is DAC C's 12 bits");
+
 static inline uint16_t dm32_dac_c(bool dmr, bool rf_b)
 {
-	return dmr && !rf_b ? (uint16_t)BOARD_DMR_DAC_C : (uint16_t)DM32_DAC_C_INIT;
+	return !dmr ? (uint16_t)DM32_DAC_C_INIT : rf_b ? (uint16_t)DM32_RF_B_DMR_DAC_C : (uint16_t)BOARD_DMR_DAC_C;
 }
 
 #endif

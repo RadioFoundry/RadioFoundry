@@ -96,7 +96,7 @@ typedef struct {
 
 // What the modem receives in DMR mode: DMR, or a P25 or NXDN session on the same set-up
 typedef enum { FD6818_AIR_OFF, FD6818_AIR_C4FM, FD6818_AIR_OTHER } fd6818_air_t;
-#define FD6818_AIR_WORDS	4u
+#define FD6818_AIR_WORDS	5u
 
 typedef struct {
 	rfbus_t *bus;
