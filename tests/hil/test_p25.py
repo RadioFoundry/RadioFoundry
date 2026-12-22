@@ -116,7 +116,7 @@ import zlib
 
 import pytest
 
-from rfoundry_hil import as_int, scan_until_held, skip, speech_file
+from rfoundry_hil import DebugLinkError, as_int, scan_until_held, skip, speech_file
 from hil_config import rig
 
 # Receive work over the signal it covered, P25 running with nothing on the channel. The soft demodulator runs on
@@ -1280,7 +1280,7 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
         for f in freqs:
             sdr_bench._tx_check(f / 1e6)
         radio.link.watchdog_clear_gap()
-        up, seen = as_int(radio.view(["link"])["uptime_ms"]), []
+        up, seen, lost = as_int(radio.view(["link"])["uptime_ms"]), [], None
         with sdr_bench.lease():
             for f in freqs:
                 sdr_bench._api_claim(f / 1e6)
@@ -1291,7 +1291,11 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
             t0 = time.monotonic()
             try:
                 while time.monotonic() < t0 + seconds - 2.0:
-                    x = radio.view(sections)
+                    try:
+                        x = radio.view(sections)
+                    except (DebugLinkError, OSError) as e:      # a restart takes the USB port away
+                        lost = e
+                        break
                     assert as_int(x["uptime_ms"]) >= up, "the radio restarted during the call"
                     up = as_int(x["uptime_ms"])
                     if x.get("p25t.state") == P25T_VOICE:
@@ -1299,6 +1303,9 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
                     time.sleep(0.25)
             finally:
                 tx.wait(seconds + 20)
+        if lost:
+            radio.reconnect(what="the link lost during the call")      # the codeplug edit is taken back over it
+            pytest.fail(f"the radio restarted, or its link was lost, during the call ({lost})")
     assert len(seen) > P2_LOAD_S, f"the call was not followed ({len(seen)} readings on its channel)"
     gap = max(as_int(x["watchdog.max_gap_ms"]) for x in seen)
     work, span = as_int(seen[-1].get("airp.rx_work_us")), as_int(seen[-1].get("airp.rx_span_us"))
