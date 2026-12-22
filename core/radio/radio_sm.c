@@ -982,6 +982,7 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 // Receive on what view.ch says now
 static void dmr_begin(radio_sm_t *sm);
 static void dmr_end(radio_sm_t *sm);
+static void dmr_end_keep(radio_sm_t *sm, bool keep);
 #if CONFIG_AIR
 // Not inlined: tune's frame is on the radio task's deepest path
 static void air_stop(radio_sm_t *sm) __attribute__((noinline));
@@ -2473,8 +2474,9 @@ static void dmr_reconfigure_sfr(radio_sm_t *sm)
 	dmr_reconfigure(sm);
 }
 
-// Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream
-static void dmr_end(radio_sm_t *sm)
+// Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream. A pause that comes
+// back to the same channel (an FM APRS beacon, a roam probe) keeps the channel's talk target and hear all latch (#2112)
+static void dmr_end_keep(radio_sm_t *sm, bool keep)
 {
 #if CONFIG_AIR
 	air_stop(sm);
@@ -2494,18 +2496,25 @@ static void dmr_end(radio_sm_t *sm)
 	sm->view.dmr.sfr_role = SFR_ROLE_OFF;	// no role in force outside DMR (the VFO keeps its stored one in FM)
 	sm->view.dmr.sfr_inbound = 0;
 #endif
-	sm->manual = false;		// a chosen talk target ends with the channel
-	sm->view.dmr.target_manual = false;
-	sm->one_shot = false;
-	sm->view.dmr.one_shot = false;
-	sm->hear_all_latch = false;	// and so does the hear all latch
-	sm->view.dmr.hear_all_latch = false;
-	sm->view.dmr.hear_all = sm->view.monitor;
+	if (!keep) {
+		sm->manual = false;		// a chosen talk target ends with the channel
+		sm->view.dmr.target_manual = false;
+		sm->one_shot = false;
+		sm->view.dmr.one_shot = false;
+		sm->hear_all_latch = false;	// and so does the hear all latch
+		sm->view.dmr.hear_all_latch = false;
+		sm->view.dmr.hear_all = sm->view.monitor;
+	}
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
 	sm->view.dmr.state = RDMR_IDLE;
 	sm->view.dmr.reply_active = false;
 	sm->view.dmr.alias[0] = '\0';
+}
+
+static void dmr_end(radio_sm_t *sm)
+{
+	dmr_end_keep(sm, false);
 }
 
 static uint8_t dmr_deny_reason(uint8_t err)
@@ -4874,8 +4883,10 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 static void dmr_begin(radio_sm_t *sm) { (void)sm; }
 #if CONFIG_AIR
 static void dmr_end(radio_sm_t *sm) { air_stop(sm); }
+static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)keep; air_stop(sm); }
 #else
 static void dmr_end(radio_sm_t *sm) { (void)sm; }
+static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)sm; (void)keep; }
 #endif
 #endif
 
@@ -6237,7 +6248,7 @@ static void roam_cancel(radio_sm_t *sm, uint32_t now_ms)
 	roam_abort(&sm->roam, now_ms);
 	bool restart = sm->roam_probing || dmr_call_data_busy() || sm->dmr_keyed;
 	if (restart) {
-		dmr_end(sm);		// our probe is on the air: stop it with the stack (tune() starts it again)
+		dmr_end_keep(sm, true);	// our probe is on the air: stop it with the stack (tune() starts it again)
 		sm->roam_probing = false;
 	}
 	if (!roam_tune(sm, sm->roam.cur, restart, now_ms)) {
@@ -6497,7 +6508,7 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	if (sm->board_mode == RADIO_MODE_DMR) {
-		dmr_end(sm);		// the call stack lets go of the modem before the chip leaves DMR
+		dmr_end_keep(sm, true);	// the call stack lets go of the modem before the chip leaves DMR
 	}
 	if (sm->board_mode != RADIO_MODE_FM) {
 		sm->board_mode = RADIO_MODE_FM;

@@ -4359,6 +4359,68 @@ static void test_aprs_dmr_beacon(void)
 }
 #endif
 
+#if CONFIG_APRS_AFSK && CONFIG_DMR
+// An AFSK transmitter that sends at once, for the beacon below
+static uint32_t afsk_end;
+static bool fa_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
+{
+	(void)t; (void)baud; (void)mark; (void)space; (void)level;
+	afsk_end = now + (uint32_t)n * 1000u / 1200u;
+	return true;
+}
+static bool fa_busy(void) { return (int32_t)(now - afsk_end) < 0; }
+static void fa_stop(void) { afsk_end = now; }
+static const hal_afsk_t fake_afsk = { .tx_start = fa_start, .tx_busy = fa_busy, .tx_stop = fa_stop };
+
+// An FM APRS beacon sent from a DMR channel stops the DMR stack for its transmission. Back on the channel, digital
+// monitor and a chosen talk target are as they were: they end with the channel, not with a beacon (#2112)
+static void test_aprs_rf_beacon_keeps_dmr_latches(void)
+{
+	aprs_view_t v0, v1;
+	aprs_cfg_t c;
+	radio_dmr_view_t *d = &sm.view.dmr;
+
+	boot();
+	dmr_start(true);
+	board.afsk = &fake_afsk;
+	aprs_set_test_call("q1tst");
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
+	aprs_get_cfg(&c);
+	c.via = APRS_VIA_RF;
+	c.tx_on = false;
+	aprs_set_cfg(&c, now);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	run(50);
+	CHECK(d->hear_all_latch && d->hear_all && sim.cc_filter == -1);
+	run(APRS_MANUAL_FLOOR_S * 1000u);	// the beacon test before sent one by hand
+	aprs_get_view(&v0);
+	if (v0.block != APRS_OK)
+		printf("# aprs block %d\n", (int)v0.block);
+	CHECK(aprs_send_now());
+	bool fm = false;
+	for (int i = 0; i < 1000 && !(fm && sm.board_mode == RADIO_MODE_DMR && sm.view.state == RS_IDLE); i++) {
+		run(10);
+		fm = fm || sm.board_mode == RADIO_MODE_FM;
+	}
+	aprs_get_view(&v1);
+	CHECK(fm && v1.rf_sent == v0.rf_sent + 1);
+	CHECK(sm.board_mode == RADIO_MODE_DMR && sm.view.ch.mode == RADIO_MODE_DMR);
+	CHECK(d->hear_all_latch && d->hear_all && sim.cc_filter == -1);
+	// A channel change still ends the latch
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(!d->hear_all_latch && !d->hear_all && sim.cc_filter == 2);
+	aprs_set_test_call("");
+	board.afsk = NULL;
+	position_cfg_t pc;
+	position_get_cfg(&pc);
+	pc.fix_lat = pc.fix_lon = 0;
+	position_set_cfg(&pc, now);
+}
+#endif
+
 #if CONFIG_APRS_RX
 // One NMEA sentence from src to dst (a private call) on UDP 10110 (SAP 3), as the data service hears it
 static void hear_dmr_nmea(uint32_t src, uint32_t dst, const char *sentence, size_t length)
@@ -15339,6 +15401,9 @@ int main(void)
 	test_dmr_emergency();
 #if CONFIG_APRS && CONFIG_DMR
 	test_aprs_dmr_beacon();
+#endif
+#if CONFIG_APRS_AFSK && CONFIG_DMR
+	test_aprs_rf_beacon_keeps_dmr_latches();
 #endif
 #if CONFIG_APRS_RX
 	test_dmr_aprs_position();
