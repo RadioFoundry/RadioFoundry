@@ -122,11 +122,11 @@ WORDS = {"set.bcl": {"off": 0, "carrier": 1, "wrong_tone": 2}, "set.scan_resume"
 
 
 def features(radio):
-    return radio.link.view(["features"])
+    return radio.link.view(["features", "radio_set"])
 
 
 def wait_features(radio, pred, timeout=3.0, what="features"):
-    return radio.wait_for(pred, timeout, sections=("features",), what=what)
+    return radio.wait_for(pred, timeout, sections=("features", "radio_set"), what=what)
 
 
 def wait_ui_dual(radio):
@@ -1115,7 +1115,7 @@ def test_scan_every_mode(radio, sdr_bench, pytestconfig):
         if mode == "ysf":
             # To the channel's receive DG-ID, repeated for a zone round or more inside the board's key-up
             from test_ysf import BAUD, DEV_HZ, RX_VOICE_FRAMES, SCAN_KEY_S, STORED_RX_DGID, bench_call
-            data, n = bench_call(tmp, "N0CALL", "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
+            data, n = bench_call(tmp, pytestconfig, "N0CALL", "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
             key_s = min(SCAN_KEY_S, sdr_bench.max_key_s(SCAN_KEY_S + 2) - 2)
             reps = max(1, int(key_s * BAUD / n))
             return sdr_bench.tx_start("fsk4", freq, None, max_s=reps * n / BAUD + 1, symbols=n, hex=data,
