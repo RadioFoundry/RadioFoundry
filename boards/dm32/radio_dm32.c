@@ -582,7 +582,6 @@ static void set_mode(radio_mode_t m)
 		fd6818_set_mode(&fd, FD6818_MODE_DMR);	// the FM channel's receive tone off (0x51 would key it on the 4FSK)
 		css_words(false);
 		hrc_dac_b_power(true);	// FM receive powers DAC B down; DMR needs it (hardware-dm32.md 3.8)
-		DAC_DATA_C = dm32_dac_c(true, rf_b);
 		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)), MIC_GAIN_DB);
 		if (!rf_b) {	// set-up B keeps the board's own DMR table and the default gain
 			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
@@ -594,7 +593,7 @@ static void set_mode(radio_mode_t m)
 		hrc_dmr_leave();
 		pa_off();
 		fd6818_set_mode(&fd, FD6818_MODE_FM);
-		DAC_DATA_C = dm32_dac_c(false, rf_b);
+		DAC_DATA_C = dm32_dac_c(false, rf_b, false);
 		hrc7000_fm_idle(&modem);
 		hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_INIT);	// FM as at start-up
 		mode = RADIO_MODE_FM;
@@ -624,6 +623,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 	if (back) {
 		// receiving already
 	} else if (mode == RADIO_MODE_DMR) {
+		DAC_DATA_C = dm32_dac_c(true, rf_b, hz >= UHF_FROM_HZ);
 		fd6818_set_freq(&fd, synth_hz(hz));
 		fd6818_set_bandwidth(&fd, digital_rx_bw());
 		fd6818_set_state(&fd, FD6818_STATE_RX);

@@ -1182,7 +1182,7 @@ and 0x0C read back by hand, and air band AM.
 | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
 | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |
 | DMR 0x47 / 0x48 | 0x0140 / 0xBBB8, with the modem's AF receive gain (RF_MODE bits 23:16) at 0x4C. With 8.2's 0xBBBF and the modem's default 0x26, a strong carrier put PHASE_OUT on its rails and DMR lost sync about 1 kHz off frequency, and at -40 dBm a carrier 2.5 kHz low was lost. These decoded every call from -2500 to +2500 Hz (the bench's limit) at -40 dBm, at 0.0-1.1 corrected bits per frame. On frequency they corrected about 0.05 bits per frame, against up to 0.3 before. In seven interleaved rounds each, these decoded 771 bursts in total and the earlier levels 781; the count varied more than that from one round to the next. The bench unit's reference sits about 250 Hz high, so its low edge has less margin | 0x6943 / 0xB2FF; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) on a repeater, but gave no sync at all from an MMDVM hotspot's MS bursts at -101 dBm; 0x48 bits 3:0 (the AF level into the modem) at 0xF took its calls (user, 3) |
-| DAC C in DMR (the modem's AF ADC bias) | 0x0728 (1832), below; 0x06E2 at start-up and in FM | 0x06E2 (not measured) |
+| DAC C in DMR (the modem's AF ADC bias) | UHF 0x0728 (1832), below; 0x06E2 on VHF, at start-up and in FM | 0x06E2 (not measured) |
 | 0x50 around TX | 0x3B18 after each switch to TX (FM, and each DMR burst), 0xBB18 when the transmission ends (b15 = TX audio mute, b9:0 the limit) | same |
 | 0x40 on FM transmit | 0x3400 \| the calibration byte | 0x3480 + the calibration byte |
 | 0x24 (tone decoder input selects) | 0 on FM transmit, the value before it back at the next switch to RX | same |
@@ -1206,6 +1206,10 @@ order. A continuous carrier (a BS outbound) decoded clean. The pull on the last 
 |---|---|---|---|---|---|---|---|---|
 | Pull, UHF | -7.7 | -5.0 | -0.9 | 0.1 | 3.4 | 6.7 | 10.4 | 13.6 |
 
+- UHF takes 0x0728, VHF keeps 0x06E2. On VHF, 0x0728 moves the best carrier offset from about 0 to about -1 kHz, and a
+  continuous carrier loses more frames on a weak signal: at -70 dBm from the SDR bench, over offsets of ±2 kHz,
+  4767 of 5400 frames with 5.7% of them bad, against 5133 with 4.8% at 0x06E2. At -57 dBm the mean over the offsets is the
+  same. VHF bursts followed by no carrier still have the pull. A level between the two is not measured.
 - 0x0728 at one VHF and two UHF frequencies: +0.4, +0.7 and +0.1, against -7.5, -9.0 and -7.7 at 0x06E2.
 - Carrier offset at 0x0728: ±1 kHz pulls ±8 early in a call and ±5.5 once the AFC follows, ±2 kHz about ±9.5.
 - Hotspot uplink, three calls each: 0x06E2 at most 66 of 104, 0x0740 89-94 (the last 9 bits clean); 0x0680 and 0x06A0
