@@ -910,7 +910,7 @@ static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr
 			if (group) {
 				sb_str(&b, " TG ");
 				sb_u32(&b, dst, 1);
-			} else {
+			} else if (!air) {	// a P25 or NXDN unit call can be to another radio: the caller alone
 				sb_str(&b, TR(DUAL_VALUE_TO_YOU, " to you"));
 			}
 			sb_str(&b, TEXT_ALT_NEXT);

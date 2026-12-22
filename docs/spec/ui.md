@@ -108,6 +108,9 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   "Private to Joe Smith" while receiving. The TX screen's target line follows the short form rule above, and its
   detail line ends in "Private" or "Group". The word is the cue, not a color: the privacy (encryption) marker is
   "Priv" in blue, and a private call is not encrypted.
+- A P25 or NXDN caller is named by the private contact with their ID, on Home ("Joe Smith → TG 7") and in dual watch
+  ("Joe Smith TG 7"), else shown as the ID. The DMR ID database is not asked: P25 and NXDN IDs are assigned separately.
+  A unit call's dual watch pane shows the caller alone, because the call can be to another radio.
 - NXDN Home shows an ENC marker with the caller and destination when a scrambled call plays. It shows "Encrypted: not played" when
   the radio receives an encrypted call and holds its audio.
 - YSF Home names the call and its caller: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (room data), at the right the distance and

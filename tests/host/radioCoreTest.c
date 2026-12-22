@@ -8225,7 +8225,6 @@ static void test_p25_rx(void)
 	CHECK(v->nac == P25_NAC_DEFAULT && v->src == 1001 && v->dst == 77);
 	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
 	CHECK(contact_finds == finds0 + 1 && iddb_lookups == iddb0);
-	memset(&added_contact, 0, sizeof(added_contact));
 	CHECK(hw.led[LED_GREEN] && !hw.audio && radio_view_wakes(&sm.view));	// voice is PCM, not the FM speaker path
 	CHECK(aud.started);			// the voice stream plays it
 	p25_view_text(buf, sizeof buf);
@@ -8256,6 +8255,8 @@ static void test_p25_rx(void)
 	far_tx = true;
 	run(600);
 	CHECK(sm.view.state == RS_RX && v->nac == 0x123 && v->src == 1002);
+	// The next caller isn't a contact: the name before it is gone, and the miss costs one search for the call
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0' && contact_finds == finds0 + 2 && iddb_lookups == iddb0);
 	p25_engine_tx_stop(&far_eng);
 	run(600);
 	CHECK(sm.view.state == RS_IDLE);
@@ -8295,6 +8296,22 @@ static void test_p25_rx(void)
 	CHECK(v->dst == 4242 && sm.view.state == RS_IDLE);
 	radio_p25_stats(&st);
 	CHECK(st.rx_calls == 6);
+
+	// Off to a DMR channel during a contact's call and back: named again, and no name left on the DMR channel
+	far_begin(P25_NAC_DEFAULT, 1001, false, 5);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(v->src == 1001 && strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.dmr.call.src_name[0] == '\0');
+	req(RREQ_ZONE_POS, 2);
+	run(1000);
+	CHECK(sm.view.state == RS_RX && v->src == 1001 && strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	memset(&added_contact, 0, sizeof(added_contact));
 
 	// The counter reset clears the engine's and the voice path's counters
 	debuglink_p25_reset();

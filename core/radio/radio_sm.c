@@ -7328,6 +7328,8 @@ static void air_stop(radio_sm_t *sm)
 		board.radio->tx_off();
 	}
 	sm->air_tx = false;
+	sm->air_name_id = 0;		// the caller's name ends with the mode: DMR uses its slot next
+	RADIO_AIR_SRC_NAME(&sm->view)[0] = '\0';
 #if CONFIG_P25_TRUNK
 	sm->p25_req = sm->p25_talk = false;
 #endif

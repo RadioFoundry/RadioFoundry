@@ -577,6 +577,8 @@ static const flow_t flows[] = {
 	{ "11 dual watch modes: a P25 caller in the contacts by name (#1141)",
 	  "p25 chkind:3,p25 up down quick 7 tune:a airname:Pat_P25", "p25rx:3101234,7",
 	  "dual=1 shows=Pat_P25_TG_7 hides=P25_call", 0, false },
+	{ "11 dual watch modes: a P25 unit call may be to another radio", "p25 chkind:3,p25 up down quick 7 tune:a",
+	  "p25rx:3101234,3105555,u", "dual=1 shows=3101234 hides=to_you hides=P25_call", 0, false },
 #endif
 #if CONFIG_NXDN
 	{ "11 dual watch modes: NXDN VFO", "dlvfo:438800000 dlmode:nxdn quick 7", "",
