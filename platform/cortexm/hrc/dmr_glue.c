@@ -938,6 +938,8 @@ static uint8_t bs_space(int8_t ts)
 	return hrc6000_bs_space(&eng, ts);
 }
 
+static bool bs_pending(void) { return hrc6000_bs_pending(&eng); }
+
 static void bs_stop(void)
 {
 	if (hrc6000_bs_active(&eng)) {
@@ -950,7 +952,8 @@ static bool bs_keyed(void)
 	return hrc6000_bs_keyed(&eng);
 }
 #define SPLIT_OPS	.now_us = split_now_us, .slot_clock = slot_clock, .bs_start = bs_start, .bs_key = bs_key, \
-			.bs_queue = bs_queue, .bs_space = bs_space, .bs_stop = bs_stop, .bs_keyed = bs_keyed, \
+			.bs_queue = bs_queue, .bs_space = bs_space, .bs_pending = bs_pending, .bs_stop = bs_stop, \
+			.bs_keyed = bs_keyed, \
 			.bs_cach = HRC6000_BS_CACH_METHOD, .bs_queue_at = bs_queue_at, .bs_restart = bs_restart, \
 			.bs_air_delay_us = HRC6000_BS_AIR_DELAY_US,
 #else
@@ -1463,6 +1466,7 @@ bool hrc_glue_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 	case 24:	// embedded LCs put together from the tap, voice indexes the EMB corrected; voice bursts with a CRC
 			// error, the last one's voice index and its place in the LC look
 		put_kv(&o, "emb", m->tr_emb_lcs);
+		put_kv(&o, " bd", m->tr_emb_bd);
 		put_kv(&o, " fix", m->tr_index_fix);
 		put_kv(&o, " cv", m->rx_crc_voice);
 		put_kv(&o, " i", m->crc_voice_idx);

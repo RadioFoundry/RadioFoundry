@@ -130,3 +130,6 @@ codec = ["032", "037", "046", "047", "048", "049", "050"]
 dmrconf = "dm32uv"
 span = [0x1000, 0xC9000]
 pages = "block-id"
+
+[hil.limits]
+dmr_bad_lc_joins = { value = 0, reason = "the HR_C7000 reports no late entry when every embedded LC fails its checksum; modem-hrc7000.md 5.3" }
