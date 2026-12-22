@@ -264,6 +264,73 @@ static void test_accept_bad_crc(void)
 	aloha(&ms, CC, ours, true);
 	CHECK(!ms.unverified, "verified again");
 
+	// A grant heard once: taken for a talkgroup in the list on a channel of the plan, dropped for any other
+	const t3_csbk_t once[] = { grant(T3_OP_TV_GRANT, 154, 1, 9999u, 1234u), grant(T3_OP_TV_GRANT, 159, 1, TG_A, 1234u),
+				   grant(T3_OP_PV_GRANT, 154, 1, 1111u, 1234u), grant(T3_OP_TV_GRANT, 154, 1, TG_A, 1234u) };
+	setup();
+	cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;
+	memset(&cfg.plan.fixed, 0, sizeof(cfg.plan.fixed));	// the programmed channels only
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_SETTLE_MS);
+	aloha(&ms, CC, ours, true);
+	for (unsigned i = 0; i < 4; i++) {
+		adv(&ms, 60);
+		t3_csbk_build(&once[i], T3_CRC_MASK_CSBK, d);
+		d[10] ^= 0x01;
+		rx(&ms, 1, T3_DT_CSBK, CC, d);
+		CHECK((ms.state == T3_FOLLOW) == (i == 3), "grant %u: %s", i, t3_state_name(ms.state));
+	}
+	CHECK(ms.st.crc_bad == 3 && ms.unverified && ms.call.dst == TG_A, "one grant taken, listen-only");
+	// A fixed plan has a frequency for any number, so there one copy proves nothing
+	setup();
+	cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_SETTLE_MS);
+	aloha(&ms, CC, ours, true);
+	t3_csbk_build(&once[1], T3_CRC_MASK_CSBK, d);
+	d[10] ^= 0x01;
+	for (unsigned i = 0; i < 2; i++) {
+		adv(&ms, 60);
+		rx(&ms, 1, T3_DT_CSBK, CC, d);
+		CHECK((ms.state == T3_FOLLOW) == (i == 1), "fixed plan, copy %u: %s", i, t3_state_name(ms.state));
+	}
+	// ... but a table's row beside it does
+	const t3_chan_t row = { .lcn = 159, .cc = T3_CC_ANY, .rx_hz = 451000000u, .tx_hz = 456000000u };
+	setup();
+	cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;
+	cfg.plan.table = &row;
+	cfg.plan.ntable = 1;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_SETTLE_MS);
+	aloha(&ms, CC, ours, true);
+	adv(&ms, 60);
+	t3_csbk_build(&once[1], T3_CRC_MASK_CSBK, d);
+	d[10] ^= 0x01;
+	rx(&ms, 1, T3_DT_CSBK, CC, d);
+	CHECK(ms.state == T3_FOLLOW, "a table's channel beside a fixed plan: %s", t3_state_name(ms.state));
+
+	// A control channel's whole rotation is taken from its second round: more messages than one per opcode
+	setup();
+	cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_SETTLE_MS);
+	for (int round = 0; round < 3; round++) {
+		for (int i = 0; i < 10; i++) {
+			t3_csbk_t b = p;
+			b.u.aloha.backoff = (uint8_t)i;
+			t3_csbk_build(&b, T3_CRC_MASK_CSBK, d);
+			d[10] ^= 0x01;
+			rx(&ms, 1, T3_DT_CSBK, CC, d);
+			adv(&ms, 60);
+		}
+	}
+	CHECK(ms.st.crc_bad == 10 && ms.st.crc_taken == 20, "taken %u, dropped %u", (unsigned)ms.st.crc_taken,
+	      (unsigned)ms.st.crc_bad);
+
 	// Without the option the same CSBK is dropped every time
 	setup();
 	t3_ms_start(&ms, &cfg, T);

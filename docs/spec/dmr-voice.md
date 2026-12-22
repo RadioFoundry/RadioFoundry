@@ -35,8 +35,24 @@ After a voice superframe, any general data burst ends the open voice call by its
 
 A voice LC header or terminator whose RS(12,9) check fails is not taken. With the channel's Accept invalid CRC
 (`dmr_listen_filter_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md) 7.3.3) it is taken when the same
-9 LC octets failed among the last four failures (`core/fec/rx_seen.h`): a system that sends every LC that way repeats
-it, and a burst damaged on the air rarely decodes the same twice. The call stack counts those (`rx_lc_taken`).
+9 LC octets are among the last 12 different ones that failed (`core/fec/rx_seen.h`): a system that sends every LC that
+way repeats it, and a burst damaged on the air rarely decodes the same twice. A voice burst's embedded LC whose
+checksum failed (`dmr_burst_t.lc_bad`, [dmr-modem.md](dmr-modem.md) 2.4) is taken by the same rule, so a late entry on
+such a system opens at the second superframe's burst F. A modem whose chip gives no voice before it reports the call
+can't do that when the chip reports no such late entry (the modem's or the radio's page says so). The table is shared
+with the headers (the same 9 octets) and holds a call's LC, its talker alias and its position together. The call stack
+counts those (`rx_lc_taken`).
+
+Some of these systems also send a manufacturer's FLCOs, with FID 0x10, in the embedded LC, while their headers and
+terminators carry the standard's (seen on the air). An LC taken by this rule is first rewritten in the standard's
+numbers (`dmr_lc_to_standard`), so both name the same call:
+
+| FID 0x10, FLCO | Taken as |
+|---|---|
+| 0x10 | group voice (FLCO 0, FID 0) |
+| 0x20 | group voice with the privacy option (FLCO 0, the FID kept) |
+| 0x14-0x17 | talker alias header and blocks 1-3 (FLCO 4-7, FID 0) |
+| any other | not taken |
 
 The caller is shown by name when one is known: the channel's talk target and listen list contacts first, then every
 codeplug contact with that ID (group and private IDs are separate name spaces), then, for a private ID, the DMR ID
@@ -230,9 +246,21 @@ in two superframes. Playback starts at the burst that completed the LC. A new ta
 passing overs without a header) switches the caller from the embedded LC. The host tests cover joining at burst C,
 the lone burst, the stale LC needing confirmation, a fresh LC taken at once, and a talker change.
 
-A call lost for a moment, with no terminator heard, ends and has to be joined again. Where the modem can prove the
-same call is back, that takes one superframe instead of two, and it counts as one call
-([dmr-modem.md](dmr-modem.md) 2.4).
+On a weak signal the embedded LC can stay unreadable for seconds while the voice is still good enough to follow. Two
+consecutive voice bursts therefore play without an LC when it is known whose they are (`rx_presume`):
+
+| Voice without an LC | Taken for | Until |
+|---|---|---|
+| After a call that faded or lost its sync, no terminator heard, the same frequency, slot and color code (with digital monitor on, both must be known), not when turning digital monitor off ended the call | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
+| On a channel a trunked system granted (`dmr_call_expect`) | the granted call. The talker is the grant's; in a group call after a terminator nobody until an LC names one, and the screens show the talkgroup. A terminator names the talker of a call that ends without an LC | the next channel |
+
+The first LC read settles it: the same target plays on without a break, another target ends the presumed call and is
+judged by the listen rules. Nothing is presumed in the fade time after a terminator (its call's last bursts can be
+reported behind it), for a burst whose slot is not known through a repeater, or for a granted target that may be
+encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not
+the last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that target whose
+checksum failed is enough to mark the call encrypted. Nor for
+1.5 s after a PI header (the call it begins is encrypted), nor while our own over may be coming back from a repeater.
 
 ## 5. Privacy
 

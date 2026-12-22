@@ -155,7 +155,7 @@ typedef enum {
 	RREQ_ZONE,		// arg: zone index
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
-	RREQ_VFO_SET,		// arg: Hz
+	RREQ_VFO_SET,		// arg: Hz, arg2: TX Hz, or 0 to keep a split's offset
 	RREQ_PTT,		// arg: 1 down, 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
 	RREQ_MONITOR,		// arg: 1 down, 0 up, 2 up after the key's hold function, 3 FM latch on
 	RREQ_POWER,		// arg: direction

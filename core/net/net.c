@@ -210,9 +210,8 @@ void net_poll(uint32_t now_ms, bool link_up)
 #endif
 }
 
-void net_view(dl_text_t *t)
+void net_link_view(dl_text_t *t)
 {
-	dl_text(t, "net.link_up=%u\n", was_up);
 	if ((board.netif != NULL) && (board.netif->stats != NULL)) {
 		hal_netif_stats_t s = { 0 };
 
@@ -222,6 +221,11 @@ void net_view(dl_text_t *t)
 			(unsigned)s.tx_frames, (unsigned)s.tx_busy, (unsigned)s.reconnects, (unsigned)s.switch_fallbacks,
 			(unsigned)s.tx_stalls);
 	}
+}
+
+void net_view(dl_text_t *t)
+{
+	dl_text(t, "net.link_up=%u\n", was_up);
 #if CONFIG_NET_KISS
 	kiss_tcp_view(t);
 #endif
