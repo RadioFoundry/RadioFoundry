@@ -7,7 +7,7 @@
 // Latitude and longitude are typed as decimal degrees to 4 places (about 11 m): the digits fill "DD.DDDD" or
 // "DDD.DDDD" from the left (a longitude's first digit of 2-9 gets its leading zero by itself), Up / Down (or the knob)
 // switch N / S or E / W, BACK takes the last digit back, OK saves (the digits not typed are zeros). Opening the editor
-// shows the stored value; the first digit starts over. The altitude, in whole metres up to 9999, is typed the same
+// shows the stored value; the first digit starts over. The altitude, in whole meters up to 9999, is typed the same
 // way, Up / Down switching it below sea level; satellite passes need it (docs/spec/satellite.md).
 
 #include "config.h"
@@ -16,9 +16,11 @@
 #include "ui_svc.h"
 #include "fmt.h"
 #include "i18n.h"
+#include "position/position.h"
 
 enum { PP_LAT, PP_LON, PP_ALT, PP_COUNT };
-#define ALT_DIGITS	4u
+#define ALT_DIGITS	4u		// up to 9999 m
+#define ALT_MIN		500u		// meters below sea level ui_svc_setting_set() takes
 #define POS_DEC		4u		// decimal places typed
 #define POS_DIGITS_MAX	7u
 
@@ -26,7 +28,8 @@ static bool pos_editing;
 static uint8_t pos_n;			// digits typed (0 = showing the stored value)
 static char pos_digits[POS_DIGITS_MAX + 1];
 static uint32_t pos_stored;		// the stored value, 1e-4 degree
-static bool pos_neg;			// south / west
+static bool pos_neg;			// south / west / below sea level
+static bool pos_unset;			// the altitude had no value when the editor opened
 
 static uint8_t pos_int_digits(uint16_t row) { return row == PP_LAT ? 2u : 3u; }
 static uint32_t pos_max(uint16_t row) { return row == PP_LAT ? 900000u : 1800000u; }	// 1e-4 degree
@@ -43,6 +46,15 @@ static uint32_t pos_typed(uint16_t row)
 	uint8_t total = (uint8_t)(pos_int_digits(row) + POS_DEC);
 	for (uint8_t k = 0; k < total; k++) {
 		v = v * 10u + (k < pos_n ? (uint32_t)(pos_digits[k] - '0') : 0u);
+	}
+	return v;
+}
+
+static uint32_t alt_typed(void)
+{
+	uint32_t v = 0;
+	for (uint8_t k = 0; k < pos_n; k++) {
+		v = v * 10u + (uint32_t)(pos_digits[k] - '0');
 	}
 	return v;
 }
@@ -95,7 +107,7 @@ static void pos_item(uint16_t i, ui_item_t *it)
 				sb_chr(&b, '_');
 			}
 			sb_str(&b, " m");
-		} else if (alt == UI_ALT_NONE) {
+		} else if (alt == POSITION_ALT_NONE) {
 			sb_str(&b, TR(VALUE_NOT_SET, "Not set"));
 		} else {
 			sb_i32(&b, alt);
@@ -120,7 +132,8 @@ static void pos_open(uint16_t row)
 {
 	if (row == PP_ALT) {
 		int32_t alt = ui_svc_setting_get(UI_SET_POS_FIXED_ALT);
-		alt = alt == UI_ALT_NONE ? 0 : alt;
+		pos_unset = alt == POSITION_ALT_NONE;
+		alt = pos_unset ? 0 : alt;
 		pos_editing = true;
 		pos_n = 0;
 		pos_neg = alt < 0;
@@ -137,10 +150,10 @@ static void pos_open(uint16_t row)
 static void pos_save(uint16_t row)
 {
 	if (row == PP_ALT) {
-		uint32_t v = pos_n != 0 ? 0u : pos_stored;
-		for (uint8_t k = 0; k < pos_n; k++)
-			v = v * 10u + (uint32_t)(pos_digits[k] - '0');
-		(void)ui_svc_setting_set(UI_SET_POS_FIXED_ALT, pos_neg ? -(int32_t)v : (int32_t)v);
+		int32_t v = (int32_t)(pos_n != 0 ? alt_typed() : pos_stored);
+		if (pos_n != 0 || !pos_unset) {	// OK with nothing typed leaves "Not set": 0 m is an altitude
+			(void)ui_svc_setting_set(UI_SET_POS_FIXED_ALT, pos_neg ? -v : v);
+		}
 		pos_editing = false;
 		return;
 	}
@@ -161,6 +174,16 @@ static void pos_select(uint16_t i, bool hold)
 	ui_dirty();
 }
 
+// Whether the altitude shown is too far below sea level to store, with a toast that says so
+static bool alt_refused(void)
+{
+	if (!pos_neg || (pos_n != 0 ? alt_typed() : pos_stored) <= ALT_MIN) {
+		return false;
+	}
+	ui_toast(TR(POS_TOAST_ALT_RANGE, "-500 to 9999 m"));
+	return true;
+}
+
 static bool pos_key(const input_event_t *ev)
 {
 	uint16_t row = ui_frame()->focus;
@@ -172,12 +195,19 @@ static bool pos_key(const input_event_t *ev)
 		    (ev->action == ACT_ENC_STEP && ev->gesture != GESTURE_UP);
 	if (flip) {
 		pos_neg = !pos_neg;
+		if (row == PP_ALT && alt_refused()) {
+			pos_neg = false;
+		}
 		ui_dirty();
 		return true;
 	}
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press && row == PP_ALT) {
-		if (pos_n < ALT_DIGITS)
+		if (pos_n < ALT_DIGITS) {
 			pos_digits[pos_n++] = (char)('0' + (ev->action - ACT_DIGIT_0));
+			if (alt_refused()) {
+				pos_n--;
+			}
+		}
 		ui_dirty();
 		return true;
 	}

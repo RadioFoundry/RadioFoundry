@@ -142,8 +142,9 @@ editor in decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or
 longitude's first digit of 2-9 gets its leading zero by itself), a digit that would pass 90 or 180 degrees is refused
 with a toast, Up / Down or the knob switch N / S or E / W, BACK takes the last digit back (with none typed it closes
 the editor unchanged), OK saves with the places not typed as zeros. The editor starts with the stored value shown;
-the first digit starts over. Altitude takes whole metres up to 4 digits, Up / Down switches it below sea level, OK
-saves it; with no digit typed the stored value stays. Satellite passes need it: a fixed position without an altitude
+the first digit starts over. Altitude takes whole meters from -500 to 9999: Up / Down switches it below sea level, a
+change past -500 is refused with a toast, and OK saves it. With no digit typed the stored value stays, and "Not set"
+stays "Not set". Satellite passes need it: a fixed position without an altitude
 leaves their list unavailable ([satellite.md](satellite.md) 5).
 
 The ambiguity is set over the debug link.
