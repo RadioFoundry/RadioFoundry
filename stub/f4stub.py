@@ -1357,7 +1357,7 @@ class F4Radio(stubtool.Radio):
         check_bl2(board_id, segments, replace_stage)
         parts = self.parts(board_id, segments, replace_stage)
         plans = [self.plan_part(board_id, p, backup_dir, kept_files) for p in parts]
-        if not any(changed for _, changed, _, _ in plans) and backup_dir and not self.may_be_incomplete():
+        if not any(saved for _, _, _, saved in plans) and backup_dir and not self.may_be_incomplete():
             self.clear_marker(board_id, backup_dir)     # a complete radio: a marker left behind names nothing now
         sec = {i: a for i, a, _ in self.sectors()}
         self.done, self.progress = 0, progress
@@ -2987,6 +2987,20 @@ def self_test():
               and open(saved, "rb").read() == bytes(f[0x40000:0x60000]),
               "shared, a rerun after the stop: the bytes that are not the firmware's back from the saved copy")
         check(not os.path.exists(r.marker_path("shared", tmp)), "shared: the install marker removed after the commit")
+        # A marker left behind on a complete radio (update mode finished that install): an install that saves no copy,
+        # even one that changes sectors, removes it, so a later stop never takes the old copy by it
+        r.write_marker("shared", tmp, {6: saved})
+        one_byte = [(segs2[0][0], segs2[0][1][:0x100] + bytes([segs2[0][1][0x100] ^ 1]) + segs2[0][1][0x101:])] + segs2[1:]
+        fake.fail_after, fake.fail_once = fake.programs + 3, False
+        r.reconnect = lambda: (_ for _ in ()).throw(OSError("no port"))
+        try:
+            stubtool.keep_installing(r, lambda: r.write_image("shared", one_byte, backup_dir=tmp), log=quiet)
+            check(False, "shared, a stale marker: the cut install raises")
+        except stubtool.UncommittedError:
+            pass
+        fake.fail_after = None
+        check(not os.path.exists(r.marker_path("shared", tmp)),
+              "shared: an install that saves no copy removes a stale marker before it erases, so a stop never takes it")
         # A stop right after the commit word went in: the rerun finds every sector matching, and ends the install as
         # its own commit would (the commit checked, the marker removed, complete again, no plan kept), said so
         segs3 = [(APP_BASE, app(0x08050C44 - APP_BASE - 1000, 23))]
