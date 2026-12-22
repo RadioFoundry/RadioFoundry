@@ -76,8 +76,9 @@ on status labels.
 - Give each page one H1. Use sentence case for headings.
 - Keep section numbers in specs. The code cites them (`docs/spec/aprs.md 4.2`), so renumbering a section means updating
   every citation.
-- Use numbered steps for a procedure that has an order, and bullets for other lists. Use a paragraph when the ideas
-  depend on each other: splitting an explanation into bullets hides the reasoning.
+- Prefer bullets for facts, options and steps, and number the steps when their order matters. Write each one as a full
+  sentence that reads naturally. Use a paragraph only where the reasoning needs one, because the ideas depend on each
+  other.
 - Use a table for facts with the same attributes, such as settings and their defaults.
 - Use relative links, with link text that says what the reader will find.
 - Take pictures of the radio's screen from the generated gallery (`docs/ux/screens/`), and give every image alt text.
