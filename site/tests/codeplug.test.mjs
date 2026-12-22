@@ -372,7 +372,7 @@ test("font glyph bytes 0x80-0x85 round-trip, a name's 0xFF terminator stops read
 
 // --- Reaching the radio (transport.js) against a simulated radio ---
 
-import { CpsSerial, changes, writeRanges, TransportError, keepIdentity } from "../static/js/codeplug/transport.js";
+import { CpsSerial, changes, writeRanges, TransportError, keepIdentity, identityDiffers } from "../static/js/codeplug/transport.js";
 import { concat } from "../static/js/flasher/bytes.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
@@ -541,6 +541,31 @@ test("one codeplug into several radios keeps each radio's name, DMR ID and boot 
 		["Q1AAA", 9991234, "Unit 7", "Fleet"]);
 	assert.equal(back.channels[0].name, "Fleet ch 1");
 	assert.equal(back.general.groupHang, fleet.general.groupHang);
+});
+
+test("keeping a radio's identity keeps its P25 and NXDN unit IDs, and the file's other settings", () => {
+	const image = (p25, nxdn, change = () => {}) => {
+		const m = rich();
+		m.modeSettings[2].unitId = p25;
+		m.modeSettings[4].unitId = nxdn;
+		change(m);
+		return encode(m);
+	};
+	const units = (img) => [decode(img).modeSettings[2].unitId, decode(img).modeSettings[4].unitId];
+	const file = image(1111, 2222, (m) => (m.general.arsServer = 200));
+	const radio = image(3333, 4444);
+	let kept = keepIdentity(file, radio);
+	assert.deepEqual(units(kept), [3333, 4444]);
+	assert.equal(decode(kept).general.arsServer, 200);
+	assert.deepEqual(units(file), [1111, 2222], "the file itself isn't changed");
+	assert.ok(identityDiffers(file, kept), "only the unit IDs differ: still offered");
+	// a radio without one doesn't get the file's: it would transmit the other radio's ID
+	assert.deepEqual(units(keepIdentity(file, image(3333, 0))), [3333, 0]);
+	assert.deepEqual(units(keepIdentity(file, CodeplugImage.blank())), [0, 0]);
+	// a file without one gets the radio's
+	assert.deepEqual(units(keepIdentity(image(0, 0, (m) => (m.general.arsServer = 200)), radio)), [3333, 4444]);
+	kept = keepIdentity(radio, radio);
+	assert.ok(!identityDiffers(radio, kept));
 });
 
 test("the fast protocol reads what the CPS reads, and writes only the blocks that changed", async () => {
