@@ -8310,6 +8310,53 @@ static void test_p25_rx(void)
 	aud.feed = false;
 }
 
+// A refused engine start (the provider's audio path in use) is tried again while the channel stays, not only at the
+// next tune: without that PTT stays refused until a retune (#816)
+static void test_p25_begin_retry(void)
+{
+	radio_p25_stats_t st;
+
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	air_open_fails = 1;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && !radio_p25_running() && !fair[0].open);
+	run(500);
+	CHECK(!radio_p25_running());
+	run(700);
+	CHECK(radio_p25_running() && fair[0].open && air_open_fails == 0);
+	radio_p25_stats(&st);
+	CHECK(st.begins == 2 && st.begin_fails == 1);
+	run(2000);
+	radio_p25_stats(&st);
+	CHECK(st.begins == 2);		// running: no more starts
+
+	// Refused, then the channel left before the retry: nothing starts on the FM channel
+	req(RREQ_ZONE_POS, 1);
+	air_open_fails = 1;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(!radio_p25_running());
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.ch.mode != RADIO_MODE_P25);
+	radio_p25_stats(&st);
+	uint32_t begins = st.begins;
+	run(2500);
+	radio_p25_stats(&st);
+	CHECK(st.begins == begins && !radio_p25_running() && sm.air_retry_ms == 0);
+
+	// A board that can't carry P25 at all: one refused start, no retries
+	air_nofit = true;
+	req(RREQ_ZONE_POS, 2);
+	radio_p25_stats(&st);
+	begins = st.begins;
+	CHECK(!radio_p25_running() && sm.air_retry_ms == 0);
+	run(3000);
+	radio_p25_stats(&st);
+	CHECK(st.begins == begins);
+	air_nofit = false;
+}
+
 static void test_p25_tx(void)
 {
 	radio_p25_stats_t st;
@@ -10385,6 +10432,7 @@ static void test_p25(void)
 	test_p25_block_scope();
 #endif
 	test_p25_rx();
+	test_p25_begin_retry();
 	test_p25_stored();
 #if CONFIG_SCAN
 	test_p25_scan();
