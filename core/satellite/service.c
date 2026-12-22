@@ -308,7 +308,7 @@ static void satellite_scan_add_result(satellite_service_t *service, uint8_t inde
 						      pass->visible_now);
 	int64_t aos_offset_s = pass->aos_s - service->scan_start_utc_s;
 	if (aos_offset_s > 0)
-		packed = satellite_pass_summary_set_aos_remainder(packed, (uint8_t)(aos_offset_s % 60));
+		packed = satellite_pass_summary_set_aos_remainder(packed, (uint8_t)((uint32_t)aos_offset_s % 60u));
 	satellite_pass_summary_insert(service->scan_results, &service->scan_result_count,
 				      SATELLITE_SERVICE_SCAN_MAX_RECORDS, packed);
 }

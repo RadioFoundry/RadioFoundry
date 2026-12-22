@@ -352,6 +352,29 @@ static void test_tracking_rejects_bad_record(void)
 	CHECK(service.tracking_requested && update.tracking);
 }
 
+// A scan's result gives the pass's start to the second, as the search found it
+static void test_scan_result_start_to_the_second(void)
+{
+	satellite_service_t service;
+	uint32_t packed, now_ms = 100u;
+	int64_t aos_s = 0;
+
+	installed_count = 1u;
+	summary_available = record_available = fix_available = time_available = true;
+	satellite_service_init(&service);
+	store_generation++;
+	CHECK(!satellite_service_scan_request(&service, true, now_ms, NULL));
+	for (uint32_t i = 0; i < 2000u && service.scan_completed == 0u; i++) {
+		now_ms = service.next_scan_ms;
+		satellite_service_scan_step(&service, now_ms);
+	}
+	CHECK(service.scan_completed == 1u && service.scan_result_count == 1u);
+	CHECK(satellite_service_scan_result(&service, 0u, &packed, &aos_s));
+	CHECK(aos_s > service.scan_start_utc_s && aos_s == service.tracking.pass_search.pass.aos_s);
+	CHECK(satellite_pass_summary_aos_remainder(packed) == (aos_s - service.scan_start_utc_s) % 60);
+	CHECK(satellite_pass_summary_aos_remainder(packed) != 0u);
+}
+
 static void test_scan_result_keeps_rank_and_record_index_together(void)
 {
 	satellite_service_t service = { 0 };
@@ -383,6 +406,7 @@ int main(void)
 	test_store_generation_invalidates_cached_inventory();
 	test_inventory_failure_and_generation_race();
 	test_tracking_rejects_bad_record();
+	test_scan_result_start_to_the_second();
 	test_scan_result_keeps_rank_and_record_index_together();
 	if (failures != 0) {
 		printf("satelliteServiceTest FAILED (%d checks, %d failures)\n", checks, failures);
