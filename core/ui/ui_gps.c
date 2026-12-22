@@ -114,11 +114,11 @@ static void locator(char out[7], int32_t lat_e7, int32_t lon_e7)
 static void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg)
 {
 	uint32_t a = (uint32_t)(e7 < 0 ? -e7 : e7);
-	uint64_t m = (uint64_t)(a % 10000000u) * 60u;	// minutes x 1e7
-	uint32_t s10 = (uint32_t)((m % 10000000u) * 600u / 10000000u);
+	uint32_t m = (a % 10000000u) * 60u;	// minutes x 1e7
+	uint32_t s10 = (m % 10000000u) * 3u / 50000u;	// x 600 / 1e7, reduced to fit 32 bits
 	sb_u32(b, a / 10000000u, 1);
 	sb_chr(b, ' ');
-	sb_u32(b, (uint32_t)(m / 10000000u), 2);
+	sb_u32(b, m / 10000000u, 2);
 	sb_chr(b, '\'');
 	sb_u32(b, s10 / 10u, 2);
 	sb_chr(b, '.');
