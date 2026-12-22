@@ -1267,7 +1267,7 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
     ambe = (ambe * (int(P2_LOAD_S / 0.02) // (len(ambe) // 9) + 1))[:9 * int(P2_LOAD_S / 0.02)]
     plan = site_plan(freqs[0], freqs[0], freqs[1])
     number, sysn, entry = trunk_slot(radio)
-    sections = ["core", "p25_trunk", "air", "watchdog", "dmr_stats"]
+    sections = ["core", "link", "p25_trunk", "air", "watchdog", "dmr_stats"]
     with radio.hil_edit(lambda img: make_p25_trunk(img, number, plan, freqs[0], freqs[0], tx=False, iden=False,
                                                    sysn=sysn, entry=entry)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
@@ -1280,7 +1280,7 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
         for f in freqs:
             sdr_bench._tx_check(f / 1e6)
         radio.link.watchdog_clear_gap()
-        up, seen = as_int(radio.view(["core"])["uptime_ms"]), []
+        up, seen = as_int(radio.view(["link"])["uptime_ms"]), []
         with sdr_bench.lease():
             for f in freqs:
                 sdr_bench._api_claim(f / 1e6)
