@@ -12,6 +12,7 @@
 #include "dmr/ipGateway.h"
 #include "config.h"
 #include "radio/radio.h"
+#include "codeplug/codeplug_modes.h"
 #include "codeplug/codeplug.h"
 #include "hostlink/hostlink_view.h"
 #include "ui/gfx.h"
@@ -601,6 +602,25 @@ static void test_rigctl(void)
 	CHECK(strcmp(rig(&a, "M FM 25000\n"), "RPRT 0\n") == 0 && req_bw == RADIO_BW_25K);
 	CHECK(strcmp(rig(&a, "M FMN 0\n"), "RPRT 0\n") == 0 && req_bw == RADIO_BW_12K5);
 	CHECK(strcmp(rig(&a, "M USB 2400\n"), "RPRT -1\n") == 0);
+	CHECK(req_mode == -1);	// FM already
+	static const uint8_t digital[] = { RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF };
+	for (size_t i = 0; i < sizeof(digital); i++) {
+		fake_view.ch.mode = digital[i];
+		req_mode = -1;
+		CHECK(strcmp(rig(&a, "M FM 0\n"), "RPRT 0\n") == 0 && req_mode == RADIO_MODE_FM);
+	}
+	// A stored P25 channel keeps its mode, until a frequency moves the radio to the VFO
+	fake_view.vfo = false;
+	fake_view.ch.mode = RADIO_MODE_P25;
+	fake_view.ch.kind = CODEPLUG_KIND_P25;
+	req_mode = -1;
+	CHECK(strcmp(rig(&a, "M FM 0\n"), "RPRT -9\n") == 0 && req_mode == -1);
+	CHECK(strcmp(rig(&a, "F 146520000\n"), "RPRT 0\n") == 0);
+	CHECK(strcmp(rig(&a, "M FM 0\n"), "RPRT 0\n") == 0 && req_mode == RADIO_MODE_FM);
+	run_for(1100);
+	fake_view.vfo = true;
+	fake_view.ch.kind = CODEPLUG_KIND_NONE;
+	fake_view.ch.mode = RADIO_MODE_FM;
 	CHECK(strcmp(rig(&a, "+m\n"), "get_mode:\nMode: FM\nPassband: 12500\nRPRT 0\n") == 0);
 
 	// A web page's POST, its body a PTT command: the connection is dropped at the request line, nothing runs

@@ -306,7 +306,7 @@ port) closes the connection unanswered, so nothing after it runs.
 | `f` `\get_freq` | the receive frequency in Hz; a frequency just set is reported until the radio shows it (at most 1 s) |
 | `F` `\set_freq <Hz>` | the VFO to that frequency (simplex); on a channel the radio moves to the VFO first. Outside the board's bands -1, in hotspot mode -9. Requests go at most every 20 ms: a burst of updates (Doppler tracking) ends at its latest value |
 | `m` `\get_mode` | `FM` and the passband, 12500 or 25000 (a DMR channel answers FM too: DMR is 4FSK on an FM carrier, and Hamlib has no DMR mode) |
-| `M` `\set_mode FM\|FMN <passband>` | FM on the channel (a DMR channel turns FM for now) and the bandwidth: 0 / -1 unchanged, up to 12500 narrow, above wide; FMN narrow. Other modes -1 |
+| `M` `\set_mode FM\|FMN <passband>` | FM on the channel (the VFO leaves any digital mode, a DMR channel turns FM for now; a channel stored as P25, NXDN, YSF or trunked keeps its mode: -9) and the bandwidth: 0 / -1 unchanged, up to 12500 narrow, above wide; FMN narrow. Other modes -1 |
 | `t` `\get_ptt`, `T` `\set_ptt 0-3` | PTT; keyed only from the computer the radio is plugged into (else -9), at most 3 minutes per keying (the radio's own TX time-out may end it sooner), again only 1 s after a release (else -9), released when the connection ends |
 | `\get_dcd` | 1 while the squelch is open |
 | `l STRENGTH` | dB over S9, S9 = -93 dBm (IARU VHF / UHF); `l RFPOWER` 0.00-1.00 from the power level; other levels -11 |
