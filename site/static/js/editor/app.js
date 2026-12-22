@@ -28,6 +28,7 @@ import "./parts.js";
 import * as diag from "../diag.js";
 import { initReporting, reportedLine } from "../report.js";
 import { updateFor } from "../flasher/version.js";
+import { keepOffline } from "../offline.js";
 
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
@@ -46,6 +47,7 @@ const S = {
 	iddbChanged: false,
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
 	filter: {},
+	install: null,		// shows the browser's install prompt (offline.js), while it offers one
 };
 
 const root = document.getElementById("editor");
@@ -54,6 +56,8 @@ const status = h("div", { class: "ed-status small muted", "aria-live": "polite" 
 const tabs = h("nav", { class: "ed-tabs", role: "tablist", "aria-label": t("editor.tabs") });
 const view = h("div", { class: "ed-view" });
 const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
+// the notice of a newer build, apart from messages so the next message doesn't replace it
+const updates = h("div", { class: "ed-messages", "aria-live": "polite" });
 
 // --- Model changes ---
 
@@ -89,13 +93,19 @@ function change(label, fn) {
 let draftTimer = null;
 function draftSoon() {
 	clearTimeout(draftTimer);
-	draftTimer = setTimeout(() => {
-		try {
-			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
-		} catch {
-			// an invalid model can't be encoded yet; the next change saves it
-		}
-	}, 800);
+	draftTimer = setTimeout(draftNow, 800);
+}
+
+async function draftNow() {
+	clearTimeout(draftTimer);
+	let bytes;
+	try {
+		bytes = saveBytes(encode(S.model));
+	} catch {
+		// an invalid model can't be encoded yet; the next change saves it
+		return;
+	}
+	await saveDraft({ bytes, name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
 }
 
 // report: a failure worth a bug report gets the way to make one
@@ -175,7 +185,25 @@ function renderToolbar(errors) {
 		h("div", { class: "ed-group" },
 			button(t("editor.undo"), undo, { disabled: !S.history.canUndo, quiet: true }),
 			button(t("editor.redo"), redo, { disabled: !S.history.canRedo, quiet: true })),
+		...(S.install ? [h("div", { class: "ed-group" }, button(t("editor.install"), () => S.install()))] : []),
 	);
+}
+
+// --- A newer build ---
+
+// The worker of a newer build took over: the page still runs the older code, which may fetch files the new build
+// no longer has. Reloading is the user's choice; the draft brings the codeplug back
+function updateReady() {
+	diag.note("editor: newer build ready");
+	updates.replaceChildren(h("div", { class: "notice info ed-update" },
+		h("p", {}, t("editor.offline.update")),
+		button(t("editor.offline.reload"), reloadNow, { primary: true })));
+}
+
+async function reloadNow() {
+	if (radioBusy) return say(t("editor.offline.reload_busy"), "info");
+	await draftNow();
+	location.reload();
 }
 
 function renderView(p) {
@@ -1292,7 +1320,13 @@ function reportFiles() {
 
 async function start() {
 	initReporting({ tool: "editor", context: reportContext, attachments: reportFiles });
-	root.replaceChildren(h("div", { class: "ed-head" }, toolbar, status), messages, tabs, view);
+	// not awaited: the editor starts the same whether or not the browser keeps a copy
+	keepOffline(ROOT, { onUpdate: updateReady, onInstall: (fn) => {
+		S.install = fn;
+		// before the first codeplug loads, its refresh draws the button
+		if (S.model) refresh();
+	} });
+	root.replaceChildren(h("div", { class: "ed-head" }, toolbar, status), updates, messages, tabs, view);
 	try {
 		const r = await fetch(`${ROOT}data/radios.json`);
 		S.radios = (await r.json()).radios || [];
