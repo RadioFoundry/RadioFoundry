@@ -40,7 +40,7 @@ all: run
 
 # The tests that link $(CRC16) in their recipe rebuild when it changes
 CRC16_TESTS := airQueueTest sctTest debuglinkDmrDataTest dmrCallTest dmrDataChainTest dmrDataServiceTest dmrDataServiceTestNoTms \
-               dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
+               dmrDataServiceTestNoEmergency dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
                hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000RxChainTest \
                ipGatewayTest ipGatewayTest16 ipGatewayTestAir440 ipGatewayTestShared lrrpTest mdnsTest mmdvmTest \
                mmdvmTestSplit netSvcTest netSvcAdpcmTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
@@ -62,6 +62,11 @@ SOURCES := dmrDataTest.c $(DATA) $(FRAME)
 
 dmrDataTest: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
 	$(CC) $(CFLAGS) -o $@ $(SOURCES) $(CRC16)
+
+# The same with a CJK catalog: the radio's text is UTF-8 there
+TESTS   += dmrDataTestZh
+dmrDataTestZh: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
+	$(CC) $(CFLAGS) -DCONFIG_LANG_ZH=1 -o $@ $(SOURCES) $(CRC16)
 
 HSDATA  := hotspotDataTest.c $(CORE)/hotspot/hotspotData.c $(DATA) $(FRAME)
 
@@ -114,6 +119,11 @@ TESTS   += dmrDataServiceTestNoTms
 dmrDataServiceTestNoTms: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataService.h $(CORE)/dmr/dmr_data_api.h
 	$(CC) $(CFLAGS) -DCONFIG_DMR_TMS=0 -o $@ $(SVC) -lm $(CRC16)
 
+# The same with emergency support disabled: its alarm tests must compile out with the feature.
+TESTS   += dmrDataServiceTestNoEmergency
+dmrDataServiceTestNoEmergency: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataService.h $(CORE)/dmr/dmr_data_api.h
+	$(CC) $(CFLAGS) -DCONFIG_DMR_EMERGENCY=0 -o $@ $(SVC) -lm $(CRC16)
+
 # LRRP on its own: request decoding (malformed and mutated too), the answers' bounds, the distance
 TESTS   += lrrpTest
 lrrpTest: lrrpTest.c fuzz.h $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmrLrrp.h $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
@@ -145,6 +155,15 @@ hrc6000AirTest: hrc6000AirTest.c fuzz.h $(HRCAIR) $(ROOT)/drivers/modem/hrc_comm
 TESTS   += p25EngineTest
 p25EngineTest: p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/p25/p25_engine.h $(CORE)/air/air_session.c $(CORE)/air/air_session.h $(CORE)/air/air_framer.c $(P25) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(P25) $(FEC)
+
+# DTMF as PCM for boards that feed the FM modulator from MCU audio (tone_synth.h)
+TESTS   += dtmfSynthTest
+dtmfSynthTest: dtmfSynthTest.c $(ROOT)/drivers/audio/tone_synth/tone_synth.h $(ROOT)/hal/hal_dtmf.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dtmfSynthTest.c -lm
+run: run-dtmf-synth
+run-dtmf-synth: dtmfSynthTest
+	./dtmfSynthTest
+.PHONY: run-dtmf-synth
 
 # NXDN frames, their FEC and calls through the framer (core/nxdn); the engine on two made-up providers
 NXDN    := $(CORE)/nxdn/nxdn_frame.c $(CORE)/nxdn/nxdn_rx.c $(CORE)/nxdn/nxdn_call.c
@@ -294,8 +313,10 @@ run: $(TESTS)
 	./dmrSoftBptcTest
 	./dmrSoftCombTest
 	./dmrDataTest > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
+	./dmrDataTestZh > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
 	./dmrDataServiceTest
 	./dmrDataServiceTestNoTms
+	./dmrDataServiceTestNoEmergency
 	./hotspotDataTest
 	./hotspotUplinkTest
 	./dmrPrivacyTest
@@ -997,12 +1018,12 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
 # (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
-# (CONFIG_AM_RX=n): no 8.33 kHz VFO step.
+# (CONFIG_AM_RX=n): no 8.33 kHz VFO step. Without GPS (CONFIG_GPS=n), keep host and fixed positions.
 # uiFlowTest has P25, NXDN and YSF (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF) and this one not: their home screen flows run
 # in the first
 uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_DMR_PRIVACY=0 \
-		-DCONFIG_AM_RX=0 -o $@ \
+		-DCONFIG_AM_RX=0 -DCONFIG_GPS=0 -o $@ \
 		uiFlowTest.c $(UIAPP) -lz
 
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)

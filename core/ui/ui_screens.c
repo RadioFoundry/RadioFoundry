@@ -502,7 +502,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		}
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;
-		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
+		// High contrast has no gray for the unlit bars: they would look lit or vanish. A line under the bars keeps the
+		// icon visible with no signal
+		bool base = CONFIG_UI_COLOR && ui_theme == UI_THEME_HIGH_CONTRAST && gfx_bpp() != 1;
+		color_t unlit = base ? sfg : filled ? ui_col.idle : ui_col.line;	// sfg: not drawn
+		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, unlit);
+		if (base)
+			gfx_hline(rx, ty + f->ascent, (sw + 1) / 4 * 4 - 1, sfg);
 #if CONFIG_GPS
 		if (s->gps != UI_GPS_NONE) {
 			const gps_glyph_t *g = gps_glyph(bh + 1);
@@ -1722,9 +1728,15 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 	sb_str(b, TEXT_ALT_CLOSE);
 }
 
+static void sb_call_dst(sbuf_t *b, const radio_dmr_call_t *c);
+
 // The caller as the big line: the contact name, else the ID
 static void sb_caller(sbuf_t *b, const radio_dmr_call_t *c)
 {
+	if (c->src == 0) {	// a trunked call whose talker hasn't been read yet
+		sb_call_dst(b, c);
+		return;
+	}
 	if (c->src_name[0] == '\0' && ui_sb_gw_caller(b, c->src))
 		return;
 	if (c->src_name[0] != '\0')
