@@ -117,7 +117,9 @@ checks a call on each, one ending (the other is then the one heard, and the ende
 ### 3.2 Per display class
 
 The layout picks the richest set of rows that fits, never a smaller font for a row than the normal Home uses for it,
-and both names in one font (the largest both fit, never smaller than row 2; a longer name is shortened):
+and both names in one font: the largest both fit, never smaller than row 2, so a longer name is shortened. On a
+screen narrower than 150 px (128x160) the names may take a smaller font than row 2, since at its size an ordinary name
+would lose its middle:
 
 | Class | Rows per pane | Under the panes |
 |---|---|---|
@@ -125,6 +127,7 @@ and both names in one font (the largest both fit, never smaller than row 2; a lo
 | 220x176 (GD-88, 220x176 panel) | name (medium or large), target (medium), details | one line |
 | 160x128 | name, target (medium) | one line: the state, or the last call |
 | 160x120i5 (DM-1701) | name, target (small) | one line |
+| 128x160 | name (small when it must), target (medium), details | one line |
 | 128x64 (GD-77) | name, target (small) | none: the last call's age is in its pane |
 
 Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png`, `dual_*.png`).

@@ -2712,6 +2712,7 @@ typedef struct {
 	int act;				// activity lines under the panes
 } dual_fit_t;
 
+#define UI_DUAL_NARROW_PX	150	// narrower than this: the channel names may take a smaller font than the row under them
 static const font_t *dual_nf;	// the channel names' font: one for both panes, the largest both fit
 
 static int dual_pane_h(const dual_fit_t *ft)
@@ -3248,8 +3249,10 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 		int ph = dual_pane_h(ft) + 2 * pad;
 		const font_t *f0 = dual_name_font(s, 0, ft->name), *f1 = dual_name_font(s, 1, ft->name);
 		dual_nf = f0->h < f1->h ? f0 : f1;
-		if (dual_nf->h < ft->target->h)
-			dual_nf = ft->target;	// never smaller than the row under it: a long name is shortened instead
+		// Never smaller than the row under it: a long name is shortened instead. Except on a narrow screen (128 px
+		// portrait), where at that size an ordinary name lost its middle
+		if (dual_nf->h < ft->target->h && w >= UI_DUAL_NARROW_PX)
+			dual_nf = ft->target;
 		dual_pane(v, s, 0, top, ph, pad, ft);
 		gfx_hline(0, top + ph + gap / 2, w, ui_col.line);
 		dual_pane(v, s, 1, top + ph + gap, ph, pad, ft);

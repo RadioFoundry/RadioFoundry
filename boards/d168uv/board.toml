@@ -18,7 +18,7 @@ cpu = "AT32F403A"
 bands = "136-174 / 400-480 MHz"
 power = "up to 5 W"
 display = "1.77\" color, 128 × 160"
-gallery = "160x128"
+gallery = "128x160"
 clock = { rtc = "unknown", note = "the AT32F403A RTC; whether a crystal and a backup supply are fitted is not known" }
 
 [status]
