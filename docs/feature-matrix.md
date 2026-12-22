@@ -453,8 +453,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Color screen settings (theme, highlight color, filled status bar) | `UI_COLOR` | 1,088 | 1,040 | Off on the DM-1801 Pro (monochrome screen) |
 | 16x32 font | `FONT_XL` | 6,352* | — | Only useful at 240 px and wider (MD-380 is 160 px). Anti-aliased on the DM-32 (7.4 KB of glyphs) |
 | Extended Latin glyphs | `FONT_LATIN_EXTENDED` | 2,100 | 0 | Turkish glyphs. Measured on DM-32 against the same build with the switch off |
-| Turkish on the radio | `LANG_TR` | 21,388 | — | Opt-in menu catalog. Enables the extended Latin glyphs. Measured on DM-1701 with satellite tracking off in both builds. On DM-32UV, enabling Turkish and Russian together adds 82,992 B of flash compared with the default build |
-| Russian on the radio | `LANG_RU` | 44,760 | — | Opt-in menu catalog including the bitmap glyphs for Russian Cyrillic. Measured with the same DM-1701 configuration as Turkish |
+| Turkish on the radio | `LANG_TR` | 20,552 | — | Opt-in menu catalog. Enables the extended Latin glyphs. Measured on DM-1701 with satellite tracking, NXDN and SNMP off in both builds. On DM-32UV, enabling Turkish and Russian together adds 82,992 B of flash compared with the default build |
+| Russian on the radio | `LANG_RU` | 44,932 | — | Opt-in menu catalog including the bitmap glyphs for Russian Cyrillic. Measured with the same DM-1701 configuration as Turkish |
 | Anti-aliased fonts | `FONT_AA` | 6,040* | 6,032* | Smooth text on color panels; the DM-32's image grew 9.5 KB with it and `FONT_XL` |
 | Larger text | `FONT_BIG` | — | — | 9x18 lists and labels on 240 px color panels (needs `FONT_AA`); 3,588 B on the DM-32 |
 | Spanish on the radio | `LANG_ES` | 28,616 | 27,068 | The first language brings the lookup and the accented letters of every font (about 7.5 KB); the rest is its text, only the strings the build compiles (a switch that is off takes its strings out of every language) |

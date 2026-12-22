@@ -41,7 +41,7 @@ release = "stable"
 extra = [
 	{ name = "bench-diag", make = ["CONFIG_BENCH_DIAG=y", "CONFIG_APRS_RX=n", "CONFIG_SNMP=n", "LTO=1"] },
 	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n"] },
-	{ name = "menu-locales", make = ["CONFIG_LANG_TR=y", "CONFIG_LANG_RU=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n"] },
+	{ name = "menu-locales", make = ["CONFIG_LANG_TR=y", "CONFIG_LANG_RU=y", "CONFIG_LANG_ES=n", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n", "CONFIG_YSF=n"] },
 	{ name = "debuglink-dmrip", make = ["CONFIG_DEBUGLINK_DMRIP=y", "CONFIG_SNMP=n"] },
 ]
 
