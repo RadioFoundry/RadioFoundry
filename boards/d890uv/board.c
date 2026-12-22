@@ -66,7 +66,7 @@ static const board_power_band_t power_bands[] = {
 #define PF3_KEY		ACT_MONITOR
 #endif
 static const keymap_entry_t keymap[] = {
-	{ KEY_MENU, ACT_SELECT, ACT_QUICK, false, false, 0 },
+	{ KEY_MENU, ACT_SELECT, ACT_SELECT, false, false, 0 },
 	{ KEY_EXIT, ACT_BACK, ACT_BACK, false, false, 0 },
 	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
 	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
