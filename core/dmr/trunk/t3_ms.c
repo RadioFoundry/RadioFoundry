@@ -321,7 +321,7 @@ static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 
 // ---- Start, stop ----
 
-void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
+static void engine_init(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
 {
 	memset(ms, 0, sizeof(*ms));
 	ms->cfg = cfg;
@@ -329,7 +329,25 @@ void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
 	ms->reg = T3_REG_UNKNOWN;
 	ms->rnd = cfg->seed != 0 ? cfg->seed : (cfg->own_id ^ (now * 2654435761u)) | 1u;
 	t3_learn_clear(&ms->learned);
+}
+
+void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
+{
+	engine_init(ms, cfg, now);
+	ms->tscc = cfg->ctrl[0];	// t3_ms_look's first until one is camped on
 	enter_hunt(ms, now, false);
+}
+
+void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
+{
+	t3_chan_t home = ms->tscc;
+	uint8_t at = ms->hunt_idx > ms->nadj ? (uint8_t)(ms->hunt_idx - ms->nadj) : 0;	// (the neighbors aren't kept)
+	bool due = ms->ctrl_due || (cfg->next_ctrl != NULL && at >= cfg->nctrl);
+	engine_init(ms, cfg, now);
+	ms->tscc = home;
+	ms->hunt_idx = at;
+	ms->ctrl_due = due;
+	enter_hunt(ms, now, true);
 }
 
 void t3_ms_stop(t3_ms_t *ms)

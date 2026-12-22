@@ -14784,8 +14784,8 @@ static void test_t3_fallback(void)
 	t3_cp_done();
 }
 
-// A system with nine control channels, only the last on the air: found, past the first list and the plan's table. Each
-// start of the engine, a probe from the fallback channel too, hunts from the first again
+// A system with nine control channels, only the last on the air: found, past the first list and the plan's table. The
+// looks from the fallback channel reach it too
 #define T3_MANY_HZ(i)	(T3_RX_HZ + 500000u + 25000u * (i))
 static void test_t3_many_control(void)
 {
@@ -14812,17 +14812,36 @@ static void test_t3_many_control(void)
 	CHECK(seen == 0xFFu && hw.rx_hz == T3_RX_HZ && radio_t3v.ctrl_from == 8);
 	run(500);				// not heard: the hold ends, to the fallback channel
 	CHECK(radio_t3v.fallback == 1);
-	run(RADIO_T3_PROBE_MS);
-	CHECK(radio_t3v.fallback == 2 && hw.rx_hz == T3_MANY_HZ(0) && radio_t3v.ctrl_from == 0);
-	req(RREQ_ZONE, 0);
-	run(100);
-	req(RREQ_ZONE, 2);
-	run(100);
-	for (unsigned t = 0; t < 6500u && hw.rx_hz != T3_RX_HZ; t += 100) {
-		run(100);
+	// Looks from there: the first control channel each time, and the others in turn, every one within five looks
+	uint32_t looked = 0;
+	for (unsigned look = 0; look < 5; look++) {
+		run(RADIO_T3_PROBE_MS - 400);
+		for (unsigned t = 0; t < 1000u && radio_t3v.fallback == 1; t += 20) {
+			run(20);
+		}
+		CHECK(radio_t3v.fallback == 2 && hw.rx_hz == T3_MANY_HZ(0));
+		unsigned ms = 0;
+		for (; ms < 3000u && radio_t3v.fallback == 2; ms += 20) {
+			for (unsigned i = 0; i < 9; i++) {
+				looked |= hw.rx_hz == (i == 8 ? T3_RX_HZ : T3_MANY_HZ(i)) ? 1u << i : 0u;
+			}
+			run(20);
+		}
+		CHECK(radio_t3v.fallback == 1 && ms <= RADIO_T3_PROBE_HUNT_MS + 40u);
 	}
-	t3_site_run(600);
-	CHECK(radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ && radio_t3v.ctrl_from == 8);
+	CHECK(looked == 0x1FFu);
+	// The last one on the air: found from the fallback channel
+	for (unsigned t = 0; t < 60000u && !(radio_t3v.fallback == 2 && hw.rx_hz == T3_RX_HZ); t += 20) {
+		run(20);
+	}
+	t3_site_run(300);
+	CHECK(radio_t3v.fallback == 0 && radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ && radio_t3v.ctrl_from == 8);
+	// Lost there: the looks begin with it, not with the first
+	run(20000);
+	for (unsigned t = 0; t < 20000u && radio_t3v.fallback != 2; t += 20) {
+		run(20);
+	}
+	CHECK(radio_t3v.fallback == 2 && hw.rx_hz == T3_RX_HZ);
 	kv_t3_clear();
 	t3_cp_done();
 }

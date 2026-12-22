@@ -937,7 +937,7 @@ is taken as sent, so an open system's radios leave 0x0400 off.
 The entries: [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2. Control channels are hunted in entry order. All
 of them are hunted, `T3_CTRL_MAX` at a time. The channel plan's table takes the system's first `RADIO_T3_CHANS` channels;
 a grant on a later one needs the fixed plan or the channel's frequencies from the air. A look for the system from the
-fallback channel (12.5) starts with the first control channels each time and gets to two or three.
+fallback channel goes through them in turn (12.5).
 
 ### 12.3 Authentication key
 
@@ -1023,7 +1023,7 @@ says "Fallback".
 | Which | the trunked channel's own fallback when its tag has one (which may say none), else the system's; none when the channel's tag sets "no fallback" |
 | Checked | the fallback must be a conventional channel (no live tag) whose name check matches; else there is none |
 | When | the radio has been hunting, with no TSCC confirmed, for the hold time (0 = 30 s) |
-| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2 s) |
+| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2 s): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`) |
 | Returning | a TSCC of the system confirmed: the radio stays on it, takes the trunked channel back, registers, plays the system-back tone ([radio-features.md](radio-features.md) 4) and says "Back on <system>" |
 | Not found | back to the fallback channel |
 | PTT while looking | back to the fallback channel at once: PTT talks there |

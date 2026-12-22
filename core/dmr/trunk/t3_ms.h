@@ -540,6 +540,9 @@ typedef struct {
 
 void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now);
 void t3_ms_stop(t3_ms_t *ms);
+// The same for a short look for the system, again and again: the TSCC last camped on (none yet: the first control
+// channel) and then the programmed control channels from where the hunt was left, so every one gets its turn
+void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now);
 void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, const uint8_t d[T3_CSBK_BYTES]);
 void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc);
 void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot);

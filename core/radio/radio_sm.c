@@ -4290,8 +4290,8 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 		t3_ms_stop(&t3m);
 		sm->t3_on = false;
 	}
-	if (t3s.ctrl_from != 0) {
-		// From the system's first control channels each time: a look from the fallback channel only gets to a few
+	bool look = sm->t3_fb == 2;	// from the fallback channel: the hunt goes on from where it was left
+	if (t3s.ctrl_from != 0 && !look) {
 		t3s.ctrl_next = 0;
 		(void)radio_t3_next_ctrl(&t3s);
 	}
@@ -4360,7 +4360,11 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	}
 	bool killed = t3m.killed || sm->dmr_killed;	// any network's
 	last_net = net;
-	t3_ms_start(&t3m, &t3s.cfg, now_ms);
+	if (look) {
+		t3_ms_look(&t3m, &t3s.cfg, now_ms);
+	} else {
+		t3_ms_start(&t3m, &t3s.cfg, now_ms);
+	}
 	sm->t3_sd_seen = t3m.sd_rx.count;
 	t3_ms_set_stunned(&t3m, stunned);
 	t3_ms_set_killed(&t3m, killed);
