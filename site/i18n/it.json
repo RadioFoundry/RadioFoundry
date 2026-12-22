@@ -2486,6 +2486,8 @@
  "report.privacy_text": "Quando qualcosa fallisce, questa pagina invia al tracker degli errori degli sviluppatori (Sentry) l'errore, il passaggio in cui è avvenuto, gli ultimi passaggi della pagina prima di esso (come la porta scelta, cosa ha risposto la radio e cosa ha deciso la pagina su codec e chiave), il chip del cavo USB, il nome del tuo browser e il modello e la versione del firmware della radio. Per un file firmware che scegli: nome, dimensione e checksum; per un file che la pagina non sa aprire, anche il tipo e i primi 8 byte. Mai il tuo codeplug, nominativo, ID DMR o contenuto dei file. I rapporti che invii da Segnala un problema contengono ciò che elenca la finestra.",
  "report.privacy_off": "Disattiva con ?reporting=0.",
  "report.text_backend": "Invia questo rapporto agli sviluppatori. Contiene sempre i passaggi fatti da questa pagina e ciò che ha deciso (codec, chiave, piano di scrittura), l'errore, il modello della radio, le versioni del firmware, il chip del cavo USB e il nome del tuo browser. Vengono inviati anche i file selezionati qui sotto.",
+ "report.text_backend_editor": "Invia questo rapporto agli sviluppatori. Contiene i passaggi fatti da questa pagina, l'errore, il modello e la versione firmware della radio, il chip del cavo USB e il nome del tuo browser, ma mai il tuo codeplug.",
+ "report.attach_note_download": "Un codeplug contiene il tuo nominativo, l'ID DMR e i contatti, quindi Invia il rapporto non lo include mai. Per condividere un codeplug, seleziona la sua casella, scegli Scarica il rapporto e invia il file zip per email agli sviluppatori.",
  "report.describe_optional": "Messaggio (facoltativo)",
  "report.email": "Email, se vuoi una risposta (facoltativa)",
  "report.email_hint": "you@example.com",
