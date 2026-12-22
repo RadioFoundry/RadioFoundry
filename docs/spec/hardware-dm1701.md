@@ -2,7 +2,7 @@
 
 # Baofeng DM-1701 hardware (and its STM32 siblings)
 
-The Baofeng DM-1701, the Retevis RT84 and the TYT MD-UV380 / MD-UV390 (5 W and "Plus 10 W") are one board family:
+The Baofeng DM-1701, the Retevis RT84 and the TYT MD-UV380 / MD-UV390 (5 W and 10 W) are one board family:
 an STM32F405VGT6 (LQFP100) MCU, an HR_C6000 DMR baseband/codec chip, one AT1846S RF transceiver covering both VHF
 and UHF, a 160 x 128 color LCD on an 8-bit 8080-style bus, a 16 MB SPI NOR flash, a 3-row keypad matrix that shares
 its column lines with the LCD data bus, a rotary channel encoder, a volume potentiometer with a built-in power switch,
@@ -123,7 +123,6 @@ calling through a small assembly shim with an explicit frame avoids this.
 
 Main RAM and CCM are both nearly full in a full build (frame buffers, flash sector buffer, calibration copy, USB buffers, data-service buffers); plan buffers explicitly.
 
-
 ---
 
 ## 2. Pin assignments
@@ -175,7 +174,7 @@ All 100 pins that matter, by port. "In" pins have the pull noted. Active levels 
 | PC2 | in, EXTI2 falling | HR_C6000 RF_TX_INTER | the chip's RF_RX_EN / RF_TX_EN outputs are **not** routed to the MCU |
 | PC4 | out | PA enable 2: power control (APC) loop enable | high = on |
 | PC5 | out | PA enable 1: TX supply | high = on |
-| PC6 | out | PA band select (DM-1701, RT84, MD-UV380 5 W) | low = VHF PA, high = UHF PA. On the MD-UV390 Plus 10 W this pin is the LCD backlight instead |
+| PC6 | out | PA band select (DM-1701, RT84, MD-UV380 5 W) | low = VHF PA, high = UHF PA. On the 10 W MD-UV380 / MD-UV390 this pin is the LCD backlight instead |
 | PC7 | out, open drain | CTCSS/DCS PWM output | idles high; not used (the AT1846S generates sub-audio tones) |
 | PC8 | out | beep PWM output | idles low; not used (beeps go out as PCM via the HR_C6000) |
 | PC9 | AF4 open drain | I2C3_SDA (AT1846S) | |
@@ -196,7 +195,7 @@ All 100 pins that matter, by port. "In" pins have the pull noted. Active levels 
 | PD5 | AF12 | LCD WR (FSMC_NWE) | |
 | PD6 | out | LCD chip select | GPIO, active low (not an FSMC NE pin) |
 | PD7 | out | SPI flash chip select | idle high. (This pin is FSMC_NE1 but is not used as such) |
-| PD8 | out | LCD backlight (DM-1701, RT84, MD-UV380 5 W) | high = on, PWM by DMA (9.3). On the Plus 10 W this pin is the PA band select instead |
+| PD8 | out | LCD backlight (DM-1701, RT84, MD-UV380 5 W) | high = on, PWM by DMA (9.3). On the 10 W MD-UV380 / MD-UV390 this pin is the PA band select instead |
 | PD9 | out | RX audio source multiplexer | default high (HR_C6000 line out to the speaker amp); driven low to route the AT1846S audio output directly (used while sending AFSK audibly). Polarity meaning unverified |
 | PD12 | AF12 | LCD RS / D-C (FSMC_A17) | 0 = command, 1 = data |
 | PD13 | out | LCD reset | active low |
@@ -239,7 +238,6 @@ Transmitter safe state (`board_rf_safe`, [crash-log.md](crash-log.md) 8), at eve
 in `main()`: PA_EN1 (PC5) and PA_EN2 (PC4) low, PA band select (PC6) low, the APC DAC (PA4, DAC1 channel 1) 0 when its
 clock is on. The AT1846S and HR_C6000 keep their state until the next start.
 
-
 ---
 
 ## 3. Interrupts, DMA, timers
@@ -247,7 +245,7 @@ clock is on. The AT1846S and HR_C6000 keep their state until the next start.
 ### 3.1 Interrupt priorities
 
 RTOS kernel at the lowest priority; RTOS "max syscall" priority 4: ISRs that call RTOS APIs must be at 4..15. No
-interrupt uses 4. The level is even so a part with 3 priority bits can hold it (14.1, [gotchas.md](gotchas.md) 13.11).
+interrupt uses 4. The level is even so a part with 3 priority bits can hold it (14.1, [gotchas](gotchas/13-build.md) 13.11).
 
 | IRQ | Priority | Source |
 |---|---|---|
@@ -291,7 +289,6 @@ Memory-to-memory transfers on the F4 are only possible on DMA2. The frame buffer
 | TIM4 | 72 MHz | prescaler 7200, period 1000 | configured, no use found (unverified) |
 | TIM6 | 72 MHz | prescaler 1, period 30000 -> 1200 Hz; prescaler 7 -> 300 Hz | AFSK (APRS) bit clock |
 | TIM14 | 72 MHz | 1 MHz count, period 1000 | 1 kHz time base |
-
 
 ---
 
@@ -358,7 +355,6 @@ in practice the chip drives CK and WS on this board (unverified which register b
 Power down: PWD high. The microphone power (PA13) is usually switched with the receiver; some external speaker-mics
 generate false PTT events when their bias is removed, so keep PA13 high during receive power saving.
 
-
 ---
 
 ## 5. AT1846S RF transceiver
@@ -374,7 +370,7 @@ generate false PTT events when their bias is removed, so keep PA13 high during r
 | Read | address+W, register, then repeated transaction address+R, 2 bytes (high first). A stop between the two works |
 | Retries | the bus occasionally NAKs; retry up to 3 times with 1 ms between |
 | Bus clear | a transfer cut short in a read leaves the chip holding SDA low; the peripheral then reports busy and its reset doesn't help. After the third failed try: SCL clocked by hand until SDA is released (9 pulses at most), a stop, then the peripheral set up again. Diagnostics line 4 counts them (`clr`) |
-| Reference | 26 MHz assumed (reg 0x04 bit0 = 0 and reg 0x30 bit14 = 1 select 25.6/26 MHz and 26/13 MHz, i.e. 26 MHz). Unverified on the board |
+| Reference | 26 MHz (reg 0x04 bit0 = 0 and reg 0x30 bit14 = 1 select 25.6/26 MHz and 26/13 MHz; the DTMF tone values match the 13/26 MHz column of the chip's table) |
 | Paging | reg 0x7F selects the register page (0 or 1); page 1 holds the AGC table |
 
 Caching the last value written per register and page avoids redundant I2C traffic (writes that do not change a value
@@ -415,7 +411,7 @@ skip the action rather than block).
 | 25 | 0x5A = 0x06DB | unknown |
 | 26 | 0x63 = 0x16AD | pre-emphasis bypass threshold |
 | 27 | 0x0F = 0x8A24 | unknown |
-| 28 | 0x05 = 0x8763 | unknown (also written before every frequency change) |
+| 28 | 0x05 = 0x8763 | synthesizer mode, normal (5.6; written again before every frequency change) |
 | 29 | 0x30 = 0x40A4 | prepare calibration |
 | 30 | 0x30 = 0x40A6 | calibration enable |
 | 31 | wait 100 ms | |
@@ -560,12 +556,29 @@ Write sequence (RX or TX frequency):
 | Step | Action |
 |---|---|
 | 1 | 0x30 = idle value (5.3) |
-| 2 | 0x05 = 0x8763 ("normal" frequency mode) |
+| 2 | 0x05 = the mode word for the channel (below) |
 | 3 | 0x29 = high word |
 | 4 | 0x2A = low word |
 | 5 | 0x49 = 0x0C15 (squelch open/shut thresholds; see 5.9) |
 | 6 | 0x30 = RX on value |
 | 7 | set the PA DAC: the TX drive value when this was the TX frequency, 0 when RX |
+
+Reg 0x05 is the synthesizer mode. The chip's register table gives a normal word and a special word for channels on a
+harmonic of the reference clock, at the multiples of the reference / 4:
+
+| Reference | Special word | Special channels |
+|---|---|---|
+| 25.6 or 26 MHz | 0x8543 | multiples of 6.4 or 6.5 MHz |
+| 12.8 or 13 MHz | 0x86D3 | multiples of 3.2 or 3.25 MHz |
+| any | 0x8763 | every other channel (normal) |
+
+The word must be written with the receiver and transmitter off, before 0x29/0x2A (steps 1-4), and the normal word goes
+back on the next channel. A UV380-family board picks the 26 MHz rule (0x8543 at 136.5, 143 ... 169, 403, 409.5 ...
+474.5 MHz) with `uvf_variant_t.rf_spur_step_hz` and adds its own channels where its other clocks put a spur
+(`uvf_variant_t.rf_spurs`, checked first). The DM-1701 keeps 0x8763 on every channel: on the bench no word showed a
+spur at 136.5, 409.5, 448 or 455 MHz, and a special word below 455 MHz (0x8643) cut FM deviation by 1.1 dB. The
+word follows the channel frequency, not the synthesizer word with the TX or DMR receive offset. The driver API is
+`at1846s_set_spurs` and `at1846s_r05`.
 
 TX frequency offset (empirical): with the normal TX sequence (RX frequency written, then TX frequency written with RX
 on, then TX on) the carrier is about 3 kHz low; RadioFoundry adds +3.00 kHz (12.5 kHz) or +6.15 kHz (25 kHz FM) to
@@ -641,10 +654,16 @@ RadioFoundry's `tx_tone(hz)` (`boards/dm1701/radio_dm1701.c`, the roger beep and
 3.3) uses tone1 with 0x79 = 0xC000 and tone deviation 0x1C, and mutes the HR_C6000 microphone path (page 4 0xE0
 bit 6). `tx_tone(0)` and every return to receive restore the saved registers.
 
-DTMF (`tx_dtmf`, `radio-features.md` 3.7) is the same path with tone2 as well: 0x35 = the low tone, 0x36 = the high
-tone, voice_sel = 011 (tone1 + tone2), single tone select and enable as above (0x7A bit 15, the chip's own DTMF mode,
-times each digit itself and isn't used). The deviation is `DTMF_DEV` in 0x59 bits 15:6, 0x1C like the single tone
-until measured for the pair. A new digit only rewrites 0x35 and 0x36.
+DTMF (`tx_dtmf`, `radio-features.md` 3.7) doesn't use the AT1846S tone generator. With tone1 and tone2 both on
+(voice_sel 011), the chip sums the pair like a limiter: third-order products (2 x low - high, 2 x high - low) come out
+about 11 dB under the tones, and decoders refuse the digit (#1705). Instead the radio synthesizes the pair as PCM
+(`dtmf_synth_t`, `drivers/audio/tone_synth`) and sends it through the PWM audio path of 21.3.1 (`fm_tx_inject`, PC8 into
+MIC_P / MIC_N, voice tap, so the HR_C6000's pre-emphasis applies). Peaks are `DTMF_SYNTH_PEAK_LOW` 9900 and
+`DTMF_SYNTH_PEAK_HIGH` 13100 in PCM units, the high tone 2.4 dB above the low one, so that the pair arrives near equal
+after a receiver's de-emphasis. On the SDR bench, at 12.5 kHz the digits go out at 970-1090 Hz deviation (rms x sqrt 2),
+1930-2170 Hz at 25 kHz. Every other line in the audio is at least 33 dB under the strongest tone at 12.5 kHz and 37 dB
+at 25 kHz. Twist is +3.8 to +6.3 dB on the carrier and -0.4 to +1.8 dB received. Host FM audio and DTMF share the path,
+so a digit is refused while the host holds the transmitter.
 
 ### 5.9 RSSI, noise, squelch
 
@@ -662,7 +681,6 @@ threshold (RadioFoundry: 70 minus 3 per squelch step, 3 dB hysteresis), sampled 
 Roaming reads this RSSI as the site signal ([dmr-roaming.md](dmr-roaming.md) section 3). A survey visit relies on the
 AT1846S RSSI and the HR_C6000's sync acquisition needing well under 100 ms on a continuous BS outbound (a burst every
 30 ms); four 25 ms readings follow.
-
 
 ### 5.10 APRS AFSK transmit
 
@@ -750,7 +768,7 @@ bursts (an SFR, section 6) don't write it: they take the receive offset back out
 | VHF RX 5 V | PA5 | high if VHF | low | low | low |
 | TX supply (PA enable 1) | PC5 | low | high | high | low |
 | APC loop enable (PA enable 2) | PC4 | low | high | high | low |
-| PA band select | PC6 (PD8 on Plus 10 W) | don't care | low | high | low |
+| PA band select | PC6 (PD8 on the 10 W MD-UV380) | don't care | low | high | low |
 | APC reference | DAC1 / PA4 | 0 | drive value | drive value | 0 |
 | HR_C6000 PWD | PE6 | low | low | low | high |
 
@@ -792,7 +810,6 @@ Ordering:
 
 Powering both receivers together and powering only the band in use both work; RadioFoundry powers only the band in use.
 
-
 ---
 
 ## 7. TX power control (DAC)
@@ -800,50 +817,61 @@ Powering both receivers together and powering only the band in use both work; Ra
 DAC channel 1 on PA4, 12-bit right aligned, output buffer on, no trigger: 0..4095. The DAC value sets the APC loop
 reference: higher = more power. The calibration table gives 8-bit points scaled x16 to 12 bits (section 12).
 
-Power levels from four calibrated curves (very low, low, mid, high), each interpolated against frequency (12.3):
+Power levels from the calibrated curves, each interpolated against frequency (12.3). The factory measures the low,
+mid and high rows; the very low row is the low row times a fixed factor (12.1), so no level under 1 W rests on the
+very low row. The levels under 1 W come from the 1 W and 2 W drives (`boards/uv380_family/power_uvf.h`), as in 7.1.
 
 | Level | Nominal (5 W radios) | DAC value |
 |---|---|---|
-| 0 | 50 mW | very low - 160, or 0 if very low <= 160 |
-| 1 | 250 mW | very low |
-| 2 | 500 mW | very low + (low - very low) x f0 |
-| 3 | 750 mW | very low + (low - very low) x f1 |
-| 4 | 1 W | low |
-| 5 | 2 W | mid |
-| 6 | 3 W | mid + (high - mid) x f2 |
-| 7 | 4 W | mid + (high - mid) x f3 |
-| 8 | 5 W | high |
-| 9 | user | user-set DAC value |
+| 0 | 250 mW | 0.66 × low, at most the 500 mW drive |
+| 1 | 500 mW | low − (mid − low) / 2 (`pa_level_below`: a straight line in power through 1 W and 2 W) |
+| 2 | 750 mW | low − (mid − low) / 4 |
+| 3 | 1 W | low |
+| 4 | 2 W | mid |
+| 5 | 3 W | mid + (high − mid) × u0 |
+| 6 | 4 W | mid + (high − mid) × u1 |
+| 7 | 5 W | high |
 
-Interpolation fractions (empirical):
+Interpolation fractions (empirical, `uvf_variant_t.upper`):
 
-| Radio | Band | f0 | f1 | f2 | f3 |
-|---|---|---|---|---|---|
-| DM-1701 / RT84 | VHF | 0.45 | 0.75 | 0.25 | 0.53 |
-| DM-1701 / RT84 | 220 MHz | 0.45 | 0.75 | 0.25 | 0.53 (estimate, untested) |
-| DM-1701 / RT84 | UHF | 0.46 | 0.73 | 0.14 | 0.36 |
-| MD-UV380 5 W | VHF / 220 / UHF | 0.35 / 0.38 / 0.40 | 0.70 | 0.34 / 0.30 / 0.25 | 0.61 / 0.59 / 0.55 |
-| MD-UV390 Plus 10 W | VHF / 220 / UHF | 0.58 / 0.58 / 0.55 | 0.83 / 0.83 / 0.75 | 0.21 / 0.21 / 0.17 | 0.45 / 0.45 / 0.43 |
+| Radio | Band | u0 | u1 |
+|---|---|---|---|
+| MD-UV380 5 W | VHF / UHF | 0.34 / 0.25 | 0.61 / 0.55 |
+| MD-UV390 Plus 10 W | VHF / UHF | 0.21 / 0.17 | 0.45 / 0.43 |
 
-On the 10 W radio levels 5-8 are 2 W, 3 W, 5 W, 10 W: level 5 = low + (mid - low) x f2, level 6 = low + (mid - low) x
-f3, level 7 = mid, level 8 = high. Clamp to 4095.
+The 10 W radio names levels 4-7 2 W, 3 W, 5 W and 10 W on the same rows. Clamp to 4095. The 250 mW rule and the line
+under 1 W were measured on a DM-1701 (7.1); the MD-UV380 uses the same PA path, not yet swept on its own.
 
 ### 7.1 Five levels (DM-1701)
 
-The DM-1701 uses five levels in place of the nine above ([power-calibration.md](../testing/power-calibration.md)): the
-two low levels are fixed DAC values per band, the next two lie between factory rows, the top level is the high row.
+The DM-1701 uses five levels in place of the eight above ([power-calibration.md](../testing/power-calibration.md)).
+1 W and 2.5 W lie between factory rows, the top level is the high row, and the two levels under 1 W come from the
+1 W and 2.5 W drives (`boards/uv380_family/power_uvf.h`), never from a fixed drive.
 
-| Level | Name | VHF | UHF |
-|---|---|---|---|
-| 0 | 100 mW | 517 | 339 |
-| 1 | 500 mW | 800 | 620 |
-| 2 | 1 W | very low + (low - very low) x 0.723 | very low + (low - very low) x 0.838 |
-| 3 | 2.5 W | low + (mid - low) x 0.791 | low + (mid - low) x 0.809 |
-| 4 | 5 W | high | high |
+| Level | Name | Drive |
+|---|---|---|
+| 0 | 250 mW | 0.66 × the 1 W drive, at most the 500 mW drive |
+| 1 | 500 mW | 1 W drive − (2.5 W drive − 1 W drive) / 3 (`pa_level_below`) |
+| 2 | 1 W | very low + (low − very low) × 0.723 (VHF), × 0.838 (UHF) |
+| 3 | 2.5 W | low + (mid − low) × 0.791 (VHF), × 0.809 (UHF) |
+| 4 | 5 W | high |
 
-These values are a draft: they come from the SDR bench's relative levels at 145.51 and 449.9 MHz with the high row
-taken as 5 W, and came out within 0.2 dB of their spacing there. No wattmeter reading backs them yet, and the zero
-point and cliff of the procedure are not measured.
+The PA has no hard cliff: swept top-down in 10-count steps, the output falls smoothly to zero, and √P is close to a
+straight line in the drive above about 0.1 W. Where the output falls under 20 mW moves widely, with no link to the
+rows: 150-425 counts over the six points, so the drive for 0.1 W lies at 0.33-0.65 of the 1 W drive. No rule on
+the rows put 100 mW within 6 dB at every frequency, so the lowest level is 250 mW.
+
+Measured on one radio, FM, W:
+
+| Band, point | 250 mW | 500 mW | 1 W | 2.5 W | 5 W |
+|---|---|---|---|---|---|
+| VHF bottom | 0.52 | 0.74 | 1.08 | 2.27 | 4.58 |
+| VHF middle | 0.49 | 0.79 | 1.19 | 3.06 | 4.99 |
+| VHF top | 0.11 | 0.32 | 0.97 | 3.42 | 5.94 |
+| UHF bottom | 0.58 | 0.77 | 1.41 | 3.31 | 5.74 |
+| UHF middle | 0.52 | 0.75 | 1.21 | 3.06 | 5.51 |
+| UHF top | 0.28 | 0.64 | 1.10 | 2.91 | 5.13 |
+
 
 Relative output against the DAC value, same radio and frequencies (dB below the high row):
 
@@ -948,7 +976,7 @@ ripple there (0.3 dB at UHF), in a pattern that repeats every fifth burst, and t
 level at 146 MHz.
 
 Key-down: TIM7 drops the PA 30 ms after the RF TX interrupt, when the burst's last symbol ends
-([gotchas.md](gotchas.md) 3.4); the timeslot interrupt after it puts the receiver back and stays the fallback. The
+([gotchas](gotchas/03-tx-rx-pa.md) 3.4); the timeslot interrupt after it puts the receiver back and stays the fallback. The
 carrier is 30 dB down 0.5-0.9 ms after the last symbol's end, inside the 1.25 ms guard time. Dropped at the timeslot
 interrupt alone it fell 1.7-1.8 ms after the last symbol, about 0.5 ms into the next slot. By level at 432, 445 and
 449.9 MHz: 100 mW to 2.5 W reach -3 dB 0.43-0.47 ms after the last symbol's end and are 30 dB down by 0.49-0.58 ms;
@@ -974,9 +1002,8 @@ drive counts × ms):
 Keyed at the level's drive 1 ms after the interrupt, as before the rule, the lowest level's first symbol was 13 dB low
 at UHF and 24 dB low at VHF.
 
-Without a loaded calibration RadioFoundry drives a fixed DAC value of 300 (`DM1701_DAC_UNCALIBRATED` in
-`boards/dm1701/radio_dm1701.c`), a very low drive.
-
+Without a valid calibration at the TX frequency RadioFoundry doesn't transmit there (`tx` in
+`boards/uv380_family/radio_uvf.c`).
 
 ---
 
@@ -1000,7 +1027,6 @@ the HR_C6000 puts its FM receive audio on I2S (21). The audio tap says so (`AUDI
 through the shared stream (`aprs.md` 5.3). The stream is gated by the FM feed-through (4:0x36), so it stays on
 at volume zero (11.2). The HR_C6000's RX RAM carries the same audio ungated, for a later receive
 path of the board's own.
-
 
 ---
 
@@ -1027,7 +1053,7 @@ After each burst RadioFoundry writes 0x00 to the data address so the shared data
 is scanned.
 
 The case's lens hides about 5 px at the left and right edges. RadioFoundry's safe-area insets default to 5 px left and right,
-none top and bottom (`CONFIG_DISPLAY_INSET*` in `boards/dm1701/config.mk`, `ui.md` 1).
+none top and bottom (`DISPLAY_INSET*` in `boards/dm1701/board.mk`, `ui.md` 1).
 
 ### 9.2 Controller type and orientation
 
@@ -1045,7 +1071,7 @@ MD-UV380 panels are always treated as RGB order. MADCTL (0x36) written at the en
 type 2, 0xA0 for types 0 and 3. Color: RGB565 big-endian on the bus (high byte first); in BGR panels red and blue fields
 are swapped.
 
-On the MD-UV380, security register 3 byte 0x1C = 0xF4 identifies a Plus 10 W radio (seen, not used).
+On the MD-UV380, security register 3 byte 0x1C does not tell 5 W from 10 W ([hardware-mduv380.md](hardware-mduv380.md) 4).
 
 ### 9.3 Init sequences (data)
 
@@ -1122,7 +1148,7 @@ Inversion: 0x21 / 0x20.
 
 ### 9.4 Backlight
 
-PD8 (PC6 on Plus 10 W), active high. Dimming: a 101-entry table of 32-bit words is sent by DMA2 Stream1 (TIM1 CC1
+PD8 (PC6 on the 10 W MD-UV380), active high. Dimming: a 101-entry table of 32-bit words is sent by DMA2 Stream1 (TIM1 CC1
 request, circular, 100 transfers) to the port's BSRR register: entry 0 sets the pin, entry N resets it, all others are
 0, so the duty is N %. 0 % and 100 % stop the DMA and drive the pin directly.
 
@@ -1228,7 +1254,6 @@ is read from it. The tail was measured on one DM-1701, at room temperature; the 
 display connector in the FCC photos, so a switch, not a boost driver). For sampling over the debug link, avoid rates on
 whole kHz: its USB frames are 1 ms apart, so the samples lock to the PWM phase and the average is biased.
 
-
 ---
 
 ## 10. Keypad, side keys, encoder, PTT
@@ -1308,7 +1333,6 @@ When the battery reading drops below 5.5 V (11.1) the switch is treated as off: 
 drives PA7 low, which removes power. This also means a deeply discharged battery looks like "switch off" (unverified
 whether there is a second sense path).
 
-
 ---
 
 ## 11. Analog inputs
@@ -1336,7 +1360,7 @@ RadioFoundry's thresholds: `board.battery_low_mv` 6200, `battery_critical_mv` 60
 ### 11.2 Volume pot
 
 Log-taper pot read on PA0. Raw ranges (measured): DM-1701 min about 29, max about 2075,
-breakpoint about 318; MD-UV380 22..2070, breakpoint 309; MD-UV390 Plus 10 W 19..2054, breakpoint 308; RT3S 23..2020,
+breakpoint about 318; MD-UV380 22..2070, breakpoint 309; MD-UV380 / MD-UV390 10 W 19..2054, breakpoint 308; RT3S 23..2020,
 breakpoint 317; MD-2017 32..2048, breakpoint 321. A two-segment linear approximation around the breakpoint maps it to
 -31..+31 dB, with a "minimum = mute" zone at the bottom (with 5 counts of hysteresis). RadioFoundry writes the knob's
 0..100 % linearly over -31..+31 steps of HR_C6000 4:0x37 ([modem-hrc6000.md](modem-hrc6000.md) 2). The same gain scales
@@ -1385,7 +1409,6 @@ reading over the ADC's 72 dB, from the shared scale in `drivers/audio/miclevel/m
 Internal sensor: 943 counts at 25 C, 3.1 counts per C (datasheet nominal 0.76 V and 2.5 mV/C at
 3.3 V reference). Uncalibrated, coarse.
 
-
 ---
 
 ## 12. Calibration data
@@ -1416,7 +1439,7 @@ converting: low x= k1, mid x= k2, high x= k3.
 | DM-1701 / RT84 | VHF | 0.61 | 1.00 | 0.85 | 1.30 |
 | DM-1701 / RT84 | UHF | 0.65 | 1.00 | 0.86 | 1.70 |
 | MD-UV380 5 W | VHF / UHF | 0.63 / 0.72 | 1.00 | 1.00 / 1.05 | 1.10 / 1.25 |
-| MD-UV390 Plus 10 W | VHF / UHF | 0.35 / 0.40 | 0.65 / 0.70 | 1.25 / 1.20 | 1.40 / 1.35 |
+| MD-UV380 / MD-UV390 10 W | VHF / UHF | 0.35 / 0.40 | 0.65 / 0.70 | 1.25 / 1.20 | 1.40 / 1.35 |
 
 ### 12.2 Table layout (512 bytes)
 
@@ -1545,7 +1568,6 @@ HR_C6000 FM TX deviation coefficients used instead of the table rows:
 | VHF 25 kHz | 0x73 (0x68 noted as the start of distortion) | 0x18 | 0x06 |
 | VHF 12.5 kHz | 0x37 | 0x10 | 0x04 |
 
-
 ---
 
 ## 13. SPI flash
@@ -1554,11 +1576,11 @@ HR_C6000 FM TX deviation coefficients used instead of the table rows:
 
 | Item | Value |
 |---|---|
-| Part | Winbond W25Q128 class, 16 MB; JEDEC 0x9F returns manufacturer 0xEF (Winbond; others may appear) and device 0x4018 |
+| Part | 16 MB. Winbond W25Q128 class: JEDEC 0x9F returns manufacturer 0xEF and device 0x4018. Newer units: Puya PY25Q128HA, JEDEC 85 20 18 (measured on a unit, the commands below work) |
 | Bus | SPI1 master, mode 0 (CPOL 0, CPHA first edge), MSB first, 8 bit, APB2/16 = 4.5 MHz; CS = PD7 (GPIO) |
 | Commands used | 0x03 read, 0x02 page program (256 B), 0x20 4 KB sector erase, 0x06 write enable, 0x05/0x35/0x15 status 1/2/3, 0x9F JEDEC ID, 0x48 read security register (3 address bytes + 1 dummy) |
 | Busy wait | poll status 1 bit 0 with 1 ms sleeps |
-| Init check | treat "device ID != 0x4018" as a flash failure (safe mode) |
+| Init check | a part of a family in the shared table ([flash-parts.md](flash-parts.md)) that holds the map (13.2); any other is a flash failure (safe mode) |
 
 ### 13.2 Map
 
@@ -1585,8 +1607,7 @@ records are in `open-firmware-cps.md`.
 | 0xF00000 - 0xF3FFFF | (ours) | 256 KB | staging area for a codeplug written over TFTP (`tftp.md` 4): the commit record, then the staged image |
 | 0xF40000 - 0xFFFFFF | | 768 KB | unused |
 | security register 1-2 | | 512 B | factory calibration (read only) |
-| security register 3 | | 256 B | factory flags: 0x1C (0xF4 = MD-UV390 Plus 10 W), 0x1D (LCD type) |
-
+| security register 3 | | 256 B | factory flags: 0x1D (LCD type) |
 
 ---
 
@@ -1598,7 +1619,7 @@ records are in `open-firmware-cps.md`.
 | RTC | LSE 32.768 kHz, 24 h format; keeps time while the MCU has power (no separate backup battery confirmed, unverified) |
 | LEDs | PE0 green, PE1 red, active high |
 | Backup SRAM | unused |
-| Watchdog | RadioFoundry starts the IWDG and feeds it from the idle task (`CONFIG_WATCHDOG`, [watchdog.md](watchdog.md)) |
+| Watchdog | RadioFoundry starts the IWDG and feeds it from the idle task ([watchdog.md](watchdog.md)) |
 
 ### 14.1 Geehy APM32F407 in place of the STM32F405
 
@@ -1608,7 +1629,7 @@ can't tell the two apart that way. The differences that matter here:
 
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
-| NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas.md](gotchas.md) 13.11) |
+| NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas](gotchas/13-build.md) 13.11) |
 | ADC and temperature calibration in system memory | missing (user reports) | none: nothing reads them |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
@@ -1733,7 +1754,6 @@ Other loader facts:
 - A manufacturer's firmware file is recognized by its first 16 bytes "OutSecurityBin" followed by two zero bytes; it must
   never be flashed as an application image.
 
-
 ### 15.4 Software entry to a bootloader
 
 Goal: re-flash over USB without someone holding PTT + side key 1 at power-on (15.1). There are two possible routes,
@@ -1806,7 +1826,6 @@ debug link and the stub writes the application sectors itself ([stub-stm32f4.md]
 check above as its safety net: it erases sector 3 first and programs the word at 0x0800C000 last, so an interrupted
 update leaves the radio in DFU at the next power-on with no keys held.
 
-
 ---
 
 ## 16. USB
@@ -1835,14 +1854,13 @@ USB gotchas found on the DM-1701:
   re-arm the OUT endpoint only after the NTB has been consumed (natural flow control).
 - The reduced-power clock must not be entered while USB is configured (1.3).
 
-
 ---
 
 ## 17. Variants
 
 Build variants: DM1701, RT84, MDUV380, MDUV380_10W_PLUS. The MD-2017 is not built: its pins are not defined.
 
-| Aspect | DM-1701 | RT84 | MD-UV380 / UV390 5 W | MD-UV390 Plus 10 W | MD-2017 (partial code only) |
+| Aspect | DM-1701 | RT84 | MD-UV380 / UV390 5 W | MD-UV380 / UV390 10 W | MD-2017 (partial code only) |
 |---|---|---|---|---|---|
 | Visible LCD rows | 120 (8-row offset) | 128 | 128 | 128 | 128 |
 | LCD type source | sec. reg 3 byte 0x1D, DM-1701 table (9.2) | as DM-1701 (unverified) | sec. reg 3 byte 0x1D, MD-UV380 table, always RGB | as MD-UV380 | fixed: type 3, RGB |
@@ -1856,12 +1874,11 @@ Build variants: DM1701, RT84, MDUV380, MDUV380_10W_PLUS. The MD-2017 is not buil
 | Power fractions | 7, 12.1 DM-1701 rows | same | 5 W rows | 10 W rows | |
 | AT1846S count | 1 | 1 | 1 | 1 | 2 (two independent receivers) |
 | DFU key | DM-1701 key | DM-1701 key (unverified) | MD-UV380 key | MD-UV380 key | MD-UV380 key |
-| 10 W identification | n/a | n/a | sec. reg 3 byte 0x1C = 0xF4 means Plus 10 W | | |
+| 10 W identification | n/a | n/a | none: the label ([hardware-mduv380.md](hardware-mduv380.md) 13) | | |
 | Soft volume (volume shown on screen) | yes | yes | yes | yes | no |
 
 Everything else (MCU pins for RF, HR_C6000, AT1846S, SPI flash, USB, clocks, flash layout, codec address) is the same
 across the family.
-
 
 ---
 
@@ -1947,7 +1964,7 @@ locked onto (gotchas 14.12). With `sfr_rx` 1 or 2 it falls over to the other cop
 ## 21. Audio paths for USB audio (bench study)
 
 Which audio paths reach the MCU, for the USB audio design ([usb-audio.md](usb-audio.md)). Measured with probe firmware:
-`CONFIG_AUDIO_PROBE=y` adds debug link command 0x10 ([debuglink.md](debuglink.md) 3.14), which reads and writes
+`CONFIG_BENCH_DIAG=y` adds the audio probe, debug link command 0x10 ([debuglink.md](debuglink.md) 3.14), which reads and writes
 HR_C6000 registers, runs the PCM stream with a test tone and reports both I2S channels' levels.
 `tests/hil/test_audio_probe.py` runs the experiments.
 
@@ -1957,7 +1974,6 @@ HR_C6000 registers, runs the PCM stream with a test tone and reports both I2S ch
 | FM receive audio to the MCU | **Yes, two ways** (bench, 2026-10-12, 21.3.1). The I2S stream carries it with the default settings, squelch gated. The HR_C6000's RX RAM carries it ungated, 8 kHz big endian 16-bit, one 256-sample half per 32 ms, with de-emphasis switchable (0x34 bit 5): the voice and flat modes of [usb-audio.md](usb-audio.md) 5.5, flat from about 300 Hz up |
 | MCU audio into the FM modulator | **Yes: PWM on PC8 into the mic input (candidate E, to be built), or the modulator's offset register** (bench, 2026-10-12, 21.3.1): the firmware writes 0x04 (two-point MOD1 offset) about 37,000 times a second, about 57-75 Hz deviation a step, so about 6 bits of resolution at normal deviation, and none of the chip's FM processing (pre-emphasis, limiter, CTCSS: the MCU does them). No path makes the chip's own FM chain take MCU samples: the TX RAM is a tap the codec writes, external-codec mode reads pins 16-20, which don't reach the MCU. The chip's selcall tone generator takes phase steps from the MCU: clean AFSK |
 | An MCU ADC on the RX audio line, or a free DAC on the mic line | **No.** ADC1 sees only the volume pot, the battery and a mic level tap; DAC1 drives the PA power, the DAC2 pin is a GPIO (21.1) |
-
 
 ### 21.1 What the board has
 
@@ -1975,7 +1991,7 @@ datasheet; register table and appendix A in its Chinese section):
 
 The I2S link (SPI3 as I2S slave on PA15/PC10/PC11/PC12, the HR_C6000 driving the clocks): Philips, 16-bit data in
 32-bit frames, both channels, 8 kHz, circular DMA on DMA1 streams 0 and 5 in 20 ms halves
-(`platform/stm32f4/hrc/i2s_pcm.c`, `hal/hal_audio.h`). This is the only audio data path between the MCU and the radio.
+(`platform/cortexm/hrc/hrc_pcm.c`, `platform/stm32f4/hrc/hrc_mcu.c`, `hal/hal_audio.h`). This is the only audio data path between the MCU and the radio.
 
 No other path exists on this board: ADC1's four inputs are the volume pot (PA0), battery (PA1), mic level (PA3) and
 the temperature sensor; DAC channel 1 (PA4) sets the PA power (APC); the DAC channel 2 pin (PA5) is the VHF receiver
@@ -2043,7 +2059,7 @@ for transmit.
 | FM TX from the chip's tone generator | **yes, AFSK-class.** 2-tone mode (0xA1 = 0x10, 0xA0 = 0x39), "long A", retriggered by 0x60 0x00 -> 0x80 while keyed: tone A comes from its 16-bit phase step at aux 0x11A (f / 32000 x 2^16, written through page 1 with an extended address). Rewritten every 100 ms from the host it switches cleanly between 1200 and 2200 Hz at about 2.2 kHz rms deviation: a phase-continuous AFSK generator inside the FM chain |
 | FM TX source switch | 0x06 bit 2 (external codec) moves the FM chain's input off the built-in codec: LINEIN2's tone stops the moment it is set. The external port (pins 16-20) isn't wired to the MCU, and the MCU's I2S tone doesn't reach the air in that mode (with 0x36 bit 7 and 0x22 bits 1-2 too). A wire from the MCU's PCM output (PC11) to ADCDAT (pin 19) would make it a full-quality path (candidate D) |
 | PC8 into MIC_P / MIC_N | **yes, no mod.** A 1 kHz square wave on PC8 (the beep PWM, TIM8 CH3, probe op 12) goes on air as a 1 kHz tone at 3.0 kHz rms deviation (SINAD 8.1 dB: a square wave's harmonics) once 0xE0 bits 1-2 (MIC_P, MIC_N) are on; nothing with only LINEIN1 or LINEIN2 on. The beep net reaches the differential mic input, so PWM at a high carrier with the duty set by each sample feeds the chip's own FM chain (pre-emphasis, limiter, CTCSS) through the codec ADC |
-| PWM audio on PC8 | **the best path so far.** A sine by PWM (probe op 14: TIM8 CH3, the duty rewritten each carrier period by DMA) into MIC_P / MIC_N: 1 kHz at 1 kHz rms deviation (4 % of the PWM range) 14.1 dB SINAD; at 2.6 kHz rms (10 %, mic first stage -12 dB) 15.6 dB; more drives the limiter. The carrier (17.6-140 kHz) makes no difference: the board and the codec filter it. The floor with MIC_P / MIC_N on and no audio is 115 Hz rms in the voice band (50 Hz with them off). Flat (0x34 bits 7-5 off) the response is 300 Hz 0 dB, 1 kHz 0 dB, 2 kHz -3.5 dB, 2.5 kHz -5.3 dB, 3 kHz -7 dB, 3.5 kHz -14 dB, nothing at 3.8 kHz: the codec's 8 kHz sampling. Fine for voice and 1200 / 4800 baud (equalized); not 9600. Host FM transmit (`fm_tx_inject`, `audio_uvf.c`) uses it at 72 kHz, nine carrier periods a sample, full scale ±50 steps (about 2.6 kHz rms before the limiter), `fm_tx_nominal_peak` 13800: a host 1 kHz tone at 13800 went out at 1.1-1.2 kHz rms (1.68 kHz peak), 13-14 dB SINAD (2026-10-13) |
+| PWM audio on PC8 | **the best path so far.** A sine by PWM (probe op 14: TIM8 CH3, the duty rewritten each carrier period by DMA) into MIC_P / MIC_N: 1 kHz at 1 kHz rms deviation (4 % of the PWM range) 14.1 dB SINAD; at 2.6 kHz rms (10 %, mic BL2 -12 dB) 15.6 dB; more drives the limiter. The carrier (17.6-140 kHz) makes no difference: the board and the codec filter it. The floor with MIC_P / MIC_N on and no audio is 115 Hz rms in the voice band (50 Hz with them off). Flat (0x34 bits 7-5 off) the response is 300 Hz 0 dB, 1 kHz 0 dB, 2 kHz -3.5 dB, 2.5 kHz -5.3 dB, 3 kHz -7 dB, 3.5 kHz -14 dB, nothing at 3.8 kHz: the codec's 8 kHz sampling. Fine for voice and 1200 / 4800 baud (equalized); not 9600. Host FM transmit (`fm_tx_inject`, `audio_uvf.c`) uses it at 72 kHz, nine carrier periods a sample, full scale ±50 steps (about 2.6 kHz rms before the limiter), `fm_tx_nominal_peak` 13800: a host 1 kHz tone at 13800 went out at 1.1-1.2 kHz rms (1.68 kHz peak), 13-14 dB SINAD (2026-10-13) |
 | 0x04 response | **flat to 6 kHz**: 16 steps give 689, 661, 650, 633 and 599 Hz rms deviation at 1, 3, 3.8, 4.8 and 6 kHz. It skips the codec, so it is the only no-mod transmit path wide enough for 9600 baud FSK (flat to 4.8 kHz; a 25 kHz channel, 0x34 bit 4). Its resolution (about 6 bits) and the CPU it takes (32,700 bus writes a second) remain; receiving 9600 needs the AT1846S audio output on an MCU ADC (a mod), the RX RAM tap being 8 kHz |
 | SINAD reference | not settled: the tone generator's "long A" plays in bursts of about 0.5 s, so its 10.6 dB SINAD (2.2 kHz rms) mixes tone and gaps. The bench's own ceiling still needs a steady clean source (a signal generator, or the bench's own modem board in FM) |
 | Pins 16-20 wiring | **not wired to the MCU.** External-codec mode (0x06 bit 2) stops the I2S lines the MCU sees (PA15 WS, PC10 CK, PC12 SD) and starts none; pins 16-20 as the chip's timed GPIO outputs (0xC7-0xD0), keyed, move no MCU pin (probe op 13 scans) |
@@ -2095,7 +2111,7 @@ The probe experiments, in the order they were run:
 With the AMBE codec merged as usual:
 
 ```
-make BOARD=dm1701 CONFIG_AUDIO_PROBE=y BUILD=build/dm1701-probe   # flash build/dm1701-probe/rfoundry_dm1701.bin
+make BOARD=dm1701 CONFIG_BENCH_DIAG=y BUILD=build/dm1701-probe   # flash build/dm1701-probe/rfoundry_dm1701.bin
 python3 -m pytest tests/hil/test_audio_probe.py -v -s -rs          # stream in FM, the receive variants (NOAA), RX RAM
 python3 -m pytest tests/hil/test_audio_probe.py -v -s -rs --allow-rf --allow-service-stop -k tx   # I2S and RAM TX variants
 ```
@@ -2121,7 +2137,6 @@ Expected readings: in FM receive with the defaults, both channels near silence (
 works for receive if, with NOAA audible and the squelch open, one channel's RMS rises well above (4x or more) its value
 on a quiet frequency. For transmit, the SDR bench's voice band RMS deviation with the tone and the candidate setting
 is well above the "mic muted, no tone" row.
-
 
 ## 22. Facts moved from the shared specs
 

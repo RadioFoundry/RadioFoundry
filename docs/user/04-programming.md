@@ -30,7 +30,7 @@ server: files, the codeplug and your RadioID API key stay on your computer.
    When the radio's DMR ID database would take 20 seconds or more to read (megabytes over the programming cable), the
    editor first says how long and asks whether to read it too. Skip it unless you want
    to edit the database or keep it in a saved file: a write then leaves the radio's database as it is. The
-   **DMR ID Database** tab can read it later.
+   **DMR ID Database** tab can read it later, or remove it without reading it.
 3. Edit the codeplug.
 4. Choose **Write to Radio**. The editor compares the codeplug with the radio's and writes only the bytes that
    changed. It shows how many bytes and about how long it takes, then writes and verifies them. The radio loads the
@@ -39,11 +39,15 @@ server: files, the codeplug and your RadioID API key stay on your computer.
 After a read, the editor says when a newer RadioFoundry release is out for the radio, and what it adds to reading and
 writing (faster transfers, the compact ID database). **Update Firmware** opens the [web installer's Update](02-installing.md#updating-radiofoundry)
 in a new tab and lets go of the radio's port, so the installer can connect. The codeplug and settings stay on the radio
-through the update. If the update changes the radio's power levels, the power picked in Settings, for the VFOs and for
+through the update. If the update changes the radio's power levels, the power picked in Settings (Default power), for the VFOs and for
 APRS goes back to the radio's default: check it before you transmit. A channel's power in the codeplug maps to the
 nearest new level.
 
 ### Programming several radios
+
+Opening a saved file or draft sends its valid settings area, including its channel modes and trunking systems.
+After reading from a radio, edits on that connection merge only the settings you changed, preserving settings
+changed in the radio's menus. A file without a valid settings area leaves the radio's existing area intact.
 
 To put one codeplug into several radios, write it to each in turn. Before each write the editor checks which radio is
 connected. A radio swapped on the programming cable is read again before anything is written, so the write is
@@ -63,8 +67,8 @@ A radio whose memory chip is too small for RadioFoundry's settings area can't st
 says so instead of reading it ([radios](23-radios.md) lists the models where this can happen).
 
 Write to Radio is blocked while the **Problems** tab lists errors, such as a name that is too long or a frequency that
-isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel without a TX contact, don't
-block it.
+isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel with neither a TX contact nor a
+talkgroup in its RX group list ([PTT calls talkgroup 9](09-dmr.md)), don't block it.
 
 A browser can't reach a radio in USB network mode. There, choose **Save > For USB Network** and send the file with
 TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
@@ -168,7 +172,8 @@ The NXDN Scrambler is a 15-bit algorithm with 32,767 possible keys. The NXDN sta
 data calls, but RadioFoundry currently supports it for conventional voice calls only. It deters casual listening,
 but does not provide dependable security, and the receiver cannot verify who sent a scrambled call. Use scrambling
 only in licensed services that permit it. Most countries prohibit using codes or ciphers that obscure the meaning of amateur
-radio messages. The Amateur firmware variant disables the NXDN Scrambler.
+radio messages ([Encryption on amateur frequencies](#encryption-on-amateur-frequencies)). The Amateur firmware variant
+disables the NXDN Scrambler.
 
 To use the NXDN scrambler:
 
@@ -187,6 +192,19 @@ does not transmit.
 **Show scrambler seeds** reveals the stored values. File exports omit the keys by default. Zone shares omit them
 as well.
 
+#### Encryption on amateur frequencies
+
+Most countries don't allow messages encoded to obscure their meaning on amateur frequencies. In the US the rule is
+47 CFR 97.113(a)(4). Encryption and scrambling belong in licensed services that permit them.
+
+The Codeplug Editor lists a warning under **Problems** for a channel that transmits with an AES key or an NXDN
+scrambler key on a frequency from 144 to 148 MHz, 222 to 225 MHz or 420 to 450 MHz, the edges included. These ranges are the
+common amateur 2 m, 1.25 m and 70 cm allocations. A receive-only channel gets no warning. Basic privacy keys are set on the
+radio, not in the codeplug, so the editor can't check them.
+
+The warning blocks nothing. The codeplug still saves and writes, and the radio doesn't refuse to transmit. Receiving
+encrypted calls is not affected. Each operator is responsible for following the terms of their license.
+
 **P25 Trunking system** (Systems tab, type P25 Trunking). A new system is listen only: set **Transmit** to register and
 transmit.
 
@@ -196,7 +214,7 @@ transmit.
 | Control channel NAC | Blank: any |
 | Control channels | RX in MHz, tried top to bottom. TX, identifier and channel number can stay 0 when the control channel announces them |
 | Skip encrypted calls | Don't follow a grant for an encrypted call |
-| Hold after a call | Seconds on the voice channel after a call ends. 0: back to the control channel at once |
+| Hold after a call | Seconds the radio waits for a reply after a call's last voice. Calls to other talk groups are not followed meanwhile. With **Follow every group of the system** on, 0 returns to the control channel at once, so a quick reply can be missed |
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |
 | Change site below (sites and roaming) | Kept in the codeplug; the radio doesn't change site on signal level yet |
 
@@ -206,6 +224,28 @@ plan entry the radio uses the plan the control channel sends.
 **P25 trunked channel:** pick the **System** and the talk group (**TX contact**). **Follow every group of the system**
 follows calls to every talk group, not just the channel's. **Fallback channel** is kept in the codeplug; the radio
 doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of its own.
+
+### YSF
+
+Pick **YSF** in the channel form's **Mode** for YSF (C4FM voice, DN or VW). Using it on the radio:
+[Channels, zones and the VFO](07-channels-zones-vfo.md#ysf-channels). A YSF channel has no contact or Own ID.
+
+**YSF channel:**
+
+| Field | Meaning |
+|---|---|
+| TX DG-ID | DG-ID sent, 0-99 |
+| RX DG-ID | DG-ID heard, 0-99. 0 hears every DG-ID |
+| TX voice | What PTT sends: DN, or VW (full-rate voice). Both are received |
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| YSF callsign | The callsign YSF sends, up to 10 letters, digits, - and /. Blank: none, and the radio won't transmit on YSF |
+
+There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
+never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
 
 ### Files
 
@@ -235,6 +275,11 @@ saving it again replaces the date and time.
 CSV files have a header row with the column names, and refer to other records by name (a channel's TX contact, a
 zone's channels). Save a table first to see the columns. An import matches rows to existing records by number, then by
 name. A file can hold only some columns; the others keep their values. Records missing from the file are removed.
+A new channel takes the editor's defaults for the columns the file leaves out, except its TX frequency: without one
+in the file it transmits on its RX frequency, and with one the editor can't read it is receive only.
+The editor reads files saved as UTF-8, GBK (Chinese) or Windows-1252 (Western European), the encodings spreadsheet
+programs use.
+In the Mode column, Analog is read as FM and Digital as DMR. A new channel with any other mode, such as NXDN, is skipped.
 Values the editor can't take are listed by row and column after the import. A channel's TX timeout rounds up to the
 next 15 s step, as the radio stores it (100 s becomes 105 s).
 
@@ -245,7 +290,7 @@ shortened. Saving as qdmr YAML lists what qdmr's format can't hold: SFR settings
 and locations, which are rounded to 6-character grid locators (about 5 km). The Tools page converts between qdmr YAML
 and codeplug files too, and converts an original firmware codeplug to either.
 
-Systems, channel modes (Tier III, P25, NXDN) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
+Systems, channel modes (Tier III, P25, NXDN, YSF) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
 block. qdmr opens the file and ignores the block, and never writes one: save from the Codeplug Editor to keep the block.
 Opening a file with the block replaces the codeplug's systems too. Opening a file without one, such as any file qdmr
 wrote, keeps the systems. Keys are never saved in the file: when the file is opened again in a codeplug that has the
@@ -273,6 +318,11 @@ Then choose:
 The page previews the records, and shows the database size against the radio's room. **Write ID Database** puts it in
 the codeplug; **Write to Radio** then sends it. **Add as Contacts** adds the users as private-call contacts instead,
 skipping IDs that are already contacts. The editor remembers these choices in the browser.
+
+A database too big for the connected radio is never sent. That happens when it was built with no radio chosen, or comes
+from a file made for a bigger radio. **Write to Radio** then offers **Cut to Fit**: the names with the highest IDs are
+left out, and the editor says how many. **Remove ID Database** clears the database, also one the read skipped or one
+the editor can't read. **Write to Radio** then erases it on the radio, and a new one can be written.
 
 Keep contacts for what you call: your talkgroups and the few people you make private calls to. The codeplug holds at
 most 1024 contacts, and every one is a row in Contacts and the talk target picker. Let the ID database name everyone
@@ -353,11 +403,15 @@ To carry a stock codeplug over while you install, see [Moving from the stock fir
 - The calibration area accepts writes only to its own bytes. Don't edit calibration with a CPS.
 
 A CHIRP CSV file replaces the channels and zones in one change, so one **Undo** reverses it; contacts, settings and the
-DMR ID database stay as they were. The channels are the file's FM and NFM rows, numbered in file order and put in zones
-named after the file, 80 channels to a zone. Offsets (`+`, `-`, split), CTCSS and DCS tones (including cross modes),
-bandwidth, skip and power are carried over. The editor lists what it left out: rows in other modes (AM, DV, SSB),
-rows without a usable frequency, tones the radio can't hold, and names it shortened. Saving as CHIRP CSV writes the FM
-channels only, since CHIRP has no DMR.
+DMR ID database stay as they were. The editor imports FM, NFM and air band AM channels in file order. It groups
+them into zones named after the file, with up to 80 channels per zone. For FM and NFM it carries over offsets
+(`+`, `-`, split), CTCSS and DCS tones (including cross modes), bandwidth, skip and power.
+
+Keep **AM** in the CSV for [air band](07-channels-zones-vfo.md#air-band-and-fm-broadcast) channels from 108 MHz
+up to but excluding 137 MHz. The editor makes these channels **RX Only** and ignores offsets and tones. Saving
+as CHIRP CSV writes them as **AM** with **Duplex** set to **off**, including air band channels already in your
+codeplug. The editor skips AM outside this range and other unsupported modes such as DV and SSB. It also reports
+unusable frequencies, unsupported tones and shortened names. CHIRP CSV export omits DMR channels.
 
 A CHIRP image is one radio's memory, so each radio model needs its own reader and the editor reads only the models it
 lists ([CHIRP images the editor reads](../spec/hardware-uv5r-chirp-image.md)). It imports those channels the same

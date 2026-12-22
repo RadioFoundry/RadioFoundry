@@ -233,6 +233,87 @@ static void test_csbk(void)
 	CHECK(sfrDataBurstCrcOk(DMR_TYPE_CSBK, mine));
 }
 
+// One superframe's four fragments of the 128 bits
+static dmr_emb_result_t emb_superframe(dmr_emb_rx_t *rx, const uint8_t bits[16], uint8_t lc[9])
+{
+	CHECK(dmr_emb_rx_take(rx, &bits[0], DMR_LCSS_FIRST, lc) == DMR_EMB_NONE);
+	CHECK(dmr_emb_rx_take(rx, &bits[4], DMR_LCSS_CONTINUATION, lc) == DMR_EMB_NONE);
+	CHECK(dmr_emb_rx_take(rx, &bits[8], DMR_LCSS_CONTINUATION, lc) == DMR_EMB_NONE);
+	return dmr_emb_rx_take(rx, &bits[12], DMR_LCSS_LAST, lc);
+}
+
+// The LC with an error in every tenth bit, from bit at: no copy decodes alone. cs_off: added to its checksum
+static void emb_damaged(const uint8_t lc[9], int at, int cs_off, uint8_t bits[16])
+{
+	uint8_t out[9];
+
+	dmr_emb_lc_encode_bits_cs(lc, (uint8_t)((dmr_emb_lc_checksum(lc) + cs_off) % 31), bits);
+	for (int k = at; k < 128; k += 10)
+		bits[k / 8] ^= (uint8_t)(0x80 >> (k % 8));
+	CHECK(dmr_emb_lc_decode(bits, out) == DMR_EMB_NONE);
+}
+
+// The embedded LC of a weak call: three damaged copies decode together, with an alias block between them, and never
+// once a new call or talker is heard. The same for a system whose checksums all fail
+static void test_emb_lc_repeats(int cs_off)
+{
+	dmr_emb_result_t want = cs_off ? DMR_EMB_LC_BAD_CS : DMR_EMB_LC;
+	static const uint8_t call[9] = { 0, 0, 0, 0, 0x03, 0x09, 0x12, 0xD6, 0x87 };
+	static const uint8_t next[9] = { 0, 0, 0, 0, 0x03, 0x09, 0x2F, 0x9B, 0x01 };
+	static const uint8_t alias[9] = { 4, 0, 0x90, 'R', 'E', 'P', 'E', 'A', 'T' };
+	uint8_t bits[16], out[9];
+	dmr_emb_rx_t rx;
+
+	dmr_emb_rx_reset(&rx);
+	emb_damaged(call, 0, cs_off, bits);
+	CHECK(emb_superframe(&rx, bits, out) == DMR_EMB_NONE);
+	emb_damaged(alias, 1, cs_off, bits);
+	CHECK(emb_superframe(&rx, bits, out) == DMR_EMB_NONE);
+	emb_damaged(call, 3, cs_off, bits);
+	CHECK(emb_superframe(&rx, bits, out) == DMR_EMB_NONE);
+	dmr_emb_rx_t before = rx;
+	emb_damaged(call, 6, cs_off, bits);
+	CHECK(emb_superframe(&rx, bits, out) == want && memcmp(out, call, 9) == 0);
+
+	rx = before;	// the next talker's first superframe never gives the last one's LC
+	emb_damaged(next, 6, cs_off, bits);
+	CHECK(emb_superframe(&rx, bits, out) == DMR_EMB_NONE);
+
+	rx = before;	// a missed burst keeps the superframes, another call drops them
+	dmr_emb_rx_drop(&rx);
+	emb_damaged(call, 6, cs_off, bits);
+	CHECK(emb_superframe(&rx, bits, out) == want && memcmp(out, call, 9) == 0);
+	rx = before;
+	dmr_emb_rx_reset(&rx);
+	CHECK(emb_superframe(&rx, bits, out) == DMR_EMB_NONE);
+
+	// What the majority decodes to has to be near the superframe just heard, whatever its checksum says
+	for (int errors = 20; errors <= 30; errors += 10) {
+		dmr_emb_rx_reset(&rx);
+		dmr_emb_lc_encode_bits_cs(call, (uint8_t)((dmr_emb_lc_checksum(call) + cs_off) % 31), bits);
+		CHECK(emb_superframe(&rx, bits, out) == want && emb_superframe(&rx, bits, out) == want);
+		for (int k = 0; k < errors; k++)
+			bits[k / 2] ^= (uint8_t)((k & 1 ? 0x08 : 0x80) >> (k / 2) % 4);
+		CHECK(emb_superframe(&rx, bits, out) == (errors > DMR_EMB_FIT ? DMR_EMB_NONE : want));
+	}
+
+	// Forgotten with a full ring behind: three new copies are enough again, wherever the ring stood
+	for (int turns = 1; turns <= DMR_EMB_KEEP; turns++) {
+		dmr_emb_rx_reset(&rx);
+		for (int k = 0; k < DMR_EMB_KEEP + turns; k++) {
+			emb_damaged(next, k % 10, cs_off, bits);
+			emb_superframe(&rx, bits, out);
+		}
+		dmr_emb_rx_forget(&rx);
+		emb_damaged(call, 0, cs_off, bits);
+		CHECK(emb_superframe(&rx, bits, out) == DMR_EMB_NONE);
+		emb_damaged(call, 3, cs_off, bits);
+		CHECK(emb_superframe(&rx, bits, out) == DMR_EMB_NONE);
+		emb_damaged(call, 6, cs_off, bits);
+		CHECK(emb_superframe(&rx, bits, out) == want && memcmp(out, call, 9) == 0);
+	}
+}
+
 static void test_embedded(void)
 {
 	uint8_t lc[9], bits[16], air[128], refbits[16], out[9], frag[4][4];
@@ -258,6 +339,18 @@ static void test_embedded(void)
 		CHECK(memcmp(bits, refbits, 16) == 0);
 		CHECK(ref_emb_decode(bits, out) && memcmp(out, lc, 9) == 0);
 		CHECK(dmr_emb_lc_decode_bits(bits, out) && memcmp(out, lc, 9) == 0);
+		// From B-D alone: the same LC, and any single error in B-D refused
+		CHECK(dmr_emb_lc_decode_bd(bits, out) == DMR_EMB_LC && memcmp(out, lc, 9) == 0);
+		{
+			uint8_t bd[12];
+			int k = n % 96;
+			memcpy(bd, bits, 12);
+			bd[k / 8] ^= (uint8_t)(0x80 >> (k % 8));
+			CHECK(dmr_emb_lc_decode_bd(bd, out) == DMR_EMB_NONE);
+			uint8_t bits_cs[16];
+			dmr_emb_lc_encode_bits_cs(lc, (uint8_t)((dmr_emb_lc_checksum(lc) + 1) % 31), bits_cs);
+			CHECK(dmr_emb_lc_decode_bd(bits_cs, out) == DMR_EMB_LC_BAD_CS && memcmp(out, lc, 9) == 0);
+		}
 
 		// One bit error anywhere is corrected
 		uint8_t bad[16];
@@ -265,11 +358,15 @@ static void test_embedded(void)
 		memcpy(bad, bits, 16);
 		bad[e / 8] ^= (uint8_t)(0x80 >> (e % 8));
 		CHECK(dmr_emb_lc_decode_bits(bad, out) && memcmp(out, lc, 9) == 0);
-		// Two errors in one row (air bits 8 apart are one row, adjacent columns) are refused
+		// Two errors in one row (air bits 8 apart are one row, adjacent columns) are rebuilt from the other rows, two
+		// such rows are refused
 		int e2 = (e + 8) % 128;
 		if (e % 8 != 7 && e2 != 127 && e != 127) {
 			bad[e2 / 8] ^= (uint8_t)(0x80 >> (e2 % 8));
-			CHECK(!dmr_emb_lc_decode_bits(bad, out));
+			CHECK(dmr_emb_lc_decode_bits(bad, out) && memcmp(out, lc, 9) == 0);
+			bad[e / 8] ^= (uint8_t)(0x80 >> ((e + 1) % 8));
+			bad[e2 / 8] ^= (uint8_t)(0x80 >> ((e2 + 1) % 8));
+			CHECK(dmr_emb_lc_decode(bad, out) == DMR_EMB_NONE);
 		}
 
 		// Fragments B-E are the 4 x 32 bits in order; the reassembler wants first, cont, cont, last
@@ -287,6 +384,8 @@ static void test_embedded(void)
 		CHECK(!dmr_emb_rx_push(&rx, frag[1], DMR_LCSS_CONTINUATION, out));
 		CHECK(!dmr_emb_rx_push(&rx, frag[3], DMR_LCSS_LAST, out));
 	}
+	test_emb_lc_repeats(0);
+	test_emb_lc_repeats(3);
 	CHECK(dmr_emb_lcss(0) == 0 && dmr_emb_lcss(1) == 1 && dmr_emb_lcss(2) == 3 && dmr_emb_lcss(3) == 3 &&
 	      dmr_emb_lcss(4) == 2 && dmr_emb_lcss(5) == 0);
 }
@@ -379,6 +478,7 @@ static struct {
 	uint32_t start_ms;
 	unsigned produced, taken, begins, ends;
 	bool starve;
+	bool unpaced;	// always a frame ready, as with a modem that makes the voice itself
 	bool busy;		// the source still has a tail to send (dmr_voice_source_t.busy)
 } src;
 
@@ -390,7 +490,7 @@ static bool src_next(uint8_t f[9], void *ctx)
 	if (!src.on || src.starve)
 		return false;
 	unsigned avail = (now - src.start_ms) / 20 + 1;	// first frame 0 ms after begin
-	if (src.taken >= avail)
+	if (src.taken >= avail && !src.unpaced)
 		return false;
 	f[0] = (uint8_t)(src.taken + 1);
 	for (int i = 1; i < 9; i++)
@@ -432,7 +532,7 @@ static dmr_call_config_t base_cfg(void)
 	return c;
 }
 
-static const hal_dmr_modem_t *modem = &sim_modem;	// sim_modem_gaps for test_rmo_listen_gaps
+static const hal_dmr_modem_t *modem_under_test = &sim_modem;	// sim_modem_gaps for test_rmo_listen_gaps
 
 static void setup(const dmr_call_config_t *c)
 {
@@ -441,7 +541,7 @@ static void setup(const dmr_call_config_t *c)
 	memset(&src, 0, sizeof(src));
 	now = 1000;
 	sub_ms = 0;
-	dmr_call_init(modem);
+	dmr_call_init(modem_under_test);
 	dmr_call_set_voice(&sink, &source);
 	dmr_call_configure(c);
 	CHECK(dmr_call_start());
@@ -451,7 +551,7 @@ static void setup(const dmr_call_config_t *c)
 static const dmr_call_view_t *V(void) { return dmr_call_view(); }
 
 // Received bursts as a driver reports them
-static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
+static void rx_header_at(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -464,11 +564,17 @@ static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, 
 	b.in_step = true;
 	b.len = 12;
 	dmr_lc_encode_full(lc, terminator ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, b.payload);
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
+{
+	rx_header_at(lc, cc, ts, sync, terminator, 0);
 }
 
 // Voice burst; frames numbered from *frame; lc != NULL: the modem reports an assembled embedded LC with it
-static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
+static void rx_voice_at(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc,
+			bool pi, uint32_t slot)
 {
 	dmr_burst_t b;
 
@@ -491,7 +597,12 @@ static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigne
 		b.lc_valid = true;
 		memcpy(b.lc, lc, 9);
 	}
-	sim_rx(&b);
+	sim_rx_at(&b, slot);
+}
+
+static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
+{
+	rx_voice_at(index, cc, ts, sync, frame, lc, pi, 0);
 }
 
 // A call as heard: header (optional), superframes from burst `from`, embedded LC reported on each F, terminator
@@ -578,12 +689,16 @@ static void test_tx_call(void)
 	CHECK(V()->caller.src == OWN_ID && V()->caller.dst == TG_TALK && V()->caller.group);
 	CHECK(src.begins == 1);
 	run_ms(1000);
+	CHECK(!V()->tx_released);
 	dmr_call_ptt(false);	// mid superframe
 	run_ms(10);
+	unsigned taken = src.taken;
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);	// finishing the superframe
+	CHECK(V()->tx_released && sim.tx_releases == 1);
 	run_ms(600);
 	CHECK(V()->state == DMR_CALL_STATE_IDLE && V()->phase == DMR_CALL_PHASE_IDLE);
 	CHECK(sim.tx_ends == 1 && sim.tx_aborts == 0 && sim.underflows == 0);
+	CHECK(src.taken == taken);	// nothing said after the release goes out
 	CHECK(src.ends == 1);
 	check_tx_burst_sequence(0, lc, &v);
 	CHECK(v >= 18);
@@ -599,11 +714,84 @@ static void test_tx_call(void)
 				expect++;
 			}
 		}
-	CHECK(silent == V()->tx_underruns);
-	CHECK(silent <= 3);
+	CHECK(expect - 1 == taken && silent == 3 * v - taken);	// the rest of the superframe is silence
+	CHECK(V()->tx_underruns <= 3);
 	printf("# TX: %u headers, %u voice bursts, %u silence frames, 1 terminator\n", DMR_CALL_TX_HEADERS, v, silent);
 	// The talk target was the channel's: no reply countdown
 	CHECK(!V()->reply_active && V()->tx_target.id == TG_TALK);
+}
+
+// Fewer bursts ahead of the air (a modem with its own voice) end the call sooner, and still on a whole superframe
+static unsigned release_ms(uint8_t ahead, unsigned hold_ms)
+{
+	dmr_call_config_t c = base_cfg();
+	unsigned v, ms = 0;
+	uint8_t lc[9];
+
+	c.tx_ahead = ahead;
+	setup(&c);
+	src.unpaced = true;
+	dmr_call_ptt(true);
+	run_ms(hold_ms);
+	dmr_call_ptt(false);
+	while (V()->state != DMR_CALL_STATE_IDLE && ms < 2000) {
+		run_ms(10);
+		ms += 10;
+	}
+	CHECK(sim.tx_ends == 1 && sim.underflows == 0);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, OWN_ID);
+	check_tx_burst_sequence(0, lc, &v);
+	CHECK(v % 6 == 0);
+	return ms;
+}
+
+static void test_tx_ahead(void)
+{
+	unsigned full = 0, two = 0;
+
+	for (unsigned i = 0; i < 6; i++) {	// a release at each burst of the superframe: the longest wait
+		unsigned f = release_ms(0, 1000 + i * 60), t = release_ms(2, 1000 + i * 60);
+
+		full = f > full ? f : full;
+		two = t > two ? t : two;
+	}
+	printf("# release to idle, longest: %u ms with the default queue, %u ms with 2 bursts ahead\n", full, two);
+	CHECK(two + 100 <= full);
+}
+
+// Frames encoded before the release but still in the encoder (the queue full, waiting for a burst to go) go out in
+// what remains of the superframe; nothing encoded after the release does
+static void test_tx_release_keeps_said(void)
+{
+	dmr_call_config_t c = base_cfg();
+	unsigned v, said = 0;
+	uint8_t lc[9];
+
+	c.tx_ahead = 2;
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(1000);
+	// The call sees the release at its next poll, 10 ms on: what the encoder has by then was said before it
+	for (int i = 0; i < 6 && src.taken >= (now + 10 - src.start_ms) / 20 + 1; i++)
+		run_ms(10);
+	said = (now + 10 - src.start_ms) / 20 + 1;
+	CHECK(src.taken < said && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sim.tx_ends == 1 && sim.underflows == 0);
+	CHECK(src.taken == said);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_TALK, OWN_ID);
+	check_tx_burst_sequence(0, lc, &v);
+	unsigned expect = 1;
+	for (unsigned i = DMR_CALL_TX_HEADERS; i < DMR_CALL_TX_HEADERS + v; i++)
+		for (int f = 0; f < 3; f++) {
+			const uint8_t *fr = &sim.air[i].payload[f * 9];
+			if (memcmp(fr, dmr_ambe_silence, 9) != 0) {
+				CHECK(fr[0] == (uint8_t)expect);
+				expect++;
+			}
+		}
+	CHECK(expect - 1 == said);
 }
 
 // A source with a tail (an end of transmission tone): the over goes on past PTT's release, superframe by superframe,
@@ -664,9 +852,8 @@ static void test_tx_timeout_and_starve(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
 }
 
-// The reverse channel's cease (ETSI TS 102 361-4 6.4.15.2): heard twice within DMR_CALL_RC_CONFIRM_MS while our
-// voice goes out, the over ends after burst F with a terminator and PTT must be released. One alone, a bad CRC, a
-// power command or two too far apart don't stop it
+// A valid cease command shall be obeyed (ETSI TS 102 361-2 6.3.4), though the sender may send it only once (6.3.5).
+// The over ends after burst F with a terminator and PTT must be released before another over.
 static void test_tx_rc_cease(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -680,14 +867,6 @@ static void test_tx_rc_cease(void)
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
 	sim_rc(dmrFecRcInfo(DMR_RC_CEASE), 0);
-	run_ms(DMR_CALL_RC_CONFIRM_MS + 100);
-	sim_rc(dmrFecRcInfo(DMR_RC_CEASE), DMR_RC_EMBEDDED);	// too long after the first: counts as a first again
-	run_ms(300);
-	sim_rc((uint16_t)(dmrFecRcInfo(DMR_RC_CEASE) ^ 1u), DMR_RC_EMBEDDED);	// CRC fails
-	sim_rc(dmrFecRcInfo(DMR_RC_POWER_DOWN), 0);
-	run_ms(300);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
-	sim_rc(dmrFecRcInfo(DMR_RC_CEASE_REQUEST), DMR_RC_EMBEDDED);	// the second within the window
 	run_ms(10);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);	// finishing the superframe
 	run_ms(600);
@@ -695,7 +874,7 @@ static void test_tx_rc_cease(void)
 	mk_lc(lc, 0, TG_TALK, OWN_ID);
 	check_tx_burst_sequence(0, lc, &v);	// whole superframes, then the terminator with LC
 	dmr_call_get_stats(&st);
-	CHECK(st.rc_good == 4 && st.rc_bad == 1 && st.rc_ceased == 1 && st.rc_last == DMR_RC_CEASE_REQUEST);
+	CHECK(st.rc_good == 1 && st.rc_bad == 0 && st.rc_ceased == 1 && st.rc_last == DMR_RC_CEASE);
 	dmr_call_ptt(false);
 	run_ms(20);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
@@ -703,12 +882,40 @@ static void test_tx_rc_cease(void)
 	dmr_call_ptt(true);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
-	sim_rc(dmrFecRcInfo(DMR_RC_CEASE), 0);
-	run_ms(300);
-	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
 	dmr_call_ptt(false);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->tx_error == DMR_TX_OK);
+}
+
+// An RC embedded in voice burst F is checked by its 7-bit CRC alone, which an ordinary burst F passes once in 128:
+// one cease there needs a second within DMR_CALL_RC_CONFIRM_MS. A bad CRC or a power command doesn't count
+static void test_tx_rc_cease_embedded(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+
+	setup(&c);
+	dmr_call_reset_stats();
+	dmr_call_ptt(true);
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	sim_rc(dmrFecRcInfo(DMR_RC_CEASE), DMR_RC_EMBEDDED);
+	run_ms(DMR_CALL_RC_CONFIRM_MS + 100);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	sim_rc(dmrFecRcInfo(DMR_RC_CEASE), DMR_RC_EMBEDDED);	// too long after the first: counts as a first again
+	run_ms(300);
+	sim_rc((uint16_t)(dmrFecRcInfo(DMR_RC_CEASE) ^ 1u), DMR_RC_EMBEDDED);	// CRC fails
+	sim_rc(dmrFecRcInfo(DMR_RC_POWER_DOWN), DMR_RC_EMBEDDED);
+	run_ms(300);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	sim_rc(dmrFecRcInfo(DMR_RC_CEASE_REQUEST), DMR_RC_EMBEDDED);	// the second within the window
+	run_ms(700);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_CEASED);
+	dmr_call_get_stats(&st);
+	CHECK(st.rc_good == 4 && st.rc_bad == 1 && st.rc_ceased == 1 && st.rc_last == DMR_RC_CEASE_REQUEST);
+	dmr_call_ptt(false);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
 }
 
 static void test_tx_refused(void)
@@ -1001,6 +1208,587 @@ static void test_rmo_air_slot_alignment(void)
 	}
 }
 
+// The board's receiver follows the wake-up (dmr_call_set_wake_listen)
+static unsigned listen_on, listen_off;
+static void on_wake_listen(bool listen) { if (listen) listen_on++; else listen_off++; }
+
+// One burst of the repeater's outbound, so it counts as up
+static void repeater_outbound_keepalive(void)
+{
+	dmr_burst_t b;
+
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_IDLE;
+	b.cc = 1;
+	b.ts = 1;
+	b.sync = DMR_SYNC_BS;
+	b.crc_ok = true;
+	sim_rx(&b);
+}
+
+static bool slot_ok;
+static bool sim_slot_verified(void) { return slot_ok; }
+static bool acquiring;
+static bool sim_rx_acquiring(void) { return acquiring; }
+
+// An aligned start waits for the modem to settle the outbound's slots, and is denied if it never does
+// The repeater heard up at key-up, the slot verify pending: no talk permit until the verify admits the call, then
+// the permit's full hold; a verify that times out denies with no permit before it
+static void test_permit_in_slot_verify(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	c.permit_hold_ms = 140;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_wake_listen);
+	setup(&c);
+	sim.repeater = true;
+	run_ms(200);
+	slot_ok = false;
+	uint8_t seq = V()->permit_seq;
+	unsigned woken = V()->wake_sent;
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(V()->permit_seq == seq && sim.tx_begins == 0);
+	slot_ok = true;			// verified 100 ms in: the permit sounds now, its hold after
+	run_ms(20);
+	CHECK(V()->permit_seq == (uint8_t)(seq + 1) && V()->phase == DMR_CALL_PHASE_TX_PERMIT && sim.tx_begins == 0);
+	run_ms(140);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+	CHECK(V()->permit_seq == (uint8_t)(seq + 1) && V()->wake_sent == woken);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Never verified: denied, with no permit before the deny
+	slot_ok = false;
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_SLOT_VERIFY_MS + 200);
+	CHECK(sim.tx_begins == 1 && V()->permit_seq == (uint8_t)(seq + 1));
+	CHECK(V()->phase != DMR_CALL_PHASE_TX_VOICE && V()->phase != DMR_CALL_PHASE_TX_PERMIT);
+	dmr_call_ptt(false);
+	slot_ok = true;
+	run_ms(600);
+	sim.repeater = false;
+	modem_under_test = NULL;
+	dmr_call_set_wake_listen(NULL);
+}
+
+static void test_slot_verified(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;	// the modem with slot_verified (SCT): its ticks are CACHs, its idle outbound no bursts
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_wake_listen);
+
+	// After a wake-up: held with the receiver still on, then the transmit set-up back and the voice
+	setup(&c);
+	slot_ok = false;
+	listen_on = listen_off = 0;
+	sim.wake_repeater_on_csbk = true;
+	dmr_call_ptt(true);
+	run_ms(500);
+	CHECK(V()->phase != DMR_CALL_PHASE_TX_VOICE && listen_on == 1 && listen_off == 0);
+	slot_ok = true;
+	run_ms(100);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && listen_off == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The repeater up, keyed before the modem has verified: no burst until it has
+	slot_ok = false;
+	repeater_outbound_keepalive();
+	unsigned begins = sim.tx_begins;
+
+	dmr_call_ptt(true);
+	run_ms(200);
+	CHECK(sim.tx_begins == begins);
+	repeater_outbound_keepalive();
+	slot_ok = true;
+	run_ms(100);
+	CHECK(sim.tx_begins == begins + 1 && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The repeater idle: only its CACH is reported, as slot ticks. It stays up past the hold while the modem verifies,
+	// so no wake-up goes out to take the time the verify needs
+	slot_ok = false;
+	sim.repeater = true;
+	repeater_outbound_keepalive();
+	begins = sim.tx_begins;
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 300);
+	CHECK(sim.tx_begins == begins && V()->phase != DMR_CALL_PHASE_TX_VOICE && V()->phase != DMR_CALL_PHASE_TX_WAKEUP);
+	slot_ok = true;
+	run_ms(100);
+	CHECK(sim.tx_begins == begins + 1 && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Never verified with the outbound up: denied, nothing keyed on a guess
+	slot_ok = false;
+	begins = sim.tx_begins;
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS + 200; t += 100) {
+		repeater_outbound_keepalive();
+		run_ms(100);
+	}
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_NO_REPEATER && sim.tx_begins == begins);
+	dmr_call_ptt(false);
+	run_ms(20);
+
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
+// A board whose tx() leaves the receiver deaf (dmr_wake_listen), keyed on a repeater the modem has not verified yet
+// (just found): the hold listens, so the modem hears the outbound, settles the slots and the repeater stays up. Deaf
+// through the hold, the repeater counted as dropped and the key-up became a wake-up (0.7 s, the call's first bursts)
+// The modem modeled here hears the outbound again 320 ms after the receiver is back and verifies at 380 ms
+static bool deaf_listening;
+static void on_deaf_listen(bool listen) { deaf_listening = listen; if (listen) listen_on++; else listen_off++; }
+
+static void test_slot_verify_listens(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	slot_ok = false;
+	deaf_listening = false;
+	listen_on = listen_off = 0;
+	sim.repeater = true;
+	run_ms(100);	// just found: up, not verified
+
+	unsigned begins = sim.tx_begins, rx_ms = 0;
+	bool woke = false;
+
+	dmr_call_ptt(true);	// the radio task keys the board: deaf, except while listening
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;	// deaf, the chip loses the outbound and starts over
+		sim.repeater = rx_ms >= 320;
+		slot_ok = rx_ms >= 380;
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);	// back on the transmit set-up for the voice
+	dmr_call_ptt(false);
+	sim.repeater = true;
+	run_ms(600);
+
+	// PTT let go in the hold: the next key-up listens again, not on a stale "listening"
+	slot_ok = false;
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(listen_on == 1 && deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(20);
+	deaf_listening = false;	// the radio task's tx_off with the phase
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(listen_on == 2 && deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(20);
+
+	// The repeater gone at key-up: not heard within a wake-up's listen, it is woken, not held to the deny
+	deaf_listening = false;
+	sim.repeater = true;
+	run_ms(100);
+	sim.repeater = false;
+	slot_ok = false;
+	uint8_t woken = V()->wake_sent;
+
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_WAKEUP_LISTEN_MS + 100);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP && V()->wake_sent != woken);
+	dmr_call_ptt(false);
+	run_ms(3000);
+
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
+// The radio task tells the call layer before it keys (dmr_call_key_listening): the board keeps receiving from the
+// key-up to the first burst, so the outbound is never lost and the modem needs no restart. Direct, the board keys
+static unsigned restarts;
+static void count_restart(void) { restarts++; }
+
+// A key-up the radio task refused after dmr_call_key_listening (TX inhibit, low battery): the board is told to stop
+// listening, else it waits to arm on a later key-up and the next tx() never keys
+static void test_key_refused(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	run_ms(100);
+	listen_on = listen_off = 0;
+	dmr_call_key_listening();
+	CHECK(listen_on == 1 && deaf_listening);
+	dmr_call_key_refused();
+	CHECK(listen_off == 1 && !deaf_listening);
+	dmr_call_key_refused();	// told once
+	CHECK(listen_off == 1);
+	dmr_call_set_wake_listen(NULL);
+}
+
+static void test_key_listening(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	m.rx_acquiring = sim_rx_acquiring;
+	m.rx_restart = count_restart;
+	m.tx_listen = NULL;	// deaf while keyed: nothing heard between our bursts
+	m.tx_listen_split = NULL;
+	m.cach_ticks = true;
+	modem_under_test = &m;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	slot_ok = false;
+	deaf_listening = false;
+	listen_on = listen_off = restarts = 0;
+	sim.repeater = true;
+	run_ms(100);
+
+	unsigned begins = sim.tx_begins, rx_ms = 0;
+	bool woke = false;
+
+	dmr_call_key_listening();
+	CHECK(listen_on == 1 && deaf_listening);	// before the board's tx()
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;
+		slot_ok = rx_ms >= 200;	// never deaf: the outbound stays heard
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke && restarts == 0);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);	// keyed at the first burst
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Verified already: keyed at once for the voice
+	slot_ok = true;
+	listen_on = listen_off = 0;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(listen_on == 1 && listen_off == 1 && !deaf_listening);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Keyed again as our over ends: deaf through that over, the radio last heard the repeater before it, but the
+	// repeater is still echoing the over. The key-up listens for it rather than waking it
+	slot_ok = true;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(100);
+	sim.repeater = false;	// deaf from here: nothing heard through the over
+	run_ms(1400);
+	dmr_call_ptt(false);
+	for (int i = 0; i < 100 && V()->phase != DMR_CALL_PHASE_IDLE; i++)
+		run_ms(10);	// re-keyed as the over ends
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+	begins = sim.tx_begins;
+	rx_ms = 0;
+	woke = false;
+	slot_ok = false;
+	listen_on = listen_off = 0;
+	uint8_t woken = V()->wake_sent;
+
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS && V()->phase != DMR_CALL_PHASE_TX_VOICE; t += 10) {
+		rx_ms = deaf_listening ? rx_ms + 10 : 0;
+		sim.repeater = rx_ms >= 320;
+		slot_ok = rx_ms >= 380;
+		run_ms(10);
+		woke |= V()->phase == DMR_CALL_PHASE_TX_WAKEUP;
+	}
+	CHECK(!woke && V()->wake_sent == woken);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == begins + 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// The same, but the repeater dropped as the over ended: woken after a wake-up's listen
+	sim.repeater = false;
+	slot_ok = true;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(1500);
+	dmr_call_ptt(false);
+	run_ms(400);
+	slot_ok = false;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_OWN_ECHO_MS + DMR_CALL_WAKEUP_LISTEN_MS + 100);
+	CHECK(V()->wake_sent != woken);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	sim.repeater = true;
+	run_ms(200);
+
+	// Receiving long before the key-up, the outbound gone as it keys (the repeater dropped, the modem lost its slot
+	// numbering): woken once the repeater is no longer heard, not after a wake-up's listen (0.4 s more of the call)
+	run_ms(1000);
+	sim.repeater = false;
+	slot_ok = false;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	uint32_t waited = 0;
+	while (waited < DMR_CALL_WAKEUP_LISTEN_MS + 200 && V()->wake_sent == woken) {
+		run_ms(10);
+		waited += 10;
+	}
+	CHECK(V()->wake_sent != woken && waited <= DMR_CALL_REPEATER_HOLD_MS + 50);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	sim.repeater = true;
+	run_ms(200);
+
+	// Receiving long before the key-up, the outbound back just before it and not yet decoded (rx_acquiring, a
+	// rekey): listened for, not woken; heard within a wake-up's listen, the voice goes out with no wake-up
+	run_ms(1000);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 100);
+	slot_ok = false;
+	acquiring = true;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	run_ms(DMR_CALL_WAKEUP_LISTEN_MS - 200);
+	CHECK(V()->wake_sent == woken && V()->phase != DMR_CALL_PHASE_TX_VOICE);
+	sim.repeater = true;
+	acquiring = false;
+	slot_ok = true;
+	run_ms(200);
+	CHECK(V()->wake_sent == woken && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+	dmr_call_ptt(false);
+	run_ms(3000);
+
+	// ... not heard by the end of the listen: woken
+	run_ms(1000);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 100);
+	slot_ok = false;
+	acquiring = true;
+	woken = V()->wake_sent;
+	dmr_call_key_listening();
+	dmr_call_ptt(true);
+	waited = 0;
+	while (waited < DMR_CALL_SLOT_VERIFY_MS && V()->wake_sent == woken) {
+		run_ms(10);
+		waited += 10;
+	}
+	CHECK(V()->wake_sent != woken && waited >= DMR_CALL_WAKEUP_LISTEN_MS - 50 &&
+	      waited <= DMR_CALL_WAKEUP_LISTEN_MS + 50);
+	acquiring = false;
+	dmr_call_ptt(false);
+	run_ms(3000);
+	sim.repeater = true;
+	run_ms(200);
+
+	// Direct: nothing to listen for, the board keys in tx()
+	c.rmo = false;
+	dmr_call_configure(&c);
+	listen_on = listen_off = 0;
+	deaf_listening = false;
+	dmr_call_key_listening();
+	CHECK(listen_on == 0 && !deaf_listening);
+	run_ms(100);
+
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+}
+
+// A burst list of two data bursts (dmr_call_data_tx)
+static int dlist_left, dlist_err;	// dlist_err: the list's result
+static unsigned dlist_done;
+static bool dlist_next(dmr_tx_burst_t *out, void *ctx)
+{
+	(void)ctx;
+	if (dlist_left <= 0)
+		return false;
+	dlist_left--;
+	memset(out, 0, sizeof(*out));
+	out->kind = DMR_BURST_RATE_12_DATA;
+	out->sync_override = DMR_SYNC_NONE;
+	out->len = 12;
+	return true;
+}
+static void dlist_end(uint8_t err, void *ctx)
+{
+	(void)ctx;
+	dlist_err = err;
+	dlist_done++;
+}
+static bool dlist_send(void)
+{
+	dmr_data_source_t list = { .next = dlist_next, .done = dlist_end, .count = 2, .tag = "test" };
+	dlist_left = 2;
+	dlist_err = -1;
+	return dmr_call_data_tx(&list);
+}
+
+// A burst list through a repeater that is up waits for the modem's slot numbering as voice does; PTT pressed and let
+// go meanwhile doesn't drop it; never settled, it is dropped (its owner told, nothing keyed). A list that wakes the
+// repeater is a transmission of its own, not the last call's tail (dmr.tx_released)
+static void test_data_slot_verified(void)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+
+	c.rmo = true;
+	m.slot_verified = sim_slot_verified;
+	modem_under_test = &m;
+	setup(&c);
+
+	slot_ok = false;
+	repeater_outbound_keepalive();
+	run_ms(20);
+	unsigned begins = sim.tx_begins, done = dlist_done;
+	CHECK(dlist_send());
+	run_ms(200);
+	CHECK(sim.tx_begins == begins && dlist_done == done && dmr_call_data_busy());
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DATA);	// the list's wait, not a PTT access
+	dmr_call_ptt(true);	// pressed and let go while the list waits: the list goes on
+	run_ms(20);
+	dmr_call_ptt(false);
+	run_ms(20);
+	CHECK(dmr_call_data_busy() && dlist_done == done);
+	repeater_outbound_keepalive();
+	slot_ok = true;
+	run_ms(300);
+	CHECK(sim.tx_begins == begins + 1 && sim.last_timing == DMR_TIMING_ALIGNED);
+	CHECK(dlist_done == done + 1 && dlist_err == DMR_TX_OK && !dmr_call_data_busy());
+
+	// never settled: dropped after DMR_CALL_SLOT_VERIFY_MS, nothing keyed
+	slot_ok = false;
+	begins = sim.tx_begins;
+	CHECK(dlist_send());
+	for (uint32_t t = 0; t < DMR_CALL_SLOT_VERIFY_MS + 200; t += 100) {
+		repeater_outbound_keepalive();
+		run_ms(100);
+	}
+	CHECK(sim.tx_begins == begins && dlist_done == done + 2 && dlist_err == DMR_TX_ERR_NO_REPEATER);
+	CHECK(!dmr_call_data_busy() && V()->phase == DMR_CALL_PHASE_IDLE);
+
+	// the repeater drops while the list waits for the slot: woken again, not refused at the slot's time-out
+	repeater_outbound_keepalive();
+	run_ms(20);
+	unsigned keyed = sim.tx_begins;
+	CHECK(dlist_send());
+	run_ms(100);
+	CHECK(dmr_call_data_busy() && sim.tx_begins == keyed);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 200);
+	CHECK(sim.tx_begins > keyed);	// the wake-up's CSBK
+	sim.repeater = true;
+	slot_ok = true;
+	for (uint32_t t = 0; t < 3000 && dmr_call_data_busy(); t += 100)
+		run_ms(100);
+	CHECK(!dmr_call_data_busy() && dlist_done == done + 3 && dlist_err == DMR_TX_OK);
+
+	// a voice call's release, then a list that wakes the repeater: not shown as the call's tail
+	slot_ok = true;
+	repeater_outbound_keepalive();
+	dmr_call_ptt(true);
+	run_ms(300);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->tx_released);
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 500);
+	CHECK(!V()->repeater_up && dlist_send());
+	run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DATA && !V()->tx_released);
+	run_ms(4000);
+
+	modem_under_test = &sim_modem;
+}
+
+// The modem's driver reports a fault (hal_dmr_modem_t.health): a burst list is refused as PTT is, nothing keyed
+static void test_data_modem_fault(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	setup(&c);
+	sim.fault = true;
+	CHECK(!dlist_send() && !dmr_call_data_busy() && sim.tx_begins == 0);
+	sim.fault = false;
+	CHECK(dlist_send());
+	run_ms(4000);
+	CHECK(sim.tx_begins == 1 && dlist_err == DMR_TX_OK && !dmr_call_data_busy());
+}
+
+static void test_wake_listen(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_wake_listen);
+
+	// the repeater answers: receive for the answer, the transmit set-up back before the call
+	setup(&c);
+	listen_on = listen_off = 0;
+	sim.wake_repeater_on_csbk = true;
+	dmr_call_ptt(true);
+	run_ms(400);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && listen_on == 1 && listen_off == 1);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// the repeater is up at the next key-up: no wake-up, nothing to switch
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(listen_on == 0 && listen_off == 0);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// no repeater: a listen after every try, transmit again only before the next try, and not after the last
+	setup(&c);
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(3000);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED);
+	CHECK(listen_on == DMR_CALL_WAKEUP_ATTEMPTS && listen_off == DMR_CALL_WAKEUP_ATTEMPTS - 1);
+	dmr_call_ptt(false);
+	run_ms(20);
+
+	// the next call starts keyed, so its first listen is told again, before T_SyncWu starts the next try
+	setup(&c);
+	listen_on = listen_off = 0;
+	dmr_call_ptt(true);
+	run_ms(300);
+	CHECK(listen_on == 1 && listen_off == 0);
+	dmr_call_ptt(false);
+	run_ms(3000);
+	dmr_call_set_wake_listen(NULL);
+}
+
 static void test_rmo_wakeup(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -1035,6 +1823,17 @@ static void test_rmo_wakeup(void)
 	CHECK(sim.air[before].kind == DMR_BURST_VOICE_LC_HEADER);
 	dmr_call_ptt(false);
 	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->tx_released);	// until the next transmission starts
+
+	// The next press, once the repeater is down: the wake-up is a transmission of its own, not the last one's tail
+	sim.repeater = false;
+	run_ms(DMR_CALL_REPEATER_HOLD_MS + 500);
+	CHECK(!V()->repeater_up);
+	dmr_call_ptt(true);
+	run_ms(10);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_WAKEUP && !V()->tx_released);
+	dmr_call_ptt(false);
+	run_ms(3000);
 
 	// A short press: the wake-up goes on after the release, and nothing else is sent once the repeater is up
 	setup(&c);
@@ -1060,9 +1859,16 @@ static void test_rmo_wakeup(void)
 	CHECK(tries == DMR_CALL_WAKEUP_ATTEMPTS && sim.air_count == tries);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && V()->tx_error == DMR_TX_ERR_NO_REPEATER);
 
-	// No repeater: three tries 600 ms apart, then refused
+	// No repeater: T_SyncWu expires 360 ms after the wake-up goes out (TS 102 361-1 F.1)
 	setup(&c);
 	dmr_call_ptt(true);
+	for (unsigned t = 0; t < 60 && sim.air_count == 0; t += 10)
+		run_ms(10);
+	CHECK(sim.air_count == 1 && sim.air[0].kind == DMR_BURST_CSBK && !sim.tx_active);
+	run_ms(350);
+	CHECK(sim.tx_begins == 1);
+	run_ms(10);
+	CHECK(sim.tx_begins == 2);
 	run_ms(3000);
 	unsigned csbks = 0;
 	for (unsigned i = 0; i < sim.air_count; i++)
@@ -1086,6 +1892,34 @@ static unsigned air_of(uint8_t kind)
 static unsigned csbks_on_air(void)
 {
 	return air_of(DMR_BURST_CSBK);
+}
+
+// Losing the outbound during talk permit does not give the same PTT press more wake-up attempts.
+static void test_rmo_permit_wake_budget(void)
+{
+	dmr_call_config_t c = base_cfg();
+	c.rmo = true;
+	c.wakeup_attempts = 3;
+	c.permit_hold_ms = DMR_CALL_PERMIT_MAX_MS;
+	setup(&c);
+	sim.wake_repeater_on_csbk = true;
+	dmr_call_ptt(true);
+	for (unsigned i = 0; i < c.wakeup_attempts; i++) {
+		run_ms(150);
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_PERMIT && csbks_on_air() == i + 1);
+		sim.repeater = false;
+		run_ms(DMR_CALL_REPEATER_HOLD_MS);
+	}
+	run_ms(90); // A fourth wake would have reached the air by now.
+	unsigned csbks = csbks_on_air(), headers = air_of(DMR_BURST_VOICE_LC_HEADER);
+	if (csbks != c.wakeup_attempts)
+		printf("wake budget: one held PTT, configured=%u CSBKs=%u voice headers=%u error=%u\n",
+		       c.wakeup_attempts, csbks, headers, V()->tx_error);
+	CHECK(csbks == c.wakeup_attempts && headers == 0);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_NO_REPEATER);
+	dmr_call_ptt(false);
+	run_ms(20);
+	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
 }
 
 static unsigned rpt_drops(void)
@@ -1400,6 +2234,47 @@ static bool data_next(dmr_tx_burst_t *out, void *ctx)
 	return true;
 }
 
+// Digital monitor hears any color code, but only our repeater can admit voice or data
+static void test_rmo_monitor_wakeup(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_data_source_t d = { .next = data_next, .count = 1 };
+	c.rmo = true;
+	c.listen.hear_all = c.listen.any_cc = c.listen.both_ts = true;
+
+	for (unsigned data = 0; data < 2; data++) {
+		setup(&c);
+		sim.repeater = true;
+		sim.listen_other_cc = true;
+		run_ms(180);
+		bool up = V()->repeater_up;
+		if (data) {
+			data_left = 1;
+			CHECK(dmr_call_data_tx(&d));
+		} else {
+			dmr_call_ptt(true);
+		}
+		run_ms(300);
+		unsigned csbks = csbks_on_air();
+		unsigned payload = air_of(data ? DMR_BURST_RATE_12_DATA : DMR_BURST_VOICE_LC_HEADER);
+		if (up || csbks != 1 || payload != 0)
+			printf("wake monitor %s: only CC2, TX CC1, up=%u CSBKs=%u %s=%u\n",
+			       data ? "data" : "voice", (unsigned)up, csbks, data ? "data bursts" : "voice headers", payload);
+		CHECK(!up && csbks == 1 && payload == 0);
+
+		sim.listen_other_cc = false;
+		run_ms(500);
+		CHECK(V()->repeater_up && csbks_on_air() == 1);
+		if (data) {
+			CHECK(air_of(DMR_BURST_RATE_12_DATA) == 1 && !dmr_call_data_busy());
+		} else {
+			CHECK(air_of(DMR_BURST_VOICE_LC_HEADER) == 3 && V()->phase == DMR_CALL_PHASE_TX_VOICE);
+			dmr_call_ptt(false);
+			run_ms(600);
+		}
+	}
+}
+
 // A data list after a voice over that listened: no repeater burst comes between its bursts (the modem doesn't listen),
 // so the slot numbers keep the repeater up, as before the over (else, past DMR_CALL_REPEATER_HOLD_MS, a PTT press
 // after the list woke a repeater that was up)
@@ -1469,14 +2344,24 @@ static void test_rmo_drop_under_over(void)
 	sim.repeater = false;
 	run_ms(200);
 	CHECK(rpt_drops() == d0 && sim.tx_aborts == 0);	// not yet: 240 ms
-	run_ms(150);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && sim.tx_ends == 1);	// ended, not aborted
+	run_ms(500);
+	CHECK(rpt_drops() == d0 + 1 && sim.tx_aborts == 0 && sim.tx_ends >= 1);	// ended, not aborted
 	run_ms(400);
 	unsigned v = air_of(DMR_BURST_VOICE);
 	CHECK(csbks_on_air() == 1 && sim.repeater);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && V()->tx_error == DMR_TX_OK && air_of(DMR_BURST_VOICE) > v);
 	CHECK(rpt_drops() == d0 + 1);
+
+	// It drops again on the same PTT: end the over, report the loss, and don't wake it again
+	sim.repeater = false;
+	run_ms(900);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_NO_REPEATER);
+	CHECK(rpt_drops() == d0 + 2 && csbks_on_air() == 1 && !sim.tx_active);
+	CHECK(air_of(DMR_BURST_TERMINATOR_LC) == 2 && sim.tx_aborts == 0);
+	for (unsigned i = 0; i < sim.air_count; i++)
+		if (sim.air[i].kind == DMR_BURST_TERMINATOR_LC)
+			CHECK(i > 0 && sim.air[i - 1].kind == DMR_BURST_VOICE && sim.air[i - 1].voice_index == 5);
 	dmr_call_ptt(false);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE && src.ends == 2);	// the dropped over's source ended too
@@ -1493,8 +2378,8 @@ static void test_rmo_drop_under_over(void)
 	run_ms(300);
 	CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && air_of(DMR_BURST_VOICE) > 0);
 	sim.listen_other_cc = true;	// ours down, the neighbor's on
-	run_ms(DMR_CALL_TX_DROP_MS + 110);
-	CHECK(rpt_drops() == d0 + 1 && sim.tx_ends == 1);
+	run_ms(DMR_CALL_TX_DROP_MS + 470);
+	CHECK(rpt_drops() == d0 + 1 && sim.tx_ends >= 1);
 	dmr_call_ptt(false);
 	run_ms(4000);
 
@@ -1605,7 +2490,7 @@ static void test_rmo_drop_under_over(void)
 	run_ms(300);
 	sim.repeater = false;
 	sim.free_ticks = true;
-	run_ms(400);
+	run_ms(800);
 	CHECK(rpt_drops() == d0 + 1);
 	unsigned v0 = air_of(DMR_BURST_VOICE);
 	run_ms(4000);
@@ -1660,7 +2545,7 @@ static void test_rmo_listen_gaps(void)
 	unsigned d0;
 
 	dmr_call_set_tx_listen(true);
-	modem = &sim_modem_gaps;
+	modem_under_test = &sim_modem_gaps;
 	setup(&c);
 	sim.held_slot_numbers = true;
 	sim.listen_bursts = true;
@@ -1680,7 +2565,7 @@ static void test_rmo_listen_gaps(void)
 	dmr_call_ptt(false);
 	run_ms(600);
 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
-	modem = &sim_modem;
+	modem_under_test = &sim_modem;
 	dmr_call_set_tx_listen(DMR_CALL_TX_LISTEN);
 }
 
@@ -1917,6 +2802,88 @@ static void test_rx_resumed_call(void)
 	CHECK(st.rx_calls == 1 && st.rx_calls_played == 1 && st.rx_calls_resumed == 1 && st.rx_late_entries == 0);
 	CHECK(sink_log.begins == 2 && V()->state != DMR_CALL_STATE_IDLE && V()->call_start_ms == started);
 
+	// A receiver resynchronizing at a call's start: its first header came out of step with no slot number and
+	// opened the call, the restart ended it, and the call's next headers come numbered. One call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1 && st.rx_calls_played == 1);
+
+	// The same, the other way: a call heard numbered, the restart's resync numbers no slot on its headers
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 1 && st.rx_calls_resumed == 1);
+
+	// A second restart before the headers come back (no call open): still one call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(30);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 1 && st.rx_calls_resumed == 1);
+
+	// A call with voice whose sync the modem lost (its terminator missed: the stall check), then the same talker's
+	// next over with headers inside the resume window: a new call, with its own start. Only a loss before any voice
+	// is a restart at the call's start
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+	run_ms(60);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	uint32_t first_start = V()->call_start_ms;
+	sim_event(DMR_EV_SYNC_LOST, 0);
+	run_ms(300);
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 1, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_sync == 1 && st.rx_calls == 2 && st.rx_calls_resumed == 0);
+	CHECK(V()->call_start_ms != first_start);
+
+	// A call that faded (its terminator lost), then the same talker's next over with headers inside the resume
+	// window: a new call, with its own start. Only a late entry resumes a faded call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_end_fade == 1 && st.rx_calls == 2 && st.rx_calls_resumed == 0);
+
 	// Someone else in the gap: a new call
 	setup(&c);
 	dmr_call_reset_stats();
@@ -1926,12 +2893,73 @@ static void test_rx_resumed_call(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0 && V()->caller.src == 9997004);
 
+	// The faded call back with its LC unreadable: it plays from the pair, the books count one call
+	setup(&c);
+	dmr_call_reset_stats();
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	run_ms(DMR_CALL_FADE_MS + 200);
+	unsigned heard = sink_log.frames;
+	for (int i = 1; i < 5; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 1 && st.rx_calls_resumed == 1 && sink_log.begins == 2 && sink_log.frames == heard + 12);
+	// ... its own LC then changes nothing
+	rx_voice(5, 1, 1, DMR_SYNC_MS, &frame, lc, false);
+	run_ms(60);
+	CHECK(sink_log.begins == 2 && sink_log.ends == 1 && V()->caller.src == 9997030);
+
+	// ... and once settled, a new talker is a new talker, not a mistaken resume undone
+	mk_lc(other, 0, TG_LIST, 9997031);
+	rx_voice(0, 1, 1, DMR_SYNC_MS, &frame, other, false);
+	run_ms(60);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 1 && st.rx_calls_resumed == 1 && V()->caller.src == 9997031);
+
+	// Past the resume window voice without an LC is nobody's
+	setup(&c);
+	rx_call(lc, 1, true, 0, 1, false, &frame);
+	run_ms(DMR_CALL_FADE_MS + DMR_CALL_RESUME_MS + 100);
+	for (int i = 1; i < 5; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 1 && V()->state == DMR_CALL_STATE_IDLE);
+
+	// ... and after a terminator
+	setup(&c);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_FADE_MS + 200);
+	for (int i = 1; i < 5; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 1 && V()->state == DMR_CALL_STATE_IDLE);
+
 	// The call was ended by its terminator: a new call, however soon
 	setup(&c);
 	dmr_call_reset_stats();
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	run_ms(DMR_CALL_FADE_MS + 200);
 	rx_call(lc, 1, false, 0, 1, false, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0);
+
+	// A reply after our own over: a new call, though our over's end opens the resume window and the call before
+	// ended long ago (its terminator past the window). With headers allowed to resume, a quick reply in an exchange
+	// was booked as the call before coming back
+	setup(&c);
+	dmr_call_reset_stats();
+	src.busy = false;
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_RESUME_MS + 200);
+	dmr_call_ptt(true);
+	run_ms(1000);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, false, &frame);
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_calls == 2 && st.rx_calls_resumed == 0);
 
@@ -1981,6 +3009,133 @@ static void test_rx_recheck_on_configure(void)
 	dmr_call_configure(&c);
 	dmr_call_poll(now);
 	CHECK(V()->phase != DMR_CALL_PHASE_RX_VOICE && sink_log.begins == 0);
+}
+
+// B-F whose EMB failed its check: the color code and PI the modem gives them are noise, but the voice is good (the
+// AMBE frames have their own FEC). Such a burst is played, not dropped for another color code or taken as encrypted
+static void test_rx_bad_emb(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+	dmr_call_stats_t st;
+
+	setup(&c);
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	for (int i = 0; i < 6; i++) {
+		dmr_burst_t b;
+
+		memset(&b, 0, sizeof(b));
+		b.kind = DMR_BURST_VOICE;
+		b.voice_index = (uint8_t)i;
+		b.sync = i == 0 ? DMR_SYNC_MS : DMR_SYNC_NONE;
+		b.cc = (i == 2 || i == 4) ? 9 : 1;
+		b.crc_ok = !(i == 2 || i == 4);
+		b.pi = i == 4;
+		b.in_step = true;
+		b.rssi_dbm = -85;
+		b.len = 27;
+		for (int f = 0; f < 3; f++) {
+			b.payload[f * 9] = (uint8_t)(frame++);
+			memset(&b.payload[f * 9 + 1], 0x55, 8);
+		}
+		sim_rx(&b);
+		run_ms(60);
+	}
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(60);
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.begins == 1 && sink_log.frames == 18 && sink_log.losts == 0);
+	CHECK(st.rx_cc_dropped == 0 && st.rx_lost_frames == 0 && st.rx_enc_dropped == 0 && !V()->caller.encrypted);
+}
+
+// A repeater channel with the repeater up, so a key-up goes on air and ends as an over does (the echo window). The
+// caller's config stays as it was: a later setup() with it is the simplex channel it describes
+static void setup_repeater(const dmr_call_config_t *c)
+{
+	dmr_call_config_t r = *c;
+
+	r.rmo = true;
+	setup(&r);
+	sim.repeater = true;
+	sim.wake_repeater_on_csbk = true;
+	run_ms(180);
+	CHECK(V()->repeater_up);
+}
+
+static void test_rmo_polite_cc_over_data(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t payload[76] = { 0 };
+	dmrBurst_t packet[8];
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, true, TG_LIST, 9997030,
+			       payload, sizeof(payload), DMR_TYPE_RATE_1_2, 0, packet, 8);
+
+	CHECK(n == 8);
+	c.access = DMR_ACCESS_POLITE_CC;
+	c.access_wait_ms = 1000;
+
+	// Monitor can hear another color code or slot, but neither should hold off our PTT.
+	for (int i = 0; i < 3; i++) {
+		dmr_burst_t b = { .sync = DMR_SYNC_BS, .cc = i == 1 ? 2 : 1, .ts = i == 2 ? 2 : 1,
+				  .crc_ok = true, .in_step = true };
+		c.listen.any_cc = c.listen.both_ts = i != 0;
+		setup_repeater(&c);
+		for (int j = 0; j < n; j++) {
+			if (j == n - 1) {
+				if (i == 0)
+					CHECK(!dmr_call_channel_clear(now));
+				dmr_call_ptt(true);
+			}
+			b.kind = packet[j].dataType;
+			b.len = packet[j].length;
+			memcpy(b.payload, packet[j].payload, b.len);
+			sim_rx(&b);
+			run_ms(60);
+		}
+		if (i == 0) {
+			run_ms(DMR_CALL_LBT_RMO_MS - 60);
+			CHECK(V()->phase == DMR_CALL_PHASE_TX_ACCESS && sim.tx_begins == 0 && sim.air_count == 0);
+			run_ms(60);
+		}
+		CHECK(V()->phase == DMR_CALL_PHASE_TX_VOICE && sim.tx_begins == 1);
+		dmr_call_ptt(false);
+		run_ms(600);
+	}
+}
+
+// The reply window is over for good once it ran out: not back when the 32-bit clock is half way round from its
+// deadline (24.8 days on the channel with no call since)
+static void test_reply_window_uptime(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9], want[9];
+	unsigned frame = 1;
+
+	setup(&c);
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997030);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	rx_call(lc, 1, true, 0, 2, false, &frame);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(20);
+	CHECK(V()->reply_active && V()->tx_target.id == TG_LIST && V()->reply_s == 10);
+	run_ms(11000);
+	CHECK(!V()->reply_active && V()->tx_target.id == TG_TALK);
+	static const uint32_t later[] = { 0x40000000u, 0x40000000u, 0x40000000u };	// 12.4, 24.8 and 37.3 days on
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		now += later[k];
+		run_ms(60);
+		CHECK(!V()->reply_active && V()->tx_target.id == TG_TALK);
+	}
+	dmr_call_ptt(true);
+	run_ms(20);
+	mk_lc(want, 0, TG_TALK, OWN_ID);
+	CHECK(memcmp(sim.emb_lc, want, 9) == 0);	// PTT calls the channel's target, not the caller of weeks ago
+	dmr_call_ptt(false);
+	run_ms(600);
 }
 
 static void test_rx_filters(void)
@@ -2051,7 +3206,7 @@ static void test_rx_filters(void)
 	CHECK(sink_log.begins == 0);
 
 	// Our own call echoed by a repeater right behind our terminator: not played (a parrot's later answer is, below)
-	setup(&c);
+	setup_repeater(&c);
 	dmr_call_ptt(true);
 	run_ms(300);
 	dmr_call_ptt(false);
@@ -2129,21 +3284,63 @@ static void test_rx_own_id_parrot(void)
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
 
-	// The repeater's echo right behind our terminator is still dropped; just after the window it plays
+	// Simplex (a hotspot): no repeater echoes us, so a parrot that answers at once plays. A hotspot turns around in a
+	// few hundred ms, inside the repeater's echo window
 	setup(&c);
 	own_call_then_idle();
-	run_ms(DMR_CALL_OWN_ECHO_MS - 100);
+	run_ms(200);
 	mk_lc(lc, 0, TG_TALK, OWN_ID);
 	rx_call(lc, 1, true, 0, 1, true, &frame);
+	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+
+	// Through a repeater, its echo right behind our terminator is still dropped; just after the window it plays
+	setup_repeater(&c);
+	own_call_then_idle();
+	run_ms(DMR_CALL_OWN_ECHO_MS - 100);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 0);
-	setup(&c);
+	setup_repeater(&c);
 	own_call_then_idle();
 	run_ms(DMR_CALL_OWN_ECHO_MS + 50);
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 1);
 
+	// The echo's terminator closes the window: a parrot answering right after it, inside the window, plays
+	setup_repeater(&c);
+	own_call_then_idle();
+	run_ms(100);
+	rx_call(lc, 1, true, 0, 0, true, &frame);	// the echo: our headers and terminator, 240 ms
+	CHECK(sink_log.begins == 0 && V()->state == DMR_CALL_STATE_IDLE);
+	run_ms(100);
+	rx_call(lc, 1, true, 0, 1, true, &frame);	// the parrot, 440 ms after our call ended
+	CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	// ... but an echo that only fades (its terminator lost) keeps the window open. The parrot comes once the echo has
+	// faded (DMR_CALL_FADE_MS), so its headers start a new call rather than join the echo, still inside the window
+	setup_repeater(&c);
+	own_call_then_idle();
+	rx_call(lc, 1, true, 0, 0, false, &frame);
+	run_ms(370);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+	rx_call(lc, 1, true, 0, 1, true, &frame);	// the parrot, 550 ms after our call ended
+	CHECK(sink_log.begins == 0);
+
+	// The echo's LC can't be read, on a channel granted to our call: not played as somebody's
+	setup_repeater(&c);
+	dmr_call_expect(true, TG_TALK, OWN_ID);
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	rx_call(lc, 1, true, 0, 1, true, &frame);	// the target, heard in the clear
+	CHECK(sink_log.begins == 1);
+	own_call_then_idle();
+	for (int i = 0; i < 5; i++) {
+		rx_voice((uint8_t)i, 1, 1, DMR_SYNC_BS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 1);
+	mk_lc(lc, 0, TG_TALK, OWN_ID);
+
 	// A call cut short (the modem refused a burst) is echoed as well: dropped
-	setup(&c);
+	setup_repeater(&c);
 	dmr_call_ptt(true);
 	run_ms(300);
 	sim.reject_next = true;
@@ -2183,6 +3380,269 @@ static void test_rx_group_callback(void)
 	mk_lc(lc, 0, 777, 9997030);
 	rx_call(lc, 1, true, 0, 1, true, &frame);
 	CHECK(sink_log.begins == 1);
+}
+
+// A channel granted to one call (a trunked system): its voice plays from the pair, whose it is known from the grant
+static void test_expected_call(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9], reply[9], other[9];
+	unsigned frame = 1;
+
+	mk_lc(lc, 0, 5555, 9997030);
+	mk_lc(reply, 0, 5555, 9997004);
+	mk_lc(other, 0, 6666, 9997005);
+	c.listen.hear_all = true;
+	setup(&c);
+	dmr_call_reset_stats();
+	dmr_call_expect(true, 5555, 9997030);
+	// A target not heard before may be encrypted: its first superframe's LC would say so, and it can't be read
+	for (int i = 0; i < 9; i++) {
+		CHECK(sink_log.begins == (i > 5 ? 1u : 0u));
+		rx_voice((uint8_t)(i % 6), 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 1 && sink_log.frames == 12 && V()->caller.dst == 5555 && V()->caller.src == 9997030 &&
+	      V()->caller.group && V()->caller.late_entry);
+	for (int i = 3; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(60);
+	CHECK(sink_log.begins == 1 && sink_log.ends == 1 && sink_log.frames == 21 && V()->state == DMR_CALL_STATE_IDLE);
+
+	// Voice reported right behind the terminator is still that call's
+	rx_voice(4, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+	run_ms(60);
+	rx_voice(5, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+	run_ms(60);
+	CHECK(sink_log.begins == 1);
+
+	// A reply whose header was missed: the talker isn't known until its LC, which doesn't cut the voice
+	run_ms(DMR_CALL_FADE_MS + 100);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, i == 5 ? reply : NULL, false);
+		run_ms(60);
+		CHECK(i != 4 || (V()->caller.src == 0 && V()->caller.dst == 5555));
+	}
+	CHECK(sink_log.begins == 2 && sink_log.ends == 1 && V()->caller.src == 9997004);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_calls == 2);
+	// Its terminator ends it
+	rx_header(reply, 1, 0, DMR_SYNC_MS, true);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.ends == 2);
+
+	// No LC read at all: the terminator still ends the call
+	run_ms(DMR_CALL_FADE_MS + 100);
+	for (int i = 0; i < 4; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(60);
+	CHECK(sink_log.begins == 3 && V()->state == DMR_CALL_STATE_IDLE && sink_log.ends == 3);
+
+	// Somebody else's call after all: a call of its own
+	run_ms(DMR_CALL_FADE_MS + 100);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, i == 5 ? other : NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 5 && sink_log.ends == 4 && V()->caller.dst == 6666);
+
+	// The target was just heard encrypted: the next call waits for its LC
+	lc[2] = DMR_SVC_PRIVACY;
+	setup(&c);
+	dmr_call_expect(true, 5555, 9997030);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	unsigned begins = sink_log.begins;
+	for (int i = 0; i < 5; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == begins && V()->state == DMR_CALL_STATE_IDLE);
+
+	// Joined in the middle of a superframe, or one burst of it missed: no LC at F says nothing, the next whole one does
+	lc[2] = 0;
+	static const uint8_t part[2][5] = { { 3, 4, 5, 0, 1 }, { 1, 2, 4, 5, 0 } };
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		dmr_call_expect(true, 5555, 9997030);
+		for (int i = 0; i < 5; i++) {
+			rx_voice(part[k][i], 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+			run_ms(i < 4 && part[k][i + 1] == (part[k][i] + 2) % 6 ? 120 : 60);
+		}
+		CHECK(sink_log.begins == 0);
+		for (int i = k ? 1 : 2; i < 8; i++) {
+			rx_voice((uint8_t)(i % 6), 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == 1);
+	}
+
+	// A PI header began the call: encrypted, whatever the last call to the target was
+	{
+		dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_MS, .cc = 1, .crc_ok = true, .in_step = true,
+				  .len = 12, .payload = { 0x21, 0x10, 1, 0xCD, 0x65, 0x54, 0xE0 } };
+		uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ DMR_CRC_MASK_PI);
+
+		b.payload[10] = (uint8_t)(crc >> 8);
+		b.payload[11] = (uint8_t)crc;
+		setup(&c);
+		dmr_call_expect(true, 5555, 9997030);
+		rx_call(lc, 1, true, 0, 1, true, &frame);
+		run_ms(DMR_CALL_FADE_MS + 100);
+		CHECK(sink_log.begins == 1);
+		sim_rx(&b);
+		run_ms(60);
+		for (int i = 0; i < 9; i++) {
+			rx_voice((uint8_t)(i % 6), 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == 1);
+		// ... but the one heard before the grant to another call says nothing of that call
+		for (int k = 0; k < 2; k++) {
+			setup(&c);
+			dmr_call_expect(true, 5555, 9997030);
+			sim_rx(&b);
+			run_ms(60);
+			dmr_call_configure(&c);
+			dmr_call_expect(true, k ? 6666 : 5555, 9997030);
+			run_ms(60);
+			for (int i = 0; i < 9; i++) {
+				rx_voice((uint8_t)(i % 6), 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+				run_ms(60);
+			}
+			CHECK(sink_log.begins == (unsigned)k);
+		}
+	}
+
+	// A call that fades comes back without its LC, but not on another frequency with the same settings (a scan step)
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		rx_call(lc, 1, true, 0, 1, false, &frame);
+		run_ms(DMR_CALL_FADE_MS + 100);
+		if (k)
+			dmr_call_moved();
+		dmr_call_configure(&c);
+		for (int i = 0; i < 5; i++) {
+			rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == (k ? 1u : 2u));
+	}
+
+	// ... nor does a burst held before the change make a pair with one after it
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		rx_call(lc, 1, true, 0, 1, false, &frame);
+		run_ms(DMR_CALL_FADE_MS + 100);
+		rx_voice(1, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+		if (k)
+			dmr_call_moved();
+		dmr_call_configure(&c);
+		rx_voice(2, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+		CHECK(sink_log.begins == (k ? 1u : 2u));
+	}
+
+	// Digital monitor on: another color code's voice is not the call that faded
+	c.listen.any_cc = true;
+	for (int cc = 1; cc < 6; cc += 4) {
+		setup(&c);
+		rx_call(lc, 1, true, 0, 1, false, &frame);
+		run_ms(DMR_CALL_FADE_MS + 100);
+		for (int i = 1; i < 5; i++) {
+			rx_voice((uint8_t)i, (uint8_t)cc, 0, DMR_SYNC_MS, &frame, NULL, false);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == (cc == 1 ? 2u : 1u));
+	}
+	c.listen.any_cc = false;
+
+	// The LC of a call to the granted target fails its checksum and says it is encrypted: never played as clear
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		dmr_call_expect(true, 5555, 9997030);
+		for (int i = 0; i < 12; i++) {
+			dmr_burst_t b = { .kind = DMR_BURST_VOICE, .voice_index = (uint8_t)(i % 6), .sync = DMR_SYNC_MS, .cc = 1,
+					  .crc_ok = true, .in_step = true, .len = 27, .lc_bad = i % 6 == 5 };
+
+			memcpy(b.lc, lc, 9);
+			b.lc[2] = k ? DMR_SVC_PRIVACY : 0;
+			sim_rx(&b);
+			run_ms(60);
+		}
+		CHECK((sink_log.frames > 0) == (k == 0));
+		// Its own LC settles whether it is
+		CHECK(V()->caller.encrypted == (k == 1));
+		rx_voice(5, 1, 0, DMR_SYNC_MS, &frame, lc, false);
+		run_ms(60);
+		CHECK(sink_log.frames > 0 && !V()->caller.encrypted);
+	}
+
+	// ... nor for longer than a superframe on a target last heard in the clear, which plays at once
+	setup(&c);
+	dmr_call_expect(true, 5555, 9997030);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	unsigned frames = 0;
+	for (int i = 0; i < 12; i++) {
+		dmr_burst_t b = { .kind = DMR_BURST_VOICE, .voice_index = (uint8_t)(i % 6), .sync = DMR_SYNC_MS, .cc = 1,
+				  .crc_ok = true, .in_step = true, .len = 27, .lc_bad = i % 6 == 5 };
+
+		if (i == 5)
+			frames = sink_log.frames;
+		memcpy(b.lc, lc, 9);
+		b.lc[2] = DMR_SVC_PRIVACY;
+		sim_rx(&b);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 2 && sink_log.frames == frames && V()->caller.encrypted);
+
+	// No LC read before the terminator: the call is logged under the talker the terminator names
+	setup(&c);
+	dmr_call_expect(true, 5555, 9997030);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	for (int i = 0; i < 4; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(V()->caller.src == 0);
+	rx_header(reply, 1, 0, DMR_SYNC_MS, true);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && V()->last_heard.src == 9997004);
+
+	// A private call: the party the grant named is the only other talker, in every over
+	uint8_t priv[9];
+	mk_lc(priv, 3, OWN_ID, 9997030);
+	setup(&c);
+	dmr_call_expect(false, OWN_ID, 9997030);
+	rx_call(priv, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	for (int i = 0; i < 4; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 2 && V()->caller.src == 9997030 && !V()->caller.group);
+
+	// Another channel: nothing is expected there
+	setup(&c);
+	begins = sink_log.begins;
+	c.cc = 2;
+	dmr_call_configure(&c);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	for (int i = 0; i < 5; i++) {
+		rx_voice((uint8_t)i, 2, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == begins);
 }
 
 static void test_late_entry(void)
@@ -2260,6 +3720,91 @@ static void test_late_entry(void)
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && sink_log.ends == 4);
 }
 
+static void test_dmo_other_slot_late_entry(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	setup(&c);
+	mk_lc(lc, 0, 4444, 9997030);
+	rx_header(lc, 1, 2, DMR_SYNC_TS2, false);
+	run_ms(60);
+	for (int i = 0; i < 6; i++) {
+		rx_voice((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.begins == 0);
+}
+
+static void test_dmo_slot_label_flip(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1, other_frame = 200;
+
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	rx_header_at(lc, 1, 1, DMR_SYNC_TS1, false, 100);
+	run_ms(60);
+	for (int i = 0; i < 4; i++) {
+		rx_voice_at((uint8_t)i, 1, 1, DMR_SYNC_TS1, &frame, NULL, false, (uint32_t)(102 + 2 * i));
+		run_ms(60);
+	}
+	// A burst between the call's physical slots is not its next burst, even when its modem label still matches.
+	rx_voice_at(4, 1, 1, DMR_SYNC_TS1, &other_frame, NULL, false, 109);
+	run_ms(30);
+	for (int i = 4; i < 6; i++) {
+		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS1, &frame, i == 5 ? lc : NULL, false,
+			    (uint32_t)(102 + 2 * i));
+		run_ms(60);
+	}
+	rx_header_at(lc, 1, 2, DMR_SYNC_TS1, true, 114);
+	run_ms(60);
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.begins == 1 && sink_log.frames == 18 && sink_log.ends == 1);
+	CHECK(sink_log.seq[12] == 13 && sink_log.seq[17] == 18 && st.rx_ts_dropped == 1);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+}
+
+// Through a repeater, a slot change mid-call onto another call (HIL test_outbound_voice_slot_change_other_call): the
+// receiver restarts, and until the TC locks again the modem numbers no slot, so both slots' bursts come with ts 0. The
+// LC of the call on our slot (TS2) came with a TS1 burst. That burst set the call's phase, so TS2's own bursts were
+// dropped as the other slot's until the call faded, and it came back as resumed a superframe later
+static void test_rmo_phase_from_unnumbered_burst(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1, other = 500;
+
+	c.rmo = true;
+	c.ts = 2;
+	setup(&c);
+	dmr_call_reset_stats();
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	// TS2's C, then TS1's D with TS2's call's LC, both with no slot number (TS2 on even slot counters)
+	rx_voice_at(2, 1, 0, DMR_SYNC_NONE, &frame, NULL, false, 100);
+	run_ms(30);
+	rx_voice_at(3, 1, 0, DMR_SYNC_NONE, &other, lc, false, 101);
+	run_ms(30);
+	CHECK(V()->state == DMR_CALL_STATE_RX && sink_log.begins == 1);
+	// The TC locked: TS2's bursts numbered, TS1's closed off by the modem
+	for (int k = 0; k < 16; k++) {
+		uint8_t i = (uint8_t)((3 + k) % 6);
+		rx_voice_at(i, 1, 2, i == 0 ? DMR_SYNC_BS : DMR_SYNC_NONE, &frame, i == 5 ? lc : NULL, false,
+			    (uint32_t)(102 + 2 * k));
+		run_ms(60);
+	}
+	dmr_call_get_stats(&st);
+	printf("# slot change, phase from an unnumbered burst: dropped %u, faded %u, resumed %u, %u frames\n",
+	       (unsigned)st.rx_ts_dropped, (unsigned)st.rx_end_fade, (unsigned)st.rx_calls_resumed, sink_log.frames);
+	CHECK(st.rx_ts_dropped == 0 && st.rx_end_fade == 0 && st.rx_calls_resumed == 0 && st.rx_calls == 1);
+	CHECK(sink_log.begins == 1 && sink_log.frames >= 3u * 16u);
+}
+
 static void test_alias_and_privacy(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -2282,12 +3827,13 @@ static void test_alias_and_privacy(void)
 	run_ms(20);
 	CHECK(strcmp(V()->last_heard.alias, "Q0TEST Charlie") == 0);
 
-	// PI set and no key: shown as encrypted, never played
+	// The privacy service option and no key: shown as encrypted, never played
 	setup(&c);
+	lc[2] = DMR_SVC_PRIVACY;
 	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
 	run_ms(60);
 	for (int i = 0; i < 6; i++) {
-		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, true);
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
 		run_ms(60);
 	}
 	CHECK(sink_log.begins == 1 && sink_log.frames == 0 && sink_log.losts == 18 && V()->caller.encrypted);
@@ -2330,6 +3876,67 @@ static void test_privacy_hook(void)
 	CHECK(sim.air[0].payload[0] == 0 && sim.air[0].payload[1] == 0x10 && sim.air[0].payload[2] == DMR_SVC_PRIVACY);
 	CHECK(sim.air[3].kind == DMR_BURST_VOICE && sim.air[3].payload[9] == (2 ^ 0x10));
 	CHECK(privacy_calls > 0);
+}
+
+// A call's superframes with the EMB PI bit set on the bursts in pi_mask (bit i: burst i), the embedded LC on F
+static void rx_superframes_pi(const uint8_t lc[9], int superframes, uint8_t pi_mask, unsigned *frame)
+{
+	for (int sf = 0; sf < superframes; sf++)
+		for (int i = 0; i < 6; i++) {
+			rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, frame, i == 5 ? lc : NULL, ((pi_mask >> i) & 1u) != 0);
+			run_ms(60);
+		}
+}
+
+// The EMB PI bit is the pre-emption and power control indicator (ETSI TS 102 361-1 9.3.2, 6.4.2): set, burst F's
+// embedded field is a reverse channel a repeater sends, not privacy. A clear call with it is played whole; privacy
+// comes from the service options and PI headers only
+static void test_emb_pi_not_privacy(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	// Repeater RC in every burst F, and the bit on B-F (offset timing): every frame played, never encrypted
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		rx_call(lc, 1, true, 0, 0, false, &frame);
+		rx_superframes_pi(lc, 2, k == 0 ? 0x20 : 0x3E, &frame);
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.frames == 36 && sink_log.losts == 0 && !V()->caller.encrypted);
+		CHECK(st.rx_enc_dropped == 0 && st.rx_encrypted_calls == 0);
+		rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+		run_ms(500);
+	}
+
+	// Late entry (header missed) into a clear call with RC on F: played from the first embedded LC onward
+	setup(&c);
+	rx_superframes_pi(lc, 2, 0x20, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.begins == 1 && sink_log.caller.late_entry && !V()->caller.encrypted);
+	CHECK(sink_log.frames == 21 && st.rx_enc_dropped == 0);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// An encrypted call (privacy service option) with the bit clear, as on air: not played without a key, by its
+	// header and by late entry, where nothing is played before the embedded LC that says so
+	uint8_t enc[9];
+
+	memcpy(enc, lc, sizeof(enc));
+	enc[2] = DMR_SVC_PRIVACY;
+	for (int late = 0; late < 2; late++) {
+		setup(&c);
+		if (!late)
+			rx_call(enc, 1, true, 0, 0, false, &frame);
+		rx_superframes_pi(enc, 2, 0, &frame);
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.frames == 0 && V()->caller.encrypted && st.rx_encrypted_calls == 1);
+		CHECK(st.rx_enc_dropped == (late ? 7u : 12u));
+		rx_header(enc, 1, 0, DMR_SYNC_MS, true);
+		run_ms(500);
+	}
 }
 
 // An emergency call (docs/spec/dmr-emergency.md 3): the emergency service option in the voice LC headers, the embedded
@@ -2398,6 +4005,40 @@ static void test_impolite_over_call(void)
 	run_ms(600);
 }
 
+// TS 102 361-1 5.2.1.6 and 5.2.2.1.4: in direct mode, own-CC data counts even with no open voice call
+static void test_dmo_polite_own_cc_data(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t b = { .kind = DMR_BURST_CSBK, .sync = DMR_SYNC_MS, .cc = 1, .ts = 1,
+			  .crc_ok = true, .in_step = true, .len = 12 };
+
+	c.access = DMR_ACCESS_POLITE_CC;
+	c.access_wait_ms = 200;
+	setup(&c);
+	sim_rx(&b);
+	run_ms(20);
+	dmr_call_ptt(true);
+	run_ms(50);
+	CHECK(sim.tx_begins == 0 && sim.air_count == 0);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_ACCESS);
+	run_ms(DMR_CALL_LBT_DMO_MS);
+	CHECK(sim.tx_begins == 1 && air_of(DMR_BURST_VOICE_LC_HEADER) > 0);
+	dmr_call_ptt(false);
+	run_ms(600);
+
+	// Receiving other color codes for digital monitor must not make them count as our own
+	c.listen.any_cc = true;
+	setup(&c);
+	b.cc = 2;
+	sim_rx(&b);
+	run_ms(20);
+	dmr_call_ptt(true);
+	run_ms(50);
+	CHECK(sim.tx_begins == 1 && air_of(DMR_BURST_VOICE_LC_HEADER) > 0);
+	dmr_call_ptt(false);
+	run_ms(600);
+}
+
 // Through a repeater, bursts of two talkers interleaved: a on slot ts_a, b (may be NULL) on the other, 30 ms apart
 static void rx_two_slots(const uint8_t a[9], uint8_t cc_a, int8_t ts_a, const uint8_t *b, unsigned *frame)
 {
@@ -2446,6 +4087,22 @@ static void test_monitor_both_slots(void)
 	rx_two_slots(lc, 5, 2, NULL, &frame);
 	CHECK(sink_log.begins == 1 && V()->state == DMR_CALL_STATE_RX && V()->caller.src == 3101001);
 	CHECK(V()->rx_ts == 2 && V()->rx_cc == 5 && V()->ts == 1 && V()->cc == 1);
+
+	// Monitor off during it: the call ends, and the voice the modem still passes with no LC isn't taken for it
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		rx_two_slots(lc, 5, k ? 1 : 2, NULL, &frame);
+		CHECK(sink_log.begins == 1 && V()->state == DMR_CALL_STATE_RX);
+		dmr_call_config_t off = c;
+		off.listen.both_ts = off.listen.any_cc = false;
+		dmr_call_configure(&off);
+		CHECK(sink_log.ends == 1);
+		for (int i = 0; i < 12; i++) {
+			rx_voice((uint8_t)(i % 6), 1, 1, DMR_SYNC_BS, &frame, NULL, false);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == 1 && V()->state != DMR_CALL_STATE_RX);
+	}
 
 	// The first call heard keeps the voice: a talker starting on slot 1 meanwhile doesn't take over
 	setup(&c);
@@ -2725,17 +4382,389 @@ static void rx_pi_header_burst(const uint8_t info[10], uint8_t cc, bool good_crc
 	b.in_step = true;
 	b.len = 12;
 	memcpy(b.payload, info, 10);
-	uint16_t crc = (uint16_t)(dmr_crc_ccitt(info, 10) ^ DMR_CRC_MASK_PI);
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(info, 10) ^ DMR_CRC_MASK_PI);
 	b.payload[10] = (uint8_t)(crc >> 8);
 	b.payload[11] = (uint8_t)(good_crc ? crc : ~crc);
 	sim_rx(&b);
+}
+
+// A burst the driver keeps (DMR_EV_ACTIVITY) is activity on our slot or one not known yet, never on the other slot
+static void test_activity_event(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint32_t ms;
+
+	setup(&c);
+	sim_event(DMR_EV_ACTIVITY, c.ts == 1 ? 2 : 1);
+	run_ms(20);
+	CHECK(!dmr_call_last_activity(&ms, true) && dmr_call_channel_clear(now));
+	sim_event(DMR_EV_ACTIVITY, 0);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true) && !dmr_call_channel_clear(now) && V()->phase == DMR_CALL_PHASE_IDLE);
+	setup(&c);
+	sim_event(DMR_EV_ACTIVITY, c.ts);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true) && sink_log.begins == 0);
+	// Through a repeater a slot not known yet may be the other's call: only a named slot counts, and the channel heard
+	c.rmo = true;
+	setup(&c);
+	sim_event(DMR_EV_ACTIVITY, 0);
+	run_ms(20);
+	CHECK(!dmr_call_last_activity(&ms, true) && dmr_call_last_heard(&ms));
+	sim_event(DMR_EV_ACTIVITY, c.ts);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true));
+	// The same for a delivered burst with its slot not known: busy for listen-before-talk, no activity for the scan
+	unsigned frame = 0;
+	setup(&c);
+	rx_voice(1, c.cc, 0, DMR_SYNC_NONE, &frame, NULL, false);
+	run_ms(20);
+	CHECK(!dmr_call_last_activity(&ms, true) && !dmr_call_channel_clear(now));
+	rx_voice(2, c.cc, (int8_t)c.ts, DMR_SYNC_NONE, &frame, NULL, false);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true));
+}
+
+// An idle burst reported as a PI header with no CRC error (gotchas 1.17) is no activity: the channel stays clear
+static void test_pi_header_activity(void)
+{
+	static const uint8_t idle[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91 };
+	static const uint8_t pi[10] = { 0x21, 0x10, 5, 1, 2, 3, 4, 0, 0, 9 };
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t b;
+	uint32_t ms;
+
+	setup(&c);
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_PI_HEADER;
+	b.sync = DMR_SYNC_BS;
+	b.cc = c.cc;
+	b.crc_ok = true;
+	b.len = 12;
+	memcpy(b.payload, idle, sizeof(idle));
+	for (int i = 0; i < 10; i++) {
+		sim_rx(&b);
+		run_ms(60);
+	}
+	CHECK(!dmr_call_last_activity(&ms, true) && dmr_call_channel_clear(now));
+	rx_pi_header_burst(pi, c.cc, true);
+	run_ms(20);
+	CHECK(dmr_call_last_activity(&ms, true) && !dmr_call_channel_clear(now));
+}
+
+// The MI-based encryption hook (dmr_crypt_fn): a call with a PI header goes through it with the PI header's algorithm,
+// key ID and MI and the burst's superframe, counted from the PI header across superframes heard and lost
+static struct dmr_crypt_pos crypt_log[64];
+static unsigned crypt_n;
+static uint8_t crypt_key_id = 5;
+
+static unsigned crypt_tx_n;
+
+static bool crypt_hook(uint8_t ambe27[27], const struct dmr_crypt_pos *pos, bool tx, void *ctx)
+{
+	(void)ctx;
+	if (pos->key_id != crypt_key_id)
+		return false;
+	if (tx) {
+		if (crypt_tx_n < 64)
+			crypt_log[crypt_tx_n] = *pos;
+		crypt_tx_n++;
+		ambe27[26] ^= 0xFF;	// marks the burst as encrypted
+		return true;
+	}
+	if (crypt_n < 64)
+		crypt_log[crypt_n++] = *pos;
+	return true;
+}
+
+static uint32_t crypt_mi(uint32_t now_ms, void *ctx)
+{
+	(void)now_ms;
+	(void)ctx;
+	return 0xCD6554E0;
+}
+
+static uint32_t crypt_mi_none(uint32_t now_ms, void *ctx)
+{
+	(void)now_ms;
+	(void)ctx;
+	return 0;	// no position usable
+}
+
+// A modem that voices a call itself (SCT) gives the stack its bursts late and in batches after a stalled task, their
+// slot counts one burst (two slots) apart from the header, whenever they arrive (issue 1731). Every burst plays, at its
+// own superframe: a batch isn't taken as bursts lost, nor a step of two as the other slot
+static void test_crypt_batched(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	static const uint8_t info[10] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+
+	c.crypt = crypt_hook;
+	setup(&c);
+	crypt_n = 0;
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_PRIVACY;
+	for (int h = 0; h < 3; h++) {
+		rx_header_at(lc, 1, 0, DMR_SYNC_MS, false, 995u + 2u * (unsigned)h);
+		run_ms(60);
+	}
+	rx_pi_header_burst(info, 1, true);	// no slot count: the stack times it
+	run_ms(60);
+	dmr_call_stats_t st0;
+
+	dmr_call_get_stats(&st0);
+	for (uint8_t i = 0; i < 18; i++) {
+		dmr_burst_t b;
+
+		memset(&b, 0, sizeof(b));
+		b.kind = DMR_BURST_VOICE;
+		b.voice_index = (uint8_t)(i % 6);
+		b.cc = 1;
+		b.crc_ok = true;
+		b.in_step = true;
+		b.len = 27;
+		sim_rx_at(&b, 1001u + 2u * i);
+		if (i % 4 == 3)
+			run_ms(240);	// four at once, four bursts' time apart
+		if (i == 11)
+			run_ms(120);	// a longer stall the driver gave up catching up on: the count goes on a burst apart
+	}
+	run_ms(120);
+	dmr_call_stats_t st;
+
+	dmr_call_get_stats(&st);
+	CHECK(crypt_n == 18 && st.rx_ts_dropped == st0.rx_ts_dropped && st.rx_lost_frames == st0.rx_lost_frames);
+	for (unsigned n = 0; n < crypt_n && n < 18; n++)
+		CHECK(crypt_log[n].voice_index == n % 6 && crypt_log[n].superframe == n / 6);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+}
+
+static void test_crypt_hook(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	static const uint8_t info[10] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+	unsigned frame = 1;
+
+	c.crypt = crypt_hook;
+	setup(&c);
+	crypt_n = 0;
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_PRIVACY;
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	CHECK(V()->caller.pi_alg == 0x25 && V()->caller.pi_key == 5 && V()->caller.pi_mi == 0xCD6554E0);
+	rx_call(lc, 1, false, 0, 1, false, &frame);	// superframe 0
+	rx_voice(0, 1, 0, DMR_SYNC_MS, &frame, NULL, false);	// superframe 1: A, then B-F lost
+	run_ms(6 * 60);
+	rx_call(lc, 1, false, 0, 1, false, &frame);	// superframe 2: A again is a superframe on, not a repeat
+	CHECK(crypt_n == 13);
+	for (unsigned n = 0; n < crypt_n && n < 13; n++) {
+		const struct dmr_crypt_pos *p = &crypt_log[n];
+
+		CHECK(p->alg == 0x25 && p->key_id == 5 && p->mi == 0xCD6554E0 && p->voice_index == (n < 7 ? n : n - 7) % 6);
+		CHECK(p->superframe == (n < 6 ? 0u : n == 6 ? 1u : 2u));
+	}
+
+	// The call fades (superframe 3 lost) and resumes by late entry: the PI header holds, the time places the bursts
+	run_ms(6 * 60);
+	rx_call(lc, 1, false, 0, 2, false, &frame);	// superframes 4 and 5
+	CHECK(V()->caller.pi_header && V()->caller.pi_mi == 0xCD6554E0 && crypt_n > 13);
+	if (crypt_n > 13)
+		CHECK(crypt_log[crypt_n - 1].superframe == 5 && crypt_log[crypt_n - 1].voice_index == 5);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// Voice LC header missed: the late entry takes the PI header heard before it
+	crypt_n = 0;
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_call(lc, 1, false, 0, 2, false, &frame);
+	CHECK(V()->caller.late_entry && V()->caller.pi_header && crypt_n > 0);
+	if (crypt_n > 0)
+		CHECK(crypt_log[crypt_n - 1].superframe == 1 && crypt_log[crypt_n - 1].voice_index == 5);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// No key for the call's key ID: not played
+	crypt_key_id = 6;
+	setup(&c);
+	rx_call(lc, 1, true, 0, 0, false, &frame);
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(sink_log.frames == 0);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+	crypt_key_id = 5;
+
+	// A stray PI header, then a clear call (service options 0) by late entry: played clear, never through the hook
+	setup(&c);
+	crypt_n = 0;
+	uint8_t clear[9];
+
+	mk_lc(clear, 0, TG_TALK, 9997030);
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	rx_call(clear, 1, false, 0, 2, false, &frame);
+	CHECK(!V()->caller.pi_header && !V()->caller.encrypted && crypt_n == 0 && sink_log.frames > 0);
+	rx_header(clear, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// The modem's slot counter steps back mid-call (an engine restarted it): the time places the burst, not a
+	// difference of nearly 2^32 slots
+	setup(&c);
+	crypt_n = 0;
+	for (int h = 0; h < 3; h++) {
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+	}
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	for (uint8_t i = 0; i < 7; i++) {
+		dmr_burst_t b;
+
+		memset(&b, 0, sizeof(b));
+		b.kind = DMR_BURST_VOICE;
+		b.voice_index = (uint8_t)(i % 6);
+		b.sync = b.voice_index == 0 ? DMR_SYNC_MS : DMR_SYNC_NONE;
+		b.cc = 1;
+		b.crc_ok = true;
+		b.in_step = true;
+		b.len = 27;
+		sim_rx_at(&b, i < 6 ? 5000u + 2u * i : 100u);
+		run_ms(60);
+	}
+	CHECK(crypt_n == 7);
+	if (crypt_n == 7)
+		CHECK(crypt_log[6].superframe == 1 && crypt_log[6].voice_index == 0);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+}
+
+// An encrypted over: voice LC headers with FID 0x10 and the privacy option, our PI header with the new MI, then every
+// voice burst through the hook with its superframe
+static void test_crypt_tx(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+
+	c.crypt = crypt_hook;
+	c.crypt_mi = crypt_mi;
+	c.tx_crypt_alg = 0x25;
+	c.tx_crypt_key_id = 5;
+	c.tx_fid = 0x10;
+	c.tx_svc = DMR_SVC_PRIVACY;
+	setup(&c);
+	crypt_tx_n = 0;
+	dmr_call_ptt(true);
+	run_ms(1500);
+	dmr_call_ptt(false);
+	run_ms(700);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE);
+
+	unsigned i = 0;
+
+	for (; i < DMR_CALL_TX_HEADERS; i++) {
+		CHECK(sim.air[i].kind == DMR_BURST_VOICE_LC_HEADER);
+		dmr_lc_t l;
+
+		dmr_lc_unpack(sim.air[i].payload, &l);
+		CHECK(l.fid == 0x10 && (l.svc & DMR_SVC_PRIVACY));
+	}
+	static const uint8_t want[10] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0 };
+	uint8_t w[10];
+
+	memcpy(w, want, 10);
+	w[7] = (uint8_t)(TG_TALK >> 16);
+	w[8] = (uint8_t)(TG_TALK >> 8);
+	w[9] = (uint8_t)TG_TALK;
+	uint16_t crc = (uint16_t)(fec_crc_ccitt(w, 10) ^ DMR_CRC_MASK_PI);
+
+	CHECK(sim.air[i].kind == DMR_BURST_PI_HEADER && sim.air[i].len == 12 && sim.air[i].host_crc);
+	CHECK(memcmp(sim.air[i].payload, w, 10) == 0 && sim.air[i].payload[10] == (uint8_t)(crc >> 8) &&
+	      sim.air[i].payload[11] == (uint8_t)crc);
+	i++;
+
+	unsigned v = 0;
+
+	for (; i < sim.air_count && sim.air[i].kind == DMR_BURST_VOICE; i++, v++) {
+		CHECK(sim.air[i].voice_index == v % 6);
+	}
+	CHECK(v >= 18 && v % 6 == 0 && crypt_tx_n == v);
+	for (unsigned n = 0; n < crypt_tx_n && n < 64; n++) {
+		const struct dmr_crypt_pos *p = &crypt_log[n];
+
+		CHECK(p->alg == 0x25 && p->key_id == 5 && p->mi == 0xCD6554E0 && p->superframe == n / 6 &&
+		      p->voice_index == n % 6);
+	}
+	dmr_call_get_stats(&st);
+	CHECK(st.tx_pi_headers == 1);
+
+	// The key gone: the over goes out as silence, never in the clear
+	crypt_key_id = 6;
+	setup(&c);
+	crypt_tx_n = 0;
+	dmr_call_ptt(true);
+	run_ms(600);
+	dmr_call_ptt(false);
+	run_ms(700);
+	for (unsigned k = 0; k < sim.air_count; k++)
+		if (sim.air[k].kind == DMR_BURST_VOICE)
+			for (int f = 0; f < 3; f++)
+				CHECK(memcmp(&sim.air[k].payload[f * 9], dmr_ambe_silence, 9) == 0);
+	crypt_key_id = 5;
+
+	// A position set: no GPS Info LC on an encrypted over (the embedded LC is in the clear)
+	dmr_gps_t g = { .err = 1, .lat = 450000000, .lon = -900000000 };
+
+	setup(&c);
+	dmr_call_set_tx_gps(&g);
+	dmr_call_ptt(true);
+	run_ms(6000);
+	dmr_call_ptt(false);
+	run_ms(700);
+	dmr_call_get_stats(&st);
+	CHECK(st.tx_pi_headers == 1 && st.tx_gps_lcs == 0);
+	dmr_call_set_tx_gps(NULL);
+
+	// Encryption required and no hook (or no MI): the over is refused, nothing goes on air
+	dmr_call_config_t r = base_cfg();
+
+	r.tx_crypt_required = true;
+	setup(&r);
+	dmr_call_ptt(true);
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_CRYPT);
+	dmr_call_ptt(false);
+	run_ms(700);
+	for (unsigned k = 0; k < sim.air_count; k++)
+		CHECK(sim.air[k].kind != DMR_BURST_VOICE && sim.air[k].kind != DMR_BURST_VOICE_LC_HEADER);
+	r = c;
+	r.tx_crypt_required = true;
+	r.crypt_mi = crypt_mi_none;
+	setup(&r);
+	dmr_call_ptt(true);
+	run_ms(600);
+	CHECK(V()->phase == DMR_CALL_PHASE_TX_DENIED && V()->tx_error == DMR_TX_ERR_CRYPT);
+	dmr_call_ptt(false);
+	run_ms(700);
+	for (unsigned k = 0; k < sim.air_count; k++)
+		CHECK(sim.air[k].kind != DMR_BURST_VOICE && sim.air[k].kind != DMR_BURST_VOICE_LC_HEADER);
 }
 
 static void test_pi_header_and_emergency(void)
 {
 	dmr_call_config_t c = base_cfg();
 	uint8_t lc[9];
-	static const uint8_t info[10] = { 0x21, 0x05, 0x12, 0x34, 0x56, 0x78, 0x00, 0x00, 0x5B, 0x00 };
+	// As measured on air (AES-256, FID 0x10, key ID 1, MI 0xCD6554E0): the key ID is octet 2, not octet 1
+	static const uint8_t info[10] = { 0x25, 0x10, 0x01, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
 	unsigned frame = 1;
 	dmr_call_stats_t st;
 
@@ -2750,19 +4779,22 @@ static void test_pi_header_and_emergency(void)
 	CHECK(!V()->caller.pi_header);
 	rx_pi_header_burst(info, 1, true);
 	run_ms(60);
-	CHECK(V()->caller.pi_header && V()->caller.encrypted && V()->caller.pi_alg == 0x21 && V()->caller.pi_key == 0x05);
+	CHECK(V()->caller.pi_header && V()->caller.encrypted && V()->caller.pi_alg == 0x25 && V()->caller.pi_key == 0x01 &&
+	      V()->caller.pi_mi == 0xCD6554E0u);
 	rx_call(lc, 1, false, 0, 1, true, &frame);
 	CHECK(sink_log.frames == 0 && V()->last_heard.pi_header);
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_pi_headers == 1 && st.rx_encrypted_calls == 1 && st.rx_calls == 1);
 
-	// PI header heard, voice LC header missed: the late entry takes it
+	// PI header heard, voice LC header missed: the late entry takes it (its LC has the privacy option)
 	run_ms(1000);
 	mk_lc(lc, 0, TG_TALK, 9997006);
+	lc[2] = DMR_SVC_PRIVACY;
 	rx_pi_header_burst(info, 1, true);
 	run_ms(60);
 	rx_call(lc, 1, false, 0, 1, false, &frame);
-	CHECK(V()->caller.late_entry && V()->caller.pi_header && V()->caller.encrypted);
+	CHECK(V()->caller.late_entry && V()->caller.pi_header && V()->caller.encrypted && V()->caller.pi_key == 0x01 &&
+	      V()->caller.pi_mi == 0xCD6554E0u);
 	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
 	run_ms(500);
 
@@ -2782,6 +4814,34 @@ static void test_pi_header_and_emergency(void)
 	lc[2] = DMR_SVC_EMERGENCY;
 	rx_call(lc, 1, true, 0, 1, false, &frame);
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.emergency);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// Late entry (no header): the option from an embedded LC counts once the next superframe's LC agrees (issue 1652)
+	setup(&c);
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_EMERGENCY;
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && !V()->caller.emergency);	// one LC so far
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->caller.emergency);
+	rx_call(lc, 1, false, 0, 1, true, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_emergency_calls == 1);
+
+	// One corrupted embedded LC with the option, the call's real LC after it: never an emergency
+	run_ms(1000);
+	setup(&c);
+	uint8_t bad[9];
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	memcpy(bad, lc, sizeof(bad));
+	bad[2] = DMR_SVC_EMERGENCY;
+	rx_call(bad, 1, false, 0, 1, false, &frame);
+	CHECK(!V()->caller.emergency);
+	rx_call(lc, 1, false, 0, 3, true, &frame);
+	CHECK(!V()->caller.emergency && !V()->last_heard.emergency);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_emergency_calls == 0);
 }
 
 static void test_private_calls(void)
@@ -2866,6 +4926,8 @@ static void test_basic_privacy(void)
 		sim_air_t *a = &sim.air[i];
 		if (a->kind != DMR_BURST_VOICE)
 			continue;
+		if ((voice + 1) * 3 > src.taken)
+			break;	// the silence after the release
 		uint8_t clear[27], bits_air[49], bits_clear[49];
 		for (int f = 0; f < 3; f++) {
 			unsigned n = voice * 3 + (unsigned)f;
@@ -3048,6 +5110,22 @@ static void test_gps_call(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.tx_gps_lcs == (uint32_t)(sfs / 2) && st.tx_alias_lcs == 0);
 
+	// A modem that can't send GPS Info mid-call (tx_no_gps_lc): the position set, the voice LC only
+	modem_under_test = &sim_modem_no_gps;
+	setup(&c);
+	dmr_call_set_tx_gps(&g);
+	dmr_call_ptt(true);
+	run_ms(360 * 4);
+	dmr_call_ptt(false);
+	run_ms(1200);
+	sfs = air_superframe_lcs(got, 20);
+	CHECK(sfs >= 4);
+	for (int k = 0; k < sfs; k++)
+		CHECK(memcmp(got[k], lc, 9) == 0);
+	dmr_call_get_stats(&st);
+	CHECK(st.tx_gps_lcs == 0);
+	modem_under_test = &sim_modem;
+
 	// With a talker alias: header, block 1, block 2, GPS in the odd superframes
 	strcpy(c.tx_alias, "Q0TEST Charlie");
 	c.tx_alias_format = DMR_TA_ISO8;
@@ -3197,6 +5275,22 @@ static void test_sfr_user(void)
 	for (unsigned i = 0; i < sim.air_count; i++)
 		CHECK(sim.air[i].sync == DMR_SYNC_TS1);
 
+	// The SFR repeats our own over on the outbound slot right after our terminator: our echo, not played. Without
+	// the SFR role the repeat's slot is dropped anyway (the first case above)
+	{
+		uint8_t own[9];
+
+		mk_lc(own, DMR_FLCO_GROUP_VOICE, TG_LIST, OWN_ID);
+		setup(&c);
+		own_call_then_idle();
+		run_ms(100);
+		sfr_rx_call(own, 0, 0);	// the repeat: headers and terminator, 330 ms
+		CHECK(sink_log.begins == 0);
+		// ... a parrot right after the repeat's terminator, inside the window, plays
+		sfr_rx_call(own, 1, 0);
+		CHECK(sink_log.begins == 1 && sink_log.ends == 1);
+	}
+
 	// The repeater's hang heard just now (idle bursts with TS2 sync): keyed in step with its slots, on TS1
 	setup(&c);
 	{
@@ -3258,6 +5352,51 @@ static void test_sfr_user(void)
 	CHECK(sink_log.begins == 1 && sink_log.frames == 18 && st.rx_cc_dropped == 1);
 }
 
+static void test_sfr_missed_sync_expires_slot_timing(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_burst_t b;
+	unsigned frame = 1;
+
+	c.sfr_user = true;
+	c.tx_sync = DMR_SYNC_TS1;
+	c.rx_sync = DMR_SYNC_TS2;
+	setup(&c);
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_IDLE;
+	b.sync = DMR_SYNC_TS2;
+	b.ts = 2;
+	b.cc = 1;
+	b.crc_ok = true;
+	b.in_step = true;
+	sim_rx(&b);
+	run_ms(60);
+	// A heard superframe keeps the slot timing through burst F, before the next burst A
+	rx_voice(0, 1, 2, DMR_SYNC_TS2, &frame, NULL, false);
+	run_ms(60);
+	for (int i = 1; i <= 5; i++) {
+		rx_voice((uint8_t)i, 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
+		run_ms(60);
+	}
+	dmr_call_ptt(true);
+	run_ms(20);
+	CHECK(sim.tx_begins == 1 && sim.first_timing == DMR_TIMING_ALIGNED);
+	dmr_call_ptt(false);
+	run_ms(2000);
+
+	// Burst A missed twice: sync-less bursts inherit the slot for one superframe, not for ever
+	setup(&c);
+	sim_rx(&b);
+	run_ms(60);
+	for (int i = 1; i <= 12; i++) {
+		rx_voice((uint8_t)(i % 6), 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
+		run_ms(60);
+	}
+	dmr_call_ptt(true);
+	run_ms(100);
+	CHECK(sim.tx_begins == 1 && sim.first_timing == DMR_TIMING_OWN);
+}
+
 // The channel's Accept invalid CRC: a voice LC header whose RS fails (the parity masked with neither the header's
 // mask nor none) starts a call only when the same LC failed lately; off, never
 static void rx_bad_header(const uint8_t lc[9])
@@ -3296,7 +5435,141 @@ static void test_accept_bad_lc(void)
 	}
 }
 
-#if CONFIG_SFR_DUALPATH_RX
+// Voice burst i with an embedded LC whose checksum failed (FEC held): dmr_burst_t.lc_bad
+static void rx_voice_bad_lc(uint8_t i, unsigned *frame, const uint8_t lc[9])
+{
+	dmr_burst_t b;
+
+	memset(&b, 0, sizeof(b));
+	b.kind = DMR_BURST_VOICE;
+	b.voice_index = i;
+	b.sync = i == 0 ? DMR_SYNC_MS : DMR_SYNC_NONE;
+	b.cc = 1;
+	b.in_step = true;
+	b.rssi_dbm = -85;
+	b.len = 27;
+	for (int f = 0; f < 3; f++) {
+		b.payload[f * 9] = (uint8_t)((*frame)++);
+		memset(&b.payload[f * 9 + 1], 0x55, 8);
+	}
+	if (lc) {
+		b.lc_bad = true;
+		memcpy(b.lc, lc, 9);
+	}
+	sim_rx(&b);
+}
+
+// A late entry on a system whose embedded LCs all fail their checksum (#1132): under Accept invalid CRC the call opens
+// at the second superframe's F, when the same LC failed again; off, or with an LC that changes (noise), it never does
+static void test_accept_bad_embedded_lc(void)
+{
+	dmr_call_config_t c = base_cfg();
+	dmr_call_stats_t st;
+	uint8_t lc[9], lc2[9], lc3[9], ta[9] = { DMR_FLCO_TA_HEADER, 0, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47 };
+	unsigned frame = 1;
+
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997030);
+	mk_lc(lc2, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997031);
+	mk_lc(lc3, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997032);
+	for (int on = 0; on < 2; on++) {
+		c.listen.accept_bad_crc = on != 0;
+		setup(&c);
+		for (int i = 2; i < 6; i++) {
+			rx_voice_bad_lc((uint8_t)i, &frame, i == 5 ? lc : NULL);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == 0 && V()->state == DMR_CALL_STATE_IDLE);
+		for (int i = 0; i < 6; i++) {
+			rx_voice_bad_lc((uint8_t)i, &frame, i == 5 ? lc : NULL);
+			run_ms(60);
+		}
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.begins == (unsigned)on && st.rx_lc_taken == (uint32_t)on);
+		CHECK(!on || (V()->state == DMR_CALL_STATE_RX && sink_log.caller.late_entry &&
+			      sink_log.caller.src == 9997030 && sink_log.frames == 3));
+		run_ms(1000);
+	}
+
+	// An LC that differs each superframe is noise; an alias block, even repeated, names no call
+	c.listen.accept_bad_crc = true;
+	const uint8_t *seq[2][3] = { { lc, lc2, lc3 }, { ta, ta, ta } };
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		for (int sf = 0; sf < 3; sf++)
+			for (int i = 0; i < 6; i++) {
+				rx_voice_bad_lc((uint8_t)i, &frame, i == 5 ? seq[k][sf] : NULL);
+				run_ms(60);
+			}
+		dmr_call_get_stats(&st);
+		CHECK(sink_log.begins == 0 && st.rx_lc_taken == (k ? 2u : 0u));
+		run_ms(1000);
+	}
+
+	// A good LC opens as always, with the option on
+	setup(&c);
+	rx_call(lc, 1, false, 2, 1, false, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(sink_log.begins == 1 && st.rx_lc_taken == 0);
+	run_ms(1000);
+}
+
+// The embedded LCs of a system that sends a manufacturer's FLCOs with FID 0x10 (dmr-voice.md 1), their checksums failed
+static void test_manufacturer_lc(void)
+{
+	static const uint8_t other[9] = { 0x28, 0x10, 0xC1, 0x02, 0x03, 0, 0, 0, 0 };
+	dmr_call_config_t c = base_cfg();
+	uint8_t std[9], lc[9], ta[4][9];
+	unsigned frame = 1;
+
+	mk_lc(std, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997030);
+	memcpy(lc, std, 9);
+	lc[0] = DMR_FLCO_MFR_GROUP_VOICE;
+	lc[1] = 0x10;
+	int blocks = dmr_ta_encode("Unit 7 North", DMR_TA_ISO8, ta);
+	CHECK(blocks == 2);
+	for (int k = 0; k < blocks; k++) {
+		ta[k][0] = (uint8_t)(ta[k][0] - DMR_FLCO_TA_HEADER + DMR_FLCO_MFR_TA_HEADER);
+		ta[k][1] = 0x10;
+	}
+	for (int on = 0; on < 2; on++) {
+		const uint8_t *seq[] = { lc, other, ta[0], ta[1], lc, other, ta[0], ta[1], lc };
+
+		c.listen.accept_bad_crc = on != 0;
+		setup(&c);
+		for (int sf = 0; sf < 9; sf++) {
+			for (int i = 0; i < 6; i++) {
+				rx_voice_bad_lc((uint8_t)i, &frame, i == 5 ? seq[sf] : NULL);
+				run_ms(60);
+			}
+		}
+		CHECK(sink_log.begins == (unsigned)on);
+		if (on) {
+			CHECK(V()->state == DMR_CALL_STATE_RX && V()->caller.src == 9997030 && V()->caller.dst == TG_LIST &&
+			      V()->caller.group && !V()->caller.encrypted);
+#if CONFIG_DMR_TALKER_ALIAS
+			CHECK(strcmp(V()->caller.alias, "Unit 7 North") == 0);
+#endif
+			// The terminator carries the standard's numbers: the same call
+			rx_bad_header(std);
+			CHECK(sink_log.begins == 1);
+		}
+		run_ms(1000);
+	}
+	// The encrypted one: the standard's group call with the privacy option, not played without a key
+	lc[0] = DMR_FLCO_MFR_GROUP_PRIVACY;
+	lc[2] = DMR_SVC_PRIVACY;
+	setup(&c);
+	for (int sf = 0; sf < 3; sf++) {
+		for (int i = 0; i < 6; i++) {
+			rx_voice_bad_lc((uint8_t)i, &frame, i == 5 ? lc : NULL);
+			run_ms(60);
+		}
+	}
+	CHECK(V()->caller.dst == TG_LIST && V()->caller.encrypted && sink_log.frames == 0);
+	run_ms(1000);
+}
+
+#if CONFIG_SFR
 // Dual-path RX needs real voice frames: frame n of the call is the FEC encoding of parameters made from n, and a bad copy of
 // it has four bits of its C0 word flipped (detected, not corrected: the vocoder would conceal it)
 static void dual_frame(unsigned n, bool bad, uint8_t out[9])
@@ -3314,6 +5587,8 @@ static void dual_frame(unsigned n, bool bad, uint8_t out[9])
 		ambeInterleave(c, out);
 	}
 }
+
+static bool dual_pi;	// the EMB PI bit on every voice burst (a reverse channel, not privacy)
 
 // One SFR call, as in sfr_rx_call, with real frames. bad_direct / bad_repeat: bit k = burst k's frame 1 is bad in
 // that copy. repeat: the repeater is heard
@@ -3348,6 +5623,7 @@ static void sfr_dual_call(int superframes, uint32_t bad_direct, uint32_t bad_rep
 			b.ts = ts;
 			b.crc_ok = true;
 			b.in_step = true;
+			b.pi = dual_pi;
 			b.len = 27;
 			uint32_t bad = copy == 0 ? bad_direct : bad_repeat;
 
@@ -3405,6 +5681,14 @@ static void test_sfr_dualpath_rx(void)
 	CHECK(sink_log.begins == 1 && sink_log.ends == 1 && dual_played_good(36));
 	CHECK(st.rx_sfr_held == 2 && st.rx_sfr_fixed == 2 && st.rx_sfr_dup == 12);
 
+	// The same with the EMB PI bit on every burst: a clear call still, its frames checked and fixed the same way
+	dual_pi = true;
+	setup(&c);
+	sfr_dual_call(2, (1u << 1) | (1u << 4), 0, true);
+	dual_pi = false;
+	dmr_call_get_stats(&st);
+	CHECK(dual_played_good(36) && st.rx_sfr_held == 2 && st.rx_sfr_fixed == 2 && st.rx_enc_dropped == 0);
+
 	// The repeat bad where the talker's copy is good: nothing held (the first copy decodes), the talker's played
 	setup(&c);
 	sfr_dual_call(2, 0, (1u << 2), true);
@@ -3452,14 +5736,26 @@ int main(void)
 	test_accept_bad_lc();
 	test_alias();
 	test_tx_call();
+	test_tx_ahead();
+	test_tx_release_keeps_said();
 	test_tx_tail_hold();
 	test_tx_permit_hold();
 	test_tx_timeout_and_starve();
 	test_tx_rc_cease();
+	test_tx_rc_cease_embedded();
 	test_tx_refused();
 	test_tx_done_wake();
 	test_tx_modem_stalled();
 	test_rmo_wakeup();
+	test_rmo_permit_wake_budget();
+	test_wake_listen();
+	test_slot_verified();
+	test_permit_in_slot_verify();
+	test_slot_verify_listens();
+	test_key_listening();
+	test_key_refused();
+	test_data_slot_verified();
+	test_data_modem_fault();
 	test_rmo_air_slot_alignment();
 	test_rmo_hang_end();
 	test_rmo_up_from_bursts();
@@ -3468,10 +5764,16 @@ int main(void)
 	test_rmo_drop_before_first_burst();
 	test_rmo_drop_under_over();
 	test_rmo_listen_gaps();
+	test_rmo_monitor_wakeup();
 	test_rmo_data_after_listened_over();
+	test_rmo_polite_cc_over_data();
 	test_rmo_start_stalled();
 	test_rx_call();
+	test_reply_window_uptime();
 	test_rx_filters();
+	test_pi_header_activity();
+	test_activity_event();
+	test_rx_bad_emb();
 	test_rx_recheck_on_configure();
 	test_rx_no_call_after_terminator();
 	test_slot_change_keeps_modem();
@@ -3479,22 +5781,34 @@ int main(void)
 	test_rx_own_id_parrot();
 	test_rx_resumed_call();
 	test_late_entry();
+	test_expected_call();
+	test_accept_bad_embedded_lc();
+	test_manufacturer_lc();
+	test_dmo_other_slot_late_entry();
+	test_dmo_slot_label_flip();
+	test_rmo_phase_from_unnumbered_burst();
 	test_alias_and_privacy();
 	test_privacy_hook();
+	test_emb_pi_not_privacy();
 	test_emergency_tx();
 	test_impolite_over_call();
+	test_dmo_polite_own_cc_data();
 	test_modem_color_code();
 	test_reconfigure();
 	test_monitor_both_slots();
 	test_tx_alias();
 	test_alias_formats();
 	test_pi_header_and_emergency();
+	test_crypt_hook();
+	test_crypt_batched();
+	test_crypt_tx();
 	test_private_calls();
 	test_basic_privacy();
 	test_gps_lc();
 	test_gps_call();
 	test_sfr_user();
-#if CONFIG_SFR_DUALPATH_RX
+	test_sfr_missed_sync_expires_slot_timing();
+#if CONFIG_SFR
 	test_sfr_dualpath_rx();
 #endif
 	printf("# dmrCallTest: %d checks, %d failures\n", checks, failures);

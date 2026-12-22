@@ -24,6 +24,9 @@
 #if CONFIG_NXDN
 #include "nxdn/nxdn_codeplug.h"
 #endif
+#if CONFIG_YSF
+#include "ysf/ysf_codeplug.h"
+#endif
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -50,10 +53,12 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_VOLUME		(1u << 17)	// the volume is the radio's to set: no knob (radio_volume_soft), VOL key + Settings
 #define UI_FEAT_BCAST		(1u << 18)	// a broadcast FM receiver (radio_bcast_capable): its VFO step setting
 #define UI_FEAT_ZONE_SHARE	(1u << 19)	// ui_svc_zone_* (zone sharing over DMR data, CONFIG_ZONE_SHARE)
-#define UI_FEAT_VOLUME_KNOB	(1u << 21)	// the MCU reads a volume knob (radio_volume_knob): Settings > Key lock > Knob when locked
+#define UI_FEAT_VOLUME_KNOB	(1u << 21)	// the level follows a knob (radio_volume_follows_knob): Settings > Key lock > Knob when locked
 #define UI_FEAT_REF_TRIM	(1u << 20)	// a reference trim (hal_radio_t.ref_trim, radio/ref_trim.h): Freq trim setting
 #define UI_FEAT_P25		(1u << 22)	// P25 on this board (CONFIG_P25, radio_p25_fits): the VFO's mode tile offers it
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
+#define UI_FEAT_SPEAKER_SELECT	(1u << 24)	// a speaker besides the radio's own (speaker_out_available): its Sound row
+#define UI_FEAT_YSF		(1u << 25)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -85,7 +90,8 @@ bool ui_svc_mode(uint8_t mode);			// radio_mode_t: the VFO's mode (a channel's g
 // A channel mode's name as the screens show it (radio_mode_t). A name, never translated
 static inline const char *ui_mode_name(uint8_t mode)
 {
-	return mode == RADIO_MODE_DMR ? "DMR" : mode == RADIO_MODE_P25 ? "P25" : mode == RADIO_MODE_NXDN ? "NXDN" : "FM";
+	return mode == RADIO_MODE_DMR ? "DMR" : mode == RADIO_MODE_P25 ? "P25" : mode == RADIO_MODE_NXDN ? "NXDN" :
+	       mode == RADIO_MODE_YSF ? "YSF" : "FM";
 }
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
@@ -100,9 +106,28 @@ bool ui_svc_save_channel(void);
 // ui_svc_save_channel. from: the stored channel ch is a copy of (number itself when edited in place), 0 = none; a
 // copy of a channel of a kind takes its mode with it (channel-modes.md 2.4). false: a write is still going on, or no
 // codeplug storage in this build
+void ui_svc_next_aes_key(channel_t *ch);
 bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from);
-#if CONFIG_P25 || CONFIG_NXDN
-// A P25 or NXDN channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2)
+#if CONFIG_YSF
+// This radio's YSF radio ID (radio_ysf_rid): five characters, made from the MCU's unique ID. weak (may be
+// NULL): it comes from the fallback, so it may not be unique (docs/spec/ysf.md 6)
+void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak);
+// The callsign YSF sends: the codeplug's YSF record; "" = none (PTT refused)
+void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]);
+// Set the DG-IDs (0-99; receive 0 hears every one) and whether we send VW (else DN): in the VFO (chan 0) they stay;
+// on stored channel chan they last until another channel is taken (radio_ysf_settings_t.temp_chan). False: out of range
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan);
+// The board sends VW (radio_ysf_vw_can); without it the view says DN whatever is set
+bool ui_svc_ysf_vw_can(void);
+// Rooms (docs/spec/ysf.md 9): send a command (radio_req_ysf_wx; false: not on a YSF channel), the node's state, a
+// room of the page held
+bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
+void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
+bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
+#endif
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+// A P25, NXDN or YSF channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
+// ysf-codeplug.md 2)
 typedef union {
 #if CONFIG_P25
 	p25_conv_t p25;
@@ -110,8 +135,11 @@ typedef union {
 #if CONFIG_NXDN
 	nxdn_conv_t nxdn;
 #endif
+#if CONFIG_YSF
+	ysf_chan_t ysf;
+#endif
 } ui_air_conv_t;
-// ui_svc_write_channel for a P25 or NXDN channel (ch's kind, or a plain one in that mode) with conv as its block: the
+// ui_svc_write_channel for a P25, NXDN or YSF channel (ch's kind, or a plain one in that mode) with conv as its block: the
 // channel editor's NAC, RAN and rate. A plain channel takes its talk target and talkaround from the radio's settings
 // as it does without conv
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv);
@@ -144,10 +172,14 @@ typedef struct {
 bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel);
 // The radio's dual watch now: the pair and the selected one. False: it isn't watching
 bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel);
+// Dual watch: the UI's view of the selected channel, also while the receiver is on it, since the receiver may move before
+// the save (NULL: no dual watch, the radio's own view). A save to channel or talk target acts on that channel
+void ui_svc_selected_view(const radio_view_t *v);
 // How many channels the radio hears at once: 1 = dual watch alternates between them (no radio in the tree has more)
 uint8_t ui_svc_receivers(void);
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can
-// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates)
+// receive at once; the audio is one of them (heard). False: no receiver of its own (one receiver alternates). v is
+// the radio's view the UI task holds (radio_get_view, not the dual watch mix): the selected pane's call is read from it
 typedef struct {
 	bool active;		// a call or a signal now
 	bool heard;		// its audio is the one playing
@@ -156,8 +188,13 @@ typedef struct {
 	int16_t rssi_dbm;
 	uint32_t src, dst;
 	char src_name[24];
+	bool ysf;		// src_name is a YSF callsign
+	uint8_t ysf_sub;	// ... what the call is (RADIO_YSF_SUB_*)
+	bool gps_range;
+	uint32_t gps_dist_m;
+	uint16_t gps_bearing;
 } ui_dual_rx_t;
-bool ui_svc_dual_rx(uint8_t pane, ui_dual_rx_t *out);
+bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out);
 // VFO `index`'s settings (0 or 1) while something else is on view (a dual watch pane). False: not known
 bool ui_svc_vfo_get(uint8_t index, channel_t *out);
 
@@ -181,7 +218,7 @@ bool ui_svc_t3_cli(uint32_t gw, char *out, size_t len);
 #endif
 
 // --- Beeps (radio-features): the radio sounds key beeps only when its key_beep setting is on ---
-typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW } ui_beep_t;
+typedef enum { UI_BEEP_KEY, UI_BEEP_ERROR, UI_BEEP_MESSAGE, UI_BEEP_BATTERY_LOW, UI_BEEP_CALL_ALERT } ui_beep_t;
 void ui_svc_beep(uint8_t beep);
 // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
 // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
@@ -209,12 +246,12 @@ typedef struct {
 } ui_msg_t;
 uint16_t ui_svc_msg_count(void);		// inbox, newest first
 uint16_t ui_svc_msg_unread(void);
-bool ui_svc_msg_get(uint16_t i, ui_msg_t *out);
-void ui_svc_msg_read(uint16_t i);		// mark read
-bool ui_svc_msg_delete(uint16_t i);
+uint16_t ui_svc_msg_get(uint16_t i, ui_msg_t *out);	// inbox ID, or zero; out may be NULL
+int ui_svc_msg_find(uint16_t id, ui_msg_t *out, bool mark_read);	// current index or -1
+bool ui_svc_msg_delete(uint16_t id);
 // Queue a text message; the result comes back as a ui_notify() event
 bool ui_svc_msg_send(uint32_t dst, bool group, const char *text);
-bool ui_svc_msg_reply(uint16_t i, const char *text);
+bool ui_svc_msg_reply(uint16_t id, const char *text);
 bool ui_svc_radio_check(uint32_t id);
 bool ui_svc_call_alert(uint32_t id);
 // ARS registration with the presence server (Settings > Connections > Data services), as dmrArsState_t
@@ -235,6 +272,12 @@ typedef struct {
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
+#if CONFIG_FOTA
+// A FOTA update in progress (docs/spec/fota.md 9), for the toast: UI_FOTA_*, *pct the part received, *step a count that
+// moves with each chunk or verify step
+enum { UI_FOTA_NONE, UI_FOTA_RECEIVING, UI_FOTA_VERIFYING, UI_FOTA_INSTALLING };
+uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step);
+#endif
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif
@@ -413,7 +456,7 @@ typedef enum {
 	UI_SET_NOISE_REDUCTION,	// the vocoder's mic noise reduction on DMR TX (Settings > Talk & listen; accent bits 6-7)
 	UI_SET_MIC_AGC,		// the vocoder's mic AGC on DMR TX (accent bits 6-7); while on, mic gain is step 5 and dimmed
 	UI_SET_SFR_RX,		// what an SFR user channel hears, dmr_sfr_rx_t (Settings > Talk, CONFIG_SFR; radio_settings_t.sfr_rx)
-	UI_SET_SFR_CWID,	// the SFR repeater's CW ID interval code 0..4 (Settings > Talk, CONFIG_SFR_CWID; radio_settings_t.sfr_cwid)
+	UI_SET_SFR_CWID,	// the SFR repeater's CW ID interval code 0..4 (Settings > Talk, CONFIG_SFR; radio_settings_t.sfr_cwid)
 	// The VFO's step in the broadcast band, whatever the VFO step (Settings > Talk, CONFIG_BCAST_FM;
 	// radio_settings_t.bcast_step) in kHz: 200 (the odd tenths) or 100
 	UI_SET_BCAST_STEP,
@@ -429,6 +472,9 @@ typedef enum {
 	// position comes from (position_pref_t), the fixed position in 1e-7 degree (both 0 = not set), our position
 	// sent in DMR voice calls 0 / 1 (ETSI GPS Info, CONFIG_DMR_GPS)
 	UI_SET_POS_SOURCE, UI_SET_POS_FIXED_LAT, UI_SET_POS_FIXED_LON, UI_SET_POS_DMR_CALLS,
+	// The power of channels set to the radio's (Settings > Talk; settings_t.master_power): a board power level index,
+	// board.power_default when not set
+	UI_SET_MASTER_POWER,
 	UI_SET_RAM_COUNT,	// the ids up to here have a slot in ui_svc_ram_get/set's table; those after live elsewhere only
 	// Home's talk line: the talkgroup's name first, 1 on (Settings > Display; updown_home bit 7, ui_svc_storage.c)
 	UI_SET_LABEL_FIRST = UI_SET_RAM_COUNT,
@@ -458,6 +504,19 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT; bt_off inverted)
+	// Settings > Connections > Bluetooth (core/bt/bt.h; settings_t bt_flags): 1 on, 0 off; the levels 0-4
+	UI_SET_BT_PTT_TOGGLE,	// a PTT button press toggles transmit, else transmit while held
+	UI_SET_BT_LOCAL_SPK,	// the radio's speaker plays too while a headset is linked
+	UI_SET_BT_MIC_GAIN,	// a headset's microphone level
+	UI_SET_BT_SPK_GAIN,	// a headset's speaker level
+	UI_SET_BT_HOST_LINK,	// the host link over the serial link (CONFIG_BT_HOSTLINK): not stored, off at every start
+	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
+	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
+	UI_SET_HANDSET_SPK,
+	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
+	// service's, as UI_SET_POS_DMR_CALLS)
+	UI_SET_POS_YSF_CALLS,
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -484,7 +543,7 @@ int32_t ui_svc_reply_shown(const radio_settings_t *s);
 typedef enum {
 	UI_EV_MESSAGE,		// a message arrived: index (inbox), id, name, text
 	UI_EV_MESSAGE_SENT,	// ok = delivered (confirmed; index 1: sent, the format or a group has no confirmation) /
-				// failed after retries
+				// failed after retries (index 2: not sent, the channel's encryption has no form for text)
 	UI_EV_CALL_ALERT,	// call alert received from id
 	UI_EV_RADIO_CHECK,	// answer to our radio check: ok, ms
 	UI_EV_PRIVATE_CALL,	// a private call to us from id started
@@ -519,7 +578,7 @@ typedef struct {
 void ui_svc_boot_text(char line1[17], char line2[17]);
 // The codeplug's name fields (Settings > My radio): the radio name (8 characters; APRS takes its first word as the
 // callsign) and the two boot screen lines (16 each). Set is a storage job: false while another one is pending
-enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_COUNT };
+enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_COUNT };	// YSF_CALL: CONFIG_YSF
 void ui_svc_name_get(uint8_t which, char out[17]);
 bool ui_svc_name_set(uint8_t which, const char *text);
 
@@ -538,5 +597,8 @@ void ui_svc_keys_poll(void);
 uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);
 // Settings > Keys: value may go in the setting id's slot (a home key's role can't hold Monitor or Tone burst)
 bool ui_svc_key_offered(uint8_t id, int32_t value);
+// The key map in use, with Settings > Keys applied, has an A/B key on a press or a hold (without CONFIG_KEY_ASSIGN:
+// the board's key map, ui_has_action)
+bool ui_svc_ab_key(void);
 
 #endif

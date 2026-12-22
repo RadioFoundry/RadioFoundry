@@ -210,7 +210,7 @@ A symbol from the alternate table, or `/D` and `/J`, exports as `None` with a no
 ### 3.7 The radioFoundry block
 
 qdmr has no element for the channel modes ([channel-modes.md](channel-modes.md)): systems, channels of a kind
-(Tier III, P25, P25 trunked, NXDN) and the kinds' radio-wide records. qdmr has no key for a channel's Accept Invalid
+(Tier III, P25, P25 trunked, NXDN, YSF) and the kinds' radio-wide records. qdmr has no key for a channel's Accept Invalid
 CRC either. The editor carries all of them in a block named `radioFoundry`, one at the top level of the file and one in
 any channel element, the way qdmr carries its own blocks for some radios. `dmrconf` reads past keys it doesn't know, so a
 file with the block still opens in qdmr. qdmr never writes the block.
@@ -232,7 +232,7 @@ new system, entry or channel of that kind, so a hand-written file names only wha
 | Key | Holds |
 |---|---|
 | `systems` | The systems, in table order, each a map (below) |
-| `modeSettings` | The kinds' radio-wide records ([channel-modes.md](channel-modes.md) 5.5) by the kind's short name: `P25: {unitId: 9990123}`, `NXDN: {unitId: 1234}`. The export writes a record only when it differs from its defaults |
+| `modeSettings` | The kinds' radio-wide records ([channel-modes.md](channel-modes.md) 5.5) by the kind's short name: `P25: {unitId: 9990123}`, `NXDN: {unitId: 1234}`, `YSF: {callsign: N0CALL}`. The export writes a record only when it differs from its defaults |
 
 **A system.**
 
@@ -272,13 +272,13 @@ bits, only when set), then the class's fields:
 
 | Key | Field | Notes |
 |---|---|---|
-| `mode` | Kind | The short name of [channel-modes.md](channel-modes.md) 4: `T3`, `P25`, `P25T`, `NXDN`. Left out: a plain channel |
+| `mode` | Kind | The short name of [channel-modes.md](channel-modes.md) 4: `T3`, `P25`, `P25T`, `NXDN`, `YSF`. Left out: a plain channel |
 | `system` | The channel's system | A system id |
 | `transmit` | Transmit allowed (tag flag bit 0) | Left out: the kind's default |
 | `ownFrequencies` | The record stands on its own (tag flag bit 1) | |
 | `noFallback` | The kind's flag bit 4 | Tier III and P25 trunked |
 | `fallback` | The channel's own fallback | A channel id |
-| `settings` | The kind's parameter block | P25: `squelch`, `rxNac`, `txNac`. P25 trunked: `followAll`. NXDN: `rate9600`, `squelch`, `rxRan`, `txRan`, `aliasEnabled` (defaults to false), and `txKeyId` when set. Tier III: none |
+| `settings` | The kind's parameter block | P25: `squelch`, `rxNac`, `txNac`. P25 trunked: `followAll`. NXDN: `rate9600`, `squelch`, `rxRan`, `txRan`, `aliasEnabled` (defaults to false), and `txKeyId` when set. YSF: `txDgid`, `rxDgid`, `txVw`. Tier III: none |
 | `acceptInvalidCrc` | Accept Invalid CRC | A DMR channel's, plain or of a kind. Ignored on an FM channel |
 
 The channel element around the block is the channel's record. A channel of a kind without frequencies of its own

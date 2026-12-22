@@ -36,6 +36,7 @@
 #include "hrc7000.h"
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
+#include "modem/hrc_common/hrc_voice_seq.h"
 
 // --- Pure helpers ---
 
@@ -162,6 +163,7 @@ typedef struct {
 				// CACH (none given) the one MS sync would get
 	int8_t voice_chip_slot;	// chip slot of the voice call being received, -1 none
 	uint32_t voice_tick;
+	hrc_voice_seq_t voice_seq[2];	// voice number and RAM checksum by chip slot
 	// Each chip slot with a voice call on it (bit n: chip slot n), and its last voice burst or header: each gets the
 	// voice-access flag. Two at once for an SFR user, who hears the talker's copy and the repeat (modem-hrc7000.md 5.3)
 	uint8_t voice_slots;
@@ -181,8 +183,8 @@ typedef struct {
 	uint8_t slc_seen;
 	uint8_t slc_last[5];
 	uint8_t cc_cur;		// receive code; LOCAL_CC uses cfg.cc during TX
-	uint8_t emb_pending;	// bit n: embedded LC waiting for chip slot n
-	uint8_t emb_rx[2][9];
+	uint8_t emb_pending;	// late entry: bit n, an embedded LC waits for the next voice burst of chip slot n
+	uint8_t emb_rx[2][9];	// per chip slot: the next burst after an LC is usually the other slot's
 	// Transmit
 	uint8_t tx_state;
 	uint8_t tx_timing;
@@ -206,6 +208,8 @@ typedef struct {
 	uint8_t next_voice;
 	uint8_t emb_lc[9];
 	bool emb_set;
+	uint8_t burst_f[4];	// burst F's embedded field when burst_f_set, else the chip's RC encoder fills it
+	bool burst_f_set;
 	uint8_t call_lc[9];	// LC of the last voice header sent (embedded LC when none was set)
 	// RF / PA
 	bool rf_tx;
@@ -260,6 +264,8 @@ int8_t hrc7000_dmr_tx_fill(hrc7000_dmr_t *e, const dmr_tx_burst_t *b);
 void hrc7000_dmr_tx_end(hrc7000_dmr_t *e);
 void hrc7000_dmr_tx_abort(hrc7000_dmr_t *e);
 void hrc7000_dmr_set_embedded_lc(hrc7000_dmr_t *e, const uint8_t lc[9]);
+// Burst F's 32-bit embedded field (TX RAM 0x29-0x2C, VOICE_EMB_CTRL b1 off) from the next tx_begin; NULL: the chip's RC filler again
+void hrc7000_dmr_set_burst_f(hrc7000_dmr_t *e, const uint8_t field[4]);
 void hrc7000_dmr_set_cc_filter(hrc7000_dmr_t *e, int8_t cc);
 bool hrc7000_dmr_is_transmitting(const hrc7000_dmr_t *e);
 // The latest slot boundary (hal_dmr_modem_t.slot_clock): its tick and time; ts the outbound slot that started there

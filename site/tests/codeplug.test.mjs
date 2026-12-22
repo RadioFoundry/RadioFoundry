@@ -237,6 +237,20 @@ test("validation finds the problems the radio would refuse", () => {
 	assert.deepEqual(codes, ["bad_freq", "bad_tone", "id_range", "too_many"]);
 });
 
+test("a DMR channel without a TX contact is warned only when its RX group list gives PTT no target (#1934)", () => {
+	const m = empty();
+	const [group, priv, all] = [["group", 91], ["private", 1234567], ["all", 0xFFFFFF]].map(([type, id]) => newContact({ name: type, type, id }));
+	const ch = (name, fields) => newChannel({ name, mode: "dmr", ...fields });
+	const list = (...contacts) => ({ number: null, name: "L", contacts });
+	m.channels.push(ch("contact", { contact: group }), ch("group", { rxList: list(group) }), ch("private first", { rxList: list(priv, group) }),
+		ch("all call", { rxList: list(all) }), ch("missing first", { rxList: list(7, group) }), ch("rx only", { rxOnly: true }), newChannel({ name: "fm" }),
+		ch("no list"), ch("empty list", { rxList: list() }), ch("private", { rxList: list(priv) }), ch("missing", { rxList: list(7) }), ch("missing list", { rxList: 7 }));
+	assert.deepEqual(validate(m).filter((p) => p.code === "no_contact").map((p) => p.item.name), ["no list", "empty list", "private", "missing", "missing list"]);
+	// a TX contact that isn't stored has its own warning
+	m.channels = [ch("missing contact", { contact: 7 })];
+	assert.deepEqual(validate(m).filter((p) => p.table === "channels").map((p) => p.code), ["dangling"]);
+});
+
 test("the air band and broadcast FM are receive only: a DMR channel there is warned", () => {
 	assert.deepEqual([64990000, 65000000, 107990000, 108000000, 136990000, 137000000].map(listenBand), [null, "bcast", "bcast", "air", "air", null]);
 	const m = empty();
@@ -364,6 +378,7 @@ import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
 import { CONVERTERS } from "../static/js/flasher/codeplug.js";
 import { FastLink, FastError } from "../static/js/codeplug/fastlink.js";
+import { encodeBlock, decodeBlock } from "../static/js/flasher/lz4.js";
 import { Link, browserErrorKey } from "../static/js/flasher/link.js";
 import { updateFor } from "../static/js/flasher/version.js";
 
@@ -621,7 +636,16 @@ test("a format C database written fast is read by the radio; an older radio gets
 	await tr3.identify(RADIOS);
 	const p = await tr3.plan(more, again, { iddb: true });
 	assert.ok(p.blocks <= 4, `blocks for one new record: ${p.blocks}`);
-	await s3.close();
+	// written as patches of the pages the radio holds (cps-fast.md 3.7): a few dozen bytes each. The header block's
+	// two writes go plain, as their plain streams (a mostly erased block) are shorter
+	const plain = p.plan.reduce((n, [, b]) => n + (b.every((x) => x === 0xFF) ? 0 : encodeBlock(b).length), 0);
+	assert.ok(p.bytes * 10 < plain, `planned ${p.bytes} stream bytes as patches, ${plain} whole`);
+	const r3 = await tr3.write(more, again, { iddb: true });
+	await tr3.verify(more, r3.plan);
+	assert.ok(tr3.fl.patched >= 1 && r3.bytes < 300, `${tr3.fl.patched} patches, ${r3.bytes} stream bytes`);
+	await tr3.finish();
+	const got3 = simDetailFlash(await s3.close(), [9900001]).split("\n").filter((l) => l.startsWith("iddb"));
+	assert.deepEqual(got3, ["iddb count 30001", 'iddb 9900001 "Q5NEW New"']);
 
 	const old = simRadio(["--populate", "--features", "FM,DMR"]);
 	const tr2 = new CpsSerial(old);
@@ -659,6 +683,34 @@ test("a radio still holding another firmware's settings data is prepared, then w
 	const want = encode(rich());
 	const res = await tr.write(want, null);
 	await tr.verify(want, res.plan);
+});
+
+test("an ID database range holding foreign data is claimed through the same op; an older build reports none", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", rangeForeign: true });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	const st = await tr.storage();
+	assert.equal(st.region, "ours");
+	assert.equal(st.rangeForeign, true);
+	assert.equal(await tr.claimStorage(), true);
+	assert.equal(radio.claims, 1);
+	assert.equal((await tr.storage()).rangeForeign, false);
+	// a build that ends INFO before the flags byte: no range to claim, the region read as before
+	const old = new CpsSerial(new FakeCpsRadio({ board: "DM-1701" }).stream());
+	await old.identify(RADIOS);
+	assert.deepEqual([(await old.storage()).region, (await old.storage()).rangeForeign], ["ours", false]);
+});
+
+test("with both the settings region and the range foreign, the region is claimed first, then the range", async () => {
+	const radio = new FakeCpsRadio({ board: "DM-1701", foreign: true, rangeForeign: true });
+	const tr = new CpsSerial(radio.stream());
+	await tr.identify(RADIOS);
+	assert.deepEqual([(await tr.storage()).region, (await tr.storage()).rangeForeign], ["foreign", false]);
+	assert.equal(await tr.claimStorage(), true);
+	assert.deepEqual([(await tr.storage()).region, (await tr.storage()).rangeForeign], ["ours", true]);
+	assert.equal(await tr.claimStorage(), true);
+	assert.equal(radio.claims, 2);
+	assert.equal((await tr.storage()).rangeForeign, false);
 });
 
 test("a sector left pending by an interrupted write is retried; verify skips the live VFOs", async () => {
@@ -845,4 +897,19 @@ test("a format C database goes to an older radio as format N, and to TFTP as for
 	// TFTP: cut to the radio's room like a write
 	const capped = tftpBytes(img, iddb.AREA2 + 0x100000);
 	assert.ok(capped.length <= iddb.AREA2 + 0x100000 && iddb.readHeader(capped).count === t2.count);
+});
+
+test("LZ4 with a dictionary: a patch decodes against the old block, and a plain stream is as before", () => {
+	const old = new Uint8Array(4096).fill(0xFF);
+	let x = 1;
+	for (let i = 0; i < 3600; i++) old[i] = 0x41 + ((x = (x * 1103515245 + 12345) >>> 0) >>> 24) % 26;
+	const b = new Uint8Array(4096);
+	b.set(old.subarray(0, 1000));
+	b.set(new TextEncoder().encode("Q5NEW New Record"), 1000);
+	b.set(old.subarray(1000, 4096 - 16), 1016);
+	const patch = encodeBlock(b, old), plain = encodeBlock(b);
+	assert.ok(patch.length < 64 && patch.length * 10 < plain.length, `patch ${patch.length}, plain ${plain.length}`);
+	assert.deepEqual(decodeBlock(patch, 4096, old), b);
+	assert.deepEqual(decodeBlock(plain, 4096), b);
+	assert.throws(() => decodeBlock(patch, 4096), /corrupt/);		// it needs the dictionary
 });

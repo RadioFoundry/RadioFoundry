@@ -40,6 +40,11 @@ line, add the user's copyright below ours, never in place of it, and tell the us
    bug on one radio is fixed in the shared layer for all, after checking every board on that path. If a board needs
    to differ, extend the shared interface, don't fork the logic.
 
+   **One way to do a thing.** Use the existing core service or interface for the job: the `/ws` and HTTP API for host
+   control, `position_*` for location, the settings store (`core/settings`) for settings, `dl_text_t`/`sbuf_t` for
+   text. A second mechanism for the same job (another transport, store, format or parser) needs the maintainers'
+   agreement in an issue first; extend the existing one instead.
+
    **Generic docs** never name a radio or its pins. They are `docs/spec/*` other than `hardware-*`, `docs/user/*`
    other than `23-radios.md`, `docs/build-config.md` and `docs/dev/*`. Describe what a board provides (`CAP_*`,
    `board_t` fields) and link [docs/feature-matrix.md](docs/feature-matrix.md) for which radios have it. A radio's
@@ -78,11 +83,15 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
 
 ## How to work here
 
-- Read the spec for the subsystem first, and its section of [docs/spec/gotchas.md](docs/spec/gotchas.md).
+- Read the spec for the subsystem first, and its gotchas page: [docs/spec/gotchas.md](docs/spec/gotchas.md) is the
+  index, one page per section. Load only the page you need.
 - New behavior gets a host test. A bug fix gets the test that would have caught it. If a HIL test can check it on
   the radio, add one, opt-in as the README describes. Anything a HIL test needs to see goes in a debug link view key
   (`core/debuglink/debuglink_view*.c`). HIL skips use `rfoundry_hil.skip(kind, reason)`, a new feature gets an entry
   in `tests/hil/features.toml`, and its HIL tests a `@pytest.mark.feature("<id>")` marker.
+- Tests and tools never write a protocol command number. Import it by name: debug link commands from
+  `tools/rfoundry_debug.py`, MMDVM from `tools/bench/mmdvm_cmd.py`. A new command goes in the firmware header and in
+  that module. `tools/check_protocol_ids.py` (in ci.sh) checks both.
 - A behavior change updates its spec in `docs/spec/`. If users see it, it also updates `docs/user/`. Run
   `python3 tools/check_doc_links.py` after editing docs.
 - A UI change regenerates the gallery and commits only the PNGs it meant to change.
@@ -109,14 +118,18 @@ The source tree is in [README.md, Layout](README.md#layout). The layers and the 
   description (`- [ ] translations: es, it`). CI fails on a missing translation, so they are done before the merge.
   English you changed with a translation left the same is a CI warning (`tools/i18n_changes.py`): say in the PR
   whether each language still fits.
-- Docs read like technical documentation: short sentences, tables, no filler.
+- **Writing.** Read [docs/dev/doc-style.md](docs/dev/doc-style.md) before you write docs, text a user reads, comments,
+  commit messages or PR text.
 
 ## Git
 
 - Small commits that say what changed and why.
-- `third_party/*` are submodules (mode 160000). In a worktree where they're symlinked to another checkout, never
-  stage them: check `git diff --cached --stat -- third_party` before every commit. ci.sh fails if one became a
-  symlink or a plain directory.
+- `third_party/*` are submodules (mode 160000). Make a worktree with `tools/worktree.sh add <path> ...` and build
+  with `RFOUNDRY_THIRD_PARTY=<a full checkout>/third_party` ([building.md](docs/dev/building.md#worktrees)): the
+  submodules stay uninitialized, `git status` stays clean and `git worktree remove` needs no `--force`. A branch that
+  moves a submodule runs `tools/worktree.sh own <name>`. In an older worktree with symlinks, run
+  `tools/worktree.sh setup`; until then never stage them (check `git diff --cached --stat -- third_party` before every
+  commit). ci.sh fails if one became a symlink or a plain directory.
 - Never force-push, rewrite published history or run destructive cleanup on a shared checkout.
 - **Clean up after yourself.** When a worktree's branch is merged, remove the worktree and its `build/` directories.
   Builds take about 1.5 GB per worktree, and stale ones have filled the disk before.

@@ -21,7 +21,11 @@
 #define AFSK_BAUD		1200u
 #define AFSK_MARK_HZ		1200u
 #define AFSK_SPACE_HZ		2200u
-#define AFSK_WIN_MAX		48u	// correlator length limit: one bit at up to 57.6 kHz
+// The fastest receive rate the demodulator takes: the build's (Makefile), else one bit's 48 samples at 57.6 kHz
+#ifndef AFSK_RATE_MAX
+#define AFSK_RATE_MAX		57600u
+#endif
+#define AFSK_WIN_MAX		((AFSK_RATE_MAX + AFSK_BAUD / 2u) / AFSK_BAUD)	// correlator length limit: one bit
 
 typedef struct {
 	uint32_t rate;
@@ -43,8 +47,7 @@ typedef void (*afsk_frame_fn)(const uint8_t *frame, size_t n, void *ctx);
 // One decision path: its correlators, clock and HDLC decoder
 typedef struct {
 	int32_t hp_x[2], hp_y[2];	// the input high pass's two stages (the high passed path)
-	int32_t ring[4][AFSK_WIN_MAX];	// x cos / x sin for mark, then space
-	int32_t sum[4];
+	int32_t sum[4];			// x cos / x sin for mark, then space, over the last bit
 	uint32_t peak_mark, peak_space;
 	int32_t pll;
 	bool last_mark;
@@ -59,7 +62,13 @@ typedef struct {
 	uint8_t decay_shift;
 	int32_t pll_step;
 	int32_t hp_a;			// the high pass stages: y = a (y + x - x[-1]), a in Q15
+	uint32_t back_mark, back_space;	// the oscillators' phase one bit (win samples) back
 	afsk_path_t path[AFSK_PATHS];
+	// The last bit's input of each path, not its four products: the product leaving a sum is made again from the
+	// sample and the oscillator one bit back, the same arithmetic as when it went in. The received path is the
+	// sample itself; the high passed one can swing past int16
+	int16_t hist_rx[AFSK_WIN_MAX];
+	int32_t hist_hp[AFSK_WIN_MAX];
 	uint8_t last_fcs[2];		// the last frame delivered, so the other path's copy of it is dropped
 	size_t last_len;
 	uint32_t last_at;		// sample count when it was delivered

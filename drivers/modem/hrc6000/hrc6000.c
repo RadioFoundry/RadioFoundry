@@ -93,8 +93,8 @@ static uint8_t voice_lcss(uint8_t voice_index)
 
 static bool set_mic_gain(hrc_t *dev, uint8_t gain)
 {
-	if (gain > 31u) {
-		gain = 31u;
+	if (gain > HRC6000_MIC_GAIN_MAX) {
+		gain = HRC6000_MIC_GAIN_MAX;
 	}
 	return hrc_write(dev, 4, 0xE4, (uint8_t)(0x20u + gain));
 }
@@ -111,16 +111,53 @@ bool hrc6000_rx_iq_swap(hrc_t *dev, bool swap, bool dmr)
 	return !dmr || hrc_write(dev, 4, 0x01, hw_config(dev, 0xF0));
 }
 
+// 4:0xE0 with the codec under MCU control, LINEOUT2, I2S and the board's microphone input
+static uint8_t e0_mic(const hrc_t *dev)
+{
+	return (uint8_t)(0x89u | (dev->mic_in != 0u ? dev->mic_in : 0x40u));
+}
+
+void hrc6000_mic_input(hrc_t *dev, uint8_t e0_bits)
+{
+	dev->mic_in = e0_bits;
+}
+
+bool hrc6000_codec_input(hrc_t *dev, uint8_t e0_bits)
+{
+	return hrc_write(dev, 4, 0xE0, e0_bits != 0u ? (uint8_t)(0x89u | e0_bits) : e0_mic(dev));
+}
+
+bool hrc6000_pcm_out(hrc_t *dev, bool dmr)
+{
+	uint8_t v;
+	bool ok = true;
+	if (hrc_read(dev, 4, 0xE2, &v) && (v & 0x02u) == 0) {
+		ok &= hrc_write(dev, 4, 0xE2, (uint8_t)(v | 0x02u));
+	}
+	if (dmr) {
+		ok &= hrc_write(dev, 4, 0xE0, e0_mic(dev));
+		if (hrc_read(dev, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
+			ok &= hrc_write(dev, 4, 0x22, (uint8_t)(v | 0x06u));
+		}
+	}
+	return ok;
+}
+
+bool hrc6000_tx_lead(hrc_t *dev, uint8_t steps)
+{
+	return hrc_write(dev, 4, 0x12, (uint8_t)(steps & 0x3Fu));
+}
+
 static bool dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
 {
 	bool ok = hrc_write(dev, 4, 0x60, 0x00);	// analog voice TX off (FM leftovers)
 	ok &= hrc_write(dev, 4, 0x01, hw_config(dev, 0xF0));	// two-point modulation TX, IF RX
 	ok &= hrc_set_mod_gain(dev, mod2, mod1);	// DMR pair
 	ok &= hrc_write(dev, 4, 0x10, dmr_mode(false));	// DMR, Tier II, layer 2
-	ok &= hrc_write(dev, 4, 0xE0, 0xC9);		// codec under MCU control, mic on
+	ok &= hrc_write(dev, 4, 0xE0, e0_mic(dev));		// codec under MCU control, mic on
 	ok &= hrc_set_mic_gain(dev, mic_gain);
 	ok &= hrc_write(dev, 4, 0x26, 0xFD);
-	ok &= hrc_write(dev, 4, 0x81, 0x19);		// system interrupt mask: post access, received data, PHY
+	ok &= hrc_write(dev, 4, 0x81, HRC_INT_MASK_DMR);
 	ok &= hrc_write(dev, 4, 0x83, 0xFF);		// clear interrupts
 	return ok;
 }
@@ -211,6 +248,7 @@ bool hrc6000_power_on_init(hrc_t *dev, uint8_t dmr_mic_gain)
 	ok &= hrc_write_burst(dev, 1, 0x40, aux_40, sizeof(aux_40));
 	ok &= hrc_write_burst(dev, 1, 0x50, aux_50, sizeof(aux_50));
 	ok &= write_rows(dev, ROWS(init_step8_11));			// 8-11
+	ok &= hrc_write(dev, 4, 0xE0, e0_mic(dev));	// step 10's 0xC9, with the board's microphone input
 	ok &= hrc_write_burst(dev, 1, 0x04, hrc_ms_data_sync, sizeof(hrc_ms_data_sync));	// 12
 	ok &= write_rows(dev, ROWS(init_step13));			// 13
 	ok &= hrc_set_mic_gain(dev, dmr_mic_gain);			// 14
@@ -262,7 +300,7 @@ bool hrc6000_set_mode_fm_tx(hrc_t *dev, const hrc6000_fm_tx_t *cfg)
 {
 	hrc6000_fm_dev_t dev_coef = hrc6000_fm_deviation(cfg->uhf, cfg->wide);
 	bool ok = hrc_write(dev, 4, 0x10, 0x80);	// FM
-	ok &= hrc_write(dev, 4, 0xE0, 0xC9);	// codec under MCU control, mic on
+	ok &= hrc_write(dev, 4, 0xE0, e0_mic(dev));	// codec under MCU control, mic on
 	ok &= hrc_set_mic_gain(dev, cfg->mic_gain);
 	ok &= hrc_write(dev, 4, 0xC2, 0x00);	// mic AGC off
 	ok &= hrc_write(dev, 4, 0xE5, 0x1A);
@@ -274,7 +312,7 @@ bool hrc6000_set_mode_fm_tx(hrc_t *dev, const hrc6000_fm_tx_t *cfg)
 	ok &= hrc6000_set_ref_offset(dev, cfg->ref_offset, true);
 	ok &= hrc_write(dev, 4, 0x49, 0xFF);	// modulation limits
 	ok &= hrc_write(dev, 4, 0x4A, 0xFF);
-	ok &= hrc_write(dev, 4, 0x35, dev_coef.voice);
+	ok &= hrc_write(dev, 4, 0x35, cfg->voice_dev != 0u ? cfg->voice_dev : dev_coef.voice);
 	if (cfg->tone == HRC6000_TONE_CTCSS) {
 		ok &= hrc_write(dev, 4, 0xA0, dev_coef.ctcss);
 	} else if (cfg->tone == HRC6000_TONE_DCS) {
