@@ -201,6 +201,13 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 			}
 			if (c->first == CODEPLUG_KV_NONE) {
 				c->first = (uint16_t)at;
+				c->seen_lo = c->seen_hi = k;
+			} else if (k < c->seen_lo || k > c->seen_hi) {
+				// Keys come mostly in order: one past every key met so far can't be a duplicate, and the walk
+				// back over the area, which made a walk over many entries cost a read per entry per entry, is
+				// left out
+				c->seen_lo = k < c->seen_lo ? k : c->seen_lo;
+				c->seen_hi = k > c->seen_hi ? k : c->seen_hi;
 			} else if (seen_flash(data, c->first, at, k)) {
 				continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
 			}
