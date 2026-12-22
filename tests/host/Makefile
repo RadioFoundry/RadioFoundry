@@ -1664,9 +1664,13 @@ hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
 
 # The HR_C7000 as an air interface provider and receive tap (drivers/modem/hrc7000/hrc7000_air.c) on a simulated
 # chip (the soft modem is the test's own stand-in: airSoftmodemTest covers the real one)
-TESTS   += hrc7000AirTest
-hrc7000AirTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
+TESTS   += hrc7000AirTest hrc7000AirPcmTest
+# The shaped transmit of 10.3 (BOARD_AIR_PCM_TX) off, then on with the real pulse filter
+hrc7000AirTest: CFLAGS += -DRFOUNDRY_AIR_PCM_TX=0
+hrc7000AirPcmTest: CFLAGS += -DRFOUNDRY_AIR_PCM_TX=1
+hrc7000AirPcmTest: $(CORE)/air/air_softmodem_tx.c
+hrc7000AirTest hrc7000AirPcmTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ $(filter %/air_softmodem_tx.c,$^) hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
 		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
 
 # The HR_C7000 BS outbound (drivers/modem/hrc7000/hrc7000_bs.c, split duplex TX half), and the slot engine's suite again
@@ -1709,7 +1713,7 @@ baofengCalTest: baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(ROO
 
 run: run-drivers
 run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
-             lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test
+             lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test hrc7000AirPcmTest
 	./ili9341Test
 	./hrc7000BsTest
 	./ktamfmTest
@@ -1726,6 +1730,7 @@ run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPtt
 	./plugPttTest
 	./hrc7000DmrTest
 	./hrc7000AirTest
+	./hrc7000AirPcmTest
 	./baofengCalTest
 	python3 -I $(ROOT)/tools/hrc7000_codec.py --self-test
 .PHONY: run-drivers

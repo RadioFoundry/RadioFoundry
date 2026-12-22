@@ -277,6 +277,9 @@ typedef struct {
 uint32_t air_softmodem_tx_fit(const air_profile_t *p, const hal_baseband_t *bb);
 // Build the table for profile p on the tap; the history starts empty. False when the fit is 0
 bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *bb);
+// The same without the tap's transmit hooks, for a provider that plays the samples itself (its clock, its queue)
+uint32_t air_softmodem_tx_filter_fit(const air_profile_t *p, const hal_baseband_t *path);
+bool air_softmodem_tx_filter_open(air_softmodem_tx_t *m, const air_profile_t *p, const hal_baseband_t *path);
 // One symbol in (a dibit; AIR_SOFTMODEM_TX_NONE: no symbol, the carrier's center), sps samples out to out[]: the
 // symbol lead symbols back. Returns sps
 #define AIR_SOFTMODEM_TX_NONE	0xFF

@@ -1230,6 +1230,22 @@ back when AM ends.
 
 With no receive tone RadioFoundry writes the CTCSS 0x2E / 0x2F pair.
 
+### 8.11 P25 and NXDN transmit path
+
+P25 and NXDN are sent with [shaped transmit](modem-hrc7000.md#shaped-transmit), with the counts and the inverse of
+[hardware-dm36.md](hardware-dm36.md) 10.2 on both RF sections. Outer deviation on one radio with the classic section,
+lowest power, three calls each, within 1 % from call to call:
+
+| Mode | Asked | UHF, physical layer | UHF, shaped | VHF, physical layer | VHF, shaped |
+|---|---:|---:|---:|---:|---:|
+| P25 | 1800 Hz | 1720 Hz | 1780 Hz | 1670 Hz | 1715 Hz |
+| NXDN, 4800 bit/s | 1050 Hz | 1255 Hz | 1050 Hz | 1230 Hz | 1030 Hz |
+| NXDN, 9600 bit/s | 2400 Hz | 2985 Hz | 2375 Hz | 2505 Hz | 2290 Hz |
+| DMR, same radio | 1944 Hz | 1935 Hz | | 1855 Hz | |
+
+VHF comes out about 5 % low in every mode, DMR too: this radio's VHF deviation calibration. Not measured on set-up B
+in a DM-32UV.
+
 ## 9. Audio path
 
 | Element | Detail |

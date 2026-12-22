@@ -97,6 +97,31 @@ The owner's 16 MiB SPI NOR reported JEDEC ID 85 20 18. Populated stock ranges ex
 
 The factory calibration is in the page pool below 0xC9000. The owner's handset had one page tagged 2 at 0x78000. A calibration reading from an earlier build is evidence for that handset only.
 
+### 10.2 P25 and NXDN transmit path
+
+P25 and NXDN are sent with [shaped transmit](modem-hrc7000.md#shaped-transmit). The path is the DM-32UV's
+(`boards/dm32/radio_dm32.c` `tx_path`): counts per kHz of deviation by band and mode, and one 33-tap inverse for both
+bands. Its values were measured on one DM-36 with set-up B:
+
+| Mode | VHF | UHF |
+|---|---:|---:|
+| P25 | 1487 | 1472 |
+| NXDN, 4800 bit/s | 1473 | 1478 |
+| NXDN, 9600 bit/s | 1491 | 1472 |
+
+What it sends, outer deviation and RMS modulation error at the lowest power, 15 s calls into a dummy load (DMR, on the
+slot engine, for comparison):
+
+| Mode | Asked | VHF | UHF |
+|---|---:|---:|---:|
+| P25 | 1800 Hz | 1809.8 Hz, 1.94 % | 1785.8 Hz, 0.82 % |
+| NXDN, 4800 bit/s | 1050 Hz | 1053.3 Hz, 1.08 % | 1044.7 Hz, 1.72 % |
+| NXDN, 9600 bit/s | 2400 Hz | 2411.8 Hz, 2.02 % | 2380.8 Hz, 1.09 % |
+| DMR | 1944 Hz | 1947.3 Hz, 1.82 % | 1933.0 Hz, 1.87 % |
+
+One handset. The radio's own deviation calibration still applies, so a radio whose DMR deviation is off is off by the
+same share here.
+
 ### 10.3 RadioFoundry storage
 
 The DM-36 uses the [16 MiB data flash layout](platform-hrc7000.md#data-flash-layout). Its open-firmware region ends at 0xE00000. The next MiB stays reserved before the native codeplug at 0xF00000.

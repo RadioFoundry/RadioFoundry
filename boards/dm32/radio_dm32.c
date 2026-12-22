@@ -453,11 +453,38 @@ static void rx_profile(const air_profile_t *p)
 static uint16_t digital_rx_bw(void) { return fd.variant->bw_dmr; }
 #endif
 
+#if HRC7000_AIR_PCM
+// The transmit path for P25 and NXDN (modem-hrc7000.md 10.3): counts per kHz of deviation by band and profile, and one
+// inverse for both bands, Q14 at 24 kHz, symmetric, its gain held above 2.4 kHz. Measured on set-up B; set-up A comes
+// out within 1.5 % on UHF with the same numbers (hardware-dm32.md 8.11). The radio's own calibration bytes stay on
+static const int16_t tx_eq[] = {
+	-107, 277, 140, -167, -348, -281, -32, 227, 331, 224, -22, -257, -339, -220, 34, 281,
+	16575,
+	281, 34, -220, -339, -257, -22, 224, 331, 227, -32, -281, -348, -167, 140, 277, -107,
+};
+
+#define TX_PATH(counts) { .tx_rate_hz = 24000, .tx_hi_hz = 3000, .tx_counts_per_khz = (counts), \
+			  .tx_eq = tx_eq, .tx_eq_n = 33, .tx_eq_at = 16 }
+
+static const hal_baseband_t *tx_path(const air_profile_t *p)
+{
+	static const hal_baseband_t path[3][2] = {	// VHF, UHF
+		{ TX_PATH(1487), TX_PATH(1472) },	// P25
+		{ TX_PATH(1473), TX_PATH(1478) },	// NXDN at 4800 bit/s
+		{ TX_PATH(1491), TX_PATH(1472) },	// NXDN at 9600 bit/s
+	};
+	return &path[p->shape == AIR_SHAPE_C4FM ? 0 : p->sym_rate == 2400 ? 1 : 2][tx_uhf ? 1 : 0];
+}
+#endif
+
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
 	.air_verified = true,
 #if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
 	.rx_profile = rx_profile,
+#endif
+#if HRC7000_AIR_PCM
+	.tx_path = tx_path,
 #endif
 #if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
 	.copy = &dm32_copy,

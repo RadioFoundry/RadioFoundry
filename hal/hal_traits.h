@@ -54,4 +54,10 @@
 #define RFOUNDRY_NXDN_MODEM	1
 #endif
 
+// A board whose modem sends P25 and NXDN as samples, with the path measured (hrc_dmr_board_t.tx_path,
+// docs/spec/modem-hrc7000.md 10.3): the pulse filter in the modem's driver
+#ifndef RFOUNDRY_AIR_PCM_TX
+#define RFOUNDRY_AIR_PCM_TX	1
+#endif
+
 #endif

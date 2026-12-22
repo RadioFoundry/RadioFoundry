@@ -563,6 +563,9 @@ HRC_FLASHFUNC static bool air_take(void)
 	eng.evq_tail = eng.evq_head;	// what the engine left is dropped
 	air_lost.seen = 0;		// the session's stats start at 0
 	hrc7000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM, copy());
+#if HRC7000_AIR_PCM
+	AIR->tx_path = brd != NULL ? brd->tx_path : NULL;
+#endif
 	return true;	// locked
 }
 
@@ -671,7 +674,8 @@ static bool air_rx_counts(air_rx_counts_t *c)
 		return false;
 	}
 	*c = (air_rx_counts_t){ .halves = AIR->st.halves, .overruns = AIR->st.overruns, .chunks = AIR->st.chunks,
-				.copy_restarts = AIR->st.copy_restarts };
+				.copy_restarts = AIR->st.copy_restarts, .tx_slots = AIR->st.tx_slots,
+				.tx_underruns = AIR->st.tx_underruns, .tx_stalls = AIR->st.stalls };
 	c->lost_ms = air_lost.ms;
 	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
 	hrc_irq_restore(s);
