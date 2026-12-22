@@ -76,11 +76,14 @@ class PipePort:
         pass
 
 
-def image(b, seq, board="testboard"):
+KEEPS = fota_push.APP_UNSIGNED | fota_push.APP_BT_LINK  # the ways the simulated radio takes updates
+
+
+def image(b, seq, board="testboard", flags=1 | KEEPS):
     """b with an app header (core/fota/fota_format.h) and a blank image stamp"""
     b = bytearray(b)
     b[STAMP_AT:STAMP_AT + stamp.SIZE] = stamp.MAGIC + bytes([stamp.VERSION]) + bytes(stamp.SIZE - len(stamp.MAGIC) - 1)
-    hdr = struct.pack("<IHHIIIHH16s", fota_push.APP_MAGIC, 1, 48, APP_ADDR, APP_ADDR + len(b), seq, 1, 1, board.encode())
+    hdr = struct.pack("<IHHIIIHH16s", fota_push.APP_MAGIC, 1, 48, APP_ADDR, APP_ADDR + len(b), seq, 1, flags, board.encode())
     b[fota_push.APP_HDR_OFFSET:fota_push.APP_HDR_OFFSET + len(hdr)] = hdr
     return bytes(b)
 
@@ -243,7 +246,11 @@ def main():
         for what, args, msg in (
                 ("another radio's image", (image(r.randbytes(20000), 5, "otherradio"),), "is for otherradio"),
                 ("a delta from another build", (new, next_build(r, old, 99, 150000)), "runs build 100"),
-                ("the install image", (b"\0" * 0x3000,), "no app header")):
+                ("the install image", (b"\0" * 0x3000,), "no app header"),
+                ("an image without unsigned updates", (image(r.randbytes(20000), 101, flags=1 | fota_push.APP_BT_LINK),),
+                 "by unsigned images"),
+                ("an image without the Bluetooth link", (image(r.randbytes(20000), 101, flags=1 | fota_push.APP_UNSIGNED),),
+                 "by Bluetooth")):
             try:
                 fota_push.push(s.fota, *args, out=quiet)
                 check(False, f"{what}: pushed")
@@ -251,6 +258,16 @@ def main():
                 check(msg in str(e), f"{what}: {e}")
         app, _ = s.finish()
         check(app[:len(old)] == running, "refusals: the old image stays")
+
+    # --force sends an image that drops the Bluetooth link, and says so
+    with tempfile.TemporaryDirectory() as tmp:
+        s = Sim(tmp, running)
+        lone = image(r.randbytes(20000), 101, flags=1 | fota_push.APP_UNSIGNED)
+        said = []
+        fota_push.push(s.fota, lone, out=said.append, force=True)
+        check(any("--force" in x and "Bluetooth" in x for x in said), f"--force warns: {said}")
+        app, _ = s.finish()
+        check(app[:0x400] == lone[:0x400], "--force: the image installed")
 
     sys.stderr = sys.__stderr__
     print(f"fota_push_check: {failures} failures")

@@ -1200,7 +1200,7 @@ def cmd_flash_serial(args, board, man, app, slot):
     try:
         if route == sf.STUB:
             written, same, restarted = sf.flash_stub(dev, raw, log=lambda m: say("         " + m),
-                                                     progress=_progress("sectors"), board_id=board.id,
+                                                     progress=_progress("bytes"), board_id=board.id,
                                                      left_running=left)
             say("done     %d sector(s) written, %d unchanged, every one checked by CRC; %s"
                 % (written, same, "the radio restarts into RadioFoundry %s" % man.get("version") if restarted else
