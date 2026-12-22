@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """MD-9600 bring-up checks (docs/spec/hardware-md9600.md 19), radio only, never transmits. They read the debug link's
-`board` and `board_more` view sections (19.6), with keys only this radio has: the board revision record, the clock that started, the data
-flash map and the record sector beside it, the calibration and option blocks, idle keys, the ADC scan, the
-synthesizer and the transmitter switches held off. The display, the build features and the data flash's JEDEC ID are
+`board` and `board_more` view sections (19.6), with keys only this radio has: the board revision record, the clock
+that started, the data flash map and the record sector beside it, the calibration and option blocks, idle keys, the
+ADC scan, the synthesizer and the transmitter switches held off. The display, the build features and the data flash's JEDEC ID are
 the generic health checks' (tests/hil/test_health.py, from board.toml [hil]). A board's own test: skipped other_board
 on any other radio (tests/hil/hil_plugin.py). Their feature markers are optional: they record bring-up, they gate
 nothing."""
