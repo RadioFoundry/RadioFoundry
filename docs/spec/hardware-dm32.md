@@ -52,7 +52,7 @@ dark until a power cycle. Set LCSFC_BAUDR = 4 before the reset (measured).
 
 The Baofeng bootloader starts the PLL itself but leaves the XIP controller in single-bit mode at the reset divider
 (QUAD_ENABLE = 0, LCSFC_BAUDR = 4). Steps 2 and 3 must run anyway. Measured, 11.5 KB of straight-line code from flash: 2.9 ms as left, 0.9 ms with quad mode, 0.48 ms with quad mode and divider 2.
-Before the fix the idle radio used about 80% of the CPU and DMR voice encoding could not keep up (measured). The rule is [gotchas.md](gotchas.md) 2.7.
+Before the fix the idle radio used about 80% of the CPU and DMR voice encoding could not keep up (measured). The rule is [gotchas](gotchas/02-hrc7000-timing.md) 2.7.
 
 ### 1.2 Boot header and start-up
 
@@ -159,7 +159,7 @@ Registers at base +: RBR/THR/DLL 0x00, DLH/IER 0x04, IIR/FCR 0x08, LCR 0x0C, LSR
 A reset with the host polling left the debug link deaf until a power cycle (bench 2026-10-22; quiet resets came back every time): the host
 was still sending, the divisor write was dropped while the UART was busy, and the low divisor byte went out as data. Every UART set-up
 (`platform/hrc7000/uart_format.h`) therefore drains the RX FIFO, writes, reads LCR, DLL and DLH back and tries again until they stick (about
-100 ms at most). The general rule is [gotchas.md](gotchas.md) 2.8.
+100 ms at most). The general rule is [gotchas](gotchas/02-hrc7000-timing.md) 2.8.
 
 ### 3.2 SPI master (DesignWare SSI)
 
@@ -232,7 +232,7 @@ counter runs at the 24 MHz crystal (another HR_C7000 board, measured: H = 7, L =
 reset clears EN. A watchdog reset keeps EN and both loads, and the counter starts again from the load (another HR_C7000
 board: armed at 32 s before a soft reset, it was off at `main()`; armed with a 1 ms load, the chip reset
 every 23 ms inside the boot ROM until a power cycle cleared it). RadioFoundry restarts by a watchdog reset
-([watchdog.md](watchdog.md) 3). RadioFoundry (`CONFIG_WATCHDOG`, `platform/hrc7000/watchdog.c`) arms it after the clock set-up with
+([watchdog.md](watchdog.md) 3). RadioFoundry (`platform/hrc7000/watchdog.c`) arms it after the clock set-up with
 every write under LOCK: EN = 0, the loads, a feed, EN = 1. It feeds with LOCK = key, KNOCK = 0x55AADD22, LOCK = 0. The
 load is 2^35 - 4 s x 24 MHz. The bench measurement and the
 rest are in [watchdog.md](watchdog.md).
@@ -630,7 +630,7 @@ Open item: identify the part and the GPIO that drives it, then add `hal_power_t.
 240 × 320 color TFT with an ST7789-class controller on the 8-bit i8080 bus (command set matches ST7789; no datasheet is available). RGB565, two bytes per pixel.
 
 The case's bezel hides the panel's edges: RadioFoundry's safe-area insets are 10 px left and right and 5 px top and bottom
-(`CONFIG_DISPLAY_INSET_*` in `boards/dm32/config.mk`, `ui.md` 1). At bring-up text 6 px from the left or right edge
+(`DISPLAY_INSET_*` in `boards/dm32/board.mk`, `ui.md` 1). At bring-up text 6 px from the left or right edge
 was still clipped (measured in a half-resolution frame: 5 px left, 4 px right, 3 px top and 2 px bottom there).
 
 RadioFoundry drives the panel at full resolution in 16 colors: the core's frame buffer holds a 4-bit palette index per pixel
@@ -704,6 +704,15 @@ like an AGC/gain table).
 30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140. 48 bits 3:0 (the AF level into the
 modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
 
+**AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
+73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
+clean for about 2 s after a receiver restart. The AFC then follows the tone in steps, which adds lines at every
+harmonic of the tone about 20 dB over the bare-carrier floor and level with the tone's deviation (300-1000 Hz the
+same), heard as a buzz. Later the AFC walks to a limit and loses the carrier: full noise until the next restart, and
+squelch and CTCSS decode chatter. With the AFC off the harmonics stay at the bare-carrier floor, and a carrier 1.5 or
+3 kHz off frequency is received as cleanly as one on frequency (measured on the FM receive copy into the HR_C7000, 438.5 MHz,
+25 kHz, CTCSS 100 and 203.5 Hz). The AFC range field (bits 13:11) made no difference. Issue #701.
+
 ### 8.3 Frequency, band, state, bandwidth
 
 | Item | Value |
@@ -741,7 +750,8 @@ Checked on the radio by hand (2026-10-30): 10 ppm moved the carrier 4400 Hz, as 
 | Item | Register | Use |
 |---|---|---|
 | RSSI | 0x67 bits 8:0 | dBm = value / 2 - 160 (FD6818 programming guide; reg 0x2C bits 4:0 hold the external LNA gain the chip takes off) |
-| Noise | 0x65 low byte | Larger = more noise. No signal: 43-63 (UHF 43-51 on most channels, VHF 57-63); strong carrier: 8. The core's squelch levels open below 64 down to 40, so RadioFoundry adds 25 (`fd6818_noise`), or every level opens on noise. Measured on a DM-1801 Pro (measured) |
+| Receive gain | 0x13 | The top entry of the chip's own AGC ladder (0x10-0x13): on a strong signal the chip steps down from it to 0x12-0x10. FM and DMR receive take a word by frequency (`fd6818_variant_t.rx_band`), written at each entry to RX and each mode change: set-up A 0x037E up to 760 MHz, 0x03FF from 761 MHz; set-up B keeps its 0x03DF everywhere. AM has its own loop (8.7). Through a cable, 12 dB SINAD with 0x03FF against 0x037E: 4 dB lower at 800 MHz, and at 927 MHz 6 dB SINAD 6.3 dB lower, where the receiver's own noise rules; 1.2 dB lower at 430 and 610 MHz, none at 146.5 MHz. Over the air at 430 MHz, 0x03FF raised DMR BER near threshold by 1-2 %. 0x03FF also reads 0x67 about 14 dB higher. `board.rx_gain` (9) shows the word in force, read from the chip |
+| Noise | 0x65 low byte | Larger = more noise. Set-up A through a cable, every band from 146 to 927 MHz: no signal 57-73 (mean 66-67). With the weak-signal filter at 146 and 430 MHz, the mean reading is 60-61 at 1 dB SINAD, 56-58 at 3 dB, 50-52 at 7 dB, 45-47 at 12 dB and 29-32 at 20 dB; single readings fall up to about 5 counts under the mean, and the squelch opens on one reading. With the normal filter: 67, 62 and 53 at 6, 12 and 20 dB SINAD. The chip switches to the weak-signal filter (0x43 bits 11:9; 0x0C bit 7 set) when 0x67 falls under about 138 (-91 on its dBm scale), and the reading rises by about 12 at the switch. Each set-up A row of `fd6818_variant_t.rx_band` holds, for each filter, the readings squelch levels 1, 5 and 9 open under, and `fd6818_noise_dev` maps the reading for the filter in use onto the core's lines for those levels (64, 52 and 40), straight between them and rounded down, so each level opens on a lower reading than the one before (`radio_squelch.h`). Level 1 is a threshold squelch: it opens under 52, about 3-4 dB SINAD, and holds up to 53-54, at least 3 counts under the quietest no-signal reading. Level 9 opens at about 19-20 dB SINAD and level 5 halfway, about 11-12 dB. A level closes about one level under where it opens. Set-up B and AM add 25 instead (`fd6818_noise`); on a DM-1801 Pro with no signal: 43-63 (UHF 43-51 on most channels, VHF 57-63), strong carrier 8 |
 | Sub-audio mode | 0x51 | b15 on (receive and transmit), b13 DCS inverted, b12 1 = CTCSS / 0 = DCS, b11 24-bit DCS, b6:0 gain. RadioFoundry: 0x9045 CTCSS, 0x8045 DCS, 0xA045 DCS inverted, 0 off |
 | Tone word | 0x07 | b12:0 = Hz × 20.64888 (88.5 Hz → 0x0723, 100.0 Hz → 0x0811); b13 set selects the second (tail) tone word. DCS uses 0x0AD7 (134.4 Hz, the bit rate) |
 | DCS code | 0x08 | written twice: the 23-bit word's low 12 bits (b15 = 0), then its high bits with b15 = 1 (023 → 0x0813, 0x8763). The word is the Golay(23,12) code word (`drivers/rf/subaudio`) |
@@ -1189,8 +1199,10 @@ With no receive tone RadioFoundry writes the CTCSS 0x2E / 0x2F pair.
 
 | Element | Detail |
 |---|---|
-| Mic | into the C7000 codec ADC (MIC input 2: CR_MIC2 bit 6 = 1) |
+| Mic | DMR: into the C7000 codec ADC (MIC input 2: CR_MIC2 bit 6 = 1). FM transmit: to the FD6818 (below) |
 | Mic routing switch | GPIO 0x2E: 1 = analog FM path, 0 = DMR path |
+| FM transmit mic level | The FD6818's 0x7D low bits (8.10). Measured on set-up A, 1 kHz at the microphone, 12.5 kHz: 0xE36C is 9.0 dB under the driver's 0xE35E, and 0xE37E (bit 5 set) the same as it within 0.2 dB. That fits a field of bits 4:0 at 0.5 dB a step, so 0x1E is 0.5 dB from its top |
+| FM transmit deviation limit | About 2.3 kHz peak at 12.5 kHz and 4.7 kHz at 25 kHz (set-up A). The C7000's limiter doesn't seem to set it: with `fm_tx_limit` at 1 instead of 5 the 12.5 kHz limit stayed at 2.3 kHz (the register was not read back during the transmission) |
 | Programming cable's host-to-radio line | Reaches the codec ADC on the DMR path: a 3 kHz square (0x55 at 6000 baud) reads 18 dB over a quiet over. FM transmit shows almost nothing: squares of 500 Hz to 3 kHz on the line add at most about 25 Hz of deviation with 0x2E = 1, and nothing with 0x2E = 0 during APRS tones, the codec's microphone muted or not. The line is the PTT line too: the 6000-baud square reads as framing errors only, and the 10 ms key scan, in step with the square, can see the pin low on every scan. That made a PTT press before the shared PTT gate counted flagged characters (issue #877, 6.2) |
 | Speaker | codec DAC line out 2 (LINEOUT_CTRL bit 0, `line2out_en`) → speaker source switch GPIO 0x2F → audio PA (enable GPIO 0x35) |
 | Speaker source | 0x2F = 1: the FD6818's AF output (and the C7000's AF input disconnected: PHASE_OUT goes flat); 0x2F = 0: the codec line out, AF into the C7000. 0x2E is driven as its complement outside TX. The amplifier (0x35) goes off before 0x2F changes (measured) |
@@ -1199,6 +1211,7 @@ With no receive tone RadioFoundry writes the CTCSS 0x2E / 0x2F pair.
 | DMR RX audio | CPU writes 160 bytes of decoded 8 kHz PCM to 0x180000A0 per 10 ms and sets AUDIO_CONTROL bit 5; PCM_rd interrupt (vector 59) asks for the next block; clear with INTERP_CLEAR bit 5 |
 | Beeps / prompts | 64 bytes (32 samples, low byte first, 8 kHz) at a time to the prompt FIFO 0x16000980 while AUDIO_CONTROL bit 31 (`ring_full_two`) is 0; enable with AUDIO_CONTROL bit 7 (`ring_play_ctrl`). high byte first sounds distorted (`modem-hrc7000.md` 8.4); not yet heard on this radio |
 | Amplifier users | the amplifier (0x35) is on while any user wants it (`amp()` in `boards/dm32/radio_dm32.c`): 0x01 receive audio (an open squelch), 0x02 speaker PCM (a beep, DMR or P25 voice), 0x04 the broadcast receiver, 0x40 the FM TX tone's sidetone. The debug link's `board.amp_users` ([debuglink.md](debuglink.md) 3.7, the `board` section) shows the bits in hex: 0x00 while nothing plays |
+| Receive gain view | `board.rx_gain` (the `board` section): the FD6818's 0x13 word in force, read from the chip (8.4) |
 
 ### 9.1 Internal audio codec registers (byte registers at 0x160009C0 + offset)
 
@@ -1245,12 +1258,13 @@ speaker plays FM through the HR_C7000 instead of straight from the FD6818. A fla
 For the USB audio design ([usb-audio.md](usb-audio.md) 2). Not measured.
 
 - **Host port**: the SoC's USB controller has no connector (3.11), so the host port is the programming cable's UART0
-  at 115200 baud (3.1). USB audio and the network personality are out. Serial audio (USRP over the link) would be the
-  transport, but its PCM needs more than 115200 baud carries: `NET_USRP` is not written for this radio.
+  at 115200 baud (3.1). USB audio and the network personality are out. Serial audio (USRP over the link) is the
+  transport, as IMA ADPCM ([usrp-adpcm.md](usrp-adpcm.md)): 16-bit PCM needs more than 115200 baud carries. USRP is
+  off by default for RAM (`CONFIG_NET_USRP=y` turns it on).
 - **DMR**: the SoC's mic and speaker PCM buffers feed the CPU's AMBE codec, as on the STM32 radios
   ([modem-hrc7000.md](modem-hrc7000.md) 1, 6.2).
 - **FM**: the C7000's FM block demodulates receive audio and plays it through the codec DAC (AUDIO_CONTROL bit 6), and
-  the microphone goes into the codec ADC, with GPIO 0x2E choosing the FM or DMR path (9). The C7000 documents more
+  the microphone goes to the FD6818 in FM transmit and into the codec ADC in DMR (GPIO 0x2E, 9). The C7000 has more
   than the HR_C6000 here: "FM RX data" and "FM TX data" interrupt sources, and AUDIO_CONTROL bits for mic PCM to the
   CPU (bit 4), CPU-fed speaker PCM (bit 5) and the voice source (bit 0: codec or TX RAM)
   ([modem-hrc7000.md](modem-hrc7000.md) 2.4, 8.1). FM receive audio reaches the CPU through the RX RAM
@@ -1321,7 +1335,11 @@ Read three pieces into a 0x175-byte working image:
 | 0x017 – 0x01B | 5 | UHF modulation points (with frequency table 0) |
 | 0x040 / 0x045 / 0x04A | 3 × 5 | UHF PA drive low / mid / high, 5 points each, value × 16 = DAC |
 | 0x0A6 – 0x0AA | 5 | VHF modulation points (with frequency table 2) |
+| 0x064 / 0x069 | 2 × 5 | UHF FM squelch thresholds, level 9 / level 1, on the 0x67 scale (dBm = value / 2 - 160) at five points 400-470 MHz. One radio: 92-100 (-114 to -110 dBm) and 74-81 (-123 to -119.5 dBm) |
+| 0x06E / 0x073 | 2 × 5 | UHF, 17-23 on one radio: not on the 0x67 scale, use not known |
 | 0x0D0 / 0x0D5 / 0x0DA | 3 × 5 | VHF PA drive low / mid / high, × 16 |
+| 0x0E0 / 0x0E5 | 2 × 5 | VHF FM squelch thresholds, level 9 / level 1, as 0x064 / 0x069, at five points 136-174 MHz. One radio: 113-121 and 93-103 |
+| 0x0EA / 0x0EF | 2 × 5 | VHF, 106-113 and 24-35 on one radio: use not known |
 | 0x108 | 0x15 | from page +0x200, unused |
 | 0x11D | 4 × 5 × 4 | four frequency tables of five 32-bit little-endian entries, **8 BCD digits in flash**, frequency in 10 Hz units after conversion. Table 0 (0x11D) UHF TX, 1 (0x131), 2 (0x145) VHF TX, 3 (0x159) |
 | 0x16D | 4 | computed K_VHF = (Σ over the 5 points of (freq_MHz × VHF modulation point)) / 5, freq from table 2, freq_MHz = 10 Hz units / 100000 (integer) |
@@ -1676,7 +1694,7 @@ Runs on a radio: `docs/testing/dm32-bringup.md` is the bring-up checklist and li
 | Host link | UART0 115200 (divisor 46): debug link, CPS, MMDVM hotspot, PPP. Receive by interrupt into a 1,024-byte ring, transmit by polling. No USB: the radio has no USB data port (the USB-C socket is on the battery pack and only charges it; 3.11), so `CONFIG_USB=n`, `CONFIG_HOSTLINK=y` | `platform/hrc7000/uart.c` |
 | Display | 240x320 in 16 colors (a 33.3 KB frame buffer of palette indexes for the 220x310 safe area); MADCTL 0xC0, inversion on | `boards/dm32/display_dm32.c`, `drivers/display/st7789` |
 | Keys | matrix 5x4 on LCD DB0-DB4 / GPIO 0x31-0x34 under the LCD bus lock; SK1 / SK2 as column-to-ground keys; encoder on the GPIO B interrupt (B edges, acked); every other input without interrupts | `input_dm32.c`, `drivers/input/keymatrix` |
-| Data flash | SPI0 plus manual CS. The driver accepts any JEDEC ID with a known capacity, including GD25Q128, Puya and Boya. See the [16 MiB flash layout](platform-hrc7000.md#data-flash-layout). On this board the open-firmware region ends at 0xF00000. Optional satellite snapshots occupy 0x71B000–0x71DFFF. The stub uses 0x71E000–0x71FFFF for its data-flash write test. The map has no calibration window or TFTP staging area. | [SPI0 driver](../../platform/hrc7000/flash_spi0.c) |
+| Data flash | SPI0 plus manual CS. The driver accepts a part of a family in the shared table ([flash-parts.md](flash-parts.md)), which holds GD25Q128, Puya, Boya and Winbond. See the [16 MiB flash layout](platform-hrc7000.md#data-flash-layout). On this board the open-firmware region ends at 0xF00000. Optional satellite snapshots occupy 0x71B000–0x71DFFF. The stub uses 0x71E000–0x71FFFF for its data-flash write test. The map has no calibration window or TFTP staging area. | [SPI0 driver](../../platform/hrc7000/flash_spi0.c) |
 | Calibration | 11, read only; a decoded copy at 0x710000 as a fallback; UHF below 400 MHz clamps to the first point | `drivers/cal/baofeng/baofeng_cal.c` |
 | Radio | FD6818 bit-banged (each frame with interrupts off: the DMR interrupts switch it per burst); C7000 FM and TX sub-audio, FD6818 RX sub-audio; PA drive on DAC B from the calibration | `radio_dm32.c`, `drivers/rf/fd6818`, `drivers/modem/hrc7000` |
 | DMR | the HR_C7000 slot engine behind `hal_dmr_modem.h` (`modem-hrc7000.md` 3, 5, 6); FD6818 idle -> TX at the RF TX interrupt, PA keyed 28 ms after each burst is armed, off at the first tick 20 ms after the RF TX interrupt | `drivers/modem/hrc7000/hrc7000_dmr.c`, `platform/hrc7000/dmr_glue.c`, `boards/dm32/radio_dm32.c` (the RF and PA hooks) |
@@ -1738,7 +1756,7 @@ monitor's tick source, 84 MHz here, 24 MHz after a boot ROM load) and sends CONF
 echo before any write; an unconfigured monitor refuses writes.
 
 **Quiesce and jump** (`platform/hrc7000/system.c` `enter_stub`, a `.ramfunc` so it runs after flash is handed back):
-CPU interrupts off (`psrclr ie`), every PIC source masked (both banks), with `CONFIG_WATCHDOG` the watchdog stretched to 32 s and fed (the stub feeds it; [watchdog.md](watchdog.md) 3.2), otherwise off, then
+CPU interrupts off (`psrclr ie`), every PIC source masked (both banks), the watchdog stretched to 32 s and fed (the stub feeds it; [watchdog.md](watchdog.md) 3.2), then
 `QUAD_ENABLE = 0` and `LCSFC_BAUDR = 4` to put the XIP flash controller back to its reset mode so the program flash
 answers the monitor's SSI again and a later soft reset boots (the same steps `hrc_restart` takes), and a jump to the entry address. No DMA reaches SRAM on this board, so
 no DMA engine has to be stopped. RTOS tasks are not stopped gracefully; masking interrupts freezes the scheduler and the
@@ -1775,4 +1793,21 @@ calibration (modem-hrc7000.md 10.4).
 
 ## Receive past the rated bands
 
-16-65, 174-400 and 480-740 MHz: the FD6818 band table (8.3). The chip documents give no other range. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Not measured on the radio.
+16-65, 174-400 MHz, then by RF section (8.10): set-up A 480-628 and 761-880 MHz, set-up B 480-584 and 740-880 MHz.
+Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Each set-up has its own table, and `board_bands()`
+picks one once start-up finds the set-up; a radio with neither keeps set-up A's.
+
+| Range | Basis |
+|---|---|
+| 16-65, 174-400 MHz | The synthesizer's lower half ([rf-fd6818.md](rf-fd6818.md#synthesizer-lock)). Set-up A locks from 16 MHz, where the band table (8.3) starts; set-up B from 15.5 MHz. |
+| 480-628 MHz (A), 480-584 MHz (B) | The lower half's top, 1 MHz inside where it locks: 629.75 MHz on set-up A, 585.0 MHz on set-up B. |
+| The gap | Not listed: neither half locks there, whatever the band words (rf-fd6818.md). |
+| 761-880 MHz (A), 740-880 MHz (B) | The upper half, 1 MHz inside where it locks: from 738.25 MHz on set-up B. Set-up A locked from 759.0 MHz in one measurement and from 760.3 MHz in another of the same unit, so its range starts at the higher edge. The top is the last frequency that reaches 12 dB SINAD. |
+| Above 880 MHz | Not listed: the synthesizer locks past 1260 MHz on both, but no signal up to -48 dBm reaches 12 dB SINAD. |
+
+The edges are from one unit of each set-up, cabled, in 0.25 MHz steps; the 1 MHz margin is for temperature.
+
+Measured on set-up A, cabled, FM 12 dB SINAD: -109 to -114 dBm at 550-580 MHz, -89 to -92 at 620-625, -68 to -74 at
+760-790, falling to -48 at 880. The front end's filters cost that sensitivity, so past 590 MHz only strong nearby
+signals are heard. From 761 MHz set-up A receives at full gain (8.4), 2.6 to 5.9 dB more sensitive than at the normal
+gain (median 3.8 dB). Set-up B's sensitivity is not measured on this radio.

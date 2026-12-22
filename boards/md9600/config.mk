@@ -68,3 +68,5 @@ CONFIG_LANG_ES ?= n
 # The maximal configuration leaves the other languages and their fonts (about 110 KB) out of its flash check.
 CONFIG_RX_EXT ?= n
 BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and an IF chain, no single receiver chip)
+BOARD_NOT_WRITTEN += BT_HOSTLINK	# no Bluetooth serial link is given as the host link's second port
+BOARD_NOT_WRITTEN += BT_AUDIO	# no hands-free audio path is switched to a Bluetooth module
