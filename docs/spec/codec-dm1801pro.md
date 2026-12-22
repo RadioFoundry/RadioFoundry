@@ -45,6 +45,21 @@ The whole RAM code block shares 82.7% of its 16-byte chunks with the DM-32UV 049
 function the codec calls and all the wrappers in section 3. The differences are hardware-specific code (UART, the
 modem and display glue) and addresses.
 
+### The 1801.NRFB.00.003 build
+
+A second firmware line carries the same codec.
+
+| Item | Value |
+| --- | --- |
+| Code, flash | 0xA2264..0xB6864 (0x14600 bytes), run address 0x00016CDC as above |
+| Code sha256 | `987636221fa521ac41650ea673ac0a282461126fd2a82afd7e3f348a0ff98edb` |
+| Tables, flash | 0x686E0, 0x2F78 bytes, sha256 as above |
+| Tables, RAM | 0x18000EE0..0x18003E58 (the data image is flash 0x68000 to RAM 0x18000800) |
+| Profile | tag 3, reported as `codec=dm1801pro-003` |
+
+A RadioFoundry build whose table window starts at 0x18000EF0 refuses this slot, so such a radio needs a build with the
+window of section 4.
+
 ## 2. Entry points
 
 All eight sit at the 049 offsets from the code start and begin with the same prologues.
@@ -113,7 +128,7 @@ tone detection, which acts on a steady tone or tone pair ([codec-md380.md](codec
 0x100, 0x200 and 0x800 are tested in the parameter stage; 0x800 only counts while E[0x138A] is not 0. Both patterns
 produce frames the decoder accepts.
 
-**What RadioFoundry's hosts do.** `platform/hrc7000/vocoder.c` (this radio and the DM-32UV) and `platform/stm32f4/hrc/vocoder.c`
+**What RadioFoundry's hosts do.** `platform/hrc7000/vocoder.c` (this radio and the DM-32UV) and `platform/cortexm/hrc/vocoder.c`
 (the DM-1701 and MD-380) pass one word on every call, from `drivers/vocoder/ambe2_flags.h`: 0x800, plus
 0x40 for noise reduction, 0x1000 for tone frames and 0x2000 for AGC. The default is 0x1840, pattern B's value
 ([dmr-voice.md](dmr-voice.md) 6).
@@ -171,7 +186,7 @@ stops with an error code 1, 2 or 3 if one fails; that is task start-up, not the 
 |---|---|
 | Slot tool | `tools/hrc7000_codec.py --board dm1801pro` takes a 1 MB program flash read (offset 0 = 0x03000000), recognizes it by the sha256 of the code window (`8f7641b6…`), checks the tables' sha256 (`10684c33…`) and carves the two windows of section 1 into the slot at 0x030E8000, in the DM-32UV slot format. `tools/codec_auto.py` runs it on `make` when the read is in `codecs/` |
 | Host | The shared `platform/hrc7000/vocoder.c`, the DM-32UV's. It takes its RAM windows from the linker (`__codec_run_lo/hi`, `__codec_tab_lo/hi`) and its profile prefix from `RFOUNDRY_BOARD_ID` (the board's id), so it reports `codec=dm1801pro-049` |
-| Linker | `boards/dm1801pro/memory.ld`: code RAM 0x16CDC..0x2B2DC and table RAM 0x18000EF0..0x18003E68 are left free; RadioFoundry's own RAM starts at 0x2B2DC; the low-RAM state (`RFOUNDRY_CPU_RAM_SECTION`) goes below 0x16CDC |
+| Linker | `boards/dm1801pro/memory.ld`: code RAM 0x16CDC..0x2B2DC and table RAM 0x18000EE0..0x18003E68 (the union of the builds' tables) are left free; RadioFoundry's own RAM starts at 0x2B2DC; the low-RAM state (`RFOUNDRY_CPU_RAM_SECTION`) goes below 0x16CDC |
 | Flashing | `tools/rfoundry` profile `dm1801pro-049`. Through update mode the slot is merged on every flash, as on the DM-32UV (the updater erases the whole application area). Through the stub (`stub/stubtool.py --write-app`) only the sectors the image covers are written, so an image without the slot keeps the one in the radio |
 
 Before the move, RAM was split in two around the codec's vendor addresses.

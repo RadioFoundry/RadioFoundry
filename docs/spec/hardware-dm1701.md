@@ -245,7 +245,7 @@ clock is on. The AT1846S and HR_C6000 keep their state until the next start.
 ### 3.1 Interrupt priorities
 
 RTOS kernel at the lowest priority; RTOS "max syscall" priority 4: ISRs that call RTOS APIs must be at 4..15. No
-interrupt uses 4. The level is even so a part with 3 priority bits can hold it (14.1, [gotchas.md](gotchas.md) 13.11).
+interrupt uses 4. The level is even so a part with 3 priority bits can hold it (14.1, [gotchas](gotchas/13-build.md) 13.11).
 
 | IRQ | Priority | Source |
 |---|---|---|
@@ -654,10 +654,16 @@ RadioFoundry's `tx_tone(hz)` (`boards/dm1701/radio_dm1701.c`, the roger beep and
 3.3) uses tone1 with 0x79 = 0xC000 and tone deviation 0x1C, and mutes the HR_C6000 microphone path (page 4 0xE0
 bit 6). `tx_tone(0)` and every return to receive restore the saved registers.
 
-DTMF (`tx_dtmf`, `radio-features.md` 3.7) is the same path with tone2 as well: 0x35 = the low tone, 0x36 = the high
-tone, voice_sel = 011 (tone1 + tone2), single tone select and enable as above (0x7A bit 15, the chip's own DTMF mode,
-times each digit itself and isn't used). The deviation is `DTMF_DEV` in 0x59 bits 15:6, 0x1C like the single tone
-until measured for the pair. A new digit only rewrites 0x35 and 0x36.
+DTMF (`tx_dtmf`, `radio-features.md` 3.7) doesn't use the AT1846S tone generator. With tone1 and tone2 both on
+(voice_sel 011), the chip sums the pair like a limiter: third-order products (2 x low - high, 2 x high - low) come out
+about 11 dB under the tones, and decoders refuse the digit (#1705). Instead the radio synthesizes the pair as PCM
+(`dtmf_synth_t`, `drivers/audio/tone_synth`) and sends it through the PWM audio path of 21.3.1 (`fm_tx_inject`, PC8 into
+MIC_P / MIC_N, voice tap, so the HR_C6000's pre-emphasis applies). Peaks are `DTMF_SYNTH_PEAK_LOW` 9900 and
+`DTMF_SYNTH_PEAK_HIGH` 13100 in PCM units, the high tone 2.4 dB above the low one, so that the pair arrives near equal
+after a receiver's de-emphasis. On the SDR bench, at 12.5 kHz the digits go out at 970-1090 Hz deviation (rms x sqrt 2),
+1930-2170 Hz at 25 kHz. Every other line in the audio is at least 33 dB under the strongest tone at 12.5 kHz and 37 dB
+at 25 kHz. Twist is +3.8 to +6.3 dB on the carrier and -0.4 to +1.8 dB received. Host FM audio and DTMF share the path,
+so a digit is refused while the host holds the transmitter.
 
 ### 5.9 RSSI, noise, squelch
 
@@ -970,7 +976,7 @@ ripple there (0.3 dB at UHF), in a pattern that repeats every fifth burst, and t
 level at 146 MHz.
 
 Key-down: TIM7 drops the PA 30 ms after the RF TX interrupt, when the burst's last symbol ends
-([gotchas.md](gotchas.md) 3.4); the timeslot interrupt after it puts the receiver back and stays the fallback. The
+([gotchas](gotchas/03-tx-rx-pa.md) 3.4); the timeslot interrupt after it puts the receiver back and stays the fallback. The
 carrier is 30 dB down 0.5-0.9 ms after the last symbol's end, inside the 1.25 ms guard time. Dropped at the timeslot
 interrupt alone it fell 1.7-1.8 ms after the last symbol, about 0.5 ms into the next slot. By level at 432, 445 and
 449.9 MHz: 100 mW to 2.5 W reach -3 dB 0.43-0.47 ms after the last symbol's end and are 30 dB down by 0.49-0.58 ms;
@@ -1047,7 +1053,7 @@ After each burst RadioFoundry writes 0x00 to the data address so the shared data
 is scanned.
 
 The case's lens hides about 5 px at the left and right edges. RadioFoundry's safe-area insets default to 5 px left and right,
-none top and bottom (`CONFIG_DISPLAY_INSET*` in `boards/dm1701/config.mk`, `ui.md` 1).
+none top and bottom (`DISPLAY_INSET*` in `boards/dm1701/board.mk`, `ui.md` 1).
 
 ### 9.2 Controller type and orientation
 
@@ -1570,11 +1576,11 @@ HR_C6000 FM TX deviation coefficients used instead of the table rows:
 
 | Item | Value |
 |---|---|
-| Part | Winbond W25Q128 class, 16 MB; JEDEC 0x9F returns manufacturer 0xEF (Winbond; others may appear) and device 0x4018 |
+| Part | 16 MB. Winbond W25Q128 class: JEDEC 0x9F returns manufacturer 0xEF and device 0x4018. Newer units: Puya PY25Q128HA, JEDEC 85 20 18 (measured on a unit, the commands below work) |
 | Bus | SPI1 master, mode 0 (CPOL 0, CPHA first edge), MSB first, 8 bit, APB2/16 = 4.5 MHz; CS = PD7 (GPIO) |
 | Commands used | 0x03 read, 0x02 page program (256 B), 0x20 4 KB sector erase, 0x06 write enable, 0x05/0x35/0x15 status 1/2/3, 0x9F JEDEC ID, 0x48 read security register (3 address bytes + 1 dummy) |
 | Busy wait | poll status 1 bit 0 with 1 ms sleeps |
-| Init check | treat "device ID != 0x4018" as a flash failure (safe mode) |
+| Init check | a part of a family in the shared table ([flash-parts.md](flash-parts.md)) that holds the map (13.2); any other is a flash failure (safe mode) |
 
 ### 13.2 Map
 
@@ -1613,7 +1619,7 @@ records are in `open-firmware-cps.md`.
 | RTC | LSE 32.768 kHz, 24 h format; keeps time while the MCU has power (no separate backup battery confirmed, unverified) |
 | LEDs | PE0 green, PE1 red, active high |
 | Backup SRAM | unused |
-| Watchdog | RadioFoundry starts the IWDG and feeds it from the idle task (`CONFIG_WATCHDOG`, [watchdog.md](watchdog.md)) |
+| Watchdog | RadioFoundry starts the IWDG and feeds it from the idle task ([watchdog.md](watchdog.md)) |
 
 ### 14.1 Geehy APM32F407 in place of the STM32F405
 
@@ -1623,7 +1629,7 @@ can't tell the two apart that way. The differences that matter here:
 
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
-| NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas.md](gotchas.md) 13.11) |
+| NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas](gotchas/13-build.md) 13.11) |
 | ADC and temperature calibration in system memory | missing (user reports) | none: nothing reads them |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
@@ -1958,7 +1964,7 @@ locked onto (gotchas 14.12). With `sfr_rx` 1 or 2 it falls over to the other cop
 ## 21. Audio paths for USB audio (bench study)
 
 Which audio paths reach the MCU, for the USB audio design ([usb-audio.md](usb-audio.md)). Measured with probe firmware:
-`CONFIG_AUDIO_PROBE=y` adds debug link command 0x10 ([debuglink.md](debuglink.md) 3.14), which reads and writes
+`CONFIG_BENCH_DIAG=y` adds the audio probe, debug link command 0x10 ([debuglink.md](debuglink.md) 3.14), which reads and writes
 HR_C6000 registers, runs the PCM stream with a test tone and reports both I2S channels' levels.
 `tests/hil/test_audio_probe.py` runs the experiments.
 
@@ -1985,7 +1991,7 @@ datasheet; register table and appendix A in its Chinese section):
 
 The I2S link (SPI3 as I2S slave on PA15/PC10/PC11/PC12, the HR_C6000 driving the clocks): Philips, 16-bit data in
 32-bit frames, both channels, 8 kHz, circular DMA on DMA1 streams 0 and 5 in 20 ms halves
-(`platform/stm32f4/hrc/i2s_pcm.c`, `hal/hal_audio.h`). This is the only audio data path between the MCU and the radio.
+(`platform/cortexm/hrc/hrc_pcm.c`, `platform/stm32f4/hrc/hrc_mcu.c`, `hal/hal_audio.h`). This is the only audio data path between the MCU and the radio.
 
 No other path exists on this board: ADC1's four inputs are the volume pot (PA0), battery (PA1), mic level (PA3) and
 the temperature sensor; DAC channel 1 (PA4) sets the PA power (APC); the DAC channel 2 pin (PA5) is the VHF receiver
@@ -2053,7 +2059,7 @@ for transmit.
 | FM TX from the chip's tone generator | **yes, AFSK-class.** 2-tone mode (0xA1 = 0x10, 0xA0 = 0x39), "long A", retriggered by 0x60 0x00 -> 0x80 while keyed: tone A comes from its 16-bit phase step at aux 0x11A (f / 32000 x 2^16, written through page 1 with an extended address). Rewritten every 100 ms from the host it switches cleanly between 1200 and 2200 Hz at about 2.2 kHz rms deviation: a phase-continuous AFSK generator inside the FM chain |
 | FM TX source switch | 0x06 bit 2 (external codec) moves the FM chain's input off the built-in codec: LINEIN2's tone stops the moment it is set. The external port (pins 16-20) isn't wired to the MCU, and the MCU's I2S tone doesn't reach the air in that mode (with 0x36 bit 7 and 0x22 bits 1-2 too). A wire from the MCU's PCM output (PC11) to ADCDAT (pin 19) would make it a full-quality path (candidate D) |
 | PC8 into MIC_P / MIC_N | **yes, no mod.** A 1 kHz square wave on PC8 (the beep PWM, TIM8 CH3, probe op 12) goes on air as a 1 kHz tone at 3.0 kHz rms deviation (SINAD 8.1 dB: a square wave's harmonics) once 0xE0 bits 1-2 (MIC_P, MIC_N) are on; nothing with only LINEIN1 or LINEIN2 on. The beep net reaches the differential mic input, so PWM at a high carrier with the duty set by each sample feeds the chip's own FM chain (pre-emphasis, limiter, CTCSS) through the codec ADC |
-| PWM audio on PC8 | **the best path so far.** A sine by PWM (probe op 14: TIM8 CH3, the duty rewritten each carrier period by DMA) into MIC_P / MIC_N: 1 kHz at 1 kHz rms deviation (4 % of the PWM range) 14.1 dB SINAD; at 2.6 kHz rms (10 %, mic first stage -12 dB) 15.6 dB; more drives the limiter. The carrier (17.6-140 kHz) makes no difference: the board and the codec filter it. The floor with MIC_P / MIC_N on and no audio is 115 Hz rms in the voice band (50 Hz with them off). Flat (0x34 bits 7-5 off) the response is 300 Hz 0 dB, 1 kHz 0 dB, 2 kHz -3.5 dB, 2.5 kHz -5.3 dB, 3 kHz -7 dB, 3.5 kHz -14 dB, nothing at 3.8 kHz: the codec's 8 kHz sampling. Fine for voice and 1200 / 4800 baud (equalized); not 9600. Host FM transmit (`fm_tx_inject`, `audio_uvf.c`) uses it at 72 kHz, nine carrier periods a sample, full scale ±50 steps (about 2.6 kHz rms before the limiter), `fm_tx_nominal_peak` 13800: a host 1 kHz tone at 13800 went out at 1.1-1.2 kHz rms (1.68 kHz peak), 13-14 dB SINAD (2026-10-13) |
+| PWM audio on PC8 | **the best path so far.** A sine by PWM (probe op 14: TIM8 CH3, the duty rewritten each carrier period by DMA) into MIC_P / MIC_N: 1 kHz at 1 kHz rms deviation (4 % of the PWM range) 14.1 dB SINAD; at 2.6 kHz rms (10 %, mic BL2 -12 dB) 15.6 dB; more drives the limiter. The carrier (17.6-140 kHz) makes no difference: the board and the codec filter it. The floor with MIC_P / MIC_N on and no audio is 115 Hz rms in the voice band (50 Hz with them off). Flat (0x34 bits 7-5 off) the response is 300 Hz 0 dB, 1 kHz 0 dB, 2 kHz -3.5 dB, 2.5 kHz -5.3 dB, 3 kHz -7 dB, 3.5 kHz -14 dB, nothing at 3.8 kHz: the codec's 8 kHz sampling. Fine for voice and 1200 / 4800 baud (equalized); not 9600. Host FM transmit (`fm_tx_inject`, `audio_uvf.c`) uses it at 72 kHz, nine carrier periods a sample, full scale ±50 steps (about 2.6 kHz rms before the limiter), `fm_tx_nominal_peak` 13800: a host 1 kHz tone at 13800 went out at 1.1-1.2 kHz rms (1.68 kHz peak), 13-14 dB SINAD (2026-10-13) |
 | 0x04 response | **flat to 6 kHz**: 16 steps give 689, 661, 650, 633 and 599 Hz rms deviation at 1, 3, 3.8, 4.8 and 6 kHz. It skips the codec, so it is the only no-mod transmit path wide enough for 9600 baud FSK (flat to 4.8 kHz; a 25 kHz channel, 0x34 bit 4). Its resolution (about 6 bits) and the CPU it takes (32,700 bus writes a second) remain; receiving 9600 needs the AT1846S audio output on an MCU ADC (a mod), the RX RAM tap being 8 kHz |
 | SINAD reference | not settled: the tone generator's "long A" plays in bursts of about 0.5 s, so its 10.6 dB SINAD (2.2 kHz rms) mixes tone and gaps. The bench's own ceiling still needs a steady clean source (a signal generator, or the bench's own modem board in FM) |
 | Pins 16-20 wiring | **not wired to the MCU.** External-codec mode (0x06 bit 2) stops the I2S lines the MCU sees (PA15 WS, PC10 CK, PC12 SD) and starts none; pins 16-20 as the chip's timed GPIO outputs (0xC7-0xD0), keyed, move no MCU pin (probe op 13 scans) |
@@ -2105,7 +2111,7 @@ The probe experiments, in the order they were run:
 With the AMBE codec merged as usual:
 
 ```
-make BOARD=dm1701 CONFIG_AUDIO_PROBE=y BUILD=build/dm1701-probe   # flash build/dm1701-probe/rfoundry_dm1701.bin
+make BOARD=dm1701 CONFIG_BENCH_DIAG=y BUILD=build/dm1701-probe   # flash build/dm1701-probe/rfoundry_dm1701.bin
 python3 -m pytest tests/hil/test_audio_probe.py -v -s -rs          # stream in FM, the receive variants (NOAA), RX RAM
 python3 -m pytest tests/hil/test_audio_probe.py -v -s -rs --allow-rf --allow-service-stop -k tx   # I2S and RAM TX variants
 ```

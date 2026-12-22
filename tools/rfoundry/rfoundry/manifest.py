@@ -14,7 +14,7 @@
                             {"addr": "0x080FFF80", "size": 128}],
                 "keep_supported": true},
       "features": "FM,SUBTONE,DMR,...",
-      "toolchain": "arm-none-eabi-gcc 13.3.rel1"
+      "toolchain": "arm-none-eabi-gcc 15.2.rel1"
     }
 
 A release image never includes the codec ("included": false); verify() refuses one whose ranges reach into a codec

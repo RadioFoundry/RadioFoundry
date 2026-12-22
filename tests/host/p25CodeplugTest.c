@@ -389,6 +389,8 @@ static void test_trunk_load(void)
 	channel_t no_contact = c, no_list = c;
 	no_contact.contact = 0;
 	no_list.listen_list = 0;
+	CHECK(p25_trunk_load(21, &no_contact, &cfg) && cfg.talk_group == 200);	// the list's first group
+	no_contact.listen_list = 0;
 	CHECK(p25_trunk_load(21, &no_contact, &cfg) && cfg.talk_group == P25_CP_TG_DEFAULT);
 	CHECK(p25_trunk_rx_groups(&no_list, groups, CODEPLUG_LIST_LEN) == 0);
 

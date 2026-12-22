@@ -56,7 +56,8 @@ neighbor on the same platform.
 | `aprs_tocall` | one character, `1`-`9` or `A`-`Z` | The sixth character of the radio's APRS tocall `APRDF?` ([aprs.md](../spec/aprs.md) 4.2). Unique, except that a `part_of` board has its radio's; `0` is the host tests'. Never change or reuse one: it is meant to name the radio's model in the device identifier list |
 | `part_of` | string, optional | The radio this board is part of: a second SoC of the radio (`[flash.stub] bridge`), or another build of the same radio (with `variant_of`). The generated tables and the site list only that radio. A second SoC is flashed through the radio's own stub, keeps no codeplug and draws no screen, so the flash map and frame buffer checks are the radio's |
 | `debuglink_aliases` | list, optional | Names older firmware reported on the debug link |
-| `looks` | list of tables, optional | Other bodies the board ships in that look too different to share its picture: `{ id, name, also }`. Each is its own radio card on the site, drawn in `site/static/img/radios/src/<id>-<look id>.svg` (the site build refuses a missing drawing), and links to the board's page. `name` and every entry of `also` (the radios in that body) must be in the board's `also`; the board's own card lists the rest |
+| `looks` | list of tables, optional | Other bodies the board ships in that look too different to share its picture: `{ id, name, also }`. Each is its own radio card on the site, drawn in `site/static/img/radios/src/<id>-<look id>.svg` (the site build refuses a missing drawing), and links to the board's page. `name` and every entry of `also` (the radios in that body) must be in the board's `also`; the board's own card lists the rest. `model` (optional): the model an installer stamps in the image for a radio in that body, 1-15 printable ASCII characters ([image-stamp.md](../spec/image-stamp.md)); the board's `model` is then the default look's. A board with no look `model` is installed unstamped |
+| `detects_model` | bool, optional | The radio finds its own model while the image stamp is blank (`board_t.model_found`): an installer that nothing settles a model for writes the stamp blank instead of the default look's model ([image-stamp.md](../spec/image-stamp.md)) |
 | `variant_of` | string, optional | The board whose radio this board's image is one hardware variant of (its `runs.board` names this board). Only that board is listed on the site, in the README and in the manual's index. The web flasher reads what differs per board from the card (`variant_boards` in `radios.json`: id, flash entry, switches) and switches to it once the variant is picked or detected, or once a running radio reports one of this board's debug link names (Update, Detect Radio). The pick stays with the card (Back to the radio list and the same card again) and goes when another card is picked. A pick or detection at an install's Connect step that changes the board returns to the build step, so the image is built again. Those names are never the card's `debuglink_aliases` |
 | `iddb_small` | string, optional | Why the DMR ID database's room (area 1 and area 2 up to the flash map's `openfw_end`, [iddb-compact.md](../spec/iddb-compact.md) 2) is under half the data memory and under 16 MB. `check` refuses such a board without a reason, and a reason on a board whose room is large enough. Checked before a release: a radio isn't held to a database far smaller than its memory |
 
@@ -81,7 +82,7 @@ One-line summaries for the site and the generated tables; the facts stay in the 
 | Key | Meaning |
 |---|---|
 | `cpu` | Optional: overrides the platform's CPU in the tables |
-| `bands`, `power`, `display` | Short text |
+| `bands`, `power`, `display` | Short text. The build reads two values: `display = "none"` (no display; text may follow) and `power = "receive only"` (no transmitter) rule out the parts of other features that need them ([build-config.md](../build-config.md#switches)) |
 | `gallery` | The display class (`160x128`); `check` requires the UI gallery to have it, and the frame buffer in `board.mk` (`GFX_FB_BYTES`, `GFX_MAX_ROWS`, `GFX_INDEXED`) to hold it |
 | `unconfirmed` | Optional: hardware switches (`hardware` in `tests/hil/features.toml`) the board neither builds nor lists in `BOARD_UNSUPPORTED` or `BOARD_NOT_WRITTEN` ([the rule](../build-config.md#unsupported-not-written-unconfirmed)), because no source says yet whether the radio has the part: switch to what is unknown. `check` fails on any other hardware switch that is off by default, and on an entry for a switch the board builds or lists. The feature matrix shows it as ? |
 | `clock` | `{ rtc, note }`: the real-time clock. `rtc` is `backed` (keeps time through power-off), `unbacked` (only while on), `none` or `unknown`; `note` gives the source. The feature matrix and the site show it |
@@ -201,6 +202,16 @@ original firmware's or the bootloader's DFU device before an install (`origbacku
 | `quick` | The SPI bytes of the quick read (the codeplug areas) |
 | `loader_interface` | The bootloader's DFU interface string (spaces not counted), which tells it from the original firmware |
 | `loader_spi` | The SPI bytes the bootloader reads |
+
+`[flash.anytone]` (`anytone-update`): `models`, the model names the radio's update mode answers, per `[hardware]`
+variants code (any code when the board has no variants); `sets` (optional), per model name, the other model names the
+`.spi` file of that radio's own firmware set carries. Restoring a set needs its `.spi` to name the model or one of these. `hello`
+(optional, `UPDATE` or `PROGRAM`, default `UPDATE`): the word that opens the update mode; an update mode opened by
+`PROGRAM` must answer the ACK alone (`QX` is the PC mode's answer). `channels` (optional, default true): false when the
+radio's codeplug tables are not the layout of [codeplug-stock-anytone.md](../spec/codeplug-stock-anytone.md), so the
+web flasher doesn't read the channels before an install. `stamp` (optional): per model name the update mode answers, the look
+`model` (or the board's `model`) that answer settles, for the image stamp ([image-stamp.md](../spec/image-stamp.md)). A
+name not in the map settles nothing: the installer stamps the look the user chose.
 
 `[flash.stub]` (a board on a platform with `board_stub`): `id` (the board id the stub echoes, unique per stub; 0xFE is reserved for the stub tools' test profiles) and
 `tested` (flashed through the stub on a radio), then the keys the platform's `board_stub` names. The `f4stub` tool serves
@@ -355,7 +366,7 @@ from outside the tree. It is a stable interface: a change that breaks a reader c
 | `format` | `rfoundry-build-matrix/1` |
 | `variants` | The release variants: `full`, then each `config/variants/<name>.mk` |
 | `platforms.<p>` | `isa`, `cpu`, `toolchain` (the id), `cc`, `version`, `image` (null: no container), `install`, `sha256` (null when none) |
-| `boards.<id>` | `name`, `platform`, `release`, `released` (true for `stable`), `first_stage`, `build_options`, `builds` |
+| `boards.<id>` | `name`, `platform`, `release`, `released` (true for `stable`), `bl2`, `build_options`, `builds` |
 | `boards.<id>.build_options` | A list of `{ name, default, values }` |
 | `boards.<id>.builds` | One entry per combination of option values, the all-default one first |
 

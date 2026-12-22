@@ -245,12 +245,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 
 	uint32_t tg;
 	bool unit;
-	if (ch->contact != 0u) {
-		talk_target(ch, &tg, &unit);
-	} else {
-		tg = P25_CP_TG_DEFAULT;
-		unit = false;
-	}
+	talk_target(ch, &tg, &unit);
 	out->talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
 	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
 	int n = codeplug_tag_params(number, ch, p, 1);

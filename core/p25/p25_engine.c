@@ -21,6 +21,10 @@ static void view_end(p25_engine_t *e) { e->seq++; }
 // The squelch on top of the NAC: every call, or only the ones to our talk group, to everyone or to us
 static bool wanted(const p25_engine_t *e, const p25_call_t *c)
 {
+#if CONFIG_P25_TRUNK
+	if (c->have_lc && c->lc.regroup_enc)
+		return false;
+#endif
 	if (!e->cfg.rx_tgid)
 		return true;
 	if (c->have_lc && c->lc.lcf == P25_LCF_UNIT)
@@ -28,6 +32,10 @@ static bool wanted(const p25_engine_t *e, const p25_call_t *c)
 	// Before the link control is in, the header's talk group decides; a late entry waits for its first LDU1
 	if (!c->have_lc && c->late)
 		return false;
+#if CONFIG_P25_TRUNK
+	if (e->cfg.trunk && e->cfg.rx_alias && c->lc.tgid == e->cfg.rx_alias)
+		return true;
+#endif
 	return c->lc.tgid == e->cfg.rx_tgid || c->lc.tgid == P25_TGID_EVERYONE;
 }
 
@@ -175,6 +183,7 @@ bool p25_engine_begin(p25_engine_t *e, const hal_air_t *air, const p25_engine_cf
 	p25_call_rx_init(&e->rx, cfg->rx_nac, &sink, e);
 #if CONFIG_P25_TRUNK
 	e->rx.rx.trunk = cfg->trunk;
+	e->rx.control_only = cfg->control_only;
 #endif
 	return air_session_open(&e->session, air, &p25_air_mode, &e->rx.rx, e->frame, NULL, P25_UNIT_SYMS_MAX, &ops, e);
 }
@@ -203,6 +212,7 @@ void p25_engine_set(p25_engine_t *e, const p25_engine_cfg_t *cfg)
 	e->rx.rx.nac = cfg->rx_nac;
 #if CONFIG_P25_TRUNK
 	e->rx.rx.trunk = cfg->trunk;
+	e->rx.control_only = cfg->control_only;
 #endif
 	e->recheck = true;
 }
