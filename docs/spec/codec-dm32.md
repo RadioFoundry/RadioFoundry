@@ -101,14 +101,16 @@ The encode flags word is a set of feature bits, one value on every call of a tra
 
 ## Vendor firmware versions
 
-Every DM-32UV build from 01.01.032 to 01.01.049, and the NRFB 050 build, carries the same codec: the same length
+Every DM-32UV build from 01.01.032 to 01.01.049, and the NRF 050 and NRFB 050 builds, carries the same codec: the same length
 (0x14600), the same run
 address (0x16CDC), the same entry points (the 049 column above) and byte-identical tables (`10684c33...`). Inside the
 codec ranges the code differs only in its table pointers. The rest of the differences fall in the other code that lies
 inside the window but isn't codec. Each version links the codec to its own flash addresses, so `tools/hrc7000_codec.py`
-keys each file by its SHA-256 and finds the codec in a program flash read by content, then by address. The NRFB build
-is known only from a program flash read, so its profile is keyed by the SHA-256 of the code window. A second radio's
-read (`hardware-dm32.md` 8.10) gave the same code window hash.
+keys each file by its SHA-256 and finds the codec in a program flash read by content, then by address. The NRF 050 and
+NRFB 050 builds are known only from program flash reads, so their profiles are keyed by the SHA-256 of the code window.
+A second radio's read of NRFB 050 (`hardware-dm32.md` 8.10) gave the same code window hash. The 01.01.041 file's version
+string is 01.01.041Beta; a program flash read of the released 01.01.041 holds the same code window 0x14 bytes lower
+(0x030C6644) and the same tables (0x03072458).
 
 | Build | Code, flash | Tables, flash | Tables, modem RAM | Same code as |
 |---|---|---|---|---|
@@ -116,6 +118,8 @@ read (`hardware-dm32.md` 8.10) gave the same code window hash.
 | 01.01.037 | 0x030C5F08 | 0x03071D68 | 0x18000EA8 | 039, 040 |
 | 01.01.039 | 0x030C6414 | 0x03072228 | 0x18000EA8 | 037, 040 |
 | 01.01.040 | 0x030C6424 | 0x03072238 | 0x18000EA8 | 037, 039 |
+| 01.01.041Beta (`DM32_041_20250311.bin`) | 0x030C6658 | 0x03072468 | 0x18000EA8 | 049 |
+| 01.01.041 (program flash read) | 0x030C6644 | 0x03072458 | 0x18000EA8 | 041Beta |
 | 01.01.046 | 0x030C65B0 | 0x03072378 | 0x18000EA8 | 01.02.046 |
 | 01.02.046 | 0x030C6590 | 0x03072358 | 0x18000EA8 | 01.01.046 |
 | 01.01.047 | 0x030C68B8 | 0x03072658 | 0x18000EA8 | 049 |
@@ -123,6 +127,7 @@ read (`hardware-dm32.md` 8.10) gave the same code window hash.
 | 01.L01.048 | 0x030C4444 | 0x03070468 | 0x18000EA8 | |
 | 01.01.049 | 0x030C687C | 0x03072628 | 0x18000EA8 | 047 |
 | 01.01.049 NRF and fanti builds | 0x030C7914, 0x030C7954 | 0x03072E80, 0x03072EC0 | 0x18000EB0 | each other |
+| NRF.01.050 (program flash read) | 0x030C7C50 | 0x030731E0 | 0x18000EB0 | NRF 049 |
 | NRFB.01.050 (program flash read) | 0x030C72D8 | 0x03072810 | 0x18000EC0 | |
 
 Rules for the addresses:
@@ -130,7 +135,7 @@ Rules for the addresses:
 | Value | Rule |
 |---|---|
 | Run address | The three self-referencing pool words (section "Self-containment and position dependence") give it. Every build has 0x16CDC |
-| Table RAM address | Every table literal in the codec ranges moves by the same constant against 049: none for 032 to 049, +8 for the NRF and fanti builds, +0x18 for NRFB 050 (69 literals in the reachable code). Everything else in the reachable codec code, the three self references included, is byte-identical to the NRF build's |
+| Table RAM address | Every table literal in the codec ranges moves by the same constant against 049: none for 032 to 049, +8 for the NRF (049 and 050) and fanti builds, +0x18 for NRFB 050 (69 literals in the reachable code). Everything else in the reachable codec code, the three self references included, is byte-identical to the NRF build's |
 | Table window | The 64-byte head CRC (`TABLES_HEAD_CRC`), then the SHA-256 |
 
 The NRFB tables end at 0x18003E38, 0x10 above the NRF and fanti ones (0x18003E28) and 0x18 above the 049 window, so the
@@ -193,13 +198,15 @@ How RadioFoundry runs it ([codec-placement.md](codec-placement.md), "HR_C7000 ra
 3. **Memory map** (`boards/dm32/memory.ld`): one RAM region for RadioFoundry from 0x10000 to the codec window. The modem RAM
    window 0x18000E48..0x18003E38 (the union of the builds' tables) is reserved. RadioFoundry's cold state
    (`.modem_bss`) starts at 0x18004F90, clear of the tables' end (hardware-dm32.md 17.1).
-4. **Versions**: every DM-32UV build with a codec map (eight maps in `tools/rfoundry/rfoundry/codec_maps/dm32/`) runs in the
+4. **Versions**: every DM-32UV build with a codec map (eleven maps in `tools/rfoundry/rfoundry/codec_maps/dm32/`) runs in the
    same window, since only the 3 words depend on the run address.
 5. **State**: one 0x1C00-byte block in main RAM holds the encoder's state (E) or the decoder's (D), never both. Voice
    is simplex, and each half of the init sequence above touches only its own block, so the first encode after a
    decode runs the encoder's steps (its parameters, encoder init, FEC init(E+0x16E0), encoder set) and the first decode after an encode runs
    the decoder's (decoder init, FEC init(D+0xFD0), the first decode, decoder set). P25 borrows the block while it
-   runs (`hal_vocoder_t.lend`).
+   runs (`hal_vocoder_t.lend`). The decoder keeps to the block's first 0x1400 bytes: a decode leaves the top 0x800
+   bytes as they were, so P25 keeps its trunking state there while Phase 2 voice plays through the decoder
+   (`HAL_VOCODER_DECODE_BYTES`).
 
 ## Open items
 

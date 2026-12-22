@@ -39,6 +39,7 @@ typedef struct {
 	uint32_t tx_underruns;
 	uint32_t tx_syms;
 	uint32_t tx_started_us;		// the provider's clock at the latest AIR_EV_TX_STARTED
+	uint32_t tx_failed;		// transmissions the provider's path ended early
 } air_session_stats_t;
 
 typedef struct {
@@ -49,6 +50,7 @@ typedef struct {
 	void *ctx;
 	volatile uint8_t tx;		// air_tx_state_t
 	volatile bool finish;		// air_session_tx_finish was called ...
+	volatile bool failed;		// the last transmission's AIR_EV_TX_DONE said the path failed
 	volatile bool finished;		// ... and the last chunk is in the provider's queue (it may have had to wait for room)
 	air_session_stats_t stats;
 } air_session_t;
@@ -72,6 +74,8 @@ bool air_session_tx_go(air_session_t *s);
 // Stop at once, whatever is queued (owner's task). AIR_TX_DONE follows
 void air_session_tx_abort(air_session_t *s);
 air_tx_state_t air_session_tx_state(const air_session_t *s);
+// At AIR_TX_DONE: the provider's path failed and ended the transmission early
+bool air_session_tx_failed(const air_session_t *s);
 // After AIR_TX_DONE and hal_radio_t.tx_off: back to AIR_TX_IDLE
 void air_session_tx_clear(air_session_t *s);
 

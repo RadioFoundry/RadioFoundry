@@ -198,6 +198,7 @@ static uint8_t tmsAckL4[DMR_TMS_ACK_UDP_MAX];		// a confirmed TMS ACK's datagram
 static struct
 {
 	bool active;
+	bool failed;
 	uint32_t dst;
 	bool group;
 	uint8_t fid;
@@ -249,6 +250,7 @@ static uint16_t arsAckRefreshMinutes = DMR_ARS_REFRESH_NOT_GIVEN;
 static bool arsQueryReceived = false;
 
 DMR_DATA_BUFFER static dmrDataMessage_t inbox[DMR_DATA_INBOX_SIZE];
+static uint16_t lastInboxId;
 static uint8_t inboxNewest = 0;
 static uint8_t inboxUsed = 0;
 
@@ -1457,6 +1459,7 @@ bool dmrDataServiceEmergencyAlarm(uint32_t dst, bool group, uint8_t fid, uint8_t
 	emg.tries = tries;
 	emg.waiting = false;
 	emg.due = now;
+	emg.failed = false;
 	emg.active = true;
 	if (!canTransmit())
 	{
@@ -1505,13 +1508,14 @@ static void emergencyTxDone(bool ok)
 		return;
 	}
 	emg.waiting = false;
+	emg.failed |= !ok;
 	if (emg.tries > 0)
 	{
 		emg.tries--;
 	}
 	if (emg.tries == 0)
 	{
-		emergencyFinish(ok);
+		emergencyFinish(!emg.failed);
 		return;
 	}
 	emg.due = now + DMR_DATA_EMERGENCY_GAP_MS;
@@ -2364,6 +2368,9 @@ static void inboxStore(uint32_t src, uint32_t dst, bool group, uint8_t seq, uint
 	lock();
 	uint8_t next = (inboxUsed == 0) ? 0 : ((inboxNewest + 1) % DMR_DATA_INBOX_SIZE);
 	dmrDataMessage_t *message = &inbox[next];
+	if (++lastInboxId > DMR_DATA_INBOX_ID_MAX)
+		lastInboxId = 1;
+	message->inboxId = lastInboxId;
 	message->src = src;
 	message->dst = dst;
 	message->group = group;
@@ -2986,11 +2993,11 @@ void sms_inbox_mark_read(int i)
 	unlock();
 }
 
-bool sms_inbox_delete(int i)
+// Called with the inbox locked.
+static bool inboxDelete(int i)
 {
 	bool ok = false;
 
-	lock();
 	if ((i >= 0) && (i < inboxUsed))
 	{
 		// Logical index k is inbox[(newest - k) mod N]: each older message moves one place towards the newest, the
@@ -3004,6 +3011,50 @@ bool sms_inbox_delete(int i)
 		dataSerial++;
 		ok = true;
 	}
+	return ok;
+}
+
+bool sms_inbox_delete(int i)
+{
+	lock();
+	bool ok = inboxDelete(i);
+	unlock();
+	return ok;
+}
+
+static int inboxIndexById(uint16_t id)
+{
+	for (int i = 0; i < inboxUsed; i++)
+	{
+		if (dmrDataServiceMessage(i)->inboxId == id)
+			return i;
+	}
+	return -1;
+}
+
+int sms_inbox_find(uint16_t id, dmrDataMessage_t *out, bool mark_read)
+{
+	lock();
+	int i = inboxIndexById(id);
+	if ((i >= 0) && (i < inboxUsed))
+	{
+		dmrDataMessage_t *m = (dmrDataMessage_t *)dmrDataServiceMessage(i);
+		if (mark_read && m->unread)
+		{
+			m->unread = false;
+			dataSerial++;
+		}
+		if (out != NULL)
+			*out = *m;
+	}
+	unlock();
+	return i;
+}
+
+bool sms_inbox_delete_id(uint16_t id)
+{
+	lock();
+	bool ok = inboxDelete(inboxIndexById(id));
 	unlock();
 	return ok;
 }

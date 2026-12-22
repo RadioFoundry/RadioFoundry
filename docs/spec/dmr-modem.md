@@ -35,7 +35,9 @@ one slot (360 ms); **inbound** = MS to BS (repeater input); **outbound** = BS to
 - Voice payload: 216 bits = three 72-bit AMBE+2 frames (20 ms each, with their FEC). The modem drivers exchange it as
   27 bytes.
 - Slot type: color code (4) + data type (4) + Golay(20,8) parity.
-- EMB: color code (4), PI (1), LCSS (2), QR(16,7) parity.
+- EMB: color code (4), PI (1), LCSS (2), QR(16,7) parity. This PI is the pre-emption and power control indicator
+  (clause 9.3.2): set with a single fragment, the embedded field carries a reverse channel (RC) in place of
+  embedded LC (6.4.2). It is not privacy.
 - Data info: 196 bits = BPTC(196,96) for 96-bit payloads (rate 1/2, headers, CSBK, LC), trellis rate 3/4 for 144-bit
   payloads, no FEC for 192-bit rate 1 payloads (rate 1 fails on any single bit error).
 
@@ -96,7 +98,7 @@ alias header, 5-7 talker alias blocks 1-3, 8 GPS info (TS 102 361-2 7.1.1.3-7.1.
 - **Repeater outbound**: continuous while active; after a call the repeater keeps the outbound up for the hang time
   (idle bursts / terminators with the call's LC), then drops it.
 
-### 1.7 Channel access (TS 102 361-1 clause 5.2)
+### 1.7 Channel access (TS 102 361-1 clauses 5.2.1.6 and 5.2.2.2.5)
 
 | Policy | Rule before transmitting |
 |---|---|
@@ -106,6 +108,13 @@ alias header, 5-7 talker alias blocks 1-3, 8 GPS info (TS 102 361-2 7.1.1.3-7.1.
 
 Through a repeater, "busy" is the AT bit for our channel (in the CACH before the other outbound slot, above), plus
 decoded activity on our slot. In direct mode, "busy" is decoded activity with our CC (or carrier, for polite to all).
+Before repeater voice key-up, polite-to-own-color-code access checks for an open voice call or data on the
+transmit color code and timeslot. Matching data bursts hold the slot busy for 180 ms after the last burst.
+Repeater idle bursts, other color codes, and other slots do not extend this data hold.
+For polite-to-own-color-code voice access in direct mode, recent data and CSBK bursts with the transmit color code
+count as busy even without a voice call (clauses 5.2.1.6 and 5.2.2.1). This evidence expires after 120 ms without
+matching data. A burst with a known slot counts only on the transmit slot. Digital monitor does not widen the data
+admit check to other color codes.
 A data or voice transmission that waits for the channel must time out (a few seconds, configurable) rather than wait
 forever.
 
@@ -167,8 +176,10 @@ This is a behavioral diagram, not a structure to copy. The states and what they 
   the first one carrying a call; after the capture timeout of silence on it, try the other slot.
 - **Slot lock** (DMO): lock to the slot of the first valid burst; receive one slot in two.
 - **Filters** applied to every burst: color code; timeslot (RMO, if the slot filter is on); destination
-  (talkgroup / receive group / private call to us / all call 0xFFFFFF passes everything); privacy indicator (bursts
-  with PI set are only played when privacy is configured for that call).
+  (talkgroup / receive group / private call to us / all call 0xFFFFFF passes everything); privacy (voice of a call
+  whose LC has the privacy service option or that had a PI header is only played when privacy is configured for it).
+  A voice burst's color code comes from its EMB, so burst A (no EMB) and a B-F whose EMB failed its QR check skip the
+  color code filter: the voice frames carry their own FEC and are played.
 - **Start of call**: a voice LC header with good CRC, or late entry (2.4). Do not announce the caller from the LC
   until it is known to be this call's (modems may hold the previous call's LC: see 2.4).
 - **During voice**: every burst A-F is handed to the vocoder in order; a missing burst is replaced by silence; the
@@ -229,15 +240,28 @@ transmitting in the slot after the next one, in phase with the bursts being rece
   slot lock, or compare with the LC that was present when the reception began and only accept a different one, or
   accept after more than one superframe. This is the driver's job, done once: it knows its chip's buffer, and a
   voice burst's embedded LC marked valid is this reception's (6.1 rule 4). The HR_C6000 driver captures the buffer when
-  a reception starts and accepts an unchanged LC after more than one superframe of voice; the HR_C7000 hands over
-  only LCs its late-LC interrupt reports with a good checksum. The stack must not add its own stale check on top
+  a reception starts and accepts an unchanged LC after more than one superframe of voice, once its receive tap showed
+  that LC (the chip leaves an LC whose checksum failed out of the buffer, modem-hrc6000.md 5.2); the HR_C7000 hands over
+  only the LCs its late-LC interrupt reports with a good checksum. The stack must not add its own stale check on top
   (for example against the previous call's LC): the same talker calling again then costs a superframe more for
   each layer (HIL 2026-10-10: a late entry joined at burst 9 of 36 played 7 bursts instead of 13).
+- **Weak signals**: the core's decoder (`dmr_emb_lc_decode`) corrects one error in each of the matrix's eight rows
+  (the column parity row is a Hamming(16,11,4) code word too) and rebuilds one row with two errors from the others. A
+  superframe it can't read is decoded again with each bit taken by majority from it and the two of the reception's last
+  four superframes nearest to it (`dmr_emb_rx_take`): a call repeats its LC. What decodes must be within 24 of the 128
+  bits of the superframe just heard, so a new talker never gets the last one's LC. The kept superframes are dropped at
+  a header, a terminator and a new reception. This serves the drivers that read the embedded fragments; a chip that
+  only reports whole LCs decodes them itself.
+- **Failed checksum**: a voice burst F whose embedded LC passed its FEC (Hamming rows and column parity) but failed its
+  5-bit checksum carries it with `lc_valid` false and `lc_bad` true. The stack takes it only under the channel's Accept
+  invalid CRC ([dmr-voice.md](dmr-voice.md) 1). A driver sets `lc_bad` only where it would have set `lc_valid` had
+  the checksum held, and never ends its LC look on one.
 - Skip the first two bursts A of a late entry before playing audio, unless the source is already known and isn't us.
 - A call that faded or lost its sync (no terminator) and comes back within 1.5 s (`DMR_CALL_RESUME_MS`) with the same
   LC, on the same slot, is one call with a hole in it: the sink sees it end and begin, `rx_calls` counts it once and
-  `rx_calls_resumed` counts the return. The return is a late entry, or headers only when the modem lost the channel
-  before the call had any voice (`DMR_EV_SYNC_LOST`: a receiver restart at the call's start). Headers after a call
+  `rx_calls_resumed` counts the return. The return is a late entry, voice whose LC can't be read yet
+  ([dmr-voice.md](dmr-voice.md) 4), or headers only when the modem lost the channel before the call had any voice
+  (`DMR_EV_SYNC_LOST`: a receiver restart at the call's start). Headers after a call
   that had voice are the same talker's next over: a new call. A burst with no slot number (ts 0, a receiver
   resynchronizing) matches either slot. The LC reaching the stack is still the driver's to prove: an LC in a sticky
   buffer doesn't show the same call is on air ([modem-hrc6000.md](modem-hrc6000.md) 5.6).
@@ -281,12 +305,37 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - Send a BS_Dwn_Act CSBK (CSBKO 0x38, LB=1, FID 0, BS address 0 = any, source = own ID). Octets: B8 00 00 00 00 00 00
   + source (3). HR_C7000 practice: in two consecutive slots with the PA keyed; HR_C6000 practice: one burst.
 - Then listen: the repeater is up when a burst of its outbound (BS sync, our color code) is heard after the CSBK went.
-- No answer within 600 ms: send again, up to the configured number of attempts; then report failure to the user.
+- After sending the CSBK, wait up to 360 ms for sync (`T_SyncWu`, TS 102 361-1 5.2.2.2.1, 5.2.2.2.4 and F.1).
+  If no repeater answers, send again up to the configured attempt limit, then report failure to the user.
+  If the repeater answers but is lost during talk permit, the next wake-up uses the remaining attempts. If none
+  remain, deny the call with `DMR_TX_ERR_NO_REPEATER` (ETSI TS 102 361-1 5.2.2.2.4).
 - The CSBK goes on our own timing (`DMR_TIMING_OWN`): no repeater is heard, so there is nothing to align to. On the
   timing the modem last had, from a repeater that had just dropped, the HR_C6000 sent nothing: its passive timing had
   no repeater left to follow. A CSBK whose transmission ends without going on air (`DMR_EV_TX_DONE` with no
   `DMR_EV_TX_SLOT_STARTED`, the modem no longer sending) is sent again at once, as the next attempt
   (`call.tx_wake_lost`).
+- A board whose transmit set-up leaves it deaf between bursts provides `hal_radio_t.dmr_wake_listen`: the stack has it
+  receive after each burst and go back to the transmit set-up before the next one.
+- A modem that must settle the outbound's slot numbering before an aligned start gives `slot_verified`. Through a
+  repeater the stack keys only once it returns true, with the receiver still on, and denies the call with
+  `DMR_TX_ERR_NO_REPEATER` if it hasn't after `DMR_CALL_SLOT_VERIFY_MS` (1 s). On a board with `dmr_wake_listen` the
+  wait receives too. Keyed deaf, the modem heard no outbound to settle the slots from, the repeater then counted as
+  dropped, and the key-up became a wake-up that cost the call about 0.7 s.
+  - Through a repeater the radio task calls `dmr_call_key_listening()` just before `tx()`. The board's `tx()` then
+    only arms, and the receiver stays on until the first burst (`dmr_wake_listen(false)`). A key-up keyed some other
+    way switches to receive at its first poll.
+  - The receiver, back from our own over, takes 200-380 ms to hear the outbound again. The repeater therefore counts
+    as up for `DMR_CALL_OWN_ECHO_MS` (700 ms) after our over ends, and for `DMR_CALL_WAKEUP_LISTEN_MS` (600 ms) into
+    the wait. Not heard by then, the repeater is woken.
+  - A modem that knows when a carrier returned gives `rx_acquiring`: true while a carrier that came back within the
+    last second has not given it the outbound's verified slots yet. A key-up then listens for up to
+    `DMR_CALL_WAKEUP_LISTEN_MS` before waking the repeater, even with the receiver on long before. A repeater that
+    rekeyed just before the key-up is usually still unverified then, and a wake-up to it cost the call about 0.9 s.
+  - The talk permit sounds only once the call is admitted, after the slot verify: a verify can still end in a deny
+    or a wake-up.
+
+  A data list waits the same way, shown as its transmission (`DMR_CALL_PHASE_TX_DATA`); a repeater that drops
+  meanwhile is woken again, as for voice.
 - While a key-up waits for its first slot (the wake-up queued, or the aligned voice start not yet on the air), the
   modem's slot numbers don't count as the repeater heard: the modem labels slots from the timing it last had, which
   kept a repeater that had dropped "up". A repeater that dropped as the hang ended then got no wake-up.
@@ -297,12 +346,17 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   `DMR_EV_TX_SLOT_STARTED` before taking a `DMR_EV_TX_DONE` as its own.
 - Where the modem reports the repeater's bursts (received, or heard between ours), only those say it is up; its slot
   numbers don't. They run on from the timing it last had, so a repeater that had dropped counted as up for a key-up
-  0.6 s later, and a second wake-up counted as answered by them.
-- Slot numbers never bring a repeater up on their own, on any channel: only its bursts (BS sync, our color code) do.
+  0.6 s later, and a second wake-up counted as answered by them. Not on a modem whose slot ticks are CACHs it heard
+  (`cach_ticks`, the SCT): a repeater's idle outbound gives it no bursts, so its ticks are what keeps the repeater up
+  while a key-up waits for `slot_verified`, and what answers a wake-up to a repeater already up.
+- On any other modem, slot numbers never bring a repeater up on their own: only its bursts (BS sync, our color code) do.
   The slot numbers only hold a repeater its bursts showed up through our own over, when nothing is heard between our
   bursts. The HR_C6000 labels slots from its CACH TC reads, which noise gives too: on a duplex channel with nothing
   on its output, a repeater no burst had shown counted as up 7 to 19 s after the channel was selected, and a key-up
-  skipped its wake-up (issue 721). A neighbor's repeater of another color code doesn't count either.
+  skipped its wake-up (issue 721).
+- Voice and data qualify the repeater only on BS sync with a known, matching color code (ETSI TS 102 361-1
+  5.2.2.2.1 and 5.2.2.2.3). Digital monitor can still receive a neighbor's other color code, but those bursts do not
+  skip or answer a wake-up or keep the repeater up during transmit. Voice burst A carries no color code on air.
 - Our own ID as the source while a key-up lasts is our echo: the repeater replays an over it heard while down once a
   wake-up starts it. It never makes the channel busy.
 - A start through a repeater that never gets a slot (no timing at all, so the modem's own wait never runs out) is cut
@@ -320,13 +374,14 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   `tx_listen_split`; `DMR_CALL_TX_LISTEN`, `dmr_call_set_tx_listen`), a voice over through a repeater listens there.
   A repeater burst is BS sync on our color code: a neighbor's on another one (heard where the modem doesn't filter
   the color code) is not ours. No repeater burst for `DMR_CALL_TX_DROP_MS` (240 ms) once our bursts are on the air
-  means it dropped
-  (`call.tx_rpt_drops`): the over ends with a terminator, not an abort (an abort mid-voice left the next CSBK
-  undecodable on the HR_C5000), the repeater is woken again (2.7, once per key-up) and the voice starts again. After
-  that wake-up only the repeater's own bursts count as its answer. Before our first burst the same holds: an aligned
-  start waits for the repeater's slot, and one that dropped as we keyed (its last bursts taken as up, or as the
-  answer to our wake-up) gives none. With no repeater burst for `DMR_CALL_TX_START_DROP_MS` (540 ms) since the start,
-  the start is aborted and the repeater woken, not left to the modem's own 1.5 s timeout, longer than a short key-up.
+  means it dropped (`call.tx_rpt_drops`). The over ends with a terminator, not an abort (an abort mid-voice left the
+  next CSBK undecodable on the HR_C5000). If the key-up has not already used its re-wake (2.7), the radio wakes the
+  repeater and restarts voice. Only the repeater's own bursts count as its answer. If the re-wake has already been
+  used, the radio reports `DMR_TX_ERR_NO_REPEATER` after the terminator without another wake-up.
+  Before our first burst, an aligned start waits for the repeater's slot. A repeater that dropped as we keyed
+  (its last bursts taken as up, or as the answer to our wake-up) gives none. If the re-wake is still available and
+  no repeater burst arrives for `DMR_CALL_TX_START_DROP_MS` (540 ms), the start is aborted and the repeater woken
+  without waiting for the modem's own 1.5 s timeout.
   Longer than under the over: after our wake-up the HR_C5000 at times hears nothing of a repeater that is up until
   the modem searches again (every 240 ms, [modem-hrc6000.md](modem-hrc6000.md) 5), so the modem gets two searches
   first. `call.rx_in_tx` and `call.rx_bs_in_tx` count what was heard while sending. A radio whose RF can't (the
@@ -337,12 +392,14 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - Reverse channel (ETSI TS 102 361-1 5.1.5, 6.4.2; TS 102 361-4 6.4.14, 6.4.15.2): a radio that listens between its
   bursts also hears an RC the BS sends on the other slot, either a dedicated RC burst or one in voice burst F (EMB
   LCSS 00, PI 1). The modem reports its 11 RC info bits (`DMR_EV_RC`, `DMR_RC_EMBEDDED` for burst F); the stack
-  checks the CRC-7 (`dmrFecRcInfoDecode`). A cease command (0100) or cease request (0101) heard twice within
-  `DMR_CALL_RC_CONFIRM_MS` (1 s) while our voice goes out ends the over after burst F with a terminator, like the TX
-  time-out: `tx_error` ceased, PTT released before the next over. Twice, because burst F's null fragment passes the
-  CRC one time in 128, and the BS repeats an RC every 360 ms. A request is always accepted. Power commands (0000-0011)
-  are only counted: the power stays as set. `call.rc_good`, `call.rc_bad`, `call.rc_ceased`, `call.rc_last` in the
-  diagnostics and the `dmr_call` view section. The HR_C6000 engine reads the RC info from 0x53 / 0x54 at a class 3 report, or a burst F report with
+  checks the CRC-7 (`dmrFecRcInfoDecode`). A cease command (0100) or cease request (0101) while our voice goes out ends
+  the over after burst F with a terminator, like the TX time-out: `tx_error` ceased, PTT released before the next
+  over. From a dedicated RC burst one is enough: the sender may send it only once (TS 102 361-2 6.3.5). One embedded in
+  burst F must be heard twice within `DMR_CALL_RC_CONFIRM_MS` (1 s), because burst F's null fragment passes the CRC
+  one time in 128 (the chip's PI is not reliable enough to tell them apart), and the BS repeats an RC every 360 ms. A
+  cease request is handled like a cease command, under the same rule. Power commands (0000-0011) are only counted:
+  the power stays as set. `call.rc_good`, `call.rc_bad`, `call.rc_ceased`, `call.rc_last` in the diagnostics and the
+  `dmr_call` view section. The HR_C6000 engine reads the RC info from 0x53 / 0x54 at a class 3 report, or a burst F report with
   LCSS 00 ([hrc6000-registers.md](hrc6000-registers.md) 2.2). A dedicated RC burst has no sync, and the chips report
   nothing for it. After each listen slot the engine reads the chip's receive tap instead (the HR_C5000 and HR_C6000:
   `hrc_chip_t` `tap_addr`, `tap_field`; the HR_C7000: [modem-hrc7000.md](modem-hrc7000.md) 5.4): the burst received,
@@ -360,7 +417,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   its talk permit tone. It keys after at least `permit_hold_ms` and once `permit_busy()` is false, at most
   `DMR_CALL_PERMIT_MAX_MS` (400 ms) after the hold began. The call view counts each hold in `permit_seq` and shows
   it as its own phase (`DMR_CALL_PHASE_TX_PERMIT`; the screen says ADMITTED). Releasing PTT in the hold ends the
-  call, as in TX access. A call heard in the hold sends it back to TX access, as if it had been there at PTT: it is
+  call, as in TX access. Activity that makes the channel busy during the hold sends it back to TX access: it is
   refused, or waits out `access_wait_ms` and holds again with a new permit. Through a repeater the key-up is
   impolite, so without this it would go over the call.
 - After our own transmission, the receiver keeps the slot lock and the call's destination for the capture timeout.
@@ -372,9 +429,12 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - **Basic privacy** (Motorola-style, Anytone 16-bit): the voice LC carries the privacy bit (service options bit 6)
   and a manufacturer FID; the AMBE bits of each burst are XORed with a key-derived pattern that depends on the burst
   position (A-F). The modem must give the stack the raw 27-byte AMBE before decoding and take raw AMBE for
-  transmission, with the burst position. The EMB PI bit is clear on the voice bursts of the AES-256 calls measured on
-  air: privacy is told by the service options and PI headers.
-- **Receivers without the key**: drop bursts with PI set (do not play them).
+  transmission, with the burst position. Privacy is told by the service options and PI headers only, never by the EMB
+  PI bit: that is the pre-emption and power control indicator (TS 102 361-1 9.3.2), which a repeater sets on burst F
+  when it carries a reverse channel (6.4.2), in clear calls too. It is clear on the voice bursts of the AES-256 calls
+  measured on air.
+- **Receivers without the key**: drop the voice of a call with the privacy service option or a PI header (do not play
+  it).
 - **Enhanced / AES schemes**: need a PI header (DT 0) before the voice and the algorithm / key ID in burst F's
   embedded field ([dmr-voice.md](dmr-voice.md) 5.1). The modem must let the stack send a PI header burst (a host CRC
   burst, mask 0x6969) and set burst F's field before key-up (`set_burst_f`; the HR_C7000 driver has it, the
@@ -440,7 +500,8 @@ interrupt.
 | Event | Contents | Timing |
 |---|---|---|
 | `slot_tick` | slot counter, TS if known (from CACH TC or sync family), what this slot is (ours TX / RX / none), CACH AT (busy) if heard | every 30 ms; delivered within 2 ms of the boundary; informative (the stack must not need to answer it in time) |
-| `burst_rx` | kind (voice A-F index / data type / LC-only), sync family (MS/BS/TS1/TS2), color code, CRC ok, PI, TS if known, in-step flag (report 2-10 ms after the boundary), RSSI if available, payload (LC 9+3 bytes, data 12/18/24 bytes, voice 27 bytes + the embedded LC if complete) | within 10 ms after the burst's slot ends |
+| `burst_rx` | the slot counter when the burst was heard (as `slot_tick`'s; the counter's parity is the slot, 0 if the driver keeps none), kind (voice A-F index / data type / LC-only), sync family (MS/BS/TS1/TS2), color code, CRC ok, PI, TS if known, in-step flag (report 2-10 ms after the boundary), RSSI if available, payload (LC 9+3 bytes, data 12/18/24 bytes, voice 27 bytes + the embedded LC if complete) | within 10 ms after the burst's slot ends |
+| `activity` (`DMR_EV_ACTIVITY`) | a non-idle burst of the channel's color code that the driver doesn't deliver as `burst_rx`, such as voice of a call it hasn't joined, or the chip's late entry report: its TS, 0 if not known yet. The stack counts it as a delivered burst for the channel's activity (dual watch, scan), never as a call. Optional: a driver that delivers every burst sends none | when heard, at most one per slot |
 | `call_acquired` | late entry announced by the modem (optional; the stack must also work without it) | |
 | `voice_lost` | voice sync lost on a slot (the next voice frame should be silence) | |
 | `tx_slot_started` / `tx_slot_ended` | per transmitted burst (RF keyed / unkeyed), for diagnostics and RF switching on boards where the driver doesn't own it | at the RF TX interrupt / PA off |
@@ -454,17 +515,24 @@ interrupt.
 | Command | Effect |
 |---|---|
 | `configure` | own DMR ID, channel's transmit color code and initial receive filter, sync families to detect, default access policy (impolite / polite to CC / polite to all), DMO / RMO framing |
-| `rx_start` / `rx_restart` | receive every slot, passive timing; restart = drop sync and search again. The radio core restarts at every new DMR frequency with the stack running (a scan or channel step): a chip may keep the last transmitter's slot timing otherwise ([gotchas](gotchas.md) 17.2) |
+| `rx_start` / `rx_restart` | receive every slot, passive timing; restart = drop sync and search again. The radio core restarts at every new DMR frequency with the stack running (a scan or channel step): a chip may keep the last transmitter's slot timing otherwise ([gotchas](gotchas/17-scan.md) 17.2) |
 | `rx_lock_slot(slot or none)` | receive only our slot / both |
+| `rx_call_ended` | optional: the stack ended its call for a receive change (any change the stack ends calls on: slot, color code, own ID, key; digital monitor off with a call on the other slot or in another color code) or a fade. A modem that hands over a call's LC once looks for the next call's LC afresh, so a call still on air is reported again with its LC; what the ended call left (its LC, its burst count) must not decide the next call's. Its own setup may show no change (a slot change with the lock open for digital monitor). A slot lock change alone (`rx_lock_slot`) keeps the call |
 | `tx_begin(timing)` | start a transmission: own timing (DMO), aligned to the received signal on the next slot carrying a given TS (RMO, SFR user), or as soon as possible; with the access policy for this transmission |
 | `tx_queue_burst` | one burst: type (voice header, voice A-F with 27-byte AMBE, terminator, PI header, CSBK, data header / block, idle, raw DT), payload, "host supplied CRC" flag, embedded LC for B-E (voice), sync family override (SFR outbound) |
 | `tx_end` | no more bursts: finish the queued ones (a voice call ends at the superframe boundary with its terminator, which the stack has queued), then `tx_done` |
 | `tx_abort` | stop at the next slot (emergency, timeout) |
+| `tx_release` | optional: the call is ending and runs to its superframe boundary. A modem that takes the voice from the microphone itself sends silence from here on |
 | `set_embedded_lc` | the LC (or talker alias / GPS embedded LC) the modem spreads over B-E from the next superframe |
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |
 | `is_transmitting` | slot-state based (6.1 point 5) |
 | `set_audio_path` | vocoder PCM in / out routing and gains (where the modem owns the codec) |
+| `voice_frames(mode)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. `HAL_VF_RELAY`: the hotspot, for its session. `HAL_VF_CODEC`: privacy and AES; the modem's decoder plays only the frames given to `play_frame`, and from `tx_begin` `rec_frame` gives the encoder's frames. `HAL_VF_OFF`: the modem's vocoder alone |
 | `power(on/off)` | chip power down / up with its init sequence |
+
+The optional split-duplex BS interface has the same ownership rule. `bs_pending` stays true while a non-idle burst
+accepted by `bs_queue` or `bs_queue_at` has not reached air. Before a graceful `bs_key(false)`, the caller waits for
+it to become false; forced stops may discard those bursts.
 
 ### 6.4 Timing requirements on a driver
 
@@ -479,9 +547,9 @@ interrupt.
   30 ms after our terminator ([dmr-data.md](dmr-data.md) 12.9). The glue keeps a back-to-receive flag: set when the
   last burst switch, or `tx_done` on a board that keeps the synthesizer on TX between bursts, put the receiver back;
   cleared by the next burst, a new channel and entering or leaving DMR. The core ends the transmission through
-  `hal_radio_t.dmr_tx_end` (`hrc_dmr_tx_end`, `stm32_hrc_dmr_tx_end`): while the flag is set, the board's `tx_end`
+  `hal_radio_t.dmr_tx_end` (`hrc_dmr_tx_end`, `hrc_glue_dmr_tx_end`): while the flag is set, the board's `tx_end`
   hook ends it and leaves the receiver as it is on the same channel; otherwise the core calls `tx_off()`. `rx()` is
-  always a full set-up ([gotchas.md](gotchas.md) 3.14).
+  always a full set-up ([gotchas](gotchas/03-tx-rx-pa.md) 3.14).
 - Recovery: a stalled modem (no tick for 200 ms) re-initialized by the driver, reported as `sync_lost`.
 
 ### 6.5 What the stack must not assume
@@ -501,6 +569,5 @@ interrupt.
 - The HR_C7000 facts come from the chip's manual and the port. What has been seen on air is in the "Checked on each radio" records of [feature-matrix.md](../feature-matrix.md#checked-on-each-radio).
 - RF TX interrupt lead on the HR_C6000 has not been measured.
 - Whether the C7000 has the double voice report and the stale LC behavior (assumed, as it derives from the C6000).
-- ETSI hang time and wake-up retry timings are configuration in practice; the 600 ms retry is a common vendor value.
 - AES-256 (PI header, burst F field) is sent through the HR_C7000 driver only; the HR_C6000 driver has no
   `set_burst_f` yet (#864).

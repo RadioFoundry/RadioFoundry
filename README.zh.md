@@ -44,12 +44,12 @@
 <!-- generated: tools/boards.py docs radios; edit boards/*/board.toml [status] and docs/spec/radios.md -->
 | 电台 | 构建 | 主机测试 | 实机 | 支持情况 |
 |---|:---:|:---:|:---:|---|
-| [Baofeng DM-32UV](docs/testing/dm32-bringup.md) | ● | ● | ● | FM 与 DMR 双向语音、CTCSS/DCS、APRS 双向、GPS 数据、热点以及双工分离的每一半都已在空中验证。待办：12.5 kHz 下的 FM 频偏和室外 GPS 定位。 |
+| [Baofeng DM-32UV](docs/testing/dm32-bringup.md) | ● | ● | ● | FM 与 DMR 双向语音、CTCSS/DCS、APRS 双向、GPS、热点以及双工分离的每一半都已在空中验证。待办：双工热点的双时隙同时工作。 |
 | [Baofeng DM-1701](docs/spec/hardware-dm1701.md), Retevis RT84 | ● | ● | ● | FM、DMR 语音与数据、文本消息、告警、紧急呼叫、扫描、热点、单频中继、双工分离的每一半以及 USB 网络服务都已在空中验证。待办：独立 SFR 和两台电台组成的双工分离对。 |
 | [Baofeng DM-1801 Pro](docs/testing/dm1801pro-bringup.md), DM-1801 | ● | ● | ● | 带 CTCSS/DCS 的 FM、使用电台自带声码器的 DMR 语音、DMR 数据与文本、热点、单频中继、PPP 网络服务以及双工分离的每一半都已在空中验证。待办：VHF 发射和 VOX。 |
 | [Radioddity DB25-D PRO](docs/spec/hardware-db25d.md), Kydera CDR-300UV（车载台） | ● | ● | ● | FM 与 DMR 双向语音、热点、DMR VFO、PPP 网络服务、有线写频和设置存储都已在实机上验证。较早的 FD6818 批次运行同一镜像，但未经实机验证。待办：Retevis RT73。 |
 | [TYT MD-380](docs/testing/md380-bringup.md), MD-390, Retevis RT3 | ● | ● | ● | 带 CTCSS 的 FM 双向，在直通、经中继或热点、任一时隙上的 DMR 语音与短信，以及配置数据和 ID 数据库写入，都已在 UHF 机型上验证。待办：DCS、亚音调制度，以及未经测试的 VHF 镜像。 |
-| [TYT MD-UV380](docs/testing/mduv380-bringup.md), MD-UV390, MD-UV380 Plus, MD-UV390 Plus, Retevis RT3S | ● | ● | ○ | 基于 UV380 家族代码，使用该机型的按键、屏幕、功率表和 GPS；尚未在实机上运行。待办：所有功能的空中验证。 |
+| [TYT MD-UV380](docs/testing/mduv380-bringup.md), MD-UV390, Retevis RT3S, MD-UV390 Plus 10 W | ● | ● | ○ | 基于 UV380 家族代码，使用该机型的按键、屏幕、功率表和 GPS；尚未在实机上运行。待办：所有功能的空中验证。 |
 | [TYT MD-9600](docs/spec/hardware-md9600.md), Retevis RT90（车载台） | ● | ● | ● | 一个镜像服务所有板本。在 V1–V3 机型上，双波段 FM 与 DMR、DMR 语音与数据、文本消息、漫游、扫描、双守候、APRS、热点、双工分离的每一半和 USB 网络服务都已在空中验证；两个波段的每个功率档都用功率计核对过。每次上电后需重新解锁发射。待办：V4 与 V4A/V5 板尚未实机运行，SFR 会丢失入站语音帧。 |
 | Radioddity GD-77, TYT MD-760, GD-77S, Baofeng DM-1801 v1 / DM-860, RD-5R | ◐ | ◐ | ◐ | 进行中（[#111](https://github.com/radiofoundry/radiofoundry/pull/111)）。一个新平台：不同的 MCU（NXP MK22FN512），同样的 HR_C6000 与 AT1846S，128x64 单色屏。今天新买的 DM-1801 不是 v1，外形相似的 DR-1801 也与之无关。 |
 | Radioddity GD-88 | ◐ | ◐ | ○ | 进行中（[#132](https://github.com/radiofoundry/radiofoundry/pull/132)）。HR_C7000 平台上的双接收机（芯片数量尚未确认）；应能大量复用 DM-32UV 的移植。 |
@@ -100,11 +100,11 @@
 
 | 领域 | 现已支持 | 计划中 |
 |---|---|---|
-| 空中接口 | ETSI DMR Tier II：直通、中继、MMDVM SFR（单频中继）、中继漫游 | 独立 SFR（一个信道上同时承担中继和用户角色）；ETSI Tier III 集群 |
+| 空中接口 | ETSI DMR Tier II：直通、中继、MMDVM SFR（单频中继）、中继漫游；ETSI DMR Tier III 集群（电台侧，[已记录的实机检查很少](docs/feature-matrix.md#checked-on-each-radio)） | 独立 SFR（一个信道上同时承担中继和用户角色） |
 | 文本消息 | ETSI IP 文本（默认，个呼文本已验证）；Motorola TMS；7 位、ISO 8859、UTF-8、UTF-16 编码的 ETSI 短数据；ETSI UDT 文本 | Hytera 文本格式 |
 | 位置 | Motorola LRRP 位置应答与 ARS 注册；语音呼叫中的 ETSI GPS Info（显示呼叫者的位置、距离和方位，我方位置取自 APRS）；FM 上的 APRS 位置、状态与消息（Bell 202 AFSK），以及经 DMR 发往 APRS 网关 ID 的位置；USB 上的 KISS TNC | 电台 GPS 接收机的 NMEA、ETSI UDT 位置报告；在可采样接收音频的电台上的 APRS 接收与 iGate |
 | 信令 | 呼叫提示、电台检查和紧急呼叫，各自支持 Motorola 与 ETSI 两种形式；全部四种 ETSI 格式的呼号别名 | FM 上的 DTMF 与五音信令 |
-| 加密 | Motorola Basic Privacy、Anytone 16 位 Basic Privacy | 按 DMR Association 互操作规范实现 ARC4 与 AES-256 |
+| 加密 | Motorola Basic Privacy、Anytone 16 位 Basic Privacy；按 DMR Association 互操作规范实现的 AES-256 语音（[尚无实机检查记录](docs/feature-matrix.md#checked-on-each-radio)；多数电台发出的加密语音只有 RadioFoundry 电台能解码） | 按 DMR Association 互操作规范实现 ARC4；让所有电台都能向其他品牌发送 AES-256 语音 |
 | 写频 | 网站上的电台频率编辑器：所有 RadioFoundry 电台经 USB 或写频线连接，支持 CSV 与 qdmr YAML 导入导出、来自 RadioID.net 的 DMR ID 数据库和联系人；qdmr 使用其开放固件配置数据协议 | 一个公开、自有的原生配置数据格式及其 qdmr 驱动 |
 | 热点与网络 | MMDVM 调制解调器协议（MMDVMHost、Pi-Star、WPSD 及其背后的网络）；电台作为 USB 网卡实现 IP over DMR（已验证数据、SAP 3 压缩 UDP 头、供调度软件使用的控制站模式）；USB 链路上的 HTTP 状态页、Hamlib rigctld、KISS over TCP、APRS-IS、mDNS、TFTP 和 SNMPv2c；两台电台组成一个全双工中继（实验性，有构建开关；每一半都已通过空中验证，一对已在实验台验证） | 双工分离的主机侧（`tools/split_duplex_host.py` 是测试用主机） |
 | 音频接入电脑 | | UDP 上的 USRP（AllStarLink、DVSwitch）、带串口 PTT 的 USB 声卡（[usb-audio](docs/spec/usb-audio.md)） |
@@ -216,6 +216,6 @@ RadioFoundry 建立在社区多年来开放这些电台的努力之上。那些�
 | `tools/` | 刷写（`rfoundry`）、发行打包、声码器合并、写频客户端、调试链路客户端（`rfoundry_debug.py`）、CI、SDR 实验台工具 |
 | `tests/host/` | 单元与软件在环测试、界面模拟器（`tests/host/sim`） |
 | `tests/hil/` | 硬件在环测试：用 pytest 连接电台与 SDR 实验台 |
-| `docs/spec/` | 行为、硬件事实与协议；`gotchas.md` 按子系统列出过往的坑 |
+| `docs/spec/` | 行为、硬件事实与协议；`gotchas.md` 是过往的坑的索引，每个子系统一页，位于 `gotchas/` |
 | `docs/ux/` | 界面原则、流程、截图库 |
 | `docs/user/`、`docs/dev/`、`docs/testing/` | 用户手册（发行标签上构建为 PDF）、开发者文档、测试流程 |

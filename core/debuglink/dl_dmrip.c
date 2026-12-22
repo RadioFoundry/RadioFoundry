@@ -204,6 +204,7 @@ static bool radio_op_direct(const uint8_t *p, uint16_t len)
 	case DL_OP_DMR_CONTACT:
 	case DL_OP_DMR_CALL_BACK:
 	case DL_OP_DMR_TARGET_CLEAR:
+	case DL_OP_DMR_FOCUS:		// the one-shot target, which ends with the reply window
 	case DL_OP_BEEP:		// a sound that ends by itself
 	case DL_OP_VIBRATE:
 	case DL_OP_VOLUME:		// the speaker's level, for tuning it against a microphone
@@ -219,11 +220,11 @@ static bool radio_op_direct(const uint8_t *p, uint16_t len)
 }
 
 // A chip register request the air may send: never the SoC's (its windows hold the flash controller and the reset
-// register), and on the RF chips a write only as a detour item, whose return sets the mode's registers again. A wrong
+// register) nor peek and poke (any address, the pins), and on the RF chips a write only as a detour item, whose return sets the mode's registers again. A wrong
 // write outside a detour could leave the radio deaf to the link until someone restarts it by hand
 static bool chip_reg_air(const uint8_t *p, uint16_t len, bool detour)
 {
-	return len >= 1 && p[0] != DL_CHIP_SOC && (len == 3 || (detour && len == 7));
+	return len >= 1 && p[0] != DL_CHIP_SOC && p[0] != DL_CHIP_MEM && (len == 3 || (detour && len == 7));
 }
 
 // AUDIO_PROBE: its status and the audio path's level registers (a write as a detour item, as chip_reg_air). Not the
@@ -294,6 +295,8 @@ static bool radio_op_allowed(const uint8_t *p, uint8_t len)
 	case DL_OP_P25:			// RAM settings, kept and put back
 	case DL_OP_NXDN:
 		return true;
+	case DL_OP_YSF:			// RAM settings too; the soft modem's bench options are not kept, so not those
+		return len < 4 || p[3] == 0xFFu;
 	case DL_OP_BEEP:		// a sound, which ends by itself: nothing to undo (the speaker tests on air)
 		return true;
 	case DL_OP_SETTING: {		// radio_settings_t's fields only (TX inhibit among them): the settings come back
@@ -351,6 +354,7 @@ static void set_phase(dl_detour_t *d, uint8_t phase, uint32_t now_ms)
 {
 	d->phase = phase;
 	d->phase_ms = now_ms;
+	d->clear_seen = false;
 }
 
 static void begin_return(dl_detour_t *d, const dl_detour_ops_t *o, bool asked, uint32_t now_ms)
@@ -412,6 +416,7 @@ size_t dl_detour_request(dl_detour_t *d, const dl_detour_ops_t *o, const uint8_t
 			set_phase(d, DL_DETOUR_ARMING, now_ms);
 		}
 		d->clear_wait = clear_wait;
+		d->clear_seen = false;	// this reply, not the last one
 		if (clear_wait && d->phase == DL_DETOUR_RUNNING) {
 			set_phase(d, DL_DETOUR_CLEAR, now_ms);	// the new items wait for this reply too
 		}
@@ -515,8 +520,10 @@ void dl_detour_poll(dl_detour_t *d, const dl_detour_ops_t *o, uint32_t now_ms)
 			set_phase(d, DL_DETOUR_IDLE, now_ms);
 		}
 		break;
-	case DL_DETOUR_CLEAR:
-		if ((now_ms - d->phase_ms) >= DL_DETOUR_CLEAR_MS || o->clear == NULL || o->clear()) {
+	case DL_DETOUR_CLEAR: {
+		bool clear = o->clear == NULL || o->clear();
+		d->clear_seen |= !clear;
+		if ((now_ms - d->phase_ms) >= DL_DETOUR_CLEAR_MS || o->clear == NULL || (clear && d->clear_seen)) {
 			d->wait_until = now_ms;
 			set_phase(d, DL_DETOUR_RUNNING, now_ms);
 		}
@@ -524,6 +531,7 @@ void dl_detour_poll(dl_detour_t *d, const dl_detour_ops_t *o, uint32_t now_ms)
 			begin_return(d, o, false, now_ms);
 		}
 		break;
+	}
 	case DL_DETOUR_RUNNING:
 		if (!o->armed()) {
 			d->n = d->at = 0;	// the core went back by itself (its backstop): nothing to do

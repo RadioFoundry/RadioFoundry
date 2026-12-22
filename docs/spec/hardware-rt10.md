@@ -32,14 +32,17 @@ programming cable; measured), then reads the flag at flash 0 and jumps to the ad
 | 0x0E8000-0x0FFFFF | the codec slot |
 | 0x100000-0x1FFFFF | unused |
 
-- RadioFoundry's flag names 0x0300C000. `stub/stubtool.py --write-app` writes the flag sector after the application when
-  the board profile has `rom_entry` (board.toml `[flash.stub]`), so the radio keeps starting whatever was there until
-  the new image is complete.
+- RadioFoundry's flag names 0x0300C000. When the board profile has `rom_entry` (board.toml `[flash.stub]`),
+  `stub/stubtool.py --write-app` erases the application's start sector first, writes and verifies the rest of the
+  application, then the flag sector, and the start sector last, its first page after the rest of that sector. The
+  radio reads committed only when the application's first page is not blank and sector 0 holds a flag naming an entry, so no restart leaves the loader over a half-written image. A flag naming
+  the original firmware's entry counts too (a radio never installed, or restored); the install verifies the flag
+  sector after writing. A rerun keeps the flag sector the first run planned.
 - The original image starts at 0x1000 and runs to about 0x78000, so installing RadioFoundry overwrites it. Only a full
   2 MB backup (`stubtool --progmem FILE` with the board profile, or the web flasher's backup) puts it back: the web
-  flasher's restore of that backup writes the application area, then the backup's flag sector
+  flasher's restore of that backup writes the application area, with the backup's flag sector before the start sector
   ([web-flasher.md](../dev/web-flasher.md#a-board-the-boot-rom-starts-directly)).
-- The web flasher installs as stubtool does: the flag sector last, after the application is verified.
+- The web flasher installs as stubtool does: the flag sector just before the start sector, which goes last.
 - The boot ROM's window is the recovery path: with the radio off, `stubtool PORT --write-app IMAGE`, then switch it on.
 - When no answer to its greeting reaches it, the ROM sends the address it starts, little endian, and starts it:
   `00 c0 00 03` with RadioFoundry's flag, seen 79 ms after the greeting (one power-on, through a PL2303 cable).
@@ -83,11 +86,11 @@ The transmitter is off with PTB0 and PTB3 low, PTB4 high and DAC B at 0 (`board_
 ### 3.1 The cable line
 
 PTT (PTB11) and UART0's RX pad are one line on the K-type jack (two prongs); the PTT gate is in
-[gotchas.md](gotchas.md) 16.2. UART0's TX is a separate line: the radio doesn't receive its own characters.
+[gotchas](gotchas/16-input.md) 16.2. UART0's TX is a separate line: the radio doesn't receive its own characters.
 
 The line can't take both directions at once (measured, with a K-type FTDI cable). When the radio starts sending
 while the host is still sending, the line is clamped low within milliseconds and stays low until the power is
-switched off ([gotchas.md](gotchas.md) 16.5):
+switched off ([gotchas](gotchas/16-input.md) 16.5):
 
 | Check, the line latched | Result |
 | --- | --- |
@@ -102,7 +105,7 @@ switched off ([gotchas.md](gotchas.md) 16.5):
 RadioFoundry: a host port write waits for 2 ms with no received character first (`HRC_HOST_TX_IDLE_MS` in
 `boards/rt10/board.mk`), and PPP is off (`boards/rt10/config.mk`). The MMDVM hotspot and KISS hosts also send at
 any time; unchecked. A latched line doesn't count as PTT, and the LEDs flash red and green fast to ask for a power cycle
-([gotchas.md](gotchas.md) 16.5). Checked, with TX inhibited, on a radio latched with debug link requests sent without waiting for the answers: the link died within a second, the LEDs alternated red and green, the PTT key did nothing, and a power cycle restored the link.
+([gotchas](gotchas/16-input.md) 16.5). Checked, with TX inhibited, on a radio latched with debug link requests sent without waiting for the answers: the link died within a second, the LEDs alternated red and green, the PTT key did nothing, and a power cycle restored the link.
 
 Cables by USB-serial chip, one cable each:
 
@@ -114,7 +117,7 @@ Cables by USB-serial chip, one cable each:
 
 The RT10 needs an FTDI cable until another chip is shown to work.
 
-A cable whose adapter stopped sending ([gotchas.md](gotchas.md) 16.6), measured with one K-type PL2303 cable on macOS:
+A cable whose adapter stopped sending ([gotchas](gotchas/16-input.md) 16.6), measured with one K-type PL2303 cable on macOS:
 
 | Check | Result |
 | --- | --- |
@@ -350,6 +353,7 @@ No codec bytes are in the repository or in a release.
 | P25, P25 trunked, NXDN | measured on air (7.3): P25 both ways and trunked transmit; NXDN both ways at 4800 bit/s. NXDN at 9600 bit/s and P25 trunked receive untested |
 | APRS | written (7.2): the radio keys up and sends its frames; deviation, twist and decoding on air not yet measured |
 | Hotspot | written, off: the MMDVM host sends at any time, as pppd does, so it may latch the cable line (3.1). It builds with `CONFIG_HOTSPOT=y`, for that check |
-| Hotspot split, USRP | not written: no continuous base-station outbound; USRP's 8 kHz audio both ways needs more than 115200 baud |
+| Hotspot split | not written: no continuous base-station outbound |
+| USRP | written, off by default for RAM, and needs PPP (3.1): the audio goes as IMA ADPCM on the PPP link ([usrp-adpcm.md](usrp-adpcm.md)), 16-bit PCM needs more than 115200 baud |
 | Screen-only features | left out: no display (`boards/rt10/config.mk`) |
 | Microphone through the programming cable's line | measured: barely couples. FM key-ups on the SDR bench with 0x55 bursts at 6000 and 2400 baud on the line: the audio rose from about 5 Hz rms deviation to 6-8 Hz rms during the bursts, no tone. `tests/hil/test_mic_uart_inject.py` leaves the RT10 out |
