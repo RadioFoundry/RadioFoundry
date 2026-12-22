@@ -95,13 +95,11 @@ void hal_delay_ms(uint32_t ms)
 {
 	if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING && !hrc_in_isr()) {
 		vTaskDelay(pdMS_TO_TICKS(ms));
-#if CONFIG_WATCHDOG
 	} else if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) {
 		for (uint32_t i = 0; i < ms; i++) {	// start-up: no idle task yet, so the waits feed the watchdog
 			hal_delay_us(1000u);
 			hal_watchdog_feed();
 		}
-#endif
 	} else {
 		hal_delay_us(ms * 1000u);
 	}

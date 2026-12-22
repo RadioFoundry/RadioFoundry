@@ -15,7 +15,7 @@
 #include "gd32f30x.h"
 #include "gd32stub.h"
 #include "stubeng.h"
-#include "gd32stub_flash.h"
+#include "fmc.h"
 #include "gd32stub_usb.h"
 
 #define IDLE_MS			200u	// a request that stops arriving for this long is dropped (as the debug link's)
@@ -99,7 +99,7 @@ __attribute__((section(".stub_header"), used)) const gd32stub_header_t gd32stub_
 	.flags = GD32STUB_FLAG_FEEDS_FWDGT,
 };
 
-// The free watchdog: RadioFoundry started it (CONFIG_WATCHDOG) and nothing but a reset stops it, so the stub feeds it
+// The free watchdog: RadioFoundry started it and nothing but a reset stops it, so the stub feeds it
 // everywhere it can spend time. A write to its control register while it isn't running does nothing
 void stub_feed(void)
 {
@@ -151,19 +151,19 @@ static void port_read(void *ctx, uint32_t addr, void *dst, uint32_t n)
 static bool port_erase(void *ctx, unsigned sector)
 {
 	(void)ctx;
-	return gd32flash_erase(stubeng_sector_addr(&port.flash, sector));
+	return fmc_erase(stubeng_sector_addr(&port.flash, sector));
 }
 
 static bool port_program(void *ctx, uint32_t addr, const uint32_t *words, uint32_t n)
 {
 	(void)ctx;
-	return gd32flash_program(addr, words, n);
+	return fmc_program(addr, words, n);
 }
 
 static bool port_xread(void *ctx, uint32_t addr, void *dst, uint32_t n)
 {
 	(void)ctx;
-	return gd32nand_read(addr, dst, n);
+	return stubnand_read(addr, dst, n);
 }
 
 // CONFIG: the board record gives the bootloader's end and, in layout 2, an SPI NAND: the external memory, read only.
@@ -176,8 +176,8 @@ static bool port_configure(void *ctx, const uint8_t *rec, uint32_t n, stubeng_co
 		return false;
 	}
 	out->app_base = b.app_base;
-	if (b.nand && gd32nand_init(&b)) {
-		out->xsize = (uint32_t)b.nand_mb << 20;
+	if (b.nand && gd32nand_init(&b, out->xid)) {
+		out->xsize = (uint32_t)b.nand_cfg.mb << 20;
 		port.xread = port_xread;
 	}
 	return true;
@@ -200,17 +200,6 @@ static char serial[25];
 
 // RadioFoundry's USB serial number (platform/gd32f30x/usb.c): the 96-bit UID as hex, lowest byte first. The same string
 // keeps the host's port name when the stub has to enumerate again
-static void make_serial(void)
-{
-	static const char hex[] = "0123456789ABCDEF";
-	const uint8_t *uid = (const uint8_t *)GD32_UID_BASE;
-	for (unsigned i = 0; i < 12u; i++) {
-		serial[2u * i] = hex[uid[i] >> 4];
-		serial[2u * i + 1u] = hex[uid[i] & 0x0Fu];
-	}
-	serial[24] = '\0';
-}
-
 // The soft mark goes above the stub's own RAM (the kept words lie at the top of SRAM on every board), never into it
 static bool soft_mark_ok(uint32_t a)
 {
@@ -230,8 +219,8 @@ void stub_main(uint32_t flags, uint32_t hclk, uint32_t soft_mark)
 	cycles_per_ms = (hclk != 0 ? hclk : CLOCK_DEFAULT_HZ) / 1000u;
 
 	uint16_t flash_kb = GD32_FLASH_SIZE_KB;
-	gd32flash_init(flash_kb);
-	make_serial();
+	fmc_init(flash_kb);
+	gd32_uid_hex(serial);
 	port.name = GD32STUB_NAME;
 	port.version = GD32STUB_VERSION;
 	port.magic = GD32STUB_MAGIC;
