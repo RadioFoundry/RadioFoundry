@@ -1299,7 +1299,13 @@ static void test_channel_step(void)
 	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0);
 	req(RREQ_CH_STEP, -1);			// wraps backwards
 	CHECK(sm.view.channel_number == 5);
-	req(RREQ_CH_STEP, -2);
+	int rx_calls = hw.rx_calls;
+	req(RREQ_CH_STEP, -2);			// one tune for a turn of several steps
+	CHECK(sm.view.channel_number == 2 && hw.rx_calls == rx_calls + 1);
+	rx_calls = hw.rx_calls;
+	req(RREQ_CH_STEP, 3);			// skips the empty slot 3 inside the turn
+	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0 && hw.rx_calls == rx_calls + 1);
+	req(RREQ_CH_STEP, -3);
 	CHECK(sm.view.channel_number == 2);
 	req(RREQ_ZONE_POS, 3);
 	CHECK(sm.view.channel_number == 4);

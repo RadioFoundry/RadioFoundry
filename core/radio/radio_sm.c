@@ -1627,22 +1627,33 @@ static bool channel_locked(const channel_t *ch)
 #endif
 }
 
-static void channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
+static void channel_step(radio_sm_t *sm, int dir, int steps, uint32_t now_ms)
 {
-	uint16_t pos;
+	uint16_t at = sm->view.zone_pos, pos;
 	channel_t ch;
-	int start = sm->view.zone_pos + dir;
-	for (int i = 0;; i++) {
-		if (i >= sm->zone.count || !find_channel(&sm->zone, start, dir, &pos, &ch)) {
-			return;		// nothing else in the zone the radio can use
+	int done = 0;
+	while (done < steps) {
+		int start = at + dir;
+		bool found = false;
+		for (int i = 0; i < sm->zone.count && find_channel(&sm->zone, start, dir, &pos, &ch); i++) {
+			if (!channel_locked(&ch)) {
+				found = true;
+				break;
+			}
+			start = pos + dir;
 		}
-		if (!channel_locked(&ch)) {
-			break;
+		if (!found) {
+			break;		// nothing else in the zone the radio can use
 		}
-		start = pos + dir;
+		at = pos;
+		done++;
 	}
-	set_channel(sm, pos, &ch);
-	tune(sm, now_ms);
+	// One tune at the end: a turn of several steps over trunked channels loaded each system on the way. A step that
+	// found nothing left ch on another channel: the last one found is read again
+	if (done != 0 && (done == steps || channel_read(sm->zone.channels[at], &ch))) {
+		set_channel(sm, at, &ch);
+		tune(sm, now_ms);
+	}
 }
 
 // Something on the channel by the noise reading, at the squelch level (the default level when the squelch is open)
@@ -9515,12 +9526,12 @@ static void ch_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 	if (busy || steps == 0) {
 		return;
 	}
+	if (!sm->view.vfo) {
+		channel_step(sm, dir, steps, now_ms);
+		return;
+	}
 	for (int i = 0; i < steps; i++) {
-		if (sm->view.vfo) {
-			vfo_step(sm, dir, now_ms);
-		} else {
-			channel_step(sm, dir, now_ms);
-		}
+		vfo_step(sm, dir, now_ms);
 	}
 }
 

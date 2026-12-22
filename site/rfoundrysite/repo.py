@@ -180,7 +180,7 @@ def feature_matrix():
 
 def variants():
 	"""The full build first, then each config/variants/<id>.mk: title, summary, the switches it turns off and why."""
-	out = [{"id": "full", "title": "Full", "summary": "Every feature the radio supports.",
+	out = [{"id": "full", "title": "Full", "summary": "The standard set of features for this radio.",
 		"off": []}]
 	for p in sorted(glob.glob(path("config", "variants", "*.mk"))):
 		v = {"id": os.path.basename(p)[:-3], "title": "", "summary": "", "off": []}
@@ -491,9 +491,12 @@ def reported_features():
 	installer matches that list against the releases to tell which build an older radio runs."""
 	with open(path("core", "hostlink", "build_info.c"), encoding="utf-8") as f:
 		src = f.read()
-	block = re.search(r'const char build_features\[\] =(.*?);', src, re.S)
+	# every string of names in the file: the modes (P25, NXDN, YSF) are outside features[], several in one string
+	names = {n for s in re.findall(r'"((?:[A-Z0-9_]+,)*[A-Z0-9_]+,?)"', src) for n in s.split(",") if n}
+	if not re.search(r'\bchar features\[\] =', src):
+		raise SourceError("core/hostlink/build_info.c: no features[] list")
 	# switches only: a derived name in the list (DMR_DATA_CORE) is in no release's features, so it would match none
-	return sorted(set(re.findall(r'"([A-Z0-9_]+),?"', block.group(1))) & set(feature_names())) if block else []
+	return sorted(names & set(feature_names()))
 
 
 def can_flash(fl, flash):

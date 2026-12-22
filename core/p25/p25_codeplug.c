@@ -213,51 +213,99 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN])
 	out[17] = i->type == P25_IDEN_TDMA ? i->slots : 0u;
 }
 
+static void apply_site(p25_trunk_cfg_t *out, uint8_t group, uint16_t nac)
+{
+	for (uint8_t i = 0; i < out->ctl_count; i++)
+		if (out->ctl_site[i] == group)
+			out->ctl[i].site_nac = nac;
+}
+
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 {
-	uint8_t b[24 + CODEPLUG_SYS_HDR];
+	uint8_t b[P25_CP_TSYS_LEN + CODEPLUG_SYS_HDR];
 	codeplug_system_t sy;
 	codeplug_tag_t t;
 	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || !codeplug_tag_read(number, &t) || t.kind != ch->kind) {
 		return false;
 	}
-	int len = codeplug_system(ch->system, &sy, b, 24);
+	int len = codeplug_system(ch->system, &sy, b, P25_CP_TSYS_LEN);
 	if (len < 0 || sy.type != CODEPLUG_SYSTYPE_P25_TRUNK) {
 		return false;
 	}
 	memset(out, 0, sizeof *out);
-	uint16_t legacy_nac = p25_tsys_decode(b, len < 24 ? len : 24, &out->sys);
+	uint16_t legacy_nac = p25_tsys_decode(b, len < (int)P25_CP_TSYS_LEN ? len : (int)P25_CP_TSYS_LEN, &out->sys);
 	out->listen_only = (sy.flags & CODEPLUG_SYS_TX) == 0;
 	out->unit_id = unit_id(ch, sy.own_id);
 
+	// Scanning the area for each entry could trip the watchdog on a large system. Read the plan, sites and
+	// control channels together. Entries can arrive in any order, so keep the lowest numbers first.
 	codeplug_sys_entry_t e;
-	int at = -1;
-	while (out->ctl_count < P25_CP_CTL_MAX &&
-	       codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_CHANNEL, &e, b, 24) >= 0) {
-		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
-			out->ctl_site[out->ctl_count] = e.group;
-			p25_ctl_decode(b, e.len, &out->ctl[out->ctl_count]);
-			out->ctl[out->ctl_count++].site_nac = legacy_nac;
+	codeplug_kv_cursor_t c;
+	uint8_t ctl_n[P25_CP_CTL_MAX], iden_n[P25_CP_IDEN_MAX];
+	uint8_t serial, walks = 0;
+	int num;
+	do {	// again if a key was written meanwhile: that ends the walk, and the entries left would be missing
+		// Sites can precede their channels. Save up to 16 group numbers and NACs to avoid a 256-entry table.
+		uint8_t groups[P25_CP_CTL_MAX], sites = 0;
+		uint16_t nacs[P25_CP_CTL_MAX];
+		bool more = false;
+		serial = codeplug_kv_serial();
+		out->ctl_count = 0;
+		out->iden_set = 0;
+		codeplug_sys_entries_begin(&c);
+		while ((num = codeplug_sys_entries_next(&c, ch->system, &e, b, 24)) >= 0) {
+			if (e.cls == CODEPLUG_ENTRY_CHANNEL && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
+				uint8_t i = out->ctl_count;
+				if (i == P25_CP_CTL_MAX && num > ctl_n[i - 1]) {
+					continue;
+				}
+				i -= i == P25_CP_CTL_MAX;	// full: the highest number makes room
+				for (; i > 0 && ctl_n[i - 1] > num; i--) {
+					ctl_n[i] = ctl_n[i - 1];
+					out->ctl_site[i] = out->ctl_site[i - 1];
+					out->ctl[i] = out->ctl[i - 1];
+				}
+				ctl_n[i] = (uint8_t)num;
+				out->ctl_site[i] = e.group;
+				p25_ctl_decode(b, e.len, &out->ctl[i]);
+				out->ctl[i].site_nac = legacy_nac;
+				if (out->ctl_count < P25_CP_CTL_MAX) {
+					out->ctl_count++;
+				}
+			} else if (e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
+				   ((out->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
+				out->iden_set |= (uint16_t)(1u << e.group);
+				iden_n[e.group] = (uint8_t)num;
+				p25_iden_decode(b, e.len, &out->iden[e.group]);
+			} else if (e.cls == CODEPLUG_ENTRY_SITE && e.group != CODEPLUG_GROUP_NONE) {
+				p25_site_t site;
+				p25_site_decode(b, e.len, &site);
+				if (site.nac == UINT16_MAX)
+					continue;
+				if (sites == P25_CP_CTL_MAX) {
+					more = true;
+					continue;
+				}
+				groups[sites] = e.group;
+				nacs[sites++] = site.nac;
+			}
 		}
-	}
-	// Resolve the site once per load, by codeplug group, independent of the order of the records.
-	at = -1;
-	while (codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_SITE, &e, b, 24) >= 0) {
-		p25_site_t site;
-		p25_site_decode(b, e.len, &site);
-		if (e.group == CODEPLUG_GROUP_NONE || site.nac == UINT16_MAX)
-			continue;
-		for (uint8_t i = 0; i < out->ctl_count; i++)
-			if (out->ctl_site[i] == e.group)
-				out->ctl[i].site_nac = site.nac;
-	}
-	at = -1;
-	while (codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_PLAN, &e, b, 24) >= 0) {
-		if (e.group < P25_CP_IDEN_MAX && (out->iden_set & (1u << e.group)) == 0) {
-			out->iden_set |= (uint16_t)(1u << e.group);
-			p25_iden_decode(b, e.len, &out->iden[e.group]);
+		if (!more) {
+			for (uint8_t i = 0; i < sites; i++)
+				apply_site(out, groups[i], nacs[i]);
+		} else {
+			// Only an oversized list of filtered sites needs a second walk. Never rescan for each site.
+			codeplug_sys_entries_begin(&c);
+			while (codeplug_sys_entries_next(&c, ch->system, &e, b, 4) >= 0) {
+				if (e.cls != CODEPLUG_ENTRY_SITE || e.group == CODEPLUG_GROUP_NONE)
+					continue;
+				p25_site_t site;
+				p25_site_decode(b, e.len, &site);
+				if (site.nac != UINT16_MAX)
+					apply_site(out, e.group, site.nac);
+			}
 		}
-	}
+	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
 
 	uint32_t tg;
 	bool unit;

@@ -772,11 +772,12 @@ static void trunk_service(p25_mem_t *m)
 	static const subtone_t no_tone = { TONE_NONE, 0 };
 	p25_trunk_t *t = &m->trunk;
 	uint32_t now = hal_millis();
+	p25_engine_cfg_t c;
 
 #if P25_P2_RX
 	// An engine that failed to reopen after a Phase 2 call tries again, or the control channel stays unheard
 	if (!p2_on && !air_session_is_open(&m->eng.session)) {
-		p25_engine_cfg_t c = m->eng.cfg;
+		c = m->eng.cfg;
 		p25_engine_hooks_t h = m->eng.hooks;
 
 		if (p25_engine_begin(&m->eng, board.air, &c, &h, NULL))
@@ -788,7 +789,7 @@ static void trunk_service(p25_mem_t *m)
 
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		uint32_t hz = t->hz;
-		p25_engine_cfg_t c = *engine_cfg(m);
+		c = *engine_cfg(m);
 
 		// Hunt with the programmed site filter. Voice and the return to control use the acquired NAC.
 		c.rx_nac = c.tx_nac = p25_follow_nac(&t->f);
@@ -845,7 +846,7 @@ static void trunk_service(p25_mem_t *m)
 	p25_follow_tick(&t->f, now);
 	// A wildcard acquires without a retune. Lock both directions before sending any control burst.
 	if (!t->f.tuning && t->f.view.state == P25_FOLLOW_CONTROL && m->eng.cfg.rx_nac == P25_NAC_ANY) {
-		p25_engine_cfg_t c = m->eng.cfg;
+		c = m->eng.cfg;
 
 		c.rx_nac = c.tx_nac = t->f.view.nac;
 		p25_engine_set(&m->eng, &c);
