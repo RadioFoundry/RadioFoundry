@@ -41,7 +41,7 @@ code = "GD"
 usb_ids = ["28E9:018A"]
 name = "GD32F303 (built until mid-2022)"
 level = "testing"
-notice = "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode."
+notice = "FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode."
 identify = "The version screen shows GD_Ver. Radios built until mid-2022, sold as the AT-D578UV and AT-D578UV PRO. With the manufacturer's firmware, the radio connects over USB as 28E9:018A."
 runs = { board = "d578uv" }
 
@@ -50,7 +50,7 @@ code = "AT"
 usb_ids = ["2E3C:5740"]
 name = "AT32F43x (built from mid-2022)"
 level = "bring-up"
-notice = "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not."
+notice = "AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode."
 identify = "The version screen shows AT_Ver. Radios built from mid-2022, including the AT-D578UVIII Plus. With the manufacturer's firmware, the radio connects over USB as 2E3C:5740 (Artery, AT32 Virtual Com Port)."
 runs = { board = "d578uva" }
 
@@ -77,7 +77,7 @@ release = "testing"
 family = "anytone-update"
 keep_codec = false
 stock_versions = ["2.08", "2.09", "PRO 1.21"]
-backup = { stock = "none", rfoundry = "none", spi_size = 0 }
+backup = { stock = "none", rfoundry = "full", spi_size = 0 }
 
 # The GD32F30x stub's board record (stub/f4stub.py, stub-gd32f30x.md 5): its board id (HELLO echoes it) and whether it
 # has run on a radio. The record's other field, the bootloader's end, is APP_BASE
@@ -119,3 +119,4 @@ lens = [20, 20]
 beep_lead_pops = { value = 1, reason = "the speaker amplifier pops as PA7 turns it on, in the beep's silent lead, 20-25 dB over the room; the level device's setting and the gate's order don't change it" }
 beep_dropouts = { value = 1, reason = "the TX-deny beep's 300 Hz tone drops 20 dB for a few ms now and then, by microphone; a known issue" }
 dmr_tx_ramp_ms = { value = 1.75, reason = "the PA's key-down ramp measures 1.58-1.69 ms on the SDR bench: over the 1.5 ms of the ETSI power mask; the baseband's manuals offer no ramp setting" }
+dmr_bad_lc_joins = { value = 0, reason = "the DMR chip reports no late entry when every embedded LC fails its checksum: only the terminator comes; modem-sct.md 6" }

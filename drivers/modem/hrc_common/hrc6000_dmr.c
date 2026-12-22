@@ -77,6 +77,12 @@
 #define OUT_OF_STEP_US		22000u
 #endif
 #define OUT_OF_STEP_RESYNC	2	// consecutive out-of-step reports before the receiver is restarted
+// A report this late is off the chip's normal 3-5 ms: its slot timing is off the sender's, and the TC read at the tick
+// names the wrong slot from 9 ms on (gotchas 1.5). Lower than OUT_OF_STEP_US, which only bounds a report's own slot
+#ifndef RESYNC_US
+#define RESYNC_US		8000u
+#endif
+#define ECHO_US			2000u	// a report this soon after the tick can be the last slot's again (rx_report)
 #define VOICE_DEDUP_US		45000u	// the same burst reported again
 #define VOICE_DEDUP_BOTH_US	28000u	// any two voice bursts
 #define PA_MIN_ON_US		20000u
@@ -497,6 +503,14 @@ static void set_ctl(hrc6000_dmr_t *e, uint8_t ctl)
 	e->ctl_next = ctl;
 }
 
+// Ticks that no later tick can match as two before (voice_seen) or the one before (the echo rule): a report from
+// before a restart pairs with none after it
+static void seq_forget(hrc6000_dmr_t *e)
+{
+	e->seq_tick[0] = e->seq_tick[1] = e->tick - 3u;
+	e->raw_tick = e->tick - 3u;
+}
+
 static void forget_slots(hrc6000_dmr_t *e)
 {
 	e->phase_ts[0] = 0;
@@ -529,6 +543,7 @@ static void do_restart(hrc6000_dmr_t *e, uint8_t why)
 	hrc6000_dmr_chip_rx_restart(e->dev, rx_ctl(e));
 	e->ctl_next = rx_ctl(e);
 	forget_slots(e);
+	seq_forget(e);
 	e->held[0].valid = false;	// the timing they were heard in is gone
 	e->held[1].valid = false;
 	e->rx_any = false;
@@ -895,6 +910,12 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 
 // --- Engine: receive ---
 
+// Voice read at the ticks: a call's reads are running
+static bool tr_on(const hrc6000_dmr_t *e)
+{
+	return hrc_voice_at_ticks(e->dev) && e->tr_active;
+}
+
 // Voice read at the ticks: may a search lock the call on phase ph? On a repeater channel only once the TC names it
 // the channel's slot: taken with no slot number, the other slot's call could start ours (issue 279)
 static bool tr_slot_ok(const hrc6000_dmr_t *e, uint8_t ph)
@@ -1084,10 +1105,47 @@ static void lc_note(hrc6000_dmr_t *e, char ev, char res, uint32_t src)
 	st->lc_serial++;
 }
 
+// Page 2 (or any data page area) into buf, read until two reads in a row agree: the chip rewrites page 2 while it
+// puts an embedded LC together, and a read meanwhile can return bits of neither LC. False if no two reads agreed
+static bool p2_read(hrc6000_dmr_t *e, uint8_t reg, uint8_t *buf, uint8_t n)
+{
+	uint8_t again[9];
+	if (n > sizeof(again) || !hrc_read_burst(e->dev, HRC_PAGE_DATA, reg, buf, n)) {
+		return false;
+	}
+	for (int i = 0; i < 3; i++) {
+		if (!hrc_read_burst(e->dev, HRC_PAGE_DATA, reg, again, n)) {
+			return false;
+		}
+		if (memcmp(buf, again, n) == 0) {
+			return true;
+		}
+		memcpy(buf, again, n);
+	}
+	return false;
+}
+
+// The capture's read was unsettled: page 2 as first read settled is the capture. Later, not earlier: a capture of this
+// call's own LC only holds it back until the voice count or the tap says it isn't stale, while a torn capture would
+// let the last call's LC through as new
+static void cap_settled(hrc6000_dmr_t *e, const uint8_t lc[9])
+{
+	memcpy(e->stale_lc, lc, sizeof(e->stale_lc));
+	e->cap_pending = false;
+	e->st.lc_cap_src = lc_src(lc);
+}
+
 // Page 2 into lc; true when it differs from the capture
 static bool lc_read(hrc6000_dmr_t *e, uint8_t lc[9])
 {
-	hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, lc, 9);
+	if (!p2_read(e, 0x00, lc, 9)) {
+		memcpy(lc, e->stale_lc, 9);	// unsettled: taken as unchanged this time
+		return false;
+	}
+	if (e->cap_pending) {
+		cap_settled(e, lc);
+		return false;
+	}
 	return memcmp(lc, e->stale_lc, 9) != 0;
 }
 
@@ -1109,7 +1167,9 @@ static void capture_early(hrc6000_dmr_t *e)
 	if (!lc_fresh(e) || (e->scap_valid && (uint32_t)(e->tick - e->scap_tick) <= RX_LOST_TICKS)) {
 		return;
 	}
-	hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->scap_lc, sizeof(e->scap_lc));
+	if (!p2_read(e, 0x00, e->scap_lc, sizeof(e->scap_lc))) {
+		return;
+	}
 	e->scap_tick = e->tick;
 	e->scap_valid = true;
 }
@@ -1123,6 +1183,10 @@ static void look_open(hrc6000_dmr_t *e, char how)
 	e->lc_kept = false;
 	e->f_crc_bad = false;
 	e->f_whole = false;
+	dmr_emb_rx_forget(&e->tr_emb);	// the last reception's superframes
+	e->tap_seen = false;
+	e->tap_two = false;
+	e->p2_tap_ok = hrc_voice_at_ticks(e->dev) || e->dev->chip->tap_addr[0] == 0u;
 	for (int i = 0; i < 2; i++) {	// the look's F reads count from here (5.2)
 		e->slot_lc[i].other_reads = 0;
 		e->slot_lc[i].cand_ok = false;
@@ -1141,9 +1205,10 @@ static void capture_if_fresh(hrc6000_dmr_t *e, char how)
 	if (lc_fresh(e)) {
 		if (e->scap_valid && (uint32_t)(e->tick - e->scap_tick) <= RX_LOST_TICKS) {
 			memcpy(e->stale_lc, e->scap_lc, sizeof(e->stale_lc));
+			e->cap_pending = false;
 			how = '0';
 		} else {
-			hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->stale_lc, sizeof(e->stale_lc));
+			e->cap_pending = !p2_read(e, 0x00, e->stale_lc, sizeof(e->stale_lc));
 		}
 		e->scap_valid = false;
 		e->p2_count_ok = true;
@@ -1195,7 +1260,7 @@ static void lc_look_again(hrc6000_dmr_t *e, char ev, const uint8_t lc[9], uint32
 // one whose voice is taken, is only kept while busy. A new frequency or channel, or a start, forgets them
 static bool slot_voice_taken(const hrc6000_dmr_t *e)
 {
-	return e->dev->chip->rx_voice_read == NULL && e->lock_ts == 0;
+	return !hrc_voice_at_ticks(e->dev) && e->lock_ts == 0;
 }
 
 // Slot i's call LC was seen lately (its header, voice or LC, or page 2)
@@ -1340,7 +1405,13 @@ static bool lc_resume_look(hrc6000_dmr_t *e, const uint8_t lc[9])
 static void lc_post_access(hrc6000_dmr_t *e)
 {
 	uint8_t lc[9];
-	hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, lc, sizeof(lc));
+	if (!p2_read(e, 0x00, lc, sizeof(lc))) {
+		return;		// being rewritten: nothing to learn from this interrupt
+	}
+	if (e->cap_pending && lc_in_reception(e)) {
+		cap_settled(e, lc);
+		return;
+	}
 	e->pa_tick = e->tick;
 	e->pa_any = true;
 	e->pa_src = lc_src(lc);
@@ -1364,22 +1435,117 @@ static void lc_post_access(hrc6000_dmr_t *e)
 	e->f_crc_bad = was;
 }
 
+// One burst's embedded fragment into tr_emb. Burst E carries only the LC's Hamming parity (ETSI TS 102 361-1 B.2.1:
+// the matrix goes out by column, E has columns 12-15), and the HR_C6000's tap gave E with bits cleared in some
+// superframes of a call whose other fragments were right every time. B-D whose own parity holds then give the LC
+static dmr_emb_result_t tr_emb_put(hrc6000_dmr_t *e, const uint8_t frag[4], uint8_t lcss)
+{
+	bool whole = lcss == DMR_LCSS_LAST && e->tr_emb.next == 3u;
+	dmr_emb_result_t r = dmr_emb_rx_take(&e->tr_emb, frag, lcss, e->tr_emb_lc);
+	if (whole && r == DMR_EMB_NONE) {
+		r = dmr_emb_lc_decode_bd(e->tr_emb.bits, e->tr_emb_lc);
+		e->st.tr_emb_bd += r != DMR_EMB_NONE;
+	}
+	return r;
+}
+
+// A chip that plays the voice itself (no tick reads, the HR_C6000): while a look is open, each voice burst's EMB field
+// from the receive tap. The chip never puts an embedded LC whose checksum failed in page 2, nor flags its CRC, and
+// after a scan step page 2 kept the last call's LC through a whole call (modem-hrc6000.md 5.2). So page 2 unchanged
+// counts only once the tap put the capture's LC together, and another good LC the tap gives twice running is the
+// call's own (once isn't enough: these reads miss bursts and can be torn). One whose checksum failed goes up flagged,
+// for the core's repeat rule. The area that changed since the last read holds a new burst (tap_sum, which the RC reads
+// use only while we transmit); with a call on each slot both may have, and the one whose LCSS is burst idx's is ours
+static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
+{
+	const hrc_chip_t *chip = e->dev->chip;
+	uint8_t frag[4], lcss = 0, code = 0;
+	int found = 0;
+	bool ours = false;
+	bool next = (uint32_t)(e->tick - e->tap_tick) == 2u;	// no read of ours missed: a second burst is the other slot's
+	e->tap_tick = e->tick;
+	for (int a = 0; a < 2; a++) {
+		uint8_t f[6];
+		uint8_t addr = chip->tap_addr[a];
+		if (addr == 0u || !p2_read(e, (uint8_t)(addr + chip->tap_field), f, sizeof(f))) {
+			continue;
+		}
+		uint32_t sum = 2166136261u;	// FNV-1a
+		for (uint8_t i = 0; i < sizeof(f); i++) {
+			sum = (sum ^ f[i]) * 16777619u;
+		}
+		if (sum == e->tap_sum[a]) {
+			continue;
+		}
+		e->tap_sum[a] = sum;
+		uint8_t cc, l;
+		bool pi;
+		int err = dmrFecEmbDecode((uint16_t)((uint16_t)f[0] << 8 | f[5]), &cc, &pi, &l);
+		// Any color code heard: cc_cur may still be another call's, so the fragments of one LC need only share theirs
+		// A single fragment (F's, or an area never written) is no part of an LC
+		if (err < 0 || err > 1 || l == DMR_LCSS_SINGLE || (!cc_any(e) && cc != e->cc_cur)) {
+			continue;
+		}
+		bool fits = l == dmr_emb_lcss(idx);
+		if (found++ > 0) {
+			e->tap_two |= fits && ours && next;
+			if (ours || !fits) {
+				continue;
+			}
+		}
+		memcpy(frag, &f[1], sizeof(frag));
+		lcss = l;
+		code = cc;
+		ours = fits;
+	}
+	if (found == 0) {
+		return;
+	}
+	if (lcss != DMR_LCSS_FIRST && code != e->tap_cc) {
+		dmr_emb_rx_drop(&e->tr_emb);
+		return;
+	}
+	e->tap_cc = code;
+	dmr_emb_result_t r = tr_emb_put(e, frag, lcss);
+	if (r == DMR_EMB_LC_BAD_CS) {
+		e->tr_emb_ok = !e->tap_two;
+		e->tr_emb_bad = true;
+		e->tr_emb_tick = e->tick;
+	} else if (r == DMR_EMB_LC && !e->cap_pending && memcmp(e->tr_emb_lc, e->stale_lc, sizeof(e->stale_lc)) == 0) {
+		e->p2_tap_ok = true;
+	} else if (r == DMR_EMB_LC && dmr_lc_is_voice(e->tr_emb_lc)) {
+		if (e->tap_seen && !e->tap_two && memcmp(e->tr_emb_lc, e->tap_lc, sizeof(e->tap_lc)) == 0) {
+			e->tr_emb_ok = true;
+			e->tr_emb_bad = false;
+			e->tr_emb_tick = e->tick;
+			e->st.tr_emb_lcs++;
+		}
+		memcpy(e->tap_lc, e->tr_emb_lc, sizeof(e->tap_lc));
+		e->tap_seen = true;
+	}
+}
+
 // At a voice burst of the read slot (index idx): at its F, the slot's own embedded LC into lc, when tr_emb put it
 // together from the B-E just before (its E two ticks back). Not page 2's, so neither sticky nor the other slot's
-static bool tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
+static dmr_emb_result_t tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
 {
 	if (idx != 5u) {
-		return false;
+		return DMR_EMB_NONE;
 	}
 	bool own = e->tr_emb_ok && (uint32_t)(e->tick - e->tr_emb_tick) <= 2u;
 	e->tr_emb_ok = false;
-	if (own) {
-		memcpy(lc, e->tr_emb_lc, sizeof(e->tr_emb_lc));
-		// An alias or GPS block too: the tap delivers, so page 2 unchanged is stale for the rest of the reception.
-		// A call whose tap voice LCs are then lost shows no caller until one arrives: better than a stale caller
-		e->p2_count_ok = false;
+	if (!own) {
+		return DMR_EMB_NONE;
 	}
-	return own;
+	// An alias or GPS block too, or an LC whose checksum failed: the tap delivers, so page 2 unchanged is stale for the
+	// rest of the reception. A call whose tap voice LCs are then lost shows no caller until one arrives: better than a
+	// stale caller
+	e->p2_count_ok = false;
+	if (e->tr_emb_bad) {
+		return DMR_EMB_LC_BAD_CS;	// page 2 may still have it whole; tr_emb_lc keeps it for lc_bad
+	}
+	memcpy(lc, e->tr_emb_lc, sizeof(e->tr_emb_lc));
+	return DMR_EMB_LC;
 }
 
 // Deliver a burst taken: reception bookkeeping, slot number, counters, the event. tick: the tick of its report (the
@@ -1424,7 +1590,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		}
 	}
 
-	if (e->tr_active && e->tr_ph < 0 && s->kind == DMR_BURST_VOICE_LC_HEADER && !tr_slot_other(e, ph)) {
+	if (tr_on(e) && e->tr_ph < 0 && s->kind == DMR_BURST_VOICE_LC_HEADER && !tr_slot_other(e, ph)) {
 		e->tr_hdr_ph = (int8_t)ph;
 		e->tr_skip_ph = (int8_t)ph;	// its voice skipped while the slot is unknown still counts A-F
 		e->tr_skip_all = false;
@@ -1490,13 +1656,19 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 		int8_t ts = b->ts;
 		bool two = (ts == 1 || ts == 2) && slot_lc_live(e, 2 - ts);
 		bool looking = !e->lc_given || (two && !slot_lc_open(e, ts - 1));
+		// The receive tap gives the slot's own embedded LC first (the HR_C5000's tick reads, emb_tap_read on the
+		// HR_C6000); page 2 below serves a superframe whose tap LC was lost
+		if (looking && !hrc_voice_at_ticks(e->dev) && s->voice_index != HRC6000_INDEX_UNKNOWN) {
+			emb_tap_read(e, s->voice_index);
+		}
 		// Page 2 unchanged is this call's after more than a superframe of its voice, unless the tap gave the
-		// reception an LC: then it is the last call's (modem-hrc6000.md 5.2), at F and at A alike
-		bool counted = e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok;
-		// The receive tap (HR_C5000) gives the slot's own embedded LC first; page 2 below serves chips without one
-		// and a superframe whose tap LC was lost, so its rules hold for both chips
-		if (tr_emb_take(e, s->voice_index, b->lc)) {
-			b->lc_valid = true;
+		// reception an LC: then it is the last call's (modem-hrc6000.md 5.2), at F and at A alike. On the HR_C6000
+		// only once its tap showed the capture's LC (emb_tap_read)
+		bool counted = e->voice_since_start > STALE_LC_VOICE && e->p2_count_ok && e->p2_tap_ok;
+		dmr_emb_result_t tap = tr_emb_take(e, s->voice_index, b->lc);
+		if (tap == DMR_EMB_LC) {
+			// The tick reads take the locked slot's bursts only; the HR_C6000's areas aren't per slot
+			b->lc_valid = hrc_voice_at_ticks(e->dev) || lc_slot_ok(e, ts, b->lc, false);
 			// An alias or GPS block leaves the look open: the A reread trusts page 2 only after a good F
 			e->f_crc_bad = !dmr_lc_is_voice(b->lc) && !s->crc_ok;
 			e->f_whole = e->voice_since_start >= 6u;
@@ -1504,6 +1676,13 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_f_new++;
 				lc_note(e, 'F', 'e', lc_src(b->lc));
 			}
+		} else if (tap == DMR_EMB_LC_BAD_CS) {
+			// The tap's LC failed its checksum: it goes up flagged, and page 2 (not per slot) isn't read in its place,
+			// at F nor at the A reread
+			memcpy(b->lc, e->tr_emb_lc, sizeof(b->lc));
+			b->lc_bad = lc_slot_ok(e, ts, b->lc, false);
+			e->f_crc_bad = true;
+			e->f_whole = false;
 		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
 			bool changed = lc_read(e, b->lc);
 			bool mine = lc_slot_ok(e, ts, b->lc, s->crc_ok);
@@ -1543,6 +1722,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				e->st.lc_other_slot++;
 			}
 		}
+		// The tap's LC that failed its checksum goes up flagged for the core's Accept invalid CRC, unless a kept LC
+		// took its place. It never ends the look: the core decides. Page 2 never holds one (modem-hrc6000.md)
+		if (b->lc_valid) {
+			b->lc_bad = false;
+		}
 		// Only a voice LC ends the look: an alias or GPS block names no call (the core starts none from one)
 		if (b->lc_valid && dmr_lc_is_voice(b->lc)) {
 			e->lc_given = true;
@@ -1553,6 +1737,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 			e->slot_lc[ts - 1].seen_tick = e->tick;
 		}
 	} else if (s->kind == DMR_BURST_VOICE_LC_HEADER || s->kind == DMR_BURST_TERMINATOR_LC) {
+		dmr_emb_rx_forget(&e->tr_emb);	// the superframes before it are another call's
 		memcpy(b->lc, b->payload, sizeof(b->lc));
 		b->lc_valid = s->crc_ok;
 		if (s->crc_ok) {	// this call's LC from its own header: the embedded one may now equal it
@@ -1560,6 +1745,7 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				lc_note(e, 'H', memcmp(b->lc, e->stale_lc, sizeof(b->lc)) != 0 ? 'n' : 's', lc_src(b->lc));
 			}
 			memcpy(e->stale_lc, b->lc, sizeof(e->stale_lc));
+			e->cap_pending = false;
 			e->voice_since_start = STALE_LC_VOICE + 1u;
 			e->lc_given = true;
 			e->lc_kept = false;
@@ -1636,6 +1822,39 @@ static void soft_stage(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, bool tx)
 	e->soft_pending = tag;
 }
 
+// A late entry report on a chip that reports no voice burst of a call it hasn't joined (rx_voice_read, the HR_C5000):
+// the chip put together the embedded LC of a call in our color code, a superframe in, the earliest word of the call.
+// A call already joined counts the same either way. Chips with voice reports have voice_seen, earlier and with a
+// surer slot
+static void late_seen(hrc6000_dmr_t *e)
+{
+	if (!hrc_voice_at_ticks(e->dev) || e->cc_filter < 0 || e->tx_state != TXS_IDLE || e->seen_tick == e->tick) {
+		return;
+	}
+	e->seen_tick = e->tick;
+	push(e, DMR_EV_ACTIVITY, e->phase_ts[(e->tick - 1u) & 1u], e->tick);
+}
+
+// A numbered voice report of our color code that no call takes (one not joined yet), as DMR_EV_ACTIVITY: a call's,
+// once its number follows the one two ticks before on the same slot phase. A stale report repeats its number, and a
+// report at the end of a slot (at a retune) can carry a number with no voice behind it, so neither counts. The port
+// can't tell: a chip may not refresh it for a call it hasn't joined
+static void voice_seen(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, bool on_time)
+{
+	if (!on_time || s->voice_index == HRC6000_INDEX_UNKNOWN) {
+		return;
+	}
+	uint8_t ph = (uint8_t)((e->tick - 1u) & 1u);
+	bool next = e->seq_tick[ph] == e->tick - 2u && s->voice_index == (e->seq_index[ph] + 1u) % 6u;
+	e->seq_index[ph] = s->voice_index;
+	e->seq_tick[ph] = e->tick;
+	if (!next || e->cc_filter < 0 || e->tx_state != TXS_IDLE || e->seen_tick == e->tick) {
+		return;
+	}
+	e->seen_tick = e->tick;
+	push(e, DMR_EV_ACTIVITY, s->sync == DMR_SYNC_BS && !cach_on_air(e) ? 0 : e->phase_ts[ph], e->tick);
+}
+
 static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 {
 	e->soft_pending = 0;	// staged for this report's burst only
@@ -1660,11 +1879,24 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		rc_report(e, &s, r51);
 	}
 
+	// The system line can fall again at the next tick for a report already read: the same 0x52, the type nibble
+	// cleared (bench: 0x92 then 0x02, 1 ms into the next slot). Taken as the new slot's report, it was delivered as
+	// a PI header and the slot's own report, 3-20 ms later, was dropped as a second one in the slot
+	bool echo = e->timing && !at_tick && dt < ECHO_US && e->raw_tick == e->tick - 1u && (r51 & 0xF0u) == 0u &&
+		    (e->raw_r51 & 0xF0u) != 0u && (r51 & 0x0Fu) == (e->raw_r51 & 0x0Fu) && r52 == e->raw_r52;
+	if (echo) {
+		e->st.rx_dup++;
+		e->st.rx_echo++;
+		return false;
+	}
+	e->raw_r51 = r51;
+	e->raw_r52 = r52;
+	e->raw_tick = e->tick;
 	if (s.kind == HRC6000_KIND_NONE) {
 		e->st.rx_rc++;
 		return false;
 	}
-	if (e->dev->chip->rx_voice_read != NULL && s.kind == DMR_BURST_VOICE) {
+	if (hrc_voice_at_ticks(e->dev) && s.kind == DMR_BURST_VOICE) {
 		// The chip's voice class reports don't carry a burst: the voice is read at the ticks (tr_tick)
 		e->st.rx_rc++;
 		return false;
@@ -1674,7 +1906,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		e->st.last_data_r51 = r51;
 	}
 	// The HR_C5000 reports data 25 ms after the tick as a rule, so its reports never count as out of step
-	if (e->timing && !at_tick && dt >= OUT_OF_STEP_US && e->dev->chip->rx_voice_read == NULL) {
+	if (e->timing && !at_tick && !e->sys_late && dt >= RESYNC_US && !hrc_voice_at_ticks(e->dev)) {
 		e->st.rx_out_of_step++;
 		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5)
 		if (!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) {
@@ -1763,6 +1995,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		if (s.sync_class == 1) {
 			s.voice_index = 0;
 			if (!live) {
+				voice_seen(e, &s, on_time);
 				held_drop(e, hd);	// an earlier lone A that nothing followed
 				hd->valid = true;
 				hd->s = s;
@@ -1789,6 +2022,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 			bool stale_numbers = (rx_ctl(e) & CTL_CC_ANY) != 0u && hd->valid && sum != hrc_voice_sum(hd->nb.payload);
 			if (!(hd->valid && (uint32_t)(e->tick - hd->tick) == 2u && (s.voice_index == 1u || stale_numbers))) {
 				e->st.rx_no_call++;	// stale status on the empty slot, or after the call: never voice
+				voice_seen(e, &s, on_time);
 				capture_early(e);
 				return cc_real;
 			}
@@ -1854,7 +2088,7 @@ static void sys_service(hrc6000_dmr_t *e, uint32_t t, bool at_tick);
 
 static void tr_end(hrc6000_dmr_t *e)
 {
-	if (e->tr_active) {
+	if (tr_on(e)) {
 		e->dev->chip->rx_decode(e->dev, false);
 		e->tr_active = false;
 	}
@@ -1866,7 +2100,7 @@ static void tr_end(hrc6000_dmr_t *e)
 // late: a late entry report, a call already in its voice: no longer only the phase of a header heard before it
 static void tr_begin(hrc6000_dmr_t *e, bool late)
 {
-	if (e->dev->chip->rx_voice_read == NULL || e->tx_state != TXS_IDLE) {
+	if (!hrc_voice_at_ticks(e->dev) || e->tx_state != TXS_IDLE) {
 		return;
 	}
 	if (e->tr_active) {
@@ -1942,7 +2176,7 @@ static void tr_emb(hrc6000_dmr_t *e)
 	uint8_t cc, lcss;
 	bool pi;
 	if (!hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x30, f, sizeof(f))) {
-		dmr_emb_rx_reset(&e->tr_emb);
+		dmr_emb_rx_drop(&e->tr_emb);
 		return;
 	}
 	int err = dmrFecEmbDecode((uint16_t)((uint16_t)f[0] << 8 | f[5]), &cc, &pi, &lcss);
@@ -1973,13 +2207,15 @@ static void tr_emb(hrc6000_dmr_t *e)
 		e->tr_named = true;
 	}
 	if (err < 0 || cc != e->cc_cur) {
-		dmr_emb_rx_reset(&e->tr_emb);	// A's sync, or a field that can't be trusted: no fragment
+		dmr_emb_rx_drop(&e->tr_emb);	// A's sync, or a field that can't be trusted: no fragment
 		return;
 	}
-	if (dmr_emb_rx_push(&e->tr_emb, &f[1], lcss, e->tr_emb_lc)) {
+	dmr_emb_result_t r = tr_emb_put(e, &f[1], lcss);
+	if (r != DMR_EMB_NONE) {
 		e->tr_emb_ok = true;
+		e->tr_emb_bad = r == DMR_EMB_LC_BAD_CS;
 		e->tr_emb_tick = e->tick;
-		e->st.tr_emb_lcs++;
+		e->st.tr_emb_lcs += !e->tr_emb_bad;
 	}
 }
 
@@ -2125,7 +2361,7 @@ static void tick_log(hrc6000_dmr_t *e, char kind, uint8_t flags, uint8_t r42, ui
 // The port read alone: at the elevated level the board may run it at, nothing else (the frame check is tr_tick's)
 static void tick_port_read(hrc6000_dmr_t *e)
 {
-	e->tr_port_ok = e->running && e->tr_active && e->tx_state == TXS_IDLE &&
+	e->tr_port_ok = e->running && tr_on(e) && e->tx_state == TXS_IDLE &&
 			e->dev->chip->rx_voice_read(e->dev, e->tr_port);
 }
 
@@ -2137,7 +2373,7 @@ void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e)
 
 bool hrc6000_dmr_reads_voice(const hrc6000_dmr_t *e)
 {
-	return e->dev != NULL && e->dev->chip->rx_voice_read != NULL;
+	return e->dev != NULL && hrc_voice_at_ticks(e->dev);
 }
 
 void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
@@ -2184,7 +2420,7 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 #ifdef HRC5000_TICK_LOG
 	tick_log(e, 'T', 0, r42, tick_dt, true);
 #endif
-	if (e->tr_active && e->tx_state == TXS_IDLE) {
+	if (tr_on(e) && e->tx_state == TXS_IDLE) {
 		tr_tick(e);
 	}
 
@@ -2309,6 +2545,7 @@ static void sys_service(hrc6000_dmr_t *e, uint32_t t, bool at_tick)
 		}
 		if ((flags & INT_LATE_ENTRY) != 0) {
 			e->st.late_entry++;
+			late_seen(e);
 			lc_post_access(e);
 		}
 		bool cc_real = true;
@@ -2351,6 +2588,13 @@ void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e)
 	e->st.sys_ints++;
 	sys_service(e, t, false);
 	isr_done(e);
+}
+
+void hrc6000_dmr_isr_sys_late(hrc6000_dmr_t *e)
+{
+	e->sys_late = true;
+	hrc6000_dmr_isr_sys(e);
+	e->sys_late = false;
 }
 
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e)
@@ -2400,6 +2644,8 @@ void hrc6000_dmr_run(hrc6000_dmr_t *e)
 	e->tx_state = TXS_IDLE;
 	txq_flush(e);
 	e->tick = 0;
+	e->seen_tick = UINT32_MAX;
+	seq_forget(e);
 	e->timing = false;
 	e->pa_on = false;
 	e->rmo_seen = false;
@@ -2736,7 +2982,7 @@ void hrc6000_dmr_rx_call_ended(hrc6000_dmr_t *e)
 	pa_forget(e);
 	// Else the next burst starts a reception, and its look; halted, the chip is not the engine's
 	if (e->running && lc_in_reception(e)) {
-		hrc_read_burst(e->dev, HRC_PAGE_DATA, 0x00, e->stale_lc, sizeof(e->stale_lc));
+		e->cap_pending = !p2_read(e, 0x00, e->stale_lc, sizeof(e->stale_lc));
 		look_open(e, 'E');
 	}
 	unlock(e);

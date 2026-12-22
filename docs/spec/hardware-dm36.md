@@ -13,7 +13,7 @@ The application starts at 0x0300C000. The first 48 KiB of the 1 MiB program flas
 
 ### 2.1 Codec windows
 
-The NRFB.01.020 codec profile identifies the code and tables by hash. Tables load at 0x18000EFC and end at 0x18003E74. The NRFB.01.026 profile has the same code length and entry points; its tables load at 0x18000F8C and end at 0x18003F04, where the linker script's table window ends. For DMR voice the owner can merge the codec from their matching program-flash backup. The repository contains the placement map and hashes. [Codec placement](codec-placement.md#hr_c7000-radios)
+The NRFB.01.020 codec profile identifies the code and tables by hash. Tables load at 0x18000EFC and end at 0x18003E74. The NRFB.01.015 profile has the same code length, entry points and table addresses. The NRFB.01.026 profile has the same code length and entry points; its tables load at 0x18000F8C and end at 0x18003F04, where the linker script's table window ends. For DMR voice the owner can merge the codec from their matching program-flash backup. The repository contains the placement map and hashes. [Codec placement](codec-placement.md#hr_c7000-radios)
 
 ## 3. Wired programming
 
@@ -54,6 +54,14 @@ The measured UHF receive setting on the owner's handset is FD6818 register 0x48 
 ### 8.4 Airband entry
 
 On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 0x6740, 0x4A = 0x5450 and 0x13 = 0x03FF. The sequence preserves volume register 0x48. In FM the gated AF word is 0x6042 when muted and 0x6142 when open.
+
+### 8.5 P25 Phase 1 receive filter
+
+On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028. At a −2 kHz offset on one UHF handset, the
+narrower 0x3048 setting split a single transmission into multiple calls. Opening the session selects the filter
+after the initial tune. Retunes keep it, and closing the session restores the digital receive bandwidth. FM uses
+the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8), tracking (0x7E =
+0xB03F) and transmit settings stay the same.
 
 ## 9. Audio and power
 

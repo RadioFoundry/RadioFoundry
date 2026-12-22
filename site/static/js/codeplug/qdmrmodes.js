@@ -177,7 +177,7 @@ export function importModes(m, top, chans, chById, note, values) {
 		}
 		mod.migrate?.(s);
 		const was = same(s);
-		if (was) Object.assign(s, { secret: was.secret, trafficKeys: was.trafficKeys ?? [] });
+		if (was) Object.assign(s, { secret: was.secret, trafficKeys: was.trafficKeys ?? [], owned: was.owned });
 		systems.push(s);
 		sysById.set(String(untag(x.id)), s);
 	}

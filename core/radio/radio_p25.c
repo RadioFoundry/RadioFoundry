@@ -13,6 +13,7 @@
 #include "radio/radio_bands.h"
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"
+#include "radio/radio_imbe.h"
 // the call layer packs what a frame's codes corrected as the decoder reads it
 _Static_assert(P25_VOICE_ERRS(11, 2, 1) == IMBE_ERRS(11, 2, 1) && P25_VOICE_ERRS(15, 3, 1) != IMBE_ERRS_LOST &&
 	       P25_IMBE_BYTES == IMBE_BYTES, "the voice frame or its error byte differ");
@@ -47,11 +48,12 @@ typedef struct {
 	volatile uint32_t src, dst;
 	volatile uint8_t ends;		// calls the channel ended (END_PTT, IDLE, HANGTIME)
 	volatile uint8_t why;		// p25p2_why_t
-	volatile bool active, enc, unit;
+	volatile bool active, enc, unit, wrong;
 	bool tried, begun;		// voice_play_begin was called, and took the call (provider's task)
 	bool known;			// the call says whether it is encrypted: no voice plays before
 	uint16_t voice_seen;		// the radio task's
 	uint8_t ends_seen;
+	uint16_t pdus_seen;
 	bool enc_seen;
 	// The Phase 1 engine's set-up, for its start after: its memory is this receiver's and the vocoder's meanwhile
 	p25_engine_cfg_t cfg;
@@ -127,7 +129,7 @@ typedef struct {
 #endif
 #endif
 #if CONFIG_IMBE && RFOUNDRY_NO_PCM
-	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (modem_pcm)
+	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (radio_imbe.h)
 #endif
 } p25_mem_t;
 #if P25_P2_RX && defined(HAL_VOCODER_LEND_BYTES)
@@ -147,6 +149,9 @@ static union {
 #endif
 #if CONFIG_YSF
 	ysf_engine_t ysf;
+#endif
+#if RADIO_AIR_VW_OWN
+	radio_air_vw_mem_t vw;
 #endif
 } own_mem __attribute__((aligned(8)));
 #endif
@@ -168,6 +173,7 @@ static p25_mem_t *mem;			// while running
 
 #if CONFIG_IMBE
 #define TX_FRAMES	8	// encoded frames held for the engine (160 ms)
+#define TX_RESERVE_MS	120	// of them at the first frame sent: a settings save can hold the encoder up that long
 
 // The voice path (imbe/imbeVoice.h) behind the engine's hooks
 static void v_start(const p25_call_t *c, void *ctx) { (void)c; (void)ctx; imbeVoiceRxStart(); }
@@ -243,30 +249,11 @@ static bool p25_no_tx(void)
 	return conv_blocked_hz != 0 && conv_blocked_hz == conv_hz;
 }
 
-#if CONFIG_IMBE && RFOUNDRY_NO_PCM
-// A board with no PCM path of its own whose DMR modem carries the microphone and the speaker as PCM
-// (hal_dmr_modem_t.pcm_start): the voice path's stream, its block in the memory P25 runs in. DMR is stopped while
-// P25 runs, so the modem is free
-static bool modem_pcm_start(audio_block_cb_t cb, void *ctx)
-{
-	return mem != NULL && board.dmr->pcm_start(mem->pcm, cb, ctx);
-}
-
-static void modem_pcm_stop(void)
-{
-	board.dmr->pcm_stop();
-}
-
-static const hal_audio_t modem_pcm = { .start = modem_pcm_start, .stop = modem_pcm_stop, .slow_start = true };
-static bool modem_pcm_used;
-#endif
-
 // A transmission on the modem stream's microphone, from before key-up to after release (hal_dmr_modem_t.pcm_tx)
 static void modem_pcm_tx(bool on)
 {
-#if CONFIG_IMBE && RFOUNDRY_NO_PCM
-	if (modem_pcm_used && board.dmr->pcm_tx != NULL)
-		board.dmr->pcm_tx(on);
+#if CONFIG_IMBE
+	radio_imbe_pcm_tx(on);
 #else
 	(void)on;
 #endif
@@ -284,8 +271,8 @@ bool radio_p25_speaker_path(uint8_t p2)
 
 bool radio_p25_modem_pcm(void)
 {
-#if CONFIG_IMBE && RFOUNDRY_NO_PCM
-	return modem_pcm_used;
+#if CONFIG_IMBE
+	return radio_imbe_pcm_modem();
 #else
 	return false;
 #endif
@@ -296,13 +283,8 @@ void radio_p25_init(const hal_audio_t *audio)
 	set = defaults;
 	mem = NULL;
 	conv_blocked_hz = 0;
-#if CONFIG_IMBE && RFOUNDRY_NO_PCM
-	modem_pcm_used = audio == NULL && board.dmr != NULL && board.dmr->pcm_start != NULL && board.dmr->pcm_stop != NULL;
-	if (modem_pcm_used)
-		audio = &modem_pcm;
-#endif
 #if CONFIG_IMBE
-	imbeVoiceInit(audio);
+	radio_imbe_pcm_init(audio);
 	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
 #else
 	(void)audio;
@@ -540,6 +522,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 	cfg->unit_id = c->unit_id;
 	talk_lc(&cfg->tx_lc, false, l->talk_group);
 	cfg->trunk = true;
+	cfg->control_only = true;
 }
 
 // A skipped Phase 2 call stays on the screen this long after its last grant, in t_tdma's 64 ms steps
@@ -569,11 +552,19 @@ static void p2_fields(p25_p2_t *p, const p25p2_call_t *c)
 	p->unit = c->have_dst && !c->group;
 	p->enc = p25p2_call_encrypted(c);
 	p->known = c->have_alg || c->have_svc;
+	// A late entry may get encryption sync before a group address. Wait for
+	// the destination and latch a mismatch until the radio task retunes.
+	if (p->cfg.rx_tgid) {
+		if (!c->have_dst)
+			p->known = false;
+		else if (!c->group || (c->dst != p->cfg.rx_tgid && (!p->cfg.rx_alias || c->dst != p->cfg.rx_alias)))
+			p->wrong = true;
+	}
 }
 
 static void p2_play(p25_p2_t *p)
 {
-	if (!p->tried && p->known && !p->enc) {
+	if (!p->wrong && !p->tried && p->known && !p->enc) {
 		p->tried = true;
 		p->begun = voice_play_begin();
 	}
@@ -599,7 +590,7 @@ static void p2_voice(const uint8_t frame[P25P2_VOICE_BYTES], uint8_t errs, void 
 
 	(void)errs;	// the voice path's FEC judges the frame again
 	p2_play(p);
-	if (p->begun)
+	if (p->begun && !p->wrong && !p->enc)
 		voice_play_frame(frame);
 }
 
@@ -656,6 +647,7 @@ static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, boo
 	p25p2_rx_init(&p->rx, &p2_sink, p);
 	p->rx.stats = p2_total;
 	p->voice_seen = p2_total.voice;
+	p->pdus_seen = p2_total.pdus;
 	p25p2_rx_open(&p->rx, slot, known ? &sys : NULL);
 	p->why = P25P2_WHY_NO_SIGNAL;
 	voice_play_open();
@@ -692,6 +684,9 @@ static void p1_again(p25_mem_t *m, const p25_engine_cfg_t *cfg)
 	p25_engine_cfg_t c = *cfg;
 
 #if CONFIG_IMBE
+#if RFOUNDRY_NO_PCM
+	radio_imbe_pcm_block(m->pcm);
+#endif
 	imbeVoiceBegin(&m->voice, P25_VOICE_FRAMES, TX_FRAMES);
 #endif
 	if (!p25_engine_begin(&m->eng, board.air, &c, &h, NULL))
@@ -707,20 +702,29 @@ static void p2_follow(p25_mem_t *m, uint32_t now)
 	p25_p2_t *p = &m->p2;
 	p25_follow_t *f = &m->trunk.f;
 	uint16_t voice = *(volatile uint16_t *)&p->rx.stats.voice;	// every frame heard, encrypted ones too
-	uint8_t ends = p->ends;
+	uint16_t pdus = *(volatile uint16_t *)&p->rx.stats.pdus;
+	uint8_t ends = p->ends, why = p->why;
+	bool quiet;
 
+	if (p->wrong) {
+		p25_follow_slot(f, P25_FOLLOW_SLOT_WRONG, 0, now);
+		return;
+	}
 	if (voice != p->voice_seen) {
 		p->voice_seen = voice;
 		p25_follow_slot(f, P25_FOLLOW_SLOT_VOICE, p->src, now);
 	}
-	if (p->enc && !p->enc_seen) {
-		p->enc_seen = true;
-		p25_follow_slot(f, P25_FOLLOW_SLOT_ENC, 0, now);
+	if (p->enc != p->enc_seen) {
+		p->enc_seen = p->enc;
+		if (p->enc)
+			p25_follow_slot(f, P25_FOLLOW_SLOT_ENC, 0, now);
 	}
-	if (ends != p->ends_seen) {
-		p->ends_seen = ends;
-		p25_follow_slot(f, P25_FOLLOW_SLOT_END, 0, now);
-	}
+	// An end, and each message of the quiet slot after it: the follower keeps the channel by them
+	quiet = why == P25P2_WHY_END_PTT || why == P25P2_WHY_HANGTIME || why == P25P2_WHY_IDLE;
+	if (ends != p->ends_seen || (quiet && pdus != p->pdus_seen))
+		p25_follow_slot(f, why == P25P2_WHY_IDLE ? P25_FOLLOW_SLOT_FREE : P25_FOLLOW_SLOT_END, 0, now);
+	p->ends_seen = ends;
+	p->pdus_seen = pdus;
 }
 
 // What keeps the slot silent, for the view
@@ -788,6 +792,8 @@ static void trunk_service(p25_mem_t *m)
 
 		// Hunt with the programmed site filter. Voice and the return to control use the acquired NAC.
 		c.rx_nac = c.tx_nac = p25_follow_nac(&t->f);
+		c.rx_alias = t->what == P25_FOLLOW_TUNE_GROUP ? p25_follow_alias(&t->f) : 0;
+		c.control_only = t->what == P25_FOLLOW_TUNE_CONTROL;
 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
 #if P25_P2_RX
 		// A call on a two-slot carrier: its slot's receiver instead of the Phase 1 engine, opened after the tune
@@ -1031,6 +1037,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 #endif
 		radio_p25_params(ch, number, own_id, &cfg);
 #if CONFIG_IMBE
+#if RFOUNDRY_NO_PCM
+	radio_imbe_pcm_block(mem->pcm);
+#endif
 	imbeVoiceBegin(&mem->voice, P25_VOICE_FRAMES, TX_FRAMES);	// a call plays once a whole LDU is queued
 	hooks = &voice_hooks;
 #endif
@@ -1228,7 +1237,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 
 		if (p->active) {
 			n.flags |= RADIO_P25_RX;
-			if (p->begun && !p->enc)
+			if (p->begun && !p->wrong && !p->enc)
 				n.flags |= RADIO_P25_PLAYED;
 		}
 		if (p->enc)
@@ -1296,7 +1305,7 @@ bool radio_p25_poll(radio_p25_view_t *v)
 static void voice_tx(bool on)
 {
 #if CONFIG_IMBE
-	imbeVoiceTx(on);
+	radio_imbe_tx(on, TX_RESERVE_MS);
 #else
 	(void)on;
 #endif
