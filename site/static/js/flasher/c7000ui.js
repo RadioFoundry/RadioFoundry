@@ -714,6 +714,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	// on: the radio may still be on (the off step is listed here)
 	const listen = async (why, on) => {
 		abort?.abort();
+		if (!c.stream) return cableStep({ text: t("flash.c7.connect.lost") });	// a cable fault dropped it: chosen again
 		const ac = (abort = new AbortController());
 		const t0 = Date.now();
 		const hints = h("div");

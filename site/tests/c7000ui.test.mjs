@@ -897,6 +897,25 @@ test("connect step: a radio that is heard and hears nothing is said as a cable t
 	assert.equal([forwards.at(-1)].flat().filter(Boolean).at(-1).textContent, "Try Again");
 });
 
+// Field: the wait for the boot ROM started on a session a cable fault had left without a cable, failed on the missing
+// one, and the install went on without it
+test("connect step: with the cable dropped, the boot ROM wait asks for the cable again", async () => {
+	const stream = { buf: new Uint8Array(0), clear() {}, take() { return new Uint8Array(0); }, async write() {}, async close() {} };
+	const forwards = [];
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message });
+	deadCable(state, stream);
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	const button = (label) => [forwards.at(-1)].flat().find((x) => x?.textContent === label);
+	for (let i = 0; i < 500 && !button("Radio Is Off"); i++) await sleep(20);
+	state.c7.stream = null;
+	button("Radio Is Off").click();
+	await sleep(20);
+	assert.ok(button("Choose Cable"), "the cable step again");
+	assert.match(box.textContent, /stopped answering on the cable/);
+});
+
 // Field: a PL2303 adapter in a bad state read the line at another rate; the page listened on for its full 3 minutes
 test("connect step: the radio's greeting read at the wrong rate is said as a cable fault at once, with Try Again", async () => {
 	const stream = { buf: new Uint8Array(0), received: 0, lineErrors: 0, clear() { this.buf = new Uint8Array(0); },

@@ -118,6 +118,29 @@ test("factory update mode: leaving the step while the page listens stops the lis
 	assert.ok(r2.calls.aborted && r2.calls.write === 0);
 });
 
+test("factory update mode: a session without its cable, or with a lost one, opens it again before it listens", async () => {
+	for (const stream of [null, { lost: true }]) {
+		let opened = 0, refuse = true;
+		const r = route(radio, { reopen: async () => {
+			opened++;
+			if (refuse) throw Object.assign(new Error("no port selected"), { name: "NotFoundError" });
+			return (r.state.c7.stream = { lost: false });
+		} });
+		r.state.c7.stream = stream;
+		const box = r.routes.iapRestoreView(backup(), null, () => {});
+		box.isConnected = true;
+		r.forwards.at(-1).click();
+		await sleep(10);
+		assert.deepEqual([opened, r.calls.made], [1, 0], "no cable chosen: nothing listens");
+		refuse = false;
+		r.forwards.at(-1).click();	// Try Again
+		await sleep(10);
+		assert.deepEqual([opened, r.calls.made, r.calls.listen], [2, 1, 1], "listens on the cable just opened");
+		box.isConnected = false;
+		await sleep(300);
+	}
+});
+
 test("factory update mode: on the page, Cancel stops the listening and offers the step again", async () => {
 	const { forwards, calls, routes } = route();
 	const box = routes.iapRestoreView(backup(), null, () => {});

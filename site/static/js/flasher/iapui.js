@@ -739,6 +739,21 @@ export function makeStockRoutes(host) {
 			prog.el.hidden = true;
 			const stop = new AbortController();
 			S().forward(button(t("flash.c7.connect.cancel"), () => stop.abort(), { quiet: true }));
+			// The session has no cable (a cable fault dropped it before this step) or its device went away: opened again
+			// here, on the user's click, or every try would fail on the missing one
+			if (reopen && (!c.stream || c.stream.lost)) {
+				c.iapReady = false;
+				try {
+					await reopen();
+				} catch (e) {
+					if (S().c7 !== c || !box.isConnected) return;
+					careful.hidden = true;
+					fill(status, e?.name === "NotFoundError" ? null : errorNotice(ctx.errorText(e)));
+					go.disabled = false;
+					S().forward(button(t("flash.c7.write.again"), () => run(), { primary: true }));
+					return;
+				}
+			}
 			// The user left this step (Back, Start over) while the page listens: stop listening, or a radio switched on
 			// with its keys later, for anything else, would be erased by a step no longer on the page. Nothing is drawn
 			// then. A write that started runs to its end
