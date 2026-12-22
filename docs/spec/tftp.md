@@ -194,8 +194,8 @@ dropped (`cjk_font_flash_reset`), so the next character drawn comes from the new
 - Host: `tests/host/cjkFontFlashTest.c` — the flash face on a simulated NOR: header validation, the fallback to a
   stored image, blank slots, the glyph cache and its reset; and cjkfont.bin through the TFTP file: a whole transfer
   read back, refusals before any erase, a transfer that stops leaving no face, and writes off.
-- HIL: `tests/hil/test_net_services.py` (`--allow-usb-switch`): `info.txt`, two reads of `codeplug.bin` identical and
-  equal to the stored image; with `--allow-codeplug-write` also: back up, write a channel rename, read it back, write
-  the backup again and verify it byte for byte, as `test_cps.py` does over the CPS.
+- HIL: `tests/hil/test_net_services.py` (`--allow-usb-switch`): `info.txt`, one read of `codeplug.bin` checked against the
+  flash by the fast codeplug protocol's block CRCs; with `--allow-codeplug-write --full-transfer` also: `codeplug.bin`
+  with the HIL zone's DMR channel renamed written and read back, the block CRCs showing nothing else changed.
   Debug link view keys (section `net_svc`): `tftp.state` (0 idle, 1 reading, 2 writing, 3 committing, 4 dallying)
   `tftp.reads tftp.writes tftp.errors tftp.timeouts tftp.retransmits tftp.last_size tftp.blksize tftp.write_allowed`.

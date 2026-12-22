@@ -45,7 +45,7 @@ def _setup(radio, pytestconfig, tx=False):
         skip("not_built", "built without the DMR data features")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
+    radio.dmr_vfo(round(freq * 1e6))
     if tx:
         radio.lowest_power()
     own = int(radio.view(["dmr"])["dmr.own_id"])

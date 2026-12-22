@@ -654,6 +654,7 @@ source = ["core/codeplug/codeplug.c"]
 switch = "NAND_STORAGE"
 hardware = "SPI NAND data flash"
 spec = "docs/spec/nand-sectors.md"
+source = ["drivers/flash/nand_store", "drivers/flash/nand_sectors", "drivers/flash/nand_blocks"]
 
 [feature.codec_check]
 spec = "docs/spec/codec-placement.md"
@@ -679,6 +680,17 @@ switch = "DEBUGLINK_DMRIP"
 spec = "docs/spec/debuglink.md"
 source = ["core/debuglink/debuglink_dmrip.c", "core/debuglink/dl_dmrip.c", "core/debuglink/dl_dmrip.h",
           "tools/rfoundry/rfoundry/dmrip.py"]
+
+[feature.fota]
+switch = "FOTA"
+spec = "docs/spec/fota.md"
+source = ["core/fota", "core/debuglink/debuglink_fota.c", "boot", "tools/fota", "hal/hal_fota.h"]
+manual = ["push over Bluetooth: tools/fota/fota_push.py --port <the Bluetooth serial port> --timeout 3 push NEW.bin --from OLD.bin",
+          "a resumed transfer: push --no-install, stop it halfway, restart the radio, push again: only the missing chunks go"]
+
+[feature.fota_unsigned]
+switch = "FOTA_UNSIGNED"
+spec = "docs/spec/fota.md"
 
 [feature.audio_probe]
 switch = "AUDIO_PROBE"
