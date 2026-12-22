@@ -3197,7 +3197,8 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		int8_t slot = s.rx_slot;	// the start clears the slot lock, so keep it to lock again
 
 		s.running = false;
-		if (start_engine(&c, s.cb, s.cb_ctx, true) && s.running && slot != 0)
+		// Also for a start that stands as a fault: nothing is sent then, and the next restart locks the slot
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && slot != 0)
 			x_rx_lock_slot(slot);
 	} else {
 		// Not started (FM): nothing is asked that the chip could answer, so the boot is its answer. Kept, the fault

@@ -3518,6 +3518,26 @@ static void test_dmr_restart(void)
 	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
 	CHECK(d != NULL && d[0] == 2);
 
+	// The port refuses enter at one restart: the next one still locks the slot
+	sct_dmr_port_t ep = port;
+
+	ep.enter = c_enter;
+	enter_ok = true;
+	sct_dmr_init(&ep);
+	CHECK(m->start(&rmo, on_event, NULL));
+	answer_start(10);
+	m->rx_lock_slot(2);
+	enter_ok = false;
+	nsent = 0;
+	sct_dmr_restarted(true, 2000);
+	CHECK(nsent == 0);
+	enter_ok = true;
+	sct_dmr_restarted(true, 3000);
+	answer_start(3000);
+	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 2);
+	sct_dmr_init(&port);
+
 	// Stopped (FM): the boot ends the fault, no restart every 30 s
 	CHECK(m->start(&rmo, on_event, NULL));
 	sct_dmr_poll(3000);
