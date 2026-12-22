@@ -16,8 +16,8 @@ reuse.
 ## The files
 
 A board's files list only how it differs from its platform. The platform's defaults are in `platform/<p>/`:
-`platform.mk` (compiler, part defines, HAL modules), `config.mk` (feature defaults), `common.ld` (the sections) and
-`FreeRTOSConfig.h`. Glue that every radio with the same part on that SoC shares is in a subdirectory the board lists
+`platform.mk` (compiler, part defines, HAL modules), `config.mk` (feature defaults), `common.ld` (the sections, with
+`INCLUDE fota_app_hdr.ld` after the vector table for the FOTA app header) and `FreeRTOSConfig.h`. Glue that every radio with the same part on that SoC shares is in a subdirectory the board lists
 in `BOARD_DIRS`. The board then keeps only its wiring and what its chips leave to it.
 
 | Subdirectory | For |

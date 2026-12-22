@@ -59,6 +59,8 @@ Pass criteria:
   txlim.last_hz is the VFO's tx_hz. The harness's own limit is put back.
 - test_tot_warning (radio_tx): tot_s 6, tot_warn_s 3: tot_warning=1 between 2.5 and 4.5 s after key-up, then
   tx_deny=timeout and the state leaves tx between 5.4 and 7.5 s.
+- test_dmr_timeout_setting (radio_tx): change the radio time-out to 3 s on a simplex DMR channel that inherits
+  it. Without reselecting, the next call must end with tx_deny=timeout.
 - test_roger_beep (radio_tx): roger_beep 1, 1.5 s over: roger=1 is seen after PTT release while still transmitting,
   then the state returns to rx within 1 s.
 - test_tone_burst (radio_tx): TONE_BURST 1: state tx and tone_burst=1 within 1 s; TONE_BURST 0: rx within 1 s.
@@ -122,11 +124,11 @@ WORDS = {"set.bcl": {"off": 0, "carrier": 1, "wrong_tone": 2}, "set.scan_resume"
 
 
 def features(radio):
-    return radio.link.view(["features"])
+    return radio.link.view(["features", "radio_set"])
 
 
 def wait_features(radio, pred, timeout=3.0, what="features"):
-    return radio.wait_for(pred, timeout, sections=("features",), what=what)
+    return radio.wait_for(pred, timeout, sections=("features", "radio_set"), what=what)
 
 
 def wait_ui_dual(radio):
@@ -708,6 +710,35 @@ def test_tot_warning(fm_tx):
     assert deny == "timeout", deny
 
 
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.radio_tx
+@pytest.mark.needs_switch("DMR")
+def test_dmr_timeout_setting(radio, pytestconfig):
+    """Change just the time-out after tuning. Any other call reconfiguration could hide #1554."""
+    if "DMR" not in radio.features():
+        skip("not_built", "built without DMR")
+    radio.go_home()
+    radio.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr", simplex=True)
+    radio.lowest_power(absolute=True)
+    if int(radio.view(["dmr"])["dmr.own_id"]) == 0:
+        skip("state", "the radio has no DMR ID")
+    if 0 < int(radio.core()["tot_s"]) <= 6:
+        skip("state", "need an initial time-out longer than the test or off")
+    with settings(radio, tot_s=3):
+        if radio.core()["tot_s"] != "3":
+            skip("state", "the channel has its own time-out")
+        start = time.monotonic()
+        try:
+            radio.link.ptt(True, max_ms=6000)
+            radio.wait_for(lambda v: v.get("state") == "tx", 1.0, what="DMR TX")
+            end = radio.wait_for(lambda v: v.get("state") != "tx", 4.5, what="the new DMR time-out")
+            elapsed = time.monotonic() - start
+            assert end.get("tx_deny") == "timeout", end.get("tx_deny")
+            assert 2.7 <= elapsed <= 5.0, elapsed
+        finally:
+            radio.link.ptt(False)
+
+
 @pytest.mark.feature("fm_tx_tones")
 @pytest.mark.radio_tx
 @pytest.mark.needs_switch("VFO", "FM")
@@ -1115,7 +1146,7 @@ def test_scan_every_mode(radio, sdr_bench, pytestconfig):
         if mode == "ysf":
             # To the channel's receive DG-ID, repeated for a zone round or more inside the board's key-up
             from test_ysf import BAUD, DEV_HZ, RX_VOICE_FRAMES, SCAN_KEY_S, STORED_RX_DGID, bench_call
-            data, n = bench_call(tmp, "N0CALL", "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
+            data, n = bench_call(tmp, pytestconfig, "N0CALL", "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
             key_s = min(SCAN_KEY_S, sdr_bench.max_key_s(SCAN_KEY_S + 2) - 2)
             reps = max(1, int(key_s * BAUD / n))
             return sdr_bench.tx_start("fsk4", freq, None, max_s=reps * n / BAUD + 1, symbols=n, hex=data,

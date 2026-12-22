@@ -14,7 +14,7 @@
     rfoundry_debug.py key --mask 0xBITS --hold MS    physical key bits
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
-    rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ, power lowest|LEVEL|+1, copy-vfo, ...
+    rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ [TX_MHZ], power lowest|LEVEL|+1, copy-vfo, ...
     rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
@@ -258,7 +258,8 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
-                 "ysf_rooms", "bt", "fota", "aprs_rx"]
+                 "ysf_rooms", "bt", "fota", "aprs_rx", "dmr_modem", "p25_p2", "radio_set",
+                 "net_tcp", "board_more"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -1477,8 +1478,9 @@ class DebugLink:
     def vfo(self, on):
         self.radio(OP_VFO, bytes([1 if on else 0]))
 
-    def vfo_set(self, hz):
-        self.radio(OP_VFO_SET, struct.pack("<I", int(hz)))
+    def vfo_set(self, hz, tx_hz=None):
+        """The VFO's frequency: simplex, or a split with tx_hz"""
+        self.radio(OP_VFO_SET, struct.pack("<I", int(hz)) + (b"" if tx_hz is None else struct.pack("<I", int(tx_hz))))
 
     def vfo_step(self, d):
         self.radio(OP_VFO_STEP, struct.pack("<b", d))
@@ -2377,7 +2379,7 @@ def cmd_radio(link, a):
     elif op == "vfo":
         link.vfo(args[:1] != ["off"])
     elif op == "freq":
-        link.vfo_set(round(num(0, float) * 1e6))
+        link.vfo_set(round(num(0, float) * 1e6), round(num(1, float) * 1e6) if len(args) > 1 else None)
     elif op == "step":
         link.vfo_step(num(0))
     elif op == "power":               # power lowest|highest|LEVEL|+N|-N (never wraps)

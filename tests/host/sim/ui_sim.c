@@ -2149,6 +2149,8 @@ bool ui_svc_vox(bool on)
 	changed();
 	return true;
 }
+static const radio_view_t *save_view;	// ui_svc_selected_view: what a save acts on, NULL the radio's view
+void ui_svc_selected_view(const radio_view_t *v) { save_view = v; }
 bool ui_svc_save_channel(void)
 {
 	if (sim_hold())
@@ -3208,7 +3210,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&crash_sim, 0, sizeof crash_sim);
 	memset(&zs_sim, 0, sizeof zs_sim);
 	ptt_blocked = false;
-	ui_app_init();
+	ui_app_init(&view);
 	presses = 0;
 	advance(200);
 }
@@ -3397,6 +3399,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "apos") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].pos + 1u);
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
+	else if (strcmp(key, "savepos") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->zone_pos + 1u : 0u);
 	else if (strcmp(key, "bpos") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].pos + 1u);
 	else if (strcmp(key, "avfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].vfo);
 	else if (strcmp(key, "bfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)ui_st.dual.pane[1].rx_hz);
@@ -4233,7 +4236,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
-		ui_app_init();
+		ui_app_init(&view);
 		advance(200);
 		return true;
 	}
