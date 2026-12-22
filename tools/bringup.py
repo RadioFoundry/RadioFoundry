@@ -20,8 +20,8 @@ A radio's state for a feature is resolved, never typed:
 The rule for the two config.mk lists: docs/build-config.md, "Unsupported, not written, unconfirmed". A test skips a
 feature that isn't built as not_built (n/a and not written alike: the firmware leaves it out).
 A required feature's status never understates it. The newest run record that ran it decides: pass, fail, partial
-(excused skips) or "needs re-run" (its source paths differ in the tree from the hashes the record keeps, beyond
-comments in C sources; its spec may change freely).
+(excused skips) or "needs re-run" (its source paths differ in the tree from the hashes the record keeps; its spec
+may change freely).
 Without one, the board's seed record (<board>/seed.json, the evidence from before its first run) decides, marked as a
 seed. With neither the feature is "built, not yet recorded". Only a failing record shows a failure.
 
@@ -59,47 +59,54 @@ def die(msg):
 
 # ── board data ──
 #
-# Everything below reads boards only through _board(), and _board() only through the board registry
+# Everything below reads boards only through _boards(), and _boards() only through the board registry
 # (tools/boards.py): the board list, the debug link names, config.mk's BOARD_UNSUPPORTED and BOARD_NOT_WRITTEN with
 # each switch's reason,
 # board.toml [features] (the unsupported marks) and each switch's default (by make).
 
-_BOARDS = None   # id -> board, each loaded when first asked for: make runs about half a second a board
+_BOARDS = None		# every board, once loaded
+_ONE = {}		# boards loaded one at a time (list and run need only theirs)
 
 
-def _registry():
+def _load(only=None):
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import boards as registry
-    return registry
-
-
-def _board_ids():
-    """Every board id (boards/*/board.mk), without running make."""
-    return _registry().board_dirs(ROOT)
-
-
-def _board(bid):
-    """One board: {unsupported: {switch: reason}, not_written: {switch: reason}, config, overrides,
-    debuglink_names}."""
-    global _BOARDS
-    if _BOARDS is None:
-        _BOARDS = {}
-    if bid not in _BOARDS:
-        registry = _registry()
-        sws = switches()
-        try:
-            b = registry.load(ROOT, only=[bid], more_vars=[f"CONFIG_{s}" for s in sws])[bid]
-        except registry.RegistryError as e:
-            die(f"board registry: {e}")
-        _BOARDS[bid] = {"unsupported": b.unsupported, "not_written": b.not_written,
-                        "config": {s: b.mk.get(f"CONFIG_{s}", "") for s in sws},
+    sws = switches() + derived_switches()
+    out = {}
+    try:
+        for bid, b in registry.load(ROOT, only).items():
+            mk = registry.make_vars(ROOT, bid, [f"CONFIG_{s}" for s in sws])
+            out[bid] = {"unsupported": b.unsupported, "not_written": b.not_written,
+                        "config": {s: mk.get(f"CONFIG_{s}", "") for s in sws},
                         "overrides": b.get("features", {}), "debuglink_names": b.debuglink_names()}
-    return _BOARDS[bid]
+    except registry.RegistryError as e:
+        die(f"board registry: {e}")
+    return out
 
 
 def _boards():
-    """Every board, as _board() gives it."""
-    return {bid: _board(bid) for bid in _board_ids()}
+    """Every board: id -> {unsupported: {switch: reason}, not_written: {switch: reason}, config, overrides,
+    debuglink_names}."""
+    global _BOARDS
+    if _BOARDS is None:
+        _BOARDS = _load()
+    return _BOARDS
+
+
+def _board(board):
+    """One board's entry, as in _boards(), loading only that board (make runs per board; all of them take seconds);
+    dies on an unknown board."""
+    if _BOARDS is not None:
+        if board not in _BOARDS:
+            die(f"no board {board!r} (boards/*/board.mk)")
+        return _BOARDS[board]
+    if board not in _ONE:
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import boards as registry
+        if board not in registry.board_dirs(ROOT):
+            die(f"no board {board!r} (boards/*/board.mk)")
+        _ONE.update(_load([board]))
+    return _ONE[board]
 
 
 # ── the checklist ──
@@ -113,6 +120,14 @@ def switches():
     return m.group(1).replace("\\\n", " ").split()
 
 
+def derived_switches():
+    """The switches config/features.mk derives from others (CONFIG_IMBE from CONFIG_P25 and BOARD_NO_PCM): the build
+    defines them beside FEATURES (FEATURE_DEFS), and a test may need one (needs_switch)."""
+    text = open(os.path.join(ROOT, "config", "features.mk")).read()
+    m = re.search(r"^FEATURE_DEFS\s*:=\s*\$\(foreach f,\$\(FEATURES\)([^,]*),", text, re.M)
+    return m.group(1).split() if m else []
+
+
 def load_features(path=FEATURES_TOML):
     """The checklist as a list of entries, each with its id ([feature.<id>])."""
     with open(path, "rb") as f:
@@ -122,6 +137,9 @@ def load_features(path=FEATURES_TOML):
         e = dict(e, id=fid)
         for k in ("source", "planned_tests", "manual"):
             e.setdefault(k, [])
+            # a plain string here walks character by character wherever these are iterated (print_owner)
+            if not isinstance(e[k], list) or not all(isinstance(x, str) for x in e[k]):
+                raise SystemExit(f"features.toml: [feature.{fid}] {k} must be a list of strings")
         e.setdefault("switch", None)
         e.setdefault("requires", None)
         feats.append(e)
@@ -173,17 +191,7 @@ def _tree_texts():
     return _TREE
 
 
-_DEFAULT_SOURCE = {}
-
-
 def default_source(switch):
-    """What the Makefile builds for the switch, as _default_source() finds it (once a switch: it reads the tree)."""
-    if switch not in _DEFAULT_SOURCE:
-        _DEFAULT_SOURCE[switch] = _default_source(switch)
-    return list(_DEFAULT_SOURCE[switch])
-
-
-def _default_source(switch):
     """What the Makefile builds for the switch (inside an ifeq / ifneq on it, or a -$(CONFIG_X) line), else the files
     that test CONFIG_<switch> (core/config.h, which names them all, left out)."""
     if not switch:
@@ -207,22 +215,8 @@ def _default_source(switch):
                     found.append(tok)
     if found:
         return found
-    return sorted(_switch_users().get(switch, ()))
-
-
-_SWITCH_USERS = None
-
-
-def _switch_users():
-    """switch -> the files that test CONFIG_<switch> (core/config.h left out), from one pass over the tree."""
-    global _SWITCH_USERS
-    if _SWITCH_USERS is None:
-        _SWITCH_USERS = {}
-        for p, t in _tree_texts().items():
-            if p != os.path.join("core", "config.h"):
-                for sw in set(re.findall(r"\bCONFIG_(\w+)\b", t)):
-                    _SWITCH_USERS.setdefault(sw, []).append(p)
-    return _SWITCH_USERS
+    pat = re.compile(rf"\bCONFIG_{switch}\b")
+    return sorted(p for p, t in _tree_texts().items() if p != os.path.join("core", "config.h") and pat.search(t))
 
 
 def feature_paths(e):
@@ -255,7 +249,8 @@ def resolve(board, e):
 
 
 def absent_switches(board):
-    """The switches a board leaves out by design: n/a, not written, or off in its default build. A test marked
+    """The switches a board leaves out by design: n/a, not written, or off in its default build (a derived one
+    included: CONFIG_IMBE is off on a board without a PCM path). A test marked
     needs_switch for one of them skips not_built there, and bring-up excuses that (tests/hil/bringup_plugin.py)."""
     bd = _board(board)
     return sorted(set(bd["unsupported"]) | set(bd["not_written"]) | {s for s, v in bd["config"].items() if v != "y"})
@@ -317,7 +312,6 @@ def load_records(results=RESULTS):
 
 
 _HASHES = {}
-_LS_TREE = {}   # rev -> {path: object id} of every file and directory, from one ls-tree
 _TREE_REV = None
 
 
@@ -339,12 +333,12 @@ def source_hashes(e, rev=None):
     paths = [p.rstrip("/") for p in feature_paths(e)]
     key = (rev, tuple(paths))
     if key not in _HASHES:
-        if rev not in _LS_TREE:
-            _LS_TREE[rev] = {path: meta.split()[2] for meta, _, path in (
-                line.partition("\t") for line in git("ls-tree", "-r", "-t", rev, check=False).stdout.splitlines())}
-        # As `git ls-tree rev -- <paths>` reports them, which records hold: a directory listed with a path inside it
-        # is descended into, not hashed itself
-        _HASHES[key] = {p: None if any(q.startswith(p + "/") for q in paths) else _LS_TREE[rev].get(p) for p in paths}
+        out = dict.fromkeys(paths)
+        for line in git("ls-tree", rev, "--", *paths, check=False).stdout.splitlines():
+            meta, _, path = line.partition("\t")
+            if path in out:
+                out[path] = meta.split()[2]
+        _HASHES[key] = out
     return _HASHES[key]
 
 
@@ -358,100 +352,7 @@ def stale(hashes, e):
     now = source_hashes(e)
     code = {p.rstrip("/") for p in feature_paths(e)[1:]}
     doc_only = {e["spec"].rstrip("/")} - code
-    return sorted(p for p in set(now) | set(hashes)
-                  if p not in doc_only and now.get(p) != hashes.get(p) and not same_code(p, hashes.get(p), now.get(p)))
-
-
-# C-family sources whose comments can be told apart from code without a compiler
-C_LIKE = (".c", ".h", ".S", ".ld")
-_C_TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/', re.S)
-
-
-def code_text(src):
-    """C source without its comments and with whitespace runs folded (to one newline where a run held one, else one
-    space). String and character literals stay as they are."""
-    out, at = [], 0
-    for m in _C_TOKEN.finditer(src):
-        out.append(src[at:m.start()])
-        out.append(m.group() if m.group()[0] in "\"'" else " ")
-        at = m.end()
-    out.append(src[at:])
-    parts = re.split(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')', "".join(out))
-    for i in range(0, len(parts), 2):
-        parts[i] = re.sub(r"\s+", lambda w: "\n" if "\n" in w.group() else " ", parts[i])
-    return "".join(parts).strip()
-
-
-_SAME_CODE = {}
-
-
-def same_code(path, old, new):
-    """True when two git objects (blobs, or trees, of the source path) differ only in the comments of C-family files:
-    the firmware that ran is the same, so the record stands. Any other difference, a file added or removed, or a file
-    of another kind that changed, counts."""
-    if not old or not new:
-        return False
-    if (path, old, new) not in _SAME_CODE:
-        _SAME_CODE[(path, old, new)] = _same_code(path, old, new)
-    return _SAME_CODE[(path, old, new)]
-
-
-_CAT = None
-
-
-def cat(oid):
-    """(type, bytes) of a git object, or (None, b"") when the repository lacks it. One `git cat-file --batch` serves
-    every lookup: a process a lookup costs seconds on a board with many records."""
-    global _CAT
-    if _CAT is None:
-        _CAT = subprocess.Popen(["git", "cat-file", "--batch"], cwd=ROOT, stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE)
-    _CAT.stdin.write(oid.encode() + b"\n")
-    _CAT.stdin.flush()
-    head = _CAT.stdout.readline().split()
-    if len(head) != 3:
-        return None, b""
-    data = _CAT.stdout.read(int(head[2]))
-    _CAT.stdout.read(1)
-    return head[1].decode(), data
-
-
-_TREES = {}
-
-
-def _objects(path, oid):
-    """file path -> blob id: every file under a tree, or the one file a blob is."""
-    if cat(oid)[0] != "tree":
-        return {path: oid}
-    if oid not in _TREES:
-        _TREES[oid] = [line.partition("\t") for line in git("ls-tree", "-r", oid, check=False).stdout.splitlines()]
-    return {path + "/" + name: meta.split()[2] for meta, _, name in _TREES[oid]}
-
-
-_CODE = {}
-
-
-def _code_of(oid):
-    """code_text() of a blob, or None when the repository lacks it."""
-    if oid not in _CODE:
-        kind, data = cat(oid)
-        _CODE[oid] = code_text(data.decode(errors="replace")) if kind == "blob" else None
-    return _CODE[oid]
-
-
-def _same_code(path, old, new):
-    a, b = _objects(path, old), _objects(path, new)
-    if set(a) != set(b):
-        return False
-    for f in a:
-        if a[f] == b[f]:
-            continue
-        if not f.endswith(C_LIKE):
-            return False
-        x, y = _code_of(a[f]), _code_of(b[f])
-        if x is None or y is None or x != y:
-            return False
-    return True
+    return sorted(p for p in set(now) | set(hashes) if p not in doc_only and now.get(p) != hashes.get(p))
 
 
 NOT_RECORDED = "built, not yet recorded"
@@ -501,8 +402,7 @@ def feature_status(board, e, records, tests=None):
 
 def cmd_list(args):
     feats = load_features(args.features)
-    if args.radio not in _board_ids():
-        die(f"no board {args.radio!r} (boards/*/board.mk)")
+    _board(args.radio)
     records = load_records(args.results)
     found = collected(args)
     by_feat = tests_by_feature(found)
@@ -546,7 +446,7 @@ def print_owner(rows, head="owner actions (run with --manual; they're asked for 
 
 def cmd_status(args):
     feats = load_features(args.features)
-    boards = _board_ids() if not args.radio else [args.radio]
+    boards = sorted(_boards()) if not args.radio else [args.radio]
     records = load_records(args.results)
     table = {e["id"]: {} for e in feats}
     for b in boards:
@@ -624,8 +524,7 @@ class RadioLock:
 
 def cmd_run(args):
     feats = load_features(args.features)
-    if args.radio not in _board_ids():
-        die(f"no board {args.radio!r} (boards/*/board.mk)")
+    _board(args.radio)
     if not args.no_record and not git_checkout():
         die(f"{NO_GIT}, and a record needs the commit: run from a clone, or pass --no-record")
     by_id = {e["id"]: e for e in feats}
@@ -693,9 +592,32 @@ def cmd_run(args):
     return rc
 
 
-def check(feats, boards, records, found, all_switches):
+def reported_feature_errors():
+    """A HIL test that asks `"X" in radio.features()` needs X in the version reply's features= (build_info.c); a
+    switch missing there makes the test skip as not built on every radio"""
+    with open(os.path.join(ROOT, "core", "hostlink", "build_info.c")) as f:
+        # every name in a string of them: one a line ("DMR,"), or several in one ("P25,P25_TRUNK,")
+        reported = {n for lit in re.findall(r'"((?:[A-Z0-9_]+,)+)"', f.read()) for n in lit.split(",") if n}
+    errs = []
+    hil = os.path.join(ROOT, "tests", "hil")
+    for name in sorted(os.listdir(hil)):
+        if not name.endswith(".py"):
+            continue
+        with open(os.path.join(hil, name)) as f:
+            src = f.read()
+        asked = set(re.findall(r'"([A-Z][A-Z0-9_]+)"\s+(?:not\s+)?in\s+\w+\.features\(\)', src))
+        for group in re.findall(r'for\s+\w+\s+in\s+\(([^)]*)\):\s*\n\s*if\s+\w+\s+not\s+in\s+\w+\.features\(\)', src):
+            asked |= set(re.findall(r'"([A-Z0-9_]+)"', group))
+        for s in sorted(asked - reported):
+            errs.append(f"tests/hil/{name}: asks the radio for {s}, which core/hostlink/build_info.c doesn't report")
+    return errs
+
+
+def check(feats, boards, records, found, all_switches, derived=()):
     """The consistency errors (strings), and notes. Missing or stale records are never errors: only a malformed
-    checklist, marker, override or record is."""
+    checklist, marker, override or record is. A feature's switch may also be a derived one (a part another switch
+    builds where the hardware has what it needs); every switch of all_switches needs an entry, a derived one doesn't."""
+    known = set(all_switches) | set(derived)
     errs, notes = [], []
     by_switch = {}
     for e in feats:
@@ -707,7 +629,7 @@ def check(feats, boards, records, found, all_switches):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", e["id"]):
             errs.append(f"{where}: the id is not snake case")
         if e["switch"]:
-            if e["switch"] not in all_switches:
+            if e["switch"] not in known:
                 errs.append(f"{where}: switch {e['switch']} is not in config/features.mk")
             by_switch.setdefault(e["switch"], []).append(e["id"])
         if e["requires"] and e["requires"] not in all_switches:
@@ -788,8 +710,9 @@ def check(feats, boards, records, found, all_switches):
             for f in r.get("features", []):
                 if f not in by_id:
                     notes.append(f"{where}: feature {f} is no longer in the checklist")
-            if re.search(r"/dev/|usbmodem|://|\bserial[=:]", json.dumps(r)):
+            if re.search(r"/dev/|usbmodem|://|\bserial[=:]|\b\d{1,3}(?:\.\d{1,3}){3}\b", json.dumps(r)):
                 errs.append(f"{where}: names a port, host or serial number")
+    errs += reported_feature_errors()
     # TODO(commit 9): the claim blocks in the docs (feature matrix, README, 23-radios.md) are generated from the
     # records; until they exist there is nothing to compare, so claims against records is not checked yet
     notes.append("claims against records: not checked until the docs' claim blocks are generated")
@@ -808,7 +731,7 @@ def check_seed(r, b, by_id):
     where, errs = r["_file"], []
     if os.path.basename(where) != "seed.json":
         errs.append(f"{where}: a seed record is named seed.json")
-    for k in ("format", "board", "date", "features"):
+    for k in ("format", "board", "source", "date", "features"):
         if k not in r:
             errs.append(f"{where}: no {k}")
     if r.get("board") != b:
@@ -826,7 +749,7 @@ def check_seed(r, b, by_id):
             continue
         if row.get("source") and not os.path.exists(os.path.join(ROOT, row["source"])):
             errs.append(f"{where}: {f}: source {row['source']} does not exist")
-    if re.search(r"/dev/|usbmodem|://|\bserial[=:]", json.dumps(r)):
+    if re.search(r"/dev/|usbmodem|://|\bserial[=:]|\b\d{1,3}(?:\.\d{1,3}){3}\b", json.dumps(r)):
         errs.append(f"{where}: names a port, host or serial number")
     return errs
 
@@ -837,7 +760,7 @@ def cmd_check(args):
     boards = _boards()
     records = load_records(args.results)
     found = collected(args)
-    errs, notes = check(feats, boards, records, found, all_switches)
+    errs, notes = check(feats, boards, records, found, all_switches, derived_switches())
     if found is None:
         notes.append("pytest not installed: the tests' feature markers not checked")
     for n in notes:

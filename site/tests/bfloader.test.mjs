@@ -138,7 +138,7 @@ test("Baofeng updater: listening passes over other answers until the loader ackn
 });
 
 test("Baofeng updater: steps 1-3 once per power-on; the instance that did them writes, a new one finds nothing", async () => {
-	// the radio: after step 3 it ignores step 1 and waits for step 4 until switched off
+	// the radio (hardware-dm32.md 13.2): after step 3 it ignores step 1 and waits for step 4 until switched off
 	const { s, fake } = bench();
 	const first = loaderOn(s);
 	assert.deepEqual(await first.listen(1000), { id: fx.id });
@@ -200,7 +200,7 @@ test("practice radio: switched on with its keys held it enters the updater, whic
 	assert.ok(equal(r.progmem.subarray(C.app_start, C.app_start + data.length), data));
 	assert.ok(r.progmem.subarray(C.app_start + data.length + 1024).every((b) => b === 0xFF), "the rest of the area erased");
 	assert.ok(equal(r.progmem.subarray(0, C.app_start), sim.progmem.subarray(0, C.app_start)), "the loader is never written");
-	// the radio starts what was written by itself after the end of transfer, no power cycle
+	// the radio starts what was written by itself after the end of transfer, no power cycle (13.2)
 	await new Promise((ok) => setTimeout(ok, 300));
 	assert.ok(r.events.includes("restart"));
 	assert.equal(r.state, "firmware");
@@ -254,8 +254,9 @@ test("the connect step always sends ahead and offers the factory update mode to 
 	assert.equal(connects.filter((x) => /onUpdateMode/.test(x)).length, 2, "install and restore pass the factory way in");
 	assert.equal(connects.filter((x) => !/onUpdateMode|restart:/.test(x)).length, 1, "only the backup goes without: nothing can be read in update mode");
 	assert.equal(connects.filter((x) => /restart:/.test(x)).length, 1, "and the restart task, which only leaves the loader");
-	// every wait for the boot ROM sends the answer ahead
-	const waits = [...src.matchAll(/waitForRom\(([^)]*)\)/g)].map((m) => m[1]);
+	// every wait for the boot ROM sends the answer ahead. Not the bridge's: a second SoC's BL2 is RadioFoundry's,
+	// reached through the first SoC with no power cycle
+	const waits = [...src.matchAll(/waitForRom\(([^\n]*?)\);/g)].map((m) => m[1]).filter((w) => !/BRIDGE_(ROM_WAIT|LISTEN_MS)/.test(w));
 	assert.ok(waits.length >= 2 && waits.every((w) => /repeat: ROM_REPEAT/.test(w)), waits.join(" | "));
 	const failed = src.slice(src.indexOf("const romFailed"), src.indexOf("const factoryWay"));
 	assert.match(failed, /factoryWay\(\)/);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// MD-9600 debug link view keys (the `board` section, docs/spec/debuglink.md 3.7): what a first power-up and a HIL test need to see without a screen. The board
+// MD-9600 debug link view keys (the `board` section, docs/spec/debuglink.md 3.7; key list in
+// docs/spec/hardware-md9600.md 19.6): what a first power-up and a HIL test need to see without a screen. The board
 // revision and where it came from, the clock that started, the flash, the calibration and option blocks, the key
 // matrix, the ADC scan and the levels the radio code drives on the supply and transmitter switches.
 #include "config.h"
@@ -180,10 +181,17 @@ bool md9600_view_line(uint8_t i, char *buf, uint8_t len)
 	case 27:	// the start-up AK2365A read test: yes V1-V4, no V4A / V5, unknown no verdict
 		dl_fmt(buf, len, "rev.ak2365=%s", r.if_chip < 3 ? if_chips[r.if_chip] : "?");
 		return true;
+	case 28: {	// the calibration grid per band, first-last in Hz (the record's, else the standard one)
+		uint32_t uf, ul, vf, vl;
+		md9600_cal_grid(false, &uf, &ul);
+		md9600_cal_grid(true, &vf, &vl);
+		dl_fmt(buf, len, "cal.grid=%u-%u,%u-%u", (unsigned)vf, (unsigned)vl, (unsigned)uf, (unsigned)ul);
+		return true;
+	}
 	default:
 		break;
 	}
-	uint8_t a = (uint8_t)(i - 28u);
+	uint8_t a = (uint8_t)(i - 29u);
 	if (a < MD9600_ADC_COUNT) {
 		dl_fmt(buf, len, "adc.%s=%u", adc_names[a], md9600_adc_raw(a));
 		return true;

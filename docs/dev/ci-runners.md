@@ -1,194 +1,169 @@
 <!-- SPDX-License-Identifier: MIT -->
-<!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
-# CI runners and images
+# CI Runners and Images
 
-This page covers where the [CI](ci.md) workflows run and the container images that hold the toolchains: the Gitea
-runner, GitHub's hosted runners, the self-hosted runner image, the toolchain images, and the hardware-in-the-loop
-runner. For what each workflow runs, see [Continuous integration](ci.md).
+Where the [CI](ci.md) workflows run: the Gitea runner, the GitHub self-hosted runner, GitHub's hosted runners, the
+csky-elf container image and the hardware-in-the-loop runner.
 
 ## The Gitea runner
 
-The Gitea runner is an Ubuntu 24.04 VM running `gitea-runner` (`act_runner.service`, configured in
-`/etc/gitea_runner.conf`). It maps the labels `ubuntu-latest`, `ubuntu-24.04`, and `ubuntu-22.04` to
-`docker.gitea.com/runner-images`. Each job runs as root in a fresh container of that image, and the workspace is a
-Docker volume.
-
-The runner mounts the host's Docker socket into job containers (`container.docker_host` is empty), and the C-SKY jobs
-use it: `run.sh` starts the csky-elf image with the job container's volumes (`--volumes-from`). The image therefore
-never has to be the job's own container (it has no Node.js for the JavaScript actions), and the runner's
+A VM (Ubuntu 24.04) running `gitea-runner` (`act_runner.service`, configuration in
+`/etc/gitea_runner.conf`), with the labels `ubuntu-latest`, `ubuntu-24.04` and `ubuntu-22.04` mapped to
+`docker.gitea.com/runner-images`. Each job runs in a fresh container of that image, as root; the workspace is a
+Docker volume. The runner mounts the host's Docker socket into job containers (`container.docker_host` empty), which
+the C-SKY jobs use: `run.sh` starts the csky-elf image with the job container's volumes (`--volumes-from`), so the
+image never has to be the job's own container (it has no Node.js for the JavaScript actions) and the runner's
 `force_pull: true` never tries to fetch the locally built image from Docker Hub.
 
-Keep the following in mind:
+Things to know:
 
-- The root disk is small and holds Docker's storage: the job containers, workspaces, and the runner's cache. The
-  trimmed toolchain and the pruning of build trees (the default in `tools/ci.sh`) keep the jobs small. Check `df -h /`
-  before you add jobs. `build.sh` builds the toolchain in `/scratch`.
-- The VM's virtual CPU lacks x86-64-v2, which NumPy wheels from PyPI require (they stop with "NumPy was built with
-  baseline optimizations (X86_V2)"). The workflows install NumPy from Ubuntu's packages instead.
-- Gitea runs `schedule`, `workflow_dispatch` (with inputs), path filters, `vars`, `concurrency`, the cache
-  (`actions/cache@v4` on the runner's built-in cache server), and `actions/upload-artifact@v4`. Older Gitea versions
-  ignore `concurrency`, so superseded runs finish instead of being canceled. Gitea writes the job summary
-  (`$GITHUB_STEP_SUMMARY`) but doesn't show it; the size and coverage tables are also in the logs.
+- The root disk is small and holds Docker's storage (the job containers, workspaces and the runner's cache). The trimmed
+  toolchain and the pruning of build trees (the default in `tools/ci.sh`) keep the jobs small; check `df -h /` before adding jobs. `/scratch` is
+  where `build.sh` builds the toolchain.
+- The VM's virtual CPU lacks x86-64-v2, which current NumPy wheels from PyPI require (they stop with "NumPy was built
+  with baseline optimizations (X86_V2)"). The workflows install NumPy from Ubuntu's packages instead, which works;
+  a Proxmox CPU type of `x86-64-v2-AES` or `host` would remove the limit.
+- Gitea runs `schedule`, `workflow_dispatch` (with inputs), path filters, `vars`, `concurrency` (older Gitea
+  versions ignore it, so superseded runs then finish instead of being canceled), the cache
+  (`actions/cache@v4` on the runner's built-in cache server) and `actions/upload-artifact@v4`. The job summary
+  (`$GITHUB_STEP_SUMMARY`) is written but not shown by Gitea; the size and coverage tables are also in the logs.
 
 ## GitHub hosted runners
 
-On GitHub, every workflow runs on GitHub's hosted runners (`ubuntu-24.04`, and for `release.yml`'s rfoundry builds
-`ubuntu-22.04`, macOS, and Windows), except `hil.yml` (see [HIL runner](#hil-runner)). The repository is public, so
-they cost nothing. Each job starts on a fresh VM, installs what it needs (`apt-get`, the pinned Arm toolchain), and
-pulls the public csky-elf image for the C-SKY builds. On a private copy they use the account's Actions minutes, so
-`ci.yml` and `nightly.yml` run there only when the repository variable `RFOUNDRY_CI_GITHUB` is `true`.
+On GitHub every workflow runs on GitHub's hosted runners (`ubuntu-24.04`, and for `release.yml`'s rfoundry builds
+`ubuntu-22.04`, macOS and Windows), except `hil.yml` ([below](#hil-runner)). The repository is public, so they cost
+nothing. Each job starts on a fresh VM: it installs what it needs (`apt-get`, the pinned Arm toolchain) and pulls the
+public csky-elf image for the C-SKY builds. On a private copy they use the account's Actions minutes, so `ci.yml` and
+`nightly.yml` run there only when `RFOUNDRY_CI_GITHUB` is `true`.
 
 A fork's `pull_request` runs wait for a maintainer's approval (Settings, Actions, "Approval for running fork pull
-request workflows": all external contributors). Approve a run only after you read its changes to `.github/` and to the
+request workflows": all external contributors). Approve a run only after reading its changes to `.github/` and to the
 scripts the jobs run.
 
-## The self-hosted runner image
+## The GitHub self-hosted runner
 
-`tools/ci-runner/` holds a containerized runner for the Linux CI jobs, for a Docker host you own. No workflow routes a
-job to it, and the repository variable `RFOUNDRY_CI_RUNNER` is unused. To set it up, see
-[tools/ci-runner/README.md](../../tools/ci-runner/README.md).
-
-### How the runner is isolated
-
-- **A fresh container per job.** The runner is registered once. Its configuration and credentials (`.runner`,
-  `.credentials*`) stay on the host in `STATE_DIR` (mode 700), mounted read-only. The loop starts
-  `docker run --rm ... run`, which copies them into the empty `/work`, runs `run.sh --once` (one job, then exit), and
-  removes the container. The next job gets a new container from the image. The setup doesn't use `--ephemeral`: an
-  ephemeral runner needs a new registration for every job, which needs a long-lived admin token on the host.
-- **Unprivileged.** The container runs as the user `runner`, with `--cap-drop ALL`, `no-new-privileges`, no Docker
-  socket, no host network, and no host directories except the work directory and the read-only registration.
-  `--cpus`, `--memory` (no swap beyond it), and `--pids-limit` come from the runner's env file.
-- **Egress through one proxy.** The job container is only on a Docker network created with `--internal`: no route to
-  the LAN, the host, or the internet, and no DNS for outside names. The proxy container (`rfoundry-ci-proxy`:
-  tinyproxy, user `nobody`, read-only, 0.5 CPU, 64 MB) is on that network and on a normal bridge. It allows CONNECT
-  to port 443 of the hosts in `proxy/allow` (GitHub, its Actions services and artifact storage, the npm registry, and
-  PyPI), refuses everything else, and resolves the names. The runner reaches it through `https_proxy` and
-  `http_proxy`, with `no_proxy` empty. Anything a job needs from elsewhere, such as nodejs.org, must be in the image.
-- **What a job can still do.** A job runs as the same user as the runner, so it can read the runner's credentials, as
-  on any runner. With them, someone could take this runner's place and receive later jobs of this repository until the
-  runner is removed. For this reason, only this repository's own branches run code on it, never forks.
+Retired: no workflow routes a job to it any more, and the repository variable `RFOUNDRY_CI_RUNNER` is unused. The
+image and its job gate stay in `tools/ci-runner/` (its README has the setup).
 
 ### Which jobs it takes
 
-A self-hosted runner on a public repository runs any `pull_request` job that names its label, from a fork's own copy of
-a workflow. `tools/ci-runner/job-gate.sh` is the runner's job-started hook (`ACTIONS_RUNNER_HOOK_JOB_STARTED`, set in
-the image). The runner runs it before the first step of every job, and a job it refuses fails before anything from the
-workflow runs.
-
-The gate takes a job only when its workflow file is this repository's, from `main` or a `v*` tag: a push to `main`, a
-schedule, a manual run on `main`, `pull_request_target`, `workflow_run`, or a release tag. A `pull_request` run uses
-the pull request's own workflow file, which can name any label, so the gate always refuses it. `RFOUNDRY_CI_REPO` (the
-env file's `REPO`) is the repository it accepts. `job-gate-test.sh` checks the cases, and `tools/ci.sh` runs it. Never
-send the runner a job that runs a pull request's code.
-
-A refused job shows `rfoundry job gate: refused ...` in its "Set up runner" step. The gate then stops the runner,
-because a failed hook alone still lets the job's `if: always()` steps run. The container ends, the loop starts a new
-one (which can wait up to ten minutes for GitHub to drop the stopped runner's session), and GitHub fails the job. Then
-check that the workflow sends that job to GitHub's runners.
+None. A self-hosted runner on a public repository runs any `pull_request` job that names its label, from a fork's
+own copy of a workflow, so bringing one back takes `tools/ci-runner/job-gate.sh` (it refuses every workflow that isn't
+`main`'s or a `v*` tag's) and never a job that runs a pull request's code.
 
 ## The csky-elf image
 
-The C-SKY jobs use the image that `platform/hrc7000/platform.toml` `[toolchain] image` names,
-`ghcr.io/radiofoundry/rfoundry-csky-gcc14:<date>`. It's a public package: anyone can pull it, with no login. The
-repository variable `RFOUNDRY_CSKY_IMAGE` overrides it in `ci.yml`, `nightly.yml`, and `release.yml`; `pr-tests.yml`
-reads no variable.
+The C-SKY jobs use the image `platform/hrc7000/platform.toml` `[toolchain] image` names,
+`ghcr.io/radiofoundry/rfoundry-csky-gcc<major>:<tag>@sha256:<digest>`, a public package: anyone can pull it, with no
+login. The tag is multi-platform: an amd64 host (the CI runners) pulls the amd64 image, an arm64 host (an Apple silicon
+Mac) the arm64 one, so neither runs the other's under emulation. The repository variable `RFOUNDRY_CSKY_IMAGE`
+overrides it in `ci.yml`, `nightly.yml` and `release.yml` (`pr-tests.yml` reads no variable); leave it unset to
+follow the pin. The scripts that build
+and publish it are in `tools/docker/toolchains/` ([README](../../tools/docker/toolchains/README.md)):
+`build-csky-gcc.sh` builds the image for `[toolchain] version` (`rfoundry/csky-gcc<major>:<version>-<date>`, with
+`-arm64` on an arm64 host) and `publish-csky-gcc.sh` checks and publishes it (below).
+`tools/docker/csky-toolchain/run.sh` uses an image already on the Docker host, and pulls one only when the name starts
+with a registry host (`ghcr.io/...`, `docker.io/...`), never a bare name from Docker Hub. When the image can't be had,
+a CI or nightly job ends with a notice instead of failing; the release job fails.
 
-- `tools/docker/csky-toolchain/build.sh` builds the image, tagged locally as `rfoundry/csky-gcc14:<date>` and
-  `:latest`.
-- `tools/docker/csky-toolchain/push.sh` publishes it.
-- `tools/docker/csky-toolchain/run.sh` uses an image already on the Docker host. It pulls one only when the name starts
-  with a registry host (`ghcr.io/...`, `docker.io/...`), never a bare name from Docker Hub.
+### Publishing it to GitHub Packages (ghcr.io)
 
-When the image isn't available, a CI or nightly job ends with a notice instead of failing, and the release job fails.
+Publish a new image only when the toolchain changes (`[toolchain] version`, `tools/build-csky-toolchain.sh`, the
+Dockerfiles): the pin carries the digest, so nothing reads a rebuilt image until the pin names it. Each architecture
+is built on a host of its own (natively the build takes under an hour; under emulation many hours), checked, pushed,
+and then the two are joined under one tag. The scripts are in `tools/docker/toolchains/`. TAG defaults to
+`<[toolchain] version>-<yyyymmdd>`, as the Arm images are tagged:
 
-### Publish the image to GitHub Packages
+| Step | Script | Does |
+|---|---|---|
+| 1, on an x86_64 host | `publish-csky-gcc.sh [--no-check] REPO [TAG]` | `build-csky-gcc.sh`, then `csky-firmware-sums.sh` in the new image and in the pinned one: every csky board's `.bin` files must be the same byte for byte. Pushes `REPO:TAG-amd64` with `push.sh` |
+| 2, on an arm64 host | the same | the same, `REPO:TAG-arm64` |
+| 3, anywhere | `multiarch.sh REPO:TAG REPO:TAG-amd64 REPO:TAG-arm64` | one multi-platform tag; prints `REPO:TAG@sha256:<digest>` to pin |
 
-To publish, log the runner VM's Docker in to ghcr.io with a token that has the `write:packages` scope, push, and log
-out. The token goes through stdin, so it never appears in a command line, a file in the repository, or a log.
+`publish-csky-gcc.sh` refuses a `REPO:TAG-<arch>` that is already in the registry. `--no-check` skips comparing with
+the pinned image and prints the new image's sums instead, for a compiler bump (`[toolchain] version`), when the sums
+change: run the first host with `--no-check`, put those sums in the pin pull request, and pass them as `EXPECT=<file>`
+on the second host so the two architectures are still checked against each other. `SRC=<local image>` publishes an
+image already built instead of building one; `EXPECT=<file>` takes the expected sums from `csky-firmware-sums.sh`
+output (same commit) instead of building with the pinned image, which on the other architecture runs under emulation.
+`multiarch.sh` refuses a source that is more than one platform or two sources of the same one. The digest it prints is
+the index's, so it pins both images; each host pulls exactly the manifest its source tag named. A new pin therefore
+gives the CI runners a new amd64 image too: the firmware check in `publish-csky-gcc.sh` is what keeps their output the
+same.
 
-```sh
+**On GitHub**, the `csky-image.yml` workflow runs the three steps within one compiler version (Actions, C-SKY image,
+Run workflow, on `main`; the package is `rfoundry-csky-gcc<major>` from `[toolchain] version`, and the tag defaults to
+`<version>-<yyyymmdd>` with the day's date): one job sums the pinned image's firmware, `publish-csky-gcc.sh` runs on
+`ubuntu-24.04` and `ubuntu-24.04-arm` with `EXPECT` set to those sums, and `multiarch.sh` joins them. The run's summary
+has the line to pin. It pushes with the job's own token, so the package needs the repository once in its "Manage
+Actions access" with the **Write** role (a package a person pushed first doesn't list it).
+
+**By hand**, log Docker in with a token through stdin (it never appears in a command line, a file in the repository or
+a log), run the steps, and log out again:
+
+```
 gh auth refresh -h github.com -s write:packages
-gh auth token | ssh <runner-vm> 'docker login ghcr.io -u <github-user> --password-stdin'
-ssh <runner-vm> 'cd <a checkout> && tools/docker/csky-toolchain/push.sh ghcr.io/<owner>/rfoundry-csky-gcc14'
-ssh <runner-vm> 'docker logout ghcr.io'
+gh auth token | docker login ghcr.io -u <github-user> --password-stdin
+tools/docker/toolchains/publish-csky-gcc.sh ghcr.io/<owner>/rfoundry-csky-gcc<major> <tag>   # on each architecture
+tools/docker/toolchains/multiarch.sh ghcr.io/<owner>/rfoundry-csky-gcc<major>:<tag> \
+	ghcr.io/<owner>/rfoundry-csky-gcc<major>:<tag>-amd64 ghcr.io/<owner>/rfoundry-csky-gcc<major>:<tag>-arm64
+docker logout ghcr.io
 gh auth refresh -h github.com -r write:packages          # optional: drop the scope again
 ```
 
-`push.sh REPO [TAG...]` tags the local image (`SRC`, default `rfoundry/csky-gcc14:latest`) as `REPO:<its dated tag>`
-and `REPO:latest`, pushes both, and prints the digest. It never handles a credential: log in before and out after. The
-same script pushes to Docker Hub (`push.sh docker.io/<user>/rfoundry-csky-gcc14` after `docker login`).
+None of the scripts handles a credential: log in before and out after. `tools/docker/toolchains/push.sh SRC REPO`
+pushes any other local image the same way, to ghcr.io or to Docker Hub (`docker.io/<user>/...` after `docker login`).
 
-A new package on ghcr.io is private. Make it public (the package's settings, "Change visibility"), then set
-`[toolchain] image` in `platform/hrc7000/platform.toml` to the new dated tag. A fixed tag keeps CI reproducible;
-`latest` follows each push.
-
-A private copy of the repository can keep a private image instead:
-
-1. Set `RFOUNDRY_CSKY_IMAGE` to the image and `RFOUNDRY_CSKY_REGISTRY=ghcr.io`.
-2. In the package's "Manage Actions access", give the repository read access. `ci.yml`, `nightly.yml`, and
-   `release.yml` then log in with the job's own token (`packages: read`).
-3. On the Gitea runner, pull the image once on the VM, or set the secret `RFOUNDRY_CSKY_REGISTRY_TOKEN` (a classic
-   token with only `read:packages`) and the variable `RFOUNDRY_CSKY_REGISTRY_USER`.
-
-## Toolchain images
-
-The images in `tools/docker/toolchains/` hold a firmware toolchain plus `make`, `python3`, and `git`, enough for
-`make BOARD=<b>`. Each image is built for the host's own architecture, so an Apple silicon Mac runs it natively. For
-how to build, run, and publish them, see
-[tools/docker/toolchains/README.md](../../tools/docker/toolchains/README.md).
-
-| Image (`ghcr.io/radiofoundry/`) | Toolchain | Script |
-|---|---|---|
-| `rfoundry-arm-gcc15` | Arm GNU Toolchain 15.2.rel1, Arm's prebuilt release | `build-arm-gcc.sh` |
-| `rfoundry-csky-gcc15` | csky-elf GCC 15.2.0, built by `tools/build-csky-toolchain.sh` | `build-csky-gcc.sh` |
-| `rfoundry-arm-ci` | The Arm toolchain CI pins, as `tools/install-arm-toolchain.sh` installs it (x86_64 only, no shell). CI copies it out instead of downloading Arm's archive | `build-arm-ci.sh` |
-
-Tags are `<version>-<yyyymmdd>` and `latest` for amd64, and the same with `-arm64` for arm64 (`latest-arm64`). The
-images CI uses are the ones `platform/<p>/platform.toml` `[toolchain]` names.
+A new package on ghcr.io is **private**: make it public (the package's settings, "Change visibility"), then set
+`[toolchain] image` in `platform/hrc7000/platform.toml` to what `multiarch.sh` printed, the tag and its digest (a fixed
+tag and digest keep CI reproducible). A private copy of the repository can keep a private image instead: set
+`RFOUNDRY_CSKY_IMAGE` to it and `RFOUNDRY_CSKY_REGISTRY=ghcr.io`, and give the package's "Manage Actions access" the
+repository with read access; `ci.yml`, `nightly.yml` and `release.yml` then log in with the job's own token
+(`packages: read`). On the Gitea runner, pull a private image once on the VM, or set the secret
+`RFOUNDRY_CSKY_REGISTRY_TOKEN` (a classic token with only `read:packages`) and the variable `RFOUNDRY_CSKY_REGISTRY_USER`.
 
 ## HIL runner
 
-`hil.yml` runs the hardware-in-the-loop suite ([tests/hil/README.md](../../tests/hil/README.md)) on a self-hosted
-runner labeled `rfoundry-hil`. That runner must be the machine with the radio on USB and network access to the bench
-board. To set one up on a Mac, use one of these runners:
+`hil.yml` runs the hardware-in-the-loop suite (`tests/hil/README.md`) on a self-hosted runner labeled `rfoundry-hil`,
+which has to be the machine with the radio on USB and network access to the bench board. To set
+one up on the bench Mac:
 
-- **Gitea:** Download `gitea-runner` (act_runner) for macOS arm64, then run
-  `gitea-runner register --instance https://<gitea-host> --token <registration token from the repository's Settings,
-  Actions, Runners> --name <runner name> --labels rfoundry-hil:host` and `gitea-runner daemon`. A LaunchAgent keeps it
-  running. The `:host` label runs jobs directly on the Mac, not in Docker, so the job sees the USB serial ports. The
-  JavaScript actions need `node` on the `PATH` (`brew install node`).
-- **GitHub, only on a private copy of the repository:** In Settings, Actions, Runners, choose New self-hosted runner,
-  macOS ARM64. Run `./config.sh` with the label `rfoundry-hil`, then `./svc.sh install` and `./svc.sh start`. Never do
-  this on the public repository: a pull request's own workflow could name the label and run on the machine with the
-  radio and the bench (see [Which jobs it takes](#which-jobs-it-takes)).
+- **Gitea** (the primary): download `gitea-runner` (act_runner) for macOS arm64, then
+  `gitea-runner register --instance https://<gitea-host> --token <registration token from the
+  repository's Settings, Actions, Runners> --name bench-mac --labels rfoundry-hil:host` and run
+  `gitea-runner daemon` (a LaunchAgent keeps it up). The `:host` label runs jobs directly on the Mac, not in Docker,
+  so the job sees the USB serial ports; the JavaScript actions need `node` on the PATH (`brew install node`).
+- **GitHub**: only on a private copy of the repository: Settings, Actions, Runners, New self-hosted runner, macOS
+  ARM64; run `./config.sh` with the label `rfoundry-hil`, then `./svc.sh install` and `./svc.sh start`. Never on the
+  public repository: a pull request's own workflow could name the label and run on the machine with the radio and the
+  bench ([above](#the-github-self-hosted-runner)).
 
-The runner's environment (the LaunchAgent's, or a `.env` file next to `gitea-runner`; never the repository) provides
-the following variables.
+The runner's environment (the LaunchAgent's, or a `.env` file next to `gitea-runner`; never the repository) provides:
 
 | Variable | What |
 |---|---|
-| `RFOUNDRY_BENCH_API` | The bench board, `HOST[:PORT]` |
-| `RFOUNDRY_PORT` | The radio's serial port when several are present |
-| `RFOUNDRY_HIL_AMBE` | The speech recording for `test_dmr_voice` (outside the repository) |
-| `RFOUNDRY_RADIO_LOCK` | The lock file everyone at the bench takes before using the radio (default `~/.rfoundry-radio.lock`). The job holds it with `lockf` for the whole run. `tools/bringup.py run` takes the same file, with `{port}` in it replaced by the radio's port; without the variable it locks `~/.rfoundry-radio-<port>.lock`, so a bench with two radios runs a bring-up on each |
+| `RFOUNDRY_BENCH_API` | the bench board, `HOST[:PORT]` |
+| `RFOUNDRY_PORT` | the radio's serial port when several are present |
+| `RFOUNDRY_HIL_AMBE` | optional: other AMBE+2 speech for the voice tests, in place of `tests/data/voice` (outside the repository) |
+| `RFOUNDRY_RADIO_LOCK` | the lock file everyone at the bench takes before using the radio (default `~/.rfoundry-radio.lock`); the job holds it with `lockf` for the whole run. `tools/bringup.py run` takes the same file, with `{port}` in it replaced by the radio's port; without the variable it locks `~/.rfoundry-radio-<port>.lock`, so a bench with two radios runs a bring-up on each |
 
-To run the suite, go to Actions, HIL, Run workflow, and set the inputs that map to the pytest flags: `rf`
-(`--allow-rf --allow-service-stop`), `usb_switch`, `codeplug_write`, `reboot`, a `-k` selection, and extra options.
-Without any of them, it runs the radio-only tests, which never transmit. A full run with RF takes 30 to 40 minutes. The
-JUnit XML and the screenshots are the `hil-results` artifact. A scheduled nightly run happens only when the repository
-variable `RFOUNDRY_HIL_SCHEDULE` is `true`, with the flags in `RFOUNDRY_HIL_SCHEDULE_FLAGS`.
+Run it from Actions, HIL, Run workflow, with the inputs that map to the pytest flags: `rf` (`--allow-rf
+--allow-service-stop`), `usb_switch`, `codeplug_write`, `reboot`, a `-k` selection and extra options. Without any
+it runs the radio-only tests, which never transmit. A full run with RF takes 30 to 40 minutes. The JUnit XML and
+the screenshots are the `hil-results` artifact. A scheduled nightly run happens only when the repository variable
+`RFOUNDRY_HIL_SCHEDULE` is `true`, with the flags in `RFOUNDRY_HIL_SCHEDULE_FLAGS`.
 
-Keep the following in mind:
+Gotchas:
 
-- **The workflow doesn't flash the radio.** Putting the radio in its bootloader takes a person (`tools/rfoundry`). The
-  job tests whatever is on the radio and prints its version first. Flash the commit to test before you start the run.
-- **USB personality tests can strand the radio.** `usb_switch` tests switch the radio to a CDC-NCM network adapter and
-  back. When macOS misses the NCM carrier, the radio can stay a network adapter, and only a power cycle brings the
+- **The radio's firmware isn't flashed by the workflow.** Putting the radio in its bootloader takes a person
+  (`tools/rfoundry`); the job tests whatever is on the radio and prints its version first. Flash the commit to test
+  before starting the run.
+- **USB personality tests can strand the radio.** `usb_switch` tests switch the radio to a CDC-NCM network adapter
+  and back. When macOS misses the NCM carrier the radio can stay a network adapter, and only a power cycle brings the
   serial port back; later tests then skip with "no radio". Leave `usb_switch` off for unattended runs.
 - **Transmitting stays on the approved test frequencies.** The RF tests use the defaults in `tests/hil/conftest.py`
-  (DMR, FM, and APRS AFSK at the lowest power; APRS sends the operator's call). Never pass other frequencies in the
-  `extra` input, and run `rf` only with the dummy load or antenna of the bench setup.
-- **One radio, one run.** The workflow's concurrency group keeps HIL runs one at a time and never cancels a running one,
-  which might be transmitting or restoring a codeplug. The lock keeps people and agents off the radio meanwhile.
-- **An offline runner delays the run.** A manual run waits in the queue (Gitea) or fails after a day (GitHub).
+  (DMR, FM and APRS AFSK at the lowest power; APRS sends the operator's call). Never pass
+  other frequencies in the `extra` input, and run `rf` only with the dummy load or antenna of the bench set-up.
+- **One radio, one run.** The workflow's concurrency group keeps HIL runs one at a time and never cancels a running
+  one (it might be transmitting or restoring a codeplug); the lock keeps people and agents off the radio meanwhile.
+- If the runner is offline a manual run waits in the queue (Gitea) or fails after a day (GitHub).

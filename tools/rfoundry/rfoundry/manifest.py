@@ -14,7 +14,7 @@
                             {"addr": "0x080FFF80", "size": 128}],
                 "keep_supported": true},
       "features": "FM,SUBTONE,DMR,...",
-      "toolchain": "arm-none-eabi-gcc 13.3.rel1"
+      "toolchain": "arm-none-eabi-gcc 15.2.rel1"
     }
 
 A release image never includes the codec ("included": false); verify() refuses one whose ranges reach into a codec
@@ -22,7 +22,7 @@ sector, so "keep the radio's codec" can never be undone by the image itself.
 
 The image is one range, the application at the board's base. (Releases made while the DM-1701's codec code sat in
 sectors 7 and 8 carried its read-only data in sector 9 as a second range; they also name the codec profile from before
-the codec moved, "dm1701-v0206-csv", so verify() refuses them.)
+the codec moved, "dm1701-v0206-csv", so verify() refuses them: docs/spec/codec-placement.md.)
 """
 import hashlib
 import json
@@ -173,10 +173,14 @@ def verify(manifest, image, board_id=None):
 
 
 def for_dev_build(board, image, version="dev"):
-    """A manifest for a local build without one (rfoundry flash build/dm1701/rfoundry_dm1701.bin --board dm1701)"""
+    """A manifest for a local build without one (rfoundry flash build/dm1701/rfoundry_dm1701.bin --board dm1701). Its
+    build_options are the ones the image's board name gives (#941)."""
     m = generate(board, image, version, "0" * 40)
     m["git"] = "unknown"
     m["dev_build"] = True
+    opts = board.options_in_image(image)
+    if opts:
+        m["build_options"] = opts
     return m
 
 

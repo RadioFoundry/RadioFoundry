@@ -6,6 +6,7 @@
 #include "rt10.h"
 #include "pins.h"
 #include "platform.h"
+#include "ui/fmt.h"
 #if CONFIG_DMR
 #include "dmr_glue.h"
 #include "audio_pcm.h"
@@ -22,7 +23,7 @@ static const band_t bands[] = {
 	{ 902000000, 928000000, true },
 };
 
-// Power levels
+// Power levels (hardware-rt10.md 5)
 static const char *const power_names[] = { "L", "H" };
 
 static const keymap_entry_t keymap[] = {
@@ -35,9 +36,27 @@ static const keymap_entry_t keymap[] = {
 static const uint8_t side_keys[] = { KEY_SK1, KEY_SK2 };
 static const char *const side_key_names[] = { "SK1", "SK2" };
 
+// The support info (docs/spec/support-info.md 2): the RF chip's ID register as start-up read it (hardware-rt10.md);
+// the HR_C7000 is the MCU line
+static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
+{
+	if (i != 0) {
+		return false;
+	}
+	uint16_t id;
+	uint32_t nacks;
+	rt10_rf_info(&id, &nacks);
+	*role = BOARD_HW_RF;
+	sbuf_t b;
+	sb_init(&b, buf, len);
+	sb_str(&b, "FD6818 id ");
+	sb_hex(&b, id, 4);
+	return true;
+}
+
 const board_t board = {
 	.name = "RT10",
-	.caps = CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0,
+	.caps = CAP_BEEP_NOT_IN_FM_TX | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
@@ -66,7 +85,10 @@ const board_t board = {
 #endif
 #endif
 #if CONFIG_APRS_AFSK
-	.afsk = &hrc_afsk,	// through the HR_C7000
+	.afsk = &hrc_afsk,	// through the HR_C7000 (hardware-rt10.md 7.2)
+#endif
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap_rx,	// host audio (USRP); FM transmit waits for a measured tap_level
 #endif
 #if CONFIG_HOSTLINK
 	.host_port = &hrc_host_uart_stream,
@@ -76,9 +98,10 @@ const board_t board = {
 #endif
 	.system = &hrc_system,
 	.chip_reg = rt10_chip_reg,
+	.hw_line = hw_line,
 };
 
-// The boot ROM's reset-default IO mux is kept (UART0, JTAG); SPI0 to the data flash. The power
+// hardware-rt10.md 3: the boot ROM's reset-default IO mux is kept (UART0, JTAG); SPI0 to the data flash. The power
 // latch goes high before anything else so the radio stays on
 static void io_init(void)
 {
@@ -127,7 +150,7 @@ void board_early_init(void)
 
 // Everything the core stores lives in the upper half of the data flash, above the original firmware's data (0x1300 up)
 // and below the activation block (0x1FE000) and the factory calibration (0x1FF000), which are never written
-//
+// (hardware-rt10.md 4)
 static const hal_flash_map_t flash_map = {
 	.settings_addr = 0x100000u,
 	.settings_size = 0x008000u,	// 8 sectors

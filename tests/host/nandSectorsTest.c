@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // drivers/flash/nand_sectors on a simulated NAND region, and core/storage + core/settings on top of it.
 //
-// The simulated NAND: 2 KB pages with 64 spare bytes, erase sets a block to 0xFF, a page takes one program and only
+// The simulated NAND: 2 KB or 4 KB pages (every suite runs on both) with 64 spare bytes, erase sets a block to 0xFF, a page takes one program and only
 // in page order within its block (anything else is counted as a violation), program only clears bits, an internal
 // data move copies a page through the buffer. Factory bad blocks carry the mark and refuse program and erase; worn
 // blocks report program or erase failures; a page can read back wrong once. A power cut after N operations tears the
@@ -29,17 +29,25 @@ void storage_quick_unlock(void) {}
 
 // --- The simulated NAND ---
 
-#define PAGE		2048u
 #define SPARE		64u
-#define RAW		(PAGE + SPARE)
+#define RAW_MAX		(NAND_SECTORS_PAGE_MAX + SPARE)
+#define RAW		(sim_page + SPARE)
 #define MAX_BLOCKS	24u
 #define MAX_PPB		64u
+
+static uint32_t sim_page = NAND_SECTORS_PAGE_MIN;	// the simulated chip's page size: each suite runs with both
+
+// Pages in a sector's data record
+static uint32_t rec(void)
+{
+	return NAND_SECTORS_SECTOR / sim_page;
+}
 
 typedef enum { TEAR_ECC, TEAR_DATA, TEAR_BLANK, TEAR_MODES } tear_t;
 
 static struct {
 	uint16_t ppb, blocks;
-	uint8_t data[MAX_BLOCKS * MAX_PPB][RAW];
+	uint8_t data[MAX_BLOCKS * MAX_PPB][RAW_MAX];
 	bool ecc_fail[MAX_BLOCKS * MAX_PPB];		// reads of the page fail ECC
 	uint16_t next[MAX_BLOCKS];			// the next page that may be programmed in each block
 	bool factory_bad[MAX_BLOCKS];
@@ -109,7 +117,7 @@ static bool sim_read(void *ctx, uint32_t page, uint16_t column, void *buf, uint3
 static nand_result_t sim_program(void *ctx, uint32_t page, uint32_t src, const nand_chunk_t *chunks, unsigned n)
 {
 	(void)ctx;
-	static uint8_t buf[RAW];
+	static uint8_t buf[RAW_MAX];
 	bool torn;
 	uint16_t b = (uint16_t)(page / nand.ppb);
 	if (page >= (uint32_t)nand.blocks * nand.ppb) {
@@ -150,7 +158,7 @@ static nand_result_t sim_program(void *ctx, uint32_t page, uint32_t src, const n
 			break;
 		case TEAR_DATA:		// the spare area made it (and reads clean), part of the data didn't
 			for (uint32_t i = 0; i < RAW; i++) {
-				d[i] &= i < PAGE / 2 || i >= PAGE ? buf[i] : 0xFF;
+				d[i] &= i < sim_page / 2 || i >= sim_page ? buf[i] : 0xFF;
 			}
 			break;
 		default:		// cut at once: nothing changed
@@ -216,7 +224,7 @@ static bool sim_block_bad(void *ctx, uint16_t b, bool *bad)
 	if (nand.off || b >= nand.blocks) {
 		return false;
 	}
-	*bad = nand.data[b * nand.ppb][PAGE] != 0xFF;
+	*bad = nand.data[b * nand.ppb][sim_page] != 0xFF;
 	return true;
 }
 
@@ -260,6 +268,7 @@ static bool mount(uint16_t blocks, uint16_t ppb, uint16_t sectors)
 {
 	dev.blocks = blocks;
 	dev.pages_per_block = ppb;
+	dev.page_size = (uint16_t)sim_page;
 	memset(&ns, 0, sizeof(ns));
 	ns.dev = &dev;
 	ns.sectors = sectors;
@@ -526,7 +535,7 @@ static void test_bad_blocks(void)
 	nand_sectors_get_stats(&ns, &st);
 	CHECK(st.retired >= 1);
 	CHECK(remount() && matches_model());
-	CHECK(nand.data[2 * 16][PAGE] == 0x00);	// marked
+	CHECK(nand.data[2 * 16][sim_page] == 0x00);	// marked
 
 	// A page that reads back wrong is written again elsewhere; the block is kept
 	nand_create(8, 16);
@@ -553,12 +562,12 @@ static void foreign_page(uint32_t page, unsigned how)
 		for (uint32_t i = 0; i < RAW; i++) {
 			d[i] = (uint8_t)rnd();
 		}
-		d[PAGE] = 0xFF;		// not the factory bad-block mark: that block would be left alone anyway
+		d[sim_page] = 0xFF;		// not the factory bad-block mark: that block would be left alone anyway
 	} else if (how == 1) {
-		fill(d, PAGE, page);
+		fill(d, sim_page, page);
 	} else {
-		d[PAGE + 4] = 0x00;
-		d[PAGE + 5] = 0x00;
+		d[sim_page + 4] = 0x00;
+		d[sim_page + 5] = 0x00;
 	}
 	nand.ecc_fail[page] = false;
 	nand.next[page / nand.ppb] = (uint16_t)(page % nand.ppb + 1u);
@@ -567,7 +576,7 @@ static void foreign_page(uint32_t page, unsigned how)
 // Mount must refuse and leave the chip exactly as it was
 static void expect_refused(uint16_t blocks, uint16_t ppb, uint16_t sectors, uint16_t block, const char *what)
 {
-	static uint8_t before[MAX_BLOCKS * MAX_PPB][RAW];
+	static uint8_t before[MAX_BLOCKS * MAX_PPB][RAW_MAX];
 	nand_sectors_stats_t st;
 	uint8_t buf[16];
 	memcpy(before, nand.data, sizeof(before));
@@ -626,7 +635,7 @@ static void test_foreign(void)
 	}
 	uint16_t victim = 0xFFFFu;
 	for (uint16_t b = 0; b < 8 && victim == 0xFFFFu; b++) {
-		if (live[b] == 0 && b != ns.open && nand.data[b * 16][PAGE + 8] == 0xFF) {
+		if (live[b] == 0 && b != ns.open && nand.data[b * 16][sim_page + 8] == 0xFF) {
 			victim = b;
 		}
 	}
@@ -647,8 +656,9 @@ static void test_foreign(void)
 	CHECK(remount() && matches_model());
 	fresh(8, 16, 12);
 	CHECK(rewrite_both(0, 1));
+	CHECK(rewrite_both(1, 2));		// page 1 holds a record with either page size
 	b0 = ns.open;
-	nand.data[b0 * 16u][PAGE + 8] ^= 0x01;	// page 0's spare area no longer checks: ECC-clean garbage
+	nand.data[b0 * 16u][sim_page + 8] ^= 0x01;	// page 0's spare area no longer checks: ECC-clean garbage
 	CHECK(remount());
 	nand_sectors_get_stats(&ns, &st);
 	CHECK(st.status == NAND_SECTORS_MOUNTED && st.foreign == 0);
@@ -657,7 +667,7 @@ static void test_foreign(void)
 	nand_create(8, 16);
 	memset(model, 0xFF, sizeof(model));
 	memset(nand.data[2 * 16], 0xA5, RAW);
-	nand.data[2 * 16][PAGE] = 0xFF;
+	nand.data[2 * 16][sim_page] = 0xFF;
 	nand.ecc_fail[2 * 16] = true;
 	nand.next[2] = 1;
 	CHECK(mount(8, 16, 12));
@@ -672,7 +682,7 @@ static void test_foreign(void)
 	CHECK(rewrite_both(0, 1));
 	uint16_t late = (uint16_t)((ns.open + 3u) % 8u);
 	foreign_page(late * 16u, 0);
-	uint8_t keep[RAW];
+	uint8_t keep[RAW_MAX];
 	memcpy(keep, nand.data[late * 16u], RAW);
 	for (uint32_t i = 0; i < 200; i++) {
 		CHECK(rewrite_both(rnd() % 12, i + 900));
@@ -976,15 +986,16 @@ static void test_settings(void)
 	CHECK(nand.violations == 0);
 }
 
-// --- The open-firmware CPS on the layer: the DB25-D's codeplug write ---
+// --- The open-firmware CPS on the layer: the DB25-D's codeplug write (docs/spec/hardware-db25d.md 6.6, 9) ---
 //
 // The logical map of boards/db25d/flash_db25d.c up to the end of the open-firmware flash image (no native codeplug or
 // staging: the CPS never writes them), on a bigger layer than the tests above use. hal_flash_t.replace is the DB25-D's
 // (nand_sectors_replace): one record per sector, no journal.
 
 #define BIG_SECTORS	0x120u			// 0x120000 / 4096
-// 13 blocks of 64 pages: the 271 image sectors take 542 pages (8.5 blocks), so garbage collection runs all the time
-#define BIG_BLOCKS	13u
+// 13 blocks of 64 2 KB pages (8 of 4 KB pages): the 271 image sectors take 542 pages (8.5 blocks) or 271 (4.2 blocks),
+// so garbage collection runs all the time
+#define BIG_BLOCKS	(sim_page == NAND_SECTORS_PAGE_MIN ? 13u : 8u)
 static uint16_t big_map[BIG_SECTORS];
 static uint8_t big_live[MAX_BLOCKS], big_flags[MAX_BLOCKS];
 static uint32_t big_order[MAX_BLOCKS];
@@ -1001,6 +1012,7 @@ static bool mount_big(void)
 {
 	dev.blocks = BIG_BLOCKS;
 	dev.pages_per_block = MAX_PPB;
+	dev.page_size = (uint16_t)sim_page;
 	memset(&ns, 0, sizeof(ns));
 	ns.dev = &dev;
 	ns.sectors = BIG_SECTORS;
@@ -1161,7 +1173,8 @@ static void test_cps(void)
 		printf("  CPS write of the images, pass %u: %u sectors, %u page programs (%.2f per sector), %u block erases\n",
 		       (unsigned)pass, (unsigned)w, (unsigned)(nand.programs - p0), (double)(nand.programs - p0) / w,
 		       (unsigned)(e1 - e0));
-		CHECK(nand.programs - p0 <= 2u * w + 2u * 64u);	// two pages a sector; a little more for the copies garbage collection makes
+		// One record a sector; a little more for the copies garbage collection makes
+		CHECK(nand.programs - p0 <= rec() * w + 2u * 64u);
 	}
 	CHECK(sectors == 15u + 256u);
 	CHECK(cps_ctl(5, 0));
@@ -1202,7 +1215,7 @@ static void test_cps(void)
 			CHECK(cps_write_sector(s * STORAGE_SECTOR, img));
 		}
 		printf("  journaled (no replace): %.1f page programs per sector\n", (double)(nand.programs - p0) / 16.0);
-		CHECK(nand.programs - p0 >= 16u * 8u);
+		CHECK(nand.programs - p0 >= 16u * 4u * rec());
 	}
 	hf.replace = hf_replace;
 	{
@@ -1259,7 +1272,7 @@ static void test_cps(void)
 				storage_get_stats(&ss);
 				printf("  write refused: free %u used %u bad %u errors %u storage errors %u out %zu %02x\n", d.blocks_free, d.blocks_used, d.blocks_bad, d.errors, ss.errors, cps_out_len, cps_out[0]);
 			}
-			if (total < 2) {
+			if (total < rec()) {
 				printf("  target %#x mode %u: %u ops\n", (unsigned)sec, mode, (unsigned)total);
 				failures++;
 			}
@@ -1338,16 +1351,330 @@ static void test_cps(void)
 	CHECK(nand.violations == 0);
 }
 
-int main(void)
+// A factory block test's mark at the start of page 0 of every block, the rest erased: blank to a device that names
+// the mark, foreign to one that doesn't; anything beyond the mark is still foreign
+static void mark_blocks(uint16_t blocks, uint16_t ppb)
 {
+	nand_create(blocks, ppb);
+	for (uint16_t b = 0; b < blocks; b++) {
+		uint8_t *d = nand.data[(uint32_t)b * ppb];
+		memset(d, 0x55, 10);
+		nand.next[b] = 1;
+	}
+}
+
+static void test_factory_mark(void)
+{
+	static const uint8_t mark[10] = { 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55 };
+	nand_sectors_stats_t st;
+
+	mark_blocks(8, 16);
+	expect_refused(8, 16, 12, 0, "a factory mark the device doesn't name");
+
+	dev.factory_mark = mark;
+	dev.factory_mark_len = sizeof(mark);
+	mark_blocks(8, 16);
+	memset(model, 0xFF, sizeof(model));
+	CHECK(mount(8, 16, 12));
+	nand_sectors_get_stats(&ns, &st);
+	CHECK(st.status == NAND_SECTORS_MOUNTED && st.foreign == 0);
+	for (uint32_t i = 0; i < 100; i++) {
+		CHECK(rewrite_both(rnd() % 12, i));
+	}
+	CHECK(remount() && matches_model());
+
+	// One byte past the mark, or a mark byte changed: foreign
+	mark_blocks(8, 16);
+	nand.data[3 * 16][10] = 0x00;
+	expect_refused(8, 16, 12, 3, "data after the factory mark");
+	mark_blocks(8, 16);
+	nand.data[5 * 16][2] = 0x54;
+	expect_refused(8, 16, 12, 5, "a changed factory mark");
+	dev.factory_mark = NULL;
+	dev.factory_mark_len = 0;
+	CHECK(nand.violations == 0);
+}
+
+static bool tail_all_ff(uint16_t blocks, uint16_t ppb, uint8_t tail)
+{
+	for (uint16_t b = 0; b < blocks; b++) {
+		for (uint16_t p = (uint16_t)(ppb - tail); p < ppb; p++) {
+			uint32_t page = (uint32_t)b * ppb + p;
+			for (uint32_t i = 0; i < RAW; i++) {
+				if (nand.data[page][i] != 0xFFu) {
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+static void test_tail_and_claimed(void)
+{
+	nand_sectors_stats_t st;
+
+	// Bad tail_reserved
+	nand_create(8, 16);
+	dev.tail_reserved = 15;
+	CHECK(!mount(8, 16, 12));
+	nand_sectors_get_stats(&ns, &st);
+	CHECK(st.status == NAND_SECTORS_BAD_SETUP);
+
+	// tail_reserved = 2: random writes + GC, tail stays 0xFF
+	dev.tail_reserved = 2;
+	nand_create(8, 16);
+	memset(model, 0xFF, sizeof(model));
+	CHECK(mount(8, 16, 12));
+	for (uint32_t i = 0; i < 120; i++) {
+		CHECK(rewrite_both(rnd() % 12, i + 100));
+	}
+	CHECK(tail_all_ff(8, 16, 2));
+	CHECK(remount() && matches_model());
+	CHECK(tail_all_ff(8, 16, 2));
+
+	// Claimed range with data the radio's own firmware left (with its marker at the end of the last page)
+	nand_create(8, 16);
+	for (uint16_t b = 0; b < 8; b++) {
+		for (uint16_t p = 0; p < 16; p++) {
+			memset(nand.data[(uint32_t)b * 16 + p], 0x5A, sim_page);
+		}
+		static const uint8_t marker[4] = { 0x55, 0x55, 0xAA, 0xAA };
+		memcpy(&nand.data[(uint32_t)b * 16 + 15][sim_page - 4], marker, 4);
+		nand.next[b] = 16;
+	}
+	// Without claimed: refused as foreign
+	dev.claimed = false;
+	expect_refused(8, 16, 12, 0, "foreign data without claimed");
+
+	// With claimed: mounts, erases blocks on first use, keeps tail 0xFF, and still recovers from a torn write
+	dev.claimed = true;
+	memset(model, 0xFF, sizeof(model));
+	CHECK(mount(8, 16, 12));
+	nand_sectors_get_stats(&ns, &st);
+	CHECK(st.status == NAND_SECTORS_MOUNTED && st.erases == 0);
+	for (uint32_t i = 0; i < 24; i++) {
+		CHECK(rewrite_both(i % 12, i + 500));
+	}
+	CHECK(matches_model());
+	// Only check tail on blocks that were actually allocated (erased) by us
+	for (uint16_t b = 0; b < 8; b++) {
+		if (nand.erases[b] > 0) {
+			for (uint16_t p = 14; p < 16; p++) {
+				for (uint32_t i = 0; i < RAW; i++) {
+					CHECK(nand.data[(uint32_t)b * 16 + p][i] == 0xFFu);
+				}
+			}
+		}
+	}
+	// Power cut on a rewrite in claimed mode: torn record falls back to previous valid content
+	uint32_t prev_ops = nand.ops;
+	CHECK(rewrite_both(0, 999));
+	uint32_t cut_ops = nand.ops - prev_ops;
+	CHECK(cut_ops >= 2);
+	nand.cut_at = nand.ops + 1;
+	nand.tear = TEAR_ECC;
+	(void)rewrite_both(0, 1000);
+	nand.cut_at = 0;
+	nand.off = false;
+	CHECK(remount());
+	uint8_t got[4096];
+	CHECK(nand_sectors_read(&ns, 0, got, sizeof(got)) && memcmp(got, &model[0], sizeof(got)) == 0);
+
+	dev.claimed = false;
+	dev.tail_reserved = 0;
+	CHECK(nand.violations == 0);
+}
+
+// --- The on-flash format ---
+
+// CRC-32 (IEEE 802.3, reflected), bit by bit: the test's own, so the format is checked against the spec, not against
+// the layer's code
+static uint32_t crc32_bits(uint32_t crc, const uint8_t *p, uint32_t len)
+{
+	while (len-- > 0) {
+		crc ^= *p++;
+		for (int k = 0; k < 8; k++) {
+			crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+		}
+	}
+	return crc;
+}
+
+static void le32(uint8_t *p, uint32_t v)
+{
+	for (int k = 0; k < 4; k++) {
+		p[k] = (uint8_t)(v >> (8 * k));
+	}
+}
+
+// One page of a record as docs/spec/nand-sectors.md lays it out: the data in the main area (data NULL: erased), the
+// 16 metadata bytes at spare byte 8, every other byte erased
+static void spec_page(uint8_t *d, uint32_t seq, uint16_t sector, uint8_t half, uint8_t kind, const uint8_t *data)
+{
+	static const uint8_t magic[4] = { 'N', 'S', 'L', '1' };
+	memset(d, 0xFF, RAW);
+	if (data != NULL) {
+		memcpy(d, data, sim_page);
+	}
+	uint8_t *m = &d[sim_page + 8];
+	le32(&m[0], seq);
+	m[4] = (uint8_t)sector;
+	m[5] = (uint8_t)(sector >> 8);
+	m[6] = half;
+	m[7] = kind;
+	le32(&m[8], ~crc32_bits(~0u, d, sim_page));
+	le32(&m[12], ~crc32_bits(crc32_bits(~0u, magic, 4), m, 12));
+}
+
+#define SPEC_DATA	0x5Du
+#define SPEC_ERASED	0xE5u
+
+// A sector's data record by hand at page first: rec() pages, half 0 first
+static void spec_record(uint32_t first, uint32_t seq, uint16_t sector, const uint8_t *data)
+{
+	for (uint32_t h = 0; h < rec(); h++) {
+		spec_page(nand.data[first + h], seq, sector, (uint8_t)h, SPEC_DATA, data + h * sim_page);
+	}
+	nand.next[first / nand.ppb] = (uint16_t)((first + rec()) % nand.ppb);
+}
+
+static void spec_erased(uint32_t page, uint32_t seq, uint16_t sector)
+{
+	spec_page(nand.data[page], seq, sector, 0, SPEC_ERASED, NULL);
+	nand.next[page / nand.ppb] = (uint16_t)((page + 1u) % nand.ppb);
+}
+
+// FNV-1a over every page's data and spare area: the region byte for byte as the chip holds it
+static uint32_t image_hash(void)
+{
+	uint32_t h = 2166136261u;
+	for (uint32_t p = 0; p < (uint32_t)nand.blocks * nand.ppb; p++) {
+		for (uint32_t i = 0; i < RAW; i++) {
+			h = (h ^ nand.data[p][i]) * 16777619u;
+		}
+	}
+	return h;
+}
+
+// A fixed history of rewrites (through garbage collection and static wear leveling), a NOR write, an erase and a
+// replace
+static void format_history(void)
+{
+	static const uint8_t zero[64];
+	static uint8_t b[NAND_SECTORS_SECTOR];
+	// About the same pages in use and programmed with either page size (a rewrite is an erase record and a data record)
+	uint32_t n = 24u / rec(), writes = rec() == 2u ? 100u : 160u;
+	fresh(6, 16, (uint16_t)n);
+	for (uint32_t i = 0; i < writes; i++) {
+		CHECK(rewrite_both(i < n ? i : i % 3, i + 1));	// every sector once, then a few hot ones
+	}
+	CHECK(write_both(2 * NAND_SECTORS_SECTOR + 3000, zero, sizeof(zero)));
+	CHECK(erase_both(4 * NAND_SECTORS_SECTOR));
+	fill(b, sizeof(b), 9);
+	CHECK(nand_sectors_replace(&ns, NAND_SECTORS_SECTOR, b));
+	memcpy(&model[NAND_SECTORS_SECTOR], b, sizeof(b));
+	nand_sectors_stats_t st;
+	nand_sectors_get_stats(&ns, &st);
+	CHECK(st.gc_blocks > 0 && st.leveled > 0);
+	CHECK(remount() && matches_model());
+}
+
+// The format radios already hold stays the same: the layer writes pages exactly as the spec lays them out, a region
+// built by hand to the spec mounts and reads back, and a fixed history of writes leaves the same bytes on the chip
+// as it always has (the 2 KB value is what the layer wrote before it took 4 KB pages, so 2 KB radios keep their data)
+static void test_format(void)
+{
+	static uint8_t a[NAND_SECTORS_SECTOR], b[NAND_SECTORS_SECTOR], c[NAND_SECTORS_SECTOR];
+	static uint8_t want[RAW_MAX];
+	nand_sectors_stats_t st;
+
+	// A data record and an erase record from the layer, compared with the spec byte for byte
+	fresh(4, 16, 4);
+	CHECK(rewrite_both(2, 5));
+	nand_sectors_get_stats(&ns, &st);
+	uint32_t first = (uint32_t)ns.open * 16u + ns.next - rec();
+	fill(a, sizeof(a), 5);
+	for (uint32_t h = 0; h < rec(); h++) {
+		spec_page(want, st.seq - 1u, 2, (uint8_t)h, SPEC_DATA, a + h * sim_page);
+		CHECK(memcmp(want, nand.data[first + h], RAW) == 0);
+	}
+	CHECK(erase_both(2 * NAND_SECTORS_SECTOR));
+	nand_sectors_get_stats(&ns, &st);
+	spec_page(want, st.seq - 1u, 2, 0, SPEC_ERASED, NULL);
+	CHECK(memcmp(want, nand.data[(uint32_t)ns.open * 16u + ns.next - 1u], RAW) == 0);
+
+	// A region built by hand: in block 1, sector 0, sector 1, sector 0 again and an erase record for sector 1; in block
+	// 3, sector 2. The newest record of each sector counts
+	fill(a, sizeof(a), 101);
+	fill(b, sizeof(b), 102);
+	fill(c, sizeof(c), 103);
+	nand_create(4, 16);
+	uint32_t p = 16;
+	spec_record(p, 10, 0, a);
+	p += rec();
+	spec_record(p, 11, 1, b);
+	p += rec();
+	spec_record(p, 12, 0, c);
+	p += rec();
+	spec_erased(p, 13, 1);
+	spec_record(3 * 16, 14, 2, b);
+	memset(model, 0xFF, sizeof(model));
+	memcpy(&model[0], c, sizeof(c));
+	memcpy(&model[2 * NAND_SECTORS_SECTOR], b, sizeof(b));
+	CHECK(mount(4, 16, 4) && matches_model());
+	nand_sectors_get_stats(&ns, &st);
+	CHECK(st.seq == 15 && st.sectors_used == 2 && st.torn == 0);
+	// And the layer goes on from there
+	CHECK(rewrite_both(3, 6) && rewrite_both(0, 7) && remount() && matches_model());
+	CHECK(nand.violations == 0);
+
+	format_history();
+	uint32_t hash = image_hash();
+	if (hash != (sim_page == NAND_SECTORS_PAGE_MIN ? 0xB381228Bu : 0x624FB182u)) {
+		printf("  image hash %08x: the on-flash format changed\n", (unsigned)hash);
+		failures++;
+	}
+}
+
+// Only 2 KB and 4 KB pages: anything else is refused before the chip is touched
+static void test_page_sizes(void)
+{
+	static const uint16_t bad[] = { 0, 512, 1024, 2047, 2112, 4095, 8192 };
+	nand_create(4, 16);
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		CHECK(mount(4, 16, 4));
+		dev.page_size = bad[i];
+		uint32_t ops = nand.ops, reads = nand.reads;
+		CHECK(!nand_sectors_mount(&ns) && ns.stats.status == NAND_SECTORS_BAD_SETUP);
+		CHECK(nand.ops == ops && nand.reads == reads);
+	}
+	dev.page_size = (uint16_t)sim_page;
+}
+
+static void run_suites(uint32_t page_size)
+{
+	printf(" %u-byte pages\n", (unsigned)page_size);
+	sim_page = page_size;
+	rng = 12345;
+	test_format();
+	test_page_sizes();
 	test_basic();
 	test_busy_hook();
 	test_gc_and_wear();
 	test_bad_blocks();
 	test_foreign();
+	test_factory_mark();
+	test_tail_and_claimed();
 	test_power_cuts();
 	test_settings();
 	test_cps();
+}
+
+int main(void)
+{
+	run_suites(NAND_SECTORS_PAGE_MIN);
+	run_suites(NAND_SECTORS_PAGE_MAX);
 	if (failures) {
 		printf("nandSectorsTest: %d failure(s)\n", failures);
 		return 1;

@@ -3,6 +3,7 @@
 // DMR voice glue (core/dmr/ambe/ambeVoice.c) against a fake audio driver and a fake vocoder
 #include <stdio.h>
 #include <string.h>
+#include "dsp/miclimit.h"
 
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
@@ -32,8 +33,11 @@ static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .spea
 static int resets, decodes;
 static bool fake_present(void) { return true; }
 static void fake_reset(void) { resets++; }
+static int enc_peak;	// the largest sample the encoder was given (after the mic gain)
 static void fake_encode(const int16_t pcm[VOCODER_FRAME_SAMPLES], uint8_t bits[VOCODER_BITS])
 {
+	for (int i = 0; i < VOCODER_FRAME_SAMPLES; i++)
+		enc_peak = pcm[i] > enc_peak ? pcm[i] : -pcm[i] > enc_peak ? -pcm[i] : enc_peak;
 	for (int i = 0; i < VOCODER_BITS; i++)
 		bits[i] = (uint8_t)(pcm[i] & 1);
 }
@@ -602,6 +606,56 @@ static bool isMic(const int16_t *p)
 	return true;
 }
 
+// The mic gate's answer (a beep on the speaker, which the mic hears): testHostAudio, testMicGate
+static bool gate;
+static int gateStarts;
+static bool gateOn(bool tx_start)
+{
+	gateStarts += tx_start;
+	return gate;
+}
+
+// Transmit audio from a host (ambeVoiceHostAudio): encoded as delivered, without the mic gain, with no encoder
+// options and past the mic gate (a beep isn't in the host's audio); the microphone's gain and options are back for the
+// next transmission
+static void testHostAudio(void)
+{
+	ambeVoiceInit(&audio, &cap_vocoder);
+	ambeVoiceSetEncodeOptions(VOCODER_OPT_DEFAULT);
+	ambeVoiceSetMicGainQ8(4u * MICLIMIT_UNITY);	// +12 dB
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	uint8_t frame[9];
+	for (int i = 0; i < 160; i++)
+		mic[i] = (int16_t)((i & 1) ? 1000 : -1000);
+	ambeVoiceHostAudio(true);
+	ambeVoiceSetMicGate(gateOn);
+	gate = true;
+	ncap = 0;
+	src->begin(src->ctx);
+	block();
+	block();
+	gate = false;
+	ambeVoiceSetMicGate(NULL);
+	CHECK(ncap == 2, "two blocks encoded (%d)", ncap);
+	CHECK(cap_pcm[0][10] == -1000 && cap_pcm[0][11] == 1000 && cap_pcm[1][11] == 1000, "host audio as delivered (%d)",
+	      cap_pcm[0][11]);
+	CHECK(cap_opts[0] == 0 && cap_opts[1] == 0, "no encoder options (%#x)", (unsigned)cap_opts[0]);
+	src->end(src->ctx);
+	while (src->next(frame, src->ctx))
+		;
+	ambeVoiceHostAudio(false);
+	ncap = 0;
+	src->begin(src->ctx);
+	block();
+	CHECK(ncap == 1 && cap_pcm[0][11] > 1000, "the mic's gain again (%d)", cap_pcm[0][11]);
+	CHECK(cap_opts[0] == VOCODER_OPT_DEFAULT, "the mic's options again (%#x)", (unsigned)cap_opts[0]);
+	src->end(src->ctx);
+	while (src->next(frame, src->ctx))
+		;
+	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
+	ambeVoiceInit(&audio, &vocoder);
+}
+
 // A tone sequence in place of the mic (ambeVoiceTxTone): from the first block, as a tone frame with the noise reduction
 // off, then the mic again; paced by the queue; final mutes the rest; busy until the call stack has the frames; a
 // cancelled or unused request does not leak into the next transmission
@@ -704,9 +758,118 @@ static void testTxTone(void)
 	ambeVoiceInit(&audio, &vocoder);
 }
 
+// A beep's own stream left the speaker route on, and DMR voice took the running stream over (the first key-up after
+// power-on or an FM channel, #705): the voice stream's first block gives the route back, though its own state says off
+static void testRouteTakeover(void)
+{
+	ambeVoiceStop();
+	fake_speaker(true);	// the beep's callback routed the speaker
+	int calls = speaker_calls;
+	ambeVoiceStart();
+	block();
+	CHECK(!speaker_on && speaker_calls == calls + 1, "the beep's route left on after the takeover (%d, %d calls)",
+	      speaker_on, speaker_calls - calls);
+	block();
+	CHECK(speaker_calls == calls + 1, "the route sent again with nothing changed");
+	ambeVoiceStop();
+	ambeVoiceStart();
+	block();
+	CHECK(!speaker_on, "a restart with the route off");
+	ambeVoiceStop();
+	starts = stops = 0;
+}
+
+// One transmission of `blocks` mic blocks, a square wave of +-amp: the largest sample the encoder got
+static int gainOver(int16_t amp, int blocks, ambe_voice_stats_t *st)
+{
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	uint8_t out[9];
+	src->begin(src->ctx);
+	enc_peak = 0;
+	for (int n = 0; n < blocks; n++) {
+		for (int i = 0; i < 160; i++)
+			mic[i] = (int16_t)((i / 10) & 1 ? amp : -amp);
+		block();
+		while (src->next(out, src->ctx))
+			;
+	}
+	ambeVoiceGetStats(st);
+	src->end(src->ctx);
+	block();
+	return enc_peak;
+}
+
+// The mic gain (radio/mic_gain.h pushes it as Q8): a quiet mic lifted 12 dB (one radio's digital voice came out 13 dB
+// faint without it), a shout held under the limiter's ceiling where the old scaling clipped at full scale, unity
+// passing the samples as delivered
+static void testMicGain(void)
+{
+	ambe_voice_stats_t st;
+	int p = gainOver(1000, 3, &st);
+	CHECK(p == 1000 && st.tx_enc_peak == 1000 && st.tx_mic_low_q8 == MICLIMIT_UNITY, "unity: %d %u %u", p,
+	      st.tx_enc_peak, st.tx_mic_low_q8);
+
+	ambeVoiceSetMicGainQ8(miclimit_db_q8(12));
+	p = gainOver(1000, 3, &st);
+	CHECK(p == 1000 * 1019 / 256 && st.tx_enc_peak == (uint32_t)p && st.tx_mic_peak == 1000, "+12 dB: %d", p);
+	CHECK(st.tx_mic_low_q8 == miclimit_db_q8(12), "the limiter idle: lowest %u", st.tx_mic_low_q8);
+
+	p = gainOver(20000, 3, &st);
+	CHECK(p <= MICLIMIT_CEILING && p > MICLIMIT_CEILING - 300, "a shout under the ceiling: %d", p);
+	CHECK(st.tx_mic_peak == 20000 && miclimit_q8_db(st.tx_mic_low_q8) == 3, "cut to %d dB",
+	      miclimit_q8_db(st.tx_mic_low_q8));
+
+	// A change between transmissions is the next one's gain
+	ambeVoiceSetMicGainQ8(miclimit_db_q8(-6));
+	p = gainOver(1000, 3, &st);
+	CHECK(p == 1000 * 128 / 256, "-6 dB: %d", p);
+	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
+}
+
+// The mic gate (a beep on the speaker, which the mic hears): the gated block goes to the encoder as silence and is
+// counted; the mic's own figures still see the board's samples
+
+static void testMicGate(void)
+{
+	const dmr_voice_source_t *src = ambeVoiceSource();
+	uint8_t frame[9], bits[49];
+	ambe_voice_stats_t st;
+
+	ambeVoiceSetMicGate(gateOn);
+	gateStarts = 0;
+	src->begin(src->ctx);
+	for (int n = 0; n < 2; n++) {
+		gate = n == 0;
+		for (int i = 0; i < 160; i++)
+			mic[i] = (int16_t)(i & 1 ? 301 : 300);
+		block();
+		CHECK(src->next(frame, src->ctx) && ambeFecDecode(frame, bits, NULL) == 0, "frame %d", n);
+		int ones = 0;
+		for (int i = 0; i < 49; i++)
+			ones += bits[i];
+		CHECK(gate ? ones == 0 : ones == 24, "frame %d: %d bits set, gate %d", n, ones, gate);
+	}
+	ambeVoiceGetStats(&st);
+	CHECK(st.tx_mic_muted == 1 && st.tx_mic_peak == 301, "muted %u, mic peak %u", (unsigned)st.tx_mic_muted,
+	      (unsigned)st.tx_mic_peak);
+	src->end(src->ctx);
+	block();
+	CHECK(gateStarts == 1, "tx_start %d times in one transmission", gateStarts);
+	// A new transmission counts from 0, and the gate is told it started
+	src->begin(src->ctx);
+	block();
+	ambeVoiceGetStats(&st);
+	CHECK(st.tx_mic_muted == 0, "muted %u in a new transmission", (unsigned)st.tx_mic_muted);
+	CHECK(gateStarts == 2, "tx_start %d times in two transmissions", gateStarts);
+	src->end(src->ctx);
+	block();
+	ambeVoiceSetMicGate(NULL);
+}
+
 int main(void)
 {
 	ambeVoiceInit(&audio, &vocoder);
+	testRouteTakeover();
 	testRx();
 	testTx();
 	testSimplex();
@@ -714,7 +877,10 @@ int main(void)
 	testFlagsMap();
 	testEncodeOptions();
 	testTxTone();
+	testHostAudio();
 	testRepeats();
+	testMicGain();
+	testMicGate();
 #if CONFIG_VOICE_CAPTURE
 	testCapture();
 #endif
@@ -722,6 +888,15 @@ int main(void)
 	CHECK(stops == 1 && !speaker_on, "stop");
 	ambeVoiceSink()->begin(NULL, NULL);
 	CHECK(starts == 2, "restarted after stop");
+	// A beep's own stream routed the speaker (a talk permit tone), then the voice stream took the callback over with
+	// nothing to play: its first block gives the route back
+	ambeVoiceStop();
+	fake_speaker(true);
+	ambeVoiceSink()->begin(NULL, NULL);
+	block();
+	CHECK(starts == 3 && !speaker_on, "the route a beep left on is sent off on the stream's first block");
+	block();
+	CHECK(!speaker_on, "and stays off");
 	printf("# ambeVoiceTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures ? 1 : 0;
 }

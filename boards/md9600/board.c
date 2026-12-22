@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // TYT MD-9600 / Retevis RT90: board descriptor, clocks, reset-time pin levels, key map, the SPI2 lock
+// (docs/spec/hardware-md9600.md)
 #include "board.h"
 #include "config.h"
 #include "md9600.h"
@@ -8,6 +9,7 @@
 #include "pins.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "ui/fmt.h"
 #include "hrc/dmr_glue.h"
 #include "hrc/vocoder.h"
 #include "gps_uart/gps_uart.h"
@@ -19,38 +21,31 @@
 #include "hostlink/hostlink_ppp.h"
 #endif
 
-// The RTOS heap, and with it every task stack, in the CCM (as on the other STM32F4 radios): nothing on a stack or from
-// pvPortMalloc may be a DMA buffer
-uint8_t ucHeap[configTOTAL_HEAP_SIZE] RFOUNDRY_CPU_RAM_NOINIT __attribute__((aligned(8)));
-
-// Zero the CCM's .ccmbss (RFOUNDRY_CPU_RAM) like .bss: run from __libc_init_array before main and before any interrupt
-extern uint32_t _sccmbss[], _eccmbss[];
-static void ccm_zero(void)
-{
-	for (uint32_t *p = _sccmbss; p < _eccmbss; p++)
-		*p = 0;
-}
-__attribute__((section(".preinit_array"), used)) static void (*const ccm_zero_entry)(void) = ccm_zero;
-
-// Both bands on every revision (unverified). Transmit stays refused in radio_md9600.c until
+// Both bands on every revision (hardware-md9600.md 5.1, unverified). Transmit stays refused in radio_md9600.c until
 // the revision is confirmed and the PA calibration is read
 static const band_t bands[] = {
 	{ 136000000, 174000000, true },
 	{ 400000000, 480000000, true },
 };
 
-// The power levels, per band (measured with a wattmeter). The same steps on both bands, the
-// lowest and the top differ
-static const char *const power_names[] = { "100mW", "1W", "5W", "25W", "45W" };
-static const char *const power_names_vhf[] = { "250mW", "1W", "5W", "25W", "50W" };
+// The power levels, per band: three parts of the lowest factory PA row, then the rows, named by what they put out
+// mid-band (hardware-md9600.md 5.6)
+static const char *const power_names[] = { "1W", "2.5W", "5W", "10W", "15W", "25W", "35W" };
+static const char *const power_names_vhf[] = { "1W", "2.5W", "5W", "10W", "20W", "25W", "40W" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS &&
+	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == MD9600_POWER_LEVELS,
+	       "a name for each level of rfcal_md9600.c");
+// The five levels before (UHF 100 mW, 1, 5, 25, 45 W; VHF 250 mW, 1, 5, 25, 50 W) as the nearest of these, for the
+// channels saved under them (board_t.power_legacy)
+static const uint8_t power_legacy[5] = { 0, 0, 2, 5, 6 };
 static const board_power_band_t power_bands[] = {
 	{ 136000000u, 174000000u, power_names_vhf },
 	{ 400000000u, 480000000u, power_names },
 };
 
-// docs/ux/information-architecture.md 7.4 on the front panel: Enter and Back, P1 / P2 as
+// docs/ux/information-architecture.md 7.4 on the front panel (hardware-md9600.md 9.1): Enter and Back, P1 / P2 as
 // QUICK / CONTEXT, Up / Down, P3 monitor, P4 talk target, the orange key a user key. The encoder sends ENC_STEP. The
-// power key isn't in the map: power_md9600.c watches it. The hand mic's keypad: digits, * and # as QUICK and
+// power key isn't in the map: power_md9600.c watches it. The hand mic's keypad (9.3): digits, * and # as QUICK and
 // CONTEXT, its up / down as the panel's, A and B user keys, C monitor, D talk target, A/B between channel and VFO (the
 // roles of A-D and A/B are a proposal, unverified)
 static const keymap_entry_t keymap[] = {
@@ -104,6 +99,24 @@ static const hal_cps_t cps = {
 };
 #endif
 
+// The support info (docs/spec/support-info.md 2): the modem, then the board revision driven and what chose it, and
+// the start-up's IF chip read test and receiver probe (hardware-md9600.md 16): the lines of the diagnostics page
+static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
+{
+	if (i == 0) {
+		*role = BOARD_HW_DMR;
+		str_copy(buf, len, "HR_C6000");
+		return true;
+	}
+	if (i > 2) {
+		return false;
+	}
+	md9600_radio_diag_t rd;
+	md9600_radio_diag(&rd);
+	*role = BOARD_HW_BOARD;
+	return md9600_rev_text(i == 1 ? 0 : 2, md9600_rev_state(), rd.probe, buf, len);
+}
+
 const board_t board = {
 	.name = "MD-9600",
 	// A mobile on a fixed supply: no battery. No CAP_VOLUME_POT: the knob sets the volume in the analog path only.
@@ -117,6 +130,8 @@ const board_t board = {
 	.power_bands = power_bands,
 	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
 	.power_default = 2,	// 5 W
+	.power_legacy_count = sizeof(power_legacy),
+	.power_legacy = power_legacy,
 	.display = &md9600_display,
 	.input = &md9600_input,
 	.keymap = keymap,
@@ -132,10 +147,10 @@ const board_t board = {
 	.afsk = &md9600_afsk,
 #endif
 #if CONFIG_DMR
-	.dmr = &stm32_hrc_dmr,
+	.dmr = &hrc_glue_dmr,
 #if CONFIG_AIR
-	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
-	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+	.air = &hrc_glue_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
+	.baseband = &md9600_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
 #endif
 	.audio = &md9600_audio,
 	.vocoder = &stm32_vocoder,
@@ -148,6 +163,7 @@ const board_t board = {
 #endif
 	.power = &md9600_power,
 	.flash = &stm32_spi_flash,
+	.hw_line = hw_line,
 #if CONFIG_DIAG
 	.diag_line = md9600_diag_line,
 	.diag_reset = md9600_diag_reset,
@@ -171,7 +187,7 @@ const board_t board = {
 	.hwopt_count = MD9600_HWOPT_COUNT,
 };
 
-// An 8 MHz HSE; SYSCLK 72 MHz from a 2 MHz PLL input (M 4, N 72, P 2), USB 48 MHz (Q 3),
+// hardware-md9600.md 1.2: an 8 MHz HSE; SYSCLK 72 MHz from a 2 MHz PLL input (M 4, N 72, P 2), USB 48 MHz (Q 3),
 // APB1 36 MHz, APB2 72 MHz: the platform's usual plan
 static const stm32_clock_t clock_crystal = {
 	.hse_hz = 8000000,
@@ -205,7 +221,7 @@ void md9600_spi2_unlock(void)
 	}
 }
 
-// SPI2 for the flash and the LCD: mode 3, PCLK1 36 MHz / 2 = 18 MHz. Both chip selects high
+// SPI2 for the flash and the LCD: mode 3, PCLK1 36 MHz / 2 = 18 MHz (hardware-md9600.md 12.1). Both chip selects high
 // first
 void md9600_spi2_init(void)
 {
@@ -221,7 +237,7 @@ void md9600_spi2_init(void)
 	stm32_spi_master_init(SPI2, true, true, 0);
 }
 
-// Levels before anything else runs: every transmitter supply, the PA loop and the receivers
+// Levels before anything else runs (hardware-md9600.md 2.6): every transmitter supply, the PA loop and the receivers
 // off, the HR_C6000 powered down, chip selects high, the amplifier muted. Power_Control (the RF and audio sections)
 // stays off until the radio code powers the receivers. PE15 (the AK2365A reset on V1-V4, unknown on V5) is left an
 // input until the revision is known; PA13 / PA14 (SWD) are taken by radio_md9600.c
@@ -256,7 +272,7 @@ static void reset_levels(void)
 	PIN_OUT(PIN_FM_MUTE, false);
 	PIN_OUT(PIN_FM_SW, false);
 	PIN_OUT(PIN_AF_BAND, false);
-	// The tone line released (open drain high): driven low it pulls the reference oscillator
+	// The tone line released (open drain high): driven low it pulls the reference oscillator (hardware-md9600.md 2.6)
 	stm32_pin_out(PIN_PORT(PIN_TONE_PWM), PIN_MASK(PIN_TONE_PWM), true, true);
 	PIN_OUT(PIN_BEEP_PWM, false);
 	PIN_OUT(PIN_BACKLIGHT, false);
@@ -274,7 +290,7 @@ void board_sysboot_prepare(void)
 	reset_levels();
 }
 
-// Transmitter off from any context (board.h, docs/spec/crash-log.md 8): the PA power loop
+// Transmitter off from any context (board.h, docs/spec/crash-log.md 8; hardware-md9600.md 2.6): the PA power loop
 // (APC_EN) and both transmitter supplies (T5_V, T5_U) off, both receive VCOs selected, and the PA reference DAC (DAC2)
 // to 0 when its clock is on. Register writes only. The synthesizers and the HR_C6000 are left as they are (a bus
 // transaction each); with T5 off their output reaches no powered PA. The backlight and the rest stay, so the stub's
@@ -295,7 +311,7 @@ void board_early_init(void)
 {
 	reset_levels();
 	if (!stm32_clock_init(&clock_crystal)) {
-		// A crystal is the expected part; an oscillator fed in needs bypass mode. Try that
+		// A crystal is the expected part (hardware-md9600.md 1.2); an oscillator fed in needs bypass mode. Try that
 		// before staying on HSI (no USB there)
 		stm32_clock_t bypass = clock_crystal;
 		bypass.hse_bypass = true;

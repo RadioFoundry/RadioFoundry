@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Software CTCSS and DCS detection on a low-rate ADC stream, for radios whose RF chip has no sub-audio decoder. No hardware, no RTOS and no blocking: feed one sample per call from a DMA
+// Software CTCSS and DCS detection on a low-rate ADC stream, for radios whose RF chip has no sub-audio decoder (e.g.
+// docs/spec/hardware-md380.md 6.4). No hardware, no RTOS and no blocking: feed one sample per call from a DMA
 // interrupt or a task and read the verdict.
 //
 // CTCSS: three Goertzel filters (the tone and a guard bin 3 Hz either side) over overlapping 0.2 s windows, one result
@@ -45,6 +46,7 @@ typedef struct {
 	bool primed, last_bit, bit_sampled;
 	uint32_t reg, target;
 	uint16_t since_match;
+	uint16_t dc_n;			// samples in the DCS slicer's DC mean, up to its time constant
 	uint8_t words;
 	bool dcs_on;
 } subaudio_rx_t;

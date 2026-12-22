@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// FreeRTOS for the STM32F4 radios (kernel at the lowest
+// FreeRTOS for the STM32F4 radios (docs/spec/hardware-dm1701.md 3.1, hardware-md380.md 3: kernel at the lowest
 // priority, max syscall 4)
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
@@ -23,10 +23,7 @@ extern uint32_t SystemCoreClock;
 #else
 #define configMINIMAL_STACK_SIZE		128
 #endif
-#define configAPPLICATION_ALLOCATED_HEAP	1		// ucHeap in the CCM (board.c): every task stack is there
-#ifndef configTOTAL_HEAP_SIZE
-#define configTOTAL_HEAP_SIZE			(28 * 1024)	// task stacks (about 20 KB with DMR: audio 5 KB, radio 3 KB), queues
-#endif
+// No configTOTAL_HEAP_SIZE: the heap (heap_5) is the rest of the CCM, from the linker (ccm.c, common.ld)
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1
@@ -37,7 +34,7 @@ extern uint32_t SystemCoreClock;
 #define configUSE_TASK_NOTIFICATIONS		1
 #define configSUPPORT_STATIC_ALLOCATION		0
 #define configSUPPORT_DYNAMIC_ALLOCATION	1
-#define configUSE_IDLE_HOOK			CONFIG_WATCHDOG	// the watchdog feed (core/app/watchdog.c)
+#define configUSE_IDLE_HOOK			1	// the watchdog feed (core/app/watchdog.c)
 #define configUSE_TICK_HOOK			1
 #define configCHECK_FOR_STACK_OVERFLOW		2
 #define configUSE_MALLOC_FAILED_HOOK		1
@@ -68,8 +65,8 @@ extern uint32_t SystemCoreClock;
 #define configPRIO_BITS				4
 #define configLIBRARY_LOWEST_INTERRUPT_PRIORITY		15
 // Even, so it survives a part with 3 priority bits: the APM32F405/407 clones keep only the top 3 bits of each priority,
-// and the kernel's start-up check fails on a level they can't hold (an odd one), every boot (gotchas.md 13.11). No
-// interrupt is at 4, so on an STM32 this masks exactly what 5 did
+// and the kernel's start-up check fails on a level they can't hold (an odd one), every boot (gotchas.md 13.11). Only
+// the HR_C5000's voice port read is at 4 (platform/cortexm/hrc/dmr_glue.c), and every bus transfer must mask it
 #define configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY	4
 #define configKERNEL_INTERRUPT_PRIORITY		(configLIBRARY_LOWEST_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY	(configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))

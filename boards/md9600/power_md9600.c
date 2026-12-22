@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// MD-9600 power: the power key, "off" as standby, the supply reading and the ADC1 scan.
+// MD-9600 power: the power key, "off" as standby, the supply reading and the ADC1 scan (docs/spec/hardware-md9600.md
+// 10).
 //
 // A mobile on a fixed 13.8 V supply: no battery (CAP_NO_BATTERY), and the MCU runs whenever DC is applied; Power_Control
 // (PD15) only switches the RF and audio sections. So "off" is a standby: the radio saves, writes a flag to an RTC
@@ -11,6 +12,8 @@
 #include "periph_md9600.h"
 #include "hal_time.h"
 #include "radio/power_key.h"
+#include "board.h"
+#include "crash/crash.h"
 #include "audio/miclevel/miclevel.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -18,7 +21,7 @@
 #define STANDBY_MAGIC		0x5B1E9600u	// in RTC_BKP18R: switched off, wait for the power key
 #define SCANS			8u
 
-// Supply divider (unverified): tenths of a volt = raw / 21.3
+// Supply divider (hardware-md9600.md 10.3, unverified): tenths of a volt = raw / 21.3
 #define SUPPLY_COUNTS_X10	213u
 
 // Rank order of the MD9600_ADC_ enum
@@ -119,8 +122,9 @@ static void latch(bool on)
 	PIN_WRITE(PIN_POWER, false);
 	PIN_WRITE(PIN_MIC_GPS_POWER, false);	// the hand mic and GPS rail: off for the standby (board.c keeps it off)
 	backup_write(STANDBY_MAGIC);
+	(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_OFF);	// the platform's reset (transmitter off)
 	__disable_irq();
-	NVIC_SystemReset();
+	NVIC_SystemReset();	// only if the platform's didn't
 }
 
 static int8_t volume(void)
@@ -134,7 +138,7 @@ static bool switch_on(void)
 	return pwrkey_on(&pwrkey, key_down);
 }
 
-// No LED lines are known
+// No LED lines are known (hardware-md9600.md 8)
 static void led(uint8_t which, bool on)
 {
 	(void)which;

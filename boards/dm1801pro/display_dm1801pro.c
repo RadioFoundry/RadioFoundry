@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // DM-1801 Pro display: 128x64 monochrome ST7567-class LCD on a write-only serial bus bit-banged on bank C (chip select
-// PTC3, clock PTC4, data/command PTC6, data PTC8, reset PTC2). The backlight is
+// PTC3, clock PTC4, data/command PTC6, data PTC8, reset PTC2; docs/spec/hardware-dm1801pro.md 3.2, 7). The backlight is
 // on PTA15, which is also the SoC's PWM0 output: set_backlight() dims it.
 #include "dm1801pro.h"
 #include "config.h"
@@ -71,7 +71,7 @@ static const st7567_bus_t bus = {
 };
 
 // Column offset 4 and the page order are the ones the radio uses; the orientation (columns reversed, rows not) was
-// checked on the radio. Bias, regulator and contrast are the controller's common values
+// checked on the radio. Bias, regulator and contrast are the controller's common values (hardware-dm1801pro.md 7)
 static const st7567_t panel = {
 	.bus = &bus,
 	.col_offset = 4,
@@ -110,12 +110,17 @@ static void set_backlight(uint8_t percent)
 }
 
 const hal_display_t dm1801pro_display = {
-	.inset_top = CONFIG_DISPLAY_INSET_TOP, .inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
-	.inset_left = CONFIG_DISPLAY_INSET_LEFT, .inset_right = CONFIG_DISPLAY_INSET_RIGHT,
+	.inset_top = DISPLAY_INSET_TOP, .inset_bottom = DISPLAY_INSET_BOTTOM,
+	.inset_left = DISPLAY_INSET_LEFT, .inset_right = DISPLAY_INSET_RIGHT,
 	.width = ST7567_WIDTH,
 	.height = ST7567_HEIGHT,
 	.bpp = 1,
 	.init = init,
 	.flush = flush,
 	.set_backlight = set_backlight,
+#if CONFIG_BACKLIGHT_TEST
+	.backlight_raw_max = HRC_BACKLIGHT_PERIOD,
+	.set_backlight_raw = hrc_backlight_raw,
+	.backlight_raw = hrc_backlight_raw_get,
+#endif
 };

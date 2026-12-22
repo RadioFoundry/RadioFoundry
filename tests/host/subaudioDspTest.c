@@ -15,7 +15,7 @@ static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
-#define FS	2613u		// the MD-380's ADC rate per channel
+#define FS	2613u		// the MD-380's ADC rate per channel (hardware-md380.md 6.4)
 #define PI	3.14159265358979
 
 static uint32_t rng = 12345;
@@ -326,6 +326,25 @@ static void test_dcs_high_passed(void)
 	CHECK(run_dcs(&d, &g, 3.0) < 0);
 }
 
+// A retune leaves the coupled input offset at the start, decaying within a few ms: the slicer's DC mean must not keep
+// it, or a scan's probe gives up before the code locks. Every code, both signs of the offset
+static void test_dcs_start_offset(void)
+{
+	for (unsigned i = 0; i < TONES_DCS_COUNT; i++) {
+		for (int sign = -1; sign <= 1; sign += 2) {
+			subaudio_rx_t d;
+			dcs_gen_t g;
+			subaudio_rx_init(&d, FS, 0);
+			subaudio_rx_set(&d, SUBAUDIO_DCS, tones_dcs[i], false);
+			dcs_gen_init(&g, tones_dcs[i], false, 300, 30, 1.0, (double)(i * 11 % 23) + 0.29);
+			dcs_gen_high_pass(&g, 18.0);
+			g.hp_out = sign * 900.0;
+			double first = run_dcs(&d, &g, 2.0);
+			CHECK(first >= 0 && first < 0.7);
+		}
+	}
+}
+
 static void test_dcs_drop(void)
 {
 	subaudio_rx_t d;
@@ -532,6 +551,7 @@ int main(void)
 	test_dcs_invert_knob();
 	test_dcs_rate_error_and_noise();
 	test_dcs_high_passed();
+	test_dcs_start_offset();
 	test_dcs_drop();
 	test_none_and_reset();
 	test_tx_ctcss_frequency_and_shape();

@@ -10,10 +10,13 @@
 #include "vocoder.h"
 #include "mem_window.h"
 #include "modem/hrc7000/hrc7000.h"
+#if CONFIG_DEBUG_MEM
+#include "debuglink/debuglink_proto.h"
+#endif
 
 #define WDT_KEY			0x5ADA7200u
 #define WDT_FEED		0x55AADD22u
-// The restart's watchdog (counting up to 2^35 at the 24 MHz crystal): 1 ms to the overflow, then
+// The restart's watchdog (hardware-dm32.md 3.5, counting up to 2^35 at the 24 MHz crystal): 1 ms to the overflow, then
 // RST_LOAD's reset value, about 22 ms, before the reset; the next start's timeout is the flash stub's 32 s
 // (watchdog.md 3.2), far more than any loader takes
 #define RESET_WDT_NOW		((1ull << 35) - 24000u)
@@ -99,8 +102,8 @@ HRC_RAMFUNC void hrc_rf_safe(void)
 	hrc_barrier();
 }
 
-// The restart is a watchdog reset. A soft reset (SYS_SOFT_RSTN) turns the watchdog off and keeps
-// some of the chip's state (the clock manager, LCSFC_BAUDR), so a start that hung after one left the radio dead
+// The restart is a watchdog reset (hardware-dm32.md 3.5). A soft reset (SYS_SOFT_RSTN) turns the watchdog off and keeps
+// some of the chip's state (the clock manager, LCSFC_BAUDR; 1.1), so a start that hung after one left the radio dead
 // until a power cycle. The watchdog keeps its enable and loads through its own reset, so it guards
 // the start that follows until main() takes it over, and a start that hangs is reset again. The counter starts from
 // the 1 ms load, for a quick reset; the load written after it, which the next start counts from, has to cover the boot
@@ -131,7 +134,7 @@ HRC_RAMFUNC void hrc_restart(void)
 	}
 }
 
-// Only a normal reset: the ROM serial loader needs an FTDI cable and Dahua's tool, and the
+// Only a normal reset: the ROM serial loader needs an FTDI cable and Dahua's tool (hardware-dm32.md 13.3), and the
 // Baofeng update mode needs PTT + SK1 held at power-on, which software can't do
 static bool reboot(uint8_t mode)
 {
@@ -142,7 +145,7 @@ static bool reboot(uint8_t mode)
 }
 
 #if CONFIG_STUB_ENTRY
-// Runtime RAM-monitor entry: the stock-codec RAM window. A radio that hosts its
+// Runtime RAM-monitor entry (docs/spec/hardware-dm32.md 17.2): the stock-codec RAM window. A radio that hosts its
 // codec runs it there, so the codec stops first (bench 2026-10-15: the upload overwrote the running codec and hung the
 // radio on a DMR channel)
 static uint8_t *stub_region(uint32_t *size)
@@ -165,13 +168,7 @@ HRC_RAMFUNC static bool enter_stub(uint32_t entry)
 	hrc_rf_safe();					// transmitter off: nothing may radiate while the stub runs
 	PIC_MASK = 0xFFFFFFFFu;				// mask every PIC source, both banks (no peripheral can interrupt)
 	PIC_MASK_1 = 0xFFFFFFFFu;
-#if CONFIG_WATCHDOG
 	hrc_watchdog_stretch();				// the watchdog keeps running, 32 s; the stub feeds it
-#else
-	REG32(WDT_BASE + 0x00) = WDT_KEY;		// watchdog off, whatever the loader left
-	REG32(WDT_BASE + 0x10) = 0;
-	REG32(WDT_BASE + 0x00) = 0;
-#endif
 	QUAD_ENABLE = 0;				// XIP controller back to reset mode: the program flash is the SSI's
 	LCSFC_BAUDR = 4;				// (both registers: a later soft reset keeps the divider)
 							// again, as hrc_restart does. No DMA reaches SRAM on this board
@@ -189,11 +186,45 @@ HRC_RAMFUNC static bool enter_stub(uint32_t entry)
 }
 #endif
 
+#if CONFIG_DEBUG_MEM
+// hal_system_t.pin: pins 0-95 are PTA0-PTC31 (hardware-dm32.md 3.9). The pad's function (IO_DIPLEX) is left as it is
+static bool pin(uint8_t p, uint8_t action, uint8_t *state)
+{
+	if (p >= 96u) {
+		return false;
+	}
+	if (action == DL_MEM_PIN_INPUT) {
+		hrc_pin_in(p);
+	} else if (action != DL_MEM_PIN_READ) {
+		hrc_pin_out(p, action == DL_MEM_PIN_HIGH);
+	}
+	uint32_t bank = hrc_gpio_bank(p), bit = hrc_gpio_bit(p);
+	*state = (uint8_t)(((REG32(bank + GPIO_DDR) & bit) ? DL_MEM_PS_OUTPUT : 0u) |
+			   ((REG32(bank + GPIO_EXT) & bit) ? DL_MEM_PS_LEVEL : 0u) |
+			   ((REG32(bank + GPIO_DR) & bit) ? DL_MEM_PS_LATCH : 0u));
+	return true;
+}
+#endif
+
+#if CONFIG_SUPPORT_INFO
+// The linker's: the image's base (board.mk APP_BASE, a BL2 included) and the end of its .bin (common.ld)
+extern const uint8_t __app_base[], __image_end[];
+
+static void image(uint32_t *addr, uint32_t *len)
+{
+	*addr = (uint32_t)(uintptr_t)__app_base;
+	*len = (uint32_t)(__image_end - __app_base);
+}
+#endif
+
 const hal_system_t hrc_system = {
 	.chip = chip,
 	.read = rd,
 	.mem_window = mem_window,
 	.reboot = reboot,
+#if CONFIG_DEBUG_MEM
+	.pin = pin,
+#endif
 #if CONFIG_STUB_ENTRY
 	.stub_region = stub_region,
 	.enter_stub = enter_stub,
@@ -201,4 +232,7 @@ const hal_system_t hrc_system = {
 	.irq_unhandled = hrc_irq_unhandled,
 	.irq_stack_free = hrc_irq_stack_free,
 	.reg = reg,
+#if CONFIG_SUPPORT_INFO
+	.image = image,
+#endif
 };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The SoC's hardware watchdog (CONFIG_WATCHDOG, docs/spec/watchdog.md). The platform owns the registers and starts it
+// The SoC's hardware watchdog (docs/spec/watchdog.md). The platform owns the registers and starts it
 // in main() before the scheduler; the idle task feeds it (core/app/watchdog.c), so any starvation or hang of a few
 // seconds resets the chip. Long work that keeps the idle task out on purpose feeds it from inside its loop.
 #ifndef HAL_WATCHDOG_H
@@ -22,7 +22,7 @@ bool hal_watchdog_stop(void);
 uint32_t hal_watchdog_timeout_ms(void);
 // The bench: the platform's raw registers (up to HAL_WATCHDOG_REGS words) for the debug link; returns how many
 uint8_t hal_watchdog_regs(uint32_t *out);
-// The bench: re-arm with a raw load in the hardware's own units, to measure its clock (docs/spec/watchdog.md 6.2).
+// The bench: re-arm with a raw load in the hardware's own units, to measure its clock (docs/spec/watchdog.md 5).
 // arg[0..2] are platform defined (HR_C7000: OT_LOAD_H, OT_LOAD_L, RST_LOAD or 0xFFFFFFFF to leave it). False where
 // the platform has no such test. arg NULL only asks whether it has
 bool hal_watchdog_test_load(const uint32_t arg[3]);

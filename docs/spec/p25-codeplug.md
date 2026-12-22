@@ -74,7 +74,7 @@ is no stored "off" for a simplex frequency: a zeroed record is automatic, which 
 
 ### 2.3 Writing from the radio
 
-A P25 channel the radio saves (a VFO in P25 stored as a channel, a temporary mode change made permanent) is written as
+A P25 channel the radio saves (a VFO in P25 stored as a channel, a mode changed for now made permanent) is written as
 [channel-modes.md](channel-modes.md) 2.4 gives: the base record as the safe stand-in, then a new tag of kind 2 with no
 system, transmit allowed from the channel and a full parameter block: the RX and TX NAC, and the squelch selective
 where the settings name a talk group to hear, else normal. Its contact is the stored contact of the talk target, if
@@ -94,7 +94,16 @@ them.
 Read by the trunking follower ([p25-trunking.md](p25-trunking.md) 6).
 
 The generic header ([channel-modes.md](channel-modes.md) 7.1), with identity length 5 and flag bit 1 (transmit side)
-clear by default: a system without it is listen only, and the radio never registers or transmits on it. The own ID is the radio's unit ID on the system, 0 = the radio-wide one (1). The type's block:
+clear by default: a system without it is listen only, and the radio never registers or transmits on it. The own ID is the radio's unit ID on the system, 0 = the radio-wide one (1).
+
+The radio never registers, affiliates or transmits on a system whose WACN is 0xBEE00 through 0xBEEFF (`WACN & 0xFFF00
+== 0xBEE00`) or whose system ID is 0x00A, whatever flag bit 1 says. The values are `P25_WACN_NO_TX`,
+`P25_WACN_NO_TX_MASK` and `P25_SYSID_NO_TX` in `core/p25/p25.h`. The editor shows such a system as listen only: its
+form locks Transmit, hides the own ID, the control channels' TX frequency and the plan's TX offset, and the saved
+record has flag bit 1 clear. Nothing else is erased: the own ID, the TX frequencies, the TX offsets and the
+no-registration bit stay as entered. A test compares the editor's constants with `core/p25/p25.h`.
+
+The type's block:
 
 | Offset | Size | Field |
 |---|---|---|
@@ -133,8 +142,6 @@ control channel. Body:
 | 12 | 4 | Bandwidth Hz |
 | 16 | 1 | Channel type: 0 FDMA, 1 TDMA |
 | 17 | 1 | TDMA: slots per carrier (0 = 2) |
-
-A grant on a TDMA identifier is recognized and reported; its voice is not decoded.
 
 ## 4. Trunked channel (kind 3)
 

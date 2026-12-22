@@ -128,11 +128,16 @@ export class FakeRadio {
 	// On a board with original_version (origversion.js): originalVersion, the 4 bytes the original firmware's version read
 	// answers while it runs (null: it stalls the read), and hwoptValue, the choice RadioFoundry's board record holds (-1 none).
 	// hwoptRunning: the choice the radio runs with (a restart applies another; null: whatever is stored), hwoptRefuse:
-	// a choice the radio refuses (as one that can't match what it found on its board)
+	// a choice the radio refuses (as one that can't match what it found on its board). rangeForeign (set on the
+	// instance): null a build whose STORAGE INFO ends before the flags byte; true an ID database range holding foreign
+	// data until a claim taken with the settings area ours, false a range that is ours. stubRam: the RAM RadioFoundry
+	// offers the stub; loaderRam: the RAM the BL2's loader offers after a restart into it (REBOOT mode 2), null
+	// a build without that loader (refused)
 	constructor(sim, { state = "stock", spiSize = 0x1000000, stubEntry = true, adopt = true, cutAfter = null, stubVersion = 5, stubConfig = "ok", openfw = {}, flashKb = 1024, cpsSecurity = true, noMap = false, radioInfo = noMap,
-		originalVersion = new Uint8Array([0x56, 0x00, 0x60, 0x09]), hwoptValue = -1, hwoptRunning = null, hwoptRefuse = null, usbCap = 0 } = {}) {
+		originalVersion = new Uint8Array([0x56, 0x00, 0x60, 0x09]), hwoptValue = -1, hwoptRunning = null, hwoptRefuse = null, usbCap = 0, stubRam = 8192, loaderRam = null } = {}) {
 		this.sim = sim;
 		Object.assign(this, { noMap, radioInfo });
+		this.rangeForeign = null;
 		this.board = sim.board;
 		this.key = sim.key;
 		this.flash = new Uint8Array(FLASH_SIZE);
@@ -151,9 +156,14 @@ export class FakeRadio {
 		this.mode = state === "bootloader" ? "bootloader" : "normal";
 		this.git = "5f034440";
 		this.stubEntry = stubEntry;
+		this.stubRam = stubRam;
+		this.loaderRam = loaderRam;
+		this.inLoader = false;
 		this.flashKb = flashKb;	// the chip's flash size register: some parts read less than the flash they have
 		this.adopt = adopt;
 		this.cutAfter = cutAfter;
+		this.cutOnce = false;		// the pulled cable comes back at once (the stub still runs): one lost write
+		this.probeDamage = 0;		// this many link check frames (op 0x0E) arrive damaged: the stub answers BADSUM
 		this.stubVersion = stubVersion;
 		this.cpsSecurity = cpsSecurity;
 		this.stubConfig = stubConfig;
@@ -161,6 +171,7 @@ export class FakeRadio {
 		this.configs = 0;
 		this.programs = 0;
 		this.events = [];
+		this.draws = [];	// every DRAW the stub drew (its command bytes)
 		this.port = 0;
 		this.resetDfu();
 		const ov = this.board.original_version;
@@ -192,6 +203,16 @@ export class FakeRadio {
 
 	enterBootloader() { this.mode = "bootloader"; this.resetDfu(); }
 
+	// What an earlier visit leaves when its page closed (a reload, a closed tab) with the loader running and configured for
+	// this radio: committed false, an install that stopped part way (sector 3 erased first, so the commit word reads
+	// erased). RadioFoundry is silent until the loader restarts the radio
+	leaveLoaderRunning({ committed = false } = {}) {
+		this.mode = "stub";
+		this.stubRecord = this.stubVersion >= 4 ? this.ownRecord() : null;
+		if (!committed) this.flash.fill(0xFF, APP_BASE - FLASH_BASE, APP_BASE - FLASH_BASE + 0x4000);
+		this.events.push("loader left running");
+	}
+
 	// What RadioFoundry reports: the codec id of the layout the flash holds intact (an earlier release's id for
 	// sim.formerSegments), else "absent"
 	codecReport() {
@@ -222,7 +243,7 @@ export class FakeRadio {
 	}
 
 	// The original firmware running normally and the bootloader, as far as the version read and the backup before the
-	// install use them (origversion.js, origbackup.js): a mode byte that 91 01 raises
+	// install use them (origversion.js, origbackup.js; docs/spec/hardware-md9600.md 15): a mode byte that 91 01 raises
 	// to program mode (0x30) and the bootloader's 91 31 to 0x40; UPLOAD of block 2 and up answers the internal flash
 	// from 0x08000000 below program mode (block number ignored) and the SPI flash in it (the bootloader's first 1 MB
 	// only, a stale buffer above); 91 05 restarts the original firmware before it answers. A request outside the
@@ -393,9 +414,12 @@ export class FakeRadio {
 			clear() { s.buf = new Uint8Array(0); },
 			take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
 			async write(data) {
-				if (port !== radio.port) throw new Error("the device has been lost");
+				if (port !== radio.port) throw new DOMException("the device has been lost", "NetworkError");
 				if (radio.mode === "stub") {
-					if (radio.cutAfter !== null && radio.programs >= radio.cutAfter) throw new Error("the device has been lost");
+					if (radio.cutAfter !== null && radio.programs >= radio.cutAfter) {
+						if (radio.cutOnce) radio.cutAfter = null;
+						throw new DOMException("the device has been lost", "NetworkError");
+					}
 					s.inb = concat(s.inb, data);
 					s.inb = radio.stubFeed(s.inb, (b) => { s.buf = concat(s.buf, b); });
 					return;
@@ -429,7 +453,7 @@ export class FakeRadio {
 			const bad = sum8(p) !== inb[4];
 			inb = inb.slice(6 + n);
 			const reply = (st, body = new Uint8Array(0)) => send(concat(new Uint8Array([0x02, st, body.length >> 8, body.length & 0xFF, sum8(body), 0x03]), body));
-			if (bad) reply(0x0A);
+			if (bad || (op === 0x0E && this.probeDamage > 0 && this.probeDamage--)) reply(0x0A);
 			else this.stubOp(op, p, reply);
 		}
 		return inb;
@@ -488,6 +512,10 @@ export class FakeRadio {
 			if (!FakeRadio.recordOk(p) || this.stubConfig === "refuse") return reply(BADARG);
 			this.stubRecord = p.slice();
 			reply(OK);
+		} else if (op === 0x02) {	// PEEK: the internal flash as memory
+			const a = u32be(p, 0), n = (p[4] << 8) | p[5], o = a - FLASH_BASE;
+			if (o < 0 || o + n > this.flash.length) return reply(BADARG);
+			reply(OK, this.flash.slice(o, o + n));
 		} else if (op === 0x07) {
 			const a = u32be(p, 0), k = (p[4] << 8) | p[5];
 			const [m, o] = mem(6, a);
@@ -537,6 +565,12 @@ export class FakeRadio {
 			if (p[0] === 0) return reply(OK, new Uint8Array([0]));
 			const d = this.security.subarray((p[0] - 1) * 256, p[0] * 256);
 			reply(OK, concat(new Uint8Array([0]), be32(crc32(d)), d));
+		} else if (op === 0x17) {
+			// DRAW: drawn only while a BL2's magic sits at the application base + 0x40 (boot/boot_gfx.h)
+			const m = appBase ? this.flash.subarray(appBase - FLASH_BASE + 0x40, appBase - FLASH_BASE + 0x44) : null;
+			if (!m || new TextDecoder().decode(m) !== "BGF1") return reply(REFUSED);
+			this.draws.push(Array.from(p));
+			reply(OK);
 		} else if (op === 0x0D) {
 			if (u32be(p, 0) !== F4_MAGIC) return reply(REFUSED);
 			reply(OK);
@@ -643,7 +677,7 @@ export class FakeRadio {
 			}
 			if (f.cmd === 0x1A && this.stubEntry) {
 				const op = f.payload[0], q = f.payload;
-				if (op === 0) return ok(concat(le32(STUB_MAGIC), le32(0x2001E000), le32(8192), new Uint8Array([59, 0, 0]), le32(0)));
+				if (op === 0) return ok(concat(le32(STUB_MAGIC), le32(0x2001E000), le32(this.inLoader ? this.loaderRam : this.stubRam), new Uint8Array([59, 0, 0]), le32(0)));
 				if (op === 1) { this.stubLen = u32le(q, 5); this.stubCrc = u32le(q, 9); this.stubEntryAt = u32le(q, 13); this.loaded = new Uint8Array(this.stubLen); return ok(le32(0)); }
 				if (op === 2) { this.loaded.set(q.subarray(5), u32le(q, 1)); return ok(le32(u32le(q, 1) + q.length - 5)); }
 				if (op === 3) {
@@ -656,14 +690,30 @@ export class FakeRadio {
 				}
 				return frame(f.cmd | 0x80, f.seq, new Uint8Array([3]));
 			}
+			if (f.cmd === 0x0D) {
+				// REBOOT (debuglink.md 3.11): mode 2 restarts into the BL2's loader, on a new port
+				if (f.payload[0] !== 2 || u32le(f.payload, 1) !== u32le(this.uid, 0)) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7, 1]));
+				if (this.loaderRam === null) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7, 6]));
+				this.inLoader = true;
+				this.events.push("restart into the loader");
+				this.port++;
+				return ok(new Uint8Array([0]));
+			}
 			if (f.cmd === 0x0F && this.noMap) return frame(f.cmd | 0x80, f.seq, new Uint8Array([4]));
 			if (f.cmd === 0x0F) {
 				// STORAGE (debuglink.md 3.13): the settings ring and journal hold the stock codeplug until claimed
 				const foreign = !this.spi.subarray(0x11000, 0x1B000).every((x) => x === 0xFF) && !this.storageOurs;
-				if (f.payload[0] === 0) return ok(concat(new Uint8Array([foreign ? 2 : 1, 0]), le32(0x11000), le32(0x8000), le32(0x19000), le32(0x2000), le32(0x10000), le32(0x200)));
+				const flags = this.rangeForeign === null ? [] : [!foreign && this.rangeForeign ? 1 : 0];
+				if (f.payload[0] === 0) return ok(concat(new Uint8Array([foreign ? 2 : 1, 0]), le32(0x11000), le32(0x8000), le32(0x19000), le32(0x2000), le32(0x10000), le32(0x200), new Uint8Array(flags)));
 				if (f.payload[0] === 2) {
-					if (!foreign) return frame(f.cmd | 0x80, f.seq, new Uint8Array([4]));
+					const range = !foreign && this.rangeForeign === true;
+					if (!foreign && !range) return frame(f.cmd | 0x80, f.seq, new Uint8Array([4]));
 					if (u32le(f.payload, 1) !== u32le(this.uid, 0)) return frame(f.cmd | 0x80, f.seq, new Uint8Array([7, 1]));
+					if (range) {
+						this.rangeForeign = false;
+						this.events.push("storage range claimed");
+						return ok(new Uint8Array(0));
+					}
 					this.spi.fill(0xFF, 0x11000, 0x1B000);
 					this.storageOurs = true;
 					this.events.push("storage claimed");
@@ -729,3 +779,35 @@ export class FakeRadio {
 	}
 }
 
+
+// A radio running RadioFoundry that answers the debug link's VERSION alone, as the board named `name`, and refuses every
+// other command as a build without it does (status 1): what the page needs to recognize a radio it has no fuller
+// simulation for (the practice Update of an AnyTone radio, which then goes on through its update mode), and the page's
+// tests. answer(bytes) is what the radio sends back; stream() is a link.js stream to it
+export class FakeVersionRadio {
+	constructor(name, { git = "1a2b3c4d", preset = "full", off = "", features = "FM,DMR", time = null } = {}) {
+		Object.assign(this, { name, git, preset, off, features, time });	// off: null leaves it out, as a list too long for the reply
+		this.asked = [];	// the commands received, in order
+	}
+
+	answer(req) {
+		return concat(...parseFrames(req).map((f) => {
+			this.asked.push(f.cmd);
+			if (f.cmd !== 0x02) return frame(f.cmd | 0x80, f.seq, new Uint8Array([1]));
+			const text = `proto=1\ngit=${this.git}\n${this.time ? `git_time=${this.time}\n` : ""}board=${this.name}\nfeatures=${this.features}\ndisplay=160x128x16\npreset=${this.preset}\n${this.off === null ? "" : `off=${this.off}\n`}`;
+			return frame(0x82, f.seq, concat(new Uint8Array([0]), new TextEncoder().encode(text)));
+		}), new Uint8Array(0));
+	}
+
+	stream() {
+		const radio = this;
+		const s = {
+			buf: new Uint8Array(0),
+			clear() { s.buf = new Uint8Array(0); },
+			take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+			async write(data) { s.buf = concat(s.buf, radio.answer(data)); },
+			async close() {},
+		};
+		return s;
+	}
+}

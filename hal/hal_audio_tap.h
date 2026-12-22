@@ -6,12 +6,13 @@
  *
  *   - USB / network audio (docs/spec/usb-audio.md): a computer hears the receiver and talks through the transmitter
  *   - APRS / AFSK on FM (core/aprs): the 1200 baud demodulator samples receive audio, the modulator sends tones
+ *   - later: DTMF / 5-tone decoding in software, voice recording
  *
  * Receive audio rides on the board's one PCM stream (hal_audio_t: 8 kHz, 16-bit, 20 ms blocks): with AUDIO_TAP_FM_RX
  * the stream's input carries FM receive audio whenever the radio receives FM (on an HR_C6000 radio the chip puts it on
  * I2S, squelch gated). DMR receive audio is the stream's output (the decoded voice). Transmit audio in DMR is the
  * stream's input fed to the encoder; in FM it goes through fm_tx_inject, a path of the board's own (e.g. PWM
- * on the beep pin into the HR_C6000's microphone input). core/usbaudio/audio_mux.c shares the stream between
+ * on the stock beep pin into the HR_C6000's microphone input). core/usbaudio/audio_mux.c shares the stream between
  * its users (usb-audio.md 5.1).
  */
 #ifndef HAL_AUDIO_TAP_H
@@ -54,6 +55,10 @@ typedef struct {
 	// Level of injected TX audio that gives the channel's nominal deviation (60 % of the peak, e.g. 1.5 kHz on a
 	// 12.5 kHz channel), as a 16-bit sample peak; lets the core scale host audio. 0 = unknown
 	int16_t fm_tx_nominal_peak;
+	// Where taking FM receive audio holds a resource or changes the receive route, the stream's input carries it only
+	// while this is on: on while the radio receives FM, off before it tunes out of FM (radio task). False if the
+	// board can't take it now (retried later). NULL: the input carries it whenever the radio receives FM
+	bool (*fm_rx_input)(bool on);
 
 	// --- probe (diagnostics, CONFIG_AUDIO_PROBE; NULL otherwise) ---
 
@@ -69,8 +74,8 @@ typedef struct {
 	// The last 20 ms block as received from the codec, both I2S channels (AUDIO_BLOCK_SAMPLES each), and the stream's
 	// block counter; false when the stream isn't running
 	bool (*last_block)(int16_t *left, int16_t *right, uint32_t *blocks);
-	// A square wave of hz (0 = off, back to its idle level) on a spare output the board names (e.g. the beep
-	// PWM), to find out whether that net reaches the transmit audio. NULL when the board has none
+	// A square wave of hz (0 = off, back to its idle level) on a spare output the board names (e.g. the stock
+	// beep PWM), to find out whether that net reaches the transmit audio. NULL when the board has none
 	void (*pin_tone)(uint16_t hz);
 	// Sample every MCU GPIO input for ms and set, per port (A, B, ...), the pins that changed; returns the ports
 	// filled (at most max). Finds which MCU pins a clock from the audio chip reaches. NULL when not supported

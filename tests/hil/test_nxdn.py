@@ -11,10 +11,11 @@ test_nxdn_settings: the NXDN settings (op 43, RAM only) round trip through the n
 test_nxdn_stored_channel (opt-in: --allow-codeplug-write; nothing is sent): the channel on view is made a stored NXDN
 channel over CPS (nxdn-codeplug.md 2): its record the safe stand-in (DMR, receive only, no contact, its own unit ID
 STORED_UNIT), a tag of kind 4 with no system and receive only, 4800 bit/s, selective squelch, RX RAN STORED_RAN and TX
-RAN STORED_TX_RAN, and the radio-wide unit ID record RADIO_UNIT (1). A settings area that is erased is made new. The
+RAN STORED_TX_RAN, and, where the codeplug has none, the radio-wide unit ID record RADIO_UNIT (1); a radio-wide
+record of the user's stays as it is. A settings area that is erased is made new. The
 radio must read it back as that kind (`ch.kind=4`), run NXDN on it (`mode=nxdn`, `nxdn.on=1`) with the channel's
 parameters, not the settings' (`nxdn.run.*`: the rate, both RANs, the unit ID the channel's own, a group call to group
-1, `rx_gid` 1), and drop it again once the backup is written back. Skipped where the settings area is neither valid
+1, `rx_gid` 1), and drop it again once the edit is taken back. Skipped where the settings area is neither valid
 nor erased.
 
 test_nxdn_stored_channel_tx (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --nxdn-mhz MHz; the radio
@@ -24,9 +25,10 @@ group 1, the channel's parameters and not the settings'.
 
 test_nxdn_tx_off_air[9600|4800] (opt-in: --allow-rf --allow-service-stop --nxdn-mhz MHz; the radio transmits, the bench
 only receives): the VFO on --nxdn-mhz in NXDN at the lowest power, at that rate, RAN TEST_RAN, unit TEST_UNIT calling
-group TEST_GROUP, keys for PTT_S through the debug link while the bench's 4FSK receiver (the rx op, mode fsk4: 2400 or
-4800 baud, root raised cosine, the FSW CDF59 as its 10-symbol sync) slices it. tools/bench/nxdntool.py (the firmware's
-own framer and call layer, built for the host) decodes the symbols. Pass criteria:
+group TEST_GROUP, keys for PTT_S through the debug link while the bench board records its FM discriminator (the rx
+op's disc stream). tools/bench/nxdntool.py disc (the firmware's own soft modem, framer and call layer, built for the
+host) decodes it, the stream averaged down to the modem's rate first (at most 10 samples a symbol). The bench's 4FSK
+slicer (mode fsk4) is not used: at 2400 baud it loses frames of an over the discriminator decodes clean. Pass criteria:
 - one call, RAN TEST_RAN, from TEST_UNIT to group TEST_GROUP;
 - at least as many frames as the over's length gives, less MISSING_FRAMES (80 ms a frame at both rates);
 - voice frames handed on; at most MAX_CRC_FAIL SACCH and FACCH1 CRC failures;
@@ -40,46 +42,69 @@ TEST_GROUP, RX_VOICE_FRAMES voice frames). On the radio: one reception more (nxd
 group (nxdn.src, nxdn.dst) with that RAN. Skipped where the radio's air interface can't receive the rate (the fit
 without RX: a provider whose receiver needs a 24-symbol sync has none for NXDN's 10-symbol FSW).
 
-test_nxdn_rx_speech[9600|4800] (the same opt-ins and --ambe FILE, a speech recording as 9-byte frames; the bench
-transmits, the radio only receives): the same call with the recording's first SPEECH_FRAMES frames as its voice
-frames, which the bench tool carries without looking inside. On the radio: one reception more; at least all but
-SPEECH_LATE of the frames into the voice path (voice.rx_in), none counted silent, bad, lost or overflowed, and the
-decoded PCM peaking at PEAK_MIN or more (voice.rx_peak): the radio's vocoder decoded speech, not noise. What the
+test_nxdn_rx_after_lost_copy (the same opt-ins; the bench transmits, the radio only receives): a provider that takes
+the receive copy by interrupt (`airp.halves`) must recover when no half comes (modem-hrc7000.md 3.3). With NXDN at
+4800 bit/s on the VFO, the copy's interrupt is turned off through CHIP_REG (debuglink.md 3.24: the interrupt
+controller's mask, or the modem chip's own enable) and left off, so no half reaches the provider and nothing in the
+test turns it on again. Within RECOVER_S the provider must have set the copy up again (`airp.copy_restarts` one more
+or more), turned the interrupt on itself, kept the first loss's words (`airp.copy_lost_regs`), and the halves must
+come again; then the bench's call must be received as in test_nxdn_rx_from_bench. A firmware without the recovery
+stays deaf until the session closes. Skipped on a chip family without a known register (LOST_COPY), on a provider
+without the copy, and when the register is not the copy's on this board (the bit not set while the copy runs, or
+halves still coming with the bit turned off); the interrupt is turned on at the end whatever happened.
+
+test_nxdn_rx_speech[9600|4800] (the same opt-ins; the bench transmits, the radio only receives): the same call with
+speech as its voice frames, at most the first SPEECH_FRAMES frames of tests/data/voice/test_transmission.ambe (104
+frames: 64 of them at 9600 bit/s, all at 4800) or of the --ambe FILE given (9-byte frames), which the bench tool carries without looking inside. On the radio:
+one reception more; at least all but SPEECH_LATE of the frames into the voice path (voice.rx_in), none counted silent,
+bad, lost or overflowed, and the decoded PCM peaking at PEAK_MIN or more (voice.rx_peak): the radio's vocoder decoded speech, not noise. What the
 speaker plays is not measured. Skipped without a vocoder in the firmware (dmr.codec=0).
 
 test_nxdn_scan_from_bench[zone|dual] (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --nxdn-mhz MHz;
 the bench transmits, the radio only receives): the channel on view made a stored NXDN channel on --nxdn-mhz, a zone
 scan or dual watch with the zone's next channel started (nxdn.md 6.4, radio-features.md 2.1), and the bench's calls
-at 4800 bit/s with RAN STORED_RAN to group 1, up to SCAN_CALLS of them, until the scan holds on that channel
+at 4800 bit/s with RAN STORED_RAN to group 1, up to SCAN_CALLS of them (more for a big zone), until the scan holds on that channel
 (`scan_phase=hold`). Skipped without CONFIG_SCAN, in a zone of one channel, or where the air interface can't receive
 4800 bit/s.
 """
-import json
+import array
 import os
 import tempfile
 import time
 
 import pytest
 
-from rfoundry_hil import as_int, counter_deltas, skip
+from rfoundry_hil import DebugLinkError, as_int, counter_deltas, scan_until_held, skip, speech_file
+from rfoundry_debug import CHIP_HRC7000, CHIP_STM32F4
 from hil_config import rig
+import hil_zone
 
 AIR_FIT_RX, AIR_FIT_TX = 0x1, 0x2
 RX_VOICE_FRAMES = 40
 FSK4_HEX_MAX = 8192     # symbols the bench takes in the request itself (fsk4_bench.py)
 PTT_S = 3.0
+READY_S = 20.0          # NXDN running and its modem ready (nxdn.ready): a modem that restarts its chip for NXDN takes seconds
 SPEECH_FRAMES = {"9600": 64, "4800": 136}   # voice frames of the recording that fit FSK4_HEX_MAX symbols with the lead
 SPEECH_LATE = 8         # voice frames of a call's start a receiver may miss before its VCALL is in
 PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py)
 FRAME_MS = 80.0
-MISSING_FRAMES = 4      # the bench receiver's sync takes a frame or two to find the carrier, the release frame ends it
+MISSING_FRAMES = 4      # the decoder's sync takes a frame or two to find the carrier, the release frame ends it
 MAX_CRC_FAIL = 1
+MODEM_LATE = 12         # voice frames of an over a modem's encoder may miss: the header ahead of the voice, its start
 TEST_RAN = 5
 TEST_UNIT = 1234
 TEST_GROUP = 77
-NXDN_SYNC = "CDF59"     # the FSW, ten symbols (TS 1-A 4.3)
-SYNC_LEN = 10
 RATES = {"9600": (4800, 2400), "4800": (2400, 1050)}    # bit/s -> (symbols/s, outer deviation Hz, TS 1-A table 3.3-1)
+SHAPE = "nxdn"          # the bench's 4FSK pulse (and matched filter): RRC times the shaper, TS 1-A 3.4
+# What stops the receive copy's interrupt, by chip family: (CHIP_REG chip and page, None for an SoC register; the
+# register; its bit; True when setting the bit stops it). The provider's watchdog must undo it
+LOST_COPY = {
+    CHIP_HRC7000: (None, 0x17000008, 1 << 29, True),    # PIC_MASK: the modem's system interrupt masked
+    CHIP_STM32F4: ((1, 4), 0x81, 0x02, False),          # the HR_C6000 as CHIP_REG chip 1, page 4 0x81 bit 1 (the FM
+                                                        # receive RAM's interrupt); a board numbering its chips
+                                                        # otherwise skips by the checks before and after the write
+}
+RECOVER_S = 1.5         # the provider's 200 ms without a half, with room for the debug link's polls
 
 
 def nxdn_view(radio):
@@ -99,6 +124,14 @@ def settings_of(v):
             "rx_gid": int(v["nxdn.rx_gid"]), "unit_call": v.get("nxdn.unit_call") == "1",
             "tx_dst": int(v["nxdn.tx_dst"]), "unit_id": int(v["nxdn.unit_id"]),
             "emergency": v.get("nxdn.tx_emergency") == "1"}
+
+
+@pytest.mark.feature("nxdn_scrambler")
+def test_nxdn_scrambler_built(radio):
+    """The advertised feature is present alongside the NXDN engine; no key or radio state is changed."""
+    if "NXDN_SCRAMBLER" not in radio.features():
+        skip("not_built", "built without CONFIG_NXDN_SCRAMBLER")
+    assert radio.view(["nxdn"]).get("nxdn.built") == "1"
 
 
 @pytest.mark.feature("nxdn")
@@ -156,8 +189,11 @@ KEY_UNIT = 0x0A00 + KIND_NXDN   # the radio-wide record (channel-modes.md 5.5)
 STORED_RAN = 9
 STORED_TX_RAN = 5
 STORED_UNIT = 2345          # the channel's own
-RADIO_UNIT = 4321           # the radio-wide record's: the channel's own comes first
-CH_LFLAG1, LFLAG1_ID, CH_DMR_ID, CH_CONTACT = 0x26, 0x80, 0x27, 0x2E    # the channel record (codeplug.md)
+# The radio-wide record's, written only where the codeplug has none (hil_zone.HARNESS_RADIO_WIDE): the channel's own
+# comes first
+RADIO_UNIT = int.from_bytes(hil_zone.HARNESS_RADIO_WIDE[KEY_UNIT], "little")
+# The channel record (codeplug.md)
+CH_LFLAG1, LFLAG1_ID, CH_DMR_ID, CH_RX_GROUP, CH_CONTACT = 0x26, 0x80, 0x27, 0x2B, 0x2E
 
 
 def new_area(size):
@@ -169,7 +205,8 @@ def new_area(size):
 
 def make_nxdn(img, number, tx_hz=None):
     """Channel number of img made a stored NXDN channel: the stand-in record, then its tag. Receive only on the
-    record's frequencies, or with tx_hz a simplex channel there that transmits"""
+    record's frequencies, or with tx_hz a simplex channel there that transmits. The radio-wide unit ID record only
+    where the codeplug has none: a user's stays as it is"""
     import cps_client
     from test_p25 import area_with, bcd_hz, name_check
     _, a = cps_client.channel_addr(number)
@@ -177,7 +214,8 @@ def make_nxdn(img, number, tx_hz=None):
     img[a + 0x33] |= 0x04               # receive only: the stand-in, whatever the tag allows
     if tx_hz is not None:
         img[a + 0x10:a + 0x14] = img[a + 0x14:a + 0x18] = bcd_hz(tx_hz)
-    img[a + CH_CONTACT:a + CH_CONTACT + 2] = bytes(2)                  # no contact: group 1
+    img[a + CH_CONTACT:a + CH_CONTACT + 2] = bytes(2)                  # no contact and no RX group list: group 1
+    img[a + CH_RX_GROUP] = 0
     img[a + CH_LFLAG1] |= LFLAG1_ID
     img[a + CH_DMR_ID:a + CH_DMR_ID + 3] = STORED_UNIT.to_bytes(3, "big")
     tag = bytes([KIND_NXDN, 0xFF]) + name_check(img[a:a + 16]).to_bytes(2, "little") \
@@ -188,29 +226,30 @@ def make_nxdn(img, number, tx_hz=None):
     if cps_client.area_state(area) != "valid":
         area = new_area(hi - lo)
     area = area_with(area, KEY_CH_TAG + number - 1, tag + block)
-    img[lo:hi] = area_with(area, KEY_UNIT, RADIO_UNIT.to_bytes(2, "little"))
+    if KEY_UNIT not in hil_zone.area_entries(area):
+        area = area_with(area, KEY_UNIT, hil_zone.HARNESS_RADIO_WIDE[KEY_UNIT])
+    img[lo:hi] = area
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("nxdn")
 @pytest.mark.codeplug_write
-def test_nxdn_stored_channel(radio, backup_dir):
+def test_nxdn_stored_channel(radio):
     nxdn_view(radio)
     if "NXDN" not in radio.features():
         skip("not_built", "NXDN isn't in the radio's feature list")
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
-    regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
-    probe, _ = read_backup(radio, backup_dir, "nxdnprobe", regions)
+    from test_cps import stored_channel
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if core.get("am") == "1" or core.get("bcast") == "1":
         skip("state", "the channel is in a listen-only band: no NXDN there")
-    with codeplug_edited(radio, backup_dir, lambda img: make_nxdn(img, number), "nxdn", regions):
+    kind0 = radio.view(["channel"]).get("ch.kind")   # the HIL channel's kind, back after the edit
+    with radio.hil_edit(lambda img: make_nxdn(img, number)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_NXDN) and x.get("nxdn.on") == "1", 5.0,
                            sections=("core", "channel", "nxdn"), what="the stored NXDN channel running")
         assert v.get("mode") == "nxdn", v
@@ -219,27 +258,34 @@ def test_nxdn_stored_channel(radio, backup_dir):
         assert v.get("nxdn.run.unit_id") == str(STORED_UNIT), v
         assert v.get("nxdn.run.unit_call") == "0" and v.get("nxdn.run.tx_dst") == "1", v
         assert v.get("nxdn.run.rx_gid") == "1", v
-    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("nxdn.on") != "1", 5.0,
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("nxdn.on") != "1", 5.0,
                    sections=("core", "channel", "nxdn"), what="the channel back as it was, NXDN stopped")
 
 
-def nxdn_decode(job, rate, done=None):
-    """nxdntool's JSON lines for an fsk4 rx job's records; done (the job's last record) says why there are none"""
+def nxdn_decode(job, rate):
+    """nxdntool's JSON lines for an rx job's disc stream, averaged down to at most 10 samples a symbol"""
     import nxdntool
-    recs = [r for r in job.records if any(isinstance(r.get(k), (str, dict)) for k in ("dibits", "syms", "symbols"))]
-    if not recs:
-        what = (done or {}).get("summary")
-        if what and what.get("carrier") is False and not what.get("keyings"):
-            raise AssertionError(f"the bench board heard no carrier while the radio keyed: {what}")
-        skip("bench", f"the bench board sent no symbols (the fsk4 rx op's records): {what}")
+    pcm = job.pcm.get("disc")
+    if not pcm:
+        skip("bench", "the bench board sent no discriminator stream (the rx op's disc)")
+    srate, full = None, None
+    for st in (job.header or {}).get("streams", []):
+        if st.get("name") == "disc":
+            srate, full = st.get("rate", (job.header or {}).get("rate")), st.get("full")
+    if not srate or not full:
+        skip("bench", f"the bench board gave no rate or full scale for its disc stream: {job.header}")
+    srate = int(round(float(srate)))
+    k = -(-srate // (RATES[rate][0] * 10))
+    if k > 1:
+        a = array.array("h", pcm[:len(pcm) // 2 * 2])
+        pcm = array.array("h", (sum(a[i:i + k]) // k for i in range(0, len(a) - k + 1, k))).tobytes()
+        srate //= k
     with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "rx.jsonl")
-        with open(path, "w") as f:
-            for r in job.records:
-                f.write(json.dumps({"rec": r}) + "\n")
+        raw = os.path.join(tmp, "disc.raw")
+        with open(raw, "wb") as f:
+            f.write(pcm)
         try:
-            syms = nxdntool.records_to_syms(path, tmp)
-            return nxdntool.run(["decode", syms, "--unpacked"] + (["--9600"] if rate == "9600" else []))
+            return nxdntool.run(["disc", raw, "--rate", srate, "--full", full] + (["--9600"] if rate == "9600" else []))
         except SystemExit as e:
             pytest.fail(f"nxdntool: {e}")
 
@@ -256,8 +302,8 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
     v = nxdn_view(radio)
     if (as_int(v.get(f"nxdn.fit{rate}")) or 0) & AIR_FIT_TX == 0:
         skip("no_hw", f"the radio's air interface can't transmit NXDN at {rate} bit/s")
-    if not sdr_bench.can_fsk4_rx():
-        skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
+    if not sdr_bench.can_fm_rx():
+        skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     old = settings_of(v)
     with radio.vfo_session():
         L = radio.link
@@ -269,7 +315,7 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
             if radio.core().get("mode") != "nxdn":
                 L.dmr_fields(mode="nxdn")
             v = radio.wait_for(lambda x: x.get("mode") == "nxdn" and x.get("nxdn.on") == "1" and
-                               x.get("nxdn.rate") == rate, 3.0, sections=("core", "nxdn"),
+                               x.get("nxdn.rate") == rate and x.get("nxdn.ready", "1") == "1", READY_S, sections=("core", "nxdn"),
                                what=f"NXDN at {rate} bit/s on the VFO")
             assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
             radio.lowest_power()
@@ -280,33 +326,30 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
 
 
 def key_over(radio, sdr_bench, mhz, rate, v0):
-    """One over of PTT_S at rate, sliced by the bench's 4FSK receiver on mhz. Returns (the job, its last record, how
-    much the radio's nxdn.tx_calls and nxdn.tx_underruns grew since the view v0)"""
-    baud, dev = RATES[rate]
+    """One over of PTT_S at rate, the bench's FM discriminator recorded on mhz. Returns (the job, how much the radio's
+    nxdn.tx_calls, nxdn.tx_underruns, nxdn.modem_tx_frames and nxdn.tx_filler grew since the view v0, and whether its
+    modem encodes the voice: dmr.modem_voice)"""
     with sdr_bench.lease():
-        job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape="rrc", sync=NXDN_SYNC,
-                                      sync_len=SYNC_LEN, nominal_dev_hz=dev)
+        job = sdr_bench.fm_rx_start(mhz, PTT_S + 4, bw=16000, streams="disc")
         time.sleep(0.5)
         radio.ptt_for(PTT_S)
         radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
         done = job.wait(PTT_S + 20)
-    v = radio.view(["nxdn"])
+    if done.get("gap_samples"):
+        skip("bench", f"the bench board lost samples (gap_samples {done['gap_samples']})")
+    v = radio.view(["nxdn", "dmr"])
     grew = tuple((as_int(v.get(f"nxdn.{k}")) or 0) - (as_int(v0.get(f"nxdn.{k}")) or 0)
-                 for k in ("tx_calls", "tx_underruns"))
-    print(f"\nnxdn tx: calls +{grew[0]}, underruns +{grew[1]}; bench {done.get('summary')}")
-    return job, done, grew
+                 for k in ("tx_calls", "tx_underruns", "modem_tx_frames", "tx_filler")) + (v.get("dmr.modem_voice") == "1",)
+    print(f"\nnxdn tx: calls +{grew[0]}, underruns +{grew[1]}, modem frames +{grew[2]}, filler +{grew[3]}")
+    return job, grew
 
 
 def check_over(over, rate, ran, src, dst):
     """The pass criteria of an over decoded off air: one group call from src to dst with ran"""
     import nxdntool
-    job, done, grew = over
-    lines = nxdn_decode(job, rate, done)
-    m = nxdntool.summary(lines)
-    syncs = [r for r in job.records if "sync" in r or "offset_hz" in r]
-    print(f"\nnxdn off air at {rate} bit/s: {nxdntool.summary_text(m)}; bench syncs {len(syncs)}")
-    if syncs:
-        print(f"first sync record (not judged): {syncs[0]}")
+    job, grew = over
+    m = nxdntool.summary(nxdn_decode(job, rate))
+    print(f"\nnxdn off air at {rate} bit/s: {nxdntool.summary_text(m)}")
     assert m["calls"] == 1, f"{m['calls']} calls"
     assert m["ran"] == ran, f"RAN {m['ran']}, the radio's {ran}"
     assert m["src"] == src and m["dst"] == dst and m["type"] == "group", \
@@ -317,14 +360,19 @@ def check_over(over, rate, ran, src, dst):
     assert m["crc_fail"] <= MAX_CRC_FAIL, f"{m['crc_fail']} SACCH / FACCH1 CRC failures"
     assert grew[0] == 1, f"the radio counted {grew[0]} NXDN calls"
     assert grew[1] == 0, "the air ran dry during the call"
+    if grew[4]:
+        # The modem's encoder gives the voice (modem-sct.md 7.2): one frame each 20 ms, silence only before the first
+        assert grew[2] >= PTT_S * 1000 / 20 - MODEM_LATE, f"the modem gave {grew[2]} voice frames in a {PTT_S} s over"
+        assert grew[3] <= MODEM_LATE, f"{grew[3]} silence frames stood in for the modem's"
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("nxdn")
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
-def test_nxdn_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
+def test_nxdn_stored_channel_tx(radio, sdr_bench, pytestconfig):
     mhz = rig(pytestconfig, "nxdn-mhz")
     hz = round(mhz * 1e6)
     v = nxdn_view(radio)
@@ -332,28 +380,27 @@ def test_nxdn_stored_channel_tx(radio, sdr_bench, backup_dir, pytestconfig):
         skip("not_built", "NXDN isn't in the radio's feature list")
     if (as_int(v.get("nxdn.fit4800")) or 0) & AIR_FIT_TX == 0:
         skip("no_hw", "the radio's air interface can't transmit NXDN at 4800 bit/s (the stored channel's rate)")
-    if not sdr_bench.can_fsk4_rx():
-        skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
+    if not sdr_bench.can_fm_rx():
+        skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
-    regions = cps_client.REGIONS["radio"]      # with the settings area, where the tag goes
-    probe, _ = read_backup(radio, backup_dir, "nxdntxprobe", regions)
+    from test_cps import stored_channel
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
-    with codeplug_edited(radio, backup_dir, lambda img: make_nxdn(img, number, hz), "nxdntx", regions):
-        v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_NXDN) and x.get("nxdn.on") == "1", 5.0,
+    kind0 = radio.view(["channel"]).get("ch.kind")   # the HIL channel's kind, back after the edit
+    with radio.hil_edit(lambda img: make_nxdn(img, number, hz)):
+        v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_NXDN) and x.get("nxdn.on") == "1" and
+                           x.get("nxdn.ready", "1") == "1", READY_S,
                            sections=("core", "channel", "nxdn"), what="the stored NXDN channel running")
         assert v.get("mode") == "nxdn" and v.get("nxdn.run.rate") == "4800", v
         assert v.get("rx_hz") == str(hz) and v.get("tx_hz") == str(hz), \
             f"the channel is on {v.get('rx_hz')} / {v.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         over = key_over(radio, sdr_bench, mhz, "4800", v)
-    radio.wait_for(lambda x: x.get("ch.kind") == "0" and x.get("nxdn.on") != "1", 5.0,
+    radio.wait_for(lambda x: x.get("ch.kind") == kind0 and x.get("nxdn.on") != "1", 5.0,
                    sections=("core", "channel", "nxdn"), what="the channel back as it was, NXDN stopped")
     check_over(over, "4800", STORED_TX_RAN, STORED_UNIT, 1)
 
@@ -363,6 +410,8 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
     frames, extra its other options). before(), when given, runs once the radio is in NXDN, ahead of the call.
     Returns the view's core and nxdn sections before and after."""
     import nxdntool
+    if "--voice-file" not in extra:     # speech, so a listener hears words
+        extra = list(extra) + ["--voice-file", speech_file(pytestconfig, "--ambe", 9)]
     mhz = rig(pytestconfig, "nxdn-mhz")
     hz = round(mhz * 1e6)
     v = nxdn_view(radio)
@@ -380,7 +429,7 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
             if radio.core().get("mode") != "nxdn":
                 L.dmr_fields(mode="nxdn")
             v0 = radio.wait_for(lambda x: x.get("mode") == "nxdn" and x.get("nxdn.on") == "1" and
-                                x.get("nxdn.rate") == rate, 3.0, sections=("core", "nxdn"),
+                                x.get("nxdn.rate") == rate and x.get("nxdn.ready", "1") == "1", READY_S, sections=("core", "nxdn"),
                                 what=f"NXDN at {rate} bit/s on the VFO")
             if before is not None:
                 before()
@@ -398,7 +447,7 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
                 n = len(data) * 4
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 # clip_hz: a bench board's deviation limit, which the 9600 bit/s shape's overshoot passes
-                tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(), shape="rrc",
+                tx = sdr_bench.tx_start("fsk4", mhz, None, air="nxdn", max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
                                         baud=baud, dev_hz=dev, clip_hz=4064)
                 tx.wait(n / baud + 30)
             time.sleep(0.6)
@@ -431,14 +480,135 @@ def test_nxdn_rx_from_bench(radio, sdr_bench, pytestconfig, rate):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+def test_nxdn_rx_after_lost_copy(radio, sdr_bench, pytestconfig):
+    family = radio.link.chip()["family"]
+    if family not in LOST_COPY:
+        skip("other_board", f"a test of chip families with a receive copy interrupt (LOST_COPY); this one is {family}")
+    chip, reg_addr, bit, set_stops = LOST_COPY[family]
+    got = {}
+
+    def lose_request():
+        L = radio.link
+        a0 = radio.view(["air"])
+        if a0.get("airp.open") != "1" or a0.get("airp.copy_restarts") is None:
+            skip("not_built", "the air provider reports no receive copy watchdog (airp.copy_restarts)")
+        time.sleep(0.3)
+        if (as_int(radio.view(["air"]).get("airp.halves")) or 0) <= (as_int(a0.get("airp.halves")) or 0):
+            skip("no_hw", "the air provider takes no receive copy halves")
+        def reg(value=None):
+            if chip is None:
+                return L.soc_reg(reg_addr, value)
+            return L.chip_reg(chip[0], reg_addr, value, page=chip[1])
+
+        def stopped():
+            return bool(reg() & bit) == set_stops
+
+        def set_off(on):
+            # A read-modify-write racing the firmware's own masking (its lock saves and puts back these bits): check
+            # the bit held a moment later and write again if not, so the source is never left masked
+            for _ in range(5):
+                v = reg()
+                reg(v | bit if on == set_stops else v & ~bit)
+                time.sleep(0.05)
+                if stopped() == on:
+                    return
+            pytest.fail(f"the interrupt bit 0x{bit:08X} would not {'stop' if on else 'start'} the copy")
+
+        def put_back():
+            # The bit on again whatever else failed: a link error on one try isn't the last word
+            for i in range(3):
+                try:
+                    if stopped():
+                        set_off(False)
+                    return
+                except DebugLinkError:
+                    if i == 2:
+                        raise
+                    time.sleep(0.2)
+
+        def stays_off():
+            # The firmware's own lock sets some of these bits for a moment (set_off's comment): off on every one of
+            # a few reads, not one
+            for _ in range(5):
+                if not stopped():
+                    return False
+                time.sleep(0.02)
+            return True
+
+        # Just before the write: a restart before it is not the provider's answer to it (after it would race the
+        # 200 ms watchdog). Outside the try below: a view that fails is a failure, not a missing CHIP_REG
+        r0 = as_int(radio.view(["air"]).get("airp.copy_restarts")) or 0
+        try:
+            if stays_off():
+                skip("no_hw", f"register 0x{reg_addr:X} bit 0x{bit:X} reads off while the copy runs: not the copy's "
+                     "interrupt on this board")
+            set_off(True)
+        except DebugLinkError as e:
+            try:  # a write that went through before the error: never leave the copy off
+                put_back()
+            except DebugLinkError:
+                pass
+            skip("not_built", f"CHIP_REG can't reach the copy's interrupt bit (status {e.status})")
+        recovered = False
+        try:
+            # Halves come every 32 ms: more than 2 in 100 ms with the bit off, and no watchdog restart in between
+            # (one 200 ms after the last half brings them back), means the bit isn't what stops them
+            v = radio.view(["air"])
+            h0 = as_int(v.get("airp.halves")) or 0
+            time.sleep(0.1)
+            v = radio.view(["air"])
+            if (as_int(v.get("airp.halves")) or 0) > h0 + 2 and (as_int(v.get("airp.copy_restarts")) or 0) == r0:
+                skip("no_hw", f"halves still came with register 0x{reg_addr:X} bit 0x{bit:X} off ({h0}->"
+                     f"{v.get('airp.halves')}): not the copy's interrupt on this board")
+            end = time.monotonic() + RECOVER_S
+            while True:
+                a1 = radio.view(["air"])
+                on_again = not stopped()
+                if (as_int(a1.get("airp.copy_restarts")) or 0) > r0 and on_again:
+                    break
+                assert time.monotonic() < end, \
+                    (f"copy interrupt left off, no half for {RECOVER_S} s: copy_restarts {r0}->"
+                     f"{a1.get('airp.copy_restarts')}, turned on again by the provider: {on_again}")
+                time.sleep(0.1)
+            recovered = True
+        finally:
+            try:
+                put_back()
+            except Exception as e:
+                if recovered:
+                    raise
+                # The assertion above is the real failure: a clean-up error must not replace it
+                print(f"\ncould not put the copy's interrupt bit back: {e!r}")
+        time.sleep(0.5)
+        a2 = radio.view(["air"])
+        # From the later view: the count rises in the provider's poll, the record a moment after it. The record is
+        # the first since start-up or a stats reset: new from this restart when the session began without one
+        assert a2.get("airp.copy_lost_regs"), "the first loss's words are missing (airp.copy_lost_regs)"
+        if not as_int(a0.get("airp.copy_lost_ms")):
+            assert as_int(a2.get("airp.copy_lost_ms")), "this restart was not recorded (airp.copy_lost_ms 0)"
+        got.update(restarts=(r0, as_int(a2.get("airp.copy_restarts"))), regs=a2.get("airp.copy_lost_regs"),
+                   halves=(as_int(a1.get("airp.halves")), as_int(a2.get("airp.halves"))))
+        # 500 ms holds about 15 halves (one every 32 ms)
+        assert got["halves"][1] >= got["halves"][0] + 10, f"the halves did not come again: {got['halves']}"
+
+    v0, v1 = rx_call(radio, sdr_bench, pytestconfig, "4800", RX_VOICE_FRAMES, before=lose_request)
+    print(f"\ncopy interrupt left off: copy_restarts {got['restarts'][0]}->{got['restarts'][1]}, first loss's words "
+          f"{got['regs']}, halves {got['halves'][0]}->{got['halves'][1]} in 500 ms; nxdn rx_calls "
+          f"{v0.get('nxdn.rx_calls')}->{v1.get('nxdn.rx_calls')}")
+    assert (as_int(v1.get("nxdn.rx_calls")) or 0) == (as_int(v0.get("nxdn.rx_calls")) or 0) + 1, \
+        "no call received after the copy was set up again"
+    assert v1.get("nxdn.src") == str(TEST_UNIT) and v1.get("nxdn.dst") == str(TEST_GROUP)
+
+
+@pytest.mark.feature("nxdn")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
 @pytest.mark.parametrize("rate", list(RATES))
 @pytest.mark.needs_switch("VFO")
 def test_nxdn_rx_speech(radio, sdr_bench, pytestconfig, rate):
-    ambe = pytestconfig.getoption("--ambe")
-    if not ambe:
-        skip("opt_in", "give --ambe FILE (or $RFOUNDRY_HIL_AMBE): a 9-byte-frame .ambe speech recording")
-    if not os.path.isfile(ambe) or os.path.getsize(ambe) % 9:
-        pytest.fail(f"{ambe}: not a 9-byte-frame .ambe file")
+    ambe = speech_file(pytestconfig, "--ambe", 9)
     if radio.view(["dmr"]).get("dmr.codec") != "1":
         skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): voice can't play")
     frames = min(SPEECH_FRAMES[rate], os.path.getsize(ambe) // 9)
@@ -449,6 +619,7 @@ def test_nxdn_rx_speech(radio, sdr_bench, pytestconfig, rate):
     def before():
         radio.reset_counters()
         got["before"] = radio.counters()[1]
+        got["audio"] = radio.view(["audio"])
 
     v0, v1 = rx_call(radio, sdr_bench, pytestconfig, rate, frames, ["--voice-file", ambe], before)
     time.sleep(1.5)                     # playback drains
@@ -458,6 +629,16 @@ def test_nxdn_rx_speech(radio, sdr_bench, pytestconfig, rate):
           f"{v0.get('nxdn.voice')}->{v1.get('nxdn.voice')}, played {v0.get('nxdn.played')}->{v1.get('nxdn.played')}; "
           f"voice path: {d}; peak {stats.get('voice.rx_peak')}, bit errors {stats.get('voice.rx_bit_errors')}")
     assert (as_int(v1.get("nxdn.rx_calls")) or 0) == (as_int(v0.get("nxdn.rx_calls")) or 0) + 1, "no call received"
+    if radio.view(["dmr"]).get("dmr.modem_voice") == "1":
+        # The modem plays the voice itself: the frames go to it, past the voice path's counters and its peak
+        grew = {k: (as_int(v1.get(f"nxdn.{k}")) or 0) - (as_int(v0.get(f"nxdn.{k}")) or 0)
+                for k in ("modem_frames", "modem_refused", "voice")}
+        print(f"modem voice: {grew}")
+        assert grew["modem_refused"] == 0, f"the modem refused to play the call: {grew}"
+        # At most what the engine decoded (a 9600 call is padded past the frames asked for)
+        assert frames - SPEECH_LATE <= grew["modem_frames"] <= grew["voice"], \
+            f"frames to the modem's vocoder {grew['modem_frames']} of {frames}: {grew}"
+        return
     assert frames - SPEECH_LATE <= d["voice.rx_in"] <= frames, \
         f"frames into the voice layer {d['voice.rx_in']} of {frames}: {d}"
     assert d["voice.rx_frames"] >= d["voice.rx_in"] - 3, f"frames played {d['voice.rx_frames']}: {d}"
@@ -466,23 +647,38 @@ def test_nxdn_rx_speech(radio, sdr_bench, pytestconfig, rate):
     peak = stats.get("voice.rx_peak")
     assert peak is not None and int(peak) >= PEAK_MIN, \
         f"decoded speech peaks at {peak} (silent output: wrong bits into the decoder?): {d}"
+    # A board whose chip keeps I2S off the speaker in the FM copy plays through its prompt FIFO (gotchas.md 1.14): every
+    # block of the call goes there, with no gaps after the first block and none refused
+    a0, a1 = got["audio"], radio.view(["audio"])
+    fifo = {k: (as_int(a1.get(f"audio.fifo_{k}")) or 0) - (as_int(a0.get(f"audio.fifo_{k}")) or 0)
+            for k in ("chunks", "gaps", "full")}
+    print(f"speaker FIFO: {fifo}" if fifo["chunks"] else "speaker FIFO: not used on this radio")
+    if fifo["chunks"]:
+        assert fifo["chunks"] >= d["voice.rx_frames"] * 5 * 9 // 10, f"FIFO chunks for {d['voice.rx_frames']} frames: {fifo}"
+        assert fifo["gaps"] <= FIFO_GAPS_MAX and fifo["full"] == 0, f"speaker FIFO: {fifo}"
 
 
-SCAN_CALLS = 4          # calls the bench sends while the scan comes round to the NXDN channel
+FIFO_GAPS_MAX = 2      # silent chunks (4 ms each) the speaker FIFO may get in a call: none expected once primed
+SCAN_CALLS = 4          # chances the scan gets on the NXDN channel before a scan test gives up (a zone scan: more,
+                        # rfoundry_hil.scan_calls)
 SCAN_VOICE_FRAMES = 120 # 2.4 s a call: longer than a scan's round of a short zone
+SCAN_KEY_S = 8.0        # each keying repeats the call this long: a round of a 16-channel zone with two probes takes 5-6 s
 
 
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("nxdn")
 @pytest.mark.feature("scan")
+@pytest.mark.needs_switch("NXDN")   # "scan" is required on a radio without NXDN: its skip there is excused
 @pytest.mark.rf
 @pytest.mark.codeplug_write
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.parametrize("kind", ["zone", "dual"])
-def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
+def test_nxdn_scan_from_bench(radio, sdr_bench, pytestconfig, kind):
+    sdr_bench.need_fsk4_symbols()      # before any codeplug work
     import nxdntool
     import cps_client
-    from test_cps import codeplug_edited, pick_channel, read_backup
+    from test_cps import stored_channel
     mhz = rig(pytestconfig, "nxdn-mhz")
     v = nxdn_view(radio)
     if "NXDN" not in radio.features():
@@ -491,19 +687,16 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
         skip("no_hw", "the radio's air interface can't receive NXDN at 4800 bit/s")
     if as_int(radio.link.view(["features"]).get("scan.built"), 0) != 1:
         skip("not_built", "built without CONFIG_SCAN")
-    regions = cps_client.REGIONS["radio"]
-    probe, _ = read_backup(radio, backup_dir, "nxdnscan", regions)
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tag back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
+    number = stored_channel(radio, probe)
     core = radio.core()
-    number = pick_channel(radio, probe)
-    if core.get("vfo") == "1" or number != as_int(core.get("channel_number"), 0):
-        skip("state", "the radio isn't on a stored channel")
     if as_int(core.get("zone_size"), 0) < 2:
         skip("state", "the current zone needs two channels or more to scan")
     baud, dev = RATES["4800"]
-    with codeplug_edited(radio, backup_dir, lambda img: make_nxdn(img, number, round(mhz * 1e6)), "nxdnscan", regions):
+    with radio.hil_edit(lambda img: make_nxdn(img, number, round(mhz * 1e6))):
         radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_NXDN) and x.get("nxdn.on") == "1", 5.0,
                        sections=("core", "channel", "nxdn"), what="the stored NXDN channel running")
         if kind == "dual":
@@ -517,27 +710,28 @@ def test_nxdn_scan_from_bench(radio, sdr_bench, backup_dir, pytestconfig, kind):
                 path, exp = os.path.join(tmp, "call.dibits"), os.path.join(tmp, "call.json")
                 try:
                     nxdntool.run(["gen", path, exp, "--ran", STORED_RAN, "--group", 1, "--src", TEST_UNIT,
-                                  "--voice-frames", SCAN_VOICE_FRAMES, "--lead", baud // 4])
+                                  "--voice-frames", SCAN_VOICE_FRAMES, "--lead", baud // 4,
+                                  "--voice-file", speech_file(pytestconfig, "--ambe", 9)])
                 except SystemExit as e:
                     pytest.fail(f"nxdntool: {e}")
                 with open(path, "rb") as f:
                     data = f.read()
                 n = len(data) * 4
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
-                for _ in range(SCAN_CALLS):
-                    tx = sdr_bench.tx_start("fsk4", mhz, None, max_s=n / baud + 2, symbols=n, hex=data.hex(),
-                                            shape="rrc", baud=baud, dev_hz=dev, clip_hz=4064)
-                    while held is None and not tx.req.done.is_set():
-                        x = radio.link.view(["core", "features", "nxdn"])
-                        if x.get("scan_phase") == "hold" and x.get("channel_number") == str(number):
-                            held = x
-                    tx.wait(n / baud + 30)
-                    if held is not None:
-                        break
+                # The call repeats for a zone round or more (a stop mid-call takes it as a late entry), inside the
+                # board's key-up
+                key_s = min(SCAN_KEY_S, sdr_bench.max_key_s(SCAN_KEY_S + 2) - 2)
+                reps = max(1, int(key_s * baud / n))
+                held, sent, chances = scan_until_held(
+                    radio, kind, as_int(core.get("zone_size"), 0), number, "nxdn",
+                    lambda: sdr_bench.tx_start("fsk4", mhz, None, air="nxdn", max_s=reps * n / baud + 1, symbols=n, hex=data.hex(),
+                                               shape=SHAPE, baud=baud, dev_hz=dev, clip_hz=4064, repeat=reps),
+                    SCAN_CALLS, reps * n / baud + 30)
         finally:
             radio.link.scan("cancel")
             radio.wait_for(lambda x: x.get("scan") == "off", 3.0, sections=("features",), what="scan off")
-    assert held is not None, f"the {kind} scan never held on channel {number} in {SCAN_CALLS} calls"
+    assert held is not None, \
+        f"the {kind} scan never held on channel {number}: {sent} keyings, {chances} heard for a second where the scan stopped"
     print(f"\n{kind} scan held on channel {number}: {held.get('nxdn.src')} -> {held.get('nxdn.dst')}, "
           f"RAN {held.get('nxdn.ran')}")
     assert held.get("nxdn.dst") in ("1", "0"), held        # 0: held before the call's addresses were read

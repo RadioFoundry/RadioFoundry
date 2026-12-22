@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DB25-D display: 1.77" 160x128 ST7735S-class TFT on a 4-wire serial bus. ADC 2
+// DB25-D display: 1.77" 160x128 ST7735S-class TFT on a 4-wire serial bus (docs/spec/hardware-db25d.md 3.1, 5). ADC 2
 // is a board strap: 50 or more, the bus is bit-banged with data on PTC7; below 50, it's the SPI2 controller with data on
-// PTC8. Clock (PTC4), CS, D/C and reset are the same on both. The backlight is PWM1 on PTA16 and needs PTA15 high.
+// PTC8. Clock (PTC4), CS, D/C and reset are the same on both. The backlight is PWM1 on PTA16. PTA15 was once thought to gate it; re-measured on the owner's radio it does not, and the firmware drives it low on purpose for the hand mic speaker (hardware-db25d.md 3.3a).
 #include "db25d.h"
 #include "config.h"
 #include "pins.h"
@@ -152,23 +152,41 @@ static void flush(const void *fb, const uint16_t *palette, uint16_t y0, uint16_t
 	}
 }
 
-// The stock recipe: PWM1 at 1 kHz, CFG bits 5, 8 and 9, repeat 5
-static const hrc_backlight_t backlight = { .ch = 1, .cfg = 0x320u, .rpt = 5u, .period = 24000u };
+// The stock recipe (hardware-db25d.md 5): PWM1 at 1 kHz, CFG bits 5, 8 and 9, repeat 5
+#define DB25D_BL_PERIOD		24000u
+static const hrc_backlight_t backlight = { .ch = 1, .cfg = 0x320u, .rpt = 5u, .period = DB25D_BL_PERIOD };
 
 static void set_backlight(uint8_t percent)
 {
 	hrc_backlight_pwm(&backlight, percent);
 }
 
+#if CONFIG_BACKLIGHT_TEST
+static void set_backlight_raw(uint16_t value)
+{
+	hrc_backlight_pwm_raw(&backlight, value);
+}
+
+static uint16_t backlight_raw(void)
+{
+	return hrc_backlight_pwm_raw_get(&backlight);
+}
+#endif
+
 const hal_display_t db25d_display = {
 	.width = LCD_W,
 	.height = LCD_H,
 	.bpp = 4,
-	.inset_top = CONFIG_DISPLAY_INSET_TOP,
-	.inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
-	.inset_left = CONFIG_DISPLAY_INSET_LEFT,
-	.inset_right = CONFIG_DISPLAY_INSET_RIGHT,
+	.inset_top = DISPLAY_INSET_TOP,
+	.inset_bottom = DISPLAY_INSET_BOTTOM,
+	.inset_left = DISPLAY_INSET_LEFT,
+	.inset_right = DISPLAY_INSET_RIGHT,
 	.init = init,
 	.flush_indexed = flush,
 	.set_backlight = set_backlight,
+#if CONFIG_BACKLIGHT_TEST
+	.backlight_raw_max = DB25D_BL_PERIOD,
+	.set_backlight_raw = set_backlight_raw,
+	.backlight_raw = backlight_raw,
+#endif
 };

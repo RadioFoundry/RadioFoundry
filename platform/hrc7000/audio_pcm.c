@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Authors
 // HR_C7000 PCM audio (audio_pcm.h): mic samples from the modem's PCM buffer, speaker samples to its prompt FIFO
-// (modem-hrc7000.md 3, 8.1, 8.4).
+// (docs/spec/hardware-dm32.md 9; modem-hrc7000.md 3, 8.1, 8.4).
 //
 // With AUDIO_CONTROL b4 set the modem fills 80 mic samples at 0x18000000 every 10 ms and raises PCM_wr (PIC 28). The
 // mic interrupt paces everything: two halves make a 20 ms block, the task runs the block callback (never in the ISR)
@@ -19,10 +19,10 @@
 //
 // Sample format: mic buffer 16-bit native words; prompt FIFO 16-bit samples, low byte first (bench).
 //
-// The prompt FIFO also feeds the TX modulator (modem-hrc7000.md 8.4), so while the DMR engine transmits (the gate,
-// hrc_audio_pcm_tx_gate, from the DMR glue) ring play stays clear and nothing is pushed. Blocks queued meanwhile are
-// dropped when it ends: a beep still running plays on from where it is, not from where it was cut. The boards set
-// ring play through hrc_audio_pcm_ring, which applies the gate.
+// The prompt FIFO also feeds the TX modulator (modem-hrc7000.md 8.4), so while the DMR engine or an air session (P25,
+// NXDN, YSF) transmits (the gate, hrc_audio_pcm_tx_gate, from the DMR glue) ring play stays clear and nothing is
+// pushed. Blocks queued meanwhile are dropped when it ends: a beep still running plays on from where it is, not from
+// where it was cut. The boards set ring play through hrc_audio_pcm_ring, which applies the gate.
 //
 // Mic level for VOX (CONFIG_VOX, hrc_audio_pcm_mic_level): these radios have no analog mic level tap, so the level is
 // measured on the same mic PCM. The first call turns the PCM interrupt on without the stream (the meter), and the
@@ -32,6 +32,7 @@
 #include "config.h"
 #include "audio_pcm.h"
 #include "prompt_fifo.h"
+#include "fm_rx_audio.h"
 
 #if CONFIG_DMR	// the whole file: DMR only
 #include "platform.h"
@@ -64,6 +65,7 @@ static void *block_ctx;
 static volatile bool running;
 static volatile bool spk_routed;		// the last speaker_pcm() state
 static volatile bool fifo_held;	// another user (the board's AFSK) owns the FIFO: speaker PCM waits
+static volatile uint16_t spk_gain = 32768u;	// Q15, hrc_audio_pcm_spk_gain
 // underruns: pushes that emptied the queue while loud audio played and the FIFO still had room (it ran dry next)
 static volatile uint32_t blocks, overruns, underruns;
 static volatile bool spk_primed;		// SPK_PRIME_BLOCKS were queued since the last spk_drop: the pushes go on
@@ -71,15 +73,29 @@ static bool spk_loud[SPK_BLOCKS];	// the queued block has a sample other than 0 
 static volatile uint32_t loud_pushed;	// hrc_micros() when the last chunk of a loud block went to the FIFO
 static volatile bool loud_recent;	// loud_pushed is set and less than FIFO_PLAY_MS old when last looked at
 static volatile uint8_t spk_gen;	// bumped by spk_drop: a block the task filled meanwhile is not queued
+// hrc_audio_pcm_on_sound: sound(false) after this many silent chunks (4 ms each) follow a loud one: the FIFO holds two
+#define SOUND_END_CHUNKS	3u
+static void (*sound_cb)(bool on);
+static bool pushed_loud;		// a loud chunk went to the FIFO since the last sound(false)
+static uint8_t quiet_chunks;		// silent chunks pushed since the last loud one
 static volatile bool fifo_settling;	// a room observation is waiting for its write; lifecycle changes cancel it
 static uint8_t fifo_gen;
 static uint32_t fifo_ready_at, fifo_poll_at;	// timer context: earliest write, next space check
 static volatile bool tx_gated;		// the DMR engine transmits: no ring play, no pushes
 static bool ring_want;			// the board's ring play (hrc_audio_pcm_ring), applied when not gated
+static bool ring_tones;			// APRS AFSK's tones play (hrc_audio_pcm_ring_tones): ring play on whatever ring_want
 static uint32_t gate_at;		// hrc_micros() at the last close
 // Gate closings; of those, with loud audio still queued or playing; checks that found ring play on while gated
 static volatile uint32_t gates, loud_at_gate, ring_on_air;
 static bool isr_registered;
+#if HRC_FM_RX_HOST
+// The FM input (hrc_audio_pcm_fm_input). The copy comes in 256-sample halves every 32 ms and the stream takes 160 every
+// 20 ms, so a block waits until a half and a block are there: the reads then never catch up with the halves
+#define FM_PRIME	(HRC7000_FM_RX_SAMPLES + AUDIO_BLOCK_SAMPLES)
+static volatile bool fm_input;
+static bool fm_primed;
+static uint32_t fm_underruns;
+#endif
 
 #if CONFIG_VOX
 #define METER_IDLE_BLOCKS	100u	// halves (1 s) without a mic_level() call: the meter stops
@@ -175,6 +191,18 @@ static uint32_t fifo_feed(void)
 	if (spk_loud[spk_tail]) {
 		loud_pushed = hrc_micros();
 		loud_recent = true;
+		quiet_chunks = 0;
+		if (!pushed_loud) {
+			pushed_loud = true;
+			if (sound_cb != NULL) {
+				sound_cb(true);
+			}
+		}
+	} else if (pushed_loud && ++quiet_chunks >= SOUND_END_CHUNKS) {
+		pushed_loud = false;
+		if (sound_cb != NULL) {
+			sound_cb(false);
+		}
 	}
 	spk_pos = (uint8_t)(spk_pos + C7_PROMPT_CHUNK);
 	if (spk_pos >= AUDIO_BLOCK_SAMPLES) {
@@ -196,6 +224,33 @@ static void fifo_tick(void)
 	}
 }
 
+#if HRC_FM_RX_HOST
+static void fm_take(int16_t *pcm)
+{
+	if (!fm_primed && hrc_fm_rx_avail(HRC_FM_RX_STREAM) >= FM_PRIME) {
+		fm_primed = true;
+	}
+	uint16_t n = fm_primed ? hrc_fm_rx_read_by(HRC_FM_RX_STREAM, pcm, AUDIO_BLOCK_SAMPLES) : 0u;
+	if (n < AUDIO_BLOCK_SAMPLES) {
+		memset(&pcm[n], 0, (AUDIO_BLOCK_SAMPLES - n) * sizeof *pcm);
+		if (fm_primed) {
+			fm_underruns++;
+			fm_primed = false;
+		}
+	}
+}
+
+void hrc_audio_pcm_fm_input(bool on)
+{
+	fm_input = on;
+}
+
+uint32_t hrc_audio_pcm_fm_underruns(void)
+{
+	return fm_underruns;
+}
+#endif
+
 static void audio_task(void *arg)
 {
 	(void)arg;
@@ -216,14 +271,30 @@ static void audio_task(void *arg)
 		if (idx < 0 || !running || cb == NULL) {
 			continue;
 		}
+#if HRC_FM_RX_HOST
+		// The radio task stops the reader only after fm_input goes false, and never while this task, above it, runs
+		if (fm_input) {
+			fm_take(mic);
+		} else {
+			fm_primed = false;
+		}
+#endif
 		uint8_t next = (uint8_t)((spk_head + 1u) % SPK_BLOCKS);
 		// head is the reserved empty slot, even when the queue is full. The timer can free space during cb().
 		int16_t *q = spk_q[spk_head];
 		uint8_t gen = spk_gen;
 		cb(mic, q, block_ctx);
 		bool loud = false;
-		for (uint32_t i = 0; i < AUDIO_BLOCK_SAMPLES && !loud; i++) {
-			loud = q[i] != 0;
+		uint32_t g = spk_gain;
+		for (uint32_t i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			if (q[i] != 0) {
+				loud = true;	// before the gain: a quiet beep still counts as sound for the gate
+				if (g < 32768u) {
+					q[i] = (int16_t)(((int32_t)q[i] * (int32_t)g) >> 15);
+				}
+			} else if (loud && g >= 32768u) {
+				break;
+			}
 		}
 		// A gate edge emptied the queue during cb(): this block is stale. Otherwise publish if space is ready now.
 		s = hrc_irq_save();
@@ -245,6 +316,16 @@ void hrc_audio_pcm_attach(hrc7000_t *m, void (*speaker_pcm)(bool on))
 	hrc7000_set_crit(m, hrc_irq_save, hrc_irq_restore);
 }
 
+void hrc_audio_pcm_on_sound(void (*sound)(bool on))
+{
+	sound_cb = sound;
+}
+
+void hrc_audio_pcm_spk_gain(uint16_t q15)
+{
+	spk_gain = q15;
+}
+
 void hrc_audio_pcm_hold(bool on)
 {
 	uint32_t s = hrc_irq_save();
@@ -262,13 +343,14 @@ static void spk_drop(void)
 	spk_head = spk_tail = 0;
 	spk_pos = 0;
 	spk_primed = false;
+	pushed_loud = false;
 	spk_gen++;
 	fifo_settling = false;
 }
 
 static void ring_apply(void)
 {
-	bool on = ring_want && !tx_gated;
+	bool on = (ring_want || ring_tones) && !tx_gated;
 	hrc7000_audio_bits(modem, on ? C7_AUDIO_RING_PLAY : 0, on ? 0 : C7_AUDIO_RING_PLAY);
 }
 
@@ -280,6 +362,16 @@ void hrc_audio_pcm_ring(hrc7000_t *m, bool want)
 	uint32_t s = hrc_irq_save();	// the AUDIO_CONTROL shadow is shared with the audio task
 	modem = m;
 	ring_want = want;
+	gate_check();
+	ring_apply();
+	hrc_irq_restore(s);
+}
+
+void hrc_audio_pcm_ring_tones(hrc7000_t *m, bool on)
+{
+	uint32_t s = hrc_irq_save();
+	modem = m;
+	ring_tones = on;
 	gate_check();
 	ring_apply();
 	hrc_irq_restore(s);
@@ -304,9 +396,9 @@ bool hrc_audio_pcm_spk_pending(void)
 	return loud;
 }
 
-// Closed by the DMR glue as the engine starts to transmit; opened here once it has stopped (gate_check, from the
-// audio task and every speaker_pcm call). GATE_MIN_US: the engine's TX start runs right after the close, and the gate
-// must not open before it does
+// Closed by the DMR glue as the DMR engine or an air session starts to transmit; opened here once it has stopped
+// (gate_check, from the audio task and every speaker_pcm call). GATE_MIN_US: the engine's TX start runs right after the
+// close, and the gate must not open before it does
 #define GATE_MIN_US	50000u
 
 void hrc_audio_pcm_tx_gate(void)
@@ -381,8 +473,13 @@ static void isr_register(void)
 	hrc_irq_restore(s);
 }
 
+// Boards attach the modem before the first beep, RF chips found or not. Should one attach late or never, a beep (the TX
+// deny tone, a key tone) would fault on the NULL modem: start refuses and stop does nothing instead
 bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 {
+	if (modem == NULL) {
+		return false;
+	}
 	if (task == NULL) {
 		isr_register();
 		if (xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
@@ -411,6 +508,9 @@ bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
 // the next start drops any remaining queue contents.
 void hrc_audio_pcm_stop(void)
 {
+	if (modem == NULL) {
+		return;
+	}
 	uint32_t s = hrc_irq_save();	// the meter's interrupt decides on the same state
 	running = false;
 	fifo_settling = false;

@@ -39,6 +39,8 @@ typedef struct {
 	bool talkaround;	// status symbols say direct (P25_SS_TALKAROUND); else unknown, as to a repeater
 	const uint8_t *silence;	// a voice frame of silence (P25_IMBE_BYTES), from the vocoder
 #if CONFIG_P25_TRUNK
+	uint16_t rx_alias;	// additional simulselect supergroup, or zero
+	bool control_only;	// hunting or holding a control channel
 	bool trunk;		// trunking signaling is received too (a control channel, or a voice channel it granted)
 #endif
 } p25_engine_cfg_t;
@@ -89,6 +91,7 @@ void p25_engine_tx_stop(p25_engine_t *e);
 void p25_engine_tx_abort(p25_engine_t *e);
 air_tx_state_t p25_engine_tx_state(const p25_engine_t *e);
 void p25_engine_tx_clear(p25_engine_t *e);
+bool p25_engine_tx_failed(const p25_engine_t *e);	// air_session_tx_failed
 #if CONFIG_P25_TRUNK
 // An inbound trunking block (p25_tsbk.h, sealed) as a one-block TSDU on the tx NAC, in place of a call: prepare as
 // p25_engine_tx_prepare, then the same hal_radio_t.tx(), go, state and clear

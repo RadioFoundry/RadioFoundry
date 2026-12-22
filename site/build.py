@@ -6,15 +6,13 @@
     python3 site/build.py                         build/site/
     python3 site/build.py --out DIR --strict      fail on any warning (CI)
     python3 site/build.py --firmware build/dist   include release images for the web flasher
-    python3 site/build.py --serve                 build, then serve on http://localhost:8000 (WebUSB needs
-                                                  localhost or https)
+    python3 site/build.py --serve                 build, serve on http://localhost:8000 (WebUSB needs localhost or
+                                                  https) and rebuild when a source changes
 
 Needs markdown-it-py (site/requirements.txt). Without it installed:
     uv run --no-project --with-requirements site/requirements.txt python3 site/build.py
 """
 import argparse
-import functools
-import http.server
 import os
 import sys
 
@@ -34,7 +32,8 @@ def main(argv=None):
 	ap.add_argument("--firmware", help="a directory of release images and manifests (tools/release.py --out)")
 	ap.add_argument("--beta", default="", help="a pre-release newer than those images, offered as an opt-in version link")
 	ap.add_argument("--strict", action="store_true", help="exit 1 when the build warns")
-	ap.add_argument("--serve", action="store_true", help="serve the result on localhost")
+	ap.add_argument("--serve", action="store_true", help="serve the result on localhost and rebuild when a source changes")
+	ap.add_argument("--host", default="localhost", help="address for --serve (default: localhost)")
 	ap.add_argument("--port", type=int, default=8000)
 	args = ap.parse_args(argv)
 	try:
@@ -43,6 +42,13 @@ def main(argv=None):
 		print("site/build.py: markdown-it-py or resvg_py is missing. pip install -r site/requirements.txt, or run:\n"
 		      "  uv run --no-project --with-requirements site/requirements.txt python3 site/build.py", file=sys.stderr)
 		return 2
+	if args.serve:
+		from rfoundrysite import devserver
+		command = [sys.executable, os.path.abspath(__file__), "--repo-url", args.repo_url, "--beta", args.beta]
+		command += ["--ref", args.ref] if args.ref else []
+		command += ["--firmware", args.firmware] if args.firmware else []
+		command += ["--strict"] if args.strict else []
+		return devserver.serve(command, args.out, args.host, args.port, [args.firmware] if args.firmware else [])
 	from rfoundrysite.build import Site
 	site = Site(args.out, args.repo_url, args.ref or "main", firmware=args.firmware, beta=args.beta)
 	try:
@@ -53,13 +59,6 @@ def main(argv=None):
 	print("site: %s (%d warning%s)" % (args.out, len(warnings), "" if len(warnings) == 1 else "s"))
 	if warnings and args.strict:
 		return 1
-	if args.serve:
-		handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=args.out)
-		print("serving http://localhost:%d/ (Ctrl-C stops)" % args.port)
-		try:
-			http.server.ThreadingHTTPServer(("localhost", args.port), handler).serve_forever()
-		except KeyboardInterrupt:
-			pass
 	return 0
 
 

@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
-# Adding a mode
+# Adding a Mode
 
-This page covers how a digital mode beyond FM and DMR gets into the codeplug, the firmware, the Codeplug Editor, and
-zone sharing, in the order of the work. For the format, see [channel-modes.md](../spec/channel-modes.md). A mode is a
-**kind** (what a channel is) and, when its channels share a network or an identity, a **system type**. The generic layer
-never reads a mode's bytes: the mode's own module does, in the firmware and in the editor.
+How a digital mode beyond FM and DMR gets into the codeplug, the firmware, the Codeplug Editor and zone sharing. The
+format is [channel-modes.md](../spec/channel-modes.md); this page is the order of work. A mode is a **kind** (what a
+channel is) and, when its channels share a network or an identity, a **system type**. The generic layer never reads a
+mode's bytes: the mode's own module does, in the firmware and in the editor.
 
 ## 1. Plan the records
 
@@ -23,8 +23,7 @@ the table at the top of [channel-modes.md](../spec/channel-modes.md), "What a mo
 | An authentication secret, traffic keys | The system secret (7.4), traffic keys (5.4) with algorithm ids |
 | Whether a new channel or system may transmit by default | The tag's flag bit 0, the system's flag bit 1 (listen only) |
 
-Every value must read safely when zeroed or short. Put a value from a standard in the spec only when you checked it
-against the standard.
+Every value must read safely when zeroed or short, and unverified standard values stay out of the spec.
 
 ## 2. Claim the ids
 
@@ -49,7 +48,7 @@ mode module.
 ## 4. Codeplug Editor
 
 Add `site/static/js/codeplug/mode_<mode>.js` and name it in the registry row, with the feature the radio's probe
-reports for the mode. A kind module gives the following members.
+reports for the mode. A kind module gives:
 
 | Member | Meaning |
 |---|---|
@@ -58,8 +57,9 @@ reports for the mode. A kind module gives the following members.
 | `ownFreqs` | Whether the channel keeps its own frequencies (false: the system gives them) |
 | `defaultTx`, `fallback`, `flags` | Transmit on a new channel; whether it has a fallback channel; its flag bits 4-7 by name |
 | `newParams`, `decode`, `encode` | The parameter block. `encode(params, prev)` keeps the bytes past what it knows |
-| `fields()` | The form's fields, declared (`editor/modefields.js`: int, hex, freq, bool, select, list, hexbytes, text) |
+| `fields()` | The form's fields, declared (`editor/modefields.js`: int, hex, freq, bool, select, list, hexbytes, text). A select whose options read other fields of the channel, such as its system, sets `dynamic: true`, so the form rebuilds the list as those fields change |
 | `validate`, `settings` | Problems of a channel; the radio-wide record's fields, when it has one |
+| `encryptsTx(c, params)` | Optional: true when the channel transmits encrypted or scrambled. The editor then warns on a channel that may transmit on an amateur frequency (`AMATEUR_HZ` in `channelmodes.js`) |
 
 A system type module gives `id`, `idLen`, `defaultTx`, `newFields`, `decode`, `encode`, `identity` (the text the
 Systems tab shows), `fields()`, `classes` (each entry class: its fields, `decode` and `encode` of the body, whether

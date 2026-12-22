@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The audio probe (CONFIG_AUDIO_PROBE; docs/spec/debuglink.md 3.14): a bench tool to find
+// The audio probe (CONFIG_AUDIO_PROBE; docs/spec/debuglink.md 3.14, docs/spec/hardware-dm1701.md 21.3): a bench tool to find
 // out which audio-chip settings put FM receive audio on the PCM stream and PCM into the FM modulator. It reads and
 // writes the audio chip's registers (board.audio_tap->modem_reg), runs the board's PCM stream with its own callback
 // (optionally sending a test tone), and reports the levels of both I2S channels. It also reads and writes the chip's
 // RAM (board.audio_tap->modem_ram: the HR_C6000's FM data buffers) and watches its interrupt flags and one RAM word
-// for a while, to find the chip's own FM sample path (candidate C). Diagnostics only: it borrows the
+// for a while, to find the chip's own FM sample path (hardware-dm1701.md 21.3, candidate C). Diagnostics only: it borrows the
 // stream, so it refuses while DMR or P25 voice owns it, and a beep in the meantime may stop it (status says so).
 #include <string.h>
 #include <math.h>
@@ -17,17 +17,17 @@
 #include "hal_time.h"
 #if CONFIG_AUDIO_PROBE
 #include "dmr/ambe/ambeVoice.h"
-#if CONFIG_P25 && CONFIG_IMBE
-#include "p25/p25Voice.h"
+#if CONFIG_IMBE
+#include "imbe/imbeVoice.h"
 #endif
 #endif
 
 #if CONFIG_AUDIO_PROBE
 
 enum {
-	PROBE_OP_STATUS		= 0,	// -> running u8, blocks u32, then per channel L, R: peak u16, rms u16, peak_max u16
-	PROBE_OP_REG_READ	= 1,	// page u8, reg u8 -> value u8
-	PROBE_OP_REG_WRITE	= 2,	// page u8, reg u8, value u8 -> value read back u8
+	PROBE_OP_STATUS		= DL_PROBE_OP_STATUS,	// -> running u8, blocks u32, then per channel L, R: peak u16, rms u16, peak_max u16
+	PROBE_OP_REG_READ	= DL_PROBE_OP_REG_READ,	// page u8, reg u8 -> value u8
+	PROBE_OP_REG_WRITE	= DL_PROBE_OP_REG_WRITE,	// page u8, reg u8, value u8 -> value read back u8
 	PROBE_OP_START		= 3,	// tone_hz u16, amplitude u16 (0 = silence out), flags u8 (bit 0: speaker PCM route)
 	PROBE_OP_STOP		= 4,
 	PROBE_OP_SAMPLES	= 5,	// -> blocks u32, 160 left then 160 right samples (i16 little endian)
@@ -197,8 +197,8 @@ static void probe_block(const int16_t *mic, int16_t *spk, void *ctx)
 static uint8_t voice_owner(void)
 {
 	uint8_t v = ambeVoiceStreaming() ? PROBE_VOICE_DMR : 0u;
-#if CONFIG_P25 && CONFIG_IMBE
-	if (p25VoiceStreaming()) {
+#if CONFIG_IMBE
+	if (imbeVoiceStreaming()) {
 		v |= PROBE_VOICE_P25;
 	}
 #endif
@@ -307,7 +307,7 @@ static size_t probe_music(const uint8_t *req, uint8_t *out)
 
 // Plays a tone into a register for ms: the register is read as a signed base, then written base + amplitude x sine
 // back to back, as fast as the config port goes (about 37,000 writes a second), and restored. The phase follows the
-// microsecond clock. Found on the bench: the HR_C6000's 0x04 (two-point
+// microsecond clock. Found on the bench (hardware-dm1701.md 21.3.1): the HR_C6000's 0x04 (two-point
 // modulation's Mod2 offset) moves the FM carrier about 75 Hz a step, so this is MCU audio on air. Blocks the debug
 // link task meanwhile and takes the CPU from lower priority tasks
 static size_t probe_mod(const uint8_t *req, uint16_t len, uint8_t *out)
@@ -360,7 +360,7 @@ static size_t probe_mod(const uint8_t *req, uint16_t len, uint8_t *out)
 }
 
 // The HR_C6000 TX RAM (manual 5.2: page 2 writes it, page 6 reads it) FM halves, 0x030 and 0x230, 512 bytes each:
-// in FM transmit the chip writes the codec's samples there, one half per 32 ms
+// in FM transmit the chip writes the codec's samples there, one half per 32 ms (hardware-dm1701.md 21.3.1)
 #define FEED_HALF0		0x030u
 #define FEED_HALF_LEN		512u
 #define FEED_PAGE_WRITE		2u

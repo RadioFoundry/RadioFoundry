@@ -40,6 +40,28 @@
     "FM"
    ]
   },
+  "home_charging": {
+   "group": "home",
+   "needs": []
+  },
+  "home_gps_off": {
+   "group": "home",
+   "needs": [
+    "GPS"
+   ]
+  },
+  "home_gps_search": {
+   "group": "home",
+   "needs": [
+    "GPS"
+   ]
+  },
+  "home_gps_fix": {
+   "group": "home",
+   "needs": [
+    "GPS"
+   ]
+  },
   "home_dmr": {
    "group": "home",
    "needs": [
@@ -67,7 +89,8 @@
   "home_vfo_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_copy_to_vfo": {
@@ -159,25 +182,29 @@
   "quick_vfo_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_vfo_split_dmr": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "home_vfo_dmr_tx": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "quick_vfo_cc_editor": {
    "group": "home",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "tx": {
@@ -214,6 +241,12 @@
     "DMR"
    ]
   },
+  "incoming-call": {
+   "group": "calls",
+   "needs": [
+    "DMR_TRUNK_TX"
+   ]
+  },
   "caller_actions": {
    "group": "calls",
    "needs": [
@@ -229,7 +262,8 @@
   "talk_target_picker_vfo": {
    "group": "calls",
    "needs": [
-    "VFO_DMR"
+    "VFO",
+    "DMR"
    ]
   },
   "recent": {
@@ -559,6 +593,13 @@
     "DUAL_WATCH"
    ]
   },
+  "home_dual_aes": {
+   "group": "home",
+   "needs": [
+    "DUAL_WATCH",
+    "DMR_AES"
+   ]
+  },
   "home_dual_rx_b": {
    "group": "home",
    "needs": [
@@ -723,6 +764,30 @@
     "APRS_RX"
    ]
   },
+    "satellite": {
+     "group": "tools",
+     "needs": [
+        "SATELLITE_TLE"
+     ]
+    },
+    "satellite_passes": {
+     "group": "tools",
+     "needs": [
+        "SATELLITE_TLE"
+     ]
+    },
+    "satellite_passes_predicting": {
+     "group": "tools",
+     "needs": [
+        "SATELLITE_TLE"
+     ]
+    },
+    "satellite_tle_text": {
+     "group": "tools",
+     "needs": [
+        "SATELLITE_TLE"
+     ]
+    },
   "gps_sky": {
    "group": "tools",
    "needs": [
@@ -805,22 +870,29 @@
   },
   "volume_bar": {
    "group": "home",
-   "needs": [
-    "VOLUME_BAR"
-   ]
+   "needs": []
   },
   "volume_bar_call": {
    "group": "calls",
    "needs": [
-    "VOLUME_BAR",
     "DMR"
    ]
   },
   "volume_bar_quick": {
    "group": "home",
+   "needs": []
+  },
+  "volume_bar_ab": {
+   "group": "home",
+   "needs": [],
+   "knobs": 2
+  },
+  "volume_bar_ab_dual": {
+   "group": "home",
    "needs": [
-    "VOLUME_BAR"
-   ]
+    "DUAL_WATCH"
+   ],
+   "knobs": 2
   },
   "factory_reset": {
    "group": "settings",
@@ -866,6 +938,12 @@
   "about": {
    "group": "settings",
    "needs": []
+  },
+  "fota_receiving": {
+   "group": "tools",
+   "needs": [
+    "FOTA"
+   ]
   },
   "settings_signaling": {
    "group": "settings",

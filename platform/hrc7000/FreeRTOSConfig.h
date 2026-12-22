@@ -25,6 +25,9 @@
 #ifndef configTOTAL_HEAP_SIZE
 #define configTOTAL_HEAP_SIZE			(40 * 1024)	// task stacks and queues (the STM32 radios need 28 KB; more room here)
 #endif
+// ucHeap is ours (main.c), in a section the linker script puts last: main() runs on its top before the scheduler
+// starts, and the tasks get that RAM afterwards (common.ld)
+#define configAPPLICATION_ALLOCATED_HEAP	1
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1
@@ -35,7 +38,7 @@
 #define configUSE_TASK_NOTIFICATIONS		1
 #define configSUPPORT_STATIC_ALLOCATION		0
 #define configSUPPORT_DYNAMIC_ALLOCATION	1
-#define configUSE_IDLE_HOOK			CONFIG_WATCHDOG	// the watchdog feed (core/app/watchdog.c)
+#define configUSE_IDLE_HOOK			1	// the watchdog feed (core/app/watchdog.c)
 #define configUSE_TICK_HOOK			1
 #define configCHECK_FOR_STACK_OVERFLOW		2
 #define configUSE_MALLOC_FAILED_HOOK		1

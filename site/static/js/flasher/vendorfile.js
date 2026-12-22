@@ -9,7 +9,7 @@
 //      tells which radio it is for, and the decrypted application is searched for the codec's signature word;
 //   3. a C-SKY radio's stock file or readout, by the codec's own hashes wherever the file holds it (c7000.js);
 //   4. an STM32 program flash readout, by the codec windows' hashes (stockfw.fromFlash): named, not used.
-// The signature alone never makes a codec usable: moving the codec needs that build's map,
+// The signature alone never makes a codec usable: moving the codec needs that build's map (docs/spec/codec-placement.md),
 // so a build without one is reported as "has the codec, no recipe for this build", not taken.
 
 import { sha256, u32le, startsWith } from "./bytes.js";
@@ -83,10 +83,14 @@ export async function identifyFile(data, fb, boardId = null) {
 	const c = fb.c7000;
 	const cprof = c?.profiles.find((p) => p.stock_file?.sha256 === sha);
 	if (cprof) {
+		// another board's file whose codec this board runs (c7.codecBoards: the main SoC's file for a second SoC) is this board's
+		// codec source, marked codecFrom: it never restores this board's firmware
+		const board = boardId && boardId !== cprof.board && c7.codecBoards(c, boardId).includes(cprof.board) ? boardId : cprof.board;
 		// a known file whose codec areas fail their check: the page's data is wrong, not the file; the other files in a
 		// zip are still reported
 		try {
-			return { sha, board: cprof.board, kind: "codec", how: "sha256", known: cprof.name, codec: await c7.codecFromFile(data, c, cprof.board) };
+			return { sha, board, kind: "codec", how: "sha256", known: cprof.name, codec: await c7.codecFromFile(data, c, board),
+				...(board !== cprof.board ? { codecFrom: cprof.board } : {}) };
 		} catch (e) {
 			return { sha, board: null, known: cprof.name, problem: "internal", why: e.message };
 		}
@@ -124,7 +128,8 @@ export async function identifyFile(data, fb, boardId = null) {
 		for (const id of Object.keys(c.boards).sort((a, b) => (b === boardId) - (a === boardId))) {
 			try {
 				const codec = await c7.codecFromFile(data, c, id);
-				return { sha, board: id, kind: "codec", how: "codec hashes", known: codec.profile?.name, codec };
+				return { sha, board: id, kind: "codec", how: "codec hashes", known: codec.profile?.name, codec,
+					...(codec.profile && codec.profile.board !== id ? { codecFrom: codec.profile.board } : {}) };
 			} catch (e) {
 				if (e.code === "unmapped") unmapped ||= e.message;
 				else if (e.code === "internal") return { sha, board: null, problem: "internal", why: e.message };
@@ -135,7 +140,9 @@ export async function identifyFile(data, fb, boardId = null) {
 		if (boardId && c7.isProgmemDump(data, c, boardId))
 			return { sha, board: boardId, kind: "progmem", how: "bootloader id", unmapped: !!unmapped,
 				why: unmapped ? "a program memory dump of this radio whose codec build has no recipe" : "a program memory dump of this radio with no codec RadioFoundry knows" };
-		if (unmapped) return { sha, board: null, boards: Object.keys(c.boards), known, problem: "unmapped", how: "codec signature", why: unmapped };
+		// dump: perhaps a program memory dump of this radio: it names no radio and never restores, but can be sent
+		if (unmapped) return { sha, board: null, boards: Object.keys(c.boards), known, problem: "unmapped", how: "codec signature", why: unmapped,
+			...(boardId && c7.maybeProgmemDump(data, c, boardId) ? { dump: true } : {}) };
 	}
 	// a readout of an STM32 radio's flash: identified so the page can say what it is, but the page takes the codec and
 	// the key from the manufacturer's file only
@@ -143,7 +150,8 @@ export async function identifyFile(data, fb, boardId = null) {
 	// named by its codec's layout, not by the first file that has it: several files can put the same codec in flash
 	if (flash) return { sha, board: flash.profile.board, kind: "readout", how: "readout", profile: flash.profile,
 		known: `${fb.boards[flash.profile.board]?.name || flash.profile.board} ${stockfw.layoutName(flash.profile, fb.profiles)}` };
-	return { sha, board: null, known, problem: "not-vendor", why: known ? `${known}, which gives no codec` : "not a firmware file RadioFoundry knows" };
+	return { sha, board: null, known, problem: "not-vendor", why: known ? `${known}, which gives no codec` : "not a firmware file RadioFoundry knows",
+		...(c && boardId && !known && c7.maybeProgmemDump(data, c, boardId) ? { dump: true } : {}) };
 }
 
 const RANK = { codec: 3, key: 2, "codec-unmapped": 1, progmem: 1, readout: 0 };
@@ -169,6 +177,7 @@ export function describe(opened, fb, boardId) {
 		const m = f.match;
 		const what = !m.board ? m.why
 			: m.board !== boardId ? `for the ${name(m.board)}, not this radio`
+			: m.kind === "codec" && m.codecFrom ? `${m.known || "known"}: the ${name(m.codecFrom)}'s codec, which this one runs too (never restored as this one's firmware)`
 			: m.kind === "codec" && m.profile?.file_radio ? `${m.known || "known"}: ${m.profile.file_radio} firmware, the codec only (no bootloader key; never restored as this radio's firmware)`
 			: m.kind === "codec" ? `${m.known || "known"}: the codec${fb.boards[m.board]?.key_sha256 ? " and the bootloader key" : ""}`
 			: m.kind === "readout" ? `a flash readout of ${m.known}: the installer takes the manufacturer's firmware file instead`
@@ -196,15 +205,17 @@ export function logId(st) {
 
 // The file to offer for analysis when the page can't take the codec from what was picked: a vendor firmware container
 // (the headers the backend accepts) or a program memory dump of this radio, of at most maxBytes, with what the page found
-// as its reason. Never a readout, and never a file identified as another radio's: the page already knows what it is
+// as its reason. Never a readout, a dump that holds RadioFoundry, or a file identified as another radio's: the page
+// already knows what it is
 export function analysisCandidate(opened, fb, boardId = null, maxBytes = 4 << 20) {
 	const magics = [fb.magic, fb.c7000?.stock_magic].filter(Boolean);
-	// a program memory dump has no updater header: the backend takes it by the bootloader ID the page matched
+	// a program memory dump has no updater header: the backend takes it by its radio's program memory size
+	const isDump = (m) => m.kind === "progmem" || !!m.dump;
 	const f = opened.files.find((x) => x.match.kind !== "codec" && (!boardId || !x.match.board || x.match.board === boardId) &&
-		x.data.length <= maxBytes && (x.match.kind === "progmem" || magics.some((m) => startsWith(x.data, m))));
+		x.data.length <= maxBytes && (isDump(x.match) ? !c7.isRfoundry(x.data) : magics.some((m) => startsWith(x.data, m))));
 	if (!f) return null;
 	const m = f.match;
-	return { file: f, reason: m.kind === "progmem" ? "progmem-dump" : m.board ? m.kind : m.problem === "unmapped" ? "codec-unmapped" : m.problem === "wrong-key" ? "key-unknown"
+	return { file: f, ...(m.dump ? { unsure: true } : {}), reason: isDump(m) ? "progmem-dump" : m.board ? m.kind : m.problem === "unmapped" ? "codec-unmapped" : m.problem === "wrong-key" ? "key-unknown"
 		: m.problem === "internal" ? "internal" : "unknown-container" };
 }
 

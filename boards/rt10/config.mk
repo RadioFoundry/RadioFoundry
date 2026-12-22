@@ -2,11 +2,11 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # RT10 feature defaults (config/features.mk lists them all). The host link runs on the accessory jack's UART0; USB, PPP
 # and TCP_CONNS follow the platform (platform/hrc7000/config.mk)
-# DMR: the TCXO-modulation scheme on the shared RF-burst task; voice needs the codec merged (8)
+# DMR (hardware-rt10.md 7.1): the TCXO-modulation scheme on the shared RF-burst task; voice needs the codec merged (8)
 CONFIG_DMR ?= y
 CONFIG_HOTSPOT_SPLIT ?= n
 # PPP's host sends at any time, and the radio sending while the host sends latched the cable line low until a power
-# cycle: off, and the IP gateway and its services with it. It builds, for a check with
+# cycle (hardware-rt10.md 3.1): off, and the IP gateway and its services with it. It builds, for a check with
 # another cable
 CONFIG_NET_PPP ?= n
 BOARD_DEFAULT_OFF += NET_PPP	# Off by default on this radio due to a hardware flaw: if the computer and the radio send at the same time, the cable's PTT and serial line can lock up until the radio is switched off and on.
@@ -14,7 +14,6 @@ BOARD_DEFAULT_OFF += NET_PPP	# Off by default on this radio due to a hardware fl
 # resolved. It builds, for the check
 CONFIG_HOTSPOT ?= n
 BOARD_DEFAULT_OFF += HOTSPOT	# Off by default on this radio due to a hardware flaw: if the computer and the radio send at the same time, the cable's PTT and serial line may lock up until the radio is switched off and on.
-CONFIG_NET_USRP ?= n
 CONFIG_VOX ?= n
 CONFIG_FONT_XL ?= n
 CONFIG_UI_COLOR ?= n
@@ -43,8 +42,6 @@ CONFIG_VFO ?= n
 CONFIG_DUAL_WATCH ?= n
 CONFIG_DTMF ?= n
 BOARD_UNSUPPORTED += VFO	# no display or keypad: the knob picks programmed channels only
-BOARD_UNSUPPORTED += VFO_FM	# the VFO (above)
-BOARD_UNSUPPORTED += VFO_DMR	# the VFO (above)
 BOARD_UNSUPPORTED += DUAL_WATCH	# no display: channel B can't be picked or shown
 BOARD_UNSUPPORTED += DTMF	# no keypad: no digits to dial
 BOARD_UNSUPPORTED += FONT_XL	# no display
@@ -57,7 +54,10 @@ BOARD_UNSUPPORTED += LANG_ZH	# no display (above)
 BOARD_UNSUPPORTED += LANG_DEFAULT_ES	# no display (above)
 BOARD_UNSUPPORTED += LANG_DEFAULT_IT	# no display (above)
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# no display (above)
-BOARD_UNSUPPORTED += BACKLIGHT_TEST	# no display: no backlight to measure
+BOARD_UNSUPPORTED += BT	# no Bluetooth module (hardware-rt10.md 1)
+BOARD_UNSUPPORTED += BT_AUDIO	# no Bluetooth module
+BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module
+BOARD_UNSUPPORTED += BT01	# no Bluetooth module
 BOARD_UNSUPPORTED += UI_SETTINGS	# no display: no Settings menu; the CPS and the debug link set the settings
 BOARD_UNSUPPORTED += CHANNEL_LIST	# no display: no Channels list
 BOARD_UNSUPPORTED += CHANNEL_EDIT	# no display: no channel editor or text entry
@@ -68,17 +68,15 @@ BOARD_UNSUPPORTED += DMR_TMS	# the TMS format of text messages (above)
 BOARD_UNSUPPORTED += ZONE_SHARE	# no display: an offered zone can't be shown or accepted
 BOARD_UNSUPPORTED += DIAG	# no display: the diagnostics page is a screen
 BOARD_UNSUPPORTED += CRASH_SCREEN	# no display: the debug link reads the crash log
-BOARD_UNSUPPORTED += CRASH_REPORT	# sent from the crash log's screen
-BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q16 class
+BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR, GD25Q16 class (docs/spec/hardware-rt10.md 4)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor
+BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += AM_RX	# no air band receive path
 BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver
 BOARD_UNSUPPORTED += GPS	# no GPS module
 BOARD_UNSUPPORTED += GPS_SKY	# no GPS module
 BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
-BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound
-BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs
 BOARD_REQUIRED := FM
 # Bench knobs (dmr_rt10.c, dmr_rt10.h): RT10_DMR_RF_MODE (the modem's RF_MODE word), RT10_DMR_MIC_DB (its ADC gain in

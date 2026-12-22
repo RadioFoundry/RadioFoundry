@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""MD-9600 bring-up checks, radio only, never transmits. They read the debug link's
-`board` view section, which only this radio has: the board revision record, the clock that started, the data
-flash map and the record sector beside it, the calibration and option blocks, idle keys, the ADC scan, the
-synthesizer and the transmitter switches held off. The display, the build features and the data flash's JEDEC ID are
+"""MD-9600 bring-up checks (docs/spec/hardware-md9600.md 19), radio only, never transmits. They read the debug link's
+`board` and `board_more` view sections (19.6), with keys only this radio has: the board revision record, the clock
+that started, the data flash map and the record sector beside it, the calibration and option blocks, idle keys, the
+ADC scan, the synthesizer and the transmitter switches held off. The display, the build features and the data flash's JEDEC ID are
 the generic health checks' (tests/hil/test_health.py, from board.toml [hil]). A board's own test: skipped other_board
 on any other radio (tests/hil/hil_plugin.py). Their feature markers are optional: they record bring-up, they gate
 nothing."""
@@ -23,7 +23,7 @@ def md9600(radio):
 
 
 def board_view(r):
-    v = r.view(["board"])
+    v = r.view(["board", "board_more"])     # the keys past the first 24 are in board_more
     return {k[len("board."):]: val for k, val in v.items() if k.startswith("board.")}
 
 
@@ -37,7 +37,7 @@ def test_board_view_keys(md9600):
 
 @pytest.mark.feature("settings_store", optional=True)
 def test_ak2365_read_test(md9600):
-    """The start-up AK2365A read test agrees with the revision and the hardware option: no
+    """The start-up AK2365A read test (hardware-md9600.md 19.3) agrees with the revision and the hardware option: no
     chip is V4A / V5, detected and confirmed, the option hidden; a chip is V1-V3 or V4, the option shown, asking until a
     record confirms it. Receive side only: it ran at the last start."""
     b = board_view(md9600)
@@ -49,7 +49,7 @@ def test_ak2365_read_test(md9600):
         assert opt["state"] == "hidden"
         return
     if ak == "unknown":
-        skip("state", "the read test gave no verdict on this radio")
+        skip("state", "the read test gave no verdict on this radio (hardware-md9600.md 19.3)")
     assert b["rev"] in ("V1-V3", "V4"), f"an AK2365A answered, but the radio runs {b['rev']}"
     assert opt["state"] in ("ok", "ask", "restart")
     # asking exactly while transmit waits for a confirmed revision (a restart due is said instead)
@@ -68,7 +68,7 @@ def test_transmitter_held_off(md9600):
 @pytest.mark.feature("diag", optional=True)
 def test_clock(md9600):
     """USB works only on the PLL; the debug link answering over USB already says the PLL runs. Which source it took
-    settles crystal or oscillator."""
+    settles hardware-md9600.md 17 #18 (crystal or oscillator)."""
     b = board_view(md9600)
     assert b["clock"] in ("crystal", "bypass"), f"clock {b['clock']}: the 8 MHz HSE did not start"
     assert int(b["sysclk_hz"]) == 72000000
@@ -141,12 +141,13 @@ def test_receiver_tuned(md9600):
 
 @pytest.mark.feature("fm", optional=True)
 def test_pa_calibration(md9600):
-    """The PA drive per power level at the receive frequency (calibration rows 11.2): the calibration refuses all four
-    or none, and each level drives harder than the one below. Printed for the power-per-level check (19.8)."""
+    """The factory PA rows at the receive frequency (calibration rows 11.2), as stored: each the row's byte x 16, 0
+    where the row holds no value near the frequency. Rows are read one by one: a power level is refused only where a
+    row it is built from has none (test_tx_drive_op checks the levels rise). Printed for the power-per-level check
+    (19.8)."""
     b = board_view(md9600)
     pa = [int(x) for x in b["cal.pa"].split("/")]
     print(f"PA drive (APC DAC) 5/10/25/40 W at {int(b['lo_hz'])} Hz LO: {pa}, last transmission {b['apc']}")
     if not any(pa):
-        skip("state", "the calibration's PA rows are refused here: transmit is refused too")
-    assert all(pa), f"some levels refused, others not: {pa}"
-    assert all(pa[i] < pa[i + 1] for i in range(3)), f"a higher level doesn't drive harder: {pa}"
+        skip("state", "no factory PA row holds a value here")
+    assert len(pa) == 4 and all(p % 16 == 0 and p < 4096 for p in pa), f"not a row byte x 16: {pa}"

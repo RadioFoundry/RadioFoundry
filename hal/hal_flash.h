@@ -33,6 +33,9 @@ typedef struct {
 	// docs/spec/tftp.md 4): outside every area above, never written by the open-firmware CPS. 0 size: no staged writes
 	uint32_t staging_addr;
 	uint32_t staging_size;
+	// Satellite TLE data (docs/spec/satellite.md): separate from update staging so TFTP and CPS-fast never share it
+	uint32_t satellite_addr;
+	uint32_t satellite_size;
 } hal_flash_map_t;
 
 // The end of the highest area of a map whose flash erases in units of erase_size (an area of size 0 is none): a chip
@@ -51,6 +54,7 @@ static inline uint32_t hal_flash_map_end(const hal_flash_map_t *m, uint32_t eras
 		m->calibration_size != 0u ? m->calibration_addr + m->calibration_size : 0u,
 		m->native_size != 0u ? m->native_addr + m->native_size : 0u,
 		m->staging_size != 0u ? m->staging_addr + m->staging_size : 0u,
+		m->satellite_size != 0u ? m->satellite_addr + m->satellite_size : 0u,
 	};
 	uint32_t end = 0;
 	for (unsigned i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
@@ -75,6 +79,9 @@ static inline const hal_flash_map_t *hal_flash_map_for(const hal_flash_map_t *ma
 
 typedef struct {
 	bool (*init)(void);
+	// init takes long (a NAND mount reads every block of its ranges): core calls it after the boot splash is up, right
+	// before storage_init. Otherwise the board's board_init calls it, as the other boards' quick probes are
+	bool late_init;
 	uint32_t size;		// bytes, filled in by init on boards that probe it
 	uint32_t erase_size;	// smallest erase unit
 	bool (*read)(uint32_t addr, void *buf, uint32_t len);
@@ -86,7 +93,23 @@ typedef struct {
 	// it; core/storage then rewrites a codeplug sector with it directly, with no journal and no erase first. NULL: the
 	// journaled erase and program
 	bool (*replace)(uint32_t addr, const void *data);
+	// Optional: finish what earlier writes left pending (a block-mapped NAND range keeps one copy open until its last
+	// page, docs/spec/nand-blocks.md), so a power cut can't take it back. Called after each codeplug or ID database
+	// write session (storage_sync). NULL: every write is final when it returns
+	bool (*sync)(void);
 	const hal_flash_map_t *map;	// NULL: no areas for the core (nothing is stored)
+	// Optional (NULL: not known): the chip's ID as init read it, manufacturer << 16 | device (SPI NOR: memory type << 8
+	// | capacity code; SPI NAND: the device byte), 0 when nothing answered. No bus transfer: the support info reads it
+	uint32_t (*jedec)(void);
 } hal_flash_t;
+
+// A range of the flash that the driver left unmounted because it holds data RadioFoundry didn't write (a NAND ID
+// database range, docs/spec/nand-blocks.md 3): foreign() true while it does, and its claim (storage_claim): that data
+// erased, the range's factory bad blocks and everything outside the range untouched, then mounted; false when no range
+// is foreign or the range still doesn't mount. Const, apart from hal_flash_t (RAM in every flash driver)
+typedef struct {
+	bool (*foreign)(void);
+	bool (*claim)(void);
+} hal_flash_range_t;
 
 #endif

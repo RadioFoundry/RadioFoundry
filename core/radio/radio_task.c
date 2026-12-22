@@ -3,14 +3,15 @@
 // The radio core's task: a request queue in front of the state machine (radio_sm.c), a status poll every
 // RADIO_POLL_MS, the DMR call stack every RADIO_TICK_MS, and a snapshot of the view that other tasks copy under a
 // mutex. It also implements the hotspot's radio operations (hotspot_radio_ops_t): they post requests and never wait,
-// so the host link's MMDVM replies stay fast: a status reply is due within tens of milliseconds
-// (docs/spec/mmdvm-protocol.md 2.4).
+// so the host link's MMDVM replies stay fast (docs/testing/mmdvm-audit.md A-15).
 #include <string.h>
 #include "radio/radio.h"
 #include "radio/radio_sm.h"
+#include "board.h"
 #include "radio/radio_trunk.h"
 #include "hal_time.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #if CONFIG_HOTSPOT
 #include "hotspot/hotspot.h"
 #include "radio/radio_hotspot.h"
@@ -30,8 +31,14 @@
 #if CONFIG_POSITION
 #include "position/position.h"
 #endif
+#if CONFIG_SATELLITE_TLE
+#include "satellite/service.h"
+#endif
 #if CONFIG_ZONE_WRITE
 #include "codeplug/zone_edit.h"
+#endif
+#if CONFIG_BEEP
+#include "radio/beep.h"
 #endif
 #if CONFIG_AIR_RAW
 #include "debuglink/debuglink_air.h"
@@ -43,10 +50,14 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define RADIO_TASK_PRIORITY	4
+// A board whose deepest radio task chain needs more (tools/stack_check.py) passes its own RADIO_TASK_STACK
+#ifndef RADIO_TASK_STACK
 #if CONFIG_DMR
 #define RADIO_TASK_STACK	776	// words: the DMR call stack and the AMBE FEC run here (the deepest maximal build: 2744 B + margin)
 #else
-#define RADIO_TASK_STACK	512	// words
+#define RADIO_TASK_STACK	592	// words: a scan or dual watch step that reads a channel from the codeplug (the deepest
+				// board without DMR: 1960 B + margin)
+#endif
 #endif
 #define RADIO_QUEUE_LEN		16
 
@@ -58,11 +69,23 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // settings are the ones in force soon, so radio_get_settings answers with them
 static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
+#if CONFIG_SATELLITE_TLE
+static radio_satellite_view_t shared_satellite_view;
+// A static for now, not pvPortMalloc: the RTOS heap holds every task stack and, where it is only the CPU RAM the statics
+// leave, has no room for this. Zeroed at start-up like any .bss
+static satellite_service_t satellite_service_state;
+static satellite_service_t *const satellite_service = &satellite_service_state;
+static SemaphoreHandle_t satellite_lock;
+#endif
 #if CONFIG_P25
 static radio_p25_settings_t pending_p25;	// radio_req_p25_settings -> the radio task, under view_lock
 #endif
 #if CONFIG_NXDN
 static radio_nxdn_settings_t pending_nxdn;	// radio_req_nxdn_settings -> the radio task, under view_lock
+#endif
+#if CONFIG_YSF
+static radio_ysf_settings_t pending_ysf;	// radio_req_ysf_settings -> the radio task, under view_lock
+static struct { uint8_t cmd; uint32_t arg; char text[YSF_WX_TEXT_LEN + 1]; } pending_wx;	// radio_req_ysf_wx
 #endif
 #if CONFIG_AIR_RAW
 static volatile bool bench_held, bench_keyed;	// published sm.air_bench, sm.bench_keyed
@@ -72,6 +95,9 @@ static const debuglink_air_core_t bench_core;	// below
 #endif
 #if CONFIG_DMR_TRUNK
 static radio_t3_view_t shared_t3;	// ... and the whole trunking view (radio_get_t3_view)
+#endif
+#if CONFIG_DMR_ROAMING
+static radio_roam_detail_t shared_roamd;	// ... and roaming's detail (radio_with_roam_detail)
 #endif
 static volatile bool dtmf_ready;	// shared_view.dtmf_ready, read without the lock (radio_dtmf_ready)
 #if CONFIG_DUAL_WATCH
@@ -86,16 +112,19 @@ static bool shared_dual_on;
 static volatile uint32_t shared_serial;
 static volatile bool power_off_busy;	// radio_req_power_off until the radio core is done
 static volatile bool power_off_wanted;	// published view.power_off
+static volatile bool transmitting;	// published view.state
 static SemaphoreHandle_t view_lock;
 static QueueHandle_t requests;
 
 static volatile uint32_t req_handled, req_dropped;
 
-static void send(const radio_req_t *req, TickType_t wait)
+static bool send(const radio_req_t *req, TickType_t wait)
 {
 	if (xQueueSend(requests, req, wait) != pdTRUE) {
 		req_dropped++;	// the queue was full: the request is lost
+		return false;
 	}
+	return true;
 }
 
 #if CONFIG_DMR
@@ -127,14 +156,36 @@ static void hs_post(const radio_req_t *req, bool must)
 }
 #endif
 
+static uint32_t published_serial = UINT32_MAX;	// sm.serial at the last publish
+static uint32_t published_reqs;				// req_handled at the last publish
+
 static void publish(void)
 {
+#if CONFIG_SATELLITE_TLE
+	satellite_service_live_view_t satellite_live;
+	satellite_service_live_view(satellite_service, &satellite_live);
+#endif
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 #if CONFIG_DMR_TRUNK
 	radio_sm_t3_brief(&sm);
 	shared_t3 = radio_t3v;
 #endif
+#if CONFIG_DMR_ROAMING
+	shared_roamd = radio_roamd;
+#endif
 	shared_view = sm.view;
+#if CONFIG_SATELLITE_TLE
+	shared_satellite_view.tracking = sm.satellite_view;
+	shared_satellite_view.valid = sm.satellite_view.tracking && satellite_live.pass_valid;
+	shared_satellite_view.visible_now = shared_satellite_view.valid && satellite_live.pass_visible_now;
+	shared_satellite_view.los_known = shared_satellite_view.valid && satellite_live.pass_los_known;
+	shared_satellite_view.horizon_clipped =
+		shared_satellite_view.valid && satellite_live.pass_horizon_clipped;
+	shared_satellite_view.aos_in_s = satellite_live.aos_in_s;
+	shared_satellite_view.los_in_s = satellite_live.los_in_s;
+	shared_satellite_view.maximum_elevation_tenths = satellite_live.maximum_elevation_tenths;
+	shared_satellite_view.elevation_tenths = satellite_live.elevation_tenths;
+#endif
 	dtmf_ready = sm.view.dtmf_ready;
 	radio_sm_shown_view(&sm, &shared_view);	// a roaming survey visit: the screens keep the site it left
 	shared_serial = sm.serial;
@@ -155,6 +206,7 @@ static void publish(void)
 #endif
 	xSemaphoreGive(view_lock);
 	power_off_wanted = sm.view.power_off;
+	transmitting = sm.view.state == RS_TX;
 	if (sm.power_off_req) {
 		power_off_busy = sm.power_off_busy;
 	}
@@ -167,19 +219,113 @@ static void publish(void)
 	bench_ack = sm.bench_seq;
 #endif
 }
+static void apply_pending_settings(void)
+{
+	radio_settings_t set;
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	set = pending_settings;
+	settings_taken = settings_sent;
+	xSemaphoreGive(view_lock);
+	radio_sm_set_settings(&sm, &set, hal_millis());
+}
 
+
+#if CONFIG_SATELLITE_TLE
+static satellite_service_channel_t satellite_channel(void)
+{
+	return (satellite_service_channel_t){
+		.vfo = sm.view.vfo,
+		.vfo_index = sm.view.vfo_index,
+		.zone_index = sm.view.zone_index,
+		.zone_pos = sm.view.zone_pos,
+		.channel_number = sm.view.channel_number,
+		.hotspot = sm.view.hotspot,
+		.scan = sm.view.scan,
+	};
+}
+
+static void satellite_apply_update(const satellite_service_update_t *update, uint32_t now_ms)
+{
+	radio_sm_satellite_update(&sm, update->tracking, update->record_index, update->status,
+				  update->nominal_rx_hz, update->nominal_tx_hz, update->tx_tone_tenths,
+				  update->override_active, update->targets.rx_hz, update->targets.tx_hz,
+				  update->targets.rx_offset_hz, update->targets.tx_offset_hz, now_ms);
+}
+
+static void satellite_request(bool enabled, uint8_t record_index, uint32_t now_ms)
+{
+	satellite_service_update_t update;
+	satellite_service_channel_t channel = satellite_channel();
+	satellite_service_tracking_request(satellite_service, enabled, record_index, now_ms, &channel, &update);
+	satellite_apply_update(&update, now_ms);
+}
+
+static void satellite_scan_request(bool enabled, uint32_t now_ms)
+{
+	satellite_service_update_t update;
+	bool changed = satellite_service_scan_request(satellite_service, enabled, now_ms, &update);
+	if (changed)
+		satellite_apply_update(&update, now_ms);
+}
+
+static void satellite_run(uint32_t now_ms)
+{
+	satellite_service_channel_t channel = satellite_channel();
+	satellite_service_update_t update;
+	satellite_service_scan_step(satellite_service, now_ms);
+	bool changed = satellite_service_tick(satellite_service, now_ms, &channel, &update);
+	if (changed)
+		satellite_apply_update(&update, now_ms);
+}
+#endif
+
+static TickType_t next_watch;	// board.radio->rx_watch's next call
+
+// Ticks the loop may wait from now for a request: until `due` (the next tick or poll), the board's receive watch or a
+// beep's next tone change, whichever comes first. This and loop_run stay out of line: inlined, their locals added 40
+// bytes to radio_task's frame, which is under every deep chain of the task (make stack-check)
+static int32_t __attribute__((noinline)) loop_wait(TickType_t due)
+{
+	if (board.radio != NULL && board.radio->rx_watch != NULL && (int32_t)(next_watch - due) < 0) {
+		due = next_watch;
+	}
+	int32_t left = (int32_t)(due - xTaskGetTickCount());
+#if CONFIG_BEEP
+	int32_t tone = beep_tone_wait(hal_millis());	// a beep's tone changes on time, not on the next poll
+	if (tone >= 0 && (int32_t)pdMS_TO_TICKS((uint32_t)tone) < left) {
+		left = (int32_t)pdMS_TO_TICKS((uint32_t)tone);
+	}
+#endif
+	return left;
+}
+
+// After the requests: a beep's tone change, and the board's receive watch when due
+static void __attribute__((noinline)) loop_run(TickType_t now, TickType_t tick_period)
+{
+#if CONFIG_BEEP
+	beep_tone_run(hal_millis());
+#endif
+	if (board.radio != NULL && board.radio->rx_watch != NULL && (int32_t)(now - next_watch) >= 0) {
+		uint8_t ms = board.radio->rx_watch();
+		next_watch = now + (ms != 0 ? pdMS_TO_TICKS(ms) : tick_period);
+	}
+}
 
 static void radio_task(void *arg)
 {
 	(void)arg;
+#if CONFIG_SATELLITE_TLE
+	satellite_service_init(satellite_service);
+#endif
 	TickType_t period = pdMS_TO_TICKS(RADIO_POLL_MS);
 	TickType_t tick_period = pdMS_TO_TICKS(RADIO_TICK_MS);
 	TickType_t next_poll = xTaskGetTickCount() + period;
 	TickType_t next_tick = xTaskGetTickCount() + tick_period;
+	next_watch = next_tick;
 
 	for (;;) {
 		TickType_t due = (int32_t)(next_tick - next_poll) < 0 ? next_tick : next_poll;
-		int32_t left = (int32_t)(due - xTaskGetTickCount());
+		int32_t left = loop_wait(due);
 		radio_req_t req;
 		bool woken = false;
 		if (xQueueReceive(requests, &req, left > 0 ? (TickType_t)left : 0) == pdTRUE) {
@@ -208,19 +354,45 @@ static void radio_task(void *arg)
 					radio_nxdn_set_settings(&n);
 					radio_sm_request(&sm, &req, hal_millis());
 #endif
-				} else if (req.type == RREQ_SETTINGS) {
-					radio_settings_t set;
+#if CONFIG_YSF
+				} else if (req.type == RREQ_YSF_SET) {
+					radio_ysf_settings_t y;
 					xSemaphoreTake(view_lock, portMAX_DELAY);
-					set = pending_settings;
-					settings_taken = settings_sent;
+					y = pending_ysf;
 					xSemaphoreGive(view_lock);
-					radio_sm_set_settings(&sm, &set, hal_millis());
-				} else {
+					radio_ysf_set_settings(&y);
+					radio_sm_request(&sm, &req, hal_millis());
+				} else if (req.type == RREQ_YSF_WX) {
+					uint8_t wcmd;
+					uint32_t warg;
+					char text[YSF_WX_TEXT_LEN + 1];
+					xSemaphoreTake(view_lock, portMAX_DELAY);
+					wcmd = pending_wx.cmd;
+					warg = pending_wx.arg;
+					memcpy(text, pending_wx.text, sizeof text);
+					xSemaphoreGive(view_lock);
+					if (radio_ysf_wx_arm(wcmd, warg, text))
+						radio_sm_request(&sm, &req, hal_millis());
+#endif
+				} else if (req.type == RREQ_SETTINGS) {
+					apply_pending_settings();
+				}
+#if CONFIG_SATELLITE_TLE
+				else if (req.type == RREQ_SATELLITE_TRACK) {
+					satellite_request(req.arg != 0, (uint8_t)req.arg2, hal_millis());
+				}
+				else if (req.type == RREQ_SATELLITE_SCAN) {
+					satellite_scan_request(req.arg != 0, hal_millis());
+				}
+#endif
+				else {
 					radio_sm_request(&sm, &req, hal_millis());
 				}
 			} while (xQueueReceive(requests, &req, 0) == pdTRUE);
 		}
 		TickType_t now = xTaskGetTickCount();
+		loop_run(now, tick_period);
+		bool polled = false;
 		if (woken || (int32_t)(now - next_tick) >= 0) {
 			radio_sm_tick(&sm, hal_millis());
 			next_tick += tick_period;
@@ -228,8 +400,13 @@ static void radio_task(void *arg)
 				next_tick = now + tick_period;	// a wake's tick counts as the next one
 			}
 		}
+		#if CONFIG_SATELLITE_TLE
+		if (!radio_host_tx())	// no pass to follow while a host transmits (radio/host_tx.h)
+			satellite_run(hal_millis());
+		#endif
 		if ((int32_t)(now - next_poll) >= 0) {
 			radio_sm_poll(&sm, hal_millis());
+			polled = true;
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
 #endif
@@ -238,7 +415,15 @@ static void radio_task(void *arg)
 				next_poll = now + period;
 			}
 		}
-		publish();
+		// The copy to the other tasks after a poll (the levels), a wake (a call event) or a change the state machine
+		// counted: not with every tick, where 150 us of copying under the lock 120 times a second showed nothing new
+		// Also after any request (a bench step, settings: their acks are in the copy) and on every pass in hotspot mode
+		// (its carrier and slot state change with the tick)
+		if (polled || woken || req_handled != published_reqs || sm.hotspot || sm.serial != published_serial) {
+			published_reqs = req_handled;
+			published_serial = sm.serial;
+			publish();
+		}
 	}
 }
 
@@ -255,7 +440,17 @@ static void copy_lock(void) { vTaskSuspendAll(); }
 static void copy_unlock(void) { (void)xTaskResumeAll(); }
 #endif
 
-void radio_core_start(void)
+#if CONFIG_SATELLITE_TLE
+static void satellite_set_locked(bool locked)
+{
+	if (locked)
+		xSemaphoreTake(satellite_lock, portMAX_DELAY);
+	else
+		xSemaphoreGive(satellite_lock);
+}
+#endif
+
+void radio_core_locks(void)
 {
 #if CONFIG_APRS
 	aprs_set_lock(copy_lock, copy_unlock);
@@ -269,9 +464,18 @@ void radio_core_start(void)
 #if CONFIG_DMR_EMERGENCY
 	dmr_emergency_set_lock(data_lock, data_unlock);	// the same short copies
 #endif
+}
+
+void radio_core_start(void)
+{
 	view_lock = xSemaphoreCreateMutex();
 	requests = xQueueCreate(RADIO_QUEUE_LEN, sizeof(radio_req_t));
 	configASSERT(view_lock != NULL && requests != NULL);
+#if CONFIG_SATELLITE_TLE
+	satellite_lock = xSemaphoreCreateMutex();
+	configASSERT(satellite_lock != NULL);
+	satellite_service_set_lock(satellite_set_locked);
+#endif
 #if CONFIG_ZONE_WRITE
 	// A zone add or delete a power cut interrupted: the saved zone indexes match the zones before the radio core reads
 	// them. Here, not in radio_sm_init: its frame isn't live under the settings save down to the flash driver
@@ -280,10 +484,14 @@ void radio_core_start(void)
 	radio_sm_init(&sm, hal_millis());
 #if CONFIG_DMR
 	dmr_call_set_wake(wake);
+	dmr_call_set_wake_listen(board.radio->dmr_wake_listen);
 #endif
 #if CONFIG_DMR_TRUNK
 	radio_sm_t3_brief(&sm);
 	shared_t3 = radio_t3v;
+#endif
+#if CONFIG_DMR_ROAMING
+	shared_roamd = radio_roamd;
 #endif
 	shared_view = sm.view;
 	shared_serial = sm.serial;
@@ -310,6 +518,158 @@ void radio_get_view(radio_view_t *v)
 	*v = shared_view;
 	xSemaphoreGive(view_lock);
 }
+
+bool radio_battery_low(void)
+{
+	if (view_lock == NULL) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	const bool low = shared_view.battery != RADIO_BATT_OK;
+	xSemaphoreGive(view_lock);
+	return low;
+}
+
+void radio_get_channel_profile(channel_t *ch)
+{
+	if (ch == NULL)
+		return;
+	if (view_lock == NULL) {
+		memset(ch, 0, sizeof(*ch));
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*ch = shared_view.ch;
+#if CONFIG_SATELLITE_TLE
+	if (shared_satellite_view.tracking.tracking) {
+		if (shared_satellite_view.tracking.nominal_rx_hz != 0u)
+			ch->rx_hz = shared_satellite_view.tracking.nominal_rx_hz;
+		if (shared_satellite_view.tracking.nominal_tx_hz != 0u)
+			ch->tx_hz = shared_satellite_view.tracking.nominal_tx_hz;
+	}
+#endif
+	xSemaphoreGive(view_lock);
+}
+
+#if CONFIG_SATELLITE_TLE
+bool radio_get_satellite_path(satellite_path_view_t *path)
+{
+	if (path == NULL)
+		return false;
+	if (satellite_lock == NULL) {
+		memset(path, 0, sizeof(*path));
+		return false;
+	}
+	xSemaphoreTake(satellite_lock, portMAX_DELAY);
+	satellite_service_path_view(satellite_service, path);
+	xSemaphoreGive(satellite_lock);
+	return true;
+}
+
+bool radio_get_satellite_view(radio_satellite_view_t *view)
+{
+	if (view == NULL)
+		return false;
+	if (view_lock == NULL) {
+		memset(view, 0, sizeof(*view));
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*view = shared_satellite_view;
+	xSemaphoreGive(view_lock);
+	return true;
+}
+
+void radio_req_satellite_scan(bool enabled)
+{
+	if (requests == NULL)
+		return;
+	radio_req_t req = { .type = RREQ_SATELLITE_SCAN, .arg = enabled };
+	send(&req, 0);
+}
+
+void radio_get_satellite_scan(uint8_t *status, uint8_t *completed, uint8_t *total, uint8_t *passes)
+{
+	if (satellite_lock == NULL) {
+		if (status != NULL) *status = RADIO_SAT_SCAN_IDLE;
+		if (completed != NULL) *completed = 0u;
+		if (total != NULL) *total = 0u;
+		if (passes != NULL) *passes = 0u;
+		return;
+	}
+	xSemaphoreTake(satellite_lock, portMAX_DELAY);
+	satellite_service_scan_state(satellite_service, status, completed, total, passes, NULL, NULL);
+	xSemaphoreGive(satellite_lock);
+}
+
+bool radio_get_satellite_pass(uint8_t rank, radio_satellite_pass_t *pass)
+{
+	if (pass == NULL || satellite_lock == NULL)
+		return false;
+	xSemaphoreTake(satellite_lock, portMAX_DELAY);
+	uint32_t packed;
+	int64_t aos_s;
+	int64_t scan_start_utc_s;
+	uint32_t scan_start_ms;
+	satellite_service_scan_state(satellite_service, NULL, NULL, NULL, NULL,
+				    &scan_start_utc_s, &scan_start_ms);
+	if (!satellite_service_scan_result(satellite_service, rank, &packed, &aos_s)) {
+		xSemaphoreGive(satellite_lock);
+		return false;
+	}
+	uint32_t now_ms = hal_millis();
+	int64_t now_utc_s = scan_start_utc_s + (uint32_t)(now_ms - scan_start_ms) / 1000u;
+	pass->record_index = satellite_pass_summary_index(packed);
+	pass->aos_minutes = satellite_pass_eta_minutes(aos_s, now_utc_s);
+	pass->maximum_elevation_deg = satellite_pass_summary_maximum_elevation(packed);
+	pass->visible_now = satellite_pass_summary_visible_now(packed);
+	xSemaphoreGive(satellite_lock);
+	return true;
+}
+
+bool radio_get_satellite_pass_summary(uint8_t record_index, satellite_record_brief_t *summary)
+{
+	if (summary == NULL || satellite_lock == NULL)
+		return false;
+	xSemaphoreTake(satellite_lock, portMAX_DELAY);
+	bool valid = satellite_service_summary(satellite_service, record_index, summary);
+	xSemaphoreGive(satellite_lock);
+	return valid;
+}
+
+bool radio_get_satellite_oldest_tle_epoch(uint32_t *epoch)
+{
+	if (epoch == NULL || satellite_lock == NULL)
+		return false;
+	xSemaphoreTake(satellite_lock, portMAX_DELAY);
+	bool valid = satellite_service_oldest_tle_epoch(satellite_service, epoch);
+	xSemaphoreGive(satellite_lock);
+	return valid;
+}
+
+uint32_t radio_get_satellite_generation(void)
+{
+	if (satellite_lock == NULL)
+		return satellite_store_generation();
+	xSemaphoreTake(satellite_lock, portMAX_DELAY);
+	uint32_t generation = satellite_service->store_generation;
+	xSemaphoreGive(satellite_lock);
+	return generation;
+}
+#endif
+
+#if CONFIG_DMR_ROAMING
+void radio_with_roam_detail(void (*fn)(const radio_roam_detail_t *d, void *ctx), void *ctx)
+{
+	if (view_lock == NULL) {
+		fn(&shared_roamd, ctx);	// all zero: the radio task hasn't started
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	fn(&shared_roamd, ctx);
+	xSemaphoreGive(view_lock);
+}
+#endif
 
 #if CONFIG_DMR_TRUNK
 void radio_with_t3_view(void (*fn)(const radio_t3_view_t *x, void *ctx), void *ctx)
@@ -379,6 +739,16 @@ void radio_req_zone(uint16_t index) { post(RREQ_ZONE, index, 0); }
 void radio_req_vfo(bool on) { post(RREQ_VFO, on, 0); }
 void radio_req_vfo_step(int8_t dir) { post(RREQ_VFO_STEP, dir, 0); }
 void radio_req_vfo_copy(void) { post(RREQ_VFO_COPY, 0, 0); }
+#if CONFIG_SATELLITE_TLE
+bool radio_req_satellite_tracking(bool enabled, uint8_t record_index)
+{
+	if (requests == NULL)
+		return false;
+	radio_req_t req = { .type = RREQ_SATELLITE_TRACK, .arg = enabled, .arg2 = record_index };
+	return send(&req, 0);
+}
+void radio_req_satellite_arm(void) { post(RREQ_SATELLITE_ARM, 0, 0); }
+#endif
 
 radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 {
@@ -394,6 +764,11 @@ radio_vfo_copy_t radio_req_vfo_copy_checked(void)
 	return r;
 }
 void radio_req_vfo_set(uint32_t hz) { post(RREQ_VFO_SET, (int32_t)hz, 0); }
+void radio_req_vfo_set_tx(uint32_t rx_hz, uint32_t tx_hz)
+{
+	radio_req_t req = { .type = RREQ_VFO_SET, .arg = (int32_t)rx_hz, .arg2 = tx_hz };
+	send(&req, 0);
+}
 void radio_req_vfo_tx(uint32_t hz) { post(RREQ_VFO_TX, (int32_t)hz, 0); }
 void radio_req_vfo_step_size(uint32_t hz) { post(RREQ_VFO_STEP_SIZE, (int32_t)hz, 0); }
 // PTT and monitor edges must not be lost (a lost release would keep transmitting until the time-out)
@@ -401,6 +776,7 @@ void radio_req_ptt(bool down) { post(RREQ_PTT, down, pdMS_TO_TICKS(50)); }
 void radio_req_ptt_host(bool down) { post(RREQ_PTT, down ? 2 : 0, pdMS_TO_TICKS(50)); }
 void radio_req_monitor(bool down) { post(RREQ_MONITOR, down, pdMS_TO_TICKS(50)); }
 void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
+void radio_req_monitor_latch(bool on) { post(RREQ_MONITOR, on ? 3 : 0, pdMS_TO_TICKS(50)); }
 void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }
 void radio_req_squelch(int8_t dir) { post(RREQ_SQUELCH, dir, 0); }
 // The level must not be lost: the user looks at the bar, and the setting is already saved
@@ -408,15 +784,16 @@ void radio_req_volume(uint8_t step) { post(RREQ_VOLUME, step, pdMS_TO_TICKS(50))
 void radio_req_volume_override(int8_t step) { post(RREQ_VOLUME_OVERRIDE, step, pdMS_TO_TICKS(50)); }
 void radio_req_volume_hold(bool hold) { post(RREQ_VOLUME_HOLD, hold, pdMS_TO_TICKS(50)); }
 void radio_req_clear_temporary(void) { post(RREQ_CLEAR_TEMP, 0, 0); }
+void radio_req_split(uint8_t split) { post(RREQ_SPLIT, split, 0); }
 void radio_req_retune(void) { post(RREQ_RETUNE, 0, pdMS_TO_TICKS(50)); }
 void radio_req_reload(void) { post(RREQ_RELOAD, 0, pdMS_TO_TICKS(50)); }
 void radio_req_bandwidth(radio_bw_t bw) { post(RREQ_BANDWIDTH, bw, 0); }
 void radio_req_tone(uint8_t which, subtone_t tone) { post(RREQ_TONE, radio_tone_arg(which, tone), 0); }
 #if CONFIG_DMR
 void radio_req_reply_cancel(void) { post(RREQ_REPLY_CANCEL, 0, 0); }
-void radio_req_dmr_target(uint32_t id, bool private_call)
+void radio_req_dmr_target(uint32_t id, bool private_call, bool saving)
 {
-	post(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u)), 0);
+	post(RREQ_DMR_TARGET, radio_dmr_target_arg(id, private_call, saving), 0);
 }
 void radio_req_dmr_contact(uint16_t index) { post(RREQ_DMR_CONTACT, index, 0); }
 void radio_req_dmr_call_back(void) { post(RREQ_DMR_CALL_BACK, 0, 0); }
@@ -444,8 +821,44 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
-#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN
+#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
+#endif
+#if CONFIG_RADIO_DETOUR
+bool radio_req_detour(uint8_t op, uint32_t backstop_ms)
+{
+	if (requests == NULL) {
+		return false;
+	}
+	radio_req_t req = { .type = RREQ_DETOUR, .arg = op, .arg2 = backstop_ms };
+	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
+		req_dropped++;
+		return false;	// the caller tries again
+	}
+	return true;
+}
+
+bool radio_detour_armed(void)
+{
+	if (view_lock == NULL) {
+		return false;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	bool armed = shared_view.detour.armed;
+	xSemaphoreGive(view_lock);
+	return armed;
+}
+
+void radio_get_detour(radio_detour_view_t *d)
+{
+	if (view_lock == NULL) {
+		memset(d, 0, sizeof(*d));
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	*d = shared_view.detour;
+	xSemaphoreGive(view_lock);
+}
 #endif
 #if CONFIG_P25
 void radio_req_p25_settings(const radio_p25_settings_t *s)
@@ -469,6 +882,33 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 	pending_nxdn = *s;
 	xSemaphoreGive(view_lock);
 	post(RREQ_NXDN_SET, 0, pdMS_TO_TICKS(50));
+}
+#endif
+#if CONFIG_YSF
+void radio_req_ysf_settings(const radio_ysf_settings_t *s)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_ysf = *s;
+	xSemaphoreGive(view_lock);
+	post(RREQ_YSF_SET, 0, pdMS_TO_TICKS(50));
+}
+
+void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_wx.cmd = cmd;
+	pending_wx.arg = arg;
+	memset(pending_wx.text, 0, sizeof pending_wx.text);
+	if (text != NULL)
+		strncpy(pending_wx.text, text, YSF_WX_TEXT_LEN);
+	xSemaphoreGive(view_lock);
+	post(RREQ_YSF_WX, 0, pdMS_TO_TICKS(50));
 }
 #endif
 
@@ -639,6 +1079,11 @@ void radio_req_power_off_cancel(void)
 bool radio_power_off_busy(void)
 {
 	return power_off_busy;
+}
+
+bool radio_transmitting(void)
+{
+	return transmitting;
 }
 
 bool radio_power_off_wanted(void)

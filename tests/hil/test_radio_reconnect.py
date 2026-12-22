@@ -3,6 +3,8 @@
 """Radio.reconnect and Radio.serial_back, which tests use after a restart or a USB personality switch. No radio: these run anywhere, and
 tools/ci.sh runs them. On a bench with several radios, a reconnect that took any port found by USB ID sent the rest of
 the run (watchdog resets, a reboot, crash tests) to another session's radio."""
+from contextlib import nullcontext
+
 import pytest
 
 import rfoundry_hil
@@ -132,6 +134,52 @@ def test_reconnect_waits_for_first_draw(bench, monkeypatch):
     assert next(draws, None) is None
 
 
+@pytest.mark.parametrize("reopen,interrupted", [(False, False), (True, False), (True, True)],
+                         ids=["same-link", "reopened-link", "interrupted-after-reopen"])
+@pytest.mark.parametrize("rx_tone,tx_tone", [("dcs:23", "ctcss:1000"), ("none:0", "none:0")])
+def test_vfo_session_restores_the_frequency(bench, monkeypatch, reopen, interrupted, rx_tone, tx_tone):
+    saved = {"vfo": "1", "mode": "dmr", "rx_hz": "446500000", "ch.tx_tone": tx_tone, "ch.rx_tone": rx_tone}
+    state = saved.copy()
+
+    class VfoLink(FakeLink):
+        def version(self):
+            return {"features": "VFO"}
+
+        def view(self, sections):
+            return super().view(sections) if sections == ["link"] else state
+
+        def write(self, key, value):
+            assert self not in bench.closed, f"{key} write on a closed link"
+            state[key] = value
+
+        def vfo_set(self, hz, tx_hz=None):
+            self.write("rx_hz", str(hz))
+
+        def dmr_fields(self, mode):
+            self.write("mode", mode)
+
+        def tone(self, which, kind, value):
+            key = {1: "ch.tx_tone", 2: "ch.rx_tone"}[which]
+            self.write(key, f"{kind}:{value}")
+
+        def vfo(self, on):
+            self.write("vfo", "1" if on else "0")
+
+    monkeypatch.setattr(rfoundry_hil, "DebugLink", VfoLink)
+    r = Radio("A")
+    with pytest.raises(RuntimeError, match="interrupted") if interrupted else nullcontext():
+        with r.vfo_session() as hz:
+            assert state["mode"] == "fm" and state["ch.tx_tone"] == state["ch.rx_tone"] == "none:0"
+            r.link.vfo_set(hz + 12500)
+            r.link.tone(2, "ctcss", 1000)
+            r.link.vfo(False)
+            if reopen:
+                r.reconnect(timeout=1)
+            if interrupted:
+                raise RuntimeError("interrupted")
+    assert state == saved
+
+
 def test_another_radio_is_asked_once(bench):
     r = Radio("A")
     r.pinned = False
@@ -169,3 +217,147 @@ def test_released_finds_this_radio_after_a_rename(bench, monkeypatch):
         bench.uids["C"] = (1, 0, 0)
         monkeypatch.setattr(rfoundry_hil, "find_ports", lambda: ["A", "C"])
     assert r.port == "C" and r.link.port == "C"
+
+
+def _vfo_radio(bench, monkeypatch, state, sent):
+    """A Radio on a fake link whose view is state and whose VFO requests change it (each logged in sent)"""
+    class VfoLink(FakeLink):
+        def version(self):
+            return {"features": "VFO DMR"}
+
+        def view(self, sections):
+            return super().view(sections) if sections == ["link"] else state
+
+        def vfo_set(self, hz, tx_hz=None):
+            sent.append("freq")
+            state["rx_hz"], state["tx_hz"] = str(hz), str(hz if tx_hz is None else tx_hz)
+
+        def dmr_fields(self, mode=None, cc=None, ts=None):
+            sent.append("fields")
+            for k, x in (("mode", mode), ("dmr.cc", cc), ("dmr.ts", ts)):
+                if x is not None:
+                    state[k] = str(x)
+
+        def dmr_target(self, dmr_id, private=False):
+            sent.append("target")
+            state["dmr.target_id"], state["dmr.target_private"] = str(dmr_id), "1" if private else "0"
+
+        def vfo(self, on):
+            sent.append("vfo")
+            state["vfo"] = "1" if on else "0"
+
+        def power_step(self, d):
+            sent.append("power")
+
+        squelch_step = power_step
+
+    monkeypatch.setattr(rfoundry_hil, "DebugLink", VfoLink)
+    return Radio("A")
+
+
+@pytest.mark.parametrize("mode", ["fm", "dmr"])
+def test_restore_puts_the_vfo_back(bench, monkeypatch, mode):
+    """A test that leaves the VFO as a DMR test does (frequency, mode, color code, slot, talk target): restore()
+    puts back what the test found, and sends nothing when nothing changed"""
+    found = {"vfo": "1", "zone_index": "0", "zone_pos": "0", "rx_hz": "438475000", "tx_hz": "430875000",
+             "power": "0", "temp": "0x00", "squelch": "3", "monitor": "0", "hotspot": "0", "mode": mode,
+             "dmr.cc": "2", "dmr.ts": "1", "dmr.target_id": "201", "dmr.target_private": "0"}
+    state, sent = dict(found), []
+    r = _vfo_radio(bench, monkeypatch, state, sent)
+    snap = r.snapshot()
+    r.restore(snap)
+    assert sent == [] and state == found
+    state.update({"rx_hz": "438500000", "tx_hz": "438500000", "mode": "dmr", "dmr.cc": "1", "dmr.ts": "2",
+                  "dmr.target_id": "9"})
+    r.restore(snap)
+    if mode == "fm":        # the FM VFO's DMR fields matter in DMR only: put back at the end of the session
+        assert all(state[k] == found[k] for k in ("mode", "rx_hz", "tx_hz"))
+    else:
+        assert state == found
+
+
+def test_dmr_call_ended_waits_for_the_counters(bench, monkeypatch):
+    """The stack idle before the voice path counted the call's last frames: dmr_call_ended returns once the call's
+    counters read the same twice, and goes by the counters alone on firmware without dmr.state"""
+    for view in ({"dmr.state": "idle"}, {}):
+        reads = iter([10, 12, 15, 15, 99])
+        r = _vfo_radio(bench, monkeypatch, view, [])
+        monkeypatch.setattr(r, "counters", lambda: (0, {"voice.rx_in": next(reads), "modem.irqs": 0}))
+        assert r.dmr_call_ended(["voice.rx_in"])["voice.rx_in"] == 15
+
+
+def test_dmr_vfo_without_a_vfo_takes_the_hil_channel(bench, monkeypatch):
+    """A build without the VFO: dmr_vfo selects the HIL zone's DMR channel (made when no test declared it) and sets
+    the call's color code, slot and talk target there as temporary changes, instead of skipping"""
+    import hil_config
+    opts = {"--dmr-freq": 438.5, "--dmr-cc": 1, "--dmr-tg": 9, "--fm-mhz": None, "--outbound-mhz": None,
+            "--split-tx-mhz": None, "--keep-codeplug": False}
+
+    class Config:
+        def getoption(self, name):
+            return opts[name]
+    monkeypatch.setattr(hil_config, "CONFIG", Config())
+    state = {"vfo": "0", "mode": "dmr", "rx_hz": "438500000", "dmr.cc": "2", "dmr.ts": "1", "dmr.target_id": "201",
+             "dmr.target_private": "0", "dmr.active": "1", "dmr.state": "idle"}
+    sent = []
+    r = _vfo_radio(bench, monkeypatch, state, sent)
+    monkeypatch.setattr(r, "features", lambda: {"DMR"})
+    monkeypatch.setattr(r, "bands", lambda: None)
+    ensured = []
+
+    def ensure(wanted):
+        ensured.append(sorted(wanted))
+        r._hil = {"index": 7, "pos": {"dmr": 1}, "specs": dict(wanted), "blocks": 0}
+    monkeypatch.setattr(r, "hil_zone_ensure", ensure)
+    monkeypatch.setattr(r, "hil_channel", lambda key: sent.append(f"hil {key}") or 1)
+    assert r.dmr_vfo() == (1, 9, False)
+    assert ensured == [["dmr"]] and sent == ["hil dmr", "fields", "target"]
+    assert (state["dmr.cc"], state["dmr.target_id"]) == ("1", "9")
+    opts["--dmr-freq"] = 438.75         # the HIL channel is on --dmr-freq only
+    with pytest.raises(BaseException, match="HIL DMR channel is on") as e:
+        r.dmr_vfo(438500000)
+    assert rfoundry_hil.skip_kind(e.value) == "not_built"
+
+
+@pytest.mark.parametrize("fail", ["verify", "write"])
+def test_hil_edit_taken_back_when_the_write_fails(bench, monkeypatch, fail):
+    """A codeplug edit that only part of reaches the radio (the verify finds a block missing, or the link drops in the
+    write): Radio.hil_edit still takes back what was written, so no partial edit stays on the radio"""
+    import cps_client
+    import hil_zone
+    from test_hil_zone import hil_codeplug
+    flash = hil_codeplug()
+    clean = bytes(flash)
+    regions = sorted(hil_zone.REGIONS + [cps_client.SETTINGS_AREA])
+    calls = []
+
+    class Link:
+        def read_image(self, regs, cache=None):
+            return bytearray(flash)
+
+        def write_image(self, img, regs, cache=None):
+            moved = [(s, e) for s, e in regs if img[s:e] != flash[s:e]]
+            first = not calls
+            calls.append(len(moved))
+            for s, e in moved[:1] if first else moved:      # the first write stops after one region
+                flash[s:e] = img[s:e]
+            if first and fail == "write":
+                raise OSError("link lost")
+            return len(moved), None
+
+        def verify(self, img, regs):
+            return [s for s, e in regs if img[s:e] != flash[s:e]]
+
+    r = _vfo_radio(bench, monkeypatch, {}, [])
+    monkeypatch.setattr(r, "_fast", lambda job: job(Link(), regions))
+    lo, hi = cps_client.SETTINGS_AREA
+
+    def edit(img):
+        cps_client.set_channel_tx(img, 1024, 438_750_000)
+        entries = hil_zone.area_entries(img[lo:hi])
+        entries[hil_zone.KEY_CH_TAG + 1024 - 1] = b"\x02\xff"
+        img[lo:hi] = hil_zone.area_build(img[lo:hi], entries)
+    with pytest.raises((AssertionError, OSError)):
+        with r.hil_edit(edit):
+            pass
+    assert calls[0] == 2 and len(calls) == 2 and bytes(flash) == clean

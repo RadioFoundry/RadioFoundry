@@ -5,7 +5,6 @@ through pytest with this directory's conftest. A required test that skips on it 
 test only skips in a plain run; an excused skip and an optional test's skip stay skips; a run that finds no radio
 fails. The tools/bringup.py parts need Python 3.11 or later ($RFOUNDRY_PYTHON, else the newest python3.N on PATH)."""
 import fcntl
-import functools
 import glob
 import json
 import os
@@ -194,6 +193,71 @@ def test_needs_switch_excuses_a_switch_left_out(tmp_path):
     r = pytest_run(tmp_path, str(tmp_path / "test_switch.py"), "--bringup", "fake_scan", "--bringup-out", str(out),
                    "--bringup-absent", "VOX")
     assert outcomes(out)["test_stops_on_dmr_call"]["outcome"] == "failed", r.stdout
+
+
+def test_delete_message_without_a_bench(tmp_path, monkeypatch):
+    # Collect the actual inbox test. The newest message belongs to the owner.
+    (tmp_path / "test_inbox.py").write_text('''import pytest
+from unittest.mock import Mock
+from test_ui import test_delete_message
+
+@pytest.fixture
+def home():
+    r = Mock()
+    r.data_view.return_value = {"data.built": 1}
+    r.view.return_value = {"data.inbox_count": "1", "aprs.built": "0"}
+    r.link.inbox.return_value = {"text": "owner message"}
+    yield r
+    r.press.assert_not_called()
+''')
+    monkeypatch.delenv("RFOUNDRY_HIL_DELETE_MESSAGE", raising=False)
+    out = tmp_path / "out.json"
+    for isolated, flags, kind in ((False, ["--allow-rf"], "opt_in"), (True, [], "opt_in"), (True, ["--allow-rf"], "bench")):
+        monkeypatch.setenv("RFOUNDRY_HIL_DELETE_MESSAGE", "hil" if isolated else "")
+        run = pytest_run(tmp_path, "test_inbox.py", "--bringup", "dmr_sms", "--bringup-out", str(out),
+                         "--bench-api", "", *flags)
+        assert run.returncode == 0, run.stdout + run.stderr
+        result = outcomes(out)["test_delete_message"]
+        assert result["outcome"] == "skipped" and result["excused"] and result["skip_kind"] == kind
+        if not isolated:
+            assert "isolate the receiver" in result["reason"]
+        elif kind == "opt_in":
+            assert "newest inbox message" in result["reason"]   # checked the inbox before requiring a transmitter
+
+
+def test_delete_message_checks_the_combined_inbox(monkeypatch):
+    from unittest.mock import Mock, call, patch
+
+    import pytest
+    from test_ui import test_delete_message as delete_message
+
+    monkeypatch.setenv("RFOUNDRY_HIL_DELETE_MESSAGE", "hil")
+    test_sms = {"text": "RadioFoundry HIL test", "src": 9990301, "unread": True}
+    for aprs_before, aprs_at_delete, last_sms, expected_keys in (
+        (1, 1, test_sms, []),                            # the first row could be APRS
+        (0, 1, test_sms, ["ok", "2", "ok"]),             # arrival while navigating
+        (0, 0, {"text": "personal"}, ["ok", "2", "ok"]),  # another DMR message is now first
+        (0, 0, dict(test_sms, unread=False), ["ok", "2", "ok", "ok"]),
+    ):
+        radio = Mock()
+        radio.data_view.return_value = {"data.built": 1}
+        aprs_counts = iter((aprs_before, aprs_at_delete))
+        radio.view.side_effect = lambda sections: (
+            {"aprs.built": "1", "aprs.messages": str(next(aprs_counts))}
+            if "aprs" in sections else {"data.inbox_count": "1"})
+        radio.link.inbox.side_effect = [test_sms, last_sms]
+        radio.wait_for.return_value = {"ui.count": "1", "ui.focus": "0"}
+        request, config = Mock(), Mock()
+        config.getoption.return_value = False
+        if len(expected_keys) == 4:
+            delete_message(radio, request, config)
+        else:
+            with patch("test_ui.skip", side_effect=RuntimeError("state skip")) as skipped:
+                with pytest.raises(RuntimeError, match="state skip"):
+                    delete_message(radio, request, config)
+            assert skipped.call_args.args[0] == "state"
+        assert radio.press.call_args_list == [call(key) for key in expected_keys]
+        request.getfixturevalue.assert_not_called()
 
 
 def test_a_failed_gate_fails_the_feature_unrun(tmp_path):
@@ -449,31 +513,21 @@ def test_the_lock_follows_the_port(tmp_path):
 
 
 
-def real_boards():
-    return [b for b in sorted(os.listdir(os.path.join(ROOT, "boards")))
-            if os.path.isfile(os.path.join(ROOT, "boards", b, "board.toml"))]
-
-
-@functools.cache
-def listed(board):
-    """`bringup.py list --radio <board> --json` on the real tree, once a session: two tests read every board's."""
-    r = subprocess.run([python311(), BRINGUP, "list", "--radio", board, "--json"], cwd=ROOT, capture_output=True,
-                       text=True)
-    assert r.returncode == 0, r.stdout + r.stderr
-    return json.loads(r.stdout)
-
-
 def test_not_written_reads_as_not_written():
     """A switch in a board's BOARD_NOT_WRITTEN resolves to "not written", one in BOARD_UNSUPPORTED to "n/a"
     (docs/build-config.md, "Unsupported, not written, unconfirmed"), on every board."""
+    py = python311()
     checked = 0
-    for board in real_boards():
-        out = subprocess.run(["make", "-s", "BOARD=" + board, "print-unsupported", "print-not-written"], cwd=ROOT,
-                             capture_output=True, text=True).stdout.splitlines()
-        assert len(out) == 2, (board, out)
-        state = {row["switch"]: row["state"] for row in listed(board) if row["switch"]}
-        for line, want in zip(out, ("n/a", "not written")):
-            for s in line.split():
+    for board in sorted(os.listdir(os.path.join(ROOT, "boards"))):
+        if not os.path.isfile(os.path.join(ROOT, "boards", board, "board.toml")):
+            continue
+        lists = {t: subprocess.run(["make", "-s", "BOARD=" + board, "print-" + t], cwd=ROOT, capture_output=True,
+                                   text=True).stdout.split() for t in ("unsupported", "not-written")}
+        r = subprocess.run([py, BRINGUP, "list", "--radio", board, "--json"], cwd=ROOT, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        state = {row["switch"]: row["state"] for row in json.loads(r.stdout) if row["switch"]}
+        for t, want in (("unsupported", "n/a"), ("not-written", "not written")):
+            for s in lists[t]:
                 if s in state:
                     assert state[s] == want, (board, s, state[s])
                     checked += 1
@@ -503,8 +557,12 @@ print(json.dumps({b: bringup.resolve(b, e)[0] for b in bringup._BOARDS}))
     assert r.returncode == 0, r.stdout + r.stderr
     assert json.loads(r.stdout) == {"na": "n/a", "nw": "not written", "off": "off", "has": "required"}, r.stdout
     checked = 0
-    for board in real_boards():
-        rows = listed(board)
+    for board in sorted(os.listdir(os.path.join(ROOT, "boards"))):
+        if not os.path.isfile(os.path.join(ROOT, "boards", board, "board.toml")):
+            continue
+        r = subprocess.run([py, BRINGUP, "list", "--radio", board, "--json"], cwd=ROOT, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        rows = json.loads(r.stdout)
         own = {row["switch"]: row["state"] for row in rows if row["switch"]}
         for row in rows:
             req = row.get("requires")
@@ -512,51 +570,3 @@ print(json.dumps({b: bringup.resolve(b, e)[0] for b in bringup._BOARDS}))
                 assert row["state"] == own[req], (board, row["id"], row["state"], req, own[req])
                 checked += 1
     print(f"{checked} real board rows checked")
-
-
-def test_a_comment_edit_stales_nothing(tmp_path):
-    """A record stays current when its C sources changed only in comments (the firmware that ran is the same); a code
-    change, a changed string, a file added to a directory or a changed file of another kind still stales it."""
-    py = python311()
-    fake = r"""
-import json, os, subprocess, sys
-sys.path.insert(0, sys.argv[1])
-import bringup
-repo = sys.argv[2]
-bringup.ROOT = repo
-def git(*a):
-    return subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True, check=True).stdout.strip()
-git("init", "-q")
-def put(files):
-    for path, text in files.items():
-        os.makedirs(os.path.dirname(os.path.join(repo, path)) or repo, exist_ok=True)
-        with open(os.path.join(repo, path), "w") as f:
-            f.write(text)
-    git("add", "-A")
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x")
-    return {p: git("rev-parse", "HEAD:" + p) for p in ("src", "src/a.c", "gen.py")}
-base = put({"src/a.c": 'int a = 1; // one\nconst char *s = "x // y";\n', "gen.py": "n = 7 // 2  # half\n"})
-cases = {
-    "comment": {"src/a.c": 'int a = 1;\n/* one,\n   reworded */\nconst char *s = "x // y";\n'},
-    "code": {"src/a.c": 'int a = 2; // one\nconst char *s = "x // y";\n'},
-    "string": {"src/a.c": 'int a = 1; // one\nconst char *s = "x // z";\n'},
-    "added": {"src/b.h": "// a new header\n"},
-    "python": {"gen.py": "n = 7 // 2  # a half\n"},
-}
-out = {}
-for name, files in cases.items():
-    git("reset", "-q", "--hard", git("rev-list", "--max-parents=0", "HEAD"))
-    git("clean", "-qfd")
-    now = put(files)
-    out[name] = {p: bringup.same_code(p, base[p], now[p]) for p in base if base[p] != now[p]}
-print(json.dumps(out, sort_keys=True))
-"""
-    r = subprocess.run([py, "-c", fake, os.path.join(ROOT, "tools"), str(tmp_path)], capture_output=True, text=True)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert json.loads(r.stdout) == {
-        "comment": {"src": True, "src/a.c": True},
-        "code": {"src": False, "src/a.c": False},
-        "string": {"src": False, "src/a.c": False},
-        "added": {"src": False},
-        "python": {"gen.py": False},
-    }, r.stdout

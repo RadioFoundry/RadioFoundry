@@ -3,7 +3,7 @@
 // TinyUSB configuration for every radio that uses it (CFG_TUSB_MCU comes from the platform's make file).
 // Serial mode: one CDC-ACM function. Network mode (CONFIG_USB_NETWORK): one CDC-NCM function, the other configuration
 // (usb_device.c picks the descriptors); ACM and NCM can't both fit the STM32F405's three IN endpoints
-//.
+// (docs/spec/hardware-dm1701.md 16).
 #ifndef RFOUNDRY_TUSB_CONFIG_H
 #define RFOUNDRY_TUSB_CONFIG_H
 
@@ -42,9 +42,15 @@
 #endif
 
 // An MMDVM DMR frame is 37 bytes and the host can send several back to back; a CPS block read reply is up to about
-// 1 KB. 64-byte endpoints (full speed bulk maximum)
+// 1 KB. A byte stream with flow control, so a board short of RAM may set smaller FIFOs (board.mk MCU_DEFS): a full
+// receive FIFO NAKs the host, and a writer waits a tick each time the transmit FIFO is full (usb_device.c cdc_write),
+// so a smaller one slows large replies. 64-byte endpoints (full speed bulk maximum)
+#ifndef CFG_TUD_CDC_RX_BUFSIZE
 #define CFG_TUD_CDC_RX_BUFSIZE		512
+#endif
+#ifndef CFG_TUD_CDC_TX_BUFSIZE
 #define CFG_TUD_CDC_TX_BUFSIZE		512
+#endif
 #define CFG_TUD_CDC_RX_EPSIZE		64
 #define CFG_TUD_CDC_TX_EPSIZE		64
 

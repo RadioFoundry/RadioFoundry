@@ -57,7 +57,7 @@ static bool init(void)
 	stm32_pin_af(cfg->bus_port, cfg->bus_pins, cfg->af, false, GPIO_NOPULL);
 	stm32_spi_master_init(cfg->spi, cfg->cpol, cfg->cpha, cfg->br);
 	take();
-	bool ok = spi_nor_probe(&nor) && (nor.device & cfg->device_mask) == cfg->device && nor.size != 0;
+	bool ok = spi_nor_probe(&nor) && nor.size != 0;
 	give();
 	ready = ok;
 	stm32_spi_flash.size = ok ? nor.size : 0;
@@ -111,6 +111,11 @@ static bool er(uint32_t addr)
 	return ok;
 }
 
+static uint32_t jedec(void)
+{
+	return ready ? (uint32_t)nor.manufacturer << 16 | nor.device : 0u;
+}
+
 hal_flash_t stm32_spi_flash = {
 	.init = init,
 	.size = 0,
@@ -119,6 +124,7 @@ hal_flash_t stm32_spi_flash = {
 	.write = wr,
 	.erase = er,
 	.map = NULL,	// set by init
+	.jedec = jedec,
 };
 
 bool stm32_spi_flash_read_security(uint8_t reg, uint32_t offset, void *buf, uint32_t len)

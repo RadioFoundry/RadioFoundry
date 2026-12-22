@@ -871,6 +871,29 @@ static int air_find(unsigned from, int8_t ts, uint8_t kind, int index)
 	return -1;
 }
 
+static void test_graceful_stop_queued_tail(void)
+{
+	uint8_t f[33];
+
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	net(MMDVM_DMR_DATA1, 0x41, f);
+	voice_frame(0, 0x11, LC1, f);
+	net(MMDVM_DMR_DATA1, 0x20, f);
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, f);
+	net(MMDVM_DMR_DATA1, 0x42, f);
+	run_ms(65);
+	CHECK(ssim.keyed && ssim.qn[0] == 2);
+
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	run_ms(200);
+	CHECK(!ssim.keyed);
+	CHECK(air_find(0, 1, DMR_BURST_VOICE_LC_HEADER, -1) >= 0);
+	CHECK(air_find(0, 1, DMR_BURST_VOICE, 0) >= 0);
+	CHECK(air_find(0, 1, DMR_BURST_TERMINATOR_LC, -1) >= 0);
+}
+
 // An SFR mode that says it's active (hotspotSfr.c is not linked here)
 static bool fsfr_on;
 static bool fsfr_active(void) { return fsfr_on; }
@@ -1688,6 +1711,15 @@ static uint8_t sched_cach_cmd(uint32_t counter, uint8_t slot, uint8_t control, c
 	return (r != 0) ? (uint8_t)(0xE0 + r) : split_reply(SPLIT_SUB_TX_SCHED)[9];
 }
 
+// Fills the stack below the caller with a pattern, so a variable read before it is set holds a pointer that faults
+// instead of whatever the last call left there (a bug that crashed on one compiler's stack and not another's)
+static void __attribute__((noinline)) poison_stack(void)
+{
+	volatile uint8_t junk[16384];
+
+	memset((void *)junk, 0xA5, sizeof(junk));
+}
+
 static void test_sched_cach(void)
 {
 	hotspot_split_view_t v;
@@ -1709,6 +1741,7 @@ static void test_sched_cach(void)
 	uint32_t c2 = dmrCachBuild(0, 1, DMR_LCSS_LAST, 0x05A5Au);	// before TS2: AT idle
 	unsigned air0 = ssim.air_n;
 	CHECK(sched_cach_cmd(g, 1, 0x43, d, c1) == SPLIT_SCHED_QUEUED);
+	poison_stack();		// net_burst's LC out-parameter was left unset on the idle path: tx_sched copied from it
 	CHECK(sched_cach_cmd(g + 1u, 2, 0x49, idle, c2) == SPLIT_SCHED_QUEUED);	// an idle that carries a CACH
 	CHECK(sched_cach_cmd(g + 2u, 1, 0x43, d, c2) == 0xE0 + SPLIT_RESULT_INVALID);	// TC names TS2
 	CHECK(sched_cmd(g + 2u, 1, 0x43, d) == SPLIT_SCHED_QUEUED);			// no CACH: the half's own
@@ -1954,6 +1987,7 @@ int main(void)
 	test_raw_slot();
 	test_epoch();
 	test_normal();
+	test_graceful_stop_queued_tail();
 	test_tx_half();
 	test_tx_guard();
 	test_align();

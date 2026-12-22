@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DB25-D diagnostics page lines: what the bring-up needs to see: the RF chips' IDs,
+// DB25-D diagnostics page lines: what the bring-up needs to see (docs/spec/hardware-db25d.md 10): the RF chips' IDs,
 // the raw key scan (to place the keys), the ADC channels (the supply voltage), the host UART's overruns, the
 // calibration page found and the PA values it gives, the NAND's ID, the storage on it and the settings it holds
 #include <stddef.h>
@@ -12,9 +12,9 @@
 
 #if CONFIG_DIAG
 
-// Lines 0-11 are always there; the storage lines (12-15) follow when it is built in, then the GPS line, then the DMR
+// Lines 0-11 are always there; the storage lines (12-16) follow when it is built in, then the GPS line, then the DMR
 // lines. The page lists lines until the first missing one, so each group starts right after the one before
-#define DIAG_STORAGE_LINES	(CONFIG_NAND_STORAGE ? 4 : 0)
+#define DIAG_STORAGE_LINES	(CONFIG_NAND_STORAGE ? 5 : 0)
 #define DIAG_GPS_LINE		(12 + DIAG_STORAGE_LINES)
 #define DIAG_DMR_FIRST		(DIAG_GPS_LINE + 1)
 
@@ -75,7 +75,7 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, " lo ");
 		put_x(&o, d.lo_id, 4);
 		put(&o, " ");
-		put(&o, d.variant);	// the batch code the pair gives
+		put(&o, d.variant);	// the batch code the pair gives (hardware-db25d.md 4.8)
 		break;
 	case 1:
 		// 0x67's 9 bits, 0x65's 7 and the sub-audio status 0x0C (b10 CTCSS, b14 DCS, b15 inverted DCS)
@@ -131,8 +131,8 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 8:
 		// The NAND's ID (98 then the device) and how many page reads needed ECC corrections
 		put(&o, "nand ");
-		if (db25d_nand_ready()) {
-			put_x(&o, db25d_nand_id(), 4);
+		if (nand_store_ready()) {
+			put_x(&o, nand_store_id(), 4);
 			put(&o, " ecc ");
 			put_u(&o, db25d_nand_corrected());
 		} else {
@@ -143,17 +143,21 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 		// The mic connector's lines: level and changes seen by the key scan (PTA9 is also the PC link's RXD)
 		uint16_t a9, c11;
 		uint8_t lv = db25d_mic_lines(&a9, &c11);
-		put(&o, "mic a9 ");
+		// The arm bits first: the counters grow, and a line past 32 characters is cut off on the screen
+		uint8_t armed = db25d_input_ptt_armed();	// a low counts as PTT: a9/c11 (hardware-db25d.md 3.3)
+		put(&o, "mic ");
+		put_u(&o, armed & 1u);
+		put_u(&o, (armed >> 1) & 1u);
+		put(&o, " a ");
 		put_u(&o, lv & 1u);
 		put(&o, "/");
 		put_u(&o, a9);
-		put(&o, " c11 ");
+		put(&o, " c ");
 		put_u(&o, (lv >> 1) & 1u);
 		put(&o, "/");
 		put_u(&o, c11);
 		put(&o, " ign ");
 		put_u(&o, db25d_input_ptt_ignored());
-		put(&o, db25d_input_mic_armed() ? " mic" : " nomic");
 		break;
 	}
 	case 10: {
@@ -183,17 +187,17 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 12:
 	case 13:
 	case 14: {
-		// The storage layer over RadioFoundry's NAND range: blocks in use, free and bad; then records
+		// The storage layer over RadioFoundry's NAND range (hardware-db25d.md 6.6): blocks in use, free and bad; then records
 		// written, block erases, blocks emptied by garbage collection and pages that read back wrong since boot;
 		// then torn pages the mount set aside, blocks retired since boot and the next sequence number
 		nand_sectors_stats_t st;
-		db25d_flash_stats(&st);
+		nand_store_stats(&st);
 		put(&o, "nst ");
-		if (db25d_flash.size == 0) {
+		if (nand_store_flash.size == 0) {
 			if (st.status == NAND_SECTORS_FOREIGN && i == 12) {
 				// Data RadioFoundry didn't write in its range: nothing touched, no storage. The physical block and how many
 				put(&o, "foreign ");
-				put_u(&o, DB25D_NAND_RFOUNDRY_FIRST + st.foreign_block);
+				put_u(&o, db25d_nand_first_block() + DB25D_NAND_IDDB_BLOCKS + st.foreign_block);
 				put(&o, " n");
 				put_u(&o, st.foreign);
 			} else if (i == 12) {
@@ -246,6 +250,31 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, st.failures);
 		break;
 	}
+	case 16: {
+		// The ID database's NAND range (nand-blocks.md): logical blocks holding data, spare blocks, bad blocks, and
+		// pages lost (unreadable when copied); "off" and the mount status when it didn't mount, and the first foreign
+		// block when foreign data stopped it
+		nand_blocks_stats_t st;
+		nand_store_ext_stats(&st);
+		put(&o, "iddb ");
+		if (st.status == NAND_BLOCKS_MOUNTED) {
+			put_u(&o, st.blocks_used);
+			put(&o, " free ");
+			put_u(&o, st.blocks_free);
+			put(&o, " bad ");
+			put_u(&o, st.blocks_bad);
+			put(&o, " lost ");
+			put_u(&o, st.lost);
+		} else {
+			put(&o, "off ");
+			put_u(&o, st.status);
+			if (st.status == NAND_BLOCKS_FOREIGN) {
+				put(&o, " ");
+				put_u(&o, db25d_nand_first_block() + st.foreign_block);
+			}
+		}
+		break;
+	}
 #endif
 	default:
 		if (i == DIAG_GPS_LINE) {
@@ -288,7 +317,7 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 		}
 #if DB25D_DMR_TX
 		if (i == DIAG_DMR_FIRST + HRC_DMR_DIAG_LINES + 1) {
-			// DMR TX bursts: TX-on and TX-off sequences run, RF RX interrupts seen, what woke the last TX-off
+			// DMR TX bursts (4.5): TX-on and TX-off sequences run, RF RX interrupts seen, what woke the last TX-off
 			// (R: RF RX interrupt, T: slot tick, A: abort), and how many ramp downs started late, the last by how much
 			hrc_rfburst_stats_t t;
 			hrc_rfburst_stats(&t);

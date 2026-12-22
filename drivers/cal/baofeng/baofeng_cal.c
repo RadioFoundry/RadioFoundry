@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Baofeng HR_C7000 factory calibration: TX I/Q center, modulation balance and PA drive.
-// Every Baofeng HR_C7000 radio keeps it in the same page with the same field offsets.
+// Baofeng HR_C7000 factory calibration: TX I/Q center, modulation balance and PA drive (docs/spec/hardware-dm32.md 11).
+// Every Baofeng HR_C7000 radio keeps it in the same page with the same field offsets (hardware-dm1801pro.md 6.4).
 // bf_cal_tx_byte reads a row the stock firmware's way, at the page's own TX points, not at even steps.
 //
 // The factory data is the 4 KB page of the stock codeplug area (0x1000..0xC8000) whose last byte is 2. Three pieces
@@ -16,7 +16,7 @@
 #define CAL_PAGE_SIZE		0x1000u
 #define CAL_PAGE_MARKER		2u		// logical block ID in the last byte of the page
 
-// Offsets in the working image
+// Offsets in the working image (11.2)
 #define OFF_HEADER		0x000u
 #define OFF_TX_CENTER		0x016u
 #define OFF_UHF_MOD		0x017u
@@ -33,7 +33,7 @@
 #define OFF_K_VHF		0x16Du
 #define OFF_K_UHF		0x171u
 
-#define FALLBACK_DAC		1408u
+#define FALLBACK_DAC		BF_CAL_FALLBACK_DAC
 #define MODCAL_NONE		0x4D4Du
 
 static const uint8_t header[8] = { 0x00, 0x40, 0x00, 0x47, 0xFF, 0xFF, 0xFF, 0xFF };
@@ -212,16 +212,16 @@ uint16_t bf_cal_modcal(uint32_t hz)
 	return (uint16_t)(b << 8 | b);
 }
 
-// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3), clamped 0..4096
-static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step)
+// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3, or v4 held), clamped 0..4096
+static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step, bool hold)
 {
 	int32_t lo = (int32_t)t[idx] << 4;
-	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : 2 * lo - ((int32_t)t[idx - 1] << 4);
+	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : hold ? lo : 2 * lo - ((int32_t)t[idx - 1] << 4);
 	int32_t v = lo + (hi - lo) * (int32_t)rem / (int32_t)step;
 	return (uint16_t)(v < 0 ? 0 : v > 4096 ? 4096 : v);
 }
 
-bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
+static bool power_points(uint32_t hz, bf_cal_power_points_t *p, bool hold)
 {
 	if (!valid) {
 		return false;
@@ -247,12 +247,24 @@ bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
 				rem = step;
 			}
 		}
-		p->low = interp(t, idx, rem, step);
-		p->mid = interp(t + 5, idx, rem, step);
-		p->high = interp(t + 10, idx, rem, step);
+		p->low = interp(t, idx, rem, step, hold);
+		p->mid = interp(t + 5, idx, rem, step, hold);
+		p->high = interp(t + 10, idx, rem, step, hold);
 	}
 	p->very_low = (uint16_t)(p->low * 9u / 10u);
 	return true;
+}
+
+bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
+{
+	return power_points(hz, p, false);
+}
+
+// 11.4: past the last point the PA gives less per count, so a row extrapolated down there (2 v4 - v3 on a row that
+// fell from v3 to v4) left the low levels dark; held at v4 they stay lit
+bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p)
+{
+	return power_points(hz, p, true);
 }
 
 // 11.3 fractions f1..f5 in thousandths (f0 = 0.90 is very_low), per band
@@ -282,6 +294,34 @@ uint16_t bf_cal_power_level(uint32_t hz, uint8_t level)
 	default: v = h; break;
 	}
 	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
+}
+
+// 11.4: a fixed place between the rows, so a radio whose PA needs more drive per watt gets more at every level
+uint16_t bf_cal_drive_pos(const bf_cal_power_points_t *p, uint16_t pos)
+{
+	int32_t a, b, part;
+	if (pos <= BF_CAL_POS_LOW) {
+		a = 0;
+		b = p->low;
+		part = pos;
+	} else if (pos <= BF_CAL_POS_MID) {
+		a = p->low;
+		b = p->mid;
+		part = pos - BF_CAL_POS_LOW;
+	} else {
+		a = p->mid;
+		b = p->high;
+		part = pos < BF_CAL_POS_HIGH ? pos - BF_CAL_POS_MID : 1000;
+	}
+	int32_t d = b - a;
+	int32_t v = a + (d * part + (d < 0 ? -500 : 500)) / 1000;
+	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
+}
+
+uint16_t bf_cal_power_pos(uint32_t hz, uint16_t pos)
+{
+	bf_cal_power_points_t p;
+	return bf_cal_power_held(hz, &p) ? bf_cal_drive_pos(&p, pos) : FALLBACK_DAC;
 }
 
 // Band limit in 10 Hz units from a BCD halfword in 100 kHz units (four zero digits below it give the 10 Hz value).

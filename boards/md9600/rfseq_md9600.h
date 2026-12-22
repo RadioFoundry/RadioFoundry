@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // MD-9600 RF sequencing: the order of supply, VCO, synthesizer, IF and PA steps for receive, transmit and the way back,
-// per board revision. Pure: the lines, both three-wire buses, the DAC, the
+// per board revision (docs/spec/hardware-md9600.md 5.5, 19.8). Pure: the lines, both three-wire buses, the DAC, the
 // ADC, the calibration and the delays come in through md9600_rf_ops_t, so the host test (tests/host/md9600RfSeqTest.c)
 // logs every step. radio_md9600.c wires it to the pins.
 //
@@ -58,8 +58,8 @@ typedef struct {
 	bool (*apc)(void *ctx, uint32_t hz, uint8_t power, uint16_t *dac);
 	// Optional: the APC drive where the band's PA output reaches zero. The power loop loses control under it (the PA
 	// jumps to about 10 W, drive 0 included), so the reference waits there while the transmitter supply and the loop
-	// come on and off, and every ramp starts and ends there. NULL: 0
-	uint16_t (*apc_floor)(void *ctx, uint8_t band);
+	// come on and off, and every ramp starts and ends there. For a transmission at hz with drive apc; NULL: 0
+	uint16_t (*apc_floor)(void *ctx, uint32_t hz, uint16_t apc);
 	// A 12-bit noise reading of the band's receiver (the probe)
 	uint16_t (*noise)(void *ctx, uint8_t band);
 	// Optional, for the AK2365A read test (md9600_rf_if_detect); NULL: no verdict. PE15 (the AK2365A reset on V1-V4,
@@ -108,7 +108,7 @@ typedef enum { MD9600_RF_OFF, MD9600_RF_RX, MD9600_RF_TX } md9600_rf_state_t;
 // -13 dB (measured off air). That leak counts as on air: the supply on at the interrupt made every burst 31.7-31.9 ms
 // long (bench, 2026-11-06; the bench allows 27-31.5 ms). The key-up starts MD9600_BURST_KEY_DELAY_US after the
 // interrupt, from a timer (md9600_rf_pa_step), and reaches full power about 0.2 ms after the slot boundary, inside the
-// guard ahead of the payload
+// guard ahead of the payload (hardware-md9600.md 19.8)
 #define MD9600_BURST_KEY_DELAY_US	700u
 #define MD9600_BURST_T5_US		500u
 #define MD9600_BURST_RAMP_STEPS		4u
@@ -161,7 +161,7 @@ void md9600_rf_set_dmr(md9600_rf_t *rf, bool dmr);
 // Receivers and synthesizers powered down (no receive until the next rx)
 void md9600_rf_sleep(md9600_rf_t *rf);
 
-// Transmit on hz at a board power level (0 = 5 W .. 3 = 40 W, labels unverified). Refused unless built, confirmed and
+// Transmit on hz at a board power level (md9600_cal_apc: 1 W .. the top row). Refused unless built, confirmed and
 // calibrated; on any refusal or failure the PA stays off and the receiver returns
 md9600_rf_err_t md9600_rf_tx(md9600_rf_t *rf, uint32_t hz, bool wide, uint8_t power);
 // The transmit side tuned with the PA off (DMR, ahead of the first burst): the same checks as md9600_rf_tx, the
@@ -173,9 +173,10 @@ uint32_t md9600_rf_tx_settle_us(const md9600_rf_t *rf);
 // synthesizer back on the receive LO and the receivers on, without the waits; the IF chip keeps its set-up. The next
 // burst retunes with md9600_rf_tx_tune(settle false) and waits for the lock before its PA
 md9600_rf_err_t md9600_rf_burst_rx(md9600_rf_t *rf);
-// Receiving again after md9600_rf_burst_rx at the end of a DMR transmission, on the same channel: the front-end tune once more (on
-// VHF it shares the DAC with the PA drive, which the end of the transmission set to 0), without synthesizer words or
-// waits, so a reply arriving now isn't cut. E_STATE when not receiving on a valid channel with the PA off
+// Receiving again after md9600_rf_burst_rx at the end of a DMR transmission, on the same channel: the front-end tune
+// once more (on VHF it shares the DAC with the PA drive, which the end of the transmission set to 0; on UHF transmit set
+// it to 0), without synthesizer words or waits, so a reply arriving now isn't cut. E_STATE when not receiving on a
+// valid channel with the PA off
 md9600_rf_err_t md9600_rf_rx_resume(md9600_rf_t *rf);
 // One DMR burst's PA: on, the band's transmitter supply, MD9600_BURST_T5_US, the loop closed and a short APC ramp
 // (MD9600_BURST_RAMP_*); off, the ramp down, the loop open and the supply off. Busy waits only: callable from the
@@ -191,6 +192,9 @@ md9600_rf_err_t md9600_rf_pa_step(md9600_rf_t *rf, uint32_t step, uint32_t *next
 md9600_rf_err_t md9600_rf_pa_supply(md9600_rf_t *rf);
 md9600_rf_err_t md9600_rf_pa_loop(md9600_rf_t *rf);
 md9600_rf_err_t md9600_rf_pa_ref(md9600_rf_t *rf, uint16_t dac);
+// The PA drive sweep (radio/pa_sweep.h): the APC reference at once, the loop closed; 0 opens the loop (the reference
+// alone at 0 would put out about 10 W). Under the floor too, so a sweep finds where the loop loses control
+md9600_rf_err_t md9600_rf_pa_drive(md9600_rf_t *rf, uint16_t dac);
 // While transmitting: the PA alone on or off (the transmitter supply and the loop, the synthesizer stays), for DMR
 // bursts
 md9600_rf_err_t md9600_rf_pa(md9600_rf_t *rf, bool on);
@@ -224,7 +228,7 @@ const char *md9600_rf_err_name(uint8_t err);
 
 // --- Receiver readings ---
 
-// RSSI from the band's 12-bit average (a fit, unverified)
+// RSSI from the band's 12-bit average (hardware-md9600.md 5.7, a fit, unverified)
 int16_t md9600_rf_rssi_dbm(md9600_rev_t rev, uint8_t band, uint16_t raw12);
 // The noise reading on the core's squelch scale (1 dB steps, larger = more noise; core/radio/radio_sm.h). With the
 // calibration's squelch thresholds (raw readings where level 1 and level 9 open), raw maps linearly so level 1 opens
@@ -234,13 +238,13 @@ int16_t md9600_rf_rssi_dbm(md9600_rev_t rev, uint8_t band, uint16_t raw12);
 uint8_t md9600_rf_noise(uint16_t raw12, uint16_t l1_open, uint16_t l9_open);
 
 // The calibration's squelch thresholds are for the 12.5 kHz filter. Under the same signal the noise line reads about
-// twice as high through the 25 kHz one, so a 25 kHz FM channel scales them,
+// twice as high through the 25 kHz one (hardware-md9600.md 5.7), so a 25 kHz FM channel scales them,
 // no further than an empty UHF channel allows
 #define MD9600_SQL_WIDE_NUM	3
 #define MD9600_SQL_WIDE_DEN	2
 uint16_t md9600_rf_sql_wide(uint16_t open12);
 
-// The squelch's noise window. The noise line follows the modulation: under a strong carrier it
+// The squelch's noise window (hardware-md9600.md 5.7). The noise line follows the modulation: under a strong carrier it
 // reads about 100 counts in a pause and peaks over 1000 in speech for tens of ms, while an empty channel holds
 // 1700-1900. The squelch gets the lowest reading over the last MD9600_NOISE_BUCKETS buckets of MD9600_NOISE_BUCKET_MS,
 // so speech peaks don't close it. RSSI holds steady through the modulation and falls about 11 dB within one poll when

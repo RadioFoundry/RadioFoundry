@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // MD-9600 diagnostics page lines: the board revision in use and where it came from, then raw readings for the first
-// power-up: calibration and option blocks, band edges, the synthesizer's last LO,
+// power-up (docs/spec/hardware-md9600.md 19): calibration and option blocks, band edges, the synthesizer's last LO,
 // ADC channels, keys, flash. The debug link's board view (view_md9600.c) carries the same and more
 #include <stddef.h>
 #include "md9600.h"
@@ -80,7 +80,7 @@ bool md9600_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, md9600_opt_backlight_switched() ? " bl on/off" : "");
 		break;
 	case 5:
-	case 6: {	// the band edges from the option block
+	case 6: {	// the band edges from the option block (hardware-md9600.md 11.1)
 		md9600_band_edges_t e;
 		put(&o, i == 5 ? "VHF " : "UHF ");
 		if (!md9600_opt_band_edges(&e)) {
@@ -100,7 +100,7 @@ bool md9600_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, " x");
 		put_u(&o, rd.refused);
 		break;
-	case 8:		// receiver readings for the RSSI / squelch curves
+	case 8:		// receiver readings for the RSSI / squelch curves (hardware-md9600.md 5.7)
 	case 9:
 		put(&o, i == 8 ? "U rssi " : "V rssi ");
 		put_u(&o, md9600_adc_raw(i == 8 ? MD9600_ADC_RSSI_U : MD9600_ADC_RSSI_V));
@@ -113,7 +113,7 @@ bool md9600_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "mV r");
 		put_u(&o, md9600_adc_raw(MD9600_ADC_SUPPLY));
 		break;
-	case 11:	// the hand-mic keypad ladder and the mic level
+	case 11:	// the hand-mic keypad ladder and the mic level (hardware-md9600.md 9.3)
 		put(&o, "mic r");
 		put_u(&o, md9600_adc_raw(MD9600_ADC_MICKEY_ROW));
 		put(&o, " c");
@@ -164,8 +164,8 @@ bool md9600_diag_line(uint8_t i, char *buf, uint8_t len)
 	default:
 #if CONFIG_DMR
 		// Then the DMR modem counters (bring-up: slot ticks, interrupts, bursts by type, the last CC and sync)
-		if (i >= MD9600_DIAG_BOARD_LINES && i - MD9600_DIAG_BOARD_LINES < STM32_HRC_DMR_DIAG_LINES) {
-			return stm32_hrc_dmr_stats_line((uint8_t)(i - MD9600_DIAG_BOARD_LINES), buf, len);
+		if (i >= MD9600_DIAG_BOARD_LINES && i - MD9600_DIAG_BOARD_LINES < HRC_GLUE_DMR_DIAG_LINES) {
+			return hrc_glue_dmr_stats_line((uint8_t)(i - MD9600_DIAG_BOARD_LINES), buf, len);
 		}
 #endif
 		return false;
@@ -177,7 +177,7 @@ bool md9600_diag_line(uint8_t i, char *buf, uint8_t len)
 void md9600_diag_reset(void)
 {
 #if CONFIG_DMR
-	stm32_hrc_dmr_stats_reset();
+	hrc_glue_dmr_stats_reset();
 #endif
 }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// MD-9600 factory calibration and hardware option block (cal_md9600.h). Both blocks
+// MD-9600 factory calibration and hardware option block (cal_md9600.h, docs/spec/hardware-md9600.md 11). Both blocks
 // are kept whole as read (drivers/cal/calblock), so the bytes nobody has decoded yet are there for the diagnostics and
 // for a later layout; only the rows the spec lists are read, each only when it isn't blank. Transmit stays refused
 // (radio_md9600.c) until the PA rows are checked on a radio, whatever they hold.
@@ -10,16 +10,18 @@
 #include "cal/calblock/calblock.h"
 
 #define SECURITY_REG(n)		((uint32_t)(n) << 12)
-#define UHF_FIRST_HZ		400000000u
-#define UHF_STEP_HZ		10000000u
 #define UHF_POINTS		9u
-#define VHF_FIRST_HZ		136000000u
-#define VHF_STEP_HZ		9500000u
 #define VHF_POINTS		5u
 #define SAFE_RX_DAC		2048u
-#define CURVE			(CAL_CURVE_ROUND | CAL_CURVE_EXTEND)
+#define CURVE			CAL_CURVE_ROUND		// held at the end points past the grid, never extended
 
-// Fixed offsets
+// A band's first and last calibration frequency (11.2): BCD MHz x 10, the top half of a frequency field
+#define OFF_GRID_UHF_FIRST	0x1B2u
+#define OFF_GRID_UHF_LAST	0x1F2u
+#define OFF_GRID_VHF_FIRST	0x102u
+#define OFF_GRID_VHF_LAST	0x122u
+
+// Fixed offsets (11.2)
 #define OFF_RSSI_M120		0x04u
 #define OFF_RSSI_M70		0x05u
 #define OFF_REF_UHF		0x09u
@@ -28,7 +30,7 @@
 #define OPT_FLAGS		0x1Du
 #define OPT_BACKLIGHT_SWITCHED	0x10u
 
-// First byte of each row, UHF and VHF
+// First byte of each row, UHF and VHF (11.2)
 static const uint16_t row_offset[MD9600_CAL_ROW_COUNT][2] = {
 	[MD9600_CAL_RX_TUNE] = { 0x030, 0x039 },
 	[MD9600_CAL_POWER_LOW] = { 0x020, 0x029 },
@@ -50,6 +52,25 @@ static uint8_t opt_bytes[MD9600_OPT_SIZE];
 static calblock_t cal = { .data = cal_bytes, .size = MD9600_CAL_SIZE };
 static calblock_t opt = { .data = opt_bytes, .size = MD9600_OPT_SIZE };
 
+// A band's calibration grid (md9600_cal_grid), Hz: decoded once per record, since every row read takes it
+static uint32_t grid[2][2] = { { 400000000u, 480000000u }, { 136000000u, 174000000u } };	// [vhf][first, last]
+
+static void grid_decode(void)
+{
+	for (uint8_t vhf = 0; vhf < 2u; vhf++) {
+		uint32_t a, b;
+		uint32_t lo = vhf ? 1300u : 3800u, hi = vhf ? 1800u : 5200u;	// a band's widest plausible range, MHz x 10
+		if (!calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_FIRST : OFF_GRID_UHF_FIRST), 4, &a) ||
+		    !calblock_bcd(calblock_u16le(&cal, vhf ? OFF_GRID_VHF_LAST : OFF_GRID_UHF_LAST), 4, &b) ||
+		    a < lo || b > hi || b <= a) {
+			a = vhf ? 1360u : 4000u;	// the record holds no usable grid: the band's standard one
+			b = vhf ? 1740u : 4800u;
+		}
+		grid[vhf][0] = a * 100000u;
+		grid[vhf][1] = b * 100000u;
+	}
+}
+
 static bool read_security(uint32_t addr, void *buf, uint32_t len)
 {
 	return md9600_flash_read_security((uint8_t)(addr >> 12), addr & 0xFFFu, buf, len);
@@ -64,6 +85,7 @@ void md9600_cal_load(void)
 	static const calblock_part_t opt_parts[] = { { SECURITY_REG(3), MD9600_OPT_SIZE } };
 	calblock_load(&cal, read_security, cal_parts, 2);
 	calblock_load(&opt, read_security, opt_parts, 1);
+	grid_decode();
 }
 
 void md9600_cal_set(const uint8_t *c, const uint8_t *o)
@@ -77,6 +99,7 @@ void md9600_cal_set(const uint8_t *c, const uint8_t *o)
 		memcpy(opt_bytes, o, sizeof opt_bytes);
 		calblock_check(&opt);
 	}
+	grid_decode();
 }
 
 const char *md9600_cal_source(void)
@@ -94,20 +117,56 @@ bool md9600_cal_valid(void)
 	return calblock_ok(&cal);
 }
 
-bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value)
+void md9600_cal_grid(bool vhf, uint32_t *first_hz, uint32_t *last_hz)
 {
+	*first_hz = grid[vhf][0];
+	*last_hz = grid[vhf][1];
+}
+
+uint8_t md9600_cal_points(uint8_t band)
+{
+	return band == MD9600_VHF ? VHF_POINTS : UHF_POINTS;
+}
+
+uint32_t md9600_cal_point_hz(uint8_t band, uint8_t i)
+{
+	uint32_t first, last;
+	uint8_t n = md9600_cal_points(band);
+	if (i >= n) {
+		return 0;
+	}
+	md9600_cal_grid(band == MD9600_VHF, &first, &last);
+	return first + (uint32_t)(((uint64_t)(last - first) * i) / (n - 1u));
+}
+
+// The row's value at hz; with near, only from measured points (calblock_row_near)
+static bool row_read(md9600_cal_row_t row, uint32_t hz, int32_t *value, bool near)
+{
+	uint32_t first, last;
+	bool vhf = hz < MD9600_BAND_SPLIT_HZ;
 	if ((unsigned)row >= MD9600_CAL_ROW_COUNT) {
 		return false;
 	}
-	bool vhf = hz < MD9600_BAND_SPLIT_HZ;
+	md9600_cal_grid(vhf, &first, &last);
+	uint8_t n = vhf ? VHF_POINTS : UHF_POINTS;
 	calblock_row_t r = {
 		.offset = row_offset[row][vhf ? 1 : 0],
-		.points = vhf ? VHF_POINTS : UHF_POINTS,
+		.points = n,
 		.flags = CURVE,
-		.first_hz = vhf ? VHF_FIRST_HZ : UHF_FIRST_HZ,
-		.step_hz = vhf ? VHF_STEP_HZ : UHF_STEP_HZ,
+		.first_hz = first,
+		.step_hz = (last - first) / (n - 1u),
 	};
-	return calblock_row_at(&cal, &r, hz, value);
+	return near ? calblock_row_near(&cal, &r, hz, value) : calblock_row_at(&cal, &r, hz, value);
+}
+
+bool md9600_cal_row(md9600_cal_row_t row, uint32_t hz, int32_t *value)
+{
+	return row_read(row, hz, value, false);
+}
+
+bool md9600_cal_row_near(md9600_cal_row_t row, uint32_t hz, int32_t *value)
+{
+	return row_read(row, hz, value, true);
 }
 
 uint16_t md9600_cal_rx_tune(uint32_t hz)

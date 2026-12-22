@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // DB25-D PRO factory calibration (boards/db25d/calibration_db25d.c) on synthetic "TUNE" pages: the choice between the
 // two copies, band halves, interpolation and its edges, the PA and delay limits, squelch segments
+// (docs/spec/hardware-db25d.md 6)
 #include <stdio.h>
 #include <string.h>
 #include "db25d.h"
@@ -245,7 +246,7 @@ static void test_apc(void)
 	CHECK(db25d_apc_level(4095, 1) < 4 && db25d_apc_level(4095, 179) > 4095 - 4);
 }
 
-// DMR burst timing: the shortest lead that has the TX on sequence (the tune, or the page's TX-on delay if later,
+// DMR burst timing (4.5): the shortest lead that has the TX on sequence (the tune, or the page's TX-on delay if later,
 // and the supply's wait) done by the PA's point, pa_us before the first symbol, 0.85 ms after the lead; the ramp down at the last symbol, 27.5 ms later, whatever woke the TX-off. A
 // trigger after that point ramps at once and counts as late
 static void test_dmr_timing(void)
@@ -274,6 +275,15 @@ static void test_dmr_timing(void)
 	CHECK(hrc_rfburst_late_us(20000, 16) == 0);
 }
 
+// The reported RSSI is at the antenna, the front end's gain for the band taken out, with or without a page
+static void test_rssi(void)
+{
+	CHECK(db25d_rssi_antenna_dbm(438500000, -76) == -100);
+	CHECK(db25d_rssi_antenna_dbm(145050000, -71) == -100);
+	CHECK(db25d_rssi_antenna_dbm(279999999, -71) == -100);	// VHF below the band split
+	CHECK(db25d_rssi_antenna_dbm(280000000, -76) == -100);
+}
+
 int main(void)
 {
 	test_choice();
@@ -284,6 +294,7 @@ int main(void)
 	test_tx_plan();
 	test_apc();
 	test_dmr_timing();
+	test_rssi();
 	if (failures) {
 		printf("db25dCalTest: %d failures\n", failures);
 		return 1;

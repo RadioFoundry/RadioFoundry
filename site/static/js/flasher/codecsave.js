@@ -9,7 +9,7 @@
 // placed it (stockfw.forms, "former"), a placed window by its SHA-256 or by taking it back to the stock windows'
 // (stockfw.checkForm). It is checked again when loaded. A copy in a stock or former layout is moved to the current one
 // before it is written (codecSegments). The copy is never deleted: it is what lets an install that stopped halfway, at
-// any step, be run again. The same rules as rfoundry/codecsave.py.
+// any step, be run again (docs/spec/codec-placement.md, "Moving to a new layout"). The same rules as rfoundry/codecsave.py.
 
 import { u32le } from "./bytes.js";
 import { checkForm, forms, fromForm, placedWindows } from "./stockfw.js";
@@ -37,13 +37,25 @@ async function described(link, fb) {
 	return [u32le(b, 8), [u32le(b, 12), ...Array.from({ length: n }, (_, i) => u32le(b, 28 + 12 * i))]];
 }
 
+// Whether a layout ([prof, form, wins]) is the one the descriptor names
+const namedBy = (desc) => ([, form, wins]) => !!desc && !!form && form.placement.tag === desc[0] && wins.map(([a]) => a).join() === desc[1].join();
+const candidates = (board, fb) => profilesFor(board, fb).flatMap((prof) => formsOf(prof).map(([form, wins]) => [prof, form, wins]));
+
+// The codec id (what VERSION codec= reports) of the layout the radio's descriptor names, or null: none there, or one no
+// layout of this board has. link: anything with readMem, the debug link or the STM32F4 loader (f4stub.js), which a radio
+// whose install stopped part way still runs while RadioFoundry can't answer
+export async function describedCodec(link, board, fb) {
+	const named = namedBy(await described(link, fb));
+	const hit = candidates(board, fb).find(named);
+	return hit ? hit[1].codec_profile : null;
+}
+
 // {profile, segments} through an open debug link, or null when the flash doesn't hold this codec or can't be read. Each
 // layout the board has is tried in turn, the ones the radio's descriptor names first (it isn't trusted: the windows
 // are checked as for any other)
 export async function readCodec(link, board, fb) {
-	const desc = await described(link, fb);
-	const named = ([, form, wins]) => !!desc && !!form && form.placement.tag === desc[0] && wins.map(([a]) => a).join() === desc[1].join();
-	const cands = profilesFor(board, fb).flatMap((prof) => formsOf(prof).map(([form, wins]) => [prof, form, wins]));
+	const named = namedBy(await described(link, fb));
+	const cands = candidates(board, fb);
 	cands.sort((x, y) => named(y) - named(x));
 	for (const [prof, form, wins] of cands) {
 		const parts = [];

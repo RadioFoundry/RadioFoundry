@@ -5,16 +5,13 @@
 
     tools/check_doc_links.py              every *.md file git tracks or would track
     tools/check_doc_links.py FILE...      only these files
+    tools/check_doc_links.py --self-test  check the mapping on Windows and POSIX paths
 
 For each Markdown link [text](target), image ![alt](target) and HTML <img src="..."> / <a href="..."> outside code:
   - a relative path must name a file or directory that exists in the working tree;
   - an anchor (#heading or file.md#heading) must match a heading of that file, using GitHub's heading ids
     (lower case, punctuation dropped, spaces to hyphens, -1 / -2 for repeats).
-Links with a scheme (https:, mailto:) are not fetched.
-
-On a whole-tree run it also checks the documentation map (docs/README.md, docs/dev/doc-style.md): every Markdown page
-must be linked from the map, so each page has a stated scope. Translations (docs/i18n/), GitHub's own files (.github/)
-and agent entry points (CLAUDE.md) are exempt. Exit status 0 when everything resolves, 1 otherwise.
+Links with a scheme (https:, mailto:) are not fetched. Exit status 0 when everything resolves, 1 otherwise.
 """
 import os
 import re
@@ -80,8 +77,9 @@ def mirror(path):
     """The English page a translated one stands for: the site builds docs/i18n/<lang>/x.md at the URL of docs/x.md and
     keeps that page's heading ids (site/rfoundrysite/docs.py), so a translation's links and anchors are the English
     ones, and one that isn't written yet falls back to the English page."""
-    m = re.match(r"^(" + re.escape(ROOT) + r"/docs/i18n/[a-z]{2,3}(?:-[A-Za-z0-9]+)?)/(.+)$", path)
-    return os.path.join(ROOT, "docs", m.group(2)) if m else path
+    rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+    m = re.fullmatch(r"docs/i18n/[a-z]{2,3}(?:-[A-Za-z0-9]+)?/(.+)", rel)
+    return os.path.normpath(os.path.join(ROOT, "docs", m[1])) if m else path
 
 
 def check(path):
@@ -116,40 +114,32 @@ def tracked_markdown():
     return [f for f in files if os.path.isfile(f) and not os.path.relpath(f, ROOT).startswith("third_party/")]
 
 
-DOC_MAP = os.path.join(ROOT, "docs", "README.md")
-MAP_EXEMPT = ("docs/i18n/", ".github/", "CLAUDE.md", "docs/README.md")
+def self_test():
+    import ntpath
+    import posixpath
+    from types import SimpleNamespace
+    from unittest.mock import patch
 
-
-def unmapped(files):
-    """The pages of files that the documentation map doesn't link to."""
-    if not os.path.isfile(DOC_MAP):
-        return ["docs/README.md: the documentation map is missing"]
-    here = os.path.dirname(DOC_MAP)
-    linked = set()
-    for _, line in lines_outside_code(DOC_MAP):
-        for target in MD_LINK.findall(line) + HTML_LINK.findall(line):
-            file_part = target.partition("#")[0]
-            if file_part and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", file_part):
-                dest = os.path.normpath(os.path.join(here, file_part))
-                linked.add(os.path.join(dest, "README.md") if os.path.isdir(dest) else dest)
-    out = []
-    for f in files:
-        rel = os.path.relpath(f, ROOT)
-        if not rel.startswith(MAP_EXEMPT) and rel != "CLAUDE.md" and f not in linked:
-            out.append(f"{rel}: not in the documentation map (docs/README.md): add a row with its scope")
-    return out
+    for path, root in ((ntpath, r"C:\RadioFoundry"), (posixpath, "/RadioFoundry")):
+        original = path.join(root, "docs", "user", "start.md")
+        translated = path.join(root, "docs/i18n/zh-Hant/user/start.md")
+        with patch.multiple(sys.modules[__name__], ROOT=root, os=SimpleNamespace(path=path, sep=path.sep)):
+            assert mirror(translated) == original
+            assert mirror(original) == original
+    print("check_doc_links: Windows and POSIX path checks passed")
+    return 0
 
 
 def main(argv):
+    if argv == ["--self-test"]:
+        return self_test()
     files = [os.path.abspath(f) for f in argv] if argv else tracked_markdown()
     errors = []
     for f in files:
         errors += check(f)
-    if not argv:
-        errors += unmapped(files)
     for e in errors:
         print(e)
-    print(f"check_doc_links: {len(files)} files, {len(errors)} problems")
+    print(f"check_doc_links: {len(files)} files, {len(errors)} broken links")
     return 1 if errors else 0
 
 

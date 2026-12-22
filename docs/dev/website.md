@@ -1,29 +1,30 @@
 <!-- SPDX-License-Identifier: MIT -->
-<!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
-# Web site
+# The Web Site
 
-The site is generated from the repository, like the PDF manual. It lists the radios, their screens and features,
-holds the documentation, and carries two tools that run in the browser with nothing sent to a server: the
-[web flasher](web-flasher.md) (back up, install, restore) and the [Codeplug Editor](codeplug-editor.md). Users install
-RadioFoundry and edit codeplugs on the site ([Installing](../user/02-installing.md)). This page is for people who
-change the site.
-
-To build and test the site, use the following commands:
+The site is generated from the repository, like the PDF manual. It lists the radios, their screens
+and features, holds the documentation, and carries two tools that run in the browser with nothing sent to a server:
+the web flasher (back up, install, restore; [web-flasher.md](web-flasher.md)) and the Codeplug Editor
+([codeplug-editor.md](codeplug-editor.md)). The site is the recommended way for users to install RadioFoundry and edit
+a codeplug ([Installing](../user/02-installing.md)); this page is for people who change it.
 
 ```
 python3 site/build.py                       # build/site/
-python3 site/build.py --serve               # build, then http://localhost:8000 (WebUSB needs localhost or https)
+python3 site/build.py --serve               # http://localhost:8000, rebuilt on changes (WebUSB needs localhost or https)
 python3 site/build.py --firmware build/dist # with release images for the flasher (tools/release.py --out)
 python3 site/build.py --strict              # any warning fails (CI)
 site/tests/run.sh                           # the flasher's and the editor's tests (Node 20+)
 ```
 
-The generator needs two Python packages, markdown-it-py and resvg_py (`pip install -r site/requirements.txt`, or prefix
-the command with `uv run --no-project --with-requirements site/requirements.txt`). The pages need no build step and no
-npm packages: plain HTML, CSS and ES modules. `tools/ci.sh` builds the site and runs the tests (Python step).
+Use `--serve` to test the Satellite TLE Update page locally. A plain static server cannot provide its `/api/amsat-tle` proxy.
 
-Cloudflare Pages builds and deploys the site on the following events (see [Hosting](#hosting)):
+The generator needs two Python packages, markdown-it-py and resvg_py (`pip install -r site/requirements.txt`, or prefix the
+command with `uv run --no-project --with-requirements site/requirements.txt`). The pages need no build step and no
+npm packages: plain HTML, CSS and ES modules. The one outside library, Tom Select (the editor's searchable lists), is
+copied into `site/static/vendor/tom-select/`, whose README gives its version and how to update it.
+`tools/ci.sh` builds the site and runs the tests (Python step).
+
+Cloudflare Pages builds and deploys it (see [Hosting](#hosting)):
 
 | Event | Does |
 |---|---|
@@ -34,6 +35,26 @@ Cloudflare Pages builds and deploys the site on the following events (see [Hosti
 
 The pull request's unit tests job also builds the site (`--strict`) and runs the flasher's tests (`tools/ci.sh`'s
 Python step).
+
+## Serving while editing
+
+`python3 site/build.py --serve` builds, serves the site and builds it again when a file in the repository (or in
+`--firmware`'s directory) changes. Reload the page to see the result.
+
+| | |
+|---|---|
+| Not watched | `.git`, `.claude`, `build`, `codecs`, `third_party`, `node_modules`, `__pycache__`, dot files and `~` backups |
+| During a build | The last build stays up. The new one replaces it when it is complete |
+| A failed build | The error is printed and the last good build stays up. A failed first build exits |
+| `--strict` | A warning fails the build |
+
+These builds keep their slow results in `build/site-cache` (safe to delete). Other builds, CI's included, use no
+cache.
+
+| Kept | Computed again when |
+|---|---|
+| `make` queries and the board registry | A file outside `site/` and `docs/` changes, a file under `docs/` appears or goes, the radio survey ([radios.md](../spec/radios.md)) changes, or a `CONFIG_`, `RFOUNDRY_` or `MAKE` environment variable differs |
+| Screenshot copies, link preview image | Their source images or the code that draws them change |
 
 ## Hosting
 
@@ -54,7 +75,7 @@ a new deployment in one step, so a deployment has no downtime.
 
 ## Sources
 
-Nothing on the site is copied by hand. Each page reads its source at build time, as follows:
+Nothing on the site is copied by hand. Each page reads its source at build time:
 
 | Shows | Comes from |
 |---|---|
@@ -71,6 +92,7 @@ Nothing on the site is copied by hand. Each page reads its source at build time,
 | Screenshots | `docs/ux/screens/<gallery>/` (`make -C tests/host ui-gallery`), six per radio page in two rows of three: the first of `featured` in `site/data/screens.json` the radio has. The Screenshots page (`/screenshots/`) shows every screen each radio's build has, a section per board, under the `groups` headings of `screens.json`, in its order. The home page's carousel lists its screens in `site/templates/home.html`, from every gallery, one height. Every page shows the scaled copies ([Screenshot copies](#screenshot-copies)) |
 | Flash layout, codec profiles, stock files, key hashes | The board registry (`tools/rfoundry/rfoundry/registry.json`, read through `boards.py`) and `stockfw.py`, exported to `data/flash-boards.json` |
 | Documentation | Every Markdown file under `docs/` |
+| Support FAQ (`/support/faq.html`) | `site/faq/<code>.md`: each `## ` line a question, the Markdown under it the answer; a language without its file shows `en.md`. The Support page itself is `site/templates/support.html`, its download `static/js/supportpage.js` ([support-info.md](../spec/support-info.md)) |
 | Firmware images | Release manifests and images (`--firmware`; the workflow downloads the newest release) |
 
 The build fails when a source doesn't parse, and warns (an error with `--strict`) when a feature has no row in the
@@ -81,7 +103,7 @@ links to a file the build didn't write.
 `data/*.json` is what the pages read and doubles as a public API for other tools: `radios.json`, `features.json`,
 `variants.json`, `flash-boards.json`, `screens.json`, `releases.json`, `site.json`.
 
-## The screenshots page
+## The Screenshots page
 
 `/screenshots/` has a section per board, from the registry in its order, and a link per board at the top. Each section
 shows every shot in the board's gallery whose `screens.json` entry needs only switches the board's full build has (the
@@ -92,11 +114,11 @@ size, a wider one as it is. A color page's shots in other highlight colors and t
 name a radio (each radio page links to its own). Without the script, CSS shows the section the address names
 (`:target`), else the first.
 
-Nothing on the page names a screen, a group, or a radio. To add one, change the following files:
+Nothing on the page names a screen, a group or a radio:
 
 | To add | Touch |
 |---|---|
-| A screen | `tests/host/uiSim.c` (`gallery[]`) and `make -C tests/host ui-gallery`; its entry in `site/data/screens.json` (group, needs); its caption `screen.<name>` in `site/i18n/en.json` |
+| A screen | `tests/host/uiSim.c` (`gallery[]`) and `make -C tests/host ui-gallery`; its entry in `site/data/screens.json` (group, needs, and `knobs: 2` for a screen only a radio with a volume knob per side shows, from `knobs` in its `board.toml` `[hardware]`); its caption `screen.<name>` in `site/i18n/en.json` |
 | A group | `groups` in `screens.json` and its heading `screens.group.<group>` in `en.json` |
 | A radio | `boards/<radio>/` as [Adding a radio](adding-a-radio.md) says; `board.toml` `hardware.gallery` must name a display class the gallery has (`tools/boards.py check`) |
 
@@ -129,6 +151,8 @@ a copy up a little, smoothly. `site/tests/shots_test.py` checks the scaling.
 | `site/rfoundrysite/docs.py` | `docs/` to HTML: GitHub heading ids, `.md` links to `.html`, links out of `docs/` to the repository |
 | `site/rfoundrysite/device.py` | Radio images: frame, overlay geometry, boot screen composite |
 | `site/rfoundrysite/shots.py` | The gallery screens' scaled copies ([Screenshot copies](#screenshot-copies)) |
+| `site/rfoundrysite/devserver.py` | `--serve`: serving, watching and rebuilding ([Serving while editing](#serving-while-editing)) |
+| `site/rfoundrysite/cache.py` | The slow results `--serve` builds keep |
 | `site/rfoundrysite/toolzip.py` | `downloads/rfoundry-tool.zip`: rfoundry from the site's commit for the flasher's manual install kit, with a launcher; `data/site.json` `tool` gives its path, size and SHA-256 ([web-flasher.md](web-flasher.md#the-manual-install-kit)). `site/tests/toolzip_test.py` runs it unpacked |
 | `site/rfoundrysite/social.py` | The link preview image (`static/img/social.png`, every page's `og:image`): each radio with a different screen, rasterized with resvg |
 | `site/rfoundrysite/tmpl.py`, `site/templates/` | Page markup (below) |
@@ -150,10 +174,11 @@ Markup lives in `site/templates/*.html` and `partials/`, with four kinds of plac
 root (static files, data) and `{{home}}` the path to the root of the page's language (links between pages). Loops
 stay in Python, which renders a partial per item.
 
-Every page's footer has two help cards: the community group (`COMMUNITY_URL` in `site/rfoundrysite/build.py`, also
-`community` in `data/site.json`) and the GitHub issues. The web tools' report line under an error (`reportLine()` in
-`static/js/report.js`) links the same two. Their icons are CSS masks (`.icon-*` in `site.css`), drawn in the text
-color.
+Every page's footer has three help cards: Discord (`DISCORD_URL` in `site/rfoundrysite/build.py`, `discord` in
+`data/site.json`), the Facebook community group (`COMMUNITY_URL`, `community` in `data/site.json`), and GitHub issues.
+The web tools' report line under an error (`reportLine()` in `static/js/report.js`) links the same three. Their icons
+are CSS masks (`.icon-*` in `site.css`): `.icon-discord` keeps official Discord Blurple `#5865F2` per
+`discord.com/branding`, while the other `.icon-*` marks draw in the text color.
 
 Every page's footer ends with a faint build stamp: the firmware release the flasher installs (linked to its GitHub
 release; left out before the first release), a Changelog link to the GitHub releases, the commit the site was built from
@@ -181,36 +206,34 @@ Never edit those pages by hand. `tools/ci.sh` fails when they are stale.
 | `link` | Optional path under `docs/` of the section that explains it. The preview's "More" link goes there, else to the glossary row. |
 | `preview` | `false` keeps a common word (Monitor, Zone) in the glossary but never marks it in the text. |
 
-The site build (`docs.py`) wraps a term in `<abbr class="gl" title="...">` at build time. The Markdown stays unmarked,
-so GitHub shows plain text. Rules:
+The site build (`docs.py`) wraps a term in `<abbr class="gl" title="...">` at build time. The Markdown stays unmarked, so GitHub
+shows plain text. Rules:
 
 - Whole words only. Not inside code, headings, link text, a table's first column, hyphenated words or paths.
 - The first use in each section (a section ends at the next `#` or `##` heading).
-- `<!-- glossary: off -->` in a page turns marking off for that page. `<!-- glossary: off TG, SFR -->` turns off those
-  terms.
+- `<!-- glossary: off -->` in a page turns marking off for that page. `<!-- glossary: off TG, SFR -->` turns off those terms.
 
-`site.js` turns each `<abbr>` into a popover on hover, keyboard focus and tap, with a "More" link (Enter follows it from
-the keyboard). Without JavaScript the `title` shows the definition. `site/tests/glossary_test.py` tests the rules.
+`site.js` turns each `<abbr>` into a popover on hover, keyboard focus and tap, with a "More" link (Enter follows it from the
+keyboard). Without JavaScript the `title` shows the definition. `site/tests/glossary_test.py` tests the rules.
 
-To add a term, add an entry to the file, run `python3 tools/glossary.py --write` and `python3 tools/glossary.py
---check`. `python3 tools/glossary.py --unexplained` lists all-capital words the docs use that have no entry (pin names
-and identifiers with digits or underscores are skipped). Add an entry for each one that matters to a reader, or its name
-to `excluded`.
+To add a term, add an entry to the file, run `python3 tools/glossary.py --write` and `python3 tools/glossary.py --check`.
+`python3 tools/glossary.py --unexplained` lists all-capital words the docs use that have no entry (pin names and
+identifiers with digits or underscores are skipped). Add an entry for each one that matters to a reader, or its name to `excluded`.
 
-## Languages
+## Translating
 
-This section covers how the generator serves languages. To add a language or translate a catalog, see
-[Translating](translating.md#translate-the-web-site), which also lists the text that stays English.
+How to add a language, radio and site: [translating.md](translating.md). `site/i18n/languages.json` lists the languages. The default (English) is at the site root, others under `/<code>/`.
+The header's language menu (`details.lang-switch`) links the page in every language. On a first visit, when the browser's first language the site has isn't the page's, a bar under the header offers it, in that language (`static/js/langhint.js`; the words come from each catalog's `nav.lang_*` keys). It never redirects. Picking a language or dismissing the bar is remembered (`localStorage` `rfoundry-lang`).
+Each language has a flat catalog `site/i18n/<code>.json`; a missing key falls back to English, key by key. The
+flasher, the Codeplug Editor and the Tools page get their strings from the same catalog, embedded in the page
+(`<script id="i18n">`, read by `static/js/i18n.js`). Text that comes from the repository (feature help, variant
+reasons) is English at its source; a catalog can override it with `feature.<SWITCH>.title`, `feature.<SWITCH>.help`,
+`variant.<id>.title`, `variant.<id>.summary` or `group.<slug>`.
 
-`site/i18n/languages.json` lists the languages. The default (English) is at the site root, and the others are under
-`/<code>/`. The header's language menu (`details.lang-switch`) links the page in every language. On a first visit, when
-the browser's first language the site has isn't the page's, a bar under the header offers it, in that language
-(`static/js/langhint.js`; the words come from each catalog's `nav.lang_*` keys). It never redirects. Picking a language
-or dismissing the bar is remembered (`localStorage` `rfoundry-lang`). Each language has a flat catalog
-`site/i18n/<code>.json`; a missing key falls back to English, key by key. The flasher, the Codeplug Editor and the Tools
-page get their strings from the same catalog, embedded in the page (`<script id="i18n">`, read by `static/js/i18n.js`).
-Text that comes from the repository (feature help, variant reasons) is English at its source; a catalog can override it
-with `feature.<SWITCH>.title`, `feature.<SWITCH>.help`, `variant.<id>.title`, `variant.<id>.summary` or `group.<slug>`.
+A page embeds only the keys under the prefixes its builder gives `subset()` in `site/rfoundrysite/build.py`. A module
+several pages import (`flasher/dom.js`, `flasher/link.js`) asks for its own keys, so a page that imports one needs
+those prefixes too, or the visitor sees the key itself (#938). `site/tests/i18n_test.py` follows each page's imports
+and fails when a key written out in a `t()` call is not embedded; a key built from a variable is not checked.
 
 | `languages.json` field | Meaning |
 |---|---|
@@ -251,24 +274,41 @@ Every build checks the catalogs (`i18n.check()` in `site/rfoundrysite/i18n.py`) 
   may leave `{n}` out ("one file").
 
 `python3 -m rfoundrysite.i18n` (from `site/`) runs the check alone, and also fails on a key a language lacks
-(`i18n.missing()`): the site works without it, but a pull request leaves none ([Translating](translating.md)).
-`site/tests/i18n_test.py` tests the check and builds the site with a made-up second language: pages under `/es/`, the
-switcher, alternate links, English where the catalog has no string. `site/tests/i18n.test.mjs` tests the scripts' side.
-`tools/ci.sh` runs both.
+(`i18n.missing()`): the site works without it, but a pull request leaves none ([translating.md](translating.md)). `site/tests/i18n_test.py` tests the check and
+builds the site with a made-up second language: pages under `/es/`, the switcher, alternate links, English where the
+catalog has no string. `site/tests/i18n.test.mjs` tests the scripts' side. `tools/ci.sh` runs both.
+
+### Adding a language
+
+1. Copy `en.json` to `<code>.json` and translate. Leave a string out rather than copy it: English fills in.
+2. Add the language to `languages.json`.
+3. If its plural rule differs from English's, add it to `PLURAL_RULES` in `site/rfoundrysite/i18n.py`.
+4. Build and look: `python3 site/build.py --serve`, then `http://localhost:8000/<code>/`. `--strict` shows any
+   catalog problem.
+
+### What stays English
+
+| Text | Why |
+|---|---|
+| Radio facts from `board.toml`: bootloader key steps, build options, notices, bands, variant checks | Repository data, one per radio. A catalog can translate a radio's summary (`radio.note.<radio>`) |
+| A variant's reason for leaving a feature out (`config/variants/*.mk`) | Repository data |
+| Error messages from the protocol modules (`stub.js`, `dfu.js`, `link.js`, ...) shown after a translated explanation | The exact words for the technical details and the bug report. The page maps the common ones to catalog strings (`errorText` in `flasher/app.js`) |
+| The flasher's log box and diagnostic notes | Technical log, read with a bug report |
+| `README.txt` of the manual install kit and of a backup bundle | Files that go with the tool, like the documentation |
+| Glossary definitions | `docs/glossary.json`, part of the documentation |
 
 ## Radio images
 
 Each radio has an original illustration, `site/static/img/radios/src/<radio>.svg`, drawn from straight-on reference
-photos (the photos stay outside the repository: product photos aren't ours to publish). A drawing follows these
-rules:
+photos (the photos stay outside the repository: product photos are not ours to publish). Rules:
 
 - viewBox `0 Y W H`, transparent background, no external references or embedded images. The top edge cuts a handheld's
   antenna a little above its knobs (Y > 0 when the drawing has the whole antenna), so every radio shows the same stub
   and its body fills the card;
 - exactly one `<rect id="screen" x y width height/>`, black, transform-free and not covered by anything, on the
   display's visible area, with the aspect ratio of the radio's gallery (5:4 for 160x128 and 160x120i5, 22:31 for
-  240x320i10x5). A radio without a display (`board.toml` `display = "none"`) has none: its drawing is the radio as it
-  is, and the site shows no screenshots for it;
+  240x320i10x5, 4:3 for 320x240). A radio without a display (`board.toml` `display = "none"`) has none: its drawing is
+  the radio as it is, and the site shows no screenshots for it;
 - for the radio's web control page (`docs/spec/tcp-services.md` 5.1): each key it shows carries `id="key-<name>"`, the
   name being the board's `KEY_*` in lower case without `KEY_` (`key-fn_left`); the channel knob `id="encoder"` and a
   drawn LED `id="led"`. Keys whose shape doesn't match a key (a d-pad drawn as one piece) get transparent hit rects
@@ -292,10 +332,10 @@ with the same keys. The build writes its frame and boot-screen files like the bo
 missing.
 
 The build writes `static/img/radios/<radio>-frame.svg` (screen black), `<radio>.svg` (with the boot screen) and the
-screen's position in `data/radios.json` (`frame_geometry`: viewBox units and percentages, `null` without a display), so
-any screenshot can be laid over the frame; the radio pages do that when a screenshot is clicked. `frame_geometry.keys`
-has each tagged key's box, as percentages of the picture. A radio without an illustration gets a generic drawing from
-board.toml `[frame]`; its handheld shapes tag their side PTT, and the caption names any other key.
+screen's position in `data/radios.json` (`frame_geometry`: viewBox units and percentages, `null` without a display),
+so any screenshot can be laid over the frame; the radio pages do that when a screenshot is clicked. `frame_geometry.keys` has each tagged key's
+box, as percentages of the picture. A radio without an illustration gets a generic drawing from board.toml `[frame]`;
+its handheld shapes tag their side PTT, and the caption names any other key.
 
 The web flasher shows the same frame (`frame_image`) beside every update mode step, for every radio
 (`flasher/radiotop.js`): the bootloader entry steps as the picture alone, the HR_C7000 steps with what the screen shows
@@ -316,7 +356,7 @@ and each look's or listed undrawn, with a label; `site/tests/radiotop.test.mjs` 
 
 ## Flasher notices
 
-Once a radio is picked, two notices show above every step of the web flasher:
+Two notices show on every step of the web flasher once a radio is picked, above the step:
 
 | Notice | Shown when | Text from |
 |---|---|---|
@@ -331,7 +371,7 @@ hidden while a version link is in use. Text: the `flash.beta.*` strings.
 ## Error logging and bug reports
 
 The flasher and the Codeplug Editor log what they do in memory (`static/js/diag.js`). Neither keeps the log after
-the page closes. The log holds three kinds of entry:
+the page closes.
 
 | Entry | Holds |
 |---|---|
@@ -341,18 +381,20 @@ the page closes. The log holds three kinds of entry:
 
 Every error also goes to the browser console (`[rfoundry] <stage> failed:`). Failure messages carry **Report a Problem**
 (`static/js/report.js`). It downloads a zip with `report.json` (the log, the browser, the tool's state) and, if the
-user ticks them, the edited codeplug and the one last read from the radio.
+user ticks them, the edited codeplug and the one last read from the radio. Send Report posts the same steps and errors as
+the flasher's dialog does ([Report a Problem](web-flasher.md#report-a-problem)), never a codeplug: that goes only in the
+downloaded zip. The page shows a reference only for a report that was delivered.
 
 Automatic error reports go to Sentry when the build has `RFOUNDRY_SENTRY_DSN` set (a production variable of the
-Pages project; `site.json` `reports.sentry_dsn`). Without it, nothing is sent and the privacy note is left off the
-pages. With it, the pages send the following:
+Pages project; `site.json` `reports.sentry_dsn`). Without it nothing is sent and the privacy
+note is left off the pages. With it:
 
 | Sent | When |
 |---|---|
-| The error, its stage, code and params, the tool's state (radio model, firmware version, task; no codeplug contents), the last 20 notes and errors of the log (`diag.trail()`, one line each cut to 300 characters; no wire lines, no shown messages, USB serial numbers masked), and an unknown file's type, size and first 8 bytes (never its name) | Every error except ones the user caused (port chooser closed, Stop) |
-| The whole report and any codeplug the user checked | Only when the user clicks Send Report |
+| The error, its stage, code and params, the tool's state (radio model, firmware version, task; no codeplug contents), the last 20 notes and errors of the log (`diag.trail()`, one line each cut to 300 characters; no wire lines, no shown messages, USB serial numbers masked), and an unknown file's type, size and first 8 bytes (never its name) | Once a day from a browser for each version of the site, and at most five errors in a page visit (numbers in the message don't make it another error; `localStorage` `rfoundry-errors-sent`), except errors the user caused (port chooser closed, Stop), a radio that couldn't be connected (`link.js` `connectFailure()`), a file that is no codeplug, and failures the flash log takes. An error of the script itself (`TypeError` and the like) is sent even then, for its stack |
+| What the user typed under an error that was reported | Only when the user clicks Send Details |
 
 Automatic reports go through `diag.scrub()`, which removes callsigns, DMR IDs and email addresses. The Sentry bundle
 is pinned with an SRI hash in `report.js`. It loads without breadcrumbs or other default integrations, so it sends only
 what `diag.error` hands it. `?reporting=0` turns sending off, as it does for the flash log. Ad blockers often block
-Sentry; the page then works the same and offers the download only.
+Sentry; the page then works the same, and doesn't say that an error was reported.

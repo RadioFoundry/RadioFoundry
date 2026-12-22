@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The Baofeng factory calibration decoder (drivers/cal/baofeng) on a synthetic factory page in a fake data flash:
 // page search, the three pieces, BCD frequency tables, K values, modulation balance, PA drive interpolation and
-// power levels, the L / M / H diagnostics text, and the fallbacks; the DM-1801 Pro's
-// own row lookup at its TX points
+// power levels, the L / M / H diagnostics text, and the fallbacks (docs/spec/hardware-dm32.md 11); the DM-1801 Pro's
+// own row lookup at its TX points (hardware-dm1801pro.md 6.4)
 #include <stdio.h>
 #include <string.h>
 #include "cal/baofeng/baofeng_cal.h"
@@ -111,6 +111,8 @@ static void test_values(void)
 	CHECK(bf_cal_power(426250000u, &p) && p.low == 184);	// halfway between points 1 and 2
 	CHECK(bf_cal_power(470000000u, &p) && p.low == 224);	// the last point
 	CHECK(bf_cal_power(480000000u, &p) && p.low == 233);	// past it: 2 v4 - v3, 10 of 17.5 MHz
+	CHECK(bf_cal_power_held(480000000u, &p) && p.low == 224);	// held at the last point
+	CHECK(bf_cal_power_held(426250000u, &p) && p.low == 184);	// under it: as bf_cal_power
 	CHECK(bf_cal_power(350000000u, &p) && p.low == 160);	// UHF below 400 MHz: the first point, not the last
 	CHECK(bf_cal_power(145500000u, &p) && p.low == 336 && p.high == 1936);
 	CHECK(bf_cal_power(130000000u, &p) && p.low == 320 && p.mid == 960);	// below 136 MHz: VHF point 0
@@ -125,7 +127,7 @@ static void test_values(void)
 	test_drive_text();
 }
 
-// The DM-1801 Pro's own lookup (bf_cal_tx_byte) on a page with TX point lists that differ
+// The DM-1801 Pro's own lookup (bf_cal_tx_byte, hardware-dm1801pro.md 6.4) on a page with TX point lists that differ
 // from the even steps (155.5 MHz, not 155), clamping to the band limits and the three-byte register 0x40 row
 static void test_tx_byte(void)
 {
@@ -178,8 +180,28 @@ static void test_tx_byte(void)
 	CHECK(bf_cal_tx_byte(145500000u, BF_ROW_MOD) == 0);		// no calibration
 }
 
+// A drive placed on the rows (bf_cal_drive_pos, hardware-dm32.md 11.4): a part of the low row, the rows themselves,
+// past the high row
+static void test_drive_pos(void)
+{
+	static const bf_cal_power_points_t p = { .low = 1000, .mid = 2000, .high = 2500 };
+	CHECK(bf_cal_drive_pos(&p, 0) == 0);
+	CHECK(bf_cal_drive_pos(&p, 500) == 500);
+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_LOW) == 1000);
+	CHECK(bf_cal_drive_pos(&p, 1500) == 1500);
+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_MID) == 2000);
+	CHECK(bf_cal_drive_pos(&p, 2500) == 2250);
+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_HIGH) == 2500);
+	CHECK(bf_cal_drive_pos(&p, 4000) == 2500);
+	static const bf_cal_power_points_t hot = { .low = 3000, .mid = 4000, .high = 4080 };
+	CHECK(bf_cal_drive_pos(&hot, BF_CAL_POS_HIGH) == 4080);
+	static const bf_cal_power_points_t down = { .low = 1000, .mid = 900, .high = 800 };	// rounded either way
+	CHECK(bf_cal_drive_pos(&down, 1505) == 949);
+}
+
 int main(void)
 {
+	test_drive_pos();
 	// Nothing in flash: no calibration, fallbacks
 	CHECK(!bf_cal_load(&flash, COPY_ADDR));
 	CHECK(strcmp(bf_cal_source(), "none") == 0);

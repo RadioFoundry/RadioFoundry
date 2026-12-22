@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""The channel knob (drivers/input/quadrature).
+"""The channel knob (docs/spec/hardware-dm1701.md 10.3, drivers/input/quadrature).
 
 test_knob_direction runs unattended: detents injected over the debug link go through the same UI code as the knob's,
 so it checks the directions (forward = next channel on Home, next row down in a list). test_knob_counts_detents needs
@@ -20,15 +20,11 @@ def link(r):
 
 @pytest.fixture
 def home(radio):
-    radio.ensure_awake()
-    if link(radio).get("ui.locked") == "1":
-        skip("state", "the keys are locked")
-    if radio.screen() == "hotspot":
+    # Home with the keys unlocked; go_home, not a held Back, which on Home locks the keys on a board with lock_on_back
+    if radio.go_home() == "hotspot":
         skip("state", "the radio is in hotspot mode")
-    radio.long_press("back")
-    radio.wait_for(lambda v: v.get("ui.screen") == "home", sections=("link",), what="Home")
     yield radio
-    radio.long_press("back")
+    radio.go_home()
 
 
 @pytest.mark.feature("channel_knob")

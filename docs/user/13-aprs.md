@@ -1,5 +1,4 @@
 <!-- SPDX-License-Identifier: MIT -->
-<!-- Copyright (c) 2026 The RadioFoundry Authors -->
 
 # APRS
 
@@ -8,22 +7,21 @@ The radio sends APRS two ways:
 
 - **On FM**: as 1200 baud AFSK packets on the APRS frequency of your region. The radio leaves your channel for about
   a second, sends, and comes back.
-- **Over DMR**: as a position report to an APRS gateway ID, on DMR channels. The default is BrandMeister's 310999. It
-  works from any master, but use your own master's MCC plus 999 where you can, for example 204999. BrandMeister forwards
-  Motorola (LRRP) and Hytera position reports to APRS, so keep the default LRRP format (not UDT). A radio that already
-  saved APRS settings keeps its stored ID: run `aprs set dmr_dst 310999` (US) or `aprs set dmr_dst <MCC>999`. The
-  position appears on APRS-IS as your callsign with the SSID from your BrandMeister profile (aprs.fi may take a minute
-  to show it).
+- **Over DMR**: as a position report to an APRS gateway ID (BrandMeister's 310999 by default; it works from any master, but your own master's MCC plus 999 is recommended, for example 204999). This works on DMR
+  channels. BrandMeister forwards Motorola (LRRP) and Hytera position reports to APRS, so keep the default LRRP format
+  (not UDT). A radio that already saved APRS settings keeps its stored ID: run `aprs set dmr_dst 310999` (US) or
+  `aprs set dmr_dst <MCC>999`. The position appears on APRS-IS as your callsign with the SSID from your BrandMeister
+  profile (aprs.fi may take a minute to show it).
 
-Not every radio does both. Some send only, some can't send APRS on FM, and a build can leave APRS out for flash room.
-The [feature matrix](../feature-matrix.md) lists them.
+Not every radio does both. Some send only, some can't send APRS on FM yet, and a build can leave APRS out for flash
+room. The [Radio reference](23-radios.md) lists them and says where APRS is verified.
 
 ## Before you start
 
 - You need an amateur radio license. APRS sends only on amateur frequencies, and the radio refuses others.
-- Your callsign is the first word of the radio name (**Settings > My radio**, or the codeplug's radio name). Without a
-  valid callsign, the radio sends nothing, and the APRS page says why.
-- Sending is off until you turn it on. **Send position now** works at any time.
+- Your callsign is the first word of the radio name (Settings > My radio, or the codeplug's radio name). Without a
+  valid callsign nothing is sent, and the APRS page says why.
+- Sending is off until you turn it on. "Send position now" works at any time.
 
 ## The APRS page
 
@@ -34,7 +32,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
 |---|---|
 | Send position now | One position at once |
 | Automatic beacons | On: positions go out by themselves (see Triggers) |
-| Frequency | Your region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 MHz, or Custom (`tools/rfoundry_debug.py aprs set region custom`, then `aprs set freq_hz 144390000`) |
+| Frequency | Your region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 MHz, or Custom. Press OK to step through them. After China, the radio asks for a custom frequency: type the digits (145570 for 145.570 MHz) and press OK. Press OK without typing to keep the custom frequency you set before. Back takes back a digit, then cancels. You can also set the frequency in the Codeplug Editor's APRS table (TX MHz); the radio takes the new frequency at start-up and whenever a codeplug is written. The first time the radio reads a codeplug frequency, after installing or updating the firmware, the radio keeps its own frequency. To use the codeplug frequency, choose that frequency here |
 | Power | As channel: APRS transmits at the radio's current power level. Or pick a level of its own, for example a low one for a nearby digipeater. Dimmed on radios that can't send APRS over the air |
 | Path | How far digipeaters pass your packets on: None, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1 or WIDE2-2. See Path below. Dimmed on radios that can't send APRS over the air |
 | Interval | How often: Off, 1, 2, 5, 10 or 30 minutes |
@@ -44,11 +42,15 @@ frequency, your position and its source, and when the next beacon goes out. If t
 | Stations heard | Stations the radio heard (radios that can receive APRS), newest first. A station that sent its position shows how far away and which way it was from yours, when the radio has a position too; the age on that row is then the age of that position. Other rows show when the station was last heard. Objects and items a station sends don't count as its position, and a position more than a day old is dropped. Select one and choose Message to fill its callsign |
 | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
 
-A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only, there's no
-Frequency, Power, Path, Send via, Stations heard, or SSID, and KISS on USB is called NMEA on USB (the computer can
-still give the radio its position).
+A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
+Frequency, Power, Path, Send via, Stations heard or SSID, and KISS on USB is called NMEA on USB (the computer can still give
+the radio its position).
 
-Set the symbol, the comment, and the DMR destination with the debug tool (`tools/rfoundry_debug.py aprs set ...`).
+The symbol, comment and the DMR destination are set with the debug tool for now
+(`tools/rfoundry_debug.py aprs set ...`), later with qdmr.
+
+With dual watch on, positions over DMR go out on the selected channel. A position that comes due while the radio
+listens on the other channel waits up to 30 seconds for the radio to return.
 
 ## Station details
 
@@ -97,21 +99,27 @@ radio.
 
 ## Receiving
 
-On radios that can receive APRS, the radio decodes packets while you listen on the APRS frequency. Make a channel on the
-frequency shown in **Frequency** on the APRS page (your region's, 144.390 MHz in North America) in FM, or tune the VFO
-there, and leave the radio on it. If the packets are sent on another frequency, set **Frequency** to Custom and enter it
-first. Heard stations go into **Stations heard**, messages to your callsign appear in **Messages** and are acknowledged,
-and the digipeater (if you turned it on) passes packets on. Messages from internet stations (an APRS messaging service,
-for example) reach you through a nearby iGate. They appear under the sender's callsign, and the acknowledgment goes back
-to that sender.
+On radios that can receive APRS, the radio decodes packets while you listen on the APRS frequency. Make a channel on
+the frequency shown in **Frequency** on the APRS page (your region's, 144.390 MHz in North America) in FM, or tune
+the VFO there, and leave the radio on it. If the packets are sent on another frequency, set **Frequency** to Custom
+and enter it first. Heard
+stations go into **Stations heard**, messages to your callsign appear in **Messages** and are acknowledged, and the digipeater (if you
+turned it on) passes packets on. Messages from internet stations (an APRS messaging service, for example) reach you
+through a nearby iGate. They appear under the sender's callsign, and the acknowledgment goes back to that sender.
+
+When a message arrives, a banner ("APRS message from &lt;callsign&gt;") appears on the home screen for about 8 seconds.
+The home screen's last-activity area also shows the sender's callsign and how long ago the message came in, in place
+of the usual "Last activity Xm ago".
 
 - It listens only on the APRS frequency, in FM, and the tuned frequency must equal the APRS **Frequency** exactly.
   On other FM channels nothing is decoded.
 - The volume knob doesn't matter: a radio turned all the way down still decodes.
-- On a radio that decodes only what opens the squelch ([Radio reference](23-radios.md)), a packet must be strong
-  enough to open it. Keep the squelch at its usual level, not tight.
+- On a radio that decodes only what opens the squelch ([Radio reference](23-radios.md)), a packet must be strong enough to open it. Keep the squelch at its usual level, not tight.
 - Battery saving pauses while the radio listens for APRS: a sleeping receiver misses packets.
 - Receiving is on by default. Turn it off with `tools/rfoundry_debug.py aprs set rx 0` (FM only).
+- **Mute APRS audio** (the APRS page, above SSID): the speaker stays off on the APRS frequency, so packets and
+  noise there aren't heard; decoding, Stations heard and the green LED go on. Hold the monitor key to listen anyway.
+  Other channels play as usual.
 
 On a DMR channel, a DMR APRS position another radio sends (some makes send it as an NMEA position) also goes into
 **Stations heard**, whoever it is addressed to: usually the APRS gateway, as on FM every station heard is listed. It
@@ -121,12 +129,12 @@ works whatever the receive setting. **Stations heard** shows the station and whe
 ## Triggers
 
 Automatic beacons go out at the interval, or with SmartBeaconing by speed and turns. Never more often than every
-30 seconds. The radio waits for a clear APRS frequency before it sends, and gives up after 10 seconds. Pressing **PTT**
+30 seconds. The radio waits for a clear APRS frequency before it sends, and gives up after 10 seconds. Pressing PTT
 always wins: an APRS transmission in progress stops and your channel comes back.
 
 An FM beacon can interrupt dual watch. It always sends on the APRS frequency you set, then dual watch resumes on the
-channel it was listening to. The A or B selection still controls where **PTT** transmits; it doesn't choose the
-beacon frequency. A zone or VFO scan delays the beacon until the scan stops.
+channel it was listening to. A or B selection still controls where PTT transmits; it does not choose the beacon
+frequency. A zone or VFO scan delays the beacon until the scan stops.
 
 ## Position
 
@@ -139,17 +147,19 @@ The position comes from:
 
 Auto takes a fresh GPS position, else the computer's, else the fixed one.
 
-The position isn't only for APRS: DMR calls and location requests (LRRP) use the same one. Its settings are under
-**Settings > Location**: **Position source** (Auto, GPS, Computer, Fixed) and **Fixed position**, a page with
-**Latitude** and **Longitude**. To set the fixed position:
+APRS, DMR calls and replies to location requests (LRRP) use the same position. Choose the source under
+**Settings > Location > Position source**. Firmware without GPS support skips GPS in this list and omits
+**Tools > Position**. You can still enter a fixed position or use a computer that supplies one.
+
+To enter a fixed position, follow these steps.
 
 1. Open Settings > Location > Fixed position, select Latitude and press OK. The value opens for editing.
 2. Type the degrees with the digits, decimal places included: `3`,`3`,`7`,`4`,`9`,`0` is 33.7490. The decimal point is
    already there. Longitude has three places before the point: 84.3880 is `8`,`4`,`3`,`8`,`8`,`0` (the radio puts the
    leading 0 in for you), and 122.4194 is `1`,`2`,`2`,`4`,`1`,`9`,`4`. For 10 to 19 degrees, type the 0 yourself.
 3. Press Up or Down (or turn the knob) to switch between N and S, or E and W. West longitudes are W.
-4. Press **OK** to save. Places you didn't type count as zeros. **Back** removes the last digit; with nothing typed it
-   closes the value unchanged.
+4. Press OK to save. Places you didn't type count as zeros. BACK removes the last digit; with nothing typed it closes
+   the value unchanged.
 
 Four decimal places put you within about 11 m. You can also type "latitude" or "fixed" on Home to find the page.
 
@@ -177,11 +187,11 @@ Turn on **KISS on USB**, then run `tools/aprs_gate.py --port <radio port>`:
   radio sends only packets from your own callsign, at most one every 10 seconds after a burst of three.
 - `--call <your call>`: connects to APRS-IS. A radio that can receive APRS is then an iGate. It passes what it hears
   to APRS-IS. If you allow it, it also passes messages from APRS-IS to local stations back on the air.
-- In USB network mode, use `--port udp:<radio address>`.
+- In USB network mode use `--port udp:<radio address>`.
 
 The radio can't be in hotspot mode at the same time.
 
-In USB network mode, the radio does both without the helper. APRS programs connect to the radio's address on TCP
+In USB network mode the radio does both without the helper. APRS programs connect to the radio's address on TCP
 port 8001 directly ([Services on the radio](15-usb-network.md#services-on-the-radio)). The radio logs in to an
 APRS-IS server itself ([APRS-IS from the radio](15-usb-network.md#aprs-is-from-the-radio)). KISS on USB must be on
 for both.

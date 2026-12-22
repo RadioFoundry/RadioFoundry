@@ -2,12 +2,13 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Authors
 // HR_C7000 (Dahua DH4570) SoC with a C-SKY CK803S core: register map and platform services for boards built on it
-//. The modem / baseband registers are the driver's (drivers/modem/hrc7000).
+// (docs/spec/hardware-dm32.md 1-4). The modem / baseband registers are the driver's (drivers/modem/hrc7000).
 #ifndef PLATFORM_HRC7000_H
 #define PLATFORM_HRC7000_H
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "hal_system.h"
 #include "hal_flash.h"
 #include "hal_input.h"
@@ -20,7 +21,7 @@
 #define HRC_XTAL_HZ		24000000u
 #include "clock_math.h"
 
-// --- System / modem block ---
+// --- System / modem block (hardware-dm32.md 1.1, 5.1) ---
 #define SYS_BASE		0x11000000u
 #define SYS_SOFT_RSTN		REG32(SYS_BASE + 0x000)
 #define CLK_MGR_CTRL		REG32(SYS_BASE + 0x004)	// b0/b1 PLL resets, b2/b3 clock source, b30 switch done, b31 lock
@@ -40,13 +41,14 @@
 #define IOMGR_REN2		REG32(SYS_BASE + 0x048)
 #define QUAD_ENABLE		REG32(SYS_BASE + 0x05C)
 
-// --- APB peripherals ---
+// --- APB peripherals (hardware-dm32.md 3) ---
 #define TIMER_BASE		0x14000000u	// timer n (1..6) at + 0x14 * (n - 1)
 #define WDT_BASE		0x14010000u
 #define GPIOA_BASE		0x14020000u
 #define UART0_BASE		0x14030000u
 #define UART1_BASE		0x14040000u
 #define UART2_BASE		0x14050000u
+#define UART3_BASE		0x14090000u	// a link between two SoCs on one board (link_uart.c)
 #define SPI0_BASE		0x140A0000u
 #define SPI2_BASE		0x140E0000u
 #define PWM_BASE		0x140C0000u
@@ -58,7 +60,7 @@
 #define PIC_BASE		0x17000000u
 #define CACHE_BASE		0xE000F000u
 
-// DAC (3 channels, 12 bit). Its pins: IO_DIPLEX2_DAC_*
+// DAC (3 channels, 12 bit; hardware-dm32.md 3.8). Its pins: IO_DIPLEX2_DAC_*
 #define DAC_PD_CTRL		REG32(DAC_BASE + 0x00)	// bit n = 1 powers channel n down
 #define DAC_PD_MODE_EN		REG32(DAC_BASE + 0x04)
 #define DAC_DATA_A		REG32(DAC_BASE + 0x08)
@@ -80,7 +82,7 @@
 #define TMR_CTRL_INT_MASK	0x04u	// 1 = interrupt masked
 
 // Timer allocation: 1 = RTOS tick, 2 = free-running microsecond clock (no interrupt), 3 = DMR PA one-shot (as
-// stock), 4 = AFSK, 5 = the board's own, 6 = PCM FIFO check / deferred write
+// stock; hardware-dm32.md 8.6), 4 = AFSK, 5 = the board's own, 6 = PCM FIFO check / deferred write
 #define TIMER_TICK		1
 #define TIMER_CLOCK		2
 #define TIMER_PA		3
@@ -88,7 +90,7 @@
 #define TIMER_BOARD		5	// a board's one-shot (e.g. the waits of a board's own DMR burst sequence)
 #define TIMER_PCM		6	// speaker FIFO check / settled write, independent of blocking voice decoders
 
-// --- PIC: source s is CPU vector s + 32 ---
+// --- PIC: source s is CPU vector s + 32 (hardware-dm32.md 4) ---
 #define PIC_MODE		REG32(PIC_BASE + 0x00)
 #define PIC_PO			REG32(PIC_BASE + 0x04)
 #define PIC_MASK		REG32(PIC_BASE + 0x08)
@@ -160,7 +162,7 @@ static inline void hrc_barrier(void)
 	__asm__ volatile ("sync" : : : "memory");
 }
 
-// --- GPIO: pin index 0-95 = bank A 0-31, B 32-63, C 64-95 ---
+// --- GPIO: pin index 0-95 = bank A 0-31, B 32-63, C 64-95 (hardware-dm32.md 3.9) ---
 #define GPIO_DR			0x00u
 #define GPIO_DDR		0x04u
 #define GPIO_INTEN		0x30u
@@ -197,7 +199,7 @@ void hrc_pin_irq(uint8_t pin, bool on, bool both, bool rising);
 uint32_t hrc_gpio_pending(uint32_t bank);
 void hrc_gpio_ack(uint32_t bank, uint32_t bits);
 
-// The GPIO interrupt watch (gpio_watch.c), for one bank interrupt a board's input depends on.
+// The GPIO interrupt watch (gpio_watch.c, hardware-dm32.md 6.3), for one bank interrupt a board's input depends on.
 // hrc_gpio_watch_register points the source at a counting wrapper around isr and leaves it masked, as hrc_irq_register
 // does. hrc_gpio_watch_scan, from the board's input scan, finds the bits pending but not taken on two scans running,
 // keeps the state the first time, serves the bank (isr) and enables the source again. hrc_gpio_watch_stats fills the
@@ -269,10 +271,26 @@ typedef struct {
 	uint16_t rpt;
 	uint32_t period;
 } hrc_backlight_t;
+#define HRC_BACKLIGHT_PERIOD	200u
 // 0 off, 100 fully on, otherwise PWM duty in percent
 void hrc_backlight_pwm(const hrc_backlight_t *bl, uint8_t percent);
+void hrc_backlight_pwm_raw(const hrc_backlight_t *bl, uint16_t value);
+uint16_t hrc_backlight_pwm_raw_get(const hrc_backlight_t *bl);
 // PTA15 / PWM0 with the default settings
 void hrc_backlight(uint8_t percent);
+void hrc_backlight_raw(uint16_t value);
+uint16_t hrc_backlight_raw_get(void);
+
+// The i8080 LCD controller (lcdc.c). The board hands it the bus pins first. Start once, then bursts of commands and
+// data; drain before the pins go to another user
+void hrc_lcdc_start(void);
+void hrc_lcdc_drain(void);
+void hrc_lcdc_cmd(uint8_t c);
+void hrc_lcdc_data(const uint8_t *d, uint32_t n);
+uint8_t hrc_lcdc_read(void);	// one data byte from the panel (RS high)
+void hrc_lcdc_pixels(const uint16_t *px, uint32_t n);		// RGB565, high byte first
+// n pixels of a 16-color row (two a byte, high nibble left) through a palette of 16 RGB565 colors
+void hrc_lcdc_pixels4(const uint8_t *row, const uint16_t *palette, uint32_t n);
 
 // Timer 1 at configTICK_RATE_HZ for the RTOS (called by the port when the scheduler starts)
 void hrc_tick_start(uint32_t hz);
@@ -282,6 +300,10 @@ void hrc_timer_oneshot(uint8_t n, uint32_t us);
 void hrc_timer_stop(uint8_t n);
 // Periodic: an interrupt every us microseconds until hrc_timer_stop (the handler reads EOI)
 void hrc_timer_periodic(uint8_t n, uint32_t us);
+// The AFSK symbol clock on timer 4 (afsk_tonegen.h's timer hooks): fn every us from its interrupt, until the stop.
+// Not with hrc_afsk.c, which has timer 4 for its FIFO
+void hrc_symbol_timer_start(uint32_t us, void (*fn)(void));
+void hrc_symbol_timer_stop(void);
 // Clear a timer's interrupt (read EOI)
 static inline void hrc_timer_ack(uint8_t n)
 {
@@ -299,7 +321,7 @@ uint32_t hrc_micros(void);
 // leaves the watchdog guarding the next start (system.c; docs/spec/watchdog.md 3). Does not return
 void hrc_restart(void) __attribute__((noreturn));
 
-// Runtime RAM-monitor (stub) entry (CONFIG_STUB_ENTRY). The host loads the stub here
+// Runtime RAM-monitor (stub) entry (CONFIG_STUB_ENTRY, docs/spec/hardware-dm32.md 17.2). The host loads the stub here
 // and RadioFoundry jumps to it without a power cycle. The span is the codec window at the top of SRAM, which RadioFoundry never links
 // anything into (boards/dm32/memory.ld: 0x43A00..0x58000); the codec is parked before the load, so the whole window is free. Base is
 // 4 KB aligned inside it. The universal stub copies itself to 0x30000 (RadioFoundry's RAM, dead by then), clear of this span. A
@@ -311,14 +333,18 @@ void hrc_restart(void) __attribute__((noreturn));
 
 // Crash log (CONFIG_CRASH_LOG, crash_hrc.c): the record lives at the top of the SRAM shared with the modem, which the
 // codec's tables (from 0x18000800, at most to 0x18004F90 in any stock image) and the microphone PCM (0x18000000)
-// don't reach (free for software). Main SRAM is the bootloader's and the start-up's
+// don't reach (hardware-dm32.md 2: free for software). Main SRAM is the bootloader's and the start-up's
 #define HRC_CRASH_STORE		0x18007F00u	// 256 bytes to the end, 0x18008000
 #define HRC_CRASH_BOOT		0x18007EF0u	// the restart cause's words (crash_boot_t), just below the record; stub/
 						// stubtool.py's --boot reset writes .soft (CRASH_SOFT_MARK) by this address
 // Mark the reset to come as software's (hal_crash_soft_mark), by address: the RAM functions that reset can't call into
 // flash
 #if CONFIG_CRASH_LOG
-#define HRC_CRASH_SOFT_MARK()	(*(volatile uint32_t *)(HRC_CRASH_BOOT + 4u) = 0x54464F53u)	// crash_boot_t.soft
+#define HRC_CRASH_SOFT_MARK()	do {	/* crash_boot_t.soft; a reason already set stays */				\
+	volatile uint32_t *soft_ = (volatile uint32_t *)(HRC_CRASH_BOOT + 4u);				\
+	if ((*soft_ & 0xFFFFFF00u) != 0x54464F00u)							\
+		*soft_ = 0x54464F53u;									\
+} while (0)
 #else
 #define HRC_CRASH_SOFT_MARK()	((void)0)
 #endif
@@ -350,7 +376,7 @@ static inline __attribute__((always_inline)) void hrc_pin_force(uint8_t pin, boo
 // The fault and reset paths: board_rf_safe, then the modem's own transmit state off (FM PTT, the DMR slot engine's
 // TX/RX control). RAM code, interrupts off. Not at start-up, where the modem may still be held in reset
 void hrc_rf_safe(void);
-// CONFIG_WATCHDOG (watchdog.c): before the stub entry a running watchdog gets 32 s and a feed, as the STM32 IWDG; the
+// Watchdog (watchdog.c): before the stub entry a running watchdog gets 32 s and a feed, as the STM32 IWDG; the
 // stub feeds it from then on. RAM code, interrupts off
 void hrc_watchdog_stretch(void);
 
@@ -372,7 +398,8 @@ uint32_t hrc_host_uart_line_errors(void);	// characters the UART flagged (its FI
 // When the last byte without a line error arrived (hal_millis()); false if none has yet. A board whose PTT shares the
 // serial line (drivers/input/sharedptt) reads it to tell host data from a press
 bool hrc_host_uart_last_rx(uint32_t *ms);
-// When the radio last sent on the host port (hal_millis()); false if it hasn't. For the same boards: gotchas.md 16.5
+// When the radio last sent on the host port (hal_millis(); now while a write is under way); false if it hasn't. For
+// the same boards: gotchas.md 16.5
 bool hrc_host_uart_last_tx(uint32_t *ms);
 // Host port traffic for the diagnostics page: when the host link stops answering, these tell a dead receiver (rx
 // stops), a stuck transmitter (tx_stalls) and a stuck host link task (waits stops) apart
@@ -385,14 +412,36 @@ void hrc_host_uart_traffic(hrc_uart_traffic_t *t);
 // Any of the SoC's UARTs (UART0_BASE, UART1_BASE, ...; uart.c). setup: baud 8N1 from the APB clock, FIFOs on, receive
 // trigger at one character, interrupts off. rx_irq: the received-data and line-status interrupts (IER = 0x05) on or
 // off. rx_isr, for the UART's interrupt handler: every waiting character (64 at most) to rx, flagged when the UART
-// marked it (FIFO overrun, parity, framing, break), then the line-status and busy-detect interrupts cleared; returns
+// marked it bad (parity, framing, break; not a FIFO overrun, which lost an earlier one), then the line-status and busy-detect interrupts cleared; returns
 // how many came
 void hrc_uart_setup(uint32_t base, uint32_t baud);
 void hrc_uart_rx_irq(uint32_t base, bool on);
 void hrc_uart_rx_clear(uint32_t base);	// drain the RX FIFO, clear line status and busy-detect
 uint32_t hrc_uart_rx_isr(uint32_t base, void (*rx)(uint8_t c, bool flagged));
+bool hrc_uart_poll_rx(uint32_t base, uint8_t *c);	// a character waiting: taken. No interrupts needed
+bool hrc_uart_poll_tx(uint32_t base, uint8_t c);	// false: the TX FIFO is full
+// Write through the TX FIFO: a task with interrupts on sleeps a tick while it is full, other callers spin. A FIFO full
+// for 20 ticks (or the spin limit) counts a stall and ends the write; returns the bytes written
+size_t hrc_uart_write(uint32_t base, const uint8_t *buf, size_t len, volatile uint32_t *stalls);
 
-// A GPS module's NMEA output on one of the UARTs, 9600 8N1, receive only (gps_hrc.c). The module is powered and listened for for 5 s at start-up; one checksum-valid sentence makes it present (and
+// A link to another SoC on a UART (link_uart.c), on a board with two SoCs. Receive by
+// interrupt into a ring, transmit by polling the TX FIFO; one writer at a time (the caller serializes). The board muxes
+// the pins first. read takes what has come (never waits); wait blocks the calling task until a byte is there or
+// timeout_ms passes (true: bytes waiting)
+typedef struct {
+	uint32_t rx_bytes, tx_bytes;
+	uint32_t overruns;	// bytes lost because the ring was full
+	uint32_t line_errors;	// characters the UART flagged
+	uint32_t tx_stalls;	// writes cut short: the TX FIFO stayed full
+} hrc_link_uart_stats_t;
+void hrc_link_uart_init(uint32_t base, uint8_t irq, uint32_t baud);
+size_t hrc_link_uart_read(uint8_t *buf, size_t max);
+bool hrc_link_uart_wait(uint32_t timeout_ms);
+size_t hrc_link_uart_write(const uint8_t *buf, size_t len);
+void hrc_link_uart_stats(hrc_link_uart_stats_t *st);
+
+// A GPS module's NMEA output on one of the UARTs, 9600 8N1, receive only (gps_hrc.c; hardware-dm32.md 12, hardware-db25d.md
+// 3.1). The module is powered and listened for for 5 s at start-up; one checksum-valid sentence makes it present (and
 // every sentence then goes to the position service, core/position), nothing heard powers it off and stops the UART
 typedef struct {
 	uint32_t uart_base;	// UART0_BASE ... UART2_BASE
