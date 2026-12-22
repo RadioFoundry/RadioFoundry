@@ -730,12 +730,12 @@ msgstr "Cible : DMR seul"
 #: core/ui/ui_app.c
 msgctxt "QUIET_SCREEN_ON"
 msgid "Quiet screen on"
-msgstr ""
+msgstr "Écran discret activé"
 
 #: core/ui/ui_app.c
 msgctxt "QUIET_SCREEN_OFF"
 msgid "Quiet screen off"
-msgstr ""
+msgstr "Écran discret désactivé"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -4185,7 +4185,7 @@ msgstr "Nom / numéro TG"
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_QUIET_SCREEN"
 msgid "Quiet screen"
-msgstr ""
+msgstr "Écran discret"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"

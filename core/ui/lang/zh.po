@@ -732,12 +732,12 @@ msgstr "通话目标：仅 DMR 信道"
 #: core/ui/ui_app.c
 msgctxt "QUIET_SCREEN_ON"
 msgid "Quiet screen on"
-msgstr ""
+msgstr "静默屏幕已开"
 
 #: core/ui/ui_app.c
 msgctxt "QUIET_SCREEN_OFF"
 msgid "Quiet screen off"
-msgstr ""
+msgstr "静默屏幕已关"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
@@ -4187,7 +4187,7 @@ msgstr "TG 名称/号码"
 #: core/ui/ui_menus.c
 msgctxt "KEYFN_VALUE_QUIET_SCREEN"
 msgid "Quiet screen"
-msgstr ""
+msgstr "静默屏幕"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
