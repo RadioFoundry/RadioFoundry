@@ -700,9 +700,22 @@ like an AGC/gain table).
 **Enter FM**: 30=0000, 13=037E, 47=6042, 7E=302E, 2B=C000, 43=3028, 07=0470, 07=21CE, 51=0000, 3F=0000,
 37=1F0F, 30=0000, 30=BFF1, 47=6042, 48=BBBF.
 
-**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B03F, 2B=0700, 43=4048, 78=6968,
+**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B027, 2B=0700, 43=4048, 78=6968,
 30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140. 48 bits 3:0 (the AF level into the
 modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
+
+**TX DC filter in DMR (set-up A).** 0x7E bits 5:3 set the high-pass on the modem's 4FSK into the FD6818: 111 = 15 Hz,
+110 = 30, 101 = 60, 100 = 120, 011 = 240, 010 = 480 Hz, 000 = bypassed. At 15 Hz (7E=B03F) each burst's key-up step
+was still settling 4-7 ms into the burst: the hotspot downlink, heard by the SDR bench, had bit errors in the first voice
+frame of most bursts (bits 43 and 66-71), 80-85 of 105 frames bit-exact. Hotspot downlink by cutoff, frames bit-exact
+of 105:
+
+| 0x7E | B03F (15 Hz) | B037 (30) | B02F (60) | B027 (120) | B01F (240) | B017 (480) | B007 (bypassed) |
+|---|---|---|---|---|---|---|---|
+| Runs | 85, 83; 80 with bit 7 set | 104, 105 | 104, 103 | 105, 105, 105 | 103, 105 | 104, 105 | 6 |
+
+Errors left between 30 and 480 Hz were single bits, mostly in a burst's first symbol. 120 Hz is the only cutoff with no
+bit error in any run. Bypassed, the modem's DC reached the modulator.
 
 **AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
 73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
@@ -1169,6 +1182,7 @@ and 0x0C read back by hand, and air band AM.
 | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
 | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |
 | DMR 0x47 / 0x48 | 0x0140 / 0xBBB8, with the modem's AF receive gain (RF_MODE bits 23:16) at 0x4C. With 8.2's 0xBBBF and the modem's default 0x26, a strong carrier put PHASE_OUT on its rails and DMR lost sync about 1 kHz off frequency, and at -40 dBm a carrier 2.5 kHz low was lost. These decoded every call from -2500 to +2500 Hz (the bench's limit) at -40 dBm, at 0.0-1.1 corrected bits per frame. On frequency they corrected about 0.05 bits per frame, against up to 0.3 before. In seven interleaved rounds each, these decoded 771 bursts in total and the earlier levels 781; the count varied more than that from one round to the next. The bench unit's reference sits about 250 Hz high, so its low edge has less margin | 0x6943 / 0xB2FF; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways (user, 2) on a repeater, but gave no sync at all from an MMDVM hotspot's MS bursts at -101 dBm; 0x48 bits 3:0 (the AF level into the modem) at 0xF took its calls (user, 3) |
+| DAC C in DMR (the modem's AF ADC bias) | 0x0728 (1832), below; 0x06E2 at start-up and in FM | 0x06E2 (not measured) |
 | 0x50 around TX | 0x3B18 after each switch to TX (FM, and each DMR burst), 0xBB18 when the transmission ends (b15 = TX audio mute, b9:0 the limit) | same |
 | 0x40 on FM transmit | 0x3400 \| the calibration byte | 0x3480 + the calibration byte |
 | 0x24 (tone decoder input selects) | 0 on FM transmit, the value before it back at the next switch to RX | same |
@@ -1181,6 +1195,27 @@ and 0x0C read back by hand, and air band AM.
 | 0x0C bit 9 (synthesizer locked) on set-up A | set at every frequency tried, 136-520 MHz | never set (user; user, 2: the start-up check chose B) |
 | 0x0C bit 9 on set-up B | set | set |
 | 0x3D | reads 0x2AAB | reads 0 (user) |
+
+**DMR AF bias (DAC C), classic section.** At 0x06E2, the start-up level, every burst followed by no carrier lost its
+last 3-4 symbols one level low ([modem-hrc7000.md](modem-hrc7000.md) 2.1): the hotspot uplink had bit errors in the
+last 9 bits of the third voice frame of nearly every burst, 62-66 of 104 frames bit-exact, with no frame lost or out of
+order. A continuous carrier (a BS outbound) decoded clean. The pull on the last 4 symbols, in soft-symbol counts
+(symbol levels 16 apart):
+
+| DAC C | 0x06E2 | 0x0700 | 0x0720 | 0x0728 | 0x0740 | 0x0760 | 0x0780 | 0x07A0 |
+|---|---|---|---|---|---|---|---|---|
+| Pull, UHF | -7.7 | -5.0 | -0.9 | 0.1 | 3.4 | 6.7 | 10.4 | 13.6 |
+
+- 0x0728 at one VHF and two UHF frequencies: +0.4, +0.7 and +0.1, against -7.5, -9.0 and -7.7 at 0x06E2.
+- Carrier offset at 0x0728: ±1 kHz pulls ±8 early in a call and ±5.5 once the AFC follows, ±2 kHz about ±9.5.
+- Hotspot uplink, three calls each: 0x06E2 at most 66 of 104, 0x0740 89-94 (the last 9 bits clean); 0x0680 and 0x06A0
+  55-64 with the errors as at 0x06E2.
+- No effect on the pull: RF_RECV_DELAY 1.0-1.8 ms (the decode moved with it, the error stayed on the burst's last
+  symbols), 0x28 at 0x0B40, SIG_CENTER's receive bias, 0x3D, 0x43, the RX DC filter (0x7E bits 2:0), and the squelch
+  thresholds forced open or closed.
+- The RF chip's AFC off with the receive tuned 630 Hz below the channel also levels it (621-643 Hz on five frequencies
+  across both bands), but with the AFC on the AFC takes the offset back out within a call, and with the AFC off a
+  carrier 1 kHz off pulls ±12.
 
 The data flash can't tell the sections apart: a Puya part (JEDEC 852018) is fitted with both. One radio has a Boya part
 (JEDEC 684018; section 10), which works like the others.

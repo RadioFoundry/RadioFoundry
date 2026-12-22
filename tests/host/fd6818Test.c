@@ -715,6 +715,21 @@ static void test_dmr_af_level(void)
 	}
 }
 
+// The default set's TX DC filter (0x7E bits 5:3) in DMR: 120 Hz (100), not 15 Hz (111), which flipped bits of each
+// burst's first voice frame, nor bypassed (000); FM keeps its own word (hardware-dm32.md 8.2)
+static void test_dmr_tx_dc_filter(void)
+{
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_default);
+	fd6818_init(&dev);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	CHECK(((chip.regs[0x7E] >> 3) & 7u) == 4u);
+	CHECK(chip.regs[0x7E] == 0xB027);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	CHECK(chip.regs[0x7E] == 0x302E);
+}
+
 // A split DMR channel (RX 443.700 / TX 448.700): the burst switch moves the synthesizer to the TX frequency for a
 // burst and back to the RX frequency after it. Simplex: no frequency frames (issue 72: the radio stayed on the TX
 // frequency between bursts and never heard the hotspot's downlink)
@@ -1087,6 +1102,7 @@ int main(void)
 	test_dm1801pro();
 	test_burst_tables();
 	test_dmr_af_level();
+	test_dmr_tx_dc_filter();
 	test_helpers();
 	test_frames();
 	test_sequences();
