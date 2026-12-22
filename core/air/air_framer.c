@@ -161,11 +161,21 @@ static uint8_t sync_soft_errs(const air_framer_t *fr, const air_sync_t *s)
 // sync where one was due) instead of taking the new ones whole. Without soft values: the dibits as given
 __attribute__((hot)) static bool sync_match(air_framer_t *fr, const air_sync_t *s, bool track, uint8_t *errs)
 {
-	uint64_t x = (fr->reg ^ sync_pat(s)) & sync_mask(s);
+	uint64_t x;
 	int16_t lvl, off, lvl0 = fr->lvl, off0 = fr->off;
 
 	if (fr->run < s->nsyms)
 		return false;
+	// Most symbols end here, on the pattern's last 16 alone: too many wrong signs (without soft values, wrong symbols
+	// are at least as many)
+	if (s->nsyms >= 16 && s->nsyms % 4 == 0) {
+		const uint8_t *e = &s->syms[s->nsyms / 4 - 4];
+		uint32_t last = (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
+
+		if (pop32(((uint32_t)fr->reg ^ last) & (uint32_t)REG_SIGN) > s->max_errs)
+			return false;
+	}
+	x = (fr->reg ^ sync_pat(s)) & sync_mask(s);
 	if (!fr->soft_in) {
 		*errs = pop64((x | (x >> 1)) & REG_LOW);
 		return *errs <= s->max_errs;

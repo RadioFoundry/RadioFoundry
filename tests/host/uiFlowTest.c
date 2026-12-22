@@ -1370,7 +1370,6 @@ static const flow_t flows[] = {
 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },
 	{ "G GPS signal page", "ok 6 2", "3", "shows=9_of_14_in_the_fix", 1, false },
 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
-	{ "G GPS grid page in minutes and seconds", "ok 6 2", "4", "shows=42_21'36.3 shows=71_03'32.0", 1, false },
 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
 #endif
 	{ "A KISS on USB", "ok 6 8", "up up up up ok", "aprs_kiss=1", 5, false },

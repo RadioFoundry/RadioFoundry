@@ -210,6 +210,50 @@ void sb_coord(sbuf_t *b, int32_t e7, char pos, char neg)
 	sb_chr(b, e7 < 0 ? neg : pos);
 }
 
+void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg)
+{
+	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
+	uint32_t m = (a % 10000000u) * 60u;	// minutes x 1e7
+	uint32_t s10 = (m % 10000000u) * 3u / 50000u;	// x 600 / 1e7, reduced to fit 32 bits
+	sb_u32(b, a / 10000000u, 1);
+	sb_chr(b, ' ');
+	sb_u32(b, m / 10000000u, 2);
+	sb_chr(b, '\'');
+	sb_u32(b, s10 / 10u, 2);
+	sb_chr(b, '.');
+	sb_u32(b, s10 % 10u, 1);
+	sb_str(b, "\"");
+	sb_chr(b, e7 < 0 ? neg : pos);
+}
+
+void sb_ddm(sbuf_t *b, int32_t e7, char pos, char neg)
+{
+	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
+	uint32_t deg = a / 10000000u;
+	// minutes x 1e4, rounded: 59.99996' and up is the next degree
+	uint32_t m4 = ((a % 10000000u) * 60u + 500u) / 1000u;
+	if (m4 >= 600000u) {
+		deg++;
+		m4 -= 600000u;
+	}
+	sb_u32(b, deg, 1);
+	sb_chr(b, ' ');
+	sb_u32(b, m4 / 10000u, 2);
+	sb_chr(b, '.');
+	sb_u32(b, m4 % 10000u, 4);
+	sb_chr(b, '\'');
+	sb_chr(b, e7 < 0 ? neg : pos);
+}
+
+void sb_position(sbuf_t *b, int32_t e7, char pos, char neg, uint8_t format)
+{
+	switch (format) {
+	case POS_FMT_DMS: sb_dms(b, e7, pos, neg); break;
+	case POS_FMT_DDM: sb_ddm(b, e7, pos, neg); break;
+	default: sb_coord(b, e7, pos, neg); break;
+	}
+}
+
 void sb_compass(sbuf_t *b, uint16_t bearing)
 {
 	static const char *const points[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };

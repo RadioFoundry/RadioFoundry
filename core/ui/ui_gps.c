@@ -110,23 +110,6 @@ static void locator(char out[7], int32_t lat_e7, int32_t lon_e7)
 	out[6] = 0;
 }
 
-// 42 21'36.4"N
-static void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg)
-{
-	uint32_t a = (uint32_t)(e7 < 0 ? -e7 : e7);
-	uint32_t m = (a % 10000000u) * 60u;	// minutes x 1e7
-	uint32_t s10 = (m % 10000000u) * 3u / 50000u;	// x 600 / 1e7, reduced to fit 32 bits
-	sb_u32(b, a / 10000000u, 1);
-	sb_chr(b, ' ');
-	sb_u32(b, m / 10000000u, 2);
-	sb_chr(b, '\'');
-	sb_u32(b, s10 / 10u, 2);
-	sb_chr(b, '.');
-	sb_u32(b, s10 % 10u, 1);
-	sb_str(b, "\"");
-	sb_chr(b, e7 < 0 ? neg : pos);
-}
-
 static void sb_dop(sbuf_t *b, uint16_t d10)
 {
 	sb_u32(b, d10 / 10u, 1);
@@ -170,6 +153,13 @@ static bool row(int *y, const char *label, const char *value, color_t vc)
 	return true;
 }
 
+// Settings > Location > Position format
+static uint8_t pos_format(void)
+{
+	int32_t f = ui_svc_setting_get(UI_SET_POS_FORMAT);
+	return f >= 0 && f < POS_FMT_COUNT ? (uint8_t)f : POS_FMT_DEGREES;
+}
+
 static void draw_status(const ui_position_t *p, int y)
 {
 	char buf[32];
@@ -191,23 +181,26 @@ static void draw_status(const ui_position_t *p, int y)
 	if (!row(&y, TR(GPS_LABEL_SATS, "Sats"), buf, ui_col.fg))
 		return;
 	if (p->fix) {
+		// The position in the format Settings > Location picks; with the Grid page's facts, a second format under it
+		uint8_t fmt = pos_format();
+		uint8_t alt = fmt == POS_FMT_DMS ? POS_FMT_DEGREES : POS_FMT_DMS;
 		sb_init(&b, buf, sizeof buf);
-		sb_coord(&b, p->lat_e7, 'N', 'S');
+		sb_position(&b, p->lat_e7, 'N', 'S', fmt);
 		if (!row(&y, TR(GPS_LABEL_LAT, "Lat"), buf, ui_col.fg))
 			return;
 		if (grid) {
 			sb_init(&b, buf, sizeof buf);
-			sb_dms(&b, p->lat_e7, 'N', 'S');
+			sb_position(&b, p->lat_e7, 'N', 'S', alt);
 			if (!row(&y, "   ", buf, ui_col.dim))
 				return;
 		}
 		sb_init(&b, buf, sizeof buf);
-		sb_coord(&b, p->lon_e7, 'E', 'W');
+		sb_position(&b, p->lon_e7, 'E', 'W', fmt);
 		if (!row(&y, TR(GPS_LABEL_LON, "Lon"), buf, ui_col.fg))
 			return;
 		if (grid) {
 			sb_init(&b, buf, sizeof buf);
-			sb_dms(&b, p->lon_e7, 'E', 'W');
+			sb_position(&b, p->lon_e7, 'E', 'W', alt);
 			if (!row(&y, "   ", buf, ui_col.dim))
 				return;
 		}
@@ -457,12 +450,14 @@ static void draw_grid(const ui_position_t *p, int y)
 	sb_dms(&b, p->lon_e7, 'E', 'W');
 	if (!row(&y, "", buf, ui_col.fg))
 		return;
+	// Under the seconds: degrees and minutes when that is the format picked, else decimal degrees
+	uint8_t alt = pos_format() == POS_FMT_DDM ? POS_FMT_DDM : POS_FMT_DEGREES;
 	sb_init(&b, buf, sizeof buf);
-	sb_coord(&b, p->lat_e7, 'N', 'S');
+	sb_position(&b, p->lat_e7, 'N', 'S', alt);
 	if (!row(&y, "", buf, ui_col.dim))
 		return;
 	sb_init(&b, buf, sizeof buf);
-	sb_coord(&b, p->lon_e7, 'E', 'W');
+	sb_position(&b, p->lon_e7, 'E', 'W', alt);
 	row(&y, "", buf, ui_col.dim);
 }
 
