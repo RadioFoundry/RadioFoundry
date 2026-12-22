@@ -452,9 +452,10 @@ def test_picker_focus_target(home):
     r = dmr_home(home)
     r.press("tt")
     s = wait_screen(r, "picker", "the talk target picker")
-    if as_int(s.get("ui.count"), 0) < 2:
+    # Two rows are always there (Type a number..., Select contact...), so a target row makes three
+    if as_int(s.get("ui.count"), 0) < 3:
         r.press("back", LONG)
-        skip("state", "the picker has no talk target rows")
+        skip("state", "the picker has no talk target rows: the channel has no contact or group list")
     # The focus starts on the first target; the last row ("Type a number...") has none
     v = r.wait_for(lambda x: as_int(x.get("dmr.focus_id"), 0) != 0, sections=("dmr",), what="a focus id")
     assert v["dmr.one_shot"] == "0", v
