@@ -439,13 +439,14 @@ export class Stub {
 	//
 	// The ROM giving up ends the wait with a code: rom-deaf when its greeting was seen and answers were on their way
 	// (nothing the cable sends reaches the radio: no slower sending helps), rom-booted otherwise. rom-garbled: the
-	// ROM's two frames came in a shape that can only be them, but not as their bytes (the cable reads the line wrong)
-	async waitForRom(timeout, { signal, repeat = 0 } = {}) {
+	// ROM's two frames came in a shape that can only be them, but not as their bytes (the cable reads the line wrong).
+	// greeted (with repeat): the greeting came during a load (a rom-restarted error): the bytes after it are kept
+	async waitForRom(timeout, { signal, repeat = 0, greeted = false } = {}) {
 		const until = Date.now() + timeout;
-		this.s.clear();
+		if (!greeted) this.s.clear();
 		// the answers go out in the background: a write that fails (the cable pulled) ends the wait with its error, and
 		// is never left as an unhandled rejection
-		let sending = Promise.resolve(), next = 0, heard = 0, failed = null, tail = null;
+		let sending = Promise.resolve(), next = 0, heard = greeted && repeat ? Date.now() : 0, failed = null, tail = null;
 		let had = 0, bursts = [], seen = [];
 		try {
 			while (Date.now() < until) {
@@ -516,9 +517,10 @@ export class Stub {
 	// The boot ROM's acknowledgement of `sent`, within timeout. A cable that echoes (some USB-serial cables loop TX back
 	// to RX) puts an exact copy of the frame first: it is dropped and the reading goes on. Other bytes ahead of the ack
 	// (a damaged echo, seen on a CH340 cable) are passed over: the ack is the last thing the ROM sends, so it counts
-	// when the bytes end with it. A NAK or the ROM giving up ends the wait. {ok, got, late}: got is what came instead,
-	// for the log and the error; late: the ROM gave up
+	// when the bytes end with it. A NAK or the ROM giving up ends the wait, and so does a new greeting: the ROM started
+	// again. {ok, got, late, restarted}: got is what came instead, for the log and the error; late: the ROM gave up
 	async romAck(sent, timeout) {
+		const hello = find(sent, ROM_HELLO) < 0;
 		const until = Date.now() + timeout;
 		for (;;) {
 			const b = this.s.buf;
@@ -542,6 +544,8 @@ export class Stub {
 				this.s.take(b.length);
 				return { ok: true, got: null };
 			}
+			const at = hello && !echo ? find(b, ROM_HELLO) : -1;
+			if (at >= 0) return { ok: false, restarted: true, got: this.s.take(at + ROM_HELLO.length) };
 			if (!echo && gaveUp(b, sent)) return { ok: false, late: true, got: this.s.take(Math.min(16, b.length)) };
 			if (!echo && ends(ROM_NAK)) return { ok: false, got: this.s.take(Math.min(16, b.length)) };
 			if (Date.now() >= until) return { ok: false, got: this.s.take(Math.min(16, b.length)) };
@@ -568,6 +572,13 @@ export class Stub {
 			+ (this.repeated ? "It did so even with the answer sent ahead" : "The cable or a USB hub carries it too slowly: try the slow cable mode"), "rom-late");
 	}
 
+	// The ROM greeted again during the load: the radio restarted. The bytes after the greeting stay in the buffer, for
+	// a waitForRom({ greeted }) that answers it
+	romRestarted(got) {
+		this.log(`the boot ROM greeted again during the load (received ${hexBytes(got.subarray(Math.max(0, got.length - 16)))}): the radio restarted`);
+		return new StubError("the radio restarted while the loader was being sent", "rom-restarted");
+	}
+
 	// Answer the ROM's greeting at once (it waits only about 48 ms), load the stub at `load` and start it. answered:
 	// waitForRom's slow cable mode answered already. The ROM has no timeout once it took the answer (hardware-dm32.md 13.3)
 	async loadThroughRom(image, load, progress = () => {}, { answered = false } = {}) {
@@ -586,6 +597,11 @@ export class Stub {
 				reply = concat(reply, this.s.take(this.s.buf.length));
 				quiet = -10;
 			}
+		}
+		const again = find(reply, ROM_HELLO);
+		if (again >= 0) {
+			this.s.buf = concat(reply.subarray(again + ROM_HELLO.length), this.s.buf);
+			throw this.romRestarted(reply.subarray(0, again + ROM_HELLO.length));
 		}
 		if (gaveUp(reply)) {
 			this.log(`after the boot ROM greeting: ${hexBytes(reply.subarray(0, 16))}`);
@@ -610,6 +626,7 @@ export class Stub {
 				const r = await this.romAck(frame, 1000);
 				ok = r.ok;
 				got = r.got;
+				if (!ok && r.restarted) throw this.romRestarted(got);
 				if (!ok && r.late) throw this.romLate(got);
 				if (!ok) this.log(`stub block ${i} not acknowledged (${got?.length ? `received ${hexBytes(got)}` : "nothing received"}), sending it again`);
 			}
@@ -620,6 +637,7 @@ export class Stub {
 		const go = romCmd(0x1B, be32(load));
 		await this.s.write(go);
 		const r = await this.romAck(go, 1000);
+		if (r.restarted) throw this.romRestarted(r.got);
 		if (!r.ok) {
 			this.log(`start command not acknowledged (${r.got?.length ? `received ${hexBytes(r.got)}` : "nothing received"})`);
 			throw this.romError("the start command was not acknowledged", r.got);

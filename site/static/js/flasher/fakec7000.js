@@ -446,12 +446,40 @@ export class FakeC7000 {
 	// ---- power and resets
 	// keys: the update mode keys held while switching on (a radio with the Baofeng updater enters it after the boot ROM)
 	powerOn({ keys = false } = {}) {
+		if (this.cablePower) {
+			this.cablePower = false;
+			this.state = "off";
+		}
 		if (this.state !== "off") return;
 		this.keysHeld = keys;
 		this.boot();
 	}
 
+	// The radio switched off, on a cable that powers it a little through its data line (#1802): its boot ROM greets,
+	// starts the firmware when no answer comes and greets again, and restarts at the first block of a load, over and
+	// over until the radio is switched on (powerOn)
+	poweredByCable(period = 300) {
+		this.cablePower = true;
+		this.cableBoot(period);
+	}
+
+	cableBoot(period) {
+		if (!this.cablePower || this.stream.closed) return;
+		this.state = "rom";
+		this.inb = new Uint8Array(0);
+		this.cableBoots = (this.cableBoots || 0) + 1;
+		const gen = (this.gen = (this.gen || 0) + 1);
+		this.send(new Uint8Array([0x02, 0x24, 0x00, 0x03]));
+		setTimeout(() => {
+			if (this.gen !== gen || this.state !== "rom") return;
+			this.send(new Uint8Array([0x00, 0x10, 0x00, 0x03]));
+			this.state = "off";
+			setTimeout(() => this.gen === gen && this.cableBoot(period), period / this.speed);
+		}, this.romWindow);
+	}
+
 	powerOff() {
+		this.cablePower = false;
 		this.state = "off";
 		this.bridgeUp = false;
 		this.passUp = false;
@@ -591,6 +619,10 @@ export class FakeC7000 {
 		const payload = ib.slice(4, n);
 		this.inb = ib.slice(n);
 		if (sum8(payload) !== ib[2]) return 1;
+		if (this.cablePower) {			// too little power for the load: the ROM starts again
+			this.cableBoot(300);
+			return 0;
+		}
 		if (op === 0x18) this.loaded = concat(this.loaded, payload.subarray(8));
 		else this.startStub("stub (boot ROM)");
 		this.send(new Uint8Array(this.faults.romNak ? [0x02, 0x0A, 0x00, 0x03]

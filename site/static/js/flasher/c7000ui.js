@@ -43,6 +43,9 @@ import { stampedImage } from "./stamp.js";
 
 const CH340 = 0x1A86;
 const ROM_WAIT = 180000;		// how long the page listens for the boot ROM per try
+// how long the page goes on listening once the radio restarted during a load: a radio switched off can greet on power
+// it draws through some cables, and restarts at the load (#1802), until the user switches it on
+export const connectLimits = { restartWait: 60000 };
 const BOOT_MS = 9000;			// a soft reset to RadioFoundry answering its debug link (bench 2026-10-15: 8-9 s)
 const CYCLE_WAIT_MS = 180000;	// the user switching the radio off and on after an update mode install, then its boot
 
@@ -740,11 +743,27 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			h("p", {}, t(noScreen() ? "flash.c7.connect.no_keys_dark" : hasLed() ? "flash.c7.connect.no_keys" : "flash.c7.connect.no_keys_noled")), simPower(), h("p", { class: "small" }, clock), hints, slowNote());
 		act(button(t("flash.c7.connect.cancel"), () => { ac.abort(); clearInterval(tick); cableStep(); }, { quiet: true }));
 		const stub = mkStub();
+		// the radio restarted during the load: the page answers the new greeting and loads again, with this step and its
+		// instruction to switch the radio on still on screen
+		let firstRestart = 0;
+		const romRestarted = async () => {
+			const now = Date.now();
+			firstRestart ||= now;
+			diag.note("boot ROM restarted during the load", { after: now - firstRestart });
+			if (now - firstRestart >= connectLimits.restartWait) {
+				clearInterval(tick);
+				return failed(() => romFailed(heard(), notice(t("flash.c7.connect.rom_restarts"), "bad"), reportLine()));
+			}
+			hints.replaceChildren(notice(t("flash.c7.connect.rom_restarted"), "info"));
+			return attempt(true);
+		};
+		const attempt = async (greeted = false) => {
+			const { answered } = await stub.waitForRom(Math.max(5000, t0 + ROM_WAIT - Date.now()), { signal: ac.signal, repeat: ROM_REPEAT, greeted });
+			if (gone()) return clearInterval(tick);
+			await load(stub, { answered, held: () => clearInterval(tick), onRestart: romRestarted });
+		};
 		try {
-			const { answered } = await stub.waitForRom(ROM_WAIT, { signal: ac.signal, repeat: ROM_REPEAT });
-			clearInterval(tick);
-			if (gone()) return;
-			await load(stub, { answered });
+			await attempt();
 		} catch (e) {
 			clearInterval(tick);
 			if (ac.signal.aborted && e.message === "stopped") return;
@@ -798,17 +817,30 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	};
 
 	// answered: an answer sent ahead (waitForRom repeat) reached the boot ROM already; bridge: the second SoC's BL2,
-	// through the first SoC's stub
-	const load = async (stub, { answered = false, bridge = false } = {}) => {
+	// through the first SoC's stub. held (from the listening step): that step stays on screen until the ROM took the
+	// first block, since a radio switched off can greet too (#1802); held() is called as this one replaces it.
+	// onRestart(): the radio restarted before that, and the listening step goes on
+	const load = async (stub, { answered = false, bridge = false, held = null, onRestart = null } = {}) => {
 		const prog = progressBar();
-		show({ led: "off", screen: "off" }, h("p", { class: "c7-big" }, h("b", {}, t("flash.c7.connect.rom_found"))), prog.el);
+		const draw = () => {
+			held?.();
+			held = null;
+			show({ led: "off", screen: "off" }, h("p", { class: "c7-big" }, h("b", {}, t("flash.c7.connect.rom_found"))), prog.el);
+		};
+		if (!held) draw();
 		try {
 			// one image for every radio, at the boot ROM's address (a BL2 takes it there too)
 			const st = await stubs();
-			await stub.loadThroughRom(await boardStub(), st.load, (d, n) => prog.set(d, n, t("flash.c7.connect.loader")), { answered });
+			await stub.loadThroughRom(await boardStub(), st.load, (d, n) => {
+				if (held) draw();
+				prog.set(d, n, t("flash.c7.connect.loader"));
+			}, { answered });
+			if (held) draw();
 			c.how = bridge ? "bridge" : answered ? "rom-slow" : "rom";
 			await ready(t(bridge ? "flash.second.bridge.found" : "flash.c7.connect.found_rom"), stub);
 		} catch (e) {
+			if (e?.code === "rom-restarted" && held && onRestart && !gone()) return onRestart();
+			if (held) draw();
 			if (!bridge) return failed(() => romFailed(null, errorNotice(t("flash.c7.connect.load_failed", { error: ctx.errorText(e) }))));
 			await endPass({ restart: false });
 			show({ led: "off", screen: "off" }, errorNotice(t("flash.c7.connect.load_failed", { error: ctx.errorText(e) })));

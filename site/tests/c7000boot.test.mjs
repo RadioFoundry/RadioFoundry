@@ -272,3 +272,32 @@ test("a board with a bootloader: the install never writes below the application,
 	await restoreWrite(s, sim.c, id, backup);
 	assert.ok(equal(r.progmem.subarray(0, C.app_end), sim.progmem.subarray(0, C.app_end)));
 });
+
+// Field (#1802): a radio switched off greeted on power it drew through the cable and restarted at the first block. The
+// restart is its own error, the bytes after the new greeting are kept, and once the radio is switched on the wait
+// that answers that greeting loads the stub
+test("a boot ROM that restarts during the load is a rom-restarted error; the radio switched on then takes the stub", async (t) => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	const r = new FakeC7000({ progmem: new Uint8Array(0x100000).fill(0xFF), dataSize: 0x200000, speed: 200, romWindow: 400, bootTime: 200 });
+	t.after(() => r.stop());
+	const s = new Stub(r.stream, { log: quiet });
+	r.poweredByCable();
+	const { answered } = await s.waitForRom(5000, { repeat: 30 });
+	assert.ok(answered);
+	await assert.rejects(s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, { answered }), (e) => e.code === "rom-restarted");
+	assert.equal(r.state, "rom", "the ROM greeted again");
+	setTimeout(() => r.powerOn(), 20);
+	let greeted = true, loaded = false;
+	for (let i = 0; i < 10 && !loaded; i++) {
+		const w = await s.waitForRom(5000, { repeat: 30, greeted });
+		try {
+			await s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, w);
+			loaded = true;
+		} catch (e) {
+			assert.equal(e.code, "rom-restarted");
+			greeted = true;
+		}
+	}
+	assert.ok(loaded, "the stub loaded once the radio was on");
+	assert.equal(r.state, "stub");
+});

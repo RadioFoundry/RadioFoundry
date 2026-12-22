@@ -1266,6 +1266,8 @@
  "flash.c7.connect.slow_text": "Ora è sempre attiva, in base ai commenti degli utenti e perché si connette in modo più affidabile. All'accensione la radio attende la risposta di questa pagina solo circa 1/20 di secondo, e alcuni cavi e hub USB impiegano di più. Così la pagina continua a inviare la risposta mentre accendi la radio, e una arriva in tempo. Non devi più selezionarla.",
  "flash.c7.connect.try_again": "Riprova",
  "flash.c7.connect.rom_found": "La radio ha risposto. Preparazione…",
+ "flash.c7.connect.rom_restarted": "La radio si è riavviata prima che questa pagina potesse prepararla. Una radio spenta può ricevere corrente attraverso alcuni cavi, quindi, se la radio è spenta, accendila ora.",
+ "flash.c7.connect.rom_restarts": "La radio si è riavviata ogni volta che questa pagina ha iniziato a prepararla. Accendi la radio con la batteria carica, poi seleziona Riprova.",
  "flash.c7.connect.load_failed": "Preparazione della radio non riuscita. {error}",
  "flash.c7.connect.lost": "La radio ha smesso di rispondere sul cavo. Controlla il cavo e che la radio sia accesa, poi collega di nuovo.",
  "flash.c7.connect.found_stub": "La radio è ancora in modalità aggiornamento dalla sessione precedente.",

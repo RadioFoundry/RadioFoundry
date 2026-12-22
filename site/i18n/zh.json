@@ -1266,6 +1266,8 @@
  "flash.c7.connect.slow_text": "现在它始终开启，依据用户反馈，也因为连接更可靠。电台开机时只等待约 1/20 秒让本页面应答，而某些线缆和 USB 集线器需要更长时间。因此页面会在您开机期间持续发送应答，总有一个能及时到达电台。您不再需要选择它。",
  "flash.c7.connect.try_again": "重试",
  "flash.c7.connect.rom_found": "电台有响应。正在准备……",
+ "flash.c7.connect.rom_restarted": "电台在此页面完成准备之前重新启动。关机的电台可能通过某些数据线获得供电，因此如果电台处于关机状态，请现在开机。",
+ "flash.c7.connect.rom_restarts": "每次此页面开始准备电台时，电台都会重新启动。请用充满电的电池开启电台，然后选择“重试”。",
  "flash.c7.connect.load_failed": "准备电台失败。{error}",
  "flash.c7.connect.lost": "电台在线上停止应答。请检查线缆并确认电台已开机，然后重新连接。",
  "flash.c7.connect.found_stub": "电台仍处于上次会话的更新模式。",
