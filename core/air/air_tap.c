@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "air_syms.h"
+#include "../config.h"
 
 // Samples per read: a poll reads until the tap is empty or READS_MAX reads, this many at a time (on the polling
 // task's stack)
@@ -66,10 +67,24 @@ typedef struct {
 	uint32_t t0_us;			// when sample 0 went out
 	uint32_t written;		// samples the tap took
 	uint32_t us_q16;		// microseconds a sample, x 65536
+#if CONFIG_AIR_RAW
+	bool sig;			// the measuring signal instead of symbols (tx_signal)
+	int32_t sig_amp;		// its peak, counts
+	uint32_t sig_i, sig_lead;	// samples of it sent; of nothing first (the settling time included)
+	uint64_t sig_ph, sig_step;
+#endif
 	int16_t pend[TX_SPS_MAX];
 } tx_t;
 
 static tx_t tx;
+#if CONFIG_AIR_RAW
+static air_tx_signal_t sig;
+#define SIG_ON		(tx.sig)
+#define SIG_LEAD	(tx.sig_lead)
+#else
+#define SIG_ON		false
+#define SIG_LEAD	0u
+#endif
 
 static void lock(void)
 {
@@ -296,6 +311,84 @@ __attribute__((hot)) static bool next_sym(uint8_t *dibit, int32_t ahead)
 	return true;
 }
 
+#if CONFIG_AIR_RAW
+// sin(2 pi ph / 2^32), Q15: x (a - x^2 (b - c x^2)) on the quarter wave, within 1.6e-4 (the path's own floor is lower)
+static int32_t sig_sin(uint32_t ph)
+{
+	int32_t x = (int32_t)((ph >> 15) & 0x7FFFu), x2, t;
+
+	if (ph & 0x40000000u)
+		x = 32768 - x;
+	x2 = (x * x) >> 15;
+	t = 51457 - ((21041 - ((2352 * x2) >> 15)) * x2 >> 15);
+	t = (t * x) >> 15;
+	t = t > 32767 ? 32767 : t;
+	return (ph & 0x80000000u) ? -t : t;
+}
+
+// The signal's next samples (up to TX_SPS_MAX); 0 once the tail is out. The phase and its step as the host's
+// reference computes them, mod 2^64: the step grows by step x grow / 2^32 after each sample of sine
+static uint8_t sig_samples(int16_t *out)
+{
+	uint32_t total = tx.sig_lead + sig.n + sig.tail;
+	uint8_t k = 0;
+
+	for (; k < TX_SPS_MAX && tx.sig_i < total; k++, tx.sig_i++) {
+		uint32_t i = tx.sig_i - tx.sig_lead, edge;
+		int32_t v = 0;
+
+		if (tx.sig_i >= tx.sig_lead && i < sig.n) {
+			v = (sig_sin((uint32_t)(tx.sig_ph >> 32)) * tx.sig_amp) >> 15;
+			edge = i < sig.n - 1u - i ? i : sig.n - 1u - i;
+			if (edge < sig.fade)
+				v = (int32_t)((int64_t)v * edge / sig.fade);
+			tx.sig_ph += tx.sig_step;
+			tx.sig_step += (tx.sig_step >> 32) * sig.grow + (((tx.sig_step & 0xFFFFFFFFu) * sig.grow) >> 32);
+		}
+		out[k] = (int16_t)v;
+	}
+	return k;
+}
+
+static bool tap_tx_signal(const air_tx_signal_t *s)
+{
+	const hal_baseband_t *bb = cfg != NULL ? cfg->bb : NULL;
+	bool ok = false;
+
+	if (!is_open || cfg->tx == NULL || !bb->tx_counts_per_khz || s->n == 0 || s->fade > s->n / 2u)
+		return false;
+	lock();
+	if (tx.state == TX_OFF) {
+		sig = *s;
+		tx.sig = true;
+		tx.last = true;		// nothing to queue after it
+		tx.state = TX_QUEUED;
+		ok = true;
+	}
+	unlock();
+	return ok;
+}
+#endif
+
+// The next samples for the tap: the signal's, or the next symbol's. 0: nothing now
+static uint8_t next_samples(int32_t ahead)
+{
+	uint8_t dibit;
+
+#if CONFIG_AIR_RAW
+	if (tx.sig) {
+		uint8_t n = sig_samples(tx.pend);
+
+		if (!n)
+			tx.state = TX_DRAIN;
+		return n;
+	}
+#endif
+	if (!next_sym(&dibit, ahead))
+		return 0;
+	return air_softmodem_tx_sym(cfg->tx, dibit, tx.pend);
+}
+
 // Samples to the tap until it is AHEAD_US ahead of the air at now (or full)
 __attribute__((hot)) static void tx_fill(uint32_t now)
 {
@@ -303,14 +396,15 @@ __attribute__((hot)) static void tx_fill(uint32_t now)
 
 	for (;;) {
 		int32_t ahead = (int32_t)(tx_time() - now);
-		uint8_t dibit;
 		uint16_t n;
 
 		if (tx.pend_at == tx.pend_n) {
-			if (ahead >= AHEAD_US || tx.state != TX_RUN || !next_sym(&dibit, ahead))
+			if (ahead >= AHEAD_US || tx.state != TX_RUN)
 				return;
-			tx.pend_n = air_softmodem_tx_sym(cfg->tx, dibit, tx.pend);
+			tx.pend_n = next_samples(ahead);
 			tx.pend_at = 0;
+			if (!tx.pend_n)
+				return;
 		}
 		n = bb->tx_write(tx.pend + tx.pend_at, (uint16_t)(tx.pend_n - tx.pend_at));
 		tx.pend_at = (uint8_t)(tx.pend_at + n);
@@ -328,12 +422,24 @@ static bool tx_begin(void)
 	if (!is_open || cfg->tx == NULL)
 		return false;
 	lock();
-	if (tx.state == TX_QUEUED && tx.count) {
+	if (tx.state == TX_QUEUED && (tx.count || SIG_ON)) {
 		rx_end();
+#if CONFIG_AIR_RAW
+		if (tx.sig) {
+			uint32_t amp = (uint32_t)sig.dev_hz * bb->tx_counts_per_khz / 1000u;
+
+			tx.state = TX_RUN;
+			tx.sig_amp = (int32_t)(amp > 32767u ? 32767u : amp);
+			tx.sig_lead = (uint32_t)bb->tx_settle_ms * (bb->tx_rate_hz / 1000u) + sig.lead;
+			tx.sig_step = sig.step;
+		} else
+#endif
 		if (air_softmodem_tx_open(cfg->tx, prof, bb)) {
 			tx.state = TX_RUN;
 			tx.tail = air_softmodem_tx_tail(cfg->tx);
 			tx.settle = tx.settle0 = (uint16_t)(((uint32_t)bb->tx_settle_ms * prof->sym_rate) / 1000u);
+		}
+		if (tx.state == TX_RUN) {
 			tx.us_q16 = (uint32_t)((1000000ull << 16) / bb->tx_rate_hz);
 			tx.written = 0;
 			tx.pend_n = tx.pend_at = 0;
@@ -375,10 +481,12 @@ __attribute__((hot)) static void tx_poll(void)
 	uint32_t now = bb->now_us();
 
 	if (!tx.started) {
+		// The first queued symbol's center: after the settling symbols and the transmitter's look-ahead. The
+		// signal's first sample: after its lead
+		uint32_t first = SIG_ON ? SIG_LEAD : (uint32_t)(cfg->tx->lead + tx.settle0) * cfg->tx->sps;
+
 		tx.started = true;
-		// The first queued symbol's center: after the settling symbols and the transmitter's look-ahead
-		emit(AIR_EV_TX_STARTED, tx.t0_us + (uint32_t)(((uint64_t)(cfg->tx->lead + tx.settle0) * cfg->tx->sps *
-								  tx.us_q16) >> 16));
+		emit(AIR_EV_TX_STARTED, tx.t0_us + (uint32_t)(((uint64_t)first * tx.us_q16) >> 16));
 	}
 	while (tx.space_due && tx.state >= TX_RUN) {
 		tx.space_due--;
@@ -491,9 +599,18 @@ static bool tap_rx_counts(air_rx_counts_t *c)
 	return true;
 }
 
+static uint16_t tap_tx_settle_ms(void)
+{
+	return cfg != NULL && cfg->bb != NULL ? cfg->bb->tx_settle_ms : 0u;
+}
+
 const hal_air_t air_tap = {
 	.fit = fit, .open = tap_open, .close = tap_close, .rx_restart = tap_rx_restart, .tx_begin = tx_begin,
 	.tx_queue = tx_queue, .tx_space = tx_space, .tx_end = tx_end, .tx_abort = tx_abort,
 	.now_us = tap_now_us, .slot_clock = NULL, .slot_slew = NULL, .rx_load = tap_rx_load, .rx_counts = tap_rx_counts,
+#if CONFIG_AIR_RAW
+	.tx_signal = tap_tx_signal,
+#endif
+	.tx_settle_ms = tap_tx_settle_ms,
 	.tx_chunk_syms = TX_CHUNK, .tx_queue_depth = TX_DEPTH, .tx_lead_ms = TX_LEAD_MS, .time_accuracy_us = TIME_US,
 };

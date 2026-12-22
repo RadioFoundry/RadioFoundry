@@ -94,7 +94,7 @@ RV and GAV: 0 accepted, 1 failed (try again), 2 denied, 3 refused. The service t
 opcode of the request it answers.
 
 Not decoded, counted by opcode in the view and skipped: every other opcode of the standard table; any block with a
-MFID other than `0x00` or `0x01` (a manufacturer's own message, whatever its opcode); any protected block (its
+MFID other than `0x00` or `0x01` except the regroup messages below; any protected block (its
 arguments are encrypted). A multi-block trunking packet's header is recognized (format `0x15` or `0x17`, service
 access point 61 or 63) and its opcode kept in the view. One-block outbound AMBTC (`0x17`) network status (`0x3B`)
 and RFSS status (`0x3A`) bodies are decoded for standard MFIDs. Header CRC-16 and body CRC-32 must both pass.
@@ -174,6 +174,22 @@ Hunting:
 A candidate without a frequency (a channel number whose identifier is not known yet) is passed over. With WACN and
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
 system but not the WACN: it settles a candidate only when the WACN is any.
+
+**Group regrouping (TIA-102.AABH, sections 2 through 6 and Annex A).** The follower tracks one
+supergroup for the selected talkgroup. It learns membership from CRC-verified MFID `0x90` add/delete commands
+or an MFID `0xA4` group-targeted regroup command with a nonzero sequence number. It follows MFID `0x90`
+grants (including single-block AMBTC with both CRCs valid) and updates, or ordinary group grants and updates
+for the learned supergroup. MFID `0x90` group user link control identifies the group and source on late entry.
+Two-slot grants use the same membership and the assigned slot on receivers that support
+[Phase 2](p25-phase2.md). A protected regroup call stays muted. Affiliation stays on the selected talkgroup.
+PTT still requests the selected talkgroup. That matches an MFID `0xA4` patch (AABH 2.3.1), but in an MFID
+`0x90` regroup AABH 3.3 has the radio talk on the supergroup with `MOT_GRG_V_REQ`, which is not written.
+
+A matching deletion, cancellation, replacement, new hunt, system change or 20 seconds without a refresh on
+control ends membership. Time on voice does not count. An ordinary grant for the member ends a two-way patch.
+For one-way simulselect that grant still admits the learned supergroup in the header and link control.
+An unrelated group in link control sends the radio back to control. Repeats for that channel and talkgroup
+are ignored for 1.5 seconds from the mismatch, without extending the wait.
 
 Following a grant (group: `talk_group`, the `groups` list, or every group with `P25_FOLLOW_ALL_GROUPS`; unit to unit:
 to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
@@ -306,6 +322,10 @@ Memory: the follower, its configuration and its control channel and identifier t
 memory the board places for P25 (the vocoder's, where it lends it); the system read from the codeplug shares the voice
 path's part, which it needs only until the voice path starts. The radio task keeps a copy of the follower's view for
 other tasks (about 150 bytes).
+
+While hunting or holding a control channel, the call layer passes units to the follower but ignores voice
+headers and voice frames. Only a tune to a granted voice channel enables call reception. A stray voice unit
+therefore cannot open the speaker, light the receive LED or leave Home showing RX on a control channel.
 
 What the user sees: `p25.trunk` in the radio view (`RADIO_P25_TRUNK_*`: finding the system, on the control channel,
 following a call). Home's talk line says "Finding system" or "Following TG 201" (the grant's group until the call's

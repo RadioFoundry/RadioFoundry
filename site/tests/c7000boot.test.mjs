@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { equal, le32, u32le, concat } from "../static/js/flasher/bytes.js";
-import { Stub, StubError, stubImages, ROM_FLAG, romFlagSector } from "../static/js/flasher/stub.js";
+import { Stub, StubError, stubImages, keepWriting, ROM_FLAG, romFlagSector } from "../static/js/flasher/stub.js";
 import { Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options, STOCK_ENTRY } from "../static/js/flasher/fakec7000.js";
@@ -41,7 +41,7 @@ async function connect(t, id) {
 	setTimeout(() => r.powerOn(), 50);
 	await s.waitForRom(5000);
 	await s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load);
-	await s.configure({ ...C.boards[id].stub_board, protect: C.boards[id].protect || [] });
+	await s.configure({ ...C.boards[id].stub_board, protect: C.boards[id].protect || [], rom_entry: romEntry(C, id) });
 	return { sim, r, s, radio };
 }
 
@@ -74,7 +74,7 @@ test("the data names a board the boot ROM starts directly, with its entry and it
 });
 
 for (const id of DIRECT) {
-	test(`${id}: whole backup, codec from the radio, install, the flag sector last naming the entry, restart`, async (t) => {
+	test(`${id}: whole backup, codec from the radio, install, the flag sector before the start sector naming the entry, restart`, async (t) => {
 		const { sim, r, s } = await connect(t, id);
 		const backup = await s.dump("progmem", 0, c7.totalSize(C, id));
 		assert.equal(backup.length, c7.totalSize(C, id), "the whole program flash is read");
@@ -93,7 +93,8 @@ for (const id of DIRECT) {
 		assert.ok(equal(r.progmem.subarray(4096, C.app_start), sim.progmem.subarray(4096, C.app_start)), "nothing else below the application written");
 		assert.ok(equal(r.progmem.subarray(C.app_start, C.app_start + data.length), data), "application and codec slot written");
 		assert.ok(equal(r.progmem.subarray(C.app_end), sim.progmem.subarray(C.app_end)), "nothing past the application area written");
-		assert.equal(order.at(-1), 0, "the flag sector is the last written");
+		assert.equal(order.at(-1), C.app_start, "the start sector is the last written");
+		assert.equal(order.at(-2), 0, "the flag sector goes in just before it, while the start sector is blank");
 		assert.equal(states.get(0), "written");
 		assert.equal(res.written, order.length);
 		const seen = new Map();
@@ -110,7 +111,7 @@ for (const id of DIRECT) {
 		assert.ok(p, "RadioFoundry answers after the restart");
 	});
 
-	test(`${id}: an install stopped before the flag sector leaves the radio starting its original firmware; run again, it completes`, async (t) => {
+	test(`${id}: an install stopped at the flag sector reads uncommitted, so nothing restarts the radio; run again, it completes`, async (t) => {
 		const { sim, r, s } = await connect(t, id);
 		const backup = await s.dump("progmem", 0, c7.totalSize(C, id));
 		const { target: [start, data] } = await installData(sim, id, backup);
@@ -122,12 +123,90 @@ for (const id of DIRECT) {
 		};
 		await assert.rejects(installWrite(s, sim.c, id, start, data), /cable was pulled/);
 		assert.deepEqual(flagOf(r.progmem), [[...ROM_FLAG], STOCK_ENTRY], "the flag still names the original firmware");
-		r.fwKind = null;
-		assert.equal(r.firmware(), "stock");
+		assert.equal(await s.committed(C.app_start), false, "the start sector is still blank: the radio reads uncommitted");
+		assert.ok(s.mayBeIncomplete());
+		let reset = 0;
+		const resetChip = s.resetChip.bind(s);
+		s.resetChip = async () => { reset++; };
+		await assert.rejects(s.restartFirmware(C.app_start), (e) => e.refusal === true);
+		assert.equal(reset, 0, "no restart into the original firmware over a half-installed application");
+		s.resetChip = resetChip;
 		s.writeSector = writeSector;
 		const res = await installWrite(s, sim.c, id, start, data);
-		assert.equal(res.written, 1, "only the flag sector is left to write");
+		assert.equal(res.written, 2, "the flag sector, then the start sector");
 		assert.equal(u32le(r.progmem, 4), C.boards[id].rom_entry);
+		assert.equal(await s.committed(C.app_start), true);
+	});
+
+	test(`${id}: the "may be incomplete" fact from attach to restart, and the flag sector's plan, range and commit`, async (t) => {
+		const { sim, r, s } = await connect(t, id);
+		const backup = await s.dump("progmem", 0, c7.totalSize(C, id));
+		const { target: [start, data] } = await installData(sim, id, backup);
+		const entry = C.boards[id].rom_entry;
+		r.progmem.fill(0x5A, 8, 4096);	// bytes past the flag that only the first plan's read still has after a drop
+		// a radio never installed: the original firmware's flag counts as complete
+		await s.readState(C.app_start);
+		assert.ok(!s.mayBeIncomplete(), "the original firmware's flag names its own entry: complete");
+		assert.equal(await s.committed(C.app_start), true);
+		// a stop an earlier visit left (the start sector blank) is read before the id check can fail
+		const startSector = r.progmem.slice(C.app_start, C.app_start + 4096);
+		r.progmem.fill(0xFF, C.app_start, C.app_start + 4096);
+		const checkId = s.checkId;
+		s.checkId = async () => { throw new StubError("the id read failed"); };
+		await assert.rejects(installWrite(s, sim.c, id, start, data), /id read failed/);
+		assert.ok(s.mayBeIncomplete(), "read before the id check");
+		s.checkId = checkId;
+		r.progmem.set(startSector, C.app_start);
+		s.touched = false;
+		// the flag sector's range refused before the link check and any erase
+		const protect = s.protect, before = r.progmem.slice();
+		let linked = 0;
+		const checkLink = s.checkLink.bind(s);
+		s.checkLink = async () => { linked++; return checkLink(); };
+		s.protect = [...protect, { mem: "progmem", start: 0, end: 4096, what: "test" }];
+		await assert.rejects(installWrite(s, sim.c, id, start, data), (e) => e.refusal === true);
+		assert.ok(equal(r.progmem, before) && linked === 0, "nothing sent past the reads");
+		s.protect = protect;
+		// a drop between sector 0's erase and its program: the rerun keeps the first plan's bytes past the flag
+		const writeSector = s.writeSector.bind(s);
+		s.writeSector = async (addr, sec) => {
+			if (addr === 0) {
+				r.progmem.fill(0xFF, 0, 4096);
+				throw new StubError("the cable was pulled");
+			}
+			return writeSector(addr, sec);
+		};
+		await assert.rejects(installWrite(s, sim.c, id, start, data), /cable was pulled/);
+		s.writeSector = writeSector;
+		await installWrite(s, sim.c, id, start, data);
+		assert.ok(r.progmem.subarray(8, 4096).every((b) => b === 0x5A), "the rest of the flag sector kept across the rerun");
+		assert.ok(!s.mayBeIncomplete(), "the commit written and verified: complete again");
+		// a restart whose read fails after a verified install: still complete, nothing sent
+		const spi = s.spi.bind(s);
+		s.resetSent = true;
+		s.spi = async () => { throw new StubError("no clean reply"); };	// committed()'s reads are plain SPI reads
+		await assert.rejects(s.restartFirmware(C.app_start), /no clean reply/);
+		assert.ok(!s.mayBeIncomplete() && !s.resetSent, "a failed restart read: no 'no firmware', and no reset said to be sent");
+		await assert.rejects(s.readState(C.app_start), /no clean reply/);
+		assert.ok(!s.mayBeIncomplete(), "a state read that fails with nothing erased: not 'may be incomplete'");
+		s.spi = spi;
+		// a restore of the original firmware: its flag names its own entry, and the radio is complete
+		r.progmem.set(le32(STOCK_ENTRY), 4);
+		assert.equal(await s.committed(C.app_start), true, "a flag naming another entry counts");
+		// no flag at all: the boot ROM starts nothing, so no restart
+		r.progmem.fill(0xFF, 0, 8);
+		await assert.rejects(s.restartFirmware(C.app_start), (e) => e.refusal === true);
+		r.progmem.set(concat(ROM_FLAG, le32(STOCK_ENTRY)), 0);
+		// a restore that keeps the start sector (carve over it): the flag still goes in, last, and is counted
+		const states = new Map();
+		s.protect = [...protect, { mem: "progmem", start: C.app_start, end: C.app_start + 4096, what: "test" }];
+		const res = await s.writeProgram(data, start, { appStart: C.app_start, appEnd: C.app_end, carve: true,
+			onSector: (a, st) => states.set(a, st), romFlag: async () => romFlagSector(await s.dump("progmem", 0, 4096), entry) });
+		s.protect = protect;
+		assert.equal(u32le(r.progmem, 4), entry, "the flag names the entry");
+		assert.equal(states.get(0), "written");
+		assert.equal(res.written, 1, "the flag counted");
+		assert.equal(await s.committed(C.app_start), true);
 	});
 
 	test(`${id}: the restore of the whole backup puts the original firmware and its flag back; a backup without the flag is refused`, async (t) => {
@@ -156,6 +235,22 @@ for (const id of DIRECT) {
 		assert.equal(r.firmware(), "stock", "the boot ROM starts the original firmware again");
 	});
 }
+
+test("keepWriting: a drop in a rerun's reads, before that run's own erase, is tried again", async () => {
+	let runs = 0;
+	const stub = { runWrote: false, mayBeIncomplete: () => true, reconnect: async () => {} };
+	const r = await keepWriting(stub, async () => {
+		runs++;
+		if (runs === 1) {
+			stub.runWrote = true;
+			throw new DOMException("the cable was pulled after the erase", "NetworkError");
+		}
+		if (runs === 2) throw new DOMException("the cable was pulled during the rerun's reads", "NetworkError");
+		return { written: 1, same: 0 };
+	});
+	assert.equal(runs, 3);
+	assert.equal(r.written, 1);
+});
 
 test("a board with a bootloader: the install never writes below the application, a restore never asks for a flag", async (t) => {
 	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null && C.boards[b].bootloader_id);
