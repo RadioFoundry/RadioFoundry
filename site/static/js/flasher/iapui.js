@@ -803,10 +803,10 @@ export function makeStockRoutes(host) {
 				fill(status, h("p", { class: "muted c7-big" }, t("flash.iap.erasing")));
 				prog.el.hidden = false;
 				await loader.write(image, { signal: stop.signal, restore, name,
-					onPhase: (p) => {
+					onPhase: (p, { run = 1, runs = 1 } = {}) => {
 						clearInterval(erasing);
 						if (p === "erase") erasing = eraseBar(prog, t("flash.iap.erasing"));
-						fill(status, h("p", { class: "muted c7-big" }, t(p === "erase" ? "flash.iap.erasing" : "flash.iap.writing")));
+						fill(status, run > 1 ? notice(t("flash.iap.write_again", { n: run, total: runs }), "info") : null, h("p", { class: "muted c7-big" }, t(p === "erase" ? "flash.iap.erasing" : "flash.iap.writing")));
 					},
 					onPage: (i, n) => { if (i > 0) ctx.flashMark(started, "first_byte"); prog.set(i, n, t("flash.iap.page", { done: i, total: n })); } });
 				ctx.flashMark(started, "last_byte");
@@ -822,9 +822,10 @@ export function makeStockRoutes(host) {
 				await busy(false);
 				// a block the radio never took, the loader's retries spent: a second in a row on this cable is the cable,
 				// which loses the same data on every try (users repeated one such write 19 times). Counted per stream, so
-				// another cable starts again; block numbers wrap, so block 0 counts too
+				// another cable starts again; block numbers wrap, so block 0 counts too. A loader that wrote more than
+				// once by itself counts each of them (e.tries)
 				const lost = Number.isInteger(e?.block);
-				c.blockFails = lost ? (c.blockFailStream === c.stream ? c.blockFails || 0 : 0) + 1 : 0;
+				c.blockFails = lost ? (c.blockFailStream === c.stream ? c.blockFails || 0 : 0) + (e.tries ?? 1) : 0;
 				c.blockFailStream = c.stream;
 				if (left()) return;
 				const stopped = e.message === "stopped";

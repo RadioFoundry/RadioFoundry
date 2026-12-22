@@ -1588,6 +1588,7 @@
  "flash.both.again": "重新安装",
  "flash.iap.erasing": "正在清除旧固件……",
  "flash.iap.writing": "正在写入……",
+ "flash.iap.write_again": "部分数据未能完整到达电台，因此本页面正在重新开始写入。这是第 {n} 次尝试，共 {total} 次。请保持电台开机并保持线缆连接。",
  "flash.iap.page": "正在写入第 {done}/{total} 部分",
  "flash.iap.ok": "安装完成并已校验。电台现在启动 RadioFoundry。",
  "flash.iap.cancelled": "已取消。您可以随时重新开始安装。",

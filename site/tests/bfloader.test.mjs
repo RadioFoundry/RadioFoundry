@@ -95,6 +95,7 @@ test("Baofeng updater: a block refused every time stops the write and names it; 
 	fake.corrupt.delete = () => true;	// damaged on every transfer
 	const img = app(4096);
 	await assert.rejects(loaderOn(s, { runs: 3 }).write(img), (e) => {
+		assert.equal(e.tries, 3);
 		assert.ok(e instanceof BfError);
 		assert.match(e.message, /block 2: refused \(18\)/);
 		assert.match(e.message, /erased/);
@@ -141,7 +142,7 @@ test("Baofeng updater: a radio that restarted during the write is reported, neve
 	img[3 * 1024 - 20] = 0x04;		// in the rest of block 3: the loader takes it as the end of the transfer
 	const { s, fake } = bench({ restMs: 20 });
 	pausing(3, 500, 60)(s, fake);
-	await assert.rejects(loaderOn(s, { quiet: 100, runs: 2 }).write(img), (e) => e.block === 3 && /Enter update mode again/.test(e.message));
+	await assert.rejects(loaderOn(s, { quiet: 100, runs: 2 }).write(img), (e) => e.block === 3 && e.tries === 1 && /Enter update mode again/.test(e.message));
 	assert.ok(fake.done && fake.blocks.length === 2);
 });
 

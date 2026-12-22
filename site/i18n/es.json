@@ -1588,6 +1588,7 @@
  "flash.both.again": "Instalar de nuevo",
  "flash.iap.erasing": "Borrando el firmware anterior…",
  "flash.iap.writing": "Escribiendo…",
+ "flash.iap.write_again": "Algunos datos no llegaron intactos a la radio, así que esta página está empezando de nuevo la escritura. Este es el intento {n} de {total}. Deja la radio encendida y el cable conectado.",
  "flash.iap.page": "Escribiendo parte {done} de {total}",
  "flash.iap.ok": "Instalación completada y verificada. La radio ahora arranca RadioFoundry.",
  "flash.iap.cancelled": "Cancelado. Puedes volver a iniciar la instalación cuando quieras.",
