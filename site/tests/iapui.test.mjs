@@ -118,8 +118,8 @@ test("factory update mode: leaving the step while the page listens stops the lis
 	assert.ok(r2.calls.aborted && r2.calls.write === 0);
 });
 
-test("factory update mode: a session without its cable, or with a lost one, opens it again before it listens", async () => {
-	for (const stream of [null, { lost: true }]) {
+test("factory update mode: a session without its cable, or with a lost or faulty one, opens it again before it listens", async () => {
+	for (const stream of [null, { lost: true }, { lost: false, fault: new Error("stalled") }]) {
 		let opened = 0, refuse = true;
 		const r = route(radio, { reopen: async () => {
 			opened++;

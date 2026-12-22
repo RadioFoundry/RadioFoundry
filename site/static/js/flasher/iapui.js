@@ -103,6 +103,9 @@ function variantNote(vd, radio) {
 	return notice(t("flash.variant.backup_only", { variant: what }), "info");
 }
 
+// A cable that can still be used: not gone from the computer, and no write on it stalled (SerialStream.lost, fault)
+const usable = (stream) => !!stream && !stream.lost && !stream.fault;
+
 // host: what c7000ui.js hands over ({S, ctx, C, boardId, session, busy, loader, fill, stubImage}); loader(session) makes
 // the update mode's protocol object (listen, write)
 export function makeStockRoutes(host) {
@@ -485,9 +488,9 @@ export function makeStockRoutes(host) {
 			S().forward(null);
 		};
 
-		// the cable, opened again when it was pulled out (a lost port: SerialStream.lost)
+		// the cable, opened again when it was pulled out or stopped taking data
 		const cable = async () => {
-			if (c.stream && !c.stream.lost) return c.stream;
+			if (usable(c.stream)) return c.stream;
 			return reopen();
 		};
 
@@ -739,9 +742,9 @@ export function makeStockRoutes(host) {
 			prog.el.hidden = true;
 			const stop = new AbortController();
 			S().forward(button(t("flash.c7.connect.cancel"), () => stop.abort(), { quiet: true }));
-			// The session has no cable (a cable fault dropped it before this step) or its device went away: opened again
-			// here, on the user's click, or every try would fail on the missing one
-			if (reopen && (!c.stream || c.stream.lost)) {
+			// The session has no cable (a cable fault dropped it before this step) or one that can't be used any more: opened
+			// again here, on the user's click, or every try would fail on it
+			if (reopen && !usable(c.stream)) {
 				c.iapReady = false;
 				try {
 					await reopen();
