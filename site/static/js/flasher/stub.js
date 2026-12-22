@@ -441,8 +441,8 @@ export class Stub {
 	// (nothing the cable sends reaches the radio: no slower sending helps), rom-booted otherwise. rom-garbled: the
 	// ROM's two frames came in a shape that can only be them, but not as their bytes (the cable reads the line wrong).
 	// greeted (with repeat): the greeting came during a load (a rom-restarted error): the bytes after it are kept, and a
-	// ROM that gives up doesn't end the wait (never rom-deaf)
-	async waitForRom(timeout, { signal, repeat = 0, greeted = false } = {}) {
+	// ROM that gives up doesn't end the wait (never rom-deaf) before restartsUntil (a Date.now() time), then rom-restarts
+	async waitForRom(timeout, { signal, repeat = 0, greeted = false, restartsUntil = Infinity } = {}) {
 		const until = Date.now() + timeout;
 		if (!greeted) this.s.clear();
 		// the answers go out in the background: a write that fails (the cable pulled) ends the wait with its error, and
@@ -494,6 +494,7 @@ export class Stub {
 					this.s.take(b.length);
 					// it took an answer before it restarted, so the cable carries them: the next greeting may go better
 					if (greeted) {
+						if (Date.now() >= restartsUntil) throw new StubError("the radio restarted every time before it took the loader", "rom-restarts");
 						heard = had = 0;
 						bursts = [];
 						seen = [];

@@ -758,7 +758,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			return attempt(true);
 		};
 		const attempt = async (greeted = false) => {
-			const { answered } = await stub.waitForRom(Math.max(5000, t0 + ROM_WAIT - Date.now()), { signal: ac.signal, repeat: ROM_REPEAT, greeted });
+			const wait = Math.max(5000, t0 + ROM_WAIT - Date.now()), restartsUntil = firstRestart + connectLimits.restartWait;
+			const { answered } = await stub.waitForRom(wait, { signal: ac.signal, repeat: ROM_REPEAT, greeted, restartsUntil });
 			if (gone()) return clearInterval(tick);
 			await load(stub, { answered, held: () => clearInterval(tick), onRestart: romRestarted });
 		};
@@ -775,7 +776,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			// its greeting and sign-off came in as other bytes: the cable reads the line wrong, and so a try again
 			// with the cable as it is can't go better either
 			if (e?.code === "rom-garbled" && !cableTrouble()) return cableFaulty({ code: "rom_garbled", bytes: got?.bytes ?? 0, errors: got?.errors ?? 0 });
-			failed(() => romFailed(got, notice(t(e?.code === "rom-booted" ? "flash.c7.connect.rom_booted" : "flash.c7.connect.no_rom"), "bad"), reportLine()));
+			failed(() => romFailed(got, notice(t({ "rom-booted": "flash.c7.connect.rom_booted", "rom-restarts": "flash.c7.connect.rom_restarts" }[e?.code]
+				|| "flash.c7.connect.no_rom"), "bad"), reportLine()));
 		}
 	};
 	// The bytes and line errors (breaks, framing errors) the cable's port counted, or null for a port that doesn't count

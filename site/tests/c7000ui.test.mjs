@@ -996,6 +996,36 @@ test("connect step: a radio that keeps restarting at the first block ends in a m
 	assert.ok([forwards.at(-1)].flat().some((x) => x?.textContent === "Try Again"));
 });
 
+test("connect step: a radio that restarts once and then only greets and gives up ends in the same message", async (t) => {
+	const was = c7ui.connectLimits.restartWait;
+	c7ui.connectLimits.restartWait = 600;
+	t.after(() => { c7ui.connectLimits.restartWait = was; });
+	const sent = [];
+	let loads = 0, timer = null;
+	t.after(() => clearInterval(timer));
+	const stream = { buf: new Uint8Array(0), received: 0, lineErrors: 0, clear() { this.buf = new Uint8Array(0); },
+		take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+		async write(b) { sent.push(b); if (b.length > 64 && b[1] === 0x18 && !loads++) { cycle(); timer = setInterval(cycle, 250); } }, async close() {} };
+	const say = (...b) => { stream.buf = Uint8Array.of(...stream.buf, ...b); stream.received += b.length; };
+	// no answer is taken after the first restart: the greeting, and the sign-off 48 ms later
+	const cycle = () => { say(0x02, 0x24, 0x00, 0x03); setTimeout(() => say(0x00, 0x10, 0x00, 0x03), 48); };
+	const forwards = [];
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message,
+		stubJson: async () => json("c7000-stub.json") });
+	deadCable(state, stream);
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	for (let i = 0; i < 500 && ![forwards.at(-1)].flat().some((x) => x?.textContent === "Radio Is Off"); i++) await sleep(20);
+	[forwards.at(-1)].flat().find((x) => x?.textContent === "Radio Is Off").click();
+	for (let i = 0; i < 200 && !sent.some((b) => b.length === 4 && b[1] === 0x14); i++) await sleep(10);
+	say(0x02, 0x24, 0x00, 0x03);
+	for (let i = 0; i < 400 && !/restarted every time/.test(box.textContent); i++) await sleep(10);
+	assert.match(box.textContent, /restarted every time this page began to prepare the radio/);
+	assert.doesNotMatch(box.textContent, /Cable Problem Detected/);
+	assert.ok([forwards.at(-1)].flat().some((x) => x?.textContent === "Try Again"));
+});
+
 // Field: a PL2303 adapter in a bad state read the line at another rate; the page listened on for its full 3 minutes
 test("connect step: the radio's greeting read at the wrong rate is said as a cable fault at once, with Try Again", async () => {
 	const stream = { buf: new Uint8Array(0), received: 0, lineErrors: 0, clear() { this.buf = new Uint8Array(0); },

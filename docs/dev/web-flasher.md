@@ -708,7 +708,8 @@ greeting (`waitForRom({ greeted })` keeps the bytes after it) and loads again, w
 A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
 listening.
 After `connectLimits.restartWait` (60 s) of restarts, the step ends with a message that the radio restarted at every
-load, with Try Again and the factory update mode. A restart after block 0 fails the load as before.
+load, with Try Again and the factory update mode. That holds too for a radio that only greets and gives up in that
+time (`rom-restarts`). A restart after block 0 fails the load as before.
 
 The session holds a stub only once it answered HELLO. A cable whose reading stopped (the device lost) is dropped
 before a step uses it, and after a failed backup, restore or check read the page asks the stub for HELLO: one that
