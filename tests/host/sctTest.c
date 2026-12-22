@@ -5154,6 +5154,80 @@ static void test_pcm_stall(void)
 	m->pcm_stop();
 }
 
+// A transmission on the stream's microphone with the board's speaker feed: the chip's microphone blocks go on, but it
+// takes no speaker block. The switch goes out again as a new session, and the feed goes on with the next request
+static void test_spk_stall(void)
+{
+	static const uint8_t on[] = { 0x84, 0xA9, 0x61, 0x00, 0x05, 0x00, 0x3F, 0x7D, 0xF4 };
+	static int16_t buf[HAL_DMR_PCM_WORDS];
+	sct_dmr_port_t pr = port;
+	sct_dmr_stats_t st;
+	uint32_t t = 0;
+	uint8_t half = 0;
+
+	pr.pcm_ctl = 0x7DF4;
+	pr.pcm_wake = pcm_wake;
+	pr.pcm_wait = pcm_wait;
+	pr.spk_pull = spk_pull_test;
+	sct_dmr_init(&pr);
+	nsent = 0;
+	pcm_stop_in_cb = false;
+	sct_dmr_poll(0);
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	m->pcm_tx(true);
+	uint8_t session = 0;	// the last switch's
+	for (int i = 0; i < nsent; i++)
+		if (memcmp(sent[i].pkt, on, sizeof(on)) == 0)
+			session = sent[i].pkt[9];
+	CHECK(session != 0);
+	for (int i = 0; i < 20; i++, t += 20) {
+		mic_run(100, t);
+		chip_spk_request(half, t + 1);
+		half ^= 0x02;
+		sct_dmr_poll(t + 2);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.pcm_spk == 20 && st.spk_stalls == 0 && st.spk_held == 0);
+
+	// No requests: one switch per SCT_DMR_SPK_STALL_MS, with a new session, and nothing else
+	for (int k = 1; k <= 2; k++) {
+		nsent = 0;
+		for (int i = 0; i < SCT_DMR_SPK_STALL_MS / 20; i++, t += 20) {
+			mic_run(100, t);
+			sct_dmr_poll(t + 2);
+		}
+		sct_dmr_get_stats(&st);
+		CHECK(st.spk_stalls == (uint32_t)k && st.pcm_stalls == 0);
+		CHECK(nsent == 1 && memcmp(sent[0].pkt, on, sizeof(on)) == 0 && sent[0].pkt[9] == (uint8_t)(session + k) &&
+		      sent[0].pkt[10] == 0x03);
+	}
+	// Requests again, from either half: each one gets its block
+	nsent = 0;
+	spk_next = 0;
+	chip_spk_request(half ^ 0x02, t);
+	CHECK(nsent == 1 && spk_block_is(0, 0));
+
+	// The chip asks but still holds a block: the same
+	for (int i = 0; i < SCT_DMR_SPK_STALL_MS / 20; i++, t += 20) {
+		mic_run(100, t + 20);
+		chip_spk_request(half | 0x01, t + 20);
+		sct_dmr_poll(t + 20);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.spk_stalls == 3 && st.spk_held == SCT_DMR_SPK_STALL_MS / 20);
+
+	// Receive: the callback's blocks, which the pcm_watch covers
+	m->pcm_tx(false);
+	for (int i = 0; i < 10; i++, t += 20) {
+		mic_run(100, t + 20);
+		sct_dmr_poll(t + 20);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.spk_stalls == 3);
+	m->pcm_stop();
+	sct_dmr_init(&port);
+}
+
 static void test_pcm(void)
 {
 	static const uint8_t setup[] = { SCT_F_CARRIER_READY, 0, SCT_F_WORK_MODE, 0, 0, 0, SCT_F_PROCESS_MODE, 0x02 };
@@ -6141,6 +6215,7 @@ int main(void)
 	test_rec_ring();
 	test_pcm_playback();
 	test_pcm_stall();
+	test_spk_stall();
 	test_rec_spk();
 	test_pcm_spk();
 	test_pcm_tx();

@@ -78,10 +78,11 @@ __attribute__((noinline)) bool sct_board_view_line(uint8_t i, char *buf, uint8_t
 	case 1:
 		line_engine(buf, len, b, &st);
 		break;
-	case 2:		// the PCM stream: microphone blocks, speaker blocks, lost, waits, microphone lost, stalls
-		dl_fmt(buf, len, "pcm=%lu,%lu,%lu,%lu,%lu,%lu", (unsigned long)st.pcm_mic, (unsigned long)st.pcm_spk,
+	case 2:		// the PCM stream: microphone blocks, speaker blocks, lost, waits, microphone lost, stalls,
+			// the board's speaker feed: stalls, requests that took no block
+		dl_fmt(buf, len, "pcm=%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu", (unsigned long)st.pcm_mic, (unsigned long)st.pcm_spk,
 		       (unsigned long)st.pcm_spk_lost, (unsigned long)st.pcm_spk_wait, (unsigned long)st.pcm_mic_lost,
-		       (unsigned long)st.pcm_stalls);
+		       (unsigned long)st.pcm_stalls, (unsigned long)st.spk_stalls, (unsigned long)st.spk_held);
 		break;
 	case 3:		// the encoder's frames for the MCU (rec_begin): given, lost
 		dl_fmt(buf, len, "rec=%lu,%lu", (unsigned long)st.rec_frames, (unsigned long)st.rec_lost);

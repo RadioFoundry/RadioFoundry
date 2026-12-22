@@ -508,6 +508,7 @@ request. Begin and each return to playback send `VOCODER_IO_SET` `pcm_play_io` a
 | End | control: `MEMORY_RW` of `pcm_ctl` to 0; DMR: `WORK_MODE` 00 00 00; during a transmission, then `codec_rec_end` |
 | Chip restart | the switch clears: the driver sends Begin again, after `codec_rec` during a transmission |
 | Stall | no microphone block or speaker request for 200 ms (`PCM_STALL_MS`): the driver sends Begin again and counts `pcm_stalls` and a miss (section 11). The third stall in a row is a stream fault: the driver then sends nothing more and leaves the stream to the restart |
+| Speaker stall | in a transmission on the board's speaker feed (`spk_pull`), no block taken for 100 ms (`SCT_DMR_SPK_STALL_MS`) while the microphone's still come: the driver writes `pcm_ctl` again with the next session number and counts `spk_stalls`. The carrier has no modulation meanwhile. The board ends the transmission (`tx_failed`) only after several tries, 600 ms |
 
 In this work mode the codec's outputs carry more than the MCU's speaker blocks. Where those outputs also feed the RF
 chip's modulation, the room's sound went out with a transmission at about three times the normal deviation while the
