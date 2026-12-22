@@ -111,6 +111,7 @@ skips (kind `opt_in`) and names the three ways to give it. `tests/hil/hil_config
 | Option | Value |
 |---|---|
 | `--dmr-freq` / `--dmr-cc` / `--dmr-tg` | the DMR test channel: MHz (simplex), color code (default 1), the talkgroup the bench calls (default 9). The DMR tests put the radio's VFO there in DMR with this color code, slot 1 and this talk target (`Radio.dmr_vfo`), so the codeplug needs no channel on it. The tests about stored channels use the [HIL zone](#the-hil-zone)'s channels instead |
+| `--emergency-peer-id` | optional private DMR ID for `test_emergency_key_hold` on the configured simplex channel. Omit to use its usual talk target. The key test transmits one alarm at the lowest power, with the hot mic off. |
 | `--fm-mhz` | the FM test frequency (the radio's VFO) |
 | `--p25-mhz` | the P25 test frequency (the radio's VFO; `test_p25_tx_off_air`, `test_p25_stored_channel_tx`, and `test_p25_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
 | `--p25-trunk-channel` | the name of a stored P25 trunked channel whose system's control channel is heard at the rig (`test_p25_trunk_follow`, receive only) |
