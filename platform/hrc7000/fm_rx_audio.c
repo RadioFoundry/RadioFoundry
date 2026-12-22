@@ -15,6 +15,7 @@
 
 #define RING_HALVES	4u
 #define RING		(RING_HALVES * HRC7000_FM_RX_SAMPLES)	// samples, a power of two
+_Static_assert(RING * sizeof(int16_t) <= HRC_HEAP_FM_RX, "the heap is sized for the ring (FreeRTOSConfig.h)");
 
 static hrc7000_t *modem;
 static int16_t *ring;

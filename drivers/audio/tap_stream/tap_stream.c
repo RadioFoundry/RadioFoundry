@@ -6,6 +6,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define TASK_STACK	388u		// words: 1,200 bytes deep (make stack-check), with the port's 212, the 128 margin and a few
 #define FIFO_CAP	(AUDIO_BLOCK_SAMPLES * 3u)
@@ -104,9 +105,8 @@ static bool start(audio_block_cb_t cb, void *ctx)
 	if (cfg == NULL) {
 		return false;
 	}
-	if (task == NULL && xTaskCreate(stream_task, "tapstream", TASK_STACK, NULL, cfg->priority, &task) != pdPASS) {
-		task = NULL;
-		return false;
+	if (task == NULL) {
+		RTOS_TASK(stream_task, "tapstream", TASK_STACK, NULL, cfg->priority, &task);
 	}
 	block_ctx = ctx;
 	block_cb = cb;

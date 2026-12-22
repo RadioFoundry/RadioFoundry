@@ -463,11 +463,13 @@ endif
 # dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A board's config.mk may default
 # it (some STM32 radios do: without it their images don't hold their features). LTO_3P=1 takes the
 # third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along: FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the
-# vectors and SystemInit are referenced from the assembly start-up, which the linker sees. Files with file-scope
-# assembly are never in it (LTO_EXCLUDE). The optimization flags go to the link too, where the code is generated
+# vectors and SystemInit are referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out:
+# those with file-scope assembly, and the C library's hooks (syscalls.c). The link's code generation puts many functions
+# in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
+# the code is generated
 LTO ?= 0
 LTO_3P ?= 0
-LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c
+LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
 LDFLAGS += $(OPT) -flto=auto $(STACK_INFO) $(LTO_LD_EXTRA)
@@ -521,8 +523,8 @@ VERSION_TR := $(filter $(VERSION_OBJ:.o=.tr),$(TR_USED))
 BUILD_INFO_TR := $(filter $(BUILD)/core/hostlink/build_info.tr,$(TR_USED))
 ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars \
 	print-vars,$(MAKECMDGOALS)),)
-$(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
-	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
+$(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' | cmp -s - $(BUILD)/flags || \
+	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' > $(BUILD)/flags; \
 	rm -f $(OBJ) $(TR_USED); })
 VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
@@ -559,6 +561,9 @@ $(shell python3 tools/gen_http_assets.py $(BUILD)/gen/http_assets_gen.h \
 endif
 endif
 $(APP_OBJ) $(TP_OBJ) $(TR_USED): $(BUILD)/flags
+# The RTOS heap is the only file built with dynamic allocation (FreeRTOSConfig.h): everywhere else a dynamic create
+# fails to compile, as every task, queue, lock and timer is static (core/app/rtos_static.h)
+$(filter %/portable/MemMang/heap_4.o %/portable/MemMang/heap_5.o,$(TP_OBJ)): CFLAGS_3P += -DRFOUNDRY_RTOS_HEAP
 $(BUILD)/core/hostlink/build_info.o $(BUILD_INFO_TR): CFLAGS_APP += -DRFOUNDRY_FEATURES_OFF=\"$(RFOUNDRY_OFF)\" -DRFOUNDRY_PRESET=\"$(RFOUNDRY_PRESET)\"
 $(VERSION_OBJ) $(VERSION_TR): $(BUILD)/version
 $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)\" -DRFOUNDRY_GIT_ID=$(RFOUNDRY_GIT_ID) -DRFOUNDRY_GIT_DIRTY=$(RFOUNDRY_GIT_DIRTY) \

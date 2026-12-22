@@ -10,6 +10,7 @@
 #include "power/battery/battery.h"
 #include "FreeRTOS.h"
 #include "timers.h"
+#include "app/rtos_static.h"
 
 #define BAT_FULL_MV		8200u
 #define BAT_EMPTY_MV		6400u
@@ -41,7 +42,7 @@ static void vibrate(uint16_t ms)
 static void init(void)
 {
 	if (vibe_timer == NULL) {
-		vibe_timer = xTimerCreate("vibe", 1, pdFALSE, NULL, vibe_off);
+		vibe_timer = RTOS_TIMER("vibe", 1, pdFALSE, NULL, vibe_off);
 	}
 	hrc_adc_init();
 	hrc_pin_out(PIN_POWER_LATCH, true);

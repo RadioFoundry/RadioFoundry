@@ -11,6 +11,7 @@
 #include "pins.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #include "ui/fmt.h"
 #if CONFIG_USB
 #include "usb/usb_device.h"
@@ -259,7 +260,7 @@ void board_early_init(void)
 
 void board_init(void)
 {
-	lcdbus = xSemaphoreCreateRecursiveMutex();
+	lcdbus = RTOS_RECURSIVE_MUTEX();
 	md380_power.init();
 	md380_flash_init();
 	md380_cal_load();

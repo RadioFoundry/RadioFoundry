@@ -60,14 +60,18 @@ extern uint8_t __startup_stack_bottom[], __rtos_heap_end[];
 
 BaseType_t xPortStartScheduler(void)
 {
-	// main() ran on the heap's top, and the tasks made so far (start, idle, timer) took their stacks from its bottom.
-	// heap_4 hands out the lowest free block first and nothing was freed yet, so the heap's least free is the room
-	// from the last block (and the header heap_4 writes after it) to the end: it must still reach below the start-up
-	// stack, or a block was written over it. Every boot passes here once, so a heap or a start-up grown into the
-	// stack stops the first boot with a crash record instead of corrupting it. Past this point nothing runs on that
-	// stack again: vPortStartTask moves to the first task's, interrupts save on the task's and run on the interrupt
-	// stack, faults on their own (portasm.S), so the heap may hand its bytes out
-	configASSERT(xPortGetMinimumEverFreeHeapSize() >= (size_t)(__rtos_heap_end - __startup_stack_bottom));
+	// main() ran on the heap's top. Task stacks and kernel objects are statics (app/rtos_static.h), so nothing should
+	// have come from the heap yet. If something did: heap_4 hands out the lowest free block first and nothing was
+	// freed yet, so the heap's least free is the room from the last block (and the header heap_4 writes after it) to
+	// the end, and it must still reach below the start-up stack, or a block was written over it. heap_4 counts its
+	// free bytes from the first allocation on, hence the count. Every boot passes here once, so a start-up that
+	// allocated into the stack stops the first boot with a crash record instead of corrupting it. Past this point
+	// nothing runs on that stack again: vPortStartTask moves to the first task's, interrupts save on the task's and
+	// run on the interrupt stack, faults on their own (portasm.S), so the heap may hand its bytes out
+	HeapStats_t heap;
+	vPortGetHeapStats(&heap);
+	configASSERT(heap.xNumberOfSuccessfulAllocations == 0 ||
+		     heap.xMinimumEverFreeBytesRemaining >= (size_t)(__rtos_heap_end - __startup_stack_bottom));
 	hrc_tick_start(configTICK_RATE_HZ);
 	ulCriticalNesting = 0;
 	vPortStartTask();

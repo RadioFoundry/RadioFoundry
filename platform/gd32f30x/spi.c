@@ -11,6 +11,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define XFER_SPINS	100000u		// per byte: a byte takes 4 us at 2 MHz
 #define DMA_MIN_BYTES	16u		// shorter on the CPU: a DMA set-up and a task switch cost more than they save
@@ -98,6 +99,7 @@ static const uint32_t dma_base[3] = { DMA0_BASE, DMA0_BASE, DMA1_BASE };
 static const uint8_t dma_rx_ch[3] = { 1u, 3u, 0u };	// the send channel is the next one
 static const IRQn_Type dma_irq[3] = { DMA0_Channel1_IRQn, DMA0_Channel3_IRQn, DMA1_Channel0_IRQn };
 static SemaphoreHandle_t dma_sem[3];
+static StaticSemaphore_t dma_sem_mem[3] RFOUNDRY_RTOS_RAM;	// one per instance (app/rtos_static.h)
 static const uint8_t dma_fill = 0xFFu;
 static uint8_t dma_sink;
 
@@ -141,10 +143,7 @@ bool gd32_spi_xfer_dma(gd32_spi_t *s, const uint8_t *tx, uint8_t *rx, uint32_t l
 		return gd32_spi_xfer(s, tx, rx, len);
 	}
 	if (dma_sem[i] == NULL) {
-		dma_sem[i] = xSemaphoreCreateBinary();
-		if (dma_sem[i] == NULL) {
-			return gd32_spi_xfer(s, tx, rx, len);
-		}
+		dma_sem[i] = xSemaphoreCreateBinaryStatic(&dma_sem_mem[i]);
 		RCU_AHBEN |= b == DMA0_BASE ? RCU_AHBEN_DMA0EN : RCU_AHBEN_DMA1EN;
 		(void)RCU_AHBEN;
 		NVIC_SetPriority(dma_irq[i], DMA_IRQ_PRIORITY);

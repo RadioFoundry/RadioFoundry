@@ -17,6 +17,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "queue.h"
+#include "app/rtos_static.h"
 
 // Task layout (see core/app/app.c for the whole picture)
 #define INPUT_TASK_PRIORITY	3
@@ -185,8 +186,7 @@ static void input_task(void *arg)
 
 void input_start(void)
 {
-	events = xQueueCreate(INPUT_QUEUE_LEN, sizeof(input_event_t));
-	configASSERT(events != NULL);
+	events = RTOS_QUEUE(INPUT_QUEUE_LEN, sizeof(input_event_t));
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	memcpy(keymap_live, board.keymap, n * sizeof(keymap_live[0]));
 	input_engine_init(&engine, keymap_live, n, hal_millis());
@@ -194,7 +194,7 @@ void input_start(void)
 #if CONFIG_DTMF
 	input_engine_set_dtmf(&engine, dtmf_edge, NULL);
 #endif
-	xTaskCreate(input_task, "input", INPUT_TASK_STACK, NULL, INPUT_TASK_PRIORITY, NULL);
+	RTOS_TASK(input_task, "input", INPUT_TASK_STACK, NULL, INPUT_TASK_PRIORITY, NULL);
 }
 
 bool input_next(input_event_t *ev, uint32_t wait_ms)

@@ -12,6 +12,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 #define USB_TASK_PRIORITY	3	// with input; above the UI (core/app/app.c task table)
 #ifndef USB_TASK_STACK
@@ -385,13 +386,11 @@ static bool cdc_start(void)
 	if (rx_ready != NULL) {
 		return true;
 	}
-	stack_lock = xSemaphoreCreateMutex();
-	rx_ready = xSemaphoreCreateBinary();
-	if (rx_ready == NULL || stack_lock == NULL) {
-		return false;
-	}
+	stack_lock = RTOS_MUTEX();
+	rx_ready = RTOS_BINARY();
 	usb_port_init();
-	return xTaskCreate(usb_task, "usb", USB_TASK_STACK, NULL, USB_TASK_PRIORITY, NULL) == pdPASS;
+	RTOS_TASK(usb_task, "usb", USB_TASK_STACK, NULL, USB_TASK_PRIORITY, NULL);
+	return true;
 }
 
 static bool cdc_connected(void)

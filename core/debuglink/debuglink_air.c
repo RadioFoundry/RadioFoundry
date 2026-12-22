@@ -14,6 +14,7 @@
 #include "radio/radio.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_heap.h"
 
 #define RING_BYTES	1280u	// receive records: 18 soft modem chunks of 48 symbols with soft values, 58 without
 #define OPEN_SOFT	0x01u	// OPEN flags: soft values in the receive records (7 kB/s at 4800 symbols/s, 1.8 without)
@@ -26,6 +27,7 @@ typedef struct {
 	volatile uint32_t head, tail;	// free running byte counts
 	uint8_t ring[RING_BYTES];
 } rx_mem_t;
+_Static_assert(sizeof(rx_mem_t) <= RTOS_HEAP_AIR_RAW, "the heap is sized for a session's memory (app/rtos_heap.h)");
 
 static const debuglink_air_core_t *core;
 static rx_mem_t *mem;

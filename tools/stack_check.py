@@ -5,7 +5,7 @@
 
 The firmware is compiled with GCC's -fcallgraph-info=su: next to each object (or each LTO partition, next to the .elf)
 a .ci file holds the functions, their frame sizes and their direct calls. This tool merges them into one call graph,
-finds the tasks in the compiled sources (xTaskCreate calls, the stack size evaluated by the compiler's preprocessor)
+finds the tasks in the compiled sources (xTaskCreate and RTOS_TASK calls, the stack size evaluated by the compiler's preprocessor)
 and follows the deepest call chain from each task's entry function:
 
   need = deepest chain (sum of frames) + port overhead (what the RTOS port saves on a task stack) + margin
@@ -40,7 +40,8 @@ FRAME_RE = re.compile(r'^(\d+) bytes \(([\w,]+)\)$')
 LOC_RE = re.compile(r'^(.*):(\d+):(\d+)$')
 LTRANS_RE = re.compile(r'^.*\.ltrans\d+\.o:')
 IDENT = r'[A-Za-z_]\w*'
-TASK_RE = re.compile(r'\bxTaskCreate(?:Static)?\s*\(\s*&?\s*(' + IDENT + r')\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,\s*'
+# A task's creation: FreeRTOS' calls, or core/app/rtos_static.h's RTOS_TASK (the same first three arguments)
+TASK_RE = re.compile(r'\b(?:xTaskCreate(?:Static)?|RTOS_TASK)\s*\(\s*&?\s*(' + IDENT + r')\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,\s*'
                      r'([^,]+?)\s*,')
 # The callee of a call expression: a name, then members and subscripts, maybe as (*p)
 CHAIN = IDENT + r'(?:\s*(?:\.|->)\s*' + IDENT + r'|\s*\[[^\]]*\])*'
@@ -1032,7 +1033,7 @@ def preprocessor_macros(cc, cflags, root, path):
 
 
 def find_tasks(graph, root, files, table, cc, cflags, word):
-    """[(entry title, task name, stack bytes, where, expression)] from the xTaskCreate calls in the compiled sources
+    """[(entry title, task name, stack bytes, where, expression)] from the xTaskCreate and RTOS_TASK calls in the compiled sources
     and the table's `task` lines"""
     tasks = []
     macro_cache = {}
@@ -1052,7 +1053,7 @@ def find_tasks(graph, root, files, table, cc, cflags, word):
                 t = fh.read()
         except OSError:
             continue
-        if "xTaskCreate" not in t:
+        if "xTaskCreate" not in t and "RTOS_TASK" not in t:
             continue
         t = strip_comments(t, keep_strings=True)
         for m in TASK_RE.finditer(t):

@@ -11,6 +11,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 static const hrc_flash_cfg_t *cfg;
 static SemaphoreHandle_t lock;
@@ -56,7 +57,7 @@ static bool init(void)
 		return false;
 	}
 	if (lock == NULL) {
-		lock = xSemaphoreCreateMutex();
+		lock = RTOS_MUTEX();
 	}
 	hrc_pin_out(cfg->cs_pin, true);
 	hrc_ssi_init(SPI0_BASE, 4u);	// APB / 4 = 21 MHz (42 MHz is within the chip's rating; slower is safer)

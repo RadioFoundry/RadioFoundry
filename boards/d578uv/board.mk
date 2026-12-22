@@ -13,7 +13,7 @@ BOARD_T_NAME := AT-D578UV
 D578UV_DEFS ?=
 MCU_DEFS   += $(D578UV_DEFS)
 # Task stacks sized to their deepest chains (make stack-check, the default and maximal builds alike), not the core's
-# defaults, for the RTOS heap's spare (freertos_board.h). Radio: a scan step's DMR set-up looking up the talk target's
+# defaults, for the RAM. Radio: a scan step's DMR set-up looking up the talk target's
 # name, down to a NAND read, 2300 bytes. Host: a debug link key store down to a NAND page move, 2100. UI: 1604. Input
 # (the Bluetooth module's sends) 472, USB 520. With make stack-check's overhead and margin (336 bytes): 668, 612, 487, 202
 # and 216 words. Start: a zone edit's write-back down to a NAND sector write, 2292 (maximal), 660 words

@@ -20,6 +20,11 @@
 #define pdMS_TO_TICKS(x) (x)
 #define portYIELD_FROM_ISR(x) ((void)(x))
 typedef void *TaskHandle_t;
+typedef unsigned StackType_t;
+typedef struct { int x; } StaticTask_t;
+typedef void (*TaskFunction_t)(void *);
+typedef unsigned UBaseType_t;
+#define configSTACK_DEPTH_TYPE unsigned
 typedef int BaseType_t;
 static void (*handlers[64])(void);
 static unsigned now_us, last_sample, fill, gaps, played, writes, irq_off;
@@ -103,8 +108,9 @@ static unsigned ulTaskNotifyTake(int clear, unsigned timeout)
 { (void)clear; (void)timeout; if (task_wakes++) longjmp(task_done, 1); return 1; }
 static void xTaskNotifyGive(TaskHandle_t t) { (void)t; }
 static void vTaskNotifyGiveFromISR(TaskHandle_t t, BaseType_t *w) { (void)t; *w = 0; }
-static int xTaskCreate(void (*f)(void *), const char *n, unsigned z, void *a, unsigned p, TaskHandle_t *h)
-{ (void)f; (void)n; (void)z; (void)a; (void)p; *h = (void *)1; return pdPASS; }
+void rtos_task_create(TaskFunction_t f, const char *n, unsigned z, void *a, UBaseType_t p, StackType_t *s,
+		      StaticTask_t *t, TaskHandle_t *h)
+{ (void)f; (void)n; (void)z; (void)a; (void)p; (void)s; (void)t; *h = (void *)1; }
 void hrc7000_set_crit(hrc7000_t *m, uint32_t (*s)(void), void (*r)(uint32_t))
 { (void)m; (void)s; (void)r; }
 void hrc7000_audio_bits(hrc7000_t *m, uint32_t set, uint32_t clear)

@@ -8,6 +8,7 @@
 #include "pins.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #if CONFIG_NET_PPP && CONFIG_USB_NETWORK
 #include "usb/usb_ncm.h"
 #include "hostlink/hostlink_ppp.h"
@@ -127,7 +128,7 @@ uint8_t uvf_hse_mode(void)
 
 void board_init(void)
 {
-	lcdbus = xSemaphoreCreateRecursiveMutex();
+	lcdbus = RTOS_RECURSIVE_MUTEX();
 	uvf_power.init();
 	uvf_flash_init();
 	uvf_cal_load();

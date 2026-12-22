@@ -155,7 +155,7 @@ int main(void)
 	pcm_ring_reset(&ring);
 	CHECK(pcm_ring_level(&ring) == 0);
 
-	// A ring from the heap starts with garbage indices: the reset puts them on a chunk boundary, so no chunk runs past
+	// Garbage indices: the reset puts them on a chunk boundary, so no chunk runs past
 	// the end of s (it once played the memory after the ring)
 	ring.head = ring.tail = 0x12345677u;
 	pcm_ring_reset(&ring);

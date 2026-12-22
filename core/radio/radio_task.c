@@ -47,6 +47,7 @@
 #include "task.h"
 #include "queue.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 // Task layout (see core/app/app.c for the whole picture)
 #define RADIO_TASK_PRIORITY	4
@@ -71,8 +72,8 @@ static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t shared_satellite_view;
-// A static for now, not pvPortMalloc: the RTOS heap holds every task stack and, where it is only the CPU RAM the statics
-// leave, has no room for this. Zeroed at start-up like any .bss
+// A static, not pvPortMalloc: held for as long as the radio runs, so a build that can't hold it fails to link. Zeroed at
+// start-up like any .bss
 static satellite_service_t satellite_service_state;
 static satellite_service_t *const satellite_service = &satellite_service_state;
 static SemaphoreHandle_t satellite_lock;
@@ -468,12 +469,10 @@ void radio_core_locks(void)
 
 void radio_core_start(void)
 {
-	view_lock = xSemaphoreCreateMutex();
-	requests = xQueueCreate(RADIO_QUEUE_LEN, sizeof(radio_req_t));
-	configASSERT(view_lock != NULL && requests != NULL);
+	view_lock = RTOS_MUTEX();
+	requests = RTOS_QUEUE(RADIO_QUEUE_LEN, sizeof(radio_req_t));
 #if CONFIG_SATELLITE_TLE
-	satellite_lock = xSemaphoreCreateMutex();
-	configASSERT(satellite_lock != NULL);
+	satellite_lock = RTOS_MUTEX();
 	satellite_service_set_lock(satellite_set_locked);
 #endif
 #if CONFIG_ZONE_WRITE
@@ -499,7 +498,7 @@ void radio_core_start(void)
 #if CONFIG_HOTSPOT
 	radio_hs_init(hs_post);
 #endif
-	xTaskCreate(radio_task, "radio", RADIO_TASK_STACK, NULL, RADIO_TASK_PRIORITY, NULL);
+	RTOS_TASK(radio_task, "radio", RADIO_TASK_STACK, NULL, RADIO_TASK_PRIORITY, NULL);
 #if CONFIG_AIR_RAW
 	debuglink_air_set_core(&bench_core);
 #endif

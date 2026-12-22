@@ -34,6 +34,7 @@
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include <string.h>
 
 #define UART_FMT_RD(base, off)		REG32((base) + (off))
@@ -484,7 +485,7 @@ static void task_fn(void *arg)
 
 void app_start(void)
 {
-	xTaskCreate(task_fn, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
+	RTOS_TASK(task_fn, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
 }
 
 // FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK): the watchdog is fed while the receiver task

@@ -11,6 +11,9 @@
 
 #include <stdint.h>
 #include "clock_hz.h"
+#ifndef __ASSEMBLER__
+#include "app/rtos_heap.h"	// the heap's size
+#endif
 
 #define configUSE_PREEMPTION			1
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION	0
@@ -22,11 +25,25 @@
 #else
 #define configMINIMAL_STACK_SIZE		128
 #endif
+// Task stacks and kernel objects are statics (app/rtos_static.h). The heap holds the buffers made on demand: the
+// core's, the DMR soft combiner (dmr_glue.c) while DMR runs and the FM receive ring (fm_rx_audio.c) while APRS
+// listens, which only the DMR glue's FM copy feeds (hrc_afsk.c rx_start)
+#define HRC_HEAP_FM_RX				2048u	// fm_rx_audio.c: RING samples
+#define RTOS_HEAP_PLATFORM_DMR			(CONFIG_DMR ? RTOS_HEAP_BLOCK(RTOS_HEAP_DMR_SOFT) : 0u)
+#define RTOS_HEAP_PLATFORM_FM			(CONFIG_APRS_RX && CONFIG_DMR ? RTOS_HEAP_BLOCK(HRC_HEAP_FM_RX) : 0u)
+#define RTOS_HEAP_NEED				RTOS_HEAP_SIZE(RTOS_HEAP_CORE + RTOS_HEAP_PLATFORM_DMR + RTOS_HEAP_PLATFORM_FM,	\
+							       RTOS_HEAP_MAX(RTOS_HEAP_CORE_LARGEST,				\
+									     RTOS_HEAP_MAX(RTOS_HEAP_PLATFORM_DMR, RTOS_HEAP_PLATFORM_FM)),	\
+							       RTOS_HEAP_CORE_COUNT + (RTOS_HEAP_PLATFORM_DMR ? 1u : 0u) +	\
+							       (RTOS_HEAP_PLATFORM_FM ? 1u : 0u))
+// main() runs on the heap's top before the scheduler starts (common.ld _Min_Stack_Size, 2 KB, below heap_4's 8-byte
+// end marker), so the heap is at least that and the marker, aligned: nothing is allocated before the scheduler runs
+#define HRC_STARTUP_STACK			2048u
 #ifndef configTOTAL_HEAP_SIZE
-#define configTOTAL_HEAP_SIZE			(40 * 1024)	// task stacks and queues (the STM32 radios need 28 KB; more room here)
+#define configTOTAL_HEAP_SIZE			RTOS_HEAP_MAX(RTOS_HEAP_NEED, HRC_STARTUP_STACK + 16u)
 #endif
 // ucHeap is ours (main.c), in a section the linker script puts last: main() runs on its top before the scheduler
-// starts, and the tasks get that RAM afterwards (common.ld)
+// starts, and the heap gets that RAM afterwards (common.ld)
 #define configAPPLICATION_ALLOCATED_HEAP	1
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
@@ -36,8 +53,16 @@
 #define configUSE_COUNTING_SEMAPHORES		1
 #define configQUEUE_REGISTRY_SIZE		0
 #define configUSE_TASK_NOTIFICATIONS		1
-#define configSUPPORT_STATIC_ALLOCATION		0
+#define configSUPPORT_STATIC_ALLOCATION		1
+// Every task, queue, lock and timer has memory of its own (app/rtos_static.h): without dynamic allocation FreeRTOS
+// declares no dynamic create function, so a call to one fails to compile. The heap's own file is built with
+// RFOUNDRY_RTOS_HEAP (the Makefile): pvPortMalloc stays for the buffers in app/rtos_heap.h. No other file's types
+// depend on the switch there
+#ifdef RFOUNDRY_RTOS_HEAP
 #define configSUPPORT_DYNAMIC_ALLOCATION	1
+#else
+#define configSUPPORT_DYNAMIC_ALLOCATION	0
+#endif
 #define configUSE_IDLE_HOOK			1	// the watchdog feed (core/app/watchdog.c)
 #define configUSE_TICK_HOOK			1
 #define configCHECK_FOR_STACK_OVERFLOW		2

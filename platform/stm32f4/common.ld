@@ -14,7 +14,6 @@ ENTRY(Reset_Handler)
 _estack = ORIGIN(RAM) + LENGTH(RAM);
 _Min_Heap_Size = 0x1000;
 _Min_Stack_Size = 0x800;	/* main stack: start-up and interrupts (at least this much RAM stays free for it) */
-_Min_Task_Heap = 24K;		/* the RTOS heap: every task stack (about 20 KB with DMR), queues */
 _Ccm_Spare = 256;		/* CCM the heap leaves free, so the build's memory report shows what the statics use */
 
 SECTIONS
@@ -62,7 +61,8 @@ SECTIONS
 
 	/* CCM: CPU only (no DMA can reach it); ccm.c sets it up before main. .ccmdata (RFOUNDRY_CPU_DATA) is copied from
 	 * flash like .data, .ccmbss (RFOUNDRY_CPU_RAM) zeroed like .bss; .ccmram (RFOUNDRY_CPU_RAM_NOINIT: the codec state)
-	 * is left as it is and must be written before it's read. The RTOS heap, with every task stack, is the rest */
+	 * is left as it is and must be written before it's read. The task stacks and kernel objects (RFOUNDRY_RTOS_RAM) are
+	 * in .ccmbss. The RTOS heap is the rest */
 	_siccmdata = LOADADDR(.ccmdata);
 	.ccmdata : { . = ALIGN(4); _sccmdata = .; *(.ccmdata) *(.ccmdata*) . = ALIGN(4); _eccmdata = .; } >CCMRAM AT> FLASH
 	/* the end of the .bin (the last section copied into it): the support info's image hash runs __app_base .. here */
@@ -73,10 +73,12 @@ SECTIONS
 	{
 		. = ALIGN(8);
 		_sccmheap = .;
+		/* The heap's least size (ccm.c heap_floor, FreeRTOSConfig.h configTOTAL_HEAP_SIZE): a CCM that can't give
+		 * the heap that much overflows the region */
+		KEEP(*(.ccmheap_floor))
 		. = MAX(., ORIGIN(CCMRAM) + LENGTH(CCMRAM) - _Ccm_Spare);
 		_eccmheap = .;
 	} >CCMRAM
-	ASSERT(_eccmheap - _sccmheap >= _Min_Task_Heap, "CCM: less than _Min_Task_Heap left for the RTOS heap (task stacks)")
 
 	._user_heap_stack :
 	{

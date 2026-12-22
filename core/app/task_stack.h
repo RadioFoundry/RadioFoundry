@@ -25,7 +25,8 @@ void task_stack_deleted(void *task);
 // Copy up to max tasks into out, in creation order; returns how many. *untracked: tasks created while the table was
 // full. Walks each task's stack with the scheduler suspended, one task at a time (firmware only)
 unsigned task_stack_snapshot(task_stack_t *out, unsigned max, unsigned *untracked);
-// The RTOS heap (every task stack and queue): its free bytes now and the least since start (firmware only)
+// The RTOS heap (buffers features take while they run): its free bytes now and the least since start, both 0 until
+// the first allocation (firmware only)
 void task_stack_heap(uint32_t *free_now, uint32_t *least_free);
 // The interrupt stack's bytes never written since start, where the platform's handlers have a stack of their own
 // (hal_system_t.irq_stack_free); false where they share the task stacks (firmware only)

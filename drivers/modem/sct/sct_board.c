@@ -11,6 +11,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define BOOT_POLL_MS		10
 
@@ -160,10 +161,10 @@ void sct_board_init(const sct_board_t *b)
 {
 	brd = b;
 	sct_dmr_init(b->port);
-	lock = xSemaphoreCreateRecursiveMutex();
-	field_mutex = xSemaphoreCreateMutex();
+	lock = RTOS_RECURSIVE_MUTEX();
+	field_mutex = RTOS_MUTEX();
 #if CONFIG_AIR
-	air_lock = xSemaphoreCreateRecursiveMutex();
+	air_lock = RTOS_RECURSIVE_MUTEX();
 #endif
 	sct_ident_init(b->ident);
 	if (b->ident_word != 0) {

@@ -26,8 +26,8 @@ typedef struct {
 	volatile uint32_t tail;		// consumer: samples taken
 } pcm_ring_t;
 
-// Empty, both indices at 0, with the consumer stopped (from the producer's side). Not tail = head: a ring from the
-// heap starts with garbage indices, and one off a chunk boundary makes chunks run past the end of s (the feeder then
+// Empty, both indices at 0, with the consumer stopped (from the producer's side). Not tail = head: indices left
+// off a chunk boundary (by garbage, or a use that stopped mid-chunk) make chunks run past the end of s (the feeder then
 // played the memory after the ring, and the producer wrote into it)
 static inline void pcm_ring_reset(pcm_ring_t *r)
 {

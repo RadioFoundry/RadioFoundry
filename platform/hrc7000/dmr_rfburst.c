@@ -8,6 +8,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define RF_TASK_PRIORITY	(configMAX_PRIORITIES - 1)	// above the glue's DMR task: the burst timing comes first
 #define RF_TASK_STACK		256		// words
@@ -233,7 +234,7 @@ void hrc_rfburst_init(hrc7000_t *m, const hrc_rfburst_board_t *b)
 	hrc_irq_enable(IRQ_TIMER5, true);
 	hrc_irq_register(IRQ_MODEM_RF_RX, isr_rfrx);	// enabled while armed
 	if (rf_task == NULL) {
-		xTaskCreate(rf_task_fn, "dmrrf", RF_TASK_STACK, NULL, RF_TASK_PRIORITY, &rf_task);
+		RTOS_TASK(rf_task_fn, "dmrrf", RF_TASK_STACK, NULL, RF_TASK_PRIORITY, &rf_task);
 	}
 }
 

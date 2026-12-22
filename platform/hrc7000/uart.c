@@ -12,6 +12,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 #define UART_FMT_RD(base, off)		REG32((base) + (off))
 #define UART_FMT_WR(base, off, v)	(REG32((base) + (off)) = (v))
@@ -271,7 +272,7 @@ static bool start(void)
 		return true;
 	}
 	if (rx_sem == NULL) {
-		rx_sem = xSemaphoreCreateBinary();
+		rx_sem = RTOS_BINARY();
 	}
 	hrc_host_uart_init();
 	rx_head = rx_tail = 0;

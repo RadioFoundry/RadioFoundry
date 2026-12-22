@@ -48,6 +48,7 @@
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define START_TASK_PRIORITY	5
 #define HOUSE_TASK_PRIORITY	(tskIDLE_PRIORITY + 1)	// below the voice tasks: a flash write can keep the CPU for 100 ms
@@ -221,5 +222,5 @@ void app_start(void)
 #if CONFIG_CRASH_LOG
 	crash_init();			// the record of a crash before this start, before anything can crash again
 #endif
-	xTaskCreate(startup_task, "start", START_TASK_STACK, NULL, START_TASK_PRIORITY, NULL);
+	RTOS_TASK(startup_task, "start", START_TASK_STACK, NULL, START_TASK_PRIORITY, NULL);
 }

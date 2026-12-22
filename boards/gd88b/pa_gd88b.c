@@ -31,6 +31,7 @@
 #include "debuglink/debuglink.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define PA_TASK_STACK		160u	// words
 #define PA_TASK_PRIORITY	(configMAX_PRIORITIES - 1)
@@ -206,7 +207,7 @@ bool debuglink_transmitting(void)
 void gd88b_pa_init(void)
 {
 	hrc_pin_in(PIN_TX_LINE);
-	xTaskCreate(task_fn, "pa", PA_TASK_STACK, NULL, PA_TASK_PRIORITY, &task);
+	RTOS_TASK(task_fn, "pa", PA_TASK_STACK, NULL, PA_TASK_PRIORITY, &task);
 	hrc_irq_register(IRQ_GPIOB, gpiob_isr);
 	hrc_pin_irq(PIN_TX_LINE, true, true, false);
 	hrc_irq_enable(IRQ_GPIOB, true);

@@ -7,6 +7,7 @@
 #include "platform.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 #define RX_SIZE		512u	// power of two: several link frames (at most 103 bytes each)
 
@@ -43,7 +44,7 @@ static void link_isr(void)
 void hrc_link_uart_init(uint32_t base, uint8_t irq, uint32_t baud)
 {
 	if (rx_sem == NULL) {
-		rx_sem = xSemaphoreCreateBinary();
+		rx_sem = RTOS_BINARY();
 	}
 	link_base = base;
 	hrc_uart_setup(base, baud);

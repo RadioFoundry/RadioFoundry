@@ -114,8 +114,7 @@ SECTIONS
 	} >MODEM_BSS
 
 	/* The RTOS heap (platform/hrc7000/main.c ucHeap), not zeroed. heap_4 puts its end marker in the last 8 bytes; the
-	 * start-up stack grows down from below it. Before, the stack had 2 KB of its own after .bss, dead once the
-	 * scheduler ran */
+	 * start-up stack grows down from below it, in RAM the heap hands out once the scheduler runs */
 	.rtos_heap (NOLOAD) :
 	{
 		. = ALIGN(8);
@@ -132,11 +131,11 @@ SECTIONS
 	ASSERT(Reset_Handler == ORIGIN(FLASH), "crt0 must be the first byte of the application (the loader jumps there)")
 	ASSERT(ADDR(.vectors) == ORIGIN(RAM) && (ORIGIN(RAM) & 0x3FF) == 0, "the vector table must start RAM (1 KB aligned for VBR)")
 	ASSERT(. <= ORIGIN(RAM) + LENGTH(RAM), "RAM overflows into the codec window")
-	/* Below the start-up stack the heap must hold what is made before the scheduler runs: the start, idle and timer
-	 * tasks' stacks (2,560 + 576 + 1,024 B), their TCBs and the timer queue, about 4.6 KB. 4 KB here let a heap of just
-	 * over 6 KB link and then fail xPortStartScheduler's check on the radio; 6 KB keeps that failure at link time */
-	ASSERT(__startup_stack_bottom >= __rtos_heap_start + 0x1800,
-		"the RTOS heap is too small: 6 KB below the start-up stack for the tasks made before the scheduler runs")
+	/* Nothing comes from the heap before the scheduler runs (task stacks are statics, core/app/rtos_static.h), so the
+	 * start-up stack may take the whole heap but heap_4's start alignment: FreeRTOSConfig.h makes the heap at least
+	 * the stack and 16 bytes */
+	ASSERT(__startup_stack_bottom >= __rtos_heap_start + 8,
+		"the RTOS heap is smaller than the start-up stack (FreeRTOSConfig.h HRC_STARTUP_STACK, _Min_Stack_Size)")
 	ASSERT(__data_load + SIZEOF(.data) <= __codec_slot, "the image runs into the codec slot")
 	/* A modem SRAM part stays clear of the codec's tables (and whatever the codec keeps just past them: the board
 	 * leaves a margin), the PCM buffers and the crash log's words */

@@ -8,6 +8,7 @@
 #include "gps/gps_rx/gps_rx.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #if CONFIG_GPS
 #include "position/position.h"
 #endif
@@ -23,7 +24,7 @@ static volatile bool present;
 static volatile bool want = true;	// the setting, as gd32_gps_enable last had it; on until the UI says otherwise
 static volatile bool running;		// the module is powered and the USART listening (the task's own state)
 static bool set_up;			// the set-up went out since the module was last powered on (task only)
-static TaskHandle_t task;
+static TaskHandle_t task;		// set once: a task that deleted itself keeps its stack (app/rtos_static.h)
 
 void gd32_gps_irq(void)
 {
@@ -139,7 +140,6 @@ static void gps_task(void *arg)
 			case GPS_RX_ABSENT:
 				gps_on(false);		// no module answered: don't keep its supply on
 				running = false;
-				task = NULL;
 				vTaskDelete(NULL);
 				break;
 			default:
@@ -160,7 +160,7 @@ void gd32_gps_init(const gd32_gps_cfg_t *c)
 	present = false;
 	gd32_pin_in(c->rx_port, c->rx_pin, GD32_PULL_NONE);
 	if (task == NULL) {
-		xTaskCreate(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
+		RTOS_TASK(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
 	}
 }
 
