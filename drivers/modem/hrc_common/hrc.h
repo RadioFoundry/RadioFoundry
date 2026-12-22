@@ -88,6 +88,7 @@ struct hrc {
 	const hrc_bus_t *bus;
 	const hrc_chip_t *chip;
 	bool rx_iq_straight;	// HR_C6000: 4:0x01 bit 6 clear, receive I and Q not swapped (hrc6000_rx_iq_swap)
+	uint8_t mic_in;		// HR_C6000: the 4:0xE0 input bits the microphone is wired to, 0 = LINEIN1 (hrc6000_mic_input)
 };
 
 // Bind a chip driver's description to a bus. Called by hrc6000_attach and hrc5000_attach, not by the boards
@@ -111,6 +112,9 @@ bool hrc_set_dmr_id(hrc_t *dev, uint32_t id);
 bool hrc_set_mod_gain(hrc_t *dev, uint8_t mod2, uint8_t mod1);
 // The DMR microphone gain, through the chip's own register
 bool hrc_set_mic_gain(hrc_t *dev, uint8_t gain);
+// The codec's microphone input (4:0xE0 bit 6), the register's other bits kept: off while a TX tone or the sub-audio
+// tail goes out, so nothing said reaches the air
+bool hrc_mic(hrc_t *dev, bool on);
 // The vocoder buffer flush (modem-hrc6000.md 3, step 5): 128 bytes of 0x7F to page 3
 bool hrc_flush_vocoder(hrc_t *dev);
 // The prompt tone FIFO (modem-hrc6000.md 8.1): 16-bit samples at 8 kHz to the codec's DAC, 64 deep, drained by the

@@ -173,8 +173,8 @@ def test_split_protocol(radio):
             assert st["role"] == sdh.ROLE_RX and not st["flags"] & sdh.FLAG_KEYED, st
             _, _, res, _ = r.split(0x09)
             assert res == 1, "unknown sub-command"
-            _, _, f = r.request(sdh.frame(0xD7), lambda x: x[2] in (sdh.NAK, sdh.ACK))
-            assert f[2] == sdh.NAK and f[3] == 0xD7 and f[4] == 1, f"unknown command: {f.hex()}"
+            _, _, f = r.request(sdh.frame(sdh.UNUSED_COMMAND), lambda x: x[2] in (sdh.NAK, sdh.ACK))
+            assert f[2] == sdh.NAK and f[3] == sdh.UNUSED_COMMAND and f[4] == 1, f"unknown command: {f.hex()}"
             assert sdh.set_role(r, sdh.ROLE_NORMAL)["role"] == sdh.ROLE_NORMAL
         finally:
             r.close()

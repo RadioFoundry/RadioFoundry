@@ -7,6 +7,7 @@ import time
 import pytest
 
 from rfoundry_hil import DebugLinkError, as_int
+from rfoundry_debug import PING, UNUSED_COMMAND, frame
 
 
 @pytest.mark.feature("debuglink")
@@ -61,8 +62,19 @@ def test_view_sections(radio):
     v = radio.view()
     for k in ("view", "state", "rx_hz", "ch.name", "dmr.built", "hostlink", "ui.screen", "input.idle_ms"):
         assert k in v, k
-    # View 6: the power keys moved from the core section to power (debuglink.md 3.7)
-    assert v["view"] == "6"
+    # View 7: bands moved from the core section to board.bands; view 8: YSF's voice, receive option and room keys
+    # moved from the ysf section; view 9: the APRS receiver's keys moved to their own section (debuglink.md 3.7)
+    assert v["view"] == "9"
+    assert "bands" not in radio.core() and radio.link.view(["board"]).get("board.bands"), "board.bands"
+    # Every transmit band is one of the bands
+    b = radio.link.view(["board"])
+    assert "board.bands_tx" in b, "board.bands_tx"
+    # Each transmit band lies in a receive band: one that starts in the air band transmits from 137 MHz on a radio
+    # that receives AM there (debuglink.md, board.bands_tx)
+    rx = [tuple(int(x) for x in r.split("-")) for r in b["board.bands"].split(",")]
+    for r in filter(None, b["board.bands_tx"].split(",")):
+        lo, hi = (int(x) for x in r.split("-"))
+        assert any(a <= lo < hi <= z for a, z in rx), (r, b)
     # The core section fits one reply: a cut one drops its last keys (hotspot, hs_power, serial) without an error
     core = radio.core()
     assert core.get("truncated") != "1" and "serial" in core, core
@@ -93,11 +105,10 @@ def test_log_readable(radio):
 @pytest.mark.feature("debuglink")
 def test_unknown_command_and_bad_crc(radio):
     with pytest.raises(DebugLinkError) as e:
-        radio.link.request(0x7E)
+        radio.link.request(UNUSED_COMMAND)
     assert e.value.status == 1
     # A frame with a broken CRC gets an error frame (command 0xFF, status 5)
-    from rfoundry_debug import frame
-    f = bytearray(frame(0x01, 0x33, b"x"))
+    f = bytearray(frame(PING, 0x33, b"x"))
     f[-1] ^= 0xFF
     radio.link.s.write(bytes(f))
     r = radio.link._read_frame(time.monotonic() + 1.0)
@@ -107,7 +118,9 @@ def test_unknown_command_and_bad_crc(radio):
 
 @pytest.mark.feature("debuglink")
 def test_oversized_request_rejected(radio):
-    hdr = bytes([0xA5, 0x5A, 0x01, 0x44]) + struct.pack("<H", 65)
+    # One byte over the radio's own limit: a FOTA build takes longer requests (dl_frame.h DL_REQ_MAX)
+    req_max = int(radio.version().get("req_max", 64))
+    hdr = bytes([0xA5, 0x5A, 0x01, 0x44]) + struct.pack("<H", req_max + 1)
     radio.link.s.write(hdr)
     r = radio.link._read_frame(time.monotonic() + 1.0)
     assert r is not None and r[0] == 0xFF and r[2][0] == 6, r

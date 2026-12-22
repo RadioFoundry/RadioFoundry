@@ -10,6 +10,8 @@
 #include "../air/air_syms.h"
 #include "../../hal/hal_radio.h"
 
+#include <stddef.h>
+
 #define COAST_FRAMES	2	// superframe frames in a row placed by the call's order when their LICH can't be read
 #define LICH_INNER_MAX	1	// LICH symbols are all outer (figure 4.5-7): more inner ones than this is not a LICH
 
@@ -75,6 +77,8 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 	fr.rssi_dbm = f->rssi_dbm;
 	fr.hard = f->hard;
 	fr.soft = f->soft;
+	fr.prior = rx->has_prior ? &rx->prior : NULL;
+	rx->has_prior = false;
 	if (rx->cur_lich >= 0)
 		rx->last_lich = rx->cur_lich;
 	if (rx->frame)
@@ -87,8 +91,29 @@ static void rx_lost(void *ctx)
 
 	rx->last_lich = -1;
 	rx->coasted = 0;
+	rx->has_prior = false;
 	if (rx->lost)
 		rx->lost(rx->ctx);
+}
+
+// The frame before a lock's: its LICH and SACCH where they read as a frame of ours, its FACCH1 halves where their
+// CRC holds. The call layer takes them only with a frame the head hook confirms, and only for a call not yet started
+static void rx_prior(const air_frame_t *f, uint16_t from, void *ctx)
+{
+	nxdn_rx_t *rx = ctx;
+	nxdn_rx_prior_t *p = &rx->prior;
+	int lich = from <= NXDN_LICH_SYM ? nxdn_lich_get(f->hard, NULL) : -1;
+
+	p->nmsg = 0;
+	p->lich = -1;
+	if (lich_ok(f, lich) && nxdn_sacch_get(f->hard, NULL, &rx->work, p->sacch) >= 0 &&
+	    (rx->ran == NXDN_RAN_ANY || NXDN_SR_RAN(p->sacch[0]) == rx->ran))
+		p->lich = (int16_t)lich;
+	for (uint8_t h = 0; h < 2 && from <= NXDN_HEAD_SYMS; h++) {
+		if (nxdn_facch1_get(f->hard, NULL, h, &rx->work, p->msg[p->nmsg]) >= 0)
+			p->nmsg++;
+	}
+	rx->has_prior = p->nmsg || p->lich >= 0;
 }
 
 // 4.4.4: the FSW, -3 +1 -3 +3 -3 -3 +3 +3 -1 +3; 4.4.3 and 5.3.1.2: the preamble's last 9 symbols with it, which
@@ -108,8 +133,9 @@ const air_mode_t nxdn_air_mode = {
 	.profile = {
 		.sym_rate = 2400,
 		.levels = 4,
-		.shape = AIR_SHAPE_RRC,		// 3.4: root raised cosine 0.2 (and a sinc shaper, see nxdn.md 2)
+		.shape = AIR_SHAPE_RRC,		// 3.4: root raised cosine 0.2 and the sinc shaper
 		.shape_param = 20,
+		.shaper = 1,
 		.dev_outer_hz = 1050,		// table 3.3-1, 4800 bit/s
 		.timing = AIR_TIMING_CONTINUOUS,
 		.bw = RADIO_BW_12K5,		// the narrowest the radios have; the channel is 6.25 kHz
@@ -123,6 +149,7 @@ const air_mode_t nxdn_air_mode = {
 	.head = rx_head,
 	.rx_frame = rx_frame,
 	.rx_lost = rx_lost,
+	.rx_prior = rx_prior,
 };
 
 const air_mode_t nxdn_air_mode_9600 = {
@@ -132,6 +159,7 @@ const air_mode_t nxdn_air_mode_9600 = {
 		.levels = 4,
 		.shape = AIR_SHAPE_RRC,
 		.shape_param = 20,
+		.shaper = 1,
 		.dev_outer_hz = 2400,		// table 3.3-1, 9600 bit/s
 		.timing = AIR_TIMING_CONTINUOUS,
 		.bw = RADIO_BW_12K5,
@@ -145,6 +173,7 @@ const air_mode_t nxdn_air_mode_9600 = {
 	.head = rx_head,
 	.rx_frame = rx_frame,
 	.rx_lost = rx_lost,
+	.rx_prior = rx_prior,
 };
 
 void nxdn_rx_init(nxdn_rx_t *rx, uint8_t ran, void (*frame)(const nxdn_rx_frame_t *f, void *ctx), void (*lost)(void *ctx),
