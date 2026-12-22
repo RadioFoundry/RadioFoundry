@@ -699,6 +699,8 @@ Common: 0x21=0xA2 (polite to own CC, clear the encode buffer), 0x22=0x86 (start 
 
 - **Direct mode**: from idle, with the modem interrupts masked: 0x21, 0x22 as above, unmask, then **0x40=0xE3** (active
   timing). The timeslot interrupts start on the chip's own timing; the next one starts the burst sequence.
+  An aligned start in direct mode (a station heard just before) keys in the slot heard; with no slot numbered yet
+  (a late entry report with no burst behind it) it takes its own timing the same way instead of waiting for a slot.
 - **Through a repeater, already receiving it** (its hang time or a call): stay in passive timing; when the slot
   tracking is stable with no disagreement and the slot that just started is the other one, lock to ours, write
   0x21=0xA2, 0x22=0x86, 0x41=0x00, and start the sequence at the next timeslot interrupt. A transmission that
