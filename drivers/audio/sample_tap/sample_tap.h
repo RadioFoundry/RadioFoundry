@@ -172,6 +172,9 @@ bool sample_tap_tx_start(uint32_t hz);
 // Or each tick's sample from next(), called in the handler (no RTOS call, no division), until it returns
 // SAMPLE_TAP_END; then the center, until sample_tap_tx_stop. False while either direction runs
 bool sample_tap_tx_play(const sample_tap_out_t *out, uint32_t hz, int32_t (*next)(void));
+// The same without a ring, so like the tones it plays while the receive side runs (CONFIG_NET_USRP). False while the
+// transmit side runs
+bool sample_tap_tx_source(const sample_tap_out_t *out, uint32_t hz, int32_t (*next)(void));
 // The clock stopped, the output at its center, the ring forgotten. Plain register writes: safe from any context,
 // and nothing when the tap isn't transmitting (the receive side keeps running)
 void sample_tap_tx_stop(void);

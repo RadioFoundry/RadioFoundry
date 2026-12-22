@@ -145,6 +145,7 @@ typedef struct {
 	uint32_t rx_dup;	// second report for one burst (the EMB report, extra reports), dropped
 	uint32_t rx_dup_slot;	// ... of those: a second report in the same tick
 	uint32_t rx_dup_extra;	// ... the same voice number again in the next slot (beyond the 45 ms window)
+	uint32_t rx_echo;	// ... the last slot's report again at the next tick, its type cleared
 	uint32_t rx_dup_repeat;	// ... the same burst again (same kind and number / payload within 45 ms)
 	uint32_t rx_no_call;	// class 0 reports with no superframe in progress on their slot (empty slot, after a call)
 	uint32_t rx_stale;	// class 0 reports repeating the number of the burst just taken on that slot
@@ -289,9 +290,15 @@ typedef struct {
 	bool rx_any;		// a burst taken since the last restart
 	uint32_t t_voice;	// now_us of the last voice burst taken
 	bool voice_valid;
+	uint32_t seen_tick;	// tick of the last DMR_EV_ACTIVITY (one per tick)
+	uint8_t seq_index[2];	// per slot phase: the last voice number reported, and its tick (voice_seen)
+	uint32_t seq_tick[2];
+	uint8_t raw_r51, raw_r52;	// the last report read, taken or not, and its tick (the echo at the next tick)
+	uint32_t raw_tick;
 	uint32_t report_tick;	// tick of the last report taken (one per slot)
 	bool report_valid;
 	uint8_t out_of_step_run;
+	bool sys_late;		// this system interrupt is serviced late (hrc6000_dmr_isr_sys_late)
 	uint32_t heard_tick;	// tick of the last burst taken, kept across receiver restarts (stale LC rule)
 	bool heard_any;
 	// The LC look (modem-hrc6000.md 5.2): from a capture of page 2 until a voice LC is handed over. One opens at a
@@ -363,9 +370,9 @@ typedef struct {
 	bool tx_end_req;
 	bool tx_abort_req;
 	uint32_t tx_wait;	// ticks waited for alignment
-	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick
 	uint32_t tx_go_tick;
 	uint32_t tx_last_setup;	// tick of the last burst set up
+	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick (here: txq word-aligned)
 	bool tx_any_setup;
 	uint8_t reg40;		// shadow of 0x40 while transmitting
 	uint8_t sync_cur;	// sync family in page 1
@@ -444,6 +451,9 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e);
 void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e);
 bool hrc6000_dmr_reads_voice(const hrc6000_dmr_t *e);	// the chip's voice is read at the ticks
 void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e);
+// The system interrupt serviced late, its edge lost (the board pended it): a report's time is then the service's, not
+// the chip's, so the report doesn't count for the step rule (gotchas 1.5)
+void hrc6000_dmr_isr_sys_late(hrc6000_dmr_t *e);
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e);
 
 // Task side. pop: the next event (ev->burst points at *burst for DMR_EV_BURST_RX); false when none
