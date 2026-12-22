@@ -783,6 +783,17 @@ static void testFollowHand(void)
 		term_lc(&f, k & 1 ? P25_LCF_RELEASE : P25_LCF_GROUP);
 	}
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && ntunes == n + 3, "terminators before the first voice");
+	// Two units a millisecond apart: voice was heard, so a release still ends the call
+	unit_duid(&f, P25_DUID_LDU1);
+	now_ms++;
+	unit_duid(&f, P25_DUID_TDU);
+	term_lc(&f, P25_LCF_RELEASE);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n + 4, "a release right behind the voice");
+	retune(&f);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	n += 2;
+	run_ms(&f, 20);
 	// Between overs with nothing heard: back sooner than from a call that fades, and not counted as one
 	unit_duid(&f, P25_DUID_LDU1);
 	run_ms(&f, 20);

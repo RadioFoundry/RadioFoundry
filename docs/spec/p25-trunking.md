@@ -214,8 +214,8 @@ MAC_END_PTT, MAC_HANGTIME) while it does, and it can send them ahead of a call's
 
 | On the voice channel | Result |
 |---|---|
-| A terminator before any voice | stay, up to 2.5 s after the grant |
-| A terminator after voice, one group or a list followed | stay, up to 2.5 s after the last voice. A reply on the channel is heard from its start, and the longest call counts from it |
+| A terminator before any voice | stay while they come, for up to 2.5 s after the grant, then 1 s more for voice |
+| A terminator after voice, one group or a list followed | stay while they come, for up to 2.5 s after the last voice, then 400 ms more. A reply on the channel is heard from its start, and the longest call counts from it |
 | Terminators stop and no voice comes | back after 400 ms (1 s if no voice was heard yet). The next update is followed |
 | Terminators go on past either 2.5 s limit: the site holds the channel for nobody | back; its updates are not followed for 5 s (longer than one stay, so the control channel is heard most of the time); a new grant is |
 | The channel released: a TDULC with link control `0x4F` (TIA-102.AABF 7.3.8), or MAC_IDLE in the slot | back at once if voice was heard. The next update is a new call's and is followed |

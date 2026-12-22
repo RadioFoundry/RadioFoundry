@@ -3536,7 +3536,80 @@ static void test_expected_call(void)
 		CHECK(sink_log.begins == (k ? 1u : 2u));
 	}
 
+	// ... nor does a burst held before the change make a pair with one after it
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		rx_call(lc, 1, true, 0, 1, false, &frame);
+		run_ms(DMR_CALL_FADE_MS + 100);
+		rx_voice(1, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+		if (k)
+			dmr_call_moved();
+		dmr_call_configure(&c);
+		rx_voice(2, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+		CHECK(sink_log.begins == (k ? 1u : 2u));
+	}
+
+	// Digital monitor on: another color code's voice is not the call that faded
+	c.listen.any_cc = true;
+	for (int cc = 1; cc < 6; cc += 4) {
+		setup(&c);
+		rx_call(lc, 1, true, 0, 1, false, &frame);
+		run_ms(DMR_CALL_FADE_MS + 100);
+		for (int i = 1; i < 5; i++) {
+			rx_voice((uint8_t)i, (uint8_t)cc, 0, DMR_SYNC_MS, &frame, NULL, false);
+			run_ms(60);
+		}
+		CHECK(sink_log.begins == (cc == 1 ? 2u : 1u));
+	}
+	c.listen.any_cc = false;
+
+	// The LC of a call to the granted target fails its checksum and says it is encrypted: never played as clear
+	for (int k = 0; k < 2; k++) {
+		setup(&c);
+		dmr_call_expect(true, 5555, 9997030);
+		for (int i = 0; i < 12; i++) {
+			dmr_burst_t b = { .kind = DMR_BURST_VOICE, .voice_index = (uint8_t)(i % 6), .sync = DMR_SYNC_MS, .cc = 1,
+					  .crc_ok = true, .in_step = true, .len = 27, .lc_bad = i % 6 == 5 };
+
+			memcpy(b.lc, lc, 9);
+			b.lc[2] = k ? DMR_SVC_PRIVACY : 0;
+			sim_rx(&b);
+			run_ms(60);
+		}
+		CHECK((sink_log.frames > 0) == (k == 0));
+	}
+
+	// No LC read before the terminator: the call is logged under the talker the terminator names
+	setup(&c);
+	dmr_call_expect(true, 5555, 9997030);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	for (int i = 0; i < 4; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(V()->caller.src == 0);
+	rx_header(reply, 1, 0, DMR_SYNC_MS, true);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_IDLE && V()->last_heard.src == 9997004);
+
+	// A private call: the party the grant named is the only other talker, in every over
+	uint8_t priv[9];
+	mk_lc(priv, 3, OWN_ID, 9997030);
+	setup(&c);
+	dmr_call_expect(false, OWN_ID, 9997030);
+	rx_call(priv, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	for (int i = 0; i < 4; i++) {
+		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 2 && V()->caller.src == 9997030 && !V()->caller.group);
+
 	// Another channel: nothing is expected there
+	setup(&c);
 	begins = sink_log.begins;
 	c.cc = 2;
 	dmr_call_configure(&c);

@@ -369,8 +369,9 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   stays clear, so an unchanged page 2 may be the previous call's. The HR_C6000 driver reads the EMB field of each
   voice burst from the receive tap (0x30 and 0x60, the area that changed) while a look is open, and puts the
   embedded LC together itself:
-  - A failed checksum: the LC goes up flagged (`lc_bad`) for Accept invalid CRC, and page 2 unchanged no longer
-    counts in that reception.
+  - A failed checksum: page 2 is given if it changed (the chip may have the superframe whole where the tap's read was
+    torn). Else the LC goes up flagged (`lc_bad`) for Accept invalid CRC. Page 2 unchanged no longer counts in that
+    reception.
   - The capture's own LC: the same talker. Only then does an unchanged page 2 count after a whole superframe (the
     rule above). Otherwise an unchanged page 2 names no caller.
   - Another good voice LC: given at burst F once the tap gave the same one twice running in the look, since these

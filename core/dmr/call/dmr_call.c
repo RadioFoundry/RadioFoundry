@@ -712,7 +712,10 @@ static bool rx_presume(uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, uint32_t 
 	}
 #endif
 	memcpy(lc, s.call_lc, DMR_LC_BYTES);
-	return !s.rx_left && (!s.cfg.listen.both_ts || ts_known(b)) && cc_known(b) && rx_resuming(lc, b, now);
+	if (s.cfg.listen.any_cc && !s.rx_cc_known)
+		return false;
+	return !s.rx_left && (!s.cfg.listen.both_ts || ts_known(b)) && cc_known(b) && b->cc == s.view.rx_cc &&
+	       rx_resuming(lc, b, now);
 }
 
 // The call's physical slot (other_slot): from the call's voice bursts, through a repeater only from numbered ones. There
@@ -848,6 +851,24 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 		s.sink->begin(c, s.sink->ctx);
 	le_reset();
 	s.dirty = true;
+}
+
+// The terminator of a call opened without its LC says who talked: the call ends under that name
+static void rx_named(const uint8_t lc[DMR_LC_BYTES], const dmr_lc_t *l)
+{
+	dmr_caller_t *c = &s.view.caller;
+
+	memcpy(s.call_lc, lc, DMR_LC_BYTES);
+	if (l->src != c->src) {
+		dmr_ta_reset(&s.ta);
+		memcpy(c->alias, s.ta.text, sizeof(c->alias));
+		c->alias_complete = false;
+		c->gps_valid = false;
+	}
+	c->src = l->src;
+	c->svc = l->svc;
+	c->encrypted |= (l->svc & DMR_SVC_PRIVACY) != 0;
+	c->emergency = (l->svc & DMR_SVC_EMERGENCY) != 0;
 }
 
 // The listen rules changed with the RF unchanged (a scan stop on another channel of the same frequency, color code and
@@ -1113,6 +1134,9 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 #if CONFIG_DMR_TRUNK
 	s.le_whole = i <= 1 || (s.le_whole && next);
 	s.expect_f |= i == 5 && s.le_whole && !lc_ok;
+	// An LC to the granted call that failed its checksum still says it is encrypted: a mute over beats noise
+	if (!lc_ok && b->lc_bad && same_dst(b->lc, s.expect_lc))
+		s.expect_lc[2] |= b->lc[2] & DMR_SVC_PRIVACY;
 #endif
 
 	const dmr_burst_t *from = b;	// the burst whose LC starts the call
@@ -1411,7 +1435,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 
 			dmr_lc_unpack(lc, &l);
 			if (s.rx_presumed && same_dst(lc, s.call_lc))
-				memcpy(s.call_lc, lc, DMR_LC_BYTES);	// the end of a call whose LC was never read
+				rx_named(lc, &l);	// the end of a call whose LC was never read
 			// Our own terminator echoed by the repeater ends only a call from our ID with its LC: a parrot's (#294)
 			if (l.src == s.cfg.own_id && memcmp(lc, s.call_lc, DMR_LC_BYTES) != 0)
 				break;
@@ -1425,7 +1449,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 			s.term_ms = now;
 			s.term_seen = true;
 #if CONFIG_DMR_TRUNK
-			memset(s.expect_lc + 6, 0, 3);	// the next talker is anybody
+			if ((s.expect_lc[0] & 0x3F) == DMR_FLCO_GROUP_VOICE)
+				memset(s.expect_lc + 6, 0, 3);	// the next talker is anybody
 #endif
 			stats.rx_end_term++;
 			rx_end(now);
@@ -2526,6 +2551,7 @@ void dmr_call_moved(void)
 {
 	s.rx_left = true;
 	s.pi_pending = false;
+	le_reset();	// nor is a burst held there the first half of a pair here
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
@@ -2605,8 +2631,11 @@ void dmr_call_expect(bool group, uint32_t dst, uint32_t src)
 
 	uint8_t lc[sizeof(s.expect_lc)];
 	dmr_lc_pack(&l, lc);
-	if (memcmp(lc, s.expect_lc, sizeof(lc)) != 0)
+	if (memcmp(lc, s.expect_lc, sizeof(lc)) != 0) {
 		s.pi_pending = false;	// the last call's
+		if (s.rx == RXC_NONE)
+			le_reset();
+	}
 	memcpy(s.expect_lc, lc, sizeof(lc));
 	s.expect = true;
 	s.expect_f = false;

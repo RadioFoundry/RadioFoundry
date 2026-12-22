@@ -992,7 +992,8 @@ static void over_end(p25_follow_t *f, bool released, uint32_t now)
 	} else if (!elapsed(now, f->t_state, P25_FOLLOW_HANG_MS)) {
 		f->t_good = now;
 		if (heard)
-			f->t_call = now - 1;	// the call limit is for one over (- 1: t_call == t_state is no voice yet)
+			// The call limit is for one over. t_call == t_state is no voice yet, so never that
+			f->t_call = now - 1 == f->t_state ? now - 2 : now - 1;
 	}
 }
 

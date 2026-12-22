@@ -250,14 +250,15 @@ consecutive voice bursts therefore play without an LC when it is known whose the
 
 | Voice without an LC | Taken for | Until |
 |---|---|---|
-| After a call that faded or lost its sync, no terminator heard, the same frequency, slot and color code, digital monitor off (not when turning it off ended the call) | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
-| On a channel a trunked system granted (`dmr_call_expect`) | the granted call. The talker is the grant's; after a terminator nobody until an LC names one, and the screens show the talkgroup | the next channel |
+| After a call that faded or lost its sync, no terminator heard, the same frequency, slot and color code (with digital monitor on, both must be known), not when turning digital monitor off ended the call | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
+| On a channel a trunked system granted (`dmr_call_expect`) | the granted call. The talker is the grant's; in a group call after a terminator nobody until an LC names one, and the screens show the talkgroup. A terminator names the talker of a call that ends without an LC | the next channel |
 
 The first LC read settles it: the same target plays on without a break, another target ends the presumed call and is
 judged by the listen rules. Nothing is presumed in the fade time after a terminator (its call's last bursts can be
 reported behind it), for a burst whose slot is not known through a repeater, or for a granted target that may be
 encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not
-the last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. Nor for
+the last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that target whose
+checksum failed is enough to mark the call encrypted. Nor for
 1.5 s after a PI header (the call it begins is encrypted), nor while our own over may be coming back from a repeater.
 
 ## 5. Privacy
