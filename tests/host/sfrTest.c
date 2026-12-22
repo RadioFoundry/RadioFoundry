@@ -236,9 +236,11 @@ static void testEngineRepeat(void)
 	CHECK((sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST) && (out.type == DMR_TYPE_TERMINATOR_LC), "terminator sent");
 	CHECK(!sfrEngineRfBusy(&e), "not busy once it's repeated");
 
-	// Hang: idle bursts for cfg.hangMs after the last traffic, then the end
-	CHECK(sfrEngineOutboundSlot(&e, t + 90, &out) == SFR_TX_IDLE, "hang");
-	CHECK(sfrEngineOutboundSlot(&e, t + 30 + 990, &out) == SFR_TX_IDLE, "still hang");
+	// Hang: the ended call's terminator for cfg.hangMs after the last traffic, then the end
+	CHECK(sfrEngineOutboundSlot(&e, t + 90, &out) == SFR_TX_BURST && out.type == DMR_TYPE_TERMINATOR_LC &&
+	      memcmp(out.payload, LC1, SFR_LC_LENGTH) == 0, "hang terminator");
+	CHECK(sfrEngineOutboundSlot(&e, t + 30 + 990, &out) == SFR_TX_BURST && out.type == DMR_TYPE_TERMINATOR_LC &&
+	      memcmp(out.payload, LC1, SFR_LC_LENGTH) == 0, "still hang");
 	CHECK(sfrEngineOutboundSlot(&e, t + 30 + 1010, &out) == SFR_TX_END, "hang over");
 	CHECK(!sfrEngineKeyed(&e) && (sfrEngineOutboundSlot(&e, t + 1100, &out) == SFR_TX_NONE), "unkeyed");
 
@@ -391,6 +393,10 @@ static void testMmdvm(void)
 	cfg.framing = SFR_FRAMING_MS;
 	sfrMmdvmVersionSuffix(&cfg, buf, sizeof(buf));
 	CHECK(strcmp(buf, " SFR TS2>TS1 MS") == 0, "suffix '%s'", buf);
+	// A buffer too short: cut and terminated, the whole length returned
+	char cut[8];
+
+	CHECK(sfrMmdvmVersionSuffix(&cfg, cut, sizeof(cut)) == 15 && strcmp(cut, " SFR TS") == 0, "cut '%s'", cut);
 }
 
 // The idle message's info bits, BPTC(196,96) encoded, decode back to themselves (and the table read is ETSI's: its
@@ -678,7 +684,7 @@ static void testDataThenVoice(void)
 	// goes out after it
 	for (int n = 0; n < 20; n++, t += 60)
 	{
-		if ((sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST) && (sent < 40))
+		if ((sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST) && (sent < repeated))
 		{
 			types[sent++] = (out.kind == SFR_BURST_VOICE) ? (0x20 | out.type) : out.type;
 		}
@@ -711,7 +717,7 @@ static void testDataHold(void)
 	sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 60);
 	CHECK(sfrEngineOutboundSlot(&e, t + 90, &out) == SFR_TX_BURST, "header");
 	CHECK(sfrEngineOutboundSlot(&e, t + 150, &out) == SFR_TX_BURST, "terminator");
-	CHECK(sfrEngineOutboundSlot(&e, t + 210, &out) == SFR_TX_IDLE, "hang");
+	CHECK(sfrEngineOutboundSlot(&e, t + 210, &out) == SFR_TX_BURST && out.type == DMR_TYPE_TERMINATOR_LC, "hang");
 
 	// The data call in the hang: the hang ends for it (sfrEngineEndHang(), the glue's), it's held
 	t += 300;

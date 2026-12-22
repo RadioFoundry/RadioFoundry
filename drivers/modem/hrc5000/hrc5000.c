@@ -7,7 +7,6 @@
 #include "hrc5000.h"
 #include "hal_dmr_modem.h"
 #if !defined(CONFIG_DMR) || CONFIG_DMR
-#include "dmr/ambe/ambeFec.h"
 #define HRC5000_TICK_RX	1	// received voice read at the ticks (4.9); the AMBE code is only built with DMR
 #else
 #define HRC5000_TICK_RX	0
@@ -28,6 +27,7 @@ enum {
 	REG_HP_OUT = 0x0E,
 	REG_AD_VOL = 0x0F,
 	REG_MODE = 0x10,	// bit 7 modulator (0 DMR, 1 FM), bit 2 repeater
+	REG_TX_LEAD = 0x12,	// bits 5-0: RF_TX_INTER this many ~100 us steps ahead of the slot
 	REG_COLOR_CODE = 0x1F,
 	REG_RX_PATH_A = 0x25,
 	REG_RX_PATH_B = 0x26,
@@ -78,7 +78,11 @@ enum {
 #ifndef HRC5000_SPK_VOICE
 #define HRC5000_SPK_VOICE	1
 #endif
-#define DAC_GAIN	0xC2
+// Speaker DAC gain (0x37): 0x80 | 0x40 for a positive step | the step (bits 4-0). At 0xC2 the codec output clips before
+// the volume control on decoded voice peaks, at any knob position. 0x93 puts decoded voice at the FM receive level
+// (FM doesn't pass this gain) at 3/4 and full volume, peaks intact. A step of 0 (0x80, 0xC0) mutes the output
+// (hardware-md380.md 6.1)
+#define DAC_GAIN	0x93
 #define RX_PATH_A	0x0E
 #define RX_PATH_B_DMR_RX	0xFD
 #define RX_PATH_B_OFF	0xFE	// receiver IF and audio disconnected: transmitting, and the FM modes
@@ -130,20 +134,9 @@ static bool dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
 // The voice RAM (32 bytes, a longer read wraps) holds a received burst as its three 72-bit AMBE+2 air frames
 // (hardware-md380.md 4.8), once the decoder runs (rx_decode). The port changes at every tick, the other slot's
 // included, so the C0 words say which reads are a call's bursts
-static int rx_voice_read(hrc_t *dev, uint8_t out[27])
+static bool rx_voice_read(hrc_t *dev, uint8_t out[27])
 {
-	if (dev->bus->voice == NULL || !dev->bus->voice(dev->bus->ctx, false, out, 27)) {
-		return -1;
-	}
-	int good = 0;
-	for (int f = 0; f < 3; f++) {
-		uint32_t c[4];
-		uint16_t data;
-		ambeDeinterleave(out + 9 * f, c);
-		int err = ambeGolay24Decode(c[0], &data);
-		good += err >= 0 && err <= 1;
-	}
-	return good;
+	return dev->bus->voice != NULL && dev->bus->voice(dev->bus->ctx, false, out, 27);
 }
 
 // The CPU controls the vocoder (0x06 bit 0), so the decoder runs only when started: without it the voice RAM never
@@ -160,12 +153,16 @@ static const hrc_chip_t chip = {
 	.mcu_crc = false,
 	.sync_reg = false,
 	.mode_per_channel = true,
+	.bs_by_mode = true,	// 0x6B hears no BS sync, 0x4F no MS sync (bench: a BS-framed direct call, every 60 ms)
 	.tc_last_rx = true,
+	.air_tx_only = true,	// no physical layer receive interrupt in any setting tried (modem-hrc6000.md 10.7)
 	.dmr_mode = dmr_mode,
 	.crc_len = crc_len,
 	.voice_lcss = voice_lcss,
 	.set_mic_gain = set_mic_gain,
 	.dmr_enter = dmr_enter,
+	.tap_addr = { 0x30, 0 },	// one area, 264 bits, no CACH (hardware-md380.md 4.9.1)
+	.tap_field = 0,
 #if HRC5000_TICK_RX
 	.rx_voice_read = rx_voice_read,
 	.rx_decode = rx_decode,
@@ -365,7 +362,7 @@ bool hrc5000_set_mode_dmr(hrc5000_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mi
 	for (uint8_t reg = 0x24; reg <= 0x27; reg++) {
 		ok &= hrc_write(h, HRC_PAGE_AUX, reg, 0x00);	// no privacy key
 	}
-	ok &= hrc_write(h, HRC_PAGE_SYS, REG_INT_MASK, 0x19);	// system interrupt mask
+	ok &= hrc_write(h, HRC_PAGE_SYS, REG_INT_MASK, HRC_INT_MASK_DMR);
 	ok &= hrc_write(h, HRC_PAGE_SYS, 0x85, 0x00);
 	dev->mode = HRC5000_MODE_DMR;
 	return ok;
@@ -381,7 +378,9 @@ bool hrc5000_dmr_path(hrc5000_t *dev, bool tx, uint8_t mod2, uint8_t mod1, uint8
 	}
 	ok &= hrc_write(h, HRC_PAGE_SYS, REG_HP_OUT, voice ? HP_OUT_VOICE : HP_OUT);
 	ok &= hrc_set_mic_gain(h, mic_gain);
+#ifndef HRC5000_DAC_GAIN_KEEP	// bench knob (see hrc5000_speaker_voice)
 	ok &= hrc_write(h, HRC_PAGE_SYS, REG_DAC_GAIN, DAC_GAIN);
+#endif
 	ok &= hrc_write(h, HRC_PAGE_SYS, REG_RX_PATH_A, RX_PATH_A);
 	ok &= hrc_write(h, HRC_PAGE_SYS, REG_RX_PATH_B, tx ? RX_PATH_B_OFF : RX_PATH_B_DMR_RX);
 	if (tx) {
@@ -390,6 +389,44 @@ bool hrc5000_dmr_path(hrc5000_t *dev, bool tx, uint8_t mod2, uint8_t mod1, uint8
 		ok &= hrc_write(h, HRC_PAGE_SYS, REG_TX_LIMIT, 0x04);
 	}
 	return ok;
+}
+
+// Only the receiver's input to the demodulator, per burst between our bursts (tx_listen): on (receive) or off (transmit)
+bool hrc5000_dmr_rx_in(hrc5000_t *dev, bool on)
+{
+	return hrc_write(&dev->hrc, HRC_PAGE_SYS, REG_RX_PATH_B, on ? RX_PATH_B_DMR_RX : RX_PATH_B_OFF);
+}
+
+bool hrc5000_tx_lead_on(hrc5000_t *dev, hrc5000_lead_t *l, uint8_t steps)
+{
+	if (l->on) {
+		return true;
+	}
+	if (!l->kept) {
+		if (!hrc_read(&dev->hrc, HRC_PAGE_SYS, REG_TX_LEAD, &l->saved)) {
+			return false;
+		}
+		l->kept = true;
+	}
+	uint8_t base = (uint8_t)(l->saved & 0x3Fu);
+	if (steps > 0x3Fu - base) {
+		steps = (uint8_t)(0x3Fu - base);
+	}
+	l->us = (uint16_t)(((uint32_t)steps * HRC5000_TX_LEAD_STEP_NUM + HRC5000_TX_LEAD_STEP_DEN / 2u) /
+			   HRC5000_TX_LEAD_STEP_DEN);
+	l->on = hrc_write(&dev->hrc, HRC_PAGE_SYS, REG_TX_LEAD, (uint8_t)((l->saved & 0xC0u) | (base + steps)));
+	return l->on;
+}
+
+bool hrc5000_tx_lead_off(hrc5000_t *dev, hrc5000_lead_t *l)
+{
+	l->on = false;
+	if (!l->kept) {
+		return true;
+	}
+	// A failed write may still have gone in: put back what was read even then, and again next time when this fails
+	l->kept = !hrc_write(&dev->hrc, HRC_PAGE_SYS, REG_TX_LEAD, l->saved);
+	return !l->kept;
 }
 
 // The codec set-up for a received call that plays (on) and back to the idle values (off). DMR only: the FM receiver's
@@ -403,9 +440,11 @@ bool hrc5000_speaker_voice(hrc5000_t *dev, bool on)
 	dev->spk_voice = on;
 	bool ok = hrc_write(h, HRC_PAGE_SYS, REG_CODEC_CTL, on ? CODEC_CTL_VOICE : CODEC_CTL);
 	ok &= hrc_write(h, HRC_PAGE_SYS, REG_HP_OUT, on ? HP_OUT_VOICE : HP_OUT);
+#ifndef HRC5000_DAC_GAIN_KEEP	// bench knob: a call keeps the 0x37 written before it (rfoundry_debug.py reg), to tune
 	if (on) {
 		ok &= hrc_write(h, HRC_PAGE_SYS, REG_DAC_GAIN, DAC_GAIN);
 	}
+#endif
 	return ok;
 }
 

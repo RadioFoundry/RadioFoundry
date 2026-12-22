@@ -50,13 +50,22 @@ the hardware option the version settled over the debug link (HWOPT) unless the r
 
 | Mode | Erases and writes | When |
 |---|---|---|
-| keep | the firmware's sectors only (DM-1701: within 3-9; MD-380: within 3-7); the codec sectors (DM-1701: 10, 11; MD-380: 8, 10, 11) are never touched | the radio runs RadioFoundry and reports a matching codec (`rfoundry probe`, or the start of `flash`); or `--codec keep` |
+| keep | the firmware's sectors only (DM-1701: within 3-9; MD-380: within 3-10); the codec sectors (DM-1701: 10, 11; MD-380: 11) are never touched | the radio runs RadioFoundry and reports a matching codec (`rfoundry probe`, or the start of `flash`); or `--codec keep` |
 | merge | the firmware's sectors and the codec sectors, with the codec from the copy saved from the radio or from `--stock` | keeping isn't known to be safe and rfoundry has a saved copy or `--stock FILE`; or `--codec merge` |
 
 A radio on a RadioFoundry build from before the codec moved reports `dm1701-v0206-csv` (the new layout's profile is
 `dm1701-v0206-csv-s11`). Its codec code sits in sectors the update overwrites, so rfoundry writes the codec: from a
 copy saved earlier, else from `--stock`. Stock firmware never holds the codec where RadioFoundry keeps it, so `--stock-installed`
 does not make keep safe.
+
+A radio whose codec is where an earlier release kept it (MD-380 `md380-d2032-s11`, MD-9600 `md9600-s11`) has it partly
+in flash this release's firmware uses, so the install moves it, on both routes. Before anything is written rfoundry
+reads the codec back over the debug link (every time, even with a copy saved before), checks it and saves it as
+`codecs/<board>-<codec id>-<chip UID>.bin` in its settings folder, one file per radio; the codec is then merged in where
+it goes now. Where the radio can't be read, only a copy saved from the same radio is used, else `--stock`. With
+neither, or with `--codec keep`, the install is refused and nothing is written. An install that stops halfway is
+finished by running it again (through the bootloader route if the radio now starts in its bootloader); rfoundry says
+which copy or file finishes it ([codec-placement.md](../../docs/spec/codec-placement.md), "Moving to a new layout").
 
 If rfoundry keeps a codec that turns out not to be there, nothing breaks: the firmware checks the codec before it
 uses it, so the radio runs FM only and shows "No codec: voice off". Flash again with `--stock`.
@@ -124,6 +133,25 @@ The serial route loads `tools/serial_loader.py`, `tools/hrc7000_codec.py` and `s
 rfoundry executable carries them. A `pipx` install from the subdirectory doesn't, and says so. Neither route of rfoundry
 has flashed a radio yet; the tools it wraps have.
 
+### The vendor update mode (family `anytone-update`)
+
+These radios are written through the manufacturer's own update mode on the radio's USB serial port (921600 baud;
+`rfoundry/anytone.py`, the same code as `tools/anytone_update.py`). Start the update mode with the board's keys held at
+power-on, then:
+
+```
+rfoundry detect --board BOARD                                  the model the radio reports, and its variant
+rfoundry flash IMAGE --board BOARD                             install
+rfoundry restore-stock FIRMWARE.CDD --board BOARD              the stock firmware back (its .CDI and .spi beside it)
+```
+
+The radio answers its model, and the model differs by MCU (board.toml `[flash.anytone] models`, per `[hardware]`
+variants code). rfoundry writes RadioFoundry only to a variant that runs the board's image, a stock set only to a radio
+whose model the set's `.spi` names, and with `--variant CODE` only when the radio is that
+variant. The image goes in as built or released: it needs nothing from the stock file, and `--stock` and `--codec` are
+ignored. A frame the radio refuses is sent again (3 times); a failed or
+stopped write leaves the radio in update mode, and the same command writes again.
+
 ### USB access
 
 | System | Once |
@@ -146,6 +174,7 @@ has flashed a radio yet; the tools it wraps have.
 | `rfoundry/bootkey.py` | the bootloader key from a radio that runs RadioFoundry, found in its bootloader by the key's hash |
 | `rfoundry/fakedfu.py` | a fake bootloader with a flash model, for the tests and `--simulate` |
 | `rfoundry/serialflash.py` | the HR_C7000 radios over the programming cable: the route choice, the codec slot, and the calls into `stub/stubtool.py` and `tools/serial_loader.py` |
+| `rfoundry/anytone.py` | the vendor update mode: frames, the identity, the variant checks, the vendor firmware set, a simulated radio |
 | `rfoundry/release.py`, `state.py`, `cli.py` | GitHub downloads, the remembered probe, the commands |
 
 Tests: `python3 -m unittest discover -s tools/rfoundry/tests -v` (no USB, no serial port; `tools/ci.sh` runs them).

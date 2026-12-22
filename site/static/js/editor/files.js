@@ -14,6 +14,9 @@ import { classify } from "../codeplug/detect.js";
 import { importStock, STOCK, RDT_MD380 } from "../codeplug/stock_tyt.js";
 import { DM32_STOCK, importStock as importDm32 } from "../codeplug/stock_baofeng.js";
 import { empty, encode } from "../codeplug/model.js";
+import { isChirp } from "../codeplug/chirp.js";
+import { decodeText } from "../codeplug/csv.js";
+import { isChirpImg } from "../codeplug/chirp_img.js";
 
 // code: the editor.err.* text; params: what the file was, for the error report (never its contents)
 export class FileError extends Error {
@@ -54,15 +57,14 @@ export function fromBytes(bytes, board = null) {
 	return { kind: "foreign", format: layout, board };
 }
 
-// {kind: "image" | "converted" | "foreign" | "yaml" | "csv" | "csv-set", ...} from a file the user picked (fromBytes
+// {kind: "image" | "converted" | "foreign" | "yaml" | "csv" | "chirp" | "chirp-img" | "csv-set", ...} from a file the user picked (fromBytes
 // for the first three)
 export async function openFile(name, bytes) {
 	if (startsWith(bytes, "PK\u0003\u0004")) {
 		// a radio backup, or the editor's own .zip of CSV tables
 		const entries = await unzip(bytes);
 		if (bundleFolder(entries) === null) {
-			const dec = new TextDecoder();
-			const files = [...entries].filter(([n]) => /\.csv$/i.test(n)).map(([n, d]) => ({ name: n.replace(/^.*\//, ""), text: dec.decode(d) }));
+			const files = [...entries].filter(([n]) => /\.csv$/i.test(n)).map(([n, d]) => ({ name: n.replace(/^.*\//, ""), text: decodeText(d) }));
 			if (!files.length) throw new FileError("unknown_file", fileFacts(name, bytes, { entries: entries.size, types: [...new Set([...entries.keys()].map(extOf))].slice(0, 10) }));
 			return { kind: "csv-set", files };
 		}
@@ -81,7 +83,11 @@ export async function openFile(name, bytes) {
 		return fromBytes(spi.data, meta?.radio?.board || null);
 	}
 	if (/\.ya?ml$/i.test(name)) return { kind: "yaml", text: new TextDecoder().decode(bytes) };
-	if (/\.(csv|txt)$/i.test(name)) return { kind: "csv", text: new TextDecoder().decode(bytes) };
+	if (/\.(csv|txt)$/i.test(name)) {
+		const text = decodeText(bytes);
+		return { kind: isChirp(text) ? "chirp" : "csv", text };
+	}
+	if (/\.img$/i.test(name) && isChirpImg(bytes)) return { kind: "chirp-img", bytes };
 	if (startsWith(bytes, "OutSecurityBin")) throw new FileError("firmware_not_codeplug");
 	// a codeplug image (0x120000), the USB network codeplug.bin (0xAEE60), a whole data flash dump, or a TYT MD-380
 	// CPS file or memory image
@@ -96,6 +102,16 @@ export async function openFile(name, bytes) {
 // The bytes Save writes: the image up to the end of its ID database
 export function saveBytes(image) {
 	return image.bytes.subarray(0, Math.max(CODEPLUG_SPAN, idDbTop(image.bytes)));
+}
+
+// A saved file's name without its extension: the codeplug's name and the local date and time, name-YYYY-MM-DD-HHMM, so
+// saves taken over time sort and never collide. A name that already ends in one (a dated file, loaded again) gets
+// the new one in its place
+const DATED = /-\d{4}-\d{2}-\d{2}-\d{4}$/;
+export function datedName(name, when = new Date()) {
+	const p = (n) => String(n).padStart(2, "0");
+	const stamp = `${when.getFullYear()}-${p(when.getMonth() + 1)}-${p(when.getDate())}-${p(when.getHours())}${p(when.getMinutes())}`;
+	return `${(name || "codeplug").replace(DATED, "") || "codeplug"}-${stamp}`;
 }
 
 // codeplug.bin for the radio's TFTP server (USB network mode, docs/spec/tftp.md 5.2): the codeplug, and the ID database
@@ -115,22 +131,24 @@ export { recordSize };
 
 // --- The draft: the working codeplug kept in this browser (IndexedDB), so a reload doesn't lose edits ---
 
-const DB = "rfoundry-codeplug-editor", STORE = "draft";
+const DB = "rfoundry-codeplug-editor", STORE = "draft", RADIOS = "radios";
 
 function db() {
 	return new Promise((resolve, reject) => {
-		const req = indexedDB.open(DB, 1);
-		req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+		const req = indexedDB.open(DB, 2);
+		req.onupgradeneeded = () => {
+			for (const name of [STORE, RADIOS]) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
+		};
 		req.onsuccess = () => resolve(req.result);
 		req.onerror = () => reject(req.error);
 	});
 }
 
-async function tx(mode, fn) {
+async function tx(mode, fn, store = STORE) {
 	const d = await db();
 	return new Promise((resolve, reject) => {
-		const t = d.transaction(STORE, mode);
-		const req = fn(t.objectStore(STORE));
+		const t = d.transaction(store, mode);
+		const req = fn(t.objectStore(store));
 		t.oncomplete = () => resolve(req?.result);
 		t.onerror = () => reject(t.error);
 	});
@@ -157,5 +175,28 @@ export async function clearDraft() {
 		await tx("readwrite", (s) => s.delete("current"));
 	} catch {
 		// nothing kept
+	}
+}
+
+// --- Each radio's bytes as last read or written, by its chip UID ---
+// A cache only: the fast codeplug protocol checks every block's CRC-32 against the radio before it trusts one, so a
+// stale image costs reads, never a wrong write. With it, a new session reads only the blocks that changed and sends a
+// changed block as a patch of the radio's (docs/spec/cps-fast.md 3.7): a refreshed ID database in seconds, not minutes
+
+export async function saveRadioImage(uid, bytes) {
+	if (!uid) return;
+	try {
+		await tx("readwrite", (s) => s.put({ bytes, saved: Date.now() }, uid), RADIOS);
+	} catch {
+		// private window or storage blocked (or full): the next session reads more
+	}
+}
+
+export async function loadRadioImage(uid) {
+	if (!uid) return null;
+	try {
+		return (await tx("readonly", (s) => s.get(uid), RADIOS))?.bytes || null;
+	} catch {
+		return null;
 	}
 }

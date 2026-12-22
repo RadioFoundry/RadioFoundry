@@ -11,8 +11,8 @@
 static int failures, checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-#define RADIO_IP	0x0C002714u	// 12.0.39.20
-#define HOST_IP		0x0C002715u	// 12.0.39.21
+#define RADIO_IP	0x0C002715u	// 12.0.39.21
+#define HOST_IP		0x0D002715u	// 13.0.39.21
 #define PEER_PORT	40000
 
 #define FIN	0x01
@@ -102,7 +102,7 @@ static bool io_send(uint32_t dst, int len)
 	return true;
 }
 
-static const tcp_io_t io = { io_buffer, io_send, io_local };
+static const tcp_io_t io = { io_buffer, io_send, io_local, NULL };
 
 // ---- the peer ----
 static void peer_opts(uint16_t sport, uint16_t dport, uint32_t seq, uint32_t ack, uint8_t flags, uint16_t wnd,

@@ -33,7 +33,7 @@
 #define OFF_K_VHF		0x16Du
 #define OFF_K_UHF		0x171u
 
-#define FALLBACK_DAC		1408u
+#define FALLBACK_DAC		BF_CAL_FALLBACK_DAC
 #define MODCAL_NONE		0x4D4Du
 
 static const uint8_t header[8] = { 0x00, 0x40, 0x00, 0x47, 0xFF, 0xFF, 0xFF, 0xFF };
@@ -66,14 +66,9 @@ static uint32_t bcd8(uint32_t v)
 	return r;
 }
 
-bool bf_cal_parse(const uint8_t *sector, uint32_t sector_len, uint8_t out[BF_CAL_LEN])
+// The page's three pieces in the image (at 0x000, 0x108, 0x11D), decoded in place: the tables from BCD, then K
+static void decode(uint8_t out[BF_CAL_LEN])
 {
-	if (sector == NULL || sector_len < 0x300u + 0x50u) {
-		return false;
-	}
-	memcpy(out + 0x000, sector + 0x000, 0x108);
-	memcpy(out + 0x108, sector + 0x200, 0x015);
-	memcpy(out + 0x11D, sector + 0x300, 0x050);
 	for (int i = 0; i < 20; i++) {
 		uint8_t *p = out + OFF_FREQ_TABLES + 4 * i;
 		wr32(p, bcd8(rd32(p)));
@@ -86,6 +81,17 @@ bool bf_cal_parse(const uint8_t *sector, uint32_t sector_len, uint8_t out[BF_CAL
 	}
 	wr32(out + OFF_K_VHF, kv / 5u);
 	wr32(out + OFF_K_UHF, ku / 5u);
+}
+
+bool bf_cal_parse(const uint8_t *sector, uint32_t sector_len, uint8_t out[BF_CAL_LEN])
+{
+	if (sector == NULL || sector_len < 0x300u + 0x50u) {
+		return false;
+	}
+	memcpy(out + 0x000, sector + 0x000, 0x108);
+	memcpy(out + 0x108, sector + 0x200, 0x015);
+	memcpy(out + 0x11D, sector + 0x300, 0x050);
+	decode(out);
 	return true;
 }
 
@@ -95,15 +101,16 @@ void bf_cal_set_image(const uint8_t in[BF_CAL_LEN], bool ok)
 	valid = ok;
 }
 
-// The three pieces of the page into a buffer laid out as the page (only the first 0x350 bytes), then decoded
+// The page's three pieces read straight to their places in the image (as bf_cal_parse lays them out), then decoded:
+// no page buffer in RAM. A failed read leaves the image partly written, but not valid
 static bool read_factory(const hal_flash_t *f, uint32_t page)
 {
-	static uint8_t sector[0x350];
-	if (!f->read(page + 0x000, sector + 0x000, 0x108) || !f->read(page + 0x200, sector + 0x200, 0x015) ||
-		!f->read(page + 0x300, sector + 0x300, 0x050)) {
+	if (!f->read(page + 0x000, image + 0x000, 0x108) || !f->read(page + 0x200, image + 0x108, 0x015) ||
+		!f->read(page + 0x300, image + 0x11D, 0x050)) {
 		return false;
 	}
-	return bf_cal_parse(sector, sizeof sector, image);
+	decode(image);
+	return true;
 }
 
 bool bf_cal_load(const hal_flash_t *flash, uint32_t copy_addr)
@@ -205,16 +212,16 @@ uint16_t bf_cal_modcal(uint32_t hz)
 	return (uint16_t)(b << 8 | b);
 }
 
-// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3), clamped 0..4096
-static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step)
+// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3, or v4 held), clamped 0..4096
+static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step, bool hold)
 {
 	int32_t lo = (int32_t)t[idx] << 4;
-	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : 2 * lo - ((int32_t)t[idx - 1] << 4);
+	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : hold ? lo : 2 * lo - ((int32_t)t[idx - 1] << 4);
 	int32_t v = lo + (hi - lo) * (int32_t)rem / (int32_t)step;
 	return (uint16_t)(v < 0 ? 0 : v > 4096 ? 4096 : v);
 }
 
-bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
+static bool power_points(uint32_t hz, bf_cal_power_points_t *p, bool hold)
 {
 	if (!valid) {
 		return false;
@@ -240,12 +247,24 @@ bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
 				rem = step;
 			}
 		}
-		p->low = interp(t, idx, rem, step);
-		p->mid = interp(t + 5, idx, rem, step);
-		p->high = interp(t + 10, idx, rem, step);
+		p->low = interp(t, idx, rem, step, hold);
+		p->mid = interp(t + 5, idx, rem, step, hold);
+		p->high = interp(t + 10, idx, rem, step, hold);
 	}
 	p->very_low = (uint16_t)(p->low * 9u / 10u);
 	return true;
+}
+
+bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
+{
+	return power_points(hz, p, false);
+}
+
+// 11.4: past the last point the PA gives less per count, so a row extrapolated down there (2 v4 - v3 on a row that
+// fell from v3 to v4) left the low levels dark; held at v4 they stay lit
+bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p)
+{
+	return power_points(hz, p, true);
 }
 
 // 11.3 fractions f1..f5 in thousandths (f0 = 0.90 is very_low), per band
@@ -275,6 +294,34 @@ uint16_t bf_cal_power_level(uint32_t hz, uint8_t level)
 	default: v = h; break;
 	}
 	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
+}
+
+// 11.4: a fixed place between the rows, so a radio whose PA needs more drive per watt gets more at every level
+uint16_t bf_cal_drive_pos(const bf_cal_power_points_t *p, uint16_t pos)
+{
+	int32_t a, b, part;
+	if (pos <= BF_CAL_POS_LOW) {
+		a = 0;
+		b = p->low;
+		part = pos;
+	} else if (pos <= BF_CAL_POS_MID) {
+		a = p->low;
+		b = p->mid;
+		part = pos - BF_CAL_POS_LOW;
+	} else {
+		a = p->mid;
+		b = p->high;
+		part = pos < BF_CAL_POS_HIGH ? pos - BF_CAL_POS_MID : 1000;
+	}
+	int32_t d = b - a;
+	int32_t v = a + (d * part + (d < 0 ? -500 : 500)) / 1000;
+	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
+}
+
+uint16_t bf_cal_power_pos(uint32_t hz, uint16_t pos)
+{
+	bf_cal_power_points_t p;
+	return bf_cal_power_held(hz, &p) ? bf_cal_drive_pos(&p, pos) : FALLBACK_DAC;
 }
 
 // Band limit in 10 Hz units from a BCD halfword in 100 kHz units (four zero digits below it give the 10 Hz value).

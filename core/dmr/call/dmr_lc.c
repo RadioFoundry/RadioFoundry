@@ -37,6 +37,23 @@ bool dmr_lc_is_voice(const uint8_t lc[DMR_LC_BYTES])
 	return flco == DMR_FLCO_GROUP_VOICE || flco == DMR_FLCO_UNIT_VOICE;
 }
 
+void dmr_lc_to_standard(uint8_t lc[DMR_LC_BYTES])
+{
+	uint8_t flco = lc[0] & 0x3F;
+
+	if (lc[1] != 0x10)
+		return;
+	if (flco == DMR_FLCO_MFR_GROUP_VOICE) {
+		lc[0] = DMR_FLCO_GROUP_VOICE;
+		lc[1] = 0;
+	} else if (flco == DMR_FLCO_MFR_GROUP_PRIVACY) {
+		lc[0] = DMR_FLCO_GROUP_VOICE;	// the FID stays: it names the privacy scheme
+	} else if (flco >= DMR_FLCO_MFR_TA_HEADER && flco <= DMR_FLCO_MFR_TA_BLOCK3) {
+		lc[0] = (uint8_t)(flco - DMR_FLCO_MFR_TA_HEADER + DMR_FLCO_TA_HEADER);
+		lc[1] = 0;
+	}
+}
+
 // --- GF(256), primitive polynomial x^8 + x^4 + x^3 + x^2 + 1 ---
 
 static uint8_t gf_mul(uint8_t a, uint8_t b)
@@ -139,26 +156,21 @@ int dmr_lc_decode_full(const uint8_t in[DMR_LC_FULL_BYTES], uint8_t mask, uint8_
 	return result;
 }
 
-// --- CRC-CCITT ---
-
-uint16_t dmr_crc_ccitt(const uint8_t *buf, uint8_t len)
-{
-	uint16_t crc = 0;
-
-	for (uint8_t i = 0; i < len; i++) {
-		crc ^= (uint16_t)(buf[i] << 8);
-		for (int b = 0; b < 8; b++)
-			crc = (crc & 0x8000) ? (uint16_t)((crc << 1) ^ 0x1021) : (uint16_t)(crc << 1);
-	}
-	return (uint16_t)~crc;
-}
+// --- CRC-CCITT (fec/crc16.h) ---
 
 void dmr_crc16_append(uint8_t buf[12], uint16_t mask)
 {
-	uint16_t crc = dmr_crc_ccitt(buf, 10) ^ mask;
+	uint16_t crc = fec_crc_ccitt(buf, 10) ^ mask;
 
 	buf[10] = (uint8_t)(crc >> 8);
 	buf[11] = (uint8_t)crc;
+}
+
+bool dmr_crc16_ok(const uint8_t buf[12], uint16_t mask)
+{
+	uint16_t crc = fec_crc_ccitt(buf, 10) ^ mask;
+
+	return buf[10] == (uint8_t)(crc >> 8) && buf[11] == (uint8_t)crc;
 }
 
 void dmr_csbk_bs_activation(uint32_t own_id, uint8_t out[12])
@@ -214,8 +226,12 @@ static int row_data_bits(int r)
 
 void dmr_emb_lc_encode_bits(const uint8_t lc[DMR_LC_BYTES], uint8_t bits[16])
 {
+	dmr_emb_lc_encode_bits_cs(lc, dmr_emb_lc_checksum(lc), bits);
+}
+
+void dmr_emb_lc_encode_bits_cs(const uint8_t lc[DMR_LC_BYTES], uint8_t cs, uint8_t bits[16])
+{
 	uint8_t m[128];
-	uint8_t cs = dmr_emb_lc_checksum(lc);
 	int n = 0;
 
 	memset(m, 0, sizeof(m));
@@ -250,54 +266,21 @@ void dmr_emb_lc_encode_bits(const uint8_t lc[DMR_LC_BYTES], uint8_t bits[16])
 
 void dmr_emb_lc_encode(const uint8_t lc[DMR_LC_BYTES], uint8_t frag[4][4])
 {
+	dmr_emb_lc_encode_cs(lc, dmr_emb_lc_checksum(lc), frag);
+}
+
+void dmr_emb_lc_encode_cs(const uint8_t lc[DMR_LC_BYTES], uint8_t cs, uint8_t frag[4][4])
+{
 	uint8_t bits[16];
 
-	dmr_emb_lc_encode_bits(lc, bits);
+	dmr_emb_lc_encode_bits_cs(lc, cs, bits);
 	for (int i = 0; i < 4; i++)
 		memcpy(frag[i], &bits[4 * i], 4);
 }
 
-bool dmr_emb_lc_decode_bits(const uint8_t bits[16], uint8_t lc[DMR_LC_BYTES])
+// The LC and its verdict from the matrix's data columns
+static dmr_emb_result_t emb_lc_out(const uint8_t m[128], uint8_t lc[DMR_LC_BYTES], uint8_t *cs_out)
 {
-	uint8_t m[128];
-
-	for (int k = 0; k < 128; k++)
-		m[matrix_to_air(k)] = (uint8_t)bit_get(bits, k);
-
-	for (int r = 0; r < 7; r++) {
-		uint16_t cw = 0;
-		uint8_t par = 0;
-
-		for (int c = 0; c < 15; c++) {
-			cw = (uint16_t)((cw << 1) | m[16 * r + c]);
-			par ^= m[16 * r + c];
-		}
-		par ^= m[16 * r + 15];
-		bool syndrome = dmrFecHamming15113Encode(cw >> 4) != cw;
-
-		if (par) {
-			// Odd weight: one error, in the first 15 bits (syndrome) or the overall parity bit (none)
-			if (syndrome && !dmrFecHamming15113Correct(&cw))
-				return false;
-		} else if (syndrome) {
-			return false;	// two errors
-		}
-		for (int c = 0; c < 15; c++)
-			m[16 * r + c] = (cw >> (14 - c)) & 1;
-	}
-	// After the row corrections the column parities must hold; one failing column is a lone error in row 7
-	int bad_columns = 0;
-
-	for (int c = 0; c < 16; c++) {
-		uint8_t p = m[112 + c];
-
-		for (int r = 0; r < 7; r++)
-			p ^= m[16 * r + c];
-		bad_columns += p;
-	}
-	if (bad_columns > 1)
-		return false;
-
 	uint8_t cs = 0;
 	int n = 0;
 
@@ -308,7 +291,71 @@ bool dmr_emb_lc_decode_bits(const uint8_t bits[16], uint8_t lc[DMR_LC_BYTES])
 		if (r >= 2)
 			cs = (uint8_t)((cs << 1) | m[16 * r + 10]);
 	}
-	return cs == dmr_emb_lc_checksum(lc);
+	*cs_out = cs;
+	return cs == dmr_emb_lc_checksum(lc) ? DMR_EMB_LC : DMR_EMB_LC_BAD_CS;
+}
+
+// The eighth row is the column parity of seven Hamming(16,11,4) code words, so it is one too: each of the eight rows
+// corrects one error and detects two, and one row with two errors is the sum of the others
+static dmr_emb_result_t emb_decode(const uint8_t bits[16], uint8_t lc[DMR_LC_BYTES], uint8_t *cs)
+{
+	uint8_t m[128];
+	uint16_t row[8], sum = 0;
+	int bad = -1;
+
+	for (int k = 0; k < 128; k++)
+		m[matrix_to_air(k)] = (uint8_t)bit_get(bits, k);
+
+	for (int r = 0; r < 8; r++) {
+		uint16_t cw = 0;
+
+		for (int c = 0; c < 15; c++)
+			cw = (uint16_t)((cw << 1) | m[16 * r + c]);
+		bool odd = ((__builtin_popcount(cw) + m[16 * r + 15]) & 1) != 0;
+
+		if (dmrFecHamming15113Encode(cw >> 4) != cw && (!odd || !dmrFecHamming15113Correct(&cw))) {
+			if (bad >= 0)
+				return DMR_EMB_NONE;	// two rows with two errors each
+			bad = r;
+			row[r] = (uint16_t)((cw << 1) | m[16 * r + 15]);
+			continue;
+		}
+		row[r] = (uint16_t)((cw << 1) | (__builtin_popcount(cw) & 1));
+		sum ^= row[r];
+	}
+	if (bad < 0 ? sum != 0 : __builtin_popcount(sum ^ row[bad]) != 2)
+		return DMR_EMB_NONE;	// a row corrected to the wrong code word
+	if (bad >= 0)
+		row[bad] = sum;
+	for (int r = 0; r < 7; r++) {
+		for (int c = 0; c < 11; c++)
+			m[16 * r + c] = (row[r] >> (15 - c)) & 1;
+	}
+	return emb_lc_out(m, lc, cs);
+}
+
+dmr_emb_result_t dmr_emb_lc_decode(const uint8_t bits[16], uint8_t lc[DMR_LC_BYTES])
+{
+	uint8_t cs;
+
+	return emb_decode(bits, lc, &cs);
+}
+
+dmr_emb_result_t dmr_emb_lc_decode_bd(const uint8_t bits[12], uint8_t lc[DMR_LC_BYTES])
+{
+	uint8_t m[128] = { 0 }, again[16], cs;
+
+	for (int k = 0; k < 96; k++)
+		m[matrix_to_air(k)] = (uint8_t)bit_get(bits, k);
+	dmr_emb_result_t r = emb_lc_out(m, lc, &cs);
+
+	dmr_emb_lc_encode_bits_cs(lc, cs, again);	// every parity bit B-D carry has to be the data's
+	return memcmp(bits, again, 12) == 0 ? r : DMR_EMB_NONE;
+}
+
+bool dmr_emb_lc_decode_bits(const uint8_t bits[16], uint8_t lc[DMR_LC_BYTES])
+{
+	return dmr_emb_lc_decode(bits, lc) == DMR_EMB_LC;
 }
 
 uint8_t dmr_emb_lcss(uint8_t voice_index)
@@ -319,18 +366,75 @@ uint8_t dmr_emb_lcss(uint8_t voice_index)
 	return voice_index < 6 ? LCSS[voice_index] : DMR_LCSS_SINGLE;
 }
 
+void dmr_emb_rx_drop(dmr_emb_rx_t *rx)
+{
+	rx->next = 0;
+}
+
+void dmr_emb_rx_forget(dmr_emb_rx_t *rx)
+{
+	rx->kept = rx->at = 0;
+}
+
 void dmr_emb_rx_reset(dmr_emb_rx_t *rx)
 {
 	memset(rx, 0, sizeof(*rx));
 }
 
-bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES])
+static int bits_apart(const uint8_t a[16], const uint8_t b[16])
+{
+	int n = 0;
+
+	for (int i = 0; i < 16; i++)
+		n += __builtin_popcount((unsigned)(a[i] ^ b[i]));
+	return n;
+}
+
+// A superframe too damaged alone: each bit by majority with the two kept superframes nearest to it. A call repeats its
+// LC, and alias blocks between the repeats are far from it. What decodes must still be near the superframe just heard,
+// so the last talker's LC is never given for a new one's
+static dmr_emb_result_t emb_majority(const dmr_emb_rx_t *rx, uint8_t lc[DMR_LC_BYTES])
+{
+	int near = -1, next = -1, near_d = DMR_EMB_NEAR + 1, next_d = DMR_EMB_NEAR + 1;
+
+	for (int i = 0; i < rx->kept; i++) {
+		int d = bits_apart(rx->bits, rx->past[i]);
+
+		if (d < near_d) {
+			next = near;
+			next_d = near_d;
+			near = i;
+			near_d = d;
+		} else if (d < next_d) {
+			next = i;
+			next_d = d;
+		}
+	}
+	if (next < 0)
+		return DMR_EMB_NONE;
+
+	uint8_t bits[16], cs;
+	const uint8_t *a = rx->bits, *b = rx->past[near], *c = rx->past[next];
+
+	for (int i = 0; i < 16; i++)
+		bits[i] = (uint8_t)((a[i] & b[i]) | (a[i] & c[i]) | (b[i] & c[i]));
+	dmr_emb_result_t r = emb_decode(bits, lc, &cs);
+
+	if (r != DMR_EMB_NONE) {
+		dmr_emb_lc_encode_bits_cs(lc, cs, bits);
+		if (bits_apart(rx->bits, bits) > DMR_EMB_FIT)
+			return DMR_EMB_NONE;
+	}
+	return r;
+}
+
+dmr_emb_result_t dmr_emb_rx_take(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES])
 {
 	switch (lcss) {
 	case DMR_LCSS_FIRST:
 		memcpy(rx->bits, frag, 4);
 		rx->next = 1;
-		return false;
+		return DMR_EMB_NONE;
 	case DMR_LCSS_CONTINUATION:
 		if (rx->next == 1 || rx->next == 2) {
 			memcpy(&rx->bits[4 * rx->next], frag, 4);
@@ -338,18 +442,31 @@ bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint
 		} else {
 			rx->next = 0;
 		}
-		return false;
-	case DMR_LCSS_LAST:
+		return DMR_EMB_NONE;
+	case DMR_LCSS_LAST: {
 		if (rx->next != 3) {
 			rx->next = 0;
-			return false;
+			return DMR_EMB_NONE;
 		}
 		memcpy(&rx->bits[12], frag, 4);
 		rx->next = 0;
-		return dmr_emb_lc_decode_bits(rx->bits, lc);
-	default:
-		return false;	// single fragment (null embedded, reverse channel, privacy): not part of an LC
+		dmr_emb_result_t r = dmr_emb_lc_decode(rx->bits, lc);
+		if (r == DMR_EMB_NONE)
+			r = emb_majority(rx, lc);
+		memcpy(rx->past[rx->at], rx->bits, 16);
+		rx->at = (uint8_t)((rx->at + 1u) % DMR_EMB_KEEP);
+		if (rx->kept < DMR_EMB_KEEP)
+			rx->kept++;
+		return r;
 	}
+	default:
+		return DMR_EMB_NONE;	// single fragment (null embedded, reverse channel, privacy): not part of an LC
+	}
+}
+
+bool dmr_emb_rx_push(dmr_emb_rx_t *rx, const uint8_t frag[4], uint8_t lcss, uint8_t lc[DMR_LC_BYTES])
+{
+	return dmr_emb_rx_take(rx, frag, lcss, lc) == DMR_EMB_LC;
 }
 
 // --- Talker alias ---
@@ -621,6 +738,16 @@ static uint16_t gps_bearing(float x, float y)
 	return (uint16_t)(d >= 360 ? d - 360 : d);
 }
 
+// (float)v for a difference of two int32, without the library's 64-bit conversion (and the soft-float add it is
+// built on, 540 bytes): a value past 32 bits is halved first, the bit that drops out kept as a sticky one, so the
+// result rounds as the direct conversion does
+static float gps_float(int64_t v)
+{
+	if (v == (int32_t)v)
+		return (float)(int32_t)v;
+	return (float)(int32_t)((v >> 1) | (v & 1)) * 2.0f;
+}
+
 void dmr_gps_range(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2, uint32_t *meters, uint16_t *bearing)
 {
 	const float rad = 3.14159265f / 180.0f / 1e7f;
@@ -630,9 +757,10 @@ void dmr_gps_range(int32_t lat1, int32_t lon1, int32_t lat2, int32_t lon2, uint3
 		dlon -= 3600000000LL;
 	if (dlon < -1800000000LL)
 		dlon += 3600000000LL;
-	float mid = (float)(((int64_t)lat1 + lat2) / 2) * rad;
-	float x = (float)dlon * rad * gps_cos(mid);	// radians of arc, east
-	float y = (float)((int64_t)lat2 - lat1) * rad;	// north
+	// The mean and the wrapped difference fit 32 bits
+	float mid = (float)(int32_t)(((int64_t)lat1 + lat2) / 2) * rad;
+	float x = (float)(int32_t)dlon * rad * gps_cos(mid);	// radians of arc, east
+	float y = gps_float((int64_t)lat2 - lat1) * rad;	// north
 	float d = gps_sqrt(x * x + y * y) * 6371008.8f;
 
 	*meters = d > 4.0e9f ? 4000000000u : (uint32_t)(d + 0.5f);

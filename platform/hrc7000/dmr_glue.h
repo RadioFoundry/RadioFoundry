@@ -12,6 +12,10 @@
 #include "hal_dmr_modem.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "dmr_rfburst.h"
+#if CONFIG_AIR
+#include "hal_air.h"
+#include "hal_baseband.h"
+#endif
 
 typedef struct {
 	// The board's per-burst TX on and TX off sequences (dmr_rfburst.h): the glue runs them on the RF-burst task, timed
@@ -29,6 +33,18 @@ typedef struct {
 	// receive. End it as tx_off() does, but leave the RF receiving as it is when it is on the last rx() settings (same
 	// frequency, trim, awake); else set receive up again as tx_off() does. NULL: the glue leaves it to tx_off()
 	void (*tx_end)(void);
+	// The RF is back on the receive frequency after every burst, so a transmission can listen between its bursts on
+	// a split channel too (the modem's tx_listen_split)
+	bool listen_split;
+	// The air interface provider (hrc_air) has been checked on air on this board, receive and transmit: its fits lose
+	// AIR_FIT_UNTESTED
+	bool air_verified;
+#if CONFIG_AIR
+	// The board's receive copy (HRC_BASEBAND: its measured band and rx_eq), board.baseband too; NULL: hrc_baseband
+	const hal_baseband_t *copy;
+	// Optional RF receive filter selection at session open and close (NULL). The raw tap uses the DMR filter.
+	void (*rx_profile)(const air_profile_t *profile);
+#endif
 } hrc_dmr_board_t;
 
 #if CONFIG_DMR
@@ -48,11 +64,32 @@ bool hrc_dmr_fm_rx_hook(void (*fn)(void));
 
 extern const hal_dmr_modem_t hrc_dmr;
 
+#if CONFIG_AIR
+#include "modem/hrc7000/hrc7000_air.h"
+// The air interface provider and the receive tap (modem-hrc7000.md 10): board.air and board.baseband. Each needs the
+// radio in DMR (set_mode) and takes the chip from the slot engine until close / rx_stop
+extern const hal_air_t hrc_air;
+extern const hal_baseband_t hrc_baseband;
+// A board's own copy descriptor (hrc_dmr_board_t.copy): hi_hz the band's -3 dB edge with eq, eq the board's measured
+// inverse of its copy (n taps, Q14, time 0 at), NULL: flat
+#define HRC_BASEBAND(hi_hz, eq, n, at) { \
+	.rx_rate_hz = HRC7000_AIR_RATE_HZ, .rx_channels = 1, .rx_lo_hz = HRC7000_AIR_RX_LO_HZ, .rx_hi_hz = (hi_hz), \
+	.rx_counts_per_khz = 0, .rx_eq = (eq), .rx_eq_n = (n), .rx_eq_at = (at), .rx_start = hrc_tap_start, \
+	.rx_read = hrc_tap_read, .rx_stop = hrc_tap_stop, .now_us = hrc_air_now_us, .rx_time_us = hrc_tap_time }
+bool hrc_tap_start(void);
+uint16_t hrc_tap_read(int16_t *buf, uint16_t max);
+void hrc_tap_stop(void);
+uint32_t hrc_tap_time(void);
+uint32_t hrc_air_now_us(void);
+// The counters of the session or tap open now (zero when none)
+void hrc_air_stats(hrc7000_air_stats_t *st);
+#endif
+
 // Bring-up counters: lines of at most about 20 characters, and the reset
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
-#define HRC_DMR_DIAG_LINES	15	// and the split duplex TX half's BS outbound (two "bs" lines)
+#define HRC_DMR_DIAG_LINES	16	// and the split duplex TX half's BS outbound (two "bs" lines)
 #else
-#define HRC_DMR_DIAG_LINES	13
+#define HRC_DMR_DIAG_LINES	14
 #endif
 bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len);
 void hrc_dmr_stats_reset(void);

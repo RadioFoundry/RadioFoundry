@@ -108,7 +108,9 @@ Settings also answer to other names. For example, "promiscuous" finds Digital mo
 Changes you make while operating (power, squelch, tone, timeslot, color code, mode, talk target) are temporary. They
 last until you change the channel or press **Back** on Home. Home marks the changed fields. To keep a change in the
 channel, hold **OK** on Home or in quick settings. The radio shows "Saved to channel".
-In the VFO, changes are kept automatically, so a hold says "VFO settings save automatically". If another
+In the VFO, changes are kept automatically, so a hold says "VFO settings save automatically". Squelch is one
+setting for the whole radio, so squelch set in the VFO becomes the default squelch on every channel too (the same as
+holding **OK** to save it on a channel). If another
 write is in progress, it says "Save busy: try again"; wait a moment and hold **OK** again.
 
 **Back** on Home clears one thing per press, in this order:
@@ -129,6 +131,11 @@ In menus holding **\*** doesn't lock, so a slow press can't lock the keys in the
 
 **Settings > Key lock > Auto lock** locks the keys by itself after a time without a key press. A radio with only
 side keys (no keypad, no Back key) never locks by itself: nothing could unlock it.
+
+A mobile radio may have no key lock at all, since nothing presses its keys in a pocket and its hand microphone may be
+its only keypad. On such a radio, holding **\*** opens quick settings and holding **#** opens the talk target picker on
+a DMR channel or the caller's actions on any other, and **Settings > Key lock** is dimmed. The
+[radio reference](23-radios.md) says which radios work this way.
 
 <img src="../ux/screens/160x120i5/home_locked.png" width="200" alt="Home with the keys locked">
 

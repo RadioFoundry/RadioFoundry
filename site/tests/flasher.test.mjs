@@ -8,12 +8,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { fromHex, toHex, sha256, crc32, u32le } from "../static/js/flasher/bytes.js";
+import { fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
 import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
 import { verify, segments, ManifestError } from "../static/js/flasher/manifest.js";
 import { Dfu, NormalModeError, WebUsbTransport, dfuRegion, normalMode } from "../static/js/flasher/dfu.js";
-import { Link, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
+import { Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { FakeRadio, simulation } from "../static/js/flasher/fake.js";
 import { zip, unzip } from "../static/js/flasher/zip.js";
 import * as vendorfile from "../static/js/flasher/vendorfile.js";
@@ -21,8 +21,8 @@ import * as explain from "../static/js/flasher/explain.js";
 import { pictureSrc } from "../static/js/flasher/radiotop.js";
 import { readRadio, makeBundle, openBundle, bundleFolder, notBundle, bundleName, CODEPLUG_SPAN } from "../static/js/flasher/backup.js";
 import { targets, planInternal, planStock, codeplugSectors, writeCodeplug } from "../static/js/flasher/restore.js";
-import { Selection } from "../static/js/flasher/select.js";
-import { decideCodec, DecisionError } from "../static/js/flasher/decide.js";
+import { Selection, secondSelection } from "../static/js/flasher/select.js";
+import { codecPresent, decideCodec, DecisionError } from "../static/js/flasher/decide.js";
 import { findKey, readBootKey } from "../static/js/flasher/bootkey.js";
 import { codecSegments, readCodec } from "../static/js/flasher/codecsave.js";
 import { detect, convertersFor } from "../static/js/flasher/codeplug.js";
@@ -304,10 +304,12 @@ test("a known build without a codec map: the version named, the file offered, th
 	assert.deepEqual(explain.supportedFiles(c, "b"), { files: ["B 001 build", "b-002.bin"], also: ["a program flash read of the radio"] });
 	assert.deepEqual(explain.supportedFiles(c, "d"), { files: [], also: ["a program flash read of the radio"] });
 	assert.deepEqual(explain.supportedFiles({ boards: {} }, "q"), { files: [], also: [] });
-	// every C-SKY radio in the data lists at least one stock file, profiles first
+	// every C-SKY radio in the data lists at least one stock file, profiles first: those of the boards whose codec it
+	// takes before its own (codec_boards: the GD-88's B lists A's files first)
 	for (const id of Object.keys(fb.c7000?.boards || {})) {
 		const { files } = explain.supportedFiles(fb, id);
-		const named = (fb.c7000.profiles || []).filter((p) => p.board === id && p.stock_file).map((p) => p.name);
+		const named = (fb.c7000.boards[id].codec_boards || [id]).flatMap((b) =>
+			(fb.c7000.profiles || []).filter((p) => p.board === b && p.stock_file).map((p) => p.name));
 		assert.deepEqual(files.slice(0, named.length), named, id);
 	}
 	// the notice folds a long list, never a short one
@@ -394,6 +396,76 @@ test("the bootloader route's Install asks before an install without a codec", ()
 	assert.match(body.slice(0, ask), /S\.decision\?\.expectCodec === false/);
 	// only a forced Keep gives such a decision: going back drops it, so a stock file picked there is used
 	assert.match(body.slice(0, ask), /S\.requested = null; S\.step--/);
+});
+
+// app.js needs the DOM, so its source is checked: the bar under every step but the last offers Report a Problem, since
+// a page stuck waiting on the radio shows no error and so no error's button (#446); the done steps have their own
+test("every step's nav bar offers Report a Problem", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const back = src.slice(src.indexOf('h("div", { class: "nav-back" }'), src.indexOf("info, fwd));"));
+	assert.match(back, /step === "done" \? null : h\("span", \{ class: "nav-report" \}, reportButton\(\)\)/);
+	// hidden while the step shows its own (one button, not two); the selector names every class those carry
+	const css = readFileSync(new URL("../static/css/site.css", import.meta.url), "utf8");
+	assert.match(css, /#flasher:has\(\.report-line, \.report-reported, \.report-offer\) \.nav-report \{ display: none; \}/);
+	const rep = readFileSync(new URL("../static/js/report.js", import.meta.url), "utf8");
+	assert.match(rep, /class: "report-line small"/);
+	assert.match(rep, /class: "report-reported small"/);
+	const done = src.slice(src.indexOf("function doneView("));
+	assert.match(done.slice(0, done.indexOf("\n}\n") + 3), /t\("report\.something_wrong"\), " ", reportButton\(\)/);
+	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	assert.match(c7, /t\("report\.something_wrong"\), " ", reportButton\(\)/);
+	assert.match(c7, /class: "notice report-offer" \}[^\n]*\n[^\n]*reportButton\(\{ quiet: false \}\)/);
+});
+
+test("verified satellite installs and updates immediately offer the TLE updater", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const done = src.slice(src.indexOf("function doneView()"));
+	const body = done.slice(0, done.indexOf("\n}\n") + 3);
+	assert.match(body, /\(S\.task === "install" \|\| S\.task === "update"\) && !S\.sim/);
+	assert.match(body, /if \(features\.has\("SATELLITE_TLE"\)\)/);
+	assert.doesNotMatch(body, /satelliteTleAvailable/);
+	assert.match(body, /status\.append\(h\("div", \{ class: "notice info" \}, h\("p", \{\}, t\("flash\.done\.satellite_tle_offer"\)\)/);
+	assert.match(body, /await dropSerial\(\);\s*location\.assign\(`\$\{HOME\}tools\/satellite\/index\.html`\)/);
+	assert.match(body, /const channels = \(\) => bringChannels\(status, \{ finish \}\)/);
+	assert.match(body, /if \(!p\) throw await noAnswer/);
+	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	const c7Done = c7.slice(c7.indexOf("export function doneView()"), c7.indexOf("// After an install over the stock firmware"));
+	assert.match(c7Done, /if \(features\.has\("SATELLITE_TLE"\)\)/);
+	assert.doesNotMatch(c7Done, /satelliteTleAvailable/);
+	assert.match(c7Done, /t\("flash\.done\.satellite_tle_offer"\)/);
+	assert.match(c7Done, /status\.append\(h\("div", \{ class: "notice info" \}/);
+	assert.match(c7Done, /location\.assign\(`\$\{HOME\}tools\/satellite\/index\.html`\)/);
+});
+
+// A report with no error and no step verdict is the user's own ("problem", not a failed flash), and a verdict is
+// dropped when the user leaves its step, so Back from a verified install and a report later isn't "problem" for the write
+test("a report says failed only for an error or a step's verdict, and the verdict stays with its step", () => {
+	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	const meta = src.slice(src.indexOf("function reportMeta("), src.indexOf("function reportAttachments("));
+	assert.match(meta, /const last = diag\.lastError\(\);/);
+	assert.match(meta, /result: S\.reportResult \|\| \(last \? "failed" : "problem"\)/);
+	const render = src.slice(src.indexOf("function render("), src.indexOf("const view = "));
+	assert.match(render, /if \(S\.reportStep !== here\) S\.reportResult = null;/);
+});
+
+// A bootloader that never answers a USB request fails after the timeout instead of holding the page forever (#446)
+test("a USB call the bootloader never answers fails with a timeout", async () => {
+	const never = () => new Promise(() => {});
+	const ok = async () => ({ status: "ok", data: new DataView(new ArrayBuffer(6)), bytesWritten: 0 });
+	const dev = (over = {}) => ({ configuration: { interfaces: [{ interfaceNumber: 0, alternates: [{ interfaceClass: 0xFE, interfaceSubclass: 0x01, interfaceName: "x" }] }] },
+		open: async () => {}, close: async () => {}, selectConfiguration: ok, claimInterface: async () => {},
+		controlTransferOut: ok, controlTransferIn: ok, ...over });
+	const opts = { timeoutMs: 20 };
+	await assert.rejects(WebUsbTransport.open(dev({ open: never }), null, opts), /^Error: USB transfer timeout: no reply to open/);
+	await assert.rejects(WebUsbTransport.open(dev({ claimInterface: never }), null, opts), /USB transfer timeout: no reply to claim interface/);
+	const stuckIn = await WebUsbTransport.open(dev({ controlTransferIn: never }), null, opts);
+	await assert.rejects(new Dfu(stuckIn).getStatus(), /USB transfer timeout: no reply to request 3 in 0.02 s/);
+	assert.equal(await stuckIn.stringDescriptor(1), null);	// a string the radio won't give is just missing
+	const stuckOut = await WebUsbTransport.open(dev({ controlTransferOut: never }), null, opts);
+	await assert.rejects(stuckOut.out(1, 0), /USB transfer timeout/);
+	// an answer in time is used as before
+	const fine = await WebUsbTransport.open(dev(), null, opts);
+	assert.equal((await fine.in(3, 6)).length, 6);
 });
 
 // app.js needs the DOM, so what it must keep is checked in its source: whyNoAnswer() is async, so a noAnswer() that
@@ -552,6 +624,31 @@ test("codec decision follows rfoundry's rules", () => {
 	assert.throws(() => decideCodec(fb.boards.md380, m, {}), DecisionError);
 });
 
+test("a switch a board leaves off by default can be chosen, with the board's reason", () => {
+	const radios = json("radios.json").radios;
+	const features = json("features.json").features, variants = json("variants.json").variants;
+	const rt10 = new Selection(radios.find((r) => r.id === "rt10"), features, variants);
+	assert.ok(rt10.supported("NET_PPP") && rt10.supported("HOTSPOT"));
+	assert.ok(!rt10.on.has("NET_PPP") && !rt10.on.has("HOTSPOT"));
+	assert.match(rt10.defaultOffWhy("NET_PPP"), /switched off and on/);
+	assert.equal(rt10.defaultOffWhy("DMR"), null);
+	rt10.set("NET_PPP", true);
+	assert.ok(rt10.on.has("NET_PPP") && rt10.on.has("DMR_IP_GATEWAY"), "turning it on brings what it needs");
+	assert.equal(new Selection(radios.find((r) => r.id === "dm1701"), features, variants).defaultOffWhy("NET_PPP"), null);
+});
+
+// A codec slot's board reports the stock build its slot came from (rfoundry Board.codec_present): any build counts, an
+// unknown slot or another board's codec doesn't; a stock-file board has only its profile's id
+test("a reported codec counts for the board", () => {
+	const dm32 = fb.boards.dm32;
+	assert.equal(dm32.codec_tagged, true);
+	for (const c of [dm32.codec.id, "dm32-048", "dm32-050"]) assert.ok(codecPresent(dm32, c), c);
+	for (const c of ["dm32-unknown", "absent", null, undefined, "dm1801pro-049", "dm32-49"]) assert.ok(!codecPresent(dm32, c), String(c));
+	const keeps = { ...dm32, keep_codec_supported: true };	// an update that leaves the slot alone
+	assert.equal(decideCodec(keeps, fx.manifest, { probe: { board: dm32.debuglink_names[0], codec: "dm32-048" } }).mode, KEEP);
+	assert.ok(codecPresent(board, board.codec.id) && !codecPresent(board, "dm1701-050"));
+});
+
 test("a la carte selection keeps dependencies and finds prebuilt variants", () => {
 	const radio = json("radios.json").radios.find((r) => r.id === "dm1701");
 	const s = new Selection(radio, json("features.json").features, json("variants.json").variants);
@@ -578,6 +675,27 @@ test("a la carte selection keeps dependencies and finds prebuilt variants", () =
 	assert.ok(!m.on.has("DTMF"), "not written for this radio");
 });
 
+test("a radio's second chip is built with it: its own switches of the same variant, less what the radio's selection turned off", () => {
+	const radio = json("radios.json").radios.find((r) => r.flash.second);
+	const second = radio.flash.second;
+	const features = json("features.json").features, variants = json("variants.json").variants;
+	const s = new Selection(radio, features, variants);
+	for (const v of variants) {
+		s.useVariant(v.id);
+		assert.deepEqual([...secondSelection(s, second).on].sort(), second.config[v.id], `${v.id}: the second board's own configuration`);
+	}
+	s.useVariant("full");
+	// what the radio adds or has beyond the second chip's switches is the radio's alone
+	assert.ok(radio.config.full.some((n) => !second.config.full.includes(n)), "the radio has switches its second chip lacks");
+	assert.ok(second.config.full.includes("DMR") && s.on.has("DMR"));
+	s.set("DMR", false);
+	const b = secondSelection(s, second);
+	assert.ok(!b.on.has("DMR"), "a radio built without DMR gets a second receiver without it");
+	for (const f of features) if (b.on.has(f.name)) assert.ok(!(f.needs?.all || []).includes("DMR"), `${f.name} needs DMR`);
+	assert.ok(second.required.every((n) => b.on.has(n)), "what the second board requires stays");
+	assert.equal(b.radio.id, second.board);
+});
+
 test("codeplug formats", () => {
 	assert.equal(detect(stock).id, "stock-firmware");
 	assert.equal(detect(new Uint8Array(262709)).id, "tyt-rdt");
@@ -591,6 +709,18 @@ async function simulated(state) {
 	const sim = await simulation(fb, "dm1701", 7);
 	return { sim, radio: new FakeRadio(sim, { state, spiSize: 0x200000 }) };
 }
+
+// A stock file picked again on the write step cleared the key after the plan was made: the write erased, then failed
+// at the first block with a null key, and the radio had no application left
+test("a DFU write without the key stops before it erases anything", async () => {
+	const { sim, radio } = await simulated("stock");
+	const plan = makePlan(sim.board, segments(fx.manifest, image), KEEP);
+	radio.enterBootloader();
+	const before = radio.flash.slice();
+	for (const key of [null, new Uint8Array(0)]) await assert.rejects(new Dfu(radio.dfuTransport(), noWait).run(plan, key), /no bootloader key/);
+	assert.deepEqual(radio.erased, []);
+	assert.deepEqual(radio.flash, before);
+});
 
 test("first install on stock: the codec merged from the stock file, then back up through RadioFoundry", async () => {
 	const { sim, radio } = await simulated("stock");
@@ -641,6 +771,21 @@ test("after the backup, the stock data in RadioFoundry's settings area is claime
 	assert.equal(await link.storageClaim(), true);
 	assert.ok(radio.spi.subarray(0x11000, 0x1B000).every((x) => x === 0xFF));
 	assert.ok(radio.events.includes("storage claimed"));
+});
+
+test("a foreign ID database range is claimed after the settings area; a build without the flags byte has none", async () => {
+	const { radio } = await simulated("rfoundry");
+	radio.rangeForeign = true;
+	const link = new Link(radio.serialStream());
+	assert.deepEqual([(await link.storageInfo()).region, (await link.storageInfo()).rangeForeign], ["foreign", false]);
+	assert.equal(await link.storageClaim(), true);
+	assert.deepEqual([(await link.storageInfo()).region, (await link.storageInfo()).rangeForeign], ["ours", true]);
+	assert.equal(await link.storageClaim(), true);
+	assert.equal((await link.storageInfo()).rangeForeign, false);
+	assert.deepEqual(radio.events.filter((e) => e.startsWith("storage")), ["storage claimed", "storage range claimed"]);
+	radio.rangeForeign = null;	// an older build: INFO as before, nothing more to claim
+	const st = await link.storageInfo();
+	assert.deepEqual([st.region, st.rangeForeign, st.calibration], ["ours", false, { addr: 0x10000, size: 0x200 }]);
 });
 
 test("a read whose reply lost its tail is asked again", async () => {
@@ -717,7 +862,8 @@ test("merge on a radio without a codec, then restore stock from the bundle's sto
 	radio.afterExit = "stock";
 	await new Dfu(radio.dfuTransport(), noWait).run(plan, key);
 	const [, app] = stockfw.stockApplication(sim.stock, key, sim.board, sim.fb);
-	assert.deepEqual(radio.flash.subarray(0xC000, 0xC000 + app.length), app);
+	// Node's diff for mismatched firmware-sized arrays can exhaust memory.
+	assert.ok(equal(radio.flash.subarray(0xC000, 0xC000 + app.length), app), "restored application bytes must match stock");
 	assert.deepEqual(radio.violations, []);
 });
 
@@ -967,7 +1113,7 @@ test("a codeplug read outlasts a radio that goes quiet for a few seconds", async
 // build just written offers (S.now still says the stock firmware ran before), not only one probed before the install
 test("the backup after a first install reads through the loader the new build offers", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
-	assert.match(src, /const loaderOffer = \(\) => \(!f4Board\(\) \? null : S\.now\?\.kind === "rfoundry" \? S\.now\.stubOffer : S\.now\?\.afterOffer/);
+	assert.match(src, /const loaderOffer = \(\) => \(!f4Board\(\) \? null : S\.now\?\.kind === "rfoundry" && !S\.now\.left \? S\.now\.stubOffer : S\.now\?\.afterOffer/);
 	assert.match(src, /const viaLoader = \(\) => !!\(loaderOffer\(\) && pick !== "codeplug"\)/);
 	const done = src.slice(src.indexOf("function doneView()"));
 	assert.match(done.slice(0, done.indexOf("backupNow(")), /afterOffer: f4Board\(\) \? await Stub\.rfoundryOffer\(link\) : null/);

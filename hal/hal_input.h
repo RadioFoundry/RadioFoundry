@@ -25,6 +25,14 @@ typedef enum {
 	ACT_DUAL_WATCH,		// dual watch on / off (docs/ux/dual-watch.md)
 	ACT_AB,			// dual watch: the other channel (A / B); starts dual watch when it is off
 	ACT_TONE_BURST,		// FM repeater access: raw down / up edges
+	ACT_TALK_LABEL,		// Home's talk line: the talkgroup's name or its number first (a side key function)
+	ACT_SCAN_SKIP,		// skip the channel that stopped the scan, until the scan stops (a side key function)
+	ACT_MONITOR_TOGGLE,	// latch the monitor on / off, as quick tile 5 does (a side key function)
+	ACT_SPLIT,		// repeat, talkaround, reverse in turn on a duplex channel (a side key function)
+	ACT_YSF_ROOMS,		// the Rooms page (a side key function, on a YSF channel)
+	// A home key with a function set (board.home_keys, keyassign.h): the UI turns it into that function on Home and
+	// back into the key's own action elsewhere. The gesture says press or long press
+	ACT_HOME_KEY_1, ACT_HOME_KEY_2, ACT_HOME_KEY_3, ACT_HOME_KEY_4,
 	ACT_COUNT
 } input_action_t;
 
@@ -77,6 +85,16 @@ typedef struct {
 	uint32_t stall_gpio_pending, stall_gpio_enabled, stall_gpio_masked;
 } hal_encoder_stats_t;
 
+// A serial hand mic's decoder (a mic with its own MCU that sends its keys as frames), for the debug link
+// (core/input, input_hand_mic_stats)
+typedef struct {
+	bool present;		// frames are arriving
+	bool ptt;		// PTT held, from the frames
+	uint8_t key;		// the key held, in the mic's own codes; 0 for none
+	uint32_t frames;	// frames accepted since start
+	uint32_t errors;	// bytes dropped (no frame, broken frames, UART errors)
+} hal_hand_mic_stats_t;
+
 typedef struct {
 	void (*init)(void);
 	// Bit mask of physical keys held now (bits defined by the board, matching its key map)
@@ -86,6 +104,17 @@ typedef struct {
 	int8_t (*encoder)(void);
 	// The decoder's counts (NULL: none)
 	void (*encoder_stats)(hal_encoder_stats_t *st);
+	// The serial hand mic's decoder state (NULL: no serial hand mic)
+	void (*hand_mic_stats)(hal_hand_mic_stats_t *st);
+	// The channel knob turns between end stops (a 16-position switch), not endlessly: false for a quadrature encoder
+	bool encoder_limited;
+	// A channel switch read as an absolute position (drivers/input/chswitch), on a radio whose knob picks the zone's
+	// channel by where it points: 0-based, -1 while it hasn't settled. The core selects that position in the zone
+	// (docs/spec/ui.md 3). NULL: the knob, if any, steps through the channels (encoder)
+	int8_t (*position)(void);
+	// The PTT line is stuck low and only a power cycle can release it (docs/spec/gotchas.md 16.5). The core flashes the
+	// LEDs to ask for one. NULL: the board can't tell
+	bool (*ptt_line_stuck)(void);
 } hal_input_t;
 
 #endif

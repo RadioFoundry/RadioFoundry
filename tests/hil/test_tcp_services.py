@@ -50,7 +50,7 @@ def net(radio, request):
         skip("not_built", "built without CONFIG_NET_TCP")
     own_id = int(radio.view(["dmr"]).get("dmr.own_id", "0"))
     assert 0 < own_id < (1 << 24), "no DMR ID: the gateway can't make an address"
-    radio_ip = str(ipaddress.IPv4Address((INDIVIDUAL_NET | own_id) ^ 1))
+    radio_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | own_id))
     radio.link.usb_network(True)
     radio.link.close()
     udp = _udp_link(radio_ip, 30)
@@ -75,7 +75,7 @@ def net(radio, request):
 def _get(ip, path, timeout=10):
     with urllib.request.urlopen(f"http://{ip}{path}", timeout=timeout) as r:
         body = r.read()
-        if r.headers.get("Content-Encoding", "") == "gzip":     # the static files (CONFIG_NET_HTTP_GZIP)
+        if r.headers.get("Content-Encoding", "") == "gzip":     # the static files
             body = gzip.decompress(body)
         return r.status, r.headers.get("Content-Type", ""), body
 
@@ -97,9 +97,9 @@ def test_http_status(net):
     assert ct == "application/json" and j["radio"] and j["tcp_open"] >= 1, j
     assert j["state"] in ("idle", "rx", "tx", "tx_denied"), j
     # The view sections as JSON agree with the debug link's
-    st, ct, body = _get(ip, "/api/view?section=net")
+    st, ct, body = _get(ip, "/api/view?section=net_tcp")
     v = json.loads(body)
-    assert v["section"] == "net" and v["tcp.accepted"] >= 3, v
+    assert v["section"] == "net_tcp" and v["tcp.accepted"] >= 3, v
     names = json.loads(_get(ip, "/api/view")[2])["sections"]
     assert "core" in names and "net" in names
     # The screen as a BMP of the frame buffer's size, at the panel's own depth (core/net/http.c): a palette after the
@@ -134,7 +134,7 @@ def _ax25_addr(call, ssid, last):
 
 
 def _ui_frame(src, ssid, info):
-    return _ax25_addr("APZRDF", 0, False) + _ax25_addr(src, ssid, True) + b"\x03\xf0" + info
+    return _ax25_addr("APZTST", 0, False) + _ax25_addr(src, ssid, True) + b"\x03\xf0" + info
 
 
 @pytest.mark.feature("net_kiss")
@@ -295,3 +295,29 @@ def test_aprsis(net):
         _get(ip, "/api/aprsis?server=off")
         if stand_in:
             stand_in.close()
+
+
+@pytest.mark.feature("net_http", "usb_network", "usb_serial_request")
+@pytest.mark.usb_switch
+def test_http_usb_serial(net, radio):
+    """Last in this module (it ends network mode): the request a web page uses to get the serial port back
+    (docs/spec/usb-network.md 1). A query it doesn't know changes nothing; mode=serial answers its page and the radio
+    enumerates as the serial port. It is asked at 12.255.255.254, the radio on this link whatever its DMR ID (reached
+    by the route the radio's DHCP gives), as the page does. Where the host resolves mDNS names, the alias is the
+    radio."""
+    if "NET_HTTP" not in net["features"]:
+        skip("not_built", "built without CONFIG_NET_HTTP")
+    try:
+        assert socket.gethostbyname("rfoundry.local") == net["ip"]
+    except socket.gaierror:
+        pass    # no mDNS resolver on this host
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _get(net["ip"], "/api/usb?mode=network")
+    assert e.value.code == 400
+    assert net["link"].view(["hotspot"]).get("usb.network") == "1"
+    assert json.loads(_get("12.255.255.254", "/status")[2])["radio"]
+    status, ctype, body = _get("12.255.255.254", "/api/usb?mode=serial")
+    assert status == 200 and ctype == "text/html" and b"serial port" in body
+    time.sleep(1.5)     # the switch follows the answer by 500 ms: a radio found over UDP still answers there until then
+    assert radio.serial_back(20), "the radio didn't come back as a serial port"
+    assert radio.view(["hotspot"]).get("usb.network") == "0"

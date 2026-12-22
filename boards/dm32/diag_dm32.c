@@ -110,6 +110,9 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_x(&o, hrc_flash_spi0_jedec(), 6);
 		put(&o, " cal ");
 		put(&o, bf_cal_source());
+		dm32_radio_diag(&d);
+		put(&o, " rf ");
+		put(&o, (char[]){ d.rf_setup, '\0' });
 		break;
 	case 6:
 		put(&o, "txc ");
@@ -131,24 +134,32 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
 		break;
 	case 8: {	// GPS (platform/hrc7000/gps_hrc.c): module heard, valid / bad sentences, bytes received
 #if CONFIG_GPS
-		uint32_t good, bad, n;
-		hrc_gps_counts(&good, &bad, &n);
-		put(&o, hrc_gps_present() ? "gps yes " : "gps no ");
+		uint32_t good, bad, n, baud;
+		board_gps_counts(&good, &bad, &n, &baud);
+		put(&o, board_has_gps() ? "gps yes " : "gps no ");
 		put_u(&o, good);
 		put(&o, "/");
 		put_u(&o, bad);
 		put(&o, " b");
 		put_u(&o, n);
-		put(&o, hrc_gps_running() ? " on" : " off");
+		put(&o, board_gps_running() ? " on" : " off");
 #else
 		put(&o, "gps not built");
 #endif
 		break;
 	}
-	case 9:	// key scans with the PTT pin low taken for host serial data (hardware-dm32.md 6.2)
+	case 9: {	// key scans with the PTT pin low taken for host serial data, the gate's state (0 up, 1 low, 2 pressed,
+			// 3 released by noise) and the held presses a flagged character ended (hardware-dm32.md 6.2)
+		uint8_t st, nr;
+		dm32_input_ptt_gate(&st, &nr);
 		put(&o, "ptt ign ");
 		put_u(&o, dm32_input_ptt_ignored());
+		put(&o, " st ");
+		put_u(&o, st);
+		put(&o, " nr ");
+		put_u(&o, nr);
 		break;
+	}
 #if CONFIG_DMR
 	case 10: {
 		uint32_t b, ov, un;

@@ -4,6 +4,8 @@
 #ifndef DB25D_H
 #define DB25D_H
 
+#include "radio/sql_rssi.h"
+
 #include <stdint.h>
 #include <stdbool.h>
 #include "board.h"
@@ -49,7 +51,7 @@ typedef enum { DB25D_CAL_NONE, DB25D_CAL_FLASH, DB25D_CAL_NAND } db25d_cal_sourc
 // Which copy the stock rule picks: "TUNE" and the higher save counter. Either pointer may be NULL; only the first 8
 // bytes are read
 db25d_cal_source_t db25d_cal_choose(const uint8_t *flash_copy, const uint8_t *nand_copy);
-// Reads NAND main-area bytes (db25d_nand_read)
+// Reads NAND main-area bytes (nand_store_read)
 typedef bool (*db25d_cal_read_fn)(uint32_t addr, void *buf, uint32_t len);
 // Copy the chosen page (DB25D_CAL_LEN bytes) into RAM. Either argument may be NULL. A NAND copy that wins on its header
 // but can't be read whole gives way to the flash copy. False if neither copy is usable
@@ -80,15 +82,32 @@ bool db25d_cal_tx_plan(uint32_t hz, bool high, uint8_t drive_pct, db25d_tx_plan_
 uint16_t db25d_apc_level(uint16_t target, uint16_t step);
 // Squelch open threshold for level 0..9, in dB below 0 dBm at the main chip (bk4819_squelch_rssi(-v, 2))
 uint8_t db25d_cal_squelch_db(uint32_t hz, uint8_t level);
+// The open threshold in dBm at the main chip for levels 1..9, as radio_sql_rssi_levels takes them. False without a page
+// or with entries that aren't thresholds
+bool db25d_cal_squelch_open_dbm(uint32_t hz, bool fd6818, int16_t open_dbm[RADIO_SQUELCH_MAX]);
+// The signal strength at the antenna from the main chip's RSSI at the IF: the front end's gain for hz's band taken out
+int16_t db25d_rssi_antenna_dbm(uint32_t hz, int16_t chip_dbm);
 
 // --- DMR burst timing (hardware-db25d.md 4.5; the arithmetic is platform/hrc7000/dmr_rfburst_timing.h) ---
-// After the RF TX interrupt plus the page's TX-on delay, the TX on sequence has the PA within 1 dB of the plateau at
-// 1.7-2.1 ms (the analog ramp varies). 2.3 ms keeps the 1 dB point at least 0.2 ms ahead of the first symbol
+// The PA's point (pa_us, the key-up rule's) comes after the TX on sequence: the main chip's tune and the LO off end
+// up to DB25D_DMR_TUNE_US after the RF TX interrupt (the task's wake, 50 us, the RF bus writes), or at the page's
+// TX-on delay if that is later, then 200 us to the TX supply. The lead has the sequence done by the PA's point, so the
+// rule's points are on time; with the PA's point counted from the end of the sequence instead, a low level's boost
+// came after its hold point and was lost. Measured: the sequence ends 1.33-1.42 ms after the interrupt (TX-on delay 0)
 #define DB25D_DMR_SYMBOL_AFTER_LEAD_US	HRC_RFBURST_SYMBOL_AFTER_LEAD_US
-#define DB25D_DMR_PA_UP_US		2300u
-static inline uint8_t db25d_dmr_rf_tx_lead(uint16_t on_us)
+#define DB25D_DMR_TUNE_US		1250u
+#define DB25D_DMR_SUPPLY_US		200u
+// The PA select this far ahead of the first drive (radio_db25d.c, db25d_burst_on)
+#define DB25D_DMR_SELECT_US		30u
+// The PA's point before the first symbol with no boost: the ramp (0.72 ms) and the loop have the PA within 1 dB
+// 0.2 ms ahead of it at 1.8 W and up (4.5)
+#define DB25D_DMR_PA_UP_US		1000u
+// The VHF PA comes up faster (4.5)
+#define DB25D_DMR_PA_UP_VHF_US		1250u
+static inline uint8_t db25d_dmr_rf_tx_lead(uint16_t pa_us, uint16_t on_us)
 {
-	return hrc_rfburst_lead(DB25D_DMR_PA_UP_US + on_us);
+	uint32_t seq = (on_us > DB25D_DMR_TUNE_US ? on_us : DB25D_DMR_TUNE_US) + DB25D_DMR_SUPPLY_US;
+	return hrc_rfburst_lead((uint32_t)pa_us + seq);
 }
 static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 {
@@ -96,28 +115,23 @@ static inline uint32_t db25d_dmr_off_at_us(uint8_t lead)
 }
 
 // --- SPI NAND (nand_db25d.c, hardware-db25d.md 6.5) ---
-// RadioFoundry's own block range, the only blocks it programs or erases (hardware-db25d.md 6.6): 32 blocks (4 MB) from block
-// 1920, far above every stock area and below the stock firmware's scratch blocks at the top of the chip
-#define DB25D_NAND_RFOUNDRY_FIRST	1920u
+// RadioFoundry's own block ranges, the only blocks it programs or erases (hardware-db25d.md 6.6): the ID database's
+// (nand-blocks.md), 144 blocks, then the sector layer's 32 blocks (4 MB) ending 96 blocks below the end of the chip,
+// above the factory data and below the factory scratch blocks at the top. Counted from the top, not from block 0: the
+// radios are fitted with either a 1 Gbit NAND (1024 blocks) or a 2 Gbit one (2048), and a fixed first block that suits
+// one is off the end of the other. The store works the first block out once the part is known
+// (spi_nand_t.write_from_top): 1776-1919 and 1920-1951 on a 2 Gbit radio, 752-895 and 896-927 on a 1 Gbit one
+#define DB25D_NAND_IDDB_BLOCKS		144u
+#define DB25D_NAND_IDDB_LOGICAL		128u	// logical blocks: 16 MB, the rest spares for wear and bad blocks
+#define DB25D_NAND_RFOUNDRY_FROM_TOP	128u	// the sector layer's first block, below the end of the chip
+#define DB25D_NAND_FROM_TOP		(DB25D_NAND_RFOUNDRY_FROM_TOP + DB25D_NAND_IDDB_BLOCKS)	// the window's: 272
 #define DB25D_NAND_RFOUNDRY_BLOCKS	32u
+// The lock, the reads and the core's storage (board.flash = nand_store_flash, hardware-db25d.md 6.6) are the shared
+// store's (drivers/flash/nand_store); this file sets the bus up and gives it the geometry and the map
+#include "flash/nand_store/nand_store.h"
 bool db25d_nand_init(void);
-bool db25d_nand_ready(void);
-uint16_t db25d_nand_id(void);		// manufacturer << 8 | device, 0 if nothing answered
 uint32_t db25d_nand_corrected(void);	// pages read with corrected bit errors
-bool db25d_nand_read(uint32_t addr, void *buf, uint32_t len);
-// The NAND's mutex (recursive): taken by every function here, and by the storage around each whole operation
-void db25d_nand_lock(void);
-void db25d_nand_unlock(void);
-// CONFIG_NAND_STORAGE: RadioFoundry's range for the sector layer, and how many programs and erases the chip reported failed
-extern const nand_dev_t db25d_nand_dev;
-uint32_t db25d_nand_program_fails(void);
-
-// --- Data flash (flash_db25d.c, hardware-db25d.md 6.6; CONFIG_NAND_STORAGE): the core's storage as 4 KB sectors
-// over RadioFoundry's NAND range ---
-extern hal_flash_t db25d_flash;
-// Mount the sector layer (after db25d_nand_init). False leaves db25d_flash with size 0: nothing is stored
-bool db25d_flash_init(void);
-void db25d_flash_stats(nand_sectors_stats_t *st);
+uint16_t db25d_nand_first_block(void);	// the ID database's first block, worked out from the part fitted (0 before init)
 
 // --- Diagnostics (diag_db25d.c) ---
 uint32_t db25d_input_raw(void);		// the last key scan before debouncing
@@ -127,7 +141,7 @@ uint8_t db25d_mic_lines(uint16_t *a9_changes, uint16_t *c11_changes);
 void db25d_mic_lines_reset(void);
 uint32_t db25d_input_ptt_ignored(void);	// key scans with PTA9 low that the shared-line gate took for serial data
 bool db25d_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
-bool db25d_input_mic_armed(void);	// PTC11 has read high since power-on: a mic is in the front jack (3.3)
+uint8_t db25d_input_ptt_armed(void);	// bit 0: PTA9, bit 1: PTC11 has idled high since power-on, so a low on it is a press (3.3)
 // The hand mic's key held now (its key number, 0xFF for none; mic_db25d.c)
 uint8_t db25d_mic_key(void);
 // The hand mic's frames as the host UART receives them (miccap_db25d.c, CONFIG_DIAG builds)

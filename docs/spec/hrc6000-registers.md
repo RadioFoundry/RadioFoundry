@@ -164,8 +164,8 @@ or which register makes the chip transmit from them instead of the codec. Sectio
 | EMB_48_INFO_0 | 0x1F-0x24 | the 48-bit EMB field received in slot 0 |
 | EMB_48_INFO_1 | 0x25-0x2A | the 48-bit EMB field received in slot 1 |
 | Short LC | 0x2B-0x2F | the 36-bit CACH short LC received; the low 4 bits of 0x2F are unused |
-| 264bit_info_0 | 0x30-0x50 | slot 0's current 264 decoded bits, including a voice burst's 216 bits |
-| 264bit_info_1 | 0x60-0x80 | slot 1's current 264 decoded bits |
+| 264bit_info_0 | 0x30-0x53 | one slot's last burst received, 288 bits: the CACH (24), then the burst deframed (a voice burst: its sync / EMB / RC 48, then the voice 216). Live in layer 2 mode too |
+| 264bit_info_1 | 0x60-0x83 | the other slot's, the same layout |
 | 264bit_soft_0 | 0xA8-0x1AF | slot 0's 264 soft values, one per byte in bits 5-0 |
 | 264bit_soft_1 | 0x1C8-0x2CF | slot 1's 264 soft values, one per byte in bits 5-0 |
 | FM data buffer 1 | 0x030-0x22F | 512 bytes |
@@ -698,8 +698,8 @@ the figure as illustrative.
 | | | | | 3-1 | default 001 |
 | | | | | 0 | codec internal DAC-ADC pass-through: 1 = on, 0 in normal operation (direction not stated) |
 | 0xE4 | W/R | - | - | 7-6 | LINEOUT gain: 00 0 dB, 01 2 dB, 10 4 dB, 11 6 dB |
-| | | | | 5-4 | mic first stage: 00 0 dB, 01 -6 dB, other -12 dB |
-| | | | | 3-0 | mic second stage: 3 dB steps above the first stage, 0000 lowest |
+| | | | | 5-4 | mic BL2: 00 0 dB, 01 -6 dB, other -12 dB |
+| | | | | 3-0 | mic second stage: 3 dB steps above the BL2, 0000 lowest |
 | 0xE5 | W/R | - | - | 7-1 | default 00001010 (the table gives 8 bits for a 7-bit field) |
 | 0xE6 | W/R | - | - | 7 | HP_PREV_EN, default 0 |
 | | | | | 6-5 | HP_TIME_SET, default 00 |
@@ -719,7 +719,7 @@ ADC; the output path K1 drives LINEOUT1 / LINEOUT2. Table 4.3 says 0xE3 is "the 
 | 0xE0 | MCU control of the codec; LINEIN, MIC and LINEOUT enables |
 | 0xE2 | DAC / ADC switches and codec power down |
 | 0xE3 | K1 switch control |
-| 0xE4 | LINEOUT gain (7-6), mic first stage (5-4), mic second stage (3-0) |
+| 0xE4 | LINEOUT gain (7-6), mic BL2 (5-4), mic second stage (3-0) |
 | 0x37 | DALIN_VOL: bits 5-0 in 1.5 dB steps (all zero is the minimum), bit 6 louder / quieter, bit 7 enable |
 
 ### 3.22 Addresses the register table omits

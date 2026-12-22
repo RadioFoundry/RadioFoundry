@@ -8,9 +8,9 @@
     tools/power_cal.py --allow-rf MHZ check --margin M        the short check: every level, then the margin
 
 A STEP is a PA drive in the board's units (debug link RADIO op 36), or Ln for power level n as the radio drives it;
+DRIVE@Ln keys a drive with level n's other settings (a board may set more than the drive per level; default level 0);
 STEP:S keys it for S seconds (default 2). The radio goes to the VFO on MHZ, FM, no sub-audio tone, with the test TX
-limit on MHZ alone. A board hardware option named "Transmit..." with an "Armed" choice is armed for the run and turned
-off after. --no-prompt keys the steps without asking (another person reads the meter); check then takes the readings
+limit on MHZ alone. --no-prompt keys the steps without asking (another person reads the meter); check then takes the readings
 with --readings W,W,... afterwards. Each reading is the average power at the end of the key-up, in watts.
 """
 import argparse
@@ -46,7 +46,6 @@ def in_tolerance(watts, target):
 class Radio:
     def __init__(self, link, mhz):
         self.link, self.hz = link, round(mhz * 1e6)
-        self.arm = None
 
     def view(self):
         return self.link.view(["core"])
@@ -61,10 +60,6 @@ class Radio:
         raise SystemExit(f"power_cal: timeout waiting for {what}")
 
     def setup(self):
-        for i, o in enumerate(self.link.hwopts()):
-            if o["name"].startswith("Transmit") and "Armed" in o["choices"]:
-                self.arm = (i, o["choices"])
-                self.link.hwopt_set(i, o["choices"].index("Armed"))
         if self.view().get("vfo") != "1":
             self.link.vfo(True)
             self.wait(lambda v: v.get("vfo") == "1", "the VFO")
@@ -83,26 +78,15 @@ class Radio:
         try:
             self.link.ptt(False)
             self.link.tx_drive(0)
-            # The transmit arm refuses a change while the radio transmits (an FM tail runs on after PTT)
+            # The level is set back once the transmission is over (an FM tail runs on after PTT)
             self.wait(lambda v: v.get("state") not in ("tx", "tx_tail"), "the end of the transmission")
             self.set_level(0)
         finally:
-            if self.arm:
-                i, choices = self.arm
-                off = choices.index("Off") if "Off" in choices else 0
-                for _ in range(10):
-                    try:
-                        self.link.hwopt_set(i, off)
-                        break
-                    except dl.DebugLinkError:
-                        time.sleep(0.5)
-                else:
-                    print("power_cal: transmit still ARMED: disarm it by hand", file=sys.stderr)
             self.link.tx_limit()
 
     def levels(self):
-        """[(name, drive)] per power level at this frequency (the core view's power names and tx_drive)"""
-        v = self.view()
+        """[(name, drive)] per power level at this frequency (the core view's power names, the power section's tx_drive)"""
+        v = self.link.view(["core", "power"])
         n = int(v.get("power_count", "0"))
         drives = [int(x) for x in v.get("tx_drive", "").split("/") if x]
         if len(drives) != n:
@@ -134,7 +118,7 @@ class Radio:
         finally:
             self.link.ptt(False)
         if st != "tx":
-            raise SystemExit(f"power_cal: the radio didn't transmit (state {st}): arm, TX limit, calibration?")
+            raise SystemExit(f"power_cal: the radio didn't transmit (state {st}): TX limit, calibration?")
 
 
 class Session:
@@ -165,10 +149,13 @@ def cmd_key(r, s, args):
         hold = float(hold or 2.0)
         if hold <= 0 or hold > 8:
             raise SystemExit("power_cal: a key-up lasts 0-8 s")
+        st, _, lv = st.partition("@")
         if st.upper().startswith("L"):
             s.step(f"level {int(st[1:])}", 0, int(st[1:]), hold)
         else:
-            s.step(f"drive {int(st)}", int(st), 0, hold)
+            # DRIVE@Ln: the drive with level n's other settings (a board may set more than the drive per level)
+            lv = int(lv[1:]) if lv.upper().startswith("L") else 0
+            s.step(f"drive {int(st)}" + (f" at level {lv}" if lv else ""), int(st), lv, hold)
 
 
 def cmd_zero(r, s, args):
@@ -243,7 +230,7 @@ def main():
     ap.add_argument("mhz", type=float, help="the transmit frequency")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("key", help="key each step")
-    p.add_argument("steps", nargs="+", help="DRIVE or Ln (power level n), optionally :SECONDS")
+    p.add_argument("steps", nargs="+", help="DRIVE, DRIVE@Ln or Ln (power level n), optionally :SECONDS")
     p = sub.add_parser("zero", help="bisect for the zero point and the cliff (procedure 3.2)")
     p.add_argument("--hi", type=int, required=True, help="a drive on the curve (the lowest factory row)")
     p.add_argument("--lo", type=int, required=True, help="a drive past the cliff (half of --hi)")

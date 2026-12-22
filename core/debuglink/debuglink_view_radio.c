@@ -4,21 +4,31 @@
 // extras, battery, beeps, settings) and the RADIO operations that drive them (scan, beep, tone burst, one setting,
 // roaming)
 #include "config.h"
+#if CONFIG_AIR_RX_ADAPT
+#include "air/air_softmodem.h"
+#endif
 #include "board.h"
+#include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
+#include "radio/speaker_out.h"
 #include "radio/beep.h"
+#include "radio/spk_aux.h"
 #include "radio/vibe.h"
 #include "radio/mic_gain.h"
 #include "radio/ref_trim.h"
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
+#include "radio/pa_keyrun.h"
 #include "radio/radio_cwid.h"
+#include "radio/radio_keys.h"
 #include "hal_time.h"
 #include "hal_dtmf.h"
 #include "settings/settings.h"
 #include "dmr/sfr.h"
 #include "input/input.h"
+#include "ui/ui.h"
 #if CONFIG_KEY_ASSIGN
 #include "input/keyassign.h"
 #include "codeplug/codeplug.h"
@@ -29,11 +39,9 @@
 #include "dmr/zone_share_api.h"
 #endif
 #endif
-
-#define DL_SETTING_MIC_GAIN	29u	// SETTING id of the mic gain step (radio/mic_gain.h)
-#define DL_SETTING_ENC_OPTIONS	31u	// SETTING id of the vocoder's encode options (VOCODER_OPT_*)
-#define DL_SETTING_ZS_OFFERS	32u	// SETTING id of zone share offers (zone_share_api.h)
-#define DL_SETTING_REF_TRIM	35u	// SETTING id of the reference trim, ppb two's complement (radio/ref_trim.h)
+#if CONFIG_GPS
+#include "position/position.h"
+#endif
 
 static const char *word(uint8_t v, const char *const *names, uint8_t n)
 {
@@ -48,30 +56,102 @@ void debuglink_view_audio(dl_text_t *t)
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
-	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.warm=%u\nbeep.warms=%u\n", (unsigned)b.shared, (unsigned)b.leads,
-		beep_warm_on(), (unsigned)b.warms);
+	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.tone=%u\nbeep.last=%u\n", (unsigned)b.shared, (unsigned)b.leads,
+		beep_tone_route(), (unsigned)b.last);
+	if (beep_tone_route()) {
+		dl_text(t, "beep.lead_ms=%u\n", (unsigned)beep_tone_lead_ms());
+	}
+	// 0: no amplifier hang, and no beep.warm (a speaker test then has no cold start to wait for)
+	dl_text(t, "beep.hang_s=%u\n", beep_has_hang() ? (unsigned)board.audio->speaker_hang_s : 0u);
+	if (beep_has_hang()) {
+		dl_text(t, "beep.warm=%u\nbeep.warms=%u\n", beep_warm_on(), (unsigned)b.warms);
+	}
+	radio_settings_t rs;	// the features section is full: the Sound tones' switches go here
+	radio_get_settings(&rs);
+	dl_text(t, "beep.tones_off=%u\n", rs.tones_off);
 #endif
 	const hal_audio_t *a = board.audio;
 	if (a != NULL && a->stream_stats != NULL) {
-		audio_stream_stats_t s;
+		audio_stream_stats_t s = { 0 };
 		a->stream_stats(&s);
 		dl_text(t, "audio.blocks=%u\naudio.late=%u\naudio.dropped=%u\n", (unsigned)s.blocks, (unsigned)s.late,
 			(unsigned)s.dropped);
+		if (s.fifo_chunks != 0 || s.fifo_full != 0 || s.fifo_fm) {	// only boards with a second speaker path
+			dl_text(t, "audio.fifo_chunks=%u\naudio.fifo_gaps=%u\naudio.fifo_full=%u\naudio.fifo_fm=%u\n",
+				(unsigned)s.fifo_chunks, (unsigned)s.fifo_gaps, (unsigned)s.fifo_full, s.fifo_fm ? 1u : 0u);
+		}
 	}
-	(void)t;
+	const hal_spk_aux_t *aux = spk_aux_of(a);
+	if (aux != NULL) {	// the speaker's second output (radio-features.md 4.4)
+		dl_text(t, "audio.spk_aux=1\naudio.spk_aux_on=%u\naudio.spk_aux_sounds=%u\n", aux->core->pending() ? 1u : 0u,
+			(unsigned)aux->core->sounds());
+	}
+	// Settings > Display > Brightness as stored (the UI saves each change), the backlight's level while lit: a board
+	// may drive the backlight differently while transmitting or receiving a signal. Here, as the features section is
+	// full
+	unsigned brightness = settings_begin()->brightness;
+	settings_end(hal_millis());	// nothing changed: nothing to save
+	dl_text(t, "set.brightness=%u\n", brightness);
 }
+
+// The last PA drive sweep (RADIO op 39): the points it ran and the top level's drive it counted from
+static uint8_t pa_sweep_last_n;
+static uint16_t pa_sweep_last_top;
+// The last PA key run (RADIO op 40): the keys it ran of those asked
+static uint8_t pa_keyrun_last_n, pa_keyrun_last_of;
+#define KEYRUN_RESTART_DELAY_MS	100u
+static bool keyrun_reattach;		// a key run asked for the host port to come back after its reply
+static bool keyrun_restart;		// or for the radio to restart
+
+void debuglink_keyrun_service(void)
+{
+	if (keyrun_restart) {
+		keyrun_restart = false;
+		keyrun_reattach = false;
+		hal_delay_ms(KEYRUN_RESTART_DELAY_MS);	// the reply on its way
+		if (radio_get_state() != RS_TX) {
+			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_KEYRUN);
+		}
+	}
+	if (keyrun_reattach) {
+		keyrun_reattach = false;
+		if (board.host_port != NULL && board.host_port->reattach != NULL) {
+			board.host_port->reattach();
+		}
+	}
+}
+
+#if CONFIG_DMR
+static bool keyrun_keyup(const pa_keyup_cfg_t *c)
+{
+	return pa_keyup_set(c);
+}
+
+static bool keyrun_ptt(bool down, uint32_t max_ms)
+{
+	return input_inject_ptt(down, max_ms) == INPUT_INJ_OK;
+}
+
+static bool keyrun_keyed(void)
+{
+	return radio_get_state() == RS_TX;
+}
+#endif
 
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 {
 	static const char *const kinds[] = { "off", "zone", "vfo", "dual" };
 	static const char *const phases[] = { "listen", "probe", "hold", "resume", "paused" };
 	static const char *const batt[] = { "ok", "low", "critical" };
-	static const char *const resumes[] = { "time", "carrier", "stop" };
-	static const char *const bcls[] = { "off", "carrier", "wrong_tone" };
-	static const char *const voxes[] = { "off", "channel", "all" };
-	radio_settings_t s;
 
 	dl_text(t, "scan.built=%u\n", CONFIG_SCAN);
+	if (board.radio != NULL && board.radio->tx_drive_now != NULL) {
+		dl_text(t, "pa_sweep.last=%u/%u/%u\n", (unsigned)pa_sweep_last_n, (unsigned)pa_sweep_last_top,
+			board.radio->tx_mark != NULL ? 1u : 0u);
+	}
+	if (CONFIG_DMR && board.radio != NULL && board.radio->tx_drive != NULL) {
+		dl_text(t, "pa_keyrun.last=%u/%u\n", (unsigned)pa_keyrun_last_n, (unsigned)pa_keyrun_last_of);
+	}
 	dl_text(t, "scan=%s\nscan_phase=%s\nscan_skipped=%u\n", word(v->scan, kinds, 4), word(v->scan_phase, phases, 5),
 		v->scan_skipped);
 	dl_text(t, "scan_probes=%u\nscan_synced=%u\n", v->scan_probes, v->scan_synced);
@@ -126,9 +206,24 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	else
 		dl_text(t, "battery=%s\nbattery_pct=%u\nbattery_mv=%u\npower_off=%u\n",
 			board_has_battery() ? word(v->battery, batt, 3) : "none", v->battery_pct, v->battery_mv, v->power_off);
+	if (board_has_battery() && board.power->charging != NULL)
+		dl_text(t, "charging=%u\n", board.power->charging());
 	static const char *const vsrc[] = { "none", "knob", "soft", "override", "hold" };
 	dl_text(t, "volume.soft=%u\nvolume.sent=%d\nvolume.src=%s\nvolume.max=%u\nvolume.step=%u\nvolume.override=%d\n",
 		radio_volume_soft(), v->volume, word(v->volume_src, vsrc, 5), RADIO_VOLUME_MAX, v->volume_step, v->volume_override);
+	// Sent only for a radio that can't set its volume: elsewhere volume.sent already shows the level, and this reply has
+	// little room left
+	if (v->volume_src == RVOL_NONE && v->volume_knob >= 0) {
+		dl_text(t, "volume.knob=%d\n", v->volume_knob);
+	}
+#if CONFIG_SPEAKER_SELECT
+	// The speakers besides the body one (radio/speaker_out.h): what this radio has and which of them play. Sent only
+	// where it has any, so the reply keeps its room on every other radio
+	uint8_t spk_have = speaker_out_available();
+	if (spk_have != 0) {
+		dl_text(t, "speaker.have=%u\nspeaker.outputs=%u\n", spk_have, radio_speaker_out());
+	}
+#endif
 #if CONFIG_BEEP
 	beep_stats_t b;
 	beep_get_stats(&b);
@@ -143,6 +238,16 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 #else
 	dl_text(t, "vibe.built=0\n");
 #endif
+}
+
+// The radio settings: in features until view version 9, where they made it outgrow a reply
+void debuglink_view_radio_set(dl_text_t *t)
+{
+	static const char *const resumes[] = { "time", "carrier", "stop" };
+	static const char *const bcls[] = { "off", "carrier", "wrong_tone" };
+	static const char *const voxes[] = { "off", "channel", "all" };
+	radio_settings_t s;
+
 	radio_get_settings(&s);
 	dl_text(t, "set.tot_s=%u\nset.tot_warn_s=%u\nset.bcl=%s\nset.roger_beep=%u\nset.tx_inhibit=%u\n", s.tot_s,
 		s.tot_warn_s, word(s.bcl, bcls, 3), s.roger_beep, s.tx_inhibit);
@@ -210,8 +315,8 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 	case 27: if (v > 2) return false; s->roam_survey = (uint8_t)v; break;
 	case 28: s->rpt_beacon = v != 0; break;
 	case 30: if (v > RADIO_DUAL_DELAY_MAX_MS) return false; s->dual_delay_ms = v; break;
-	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR_CWID) return false; s->sfr_cwid = (uint8_t)v; break;
-	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR_DUALPATH_RX)) return false; s->sfr_rx = (uint8_t)v; break;
+	case 33: if (v >= RADIO_CWID_CODES || !CONFIG_SFR) return false; s->sfr_cwid = (uint8_t)v; break;
+	case 34: if (v > 2 || (v == 2 && !CONFIG_SFR)) return false; s->sfr_rx = (uint8_t)v; break;
 	default: return false;
 	}
 	return true;
@@ -220,6 +325,7 @@ static bool set_one(radio_settings_t *s, uint8_t id, uint16_t v)
 // SCAN's own command after the radio_scan_cmd_t ones: dual watch selects A (0) or B (1), the pair kept. The UI follows
 // (view.dual_sel), and the channel, zone and VFO requests then act on that one
 #define DL_SCAN_DUAL_SELECT	7u
+#define DL_SCAN_DUAL_VFO	8u	// dual watch of VFO A and VFO B, A selected
 
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 {
@@ -235,6 +341,14 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 				return DL_ST_UNAVAILABLE;	// not built, or the watch is off
 			}
 			radio_req_dual(ref, a[1]);
+			return DL_ST_OK;
+		}
+		if (len >= 1 && a[0] == DL_SCAN_DUAL_VFO) {
+			if (!CONFIG_DUAL_WATCH) {
+				return DL_ST_UNAVAILABLE;
+			}
+			const radio_dual_ref_t vfos[2] = { { true, 0, 0 }, { true, 0, 1 } };
+			radio_req_dual(vfos, 0);
 			return DL_ST_OK;
 		}
 		if (len < 1 || a[0] > RSCAN_TOGGLE) {
@@ -313,26 +427,129 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #else
 		return DL_ST_UNAVAILABLE;
 #endif
+	case DL_OP_VOICE_CAPTURE:
+		// u8: capture the next n voice frames received (0 stops), the voice_cap view shows them
+		if (len < 1) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_VOICE_CAPTURE
+		ambeVoiceCaptureArm(a[0]);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
 	case DL_OP_DMR_FIELDS:
 		// mode (0xFF = keep, else radio_mode_t), color code (0xFF = keep), timeslot (0 = keep): on a channel they are
 		// temporary changes, in the VFO the VFO's own settings. The radio core refuses what it can't do
-		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_DMR) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
+		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_YSF) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
 			return DL_ST_BAD_ARG;
 		}
-#if CONFIG_DMR
+#if CONFIG_DMR || CONFIG_P25
+		if ((a[0] == RADIO_MODE_DMR && !CONFIG_DMR) || (a[0] == RADIO_MODE_P25 && !CONFIG_P25) ||
+		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) || (a[0] == RADIO_MODE_YSF && !CONFIG_YSF) ||
+		    ((a[1] != 0xFF || a[2] != 0) && !CONFIG_DMR)) {
+			return DL_ST_UNAVAILABLE;
+		}
 		if (a[0] != 0xFF) {
 			radio_req_mode(a[0]);
 		}
+#if CONFIG_DMR
 		if (a[1] != 0xFF) {
 			radio_req_dmr_color_code(a[1]);
 		}
 		if (a[2] != 0) {
 			radio_req_dmr_timeslot(a[2]);
 		}
+#endif
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;
 #endif
+	case DL_OP_P25: {
+		// The P25 settings (radio_p25_settings_t, RAM only; docs/spec/debuglink.md 3.8): u16 rx_nac, u16 tx_nac,
+		// u16 rx_tgid, u8 talkaround (0 auto, 1 on, 2 off), u8 flags (bit 0: PTT calls a unit), u32 tx_dst,
+		// u32 unit_id (0: the radio's DMR ID), little-endian. The engine takes them when not transmitting
+		if (len < 16 || a[6] > RADIO_P25_TA_OFF || (a[7] & 0xFEu) != 0) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_P25
+		radio_p25_settings_t p;
+		p.rx_nac = (uint16_t)(a[0] | a[1] << 8);
+		p.tx_nac = (uint16_t)(a[2] | a[3] << 8);
+		p.rx_tgid = (uint16_t)(a[4] | a[5] << 8);
+		p.talkaround = a[6];
+		p.unit_call = (a[7] & 1u) != 0;
+		p.tx_dst = (uint32_t)a[8] | (uint32_t)a[9] << 8 | (uint32_t)a[10] << 16 | (uint32_t)a[11] << 24;
+		p.unit_id = (uint32_t)a[12] | (uint32_t)a[13] << 8 | (uint32_t)a[14] << 16 | (uint32_t)a[15] << 24;
+		if (p.rx_nac > 0xFFFu || p.tx_nac > 0xFFFu || p.unit_id > 0xFFFFFFu ||
+		    p.tx_dst > (p.unit_call ? 0xFFFFFFu : 0xFFFFu)) {
+			return DL_ST_BAD_ARG;
+		}
+		radio_req_p25_settings(&p);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	}
+	case DL_OP_DMR_FOCUS:
+		// target u32 LE as DMR_TARGET (bit 24: private), 0 none: the focused row's target, which PTT calls once
+		if (len < 4) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_DMR
+		radio_req_dmr_focus((uint32_t)a[0] | (uint32_t)a[1] << 8 | (uint32_t)a[2] << 16, (a[3] & 1u) != 0);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	case DL_OP_NXDN: {
+		// The NXDN settings (radio_nxdn_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 flags (bit 0: 9600
+		// bit/s, else 4800; bit 1: PTT calls a unit; bit 2: emergency), u8 rx_ran (0 any), u8 tx_ran, u16 rx_gid (0: the
+		// RAN squelch), u16 unit_id (1..65519), u16 tx_dst, little-endian. The engine takes them when not transmitting;
+		// a new rate starts it over
+		if (len < 9 || (a[0] & 0xF8u) != 0 || a[1] > 63 || a[2] > 63) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_NXDN
+		radio_nxdn_settings_t n;
+		n.rate9600 = (a[0] & 1u) != 0;
+		n.unit_call = (a[0] & 2u) != 0;
+		n.emergency = (a[0] & 4u) != 0;
+		n.rx_ran = a[1];
+		n.tx_ran = a[2];
+		n.rx_gid = (uint16_t)(a[3] | a[4] << 8);
+		n.unit_id = (uint16_t)(a[5] | a[6] << 8);
+		n.tx_dst = (uint16_t)(a[7] | a[8] << 8);
+		if (n.unit_id == 0 || n.unit_id > RADIO_NXDN_UNIT_MAX) {
+			return DL_ST_BAD_ARG;
+		}
+		radio_req_nxdn_settings(&n);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	}
+	case DL_OP_YSF: {
+		// The YSF settings (radio_ysf_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 tx_dgid, u8 rx_dgid
+		// (0..99; rx 0 hears every DG-ID), optionally u8 bench: the soft modem's options turned off for an A/B
+		// (bit 0 the equalizer, bit 1 the tone notch, bit 2 the DCS remover; 0xFF: as they are; ysf.md 5.4), and u8 vw: 1 sends VW. The callsign and the
+		// radio ID are not settable: the codeplug and the MCU give them (docs/spec/ysf.md 6)
+		if (len < 2 || a[0] > RADIO_YSF_DGID_MAX || a[1] > RADIO_YSF_DGID_MAX || (len >= 3 && a[2] != 0xFFu && (a[2] & 0xF8u) != 0) ||
+		    (len >= 4 && a[3] > 1)) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_YSF
+		radio_ysf_settings_t y = { .tx_dgid = a[0], .rx_dgid = a[1], .tx_vw = len >= 4 && a[3] != 0 };
+#if CONFIG_AIR_RX_ADAPT
+		if (len >= 3 && a[2] != 0xFFu)
+			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
+#endif
+		radio_req_ysf_settings(&y);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	}
 	case DL_OP_VFO_SFR:
 		// u8: the VFO's SFR role as a channel's SFR byte A (sfr.h; role bits 0 = none). The radio core refuses it
 		// outside the VFO; dmr.sfr_role shows what it took
@@ -396,9 +613,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 		}
 		return board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
 	case DL_OP_PA_KEYUP: {
-		// dead u16, knee u16, slope_us u16, boost u8, hold u8 (%), boost_us u16, pa_us u16, drive_us u16: the DMR
-		// PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's again
-		if (len != 0 && len != 14) {
+		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, then (optional, else 0) ease_pm and lift_pm, each
+		// u16: the DMR PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's
+		if (len != 0 && len != 12 && len != 14 && len != 16) {
 			return DL_ST_BAD_ARG;
 		}
 #if !CONFIG_DMR
@@ -411,12 +628,69 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			return pa_keyup_set(NULL) ? DL_ST_OK : DL_ST_BAD_ARG;
 		}
 		pa_keyup_cfg_t c = {
-			.dead = (uint16_t)(a[0] | (a[1] << 8)), .knee = (uint16_t)(a[2] | (a[3] << 8)),
-			.slope_us = (uint16_t)(a[4] | (a[5] << 8)), .boost_pct = a[6], .hold_pct = a[7],
-			.boost_us = (uint16_t)(a[8] | (a[9] << 8)), .pa_us = (uint16_t)(a[10] | (a[11] << 8)),
-			.drive_us = (uint16_t)(a[12] | (a[13] << 8)),
+			.dead_pm = (uint16_t)(a[0] | (a[1] << 8)), .knee_us = (uint16_t)(a[2] | (a[3] << 8)),
+			.slope_us = (uint16_t)(a[4] | (a[5] << 8)), .window_us = (uint16_t)(a[6] | (a[7] << 8)),
+			.settle_us = (uint16_t)(a[8] | (a[9] << 8)), .pa_us = (uint16_t)(a[10] | (a[11] << 8)),
+			.ease_pm = len >= 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
+			.lift_pm = len == 16 ? (uint16_t)(a[14] | (a[15] << 8)) : (uint16_t)0u,
 		};
 		return pa_keyup_set(&c) ? DL_ST_OK : DL_ST_BAD_ARG;
+#endif
+	}
+	case DL_OP_PA_SWEEP: {
+		// start u16, step i16, count u8, on_ms u8, off_ms u8, ceiling u8 (% of the top level's drive), mark_ms u8: the PA
+		// drive sweep on the FM carrier the radio transmits now (radio/pa_sweep.h). Returns when it is done (at most
+		// PA_SWEEP_MS_MAX); the view's pa_sweep.last says how many points ran and the top level's drive
+		if (len != 9) {
+			return DL_ST_BAD_ARG;
+		}
+		const hal_radio_t *r = board.radio;
+		if (r == NULL || r->tx_drive_top == NULL || r->tx_drive_now == NULL) {
+			return DL_ST_UNAVAILABLE;
+		}
+		uint16_t top = r->tx_drive_top();
+		if (top == 0u) {
+			return DL_ST_REFUSED;	// not transmitting FM
+		}
+		pa_sweep_req_t q = {
+			.start = (uint16_t)(a[0] | (a[1] << 8)), .step = (int16_t)(uint16_t)(a[2] | (a[3] << 8)), .count = a[4],
+			.on_ms = a[5], .off_ms = a[6], .ceiling_pct = a[7], .mark_ms = a[8],
+		};
+		const pa_sweep_io_t io = { .drive = r->tx_drive_now, .mark = r->tx_mark, .delay_ms = hal_delay_ms };
+		uint16_t max = UINT16_MAX;	// the board's drive limit, as the key-up's (pa_keyup_init)
+#if CONFIG_DMR
+		uint16_t ahead, lim;
+		pa_keyup_limits(&ahead, &lim);
+		if (lim != 0u) {
+			max = lim;
+		}
+#endif
+		pa_sweep_last_n = pa_sweep_run(&q, top, max, &io);
+		pa_sweep_last_top = top;
+		return DL_ST_OK;
+	}
+	case DL_OP_PA_KEYRUN: {
+		// key_ms u16, gap_ms u16, flags u8, n u8, [the key-up constants as op 37's 14 bytes], n drives u16: the radio
+		// keys n times at those drives on its channel (radio/pa_keyrun.h), the host link held until it is done. The
+		// view's pa_keyrun.last says how many ran
+#if !CONFIG_DMR
+		return DL_ST_UNAVAILABLE;
+#else
+		pa_keyrun_req_t q;
+		if (!pa_keyrun_parse(a, len, &q)) {
+			return DL_ST_BAD_ARG;
+		}
+		if (board.radio == NULL || board.radio->tx_drive == NULL) {
+			return DL_ST_UNAVAILABLE;
+		}
+		const pa_keyrun_io_t io = { .drive = board.radio->tx_drive, .keyup = keyrun_keyup, .ptt = keyrun_ptt,
+					    .keyed = keyrun_keyed, .delay_ms = hal_delay_ms };
+		pa_keyrun_last_of = q.n;
+		pa_keyrun_last_n = 0u;
+		pa_keyrun_last_n = pa_keyrun_run(&q, &io);
+		keyrun_reattach = q.reattach;	// after the reply (debuglink_keyrun_service)
+		keyrun_restart = q.restart;
+		return pa_keyrun_last_n == q.n ? DL_ST_OK : DL_ST_REFUSED;
 #endif
 	}
 	case DL_OP_DTMF:
@@ -455,6 +729,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 				return DL_ST_UNAVAILABLE;
 			}
 			radio_set_mic_gain((uint8_t)v);
+			return DL_ST_OK;
+		}
+		if (a[0] == DL_SETTING_BRIGHTNESS) {	// not stored: a test holds a level, the user's setting stays
+			if (v != 0 && (v < 10 || v > 100)) {
+				return DL_ST_BAD_ARG;
+			}
+			ui_brightness_override((uint8_t)v);
 			return DL_ST_OK;
 		}
 		if (a[0] == DL_SETTING_REF_TRIM) {	// as the mic gain: the UI stores it, this sets it in RAM only
@@ -496,6 +777,55 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 #else
 			return DL_ST_UNAVAILABLE;
 #endif
+		}
+		if (a[0] == DL_SETTING_TONES_OFF) {
+			// Keyed settings (codeplug-settings.md 5.2), stored as the menu's are: a key the codeplug holds would put
+			// the radio's own copy back
+			if (v & ~RADIO_TONES_MASK) {
+				return DL_ST_BAD_ARG;
+			}
+			radio_settings_t s;
+			radio_tones_t was, now;
+			radio_get_settings(&s);
+			radio_tones_unpack(s.tones_off, &was);
+			radio_tones_unpack((uint8_t)v, &now);
+			if (!codeplug_keys_store(radio_tone_rows, RADIO_TONE_ROWS_N, &was, &now)) {
+				return DL_ST_BUSY;
+			}
+			radio_get_settings(&s);		// again after the flash write: another change meanwhile stays
+			s.tones_off = (uint8_t)v;
+			radio_set_settings(&s);
+			return DL_ST_OK;
+		}
+#if CONFIG_SPEAKER_SELECT
+		if (a[0] == DL_SETTING_HANDSET_SPK) {
+			// RAM only, as the brightness override is: a test switches the speaker and the user's setting stays.
+			// radio_set_speaker_out masks the set, so a radio without the speaker answers unavailable instead
+			if (v > 1) {
+				return DL_ST_BAD_ARG;
+			}
+			if (speaker_out_available() == 0) {
+				return DL_ST_UNAVAILABLE;
+			}
+			radio_set_speaker_out(v != 0 ? SPK_OUT_HANDSET : 0u);
+			return DL_ST_OK;
+		}
+#endif
+		if (a[0] == DL_SETTING_GPS) {
+			// Stored and applied as the menu does (ui_svc_apply): the module's power and the position source
+			if (v > 1) {
+				return DL_ST_BAD_ARG;
+			}
+			if (!CONFIG_GPS || !board_has_gps()) {
+				return DL_ST_UNAVAILABLE;
+			}
+			settings_begin()->gps = (uint8_t)v;
+			settings_end(hal_millis());
+			board_gps_enable(v != 0);
+#if CONFIG_GPS
+			position_gps_enable(v != 0);
+#endif
+			return DL_ST_OK;
 		}
 		radio_settings_t s;
 		radio_get_settings(&s);

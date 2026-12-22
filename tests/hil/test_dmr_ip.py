@@ -18,7 +18,6 @@ test_confirmed_tx_unanswered checks the retries and the failure. A bench board w
 line protocol's mssim op) answers with an ACK a set number of slots after our data terminator:
 test_confirmed_tx_link_ack checks the radio is back on receive in time to take it (a selective retry is covered on the
 host: dmrDataServiceTest)."""
-import contextlib
 import ipaddress
 import socket
 import time
@@ -29,6 +28,9 @@ import pytest
 from rfoundry_hil import skip, host_network
 import dmr_packet
 from hil_config import rig
+
+# Every test here goes through the IP gateway: a build without it skips not_built, which bring-up excuses
+pytestmark = [pytest.mark.needs_switch("DMR_IP_GATEWAY")]
 
 BENCH_ID = 9990301
 SRC_PORT, DST_PORT = 50000, 161            # an SNMP request: no port IDs, both ports in the extended headers
@@ -53,7 +55,7 @@ def _rx_counts(radio):
     return {k: int(v.get(k, 0)) for k in ("data.rx_bursts", "data.rx_headers", "data.rx_packets", "data.rx_for_us")}
 
 
-def _setup(radio, pytestconfig, tx=True, tune=True):
+def _setup(radio, pytestconfig, tx=True):
     feats = radio.features()
     if "DMR_IP_GATEWAY" not in feats:
         skip("not_built", "built without CONFIG_DMR_IP_GATEWAY")
@@ -61,8 +63,7 @@ def _setup(radio, pytestconfig, tx=True, tune=True):
         skip("not_built", "firmware without the dmr_ip view section (before SAP 3 transmit)")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
-    if tune:
-        radio.find_channel(round(freq * 1e6), "dmr")
+    radio.dmr_vfo(round(freq * 1e6))
     if tx:
         radio.lowest_power()
     own = int(radio.view(["dmr"])["dmr.own_id"])
@@ -169,11 +170,16 @@ def test_gateway_has_netif(radio):
     assert v["net.netif"] == "1", "the board sets no netif: the gateway can't answer the host"
 
 
-def _udp_until_heard(radio, sdr_bench, freq, cc, own, want_sap, what, tries=3, dst_ip=None):
+def _udp_until_heard(radio, sdr_bench, freq, cc, own, want_sap, what, tries=3, dst_ip=None, send_listen=None):
+    """The first of up to tries sends the bench heard whole: (packet, before, after). send_listen() makes one send and
+    returns (dmr_ip view before, after, packets heard); by default the debug link's IP_SEND."""
+    if send_listen is None:
+        def send_listen():
+            return _send_and_listen(radio, sdr_bench, freq, cc,
+                                    lambda: radio.link.ip_send(BENCH_ID, SRC_PORT, DST_PORT, PAYLOAD, dst_ip=dst_ip),
+                                    12)[:3]
     for attempt in range(1, tries + 1):
-        before, after, pkts, _ = _send_and_listen(
-            radio, sdr_bench, freq, cc,
-            lambda: radio.link.ip_send(BENCH_ID, SRC_PORT, DST_PORT, PAYLOAD, dst_ip=dst_ip), 12)
+        before, after, pkts = send_listen()
         assert after["ip.result"] == "ok" and after["ip.sent"] - before["ip.sent"] == 1, (before, after)
         key, other = ("ip.sap3", "ip.sap4") if want_sap == dmr_packet.SAP_UDPIP_COMPRESSION else ("ip.sap4", "ip.sap3")
         assert after[key] - before[key] == 1 and after[other] == before[other], (key, before, after)
@@ -193,6 +199,7 @@ def _udp_until_heard(radio, sdr_bench, freq, cc, own, want_sap, what, tries=3, d
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
+@pytest.mark.needs_switch("DMR_IP_GATEWAY")
 def test_udp_compressed_tx(radio, sdr_bench, pytestconfig, ip_settings, ars_off):
     """A UDP datagram (50000 to 161, 40 octets) in auto mode: one unconfirmed SAP 3 packet with the 9 octet header
     (IPv4 identification, SAID / DAID 0, no port IDs, both ports in the extended headers), 6 blocks instead of 7."""
@@ -210,6 +217,7 @@ def test_udp_compressed_tx(radio, sdr_bench, pytestconfig, ip_settings, ars_off)
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
+@pytest.mark.needs_switch("DMR_IP_GATEWAY")
 def test_udp_full_header_tx(radio, sdr_bench, pytestconfig, ip_settings, ars_off):
     """The same datagram with compression off: SAP 4, the full IPv4 / UDP header (28 octets)."""
     freq, cc, own, _ = _setup(radio, pytestconfig)
@@ -258,6 +266,7 @@ def test_udp_off_net_tx(radio, sdr_bench, pytestconfig, ip_settings, ars_off):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
+@pytest.mark.needs_switch("DMR_IP_GATEWAY")
 def test_confirmed_tx_unanswered(radio, sdr_bench, pytestconfig, ip_settings, ars_off):
     """Confirmed for the bench's ID, 2 tries: the C_HEAD (DPF 3, A set, F set, an N(S), FSN 1000) with every block
     (each with its serial number and a CRC-9 the bench's independent check accepts), no response, the whole packet
@@ -290,30 +299,6 @@ def test_confirmed_tx_unanswered(radio, sdr_bench, pytestconfig, ip_settings, ar
         warnings.warn("no data terminator LC heard after the confirmed packets")
 
 
-@contextlib.contextmanager
-def _dmr_on(radio, freq, cc):
-    """A simplex DMR channel on freq from the codeplug, else the DMR VFO tuned there on color code cc, slot 1 (its
-    frequency and mode put back afterwards): a bench board's frequency needs no channel of its own, and a repeater
-    pair receiving there would key elsewhere"""
-    hz = round(freq * 1e6)
-    try:
-        radio.find_channel(hz, "dmr", simplex=True)
-    except AssertionError:
-        pass
-    else:
-        yield
-        return
-    if "VFO_DMR" not in radio.features():
-        skip("state", f"no DMR channel on {freq} MHz and no DMR VFO")
-    L = radio.link
-    with radio.vfo_session():
-        L.vfo_set(hz)
-        L.dmr_fields(mode="dmr", cc=cc, ts=1)
-        radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "dmr" and v.get("dmr.cc") == str(cc),
-                       sections=("core", "dmr"), what=f"the DMR VFO on {freq} MHz, color code {cc}")
-        yield
-
-
 # The responder's answer this many 30 ms slots after the start of our data terminator. 2 is a real radio's timing, the
 # next frame in our own timeslot (dmr-data.md 12.9, tested against a commercial portable). 6 is the standard's
 # recommended 180 ms. 1 is earlier than that radio answers, about 2.5 ms after our terminator's end: a stress case that
@@ -340,15 +325,16 @@ def _link_ack_problem(d, answers):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.parametrize("slots", LINK_ACK_SLOTS)
+@pytest.mark.needs_switch("DMR_IP_GATEWAY")
 def test_confirmed_tx_link_ack(radio, sdr_bench, pytestconfig, ip_settings, ars_off, slots):
     """Confirmed for the bench's ID, answered by the bench board's confirmed data responder (mssim) with an ACK
     `slots` slots after our data terminator: the radio must be back on receive in time and take every answer sent. A
     try the responder didn't answer (it missed the packet or a block) is a bench miss: the radio's next try is answered
     instead. A bench without the responder skips."""
-    freq, cc, own, _ = _setup(radio, pytestconfig, tx=False, tune=False)
+    freq, cc, own, _ = _setup(radio, pytestconfig, tx=False)
     radio.link.ip_settings("auto", "rules", 3, [BENCH_ID])
     profile = {"answer": "ack", "slots": slots, "end": "terminator", "sync": "ms", "to": BENCH_ID, "from": own}
-    with _dmr_on(radio, freq, cc), sdr_bench.lease():
+    with sdr_bench.lease():
         radio.lowest_power()
         _data_quiet(radio)
         sdr_bench.mssim_arm(freq, cc, profile, seconds=60)
@@ -382,27 +368,29 @@ def test_confirmed_tx_link_ack(radio, sdr_bench, pytestconfig, ip_settings, ars_
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 def test_usb_network_udp_to_air(radio, sdr_bench, pytestconfig, ip_settings, ars_off):
-    """The real host path: the radio as a USB network adapter, a UDP datagram from this host to the bench's address
-    (12.x.y.z) goes on air as a SAP 3 packet the bench decodes; then back to the serial port."""
+    """The real host path: the radio as a USB network adapter, a UDP datagram from this host (13.<ID>) to the bench's
+    address (12.x.y.z) goes on air as a SAP 3 packet the bench decodes: from our ID to the bench's, SAID 1 (the
+    host's peripheral network, docs/spec/dmr-data.md 11.1) and DAID 0 (the radio network), the ports and the payload.
+    A send the bench didn't hear whole is sent again, up to 3 times; then back to the serial port."""
     freq, cc, own, _ = _setup(radio, pytestconfig)
     radio.link.ip_settings("auto", "rules", 0, [])
     bench_ip = str(ipaddress.IPv4Address(INDIVIDUAL_NET | (BENCH_ID & 0xFFFFFF)))
     with host_network(radio, own) as (udp, host_ip, _):
-        before = {k: int(v) for k, v in udp.view(["dmr_ip"]).items() if str(v).isdigit()}
-        heard_pkts = []
-        with sdr_bench.lease():
-            lis = sdr_bench.listen_start(freq, cc, seconds=10)
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                s.bind((host_ip, SRC_PORT))
-                s.sendto(PAYLOAD, (bench_ip, DST_PORT))
-            time.sleep(4)
-            heard_pkts = dmr_packet.packets(sdr_bench.listen_result(lis))
-        after = {k: int(v) for k, v in udp.view(["dmr_ip"]).items() if str(v).isdigit()}
-        assert after["ip.sap3"] - before["ip.sap3"] == 1 and after["ip.sent"] - before["ip.sent"] == 1, (before, after)
-        mine = _ours(heard_pkts, own)
-        assert all(p["sap"] == dmr_packet.SAP_UDPIP_COMPRESSION for p in mine), mine
-        whole = [p for p in mine if p.get("complete") and p.get("crc_ok")]
-        if whole:
-            assert whole[0]["dst_port"] == DST_PORT and bytes.fromhex(whole[0]["payload"]) == PAYLOAD, whole[0]
-        else:
-            warnings.warn("the bench modem didn't hear the packet whole")
+        def send_listen():
+            before = _ip_view(udp)
+            with sdr_bench.lease():
+                lis = sdr_bench.listen_start(freq, cc, seconds=10)
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.bind((host_ip, SRC_PORT))
+                    s.sendto(PAYLOAD, (bench_ip, DST_PORT))
+                time.sleep(4)
+                pkts = dmr_packet.packets(sdr_bench.listen_result(lis))
+            return before, _ip_view(udp), pkts
+
+        p, _, _ = _udp_until_heard(radio, sdr_bench, freq, cc, own, dmr_packet.SAP_UDPIP_COMPRESSION, "USB network",
+                                   send_listen=send_listen)
+    print(f"on air: {p['src']} -> {p['dst']}, SAID {p['said']} ({p['src_ip']}), DAID {p['daid']} ({p['dst_ip']}), "
+          f"ports {p['src_port']} -> {p['dst_port']}")
+    assert p["said"] == 1 and p["src_ip"] == host_ip, f"not the host's address (13.<ID>, SAID 1): {p}"
+    assert p["daid"] == 0 and p["dst_ip"] == bench_ip, f"not the bench's address (12.<ID>, DAID 0): {p}"
+    assert p["src_port"] == SRC_PORT and p["dst_port"] == DST_PORT and bytes.fromhex(p["payload"]) == PAYLOAD, p

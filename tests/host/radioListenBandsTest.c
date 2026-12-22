@@ -14,6 +14,7 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "sim/dmr_sim_modem.h"
 #include "settings/settings.h"
+#include "codeplug/codeplug_kv.h"	// the settings area fakes
 
 static int failures;
 static int checks;
@@ -147,7 +148,7 @@ static bool v_present(void) { return true; }
 static void v_reset(void) {}
 static void v_encode(const int16_t *pcm, uint8_t *bits) { (void)pcm; memset(bits, 0, VOCODER_BITS); }
 static void v_decode(const uint8_t *bits, int16_t *pcm) { (void)bits; memset(pcm, 0, VOCODER_FRAME_SAMPLES * 2); }
-static const hal_vocoder_t fake_vocoder = { v_present, v_reset, v_encode, v_decode, NULL, NULL, NULL, NULL };
+static const hal_vocoder_t fake_vocoder = { v_present, v_reset, v_encode, v_decode, NULL, NULL, NULL, NULL, NULL };
 
 // A band table with the air band and the broadcast band: RX-only bands below the VHF transmit band
 static const band_t bands[] = {
@@ -205,6 +206,15 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 	return true;
 }
 uint32_t codeplug_dmr_id(void) { return 9996543; }
+int codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return -1; }	// no settings area
+bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return false; }
+void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi) { (void)c; (void)lo; (void)hi; }
+// No settings area to write: the radio core writes no tag
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
+bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
+int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+	{ (void)c; (void)key; (void)buf; (void)max; return -1; }
+uint8_t codeplug_kv_serial(void) { return 0; }
 bool codeplug_contact(uint16_t index, contact_t *out) { (void)index; (void)out; return false; }
 bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out) { (void)id; (void)group; (void)out; return false; }
@@ -306,18 +316,16 @@ static void test_helpers(void)
 	CHECK(radio_am_channel(&ch));
 	ch.mode = RADIO_MODE_DMR;
 	CHECK(!radio_am_channel(&ch));
-	// 8.33 kHz: the exact 25/3 kHz grid, snapping first; other steps add
-	CHECK(radio_am_step(118000000, 1, RADIO_AM_STEP_833) == 118008333);
-	CHECK(radio_am_step(118008333, 1, RADIO_AM_STEP_833) == 118016667);
-	CHECK(radio_am_step(118016667, 1, RADIO_AM_STEP_833) == 118025000);
-	CHECK(radio_am_step(118025000, -1, RADIO_AM_STEP_833) == 118016667);
-	CHECK(radio_am_step(118010000, 1, RADIO_AM_STEP_833) == 118016667);	// 118.010 snaps to 118.00833 first
-	CHECK(radio_am_step(118100000, 1, RADIO_AM_STEP_25K) == 118125000);
-	CHECK(radio_am_step(146520000, -1, 12500) == 146507500);
+	// 8.33 kHz: the exact 25/3 kHz grid, snapping first
+	CHECK(radio_am_step_833(118000000, 1) == 118008333);
+	CHECK(radio_am_step_833(118008333, 1) == 118016667);
+	CHECK(radio_am_step_833(118016667, 1) == 118025000);
+	CHECK(radio_am_step_833(118025000, -1) == 118016667);
+	CHECK(radio_am_step_833(118010000, 1) == 118016667);	// 118.010 snaps to 118.00833 first
 	// Many 8.33 steps don't drift: 30 up lands on 118.250 exactly
 	uint32_t hz = 118000000;
 	for (int i = 0; i < 30; i++) {
-		hz = radio_am_step(hz, 1, RADIO_AM_STEP_833);
+		hz = radio_am_step_833(hz, 1);
 	}
 	CHECK(hz == 118250000);
 
@@ -334,8 +342,8 @@ static void test_helpers(void)
 		radio_bcast_khz(101125000) == 101150);
 	CHECK(radio_bcast_noise(97) == 0 && radio_bcast_noise(120) == 0 && radio_bcast_noise(45) == 52);
 	// Level 5 opens above 45 (the receiver's units): 46 opens, 45 doesn't
-	CHECK(radio_bcast_noise(46) < radio_sm_squelch_open_below(5) &&
-		!(radio_bcast_noise(45) < radio_sm_squelch_open_below(5)));
+	CHECK(radio_bcast_noise(46) < radio_squelch_open_below(5) &&
+		!(radio_bcast_noise(45) < radio_squelch_open_below(5)));
 	CHECK(radio_bcast_volume(-1) == RADIO_BCAST_VOLUME_FIXED);
 	CHECK(radio_bcast_volume(0) == 0 && radio_bcast_volume(100) == BCAST_VOLUME_MAX &&
 		radio_bcast_volume(50) == 8 && radio_bcast_volume(150) == BCAST_VOLUME_MAX);
@@ -347,7 +355,7 @@ static void test_am_channel(void)
 {
 	start();
 	// Position 0: Tower 118.100, an FM channel in the codeplug, received in AM
-	CHECK(sm.view.am && hw.am && hw.rx_hz == 118100000 && hw.am_bw == RADIO_BW_25K);
+	CHECK(sm.view.am && !sm.view.am_fault && hw.am && hw.rx_hz == 118100000 && hw.am_bw == RADIO_BW_25K);
 	CHECK(hw.am_calls >= 1);
 	CHECK(sm.view.ch.mode == RADIO_MODE_FM);	// the channel itself stays as stored
 
@@ -368,7 +376,9 @@ static void test_am_channel(void)
 	run(100);
 	CHECK(sm.view.state == RS_IDLE);
 
-	// Receive only: PTT refused with the AM reason, nothing keyed, even though the codeplug allows TX
+	// Receive only: the view says so before any PTT, then PTT is refused with the AM reason, nothing keyed, even
+	// though the codeplug allows TX
+	CHECK(sm.view.tx_check == TXDENY_AM);
 	ptt(true);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AM && hw.tx_calls == 0);
 	ptt(false);
@@ -393,6 +403,7 @@ static void test_fm_and_dmr(void)
 	req(RREQ_ZONE_POS, 2);	// Simplex 146.520: FM as ever
 	run(50);
 	CHECK(!sm.view.am && !hw.am && hw.rx_hz == 146520000);
+	CHECK(sm.view.tx_check == TXDENY_NONE);	// it would key, and does
 	ptt(true);
 	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
 	ptt(false);
@@ -456,7 +467,7 @@ static void test_board_refuses(void)
 	hw.am_refuse = true;
 	req(RREQ_ZONE_POS, 1);	// ATIS: the board can't, so FM as before, and still no transmit
 	run(50);
-	CHECK(!sm.view.am && hw.rx_hz == 127850000);
+	CHECK(!sm.view.am && sm.view.am_fault && hw.rx_hz == 127850000);
 	ptt(true);
 	CHECK(sm.view.tx_deny == TXDENY_AM && hw.tx_calls == 0);
 	ptt(false);
@@ -521,16 +532,30 @@ static void test_bcast_channel(void)
 	bc.rssi = 65;
 	run(100);
 	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio);
+	CHECK((sm.view.leds & RADIO_LED_GREEN) == 0);	// a station playing isn't a call: no RX LED
 	CHECK(sm.view.noise == 32 && sm.view.rssi_dbm == 65 + RADIO_BCAST_DBUV_DBM);
 	bc.rssi = 35;	// an empty frequency's level: still RX, still playing
 	run(100);
 	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio && sm.view.rssi_dbm == 35 + RADIO_BCAST_DBUV_DBM);
 
-	// Receive only, whatever the codeplug says
+	// Receive only, whatever the codeplug says. The refusal silences the station while PTT is held, as it silences an
+	// open squelch on a receive-only FM channel (#1130), and the station plays again after
 	ptt(true);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
+	CHECK(!bc.audio && !hw.audio);
 	ptt(false);
-	CHECK(!hw.audio);
+	run(100);
+	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio);
+	// ... but Monitor keeps it playing through the refusal, as it keeps an FM channel's squelch open
+	req(RREQ_MONITOR, 1);
+	run(50);
+	ptt(true);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
+	CHECK(bc.audio && !hw.audio);
+	ptt(false);
+	req(RREQ_MONITOR, 0);
+	run(100);
+	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio);
 
 	// A 2 m channel: the receiver is switched off and the channel receiver tuned again
 	req(RREQ_ZONE_POS, 2);
@@ -614,11 +639,13 @@ static void test_bcast_vfo(void)
 	s.bcast_step = RADIO_BCAST_STEP_200_ODD;
 	radio_sm_set_settings(&sm, &s, now);
 	CHECK(sm.view.vfo_step_hz == 200000);
-	// An explicit VFO step is used as set, here too
-	req(RREQ_VFO_STEP_SIZE, RADIO_AM_STEP_25K);
+	// A fixed VFO step (12.5 kHz for the other bands) doesn't change the broadcast step here
+	req(RREQ_VFO_STEP_SIZE, 12500);
+	run(30);
+	CHECK(sm.view.vfo_step_hz == 200000 && !sm.view.vfo_step_auto);
 	req(RREQ_VFO_STEP, 1);
 	run(30);
-	CHECK(sm.view.ch.rx_hz == 90025000);
+	CHECK(sm.view.ch.rx_hz == 90100000);
 	req(RREQ_VFO_STEP_SIZE, 0);
 	// Down out of the broadcast band into the air band: AM there, the broadcast receiver off
 	req(RREQ_VFO_SET, 108000000);

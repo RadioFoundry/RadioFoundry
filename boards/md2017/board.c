@@ -37,6 +37,12 @@ static void init(void)
 #endif
 }
 
+// 1 W and 2.5 W between the factory rows (power_uvf.h), unconfirmed on this radio
+static const uvf_power_band_t power5[2] = {
+	{ .frac = { 723, 791 } },
+	{ .frac = { 838, 809 } },
+};
+
 // hardware-md2017.md: 2 (the main AT1846S at 0x2E, the second receiver's at 0x71), 4 (the family's panel table: the
 // TYT images run the same init), 7 (battery and volume pot: the family's divider and this radio's pot ends, both
 // unconfirmed), 8 (the family's calibration layout; the power fractions and k factors are the family's until measured)
@@ -46,18 +52,28 @@ const uvf_variant_t uvf_variant = {
 	.panel_rgb = { true, true, true, true },
 	.bat_mul = 8, .bat_div = 3,
 	.vol_min = 32, .vol_break = 321, .vol_max = 2048,
-	.frac = { { 450, 750, 250, 530 }, { 460, 730, 140, 360 } },
+	.power5 = power5,
 	.cal_k = { { 610, 1000, 850, 1300 }, { 650, 1000, 860, 1700 } },
 	.init = init,
 };
 
+#if CONFIG_RX_EXT
+static bool rx_ext_on;
+#endif
+
 static const band_t bands[] = {
 	{ 136000000, 174000000, true },
 	{ 400000000, 480000000, true },
+#if CONFIG_RX_EXT
+	// Receive only past the rated bands, while the user turns it on: the AT1846S data sheet. Keep these last
+	{ 134000000, 136000000, false },
+	{ 200000000, 260000000, false },
+	{ 480000000, 520000000, false },
+#endif
 };
 
-// The UV380 family's nine levels (hardware-dm1701.md 7)
-static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
+// The family's five levels (hardware-dm1701.md 7.1), unconfirmed on this radio
+static const char *const power_names[] = { "250mW", "500mW", "1W", "2.5W", "5W" };
 
 // docs/ux/information-architecture.md 7.1. MENU and the ring's center select, BACK goes back, the ring's directions
 // are the arrow keys (no channel knob: the arrows step the channel). The side keys top to bottom are SK1, SK2 and SK3
@@ -120,13 +136,17 @@ static const hal_cps_t cps = {
 
 const board_t board = {
 	.name = "MD-2017",
-	// CAP_GPS: the GPS builds; gps_present says whether this one has the module (hardware-md2017.md 9)
+	// CAP_GPS: the GPS builds; board_t.gps says whether this one has the module (hardware-md2017.md 9)
 	.caps = CAP_KEYPAD | CAP_VOLUME_POT | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
+#if CONFIG_RX_EXT
+	.rx_ext_count = 3,
+	.rx_ext_on = &rx_ext_on,
+#endif
 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
 	.power_names = power_names,
-	.power_default = 4,	// 1 W
+	.power_default = 2,	// 1 W
 	.display = &uvf_display,
 	.input = &uvf_input,
 	.keymap = keymap,
@@ -137,12 +157,18 @@ const board_t board = {
 	.radio = &uvf_radio,
 	.power = &uvf_power,
 	.flash = &stm32_spi_flash,
+	.chip_reg = uvf_chip_reg,
+	.hw_line = uvf_hw_line,
 #if CONFIG_DIAG
 	.diag_line = uvf_diag_line,
 	.diag_reset = uvf_diag_reset,
 #endif
 #if CONFIG_DMR
-	.dmr = &stm32_hrc_dmr,
+	.dmr = &hrc_glue_dmr,
+#if CONFIG_AIR
+	.air = &hrc_glue_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
+	.baseband = &uvf_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
+#endif
 	.audio = &uvf_audio,
 	.vocoder = &stm32_vocoder,
 #if CONFIG_AUDIO_PROBE || CONFIG_NET_USRP || CONFIG_APRS_RX
@@ -159,7 +185,7 @@ const board_t board = {
 #endif
 	.system = &stm32_system,
 #if CONFIG_GPS
-	.gps_present = stm32_gps_present,
+	.gps = &stm32_gps,
 #endif
 	// The family's thresholds (hardware-dm1701.md 11.1): low battery 6.2 V, critical 6.0 V
 	.battery_low_mv = 6200,
@@ -167,7 +193,7 @@ const board_t board = {
 #if CONFIG_CPS_OPENFW
 	.cps = &cps,
 #endif
-#if CONFIG_APRS
+#if CONFIG_APRS_AFSK
 	.afsk = &uvf_afsk,
 #endif
 };

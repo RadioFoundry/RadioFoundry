@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The hardware watchdog on the debug link (CONFIG_WATCHDOG, docs/spec/debuglink.md 3.21, docs/spec/watchdog.md): the
+// The hardware watchdog on the debug link (docs/spec/debuglink.md 3.21, docs/spec/watchdog.md): the
 // watchdog view section, and DL_CMD_WATCHDOG's bench tests, which stop the feeds in one of three ways (or re-arm with
 // a raw load first, to measure an undocumented counter clock) so the reset can be seen and timed. A test starts after
 // the reply has gone out, as the crash test does, and never while the radio transmits.
@@ -8,7 +8,6 @@
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 
-#if CONFIG_WATCHDOG
 #include "hal_time.h"
 #include "hal_watchdog.h"
 #include "app/watchdog.h"
@@ -45,9 +44,7 @@ void debuglink_view_watchdog(dl_text_t *t)
 
 static bool on_air(void)
 {
-	radio_view_t v;
-	radio_get_view(&v);
-	return v.state == RS_TX;
+	return radio_get_state() == RS_TX;	// the state alone: a view copy is ~800 B of the host task's stack
 }
 
 static uint32_t get32(const uint8_t *p)
@@ -135,24 +132,3 @@ void debuglink_watchdog_service(void)
 	}
 }
 
-#else
-
-void debuglink_view_watchdog(dl_text_t *t)
-{
-	dl_text(t, "watchdog.built=0\n");
-}
-
-size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
-{
-	(void)req;
-	(void)len;
-	(void)cap;
-	out[0] = DL_ST_UNAVAILABLE;
-	return 1;
-}
-
-void debuglink_watchdog_service(void)
-{
-}
-
-#endif

@@ -55,23 +55,27 @@ edit them into a short list of what changed for users.
    supported radios in the [Introduction](../user/01-introduction.md), the screenshots (`make -C tests/host ui-gallery`).
 7. The README's radio status table is current.
 8. Build the manual locally and read it through ([manual-pdf.md](manual-pdf.md)).
-9. Tag and push the tag:
+9. Update the contributors list and commit it if it changed: `python3 tools/gen_contributors.py` writes
+   `CONTRIBUTORS` from the git history. CI never checks that the file is current, so a new contributor's pull
+   request can't fail over it.
+10. Tag and push the tag:
 
    ```
    git tag -a v26.11 -m "RadioFoundry 26.11"
    git push origin v26.11
    ```
 
-10. The release workflow builds the firmware and rfoundry and attaches them; the manual workflow attaches the PDF
+11. The release workflow builds the firmware and rfoundry and attaches them; the manual workflow attaches the PDF
     ([manual-pdf.md](manual-pdf.md)). Edit the release notes on GitHub (they are the changelog the site links).
-11. The next push to main redeploys the site, which then installs the new release (or offers the new beta).
+12. The next push to main redeploys the site, which then installs the new release (or offers the new beta).
 
 ## Release artifacts
 
 | File | What |
 |---|---|
-| `rfoundry-<board>-<version>.bin` | The raw image `make BOARD=<board>` built, linked for the board's application base. No codec. A board with a first stage releases `rfoundry_<board>_install.bin`, the first stage then the application; `tools/release.py` refuses the application alone |
+| `rfoundry-<board>-<version>.bin` | The raw image `make BOARD=<board>` built, linked for the board's application base. No codec. A board with a BL2 releases `rfoundry_<board>_install.bin`, the BL2 then the application; `tools/release.py` refuses the application alone |
 | `rfoundry-<board>-<version>.json` | Its manifest (below) |
+| `rfoundry-<board>-<version>.bin.rfsig` | With `--sign-key`: the FOTA signature of its application ([fota.md](../spec/fota.md) section 8), made on a maintainer's machine, never in CI |
 | `rfoundry-<version>-<os>-<arch>[.exe]` | rfoundry, one file per system: `linux-x86_64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64` |
 | `SHA256SUMS` | SHA-256 of every file above |
 | `RadioFoundry-manual-<version>.pdf` | The user manual (the manual workflow) |
@@ -80,6 +84,11 @@ edit them into a short list of what changed for users.
 VARIANT=amateur` as `rfoundry-<board>-amateur-<version>.bin`, its manifest naming the variant: [build-config.md](../build-config.md#variants)) and the sums for a built image into `dist/`
 (or `--out DIR`). It refuses an image that reaches into a codec sector or carries the codec's signature word, so a
 release can never contain the codec, even by accident.
+
+`--sign-key KEY.pem` (with `--sign-slot N`, 0 the release key, 1 the spare, and `--sign-downgrade` for a rollback
+release) also writes the image's `.rfsig`, adds the file to `SHA256SUMS` and names it in the manifest (`fota_sig`:
+file and slot). Only an image built with `CONFIG_FOTA` has the app header a signature names; any other is refused.
+With a BL2, the signature covers the application past it, the image a FOTA push sends.
 
 The manifest (`format` `rfoundry-release/1`, written and checked by `tools/rfoundry/rfoundry/manifest.py`):
 
@@ -96,7 +105,7 @@ The manifest (`format` `rfoundry-release/1`, written and checked by `tools/rfoun
                         {"addr": "0x080FFF80", "size": 128}],
             "keep_supported": true},
   "features": "FM,SUBTONE,DMR,...",
-  "toolchain": "arm-none-eabi-gcc (Arm GNU Toolchain 13.3.Rel1 (Build arm-13.24)) 13.3.1 20240614",
+  "toolchain": "arm-none-eabi-gcc (Arm GNU Toolchain 15.2.Rel1 (Build arm-15.86)) 15.2.1 20251203",
   "variant": "full", "git_time": 1761840000
 }
 ```
@@ -128,10 +137,15 @@ hold the codec. Whether an update can leave the codec alone (keep) depends on th
 
 The exact map of a radio is in its hardware spec (`hardware-<id>.md`) and in `tools/rfoundry/rfoundry/registry.json`.
 
-**What an interrupted update leaves.** All erases come first, then the writes in address order, so sector 3 (the vector
-table) is the first one written back: an update cut off before that leaves the bootloader in DFU. Cut off later, the
-radio may boot half an application: a crash, never a brick. Enter the bootloader by hand (PTT and SK1 at power on)
-and flash again.
+**What an interrupted update leaves.** All erases come first, then the writes, both in the board's sector order, so
+sector 3 (the vector table) is the first one written back: an update cut off before that leaves the bootloader in DFU.
+Cut off later, the radio may boot half an application: a crash, never a brick. Enter the bootloader by hand (the
+board's key combination at power on) and flash again.
+
+An install that moves the codec out of a former layout ([codec-placement.md](../spec/codec-placement.md), "Moving to a
+new layout") erases sector 3 first and writes it last instead (`vector_last` in rfoundry's `plan.py`, `vectorLast` in
+the web flasher's `plan.js`). Cut off anywhere before that last sector, sector 3 is blank, the bootloader stays in DFU
+and the same install, run again, finishes the move from the saved copy; no half application runs in between.
 
 ## Releases from before the codec moved
 
@@ -149,7 +163,10 @@ over the bootloader (the radio is at RDP level 1), so rfoundry needs another way
 1. **RadioFoundry is running.** Before the user switches the radio into its bootloader, rfoundry asks over the debug link
    (`rfoundry probe`, or automatically at the start of `rfoundry flash`). VERSION's `codec=` is the firmware's own check,
    the same one that gates DMR voice (on an STM32F4 radio: the descriptor, the signature word and the CRC-32 of both
-   windows at their placed addresses). If it reports the board's codec profile (ending in `-s11`), keep is safe.
+   windows at their placed addresses). If it reports the board's codec profile (`codec.id` in the registry), keep is safe. If it reports
+   the id of an earlier layout (the profiles' `former` entries, the registry's `codec_former`), the codec sits where this
+   release's image goes: rfoundry reads it back over the debug link, checks it and merges it in the new layout
+   ([codec-placement.md](../spec/codec-placement.md), "Moving to a new layout").
    The answer is remembered for 30 minutes (rfoundry's settings directory), because the debug link is gone once the
    radio is in its bootloader. A build from before the codec moved reports the profile without `-s11`: its codec code is in
    sectors the update overwrites, so keep is not safe.
@@ -162,7 +179,7 @@ over the bootloader (the radio is at RDP level 1), so rfoundry needs another way
    rfoundry and the web flasher (`site/static/js/flasher/decide.js`) apply the same rules.
 
 **The saved copy.** Whenever rfoundry or the web flasher sees a radio running RadioFoundry, it reads the codec over the debug
-link (READ_MEM, in the stock or the placed layout), checks it against the profile's hashes and saves it (rfoundry's
+link (READ_MEM, in the stock, the placed or an earlier placed layout), checks it against the profile's hashes and saves it (rfoundry's
 config directory, or the browser). It uses that copy instead of the stock file whenever the radio's codec can't be
 kept or checked: no answer over the debug link, the radio back on stock firmware, or no codec reported
 (`rfoundry/codecsave.py`, `site/static/js/flasher/codecsave.js`). There is no read-back during the update itself, so
@@ -200,7 +217,7 @@ never handles the key. Updates of a radio that runs RadioFoundry need no stock f
 
 | Job | Does |
 |---|---|
-| `firmware (<toolchain>)` | One job per toolchain: `firmware (Arm)` and `firmware (C-SKY)`. Sets up the pinned compiler with `.github/actions/toolchain` ([ci.md](ci.md#toolchains)): the self-hosted image's, the Arm GNU Toolchain checked by SHA-256, or the csky-elf image, never a source build. Without csky-elf GCC on the runner and without the image, the C-SKY job fails. On a tag runs the gate: `tools/ci.sh --quick --steps registry,host,python,licenses` on the runner, then `tools/ci.sh --quick --steps firmware --toolchain <id>` with the toolchain's compiler (through `tools/docker/csky-toolchain/run.sh` for the image). Then `tools/release_build.sh --toolchain <id>`, the same way: for every board on the toolchain with `[status] release = "stable"` (`tools/boards.py list --toolchain <id> --release stable`), it builds the default image and each build option value's image (`tools/boards.py builds`) and runs `tools/release.py` on each. Uploads them as `firmware-arm` or `firmware-csky` |
+| `firmware (<toolchain>)` | One job per toolchain: `firmware (Arm)` and `firmware (C-SKY)`. Sets up the pinned compiler with `.github/actions/toolchain` ([ci.md](ci.md#toolchains)): the self-hosted image's, the Arm GNU Toolchain checked by SHA-256, or the csky-elf image, never a source build. Without csky-elf GCC on the runner and without the image, the C-SKY job fails. On a tag runs the gate: `tools/ci.sh --quick --steps registry,host,bench,python,licenses` on the runner, then `tools/ci.sh --quick --steps firmware --toolchain <id>` with the toolchain's compiler (through `tools/docker/csky-toolchain/run.sh` for the image). Then `tools/release_build.sh --toolchain <id>`, the same way: for every board on the toolchain with `[status] release = "stable"` (`tools/boards.py list --toolchain <id> --release stable`), it builds the default image and each build option value's image (`tools/boards.py builds`) and runs `tools/release.py` on each. Uploads them as `firmware-arm` or `firmware-csky` |
 | `rfoundry` | On Ubuntu 22.04, macOS 14 (arm64), macOS 13 (x86_64) and Windows 2022: installs the package, runs its tests, builds a single-file executable with PyInstaller 6.11.1 (libusb from the `libusb-package` wheel, the `certifi` CA bundle, and `serial_loader`, `hrc7000_codec` and `stubtool` for the serial route inside) and runs `--version` on it |
 | `publish` | On a `v*` tag only, after every toolchain's job and every rfoundry build passed: one `SHA256SUMS` over everything, checks every manifest against its image and that none includes the codec, creates the release if the manual workflow hasn't, uploads with `--clobber` |
 

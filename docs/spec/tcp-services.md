@@ -3,7 +3,7 @@
 # TCP services on the USB network link
 
 In the USB network personality ([usb-network.md](usb-network.md)) the radio has an address of its own on the link
-(the host's address xor 1, e.g. 12.0.39.20 for DMR ID 10005). With `CONFIG_NET_TCP` it runs a small TCP there and a
+(12.<DMR ID>, e.g. 12.0.39.21 for DMR ID 10005; the host is 13.0.39.21). With `CONFIG_NET_TCP` it runs a small TCP there and a
 few services on it. TCP never goes over the air: the IP gateway hands the TCP only segments addressed to the radio
 itself, and TCP to other radios' addresses is dropped as before.
 
@@ -52,18 +52,19 @@ address, the host being the only neighbor and the router.
 Segments to the radio's address are taken from any source, not only the host: replies to the radio's own client
 connections come back through the host when it routes. The checksum is checked; bad segments are counted and dropped.
 
-Debug link view, section `net`: `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum
-tcp.accepted tcp.refused tcp.no_slot tcp.timeouts net.link_up`, and the services' keys below.
+Debug link view, section `net_tcp`: `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum
+tcp.accepted tcp.refused tcp.no_slot tcp.timeouts`; section `net`: `net.link_up` and the services' keys below.
 
 ## 3. The TNC pump
 
-The APRS engine has one output for the host: KISS frames in a ring (`aprs_host_output`: received packets on RX
-builds, SetHardware 'G' lines for APRS-IS), which the host link sends to the serial or UDP port. While a TCP service
-takes it (`net_tnc_taken`: a KISS client is connected and the APRS KISS setting is on, or the APRS-IS client is
-logged in), `core/net/net.c` drains the ring instead, decodes it frame by frame and routes each frame: 'G' lines to
-APRS-IS when it is logged in, everything else to the KISS client. It pulls only while the receivers have room for a
-whole frame (every byte escaped), so nothing is dropped for want of TCP buffer; the ring holds the rest. The host link
-leaves the output alone meanwhile (`hostlink.c`).
+The APRS engine has one output for the host: frames in a ring (received packets on RX builds, SetHardware 'G' lines
+for APRS-IS). The host link sends them KISS encoded to the serial or UDP port (`aprs_host_output`). While a TCP
+service takes the output (`net_tnc_taken`: a KISS client is connected and the APRS KISS setting is on, or the
+APRS-IS client is logged in), `core/net/net.c` takes the frames instead, one whole frame at a time
+(`aprs_host_frame_take`), and routes each: 'G' lines to APRS-IS while the APRS-IS client is logged in, everything
+else to the KISS client. `net.c` takes a frame only while the receivers have room for the longest one (every byte
+escaped), so nothing is dropped for want of TCP buffer; the ring holds the rest. The host link leaves the output
+alone meanwhile (`hostlink.c`), and a frame the host link has begun is finished on the serial port first.
 
 ## 4. KISS over TCP (port 8001)
 
@@ -76,27 +77,56 @@ The client receives the engine's output (section 3) exactly as the serial port w
 
 - One client at a time: a new connection replaces the old one (reset), so a client that vanished without closing
   doesn't hold the port.
+- From the host only, as rigctld's PTT: a connection from beyond the host is reset at once and the client keeps the
+  port. A connection whose first bytes start an HTTP request (a web page posting to this port) is reset before any of
+  it is decoded.
 - Needs the APRS KISS setting (Tools > APRS > KISS on USB), as on the serial port: without it the engine neither
   takes frames nor produces output.
 - On a radio without an APRS receive path (`aprs.md` 1) only transmit works; a client sees no received packets.
-- View keys (`net` section): `kiss.client kiss.conns kiss.frames_in kiss.frames_out kiss.dropped`.
+- The serial port's KISS TNC and this port share one KISS decoder: while one is in the middle of a frame, the
+  other's bytes are dropped and its frame is lost. An input silent for 1 s gives up the decoder.
+- View keys (`net` section): `kiss.client kiss.conns kiss.frames_in kiss.frames_out kiss.dropped kiss.refused` (the
+  connections reset as above) `kiss.contended` (bytes dropped while the other input held the decoder).
 
 ## 5. HTTP status server (port 80)
 
-HTTP/1.0 (RFC 1945): GET and HEAD, one request per connection, `Connection: close`, `Content-Length` always, no
+HTTP/1.0 (RFC 1945): GET and HEAD (and OPTIONS from an allowed page, below), one request per connection, `Connection: close`, `Content-Length` always, no
 keep-alive or chunking (HTTP/1.1 clients accept a 1.0 answer). The request line may be 95 bytes long (else 414);
-header lines are skipped, except `Sec-WebSocket-Key` (any case) for `/ws`; a request not complete within 10 s is reset. Responses carry `Cache-Control: no-store` and
-`Access-Control-Allow-Origin: *` (a web page on the host may poll the radio).
+the header lines read (field names in any case) are `Host`, `Origin`, `Sec-Fetch-Site` and `Sec-WebSocket-Key` for
+`/ws`, the rest are skipped (a header line is cut at 167 bytes); a request not complete within 10 s is reset. Responses
+carry `Cache-Control: no-store`.
+
+Allowed pages may use the radio from a browser: the project's site (`radiofoundry.org` or a name under it) and pages
+served on the host itself (`localhost`, `127.0.0.1`), over `http://` or `https://`, any port. The `Origin` is matched
+whole (`radiofoundry.org.example.com` is not one) and may be 39 bytes long. Who may read an answer:
+
+| Answer | Read by |
+|---|---|
+| The static files | the radio's own page (no `Access-Control-Allow-Origin`) |
+| `/status` | any page: `Access-Control-Allow-Origin` is an allowed page's `Origin`, else `*` (no position in it) |
+| The other paths | the radio's own page and allowed pages: an allowed page's `Origin` is sent back in `Access-Control-Allow-Origin` |
+| `OPTIONS` from an allowed page | 204 with its `Origin` and `Access-Control-Allow-Private-Network: true` (a browser asks first when a public page reaches a private address); `OPTIONS` from anyone else is 405 |
+
+Where a request comes from (a browser says so in its headers; tools that send none are taken as they come):
+
+| Header | Taken | Else |
+|---|---|---|
+| `Host` | absent, an IPv4 address (with or without a port), or the radio's mDNS name with `.local` | 403 for everything but the static files. Open the page at the radio's address or its `.local` name |
+| `Origin` | absent, `http://` and one of the radio's addresses (its own, 12.255.255.254) or its `.local` name, or an allowed page | 403 for `/ws` and `/api/aprsis`: another page in a browser on the host |
+| `Sec-Fetch-Site` | absent, `same-origin` or `none` (typed or bookmarked), or any value with an allowed page's `Origin` | 403 for `/api/aprsis` (an image or link on another site sends no `Origin` on a GET) |
+
+`/api/usb?mode=serial` takes requests from other sites on purpose (the site's flasher opens it in a tab).
 
 | Path | Response |
 |---|---|
 | `/` and `/<file>` | the static files (below); `/` is `index.html`, the status as a table and the screen, refreshed every 3 s; with `CONFIG_NET_WEBCTL` the front panel page (5.1) |
-| `/ws` | with `CONFIG_NET_WEBCTL`: the WebSocket upgrade (5.1); 400 without a valid key or for HEAD, 503 while another client has it |
-| `/status` | JSON: `radio version uptime_s state` (idle / rx / tx / tx_denied) `vfo zone channel_number channel rx_hz tx_hz mode` (fm / dmr) `bw` ("12.5" / "25") `power rssi_dbm squelch battery_pct battery_mv` (both left out on a radio without a battery) `hotspot`, on a DMR channel `dmr: {own_id cc ts target private heard}`, `tcp_open`, `led_green led_red` (the radio's LEDs), `backlight` (percent), `draws` (counts screen redraws: fetch the screen when it changes) |
+| `/ws` | with `CONFIG_NET_WEBCTL`: the WebSocket upgrade (5.1); 400 without a valid key or for HEAD, 403 from another page (`Origin`), 503 while another client has it |
+| `/status` | JSON: `radio version uptime_s state` (idle / rx / tx / tx_denied) `vfo codeplug` (the codeplug's edit count: a change means read the lists again) `zone pos` (the zone's index and the position in it, 0-based) `zone_name channel_number channel rx_hz tx_hz mode` (fm / dmr) `bw` ("12.5" / "25") `power` `rx_tone tx_tone` (the channel's tones as the tone picker writes them: "none", CTCSS "100.0", DCS "D023N" / "D023I"; normally "none" on a digital channel) `rssi_dbm squelch battery_pct battery_mv` (both left out on a radio without a battery) `hotspot`, on a DMR channel `dmr: {own_id cc ts target private heard}`, `tcp_open`, `led_green led_red led_blue` (the radio's LEDs), `backlight` (percent), `draws` (counts screen redraws: fetch the screen when it changes) |
 | `/api/view` | JSON `{"sections": [...]}`: the debug link's view section names (needs `CONFIG_DEBUGLINK`) |
 | `/api/view?section=<name or number>` | the section's key=value lines as one flat JSON object; values that are decimal integers are numbers, the rest strings (hex values such as `net.host_ip` stay strings) |
 | `/api/screen.bmp` | the frame buffer as a BMP, top-down (negative height), at the panel's depth: 1 bpp with two palette entries (the paper and ink of the UI gallery), 4 bpp with the 16-entry palette (`gfx_palette`), both the frame buffer's rows as they are; 16 bpp as BI_BITFIELDS (RGB565 masks). About 10 KB on a 160 x 128 4 bpp screen, 38 KB on 240 x 320, 1 KB on 128 x 64 1 bpp; UI redraws are held while it goes out (as the debug link's screenshot does), so it is one frame; the hold ends with the last byte, so a page that polls it does not slow the UI |
-| `/api/aprsis` | the APRS-IS client's settings and state (section 7) |
+| `/api/aprsis` | the APRS-IS client's settings and state (section 7); 403 from another page (`Origin`, `Sec-Fetch-Site`) |
+| `/api/usb?mode=serial` | from the host only (else 403), over the USB network link only (else 400, as for any other query): a short HTML page that closes its tab, and 500 ms later the USB personality switches to serial (`hostlink_request_usb_network`, `usb-network.md` 1). For a web page that needs the serial port: it opens this in a tab, at 12.255.255.254 (the radio on this link, `usb-network.md` 1; every TCP service answers there too). HEAD answers and does not switch. A GET that changes state, because a page can only navigate to it: any page open in a browser on the host can send it too (an image, a no-cors fetch) and take the radio out of network mode until it restarts. Nothing else follows from it |
 | anything else | 404; another method 405; a malformed request line 400 (errors have an empty body) |
 
 Static files: every file in `core/net/http_assets/` (html, css, js, svg, ...: add one there and it is served at
@@ -104,13 +134,12 @@ Static files: every file in `core/net/http_assets/` (html, css, js, svg, ...: ad
 into the build's `gen/http_assets_gen.h`: path, Content-Type, bytes, length, gzip flag). The script minifies each file
 first: comments and the whitespace between tags go, and so does the whitespace in CSS and scripts that the syntax
 doesn't need. Strings, templates and regular expressions are kept as they are, and names are not shortened (that
-would save about 9% of the page's script, at the cost of a node toolchain in the build). With `CONFIG_NET_HTTP_GZIP`
-(the default with `CONFIG_NET_HTTP`) the files are stored gzip compressed (level 9, mtime 0: the same bytes on every
-build machine) and served with `Content-Encoding: gzip`; off, stored and served as they are. A gzip response goes
-whatever the request's `Accept-Encoding` says: a request without the header accepts any coding (RFC 9110 12.5.3),
-every browser takes gzip, and keeping a plain copy too would cost the flash the compression saves; `curl` needs
-`--compressed`. `index.html` today: 498 bytes, 360 gzip compressed; the web control page (5.1) 19.7 KB, 6.9 KB
-minified and compressed. Host test: `httpAssetsTest` (the table, gzip and plain, and the web control set decompress to
+would save about 9% of the page's script, at the cost of a node toolchain in the build). The files are then stored gzip
+compressed (level 9, mtime 0: the same bytes on every build machine) and served with `Content-Encoding: gzip`. A gzip
+response goes whatever the request's `Accept-Encoding` says: a request without the header accepts any coding (RFC 9110
+12.5.3), every browser takes gzip, and keeping a plain copy too would cost the flash the compression saves; `curl`
+needs `--compressed`. `index.html` today: 498 bytes, 360 gzip compressed; the web control page (5.1) 19.7 KB, 6.9 KB
+minified and compressed. Host test: `httpAssetsTest` (the table and the web control set decompress to
 the minified sources; with node on the PATH, every minified script still parses), `netSvcTest` (the bytes and headers
 served).
 
@@ -136,6 +165,10 @@ name and bit, from the board's `KEY_*` enum), `/radio.svg` and `/mic.svg`. A rad
 buttons and the screen as an image. The screen comes over `/ws` as the rows that changed (below); a page that has
 only the status (another client holds `/ws`) fetches `/api/screen.bmp` when `draws` changes.
 
+`tools/ws_rig_control.html`, the standalone demo page, carries a copy of this page's screen and audio decoders (`rgb`,
+`frame`, `play`). After changing them, run `make ws-demo` to update the copy; `site/tests/wsdemo.test.mjs` fails
+until it matches.
+
 The keyboard presses the same keys (the first of a row's names the radio has; a key held is held on the radio):
 
 | Keyboard | Radio key |
@@ -157,19 +190,24 @@ until it goes. The radio's rules:
 
 | Rule | Value |
 |---|---|
-| Client frames | masked, unfragmented, payload up to 125 bytes; else close 1002 (protocol) or 1009 (too big) |
-| Binary from the client | close 1003 (nothing takes it yet) |
+| Client frames | masked, unfragmented, payload up to 125 bytes (with `CONFIG_FOTA`, binary frames up to 266); else close 1002 (protocol) or 1009 (too big) |
+| Binary from the client | `'O'` and a FOTA request, with `CONFIG_FOTA` (below); any other close 1003 |
 | Close | the client's close code is sent back, then the connection closes |
 | Ping | one every 5 s; nothing from the client for 15 s and it is dropped |
-| Status | `/status`'s JSON as a text frame, rendered every 250 ms and sent when it changed |
+| Status | `/status`'s JSON as a text frame, rendered every 250 ms and sent when it changed; after `status?changes` only when the zone or channel changed (below) |
+| GPS | after `gps`: the board GPS's fix, one text frame per GPS second (below) |
 | Screen | after `s1`: binary frames of the rows that changed, the first time every row (below). A row goes out when a redraw changed it and only between UI frames, so the copy is never half drawn; rows that don't fit TCP's buffer wait for the next poll |
 | Audio | 20 ms binary frames (`'A'`, a reserved 0, then 160 samples of 8 kHz PCM16 little-endian), while the client asked and the squelch is open; needs `CONFIG_NET_USRP` (the frames USRP reads, `usb-audio.md`); a frame that doesn't fit in TCP's buffer is dropped. Not while PPP carries the link: its 128 kbit/s doesn't fit a 115200 baud UART ([ppp.md](ppp.md) 6), so the hello says `audio:false` and `a1` is refused; keys, status and the screen work as on USB |
 
 The first frame is the hello:
-`{"hello":1,"control":true,"audio":true,"keys":[0,1,...],"ptt":21,"encoder":true,"screen":[160,128,4,0,0,160,128]}`
-(the keymap's bits, the PTT key's bit or -1, whether the radio has an encoder). `screen` is the panel's width, height
+`{"hello":1,"proto":1,"caps":["select","step","status","gps"],"control":true,"audio":true,"keys":[0,1,...],"ptt":21,"encoder":true,"screen":[160,128,4,0,0,160,128]}`
+(`proto` the protocol's version, `caps` the requests in words this radio takes, `gps` only on a radio with a GPS: a
+client checks these instead of guessing from the firmware version; then the keymap's bits, the PTT key's bit or -1,
+whether the radio has an encoder). `screen` is the panel's width, height
 and bpp, then the visible part inside the insets: left, top, width, height. It is left out when the frame buffer
-can't be sent (as `/api/screen.bmp`'s 404) or a raw row doesn't fit a frame. Commands are text frames:
+can't be sent (as `/api/screen.bmp`'s 404) or a raw row doesn't fit a frame. With `CONFIG_FOTA`: `fota` in `caps` when
+the board has a staging area, `model` the stamped model when there is one ([image-stamp.md](image-stamp.md)), and
+`fota_token` (INSTALL's restart token, the chip UID's low word) to the host only. Commands are text frames:
 
 | Command | Effect |
 |---|---|
@@ -178,6 +216,50 @@ can't be sent (as `/api/screen.bmp`'s 404) or a raw row doesn't fit a frame. Com
 | `e<n>` | n encoder detents, -127..127 (forward is positive) |
 | `a1` / `a0` | receive audio on / off |
 | `s1` / `s0` | the screen on / off; `s1` sends every row again |
+| `select?zone=Z[&pos=P]` | to zone Z, its first channel or position P, leaving the VFO (8) |
+| `step?channel=N` / `step?zone=N` | N channels or zones on, negative back, as 8 |
+| `gps` / `gps?off` | the board GPS's fixes on / off |
+| `status?changes` / `status` | the status only when the zone or channel changes / whenever it changes (the default) |
+
+A text frame whose second byte is a letter is a request in words; `select` and `step` are in 8. Only an error is answered, `{"err":N}`: 400 malformed,
+403 from beyond the host, 409 refused now (transmitting, a hotspot; `gps` on a radio without one). Otherwise the
+status that follows shows the result: it has `zone pos zone_name channel_number codeplug`, so it doubles as the
+change notice.
+
+`status?changes` is for a control app, takRF for one: the status the front panel page wants changes with the clock
+and the signal, at least once a second. With it, the status goes only when the zone, position, channel number, VFO,
+codeplug, frequency, mode, timeslot or talk target changes (frequency and mode for the VFO, which no index shows), and
+the radio renders it only then. A fast knob turn sends where it came to rest: the check runs every 250 ms.
+
+A fix, after `gps`:
+
+```
+{"gps":1,"lat":33.7490000,"lon":-84.3880000,"alt_m":320,"kmh":4,"course":271,"hdop":0.9,"sats":9,"utc":123519}
+```
+
+| Field | |
+|---|---|
+| `gps` | always 1: a client tells a fix from the status by it (or by `lat`) |
+| `lat lon` | degrees, 7 decimals, south and west negative |
+| `alt_m` | meters above mean sea level (GGA) |
+| `kmh course` | speed over ground, km/h, and course, degrees true (RMC) |
+| `sats` | satellites used |
+| `hdop` | horizontal dilution of precision |
+| `utc` | the fix's UTC time, hhmmss as a number (`5` is 00:00:05). The date isn't sent |
+
+- A field the module didn't send is left out (`alt_m kmh course hdop`). The keys' order isn't fixed: read it as JSON.
+- Sent once per GPS second while the board GPS has a fix under a minute old (`position_gps`). On a radio without USB
+  networking, every third GPS second while the radio sends USRP voice on the UART link (`usrp_net_voice`: ADPCM takes
+  about two thirds of that direction; a peer keying the radio uses the other, [usrp-adpcm.md](usrp-adpcm.md) 5), once a
+  second again when it stops; a frame that doesn't fit TCP's buffer is tried again at the next poll while that second
+  lasts.
+- **Host only.** As keys and PTT: `gps` from beyond the host is 403. `/status` never has a position.
+- **Board GPS only.** Never a position the host fed the radio (`POSITION_SRC_HOST`) or the fixed position, so a phone
+  that feeds the radio NMEA never gets its own position back.
+- **Exact.** The ambiguity setting is for reports on the air; the link belongs to the operator.
+- The GPS keeps its own rules ([position.md](position.md)): Settings > Location > GPS off means no fix and nothing sent.
+- `tools/rfoundry_gps.py` prints the fixes, or sends them as NMEA to gpsd; `tools/rfoundry_ws.py` is a /ws client in
+  Python's standard library.
 
 A screen frame is `'S'`, the palette's size n (2 at bpp 1, 16 at bpp 4, 0 at bpp 16), n RGB565 colors (`gfx_palette`,
 little-endian), then rows. The palette comes with every frame and applies to its rows, as the panel shows them. Each
@@ -192,6 +274,11 @@ A row is sent raw when its runs would not be shorter, and always at bpp 16. The 
 one color: on the UI gallery a 240 x 320 bpp 4 screen is about 5 KB as runs against 38 KB as a BMP, 160 x 128 about
 2 KB against 10 KB. After the first frame a redraw sends only its rows (a signal bar, a clock digit).
 
+**FOTA.** A binary frame `'O'` followed by a transfer engine request (operation first, [fota.md](fota.md) 7) goes to the
+engine; the reply comes back as a binary frame, `'O'` and the engine's reply. Requests are answered in order; send
+one at a time (a reply has no sequence number). From the host only: from beyond, `{"err":403}`. After INSTALL the
+radio restarts once the reply had time to leave. `tools/fota/fota_push.py --port ws://RADIO` is the client.
+
 Keys, PTT and the encoder are taken only from the computer the radio is plugged into (`control:false` for a client
 beyond it, as rigctld's PTT); audio and status go to any client. Everything the client holds is released when it
 closes, its TCP ends, or it is dropped. Unknown commands are counted and ignored.
@@ -199,7 +286,8 @@ closes, its TCP ends, or it is dropped. Unknown commands are counted and ignored
 View keys: `webctl.client` (its TCP slot, -1 none) `webctl.control webctl.conns webctl.commands webctl.refused`
 (control from beyond the host, an unknown key) `webctl.busy` (another injected key held) `webctl.errors
 webctl.frames_out webctl.audio_out webctl.audio_dropped webctl.screen` (the client asked for it) `webctl.screen_out`
-(screen frames) `webctl.ptt webctl.ptt_downs`.
+(screen frames) `webctl.ptt webctl.ptt_downs webctl.gps` (fixes on) `webctl.changes` (`status?changes` on) `webctl.fota` (FOTA requests taken). Requests
+in words count in `webctl.commands`, refusals in `webctl.refused`.
 
 ## 6. rigctld (port 4532)
 
@@ -209,7 +297,9 @@ NET rigctl" rig). One command per line (CR ignored), the short form or the backs
 by spaces. A "get" answers its value lines; a "set" answers `RPRT 0`, an error `RPRT -<Hamlib error>` (1 invalid
 argument, 4 not implemented, 9 refused, 11 not available). A leading `+` (or `;` `|` `,`) asks for the extended answer:
 the command's long name with a colon, the values with their labels, then `RPRT`. A VFO argument right after the
-command (clients started with `--vfo`) is skipped. A line longer than 63 characters is answered -1 and not run.
+command (clients started with `--vfo`) is skipped. A line longer than 63 characters is answered -1 and not run. A
+line that starts as an HTTP request does (a method and a space: what a browser sends when a web page posts to this
+port) closes the connection unanswered, so nothing after it runs.
 
 | Command | Answer / action |
 |---|---|
@@ -230,7 +320,9 @@ command (clients started with `--vfo`) is skipped. A line longer than 63 charact
 | anything else | `RPRT -4` |
 
 `\dump_state` is written from the manual's description and the line layout clients are known to parse; the HIL test
-checks it with Hamlib's own `rigctl -m 2` where it is installed.
+checks it with Hamlib's own `rigctl -m 2` where it is installed. The answer fits in 536 bytes, half the TCP transmit
+buffer: range edges go out as whole hertz, and a range that would leave no room for the closing lines is left out,
+since a client that misses those lines fails to open the rig.
 
 View keys: `rigctl.conns rigctl.commands rigctl.errors rigctl.freq_sets rigctl.ptt rigctl.ptt_downs`.
 
@@ -250,7 +342,7 @@ the iGate rules stay in the APRS engine ([aprs.md](aprs.md) 9.1).
   from the callsign by the published 15-bit hash (`aprsis_passcode`, the same as `tools/aprs_gate.py`). Online once
   the server's `# logresp ... verified` line comes; an "unverified" answer drops the connection and waits 5 minutes.
 - Online, the TNC pump (section 3) sends it the engine's SetHardware 'G' lines with CR LF: our beacons, status and
-  messages as `CALL>APZRDF,TCPIP*:...` when the APRS settings "KISS on USB" and "to APRS-IS" (`to_is`) are on, and on
+  messages as `CALL>APRDF?,TCPIP*:...` when the APRS settings "KISS on USB" and "to APRS-IS" (`to_is`) are on, and on
   receive builds the RF packets the iGate passes. Server lines that aren't comments go to the engine
   (`aprs_host_is_line`), whose IS -> RF rules decide (iGate builds; elsewhere they are dropped).
 - Reconnects 30 s after a failure, doubling up to 5 minutes; a server silent for 2 minutes (servers comment every
@@ -260,8 +352,8 @@ the iGate rules stay in the APRS engine ([aprs.md](aprs.md) 9.1).
 
 ### 7.1 Routing through the host
 
-The radio's address (12.x.y.z, the host's xor 1) is only known to the host, which must forward and NAT it. With
-`RADIO=12.0.39.20` (the radio's address) and the host's Internet interface `en0` / `eth0`:
+The radio's address (12.<DMR ID>) is only known to the host, which must forward and NAT it. With
+`RADIO=12.0.39.21` (the radio's address) and the host's Internet interface `en0` / `eth0`:
 
 ```
 # macOS
@@ -278,15 +370,51 @@ sudo iptables -A FORWARD -i eth0 -o usb0 -m state --state RELATED,ESTABLISHED -j
 The replies come back translated to the radio's address and reach it over the host route the radio's DHCP gave
 (option 121). A server address inside 12.0.0.0/8 can't be used (the host routes that range to the radio).
 
-## 8. Changes in the IP gateway
+## 8. Zone and channel control
+
+For a program on the host or a page in its browser (takRF's radio controls, the radio's own page): select a zone and
+channel, or step them as a knob would. The requests come as `/ws` text frames (5.1); `core/net/radio_ctl.c`, built
+with `CONFIG_NET_WEBCTL`, keeps them apart from the WebSocket so another carrier is easy to add. Where the radio is
+comes in the status (`zone pos zone_name channel_number codeplug`).
+
+| Request | |
+|---|---|
+| `select?zone=Z` / `select?zone=Z&pos=P` | to zone Z, its first channel or position P, leaving the VFO |
+| `step?channel=N` | N channels on, negative back (-100 to 100, not 0), wrapping in the zone. From the VFO: back to the channel the VFO came from is the first step (VFO from position 5: +1 lands on 5, +3 on 7) |
+| `step?zone=N` | N zones on, wrapping at the ends, to the zone's first channel |
+
+- Zones and positions are 0-based indexes, the same in every request and in the status.
+- ASCII, at most 124 bytes (a `/ws` frame).
+- Refused: 400 (malformed, out of range), 403 (from beyond the host), 409 (transmitting or hotspot mode). Nothing is
+  asked of the radio then.
+- The requests are the radio core's own (`radio_req_zone`, `radio_req_zone_pos`, `radio_req_channel_step`, and
+  `radio_req_vfo` to leave the VFO), so the UI's refusals apply, at most one every 20 ms as rigctld's: steps that come
+  quicker add up into one request, and a zone step counts from the zone last asked for (for 1 s) rather than from the
+  view, which lags it. A select replaces steps not yet passed on.
+- Wrapping: a channel step wraps at the zone's ends in the radio core; a zone step wraps here, modulo the zone count
+  (from the first zone, -1 is the last).
+- A position in the current zone is checked against its size (in the view). Another zone's isn't read (no zone in
+  RAM): the radio ignores a position past its end and stays on the zone's first channel.
+- The knob: on a radio whose knob is read as steps, its next detent moves on from the host's channel. On one whose
+  knob is read as a position (`hal_input_t.position`), the host's choice stands, the zone too, until the knob is
+  turned ([ui.md](ui.md) 3).
+- Not reliable by itself: a step lost with its connection is not sent again. The status after it says where the radio
+  is.
+- Idle, it costs the radio nothing: the view is read only for a request or a step still to pass on. RAM: 24 bytes of
+  pending state.
+
+## 9. Changes in the IP gateway
 
 `core/dmr/ipGateway.{c,h}`: TCP (protocol 6) to the radio's own address goes to the function set with
 `ipGatewaySetTCP` (NULL by default: dropped, as before), from any source and before the "only what the host itself
-sends" check; any other TCP is dropped and never goes over the air. `ipGatewayLocalPayload` / `ipGatewaySendLocal`
+sends" check; any other TCP is dropped and never goes over the air. UDP from the host to the radio's own address (or
+12.255.255.254) on a port no service has bound gets an ICMP port unreachable, SCTP there an ICMP protocol unreachable
+(RFC 1122 3.2.2.1); neither is sent over the air ([usb-network.md](usb-network.md) 3).
+`ipGatewayLocalPayload` / `ipGatewaySendLocal`
 send a packet from the radio's address to any destination through the host's MAC address. The TCP's glue
 (`core/net/net.c`) waits up to 20 ms for a busy USB IN endpoint before giving a segment up to the retransmission timer.
 
-## 9. Tests
+## 10. Tests
 
 - Host: `tests/host/tcpTest.c`, the TCP against a scripted peer: handshakes both ways, data within the window and the
   MSS, retransmission with backoff, a zero window probed, in-order receive with trimming, RST for unknown ports,
@@ -311,6 +439,12 @@ send a packet from the radio's address to any destination through the host's MAC
   the host, 400 for a bad address), the login line, logresp verified / unverified and the waits, the engine's 'G'
   lines to the server and nothing else, server lines to the engine without comments, a silent server dropped and
   tried again, a callsign change, turned off. `netSvcTest.pcap` is checked by tshark.
+- Host, zone, channel and GPS over `/ws` (`netSvcCases.c`, `test_webctl_ctl`): the status's position, zone name
+  (Latin-1 as `\u00XX`) and codeplug count, selects (the VFO left, the knob held), each malformed or out of range
+  request (400), 409 while transmitting or a hotspot, steps adding up, zone steps wrapping both ways, a channel step
+  from the VFO, `status?changes` (nothing for the signal or the clock; a move, a fast knob, the talk target, the
+  codeplug count, the VFO's frequency and mode), the fixes (one per GPS second, unknown fields left out, none without
+  a fix, none after `gps?off`, 409 without a GPS), 403 from beyond the host. HIL: `tests/hil/test_webctl_ctl.py`.
 - HIL: `tests/hil/test_tcp_services.py` (opt-in, below).
 - The host OS stack is the other end in the HIL tests (curl, nc); a tap / utun test on the host would need root and
   is not done.

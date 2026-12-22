@@ -201,7 +201,7 @@ static void test_own_listener(void)
 	stub_load_init(&stub, region, sizeof(region), 0x30000u);
 	on_air = false;
 
-	// VERSION: the keys the flashing tools read (stubtool version_board, rfoundry probe, the web flasher's probe)
+	// VERSION: the keys the flashing tools read (stubtool debuglink_version, rfoundry probe, the web flasher's probe)
 	size_t n = own_request(&p, reply, DL_CMD_VERSION, NULL, 0, &pl);
 	CHECK(sent[2] == (DL_CMD_VERSION | DL_REPLY_FLAG) && sent[3] == 0x42, "VERSION reply cmd/seq");
 	CHECK(n > 1 && pl[0] == DL_ST_OK, "VERSION ok");
@@ -273,11 +273,11 @@ static void test_own_listener(void)
 
 	// VERSION with the build's keys (build_info.h): preset= and off= last, and a key that doesn't fit left out whole
 	const stub_link_t full = { .board = "X", .git = "g", .git_time = 1793318400u, .release = "v26.10", .features = "FM,DMR",
-				   .preset = "custom", .off = "APRS_IGATE,FONT_AA" };
+				   .start = "es", .preset = "custom", .off = "APRS_IGATE,FONT_AA" };
 	n = stub_link_handle(&full, DL_CMD_VERSION, NULL, 0, out, sizeof(out));
 	out[n] = '\0';
 	CHECK(strcmp((char *)out + 1, "proto=1\ngit=g\ngit_time=1793318400\nrelease=v26.10\nboard=X\nfeatures=FM,DMR\n"
-				      "codec=none\nstub=1\npreset=custom\noff=APRS_IGATE,FONT_AA\n") == 0,
+				      "codec=none\nstub=1\nstart=es\npreset=custom\noff=APRS_IGATE,FONT_AA\n") == 0,
 	      "VERSION with the build's keys: %s", (char *)out + 1);
 	size_t cut = n - strlen("off=APRS_IGATE,FONT_AA\n") + 4u;
 	CHECK(stub_link_handle(&full, DL_CMD_VERSION, NULL, 0, out, cut) == cut - 4u, "a list that doesn't fit is left out");

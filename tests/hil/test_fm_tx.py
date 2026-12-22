@@ -65,7 +65,7 @@ OVERLOAD_DBFS = -30.0   # a keyed level over this: the receive board compresses,
 @pytest.fixture
 def fm_vfo(radio, pytestconfig):
     """The radio's FM VFO on --fm-mhz, lowest power; the VFO's bandwidth and TX tone restored afterwards."""
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     if "SUBTONE" not in radio.features():
         skip("not_built", "built without CTCSS / DCS")
@@ -74,19 +74,19 @@ def fm_vfo(radio, pytestconfig):
     if radio.screen() == "hotspot":
         skip("state", "the radio is in hotspot mode")
     with radio.vfo_session():
-        L = radio.link
+        # radio.link, not a copy: a test may reopen the port (the cable out for an over) and leave the old link closed
         ch = radio.view(["channel"])
         bw0, tone0 = ch["ch.bw"], ch["ch.tx_tone"]
-        L.vfo_set(hz)
+        radio.link.vfo_set(hz)
         radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="FM VFO tuned")
         radio.lowest_power()
         try:
             yield radio
         finally:
-            L.ptt(False)
+            radio.link.ptt(False)
             kind, value = tone0.split(":")
-            L.tone(1, kind, int(value))
-            L.bandwidth(bw0 == "25k")
+            radio.link.tone(1, kind, int(value))
+            radio.link.bandwidth(bw0 == "25k")
             radio.wait_for(lambda v: v.get("ch.bw") == bw0 and v.get("ch.tx_tone") == tone0, sections=("channel",),
                            what="VFO bandwidth and TX tone restored")
 
@@ -133,6 +133,7 @@ def key_and_check(radio, sdr_bench, pytestconfig, bw_khz, ctcss=None, dcs=None, 
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_tx_ctcss(fm_vfo, sdr_bench, pytestconfig):
     set_fm(fm_vfo, False, "ctcss", 1000)
     r = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5, ctcss=100.0)
@@ -143,6 +144,7 @@ def test_fm_tx_ctcss(fm_vfo, sdr_bench, pytestconfig):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_tx_dcs(fm_vfo, sdr_bench, pytestconfig):
     set_fm(fm_vfo, False, "dcs", 0o23)
     r = key_and_check(fm_vfo, sdr_bench, pytestconfig, 12.5, dcs="023N")
@@ -157,6 +159,7 @@ def test_fm_tx_dcs(fm_vfo, sdr_bench, pytestconfig):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_tx_bandwidth(fm_vfo, sdr_bench, pytestconfig):
     devs = {}
     for wide, bw in ((False, 12.5), (True, 25.0)):
@@ -173,6 +176,7 @@ def test_fm_tx_bandwidth(fm_vfo, sdr_bench, pytestconfig):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_tx_tone_burst(fm_vfo, sdr_bench, pytestconfig):
     if "FM_TX_TONES" not in fm_vfo.features():
         skip("not_built", "built without CONFIG_FM_TX_TONES")
@@ -227,17 +231,20 @@ def burst_tone(r, want_s):
 
 
 @pytest.mark.feature("tone_burst_key")
+@pytest.mark.needs_switch("KEY_ASSIGN")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_tx_tone_burst_key(fm_vfo, sdr_bench, pytestconfig):
     radio = fm_vfo
-    for feature in ("FM_TX_TONES", "KEY_ASSIGN", "UI_SETTINGS"):
+    for feature in ("FM_TX_TONES", "UI_SETTINGS"):
         if feature not in radio.features():
             skip("not_built", f"built without CONFIG_{feature}")
     before = radio.view(["link"])
-    if "key.first.bit" not in before:
-        skip("not_built", "no key.first view (firmware older than the tone burst key, or no assignable key)")
+    if "key.first.bit" not in before:   # the version's features never list KEY_ASSIGN: this view is its sign
+        skip("not_built", "no key.first view (built without CONFIG_KEY_ASSIGN, firmware older than the tone burst "
+                          "key, or no assignable key)")
     bit, saved = int(before["key.first.bit"]), int(before["key.first.press"])
     assert 0 <= bit < 32, before
     hz = round(rig(pytestconfig, "fm-mhz") * 1e6)
@@ -285,6 +292,7 @@ def test_fm_tx_tone_burst_key(fm_vfo, sdr_bench, pytestconfig):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_tx_roger_beep(fm_vfo, sdr_bench, pytestconfig):
     if "FM_TX_TONES" not in fm_vfo.features():
         skip("not_built", "built without CONFIG_FM_TX_TONES")
@@ -505,6 +513,7 @@ def _power_levels_wattmeter(radio, pytestconfig):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_tx_power_levels(fm_vfo, sdr_bench, pytestconfig):
     set_fm(fm_vfo, False, "none", 0)
     if pytestconfig.getoption("--manual"):

@@ -18,8 +18,8 @@
 #include "aprs/afsk.h"
 #include "aprs/kiss.h"
 #include "aprs/aprs_fmt.h"
-#include "aprs/aprs_nmea.h"
-#include "aprs/nmea_sky.h"
+#include "position/nmea.h"
+#include "position/nmea_sky.h"
 #include "aprs/aprs_beacon.h"
 #include "aprs/aprs_igate.h"
 #include "fuzz.h"
@@ -90,7 +90,7 @@ static void test_addresses(void)
 	      "decode");
 
 	// TNC2 round trip with a used digipeater
-	const char *line = "Q1ABC-9>APZRDF,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-Test";
+	const char *line = "Q1ABC-9>APZTST,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-Test";
 	n = make_frame(line, buf, sizeof(buf));
 	CHECK(ax25_decode(buf, n, &f), "decode digi");
 	CHECK(f.ndigi == 2 && f.digi[0].h && !f.digi[1].h, "h bits");
@@ -189,6 +189,10 @@ static void on_frame(const uint8_t *f, size_t n, void *ctx)
 // 5.3 dB under 1200 Hz), or a pre-emphasizing transmitter heard flat (2200 Hz 5.3 dB over)
 enum { EMPH_NONE, EMPH_DE, EMPH_PRE };
 
+// Full scale square wave before the frames (afsk_run_emph): the high passed path's largest values (near twice full
+// scale) through its mixer, then the frames decode as usual
+static bool loud_lead;
+
 // Audio below the tones on the channel (afsk_run_emph): a 350 Hz tone this many dB under the AFSK tones, 0 = none.
 // A radio receiving a flat transmitter heard 320-400 Hz there 1-10 dB under the tones (BENCH)
 static float lf_db;
@@ -199,6 +203,7 @@ static int afsk_run_emph(uint32_t mod_rate, uint32_t demod_rate, float snr_db, f
 {
 	static uint8_t frame[AX25_FRAME_MAX], tones[1024];
 	static int16_t pcm[400000];
+	// The noise limits below were set with this frame's bits: change a byte and the counts move by a frame or two
 	size_t n = make_frame("Q1ABC-9>APZRDF,WIDE1-1,WIDE2-1:=4903.50N/07201.75W>RadioFoundry APRS test 0123456789",
 			      frame, sizeof(frame));
 	hdlc_enc_t e;
@@ -209,6 +214,13 @@ static int afsk_run_emph(uint32_t mod_rate, uint32_t demod_rate, float snr_db, f
 	afsk_demod_t d;
 	if (!afsk_demod_init(&d, demod_rate, on_frame, NULL)) {
 		return -1;
+	}
+	if (loud_lead) {
+		static int16_t sq[4000];
+		for (size_t i = 0; i < sizeof(sq) / sizeof(sq[0]); i++) {
+			sq[i] = (i / 4u) & 1u ? -32768 : 32767;
+		}
+		afsk_demod(&d, sq, sizeof(sq) / sizeof(sq[0]));
 	}
 	frames_found = 0;
 	want_frame = frame;
@@ -286,8 +298,13 @@ static void test_afsk(void)
 	n = afsk_run_emph(8000, 8000, 20.0f, 0.0f, EMPH_DE, 50);
 	CHECK(n >= 47, "350 Hz 3 dB under, de-emphasized: %d of 50", n);
 	lf_db = 0.0f;
+	loud_lead = true;
+	n = afsk_run(48000, 48000, 20.0f, 0.0f, 20);
+	CHECK(n >= 19, "after a full scale square wave: %d of 20", n);
+	loud_lead = false;
 	afsk_demod_t d;
 	CHECK(!afsk_demod_init(&d, 6000, NULL, NULL), "rate too low");
+	CHECK(!afsk_demod_init(&d, AFSK_RATE_MAX + AFSK_BAUD, NULL, NULL), "rate over AFSK_RATE_MAX");
 }
 
 // --- APRS formats ---
@@ -966,7 +983,7 @@ static void test_nmea_sky(void)
 	// a full table keeps what it has
 	nmea_sky_init(&k);
 	for (int m = 1; m <= 8; m++) {
-		char b[80];
+		char b[128];	// room for any int in each field: GCC 15's -Wformat-truncation can't bound m
 		snprintf(b, sizeof b, "BDGSV,8,%d,32,%02d,10,010,20,%02d,10,010,20,%02d,10,010,20,%02d,10,010,20", m,
 			 m * 4 - 3, m * 4 - 2, m * 4 - 1, m * 4);
 		sky_feed(&k, b);
@@ -1153,18 +1170,18 @@ static void test_igate(void)
 	memset(&d, 0, sizeof(d));
 	ax25_addr_t me = addr("Q0TEST-10");
 	char out[AX25_TNC2_MAX + 20];
-	ax25_frame_t f = parse_line("Q1ABC-9>APZRDF,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-Test\r");
+	ax25_frame_t f = parse_line("Q1ABC-9>APZTST,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-Test\r");
 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 1000, out, sizeof(out)) == APRS_GATE_OK, "gate");
-	CHECK(strcmp(out, "Q1ABC-9>APZRDF,Q1XYZ-1*,WIDE2-1,qAR,Q0TEST-10:!4903.50N/07201.75W-Test") == 0, "line %s", out);
+	CHECK(strcmp(out, "Q1ABC-9>APZTST,Q1XYZ-1*,WIDE2-1,qAR,Q0TEST-10:!4903.50N/07201.75W-Test") == 0, "line %s", out);
 	// the same packet over another digipeater within 30 s: once only; after 30 s again
-	f = parse_line("Q1ABC-9>APZRDF,Q1ZZZ*,WIDE2*:!4903.50N/07201.75W-Test");
+	f = parse_line("Q1ABC-9>APZTST,Q1ZZZ*,WIDE2*:!4903.50N/07201.75W-Test");
 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 5000, out, sizeof(out)) == APRS_GATE_DUP, "dup");
 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 32000, out, sizeof(out)) == APRS_GATE_OK, "after 30 s");
-	f = parse_line("Q1ABC-9>APZRDF,RFONLY:>local");
+	f = parse_line("Q1ABC-9>APZTST,RFONLY:>local");
 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 40000, out, sizeof(out)) == APRS_GATE_NO_PATH, "rfonly");
-	f = parse_line("Q1ABC-9>APZRDF,NOGATE:>local");
+	f = parse_line("Q1ABC-9>APZTST,NOGATE:>local");
 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 40000, out, sizeof(out)) == APRS_GATE_NO_PATH, "nogate");
-	f = parse_line("Q1ABC-9>APZRDF:?APRS?");
+	f = parse_line("Q1ABC-9>APZTST:?APRS?");
 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 40000, out, sizeof(out)) == APRS_GATE_QUERY, "query");
 	// third party: from the Internet (TCPIP inside) stays; from RF elsewhere is gated as the inner packet
 	f = parse_line("Q1GATE>APRS,WIDE1-1:}Q9XYZ>APRS,TCPIP,Q1GATE*::Q1ABC-9  :hi{1");
@@ -1173,9 +1190,9 @@ static void test_igate(void)
 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 40000, out, sizeof(out)) == APRS_GATE_OK &&
 	      strcmp(out, "Q9XYZ>APRS,Q9DIGI*,qAR,Q0TEST-10:>far away") == 0, "third party inner %s", out);
 	// the information field ends at a CR in the middle
-	f = parse_line("Q1ABC-9>APZRDF:>one\rtwo");
+	f = parse_line("Q1ABC-9>APZTST:>one\rtwo");
 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 41000, out, sizeof(out)) == APRS_GATE_OK &&
-	      strcmp(out, "Q1ABC-9>APZRDF,qAR,Q0TEST-10:>one") == 0, "cr %s", out);
+	      strcmp(out, "Q1ABC-9>APZTST,qAR,Q0TEST-10:>one") == 0, "cr %s", out);
 
 	// IS -> RF
 	aprs_igate_env_t env = { fake_direct, fake_rf, NULL };
@@ -1195,6 +1212,34 @@ static void test_igate(void)
 	CHECK(!aprs_igate_is_to_rf(&d, cmt, strlen(cmt), &me, &env, 53000, info, sizeof(info), &len), "comment");
 }
 
+// The dedup table across the clock's wraps (32-bit ms, 16-bit ticks of 256 ms) and at its window's edge
+static void test_dedup(void)
+{
+	static const uint32_t starts[] = { 0u, 0xFFFFF000u, 65535u * 256u - 3000u, 1000000u };
+	for (size_t k = 0; k < sizeof(starts) / sizeof(starts[0]); k++) {
+		aprs_dedup_t d;
+		memset(&d, 0, sizeof(d));
+		uint32_t t = starts[k];
+		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t, APRS_DEDUP_MS), "first %zu", k);
+		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 5000u, APRS_DEDUP_MS), "again %zu", k);
+		CHECK(!aprs_dedup_seen(&d, 0x87654321u, t + 6000u, APRS_DEDUP_MS), "another %zu", k);
+		CHECK(aprs_dedup_seen(&d, 0x12345678u, t + 27000u, APRS_DEDUP_MS), "inside the window %zu", k);
+		CHECK(!aprs_dedup_seen(&d, 0x12345678u, t + 33000u, APRS_DEDUP_MS), "after the window %zu", k);
+		// Never under 30 s, wherever the tick boundaries fall
+		for (uint32_t off = 0; off < 256u; off += 23u) {
+			memset(&d, 0, sizeof(d));
+			CHECK(!aprs_dedup_seen(&d, 0x5555AAAAu, t + off, APRS_DEDUP_MS), "first %zu/%u", k, (unsigned)off);
+			CHECK(aprs_dedup_seen(&d, 0x5555AAAAu, t + off + APRS_DEDUP_MS - 1u, APRS_DEDUP_MS), "29.999 s %zu/%u", k,
+			      (unsigned)off);
+		}
+		// 16-bit ticks wrap after 65,536 of them: expired first, an old slot doesn't read as new
+		memset(&d, 0, sizeof(d));
+		CHECK(!aprs_dedup_seen(&d, 0x0F0F0F0Fu, t, APRS_DEDUP_MS), "wrap first %zu", k);
+		aprs_dedup_expire(&d, t + 60000u, APRS_DEDUP_MS);
+		CHECK(!aprs_dedup_seen(&d, 0x0F0F0F0Fu, t + 65536u * 256u + 2000u, APRS_DEDUP_MS), "wrap %zu", k);
+	}
+}
+
 static void test_digi(void)
 {
 	aprs_dedup_t d;
@@ -1202,27 +1247,27 @@ static void test_digi(void)
 	ax25_addr_t me = addr("Q0TEST-10");
 	ax25_frame_t in, out;
 	char s[AX25_TNC2_MAX];
-	in = parse_line("Q1ABC-9>APZRDF,WIDE1-1,WIDE2-1:>hi");
+	in = parse_line("Q1ABC-9>APZTST,WIDE1-1,WIDE2-1:>hi");
 	CHECK(aprs_digi(&d, &in, &out, &me, APRS_DIGI_FILL_IN, 1000), "fill-in");
 	ax25_to_tnc2(&out, s, sizeof(s));
-	CHECK(strcmp(s, "Q1ABC-9>APZRDF,Q0TEST-10,WIDE1*,WIDE2-1:>hi") == 0, "fill-in path %s", s);
+	CHECK(strcmp(s, "Q1ABC-9>APZTST,Q0TEST-10,WIDE1*,WIDE2-1:>hi") == 0, "fill-in path %s", s);
 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_FILL_IN, 2000), "dup");
 	// WIDE2-2 after a first hop: only in WIDE mode
-	in = parse_line("Q1ABC-9>APZRDF,Q1XYZ*,WIDE2-2:>two");
+	in = parse_line("Q1ABC-9>APZTST,Q1XYZ*,WIDE2-2:>two");
 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_FILL_IN, 3000), "fill-in leaves WIDE2");
 	memset(&d, 0, sizeof(d));
 	CHECK(aprs_digi(&d, &in, &out, &me, APRS_DIGI_WIDE, 3000), "wide");
 	ax25_to_tnc2(&out, s, sizeof(s));
-	CHECK(strcmp(s, "Q1ABC-9>APZRDF,Q1XYZ,Q0TEST-10*,WIDE2-1:>two") == 0, "wide path %s", s);
+	CHECK(strcmp(s, "Q1ABC-9>APZTST,Q1XYZ,Q0TEST-10*,WIDE2-1:>two") == 0, "wide path %s", s);
 	// directed at us
-	in = parse_line("Q1ABC-9>APZRDF,Q0TEST-10:>direct");
+	in = parse_line("Q1ABC-9>APZTST,Q0TEST-10:>direct");
 	CHECK(aprs_digi(&d, &in, &out, &me, APRS_DIGI_FILL_IN, 4000) && out.digi[0].h, "direct");
 	// used up, our own, WIDE3-3
-	in = parse_line("Q1ABC-9>APZRDF,WIDE1*,WIDE2*:>done");
+	in = parse_line("Q1ABC-9>APZTST,WIDE1*,WIDE2*:>done");
 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_WIDE, 5000), "used up");
-	in = parse_line("Q0TEST-10>APZRDF,WIDE1-1:>mine");
+	in = parse_line("Q0TEST-10>APZTST,WIDE1-1:>mine");
 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_WIDE, 5000), "own");
-	in = parse_line("Q1ABC-9>APZRDF,WIDE3-3:>far");
+	in = parse_line("Q1ABC-9>APZTST,WIDE3-3:>far");
 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_WIDE, 5000), "WIDE3-3");
 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_OFF, 5000), "off");
 }
@@ -1235,9 +1280,9 @@ static void wav_u16(FILE *f, uint16_t v) { fputc(v & 255, f); fputc(v >> 8, f); 
 static int write_wav(const char *dir)
 {
 	static const char *const lines[] = {
-		"Q0TST-7>APZRDF,WIDE1-1,WIDE2-1:=4903.50N/07201.75W-RadioFoundry test 1",
-		"Q0TST-7>APZRDF,WIDE1-1:=/5L!!<*e7>7PCRadioFoundry test 2",
-		"Q0TST-7>APZRDF::Q1ABC-9  :Hello from the host test{42",
+		"Q0TST-7>APZTST,WIDE1-1,WIDE2-1:=4903.50N/07201.75W-RadioFoundry test 1",
+		"Q0TST-7>APZTST,WIDE1-1:=/5L!!<*e7>7PCRadioFoundry test 2",
+		"Q0TST-7>APZTST::Q1ABC-9  :Hello from the host test{42",
 	};
 	static int16_t pcm[100000];
 	static uint8_t frame[AX25_FRAME_MAX], tones[1024];
@@ -1397,7 +1442,7 @@ static void test_parse_edges(void)
 static void test_parse_fuzz(void)
 {
 	static const char *const lines[] = {
-		"Q1ABC-9>APZRDF,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-088/036/A=003281Test",
+		"Q1ABC-9>APZTST,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-088/036/A=003281Test",
 		"Q0TEST>APRS:=/5L!!<*e7>7P[compressed",
 		"Q0TEST>SSRUVT,WIDE1-1:`(_fn\"Oj/`\"4T}mic-e",
 		"Q0TEST>APRS::Q0TEST-7 :hello{12}AB",
@@ -1496,6 +1541,7 @@ int main(int argc, char **argv)
 	test_kiss();
 	test_beacon();
 	test_igate();
+	test_dedup();
 	test_digi();
 
 	printf("# aprsTest %s\n", failures ? "FAILED" : "PASSED");

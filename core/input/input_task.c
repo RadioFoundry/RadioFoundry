@@ -6,10 +6,12 @@
 #include <string.h>
 #include "board.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hal_time.h"
 #include "input/input.h"
 #include "input/input_engine.h"
 #include "input/input_forward.h"
+#include "input/switch_follow.h"
 #include "radio/radio.h"
 #include "debuglink/dlog.h"
 #include "FreeRTOS.h"
@@ -18,7 +20,9 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define INPUT_TASK_PRIORITY	3
-#define INPUT_TASK_STACK	256	// words
+#ifndef INPUT_TASK_STACK
+#define INPUT_TASK_STACK	256	// words; a board short of RAM sizes it to its chain (board.mk)
+#endif
 #define INPUT_QUEUE_LEN		16
 
 static input_engine_t engine;
@@ -45,6 +49,9 @@ static volatile uint16_t long_now = INPUT_LONG_MS;
 static volatile bool ptt_blocked;	// input_set_ptt_block
 static volatile uint32_t ptt_downs;	// PTT presses seen by the engine (debug link: input.ptt_downs)
 static volatile bool dtmf_blocked;	// input_set_dtmf_block
+static switch_follow_t sw_follow;	// the channel switch (hal_input_t.position), input task only
+static volatile int8_t switch_pos = -1;	// its settled position, for the debug link
+static volatile int32_t switch_hold = -1;	// input_switch_hold's zone, taken by the input task
 
 static void emit(const input_event_t *ev, void *ctx)
 {
@@ -103,6 +110,30 @@ static uint32_t take_injected(uint32_t now, int8_t *enc)
 	return m;
 }
 
+// A channel switch picks the zone position it points at (docs/spec/ui.md 3)
+static void switch_poll(uint32_t now)
+{
+	int8_t pos = board.input->position();
+	switch_pos = pos;
+	int32_t hold;
+	taskENTER_CRITICAL();
+	hold = switch_hold;
+	switch_hold = -1;
+	taskEXIT_CRITICAL();
+	if (hold >= 0) {
+		switch_follow_hold(&sw_follow, (uint16_t)hold, now);
+	}
+	switch_step_t st = switch_follow_step(&sw_follow, pos, now);
+	if (st == SWITCH_CHECK) {
+		uint16_t zone, at, size;
+		bool ready = radio_get_zone_pos(&zone, &at, &size);
+		st = switch_follow_check(&sw_follow, zone, at, size, ready) ? SWITCH_ASK : SWITCH_IDLE;
+	}
+	if (st == SWITCH_ASK) {
+		radio_req_zone_pos((uint16_t)pos);
+	}
+}
+
 static void input_task(void *arg)
 {
 	(void)arg;
@@ -111,8 +142,21 @@ static void input_task(void *arg)
 		uint32_t now = hal_millis();
 		int8_t ienc;
 		uint32_t inj_keys = take_injected(now, &ienc);
-		uint32_t keys = board.input->scan();
+		// While a host transmits (radio/host_tx.h) the keypad isn't scanned: the host keyed the radio and unkeys it, and
+		// the scan's cost goes to the codec. A key held when the host keyed is still scanned until it is released, so
+		// the hold neither releases it nor keeps it held: frozen, a local PTT kept the radio in TX after its release
+		// (the session's tx_lost never fired) and a held key repeated until the unkey. Only those keys are read, so
+		// nothing new is pressed. The knob's steps and the channel switch are dropped the whole time, the carried steps
+		// too, not saved up for the unkey
+		bool host_tx = radio_host_tx();
+		uint32_t keys = !host_tx ? board.input->scan() : raw_keys != 0 ? (board.input->scan() & raw_keys) : 0;
 		int8_t enc = board.input->encoder != NULL ? board.input->encoder() : 0;	// keypad-only radios have none
+		if (host_tx) {
+			enc = 0;
+			enc_carry = 0;
+		} else if (board.input->position != NULL) {
+			switch_poll(now);
+		}
 		raw_keys = keys;
 		enc_total += enc;
 		if ((keys != 0) || (enc != 0)) {
@@ -146,6 +190,7 @@ void input_start(void)
 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
 	memcpy(keymap_live, board.keymap, n * sizeof(keymap_live[0]));
 	input_engine_init(&engine, keymap_live, n, hal_millis());
+	switch_follow_init(&sw_follow);
 #if CONFIG_DTMF
 	input_engine_set_dtmf(&engine, dtmf_edge, NULL);
 #endif
@@ -233,6 +278,16 @@ int32_t input_encoder_total(void)
 	return enc_total;
 }
 
+void input_switch_hold(uint16_t zone)
+{
+	switch_hold = zone;
+}
+
+int8_t input_switch_pos(void)
+{
+	return switch_pos;
+}
+
 bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred)
 {
 	*deferred = enc_deferred;
@@ -240,6 +295,14 @@ bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred)
 		return false;
 	memset(st, 0, sizeof(*st));	// a board fills only the fields it has
 	board.input->encoder_stats(st);
+	return true;
+}
+
+bool input_hand_mic_stats(hal_hand_mic_stats_t *st)
+{
+	if (board.input == NULL || board.input->hand_mic_stats == NULL)
+		return false;
+	board.input->hand_mic_stats(st);
 	return true;
 }
 

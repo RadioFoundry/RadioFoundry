@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "hal_stream.h"
 
 typedef enum {
@@ -20,10 +21,25 @@ typedef enum {
 
 // Choose the personality; only before the stream's start()
 void usb_device_set_mode(usb_mode_t mode);
-// Switch now: the host sees an unplug and enumerates the other personality (task context, blocks ~100 ms). False if
-// that personality isn't built
+// Switch: the USB task takes the radio off the bus, and the host enumerates the other personality (usb_device_replug).
+// usb_device_mode() gives the old one until then. False if that personality isn't built
 bool usb_device_switch_mode(usb_mode_t mode);
 usb_mode_t usb_device_mode(void);
+// The personality a switch asked for, before the USB task made it (usb_device_mode() once it did)
+usb_mode_t usb_device_next_mode(void);
+// Off the bus and on again, from the USB task: the stack and the controller start from reset, again every few seconds
+// until a host takes the radio. Returns at once
+void usb_device_replug(void);
+// Around a call into the stack from another task: false (make no call) while the stack is down. Never nested
+bool usb_device_enter(void);
+void usb_device_leave(void);
+
+// Endpoint 0, network personality: a vendor request to the device with no data (bmRequestType 0x40) that asks for the
+// serial personality (docs/spec/usb-network.md 1). usb_device_take_serial_request: one came in since the last call
+#define USB_REQ_SERIAL_MODE	0x53
+#if CONFIG_USB_SERIAL_REQUEST
+bool usb_device_take_serial_request(void);
+#endif
 
 // Configured by the host (the reduced-power clock must not be used meanwhile, docs/spec/hardware-dm1701.md 1.3)
 bool usb_device_configured(void);

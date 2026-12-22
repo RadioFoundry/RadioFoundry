@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+"""The feature list the flasher's chooser is built from (site/rfoundrysite/repo.py): what each switch needs.
+
+    python3 site/tests/features_test.py
+"""
+import os
+import sys
+import unittest
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from rfoundrysite import repo  # noqa: E402
+from rfoundrysite.build import Site  # noqa: E402
+
+
+class Dependencies(unittest.TestCase):
+	def test_or_after_a_parenthesis_is_an_any(self):
+		# "needs CONFIG_APRS_AFSK=y (with FM) or CONFIG_DMR=y (APRS over DMR)" is one of two, not both
+		deps = repo.dependencies('$(error CONFIG_APRS=y needs CONFIG_APRS_AFSK=y (with FM) or CONFIG_DMR=y (APRS over DMR))')
+		self.assertEqual(deps["APRS"], {"all": [], "any": ["APRS_AFSK", "DMR"]})
+
+	def test_no_group_needs_itself_in_a_cycle(self):
+		# the chooser draws a feature under the one it needs; a cycle left a whole branch out of the list (#723)
+		feats = {f["name"]: f for f in repo.features()}
+		for name, f in feats.items():
+			seen, todo = set(), list(f["needs"]["all"])
+			while todo:
+				n = todo.pop()
+				if n == name:
+					self.fail("%s needs itself through %s" % (name, sorted(seen)))
+				if n not in seen and n in feats:
+					seen.add(n)
+					todo += feats[n]["needs"]["all"]
+
+
+class RadioBands(unittest.TestCase):
+	def test_receive_only_bands_omit_unwritten_features(self):
+		site = SimpleNamespace(t=lambda _lang, key: {
+			"radio.bands_am": "Air band AM",
+			"radio.bands_bcast": "Broadcast FM",
+		}[key])
+
+		self.assertEqual(
+			Site.bands(site, "en", {
+				"bands": "136-174 / 400-480 MHz",
+				"unsupported": {},
+				"not_written": {"AM_RX": "not wired yet"},
+			}),
+			"136-174 / 400-480 MHz · Broadcast FM",
+		)
+
+
+if __name__ == "__main__":
+	unittest.main()

@@ -31,13 +31,18 @@ reaches it at run time through the board descriptor, `board_t` in [hal/board.h](
 | `hal/` | Headers only: structs of function pointers and the data types between core and board |
 | `drivers/` | One chip each, no knowledge of the radio it sits in beyond what its init call is given. Also header-only helpers the boards share, such as `audio/miclevel` (the VOX level) and `power/battery` (the battery average and charge estimate) |
 | `boards/` | The only place that knows the radio. Fills in `board_t`; maps physical keys to logical actions |
-| `platform/` | The SoC, shared by every radio on it (the STM32F405 radios share `platform/stm32f4`), and in subdirectories the glue for a chip on that SoC that several radios share (`platform/stm32f4/hrc`, `gps_uart`, `spi_flash`, `fsmc_keypad`), built for the boards that list it in `BOARD_DIRS`. Also the build defaults: `platform.mk` (compiler, part defines, HAL modules), `config.mk` (feature defaults), `common.ld` (the memory layout), `FreeRTOSConfig.h`. A board's files list only how it differs |
+| `platform/` | The SoC, shared by every radio on it (the STM32F405 radios share `platform/stm32f4`), and in subdirectories the glue for a chip on that SoC that several radios share (`platform/stm32f4/hrc`, `gps_uart`, `spi_flash`, `fsmc_keypad`), built for the boards that list it in `BOARD_DIRS`. Glue that every Cortex-M platform shares is in `platform/cortexm`: the HR_C6000 / HR_C5000 host glue in `platform/cortexm/hrc`, over a port each platform gives in its own `hrc/` (`platform/cortexm/hrc/hrc_port.h`). Also the build defaults: `platform.mk` (compiler, part defines, HAL modules), `config.mk` (feature defaults), `common.ld` (the memory layout), `FreeRTOSConfig.h`. A board's files list only how it differs |
 
 Besides `board_t`, every board provides three functions (`hal/board.h`): `board_early_init` (pins and clocks before
 the RTOS), `board_init` (from the first task) and `board_rf_safe` (transmitter off with register writes only). The
 platform calls `board_rf_safe` first in `main()`, in its fault handlers and before every software reset or jump out
 of the application; the crash capture in `core/crash` calls it too. It must work with interrupts off, without the
 RTOS and before the clocks are set up ([crash-log.md](../spec/crash-log.md) 8).
+
+Start-up order in the first task: `board_init`, then the display and the boot splash, then `hal_flash_t.init` when the
+board sets `late_init` (a NAND mount reads every block of its ranges and takes seconds), then `storage_init`. A board with such a flash only sets it up in `board_init`
+(`nand_store_init` probes the chip) and does not mount there. A flash with a quick probe (SPI NOR) runs its init in
+`board_init` and leaves `late_init` off.
 
 RF chip drivers share three interfaces in `drivers/rf`:
 
@@ -78,7 +83,8 @@ state (`radio_view_t`). The UI never calls the RTOS from its behavior code, so t
 | `core/hotspot` | [mmdvm-protocol](../spec/mmdvm-protocol.md), [split-duplex](../spec/split-duplex.md) | MMDVM modem protocol, the hotspot, MMDVM SFR and the split duplex repeater |
 | `core/net` | [tcp-services](../spec/tcp-services.md), [mdns](../spec/mdns.md), [tftp](../spec/tftp.md) | The minimal TCP and the radio's services on the USB network link: KISS, HTTP, rigctld, APRS-IS, mDNS, TFTP |
 | `core/snmp` | [snmp](../spec/snmp.md) | SNMPv2c agent, the RadioFoundry MIB, notifications |
-| `core/aprs` | [aprs](../spec/aprs.md) | AX.25 / AFSK, beacons, messages, KISS TNC, iGate rules |
+| `core/aprs` | [aprs](../spec/aprs.md) | The APRS engine and its two backends: AX.25 / AFSK (beacons, messages, KISS TNC, iGate rules) and positions over DMR |
+| `core/position` | [position](../spec/position.md) | Where the radio is (board GPS, host NMEA, fixed position) for DMR GPS Info, LRRP and APRS; NMEA parsing |
 | `core/usbaudio` | [usb-audio](../spec/usb-audio.md) | USRP and the jitter buffer (host tested, not in an image yet) |
 | `core/hostlink` | [cps-protocol](../spec/cps-protocol.md) 1 | Dispatch of the host port by first byte; the USB network side |
 | `core/cps` | [cps-protocol](../spec/cps-protocol.md) | The open-firmware CPS shim |
@@ -102,5 +108,5 @@ Features that cost flash sit behind `CONFIG_` switches (`config/features.mk`, `c
 
 ## Gotchas
 
-[docs/spec/gotchas.md](../spec/gotchas.md) collects the lessons from earlier firmware work, by subsystem: modem
-timing, hotspot buffering, data retries, storage. Read the section for the subsystem you touch.
+The gotchas collect the lessons from earlier firmware work, one page per subsystem: modem timing, hotspot buffering,
+data retries, storage. Read the page for the subsystem you touch; [the index](../spec/gotchas.md) lists them.

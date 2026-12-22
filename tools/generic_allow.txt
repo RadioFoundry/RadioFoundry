@@ -12,7 +12,7 @@ docs/spec/* a radio's own pages cite the radio a fact was compared with; to link
 docs/ux/* the UX research and wireframes name the radio each screen size was drawn for
 docs/testing/* test plans and bring-up pages compare with the radio a case was first run on
 README.md the front page's text around the generated radio table names the radios
-boot/README.md the first-stage index describes the one board with a first stage (to generate from boot/<id>/)
+boot/README.md the BL2 index describes the board-specific stage (to generate from boot/<id>/)
 stub/README.md the stub guide's per-radio entry steps (to move into each radio's hardware page)
 stub/USER-GUIDE.md the stub guide's per-radio entry steps (to move into each radio's hardware page)
 tools/rfoundry/README.md the flasher guide's examples and per-radio routes
@@ -48,6 +48,7 @@ tools/rfoundry/tests/test_serialflash.py per-radio flash routes, stock formats a
 site/i18n/en.json per-radio route or stock format data
 site/i18n/es.json per-radio route or stock format data (en.json's keys, translated)
 site/i18n/it.json per-radio route or stock format data (en.json's keys, translated)
+site/i18n/zh.json per-radio route or stock format data (en.json's keys, translated)
 site/static/js/codeplug/detect.js per-radio route or stock format data
 site/static/js/codeplug/fakecps.js per-radio route or stock format data
 site/static/js/codeplug/image.js per-radio route or stock format data
@@ -60,7 +61,6 @@ site/static/js/flasher/app.js per-radio route or stock format data
 site/static/js/flasher/backup.js per-radio route or stock format data
 site/static/js/flasher/c7000.js per-radio route or stock format data
 site/static/js/flasher/c7000ui.js per-radio route or stock format data
-site/static/js/flasher/codecsave.js per-radio route or stock format data
 site/static/js/flasher/codeplug.js per-radio route or stock format data
 site/static/js/flasher/f4stub.js per-radio route or stock format data
 site/static/js/flasher/fake.js per-radio route or stock format data

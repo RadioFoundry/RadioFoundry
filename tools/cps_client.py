@@ -7,10 +7,12 @@ docs/spec/cps-protocol.md 2), the way qdmr's open-firmware UV380 driver does it.
   cps_client.py info                                 radio info (type, git, build date, flash)
   cps_client.py read image.bin [--regions all]       read into a flat image (file offset = flash address)
   cps_client.py write image.bin [--no-reboot]        write the regions back (prepare / data / commit per sector)
+                                                     (the settings area only when the file's is valid, see below)
   cps_client.py verify image.bin                     read back and compare
   cps_client.py test-channels image.bin              put an FM and a DMR test channel (and a zone) into an image
 
-Transport: the radio's USB serial port (--port, $RFOUNDRY_PORT, or the only 1FC9:0094 device), or a command speaking
+Transport: the radio's USB serial port (--port, $RFOUNDRY_PORT, or the only 1FC9:0094 device), a radio in USB network
+mode over UDP (--port udp:ADDR, or found by itself when it is the only radio), or a command speaking
 the protocol on stdin / stdout (--exec "tests/host/cpsSim --populate", for tests). The DM-32UV and the DB25-D PRO have
 no USB: give the programming cable's port with --port (for example /dev/ttyUSB1; needs pyserial). The DB25-D's image
 sits at the STM32 addresses, so it takes no --offset.
@@ -20,12 +22,15 @@ its data flash (boards/dm32/flash_dm32.c, open-firmware-cps.md 7.4) and its shim
 needs --offset 0x700000; image files keep the STM32 addresses either way.
 
 Regions (wire addresses = flash addresses on the STM32 radios):
+  radio     qdmr's regions and the codeplug settings area 0xE000-0xF000 (default): the TFTP codeplug.bin's regions
   qdmr      what qdmr transfers: EEPROM image 0x80-0x6060 and 0x7500-0xB000, custom data 0x20000-0x211A0,
-            codeplug 0x9B000-0xAEE60 (default)
+            codeplug 0x9B000-0xAEE60
   codeplug  the EEPROM image 0x0-0x10000 and the flash image's codeplug 0x9B000-0xAEE60
   all       the EEPROM image and the whole open-firmware flash image 0x20000-0x120000 (DMR ID database and voice prompts
             included; slow)
-Writes never touch bytes outside the regions; the radio refuses its own areas. Area 1 addresses on the wire are the
+Writes never touch bytes outside the regions; the radio refuses its own areas. The codeplug settings area
+(docs/spec/codeplug-settings.md) is written only when the file holds a valid one and the radio's isn't of a newer
+version, in every region set: a file from a tool that doesn't carry it (0xFF there) leaves the radio's keys. Area 1 addresses on the wire are the
 data flash's physical ones, so a write is also checked against the board's protected regions (board.toml
 [[flash.protect]], mem "data") before anything is sent: the board comes from --board, or from the radio type info
 reports.
@@ -37,6 +42,7 @@ import shlex
 import subprocess
 import sys
 import time
+import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry"))
 from rfoundry import boards as rfoundryboards  # noqa: E402
@@ -46,7 +52,10 @@ IMAGE_SIZE = 0x120000
 SECTOR = 4096
 BLOCK = 32                      # qdmr's block size for reads and writes
 
+SETTINGS_AREA = (0x0E000, 0x0F000)   # the codeplug settings area, one sector (docs/spec/codeplug-settings.md)
+
 REGIONS = {
+    "radio": [(0x00080, 0x06060), (0x07500, 0x0B000), SETTINGS_AREA, (0x20000, 0x211A0), (0x9B000, 0xAEE60)],
     "qdmr": [(0x00080, 0x06060), (0x07500, 0x0B000), (0x20000, 0x211A0), (0x9B000, 0xAEE60)],
     "codeplug": [(0x00000, 0x10000), (0x9B000, 0xAEE60)],
     "all": [(0x00000, 0x10000), (0x20000, 0x120000)],
@@ -62,10 +71,22 @@ class CpsError(Exception):
     pass
 
 
+def rfoundry_package():
+    """The rfoundry package's debug link (tools/rfoundry): the UDP transport and the network radio discovery"""
+    pkg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry")
+    if pkg not in sys.path:
+        sys.path.insert(0, pkg)
+    from rfoundry import debuglink
+    return debuglink
+
+
 class SerialTransport:
     def __init__(self, port):
-        import serial  # pyserial
-        self.s = serial.serial_for_url(port, 115200, timeout=0.05)	# a device, or a URL such as rfc2217://host:port
+        if port.startswith("udp:"):	# a radio in USB network mode: the same byte stream on UDP 3334
+            self.s = rfoundry_package().UdpSerial(port[4:])
+        else:
+            import serial  # pyserial
+            self.s = serial.serial_for_url(port, 115200, timeout=0.05)	# a device, or a URL such as rfc2217://host:port
         self.s.reset_input_buffer()
         try:    # an FTDI cable passes received bytes on after 1 ms, not 16 (Linux only)
             self.s.set_low_latency_mode(True)
@@ -275,6 +296,11 @@ class Cps:
         board's protected regions; a sector on the wire that overlaps one refuses the whole write before anything is
         sent."""
         jobs = plan_write(img, regions, base)
+        area = SETTINGS_AREA[0] // SECTOR
+        lo, hi = SETTINGS_AREA
+        if any(s == area for s, _, _ in jobs) and (
+                area_state(img[lo:hi]) != "valid" or area_kept(img[lo:hi], self.read_image([SETTINGS_AREA])[lo:hi])):
+            jobs = [j for j in jobs if j[0] != area]     # the radio keeps its settings area
         for sector, _, _ in jobs:
             wire = sector * SECTOR + self.offset
             try:
@@ -289,6 +315,25 @@ class Cps:
         self.control(5)
         if reboot:
             self.control(6, bytes([0]))
+
+
+def area_state(b):
+    """The codeplug settings area's state in a sector's bytes, as the radio reads it (codeplug-settings.md 2.3):
+    "valid", "empty" (erased), "bad" (version 0 too: never written) or "newer" (our magic, a later version)"""
+    b = bytes(b)
+    if b[:4] != b"RFKV":
+        return "empty" if b[:16] == b"\xff" * 16 else "bad"
+    if b[4] != 1:
+        return "newer" if b[4] > 1 else "bad"
+    hdr, n = b[5], int.from_bytes(b[6:8], "little")
+    if hdr < 16 or hdr + n > SECTOR or zlib.crc32(b[hdr:hdr + n]) != int.from_bytes(b[8:12], "little"):
+        return "bad"
+    at = 0
+    while at < n:
+        if n - at < 4 or int.from_bytes(b[hdr + at + 2:hdr + at + 4], "little") > n - at - 4:
+            return "bad"
+        at += 4 + int.from_bytes(b[hdr + at + 2:hdr + at + 4], "little")
+    return "valid"
 
 
 VFO_A = (0x7590, 0x7590 + 56)   # the VFO A record: a read shows the live VFO there (cps-protocol.md 2.2)
@@ -381,13 +426,29 @@ def set_channel_rx(img, number, hz):
     img[a + 0x10:a + 0x14] = _bcd_freq(hz)
 
 
+CH_MODE = 0x18                  # 0 FM, 1 DMR (open-firmware-cps.md 7.3.3)
+CH_RX_TONE = 0x20               # LE; CTCSS as BCD tenths of Hz (0x2336 = 233.6 Hz), DCS with bit 15 set
+
+
+def set_channel_fm(img, number, rx_tone=0):
+    """Make the channel an FM channel receiving with rx_tone (the 7.3.3 word, 0 = none)."""
+    _, a = channel_addr(number)
+    img[a + CH_MODE] = 0
+    img[a + CH_RX_TONE:a + CH_RX_TONE + 2] = rx_tone.to_bytes(2, "little")
+
+
 CH_POWER = 0x19                 # 0: the radio's master power, else the 10-step scale (open-firmware-cps.md 7.3.3)
+
+
+POWER_DIRECT_MIN = 7            # from this many levels one byte per level, the top at 9 (core/codeplug)
 
 
 def power_byte(level, count):
     """The power byte that reads as power level `level` on a radio with `count` levels (core/codeplug power_to_byte)"""
-    if count < 2 or count >= 9:
+    if count < 2:
         return level + 1
+    if count >= POWER_DIRECT_MIN:
+        return level + 1 + max(9 - count, 0)
     return (level * 9 + (count - 1) // 2) // (count - 1) + 1
 
 
@@ -466,13 +527,32 @@ def _channel_record(name, rx_hz, tx_hz, dmr, cc=1, ts=1, contact=0, wide=False):
     return r
 
 
-def make_test_codeplug(img, rx_mhz, tg, cc, ts=1, dmr_id=None, callsign=None):
+def make_test_codeplug(img, rx_mhz, tg, cc, ts=1, dmr_id=None, callsign=None, repeater_mhz=None, watch_mhz=None,
+                       zone2=False):
     """Edit img (a flat image, file offset = flash address) so the radio has channel 1 (FM, 12.5 kHz, simplex), channel
     2 (DMR on the same frequency, color code cc, timeslot ts, talk target group tg = contact 1) and zone 1 holding both.
-    Everything else in img stays; zone slot 0 and contact 1 are replaced. dmr_id and callsign set the radio's own."""
+    With repeater_mhz also channel 3, in the zone too: DMR as channel 2 but duplex, receiving repeater_mhz (a repeater's
+    output) and transmitting on rx_mhz; a second frequency there (a list) adds channel 5, last in the zone, the same
+    on that one (a second roaming site). With watch_mhz also channel 4, last in the zone: FM, receive only, on watch_mhz
+    (dual watch's other channel off the test frequency). With zone2 also zone 2, holding channel 1 (zone changes).
+    Everything else in img stays; zone slots 0 (and 1) and contact 1 are replaced. dmr_id and callsign set the radio's
+    own."""
     hz = round(rx_mhz * 1e6)
-    for number, rec in ((1, _channel_record(f"Test FM {rx_mhz:.4f}", hz, hz, False)),
-                        (2, _channel_record(f"Test DMR TG{tg}", hz, hz, True, cc, ts, contact=1))):
+    channels = [(1, _channel_record(f"Test FM {rx_mhz:.4f}", hz, hz, False)),
+                (2, _channel_record(f"Test DMR TG{tg}", hz, hz, True, cc, ts, contact=1))]
+    repeaters = [repeater_mhz] if isinstance(repeater_mhz, (int, float)) else list(repeater_mhz or [])
+    if repeaters:
+        channels.append((3, _channel_record(f"DMR RPT {repeaters[0]:.4f}", round(repeaters[0] * 1e6), hz, True, cc, ts,
+                                            contact=1)))
+    if watch_mhz:
+        whz = round(watch_mhz * 1e6)
+        rec = _channel_record(f"Watch {watch_mhz:.4f}", whz, whz, False)
+        rec[0x33] |= 0x04                   # receive only (open-firmware-cps.md 7.3.3, flag byte 4)
+        channels.append((4, rec))
+    if len(repeaters) > 1:
+        channels.append((5, _channel_record(f"DMR RPT {repeaters[1]:.4f}", round(repeaters[1] * 1e6), hz, True, cc, ts,
+                                            contact=1)))
+    for number, rec in channels:
         _, a = channel_addr(number)
         img[a:a + CHANNEL_SIZE] = rec
         i = number - 1
@@ -480,9 +560,15 @@ def make_test_codeplug(img, rx_mhz, tg, cc, ts=1, dmr_id=None, callsign=None):
     name = f"TG {tg}".encode("ascii")[:16]
     img[CONTACT_BASE:CONTACT_BASE + 24] = (name + b"\xff" * (16 - len(name)) + _bcd_id(tg) +
                                            bytes([0, 0, 0, 0xFF]))
-    zone = b"Test zone".ljust(16, b"\xff") + (1).to_bytes(2, "little") + (2).to_bytes(2, "little") + bytes(156)
+    zone = b"Test zone".ljust(16, b"\xff") + b"".join(n.to_bytes(2, "little") for n, _ in channels)
+    zone += bytes(176 - len(zone))
     img[ZONE_DATA:ZONE_DATA + len(zone)] = zone     # the zeros after the list also select the 80-channel layout
     img[ZONE_BITMAP] |= 1
+    if zone2:
+        z2 = b"Test zone 2".ljust(16, b"\xff") + (1).to_bytes(2, "little")
+        z2 += bytes(176 - len(z2))
+        img[ZONE_DATA + 176:ZONE_DATA + 176 + len(z2)] = z2
+        img[ZONE_BITMAP] |= 2
     if callsign:
         raw = callsign.encode("ascii")[:8]
         img[GENERAL:GENERAL + 8] = raw + b"\xff" * (8 - len(raw))
@@ -496,7 +582,10 @@ def open_cps(port=None, exec_cmd=None, timeout=2.0, offset=0):
         return Cps(ExecTransport(exec_cmd), timeout, offset)
     port = port or os.environ.get("RFOUNDRY_PORT") or find_port()
     if not port:
-        raise CpsError("no radio found (1FC9:0094): give --port")
+        net = rfoundry_package().find_network_radios()	# no serial port: a radio in USB network mode
+        port = net[0] if len(net) == 1 else None
+    if not port:
+        raise CpsError("no radio found (1FC9:0094, or one radio in USB network mode): give --port")
     return Cps(SerialTransport(port), timeout, offset)
 
 
@@ -506,6 +595,12 @@ def load_image(path):
     if len(d) < IMAGE_SIZE:
         d += b"\xff" * (IMAGE_SIZE - len(d))
     return d
+
+
+def area_kept(mine, radio):
+    """True when a write leaves the radio's settings area as it is (codeplug-settings.md 4): the area being written
+    (mine) isn't valid, or the radio's is of a newer version. verify then leaves the area out, as write does"""
+    return area_state(mine) != "valid" or area_state(radio) == "newer"
 
 
 def compare(a, b, regions, skip=()):
@@ -530,7 +625,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port")
     ap.add_argument("--exec", dest="exec_cmd", help="command speaking the protocol on stdin / stdout (tests)")
-    ap.add_argument("--regions", choices=sorted(REGIONS), default="qdmr")
+    ap.add_argument("--regions", choices=sorted(REGIONS), default="radio")
     ap.add_argument("--block", type=int, default=BLOCK, help="bytes per read / data request (qdmr: 32)")
     ap.add_argument("--offset", type=lambda x: int(x, 0), default=0,
                     help="added to flash addresses on the wire (DM-32UV: 0x700000)")
@@ -554,14 +649,24 @@ def main(argv=None):
     t.add_argument("--ts", type=int, choices=(1, 2), default=1)
     t.add_argument("--id", type=int, help="the radio's DMR ID")
     t.add_argument("--call", help="the radio's name / callsign")
+    t.add_argument("--repeater", type=float, nargs="+", metavar="MHz",
+                   help="MHz: channel 3, a duplex DMR channel receiving this (a repeater's output, as "
+                   "test_dmr_outbound_voice needs) and transmitting on --rx; a second MHz adds channel 5 the same "
+                   "(a second roaming site)")
+    t.add_argument("--watch", type=float, help="MHz: channel 4, last in the zone, FM receive only on this (dual watch's "
+                   "other channel, off the test frequency)")
+    t.add_argument("--zone2", action="store_true", help="also zone 2, holding channel 1 (the zone change tests)")
     a = ap.parse_args(argv)
 
     if a.cmd == "test-channels":
         img = load_image(a.image) if os.path.exists(a.image) else bytearray(b"\xff" * IMAGE_SIZE)
-        make_test_codeplug(img, a.rx, a.tg, a.cc, a.ts, a.id, a.call)
+        make_test_codeplug(img, a.rx, a.tg, a.cc, a.ts, a.id, a.call, a.repeater, a.watch, a.zone2)
         with open(a.image, "wb") as f:
             f.write(img)
-        print(f"{a.image}: channel 1 FM and channel 2 DMR (TG {a.tg}, CC {a.cc}, TS {a.ts}) on {a.rx:.4f} MHz, zone 1")
+        print(f"{a.image}: channel 1 FM and channel 2 DMR (TG {a.tg}, CC {a.cc}, TS {a.ts}) on {a.rx:.4f} MHz" +
+              "".join(f", channel {n} DMR receiving {f:.4f} MHz" for n, f in zip((3, 5), a.repeater or [])) +
+              (f", channel 4 FM receiving {a.watch:.4f} MHz" if a.watch else "") + ", zone 1" +
+              (" and zone 2" if a.zone2 else ""))
         return 0
     regions = REGIONS[a.regions]
     progress = None if a.quiet else bar
@@ -587,7 +692,8 @@ def main(argv=None):
         elif a.cmd == "verify":
             img = load_image(a.image)
             back = cps.read_image(regions, block=a.block, progress=progress)
-            d = compare(img, back, regions)
+            lo, hi = SETTINGS_AREA
+            d = compare(img, back, regions, skip=[SETTINGS_AREA] if area_kept(img[lo:hi], back[lo:hi]) else ())
             for addr, x, y in d[:20]:
                 print(f"{addr:#08x}: file {x:#04x} radio {y:#04x}")
             print("match" if not d else f"{len(d)} bytes differ")

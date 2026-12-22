@@ -14,7 +14,9 @@
 #include "semphr.h"
 
 #define USB_TASK_PRIORITY	3	// with input; above the UI (core/app/app.c task table)
-#define USB_TASK_STACK		256	// words
+#ifndef USB_TASK_STACK
+#define USB_TASK_STACK		256	// words; a board short of RAM sizes it to its chain (board.mk)
+#endif
 #define WRITE_TIMEOUT_MS	500	// give up on a host that stopped reading (a browser page can pause that long)
 #define POWER_MA		100	// self powered (battery); what it may draw from the bus
 
@@ -22,7 +24,14 @@ enum { STR_LANGUAGE, STR_MANUFACTURER, STR_PRODUCT, STR_SERIAL, STR_CDC, STR_NCM
 enum { ITF_CDC_COMM, ITF_CDC_DATA, ITF_COUNT };
 #define STR_MS_OS		0xEE	// Microsoft OS 1.0 string descriptor: Windows 10 binds NCM from it (spec 16)
 #define MS_VENDOR_CODE		0x47
-#define RECONNECT_GAP_MS	100	// D+ released this long on a personality switch, so the host sees an unplug
+#define REATTACH_FLUSH_MS	50	// a reattach waits this long for the reply before it to leave
+#define REATTACH_GAP_MS		500	// and is off the bus this long: a host that gave up on the port drops it for good,
+				// and one took 100 ms on a personality switch for no unplug at all
+#define SETTLE_MS		3000	// and not before this long after the host configured the radio: macOS is still attaching
+				// its drivers then, and one unplug there (0.5 s in) left its port dead until a replug
+#define REINIT_POLL_MS		100	// how often the USB task looks for a reinit asked for
+#define REATTACH_RETRY_MS	4000	// a reattach or a switch no host took is made again this much later
+#define REATTACH_TRIES		15	// for about a minute
 
 // docs/spec/hardware-dm1701.md 16: interrupt IN 0x82 (8 bytes), bulk OUT 0x01 / IN 0x81 (64 bytes)
 #define EP_CDC_NOTIFY		0x82
@@ -32,8 +41,18 @@ enum { ITF_CDC_COMM, ITF_CDC_DATA, ITF_COUNT };
 #define CDC_DATA_SIZE		64
 
 static volatile usb_mode_t mode = USB_MODE_SERIAL;
+static volatile usb_mode_t next_mode = USB_MODE_SERIAL;	// what the stack starts as the next time
 static SemaphoreHandle_t rx_ready;
 static volatile bool started;
+static volatile bool reinit_pending;	// cdc_reattach asked the USB task to start the stack again
+static volatile bool replug_pending;	// as reinit_pending, for a switch or a network link gone quiet
+// The stack is up: false while a reattach takes it down and starts it again. The CDC calls of other tasks run under
+// stack_lock, so none is inside the stack while it is taken down
+static volatile bool live;
+static SemaphoreHandle_t stack_lock;
+#if CONFIG_USB_SERIAL_REQUEST
+static volatile bool serial_requested;	// USB_REQ_SERIAL_MODE came in on endpoint 0
+#endif
 
 void usb_device_set_mode(usb_mode_t m)
 {
@@ -41,7 +60,7 @@ void usb_device_set_mode(usb_mode_t m)
 	m = USB_MODE_SERIAL;	// not built
 #endif
 	if (!started) {
-		mode = m;
+		mode = next_mode = m;
 	}
 }
 
@@ -49,20 +68,23 @@ bool usb_device_switch_mode(usb_mode_t m)
 {
 #if CONFIG_USB_NETWORK
 	if (!started) {
-		mode = m;
+		mode = next_mode = m;
 		return true;
 	}
-	if (m == mode) {
+	if (m == next_mode) {	// it is there, or on its way
 		return true;
 	}
-	tud_disconnect();
-	vTaskDelay(pdMS_TO_TICKS(RECONNECT_GAP_MS));
-	mode = m;	// the descriptors follow it from here on
-	tud_connect();
+	next_mode = m;
+	usb_device_replug();
 	return true;
 #else
 	return m == USB_MODE_SERIAL;
 #endif
+}
+
+void usb_device_replug(void)
+{
+	replug_pending = true;
 }
 
 usb_mode_t usb_device_mode(void)
@@ -70,9 +92,14 @@ usb_mode_t usb_device_mode(void)
 	return mode;
 }
 
+usb_mode_t usb_device_next_mode(void)
+{
+	return next_mode;
+}
+
 bool usb_device_configured(void)
 {
-	return started && tud_mounted();
+	return live && tud_mounted();
 }
 
 // ---- Descriptors (TinyUSB asks for them from its task) ----
@@ -129,8 +156,31 @@ static const uint8_t ms_compat_id[40] = {
 	0, 0, 0, 0, 0, 0,		// reserved
 };
 
+#if CONFIG_USB_SERIAL_REQUEST
+bool usb_device_take_serial_request(void)
+{
+	bool r = serial_requested;
+
+	serial_requested = false;
+	return r;
+}
+#endif
+
 bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_request_t const *request)
 {
+#if CONFIG_USB_SERIAL_REQUEST
+	// The host asks for the serial personality (a web page over WebUSB, which reaches endpoint 0 but neither the
+	// adapter's interfaces nor UDP): vendor, to the device, no data. Carried out from the NCM tick, after the status
+	if ((mode == USB_MODE_NETWORK) && (request->bmRequestType == 0x40) && (request->bRequest == USB_REQ_SERIAL_MODE)) {
+		if (stage == CONTROL_STAGE_SETUP) {
+			return tud_control_status(rhport, request);
+		}
+		if (stage == CONTROL_STAGE_ACK) {
+			serial_requested = true;
+		}
+		return true;
+	}
+#endif
 	if ((mode != USB_MODE_NETWORK) || (request->bRequest != MS_VENDOR_CODE) || (request->wIndex != 0x0004)) {
 		return false;	// stalled
 	}
@@ -252,27 +302,92 @@ void tud_cdc_rx_cb(uint8_t itf)
 	}
 }
 
+static TickType_t mounted_at;	// the USB task's
+
+void tud_mount_cb(void)
+{
+	mounted_at = xTaskGetTickCount();
+}
+
 static void usb_task(void *arg)
 {
 	(void)arg;
 	const tusb_rhport_init_t init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL };
 
 	tusb_init(0, &init);	// in the task that runs tud_task (TinyUSB's rule with an RTOS)
+	live = true;
 	started = true;
+	uint8_t tries = 0;
+	bool mount = false;	// the tries go on until the host configured the radio, not only until it was heard
+	TickType_t at = 0;
 	for (;;) {
-		tud_task();	// blocks on the stack's event queue
+		tud_task_ext(REINIT_POLL_MS, false);	// the stack's events, and now and then a reinit asked for
+		if (reinit_pending || replug_pending) {
+			mount = reinit_pending;
+			reinit_pending = replug_pending = false;
+			tries = REATTACH_TRIES;
+			at = xTaskGetTickCount();
+		} else if (tries > 0 && tries < REATTACH_TRIES && (mount ? tud_mounted() : tud_connected())) {
+			// The host has the port again (before the first try this is the old connection). After a switch its
+			// first request is enough: a computer can take longer than a retry to find a driver
+			tries = 0;
+		}
+		if (tries == REATTACH_TRIES && tud_mounted() && (xTaskGetTickCount() - mounted_at) < pdMS_TO_TICKS(SETTLE_MS)) {
+			at = xTaskGetTickCount();
+			continue;
+		}
+		// The lock is never waited for here: its holder may be waiting for this task to take an event
+		if (tries > 0 && (xTaskGetTickCount() - at) >= pdMS_TO_TICKS(REATTACH_RETRY_MS) * (REATTACH_TRIES - tries) &&
+		    xSemaphoreTake(stack_lock, 0) == pdTRUE) {
+			// What a power-on does: the stack and the controller from reset, the host seeing an unplug for the gap.
+			// Nothing of the last connection is left then: a soft disconnect alone leaves the stack configured, and
+			// when the host missed it, nothing here noticed that the link was dead.
+			// Again until a host takes the port: one that gave up on it while the radio transmitted may ignore the
+			// first comeback, as it does a replug made too soon
+			tries--;
+			live = false;
+#if CONFIG_USB_NETWORK
+			usbNcmStackDown();
+#endif
+			xSemaphoreGive(stack_lock);
+			tud_deinit(0);
+			vTaskDelay(pdMS_TO_TICKS(REATTACH_GAP_MS));
+			mode = next_mode;	// the descriptors follow it from here on
+			usb_port_init();
+			tusb_init(0, &init);
+			live = true;
+		}
 	}
 }
 
 // ---- The CDC-ACM stream ----
+
+bool usb_device_enter(void)
+{
+	if (!live) {
+		return false;
+	}
+	xSemaphoreTake(stack_lock, portMAX_DELAY);
+	if (!live) {
+		xSemaphoreGive(stack_lock);
+		return false;
+	}
+	return true;
+}
+
+void usb_device_leave(void)
+{
+	xSemaphoreGive(stack_lock);
+}
 
 static bool cdc_start(void)
 {
 	if (rx_ready != NULL) {
 		return true;
 	}
+	stack_lock = xSemaphoreCreateMutex();
 	rx_ready = xSemaphoreCreateBinary();
-	if (rx_ready == NULL) {
+	if (rx_ready == NULL || stack_lock == NULL) {
 		return false;
 	}
 	usb_port_init();
@@ -281,20 +396,37 @@ static bool cdc_start(void)
 
 static bool cdc_connected(void)
 {
-	return started && (mode == USB_MODE_SERIAL) && tud_cdc_connected();
+	if (mode != USB_MODE_SERIAL || !usb_device_enter()) {
+		return false;
+	}
+	bool c = tud_cdc_connected();
+	usb_device_leave();
+	return c;
+}
+
+static bool cdc_rx_waiting(void)
+{
+	if (!usb_device_enter()) {
+		return false;
+	}
+	bool any = tud_cdc_available() > 0;
+	usb_device_leave();
+	return any;
 }
 
 static size_t cdc_read(uint8_t *buf, size_t max)
 {
-	if (!started || (tud_cdc_available() == 0)) {
+	if (!usb_device_enter()) {
 		return 0;
 	}
-	return tud_cdc_read(buf, (uint32_t)max);
+	size_t n = tud_cdc_available() != 0 ? tud_cdc_read(buf, (uint32_t)max) : 0u;
+	usb_device_leave();
+	return n;
 }
 
 static bool cdc_wait_rx(uint32_t timeout_ms)
 {
-	if (started && (tud_cdc_available() > 0)) {
+	if (cdc_rx_waiting()) {
 		return true;
 	}
 	if (rx_ready == NULL) {
@@ -302,7 +434,7 @@ static bool cdc_wait_rx(uint32_t timeout_ms)
 		return false;
 	}
 	xSemaphoreTake(rx_ready, pdMS_TO_TICKS(timeout_ms));
-	return started && (tud_cdc_available() > 0);
+	return cdc_rx_waiting();
 }
 
 static size_t cdc_write(const uint8_t *buf, size_t len)
@@ -310,7 +442,7 @@ static size_t cdc_write(const uint8_t *buf, size_t len)
 	size_t done = 0;
 	uint32_t waited = 0;
 
-	if (!started) {
+	if (!usb_device_enter()) {
 		return 0;
 	}
 	while (done < len) {
@@ -328,7 +460,20 @@ static size_t cdc_write(const uint8_t *buf, size_t len)
 			waited++;
 		}
 	}
+	usb_device_leave();
 	return done;
+}
+
+// What a power-on does for the port, without one: the USB task stops the stack, resets the controller and starts it
+// again, and the host finds the port anew. A soft disconnect alone isn't enough: a controller upset by the radio's own
+// transmission can stay deaf to the host until it is reset
+static void cdc_reattach(void)
+{
+	if (!started) {
+		return;
+	}
+	vTaskDelay(pdMS_TO_TICKS(REATTACH_FLUSH_MS));	// the last reply on its way
+	reinit_pending = true;
 }
 
 const hal_stream_t usb_cdc_stream = {
@@ -337,4 +482,5 @@ const hal_stream_t usb_cdc_stream = {
 	.read = cdc_read,
 	.wait_rx = cdc_wait_rx,
 	.write = cdc_write,
+	.reattach = cdc_reattach,
 };

@@ -11,8 +11,10 @@ received audio, a demodulator, a station list, messages to us and a digipeater.
 
 Code: `core/aprs` (portable, host tested), the RF part in `core/radio/radio_sm.c` (the APRS block), the board's tone
 path behind `hal/hal_afsk.h`, the UI in `core/ui/ui_aprs.c`, the debug link in `core/debuglink/debuglink_aprs.c`, the
-host helper `tools/aprs_gate.py`. Build switches: `CONFIG_APRS`, `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, and on the
-USB network link `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` (`docs/build-config.md`). The DMR GPS Info LC, which shares the position source, is in `dmr-voice.md` 3.1.
+host helper `tools/aprs_gate.py`. Build switches: `CONFIG_APRS` (the engine, and positions over DMR with `CONFIG_DMR`),
+`CONFIG_APRS_AFSK` (AX.25 on FM; the two ways out are in section 2), `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, and on the USB network link
+`CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` (`docs/build-config.md`). Where our position comes from is the position
+service's ([position.md](position.md)); DMR GPS Info and LRRP use it too and need no APRS.
 
 Sources (all public, read for the formats only; no implementation was used as a source, `CLEANROOM.md`):
 
@@ -37,12 +39,12 @@ aprx can stand in.
 
 | Feature | Needs |
 |---|---|
-| FM AFSK transmit | `board.afsk->tx_*` (5.1) |
+| FM AFSK transmit | `CONFIG_APRS_AFSK` and `board.afsk->tx_*` (5.1) |
 | FM AFSK receive, station list, digipeater, messages to us | `CONFIG_APRS_RX` and receive audio: `board.afsk->rx_*`, or FM receive audio on the PCM stream (`AUDIO_TAP_FM_RX`) (5.3) |
-| Positions over DMR (LRRP / UDT) | a DMR radio, on a DMR channel |
-| KISS TNC on the host port (UDP 3334 and TCP 8001 in network mode) | nothing more (TX path; RX frames only with RX) |
+| Positions over DMR (LRRP / UDT) | `CONFIG_APRS` with `CONFIG_DMR`, on a DMR channel |
+| KISS TNC on the host port (UDP 3334 and TCP 8001 in network mode) | `CONFIG_APRS_AFSK` (TX path; RX frames only with RX) |
 | iGate | RX for RF -> IS; IS -> RF messages only once RX exists |
-| GPS | `CAP_GPS` boards feed `aprs_nmea(..., gps=true)`; otherwise host NMEA or the fixed position. `CONFIG_GPS=n` leaves out the board's GPS driver and `CAP_GPS`, so the radio behaves as one without a receiver. Settings > Location > GPS (`settings_t.gps`, default off) goes through `ui_svc_apply` at start-up and on each change to `board_t.gps_enable` (the module's power; the board probes the module at start-up whatever the setting says, so `board_has_gps()` stays true) and to `aprs_gps_enable`: off drops the board fix at once and ignores later sentences, so the position falls back to the computer or the fixed one |
+| Position | the position service ([position.md](position.md)): the board GPS, host NMEA or the fixed position |
 
 What a board provides:
 
@@ -64,11 +66,30 @@ debug link and the host link reach it through the "any task" calls, which take a
 (`aprs_set_lock`, the scheduler suspended for short copies). Settings and codeplug reads take the storage mutex and so
 happen outside that lock.
 
+The engine sends through two backends. Each has its own switch and works without the other:
+
+| Part | Switch | File | Holds |
+|---|---|---|---|
+| Engine | `CONFIG_APRS` | `aprs.c` | the settings, the beacon triggers, the view, "Send position now" |
+| AX.25 on FM | `CONFIG_APRS_AFSK` (needs `APRS` and `FM`) | `aprs_ax25.c` | the callsign, the frame queue and the AFSK jobs the radio core sends, status and messages, the KISS TNC and APRS-IS lines, receive |
+| Positions over DMR | `CONFIG_APRS` with `CONFIG_DMR` | `aprs_dmr.c` | the LRRP or UDT report to the gateway ID (section 8); turns on the DMR data core |
+
+- `CONFIG_APRS=y` needs at least one backend; the build stops otherwise.
+- `CONFIG_APRS_RX`, `CONFIG_APRS_IGATE`, `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` need `CONFIG_APRS_AFSK`.
+- The halves share one state block (`aprs_int.h`). The engine calls the AX.25 half through `aprs_ax25_*`, which are
+  empty inline functions when it isn't built. Calls other modules make into it (`aprs_send_message`,
+  `aprs_rf_pending`, `aprs_host_frame`, ...) answer "nothing there" the same way, so callers need no switch.
+- With one backend built, "Send via" is not asked: a beacon goes the way there is, whatever the setting stored by
+  another build says. The settings record is the same in every build.
+- Without the AX.25 half: no callsign, APRS frequency, path, messages or station list; the radio core has no APRS
+  RF job; the host port takes NMEA lines only (`$...`, no KISS decoder).
+
 Pure parts, each with host tests in `tests/host/aprsTest.c`: `ax25.c` (addresses, frames, TNC2 text), `hdlc.c` (FCS,
 bit stuffing, NRZI symbols, the receive deframer), `afsk.c` (the tone plan for TX, a correlator demodulator with a PLL
-for RX), `kiss.c`, `aprs_fmt.c` (APRS formats in and out), `aprs_nmea.c`, `aprs_beacon.c` (when to send),
+for RX), `kiss.c`, `aprs_fmt.c` (APRS formats in and out), `aprs_beacon.c` (when to send),
 `aprs_igate.c` (gating and digipeater rules). `tests/host/aprsRadioTest.c` runs the engine with the radio core on a
-fake board whose AFSK output is demodulated back to frames.
+fake board whose AFSK output is demodulated back to frames, in a build without DMR; `radioCoreTestAprsDmr` runs it
+with the DMR backend alone.
 
 ## 3. Rules
 
@@ -128,8 +149,11 @@ meters away gets a true bearing. The longitude difference is wrapped to the shor
 
 ### 4.2 Tocall
 
-Destination `APZRDF`: the APZ block is the experimental range anyone may use. A registered tocall (APxxxx from the
-tocalls list) is an open decision.
+Destination `APRDF?`. The [APRS device identifier list](https://github.com/aprsorg/aprs-deviceid) allocates `APRDF?`
+to RadioFoundry as one entry, so APRS apps and aprs.fi name the firmware, not yet the radio. The sixth character tells
+the radios apart: each board's `board.toml` sets it (`aprs_tocall`, [board-registry.md](../dev/board-registry.md)), and
+`tools/boards.py check` keeps it unique. A character stays with its radio for good, so the list can later name the
+model per character. `0` is no radio: the host tests build without a board. The debug link shows the tocall in use as `aprs.tocall`.
 
 ### 4.3 Received (RX builds)
 
@@ -137,14 +161,25 @@ Positions (plain, compressed, with and without timestamps), Mic-E (the destinati
 longitude, speed and course from the information field), objects, items, status, messages, third-party packets,
 queries, weather and telemetry recognized by type (not decoded further).
 
+Third-party packets (`}SRC>DST,PATH:info`, how an iGate puts APRS-IS traffic on RF): a message or ack inside one is
+handled as from SRC (`aprs_ax25.c`, `third_party_in`). It is kept, matched to our pending message and acked under SRC; the
+ack goes to SRC on our own path. One level only. A packet from our own call is ignored. Nothing else inside is
+decoded: the station list keeps the iGate, the station actually heard, so an Internet station never counts as heard
+on RF for the iGate rules (section 9.1).
+
 ## 5. The radio side
 
 ### 5.1 hal_afsk
 
 `hal/hal_afsk.h`: `tx_start(tones, nbits, baud, mark, space, level)` plays a symbol string (one bit per symbol,
 1 = mark), `tx_busy`, `tx_stop`; `rx_rate_hz`, `rx_start`, `rx_read`, `rx_stop` deliver received audio samples.
-`board.afsk` is NULL on boards without a tone path. A board that can only receive sets the `rx_*` members and leaves
-`tx_start` NULL. Without a transmit path the reason is "no AFSK" and only DMR positions go out.
+A board with a receiver that decodes the packets itself (an option board's TNC) also sets `rx_frame`: the core takes
+its AX.25 frames (FCS checked and removed) from `rx_start` to `rx_stop`, as well as any audio; `rx_rate_hz` and
+`rx_read` may then be 0 and NULL. `board.afsk` is NULL on boards without a tone path. A board that can only receive
+sets the `rx_*` members and leaves `tx_start` NULL. Without a transmit path the reason is "no AFSK" and only DMR
+positions go out. The optional `tx_ready` returns false while the board can't send AFSK, for example when a unit
+carries an RF part without the tone path. The core checks `tx_ready` before keying up, so a refusal never leaves a
+bare carrier on air.
 
 ### 5.2 Transmit
 
@@ -159,10 +194,21 @@ section 1).
 
 Received FM audio comes from one of two places (`aprs.c`, `rx_service`):
 
-1. The board's own AFSK receive path: `hal_afsk_t.rx_start`, `rx_read`, `rx_stop` at `rx_rate_hz`. The HR_C7000 boards
+1. The board's own AFSK receive path: `hal_afsk_t.rx_start`, `rx_read`, `rx_stop` at `rx_rate_hz`, set with
+   `HAL_AFSK_RX_RATE()`: a rate over the build's `AFSK_RATE_MAX` ([build-config.md](../build-config.md)) fails the build. The HR_C7000 boards
    have one (shared `hrc_afsk`): the modem's FM receive audio at 8 kHz, not squelch gated
    ([modem-hrc7000.md](modem-hrc7000.md) 8.5). While it runs the
-   speaker plays FM through the HR_C7000 instead of straight from the RF chip.
+   speaker plays FM through the HR_C7000 instead of straight from the RF chip. A board whose RF chip demodulates FM
+   and feeds the modem's audio input gives a listen route instead (`hrc_afsk_board_t.listen`, attached by
+   `hrc_board_attach`), run around the path's start
+   and stop. The hook turns the modem's copy on (`hrc_fm_rx_copy`), holds the RF chip's audio output on at a fixed
+   level, and moves the speaker to the modem's playback of the copy (`hrc_fm_rx_play`), which follows the squelch and
+   the volume. The demodulator then gets the same level with the squelch closed, the volume at zero or the APRS audio
+   muted. A board whose receive audio reaches an
+   MCU ADC pin samples it from a timer interrupt into `drivers/audio/adc_pcm`, a ring that `rx_read` returns as
+   signed PCM with the pin's bias tracked out; such a path is not squelch gated either. The optional `rx_stats` counts the
+   blocks taken and the blocks lost because the radio task read too late (`aprs.rx_src_blocks`, `aprs.rx_src_lost`).
+   A board with `rx_frame` hands over decoded frames instead, read on the same polls.
 2. Otherwise FM receive audio on the board's PCM stream, when its audio tap has `AUDIO_TAP_FM_RX` (`hal_audio_tap.h`):
    8 kHz, de-emphasized, squelch gated. An HR_C6000 puts it on I2S; that stream exists only while the FM
    feed-through is on, so the volume knob at zero mutes the amp but leaves the feed-through and the RX gain alone. The
@@ -174,12 +220,29 @@ The path runs while the receive setting is on, the radio receives FM on the APRS
 region's, or the custom one) and no APRS transmission is under way. Anywhere else the stream is left alone: a
 repeater channel's audio isn't APRS, and battery saving would be blocked for nothing. While it runs, battery saving
 (`radio-features.md`) stays off: a sleeping receiver misses packets, and the squelch closes only after 300 ms of
-noise readings over the line (`RADIO_SQL_CLOSE_POLLS_APRS`) instead of 50 ms. A start the board's path refuses (no
-memory, its audio busy) is tried again 1 s later (`RX_RETRY_MS`), not on every tick, since each try routes the
+noise readings over the line (`RADIO_SQL_CLOSE_POLLS_APRS`) instead of 50 ms. A board whose decoder audio doesn't
+follow the squelch (`hal_afsk_t.rx_ungated`: the path stays open while it runs) skips that hold, and the squelch closes
+as on any channel. A start the board's path refuses (no memory, its audio busy) is tried again 1 s later (`RX_RETRY_MS`), not on every tick, since each try routes the
 receiver and back; `aprs.rx_start_fails` counts them. On air, a packet's tones
 at full deviation pushed the AT1846S noise reading over the line for a poll or two, the squelch closed, and the
 squelch gated audio cut the packet in pieces: the preamble in one opening, the frame in the next. `aprs_rx_listening()`
 says whether the path runs.
+
+The radio core stops the path when it tunes away from the APRS frequency or out of FM, before the board changes mode
+(`radio_sm.c` `tune`, `aprs_rx_release()`): on the HR_C7000 a P25, NXDN or YSF engine can't start while the path
+holds the FM receive copy interrupt (`dmr_glue.c` `air_take`).
+
+The **mute** setting (`aprs_cfg_t.mute`, the APRS page's "Mute APRS audio", `CONFIG_APRS_RX`) keeps the speaker
+silent on the APRS frequency in FM while the squelch is open, unless Monitor holds it open (`radio_sm.c` `outputs`,
+`aprs_mute_hz()`). The receive path must keep its audio, so it depends on where the board's decoder reads it:
+
+| Board | How the core mutes |
+|---|---|
+| `hal_radio_t.speaker_mute` set | `speaker_mute(true)`: the speaker silent, `audio()` left on. For a decoder whose FM audio passes the path `audio()` gates (an I2S tap behind the FM feed-through) |
+| no `speaker_mute` | `audio(false)`: for a decoder that takes the FM audio before the speaker path (the board's own AFSK input) |
+
+The green LED and Stations heard are unaffected, and a second receiver's speaker isn't held off by a muted carrier.
+Off by default.
 
 The receive setting and messaging default to on when the radio can receive (`aprs_can_receive()`: the build has
 `CONFIG_APRS_RX` and one of the two paths exists).
@@ -196,6 +259,11 @@ transmitter at a strong level had 320-400 Hz 1-10 dB under the tones in its rece
 the frames with one path; with both, 12 of 12 (measured). The high pass alone costs weak signals (its phase
 shift between the tones moves the tone edges), which is why the received path stays. Both paths together take about
 6 % of that CPU at 8 kHz.
+
+The mixers multiply in 32 bits; a 64-bit multiply is a library call on some cores. The high passed path swings to
+about twice full scale, and further as the filter's coefficient nears 1 (a faster rate or a lower corner). A build
+whose `AFSK_HPF_HZ` is too low for its `AFSK_RATE_MAX` fails to compile, rather than letting the product wrap: with
+the firmware's 9,600 Hz limit the corner must be at least 115 Hz.
 
 Host sweep (`aprsTest --sweep`, frames decoded of 100, noise over the full band):
 
@@ -215,8 +283,9 @@ below the squelch could be decoded. That needs a board receive path (1 above) re
 ## 6. RF transmission
 
 The radio core's APRS block (`radio_sm.c`, `aprs_*`): when a frame waits (`aprs_rf_pending`) and the radio is idle
-(no PTT, no call heard or sent, no scan, no hotspot, no monitor, no TX inhibit, battery not critical), it takes the
-job (`aprs_rf_take`: our queued frames, 1 flag between them, a TX delay of flags before, 3 after), and:
+(no PTT, no call heard or sent, no zone or VFO scan, no hotspot, no monitor, no TX inhibit, battery not critical),
+it takes the job (`aprs_rf_take`: the queued frames, ours and the host's, up to 2 back to back in 480 B (section 9); 1
+flag between them, a TX delay of flags before, 3 after), and:
 
 1. LISTEN: tunes the APRS frequency (25 kHz, or 12.5 kHz when narrow is set), 50 ms to settle, then 100 ms slots with
    p-persistence 64/256 while the squelch is closed; gives up after 10 s (`rf_busy`, retried later).
@@ -226,15 +295,33 @@ job (`aprs_rf_take`: our queued frames, 1 flag between them, a TX delay of flags
 3. SEND: `board.afsk->tx_start`; at most 6 s.
 4. Back: transmitter off, the user's channel retuned exactly as it was.
 
+While keyed, Home keeps the selected channel on screen. Its status pill says "TX APRS" and its activity says
+"SENDING", without elapsed or remaining TX time. The ordinary status and activity return when the APRS job ends or is
+aborted.
+
+During dual watch, the job temporarily interrupts the watch and sends on APRS's configured frequency regardless of
+which channel is selected or tuned. A call on either receiver defers the job. A second receiver is stopped during the
+job. After the channel is restored, dual watch resumes its normal listen dwell; a second receiver is engaged again. A
+short look at the other channel finishes before a job starts. Zone and VFO scans still defer APRS transmission until
+they stop.
+
 PTT, a channel change or any request other than beeps, DMR focus and settings aborts it (`rf_failed`, the frame
 retried after 15 s, 3 tries). A failure counts in `rf_failed` and names its step in `rf_fail`: `aborted`, `no_key`
 (the transmitter didn't key), `no_afsk` (`tx_start` refused), `timeout` (the tones didn't finish in 6 s). The settings save waits while a job is pending.
 
+A frame the queue has no room for is dropped and counted in `aprs.txq_dropped`, whatever its source: our beacon,
+status or ack, a digipeated frame, a message from APRS-IS or a host frame. Our own message is the exception: the
+message stays pending and is offered again on the next tick, so a full queue only delays it and isn't counted. The
+digipeater and the IS -> RF gate mark a frame seen (section 9.1) before the queue takes it, so a refused frame's
+repeat within the 30 s window is dropped as a duplicate, without another try. The dedup design keeps that: a
+digipeater sends a packet once, and a repeat heard over another path is not a second chance.
+
 ## 7. Position and triggers
 
-Position source (setting: Auto, GPS, Computer, Fixed): Auto takes a board GPS fix younger than 60 s, else a host NMEA
-fix younger than 60 s (`$GPRMC`, `$GPGGA` with valid checksums, from KISS SetHardware 'N' or a bare `$` line on the
-host port), else the fixed position (settings, or the debug link). GPS and host fixes carry speed and course.
+The position is the position service's ([position.md](position.md)): its source setting and the fixed position
+are in Settings > Location and serve DMR GPS Info and LRRP as well. The engine reads
+`position_fix` every tick; GPS and host fixes carry speed and course. Host NMEA (`$GPRMC`, `$GPGGA` with valid
+checksums) comes from KISS SetHardware 'N' or a bare `$` line on the host port.
 
 Triggers (`aprs_beacon.c`), all under the hard minimum:
 
@@ -249,26 +336,14 @@ Triggers (`aprs_beacon.c`), all under the hard minimum:
 
 Without a known speed SmartBeaconing falls back to the interval. The defaults are an open decision (section 14).
 
-### 7.1 The board GPS's state and satellites
-
-`aprs_gps()` gives the UI the board GPS as it is now: false while Settings > Location > GPS is off or no valid sentence
-came for 60 s, else the last fix (60 s old at most), satellites used and HDOP (GGA), speed, course and time (RMC).
-
-With `CONFIG_GPS_SKY` (needs `GPS` and `APRS`) `nmea_sky.c` also reads the board GPS's satellite sentences:
-
-| Sentence | What it gives |
-|---|---|
-| GSV (talker GP, GL, GA, BD / GB, GQ, GN) | each satellite in view: number, elevation, azimuth, SNR. A round (messages 1 to N of one talker) replaces that system's satellites; one the round no longer lists is dropped. A receiver that sends a round per signal (the NMEA 4.1 signal ID, e.g. L1 and L5) has only the first signal heard kept per system. A GN talker places a satellite by its number (GLONASS 65-96, QZSS 193-200, BeiDou 201-263 and 401-463, Galileo 301-336); SBAS and unknown numbers are skipped |
-| GSA | the fix mode (1 none, 2 2D, 3 3D) and the satellites the fix uses. The GSAs in a row (one per system, or several GN) make one round; the first clears the used set. A GN GSA takes its system from the NMEA 4.1 system ID when present, else from the numbers |
-
-The table holds 28 satellites of 4 bytes each (number, elevation, system, SNR, azimuth / 2); the used sets are a 64-bit
-mask per system. In all 168 B, kept in the APRS state under its lock; `aprs_gps_sat(i)` copies one satellite out, so a
-reader needs no table of its own. Turning the GPS setting off empties it.
-
 ## 8. Positions over DMR
 
-Send via (AFSK / DMR / Both): DMR positions go out when the radio is on a DMR channel with the call stack running,
-as a private data call to the destination ID (default 310999). BrandMeister's APRS gateway is a private ID
+Built with `CONFIG_APRS` and `CONFIG_DMR`. Send via (AFSK / DMR / Both; DMR always in a build without the AX.25 half): DMR
+positions go out when the radio is on a DMR channel with the call stack running,
+as a private data call to the destination ID (default 310999). With dual watch only while the receiver is on the
+selected channel (or a second receiver holds the other one). A beacon due elsewhere (dual watch looking at the other
+channel, a scan hop, an FM channel) waits for that up to `APRS_DMR_WAIT_MS` (30 s) and goes out as soon as the
+receiver is back; only then does it count as failed. BrandMeister's APRS gateway is a private ID
 "MCC999", with MCC replaced by the master's MCC (310999 for US masters, 204999 for a Dutch one). 310999 works from any master; your own master's prefix
 (`<MCC>999`) is recommended. The old 5057 was
 retired on 2019-03-01 (<https://news.brandmeister.network/gps-5057-destination/>,
@@ -278,6 +353,8 @@ value: run `aprs set dmr_dst <MCC>999` (US: `aprs set dmr_dst 310999`).
 - Motorola LRRP triggered location report (the default): UDP port 4001, built by `dmrLrrp.c`.
 - ETSI UDT location (`dmr_udt` on): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola
   (LRRP) and Hytera radios to APRS, so use LRRP, not UDT, for BrandMeister.
+- The position in either report has the ambiguity setting applied (`position_blur`, [position.md](position.md) 3), as
+  the AX.25 packets and the other DMR reports do.
 
 ### 8.1 LRRP details
 
@@ -321,6 +398,18 @@ Port 0 only. DATA frames are checked (section 3) and queued for RF; TXDELAY, PER
 ignored (the engine's own CSMA applies); SetHardware 'G' carries an APRS-IS line, 'N' an NMEA sentence. To the host:
 received frames (RX builds) as KISS DATA, and lines for APRS-IS as SetHardware 'G'.
 
+The serial port and KISS over TCP ([tcp-services.md](tcp-services.md) 4) share one KISS decoder. While one input is
+in the middle of a frame, the other's bytes are dropped and counted (`kiss.contended`), and that frame is lost. An
+input silent for 1 s, or a TCP client that closes, frees the decoder. The serial port keeps track of its own frames
+meanwhile, so a `$` or a debug link frame is taken only between them.
+
+Frames from the host share the RF queue with our own (section 6): up to 2 frames in 480 B, so the longest frame (8
+digipeaters, 256 B of information) and a message with a 3-hop path fit together, but not two of the longest. A frame
+that doesn't fit is dropped and counted (`aprs.host_dropped` and `aprs.txq_dropped`).
+
+Output to the host goes to the serial port, or to KISS over TCP or APRS-IS while one of them takes the output. Frames
+change hands only whole: a frame the serial port has begun is finished there first.
+
 ### 9.1 iGate
 
 The rules are in firmware (`aprs_igate.c`, after aprs-is.net "IGate Design" and "q Construct"); the APRS-IS TCP
@@ -333,7 +422,7 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
   packet once per 30 s.
 - IS -> RF (`igate_tx`, off): only messages and acks, to a station heard directly in the last 30 minutes, from a
   station not heard on RF in the last 10 minutes, not seen in the last 30 s; sent as `}SRC>DST,TCPIP,OURCALL*:info`.
-- Our own beacons to APRS-IS (`to_is`): `CALL>APZRDF,TCPIP*:info` over the same channel.
+- Our own beacons to APRS-IS (`to_is`): `CALL>APRDF?,TCPIP*:info` over the same channel.
 - Digipeater (RX builds, off): fill-in (WIDE1-1 only) or wide (WIDE1-1 and WIDE2-N), also our own call in the path;
   our call inserted before the WIDE entry, marked used (traced), the hop count decremented; duplicates suppressed
   for 30 s.
@@ -343,24 +432,58 @@ in the radio's own APRS-IS client (`CONFIG_NET_APRSIS`, `tcp-services.md` 7), wh
 Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothing can be sent (no callsign, no
 frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. Rows: Send
 position now, Automatic beacons, Frequency (region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand
-144.575, Japan 144.660, China 144.640, Custom), Power (As channel, then each of the board's levels), Path (the
+144.575, Japan 144.660, China 144.640, Custom; OK steps to the next. The step after China opens a frequency entry
+on the row, with the VFO's digit rules (`ui_freq_entry_*`, the board's receive bands) in a buffer of its own (quick
+settings can open over the page, and Split types into the VFO's), and the hint "0-9 type  OK set  Back": OK sets the
+typed frequency and Custom; OK with nothing typed keeps the custom frequency set before, or with none steps on to
+N America; Back takes back a digit, then leaves the entry with the region unchanged; another key leaves the entry
+and does its own job. From Custom, OK wraps to N America), Power (As channel, then each of the board's levels), Path (the
 digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2; OK steps to the next and WIDE2-2
-wraps to None), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (AFSK, DMR, Both), Position (opens its page, below), Position in DMR calls (`dmr-voice.md` 3.1), KISS on USB, Stations
+wraps to None), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (AFSK, DMR, Both), KISS on USB, Stations
 heard (RX builds: the list, most recent first, dimmed when heard through a digipeater; a station with a position shows
-its distance and compass point from ours, `aprs_position_now` as DMR GPS Info uses it, "14.5 km NE" by `sb_range`,
+its distance and compass point from ours, `position_now` as DMR GPS Info uses it, "14.5 km NE" by `sb_range`,
 left out first when the row is too narrow, and nothing without a position on either side; that row's age is the
 position's, `pos_ms`, else the last packet's. An object's or item's position is not stored as its sender's; a
 station's position is dropped at 24 h, `STATION_POS_MS`, so its age never wraps). On a radio without
-`board.afsk`, Power and Path are dimmed, and so is Frequency unless the build receives APRS. Rows 11 and 12 have no
-digit key.
+`board.afsk`, Power, Path and SSID are dimmed, and so is Frequency unless the build receives APRS. SSID (the last
+row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps down.
 
-APRS > Position (`aprs-pos`; the APRS page's body shows the position in use). Rows: Source (Auto, GPS, Computer, Fixed),
-Latitude and Longitude (the fixed position, "Not set" while both are 0). OK on Latitude or Longitude opens an editor in
-decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or `DDD.DDDD` from the left (a longitude's first
-digit of 2-9 gets its leading zero by itself), a digit that would pass 90 or 180 degrees is refused with a toast, Up /
-Down or the knob switch N / S or E / W, BACK takes the last digit back (with none typed it closes the editor unchanged),
-OK saves with the places not typed as zeros. The editor starts with the stored value shown; the first digit starts over.
-Find knows the page as "APRS position".
+The page shows the rows the build has:
+
+| Build | Rows left out | Body |
+|---|---|---|
+| Both backends | none | callsign and frequency, why RF is blocked, position, next beacon, count |
+| No `CONFIG_DMR` | Send via | the same |
+| No `CONFIG_APRS_AFSK` | Frequency, Power, Path, Send via, Stations heard, SSID; "KISS on USB" reads "NMEA on USB" | position, next beacon, count |
+
+The digit keys follow the rows shown. Where the position comes from, the fixed position and "Send in DMR calls" are
+in Settings > Location ([position.md](position.md) 6).
+
+Selecting a heard station opens `aprs-station`, a scrollable detail list. The UI keeps its callsign,
+not its row index, and resolves the current station through `ui_svc_aprs_station_find` on each draw. New packets
+can reorder the heard list without changing the open station or Message recipient. Message is the first row and
+opens the composer with that callsign. The remaining rows show distance and compass direction when both positions
+exist, heard age, Direct or Via digipeater, position age when different from heard age, speed in km/h and course
+when the retained position has them, symbol table and code, the retained comment/status text, and packet count.
+Unknown speed and course have no row. Text is limited to the engine's 24-byte field; no digipeater identity or
+additional comment text is retained. Detail rows scroll with Up / Down and do not perform actions. If the station
+is evicted, the screen says "No longer in list" and Message still addresses the saved callsign. This detail code
+and the saved callsign are guarded by `CONFIG_APRS_RX`; the engine storage is unchanged.
+
+**Inbound message notification (`CONFIG_APRS_RX`).** When `ui_svc_aprs_msg_poll` (called every UI pass from
+`ui_svc_poll`) sees `aprs_view_t.msg_serial` advance, it fires `UI_EV_APRS_MESSAGE` with the sender's callsign and
+message text. `handle_event` in `ui_app.c` raises a `UI_BANNER_APRS_MESSAGE` banner (8 s, `BANNER_MS`) that shows
+"APRS message from <callsign>" in the title and the message text in the body, wakes the backlight, and plays a
+message tone and vibration alert if those are on. `msg_serial` is an integer that wraps; `ui_svc_aprs_msg_poll` saves
+the last-seen serial in a static variable and fires only when it changes, so duplicates and retries produce no
+additional events. The engine sets `msg_serial`, `last_msg_ms` and `last_msg_from` in `message_in` when a non-duplicate
+message addressed to us is accepted (`CONFIG_APRS_RX`, guarded).
+
+**Home screen last-activity (`CONFIG_APRS_RX`).** `draw_activity` reads `aprs_view_t.last_msg_ms` via
+`ui_svc_aprs_view`. When `last_msg_ms` is non-zero and either `radio_view_t.last_rx_ms` is zero or
+`last_msg_ms + 2000 >= last_rx_ms` (the APRS reception caused the squelch to close, within the squelch tail), the
+activity line reads "APRS: <callsign> <age>" instead of the generic "Last activity Xm ago". The 2 s threshold
+accounts for the FM squelch tail between packet decode and squelch close.
 
 The rest (symbol, comment, digital destination, ambiguity, iGate, digipeater, fixed altitude) is set over the
 debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native codeplug.
@@ -369,22 +492,39 @@ debug link (`rfoundry_debug.py aprs set`) and later by qdmr through the native c
 
 `settings_t` (`core/settings/settings.h`), taken only when `aprs_stored` is 1, else the defaults: `aprs_flags`
 (TX, SmartBeaconing, compressed, after PTT, boot, KISS, narrow, RX), `aprs_flags2` (iGate, iGate TX, messaging, UDT,
-to APRS-IS, DMR GPS Info), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_lat` / `aprs_lon` (1e-7 degree),
-`aprs_dmr_dst`, `aprs_alt_m`, `aprs_interval_s`, `aprs_distance_m`, `aprs_symbol`, `aprs_path`, `aprs_pos_src`,
-`aprs_level`, `aprs_power` (0 = the radio's current level, n = the board's level n - 1), `aprs_txdelay`, `aprs_misc`
-(via, digipeater, ambiguity). The codeplug's APRS record 1 (EEPROM 0x1588,
-64 bytes each) gives the SSID, path, symbol, comment and ambiguity when present; its fixed position and frequency
-encodings are unknown and not used. Of these the radio takes the comment and the path.
+to APRS-IS, mute; the DMR and YSF position bits are the position service's), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `aprs_interval_s`, `aprs_distance_m`,
+`aprs_symbol`, `aprs_path`, `aprs_level`, `aprs_power` (0 = the radio's current level, n = the board's level n - 1),
+`aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater). The position fields in the same record (`aprs_lat`,
+`aprs_lon`, `aprs_alt_m`, `aprs_pos_src`, the DMR GPS Info flag, `aprs_misc` bits 4-7) are the position service's
+([position.md](position.md) 5): APRS never changes them, and its save keeps them. The codeplug's APRS record 1 (EEPROM 0x1588,
+64 bytes each) gives the SSID, path, symbol, comment, frequency and ambiguity when present; its fixed position
+encoding is unknown and not used. Of these the radio takes the comment, the path, the SSID and the frequency.
 
-The path lives in both places, and the one changed last wins:
+The path, the SSID and the frequency live in both places, and the one changed last wins, each on its own:
 
-- Codeplug to radio: when the record's path differs from `aprs_cp_path` (the codeplug path last taken, `aprs_path_t` +
-  1), it replaces `aprs_path` and becomes the new `aprs_cp_path`. Checked at start-up and whenever the codeplug
-  serial changes (a CPS write). A path that isn't one of the five (another callsign, a second entry without a first) is
-  left alone.
-- Radio to codeplug: a change on the APRS page posts a storage job (`aprs_path_to_codeplug`) that rewrites the record's
-  two path entries (callsign space padded, SSID byte) and sets `aprs_cp_path` to match. No record is made when there is
-  none: the radio then keeps the path in the settings only. A change over the debug link stays in the settings.
+- Codeplug to radio: `aprs_cp_path` holds what was last taken from the record, bits 0-2 the path (`aprs_path_t` + 1)
+  and bits 3-7 the SSID (+ 1); 0 = none yet (`settings_aprs_cp_path` / `_ssid`). When the record's path or SSID
+  differs from it, it replaces `aprs_path` or `aprs_ssid` and is stored there. Checked at start-up and whenever the
+  codeplug serial changes (a CPS write). A path that isn't one of the five (another callsign, a second entry without a
+  first) is left alone. The frequency's marker is `aprs_cp_freq`, an 8-bit hash of the frequency
+  (`settings_aprs_freq_mark`, 2-255; 0 = none yet, 1 = a record without a frequency seen). A frequency in the record (0x37, BCD of 10 Hz units, LE; 0 =
+  none) whose mark differs becomes the region with that frequency, else Custom with the frequency in `aprs_freq_hz`. One outside
+  the ham bands is taken too: the APRS page then says why nothing is sent. Two frequencies with the same mark only
+  cost a CPS change to the second being missed; the radio keeps its own. On the first look (`aprs_cp_freq` 0, a
+  record from before the marker) the radio keeps its region and frequency, N America included, and only marks the
+  record's frequency as taken: the frequency may be a revert channel no one meant for APRS, and firmware before the
+  marker ignored the field. A record without a frequency is marked 1 on the first look, so a frequency a CPS writes
+  there later is taken.
+- Radio to codeplug: a change of the path, SSID or frequency on the APRS page posts a storage job
+  (`aprs_to_codeplug`) that rewrites what differs in the record (the two path entries, callsign space padded with an
+  SSID byte; the SSID byte at 0x08; the frequency in use, a region's too, at 0x37) and sets `aprs_cp_path` and
+  `aprs_cp_freq` to match. No record is made when there is none: the radio then keeps them in the settings only. A
+  change over the debug link stays in the settings. While the job runs, the record and its markers can differ for a
+  moment: the codeplug check waits until the job is done, so a newer change on the page isn't taken back.
+
+The SSID marker uses `aprs_cp_path`'s upper bits, so a record from before it reads "none yet" and the codeplug's SSID
+is taken once at the first start-up, unless it is 0: that first time a 0 is marked as taken and the radio keeps its own
+SSID (a byte no one set would otherwise drop the SSID from every packet). A later CPS write of another SSID is taken.
 
 Defaults: TX off, region N America, SSID 7, symbol `/[`, path WIDE1-1,WIDE2-1, compressed, interval 10 min,
 SmartBeaconing on, level 50, TX delay 300 ms, via Radio, destination 310999; messaging and RX only on boards with a
@@ -393,7 +533,8 @@ receive path.
 ## 12. Size
 
 The flash and RAM cost of `CONFIG_APRS` and `CONFIG_APRS_RX` per radio is in [feature-matrix.md](../feature-matrix.md).
-`CONFIG_DMR_GPS` costs about 2.2 KB flash.
+`CONFIG_DMR_GPS` costs about 2.2 KB flash. A build with `CONFIG_APRS_AFSK=n` (positions over DMR only) leaves out
+AX.25, the tone plan, KISS, messages and the receive path.
 
 ## 13. Tests
 
@@ -403,7 +544,8 @@ writes `aprs_test_44k1.wav` with three frames) and `aprsRadioTest` (the engine w
 air decoded back, the minimum interval, CSMA on a busy channel, PTT cutting a transmission, the not-amateur block,
 manual and after-PTT triggers, KISS and NMEA from the host, messages with acks, the station list, digipeating and
 the iGate both ways, the DMR position source, a packet as AFSK audio through the PCM stream into the station list
-only on the APRS frequency). `usrpNetTest` checks the stream's APRS ring. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
+only on the APRS frequency). `usrpNetTest` checks the stream's APRS ring. `adcPcmTest` checks the ADC ring and a
+packet sampled as 12-bit readings off mid-scale, decoded by the demodulator at 9600 Hz. `tests/host/aprs_wav_check.sh` feeds the WAV to Direwolf's `atest`
 when it is installed (a black-box check).
 
 HIL (opt-in, `tests/hil/test_aprs.py`, README there): `--allow-rf --allow-service-stop --aprs-call CALL` (a licensed
@@ -417,7 +559,7 @@ saved and put back once the queued frames and message retries have gone out on t
 
 1. Position, status, message: a bench board decodes Bell 202 / AX.25 itself while the radio sends (an FM receive
    job with APRS decode: frames with a good FCS and their tone measurements, no I/Q). Asserted: a valid FCS,
-   `CALL-SSID>APZRDF` with no digipeaters, the payload (position within 1e-4 degree, `>status`,
+   `CALL-SSID>` the radio's `aprs.tocall` with no digipeaters, the payload (position within 1e-4 degree, `>status`,
    `:ADDRESSEE:text{N`), `aprs.rf_sent` +1, the radio back on its channel, deviation peak 2.0-4.5 kHz, twist under
    6 dB. Printed: mark and space deviation, TX delay (flags before the frame). The position is sent from the DMR
    channel and from the FM VFO.
@@ -437,10 +579,9 @@ is still to run on the HR_C7000 boards. Per-radio levels and results are in the 
 ## 14. Open decisions
 
 - Default triggers: SmartBeaconing on with a 10 min interval fallback, after-PTT and boot off.
-- A registered tocall instead of APZRDF.
 - The LRRP request ID and token for unsolicited reports to BrandMeister; whether LRRP answers should use the APRS
   position when there is no GPS; whether Settings > Location > Send position should drive APRS.
-- The codeplug APRS record's fixed position and frequency encodings.
+- The codeplug APRS record's fixed position encoding.
 - Receive from the HR_C6000's ungated RX RAM (5.3).
 - Settings and debug link section / command numbers may need renumbering when merged with other branches.
 

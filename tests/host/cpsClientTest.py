@@ -4,9 +4,11 @@
 """tools/cps_client.py against cpsSim (the CPS shim on a simulated DM-1701 flash): info, a qdmr-region read, an edited
 write with save-and-reboot, read back, verify, and the flash dump checked byte for byte. Run by `make -C tests/host`."""
 import os
+import shlex
 import sys
 import subprocess
 import tempfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
@@ -22,11 +24,57 @@ def check(cond, what):
         failures += 1
 
 
+def make_area(ars):
+    """A valid codeplug settings area (codeplug-settings.md 2) holding the ARS server key, as a 4 KB sector"""
+    data = (1).to_bytes(2, "little") + (4).to_bytes(2, "little") + ars.to_bytes(4, "little")
+    head = b"RFKV" + bytes([1, 16]) + len(data).to_bytes(2, "little") + zlib.crc32(data).to_bytes(4, "little") + bytes(4)
+    return (head + data).ljust(4096, b"\xff")
+
+
+def area_cases(sim, open_fn, read_area, write):
+    """The settings area through a client: a valid one in the file is written, an erased or damaged one leaves the
+    radio's, and the radio's of a newer version is never written over"""
+    A, B = cps_client.SETTINGS_AREA
+    check(cps_client.area_state(make_area(5)) == "valid" and cps_client.area_state(b"\xff" * 4096) == "empty",
+          "area_state valid / empty")
+    newer = bytearray(make_area(5))
+    newer[4] = 2
+    check(cps_client.area_kept(b"\xff" * 4096, make_area(5)) and not cps_client.area_kept(make_area(6), make_area(5))
+          and cps_client.area_kept(make_area(6), bytes(newer)),
+          "area_kept: an empty file area or a newer radio area keeps the radio's (verify leaves it out)")
+    with tempfile.TemporaryDirectory(prefix="rfoundry cps ") as d:
+        dump = os.path.join(d, "flash.bin")
+        subprocess.run([sim, "--populate", "--dump", dump], stdin=subprocess.DEVNULL, check=True)
+        link = open_fn(f"{shlex.quote(sim)} --image {shlex.quote(dump)} --dump {shlex.quote(dump)}")
+        img = bytearray(read_area(link))
+        check(bytes(img[A:B]) == b"\xff" * 4096, "no area on a new radio")
+        img[A:B] = make_area(3100111)
+        write(link, img)
+        check(bytes(read_area(link)[A:B]) == make_area(3100111), "a valid area is written")
+        img[A:B] = b"\xff" * 4096
+        write(link, img)
+        check(bytes(read_area(link)[A:B]) == make_area(3100111), "an erased area in the file keeps the radio's")
+        bad = bytearray(make_area(3100222))
+        bad[20] ^= 1
+        img[A:B] = bad
+        write(link, img)
+        check(bytes(read_area(link)[A:B]) == make_area(3100111), "a damaged area in the file keeps the radio's")
+        link.close()
+        with open(dump, "r+b") as f:
+            f.seek(A + 4)
+            f.write(b"\x02")                           # a later firmware's area
+        link = open_fn(f"{shlex.quote(sim)} --image {shlex.quote(dump)} --dump {shlex.quote(dump)}")
+        img[A:B] = make_area(3100333)
+        write(link, img)
+        check(read_area(link)[A + 4] == 2, "a newer area is never written over")
+        link.close()
+
+
 def test_channels(sim):
     """cps_client.py test-channels: the image it makes, written through the shim into an empty flash, comes up as the
     FM and the DMR channel, the talk group contact and the zone (433.4500 MHz, TG 91, CC 1)"""
     regions = cps_client.REGIONS["qdmr"]
-    with tempfile.TemporaryDirectory() as d:
+    with tempfile.TemporaryDirectory(prefix="rfoundry cps ") as d:
         path = os.path.join(d, "test.bin")
         dump = os.path.join(d, "flash.bin")
         rc = cps_client.main(["test-channels", path, "--rx", "433.45", "--tg", "91", "--cc", "1", "--id", "9990276",
@@ -45,7 +93,7 @@ def test_channels(sim):
         check(cps_client.decode_channel(moved, 2)["rx_hz"] == 461462500 and
               cps_client.decode_channel(moved, 2)["tx_hz"] == 451875000 and
               cps_client.channel_dmr(moved, 2) == (True, 2, 1), "set_channel_rx / _tx / _cc")
-        cps = cps_client.open_cps(exec_cmd=f"{sim} --dump {dump}")
+        cps = cps_client.open_cps(exec_cmd=f"{shlex.quote(sim)} --dump {shlex.quote(dump)}")
         cps.write_image(img, regions, reboot=False)
         check(not cps_client.compare(img, cps.read_image(regions), regions), "the image reads back")
         cps.close()
@@ -58,12 +106,48 @@ def test_channels(sim):
         check('zone 0 "Test zone" 2: 1 2' in out, f"zone: {out}")
         check('contact 1 "TG 91" id 91 type 0' in out, f"contact: {out}")
 
+        # --repeater: channel 3, duplex (RX the repeater's output, TX --rx), in the zone after the other two
+        path3 = os.path.join(d, "cp3.bin")
+        rc = cps_client.main(["test-channels", path3, "--rx", "433.45", "--tg", "91", "--cc", "1", "--repeater", "438.5"])
+        img3 = cps_client.load_image(path3)
+        check(rc == 0 and cps_client.decode_channel(img3, 3) ==
+              {"name": "DMR RPT 438.5000", "rx_hz": 438500000, "tx_hz": 433450000}, "repeater channel in the image")
+        zone = img3[cps_client.ZONE_DATA + 16:cps_client.ZONE_DATA + 24]
+        check(zone == bytes([1, 0, 2, 0, 3, 0, 0, 0]), f"zone holds channels 1-3: {zone.hex()}")
+
+        # --watch: channel 4, FM receive only, last in the zone; --zone2: zone 2 holding channel 1
+        path4 = os.path.join(d, "cp4.bin")
+        rc = cps_client.main(["test-channels", path4, "--rx", "433.45", "--tg", "91", "--cc", "1", "--watch", "433.5",
+                              "--zone2"])
+        img4 = cps_client.load_image(path4)
+        check(rc == 0 and cps_client.decode_channel(img4, 4) ==
+              {"name": "Watch 433.5000", "rx_hz": 433500000, "tx_hz": 433500000}, "watch channel in the image")
+        _, a4 = cps_client.channel_addr(4)
+        check(img4[a4 + 0x33] & 0x04, "watch channel receive only")
+
+        # --repeater with two frequencies: channel 5, the second site, after channel 4
+        path5 = os.path.join(d, "cp5.bin")
+        rc = cps_client.main(["test-channels", path5, "--rx", "433.45", "--tg", "91", "--cc", "1", "--repeater", "438.5",
+                              "438.6", "--watch", "433.5"])
+        img5 = cps_client.load_image(path5)
+        check(rc == 0 and cps_client.decode_channel(img5, 5) ==
+              {"name": "DMR RPT 438.6000", "rx_hz": 438600000, "tx_hz": 433450000}, "second site in the image")
+        zone = img5[cps_client.ZONE_DATA + 16:cps_client.ZONE_DATA + 28]
+        check(zone == bytes([1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 0, 0]), f"zone holds channels 1-5: {zone.hex()}")
+        zone = img4[cps_client.ZONE_DATA + 16:cps_client.ZONE_DATA + 24]
+        check(zone == bytes([1, 0, 2, 0, 4, 0, 0, 0]), f"zone holds channels 1, 2, 4: {zone.hex()}")
+        z2 = img4[cps_client.ZONE_DATA + 176:cps_client.ZONE_DATA + 176 + 20]
+        check(z2[:11] == b"Test zone 2" and z2[16:20] == bytes([1, 0, 0, 0]) and
+              img4[cps_client.ZONE_BITMAP] & 3 == 3, f"zone 2: {z2.hex()}")
+
 
 def firmware_power(n, count):
     """The level the firmware reads from power byte n (core/codeplug power_from_byte)"""
     step = n - 1
-    if count == 0 or count >= 9:
-        return count - 1 if count and step >= count else step
+    if count == 0:
+        return step
+    if count >= 7:          # core/codeplug POWER_DIRECT_MIN: the top level at 9, one byte per level down
+        return min(max(step - max(9 - count, 0), 0), count - 1)
     return (min(step, 9) * (count - 1) + 4) // 9
 
 
@@ -79,14 +163,16 @@ def test_power_byte():
     cps_client.set_channel_power(img, 2, 1, 5)
     _, a = cps_client.channel_addr(2)
     check(img[a + 0x19] == 3, f"set_channel_power: byte {img[a + 0x19]}")
+    check(cps_client.power_byte(0, 7) == 3 and cps_client.power_byte(6, 7) == 9 and cps_client.power_byte(7, 8) == 9,
+          "7 and 8 levels: one byte per level, the top at 9")
 
 
 def main():
     sim = os.path.join(HERE, "cpsSim")
     regions = cps_client.REGIONS["qdmr"]
-    with tempfile.TemporaryDirectory() as d:
+    with tempfile.TemporaryDirectory(prefix="rfoundry cps ") as d:
         dump = os.path.join(d, "flash.bin")
-        cps = cps_client.open_cps(exec_cmd=f"{sim} --populate --dump {dump}")
+        cps = cps_client.open_cps(exec_cmd=f"{shlex.quote(sim)} --populate --dump {shlex.quote(dump)}")
         info = cps.info()
         check(info["struct"] == 3 and info["radio_type"] == 8 and info["flash_id"] == 0x4018, f"info {info}")
         img = cps.read_image(regions)
@@ -167,10 +253,13 @@ def main():
         path = os.path.join(d, "img.bin")
         with open(path, "wb") as f:
             f.write(back)
-        rc = cps_client.main(["--exec", f"{sim} --image {dump}", "--quiet", "verify", path])
+        rc = cps_client.main(["--exec", f"{shlex.quote(sim)} --image {shlex.quote(dump)}", "--quiet", "verify", path])
         check(rc == 0, "cps_client verify")
     test_channels(sim)
     test_power_byte()
+    radio = cps_client.REGIONS["radio"]
+    area_cases(sim, lambda cmd: cps_client.open_cps(exec_cmd=cmd), lambda c: c.read_image(radio),
+               lambda c, img: c.write_image(img, radio, reboot=False))
     print(f"# cpsClientTest {'FAILED' if failures else 'PASSED'} ({failures} failures)")
     return 1 if failures else 0
 

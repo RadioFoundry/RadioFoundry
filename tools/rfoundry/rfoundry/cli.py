@@ -16,6 +16,8 @@ from . import __version__, boards, bootkey, codecsave, debuglink, manifest as mf
 from . import dfu as dfumod
 from . import release as relmod
 from . import origversion, serialflash, stubroute
+from . import anytone as atmod
+from . import stamp as stampmod
 
 EPILOG = """\
 examples:
@@ -116,6 +118,23 @@ def warn(msg):
     print("warning: " + msg, file=sys.stderr, flush=True)
 
 
+def accept_variant(args, board, code):
+    """The variant's confirmation (board.toml [hardware] variants confirm), as the web flasher's dialog asks it: true
+    to write. --yes accepts it, with the points still printed; with no terminal to ask on, the answer is no"""
+    c = board.variant_confirm(code)
+    if not c:
+        return True
+    say("")
+    say(c["title"])
+    for p in c["points"]:
+        say("  - " + p)
+    if args.yes:
+        say("accepted by --yes: " + c["ack"])
+        return True
+    say(c["ack"])
+    return ask_yes("Accept and install?", default=False)
+
+
 def ask_yes(question, default=False):
     if not sys.stdin.isatty():
         return default
@@ -196,10 +215,20 @@ def resolve_options(args, board, probe, need_all=False):
 
 
 def check_options(board, man, opts):
-    """Refuse an image built for other hardware than the radio's (its manifest's build_options against opts)."""
+    """Refuse an image built for other hardware than the radio's (its manifest's build_options against opts). A local
+    build has no manifest; for_dev_build reads its options from the board name in the image (#941). An option whose
+    values share a board name can't be read there: the radio's value (--option, or its board name) is taken as the
+    image's, and the user is told so."""
     if not board.build_options or not opts:
         return
-    have = board.full_options((man or {}).get("build_options"))
+    man = man or {}
+    if man.get("dev_build"):
+        given = {k: v for k, v in opts.items() if k not in man.get("build_options", {})}
+        if given:
+            say("options  %s: taken as given; the image's board name doesn't say which it was built for"
+                % ", ".join("%s=%s" % kv for kv in sorted(given.items())))
+        opts = {k: v for k, v in opts.items() if k not in given}
+    have = board.full_options(man.get("build_options"))
     for k, v in opts.items():
         if have.get(k) != v:
             raise UsageError("the image is the %s=%s build, the radio needs %s=%s: refusing" % (k, have.get(k), k, v))
@@ -252,6 +281,12 @@ def load_image(args, board_hint):
                os.path.basename(man_path)))
         return board, m, image, None
     hint = boards.get(board_hint) if board_hint else None
+    if hint is not None and hint.family == "anytone-update":
+        # a local build: rfoundry_<board>.bin
+        m = mf.for_dev_build(hint, image)
+        mf.verify(m, image, hint.id)
+        say("image    %s: a local %s build, %d bytes" % (os.path.basename(img_path), hint.name, len(image)))
+        return hint, m, image, None
     if hint is not None and hint.family == "serial-loader":
         # a local HR_C7000 build: rfoundry_<board>.bin, or the build's _codec.bin with the codec slot merged in
         app, slot = serialflash.split_slot(hint, image)
@@ -284,6 +319,29 @@ def load_image(args, board_hint):
     mf.verify(m, image, board.id)
     warn("no manifest: treating %s as a local %s build (nothing to verify it against)" % (img_path, board.name))
     return board, m, image, None
+
+
+STAMP_WHY = {"given": "--model", "running": "the model the radio reports now, kept",
+             "identity": "the update mode's identity names it", "default": "the %s's own; --model names another"}
+
+
+def stamp_image(args, board, man, image, running=None, identity=None):
+    """The image with the radio's model in its image stamp (docs/spec/image-stamp.md), patched after the manifest check.
+    running: VERSION model= of the RadioFoundry the install replaces; identity: the update mode's identity
+    answer. A board with no look models, and an image without a stamp record, are written as they are."""
+    try:
+        given = stampmod.model_arg(board.stamp, getattr(args, "model", None))
+        model, why = stampmod.choose(board.stamp, given, running, identity)
+        if model is None:
+            return image
+        if stampmod.find(image, man) is None and why != "given":
+            say("stamp    the image has no image stamp (a build from before it): the radio shows %s" % board.name)
+            return image
+        out = stampmod.patch(image, model, man)
+    except stampmod.StampError as e:
+        raise UsageError(str(e))
+    say("stamp    model %s (%s)" % (model, STAMP_WHY[why] % board.name if why == "default" else STAMP_WHY[why]))
+    return out
 
 
 def stock_codec(stock, key, board=None):
@@ -353,38 +411,111 @@ def get_key(args, board, stock, sim_key=None):
                      % (board.name, stock_hint(board, key=True)))
 
 
-def get_saved_codec(args, board, probe):
-    """The codec read back from the radio, or the copy saved from it earlier (codecsave.py). A radio running RadioFoundry with
-    this codec hands over a copy: before every update where an update erases it, once on the other boards. Else the
-    copy an earlier run saved (an update that stopped halfway, a radio back on stock firmware or in its bootloader)."""
-    saved = codecsave.load(board)
-    has_codec = bool(probe) and probe.get("codec") == board.codec.id
-    if has_codec and not args.no_probe and (not board.keep_codec_supported or saved is None):
+class Saved(tuple):
+    """A codec copy for this install, (profile, segments) with where it came from: origin "radio" (read back from the
+    connected radio now) or "saved" (a copy saved on this computer earlier), path (the file it is saved in) and uid
+    (the chip UID of the radio it came from, None when unknown)."""
+
+    def __new__(cls, prof, parts, origin, path=None, uid=None):
+        t = tuple.__new__(cls, (prof, parts))
+        t.origin, t.path, t.uid = origin, path, uid
+        return t
+
+
+def get_saved_codec(args, board, probe, move=False):
+    """The codec read back from the radio, or the copy saved from it earlier (codecsave.py), as a Saved, or None. A
+    radio running RadioFoundry with this codec hands over a copy: before every update where an update erases it, once
+    on the other boards. A radio whose codec is where an earlier release put it (board.codec_former) is always read
+    first, before anything is erased: this release's application uses that flash, and the copy is what the codec is
+    written from where it goes now. A copy saved earlier is used only where the radio can't be read: an update that
+    stopped halfway, a radio back on stock firmware or in its bootloader. Where the probe gives the radio's chip UID,
+    only a copy saved from that radio is used for a move (codecsave.find). move: the codec moves for another reason
+    (the stub route found a window in the application's flash), handled as a former layout. The copy is never
+    deleted."""
+    codec = probe.get("codec") if probe else None
+    uid = probe.get("uid") if probe else None
+    live = bool(probe) and "age_s" not in probe		# answered now, not remembered (state.recent_probe)
+    current = bool(probe) and board.codec_present(codec)
+    former = move or (codec is not None and codec in board.codec_former)
+    saved = codecsave.find(board, uid=uid, strict=former)
+    if (current or former) and live and not args.no_probe and (former or not board.keep_codec_supported or saved is None):
         say("codec    reading it back from the radio over the debug link (a read, nothing is written to the radio); "
             "this can take a few minutes")
         progress, finish = _read_progress()
         try:
-            got = codecsave.from_radio(board, args.port, progress=progress)
+            got = codecsave.from_radio(board, args.port or probe.get("port"), progress=progress, uid=uid)
         finally:
             finish()
         if got:
-            say("codec    read back from the radio (debug link) and checked; saved in %s" % codecsave.save(board, got[1]))
-            return got
-    if saved and not (has_codec and board.keep_codec_supported):
-        say("codec    the copy saved from this radio earlier, checked: %s" % codecsave.path(board))
-    return saved
+            try:
+                p = codecsave.save(board, got[1], uid=uid)
+                kept = codecsave.find(board, uid=uid, strict=True) if former else True
+            except OSError as e:
+                p, kept = None, False
+                warn("the codec copy could not be saved on this computer: %s" % e)
+            if former and (not kept or (kept.prof, kept.parts) != tuple(got)):
+                # a move cut short is finished from this copy: one that isn't on disk, intact, can't be used for it
+                raise UsageError("the codec was read back from the radio, but the copy could not be saved on this "
+                                 "computer (%s), and a move that stops halfway is finished from it: nothing was "
+                                 "written. Free the folder, or flash with --stock FILE (%s)"
+                                 % (p or codecsave.path(board, uid=uid), stock_hint(board)))
+            say("codec    read back from the radio (debug link) and checked; saved in %s" % p)
+            return Saved(got[0], got[1], "radio", p, uid)
+        if former:
+            warn("the codec could not be read back from the radio (codec=%s)" % codec)
+    if saved is None:
+        if former and uid and codecsave.copies(board):
+            warn("the codec copies saved on this computer are from another radio (or from an earlier rfoundry, which "
+                 "didn't note the radio): not used for this one")
+        return None
+    if not (current and board.keep_codec_supported):
+        whose = ("saved from this radio" if uid and saved.uid == uid else
+                 "saved by an earlier rfoundry, which didn't note the radio" if saved.uid is None else
+                 "saved from the radio with chip UID %s" % saved.uid)
+        say("codec    the copy %s, checked: %s" % (whose, saved.path))
+    return Saved(saved.prof, saved.parts, "saved", saved.path, saved.uid)
+
+
+def codec_from_source(args, board, d, saved, stock, merged=None, sim_key=None):
+    """(profile, segments as the merge writes them) for a merge decision d: from the codec read back or saved (d.source
+    "saved"), else from the stock file (--stock), else from the codec merged into the image. A stock file is checked
+    to give this board's codec, and says how it was checked. Used by both routes. Returns (profile, segments, key):
+    key is the bootloader key when a stock container had to be decrypted, else None"""
+    if d.source == "saved":
+        return saved[0], codecsave.segments(saved[0], saved[1]), None
+    if stock is None and merged:
+        return merged[0], merged[1], None
+    key = None
+    if stock == "synthetic":
+        stock_bytes, profiles, _, _ = stockfw.build_synthetic_stock(sim_key, random.Random(7),
+                                                                    stockfw.profile_for_board(board.id))
+        prof, csegs = stockfw.extract(stock_bytes, sim_key, profiles)
+        return prof, stockfw.codec_segments(prof, csegs), None
+    if stockfw.is_container(stock):
+        key = get_key(args, board, stock, sim_key)
+    prof, csegs = stock_codec(stock, key, board.id)
+    if prof["board"] != board.id or prof["codec_profile"] != board.codec.id:
+        raise UsageError("the stock file holds the %s codec %s, the image expects the %s codec %s"
+                         % (prof["board"], prof["codec_profile"], board.id, board.codec.id))
+    if stockfw.is_container(stock):
+        say("stock    %s verified (SHA-256), codec windows decrypted and checked" % prof["name"])
+    else:
+        say("stock    a flash readout of a radio with %s: codec windows found and checked (SHA-256)"
+            % stockfw.layout_name(prof))
+    return prof, stockfw.codec_segments(prof, csegs), key
 
 
 # ---------------------------------------------------------------------------------------------------------------
 # the codec decision
 
 class Decision:
-    def __init__(self, mode, why, risk=None, expect_codec=True, source="stock"):
+    def __init__(self, mode, why, risk=None, expect_codec=True, source="stock", moves=False):
         self.mode = mode
         self.why = why
         self.risk = risk
         self.expect_codec = expect_codec
         self.source = source		# a merge's codec: "stock" (the stock file) or "saved" (read back from the radio)
+        self.moves = moves		# a merge that moves the codec out of a former layout (board.codec_former)
 
 
 def decide_codec(board, manifest, requested, have_stock, probe, stock_installed, ask=None, have_saved=False,
@@ -419,9 +550,23 @@ def decide_codec(board, manifest, requested, have_stock, probe, stock_installed,
             raise UsageError("the radio reported board %r over its debug link, but this image is for the %s: refusing"
                              % (probe.get("board"), board.name))
         codec = probe.get("codec")
-        if codec == profile:
+        if codec == profile or board.codec_present(codec):
             return Decision(planmod.KEEP, "RadioFoundry on the radio checked its codec (%s: where it is and every window's CRC) "
                             "and the codec sectors are left alone" % codec)
+        if codec in board.codec_former and requested != planmod.KEEP:
+            # the codec is where an earlier release put it, partly in flash this release's application uses: it moves.
+            # The copy was read back and saved before this (get_saved_codec), so an install that stops at any step
+            # is finished by running it again
+            moved = ("the radio's codec is where earlier releases kept it (%s), in flash this release's firmware "
+                     "uses, so it moves to where this release keeps it" % codec)
+            if have_saved:
+                return Decision(planmod.MERGE, moved + ": written from the codec copy",
+                                source="saved", moves=True)
+            if have_stock:
+                return Decision(planmod.MERGE, moved + ": written from your stock file", moves=True)
+            raise UsageError(moved + ", and it could not be read back from the radio: nothing was written. Start the "
+                             "radio with RadioFoundry and connect it (rfoundry reads the codec back and saves a copy), "
+                             "or %s" % merge_hint)
         if codec is None:
             what = "firmware too old to report its codec"
         else:
@@ -603,8 +748,10 @@ def store_learned(port, board, learned, log=say, link_fn=None):
         action, i, c, held = origversion.hwopt_action(opts, name, choice)
         if action == "store":
             link.hwopt_set(i, c)
+            # the radio says whether a restart is still due (none when it already runs that choice)
+            restart = link.hwopts()[i].get("state") == "restart"
             log("stored   %s %s, from original firmware %s%s" % (name.lower(), choice, learned["version"],
-                "; it applies from the next start: switch the radio off and on" if opts[i]["restart"] else ""))
+                "; it applies from the next start: switch the radio off and on" if restart else ""))
         elif action == "same":
             log("ok       the radio already holds %s %s" % (name.lower(), choice))
         elif action == "mismatch":
@@ -615,6 +762,70 @@ def store_learned(port, board, learned, log=say, link_fn=None):
             log("note     this RadioFoundry build has no %s %s: nothing stored" % (name.lower(), choice))
     except (debuglink.LinkError, OSError) as e:
         warn("could not store the %s (%s): %s" % (name.lower(), e, learned_hint(board, learned)))
+    finally:
+        link.close()
+
+
+def ask_choice(name, choices, versions):
+    """On a terminal: which choice of the hardware option `name` (an index), or None."""
+    if not sys.stdin.isatty():
+        return None
+    say("")
+    for i, c in enumerate(choices):
+        say("  %d  %s%s" % (i + 1, c, ("   (original firmware %s)" % ", ".join(m + ".xx" for m in versions[i]))
+                                     if versions[i] else ""))
+    while True:
+        try:
+            a = input("%s (1-%d, Enter to set it on the radio later): " % (name, len(choices))).strip()
+        except EOFError:
+            return None
+        if not a:
+            return None
+        if a.isdigit() and 1 <= int(a) <= len(choices):
+            return int(a) - 1
+
+
+def hwopt_prompt(port, board, log=say, choose=ask_choice, link_fn=None):
+    """After the install: a hardware option the radio still needs from a person (it can't detect it and the install
+    didn't learn it) is asked for on a terminal, else said plainly with where to set it on the radio. A restart still
+    due is said too. The radio won't transmit until either is done."""
+    try:
+        link = (link_fn or debuglink.Link)(port)
+    except Exception:
+        return
+    try:
+        p = origversion.pending_hwopt(link.hwopts())
+        if p is None:
+            return
+        i, o = p
+        if o["state"] == "restart":
+            warn("switch the radio off and on: its %s applies from the next start. It won't transmit until then"
+                 % o["name"].lower())
+            return
+        spec = board.original_version if board.original_version and board.original_version.get("hwopt") == o["name"] \
+            else None
+        warn("the radio can't detect its %s and won't transmit until it knows it (receiving works). Not sure? Pick "
+             "the first; if the radio then hears nothing on a channel it should hear, pick another" % o["name"].lower())
+        while True:
+            c = choose(o["name"], o["choices"], [origversion.majors_for(spec, x) for x in o["choices"]])
+            if c is None:
+                warn("set it on the radio: Settings > Advanced > Hardware > %s. The home screen reminds you until "
+                     "then" % o["name"])
+                return
+            try:
+                link.hwopt_set(i, c)
+            except debuglink.LinkError as e:
+                warn("the radio refused %s %s (%s): it doesn't match what the radio found on its board. Pick another"
+                     % (o["name"].lower(), o["choices"][c], e))
+                continue
+            if link.hwopts()[i].get("state") == "restart":
+                log("stored   %s %s: switch the radio off and on, it applies from the next start"
+                    % (o["name"].lower(), o["choices"][c]))
+            else:
+                log("stored   %s %s: the radio is ready to transmit" % (o["name"].lower(), o["choices"][c]))
+            return
+    except (debuglink.LinkError, OSError) as e:
+        warn("could not read the radio's hardware options (%s): check Settings > Advanced > Hardware on the radio" % e)
     finally:
         link.close()
 
@@ -651,6 +862,8 @@ def cmd_flash(args):
     board, man, image, merged = load_image(args, args.board)
     if board.family == "serial-loader":
         return cmd_flash_serial(args, board, man, image, merged)
+    if board.family == "anytone-update":
+        return cmd_flash_anytone(args, board, man, image)
     if board.family == "serial-iap":
         raise UsageError("%s is installed with the web flasher or stub/stubtool.py, not with rfoundry" % board.name)
     if args.route == serialflash.STUB:
@@ -682,7 +895,8 @@ def cmd_flash(args):
         saved = get_saved_codec(args, board, probe)
     if merged and args.codec != planmod.KEEP:
         d = Decision(planmod.MERGE, "the image carries the codec (%s), so it is written from the image"
-                     % merged[0]["codec_profile"])
+                     % merged[0]["codec_profile"],
+                     moves=bool(probe) and probe.get("codec") in board.codec_former)
     else:
         d = decide_codec(board, man, args.codec, stock is not None, probe, args.stock_installed, interactive,
                          have_saved=saved is not None)
@@ -693,31 +907,13 @@ def cmd_flash(args):
     codec_segs = []
     codec_prof = None	# the stock profile whose layout the merge writes
     key = None
-    if d.mode == planmod.MERGE and merged:
-        codec_prof, codec_segs = merged
-    elif d.mode == planmod.MERGE and d.source == "saved":
-        codec_prof, codec_segs = saved[0], codecsave.segments(*saved)
-    elif d.mode == planmod.MERGE:
-        if stock == "synthetic":
-            stock_bytes, profiles, _, _ = stockfw.build_synthetic_stock(sim_key, random.Random(7),
-                                                                        stockfw.profile_for_board(board.id))
-            prof, csegs = stockfw.extract(stock_bytes, sim_key, profiles)
-        else:
-            if stockfw.is_container(stock):
-                key = get_key(args, board, stock, sim_key)
-            prof, csegs = stock_codec(stock, key, board.id)
-            if prof["board"] != board.id or prof["codec_profile"] != board.codec.id:
-                raise UsageError("the stock file holds the %s codec %s, the image expects the %s codec %s"
-                                 % (prof["board"], prof["codec_profile"], board.id, board.codec.id))
-            if stockfw.is_container(stock):
-                say("stock    %s verified (SHA-256), codec windows decrypted and checked" % prof["name"])
-            else:
-                say("stock    a flash readout of a radio with %s: codec windows found and checked (SHA-256)"
-                    % stockfw.layout_name(prof))
-        codec_prof, codec_segs = prof, stockfw.codec_segments(prof, csegs)
+    if d.mode == planmod.MERGE:
+        codec_prof, codec_segs, key = codec_from_source(args, board, d, saved, None if merged else stock, merged,
+                                                        sim_key)
 
+    image = stamp_image(args, board, man, image, running=(probe or {}).get("model"))
     p = planmod.make_plan(board, mf.segments(man, image), d.mode, codec_segs,
-                          board.merge_windows(codec_prof) if codec_segs else None)
+                          board.merge_windows(codec_prof) if codec_segs else None, vector_last=d.moves)
     say("")
     say("plan:")
     for line in p.describe():
@@ -812,15 +1008,95 @@ def _progress(unit):
     return progress
 
 
+def _in_app(board, windows):
+    """The windows (addr, length) that lie in the application's flash"""
+    lo, hi = board.app_region
+    return [(a, n) for a, n in windows or () if a < hi and a + n > lo]
+
+
+def stub_codec_move(args, board, image, merged=None):
+    """(image, source) for the stub route: the image as it is and source None, unless the radio's codec lies in flash
+    this build uses: it is where an earlier release put it (board.codec_former), or the descriptor in the radio's flash
+    names a window in the application's flash. Then the codec is merged into the image, so the stub writes it where it
+    goes now in the same install, and source says where it came from: a Saved (read back now, or saved earlier) or
+    "stock" (--stock) or "image" (the codec merged into the image). The stub erases sector 3 first: a radio that stops
+    halfway starts in its bootloader, and the bootloader route finishes the move from the same source. Everything is
+    checked before the radio is handed to the stub: a move with no source, or with --codec keep, is refused there and
+    nothing on the radio changes."""
+    if not board.codec_former:
+        return image, None
+    probe = get_probe(args)
+    codec = probe.get("codec") if probe else None
+    former = codec in board.codec_former
+    live = bool(probe) and "age_s" not in probe
+    stray = []
+    if live and not former and not board.codec_present(codec):
+        wins = codecsave.descriptor_windows(args.port or probe.get("port"))
+        if wins is None:
+            say("codec    the codec descriptor could not be read; the stub checks it again before it erases anything")
+        stray = _in_app(board, wins)
+    if not (former or stray):
+        return image, None
+    where = ("is where earlier releases kept it (%s)" % codec if former else
+             "has a window in flash this build uses (0x%08X, the descriptor in the radio's flash says so)" % stray[0][0])
+    if args.codec == planmod.KEEP:
+        raise UsageError("the radio's codec %s, so this install has to move it and can't keep it: nothing was written. "
+                         "Run it again without --codec keep (rfoundry reads the codec back from the radio first)"
+                         % where)
+    saved = get_saved_codec(args, board, probe, move=True)
+    stock = None if merged else load_stock(args)
+    have_stock = stock is not None or bool(merged)
+    if former:
+        d = decide_codec(board, {}, args.codec, have_stock, probe, None, None, have_saved=saved is not None)
+    elif saved is not None:
+        d = Decision(planmod.MERGE, "the radio's codec %s: it moves, written from the codec copy" % where,
+                     source="saved", moves=True)
+    elif have_stock:
+        d = Decision(planmod.MERGE, "the radio's codec %s: it moves, written from %s" % (
+            where, "the codec merged into the image" if merged else "your stock file"), moves=True)
+    else:
+        raise UsageError("the radio's codec %s, and it could not be read back from the radio: nothing was written. "
+                         "Start the radio with RadioFoundry and connect it (rfoundry reads the codec back and saves a "
+                         "copy), or flash with --stock FILE (%s)" % (where, stock_hint(board)))
+    say("codec    %s: %s" % (d.mode.upper(), d.why))
+    if d.mode != planmod.MERGE:		# decide_codec merges or raises for a former layout unless asked to keep
+        raise UsageError("the radio's codec %s, and this install can't keep it: nothing was written" % where)
+    prof, segs, _ = codec_from_source(args, board, d, saved, stock, merged)
+    try:
+        image = stockfw.merge(image, prof, segs)
+    except stockfw.StockError as e:
+        raise UsageError(str(e))
+    return image, (saved if d.source == "saved" else "image" if stock is None else "stock")
+
+
+def stub_move_note(source):
+    """What finishes a move the stub route started and didn't end, for each codec source"""
+    if isinstance(source, Saved):
+        return ("run the same install again (through the bootloader route, no --route, if the radio now starts in "
+                "its bootloader): the codec copy saved in %s finishes the move" % source.path)
+    if source == "stock":
+        return ("run the same install again with the same --stock file (through the bootloader route, no --route, if "
+                "the radio now starts in its bootloader): the codec is written from it")
+    return ("run the same install again with the same image (through the bootloader route, no --route, if the radio now "
+            "starts in its bootloader): the codec merged into it finishes the move")
+
+
 def cmd_flash_stub(args, board, image, merged):
     """A radio with a flash stub route (stubroute.py): RadioFoundry must be running with stub entry."""
     if board.id not in stubroute.BOARDS:
         raise UsageError("the %s has no flash stub; use the bootloader route" % board.name)
     if args.simulate:
         raise UsageError("--simulate does not cover the stub route")
-    if merged:
+    image, source = stub_codec_move(args, board, image, merged)
+    if board.stamp or args.model:
+        # the model the radio reports now; with no answer here the image stays blank, and stubtool, which asks the radio
+        # for its VERSION before the stub goes in, keeps the radio's model in it
+        probe = get_probe(args, log=lambda *a: None)
+        if args.model or (probe and "age_s" not in probe):
+            image = stamp_image(args, board, None, image, running=(probe or {}).get("model"))
+    if merged and source is None:
         warn("the codec in this image is ignored: the stub route keeps the radio's own codec")
-    if args.codec == "merge" or (args.stock and args.codec == "auto"):
+    if source is None and (args.codec == "merge" or (args.stock and args.codec == "auto")):
         warn("the stub route never writes a codec; --stock is ignored (use the bootloader route to write one)")
     say("route    stub: the radio must be ON and run RadioFoundry built with CONFIG_STUB_ENTRY=y")
     if args.dry_run:
@@ -832,6 +1108,8 @@ def cmd_flash_stub(args, board, image, merged):
         rc = stubroute.run(board, image, args.port, log=say)
     except stubroute.StubRouteError as e:
         raise UsageError(str(e))
+    if rc and source is not None:
+        say("note     the codec move may not have finished: " + stub_move_note(source))
     return rc
 
 
@@ -880,16 +1158,19 @@ def cmd_flash_serial(args, board, man, app, slot):
             offered = sf.stub_offered(dev)
             say("radio    RadioFoundry running on %s: board %s, git %s, codec %s, stub entry %s"
                 % (dev, probe.get("board"), probe.get("git"), probe.get("codec"), "yes" if offered else "no"))
-    route, why = sf.choose_route(args.route, probe, offered)
+    left = (bool(dev) and not probe and not args.no_probe and args.route != sf.BOOTLOADER
+            and sf.stub_left_running(dev, board.id))
+    route, why = sf.choose_route(args.route, probe, offered, left)
     say("route    %s: %s" % (route.upper(), why))
     mode, cwhy, risk, expect_codec, source = sf.decide_codec(board, route, args.codec, slot is not None,
-                                                             stock is not None, probe)
+                                                             stock is not None, probe, left and route == sf.STUB)
     if mode == planmod.MERGE and source == "file":
         slot, name = sf.slot_from_file(board, app, stock)
         say("stock    %s verified (SHA-256), codec slot built" % name)
     say("codec    %s: %s" % (mode.upper(), cwhy))
     if risk:
         warn(risk)
+    app = stamp_image(args, board, man, app, running=(probe or {}).get("model"))
     raw = sf.contiguous(board, app, slot if mode == planmod.MERGE else None)
 
     say("")
@@ -915,13 +1196,15 @@ def cmd_flash_serial(args, board, man, app, slot):
     elif not args.yes and not ask_yes("Write the changed sectors now?", default=True):
         say("nothing done")
         return 1
-    started = flash_started(args, board, man)
+    started, restarted = flash_started(args, board, man), True
     try:
         if route == sf.STUB:
-            written, same = sf.flash_stub(dev, raw, log=lambda m: say("         " + m),
-                                          progress=_progress("changed sectors"))
-            say("done     %d sector(s) written, %d unchanged, every one checked by CRC; the radio restarts into RadioFoundry %s"
-                % (written, same, man.get("version")))
+            written, same, restarted = sf.flash_stub(dev, raw, log=lambda m: say("         " + m),
+                                                     progress=_progress("bytes"), board_id=board.id,
+                                                     left_running=left)
+            say("done     %d sector(s) written, %d unchanged, every one checked by CRC; %s"
+                % (written, same, "the radio restarts into RadioFoundry %s" % man.get("version") if restarted else
+                   "turn the radio off and on to start RadioFoundry %s" % man.get("version")))
         else:
             sf.flash_bootloader(dev, raw, board, log=say, progress=_progress("blocks"), wait_s=args.wait,
                                 name=os.path.basename(args.image or "rfoundry.bin"))
@@ -931,9 +1214,100 @@ def cmd_flash_serial(args, board, man, app, slot):
         raise
     flash_finished(started)
     state.forget_probe()
-    if args.no_verify:
+    if args.no_verify or (route == sf.STUB and not restarted):
         return 0
     return verify_serial(dev, board, man, expect_codec)
+
+
+def _anytone_connect(args, board):
+    """The radio in update mode: (Radio, model, variant code). Nothing is written."""
+    for line in bootloader_steps_lines(board):
+        say(line)
+    radio = atmod.Radio(atmod.open_port(args.port), log=say, hello=atmod.hello_of(board))
+    radio.hello()
+    model, hw, ver = radio.identify()
+    got = atmod.variant_of(board, model)
+    say("radio    update mode, model %s (hardware %d, protocol %s): %s"
+        % (model, hw, ver, "%s, %s" % (got, board.variant_name(got)) if got else "not a %s" % board.name))
+    return radio, model
+
+
+def bootloader_steps_lines(board):
+    return ["update mode: " + s for s in board.bootloader_steps]
+
+
+def _anytone_write(args, board, man, radio, addr, data, what):
+    if not args.yes and not ask_yes("Write %s (%d bytes) now?" % (what, len(data)), default=True):
+        say("nothing done")
+        return 1
+    started = flash_started(args, board, man) if man else None
+    try:
+        n = radio.write(addr, data, progress=_progress("frames"))
+    except BaseException as e:
+        flash_finished(started, e)
+        raise
+    flash_finished(started)
+    say("done     %d frames written and acknowledged; the radio installs %s and restarts" % (n, what))
+    return 0
+
+
+def cmd_flash_anytone(args, board, man, data):
+    """The AnyTone update mode (anytone.py): the radio is identified by its model answer, and an image for
+    another MCU is refused. The image goes in as it is: it needs nothing from the stock file."""
+    if args.simulate or args.key or args.stock_installed or args.route != serialflash.AUTO:
+        raise UsageError("the %s takes none of --simulate, --key, --stock-installed, --route" % board.name)
+    if args.stock or args.codec != "auto":
+        warn("the %s image needs nothing from the stock file: --stock and --codec are ignored" % board.name)
+    atmod.check_fits(board, board.app_base, data)
+    say("")
+    say("plan:")
+    say("  write %d bytes at 0x%08X through the update mode (%d frames)"
+        % (len(data), board.app_base, atmod.frames_needed(len(data))))
+    if board.stamp or args.model:
+        say("  the model goes in the image stamp once the update mode answers (docs/spec/image-stamp.md)")
+    say("")
+    if args.dry_run:
+        say("dry run: nothing was written")
+        return 0
+    # a radio that runs RadioFoundry now keeps its model: asked before it goes into update mode
+    running = None
+    if (board.stamp or args.model) and not args.no_probe:
+        p = debuglink.probe() or state.recent_probe()
+        pb = boards.from_debuglink_name((p or {}).get("board") or "")
+        running = p.get("model") if pb is not None and pb.id == board.id else None
+    radio, model = _anytone_connect(args, board)
+    got = atmod.check_install(board, model, args.variant)
+    # the application starts the data, so the manifest's stamp offset holds there too
+    data = stamp_image(args, board, man, data, running=running, identity=model)
+    note = board.variant_notice(got)
+    if note:
+        say("note: %s" % note)
+    if not accept_variant(args, board, got):
+        say("nothing done")
+        return 1
+    rc = _anytone_write(args, board, man, radio, board.app_base, data, "RadioFoundry %s" % man.get("version"))
+    if rc == 0:
+        state.forget_probe()
+    return rc
+
+
+def cmd_restore_stock(args):
+    """A vendor firmware set back through the update mode, for the radio whose model its .spi names"""
+    board = pick_board(args.board, "restore-stock", boards.by(family="anytone-update"))
+    if board.family != "anytone-update":
+        raise UsageError("restore-stock is for the radios with a vendor update mode (%s); the others go back to "
+                         "stock with the manufacturer's tool or a backup" % ", ".join(
+                             b.name for b in boards.by(family="anytone-update")))
+    addr, data, models = atmod.read_stock(os.path.expanduser(args.cdd))
+    atmod.check_fits(board, addr, data, board.restore_end)
+    say("stock    %s: %d bytes at 0x%08X, for model %s" % (os.path.basename(args.cdd), len(data), addr,
+                                                         " or ".join(sorted(models))))
+    if args.dry_run:
+        say("dry run: nothing was written")
+        return 0
+    radio, model = _anytone_connect(args, board)
+    atmod.check_restore(board, model, models, args.variant)
+    return _anytone_write(args, board, None, radio, addr, data, "the stock firmware")
 
 
 def verify_serial(dev, board, man, expect_codec, wait_s=25, probe_fn=None, sleep=time.sleep):
@@ -949,7 +1323,7 @@ def verify_serial(dev, board, man, expect_codec, wait_s=25, probe_fn=None, sleep
         warn("the radio reports git %s, the image is %s" % (p.get("git"), want_git))
         return 1
     say("radio    running RadioFoundry git %s, codec %s" % (p.get("git"), p.get("codec")))
-    if p.get("codec") == board.codec.id:
+    if board.codec_present(p.get("codec")):
         say("ok       DMR voice is ready")
         return 0
     say("note     the radio has no usable codec (codec=%s): FM works, DMR voice is off. Flash again with --stock FILE "
@@ -1001,14 +1375,23 @@ def verify_after(args, board, man, d, wait_s=25, learned=None):
         if hint:
             say("note     " + hint)
         return 0
+    pb = boards.from_debuglink_name(p.get("board") or "")
+    if pb is None or pb.id != board.id:
+        # another radio running RadioFoundry answered first (no --port): nothing of it is remembered or changed
+        say("the %s answered on %s, not the %s: not checked. Run 'rfoundry probe --port PORT' with the %s's port to "
+            "check it" % (p.get("board"), p["port"], board.name, board.name))
+        if hint:
+            say("note     " + hint)
+        return 0
     state.remember_probe(p)
     store_learned(p["port"], board, learned)
+    hwopt_prompt(p["port"], board)
     want_git = man.get("git")
     if want_git and want_git != "unknown" and not (p.get("git") or "").startswith(want_git):
         warn("the radio reports git %s, the image is %s" % (p.get("git"), want_git))
         return 1
     say("radio    running RadioFoundry git %s, codec %s" % (p.get("git"), p.get("codec")))
-    if p.get("codec") == board.codec.id:
+    if board.codec_present(p.get("codec")):
         say("ok       DMR voice is ready")
         return 0
     say("note     the radio has no usable codec (codec=%s): FM works, DMR voice is off. Flash again with --stock "
@@ -1027,17 +1410,36 @@ def cmd_probe(args):
     b = boards.from_debuglink_name(p.get("board") or "")
     say("radio    %s on %s, RadioFoundry git %s, chip %s" % (p.get("board"), p["port"], p.get("git"), p.get("uid") or "?"))
     say("codec    %s" % p.get("codec"))
-    if b and p.get("codec") == b.codec.id:
+    if b and b.codec_present(p.get("codec")):
         say("ok       the codec can be kept: 'rfoundry flash' will leave the codec sectors alone (remembered for "
             "%d min)" % (state.PROBE_MAX_AGE_S // 60))
     elif p.get("codec") is None:
         say("note     this RadioFoundry build doesn't report its codec; flash with --stock once to be sure")
+    elif b and p.get("codec") in b.codec_former:
+        say("ok       the codec is where earlier releases kept it: 'rfoundry flash' reads it back from the radio and "
+            "moves it")
     else:
         say("note     no codec to keep; flash with --stock FILE (%s)" % stock_hint(b))
     return 0
 
 
 def cmd_detect(args):
+    if args.board and boards.get(args.board).family == "anytone-update":
+        board = boards.get(args.board)
+        radio, model = _anytone_connect(args, board)
+        got = atmod.variant_of(board, model)
+        if got is None:
+            return 1
+        runs = board.variant_boards.get(got)
+        why = board.variant_blocked(got)
+        say("         %s" % ("RadioFoundry can't be installed on it yet: %s" % why if why else
+                            "RadioFoundry installs on it" if runs == board.id else
+                            "RadioFoundry installs on it with the %s image (board %s)" % (runs, runs) if runs else
+                            "no RadioFoundry image for this variant: only its stock firmware can be written"))
+        note = board.variant_notice(got) if not why and runs else None
+        if note:
+            say("         %s" % note)
+        return 0
     p = debuglink.probe(args.port, log=say) if not args.no_probe else None
     if p:
         say("RadioFoundry      %s on %s: git %s, codec %s" % (p.get("board"), p["port"], p.get("git"), p.get("codec")))
@@ -1182,7 +1584,12 @@ def build_parser():
     f.add_argument("--route", choices=serialflash.ROUTES, default=serialflash.AUTO,
                    help="DM-1801 Pro, DM-32UV: auto (default): the stub when the radio runs RadioFoundry with stub entry, else "
                         "Baofeng's update mode; stub; bootloader (update mode, PTT and SK1 at power-on)")
+    f.add_argument("--variant", metavar="CODE", help="radios with a vendor update mode: the hardware variant you know "
+                   "the radio is (board.toml [hardware] variants); refused if the radio says otherwise")
     f.add_argument("--no-verify", action="store_true", help="don't check the radio after it restarts")
+    f.add_argument("--model", metavar="MODEL", help="radios sold under several names: the model the radio shows (a "
+                   "look id or model from the board's registry entry). Default: the model the radio reports, else what "
+                   "its update mode's identity settles, else the board's own")
     f.add_argument("--no-version-read", action="store_true",
                    help="a radio whose hardware revision follows its original firmware (board.toml "
                         "[flash.original_version]): don't read that firmware's version before the bootloader")
@@ -1218,6 +1625,17 @@ def build_parser():
     m.add_argument("--board")
     m.set_defaults(fn=cmd_merge)
 
+    r = sub.add_parser("restore-stock", help="write a vendor firmware set back through the radio's update mode "
+                       "(radios with a vendor update mode)")
+    r.add_argument("cdd", help="the vendor firmware .CDD, with its .CDI and .spi beside it")
+    r.add_argument("--board")
+    r.add_argument("--port", help="the radio's USB serial port (found when it is the only one)")
+    r.add_argument("--variant", metavar="CODE", help="the hardware variant you know the radio is")
+    r.add_argument("--dry-run", action="store_true", help="check the files, touch nothing")
+    r.add_argument("--yes", "-y", action="store_true", help="don't ask")
+    r.add_argument("--no-reporting", action="store_true", help="don't send the RadioFoundry project the result")
+    r.set_defaults(fn=cmd_restore_stock)
+
     g = sub.add_parser("download", help="download a release image and manifest, verified")
     g.add_argument("--release", default="latest")
     g.add_argument("--repo", default=relmod.DEFAULT_REPO)
@@ -1237,7 +1655,7 @@ def main(argv=None):
     try:
         return args.fn(args)
     except (UsageError, mf.ManifestError, planmod.PlanError, dfumod.DfuError, relmod.ReleaseError,
-            stockfw.StockError, serialflash.SerialError, KeyError) as e:
+            stockfw.StockError, serialflash.SerialError, atmod.UpdateError, KeyError) as e:
         print("error: %s" % (e.args[0] if isinstance(e, KeyError) and e.args else e), file=sys.stderr)
         return 2
     except OSError as e:

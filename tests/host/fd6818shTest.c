@@ -2,7 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // FD6818 superhet driver (drivers/rf/fd6818/fd6818sh): the band, deviation, PA, microphone, volume, CTCSS and tone
 // words, the 0x7813 VCO sections, and the write order of init, receive at the IF, FM TX with sub-audio and its tail,
-// the DMR burst tune and the LO tune / off / resume. The chip is a register file with a page select
+// the microphone off in TX, the DMR burst tune and the LO tune / off / resume. The chip is a register file with a page
+// select
 #include <stdio.h>
 #include <string.h>
 #include "rf/fd6818/fd6818sh.h"
@@ -118,7 +119,10 @@ static void test_words(void)
 	CHECK(fd6818sh_mic_word(99) == 0x3F06);
 
 	CHECK(fd6818sh_volume_word(0) == 0x941D);
-	CHECK(fd6818sh_volume_word(15) == (0x19 << 5 | 0xF41D));
+	CHECK(fd6818sh_volume_word(15) == (0x15 << 5 | 0x941D));
+	CHECK(fd6818sh_volume_word(8) == 0xF6BD);			// step 8: the word step 14 gave before (a board with a fixed step keeps its level)
+	CHECK(fd6818sh_volume_word(1) == (0x04 << 5 | 0xF41D));	// the quieter coarse step first (#1606)
+	CHECK(fd6818sh_volume_word(9) == (0x17 << 5 | 0xF41D) && fd6818sh_volume_word(10) == (0x03 << 5 | 0x941D));
 	CHECK(fd6818sh_volume_word(200) == fd6818sh_volume_word(15));
 
 	// The working firmware's CTCSS words
@@ -226,6 +230,45 @@ static void test_rx_and_modes(void)
 	CHECK(regs[0][0x51] == 0x0000);
 }
 
+// The receive tone gate (gotchas 3.20): the compare line holds a match past the carrier, so a match counts only with
+// the squelch line open, and one held with the squelch closed is cleared by writing the sub-audio set again
+static void test_rx_tone_gate(void)
+{
+	fd6818sh_t c;
+	reset();
+	fd6818sh_attach(&c, &bus, FD6818SH_MAIN);
+	c.rx_inverted = true;
+
+	// No receive tone: always open, nothing written
+	unsigned from = nlog;
+	CHECK(fd6818sh_rx_tone_gate(&c, false, false, true));
+	CHECK(fd6818sh_rx_tone_gate(&c, false, true, true));
+	CHECK(nlog == from);
+
+	fd6818sh_set_rx_tone(&c, FD6818SH_TONE_CTCSS, 885);
+	from = nlog;
+	CHECK(fd6818sh_rx_tone_gate(&c, true, true, true));		// carrier with the tone
+	CHECK(!fd6818sh_rx_tone_gate(&c, true, false, true));		// carrier, another tone or none
+	CHECK(!fd6818sh_rx_tone_gate(&c, false, false, true));		// no carrier
+	CHECK(nlog == from);
+
+	// The carrier gone with the match held: closed, and the same set written again, which clears it
+	CHECK(!fd6818sh_rx_tone_gate(&c, false, true, true));
+	CHECK(LOGGED(from, 0x51, 0x0000, 0x07, 0x0723, 0x07, 0x2470, 0x51, 0x90C5, 0x52, 0x028F));
+
+	// Keyed or in DMR (may_clear false): closed, nothing written, as 0x51 holds the TX sub-audio
+	from = nlog;
+	CHECK(!fd6818sh_rx_tone_gate(&c, false, true, false));
+	CHECK(nlog == from);
+
+	// DCS: written again as the board asked for it, so the high-side LO's swap is applied once
+	fd6818sh_set_rx_tone(&c, FD6818SH_TONE_DCS, 023);
+	from = nlog;
+	CHECK(!fd6818sh_rx_tone_gate(&c, false, true, true));
+	CHECK(regs[0][0x51] == 0xA0B8);
+	CHECK(fd6818sh_rx_tone_gate(&c, true, true, true));
+}
+
 static void test_fm_tx(void)
 {
 	fd6818sh_t c;
@@ -263,7 +306,7 @@ static void test_fm_tx(void)
 	CHECK(regs[0][0x51] == 0x90C5 && regs[0][0x52] == 0x828F);
 	from = nlog;
 	fd6818sh_tx_end(&c);
-	CHECK(LOGGED(from, 0x52, 0x028F, 0x70, 0x0000, 0x47, 0x7040, 0x51, 0x0000, 0x03, 0x0000, 0x03, 0xBFF1));
+	CHECK(LOGGED(from, 0x52, 0x028F, FD6818SH_REG_STATE, FD6818SH_STATE_TX, 0x70, 0x0000, 0x47, 0x7040, 0x51, 0x0000, 0x03, 0x0000, 0x03, 0xBFF1));
 	CHECK(!c.tail_on && !c.tx_sub);
 
 	// No sub-audio: plain deviation, 0x51 off, no tail
@@ -275,6 +318,105 @@ static void test_fm_tx(void)
 
 	fd6818sh_tx_prepare(&c, FD6818SH_TONE_CTCSS, 1000, 146520000, 3);
 	CHECK(regs[0][0x40] == 0x3732 && regs[0][0x07] == 0x2470 && regs[0][0x51] == 0x90C5);
+}
+
+// A board's own analog words, bandwidth words, TX deviation and PA gain encoding (fd6818sh_cfg_t), on a bus that maps
+// page 1 above 0x7F
+static const rfbus_regval_t own_analog[] = {
+	{ 0x73, 0x4642 }, { 0x04, 0x0300 }, { FD6818SH_REG_PAGE, 1 }, { 0x17, 0x02BE }, { FD6818SH_REG_PAGE, 0 },
+};
+static const uint16_t own_edge[] = { 1120 };
+static const uint16_t own_word[] = { 0x1F80 };
+static const uint8_t own_dev[] = { 0x3A };
+static const fd6818sh_cfg_t own_cfg = {
+	.band_edge = own_edge, .band_word = own_word, .dev_high = own_dev, .bands = 1,
+	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
+	.page1_or = 0x80,
+	.analog = own_analog, .analog_n = sizeof own_analog / sizeof own_analog[0],
+	.bw_word = { 0x4048, 0x3028 },
+	.tx_dev = 0x3AD0,
+	.pa_both = true,
+};
+
+static void test_board_set(void)
+{
+	fd6818sh_t c;
+	reset();
+	fd6818sh_attach(&c, &bus, FD6818SH_MAIN);
+	fd6818sh_set_cfg(&c, &own_cfg);
+	fd6818sh_set_af_gain(&c, 8);
+	unsigned from = nlog;
+	fd6818sh_analog_mode(&c);
+	// The board's words in place of the driver's AFC, DC, filter and microphone set: none of those written
+	CHECK(regs[0][0x73] == 0x4642 && regs[0][0x04] == 0x0300 && regs[1][0x17] == 0x02BE);
+	for (unsigned i = from; i < nlog; i++) {
+		CHECK(log_[i].reg != 0x4D && log_[i].reg != 0x18 && log_[i].reg != 0x11C);
+	}
+	CHECK(regs[0][0x43] == 0x4048 && regs[0][0x47] == FD6818SH_AF_MUTE && page == 0);
+	from = nlog;
+	fd6818sh_set_bandwidth(&c, true);
+	CHECK(LOGGED(from, 0x43, 0x3028));
+	fd6818sh_set_bandwidth(&c, false);
+	CHECK(regs[0][0x43] == 0x4048);
+
+	// Tuning writes the band word and the frequency only, not 0x40
+	from = nlog;
+	fd6818sh_tune(&c, 927500000);
+	CHECK(LOGGED(from, 0x1A, 0x1F80, 0x38, 0x40B0, 0x39, 0x0587));
+
+	// TX: the board's deviation word with sub-audio or without, the PA gain in both fields, its TX state
+	fd6818sh_tx_prepare(&c, FD6818SH_TONE_CTCSS, 1000, 927500000, 3);
+	CHECK(regs[0][0x40] == 0x3AD0 && regs[0][0x28] == 0x001B);
+	fd6818sh_tx_prepare(&c, FD6818SH_TONE_NONE, 0, 927500000, 7);
+	CHECK(regs[0][0x40] == 0x3AD0 && regs[0][0x28] == 0x003F);
+	fd6818sh_tx_prepare(&c, FD6818SH_TONE_NONE, 0, 927500000, 9);	// three bits a field
+	CHECK(regs[0][0x28] == 0x0009);
+	fd6818sh_tx_tune(&c, 927500000);
+	CHECK(regs[0][0x03] == 0xC1FE);
+	// The microphone off for a modulation on the reference: the board's tone state with no tone, straight from TX
+	from = nlog;
+	fd6818sh_mic_off(&c, true);
+	CHECK(LOGGED(from, 0x70, 0x0000, 0x03, 0xC1FA));
+	fd6818sh_mic_off(&c, false);
+	CHECK(regs[0][0x03] == 0xC1FE && regs[0][0x70] == 0);
+	fd6818sh_tone_start(&c, 1750, 30);
+	CHECK(regs[0][0x03] == 0xC1FA);
+	from = nlog;
+	fd6818sh_mic_off(&c, false);	// a tone running: left alone
+	CHECK(nlog == from);
+	// Held off under a tone: its stop goes to the tone state, not back to the microphone
+	fd6818sh_mic_off(&c, true);
+	CHECK(nlog == from);
+	fd6818sh_tone_start(&c, 0, 0);
+	CHECK(regs[0][0x03] == 0xC1FA && regs[0][0x70] == 0 && c.tone_hz == 0);
+	fd6818sh_tx_end(&c);
+	CHECK(regs[0][0x03] == 0xBFF1 && !c.mic_muted);
+	// Outside the TX state it writes nothing: a state write there would key the transmitter
+	from = nlog;
+	fd6818sh_mic_off(&c, true);
+	fd6818sh_mic_off(&c, false);
+	CHECK(nlog == from && !c.mic_muted);
+	// The tail: mic_off(false) under it doesn't turn the microphone on, and held off, the tail's end keeps it off. The
+	// next transmission starts with the microphone on
+	fd6818sh_tx_prepare(&c, FD6818SH_TONE_CTCSS, 1000, 446000000, 3);
+	fd6818sh_tx_tune(&c, 446000000);
+	CHECK(fd6818sh_tx_tail(&c, true));
+	from = nlog;
+	fd6818sh_mic_off(&c, false);
+	CHECK(nlog == from && regs[0][0x03] == FD6818SH_STATE_TX_TONE);
+	fd6818sh_mic_off(&c, true);
+	fd6818sh_tx_tail(&c, false);
+	CHECK(regs[0][0x03] == FD6818SH_STATE_TX_TONE && !c.tail_on);
+	fd6818sh_tx_tune(&c, 446000000);
+	CHECK(!c.mic_muted && regs[0][0x03] != FD6818SH_STATE_TX_TONE);
+	fd6818sh_tx_end(&c);
+	CHECK(regs[0][0x03] == 0xBFF1 && !c.mic_muted);
+
+	// DMR bursts take the same encoding
+	fd6818sh_dmr_mode(&c);
+	fd6818sh_dmr_tx_prepare(&c, 5);
+	fd6818sh_burst_tune(&c, 927500000, true);
+	CHECK(regs[0][0x28] == 0x002D);
 }
 
 static void test_dmr_burst(void)
@@ -290,6 +432,52 @@ static void test_dmr_burst(void)
 	from = nlog;
 	fd6818sh_burst_tune(&c, 51550000, false);
 	CHECK(LOGGED(from, 0x1A, 0x5F42, 0x38, 0xA8B8, 0x39, 0x004E, 0x03, 0x0000, 0x03, 0xBFF1));
+}
+
+// A board's own digital set and AF words (fd6818sh_cfg_t digital, af_dmr, af_dmr_tx): the table in place of the
+// driver's, the board's receive AF word, and at a burst's TX the TX AF word ahead of the tune
+static const rfbus_regval_t own_digital[] = { { 0x43, 0x7E08 }, { 0x40, 0x3AD0 } };
+static const fd6818sh_cfg_t own_dmr_cfg = {
+	.band_edge = own_edge, .band_word = own_word, .dev_high = own_dev, .bands = 1,
+	.tx_state = 0xC1FE, .tx_tone_state = 0xC1FA,
+	.page1_or = 0x80,
+	.analog = own_analog, .analog_n = sizeof own_analog / sizeof own_analog[0],
+	.bw_word = { 0x4048, 0x3028 },
+	.tx_dev = 0x3AD0,
+	.pa_both = true,
+	.digital = own_digital, .digital_n = sizeof own_digital / sizeof own_digital[0],
+	.af_dmr = 0x4140, .af_dmr_tx = 0x6740,
+};
+
+static void test_board_digital(void)
+{
+	fd6818sh_t c;
+	reset();
+	fd6818sh_attach(&c, &bus, FD6818SH_MAIN);
+	fd6818sh_set_cfg(&c, &own_dmr_cfg);
+	fd6818sh_analog_mode(&c);
+	unsigned from = nlog;
+	fd6818sh_dmr_mode(&c);
+	CHECK(LOGGED(from, 0x03, 0x0000, 0x51, 0x0000, 0x43, 0x7E08, 0x40, 0x3AD0, 0x47, 0x4140));
+	// The bandwidth stays the digital set's; receive audio is the board's digital word
+	from = nlog;
+	fd6818sh_set_bandwidth(&c, true);
+	CHECK(nlog == from);
+	fd6818sh_set_af(&c, FD6818SH_AF_RX);
+	CHECK(regs[0][0x47] == 0x4140);
+
+	fd6818sh_dmr_tx_prepare(&c, 3);
+	from = nlog;
+	fd6818sh_burst_tune(&c, 927500000, true);
+	CHECK(LOGGED(from, 0x47, 0x6740, 0x1A, 0x1F80, 0x28, 0x001B, 0x38, 0x40B0, 0x39, 0x0587, 0x03, 0x0000,
+		     0x03, 0xC1FE));
+	from = nlog;
+	fd6818sh_burst_tune(&c, 927500000, false);
+	CHECK(LOGGED(from, 0x1A, 0x1F80, 0x38, 0x40B0, 0x39, 0x0587, 0x47, 0x4140, 0x03, 0x0000, 0x03, 0xBFF1));
+
+	// Back to analog: the bandwidth word again
+	fd6818sh_analog_mode(&c);
+	CHECK(regs[0][0x43] == 0x3028 && regs[0][0x47] == FD6818SH_AF_MUTE);
 }
 
 static void test_lo(void)
@@ -349,8 +537,11 @@ int main(void)
 	test_words();
 	test_init_main();
 	test_rx_and_modes();
+	test_rx_tone_gate();
 	test_fm_tx();
+	test_board_set();
 	test_dmr_burst();
+	test_board_digital();
 	test_lo();
 	test_lo_7813();
 	printf("# fd6818shTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");

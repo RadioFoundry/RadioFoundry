@@ -68,7 +68,7 @@ Not run on a radio. The codec builds were checked on a host only (untested on th
 
 ## 5. FM receive
 
-`tests/hil` FM receive cases on 461.4625 against the SDR bench (`--fm-mhz`). Then a VHF frequency: the RX supply pins
+`tests/hil` FM receive cases on UHF against the SDR bench (`--fm-mhz`). Then a VHF frequency: the RX supply pins
 differ from the DM-1701 (`PIN_RX_UHF_5V`, `PIN_RX_VHF_5V`).
 
 ## 6. FM transmit (dummy load)
@@ -80,7 +80,7 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 | Carrier on frequency, deviation | the bench's FM check | the TX offset in `radio_uvf.c`, the calibration's I/Q rows |
 | Power on UHF and VHF | output near the level's power on both bands | unknown 11: `PA_BAND_UHF` in `pins.h` |
 | TX audio | modulated voice | unknown 12: mic power |
-| Power per level | a power meter at each level, both band edges | unknown 8: `uvf_variant.frac`, `cal_k` |
+| Power per level | a power meter at each level, both band edges | unknown 8: `uvf_variant.power5`, `cal_k` |
 
 ## 7. DMR receive
 

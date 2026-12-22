@@ -4,8 +4,8 @@
 // the codec: docs/spec/codec-md2017.md). Any build listed below can be the donor (TYT 4.05, Retevis RT82 4.15 and
 // EXXT_V2); they hold the UV380 family's codec at their own addresses. The merge (rfoundry, tools/codec_extract.py, the
 // web flasher) writes the codec's tables at their address in that build (cut to the codec's own data), its code right
-// after them, word aligned, and the descriptor at the end of sector 11 (platform/stm32f4/codec_desc.h). The calls and
-// the checks are the shared ones (platform/stm32f4/hrc/vocoder.c); this file says which builds and where. Without a
+// after them, word aligned, and the descriptor at the end of sector 11 (platform/cortexm/codec_desc.h). The calls and
+// the checks are the shared ones (platform/cortexm/hrc/vocoder.c); this file says which builds and where. Without a
 // valid descriptor and codec, present() is false and the radio is FM only.
 #include "../uv380_family/uvf.h"
 #include "config.h"

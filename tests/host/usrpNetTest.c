@@ -3,6 +3,7 @@
 // The PCM stream shared with a host audio session (core/usbaudio/audio_mux.c) and USRP on the radio's network address
 // (core/usbaudio/usrp_net.c), against a fake board stream, IP gateway and radio core (docs/spec/usb-audio.md)
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "board.h"
 #include "hal_time.h"
@@ -110,8 +111,14 @@ static radio_view_t view;
 static int ptt_downs, ptt_ups, host_downs;
 static bool keyed;
 void radio_get_view(radio_view_t *v) { *v = view; }
-void radio_req_ptt(bool down) { if (down) { ptt_downs++; } else { ptt_ups++; } keyed = down; }
-void radio_req_ptt_host(bool down) { if (down) { host_downs++; } keyed = down; }
+static bool radio_ends_tx;	// the fake radio refuses or ends the transmission (TOT, receive only)
+void radio_req_ptt(bool down) { if (down) { ptt_downs++; } else { ptt_ups++; } keyed = down; view.state = (down && !radio_ends_tx) ? RS_TX : RS_IDLE; }
+void radio_req_ptt_host(bool down) { if (down) { host_downs++; } keyed = down; view.state = (down && !radio_ends_tx) ? RS_TX : RS_IDLE; }
+static bool host_audio;		// ambeVoiceHostAudio
+static uint16_t quiet_port;	// ipGatewayQuiet
+void ambeVoiceHostAudio(bool on) { host_audio = on; }
+void ipGatewayQuiet(uint16_t port) { quiet_port = port; }
+#define QUIET_PORT	(USRP_ADPCM ? USRP_PORT : 0)	// over USB the gateway stays open while the host transmits
 
 // ---- helpers ----
 
@@ -130,6 +137,7 @@ static void reset(void)
 	sends = 0;
 	ptt_downs = ptt_ups = host_downs = 0;
 	keyed = false;
+	radio_ends_tx = false;
 	prim_blocks = 0;
 	radio_audio = audio_mux_wrap(&fake_audio);
 }
@@ -198,6 +206,14 @@ static void test_mux_passthrough(void)
 	block();
 	audio_mux_host_read(got, AUDIO_BLOCK_SAMPLES);
 	CHECK(got[0] == 7);
+	// A mode with no receive audio on the stream: silence, a block for a block
+	audio_mux_host_rx(AUDIO_MUX_RX_SILENT);
+	block();
+	memset(got, 0x55, sizeof got);
+	CHECK(audio_mux_host_read(got, AUDIO_BLOCK_SAMPLES) == AUDIO_BLOCK_SAMPLES);
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		CHECK(got[i] == 0);
+	}
 	radio_audio->stop();
 	// Session over: the radio task stops the stream
 	audio_mux_host_rx(AUDIO_MUX_RX_OFF);
@@ -306,7 +322,13 @@ static void test_usrp_rx(void)
 	int16_t pcm[USRP_FRAME_SAMPLES];
 	size_t ns;
 	CHECK(usrp_parse(sent[1].data, (size_t)sent[1].len, &h, pcm, &ns) == USRP_PARSE_OK);
+#if USRP_ADPCM
+	// ADPCM by default; the coder starts from rest, so the frame's end, not its start, holds the level
+	CHECK(h.keyup && h.type == USRP_TYPE_VOICE_ADPCM && sent[1].len == USRP_ADPCM_LEN && ns == USRP_FRAME_SAMPLES);
+	CHECK(abs(pcm[USRP_FRAME_SAMPLES - 1] - 321) <= 16);
+#else
 	CHECK(h.keyup && h.type == USRP_TYPE_VOICE && ns == USRP_FRAME_SAMPLES && pcm[0] == 321);
+#endif
 	usrp_parse(sent[0].data, (size_t)sent[0].len, &h, pcm, &ns);
 	uint32_t seq0 = h.seq;
 	usrp_parse(sent[1].data, (size_t)sent[1].len, &h, pcm, &ns);
@@ -336,7 +358,11 @@ static void test_usrp_rx(void)
 	tick();
 	tick();
 	usrp_parse(sent[nsent - 1].data, (size_t)sent[nsent - 1].len, &h, pcm, &ns);
+#if USRP_ADPCM
+	CHECK(h.keyup && abs(pcm[USRP_FRAME_SAMPLES - 1]) <= 8);	// the coder settles from the voice before it
+#else
 	CHECK(h.keyup && pcm[0] == 0);
+#endif
 	tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX | AUDIO_TAP_DMR;
 	// Hotspot mode: no audio to the host
 	view.hotspot = true;
@@ -351,7 +377,17 @@ static void test_usrp_rx(void)
 	CHECK(!hw.streaming);
 }
 
-// A link that sends slower than real time (115200 baud serial): one poll must return, not chase the audio
+static bool view_has(const char *line)
+{
+	static char buf[1500];
+	dl_text_t t;
+	dl_text_init(&t, buf, sizeof buf);
+	usrp_net_view(&t);
+	buf[t.len] = '\0';
+	return strstr(buf, line) != NULL;
+}
+
+// A link that sends slower than real time: one poll must return, not chase the audio, and the rest waits for the next
 static void test_usrp_rx_slow_link(void)
 {
 	reset();
@@ -368,7 +404,8 @@ static void test_usrp_rx_slow_link(void)
 	now += 5;
 	usrp_net_poll(now, true);
 	CHECK(sends >= 1 && sends <= 2);
-	CHECK(audio_mux_host_avail() < USRP_FRAME_SAMPLES);	// the backlog is gone, not kept for the next poll
+	CHECK(audio_mux_host_avail() >= USRP_FRAME_SAMPLES);	// the backlog kept for the next poll, not dropped
+	CHECK(view_has("usrp.send_busy=0\n"));
 	// The next polls come back at once and the state is refreshed: the squelch closing is seen
 	send_cost_ms = 0;
 	view.state = RS_IDLE;
@@ -376,6 +413,42 @@ static void test_usrp_rx_slow_link(void)
 		tick();
 	}
 	CHECK(sends <= 4);
+}
+
+// The radio ends or refuses the transmission itself (TOT, receive only): after USRP_TX_LOST_MS the session unkeys, so
+// the host-transmit holds lift, and the peer's stream stays locked out until its keyup 0
+static void test_usrp_tx_lost(void)
+{
+	reset();
+	usrp_net_start();
+	radio_ends_tx = true;
+	uint32_t seq = 500;
+	for (int i = 0; i < 5; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(host_downs == 1 && quiet_port == QUIET_PORT && audio_mux_host_transmits());
+	for (int i = 0; i < 4700 / 20; i++) {	// still within 5 s of the key
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(audio_mux_host_transmits());
+	for (int i = 0; i < 25; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(!audio_mux_host_transmits() && quiet_port == 0 && !host_audio && ptt_ups == 1 && host_downs == 1);
+	// keyup 0, then a new keyup keys again
+	radio_ends_tx = false;
+	peer_frame(0x0A000063u, false, seq++, 0);
+	tick();
+	for (int i = 0; i < 5; i++) {
+		peer_frame(0x0A000063u, true, seq++, 2000);
+		tick();
+	}
+	CHECK(host_downs == 2 && audio_mux_host_transmits());
+	peer_frame(0x0A000063u, false, seq++, 0);
+	tick();
 }
 
 static void test_usrp_tx(void)
@@ -390,6 +463,8 @@ static void test_usrp_tx(void)
 		tick();
 	}
 	CHECK(host_downs == 1 && keyed);
+	// The host's audio and the quiet link with the key (usrp-adpcm.md 8)
+	CHECK(quiet_port == QUIET_PORT && audio_mux_host_transmits());
 	CHECK(audio_mux_host_tx_fill() >= AUDIO_MUX_TX_TARGET);
 	int16_t out[40];
 	audio_mux_fm_pull(out, 40);
@@ -403,6 +478,7 @@ static void test_usrp_tx(void)
 	// Keyup 0: unkey
 	peer_frame(0x0A000063u, false, seq++, 0);
 	CHECK(!keyed && ptt_ups == 1);
+	CHECK(quiet_port == 0 && !host_audio && !audio_mux_host_transmits());
 	// The peer goes silent while keyed: the watchdog unkeys within USRP_KEYUP_TIMEOUT_MS
 	peer_frame(0x0A000063u, true, seq++, 1000);
 	CHECK(keyed && host_downs == 2);
@@ -451,12 +527,82 @@ static void test_usrp_tx(void)
 	buf[t.len] = '\0';
 	CHECK(strstr(buf, "usrp.peer=10.0.0.99\n") != NULL && strstr(buf, "usrp.bad=1\n") != NULL);
 	CHECK(strstr(buf, "usrp.refused=2\n") != NULL);
+	CHECK(strstr(buf, "usrp.fm_rx_audio=1\n") != NULL);
+	tap.caps = AUDIO_TAP_DMR;
+	CHECK(view_has("usrp.fm_rx_audio=0\n"));	// FM frames are silence: the HIL tests don't look for audio in them
+	tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX | AUDIO_TAP_DMR;
 	if (failures) {
 		printf("%s", buf);
 	}
 }
 
+// A board whose radio has no PCM stream (board.audio NULL) and a host-only one (board.host_audio): FM receive audio as
+// its input, silence in DMR, and no DMR transmit (its voice never reaches the stream)
+static void test_host_only(void)
+{
+	reset();
+	audio_mux_reset();		// no radio user wrapped the board's stream
+	CHECK(audio_mux_wrap(NULL) == NULL && !audio_mux_host_only_on());
+	audio_mux_host_only(&fake_audio);
+	CHECK(audio_mux_host_only_on());
+	audio_mux_host_only(NULL);	// later calls change nothing
+	CHECK(audio_mux_host_only_on());
+	usrp_net_start();
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		mic[i] = 555;
+	}
+	view.state = RS_RX;
+	nsent = 0;
+	for (int i = 0; i < 4; i++) {
+		tick();
+	}
+	CHECK(hw.streaming && nsent >= 3);
+	usrp_header_t h;
+	int16_t pcm[USRP_FRAME_SAMPLES];
+	size_t ns;
+	usrp_parse(sent[nsent - 1].data, (size_t)sent[nsent - 1].len, &h, pcm, &ns);
+	CHECK(h.keyup && pcm[0] == 555);		// FM: the stream's input
+	view.ch.mode = RADIO_MODE_DMR;
+	tick();
+	tick();
+	usrp_parse(sent[nsent - 1].data, (size_t)sent[nsent - 1].len, &h, pcm, &ns);
+	CHECK(h.keyup && pcm[0] == 0);			// DMR: silence, never the FM tap
+	uint32_t seq = 500;
+	peer_frame(0x0A000063u, true, seq++, 1000);
+	CHECK(!keyed);					// no DMR transmit
+	peer_frame(0x0A000063u, false, seq++, 0);
+	view.ch.mode = RADIO_MODE_FM;
+	view.state = RS_IDLE;
+	tick();
+	peer_frame(0x0A000063u, true, seq++, 1000);
+	CHECK(keyed);					// FM transmit through fm_tx_inject
+	peer_frame(0x0A000063u, false, seq++, 0);
+	view.state = RS_IDLE;
+	usrp_net_poll(now, false);
+	audio_mux_service(now);
+	CHECK(!hw.streaming);
+	audio_mux_reset();
+	CHECK(!audio_mux_host_only_on());
+}
+
 #if CONFIG_APRS_RX
+// Up to n of the APRS ring's samples into out, as the radio task takes them (peek, then consume)
+static uint32_t aprs_take(int16_t *out, uint32_t n)
+{
+	uint32_t got = 0;
+	const int16_t *pcm;
+	uint32_t k;
+	while (got < n && (k = audio_mux_aprs_peek(&pcm)) != 0) {
+		if (k > n - got) {
+			k = n - got;
+		}
+		memcpy(out + got, pcm, k * sizeof *pcm);
+		audio_mux_aprs_consume(k);
+		got += k;
+	}
+	return got;
+}
+
 // APRS's own receive ring: the stream's input while it asks, independent of a host session, the stream kept running
 // for it alone; a late reader loses whole blocks
 static void test_mux_aprs(void)
@@ -470,13 +616,13 @@ static void test_mux_aprs(void)
 	}
 	block();
 	int16_t got[AUDIO_MUX_APRS_CAP];
-	CHECK(audio_mux_aprs_read(got, 50) == 50 && got[0] == 300 && got[49] == 349);
-	CHECK(audio_mux_aprs_read(got, AUDIO_MUX_APRS_CAP) == AUDIO_BLOCK_SAMPLES - 50 && got[0] == 350);
+	CHECK(aprs_take(got, 50) == 50 && got[0] == 300 && got[49] == 349);
+	CHECK(aprs_take(got, AUDIO_MUX_APRS_CAP) == AUDIO_BLOCK_SAMPLES - 50 && got[0] == 350);
 	CHECK(audio_mux_host_avail() == 0);	// the host's ring isn't filled for APRS
 	// A host session too: both get the block
 	audio_mux_host_rx(AUDIO_MUX_RX_INPUT);
 	block();
-	CHECK(audio_mux_host_avail() == AUDIO_BLOCK_SAMPLES && audio_mux_aprs_read(got, 1) == 1);
+	CHECK(audio_mux_host_avail() == AUDIO_BLOCK_SAMPLES && aprs_take(got, 1) == 1);
 	audio_mux_host_rx(AUDIO_MUX_RX_OFF);
 	audio_mux_service(now);
 	CHECK(hw.streaming);			// APRS still wants it
@@ -485,29 +631,99 @@ static void test_mux_aprs(void)
 	radio_audio->stop();
 	CHECK(hw.streaming);
 	// Full: whole blocks dropped (1024 samples hold 6 blocks)
-	audio_mux_aprs_read(got, AUDIO_MUX_APRS_CAP);
+	aprs_take(got, AUDIO_MUX_APRS_CAP);
 	for (int i = 0; i < 10; i++) {
 		block();
 	}
-	CHECK(audio_mux_aprs_read(got, AUDIO_MUX_APRS_CAP) == 6u * AUDIO_BLOCK_SAMPLES);
+	CHECK(aprs_take(got, AUDIO_MUX_APRS_CAP) == 6u * AUDIO_BLOCK_SAMPLES);
+	// Read in place across the ring's wrap: every sample once, in order (1024 is no multiple of a block)
+	int16_t next = 0;
+	bool ordered = true;
+	for (int b = 0; b < 40; b++) {
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			mic[i] = (int16_t)(b * AUDIO_BLOCK_SAMPLES + i);
+		}
+		block();
+		uint32_t k = aprs_take(got, AUDIO_MUX_APRS_CAP);
+		for (uint32_t i = 0; i < k; i++) {
+			ordered = ordered && got[i] == next++;
+		}
+	}
+	CHECK(ordered && next == 40 * AUDIO_BLOCK_SAMPLES);
 	// Off: the stream stops, and on again nothing stale is read
 	block();
 	audio_mux_aprs_rx(false);
 	audio_mux_service(now);
 	CHECK(!hw.streaming);
 	audio_mux_aprs_rx(true);
-	CHECK(audio_mux_aprs_read(got, AUDIO_MUX_APRS_CAP) == 0);
+	CHECK(aprs_take(got, AUDIO_MUX_APRS_CAP) == 0);
 	audio_mux_aprs_rx(false);
 }
 #endif
 
+// A board whose FM receive input holds a resource (hal_audio_tap_t.fm_rx_input): on only while the radio receives FM
+// and a session takes the input, off when either ends; a refusal is retried after AUDIO_MUX_RETRY_MS, not every poll
+static int fm_in_ons, fm_in_offs;
+static bool fm_in_refuse;
+static bool fm_in(bool on)
+{
+	if (!on) {
+		fm_in_offs++;
+		return true;
+	}
+	fm_in_ons++;
+	return !fm_in_refuse;
+}
+
+static void test_mux_fm_rx_input(void)
+{
+	reset();
+	tap.fm_rx_input = fm_in;
+	fm_in_ons = fm_in_offs = 0;
+	audio_mux_stats_t st;
+	audio_mux_fm_rx(true, now);
+	CHECK(fm_in_ons == 0);			// no session: nothing to feed
+	audio_mux_host_rx(AUDIO_MUX_RX_INPUT);
+	audio_mux_service(now);
+	audio_mux_fm_rx(true, now);
+	audio_mux_stats(&st);
+	CHECK(fm_in_ons == 1 && st.fm_in);
+	audio_mux_fm_rx(true, now + 20);
+	CHECK(fm_in_ons == 1);			// once, not every poll
+	audio_mux_fm_rx(false, now + 40);	// the radio left FM receive (transmits, tuned to DMR)
+	audio_mux_stats(&st);
+	CHECK(fm_in_offs == 1 && !st.fm_in);
+
+	fm_in_refuse = true;
+	audio_mux_fm_rx(true, now + 60);
+	audio_mux_fm_rx(true, now + 70);
+	audio_mux_stats(&st);
+	CHECK(fm_in_ons == 2 && !st.fm_in && st.fm_in_fails == 1);
+	fm_in_refuse = false;
+	audio_mux_fm_rx(true, now + 60 + AUDIO_MUX_RETRY_MS);
+	audio_mux_stats(&st);
+	CHECK(fm_in_ons == 3 && st.fm_in);
+
+	// The session takes the output now (DMR): the input goes off though the radio still receives FM
+	audio_mux_host_rx(AUDIO_MUX_RX_OUTPUT);
+	audio_mux_fm_rx(true, now + 2000);
+	audio_mux_stats(&st);
+	CHECK(fm_in_offs == 2 && !st.fm_in);
+	audio_mux_host_rx(AUDIO_MUX_RX_OFF);
+	audio_mux_service(now + 2000);
+	tap.fm_rx_input = NULL;
+}
+
 int main(void)
 {
 	test_mux_passthrough();
+	test_mux_fm_rx_input();
 	test_mux_dmr_tx();
 	test_usrp_rx();
 	test_usrp_rx_slow_link();
 	test_usrp_tx();
+	test_usrp_tx_lost();
+	test_host_only();
 #if CONFIG_APRS_RX
 	test_mux_aprs();
 #endif

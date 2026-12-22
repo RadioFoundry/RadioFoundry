@@ -586,6 +586,10 @@ static void test_config(void)
 	CHECK(nak_for(0xC3, MMDVM_NAK_UNKNOWN));
 	host(MMDVM_RFOUNDRY_SFR_DEBUG, junk, 2);
 	CHECK(nak_for(MMDVM_RFOUNDRY_SFR_DEBUG, MMDVM_NAK_UNKNOWN));
+#if !CONFIG_HOTSPOT_SPLIT
+	host(MMDVM_RFOUNDRY_SPLIT, junk, 1);
+	CHECK(nak_for(MMDVM_RFOUNDRY_SPLIT, MMDVM_NAK_UNKNOWN));
+#endif
 	int before = out_count;
 	host(MMDVM_QSO_INFO, junk, 10);
 	CHECK(out_count == before);	// never answered
@@ -1301,7 +1305,170 @@ static void test_ext_space(void)
 	CHECK(st[7] == 22 && st[8] == 22);
 }
 
+// A UART host link that saw a 0xE0 (a loose cable puts noise on the line): a trial. Noise gets no reply and never the
+// modem; a host's GET_VERSION is answered at once and its next command takes the modem
+static void test_trial(void)
+{
+	static const uint8_t noise[] = { 0xE0, 0x05, 0x18, 0x41, 0x7F };	// DMR_DATA1 framed by chance
+
+	reset_world();
+	mmdvm_trial_begin();
+	CHECK(!mmdvm_frame(noise, sizeof(noise), now));
+	CHECK(out_count == 0 && r.enters == 0 && mmdvm_in_trial());
+	host(MMDVM_GET_VERSION, (const uint8_t *)"x", 1);	// GET_VERSION with a payload: not a host's
+	CHECK(out_count == 0 && mmdvm_in_trial());
+#if !CONFIG_HOTSPOT_SPLIT
+	host(MMDVM_RFOUNDRY_SPLIT, (const uint8_t *)"\0", 1);	// not a host without split duplex
+	CHECK(out_count == 0 && mmdvm_in_trial());
+#endif
+
+	// MMDVMHost: GET_VERSION answered without the modem, then SET_FREQ ends the trial
+	reset_world();
+	mmdvm_trial_begin();
+	host(MMDVM_GET_VERSION, NULL, 0);
+	CHECK(last_out(MMDVM_GET_VERSION) != NULL && r.enters == 0 && mmdvm_in_trial());
+	poll_for(100);
+	CHECK(r.enters == 0);			// mmdvm_poll doesn't take it either
+	set_freq(461462500, 461462500, 0);
+	CHECK(!mmdvm_in_trial() && r.enters == 1 && hotspot_running());
+#if !CONFIG_HOTSPOT_SPLIT
+	host(MMDVM_RFOUNDRY_SPLIT, (const uint8_t *)"\0", 1);	// after the trial: a NAK
+	CHECK(nak_for(MMDVM_RFOUNDRY_SPLIT, MMDVM_NAK_UNKNOWN));
+#endif
+	// The bench tools: SET_FREQ, SET_CONFIG
+	reset_world();
+	mmdvm_trial_begin();
+	set_freq(461462500, 461462500, 0);
+	CHECK(r.enters == 0 && mmdvm_in_trial());
+	configure(2);
+	CHECK(!mmdvm_in_trial() && hotspot_running());
+	// mmdvm_end ends a trial: the next session without one takes the modem on its first frame
+	mmdvm_end();
+	host(MMDVM_GET_VERSION, NULL, 0);
+	CHECK(r.enters == 2);
+
+	// The host link's rule
+	CHECK(!hostlink_trial_failed(false, false, false, 10));
+	CHECK(hostlink_trial_failed(false, true, false, 10));
+	CHECK(hostlink_trial_failed(false, false, true, 10));
+	CHECK(hostlink_trial_failed(false, false, false, HOSTLINK_HOTSPOT_OPEN_MS + 1));
+	CHECK(!hostlink_trial_failed(true, true, true, HOSTLINK_HOTSPOT_OPEN_MS + 1));
+
+	// Random line noise, as the host link feeds it: every 0xE0 outside a trial starts one; the trial runs until the
+	// rule ends it. 4 MB of noise (about 16000 trials) never takes the modem
+	mmdvm_framer_t f;
+	uint32_t seed = 12345;
+	int trials = 0, opened = 0;
+	bool in = false;
+	uint32_t entered = 0;
+
+	reset_world();
+	for (uint32_t i = 0; i < 4u * 1024u * 1024u; i++) {
+		seed = seed * 1103515245u + 12345u;
+		uint8_t b = (uint8_t)(seed >> 16);
+
+		now++;
+		if (!in) {
+			if (b != MMDVM_FRAME_START) {
+				continue;
+			}
+			mmdvm_end();
+			mmdvm_framer_reset(&f);
+			mmdvm_trial_begin();
+			in = true;
+			entered = now;
+			trials++;
+		}
+		uint32_t junk = f.junk + f.skipped;
+		uint16_t n = mmdvm_framer_byte(&f, b);
+		bool dropped = (n > 0) && !mmdvm_frame(f.buf, n, now);
+
+		if (!mmdvm_in_trial()) {
+			opened++;
+			in = false;
+		} else if (hostlink_trial_failed(false, dropped, f.junk + f.skipped != junk, now - entered)) {
+			in = false;
+		}
+	}
+	CHECK(trials > 10000);
+	CHECK(opened == 0 && r.enters == 0 && !hotspot_running());
+	mmdvm_end();
+}
+
 // A-2 / T-USB-2: hotspot mode never depends on DTR being set, only on it dropping
+// A low pulse on a disturbed line reads as 0xE0, and the bytes around it are as arbitrary
+static void test_hostlink_first_frame(void)
+{
+	CHECK(hostlink_mmdvm_first_frame(3, MMDVM_GET_VERSION));
+	CHECK(hostlink_mmdvm_first_frame(3, MMDVM_GET_STATUS));
+	CHECK(hostlink_mmdvm_first_frame(26, MMDVM_SET_CONFIG));
+	CHECK(hostlink_mmdvm_first_frame(4, MMDVM_SET_MODE));
+	CHECK(hostlink_mmdvm_first_frame(37, MMDVM_DMR_DATA2));
+	CHECK(!hostlink_mmdvm_first_frame(0, MMDVM_GET_VERSION));	// E0 00 00
+	CHECK(!hostlink_mmdvm_first_frame(2, MMDVM_GET_VERSION));
+	CHECK(!hostlink_mmdvm_first_frame(0xE0, MMDVM_GET_VERSION));	// E0 E0 00
+	CHECK(!hostlink_mmdvm_first_frame(0xF0, MMDVM_GET_STATUS));
+	CHECK(!hostlink_mmdvm_first_frame(3, 0xE0));			// E0 03 E0
+	CHECK(!hostlink_mmdvm_first_frame(0xFC, 0xF0));
+	CHECK(!hostlink_mmdvm_first_frame(200, MMDVM_SET_CONFIG));
+}
+
+// The MMDVM probe on a UART port: a stray 0xE0 must not swallow a CPS request that starts right after it
+static void test_hostlink_probe(void)
+{
+	hostlink_probe_t p = { 0 };
+	uint32_t noise = 0;
+	size_t taken;
+	const uint8_t e0 = MMDVM_FRAME_START, cps[] = { 'R', 0x00, 0x10, 0x00 };
+	const uint8_t ver[] = { MMDVM_FRAME_START, 3, MMDVM_GET_VERSION };
+
+	// A lone 0xE0 (a PTT pulse), then a CPS read 5 ms later: the 0xE0 is noise and the request's first bytes come
+	// back to go on as a new request, not lost with it
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 1000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD && taken == 1);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 1005, false, -1, &taken, &noise) == HOSTLINK_PROBE_NOISE);
+	CHECK(taken == 2 && p.b[1] == 'R' && p.b[2] == 0x00 && noise == 1);
+	CHECK(p.n == 0);
+	// The same request after more than HOSTLINK_PROBE_MS: the held 0xE0 was dropped, the request isn't the probe's
+	noise = 0;
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 2000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 2000 + HOSTLINK_PROBE_MS + 1, true, -1, &taken, &noise) ==
+	      HOSTLINK_PROBE_NONE);
+	CHECK(taken == 0 && noise == 1 && p.n == 0);
+	// A real frame, split across chunks: a frame, its first bytes held for the caller
+	CHECK(hostlink_probe_feed(&p, ver, 1, 3000, true, -1, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, &ver[1], 2, 3001, false, -1, &taken, &noise) == HOSTLINK_PROBE_FRAME);
+	CHECK(taken == 2 && memcmp(p.b, ver, sizeof(ver)) == 0);
+	// A side protocol frame right after a 0xE0: the 0xE0 was noise, the side frame isn't taken
+	noise = 0;
+	const uint8_t side[] = { 0xA5, 0x01 };
+	CHECK(hostlink_probe_feed(&p, &e0, 1, 4000, true, 0xA5, &taken, &noise) == HOSTLINK_PROBE_HELD);
+	CHECK(hostlink_probe_feed(&p, side, sizeof(side), 4001, false, 0xA5, &taken, &noise) == HOSTLINK_PROBE_NONE);
+	CHECK(taken == 0 && noise == 1 && p.n == 0);
+	// Not at a request boundary, or not a 0xE0: not the probe's
+	CHECK(hostlink_probe_feed(&p, ver, sizeof(ver), 5000, false, -1, &taken, &noise) == HOSTLINK_PROBE_NONE);
+	CHECK(hostlink_probe_feed(&p, cps, sizeof(cps), 5000, true, -1, &taken, &noise) == HOSTLINK_PROBE_NONE);
+}
+
+static void test_hostlink_side_hold(void)
+{
+	hostlink_side_hold_t h = { false, 0 };
+
+	CHECK(hostlink_kiss_second(0x00) && hostlink_kiss_second(0xC0) && hostlink_kiss_second(0x06));
+	CHECK(!hostlink_kiss_second(0x07) && !hostlink_kiss_second(0xFC) && !hostlink_kiss_second(0xF0));
+
+	hostlink_side_hold_frame(&h, 100);			// opt-in: a frame alone doesn't hold
+	CHECK(!hostlink_side_hold_active(&h, 101));
+	hostlink_side_hold_set(&h, true, 1000);
+	CHECK(hostlink_side_hold_active(&h, 1000 + HOSTLINK_SIDE_HOLD_MS - 1));
+	hostlink_side_hold_frame(&h, 1000 + HOSTLINK_SIDE_HOLD_MS - 1);
+	CHECK(hostlink_side_hold_active(&h, 1000 + (2 * HOSTLINK_SIDE_HOLD_MS) - 2));
+	CHECK(!hostlink_side_hold_active(&h, 1000 + (2 * HOSTLINK_SIDE_HOLD_MS) - 1));	// the client went away
+	CHECK(!hostlink_side_hold_active(&h, 1000 + (2 * HOSTLINK_SIDE_HOLD_MS)));	// and it stays ended
+	hostlink_side_hold_set(&h, true, 5000);
+	hostlink_side_hold_set(&h, false, 5001);
+	CHECK(!hostlink_side_hold_active(&h, 5002));
+}
+
 static void test_hostlink_dtr(void)
 {
 	hostlink_session_t hs;
@@ -1381,7 +1548,31 @@ static void test_morse(void)
 	CHECK(mo.key);
 	CHECK(!morse_poll(&mo, 70) && mo.until == 240);
 	CHECK(morse_poll(&mo, 240) && mo.until == 300);
-	CHECK(!morse_poll(&mo, 1000) && mo.done);
+	// More than a dot late (the caller held up): the schedule goes on from the late poll, nothing is skipped. The
+	// third E's character gap starts at 1000 and its dot at 1180
+	CHECK(!morse_poll(&mo, 1000) && !mo.done && mo.until == 1180);
+	CHECK(morse_poll(&mo, 1180) && mo.until == 1240);
+	CHECK(!morse_poll(&mo, 1240) && mo.done && mo.units == 9);
+	// A stall mid-text, polled every 5 ms otherwise: "EE" at 20 wpm with no poll from 30 to 200. The first dot is
+	// stretched to 200, then the character gap (180 ms) and the second dot (60 ms) at their lengths, not rushed
+	morse_start(&mo, "EE", 2, 20, 0);
+	n = 0;
+	key = false;
+	for (uint32_t t = 0; t < 1000 && n < 8; t += 5) {
+		if (t > 30 && t < 200) {
+			continue;
+		}
+		bool k = morse_poll(&mo, t);
+		if (k != key) {
+			edges[n++] = t;
+			key = k;
+		}
+	}
+	CHECK(n == 4);
+	if (n == 4) {
+		CHECK(edges[0] == 0 && edges[1] == 200 && edges[2] == 380 && edges[3] == 440);
+	}
+	CHECK(mo.done && mo.units == 5);
 }
 
 int main(void)
@@ -1409,7 +1600,11 @@ int main(void)
 	test_cwid();
 	test_morse();
 	test_ext_space();
+	test_hostlink_first_frame();
+	test_hostlink_probe();
+	test_hostlink_side_hold();
 	test_hostlink_dtr();
+	test_trial();
 	test_end();
 	if (failures == 0) {
 		printf(SPLIT_SUFFIX_LEN ? "mmdvmTestSplit: all passed\n" : "mmdvmTest: all passed\n");

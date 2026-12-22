@@ -3,6 +3,7 @@
 // The radio's own services' entry point from the host link task (see net.h): the TCP services' glue to the IP gateway
 // here, the UDP services' in net_services.c
 #include "config.h"
+#include "radio/host_tx.h"
 #if CONFIG_NET_LOCAL	// the whole file
 #include "net/net.h"
 #include "dmr/ipGateway.h"
@@ -15,23 +16,26 @@
 #include "usbaudio/usrp_net.h"
 #endif
 
+#if CONFIG_NET_TCP
+#include "net/net_svc.h"
+#endif
+
 static bool was_up;
 
-#if CONFIG_NET_TCP
-#include "net/tcp.h"
-#include "net/net_svc.h"
-
-#define IP_PROTO_TCP	6
-
 #if CONFIG_NET_HTTP || CONFIG_NET_RIGCTL
-static radio_view_t view;
+#include "hostlink/hostlink_view.h"
 
 const radio_view_t *net_radio_view(void)
 {
-	radio_get_view(&view);
-	return &view;
+	radio_get_view(&hostlink_view);
+	return &hostlink_view;
 }
 #endif
+
+#if CONFIG_NET_TCP
+#include "net/tcp.h"
+
+#define IP_PROTO_TCP	6
 
 #if CONFIG_NET_KISS || CONFIG_NET_APRSIS
 #include "aprs/aprs.h"
@@ -50,20 +54,16 @@ const radio_view_t *net_radio_view(void)
 #endif
 
 #define KISS_WIRE_MAX	(2u * KISS_FRAME_MAX + 2u)	// the longest frame, every byte escaped
-#define PUMP_CHUNK	32
-
-static kiss_dec_t tnc_out;	// the APRS engine's KISS output, decoded again to route it frame by frame
 
 bool net_tnc_taken(void)
 {
 	return kiss_tcp_active() || aprsis_online();
 }
 
-// Room for any frame that may complete in the next chunk
+// Room for the longest frame
 static bool tnc_room(void)
 {
-	return (!kiss_tcp_active() || kiss_tcp_room(KISS_WIRE_MAX + PUMP_CHUNK)) &&
-	       (!aprsis_online() || aprsis_room(KISS_FRAME_MAX + 2u + PUMP_CHUNK));
+	return (!kiss_tcp_active() || kiss_tcp_room(KISS_WIRE_MAX)) && (!aprsis_online() || aprsis_room(KISS_FRAME_MAX + 2u));
 }
 
 // SetHardware 'G' lines to APRS-IS while it is logged in, everything else to the KISS client
@@ -80,24 +80,14 @@ static void tnc_route(const uint8_t *f, size_t n)
 // port (hostlink.c leaves the output alone then)
 static void tnc_pump(void)
 {
-	uint8_t chunk[PUMP_CHUNK];
+	uint8_t f[KISS_FRAME_MAX];	// on the host task's stack while a frame is routed, not static
+	size_t n;
 
 	if (!net_tnc_taken()) {
 		return;
 	}
-	while (tnc_room()) {
-		size_t n = aprs_host_output(chunk, sizeof(chunk));
-
-		if (n == 0) {
-			break;
-		}
-		for (size_t i = 0; i < n; i++) {
-			size_t m = kiss_dec_byte(&tnc_out, chunk[i]);
-
-			if (m != 0) {
-				tnc_route(tnc_out.buf, m);
-			}
-		}
+	while (tnc_room() && ((n = aprs_host_frame_take(f, sizeof(f))) != 0)) {
+		tnc_route(f, n);
 	}
 }
 #else
@@ -114,11 +104,11 @@ static uint8_t *io_buffer(void)
 
 // The USB IN endpoint holds one frame at a time: wait a little for it rather than lose the segment (an ACK lost here
 // would cost the peer a retransmission timeout)
-static bool io_send(uint32_t dst, int length)
+static bool io_send_from(uint32_t src, uint32_t dst, int length)
 {
 	uint32_t t0 = hal_millis();
 
-	while (!ipGatewaySendLocal(IP_PROTO_TCP, dst, length)) {
+	while (!ipGatewaySendLocalFrom(IP_PROTO_TCP, src, dst, length)) {
 		if ((board.netif == NULL) || !board.netif->up() || ((hal_millis() - t0) >= NET_SEND_WAIT_MS)) {
 			return false;
 		}
@@ -128,11 +118,20 @@ static bool io_send(uint32_t dst, int length)
 	return true;
 }
 
-static const tcp_io_t io = { .buffer = io_buffer, .send = io_send, .local_ip = ipGatewayRadioIP };
-
-static void tcp_in(uint32_t src, const uint8_t *seg, int length)
+static bool io_send(uint32_t dst, int length)
 {
-	tcp_input(src, seg, length, hal_millis());
+	return io_send_from(ipGatewayRadioIP(), dst, length);
+}
+
+static const tcp_io_t io = { .buffer = io_buffer, .send = io_send, .local_ip = ipGatewayRadioIP,
+#if CONFIG_USB_SERIAL_REQUEST
+			     .send_from = io_send_from,
+#endif
+};
+
+static void tcp_in(uint32_t src, uint32_t dst, const uint8_t *seg, int length)
+{
+	tcp_input_to(src, dst, seg, length, hal_millis());
 }
 #else
 bool net_tnc_taken(void)
@@ -152,9 +151,6 @@ void net_start(uint32_t salt)
 #if CONFIG_NET_TCP
 	tcp_init(&io, salt);
 	ipGatewaySetTCP(tcp_in);
-#if CONFIG_NET_KISS || CONFIG_NET_APRSIS
-	kiss_dec_init(&tnc_out);
-#endif
 #if CONFIG_NET_KISS
 	kiss_tcp_start();
 #endif
@@ -174,11 +170,12 @@ void net_start(uint32_t salt)
 
 void net_poll(uint32_t now_ms, bool link_up)
 {
-#if CONFIG_MDNS || CONFIG_TFTP
-	net_services_poll(now_ms, link_up);
-#endif
 #if CONFIG_NET_USRP
 	usrp_net_poll(now_ms, link_up);	// unkeys and stops the audio when the link goes down
+#endif
+#if CONFIG_MDNS || CONFIG_TFTP
+	if (!radio_host_tx())
+		net_services_poll(now_ms, link_up);
 #endif
 	if (!link_up) {
 #if CONFIG_NET_TCP
@@ -190,6 +187,12 @@ void net_poll(uint32_t now_ms, bool link_up)
 		return;
 	}
 	was_up = true;
+	if (radio_host_tx()) {
+		return;	// the host's stream alone while it transmits; the gateway drops the services' requests (radio/host_tx.h)
+	}
+#if CONFIG_NET_WEBCTL
+	radio_ctl_poll(now_ms);	// zone and channel requests held back by the rate limit
+#endif
 #if CONFIG_NET_APRSIS
 	aprsis_poll(now_ms);
 #endif
@@ -207,9 +210,8 @@ void net_poll(uint32_t now_ms, bool link_up)
 #endif
 }
 
-void net_view(dl_text_t *t)
+void net_link_view(dl_text_t *t)
 {
-	dl_text(t, "net.link_up=%u\n", was_up);
 	if ((board.netif != NULL) && (board.netif->stats != NULL)) {
 		hal_netif_stats_t s = { 0 };
 
@@ -219,6 +221,11 @@ void net_view(dl_text_t *t)
 			(unsigned)s.tx_frames, (unsigned)s.tx_busy, (unsigned)s.reconnects, (unsigned)s.switch_fallbacks,
 			(unsigned)s.tx_stalls);
 	}
+}
+
+void net_view(dl_text_t *t)
+{
+	dl_text(t, "net.link_up=%u\n", was_up);
 #if CONFIG_NET_KISS
 	kiss_tcp_view(t);
 #endif

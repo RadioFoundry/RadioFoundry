@@ -36,12 +36,14 @@ needed bypass) before staying on HSI. LSE: a 32.768 kHz crystal is assumed (unve
 | Sectors | Addresses | Use |
 |---|---|---|
 | 0-2 (3 x 16 KB) | 0x08000000-0x0800BFFF | TYT bootloader, never written (unverified) |
-| 3-7 | 0x0800C000-0x0807FFFF | RadioFoundry application, 464 KB in one piece (`boards/md380/memory.ld`) |
-| 8-11 | see [codec-md380.md](codec-md380.md) | The codec as the merge places it. From D002.032: the table windows at their original addresses (sectors 8, 10, 11), the code moved to 0x080E0000 (sector 11). From D35.14 / S35.14: the main table window at its original address (from sector 9 into sector 10), the code right after it, the small ones in sector 11. Then the descriptor at 0x080FFF80 |
+| 3-10 | 0x0800C000-0x080DFFFF | RadioFoundry application, 848 KB in one piece (`boards/md380/memory.ld`) |
+| 11 | 0x080E0000-0x080FFFFF | The codec as the merge places it: every window moved into this sector, the code first, then the tables ([codec-md380.md](codec-md380.md)). Then the descriptor at 0x080FFF80 |
 
 The application starts at 0x0800C000 with its vector table there (VECT_TAB_OFFSET 0xC000) (unverified).
 
-`boards/md380/memory.ld` asserts that the image ends before 0x08080000. The default UHF image takes 320,236 bytes with link time
+`boards/md380/memory.ld` asserts that the image ends before 0x080E0000. Earlier releases gave the application sectors
+3-7 and kept the codec tables at their original addresses in sectors 8-11; the flashing tools move such a radio's codec
+on the first install ([codec-placement.md](codec-placement.md), "Moving to a new layout"). Image sizes with link time
 optimization, on by default here: [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380). The manufacturer's firmware keeps
 the codec code at 0x08050C44 (sectors 6 and 7), so the merge moves it.
 
@@ -63,7 +65,7 @@ schematic "is known to be not correct" in places. Where the notes are unclear th
 
 | Pin | Function | Notes |
 |---|---|---|
-| PA0 | ADC1 IN0: volume knob position | (unverified) |
+| PA0 | ADC1 IN0: volume knob position | Follows the knob: "vol" in the diagnostics reads 2 to 1970, or 2 to 2019 (measured on two models) |
 | PA1 | ADC1 IN1: battery voltage | (unverified) |
 | PA2 | ADC1 IN2: QT_DQT_IN, sub-audio tone input | (unverified); RadioFoundry decodes CTCSS / DCS in software, sampling it with `CONFIG_SUBTONE` (section 6.4) |
 | PA3 | ADC1 IN3: VOX, mic level | (unverified) |
@@ -181,10 +183,10 @@ Our allocation, following the DM-1701 (`boards/dm1701`), since the same MCU pins
 | TIM3 | sub-audio tone PWM, CH2 on PC7, only with `CONFIG_SUBTONE` and only while a tone is sent (section 6.4) | 6 |
 | OTG_FS | USB (platform) | platform |
 
-FreeRTOS's `configMAX_SYSCALL_INTERRUPT_PRIORITY` is 4 (`platform/stm32f4/FreeRTOSConfig.h`; even so that a part with
-3 priority bits can hold it, [gotchas.md](gotchas.md) 13.11), and no interrupt uses 4. The modem ISRs at 5 notify the
-DMR task, and a masked section at the syscall level makes every configuration-port and synthesizer transaction
-atomic.
+FreeRTOS's `configMAX_SYSCALL_INTERRUPT_PRIORITY` is 4 (`platform/stm32f4/FreeRTOSConfig.h`; even so that a part with 3
+priority bits can hold the level, [gotchas](gotchas/13-build.md) 13.11), and only the voice port read uses 4: the timeslot line,
+which pends the rest of the tick at 5 ([gotchas](gotchas/01-hrc6000-timing.md) 1.16). The modem ISRs at 5 notify the DMR task, and a
+masked section at the syscall level makes every configuration-port and synthesizer transaction atomic.
 
 ---
 
@@ -231,16 +233,16 @@ The chip description in `hrc5000.c` carries these; the HR_C6000 description in `
 | Reg 0x5F (sync / slot report) | read at every burst | absent: DMO / RMO come from the channel | (unverified) not in the manual's table |
 | Embedded LC LCSS | chip | MCU writes it in 0x50 for every voice burst: A-F = 0x08 0x19 0x2B 0x3B 0x4A 0x58 | (unverified) |
 | CRC_MCU_Control (0x40 bit 3) | present | absent: for CSBK, MBC header and data header write 10 bytes and the chip appends the CRC | on air 2026-10-20: CSBKs and data from the MD-380 decode with good CRC on a DM-32UV and an MMDVM hotspot |
-| CACH TC report | 0x52 bit 2, refreshed in received slots | 0x52 bit 2 too (the manual calls bits 3-0 reserved), but **it changes only in slots opened for receive**, and 1 means TS2 is starting | per-tick probe of a hotspot downlink, 2026-10-21: with receive open in both slots the bit alternates every tick (0x55555555 over 32 ticks); with one slot closed it stops changing. That froze the engine's lock (it closed the other slot once locked) and every repeater key-up was rejected or landed on either slot. The chip flag `tc_last_rx` keeps both slots open; the engine reads the bit only after two received slots in a row ([gotchas 1.10](gotchas.md)), so the first read after our own transmission is skipped. Unconfirmed on this chip: whether that first read is frozen or already right. Polarity from the calls: read as the slot that had ended, every call landed on the other slot |
+| CACH TC report | 0x52 bit 2, refreshed in received slots | 0x52 bit 2 too (the manual calls bits 3-0 reserved), but **it changes only in slots opened for receive**, and 1 means TS2 is starting | per-tick probe of a hotspot downlink, 2026-10-21: with receive open in both slots the bit alternates every tick (0x55555555 over 32 ticks); with one slot closed it stops changing. That froze the engine's lock (it closed the other slot once locked) and every repeater key-up was rejected or landed on either slot. The chip flag `tc_last_rx` keeps both slots open; the engine reads the bit only after two received slots in a row ([gotchas 1.10](gotchas/01-hrc6000-timing.md)), so the first read after our own transmission is skipped. Unconfirmed on this chip: whether that first read is frozen or already right. Polarity from the calls: read as the slot that had ended, every call landed on the other slot |
 | Mic gain | 0xE4 = 0x20 + gain | 0x0F = raw value (`C5000_MIC_GAIN` in `radio_md380.c`) | (unverified) |
 
 DMR set-up (`hrc5000_set_mode_dmr`) writes 0x06 before the reset-release block (0x00 = 0xFF) and FM after it (unverified);
 it runs once per mode change; per-burst switching (`hrc5000_dmr_path`) touches only the
 RF side:
 
-- TX: 0x0D = 0x8C, 0x0E = 0x44, mic gain, 0x37 = 0xC2, 0x25 = 0x0E, 0x26 = 0xFE (RX IF and audio off), 0x45 / 0x46 =
+- TX: 0x0D = 0x8C, 0x0E = 0x44, mic gain, 0x37 = 0x93, 0x25 = 0x0E, 0x26 = 0xFE (RX IF and audio off), 0x45 / 0x46 =
   the calibrated DMR modulation pair, 0x35 = 0x1E, 0x3F = 0x04.
-- RX: 0x0E = 0x44, mic gain, 0x37 = 0xC2, 0x25 = 0x0E, 0x26 = 0xFD.
+- RX: 0x0E = 0x44, mic gain, 0x37 = 0x93, 0x25 = 0x0E, 0x26 = 0xFD.
 
 VHF radios swap I and Q with 0x01 = 0xF0 after the init. The manual gives 0x01 as the TX and RX IQ/QI bits; which value
 the receiver needs is still to be confirmed on a VHF radio (unverified).
@@ -357,20 +359,27 @@ frames checked at any bit offset); with it, the read at the tick after the call'
 
 The slot engine does this for chips with `rx_voice_read` (`hrc_chip_t`): a header, late entry or information report
 starts the decoder (0x22 = 0x27, bits 2-0 keeping the 0x11 block's 0x07), the voice port is read at every tick, the
-first read whose frames check (two of three C0 words with at most one error) locks the slot, and that slot's reads
-go to the stack as bursts A to F. A read that hasn't changed since the last tick, or has no frame that checks, is a
-lost burst; six in a row end the reception (0x22 = 0x17). The port is read at every tick, the other slot's too: a
-silent talker's bursts are the same bytes every time, so only a port that stopped moving is a lost burst. A read
-compared with this slot's last burst lost every burst of a silent call after the first ([gotchas 1.11](gotchas.md)).
-That the port moves at the other slot's tick on a direct channel with nothing on that slot comes from the on-air
-table above; if it doesn't, the same bytes stay lost bursts. The diagnostics line `tr c b same bad` counts receptions,
-bursts and lost reads by cause. The chip's voice class reports are ignored, and its 25 ms report delay doesn't count
-as out of step.
+first read whose frames check (two of three C0 words with at most one error) locks the slot, and that slot's reads go to
+the stack as bursts A to F. The port is read first, from the timeslot line at a priority above the system line: the chip
+holds a burst there for only about 1 ms after the tick, then overwrites the burst with bytes that don't check, and a
+system interrupt takes up to 1.15 ms ([gotchas 1.16](gotchas/01-hrc6000-timing.md)). A read that hasn't changed since the last tick, or
+has no frame that checks, is a lost burst; six in a row end the reception (0x22 = 0x17). The port is read at every tick,
+the other slot's too: a silent talker's bursts are the same bytes every time, so only a port that stopped moving is a
+lost burst. A read compared with this slot's last burst lost every burst of a silent call after the first ([gotchas
+1.11](gotchas/01-hrc6000-timing.md)). That the port moves at the other slot's tick on a direct channel with nothing on that slot comes
+from the on-air table above; if the port stays, the same bytes stay lost bursts. The diagnostics line `tr c b same bad`
+counts receptions, bursts and lost reads by cause. The chip's voice class reports are ignored, and its 25 ms report
+delay doesn't count as out of step.
+
+The chip reports no late entry for a call whose embedded LC fails its checksum. Reading the port and the tap with
+no report doesn't help: for a call the chip hasn't joined, the port changes on about a third of the bursts and holds a
+frame that checks on about a sixth. So a call whose embedded LCs all fail plays only when its header was heard, also
+with Accept invalid CRC on the channel ([dmr-voice.md](dmr-voice.md) 1).
 
 So on this chip an empty `drx` trace shows only that no read was taken. It doesn't show that the chip went quiet.
 
 A reception lost mid-call costs more than its gap (`drx` and log times of a bench run, two gaps alike;
-[gotchas 1.12](gotchas.md)):
+[gotchas 1.12](gotchas/01-hrc6000-timing.md)):
 
 | Step | Time after the last burst | What happens |
 |---|---|---|
@@ -421,6 +430,64 @@ On air with this (2026-10-18): calls are taken with the caller and talk group, a
 but the speaker plays only a faint buzz (4.8). Leads, not checked: 0x0E (HPoutEn, bit 7; RadioFoundry writes 0x44, which
 leaves it off), 0x37 (DAC gain), the I2S data line directions and sample rate (unknown 17).
 
+### 4.9.1 Receiving between our bursts
+
+Through a repeater, a voice over hears the repeater's outbound between its own bursts (the modem's
+`tx_listen_split`, [dmr-modem.md 2.8](dmr-modem.md)). One synthesizer serves receive and transmit, so the board
+retunes per burst (`radio_md380.c`):
+
+| When | What |
+|---|---|
+| After each burst (the engine's `rf(false)`, PA off) | The synthesizer to the receive LO, the HR_C5000's receiver input on (4:0x26), the receive tune DAC, the receive path on. No lock wait |
+| RF_TX_INTER, about 1.56 ms early | 4:0x12 bits 5-0 set 15 half symbols over the value read (to 25 on the bench) while the transmission listens, restored at its end (only when 4:0x12 was read: a slot where 4:0x12 can't be read or set isn't listened to). Receiver input off, the synthesizer to the transmit VCO, lock detect waited for (at most 2 ms), then the PA at the slot as without the lead. No lock in 2 ms: nothing sent for that burst, and the next burst retunes |
+
+4:0x12 bits 5-0 count half symbols (104.17 us, `hrc5000_tx_lead_us`) over the value the chip runs with, 0x0A:
+measured from the RF TX interrupt to the next timeslot interrupt, 1121 us at 10, 2684 us at 25, about 6600 us at 63.
+Before the fix the board waited 25 x 100 us from the interrupt, so the PA keyed about 0.9 ms late on every listened
+burst.
+
+The chip receives the other slot as it does when idle, and its bursts go to the stack as heard while sending. On the
+SDR bench, 45 key-ups of 45 got through a repeater whose hang ended around the key-up, against 13 of 15 without it.
+
+The modem holds its timing while the over listens (0x40 MasterMode, [gotchas](gotchas/14-sfr.md) 14.6.1, issue 609).
+Before, in passive timing, the HR_C5000 stepped its bursts by half a symbol every 3 s or so on the bench, and the burst
+at a step reached the repeater with bit errors; the SDR bench read those bursts as a carrier 100-320 Hz off. The
+retune itself was clean: lock detect about 60 us after the retune, the PA keyed 2447 us after the RF TX interrupt on
+every burst. SDR bench, idle outbound on 446.075 MHz, the inbound decoded on 446.125 MHz, 102 voice bursts a run,
+AMBE bits corrected:
+
+| Build | Runs | AMBE bits corrected | Carrier offset, worst |
+|---|---|---|---|
+| Listen on, passive timing | 9 | 0.01-0.12 %, 2 runs with a frame past correction | +28 to +264 Hz |
+| Listen on, timing held | 5 | 0 | +24 to +55 Hz |
+| Listen off | 3 | 0 | +24 to +65 Hz |
+
+A wide split leaves a smaller error with the timing held. The transmit VCO's supply is switched off for each listened
+slot (VCOVCC_SW), and the synthesizer steps between the two VCOs on each retune. On a 15.4 MHz split (outbound 446.075,
+inbound 461.4625 MHz) about one burst in ten carries a single corrected bit, always in the burst's first AMBE frame:
+the carrier is still settling at the burst's start. A longer lead makes the error smaller, never zero. Past about
+2.5 ms the lead also cuts the end of the listened burst. No frame was past correction in any run:
+
+| Build, 15.4 MHz split | Runs | AMBE bits corrected |
+|---|---|---|
+| Listen off | 3 | 0 |
+| Listen on, lead 15 steps (1.56 ms) | 2 | 0.05 % |
+| Listen on, lead 30 steps (3.1 ms) | 3 | 0.02-0.05 % |
+| Listen on, lead 53 steps (5.5 ms) | 3 | 0.01-0.02 % |
+
+The board keeps 15 steps (`LISTEN_LEAD_STEPS`). The 50 kHz split reads 0 at every lead.
+
+The HR_C5000's receive tap is one area, page 2 from 0x30, rewritten per burst received: no CACH, and a voice-layout
+burst's 48-bit sync / EMB / RC field at 0x30-0x35, then the voice bits. A BS's dedicated RC burst lands there too,
+though it has no sync and the chip reports nothing for it: that is how the engine hears a reverse channel cease while
+sending ([dmr-modem.md](dmr-modem.md), reverse channel).
+
+The tap holds a received voice burst's field when the voice port holds its voice bits, at the same tick. The engine
+reads the tap with each voice burst: the sync names A, the EMB names B and E, and B-E's fragments give the slot's embedded
+LC, which page 2 doesn't always get ([modem-hrc6000.md](modem-hrc6000.md) 5.2). SDR bench, repeater outbound: every
+burst's EMB decoded with the channel's color code, and the LC put together each superframe was the read slot's call's
+while page 2 held the other slot's.
+
 ### 4.10 Codec and audio routing
 
 DMR receive audio plays with the LINEOUT values below (on air, 2026-10-19: our test, not authoritative). This section
@@ -459,12 +526,44 @@ pull request. Each test started from a power-on, and register reads confirmed th
 **The fix (our test, on air 2026-10-19; not authoritative).** The speaker amplifier is fed from the codec's LINEOUT
 (pin 10, 0x0E bit 3), not HPOUT. The tests above never had 0x0D bit 4 (Switch2) and 0x0E bit 3 (LineOutEn) set together
 while a call played. `hrc5000_speaker_voice()` now writes, when a DMR PCM stream opens the route: 0x0D = 0x9C, 0x0E = 0x4C
-(HPMute stays set, HPoutEn stays off, Mic1En on) and 0x37 = 0xC2, with 0x36 = 0x00 already written; it writes 0x0D = 0x8C and
+(HPMute stays set, HPoutEn stays off, Mic1En on) and 0x37 (0xC2 then, 0x93 now: 6.1), with 0x36 = 0x00 already written; it writes 0x0D = 0x8C and
 0x0E = 0x44 back when the route closes, which should also end the buzz after a call. `-DHRC5000_SPK_VOICE=0` leaves it out.
 On an MD-380 (UHF, D002.032 codec) against an AT-D878UV on a 70 cm test frequency, TS1, with the build at 17d89001 plus the codec
 move: received speech plays clear from the speaker and transmit is clear (one 10 s call: 498 frames, 10 bit errors, 3
 concealed, 0 lost). Why both bits are needed together isn't in the manual (unverified). Not yet checked with it: the buzz after
 a call or after our own transmit, the key beep in DMR and FM, and FM receive.
+
+### 4.11 Air interface (`CONFIG_P25`, `CONFIG_NXDN`)
+
+`board.air` is the shared HR_C5000/HR_C6000 provider (`hrc_glue_air`, `drivers/modem/hrc_common/hrc6000_air.c`): the
+chip's physical layer mode, with this chip's differences from its chip description
+([modem-hrc6000.md](modem-hrc6000.md) 10.7). The HR_C5000 manual documents the mode (0x10 LayerMode bits 4-3 = 00,
+0x82 bit 0, 36 bytes of physical layer data in page 2). Every fit carries `AIR_FIT_UNTESTED` (`air_verified` is not
+set). `CONFIG_P25`, `CONFIG_P25_TRUNK` and `CONFIG_NXDN` are off on this radio (`BOARD_NOT_WRITTEN`) until receive
+works: a mode that transmits but can't receive isn't offered. A build with them on gets the same from the fit: the
+chip description sets `air_tx_only`, so P25 and NXDN report transmit only. P25 needs receive, so the build's features
+leave it out and its channels aren't taken; NXDN stays for transmit, and scan skips its channels. Build with them on (`CONFIG_P25=y CONFIG_NXDN=y`) to work
+on it.
+
+| Profile | Receive | Transmit |
+|---|---|---|
+| P25 phase 1 (C4FM), trunking | no: the chip gives no physical layer record (below) | TX RAM (10.3): keys on the radio |
+| NXDN | no | TX RAM (10.3): keys on the radio |
+
+- **Receive.** In an open session, 4:0x10 reads 0x02 and 0x82 stays 0: no record interrupt, `airp.records=0` in the
+  debug link's `air` view. No setting of 0x40, 0x41 or 0x81 tried by CHIP_REG started it (modem-hrc6000.md 10.7).
+- **No soft-modem receive.** NXDN's short sync needs the soft modem on a flat discriminator copy. No FM receive RAM is
+  documented on the HR_C5000, so there is no copy to read from the chip (modem-hrc6000.md 10.6). The discriminator
+  audio on PC3 (ADC1 IN13, section 2.3) is not used: the same line on a sister design is voice band with
+  the sub-audio removed, and a 4-level mode needs the band down to 1/100 of the symbol rate. No `board.baseband`.
+- **Keying.** The session's board mode is DMR, so the PA goes up through the DMR RF switch (`md380_rf_dmr_switch`).
+  The key-up points (TIM7) stop at full power while a continuous transmission runs
+  (`hrc_glue_dmr_tx_continuous`), and the PA drops only at the switch back to receive, not at the 30 ms burst hold.
+- **Deviation.** The provider scales the channel's 0x45 / 0x46 pair from the 1944 Hz calibration; the pair drives
+  MOD1 (VCO) and MOD2 (TCXO through U603), the same two-point path as DMR.
+- **After close** the slot engine writes the channel's 0x10 again (0x6B, or 0x4F on a repeater channel).
+- **CHIP_REG** (`board.chip_reg`, [debuglink.md](debuglink.md) 3.24): chip 1 is the HR_C5000, pages 1 and 4, for register experiments
+  like the ones above.
 
 ## 5. RF
 
@@ -568,7 +667,7 @@ plan shows at once on the bench: no lock (diagnostics "pll UNLK") or a carrier o
 Receive: VCOVCC_SW selects the RX VCO, the synthesizer is tuned, 5RC (PC9) powers the receiver, DAC1 sets the
 front-end tuning voltage from the calibration (11.2), the GT3136 IF goes to the HR_C5000 with DMR_SW (PA10) high, and
 FM_SW (PB2) is high in FM receive (6.1). W/N_SW (PA13) sets the IF filter for 12.5 or 25 kHz
-(unverified).
+(unverified): inverting its level changed no DMR receive level on the bench.
 
 Transmit: 5RC off, DMR_SW low, VCOVCC_SW to the TX VCO, the synthesizer to the TX frequency and locked, then 5TC
 (PC5), DAC1 = APC drive, RF_APC_SW (PC4) on (unverified for the pins, order ours). FM TX waits for lock detect (5 ms at most)
@@ -576,30 +675,130 @@ and refuses to key without it.
 
 ### 5.5 RSSI, noise, squelch
 
-RSSI is an analog level on PB0 and the receiver's noise level ("BUSY") on PB1 (unverified). Neither curve is known (unverified). RadioFoundry
-reports rssi_dbm = -130 + raw x 90 / 4095 and noise = raw / 16 as placeholders, and shows both raw values on the
-diagnostics page so a bench session with a signal generator can fit them.
+RSSI is an analog level on PB0 (ADC1 IN8) and the receiver's noise level ("BUSY") on PB1 (IN9). The diagnostics page
+shows both raw values ("rssi", "busy").
 
-Measured on RadioFoundry (UHF, 446.000 MHz, raw ADC, a second radio nearby; 2026-10-14):
+**RSSI.** Fitted on a UHF radio against a signal generator through a measured 40 dB cabled path, 400.5-479.5 MHz in
+five steps (`md380_rssi_dbm()`): dBm = raw x 29 / 800 - 166, 27.6 counts per dB. Raw is the range over the five
+frequencies.
 
-| | RSSI (IN8) | BUSY (IN9) |
-|---|---|---|
-| no signal | 690-760 | 1340-1620 |
-| FM carrier, shown as -71 dBm | 2720-2732 | 39-81 |
+| Input dBm | -120.5 | -115.5 | -110.5 | -105.5 | -100.5 | -95.5 | -90.5 | -85.5 | -80.5 | -75.5 | -70.5 | -65.5 and up |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| RSSI raw | 1254-1297 | 1357-1417 | 1486-1566 | 1631-1714 | 1800-1857 | 1914-1971 | 2057-2114 | 2200-2229 | 2286-2371 | 2457-2543 | 2629-2680 | 2689-2735 |
 
-BUSY falls with a signal (larger = more noise). With the USB programming cable in the accessory jack the receiver
-doesn't detect a signal at all (RSSI stays near the no-signal level): read these values with the cable out (a log
-line read back afterwards), or by ear.
+The line is within 1 dB from -115 to -70 dBm (2.7 dB worst single reading) and flat above (2714-2735 from about
+-67 dBm up, the same top in every session seen). Cabled, the no-signal floor reads 1197-1243 (about -121 dBm). On an
+antenna it read 1800-1900, and it wanders by about 100 counts (3 dB) over minutes with a full battery; earlier
+firmware read 690-760 and 1736 with no signal, so the DMR scan
+still counts the reading from the floor the scan measures ([gotchas](gotchas/17-scan.md) 17.4). VHF radios use the same line
+(unverified).
+
+**BUSY** falls with a signal (larger = more noise); RadioFoundry reports noise = raw / 16. Reference dBm below is the reference radio's RSSI reading, not a measured input.
+
+| Reference dBm | -86 | -91 | -95 | -97 | -99 | -101 |
+|---|---|---|---|---|---|---|
+| Steady carrier | 2 | 2-7 | 5-20 | 12-38 | 22-51 | 35-70 |
+| DMR bursts keyed one by one, lowest in each burst | 2-10 | 10-25 | 20-40 | 30-50 | 40-60 | 55-70 |
+
+On a quiet channel the reading stayed at 78 or above from 401.5 to 479 MHz (400-1000 readings per frequency, the
+reference oscillator's other harmonics 403.2, 436.8, 453.6 and 470.4 MHz among them) except at 420.000 MHz, its 25th
+harmonic, where BUSY reads 61-97 (under 64 in 0-2 % of the readings). The HR_C5000 stops decoding at
+about -101 dBm. The DMR engine reads BUSY under 64 as the channel's carrier (`hrc_glue_dmr_board_t.carrier`;
+`radio_status_t.carrier` the same): its sync hunt waits while the channel is quiet
+([modem-hrc6000.md](modem-hrc6000.md) 5.3).
+
+One radio heard nothing with the USB programming cable in the accessory jack (RSSI near the no-signal level). The
+measurements above were made with the debug link connected.
 
 Roaming reads this RSSI (the IF chain's level on an ADC) as the site signal ([dmr-roaming.md](dmr-roaming.md) section 3).
 
 ### 5.6 PA and power control
 
-DAC1 is the APC reference, scaled from the calibration's power rows (11.2). Two levels, 1 W and 5 W. TX is refused
+DAC1 is the APC reference, scaled from the calibration's power rows (11.2), 1 W and 5 W. TX is refused
 without an accepted calibration table (no safe uncalibrated drive is known).
 
-DMR: the PA follows the bursts. The RF TX interrupt keys it (APC_EN); a TIM7 one-shot drops it 30 ms later
- 3.4, and the slot engine's PA-off at the next timeslot interrupt stays as the fallback.
+Five power levels, each from the radio's own rows ([power-calibration.md](../testing/power-calibration.md)); the
+debug link's `radio tx-drive` keys any drive, and `radio pa-sweep` sweeps the drive during an FM transmission.
+
+| Level | Name | Drive |
+|---|---|---|
+| 0 | 100 mW | 61.5 % of the 1 W row |
+| 1 | 500 mW | 80.7 % of the 1 W row |
+| 2 | 1 W | the 1 W row |
+| 3 | 2.5 W | 29 % of the way from the 1 W row to the 5 W row |
+| 4 | 5 W | the 5 W row |
+
+The parts come from a drive sweep at 400, 420, 440, 460 and 480 MHz on a UHF radio: each has the smallest worst-case
+error over the five points. The 1 W row itself reads 0.84-1.77 W over the band, and every level carries that spread.
+Output with the old and the new parts, W:
+
+| Level | Old part | 400 MHz | 420 MHz | 440 MHz | 460 MHz | 480 MHz |
+|---|---|---|---|---|---|---|
+| 100 mW | 56.5 % | 0.17 | 0.14 | 0.12 | 0.03 | 0.01 |
+| 2.5 W | 45 % | 3.75 | 3.87 | 3.56 | 2.67 | 3.39 |
+
+The PA's turn-on, from an earlier sweep on the SDR bench (UHF radio, 432 MHz, DMR bursts, relative to the 1 W row's
+drive 1115; the 5 W row is 2119):
+
+| Drive | 300 | 400 | 500 | 600 | 700 | 800 | 950 |
+|---|---|---|---|---|---|---|---|
+| dB | -42.8 | -32.2 | -18.7 | -12.4 | -8.2 | -4.8 | -2.1 |
+
+DMR: the PA follows the bursts, keyed by the key-up rule ([pa-keyup.md](pa-keyup.md)). The constants come from
+`tools/bench/pa_cal.py` on a UHF radio at all five levels and three frequencies, judged by the ramp's shape
+(`tools/bench/pa_shape.py`): dead zone 39.0 % of the anchor, knee 80 µs, slope 1100 µs, window 1650 µs, settle 506 µs,
+no approach (`ease_pm` 0).
+
+The PA's speed at a low drive moves with frequency. Fitted at each frequency alone, the dead zone is 8.7 % of the
+anchor at 400 MHz, 13.4 % at 440 MHz and 40.8 % at 480 MHz. One set serves the band, so the set is a compromise:
+
+- From 400 to 440 MHz every level comes up on its own drive, with no boost. A boost there ran the lowest level 3.7 to
+  4.2 dB past its power.
+- At 480 MHz the lowest level is boosted. That level's drive alone reaches -3 dB 0.74 ms after the first symbol.
+  The boost must stay small: at drive 676 the level is 0.7 dB over, at 698 3.5 dB and at 790 11.3 dB. A boost that ends
+  later (settle 200 to 350 µs) runs 3.9 to 4.9 dB over at the same drive.
+- At 480 MHz the 500 mW level comes up 50 µs after the first symbol, which is 1.6 dB low. Keying that level earlier
+  also boosts the lowest level from 400 to 440 MHz: the law rates the lowest level there slower than this one.
+
+Into a dummy load through pads, every level: the -3 dB point before the first symbol, the overshoot, and the first
+symbol against the settled level.
+
+| Level | 400 MHz | 440 MHz | 480 MHz |
+|---|---|---|---|
+| 100 mW | 0.45 ms, 0.8 dB, +0.6 dB | 0.30 ms, 0.5 dB, +0.5 dB | 0.20 ms, 0.2 dB, -0.1 dB |
+| 500 mW | 0.40 ms, 1.5 dB, +1.0 dB | 0.31 ms, 1.3 dB, +1.2 dB | -0.05 ms, 1.1 dB, -1.6 dB |
+| 1 W | 0.41 ms, 1.7 dB, +1.0 dB | 0.36 ms, 1.7 dB, +1.2 dB | 0.17 ms, 2.0 dB, +2.0 dB |
+| 2.5 W | 0.44 ms, 1.4 dB, +0.8 dB | 0.41 ms, 1.3 dB, +0.8 dB | 0.33 ms, 1.4 dB, +1.2 dB |
+| 5 W | 0.49 ms, 0.7 dB, +0.5 dB | 0.50 ms, 0.7 dB, +0.4 dB | 0.44 ms, 0.4 dB, +0.3 dB |
+
+The 1 W level's overshoot (1.7 to 2.0 dB) is the power loop's: the level's drive written alone overshoots by the same.
+
+Key-down at 445 MHz, every level: -3 dB 0.39-0.47 ms after the last symbol's end and 30 dB down by 0.46-0.57 ms,
+nothing over the floor in the slot between two bursts.
+
+The VHF image doesn't use these constants: its PA is not measured, and constants that key the UHF PA just in time
+could key a slower one late. It keys every level at its own drive at the key timer's first step, 30 µs after the RF
+TX interrupt (`PA_KEYUP_FIXED`), as the radio keyed before the rule.
+
+The window used to be 1530 µs: the second level's lead was then just past it, so it was boosted and ran 3.6-4.7 dB
+past its power, though written alone at the window's start its own drive is up 0.18 ms before the first symbol,
+0.7 dB over. An approach drive (`ease_pm` 304) capped that boost but kept the levels from 1 W up at the approach
+drive from 2.2 ms ahead: a step 6-9 dB down through the guard, on the air 1.1-1.2 ms before the first symbol. An
+earlier fixed boost for every level overshot the low levels by 7 dB and more. Keyed at the RF TX interrupt, the PA
+was up 1.1-1.6 ms before the first symbol (the interrupt taken as 2.53 ms before the first symbol), and the PA goes
+on with the first drive. On the SDR bench (UHF radio, 432 MHz), every level at its own drive from 1 ms after the
+interrupt, before the rule:
+
+| Level | -3 dB point before the first symbol | First symbol against the settled level | Overshoot |
+|---|---|---|---|
+| 100 mW | 0.13 ms | -0.2 dB | 0.6 dB |
+| 500 mW | 0.47 ms | +0.4 dB | 1.3 dB |
+| 1 W | 0.59 ms | 0.0 dB | 0.5 dB |
+
+The lowest level sets the point: a higher drive comes up sooner. The levels above 1 W are not measured.
+
+A TIM7 timer runs the points from the RF TX interrupt and drops the PA 30 ms after it
+([gotchas](gotchas/03-tx-rx-pa.md) 3.4), and the slot engine's PA-off at the next timeslot interrupt stays as the fallback.
 
 The radio has one synthesizer, so it can't receive while it is set up to transmit. The switch to TX (receiver off,
 the HR_C5000's transmit set, the TX VCO locked, TX_5V up) happens before the first burst, never at it: done in the RF TX
@@ -633,19 +832,62 @@ synthesizer unpowered, PS floating) and 0 with SAVE high (powered, not yet progr
 
 ### 6.1 Paths
 
-FM receive audio and DMR voice both reach the amplifier through the HR_C5000 in RadioFoundry's model: FM through its
-feed-through (0x36) behind FM_MUTE (PE13), DMR through its codec DAC; SPK_C (PB8) mutes the speaker, AFCO (PB9) turns
-the amplifier on (the routing (unverified)). Measured on RadioFoundry with a pin scan (the 16 levels of FM_MUTE, FM_SW, SPK_C and AFCO,
+The USB programming cable plugs into the accessory jack, and the speaker is off while it is in. Nothing can be heard
+during a debug link session: unplug to listen, and read values from Diagnostics on the radio meanwhile.
+
+FM receive audio reaches the amplifier from the GT3136 behind FM_MUTE (PE13), on an analog path: the HR_C5000's DAC
+gain (0x37) doesn't change the FM level (measured). DMR voice comes from the HR_C5000's codec DAC. SPK_C (PB8) mutes
+the speaker, AFCO (PB9) turns the amplifier on. Measured on RadioFoundry with a pin scan (the 16 levels of FM_MUTE, FM_SW, SPK_C and AFCO,
 monitor held on an FM channel): noise only with FM_MUTE high, FM_SW high, SPK_C low and AFCO high. With those levels
 a received FM call plays clearly. The GT3136's discriminator audio also reaches the MCU on PC3, which
 RadioFoundry doesn't use.
 Our tests (2026-10-19, not authoritative) found the HR_C5000's codec output reaching the speaker with FM_SW and
 FM_MUTE low; DMR voice through it doesn't work yet (4.10).
 
-The volume knob sets the level in the analog path; the MCU only sees its position on PA0. The board therefore has no
-`CAP_VOLUME_POT` and `hal_power_t.volume()` returns -1. There is no `hal_radio_t.volume` either: the MCU has no way to set
-the speaker level (the HR_C5000's feed-through gain isn't used for it, and the knob acts after it), so the debug link's
-volume operation (RADIO op 30) answers "unavailable" (`radio-features.md` 4.2).
+The speaker is loud only with the receiver up: 5RC (PC9) and DMR_SW (PA10) high (5.4). Both are low during DMR
+transmit, so the HR_C5000 codec output is nearly silent there, and 5RC on during DMR transmit breaks the bursts (no LC
+header decodes, the burst on-time is off). Beeps while DMR is on air (the talk permit, the time-out warning) go through
+BEEP (PC8, TIM8 CH3) instead: the board's second speaker output (`spkaux_md380.c`, radio-features.md 4.4). The PWM
+runs at 40 kHz, the backlight's period on the same timer (1800 timer clocks; the backlight's compare value is
+in 7), and plays the 8 kHz speaker PCM interpolated over five periods. AFCO (PB9) brings the amplifier up 60 ms before
+SPK_C (PB8) opens; SPK_C mutes 60 ms before AFCO drops. A 60 ms lead keeps the amplifier's turn-on step out of the
+tone (20 ms gave a 2-4.5 dB overshoot). With the mic gate, the permit leaves no tone in the decoded audio.
+
+At twice the PWM half swing for full-scale PCM, the default beep level played at half swing, about as loud at the
+speaker as decoded voice with the DAC gain at 0xC2, with harmonics 40 dB down (above about 70 % of the swing they
+rose to 30 dB down). With the DAC gain at 0x93 (below), decoded voice and the codec's beeps play about 7.6 dB lower,
+so the PWM path is scaled down by as much (`GAIN_Q7`). That level is derived from the DAC steps, not measured.
+
+The DAC gain (0x37) sets the level ahead of the knob: 0x80, 0x40 for a positive step, and the step in bits 4-0. A
+step of 0 (0x80, 0xC0) mutes the output. Measured with a microphone at the speaker, a 1 kHz beep and decoded DMR voice:
+
+| 0x37 | Result |
+|---|---|
+| 0xC2 | The codec output clips ahead of the knob above about -15 dBFS of PCM, at any knob position: voice peaks lose about 3 dB |
+| 0x9C | Voice peaks intact at full volume; about 3.5 dB quieter than 0xC2. Decoded voice about 3.5 dB louder than FM receive below full volume |
+| 0x93 | Decoded voice within 0.5 dB of narrow FM and 1 dB of wide FM receive (the same recorded voice; FM peaks at 2.5 kHz deviation narrow, 5 kHz wide), at 3/4 and at full volume; no clipping at full volume |
+| 0x8E | A -6 dBFS tone plays clean at half volume; at full volume the speaker amplifier clips it above about -15 dBFS |
+| 0x84 | A -6 dBFS tone plays clean at full volume; voice about 14 dB quieter than at 0x9C |
+
+The driver writes 0x93, so decoded DMR voice plays as loud as FM receive. Below full volume a step is about 0.46 dB
+between 0x8A and 0x9C. At full volume the speaker amplifier compresses voice peaks, so the same steps measure smaller
+there (0x9C to 0x8A: 6.4 dB at full volume, 8.3 dB at 3/4).
+
+The volume knob sets the level in the analog path; the MCU only sees its position on PA0. `hal_power_t.volume()` reports
+that position for the volume bar (`radio-features.md` 4.2), on a scale from raw 2 through 327 at mid-rotation (50 %) to
+1970 (100 %) (measured: units top out between about 1970 and 2019). With the knob against the bottom stop the speaker
+still plays a very faint audio, so the bottom 8 counts (raw 10 and below, back above 15) read 0 and the amplifier then
+stays off for every sound (`md380_speaker_knob_mute`). It answers -1 until the ADC readings settle, and holds the last
+position while the battery line reads off (10.1). The board has no `CAP_VOLUME_POT`, and there is no
+`hal_radio_t.volume`: the MCU has no way to set the speaker level (the HR_C5000's feed-through gain isn't used for it,
+and the knob acts after it), so the debug link's volume operation (RADIO op 30) answers "unavailable"
+(`radio-features.md` 4.2).
+
+PA0 reads the wiper of the potentiometer that sets the level. Measured with a microphone at the speaker, a 1 kHz beep
+changes by about 0.79 of the wiper's dB (the reading over the top reading): about -17.5 dB at a quarter turn, -12.5 dB at
+mid-rotation and -3.5 dB at three quarters. The board gives that curve as `hal_radio_t.volume_db10` (from the two lines
+of `volume()`), and beeps stop getting louder above 44 % of the knob (`radio-features.md` 4): a beep at the top plays
+within about 1 dB of one at mid-rotation.
 
 ### 6.2 I2S PCM
 
@@ -664,8 +906,10 @@ CTCSS / DCS are decoded in software from QT_DQT_IN (PA2) and generated as PWM on
 CTC/DCS_OUT (PC7) (unverified). RadioFoundry does the same behind `CONFIG_SUBTONE` (on by default, 3.3 KB of
 flash). CTCSS 100.0 Hz works on air both ways (tester, 2026-10-19). DCS receive works on air (D023N, 2026-11-02). DCS
 transmit went out inverted (D023N decoded as D023I by another radio, 2026-11-02), so `MD380_SUBTONE_TX_INVERT` is on
-by default. At `MD380_SUBTONE_PERCENT` 30 the deviation is 0.60 kHz peak for CTCSS 100.0 Hz and about 0.72 kHz for DCS
-(SDR, 2026-11-02), inside the usual 0.5 to 0.75 kHz. Without `CONFIG_SUBTONE`, channels with a tone open on carrier and send no tone.
+by default. The tone enters the oscillator past the modem's deviation setting, so its swing doesn't follow the
+channel's bandwidth: the board sets it per channel, `MD380_SUBTONE_PERCENT` (17) on a 12.5 kHz channel and twice that on
+a 25 kHz one. CTCSS 100.0 Hz then deviates 0.37 kHz peak on a 12.5 kHz channel and 0.74 kHz on a 25 kHz one (440 MHz,
+SDR); DCS D023 0.44 and 0.88 kHz. Without `CONFIG_SUBTONE`, channels with a tone open on carrier and send no tone.
 The FM TX tones (1750 Hz, roger beep) and APRS AFSK are not written (`CONFIG_FM_TX_TONES`, `CONFIG_APRS_RX` in
 `config.mk`).
 
@@ -680,10 +924,10 @@ and battery readings cover 6 ms instead of 3 ms. The detector (`subaudio_rx.h`):
 
 | | CTCSS | DCS |
 |---|---|---|
-| Method | Goertzel at the tone and 3 Hz either side, over overlapping 0.2 s windows, a result every 0.1 s | slicer with peak-tracked threshold, clock recovery on the edges, 23-bit register against the Golay word |
+| Method | Goertzel at the tone and 3 Hz either side, over overlapping 0.2 s windows, a result every 0.1 s | slicer with peak-tracked threshold around the DC (the mean of the input so far, then a 0.4 s tracker), clock recovery on the edges, 23-bit register against the Golay word |
 | Opens | tone holds 30 % of the AC power, beats both guard bins by 1 dB, amplitude at least 8 counts; two results in a row | word matches with at most 2 bit errors, twice 23 bits (+-1) apart |
 | Closes | three bad results in a row (0.3 s); a 150 ms phase reversal at the end of a transmission is ridden out | no match for three words (0.5 s) |
-| Tested | all 50 standard tones, neighbors rejected, +-1 Hz sender error, noise only for 60 s | all 104 codes both polarities, wrong code and polarity rejected, +-1 % bit rate |
+| Tested | all 50 standard tones, neighbors rejected, +-1 Hz sender error, noise only for 60 s | all 104 codes both polarities, wrong code and polarity rejected, +-1 % bit rate, locked within 0.7 s after a retune's offset |
 
 `status().tone_ok` is the detector's verdict (true for a channel without an RX tone); the core debounces it and gates
 the squelch (`radio-features.md`). An inverted code is the same bits inverted on the wire; if the analog path inverts
@@ -692,7 +936,7 @@ the waveform, `MD380_SUBTONE_RX_INVERT` flips it back.
 **Transmit.** TIM3 CH2 on PC7 (AF2) is a 10-bit PWM at 17.6 kHz (the timer clock divided by 4 x 1024). Its update
 interrupt (priority 6, running only while a tone is sent) computes a new duty every fourth period, 4.4 kHz: a sine
 from a 65-point table for CTCSS, the 23-bit word at 134.4 baud with a light smoothing for DCS. The level ramps up over
-20 ms; `MD380_SUBTONE_PERCENT` (default 30) sets the swing as a share of the duty range. `tx()` starts it after the PA is
+20 ms; `MD380_SUBTONE_PERCENT` (default 17, doubled on a 25 kHz channel) sets the swing as a share of the duty range. `tx()` starts it after the PA is
 on, `tx_off()` stops it, and the pin is released again (open drain, high): PC7 sums into the reference
 oscillator's tuning, so a low there pulls the carrier (5.2). TIM3 and DMA2 Stream4's interrupt are the only
 resources added (section 3). The DCS turn-off tail (`radio-features.md` 3.3a) switches the generator to a 134.4 Hz
@@ -716,7 +960,12 @@ sine at the same swing (`subaudio_tx_tail`, with the interrupt held off for the 
 160 x 128 color TFT on the FSMC 8-bit bus (NE1), command at 0x60000000 and data at 0x60040000 (A17 = RS on PD12),
 chip select PD6, reset PD13: the DM-1701's wiring (unverified). The controller differs between radios and is detected (below). RadioFoundry drives it with `drivers/display/st7735` with
 safe-area insets of 1 px at the top and 2 px on the left (the case edge crowds them; right and bottom are close but usable; seen on the radio, 2026-10-16). Backlight: LAMP (PC6), TIM8 CH1
-PWM at 1 kHz (unverified for the pin; PWM ours).
+PWM (unverified for the pin; PWM ours): 1800 counts a period from the 72 MHz timer clock, 40 kHz, the core's percent
+through a table as the compare value: the first light shows at 18, 10 % is 20 (for night use), and each setting's step
+grows from about 1.35 times the last to about 2 times (90 % to full, 1800), which looked more even than equal ratios;
+below 10 % stays at the first light. The backlight test pages (`CONFIG_BACKLIGHT_TEST`) set the compare value
+straight and pick the prescaler from 16 rates, 40 kHz down to 100 Hz (`backlight_md380.h`). The
+slower rates slow the BEEP output's samples (6.1) too, until the rate page puts 40 kHz back.
 
 Panel type: `display_md380.c` picks the st7735 driver's type (`drivers/display/st7735/st7735.h`) at start-up, from
 the controller's own ID and the factory byte (`panel_md380.c`):
@@ -811,7 +1060,7 @@ PTT on PE11 and the accessory jack's PTT on PE12, both active low with pull-ups 
 The volume knob carries the power switch. It doesn't switch the supply: POW_C (PA7) is a latch the firmware holds (unverified),
 and the switch breaks the battery sense line (and the volume pot's supply). Measured on a UHF MD-380 with
 the radio on USB: the raw battery reading (ADC1 IN1) is 3341-3351 (8.3 V) with the knob on and 3-4 with it off, at once;
-the volume reading falls from about 130-155 to 2-4. The radio stays on with the knob off, and with `switch_on()` always
+the volume reading falls from about 130-155 (where the knob was set then) to 2-4. The radio stays on with the knob off, and with `switch_on()` always
 on it only showed the battery running down. `switch_on()` now reads the knob from the battery line (`radio-features.md`
 5.5, `core/radio/power_switch.c`, as on the DM-1701), and power-off drops the latch.
 
@@ -878,17 +1127,22 @@ clamped to the first and last point outside them. Power and tuning bytes go to t
 ### 12.1 Device and bus
 
 Winbond W25Q128FV, 16 MB, on SPI1 (PB3-PB5, AF5) with chip select PD7, mode 0, 4.5 MHz (unverified). Some
-early VHF radios have a 1 MB part (unverified). `flash_md380.c` accepts any W25Q (JEDEC type 0x40) and probes the
-size.
+early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). RadioFoundry accepts a part of any family in the
+shared table ([flash-parts.md](flash-parts.md)) and probes the size.
 
 ### 12.2 Map
 
 On a 16 MB part RadioFoundry uses the DM-1701's map (settings 0x011000, journal 0x019000, open-firmware codeplug 0x000000 and
 0x020000-0xE00000, native area 0xE00000, TFTP staging 0xF00000), so the open-firmware CPS works the same. The TYT codeplug at 0 is overwritten
-by the first open-firmware write: read it out with the manufacturer's CPS first if it matters ([md380-migration.md](md380-migration.md) does that, converts it with qdmr and writes it back). There is no calibration window in the
-main array (11.1). On a smaller part the core gets no areas: settings live in RAM and nothing is written. The CPS still
-reads the chip (area 1, up to its end) and the radio info gives its size, so a backup saves all of it; the Codeplug
-Editor and the flasher's channel step say that the radio stores no codeplug.
+by the first open-firmware write, and writing the TYT codeplug again (stock firmware, its CPS) replaces the open-firmware
+radio ID, zones and first channels while the rest stays, a mixed codeplug ([codeplug-port.md](codeplug-port.md) 5.2;
+measured in a backup, 2026-10-21). `board.toml` `[stock_codeplug]` gives the TYT codeplug's span, 0x2000-0x3FFFF, decoded
+with qdmr's md380 driver. Read it out with the manufacturer's CPS first if it matters ([md380-migration.md](md380-migration.md) does that, converts it with qdmr and writes it back). There is no calibration window in the
+main array (11.1). A 1 MB part gets the same map up to its end (`map_1mb`): settings 0x011000, journal 0x019000,
+open-firmware codeplug 0x000000 and 0x020000-0x0FFFFF (flash image 0-0xDFFFF: the codeplug, and the DMR ID database
+as far as it fits), no native area and no TFTP staging. A part smaller than 1 MB gets no areas: settings live in RAM and
+nothing is written. The CPS still reads the chip (area 1, up to its end) and the radio info gives its size, so a backup
+saves all of it.
 
 ---
 
@@ -904,9 +1158,13 @@ The same board ships with and without the module, and PD8 (the module's power sw
 second flash chip select on others 13.7. So nothing drives PD8 until the module has been heard:
 `gps_md380.c` enables USART3 RX on PD9 at start-up and listens for 5 s. One checksum-valid sentence (any talker, up to
 82 characters plus CR LF; `drivers/gps/nmea_line`) makes the module present: PD8 is then held at the level it already
-had, and every sentence goes to the APRS position source (`aprs_nmea`, CONFIG_APRS). Nothing heard: the UART is
-switched off and `board.gps_present()` stays false, so `board_has_gps()` hides the GPS features. UART errors are
+had, and every sentence goes to the position service (`position_nmea`, CONFIG_GPS). Nothing heard: the UART is
+switched off and `board_t.gps` reports no module, so `board_has_gps()` hides the GPS features. UART errors are
 counted and cleared in the interrupt, so one framing error never stops reception ( 13.7).
+
+Once heard, the module follows Settings > Location > GPS (`board_t.gps` = `stm32_gps`): off stops USART3
+and drives PD8 to the other level from the one it was found at, on drives it back and restarts USART3 at the same
+rate. PD8 switching the module off is assumed from its role (untested on a G model).
 
 ---
 
@@ -942,7 +1200,7 @@ Entered by holding PTT and the upper side key while switching on (unverified). U
 non-standard commands; the same erase-by-sector and block-write protocol as the DM-1701's loader (unverified). Flash a RadioFoundry
 image with `tools/stm32_dfu.py --model md380 --key KEY rfoundry_md380.bin`. The image is plain, starts at 0x0800C000, and the
 tool encrypts it for the loader. rfoundry knows the board (`boards/md380/board.toml`: release `stable`, an update writes
-sectors 3-7 and keeps the codec).
+sectors 3-10 and keeps the codec).
 
 Switched on normally, the original firmware is also a DFU device with the same IDs. The flashers tell it from the
 bootloader by alt 0's layout and refuse it ([hardware-dm1701.md](hardware-dm1701.md) 15.1). The MD-380's bootloader,
@@ -972,9 +1230,10 @@ and S35.14 (MD-390) files work too: they carry the MD-UV380 family's codec, plac
 10 (untested on the radio). Entry points,
 calling convention, state sizes, the placement and the extraction recipe are in [codec-md380.md](codec-md380.md).
 `stockfw.PROFILES` has the profiles, the codec maps (`rfoundry/codec_maps/md380/`, one per build) the rewrites,
-`boards/md380/memory.ld` keeps the application out of sectors 8-11, `vocoder_md380.c` checks and hosts the codec, and
+`boards/md380/memory.ld` keeps the application out of sector 11, `vocoder_md380.c` checks and hosts the codec, and
 `make BOARD=md380` merges it when the firmware file is in `codecs/`. The debug link reports the codec as
-`md380-d2032-s11`; a build from before the move reports `md380-d2032`. Without the codec merged the radio is FM only.
+`md380-d2032-s11v2`; a release with the codec in sectors 8-11 reports `md380-d2032-s11`, and a build from before
+the first move `md380-d2032`. Without the codec merged the radio is FM only.
 
 ---
 
@@ -997,7 +1256,7 @@ The open-firmware CPS shim reports radio type 7 and serves the MCU ROM from 0x08
 | Retevis RT3 | a rebadged MD-380 |
 | MD-380G / MD-390G / RT3 GPS | GPS module on USART3, power on PD8 (section 13) |
 | UHF / VHF | separate boards: different RF parts and VCOs, one RadioFoundry image each |
-| 1 MB flash | some early VHF radios; RadioFoundry stores nothing on them |
+| 1 MB flash | some early VHF radios; RadioFoundry stores settings and the codeplug in the first megabyte (12.2) |
 
 (unverified) for all rows.
 
@@ -1013,7 +1272,7 @@ Each with how to settle it; the stage numbers are [md380-bringup.md](../testing/
 | 2 | Display controller, orientation, colors | Stage 2: the type is detected (section 7); if the boot screen is wrong, note the `display.panel_*` keys and try `MD380_PANEL_TYPE` / `MD380_PANEL_MADCTL_XOR` |
 | 3 | Key matrix positions, side keys on K3 | Stage 3: press each key, read "keys" on the diagnostics page, correct section 9.1 and `input_md380.c` |
 | 4 | Channel switch code polarity and order | Settled 2026-10-16: a Gray code, table in 9.2 |
-| 5 | Volume knob on PA0 vs the TX LED | Stage 3: "vol" on the diagnostics page follows the knob, and the red LED lights on PE1 |
+| 5 | Volume knob on PA0 vs the TX LED | The knob is on PA0 (measured). Open: stage 3, the red LED lights on PE1 |
 | 6 | Battery divider | Stage 3: compare "bat raw" against a meter; set `MD380_BATT_COUNTS_X10` |
 | 7 | Power switch wiring (direct or sensed) | Stage 3: switch off with the knob: does the radio die at once? |
 | 8 | Flash size and JEDEC ID | Stage 3: "flash" line |
@@ -1021,7 +1280,7 @@ Each with how to settle it; the stage numbers are [md380-bringup.md](../testing/
 | 10 | Frequency plan (TCXO, IF, LO side, VCO multiplier per band) | Stage 4: "pll lock" on every channel; an SDR on a 25 kHz-spaced pair of channels shows the receive LO leak and TX carrier |
 | 11 | SKY72310 bus timing and lock detect polarity | Stage 4: "pll lock" with a correct carrier; a scope on PD10 while retuning |
 | 12 | W/N_SW and DMR_SW polarities (FM_SW, FM_MUTE, SPK_C and AFCO measured, 6.1) | Stage 4/5: receive a known FM signal; invert one pin's level at a time in `radio_md380.c` (one rebuild each, batched) until IF, audio and bandwidth are right |
-| 13 | RSSI and noise curves | Stage 5: signal generator steps, record "rssi" and "busy", fit `status()` |
+| 13 | RSSI and noise curves on VHF (UHF fitted, 5.5) | Stage 5: signal generator steps, record "rssi" and "busy", fit `md380_rssi_dbm()` |
 | 14 | HR_C5000 configuration port timing, page mapping, reg 0x10 read-back | Stage 4: "C5000 10=" shows a sane value after init |
 | 15 | FM TX deviation and modulation balance on the C5000 | Stage 6: TX into a dummy load and an SDR: deviation and frequency against a reference |
 | 16 | APC scaling (table x 16) and the two power levels | Stage 6: power meter on 1 W and 5 W at band edges and center |
@@ -1031,6 +1290,7 @@ Each with how to settle it; the stage numbers are [md380-bringup.md](../testing/
 | 20 | GPS UART pin, baud rate, power pin polarity | Stage 9: on a G model "gps yes" with counts rising; on a non-G model "gps no" and no flash errors |
 | 21 | Codec windows in D002.032 | Located and verified on a host (14.4); stage 7 checks voice on the radio |
 | 22 | Whether the bootloader key can be derived from a firmware file | Done (14.2): derived from D2.32 and checked by its hash |
+| 23 | The HR_C5000's physical layer mode (soft records, correlator pattern address, second TX RAM half) | The checks in 4.11 |
 
 ## 18. Datasheets
 
@@ -1041,13 +1301,7 @@ configuration registers, audio routing), and [gotchas.md](gotchas.md) 2.6, 3.3, 
 ## 19. Sizes
 
 Flash: the table in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380) and the per-feature figures in
-[feature-matrix.md](../feature-matrix.md). Measured 2026-10-19 with LTO: default UHF image 320,236 B of 475,136 B
-(464 KB), 107,120 B of 131,068 B SRAM, 59,640 B of 64 KB CCM; maximal 327,064 B flash.
-
-`CONFIG_NET_WEBCTL` follows `CONFIG_NET_HTTP_GZIP` on this radio (`boards/md380/config.mk`): web control's files,
-stored uncompressed, need more flash than the default image leaves free. With gzip off the radio serves the plain
-status page.
-
+[feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 472,036 B of 868,352 B (848 KB), maximal 500,956 B.
 
 ## 20. Facts moved from the shared specs
 
@@ -1065,6 +1319,6 @@ status page.
   tone path yet, so AFSK TX is not written (`boards/md380/config.mk`). Without a calibration the board refuses to
   transmit.
 - Release: `[status] release = "stable"`, both band images (`rfoundry-md380-<version>.bin` UHF, `rfoundry-md380-vhf-<version>.bin`).
-  Application sectors 3-7 (464 KB), codec sectors 8-11 (D002.032: 8, 10, 11; 35.14: 9-11), so an update keeps the
-  codec. Profile `md380-d2032-s11` (a build from before the move reports `md380-d2032`). `tools/md380_migrate.py` flashes it and keeps
+  Application sectors 3-10 (848 KB), codec sector 11, so an update keeps the codec. Profile `md380-d2032-s11v2`
+  (`md380-d2032-s11` from releases with the codec in sectors 8-11, `md380-d2032` from a build before the first move). `tools/md380_migrate.py` flashes it and keeps
   the codeplug.

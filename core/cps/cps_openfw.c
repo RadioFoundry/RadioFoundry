@@ -1,17 +1,27 @@
-// SPDX-License-Identifier: MIT Copyright (c) 2026 The RadioFoundry Authors The open-firmware CPS protocol engine
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+//
+// The open-firmware CPS protocol engine
 // (cps_openfw.h). Requests are assembled from the byte stream: the host link sees no USB packet boundaries, so a
 // request ends when its header says it is complete (R, W/X, most C commands), or after CPS_GAP_MS of quiet for the rest
 // (C 2 text without a NUL, D, unknown bytes). A request still short of its header's length waits CPS_STALL_MS, so a
-// UART that delivers it in pieces doesn't cut it short; the PC waits for each reply before it sends again.
+// UART that delivers it in pieces doesn't cut it short; then a data write is taken with the data that came, and any
+// other request is refused. The PC waits for each reply before it sends again.
 #include <string.h>
 #include "cps/cps_openfw.h"
 #include "board.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/codeplug_kv.h"
 #include "settings/settings.h"
 #include "storage/storage.h"
 
 #ifndef RFOUNDRY_GIT
 #define RFOUNDRY_GIT "unknown"
+#endif
+// The commit's time as YYYYMMDDhhmmss UTC (the Makefile, from RFOUNDRY_GIT_TIME), not __DATE__/__TIME__: those would
+// make two builds of one commit differ (gotchas 13.4). Empty without git
+#ifndef RFOUNDRY_GIT_STAMP
+#define RFOUNDRY_GIT_STAMP ""
 #endif
 
 #define NAK		0x2D	// '-': "error", and also the normal reply to every C command
@@ -23,7 +33,7 @@
 #define EE_IMAGE_SIZE	0x10000u
 
 static const cps_io_t *io;
-static uint8_t req[CPS_REQUEST_MAX];
+static uint8_t req[CPS_REQUEST_MAX] RFOUNDRY_COLD_RAM;	// the CPS task's request being assembled (cps_feed)
 static size_t req_len;
 static bool overflow;
 static uint32_t last_rx_ms;
@@ -175,8 +185,8 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 	settings_t *st = settings_begin();
 	st->vfo_rx_hz = ch.rx_hz;
 	st->vfo_tx_hz = ch.tx_hz;
-	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && CONFIG_VFO_DMR ? RADIO_MODE_DMR :
-				 CONFIG_VFO_FM ? RADIO_MODE_FM : RADIO_MODE_DMR, ch.bw);
+	settings_set_vfo_mode_bw(st, ch.mode == RADIO_MODE_DMR && (CONFIG_VFO && CONFIG_DMR) ? RADIO_MODE_DMR :
+				 (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM : RADIO_MODE_DMR, ch.bw);
 	st->vfo_rx_tone_type = ch.rx_tone.type;
 	st->vfo_rx_tone = ch.rx_tone.value;
 	st->vfo_tx_tone_type = ch.tx_tone.type;
@@ -190,12 +200,8 @@ void cps_openfw_vfo_written(uint32_t addr, const uint8_t *data, uint32_t now_ms)
 
 static void radio_info(void)
 {
-	static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
 	uint8_t r[3 + INFO_LEN];
 	uint8_t *p = &r[3];
-	const char *d = __DATE__;	// "Mmm dd yyyy"
-	const char *t = __TIME__;	// "hh:mm:ss"
-	int m = 1;
 
 	memset(r, 0, sizeof(r));
 	r[0] = 'R';
@@ -204,20 +210,7 @@ static void radio_info(void)
 	put32le(&p[0], 3);
 	put32le(&p[4], board.cps != NULL && board.cps->radio_type != NULL ? board.cps->radio_type() : 6);
 	strncpy((char *)&p[8], RFOUNDRY_GIT, 15);
-	for (int i = 0; i < 12; i++) {
-		if (strncmp(&months[3 * i], d, 3) == 0) {
-			m = i + 1;
-		}
-	}
-	char *b = (char *)&p[24];
-	memcpy(b, &d[7], 4);
-	b[4] = (char)('0' + m / 10);
-	b[5] = (char)('0' + m % 10);
-	b[6] = d[4] == ' ' ? '0' : d[4];
-	b[7] = d[5];
-	memcpy(&b[8], &t[0], 2);
-	memcpy(&b[10], &t[3], 2);
-	memcpy(&b[12], &t[6], 2);
+	strncpy((char *)&p[24], RFOUNDRY_GIT_STAMP, 15);
 	// Flash part id: 0x40 << 8 | log2(size), as the W25Q JEDEC capacity code
 	uint32_t size = flash_size(), code = 0;
 	while (code < 31 && (1u << code) < size) {
@@ -450,7 +443,9 @@ static void cmd_write(void)
 			return;
 		}
 		cps_openfw_vfo_written(sector_addr, sector, last_rx_ms);
-		bool ok = storage_sector_write(sector_addr, sector);
+		// A settings area sector that would wipe or overwrite the radio's keys against the transfer rule (a tool
+		// without the area writes it 0xFF) is acknowledged and left as it is (codeplug-settings.md 6)
+		bool ok = codeplug_kv_commit(sector_addr, sector);
 		drop_sector();
 		if (!ok) {
 			refuse();
@@ -571,11 +566,16 @@ static int needed(void)
 	}
 }
 
-static void handle(size_t n)
+static void count_request(void)
 {
 	stats.requests++;
 	stats.last = req[0];
 	stats.session = true;
+}
+
+static void handle(size_t n)
+{
+	count_request();
 	switch (req[0]) {
 	case 'R':
 		cmd_read();
@@ -598,16 +598,40 @@ static void handle(size_t n)
 	}
 }
 
+// A data write (W/X 2, 4, 7) whose 8-byte header came whole: its length field can be trusted and clipped
+static bool data_header_whole(void)
+{
+	return (req[0] == 'W' || req[0] == 'X') && (req[1] == 2 || req[1] == 4 || req[1] == 7) && req_len >= 8;
+}
+
+// A request whose header is cut short at the stall is refused, never handled: the missing header fields would be
+// read as zeros, so a cut C 6 would reboot, a cut X 1 would prepare another sector and a cut X 2 would wrap its length
+// check. The pending sector is dropped, as on a refused X 1 or X 3
+static void cut_short(void)
+{
+	count_request();
+	if (req[0] == 'X') {
+		drop_sector();
+	}
+	refuse();
+}
+
+bool cps_request_start(uint8_t b)
+{
+	return b == 'R' || b == 'W' || b == 'X' || b == 'C' || b == 'D';
+}
+
 // A byte no request starts with. A programming cable on the microphone / speaker jack now and then delivers a
 // burst of noise bytes (0xFC, 0xFE) between requests; answered '-', it was read as the reply to the next request
 static bool junk(uint8_t b)
 {
-	return b != 'R' && b != 'W' && b != 'X' && b != 'C' && b != 'D';
+	return !cps_request_start(b);
 }
 
 // Take complete requests off the front of the buffer, dropping noise in front of one (counted, never answered). After
 // the gap, a request whose length the header doesn't give is whatever came; one whose header gives its length (or
-// isn't whole yet) waits for the stall, so a UART that delivers it in pieces doesn't cut it short
+// isn't whole yet) waits for the stall, so a UART that delivers it in pieces doesn't cut it short. At the stall, a
+// data write with its whole header is taken with the data that came, and any other request is refused
 static void process(bool gap, bool stall)
 {
 	while (req_len > 0) {
@@ -633,7 +657,11 @@ static void process(bool gap, bool stall)
 			req_len -= (size_t)n;
 			memset(req + req_len, 0, (size_t)n);	// clear behind, as a radio on the aftermarket firmware does
 		} else if (n < 0 ? gap : stall) {
-			handle(req_len);	// gap-terminated, or incomplete for too long: whatever came is the request
+			if (n < 0 || data_header_whole()) {
+				handle(req_len);	// gap-terminated, or a data write whose data stopped short: whatever came
+			} else {
+				cut_short();
+			}
 			memset(req, 0, req_len);
 			req_len = 0;
 		} else {

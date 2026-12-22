@@ -6,10 +6,11 @@
 # build with it, read here and by the scripts it calls, never typed into a workflow. A composite action, so it costs no
 # job. A new platform on a known toolchain needs no edit here; a new toolchain needs a branch below.
 #
-#   arm   tools/install-arm-toolchain.sh into ~/opt (a no-op on the self-hosted image, which has it). Never cached:
+#   arm   tools/install-arm-toolchain.sh into ~/opt (a no-op on the self-hosted image, which has it): copied out of the
+#         platform's image (public, pinned by digest), else Arm's checksummed archive. Never cached:
 #         pr-tests.yml runs a pull request's code with main's cache scope, and a cache restore can write any file the
 #         job's user can, so a poisoned entry could swap the compiler of a release build (docs/dev/ci.md)
-#   csky  csky-elf-gcc on PATH (the self-hosted image's /opt/csky-elf): nothing to do. Otherwise the csky-elf image
+#   csky  csky-elf-gcc on PATH at the pinned version (the self-hosted image's): nothing to do. Otherwise the csky-elf image
 #         (RFOUNDRY_CSKY_IMAGE, default the platform's image): logs in, pulls and logs out right away, and the job runs its
 #         build through `run` (tools/docker/csky-toolchain/run.sh, exit status 3 when the image isn't there). No
 #         workflow builds csky-elf from source: the image is built by tools/docker/csky-toolchain/build.sh.
@@ -64,9 +65,11 @@ runs:
         run="" mode=""
         case "$TOOLCHAIN" in
         arm)
-          mode=install ;;
+          mode=install
+          # the pinned release install-arm-toolchain.sh puts in ~/opt, over an ARM_GCC_DIR a runner image sets
+          echo "ARM_GCC_DIR=$HOME/opt/arm-gnu-toolchain-$version-x86_64-arm-none-eabi/bin/" >> "$GITHUB_ENV" ;;
         csky)
-          if command -v "$cc" > /dev/null; then
+          if command -v "$cc" > /dev/null && [ "$("$cc" -dumpversion)" = "$version" ]; then
             mode=host
           else
             mode=image

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 /*
- * DMR voice privacy (static keystream "basic privacy" schemes)
+ * DMR privacy schemes (static keystream "basic privacy"): voice, and packet data where the scheme defines it
+ *
+ * Each scheme is one entry of a table in dmrPrivacy.c: its name, key range, voice keystream and what it does with
+ * packet data (dmrPrivacyDataMode_t). A new scheme is a new dmrPrivacyType_t and a table entry; the call stack and the
+ * data layers (core/dmr/dmrData.c, dmrDataService.c) ask the table and never test a scheme.
  */
 
 #ifndef RFOUNDRY_DMRPRIVACY_H
@@ -50,6 +54,13 @@ void dmrPrivacyApplyBurst(dmrPrivacyType_t type, uint16_t key, uint8_t *ambe, ui
 // The AMBE+2 3600x2450 FEC of one vocoder frame: 49 parameter bits (one per byte) <-> 9 interleaved bytes on air
 void dmrPrivacyAmbeEncode(const uint8_t *bits, uint8_t *frame);
 void dmrPrivacyAmbeExtract(const uint8_t *frame, uint8_t *bits); // no error correction
+// Receive, one frame: the FEC-corrected parameter bits to decrypt, and in err what the channel did to the frame. False
+// when the C0 word failed: decrypt nothing and leave the frame as received, so the voice layer counts it bad and
+// conceals it as in a clear call
+bool dmrPrivacyRxOpen(const uint8_t *frame, uint8_t *bits, uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES]);
+// Then the decrypted bits back into the frame with the same bit errors: the codes are linear, so the voice layer
+// corrects and counts what the channel did, not a clean re-encode
+void dmrPrivacyRxClose(const uint8_t *bits, const uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES], uint8_t *frame);
 
 // A key as the call stack's privacy hook takes it (dmr_call_config_t.privacy_ctx)
 typedef struct
@@ -61,5 +72,15 @@ typedef struct
 // The call stack's voice privacy hook (dmr_privacy_fn, core/dmr/call/dmr_call.h): ctx is a dmrPrivacyKey_t. RX bursts
 // are FEC corrected (core/dmr/ambe/ambeFec) before the keystream is removed, TX bursts are taken as encoded
 void dmrPrivacyCallHook(uint8_t *ambe27, uint8_t voiceIndex, bool tx, void *ctx);
+
+// Packet data (docs/spec/dmr-data.md 13): what the key's scheme does with data, for the data layer
+// (dmrDataSetPrivacy, core/dmr/dmrData.h): clear (no key), encrypt, or block when the scheme has no data form. The
+// result points at key, which must outlive it. A key that isn't valid gives clear
+struct dmrDataPrivacy_s;
+void dmrPrivacyDataConfig(const dmrPrivacyKey_t *key, struct dmrDataPrivacy_s *out);
+// Encrypts or decrypts (the same XOR) the user data octets of one packet in place: the IP datagram or compressed
+// header and payload, never the pad octets or the CRC-32. alg and mi are the privacy header's. False when the key's
+// scheme doesn't handle alg (the data is left as it is)
+bool dmrPrivacyDataCrypt(const dmrPrivacyKey_t *key, uint8_t alg, uint32_t mi, uint8_t *data, int length);
 
 #endif

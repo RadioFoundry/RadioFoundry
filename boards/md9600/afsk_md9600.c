@@ -12,7 +12,7 @@
 // tap (disc_md9600.c). It runs while the core listens.
 #include "config.h"
 
-#if CONFIG_APRS && (CONFIG_APRS_RX || CONFIG_MD9600_TX)
+#if CONFIG_APRS_AFSK && (CONFIG_APRS_RX || CONFIG_MD9600_TX)
 #include <stdbool.h>
 #include "md9600.h"
 #include "pins.h"
@@ -154,7 +154,7 @@ const hal_afsk_t md9600_afsk = {
 	.tx_stop = tx_stop,
 #endif
 #if CONFIG_APRS_RX
-	.rx_rate_hz = MD9600_DISC_RATE_HZ,
+	.rx_rate_hz = HAL_AFSK_RX_RATE(MD9600_DISC_RATE_HZ),
 	.rx_start = rx_start,
 	.rx_read = rx_read,
 	.rx_stop = rx_stop,

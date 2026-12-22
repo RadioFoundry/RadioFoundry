@@ -12,11 +12,13 @@
 #include "ui_screens.h"
 #include "ui_svc.h"
 #include "i18n.h"
+#include "config.h"	// the switches that shape the types below
+#include "fmt.h"
 
 typedef enum {
 	SCR_HOME, SCR_QUICK, SCR_HUB, SCR_FIND, SCR_ACTIONS, SCR_CONTACTS, SCR_MESSAGES, SCR_MESSAGE, SCR_COMPOSE,
 	SCR_RECENT, SCR_ZONES, SCR_ZONE, SCR_TOOLS, SCR_SETTINGS, SCR_GROUP, SCR_PICKER, SCR_INFO, SCR_CONFIRM,
-	SCR_DIAG, SCR_EMERGENCY, SCR_SCAN, SCR_ROAM, SCR_APRS, SCR_APRS_HEARD, SCR_APRS_POS, SCR_ABOUT,
+	SCR_DIAG, SCR_EMERGENCY, SCR_INCOMING_CALL, SCR_SCAN, SCR_ROAM, SCR_APRS, SCR_APRS_HEARD, SCR_FIXED_POS, SCR_ABOUT,
 	SCR_VOLUME,			// the volume editor (VOL key, radios without a knob)
 	SCR_CHANNELS, SCR_CHANNEL,	// every codeplug channel by number; one channel's settings (arg = its number)
 	SCR_CRASH,			// the crash log's record (arg 1: the prompt after the restart; CONFIG_CRASH_SCREEN)
@@ -39,6 +41,19 @@ typedef enum {
 	SCR_APRS_TO,			// destination callsign editor for APRS transmission
 	SCR_APRS_STATION,		// a heard station's actions
 	SCR_MESSAGE_TEXT,		// message body editor
+	SCR_MESSAGE_READ,		// a message's whole text, scrolled (the message screen's Full message row)
+	SCR_DATA_SERVICES,		// Settings > Connections > Data services: ARS server, IP gateway (CONFIG_DMR_ARS / _IP_GATEWAY)
+	SCR_SATELLITE_PASSES,		// Tools > Satellite: predict and select the next installed-TLE passes
+	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
+	SCR_SATELLITE_TEXT,		// one 69-character TLE line
+	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
+	// Settings > Connections > Bluetooth (UI_BT, ui_bt.c): the page, a search's devices, the paired devices, one,
+	// and the question for a device that linked unasked
+	SCR_BT, SCR_BT_FOUND, SCR_BT_PAIRED, SCR_BT_DEVICE, SCR_BT_ASK, SCR_BT_FORGET_ALL,
+#if CONFIG_BACKLIGHT_TEST
+	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
@@ -49,6 +64,7 @@ typedef enum {
 #define SF_FIELD	0x08u	// "field use": at most 3 levels from Home (P4)
 #define SF_FIND		0x10u	// digits type the query (Find)
 #define SF_NO_STRIP	0x20u	// no status strip while the radio is idle (About: the owner's call); RX / TX bring it back
+#define SF_HINT_FN	0x40u	// the hint is built when drawn (hint_fn), not a marked text (hint)
 
 typedef struct {
 	uint8_t scr;
@@ -65,15 +81,48 @@ typedef struct {
 	char name[CODEPLUG_NAME_LEN + 1];
 } ui_target_t;
 
+// The Bluetooth pages: only where Settings is built
+#define UI_BT		(CONFIG_BT && CONFIG_UI_SETTINGS)
+#if UI_BT
+// Type a name starting from start (at most max bytes, and the name entry's limit of CODEPLUG_NAME_LEN); done once
+// the text is kept, and reads it with ui_menus_text_kept (ui_menus.c)
+void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void));
+const char *ui_menus_text_kept(void);
+// After bt_tick: the pairing question up or down (ui_bt.c); true when it changed the screen
+bool ui_bt_tick(void);
+#endif
+
+#if CONFIG_SATELLITE_TLE
+void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void));
+void ui_satellite_passes_tick(void);
+#endif
+
 // A filtered list's raw row and its label (NULL: empty); false stops the pass
 typedef bool (*ui_raw_fn)(uint16_t raw, const char *label, void *ctx);
+
+// A filtered list's rows (SF_FILTER) before filtering, and the text each is matched by. Apart from the screen's
+// definition, which only a few screens need it in. raw_count and raw_label are required
+typedef struct {
+	uint16_t (*raw_count)(void);
+	bool (*raw_label)(uint16_t raw, char *buf, uint8_t len);
+	// Optional: every raw row's label in one pass, in order (NULL for an empty row), until fn returns false. A long
+	// list read a record at a time costs a flash read per row and key: 1024 contacts took 0.2 s a key. labels false:
+	// nothing is typed, only which rows exist counts, and a row's label may be any text
+	void (*raw_each)(ui_raw_fn fn, void *ctx, bool labels);
+	// Optional: whether a raw row exists, without its label. Past the first UI_FILTER_MAX rows of an unfiltered list
+	// the cursor steps row by row, so a list of 1024 channels read a name a row
+	bool (*raw_used)(uint16_t raw);
+} ui_filter_def_t;
 
 typedef struct {
 	const char *name;	// the debug link's / simulator's name for it
 	uint8_t flags;
-	const char *prefix;	// title
-	const char *hint;
-	const char *empty;
+	tr_id_t prefix;		// title (TRN; TR_NONE: none)
+	union {
+		tr_id_t hint;			// TRN; TR_NONE: none
+		const char *(*hint_fn)(void);	// SF_HINT_FN: the hint, built in the language in use
+	};
+	tr_id_t empty;		// shown when count is 0 (TRN; TR_NONE: none)
 	uint16_t (*count)(void);
 	void (*item)(uint16_t i, ui_item_t *it);
 	void (*select)(uint16_t i, bool hold);		// SELECT; hold = long SELECT (save / make permanent)
@@ -84,32 +133,48 @@ typedef struct {
 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
 	void (*draw)(void);				// own drawing instead of the list
 	void (*enter)(void);				// on push
-	// Filtered lists (SF_FILTER): rows before filtering and the text each is matched by
-	uint16_t (*raw_count)(void);
-	bool (*raw_label)(uint16_t raw, char *buf, uint8_t len);
-	// Optional: every raw row's label in one pass, in order (NULL for an empty row), until fn returns false. A long
-	// list read a record at a time costs a flash read per row and key: 1024 contacts took 0.2 s a key. labels false:
-	// nothing is typed, only which rows exist counts, and a row's label may be any text
-	void (*raw_each)(ui_raw_fn fn, void *ctx, bool labels);
-	// Optional: whether a raw row exists, without its label. Past the first UI_FILTER_MAX rows of an unfiltered list
-	// the cursor steps row by row, so a list of 1024 channels read a name a row
-	bool (*raw_used)(uint16_t raw);
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
+#endif
+	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
 } ui_scr_def_t;
 
+#if CONFIG_YSF
+// Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
+void ui_rooms_open(void);
+#endif
+#if CONFIG_CHANNEL_EDIT || UI_BT
+// Text entry for another screen's field: target holds max characters; done runs once the text is kept
+void ui_menus_text(char *target, uint8_t max, void (*done)(void));
+#endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
+// The screens' one zone record for reading a zone and being done with it (a zone is too big for the UI task's stack,
+// and a copy per function took about 1 KB): read into it, use it, and call nothing that reads another zone into it
+// before the last use. A zone kept across calls (a list's, an editor's) has its own. The same for a channel record
+extern zone_t ui_tmp_zone;
+extern channel_t ui_tmp_ch;
 
 const radio_view_t *ui_view(void);
 ui_frame_t *ui_frame(void);
 uint8_t ui_depth(void);
 void ui_push(uint8_t scr, uint16_t arg);
 void ui_pop(void);
+#if CONFIG_BACKLIGHT_TEST
+// The backlight tests: hold the light at a percent (0-100) against the dim and off times, or -1 to let it go
+void ui_backlight_hold(int16_t percent);
+#endif
 void ui_go_home(void);
 void ui_toast(const char *text);
 // Save temporary channel changes and tell the user why a save cannot start
 bool ui_try_save_channel(void);
 void ui_dirty(void);
+bool ui_about_busy(void);	// About is still working out the image hash: redraw it at the fast rate (CONFIG_SUPPORT_INFO)
+// The one buffer for the text a page builds as it draws (a list's body, About): starts *b over it, returns its start.
+// Only a screen's body() or its own draw() calls it (never item(), title() or a hint): the text is rebuilt on every
+// draw and never kept
+char *ui_page_text(sbuf_t *b);
 // The focused row changed: tell the radio what PTT would talk to now
 void ui_focus_changed(void);
 // Open the actions for a target (SCR_ACTIONS)
@@ -127,6 +192,9 @@ bool ui_has_action(uint8_t action);
 void ui_apply_setting(uint8_t id, int32_t v);
 // Scan on / off (quick 7, Tools 1, long SK2), with a toast that says what scans: the zone, or the band in the VFO
 void ui_scan_toggle(void);
+void ui_monitor_toggle(void);	// a side key set to Monitor toggle: what quick tile 5 does
+void ui_split_key(void);	// a side key set to Talkaround/Rev: repeat, talkaround, reverse in turn
+void ui_scan_skip(void);	// a side key set to Scan skip: skip the channel that stopped the scan
 // Actions for the last caller (CONTEXT on Home), or a toast when there is none
 void ui_open_caller_actions(void);
 // A list row's number key ('1'..'9', '0')
@@ -141,6 +209,7 @@ void ui_dual_select(uint8_t pane);		// PTT and the keys on pane 0 (A) or 1 (B)
 void ui_dual_ab_key(void);			// the A/B key: the other channel (a toast when the watch is off)
 bool ui_dual_zone_step(int dir);		// the zone keys: the selected channel's zone (false: the watch is off)
 bool ui_dual_zone_home(void);			// the Home zone key: the selected channel to the first zone (same)
+bool ui_dual_zone_pick(uint16_t zi);		// Zones list, Find: the selected channel to zone zi, then Home (same)
 void ui_dual_key(void);				// the Dual watch key: on (the last B, or the picker) / off
 bool ui_dual_home_key(const input_event_t *ev);	// Home's keys while it runs (true: used)
 bool ui_dual_tick(const radio_view_t *v, uint32_t now);	// true: redraw
@@ -187,7 +256,16 @@ typedef struct {
 	bool gps_range;		// the caller sent its position (ETSI GPS Info) and ours was known: how far, which way
 	uint16_t gps_bearing;
 	uint32_t gps_dist_m;
+#if CONFIG_YSF
+	bool ysf;		// a YSF call heard: name is the caller's callsign; no IDs, no DMR actions
+	uint8_t ysf_sub;	// ... what it was (RADIO_YSF_SUB_*)
+#endif
 } ui_recent_t;
+#if CONFIG_YSF
+#define ui_recent_ysf(r)	((r)->ysf)
+#else
+#define ui_recent_ysf(r)	false
+#endif
 uint8_t ui_recent_count(void);
 const ui_recent_t *ui_recent_get(uint8_t i);
 // The recent entry as an actions target (the caller of a heard call, the target of one we made)
@@ -196,12 +274,19 @@ void ui_recent_target(const ui_recent_t *r, ui_target_t *t);
 bool ui_contact_name(uint32_t id, bool group, char *out);
 
 // Diagnostics, emergency, banners (ui_app.c)
+#if CONFIG_DMR_TRUNK
+void ui_incoming_call_draw(void);
+bool ui_incoming_call_key(const input_event_t *ev);
+#endif
 void ui_emergency_draw(void);
 bool ui_emergency_key(const input_event_t *ev);
 void ui_diag_draw(void);
 bool ui_diag_key(const input_event_t *ev);
 void ui_home_draw(void);
 bool ui_home_key(const input_event_t *ev);
+#if CONFIG_DMR
+bool ui_talk_step(int dir);	// Up / Down set to Talk target: the next talk target (false: nothing to step through)
+#endif
 void ui_quick_draw(void);
 bool ui_quick_key(const input_event_t *ev);
 void ui_quick_enter(void);
