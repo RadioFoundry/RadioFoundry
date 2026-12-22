@@ -8,8 +8,10 @@
 #ifndef RFOUNDRY_NXDN_ENGINE_H
 #define RFOUNDRY_NXDN_ENGINE_H
 
+#include "config.h"
 #include "nxdn.h"
-#include "../air/air_session.h"
+#include "../air/air_voice.h"
+#include "hal_nxdn_modem.h"
 
 typedef struct {
 	// Receive, from the provider's task. start: a call we take began (its fields may still fill in: update). voice:
@@ -21,6 +23,10 @@ typedef struct {
 	// Transmit, from the provider's task: the next 72-bit voice frame with its FEC, false when none is ready. NULL:
 	// every frame is `silence`
 	bool (*tx_voice)(uint8_t ehr[NXDN_EHR_BYTES], void *ctx);
+#if CONFIG_NXDN_SCRAMBLER
+	// Resolve a key when a call needs it. Zero means unavailable.
+	uint16_t (*traffic_key)(uint8_t system, uint8_t cipher, uint8_t id, void *ctx);
+#endif
 } nxdn_engine_hooks_t;
 
 typedef struct {
@@ -34,6 +40,12 @@ typedef struct {
 	uint8_t tx_call_type;	// NXDN_CALL_GROUP or NXDN_CALL_INDIVIDUAL
 	uint16_t tx_dst;	// the group or unit we call
 	bool emergency;
+	bool tx_inhibit;
+	uint8_t tx_cipher;
+	uint8_t tx_key_id;
+#if CONFIG_NXDN_SCRAMBLER
+	uint8_t system;		// traffic-key system for this channel
+#endif
 	const uint8_t *silence;	// a voice frame of silence (NXDN_EHR_BYTES), from the vocoder
 } nxdn_engine_cfg_t;
 
@@ -47,21 +59,17 @@ typedef struct {
 } nxdn_engine_view_t;
 
 typedef struct {
-	air_session_t session;
-	const air_mode_t *mode;
+	air_voice_t av;			// the session, the call in hand, the view, transmit (air_voice.h)
+	const hal_nxdn_modem_t *modem;	// NULL: av's session; else the modem runs NXDN and av keeps the call and view
 	nxdn_call_rx_t rx;
 	nxdn_call_tx_t tx;
 	nxdn_engine_cfg_t cfg;
 	nxdn_engine_hooks_t hooks;
 	void *ctx;
-	volatile bool tx_stop;		// the radio core let go: end at the next frame boundary
-	bool tx_ended;			// ... and the call layer knows
-	bool played;			// the call in hand passes the squelch
-	volatile bool recheck;		// nxdn_engine_set changed what passes it
-	volatile uint8_t seq;		// odd while the provider's task writes view
-	nxdn_engine_view_t view;
+	nxdn_call_t heard;		// the call heard as published with av's view
 	uint8_t frame[NXDN_FRAME_BYTES];	// the framer's frame buffer ...
 	int8_t soft[NXDN_FRAME_SYMS];		// ... and its soft values, for the Viterbi decoder
+	uint8_t prior[NXDN_FRAME_BYTES];	// the framer's history: the frame before a lock
 } nxdn_engine_t;
 
 // The mode for a rate
@@ -71,6 +79,10 @@ uint32_t nxdn_engine_fit(const hal_air_t *air, bool rate9600);
 // Start on the tuned channel (the board in its digital mode, its DMR stack stopped). False: no provider, no fit
 bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine_cfg_t *cfg,
 		       const nxdn_engine_hooks_t *hooks, void *ctx);
+// Start on a modem that runs NXDN itself (hal_nxdn_modem.h) instead of an air interface: the same calls, squelch and
+// view; the modem plays and encodes the voice, so rx_voice and tx_voice are never called (no cipher on transmit)
+bool nxdn_engine_begin_modem(nxdn_engine_t *e, const hal_nxdn_modem_t *modem, const nxdn_engine_cfg_t *cfg,
+			     const nxdn_engine_hooks_t *hooks, void *ctx);
 void nxdn_engine_end(nxdn_engine_t *e);
 // The receiver is on a new frequency: what it held is dropped
 void nxdn_engine_retuned(nxdn_engine_t *e);
@@ -87,6 +99,7 @@ void nxdn_engine_tx_stop(nxdn_engine_t *e);
 void nxdn_engine_tx_abort(nxdn_engine_t *e);
 air_tx_state_t nxdn_engine_tx_state(const nxdn_engine_t *e);
 void nxdn_engine_tx_clear(nxdn_engine_t *e);
+bool nxdn_engine_tx_failed(const nxdn_engine_t *e);	// air_session_tx_failed
 
 // A copy of the state for the radio core's task
 void nxdn_engine_view(const nxdn_engine_t *e, nxdn_engine_view_t *out);

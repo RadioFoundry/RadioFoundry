@@ -8,8 +8,8 @@
 //                            in DIR/sheets. A color page is drawn again in each highlight color UI_GALLERY_COLORS
 //                            names (space separated, sim_color_find: "red yellow light_blue"), as
 //                            <screen>__<color>.png right after it, on color displays only (none when it is unset).
-//                            The theme pages are drawn again in the light and high-contrast themes too, as
-//                            <screen>__light.png and <screen>__high_contrast.png
+//                            The theme pages are drawn again in the light, high-contrast and night themes too, as
+//                            <screen>__light.png, <screen>__high_contrast.png and <screen>__night.png
 //   uiSim --sheets DIR [GEOM] contact sheets only: DIR/<geom>.png, every gallery screen at 2x under its name in one
 //                            palette PNG, at one display class or all of them (a quick layout audit)
 //   uiSim --ellipsis [GEOM]  every text shortened with an ellipsis on the gallery screens and the settings pages
@@ -41,6 +41,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
 	{ "home_dmr", "" },
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
+	{ "home_charging", "charging:on" },
 	{ "home_reply", "call:9991234,91,g" },
 	{ "home_fm", "down" },
 	{ "home_temporary", "down quick 1 2 up back" },
@@ -53,6 +54,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_locked", "long:quick 5" },
 	{ "home_usb_ip", "usbnet:on" },
 	{ "home_usb_ip_up", "usbnet:up" },
+	{ "fota_receiving", "fota:42" },	// a FOTA update arriving (docs/spec/fota.md 9)
 	{ "rx_group", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA" },
 	{ "rx_private", "rx:9995678,0,p" },
 	{ "tx", "pttdown" },
@@ -144,6 +146,15 @@ static const struct { const char *name, *script; } gallery[] = {
 #endif
 #endif
 	{ "tools", "ok 6" },
+#if CONFIG_SATELLITE_TLE
+	{ "satellite_passes", "ok 6 9" },
+	{ "satellite", "ok 6 9 ok" },
+	{ "satellite_passes_predicting", "satpredict ok 6 9" },
+	{ "satellite_tle_text", "ok 6 9 ok ctx" },
+#endif
+	{ "home_gps_off", "gps:off" },		// the status strip's GPS dish: off (hollow)
+	{ "home_gps_search", "gps:search" },	// on, no fix (solid)
+	{ "home_gps_fix", "gps:fix" },		// with a fix (waves)
 	{ "position", "ok 6 2" },
 	{ "gps_sky", "ok 6 2 2" },
 	{ "gps_signal", "ok 6 2 3" },
@@ -159,6 +170,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "settings_freq_trim", "trim ok 7 up ok up" },	// on a radio with a reference trim (radio-features.md 6.1)
 	{ "freq_trim", "trim ok 7 up ok up ok ctx 4 5 ok" },
 	{ "freq_trim_typing", "trim ok 7 up ok up ok 1 2" },
+	{ "settings_signaling", "ok 7 up up ok" },	// Settings > Signaling tones (radio-features.md 4.3)
+	{ "signaling_steps", "ok 7 up up ok down down down down down down ok" },
+	{ "signaling_step_edit", "ok 7 up up ok down down down down down down ok ok 1 5 7 0" },
 	{ "settings_advanced", "ok 7 up ok" },
 	{ "factory_reset", "ok 7 up ok down down down ok" },
 	{ "about", "ok 7 up ok ok" },
@@ -173,6 +187,9 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "dual_pick", "quick 7 ctx 3" },
 	{ "dual_zones", "quick 7 ctx 3 up up up up ok" },
 	{ "home_dual", "quick 7 ctx 3 5 ok wait:3000" },
+#if CONFIG_DMR_AES
+	{ "home_dual_aes", "chkind:0,aes up down quick 7 wait:3000 tune:a fmrx" },
+#endif
 	{ "home_dual_rx_b", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 tune:b rx:9991234,91,g wait:2500" },
 	{ "home_dual_heard", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000" },
 	// The wait after a call on B: a look at A found a signal there
@@ -196,14 +213,18 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "dual_actions", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx" },
 #endif
 	{ "emergency", "emergency:9991234" },
+	{ "incoming-call", "t3 dlpos:3 t3ring:101125" },
 	{ "volume", "softvol volkey up up" },
-#if CONFIG_VOLUME_BAR
 	// A knob radio: the knob turned, over Home and over a call (#354)
 	{ "volume_bar", "knob:50 knob:62" },
 	{ "volume_bar_quick", "quick knob:50 knob:62" },	// Quick's tiles fill the bottom at 160x128: the strip
 #if CONFIG_DMR
 	{ "volume_bar_call", "rx:9991234,3100,g wait:500 knob:50 knob:31" },
 #endif
+	// A knob per side (hal_power_t.volume_b): side B's turned, both stacked, B marked; side A's in dual watch, A marked
+	{ "volume_bar_ab", "knob:50 knobb:40 knobb:62" },
+#if CONFIG_DUAL_WATCH
+	{ "volume_bar_ab_dual", "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75" },
 #endif
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
@@ -223,11 +244,13 @@ static const struct { const char *name, *script; } audit_extra[] = {
 	{ "settings_display", "ok 7 2" DOWN12 },
 	{ "settings_talk", "ok 7 3" DOWN12 },
 	{ "settings_privacy", "ok 7 4" DOWN12 },
+	{ "settings_privacy_16", "ok 7 4 ok ok" },	// the 16-bit key type: its long name beside the row's label
 	{ "settings_location", "ok 7 5" DOWN12 },
 	{ "settings_connections", "ok 7 6" DOWN12 },
 	{ "settings_power", "ok 7 7" DOWN12 },
 	{ "settings_keys", "ok 7 8" DOWN12 },
 	{ "settings_my_radio", "ok 7 0" DOWN12 },
+	{ "settings_signaling", "ok 7 up up ok" DOWN12 },
 	{ "settings_advanced", "ok 7 up ok" DOWN12 },
 	{ "about_scrolled", "ok 7 up ok ok" DOWN12 DOWN12 },
 	{ "codeplug", "ok 7 up ok down ok" },
@@ -303,7 +326,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_aprs_station_evicted", "ok 6 8 up ok ok aprs:evict down" },
 	{ "w_usb", "ok 6 4" },
 	{ "w_sfr", "ok 6 5" },
-	{ "w_battery", "battery:5 ok 6 9" },
+	{ "w_satellite", "ok 6 9" },
 	{ "w_my_radio", "ok 7 0 ok" },
 	{ "w_codeplug", "ok 7 up ok down ok" },
 	{ "w_settings_number", "ok 7 3 ok up" },
@@ -340,7 +363,7 @@ static int run_layout(const char *only)
 		// line on displays 100 px and higher, never squeezed to the font's bare cell to fit one more row
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
 		const ui_layout_t *L = &ui_layout;
-		int pitch = L->small->h + (gfx_width() >= 220 ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
+		int pitch = L->small->h + (gfx_width() >= 220 && gfx_height() >= UI_TALL_PX ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
 		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->small->h + 1)) {
 			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", sim_geoms[g].name,
 				L->row_h, L->strip_h, L->small->h);
@@ -412,9 +435,14 @@ static void audit_text(const char *s, char *o, size_t len, bool key)
 	size_t n = 0;
 	for (; *s && n + 4 < len; s++) {
 		unsigned char c = (unsigned char)*s;
-		if (c == 0x80 || c == 0x81) {	// GLYPH_ELLIPSIS, GLYPH_DOT
-			memcpy(o + n, c == 0x80 ? "\xe2\x80\xa6" : "\xc2\xb7", c == 0x80 ? 3 : 2);
-			n += c == 0x80 ? 3 : 2;
+		if (c >= 0x80 && c <= 0x88) {
+			const char *glyph = c == 0x80 ? "\xe2\x80\xa6" : c == 0x81 ? "\xc2\xb7" :
+				c == 0x82 ? "\xe2\x86\x92" : c == 0x83 ? "\xc2\xb0" :
+				c == 0x84 ? "\xe2\xa4\x92" : c == 0x85 ? "\xe2\xa4\x93" :
+				c == 0x86 ? "\xe2\x86\xb5" : c == 0x87 ? "\xe2\x86\x91" : "\xe2\x86\x93";
+			size_t bytes = c == 0x81 || c == 0x83 ? 2u : 3u;
+			memcpy(o + n, glyph, bytes);
+			n += bytes;
 		} else {
 			o[n++] = key && c >= '0' && c <= '9' ? '#' : (char)c;
 		}
@@ -488,7 +516,7 @@ static int run_audit(const char *only)
 
 // Gallery screens drawn differently on color displays. G_COLOR: color displays only (on a monochrome one it would
 // repeat another screen); G_COLORS: also once in each UI_GALLERY_COLORS highlight color, on color displays;
-// G_THEMES: also in the light and high-contrast themes (Settings > Display), on color displays
+// G_THEMES: also in the light, high-contrast and night themes (Settings > Display), on color displays
 #define G_COLOR		1u
 #define G_COLORS	2u
 #define G_THEMES	4u

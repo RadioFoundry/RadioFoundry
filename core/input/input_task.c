@@ -6,6 +6,7 @@
 #include <string.h>
 #include "board.h"
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hal_time.h"
 #include "input/input.h"
 #include "input/input_engine.h"
@@ -19,7 +20,9 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define INPUT_TASK_PRIORITY	3
-#define INPUT_TASK_STACK	256	// words
+#ifndef INPUT_TASK_STACK
+#define INPUT_TASK_STACK	256	// words; a board short of RAM sizes it to its chain (board.mk)
+#endif
 #define INPUT_QUEUE_LEN		16
 
 static input_engine_t engine;
@@ -48,6 +51,7 @@ static volatile uint32_t ptt_downs;	// PTT presses seen by the engine (debug lin
 static volatile bool dtmf_blocked;	// input_set_dtmf_block
 static switch_follow_t sw_follow;	// the channel switch (hal_input_t.position), input task only
 static volatile int8_t switch_pos = -1;	// its settled position, for the debug link
+static volatile int32_t switch_hold = -1;	// input_switch_hold's zone, taken by the input task
 
 static void emit(const input_event_t *ev, void *ctx)
 {
@@ -111,6 +115,14 @@ static void switch_poll(uint32_t now)
 {
 	int8_t pos = board.input->position();
 	switch_pos = pos;
+	int32_t hold;
+	taskENTER_CRITICAL();
+	hold = switch_hold;
+	switch_hold = -1;
+	taskEXIT_CRITICAL();
+	if (hold >= 0) {
+		switch_follow_hold(&sw_follow, (uint16_t)hold, now);
+	}
 	switch_step_t st = switch_follow_step(&sw_follow, pos, now);
 	if (st == SWITCH_CHECK) {
 		uint16_t zone, at, size;
@@ -130,9 +142,19 @@ static void input_task(void *arg)
 		uint32_t now = hal_millis();
 		int8_t ienc;
 		uint32_t inj_keys = take_injected(now, &ienc);
-		uint32_t keys = board.input->scan();
+		// While a host transmits (radio/host_tx.h) the keypad isn't scanned: the host keyed the radio and unkeys it, and
+		// the scan's cost goes to the codec. A key held when the host keyed is still scanned until it is released, so
+		// the hold neither releases it nor keeps it held: frozen, a local PTT kept the radio in TX after its release
+		// (the session's tx_lost never fired) and a held key repeated until the unkey. Only those keys are read, so
+		// nothing new is pressed. The knob's steps and the channel switch are dropped the whole time, the carried steps
+		// too, not saved up for the unkey
+		bool host_tx = radio_host_tx();
+		uint32_t keys = !host_tx ? board.input->scan() : raw_keys != 0 ? (board.input->scan() & raw_keys) : 0;
 		int8_t enc = board.input->encoder != NULL ? board.input->encoder() : 0;	// keypad-only radios have none
-		if (board.input->position != NULL) {
+		if (host_tx) {
+			enc = 0;
+			enc_carry = 0;
+		} else if (board.input->position != NULL) {
 			switch_poll(now);
 		}
 		raw_keys = keys;
@@ -256,6 +278,11 @@ int32_t input_encoder_total(void)
 	return enc_total;
 }
 
+void input_switch_hold(uint16_t zone)
+{
+	switch_hold = zone;
+}
+
 int8_t input_switch_pos(void)
 {
 	return switch_pos;
@@ -268,6 +295,14 @@ bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred)
 		return false;
 	memset(st, 0, sizeof(*st));	// a board fills only the fields it has
 	board.input->encoder_stats(st);
+	return true;
+}
+
+bool input_hand_mic_stats(hal_hand_mic_stats_t *st)
+{
+	if (board.input == NULL || board.input->hand_mic_stats == NULL)
+		return false;
+	board.input->hand_mic_stats(st);
 	return true;
 }
 

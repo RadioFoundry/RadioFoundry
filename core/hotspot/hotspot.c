@@ -279,6 +279,23 @@ static void send_voice(const uint8_t *voice, uint8_t index, int16_t rssi_dbm, bo
 	send_voice_cmd(MMDVM_DMR_DATA2, voice, index, hotspotUplinkLc(&up), rssi_dbm, heard);
 }
 
+// The SFR mode (alt, not a split role, which has no inbound slot to protect) repeats right now. Read from the state
+// itself (single flags), so it's safe from the RF TX interrupt that asks it (hal_radio_t.dmr_direct_query)
+bool hotspot_sfr_repeating(void)
+{
+	const hotspot_alt_t *a = alt;
+	if (!running || (a == NULL) || !a->active()) {
+		return false;
+	}
+#if CONFIG_HOTSPOT_SPLIT
+	const hotspot_alt_t *p = alt_prio;
+	if ((p != NULL) && p->active()) {
+		return false;
+	}
+#endif
+	return true;
+}
+
 // ---- For another mode on the modem (hotspot_alt_t) ----
 
 void hotspot_set_alt(const hotspot_alt_t *a)
@@ -484,6 +501,9 @@ bool hotspot_start(uint32_t now_ms)
 		return false;
 	}
 	enter_tried = false;
+	if (modem->voice_frames != NULL) {
+		modem->voice_frames(HAL_VF_RELAY);	// a modem with its own vocoder: the voice through us, both ways
+	}
 	modem->rx_lock_slot(0);
 	modem->set_cc_filter((int8_t)cc);
 	if (rx_hz != 0) {
@@ -516,6 +536,9 @@ void hotspot_stop(void)
 	}
 	if (tx_state != TX_IDLE) {
 		modem->tx_abort();
+	}
+	if (modem->voice_frames != NULL) {
+		modem->voice_frames(HAL_VF_OFF);
 	}
 	modem->stop();
 	running = false;

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// UV380 family PCM audio: the shared I2S3 stream to the HR_C6000's built-in codec (platform/stm32f4/hrc/i2s_pcm.c,
-// docs/spec/hardware-dm1701.md 3.2, 4.4, 8) with the board's speaker routing, the FM transmit audio for USRP and the
-// audio probe.
+// UV380 family PCM audio: the shared I2S3 stream to the HR_C6000's built-in codec (platform/cortexm/hrc/hrc_pcm.c,
+// docs/spec/hardware-dm1701.md 3.2, 4.4, 8) with the board's speaker routing, the FM transmit audio for USRP and DTMF,
+// and the audio probe. The PCM stream is DMR only; the FM transmit audio is built for DTMF without DMR too.
 #include "uvf.h"
 #include "config.h"
 
-#if CONFIG_DMR	// the whole file: DMR only
+#if CONFIG_DMR || UVF_PWM_AUDIO
 #include "pins.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
-#include "hrc/i2s_pcm.h"
+#include "hrc/hrc_pcm.h"
 
 #include <string.h>
 #if CONFIG_AUDIO_PROBE
@@ -20,6 +20,8 @@
 #if CONFIG_NET_USRP
 #include "usbaudio/audio_mux.h"
 #endif
+
+#if CONFIG_DMR
 
 #if CONFIG_AUDIO_PROBE
 static int16_t probe_raw[2 * AUDIO_BLOCK_SAMPLES];	// the last block as received, left / right interleaved
@@ -31,8 +33,9 @@ static void probe_copy(const int16_t *lr)
 #endif
 
 // Clock idle high (spec 4.4)
-static const stm32_i2s_pcm_cfg_t i2s_cfg = {
+static const hrc_pcm_cfg_t i2s_cfg = {
 	.ckpol = true,
+	.prompt_fifo = true,	// speaker PCM while the chip is in FM mode: beeps, and NXDN's FM copy
 #if CONFIG_AUDIO_PROBE
 	.raw_block = probe_copy,
 #endif
@@ -70,6 +73,7 @@ __attribute__((weak)) void uvf_speaker_pcm(bool on)
 
 static void speaker_pcm(bool on)
 {
+	hrc_pcm_speaker(on);
 	uvf_speaker_pcm(on);
 }
 
@@ -77,14 +81,17 @@ static void speaker_pcm(bool on)
 
 static bool start(audio_block_cb_t cb, void *ctx)
 {
-	return stm32_i2s_pcm_start(&i2s_cfg, cb, ctx);
+	return hrc_pcm_start(&i2s_cfg, cb, ctx);
 }
 
-const hal_audio_t uvf_audio = { .start = start, .stop = stm32_i2s_pcm_stop, .speaker_pcm = speaker_pcm,
-				.stream_stats = stm32_i2s_pcm_stream_stats };
+const hal_audio_t uvf_audio = { .start = start, .stop = hrc_pcm_stop, .speaker_pcm = speaker_pcm,
+				.stream_stats = hrc_pcm_stream_stats };
 
-#if CONFIG_NET_USRP
-// --- FM transmit audio: PWM on PC8 into the HR_C6000's microphone input (hardware-dm1701.md 21.3.1, "PWM audio") ---
+#endif	// CONFIG_DMR
+
+#if UVF_PWM_AUDIO
+// --- FM transmit audio for USRP and DTMF: PWM on PC8 into the HR_C6000's microphone input (hardware-dm1701.md
+// 21.3.1, "PWM audio") ---
 //
 // PC8 (the stock beep PWM, TIM8 CH3 on AF3) reaches MIC_P / MIC_N; radio_uvf.c switches those inputs on and the
 // microphone (LINEIN1) off. The chip's codec samples at 8 kHz behind its own filter, so a carrier of 72 kHz (nine
@@ -194,20 +201,22 @@ void uvf_pwm_audio(audio_tap_pull_t pull)
 }
 #endif
 
+#if CONFIG_DMR
+
 #if CONFIG_AUDIO_PROBE
 // The probe's view of the stream (hal_audio_tap.h). Called from the probe's block callback, i.e. the audio task right
 // after probe_copy() copied the block, or from the debug link task (a torn block is fine for a diagnostic)
 static bool probe_last_block(int16_t *left, int16_t *right, uint32_t *count)
 {
-	if (!stm32_i2s_pcm_running()) {
+	if (!hrc_pcm_running()) {
 		return false;
 	}
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		left[i] = probe_raw[2 * i];
 		right[i] = probe_raw[2 * i + 1];
 	}
-	stm32_i2s_pcm_stats_t st;
-	stm32_i2s_pcm_stats(&st);
+	hrc_pcm_stats_t st;
+	hrc_pcm_stats(&st);
 	*count = st.blocks;
 	return true;
 }
@@ -336,3 +345,4 @@ const hal_audio_tap_t uvf_audio_tap = {
 #endif
 
 #endif	// CONFIG_DMR
+#endif	// CONFIG_DMR || UVF_PWM_AUDIO

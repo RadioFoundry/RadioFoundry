@@ -24,7 +24,7 @@ mean of the symbols sent (syncs, status symbols, a quiet room's voice frames), a
 Every mode keys on --fm-mhz, so that one frequency must be in tx_mhz; --dmr-freq, --p25-mhz and --nxdn-mhz aren't
 used. Pass criteria:
 - the FM over one keyed segment or more with a carrier; a digital over at least one sync or burst;
-- the mode's carrier within MODE_TOL_PPB of the reference carrier keyed just before it (about 120 Hz at UHF). The
+- the mode's carrier within MODE_TOL_PPB of the reference carrier keyed just before it (about 114 Hz at 438.5 MHz). The
   reference is FM; a build without the FM VFO uses DMR instead (P25 and NXDN against DMR; DMR itself is then judged
   on the absolute limit only);
 - each carrier within --max-foff Hz of the frequency (default 500), plus the bench board's own tolerance at the
@@ -54,13 +54,15 @@ PTT_S = 3.0
 # A mode change can restart the air interface and retune: time for it and the RF supply before the key-up
 MODE_SETTLE_S = 1.0
 # How far a mode's carrier may sit from the reference carrier keyed just before it, in ppb so a higher band gets the
-# same share: 260 ppb is about 120 Hz at 461 MHz. It holds the two estimates' scatter (medians over tens of syncs or
+# same share: 260 ppb is about 114 Hz at 438.5 MHz. It holds the two estimates' scatter (medians over tens of syncs or
 # bursts: a few Hz to tens) and the reference's drift between two overs back to back, test_ref_trim's figure for the
 # same two terms. The symbols' own mean, which made a mean of the discriminator need 325 ppb, is out of the sync
 # fits. 120 Hz is about a third of the 350 Hz decision margin of NXDN at 4800 bit/s (levels 700 Hz apart), the mode
 # most hurt by an offset
 MODE_TOL_PPB = 260
 AIR_FIT_TX = 0x2
+NXDN_SYNC = "CDF59"     # the FSW, ten symbols (TS 1-A 4.3)
+NXDN_SYNC_LEN = 10
 
 
 def fm_over(radio, sdr_bench, mhz):
@@ -100,11 +102,19 @@ def p25_over(radio, sdr_bench, mhz, v):
     return round(hz), (job.header or {}).get("freq_tol_hz"), f"median of {n} syncs"
 
 
-def nxdn_over(radio, sdr_bench, mhz, rate, v):
-    """One PTT_S NXDN over sliced by the bench's 4FSK receiver (test_nxdn_tx_off_air's receive)"""
-    from test_nxdn import key_over, sync_cfo
-    job, done, _ = key_over(radio, sdr_bench, mhz, rate, v)
-    cfo = sync_cfo(job.records)
+def nxdn_over(radio, sdr_bench, mhz, rate):
+    """One PTT_S NXDN over sliced by the bench's 4FSK receiver, which fits the carrier at each frame sync"""
+    from test_nxdn import RATES, SHAPE
+    baud, dev = RATES[rate]
+    with sdr_bench.lease():
+        job = sdr_bench.fsk4_rx_start(mhz, PTT_S + 4, baud=baud, shape=SHAPE, sync=NXDN_SYNC,
+                                      sync_len=NXDN_SYNC_LEN, nominal_dev_hz=dev)
+        time.sleep(0.5)
+        radio.ptt_for(PTT_S)
+        radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
+        done = job.wait(PTT_S + 20)
+    cfo = [r["sync"]["cfo_hz"] for r in job.records
+           if isinstance(r.get("sync"), dict) and r["sync"].get("cfo_hz") is not None]
     assert cfo, f"nxdn{rate}: the bench's 4FSK receiver found no sync: {done.get('summary')}"
     return round(statistics.median(cfo)), (job.header or {}).get("freq_tol_hz"), f"median of {len(cfo)} syncs"
 
@@ -117,7 +127,7 @@ def over(radio, sdr_bench, mhz, mode, v):
         return dmr_over(radio, sdr_bench, mhz)
     if mode == "p25":
         return p25_over(radio, sdr_bench, mhz, v)
-    return nxdn_over(radio, sdr_bench, mhz, mode[4:], v)
+    return nxdn_over(radio, sdr_bench, mhz, mode[4:])
 
 
 def need_receiver(sdr_bench, mode, mhz):
@@ -130,9 +140,9 @@ def need_receiver(sdr_bench, mode, mhz):
         skip("bench", f"the bench board {sdr_bench.api_rx} has no 4FSK receive")
 
 
-def to_mode(radio, mode, ready, what, sections=("core",)):
+def to_mode(radio, mode, ready, what, sections=("core",), timeout=3.0):
     radio.link.dmr_fields(mode=mode)
-    v = radio.wait_for(lambda x: x.get("mode") == mode and ready(x), 3.0, sections=sections, what=what)
+    v = radio.wait_for(lambda x: x.get("mode") == mode and ready(x), timeout, sections=sections, what=what)
     time.sleep(MODE_SETTLE_S)
     return v
 
@@ -169,10 +179,11 @@ def enter(radio, mode):
         return to_mode(radio, "dmr", lambda x: x.get("dmr.active") == "1", "the DMR VFO", ("core", "dmr"))
     if mode == "p25":
         return to_mode(radio, "p25", lambda x: x.get("p25.on") == "1", "P25 running on the VFO", ("core", "p25"))
+    from test_nxdn import READY_S
     rate = mode[4:]
     L.nxdn_settings_update(rate9600=rate == "9600")
-    return to_mode(radio, "nxdn", lambda x: x.get("nxdn.on") == "1" and x.get("nxdn.rate") == rate,
-                   f"NXDN at {rate} bit/s on the VFO", ("core", "nxdn"))
+    return to_mode(radio, "nxdn", lambda x: x.get("nxdn.on") == "1" and x.get("nxdn.rate") == rate
+                   and x.get("nxdn.ready", "1") == "1", f"NXDN at {rate} bit/s on the VFO", ("core", "nxdn"), READY_S)
 
 
 MODES = [

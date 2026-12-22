@@ -213,17 +213,25 @@ static void test_rx(void)
 	CHECK(b.kind == DMR_BURST_VOICE && b.voice_index == 5 && b.lc_valid && b.lc[0] == 0xA0 && b.lc[8] == 0xA8);
 	CHECK(eng.st.late_entry == 1);
 
-	// A CSBK with a bad CRC is dropped; a voice burst with a bad EMB is delivered, flagged. (A dropped burst
-	// commits no event, so the array's interrupt list isn't cleared and the ISR's loop sees it up to 4 times)
-	deframe(rti(0, DMR_BURST_CSBK, 3, 0, 0, 0) | (1u << 26));
-	CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 0 && eng.st.rx_crc_err >= 1);
-	uint32_t crc_errs = eng.st.rx_crc_err;
+	// A voice LC header with a bad RS goes up flagged, its LC not valid and no call started on its slot; a voice burst
+	// with a bad EMB is delivered, flagged
+	uint8_t slots = eng.voice_slots;
+	uint32_t crc_errs = eng.st.rx_crc_err, lc_headers = eng.st.rx_lc_header;
+	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 3, 0, 0, 0) | (1u << 25));
+	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && !b.crc_ok && !b.lc_valid && eng.st.rx_crc_err == ++crc_errs);
+	CHECK(eng.voice_slots == slots && eng.st.rx_lc_header == lc_headers);
 	deframe(rti(3, 0, 3, 0, 1, 0) | (1u << 28));
 	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && !b.crc_ok && eng.st.rx_crc_err == crc_errs + 1);
 
+	// Simplex: a BS burst's TC is no slot number until the TC lock (no CACH on air, issue 928)
+	deframe(rti(0, DMR_BURST_IDLE, 3, 1, 0, 1));
+	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.ts == 0 && b.sync == DMR_SYNC_BS);
+	CHECK(eng.tc_slot[0] == 0 && eng.tc_slot[1] == 0);
 	// Repeater: BS sync with TC teaches the chip slots their TS numbers
+	eng.cfg.repeater = true;
 	deframe(rti(0, DMR_BURST_IDLE, 3, 1, 0, 1));
 	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.ts == 2 && b.sync == DMR_SYNC_BS);
+	eng.cfg.repeater = false;
 	deframe(rti(0, DMR_BURST_IDLE, 3, 0, 1, 0));	// MS sync on the other chip slot: TS 1 learned
 	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.ts == 1);
 	// TDMA direct mode sync names the slot too, and the voice after it on the same chip slot keeps that number (an SFR
@@ -443,6 +451,55 @@ static dmr_tx_burst_t voice(uint8_t idx, uint8_t fill)
 	dmr_tx_burst_t b = { .kind = DMR_BURST_VOICE, .voice_index = idx, .len = 27 };
 	memset(b.payload, fill, 27);
 	return b;
+}
+
+// While an SFR transmits on TS2, the chip can lose burst A's sync on TS1, report it as F, then report B-F as
+// sync-less EMB-only bursts. Their voice RAM is fresh until the caller leaves; after that it repeats the last burst.
+static void test_keyed_voice_status(void)
+{
+	setup();
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t out = voice(0, 0x11);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &out));
+	hrc7000_dmr_tx_listen(&eng);
+	tick(true);
+	tick(true);
+	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 2, 0, 0));
+	CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 1);
+
+	for (uint8_t n = 0; n < 12; n++) {
+		uint8_t index = (uint8_t)(n % 6u);
+		uint8_t mark = (uint8_t)(0x40u + n);
+		uint32_t info;
+
+		tick(true);
+		tick(true);
+		memset(&buf[C7_VOICE_RAM], mark, DMR_VOICE_BYTES);
+		if (n < 6) {
+			info = rti((uint8_t)(index + 1u), 0, 1, index == 0 ? 2 : 0, 0, 0);
+		} else if (index == 0) {
+			info = rti(6, 0, 5, 2, 0, 0); // fresh A with F's stale number and color code
+		} else {
+			info = rti(0, 0, index & 1u ? 2 : 1, 2, 0, 0) & ~3u; // no number or sync type
+		}
+		deframe(info);
+		dmr_burst_t b;
+		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_VOICE &&
+		      b.voice_index == index && b.payload[0] == mark && b.payload[26] == mark);
+	}
+
+	uint32_t voice_tick = eng.voice_tick;
+	for (int i = 0; i < 6; i++) {
+		tick(true);
+		tick(true);
+		memset(&buf[C7_VOICE_RAM], 0x4B, DMR_VOICE_BYTES);
+		deframe(rti(0, 0, 1, 2, 0, 0) & ~3u); // stale voice RAM: still the last fresh F
+		CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 0);
+	}
+	CHECK(eng.voice_tick == voice_tick);
 }
 
 static void test_tx_color_code(void)
@@ -895,6 +952,74 @@ static void test_polite_after_restart(void)
 	}
 }
 
+// A call that ended with its terminator leaves the channel free: a reply keyed within the busy window, aligned to that
+// call (the call stack does so within DMR_CALL_ALIGN_MS, 300 ms), was refused as busy until 360 ms after the terminator
+static void polite_try(bool admit)
+{
+	count_kind(0xFF, NULL);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_POLITE_CC) == admit);
+	CHECK(count_kind(DMR_EV_TX_REJECTED, NULL) == (admit ? 0 : 1));
+	if (admit) {
+		hrc7000_dmr_tx_abort(&eng);
+		tick(true);
+		CHECK(!hrc7000_dmr_is_transmitting(&eng));
+	}
+	count_kind(0xFF, NULL);
+}
+
+static void test_polite_after_terminator(void)
+{
+	for (int repeater = 0; repeater < 2; repeater++) {
+		setup();
+		hrc7000_dmr_run(&eng);
+		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_POLITE_CC, .repeater = repeater };
+		hrc7000_dmr_configure(&eng, &cfg);
+		hrc7000_dmr_set_cc_filter(&eng, cfg.cc);
+		tick(false);
+		deframe(rti(1, 0, 1, 2, 0, 0));	// voice, own color code
+		count_kind(0xFF, NULL);
+		polite_try(false);		// the call is on
+		tick(false);
+		deframe(rti(0, DMR_BURST_TERMINATOR_LC, 1, 2, 0, 0) | (1u << 25));	// a bad CRC ends nothing
+		polite_try(false);
+		tick(false);
+		deframe(rti(0, DMR_BURST_TERMINATOR_LC, 1, 2, 0, 0));
+		now += 100000u;
+		// Direct mode: the call is over, the reply admitted. A repeater's terminator is its hang: still busy
+		polite_try(!repeater);
+		if (repeater) {
+			continue;
+		}
+		tick(false);
+		deframe(rti(0, DMR_BURST_TERMINATOR_LC, 1, 2, 0, 0));
+		tick(false);
+		deframe(rti(1, 0, 1, 2, 0, 0));	// a new call after the terminator: busy again
+		polite_try(false);
+		CHECK(eng.st.tx_rejected == 3);
+	}
+}
+
+// A terminator on one chip slot while the other slot's call runs leaves the channel busy
+static void test_polite_other_slot_terminator(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_POLITE_CC };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_set_cc_filter(&eng, cfg.cc);
+	tick(false);
+	deframe(rti(1, 0, 1, 2, 0, 0));	// call A: voice on chip slot 0
+	tick(false);
+	deframe(rti(0, DMR_BURST_TERMINATOR_LC, 1, 2, 1, 0));	// call B ends on chip slot 1
+	now += 10000u;
+	count_kind(0xFF, NULL);
+	polite_try(false);		// call A is still on
+	tick(false);
+	deframe(rti(0, DMR_BURST_TERMINATOR_LC, 1, 2, 0, 0));	// then A ends too
+	now += 10000u;
+	polite_try(true);
+}
+
 static void test_event_overflow(void)
 {
 	setup();
@@ -1000,9 +1125,16 @@ static void test_dac_gain(void)
 	CHECK(hrc7000_dac_code(-40) == 31 && hrc7000_dac_code(1) == 63 && hrc7000_dac_code(16) == 48);
 	CHECK(hrc7000_dac_code(32) == 32 && hrc7000_dac_code(50) == 32);
 	CHECK(hrc7000_volume_db(8, 8, 16, 12) == 0 && hrc7000_volume_db(7, 8, 16, 12) == -3);
-	CHECK(hrc7000_volume_db(1, 8, 16, 12) == -21 && hrc7000_volume_db(0, 8, 16, 12) == HRC7000_DAC_MIN_DB);
+	CHECK(hrc7000_volume_db(1, 8, 16, 12) == -21 && hrc7000_volume_db(0, 8, 16, 12) == HRC7000_VOL_MIN_DB);
 	CHECK(hrc7000_volume_db(12, 8, 16, 12) == 6 && hrc7000_volume_db(16, 8, 16, 12) == 12);
-	CHECK(hrc7000_volume_db(40, 8, 16, 12) == 12 && hrc7000_volume_db(1, 16, 16, 0) == HRC7000_DAC_MIN_DB);
+	CHECK(hrc7000_volume_db(40, 8, 16, 12) == 12 && hrc7000_volume_db(1, 16, 16, 0) == -45);
+	// Below the DAC's floor the samples take the rest: 1 at or above it, half 6 dB below, a quarter 12 dB below
+	CHECK(hrc7000_sample_gain_q15(0) == 32768u && hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB) == 32768u);
+	CHECK(hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB - 6) == 16384u && hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB - 12) == 8192u);
+	CHECK(hrc7000_sample_gain_q15(HRC7000_DAC_MIN_DB - 1) == 29205u && hrc7000_sample_gain_q15(-200) > 0u);
+	for (int db = HRC7000_DAC_MIN_DB; db > HRC7000_VOL_MIN_DB; db--) {
+		CHECK(hrc7000_sample_gain_q15(db - 1) < hrc7000_sample_gain_q15(db));	// every dB is quieter
+	}
 	for (unsigned s = 2; s <= 16; s++) {
 		CHECK(hrc7000_volume_db(s, 8, 16, 12) > hrc7000_volume_db(s - 1u, 8, 16, 12));	// every step is louder
 	}
@@ -1092,7 +1224,7 @@ static void test_tx_tone(void)
 	hrc7000_tx_tone(&dev, 1750, hrc7000_dtmf_dev(453625000u, false));
 	CHECK(REG(C7_FM_TONE1) >> 16 == 3584u && REG(C7_FM_TONE3) >> 16 == 3584u);	// round(1750 x 2.048)
 	CHECK((REG(C7_FM_TONE1) & 0xFFFFu) == 0x0629u && (REG(C7_FM_TONE3) & 0xFFFFu) == 0x0AB0u);
-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0C030u);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF30u);
 	CHECK(REG(C7_FM_MOD) & 0x2u);
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0x81u);	// digit 1 on, voice muted
 	hrc7000_tx_tone(&dev, 1200, 0xC0);	// a new tone keeps the saved deviation
@@ -1106,7 +1238,8 @@ static void test_tx_tone(void)
 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D00930u && !dev.tone_on);
 	hrc7000_tx_tone_key(&dev, true);	// no tone: nothing
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0);
-	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xC0u && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
+	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xFFu && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
+	CHECK(hrc7000_dtmf_dev(146000000u, false) == 0xFFu && hrc7000_dtmf_dev(146000000u, true) == 0xFFu);
 
 	// DTMF (radio-features.md 3.7): the low tone's step in FM_TONE1, the high one's in FM_TONE3, digit 1 sent with
 	// the voice muted (b6 = 0) while it sounds; another digit retunes; 0 ends it with the microphone back and the
@@ -1123,6 +1256,20 @@ static void test_tx_tone(void)
 	CHECK(REG(C7_TONE_SEND_CTRL) == 0 && (REG(C7_FM_MOD) & 0x2u) == 0 && !dev.tone_on);
 	CHECK(REG(C7_FM_TONE1) == 0x05930629u && REG(C7_FM_TONE3) == 0x09AC0AB0u && REG(C7_SUBVOICE_COEF) == 0x07D00930u);
 	CHECK(hrc7000_tx_dtmf(&dev, 0, 0) && REG(C7_TONE_SEND_CTRL) == 0);	// no tone: nothing
+
+	// DCS goes off for a tone (the chip reads the deviation as signed with DCS on) and back on after; CTCSS stays
+	setup();
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_DCS, 0023);
+	hrc7000_tx_tone(&dev, 1750, 0xFF);
+	CHECK((REG(C7_FM_MOD) & 0x4u) == 0 && (REG(C7_FM_MOD) & 0x2u));
+	hrc7000_tx_tone(&dev, 1200, 0xFF);	// a second tone keeps the saved state
+	hrc7000_tx_tone(&dev, 0, 0);
+	CHECK((REG(C7_FM_MOD) & 0x4u) && (REG(C7_FM_MOD) & 0x2u) == 0);
+	hrc7000_set_subtone(&dev, true, HRC7000_TONE_CTCSS, 1000);
+	hrc7000_tx_tone(&dev, 1750, 0xFF);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
+	hrc7000_tx_tone(&dev, 0, 0);
+	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
 }
 
 // Sub-audio: DCS TX code in CDCSS_ADDR b8:0 and RX in b24:16 (the guide); the sub-audio deviation doubles at 25 kHz
@@ -1159,11 +1306,13 @@ static void test_subtone(void)
 	dev.subaudio_dev = 0x90;
 	hrc7000_fm_tx(&dev, true);	// capped at the field's top
 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF10u);
-	// A warm restart finds the last 25 kHz value in the register: the init sets the reset value, not that
+	// A warm restart finds the last 25 kHz value in the register: the init sets 375 Hz (0x32), not that
 	hrc7000_power_on_init(&dev, 128, 20);
-	CHECK(dev.subaudio_dev == 0x28 && REG(C7_SUBVOICE_COEF) == 0x07D02810u);
+	CHECK(dev.subaudio_dev == 0x32 && REG(C7_SUBVOICE_COEF) == 0x07D03210u);
 	hrc7000_fm_tx(&dev, false);
-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D02810u);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D03210u);
+	hrc7000_fm_tx(&dev, true);
+	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D06410u);
 }
 
 // FM receive audio (8.5): the half FM_ADDR_SW names, high byte first; the interrupt bit in the mask; the engine's
@@ -1514,6 +1663,63 @@ static void test_tx_repeater_lock(void)
 	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.tx_rejected == 1 && rf_on_calls == 0 && rejected == 1);
 }
 
+// A direct mode station with BS sync (a simplex hotspot) keys every other slot with no CACH, so the TC the chip reports
+// is junk. Its bursts go up with no slot number (the call layer takes them on any TS) and an aligned reply keys in the
+// other chip slot than theirs, as after MS sync, with no wait for a TC lock that never comes (issue 928). A base
+// station on both slots with the TC alternating gets slot numbers once locked, and a repeater channel always does
+static void test_rx_bs_direct_call(void)
+{
+	for (int tc = 0; tc < 2; tc++) {
+		setup();
+		hrc7000_dmr_run(&eng);
+		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
+		hrc7000_dmr_configure(&eng, &cfg);
+		int bursts = 0, labeled = 0;
+		for (int k = 0; k < 12; k++) {		// a header and voice A-F every other slot, chip slot 1, TC constant
+			tick(false);
+			tick(false);
+			deframe_at(rti(k == 0 ? 0 : (uint8_t)((k - 1) % 6 + 1), k == 0 ? DMR_BURST_VOICE_LC_HEADER : 0, 1, 1,
+				       1, (uint8_t)tc), 25000);
+			dmr_burst_t b = { 0 };
+			bursts += count_kind(DMR_EV_BURST_RX, &b);
+			labeled += b.ts != 0;
+		}
+		CHECK(bursts == 12 && labeled == 0 && eng.st.last_ts == 0);
+		CHECK(eng.tc_slot[0] == 0 && eng.tc_slot[1] == 0);
+		// An aligned reply on TS1 (the station's chip slot counts as TS2, as after MS sync): armed at once, no lock wait
+		REG(C7_LAYER2_SLOTON) = 0;
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 1, DMR_ACCESS_IMPOLITE));
+		CHECK(!eng.tx_bs && REG(C7_LAYER2_SLOTON) == 0x25 && eng.tx_chip_slot == 0);
+		dmr_tx_burst_t a = voice(0, 0x11);
+		CHECK(hrc7000_dmr_tx_queue(&eng, &a));
+		for (int i = 0; i < 40; i++) {		// past TC_LOCK_WAIT_TICKS: still sending
+			tick(true);
+		}
+		CHECK(eng.st.tx_rejected == 0 && hrc7000_dmr_is_transmitting(&eng));
+		hrc7000_dmr_tx_abort(&eng);
+		tick(true);
+		count_kind(0xFF, NULL);
+	}
+	// A base station on a simplex channel: both slots, TC alternating. Numbered from the burst that locks, and on
+	// through a missed burst (k == 6): unnumbered there, the other slot's bursts would be taken as ours
+	for (int rpt = 0; rpt < 2; rpt++) {
+		setup();
+		hrc7000_dmr_run(&eng);
+		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = rpt != 0 };
+		hrc7000_dmr_configure(&eng, &cfg);
+		for (int k = 0; k < 10; k++) {
+			tick(false);
+			if (k == 6) {
+				continue;
+			}
+			deframe_at(rti(0, 9, 1, 1, (uint8_t)(k & 1), (uint8_t)(k & 1)), 25000);
+			dmr_burst_t b = { 0 };
+			CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1);
+			CHECK(b.ts == (rpt || k >= 3 ? (k & 1) + 1 : 0));
+		}
+	}
+}
+
 // A BS signal on both slots, as a control channel sends. Once the TC lock holds, each slot tick
 // names the TS starting there and carries the AT bit of the last CACH naming it; the short LC is reported when it
 // changes, only from a BS signal, task-side; an MBC continuation is delivered whatever the chip's CRC flag, a CSBK with
@@ -1587,10 +1793,11 @@ static void test_rx_control_channel(void)
 	CHECK(hrc7000_dmr_short_lc(&eng, &ev) && ev.arg == (slc ^ 0x1000000u) && eng.st.slc_reads == 2);
 	count_kind(0xFF, NULL);
 
-	// CRC-16 flag: a CSBK is dropped, an MBC continuation goes up with crc_ok false (its CRC is the MBC's)
-	deframe(rti(0, DMR_BURST_CSBK, 2, 1, 0, 0) | (1u << 26));
-	CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 0);
+	// CRC-16 flag: a CSBK goes up with crc_ok false (the receivers check it; Accept invalid CRC takes it), and so does
+	// an MBC continuation (its CRC is the MBC's)
 	dmr_burst_t b;
+	deframe(rti(0, DMR_BURST_CSBK, 2, 1, 0, 0) | (1u << 26));
+	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_CSBK && !b.crc_ok && b.len == 12);
 	deframe(rti(0, DMR_BURST_MBC_CONT, 2, 1, 0, 0) | (1u << 26));
 	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_MBC_CONT && !b.crc_ok && b.len == 12);
 }
@@ -1632,6 +1839,51 @@ static void test_tx_empty_and_fill(void)
 	count_kind(0xFF, NULL);
 }
 
+// Through a repeater with a call on each slot, an embedded LC goes with the next voice burst of its own chip slot: the
+// next burst heard is the other call's, and an LC given to it changed the talker of the call being heard
+static void late_lc(uint8_t chip_slot, uint8_t first)
+{
+	for (int i = 0; i < 9; i++) {
+		buf[C7_RX_RAM + i] = (uint8_t)(first + i);
+	}
+	REG(C7_RX_TYPE_INFO) = rti(6, 0, 1, 1, chip_slot, 0);
+	REG(C7_SYS_INTERP_LIST) = 1u << 2;
+	hrc7000_dmr_isr_sys(&eng);
+	REG(C7_SYS_INTERP_LIST) = 0;
+}
+
+static void voice_burst(uint8_t chip_slot, uint8_t vb, dmr_burst_t *b)
+{
+	REG(C7_RX_TYPE_INFO) = rti(vb, 0, 1, 1, chip_slot, 0);
+	REG(C7_SYS_INTERP_LIST) = 1u << 3;
+	hrc7000_dmr_isr_sys(&eng);
+	REG(C7_SYS_INTERP_LIST) = 0;
+	CHECK(count_kind(DMR_EV_BURST_RX, b) == 1);
+}
+
+static void test_rx_emb_lc_per_slot(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	dmr_burst_t b;
+
+	// Slot 0's LC, then the other slot's burst F: it takes nothing
+	late_lc(0, 0xA0);
+	voice_burst(1, 6, &b);
+	CHECK(!b.lc_valid);
+	// Slot 1's LC comes in before slot 0's next burst: neither overwrites the other
+	late_lc(1, 0xB0);
+	voice_burst(0, 1, &b);
+	CHECK(b.lc_valid && b.lc[0] == 0xA0 && b.lc[8] == 0xA8);
+	voice_burst(1, 1, &b);
+	CHECK(b.lc_valid && b.lc[0] == 0xB0 && b.lc[8] == 0xB8);
+	// Each is handed over once
+	voice_burst(0, 2, &b);
+	CHECK(!b.lc_valid);
+	voice_burst(1, 2, &b);
+	CHECK(!b.lc_valid);
+}
+
 // A received burst's arg is the tick of the slot after its own (hrc7000_dmr.h): a deframe late in a slot belongs to
 // that slot, one early in a slot to the one before. The split duplex RX half times its labels from it; the slot clock
 // gives the last boundary
@@ -1656,6 +1908,109 @@ static void test_rx_slot_arg(void)
 	deframe(rti(2, 0, 1, 0, 0, 0));
 	n = drain(evs, bs, 4);
 	CHECK(n == 1 && evs[0].arg == 3);
+}
+
+// A late-entry report for chip slot cs: its LC (9 bytes from base) in the RX RAM, bad_cs sets cs_check_flag
+static void late_report(uint8_t cs, uint8_t base, bool bad_cs)
+{
+	for (int i = 0; i < 9; i++) {
+		buf[C7_RX_RAM + i] = (uint8_t)(base + i);
+	}
+	REG(C7_RX_TYPE_INFO) = rti(6, 0, 3, 0, cs, 0) | (bad_cs ? 1u << 27 : 0u);
+	REG(C7_SYS_INTERP_LIST) = 1u << 2;
+	hrc7000_dmr_isr_sys(&eng);
+	REG(C7_SYS_INTERP_LIST) = 0;
+}
+
+// The LC a voice A on chip slot cs carries: its first byte, or 0 when it carries none
+static uint8_t voice_lc(uint8_t cs)
+{
+	dmr_burst_t b;
+	deframe(rti(1, 0, 3, 0, cs, 0));
+	if (count_kind(DMR_EV_BURST_RX, &b) != 1 || b.kind != DMR_BURST_VOICE) {
+		return 0xFF;
+	}
+	return b.lc_valid ? b.lc[0] : 0;
+}
+
+// A pending late-entry LC belongs to its chip slot until a voice burst there takes it: everything that says the call
+// it came from is over discards it, on that slot only (issue 495)
+static void test_rx_late_entry_slots(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 3, .access = DMR_ACCESS_POLITE_CC, .repeater = false };
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	count_kind(0xFF, NULL);
+
+	// A bad late-entry checksum drops only its own slot's LC
+	late_report(0, 0xA0, false);
+	late_report(1, 0xB0, false);
+	late_report(0, 0xC0, true);
+	CHECK(voice_lc(0) == 0);
+	CHECK(voice_lc(1) == 0xB0);
+
+	// A slot filter change drops both; the same filter again keeps them
+	late_report(1, 0xB0, false);
+	hrc7000_dmr_rx_lock_slot(&eng, 2);
+	CHECK(voice_lc(1) == 0);
+	late_report(1, 0xB0, false);
+	hrc7000_dmr_rx_lock_slot(&eng, 2);
+	CHECK(voice_lc(1) == 0xB0);
+	hrc7000_dmr_rx_lock_slot(&eng, 0);
+
+	// Any non-voice burst on the slot drops it, a header with a bad CRC included (that one is never delivered)
+	const uint32_t others[] = {
+		rti(0, DMR_BURST_VOICE_LC_HEADER, 3, 0, 0, 0) | (1u << 25),
+		rti(0, DMR_BURST_CSBK, 3, 0, 0, 0),
+		rti(0, DMR_BURST_DATA_HEADER, 3, 0, 0, 0),
+	};
+	for (unsigned i = 0; i < sizeof others / sizeof others[0]; i++) {
+		late_report(0, 0xA0, false);
+		late_report(1, 0xB0, false);
+		deframe(others[i]);
+		count_kind(0xFF, NULL);
+		CHECK(voice_lc(0) == 0);
+		CHECK(voice_lc(1) == 0xB0);
+	}
+
+	// A call that fades after its LC came: once its slot ages out, the next headerless caller there doesn't get it.
+	// Bursts go on on the other slot, so the receiver isn't restarted (that drops it anyway)
+	CHECK(voice_lc(0) == 0);
+	late_report(0, 0xA0, false);
+	uint32_t restarts = eng.st.rx_restarts;
+	for (int i = 0; i < 15; i++) {
+		tick(false);
+		deframe(rti(0, DMR_BURST_IDLE, 3, 0, 1, 0));
+	}
+	count_kind(0xFF, NULL);
+	CHECK(eng.st.rx_restarts == restarts);
+	CHECK(voice_lc(0) == 0);
+
+	// A receiver restart drops both
+	late_report(0, 0xA0, false);
+	late_report(1, 0xB0, false);
+	hrc7000_dmr_rx_restart(&eng);
+	CHECK(voice_lc(0) == 0 && voice_lc(1) == 0);
+
+	// So does the receive hold after a direct transmission
+	const dmr_config_t own = { .own_id = 1234, .cc = 3, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
+	hrc7000_dmr_configure(&eng, &own);
+	tick(false);
+	count_kind(0xFF, NULL);
+	uint32_t holds = eng.st.rx_holds;
+	late_report(0, 0xA0, false);
+	late_report(1, 0xB0, false);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t d = { .kind = DMR_BURST_DATA_HEADER, .len = 10 };
+	CHECK(hrc7000_dmr_tx_queue(&eng, &d));
+	for (int i = 0; i < 8 && hrc7000_dmr_is_transmitting(&eng); i++) {
+		tick(true);
+	}
+	CHECK(!hrc7000_dmr_is_transmitting(&eng) && eng.st.rx_holds == holds + 1);
+	count_kind(0xFF, NULL);
+	CHECK(voice_lc(0) == 0 && voice_lc(1) == 0);
 }
 
 // A whole call through a chip model: the chip writes a burst's voice into the voice RAM only when the voice-access flag
@@ -1792,11 +2147,14 @@ int main(void)
 	test_pure();
 	test_rx();
 	test_rx_sfr_both_copies();
+	test_rx_emb_lc_per_slot();
 	test_rx_slot_arg();
 	test_rx_voice_ram_call();
+	test_rx_late_entry_slots();
 	test_bs_mode_cleared();
 	test_rx_resync();
 	test_cc_any();
+	test_keyed_voice_status();
 	test_tx_color_code();
 	test_cc_restore();
 	test_tx();
@@ -1807,6 +2165,7 @@ int main(void)
 	test_tx_listen_rc();
 	test_tx_aligned();
 	test_tx_repeater_lock();
+	test_rx_bs_direct_call();
 	test_rx_control_channel();
 	test_tx_empty_and_fill();
 	test_polite_without_ticks();
@@ -1814,6 +2173,8 @@ int main(void)
 	test_resync_voice_lost();
 	test_polite_and_repeater();
 	test_polite_after_restart();
+	test_polite_after_terminator();
+	test_polite_other_slot_terminator();
 	test_event_overflow();
 	test_fm_rx_keeps_pcm();
 	test_mic_gain();

@@ -9,6 +9,7 @@
 #include "pins.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "ui/fmt.h"
 #include "hrc/dmr_glue.h"
 #include "hrc/vocoder.h"
 #include "gps_uart/gps_uart.h"
@@ -20,19 +21,6 @@
 #include "hostlink/hostlink_ppp.h"
 #endif
 
-// The RTOS heap, and with it every task stack, in the CCM (as on the other STM32F4 radios): nothing on a stack or from
-// pvPortMalloc may be a DMA buffer
-uint8_t ucHeap[configTOTAL_HEAP_SIZE] RFOUNDRY_CPU_RAM_NOINIT __attribute__((aligned(8)));
-
-// Zero the CCM's .ccmbss (RFOUNDRY_CPU_RAM) like .bss: run from __libc_init_array before main and before any interrupt
-extern uint32_t _sccmbss[], _eccmbss[];
-static void ccm_zero(void)
-{
-	for (uint32_t *p = _sccmbss; p < _eccmbss; p++)
-		*p = 0;
-}
-__attribute__((section(".preinit_array"), used)) static void (*const ccm_zero_entry)(void) = ccm_zero;
-
 // Both bands on every revision (hardware-md9600.md 5.1, unverified). Transmit stays refused in radio_md9600.c until
 // the revision is confirmed and the PA calibration is read
 static const band_t bands[] = {
@@ -40,10 +28,16 @@ static const band_t bands[] = {
 	{ 400000000, 480000000, true },
 };
 
-// The power levels, per band (hardware-md9600.md 5.6: measured with a wattmeter). The same steps on both bands, the
-// lowest and the top differ
-static const char *const power_names[] = { "100mW", "1W", "5W", "25W", "45W" };
-static const char *const power_names_vhf[] = { "250mW", "1W", "5W", "25W", "50W" };
+// The power levels, per band: three parts of the lowest factory PA row, then the rows, named by what they put out
+// mid-band (hardware-md9600.md 5.6)
+static const char *const power_names[] = { "1W", "2.5W", "5W", "10W", "15W", "25W", "35W" };
+static const char *const power_names_vhf[] = { "1W", "2.5W", "5W", "10W", "20W", "25W", "40W" };
+_Static_assert(sizeof(power_names) / sizeof(power_names[0]) == MD9600_POWER_LEVELS &&
+	       sizeof(power_names_vhf) / sizeof(power_names_vhf[0]) == MD9600_POWER_LEVELS,
+	       "a name for each level of rfcal_md9600.c");
+// The five levels before (UHF 100 mW, 1, 5, 25, 45 W; VHF 250 mW, 1, 5, 25, 50 W) as the nearest of these, for the
+// channels saved under them (board_t.power_legacy)
+static const uint8_t power_legacy[5] = { 0, 0, 2, 5, 6 };
 static const board_power_band_t power_bands[] = {
 	{ 136000000u, 174000000u, power_names_vhf },
 	{ 400000000u, 480000000u, power_names },
@@ -105,6 +99,24 @@ static const hal_cps_t cps = {
 };
 #endif
 
+// The support info (docs/spec/support-info.md 2): the modem, then the board revision driven and what chose it, and
+// the start-up's IF chip read test and receiver probe (hardware-md9600.md 16): the lines of the diagnostics page
+static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
+{
+	if (i == 0) {
+		*role = BOARD_HW_DMR;
+		str_copy(buf, len, "HR_C6000");
+		return true;
+	}
+	if (i > 2) {
+		return false;
+	}
+	md9600_radio_diag_t rd;
+	md9600_radio_diag(&rd);
+	*role = BOARD_HW_BOARD;
+	return md9600_rev_text(i == 1 ? 0 : 2, md9600_rev_state(), rd.probe, buf, len);
+}
+
 const board_t board = {
 	.name = "MD-9600",
 	// A mobile on a fixed supply: no battery. No CAP_VOLUME_POT: the knob sets the volume in the analog path only.
@@ -118,6 +130,8 @@ const board_t board = {
 	.power_bands = power_bands,
 	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
 	.power_default = 2,	// 5 W
+	.power_legacy_count = sizeof(power_legacy),
+	.power_legacy = power_legacy,
 	.display = &md9600_display,
 	.input = &md9600_input,
 	.keymap = keymap,
@@ -133,10 +147,10 @@ const board_t board = {
 	.afsk = &md9600_afsk,
 #endif
 #if CONFIG_DMR
-	.dmr = &stm32_hrc_dmr,
+	.dmr = &hrc_glue_dmr,
 #if CONFIG_AIR
-	.air = &stm32_hrc_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
-	.baseband = &stm32_hrc_baseband,	// its FM copy (hrc6000_air.c), the soft modem's input
+	.air = &hrc_glue_air,	// the HR_C6000 physical layer mode (hrc6000_air.c)
+	.baseband = &md9600_copy,	// its FM copy (hrc6000_air.c), the soft modem's input
 #endif
 	.audio = &md9600_audio,
 	.vocoder = &stm32_vocoder,
@@ -149,6 +163,7 @@ const board_t board = {
 #endif
 	.power = &md9600_power,
 	.flash = &stm32_spi_flash,
+	.hw_line = hw_line,
 #if CONFIG_DIAG
 	.diag_line = md9600_diag_line,
 	.diag_reset = md9600_diag_reset,

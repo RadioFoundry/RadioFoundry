@@ -15,6 +15,8 @@ view sections of every build with a position service.
 - test_gps_power_switch: Settings > Location > GPS (debug link SETTING 37) switches the module and its receive path off
   and on again: pos.gps_on follows, no bytes arrive while off, sentences come back once on. Skips without a module.
 - test_gps_fix (--manual: the owner takes the radio where it sees the sky): the board GPS is heard and gets a fix.
+- test_gps_status_icon: the status strip's GPS icon (ui.gps) is none without a module; with one it follows the fix
+  while the setting is on, and is hollow while it is off. The setting is put back.
 """
 import time
 
@@ -33,7 +35,7 @@ def _pos(radio):
     assert v.get("truncated") != "1" and s.get("truncated") != "1", "aprs or aprs_set outgrew a reply"
     v.update(s)
     if v.get("pos.built") != "1":
-        skip("not_built", "no position service (needs CONFIG_GPS, CONFIG_APRS, CONFIG_DMR_LRRP or CONFIG_DMR_GPS)")
+        skip("not_built", "no position service (needs CONFIG_GPS, CONFIG_APRS, CONFIG_DMR_LRRP, CONFIG_DMR_GPS or CONFIG_YSF)")
     return v
 
 
@@ -158,6 +160,37 @@ def test_gps_power_switch(radio):
         radio.link.setting("gps", 1 if was_on else 0)
 
 
+@pytest.mark.feature("gps_icon")
+def test_gps_status_icon(radio):
+    """The status strip's GPS icon (ui.md 3, view key ui.gps: 0 none, 1 off, 2 searching, 3 a fix): none on a
+    radio without a GPS whatever the setting; with one, searching or fixed as pos.gps_fix says while the setting is
+    on, off within a second or two of it going off."""
+    v = _pos(radio)
+    if "pos.gps_present" not in v:
+        skip("not_built", "built without CONFIG_GPS")
+    if "ui.gps" not in radio.view(["link"]):
+        skip("not_built", "firmware without the ui.gps view key")
+    if v["pos.gps_present"] != "1":
+        time.sleep(6)  # just started: the driver may still be listening
+        v = _pos(radio)
+    if v["pos.gps_present"] != "1":
+        assert radio.view(["link"])["ui.gps"] == "0", "a GPS icon on a radio without a GPS"
+        return
+    was_on = v["pos.gps_on"] == "1"
+    try:
+        radio.link.setting("gps", 1)
+        radio.wait_for(lambda x: x.get("ui.gps") in ("2", "3"), timeout=3.0, sections=("link",),
+                           what="the GPS icon with the GPS on")
+        fix = _pos(radio).get("pos.gps_fix") == "1"
+        radio.wait_for(lambda x: x.get("ui.gps") == ("3" if fix else "2"), timeout=3.0, sections=("link",),
+                           what="the icon as the fix says")
+        radio.link.setting("gps", 0)
+        radio.wait_for(lambda x: x.get("ui.gps") == "1", timeout=3.0, sections=("link",),
+                           what="the hollow icon with the GPS off")
+    finally:
+        radio.link.setting("gps", 1 if was_on else 0)
+
+
 @pytest.mark.feature("gps", owner="take the radio where it sees the sky, Settings > Location > GPS on, and wait for "
                                   "a fix (Tools > Position)")
 @pytest.mark.manual
@@ -169,7 +202,7 @@ def test_gps_fix(radio):
     before = v
     try:
         radio.link.aprs_set("pos_src", POS_AUTO)
-        v = radio.wait_for(lambda x: x.get("pos.gps_fix") == "1", timeout=180.0, sections=("aprs",),
+        v = radio.wait_for(lambda x: x.get("pos.gps_fix") == "1", timeout=180.0, sections=("aprs", "aprs_set"),
                            what="a GPS fix")
         assert v["pos.gps_heard"] == "1" and as_int(v["pos.gps_sats"]) >= 3, v
         assert v["pos.src"] == "gps" and as_int(v["pos.err_m"]) == 20, v

@@ -4,6 +4,8 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "dmr/ambe/ambeFec.h"
 #include "config.h"
+#include "radio/sigtone.h"
+#include "dsp/miclimit.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -48,6 +50,9 @@ static uint8_t tx_seq, tx_end_seq;	// equal: no call (also at start-up)
 static uint8_t cb_rx_seq, cb_tx_seq;
 static bool cb_rx_playing, cb_rx_primed, cb_rx_live;
 static bool cb_speaker;
+// The stream just (re)started: the speaker route is what its last user left, which may be a beep's own stream that
+// had it on. The first block sends cb_speaker whatever it was, or the route (and the board's amplifier) stays on
+static bool cb_speaker_unsent;
 static uint8_t cb_bad_run;
 static uint32_t cb_call_frames;		// frames played in this call (rx_underrun_at)
 static uint8_t last_bits[VOCODER_BITS];
@@ -55,24 +60,60 @@ static bool have_last;
 
 static ambe_voice_stats_t stats;
 static ambe_voice_mixer_t mixer;
+static ambe_voice_mic_gate_t mic_gate;
+static bool cb_gate_fresh;		// the gate is not asked yet in this transmission (audio callback)
 static bool cb_mixing;
 // Simplex: nothing is decoded while a transmission runs. A platform may keep the encoder's and the decoder's state in
 // one block (hal_vocoder_t), so a decode then would cost the transmission its encoder. A call heard meanwhile plays as
 // silence, and the decoder starts fresh once the transmission is over (cb_dec_fresh)
 static bool cb_tx_on, cb_dec_fresh;
-static uint16_t mic_gain_q8 = 256;	// ambeVoiceSetMicGain: the mic samples times this / 256 before encoding
+static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
+static miclimit_t cb_limit;		// its limiter (audio callback)
+static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
+static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// ambeVoiceSetSpkGainQ8
 static bool test_signal;		// ambeVoiceSetTestSignal
+
+#if CONFIG_SIG_TONES
+// A tone sequence sent in place of the mic (ambeVoiceTxTone): the request is handed over from the radio task with a
+// sequence counter; the rest is the audio callback's, but for tone_last_*, which the call task reads (busy)
+static beep_seg_t tone_req_seg[SIG_AIR_STEPS];
+static uint8_t tone_req_n;
+static bool tone_req_final;
+static uint8_t tone_req_seq, cb_tone_seq;
+static int16_t tone_stale = -1;	// the call task's: the request number the over had ended with (source_end), -1 none
+static beep_gen_t tone_gen;
+static beep_seg_t tone_seg[SIG_AIR_STEPS];	// the running tone's own copy of the steps: a new request may overwrite tone_req_seg
+static bool tone_active;		// the generator still has samples
+static bool tone_mute;			// after a final tone: silence in the mic's place until the transmission ends
+static uint32_t tone_last_n;		// tx_pushed after the last frame of the tone
+static uint8_t tone_last_seq;		// the transmission it belongs to
+static bool tone_last_valid;
+#define TONE_AMP_Q15	14000		// about -7 dBFS: a tone frame carries its level, speech-like peaks stay below it
+#endif
+#if CONFIG_SIG_TONES
+static uint32_t tx_pushed;		// frames the audio callback queued, and the call task removed (pulled or dropped)
+static uint32_t tx_pulled;
+#endif
 static uint16_t test_phase;		// the test signal's phase (a full cycle is 65536) and its pitch step
 static uint8_t test_blocks;
 static uint8_t tx_prev[VOCODER_BITS];	// the transmission's previous frame (tx_repeats)
 static bool tx_have_prev;
 static uint32_t enc_opts = VOCODER_OPT_DEFAULT;	// ambeVoiceSetEncodeOptions: any task
+#if CONFIG_NET_USRP
+static bool host_audio;				// ambeVoiceHostAudio: any task
+#define HOST_AUDIO()	LOAD(host_audio)
+#else
+#define HOST_AUDIO()	false	// only USRP supplies host audio
+#endif
 static uint32_t cb_enc_opts;		// what the vocoder was last given (audio callback)
 static bool cb_enc_opts_set;		// cb_enc_opts is valid
 
 static void ensure_streaming(void)
 {
 	if (!streaming && aud != NULL) {
+		// Our callback isn't installed yet: its state is the call task's until the start
+		cb_speaker = false;
+		STORE(cb_speaker_unsent, true);
 		streaming = aud->start(ambeVoiceAudioBlock, NULL);
 	}
 }
@@ -192,6 +233,9 @@ static void source_begin(void *ctx)
 {
 	(void)ctx;
 	STORE(tx_seq, (uint8_t)(tx_seq + 1));
+#if CONFIG_SIG_TONES
+	tx_pulled += (uint8_t)(LOAD(tx_head) - tx_tail);
+#endif
 	STORE(tx_tail, LOAD(tx_head));	// drop what an earlier transmission left (next() also skips by sequence)
 	ensure_streaming();
 }
@@ -210,6 +254,9 @@ static bool source_next(uint8_t ambe72[DMR_AMBE_FRAME_BYTES], void *ctx)
 			memcpy(ambe72, e->frame, AMBE_FRAME_BYTES);
 		}
 		STORE(tx_tail, (uint8_t)(t + 1));
+#if CONFIG_SIG_TONES
+		tx_pulled++;
+#endif
 		if (current) {
 			return true;
 		}
@@ -221,14 +268,40 @@ static void source_end(void *ctx)
 {
 	(void)ctx;
 	STORE(tx_end_seq, tx_seq);
+#if CONFIG_SIG_TONES
+	// A tone asked for a transmission that never went on air is not for the next one. Not a request of its own (that
+	// is the radio task's: both would write tone_req_*): the number of the latest request is noted, and the audio
+	// callback drops it if it has not taken it by then. A later request has another number
+	STORE(tone_stale, (int16_t)LOAD(tone_req_seq));
+#endif
 }
+
+#if CONFIG_SIG_TONES
+// Voice still to send after PTT: the end tone's frames not yet pulled (dmr_voice_source_t.busy). Only while a
+// transmission runs: a request the audio side has not taken yet (it takes them in a transmission's blocks) is nothing
+// to wait for once the over has ended
+static bool source_busy(void *ctx)
+{
+	(void)ctx;
+	if (LOAD(tx_end_seq) == LOAD(tx_seq)) {
+		return false;
+	}
+	// Asked for (a cancel is a request with no steps: nothing to wait for), or sounding
+	bool playing = LOAD(tone_active) || (tone_req_n != 0 && LOAD(tone_req_seq) != LOAD(cb_tone_seq));
+	if (!LOAD(tone_last_valid) || LOAD(tone_last_seq) != LOAD(tx_seq)) {
+		return playing;
+	}
+	return playing || (int32_t)(LOAD(tone_last_n) - tx_pulled) > 0;
+}
+#endif
 
 // --- audio callback (audio task) ---
 
 static void speaker(bool on)
 {
-	if (cb_speaker != on) {
+	if (cb_speaker != on || LOAD(cb_speaker_unsent)) {
 		cb_speaker = on;
+		STORE(cb_speaker_unsent, false);
 		if (aud != NULL && aud->speaker_pcm != NULL) {
 			aud->speaker_pcm(on);
 		}
@@ -453,12 +526,48 @@ static void tx_block(const int16_t *mic)
 			voc->reset();	// fresh encoder: the first frame of a transmission
 		}
 		stats.tx_mic_peak = 0;
+		stats.tx_enc_peak = 0;
+		stats.tx_mic_muted = 0;
+		miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
+		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		tx_have_prev = false;
 		test_blocks = 0;
+		cb_gate_fresh = true;
+#if CONFIG_SIG_TONES
+		tone_active = tone_mute = false;	// the request below may be for this transmission
+#endif
 	}
+#if CONFIG_SIG_TONES
+	// A tone sequence asked for: it starts with this block. n == 0 cancels the one running
+	uint8_t tseq = LOAD(tone_req_seq);
+	if (tseq != cb_tone_seq) {
+		cb_tone_seq = tseq;
+		tone_mute = false;
+		tone_active = tone_req_n != 0 && LOAD(tone_stale) != (int16_t)tseq;
+		if (tone_active) {
+			memcpy(tone_seg, tone_req_seg, tone_req_n * sizeof(beep_seg_t));
+			beep_gen_start(&tone_gen, tone_seg, tone_req_n, TONE_AMP_Q15);
+		}
+	}
+	// The queue is full (the call stack is in its headers, or behind): the tone waits for room rather than losing
+	// its first frames to an overflow, which the mic's blocks would
+	if (tone_active && (uint8_t)(tx_head - LOAD(tx_tail)) >= AMBE_VOICE_QUEUE) {
+		return;
+	}
+#endif
 	mic_stats(mic);	// the board's samples, before the gain scaling
-	// Options change only between frames, in this task, so both halves of a frame see the same ones
+	// Options change only between frames, in this task, so both halves of a frame see the same ones. A tone is sent
+	// as a tone frame, and the noise reduction (which would take a steady tone for noise) is off for it
+	const bool host = HOST_AUDIO();	// once a frame: options and gain from the same source
 	uint32_t opts = LOAD(enc_opts);
+	if (host) {
+		opts = 0;
+	}
+#if CONFIG_SIG_TONES
+	if (tone_active) {
+		opts = (opts | VOCODER_OPT_TONE_FRAMES) & ~VOCODER_OPT_NOISE_REDUCTION;
+	}
+#endif
 	if (voc_ok() && voc->set_options != NULL && (!cb_enc_opts_set || opts != cb_enc_opts)) {
 		voc->set_options(opts);
 		cb_enc_opts = opts;
@@ -472,18 +581,57 @@ static void tx_block(const int16_t *mic)
 	}
 	uint8_t bits[VOCODER_BITS];
 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
+	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
+	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either. Nor a host's audio
+	// (ambeVoiceHostAudio): the speaker isn't in it, and it goes out as sent
+	bool replaced = LOAD(test_signal) || host;
+#if CONFIG_SIG_TONES
+	replaced = replaced || tone_active || tone_mute;
+#endif
+	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
+	bool tx_start = cb_gate_fresh && !replaced;
+	if (tx_start) {
+		cb_gate_fresh = false;
+	}
+	if (!replaced && gate != NULL && gate(tx_start)) {
+		memset(scaled, 0, sizeof(scaled));
+		mic = scaled;
+		stats.tx_mic_muted++;
+	}
 	if (LOAD(test_signal)) {
 		test_block(scaled);
 		mic = scaled;
 	}
+	// The gain with its limiter; skipped at unity, so a board at its own level encodes the samples as delivered
 	uint16_t g = LOAD(mic_gain_q8);
-	if (g != 256) {
-		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-			int32_t v = ((int32_t)mic[i] * g) / 256;
-			scaled[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
-		}
+	if (host) {
+		g = MICLIMIT_UNITY;	// a host's audio is at line level already: the gain is the microphone's
+	}
+	if (g != MICLIMIT_UNITY) {
+		miclimit_block(&cb_limit, g, mic, scaled, AUDIO_BLOCK_SAMPLES);
+		stats.tx_mic_low_q8 = cb_limit.low_q8;
 		mic = scaled;
 	}
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		uint32_t a = (uint32_t)(mic[i] < 0 ? -mic[i] : mic[i]);
+		if (a > stats.tx_enc_peak) {
+			stats.tx_enc_peak = a;
+		}
+	}
+#if CONFIG_SIG_TONES
+	// The tone's last block: tone_active stays set until its frame is queued and tone_last_* published below, so
+	// source_busy() never reads false with the end tone's frames still to go. A full queue drops this frame and the
+	// block is made again next time (the generator is spent: silence)
+	bool tone_last = false;
+	if (tone_active) {
+		bool more = beep_gen_block(&tone_gen, scaled, AUDIO_BLOCK_SAMPLES);
+		mic = scaled;
+		tone_last = !more;
+	} else if (tone_mute) {
+		memset(scaled, 0, sizeof(scaled));
+		mic = scaled;
+	}
+#endif
 	if (voc_ok()) {
 		voc->encode(mic, bits);
 	} else {
@@ -503,6 +651,16 @@ static void tx_block(const int16_t *mic)
 	e->seq = seq;
 	ambeFecEncode(bits, e->frame);
 	STORE(tx_head, (uint8_t)(h + 1));
+#if CONFIG_SIG_TONES
+	tx_pushed++;
+	if (tone_last) {
+		tone_last_n = tx_pushed;
+		STORE(tone_last_seq, seq);
+		STORE(tone_last_valid, true);
+		tone_mute = tone_req_final;
+		tone_active = false;
+	}
+#endif
 	stats.tx_frames++;
 }
 
@@ -512,6 +670,8 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 	// DMR is simplex: TX first (a fresh transmission resets the vocoder), then RX playback (silent while transmitting)
 	tx_block(mic);
 	rx_block(spk);
+	// the voice's gain before the beeps are mixed in
+	miclimit_play_block(&cb_spk_limit, LOAD(spk_gain_q8), cb_rx_playing, spk, AUDIO_BLOCK_SAMPLES);
 	ambe_voice_mixer_t mix = LOAD(mixer);
 	if (mix != NULL && mix(spk)) {
 		cb_mixing = true;
@@ -522,21 +682,29 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			speaker(false);
 		}
 	}
+	if (LOAD(cb_speaker_unsent)) {
+		speaker(cb_speaker);
+	}
 }
 
 // --- set-up ---
 
-// 2 dB per step around step 5 (unity): -10 dB .. +10 dB, Q8
-void ambeVoiceSetMicGain(uint8_t step)
+void ambeVoiceSetMicGainQ8(uint16_t q8)
 {
-	static const uint16_t q8[11] = { 81, 102, 128, 161, 203, 256, 322, 406, 511, 643, 810 };
-	STORE(mic_gain_q8, q8[step > 10 ? 10 : step]);
+	STORE(mic_gain_q8, q8);
 }
 
 void ambeVoiceSetEncodeOptions(uint32_t opts)
 {
 	STORE(enc_opts, opts);
 }
+
+#if CONFIG_NET_USRP
+void ambeVoiceHostAudio(bool on)
+{
+	STORE(host_audio, on);
+}
+#endif
 
 uint32_t ambeVoiceEncodeOptions(void)
 {
@@ -552,7 +720,11 @@ static const dmr_voice_sink_t sink = {
 	.begin = sink_begin, .frame = sink_frame, .lost = sink_lost, .end = sink_end, .ctx = NULL,
 };
 static const dmr_voice_source_t source = {
-	.begin = source_begin, .next = source_next, .end = source_end, .ctx = NULL,
+	.begin = source_begin, .next = source_next, .end = source_end,
+#if CONFIG_SIG_TONES
+	.busy = source_busy,
+#endif
+	.ctx = NULL,
 };
 
 void ambeVoiceInit(const hal_audio_t *audio, const hal_vocoder_t *vocoder)
@@ -599,6 +771,42 @@ void ambeVoiceSetMixer(ambe_voice_mixer_t m)
 {
 	STORE(mixer, m);
 }
+
+void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g)
+{
+	STORE(mic_gate, g);
+}
+
+void ambeVoiceSetSpkGainQ8(uint16_t q8)
+{
+	STORE(spk_gain_q8, q8);
+}
+
+ambe_voice_mic_gate_t ambeVoiceMicGate(void)
+{
+	return LOAD(mic_gate);
+}
+
+#if CONFIG_SIG_TONES
+void ambeVoiceTxTone(const beep_seg_t *steps, uint8_t n, bool final)
+{
+	if (n > SIG_AIR_STEPS) {
+		n = SIG_AIR_STEPS;
+	}
+	if (steps != NULL && n != 0) {
+		memcpy(tone_req_seg, steps, n * sizeof(beep_seg_t));
+	}
+	tone_req_n = steps != NULL ? n : 0;
+	tone_req_final = final;
+	STORE(tone_last_valid, false);
+	STORE(tone_req_seq, (uint8_t)(tone_req_seq + 1));
+}
+
+void ambeVoiceTxToneCancel(void)
+{
+	ambeVoiceTxTone(NULL, 0, false);
+}
+#endif
 
 void ambeVoiceSetTestSignal(bool on)
 {

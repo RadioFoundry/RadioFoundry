@@ -5,12 +5,12 @@
 //
 // The merge on the user's machine (rfoundry, tools/codec_extract.py, the web flasher) puts the whole codec in sector 11
 // (docs/spec/codec-placement.md, "Layouts"): its code from 0x080E0000, then its main table window, then its small
-// table windows, each moved as one block, and the descriptor at the end of the sector (platform/stm32f4/codec_desc.h).
+// table windows, each moved as one block, and the descriptor at the end of the sector (platform/cortexm/codec_desc.h).
 // The merge rewrites every address in the codec that points into a moved window (the codec map): the code's references
 // to itself and to its tables, and the calls from the code that stock keeps in the table window back into the code.
 // None of it is part of this repository or a release. The 35.14 builds (MD-380 D35.14, MD-390 S35.14) and the 13.xx
 // and 14.xx builds carry the UV380 family's codec instead (their entry offsets), with three or four table windows.
-// The calls and the checks are the shared ones (platform/stm32f4/hrc/vocoder.c); this file says which build and where.
+// The calls and the checks are the shared ones (platform/cortexm/hrc/vocoder.c); this file says which build and where.
 // Without a valid descriptor and codec, present() is false and the radio is FM only ("No codec: voice off"). That is
 // also what a codec where an earlier release put it gives: its windows lie below CODEC_FLASH_LO, so the descriptor
 // is refused before any byte of it is read as code, and the flashing tools move it on the next install.
@@ -177,6 +177,19 @@ static const codec_desc_window_t xmd380d1407_tables[] = {
 static const stm32_codec_profile_t xmd380d1407 = {
 	.tag = 0x00441407u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
 	.code = 0x080E0000u, .code_len = 0x10366u, .code_crc = 0x5359BBD8u, .tables = xmd380d1407_tables, .windows = 4,
+	.at = UV_ENTRIES,
+};
+
+// TYT-Vocoder-MD380-D15.01.bin D15.01
+static const codec_desc_window_t xmd380d1501_tables[] = {
+	{ 0x080F0380u, 0x9122u, 0xD16BD540u },
+	{ 0x080F94AEu, 0x4Eu, 0xA28CCD40u },
+	{ 0x080F9504u, 0x87Cu, 0x8AAD31A1u },
+	{ 0x080F9D80u, 0xEu, 0xEFDB66A5u },
+};
+static const stm32_codec_profile_t xmd380d1501 = {
+	.tag = 0x00441501u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO,
+	.code = 0x080E0008u, .code_len = 0x1036Eu, .code_crc = 0x1B534D2Bu, .tables = xmd380d1501_tables, .windows = 4,
 	.at = UV_ENTRIES,
 };
 
@@ -375,8 +388,8 @@ static const stm32_codec_profile_t xmd446d3020 = {
 static const stm32_codec_profile_t *const profiles[] = {
 	&d2032, &d3514, &s3514,
 	&xmd380d3032, &xrt3s1404,
-	&xmd380d13034, &xmd380d1314, &xmd380d1320, &xmd380d14004, &xmd380d1407, &xmd380d2024up, &xmd380d2025, &xmd380d2026, &xmd380d2027, &xmd380d2030, &xmd380d2034, &xmd380d3008, &xmd380d3020, &xmd390s1312, &xmd390s1320, &xmd390s1407, &xmd390s3012, &xmd446d1320, &xmd446d3020,
+	&xmd380d13034, &xmd380d1314, &xmd380d1320, &xmd380d14004, &xmd380d1407, &xmd380d1501, &xmd380d2024up, &xmd380d2025, &xmd380d2026, &xmd380d2027, &xmd380d2030, &xmd380d2034, &xmd380d3008, &xmd380d3020, &xmd390s1312, &xmd390s1320, &xmd390s1407, &xmd390s3012, &xmd446d1320, &xmd446d3020,
 };
-const stm32_codec_profiles_t stm32_codec_profiles = { profiles, 24 };
+const stm32_codec_profiles_t stm32_codec_profiles = { profiles, 25 };
 
 #endif	// CONFIG_DMR

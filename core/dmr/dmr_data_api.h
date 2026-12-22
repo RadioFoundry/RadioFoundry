@@ -35,7 +35,8 @@ typedef enum {
 	DMR_SMS_FORMAT_TMS = 0,		// Motorola TMS (IP / UDP 4007; CONFIG_DMR_TMS)
 	DMR_SMS_FORMAT_ETSI = 1,	// ETSI defined short data, ISO 8859-1 text (docs/spec/dmr-data.md 5.2)
 	DMR_SMS_FORMAT_ETSI_IP = 2,	// ETSI IP text, UTF-16BE on UDP 5016 (docs/spec/dmr-data.md 5.3): the default
-	DMR_SMS_FORMAT_DEFAULT = 0xFF,	// sms_send only: the radio's setting (dmrDataSettings_t.smsFormat)
+	DMR_SMS_FORMAT_T3_UDT = 3,	// Tier III control-channel short data with UTF-16BE text
+	DMR_SMS_FORMAT_DEFAULT = 0xFF,	// send: use the radio setting; setting: choose the format from the channel
 } dmr_sms_format_t;
 
 // One UDP datagram on the current DMR channel (its only user so far: the crash report, CONFIG_CRASH_REPORT)
@@ -53,6 +54,9 @@ bool sms_inbox_get(int i, dmrDataMessage_t *out);
 void sms_inbox_mark_read(int i);
 // Delete message i (0 = newest): the older ones move up. False when there is none
 bool sms_inbox_delete(int i);
+// Find an open message after its newest-first position moves. Return its current index, or -1.
+int sms_inbox_find(uint16_t id, dmrDataMessage_t *out, bool mark_read);
+bool sms_inbox_delete_id(uint16_t id);
 // Queue a message (group: to a talkgroup, no ACK). False when the mailbox is full (one SMS at a time) or the text is
 // empty. The text is cut at DMR_DATA_TEXT_MAX characters (Latin-1; ETSI: DMR_ETSI_TEXT_MAX). format: ETSI_IP, ETSI, TMS
 // (refused when CONFIG_DMR_TMS is off), or DEFAULT for the radio's setting; a reply uses the message's own
@@ -94,6 +98,9 @@ static inline int sms_inbox_unread(void) { return 0; }
 static inline bool sms_inbox_get(int i, dmrDataMessage_t *out) { (void)i; (void)out; return false; }
 static inline void sms_inbox_mark_read(int i) { (void)i; }
 static inline bool sms_inbox_delete(int i) { (void)i; return false; }
+static inline int sms_inbox_find(uint16_t id, dmrDataMessage_t *out, bool mark_read)
+{ (void)id; (void)out; (void)mark_read; return -1; }
+static inline bool sms_inbox_delete_id(uint16_t id) { (void)id; return false; }
 static inline bool sms_send(uint32_t dst, bool group, const char *text, bool ack, dmr_sms_format_t f)
 { (void)dst; (void)group; (void)text; (void)ack; (void)f; return false; }
 static inline dmr_req_state_t sms_send_state(void) { return DMR_REQ_IDLE; }

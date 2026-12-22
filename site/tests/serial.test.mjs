@@ -6,9 +6,10 @@
 
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 
 import * as diag from "../static/js/diag.js";
-import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, grantedPorts, knownRadioPort } from "../static/js/flasher/link.js";
+import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, returnedPorts, knownRadioPort, CABLES, RFOUNDRY_USB } from "../static/js/flasher/link.js";
 import { CpsSerial, TransportError } from "../static/js/codeplug/transport.js";
 import { Stub, limits as stubLimits } from "../static/js/flasher/stub.js";
 import { openFile, FileError } from "../static/js/editor/files.js";
@@ -53,10 +54,11 @@ class FakePort {
 		this.opens = 0;
 	}
 
-	async open() {
+	async open(opts = {}) {
 		if (this.isOpen) throw Object.assign(new Error("Failed to execute 'open' on 'SerialPort': The port is already open."), { name: "InvalidStateError" });
 		this.isOpen = true;
 		this.opens++;
+		this.baudRate = opts.baudRate;
 		this.readable = new FakeReadable();
 	}
 
@@ -77,6 +79,50 @@ test("a stream closes its port only after the pump lets go of the reader, so the
 	assert.equal(s.lost, false, "closed by the page, not lost");
 	await SerialStream.open(port);
 	assert.equal(port.opens, 2);
+});
+
+test("while a stub passes the cable through, a long write goes out in pieces no faster than the pace", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	const writes = [];
+	port.writable = { getWriter: () => ({ write: async (d) => { writes.push([Date.now(), d.length]); }, releaseLock() {} }) };
+	await s.write(new Uint8Array(1000));
+	assert.deepEqual(writes.map((w) => w[1]), [1000], "no pace: one write");
+	writes.length = 0;
+	s.pace = 108000;
+	const t0 = Date.now();
+	await s.write(new Uint8Array(1000));
+	assert.deepEqual(writes.map((w) => w[1]), [128, 128, 128, 128, 128, 128, 128, 104]);
+	// the last piece starts once the 896 bytes before it had their time at the pace (83 ms)
+	assert.ok(writes[7][0] - t0 >= 80, `paced (${writes[7][0] - t0} ms)`);
+	s.closed = true;
+});
+
+test("another line rate opens the same port again at that rate: what was read stays and reading goes on", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	port.readable.push(new Uint8Array([1, 2]));
+	await new Promise((r) => setTimeout(r, 10));
+	await s.setBaud(112500);
+	assert.equal(port.isOpen, true);
+	assert.equal(port.opens, 2);
+	assert.equal(port.baudRate, 112500);
+	assert.equal(s.baud, 112500);
+	assert.equal(s.lost, false, "a new rate is not a lost device");
+	port.readable.push(new Uint8Array([3]));
+	await new Promise((r) => setTimeout(r, 10));
+	assert.deepEqual([...s.take(3)], [1, 2, 3]);
+	await s.close();
+	assert.equal(port.isOpen, false);
+});
+
+test("a port that doesn't open again at the new rate is a cable fault, not a silent radio", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	port.open = async () => { throw new Error("NetworkError: Failed to open serial port."); };
+	await assert.rejects(s.setBaud(112500), (e) => e.name === "CableError" && e.code === "dropped" && /112500/.test(e.message));
+	assert.equal(s.lost, true);
+	await assert.rejects(s.write(new Uint8Array([1])), (e) => e.name === "CableError");
 });
 
 // Web Serial on a framing error or a break: the pending read rejects and the port has a new readable
@@ -260,11 +306,55 @@ test("a cable picked before that sends nothing is reported, not passed over as a
 	const was = { ...limits };
 	Object.assign(limits, { sendCheck: 50 });
 	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-	t.after(() => { Object.assign(limits, was); Object.defineProperty(globalThis, "navigator", nav); });
+	t.after(() => { Object.assign(limits, was); nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator; });
 	const dead = new FakeCable(3);
 	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [dead] } }, configurable: true });
 	await assert.rejects(knownRadioPort([{ usbVendorId: 0x067B }]), (e) => e instanceof CableError && e.code === "stalled");
 	assert.equal(dead.opens, 1, "checked once");
+});
+
+// Field (#371): an RT Systems USB-K4Y cable (FTDI chip, vendor id 2100) worked for flashing but the editor's chooser
+// left it out, because each page kept its own list of cable vendor ids
+test("a cable under RT Systems' vendor id is offered by the chooser filters and found among the granted ports", async (t) => {
+	assert.ok(CABLES.some((f) => f.usbVendorId === 0x2100 && f.usbProductId === undefined), "the vendor id, any product");
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => { nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator; });
+	class RtCable extends FakePort {
+		getInfo() { return { usbVendorId: 0x2100, usbProductId: 0x9E5D }; }
+	}
+	const rt = new RtCable();
+	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [rt] } }, configurable: true });
+	assert.deepEqual(await grantedPorts([RFOUNDRY_USB, ...CABLES]), [rt]);
+});
+
+test("AIOC (1209:7388) is offered by exact product id, without matching other pid.codes devices", async (t) => {
+	assert.ok(CABLES.some((f) => f.usbVendorId === 0x1209 && f.usbProductId === 0x7388));
+	assert.ok(!CABLES.some((f) => f.usbVendorId === 0x1209 && f.usbProductId === undefined));
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => { nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator; });
+	const aioc = new GrantedPort(0x1209, 0x7388), other = new GrantedPort(0x1209, 0x0001);
+	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [aioc, other] } }, configurable: true });
+	assert.deepEqual(await grantedPorts([RFOUNDRY_USB, ...CABLES]), [aioc]);
+});
+
+test("a cable that came back: its own port first, then the others of its kind, never another kind", async (t) => {
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => { nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator; });
+	const other = new GrantedPort(0x0403, 0x6001), kind = new GrantedPort(0x1209, 0x7388), own = new GrantedPort(0x0403, 0x6001);
+	const info = own.getInfo();
+	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [other, kind, own] } }, configurable: true });
+	assert.deepEqual(await returnedPorts(CABLES, { port: own, info }), [own, other]);
+	assert.deepEqual(await returnedPorts(CABLES, { port: null, info }), [other, own], "enumerated as a new port: each is tried");
+});
+
+test("the cable vendor ids are listed once: no page keeps a copy of its own", () => {
+	// a list typed out in a page is how one chooser came to miss a cable the others offered
+	const root = new URL("../static/js/", import.meta.url).pathname;
+	const files = [];
+	const walk = (dir) => readdirSync(dir, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(`${dir}${e.name}/`) : e.name.endsWith(".js") && files.push(`${dir}${e.name}`)));
+	walk(root);
+	const copies = files.filter((f) => /0x0403\s*,\s*0x1A86/i.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length));
+	assert.deepEqual(copies, [], "the list lives in flasher/adapter.js (CHIPS), as an ordered Map");
 });
 
 test("a port that never opens ends as a cable fault", async (t) => {
@@ -316,10 +406,11 @@ class GrantedPort extends FakePort {
 
 test("the ports granted before are tried as the chooser would list them; a silent one is closed and passed over", async (t) => {
 	const cable = new GrantedPort(0x0403, 0x6001), other = new GrantedPort(0x05AC, 0x1234);
-	// Node's navigator is a getter without a setter: replaced for this test and put back
+	// Node 21+ has a navigator getter without a setter: replaced for this test and put back. Node 20 has none, so
+	// there is nothing to put back and the stand-in is removed instead (defineProperty with undefined throws)
 	const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [other, cable] } }, configurable: true });
-	t.after(() => Object.defineProperty(globalThis, "navigator", was));
+	t.after(() => (was ? Object.defineProperty(globalThis, "navigator", was) : delete globalThis.navigator));
 	const filters = [{ usbVendorId: 0x0403 }];
 	assert.deepEqual(await grantedPorts(filters), [cable]);
 	assert.equal(await knownRadioPort(filters), null, "nothing answered: the chooser opens");
@@ -510,6 +601,11 @@ test("the browser's own serial and USB errors get what to do", () => {
 	assert.equal(browserErrorKey(err("NotFoundError", "The device has been disconnected.")), "flash.err.disconnected");
 	assert.equal(browserErrorKey(err("BreakError", "Break received")), "flash.err.connection_lost");
 	assert.equal(browserErrorKey(new Error("anything else")), null);
+	// the chooser closed with nothing picked: the after-install check records no failure for it (most of its recorded
+	// failures were this)
+	assert.ok(noDeviceChosen(err("NotFoundError", "Failed to execute 'requestPort' on 'Serial': No port selected by the user.")));
+	assert.ok(!noDeviceChosen(err("NotFoundError", "The device has been disconnected.")));
+	assert.ok(!noDeviceChosen(new Error("No port selected by the user.")));
 });
 
 test("an unknown file is reported by its type, size and first 8 bytes, never its name", async () => {

@@ -85,6 +85,8 @@
 // Cipher type
 #define NXDN_CIPHER_NONE	0
 #define NXDN_CIPHER_SCRAMBLE	1
+#define NXDN_KEY_IDS		64u
+#define NXDN_SCRAMBLE_KEY_MAX	32767u
 #define NXDN_CIPHER_DES		2
 #define NXDN_CIPHER_AES		3
 // IDs (6.5): 16 bits
@@ -140,6 +142,14 @@ uint8_t nxdn_pn(uint16_t sym);		// the scrambler's bit for frame symbol sym (0 i
 uint16_t nxdn_crc(const uint8_t *bits, uint16_t n, uint8_t width, uint16_t poly);
 
 // ── Receive: the framer's table and its hooks ──
+// The frame before a lock (a call's first frames whose FSW was lost), as far as it reads
+typedef struct {
+	uint8_t nmsg;
+	uint8_t msg[2][NXDN_FACCH1_BYTES];	// FACCH1 messages whose CRC holds
+	int16_t lich;				// -1: not a conventional channel's, or its SACCH failed
+	uint8_t sacch[NXDN_SACCH_BYTES];
+} nxdn_rx_prior_t;
+
 // One frame as taken: its LICH and SACCH read by the head hook
 typedef struct {
 	int16_t lich;		// -1 lost: placed by the call's order (coasting)
@@ -150,6 +160,7 @@ typedef struct {
 	int16_t rssi_dbm;
 	const uint8_t *hard;	// the frame as on air
 	const int8_t *soft;	// or NULL
+	const nxdn_rx_prior_t *prior;	// the first frame after a lock: the frame before it, or NULL
 } nxdn_rx_frame_t;
 
 typedef struct {
@@ -164,6 +175,8 @@ typedef struct {
 	int16_t last_lich;	// the frame before (-1 none)
 	uint8_t coasted;	// frames in a row placed without a LICH
 	nxdn_fec_work_t work;	// the decoders' memory (the call layer's too)
+	nxdn_rx_prior_t prior;	// rx_prior's, for the lock's first frame
+	bool has_prior;
 	uint32_t ran_rejects;	// frames of another RAN dropped
 } nxdn_rx_t;
 
@@ -207,10 +220,23 @@ typedef struct {
 	uint8_t sf[NXDN_SACCH_MSG_BYTES];
 	uint8_t sf_parts;		// bit k: part k is in
 	int8_t sf_next;			// the part expected next, -1 none
+	// A superframe's VCALL that differs from the call's, kept until a second one confirms it: the four SACCH parts carry
+	// only a 6-bit CRC each, so one in about 64 corrupted parts passes, where a FACCH1's 12-bit CRC replaces the VCALL
+	// at once
+	nxdn_vcall_t sf_vcall;
+	bool sf_vcall_seen;
+	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
+	uint16_t scramble_key;		// zero disables NXDN scramble decryption
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;
 
 void nxdn_call_rx_init(nxdn_call_rx_t *c, uint8_t ran, const nxdn_call_sink_t *sink, void *ctx);
+// A frame from a modem that decodes the air interface itself (hal_nxdn_modem.h): its LICH, RAN (-1 none) and layer 3
+// messages, n of them; sacch[i]: msg[i] is a superframe's SACCH message, else a FACCH1. fails: blocks lost to CRC
+void nxdn_call_rx_decoded(nxdn_call_rx_t *c, uint8_t lich, int8_t ran, int16_t rssi_dbm, const uint8_t (*msg)[NXDN_FACCH1_BYTES],
+			  const bool *sacch, uint8_t n, uint8_t fails);
+// The modem lost the signal
+void nxdn_call_rx_lost(nxdn_call_rx_t *c);
 
 // Transmit: a call's frames, built one at a time and released as they fill. ready: symbols from `first` that can
 // go now; sent: n of them went
@@ -221,6 +247,7 @@ typedef struct {
 	uint8_t ran, dir;
 	uint8_t sf_frame;	// frame of the superframe, 0..3
 	uint8_t nvoice;		// VCH filled in the frame in hand
+	uint16_t scramble_key;	// zero disables scrambling
 	uint16_t nsyms, ready, sent;
 	uint8_t msg[NXDN_FACCH1_BYTES];	// VCALL, as FACCH1 and SACCH carry it
 	uint8_t rel[NXDN_FACCH1_BYTES];	// TX_REL
@@ -232,7 +259,8 @@ uint16_t nxdn_call_tx_ready(const nxdn_call_tx_t *t, uint16_t *first);
 const uint8_t *nxdn_call_tx_syms(const nxdn_call_tx_t *t);
 void nxdn_call_tx_sent(nxdn_call_tx_t *t, uint16_t n);
 bool nxdn_call_tx_wants_voice(const nxdn_call_tx_t *t);
-void nxdn_call_tx_voice(nxdn_call_tx_t *t, const uint8_t ehr[NXDN_EHR_BYTES]);
+// False if the call cannot accept a voice frame or scrambling rejects its FEC.
+bool nxdn_call_tx_voice(nxdn_call_tx_t *t, const uint8_t ehr[NXDN_EHR_BYTES]);
 // The operator let go: the frame in hand is filled with silence (one without voice yet is not sent), then the
 // release frame
 void nxdn_call_tx_end(nxdn_call_tx_t *t, const uint8_t silence[NXDN_EHR_BYTES]);

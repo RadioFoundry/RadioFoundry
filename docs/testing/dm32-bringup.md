@@ -50,7 +50,7 @@ Run the first boots with the antenna on and **no PTT**. Transmit only into a dum
 | Look for | Proves | If not |
 |---|---|---|
 | Radio stays on after you let go of the knob (power latch) | crt0 ran, clocks, `board_early_init` (latch first) | Nothing ran at all: check the image starts with `psrclr ie` at 0x0300C000 (`csky-elf-objdump -d build/dm32/rfoundry_dm32.elf | head`); re-enter update mode |
-| Backlight on, then the Home screen | RTOS tick (Timer 1), LCD controller, ST7789 init | Backlight but no picture: `display_dm32.c` (LCDC_CFG 0x303, IO_DIPLEX2 hand-over). Picture upside down or mirrored: MADCTL in `display_dm32.c` (0xC0 now; try 0x00, 0x40, 0x80) |
+| Backlight on, then the Home screen | RTOS tick (Timer 1), LCD controller, ST7789 init | Backlight but no picture: `display_dm32.c` (LCDC_CFG 0x010303, IO_DIPLEX2 hand-over). Picture upside down or mirrored: MADCTL in `display_dm32.c` (0xC0 now; try 0x00, 0x40, 0x80) |
 | Colors right (black background, not white) | inversion on | `st7789_t.invert` |
 | Picture fills the panel, no tearing seams | 2x scaling, window | `st7789_write_rows` |
 | Hangs before the screen | interrupts or the scheduler | `platform/hrc7000/irq.c`: the PIC may deliver all sources on autovector 10 instead of vectors 32+n (open item); the irq entry then reads the wrong source. `freertos/port.c` / `portasm.S` for a hang after the first task switch |
@@ -87,7 +87,8 @@ python3 -m pytest tests/hil -v -rs --radio-port /dev/cu.usbserial-XXXX -k "healt
 
 ## 4. Data flash and calibration
 
-`diag`: `flash C84018 cal factory` (or `852018` on Puya-flash radios), `txc` not 128, `pa` values not 1408.
+`diag`: `flash C84018 cal factory` (or `852018` on Puya-flash radios, `EF4018` on Winbond-flash radios, `684018` on
+Boya-flash radios), `txc` not 128, `pa` values not 1408.
 
 | If | Then |
 |---|---|
@@ -115,8 +116,8 @@ MMDVMHost or a CPS on the same serial port: the host link switches by what it re
 | Check | If not |
 |---|---|
 | Carrier on frequency within a few hundred Hz | TX center / SIG_CENTER (factory TX center byte) |
-| Power levels 0-8 rise monotonically; level 8 near 5 W VHF / 4 W UHF | `bf_cal_power_level` and the 11.3 fractions; DAC B must be powered (PD_CTRL bit 1 clear) |
-| Deviation about 2.5 kHz (12.5 kHz channel) with normal speech; no distortion | `hrc7000_fm_tx` deviation, mic gain (GCR_ADCL 11 dB) |
+| The five power levels read 500 mW, 1 W, 2.5 W, 5 W and 8 W (UHF) / 9 W (VHF) (a receiver through a pad under 1 W: a wattmeter reads low there) | the drives in `boards/dm32/power_levels.h` on the rows of 11.3 (hardware-dm32.md 11.4); DAC B must be powered (PD_CTRL bit 1 clear) |
+| A loud steady tone at the microphone levels off near 2.3 kHz (12.5 kHz channel) and 4.7 kHz (25 kHz); speech stays under that; no distortion | FD6818 0x7D (the mic step) and 0x40 (deviation, from the calibration). The modem's limiter doesn't seem to act on the microphone (hardware-dm32.md 9) |
 | CTCSS on the air at the right frequency | C7000 TX sub-audio; or switch to the FD6818's (`fd6818_set_tx_ctcss`) |
 | PA off and receiver back on PTT release | `tx_off()` |
 
@@ -177,6 +178,8 @@ No fix needed: the module talks from about 1 s after power-up, indoors too.
 |---|---|---|
 | The diagnostics line `gps ...` (Settings > Diagnostics, or the debug link's diag lines) 10 s after start-up | `gps yes`, the good count rising by a few a second, bad near 0, `b` rising by about 300-600 a second | `gps no` with `b0`: no bytes on UART1: PTA9's mux (IO_DIPLEX0 bit 9 = 0), the power pin (0x2C low), the module. `gps no` with bytes but no good sentences: the baud rate (try 115200; stock may have reconfigured the module) |
 | Outdoors, a few minutes | Info > Position shows a fix and the satellite count | the NMEA talker or sentence set (`position_nmea`) |
+| Outdoors: restart, or GPS off then on in Settings > Location | a fix (`pos.gps_fix=1` in the debug link's `view`) in under 1 minute (17 to 51 s measured, one run each; 45 s after 5 minutes powered off) | a view of the sky; if the satellite count stays 0 with NMEA clean, the antenna |
+| Indoors | a fix is possible but not reliable: one run had a fix within about 1 minute, another none for more than 5 minutes | move outdoors before suspecting the firmware |
 | Bad count rising steadily | near 0 | UART errors: the divisor (547 at 84 MHz APB) or noise on the line |
 
 ## 13. APRS
@@ -189,7 +192,75 @@ The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). AP
 | The debug link's `aprs` view on 144.390 | `aprs.rx_listening=1`, `rx_bits` rising by about 1200 a second on noise, `rx_peak` above 0 | `rx_listening=0`: the receive setting (`rfoundry_debug.py aprs set rx 1`) or the frequency. Bits not rising: SYS_INTERP_MASK bit 14 (0x1100039C) clear, or GPIO 0x2F high |
 | A packet on the air | `rx_hdlc_frames` and `stations` go up | `rx_fcs_errors` rising with packets present: the half read (FM_ADDR_SW), the level (noise reaches full scale), audio under the tones (below) |
 | An FM signal on 144.390 with the squelch open | heard on the speaker, through the C7000's FM playback | AUDIO_CONTROL bit 6, the codec line out |
-| A packet sent at level 50, recorded by the SDR bench (`aprs.md` 13) | decodes with a valid FCS, about 3 kHz peak deviation, twist within 2 dB | no tones: AUDIO_CONTROL bit 7 during the transmission, Timer 4 (vector 36) not firing. Deviation: `amp_per_level` in `radio_dm32.c` |
+| A packet sent at level 50, recorded by the SDR bench (`aprs.md` 13) | decodes with a valid FCS, about 3 kHz peak deviation, mark about 4 dB under space (`hardware-dm32.md` 9.1) | no tones: AUDIO_CONTROL bit 7 during the transmission, Timer 4 (vector 36) not firing. Voice on the tones or the deviation far off: GPIO 0x2E not 0 while the tones play. Deviation: `amp_per_level` in `radio_dm32.c` |
+
+## NXDN Scrambler interoperability
+
+Manual on-air testing with build `21bf5df8` (firmware source matching `c11d6e83`) confirmed scrambled NXDN voice
+between Baofeng DM-32UV radios and between a DM-32UV and Kenwood 5000-series radios. See [NXDN Scrambler](../spec/nxdn.md).
+
+## YSF (C4FM)
+
+Manual on-air testing with build `d92e9dc2` confirmed DN voice transmit and receive direct with two commercial portables,
+through a commercial repeater and through an MMDVM hotspot; `view ysf` showed `ysf.on=1`,
+`ysf.rid_weak=0` and the callsign from the codeplug. Not yet checked: two DM-32UV radios side by side (different
+`ysf.rid`). The checks, in order, by a person with another YSF radio ([ysf.md](../spec/ysf.md)):
+
+| Check | Expected | If not |
+|---|---|---|
+| `rfoundry_debug.py view ysf` on a YSF channel | `ysf.built=1`, `ysf.on=1`, `ysf.fit` with receive and transmit, `ysf.rid` five characters and `ysf.rid_weak=0` (the HR_C7000's unique ID) | `on=0`: `ysf.begin_fails` (no memory: another air mode holds it; no fit: the provider's answer for 4800 symbols/s at 2700 Hz) |
+| A DN call from another radio, direct | heard; Home shows its callsign and DG-ID; `ysf.frames` rising, `ysf.fich_fail` near 0 | `fich_fail` high: the receive tap's level or polarity (`modem-hrc7000.md` 10) |
+| Our call heard by another radio, direct | its display shows our callsign and radio ID; clean speech | no lock: the deviation (`dev_outer_hz`, the provider's scaling against DMR's) |
+| Through a repeater that sends a CTCSS tone or DCS code under C4FM | heard; `ysf.rx_tone` shows the tone (`airx.dcs` the code) within about a second | `fec_bits` and `vch_fixed` high: the soft modem's receive options are off (`ysf.rx_bench_off`, or a build without `CONFIG_AIR_RX_ADAPT`). On a bench signal with a 127.3 Hz tone or DCS 023 they cut the corrected bits by about 80 %, and with DCS the FICH failures to 0; A/B with `radio ysf eq=off tone=off dcs=off` ([air-interface.md](../spec/air-interface.md) 6.3) |
+| Two DM-32UV radios side by side | different `ysf.rid` | the same: report it with both radios' `INFO_CHIP` UIDs |
+| Rooms on a node's channel: Tools > Rooms, OK on Node | `ysf.wx_asked` +1, then `ysf.wx_serial` +1 and the node's name on the page | no answer: the node heard nothing (our signal) or answered what we didn't parse (`ysf.data_frames` / the call layer's `wx_replies`) |
+| Rooms, then a room | the page of rooms; the node connects | the list cut short: a lost frame drops the reply, ask again |
+
+### Tones and DCS under C4FM, bench signal (2026-11-28)
+
+The soft modem's receive options ([air-interface.md](../spec/air-interface.md) 6.3) on firmware `b6942a33`. A HackRF
+a few meters away sent the same DN call (8.6 s of speech, 89 frames) with a CTCSS tone or a DCS code added to the
+C4FM. Each case ran with the options on, then with `radio ysf eq=off tone=off dcs=off`. Bits per frame are
+`ysf.fec_bits` / `ysf.frames`, the bits the FEC corrected. "Found" is the time from the start of the call until
+`airx.tone_dhz` or `airx.dcs` showed it.
+
+The room isn't shielded. A person moving in it changed the level at the radio by up to 25 dB, so runs where the level
+fell partway through were dropped. The levels are `rssi_dbm`, not calibrated.
+
+Strong signal, about -71 dBm. The tone and DCS deviation is 600 Hz unless stated. For comparison, a
+commercial repeater sends its 127.3 Hz tone at about 650 Hz deviation (read off an SDR recording of its output).
+
+| Under the C4FM | Found | Options on: FICH / DCH failures, bits per frame | Options off |
+|---|---|---|---|
+| Nothing (3 calls) | no tone; DCS 023 locked briefly in one call (below) | 0 / 0, 0.0 to 0.2 | |
+| CTCSS 67, 127.3, 162.2, 199.5, 250.3 Hz | each as itself, 1.1 to 1.8 s | 0 / 0, 2.4 to 5.5 | |
+| CTCSS 100.0 Hz (2 calls) | 199.5 Hz first, 100.0 Hz after 3.5 to 4.7 s (below) | 0 / 0, 10.2 and 14.8 | |
+| CTCSS 67 / 127.3 / 250.3 Hz at 500 Hz | each as itself, 1.1 s | 0 / 0, 2.6 / 1.6 / 1.1 | 0 / 0, 16.4 / 8.5 / 6.0 |
+| CTCSS 127.3 Hz at 300 Hz | 1.1 s | 0 / 0, 0.7 | |
+| DCS 023, 662, 754; 023 inverted (reads 047) | each, 0.7 to 1.1 s | 0 to 1 / 0, 5.4 to 6.4 | DCS 023: 16 / 5, 36.6 |
+| CTCSS 127.3 Hz at 1000 Hz | not found | 26 / 6, 30.4 | 6 / 5 in 47 frames, 43.5 |
+| CTCSS 67 Hz at 1000 Hz | 2.5 s | 15 frames of 89 received | 29 / 35, 25.7 |
+| CTCSS 250.3 Hz at 1000 Hz | | no sync | no sync |
+
+Weak signal, -86 to -90 dBm, 3 calls each way (267 frames):
+
+| Under the C4FM | Options on: frames, FICH / DCH failures, bits per frame | Options off |
+|---|---|---|
+| Nothing | 267, 0 / 0, 1.6 | 267, 0 / 0, 2.1 |
+| CTCSS 67 Hz | 266, 0 / 0, 7.6 | 264, 5 / 13, 33.3 |
+| CTCSS 127.3 Hz | 262, 5 / 6, 7.9 | 265, 0 / 2, 24.4 |
+| DCS 023 | 265, 5 / 8, 10.7 | 259, 75 / 42, 28.1 |
+
+- With a tone or a DCS code up to about 650 Hz deviation, the options cut the corrected bits by 60 to 90 % and keep
+  FICH and DCH failures at or near 0. With nothing under the C4FM, they cost nothing.
+- At 1000 Hz deviation the receive fails with the options on or off.
+- A 100.0 Hz tone was first taken as 199.5 Hz, in both calls. 100.0 Hz is a multiple of the 10 Hz frame rate, and the
+  search leaves out what repeats every frame, so the tone shows only weakly at first.
+- DCS locked for about a second with no code sent in 7 of 83 calls: 023 (4 times), 125, 365 and 777. Six of them came
+  5.8 to 7.0 s into the call, where the speech ends. None had a measurable cost. It didn't happen in the host model,
+  even with the same call's symbols.
+- The receive path took 23 % of the CPU with the options on and 15.5 % with them off (`airp.rx_work_us` /
+  `airp.rx_span_us`).
 
 ## Open items to settle on the bench
 
@@ -203,7 +274,13 @@ The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). AP
 - UART divisor 46 (0.9 % slow) or 45 (1.3 % fast).
 - RSSI dBm offset and the noise scale for the squelch.
 - GPS: NMEA arrives on UART1 at 9600 (section 12): `gps yes`, 291 good sentences and 0 bad 26 s after start-up (on the
-  radio, indoors, no fix). A fix outdoors is still to check.
+  radio, indoors, no fix). Later (2026-11-18, a local build): outdoors, a 3D fix with 6 to 13 satellites, and NMEA
+  stayed clean (about 200,000 sentences, 1 bad). Time to the first fix outdoors, one run each: 17 s after a software
+  restart, 51 s after Settings > Location > GPS off for 30 s and on, 45 s after the radio first answered following
+  5 minutes powered off. Indoors the result varied: a fix within about 1 minute of a restart in one run, and no fix for
+  more than 5 minutes after the HIL `test_gps_power_switch` cycled the module in another; the fix came back once the
+  radio was outdoors. HIL `test_gps_nmea`, `test_position_view`, `test_position_fixed_settings` and
+  `test_gps_power_switch` pass; `test_gps_fix` (needs a person) and the restart test were not run.
 - APRS receive (section 13): decodes off air, 12 of 12 frames from another radio at lowest power a few feet away
   (2026-10-16). The receive audio had peaks about 19000 of 32767 and dropped no halves. Its space tone was 6-8 dB
   under the mark tone (the FD6818's de-emphasis; the sender was flat within 1.3 dB on the SDR bench), and it carried
@@ -212,10 +289,11 @@ The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). AP
   REG 0x9B, sub-audio residue, the sender), and whether a hardware setting removes it. REG 0x9B (the receive
   de-emphasis and filter bypasses) is on the FD6818's page 1: writing 0x7F = 1 over the 3-wire bus didn't select it
   (page 1 reads matched page 0), so the page switch is still to find. Weak packets below the squelch are untested.
-- FM transmit voice deviation (section 7): the TX limiter (`hrc7000_t.fm_tx_limit`) is 5 at 12.5 kHz and 0x0F at
-  25 kHz, the DM-1801 Pro's values. At 12.5 kHz a loud whistle and voice peaked at 1.3 kHz (99.9 %, rms 167 Hz) on the
-  SDR bench (2026-10-16), under the 2.5 kHz target. Still to try: a higher limiter, or more mic gain (GCR_ADCL 11 dB),
-  and a measurement at 25 kHz. The K-plug cable cuts the mic, so the owner keys by hand with the cable out.
+- FM transmit voice deviation (section 7): measured on a set-up A radio with an RTL-SDR. A 1 kHz tone at
+  the microphone levels off at 2.3 kHz peak at 12.5 kHz and 4.7 kHz at 25 kHz, and follows the sound level below that.
+  One over of ordinary speech at 12.5 kHz: 1.8 kHz (99.9 %), rms 162 Hz. The earlier 1.3 kHz reading
+  (rms 167 Hz) was before #1156 changed the FD6818's 0x40 and 0x50 in transmit; whether that explains it is not
+  tested. Open: the same on set-up B. The K-plug cable cuts the mic, so key by hand with the cable out.
 - APRS transmit (section 13): decodes off air at 3.1 kHz peak (settled on the SDR bench). `test_aprs.py` on air
   is still to run.
 - Host link lost with the UI running (2026-10-16, after a day of transmit tests): the debug link stopped answering,
@@ -224,9 +302,11 @@ The HR_C7000 copies its FM receive audio to the CPU (`modem-hrc7000.md` 8.5). AP
   answered that morning failed the same way, so the build wasn't the cause. Power-key cycles didn't help. A battery
   pull left the radio dead (flat battery); after charging and a cold start the link answered. Cause unknown: the
   battery or the full power cut. If it happens again, read `bat` on the diagnostics page first.
-- Boot stub, `stubtool.py --attach --boot reset` (warm reset into the new image): RadioFoundry came up but its host link never
-  answered, every time on the DM-32 (2026-10-16; 3 of 4 times on the DM-1801 Pro). A power cycle after the write
-  works. Until the reset path is fixed, power-cycle instead.
+- Boot stub, `stubtool.py --attach --boot reset` (warm reset): settled on the radio. Earlier the host link never
+  answered after it (3 of 4 times on the DM-1801 Pro, not repeated there): with the host sending, the UART kept the
+  loader's divisor. The UART set-up now retries until the divisor sticks
+  ([hardware-dm32.md](../spec/hardware-dm32.md) 3.1), and the link answered after 3 of 3 resets with the host polling,
+  about 1.3 s after each (no flash write before the reset). No power cycle is needed.
 - Boot stub LED: after a write finished and was verified by CRC, with no tool on the port, the LED kept blinking fast
   (the "data moving, don't power off" pattern) for minutes (2026-10-16). The pattern should follow the stub's state.
 - DMR receive degraded after hours of uptime (2026-10-16): one, later two, of the three AMBE frames in every voice

@@ -4,7 +4,8 @@
 // providers whose transmit queues feed each other's receivers a chunk at a time. A call from one is heard by the
 // other with its fields and its voice in order; an encoder that stalls is covered with silence and never underruns
 // the air; late entry; the RAN and group squelch; encrypted calls seen, not played; an abort; 9600 bit/s. Then a
-// call through a modeled discriminator tap and the soft modem at 2400 symbols/s, with noise, to where it breaks.
+// call through a modeled discriminator tap and the soft modem at 2400 and 4800 symbols/s, with noise, to where it
+// breaks.
 // Voice frames are made-up 72-bit patterns.
 #include <math.h>
 #include <stdio.h>
@@ -12,6 +13,7 @@
 #include <string.h>
 
 #include "nxdn/nxdn_engine.h"
+#include "dmr/ambe/ambeFec.h"
 #include "air/air_syms.h"
 #include "air/air_softmodem.h"
 
@@ -142,7 +144,7 @@ static void p_abort(uint8_t i) { prov[i].qn = 0; prov[i].on = false; ev(&prov[i]
 	static void abort##i(void) { p_abort(i); } \
 	static uint32_t now##i(void) { return prov[i].now_us; } \
 	static hal_air_t air##i = { p_fit, open##i, close##i, restart##i, begin##i, queue##i, space##i, end##i, abort##i, \
-				    now##i, NULL, NULL, NULL, NULL, 72, DEPTH, 60, 100 };
+				    now##i, NULL, NULL, NULL, NULL, NULL, NULL, 72, DEPTH, 60, 100 };
 PROVIDER(0)
 PROVIDER(1)
 
@@ -179,13 +181,36 @@ static bool h_tx_voice(uint8_t ehr[NXDN_EHR_BYTES], void *ctx)
 	memcpy(ehr, x->enc[x->enc_taken++], NXDN_EHR_BYTES);
 	return true;
 }
-static const nxdn_engine_hooks_t hooks = { h_start, h_update, h_voice, h_end, h_tx_voice };
+#if CONFIG_NXDN_SCRAMBLER
+static uint16_t seeds[2];
+static uint16_t h_key(uint8_t system, uint8_t cipher, uint8_t id, void *ctx)
+{
+	if (system != 2 || cipher != NXDN_CIPHER_SCRAMBLE)
+		return 0;
+	if (id == 0)
+		return 0x4567;
+	return id == 63 ? seeds[(radio_t *)ctx - r] : 0;
+}
+#endif
+static const nxdn_engine_hooks_t hooks = {
+	h_start, h_update, h_voice, h_end, h_tx_voice,
+#if CONFIG_NXDN_SCRAMBLER
+	h_key,
+#endif
+};
 
 static void encode(radio_t *x, uint8_t n)
 {
 	while (n-- && x->enc_made < VMAX) {
-		for (uint8_t k = 0; k < NXDN_EHR_BYTES; k++)
-			x->enc[x->enc_made][k] = (uint8_t)rng();
+		if (x->e.cfg.tx_cipher == NXDN_CIPHER_SCRAMBLE) {
+			uint8_t bits[AMBE_PARAM_BITS];
+			for (uint8_t k = 0; k < AMBE_PARAM_BITS; k++)
+				bits[k] = (uint8_t)(rng() & 1u);
+			ambeFecEncode(bits, x->enc[x->enc_made]);
+		} else {
+			for (uint8_t k = 0; k < NXDN_EHR_BYTES; k++)
+				x->enc[x->enc_made][k] = (uint8_t)rng();
+		}
 		x->enc_made++;
 	}
 }
@@ -239,13 +264,13 @@ static uint16_t check_order(const radio_t *rx, const radio_t *tx, uint16_t *firs
 {
 	uint16_t bad = 0, k = 0, i = 0;
 
-	while (i < rx->nvoice && !memcmp(rx->voice[i], silence, NXDN_EHR_BYTES))
+	while (i < rx->nvoice && !memcmp(rx->voice[i], tx->e.cfg.silence, NXDN_EHR_BYTES))
 		i++;
 	while (k < tx->enc_made && i < rx->nvoice && memcmp(rx->voice[i], tx->enc[k], NXDN_EHR_BYTES))
 		k++;	// a late entry: the first ones are missing
 	*first = k;
 	for (; i < rx->nvoice; i++) {
-		if (!memcmp(rx->voice[i], silence, NXDN_EHR_BYTES))
+		if (!memcmp(rx->voice[i], tx->e.cfg.silence, NXDN_EHR_BYTES))
 			continue;
 		if (k >= tx->enc_made || memcmp(rx->voice[i], tx->enc[k++], NXDN_EHR_BYTES))
 			bad++;
@@ -259,6 +284,47 @@ static nxdn_engine_cfg_t base_cfg(bool rate9600)
 				  .tx_call_type = NXDN_CALL_GROUP, .tx_dst = 77, .silence = silence };
 
 	return cfg;
+}
+
+static void testSystemKeys(bool rate9600)
+{
+	static const uint8_t valid_silence[9] = { 0xb9, 0xe8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2a, 0x6b };
+	nxdn_engine_cfg_t tx = base_cfg(rate9600), rx = base_cfg(rate9600);
+	uint16_t first;
+
+	tx.tx_cipher = NXDN_CIPHER_SCRAMBLE;
+	tx.tx_key_id = 63;
+	tx.silence = rx.silence = valid_silence;
+	tx.system = rx.system = 2;
+	seeds[0] = 0x1234;
+	seeds[1] = 0;
+	begin(0, &tx, &hooks);
+	begin(1, &rx, &hooks);
+	over(30, 0, 0);
+	CHECK(r[1].starts == 0 && r[1].nvoice == 0, "unknown ID is held even with another key");
+	nxdn_engine_view_t view;
+	nxdn_engine_view(&r[1].e, &view);
+	CHECK(view.rx.vcall.cipher == NXDN_CIPHER_SCRAMBLE && view.rx.vcall.key_id == 63, "received cipher and ID");
+	nxdn_engine_end(&r[0].e);
+	nxdn_engine_end(&r[1].e);
+
+	seeds[1] = 0x1234;
+	begin(0, &tx, &hooks);
+	begin(1, &rx, &hooks);
+	over(70, 0, 0);
+	CHECK(r[1].starts == 1 && r[1].nvoice > 10, "matching system key opens audio");
+	CHECK(check_order(&r[1], &r[0], &first) == 0, "voice descrambled with the selected ID");
+	nxdn_engine_end(&r[0].e);
+	nxdn_engine_end(&r[1].e);
+
+	seeds[0] = 0;
+	begin(0, &tx, &hooks);
+	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "missing TX key refuses transmit");
+	nxdn_engine_end(&r[0].e);
+	tx.tx_cipher = 2;
+	begin(0, &tx, &hooks);
+	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "unsupported cipher refuses transmit");
+	nxdn_engine_end(&r[0].e);
 }
 
 static void testCall(bool rate9600)
@@ -280,7 +346,7 @@ static void testCall(bool rate9600)
 	// a frame waits for its four voice frames only while the queue holds more than its lead, so the first ones and
 	// the last (a frame finished after the key) may be silence
 	CHECK(n > 100 && n < 112, "%s: the over ended %u periods after 100", name, n);
-	CHECK(prov[0].underruns == 0 && prov[0].keyed_violations == 0 && r[0].e.session.stats.tx_underruns == 0,
+	CHECK(prov[0].underruns == 0 && prov[0].keyed_violations == 0 && r[0].e.av.session.stats.tx_underruns == 0,
 	      "%s: underruns %u, keyed outside permission %u", name, prov[0].underruns, prov[0].keyed_violations);
 	nxdn_engine_view(&r[0].e, &v);
 	CHECK(v.tx == AIR_TX_IDLE && v.tx_calls == 1 && v.tx_filler <= 8, "%s: sender's view: tx %u calls %u filler %u", name, v.tx,
@@ -500,10 +566,12 @@ static double gauss(void)
 	return sqrt(-2 * log(u)) * cos(2 * M_PI * w);
 }
 
-// The transmit pulse: root raised cosine (3.4's H(f); its sinc shaper P(f) is left out), DC gain 1
+// The transmit pulse: root raised cosine (3.4's H(f)), DC gain 1. With NXDN's receive filter in the soft modem
+// (AIR_SOFTMODEM_NXDN_RX) the sinc shaper P(f) too, as 3.4 has it: a moving average over a symbol in time. Without
+// it, root raised cosine alone, as before the filter (the short integrate and dump loses the eye to the shaper)
 static void modulate(const air_profile_t *p)
 {
-	static double h[2 * SPAN * 100 + 1];
+	static double h[2 * SPAN * 100 + 1], rrc[2 * SPAN * 100 + 1];
 	int osr = FS / p->sym_rate, n = 2 * SPAN * osr + 1;
 	double a = p->shape_param / 100.0, sum = 0;
 
@@ -521,6 +589,17 @@ static void modulate(const air_profile_t *p)
 	}
 	for (int i = 0; i < n; i++)
 		h[i] *= osr / sum;
+	if (AIR_SOFTMODEM_NXDN_RX && p->shaper) {
+		memcpy(rrc, h, n * sizeof(double));
+		for (int i = 0; i < n; i++) {
+			double v = 0;
+
+			for (int j = i - osr / 2; j < i - osr / 2 + osr; j++)
+				if (j >= 0 && j < n)
+					v += rrc[j];
+			h[i] = v / osr;
+		}
+	}
 	wave_n = LEAD + air_n * (uint32_t)osr + LEAD;
 	memset(wave, 0, wave_n * sizeof(double));
 	for (uint32_t k = 0; k < air_n; k++) {
@@ -533,8 +612,21 @@ static void modulate(const air_profile_t *p)
 	}
 }
 
-// wave[] through the tap: a low-pass at hi_hz, sampled at rate, counts_per_khz, an offset, noise of sigma counts
-static void sample_tap(uint32_t rate, double hi_hz, double counts_per_khz, double off, double sigma)
+// A first-order high-pass of corner hp_hz on wave[] (a tap's coupling)
+static void high_pass(double hp_hz)
+{
+	double a = 1 / (1 + 2 * M_PI * hp_hz / FS), y = 0, x0 = 0;
+
+	for (uint32_t j = 0; j < wave_n; j++) {
+		y = a * (y + wave[j] - x0);
+		x0 = wave[j];
+		wave[j] = y;
+	}
+}
+
+// wave[] through the tap: a low-pass at hi_hz, sampled at rate from phase (in FS samples), counts_per_khz, an offset,
+// noise of sigma counts
+static void sample_tap(uint32_t rate, uint32_t phase, double hi_hz, double counts_per_khz, double off, double sigma)
 {
 	static double lpf[2 * LPF_HALF + 1];
 	uint32_t dec = FS / rate;
@@ -547,7 +639,7 @@ static void sample_tap(uint32_t rate, double hi_hz, double counts_per_khz, doubl
 		sum += lpf[i + LPF_HALF];
 	}
 	tap_n = 0;
-	for (uint32_t j = 7 + LPF_HALF; j + LPF_HALF < wave_n; j += dec) {
+	for (uint32_t j = phase + LPF_HALF; j + LPF_HALF < wave_n; j += dec) {
 		double v = 0;
 
 		for (int i = -LPF_HALF; i <= LPF_HALF; i++)
@@ -590,14 +682,27 @@ static void out_chunk(const air_chunk_t *c, void *ctx)
 	air_framer_rx(ctx, c);
 }
 
-static void testSoftModem(void)
+// The tap's low-pass (a windowed sinc, its -6 dB point): with NXDN's receive filter, flat over the band as a tap with
+// a 3 kHz band is; before it, at 1800 Hz, where its slow roll-off already takes some of the band's top
+#if AIR_SOFTMODEM_NXDN_RX
+#define TAP_HI		3500
+#else
+#define TAP_HI		1800
+#endif
+
+// rate9600: 4800 symbols/s through a 16 kHz tap behind a high-pass at hp_hz; the samples' phase moves each trial
+static void testSoftModem(bool rate9600, uint16_t hp_hz)
 {
 	static const double sigmas[] = { 0, 100, 200, 300, 400, 500, 600, 700, 800 };
 	static uint8_t fbuf[NXDN_FRAME_BYTES];
 	static int8_t fsoft[NXDN_FRAME_SYMS];
 	static nxdn_call_rx_t c;
-	const air_profile_t *p = &nxdn_air_mode.profile;
-	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 77, NXDN_CIPHER_NONE, 0 };
+	const air_mode_t *mode = rate9600 ? &nxdn_air_mode_9600 : &nxdn_air_mode;
+	const air_profile_t *p = &mode->profile;
+	uint32_t rate = rate9600 ? 16000 : 8000;
+	double cpk = rate9600 ? 1000 : 2000;	// 2400 Hz outer at 9600: 2400 counts
+	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, rate9600 ? NXDN_VOICE_9600_EHR : NXDN_VOICE_4800_EHR, 1001, 77,
+			   NXDN_CIPHER_NONE, 0 };
 	nxdn_call_tx_t t;
 	uint16_t nv = 0;
 	bool ended = false;
@@ -610,7 +715,7 @@ static void testSoftModem(void)
 			sm_sent[i][b] = (uint8_t)rng();
 	for (uint16_t i = 0; i < 100; i++)
 		air[air_n++] = (uint8_t)((i & 2) ? 3 : 1);
-	nxdn_call_tx_begin(&t, &v, 5, NXDN_DIR_INBOUND, false);
+	nxdn_call_tx_begin(&t, &v, 5, NXDN_DIR_INBOUND, rate9600);
 	while (!nxdn_call_tx_done(&t)) {
 		uint16_t first, n = nxdn_call_tx_ready(&t, &first);
 
@@ -630,30 +735,35 @@ static void testSoftModem(void)
 	for (uint16_t i = 0; i < 100; i++)
 		air[air_n++] = (uint8_t)((i & 2) ? 3 : 1);
 	modulate(p);
-	printf("  soft modem, 2400 symbols/s, 8 kHz tap, 1050 Hz outer deviation = 2100 counts:\n");
+	if (hp_hz)
+		high_pass(hp_hz);
+	printf("  soft modem, %u symbols/s, %u kHz tap, high-pass %u Hz, %u Hz outer deviation = %.0f counts:\n", p->sym_rate,
+	       rate / 1000, hp_hz, p->dev_outer_hz, p->dev_outer_hz * cpk / 1000);
 	// sigma in counts at 2000 counts/kHz: a symbol level step is 700 Hz = 1400 counts. Eight calls at each level
 	for (uint8_t si = 0; si < sizeof(sigmas) / sizeof(sigmas[0]); si++) {
 		uint32_t whole = 0, found = 0, late = 0, voice = 0, bad = 0, lich = 0, sacch = 0, facch = 0, fec = 0;
 
 		for (uint8_t trial = 0; trial < TRIALS; trial++) {
-			static int16_t all[WAVE_MAX / 30 + 20000];
+			static int16_t all[WAVE_MAX / 15 + 40000];
 			air_softmodem_t m;
 			air_framer_t fr;
 			uint32_t n = 0;
 
-			sample_tap(8000, 1800, 2000, 300, sigmas[si]);
-			for (uint32_t j = 0; j < 8000; j++)	// 1 s without carrier: discriminator noise
+			sample_tap(rate, trial * 7u % (FS / rate), TAP_HI, cpk, 300, sigmas[si]);
+			for (uint32_t j = 0; j < rate; j++)	// 1 s without carrier: discriminator noise
 				all[n++] = (int16_t)lround(300 + 5000 * gauss());
 			for (uint32_t j = 0; j < tap_n; j++)
 				all[n++] = tap[j];
-			for (uint32_t j = 0; j < 4000; j++)
+			for (uint32_t j = 0; j < rate / 2; j++)
 				all[n++] = (int16_t)lround(300 + 5000 * gauss());
 			memset(&sm, 0, sizeof sm);
 			nxdn_call_rx_init(&c, 5, &sm_sink, NULL);
-			air_framer_init(&fr, &nxdn_air_mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
-			CHECK(air_softmodem_rx_open(&m, p, 8000, 2000, out_chunk, &fr), "open");
+			air_framer_init(&fr, mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
+			CHECK(air_softmodem_rx_open(&m, p, rate, (uint16_t)cpk, 0, out_chunk, &fr), "open");
+			CHECK(air_softmodem_rx_hp(&m, hp_hz), "high-pass");
 			for (uint32_t from = 0; from < n; from += 256)
-				air_softmodem_rx(&m, all + from, (uint16_t)(n - from < 256 ? n - from : 256), 0x10000000u + from * 125u);
+				air_softmodem_rx(&m, all + from, (uint16_t)(n - from < 256 ? n - from : 256),
+						 0x10000000u + from * (1000000u / rate));
 			whole += sm.starts == 1 && !sm.late && sm.voice >= 48 && sm.ends == 1;
 			found += sm.starts >= 1;
 			late += sm.starts >= 1 && sm.late;
@@ -663,8 +773,11 @@ static void testSoftModem(void)
 			sacch += c.stats.sacch_fail;
 			facch += c.stats.facch_fail;
 			fec += c.stats.fec_bits;
-			if (si < 2)	// (the VCH bits are raw channel bits: their own FEC is the vocoder's)
-				CHECK(sm.starts == 1 && !sm.late && sm.ends == 1 && sm.voice >= 48 && sm.voice_bits_bad == 0,
+			// The VCH bits are raw channel bits (their own FEC is the vocoder's); behind the undo, the noise ahead of the
+			// call leaves a few of them wrong at its start
+			if (si < 2)
+				CHECK(sm.starts == 1 && !sm.late && sm.ends == 1 && sm.voice >= 48 &&
+				      sm.voice_bits_bad <= (hp_hz ? 16u : 0u),
 				      "noise %.0f: starts %u voice %u bad bits %u", sigmas[si], sm.starts, sm.voice, sm.voice_bits_bad);
 		}
 		printf("    noise %3.0f counts: calls whole %u/%u, found %u (%u late), voice %3u%% of frames, VCH bit errors %5.2f %%, "
@@ -679,12 +792,219 @@ static void testSoftModem(void)
 	       last_whole >= 0 ? sigmas[last_whole] : -1.0, last_found >= 0 ? sigmas[last_found] : -1.0);
 }
 
+// ── A modem that runs NXDN itself: its decoded frames make the call, the squelch drives its playback, and a
+// transmission hands it the VCALL and TX_REL ──
+static struct {
+	const nxdn_modem_events_t *ev;
+	void *ctx;
+	bool begun, ready, playing;
+	uint8_t plays, tx, call[NXDN_MODEM_MSG_BYTES], rel[NXDN_MODEM_MSG_BYTES], ran;
+	uint8_t begins, gos, ends, aborts;
+} mdm;
+
+static bool m_begin(bool rate9600, const nxdn_modem_events_t *ev, void *ctx)
+{
+	(void)rate9600;
+	mdm.ev = ev;
+	mdm.ctx = ctx;
+	mdm.begun = true;
+	return true;
+}
+static void m_end(void) { mdm.begun = false; }
+static void m_play(bool on) { mdm.playing = on; mdm.plays++; }
+static bool m_tx_begin(const uint8_t *vcall, const uint8_t *rel, uint8_t ran)
+{
+	if (!mdm.ready)
+		return false;
+	memcpy(mdm.call, vcall, sizeof mdm.call);
+	memcpy(mdm.rel, rel, sizeof mdm.rel);
+	mdm.ran = ran;
+	mdm.begins++;
+	mdm.tx = AIR_TX_PRIMING;
+	return true;
+}
+static bool m_tx_go(void) { mdm.gos++; mdm.tx = AIR_TX_ON; return true; }
+static void m_tx_end(void) { mdm.ends++; mdm.tx = AIR_TX_DONE; }
+static void m_tx_abort(void) { mdm.aborts++; mdm.tx = AIR_TX_DONE; }
+static uint8_t m_tx_state(void) { return mdm.tx; }
+static void m_tx_clear(void) { mdm.tx = AIR_TX_IDLE; }
+static const hal_nxdn_modem_t modem = { m_begin, m_end, m_play, m_tx_begin, m_tx_go, m_tx_end, m_tx_abort, m_tx_state,
+					 m_tx_clear, NULL };
+
+// A frame from the modem: LICH, RAN, and one message (none when msg is NULL)
+static void m_frame(uint8_t lich, int8_t ran, const nxdn_vcall_t *v, bool sacch)
+{
+	nxdn_modem_frame_t f = { .lich = lich, .ran = ran };
+
+	if (v != NULL) {
+		nxdn_vcall_build(v, f.msg[0], sacch ? NXDN_SACCH_MSG_BYTES : NXDN_FACCH1_BYTES);
+		f.sacch[0] = sacch;
+		f.nmsg = 1;
+	}
+	mdm.ev->frame(&f, mdm.ctx);
+}
+
+static void testModem(void)
+{
+	radio_t *x = &r[0];
+	nxdn_engine_cfg_t cfg = base_cfg(false);
+	nxdn_engine_view_t v;
+	const uint8_t head = NXDN_LICH(NXDN_RF_RDCH, NXDN_USC_SACCH_NS, NXDN_STEAL_BOTH, NXDN_DIR_INBOUND);
+	const uint8_t voice = NXDN_LICH(NXDN_RF_RDCH, NXDN_USC_SACCH_SF, NXDN_STEAL_NONE, NXDN_DIR_INBOUND);
+	nxdn_vcall_t call = { .msg = NXDN_MSG_VCALL, .call_type = NXDN_CALL_GROUP, .src = 2002, .dst = 77 };
+	nxdn_vcall_t rel = call;
+
+	rel.msg = NXDN_MSG_TX_REL;
+	memset(&mdm, 0, sizeof mdm);
+	memset(x, 0, sizeof *x);
+	cfg.rx_gid = 77;
+	CHECK(nxdn_engine_begin_modem(&x->e, &modem, &cfg, &hooks, x) && mdm.begun, "modem begin");
+
+	// Header, voice, release: one call played, its fields in the view
+	m_frame(head, 5, &call, false);
+	for (int i = 0; i < 8; i++)
+		m_frame(voice, 5, NULL, false);
+	nxdn_engine_view(&x->e, &v);
+	CHECK(v.rx_active && v.rx_played && v.rx.vcall.src == 2002 && v.rx.ran == 5 && mdm.playing && mdm.plays == 1,
+	      "modem call played (src %u ran %u)", v.rx.vcall.src, v.rx.ran);
+	CHECK(x->starts == 1 && x->nvoice == 0, "no voice frames: the modem plays them");
+	m_frame(head, 5, &rel, false);
+	nxdn_engine_view(&x->e, &v);
+	CHECK(!v.rx_active && !mdm.playing && mdm.plays == 2 && v.rx_calls == 1, "modem call ended");
+
+	// Another RAN: dropped; another group: seen, not played
+	m_frame(head, 6, &call, false);
+	nxdn_engine_view(&x->e, &v);
+	CHECK(!v.rx_active && x->e.rx.rx.ran_rejects == 1, "other RAN dropped");
+	call.dst = 78;
+	m_frame(head, 5, &call, false);
+	nxdn_engine_view(&x->e, &v);
+	CHECK(v.rx_active && !v.rx_played && !mdm.playing, "other group not played");
+	mdm.ev->lost(mdm.ctx);
+	nxdn_engine_view(&x->e, &v);
+	CHECK(!v.rx_active, "lost ends the call");
+
+	// Late entry: voice frames start the call, the superframe's SACCH VCALL fills it in
+	call.dst = 77;
+	m_frame(voice, 5, NULL, false);
+	m_frame(voice, 5, &call, true);
+	nxdn_engine_view(&x->e, &v);
+	CHECK(v.rx_active && v.rx.late && v.rx_played && mdm.playing, "late entry played");
+	mdm.ev->lost(mdm.ctx);
+
+	// A scrambled call, its key or not: seen, never played (the modem plays what it receives as it is)
+	call.cipher = NXDN_CIPHER_SCRAMBLE;
+	call.key_id = 1;
+	m_frame(head, 5, &call, false);
+	nxdn_engine_view(&x->e, &v);
+	CHECK(v.rx_active && v.rx.vcall.cipher == NXDN_CIPHER_SCRAMBLE && !v.rx_played && !mdm.playing,
+	      "scrambled call not played on a modem");
+	mdm.ev->lost(mdm.ctx);
+	call.cipher = NXDN_CIPHER_NONE;
+	call.key_id = 0;
+
+	// Transmit: refused until the modem is ready, then the VCALL and TX_REL go to it
+	CHECK(!nxdn_engine_tx_prepare(&x->e), "tx refused before the modem is ready");
+	mdm.ready = true;
+	CHECK(nxdn_engine_tx_prepare(&x->e) && mdm.begins == 1 && nxdn_engine_tx_state(&x->e) == AIR_TX_PRIMING,
+	      "tx prepared");
+	nxdn_vcall_t got;
+	CHECK(nxdn_vcall_parse(mdm.call, &got) && got.msg == NXDN_MSG_VCALL && got.src == 1001 && got.dst == 77 &&
+	      got.call_type == NXDN_CALL_GROUP && (got.voice_opt & 7) == NXDN_VOICE_4800_EHR && mdm.ran == 5,
+	      "the VCALL the modem sends");
+	CHECK(nxdn_vcall_parse(mdm.rel, &got) && got.msg == NXDN_MSG_TX_REL && got.src == 1001, "its TX_REL");
+	CHECK(nxdn_engine_tx_go(&x->e) && mdm.gos == 1 && nxdn_engine_tx_state(&x->e) == AIR_TX_ON, "tx on");
+	nxdn_engine_view(&x->e, &v);
+	CHECK(v.tx == AIR_TX_ON && v.tx_calls == 1, "view shows tx");
+	nxdn_engine_tx_stop(&x->e);
+	CHECK(mdm.ends == 1 && nxdn_engine_tx_state(&x->e) == AIR_TX_DONE, "tx ended");
+	nxdn_engine_tx_clear(&x->e);
+	CHECK(nxdn_engine_tx_state(&x->e) == AIR_TX_IDLE, "tx cleared");
+	// A cipher the modem can't apply: refused
+	cfg.tx_cipher = NXDN_CIPHER_SCRAMBLE;
+	nxdn_engine_set(&x->e, &cfg);
+	CHECK(!nxdn_engine_tx_prepare(&x->e) && mdm.begins == 1, "no cipher on a modem");
+	nxdn_engine_end(&x->e);
+	CHECK(!mdm.begun, "modem end");
+}
+
+static void key(uint8_t i)
+{
+	CHECK(nxdn_engine_tx_prepare(&r[i].e), "radio %u: the header is queued", i);
+	prov[i].keyed = true;
+	CHECK(nxdn_engine_tx_go(&r[i].e), "radio %u: go", i);
+}
+
+static void unkey(uint8_t i)
+{
+	nxdn_engine_tx_stop(&r[i].e);
+	for (uint16_t n = 0; n < 100 && nxdn_engine_tx_state(&r[i].e) != AIR_TX_DONE; n++)
+		steps(1);
+	prov[i].keyed = false;
+	nxdn_engine_tx_clear(&r[i].e);
+}
+
+// Radio 1 talks and radio 0 keys over it: the call it heard ends there. Radio 1 goes on after it (a new call, joined
+// late), or has ended meanwhile (radio 0 can't hear that end): nothing stays open
+static void testKeyOver(bool rate9600, bool goes_on)
+{
+	nxdn_engine_cfg_t cfg = base_cfg(rate9600);
+	nxdn_engine_view_t v;
+
+	begin(0, &cfg, &hooks);
+	cfg.unit_id = 2002;
+	begin(1, &cfg, &hooks);
+	steps(5);
+	key(1);
+	for (uint16_t n = 0; n < 40; n++) {
+		encode(&r[1], (uint8_t)(1 + (n & 1)));
+		steps(1);
+	}
+	nxdn_engine_view(&r[0].e, &v);
+	CHECK(v.rx_active && r[0].starts == 1 && r[0].ends == 0, "the call is heard: starts %u ends %u", r[0].starts, r[0].ends);
+	key(0);
+	steps(2);
+	nxdn_engine_view(&r[0].e, &v);
+	CHECK(!v.rx_active && r[0].ends == 1, "keyed: active %u ends %u", v.rx_active, r[0].ends);
+	steps(10);
+	if (!goes_on)
+		unkey(1);
+	unkey(0);
+	nxdn_engine_view(&r[0].e, &v);
+	CHECK(!v.rx_active && r[0].starts == 1 && r[0].ends == 1, "after it: active %u starts %u ends %u", v.rx_active,
+	      r[0].starts, r[0].ends);
+	if (goes_on) {
+		for (uint16_t n = 0; n < 40; n++) {
+			encode(&r[1], (uint8_t)(1 + (n & 1)));
+			steps(1);
+		}
+		nxdn_engine_view(&r[0].e, &v);
+		CHECK(v.rx_active && r[0].starts == 2 && r[0].call.late, "joined late: active %u starts %u", v.rx_active, r[0].starts);
+		unkey(1);
+		steps(20);
+		nxdn_engine_view(&r[0].e, &v);
+		CHECK(!v.rx_active && r[0].ends == 2, "its end: active %u ends %u", v.rx_active, r[0].ends);
+	}
+	nxdn_engine_end(&r[0].e);
+	nxdn_engine_end(&r[1].e);
+}
+
 int main(void)
 {
+	testSystemKeys(false);
+	testSystemKeys(true);
 	testCall(false);
 	testCall(true);
+	for (uint8_t k = 0; k < 4; k++)
+		testKeyOver(k & 1, k & 2);
 	testSquelch();
-	testSoftModem();
+	testModem();
+	testSoftModem(false, 0);
+	testSoftModem(false, 80);	// a tap's coupling: the soft modem undoes it
+	if (AIR_SOFTMODEM_NXDN_RX) {	// the integrate and dump closes the 9600 bit/s eye
+		testSoftModem(true, 0);
+		testSoftModem(true, 80);
+	}
 	printf("nxdnEngineTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

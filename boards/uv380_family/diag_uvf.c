@@ -6,7 +6,7 @@
 #include "config.h"
 #if CONFIG_DMR
 #include "dmr_uvf.h"
-#include "hrc/i2s_pcm.h"
+#include "hrc/hrc_pcm.h"
 #endif
 
 #if CONFIG_DIAG
@@ -58,10 +58,10 @@ bool uvf_diag_line(uint8_t i, char *buf, uint8_t len)
 	}
 #if CONFIG_DMR
 	// The DMR modem counters first (bring-up), then the board readings
-	if (i < STM32_HRC_DMR_DIAG_LINES) {
-		return stm32_hrc_dmr_stats_line(i, buf, len);
+	if (i < HRC_GLUE_DMR_DIAG_LINES) {
+		return hrc_glue_dmr_stats_line(i, buf, len);
 	}
-	i -= STM32_HRC_DMR_DIAG_LINES;
+	i -= HRC_GLUE_DMR_DIAG_LINES;
 #endif
 	out_t o = { buf, buf + len - 1 };
 	uvf_radio_diag_t d;
@@ -133,8 +133,8 @@ bool uvf_diag_line(uint8_t i, char *buf, uint8_t len)
 	}
 #if CONFIG_DMR
 	case 11: {	// DMR PCM audio: blocks, overruns, blocks dropped
-		stm32_i2s_pcm_stats_t a;
-		stm32_i2s_pcm_stats(&a);
+		hrc_pcm_stats_t a;
+		hrc_pcm_stats(&a);
 		put(&o, "aud blk ");
 		put_u(&o, a.blocks);
 		put(&o, " ov ");
@@ -162,15 +162,10 @@ bool uvf_diag_line(uint8_t i, char *buf, uint8_t len)
 		put(&o, "no DMR");
 		break;
 #endif
-	case 12: {	// how the clock started, and whether this image may transmit on this radio (uvf_variant.tx_block)
+	case 12: {	// how the clock started
 		static const char *const hse[] = { "HSI", "ext", "xtal" };
-		const char *block = uvf_variant.tx_block != NULL ? uvf_variant.tx_block() : NULL;
 		put(&o, "hse ");
 		put(&o, hse[uvf_hse_mode() % 3u]);
-		put(&o, block != NULL ? " TX off: " : " TX ok");
-		if (block != NULL) {
-			put(&o, block);
-		}
 		break;
 	}
 	default:
@@ -183,8 +178,8 @@ bool uvf_diag_line(uint8_t i, char *buf, uint8_t len)
 void uvf_diag_reset(void)
 {
 #if CONFIG_DMR
-	stm32_hrc_dmr_stats_reset();
-	stm32_i2s_pcm_reset_stats();
+	hrc_glue_dmr_stats_reset();
+	hrc_pcm_reset_stats();
 #endif
 }
 

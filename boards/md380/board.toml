@@ -11,6 +11,8 @@ also = ["TYT MD-390", "Retevis RT3"]
 kind = "handheld"
 # where the radio appears in the site's lists (the lowest: the home page's radio)
 order = 5
+# the sixth character of the APRS tocall, APRDFM (docs/spec/aprs.md 4.2): one per radio, never reused
+aprs_tocall = "M"
 
 [docs]
 hardware = "docs/spec/hardware-md380.md"
@@ -42,6 +44,13 @@ help = "The MD-380 comes in a UHF and a VHF version; the label under the battery
 values = [
 	{ id = "uhf", title = "UHF", text = "400-480 MHz", board_name = "MD-380" },
 	{ id = "vhf", title = "VHF", text = "136-174 MHz", board_name = "MD-380 VHF" },
+]
+
+# The bench diagnostics build: the maximal build leaves BENCH_DIAG off, and this board's display code has its own
+# backlight test hooks
+[ci]
+extra = [
+	{ name = "bench-diag", make = ["CONFIG_BENCH_DIAG=y"] },
 ]
 
 [flash]
@@ -103,6 +112,7 @@ stock = [
 	"b92052ea958b15687992cbf796f00a3dbcb33113426def550c32c7dd4e20cd95",	# MD-380 D13.20
 	"c0053729cfe3155ae19089dd1accaa3a63e2382d6c8d8a50304c548c9dc2a311",	# MD-380 D14.004
 	"e0a65ef4ba358abd66ce7041b571df5a1b3047b9f113d3cad6f8ab99b6e972be",	# MD-380 D14.07
+	"59c077246473d4d4a43cea6dba68c55989e4323a84b5001590a33a5015bb3be5",	# MD-380 D15.01
 	"18d0080b41cde2871a4801ea0de1876cb3320c2498f3ea04f89d647b7d722e74",	# MD-380 D2.24 (upgrade pack)
 	"5d0e5671a2e2ee8d2163325b442448e5494b93bd1a3e48e978ddbee6bcfd5bc5",	# MD-380 D2.25
 	"348f6a6bcddfe80327b5da29a4074fc036bace344891dcf8b7b2b76e7f20b60f",	# MD-380 D2.26
@@ -127,6 +137,9 @@ shape = "handheld"
 body = "#1f2124"
 accent = "#3d7bd9"
 lens = [30, 30]
+
+[hil.limits]
+dmr_bad_lc_joins = { value = 0, reason = "the HR_C5000 reports no late entry when every embedded LC fails its checksum and gives no voice for a call it has not reported; hardware-md380.md 4.9" }
 
 # The open-firmware CPS radio types qdmr knows the radio by (docs/spec/cps-protocol.md 2.2), as board.c's hal_cps_t
 # reports them

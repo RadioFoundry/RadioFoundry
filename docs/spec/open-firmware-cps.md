@@ -289,7 +289,8 @@ header, 5 MBC continuation, 6 data header, 7 Rate 1/2 data, 8 Rate 3/4 data, 9 i
 
 The MMDVM protocol itself is public and is specified separately. The switch works as follows:
 
-- **Entering.** In programming mode, a request whose first byte is 0xE0 and that is at least 3 bytes long switches
+- **Entering.** In programming mode, a request whose first byte is 0xE0, at least 3 bytes long with a plausible
+  MMDVM length and command (on a UART host port a lone 0xE0 is line noise and is dropped), switches
   the radio to hotspot mode, if a hotspot type is configured (MMDVM or BlueDV) and DMR isn't disabled. There is no
   CPS reply. The request is queued as the first MMDVM frame. The radio also stops GPS NMEA output, so MMDVMHost
   doesn't see stray text.
@@ -425,7 +426,7 @@ assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that 
 | 0x10 | 4 | RX frequency: BCD of the frequency in 10 Hz units, stored as a LE 32-bit word (438.500 MHz = 43850000 -> 0x43850000 -> bytes 00 00 85 43) |
 | 0x14 | 4 | TX frequency, same encoding |
 | 0x18 | 1 | Mode: 0 FM, 1 DMR |
-| 0x19 | 1 | Power: 0 = use the radio's master power; n = power level n-1. qdmr maps 1 min, 3 low, 6 mid, 9 high, 10 max; the levels themselves are per radio. Radios with 9 or more levels read n as level n-1; radios with fewer spread the scale over their levels (2 levels: 1-5 low, 6-10 high) |
+| 0x19 | 1 | Power: 0 = use the radio's master power; n = power level n-1. qdmr maps 1 min, 3 low, 6 mid, 9 high, 10 max; the levels themselves are per radio. Radios with 7 or more levels read one byte per level, the top level at 9 and down from there (level n-1-(9-levels), at least 0; 9 or more levels: n-1), so a level dropped at the bottom or added at the top keeps what the channels the radio saved transmit; radios with fewer spread the scale over their levels (2 levels: 1-5 low, 6-10 high). When a firmware update changes a radio's level count so that saved bytes would name other powers, the board lists each former level's nearest new level (`board_t.power_legacy`), and the first start-up rewrites the channels' bytes to those levels, once, one flash write per sector of channels. The new count is saved only after every write succeeded; a start-up cut short or a failed write leaves the old count, and the next start-up runs the rewrite again. Each byte the rewrite writes reads back as the same level under the old count's rule, so a second pass leaves those bytes as they are. A codeplug restored over the CPS after the rewrite is not rewritten again: the CPS cannot write the settings store, which holds the count ([settings-store.md](settings-store.md): the count the settings were saved under) |
 | 0x1A | 1 | Fixed location latitude, low byte |
 | 0x1B | 1 | TX timeout in 15 s units; 0 = the radio's own TX time-out (the TOT setting), which zone sharing's imported channels use |
 | 0x1C | 2 | Latitude, middle and high bytes |
@@ -475,7 +476,8 @@ SFR bytes (ours; the CPS doesn't know them and leaves them as read). The SFR fie
 | A | 5 | Inbound slot: 1 = TS2, 0 = TS1. The outbound slot is the other one |
 | A | 7-6 | Hang time index: 1 s, 2 s, 4 s, none |
 | B (0x2A) | 7 | Outbound color code set |
-| B | 6 | FM: the 1750 Hz tone burst at each PTT key-up ([radio-features.md](radio-features.md) 3.3). Read and written without the SFR flag. A byte of 0xFF reads as off (a writer that fills bytes it doesn't know); setting the bit on such a byte writes 0xCF (the unused bits 5-4 cleared), never 0xFF |
+| B | 6 | FM: the 1750 Hz tone burst at each PTT key-up ([radio-features.md](radio-features.md) 3.3). Read and written without the SFR flag. A byte of 0xFF reads as off (a writer that fills bytes it doesn't know) |
+| B | 5-4 | Accept invalid CRC ([dmr-trunking.md](dmr-trunking.md), [p25-trunking.md](p25-trunking.md)): 2 = on, any other value off, so 0xFF and 0xBF read as off. Read and written without the SFR flag. Bits 5-4 are always written (2 or 0), so the byte is never 0xFF |
 | B | 3-0 | That color code (else the channel's) |
 
 The repeater's timeout is the channel TOT, or 180 s when the TOT is 0.
@@ -532,7 +534,7 @@ but a 64th would overlap the channel bank 0 bitmap at 0x3780. Use 63.
 | 0x1D | 1 | Symbol table |
 | 0x1E | 1 | Symbol index |
 | 0x1F | 24 | Comment (qdmr uses 23 characters) |
-| 0x37 | 4 | TX frequency (unaligned, LE) |
+| 0x37 | 4 | APRS frequency: BCD of 10 Hz units, as for channels (unaligned, LE); 0 = none ([aprs.md](aprs.md) 11) |
 | 0x3B | 2 | Reserved |
 | 0x3D | 1 | Flags: bit 0 300 baud (else 1200); bit 1 use the fixed position; bit 2 transmit QSY info; bit 3 beacon silently; bits 5-7 position ambiguity |
 | 0x3E | 2 | Magic / version, LE: 0x4153 now. 0x4152 was the older layout, whose ambiguity field sat one bit lower; RadioFoundry accepts both and reads the ambiguity field at the matching position |

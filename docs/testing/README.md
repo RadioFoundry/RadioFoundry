@@ -12,6 +12,7 @@ repeatable and skips cleanly what it can't reach. What each level is for and whe
 | Coverage, sanitizers, fuzzing | the host (gcovr for coverage) | `tools/coverage.sh`, `make -C tests/host SANITIZE=1` | [docs/dev/ci.md](../dev/ci.md#coverage) |
 | Hardware in the loop, radio only | the radio on USB | `python3 -m pytest tests/hil -v -rs` | `tests/hil/README.md` |
 | Hardware in the loop, on air | the radio and the SDR bench | the same with opt-in flags | `tests/hil/README.md`, section 3 here |
+| RSSI check | the radio and the SDR bench | `tools/bench/rssi_cal.py` | `docs/testing/rssi-calibration.md` |
 | Manual bench cases | the bench board, a person at the radio | `tools/bench/bench_line.py HOST run bench_tx ARGS` | `docs/testing/dmr-bench.md` |
 | DM-32UV first hardware test | a DM-32UV on its programming cable, a dummy load | step by step | `docs/testing/dm32-bringup.md` |
 | MD-380 first hardware test | an MD-380 / MD-390 / RT3 on USB, a dummy load, an SDR or signal generator | step by step | `docs/testing/md380-bringup.md` |
@@ -115,12 +116,14 @@ CPS and settings (`test_cps.py`): the radio-only tests read the codeplug twice o
 compare, and check a channel change is saved. Two opt-in flags change the radio but don't transmit:
 
 ```
-python3 -m pytest tests/hil -v -rs -s -k cps --allow-codeplug-write   # backs up, renames a channel, restores
+python3 -m pytest tests/hil -v -rs -s -k cps --allow-codeplug-write   # renames the HIL channel and back
+python3 -m pytest tests/hil -v -rs -s -k cps --allow-codeplug-write --full-transfer   # also the whole image
 python3 -m pytest tests/hil -v -rs -s -k cps --allow-reboot           # channel position survives a restart
 ```
 
-The write test saves the backup in its tmp directory and prints the path. If the restore fails, the path and the
-`tools/cps_client.py write` command are in the failure message.
+The write tests edit only the HIL zone's entries (tests/hil/README.md, "The HIL zone") and take the edit back
+afterwards, so no codeplug is saved to a file. The HIL zone itself is written by any run without `--keep-codeplug`
+and stays in the codeplug.
 
 The UI controls (`test_ui.py`): the Quick tiles drive the radio core with injected keys and read it back (timeslot,
 color code and mode for now, hear all, monitor latch, VOX), the picker hands its focus row to the radio core, Settings
@@ -147,7 +150,7 @@ Each flag allows one more kind of action, and a test runs only when all it needs
 | `--allow-usb-switch`, `--allow-codeplug-write`, `--allow-reboot` | as in section 2 (no RF) |
 
 ```
-python3 -m pytest tests/hil -v -rs -s --allow-rf --ambe SPEECH.ambe --dmr-freq MHZ   # the default bench pass, DMR audio smoke included
+python3 -m pytest tests/hil -v -rs -s --allow-rf --dmr-freq MHZ   # the default bench pass, DMR audio smoke included
 python3 -m pytest tests/hil -v -rs -s --allow-rf --allow-service-stop                  # DMR RX / voice, DMR TX, FM TX
 python3 -m pytest tests/hil -v -rs -s --allow-rf --allow-service-stop -k "dmr_tx or fm_tx"
 python3 -m pytest tests/hil -v -rs -s --allow-rf --allow-service-stop -k dmr_data   # DMR data services
