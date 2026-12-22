@@ -781,7 +781,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   pill left a line of the strip's color under it) against the bezel, its corners rounded by two pixels. Left of the
   pill's middle the strip is the screen's background, so no strip color shows beside its left end. On the right a
   one-pixel black edge follows the curve: the pill colors are close in lightness to the strip colors, so hue alone
-  would not separate them. Warnings on the strip (SCAN, MON, ROAM, unread messages, the lock, a low battery) keep
+  would not separate them. The strip's unlit signal bars are gray (dark red in night). High contrast has no gray, so it
+  draws only the lit bars, over a one-pixel line in the strip's text color that stays when there is no signal.
+  Warnings on the strip (SCAN, MON, ROAM, unread messages, the lock, a low battery) keep
   a color: a dark shade picked per strip color, dark amber where it reads and dark blue on red, orange and pink, at
   least 5:1 on its strip after RGB565 rounding. The shades are light so black
   text reads on them (at least 7.5:1 after RGB565 rounding); the red is lighter and pinker than TX's red, and there is

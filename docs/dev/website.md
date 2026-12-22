@@ -16,6 +16,15 @@ python3 site/build.py --strict              # any warning fails (CI)
 site/tests/run.sh                           # the flasher's and the editor's tests (Node 20+)
 ```
 
+On Windows, load the session helpers first (Git for Windows, Python 3.11 or later, and `ezwinports.make`; see
+[tools/winbin/README.md](../../tools/winbin/README.md)):
+
+```
+. tools/winbin/env.ps1
+py -3 -m pip install -r site/requirements.txt
+py -3 site/build.py --serve
+```
+
 Use `--serve` to test the Satellite TLE Update page locally. A plain static server cannot provide its `/api/amsat-tle` proxy.
 
 The generator needs two Python packages, markdown-it-py and resvg_py (`pip install -r site/requirements.txt`, or prefix the
@@ -381,7 +390,9 @@ the page closes.
 
 Every error also goes to the browser console (`[rfoundry] <stage> failed:`). Failure messages carry **Report a Problem**
 (`static/js/report.js`). It downloads a zip with `report.json` (the log, the browser, the tool's state) and, if the
-user ticks them, the edited codeplug and the one last read from the radio.
+user ticks them, the edited codeplug and the one last read from the radio. Send Report posts the same steps and errors as
+the flasher's dialog does ([Report a Problem](web-flasher.md#report-a-problem)), never a codeplug: that goes only in the
+downloaded zip. The page shows a reference only for a report that was delivered.
 
 Automatic error reports go to Sentry when the build has `RFOUNDRY_SENTRY_DSN` set (a production variable of the
 Pages project; `site.json` `reports.sentry_dsn`). Without it nothing is sent and the privacy
@@ -389,10 +400,10 @@ note is left off the pages. With it:
 
 | Sent | When |
 |---|---|
-| The error, its stage, code and params, the tool's state (radio model, firmware version, task; no codeplug contents), the last 20 notes and errors of the log (`diag.trail()`, one line each cut to 300 characters; no wire lines, no shown messages, USB serial numbers masked), and an unknown file's type, size and first 8 bytes (never its name) | Every error except ones the user caused (port chooser closed, Stop) |
-| The whole report and any codeplug the user checked | Only when the user clicks Send Report |
+| The error, its stage, code and params, the tool's state (radio model, firmware version, task; no codeplug contents), the last 20 notes and errors of the log (`diag.trail()`, one line each cut to 300 characters; no wire lines, no shown messages, USB serial numbers masked), and an unknown file's type, size and first 8 bytes (never its name) | Once a day from a browser for each version of the site, and at most five errors in a page visit (numbers in the message don't make it another error; `localStorage` `rfoundry-errors-sent`), except errors the user caused (port chooser closed, Stop), a radio that couldn't be connected (`link.js` `connectFailure()`), a file that is no codeplug, and failures the flash log takes. An error of the script itself (`TypeError` and the like) is sent even then, for its stack |
+| What the user typed under an error that was reported | Only when the user clicks Send Details |
 
 Automatic reports go through `diag.scrub()`, which removes callsigns, DMR IDs and email addresses. The Sentry bundle
 is pinned with an SRI hash in `report.js`. It loads without breadcrumbs or other default integrations, so it sends only
 what `diag.error` hands it. `?reporting=0` turns sending off, as it does for the flash log. Ad blockers often block
-Sentry; the page then works the same and offers the download only.
+Sentry; the page then works the same, and doesn't say that an error was reported.

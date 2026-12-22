@@ -67,7 +67,9 @@ static bool load_key(uint8_t n, t3_cfg_t *c)
 	return true;
 }
 
-bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
+// The system's record, key and data formats into s: whether its key needs are met, false when there is no usable
+// record. noinline: its buffers stay out of the frame the channel walk runs under (the startup task's deepest path)
+static bool __attribute__((noinline)) load_block(uint8_t n, radio_t3_setup_t *s, bool *key_ok)
 {
 	uint8_t v[CODEPLUG_SYS_HDR + BLOCK_LEN];
 	codeplug_system_t h;
@@ -125,7 +127,17 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 		memcpy(s->supl, p + 1, c->supl_len);
 	}
 #endif
+	*key_ok = keyed || (h.flags & CODEPLUG_SYS_NEEDS_KEY) == 0;
+	return true;
+}
 
+bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
+{
+	bool key_ok;
+	if (!load_block(n, s, &key_ok)) {
+		return false;
+	}
+	t3_cfg_t *c = &s->cfg;
 	// Channels in entry order: the plan's table, and the control channels among them
 	codeplug_sys_entry_t e;
 	uint8_t r[CHAN_BODY];
@@ -141,7 +153,7 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
 		}
 	}
 	radio_t3_fix(s);
-	return c->nctrl > 0 && (keyed || (h.flags & CODEPLUG_SYS_NEEDS_KEY) == 0);
+	return c->nctrl > 0 && key_ok;
 }
 
 // The checks of radio_t3_load without its buffer: the record, the key if one is needed, a control channel

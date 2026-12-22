@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel, newContact } from "../static/js/codeplug/model.js";
 import { channelAddr } from "../static/js/codeplug/records.js";
-import { parse, stringify, detect, exportTable, importTable, exportAll, importAll, ORDER } from "../static/js/codeplug/csv.js";
+import { parse, stringify, decodeText, detect, exportTable, importTable, exportAll, importAll, ORDER } from "../static/js/codeplug/csv.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const sim = () => decode(CodeplugImage.from(new Uint8Array(readFileSync(join(DIR, "codeplug_sim.bin"))).slice(0, CODEPLUG_SPAN)));
@@ -24,6 +24,17 @@ test("parse: quotes, doubled quotes, newlines in a field, CRLF, BOM, blank lines
 test("parse: semicolon and tab files", () => {
 	assert.deepEqual(parse("Name;RX\nA;438,25\n"), [["Name", "RX"], ["A", "438,25"]]);
 	assert.deepEqual(parse("Name\tRX\nA\t438.25"), [["Name", "RX"], ["A", "438.25"]]);
+});
+
+test("decodeText: UTF-8, and a spreadsheet's GBK or Windows-1252", () => {
+	const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
+	const read = (...parts) => decodeText(Uint8Array.from(parts.flat()));
+	const zhongji = [0xD6, 0xD0, 0xBC, 0xCC];	// 中继 in GBK
+	assert.equal(decodeText(new TextEncoder().encode("\uFEFFName\n中继 Café")), "Name\n中继 Café");
+	assert.equal(read(ascii("Name\n"), zhongji, ascii(",438.25\n")), "Name\n中继,438.25\n");
+	assert.equal(read(zhongji), "中继", "at the very end of the file");
+	assert.equal(read(ascii("Caf"), 0xE9, ascii("\nZ"), 0xFC, ascii("rich,Ni"), 0xF1, ascii("o")), "Café\nZürich,Niño");
+	assert.equal(read(ascii("Ren"), 0xE9), "René");
 });
 
 test("stringify quotes what needs it and parses back", () => {
@@ -162,6 +173,40 @@ test("a new channel whose Mode can't be read is skipped, never added in another 
 	assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, p.skipped]), [[2, "Mode", "bad_value", true]]);
 	assert.equal(r.added, 1);
 	assert.deepEqual(m.channels.map((c) => [c.name, c.mode]), [["Local", "fm"]]);
+});
+
+test("Analog and Digital under Channel Type are read as FM and DMR (#2093)", () => {
+	const m = empty();
+	const r = importTable(m, "Name,RX Frequency,TX Frequency,Channel Type\nA,446.1,446.1,Analog\nB,446.2,446.2,Digital\nC,446.3,446.3, ANALOG \nD,446.4,446.4,digital\n");
+	assert.deepEqual(r.problems, []);
+	assert.deepEqual(m.channels.map((c) => [c.name, c.mode]), [["A", "fm"], ["B", "dmr"], ["C", "fm"], ["D", "dmr"]]);
+	// the export keeps the editor's own words
+	assert.deepEqual(parse(exportTable(m, "channels")).slice(1).map((row) => row[2]), ["FM", "DMR", "FM", "DMR"]);
+});
+
+test("Analog and Digital switch an existing channel's mode, as FM and DMR do (#2093)", () => {
+	for (const [word, from, to] of [["Analog", "dmr", "fm"], ["Digital", "fm", "dmr"]]) {
+		const m = empty();
+		m.channels.push(newChannel({ number: 1, name: "Calling", mode: from }));
+		assert.deepEqual(importTable(m, `Name,RX Frequency,Channel Type\nCalling,446.3,${word}\n`).problems, [], word);
+		assert.deepEqual(m.channels.map((c) => c.mode), [to], word);
+	}
+});
+
+test("Channel Type takes FM and DMR, and refuses words that name no mode the editor has (#2093)", () => {
+	const head = "Name,RX Frequency,TX Frequency,Channel Type\n";
+	for (const [word, mode] of [["FM", "fm"], ["dmr", "dmr"]]) {
+		const m = empty();
+		assert.deepEqual(importTable(m, `${head}Calling,446.3,446.3,${word}\n`).problems, [], word);
+		assert.deepEqual(m.channels.map((c) => c.mode), [mode], word);
+	}
+	// "constructor" is a key every plain object has
+	for (const word of ["NXDN", "D-Digital", "constructor"]) {
+		const m = empty();
+		const r = importTable(m, `${head}Calling,446.3,446.3,${word}\n`);
+		assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, p.params.allowed, p.skipped]), [[2, "Mode", "bad_value", "FM, DMR", true]], word);
+		assert.deepEqual(m.channels, [], word);
+	}
 });
 
 test("references by name, '#n' for duplicate names, and problems for unknown ones", () => {
