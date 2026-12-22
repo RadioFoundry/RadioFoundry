@@ -2327,7 +2327,7 @@ void ui_app_key(const input_event_t *ev)
 	// settings again, so VFO digits typed on B don't open Find while the receiver is on A's channel (#1013)
 	if (radio_view != NULL) {
 		view = ui_dual_view(radio_view);
-		ui_svc_selected_view(view != radio_view ? view : NULL);
+		ui_svc_selected_view(ui_st.dual.on ? view : NULL);
 	}
 #endif
 	// A programmed home key (P1, P2: board.home_keys): its function on Home, its arrow everywhere else. Home is the
@@ -2739,7 +2739,7 @@ void ui_app_set_view(const radio_view_t *v)
 #if CONFIG_DUAL_WATCH
 	radio_view = v;
 	view = ui_dual_view(v);	// in dual watch, the selected channel's settings wherever the receiver is
-	ui_svc_selected_view(view != v ? view : NULL);
+	ui_svc_selected_view(ui_st.dual.on ? view : NULL);
 #else
 	view = v;
 #endif
