@@ -355,7 +355,8 @@ grants and updates repeat.
 PTT on a blocked system says "RX-only system: no TX". The debug link's `p25_trunk` section has the follower's
 view and the retune counters ([debuglink.md](debuglink.md) 3.7).
 
-`groups` is the channel's RX group list ([p25-codeplug.md](p25-codeplug.md) 4), followed beside `talk_group`.
+`groups` is the channel's RX group list ([p25-codeplug.md](p25-codeplug.md) 4), followed beside `talk_group`. Its copy
+takes 64 bytes in the radio task's P25 memory, with `CONFIG_DMR`.
 
 Not used yet: the fallback channel, the system's `roam_dbm`.
 
