@@ -24,7 +24,7 @@ typedef enum {
 	BEEP_ERROR,		// a key that does nothing here, a refused request
 	BEEP_TX_PERMIT,		// DMR: on air, talk now
 	BEEP_TX_DENY,		// PTT refused, or the transmission was cut (time-out)
-	BEEP_CALL_END,		// DMR: the call heard has ended
+	BEEP_CALL_END,		// the digital call heard has ended
 	BEEP_TOT_WARN,		// the TX time-out is near
 	BEEP_BATTERY_LOW,
 	BEEP_BATTERY_CRIT,

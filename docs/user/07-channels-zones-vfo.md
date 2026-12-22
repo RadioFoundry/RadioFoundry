@@ -373,8 +373,8 @@ silent.
 - Scan stops on P25 channels and holds on a call you would hear there. Dual watch takes one as A or B.
 - **PTT** plays the talk permit tone as on DMR ([The talk permit tone](09-dmr.md#the-talk-permit-tone)), in the VFO
   too: the same **Settings > Sound > Talk permit tone** switch and **Tone volume**, and the channel's **Talk permit
-  beeps** field. A DMR start tone you set in [Signaling tones](17-settings.md#signaling-tones) plays instead, on the
-  speaker. NXDN does the same.
+  beeps** field. Choose the P25 start, end and idle tones in [Signaling tones](17-settings.md#signaling-tones).
+  The default idle tone follows **Settings > Sound > Call end tone**.
 
 ### P25 trunked channels
 
@@ -460,7 +460,7 @@ squelch and the group (when a contact has that group; else group 1).
   your unit ID (**Own ID**, up to 65519). RAN 0 receives every RAN. The squelch can be changed only from a computer.
 - Scan stops on NXDN channels and holds on a call you would hear there, at a rate the radio can receive. Dual watch
   takes one as A or B.
-- **PTT** plays the talk permit tone as on DMR and P25 ([P25 channels](#p25-channels)).
+- **PTT** plays the talk permit tone as on DMR and P25 ([P25 channels](#p25-channels)). Choose the NXDN start, end and idle tones in [Signaling tones](17-settings.md#signaling-tones).
 
 ### YSF in the VFO
 
@@ -475,7 +475,7 @@ and room nodes hear it as they hear a commercial portable.
   callsign is known only at the call's end: VW names its sender at its start and its end.
 - For both DN and VW voice calls, **PTT** plays the [talk permit tone](09-dmr.md#the-talk-permit-tone) when
   enabled. If your radio plays the tone before transmitting, releasing **PTT** during the tone cancels the call.
-  Room commands do not play the tone.
+  Choose the YSF start, end and idle tones in [Signaling tones](17-settings.md#signaling-tones). Room commands skip these tones.
 - PTT sends with DG-ID 0, your callsign and your radio ID. The callsign is the one set for YSF, in **Settings > My radio > YSF
   callsign** or the Codeplug Editor. The radio name isn't used. Without one, Home says "No callsign", and PTT shows
   "No callsign set".

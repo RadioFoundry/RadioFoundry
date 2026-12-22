@@ -34,7 +34,7 @@ framer and call layer, built for the host) decodes it. Pass criteria:
 - every unit's NID decoded with at most MAX_NID_ERRS bit errors; no link control or encryption sync failure;
 - the outer deviation the soft modem measures at its syncs (median) within DEV_PCT of 1800 Hz;
 - on the radio: p25.tx_calls one more, no p25.tx_underruns;
-- with the default DMR start tone, one permit if the setting and volume are on, otherwise none;
+- with the default P25 start tone, one permit if the setting and volume are on, otherwise none;
 - no voice frame bad and the corrected bits at most MAX_CORRECTED of the voice bits. More than FAIL_BAD of the frames
   bad or FAIL_CORRECTED of the bits corrected fails; between the two the test skips as inconclusive, since a bench
   receiver's own noise gives that much (test_p25_stored_channel_tx judges its over the same way).
@@ -567,11 +567,14 @@ def rx_call(radio, sdr_bench, pytestconfig, extra=(), framer=None):
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 with open(path, "rb") as f:
                     data = f.read()
+                tones = radio.view(["audio", "features"])
                 tx = sdr_bench.tx_start("fsk4", mhz, None, air="p25", max_s=n / 4800 + 2, symbols=n, hex=data.hex(), shape="c4fm",
                                         clip_hz=4064)
                 tx.wait(n / 4800 + 30)
             v1 = radio.wait_for(lambda x: x.get("p25.rx") != "1", 3.0, sections=("core", "p25"),
                                 what="the reception ended")
+            if int(v1.get("p25v.frames", 0)) > int(v0.get("p25v.frames", 0)):
+                radio.check_voice_tones(tones)
         finally:
             L.p25_settings(**old)
     return v0, v1

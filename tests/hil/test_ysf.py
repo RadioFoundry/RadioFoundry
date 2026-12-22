@@ -435,6 +435,7 @@ def rx_call(radio, sdr_bench, pytestconfig, call, kind, frames, pos=None, voice_
             v0 = radio.view(["core", "ysf", "ysf_rx"])     # before() may reset the counters
         with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
             data, n = bench_call(tmp, pytestconfig, call, kind, frames, TEST_DGID, pos, voice_file)
+            tones = radio.view(["audio", "features"])
             tx = sdr_bench.tx_start("fsk4", mhz, None, air="ysf", max_s=n / BAUD + 2, symbols=n, hex=data, shape="rrc",
                                     baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064)
             # The call's flags (played, VW) and the caller's position show while it is heard only: the last view
@@ -449,6 +450,8 @@ def rx_call(radio, sdr_bench, pytestconfig, call, kind, frames, pos=None, voice_
             tx.wait(n / BAUD + 30)
         time.sleep(0.6)
         v1 = radio.view(["core", "ysf", "ysf_rx"])
+        if heard.get("ysf.played") == "1":
+            radio.check_voice_tones(tones)
     d = {k: (as_int(v1.get("ysf." + k)) or 0) - (as_int(v0.get("ysf." + k)) or 0) for k in RX_KEYS}
     return v0, v1, heard, d
 

@@ -49,6 +49,11 @@ bool sig_rec_decode(const uint8_t *v, int len, sig_event_t ev, sig_rec_t *r)
 			return false;
 		}
 	}
+	for (unsigned m = 0; m < SIG_MODE_COUNT; m++) {
+		r->air[m] = b[SIG_REC_LEN - SIG_MODE_COUNT + m];
+		if (!rec_out_ok(r->air[m], ev))
+			return false;
+	}
 	return rec_out_ok(r->dmr, ev) && rec_out_ok(r->fm, ev);
 }
 
@@ -56,6 +61,7 @@ void sig_rec_encode(const sig_rec_t *r, uint8_t out[SIG_REC_LEN])
 {
 	out[0] = r->dmr;
 	out[1] = r->fm;
+	memcpy(out + SIG_REC_LEN - SIG_MODE_COUNT, r->air, SIG_MODE_COUNT);
 	for (unsigned i = 0; i < SIG_STEPS; i++) {
 		out[rec_hz(i)] = (uint8_t)(r->hz[i] & 0xFFu);
 		out[rec_hz(i) + 1] = (uint8_t)(r->hz[i] >> 8);

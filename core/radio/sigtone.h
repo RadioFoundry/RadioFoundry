@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Signaling tones (docs/spec/radio-features.md 4.3): short tone chains played at the start of a transmission, at
-// its end and when a reception ends, on the speaker, on air, or both, separately for DMR and FM. Up to SIG_STEPS
+// its end and when a reception ends, on the speaker, on air, or both, separately for each mode. Up to SIG_STEPS
 // {Hz, ms} steps each, the shape of the Frequency / Period rows of a CPS alert tone page.
 //
 // This file is pure data and a sample generator: no RTOS, no board. The radio core (radio_sm.c) picks what to play
-// and where; beep.c plays the speaker copy; the DMR voice encoder and the FM tone hook carry the on air copy.
+// and where; beep.c plays the speaker copy; the digital voice encoders and the FM tone hook carry the on air copy.
 #ifndef RADIO_SIGTONE_H
 #define RADIO_SIGTONE_H
 
@@ -21,6 +21,9 @@
 #define SIG_AIR_STEPS	(SIG_STEPS + 1u)	// a chain and its guard
 #define SIG_MAX_MS	900u	// a sequence's total length is cut to this: it holds the transmission or the speaker (on air
 				// the call stack's tail hold is three superframes, about 1.08 s)
+
+// Order in the settings store and the codeplug. Independent of the channel mode numbers.
+typedef enum { SIG_P25, SIG_NXDN, SIG_YSF, SIG_MODE_COUNT } sig_mode_t;
 
 typedef enum {
 	SIG_EV_BEGIN,		// the transmission starts (talk permit)
@@ -79,11 +82,12 @@ uint8_t sig_chain(const uint16_t hz[SIG_STEPS], const uint8_t ms10[SIG_STEPS], s
 // The first SIG_REC_BASE steps are laid out as the first version's five (a record written then reads unchanged), the
 // rest follow: hz[SIG_REC_BASE..] and ms10[SIG_REC_BASE..]
 #define SIG_REC_BASE	5u
-#define SIG_REC_LEN	(2u + 3u * SIG_STEPS)
+#define SIG_REC_LEN	(2u + 3u * SIG_STEPS + SIG_MODE_COUNT)
 typedef struct {
 	uint8_t dmr, fm;			// sig_out_t
 	uint16_t hz[SIG_STEPS];
 	uint8_t ms10[SIG_STEPS];		// in SIG_MS_UNIT
+	uint8_t air[SIG_MODE_COUNT];		// sig_out_t, appended after the ten steps
 } sig_rec_t;
 // A value as read (len bytes, v holds at most SIG_REC_LEN of them) as the event's record: false when the setting
 // can't take it (an output the event doesn't have, a frequency off the SIG_HZ_UNIT grid or over the limit, a step over

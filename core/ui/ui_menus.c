@@ -7052,8 +7052,7 @@ static const tr_id_t n_ptype[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_KEY_TYPE
 #endif
 
 #if CONFIG_SIG_TONES
-// Signaling tones (core/radio/sigtone.h): where each sounds (sig_out_t). The reception's end and FM's start have no on
-// air copy: nothing is sent then
+// Signaling tones (core/radio/sigtone.h): where each sounds (sig_out_t). A reception ends with no transmission
 static const int16_t v_sigout[] = { 0, 1, 2, 3, 4 };
 static const tr_id_t n_sigout[] = { TRN(VALUE_DEFAULT, "Default"), TRN(VALUE_OFF, "Off"), TRN(SIG_VALUE_SPEAKER, "Speaker"), TRN(SIG_VALUE_ON_AIR, "On air"), TRN(SIG_VALUE_SPEAKER_AIR, "Speaker + air") };
 static const int16_t v_sigout_local[] = { 0, 1, 2 };
@@ -7094,6 +7093,21 @@ static const set_item_t s_sigtones[] = {
 	LIST(TRN(SIG_ROW_DMR_START_TONE, "DMR start tone"), "talk permit roger signaling", UI_SET_SIG_DMR + SIG_EV_BEGIN, v_sigout, n_sigout),
 	LIST(TRN(SIG_ROW_DMR_END_TONE, "DMR end tone"), "roger signaling", UI_SET_SIG_DMR + SIG_EV_END, v_sigout, n_sigout),
 	LIST(TRN(SIG_ROW_DMR_IDLE_TONE, "DMR idle tone"), "channel free signaling", UI_SET_SIG_DMR + SIG_EV_IDLE, v_sigout_local, n_sigout_local),
+#endif
+#if CONFIG_P25
+	LIST(TRN(SIG_ROW_P25_START_TONE, "P25 start tone"), "talk permit roger signaling", UI_SET_SIG_AIR + SIG_P25 * SIG_EV_COUNT + SIG_EV_BEGIN, v_sigout, n_sigout),
+	LIST(TRN(SIG_ROW_P25_END_TONE, "P25 end tone"), "roger signaling", UI_SET_SIG_AIR + SIG_P25 * SIG_EV_COUNT + SIG_EV_END, v_sigout, n_sigout),
+	LIST(TRN(SIG_ROW_P25_IDLE_TONE, "P25 idle tone"), "channel free signaling", UI_SET_SIG_AIR + SIG_P25 * SIG_EV_COUNT + SIG_EV_IDLE, v_sigout_local, n_sigout_local),
+#endif
+#if CONFIG_NXDN
+	LIST(TRN(SIG_ROW_NXDN_START_TONE, "NXDN start tone"), "talk permit roger signaling", UI_SET_SIG_AIR + SIG_NXDN * SIG_EV_COUNT + SIG_EV_BEGIN, v_sigout, n_sigout),
+	LIST(TRN(SIG_ROW_NXDN_END_TONE, "NXDN end tone"), "roger signaling", UI_SET_SIG_AIR + SIG_NXDN * SIG_EV_COUNT + SIG_EV_END, v_sigout, n_sigout),
+	LIST(TRN(SIG_ROW_NXDN_IDLE_TONE, "NXDN idle tone"), "channel free signaling", UI_SET_SIG_AIR + SIG_NXDN * SIG_EV_COUNT + SIG_EV_IDLE, v_sigout_local, n_sigout_local),
+#endif
+#if CONFIG_YSF
+	LIST(TRN(SIG_ROW_YSF_START_TONE, "YSF start tone"), "talk permit roger signaling", UI_SET_SIG_AIR + SIG_YSF * SIG_EV_COUNT + SIG_EV_BEGIN, v_sigout, n_sigout),
+	LIST(TRN(SIG_ROW_YSF_END_TONE, "YSF end tone"), "roger signaling", UI_SET_SIG_AIR + SIG_YSF * SIG_EV_COUNT + SIG_EV_END, v_sigout, n_sigout),
+	LIST(TRN(SIG_ROW_YSF_IDLE_TONE, "YSF idle tone"), "channel free signaling", UI_SET_SIG_AIR + SIG_YSF * SIG_EV_COUNT + SIG_EV_IDLE, v_sigout_local, n_sigout_local),
 #endif
 #if CONFIG_FM_TX_TONES
 	LIST(TRN(SIG_ROW_FM_START_TONE, "FM start tone"), "signaling", UI_SET_SIG_FM + SIG_EV_BEGIN, v_sigout, n_sigout),
@@ -7795,10 +7809,10 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_VOICE_PROMPTS:
 		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
 	case UI_SET_TALK_PERMIT:
-		return CONFIG_DMR && CONFIG_BEEP ? NULL :
+		return (CONFIG_DMR || CONFIG_AIR) && CONFIG_BEEP ? NULL :
 			TR(WHY_PERMIT_TONE_NOT_IN_BUILD, "Talk permit tone: not in this build");
 	case UI_SET_CALL_END_TONE:
-		return CONFIG_DMR && CONFIG_BEEP ? NULL : CONFIG_BEEP ?
+		return (CONFIG_DMR || CONFIG_AIR) && CONFIG_BEEP ? NULL : CONFIG_BEEP ?
 			TR(WHY_DMR_NOT_IN_BUILD, "DMR: not in this build") :
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build");
 	case UI_SET_TOT_WARN_TONE:
@@ -7808,6 +7822,7 @@ static const char *set_why_not(const set_item_t *s)
 	case UI_SET_SIG_DMR ... UI_SET_SIG_DMR_LAST:
 		return CONFIG_DMR && CONFIG_BEEP ? NULL : CONFIG_BEEP ? TR(WHY_DMR_NOT_IN_BUILD, "DMR: not in this build") :
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build");
+	case UI_SET_SIG_AIR ... UI_SET_SIG_AIR_LAST:
 	case UI_SET_SIG_FM ... UI_SET_SIG_FM_LAST:
 		return CONFIG_BEEP ? NULL : TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build");
 	case UI_SET_SCAN_TONE:

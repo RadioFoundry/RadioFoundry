@@ -449,11 +449,19 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
                 n = len(data) * 4
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 # clip_hz: a bench board's deviation limit, which the 9600 bit/s shape's overshoot passes
+                tones = radio.view(["audio", "features"])
                 tx = sdr_bench.tx_start("fsk4", mhz, None, air="nxdn", max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
                                         baud=baud, dev_hz=dev, clip_hz=4064)
+                heard = False
+                end = time.monotonic() + n / baud + 1.0
+                while time.monotonic() < end and not tx.over.is_set() and not heard:
+                    heard = radio.view(["nxdn"]).get("nxdn.played") == "1"
+                    time.sleep(0.1)
                 tx.wait(n / baud + 30)
             time.sleep(0.6)
             v1 = radio.view(["core", "nxdn"])
+            if heard:
+                radio.check_voice_tones(tones)
         finally:
             L.nxdn_settings(**old)
     return v0, v1

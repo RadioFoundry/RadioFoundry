@@ -215,6 +215,9 @@ static __attribute__((noinline)) int32_t setting_get_radio(uint8_t id)
 	case UI_SET_SIG_FM ... UI_SET_SIG_FM_LAST:
 		radio_get_settings(&rs);
 		return rs.sig_fm[id - UI_SET_SIG_FM];
+	case UI_SET_SIG_AIR ... UI_SET_SIG_AIR_LAST:
+		radio_get_settings(&rs);
+		return rs.sig_air[(id - UI_SET_SIG_AIR) / SIG_EV_COUNT][(id - UI_SET_SIG_AIR) % SIG_EV_COUNT];
 	case UI_SET_SIG_HZ ... UI_SET_SIG_HZ_LAST:
 		radio_get_settings(&rs);
 		return rs.sig_hz[(id - UI_SET_SIG_HZ) / SIG_STEPS][(id - UI_SET_SIG_HZ) % SIG_STEPS];
@@ -471,6 +474,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_TALK_PERMIT:
 	case UI_SET_SCAN_TONE:
 #if !CONFIG_SIG_TONES
+	case UI_SET_SIG_AIR ... UI_SET_SIG_AIR_LAST:
 	case UI_SET_SIG_DMR ... UI_SET_SIG_STEP:	// nothing to set in this build (the menu has no row)
 #endif
 #if CONFIG_SFR
@@ -732,6 +736,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		return data_id_post(data_row_key(id), (uint32_t)value);
 #endif
 #if CONFIG_SIG_TONES
+	case UI_SET_SIG_AIR ... UI_SET_SIG_AIR_LAST:
 	case UI_SET_SIG_DMR ... UI_SET_SIG_STEP:
 		return sig_post(id, value);
 #endif
@@ -1104,6 +1109,8 @@ static sig_event_t sig_event_of(uint8_t id, int32_t value)
 		ev = id - UI_SET_SIG_DMR;
 	else if (id >= UI_SET_SIG_FM && id <= UI_SET_SIG_FM_LAST)
 		ev = id - UI_SET_SIG_FM;
+	else if (id >= UI_SET_SIG_AIR && id <= UI_SET_SIG_AIR_LAST)
+		ev = (id - UI_SET_SIG_AIR) % SIG_EV_COUNT;
 	else if (id >= UI_SET_SIG_HZ && id <= UI_SET_SIG_HZ_LAST)
 		ev = (id - UI_SET_SIG_HZ) / SIG_STEPS;
 	else if (id >= UI_SET_SIG_MS && id <= UI_SET_SIG_MS_LAST)
@@ -1121,6 +1128,8 @@ static void sig_change(sig_rec_t *r, uint8_t id, int32_t value)
 		r->dmr = (uint8_t)(x > 255u ? 255u : x);
 	} else if (id >= UI_SET_SIG_FM && id <= UI_SET_SIG_FM_LAST) {
 		r->fm = (uint8_t)(x > 255u ? 255u : x);
+	} else if (id >= UI_SET_SIG_AIR && id <= UI_SET_SIG_AIR_LAST) {
+		r->air[(id - UI_SET_SIG_AIR) / SIG_EV_COUNT] = (uint8_t)(x > 255u ? 255u : x);
 	} else if (id >= UI_SET_SIG_HZ && id <= UI_SET_SIG_HZ_LAST) {
 		r->hz[(id - UI_SET_SIG_HZ) % SIG_STEPS] = (uint16_t)(x > 0xFFFFu ? 0xFFFFu : x);
 	} else if (id >= UI_SET_SIG_MS && id <= UI_SET_SIG_MS_LAST) {
