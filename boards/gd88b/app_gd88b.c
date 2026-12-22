@@ -52,7 +52,7 @@
 #define DIPLEX0_UART3		0x6000u		// IO_DIPLEX0 bits 13 / 14: PTA13 / PTA14 are UART3 TXD / RXD
 #define WD_STALL_MS		2000u		// the idle task feeds the watchdog only while the task runs this recently
 
-// The first stage's long window (boot/gd88b): STAY at STAY_ADDR, then a jump to the stage
+// The BL2's long window (boot/gd88b): STAY at STAY_ADDR, then a jump to the stage
 #define STAY_ADDR		0x0004FFF8u
 #define STAY_MAGIC		0x53544159u
 #define STAGE_UART_DIV		20u		// at the loader's 36 MHz APB: 112500, A's UART3 under A's stub (boot/gd88b/boot.c)
@@ -203,7 +203,7 @@ static void op_status(rx2_status_t *st)
 	st->active = sq.open;
 }
 
-// Into the first stage's long window, for an update through A (rx2-link.md 4): from RAM with interrupts off, the
+// Into the BL2's long window, for an update through A (rx2-link.md 4): from RAM with interrupts off, the
 // transmitter off, the watchdog off and the clocks and flash controller as the loader left them, then the stage, which
 // sets up UART3 at 115200 for the boot ROM's handshake again
 static HRC_RAMFUNC __attribute__((noreturn)) void enter_stage(void)

@@ -44,11 +44,13 @@ static uint32_t get32(const uint8_t *p)
 
 bool at32_board_parse(const uint8_t *rec, uint32_t n, at32_board_t *b)
 {
-	if (n != AT32_REC_LEN || rec[AT32_REC_BOARD] == 0 || rec[AT32_REC_FORMAT] != AT32_REC_LAYOUT ||
+	bool nand = n == AT32_REC_LEN_NAND && rec[AT32_REC_FORMAT] == AT32_REC_LAYOUT_NAND;
+	if (!(nand || (n == AT32_REC_LEN && rec[AT32_REC_FORMAT] == AT32_REC_LAYOUT)) || rec[AT32_REC_BOARD] == 0 ||
 	    rec[AT32_REC_ZERO] != 0 || rec[AT32_REC_ZERO + 1] != 0) {
 		return false;
 	}
 	b->board = rec[AT32_REC_BOARD];
 	b->app_base = get32(rec + AT32_REC_APP_BASE);
-	return true;
+	b->nand = nand;
+	return !nand || stubnand_parse(rec + AT32_REC_NAND, AT32_PORTS - 1u, &b->nand_cfg);
 }
