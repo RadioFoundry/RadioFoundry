@@ -248,6 +248,16 @@ PROFILES = {
         "entries": {"decode": 0x0, "encode": 0x260, "dec_init": 0xB4, "dec_set": 0x84, "enc_init": 0x314,
                     "enc_set": 0x2E4, "fec_init": 0x1BF8},
     },
+    # 1801.NRFB.00.003: tables 0x10 below the other DM-1801 Pro build's
+    "987636221fa521ac41650ea673ac0a282461126fd2a82afd7e3f348a0ff98edb": {
+        "name": "DM-1801 Pro program flash (1801.NRFB.00.003)", "board": "dm1801pro", "kind": "progmem", "tag": 3,
+        "size": 0x100000,
+        "code": (0x030A2264, 0x14600, 0x00016CDC),
+        "tables": (0x030686E0, 0x2F78, 0x18000EE0),
+        "code_sha256": "987636221fa521ac41650ea673ac0a282461126fd2a82afd7e3f348a0ff98edb",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
 }
 
 # DB25-D PRO stock images: plain, linked at 0x0300C000, no container (hardware-db25d.md 8). Code: 0x12B20 bytes at the
