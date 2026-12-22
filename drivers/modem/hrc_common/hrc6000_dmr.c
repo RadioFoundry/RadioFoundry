@@ -778,6 +778,18 @@ static void tx_end_check(hrc6000_dmr_t *e, uint8_t r42)
 	}
 }
 
+// Whether a receive area differs from its last read, by its FNV-1a hash
+static bool tap_changed(uint32_t *last, const uint8_t *b, uint8_t n)
+{
+	uint32_t sum = 2166136261u;
+	while (n-- > 0u) {
+		sum = (sum ^ *b++) * 16777619u;
+	}
+	bool changed = sum != *last;
+	*last = sum;
+	return changed;
+}
+
 // The slot just listened to, for a BS's outbound RC burst: EMB + RC in place of the sync (ETSI TS 102 361-1 6.4.2).
 // The chip reports nothing for it, but its receive tap (tap_addr) holds the burst with that field where a voice burst's
 // sync or EMB goes. Read the field and the voice bytes after it, which change per burst: an area unchanged since its
@@ -798,14 +810,9 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		if (addr == 0u || !hrc_read_burst(e->dev, HRC_PAGE_DATA, (uint8_t)(addr + chip->tap_field), raw, TAP_READ_LEN)) {
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
-			sum = (sum ^ raw[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		if (!tap_changed(&e->tap_sum[a], raw, TAP_READ_LEN)) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
 		e->st.rc_tap_changed++;
 		uint8_t command;
 		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command) < 0 || reported) {
@@ -1470,14 +1477,9 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 		if (addr == 0u || !p2_read(e, (uint8_t)(addr + chip->tap_field), f, sizeof(f))) {
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < sizeof(f); i++) {
-			sum = (sum ^ f[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		if (!tap_changed(&e->tap_sum[a], f, sizeof(f))) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
 		uint8_t cc, l;
 		bool pi;
 		int err = dmrFecEmbDecode((uint16_t)((uint16_t)f[0] << 8 | f[5]), &cc, &pi, &l);
@@ -1552,14 +1554,9 @@ static void key_tap_read(hrc6000_dmr_t *e, int8_t ts)
 		if (addr == 0u || !p2_read(e, (uint8_t)(addr + chip->tap_field), raw, sizeof(raw))) {
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < sizeof(raw); i++) {
-			sum = (sum ^ raw[i]) * 16777619u;
-		}
-		if (sum == e->key_sum[a]) {
+		if (!tap_changed(&e->key_sum[a], raw, sizeof(raw))) {
 			continue;
 		}
-		e->key_sum[a] = sum;
 		if (!dmrFecPrivacyFromField(raw, cc_any(e) ? 0xFFu : e->cc_cur, &al, &k)) {
 			continue;
 		}

@@ -387,16 +387,19 @@ static void testReverseChannel(void)
 	// Burst F of an AES-256 call, key ID 1, measured on air
 	CHECK(dmrFecPrivacyField(0x25, 1) == 0x44428881u, "privacy burst F field: as on air");
 	uint8_t alg = 0, key = 0;
-	int named = 0;
+	int named = 0, misread = 0;
 	for (int k = 0; k < 256; k++) {
 		for (uint8_t a = 1; a < 8; a++) {
 			uint32_t f = dmrFecPrivacyField(a, (uint8_t)k);
 			named += dmrFecPrivacyFieldDecode(f, &alg, &key) && alg == a && key == k;
-			f ^= 1u << (k % 32) | 1u << ((k * 7 + a) % 32);	// up to two bit errors
+			f ^= 1u << (k % 32);	// any one bit error is corrected
 			named += dmrFecPrivacyFieldDecode(f, &alg, &key) && alg == a && key == k;
+			f ^= 1u << ((k * 7 + a) % 32);	// two are corrected or refused, never misread
+			misread += dmrFecPrivacyFieldDecode(f, &alg, &key) && (alg != a || key != k);
 		}
 	}
 	CHECK(named == 2 * 256 * 7, "privacy field: %d of %d decoded", named, 2 * 256 * 7);
+	CHECK(misread == 0, "privacy field: %d misread with two bit errors", misread);
 	int wrong = dmrFecPrivacyFieldDecode(0, &alg, &key);	// a null fragment
 	for (uint8_t c = 0; c < 16; c++)
 		wrong += dmrFecPrivacyFieldDecode(dmrFecRcEncode(c), &alg, &key);

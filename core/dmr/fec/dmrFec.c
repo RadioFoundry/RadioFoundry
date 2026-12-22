@@ -612,14 +612,7 @@ bool dmrFecPrivacyFieldDecode(uint32_t field, uint8_t *alg, uint8_t *keyId)
 			row = (uint16_t)((row << 1) | ((field >> (31 - (((2 * j + copy) * 17) % 32))) & 1u));
 		}
 
-		uint16_t h15 = (uint16_t)(row >> 1);
-
-		if (!dmrFecHamming15113Correct(&h15))
-		{
-			continue;
-		}
-
-		uint8_t a = (uint8_t)((h15 >> 4) & 0x07u), k = (uint8_t)(h15 >> 7);
+		uint8_t a = (uint8_t)((row >> 5) & 0x07u), k = (uint8_t)(row >> 8);
 
 		// A null fragment is all zeros, the field of algorithm 0
 		if (a != 0 && popcount32(dmrFecPrivacyField(a, k) ^ field) <= 2)
