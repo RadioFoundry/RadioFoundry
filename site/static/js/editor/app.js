@@ -12,7 +12,7 @@ import { decode, encode, empty, remove, validate, newChannel, newContact, number
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_POWER } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
@@ -424,7 +424,7 @@ function radioTab() {
 		if (rec == null) {
 			return h("section", { class: "sig-card sig-off" }, h("div", { class: "sig-head" }, title,
 				h("span", { class: "small muted sig-state" }, t("editor.sig.unset")),
-				button(t("editor.sig.customize"), () => put({ dmr: 0, fm: 0, hz: Array(SIG_STEPS).fill(0), ms: Array(SIG_STEPS).fill(0) }), { quiet: true })));
+				button(t("editor.sig.customize"), () => put({ dmr: 0, fm: 0, hz: Array(row.steps).fill(0), ms: Array(row.steps).fill(0) }), { quiet: true })));
 		}
 		const outputs = (key, air) => {
 			const o = h("select", { id: `${id}-${key}` },
@@ -432,6 +432,15 @@ function radioTab() {
 			o.value = String(rec[key]);
 			o.addEventListener("change", () => put({ ...rec, [key]: Number(o.value) }));
 			return h("div", { class: "form-row" }, h("label", { for: o.id }, t(`editor.sig.${key}`)), o);
+		};
+		// power-on: one setting for every mode, kept in both bytes (kv.js RECORD_KEYS power): off, the standard sound
+		// or the melody of the steps
+		const powerSetting = () => {
+			const o = h("select", { id: `${id}-out` },
+				...[SIG_POWER.none, SIG_POWER.standard, SIG_POWER.custom].map((v) => h("option", { value: String(v) }, t(`editor.sig.power.${v}`))));
+			o.value = String(rec.dmr);
+			o.addEventListener("change", () => put({ ...rec, dmr: Number(o.value), fm: Number(o.value) }));
+			return h("div", { class: "form-row" }, h("label", { for: o.id }, t("editor.sig.power_label")), o);
 		};
 		// a step's cell: a number that stays as typed until it is valid; an out of range one is marked, never clamped
 		const cell = (key, i, max, step) => {
@@ -447,7 +456,7 @@ function radioTab() {
 		};
 		// the chain ends at the first step of 0 ms (kv.js, sigtone.h), so the steps after it are shown dimmed
 		let ended = false;
-		const rows = Array.from({ length: SIG_STEPS }, (_, i) => {
+		const rows = Array.from({ length: row.steps }, (_, i) => {
 			const dim = ended;
 			if (rec.ms[i] === 0) ended = true;
 			return h("tr", { class: dim ? "sig-dim" : "" }, h("th", { scope: "row" }, String(i + 1)),
@@ -458,16 +467,16 @@ function radioTab() {
 			if (m === 0) break;
 			total += m;
 		}
-		const sum = h("p", { class: "small sig-total" + (total > SIG_MS_MAX ? " ed-err" : " muted") },
-			total === 0 ? t("editor.sig.empty") : t(total > SIG_MS_MAX ? "editor.sig.over" : "editor.sig.total", { ms: total, max: SIG_MS_MAX }));
+		const sum = h("p", { class: "small sig-total" + (total > row.maxMs ? " ed-err" : " muted") },
+			total === 0 ? t("editor.sig.empty") : t(total > row.maxMs ? "editor.sig.over" : "editor.sig.total", { ms: total, max: row.maxMs }));
 		const roll = h("div", { class: "sig-roll", role: "img", "aria-label": t("editor.sig.roll", { ms: total }) });
-		roll.innerHTML = sigRollSvg(rec);
-		const play = button(t("editor.sig.play"), () => sigPlay(rec, play, t), { quiet: true });
+		roll.innerHTML = sigRollSvg(rec, row.maxMs);
+		const play = button(t("editor.sig.play"), () => sigPlay(rec, row.maxMs, play, t), { quiet: true });
 		return h("section", { class: "sig-card" },
 			h("div", { class: "sig-head" }, title, play, button(t("editor.sig.reset"), () => put(null), { quiet: true })),
 			h("div", { class: "sig-body" },
-				h("div", { class: "sig-side" }, h("div", { class: "sig-outs" }, outputs("dmr", row.air), outputs("fm", row.fmAir)), roll, sum),
-				h("div", { class: "sig-tables" }, ...[rows.slice(0, SIG_STEPS / 2), rows.slice(SIG_STEPS / 2)].map((half) =>
+				h("div", { class: "sig-side" }, h("div", { class: "sig-outs" }, ...(row.power ? [powerSetting()] : [outputs("dmr", row.air), outputs("fm", row.fmAir)])), roll, sum),
+				h("div", { class: "sig-tables" }, ...[rows.slice(0, row.steps / 2), rows.slice(row.steps / 2)].map((half) =>
 					h("table", { class: "sig-steps" },
 						h("thead", {}, h("tr", {}, h("th", {}, t("editor.sig.step_col")), h("th", {}, t("editor.sig.hz")), h("th", {}, t("editor.sig.ms")))),
 						h("tbody", {}, ...half))))));
@@ -502,37 +511,38 @@ function radioTab() {
 
 // --- Signaling tone roll and preview ---
 
-// The chain as a pitch against time: a bar a step, as wide as it lasts on a fixed axis of SIG_MS_MAX and as high as its
-// frequency (0 to SIG_HZ_MAX). A pause is a tick on the baseline. Steps after the first of 0 ms are not drawn; what is
-// past the limit is marked. Numbers only, so it is safe to set as markup
-function sigRollSvg(rec) {
-	const W = 900, H = 72, pad = 2;
+// The chain as a pitch against time: a bar a step, as wide as it lasts on a fixed axis of the chain's limit (maxMs) and
+// as high as its frequency (0 to SIG_HZ_MAX). A pause is a tick on the baseline. Steps after the first of 0 ms are not
+// drawn; what is past the limit is marked. Numbers only, so it is safe to set as markup
+function sigRollSvg(rec, maxMs) {
+	const W = maxMs, H = 72, pad = 2, gap = Math.max(2, W / 450);
 	let x = 0, out = "";
-	for (let i = 0; i < SIG_STEPS && rec.ms[i] > 0; i++) {
+	for (let i = 0; i < rec.ms.length && rec.ms[i] > 0; i++) {
 		const w = rec.ms[i], hz = Math.min(rec.hz[i], SIG_HZ_MAX);
-		const over = x + w > SIG_MS_MAX;
+		const over = x + w > maxMs;
 		const cls = over ? "sig-r-over" : "sig-r-bar";
-		if (hz === 0) out += `<rect class="sig-r-pause" x="${x}" y="${H - 3}" width="${Math.max(w - 2, 1)}" height="3"/>`;
+		if (hz === 0) out += `<rect class="sig-r-pause" x="${x}" y="${H - 3}" width="${Math.max(w - gap, 1)}" height="3"/>`;
 		else {
 			const bh = Math.max(4, Math.round((hz / SIG_HZ_MAX) * (H - pad * 2)));
-			out += `<rect class="${cls}" x="${x}" y="${H - bh}" width="${Math.max(w - 2, 1)}" height="${bh}" rx="2"/>`;
+			out += `<rect class="${cls}" x="${x}" y="${H - bh}" width="${Math.max(w - gap, 1)}" height="${bh}" rx="2"/>`;
 		}
 		x += w;
 	}
-	const grid = [300, 600].map((g) => `<line class="sig-r-grid" x1="${g}" x2="${g}" y1="0" y2="${H}"/>`).join("");
+	const grid = [W / 3, (2 * W) / 3].map((g) => `<line class="sig-r-grid" x1="${g}" x2="${g}" y1="0" y2="${H}"/>`).join("");
 	return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" focusable="false"><rect class="sig-r-bg" width="${W}" height="${H}" rx="4"/>${grid}${out}</svg>`;
 }
 
 let sigAudio = null;
-// Plays the chain on the browser's speaker: a sine a step with 2 ms fades, as the radio makes it (sigtone.c)
-function sigPlay(rec, btn, t) {
+// Plays the chain on the browser's speaker: a sine a step with 2 ms fades, as the radio makes it (sigtone.c), cut at
+// the chain's limit (maxMs) as the radio cuts it
+function sigPlay(rec, maxMs, btn, t) {
 	try {
 		sigAudio = sigAudio || new (window.AudioContext || window.webkitAudioContext)();
 		const ctx = sigAudio;
 		const now = ctx.currentTime + 0.05;
 		let at = now;
-		for (let i = 0; i < SIG_STEPS && rec.ms[i] > 0; i++) {
-			const d = Math.min(rec.ms[i], SIG_MS_MAX) / 1000;
+		for (let i = 0; i < rec.ms.length && rec.ms[i] > 0 && at < now + maxMs / 1000; i++) {
+			const d = Math.min(rec.ms[i], SIG_MS_MAX, maxMs - (at - now) * 1000) / 1000;
 			if (rec.hz[i] > 0) {
 				const o = ctx.createOscillator(), g = ctx.createGain();
 				o.frequency.value = Math.min(rec.hz[i], SIG_HZ_MAX);

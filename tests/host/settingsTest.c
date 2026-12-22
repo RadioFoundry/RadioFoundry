@@ -840,8 +840,8 @@ static void test_crash_bits(void)
 	CHECK(settings_theme(&s) == 3);
 }
 
-// The Settings > Sound tones share sound_flags with the knob lock: each keeps its bits, and firmware from before the
-// tones (which only sets and clears SETTINGS_KNOB_LOCK) leaves them as they are
+// The Settings > Sound tones and the power-on tone share sound_flags with the knob lock: each keeps its bits, and
+// firmware from before them (which only sets and clears SETTINGS_KNOB_LOCK) leaves them as they are
 static void test_sound_flags(void)
 {
 	settings_t s;
@@ -857,6 +857,15 @@ static void test_sound_flags(void)
 	s.sound_flags |= SETTINGS_KNOB_LOCK;
 	settings_set_tones_off(&s, 0);
 	CHECK(settings_tones_off(&s) == 0 && s.sound_flags == SETTINGS_KNOB_LOCK);
+	CHECK(settings_sig_power(&s) == 0);		// an older record: no power-on tone
+	settings_set_sig_power(&s, 3);
+	settings_set_tones_off(&s, 0x0F);
+	s.sound_flags &= (uint8_t)~SETTINGS_KNOB_LOCK;
+	CHECK(settings_sig_power(&s) == 3 && settings_tones_off(&s) == 0x0F && s.sound_flags == 0xFC);
+	settings_set_sig_power(&s, 0x06);		// only two bits are kept
+	CHECK(settings_sig_power(&s) == 2 && settings_tones_off(&s) == 0x0F && !(s.sound_flags & SETTINGS_KNOB_LOCK));
+	settings_set_sig_power(&s, 0);
+	CHECK(s.sound_flags == 0xF0);
 }
 
 // The last dual watch B in beeps bits 1-7 and mic_gain bits 4-7: every code reads back, beeps and the mic gain stay

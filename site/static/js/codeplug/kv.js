@@ -32,21 +32,32 @@ export const KEY = Object.fromEntries(KEYS.map((k) => [k.name, k.key]));
 // The record keys the editor knows (3.2): one per signaling tone event (Settings > Signaling tones), 32 bytes each: the
 // outputs for DMR and FM (0 the radio's own sound, 1 off, 2 speaker, 3 on air, 4 both), then ten frequencies (u16) and ten
 // lengths in 10 ms units; the first five of each come first, as the first version's 17 byte record had them, and the
-// other five follow. In the model a record is {dmr, fm, hz: [10], ms: [10]}, the lengths in ms (0 ends the chain);
-// null is an absent key. air: the event has an on-air copy (the end of a reception has none); fmAir: and FM sends it
+// other five follow. In the model a record is {dmr, fm, hz: [steps], ms: [steps]}, the lengths in ms (0 ends the
+// chain); null is an absent key. air: the event has an on-air copy (the end of a reception and power-on have none);
+// fmAir: and FM sends it; steps, maxMs: the chain's steps and total. power: the power-on tone (codeplug-settings.md
+// 3.3), one setting for every mode in the DMR byte (SIG_POWER: 0 none, 2 standard, 3 custom; 1 reads as 0; the FM byte
+// is written the same and ignored when read), and a melody of 32 steps: 98 bytes, steps 11 to 32 after the first 32
 export const SIG_STEPS = 10;
+export const SIG_POWER_STEPS = 32;
+export const SIG_POWER_MAX_MS = 10000;
+export const SIG_POWER = { none: 0, off: 1, standard: 2, custom: 3 };
 export const SIG_BASE = 5;	// the steps laid out as the first version's record had them
 export const SIG_HZ_MAX = 3400;
 export const SIG_HZ_UNIT = 10;	// frequencies are multiples of this
 export const SIG_MS_MAX = 900;	// a step's length, and the chain's total: the radio cuts it to this
 export const SIG_REC_LEN = 2 + 3 * SIG_STEPS;
-// Byte offsets of step i's frequency and length in a record
-const recHz = (i) => i < SIG_BASE ? 2 + 2 * i : 2 + 3 * SIG_BASE + 2 * (i - SIG_BASE);
-const recMs = (i) => i < SIG_BASE ? 2 + 2 * SIG_BASE + i : 2 + 3 * SIG_BASE + 2 * (SIG_STEPS - SIG_BASE) + (i - SIG_BASE);
+export const SIG_REC_MAX = 2 + 3 * SIG_POWER_STEPS;	// the power-on record
+// Byte offsets of step i's frequency and length in a record (the power-on melody's steps past the tenth after the rest)
+const recHz = (i) => i >= SIG_STEPS ? SIG_REC_LEN + 2 * (i - SIG_STEPS)
+	: i < SIG_BASE ? 2 + 2 * i : 2 + 3 * SIG_BASE + 2 * (i - SIG_BASE);
+const recMs = (i) => i >= SIG_STEPS ? SIG_REC_LEN + 2 * (SIG_POWER_STEPS - SIG_STEPS) + (i - SIG_STEPS)
+	: i < SIG_BASE ? 2 + 2 * SIG_BASE + i : 2 + 3 * SIG_BASE + 2 * (SIG_STEPS - SIG_BASE) + (i - SIG_BASE);
+const recLen = (steps) => 2 + 3 * steps;
 export const RECORD_KEYS = [
-	{ name: "sigBegin", key: 0x0007, type: "record", air: true, fmAir: true },
-	{ name: "sigEnd", key: 0x0008, type: "record", air: true, fmAir: true },
-	{ name: "sigIdle", key: 0x0009, type: "record", air: false, fmAir: false },
+	{ name: "sigBegin", key: 0x0007, type: "record", air: true, fmAir: true, steps: SIG_STEPS, maxMs: SIG_MS_MAX },
+	{ name: "sigEnd", key: 0x0008, type: "record", air: true, fmAir: true, steps: SIG_STEPS, maxMs: SIG_MS_MAX },
+	{ name: "sigIdle", key: 0x0009, type: "record", air: false, fmAir: false, steps: SIG_STEPS, maxMs: SIG_MS_MAX },
+	{ name: "sigPowerOn", key: 0x000A, type: "record", air: false, fmAir: false, power: true, steps: SIG_POWER_STEPS, maxMs: SIG_POWER_MAX_MS },
 ];
 const SCALAR_MAX = 8;	// a scalar's widest value
 
@@ -140,11 +151,12 @@ export function idValue(id) {
 	return Uint8Array.of(id & 0xFF, (id >>> 8) & 0xFF, (id >>> 16) & 0xFF, (id >>> 24) & 0xFF);
 }
 
-// Whether rec is a record row's setting takes: the outputs the event has, a frequency up to 3400 Hz in steps of 10, each
-// length a multiple of 10 ms up to 900
+// Whether rec is a record row's setting takes: the outputs the event has (power-on: 0 to 3), its number of steps, a
+// frequency up to 3400 Hz in steps of 10, each length a multiple of 10 ms up to 900
 export function recordValid(row, rec) {
-	if (!rec || !Array.isArray(rec.hz) || !Array.isArray(rec.ms) || rec.hz.length !== SIG_STEPS || rec.ms.length !== SIG_STEPS) return false;
-	const out = (v, air) => Number.isInteger(v) && v >= 0 && v <= 4 && (air || (v !== 3 && v !== 4));
+	if (!rec || !Array.isArray(rec.hz) || !Array.isArray(rec.ms) || rec.hz.length !== row.steps || rec.ms.length !== row.steps) return false;
+	const out = row.power ? (v) => Number.isInteger(v) && v >= 0 && v <= SIG_POWER.custom
+		: (v, air) => Number.isInteger(v) && v >= 0 && v <= 4 && (air || (v !== 3 && v !== 4));
 	return out(rec.dmr, row.air) && out(rec.fm, row.fmAir)
 		&& rec.hz.every((x) => Number.isInteger(x) && x >= 0 && x <= SIG_HZ_MAX && x % SIG_HZ_UNIT === 0)
 		&& rec.ms.every((x) => Number.isInteger(x) && x >= 0 && x <= SIG_MS_MAX && x % 10 === 0);
@@ -155,23 +167,27 @@ export function recordValid(row, rec) {
 export function getRecord(entries, row) {
 	const v = getValue(entries, row.key);
 	if (!v || v.length === 0) return null;
-	const b = new Uint8Array(SIG_REC_LEN);
-	b.set(v.subarray(0, SIG_REC_LEN));
-	const rec = { dmr: b[0], fm: b[1], hz: [], ms: [] };
-	for (let i = 0; i < SIG_STEPS; i++) {
+	const n = recLen(row.steps);
+	const b = new Uint8Array(n);
+	b.set(v.subarray(0, n));
+	const rec = { dmr: b[0], fm: row.power ? b[0] : b[1], hz: [], ms: [] };
+	for (let i = 0; i < row.steps; i++) {
 		rec.hz.push(u16(b, recHz(i)));
 		rec.ms.push(b[recMs(i)] * 10);
 	}
-	return recordValid(row, rec) ? rec : null;
+	if (!recordValid(row, rec)) return null;
+	if (row.power && rec.dmr === SIG_POWER.off) rec.dmr = rec.fm = SIG_POWER.none;	// Off, as a writer may take it: no tone
+	return rec;
 }
 
-// The value a writer stores for a record: its 32 bytes. A stored value longer than that keeps the bytes after them (4)
+// The value a writer stores for a record: 32 bytes, 98 for the power-on melody (its steps tell). A stored value longer
+// than that keeps the bytes after them (4)
 export function recordValue(rec, old = null) {
-	const b = new Uint8Array(Math.max(SIG_REC_LEN, old ? old.length : 0));
+	const b = new Uint8Array(Math.max(recLen(rec.hz.length), old ? old.length : 0));
 	if (old) b.set(old);
 	b[0] = rec.dmr;
 	b[1] = rec.fm;
-	for (let i = 0; i < SIG_STEPS; i++) {
+	for (let i = 0; i < rec.hz.length; i++) {
 		b[recHz(i)] = rec.hz[i] & 0xFF;
 		b[recHz(i) + 1] = rec.hz[i] >> 8;
 		b[recMs(i)] = rec.ms[i] / 10;
