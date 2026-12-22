@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // TYT MD-2017 / Retevis RT82: board descriptor, key map and what sets the radio apart in the UV380 family
-// (boards/uv380_family/uvf.h, docs/spec/hardware-md2017.md). Its wiring is the family's UVF_PINS_MD2017 pin map
+// (boards/uv380_family/uvf.h). Its wiring is the family's UVF_PINS_MD2017 pin map
 #include "board.h"
 #include "config.h"
 #include "../uv380_family/uvf.h"
@@ -20,7 +20,7 @@
 #include "hostlink/hostlink_ppp.h"
 #endif
 
-// Matrix positions, [row][column D0..D7] (hardware-md2017.md 5): the family's digit positions, MENU and BACK where the
+// Matrix positions, [row][column D0..D7]: the family's digit positions, MENU and BACK where the
 // others have up and down, P1 and P2 where they have green and red, SK3 and the ring's center on row 2. The ring's four directions and
 // the orange top key have their own lines (input_uvf.c)
 const uint8_t uvf_key_matrix[3][8] = {
@@ -33,7 +33,7 @@ const uint8_t uvf_key_matrix[3][8] = {
 static void init(void)
 {
 #if CONFIG_GPS
-	uvf_gps_init();	// the GPS builds' module on PA10 / PA9 (hardware-md2017.md 9)
+	uvf_gps_init();	// the GPS builds' module on PA10 / PA9
 #endif
 }
 
@@ -43,9 +43,8 @@ static const uvf_power_band_t power5[2] = {
 	{ .frac = { 838, 809 } },
 };
 
-// hardware-md2017.md: 2 (the main AT1846S at 0x2E, the second receiver's at 0x71), 4 (the family's panel table: the
-// TYT images run the same init), 7 (battery and volume pot: the family's divider and this radio's pot ends, both
-// unconfirmed), 8 (the family's calibration layout; the power fractions and k factors are the family's until measured)
+// The main AT1846S at 0x2E and the second receiver's at 0x71; the family's panel table, battery divider and calibration
+// layout. The volume pot ends, power fractions and k factors are unconfirmed on this radio
 const uvf_variant_t uvf_variant = {
 	.rf_addr = { 0x2E, 0x71 },
 	.panel_type = { 0, 1, 2, 3 },
@@ -77,7 +76,7 @@ static const char *const power_names[] = { "250mW", "500mW", "1W", "2.5W", "5W" 
 
 // docs/ux/information-architecture.md 7.1. MENU and the ring's center select, BACK goes back, the ring's directions
 // are the arrow keys (no channel knob: the arrows step the channel). The side keys top to bottom are SK1, SK2 and SK3
-// (hardware-md2017.md 5); P1 and P2 the programmable front keys; the orange top key is the emergency key, held, where
+//; P1 and P2 the programmable front keys; the orange top key is the emergency key, held, where
 // that is built
 #if CONFIG_DMR_EMERGENCY
 #define TOP_LONG	ACT_EMERGENCY
@@ -136,7 +135,7 @@ static const hal_cps_t cps = {
 
 const board_t board = {
 	.name = "MD-2017",
-	// CAP_GPS: the GPS builds; board_t.gps says whether this one has the module (hardware-md2017.md 9)
+	// CAP_GPS: the GPS builds; board_t.gps says whether this one has the module
 	.caps = CAP_KEYPAD | CAP_VOLUME_POT | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),

@@ -110,7 +110,7 @@ bool uvf_modem_burst(uint8_t page, uint8_t reg, const uint8_t *buf, uint16_t len
 
 // Physical key bits returned by uvf_input.scan(), the family's keys: a radio's matrix (uvf_key_matrix, hardware-dm1701.md
 // 10.1) uses the ones it has (the MD-UV380 has no P1/P2 and no SK3). The MD-2017's ring adds left and right (and drives
-// up and down), its ring center is OK and its orange top key TOP (hardware-md2017.md 5)
+// up and down), its ring center is OK and its orange top key TOP
 enum {
 	KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9,
 	KEY_STAR, KEY_HASH, KEY_UP, KEY_DOWN, KEY_GREEN, KEY_RED,

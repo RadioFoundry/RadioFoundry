@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 The RadioFoundry Authors */
-/* TYT MD-2017, STM32F405VG, application behind the stock bootloader (docs/spec/hardware-md2017.md 1; the layout
- * of hardware-dm1701.md 1.4, 1.5). Codec (docs/spec/codec-placement.md, "STM32 radios"; docs/spec/codec-md2017.md): the
+/* TYT MD-2017, STM32F405VG, application behind the bootloader (the layout
+ * of hardware-dm1701.md 1.4, 1.5). Codec (docs/spec/codec-placement.md, "STM32 radios"): the
  * merge on the user's machine puts the codec's tables at their address in the TYT image (sectors 10 and 11), its code
  * right after them and the descriptor that says where at 0x080FFF80. The code runs in place.
  *

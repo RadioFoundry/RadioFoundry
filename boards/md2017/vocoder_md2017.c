@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// MD-2017 vocoder: the radio's own AMBE+2 codec run in place from flash (docs/spec/codec-placement.md, "STM32 radios";
-// the codec: docs/spec/codec-md2017.md). Any build listed below can be the donor (TYT 4.05, Retevis RT82 4.15 and
+// MD-2017 vocoder: the radio's own AMBE+2 codec run in place from flash (docs/spec/codec-placement.md, "STM32 radios"). Any build listed below can be the donor (TYT 4.05, Retevis RT82 4.15 and
 // EXXT_V2); they hold the UV380 family's codec at their own addresses. The merge (rfoundry, tools/codec_extract.py, the
 // web flasher) writes the codec's tables at their address in that build (cut to the codec's own data), its code right
 // after them, word aligned, and the descriptor at the end of sector 11 (platform/cortexm/codec_desc.h). The calls and
@@ -18,7 +17,7 @@
 // The id tools/rfoundry and the release manifests use for the codec (stockfw.py MD2017_CODEC): one for every build
 #define CODEC_ID		"md2017-405-s11"
 
-// Entry offsets from the code start: the UV380 family's codec, the same in every build (codec-md2017.md)
+// Entry offsets from the code start: the UV380 family's codec, the same in every build
 #define CODEC_ENTRIES { .encode = 0x130, .decode = 0x5D8, .enc_init = 0x284, .fec_init = 0x4CC, .dec_init = 0x6D0, \
 		.enc_params = 0x848, .enc_set = 0x1C0, .dec_set = 0x688 }
 

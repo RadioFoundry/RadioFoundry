@@ -475,9 +475,9 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 
 ## TYT MD-2017
 
-Covers the TYT MD-2017 and the Retevis RT82, with or without GPS. **In bring-up: FM and DMR voice work both
-ways on a radio; the rest is not checked.** It is the DM-1701's board design with a second receiver, a navigation ring instead of a channel knob, and more keys
-([bring-up checklist](../testing/md2017-bringup.md)).
+Covers the TYT MD-2017 and the Retevis RT82, with or without GPS. **In bring-up: FM and DMR voice work both ways on a
+radio; the rest is not checked.** It is the DM-1701's board design with a second receiver, a navigation ring instead of
+a channel knob, and more keys.
 
 ### Installing on the MD-2017
 
@@ -485,7 +485,7 @@ Follow [Installing](02-installing.md) with these values.
 
 | Item | MD-2017 |
 |---|---|
-| Stock firmware file | Any supported TYT or Retevis file ([the list](../spec/codec-md2017.md#stock-files)). It gives the bootloader key and the voice codec |
+| Stock firmware file | Any supported TYT or Retevis file. It gives the bootloader key and the voice codec |
 | Bootloader keys | Hold **PTT** and the orange top key while you turn the radio on (TYT's instructions; not checked) |
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |
 | Board name | `md2017` |

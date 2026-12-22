@@ -5829,13 +5829,13 @@
      "mem": "secreg",
      "start": 0,
      "end": 512,
-     "what": "factory calibration in security registers 1 and 2 (hardware-md2017.md 8)"
+     "what": "factory calibration in security registers 1 and 2"
     },
     {
      "mem": "secreg",
      "start": 512,
      "end": 768,
-     "what": "factory flags in security register 3: panel type, band limits (hardware-md2017.md 4, 8)"
+     "what": "factory flags in security register 3: panel type, band limits"
     }
    ],
    "keep_codec_supported": true,

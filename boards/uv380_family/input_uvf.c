@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // UV380 family keypad, side keys, PTT and encoder (docs/spec/hardware-dm1701.md section 10), or the MD-2017's top key
-// and navigation ring in place of the encoder (hardware-md2017.md 5); the matrix is the board's (uvf_key_matrix)
+// and navigation ring in place of the encoder; the matrix is the board's (uvf_key_matrix)
 // The keypad columns are the LCD data lines D0..D7: the shared scan (platform/stm32f4/fsmc_keypad) borrows them.
 #include "uvf.h"
 #include "pins.h"
@@ -87,7 +87,7 @@ void EXTI15_10_IRQHandler(void)
 #endif
 
 #ifdef PIN_NAV_UP
-// The navigation ring (hardware-md2017.md 5): each of its four lines changes level once per step in its direction.
+// The navigation ring: each of its four lines changes level once per step in its direction.
 // Sampled with the keys; each step becomes one press of that direction's arrow key (drivers/input/steplines)
 #define NAV_LINES	4
 static const struct { GPIO_TypeDef *port; uint16_t pin; uint8_t key; } nav[NAV_LINES] = {

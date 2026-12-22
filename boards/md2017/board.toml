@@ -15,18 +15,15 @@ order = 22
 aprs_tocall = "2"
 
 [docs]
-hardware = "docs/spec/hardware-md2017.md"
-codec = "docs/spec/codec-md2017.md"
 install = "docs/user/02-installing.md"
-bringup = "docs/testing/md2017-bringup.md"
 
-# One-line summaries for the site and the generated tables; the facts are in docs.hardware
+# One-line summaries for the site and the generated tables
 [hardware]
 bands = "136-174 / 400-480 MHz"
 power = "1 / 5 W"
 display = "1.77\" color, 160 × 128"
 gallery = "160x128"
-clock = { rtc = "unknown", note = "STM32 RTC on a 32.768 kHz crystal, as on the UV380 family; a coin cell is fitted (docs/spec/hardware-md2017.md 1)" }
+clock = { rtc = "unknown", note = "STM32 RTC on a 32.768 kHz crystal, as on the UV380 family; a coin cell is fitted" }
 
 [status]
 level = "bring-up"
@@ -59,15 +56,15 @@ backup = { stock = "none", rfoundry = "full", spi_size = 0x1000000 }
 mem = "secreg"
 start = 0x0
 end = 0x200
-what = "factory calibration in security registers 1 and 2 (hardware-md2017.md 8)"
+what = "factory calibration in security registers 1 and 2"
 
 [[flash.protect]]
 mem = "secreg"
 start = 0x200
 end = 0x300
-what = "factory flags in security register 3: panel type, band limits (hardware-md2017.md 4, 8)"
+what = "factory flags in security register 3: panel type, band limits"
 
-# hardware-md2017.md 11; no hold yet: the top key's name is unconfirmed on a radio
+# No hold yet: the top key's name is unconfirmed on a radio
 [flash.bootloader]
 steps = [
 	"Turn the radio off and connect the USB cable.",
@@ -77,7 +74,7 @@ steps = [
 ]
 
 # The TYT bootloader takes the same DFU protocol and sector order as the other STM32 radios', with the key the
-# family's other TYT radios use (hardware-md2017.md 11)
+# family's other TYT radios use
 [flash.dfu]
 vid = 0x0483
 pid = 0xDF11

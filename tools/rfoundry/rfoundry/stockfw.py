@@ -46,7 +46,7 @@ MD9600_KEY_SHA256 = "c3d665b297651b52310ec098e87440b147136241359c1154d474e517b04
 # supported; boards.py requires one id per board, and the site and release manifests compare it
 DM1701_CODEC = "dm1701-v0206-csv-s11"
 MDUV380_CODEC = "mduv380-1926-s11"
-# MD-2017 / RT82: the UV380 family codec in its own builds (docs/spec/codec-md2017.md), the MD-UV380 key
+# MD-2017 / RT82: the UV380 family codec in its own builds, the MD-UV380 key
 MD2017_CODEC = "md2017-405-s11"
 # A board whose layout changed reports a new id, so the flashing tools see that a radio still holds the codec where an
 # earlier release put it ("former" in the profiles: they read it back from there and move it)
@@ -2299,7 +2299,7 @@ PROFILES = {
                        "tables": (0x55648D6B, "2a388c51ec726f26514152efab7d3d5a572c5842be625f1f16f4ddfd55ecd635"),
                        "extra": [0x7AAFE1D3, 0x33E82E70, 0xFFF0E930, 0xDA18C5EF]}}],
     },
-    # TYT MD-2017 4.05 and Retevis RT82 4.15 and EXXT_V2 (codec-md2017.md): the codec placed as the MD-UV380's
+    # TYT MD-2017 4.05 and Retevis RT82 4.15 and EXXT_V2: the codec placed as the MD-UV380's
     "51944821b12066654101d3c9889472fd111525c2ed114ebeeb67bf1ff1bfc871": {
         "name": "TYT2017-UV(CSV)-V4.05.bin",
         "version": "V4.05 CSV",

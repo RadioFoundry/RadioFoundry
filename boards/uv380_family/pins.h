@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // UV380 family pin map (docs/spec/hardware-dm1701.md section 2), the same on every radio of the family but the MD-UV390
 // Plus 10 W, which swaps PC6 and PD8 (hardware-mduv380.md 3: the mduv380 board's POWER=10w build), and the MD-2017
-// (UVF_PINS_MD2017, hardware-md2017.md 2): its own RF bus, receiver switches, backlight and navigation ring, and a second
+// (UVF_PINS_MD2017): its own RF bus, receiver switches, backlight and navigation ring, and a second
 // receiver. Each board's own pins.h includes this one
 #ifndef UVF_PINS_H
 #define UVF_PINS_H
@@ -50,7 +50,7 @@
 #define PIN_AMP_EN		GPIOB, GPIO_PIN_9	// high = on
 #define PIN_RX_AUDIO_MUX	GPIOD, GPIO_PIN_9	// high = HR_C6000 line out to the amp
 #if UVF_PINS_MD2017
-#define PIN_RX2_AUDIO_MUX	GPIOD, GPIO_PIN_8	// the second receiver's gate; low with the main one on (hardware-md2017.md 2)
+#define PIN_RX2_AUDIO_MUX	GPIOD, GPIO_PIN_8	// the second receiver's gate; low with the main one on
 #endif
 #define PIN_LED_GREEN		GPIOE, GPIO_PIN_0
 #define PIN_LED_RED		GPIOE, GPIO_PIN_1
