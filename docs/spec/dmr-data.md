@@ -56,7 +56,8 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
   reads are copies under the lock given to `dmrDataServiceSetLock` (the firmware: scheduler suspend, a few
   microseconds).
 - The call stack hands every burst heard on our slot whose kind is CSBK, MBC, data header, rate 1/2 / 3/4 / 1 data
-  or USBD to the data hook. Its data SYNC first ends an open voice call.
+  or USBD to the data hook. A CSBK, an MBC header or a data
+  header with its CRC good first ends an open voice call.
 - TX (`dmr_call_data_tx`): refused while not running, while another transmission (voice or data) is on, while PTT
   is held, or while a list is already given. Through a repeater it wakes the repeater first (BS activation, as for
   voice), then sends aligned to its timing. Direct mode: aligned to the station just heard when it was heard less

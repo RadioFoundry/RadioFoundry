@@ -1351,6 +1351,14 @@ static bool general_data_burst(uint8_t kind)
 	}
 }
 
+// A data burst that ends a voice call: only the kinds whose own CRC says they were read right. A damaged voice burst can
+// be taken for data, and the blocks of a packet carry no check of their own here
+static bool data_ends_call(const dmr_burst_t *b)
+{
+	return b->crc_ok && (b->kind == DMR_BURST_CSBK || b->kind == DMR_BURST_MBC_HEADER ||
+			     b->kind == DMR_BURST_DATA_HEADER);
+}
+
 // A burst (not idle) of our color code on our slot or one not known yet. Listen-before-talk and the scan count both.
 // A dual watch look counts the slot not known only on a direct channel: through a repeater the CACH names the slot a
 // few bursts on, and until then the burst may be the other slot's call
@@ -1520,8 +1528,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		break;
 	default:
 		// A PI header keeps the call: it precedes voice too (bench 2026-10-10: headers read late came as type 0,
-		// and eight of them outlast the fade time). Other general data bursts terminate voice (5.1.2.3).
-		if (s.rx != RXC_NONE && general_data_burst(b->kind)) {
+		// and eight of them outlast the fade time). A data burst read right terminates voice (5.1.2.3).
+		if (s.rx != RXC_NONE && data_ends_call(b)) {
 			memcpy(s.term_lc, s.call_lc, DMR_LC_BYTES);
 			s.term_ms = now;
 			s.term_seen = true;

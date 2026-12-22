@@ -2744,6 +2744,33 @@ static void test_rx_data_sync_ends_call(void)
 	CHECK(V()->state == DMR_CALL_STATE_RX && V()->phase == DMR_CALL_PHASE_IDLE && sink_log.ends == 1);
 }
 
+// A damaged voice burst taken for data: its CRC failed, or it is a kind that carries no check here. The call goes on
+static void test_rx_damaged_data_keeps_call(void)
+{
+	static const struct { uint8_t kind; bool crc_ok; } bad[] = {
+		{ DMR_BURST_CSBK, false }, { DMR_BURST_MBC_HEADER, false }, { DMR_BURST_DATA_HEADER, false },
+		{ DMR_BURST_MBC_CONT, true }, { DMR_BURST_RATE_12_DATA, true }, { DMR_BURST_RATE_34_DATA, true },
+		{ DMR_BURST_RATE_1_DATA, true },
+	};
+	uint8_t lc[9];
+
+	mk_lc(lc, DMR_FLCO_GROUP_VOICE, TG_LIST, 9997030);
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		dmr_call_config_t c = base_cfg();
+		dmr_burst_t data = { .kind = bad[i].kind, .sync = DMR_SYNC_MS, .cc = 1, .crc_ok = bad[i].crc_ok,
+				     .in_step = true, .len = 12 };
+		unsigned frame = 1;
+
+		setup(&c);
+		rx_call(lc, 1, true, 0, 2, false, &frame);
+		CHECK(sink_log.frames == 36);
+		sim_rx(&data);
+		run_ms(60);
+		rx_call(lc, 1, false, 1, 4, true, &frame);
+		CHECK(sink_log.begins == 1 && sink_log.ends == 1 && sink_log.frames == 36 + 69 && sink_log.losts == 3);
+	}
+}
+
 // Another slot on the same channel only moves the slot lock: a modem restart would lose sync and miss the call's start
 static void test_slot_change_keeps_modem(void)
 {
@@ -5760,6 +5787,7 @@ int main(void)
 	test_rmo_start_stalled();
 	test_rx_call();
 	test_rx_data_sync_ends_call();
+	test_rx_damaged_data_keeps_call();
 	test_reply_window_uptime();
 	test_rx_filters();
 	test_pi_header_activity();
