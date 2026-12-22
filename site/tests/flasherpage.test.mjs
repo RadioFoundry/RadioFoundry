@@ -209,36 +209,42 @@ test("a version link to an older version: the build leaves out the features that
 	assert.equal(p.step(), "Connect");
 });
 
-test("an update too big for the radio: asked again without the language packs the radio doesn't start in, and says so", async () => {
-	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
+// The build service's answers for a build of radio r that worked: the request's, its manifest and its image
+const built = (r) => {
 	const board = FB.boards[r.flash.board], size = 64;
 	const sha = createHash("sha256").update(new Uint8Array(size)).digest("hex");
+	return (url) => (/\/builds$/.test(url) ? { id: "b1", status: "done", manifest: "/v1/builds/b1/manifest.json", image: "/v1/builds/b1/image.bin" }
+		: url.endsWith("/manifest.json") ? { format: FB.manifest_format, board: board.id, version: "main-02733b34-custom-1", git: "02733b34",
+			image: { file: "x.bin", size, sha256: sha }, ranges: [{ addr: "0x" + board.app_base.toString(16), size }],
+			codec: { included: false, profile: board.codec.id }, features: "DMR" }
+			: url.endsWith("/image.bin") ? { size } : undefined);
+};
+
+test("an update too big for the radio: asked again without the language packs the radio doesn't start in, and says so", async () => {
+	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
+	const board = FB.boards[r.flash.board];
 	// the service: too big while a language pack is in, built without one
 	const asked = [];
 	const service = (url, init) => {
 		if (/\/builds$/.test(url)) {
 			const features = JSON.parse(init.body).features;
 			asked.push(features);
-			return features.some((f) => /^LANG_[A-Z]+$/.test(f)) ? { id: "big", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" }
-				: { id: "b1", status: "done", manifest: "/v1/builds/b1/manifest.json", image: "/v1/builds/b1/image.bin" };
+			if (features.some((f) => /^LANG_[A-Z]+$/.test(f))) return { id: "big", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" };
 		}
-		return url.endsWith("/manifest.json") ? { format: FB.manifest_format, board: board.id, version: "main-02733b34-custom-1", git: "02733b34",
-			image: { file: "x.bin", size, sha256: sha }, ranges: [{ addr: "0x" + board.app_base.toString(16), size }],
-			codec: { included: false, profile: board.codec.id }, features: "DMR" }
-			: url.endsWith("/image.bin") ? { size } : undefined;
+		return built(r)(url);
 	};
 	// ?version= (empty) drops a version link an earlier page kept for the session
 	const p = await openPage("#update", { radio: new FakeVersionRadio(board.debuglink_names[0]), service, search: "?version=" });
 	await p.press("Connect", 300);
 	await p.until(new RegExp(r.name));
 	await p.press("Update", 300);
-	await p.until(/leaves out these radio languages/);
+	await p.until(/exceeds this radio's memory/);
 	// the radio starts in English: Spanish goes, the rest stays, and the update's plan (redrawn) keeps it out
 	await new Promise((ok) => setTimeout(ok, 300));
 	assert.equal(asked.length, 2);
 	assert.ok(asked[0].includes("LANG_ES") && !asked[1].includes("LANG_ES"));
 	assert.deepEqual(asked[0].filter((f) => f !== "LANG_ES"), asked[1]);
-	assert.match(p.text(), /To fit the radio's memory, this build leaves out these radio languages: Spanish\./);
+	assert.match(p.text(), /“Full” exceeds this radio's memory in the new version, so this update leaves out Spanish\./);
 	assert.doesNotMatch(p.text(), /doesn't fit/);
 	// the page stays to say so, then goes on with the image it has
 	await p.press("Update", 300);
@@ -313,18 +319,24 @@ const LEFT = (() => {
 	return { radio, off };
 })();
 // gone: the ones that left; the record: the presets' features now, with extra and without lacks
-const updatePage = async ({ gone, extra = [], lacks = [], preset = "full" }) => {
+// tooBig(features): bytes a build of them is over the radio's flash, or 0; builds: the service makes the others
+const updatePage = async ({ gone, extra = [], lacks = [], preset = "full", tooBig = () => 0, builds = false }) => {
 	const now = LEFT.radio.config.full.filter((n) => !gone.includes(n)).sort();
 	const radio = new FakeVersionRadio(FB.boards[LEFT.radio.flash.board].debuglink_names[0], { preset });
 	const features = [...now.filter((n) => !lacks.includes(n)), ...extra];
 	const radios = (d) => ({ ...d, radios: d.radios.map((r) => (r.id !== LEFT.radio.id ? r
 		: { ...r, config: Object.fromEntries(Object.entries(r.config).map(([id, on]) => [id, on.filter((n) => !gone.includes(n))])) })) });
-	const p = await openPage("#update", { radio, radios, service: (url) => (url.includes("builds/match") ? { features, from_update: false } : undefined) });
+	const p = await openPage("#update", { radio, radios, service: (url, init) => {
+		if (url.includes("builds/match")) return { features, from_update: false };
+		const over = init.method === "POST" && url.endsWith("/builds") ? tooBig(JSON.parse(init.body).features) : 0;
+		return over ? { id: "b", status: "failed", error: `too big: FLASH overflowed by ${over} bytes` } : builds ? built(LEFT.radio)(url) : undefined;
+	} });
 	await p.press("Connect", 300);
 	await p.until(new RegExp(LEFT.radio.name));
 	return { p, now };
 };
-const sentFeatures = (p) => JSON.parse(p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean)[0]).features;
+const allSent = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((x) => JSON.parse(x).features);
+const sentFeatures = (p) => allSent(p)[0];
 
 test("an update of a preset that lost a feature says so in one line, and Edit Build keeps the feature", async () => {
 	const gone = [LEFT.off[0]];
@@ -368,4 +380,48 @@ test("an update of a custom build asks nothing: its features stay, and the new o
 	assert.doesNotMatch(p.text(), /now optional|New features/);
 	await p.press("Update", 300);
 	assert.deepEqual(sentFeatures(p), [...now, kept].sort());
+});
+
+test("a custom build too big for the radio: Full is picked already, one more press builds it", async () => {
+	const kept = LEFT.off[0], tooBig = (on) => (on.includes(kept) ? 9000 : 0);
+	const { p, now } = await updatePage({ gone: [kept], extra: [kept], lacks: [LEFT.off[1]], preset: "custom", tooBig });
+	await p.press("Update", 300);
+	assert.match(p.text(), /Your custom build exceeds this radio's memory in the new version\. Select a build for this update\.Full ?Not included: [^.]+\.Customize ?Choose which features to keep\./);
+	assert.deepEqual(["Not included", "Choose which"].map((x) => p.find(x)[0].attrs["aria-checked"]), ["true", "false"]);
+	assert.equal(p.find("Edit Build").length, 0, "Customize stands in for it");
+	const before = allSent(p).length;
+	await p.press("Update", 300);
+	assert.deepEqual(allSent(p)[before], now, "Full, with what the custom build lacked");
+});
+
+test("a custom build too big for the radio: Customize opens its features, with how much is over", async () => {
+	const kept = LEFT.off[0], tooBig = (on) => (on.includes(kept) ? 9000 : 0);
+	const { p } = await updatePage({ gone: [kept], extra: [kept], lacks: [LEFT.off[1]], preset: "custom", tooBig });
+	await p.press("Update", 300);
+	await p.press("Choose which features");
+	assert.deepEqual(["Not included", "Choose which"].map((x) => p.find(x)[0].attrs["aria-checked"]), ["false", "true"]);
+	await p.press("Next", 300);
+	assert.match(p.text(), /All Features/);
+	assert.match(p.text(), /Edit BuildThis build exceeds the radio's memory by 9 KB\. Turn off some features or select a preset\./);
+	const before = allSent(p).length;
+	await p.press("Build Firmware", 300);
+	assert.ok(allSent(p)[before].includes(kept), "the user's own features, not Full's");
+});
+
+test("a preset with a language too big for the radio keeps both, and names what it leaves out", async () => {
+	const pack = "LANG_IT", own = LEFT.radio.config.full.filter((n) => /^LANG_/.test(n));
+	const room = ["NET_USRP", "NET_KISS", "NET_APRSIS", "SATELLITE_TLE"].filter((n) => LEFT.radio.config.full.includes(n));
+	assert.ok(room.length, "a radio with something to leave out");
+	const tooBig = (on) => (own.some((n) => on.includes(n)) || room.every((n) => on.includes(n)) ? 1000 : 0);
+	const { p } = await updatePage({ gone: [], extra: [pack], preset: "custom", tooBig, builds: true });
+	assert.match(p.text(), /Full \(Italian\)/);
+	await p.press("Update", 600);
+	assert.match(p.text(), /“Full \(Italian\)” exceeds this radio's memory in the new version, so this update leaves out .+\. To choose what to leave out, select Edit Build\./);
+	const last = allSent(p).at(-1);
+	assert.ok(last.includes(pack) && !own.some((n) => last.includes(n)) && !room.every((n) => last.includes(n)));
+	// read, then on with the image it has
+	const before = allSent(p).length;
+	await p.press("Update", 300);
+	assert.notEqual(p.step(), "Update");
+	assert.equal(allSent(p).length, before);
 });

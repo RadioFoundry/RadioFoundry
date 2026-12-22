@@ -339,6 +339,16 @@ The page asks nothing about features. What it doesn't say (`added`, `needed`) go
 feature's name inside a sentence is `flash.feature_name.<SWITCH>` in the site's catalog, else its title: add one when
 a feature leaves a preset.
 
+An update too big for the radio is only known once the build service has tried it, so **Update** then waits for one more
+press. Nothing is written before it.
+
+| Radio's build | What is left out, in this order |
+|---|---|
+| a preset | the languages the preset came with, except the one the radio starts in; then features from `ROOM` (`update.js`), as few as their sizes in `features.json` say are needed (`makeRoom`); last, the languages the user added. The page names all of it |
+| custom | the same languages first. If that isn't enough, the page offers Full, already selected, with what it doesn't include, and **Customize**, which opens **Edit Build** with the user's own build and how much is over. Full keeps the radio's languages (`moveToPreset`) and then makes room as a preset does |
+
+The sizes are estimates, so a build can still be too big; the page then leaves out more and builds again.
+
 The build step of an update is titled **Edit Build**. It opens with the radio's own build: the preset, or **Custom** with
 the features its preset left out still on. With a preset selected it shows the presets alone; **Custom** adds the
 feature list.

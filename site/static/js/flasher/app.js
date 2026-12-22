@@ -60,7 +60,7 @@ import * as adapter from "./adapter.js";
 import * as crumbs from "./trail.js";
 import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
-import { START_KEEP, currentBuild, planUpdate } from "./update.js";
+import { START_KEEP, addedPacks, currentBuild, dropPresetPacks, grouped, makeRoom, moveToPreset, planUpdate } from "./update.js";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, runsOriginal, BOOTLOADER } from "./origversion.js";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js";
 import { toSerial, CLICK_WAIT_MS } from "./netmode.js";
@@ -149,6 +149,7 @@ const initialState = () => ({
 	openGroups: new Set(),	// feature groups expanded on the build step
 	showFeatures: true,	// Edit Build of an update: its list of features is open
 	editFrom: null,		// the selection Edit Build started from: {key, names: the features kept that its preset left out}
+	unfit: null,		// the update's custom build is too big for the radio: {error, packs: left out of it already, preset, pick: preset or null}
 	allNames: false,	// the update step lists every feature it names (nameList)
 	openTip: null,		// the feature whose ⓘ bubble is open
 });
@@ -1080,6 +1081,7 @@ async function connectForUpdate(status) {
 	const record = await buildRecord(p, r);
 	S.current = currentBuild(p, r, S.data.releases.filter((x) => x.board === r.id), S.data.reported, record, S.data.features);
 	S.decided = {};
+	S.unfit = null;
 	S.allNames = false;
 	const plan = planUpdate(S.current, S.selection, S.decided);
 	// a build the radio doesn't say: the build step, starting from the closest variant
@@ -1157,16 +1159,34 @@ function updateView() {
 		// the radio's own build, unless the build step has the selection (edits kept when the user comes back)
 		const plan = S.editBuild ? { preset: S.selection.matches(startCode), optional: [], dropped: [], startAsk: [], ready: true }
 			: planUpdate(cur, S.selection, S.decided);
-		// planUpdate sets the selection from the radio's build: the language packs a too-big build left out stay out
+		// a custom build too big for the radio: the preset instead, unless the user picks Customize
+		let lost = null;
+		if (!S.editBuild && S.unfit) {
+			const own = new Set(S.selection.on);
+			lost = moveToPreset(S.selection, S.unfit.preset);
+			if (!S.unfit.pick) {
+				S.selection.on = own;
+				for (const n of S.unfit.packs) S.selection.set(n, false);
+			}
+		}
+		// planUpdate sets the selection from the radio's build: what a too-big build left out stays out
 		if (!S.editBuild) for (const n of S.firmware?.dropped || S.build?.dropped || []) S.selection.set(n, false);
 		// an image built for another selection no longer applies
 		if (S.firmware?.selection && S.firmware.selection !== selectionKey(S.selection)) S.firmware = null;
 		const vtitle = (id) => (t(`variant.${id}.title`) !== `variant.${id}.title` ? t(`variant.${id}.title`) : S.data.variants.find((v) => v.id === id)?.title || id);
-		const buildText = cur.kind === "unknown" && !S.editBuild ? t("flash.update.build_unknown") : plan.preset ? vtitle(plan.preset) : t("flash.build.custom");
+		// a preset in another language, or with one added: "Full (Italian)"
+		const presetText = (id) => {
+			const start = startLanguage(S.data.features, S.selection);
+			const codes = [...new Set([...(start === "en" ? [] : [start]), ...addedPacks(S.selection, id).map(packCode)])];
+			return !codes.length ? vtitle(id) : t("flash.update.with_lang", { build: vtitle(id),
+				language: new Intl.ListFormat(LANG, { type: "conjunction" }).format(codes.map(languageName)) });
+		};
+		const buildText = cur.kind === "unknown" && !S.editBuild ? t("flash.update.build_unknown") : plan.preset ? presetText(plan.preset) : t("flash.build.custom");
 		// to the build step, starting from what the radio has: its own build, with the features its variant no longer
 		// includes. A backup asked for first and not made yet stays on this page: Next waits for it as usual
 		const toEdit = () => {
 			S.editBuild = true;
+			S.unfit = null;
 			const back = plan.optional.flatMap((o) => [o.name, ...o.parts]);
 			for (const n of back) S.selection.set(n, true);
 			S.customPicked = false;
@@ -1178,7 +1198,7 @@ function updateView() {
 		const edit = S.editBuild ? button(t("flash.update.keep_build"), () => {
 			S.editBuild = false;
 			render();	// the radio's own build again (planUpdate in the redraw)
-		}, { quiet: true }) : plan.optional.length ? null : button(t("flash.update.edit_build"), toEdit, { quiet: true });
+		}, { quiet: true }) : plan.optional.length || lost ? null : button(t("flash.update.edit_build"), toEdit, { quiet: true });
 		// features the variant no longer includes: one line, with Edit Build in it in place of the button
 		const line = (key, names, fmt = {}, nodes = {}) => {
 			const list = nameList(names, draw);
@@ -1198,9 +1218,15 @@ function updateView() {
 					onchange: () => { S.decided[START_KEEP] = keep; draw(); } }),
 				" ", keep ? t("flash.update.start_keep", { language: askLang }) : t("flash.update.start_english"))))));
 		const building = S.build && S.build.selection === selectionKey(S.selection);
-		const image = S.firmware ? imageReady()
+		// what the preset left out to fit with its language: read before the write
+		const moved = plan.preset || S.unfit?.preset;
+		const gone = S.editBuild || !moved || !S.firmware?.dropped?.length ? null : h("div", { class: "notice info", role: "status" },
+			h("p", {}, tNodes("flash.update.room", { names: nameList(grouped(S.selection, S.firmware.dropped).map((o) => o.name), draw),
+				edit: textLink(t("flash.update.edit_build"), toEdit) }, { build: presetText(moved) })));
+		const choice = !lost ? null : unfitChoice(presetText(S.unfit.preset), lost, draw);
+		const image = gone || (S.firmware ? imageReady()
 			: building && S.build.error ? buildErrorNotice(S.build.error)
-			: building ? h("p", { class: "muted", role: "status" }, spinner(), S.build.text) : null;
+			: building ? h("p", { class: "muted", role: "status" }, spinner(), S.build.text) : null);
 		const backup = h("label", { class: "toggle" },
 			h("input", { type: "checkbox", checked: !!S.updateBackup, onchange: (e) => { S.updateBackup = e.target.checked; S.c7want = null; draw(); } }),
 			h("span", {}, h("b", {}, t("flash.update.backup")), h("span", { class: "why" }, t("flash.update.backup_text"))), h("span"));
@@ -1214,10 +1240,16 @@ function updateView() {
 				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : edit, optional, dropped)),
 			S.now.left ? leftNotice(status, () => { S.now = null; draw(); })
 				: cur.kind === "unknown" ? notice(t("flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
-			S.editBuild ? null : startAsk, S.now.left ? null : backup, backupPanel, image, status));
+			S.editBuild ? null : startAsk, choice, S.now.left ? null : backup, backupPanel, image, status));
 		const busy = building && !S.build.error;
 		const go = async () => {
 			if (S.editBuild) return next();
+			if (S.unfit && !S.unfit.pick) {	// Customize: the build step, with the user's own build and how far over it is
+				const { error } = S.unfit;
+				toEdit();
+				S.build = { selection: selectionKey(S.selection), error };
+				return render();
+			}
 			if (!S.firmware && S.sim) await ensureFirmware();
 			if (!S.firmware && !S.sim) {
 				await requestBuild(draw);
@@ -1225,12 +1257,23 @@ function updateView() {
 			}
 			if (S.firmware) next();
 		};
-		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(S.now.left ? "flash.c7.connect.continue" : S.editBuild ? "flash.update.to_build" : "flash.update.go"), go,
+		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(S.now.left ? "flash.c7.connect.continue" : S.editBuild || (S.unfit && !S.unfit.pick) ? "flash.update.to_build" : "flash.update.go"), go,
 			{ primary: true, disabled: busy || (!S.editBuild && !plan.ready) || (S.updateBackup && !!backupPanel) }),
 			S.editBuild || plan.ready ? null : t("flash.update.start_first"));
 	};
 	draw();
 	return out;
+}
+
+// The update's custom build is too big for the radio: the preset, picked already, or Customize
+function unfitChoice(title, lost, draw) {
+	const card = (pick, name, text) => h("button", { class: "choice", type: "button", role: "radio", "aria-checked": String(S.unfit.pick === pick),
+		onclick: () => { S.unfit.pick = pick; draw(); } }, h("strong", {}, name), text ? h("span", { class: "small" }, text) : null);
+	const names = new Intl.ListFormat(LANG, { type: "conjunction" }).format(lost.map((o) => featureName(o.name)));
+	return h("div", { class: "unfit", role: "status" }, h("p", { class: "small muted" }, t("flash.update.unfit")),
+		h("div", { class: "choice-grid", role: "radiogroup" },
+			card(S.unfit.preset, title, lost.length ? t("flash.update.unfit_lost", { names }) : null),
+			card(null, t("flash.update.customize"), t("flash.update.customize_text"))));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1540,9 +1583,11 @@ function buildView() {
 			: VERSION_REF ? "flash.nav.build_version" : "flash.nav.build", { what: missing?.title.toLowerCase(), ref: VERSION_REF && versionShort() }), go, { primary: true, disabled: busy || !!missing || !!gate?.refused() }), summary);
 		// every image, prebuilt choice or not, comes from the build service (or is the user's own)
 		// the image's state, then building it yourself: one line and a fold under the features, not a card of its own
+		// Edit Build says first how much is over: the feature list below is long
+		const over = edit && building && S.build.error?.fit ? notice(t("flash.update.over", { kb: S.build.error.fit.kb }), "bad") : null;
 		const image = h("div", { class: "build-image" },
 			S.firmware ? imageReady()
-				: building && S.build.error ? buildErrorNotice(S.build.error)
+				: over ? null : building && S.build.error ? buildErrorNotice(S.build.error)
 				: building ? h("p", { class: "muted", role: "status" }, spinner(), S.build.text)
 				: h("p", { class: "small muted" }, t(S.sim ? "flash.sim.image" : VERSION_REF ? "flash.build.version_on_request" : "flash.build.on_request", { ref: versionShort() })),
 			h("details", { class: "small" }, h("summary", {}, t("flash.build.self_title")),
@@ -1554,6 +1599,7 @@ function buildView() {
 			panel(t(edit ? "flash.update.edit_build" : "flash.build.title"),
 				// "back up first" only where the original firmware can be backed up before the installation
 				S.radio.status !== "supported" ? notice(t(S.radio.backup?.stock === "none" ? "flash.build.untested_keep_file" : "flash.build.untested", { name: S.radio.name }), "bad") : null,
+				over,
 				gate?.view(),
 				...options,
 				edit ? null : h("p", {}, t("flash.build.lead")),
@@ -1676,7 +1722,8 @@ async function buildImage({ board, flashBoard, ref, features, options, id }, sai
 // Ask the build API for the current selection, wait for it, and take the image like a release's. A radio with a second
 // chip (flash.second) gets both images from the one request: the second chip's is its own board's build of the same
 // version (select.js secondSelection), kept with the radio's as S.firmware.second. A build too big for the radio is
-// asked for again without the language packs the radio doesn't start in; dropped: those packs, told with the image
+// asked for again without the language packs the radio doesn't start in, and an update of a preset without a few more
+// features (update.js makeRoom); dropped: what was left out, told with the image
 async function requestBuild(redraw, dropped = []) {
 	const sel = S.selection, key = selectionKey(sel);
 	const current = () => S.build?.selection === key && selectionKey(S.selection) === key;
@@ -1714,8 +1761,22 @@ async function requestBuild(redraw, dropped = []) {
 		S.build = null;
 	} catch (e) {
 		if (e instanceof FitError && current()) {
-			const off = dropOtherPacks(S.data.features, sel);
+			const update = S.task === "update" && !S.editBuild;
+			const preset = !update ? null : S.unfit?.preset || (S.current?.kind === "preset" ? S.current.preset : null);
+			// an update of a preset keeps the languages the user added and leaves features out for them. The languages go
+			// last. A custom build moves to Full if the user agrees
+			let off = update ? dropPresetPacks(sel, preset || "full") : dropOtherPacks(S.data.features, sel);
+			if (!off.length && preset && e.fit.memory === "flash") off = makeRoom(sel, e.fit.bytes);
+			if (!off.length && preset) off = dropOtherPacks(S.data.features, sel);
 			if (off.length) return requestBuild(redraw, [...dropped, ...off]);
+			if (update) {
+				if (!preset) {
+					diag.note("update: custom build too big", { kb: e.fit.kb, memory: e.fit.memory });
+					S.unfit = { error: { text: fitText(e.fit), fit: e.fit }, packs: dropped, preset: "full", pick: "full" };
+					S.build = null;
+					return redraw();
+				}
+			}
 		}
 		if (S.build?.selection === key) S.build.error = e instanceof FitError ? { text: fitText(e.fit), fit: e.fit }
 			: { text: t("flash.build.unavailable", { error: errorText(e) }), rec: diag.currentError() };

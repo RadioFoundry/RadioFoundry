@@ -394,6 +394,7 @@ details p { margin: var(--space-2) 0 0; font-weight: 400; }
 .toggle .why { display: block; color: var(--muted); font-size: var(--text-sm); line-height: 1.35; }
 /* Update task: what the update leaves out, under the build's name */
 .kv-list .update-line { margin: var(--space-1) 0 0; max-width: 60ch; }
+.unfit { margin-bottom: 16px; }
 /* the update step's notices one after another: apart, as the rest of the panel */
 .notice + .update-note { margin-top: var(--space-3); }
 .update-new { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-4); align-items: center; padding: var(--space-1) 0; }
