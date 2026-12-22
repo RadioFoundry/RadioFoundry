@@ -151,7 +151,7 @@ def check_built(radio, mode):
     """Skip when the build or the radio lacks the mode; returns the NXDN settings to put back (None otherwise)"""
     feats = radio.features()
     if mode == "dmr":
-        if "DMR" not in feats or "VFO_DMR" not in feats:
+        if not {"VFO", "DMR"} <= feats:
             skip("not_built", "built without DMR or the DMR VFO")
         if (as_int(radio.view(["dmr"]).get("dmr.own_id")) or 0) == 0:
             skip("state", "the radio has no DMR ID (dmr.own_id=0)")
@@ -187,7 +187,7 @@ def enter(radio, mode):
 
 
 MODES = [
-    pytest.param("dmr", marks=[pytest.mark.feature("vfo_dmr"), pytest.mark.needs_switch("VFO_DMR")]),
+    pytest.param("dmr", marks=[pytest.mark.feature("vfo_dmr"), pytest.mark.needs_switch("VFO", "DMR")]),
     pytest.param("p25", marks=pytest.mark.feature("p25")),
     pytest.param("nxdn4800", marks=pytest.mark.feature("nxdn")),
     pytest.param("nxdn9600", marks=pytest.mark.feature("nxdn")),
@@ -202,9 +202,9 @@ def test_tx_carrier_mode(radio, sdr_bench, pytestconfig, mode):
     mhz = rig(pytestconfig, "fm-mhz")
     hz = round(mhz * 1e6)
     feats = radio.features()
-    if "VFO_FM" in feats:
+    if {"VFO", "FM"} <= feats:
         ref = "fm"
-    elif mode != "dmr" and "DMR" in feats and "VFO_DMR" in feats:
+    elif mode != "dmr" and {"VFO", "DMR"} <= feats:
         ref = "dmr"
     else:
         ref = None      # DMR without an FM VFO: no reference, the absolute limit only
@@ -260,7 +260,7 @@ SWITCH_MODES = [
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.feature("vfo_dmr")
-@pytest.mark.needs_switch("VFO_DMR")
+@pytest.mark.needs_switch("VFO", "DMR")
 @pytest.mark.parametrize("mode", SWITCH_MODES)
 def test_dmr_after_mode(radio, sdr_bench, pytestconfig, mode):
     """DMR, then mode, then DMR again on one VFO frequency (--dmr-freq) without a restart: the second DMR over must
