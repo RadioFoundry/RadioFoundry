@@ -53,10 +53,12 @@ typedef struct {
 } ktamfm_fm_status_t;
 
 void ktamfm_attach(ktamfm_t *k, const ktamfm_bus_t *bus);
-// The chip answers with its ID
+// The chip answers with its ID, woken from standby first if it doesn't
 bool ktamfm_probe(ktamfm_t *k);
 // Wake and set up, once; leaves the audio muted. False on a bus error or when the chip never says it is ready
 bool ktamfm_init(ktamfm_t *k);
+// Standby: the power-down bit set, the two enables cleared (6 ms of waits). The next ktamfm_init sets it up again
+bool ktamfm_sleep(ktamfm_t *k);
 // AM mode with the AM front-end values; the level stays as it was
 bool ktamfm_am(ktamfm_t *k);
 // Tune AM to khz (up to 32767 kHz)

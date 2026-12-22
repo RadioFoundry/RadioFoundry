@@ -27,22 +27,19 @@
 static bool rx_ext_on;
 #endif
 
-static const band_t bands[] = {
-	{ 136000000, 174000000, true },
-	{ 400000000, 480000000, true },
-#if CONFIG_AM_RX
-	{ 108000000, 136000000, false },	// the air band, AM receive only (docs/spec/airband-and-broadcast.md 3)
-#endif
-#if CONFIG_BCAST_FM
-	{ 65000000, 108000000, false },		// the broadcast band, on the RDA5807M (airband-and-broadcast.md 4)
-#endif
-#if CONFIG_RX_EXT
-	// Receive only past the rated bands, while the user turns it on: the FD6818 band table (hardware-dm32.md 8.3). Keep these last
-	{ 16000000, 65000000, false },
-	{ 174000000, 400000000, false },
-	{ 480000000, 740000000, false },
-#endif
-};
+#include "bands.h"
+
+static bool bands_b_on;
+
+void bands_rf_section(bool setup_b)
+{
+	bands_b_on = setup_b;
+}
+
+const band_t *board_bands(void)
+{
+	return bands_b_on ? bands_b : bands;
+}
 
 // The power levels, per band (power_levels.h, hardware-dm32.md 11.4: set with a wattmeter). The lower four are the same
 // on both bands, the top is the high calibration row

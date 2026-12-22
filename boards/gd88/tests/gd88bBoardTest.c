@@ -40,7 +40,7 @@ int main(void)
 	const bool tx = GD88_DMR_TX != 0;
 	CHECK(board.band_count == 2);
 	for (uint8_t i = 0; i < board.band_count; i++) {
-		const band_t *b = &board.bands[i];
+		const band_t *b = &board_bands()[i];
 		CHECK(b->tx == tx);
 		for (uint32_t hz = b->lo_hz; hz <= b->hi_hz; hz += 12500u) {
 			if (!board_in_band(hz, false) || board_in_band(hz, true) != tx) {
