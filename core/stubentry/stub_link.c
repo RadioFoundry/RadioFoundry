@@ -54,6 +54,9 @@ static size_t version(const stub_link_t *l, uint8_t *out, size_t cap)
 		kv((char *)out, &n, cap, "release", l->release);
 	}
 	kv((char *)out, &n, cap, "board", l->board);
+	if (l->model != NULL && l->model[0] != '\0') {
+		kv((char *)out, &n, cap, "model", l->model);
+	}
 	if (l->features != NULL) {
 		kv2((char *)out, &n, cap, "features", l->modes, l->features);
 	}

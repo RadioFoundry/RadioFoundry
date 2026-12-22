@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT-D578UV receive tap: side A's demodulated receive signal on PC0, ADC channel 10,
-// sampled by the MCU. APRS receive reads it at 9600 Hz (afsk_d578uv.c) on an FM channel; P25 and NXDN receive read
+// sampled by the MCU. APRS receive reads it at 9600 Hz (afsk_d578uv.c) on an FM channel; P25, NXDN and YSF receive read
 // it at 16 kHz on a digital channel through the air tap (hal_baseband_t, core/air/air_tap.h), the only way this radio
 // gets their symbols: the SCT3258 baseband gives no symbols of its own. One user at a time. The same file has the
 // air tap's transmit side (below): the soft modem's samples go out on PB9, as DTMF and APRS do.

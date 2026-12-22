@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 The RadioFoundry Authors */
 /* Radioddity DB25-D with DMR (CONFIG_DMR=y; without it config.mk selects fm_only.ld), HR_C7000 (CK803S),
- * application behind the vendor IAP loader and RadioFoundry's first stage (docs/spec/hardware-db25d.md 2, 7).
+ * application behind the factory IAP loader and RadioFoundry's BL2 (docs/spec/hardware-db25d.md 2, 7).
  *
- * Program flash (XIP, 2 MB at 0x03000000): the loader 0x03000000..0x0300C000 (never written), RadioFoundry's first stage
+ * Program flash (XIP, 2 MB at 0x03000000): the loader 0x03000000..0x0300C000 (never written), RadioFoundry's BL2
  * 0x0300C000..0x0300D000 (board.mk APP_BASE, BOOT_SIZE), the application from 0x0300D000, the codec slot
  * 0x030E8000..0x03100000 (hardware-db25d.md 8: the stock codec code and tables are merged there on the user's machine;
  * never linked into).

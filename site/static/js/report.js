@@ -150,11 +150,12 @@ export function reportButton({ quiet = true } = {}) {
 	return button(t("report.button"), () => reportDialog(), { quiet });
 }
 
-// Where to get help after a failure: the community group and the GitHub issues (site.json community, repo)
+// Where to get help after a failure: Discord, the community group and the GitHub issues (site.json discord, community, repo)
 export function helpLinks() {
 	const link = (href, icon, text) => h("a", { href, target: "_blank", rel: "noopener", class: "help-link" },
 		h("span", { class: `icon icon-${icon}`, "aria-hidden": "true" }), text);
-	const links = [site.community && link(site.community, "facebook", t("report.community")),
+	const links = [site.discord && link(site.discord, "discord", t("report.discord")),
+		site.community && link(site.community, "facebook", t("report.community")),
 		site.repo && link(`${site.repo}/issues/new/choose`, "github", t("report.issue"))].filter(Boolean);
 	return links.length ? h("span", { class: "help-links" }, t("report.help_lead"), " ", ...links) : null;
 }
