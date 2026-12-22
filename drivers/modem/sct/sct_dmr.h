@@ -209,6 +209,7 @@ typedef struct {
 
 // After the last frame, how long to wait for the chip's "far end done" before reporting TX_DONE anyway
 #define SCT_DMR_DONE_MS		600
+#define SCT_DMR_F_WAIT_MS	20	// burst F's field unanswered: the voice starts without its answer
 #define SCT_DMR_SLOT_MS		60
 // A received frame this close after its slot's tick gives no tick of its own (slot_tick)
 #define SCT_DMR_TICK_SAME_MS	(SCT_DMR_SLOT_MS * 3 / 4)

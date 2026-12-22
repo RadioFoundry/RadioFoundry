@@ -386,6 +386,10 @@ static void testReverseChannel(void)
 	CHECK(memcmp(field, onAir, 6) == 0, "RC field: as on air");
 	// Burst F of an AES-256 call, key ID 1, measured on air
 	CHECK(dmrFecPrivacyField(0x25, 1) == 0x44428881u, "privacy burst F field: as on air");
+	bool back = true;
+	for (int v = 0; v < 2048; v++)
+		back = back && dmrFecPrivacyFieldInfo(dmrFecPrivacyField((uint8_t)(v & 7), (uint8_t)(v >> 3))) == v;
+	CHECK(back, "privacy burst F field: info bits back");
 	CHECK(dmrFecRcFromField(field, 2, &got) == 0 && got == DMR_RC_CEASE, "RC field: decode");
 	field[2] ^= 0x41;	// two RC bit errors and one EMB bit error
 	field[0] ^= 0x02;

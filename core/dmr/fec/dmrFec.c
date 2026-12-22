@@ -600,6 +600,15 @@ uint32_t dmrFecPrivacyField(uint8_t alg, uint8_t keyId)
 	return field;
 }
 
+uint16_t dmrFecPrivacyFieldInfo(uint32_t field)
+{
+	uint16_t info = 0;
+
+	for (int j = 0; j < 11; j++)
+		info = (uint16_t)((info << 1) | ((field >> (31 - ((2 * j * 17) % 32))) & 1u));
+	return info;
+}
+
 int dmrFecRcDecode(uint32_t field, uint8_t *command)
 {
 	// 16 codewords at least 12 bits apart: the nearest within 3, so noise is seldom taken for a command

@@ -6,6 +6,7 @@
 #include "sct_pkt.h"
 #include "debuglink/dlog.h"
 #include "fec/crc16.h"
+#include "dmr/fec/dmrFec.h"
 
 #define TXQ_DEPTH	8
 #define LC_BYTES	9
@@ -104,6 +105,12 @@ static struct {
 	bool mic_off;		// codec_mic_off went: codec_mic_on is due at the return to receive
 	bool lc_new;		// set_embedded_lc gave an LC not yet sent
 	uint8_t emb_lc[LC_BYTES];
+	uint16_t f_next;	// burst F's info bits (set_burst_f) for the next tx_begin, 0 none
+	uint16_t f_info;	// ... this transmission's
+	bool f_due;		// ... to send before its voice starts
+	bool f_wait;		// ... sent at f_ms, not answered yet
+	bool f_held;		// the chip may hold a field other than 0
+	uint32_t f_ms;
 	uint32_t done_ms;	// TX_DRAIN: report TX_DONE by then if the chip stays silent
 	bool drain_heard;	// ... a packet came since the drain began
 
@@ -686,15 +693,41 @@ static bool send_frame(uint8_t prop, const uint8_t *data, uint8_t len)
 	return true;
 }
 
+// Burst F's field is out and not answered: a wait left from a transmission that ended counts no more
+static bool f_out(void)
+{
+	return s.f_wait && s.tx != TX_IDLE;
+}
+
+// Burst F's field, before the call's voice starts. No burst of its own: no slot is counted for it, and the call goes on
+// when the chip refuses it
+static bool send_burst_f(void)
+{
+	const uint8_t d[2] = { (uint8_t)(s.f_info >> 8), (uint8_t)s.f_info };
+	sct_pkt_t p;
+
+	s.f_due = false;
+	sct_pkt_begin(&p, SCT_TYPE_DMR);
+	sct_pkt_add_frame(&p, SCT_PROP_BURST_F, d, sizeof(d));
+	if (!send(&p))
+		return false;
+	s.f_held = s.f_held || s.f_info != 0;
+	s.f_wait = true;
+	s.f_ms = s.now;
+	return true;
+}
+
 // The next queued burst, when the chip is ready for it
 static void tx_pump(void)
 {
 	if (s.tx_sent == 0 && (int32_t)(s.now - s.mode_ms) < (int32_t)s.port->tx_first_ms)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
-	while (s.q_count != 0 && !s.mode_wait && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
+	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
 		const dmr_tx_burst_t *b = &s.q[s.q_head];
 
 		if (b->kind == DMR_BURST_VOICE) {
+			if (s.f_due && send_burst_f())
+				return;
 			// The LC for the embedded signaling goes with the call's first voice burst, and again at a burst A
 			// after a new one. Every other voice burst is the chip's: take it in its slot
 			bool first = !s.voice_on;
@@ -830,6 +863,8 @@ static void tx_step(void)
 		s.st.tx_timeouts++;
 		frame_slot();
 	}
+	if (s.f_wait && (int32_t)(s.now - s.f_ms) >= SCT_DMR_F_WAIT_MS)
+		s.f_wait = false;
 	tx_pump();
 	if (last_burst_over()) {
 		s.st.tx_early++;
@@ -1175,6 +1210,10 @@ static void frame_refused(uint8_t code)
 {
 	s.st.naks++;
 	s.st.last_nak = code;
+	if (f_out()) {
+		s.f_wait = false;
+		return;
+	}
 	s.waiting = false;	// the next one may go
 	if (s.voice_start)
 		tx_reject();
@@ -1197,7 +1236,10 @@ static void x_rx_lock_slot(int8_t ts);
 static void rx_ack(uint8_t id, uint8_t code)
 {
 	if (id == SCT_F_DATA_FRAME) {
-		if (code == SCT_ACK_OK)
+		if (code == SCT_ACK_OK && f_out()) {
+			s.f_wait = false;
+			s.f_held = s.f_info != 0;
+		} else if (code == SCT_ACK_OK)
 			frame_taken();
 		else
 			frame_refused(code);
@@ -1228,7 +1270,7 @@ static void rx_status(uint8_t code)
 	case SCT_ACK_OK:
 		break;
 	case SCT_ACK_RESET_READY:
-		if (s.waiting) {	// a frame out: its refusal (a frame the chip can't send is answered so)
+		if (s.waiting || f_out()) {	// a frame out: its refusal (a frame the chip can't send is answered so)
 			frame_refused(code);
 			break;
 		}
@@ -1245,7 +1287,7 @@ static void rx_status(uint8_t code)
 		// the start goes again (resync_step)
 		s.resync = true;
 		s.resync_ms = s.now;
-		if (s.waiting) {
+		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
 			frame_refused(code);
 			break;
@@ -1264,7 +1306,7 @@ static void rx_status(uint8_t code)
 		break;
 	}
 	default:
-		if (s.waiting) {
+		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
 			frame_refused(code);
 			break;
@@ -1333,7 +1375,7 @@ static void rx_event(uint8_t code)
 // The engine has a packet of its own out or queued (a frame, the start, WORK_MODE): a general-error ACK may be its
 static bool engine_busy(void)
 {
-	return s.waiting || s.start_wait || s.mode_wait || s.q_count != 0;
+	return s.waiting || f_out() || s.start_wait || s.mode_wait || s.q_count != 0;
 }
 
 // The answer to the field a board asked for. Not the engine's: a refusal isn't counted as a NAK. A general-error ACK
@@ -2496,6 +2538,9 @@ static void x_rx_lock_slot(int8_t ts)
 static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 {
 	(void)access;	// the chip has no polite access of its own; the stack's channel check stands
+	uint16_t f_info = s.f_next;
+
+	s.f_next = 0;	// for this tx_begin alone
 	if (!s.running || s.tx != TX_IDLE)
 		return false;
 	sct_pkt_t p;
@@ -2535,6 +2580,9 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.paced = false;
 	s.voice_on = false;
 	s.lc_new = false;
+	s.f_info = f_info;
+	s.f_due = f_info != 0 || s.f_held;
+	s.f_wait = false;
 	vf_clear();
 	vf_route();
 	return true;
@@ -2586,6 +2634,12 @@ static void x_tx_abort(void)
 	vf_clear();
 	rx_after_tx();
 	audio_rx();
+}
+
+static void x_set_burst_f(const uint8_t field[4])
+{
+	s.f_next = field == NULL ? 0 : dmrFecPrivacyFieldInfo((uint32_t)field[0] << 24 | (uint32_t)field[1] << 16 |
+							     (uint32_t)field[2] << 8 | field[3]);
 }
 
 static void x_set_embedded_lc(const uint8_t lc[9])
@@ -2798,6 +2852,7 @@ LOCKED_VOID(tx_end, (void), ())
 LOCKED_VOID(tx_abort, (void), ())
 LOCKED_VOID(tx_release, (void), ())
 LOCKED_VOID(set_embedded_lc, (const uint8_t lc[9]), (lc))
+LOCKED_VOID(set_burst_f, (const uint8_t field[4]), (field))
 LOCKED_VOID(set_cc_filter, (int8_t cc), (cc))
 LOCKED(bool, is_transmitting, (void), ())
 LOCKED(bool, play_begin, (void), ())
@@ -2978,6 +3033,7 @@ const hal_dmr_modem_t sct_dmr_modem = {
 	.tx_abort = m_tx_abort,
 	.tx_release = m_tx_release,
 	.set_embedded_lc = m_set_embedded_lc,
+	.set_burst_f = m_set_burst_f,
 	.tx_no_gps_lc = SCT_NO_GPS_LC,
 	.set_cc_filter = m_set_cc_filter,
 	.is_transmitting = m_is_transmitting,
