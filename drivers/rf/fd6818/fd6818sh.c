@@ -329,6 +329,7 @@ void fd6818sh_attach(fd6818sh_t *dev, rfbus_t *bus, fd6818sh_role_t role)
 	dev->digital = false;
 	dev->tx_sub = false;
 	dev->tail_on = false;
+	dev->mic_muted = false;
 	dev->rx_inverted = false;
 	dev->rx_type = FD6818SH_TONE_NONE;
 	dev->rx_value = 0;
@@ -570,6 +571,7 @@ void fd6818sh_tx_prepare(fd6818sh_t *dev, fd6818sh_tone_t type, uint16_t value, 
 
 void fd6818sh_tx_tune(fd6818sh_t *dev, uint32_t hz)
 {
+	dev->mic_muted = false;
 	fd6818sh_tune(dev, hz);
 	fd6818sh_set_state(dev, tx_state(dev));
 }
@@ -581,8 +583,10 @@ bool fd6818sh_tx_tail(fd6818sh_t *dev, bool on)
 	if (!on) {
 		wr(dev, REG_SUB_DETECT, DETECT_DEF);
 		if (dev->tail_on) {
-			wr(dev, FD6818SH_REG_STATE, FD6818SH_STATE_TX);	// the microphone again
-			dev->state = FD6818SH_STATE_TX;
+			// the microphone again, unless fd6818sh_mic_off() holds it off
+			uint16_t st = dev->mic_muted ? FD6818SH_STATE_TX_TONE : FD6818SH_STATE_TX;
+			wr(dev, FD6818SH_REG_STATE, st);
+			dev->state = st;
 		}
 		dev->tail_on = false;
 		return true;
@@ -609,6 +613,7 @@ void fd6818sh_tx_end(fd6818sh_t *dev)
 	wr(dev, REG_SUB, SUB_OFF);
 	fd6818sh_set_state(dev, FD6818SH_STATE_RX);
 	dev->tone_hz = 0;
+	dev->mic_muted = false;
 }
 
 void fd6818sh_tone_start(fd6818sh_t *dev, uint16_t hz, uint8_t gain)
@@ -664,16 +669,23 @@ void fd6818sh_tone_stop(fd6818sh_t *dev)
 	}
 	wr(dev, REG_TONE_CTRL, 0x0000);
 	wr(dev, REG_AF, FD6818SH_AF_MUTE);
-	wr(dev, FD6818SH_REG_STATE, tx_state(dev));
-	dev->state = tx_state(dev);
+	uint16_t st = dev->mic_muted ? tx_tone_state(dev) : tx_state(dev);
+	wr(dev, FD6818SH_REG_STATE, st);
+	dev->state = st;
 	dev->tone_hz = 0;
 }
 
-// The tone state with no tone: the carrier stays, the microphone ADC is off. Ignored while a tone runs
+// The tone state with no tone: the carrier stays, the microphone ADC is off. Kept for the end of a tone or the tail
 void fd6818sh_mic_off(fd6818sh_t *dev, bool off)
 {
-	if (dev->tone_hz != 0) {
+	// Outside the TX state the state write would key the transmitter
+	uint16_t s = dev->state;
+	if (s != tx_state(dev) && s != tx_tone_state(dev) && s != FD6818SH_STATE_TX && s != FD6818SH_STATE_TX_TONE) {
 		return;
+	}
+	dev->mic_muted = off;
+	if (dev->tone_hz != 0 || dev->tail_on) {
+		return;		// the tone stop or the tail end applies it
 	}
 	uint16_t st = off ? tx_tone_state(dev) : tx_state(dev);
 	wr(dev, REG_TONE_CTRL, 0x0000);

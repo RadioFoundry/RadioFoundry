@@ -7,7 +7,7 @@
 
 // Words for the alignment, but rounded up: gfx_init accepts a frame buffer of up to GFX_FB_BYTES, which need not be a
 // multiple of 4 (a board that holds only its safe area sizes it from the insets: 111 B rows x 310 with
-// CONFIG_DISPLAY_INSET_RIGHT=9, say), and GFX_FB_BYTES / 4 would leave its last bytes past the array
+// DISPLAY_INSET_RIGHT=9, say), and GFX_FB_BYTES / 4 would leave its last bytes past the array
 static uint32_t fb_words[(GFX_FB_BYTES + 3u) / 4u];
 static const hal_display_t *display;
 static int width, height, bpp, stride;	// the frame buffer's: the panel's, or its safe area's (fb_safe); stride in bytes
@@ -924,6 +924,45 @@ void gfx_icon_battery(int x, int y, int w, int h, uint8_t pct, color_t outline, 
 	if (pct > 0 && lit == 0)
 		lit = 1;
 	gfx_fill(x + 2, y + 2, lit, h - 4, fill);
+}
+
+// Lightning bolts drawn by hand for the status bar's battery heights (5, 7, 10 and 12 px): one byte a row, the leftmost
+// pixel in bit 7; a polygon scaled this small loses its strokes
+static const uint8_t bolt_7[] = { 0x10, 0x30, 0x60, 0xF0, 0x60, 0xC0, 0x80 };
+static const uint8_t bolt_9[] = { 0x18, 0x30, 0x60, 0xF0, 0x78, 0x30, 0x60, 0xC0, 0x80 };
+static const uint8_t bolt_12[] = { 0x06, 0x0C, 0x1C, 0x38, 0x70, 0xFC, 0x1C, 0x38, 0x30, 0x60, 0x40, 0x80 };
+static const uint8_t bolt_14[] = { 0x03, 0x06, 0x0E, 0x1C, 0x38, 0x70, 0xFE, 0x0E, 0x1C, 0x18, 0x30, 0x60, 0x40, 0x80 };
+static const struct { uint8_t h, w; const uint8_t *rows; } bolts[] = {
+	{ 7, 4, bolt_7 }, { 9, 5, bolt_9 }, { 12, 7, bolt_12 }, { 14, 8, bolt_14 },
+};
+
+static bool bolt_px(int k, int i, int j)
+{
+	return i >= 0 && j >= 0 && i < bolts[k].w && j < bolts[k].h && (bolts[k].rows[j] & (0x80 >> i));
+}
+
+void gfx_icon_battery_charging(int x, int y, int w, int h, uint8_t pct, color_t outline, color_t fill, color_t bg)
+{
+	gfx_icon_battery(x, y, w, h, pct, outline, fill);
+	// The tallest bolt up to 1 px past the battery's top and bottom, centered on the body, a 1 px gap in bg around it
+	int k = 0;
+	for (int n = 1; n < (int)(sizeof bolts / sizeof bolts[0]); n++)
+		if (bolts[n].h <= h + 2)
+			k = n;
+	int nub = h >= 8 ? 2 : 1;
+	int bx = x + (w - nub - bolts[k].w) / 2, by = y + (h - bolts[k].h) / 2;
+	for (int j = -1; j <= bolts[k].h; j++)
+		for (int i = -1; i <= bolts[k].w; i++) {
+			if (bolt_px(k, i, j)) {
+				gfx_pixel(bx + i, by + j, outline);
+				continue;
+			}
+			for (int n = 0; n < 9; n++)
+				if (bolt_px(k, i + n % 3 - 1, j + n / 3 - 1)) {
+					gfx_pixel(bx + i, by + j, bg);
+					break;
+				}
+		}
 }
 
 void gfx_icon_bars(int x, int y, int w, int h, uint8_t count, uint8_t lit, color_t on, color_t off)

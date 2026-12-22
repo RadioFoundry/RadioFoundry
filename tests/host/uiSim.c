@@ -41,6 +41,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
 	{ "home_dmr", "" },
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
+	{ "home_charging", "charging:on" },
 	{ "home_reply", "call:9991234,91,g" },
 	{ "home_fm", "down" },
 	{ "home_temporary", "down quick 1 2 up back" },
@@ -53,6 +54,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_locked", "long:quick 5" },
 	{ "home_usb_ip", "usbnet:on" },
 	{ "home_usb_ip_up", "usbnet:up" },
+	{ "fota_receiving", "fota:42" },	// a FOTA update arriving (docs/spec/fota.md 9)
 	{ "rx_group", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA" },
 	{ "rx_private", "rx:9995678,0,p" },
 	{ "tx", "pttdown" },
@@ -213,7 +215,6 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "emergency", "emergency:9991234" },
 	{ "incoming-call", "t3 dlpos:3 t3ring:101125" },
 	{ "volume", "softvol volkey up up" },
-#if CONFIG_VOLUME_BAR
 	// A knob radio: the knob turned, over Home and over a call (#354)
 	{ "volume_bar", "knob:50 knob:62" },
 	{ "volume_bar_quick", "quick knob:50 knob:62" },	// Quick's tiles fill the bottom at 160x128: the strip
@@ -224,7 +225,6 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "volume_bar_ab", "knob:50 knobb:40 knobb:62" },
 #if CONFIG_DUAL_WATCH
 	{ "volume_bar_ab_dual", "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75" },
-#endif
 #endif
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
