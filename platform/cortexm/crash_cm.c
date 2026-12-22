@@ -15,10 +15,12 @@
 #include "config.h"
 
 #if CONFIG_CRASH_LOG
+#include <stddef.h>
 #include <string.h>
 #include "platform.h"
 #include "board.h"
 #include "crash/crash.h"
+#include "cm_yield.h"
 
 #define FAULT_STACK_WORDS	256
 #define FAULT_STACK_BYTES	1024		// the same, for the entry's assembly
@@ -58,6 +60,7 @@ typedef struct {
 
 static kept_t kept __attribute__((section(".kept"), used));
 _Static_assert(sizeof(kept_t) == 272, "the .kept region of each board's memory.ld (the platform's common.ld)");
+_Static_assert(offsetof(kept_t, boot) == sizeof(crash_record_t), "a BL2 finds the words there (BOOT_KEPT)");
 
 crash_record_t *hal_crash_store(void)
 {
@@ -88,15 +91,14 @@ bool hal_crash_code_addr(uint32_t a)
 	return a >= FLASH_BASE_ADDR && a < (uint32_t)(uintptr_t)_etext;
 }
 
-// The instruction before pc ends a kernel wait: the yield's ISB (portmacro.h), or the MSR BASEPRI of a critical
-// section's exit, where a yield the section held back is taken
+// The instruction before pc ends a kernel wait (cm_yield.h)
 static bool after_yield(uint32_t pc)
 {
 	pc &= ~1u;
 	if (!hal_crash_code_addr(pc - 4u))
 		return false;
 	const volatile uint16_t *h = (const volatile uint16_t *)(uintptr_t)(pc - 4u);
-	return (h[0] == 0xF3BFu && h[1] == 0x8F6Fu) || ((h[0] & 0xFFF0u) == 0xF380u && h[1] == 0x8811u);
+	return cm_yield_before(h[0], h[1]);
 }
 
 uint32_t hal_crash_task_where(const void *task)
@@ -163,7 +165,6 @@ void cm_fault(const uint32_t *frame, uint32_t exc_return, const uint32_t *hi)
 	crash_commit(&r);
 }
 
-#if CONFIG_WATCHDOG
 // The hang and stall checks (core/app/watchdog.c; the kind is theirs), from SysTick (the platform's time.c), which
 // runs at the kernel's priority, the lowest: when it runs no other handler is active, so it interrupted a task, whose
 // frame the CPU pushed on the PSP. Only that frame is kept: r4-r11 belong to the handler's callers by now, and without
@@ -197,7 +198,6 @@ void hal_crash_hang(uint8_t kind, uint32_t ms)
 	r->status[1] = SCB->HFSR;
 	crash_commit(r);
 }
-#endif
 
 // Every fault. Interrupts off, then the stack the frame is on (EXC_RETURN bit 2: PSP, a task), our own stack, and
 // r4-r11 pushed there for the C part

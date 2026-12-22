@@ -377,18 +377,19 @@ void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word)
 	}
 }
 
-#define R10_LINE	0xA0A3u		// the line's gain at its linear top
-#define R11_LINE	0x000Au
-#define R18_LINE	0x2068u
-
-void wx4818n_line_in(wx4818n_t *c, bool on)
+void wx4818n_line_in(wx4818n_t *c, bool on, const wx4818n_line_t *l)
 {
-	if (on) {
-		wr(c, WX4818N_REG_MIC, R10_LINE);
+	if (on || l->mic_word != 0) {
+		wr(c, WX4818N_REG_MIC, on ? WX4818N_R10_LINE : l->mic_word);
 	}
-	wr(c, 0x11, on ? R11_LINE : 0x0000u);
-	wr(c, 0x18, on ? R18_LINE : 0x0068u);
-	wr(c, 0x19, (uint16_t)(((R19_BASE | R19_ANALOG) & ~R19_DIGITAL) | (on ? R19_DIGITAL : 0u)));
+	wr(c, 0x11, on ? WX4818N_R11_LINE : 0x0000u);
+	wr(c, 0x18, on ? WX4818N_R18_LINE : 0x0068u);
+	if (l->digital_bit) {
+		wr(c, 0x19, (uint16_t)(((R19_BASE | R19_ANALOG) & ~R19_DIGITAL) | (on ? R19_DIGITAL : 0u)));
+	}
+	if (l->r30_line != 0) {
+		wr(c, 0x30, on ? l->r30_line : l->r30_mic);
+	}
 }
 
 void wx4818n_compander(wx4818n_t *c, bool on, bool tx)
@@ -459,6 +460,53 @@ void wx4818n_status(wx4818n_t *c, wx4818n_status_t *st)
 int16_t wx4818n_rssi_dbm(uint16_t rssi)
 {
 	return (int16_t)(((int16_t)(rssi & WX4818N_RSSI_MASK) - RSSI_ZERO) / 4);
+}
+
+#define DMR_NOISE_CARRIER	60u	// the noise reading: idle about 110-120, a signal under 10
+
+bool wx4818n_dmr_carrier(const wx4818n_status_t *st)
+{
+	return st->carrier || st->noise < DMR_NOISE_CARRIER;
+}
+
+// Silent FM carriers at 155.1 and 440 MHz into one radio's antenna jack, the median raw reading at each level from
+// -150 dBm up. The first point is the reading with no signal; the reading starts to fall near -140 (VHF) and -136 dBm
+// (UHF), and single readings with no signal dip to about 70 and 57
+const wx4818n_noise_pt_t wx4818n_noise_vhf[] = {
+	{83, -1450}, {78, -1400}, {72, -1380}, {68, -1360}, {66, -1340}, {53, -1320}, {46, -1300}, {33, -1280},
+	{23, -1260}, {13, -1240}, {7, -1220}, {5, -1200}, {2, -1175}, {1, -1150}, {0, -1100},
+};
+const wx4818n_noise_pt_t wx4818n_noise_uhf[] = {
+	{72, -1450}, {67, -1390}, {61, -1360}, {58, -1340}, {55, -1320}, {40, -1300}, {37, -1280}, {27, -1260},
+	{20, -1240}, {17, -1220}, {12, -1200}, {9, -1175}, {6, -1150}, {3, -1100}, {2, -1050},
+};
+const size_t wx4818n_noise_vhf_n = sizeof wx4818n_noise_vhf / sizeof wx4818n_noise_vhf[0];
+const size_t wx4818n_noise_uhf_n = sizeof wx4818n_noise_uhf / sizeof wx4818n_noise_uhf[0];
+
+uint8_t wx4818n_noise_level(const wx4818n_noise_pt_t *c, size_t n, uint8_t raw)
+{
+	int32_t pos = c[n - 1].pos;		// at or under the last point: the strongest on the curve
+	if (raw >= c[0].raw) {
+		pos = c[0].pos;
+	} else {
+		for (size_t i = 1; i < n; i++) {
+			if (raw >= c[i].raw) {
+				int32_t span = c[i - 1].raw - c[i].raw;
+				pos = c[i].pos + (int32_t)(c[i - 1].pos - c[i].pos) * (raw - c[i].raw) / span;
+				break;
+			}
+		}
+	}
+	// Level 1's position reads 64 (RADIO_SQL_OPEN_L1), level 9's 40: 24 over the span, rounded toward more noise
+	int32_t span10 = WX4818N_SQL_L9_POS - WX4818N_SQL_L1_POS;
+	int32_t v = 64 + ((WX4818N_SQL_L1_POS - pos) * 24 + (pos < WX4818N_SQL_L1_POS ? span10 - 1 : 0)) / span10;
+	return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
+}
+
+uint8_t wx4818n_noise_db(uint32_t rx_hz, uint8_t raw)
+{
+	return rx_hz < 300000000u ? wx4818n_noise_level(wx4818n_noise_vhf, wx4818n_noise_vhf_n, raw)
+				  : wx4818n_noise_level(wx4818n_noise_uhf, wx4818n_noise_uhf_n, raw);
 }
 
 bool wx4818n_tone_heard(wx4818n_tone_t type, uint16_t flags)

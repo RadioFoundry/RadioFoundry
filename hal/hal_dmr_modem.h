@@ -88,6 +88,9 @@ typedef enum {
 	// A reverse channel heard between our bursts (ETSI TS 102 361-1 5.1.5): arg = the 11 RC info bits, CRC unchecked
 	// (dmrFecRcInfoDecode); flags DMR_RC_EMBEDDED when it was in place of a voice burst F's LC fragment. Optional
 	DMR_EV_RC,
+	// A non-idle burst of the channel's color code that the driver doesn't deliver as DMR_EV_BURST_RX, such as voice of
+	// a call it hasn't joined yet: ts = its slot, 0 if unknown. Optional: a driver that delivers every burst sends none
+	DMR_EV_ACTIVITY,
 } dmr_event_kind_t;
 
 // DMR_EV_SLOT_TICK flags: the AT bit of the last CACH that named this slot (ETSI TS 102 361-1 9.3.5, the inbound
@@ -182,9 +185,15 @@ typedef struct {
 	// The chip's rate 3/4 encoder doesn't start each block in state 0 (TS 102 361-1 B.2.2), so receivers decode
 	// octets 0-1 wrong: the core sends no rate 3/4 of its own (confirmed data goes at rate 1/2)
 	bool tx_rate34_bad;
+	// The chip can't send a GPS Info LC mid-call: the core leaves it out of our overs
+	bool tx_no_gps_lc;
 	void (*configure)(const dmr_config_t *cfg);
 	void (*rx_restart)(void);
 	void (*rx_lock_slot)(int8_t ts);	// 1, 2, or 0 for both
+	// Optional (NULL: nothing to do). A receive change (slot, own ID, key, digital monitor off with a call on the
+	// other slot...) or a fade ended the stack's call, or made what it was given moot: a modem that gives a call's LC
+	// once looks for the next call's afresh, so a call still on the air is reported again with its LC
+	void (*rx_call_ended)(void);
 	bool (*tx_begin)(dmr_timing_t timing, int8_t ts, dmr_access_t access);
 	// Queue one burst for our next free slot; false if the queue is full (depth >= 8)
 	bool (*tx_queue)(const dmr_tx_burst_t *b);
@@ -195,9 +204,10 @@ typedef struct {
 	// microphone itself sends silence from here on (the stack does that for the voice it gives the modem)
 	void (*tx_release)(void);
 	// Optional (NULL: can't), a modem with its own vocoder (CAP_MODEM_VOICE): it plays voice frames the MCU gives it
-	// while its DMR side is stopped, for an air mode whose voice is the DMR air frame's AMBE+2 (NXDN). play_begin sets
-	// the vocoder up (false: the modem can't now, as while started); play_frame takes one 72-bit air frame (9 bytes, as
-	// a DMR voice burst carries it) at the air's pace, 20 ms each; play_end plays what is held and stops
+	// while its DMR side is stopped, for an air mode whose voice is the DMR air frame's AMBE+2 (NXDN, YSF DN).
+	// play_begin sets the vocoder up (false: the modem can't now, as while started); play_frame takes one 72-bit air
+	// frame (9 bytes, as a DMR voice burst carries it) at the air's pace, 20 ms each; play_end plays what is held and
+	// stops
 	bool (*play_begin)(void);
 	void (*play_frame)(const uint8_t ambe72[9]);
 	void (*play_end)(void);
@@ -208,9 +218,9 @@ typedef struct {
 	bool (*rec_frame)(uint8_t ambe72[9]);
 	void (*rec_end)(void);
 	// Optional (NULL: can't), for a board with no PCM path of its own (RFOUNDRY_NO_PCM): the modem's microphone and
-	// speaker as PCM while its DMR side is stopped, for an air mode whose voice the MCU codes (P25's IMBE). pcm_start
-	// (false: can't now) takes buf, HAL_DMR_PCM_WORDS words the modem may also frame its packets in, and calls
-	// cb(block, block, ctx) from its own task every 20 ms: block (AUDIO_BLOCK_SAMPLES, inside buf) holds the
+	// speaker as PCM while its DMR side is stopped, for an air mode whose voice the MCU codes (P25's IMBE, YSF VW).
+	// pcm_start (false: can't now) takes buf, HAL_DMR_PCM_WORDS words the modem may also frame its packets in, and
+	// calls cb(block, block, ctx) from its own task every 20 ms: block (AUDIO_BLOCK_SAMPLES, inside buf) holds the
 	// microphone's samples, and what cb leaves there plays on the speaker. pcm_stop returns once no call of cb runs
 	bool (*pcm_start)(int16_t *buf, audio_block_cb_t cb, void *ctx);
 	void (*pcm_stop)(void);
@@ -236,6 +246,9 @@ typedef struct {
 	// Optional (NULL: at once). A repeater's outbound being received: true once the modem has settled which of its
 	// slots is which, so an aligned tx_begin lands on the slot asked and not the other one
 	bool (*slot_verified)(void);
+	// Optional (NULL: never). A carrier came back moments ago and the modem has not settled on it yet (a repeater's
+	// outbound may be there, not yet heard: a key-up listens for it before waking the repeater)
+	bool (*rx_acquiring)(void);
 	// Optional (NULL: the driver can't). For the transmission begun last: receive in the slots between our bursts and
 	// report what is heard there, with the RF switched back to receive per burst (an SFR's inbound slot, sfr.md 3)
 	void (*tx_listen)(void);

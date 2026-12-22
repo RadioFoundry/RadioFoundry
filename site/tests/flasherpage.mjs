@@ -98,8 +98,10 @@ function grantedPort(radio, count) {
 
 // The page at address hash. Returns the page's root and helpers; calls lists every serial and USB call the page made
 // (the APIs stand for a browser where a RadioFoundry radio's port was granted to the site before: radio answers on it,
-// as fake.js FakeVersionRadio does)
-export async function openPage(hash, { radio = null } = {}) {
+// as fake.js FakeVersionRadio does). service(url, init): the build service's answer (JSON) to a request, or undefined to
+// refuse it; search: the page address's query (a version link); radios(data): radios.json as the page gets it, made
+// from the fixture's (board data no board has yet)
+export async function openPage(hash, { radio = null, service = null, search = "", radios = null } = {}) {
 	const calls = [];
 	const count = (name, ret) => (...args) => { calls.push(name); return ret(...args); };
 	const port = grantedPort(radio, count);
@@ -119,13 +121,15 @@ export async function openPage(hash, { radio = null } = {}) {
 		window: win, Node: El, addEventListener() {}, removeEventListener() {},
 		document: { body, head: new El("head"), documentElement: { lang: "en" }, addEventListener() {}, removeEventListener() {}, createElement: (t) => new El(t), createElementNS: (ns, t) => new El(t),
 			querySelector: () => null, getElementById: (id) => (id === "flasher" ? root : id === "i18n" ? { textContent: STRINGS } : null) },
-		location: { hash, search: "", pathname: "/flash/", href: `https://example.org/flash/${hash}`, reload() {} },
+		location: { hash, search, pathname: "/flash/", href: `https://example.org/flash/${search}${hash}`, reload() {} },
 		localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
 		// the site's data; anything else (the build service) is only counted, with what was sent, and refused
 		fetch: async (url, init = {}) => {
 			const name = String(url).replace(/^.*data\//, "");
-			if (DATA[name]) return { ok: true, json: async () => JSON.parse(DATA[name]()) };
+			if (DATA[name]) return { ok: true, json: async () => (name === "radios.json" && radios ? radios : (x) => x)(JSON.parse(DATA[name]())) };
 			calls.push(`fetch ${init.method || "GET"} ${url}${init.body ? ` ${init.body}` : ""}`);
+			const answer = service?.(String(url), init);
+			if (answer !== undefined) return { ok: true, json: async () => answer, arrayBuffer: async () => new ArrayBuffer(answer.size || 0) };
 			return { ok: false, status: 503, json: async () => ({ detail: "not in the tests" }), text: async () => "" };
 		},
 	});

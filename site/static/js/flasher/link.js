@@ -22,7 +22,7 @@ export const CABLES = CABLE_FILTERS;
 // it for the serial port (netmode.js)
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
-export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, REBOOT: 0x0D, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -481,34 +481,40 @@ export class Link {
 	// STORAGE INFO (debuglink.md 3.13): whether the settings and journal region is ours, or still holds another
 	// firmware's data ("foreign": the radio then refuses every settings save and codeplug write). "none": the region
 	// didn't start (unusable flash). "nomap": the radio has no such region (a memory chip too small for the board's flash
-	// map: nothing is stored, no codeplug is there and every write is refused). null from a build without the command
+	// map: nothing is stored, no codeplug is there and every write is refused). rangeForeign: the ID database's range
+	// holds data RadioFoundry didn't write, so the radio offers less room for the database until a claim (false from a
+	// build that doesn't send the flags byte). null from a build without the command
 	async storageInfo() {
 		let r;
 		try {
 			r = await this.request(CMD.STORAGE, new Uint8Array([0]));
 		} catch (e) {
-			if (e instanceof LinkError && e.status === DL_UNAVAILABLE) return { region: "nomap", pending: false, settings: null, journal: null, calibration: null };
+			if (e instanceof LinkError && e.status === DL_UNAVAILABLE) return { region: "nomap", pending: false, rangeForeign: false, settings: null, journal: null, calibration: null };
 			if (e instanceof LinkError && !/no answer/.test(e.message)) return null;
 			throw e;
 		}
 		if (r.length < 2) return null;
 		const region = ["none", "ours", "foreign"][r[0]] || String(r[0]);
 		const range = (o) => (r.length >= o + 8 ? { addr: u32le(r, o), size: u32le(r, o + 4) } : null);
-		return { region, pending: !!r[1], settings: range(2), journal: range(10), calibration: range(18) };
+		return { region, pending: !!r[1], rangeForeign: r.length > 26 && !!(r[26] & 1), settings: range(2), journal: range(10), calibration: range(18) };
 	}
 
-	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), then the poll sees it
-	// ours. The token is the chip UID's low word, so only a client that read INFO_CHIP can ask. True once it is ours
+	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), or, with the region ours,
+	// the foreign blocks of its ID database range; then the poll sees it ours. The token is the chip UID's low word, so
+	// only a client that read INFO_CHIP can ask. True once it is ours; false when the claim ended without that
 	async storageClaim({ timeout = 20000 } = {}) {
 		const chip = await this.chip();
 		if (!chip) throw new LinkError("no chip info");
+		const before = await this.storageInfo();
+		const range = before?.region === "ours";
 		await this.request(CMD.STORAGE, concat(new Uint8Array([2]), le32(chip.token)));
-		note("storage claim sent");
+		note(range ? "storage range claim sent" : "storage claim sent");
 		const until = Date.now() + timeout;
 		while (Date.now() < until) {
 			await sleep(500);
 			const i = await this.storageInfo().catch(() => null);
-			if (i?.region === "ours") return true;
+			if (!range && i?.region === "ours") return true;
+			if (range && i && !i.pending) return !i.rangeForeign;
 		}
 		return false;
 	}
@@ -638,6 +644,16 @@ export async function grantedPorts(filters) {
 		const i = p.getInfo();
 		return filters.some((f) => i.usbVendorId === f.usbVendorId && (f.usbProductId === undefined || i.usbProductId === f.usbProductId));
 	});
+}
+
+// The granted ports that can be the one at `last` ({port, info}) after its device went away: that port itself first, then
+// the others with its USB IDs (a second cable of the same kind looks the same, so the caller checks what answers)
+export async function returnedPorts(filters, { port = null, info = {} }) {
+	const same = (await grantedPorts(filters)).filter((p) => {
+		const i = p.getInfo();
+		return i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId;
+	});
+	return same.sort((a, b) => (b === port) - (a === port));
 }
 
 // A granted port (grantedPorts) whose radio answers, so the page needs no chooser: want(probe) says whether it's the

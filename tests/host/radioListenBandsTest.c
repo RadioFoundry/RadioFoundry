@@ -376,7 +376,9 @@ static void test_am_channel(void)
 	run(100);
 	CHECK(sm.view.state == RS_IDLE);
 
-	// Receive only: PTT refused with the AM reason, nothing keyed, even though the codeplug allows TX
+	// Receive only: the view says so before any PTT, then PTT is refused with the AM reason, nothing keyed, even
+	// though the codeplug allows TX
+	CHECK(sm.view.tx_check == TXDENY_AM);
 	ptt(true);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_AM && hw.tx_calls == 0);
 	ptt(false);
@@ -401,6 +403,7 @@ static void test_fm_and_dmr(void)
 	req(RREQ_ZONE_POS, 2);	// Simplex 146.520: FM as ever
 	run(50);
 	CHECK(!sm.view.am && !hw.am && hw.rx_hz == 146520000);
+	CHECK(sm.view.tx_check == TXDENY_NONE);	// it would key, and does
 	ptt(true);
 	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
 	ptt(false);

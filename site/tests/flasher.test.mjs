@@ -773,6 +773,21 @@ test("after the backup, the stock data in RadioFoundry's settings area is claime
 	assert.ok(radio.events.includes("storage claimed"));
 });
 
+test("a foreign ID database range is claimed after the settings area; a build without the flags byte has none", async () => {
+	const { radio } = await simulated("rfoundry");
+	radio.rangeForeign = true;
+	const link = new Link(radio.serialStream());
+	assert.deepEqual([(await link.storageInfo()).region, (await link.storageInfo()).rangeForeign], ["foreign", false]);
+	assert.equal(await link.storageClaim(), true);
+	assert.deepEqual([(await link.storageInfo()).region, (await link.storageInfo()).rangeForeign], ["ours", true]);
+	assert.equal(await link.storageClaim(), true);
+	assert.equal((await link.storageInfo()).rangeForeign, false);
+	assert.deepEqual(radio.events.filter((e) => e.startsWith("storage")), ["storage claimed", "storage range claimed"]);
+	radio.rangeForeign = null;	// an older build: INFO as before, nothing more to claim
+	const st = await link.storageInfo();
+	assert.deepEqual([st.region, st.rangeForeign, st.calibration], ["ours", false, { addr: 0x10000, size: 0x200 }]);
+});
+
 test("a read whose reply lost its tail is asked again", async () => {
 	const { radio } = await simulated("rfoundry");
 	const answer = radio.serialAnswer.bind(radio);
@@ -1098,7 +1113,7 @@ test("a codeplug read outlasts a radio that goes quiet for a few seconds", async
 // build just written offers (S.now still says the stock firmware ran before), not only one probed before the install
 test("the backup after a first install reads through the loader the new build offers", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
-	assert.match(src, /const loaderOffer = \(\) => \(!f4Board\(\) \? null : S\.now\?\.kind === "rfoundry" \? S\.now\.stubOffer : S\.now\?\.afterOffer/);
+	assert.match(src, /const loaderOffer = \(\) => \(!f4Board\(\) \? null : S\.now\?\.kind === "rfoundry" && !S\.now\.left \? S\.now\.stubOffer : S\.now\?\.afterOffer/);
 	assert.match(src, /const viaLoader = \(\) => !!\(loaderOffer\(\) && pick !== "codeplug"\)/);
 	const done = src.slice(src.indexOf("function doneView()"));
 	assert.match(done.slice(0, done.indexOf("backupNow(")), /afterOffer: f4Board\(\) \? await Stub\.rfoundryOffer\(link\) : null/);

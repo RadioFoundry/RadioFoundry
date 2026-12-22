@@ -991,6 +991,34 @@ static void testOurSms(void)
 	receiveTMS(RADIO_A, "m6", 51);
 	runMainTask(500);
 	CHECK(sms_inbox_count() == 1 && sms_inbox_get(0, &m) && (strcmp(m.text, "m6") == 0));
+
+	// Open a message by its ID, receive two more, then read and delete it by the same ID
+	reset();
+	while (sms_inbox_count() > 0)
+	{
+		CHECK(sms_inbox_delete(0));
+	}
+	receiveTMS(RADIO_A, "open me", 60);
+	runMainTask(500);
+	CHECK(sms_inbox_get(0, &m) && (m.inboxId != 0));
+	uint16_t openId = m.inboxId;
+	CHECK(sms_inbox_find(openId, &m, true) == 0);
+	receiveTMS(RADIO_A, "later 1", 61);
+	runMainTask(500);
+	receiveTMS(RADIO_A, "later 2", 62);
+	runMainTask(500);
+	CHECK(sms_inbox_count() == 3);
+	memset(&m, 0, sizeof(m));
+	CHECK(sms_inbox_find(openId, &m, true) == 2);		// two newer ones moved it back
+	CHECK((strcmp(m.text, "open me") == 0) && (m.inboxId == openId));
+	CHECK(sms_inbox_find(openId, NULL, false) == 2);
+	CHECK(sms_inbox_find(0, &m, false) == -1);		// 0 is never an ID
+	CHECK(sms_inbox_delete_id(openId));
+	CHECK(sms_inbox_count() == 2);
+	CHECK(sms_inbox_find(openId, &m, false) == -1);
+	CHECK(!sms_inbox_delete_id(openId));
+	CHECK(sms_inbox_get(0, &m) && (strcmp(m.text, "later 2") == 0));
+	CHECK(sms_inbox_get(1, &m) && (strcmp(m.text, "later 1") == 0));
 }
 
 // Data blocks long after their header are noise (gotcha 5.4); group data to the listen list is ours
