@@ -185,7 +185,8 @@ Transmit (`CONFIG_DMR_TALKER_ALIAS`): the radio name (the codeplug callsign, 8 c
 channel's talker alias setting asks for text on its timeslot. From the second superframe, every other superframe
 carries one alias LC instead of the voice LC (LC, header, LC, block 1, LC, header, ...), so late entry still finds the
 voice LC within two superframes. The modem takes the new embedded LC at the next burst A it sets up; the stack hands
-it over before queueing that burst A.
+it over before queueing that burst A. A call using basic privacy or AES sends no talker alias: embedded LCs are in
+the clear, so every superframe carries the voice LC instead.
 
 ### 3.1 GPS Info
 
@@ -214,8 +215,9 @@ PTT the radio core takes the position in use (`position_now`: GPS on boards with
 position; position ambiguity applied) and hands it to the stack (`dmr_call_set_tx_gps`); no position, no GPS Info. The GPS Info
 LC is one more entry at the end of the talker alias rotation in the odd superframes: LC, header, LC, block 1, LC,
 block 2, LC, GPS, ... with an alias, or LC, GPS, LC, GPS without (counter `tx_gps_lcs`). The position error says 20 m
-for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. It needs no APRS: the setting and the
-position are the position service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
+for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. A call using basic privacy or AES sends
+no GPS Info because this embedded LC would be clear. It needs no APRS: the setting and the position are the position
+service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
 A modem that can't send the LC mid-call sets `hal_dmr_modem_t.tx_no_gps_lc`, and its overs carry no GPS Info
 (debug link `dmr.tx_gps=0`); receive is unchanged.
 
@@ -243,6 +245,10 @@ option are descrambled. Without a key such bursts are never played; they count a
 
 The same key covers packet data where its scheme defines a data form (Motorola BP encrypts it, Anytone BP blocks
 data TX): [dmr-data.md](dmr-data.md) 13.
+
+Talker alias and GPS Info are embedded LCs and are not encrypted by the voice privacy schemes. Our basic privacy and
+AES calls therefore send neither. This is a fixed privacy policy, at the cost of interoperability with receivers that
+expect either item in the clear. Receiving talker alias and GPS Info is unchanged.
 
 The key is set over the debug link (RADIO op 19, `radio_req_dmr_privacy`). The radio core saves it in settings slot 1
 and loads the active slot at boot (`settings-store.md` 3.1); the open-firmware codeplug has no key storage, so qdmr can't
@@ -282,10 +288,10 @@ corrected one is re-encoded with the same bit errors added back, so the voice la
 (`voice.rx_bit_errors`). A clean re-encode once made every encrypted frame read as good: errors counted 0 at any
 level, and a failed frame played as wrong voice instead of being concealed.
 
-What stays readable: the voice LC (source and destination IDs, so the talkgroup), the embedded LC and the talker alias
-are in the clear, as the format has them. Our overs leave out the GPS Info LC on an encrypted over (the position would
-go out in the clear in the embedded LC). The radios measured encrypt whatever their vocoder held before the call in
-bursts A and B of the first superframe; that decrypts like any other frame.
+What stays readable: the voice LC (source and destination IDs, so the talkgroup) is in the clear, as the format has
+it. Our AES overs use that voice LC in every superframe and leave out talker alias and GPS Info, since either would go
+out in the clear. The radios measured encrypt whatever their vocoder held before the call in bursts A and B of the
+first superframe; that decrypts like any other frame.
 
 The call stack (`dmr_call.c`) counts bursts from burst A of superframe 0 and hands the hook the PI header's algorithm,
 key ID and MI with the burst's superframe. A burst index seen again without being a repeat is a superframe on; bursts
