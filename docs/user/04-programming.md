@@ -67,8 +67,8 @@ A radio whose memory chip is too small for RadioFoundry's settings area can't st
 says so instead of reading it ([radios](23-radios.md) lists the models where this can happen).
 
 Write to Radio is blocked while the **Problems** tab lists errors, such as a name that is too long or a frequency that
-isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel without a TX contact, don't
-block it.
+isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel with neither a TX contact nor a
+talkgroup in its RX group list ([PTT calls talkgroup 9](09-dmr.md)), don't block it.
 
 A browser can't reach a radio in USB network mode. There, choose **Save > For USB Network** and send the file with
 TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
