@@ -42,6 +42,9 @@ BOARD_DIRS += $(if $(filter y,$(CONFIG_MD9600_V1V3) $(CONFIG_MD9600_V4)),drivers
 CONFIG_UI_COLOR ?= n
 CONFIG_AM_RX ?= n
 CONFIG_BCAST_FM ?= n
+# The split duplex repeater (about 19 KB) is off by default, as on the other STM32F4 radios with this chip: the app
+# region is full with it. The single frequency repeater and satellite tracking stay on
+CONFIG_HOTSPOT_SPLIT ?= n
 # What the hardware can't do, and what the hardware can do but this board's code doesn't yet, one switch per line with
 # the reason (docs/build-config.md, "Unsupported, not written, unconfirmed"; tools/boards.py checks there is one). ci's
 # maximal configuration leaves both lists off

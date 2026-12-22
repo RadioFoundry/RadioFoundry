@@ -1077,10 +1077,9 @@ A 128 x 64 monochrome screen.
 
 ### What the MD-9600 lacks today
 
-- No transmit, FM or DMR: it stays refused until a radio confirms the transmit sequence.
-- No CTCSS or DCS: the sub-audio path isn't written.
-- No hotspot, DTMF, USB network or IP services: they all need the transmitter.
-- No APRS: the radio doesn't pass its received audio to the decoder yet.
+- Split duplex repeater (two radios working as one duplex repeater): not in the default image, because the radio's memory
+  is nearly full with it. To have it, turn it on in a build of your own (`make BOARD=md9600 CONFIG_HOTSPOT_SPLIT=y`) and
+  install the image with the web flasher ([Installing](02-installing.md)).
 - No air band or broadcast receiver, and no vibration motor.
 
 ## Radioddity GD-88
