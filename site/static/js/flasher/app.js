@@ -1014,7 +1014,7 @@ const updateVersion = () => VERSION_REF ? versionShort()
 
 // One port chooser for every radio: RadioFoundry's USB port or a programming cable. Whatever answers names the radio, and
 // the radio's backend takes the connection from there (c7000ui.js adoptCable: no second chooser)
-async function connectForUpdate(status) {
+async function connectForUpdate(status, every = false) {
 	let stream = null, link;
 	if (S.fakeRadio) link = await connectSerial();
 	else if (S.fakeC7) link = new Link(stream = S.fakeC7.stream, { timeout: 1200 });
@@ -1025,7 +1025,7 @@ async function connectForUpdate(status) {
 		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
 		// a port granted before where RadioFoundry answers needs no chooser
 		const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
-		stream = known?.stream || await SerialStream.open(await serialApi().requestPort({ filters: [RFOUNDRY_USB, ...CABLES] }));
+		stream = known?.stream || await SerialStream.open(await serialApi().requestPort(every ? {} : { filters: [RFOUNDRY_USB, ...CABLES] }));
 		link = new Link(stream, { timeout: 1200 });
 	}
 	status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
@@ -1107,19 +1107,21 @@ function updateView() {
 	const status = h("div");
 	const draw = () => {
 		if (!S.now?.probe) {
-			S.forward(button(t("flash.update.connect"), async () => {
+			const connect = async (every) => {
 				try {
-					await connectForUpdate(status);
+					await connectForUpdate(status, every);
 					status.replaceChildren();
 					render();
 				} catch (e) {
 					await dropSerial();
 					await c7ui.dropC7();
 					// the chooser closed without a pick: no error, only the way on for a radio it couldn't list
-					if (e?.name === "NotFoundError") return status.replaceChildren(serialHelp());
+					if (e?.name === "NotFoundError") return status.replaceChildren(...(every ? [] : [h("p", { class: "small" },
+						h("a", { href: "#", onclick: (ev) => { ev.preventDefault(); connect(true); } }, t("flash.c7.connect.all_ports")))]), serialHelp());
 					status.replaceChildren(connectError(e), connectHelp(e, "flash.update.not_rfoundry"));
 				}
-			}, { primary: true }));
+			};
+			S.forward(button(t("flash.update.connect"), () => connect(false), { primary: true }));
 			out.replaceChildren(panel(t("flash.update.title"), h("p", {}, t("flash.update.lead")),
 				h("ol", { class: "steps" }, h("li", {}, t("flash.update.step_on")), h("li", {}, t("flash.update.step_cable")),
 					h("li", {}, t("flash.update.step_choose"))),

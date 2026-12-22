@@ -89,7 +89,7 @@ test("SUPPORT: firmware without it (unknown command, not built in) gives null; o
 test("the download's port chooser offers the programming cables, from the one list in link.js", () => {
 	const src = readFileSync(new URL("../static/js/supportpage.js", import.meta.url), "utf8");
 	assert.match(src, /knownRadioPort\(\[RFOUNDRY_USB, \.\.\.CABLES\]\)/);
-	assert.match(src, /requestPort\(\{ filters: \[RFOUNDRY_USB, \.\.\.CABLES\] \}\)/);
+	assert.match(src, /requestPort\(every \? \{\} : \{ filters: \[RFOUNDRY_USB, \.\.\.CABLES\] \}\)/);
 	// tools/serial_loader.py USB_SERIAL names the cable chips; every vendor there is offered
 	const py = readFileSync(new URL("../../tools/serial_loader.py", import.meta.url), "utf8");
 	const list = py.slice(py.indexOf("USB_SERIAL = ["), py.indexOf("]", py.indexOf("USB_SERIAL = [")));

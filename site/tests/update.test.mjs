@@ -11,6 +11,7 @@ import { DROP_OK, START_KEEP, currentBuild, planUpdate, releaseOf, sameVariant }
 import { Selection } from "../static/js/flasher/select.js";
 import { START_SINCE } from "../static/js/flasher/langsuggest.js";
 import { readFileSync } from "node:fs";
+import { openPage } from "./flasherpage.mjs";
 
 // A radio with five switches: B needs A; NEW came in the second release
 const FEATURES = ["A", "B", "C", "D", "NEW"].map((name) => ({ name, needs: name === "B" ? { all: ["A"], any: [] } : { all: [], any: [] } }));
@@ -373,4 +374,19 @@ test("a custom service build keeps its switches and asks about the ones newer th
 	assert.deepEqual([plan.ask, plan.ready], [["NEW", "LANG_FR"], false]);	// the French pack is new to it too
 	assert.deepEqual([...s.on].sort(), ["A", "B", "LANG_ES"]);
 	assert.ok(!s.on.has("LANG_DEFAULT_FR") && !s.on.has("LANG_FR"));
+});
+
+test("the Update page: no port picked offers every serial port, for a cable the chooser didn't list", async () => {
+	const page = await openPage("#update");
+	const asked = [];
+	Object.assign(navigator.serial, { getPorts: async () => [], requestPort: async (options) => {
+		asked.push(options);
+		throw Object.assign(new Error("No port selected by the user."), { name: "NotFoundError" });
+	} });
+	await page.press("Connect");
+	assert.equal(asked.length, 1);
+	assert.ok(asked[0].filters.length > 1);
+	await page.press("Show All Serial Ports");
+	assert.deepEqual(asked[1], {});
+	assert.equal(page.find("Show All Serial Ports").length, 0, "every port was listed already");
 });

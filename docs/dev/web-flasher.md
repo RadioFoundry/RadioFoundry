@@ -294,8 +294,8 @@ area at the start of each run.
 
 ## The Update task
 
-**Update** reaches a radio that runs RadioFoundry with one port chooser (its USB port and the programming cables),
-probes it, and lets the radio's backend take the connection: the STM32 radios keep the debug link (`S.link`), the
+**Update** reaches a radio that runs RadioFoundry with one port chooser (its USB port and the programming cables; closed
+without a pick, a link opens one with every port), probes it, and lets the radio's backend take the connection: the STM32 radios keep the debug link (`S.link`), the
 HR_C7000 radios hand the open cable to their connect step (`c7000ui.js` `adoptCable`), which enters the stub without
 asking for the port again. The steps are `update`, then the backend's: `write`, `done` on the STM32 radios (the loader
 route when it can, the bootloader otherwise), `connect`, `check`, `write`, `done` on the HR_C7000 radios, whose check

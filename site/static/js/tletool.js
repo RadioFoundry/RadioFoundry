@@ -7,7 +7,7 @@ import {
 } from "./satellite-tle.js";
 import { pushSatelliteBundle } from "./satellite-radio.js";
 import {
-	Link, SerialStream, RFOUNDRY_USB, CABLES, browserErrorKey, probe, serialApi, serialSupported,
+	Link, SerialStream, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, probe, serialApi, serialSupported,
 } from "./flasher/link.js";
 import { page } from "./i18n.js";
 
@@ -226,14 +226,15 @@ buildButton.addEventListener("click", async () => {
 
 renderOptions();
 
-pushButton.addEventListener("click", async () => {
+// every: every serial port in the chooser, for a cable whose USB ID isn't in CABLES
+async function push(every) {
 	let stream;
-	let succeeded = false;
+	let succeeded = false, unlisted = false;
 	setBusy(true);
 	try {
 		setPushProgress("connecting");
 		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
-		const port = await serialApi().requestPort({ filters: RADIO_PORT_FILTERS });
+		const port = await serialApi().requestPort(every ? {} : { filters: RADIO_PORT_FILTERS });
 		await refreshAmsat();
 		const bundle = makeBundle();
 		stream = await SerialStream.open(port);
@@ -244,6 +245,7 @@ pushButton.addEventListener("click", async () => {
 		succeeded = true;
 	} catch (error) {
 		const browserError = browserErrorKey(error);
+		unlisted = !every && noDeviceChosen(error);
 		status.textContent = t("tools.satellite.status.push_failed", {
 			error: error.translationKey ? t(error.translationKey) : browserError ? t(browserError) : error.message,
 		});
@@ -257,9 +259,23 @@ pushButton.addEventListener("click", async () => {
 			const failure = status.textContent;
 			showReadyState();
 			status.textContent = failure;
+			if (unlisted) status.append(" ", allPortsLink());
 		}
 	}
-});
+}
+
+function allPortsLink() {
+	const a = document.createElement("a");
+	a.href = "#";
+	a.textContent = t("flash.c7.connect.all_ports");
+	a.addEventListener("click", (event) => {
+		event.preventDefault();
+		push(true);
+	});
+	return a;
+}
+
+pushButton.addEventListener("click", () => push(false));
 showReadyState();
 searchInput.addEventListener("input", () => {
 	options.replaceChildren();
