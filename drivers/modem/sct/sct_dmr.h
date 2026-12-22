@@ -27,6 +27,12 @@
 #include "sct_pkt.h"
 #include "sct_health.h"
 
+// The chip drops a GPS Info LC given mid-call, and with it the over's terminator and the next overs' headers: the core
+// leaves the position out of our overs (hal_dmr_modem_t.tx_no_gps_lc). A board.mk flag for the chips that do this
+#ifndef SCT_NO_GPS_LC
+#define SCT_NO_GPS_LC	0
+#endif
+
 typedef struct {
 	// One built packet to the chip, at task level. False if the bus failed
 	bool (*send)(const uint8_t *buf, uint16_t len, void *ctx);
@@ -38,12 +44,34 @@ typedef struct {
 	uint8_t call_option[5];
 	// REPORT_FIELD bits beyond the driver's own (NEW_EVENT, FLC, CSBK, slot type and EMB)
 	uint8_t report_field;
+	bool no_own_id;		// the chip refuses DMR_OWN_ID: not sent
+	bool chip_squelch;	// CALL_OPTION squelch on: rx_ready goes out at each start, no board carrier
+	// The board sends DMR_CALL_OPTION itself when it sets the chip up, which then refuses it and drops the whole
+	// packet with it: the engine never sends it
+	bool call_option_at_boot;
+	// The board's carrier reading stays steady while the chip squelches itself: no deaf, hunt-stall or re-arm restarts,
+	// which judge the chip by that reading
+	bool cr_steady;
+	// The chip reports sync lost per slot, NEW_EVENT 8 for slot 1 and 17 for slot 2: a loss on one slot leaves a call
+	// on the other one. On a direct channel, where the chip searches both slots, a loss on either leaves the call
+	bool slot_sync;
+	// DMR_CALL_SLOT for receive on a direct channel: 0 (the Packet Interface's mobile to mobile value), or 3 (both
+	// slots) for a chip that wants it
+	uint8_t direct_slot;
+	// Optional: ms from WORK_MODE TX to the first frame, for a transmitter that needs to settle (0: at once)
+	uint16_t tx_first_ms;
 	// Optional: the CARRIER_READY value that says the receiver is ready (1, or 2 when the demodulated phase is
 	// reversed), sent rx_settle_ms after each return to receive from a transmission, whatever the board reads. A
 	// reply can start 30 ms after the last burst, before the board's first carrier reading, and the chip looks for
 	// sync only from CARRIER_READY on (modem-sct.md 3). 0: only the board's readings go out
 	uint8_t rx_ready;
 	uint8_t rx_settle_ms;
+	// Optional: the chip keeps its verified slot through a transmission and reports no slot again; lost, then rx_ready,
+	// after each makes it hunt again
+	bool rx_rehunt;
+	// The board's first carrier reading after rx_ready comes late in a burst (a slow carrier detector): no lost and
+	// ready again when it comes SCT_DMR_CR_LATE_MS or more after rx_ready, which would cut that burst (modem-sct.md 3)
+	bool cr_late_keep;
 	// Optional: a running count of the chip's burst line edges, rising and falling, from the board's interrupt (any
 	// start value: the engine takes differences within a transmission); a board whose RF outlasts the line's fall
 	// counts that fall only once the burst is off the air. With it, a transmission without voice ends at the fall of
@@ -56,7 +84,9 @@ typedef struct {
 	uint8_t start_count;
 	// Optional: codec writes sent when a transmission begins (codec_tx, codec_tx_count of them, 0 = one) and one
 	// when the chip goes back to receive (codec_rx), such as muting an output while transmitting. Answered by a codec
-	// packet, which the engine ignores
+	// packet, which the engine ignores. codec_internal: every codec write of the port goes to the chip's own codec
+	// (sct_pkt_int_codec, page unused)
+	bool codec_internal;
 	const sct_codec_write_t *codec_tx;
 	uint8_t codec_tx_count;
 	const sct_codec_write_t *codec_rx;
@@ -70,6 +100,11 @@ typedef struct {
 	const sct_codec_write_t *codec_rec;
 	const sct_codec_write_t *codec_rec_end;
 	uint8_t codec_rec_count;
+	// Optional: the same as fields of the chip's own (CONTROL type), rec_field_count of each, for a board whose output
+	// to the modulation is the chip's DAC
+	const sct_field_t *rec_fields;
+	const sct_field_t *rec_end_fields;
+	uint8_t rec_field_count;
 	// Optional: codec writes sent at each start, after the start packet: a codec setting the chip's own set-up
 	// doesn't make, such as a filter with less delay (modem-sct.md 5)
 	const sct_codec_write_t *codec_start;
@@ -78,28 +113,45 @@ typedef struct {
 	// state has them then: a setting that differs by band, for example. Also sent once at start, so that a
 	// transmission's are never the chip's first (modem-sct.md 5). Returns how many (0: none)
 	uint8_t (*tx_fields)(const sct_field_t **fields, void *ctx);
-	// Optional: the data memory word of the chip's host PCM switch (modem-sct.md 7.3): bit 0 sends
-	// the microphone to the MCU, bit 1 plays the MCU's blocks on the speaker. 0: none, and pcm_start can't
+	// Optional: the data memory word of the chip's host PCM switch (modem-sct.md 7.3): bit 0 sends the microphone to
+	// the MCU, bit 1 plays the MCU's blocks on the speaker. 0: none, and pcm_start can't
 	uint16_t pcm_ctl;
-	// With pcm_ctl: the board's task that runs the PCM stream's callback (sct_dmr_pcm_run), so a slow one (a
-	// vocoder) doesn't hold up the packets. pcm_wake asks for a run, from the task that feeds packets; pcm_wait
-	// returns once no run is under way (sct_dmr_pcm_busy), and pcm_stop calls it so the caller's buffer is free when
-	// it returns. NULL: pcm_start can't
-	// Optional (needs pcm_ctl): the speaker feed. While recording, and while a host stream (a P25 or NXDN transmission
-	// on the air tap) plays through the chip's DAC, the chip asks for a speaker block each frame and gets 160 samples
-	// (8 kHz) from this, zero-filled past what it returns; with spk_codec/spk_codec_end the codec writes that put the
-	// speaker data on the RF chip's entry and take it off again
+	// Optional, without pcm_ctl: the VOCODER_IO_SET value that starts the chip's own microphone recorder in the
+	// looped-back work mode (modem-sct.md 7.3), which sends the same microphone blocks; no speaker blocks then. 0: none
+	uint8_t pcm_rec_io;
+	// Optional, with pcm_rec_io: the VOCODER_IO_SET value that plays the MCU's blocks on the speaker, used outside a
+	// transmission. The chip then asks for each block and sends no microphone: each request runs the callback on a
+	// silent one. 0: none, the recorder alone
+	uint8_t pcm_play_io;
+	// Optional (needs pcm_ctl): the speaker feed. While recording, and while a host stream (a P25, NXDN or YSF
+	// transmission on the air tap) plays through the chip's DAC, the chip asks for a speaker block each frame and gets
+	// 160 samples (8 kHz) from this, zero-filled past what it returns; with spk_codec/spk_codec_end the codec writes
+	// that put the speaker data on the RF chip's entry and take it off again
 	uint16_t (*spk_pull)(int16_t *s, uint16_t n, void *ctx);
 	const sct_codec_write_t *spk_codec, *spk_codec_end;
 	uint8_t spk_codec_count;
+	// With pcm_ctl or pcm_rec_io: the board's task that runs the PCM stream's callback (sct_dmr_pcm_run), so a slow
+	// one (a vocoder) doesn't hold up the packets. pcm_wake asks for a run, from the task that feeds packets; pcm_wait
+	// returns once no run is under way (sct_dmr_pcm_busy), and pcm_stop calls it so the caller's buffer is free when
+	// it returns. NULL: pcm_start can't
 	void (*pcm_wake)(void *ctx);
 	void (*pcm_wait)(void *ctx);
 	// Optional: true once the chip has booted (start fails before). NULL: always
 	bool (*ready)(void *ctx);
+	// Optional: a chip the board keeps in another mode between DMR uses (FM audio through it). enter takes it out of
+	// that mode before the engine's first packet of a DMR start, play, record, PCM stream or ring session; false fails
+	// that start. leave puts it back once none of them is left. Both run with the engine's lock held and may wait for
+	// the chip; after a chip boot enter runs again
+	bool (*enter)(void *ctx);
+	void (*leave)(void *ctx);
 	// Optional: a recursive lock around the engine, taken by every entry (the stack's task calls the hal functions,
 	// the modem task feeds packets). Events are sent with it held. NULL: one task only
 	void (*lock)(void *ctx);
 	void (*unlock)(void *ctx);
+	// Optional: in receive with nothing out, a READ of WORK_MODE once nothing has gone to or come from the chip for
+	// this long (a call heard keeps the chip reporting, so none in a call). On a byte-wide link the answer shows a
+	// slipped word framing (sct_link.c), so it is set right before the next transmission needs it. 0: none
+	uint16_t probe_ms;
 } sct_dmr_port_t;
 
 typedef struct {
@@ -118,11 +170,15 @@ typedef struct {
 	uint32_t chip_restarts;	// ACK 0x01 while running: the start was run again
 	uint32_t rx_unsupported; // NEW_EVENT 14 and 15: a call the chip can't play
 	uint32_t rehunts;	// long slot hunts started over
+	uint32_t probes;	// WORK_MODE reads sent while idle (port probe_ms)
+	uint32_t resyncs;	// starts sent again after a slipped link (SCT_ACK_SLIPPED)
 	uint8_t last_nak;
 	uint8_t last_event;	// the last NEW_EVENT code
 	uint8_t last_slot_found;
 	uint8_t carrier;	// the last CARRIER_READY sent (0 lost, 1 ready, 2 ready with the phase reversed)
 	uint32_t carrier_sent;	// CARRIER_READY packets sent
+	uint32_t cr_deaf;	// lost, then ready: a carrier back with nothing decoded (SCT_DMR_CR_DEAF_MS)
+	uint32_t hunt_stalls;	// lost, then ready: a hunt that stopped reporting (SCT_DMR_HUNT_STALL_MS)
 	uint32_t carrier_rearms; // lost, then ready again: ready held SCT_DMR_CR_REARM_MS with nothing heard, or a late carrier
 	bool sending;		// a frame is out, its answer not in yet
 	// The host port is polled, so no interrupt can be lost; what the health keys count (hal_dmr_modem_t.health)
@@ -130,6 +186,8 @@ typedef struct {
 	uint32_t drain_silent;	// transmissions with frames sent, ended by the drain time-out with no packet meanwhile
 	uint32_t rx_late;	// received voice bursts skipped: the poll came five bursts late or more (a stalled task)
 	uint32_t play_blocks;	// voice blocks of frames the MCU gave the vocoder to play (play_frame)
+	uint32_t play_lost;	// ... frames dropped from a full queue (PLAY_Q)
+	uint32_t play_late;	// ... blocks padded with silence: fewer than a block's frames held when one was due
 	uint32_t rec_frames;	// frames the encoder gave the MCU (rec_begin)
 	uint32_t rec_lost;	// ... of them dropped: the MCU took none for REC_FRAMES frames
 	uint32_t vf_rx;		// voice frames the chip reported in calls (voice_frames on)
@@ -144,7 +202,8 @@ typedef struct {
 	uint32_t pcm_spk_lost;	// ... made but never sent: no request came before the next block replaced it
 	uint32_t pcm_spk_wait;	// requests that found no block made yet (answered with the next one)
 	uint32_t pcm_mic_lost;	// microphone blocks dropped: the callback was still on the previous one (pcm_wake)
-	uint32_t pcm_stalls;	// the stream set up again: nothing from it for PCM_STALL_MS
+				// (a few at an over's end are normal: the callback is held through the tail)
+	uint32_t pcm_stalls;	// the stream set up or primed again: nothing from it for PCM_STALL_MS
 	uint32_t first_ms;	// the poll time of the first of either, 0 none yet
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
 } sct_dmr_stats_t;
@@ -169,11 +228,21 @@ typedef struct {
 #define SCT_DMR_CR_CALL_CHECK_MS	1500
 // The ready after a transmission covers a reply this soon; a carrier first heard later gets lost, then ready again
 #define SCT_DMR_CR_LATE_MS	100
+// rx_acquiring: a carrier back this recently and its slots not verified yet
+#define SCT_DMR_CR_ACQUIRE_MS	1000
+// On a repeater channel, a carrier back this long with nothing decoded: lost, then ready, once (seen after a rekey)
+#define SCT_DMR_CR_DEAF_MS	300
+// A repeater's outbound gives a slot report every few slots while the chip hunts; none this long after an unverified
+// one: the hunt stalled, lost, then ready
+#define SCT_DMR_HUNT_STALL_MS	300
 // A call cut this soon before the stack ends its own still has the receiver restarted (rx_call_ended)
 #define SCT_DMR_REJOIN_MS	1000
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in
 // about 120 ms
 #define SCT_DMR_START_WAIT_MS	1000
+// After the last SCT_ACK_SLIPPED answer, the quiet time before the start is sent again: the link realigns on the
+// first, and the packets sent before that are answered meanwhile
+#define SCT_DMR_RESYNC_MS	60
 
 void sct_dmr_init(const sct_dmr_port_t *port);
 extern const hal_dmr_modem_t sct_dmr_modem;
@@ -207,7 +276,23 @@ bool sct_dmr_synced(void);
 #define SCT_DMR_FIELD_MAX	16	// the longest answer kept: the version queries' text (Q_SW_VER "V2.01.01PF")
 bool sct_dmr_field_begin(uint8_t type, uint8_t id, const uint8_t *data, uint8_t n, bool read);
 int sct_dmr_field_poll(uint8_t *out, uint8_t cap, uint8_t *n);
+// A field query waits for its answer: a board that sends packets of its own (a receive tap) holds them meanwhile, so
+// its writes don't clock out the answer
+bool sct_dmr_field_busy(void);
+// The encoder gives the MCU its frames (rec_begin): the symbol ring then holds its requests, whose re-arm would put the
+// chip back in receive
+bool sct_dmr_recording(void);
+// A request of the board's own (a receive tap's read) answered or left unanswered in its time: counted in the chip's
+// health like the engine's, so a chip that stops answering in FM, where the engine sends nothing, is restarted too
+void sct_dmr_board_request(bool answered, uint32_t now_ms);
 void sct_dmr_field_cancel(void);
+// The chip's receiver for a reader of its symbol ring (sct_ring.h), only while the engine is stopped: on starts DMR
+// receive with the chip's squelch off, no reports and CARRIER_READY at ready (1, or 2 with the phase reversed); off
+// returns the chip to WORK_MODE 0. False: the engine runs, or the bus refused a packet
+bool sct_dmr_raw_rx(bool on, uint8_t ready);
+// The vocoder plays the MCU's frames (hal_dmr_modem play_begin): its loop-back takes the chip's receiver, so the
+// symbol ring gets nothing meanwhile
+bool sct_dmr_playing(void);
 // The report log, for bench work on fields the engine doesn't use (a vocoder's frames, a report not yet known): each
 // field the chip reports with a listed ID goes to the debug link's log as hex lines, "sct <type> <id> <len>+<offset>
 // <bytes>", at most 24 bytes a line. Up to SCT_DMR_LOG_IDS IDs, or SCT_DMR_LOG_ALL for every field (busy: a received

@@ -14,6 +14,8 @@ Writes, into --out:
   rfoundry-<board>-<version>.bin    the codec-less image, as built (a variant or a build option value:
                                rfoundry-<board>-<variant>-<value>-<version>.bin)
   rfoundry-<board>-<version>.json   its manifest (board, variant, version, git hash, image ranges, codec profile, sectors)
+  rfoundry-<board>-<version>.bin.rfsig   with --sign-key: the FOTA signature of its application (docs/spec/fota.md
+                               section 8), made on a maintainer's machine, never in CI
   SHA256SUMS                   one line per file (appended; one file for the whole release)
 
 Refuses an image that reaches into a codec sector or that carries the codec signature, so a release can never ship
@@ -27,7 +29,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rfoundry"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fota"))
 from rfoundry import boards, manifest as mf, serialflash, stockfw  # noqa: E402
+import fota_sign  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -83,6 +87,23 @@ def check_no_codec(board, image):
                              "a merged image" % (board.name, board.id))
 
 
+STAMP_MAGIC = b"RFoundryStmp"	# core/app/image_stamp.h (docs/spec/image-stamp.md)
+
+
+def stamp_offset(image):
+    """The image stamp's offset: its magic must appear exactly once, and the record must be blank as built"""
+    offs = []
+    i = image.find(STAMP_MAGIC)
+    while i >= 0:
+        offs.append(i)
+        i = image.find(STAMP_MAGIC, i + 1)
+    if len(offs) != 1:
+        raise SystemExit("release: the image stamp's magic appears %d times, not once (docs/spec/image-stamp.md)" % len(offs))
+    if image[offs[0] + 16:offs[0] + 32] != bytes(16):
+        raise SystemExit("release: the image is stamped: release the image as built")
+    return offs[0]
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--board", required=True)
@@ -92,11 +113,16 @@ def main(argv=None):
                     help="a board build option's value other than its default (boards/<board>/board.toml "
                          "[[build_options]]): its own image, build directory and file names")
     ap.add_argument("--bin", help="the built image (default build/<board>[-<variant>]/rfoundry_<board>.bin, or "
-                    "rfoundry_<board>_install.bin for a board with a first stage)")
+                    "rfoundry_<board>_install.bin for a board with a BL2)")
     ap.add_argument("--out", default=os.path.join(ROOT, "dist"))
     ap.add_argument("--git", help="full commit hash (default: git rev-parse HEAD)")
     ap.add_argument("--features", help="feature list (default: make print-config)")
     ap.add_argument("--toolchain", help="compiler version line (default: the board's compiler --version)")
+    ap.add_argument("--sign-key", metavar="KEY.pem", help="sign the application for FOTA (an image built with "
+                    "CONFIG_FOTA): writes <image>.rfsig beside the image")
+    ap.add_argument("--sign-slot", type=int, default=0, help="the key slot --sign-key fills (0 the release key, 1 the spare)")
+    ap.add_argument("--sign-downgrade", action="store_true", help="the signed image may replace a newer build (a "
+                    "rollback release)")
     args = ap.parse_args(argv)
 
     try:
@@ -120,11 +146,11 @@ def main(argv=None):
     with open(path, "rb") as f:
         image = f.read()
     check_no_codec(board, image)
-    # the image is written at app_base, where the first stage lives: the application alone would replace it
-    if board.first_stage:
-        size, head = board.first_stage
+    # the image is written at app_base, where the BL2 lives: the application alone would replace it
+    if board.bl2:
+        size, head = board.bl2
         if len(image) <= size or not image.startswith(head):
-            raise SystemExit("release: the %s image must start with its first stage: release rfoundry_%s_install.bin, not the "
+            raise SystemExit("release: the %s image must start with its BL2: release rfoundry_%s_install.bin, not the "
                              "application alone" % (board.name, board.id))
     commit = args.git or git("rev-parse", "HEAD")
     feats = args.features if args.features is not None else features(board.id, variant, options)
@@ -139,6 +165,11 @@ def main(argv=None):
     except mf.ManifestError as e:
         raise SystemExit("release: %s" % e)
     man["variant"] = variant or "full"
+    # where an installer writes the radio's model before the install (docs/spec/image-stamp.md); the hash is the blank image's
+    if board.image_stamp:
+        man["stamp"] = {"offset": stamp_offset(image), "size": 32}
+    elif STAMP_MAGIC in image:
+        raise SystemExit("release: %s builds no stamp, but the image holds one (registry.json image_stamp)" % board.id)
     # every switch the build has off: with features, the switches this release knew, so the web flasher's update tells
     # a feature added since from one a custom build left on (site/static/js/flasher/update.js)
     if args.features is None:
@@ -153,6 +184,15 @@ def main(argv=None):
         man["build_options"] = dict(options)
     whole = image
     mf.verify(man, whole, board.id)
+    sig = None
+    if args.sign_key:
+        # a FOTA push sends the application alone: with a BL2, the image past it
+        app = image[board.bl2[0]:] if board.bl2 else image
+        try:
+            sig = fota_sign.sign_image(app, args.sign_key, args.sign_slot, args.sign_downgrade)
+        except (fota_sign.SignError, OSError, ValueError) as e:
+            raise SystemExit("release: --sign-key: %s (sign an image built with CONFIG_FOTA)" % e)
+        man["fota_sig"] = {"file": bin_name + ".rfsig", "slot": args.sign_slot}
 
     os.makedirs(args.out, exist_ok=True)
     text = mf.dumps(man)
@@ -160,19 +200,27 @@ def main(argv=None):
         f.write(whole)
     with open(os.path.join(args.out, json_name), "w", encoding="utf-8") as f:
         f.write(text)
+    sig_name = bin_name + ".rfsig"
+    if sig is not None:
+        with open(os.path.join(args.out, sig_name), "wb") as f:
+            f.write(sig)
     sums = os.path.join(args.out, "SHA256SUMS")
     old = []
     if os.path.exists(sums):
         with open(sums, "r", encoding="ascii") as f:
-            old = [ln for ln in f if not ln.rstrip().endswith((" " + bin_name, " " + json_name))]
+            old = [ln for ln in f if not ln.rstrip().endswith((" " + bin_name, " " + json_name, " " + sig_name))]
     with open(sums, "w", encoding="ascii") as f:
         f.writelines(old)
         f.write(mf.sha256sums_line(bin_name, whole))
         f.write(mf.sha256sums_line(json_name, text.encode("utf-8")))
+        if sig is not None:
+            f.write(mf.sha256sums_line(sig_name, sig))
     print("release: %s (%d bytes, sectors %s; %s)"
           % (bin_name, len(whole), man["sectors"], "codec %s in sectors %s, not included"
              % (man["codec"]["profile"], man["codec"]["sectors"]) if man["codec"]["profile"] else "no codec"))
     print("release: %s, SHA256SUMS in %s" % (json_name, args.out))
+    if sig is not None:
+        print("release: %s (key slot %d%s)" % (sig_name, args.sign_slot, ", downgrade allowed" if args.sign_downgrade else ""))
     return 0
 
 
