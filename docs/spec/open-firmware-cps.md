@@ -448,7 +448,7 @@ assuming 500 ms steps (`codeplug.c` `GEN_HANG_UNIT_MS`, `dmr-voice.md` 7); that 
 | 0x33 | 1 | flag4: bit 7 power (vendor; superseded by 0x19), bit 6 VOX, bit 5 zone scan skip, bit 4 all-channel scan skip, bit 3 talkaround (unused), bit 2 RX only, bit 1 bandwidth 25 kHz (clear = 12.5 kHz), bit 0 squelch (vendor) |
 | 0x34 | 2 | VFO offset frequency (vendor; qdmr uses it as the VFO TX offset) |
 | 0x36 | 1 | VFO flags: bits 4-7 step index (2.5, 5, 6.25, 10, 12.5, 25, 30, 50 kHz); bits 2-3 offset mode (qdmr) |
-| 0x37 | 1 | Squelch: 0 = the radio's default, 1-21 = level. Values above 21 are read as 10. RadioFoundry's level is (value + 1) / 2, at most 9, in every mode (a scan uses the level on digital channels too). The radio writes a changed level as twice the level and otherwise keeps the byte. No value means always open. In the VFO records the byte is kept and not used |
+| 0x37 | 1 | Squelch: 0 = the radio's default, 1-21 = level. Values above 21 are read as 10. RadioFoundry's level is (value + 1) / 2, at most 9, in every mode (FM busy channel lockout uses it, and a scan does on digital channels too). The radio writes a changed level as twice the level and otherwise keeps the byte. No value means always open. In the VFO records the byte is kept and not used |
 
 Location: each coordinate is 24 bits, assembled from its high, middle and low bytes. Bit 23 is the sign (1 = south or
 west). Bits 22-15 are whole degrees. Bits 14-0 are the fraction in 1/10000 degree (0..9999). The location is used for

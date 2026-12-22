@@ -1483,6 +1483,11 @@ static void test_channel_squelch(void)
 	CHECK(sm.view.squelch == 2 && sm.view.temporary);
 	req(RREQ_CLEAR_TEMP, 0);
 	CHECK(sm.view.squelch == 1 && !sm.view.temporary);
+	// Temporary is against the channel's own level, also at the radio's default
+	req(RREQ_SQUELCH, RADIO_SQUELCH_DEFAULT - 1);
+	CHECK(sm.view.squelch == RADIO_SQUELCH_DEFAULT && sm.view.temporary);
+	req(RREQ_SQUELCH, 1 - RADIO_SQUELCH_DEFAULT);
+	CHECK(sm.view.squelch == 1 && !sm.view.temporary);
 	req(RREQ_ZONE_POS, 0);
 	CHECK(sm.view.channel_number == 1 && sm.view.squelch == RADIO_SQUELCH_DEFAULT && !sm.view.temporary);
 

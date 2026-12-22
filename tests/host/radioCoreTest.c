@@ -3340,6 +3340,15 @@ static void test_hotspot(void)
 	rx_signal(120, true);
 	poll_for(RADIO_POLL_MS);
 	CHECK(!sm.hs_carrier);
+	// It is judged by the radio's default squelch, not by the level of the channel the hotspot was started from
+	uint8_t level = sm.view.squelch;
+	sm.view.squelch = 9;
+	rx_signal((uint8_t)(radio_squelch_open_below(sm.base_squelch) - 1), true);
+	poll_for(RADIO_POLL_MS);
+	CHECK(sm.hs_carrier);
+	sm.view.squelch = level;
+	rx_signal(120, true);
+	poll_for(RADIO_POLL_MS);
 
 	// Leave: disarmed, the channel back, the call stack has the modem again
 	req(RREQ_HS_LEAVE, 0);

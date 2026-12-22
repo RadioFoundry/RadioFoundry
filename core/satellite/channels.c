@@ -116,6 +116,7 @@ bool satellite_channels_sync(void)
 		channel.listen_list = 0u;
 		channel.dmr_id = 0u;
 		channel.alias_tx = 0u;
+		channel.squelch = 0u;
 		uint16_t number = codeplug_free_channel();
 		if (number == 0u || zone_edit_add_new((uint16_t)index, zone.count, number, &channel) != ZONE_EDIT_OK)
 			return false;

@@ -10972,8 +10972,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_DMR
 	if (sm->hotspot) {
-		// Carrier for the host's listen before talk: the noise reading against the squelch level's threshold
-		uint8_t sq = sm->view.squelch != 0 ? sm->view.squelch : RADIO_SQUELCH_DEFAULT;
+		// Carrier for the host's listen before talk: the noise reading against the threshold of the radio's default
+		// squelch, not the level of the channel it was started from
+		uint8_t sq = sm->base_squelch != 0 ? sm->base_squelch : RADIO_SQUELCH_DEFAULT;
 		sm->hs_carrier = st.noise < radio_squelch_open_below(sq);
 		if (sm->hs_power_due && !board.dmr->is_transmitting()) {
 			hotspot_arm(sm);	// a level that came during a transmission (hotspot_arm)

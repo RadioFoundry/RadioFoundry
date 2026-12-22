@@ -191,6 +191,7 @@ static void reset(void)
 	profile.tx_hz = 146000000u;
 	profile.mode = RADIO_MODE_DMR;
 	profile.contact = 4u;
+	profile.squelch = 9u;
 }
 
 static void test_sync_job_reports_completion_and_failure(void)
@@ -246,6 +247,7 @@ static void test_sync_creates_zone_and_safe_editable_channels(void)
 	CHECK(iss.tx_tone.type == TONE_CTCSS && iss.tx_tone.value == 670u);
 	CHECK(hubble.rx_hz == profile.rx_hz && hubble.tx_hz == profile.tx_hz);
 	CHECK(iss.mode == RADIO_MODE_FM && !iss.rx_only && iss.contact == 0u);
+	CHECK(iss.squelch == 0u && hubble.squelch == 0u);	// the radio's default, not the level of the channel in use (#1310)
 }
 
 static void test_repeat_sync_preserves_channel_edits_and_adds_new_records(void)
