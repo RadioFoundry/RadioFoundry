@@ -19,6 +19,14 @@ void mmdvm_framer_reset(mmdvm_framer_t *f)
 	f->skip = 0;
 }
 
+void mmdvm_framer_idle(mmdvm_framer_t *f, uint32_t idle_ms)
+{
+	if (((f->len > 0) || (f->skip > 0)) && (idle_ms > MMDVM_FRAME_GAP_MS)) {
+		f->skipped++;
+		mmdvm_framer_reset(f);
+	}
+}
+
 uint16_t mmdvm_framer_byte(mmdvm_framer_t *f, uint8_t b)
 {
 	if (f->skip > 0) {
@@ -368,8 +376,25 @@ static void set_mode(const uint8_t *p, uint8_t len)
 // bench waits 1 s for it and treats a NAK as an error) and handed to the radio core's cw_id op. On a radio without CW keying
 // the ACK still goes out but no ID is sent; hotspot_stats_t counts it (cwid_unsent). An operator who relies on the
 // modem's CW ID for licensing must identify another way there (SDR bench: leave cwid unset)
+static bool cwid_text(const uint8_t *p, uint8_t len)
+{
+	while ((len > 0) && (p[len - 1] == 0)) {
+		len--;			// a padded callsign
+	}
+	for (uint8_t i = 0; i < len; i++) {
+		if ((p[i] < 0x20) || (p[i] > 0x7E)) {
+			return false;
+		}
+	}
+	return len > 0;
+}
+
 static void send_cwid(const uint8_t *p, uint8_t len)
 {
+	if (!cwid_text(p, len)) {
+		nak(MMDVM_SEND_CWID, MMDVM_NAK_INVALID);	// line noise must not key the transmitter
+		return;
+	}
 	if ((state != MMDVM_MODE_IDLE) || hotspot_transmitting()) {
 		nak(MMDVM_SEND_CWID, MMDVM_NAK_FULL);
 		return;

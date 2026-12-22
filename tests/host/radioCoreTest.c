@@ -4614,6 +4614,60 @@ static void test_hotspot_cwid(void)
 	CHECK(hw_mode == RADIO_MODE_DMR && sm.view.dmr.active);
 }
 
+// A hotspot whose host has gone silent (mmdvm_host_quiet: no time limit): nothing the radio does by itself or the user
+// asks for goes on air until hotspot mode ends
+static void test_hotspot_silent_host(void)
+{
+	hs_session_start();
+	radio_preempts = true;
+	mm_cmd(MMDVM_GET_VERSION, NULL, 0);
+	hs_configure();
+	hs_run(60000);
+	CHECK(sm.hotspot && hotspot_running() && mmdvm_host_quiet());
+	unsigned begins = sim.tx_begins, air = sim.air_count;
+	int tx = hw.tx_calls;
+
+	req(RREQ_PTT, 1);
+	hs_run(500);
+	CHECK(sm.view.tx_deny == TXDENY_HOTSPOT);
+	req(RREQ_PTT, 0);
+	hs_run(500);
+	req(RREQ_TONE_BURST, 1);
+	req(RREQ_TONE_BURST_KEY, 1);
+	hs_run(500);
+	req(RREQ_TONE_BURST_KEY, 0);
+	(void)dmr_emergency_start();	// its hot mic and alarm retries
+	hs_run(5000);
+	run(5000);
+	dmr_emergency_cancel();
+#if CONFIG_APRS
+	aprs_cfg_t c;
+
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
+	aprs_get_cfg(&c);
+	aprs_cfg_t c0 = c;
+	c.via = CONFIG_APRS_AFSK ? APRS_VIA_DMR : APRS_VIA_RF;
+	c.dmr_dst = 310999;
+	c.tx_on = true;
+	c.smart = false;
+	c.interval_s = 60;
+	aprs_set_cfg(&c, now);
+	run(200000);			// three intervals
+	(void)aprs_send_now();
+	run(5000);
+	aprs_set_cfg(&c0, now);
+#endif
+	req(RREQ_SCAN, 1);
+	req(RREQ_CH_STEP, 1);
+	hs_run(5000);
+	CHECK(sm.hotspot && hotspot_running());
+	CHECK(hw.tx_calls == tx && sim.tx_begins == begins && sim.air_count == air && tone.hz == 0);
+	mmdvm_end();
+	radio_pass();
+	run(200);
+	CHECK(!sm.hotspot && sm.view.state != RS_TX);
+}
+
 // The UI's on-the-fly DMR changes (temporary timeslot, color code and mode), hear all latched, the one-shot talk
 // target of a focused row and the reply window setting (docs/spec/ui.md 4)
 static void test_ui_requests(void)
@@ -15326,6 +15380,7 @@ int main(void)
 	test_hotspot();
 	test_hotspot_session();
 	test_hotspot_cwid();
+	test_hotspot_silent_host();
 #if CONFIG_SFR
 	test_sfr_led();
 	test_sfr_roles();

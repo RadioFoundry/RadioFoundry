@@ -946,6 +946,7 @@ static void hostlink_task(void *arg)
 				trial_failed();
 				break;
 			}
+			mmdvm_framer_idle(&framer, now - last_main_ms);
 			mmdvm_poll(now);
 			// Never gated on DTR being set, only on it dropping (hostlink.h)
 			uint32_t last = (mmdvm_last_frame_ms() != 0) ? mmdvm_last_frame_ms() : entered_ms;

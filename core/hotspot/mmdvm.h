@@ -120,6 +120,10 @@ typedef struct {
 void mmdvm_framer_reset(mmdvm_framer_t *f);
 // One byte in; returns the frame's length when it completes one (the frame is in f->buf until the next call), else 0
 uint16_t mmdvm_framer_byte(mmdvm_framer_t *f, uint8_t b);
+// idle_ms since the last byte: a frame not finished in MMDVM_FRAME_GAP_MS is dropped, so bytes that come much later
+// can't complete it
+#define MMDVM_FRAME_GAP_MS	500
+void mmdvm_framer_idle(mmdvm_framer_t *f, uint32_t idle_ms);
 
 // ---- Responder ----
 typedef struct {

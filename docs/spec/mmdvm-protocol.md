@@ -533,6 +533,12 @@ Columns: **Standard host** (Linux / Pi-Star / WPSD class hosts) and **bench** (o
   than 20 polls since its GET_VERSION, or that paused for 5 s and came back, has no time limit. There, only the port or
   the user (OK) ends hotspot mode. GET_VERSION starts the count again, since another program may have opened the port.
   SFR and the split roles keep the 20 s limit for every host: they transmit without one.
+- **A silent host puts nothing on air.** A frame not finished within 500 ms is dropped. A voice header alone doesn't key
+  the radio: it needs the next frame. After 5 s without a frame for the air, a data list starts only with a CSBK, MBC
+  header or data header whose CRC is right. SEND_CWID takes printable text only (else NAK 4). A voice call whose host
+  stops ends with the radio's own terminator 500 ms after the last frame, and a data call ends once the frames received
+  are sent. As a backstop, a transmission still running 10 s after the last frame is stopped. The radio's own
+  transmissions (PTT, beacons, data, emergency) are refused in hotspot mode where every keying passes (`key_tx`).
 - Replies whose length is a multiple of 64 must be ended with a zero-length packet so the host sees them at once.
 - Linux ModemManager probes new ACM ports with AT commands: the parser must skip those bytes (they aren't 0xE0) and
   answer the next real frame.

@@ -97,7 +97,8 @@ Some hotspot programs, such as BlueDV, send nothing between calls, so the radio 
 one. The radio then stays in hotspot mode for as long as the program is quiet. It notices when the program closes the
 USB port or the USB cable is unplugged. If the screen still shows hotspot mode after you close the program, press **OK**.
 With a programming cable, always press **OK** after you close such a program. Until then the radio stays on the hotspot
-frequency, doesn't receive on its own channel, and codeplug programs can't connect.
+frequency, doesn't receive on its own channel, and codeplug programs can't connect. The radio doesn't transmit while the
+program is silent.
 
 To stop the radio from entering hotspot mode at all, turn **Settings > Connections > Hotspot allowed** off.
 

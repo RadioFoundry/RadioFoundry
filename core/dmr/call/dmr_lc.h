@@ -86,6 +86,8 @@ void dmr_crc16_append(uint8_t buf[12], uint16_t mask);
 // Its check: buf[10..11] == CRC(buf[0..9]) ^ mask
 bool dmr_crc16_ok(const uint8_t buf[12], uint16_t mask);
 #define DMR_CRC_MASK_CSBK		0xA5A5
+#define DMR_CRC_MASK_MBC_HEADER		0xAAAA
+#define DMR_CRC_MASK_DATA_HEADER	0xCCCC
 #define DMR_CRC_MASK_PI			0x6969	// PI header (data type 0)
 
 // BS_Dwn_Act CSBK (CSBKO 0x38, LB = 1, FID 0, any BS) from own_id, with its masked CRC: 12 octets
