@@ -35,16 +35,18 @@ Built on the UV380 family code, with the MD-UV380's keys, display, power tables 
 Run on radios by community testers."""
 release = "stable"
 
-# The Plus 10 W swaps two pins and has its own power tables (hardware-mduv380.md 3, 7), a build choice (board.mk POWER).
-# The first value is the default build; ci and the release build the other one too. board_name: what the radio
-# reports as board= on the debug link
+# The 10 W radio swaps two pins and has its own power tables (hardware-mduv380.md 3, 7, 13), a build choice (board.mk
+# POWER). "Plus" names the AES firmware line, sold at 5 W and at 10 W, so it says nothing about the power. The first
+# value is the default build; ci and the release build the other one too. board_name: what the radio reports as board=
+# on the debug link. stock_pattern: the original firmware a radio of that power runs (the 10 W builds' names start
+# with "10W"), so the version the user picks settles the option
 [[build_options]]
 name = "POWER"
 title = "Power"
 help = "The MD-UV380, MD-UV390, RT3S, and some MD-UV390 Plus are 5 W radios. Choose 10 W only if your MD-UV390 Plus says Output: 10 W behind the battery."
 values = [
-	{ id = "5w", title = "5 W", text = "MD-UV380, MD-UV390, RT3S, MD-UV390 Plus 5 W", board_name = "MD-UV380" },
-	{ id = "10w", title = "10 W", text = "MD-UV390 Plus 10 W", board_name = "MD-UV380 10W" },
+	{ id = "5w", title = "5 W", text = "MD-UV380, MD-UV390, RT3S, MD-UV390 Plus 5 W", board_name = "MD-UV380", stock_pattern = "(?!10W ).*" },
+	{ id = "10w", title = "10 W", text = "MD-UV390 Plus 10 W", board_name = "MD-UV380 10W", stock_pattern = "10W .*" },
 ]
 
 # The Chinese image beside Spanish: the 160 px class moves its words up to 8x16 while a wide language is in use, and
@@ -132,7 +134,7 @@ stock_versions = [
 	"10W S219.74 GPS-REC AES 255",
 ]
 backup = { stock = "none", rfoundry = "full", spi_size = 0x1000000 }
-notice = "MD-UV390 Plus 10 W owners: choose the 10 W image, and everyone else the 5 W one. The two versions swap the transmitter's band select and the backlight pins, and the radio can't yet tell them apart, so a wrong choice isn't caught: it drives the wrong pins. Check the label on the radio or its box."
+notice = "This radio comes in a 5 W and a 10 W version, and RadioFoundry has an image for each. Check the label behind the battery: choose 10 W only when the label says \"Output: 10W\". A \"Plus\" sticker doesn't mean 10 W. The wrong image leaves the screen dark (or lit only while transmitting) and transmits on the wrong band filter. Installing the right image fixes both."
 
 # Flash no tool erases or writes (docs/dev/board-registry.md, "Protected regions"): mem, start and end (exclusive)
 # as offsets in that memory, what with the spec section that establishes it
@@ -146,7 +148,7 @@ what = "factory calibration in security registers 1 and 2 (hardware-mduv380.md 8
 mem = "secreg"
 start = 0x200
 end = 0x300
-what = "factory flags in security register 3: power class, panel type, band limits (hardware-mduv380.md 4, 11)"
+what = "factory flags in security register 3: panel type, band limits (hardware-mduv380.md 4, 11)"
 
 # No hold yet: the drawing puts SK1 below PTT, the steps say the key just above it (issue #203)
 [flash.bootloader]

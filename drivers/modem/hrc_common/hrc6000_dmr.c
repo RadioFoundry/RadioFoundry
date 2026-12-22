@@ -2999,6 +2999,12 @@ bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		if (timing == DMR_TIMING_ASAP && !have_timing) {
 			timing = DMR_TIMING_OWN;
 		}
+		// Direct mode with no slot heard to number: nothing to align to, so our own timing, as the HR_C7000 driver
+		// does. Waiting refused the start at ALIGN_TIMEOUT_TICKS when a late entry report with no burst behind it
+		// (at a retune) had asked for an aligned start
+		if (timing == DMR_TIMING_ALIGNED && !rmo(e) && e->phase_ts[0] == 0 && e->phase_ts[1] == 0) {
+			timing = DMR_TIMING_OWN;
+		}
 		e->tx_timing = (uint8_t)timing;
 		e->tx_ts = timing == DMR_TIMING_ALIGNED ? ts : 0;
 		e->tx_access = (uint8_t)access;
