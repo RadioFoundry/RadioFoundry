@@ -110,6 +110,7 @@ INJECT_MAX_S = 10.0
 
 PING, VERSION, GET_DIAG, RESET_COUNTERS, SCREENSHOT, KEY, PTT, GET_LOG, GET_VIEW, RADIO, INFO_CHIP, READ_MEM, \
     REBOOT = range(1, 14)
+VERSION_BUILD = 1                   # VERSION's request byte: start=, preset= and off= alone (docs/spec/debuglink.md 3.1)
 DMR_DATA = 0x0E
 CODEPLUG = 0x1C                     # the fast codeplug protocol (CONFIG_CPS_FAST; debuglink.md 3.20)
 STUB = 0x1A                         # load and enter the RAM-monitor stub (CONFIG_STUB_ENTRY; debuglink.md 3.18)
@@ -1241,7 +1242,11 @@ class DebugLink:
         return struct.unpack_from("<I", self.request(CHIP_REG, req)[1])[0]
 
     def version(self):
-        return parse_kv(self.request(VERSION)[1].decode("ascii", "replace"))
+        def ask(req=b""):
+            return parse_kv(self.request(VERSION, req)[1].decode("ascii", "replace"))
+        v = ask()
+        # off= too long for the reply: the build's keys alone (older firmware sends the first reply again)
+        return {**v, **ask(bytes([VERSION_BUILD]))} if "preset" in v and "off" not in v else v
 
     def diag(self):
         """(firmware ms, [lines])"""
@@ -3461,6 +3466,10 @@ def self_test_rx2():
     f = _FakeLink([b"\x00board=X\n"])
     link = DebugLink(s=f)
     check(link.version() == {"board": "X"} and f.sent == [expect(VERSION, 1, b"")], "a plain VERSION frame")
+    # off= missing beside preset=: the build's keys asked for alone, by their request byte
+    f = _FakeLink([b"\x00board=X\npreset=custom\n", b"\x00start=en\npreset=custom\noff=A,B\n"])
+    check(DebugLink(s=f).version() == {"board": "X", "start": "en", "preset": "custom", "off": "A,B"} and
+        f.sent[1] == expect(VERSION, 2, b"\x01"), "VERSION again for an off= that didn't fit")
     # VERSION through FORWARD: RX2 [3, VERSION] out; A's status, then B's status and its payload back
     f = _FakeLink([b"\x00\x00board=B\ngit=abc\n"])
     link = DebugLink(s=f, rx2=True)
