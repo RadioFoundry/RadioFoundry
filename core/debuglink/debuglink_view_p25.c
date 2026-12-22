@@ -124,10 +124,19 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	// none), the radio view's reason (RADIO_P25_P2_*: why not, or what keeps the slot silent)
 	dl_text(t, "p25t.tdma_rx=%u\np25t.slot=%u\np25t.p2_why=%u\n", radio_p25_p2_able() == RADIO_P25_P2_NONE, f->slot,
 		radio_p25_p2_why());
-#if CONFIG_P25_PHASE2
+#else
+	dl_text(t, "p25t.built=0\n");
+#endif
+}
+
+// The Phase 2 slot receiver's counters (p25p2_stats_t), kept across voice channels: in p25_trunk until view version
+// 9, where they made it outgrow a reply
+void debuglink_view_p25_p2(dl_text_t *t)
+{
+#if CONFIG_P25_TRUNK && CONFIG_P25_PHASE2
+	dl_text(t, "p25t.p2_built=1\n");
 	const p25p2_stats_t *ps = radio_p25_p2_stats();
 	if (ps != NULL) {
-		// The slot receiver's counters (p25p2_stats_t), kept across voice channels
 		dl_text(t, "p25t.p2_bursts=%u\np25t.p2_isch=%u\np25t.p2_isch_bad=%u\np25t.p2_slips=%u\np25t.p2_duid_bad=%u\n",
 			ps->bursts, ps->isch, ps->isch_bad, ps->slips, ps->duid_bad);
 		dl_text(t, "p25t.p2_pdus=%u\np25t.p2_rs_fail=%u\np25t.p2_crc_fail=%u\np25t.p2_voice=%u\np25t.p2_voice_bad=%u\n",
@@ -135,9 +144,8 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 		dl_text(t, "p25t.p2_voice_bits=%u\np25t.p2_ess=%u\np25t.p2_ess_fail=%u\np25t.p2_seeds=%u\np25t.p2_lost=%u\n"
 			"p25t.p2_calls=%u\n", ps->voice_bits, ps->ess, ps->ess_fail, ps->seeds, ps->lost, ps->calls);
 	}
-#endif
 #else
-	dl_text(t, "p25t.built=0\n");
+	dl_text(t, "p25t.p2_built=0\n");
 #endif
 }
 

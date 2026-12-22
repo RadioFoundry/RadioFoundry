@@ -46,6 +46,7 @@ typedef struct {
 	bool primed, last_bit, bit_sampled;
 	uint32_t reg, target;
 	uint16_t since_match;
+	uint16_t dc_n;			// samples in the DCS slicer's DC mean, up to its time constant
 	uint8_t words;
 	bool dcs_on;
 } subaudio_rx_t;

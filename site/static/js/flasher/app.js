@@ -513,6 +513,20 @@ const leftRadio = (stub) => {
 	return null;
 };
 
+// The radio a loader left running serves, found when RadioFoundry is silent (Detect Radio, the update's connect step). On a
+// radio this page installs only through its update mode, the loader is left: back into the firmware when the commit word
+// is in, else the update mode's keys
+async function leftCard(left) {
+	const found = leftRadio(left);
+	if (!found) throw new Error(t("flash.f4.left_unknown"));
+	if (!backendOf(found.card).loaderInstall) {
+		if (!(await left.committed(found.card.flash.bl2))) throw new Error(t("flash.f4.left_update_mode", { radio: found.card.name, keys: keyList(holdKeys(found.card)) }));
+		await left.restartFirmware();
+		throw new Error(t("flash.f4.left_restarted"));
+	}
+	return found;
+}
+
 // What the radio holds, read through a loader left running, as rfoundryNow reads it over the debug link: the codec from
 // its descriptor (else the windows checked against the stock profiles), so the install keeps it or moves it as on a
 // radio that answered, and the codec guard and the copy of the codec still apply. left.committed: the application's
@@ -1023,15 +1037,8 @@ async function connectForUpdate(status) {
 		// its record names the radio
 		if (!p && !S.fakeC7) left = await leftLoader(link, null);
 		if (!p && !left) throw await noAnswer(link);
-		found = left ? leftRadio(left) : cardForName(S.data.radios, S.data.fb, p.board);
-		if (!found && left) throw new Error(t("flash.f4.left_unknown"));
+		found = left ? await leftCard(left) : cardForName(S.data.radios, S.data.fb, p.board);
 		if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
-		if (left && !backendOf(found.card).loaderInstall) {
-			// this page installs on this radio through its update mode only: out of the loader when the firmware is complete
-			if (!(await left.committed(found.card.flash.bl2))) throw new Error(t("flash.f4.left_update_mode", { radio: found.card.name, keys: keyList(holdKeys(found.card)) }));
-			await left.restartFirmware();
-			throw new Error(t("flash.f4.left_restarted"));
-		}
 	} catch (e) {
 		// the port isn't S.link's or the cable session's yet, so dropSerial and dropC7 can't close it: the next Connect
 		// would find it open
@@ -1227,10 +1234,12 @@ function updateView() {
 // install and backup: the radio
 
 function radioView() {
+	// the task a radio's backend answers for here: backup, or the install every other task's radio step stands for
+	const cardTask = S.task === "backup" ? "backup" : "install";
 	// a card for the radio, then one for each other body it ships in (its looks), as on the home page: the card picked
 	// is the model the install stamps (stampedImage)
 	const card = (r, look) => {
-		const ok = available(r, S.task === "backup" ? "backup" : "install");
+		const ok = available(r, cardTask);
 		const moved = new Set((r.looks || []).flatMap((lk) => [lk.name, ...(lk.also || [])]));
 		const also = look ? (look.also || []) : r.also.filter((n) => !moved.has(n));
 		return h("button", { class: "choice", type: "button", "aria-pressed": String((S.card || S.radio)?.id === r.id && S.look === (look?.id ?? null)), disabled: !ok,
@@ -1246,9 +1255,20 @@ function radioView() {
 		try {
 			const link = await connectSerial();
 			const p = await probe(link);
+			// RadioFoundry silent: a loader a stopped install left running answers instead, as on the update's connect step.
+			// Only the install goes on through it; the other tasks need RadioFoundry's debug link
+			const left = p || S.task !== "install" ? null : await leftLoader(link, null);
+			if (left) {
+				selectReported(await leftCard(left));
+				S.now = await leftLoaderNow(left);
+				await codecFromRadio(left, S.now.probe, status);
+				return next();
+			}
 			if (!p) throw await noAnswer(link);
 			const found = cardForName(S.data.radios, S.data.fb, p.board);
 			if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
+			// a radio the page has no route for (its card isn't offered either): said here, not met as a step without a view
+			if (!available(found.card, cardTask)) throw new Error(t("flash.err.unsupported_radio", { radio: found.card.name }));
 			selectReported(found);
 			optionsFromProbe(p);
 			S.now = await rfoundryNow(link, p);
@@ -2779,9 +2799,9 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 					if (!S.sim) download(file, sec.kept);
 					log.add(t("flash.f4.kept", { sector: sec.index, file }));
 				},
-				progress: (done, todo) => {
+				progress: (done, total) => {	// bytes programmed
 					if (done > 0) flashMark(started, "first_byte");
-					prog.set(done, todo, t("flash.f4.writing", { done, todo }));
+					prog.set(done, total, t("flash.write.writing"));
 				} }), { log: log.add });
 			flashMark(started, "last_byte");
 			prog.set(1, 1, t("flash.c7.write.verified"));
