@@ -62,6 +62,29 @@ function sniff(text) {
 	return ",";
 }
 
+// A CSV file's text. UTF-8 when it is valid UTF-8; else what a spreadsheet saves in the system's code page: GBK
+// (Chinese) or Windows-1252 (Western). A GB2312 character is two bytes of 0x80 and up, so in Chinese text such bytes
+// come in even runs; an accented Latin letter usually stands alone among ASCII
+export function decodeText(bytes) {
+	try {
+		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+	} catch { /* not UTF-8 */ }
+	let run = 0, paired = true;
+	for (const b of bytes) {
+		if (b >= 0x80) run++;
+		else {
+			if (run % 2) paired = false;
+			run = 0;
+		}
+	}
+	if (paired && run % 2 === 0) {
+		try {
+			return new TextDecoder("gbk", { fatal: true }).decode(bytes);
+		} catch { /* not GBK either */ }
+	}
+	return new TextDecoder("windows-1252").decode(bytes);
+}
+
 export function stringify(rows) {
 	const cell = (v) => {
 		const s = v == null ? "" : String(v);
@@ -146,6 +169,9 @@ const asWord = (words, dflt, lo, hi) => (s) => {
 const POWER = { ...POWER_NAMES };
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
+// The words a CPS writes under Channel Type. Read only: in MODES they would become a channel's mode and go into exports
+const CPS_MODES = new Map([["analog", "fm"], ["digital", "dmr"]]);
+const asMode = (s) => CPS_MODES.get(s.trim().toLowerCase()) ?? asWord(MODES, "fm")(s);
 const TYPES = Object.fromEntries(CALL_TYPES.map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
 
 // --- References by name ---
@@ -294,7 +320,7 @@ export const TABLES = {
 		columns: [
 			NUMBER(LIMITS.channels),
 			c("Name", "name", asName(LIMITS.name), undefined, ["Channel Name", "Channel"]),
-			c("Mode", "mode", asWord(MODES, "fm"), (r) => MODES[r.mode], ["Channel Mode", "Channel Type", "Type"]),
+			c("Mode", "mode", asMode, (r) => MODES[r.mode], ["Channel Mode", "Channel Type", "Type"]),
 			c("RX Frequency (MHz)", "rxHz", asFreq(), (r) => mhz(r.rxHz), ["RX Frequency", "RX Freq", "Receive Frequency", "RX"]),
 			c("TX Frequency (MHz)", "txHz", asFreq(), (r) => mhz(r.txHz), ["TX Frequency", "TX Freq", "Transmit Frequency", "TX"]),
 			c("Power", "power", asWord(POWER, 0, 0, 10), (r) => powerText(r.power), ["TX Power"]),
@@ -336,6 +362,8 @@ export const TABLES = {
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
+		// a Mode the file gives that can't be read as FM or DMR skips a new row, rather than making it an FM channel
+		strict: ["mode"],
 		// A new channel the file gave no TX frequency transmits where it listens, never on the blank channel's default.
 		// With a TX cell that can't be read it is receive only, as a CHIRP row without a usable transmit frequency is
 		fresh: (r, set, bad) => {
@@ -460,8 +488,9 @@ export function importTable(m, text, table = detect(text)) {
 			} catch (e) {
 				if (!(e instanceof Bad)) throw e;
 				bad.add(col.key);
-				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it
-				const lost = fresh && spec.required.includes(col.key);
+				// a new record without a usable required value (name, frequency, ID) would only be a default; skip it.
+				// A strict column may be missing or blank, but a bad value in it skips a new record too
+				const lost = fresh && (spec.required.includes(col.key) || !!spec.strict?.includes(col.key));
 				problems.push({ row: i + 1, column: col.header, code: e.code, params: e.params, skipped: lost });
 				skip ||= lost;
 			}

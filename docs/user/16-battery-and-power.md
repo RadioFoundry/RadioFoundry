@@ -15,6 +15,13 @@ battery warning level and below. The level is set in **Settings > Power saving >
 The radio reads the battery once a second. It doesn't read it while transmitting or for 3 s after, because the
 voltage sags under transmit.
 
+## Charging
+
+On a radio with a built-in charger that reports its state, a lightning bolt cuts through the battery icon while the
+charger charges the battery. The icon and the percentage still show the level. The bolt goes away once the charger
+reports the battery full or the cable comes out. The [Feature matrix](../feature-matrix.md) lists which radios report
+charging.
+
 ## Low and critical battery
 
 At the low battery warning level the radio shows the banner "Battery 15%: charge soon" (with the actual percentage)

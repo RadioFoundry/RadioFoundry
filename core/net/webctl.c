@@ -25,9 +25,25 @@
 #if CONFIG_GPS
 #include "position/position.h"
 #endif
+#if CONFIG_GPS && USRP_ADPCM
+#include "usbaudio/usrp_net.h"
+
+#define GPS_VOICE_S	3u	// GPS seconds between fixes while USRP voice fills the UART link
+#endif
+#if CONFIG_FOTA
+#include "debuglink/debuglink.h"
+#include "fota/fota_xfer.h"
+#include "app/image_stamp.h"
+#endif
 
 #define JSON_MAX	640	// the status (http.c's, about 450 bytes on a DMR channel), the hello and a screen frame
-#define PAYLOAD_MAX	WS_CTRL_MAX	// client frames: commands and control frames only
+#define TEXT_MAX	WS_CTRL_MAX	// a command
+#if CONFIG_FOTA
+#define PAYLOAD_MAX	(1u + FOTA_DATA_HDR + FOTA_CHUNK)	// 'O' and the largest FOTA request (DATA)
+#define FOTA_REPLY_MAX	128u	// a STATUS reply's bitmap fills what fits
+#else
+#define PAYLOAD_MAX	TEXT_MAX
+#endif
 
 static struct {
 	int c;			// the client's connection, -1 = none
@@ -43,7 +59,7 @@ static struct {
 	uint8_t hb[WS_HDR_MAX];
 	bool in_payload;
 	ws_hdr_t h;
-	uint8_t pn;
+	uint16_t pn;
 	uint8_t pay[PAYLOAD_MAX];
 	uint32_t rx_ms, ping_ms, status_ms;
 	uint32_t status_hash;
@@ -55,7 +71,7 @@ static struct {
 
 static char json[JSON_MAX];
 static struct {
-	uint32_t conns, commands, refused, busy, frames_out, audio_out, audio_dropped, screen_out, ptt_downs, errors;
+	uint32_t conns, commands, refused, busy, frames_out, audio_out, audio_dropped, screen_out, ptt_downs, errors, fota;
 } st;
 
 // ---- sending ----
@@ -367,7 +383,7 @@ static void command(const uint8_t *p, uint8_t n, uint32_t now)
 	int32_t v;
 
 	st.commands++;
-	if ((n >= 2) && (p[1] >= 'a') && (p[1] <= 'z') && (n < PAYLOAD_MAX)) {
+	if ((n >= 2) && (p[1] >= 'a') && (p[1] <= 'z') && (n < TEXT_MAX)) {
 		w.pay[n] = 0;	// p is w.pay: room for the NUL
 		request((const char *)p, now);
 		return;
@@ -413,6 +429,37 @@ static void command(const uint8_t *p, uint8_t n, uint32_t now)
 	}
 }
 
+static bool fota_ok(void)
+{
+#if CONFIG_FOTA
+	return board.fota != NULL;
+#else
+	return false;
+#endif
+}
+
+#if CONFIG_FOTA
+// A binary frame 'O' and a FOTA request (docs/spec/fota.md 7) goes to the transfer engine, which runs in this task;
+// the reply goes back as 'O' and the engine's reply. From the host only, as keys
+static void fota_request(uint32_t now)
+{
+	uint8_t out[1u + FOTA_REPLY_MAX] = { 'O' };
+
+	if (!w.control) {
+		st.refused++;
+		dl_text_t t;
+		dl_text_init(&t, json, sizeof(json));
+		dl_text(&t, "{\"err\":403}");
+		send_frame(WS_OP_TEXT, json, (uint32_t)t.len);
+		return;
+	}
+	st.fota++;
+	const size_t n = debuglink_cmd_fota(w.pay + 1, (uint16_t)(w.pn - 1u), out + 1, FOTA_REPLY_MAX);
+	debuglink_restart_later(now);	// an install's restart waits for the reply to leave
+	send_frame(WS_OP_BINARY, out, (uint32_t)(1u + n));
+}
+#endif
+
 // ---- receiving ----
 
 static void frame(uint32_t now)
@@ -420,8 +467,17 @@ static void frame(uint32_t now)
 	ws_unmask(w.pay, w.pn, w.h.mask, 0);
 	switch (w.h.opcode) {
 	case WS_OP_TEXT:
-		command(w.pay, w.pn, now);
+		command(w.pay, (uint8_t)w.pn, now);
 		break;
+#if CONFIG_FOTA
+	case WS_OP_BINARY:
+		if ((w.pn >= 2) && (w.pay[0] == 'O')) {
+			fota_request(now);
+		} else {
+			close_with(WS_CLOSE_UNSUPPORTED);
+		}
+		break;
+#endif
 	case WS_OP_PING:
 		send_frame(WS_OP_PONG, w.pay, w.pn);
 		break;
@@ -435,7 +491,7 @@ static void frame(uint32_t now)
 	case WS_OP_PONG:
 		break;
 	default:
-		close_with(WS_CLOSE_UNSUPPORTED);	// binary frames: nothing takes them yet (browser TX audio, later)
+		close_with(WS_CLOSE_UNSUPPORTED);	// binary frames other than FOTA requests: nothing takes them yet
 		break;
 	}
 }
@@ -460,6 +516,11 @@ void webctl_recv(int c, const uint8_t *d, int n)
 			if (r < 0) {
 				st.errors++;
 				close_with((r == WS_ERR_TOO_BIG) ? WS_CLOSE_TOO_BIG : WS_CLOSE_PROTOCOL);
+				break;
+			}
+			if ((w.h.opcode == WS_OP_TEXT) && (w.h.len > TEXT_MAX)) {
+				st.errors++;
+				close_with(WS_CLOSE_TOO_BIG);	// commands keep the control frames' limit
 				break;
 			}
 			w.in_payload = true;
@@ -488,8 +549,9 @@ static void hello(void)
 
 	dl_text_init(&t, json, sizeof(json));
 	// proto and caps: what this radio takes, so a client checks instead of guessing from the version
-	dl_text(&t, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\"%s],\"control\":%s,\"audio\":%s,"
-		"\"keys\":[", gps_ok() ? ",\"gps\"" : "", w.control ? "true" : "false", audio_ok() ? "true" : "false");
+	dl_text(&t, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\"%s%s],\"control\":%s,\"audio\":%s,"
+		"\"keys\":[", gps_ok() ? ",\"gps\"" : "", fota_ok() ? ",\"fota\"" : "", w.control ? "true" : "false",
+		audio_ok() ? "true" : "false");
 	for (uint8_t i = 0; i < board.keymap_len; i++) {
 		dl_text(&t, "%s%u", (i > 0) ? "," : "", board.keymap[i].bit);
 		if (board.keymap[i].short_action == ACT_PTT) {
@@ -505,6 +567,22 @@ static void hello(void)
 		dl_text(&t, ",\"screen\":[%u,%u,%u,%u,%u,%u,%u]", d->width, d->height, d->bpp, d->inset_left, d->inset_top,
 			d->width - d->inset_left - d->inset_right, d->height - d->inset_top - d->inset_bottom);
 	}
+#if CONFIG_FOTA
+	// The model and where it came from: a FOTA host stamps the new image with it and makes its delta from the image
+	// as the radio holds it (image-stamp.md)
+	const char *model = image_stamp_model();
+	if (model != NULL && model[0] != '\0') {
+		dl_text(&t, ",\"model\":");
+		dl_json_str(&t, model);
+		dl_text(&t, ",\"model_from\":");
+		dl_json_str(&t, image_stamp_model_from());
+	}
+	// INSTALL's restart token (the chip UID's low word, as INFO_CHIP gives it): to the host only
+	hal_chip_t c;
+	if (w.control && fota_ok() && board.system != NULL && board.system->chip != NULL && board.system->chip(&c)) {
+		dl_text(&t, ",\"fota_token\":%lu", (unsigned long)c.uid[0]);
+	}
+#endif
 	dl_text(&t, "}");
 	send_frame(WS_OP_TEXT, json, (uint32_t)t.len);
 }
@@ -548,8 +626,8 @@ void webctl_closed(int c)
 }
 
 #if CONFIG_GPS
-// The board GPS's fix, once per GPS second. Never a host-fed or fixed position (position_gps is the board GPS alone),
-// and exact: the ambiguity setting is for reports on the air
+// The board GPS's fix, once per GPS second (every GPS_VOICE_S while USRP voice fills a UART link). Never a host-fed
+// or fixed position (position_gps is the board GPS alone), and exact: the ambiguity setting is for reports on the air
 static void fix_poll(uint32_t now)
 {
 	position_gps_t g;
@@ -560,6 +638,12 @@ static void fix_poll(uint32_t now)
 	    ((uint8_t)(g.utc_hms % 100u) == w.gps_sec)) {
 		return;
 	}
+#if USRP_ADPCM
+	// a fix every GPS_VOICE_S seconds while voice is on the link, so the fixes don't crowd the ADPCM frames out
+	if (usrp_net_voice() && (w.gps_sec != 0xFFu) && ((g.utc_hms % 100u + 60u - w.gps_sec) % 60u < GPS_VOICE_S)) {
+		return;
+	}
+#endif
 	dl_text_init(&t, json, sizeof(json));
 	dl_text(&t, "{\"gps\":1,\"lat\":%s,\"lon\":%s", dl_deg(la, g.lat), dl_deg(lo, g.lon));
 	// the optional fields each in their own piece, then the ones every fix has in one
@@ -699,10 +783,10 @@ void webctl_view(dl_text_t *t)
 	dl_text(t, "webctl.client=%u\nwebctl.control=%u\nwebctl.conns=%u\nwebctl.commands=%u\nwebctl.refused=%u\n"
 		"webctl.busy=%u\nwebctl.errors=%u\nwebctl.frames_out=%u\nwebctl.audio_out=%u\nwebctl.audio_dropped=%u\n"
 		"webctl.screen=%u\nwebctl.screen_out=%u\nwebctl.ptt=%u\nwebctl.ptt_downs=%u\nwebctl.gps=%u\n"
-		"webctl.changes=%u\n", w.c >= 0, w.control,
+		"webctl.changes=%u\nwebctl.fota=%u\n", w.c >= 0, w.control,
 		(unsigned)st.conns, (unsigned)st.commands, (unsigned)st.refused, (unsigned)st.busy, (unsigned)st.errors,
 		(unsigned)st.frames_out, (unsigned)st.audio_out, (unsigned)st.audio_dropped, w.screen,
-		(unsigned)st.screen_out, w.ptt, (unsigned)st.ptt_downs, w.gps, w.changes);
+		(unsigned)st.screen_out, w.ptt, (unsigned)st.ptt_downs, w.gps, w.changes, (unsigned)st.fota);
 }
 
 #endif	// CONFIG_NET_WEBCTL

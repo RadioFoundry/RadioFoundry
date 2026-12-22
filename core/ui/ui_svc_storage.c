@@ -30,6 +30,9 @@
 #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
 #include "hal_time.h"
 #include "config.h"
+#if CONFIG_BT
+#include "bt/bt.h"
+#endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
 #endif
@@ -309,6 +312,18 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return SETTINGS_FIELD(gps) != 0;
 	case UI_SET_BLUETOOTH:
 		return SETTINGS_FIELD(bt_off) == 0;
+#if CONFIG_BT
+	case UI_SET_BT_PTT_TOGGLE:
+		return (SETTINGS_FIELD(bt_flags) & BT_FLAG_PTT_TOGGLE) != 0;
+	case UI_SET_BT_LOCAL_SPK:
+		return (SETTINGS_FIELD(bt_flags) & BT_FLAG_LOCAL_SPK) != 0;
+	case UI_SET_BT_MIC_GAIN:
+		return bt_flag_level(SETTINGS_FIELD(bt_flags), BT_FLAG_MIC_SHIFT);
+	case UI_SET_BT_SPK_GAIN:
+		return bt_flag_level(SETTINGS_FIELD(bt_flags), BT_FLAG_SPK_SHIFT);
+	case UI_SET_BT_HOST_LINK:
+		return bt_host_link();
+#endif
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
 		return format <= 2 ? format : 0;
@@ -510,6 +525,28 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		st->bt_off = value == 0;
 		settings_end(hal_millis());
 		return true;
+#if CONFIG_BT
+	case UI_SET_BT_PTT_TOGGLE:
+	case UI_SET_BT_LOCAL_SPK:
+	case UI_SET_BT_MIC_GAIN:
+	case UI_SET_BT_SPK_GAIN: {
+		st = settings_begin();
+		uint8_t f = st->bt_flags;
+		if (id == UI_SET_BT_PTT_TOGGLE || id == UI_SET_BT_LOCAL_SPK) {
+			uint8_t bit = id == UI_SET_BT_PTT_TOGGLE ? BT_FLAG_PTT_TOGGLE : BT_FLAG_LOCAL_SPK;
+			f = (uint8_t)(value != 0 ? f | bit : f & ~bit);
+		} else {
+			f = bt_flag_set_level(f, id == UI_SET_BT_MIC_GAIN ? BT_FLAG_MIC_SHIFT : BT_FLAG_SPK_SHIFT,
+					      (uint8_t)clamp16(value, 0, HAL_BT_GAIN_LEVELS - 1));
+		}
+		st->bt_flags = f;
+		settings_end(hal_millis());
+		return true;
+	}
+	case UI_SET_BT_HOST_LINK:
+		bt_set_host_link(value != 0);
+		return true;
+#endif
 	case UI_SET_THEME:
 	case UI_SET_ACCENT:
 	case UI_SET_STRIP:
@@ -1278,21 +1315,40 @@ static void save_channel_job(void *ctx)
 	radio_req_clear_temporary();
 }
 
+#if CONFIG_DUAL_WATCH
+static const radio_view_t *selected;	// ui_svc_selected_view: the UI's, NULL the radio's
+
+void ui_svc_selected_view(const radio_view_t *v)
+{
+	selected = v;
+}
+#endif
+
+// The view a save acts on, in ui_svc_view: in dual watch the selected channel's wherever the receiver is, as the
+// requests after it do (RQ_SELECTED, #1843)
+static void selected_view(void)
+{
+	radio_get_view(&ui_svc_view);
+#if CONFIG_DUAL_WATCH
+	if (selected != NULL)
+		ui_svc_view = *selected;
+#endif
+}
+
 // A save belongs to the selected pane, even while the receiver is listening to the other one.
 static const radio_view_t *save_view(void)
 {
+	selected_view();
 #if CONFIG_DUAL_WATCH
 	ui_dual_ref_t ref[2];
 	uint8_t sel;
 	if (ui_svc_dual_get(ref, &sel)) {
-		const radio_view_t *v = ui_view();
-		// ui_dual_view can fall back to the tuned channel until it has a snapshot of the selected one.
+		// ui_dual_view can fall back to the tuned channel until the selected pane has a snapshot.
+		const radio_view_t *v = &ui_svc_view;
 		if (v->vfo != ref[sel].vfo || (!v->vfo && (v->zone_index != ref[sel].zone || v->zone_pos != ref[sel].pos)))
 			return NULL;
-		return v;
 	}
 #endif
-	radio_get_view(&ui_svc_view);
 	return &ui_svc_view;
 }
 
@@ -1355,8 +1411,8 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 // The channel editor's whole channel (ui.md 2.1). Writing the channel in use drops its temporary changes: the radio
 // core re-reads it (codeplug_serial), and the edited values are what the user wants now. Whether it is the channel in
 // use is decided here on the UI task: the job runs on the housekeeping task, which must not touch ui_svc_view. A copy
-// of a channel of a kind takes its source's tag (job.id: the source); a plain channel in P25 or NXDN becomes a stored
-// one of that kind
+// of a channel of a kind takes its source's tag (job.id: the source); a plain channel in P25, NXDN or YSF becomes a
+// stored one of that kind
 static void write_channel_job(void *ctx)
 {
 	(void)ctx;
@@ -1389,7 +1445,7 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	if (number == 0 || number > CODEPLUG_CHANNELS_MAX || job_busy()) {
 		return false;
 	}
-	radio_get_view(&ui_svc_view);
+	selected_view();
 	job.channel = number;
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
@@ -1534,7 +1590,6 @@ static void save_target_job(void *ctx)
 		save_failed(TRN(STORE_ERR_TARGET_NOT_WRITTEN, "Codeplug not written: for now only"));
 		return;
 	}
-	radio_req_dmr_target_clear();	// the channel's own target is this one now
 }
 
 bool ui_svc_save_talk_target(uint32_t id, bool private_call)
@@ -1547,7 +1602,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	if (v->vfo) {
 		if (!(CONFIG_VFO && CONFIG_DMR) || v->hotspot)
 			return false;
-		radio_req_dmr_target(id, private_call);	// the VFO's own target: kept with its settings, nothing to write
+		radio_req_dmr_target(id, private_call, false);	// the VFO's own target: kept with its settings, nothing to write
 		return true;
 	}
 	if (!take_channel(v))
@@ -1556,7 +1611,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 	job.private_call = private_call;
 	if (!cp_post(save_target_job))
 		return false;
-	radio_req_dmr_target(id, private_call);	// in effect at once; the job makes it the channel's
+	radio_req_dmr_target(id, private_call, true);	// in effect at once; the job makes it the channel's
 	return true;
 }
 #endif
