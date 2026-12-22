@@ -37,14 +37,17 @@ backup. The web installer's own backup (below) holds it too.
 Open the [web installer](https://radiofoundry.org/flash/index.html), choose **Install**, and follow the steps (a radio
 that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry)):
 
-1. **Radio.** Pick your radio.
+1. **Radio.** Pick your radio. A radio sold under several names has a card for each name: pick the name on your
+   radio's label. The radio shows that model on its start screen and in About, and an update keeps it.
 2. **Build.** Pick **Full** (every feature the radio supports), **Amateur**, **Commercial**, or **Custom** to choose
    features one by one. Features the radio can't have are marked. A custom build is made when you continue and takes
    under a minute. When your browser asks for a language the radio can show but the build leaves out, the page offers
    to include it (Settings > Display > Language on the radio, [Settings](17-settings.md)). **Radio language** picks
    the language the radio starts in, preset to the page's language when the build has it. Picking a language the
-   build leaves out adds it to the build. You can change it on the radio later. A build too big for the radio says
-   by how much: turn some features off in **Custom**, or pick a smaller build, and build again.
+   build leaves out adds it to the build. You can change it on the radio later. When a build is too big for the
+   radio, the page first leaves out the languages other than the radio language, builds again and lists the languages
+   it left out. If the build still doesn't fit, the page says by how much: turn some features off in **Custom**, or
+   pick a smaller build, and build again.
 3. **Current firmware.** Say what the radio runs now:
 
    | Choice | When |
@@ -93,7 +96,9 @@ that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry))
    DMR voice.
 
    The same choice comes when the backup finds a firmware version whose codec RadioFoundry has not mapped yet. The
-   backup is still complete; the codec step asks for a supported stock firmware file instead.
+   backup is still complete; the codec step asks for a supported stock firmware file instead. The installer also offers
+   to send the firmware it read to the RadioFoundry team, so the version can be mapped. It sends nothing unless you
+   select the button.
 
 5. **Install.** Put the radio in its bootloader when asked ([your radio's keys](23-radios.md)). The installer writes
    the changed parts and restarts the radio. Do not unplug the radio until it says the installation is complete.

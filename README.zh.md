@@ -44,7 +44,7 @@
 <!-- generated: tools/boards.py docs radios; edit boards/*/board.toml [status] and docs/spec/radios.md -->
 | 电台 | 构建 | 主机测试 | 实机 | 支持情况 |
 |---|:---:|:---:|:---:|---|
-| [Baofeng DM-32UV](docs/testing/dm32-bringup.md) | ● | ● | ● | FM 与 DMR 双向语音、CTCSS/DCS、APRS 双向、GPS 数据、热点以及双工分离的每一半都已在空中验证。待办：12.5 kHz 下的 FM 频偏和室外 GPS 定位。 |
+| [Baofeng DM-32UV](docs/testing/dm32-bringup.md) | ● | ● | ● | FM 与 DMR 双向语音、CTCSS/DCS、APRS 双向、GPS、热点以及双工分离的每一半都已在空中验证。待办：双工热点的双时隙同时工作。 |
 | [Baofeng DM-1701](docs/spec/hardware-dm1701.md), Retevis RT84 | ● | ● | ● | FM、DMR 语音与数据、文本消息、告警、紧急呼叫、扫描、热点、单频中继、双工分离的每一半以及 USB 网络服务都已在空中验证。待办：独立 SFR 和两台电台组成的双工分离对。 |
 | [Baofeng DM-1801 Pro](docs/testing/dm1801pro-bringup.md), DM-1801 | ● | ● | ● | 带 CTCSS/DCS 的 FM、使用电台自带声码器的 DMR 语音、DMR 数据与文本、热点、单频中继、PPP 网络服务以及双工分离的每一半都已在空中验证。待办：VHF 发射和 VOX。 |
 | [Radioddity DB25-D PRO](docs/spec/hardware-db25d.md), Kydera CDR-300UV（车载台） | ● | ● | ● | FM 与 DMR 双向语音、热点、DMR VFO、PPP 网络服务、有线写频和设置存储都已在实机上验证。较早的 FD6818 批次运行同一镜像，但未经实机验证。待办：Retevis RT73。 |
@@ -216,6 +216,6 @@ RadioFoundry 建立在社区多年来开放这些电台的努力之上。那些�
 | `tools/` | 刷写（`rfoundry`）、发行打包、声码器合并、写频客户端、调试链路客户端（`rfoundry_debug.py`）、CI、SDR 实验台工具 |
 | `tests/host/` | 单元与软件在环测试、界面模拟器（`tests/host/sim`） |
 | `tests/hil/` | 硬件在环测试：用 pytest 连接电台与 SDR 实验台 |
-| `docs/spec/` | 行为、硬件事实与协议；`gotchas.md` 按子系统列出过往的坑 |
+| `docs/spec/` | 行为、硬件事实与协议；`gotchas.md` 是过往的坑的索引，每个子系统一页，位于 `gotchas/` |
 | `docs/ux/` | 界面原则、流程、截图库 |
 | `docs/user/`、`docs/dev/`、`docs/testing/` | 用户手册（发行标签上构建为 PDF）、开发者文档、测试流程 |
