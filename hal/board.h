@@ -199,8 +199,8 @@ typedef struct {
 	// battery_critical_mv it refuses to transmit (and may switch off). 0 = no warning of that kind
 	uint16_t battery_low_mv;
 	uint16_t battery_critical_mv;
-	// Below battery_empty_mv the radio can't run its loads: it switches off (whatever the battery_off_s setting) and
-	// starts only BATT_START_MARGIN_MV above it, instead of resetting under load again and again. 0 = no such level
+	// Below battery_empty_mv the radio can't run its loads: it switches off (whatever the battery_off_s setting). It
+	// never keeps the radio from starting: the reading has no calibration offset that early. 0 = no such level
 	uint16_t battery_empty_mv;
 	// Optional: the open-firmware CPS shim's view of the radio (hal_cps.h)
 	const hal_cps_t *cps;

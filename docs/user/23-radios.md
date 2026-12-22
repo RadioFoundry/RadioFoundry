@@ -1052,8 +1052,6 @@ table gives the defaults. A build without emergency calls puts **Monitor** on **
   debug link over Bluetooth is off in the default image, because any paired device could use the link; a custom
   build turns the link on.
 - Power levels: 1 W, 2.5 W, 5 W and 7 W, nominal. Not yet checked on a wattmeter.
-- A battery too low to start the radio blinks the LED red five times, and the radio switches off. Not yet checked on a
-  radio.
 
 ## Retevis RT10
 

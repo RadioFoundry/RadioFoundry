@@ -821,11 +821,10 @@ page). Three readings in a row
 below a threshold lower the level; it goes back up 200 mV above it.
 
 A board may also give `board.battery_empty_mv`, the level below which the radio can't run its loads. Three readings in a
-row below it switch the radio off, whatever the `battery_off_s` setting. At start-up the battery needs 100 mV more
-(`batt_can_start()`), so the run-time check doesn't switch the radio off right after the start. Below that, the red LED
-(if the board has one) blinks five times, fast, and the radio switches off before the display, the storage and the radio
-chips come on, instead of resetting over and over. A radio with a FOTA BL2 makes the same check there first,
-before any install step ([fota.md](fota.md) 5). 0 means no such level.
+row below it switch the radio off, whatever the `battery_off_s` setting. The level never keeps the radio from starting:
+a reading at start-up comes before the factory calibration's offset is loaded, so a wrong one could lock out a good
+battery. A FOTA BL2 only holds back an install that hasn't begun, below this level plus 100 mV (`batt_can_start()`,
+[fota.md](fota.md) 5). 0 means no such level.
 A board that can tell when its charger is charging gives `hal_power_t.charging` (NULL otherwise). The UI reads the hook
 with the battery, once a second, and draws a lightning bolt through the battery icon, the level kept, while the hook returns true; the
 debug link reports `charging` (`debuglink.md`, view 7). Charging changes nothing else: warnings, battery save and
@@ -917,7 +916,6 @@ trait `BOARD_CHARGE`):
 |---|---|
 | Starts with the switch off | The second-stage bootloader lets go of the supply and shows the charging screen: the battery with a bolt while it charges, its level, redrawn every 5 s. The switch on for 100 ms restarts the radio, which then starts as usual ([boot/README.md](../../boot/README.md)). |
 | Switched off and still running 2 s later | Restarts (crash log reason `O`): into the charging screen with the switch still off, or as usual when it was switched back on in those 2 s. |
-| Too flat to start (five red blinks, screen dark), then switched off and still running 2 s later | Restarts the same way, into the charging screen. |
 
 ### 5.6 Time of day
 

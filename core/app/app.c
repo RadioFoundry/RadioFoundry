@@ -28,7 +28,6 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "radio/radio.h"
-#include "radio/battery.h"
 #include "input/input.h"
 #include "ui/ui.h"
 #include "ui/ui_svc.h"
@@ -111,35 +110,11 @@ static void accept_sync(void)
 	settings_end(hal_millis());
 }
 
-// Too flat to start: the load of the start-up would pull the supply down and reset the radio, over and over
-static bool battery_too_flat(void)
-{
-	return board_volts() == BOARD_VOLTS_BATTERY && board.power->battery_mv != NULL &&
-	       !batt_can_start(board.power->battery_mv(), board.battery_empty_mv);
-}
-
 static void startup_task(void *arg)
 {
 	(void)arg;
 	radio_core_locks();
 	board_init();
-	if (battery_too_flat()) {
-		// Five fast red blinks, then off: the screen stays dark, so nothing looks like a start
-		for (int i = 0; i < 10 && board.power->led != NULL; i++) {
-			board.power->led(LED_RED, (i & 1) == 0);
-			hal_delay_ms(100);
-		}
-		board.power->latch(false);
-		for (uint32_t off_ms = 0;;) {
-			hal_delay_ms(100);
-			// Switched off and still running: external power holds the supply, so restart into the charging screen
-			// (as power_off; else the radio stays up, dark, for good)
-			off_ms = board.power->switch_on() ? 0 : off_ms + 100;
-			if (RFOUNDRY_CHARGE && board.power->switch_at_start && off_ms >= POWER_OFF_STAY_MS) {
-				(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_OFF);
-			}
-		}
-	}
 	board.display->init();
 	board.display->set_backlight(100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
