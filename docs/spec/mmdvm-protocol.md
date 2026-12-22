@@ -527,6 +527,12 @@ Columns: **Standard host** (Linux / Pi-Star / WPSD class hosts) and **bench** (o
 - Don't gate anything on DTR / RTS / line coding: a host on Windows may open the port with DTR cleared, and many USB
   stacks' "connected" test is DTR. Check that the USB stack doesn't discard or block TX data while DTR is clear (test
   7, T-USB-2).
+- **When the host has gone.** The port closing (DTR dropping after it was set) or the cable pulled ends hotspot mode at
+  once. Otherwise only silence can say it, and not for every host. A standard host polls GET_STATUS every 250 ms, so 20 s
+  without a frame ends the session. Some programs send nothing between calls: a host that set a frequency but sent fewer
+  than 20 polls since its GET_VERSION, or that paused for 5 s and came back, has no time limit. There, only the port or
+  the user (OK) ends hotspot mode. GET_VERSION starts the count again, since another program may have opened the port.
+  SFR and the split roles keep the 20 s limit for every host: they transmit without one.
 - Replies whose length is a multiple of 64 must be ended with a zero-length packet so the host sees them at once.
 - Linux ModemManager probes new ACM ports with AT commands: the parser must skip those bytes (they aren't 0xE0) and
   answer the next real frame.

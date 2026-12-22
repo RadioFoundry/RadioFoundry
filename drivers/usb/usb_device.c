@@ -404,6 +404,17 @@ static bool cdc_connected(void)
 	return c;
 }
 
+// tud_ready is also false on a suspended bus: with VBUS sensing off, a pulled cable reads only as that
+static bool cdc_present(void)
+{
+	if (mode != USB_MODE_SERIAL || !usb_device_enter()) {
+		return false;
+	}
+	bool p = tud_ready();
+	usb_device_leave();
+	return p;
+}
+
 static bool cdc_rx_waiting(void)
 {
 	if (!usb_device_enter()) {
@@ -483,4 +494,5 @@ const hal_stream_t usb_cdc_stream = {
 	.wait_rx = cdc_wait_rx,
 	.write = cdc_write,
 	.reattach = cdc_reattach,
+	.present = cdc_present,
 };

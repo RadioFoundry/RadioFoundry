@@ -91,7 +91,13 @@ The radio leaves hotspot mode and returns to its channel when:
 
 - you press **OK** or hold **Back** ("Hotspot stopped");
 - the host closes the port, or the USB cable is unplugged;
-- the host sends nothing for 20 s.
+- a host that checks the radio regularly, as MMDVMHost and Pi-Star do, sends nothing for 20 s.
+
+Some hotspot programs, such as BlueDV, send nothing between calls, so the radio can't tell a quiet program from a closed
+one. The radio then stays in hotspot mode for as long as the program is quiet. It notices when the program closes the
+USB port or the USB cable is unplugged. If the screen still shows hotspot mode after you close the program, press **OK**.
+With a programming cable, always press **OK** after you close such a program. Until then the radio stays on the hotspot
+frequency, doesn't receive on its own channel, and codeplug programs can't connect.
 
 To stop the radio from entering hotspot mode at all, turn **Settings > Connections > Hotspot allowed** off.
 

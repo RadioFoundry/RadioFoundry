@@ -355,6 +355,17 @@ static void trial_failed(void)
 	mode = HOSTLINK_IDLE;
 }
 
+// False when the cable is out, as far as the port can tell
+static bool port_present(void)
+{
+	if (hostlink_network_mode()) {
+		return (board.netif == NULL) || (board.netif->up == NULL) || board.netif->up();
+	}
+	const hal_stream_t *p = cur_port();
+
+	return (p->present == NULL) || p->present();
+}
+
 static bool framer_idle(void)
 {
 	return (framer.len == 0) && (framer.skip == 0);
@@ -936,13 +947,11 @@ static void hostlink_task(void *arg)
 				break;
 			}
 			mmdvm_poll(now);
-			// Never gated on DTR being set, only on it dropping (hostlink.h). The port can't report USB unmount or
-			// suspend apart from DTR yet (hal_stream_t has no such call), so with DTR never set an unplugged host
-			// is noticed by the idle timeout
+			// Never gated on DTR being set, only on it dropping (hostlink.h)
 			uint32_t last = (mmdvm_last_frame_ms() != 0) ? mmdvm_last_frame_ms() : entered_ms;
 
-			hostlink_leave_t why = hostlink_session_check(&session, cur_port()->connected(), true, exit_now,
-								      now - last);
+			hostlink_leave_t why = hostlink_session_check(&session, cur_port()->connected(), port_present(),
+								      exit_now, now - last, mmdvm_host_quiet());
 
 			if ((why != HOSTLINK_STAY) && mmdvm_in_trial()) {
 				trial_failed();		// DTR dropped or hotspot turned off before a host showed: no trace either

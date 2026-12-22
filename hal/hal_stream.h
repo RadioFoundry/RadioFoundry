@@ -25,6 +25,9 @@ typedef struct {
 	// Optional (NULL: none): leave the bus and come back, so the host sees an unplug and finds the port again (USB).
 	// For a host whose USB port gave up on the radio during its own transmission
 	void (*reattach)(void);
+	// Optional (NULL: the port can't tell): the cable is in and the host's bus awake, whether or not a program has the
+	// port open. A program that never sets DTR never shows in connected(), so only this says its cable was pulled
+	bool (*present)(void);
 } hal_stream_t;
 
 #endif

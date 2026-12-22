@@ -306,8 +306,9 @@ The MMDVM protocol itself is public and is specified separately. The switch work
 - **UART (radios without USB).** Bytes are split into frames by the MMDVM length byte, resynchronizing on 0xE0. A host may
   send frames back to back, so gaps can't be used. Bytes that came with the first request are split the same way.
 - **UDP 3334 (network mode).** A datagram is treated like a USB packet.
-- **Leaving.** In MMDVMHost mode the radio leaves after 20 s without traffic from the host. In BlueDV mode the user
-  leaves. The radio then returns to programming mode. While in hotspot mode, `R`, `W`, `X`, `C` and `D` are not
+- **Leaving.** RadioFoundry leaves after 20 s without traffic from a host that polls. For a host that sends nothing
+  between calls there is no time limit: the user leaves, or the port closes ([mmdvm-protocol.md](mmdvm-protocol.md) 5.1).
+  The radio then returns to programming mode. While in hotspot mode, `R`, `W`, `X`, `C` and `D` are not
   answered.
 
 ## 7. The codeplug image

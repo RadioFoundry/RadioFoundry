@@ -177,6 +177,12 @@ bool mmdvm_in_trial(void);
 
 // hal_millis() of the last frame from the host (0 = none since mmdvm_init / mmdvm_end)
 uint32_t mmdvm_last_frame_ms(void);
+// A host that sends nothing between calls, so its silence doesn't say it went away. It set a frequency, and it either
+// sent fewer than MMDVM_POLLING_MIN status polls since its GET_VERSION or paused for MMDVM_PAUSE_MS and came back.
+// Never while another mode has the modem (SFR, a split role): those transmit without the host
+#define MMDVM_POLLING_MIN	20	// GET_STATUS frames: 5 s of a standard host's polling
+#define MMDVM_PAUSE_MS		5000
+bool mmdvm_host_quiet(void);
 // Send one frame (command + payload) to the host; a hotspot_send_fn: hotspot_init(modem, mmdvm_send)
 void mmdvm_send(uint8_t command, const uint8_t *payload, uint8_t len);
 

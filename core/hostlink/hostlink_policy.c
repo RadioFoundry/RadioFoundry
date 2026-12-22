@@ -95,7 +95,7 @@ void hostlink_session_start(hostlink_session_t *s, bool connected)
 }
 
 hostlink_leave_t hostlink_session_check(hostlink_session_t *s, bool connected, bool present, bool exit_requested,
-				       uint32_t idle_ms)
+				       uint32_t idle_ms, bool quiet)
 {
 	bool dropped = s->was_connected && !connected;
 
@@ -109,7 +109,7 @@ hostlink_leave_t hostlink_session_check(hostlink_session_t *s, bool connected, b
 	if (dropped) {
 		return HOSTLINK_LEAVE_CLOSED;
 	}
-	if (idle_ms > HOSTLINK_HOTSPOT_IDLE_MS) {
+	if (!quiet && (idle_ms > HOSTLINK_HOTSPOT_IDLE_MS)) {
 		return HOSTLINK_LEAVE_IDLE;
 	}
 	return HOSTLINK_STAY;

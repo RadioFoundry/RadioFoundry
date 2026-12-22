@@ -87,6 +87,8 @@ static const mmdvm_ext_t *sfr_ext(void)
 static uint32_t last_frame_ms;
 static bool trial;		// mmdvm_trial_begin: no modem until a second host-like frame
 static bool trial_heard;	// the trial's first host-like frame came (answered, modem not taken)
+static uint8_t polls;		// GET_STATUS frames since GET_VERSION, up to MMDVM_POLLING_MIN
+static bool paused;		// a silence of MMDVM_PAUSE_MS since GET_VERSION, and the host came back
 static uint8_t state = MMDVM_MODE_IDLE;
 static uint8_t modes = MMDVM_MODE_BIT_DMR;
 static bool simplex = true;
@@ -156,6 +158,8 @@ void mmdvm_end(void)
 	last_frame_ms = 0;
 	trial = false;
 	trial_heard = false;
+	polls = 0;
+	paused = false;
 	state = MMDVM_MODE_IDLE;
 	modes = MMDVM_MODE_BIT_DMR;
 	simplex = true;
@@ -202,6 +206,11 @@ static bool host_like(uint8_t command, const uint8_t *p, uint8_t plen)
 uint32_t mmdvm_last_frame_ms(void)
 {
 	return last_frame_ms;
+}
+
+bool mmdvm_host_quiet(void)
+{
+	return (tx_hz != 0) && !trial && !hotspot_alt_active() && ((polls < MMDVM_POLLING_MIN) || paused);
 }
 
 static void get_version(void)
@@ -429,6 +438,17 @@ bool mmdvm_frame(const uint8_t *frame, uint16_t len, uint32_t now_ms)
 			hold = true;	// a host waits for this reply (GET_VERSION) before its next command
 		} else {
 			trial = false;	// two in a row: a host
+		}
+	}
+	if (command == MMDVM_GET_VERSION) {
+		polls = 0;		// a host's first command: maybe another program on the same port
+		paused = false;
+	} else {
+		if ((last_frame_ms != 0) && ((now_ms - last_frame_ms) >= MMDVM_PAUSE_MS)) {
+			paused = true;
+		}
+		if ((command == MMDVM_GET_STATUS) && (polls < MMDVM_POLLING_MIN)) {
+			polls++;
 		}
 	}
 	last_frame_ms = (now_ms != 0) ? now_ms : 1;
