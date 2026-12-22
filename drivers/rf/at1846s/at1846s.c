@@ -93,9 +93,7 @@ static const reg_val_t fm_regs[] = {
 static const reg_val_t dmr_regs[] = {
 	{ 0x40, 0x0031 },	// bit 0 set: low-frequency baseband for 4FSK
 	{ 0x15, 0x1100 },
-	// AGC target 18 (bits 11:6) with bits 2:0 clear: at 2 or more the AGC overloads the start of every simplex burst
-	// (30 ms on, 30 off), about a bit a frame from -85 to -40 dBm (hardware-dm1701.md 5.5)
-	{ 0x32, 0x4490 },
+	// 0x32 (the AGC) follows the table: at1846s_dmr_r32
 	{ 0x3A, 0x00C3 },
 	{ 0x3C, 0x1B34 },
 	{ 0x3F, 0x29D1 },
@@ -209,10 +207,27 @@ void at1846s_set_spurs(at1846s_t *dev, const at1846s_spur_cfg_t *cfg)
 	dev->spur = cfg;
 }
 
+// AGC target in bits 11:6 (2 dB units) with bits 2:0 clear: at 2 or more the AGC overloads the start of every simplex
+// burst (30 ms on, 30 off), about a bit a frame from -85 to -40 dBm (hardware-dm1701.md 5.5)
+uint16_t at1846s_dmr_r32(uint8_t target)
+{
+	if (target == 0u || target > AT1846S_DMR_AGC_MAX) {
+		target = AT1846S_DMR_AGC_DEFAULT;
+	}
+	return (uint16_t)(0x4010u | ((uint16_t)target << 6));
+}
+
+void at1846s_set_dmr_agc(at1846s_t *dev, uint8_t target)
+{
+	dev->dmr_agc = target;
+	dev->mode = -1;		// the next at1846s_set_mode writes it
+}
+
 void at1846s_attach(at1846s_t *dev, const at1846s_bus_t *bus)
 {
 	dev->bus = bus;
 	dev->spur = NULL;
+	dev->dmr_agc = 0u;
 	at1846s_cache_clear(dev);
 	dev->bw = -1;
 	dev->mode = -1;
@@ -338,6 +353,9 @@ bool at1846s_set_mode(at1846s_t *dev, at1846s_mode_t mode)
 	}
 	bool ok = mode == AT1846S_MODE_DMR ? write_list(dev, dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]))
 					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]));
+	if (mode == AT1846S_MODE_DMR) {
+		ok &= at1846s_write(dev, 0, 0x32, at1846s_dmr_r32(dev->dmr_agc));
+	}
 	dev->mode = ok ? (int8_t)mode : -1;
 	return ok;
 }

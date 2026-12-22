@@ -543,7 +543,8 @@ Bits 2:0 cost nothing near sensitivity: 0x4490 and 0x4495 are within a run's spr
 received). With bits 2:0 clear, bits 15:12 make no difference (0x0490 to 0x7490 all clean at -45 and -75 dBm). With
 them at 5, a higher AGC target (20 to 31) only moved the errors to stronger signals, and no 0x33 ("AGC number") value
 removed them (0x44FF read the signal some 30 dB weaker). The DMR table writes 0x4490; FM keeps the bandwidth table's
-0x4495 (a continuous carrier). `test_dmr_audio_rx_strong` (tests/hil) checks simplex speech at -75 and -55 dBm.
+0x4495 (a continuous carrier). A board can give its own target (`at1846s_set_dmr_agc`, bits 11:6 only): one whose AGC
+sinks to its lowest gain on strong simplex calls, decoding the first second and then nothing. `test_dmr_audio_rx_strong` (tests/hil) checks simplex speech at -75 and -55 dBm.
 
 ### 5.6 Frequency setting
 
