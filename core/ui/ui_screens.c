@@ -11,6 +11,7 @@
 #include "ui_svc_aprs.h"
 #include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_ZH)
 #include "config.h"
+#include "radio/tones.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
@@ -1363,8 +1364,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 				sb_chr(&b, 'T');
 			sb_tone(&b, &v->ch.tx_tone);
 		}
-		bool differ = v->ch.rx_tone.type != v->ch.tx_tone.type || v->ch.rx_tone.value != v->ch.tx_tone.value;
-		if (v->ch.rx_tone.type != TONE_NONE && differ) {
+		if (v->ch.rx_tone.type != TONE_NONE && !tones_same(&v->ch.rx_tone, &v->ch.tx_tone)) {
 			if (v->ch.tx_tone.type != TONE_NONE)
 				sb_chr(&b, ' ');
 			sb_chr(&b, 'R');
@@ -3998,21 +3998,27 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		}
 		if (!editing && (v->temp & (RADIO_TEMP_TX_TONE | RADIO_TEMP_RX_TONE)))
 			sb_str(&b, GLYPH_DOT);
-		const subtone_t *t = &v->ch.tx_tone;
-		bool same = v->ch.tx_tone.type == v->ch.rx_tone.type &&
-			(v->ch.tx_tone.type == TONE_NONE || v->ch.tx_tone.value == v->ch.rx_tone.value);
-		if (editing) {
-			t = &s->tone_edit;
-		} else if (!same && v->ch.tx_tone.type != TONE_NONE) {
-			sb_chr(&b, 'T');	// TX only, or TX and RX differ: the TX tone, marked
-		} else if (!same) {
-			sb_chr(&b, 'R');
-			t = &v->ch.rx_tone;
+		const subtone_t *tx = &v->ch.tx_tone, *rx = &v->ch.rx_tone;
+		if (editing || tones_same(tx, rx)) {
+			// The one tone: what the editor will apply, or both sides' own
+			const subtone_t *t = editing ? &s->tone_edit : tx;
+			if (t->type == TONE_NONE)
+				sb_str(&b, TR(VALUE_NONE, "None"));
+			else
+				sb_tone(&b, t);
+		} else {
+			// They differ: each side that has one, marked as on Home ("T100.0 R67.0"; the grid splits it in two)
+			if (tx->type != TONE_NONE) {
+				sb_chr(&b, 'T');
+				sb_tone(&b, tx);
+			}
+			if (rx->type != TONE_NONE) {
+				if (tx->type != TONE_NONE)
+					sb_chr(&b, ' ');
+				sb_chr(&b, 'R');
+				sb_tone(&b, rx);
+			}
 		}
-		if (t->type == TONE_NONE)
-			sb_str(&b, TR(VALUE_NONE, "None"));
-		else
-			sb_tone(&b, t);
 		return v->ch.mode == RADIO_MODE_FM;
 	}
 	case QT_MODE:
@@ -4179,7 +4185,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		int cx = i % 3, cy = i / 3;
 		int x0 = w * cx / 3, x1 = w * (cx + 1) / 3 - (cx == 2 ? 1 : 0);
 		int y0 = top + gh * cy / 3, y1 = top + gh * (cy + 1) / 3 - (cy == 2 ? 1 : 0);
-		char value[12], fit[12];	// label: "5" and the name's alternates
+		char value[16], fit[16];	// label: "5" and the name's alternates; value: "T100.0 R67.0" and a dot
 		bool ok = ui_quick_tile(i, v, s, label, sizeof label, value, sizeof value);
 		bool focus = i == s->quick_focus;
 		color_t fg = ok ? ui_col.fg : ui_col.line, bg = ui_col.bg;
@@ -4211,6 +4217,21 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
 		const font_t *tf = vf;	// a value too wide for the tile ("<D023N>") drops to the label font
 		if (gfx_text_width(tf, value) > x1 - x0 - 3)
 			tf = lf;
+		// Two values (Tone's TX and RX) too wide for one line: a line each, in the tiny font where the label font's
+		// two lines don't fit under the label
+		char *second = strchr(value, ' ');
+		int room = y1 - y0 - 1 - lf->h;
+		const font_t *f2 = room >= 2 * lf->h ? lf : L->tiny;
+		if (second != NULL && gfx_text_width(tf, value) > x1 - x0 - 3 && room >= 2 * f2->h) {
+			*second++ = 0;
+			int ly = y0 + 1 + lf->h + (room - 2 * f2->h) / 2;
+			for (const char *line = value; line != NULL; line = line == value ? second : NULL, ly += f2->h) {
+				gfx_text_fit(f2, line, x1 - x0 - 3, fit, sizeof fit);
+				gfx_text(f2, x0 + (x1 - x0 + 1 - gfx_text_width(f2, fit)) / 2, ly, fit, fg);
+			}
+			gfx_clip_off();
+			continue;
+		}
 		gfx_text_fit(tf, value, x1 - x0 - 3, fit, sizeof fit);
 		int vx = x0 + (x1 - x0 + 1 - gfx_text_width(tf, fit)) / 2;
 		int vy = y0 + 1 + lf->h + (y1 - y0 - 1 - lf->h - tf->h) / 2;

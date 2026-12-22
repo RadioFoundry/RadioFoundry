@@ -204,7 +204,7 @@ maps a peak level to the HR_C6000 DAC gain; not a hardware fact.
 
 The MD-9600 is reported to lack the hardware for the receive-side interrupt the other STM32 radios
 use to end a TX burst (unverified); the burst can end from the timeslot interrupt once the PA has been on 20 ms. Whether
-the RF TX interrupt (PC2) works as on the DM-1701 is not stated (?). [gotchas.md](gotchas.md) 14.6: every TX/RX switch means a new
+the RF TX interrupt (PC2) works as on the DM-1701 is not stated (?). [gotchas](gotchas/14-sfr.md) 14.6: every TX/RX switch means a new
 synthesizer word and a different VCO (5.2), so the per-burst relock time is the main DMR timing risk.
 
 ---
@@ -597,8 +597,8 @@ are linear between neighbors and held at the end points outside the range, clamp
 W25Q128 class, 16 MB, JEDEC 0x4018, on SPI2 with CS PB12, shared with the LCD (7.1). The bus runs in mode 3
 at PCLK1 / 2 = 18 MHz for both the flash and the LCD (unverified). Commands in use: 0x03 read, 0x06 write enable, 0x05
 status, 0x02 page program, 0x20 4 KB erase, 0xD8 64 KB erase, 0x44 / 0x42 / 0x48 security register erase / program /
-read with the register number in address bits 15-12. RadioFoundry reads the JEDEC ID but accepts any part that answers with a
-size. Security registers hold the calibration (11.1).
+read with the register number in address bits 15-12. RadioFoundry accepts a part of a family in the shared table
+([flash-parts.md](flash-parts.md)) that answers with a size. Security registers hold the calibration (11.1).
 
 ### 12.2 Map
 
@@ -807,7 +807,7 @@ last (unidentified synthesizer, needs its power-on quirk).
 | 1 | Which revision the test radio is | Settled for the first test radio (2026-11-02): its original firmware reported v06.09, so V1-V3; FM receive works with the V1-V3 words. PCB label not read |
 | 2 | V4 synthesizer exact part ("PLL1590"), V5 IF part. V5 use of PE15: none, V26.45 leaves it an input | Photos of the board (and FCC internal photos) |
 | 3 | Lock detect pin (none mapped; V26.45 reads none) | Scope / board photos; otherwise lock is inferred from RX |
-| 4 | LMX2571 delays after reset and calibration. V26.45 waits 10 ticks after the reset and 12 from the transmit words to the PA; the relock time itself is not measured | Scope the PLL on retune; measure the relock time (also [gotchas.md](gotchas.md) 14.6, SFR / DMR burst switching) |
+| 4 | LMX2571 delays after reset and calibration. V26.45 waits 10 ticks after the reset and 12 from the transmit words to the PA; the relock time itself is not measured | Scope the PLL on retune; measure the relock time (also [gotchas](gotchas/14-sfr.md) 14.6, SFR / DMR burst switching) |
 | 5 | RF TX interrupt usefulness and the 20 ms burst-off workaround | Settled (2026-11-03): keyed from the RF TX interrupt, the burst reaches full power ahead of its payload and every burst decodes; no workaround (19.8) |
 | 6 | Power level labels (5/10/25/40 W) and the low-level parts on more radios | Power meter into a dummy load, both bands, edges and center |
 | 7 | RSSI / noise curves per revision | Signal generator steps |
