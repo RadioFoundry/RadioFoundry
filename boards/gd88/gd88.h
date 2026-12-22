@@ -12,7 +12,7 @@
 #include "platform.h"
 
 extern hal_display_t gd88_display;
-// The panel variant in use (ili9341.h), what chose it ("read": the ID the panel answered, "boot": the radio's build date,
+// The panel variant in use (ili9341.h), what chose it ("read": the 0xD3 ID, "dcs": the 0x04 ID, "boot": the radio's build date,
 // "rec": the panel record in program flash, "dflt") and the ID the panel answered (the debug page)
 uint8_t gd88_panel_variant(void);
 const char *gd88_panel_source(void);

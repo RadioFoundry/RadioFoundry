@@ -5,10 +5,12 @@
 // hardware-dm32.md: the core's frame buffer holds a palette index per pixel (37.5 KB at 320x240) and each row goes out
 // as RGB565.
 //
-// Which controller is fitted: a panel that answers ID 0xC505 to command 0xD3 is the register-style one (type 1); else a
-// radio whose build date is the small panel's has the 220x176 type 0 panel; else
-// the panel record in program flash at 0x031FD000 gives the type ("lcd" and 0..3), else type 3.
+// Which controller is fitted: a panel that answers ID 0xC505 to command 0xD3 is the register-style one (type 1); one
+// that answers 63E300 to command 0x04 is the full 320x240 one (type 3), whatever the record says; else a radio whose
+// build date is the small panel's has the 220x176 type 0 panel; else the panel record in program flash at 0x031FD000
+// gives the type ("lcd" and 0..3), else type 3 (panel_gd88.h).
 #include "gd88.h"
+#include "panel_gd88.h"
 #include "config.h"
 #include "pins.h"
 #include "platform.h"
@@ -23,7 +25,6 @@
 #define PANEL_H			240u
 #define PANEL_RECORD		0x031FD000u
 // The record is four bytes, "lcd" and the type 0..3 (an ASCII digit is taken too)
-#define PANEL_DEFAULT		ILI9341_VARIANT_3
 // The build date of the radios with the type 0 panel
 #define BUILD_DATE		0x0300642Cu
 static const char build_date_t0[] = "Oct 11 2022";
@@ -66,34 +67,15 @@ static uint8_t panel_variant(void)
 	if (r[0] == 'l' && r[1] == 'c' && r[2] == 'd') {
 		record = r[3];
 	}
-	if (panel_id == ILI9341_ID_REG) {
-		source = "read";
-		support_source = "id";
-		return ILI9341_VARIANT_REG;
-	}
 	const volatile char *d = (const volatile char *)BUILD_DATE;
 	bool date_match = true;
 	for (unsigned i = 0; i < sizeof build_date_t0 - 1u; i++) {
 		date_match = date_match && d[i] == build_date_t0[i];
 	}
-	if (date_match) {
-		source = "boot";
-		support_source = "factory";
-		return ILI9341_VARIANT_0;
-	}
-	if (record < 0) {
-		return PANEL_DEFAULT;
-	}
-	uint8_t t = (uint8_t)record;
-	if (t >= '0' && t <= '9') {
-		t = (uint8_t)(t - '0');
-	}
-	if (t >= ILI9341_VARIANTS) {
-		return PANEL_DEFAULT;
-	}
-	source = "rec";
-	support_source = "factory";
-	return t;
+	gd88_panel_t t = gd88_panel_pick(panel_id, dcs.id_read ? dcs.id : NULL, date_match, record);
+	source = t.source;
+	support_source = t.support;
+	return t.variant;
 }
 
 uint8_t gd88_panel_variant(void)
