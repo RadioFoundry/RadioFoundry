@@ -44,7 +44,7 @@ static void info(dl_text_t *t)
 	}
 	uint32_t addr, len;
 	if (image_hash_span(&addr, &len)) {
-		dl_text(t, "image.addr=0x%08X\nimage.size=%u\n", (unsigned)addr, (unsigned)len);
+		dl_text(t, "image.\1addr=0x%08X\nsize=%u\n", (unsigned)addr, (unsigned)len);
 	}
 }
 
@@ -57,10 +57,10 @@ static void hash(dl_text_t *t)
 		return;
 	}
 	if (!image_hash_step(IMAGE_HASH_LINK, IMAGE_HASH_STEP_LINK, d)) {
-		dl_text(t, "image.state=pending\nimage.done=%u\nimage.size=%u\n", (unsigned)image_hash_done(), (unsigned)len);
+		dl_text(t, "image.\1state=pending\ndone=%u\nsize=%u\n", (unsigned)image_hash_done(), (unsigned)len);
 		return;
 	}
-	dl_text(t, "image.state=done\nimage.size=%u\nimage.sha256=", (unsigned)len);
+	dl_text(t, "image.\1state=done\nsize=%u\nsha256=", (unsigned)len);
 	for (uint8_t i = 0; i < SHA256_LEN; i++) {
 		dl_text(t, "%02x", d[i]);
 	}

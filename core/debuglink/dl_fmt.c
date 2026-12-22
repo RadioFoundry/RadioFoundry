@@ -47,10 +47,20 @@ size_t dl_vfmt(char *buf, size_t cap, const char *fmt, va_list ap)
 		return 0;
 	}
 	out_t o = { buf, buf + cap - 1 };
+	const char *prefix_end = fmt;
 
 	for (const char *f = fmt; *f != '\0'; f++) {
+		if (*f == DL_FMT_PREFIX) {
+			prefix_end = f;
+			continue;
+		}
 		if (*f != '%') {
 			put_c(&o, *f);
+			if (*f == '\n' && f[1] != '\0') {
+				for (const char *q = fmt; q < prefix_end; q++) {
+					put_c(&o, *q);
+				}
+			}
 			continue;
 		}
 		f++;

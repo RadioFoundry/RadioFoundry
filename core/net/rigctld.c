@@ -437,8 +437,8 @@ void rigctld_poll(uint32_t now_ms)
 
 void rigctld_view(dl_text_t *t)
 {
-	dl_text(t, "rigctl.conns=%u\nrigctl.commands=%u\nrigctl.errors=%u\nrigctl.freq_sets=%u\nrigctl.ptt=%u\n"
-		"rigctl.ptt_downs=%u\n", (unsigned)st.conns, (unsigned)st.commands, (unsigned)st.errors,
+	dl_text(t, "rigctl.\1conns=%u\ncommands=%u\nerrors=%u\nfreq_sets=%u\nptt=%u\n"
+		"ptt_downs=%u\n", (unsigned)st.conns, (unsigned)st.commands, (unsigned)st.errors,
 		(unsigned)st.freq_sets, ptt_owner >= 0, (unsigned)st.ptt_downs);
 }
 

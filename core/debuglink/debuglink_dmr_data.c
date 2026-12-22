@@ -59,8 +59,8 @@ static void ip_section(const dmrDataStats_t *s, const dmrDataSettings_t *set, dl
 	dmrDataIpTxStats_t x;
 
 	dmrDataGetIpTxStats(&x);
-	dl_text(t, "ip.built=1\nip.compress_built=%u\nip.confirmed_built=1\n", CONFIG_DMR_UDP_COMPRESS);
-	dl_text(t, "ip.compress=%s\nip.confirmed=%s\nip.tries=%u\n", set->udpCompress <= 2 ? compress[set->udpCompress] : "?",
+	dl_text(t, "ip.\1built=1\ncompress_built=%u\nconfirmed_built=1\n", CONFIG_DMR_UDP_COMPRESS);
+	dl_text(t, "ip.\1compress=%s\nconfirmed=%s\ntries=%u\n", set->udpCompress <= 2 ? compress[set->udpCompress] : "?",
 		set->ipConfirmed <= 2 ? confirmed[set->ipConfirmed] : "?",
 		(set->ipConfirmedTries >= 1 && set->ipConfirmedTries <= DMR_IPC_TRIES_MAX) ? set->ipConfirmedTries
 											   : DMR_IPC_TRIES_DEFAULT);
@@ -68,18 +68,18 @@ static void ip_section(const dmrDataStats_t *s, const dmrDataSettings_t *set, dl
 		rule_text(t, i, set->ipConfirmedRule[i]);
 	}
 	dl_text(t, "ip.gateway_id=%u\n", (unsigned)set->ipGatewayId);
-	dl_text(t, "ip.busy=%u\nip.result=%s\n", dmrDataServiceIpBusy(), req_key(dmrDataServiceIpResult()));
-	dl_text(t, "ip.sap3=%u\nip.sap4=%u\nip.octets_saved=%u\nip.blocks_saved=%u\n", (unsigned)x.sap3,
+	dl_text(t, "ip.\1busy=%u\nresult=%s\n", dmrDataServiceIpBusy(), req_key(dmrDataServiceIpResult()));
+	dl_text(t, "ip.\1sap3=%u\nsap4=%u\noctets_saved=%u\nblocks_saved=%u\n", (unsigned)x.sap3,
 		(unsigned)x.sap4, (unsigned)x.octetsSaved, (unsigned)x.blocksSaved);
-	dl_text(t, "ip.packets=%u\nip.sent=%u\nip.failed=%u\n", (unsigned)s->ipPackets, (unsigned)s->ipSent,
+	dl_text(t, "ip.\1packets=%u\nsent=%u\nfailed=%u\n", (unsigned)s->ipPackets, (unsigned)s->ipSent,
 		(unsigned)s->ipFailed);
-	dl_text(t, "ip.cnf=%u\nip.cnf_tx=%u\nip.cnf_retries=%u\nip.cnf_acks=%u\nip.cnf_sacks=%u\nip.cnf_nacks=%u\n",
+	dl_text(t, "ip.\1cnf=%u\ncnf_tx=%u\ncnf_retries=%u\ncnf_acks=%u\ncnf_sacks=%u\ncnf_nacks=%u\n",
 		(unsigned)s->ipConfirmed, (unsigned)s->ipCnfTransmissions, (unsigned)s->ipCnfRetries,
 		(unsigned)s->ipCnfAcks, (unsigned)s->ipCnfSacks, (unsigned)s->ipCnfNacks);
-	dl_text(t, "ip.cnf_resyncs=%u\nip.cnf_timeouts=%u\nip.cnf_failed=%u\nip.cnf_too_long=%u\n",
+	dl_text(t, "ip.cnf_\1resyncs=%u\ntimeouts=%u\nfailed=%u\ntoo_long=%u\n",
 		(unsigned)s->ipCnfResyncs, (unsigned)s->ipCnfTimeouts, (unsigned)s->ipCnfFailed, (unsigned)s->ipCnfTooLong);
-	dl_text(t, "ip.cnf_other=%u\nip.cnf_other_last=0x%06x\n", (unsigned)s->ipCnfOther, (unsigned)s->ipCnfOtherLast);
-	dl_text(t, "ip.rx_sacks_sent=%u\nip.rx_nacks_sent=%u\nip.rx_duplicates=%u\nip.rx_crc9_mismatch=%u\n",
+	dl_text(t, "ip.cnf_\1other=%u\nother_last=0x%06x\n", (unsigned)s->ipCnfOther, (unsigned)s->ipCnfOtherLast);
+	dl_text(t, "ip.rx_\1sacks_sent=%u\nnacks_sent=%u\nduplicates=%u\ncrc9_mismatch=%u\n",
 		(unsigned)s->rxSacksSent, (unsigned)s->rxNacksSent, (unsigned)s->rxConfirmedDuplicates,
 		(unsigned)dmrDataRxCrc9Mismatches());
 }
@@ -105,47 +105,47 @@ void debuglink_view_dmr_data(uint8_t part, dl_text_t *t)
 	dl_text(t, "data.built=1\n");
 	dl_text(t, "data.busy=%u\n", dmrDataServiceIsBusy());
 	dl_text(t, "data.sms_state=%s\n", req_key(sms_send_state()));
-	dl_text(t, "data.signal_state=%s\ndata.signal_kind=%s\ndata.signal_dst=%u\n", req_key(sig),
+	dl_text(t, "data.signal_\1state=%s\nkind=%s\ndst=%u\n", req_key(sig),
 		kind == DMR_DATA_EV_CALL_ALERT_ACKED ? "call_alert" : kind == DMR_DATA_EV_RADIO_CHECK_OK ? "radio_check"
 													: "none",
 		(unsigned)dst);
 	dl_text(t, "data.ars_state=%s\n", ars_key(dmr_data_ars_state()));
-	dl_text(t, "data.ars_attempts=%u\ndata.ars_last_ms=%u\ndata.ars_next_ms=%u\n", s.arsAttempts,
+	dl_text(t, "data.ars_\1attempts=%u\nlast_ms=%u\nnext_ms=%u\n", s.arsAttempts,
 		(unsigned)s.arsLastMs, (unsigned)s.arsNextMs);
-	dl_text(t, "data.tx_last_kind=%s\ndata.tx_last_ms=%u\n", s.txLastMs != 0 ? dmrDataServiceTxKindName(s.txLastKind)
+	dl_text(t, "data.tx_last_\1kind=%s\nms=%u\n", s.txLastMs != 0 ? dmrDataServiceTxKindName(s.txLastKind)
 		: "none", (unsigned)s.txLastMs);
-	dl_text(t, "data.inbox_count=%u\ndata.inbox_unread=%u\n", (unsigned)sms_inbox_count(),
+	dl_text(t, "data.inbox_\1count=%u\nunread=%u\n", (unsigned)sms_inbox_count(),
 		(unsigned)sms_inbox_unread());
-	dl_text(t, "data.serial=%u\ndata.event=%s\ndata.event_serial=%u\ndata.event_id=%u\n", (unsigned)dmr_data_serial(),
+	dl_text(t, "data.\1serial=%u\nevent=%s\nevent_serial=%u\nevent_id=%u\n", (unsigned)dmr_data_serial(),
 		event_key(ev.kind), (unsigned)ev.serial, (unsigned)ev.id);
-	dl_text(t, "data.ars_server=%u\ndata.radio_check_reply=%u\ndata.call_alert_ack=%u\ndata.lrrp_reply=%u\n",
+	dl_text(t, "data.\1ars_server=%u\nradio_check_reply=%u\ncall_alert_ack=%u\nlrrp_reply=%u\n",
 		(unsigned)set.arsServer, set.radioCheckReply, set.callAlertAck, set.lrrpReply);
-	dl_text(t, "data.has_gps=%u\ndata.lrrp_triggers=%u\n", set.hasGps, (unsigned)dmrDataServiceLrrpTriggerCount());
+	dl_text(t, "data.\1has_gps=%u\nlrrp_triggers=%u\n", set.hasGps, (unsigned)dmrDataServiceLrrpTriggerCount());
 	// Data privacy (dmr-data.md 13): packets decrypted, encrypted ones dropped, lists sent encrypted, lists held back
-	dl_text(t, "data.privacy_rx=%u\ndata.privacy_rx_dropped=%u\ndata.privacy_tx=%u\ndata.privacy_blocked=%u\n",
+	dl_text(t, "data.privacy_\1rx=%u\nrx_dropped=%u\ntx=%u\nblocked=%u\n",
 		(unsigned)s.rxPrivacy, (unsigned)s.rxPrivacyDropped, (unsigned)s.txPrivacy, (unsigned)s.txPrivacyBlocked);
 	return;
 counters:
-	dl_text(t, "data.rx_bursts=%u\ndata.rx_csbk=%u\ndata.rx_headers=%u\ndata.rx_blocks=%u\n", (unsigned)s.rxBursts,
+	dl_text(t, "data.rx_\1bursts=%u\ncsbk=%u\nheaders=%u\nblocks=%u\n", (unsigned)s.rxBursts,
 		(unsigned)s.rxCsbk, (unsigned)s.rxHeaders, (unsigned)s.rxBlocks);
-	dl_text(t, "data.rx_blocks_stale=%u\ndata.rx_crc_errors=%u\ndata.rx_crc_flag_mismatch=%u\n",
+	dl_text(t, "data.rx_\1blocks_stale=%u\ncrc_errors=%u\ncrc_flag_mismatch=%u\n",
 		(unsigned)s.rxBlocksStale, (unsigned)s.rxCrcErrors, (unsigned)s.rxCrcFlagMismatch);
-	dl_text(t, "data.rx_packets=%u\ndata.rx_for_us=%u\ndata.rx_confirmed=%u\n", (unsigned)s.rxPackets,
+	dl_text(t, "data.rx_\1packets=%u\nfor_us=%u\nconfirmed=%u\n", (unsigned)s.rxPackets,
 		(unsigned)s.rxForUs, (unsigned)s.rxConfirmed);
-	dl_text(t, "data.sms_received=%u\ndata.sms_duplicates=%u\ndata.sms_sent=%u\ndata.sms_acked=%u\n"
-		"data.sms_failed=%u\n", (unsigned)s.smsReceived, (unsigned)s.smsDuplicates, (unsigned)s.smsSent,
+	dl_text(t, "data.sms_\1received=%u\nduplicates=%u\nsent=%u\nacked=%u\n"
+		"failed=%u\n", (unsigned)s.smsReceived, (unsigned)s.smsDuplicates, (unsigned)s.smsSent,
 		(unsigned)s.smsAcked, (unsigned)s.smsFailed);
-	dl_text(t, "data.tms_acks_sent=%u\ndata.responses_sent=%u\ndata.csbk_answers_sent=%u\n",
+	dl_text(t, "data.\1tms_acks_sent=%u\nresponses_sent=%u\ncsbk_answers_sent=%u\n",
 		(unsigned)s.tmsAcksSent, (unsigned)s.responsesSent, (unsigned)s.csbkAnswersSent);
-	dl_text(t, "data.call_alerts_received=%u\ndata.radio_checks_received=%u\n", (unsigned)s.callAlertsReceived,
+	dl_text(t, "data.\1call_alerts_received=%u\nradio_checks_received=%u\n", (unsigned)s.callAlertsReceived,
 		(unsigned)s.radioChecksReceived);
-	dl_text(t, "data.call_alerts_sent=%u\ndata.call_alerts_acked=%u\ndata.radio_checks_sent=%u\n"
-		"data.radio_checks_answered=%u\n", (unsigned)s.callAlertsSent, (unsigned)s.callAlertsAcked,
+	dl_text(t, "data.\1call_alerts_sent=%u\ncall_alerts_acked=%u\nradio_checks_sent=%u\n"
+		"radio_checks_answered=%u\n", (unsigned)s.callAlertsSent, (unsigned)s.callAlertsAcked,
 		(unsigned)s.radioChecksSent, (unsigned)s.radioChecksAnswered);
-	dl_text(t, "data.ars_sent=%u\ndata.ars_acks=%u\ndata.lrrp_requests=%u\ndata.lrrp_answers=%u\n"
-		"data.lrrp_no_fix=%u\n", (unsigned)s.arsSent, (unsigned)s.arsAcks, (unsigned)s.lrrpRequests,
+	dl_text(t, "data.\1ars_sent=%u\nars_acks=%u\nlrrp_requests=%u\nlrrp_answers=%u\n"
+		"lrrp_no_fix=%u\n", (unsigned)s.arsSent, (unsigned)s.arsAcks, (unsigned)s.lrrpRequests,
 		(unsigned)s.lrrpAnswers, (unsigned)s.lrrpNoFix);
-	dl_text(t, "data.tx_lists=%u\ndata.tx_ok=%u\ndata.tx_failed=%u\ndata.tx_gave_up=%u\ndata.tx_last_error=%u\n",
+	dl_text(t, "data.tx_\1lists=%u\nok=%u\nfailed=%u\ngave_up=%u\nlast_error=%u\n",
 		(unsigned)s.txLists, (unsigned)s.txOk, (unsigned)s.txFailed, (unsigned)s.txGaveUp,
 		(unsigned)s.txLastError);
 }

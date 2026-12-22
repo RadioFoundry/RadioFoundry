@@ -125,8 +125,8 @@ void kiss_tcp_frame(const uint8_t *f, size_t n)
 
 void kiss_tcp_view(dl_text_t *t)
 {
-	dl_text(t, "kiss.client=%u\nkiss.conns=%u\nkiss.frames_in=%u\nkiss.frames_out=%u\nkiss.dropped=%u\nkiss.refused=%u\n"
-		"kiss.contended=%u\n",
+	dl_text(t, "kiss.\1client=%u\nconns=%u\nframes_in=%u\nframes_out=%u\ndropped=%u\nrefused=%u\n"
+		"contended=%u\n",
 		client >= 0, (unsigned)st.conns, (unsigned)st.frames_in, (unsigned)st.frames_out, (unsigned)st.dropped,
 		(unsigned)st.refused, (unsigned)aprs_host_kiss_contended());
 }

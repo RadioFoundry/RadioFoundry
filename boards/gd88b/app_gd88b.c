@@ -326,35 +326,35 @@ static void view(dl_text_t *t)
 {
 	radio_status_t rs;
 	gd88_radio.status(&rs);
-	dl_text(t, "rx.tuned=%u\nrx.hz=%u\nrx.mode=%u\nrx.bw=%u\nrx.squelch=%u\nrx.sq_open=%u\nrx.audio=%u\n", tuned,
+	dl_text(t, "rx.\1tuned=%u\nhz=%u\nmode=%u\nbw=%u\nsquelch=%u\nsq_open=%u\naudio=%u\n", tuned,
 		(unsigned)cur.rx_hz, cur.mode, cur.bw, cur.squelch, sq.open, audio_on);
-	dl_text(t, "rx.rssi_dbm=%d\nrx.noise=%u\nrx.carrier=%u\nrx.tone_ok=%u\n", rs.rssi_dbm, rs.noise, rs.carrier,
+	dl_text(t, "rx.\1rssi_dbm=%d\nnoise=%u\ncarrier=%u\ntone_ok=%u\n", rs.rssi_dbm, rs.noise, rs.carrier,
 		rs.tone_ok);
 	dl_text(t, "spk.switch=%u\n", gd88b_speaker_on());
 #if CONFIG_DMR
 	const dmr_call_view_t *v = dmr_call_view();
-	dl_text(t, "dmr.on=%u\ndmr.phase=%u\ndmr.cc=%u\ndmr.ts=%u\ndmr.src=%u\ndmr.dst=%u\n", dmr_on, v->phase,
+	dl_text(t, "dmr.\1on=%u\nphase=%u\ncc=%u\nts=%u\nsrc=%u\ndst=%u\n", dmr_on, v->phase,
 		cur.color_code, cur.timeslot, (unsigned)v->caller.src, (unsigned)v->caller.dst);
 #if GD88_DMR_TX
 	// A's second transmitter (rx2_dmr.h)
 	const rx2_dmr_recv_state_t *x = rx2_dmr_recv_state();
-	dl_text(t, "dmrtx.split=%u\ndmrtx.armed=%u\ndmrtx.tx=%u\ndmrtx.hz=%u\ndmrtx.requests=%u\ndmrtx.bursts=%u\n", x->split,
+	dl_text(t, "dmrtx.\1split=%u\narmed=%u\ntx=%u\nhz=%u\nrequests=%u\nbursts=%u\n", x->split,
 		x->armed, x->tx, (unsigned)x->hz, (unsigned)x->requests, (unsigned)x->bursts);
-	dl_text(t, "dmrtx.refused=%u\ndmrtx.dropped=%u\ndmrtx.arm_fails=%u\n", (unsigned)x->refused, (unsigned)x->dropped,
+	dl_text(t, "dmrtx.\1refused=%u\ndropped=%u\narm_fails=%u\n", (unsigned)x->refused, (unsigned)x->dropped,
 		(unsigned)x->arm_fails);
 	uint32_t paths, path_refused, keys, skips;
 	uint16_t drive;
 	gd88b_own_tx_counts(&paths, &path_refused, &keys, &skips, &drive);
-	dl_text(t, "dmrtx.paths=%u\ndmrtx.path_refused=%u\ndmrtx.pa_keys=%u\ndmrtx.pa_skips=%u\n", (unsigned)paths,
+	dl_text(t, "dmrtx.\1paths=%u\npath_refused=%u\npa_keys=%u\npa_skips=%u\n", (unsigned)paths,
 		(unsigned)path_refused, (unsigned)keys, (unsigned)skips);
 	// The drive the bursts ramp to (B's calibration at the armed level) and the main chip's GPIO word as the last
 	// burst keyed it (radio_gd88.c own_gpio): what B put on air without an I/Q capture
-	dl_text(t, "dmrtx.pa_drive=%u\ndmrtx.gpio=0x%04x\n", drive, gd88_own_gpio_word());
+	dl_text(t, "dmrtx.\1pa_drive=%u\ngpio=0x%04x\n", drive, gd88_own_gpio_word());
 #endif
 #endif
 	hrc_link_uart_stats_t u;
 	hrc_link_uart_stats(&u);
-	dl_text(t, "uart.rx=%u\nuart.tx=%u\nuart.overruns=%u\nuart.line_errors=%u\nuart.tx_stalls=%u\n",
+	dl_text(t, "uart.\1rx=%u\ntx=%u\noverruns=%u\nline_errors=%u\ntx_stalls=%u\n",
 		(unsigned)u.rx_bytes, (unsigned)u.tx_bytes, (unsigned)u.overruns, (unsigned)u.line_errors,
 		(unsigned)u.tx_stalls);
 	dl_text(t, "task.stack_free=%u\nheap.free=%u\n", (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)),

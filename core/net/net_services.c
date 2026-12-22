@@ -268,18 +268,18 @@ void net_services_view(dl_text_t *t)
 	mdns_stats_t md;
 
 	mdnsStats(&md);
-	dl_text(t, "mdns.state=%u\nmdns.name=%s\nmdns.queries=%u\nmdns.answered=%u\n", md.state, mdnsHostName(),
+	dl_text(t, "mdns.\1state=%u\nname=%s\nqueries=%u\nanswered=%u\n", md.state, mdnsHostName(),
 		(unsigned)md.queries, (unsigned)md.answered);
-	dl_text(t, "mdns.sent=%u\nmdns.busy=%u\nmdns.conflicts=%u\nmdns.bad=%u\n", (unsigned)md.sent, (unsigned)md.busy,
+	dl_text(t, "mdns.\1sent=%u\nbusy=%u\nconflicts=%u\nbad=%u\n", (unsigned)md.sent, (unsigned)md.busy,
 		(unsigned)md.conflicts, (unsigned)md.bad);
 #endif
 #if CONFIG_TFTP
 	tftp_stats_t tf;
 
 	tftpStats(&tf);
-	dl_text(t, "tftp.state=%u\ntftp.reads=%u\ntftp.writes=%u\ntftp.errors=%u\n", tf.state, (unsigned)tf.reads,
+	dl_text(t, "tftp.\1state=%u\nreads=%u\nwrites=%u\nerrors=%u\n", tf.state, (unsigned)tf.reads,
 		(unsigned)tf.writes, (unsigned)tf.errors);
-	dl_text(t, "tftp.timeouts=%u\ntftp.retransmits=%u\ntftp.last_size=%u\ntftp.blksize=%u\ntftp.write_allowed=%u\n",
+	dl_text(t, "tftp.\1timeouts=%u\nretransmits=%u\nlast_size=%u\nblksize=%u\nwrite_allowed=%u\n",
 		(unsigned)tf.timeouts, (unsigned)tf.retransmits, (unsigned)tf.last_size, tf.blksize,
 		tftp_codeplug_write_allowed());
 #endif

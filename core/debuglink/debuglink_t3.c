@@ -304,23 +304,23 @@ static const char *word(uint8_t v, const char *const *names, uint8_t count)
 static void t3_main(const radio_t3_view_t *x, void *ctx)
 {
 	dl_text_t *t = ctx;
-	dl_text(t, "t3.built=1\nt3.tx_built=%u\nt3.on=%u\nt3.state=%s\nt3.reg=%s\nt3.confirmed=%u\nt3.syscode=0x%04x\n",
+	dl_text(t, "t3.\1built=1\ntx_built=%u\non=%u\nstate=%s\nreg=%s\nconfirmed=%u\nsyscode=0x%04x\n",
 		CONFIG_DMR_TRUNK_TX ? 1u : 0u, x->on, word(x->state, t3_states, 4), word(x->reg, t3_regs, 6), x->confirmed,
 		x->syscode);
-	dl_text(t, "t3.own_id=%u\nt3.tscc_lcn=%u\nt3.rx_hz=%u\nt3.tx_hz=%u\nt3.slot=%u\nt3.cc=%u\n", (unsigned)x->own_id,
+	dl_text(t, "t3.\1own_id=%u\ntscc_lcn=%u\nrx_hz=%u\ntx_hz=%u\nslot=%u\ncc=%u\n", (unsigned)x->own_id,
 		x->tscc_lcn, (unsigned)x->rx_hz, (unsigned)x->tx_hz, x->slot, x->cc);
-	dl_text(t, "t3.aloha_mask=%u\nt3.aloha_sf=%u\nt3.aloha_nrand=%u\nt3.aloha_backoff=%u\nt3.aloha_reg=%u\n",
+	dl_text(t, "t3.aloha_\1mask=%u\nsf=%u\nnrand=%u\nbackoff=%u\nreg=%u\n",
 		x->aloha_mask, x->aloha_sf, x->aloha_nrand, x->aloha_backoff, x->aloha_reg);
-	dl_text(t, "t3.call_dst=%u\nt3.call_src=%u\nt3.call_group=%u\nt3.call_ours=%u\n", (unsigned)x->call_dst,
+	dl_text(t, "t3.call_\1dst=%u\nsrc=%u\ngroup=%u\nours=%u\n", (unsigned)x->call_dst,
 		(unsigned)x->call_src, x->call_group, x->call_ours);
-	dl_text(t, "t3.ax_svc=%s\nt3.ax_state=%s\nt3.ax_result=%s\nt3.ax_reason=0x%02x\nt3.ptt_wait=%u\nt3.can_talk=%u\n",
+	dl_text(t, "t3.\1ax_svc=%s\nax_state=%s\nax_result=%s\nax_reason=0x%02x\nptt_wait=%u\ncan_talk=%u\n",
 		word(x->ax_svc, t3_svcs, sizeof(t3_svcs) / sizeof(t3_svcs[0])), word(x->ax_state, t3_axs, 4),
 		word(x->ax_result, t3_results, sizeof(t3_results) / sizeof(t3_results[0])),
 		x->ax_reason, x->ptt_wait, x->can_talk);
 	// The last CSBK heard and sent: opcode, slot, age in ms (-1: none)
 	uint32_t now = hal_millis();
-	dl_text(t, "t3.last_rx_op=0x%02x\nt3.last_rx_slot=%u\nt3.last_rx_age_ms=%d\nt3.last_tx_op=0x%02x\n"
-		"t3.last_tx_age_ms=%d\n", x->last_rx_op, x->last_rx_slot,
+	dl_text(t, "t3.last_\1rx_op=0x%02x\nrx_slot=%u\nrx_age_ms=%d\ntx_op=0x%02x\n"
+		"tx_age_ms=%d\n", x->last_rx_op, x->last_rx_slot,
 		x->last_rx_ms != 0 ? (int)(now - x->last_rx_ms) : -1, x->last_tx_op,
 		x->last_tx_ms != 0 ? (int)(now - x->last_tx_ms) : -1);
 	char hex[2 * T3_CSBK_BYTES + 1];
@@ -331,14 +331,14 @@ static void t3_main(const radio_t3_view_t *x, void *ctx)
 	}
 	hex[2 * T3_CSBK_BYTES] = '\0';
 	dl_text(t, "t3.last_tx=%s\n", hex);
-	dl_text(t, "t3.ticks=%u\nt3.csbk=%u\nt3.crc_bad=%u\nt3.grants=%u\nt3.followed=%u\nt3.unmapped=%u\n"
-		"t3.last_unmapped=%u\n", (unsigned)x->ticks, (unsigned)x->csbk, (unsigned)x->crc_bad,
+	dl_text(t, "t3.\1ticks=%u\ncsbk=%u\ncrc_bad=%u\ngrants=%u\nfollowed=%u\nunmapped=%u\n"
+		"last_unmapped=%u\n", (unsigned)x->ticks, (unsigned)x->csbk, (unsigned)x->crc_bad,
 		(unsigned)x->grants, (unsigned)x->followed, (unsigned)x->unmapped, x->last_unmapped);
-	dl_text(t, "t3.returns=%u\nt3.hunts=%u\nt3.foreign=%u\nt3.learned=%u\nt3.sent=%u\nt3.ra_tries=%u\n"
-		"t3.send_fail=%u\nt3.at_known=%u\nt3.at_busy=%u\n", (unsigned)x->returns, (unsigned)x->hunts,
+	dl_text(t, "t3.\1returns=%u\nhunts=%u\nforeign=%u\nlearned=%u\nsent=%u\nra_tries=%u\n"
+		"send_fail=%u\nat_known=%u\nat_busy=%u\n", (unsigned)x->returns, (unsigned)x->hunts,
 		(unsigned)x->foreign, (unsigned)x->learned, (unsigned)x->sent, (unsigned)x->ra_tries,
 		(unsigned)x->send_fail, (unsigned)x->at_known, (unsigned)x->at_busy);
-	dl_text(t, "t3.lent=%u\nt3.lent_calls=%u\n", (unsigned)x->lent, (unsigned)x->lent_calls);
+	dl_text(t, "t3.\1lent=%u\nlent_calls=%u\n", (unsigned)x->lent, (unsigned)x->lent_calls);
 }
 #endif
 
@@ -358,19 +358,19 @@ static void t3_roam(const radio_t3_view_t *x, void *ctx)
 {
 	dl_text_t *t = ctx;
 	uint32_t now = hal_millis();
-	dl_text(t, "t3.level_dbm=%d\nt3.leave_dbm=%d\nt3.dmrla=%u\nt3.reg_area=0x%04x\nt3.vote_on=%u\nt3.hunt_strict=%u\n",
+	dl_text(t, "t3.\1level_dbm=%d\nleave_dbm=%d\ndmrla=%u\nreg_area=0x%04x\nvote_on=%u\nhunt_strict=%u\n",
 		x->level_dbm, x->leave_dbm, x->dmrla, x->reg_area, x->vote_on, x->hunt_strict);
-	dl_text(t, "t3.votes=%u\nt3.vote_moves=%u\nt3.weak_leaves=%u\nt3.weak_hold_ms=%u\nt3.adj_refused=%u\nt3.adjacent=%u\n",
+	dl_text(t, "t3.\1votes=%u\nvote_moves=%u\nweak_leaves=%u\nweak_hold_ms=%u\nadj_refused=%u\nadjacent=%u\n",
 		(unsigned)x->votes, (unsigned)x->vote_moves, (unsigned)x->weak_leaves, (unsigned)x->weak_hold_ms,
 		(unsigned)x->adj_refused, x->nadj);
 	// The codeplug system the channel belongs to (n+1, 0: none) and its fallback (12.5): 1 on the channel, 2 looking
-	dl_text(t, "t3.sys=%u\nt3.unavail=%u\nt3.fallback=%u\nt3.fallbacks=%u\nt3.backs=%u\n", x->sys, x->unavail,
+	dl_text(t, "t3.\1sys=%u\nunavail=%u\nfallback=%u\nfallbacks=%u\nbacks=%u\n", x->sys, x->unavail,
 		x->fallback, (unsigned)x->fallbacks, (unsigned)x->backs);
 	// Searching and hearing only another system: its C_SYScode (0: none), the FID of one of another kind (0: none); the
 	// last refused PTT's RADIO_TRUNK_WHY_*.
 	// Accept invalid CRC: PDUs taken with a failed CRC, and 1 while the last one taken failed (listen-only)
 	dl_text(t, "t3.other_fid=0x%02x\n", x->other_fid);
-	dl_text(t, "t3.other=0x%04x\nt3.why=%u\nt3.refused=%u\nt3.crc_taken=%u\nt3.unverified=%u\n", x->other, x->why,
+	dl_text(t, "t3.\1other=0x%04x\nwhy=%u\nrefused=%u\ncrc_taken=%u\nunverified=%u\n", x->other, x->why,
 		(unsigned)x->refused, (unsigned)x->crc_taken, x->unverified);
 	// Each: RX Hz, the 14 system code bits, confirmed and adjacent priority, the level and age of its last sample
 	for (uint8_t i = 0; i < x->nadj && i < sizeof x->adj / sizeof x->adj[0]; i++) {
@@ -412,31 +412,31 @@ static void t3_svc(const radio_t3_view_t *x, void *ctx)
 	dl_text_t *t = ctx;
 	uint32_t now = hal_millis();
 	// Status (6.6.6): a poll's answer, the radio's own
-	dl_text(t, "t3.ax_info=%u\nt3.own_status=%u\n", x->ax_info, x->own_status);
+	dl_text(t, "t3.\1ax_info=%u\nown_status=%u\n", x->ax_info, x->own_status);
 	// The registration's talkgroup list (6.4.4.1.13.2): how many went, which were taken (bit 6 the first)
-	dl_text(t, "t3.reg_tgs=%u\nt3.reg_tg_ok=0x%02x\n", x->reg_tgs, x->reg_tg_ok);
-	dl_text(t, "t3.call_data=%u\nt3.pd_wait=%u\nt3.stunned=%u\nt3.stuns=%u\nt3.revives=%u\n", x->call_data, x->pd_wait,
+	dl_text(t, "t3.reg_\1tgs=%u\ntg_ok=0x%02x\n", x->reg_tgs, x->reg_tg_ok);
+	dl_text(t, "t3.\1call_data=%u\npd_wait=%u\nstunned=%u\nstuns=%u\nrevives=%u\n", x->call_data, x->pd_wait,
 		x->stunned, (unsigned)x->stuns, (unsigned)x->revives);
-	dl_text(t, "t3.auth_key=%u\nt3.auths=%u\nt3.massregs=%u\nt3.moves=%u\n", x->auth_key, (unsigned)x->auths,
+	dl_text(t, "t3.\1auth_key=%u\nauths=%u\nmassregs=%u\nmoves=%u\n", x->auth_key, (unsigned)x->auths,
 		(unsigned)x->massregs, (unsigned)x->moves);
-	dl_text(t, "t3.ps_rq=%u\nt3.ps_offset=%u\nt3.asleep=%u\nt3.sleeps=%u\n", x->ps_rq, x->ps_offset, x->asleep,
+	dl_text(t, "t3.\1ps_rq=%u\nps_offset=%u\nasleep=%u\nsleeps=%u\n", x->ps_rq, x->ps_offset, x->asleep,
 		(unsigned)x->sleeps);
-	dl_text(t, "t3.csc_valid=%u\nt3.csc=%u\nt3.slc_ok=%u\nt3.slc_bad=%u\nt3.rx_off=%u\nt3.rx_offs=%u\nt3.rx_off_ms=%u\n",
+	dl_text(t, "t3.\1csc_valid=%u\ncsc=%u\nslc_ok=%u\nslc_bad=%u\nrx_off=%u\nrx_offs=%u\nrx_off_ms=%u\n",
 		x->csc_valid, x->csc, (unsigned)x->slc_ok, (unsigned)x->slc_bad, x->rx_off, (unsigned)x->rx_offs,
 		(unsigned)x->rx_off_ms);
-	dl_text(t, "t3.ahoys=%u\nt3.ahoy_kind=%u\nt3.ahoy_src=%u\nt3.ahoy_age_ms=%d\n", (unsigned)x->ahoys, x->ahoy_kind,
+	dl_text(t, "t3.\1ahoys=%u\nahoy_kind=%u\nahoy_src=%u\nahoy_age_ms=%d\n", (unsigned)x->ahoys, x->ahoy_kind,
 		(unsigned)x->ahoy_src, x->ahoy_ms != 0 ? (int)(now - x->ahoy_ms) : -1);
-	dl_text(t, "t3.divert_to=%u\nt3.divert_group=%u\nt3.als_calls=%u\nt3.call_als=%u\n", (unsigned)x->divert_to,
+	dl_text(t, "t3.\1divert_to=%u\ndivert_group=%u\nals_calls=%u\ncall_als=%u\n", (unsigned)x->divert_to,
 		x->divert_group, (unsigned)x->als_calls, x->call_als);
-	dl_text(t, "t3.killed=%u\nt3.kills=%u\nt3.tscc_auth_fails=%u\n", x->killed, (unsigned)x->kills,
+	dl_text(t, "t3.\1killed=%u\nkills=%u\ntscc_auth_fails=%u\n", x->killed, (unsigned)x->kills,
 		(unsigned)x->tscc_auth_fails);
-	dl_text(t, "t3.dgnas=%u\nt3.dgna_onekey=%u\nt3.dgna_alias_tg=%u\nt3.dgna=", (unsigned)x->dgnas,
+	dl_text(t, "t3.\1dgnas=%u\ndgna_onekey=%u\ndgna_alias_tg=%u\ndgna=", (unsigned)x->dgnas,
 		(unsigned)x->dgna_onekey, (unsigned)x->dgna_alias_tg);
 	for (uint8_t i = 0; i < x->ndgna && i < RADIO_T3_DGNA; i++) {
 		dl_text(t, i ? ",%u" : "%u", (unsigned)x->dgna[i]);
 	}
 	dl_text(t, "\n");
-	dl_text(t, "t3.polls=%u\nt3.poll_fails=%u\nt3.ip_gw=%u\nt3.ip_advised=%u\n", x->polls, x->poll_fails, x->ip_gw,
+	dl_text(t, "t3.\1polls=%u\npoll_fails=%u\nip_gw=%u\nip_advised=%u\n", x->polls, x->poll_fails, x->ip_gw,
 		x->ip_advised);
 }
 
@@ -453,11 +453,11 @@ static void t3_ra(const radio_t3_view_t *x, void *ctx)
 			x->ra[i].rx_ms, x->ra[i].frames, x->ra[i].rx_slot, x->ra[i].op, x->ra[i].air_ms);
 	}
 	// The TX to RX turnaround
-	dl_text(t, "t3.turns=%u\nt3.turn_ms=%u\nt3.turn_max_ms=%u\nt3.turn_slow=%u\n", (unsigned)x->turns, x->turn_ms,
+	dl_text(t, "t3.\1turns=%u\nturn_ms=%u\nturn_max_ms=%u\nturn_slow=%u\n", (unsigned)x->turns, x->turn_ms,
 		x->turn_max_ms, (unsigned)x->turn_slow);
 	// Why sends were refused or failed (t3.send_fail in the t3 section counts them all; no room there)
-	dl_text(t, "t3.send_held=%u\nt3.send_slot=%u\nt3.send_talk=%u\nt3.send_limit=%u\nt3.send_inhibit=%u\n"
-		"t3.send_key=%u\nt3.send_stack=%u\nt3.send_data_busy=%u\nt3.send_err=%u\n", x->send_held, x->send_slot,
+	dl_text(t, "t3.send_\1held=%u\nslot=%u\ntalk=%u\nlimit=%u\ninhibit=%u\n"
+		"key=%u\nstack=%u\ndata_busy=%u\nerr=%u\n", x->send_held, x->send_slot,
 		x->send_talk, x->send_limit, x->send_inhibit, x->send_key, x->send_stack, x->send_data_busy, x->send_err);
 }
 
@@ -467,28 +467,28 @@ static void t3_msg(const radio_t3_view_t *x, void *ctx)
 	dl_text_t *t = ctx;
 	uint32_t now = hal_millis();
 	// The last status heard (6.6.6; age -1: none)
-	dl_text(t, "t3.st_count=%u\nt3.st_src=%u\nt3.st_dst=%u\nt3.st_group=%u\nt3.st_value=%u\nt3.st_age_ms=%d\n",
+	dl_text(t, "t3.st_\1count=%u\nsrc=%u\ndst=%u\ngroup=%u\nvalue=%u\nage_ms=%d\n",
 		(unsigned)x->st_count, (unsigned)x->st_src, (unsigned)x->st_dst, x->st_group, x->st_value,
 		x->st_ms != 0 ? (int)(now - x->st_ms) : -1);
 	// The last short data heard: its octets in hex (sd_data), the format to read them by
 	char sd[2 * sizeof(x->sd_data) + 1];
 	hex(sd, x->sd_data, x->sd_len);
-	dl_text(t, "t3.sd_count=%u\nt3.sd_src=%u\nt3.sd_dst=%u\nt3.sd_group=%u\nt3.sd_format=%u\nt3.sd_len=%u\n"
-		"t3.sd_data=%s\nt3.sd_age_ms=%d\n", (unsigned)x->sd_count, (unsigned)x->sd_src, (unsigned)x->sd_dst,
+	dl_text(t, "t3.sd_\1count=%u\nsrc=%u\ndst=%u\ngroup=%u\nformat=%u\nlen=%u\n"
+		"data=%s\nage_ms=%d\n", (unsigned)x->sd_count, (unsigned)x->sd_src, (unsigned)x->sd_dst,
 		x->sd_group, x->sd_format, x->sd_len, sd, x->sd_ms != 0 ? (int)(now - x->sd_ms) : -1);
 #if CONFIG_DMR_TRUNK_GW
 	// The last caller's number from a gateway
 	char cli[T3_DIAL_MAX + 1];
 	t3_bcd_text(x->cli_bcd, x->cli_n, cli);
-	dl_text(t, "t3.cli_count=%u\nt3.cli_gw=%u\nt3.cli_dst=%u\nt3.cli_group=%u\nt3.cli=%s\nt3.cli_age_ms=%d\n",
+	dl_text(t, "t3.\1cli_count=%u\ncli_gw=%u\ncli_dst=%u\ncli_group=%u\ncli=%s\ncli_age_ms=%d\n",
 		(unsigned)x->cli_count, (unsigned)x->cli_gw, (unsigned)x->cli_dst, x->cli_group, cli,
 		x->cli_ms != 0 ? (int)(now - x->cli_ms) : -1);
 #endif
 #if CONFIG_DMR_TRUNK_SUPL
 	// The last supplementary data heard; supl_src 0 until a call names its sender
 	hex(sd, x->supl_data, x->supl_len);
-	dl_text(t, "t3.supl_count=%u\nt3.supl_src=%u\nt3.supl_dst=%u\nt3.supl_group=%u\nt3.supl_format=%u\n"
-		"t3.supl_len=%u\nt3.supl_data=%s\nt3.supl_age_ms=%d\n", (unsigned)x->supl_count, (unsigned)x->supl_src,
+	dl_text(t, "t3.supl_\1count=%u\nsrc=%u\ndst=%u\ngroup=%u\nformat=%u\n"
+		"len=%u\ndata=%s\nage_ms=%d\n", (unsigned)x->supl_count, (unsigned)x->supl_src,
 		(unsigned)x->supl_dst, x->supl_group, x->supl_format, x->supl_len, sd,
 		x->supl_ms != 0 ? (int)(now - x->supl_ms) : -1);
 #endif

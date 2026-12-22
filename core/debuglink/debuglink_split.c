@@ -22,24 +22,24 @@ void debuglink_view_split(dl_text_t *t)
 	hotspot_split_view_t v;
 
 	hotspot_split_get_view(&v);
-	dl_text(t, "split.built=1\nsplit.role=%s\nsplit.offered=%u\nsplit.flags=0x%02x\nsplit.variant=%u\n",
+	dl_text(t, "split.\1built=1\nrole=%s\noffered=%u\nflags=0x%02x\nvariant=%u\n",
 		v.role < 3 ? roles[v.role] : "?", v.roles_offered, v.flags, v.variant);
-	dl_text(t, "split.cach_method=%s\nsplit.keyed_s=%u\nsplit.lease_expiries=%u\nsplit.time_requests=%u\n",
+	dl_text(t, "split.\1cach_method=%s\nkeyed_s=%u\nlease_expiries=%u\ntime_requests=%u\n",
 		v.cach_method < 4 ? cach[v.cach_method] : "?", v.keyed_s, v.lease_expiries, (unsigned)v.time_requests);
-	dl_text(t, "split.buf1=%u\nsplit.buf2=%u\nsplit.underruns1=%u\nsplit.underruns2=%u\n", v.buffered[0],
+	dl_text(t, "split.\1buf1=%u\nbuf2=%u\nunderruns1=%u\nunderruns2=%u\n", v.buffered[0],
 		v.buffered[1], v.underruns[0], v.underruns[1]);
-	dl_text(t, "split.at_host=%u\nsplit.at_on_air=%u\nsplit.cach=%u\nsplit.idle=%u\nsplit.silence=%u\n"
-		"split.closed=%u\nsplit.slc_taken=%u\nsplit.slc_bad=%u\n", v.at_host, v.at_on_air, v.cach, v.idle,
+	dl_text(t, "split.\1at_host=%u\nat_on_air=%u\ncach=%u\nidle=%u\nsilence=%u\n"
+		"closed=%u\nslc_taken=%u\nslc_bad=%u\n", v.at_host, v.at_on_air, v.cach, v.idle,
 		v.silence, v.closed, v.slc_taken, v.slc_bad);
-	dl_text(t, "split.epoch_us=%u\nsplit.period_ns=%u\nsplit.epoch_age_s=%u\nsplit.offset_us=%d\nsplit.track_us=%d\n",
+	dl_text(t, "split.\1epoch_us=%u\nperiod_ns=%u\nepoch_age_s=%u\noffset_us=%d\ntrack_us=%d\n",
 		(unsigned)v.epoch_us, (unsigned)v.period_ns, v.epoch_age_s, (int)v.residual_us, (int)v.track_us);
-	dl_text(t, "split.busy=%u\nsplit.labeled1=%u\nsplit.labeled2=%u\nsplit.unlabeled=%u\n", v.inbound_busy,
+	dl_text(t, "split.\1busy=%u\nlabeled1=%u\nlabeled2=%u\nunlabeled=%u\n", v.inbound_busy,
 		v.labeled[0], v.labeled[1], v.unlabeled);
-	dl_text(t, "split.stream=%u\nsplit.align=0x%02x\nsplit.phase_us=%d\nsplit.snap_adj_us=%d\nsplit.cbase=%u\n",
+	dl_text(t, "split.\1stream=%u\nalign=0x%02x\nphase_us=%d\nsnap_adj_us=%d\ncbase=%u\n",
 		v.stream, v.align_flags, (int)v.phase_us, (int)v.snap_adj_us, (unsigned)v.cbase);
-	dl_text(t, "split.sched_sent=%u\nsplit.sched_late=%u\nsplit.sched_refused=%u\nsplit.sched_replaced=%u\n"
-		"split.sched_cooldown=%u\n", v.sch_sent, v.sch_late, v.sch_refused, v.sch_replaced, v.sch_cool);
-	dl_text(t, "split.slew_steps=%u\nsplit.slew_us=%d\nsplit.meta_sent=%u\n", v.slew_steps, (int)v.slew_us,
+	dl_text(t, "split.sched_\1sent=%u\nlate=%u\nrefused=%u\nreplaced=%u\n"
+		"cooldown=%u\n", v.sch_sent, v.sch_late, v.sch_refused, v.sch_replaced, v.sch_cool);
+	dl_text(t, "split.\1slew_steps=%u\nslew_us=%d\nmeta_sent=%u\n", v.slew_steps, (int)v.slew_us,
 		v.meta_sent);
 }
 

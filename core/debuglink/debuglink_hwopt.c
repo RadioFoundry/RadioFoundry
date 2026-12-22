@@ -16,7 +16,7 @@ static void list(dl_text_t *t)
 		const hal_hwopt_t *o = board_hwopt(i);
 		char key[24];
 		uint8_t st = hwopt_state(o);
-		dl_text(t, "hwopt.%u.value=%d\nhwopt.%u.restart=%u\nhwopt.%u.state=%s\n", i, o->get(), i, o->restart, i,
+		dl_text(t, "hwopt.\1%u.value=%d\n%u.restart=%u\n%u.state=%s\n", i, o->get(), i, o->restart, i,
 			st < 4 ? states[st] : "?");
 		(void)dl_fmt(key, sizeof(key), "hwopt.%u.name", i);
 		dl_text_kv_str(t, key, o->name);

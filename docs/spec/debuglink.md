@@ -1297,6 +1297,10 @@ Add the number to `debuglink_proto.h`, a handler in `core/debuglink/debuglink.c`
 `tools/check_protocol_ids.py` checks that every copy matches the header. New view keys need only the renderer and the
 table in 3.7.
 
+A format whose lines share a key prefix stores the prefix once, ended by `\1`: `dl_text(t, "tcp.\1open=%u\nrefused=%u\n", ...)`
+writes `tcp.open=` and `tcp.refused=` (`core/debuglink/dl_fmt.h`). To find such a key in the source, search for the part
+after its prefix.
+
 ## 7. Over the air
 
 `CONFIG_DEBUGLINK_DMRIP` (off by default, never in a release; [build-config.md](../build-config.md)) carries debug link

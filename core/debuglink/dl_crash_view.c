@@ -12,20 +12,20 @@
 void debuglink_view_crash(dl_text_t *t)
 {
 	const crash_record_t *r = crash_last();
-	dl_text(t, "crash.built=1\ncrash.valid=%u\n", r != NULL);
+	dl_text(t, "crash.\1built=1\nvalid=%u\n", r != NULL);
 	if (r == NULL)
 		return;
 	char task[CRASH_TASK_LEN + 1];
 	for (int k = 0; k < CRASH_TASK_LEN; k++)
 		task[k] = r->task[k];
 	task[CRASH_TASK_LEN] = 0;
-	dl_text(t, "crash.arch=%u\ncrash.kind=%u\ncrash.cause=%u\ncrash.flags=0x%x\ncrash.count=%u\n", r->arch, r->kind,
+	dl_text(t, "crash.\1arch=%u\nkind=%u\ncause=%u\nflags=0x%x\ncount=%u\n", r->arch, r->kind,
 		(unsigned)r->cause, r->flags, r->count);
-	dl_text(t, "crash.pc=0x%08x\ncrash.lr=0x%08x\ncrash.sp=0x%08x\ncrash.psr=0x%08x\n", (unsigned)r->pc,
+	dl_text(t, "crash.\1pc=0x%08x\nlr=0x%08x\nsp=0x%08x\npsr=0x%08x\n", (unsigned)r->pc,
 		(unsigned)r->lr, (unsigned)r->sp, (unsigned)r->psr);
 	dl_text(t, "crash.status=0x%08x,0x%08x,0x%08x,0x%08x\n", (unsigned)r->status[0], (unsigned)r->status[1],
 		(unsigned)r->status[2], (unsigned)r->status[3]);
-	dl_text(t, "crash.task=%s\ncrash.uptime_ms=%u\ncrash.build=%08x\n", task, (unsigned)r->uptime_ms,
+	dl_text(t, "crash.\1task=%s\nuptime_ms=%u\nbuild=%08x\n", task, (unsigned)r->uptime_ms,
 		(unsigned)r->build);
 	for (int k = 0; k < 14; k++)
 		dl_text(t, "crash.r%d=0x%08x\n", k, (unsigned)r->r[k]);
@@ -37,7 +37,7 @@ void debuglink_view_crash(dl_text_t *t)
 	}
 	// The other tasks: "crash.t<k>=<name>,<where>"; the name may hold a space, never a comma
 	const unsigned n = r->ntasks < CRASH_TASKS ? r->ntasks : CRASH_TASKS;
-	dl_text(t, "crash.tasks=%u\ncrash.tasks_more=%u\n", n, r->more_tasks);
+	dl_text(t, "crash.\1tasks=%u\ntasks_more=%u\n", n, r->more_tasks);
 	for (unsigned k = 0; k < n; k++) {
 		char name[CRASH_TAG_LEN + 1];
 		for (int c = 0; c < CRASH_TAG_LEN; c++)
@@ -52,7 +52,7 @@ void debuglink_view_crash(dl_text_t *t)
 void debuglink_view_reset(dl_text_t *t)
 {
 	const crash_reset_t *x = crash_reset();
-	dl_text(t, "reset.built=1\nreset.cause=%s\nreset.flags=0x%08x\nreset.uptime_ms=%u\nreset.warm=%u\nreset.why=%s\n",
+	dl_text(t, "reset.\1built=1\ncause=%s\nflags=0x%08x\nuptime_ms=%u\nwarm=%u\nwhy=%s\n",
 		crash_reset_name(x->cause), (unsigned)x->flags, (unsigned)x->uptime_ms, (unsigned)x->warm,
 		crash_why_name(x->why));
 }
