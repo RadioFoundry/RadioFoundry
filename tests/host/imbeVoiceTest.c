@@ -261,6 +261,36 @@ static void tx_blocks(int n, int amp)
 	}
 }
 
+static void testTxTone(void)
+{
+	const beep_seg_t tone[] = { { 1200, 200 } };
+	uint8_t f[IMBE_BYTES];
+	begin();
+	imbeVoiceTxTone(tone, 1, false);
+	imbeVoiceTxSkip(40);
+	imbeVoiceTx(true);
+	tx_blocks(2, 0);
+	CHECK(!imbeVoiceTxNext(f), "the settle did not skip the first two frames");
+	tx_blocks(10, 0);
+	unsigned voiced = 0;
+	for (int i = 0; i < 10; i++) {
+		if (i >= TX_DEPTH)
+			tx_blocks(1, 0);
+		CHECK(imbeVoiceTxNext(f), "missing start frame %d", i);
+		voiced += memcmp(f, imbe_silence, IMBE_BYTES) != 0;
+	}
+	CHECK(voiced >= 8, "tone over a silent microphone: %u frames", voiced);
+	imbeVoiceTxTone(tone, 1, true);
+	for (int i = 0; i < 10; i++) {
+		tx_blocks(1, 5000);
+		CHECK(imbeVoiceToneBusy() && imbeVoiceTxNext(f), "end tone cut at frame %d", i);
+	}
+	tx_blocks(2, 5000);
+	CHECK(!imbeVoiceToneBusy() && !imbeVoiceTxNext(f), "microphone leaked after the end tone");
+	imbeVoiceTx(false);
+	imbeVoiceEnd();
+}
+
 static void testTransmit(void)
 {
 	static mbe_params_t pr;
@@ -554,6 +584,7 @@ int main(void)
 	testBadAndOverflow();
 	testShortCallAndNewCall();
 	testMixerAndTx();
+	testTxTone();
 	testTransmit();
 	testMicGainLimiter();
 	testSpkVoiceGain();
