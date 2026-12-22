@@ -1896,16 +1896,34 @@ static void test_enter_leave(void)
 	CHECK(enters == 1 && leaves == 0);
 	sct_dmr_restarted(true, 3000);			// the chip back in the board's mode: entered again
 	CHECK(enters == 2 && leaves == 0);
+	// The chip boots again but the port refuses enter: nothing is sent and the mode fault is raised, yet DMR still
+	// counts as started. The next boot, with enter working, then starts DMR on the chip
+	sct_health_t h;
+
+	enter_ok = false;
+	nsent = 0;
+	sct_dmr_restarted(true, 4000);
+	sct_dmr_get_health(&h);
+	CHECK(nsent == 0 && h.fault == SCT_FAULT_MODE && h.faults == 1);
+	CHECK(enters == 3 && leaves == 0);		// the refused enter left nothing to leave
+	enter_ok = true;
+	sct_dmr_restarted(true, 5000);
+	CHECK(nsent > 0 && enters == 4);
+	sct_dmr_get_health(&h);
+	CHECK(h.fault == SCT_FAULT_MODE);		// stays until the chip answers the start
+	answer_start(10);
+	sct_dmr_get_health(&h);
+	CHECK(h.fault == SCT_FAULT_NONE);
 	m->stop();
-	CHECK(enters == 2 && leaves == 1);
+	CHECK(enters == 4 && leaves == 1);
 	m->stop();
 	CHECK(leaves == 1);				// nothing left to leave
 	CHECK(m->rec_begin());
-	CHECK(enters == 3 && leaves == 1);
+	CHECK(enters == 5 && leaves == 1);
 	m->rec_end();
 	CHECK(leaves == 2);
 	CHECK(m->play_begin());
-	CHECK(enters == 4);
+	CHECK(enters == 6);
 	memset(f, 0x11, sizeof(f));
 	m->play_frame(f);
 	m->play_end();

@@ -2326,11 +2326,15 @@ static bool start_failed(const sct_pkt_t *p)
 	return true;
 }
 
-static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
+// Starts DMR on the chip. standing is true when the engine itself repeats a start the core already made (after a
+// chip boot, sct_dmr_restarted, or a resync, sct_dmr_poll): the core counts DMR as on, so a failure here must stay a
+// fault that the next chip restart retries, as start_failed does. With standing false (the core's own start) a
+// failure is reported to the core, which then counts DMR as off.
+static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, bool standing)
 {
 	if (s.port == NULL)
 		return false;
-	// A chip booting again after a fault: the start stands like a refused one, and sct_dmr_restarted starts the engine
+	// The chip is still booting: nothing is sent. The start stands, and sct_dmr_restarted starts the engine after the boot
 	bool up = s.port->ready == NULL || s.port->ready(s.port->ctx);
 	sct_pkt_t p;
 
@@ -2376,6 +2380,10 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 		return true;
 	}
 	if (!chip_enter()) {
+		// The port refused enter, so nothing can be sent. A standing start becomes a fault, and the next chip
+		// restart tries again. Without this, started would clear and DMR would stay off with no fault shown
+		if (standing)
+			return start_failed(NULL);
 		s.start_wait = false;
 		s.running = false;
 		s.started = false;
@@ -2410,6 +2418,11 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	if (s.running)
 		send_tx_fields();
 	return s.running;
+}
+
+static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
+{
+	return start_engine(cfg, cb, ctx, false);
 }
 
 static void x_stop(void)
@@ -2715,7 +2728,7 @@ void sct_dmr_poll(uint32_t now_ms)
 		s.restart = false;
 		if (s.tx != TX_IDLE)
 			tx_reject();
-		x_start(&c, s.cb, s.cb_ctx);
+		start_engine(&c, s.cb, s.cb_ctx, true);
 		s.start_retried = retried;
 	}
 	// The start never answered: the chip doesn't take the mode. The engine stays started; a restart of the chip
@@ -3181,10 +3194,10 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		s.running = false;	// nothing goes to a chip that didn't boot; started stays, so the next restart starts
 	} else if (s.started) {
 		dmr_config_t c = s.cfg;
-		int8_t slot = s.rx_slot;	// x_start clears the lock
+		int8_t slot = s.rx_slot;	// the start clears the slot lock, so keep it to lock again
 
 		s.running = false;
-		if (x_start(&c, s.cb, s.cb_ctx) && s.running && slot != 0)
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && s.running && slot != 0)
 			x_rx_lock_slot(slot);
 	} else {
 		// Not started (FM): nothing is asked that the chip could answer, so the boot is its answer. Kept, the fault

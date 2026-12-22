@@ -757,8 +757,9 @@ While a fault stands:
   sooner. A failed boot keeps the back-off's waits.
 - After the restart the board calls `sct_dmr_restarted`. A transmission begun during the boot is rejected. If the boot
   went through and the engine was started, the engine starts DMR again with its last configuration and slot lock, and
-  the fault ends when the chip answers. If the engine was stopped (FM), the boot ends the fault: nothing else would be
-  answered.
+  the fault ends when the chip answers. If the port's `enter` refuses, that start is a fault too and the next restart
+  tries again; the same holds for the start the engine repeats after a resync. If the engine was stopped (FM), the
+  boot ends the fault: nothing else would be answered.
 
 A slipped link (section 1) loses packets without a fault:
 
