@@ -122,8 +122,9 @@ static void hold_frame_buffer(void)
 		return;		// the banner is up already (or a screen capture holds the frame: the CRC check guards)
 	}
 	uint32_t frames;
-	for (uint32_t waited = 0; !gfx_frame_idle(&frames) && waited < STUB_FRAME_WAIT_MS; waited += 10u) {
-		hal_delay_ms(10);	// the UI task, below this one, finishes the frame it was drawing
+	for (uint32_t waited = 0; (!gfx_frame_idle(&frames) || gfx_refreshing()) && waited < STUB_FRAME_WAIT_MS;
+	     waited += 10u) {
+		hal_delay_ms(10);	// the UI task, below this one, finishes the frame it was drawing or the rows it was re-sending
 	}
 	show_banner();
 }
@@ -155,6 +156,10 @@ size_t stub_entry_request(const uint8_t *req, uint16_t len, uint8_t *out, size_t
 		}
 		uint32_t run = s->stub_run_addr != 0 ? s->stub_run_addr : (uint32_t)(uintptr_t)region;
 		stub_load_init(&stub, region, size, run);
+		if (staged(s)) {
+			// The buffer is the image's now: no re-send of its rows, a whole redraw if the UI returns
+			gfx_invalidate();
+		}
 		stub.image_ok = s->stub_image_ok;
 		ready = true;
 	}

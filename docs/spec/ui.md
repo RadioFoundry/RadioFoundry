@@ -667,6 +667,14 @@ With `CONFIG_NET_WEBCTL` the web control page keeps a copy of the screen (`docs/
 calls `gfx_frame_begin` before it draws and `gfx_flush` ends the frame, so the host link task, which runs above the UI,
 reads rows only between frames (`gfx_frame_idle`).
 
+`gfx_flush` finds the changed rows by a 16-bit hash per row, so about 1 change in 65,536 is missed. The UI task also
+sends the panel an eighth of its rows (rounded up to whole bands of `GFX_SEND_ROWS`) every 500 ms or a little over, the
+whole panel in about 4 s (`gfx_refresh`), static screen or not, so such a row is stale for about 4 s. Rows go as last
+flushed, none while the buffer is held or after `gfx_invalidate` (the stub entry's image replaces the screen) until the
+next flush, and none are marked for the web control's copy. The re-send isn't a frame: `gfx_frame_idle` and the frame
+count ignore it, and `gfx_refreshing` tells a caller that takes the hold to use the panel (the stub entry) that the bus
+is busy.
+
 Without `CONFIG_FONT_AA` a screen uses at most 9 colors (the gallery, all 93 screens), so 4 bpp renders it exactly as
 16 bpp does. With `CONFIG_FONT_AA` the edge grays add up to 20 colors on the busiest screen (Messages); on 14 of the
 93 screens some edge grays and colors are replaced by the nearest palette entry, and some font sizes or colors can be

@@ -73,6 +73,9 @@ color_t gfx_palette(uint8_t i);
 // same count, idle, before and after a read says the read was whole
 void gfx_frame_begin(void);
 bool gfx_frame_idle(uint32_t *frames);
+// True while gfx_refresh is sending rows: the panel's bus is in use, though no frame is being drawn and the buffer is
+// unchanged. A caller that takes the hold to use the panel itself waits for this as well as for gfx_frame_idle
+bool gfx_refreshing(void);
 #if CONFIG_NET_WEBCTL
 // A copy of the screen kept elsewhere (the web control page, core/net/webctl.c), sent the rows that change: gfx_flush
 // marks the rows it sent the panel. Panel rows, also with a safe-area frame buffer (its rows from inset_top on, every
@@ -138,6 +141,11 @@ void gfx_set_rest(void (*rest)(void));
 // Freeze the frame buffer for a screen capture: the UI skips redraws until ms (hal_millis) or gfx_hold(0)
 void gfx_hold(uint32_t until_ms);
 bool gfx_held(uint32_t now_ms);
+// Send the next eighth of the rows again (rounded up to whole bands of GFX_SEND_ROWS), as last flushed, when one is due
+// (every 500 ms or a little over, so the whole panel in about 4 s): a row whose change gfx_flush missed (equal hashes)
+// reaches the panel. A row drawn but not flushed waits for the flush, and nothing goes while the buffer is held or after
+// gfx_invalidate, until the next flush. Not for the web control's copy. Call often, from the task that flushes
+void gfx_refresh(uint32_t now_ms);
 // The UI task's wait for input before its next pass: idle_ms with nothing to draw, else until the next frame (frame_ms
 // after the last draw). While a capture holds redraws it is a whole frame: a wait of 0 would spin the UI task for the
 // whole capture and starve the idle task, which feeds the watchdog (a 40-chunk color screenshot outlasts its timeout)
