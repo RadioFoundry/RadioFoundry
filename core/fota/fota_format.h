@@ -14,6 +14,8 @@
 #define FOTA_APP_MAGIC		0x48414652u	// "RFAH"
 #define FOTA_APP_HDR_VERSION	1u
 #define FOTA_APP_CONFIRMS	0x0001u		// flags: the app confirms after an install (CONFIG_FOTA)
+#define FOTA_APP_UNSIGNED	0x0002u		// flags: the app takes unsigned updates (CONFIG_FOTA_UNSIGNED)
+#define FOTA_APP_BT_LINK	0x0004u		// flags: the app takes updates over Bluetooth (CONFIG_BT_HOSTLINK)
 #define FOTA_STAGE_ABI		1u
 #define FOTA_BOARD_LEN		16u
 

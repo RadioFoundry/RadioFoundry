@@ -217,19 +217,15 @@ def main():
     check(out[0xC000:0xC000 + len(app)] == bytes(app) and out[0xC000 + len(app):0xC0000].count(0xFF) == 0xC0000 - 0xC000 - len(app),
           "dm1701 image in place, the rest of sectors 3-9 erased")
     check(not [x for x in log.splitlines() if x.startswith("draw")], "dm1701 no BL2: nothing drawn")
-    # A BL2 at the application base (its table's magic at + 0x40, boot/boot_gfx.h): the stub draws through
-    # it the whole install, the commit sector's table back right after its erase
+    # A board without a BL2 (no bl2 in its registry entry) draws nothing, whatever the image holds at + 0x40: the
+    # screen is the BL2's, so a tag in the image (boot/boot_gfx.h's magic) is no reason to call into it
     staged = bytearray(app)
     staged[0x40:0x44] = b"BGF1"
     had = bytearray(flash)
     had[0xC040:0xC044] = b"BGF1"
     out, res, log = run(sim, bytes(had), lambda r, d: r.write_image("dm1701", [(0x0800C000, bytes(staged))], backup_dir=d))
-    draws = [x.split()[1:] for x in log.splitlines() if x.startswith("draw")]
-    bars = [int(x[2], 16) for x in draws[1:] if x[0] == "2" and x[1] == "06"]
-    check(res == (7, 0) and out[0xC000:0xC000 + len(staged)] == bytes(staged), "BL2 install %s" % (res,))
-    check(draws[0][1:4] == ["01", "03", "04"] and len(bars) == len(draws) - 1 and bars == sorted(bars) and
-          bars[-1:] == [100],
-          "BL2: the updating screen, then the bar to 100 %s" % draws)
+    check(res == (7, 0) and out[0xC000:0xC000 + len(staged)] == bytes(staged), "tagged image installs %s" % (res,))
+    check(not [x for x in log.splitlines() if x.startswith("draw")], "no BL2 on the board: a tagged image draws nothing")
     # a build merged with the codec: sectors 10 and 11 written too
     out, res, log = run(sim, bytes(flash), lambda r, d: r.write_image("dm1701", [(0x0800C000, bytes(app)),
                                                                                  (0x080C0000, codec)], backup_dir=d))
