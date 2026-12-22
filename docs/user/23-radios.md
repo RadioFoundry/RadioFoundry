@@ -505,7 +505,7 @@ Follow [Installing](02-installing.md) with these values.
 | Orange top key | Emergency, held, where the image has it; a press does nothing until you give it a job |
 | **PTT** | **PTT** |
 
-The side key order is from the stock firmware, not checked on a radio.
+The side key order is not checked on a radio.
 
 ### MD-2017 power levels
 

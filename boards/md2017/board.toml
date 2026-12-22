@@ -67,7 +67,7 @@ start = 0x200
 end = 0x300
 what = "factory flags in security register 3: panel type, band limits (hardware-md2017.md 4, 8)"
 
-# The vendor's update guide (hardware-md2017.md 11); no hold yet: the top key's name is unconfirmed on a radio
+# hardware-md2017.md 11; no hold yet: the top key's name is unconfirmed on a radio
 [flash.bootloader]
 steps = [
 	"Turn the radio off and connect the USB cable.",
