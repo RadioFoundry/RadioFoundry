@@ -34,7 +34,8 @@ static bool chan_of(const uint8_t *a, uint16_t len, t3_chan_t *c)
 	return c->lcn != 0 && c->lcn < 0xFFFu && c->rx_hz != 0 && c->tx_hz != 0 && (c->cc <= 15u || c->cc == T3_CC_ANY);
 }
 
-static bool add_chan(radio_t3_setup_t *s, const t3_chan_t *c)
+// noinline: one copy in flash for its callers
+static __attribute__((noinline)) bool add_chan(radio_t3_setup_t *s, const t3_chan_t *c)
 {
 	for (uint8_t i = 0; i < s->nchans; i++) {
 		if (s->chans[i].lcn == c->lcn) {

@@ -8722,7 +8722,8 @@ static void clamp_settings(radio_settings_t *s)
 }
 
 // The radio core's settings as kept in the settings store (docs/spec/settings-store.md 3); the defaults if never set
-static void settings_to_radio(const settings_t *st, radio_settings_t *s)
+// noinline: one copy in flash for its callers
+static __attribute__((noinline)) void settings_to_radio(const settings_t *st, radio_settings_t *s)
 {
 	radio_settings_default(s);
 	if (st->roam_stored == 1) {

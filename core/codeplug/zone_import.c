@@ -863,7 +863,8 @@ zone_import_status_t zone_import_channel(const uint8_t *record, int length, uint
 
 // --- Export ---
 
-static void channel_on_air(const channel_t *ch, zsChannel_t *z)
+// noinline: one copy in flash for its two calls
+static __attribute__((noinline)) void channel_on_air(const channel_t *ch, zsChannel_t *z)
 {
 	memset(z, 0, sizeof(*z));
 	strncpy(z->name, ch->name, ZS_NAME_MAX);

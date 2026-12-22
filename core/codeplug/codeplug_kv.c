@@ -139,7 +139,8 @@ codeplug_kv_state_t codeplug_kv_check(const uint8_t *sector)
 												 CODEPLUG_KV_BAD;
 }
 
-void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
+// noinline: one copy in flash for its many callers
+__attribute__((noinline)) void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
 	memset(c, 0, sizeof(*c));
 	c->lo = lo != 0 ? lo : 1u;		// 0x0000 and 0xFFFF are no keys

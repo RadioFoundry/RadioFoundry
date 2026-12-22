@@ -725,7 +725,8 @@ static float atan2_f(float y, float x)
 }
 
 // The longitude difference to the short way round, 1e-7 degree, at most 180 degrees
-static int32_t dlon_e7(int32_t lon1, int32_t lon2)
+// noinline: one copy in flash for its callers
+static __attribute__((noinline)) int32_t dlon_e7(int32_t lon1, int32_t lon2)
 {
 	int64_t d = (int64_t)lon2 - lon1;
 	if (d > 180LL * APRS_DEG) {

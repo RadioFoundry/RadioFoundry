@@ -134,7 +134,8 @@ size_t dl_fmt(char *buf, size_t cap, const char *fmt, ...)
 	return n;
 }
 
-void dl_text_init(dl_text_t *t, char *buf, size_t cap)
+// noinline: one copy in flash for its callers
+__attribute__((noinline)) void dl_text_init(dl_text_t *t, char *buf, size_t cap)
 {
 	t->buf = buf;
 	t->cap = cap;

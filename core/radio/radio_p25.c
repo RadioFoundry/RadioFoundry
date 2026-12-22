@@ -869,7 +869,8 @@ static void trunk_service(p25_mem_t *m)
 	}
 }
 
-void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
+// noinline: inlined into its one caller, the copy becomes a load and a store per field
+__attribute__((noinline)) void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
 {
 	uint8_t seq;
 
