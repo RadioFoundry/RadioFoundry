@@ -5265,7 +5265,7 @@ msgstr "Sob Des satélite  OK rastrear  # TLE  Voltar"
 #: core/ui/ui_satellite.c
 msgctxt "SO_50_ARM_REQUESTED"
 msgid "SO-50 arm requested"
-msgstr "SO-50: armar pedido"
+msgstr "SO-50: armação pedida"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TOAST_STOP_FAILED"
@@ -5550,7 +5550,7 @@ msgstr "Canal de voz inutilizável"
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_WACN_BLOCKED"
 msgid "RX-only system: no TX"
-msgstr "Sistema bloqueado: sem TX"
+msgstr "Sistema só RX: sem TX"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_OTHER_SYS"
