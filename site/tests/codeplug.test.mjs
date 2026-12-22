@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
-import { decode, encode, empty, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
+import { decode, encode, empty, moveTo, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
 import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putName, getName, nameBytes } from "../static/js/codeplug/fields.js";
 import * as iddb from "../static/js/codeplug/iddb.js";
 import { blankChannel, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
@@ -520,6 +520,47 @@ test("a radio swapped on the cable is told apart by its chip UID", async () => {
 	const res = await tr.write(want, await tr.read({ iddb: false }));
 	assert.ok(res.bytes > 0);
 	assert.equal(detail(decode(await tr.read({ iddb: false }))), detail(decode(want)));
+});
+
+test("Move To: a block goes to a number in one step, and what refers to the moved records keeps them", () => {
+	const table = (n) => {
+		const m = empty();
+		for (let i = 1; i <= n; i++) m.channels.push(newChannel({ name: `ch${i}`, number: i }));
+		return m;
+	};
+	const names = (m) => m.channels.map((c) => `${c.number}:${c.name}`).join(" ");
+	const pick = (m, ...ns) => ns.map((n) => m.channels.find((c) => c.name === `ch${n}`));
+	let m = table(6);
+	moveTo(m, "channels", pick(m, 5, 3), 2);	// up, picked out of order and apart: a block, in the table's order
+	assert.equal(names(m), "1:ch1 2:ch3 3:ch5 4:ch2 5:ch4 6:ch6");
+	m = table(6);
+	moveTo(m, "channels", pick(m, 1, 2), 4);	// down: the first of them gets the number asked for
+	assert.equal(names(m), "1:ch3 2:ch4 3:ch5 4:ch1 5:ch2 6:ch6");
+	m = table(4);
+	moveTo(m, "channels", pick(m, 1, 2), 4);	// no room for the block after it: the end
+	assert.equal(names(m), "1:ch3 2:ch4 3:ch1 4:ch2");
+	moveTo(m, "channels", pick(m, 2), 1);
+	assert.equal(names(m), "1:ch2 2:ch3 3:ch4 4:ch1");
+	m = table(3);
+	moveTo(m, "channels", m.channels, 2);		// every row: nowhere to go
+	assert.equal(names(m), "1:ch1 2:ch2 3:ch3");
+	// gaps in the numbers stay where they are; a number in a gap is the next one in use
+	m = table(4);
+	[1, 2, 10, 20].forEach((n, i) => (m.channels[i].number = n));
+	moveTo(m, "channels", pick(m, 1), 5);
+	assert.equal(names(m), "1:ch2 2:ch3 10:ch1 20:ch4");
+	// a zone, a contact and a list of the codeplug still name the same records once it is written and read
+	m = rich();
+	const refs = (x) => JSON.stringify([x.zones.map((z) => [z.name, z.channels.map((c) => c.name)]), x.rxLists.map((l) => l.contacts.map((c) => c.name)),
+		x.channels.map((c) => [c.name, c.contact?.name, c.rxList?.name]).sort()]);
+	const before = refs(m);
+	moveTo(m, "channels", [m.channels.at(-1)], 1);
+	moveTo(m, "contacts", [m.contacts[0]], m.contacts.length);
+	assert.equal(refs(decode(encode(m))), before);
+	const zones = m.zones.map((z) => z.name);
+	m.zones.push({ name: "Last", channels: [] });
+	moveTo(m, "zones", [m.zones.at(-1)], 1);
+	assert.deepEqual(m.zones.map((z) => z.name), ["Last", ...zones]);
 });
 
 test("one codeplug into several radios keeps each radio's name, DMR ID and boot text", async () => {
