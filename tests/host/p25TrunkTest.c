@@ -1287,9 +1287,14 @@ static void testAccess(void)
 	      "voice request");
 	// A stray unit from a distant site on this frequency cannot grant or cancel the pending call.
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, OUR_UNIT);
-	p25_follow_tsbk(&f, b, NAC + 1, now_ms);
+	static uint8_t air[P25_UNIT_BYTES_MAX];
+	p25_rx_unit_t stray = { .duid = P25_DUID_TSDU, .nac = NAC + 1, .nsyms = p25_blocks_syms(3), .air = air };
+	p25_unit_begin(air, stray.nsyms, stray.nac, stray.duid, P25_SS_BUSY);
+	for (uint8_t k = 0; k < 3; k++)
+		p25_block_put(air, k, b);
+	p25_follow_unit(&f, &stray, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).req == P25_REQ_WAIT && view(&f).sys_ok &&
-	      view(&f).wrong_sys == 1 && !view(&f).req_grant, "one foreign grant leaves the request pending");
+	      view(&f).wrong_sys == 1 && !view(&f).req_grant, "one foreign three-block unit leaves the request pending");
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 4444);	// another unit's grant for our group: not ours
 	n = ntunes;
 	p25_follow_tsbk(&f, b, NAC, now_ms);
