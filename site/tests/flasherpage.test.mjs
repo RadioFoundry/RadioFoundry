@@ -301,3 +301,71 @@ test("a board's own notice shows on its own for every radio that has one, suppor
 		for (const pre of shown(p, "prerelease")) assert.ok(!pre.includes(r.flash.notice), `${r.id}: not inside the pre-release notice`);
 	}
 });
+
+// A radio whose build is from before some features left its presets: the build service's record of it has them.
+// off: six features nothing else in the build needs, taken out of the radio's presets
+const LEFT = (() => {
+	const radio = RADIOS.find((r) => r.flash.backend !== "anytone-update" && r.config.full.length && !r.variant_boards?.length && !r.variant_of);
+	const feats = fixture("features.json").features, full = radio.config.full;
+	const needed = new Set(feats.flatMap((f) => [...(f.needs?.all || []), ...(f.needs?.any || [])]));
+	const off = feats.map((f) => f.name).filter((n) => full.includes(n) && !needed.has(n) && !radio.required.includes(n) && !["FM", "DMR"].includes(n) && !/^LANG_/.test(n)).slice(0, 6);
+	assert.equal(off.length, 6);
+	return { radio, off };
+})();
+// gone: the ones that left; the record: the presets' features now, with extra and without lacks
+const updatePage = async ({ gone, extra = [], lacks = [], preset = "full" }) => {
+	const now = LEFT.radio.config.full.filter((n) => !gone.includes(n)).sort();
+	const radio = new FakeVersionRadio(FB.boards[LEFT.radio.flash.board].debuglink_names[0], { preset });
+	const features = [...now.filter((n) => !lacks.includes(n)), ...extra];
+	const radios = (d) => ({ ...d, radios: d.radios.map((r) => (r.id !== LEFT.radio.id ? r
+		: { ...r, config: Object.fromEntries(Object.entries(r.config).map(([id, on]) => [id, on.filter((n) => !gone.includes(n))])) })) });
+	const p = await openPage("#update", { radio, radios, service: (url) => (url.includes("builds/match") ? { features, from_update: false } : undefined) });
+	await p.press("Connect", 300);
+	await p.until(new RegExp(LEFT.radio.name));
+	return { p, now };
+};
+const sentFeatures = (p) => JSON.parse(p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean)[0]).features;
+
+test("an update of a preset that lost a feature says so in one line, and Edit Build keeps the feature", async () => {
+	const gone = [LEFT.off[0]];
+	let { p, now } = await updatePage({ gone, extra: gone });
+	assert.match(p.text(), /is now optional and is no longer included in your selected build preset, “Full”\. To keep this feature, select Edit Build\./);
+	assert.equal(p.find("Edit Build").length, 1, "the link in the line, no button beside it");
+	await p.press("Update", 300);
+	assert.deepEqual(sentFeatures(p), now);
+
+	({ p, now } = await updatePage({ gone, extra: gone }));
+	await p.press("Edit Build", 300);
+	assert.match(p.text(), /Your current features, including /);
+	assert.deepEqual(p.find("Your current features").map((x) => x.attrs["aria-checked"]), ["true"]);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(sentFeatures(p), [...now, ...gone].sort());
+});
+
+test("a long list of features a preset lost is cut to a few, the rest behind a link", async () => {
+	const { p } = await updatePage({ gone: LEFT.off, extra: LEFT.off });
+	assert.match(p.text(), /These features are now optional and are no longer included in your selected build preset, “Full”: .*3 more\. To keep any of them, select Edit Build\./);
+	await p.press("3 more");
+	assert.doesNotMatch(p.text(), /\d more/);
+	await p.press("Edit Build", 300);
+	assert.match(p.text(), /Your current features\./);
+});
+
+test("Edit Build with a preset selected shows the presets alone, the features once Custom is picked", async () => {
+	const { p } = await updatePage({ gone: [] });
+	assert.doesNotMatch(p.text(), /now optional/);
+	await p.press("Edit Build", 300);
+	assert.doesNotMatch(p.text(), /All Features/);
+	await p.press("Select each feature individually");
+	assert.match(p.text(), /All Features/);
+	await p.press("The standard set of features");
+	assert.doesNotMatch(p.text(), /All Features/);
+});
+
+test("an update of a custom build asks nothing: its features stay, and the new ones Full includes come with them", async () => {
+	const [kept, fresh] = LEFT.off;	// fresh: newer than the build, so in neither its record nor its off=
+	const { p, now } = await updatePage({ gone: [kept], extra: [kept], lacks: [fresh], preset: "custom" });
+	assert.doesNotMatch(p.text(), /now optional|New features/);
+	await p.press("Update", 300);
+	assert.deepEqual(sentFeatures(p), [...now, kept].sort());
+});

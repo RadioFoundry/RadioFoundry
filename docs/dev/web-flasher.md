@@ -304,25 +304,25 @@ reads only the codec slot unless the user asked for a backup, and `connect`, `wr
 (`flash.bootloader_hold`), and checks the model the update mode answers against the variant the running radio named
 (no variant choice there). In practice mode the running AnyTone radio is `fake.js` `FakeVersionRadio`, which answers
 VERSION alone; its update mode is `fakeanytone.js`. **Edit Build** (or a build the radio can't name) puts
-`build` after `update`. On the HR_C7000 radios an update that keeps the codec runs from the check to the write without
+`build` after `update` and opens it. On the HR_C7000 radios an update that keeps the codec runs from the check to the write without
 another click, once per cable session; a failed write, and the step reached by **Back**, wait for the button.
 
 Which build runs (`update.js` `currentBuild`), from VERSION ([debuglink.md](../spec/debuglink.md) 3.1):
 
 | Radio says | Build | The update |
 |---|---|---|
-| `preset=` a variant, `off=` | that variant | the same variant; features it gained since are listed |
+| `preset=` a variant, `off=` | that variant | the same variant, with the features it gained since. Features the variant no longer includes are left out and named in one line, which links to **Edit Build** |
 | `preset=` a variant, no `off=` (too long for the reply) | that variant | as above |
 | `preset=custom`, the switches of its build a variant's (below) | that variant, with the languages it has | as above |
 | `preset=custom`, `off=` equal to a variant's in its release | that variant | as above |
-| `preset=custom`, `off=` | custom | every switch as it was; each feature added since is asked, On or Off, before Update. A switch a kept feature now needs comes on with it and is listed. A feature it had on that now needs what the radio can't have is listed with that need (`Selection.blockers`); the user disables them or edits the build |
+| `preset=custom`, `off=` | custom | every switch as it was; each feature added since is on if Full includes it, unless it needs one the build has off. A switch a kept feature now needs comes on with it. A feature it had on that now needs what the radio can't have is left out and named |
 | neither, or `preset=custom` without `off=` | its `features=` against the variants of its release, by the names `features=` can carry (`features.json` `reported`) | one exact match: that variant; else the build step, from the closest |
 
 An update never moves a radio off its variant, and never changes its start language unless the user picks one. The
 build service sets every switch on the make command line, so its builds said `preset=custom` until it passed
 `RFOUNDRY_PRESET`; for those, the page asks the service which build it made (`GET /v1/builds/match` with the radio's
 board, `git=` and `off=`: the largest build at that commit with none of `off=`). That record gives the build's exact
-switches, and every switch the build knew, so one newer than it is asked about, never taken as on. Without a record,
+switches, and every switch the build knew, so one newer than it is never taken as the user's choice. Without a record,
 what the build knew comes from its `git_time` and the time each switch came into the tree (`switchsince.js`), and what
 it has on is what it knew and `off=` doesn't name. Remove that table once no firmware from before the first release is
 left to update.
@@ -331,7 +331,17 @@ The switches are a variant's (`variantByRecord`) when they equal today's, not co
 Bench group (an older update page turned those on by itself), switches that no longer exist, ones the radio can't
 have now (unsupported, not written or unconfirmed) and ones newer than the build. On a build from before the service named variants (`PRESET_SINCE`), switches Full has lost since don't count
 either: the service said custom for every build then. The service itself says custom for a variant with other languages
-built in; the update keeps those languages. A new Bench switch is never turned on or asked about.
+built in; the update keeps those languages. A new Bench switch is never turned on.
+
+The page asks nothing about features. What it doesn't say (`added`, `needed`) goes in the problem report's
+`update: radio` note. A preset's record or `features=` shows what the radio has that the variant left out since
+(`planUpdate` `optional`). Three names at most are shown when there are more than four, with a link to the rest. A
+feature's name inside a sentence is `flash.feature_name.<SWITCH>` in the site's catalog, else its title: add one when
+a feature leaves a preset.
+
+The build step of an update is titled **Edit Build**. It opens with the radio's own build: the preset, or **Custom** with
+the features its preset left out still on. With a preset selected it shows the presets alone; **Custom** adds the
+feature list.
 
 The start language is VERSION `start=`, else the record's start switch. Without either, a start switch that `off=`
 doesn't name is on only if the build is at least as new as that switch (`langsuggest.js` `START_SINCE`). A record that
@@ -343,9 +353,9 @@ radio couldn't have then, which `off=` doesn't name. In both cases the page asks
 The release a radio's build came from is the one with its commit, else the newest one older than its `git_time`. What
 that release knew is its variants' features and its manifests' `off` lists (`tools/release.py`): a switch in neither
 is new. A release from before manifests carried `off` names only its variants' features, so a switch a custom build had
-on in no variant reads as new, once.
+on in no variant reads as new and follows Full.
 
-A start-language switch (`LANG_DEFAULT_<CODE>`) is never asked about. One that `off=` doesn't name is on only when the
+A start-language switch (`LANG_DEFAULT_<CODE>`) doesn't follow Full. One that `off=` doesn't name is on only when the
 radio's `git_time` is at or after that switch's merge (`START_SINCE` in `langsuggest.js`), with or without releases;
 otherwise it is off and the radio keeps the language it starts in. A new start switch needs its entry there (a host test
 checks it).

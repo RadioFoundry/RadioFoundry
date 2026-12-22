@@ -40,7 +40,7 @@ import { suggestPack, packCode, startCode, startLanguages, startLanguage, setSta
 import { readBootKey } from "./bootkey.js";
 import { codecSegments, describedCodec, loadCodec, readCodec, saveCodec } from "./codecsave.js";
 import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fake.js";
-import { t, tOr, num, LANG, ROOT, HOME, h, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning } from "./dom.js";
+import { t, tOr, num, LANG, ROOT, HOME, h, tNodes, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
 import * as atui from "./anytoneui.js";
@@ -60,7 +60,7 @@ import * as adapter from "./adapter.js";
 import * as crumbs from "./trail.js";
 import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
-import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js";
+import { START_KEEP, currentBuild, planUpdate } from "./update.js";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, runsOriginal, BOOTLOADER } from "./origversion.js";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js";
 import { toSerial, CLICK_WAIT_MS } from "./netmode.js";
@@ -147,6 +147,9 @@ const initialState = () => ({
 	build: null,		// a custom build in progress: {selection, text, error}
 	useId: null,		// the flash log's id for this use (see useId)
 	openGroups: new Set(),	// feature groups expanded on the build step
+	showFeatures: true,	// Edit Build of an update: its list of features is open
+	editFrom: null,		// the selection Edit Build started from: {key, names: the features kept that its preset left out}
+	allNames: false,	// the update step lists every feature it names (nameList)
 	openTip: null,		// the feature whose ⓘ bubble is open
 });
 const S = initialState();
@@ -1077,20 +1080,41 @@ async function connectForUpdate(status) {
 	const record = await buildRecord(p, r);
 	S.current = currentBuild(p, r, S.data.releases.filter((x) => x.board === r.id), S.data.reported, record, S.data.features);
 	S.decided = {};
-	planUpdate(S.current, S.selection, S.decided);
+	S.allNames = false;
+	const plan = planUpdate(S.current, S.selection, S.decided);
 	// a build the radio doesn't say: the build step, starting from the closest variant
 	S.editBuild = S.current.kind === "unknown";
+	S.editFrom = null;
+	S.showFeatures = true;
 	diag.note("update: radio", { board: p.board, git: p.git, git_time: p.version?.git_time ?? null, said: p.version?.preset ?? null,
 		start: p.version?.start ?? null, record: record ? (record.from_update ? "update" : "yes") : "no", build: S.current.kind,
-		preset: S.current.preset || S.current.guess || null });
+		preset: S.current.preset || S.current.guess || null,
+		// what the update changes, most of it not said on the page
+		added: plan.added.join(","), needed: plan.needed.join(","), dropped: plan.dropped.map((d) => d.name).join(","),
+		optional: plan.optional.flatMap((o) => [o.name, ...o.parts]).join(",") });
 }
 
+// A feature's name inside a sentence: its own string (flash.feature_name.<SWITCH>), a language pack's language, else
+// its title without the detail in parentheses
+const featureName = (n) => tOr(`flash.feature_name.${n}`, packCode(n) ? languageName(packCode(n))
+	: String(S.selection.byName[n]?.title || n).replace(/\s*\([^()]*\)/g, ""));
+const NAMES_MAX = 3;
+// Features listed in a sentence, as nodes: all of them, or the first few and a "{n} more" link that shows the rest
+function nameList(names, redraw) {
+	const all = names.map(featureName);
+	const cut = !S.allNames && all.length > NAMES_MAX + 1;
+	const list = cut ? [...all.slice(0, NAMES_MAX), "\0"] : all;
+	return new Intl.ListFormat(LANG, { type: "conjunction" }).format(list).split("\0").flatMap((text, i) => (i
+		? [textLink(t("flash.update.more", { n: all.length - NAMES_MAX }), () => { S.allNames = true; redraw(); }), text] : [text]));
+}
+const textLink = (text, onclick) => h("a", { href: "#", role: "button", onclick: (e) => { e.preventDefault(); onclick(); } }, text);
+
 // The build service's record of the build on the radio (GET builds/match: its exact switches, and whether an Update
-// asked for it), for a build the service made (preset=custom: every one before it said its variant). null without one,
+// asked for it), a preset's too: off= can't tell a switch the build has from one newer than it. null without one,
 // or when the service doesn't answer in time: the update then goes by off= alone
 async function buildRecord(p, r) {
 	const v = p.version || {};
-	if (S.sim || v.preset !== "custom" || v.off === undefined || !p.git) return null;
+	if (S.sim || !v.preset || v.off === undefined || !p.git) return null;
 	const q = new URLSearchParams({ board: r.id, git: p.git, off: v.off,
 		options: Object.entries(S.buildOptions || {}).map(([k, x]) => `${k}=${x}`).sort().join(",") });
 	try {
@@ -1131,60 +1155,40 @@ function updateView() {
 		}
 		const p = S.now.probe, cur = S.current;
 		// the radio's own build, unless the build step has the selection (edits kept when the user comes back)
-		const plan = S.editBuild ? { preset: S.selection.matches(startCode), added: [], needed: [], dropped: [], ask: [], startAsk: [], ready: true }
+		const plan = S.editBuild ? { preset: S.selection.matches(startCode), optional: [], dropped: [], startAsk: [], ready: true }
 			: planUpdate(cur, S.selection, S.decided);
 		// planUpdate sets the selection from the radio's build: the language packs a too-big build left out stay out
 		if (!S.editBuild) for (const n of S.firmware?.dropped || S.build?.dropped || []) S.selection.set(n, false);
 		// an image built for another selection no longer applies
 		if (S.firmware?.selection && S.firmware.selection !== selectionKey(S.selection)) S.firmware = null;
 		const vtitle = (id) => (t(`variant.${id}.title`) !== `variant.${id}.title` ? t(`variant.${id}.title`) : S.data.variants.find((v) => v.id === id)?.title || id);
-		const title = (n) => S.selection.byName[n]?.title || n;
 		const buildText = cur.kind === "unknown" && !S.editBuild ? t("flash.update.build_unknown") : plan.preset ? vtitle(plan.preset) : t("flash.build.custom");
-		const edit = button(t(S.editBuild ? "flash.update.keep_build" : "flash.update.edit_build"), () => {
-			S.editBuild = !S.editBuild;
-			render();	// off again: the radio's own build (planUpdate in the redraw)
-		}, { quiet: true });
-		const asks = plan.ask.length ? h("div", { class: "notice action update-note" },
-			h("p", {}, h("b", {}, t("flash.update.new_title")), " ", t("flash.update.new_custom")),
-			// one a feature answered On needs is on with it: shown On, not a choice (it's in the turned-on list)
-			...plan.ask.map((n) => [n, S.decided[n] !== true && plan.needed.includes(n)]).map(([n, forced]) => h("div", { class: "update-new" },
-				h("span", {}, h("b", {}, title(n)), h("span", { class: "why" }, plainHelp(S.selection.byName[n]?.help || ""))),
-				h("span", { class: "update-pick" }, ...[true, false].map((on) => h("label", {},
-					h("input", { type: "radio", name: `new-${n}`, checked: forced ? on : S.decided[n] === on, disabled: forced,
-						onchange: () => { S.decided[n] = on; draw(); } }),
-					" ", t(on ? "flash.update.turn_on" : "flash.update.leave_off"))))))) : null;
-		// a preset's added are the variant's new features; a custom build's are new switches its features need, listed
-		// with the ones it had off and needs now, each with what needs it
-		// not the ones the build just left out (leftOutNotice says so)
-		const lo = new Set(leftOut(S.firmware)), newOn = plan.added.filter((n) => !lo.has(n));
-		const added = plan.preset && newOn.length ? notice(t("flash.update.new_preset", { names: newOn.map(title).join(", ") }), "info update-note") : null;
-		const needList = (plan.preset ? plan.needed : [...newOn, ...plan.needed]).filter((n) => !lo.has(n));
-		const neededBy = (n) => S.selection.features.filter((f) => S.selection.on.has(f.name)
-			&& [...(f.needs?.all || []), ...(f.needs?.any || [])].includes(n)).map((f) => f.title || f.name);
-		const needed = !needList.length ? null : h("div", { class: "notice info update-note" },
-			h("p", {}, h("b", {}, t("flash.update.needed_title")), " ", t("flash.update.needed_text")),
-			h("ul", {}, needList.map((n) => {
-				const by = neededBy(n);
-				return h("li", {}, h("b", {}, title(n)),
-					by.length ? [" ", h("span", { class: "muted" }, t("flash.update.needed_for", { names: by.join(", ") }))] : null);
-			})));
-		// features the radio's build had on that this release can't build on it: say which and why; the user agrees to
-		// leave them off or edits the build
-		const dropOk = S.decided[DROP_OK] === true;
-		const dropped = !plan.dropped.length ? null : h("div", { class: `notice action update-note${dropOk ? " info" : ""}` },
-			h("p", {}, h("b", {}, t("flash.update.dropped_title")), " ",
-				t(dropOk ? "flash.update.dropped_ok" : "flash.update.dropped_text", { radio: S.radio.name })),
-			h("ul", {}, plan.dropped.map((d) => h("li", {}, h("b", {}, title(d.name)),
-				d.blockers.length ? [" ", h("span", { class: "muted" }, t("flash.update.dropped_needs", { names: d.blockers.map(title).join(", ") }))] : null))),
-			dropOk ? null : h("div", { class: "actions" },
-				button(t("flash.update.drop"), () => { S.decided[DROP_OK] = true; draw(); }),
-				// straight to the build step (the Edit Build beside the build only switches this page to it), unless the
-				// backup asked for first isn't made yet: then Next waits for it as usual
-				button(t("flash.update.edit_build"), () => {
-					S.editBuild = true;
-					if (S.updateBackup && backupPanel) render();
-					else next();
-				})));
+		// to the build step, starting from what the radio has: its own build, with the features its variant no longer
+		// includes. A backup asked for first and not made yet stays on this page: Next waits for it as usual
+		const toEdit = () => {
+			S.editBuild = true;
+			const back = plan.optional.flatMap((o) => [o.name, ...o.parts]);
+			for (const n of back) S.selection.set(n, true);
+			S.customPicked = false;
+			S.editFrom = { key: selectionKey(S.selection), names: plan.optional.map((o) => o.name) };
+			S.showFeatures = !back.length;
+			if (S.updateBackup && backupPanel) render();
+			else next();
+		};
+		const edit = S.editBuild ? button(t("flash.update.keep_build"), () => {
+			S.editBuild = false;
+			render();	// the radio's own build again (planUpdate in the redraw)
+		}, { quiet: true }) : plan.optional.length ? null : button(t("flash.update.edit_build"), toEdit, { quiet: true });
+		// features the variant no longer includes: one line, with Edit Build in it in place of the button
+		const line = (key, names, fmt = {}, nodes = {}) => {
+			const list = nameList(names, draw);
+			if (names.length === 1) list[0] = list[0].charAt(0).toLocaleUpperCase(LANG) + list[0].slice(1);
+			return h("p", { class: "small muted update-line" }, tNodes(key, { names: list, ...nodes }, { ...fmt, n: names.length }));
+		};
+		const optional = !plan.optional.length ? null : line("flash.update.optional", plan.optional.map((o) => o.name),
+			{ variant: vtitle(plan.preset) }, { edit: textLink(t("flash.update.edit_build"), toEdit) });
+		// features the radio's build had on that this release can't build on it: nothing to choose, so only said
+		const dropped = !plan.dropped.length ? null : line("flash.update.dropped", plan.dropped.map((d) => d.name), { radio: S.radio.name });
 		// a start language an earlier update may have set by mistake: the user keeps it or goes back to English
 		const askLang = plan.startAsk.map((n) => languageName(startCode(n))).join(", ");
 		const startAsk = !plan.startAsk.length ? null : h("div", { class: `notice ${START_KEEP in S.decided ? "info" : "action"} update-note` },
@@ -1207,10 +1211,10 @@ function updateView() {
 			h("dl", { class: "kv-list" },
 				h("dt", {}, t("flash.update.radio")), h("dd", {}, S.radio.name),
 				h("dt", {}, t("flash.update.version")), h("dd", {}, S.now.left ? updateVersion() : t("flash.update.from_to", { from: firmwareName(p.version), to: updateVersion() })),
-				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : edit)),
+				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : edit, optional, dropped)),
 			S.now.left ? leftNotice(status, () => { S.now = null; draw(); })
 				: cur.kind === "unknown" ? notice(t("flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
-			S.editBuild ? null : startAsk, S.editBuild ? null : dropped, S.editBuild ? null : asks, S.editBuild ? null : added, S.editBuild ? null : needed, S.now.left ? null : backup, backupPanel, image, status));
+			S.editBuild ? null : startAsk, S.now.left ? null : backup, backupPanel, image, status));
 		const busy = building && !S.build.error;
 		const go = async () => {
 			if (S.editBuild) return next();
@@ -1223,8 +1227,7 @@ function updateView() {
 		};
 		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(S.now.left ? "flash.c7.connect.continue" : S.editBuild ? "flash.update.to_build" : "flash.update.go"), go,
 			{ primary: true, disabled: busy || (!S.editBuild && !plan.ready) || (S.updateBackup && !!backupPanel) }),
-			S.editBuild || plan.ready ? null : t(plan.dropped.length && !S.decided[DROP_OK] ? "flash.update.drop_first"
-				: plan.startAsk.length && !(START_KEEP in S.decided) ? "flash.update.start_first" : "flash.update.decide_first"));
+			S.editBuild || plan.ready ? null : t("flash.update.start_first"));
 	};
 	draw();
 	return out;
@@ -1389,6 +1392,8 @@ function buildView() {
 	const supportedCount = S.data.features.filter((f) => sel.supported(f.name) && !startCode(f.name)).length;
 	// The build type follows the checkboxes: a selection equal to a prebuilt variant is that variant, anything else is
 	// custom. The Custom card can also be picked by hand before any change (it opens the groups).
+	// Edit Build of an update: the presets, and the features once Custom is picked
+	const edit = S.task === "update";
 	const change = (name, value) => {
 		sel.set(name, value);
 		if (!value && name === S.langAdded) S.langAdded = null;
@@ -1466,15 +1471,20 @@ function buildView() {
 		const cards = S.data.variants.map((v) => card(match === v.id, () => { sel.useVariant(v.id); S.langAdded = null; S.customPicked = false; draw(); },
 			h("strong", {}, vtitle(v)),
 			h("span", { class: "small" }, v.summary),
-			h("span", { class: "small muted" }, t("flash.build.count", { n: S.radio.config[v.id].length, total: supportedCount }))));
+			edit ? null : h("span", { class: "small muted" }, t("flash.build.count", { n: S.radio.config[v.id].length, total: supportedCount }))));
+		// the update's own build, before any change: Custom says what it is
+		const own = edit && !match && S.editFrom?.key === selectionKey(sel) ? S.editFrom.names : null;
 		cards.push(card(!match, () => {
 			S.customPicked = true;
-			for (const g of S.data.groups) S.openGroups.add(g);
+			S.showFeatures = true;
+			if (!edit) for (const g of S.data.groups) S.openGroups.add(g);
 			draw();
 		},
 		h("strong", {}, t("flash.build.custom")),
-		h("span", { class: "small" }, t("flash.build.custom_card_text")),
-		h("span", { class: "small muted" }, t("flash.build.count", { n: [...sel.on].filter((n) => !startCode(n)).length, total: supportedCount }))));
+		h("span", { class: "small" }, !own ? t("flash.build.custom_card_text") : own.length && own.length <= NAMES_MAX
+			? t("flash.build.custom_own_with", { names: new Intl.ListFormat(LANG, { type: "conjunction" }).format(own.map(featureName)) })
+			: t("flash.build.custom_own")),
+		edit ? null : h("span", { class: "small muted" }, t("flash.build.count", { n: [...sel.on].filter((n) => !startCode(n)).length, total: supportedCount }))));
 		// every feature this radio supports, one collapsible group per feature-matrix group, each with its count
 		const groups = S.data.groups.map((g) => {
 			// what this radio can't run is listed too, grayed out, so nobody wonders where it went
@@ -1541,17 +1551,18 @@ function buildView() {
 				S.radio.flash.second ? filePicker(t("flash.build.own_second"), ".bin", (f) => loadOwnSecond(f, draw)) : null,
 				filePicker(t("flash.build.own_manifest"), ".json", async (f) => { S.ownManifest = JSON.parse(new TextDecoder().decode(f.data)); })));
 		wrap.replaceChildren(
-			panel(t("flash.build.title"),
+			panel(t(edit ? "flash.update.edit_build" : "flash.build.title"),
 				// "back up first" only where the original firmware can be backed up before the installation
 				S.radio.status !== "supported" ? notice(t(S.radio.backup?.stock === "none" ? "flash.build.untested_keep_file" : "flash.build.untested", { name: S.radio.name }), "bad") : null,
 				gate?.view(),
 				...options,
-				h("p", {}, t("flash.build.lead")),
+				edit ? null : h("p", {}, t("flash.build.lead")),
 				h("div", { class: "choice-grid", role: "radiogroup" }, cards),
 				packNotice(),
 				startChoice(),
-				h("h3", {}, t("flash.build.features_title")),
-				h("div", { class: "feature-groups" }, groups),
+				!edit ? [h("h3", {}, t("flash.build.features_title")), h("div", { class: "feature-groups" }, groups)]
+					: match ? null : h("details", { open: S.showFeatures, ontoggle: (e) => { S.showFeatures = e.target.open; } },
+						h("summary", {}, t("flash.build.features_all")), h("div", { class: "feature-groups" }, groups)),
 				image));
 	};
 	draw();

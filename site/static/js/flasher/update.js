@@ -4,7 +4,7 @@
 // its features= list matched against the releases), the build the update installs, and the features that came after it.
 //
 //   currentBuild(probe, radio, releases, reported, match, features)   what runs: {kind: "preset" | "custom" | "unknown", ...}
-//   planUpdate(cur, sel, decided)                           the update's selection, and what it adds or must ask
+//   planUpdate(cur, sel, decided)                           the update's selection, what it adds and leaves out
 //
 // An update never moves a radio off its variant, and never changes the language it starts in unless the user picks
 // one: a build from the build service is matched to its variant by its exact switch set (the service's record of it,
@@ -46,6 +46,7 @@ export function releaseOf(probe, releases) {
 // says whether it has them, and the firmware doesn't say start=): the user keeps the language or goes back to English, decided[START_KEEP]
 // known: every switch the build knew: with match its features and off=, exactly; else by its git_time (switchsince.js)
 // packs: for a variant with other languages built in, {name: on} of each language pack the build knew (planUpdate keeps them)
+// on: the switches the build is known to have on: the record's, else what features= and its release name (not all)
 // old: the release entries it came from (releaseOf); each also carries the probe. reported: the names features= can
 // carry (features.json reported). match: the build service's record of the radio's build, {features, from_update}
 // (GET /v1/builds/match), or null
@@ -53,6 +54,9 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	const v = probe.version || {};
 	const old = releaseOf(probe, releases);
 	const said = { probe };
+	const offNames = new Set(split(v.off));
+	said.on = new Set([...split(probe.features), ...(v.preset === "custom" ? [] : split(old.find((e) => e.variant === v.preset)?.features))]
+		.filter((n) => !offNames.has(n)));
 	const told = v.start !== undefined ? { start: startSwitches(v.start) } : {};
 	// off= too long for the reply: left out of it, the preset name isn't (debuglink.md 3.1). A custom build without it
 	// is matched by features= below
@@ -61,6 +65,10 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 		return { ...said, kind: "preset", preset: v.preset, off: null, old, ...told, ...(byTime ? { known: byTime } : {}) };
 	if (v.preset && v.off !== undefined) {
 		const off = split(v.off);
+		// a record of another build at the same commit (a preset built elsewhere): it lacks something the radio reports
+		const switches = new Set([...(match?.features || []), ...Object.values(radio.config).flat()]);
+		if (match && v.preset !== "custom" && [...said.on].some((n) => switches.has(n) && !match.features.includes(n))) match = null;
+		if (match) said.on = new Set(match.features);
 		const known = match ? new Set([...match.features, ...off]) : byTime;
 		// the switches it has on: the record's, else what it knew and off= doesn't name
 		const on = match ? match.features : known && [...known].filter((n) => !off.includes(n) && !radio.unsupported.includes(n));
@@ -151,19 +159,20 @@ function knownBefore(cur, probe) {
 	return new Set([...(cur.off || []), ...split(probe?.features), ...cur.old.flatMap((e) => [...split(e.features), ...split(e.off)])]);
 }
 
-// The update's build on sel (select.js Selection for the radio, current release):
-//   preset: the same variant again; added: its features the old build didn't have (said, nothing to decide)
-//   custom: the same switches; ask: the features since (the user turns each on or off: decided {name: bool})
+// The update's build on sel (select.js Selection for the radio, current release). It asks nothing about features:
+//   preset: the same variant again; added: its features the old build didn't have
+//           optional: features the radio has and the variant no longer includes: [{name, parts}], parts: the ones that
+//           need it. The page says so, and Edit Build starts with them on
+//   custom: the same switches; added: the features since that Full includes, unless one needs a feature the build has off
 //   unknown: the closest variant, for the build step to show
-// A custom build's kept features bring what they need now: added, a new switch (said, not asked: no would drop the
-// feature); needed, one the build had off. dropped: [{name, blockers}] the build had on that this release can't build
-// on the radio, because something it now needs the radio can't have; the user agrees (decided[DROP_OK]) or edits the build.
-// Returns {preset, added, needed, dropped, ask, ready}: ready once every new feature of a custom build is decided
-export const DROP_OK = "*drop";
+// A custom build's kept features bring what they need now: a new switch is in added, one the build had off in needed.
+// dropped: [{name, blockers}] the build had on that this release can't build on the radio, because something it now
+// needs the radio can't have.
+// Returns {preset, added, optional, needed, dropped, startAsk, ready}: ready once startAsk, if any, is answered
 // decided[START_KEEP]: true keeps cur.startAsk's language, false starts the radio in English
 export const START_KEEP = "*start";
 export function planUpdate(cur, sel, decided = {}) {
-	const plan = planSwitches(cur, sel, decided);
+	const plan = planSwitches(cur, sel);
 	// the start language: as the radio has it, or as the user answered when an earlier update may have set it
 	const starts = sel.features.map((f) => f.name).filter((n) => startCode(n));
 	if (cur.start) {
@@ -172,14 +181,14 @@ export function planUpdate(cur, sel, decided = {}) {
 		for (const n of keep) if (sel.supported(n)) sel.set(n, true);
 	}
 	const startAsk = cur.startAsk || [];
-	return { ...plan, startAsk, ready: plan.ready && (!startAsk.length || START_KEEP in decided) };
+	return { ...plan, startAsk, ready: !startAsk.length || START_KEEP in decided };
 }
 
-function planSwitches(cur, sel, decided) {
+function planSwitches(cur, sel) {
 	const known = knownBefore(cur, cur.probe);
 	const fresh = (names) => (known ? names.filter((n) => !known.has(n) && sel.supported(n)) : []);
 	const variants = Object.keys(sel.radio.config);
-	const none = { needed: [], dropped: [], ask: [], ready: true };
+	const none = { optional: [], needed: [], dropped: [] };
 	if (cur.kind === "unknown") {
 		sel.useVariant(variants.includes(cur.guess) ? cur.guess : "full");
 		return { ...none, preset: null, added: [] };
@@ -187,10 +196,10 @@ function planSwitches(cur, sel, decided) {
 	if (cur.kind === "preset" && variants.includes(cur.preset)) {
 		sel.useVariant(cur.preset);
 		for (const [n, on] of Object.entries(cur.packs || {})) sel.set(n, on);
-		return { ...none, preset: cur.preset, added: fresh(sel.radio.config[cur.preset]) };
+		return { ...none, preset: cur.preset, added: fresh(sel.radio.config[cur.preset]), optional: optionalFeatures(cur, sel) };
 	}
-	// a custom build (or a variant this release no longer has): every switch as it was, the new ones as decided. A
-	// start-language switch (langsuggest.js) is no feature to ask about: one off= doesn't name is on only if the radio's
+	// a custom build (or a variant this release no longer has): every switch as it was, the new ones as in Full. A
+	// start-language switch (langsuggest.js) doesn't follow Full: one off= doesn't name is on only if the radio's
 	// build could have had it (START_SINCE), else off and the radio keeps the language it has. Not by release: without
 	// releases nothing counts as new (the newest language came up on every radio updated), and a build made after a
 	// language's merge but before the next release that starts in it would lose it. The service's record of the build
@@ -210,19 +219,35 @@ function planSwitches(cur, sel, decided) {
 		sel.on.delete(n);
 		sel.enable(n);
 	}
+	// a new feature Full includes, unless it would turn on one the build has off. More than one pass: a new one may need
+	// another, listed after it
+	const wanted = news.filter((n) => !startCode(n) && sel.radio.config.full.includes(n));
+	for (let more = true; more;) {
+		more = false;
+		for (const n of wanted) {
+			if (sel.on.has(n)) continue;
+			const was = new Set(sel.on);
+			if (sel.set(n, true).some((x) => !wanted.includes(x))) sel.on = was;
+			else more = true;
+		}
+	}
 	const added = news.filter((n) => !startCode(n) && sel.on.has(n));
 	// on in the radio's build (known, not in off= that leaves out what the radio can't have), now not buildable. Only
 	// with off=: a variant this release dropped, on firmware that doesn't say off=, has no list of what was on
 	const dropped = known && cur.off ? names.filter((n) => known.has(n) && !off.has(n) && !news.includes(n) && sel.allowed(n) && !sel.on.has(n))
 		.map((name) => ({ name, blockers: sel.blockers(name) })) : [];
-	const ask = news.filter((n) => !startCode(n) && !sel.on.has(n));
-	// Off answers first, then On: a feature turned on brings what it needs, whatever order they're asked in, and an
-	// asked one it needs is on and needs no answer
-	for (const n of ask) if (decided[n] !== true) sel.set(n, false);
-	for (const n of ask) if (decided[n] === true) sel.set(n, true);
-	// after the answers: a new feature turned on brings what it needs too
-	const forced = ask.filter((n) => decided[n] !== true && sel.on.has(n));
-	const needed = [...[...off].filter((n) => sel.on.has(n) && !news.includes(n) && !sel.required(n)), ...forced];
-	const ready = ask.every((n) => n in decided || sel.on.has(n)) && (!dropped.length || decided[DROP_OK] === true);
-	return { preset: null, added, needed, dropped, ask, ready };
+	const needed = [...off].filter((n) => sel.on.has(n) && !news.includes(n) && !sel.required(n));
+	return { ...none, added, needed, dropped, preset: null };
+}
+
+// What a preset build has on that its variant, selected in sel, no longer includes and the radio can still have. A
+// feature that needs another of them is one of its parts. Not the languages, which the update keeps, and not the test
+// switches
+function optionalFeatures(cur, sel) {
+	const on = cur.on || new Set(), test = testSwitches(sel.features);
+	const lost = sel.features.map((f) => f.name).filter((n) => on.has(n) && !sel.on.has(n) && sel.supported(n) && !startCode(n)
+		&& !packCode(n) && !test.has(n));
+	const above = (n) => (sel.byName[n].needs?.all || []).find((x) => lost.includes(x));
+	const root = (n, seen = [n]) => (above(n) && !seen.includes(above(n)) ? root(above(n), [...seen, above(n)]) : n);
+	return lost.filter((n) => root(n) === n).map((name) => ({ name, parts: lost.filter((n) => n !== name && root(n) === name) }));
 }

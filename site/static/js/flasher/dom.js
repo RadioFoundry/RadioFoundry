@@ -14,6 +14,12 @@ export const ROOT = globalThis.document?.body.dataset.root || "";
 // the root of the page's language (data-home): links to other pages, so they stay in the visitor's language
 export const HOME = globalThis.document?.body.dataset.home ?? ROOT;
 
+// A string with nodes in it (a link inside a sentence): nodes {name: node, text or a list of them} for its {name}
+// placeholders, fmt as for t(). A list for h()
+export function tNodes(key, nodes, fmt = {}) {
+	return t(key, fmt).split(/(\{\w+\})/).flatMap((part) => nodes[part.slice(1, -1)] ?? [part]);
+}
+
 export function h(tag, attrs = {}, ...children) {
 	const el = document.createElement(tag);
 	for (const [k, v] of Object.entries(attrs || {})) {
