@@ -1391,12 +1391,11 @@ SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 		return;
 	}
 	m->due++;
-	// The fit, where it can matter: of the pattern whose peak is being climbed, and of those the gate lets through
+	// The fit, where it can matter: of the patterns the gate lets through, and of all on a peak being climbed and at the
+	// sample before it (rare, and its two sides place the peak between the samples)
 	if (!m->hold) {
-		unsigned set = gate(m, steps);
+		unsigned set = m->cand_q != Q_NONE ? m->valid : gate(m, steps);
 
-		if (m->cand_q != Q_NONE)
-			set |= 1u << m->cand_sync;
 		if (set)
 			q = search(m, 0, set, &which, &lvl, &off);
 	}
@@ -1417,7 +1416,7 @@ SM_HOT static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 		uint8_t w;
 		int16_t l, o;
 
-		m->cand_prev_q = search(m, 1, 1u << which, &w, &l, &o);	// the peak's near side: the sample before
+		m->cand_prev_q = search(m, 1, m->valid, &w, &l, &o);	// the peak's near side: the sample before
 		m->cand_q = q;
 		m->cand_sync = which;
 		m->cand_lvl = lvl;
