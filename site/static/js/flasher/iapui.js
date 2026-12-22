@@ -107,6 +107,19 @@ function variantNote(vd, radio) {
 // the update mode's protocol object (listen, write)
 export function makeStockRoutes(host) {
 	const { S, ctx, C, boardId, session, busy, loader: makeLoader, fill, stubImage, cableBanner = () => null, reopen } = host;
+	// While the loader's rate is measured (Iap.tune, 10-15 s, only after a garbled reply) the status says so, then shows what it showed before
+	const tuningIn = (status) => {
+		let before = null;
+		return (on) => {
+			if (on) {
+				before = [...status.childNodes];
+				fill(status, h("p", { class: "muted c7-big" }, spinner(), " ", t("flash.iap.tuning")));
+			} else if (before) {
+				fill(status, ...before);
+				before = null;
+			}
+		};
+	};
 	const protocol = () => S().radio.flash.update_mode;
 	// a text in the radio's own words where en.json has one (<key>_<radio id>, what its update mode shows), else the
 	// common one. A second SoC takes its own board's text first, then its radio's
@@ -492,6 +505,7 @@ export function makeStockRoutes(host) {
 			let started = null, erasing = null;
 			try {
 				let loader = new Iap(await cable(), { log: (l) => c.log.add(l), bl2: p.bl2, protect: C().boards[p.board].protect });
+				loader.onTune = tuningIn(status);
 				// what the user is told while the page waits; said again only when it changes
 				let said = null;
 				// spin: the page is listening (not while the cable is out)
@@ -526,6 +540,7 @@ export function makeStockRoutes(host) {
 						if (stop.signal.aborted) throw new Error("stopped");
 						try {
 							loader = new Iap(await cable(), { log: (l) => c.log.add(l), bl2: p.bl2, protect: C().boards[p.board].protect });
+							loader.onTune = tuningIn(status);
 							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
 							quietSince = Date.now();
 							say(null);
@@ -537,7 +552,7 @@ export function makeStockRoutes(host) {
 					}
 					let um = null;
 					try {
-						um = await loader.probe(1500);
+						um = await loader.probe(1500, 0, { hunt: true });
 					} catch (e) {
 						// a port whose device went away refuses writes before its reading ends (link.js SerialStream)
 						if (e?.name !== "NetworkError" && !c.stream?.lost) throw e;
@@ -705,7 +720,7 @@ export function makeStockRoutes(host) {
 			let normal = false;
 			while (Date.now() < until) {
 				if (signal.aborted) throw new Error("stopped");
-				const um = await loader.probe(1500);
+				const um = await loader.probe(1500, 0, { hunt: true });
 				if (um?.version) return;
 				if (um?.stock && !normal) {
 					normal = true;
@@ -736,6 +751,7 @@ export function makeStockRoutes(host) {
 				// for the next try. After a write started, a try needs the radio switched off and into update mode again
 				// (flash.iap.retry_how), which a new listen waits for
 				const loader = c.loader?.ready && c.loader.s === c.stream ? c.loader : (c.loader = makeLoader(c));
+				loader.onTune = tuningIn(status);
 				// a loader that answered the probe is waiting already: its banner was printed before the page asked
 				if (c.iapReady) c.iapReady = false;
 				else if (!loader.ready && silent) await probeUntil(loader, stop.signal);

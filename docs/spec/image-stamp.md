@@ -11,6 +11,8 @@ fact, and no command changes one.
 ## Record
 
 One 32-byte record per image, `image_stamp_t` in `core/app/image_stamp.h`. The build leaves it blank.
+A second SoC's image that runs none of the radio core has no record: the registry's `image_stamp` is false, and its
+release manifest has no `stamp`.
 
 | Offset | Size | Field |
 |---|---|---|

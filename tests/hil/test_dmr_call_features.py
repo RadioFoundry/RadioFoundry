@@ -230,7 +230,7 @@ def test_one_shot_keeps_talkgroup(radio, sdr_bench, pytestconfig):
     window, on the channel's slot; another talkgroup still isn't played (#1814)."""
     _on_dmr_channel(radio, pytestconfig)
     L = radio.link
-    reply_s = radio.view(["features"]).get("set.reply_s")
+    reply_s = radio.view(["radio_set"]).get("set.reply_s")
     try:
         L.setting("reply_s", 30)        # room for the bench calls inside the window
         L.dmr_target(ONE_SHOT_TG, private=False)
@@ -256,6 +256,7 @@ def test_one_shot_keeps_talkgroup(radio, sdr_bench, pytestconfig):
 
 
 @pytest.mark.feature("dmr_voice")
+@pytest.mark.hil_channels("dmr")
 def test_talk_target_requests(radio, pytestconfig):
     """Radio only (nothing transmits): a typed private ID, a contact and back to the channel's talk target; the
     privacy key request. Every change shows in the dmr view. On a stored channel: in the DMR VFO a typed target is the
@@ -263,7 +264,7 @@ def test_talk_target_requests(radio, pytestconfig):
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     radio.go_home()
-    radio.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
+    radio.hil_channel("dmr")
     L = radio.link
     base = radio.view(["dmr"])
     try:
@@ -288,7 +289,7 @@ def test_talk_target_requests(radio, pytestconfig):
 
 
 def _features(radio):
-    return radio.view(["features"])
+    return radio.view(["features", "radio_set"])
 
 
 @pytest.mark.feature("beep")

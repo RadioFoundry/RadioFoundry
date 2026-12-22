@@ -83,6 +83,7 @@ WEAK bool ui_svc_scan_skip(void) { return false; }
 WEAK uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step) { *pct = 0; *step = 0; return UI_FOTA_NONE; }
 #endif
 WEAK bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel) { (void)ref; (void)sel; return false; }
+WEAK void ui_svc_selected_view(const radio_view_t *v) { (void)v; }
 WEAK bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel) { (void)ref; (void)sel; return false; }
 WEAK bool ui_svc_vfo_get(uint8_t index, channel_t *out) { (void)index; (void)out; return false; }
 WEAK uint8_t ui_svc_receivers(void) { return 1; }

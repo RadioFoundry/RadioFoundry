@@ -44,9 +44,9 @@ def home(radio):
         radio.link.vfo(False)
         radio.wait_for(lambda v: v.get("vfo") == "0", what="VFO off")
     yield radio
-    # Leave the radio on Home with the keys unlocked whatever the test did
-    radio.unlock()
-    radio.press("back", LONG)
+    # Leave the radio on Home with the keys unlocked whatever the test did; go_home, not a held Back, which on Home
+    # locks the keys on a board with lock_on_back
+    radio.go_home()
 
 
 @pytest.mark.feature("ui_navigation")
@@ -145,6 +145,7 @@ def test_key_lock(home):
     r.wait_for(lambda v: v.get("ui.locked") == "0", sections=("link",), what="keys unlocked")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ui_navigation")
 @pytest.mark.needs_switch("DMR")
 def test_talk_target_picker_on_long_context(home):
@@ -236,14 +237,9 @@ def test_injected_keys_count_as_activity(home):
 
 
 def on_mode(r, mode):
-    """Home on a channel in mode ('fm' / 'dmr'): the current one, else the first such channel in any zone (restore()
-    puts the zone and channel back). Skips (state) when the codeplug has none"""
-    if r.core().get("vfo") != "1" and r.core().get("mode") == mode:
-        return r
-    try:
-        r.find_channel(None, mode)
-    except AssertionError as e:
-        skip("state", f"no {mode.upper()} channel to test on: {e}")
+    """Home on the HIL zone's channel in mode ('fm' / 'dmr'), never one of the user's (a test that uses it carries
+    @pytest.mark.hil_channels("fm") or ("dmr"); restore() puts the zone and channel back)"""
+    r.hil_channel(mode)
     wait_screen(r, "home")
     return r
 
@@ -272,6 +268,7 @@ def leave_quick(r):
     wait_screen(r, "home")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.needs_switch("DMR")
 def test_quick_timeslot_for_now(home):
@@ -298,6 +295,7 @@ def test_quick_timeslot_for_now(home):
                what="the channel's timeslot back on BACK")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.needs_switch("DMR")
 def test_quick_color_code_for_now(home):
@@ -389,6 +387,7 @@ def test_quick_copy_to_vfo(home):
         r.wait_for(lambda x: vfo_state(r) == before, sections=("core",), what="the VFO's own settings back")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.needs_switch("DMR")
 def test_quick_hear_all_latch(home):
@@ -404,6 +403,7 @@ def test_quick_hear_all_latch(home):
     r.wait_for(lambda x: x.get("dmr.hear_all_latch") == "0", sections=("dmr",), what="hear all off on BACK")
 
 
+@pytest.mark.hil_channels("fm")
 @pytest.mark.feature("fm")
 def test_quick_monitor_latch(home):
     """Quick 5 on an FM channel latches the monitor (squelch open) until Quick 5 again."""
@@ -417,6 +417,7 @@ def test_quick_monitor_latch(home):
     leave_quick(r)
 
 
+@pytest.mark.hil_channels("fm")
 @pytest.mark.feature("vox")
 def test_quick_vox_toggle(home):
     """Quick 6 on an FM channel turns VOX on (setting vox = all) and off again."""
@@ -442,6 +443,7 @@ def test_quick_vox_toggle(home):
     leave_quick(r)
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ui_navigation")
 @pytest.mark.needs_switch("DMR")
 def test_picker_focus_target(home):
@@ -700,6 +702,7 @@ def test_usb_network_switch_row(home):
     wait_screen(r, "home")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("channel_edit")
 @pytest.mark.codeplug_write
 @pytest.mark.needs_switch("DMR")

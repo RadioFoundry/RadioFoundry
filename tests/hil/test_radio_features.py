@@ -59,6 +59,8 @@ Pass criteria:
   txlim.last_hz is the VFO's tx_hz. The harness's own limit is put back.
 - test_tot_warning (radio_tx): tot_s 6, tot_warn_s 3: tot_warning=1 between 2.5 and 4.5 s after key-up, then
   tx_deny=timeout and the state leaves tx between 5.4 and 7.5 s.
+- test_dmr_timeout_setting (radio_tx): change the radio time-out to 3 s on a simplex DMR channel that inherits
+  it. Without reselecting, the next call must end with tx_deny=timeout.
 - test_roger_beep (radio_tx): roger_beep 1, 1.5 s over: roger=1 is seen after PTT release while still transmitting,
   then the state returns to rx within 1 s.
 - test_tone_burst (radio_tx): TONE_BURST 1: state tx and tone_burst=1 within 1 s; TONE_BURST 0: rx within 1 s.
@@ -122,11 +124,11 @@ WORDS = {"set.bcl": {"off": 0, "carrier": 1, "wrong_tone": 2}, "set.scan_resume"
 
 
 def features(radio):
-    return radio.link.view(["features"])
+    return radio.link.view(["features", "radio_set"])
 
 
 def wait_features(radio, pred, timeout=3.0, what="features"):
-    return radio.wait_for(pred, timeout, sections=("features",), what=what)
+    return radio.wait_for(pred, timeout, sections=("features", "radio_set"), what=what)
 
 
 def wait_ui_dual(radio):
@@ -708,6 +710,35 @@ def test_tot_warning(fm_tx):
     assert deny == "timeout", deny
 
 
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.radio_tx
+@pytest.mark.needs_switch("DMR")
+def test_dmr_timeout_setting(radio, pytestconfig):
+    """Change just the time-out after tuning. Any other call reconfiguration could hide #1554."""
+    if "DMR" not in radio.features():
+        skip("not_built", "built without DMR")
+    radio.go_home()
+    radio.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr", simplex=True)
+    radio.lowest_power(absolute=True)
+    if int(radio.view(["dmr"])["dmr.own_id"]) == 0:
+        skip("state", "the radio has no DMR ID")
+    if 0 < int(radio.core()["tot_s"]) <= 6:
+        skip("state", "need an initial time-out longer than the test or off")
+    with settings(radio, tot_s=3):
+        if radio.core()["tot_s"] != "3":
+            skip("state", "the channel has its own time-out")
+        start = time.monotonic()
+        try:
+            radio.link.ptt(True, max_ms=6000)
+            radio.wait_for(lambda v: v.get("state") == "tx", 1.0, what="DMR TX")
+            end = radio.wait_for(lambda v: v.get("state") != "tx", 4.5, what="the new DMR time-out")
+            elapsed = time.monotonic() - start
+            assert end.get("tx_deny") == "timeout", end.get("tx_deny")
+            assert 2.7 <= elapsed <= 5.0, elapsed
+        finally:
+            radio.link.ptt(False)
+
+
 @pytest.mark.feature("fm_tx_tones")
 @pytest.mark.radio_tx
 @pytest.mark.needs_switch("VFO", "FM")
@@ -785,6 +816,7 @@ def test_tone_burst_time_limit(fm_tx):
 
 # ── the SDR bench transmits ───────────────────────────────────────────────
 
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("scan")
 @pytest.mark.rf
 @pytest.mark.bench_service
@@ -797,12 +829,10 @@ def test_scan_stops_on_dmr_call(radio, sdr_bench, pytestconfig):
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     hz = round(freq * 1e6)
     radio.go_home()
-    pos = radio.find_channel(hz, "dmr")
+    radio.hil_channel("dmr")
     cc, dst, private = radio.dmr_call_target(cc, tg)
-    if as_int(radio.core().get("zone_size"), 0) < 2:
-        skip("state", "the DMR test channel's zone has one channel")
     # start somewhere else so the scan has to find it
-    radio.link.zone_pos((pos + 1) % as_int(radio.core()["zone_size"], 1))
+    radio.hil_channel("watch")
     time.sleep(0.2)
     held, done, steps = [], threading.Event(), []
     t0 = time.monotonic()
@@ -863,6 +893,7 @@ def _dmon_on(radio):
             radio.press("back")
 
 
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("scan")
 @pytest.mark.rf
 @pytest.mark.bench_service
@@ -882,9 +913,10 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
     hz = round(freq * 1e6)
     call_cc = (cc + 3) % 16 if how == "other_cc" else cc
     radio.go_home()
-    radio.find_channel(hz, "dmr")
-    if as_int(radio.core().get("zone_size"), 0) < 2:
-        skip("state", "the DMR test channel's zone has one channel")
+    radio.hil_channel("dmr")
+    # The scan reaches the call at this channel: the zone's FM channels may share its frequency (--fm-mhz), and an FM
+    # stop there isn't where the call plays
+    dmr_number = radio.core().get("channel_number")
     if how == "key_mid_scan":
         if radio.link.view(["dmr"]).get("dmr.hear_all_latch") == "1":
             radio.press("back")	# Monitor by default: off, the key turns it on
@@ -892,7 +924,7 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
     else:
         _dmon_on(radio)
     held, latched, done = [], set(), threading.Event()
-    arrived, played, pressed = [], [], []
+    arrived, played, pressed, missed = [], [], [], []
 
     def watch():
         was_here = False
@@ -900,7 +932,7 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
             v = radio.link.view(["core", "features", "dmr"])
             t = time.monotonic()
             scanning = v.get("scan") == "zone"
-            here = scanning and v.get("rx_hz") == str(hz)
+            here = scanning and v.get("channel_number") == dmr_number
             if here and not was_here:
                 arrived.append(t)
             was_here = here
@@ -908,15 +940,24 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
                 played.append(t)
             if v.get("scan_phase") == "hold":
                 held.append(v.get("rx_hz"))
-            # A DMR stop by the dmr section's own dmr.active: the sections are read one request each, and a scan step
-            # between them pairs one stop's mode with another's latch (an FM stop has none)
-            dmr_stop = scanning and v.get("dmr.active") == "1"
+            # A DMR stop by the core's mode and the dmr section's own dmr.active: the sections are read one request
+            # each, and a scan step between them pairs one stop's mode with another's latch (an FM stop has none)
+            dmr_stop = scanning and v.get("mode") == "dmr" and v.get("dmr.active") == "1"
             if how == "key_mid_scan" and not pressed and dmr_stop:
-                # A short press: down then up, as the key sends it (a click gesture doesn't reach the radio task)
-                radio.link.monitor(True)
-                time.sleep(0.1)
-                radio.link.monitor(False)
-                pressed.append(t)
+                if missed and v.get("dmr.hear_all_latch") == "1":
+                    pressed.append(t)       # the press counted as missed took after all
+                else:
+                    # A short press: down then up, as the key sends it (a click gesture doesn't reach the radio task)
+                    radio.link.monitor(True)
+                    time.sleep(0.1)
+                    radio.link.monitor(False)
+                    # A DMR stop lasts a few hundred ms when nothing is heard: the scan may have stepped to an FM
+                    # stop by the time the press arrived, where the key is FM monitor. Pressed again at the next one
+                    a = radio.link.view(["core", "dmr"])
+                    if a.get("channel_number") == v.get("channel_number") and a.get("dmr.active") == "1":
+                        pressed.append(t)
+                    else:
+                        missed.append((v.get("channel_number"), a.get("channel_number"), a.get("mode")))
             elif dmr_stop:
                 # The latch at every DMR stop; after the key, once the press took
                 if how != "key_mid_scan" or (pressed and t > pressed[0] + 0.3):
@@ -942,8 +983,10 @@ def test_scan_digital_monitor_any_talkgroup(radio, sdr_bench, pytestconfig, how)
         first = played[0] if played else None
         came = max((a for a in arrived if first is not None and a <= first), default=None)
         took = first - max(came, t_bench + SCAN_DMON_KEYUP_S) if first is not None and came is not None else None
+        if missed:
+            print(f"monitor key presses that left the DMR stop (stop, channel after, mode after): {missed}")
         print(f"held on {sorted(set(held))}; dmr.hear_all_latch while scanning {sorted(latched)}; "
-              f"played {'%.2f s' % took if took is not None else 'never'} after the scan reached {freq} MHz")
+              f"played {'%.2f s' % took if took is not None else 'never'} after the scan reached channel {dmr_number}")
         assert str(hz) in held, f"the scan never held on {freq} MHz for TG {SCAN_DMON_OTHER_TG} (CC {call_cc})"
         assert how != "key_mid_scan" or pressed, "the monitor key was never pressed (no DMR stop seen while scanning)"
         assert latched == {"1"}, "digital monitor off during the scan"
@@ -1007,41 +1050,29 @@ def squelch_at(radio, level):
 
 
 def _mixed_zone(img, hz, dmr_number, modes):
-    """img with a zone MIX_ZONE of new channels, all receiving on hz: FM, then a copy of DMR channel dmr_number, then
-    a stored P25, NXDN and YSF channel for those in modes. Returns {mode: channel number}"""
+    """img with a scratch zone MIX_ZONE of new channels (hil_zone.scratch_zone), all receiving on hz: FM, then a copy
+    of the HIL zone's DMR channel dmr_number, then a stored P25, NXDN and YSF channel for those in modes. Returns
+    {mode: channel number}"""
     import cps_client
+    import hil_zone
     from test_nxdn import make_nxdn
     from test_p25 import make_p25
     from test_ysf import make_ysf
-    free = [n for n in range(1, 8 * cps_client.CHANNELS_PER_BANK + 1) if cps_client.decode_channel(img, n) is None]
-    if len(free) < len(modes):
-        skip("state", f"the codeplug has {len(free)} free channels, the zone needs {len(modes)}")
-    numbers = dict(zip(modes, free))
     _, dmr_at = cps_client.channel_addr(dmr_number)
+    records = [(f"HIL mix {m.upper()}", bytes(img[dmr_at:dmr_at + cps_client.CHANNEL_SIZE]) if m == "dmr"
+                else cps_client._channel_record("", hz, hz, False)) for m in modes]
+    try:
+        _, free = hil_zone.scratch_zone(img, MIX_ZONE, records)
+    except hil_zone.PlanError as e:
+        skip("state", f"no scratch zone: {e}")
+    numbers = dict(zip(modes, free))
     for mode, n in numbers.items():
-        _, a = cps_client.channel_addr(n)
-        if mode == "dmr":
-            img[a:a + cps_client.CHANNEL_SIZE] = img[dmr_at:dmr_at + cps_client.CHANNEL_SIZE]
-        else:
-            img[a:a + cps_client.CHANNEL_SIZE] = cps_client._channel_record(f"Mix {mode.upper()}", hz, hz, False)
-        cps_client.set_channel_name(img, n, f"Mix {mode.upper()}")
-        bitmap, _ = cps_client.channel_addr(n)
-        i = (n - 1) % cps_client.CHANNELS_PER_BANK
-        img[bitmap + i // 8] |= 1 << (i % 8)
         if mode == "p25":
             make_p25(img, n)
         elif mode == "nxdn":
             make_nxdn(img, n)
         elif mode == "ysf":
             make_ysf(img, n)
-    size = 0xB0 if img[0x806F] <= 4 else 0x30	# the 80- or 16-channel layout (cps_client.zones)
-    slot = next((z for z in range(68) if not img[cps_client.ZONE_BITMAP + z // 8] & (1 << (z % 8))), None)
-    if slot is None:
-        skip("state", "the codeplug has no free zone")
-    base = cps_client.ZONE_DATA + slot * size
-    zone = MIX_ZONE.encode("ascii").ljust(16, b"\xff") + b"".join(n.to_bytes(2, "little") for n in numbers.values())
-    img[base:base + size] = zone.ljust(size, b"\0")
-    img[cps_client.ZONE_BITMAP + slot // 8] |= 1 << (slot % 8)
     return numbers
 
 
@@ -1051,46 +1082,44 @@ def _mixed_zone(img, hz, dmr_number, modes):
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("DMR")
-def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
+@pytest.mark.hil_channels("dmr")
+def test_scan_every_mode(radio, sdr_bench, pytestconfig):
     """A zone scan over FM, DMR, P25, NXDN and YSF channels on one frequency (radio-features.md 2.1, the mixed frequency):
     the bench sends each mode in turn and the scan holds on that mode's channel only. A digital call opens the FM
     squelch, so the FM stop (first in the zone) checks the frequency's digital channels before it holds; an FM
     signal, which none of them hears, holds the FM stop. P25, NXDN and YSF where the radio has them"""
     import tempfile
     import cps_client
-    from test_cps import codeplug_edited, read_backup
     need_scan(radio)
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
     hz = round(freq * 1e6)
     radio.go_home()
-    radio.find_channel(hz, "dmr")
+    radio.hil_channel("dmr")
     dmr_number = as_int(radio.core().get("channel_number"), 0)
+    # The DMR call goes in the channel's color code (an HR_C5000 hears no other) to its talk target, so it plays there
+    cc, dmr_tg, _ = radio.dmr_call_target(cc, tg)
     modes = ["fm", "dmr"]
-    if "P25" in radio.features():
+    digital = sdr_bench.can_fsk4_symbols()      # P25, NXDN and YSF are FSK4 symbols the bench sends
+    if not digital:
+        print("the bench board sends no arbitrary FSK4 symbols: FM and DMR only")
+    if digital and "P25" in radio.features():
         modes.append("p25")
-    if "NXDN" in radio.features():
+    if digital and "NXDN" in radio.features():
         from test_nxdn import AIR_FIT_RX
         if (as_int(radio.link.view(["nxdn"]).get("nxdn.fit4800")) or 0) & AIR_FIT_RX:
             modes.append("nxdn")
-    if "YSF" in radio.features():
+    if digital and "YSF" in radio.features():
         from test_ysf import AIR_FIT_RX
         if (as_int(radio.link.view(["ysf"]).get("ysf.fit")) or 0) & AIR_FIT_RX:
             modes.append("ysf")
-    regions = cps_client.REGIONS["radio"]
-    probe, _ = read_backup(radio, backup_dir, "scanmodes", regions)
+    probe = radio.codeplug_read()
     lo, hi = cps_client.SETTINGS_AREA
     if len(modes) > 2 and cps_client.area_state(probe[lo:hi]) != "valid":
-        skip("state", "the codeplug settings area isn't valid: the restore couldn't take the tags back")
+        skip("state", "the codeplug settings area isn't valid: the edit couldn't be taken back")
     numbers = {}
-    # The DMR call goes in the DMR channel's color code (an HR_C5000 hears no other) to its talk target (a group
-    # contact), so it plays there; --dmr-tg without one
-    _, cc, contact = cps_client.channel_dmr(probe, dmr_number)
-    at = cps_client.CONTACT_BASE + (contact - 1) * 24
-    dmr_dst = [tg]
-    if contact > 0 and probe[at + 20] == 0:     # contact type 0: a group
-        dmr_dst[0] = int(bytes(probe[at + 16:at + 20]).hex())
+    dmr_dst = [dmr_tg]
 
     def edit(img):
         numbers.update(_mixed_zone(img, hz, dmr_number, modes))
@@ -1117,7 +1146,7 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
         if mode == "ysf":
             # To the channel's receive DG-ID, repeated for a zone round or more inside the board's key-up
             from test_ysf import BAUD, DEV_HZ, RX_VOICE_FRAMES, SCAN_KEY_S, STORED_RX_DGID, bench_call
-            data, n = bench_call(tmp, "N0CALL", "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
+            data, n = bench_call(tmp, pytestconfig, "N0CALL", "dn", RX_VOICE_FRAMES, STORED_RX_DGID)
             key_s = min(SCAN_KEY_S, sdr_bench.max_key_s(SCAN_KEY_S + 2) - 2)
             reps = max(1, int(key_s * BAUD / n))
             return sdr_bench.tx_start("fsk4", freq, None, max_s=reps * n / BAUD + 1, symbols=n, hex=data,
@@ -1136,7 +1165,7 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
                                   baud=baud, dev_hz=dev, clip_hz=4064)
 
     results = {}
-    with codeplug_edited(radio, backup_dir, edit, "scanmodes", regions) as (_, edited):
+    with radio.hil_edit(edit) as (_, edited):
         index = next(i for i, z in enumerate(cps_client.zones(edited)) if z[1] == MIX_ZONE)
         radio.go_home()
         radio._req_until(lambda: radio.link.zone(index), lambda v: v.get("zone_name") == MIX_ZONE, MIX_ZONE)
@@ -1225,6 +1254,68 @@ def test_scan_every_mode(radio, sdr_bench, backup_dir, pytestconfig):
 
 # ── scans and battery save against a signal from the SDR bench ───────────
 
+TONE_ZONE = "HIL tone scan"
+TONE_SCAN_TRIALS = 3
+TONE_SCAN_CALL_S = 6.0
+NARROW_SUB_DEV_HZ = 300     # a narrow-band repeater's sub-audio deviation (the bench's default, 500, is a wide one's)
+
+
+@pytest.mark.feature("scan")
+@pytest.mark.rf
+@pytest.mark.codeplug_write
+@pytest.mark.bench_service
+@pytest.mark.hil_channels("dmr")
+@pytest.mark.parametrize("tone", ["ctcss", "dcs"])
+def test_scan_stops_on_narrow_tone(radio, sdr_bench, pytestconfig, tone):
+    """A zone scan over a channel receiving with a tone (CTCSS 156.7 Hz or DCS 023) and a toneless one on another
+    frequency (radio-features.md 2.1, the probe): the bench sends FM with that tone at a narrow-band channel's
+    sub-audio deviation, and the scan holds on the tone channel in every trial. The probe must outlast the tone
+    decoder (#1706: a 350 ms probe missed every such CTCSS call on a software decoder)"""
+    import cps_client
+    import hil_zone
+    need_scan(radio)
+    freq = pytestconfig.getoption("--fm-mhz")
+    word, sub = (0x1567, {"ctcss": 156.7}) if tone == "ctcss" else (0x8023, {"dcs": "023N"})
+    numbers = []
+
+    def edit(img):
+        recs = [(name, cps_client._channel_record("", round(mhz * 1e6), round(mhz * 1e6), False))
+                for name, mhz in (("HIL scan tone", freq), ("HIL scan plain", freq + 0.1))]
+        try:
+            _, free = hil_zone.scratch_zone(img, TONE_ZONE, recs)
+        except hil_zone.PlanError as e:
+            skip("state", f"no scratch zone: {e}")
+        cps_client.set_channel_fm(img, free[0], word)
+        cps_client.set_channel_fm(img, free[1], 0)
+        numbers.extend(free)
+
+    radio.go_home()
+    with radio.hil_edit(edit) as (_, edited):
+        index = next(i for i, z in enumerate(cps_client.zones(edited)) if z[1] == TONE_ZONE)
+        radio.go_home()
+        radio._req_until(lambda: radio.link.zone(index), lambda v: v.get("zone_name") == TONE_ZONE, TONE_ZONE)
+        held = []
+        with sdr_bench.lease():
+            for k in range(TONE_SCAN_TRIALS):
+                radio.link.scan("zone")
+                wait_features(radio, lambda v: v.get("scan") == "zone", 1.0, "scan=zone")
+                time.sleep(1.0)
+                prog = [{"kind": "tone", "hz": 1000, "s": TONE_SCAN_CALL_S, "level": 0.6}]
+                job = sdr_bench.fm_tx_start(freq, prog, max_s=TONE_SCAN_CALL_S + 2, sub_dev_hz=NARROW_SUB_DEV_HZ, **sub)
+                t0, hold_at = time.monotonic(), None
+                while time.monotonic() - t0 < TONE_SCAN_CALL_S and hold_at is None:
+                    v = radio.link.view(["core", "features"])
+                    if v.get("channel_number") == str(numbers[0]) and v.get("scan_phase") in ("hold", "resume"):
+                        hold_at = time.monotonic() - t0
+                    time.sleep(0.1)
+                job.wait(TONE_SCAN_CALL_S + 15)
+                scan_off(radio)
+                held.append(hold_at)
+                print(f"\n{tone} trial {k + 1}: " + ("missed" if hold_at is None else f"held after {hold_at:.1f} s"))
+                time.sleep(2.0)
+    assert all(h is not None for h in held), f"the scan passed the {tone} channel's call: {held}"
+
+
 BENCH_FM_CALL_S = 6.0      # the FM signal's length, as long as the DMR call and under the 10 s key limit
 
 
@@ -1289,6 +1380,7 @@ def test_vfo_scan_stops_on_signal(radio, sdr_bench, pytestconfig):
     assert str(hz) in held, f"the VFO scan never held on {hz}: {sorted(set(held))}"
 
 
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("scan")
 @pytest.mark.feature("dual_watch")
 @pytest.mark.rf
@@ -1301,24 +1393,10 @@ def test_dual_watch_stops_on_call(radio, sdr_bench, pytestconfig):
     need_scan(radio)
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
-    hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
     radio.go_home()
-    pos = radio.find_channel(hz, "dmr")
+    pos = radio.hil_channel("dmr")
     call = radio.dmr_call_target(pytestconfig.getoption("--dmr-cc"), pytestconfig.getoption("--dmr-tg"))
-    size = as_int(radio.core().get("zone_size"), 0)
-    if size < 2:
-        skip("state", "the DMR test channel's zone has one channel")
-    # The other channel: the first in the zone on another frequency (a zone may hold the test frequency twice, as a DMR
-    # and an FM channel)
-    other = None
-    for p in (p for p in range(size) if p != pos):
-        radio.link.zone_pos(p)
-        radio.wait_for(lambda v, p=p: v.get("zone_pos") == str(p), what=f"zone position {p}")
-        if radio.core().get("rx_hz") != str(hz):
-            other = p
-            break
-    if other is None:
-        skip("state", "every other channel in the test channel's zone is on the test frequency too")
+    other = radio.hil_channel("watch")      # selected: dual watch of it and the test channel
     with settings(radio, scan_resume=1):
         radio.link.scan("dual", pos)
         try:
@@ -1345,6 +1423,7 @@ def test_dual_watch_stops_on_call(radio, sdr_bench, pytestconfig):
     assert str(pos) in held, f"dual watch never held on position {pos} (the test channel): {sorted(set(held))}"
 
 
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("dual_watch")
 @pytest.mark.rf
 @pytest.mark.bench_service
@@ -1356,22 +1435,12 @@ def test_dual_watch_second_receiver_dmr_bench(radio, sdr_bench, pytestconfig):
         skip("other_board", "a test of two-receiver radios; this one alternates (test_dual_watch_stops_on_call)")
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
-    hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
     cc = int(pytestconfig.getoption("--dmr-cc"))
     radio.go_home()
-    pos = radio.find_channel(hz, "dmr")
+    pos = radio.hil_channel("dmr")
     call = radio.dmr_call_target(cc, pytestconfig.getoption("--dmr-tg"))
     cc = call[0]
-    size = as_int(radio.core().get("zone_size"), 0)
-    other = None
-    for p in (p for p in range(size) if p != pos):
-        radio.link.zone_pos(p)
-        radio.wait_for(lambda v, p=p: v.get("zone_pos") == str(p), what=f"zone position {p}")
-        if radio.core().get("rx_hz") != str(hz):
-            other = p
-            break
-    if other is None:
-        skip("state", "no other channel in the DMR test channel's zone on another frequency")
+    other = radio.hil_channel("watch")
     results = []
     # A as it is in the codeplug, then A as a DMR channel too (a temporary change: both channels digital)
     for a_dmr in (False, True):
@@ -1489,7 +1558,7 @@ def test_dual_watch_second_receiver_bench(radio, sdr_bench, pytestconfig):
 
 
 @contextlib.contextmanager
-def _dual_dmr_fm(radio, pytestconfig, backup_dir):
+def _dual_dmr_fm(radio, pytestconfig):
     """Dual watch at the lowest power: the FM VFO, selected, on --fm-mhz, and the duplex DMR channel receiving the bench's
     repeater outbound (--outbound-mhz). Yields that channel's (MHz, color code, talk group, timeslot); the VFO, the
     channel and the watch are put back after"""
@@ -1504,7 +1573,7 @@ def _dual_dmr_fm(radio, pytestconfig, backup_dir):
     radio.go_home()
     # radio.link, not a copy: the codeplug edit reopens the port. The radio's own wait may be off, and without one
     # there are no looks
-    with settings(radio, dual_delay_ms=1000), duplex_channel(radio, pytestconfig, backup_dir, dmr):
+    with settings(radio, dual_delay_ms=1000), duplex_channel(radio, dmr):
         ch = radio.view(["core", "channel", "dmr"])
         pos, ts = int(ch["zone_pos"]), int(ch.get("ch.timeslot") or 1)
         cc, tg = int(ch["dmr.cc"]), int(ch.get("dmr.target_id") or 9)
@@ -1548,15 +1617,16 @@ def _over_busy(radio, wait_s=1.5):
     return busy, as_int(v.get("tx_elapsed_ms"), 0)
 
 
+@pytest.mark.hil_channels("dmr_duplex")
 @pytest.mark.feature("dual_watch")
 @pytest.mark.rf
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("DMR", "VFO", "FM")
-def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig, backup_dir):
+def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig):
     """A repeater between calls on the other channel isn't a call: no Busy after an over, and a steady level."""
-    with _dual_dmr_fm(radio, pytestconfig, backup_dir) as (dmr, cc, _, _):
+    with _dual_dmr_fm(radio, pytestconfig) as (dmr, cc, _, _):
         with sdr_bench.lease():
             out = sdr_bench.outbound_start(dmr, cc, 14)
             time.sleep(1.0)
@@ -1578,15 +1648,16 @@ def test_dual_watch_busy_needs_a_call(radio, sdr_bench, pytestconfig, backup_dir
         assert not jumps, f"the level follows the hops: {jumps}"
 
 
+@pytest.mark.hil_channels("dmr_duplex")
 @pytest.mark.feature("dual_watch")
 @pytest.mark.rf
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
 @pytest.mark.needs_switch("DMR", "VFO", "FM")
-def test_dual_watch_busy_for_a_call(radio, sdr_bench, pytestconfig, backup_dir):
+def test_dual_watch_busy_for_a_call(radio, sdr_bench, pytestconfig):
     """A call in progress on the other channel shows Busy in the wait after an over; one on the other slot doesn't."""
-    with _dual_dmr_fm(radio, pytestconfig, backup_dir) as (dmr, cc, tg, ts):
+    with _dual_dmr_fm(radio, pytestconfig) as (dmr, cc, tg, ts):
         seen = {}
         for slot in (ts, 3 - ts):
             with sdr_bench.lease():

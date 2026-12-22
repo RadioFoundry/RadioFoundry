@@ -4,6 +4,7 @@
 // stock firmware uses on it)
 #include <stddef.h>
 #include "spi_nand.h"
+#include "flash/flash_parts.h"
 #include "hal_time.h"
 
 // The bus's command and busy-poll path is hot: it runs from the zero-wait flash where the platform has one
@@ -137,28 +138,11 @@ bool spi_nand_probe(spi_nand_t *nand)
 	return true;
 }
 
-// From the makers' data sheets: Kioxia (0x98) TC58CVG0S3HRAIG / -RAIJ (1 Gbit), TC58CVG1S3HRAIG / -RAIJ (2 Gbit);
-// GigaDevice (0xC8) GD5F1GQ4 / GD5F2GQ4 (1 and 2 Gbit); HeYangTek (0xC9) HYF1GQ4UDACAE (C9 21, 1 Gbit),
-// HYF2GQ4UAACAE (C9 52, 2 Gbit). Only parts with 2 KB pages and 64 pages per block: the driver addresses the chip with
-// the board's page geometry, so a 4 KB-page part (Kioxia's 4 Gbit TC58CVG2S0, 98 CD / ED) isn't listed and keeps the
-// board's size
+// The shared parts table (flash/flash_parts.h)
 uint16_t spi_nand_blocks_of(uint8_t manufacturer, uint8_t device)
 {
-	static const struct {
-		uint8_t mfr, dev;
-		uint16_t blocks;
-	} parts[] = {
-		{ 0x98, 0xC2, 1024 }, { 0x98, 0xE2, 1024 },
-		{ 0x98, 0xCB, 2048 }, { 0x98, 0xEB, 2048 },
-		{ SPI_NAND_MFR_GIGADEVICE, 0xD1, 1024 }, { SPI_NAND_MFR_GIGADEVICE, 0xD2, 2048 },
-		{ SPI_NAND_MFR_HEYANGTEK, 0x21, 1024 }, { SPI_NAND_MFR_HEYANGTEK, 0x52, 2048 },
-	};
-	for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
-		if (parts[i].mfr == manufacturer && parts[i].dev == device) {
-			return parts[i].blocks;
-		}
-	}
-	return 0;
+	const flash_part_t *p = flash_part_find(FLASH_PART_NAND, manufacturer, device);
+	return p != NULL ? p->nand_blocks : 0u;
 }
 
 void spi_nand_fit(spi_nand_t *nand)

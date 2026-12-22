@@ -99,9 +99,9 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 // TX data advance (hrc7000_t.tx_pre_on): the chip's 0.4 ms until the inbound burst's offset against the outbound is
 // measured here. The other FD6818 board needed 1.1 ms
 #define TX_PRE_ON		4u
-// FM TX limiter (FM_DEV_COEF b23:16, hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: the driver's default 4 holds mic audio
-// to about 1.65 kHz peak at 25 kHz (modem-hrc7000.md 8.4). The values measured on the other FD6818 board; at 12.5 kHz a loud whistle and
-// voice peaked at 1.3 kHz (99.9 %) on the SDR bench, so the 12.5 kHz value may still be low. 25 kHz not measured yet
+// FM TX limiter (FM_DEV_COEF b23:16, hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: for audio through the modem's codec ADC
+// (modem-hrc7000.md 8.4). In FM the microphone goes to the FD6818 (PIN_MIC_PATH), whose 0x7D sets its level; these
+// values don't seem to limit it (hardware-dm32.md 9)
 #define FM_TX_LIMIT_12K5	5u
 #define FM_TX_LIMIT_25K		0x0Fu
 #define FD_REG_NOISE		0x65u
@@ -488,9 +488,36 @@ static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -4
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 #endif
 
+#if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
+static bool c4fm_rx;
+
+static uint16_t digital_rx_bw(void)
+{
+	return c4fm_rx ? BOARD_FD6818_B_C4FM_BW : fd.variant->bw_dmr;
+}
+
+// P25 and NXDN share the board's digital mode with DMR. The session opens after the first tune and can
+// span more tunes (a trunked call, or the return to receive after transmitting).
+static void rx_profile(const air_profile_t *p)
+{
+	bool wide = rf_b && p != NULL && p->shape == AIR_SHAPE_C4FM && p->sym_rate == 4800;
+	if (wide != c4fm_rx) {
+		c4fm_rx = wide;
+		if (mode == RADIO_MODE_DMR && have_rx && !transmitting) {
+			fd6818_set_bandwidth(&fd, digital_rx_bw());
+		}
+	}
+}
+#else
+static uint16_t digital_rx_bw(void) { return fd.variant->bw_dmr; }
+#endif
+
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
 	.air_verified = true,
+#if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
+	.rx_profile = rx_profile,
+#endif
 #if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
 	.copy = &dm32_copy,
 #endif
@@ -658,7 +685,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		// receiving already
 	} else if (mode == RADIO_MODE_DMR) {
 		fd6818_set_freq(&fd, synth_hz(hz));
-		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
+		fd6818_set_bandwidth(&fd, digital_rx_bw());
 		fd6818_set_state(&fd, FD6818_STATE_RX);
 	} else {
 		fd6818_set_freq(&fd, synth_hz(hz));
