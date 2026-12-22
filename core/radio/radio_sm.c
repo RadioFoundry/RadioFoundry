@@ -2179,6 +2179,18 @@ static void dmr_configure(radio_sm_t *sm)
 	}
 #endif
 	dmr_call_configure(&cfg);
+#if CONFIG_DMR_TRUNK
+	if (sm->t3_on && t3m.state == T3_FOLLOW && !t3m.call.data) {
+		const t3_call_t *c = &t3m.call;
+		if (!c->ours) {
+			dmr_call_expect(c->group, c->dst, c->src);
+		} else if (c->group) {
+			dmr_call_expect(true, c->dst, 0);	// who answers our call is anybody
+		} else {
+			dmr_call_expect(false, cfg.own_id, c->dst);
+		}
+	}
+#endif
 #if CONFIG_SIG_TONES
 	sm->dmr_end_wait = false;	// a pending end tone belongs to the channel it was sent on
 #endif
@@ -2448,6 +2460,7 @@ static void dmr_begin(radio_sm_t *sm)
 	// restart, 390-600 ms later: longer than a scan's dwell (gotchas 17.2). A start (set_mode) searches anyway
 	if (sm->dmr_running && sm->dmr_rx_hz != sm->view.ch.rx_hz) {
 		board.dmr->rx_restart();
+		dmr_call_moved();
 	}
 	sm->dmr_rx_hz = sm->view.ch.rx_hz;
 	dmr_load_channel(sm);

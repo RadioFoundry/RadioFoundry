@@ -560,8 +560,13 @@ drops those: a trunked channel stays on **Searching**, and calls on a DMR channe
 a system, turn on **Accept Invalid CRC** for its channels in the Codeplug Editor's channel settings. It works on DMR,
 DMR trunked and P25 trunked channels, and is off on a new channel.
 
+- It also lets the radio join a call already in progress on such a system, so scan stops on it and the call plays
+  from the next superframe. Some radios hear such a call only from its
+  start. The [Radio Reference](23-radios.md) says which.
 - The radio takes a message that fails its checksum only when the same message failed shortly before. These systems
-  repeat their messages; a message damaged on the air rarely comes out the same twice.
+  repeat their messages; a message damaged on the air rarely comes out the same twice. On a trunked channel, a call to
+  a talkgroup in the channel's list is followed from the first message, unless the radio knows the call's frequency only
+  from the system's fixed channel plan.
 - On a trunked channel the radio doesn't register, answer or call while the last control message it took failed its
   checksum. On a system whose messages all fail, it only listens, and PTT is refused.
 - Leave it off on systems the radio hears normally.
