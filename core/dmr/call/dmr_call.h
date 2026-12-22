@@ -43,7 +43,7 @@
 #define DMR_CALL_FADE_MS		390	// no voice burst on the call for this long ends it (13 slots)
 #define DMR_CALL_RESUME_MS		1500	// the same LC this soon after a call faded is that call, not a new one
 #define DMR_CALL_WAKEUP_ATTEMPTS	3
-#define DMR_CALL_WAKEUP_LISTEN_MS	600	// after each BS_Dwn_Act
+#define DMR_CALL_WAKEUP_LISTEN_MS	360	// T_SyncWu after BS_Dwn_Act (TS 102 361-1 F.1)
 #define DMR_CALL_REPEATER_HOLD_MS	300	// the repeater counts as up this long after its outbound was last seen
 #define DMR_CALL_SLOT_VERIFY_MS		1000	// an aligned key-up waits this long for hal_dmr_modem_t.slot_verified, then is denied
 #define DMR_CALL_LBT_DMO_MS		120	// machine traffic: quiet needed before sending (gotcha 3.6)
@@ -54,7 +54,7 @@
 typedef enum {
 	DMR_SFR_RX_REPEATER,	// the repeat only: the talker's own copy is dropped
 	DMR_SFR_RX_FIRST,	// both: each voice burst played once, whichever copy comes first
-	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR_DUALPATH_RX)
+	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR)
 	DMR_SFR_RX_NUM
 } dmr_sfr_rx_t;
 #define DMR_SFR_DUALPATH_MS		120	// a burst with a failed frame waits this long for the other copy (90 ms behind)
@@ -120,6 +120,7 @@ typedef struct {
 	dmr_target_t talk_target;
 	dmr_listen_filter_t listen;
 	dmr_access_t access;		// voice PTT policy
+	uint16_t memory;		// stored channel number, 0 outside ordinary memory operation
 	uint16_t access_wait_ms;	// polite and busy: wait this long for the channel (0 = refuse at once)
 	uint8_t reply_window_s;		// group calls: 0 = off, up to 30
 	uint8_t reply_window_private_s;	// private calls: 0 = reply_window_s, up to 30
@@ -363,8 +364,12 @@ void dmr_call_set_rx_trace(bool on);
 // a call on our slot; RMO 180 ms without bursts on our slot, no call, and the last call over DMR_CALL_RMO_HANG_MS ago
 bool dmr_call_channel_clear(uint32_t now_ms);
 // Activity on the channel for the scan: the poll time of the last burst (not idle) on our slot with our color code,
-// a call or not (a late entry before its LC is known counts). False if none since the stack was initialized
-bool dmr_call_last_activity(uint32_t *ms);
+// a call or not (a late entry before its LC is known counts). slot_known: through a repeater, only bursts whose slot
+// is known. False if none since the stack was initialized
+bool dmr_call_last_activity(uint32_t *ms, bool slot_known);
+// The channel heard: the poll time of the last burst with our color code, any slot or kind (a repeater's idle bursts
+// too). False if none since the stack was initialized
+bool dmr_call_last_heard(uint32_t *ms);
 
 // --- Data and CSBK (core/dmr/dmrDataService.c sits on these) ---
 

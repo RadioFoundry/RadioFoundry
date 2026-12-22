@@ -108,6 +108,15 @@ typedef struct {
 void hostlink_set_tnc(const hostlink_tnc_t *tnc);
 // Bytes to the host; only from the host link task (the CPS handler, the hotspot, the side protocol)
 size_t hostlink_write(const uint8_t *buf, size_t len);
+// The same to the serial port the current request came from, never UDP serial (PPP's own frames)
+size_t hostlink_port_write(const uint8_t *buf, size_t len);
+// The current request came from another port than board.host_port (the Bluetooth module's serial link,
+// CONFIG_BT_HOSTLINK; docs/spec/bluetooth.md 6): what only a cable may do is refused
+bool hostlink_remote(void);
+#if CONFIG_BT_HOSTLINK
+// Bytes the port not active dropped while a protocol held the active one
+uint32_t hostlink_port_drops(void);
+#endif
 
 // Bytes an idle port dropped as line noise since boot, for the debug link
 uint32_t hostlink_noise_bytes(void);
