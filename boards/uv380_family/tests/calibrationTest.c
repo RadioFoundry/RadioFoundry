@@ -236,9 +236,9 @@ static void test_odd_points_ignored(void)
 	CHECK(uvf_cal_at(452400000, &p) && p.dmr_q == 33);	// just above point 6 (4524)
 	CHECK(uvf_cal_at(469900000, &p) && p.dmr_q == 32);	// point 8
 	// Between two even points the line passes the odd point at the neighbors' mean
-	CHECK(uvf_cal_at(433400000, &p) && p.dmr_q == 35);	// the brief's case: 35 (today 45)
-	CHECK(uvf_cal_at(430000000, &p) && p.dmr_q == 35);	// today 50
-	CHECK(uvf_cal_at(439000000, &p) && p.dmr_q == 35);	// 4390 is between 35 (4349) and the mean 34 (4436), truncated; today's code gives 37
+	CHECK(uvf_cal_at(433400000, &p) && p.dmr_q == 35);	// the stored odd point there is 50
+	CHECK(uvf_cal_at(430000000, &p) && p.dmr_q == 35);
+	CHECK(uvf_cal_at(439000000, &p) && p.dmr_q == 35);	// 4390 is between 35 (4349) and the mean 34 (4436), truncated
 	// Past the last point the value holds, and so does the power drive
 	CHECK(uvf_cal_at(480000000, &p) && p.dmr_q == 32 && p.power_dac[3] == 168 * 16);
 	CHECK(uvf_cal_at(469900000, &p) && p.power_dac[3] == 168 * 16);
