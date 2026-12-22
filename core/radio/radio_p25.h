@@ -137,6 +137,9 @@ const p25p2_stats_t *radio_p25_p2_stats(void);
 
 // Transmitting on a trunked channel (radio task; docs/spec/p25-trunking.md 7). The follower's transmit side is on
 bool radio_p25_trunk_tx(void);
+bool radio_p25_reselect(const channel_t *ch, uint16_t number);
+bool radio_p25_depart(void);
+bool radio_p25_departing(void);
 // PTT pressed or released: pressed, RADIO_TRUNK_WHY_NONE when a voice request goes out, else why not
 uint8_t radio_p25_trunk_ptt(bool down);
 // After PTT: RADIO_P25T_WAIT while the request waits, GO when the grant is in and the receiver on the voice channel

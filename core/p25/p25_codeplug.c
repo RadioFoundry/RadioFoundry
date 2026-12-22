@@ -209,6 +209,17 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN])
 	out[17] = i->type == P25_IDEN_TDMA ? i->slots : 0u;
 }
 
+void p25_trunk_target(uint16_t number, const channel_t *ch, uint16_t *group, bool *all)
+{
+	uint32_t tg;
+	bool unit;
+	talk_target(ch, &tg, &unit);
+	*group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
+	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
+	int n = codeplug_tag_params(number, ch, p, 1);
+	*all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;
+}
+
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 {
 	uint8_t b[24 + CODEPLUG_SYS_HDR];
@@ -265,13 +276,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 		}
 	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
 
-	uint32_t tg;
-	bool unit;
-	talk_target(ch, &tg, &unit);
-	out->talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
-	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
-	int n = codeplug_tag_params(number, ch, p, 1);
-	out->follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;
+	p25_trunk_target(number, ch, &out->talk_group, &out->follow_all);
 	if ((t.flags & P25_TAG_NO_FALLBACK) == 0) {
 		bool own = (t.flags & CODEPLUG_TAG_FALLBACK) != 0;
 		uint16_t fb = own ? t.fb_chan : sy.fb_chan;

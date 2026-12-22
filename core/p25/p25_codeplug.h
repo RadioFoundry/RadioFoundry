@@ -51,6 +51,7 @@ typedef struct {
 	bool target_unit;	// target is a unit (a private contact)
 	bool talkaround;
 } p25_conv_cfg_t;
+void p25_trunk_target(uint16_t number, const channel_t *ch, uint16_t *group, bool *all);
 // Channel number's set-up from its tag, the radio-wide record and its record ch (read by codeplug_channel); false when
 // it isn't a live P25 conventional channel
 bool p25_conv_load(uint16_t number, const channel_t *ch, p25_conv_cfg_t *out);

@@ -52,7 +52,8 @@
 #define P25_ACC_SITE_MS		2000	// system verified, site's identity not heard yet: register anyway
 #define P25_ACC_ANSWER_MS	1000	// an inbound block without an answer: sent again
 #define P25_ACC_TRIES		3	// sends of one request
-#define P25_ACC_GAP_MS		100	// a resend waits this much plus up to P25_ACC_GAP_MS x 3 at random
+#define P25_ACC_GAP_MS		100	// initial request jitter
+#define P25_ACC_RETRY_SPAN_MS	188	// whole milliseconds in 0..5 x 37.5 ms (AABD-B 4.1.3 and 17)
 #define P25_ACC_BUSY_MS		20	// the inbound channel busy: look again after this plus up to 3 times it
 #define P25_ACC_RETRY_MS	10000	// registration unanswered: the wait before the next round, doubled each round
 #define P25_ACC_RETRY_MAX	60000
@@ -134,6 +135,7 @@ enum {
 	P25_REG_RETRY,		// no answer, or a failure: tried again later
 	P25_REG_NO_TX,		// no inbound frequency for this control channel
 	P25_REG_BLOCKED,	// a blocked WACN or system ID: nothing is sent until the follower restarts
+	P25_REG_LEAVING,	// awaiting deregistration on the old control channel
 };
 // A voice request (view.req)
 enum {
@@ -200,6 +202,7 @@ typedef struct {
 	uint32_t rng;
 	uint8_t pend;		// the inbound opcode waiting to go or for its answer, 0xFF none
 	uint8_t tries;
+	bool acked : 1;		// interim network acknowledgment
 	bool sent : 1;		// pend went: waiting for its answer
 	bool heard : 1;		// a block decoded since the last tune
 	bool site_heard : 1;	// the site's identity heard on the control channel held
@@ -247,6 +250,9 @@ typedef struct {
 // Begin hunting (the first tune is asked from here). cfg and hooks stay the caller's until end
 void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_follow_hooks_t *hooks, void *ctx,
 		      uint32_t now);
+// Radio task, with the same exclusion as tick. The caller has updated cfg for the selected group.
+void p25_follow_reselect(p25_follow_t *f, uint32_t now);
+bool p25_follow_deregister(p25_follow_t *f, uint32_t now);
 void p25_follow_end(p25_follow_t *f);
 // The receiver is on the frequency of the last tune
 void p25_follow_retuned(p25_follow_t *f, uint32_t now);

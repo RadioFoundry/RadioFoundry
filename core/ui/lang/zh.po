@@ -5325,6 +5325,16 @@ msgid "Finding system"
 msgstr "搜索中"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_LEAVING"
+msgid "Leaving system"
+msgstr "正在退出系统"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_AFF"
+msgid "Affiliating"
+msgstr "正在加入通话组"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_WAIT"
 msgid "Wait"
 msgstr "请等待"
