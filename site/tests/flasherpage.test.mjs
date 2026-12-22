@@ -59,6 +59,15 @@ test("practice mode: Detect Radio connects nothing on a radio the practice run h
 	}
 });
 
+test("a preset whose VERSION reply has no off= updates as that preset, without the build step", async () => {
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { preset: "amateur", off: null }) });
+	await p.press("Connect", 300);
+	await p.until(/Amateur/);
+	assert.doesNotMatch(p.text(), /Not known|check the features/);
+	await p.press("Update", 300);
+	assert.deepEqual(builtFor(p), [OWN.id]);
+});
+
 test("a running radio of each board a card covers is recognized by Update > Connect and Detect Radio, and its board is built", async () => {
 	for (const b of COVERED) {
 		const radio = new FakeVersionRadio(b.name);

@@ -34,6 +34,15 @@ class Dependencies(unittest.TestCase):
 					todo += feats[n]["needs"]["all"]
 
 
+class Reported(unittest.TestCase):
+	def test_names_the_switches_a_radio_reports(self):
+		# read from core/hostlink/build_info.c: empty, no radio with older firmware is recognized
+		names = repo.reported_features()
+		for n in ("FM", "DMR", "HOTSPOT_SPLIT", "SNMP", "HOSTLINK"):
+			self.assertIn(n, names)
+		self.assertNotIn("DMR_DATA_CORE", names)
+
+
 class RadioBands(unittest.TestCase):
 	def test_receive_only_bands_omit_unwritten_features(self):
 		site = SimpleNamespace(t=lambda _lang, key: {

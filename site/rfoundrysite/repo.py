@@ -491,9 +491,11 @@ def reported_features():
 	installer matches that list against the releases to tell which build an older radio runs."""
 	with open(path("core", "hostlink", "build_info.c"), encoding="utf-8") as f:
 		src = f.read()
-	block = re.search(r'const char build_features\[\] =(.*?);', src, re.S)
+	block = re.search(r'\bchar features\[\] =(.*?)";', src, re.S)
+	if not block:
+		raise SourceError("core/hostlink/build_info.c: no features[] list")
 	# switches only: a derived name in the list (DMR_DATA_CORE) is in no release's features, so it would match none
-	return sorted(set(re.findall(r'"([A-Z0-9_]+),?"', block.group(1))) & set(feature_names())) if block else []
+	return sorted(set(re.findall(r'"([A-Z0-9_]+)', block.group(1))) & set(feature_names()))
 
 
 def can_flash(fl, flash):

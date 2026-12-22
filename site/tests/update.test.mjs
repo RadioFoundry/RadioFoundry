@@ -7,9 +7,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { DROP_OK, START_KEEP, currentBuild, planUpdate, releaseOf, sameVariant } from "../static/js/flasher/update.js";
+import { DROP_OK, PRESET_SINCE, START_KEEP, currentBuild, planUpdate, releaseOf, sameVariant } from "../static/js/flasher/update.js";
 import { Selection } from "../static/js/flasher/select.js";
-import { START_SINCE } from "../static/js/flasher/langsuggest.js";
+import { START_SINCE, startKnownAt } from "../static/js/flasher/langsuggest.js";
+import { knownAt } from "../static/js/flasher/switchsince.js";
 import { readFileSync } from "node:fs";
 
 // A radio with five switches: B needs A; NEW came in the second release
@@ -305,12 +306,13 @@ const LRADIO = { ...RADIO, config: { full: ["A", "B", "C", "NEW", "LANG_ES"], am
 const lsel = () => new Selection(LRADIO, LFEATS, [{ id: "full" }, { id: "amateur" }]);
 const svc = (off, version = {}) => probe({ git: "dddd444", git_time: "1794900000", preset: "custom", off, ...version });
 
-test("a variant is a variant whatever its start language", () => {
+test("a variant is a variant whatever its languages", () => {
 	const full = ["A", "B", "C", "LANG_ES"];
 	assert.ok(sameVariant(full, full));
 	assert.ok(sameVariant([...full, "LANG_DEFAULT_ES"], full));
 	assert.ok(sameVariant([...full, "LANG_FR", "LANG_DEFAULT_FR"], full));
-	assert.ok(!sameVariant([...full, "LANG_FR"], full));
+	assert.ok(sameVariant([...full, "LANG_FR"], full));
+	assert.ok(sameVariant(["A", "B", "C"], full));
 	assert.ok(!sameVariant(["A", "B", "LANG_ES"], full));
 });
 
@@ -373,4 +375,103 @@ test("a custom service build keeps its switches and asks about the ones newer th
 	assert.deepEqual([plan.ask, plan.ready], [["NEW", "LANG_FR"], false]);	// the French pack is new to it too
 	assert.deepEqual([...s.on].sort(), ["A", "B", "LANG_ES"]);
 	assert.ok(!s.on.has("LANG_DEFAULT_FR") && !s.on.has("LANG_FR"));
+});
+
+// Real switch names, so switchsince.js knows when each came: RADIO's Full has lost SPLIT-like ones (SNMP, NET_RIGCTL)
+// since, a test switch is on by default nowhere, and VOLUME_BAR is a switch no more
+const RFEATS = ["FM", "DMR", "SNMP", "NET_RIGCTL", "VIBRATE", "YSF", "LANG_ES", "LANG_ZH", "LANG_DEFAULT_ES", "LANG_DEFAULT_ZH"]
+	.map((name) => ({ name, group: "Radio", needs: { all: name.startsWith("LANG_DEFAULT_") ? [`LANG_${name.slice(13)}`] : [], any: [] } }))
+	.concat({ name: "VOICE_CAPTURE", group: "Bench", needs: { all: [], any: [] } });
+const RRADIO = { ...RADIO, config: { full: ["FM", "DMR", "YSF", "LANG_ES"], amateur: ["FM", "YSF", "LANG_ES"] } };
+const rsel = () => new Selection(RRADIO, RFEATS, [{ id: "full" }, { id: "amateur" }]);
+const running = (version, match = null) => currentBuild(probe({ git: "abc", ...version }), RRADIO, [], [], match, RFEATS);
+const BEFORE = String(PRESET_SINCE - 1), AFTER = "1796162982";	// VOICE_CAPTURE is in both, YSF in neither
+const record = (...features) => ({ features, from_update: false });
+
+test("a reply without off= (too long for it) still names the preset and the start language", () => {
+	const cur = running({ git_time: AFTER, preset: "amateur", start: "es" });
+	assert.deepEqual([cur.kind, cur.preset, cur.start], ["preset", "amateur", ["LANG_DEFAULT_ES"]]);
+	const s = rsel(), plan = planUpdate(cur, s);
+	assert.deepEqual([plan.preset, plan.added, plan.ready], ["amateur", ["YSF"], true]);
+	assert.deepEqual([...s.on].sort(), ["FM", "LANG_DEFAULT_ES", "LANG_ES", "YSF"]);
+	// a custom one can't be told from features= alone, but its start language stays
+	const custom = running({ git_time: AFTER, preset: "custom", start: "es" });
+	assert.deepEqual([custom.kind, custom.start], ["unknown", ["LANG_DEFAULT_ES"]]);
+	planUpdate(custom, s);
+	assert.ok(s.on.has("LANG_DEFAULT_ES"));
+});
+
+test("a preset from before the service named it, with switches since retired or dropped from it, is that preset", () => {
+	const on = ["FM", "DMR", "SNMP", "NET_RIGCTL", "VOLUME_BAR", "LANG_ES"], off = "VIBRATE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	for (const match of [record(...on), null]) {
+		const cur = running({ git_time: BEFORE, preset: "custom", off: `${off},VOICE_CAPTURE` }, match);
+		assert.deepEqual([cur.kind, cur.preset], ["preset", "full"]);
+		const s = rsel();
+		assert.ok(planUpdate(cur, s).ready);
+		assert.equal(s.matches(), "full");
+	}
+	// amateur leaves DMR out
+	assert.equal(running({ git_time: BEFORE, preset: "custom", off: `${off},DMR,VOICE_CAPTURE` }).preset, "amateur");
+	// lacks FM: the user's own. So is one with more, made since the service names the presets
+	assert.equal(running({ git_time: BEFORE, preset: "custom", off: `${off},FM` }, record(...on.slice(1))).kind, "custom");
+	assert.equal(running({ git_time: AFTER, preset: "custom", off, start: "en" }, record(...on)).kind, "custom");
+});
+
+test("test switches don't make a build custom, and an update turns on no new one", () => {
+	const off = "SNMP,NET_RIGCTL,VIBRATE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	const cur = running({ git_time: AFTER, preset: "custom", off, start: "en" }, record("FM", "DMR", "VOICE_CAPTURE", "LANG_ES"));
+	assert.deepEqual([cur.kind, cur.preset], ["preset", "full"]);
+	const s = rsel();
+	planUpdate(cur, s);
+	assert.equal(s.matches(), "full");
+	// a custom build from before VOICE_CAPTURE: neither turned on nor asked about, with a build time or without one
+	for (const git_time of ["1794400000", undefined]) {
+		const own = running({ git_time, preset: "custom", off: "DMR,FM,SNMP,NET_RIGCTL,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH" });
+		assert.equal(own.kind, "custom");
+		const plan = planUpdate(own, s);
+		assert.ok(!s.on.has("VOICE_CAPTURE") && !plan.ask.includes("VOICE_CAPTURE"));
+	}
+});
+
+test("a feature the radio can't have now doesn't make a build custom", () => {
+	const off = "SNMP,NET_RIGCTL,VOICE_CAPTURE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	const build = (radio) => currentBuild(probe({ git: "abc", git_time: AFTER, preset: "custom", off, start: "en" }), radio, [], [],
+		record("FM", "DMR", "VIBRATE", "LANG_ES"), RFEATS);
+	assert.equal(build(RRADIO).kind, "custom");
+	for (const key of ["unsupported", "not_written", "unconfirmed"])
+		assert.equal(build({ ...RRADIO, [key]: ["VIBRATE"] }).preset, "full");
+});
+
+test("a preset with other languages is that preset, and its update keeps them", () => {
+	const off = "SNMP,NET_RIGCTL,VIBRATE,VOICE_CAPTURE,LANG_ES,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	const cur = running({ git_time: AFTER, preset: "custom", off, start: "en" }, record("FM", "DMR", "LANG_ZH"));
+	assert.deepEqual([cur.kind, cur.preset, cur.packs], ["preset", "full", { LANG_ES: false, LANG_ZH: true }]);
+	const s = rsel();
+	assert.equal(planUpdate(cur, s).preset, "full");
+	assert.deepEqual([...s.on].sort(), ["DMR", "FM", "LANG_ZH", "YSF"]);
+});
+
+test("without the service's record, the build's time says which switches are new to it", () => {
+	const cur = running({ git_time: AFTER, preset: "custom", off: "DMR,SNMP,NET_RIGCTL,VOICE_CAPTURE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH", start: "en" });
+	assert.equal(cur.kind, "custom");
+	const s = rsel(), plan = planUpdate(cur, s);
+	assert.deepEqual([plan.ask, plan.ready], [["YSF"], false]);
+	assert.deepEqual([...s.on].sort(), ["FM", "LANG_ES", "VIBRATE"]);
+});
+
+test("without a record or start=, a start language is asked about, never taken as the radio's", () => {
+	// off= doesn't name Chinese: on, or the radio couldn't have it then
+	const cur = running({ git_time: BEFORE, preset: "custom", off: "VIBRATE,VOICE_CAPTURE,LANG_DEFAULT_ES" });
+	assert.deepEqual([cur.preset, cur.startAsk], ["full", ["LANG_DEFAULT_ZH"]]);
+	const s = rsel();
+	assert.equal(planUpdate(cur, s).ready, false);
+	planUpdate(cur, s, { [START_KEEP]: false });
+	assert.equal(s.matches(), "full");
+});
+
+test("what a build knew by its time: every switch in the tree then, the start languages too", () => {
+	const names = ["FM", "YSF", "P25", "LANG_DEFAULT_ZH", "LATER"];
+	assert.deepEqual([...knownAt(names, AFTER)], ["FM", "P25", "LANG_DEFAULT_ZH"]);
+	assert.ok(startKnownAt("LANG_DEFAULT_ZH", AFTER));
+	assert.equal(knownAt(names, undefined), null);
 });

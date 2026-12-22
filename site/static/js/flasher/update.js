@@ -3,14 +3,25 @@
 // Updating a radio that runs RadioFoundry: which build it runs (the debug link's preset= and off=, or on older firmware
 // its features= list matched against the releases), the build the update installs, and the features that came after it.
 //
-//   currentBuild(probe, radio, releases, reported, match)   what runs: {kind: "preset" | "custom" | "unknown", ...}
+//   currentBuild(probe, radio, releases, reported, match, features)   what runs: {kind: "preset" | "custom" | "unknown", ...}
 //   planUpdate(cur, sel, decided)                           the update's selection, and what it adds or must ask
 //
 // An update never moves a radio off its variant, and never changes the language it starts in unless the user picks
 // one: a build from the build service is matched to its variant by its exact switch set (the service's record of it,
 // match: GET /v1/builds/match), and the start language comes from VERSION start= or that record.
 
-import { START_SINCE, startCode, startKnownAt } from "./langsuggest.js";
+import { START_SINCE, packCode, startCode, startKnownAt } from "./langsuggest.js";
+import { knownAt } from "./switchsince.js";
+
+// The commit time (#643) from which the build service says preset=<variant> for a build that is one. An older service
+// build says custom whatever it is, so one with all of a variant and something more is that variant from before a
+// feature left it. On a newer one the something more is the user's choice
+export const PRESET_SINCE = 1794924691;
+
+// The test switches (docs/feature-matrix.md's group of that name). An older update page turned them on by itself, so
+// they don't make a build custom, and an update never turns on a new one
+const TEST_GROUP = "Bench";
+const testSwitches = (features) => new Set(features.filter((f) => f.group === TEST_GROUP).map((f) => f.name));
 
 const split = (s) => String(s || "").split(",").filter(Boolean);
 
@@ -31,39 +42,50 @@ export function releaseOf(probe, releases) {
 //   {kind: "custom", off, old}           a build of its own, every switch known
 //   {kind: "unknown", guess, old}        older firmware whose features= list fits no one variant; guess: the closest
 // start: the start-language switches it has on (planUpdate keeps them); null: not known (the off= rule applies)
-// startAsk: start switches an earlier update may have turned on by mistake (an Update asked for this build, and the
-// firmware doesn't say start=): the user keeps the language or goes back to English, decided[START_KEEP]
-// known: with match, every switch the build knew (its features and off=), exactly
+// startAsk: start switches an earlier update may have turned on by mistake (an Update asked for this build, or no record
+// says whether it has them, and the firmware doesn't say start=): the user keeps the language or goes back to English, decided[START_KEEP]
+// known: every switch the build knew: with match its features and off=, exactly; else by its git_time (switchsince.js)
+// packs: for a variant with other languages built in, {name: on} of each language pack the build knew (planUpdate keeps them)
 // old: the release entries it came from (releaseOf); each also carries the probe. reported: the names features= can
 // carry (features.json reported). match: the build service's record of the radio's build, {features, from_update}
 // (GET /v1/builds/match), or null
-export function currentBuild(probe, radio, releases, reported, match = null) {
+export function currentBuild(probe, radio, releases, reported, match = null, features = []) {
 	const v = probe.version || {};
 	const old = releaseOf(probe, releases);
 	const said = { probe };
+	const told = v.start !== undefined ? { start: startSwitches(v.start) } : {};
+	// off= too long for the reply: left out of it, the preset name isn't (debuglink.md 3.1). A custom build without it
+	// is matched by features= below
+	const byTime = features.length ? knownAt(features.map((f) => f.name), v.git_time) : null;
+	if (v.preset && v.preset !== "custom" && v.off === undefined)
+		return { ...said, kind: "preset", preset: v.preset, off: null, old, ...told, ...(byTime ? { known: byTime } : {}) };
 	if (v.preset && v.off !== undefined) {
 		const off = split(v.off);
-		const on = match ? match.features : null;
-		const told = v.start !== undefined ? startSwitches(v.start) : null;
-		const start = told ?? (on ? on.filter((n) => startCode(n)) : null);
-		const startAsk = told === null && match?.from_update && start?.length ? start : null;
-		const extra = { ...(start ? { start } : {}), ...(startAsk ? { startAsk } : {}), ...(on ? { known: new Set([...on, ...off]) } : {}) };
+		const known = match ? new Set([...match.features, ...off]) : byTime;
+		// the switches it has on: the record's, else what it knew and off= doesn't name
+		const on = match ? match.features : known && [...known].filter((n) => !off.includes(n) && !radio.unsupported.includes(n));
+		const start = told.start ?? (on ? on.filter((n) => startCode(n)) : null);
+		// off= doesn't name a switch the radio couldn't have then either, so without a record a start language is a guess
+		const startAsk = !told.start && (match ? match.from_update : true) && start?.length ? start : null;
+		const extra = { ...(start ? { start } : {}), ...(startAsk ? { startAsk } : {}), ...(known ? { known } : {}) };
 		if (v.preset !== "custom") return { ...said, kind: "preset", preset: v.preset, off, old, ...extra };
-		// the service's record: the variant whose switches the build has, the start language aside, as far as the
-		// build knew them (a switch newer than the build doesn't count)
-		if (on) {
-			const preset = variantByRecord(radio, on, extra.known);
-			if (preset) return { ...said, kind: "preset", preset, off, old, ...extra };
-			return { ...said, kind: "custom", off, old, ...extra };
+		// the variant whose switches the build has, as far as the build knew them (a switch newer than the build
+		// doesn't count)
+		const preset = on && variantByRecord(radio, on, known, features, Number(v.git_time) < PRESET_SINCE);
+		if (preset) {
+			// not a pack that came with a start language set by mistake: it goes or stays with the user's answer
+			const byStart = new Set((startAsk || []).map((n) => `LANG_${startCode(n).toUpperCase()}`));
+			const packs = Object.fromEntries([...known].filter((n) => packCode(n) && !byStart.has(n)).map((n) => [n, on.includes(n)]));
+			return { ...said, kind: "preset", preset, off, old, packs, ...extra };
 		}
-		// the build service names every build custom: one equal to a variant is that variant. The start language
-		// (langsuggest.js) is left out of the comparison and kept: Full in Spanish is still Full
-		const preset = variantOf(radio, off, old);
-		if (!preset) return { ...said, kind: "custom", off, old };
+		if (match) return { ...said, kind: "custom", off, old, ...extra };
+		// against the release it came from
+		const same = variantOf(radio, off, old);
+		if (!same) return { ...said, kind: "custom", off, old, ...extra };
 		// a start switch newer than the release but not newer than the build (langsuggest.js START_SINCE) counts too
 		const fromRelease = [...new Set([...old.flatMap((e) => [...split(e.features), ...split(e.off)]),
 			...Object.keys(START_SINCE).filter((n) => startKnownAt(n, v.git_time))])].filter((n) => startCode(n) && !off.includes(n));
-		return { ...said, kind: "preset", preset, off, old, start: told ?? fromRelease };
+		return { ...said, kind: "preset", preset: same, off, old, ...extra, start: told.start ?? fromRelease };
 	}
 	// older firmware: its features= list against each variant, by the names it can report
 	const rep = new Set(reported);
@@ -77,8 +99,8 @@ export function currentBuild(probe, radio, releases, reported, match = null) {
 	};
 	const scored = candidates.map((c) => ({ id: c.id, miss: miss(c) })).sort((a, b) => a.miss - b.miss);
 	const exact = scored.filter((c) => c.miss === 0);
-	if (exact.length === 1) return { ...said, kind: "preset", preset: exact[0].id, off: null, old };
-	return { ...said, kind: "unknown", guess: scored[0]?.id || "full", old };
+	if (exact.length === 1) return { ...said, kind: "preset", preset: exact[0].id, off: null, old, ...told };
+	return { ...said, kind: "unknown", guess: scored[0]?.id || "full", old, ...told };
 }
 
 // The start switches a VERSION start= code means: none for English
@@ -87,23 +109,26 @@ function startSwitches(code) {
 	return c && c !== "en" ? [`LANG_DEFAULT_${c.toUpperCase()}`] : [];
 }
 
-// Whether a build's switches are a variant's, the start language aside: its start switch and the pack that brought it
-// (when the variant lacks the pack) don't count. Full in Spanish is still Full. The build service decides the same way
-// (odr-backend buildhost/odr_build.py same_variant)
-export function sameVariant(on, variantOn) {
-	const v = new Set(variantOn);
-	const packs = new Set(on.filter((n) => startCode(n)).map((n) => `LANG_${startCode(n).toUpperCase()}`));
-	const mine = on.filter((n) => !startCode(n) && !(packs.has(n) && !v.has(n)));
-	const want = [...v].filter((n) => !startCode(n));
-	return mine.length === want.length && mine.every((n) => v.has(n));
+// Whether a build's switches are a variant's, languages aside: Full in Spanish, or with French added, is still Full.
+// counts(name): false for a switch to leave out of the comparison
+export function sameVariant(on, variantOn, counts = () => true) {
+	const count = (n) => !startCode(n) && !packCode(n) && counts(n);
+	const mine = on.filter(count), want = new Set(variantOn.filter(count));
+	return mine.length === want.size && mine.every((n) => want.has(n));
 }
 
-// The variant a service build is, from its exact switches; known: every switch it knew (a variant's switch added
-// since doesn't count). null: none
-function variantByRecord(radio, on, known) {
-	for (const [id, list] of Object.entries(radio.config || {}))
-		if (sameVariant(on, list.filter((n) => known.has(n)))) return id;
-	return null;
+// The variant a service build is, from its switches; known: every switch it knew. Left out of the comparison: the test
+// switches, the ones the radio can't have now (Selection allowed: the update leaves them out), and the ones that are
+// switches no more (folded into another, or always on now: features lists today's).
+// more: the build may also have switches Full has lost since (PRESET_SINCE); the variant that leaves the fewest over.
+// null: none
+function variantByRecord(radio, on, known, features, more) {
+	const now = new Set(features.map((f) => f.name)), test = testSwitches(features);
+	const cant = new Set([...(radio.unsupported || []), ...(radio.not_written || []), ...(radio.unconfirmed || [])]);
+	const counts = (n) => (!now.size || now.has(n)) && !test.has(n) && !cant.has(n);
+	const variants = Object.entries(radio.config || {}).map(([id, list]) => [id, list.filter((n) => known.has(n))]);
+	const find = (list) => variants.find(([, want]) => sameVariant(list, want, counts))?.[0] ?? null;
+	return find(on) ?? (more ? find(on.filter((n) => radio.config.full.includes(n))) : null);
 }
 
 // A custom build that is a variant after all: its off list equals the variant's (in the release it came from, else now)
@@ -161,6 +186,7 @@ function planSwitches(cur, sel, decided) {
 	}
 	if (cur.kind === "preset" && variants.includes(cur.preset)) {
 		sel.useVariant(cur.preset);
+		for (const [n, on] of Object.entries(cur.packs || {})) sel.set(n, on);
 		return { ...none, preset: cur.preset, added: fresh(sel.radio.config[cur.preset]) };
 	}
 	// a custom build (or a variant this release no longer has): every switch as it was, the new ones as decided. A
@@ -169,7 +195,9 @@ function planSwitches(cur, sel, decided) {
 	// releases nothing counts as new (the newest language came up on every radio updated), and a build made after a
 	// language's merge but before the next release that starts in it would lose it. The service's record of the build
 	// (cur.known) is exact, so it decides when there is one
-	const names = sel.features.map((f) => f.name);
+	// a test switch only when the build is known to have it
+	const test = testSwitches(sel.features);
+	const names = sel.features.map((f) => f.name).filter((n) => !test.has(n) || known?.has(n));
 	const gitTime = cur.probe?.version?.git_time;
 	const had = (n) => (cur.known ? cur.known.has(n) : startKnownAt(n, gitTime));
 	const news = fresh(names).filter((n) => !(startCode(n) && had(n)));
