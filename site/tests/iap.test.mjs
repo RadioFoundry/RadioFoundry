@@ -53,9 +53,10 @@ test("the DB25-D's data in the flasher tables", () => {
 	// any number of builds: each with its own tag, and the 020 build among them
 	assert.ok(ps.length > 0);
 	assert.equal(new Set(ps.map((p) => p.tag)).size, ps.length);
-	// the 018 builds come as vendor files; 020 has no vendor file, only a program flash read of the radio
-	assert.ok(ps.filter((p) => p.tag !== 20).every((p) => p.stock_header === 0 && p.stock_file));
-	assert.equal(ps.find((p) => p.tag === 20).stock_file, null);
+	// the 018 builds come as vendor files; 019 and 020 have no vendor file, only a program flash read of the radio
+	const readOnly = [19, 20];
+	assert.ok(ps.filter((p) => !readOnly.includes(p.tag)).every((p) => p.stock_header === 0 && p.stock_file));
+	for (const tag of readOnly) assert.equal(ps.find((p) => p.tag === tag).stock_file, null);
 	assert.equal(C.boards.dm32.data_flash, true);
 });
 

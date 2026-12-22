@@ -4846,6 +4846,34 @@ static void test_pi_header_and_emergency(void)
 	lc[2] = DMR_SVC_EMERGENCY;
 	rx_call(lc, 1, true, 0, 1, false, &frame);
 	CHECK(V()->phase == DMR_CALL_PHASE_RX_BUSY && V()->caller.emergency);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// Late entry (no header): the option from an embedded LC counts once the next superframe's LC agrees (issue 1652)
+	setup(&c);
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_EMERGENCY;
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && !V()->caller.emergency);	// one LC so far
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->caller.emergency);
+	rx_call(lc, 1, false, 0, 1, true, &frame);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_emergency_calls == 1);
+
+	// One corrupted embedded LC with the option, the call's real LC after it: never an emergency
+	run_ms(1000);
+	setup(&c);
+	uint8_t bad[9];
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	memcpy(bad, lc, sizeof(bad));
+	bad[2] = DMR_SVC_EMERGENCY;
+	rx_call(bad, 1, false, 0, 1, false, &frame);
+	CHECK(!V()->caller.emergency);
+	rx_call(lc, 1, false, 0, 3, true, &frame);
+	CHECK(!V()->caller.emergency && !V()->last_heard.emergency);
+	dmr_call_get_stats(&st);
+	CHECK(st.rx_emergency_calls == 0);
 }
 
 static void test_private_calls(void)

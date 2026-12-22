@@ -859,25 +859,13 @@ int dmrDataBuildUDP(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, ui
 // sequence number, encoding, then the text as UTF-16LE
 static int tmsText(const char *text, uint8_t seq, bool ackRequested, uint8_t *tms)
 {
-	int textLen = strlen(text);
-
-	if (textLen > 140)
-	{
-		textLen = 140;
-	}
-
+	int textLen = (int)dmrDataTextToUtf16(text, &tms[6], 140, true, NULL);
 	int length = 6 + (2 * textLen);
 	putU16(&tms[0], length - 2);
 	tms[2] = ackRequested ? 0xE0 : 0xA0;
 	tms[3] = 0x00;
 	tms[4] = 0x80 | (seq & 0x1F);
 	tms[5] = 0x04;
-
-	for (int i = 0; i < textLen; i++)
-	{
-		tms[6 + (2 * i)] = (uint8_t)text[i];
-		tms[7 + (2 * i)] = 0x00;
-	}
 	return length;
 }
 
@@ -1117,12 +1105,18 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
 						int preambles, dmrBurst_t *out, int maxBursts)
 {
 	const int blockLen = 12;
-	int length = (int)strlen(text);
-
-	if (length > DMR_ETSI_TEXT_MAX)
+	// Latin-1 when every character has a byte there, else UTF-16BE (the CJK catalog, an arrow)
+	int units = (int)dmrDataTextToUtf16(text, txPacket, DMR_ETSI_TEXT_MAX, false, NULL);
+	bool latin1 = true;
+	for (int i = 0; i < units; i++)
 	{
-		length = DMR_ETSI_TEXT_MAX;
+		latin1 = latin1 && txPacket[2 * i] == 0;
 	}
+	for (int i = 0; latin1 && i < units; i++)
+	{
+		txPacket[i] = txPacket[2 * i + 1];
+	}
+	int length = latin1 ? units : 2 * units;
 
 	int blocks = (length + 4 + blockLen - 1) / blockLen;
 	int padOctets = (blocks * blockLen) - 4 - length;
@@ -1150,12 +1144,11 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
 	buf[1] = (DMR_SAP_SHORT_DATA << 4) | (blocks & 0x0F);
 	putId(&buf[2], dst);
 	putId(&buf[5], src);
-	buf[8] = (DMR_DD_ISO8859_1 << 2) | 0x01;// S 0, F 1
+	buf[8] = ((latin1 ? DMR_DD_ISO8859_1 : DMR_DD_UTF16BE) << 2) | 0x01;// S 0, F 1
 	buf[9] = padOctets * 8;
 	addCRC16(buf, 0xCC);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
-	memcpy(txPacket, text, length);
 	memset(&txPacket[length], 0, padOctets);
 	uint32_t crc = dmrDataCRC32(txPacket, length + padOctets);
 	uint8_t *crcPos = &txPacket[length + padOctets];
@@ -1172,23 +1165,54 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
 	return bursts;
 }
 
-// ETSI IP text (TS 102 361-3 V1.3.1 5.7.1): the text as UTF-16BE (plane 0; Latin-1 here, one code unit per
-// character, no byte order mark, no terminator) in a UDP datagram from and to port 5016, with the full IPv4 / UDP
+// ETSI IP text (TS 102 361-3 V1.3.1 5.7.1): the text as UTF-16BE (plane 0, one code unit per character, no byte
+// order mark, no terminator) in a UDP datagram from and to port 5016, with the full IPv4 / UDP
 // header (SAP 4, as every receiver of the IP bearer reads it; the compressed header of 5.6 is optional)
-size_t dmrDataLatin1ToUtf16BE(const char *text, uint8_t *out, size_t maxChars)
+// The radio's text is Latin-1, font.h's glyph bytes (0x80-0x88) and, with a CJK catalog, three-byte UTF-8 sequences
+// (read as core/ui/gfx.c gfx_utf8_next draws them): one character as its UTF-16 code unit, *len the bytes it took
+uint16_t dmrDataTextUnit(const char *text, size_t *len)
+{
+	static const uint16_t glyphs[] = { 0x2026, 0x00B7, 0x2192, 0x00B0, '?', '?', '?', 0x2191, 0x2193 };
+	const uint8_t *b = (const uint8_t *)text;
+	*len = 1;
+	if (CONFIG_LANG_ZH && (b[0] & 0xF0) == 0xE0 && (b[1] & 0xC0) == 0x80 && (b[2] & 0xC0) == 0x80)
+	{
+		uint16_t cp = (uint16_t)(((b[0] & 0x0Fu) << 12) | ((b[1] & 0x3Fu) << 6) | (b[2] & 0x3Fu));
+		if (cp >= 0x800)
+		{
+			*len = 3;
+			return cp;
+		}
+	}
+	if (b[0] >= 0x80 && b[0] < 0x80 + sizeof(glyphs) / sizeof(glyphs[0]))
+	{
+		return glyphs[b[0] - 0x80];
+	}
+	return (b[0] >= 0x80 && b[0] < 0xA0) ? '?' : b[0];
+}
+
+size_t dmrDataTextToUtf16(const char *text, uint8_t *out, size_t maxUnits, bool littleEndian, bool *whole)
 {
 	size_t n = 0;
-	for (; n < maxChars && text[n] != '\0'; n++)
+	while (*text != '\0' && n < maxUnits)
 	{
-		out[2 * n] = 0;
-		out[2 * n + 1] = (uint8_t)text[n];
+		size_t len;
+		uint16_t u = dmrDataTextUnit(text, &len);
+		out[2 * n + (littleEndian ? 1 : 0)] = (uint8_t)(u >> 8);
+		out[2 * n + (littleEndian ? 0 : 1)] = (uint8_t)u;
+		text += len;
+		n++;
+	}
+	if (whole != NULL)
+	{
+		*whole = *text == '\0';
 	}
 	return n;
 }
 
 int dmrDataIPTextUDP(const char *text, uint8_t l4[DMR_ETSI_TEXT_UDP_MAX])
 {
-	int n = (int)dmrDataLatin1ToUtf16BE(text, &l4[8], DMR_ETSI_TEXT_MAX);
+	int n = (int)dmrDataTextToUtf16(text, &l4[8], DMR_ETSI_TEXT_MAX, false, NULL);
 	if (n == 0)
 	{
 		return 0;
