@@ -42,7 +42,7 @@ release = "stable"
 # them: a receive-only image, and a single-revision image
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 177152
+ram_static = 168960
 extra = [
 	{ name = "no-tx", make = ["CONFIG_MD9600_TX=n", "CONFIG_MD9600_DMR_TX=n"] },
 	{ name = "v5-only", make = ["CONFIG_MD9600_V1V3=n", "CONFIG_MD9600_V4=n"] },
