@@ -982,10 +982,12 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 // Receive on what view.ch says now
 static void dmr_begin(radio_sm_t *sm);
 static void dmr_end(radio_sm_t *sm);
+static void dmr_end_keep(radio_sm_t *sm, bool keep);
 #if CONFIG_AIR
 // Not inlined: tune's frame is on the radio task's deepest path
 static void air_stop(radio_sm_t *sm) __attribute__((noinline));
-static void air_begin(radio_sm_t *sm) __attribute__((noinline));
+static void air_begin(radio_sm_t *sm, uint32_t now_ms) __attribute__((noinline));
+#define AIR_BEGIN_RETRY_MS	1000	// a refused engine start is tried again this often while the channel stays
 static bool air_running(void);
 #if CONFIG_SCAN
 static uint8_t air_heard(const radio_sm_t *sm);
@@ -1087,8 +1089,8 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	outputs(sm);		// the speaker closes before the receiver leaves the channel
 #if CONFIG_APRS_RX
 	// Off the APRS frequency (or out of FM): APRS lets go of the FM receive audio before the board changes mode. A
-	// P25, NXDN or YSF engine can't start while it holds it (HR_C7000: air_take), and nothing retries the start until
-	// the next tune: the channel was left with no engine, and PTT refused ("NO TX") until a retune or power cycle
+	// P25, NXDN or YSF engine can't start while it holds it (HR_C7000: air_take), and until the
+	// next retry (AIR_BEGIN_RETRY_MS) the channel has no engine and PTT is refused ("NO TX")
 	if (aprs_rx_listening() && !(sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_hz == aprs_rx_freq())) {
 		aprs_rx_release();
 	}
@@ -1161,7 +1163,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_AIR
 	if (air) {
-		air_begin(sm);
+		air_begin(sm, now_ms);
 	}
 #endif
 	outputs(sm);
@@ -2497,8 +2499,9 @@ static void dmr_reconfigure_sfr(radio_sm_t *sm)
 	dmr_reconfigure(sm);
 }
 
-// Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream
-static void dmr_end(radio_sm_t *sm)
+// Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream. A pause that comes
+// back to the same channel (an FM APRS beacon, a roam probe) keeps the channel's talk target and hear all latch (#2112)
+static void dmr_end_keep(radio_sm_t *sm, bool keep)
 {
 #if CONFIG_AIR
 	air_stop(sm);
@@ -2518,18 +2521,25 @@ static void dmr_end(radio_sm_t *sm)
 	sm->view.dmr.sfr_role = SFR_ROLE_OFF;	// no role in force outside DMR (the VFO keeps its stored one in FM)
 	sm->view.dmr.sfr_inbound = 0;
 #endif
-	sm->manual = false;		// a chosen talk target ends with the channel
-	sm->view.dmr.target_manual = false;
-	sm->one_shot = false;
-	sm->view.dmr.one_shot = false;
-	sm->hear_all_latch = false;	// and so does the hear all latch
-	sm->view.dmr.hear_all_latch = false;
-	sm->view.dmr.hear_all = sm->view.monitor;
+	if (!keep) {
+		sm->manual = false;		// a chosen talk target ends with the channel
+		sm->view.dmr.target_manual = false;
+		sm->one_shot = false;
+		sm->view.dmr.one_shot = false;
+		sm->hear_all_latch = false;	// and so does the hear all latch
+		sm->view.dmr.hear_all_latch = false;
+		sm->view.dmr.hear_all = sm->view.monitor;
+	}
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
 	sm->view.dmr.state = RDMR_IDLE;
 	sm->view.dmr.reply_active = false;
 	sm->view.dmr.alias[0] = '\0';
+}
+
+static void dmr_end(radio_sm_t *sm)
+{
+	dmr_end_keep(sm, false);
 }
 
 static uint8_t dmr_deny_reason(uint8_t err)
@@ -3246,16 +3256,16 @@ static void data_t3_fail(uint8_t err)
 	dmrDataServiceTxDone(err);
 }
 
-// Tier III UDT uses UTF-16BE without a BOM or terminator. The editor supplies Latin-1.
+// Tier III UDT uses UTF-16BE without a BOM or terminator
 static bool data_t3_sms(uint32_t dst, bool group, const char *text, uint32_t now_ms, void *ctx)
 {
 	const radio_sm_t *sm = ctx;
 	uint8_t utf16[T3_UDT_MAX];
-	size_t len = strlen(text);
-	if (!sm->t3_on || sm->ptt || t3m.state != T3_CAMPED || len > sizeof utf16 / 2u) {
+	bool whole;
+	size_t len = dmrDataTextToUtf16(text, utf16, sizeof utf16 / 2u, false, &whole);
+	if (!sm->t3_on || sm->ptt || t3m.state != T3_CAMPED || !whole) {
 		return false;
 	}
-	(void)dmrDataLatin1ToUtf16BE(text, utf16, len);
 	if (!t3_ms_sdata(&t3m, now_ms, dst, group, T3_UDTF_UTF16, utf16, (uint8_t)(2 * len))) {
 		return false;
 	}
@@ -4898,8 +4908,10 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 static void dmr_begin(radio_sm_t *sm) { (void)sm; }
 #if CONFIG_AIR
 static void dmr_end(radio_sm_t *sm) { air_stop(sm); }
+static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)keep; air_stop(sm); }
 #else
 static void dmr_end(radio_sm_t *sm) { (void)sm; }
+static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)sm; (void)keep; }
 #endif
 #endif
 
@@ -6261,7 +6273,7 @@ static void roam_cancel(radio_sm_t *sm, uint32_t now_ms)
 	roam_abort(&sm->roam, now_ms);
 	bool restart = sm->roam_probing || dmr_call_data_busy() || sm->dmr_keyed;
 	if (restart) {
-		dmr_end(sm);		// our probe is on the air: stop it with the stack (tune() starts it again)
+		dmr_end_keep(sm, true);	// our probe is on the air: stop it with the stack (tune() starts it again)
 		sm->roam_probing = false;
 	}
 	if (!roam_tune(sm, sm->roam.cur, restart, now_ms)) {
@@ -6521,7 +6533,7 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	if (sm->board_mode == RADIO_MODE_DMR) {
-		dmr_end(sm);		// the call stack lets go of the modem before the chip leaves DMR
+		dmr_end_keep(sm, true);	// the call stack lets go of the modem before the chip leaves DMR
 	}
 	if (sm->board_mode != RADIO_MODE_FM) {
 		sm->board_mode = RADIO_MODE_FM;
@@ -7260,33 +7272,57 @@ static uint8_t air_heard(const radio_sm_t *sm)
 }
 #endif
 
-// On an air mode's channel, the board in its digital mode and tuned: the engine starts (dmr_end stopped any before)
-static void air_begin(radio_sm_t *sm)
+// On an air mode's channel, the board in its digital mode and tuned: the engine starts (dmr_end stopped any before).
+// A refused start (another user of the audio path, no memory) is tried again from the tick (air_retry), so the
+// channel isn't left without an engine, and PTT refused, until the next tune; never on a board that can't run the mode
+static void air_begin(radio_sm_t *sm, uint32_t now_ms)
 {
+	bool ok = false, fits = false;
+
 #if CONFIG_YSF
 	if (sm->view.ch.mode == RADIO_MODE_YSF) {
-		radio_ysf_begin(&sm->view.ch, air_number(sm));
+		ok = radio_ysf_begin(&sm->view.ch, air_number(sm));
+		fits = radio_ysf_fits();
 		radio_ysf_poll(&sm->view.ysf);
-		return;
-	}
+	} else
 #endif
 #if CONFIG_NXDN
 	if (sm->view.ch.mode == RADIO_MODE_NXDN) {
-		radio_nxdn_begin(&sm->view.ch, air_number(sm));
+		ok = radio_nxdn_begin(&sm->view.ch, air_number(sm));
+		fits = radio_nxdn_fits();
 		radio_nxdn_poll(&sm->view.nxdn);
+	} else
+#endif
+	{
+#if CONFIG_P25
+		ok = radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
+		fits = radio_p25_fits();
+		radio_p25_poll(&sm->view.p25);
+#endif
+	}
+	sm->air_retry_ms = ok || !fits ? 0 : (now_ms + AIR_BEGIN_RETRY_MS) | 1;	// 0 is "no retry"
+}
+
+// The tick, the engine not running: a start air_begin had refused is tried again, while the channel is still the
+// air mode's and nothing else has taken the modem since (air_stop clears the retry)
+static void air_retry(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->air_retry_ms == 0 || (int32_t)(now_ms - sm->air_retry_ms) < 0)
+		return;
+	if (!air_mode(sm->view.ch.mode) || sm->board_mode != RADIO_MODE_DMR || sm->hotspot || BENCH_HELD(sm)) {
+		sm->air_retry_ms = 0;
 		return;
 	}
-#endif
-#if CONFIG_P25
-	radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
-	radio_p25_poll(&sm->view.p25);
-#endif
+	air_begin(sm, now_ms);
+	if (sm->air_retry_ms == 0)
+		changed(sm);	// started (or never will): no redraw for each refused try
 }
 
 // The air modes stop (leaving them, or something else takes the modem): the engine closes, which cuts a
 // transmission, and the transmitter goes off. Called from dmr_end, so every path that takes the modem stops them too
 static void air_stop(radio_sm_t *sm)
 {
+	sm->air_retry_ms = 0;
 #if CONFIG_P25
 	radio_p25_end();
 #endif
@@ -10124,13 +10160,13 @@ static void p25_set_request(radio_sm_t *sm)
 
 #if CONFIG_NXDN
 // The same for NXDN; a new rate starts the engine over (radio_nxdn_apply)
-static void nxdn_set_request(radio_sm_t *sm)
+static void nxdn_set_request(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (radio_nxdn_running()) {
 		radio_nxdn_apply(&sm->view.ch, air_number(sm));
 	} else if (sm->view.ch.mode == RADIO_MODE_NXDN && sm->board_mode == RADIO_MODE_DMR && !BENCH_HELD(sm) &&
 		   radio_nxdn_fits()) {
-		air_begin(sm);		// not running at the old rate: perhaps at the new one
+		air_begin(sm, now_ms);		// not running at the old rate: perhaps at the new one
 	}
 	radio_nxdn_poll(&sm->view.nxdn);	// the settings in the view now, running or not
 	changed(sm);
@@ -10139,13 +10175,13 @@ static void nxdn_set_request(radio_sm_t *sm)
 
 #if CONFIG_YSF
 // The same for YSF (the DG-IDs)
-static void ysf_set_request(radio_sm_t *sm)
+static void ysf_set_request(radio_sm_t *sm, uint32_t now_ms)
 {
 	if (radio_ysf_running()) {
 		radio_ysf_apply(&sm->view.ch, air_number(sm));
 	} else if (sm->view.ch.mode == RADIO_MODE_YSF && sm->board_mode == RADIO_MODE_DMR && !BENCH_HELD(sm) &&
 		   radio_ysf_fits()) {
-		air_begin(sm);
+		air_begin(sm, now_ms);
 	}
 	radio_ysf_poll(&sm->view.ysf);
 	changed(sm);
@@ -10379,10 +10415,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_P25_SET: p25_set_request(sm); break;
 #endif
 #if CONFIG_NXDN
-	case RREQ_NXDN_SET: nxdn_set_request(sm); break;
+	case RREQ_NXDN_SET: nxdn_set_request(sm, now_ms); break;
 #endif
 #if CONFIG_YSF
-	case RREQ_YSF_SET: ysf_set_request(sm); break;
+	case RREQ_YSF_SET: ysf_set_request(sm, now_ms); break;
 	case RREQ_YSF_WX: ysf_wx_request(sm, now_ms); break;
 #endif
 #if CONFIG_RADIO_DETOUR
@@ -11236,7 +11272,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 		kv_load(sm, now_ms);	// a key written (menu, debug link): its value only, without a codeplug reload
 #if CONFIG_YSF
 		if (radio_ysf_running())
-			ysf_set_request(sm);	// the YSF callsign is a key: the engine takes it now
+			ysf_set_request(sm, now_ms);	// the YSF callsign is a key: the engine takes it now
 #endif
 #if CONFIG_DMR_TRUNK
 		t3_kv_retry(sm);
@@ -11282,13 +11318,15 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_AIR
 	if (air_running()) {
 		air_tick(sm, now_ms);
-	}
+	} else {
+		air_retry(sm, now_ms);
 #if CONFIG_YSF
-	// Not running: what Home says PTT sends follows the settings and the position all the same
-	else if (sm->view.ch.mode == RADIO_MODE_YSF && radio_ysf_poll(&sm->view.ysf)) {
-		changed(sm);
-	}
+		// Not running: what Home says PTT sends follows the settings and the position all the same
+		if (sm->view.ch.mode == RADIO_MODE_YSF && radio_ysf_poll(&sm->view.ysf)) {
+			changed(sm);
+		}
 #endif
+	}
 #endif
 #if CONFIG_AIR_RAW
 	if (sm->bench_keyed) {
