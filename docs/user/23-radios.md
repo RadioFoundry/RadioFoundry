@@ -382,6 +382,9 @@ A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - Some early VHF radios have a 1 MB memory chip instead of 16 MB. RadioFoundry keeps settings and the codeplug on it
   as on other radios; the DMR ID database is limited to what fits.
+- With **Accept Invalid CRC** on, the MD-380 hears a DMR call from a system that alters the caller checksum only when
+  the radio receives the call from its start. A call joined partway through, after a scan stops on it or a missed
+  start, stays silent until the next call, because the radio's DMR chip doesn't pass on its voice.
 
 ## TYT MD-UV380
 
@@ -398,7 +401,7 @@ Follow [Installing](02-installing.md) with these values.
 
 | Item | MD-UV380 |
 |---|---|
-| Stock firmware file | Any supported TYT or Retevis file: 18.11, 18.16, 19.06, 19.26, 19.74, 219.60 or 219.74 ([the list](../spec/codec-mduv380.md#stock-files)). It gives the bootloader key and the voice codec; the codec is the same in all of them, so any of them works on any of these radios |
+| Stock firmware file | Any supported TYT or Retevis file, 16.06 to 219.74 ([the list](../spec/codec-mduv380.md#stock-files)). It gives the bootloader key and the voice codec; the codec is the same in all of them, so any of them works on any of these radios |
 | Bootloader keys | Hold **PTT** and the side key just above it (SK1) while you turn the radio on |
 | Images | Two: 5 W (the MD-UV380, MD-UV390, RT3S and MD-UV390 Plus 5 W) and 10 W (the MD-UV390 Plus 10 W). rfoundry takes `--option POWER=10w`. **Pick by the label on the radio or its box**: the two versions swap the transmitter's band select and the backlight pins, and the radio can't yet tell them apart reliably, so a wrong image isn't caught. Tools > Diagnostics may show "This firmware may be for another version of this radio" when a byte in the radio's flash suggests the other version. That byte is wrong on some 5 W radios, so the radio still transmits: check the label |
 | Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |
@@ -558,6 +561,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 - The signal strength in dBm is uncalibrated: strong signals read high.
 - No vibration alerts: RadioFoundry doesn't drive a vibration motor on it, and **Settings > Sound > Vibrate** isn't in the
   image.
+- With **Accept Invalid CRC** on, the DM-32UV hears a DMR call from a system that alters the caller checksum only when
+  the radio receives the call from its start. A call joined partway through stays silent until the next call.
 
 ## Radioddity DB25-D PRO
 
@@ -592,7 +597,7 @@ There is no rfoundry route.
 
 | The radio runs | What the radio programming utility does |
 |---|---|
-| The original firmware (909E.DBB.EARSAB.018 or .020) | Switches the radio to update mode through the original firmware's diagnostic console: about 4 minutes, with no keys and nothing written to the radio's memory. Then it backs up the whole 2 MB program memory (about a minute), installs, and restarts the radio, as for a radio that runs RadioFoundry. The voice codec is taken from the backup when the version is 020 or one of the 018 builds (2024-05-09 or later). For any other version the backup is still complete; the utility says so and asks for a stock 018 file from the manufacturer, whose codec works on every version |
+| The original firmware (909E.DBB.EARSAB.018, .019 or .020) | Switches the radio to update mode through the original firmware's diagnostic console: about 4 minutes, with no keys and nothing written to the radio's memory. Then it backs up the whole 2 MB program memory (about a minute), installs, and restarts the radio, as for a radio that runs RadioFoundry. The voice codec is taken from the backup when the version is 019, 020 or one of the 018 builds (2024-05-09 or later). For any other version the backup is still complete; the utility says so and asks for a stock 018 file from the manufacturer, whose codec works on every version |
 | Another version of the original firmware, or a radio that does not start | Installs through the factory update mode of the original loader: turn the radio off, hold P1 and press power. The red LED lights and the display stays blank. No backup is taken this way. The loader itself is never written |
 | RadioFoundry | Hands over to a loader in RAM over the debug link (no keys, no power cycle), writes only the changed sectors and restarts the radio. The backup of the program memory is optional |
 | RadioFoundry that does not answer | "Recover at Power-On": RadioFoundry's bootloader answers for half a second at every power-on, and the radio programming utility loads the loader then |
@@ -899,6 +904,9 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 - DMR voice, text messages, positions, the ID database, talker alias, emergency calls and roaming work on the radio.
   A text message with a response requested longer than 32 characters is lost: the DMR chip clears part of each
   data block ([DMR data](../spec/modem-sct.md)).
+- With **Accept Invalid CRC** on, the AT-D578UV hears a DMR call from a system that alters the caller checksum only
+  when the radio receives the call from its start. A call joined partway through stays silent until the next call,
+  because the radio's DMR chip doesn't report such a call.
 - Dual watch hears both channels at once only when the other channel is FM: the second receiver has no DMR decoder.
   With a DMR channel there it watches for a signal, and while the selected channel is quiet the radio goes over to
   decode the call and comes back after it.
@@ -1034,9 +1042,9 @@ accepted:
 
 | Radio | Original firmware files |
 |---|---|
-| MD-9600 V1-V3 boards | TYT `MD9600-CSV-V06.09.bin` and the rest of the 06.09, 06.24 and 06.03 files; the older `MD9600-REC-D03.28.bin`, `-D03.29.bin` and `-D04.03.bin` |
+| MD-9600 V1-V3 boards | TYT `MD9600-CSV-V06.09.bin` and the rest of the 06.09, 06.24 and 06.03 files; `MD9600-CSV-V06.bin`, `MD9600-CSV-V05.05.bin`, `MD9600-CSV-GPS-P05.05.bin` and `MD9600-REC-D05.05.bin`; the older `MD9600-REC-D03.28.bin`, `-D03.29.bin` and `-D04.03.bin` |
 | MD-9600 V4 | TYT `MD9600-CSV(V4)-V16.45.bin` and the 16.24 and 16.45 files |
-| MD-9600 V5 and Retevis RT90 | the file the radio came with: TYT `MD9600-CSV(2571V5)-V26.45.bin` and the other 26.45 files, `MD9600-REC(2571V4)-D26.57.bin`, or Retevis `RT90-CSV(2571V5)-V26.41.bin`, `RT90-REC(2571V5)-D26.38.bin`, `RT90-CSV-GPS(2571V5)-P26.41.bin` and `RT90-GPS-REC(2571V5)-S26.42.bin`, or TYT `MD9600-AES-GPS-REC(2571V5)-S126.61.bin` |
+| MD-9600 V5 and Retevis RT90 | the file the radio came with: TYT `MD9600-CSV(2571V5)-V26.45.bin` and the other 26.45 files, `MD9600-REC(2571V4)-D26.57.bin`, `MD9600-REC(2571V5)-D26.80.bin`, `MD9600-AES-REC(2571V5)-D126.61.bin`, or Retevis `RT90-CSV(2571V5)-V26.41.bin`, `RT90-REC(2571V5)-D26.38.bin`, `RT90-CSV-GPS(2571V5)-P26.41.bin` and `RT90-GPS-REC(2571V5)-S26.42.bin`, or TYT `MD9600-AES-GPS-REC(2571V5)-S126.61.bin` |
 
 The CSV, CSV-GPS, REC and GPS-REC variants of one version all work. The full list with hashes is in
 [codec-md9600.md](../spec/codec-md9600.md#stock-files). No V5 radio has run these files yet: the checks so far ran their
@@ -1077,10 +1085,16 @@ A 128 x 64 monochrome screen.
 
 ### What the MD-9600 lacks today
 
-- No transmit, FM or DMR: it stays refused until a radio confirms the transmit sequence.
-- No CTCSS or DCS: the sub-audio path isn't written.
-- No hotspot, DTMF, USB network or IP services: they all need the transmitter.
-- No APRS: the radio doesn't pass its received audio to the decoder yet.
+- No split duplex repeater (two radios working as one duplex repeater), SNMP or rig control over the network (rigctld) in
+  the default image. The radio's memory is nearly full with split duplex, and leaving out the other two makes room for
+  another language on the radio. To have any of them, turn the feature on in a build of your own, on the build step of the
+  web flasher ([Installing](02-installing.md)) or with `make`:
+
+```
+make BOARD=md9600 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y
+make BOARD=md9600 CONFIG_HOTSPOT_SPLIT=y
+```
+
 - No air band or broadcast receiver, and no vibration motor.
 
 ## Radioddity GD-88

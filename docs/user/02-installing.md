@@ -39,7 +39,7 @@ that runs RadioFoundry already: [Updating RadioFoundry](#updating-radiofoundry))
 
 1. **Radio.** Pick your radio. A radio sold under several names has a card for each name: pick the name on your
    radio's label. The radio shows that model on its start screen and in About, and an update keeps it.
-2. **Build.** Pick **Full** (every feature the radio supports), **Amateur**, **Commercial**, or **Custom** to choose
+2. **Build.** Pick **Full** (the standard set of features for the radio), **Amateur**, **Commercial**, or **Custom** to choose
    features one by one. Features the radio can't have are marked. A custom build is made when you continue and takes
    under a minute. When your browser asks for a language the radio can show but the build leaves out, the page offers
    to include it (Settings > Display > Language on the radio, [Settings](17-settings.md)). **Radio language** picks
@@ -170,15 +170,20 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
 1. Connect the radio and press **Connect**. One port list shows the radio's USB port and programming cables.
 2. The installer shows the radio, the installed version, the new version and the radio's build (Full, Amateur,
    Commercial or Custom). The update installs the same build of the new release.
-   - **Edit Build** opens the build step, to change features before the update.
-   - A preset build lists the features the new release adds to it.
-   - A custom build lists the features added since it was made. Choose **On** or **Off** for each before updating.
-     A new feature that one of yours now needs is turned on with it, and listed.
-   - A custom build's feature that the new release can't build for this radio (it now needs something the radio
-     doesn't have) is listed with what it needs. Press **Disable These Features** to update without them, or
-     **Edit Build** to change the build.
+   - If a feature is no longer included in your preset, the installer names the feature. To keep it, select
+     **Edit Build**, then **Build Firmware**: your current features are already selected.
+   - To change to another preset or choose features yourself, select **Edit Build**.
+   - If the build exceeds the radio's memory in the new version, the installer leaves out languages that you didn't add
+     and that the radio doesn't start in, and names them. Select **Update** again to continue, or **Edit Build** to make a
+     different choice.
+   - If the build still exceeds the radio's memory, nothing is installed. The installer opens **Edit Build** and shows by
+     how much, so that you can choose which features to turn off. Then select **Build Firmware**.
+   - A custom build keeps its features. New features are included if the Full preset has them.
+   - If the new release can't support one of your custom build's features on this radio, the installer names the
+     feature and turns it off.
    - If the installer can't tell which features the radio has, it asks you to check them on the next screen. It
-     starts with the closest match, and future updates remember what you choose.
+     starts with the closest preset. For a custom build, the features the installer could read are already set to match
+     the radio. Future updates remember what you choose.
    - The radio keeps the language it starts in. If an earlier update may have changed it by mistake, the installer
      asks whether to keep that language or start in English.
 3. **Save a backup first** is optional and off. An update keeps the channels, settings, calibration and codec.

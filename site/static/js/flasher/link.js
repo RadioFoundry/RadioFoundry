@@ -24,6 +24,7 @@ export const CABLES = CABLE_FILTERS;
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
 export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, REBOOT: 0x0D, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+const VERSION_BUILD = 1;	// VERSION's request byte: start=, preset= and off= alone (debuglink.md 3.1)
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -62,6 +63,18 @@ export function browserErrorKey(e) {
 	case "NotSupportedError": return /serial device this page/i.test(raw) ? "flash.err.usb_chip" : null;
 	default: return null;
 	}
+}
+
+// No connection to a radio, for a reason on the user's side: no port, driver or permission, the wrong port, a radio that
+// is off or runs something else, a cable that fails or was pulled out, a browser without the API. Not the port this page
+// left open itself (InvalidStateError), which is a fault of the page
+const CONNECT_KEYS = new Set(["no_device", "disconnected", "usb_busy", "port_busy", "gesture", "not_allowed", "connection_lost", "usb_chip", "no_answer",
+	"not_rfoundry", "openfw", "rfoundry_nodebug", "no_serial", "no_usb", "normal_mode", "not_in_bootloader"].map((k) => `flash.err.${k}`).concat("flash.origbackup.unknown_device"));
+const CONNECT_CODES = new Set(["no_serial", "no_answer", "no_answer_cable", "not_rfoundry", "openfw"]);	// transport.js TransportError
+export function connectFailure(e) {
+	if (e instanceof CableError) return true;
+	if (e?.name === "TransportError") return CONNECT_CODES.has(e.code);
+	return CONNECT_KEYS.has(typeof e?.key === "string" ? e.key : browserErrorKey(e));
 }
 
 // Web Serial, or WebUSB standing in for it where Web Serial reaches no USB device (usbserial.js)
@@ -431,7 +444,11 @@ export class Link {
 	}
 
 	async version() {
-		return parseKv(new TextDecoder().decode(await this.request(CMD.VERSION)));
+		const ask = async (...part) => parseKv(new TextDecoder().decode(await this.request(CMD.VERSION, new Uint8Array(part))));
+		const v = await ask();
+		// off= too long for the reply: the build's keys alone. Firmware from before that request sends the first reply again
+		if (v.preset === undefined || v.off !== undefined) return v;
+		return { ...v, ...await ask(VERSION_BUILD).catch(() => ({})) };
 	}
 
 	// HWOPT LIST (debuglink.md 3.25): [{name, value (-1: none stored), restart, choices, state}]; state ok, ask,

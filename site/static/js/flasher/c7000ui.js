@@ -15,7 +15,7 @@
 // it is written, and a second pass checks them all; a failed or interrupted install is resumed by running it again
 // (only what still differs is written).
 
-import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner } from "./dom.js";
+import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner, keyedError } from "./dom.js";
 import { hex, sha256, sleep } from "./bytes.js";
 import { SerialStream, Link, CableError, probe, serialSupported, choosePort, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
 import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
@@ -305,7 +305,7 @@ async function openCable(any = false) {
 	const c = session();
 	if (c.stream) return c.stream;
 	if (S().fakeC7) return (c.stream = S().fakeC7.stream);
-	if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+	if (!serialSupported()) throw keyedError("flash.err.no_serial");
 	// no chooser for a cable granted before: the one where this radio answers as RadioFoundry, else the only one plugged
 	// in (the radio may be off or on its original firmware: the connect step finds out)
 	const known = any ? null : await knownRadioPort(CABLES, (p) => answersAs().includes(p.board));

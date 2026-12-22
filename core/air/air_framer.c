@@ -30,6 +30,7 @@ enum { ST_SEARCH, ST_LOCKED };
 #define LVL_MAX		(AIR_SOFT_OUTER * 3 / 2)
 #define OFF_MAX		(AIR_SOFT_OUTER / 2)
 #define RESID_DIV	6	// mean distance from the line under a sixth of the outer level: half a decision margin
+#define WRONG_SYMS_MIN	16	// a shorter pattern with wrong signs left out fits data and noise too often
 
 static uint8_t pop32(uint32_t v)
 {
@@ -98,15 +99,20 @@ static int8_t hist_get(const air_framer_t *fr, uint8_t back)
 }
 
 // Fit the newest soft values to pattern s: in = off + g x level, least squares. False when they can't be this
-// pattern at any sane level; else the outer level and offset
-static bool sync_fit(const air_framer_t *fr, const air_sync_t *s, int16_t *lvl, int16_t *off)
+// pattern at any sane level; else the outer level and offset. wrong: the register's symbols whose sign is not the
+// pattern's, left out of the fit (a phase step past half a turn reads as the opposite outer symbol, and one such
+// value would bend the line for all the others)
+static bool sync_fit(const air_framer_t *fr, const air_sync_t *s, uint64_t wrong, int16_t *lvl, int16_t *off)
 {
-	int32_t se = 0, see = 0, ss = 0, sse = 0, n = s->nsyms, det, num, l, o, resid = 0;
+	int32_t se = 0, see = 0, ss = 0, sse = 0, n = 0, det, num, l, o, resid = 0;
 
 	for (uint8_t k = 0; k < s->nsyms; k++) {
+		if (wrong >> (2 * (s->nsyms - 1 - k)) & 2)
+			continue;
 		int8_t e = air_sym_level(air_sym_get(s->syms, k));
 		int8_t v = hist_get(fr, (uint8_t)(s->nsyms - 1 - k));
 
+		n++;
 		se += e;
 		see += e * e;
 		ss += v;
@@ -122,6 +128,8 @@ static bool sync_fit(const air_framer_t *fr, const air_sync_t *s, int16_t *lvl, 
 		return false;
 	// Noise passes the signs now and then, at a level of its own; it does not lie on a line
 	for (uint8_t k = 0; k < s->nsyms; k++) {
+		if (wrong >> (2 * (s->nsyms - 1 - k)) & 2)
+			continue;
 		int32_t d = hist_get(fr, (uint8_t)(s->nsyms - 1 - k)) - o - (l * air_sym_level(air_sym_get(s->syms, k))) / 3;
 
 		resid += d < 0 ? -d : d;
@@ -158,7 +166,7 @@ __attribute__((hot)) static bool sync_match(air_framer_t *fr, const air_sync_t *
 		*errs = pop64((x | (x >> 1)) & REG_LOW);
 		return *errs <= s->max_errs;
 	}
-	if (pop64(x & REG_SIGN) > s->max_errs || !sync_fit(fr, s, &lvl, &off))
+	if (pop64(x & REG_SIGN) > s->max_errs || !sync_fit(fr, s, s->nsyms < WRONG_SYMS_MIN ? 0 : x, &lvl, &off))
 		return false;
 	if (track) {
 		lvl = (int16_t)(lvl0 + (lvl - lvl0) / 4);

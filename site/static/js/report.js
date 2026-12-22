@@ -8,6 +8,7 @@
 import * as diag from "./diag.js";
 import { h, t, num, ROOT, button, download, stopBars } from "./flasher/dom.js";
 import { zip } from "./flasher/zip.js";
+import { connectFailure } from "./flasher/link.js";
 import { reportBody, sendProblemReport, contactOk, practiceFetch } from "./problemreport.js";
 
 // The Sentry browser bundle, loaded only when the site has a reporting address
@@ -22,14 +23,15 @@ export const reportingActive = () => !!sentry;
 let attachmentsFn = () => [];
 let sentry = null;		// the Sentry global once it's loaded and set up
 let site = {};
-let backend = null;		// {api, meta: () => what the page decided}: Send goes to the project's backend (problemreport.js)
+let backend = null;		// {api, meta: () => what the page decided, lead?}: Send goes to the project's backend (problemreport.js)
 let adapterNow = null;		// the USB device in use (flasher/adapter.js), as a tag on every error report
 
 // tool: "editor" or "flasher". context: () => the tool's state for a report (no personal data: it is also sent
 // with automatic error reports). attachments: () => [{name, label, data: () => Uint8Array, kind?, checked?}],
 // offered unchecked unless checked. backend: {api, meta: () => reportBody's meta}: Send posts the report and the checked
 // files there (with an email field), even with ?reporting=0, since the user asks for it; practice() true: answered
-// by practiceFetch, nothing sent
+// by practiceFetch, nothing sent; lead: the dialog's catalog key for what is sent. Only files with a kind the backend
+// takes are sent; the others (a codeplug) go only in the downloaded zip
 export async function initReporting({ tool, context, attachments, backend: be }) {
 	if (attachments) attachmentsFn = attachments;
 	if (be) backend = be;
@@ -91,6 +93,40 @@ export function captureOptions(rec, e, context) {
 	};
 }
 
+// What makes two errors the same: the tool, the step, and the catalog key or the message without its numbers
+// (addresses, block numbers and byte counts differ from try to try)
+export function errorKey(rec, e) {
+	return `${diag.toolName()}|${rec.stage}|${typeof e?.key === "string" ? e.key : `${rec.name}|${String(rec.message).replace(/0x[0-9a-f]+|\d+/gi, "#")}`}`;
+}
+
+// Not a fault to look into: a radio that couldn't be connected, or a file that is no codeplug (editor/files.js FileError).
+// The user still gets the report button
+const ordinary = (e) => connectFailure(e) || e?.name === "FileError";
+
+// errorKey -> the event ID it went out as. The delivered ones are kept in this browser for the day, so the same error
+// goes out once a day from it, and again after an update of the site
+const SENT_KEY = "rfoundry-errors-sent", SENT_MAX = 100;
+const VISIT_MAX = 5;	// different errors sent in one page visit: the first ones tell what went wrong, the rest follow from them
+let visitSent = 0;
+const today = () => new Date().toISOString().slice(0, 10);
+const sent = new Map();
+const sentFor = () => `${today()} ${site.git || ""}`;
+function loadSent() {
+	try {
+		const o = JSON.parse(localStorage.getItem(SENT_KEY) || "{}");
+		if (o.for !== sentFor()) return;
+		for (const [k, id] of Object.entries(o.sent || {})) {
+			sent.set(k, id);
+			delivered.add(id);
+		}
+	} catch (e) { /* not remembered: once per page visit then */ }
+}
+function saveSent() {
+	try {
+		localStorage.setItem(SENT_KEY, JSON.stringify({ for: sentFor(), sent: Object.fromEntries([...sent].filter(([, id]) => delivered.has(id)).slice(-SENT_MAX)) }));
+	} catch (e) { /* not remembered */ }
+}
+
 async function startSentry(dsn, tool) {
 	await loadScript(SENTRY_JS, SENTRY_SRI);
 	const S = globalThis.Sentry;
@@ -104,21 +140,31 @@ async function startSentry(dsn, tool) {
 		beforeSend: (ev, hint) => (hint?.attachments?.length ? ev : scrubEvent(ev)),
 	});
 	S.setTag("tool", tool);
+	loadSent();
 	S.setTag("web_serial", "serial" in navigator);
 	S.setTag("web_usb", "usb" in navigator);
 	if (adapterNow) S.setTag("adapter_chip", adapterNow.chip || "none");
 	sentry = S;
-	// an event the ingest didn't take (blocked, offline, rate limited: no status, or not 2xx): its "reported" line goes
-	// back to the report button. A send that worked always has a status
+	// "Reported" only once the ingest took the event (2xx). An event dropped in the browser (blocked, offline, or held
+	// back by the SDK after a 429) never gets an answer, so its report line stays
 	S.getClient?.()?.on?.("afterSendEvent", (ev, res) => {
 		const code = res?.statusCode;
-		if (!(code >= 200 && code < 300)) undelivered(ev?.event_id);
+		if (code >= 200 && code < 300) return taken(ev?.event_id);
+		for (const [k, id] of sent) if (id === ev?.event_id) sent.delete(k);	// not delivered: the next one may be
 	});
 	diag.setSink((rec, e) => {
-		if (rec.expected) return;
+		if (rec.expected || rec.logged || ordinary(e)) return;
+		// a retry that fails the same way is the same report: it keeps the first one's reference
+		const key = errorKey(rec, e);
+		rec.eventId = sent.get(key);
+		if (rec.eventId || visitSent >= VISIT_MAX) return;
 		const err = e instanceof Error ? e : new Error(rec.message);
 		// the id ties the details the user may add (reportedLine) to this event
 		rec.eventId = sentry.captureException(err, captureOptions(rec, e, { ...diag.context(), ...(adapterNow ? { adapter: adapterNow } : {}), trail: diag.trail(40) }));
+		if (rec.eventId) {
+			visitSent++;
+			sent.set(key, rec.eventId);
+		}
 	});
 	diag.note("error reporting on");
 }
@@ -165,22 +211,31 @@ export function reportLine() {
 	return h("p", { class: "report-line small" }, t("report.lead"), " ", reportButton(), helpLinks());
 }
 
-const shown = new Map();	// event id -> its reported line
-const refused = new Set();	// events the ingest refused
-function undelivered(id) {
+const delivered = new Set();	// events the ingest took
+const waiting = new Map();	// event id -> [{el, rec}]: the report lines shown until the ingest takes the event
+function taken(id) {
 	if (!id) return;
-	refused.add(id);
-	const el = shown.get(id);
-	if (el?.isConnected) el.replaceWith(reportLine());
+	delivered.add(id);
+	saveSent();
+	for (const { el, rec } of waiting.get(id) || []) if (el.isConnected) el.replaceWith(reportedBox(rec));
+	waiting.delete(id);
 }
 
-// Under a failure message: when the error was just sent (error reporting on, not one the user caused), that it was
-// reported and will be looked into, with a box to add what the user was doing (sent as Sentry feedback on that
-// event) and the full report button; otherwise the report line; nothing for an error the user caused
-// rec: the record of the error shown (diag.error's return); by default the error handled last
+// Under a failure message: once the error's event reached the error tracker (error reporting on, not one the user
+// caused), that it was reported and will be looked into, with a box to add what the user was doing (sent as Sentry
+// feedback on that event) and the full report button; until then, or if it never arrives, the report line; nothing
+// for an error the user caused. rec: the record of the error shown (diag.error's return); by default the error
+// handled last
 export function reportedLine(rec = diag.currentError()) {
 	if (rec?.expected) return null;
-	if (!sentry || !rec?.eventId || refused.has(rec.eventId)) return reportLine();
+	if (!sentry || !rec?.eventId) return reportLine();
+	if (delivered.has(rec.eventId)) return reportedBox(rec);
+	const el = reportLine();
+	waiting.set(rec.eventId, [...(waiting.get(rec.eventId) || []), { el, rec }]);
+	return el;
+}
+
+function reportedBox(rec) {
 	const text = h("textarea", { rows: 2, maxlength: 1000, class: "report-text", placeholder: t("report.reported_hint") });
 	const status = h("span", { class: "small", "aria-live": "polite" });
 	const send = button(t("report.reported_send"), async () => {
@@ -203,7 +258,6 @@ export function reportedLine(rec = diag.currentError()) {
 	const el = h("div", { class: "report-reported small" },
 		h("p", {}, t("report.reported", { id: String(rec.eventId).slice(0, 8) })), text,
 		h("p", { class: "report-line" }, send, status, reportButton(), helpLinks()));
-	shown.set(rec.eventId, el);
 	return el;
 }
 
@@ -246,9 +300,10 @@ export function reportDialog() {
 		send.disabled = true;
 		result.replaceChildren(h("p", { class: "muted" }, t("report.sending")));
 		try {
-			const meta = { ...backend.meta(), trail: [...diag.trail(200), ...diag.crashRecord()].map((l) => diag.scrub(l)) };
+			const m = backend.meta();
+			const meta = { ...m, tool_version: m.tool_version || site.version || site.git || "", adapter: m.adapter || adapterNow || undefined, trail: [...diag.trail(200), ...diag.crashRecord()].map((l) => diag.scrub(l)) };
 			const body = reportBody(meta, { message: text.value, contact: email.value, result: meta.result || "failed" });
-			const r = await sendProblemReport({ api: backend.api, body, files: picked(), ...(backend.practice?.() ? { fetchFn: practiceFetch } : {}) });
+			const r = await sendProblemReport({ api: backend.api, body, files: picked().filter((a) => a.kind), ...(backend.practice?.() ? { fetchFn: practiceFetch } : {}) });
 			diag.note("problem report sent", { id: r.id, files: r.sent.length, refused: r.refused.map((x) => x.why) });
 			result.replaceChildren(h("div", { class: "notice ok" }, h("p", {}, t("report.sent_backend", { id: r.id })),
 				r.refused.length ? h("ul", {}, r.refused.map((x) => h("li", {}, t("report.file_refused", { name: x.name, why: t(`report.refused.${x.why}`) })))) : null));
@@ -270,6 +325,8 @@ export function reportDialog() {
 				return sentry.captureMessage(`Bug report: ${(text.value || last?.message || "no description").slice(0, 120)}`, "error");
 			});
 			await sentry.flush(8000);
+			await new Promise((r) => setTimeout(r, 0));	// the ingest's answer is handled after the flush resolves
+			if (!delivered.has(id)) throw new Error("not taken by the error tracker");
 			result.replaceChildren(h("p", { class: "notice ok" }, t("report.sent", { id: String(id).slice(0, 8) })));
 		} catch (e) {
 			diag.note("report not sent", String(e?.message || e));
@@ -280,12 +337,12 @@ export function reportDialog() {
 	const send = backend || sentry ? button(t("report.send"), backend ? toBackend : toSentry, { primary: true }) : null;
 	d.append(...[	// append() would write a null as "null"
 		h("h2", { id: "report-title" }, t("report.title")),
-		h("p", {}, t(backend ? "report.text_backend" : sentry ? "report.text_send" : "report.text")),
+		h("p", {}, t(backend ? backend.lead || "report.text_backend" : sentry ? "report.text_send" : "report.text")),
 		h("label", { class: "report-label" }, backend ? t("report.describe_optional") : t("report.describe"), text),
 		email ? h("label", { class: "report-label" }, t("report.email"), email) : null,
 		email ? h("p", { class: "small muted" }, t("report.optional_note")) : null,
 		...boxes.map((b) => b.el),
-		boxes.length ? h("p", { class: "small muted" }, t(backend ? "report.attach_note_files" : "report.attach_note")) : null,
+		boxes.length ? h("p", { class: "small muted" }, t(!backend ? "report.attach_note" : boxes.some((b) => !b.a.kind) ? "report.attach_note_download" : "report.attach_note_files")) : null,
 		backend ? h("p", { class: "small muted" }, t("report.kept")) : null,
 		result,
 		h("div", { class: "confirm-actions" }, button(t("report.close"), () => d.close()), save, send),

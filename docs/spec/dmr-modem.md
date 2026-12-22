@@ -240,15 +240,28 @@ transmitting in the slot after the next one, in phase with the bursts being rece
   slot lock, or compare with the LC that was present when the reception began and only accept a different one, or
   accept after more than one superframe. This is the driver's job, done once: it knows its chip's buffer, and a
   voice burst's embedded LC marked valid is this reception's (6.1 rule 4). The HR_C6000 driver captures the buffer when
-  a reception starts and accepts an unchanged LC after more than one superframe of voice; the HR_C7000 hands over
-  only LCs its late-LC interrupt reports with a good checksum. The stack must not add its own stale check on top
+  a reception starts and accepts an unchanged LC after more than one superframe of voice, once its receive tap showed
+  that LC (the chip leaves an LC whose checksum failed out of the buffer, modem-hrc6000.md 5.2); the HR_C7000 hands over
+  only the LCs its late-LC interrupt reports with a good checksum. The stack must not add its own stale check on top
   (for example against the previous call's LC): the same talker calling again then costs a superframe more for
   each layer (HIL 2026-10-10: a late entry joined at burst 9 of 36 played 7 bursts instead of 13).
+- **Weak signals**: the core's decoder (`dmr_emb_lc_decode`) corrects one error in each of the matrix's eight rows
+  (the column parity row is a Hamming(16,11,4) code word too) and rebuilds one row with two errors from the others. A
+  superframe it can't read is decoded again with each bit taken by majority from it and the two of the reception's last
+  four superframes nearest to it (`dmr_emb_rx_take`): a call repeats its LC. What decodes must be within 24 of the 128
+  bits of the superframe just heard, so a new talker never gets the last one's LC. The kept superframes are dropped at
+  a header, a terminator and a new reception. This serves the drivers that read the embedded fragments; a chip that
+  only reports whole LCs decodes them itself.
+- **Failed checksum**: a voice burst F whose embedded LC passed its FEC (Hamming rows and column parity) but failed its
+  5-bit checksum carries it with `lc_valid` false and `lc_bad` true. The stack takes it only under the channel's Accept
+  invalid CRC ([dmr-voice.md](dmr-voice.md) 1). A driver sets `lc_bad` only where it would have set `lc_valid` had
+  the checksum held, and never ends its LC look on one.
 - Skip the first two bursts A of a late entry before playing audio, unless the source is already known and isn't us.
 - A call that faded or lost its sync (no terminator) and comes back within 1.5 s (`DMR_CALL_RESUME_MS`) with the same
   LC, on the same slot, is one call with a hole in it: the sink sees it end and begin, `rx_calls` counts it once and
-  `rx_calls_resumed` counts the return. The return is a late entry, or headers only when the modem lost the channel
-  before the call had any voice (`DMR_EV_SYNC_LOST`: a receiver restart at the call's start). Headers after a call
+  `rx_calls_resumed` counts the return. The return is a late entry, voice whose LC can't be read yet
+  ([dmr-voice.md](dmr-voice.md) 4), or headers only when the modem lost the channel before the call had any voice
+  (`DMR_EV_SYNC_LOST`: a receiver restart at the call's start). Headers after a call
   that had voice are the same talker's next over: a new call. A burst with no slot number (ts 0, a receiver
   resynchronizing) matches either slot. The LC reaching the stack is still the driver's to prove: an LC in a sticky
   buffer doesn't show the same call is on air ([modem-hrc6000.md](modem-hrc6000.md) 5.6).

@@ -135,6 +135,7 @@ typedef struct {
 	uint16_t at;		// the next entry, from the data's start
 	uint16_t first;		// the first entry in range (CODEPLUG_KV_NONE: none yet), where a duplicate check starts
 	uint16_t lo, hi;
+	uint16_t seen_lo, seen_hi;	// the lowest and highest key met in range: one outside them needs no duplicate check
 } codeplug_kv_cursor_t;
 #define CODEPLUG_KV_NONE	0xFFFFu
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi);
