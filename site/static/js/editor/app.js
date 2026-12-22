@@ -21,7 +21,7 @@ import { Grid } from "./grid.js";
 import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
-import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
+import { syncModes, countSecrets, withoutSecrets, migrationIssue } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
@@ -1296,7 +1296,17 @@ function reportMeta() {
 
 function reportFiles() {
 	const out = [];
-	if (S.model) out.push({ name: "codeplug-edited.bin", label: t("report.attach_codeplug"), data: () => reportCodeplug(encode(S.model)) });
+	const issue = S.model && migrationIssue(S.model);
+	if (issue) {
+		// Keep the conflicting values. After a YAML import the base image may belong to another codeplug.
+		if (S.model.systems.every((s) => s.raw))
+			out.push({ name: "codeplug-original.bin", label: t("report.attach_original"), data: () => reportCodeplug(S.model.base) });
+		else
+			out.push({ name: "codeplug-problem.txt", label: t("report.attach_problem"),
+				data: () => new TextEncoder().encode(t(`editor.problem.${issue.code}`, issue.params)) });
+	} else if (S.model) {
+		out.push({ name: "codeplug-edited.bin", label: t("report.attach_codeplug"), data: () => reportCodeplug(encode(S.model)) });
+	}
 	const radio = S.conn?.image || S.lastRadioImage;
 	if (radio) out.push({ name: "codeplug-radio.bin", label: t("report.attach_radio"), data: () => reportCodeplug(radio) });
 	return out;

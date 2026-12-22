@@ -782,7 +782,7 @@ class Site:
 			  "flash", scripts=scripts, nav="flash", footer=self.tpl.partial("flash_log", {"errors": self.errors_paragraph(lang)}, lang))
 
 	def tools_page(self, lang):
-		strings = json.dumps(self.i18n.subset(lang, ("tools.", "flash.convert.")),
+		strings = json.dumps(self.i18n.subset(lang, ("tools.", "flash.convert.", "editor.problem.p25_")),
 				     ensure_ascii=False).replace("</", "<\\/")
 		scripts = ('<script type="application/json" id="i18n">%s</script>'
 			   '<script type="module" src="{{root}}static/js/tools.js?v=%s"></script>' % (strings, self.asset_version))

@@ -220,7 +220,8 @@ uses a different NAC. Enter **000** to match NAC 000. A blank NAC or **F7E** let
 for any NAC. After finding a site, the radio uses the NAC received there until the next search.
 
 **Older codeplugs.** Keep a copy of your original file. The editor moves system and control channel
-NACs to the sites when you open the file. If a site has conflicting values, check **Problems** and
+NACs to the sites when you open the file. A control channel without a site or a NAC still works
+without an extra site entry. If a site has conflicting values, check **Problems** and
 enter the correct NAC for that site. Saving a new file or writing the radio makes the conversion
 permanent in that copy. Update older firmware before writing. A firmware update alone leaves the
 codeplug unchanged. If you used per-channel NACs, convert the codeplug in the editor before using

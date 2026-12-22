@@ -484,7 +484,7 @@ test("P25 YAML site numbers must fit before a binary or YAML save", () => {
 	}
 });
 
-test("P25 YAML imports old defaults and standalone controls but writes only site NACs", () => {
+test("P25 YAML imports old defaults and standalone controls but writes only site NACs", async () => {
 	const m = empty();
 	const old = MODES.replace(/.*cls: 1, group: 0, rfss: 1.*\n/, "");
 	for (const [value, want] of [["", 0x293], [", nac: 0xF7E", 0xF7E], [', nac: "000"', 0]]) {
@@ -500,7 +500,10 @@ test("P25 YAML imports old defaults and standalone controls but writes only site
 	importQdmr(m, old.replace(/.*chanNo: 16.*\n/, "").replace('ccNac: "293"', "ccNac: 0x000"));
 	assert.equal(m.systems[1].entries.find((e) => e.cls === 1).nac, 0);
 	// A frequency without an override on that same site used the old system default.
-	importQdmr(m, old.replace("chanNo: 16, nac: 0x000}", "chanNo: 16, nac: 0x000}\n        - {cls: 0, group: 0, control: true, rxHz: 441.3 MHz}"));
+	const conflict = old.replace("chanNo: 16, nac: 0x000}", "chanNo: 16, nac: 0x000}\n        - {cls: 0, group: 0, control: true, rxHz: 441.3 MHz}");
+	importQdmr(m, conflict);
+	await assert.rejects(convertersFor("yaml")[0].convert(new TextEncoder().encode(conflict), "old.yaml"),
+		(e) => e.code === "p25_nac_conflict" && e.params.site === 0 && e.params.values === "000, 293");
 	assert.throws(() => exportQdmr(m), (e) => e.code === "p25_nac_conflict" && e.params.values === "000, 293");
 	importQdmr(m, old.replace(", nac: 0x000", "").replace('ccNac: "293"', "ccNac: 0xF7F"));
 	assert.throws(() => exportQdmr(m), (e) => e.code === "p25_nac_conflict" && e.params.values === "F7F");

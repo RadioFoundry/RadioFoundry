@@ -169,6 +169,8 @@ function migrateNacs(s) {
 	for (const group of groups) {
 		const members = controls.filter((c) => c.group === group);
 		let site = sites.find((e) => e.group === group);
+		// A standalone control channel with no filter needs no extra record in a full codeplug.
+		if (!site && legacy == null && !members.some((e) => e.nac != null)) continue;
 		if (!site) {
 			site = siteRow(group);
 			s.entries.push(site);
@@ -331,7 +333,7 @@ export const p25System = {
 		const plan = entries.filter((e) => e.cls === 2);
 		if (new Set(plan.map((e) => e.group)).size !== plan.length) problem.err("entries", "p25_iden_twice");
 		for (const e of entries.filter((x) => x.cls === 0 && x.control)) {
-			if (!groups.has(e.group)) problem.err("entries", "p25_ctl_no_site", { site: e.group });
+			if (sites.length && !groups.has(e.group)) problem.warn("entries", "p25_ctl_no_site", { site: e.group });
 		}
 	},
 };

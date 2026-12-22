@@ -428,7 +428,7 @@ export function migrationIssue(m) {
 // never written (validate() warns)
 export function encodeModes(m, b, baseNames) {
 	const issue = migrationIssue(m);
-	if (issue) throw new Error(issue.code);
+	if (issue) throw Object.assign(new Error(issue.code), issue);
 	const area = decodeArea(b);
 	if (area.state === "newer") return;
 	const entries = area.state === "valid" ? dedupe(area.entries) : [];

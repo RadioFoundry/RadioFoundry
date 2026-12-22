@@ -2474,6 +2474,8 @@
  "report.describe": "您当时在做什么？发生了什么？",
  "report.describe_hint": "例如：通过编程线把电台频率写入 DM-1701；在 40% 时停止。",
  "report.attach_codeplug": "包含我正在编辑的电台频率",
+ "report.attach_original": "包含编辑前的原始写频文件",
+ "report.attach_problem": "包含写频文件的验证消息",
  "report.attach_radio": "包含最近从电台读取的电台频率",
  "report.attach_note": "电台频率包含您的呼号、DMR ID 和联系人。当问题与读写电台频率有关时请附上。",
  "report.download": "下载报告",

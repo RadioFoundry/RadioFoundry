@@ -2474,6 +2474,8 @@
  "report.describe": "Cosa stavi facendo e cosa è successo?",
  "report.describe_hint": "Ad esempio: ho scritto il codeplug su un DM-1701 con il cavo di programmazione; si è fermato al 40%.",
  "report.attach_codeplug": "Includi il codeplug che sto modificando",
+ "report.attach_original": "Includi il codeplug originale prima delle modifiche",
+ "report.attach_problem": "Includi il messaggio di convalida del codeplug",
  "report.attach_radio": "Includi l'ultimo codeplug letto dalla radio",
  "report.attach_note": "Un codeplug contiene il tuo nominativo, l'ID DMR e i contatti. Includilo quando il problema riguarda la lettura o la scrittura di uno.",
  "report.download": "Scarica il rapporto",

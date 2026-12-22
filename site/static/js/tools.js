@@ -42,7 +42,8 @@ input?.addEventListener("change", async () => {
 					a.click();
 					setTimeout(() => URL.revokeObjectURL(url), 10000);
 				} catch (e) {
-					li.append(el("p", e.code ? t(`tools.convert.err.${e.code}`, e.params || {}) : e.message, "notice bad"));
+					const key = page.has(`editor.problem.${e.code}`) ? `editor.problem.${e.code}` : `tools.convert.err.${e.code}`;
+					li.append(el("p", e.code ? t(key, e.params || {}) : e.message, "notice bad"));
 				}
 			});
 			li.append(b);

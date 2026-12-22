@@ -138,8 +138,9 @@ select the row. Entry order is the hunt order, primary first. Body: channel numb
 programmed site NAC. Bit 15 marks a fixed NAC in bits 11–0. Firmware reports `P25_SITE_NAC` when it
 supports site NACs. Loading a system on the radio does not rewrite it.
 
-On import the Codeplug Editor moves the old system NAC to the sites, creating missing site rows for
-control channels. It also accepts a former control channel NAC at offset 10 in the same two-byte format.
+On import the Codeplug Editor moves the old system NAC to the sites. A missing site row is added
+only to store a NAC or resolve conflicting values. Standalone control channels without a filter
+need no extra record. The editor accepts a former control channel NAC at offset 10 in the same two-byte format.
 Each channel contributes its previous effective value (channel, site, system, then any). An explicit
 site value and all its channels must agree. Conflicts and invalid values need a choice in the editor.
 The editor assigns an unused site number to legacy entries marked 255 (unassigned). Before saving

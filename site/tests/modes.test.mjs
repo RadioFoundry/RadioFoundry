@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { convertersFor } from "../static/js/flasher/codeplug.js";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decodeArea, getValue, setValue, putArea, KV_ADDR, KV_SIZE } from "../static/js/codeplug/kv.js";
 import { decode, encode, empty, newChannel, newContact, remove, validate, numberAll } from "../static/js/codeplug/model.js";
@@ -102,7 +103,7 @@ test("P25 NACs move to sites on read, once. Conventional P25, other modes and un
 	for (const { key, value } of records) if (![sys, site, ctl + 2, ctl + 3].includes(key)) assert.deepEqual(getValue(written, key), value);
 });
 
-test("P25: a conflicting legacy channel or an unknown site extension blocks saves, including drafts", () => {
+test("P25: a conflicting legacy channel or an unknown site extension blocks saves, including drafts", async () => {
 	const img = encode(sample().m);
 	const k = MODE_KEY.entry + 1, e = area(img);
 	for (const [key, tail] of [[k, "9382"], [k + 1, "0080"]]) putArea(img.bytes, setValue(area(img), key, bytes(hexOf(getValue(e, key)) + tail)));
@@ -110,6 +111,9 @@ test("P25: a conflicting legacy channel or an unknown site extension blocks save
 	assert.ok(has(validate(d), "p25_nac_conflict"));
 	assert.equal(site.nacConflict, "293, 000");
 	assert.throws(() => encode(d), /p25_nac_conflict/);
+	const toYaml = convertersFor("openfw-image").find((c) => c.id === "rfoundry-to-yaml");
+	await assert.rejects(toYaml.convert(img.bytes, "old.bin"),
+		(e) => e.code === "p25_nac_conflict" && e.params.site === 0 && e.params.values === "293, 000");
 	site.nac = 0;
 	assert.equal(round(d).systems[1].entries[0].nac, 0);
 	putArea(img.bytes, setValue(area(img), k, bytes(hexOf(getValue(e, k)) + "9392")));
@@ -121,13 +125,19 @@ test("P25: a conflicting legacy channel or an unknown site extension blocks save
 test("P25: migration cannot truncate the entry list or overflow a full settings area", () => {
 	for (const limit of ["count", "space"]) {
 		const img = encode(sample().m), records = area(img);
-		getValue(records, MODE_KEY.entry + 2)[2] = 9;	// migration must add site 9
+		getValue(records, MODE_KEY.entry + 2)[2] = 9;	// a site not listed in the file
 		if (limit === "count") {
 			for (let n = 4; n < 256; n++) records.push({ key: MODE_KEY.entry + n, value: bytes("03630000") });
 		} else {
 			const left = KV_SIZE - img.bytes[KV_ADDR + 5] - records.reduce((n, e) => n + e.value.length + 4, 0);
 			records.push({ key: 0x7110, value: new Uint8Array(left - 4) });
 		}
+		putArea(img.bytes, records);
+		const unlinked = decode(img);
+		assert.ok(!unlinked.systems[1].entries.some((e) => e.cls === 1 && e.group === 9));
+		assert.ok(!validate(unlinked).some((p) => p.level === "error" && p.code === "p25_ctl_no_site"));
+		assert.deepEqual(encode(unlinked).bytes, img.bytes, "no NAC to store, even a full codeplug still fits");
+		getValue(records, MODE_KEY.system + 1).set(bytes("9382"), 28 + 5);	// a real default needs a site
 		putArea(img.bytes, records);
 		const before = img.bytes.slice(), d = decode(img);
 		assert.ok(has(validate(d), limit === "count" ? "mode_entries_too_many" : "settings_area_full"));
@@ -136,7 +146,7 @@ test("P25: migration cannot truncate the entry list or overflow a full settings 
 	}
 });
 
-test("P25 site NACs warn on old firmware and a channel must name a site", () => {
+test("P25 site NACs warn on old firmware and unlisted sites", () => {
 	const { m, s3 } = sample();
 	const warns = (features) => has(validate(m, { features }), "p25_nac_unsupported", s3);
 	assert.equal(warns("P25_TRUNK"), false);
@@ -147,8 +157,9 @@ test("P25 site NACs warn on old firmware and a channel must name a site", () => 
 	s3.entries[0].nac = 0xF7F;
 	assert.ok(has(validate(m), "p25_entry_nac", s3));
 	assert.throws(() => encode(m), /p25_entry_nac/);
-	s3.entries.shift();
-	assert.ok(has(validate(m).filter((p) => p.level === "error"), "p25_ctl_no_site", s3));
+	s3.entries[0].nac = null;
+	s3.entries[0].group = 1;
+	assert.ok(has(validate(m).filter((p) => p.level === "warning"), "p25_ctl_no_site", s3));
 });
 
 test("registry: unique ids, names, a module each", () => {
