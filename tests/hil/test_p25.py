@@ -105,6 +105,12 @@ control channel, follow the grant (p25t.follows) to the voice channel's frequenc
 be back on the control channel while the site still plays. The edit is taken back afterwards. Skipped as
 test_p25_trunk_tx is, and where the bench board has no p25 site mode.
 
+test_p25_trunk_phase2_load (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --p25-site-mhz MHz; the bench
+transmits, the radio only receives): one Phase 2 call of P2_LOAD_S from the site of --p25-site-mhz, its speech
+repeated to fill it. The radio must not restart, its idle task must run at least every P2_LOAD_GAP_MS (watchdog.max_gap_ms), the receive path
+must take less than P2_LOAD_MAX of the time (airp.rx_work_us over airp.rx_span_us), and the decoded speech must peak at
+MIX_PEAK_MIN or more. Skipped where the build doesn't follow Phase 2 calls and where the bench sends no speech.
+
 Skipped without CONFIG_P25, on a channel in a listen-only band, and in hotspot mode."""
 import json
 import os
@@ -1274,7 +1280,10 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
                            sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
         if v.get("p25t.tdma_rx") != "1":
             skip("not_built", "the build doesn't follow Phase 2 calls")
-        call = {"freq": freqs[2] / 1e6, "tg": as_int(v.get("p25.run.tx_dst")), "slot": 0, "ambe_hex": ambe.hex(),
+        tg = as_int(v.get("p25.run.tx_dst")) or 0
+        if not tg:
+            skip("state", "the channel has no talk group to grant")
+        call = {"freq": freqs[2] / 1e6, "tg": tg, "slot": 0, "ambe_hex": ambe.hex(),
                 "src": RX_SRC, "start_s": 3.0, "s": P2_LOAD_S}
         seconds = P2_LOAD_S + 5.0
         for f in freqs:
@@ -1302,15 +1311,19 @@ def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
                         seen.append(x)
                     time.sleep(0.25)
             finally:
-                tx.wait(seconds + 20)
+                done = tx.wait(seconds + 20)
         if lost:
             radio.reconnect(what="the link lost during the call")      # the codeplug edit is taken back over it
             pytest.fail(f"the radio restarted, or its link was lost, during the call ({lost})")
+    if not sum(c.get("ambe_frames", 0) for c in (done or {}).get("carriers", [])):
+        skip("bench", "the bench transmitter sent no speech")
     assert len(seen) > P2_LOAD_S, f"the call was not followed ({len(seen)} readings on its channel)"
     gap = max(as_int(x["watchdog.max_gap_ms"]) for x in seen)
     work, span = as_int(seen[-1].get("airp.rx_work_us")), as_int(seen[-1].get("airp.rx_span_us"))
+    peak = max(as_int(x.get("voice.rx_peak")) or 0 for x in seen)
     print(f"\nPhase 2 call of {P2_LOAD_S:.0f} s: longest idle gap {gap} ms, receive {work} of {span} us, "
-          f"decoded peak {seen[-1].get('voice.rx_peak')}")
+          f"decoded peak {peak}")
+    assert peak >= MIX_PEAK_MIN, f"decoded to peak {peak}: the vocoder had no speech to decode"
     assert gap < P2_LOAD_GAP_MS, f"the idle task waited {gap} ms"
     if span:
         assert work < P2_LOAD_MAX * span, f"the receive path took {100 * work / span:.0f} % of the time"
