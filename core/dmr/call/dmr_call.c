@@ -140,6 +140,7 @@ static struct {
 	uint32_t le_burst_slot;
 	bool rx_presumed;	// the call being heard was opened without its LC (rx_presume)
 	bool rx_resumed;	// ... and the call counted as resumed
+	bool emg_wait;		// the call's emergency option came in one embedded LC only (emg_confirm)
 #if CONFIG_DMR_TRUNK
 	bool expect_f;		// a superframe of its voice went by and its LC couldn't be read
 	bool le_whole;		// every burst since B heard: an LC sent in this superframe would have been read at F
@@ -740,6 +741,18 @@ static void phase_note(const dmr_burst_t *b, uint32_t slot)
 		s.call_ts = b->ts;
 }
 
+// The emergency option from an embedded LC counts once a second embedded LC agrees, one superframe later: its 5-bit
+// checksum lets a corrupted LC through now and then (issue 1652), and a false emergency alert is loud
+static void emg_confirm(void)
+{
+	if (!s.emg_wait)
+		return;
+	s.emg_wait = false;
+	s.view.caller.emergency = true;
+	stats.rx_emergency_calls++;
+	s.dirty = true;
+}
+
 // A voice LC (header, or embedded) for our slot: a new call, or a new talker on the call being heard
 static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool late, uint32_t now)
 {
@@ -749,6 +762,8 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 		return;
 	if (s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0) {
 		s.rx_presumed = false;
+		if (late)
+			emg_confirm();
 		return;
 	}
 	dmr_lc_unpack(lc, &l);
@@ -801,7 +816,9 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 
 	// (a call opened without its LC was only taken for encrypted: its own LC or a PI header says)
 	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 || (was_encrypted && (!settled || c->pi_header));
-	c->emergency = (l.svc & DMR_SVC_EMERGENCY) != 0;
+	// From a header (FEC and CRC), at once; from an embedded LC, once the next one agrees
+	s.emg_wait = late && (l.svc & DMR_SVC_EMERGENCY) != 0;
+	c->emergency = !late && (l.svc & DMR_SVC_EMERGENCY) != 0;
 	c->late_entry = late;
 	memcpy(c->alias, s.ta.text, sizeof(c->alias));
 	c->alias_complete = s.ta.complete;
@@ -1209,6 +1226,8 @@ static void rx_embedded(const dmr_burst_t *b, uint32_t now)
 			s.have_index = false;
 		} else {
 			s.rx_presumed = false;
+			if (s.rx != RXC_NONE)
+				emg_confirm();
 		}
 	} else if (flco >= DMR_FLCO_TA_HEADER && flco <= DMR_FLCO_TA_BLOCK3) {
 #if CONFIG_DMR_TALKER_ALIAS
