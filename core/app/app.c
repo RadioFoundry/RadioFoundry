@@ -6,7 +6,7 @@
 // Tasks (FreeRTOS, configMAX_PRIORITIES 7, heap 28 KB on the STM32F405 radios, shared by stacks and queues; stack sizes in
 // words):
 //   timer service   6   256   FreeRTOS
-//   start / house   5   512   this file: start-up, then a 100 ms power switch poll, the settings saves and the
+//   start / house   5,1 512   this file: start-up at 5, then at 1 a power switch poll, the settings saves and the
 //                             UI's codeplug writes (storage_job_poll; sleeps nearly always)
 //   audio           5   1280  board (DMR): PCM blocks, the vocoder runs here (created at the first DMR call)
 //   dmr             5   512   board (DMR): modem events to the DMR call stack's queue or the hotspot's
@@ -25,10 +25,14 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "radio/radio.h"
+#include "radio/battery.h"
 #include "input/input.h"
 #include "ui/ui.h"
 #include "ui/ui_svc.h"
 #include "config.h"
+#if CONFIG_BT
+#include "bt/bt.h"
+#endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
 #endif
@@ -38,9 +42,7 @@
 #if CONFIG_CPS_OPENFW
 #include "cps/cps_openfw.h"
 #endif
-#if CONFIG_CRASH_LOG
-#include "crash/crash.h"
-#endif
+#include "crash/crash.h"		// crash_reboot, with or without the log
 #if CONFIG_CPS_FAST
 #include "cps/cps_fast.h"
 #endif
@@ -48,6 +50,7 @@
 #include "task.h"
 
 #define START_TASK_PRIORITY	5
+#define HOUSE_TASK_PRIORITY	(tskIDLE_PRIORITY + 1)	// below the voice tasks: a flash write can keep the CPU for 100 ms
 // words: the radio core's set-up runs here at boot (radio_sm_init, 584 bytes of frame on an HR_C7000 radio, then the APRS
 // identity load or a DMR VFO's contact search down to the flash driver); 512 left that radio 88 bytes (make stack-check).
 // A board whose deepest start chain needs more (tools/stack_check.py) passes its own START_TASK_STACK
@@ -63,6 +66,8 @@
 // is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so
 static void power_off(bool knob)
 {
+	const bool switched = knob && !board.power->switch_on();	// the switch, not a critical battery
+	vTaskPrioritySet(NULL, START_TASK_PRIORITY);	// the last save before anything else
 	radio_req_ptt(false);		// stop any transmission first
 	radio_req_power_off();		// then what has to go out before the supply drops (ARS deregistration)
 	hal_delay_ms(POWER_OFF_TX_MS);
@@ -74,8 +79,15 @@ static void power_off(bool knob)
 	board.power->latch(false);
 	for (uint32_t t = 0; knob || t < POWER_OFF_STAY_MS; t += 100) {	// the supply goes away; nothing more to do
 		hal_delay_ms(100);
+		// External power keeps the radio running: a fresh start shows the charging screen with the switch still off,
+		// or starts the radio again when it was switched back on (else the radio stays up, dark, for good)
+		if (RFOUNDRY_CHARGE && board.power->switch_at_start && t >= POWER_OFF_STAY_MS &&
+		    (!board.power->switch_on() ? knob : switched)) {
+			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_OFF);
+		}
 	}
 	board.power->latch(true);	// still here: the knob is on
+	vTaskPrioritySet(NULL, HOUSE_TASK_PRIORITY);
 	radio_req_power_off_cancel();
 	input_inject_wake();		// the backlight comes back for the UI's banner
 	ui_event_t ev = { .kind = UI_EV_POWER_OFF_FAILED };
@@ -96,14 +108,42 @@ static void accept_sync(void)
 	settings_end(hal_millis());
 }
 
+// Too flat to start: the load of the start-up would pull the supply down and reset the radio, over and over
+static bool battery_too_flat(void)
+{
+	return board_volts() == BOARD_VOLTS_BATTERY && board.power->battery_mv != NULL &&
+	       !batt_can_start(board.power->battery_mv(), board.battery_empty_mv);
+}
+
 static void startup_task(void *arg)
 {
 	(void)arg;
+	radio_core_locks();
 	board_init();
+	if (battery_too_flat()) {
+		// Five fast red blinks, then off: the screen stays dark, so nothing looks like a start
+		for (int i = 0; i < 10 && board.power->led != NULL; i++) {
+			board.power->led(LED_RED, (i & 1) == 0);
+			hal_delay_ms(100);
+		}
+		board.power->latch(false);
+		for (uint32_t off_ms = 0;;) {
+			hal_delay_ms(100);
+			// Switched off and still running: external power holds the supply, so restart into the charging screen
+			// (as power_off; else the radio stays up, dark, for good)
+			off_ms = board.power->switch_on() ? 0 : off_ms + 100;
+			if (RFOUNDRY_CHARGE && board.power->switch_at_start && off_ms >= POWER_OFF_STAY_MS) {
+				(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_OFF);
+			}
+		}
+	}
 	board.display->init();
 	board.display->set_backlight(100);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
+	if (board.flash != NULL && board.flash->late_init && board.flash->init != NULL) {
+		board.flash->init();	// a slow mount (NAND): now, with the splash up, not in board_init
+	}
 	storage_init();			// finishes a codeplug sector rewrite a power cut interrupted
 	bool written = false;		// a commit below wrote a new codeplug
 #if CONFIG_CPS_FAST
@@ -121,6 +161,15 @@ static void startup_task(void *arg)
 	board_rx_ext_set((cp->cp_flags & SETTINGS_CP_RX_EXT) != 0);	// before the radio core checks the stored VFO against the bands
 	settings_end(hal_millis());
 	codeplug_init();
+	// Channels saved under the radio's former power levels (board_t.power_legacy), then the new count saved at once: a
+	// second pass would read levels chosen since as former ones. A pass that failed keeps the old count for a rerun
+	codeplug_migrate_t mig = codeplug_power_migrate(settings_power_levels_loaded());
+	if (mig == CODEPLUG_MIGRATE_FAILED) {
+		settings_power_levels_keep_loaded();
+	} else if (mig == CODEPLUG_MIGRATE_DONE && !settings_flush()) {
+		// The record stays dirty, so the periodic save retries the new count. Until it lands, a start reruns the
+		// migration, which leaves the bytes this pass wrote as they are
+	}
 	board.radio->init();
 	radio_core_start();
 	input_start();
@@ -144,10 +193,20 @@ static void startup_task(void *arg)
 	hostlink_start();
 #endif	// after the settings: the host link personality depends on them
 
+	vTaskPrioritySet(NULL, HOUSE_TASK_PRIORITY);
 	for (;;) {
 		hal_delay_ms(HOUSEKEEPING_MS);
-		settings_poll(hal_millis());	// saves here, so no other task waits for the flash
+		if (!radio_transmitting()) {	// encoding leaves a save little of the CPU: the UI would wait for it
+			settings_poll(hal_millis());	// saves here, so no other task waits for the flash
+		}
 		storage_job_poll();		// and the codeplug writes the UI asks for (save to channel, factory reset)
+#if CONFIG_BT
+		static uint8_t bt_passes;
+		if (++bt_passes >= 1000u / HOUSEKEEPING_MS) {
+			bt_passes = 0;
+			bt_tick();		// the paired list and the links: Bluetooth's flash writes, off the UI task
+		}
+#endif
 		accept_sync();
 		if (!board.power->switch_on() || radio_power_off_wanted()) {
 			power_off(true);	// the knob, or the radio core after a long critical battery (battery_off_s)

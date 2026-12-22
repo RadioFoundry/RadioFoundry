@@ -150,6 +150,7 @@ def test_crash_hang_kept(radio):
 
 
 @pytest.mark.feature("crash_log")
+@pytest.mark.reboot
 def test_crash_stall_kept(radio):
     """The stall check (crash-log.md 1.1.1): the host link's task waits for good while the idle task still feeds; a
     minute later the tick keeps a stall record and restarts the radio, so the link comes back with no power cycle."""
