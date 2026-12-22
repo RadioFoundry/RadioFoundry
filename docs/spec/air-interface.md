@@ -5,8 +5,8 @@
 
 The air interface carries channel symbols with time stamps between a radio's modem hardware and the core. It knows
 no mode. A digital mode the core frames itself (P25, [p25.md](p25.md)) describes what it needs as a profile, and
-every layer below works from that profile. Built with the modes on it: `CONFIG_P25`, `CONFIG_NXDN` ([nxdn.md](nxdn.md),
-[build-config.md](../build-config.md); `CONFIG_AIR` is derived from them). Which
+every layer below works from that profile. Built with the modes on it: `CONFIG_P25`, `CONFIG_NXDN` ([nxdn.md](nxdn.md)),
+`CONFIG_YSF` ([ysf.md](ysf.md); [build-config.md](../build-config.md): `CONFIG_AIR` is derived from them). Which
 radios have a provider: [feature-matrix.md](../feature-matrix.md).
 
 State: host tested. The HR_C6000 provider is also checked on air both ways with C4FM
@@ -41,8 +41,8 @@ byte, `AIR_SOFT_OUTER` (96) for a +3 symbol at the profile's deviation.
 
 | Field | Meaning |
 |---|---|
-| `sym_rate`, `levels` | symbols per second (4800, 2400, 1200), 2 or 4 levels |
-| `shape`, `shape_param` | transmit pulse: root raised cosine, C4FM, Gaussian, square; roll-off or BT x 100 |
+| `sym_rate`, `levels` | symbols per second (6000, 4800, 2400, 1200), 2 or 4 levels |
+| `shape`, `shape_param` | transmit pulse: root raised cosine, C4FM, Gaussian, square, or a differential phase step of n x pi/4 (H-DQPSK, receive only); roll-off or BT x 100 |
 | `dev_outer_hz` | deviation of the outer symbol; the inner one is a third of it |
 | `timing`, `slot_syms` | continuous, or TDMA with this many symbols per slot |
 | `bw` | channel bandwidth the mode wants |
@@ -69,6 +69,7 @@ after `close`; the board's RF side is already tuned and in its digital mode.
 | `now_us()` | the clock of every time stamp here: free running microseconds |
 | `slot_clock()`, `slot_slew()` | TDMA providers: the latest slot boundary, and stretching the next slot |
 | `rx_load(work_us, span_us)` | optional: what receive costs the MCU since `open`: the time the provider spent turning samples into symbols, and the time of signal they covered. NULL when a chip does that work; false when a chip does it for the profile that is open |
+| `tx_settle_ms()` | optional: the air time of a transmission before its first queued symbol, for a provider that sends idle symbols while the carrier settles. A voice path skips that much of the microphone, so its queue holds the speech that follows. NULL: none. P25 keeps 120 ms of it, so the queue rides out a pause of the encoder |
 
 Constants a provider states: `tx_chunk_syms`, `tx_queue_depth`, `tx_lead_ms` (how far ahead of the air the queue
 must be kept) and `time_accuracy_us`.
@@ -119,9 +120,11 @@ Receive:
 | Step | Rule |
 |---|---|
 | Search | the last 24 symbols against every pattern of the profile, each within its error limit |
-| Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. The frame's symbols are sliced again with those levels |
+| Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. Symbols whose sign is not the pattern's (within its error limit) are left out of the fit: a phase step that wraps reads as the opposite outer symbol. Not in a pattern under 16 symbols, which data would match too often. The frame's symbols are sliced again with those levels |
 | Head | a mode with units of different lengths gives a head hook: it sees the first symbols behind a sync, confirms the unit (or says it is none: the search goes on, replaying what it held) and gives its length |
+| A symbol lost or gained | a 24-symbol sync one symbol before or after the one due is the same transmission: the frame starts again at that sync. A receiver that sets its symbol timing at the start of a call can move by a symbol there. Hard symbols only; a shorter sync appears in payload too often |
 | Frames | a frame is handed over whole, or in pieces when it is longer than the mode's buffer. A pattern may sit inside its frame (a negative start offset): the framer keeps history for it |
+| Prior frame | a mode with an `rx_prior` hook and a history buffer (`air_framer_prior`) gets, at each lock, the frame's worth of symbols before the locked frame: a call's first frame whose sync was lost. NXDN reads the LICH, SACCH and FACCH1 of that frame, and the call layer uses them only with a confirmed frame, for a call not yet started: a header starts the call, a superframe's first SACCH counts as its first part |
 | Coasting | a frame whose sync is missed is placed by counting, up to the mode's limit; then the mode is told the signal is lost |
 | Gaps | a chunk that says symbols were lost, or no signal, ends the lock |
 
@@ -138,17 +141,29 @@ A receive tap gives the deviation (a flat discriminator) or its derivative: a sl
 samples rise 6 dB an octave across its band, as an FM chip's demodulator output for a DMR baseband can. Its scale is
 never taken as known: the level is tracked.
 
-`air_softmodem` turns a receive tap into the receive half of a provider, for any 2- or 4-level profile the tap's
-band carries (`air_softmodem_rx_fit`: the band must reach a little past half the symbol rate and, for four levels,
-down to a hundredth of it; on a slope tap a fiftieth, from the tap's low edge or the integrator's corner, whichever
-is higher).
+A receive path that loses the top of the band (a steep filter just past the tap's `rx_hi_hz`) smears each symbol into
+the next. The board gives its measured inverse as `rx_eq`: up to `AIR_SOFTMODEM_EQ_MAX` (8) taps at the tap's rate,
+Q14, 1 at 1 kHz, tap `rx_eq_at` time 0, the taps' magnitudes summing to under 4.0. The table stays fixed for the
+board, as `tx_eq` does for transmit.
+
+A transmit tap names its path's low end for the soft modem to undo: high-pass corners within a few milliseconds by a
+low-end filter on the symbol levels (`tx_lf`), and one first-order corner with a longer time constant (an AC-coupled
+line input) by an integrator on them (`tx_hp_dhz`), which leaks at `tx_hp_hold_dhz` so a long run of one level stays
+bounded.
+
+`air_softmodem` turns a receive tap into the receive half of a provider, for any 2- or 4-level profile the tap's band
+carries (`air_softmodem_rx_fit`: the band's -3 dB edge must reach 0.55 of the symbol rate, 31/60 for H-DQPSK, and, for
+four levels, down to a hundredth of it; on a slope tap a fiftieth, from the tap's low edge or the integrator's corner,
+whichever is higher).
 
 | Step | What |
 |---|---|
 | Integrator | slope taps only. The tap's offset comes off first (an average over 1024 samples, which starts at 16 and doubles, so a signal from the first sample is not lost while it settles), then a leaky sum: it loses 1/2^k a sample, k the power of two that puts the corner nearest `rx_slope_hz` (k = 7 at 16 kHz and 25 Hz: about 20 Hz). The sum is shifted back to 16 bits by the samples a symbol takes |
+| High-pass undo | flat taps behind a first-order high-pass (`rx_hp_hz`) only. The tap's offset comes off first, as on a slope tap, then each sample gets its leaky sum times 2 pi `rx_hp_hz` / rate added. Locked, the sum leaks near `AIR_SOFTMODEM_HP_UNDO_HZ` (5 Hz); unlocked, 8 times faster, so the noise ahead of a call leaves no wander on its first frames |
+| Equalizer | taps with `rx_eq` only, after the slope or high-pass stage: each sample is replaced by the dot product of the taps and the last `rx_eq_n` samples, newest first. The symbol times account for the `rx_eq_at` samples of delay |
 | Offset | a slow average of the input is taken off; it holds while a signal is locked |
 | Resampling | a polyphase interpolator (12 phases, 8 taps) to five samples per symbol |
-| Receive filter | an integrate and dump over one symbol for C4FM and square pulses, a shorter one otherwise. With `AIR_SOFTMODEM_NXDN_RX` (a board's `board.mk` sets it), a profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth |
+| Receive filter | an integrate and dump over one symbol for C4FM, square and differential phase pulses (on a phase pulse the sum of the frequency over a symbol is its phase step), a shorter one otherwise. With `AIR_SOFTMODEM_NXDN_RX` (a board's `board.mk` sets it), a profile whose pulse carries the shaper (`air_profile_t.shaper`, NXDN) gets TS 1-A 3.5's filter instead: 31 taps over three symbols each side, a least-squares fit of root raised cosine 0.2 times `pi f T / sin(pi f T)`, which leaves the 3.4 pulse about 0.5% of a level of interference at 82% of the box's noise bandwidth |
 | Sync fit | the newest symbol-spaced samples are fitted to each pattern (level and offset, least squares). Where the error passes through a minimum under the limit, that sample is a symbol center; a parabola through the neighbors places it between samples |
 | Gate | the fit runs only where a pattern can be: per sample phase the modem keeps one bit per symbol (this sample was above the one a symbol before), and a pattern is fitted when the steps of four levels or more among its last 17 symbols are all there but one. Two missing steps put a fit over the limit whatever the rest does, so the gate changes no output; it removes the fit from all but a few percent of the samples of noise or data |
 | Output | symbols leave from the far end of a delay line 26 symbols long, sampled on the latest sync's timing and scaled by its level and offset, so a sync is sampled on the timing it gave |
@@ -196,7 +211,6 @@ a 64-bit gain product and ring indexes by `%`. The HI/LO unit's multiply-accumul
 eight of the dot product and is not used: the context switch does not save HI and LO. Open: a provider that knows
 the channel is empty (`AIR_CHUNK_NO_SIGNAL`) could stop feeding the modem.
 
-
 ### 6.2 Transmit on a tap
 
 `air_softmodem_tx` turns symbols into samples for a transmit tap. Each symbol's level goes through the tap's low-end
@@ -207,7 +221,7 @@ The table is built once per transmission.
 | Fit (`air_softmodem_tx_fit`) | What the tap must give |
 |---|---|
 | Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0 |
-| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's) |
+| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's, root raised cosine 0.2 without a shaper for YSF) |
 | Rate | `tx_rate_hz` 5 or 10 samples a symbol |
 | Band | `tx_hi_hz` at least 0.55 of the symbol rate; `tx_lo_hz` at most a hundredth of it (four levels) or a twentieth (two) |
 | Filters | `tx_eq` up to 255 taps; `tx_lf` at the symbol rate or twice it, within the transmitter's history |
@@ -221,11 +235,72 @@ The table is built once per transmission.
 | Settle | `tx_settle_ms` (0: none): the profile's idle symbols go out that long before the first queued symbol, for a path whose deviation ramps up after key-up. `AIR_EV_TX_STARTED` gives the first queued symbol's time, after them |
 | Fill | each poll writes samples until the tap is 30 ms ahead of `now_us`. A queue that runs dry sends idle symbols once the tap is less than 8 ms ahead, with `AIR_EV_TX_UNDERRUN`. A poll that finds the tap behind its clock moves the time base on and reports an underrun |
 | End | after the last chunk, the transmitter's tail (the pulse's look-ahead), then `tx_stop` once `now_us` is `tx_delay_us` past the last sample's time; receive starts again and `AIR_EV_TX_DONE` follows |
-| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with argument 1. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed` and `nxdn.tx_failed` |
+| Failure | `tx_failed` (NULL: never) true at a poll: the path stopped taking samples, so the carrier would go out unmodulated. The tap calls `tx_stop` at once, receive starts again and `AIR_EV_TX_DONE` follows with argument 1. The radio core switches the transmitter off and refuses PTT (`TXDENY_REFUSED`) until it is released. A chip provider (HR_C6000, HR_C7000) whose slot clock stalls ends the same way. Counted in `p25.tx_failed`, `nxdn.tx_failed` and `ysf.tx_failed` |
 
 The board's `now_us` is the sample clock: a board whose output is taken in blocks by another processor counts the
 samples taken, so the tap's time follows what left, not what was written. `tx_delay_us` covers the way from that
 clock to the air (a buffer in the path after it), so `tx_stop` doesn't cut the last symbols.
+
+### 6.3 Adaptive receive options
+
+A mode may ask the soft modem for more than the plain receiver, in its profile's `rx_opts`. A mode that asks for
+nothing (P25, NXDN) gets the plain receiver, symbol for symbol.
+
+| | |
+|---|---|
+| Switch | `CONFIG_AIR_RX_ADAPT`, turned on by a mode that asks; needs an air-framed mode and `CONFIG_SUBTONE` (the tone and code lists, `core/radio/tones.h`) |
+| Boards | HR_C7000 and HR_C6000 radios; what is tested on each: [feature-matrix.md](../feature-matrix.md) |
+| State | Lent by the mode's engine for its session (`air_softmodem_lend`, about 1.6 KB). The soft modem grows by a pointer |
+| Per-sample path | 32 bits, no divide (section 6). The equalizer divides once a symbol, the DCS search once a word |
+| Coefficients | Worked out in integers at open and at a pick (a series cosine). No floating point |
+| Code in RAM | The per-sample and per-symbol functions are `RFOUNDRY_HOT_CODE`: in RAM where the platform gives a section for code (about 1.1 KB on HR_C7000) |
+| Bench | `air_softmodem_adapt_off` turns an option off from the next symbol; `air_softmodem_adapt_get` gives what runs |
+
+**`AIR_RX_EQ`: equalizer**
+
+| | |
+|---|---|
+| Filter | 7 taps a symbol apart, on the soft values: the symbols before from its own memory, those after from the line, with the high-pass undo's baseline off them as off the symbol |
+| Taps | Flat taps only: a slope tap's line holds sums, so the symbols ahead can't be read off it, and a profile's `AIR_RX_EQ` is dropped there |
+| Adaptation | Decision-directed normalized LMS towards the level decided, step 2^-6, only within the sync spacing of the last sync |
+| Limits | Center tap held within 0.7-1.2. A side tap past 0.5 resets all taps to a pass-through |
+| Reset | Each new lock starts from a pass-through, and so does a notch just set: what the taps learned under a strong tone is wrong without it |
+
+**`AIR_RX_TONE`: CTCSS notch**
+
+| | |
+|---|---|
+| Input | Each symbol's slicing error, before the equalizer, counted only where its neighborhood (the symbol and the two decided around it) differs from the same place a frame (the sync spacing) earlier. The errors' slow mean comes off first; coasting gives zeros |
+| Search | A second-order CIC keeping one sample in four, then a Goertzel filter per standard CTCSS tone (`tones_ctcss`, 67.0-254.1 Hz) over blocks of six frames: 1.7 Hz bins, neighbors 2.9 Hz apart. 50 updates every 4 symbols. The CIC's droop is weighed into each tone's gain |
+| Pick | Power 10 times the mean of the others (neighbors left out) in two blocks; a block where none passes leaves the count. The first pick may take one block at 30 times, if also 4 times every other tone. A tone at half the winner's frequency with a sixteenth of its power or more is taken instead, and its harmonic counts neither in the mean nor among the other tones (a 100 Hz tone shows its second harmonic as strong as itself). A pick is confirmed, and stays until the reset, once a block's mean square error is at most 0.7 of the block's that picked it; until then only another tone, not a neighbor, replaces it, and only a stronger one if the error fell at all by 3 % (the half of the picked tone's frequency is held to no such rule). A block votes only if its tone's amplitude in the slicing error is at least 2 soft units (a level is 32): on a clean signal the error is so small that a line costing no symbol can still stand 10 times over the rest |
+| Notch | On the input samples: zeros at the tone's exact frequency, poles inside at Q 20, unity gain at DC. Run as differences from a double zero and pole at DC, 20 bits each: 49 dB off a 69.3 Hz tone. The output may reach twice the samples' range inside the loop and is clipped after it, so peaks near full scale don't put the tone back |
+| Sync | A sync is taken up to a fit error of 160 (256 x the mean square distance from the fitted line, in levels) while the notch runs (asked for, its memory lent, not turned off on the bench), 92 otherwise: a tone is part of that distance until it is taken out |
+| Reset | The search and the notch start over when the session opens and after 2 s with no sync (the signal gone: a repeater's tone goes with its carrier), counted across lost samples; locks and resets keep them |
+| Limits | On a radio's recordings without a tone, no block passed 9. What a notch leaves of a tone sent through a receiver is more than of the same tone added after it. At 800 Hz tone deviation, 100 Hz can be found seconds late, the call in pieces until then; at 300 Hz, 189.9 and 206.5 Hz can move to 199.5 Hz |
+
+**`AIR_RX_DCS`: DCS remover**
+
+| | |
+|---|---|
+| Average | The input samples averaged by their place in the 23-bit word (184 bins, 8 a bit; each bin x += (in - x) / 16 a visit). The word repeats every 171 ms; the 4FSK doesn't |
+| Read | Once a word, after four: the bins' mean off, each bit summed at the best of 8 offsets, the 23 bits tested as a cyclic Golay(23,12) codeword (either generator, any rotation, not all zeros or ones) |
+| Lock | A standard code's codeword locks, only while the receiver is locked to a signal (on noise alone a few words' average can pass for a codeword); three words that are not unlock. The code is reported once it has been read twice; until then one word that isn't it ends the lock. Lost samples unlock it (the word's place moved; the averages stay and follow it). Forgotten with the tone after 2 s with no sync |
+| Removal | While locked, the word read times one bit's shape (at each of the 8 places in a bit, the mean of the 23 bits' bins, each with its bit's sign), interpolated between bins, off each sample before the CTCSS notch |
+| Code | Read as a standard code (`tones_dcs`) from any rotation; an inverted code reads as its pair (023 inverted is 047) |
+| Occurrence | Expected to be extremely rare, and may not occur on the air at all: no repeater that sends DCS under C4FM is on record here. Every DCS result is from a model or a bench signal |
+| Limits | With only a DCS code under the signal, the tone search can pick a CTCSS tone that isn't there: 13 of 80 bench calls at 650 Hz deviation, all with 125 or 365 (192.8 or 210.7 Hz, some then 199.5 Hz), 87 to 89 of 89 frames received in each. Left as it is, for how rare the case is |
+
+**Modeled channel** (`airSoftmodemTest`, a C4FM profile at 4800 symbols/s, 8 kHz tap), symbol errors:
+
+| Channel | Plain | With the option |
+|---|---|---|
+| Upper band cut to 2.4 kHz, noise (equalizer) | 3.07 % | 0.02 % |
+| Upper band cut to 2.2 kHz, noise (equalizer) | 8.6 % | 1.2 % |
+| 127.3 Hz tone, 0.4 of a level, noise (notch) | 0.62 % | 0.29 % |
+| DCS 023, half a level, noise (DCS remover) | 18.7 % | 8.3 % |
+| The same, after 42 ms of lost samples (DCS remover) | 15.8 % | 9.1 % |
+
+Every standard tone is found as itself at 0.2 and at 0.4 of a level. A tone at 0.02 of a level on a clean signal is not picked. With only a CTCSS tone, no DCS code is reported; with only a DCS code and no signal under it, none either.
 
 ## 7. The session
 
@@ -240,29 +315,55 @@ Before `air_session_tx_go` only the radio core's task touches the transmit side,
 A mode that has nothing ready in `tx_fill` adds nothing and is asked again one chunk later; it must add something
 before the queue falls under the provider's lead, or the provider sends idle symbols and reports an underrun.
 
+A transmission ends the reception in hand, as the receiver hears nothing meanwhile: at `AIR_EV_TX_STARTED` the mode's
+`rx_lost` is called, in the provider's task, and at `AIR_EV_TX_DONE` once more for anything taken in between. A far
+end still sending after it is a new reception, joined late.
+
 Transmit states: idle, priming, on, ending (the last symbol is queued), done.
 
 In the radio core each mode on the air interface fills one table of these steps (`radio_air_ops_t`,
 `core/radio/radio_air.h`: running, no TX, prepare, go, stop, abort, state, clear), so PTT, the time-out and the
 release are one path for every mode. A mode whose session opened with `AIR_FIT_RX` and no `AIR_FIT_TX` refuses PTT
-before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A board whose modem runs a software
+before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A tune starts the mode's engine
+(`radio_sm.c` `air_begin`); a start that fails (the provider's open refused while another user holds its audio path,
+or no memory) is tried again every second (`AIR_BEGIN_RETRY_MS`) while the channel stays and nothing else has taken
+the modem. Until one succeeds PTT is refused as on a channel with no engine. A board whose modem runs a software
 version that can't carry the air modes' voice (`board_t.modem_version_unsupported`) refuses PTT the same way:
 `tx_deny=modem_version` ("Unsupported baseband version").
+
+### 7.1 The shared voice engine
+
+NXDN and YSF run their engines on `air_voice` (`core/air/air_voice.h`): the session, the call in hand and whether it
+plays, the view the radio core reads (published under a sequence count), and transmit, where `tx_fill` takes the
+encoder's voice frames into the mode's call layer and sends silence once the encoder falls behind the provider's lead.
+A mode gives what differs:
+
+| The mode gives | NXDN | YSF |
+|---|---|---|
+| Its call layer's transmit steps (`air_voice_tx_ops_t`: ready, symbols, sent, done, voice, end) | `nxdn_call_tx_*` | `ysf_call_tx_*` |
+| Which calls play (`air_voice_rx_fields(..., play)`) | RAN, group or unit, the traffic key | the DG-ID, DN voice only |
+| What a transmission sends (before `air_voice_tx_prime`) | the VCALL | the header's fields, or a room command |
+| Its typed hooks, called on the event `air_voice` returns (start, update, end) | `nxdn_engine_hooks_t` | `ysf_engine_hooks_t` |
+
+On the radio core's side both use `radio_air_voice.c`: the DMR side's voice path as sink and source, the engine's
+memory (`radio_air_engine_get`) and the counters every such mode keeps (`radio_air_counts_t`). P25's engine is not on
+it yet.
 
 ## 8. Users
 
 | User | State |
 |---|---|
 | P25 Phase 1 conventional voice | written, host tested ([p25.md](p25.md)) |
-| NXDN conventional voice, 4800 and 9600 bit/s | written, host tested, in the radio core ([nxdn.md](nxdn.md) 6) |
+| NXDN conventional voice, 4800 and 9600 bit/s | written, host tested, in the radio core ([nxdn.md](nxdn.md) 6), on `air_voice` (7.1) |
+| YSF DN voice | written, host tested, in the radio core ([ysf.md](ysf.md)), on `air_voice` (7.1) |
 | A DMR engine on symbols | not written. The interface carries TDMA (slot length, slot events, the slot clock, per-slot transmit chunks, syncs inside the burst); today's DMR runs on the modem chip's own layer 2 |
 | 2-level modes | carried (the dibit map, the soft modem's fit) |
 | AFSK (APRS) | not a symbol mode: its tones ride the audio band. The sample taps can feed a demodulator for it; nothing uses them for that yet |
 
 ## 9. Bench access
 
-`CONFIG_AIR_RAW` adds debug link commands that open a session and move raw symbols and tap samples, for bench tests
-([debuglink.md](debuglink.md)). Off by default. While the bench holds the modem, PTT is refused with
+`CONFIG_BENCH_DIAG` adds, with P25, NXDN or YSF, debug link commands that open a session and move raw symbols and tap
+samples, for bench tests ([debuglink.md](debuglink.md)). Off by default. While the bench holds the modem, PTT is refused with
 `tx_deny=bench` ("Air bench: PTT off").
 
 ## 10. Tests

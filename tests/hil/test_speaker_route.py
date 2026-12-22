@@ -41,9 +41,8 @@ def _setup(radio, pytestconfig):
 
 def _dmr_channel(radio, hz):
     radio.go_home()
-    radio.find_channel(hz, "dmr", simplex=True)
+    radio.dmr_vfo(hz)
     radio.lowest_power()
-    time.sleep(2.0)       # the radio settles on the channel (the scan of a first entry, the receiver's set-up)
 
 
 def _beeps(radio):

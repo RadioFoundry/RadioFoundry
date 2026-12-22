@@ -73,6 +73,7 @@ typedef struct {
 	bool wide;		// analog bandwidth, kept across the digital mode
 	bool digital;		// the DMR set is in effect
 	bool tx_sub, tail_on;	// the transmission sends sub-audio; its tail is on
+	bool mic_muted;		// fd6818sh_mic_off(true) holds for this transmission: a tone's stop or the tail's end keeps it
 	bool rx_inverted;	// set by the board: a high-side LO turns the IF spectrum over, so DCS arrives inverted
 	fd6818sh_tone_t rx_type;	// the receive sub-audio fd6818sh_set_rx_tone last set, as the board passed it
 	uint16_t rx_value;
@@ -154,7 +155,9 @@ void fd6818sh_tone_key(fd6818sh_t *dev, bool down);
 void fd6818sh_tone_stop(fd6818sh_t *dev);
 void fd6818sh_dtmf_start(fd6818sh_t *dev, uint16_t low_hz, uint16_t high_hz);	// low 0 = stop
 // In FM TX: the microphone off (the tone state with no tone, the carrier kept) or back on. For a modulation the board
-// puts on the reference instead (APRS tones through the modem). Nothing while a tone runs
+// puts on the reference instead (APRS tones through the modem). While a tone or the tail runs it is kept for their end:
+// the tone stop and the tail end go to the state it asks for. Nothing outside the TX state; the next transmission starts
+// with the microphone on
 void fd6818sh_mic_off(fd6818sh_t *dev, bool off);
 // DMR TX: the PA gain for the bursts, then the per-burst tune (TX on hz, or back to receive at hz). With the board's
 // af_dmr_tx, TX writes it first; receive writes the digital AF word before the state
