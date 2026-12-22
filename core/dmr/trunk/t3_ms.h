@@ -137,6 +137,9 @@ typedef struct {
 	t3_plan_t plan;
 	t3_chan_t ctrl[T3_CTRL_MAX];	// control channel candidates, in hunt order
 	uint8_t nctrl;
+	// The system has more control channels than ctrl[]: puts the next of them there, the first again after the last
+	// (true). NULL: ctrl[] has them all. Called from t3_ms_tick only, so it may take its time
+	bool (*next_ctrl)(void);
 	t3_tg_t tg[T3_TG_MAX];
 	uint8_t ntg;
 	uint16_t opts;			// T3_OPT_*
@@ -512,6 +515,9 @@ typedef struct {
 	int16_t level_dbm;		// the tuned channel's averaged signal level (t3_ms_level), 0 = none yet
 	uint32_t weak_since;		// camped and below leave_dbm since (0: not)
 	bool hunt_strict;		// hunting after a weak TSCC: confirm only one above leave_dbm, for one pass
+	uint8_t strict_left;		// ... which ends when ctrl[]'s first list has come round this often
+	bool ctrl_due;			// ctrl[] is through: cfg->next_ctrl before the next candidate
+	bool ctrl_later;		// ctrl[] is not the first list: hunted without the adjacent sites again
 	bool weak_failed;		// that pass ended with nothing better: the TSCC taken next starts a hold
 	uint32_t weak_hold_until;	// no leaving a weak TSCC before this (0: none)
 	uint32_t weak_hold_ms;		// the hold last set: doubles after each pass that found nothing (0: none)

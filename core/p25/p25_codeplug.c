@@ -219,43 +219,23 @@ static uint8_t entries_load(uint8_t system, uint8_t from, p25_follow_cc_t *ctl, 
 	codeplug_sys_entry_t e;
 	codeplug_kv_cursor_t c;
 	uint8_t ctl_n[P25_CP_CTL_MAX], iden_n[P25_CP_IDEN_MAX];
-	uint8_t serial, count, walks = 0;
+	codeplug_page_t pg;
+	uint8_t serial, walks = 0;
 	int num;
 	do {	// again if a key was written meanwhile: that ends the walk, and the entries left would be missing
 		serial = codeplug_kv_serial();
-		count = 0;
-		*next = 0;
+		pg = (codeplug_page_t){ .num = ctl_n, .max = P25_CP_CTL_MAX, .from = from };
 		if (plan != NULL) {
 			plan->iden_set = 0;
 		}
 		codeplug_sys_entries_begin(&c);
 		while ((num = codeplug_sys_entries_next(&c, system, &e, b, 24)) >= 0) {
 			if (e.cls == CODEPLUG_ENTRY_CHANNEL && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
-				if (num < from) {
-					continue;
+				int i = codeplug_page_slot(&pg, num, ctl, sizeof ctl[0]);
+				if (i >= 0) {
+					p25_ctl_decode(b, e.len, &ctl[i]);
+					ctl[i].site = e.group;
 				}
-				uint8_t i = count;
-				if (i == P25_CP_CTL_MAX) {
-					// full: the highest number makes room, and the lowest left out begins the next list
-					bool out = num > ctl_n[i - 1];
-					uint8_t left = out ? (uint8_t)num : ctl_n[i - 1];
-					if (*next == 0 || left < *next) {
-						*next = left;
-					}
-					if (out) {
-						continue;
-					}
-					i--;
-				} else {
-					count++;
-				}
-				for (; i > 0 && ctl_n[i - 1] > num; i--) {
-					ctl_n[i] = ctl_n[i - 1];
-					ctl[i] = ctl[i - 1];
-				}
-				ctl_n[i] = (uint8_t)num;
-				p25_ctl_decode(b, e.len, &ctl[i]);
-				ctl[i].site = e.group;
 			} else if (plan != NULL && e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
 				   ((plan->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
 				plan->iden_set |= (uint16_t)(1u << e.group);
@@ -264,7 +244,8 @@ static uint8_t entries_load(uint8_t system, uint8_t from, p25_follow_cc_t *ctl, 
 			}
 		}
 	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
-	return count;
+	*next = pg.next;
+	return pg.count;
 }
 
 uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next)

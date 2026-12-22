@@ -184,10 +184,10 @@ static bool chan_lookup(const t3_ms_t *ms, uint16_t lcn, t3_chan_t *out)
 // ---- Hunting (6.3.2.1, Annex D) ----
 
 // The adjacent sites' TSCCs heard last come first (6.7.1.7: they are the likelier to serve), then the programmed ones,
-// then the other adjacent sites'
+// then the other adjacent sites', then the system's further control channels, a ctrl[] at a time (cfg->next_ctrl)
 static uint8_t hunt_count(const t3_ms_t *ms)
 {
-	return (uint8_t)(ms->nadj + ms->cfg->nctrl + ms->nadj_old);
+	return (uint8_t)(ms->nadj + ms->cfg->nctrl + (ms->ctrl_later ? 0u : ms->nadj_old));
 }
 
 static bool hunt_candidate(const t3_ms_t *ms, uint8_t i, t3_chan_t *out)
@@ -212,6 +212,26 @@ static bool hunt_candidate(const t3_ms_t *ms, uint8_t i, t3_chan_t *out)
 	return false;
 }
 
+// The strict pass over: nothing better was found
+static void strict_end(t3_ms_t *ms)
+{
+	// Take any TSCC again, and hold on it. Set only here: a later pass that hears nothing (a fade at the edge of
+	// coverage) keeps the hold due
+	ms->weak_failed = true;
+	ms->hunt_strict = false;
+}
+
+static void ctrl_load(t3_ms_t *ms)
+{
+	bool first = ms->cfg->next_ctrl();
+	ms->ctrl_due = false;
+	ms->ctrl_later = !first;
+	ms->hunt_idx = first ? 0 : ms->nadj;
+	if (first && ms->hunt_strict && --ms->strict_left == 0) {
+		strict_end(ms);
+	}
+}
+
 static void hunt_next(t3_ms_t *ms, uint32_t now)
 {
 	uint32_t dwell = T3_DWELL_MS;
@@ -223,15 +243,23 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 		return;
 	}
 	uint8_t n = hunt_count(ms);
+	if (ms->hunt_idx >= n) {
+		ms->hunt_idx = 0;
+	}
 	for (uint8_t k = 0; k < n; k++) {
+		if (ms->ctrl_due) {
+			ms->hunt_deadline = now;	// the tick loads the next list
+			return;
+		}
 		t3_chan_t c;
 		uint8_t i = ms->hunt_idx;
 		ms->hunt_idx = (uint8_t)((ms->hunt_idx + 1u) % n);
-		if (ms->hunt_idx == 0 && ms->hunt_strict) {
-			// A whole pass found nothing better: take any TSCC again, and hold on it. Set only here: a later pass
-			// that hears nothing (a fade at the edge of coverage) keeps the hold due
-			ms->weak_failed = true;
-			ms->hunt_strict = false;
+		if (ms->hunt_idx == 0) {
+			if (ms->cfg->next_ctrl != NULL) {
+				ms->ctrl_due = true;
+			} else if (ms->hunt_strict) {
+				strict_end(ms);
+			}
 		}
 		if (hunt_candidate(ms, i, &c)) {
 			tune(ms, now, &c, 0, false);
@@ -2721,6 +2749,9 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		break;
 	case T3_HUNT:
 		if (ms->nq == 0 && (int32_t)(now - ms->hunt_deadline) >= 0) {
+			if (ms->ctrl_due) {
+				ctrl_load(ms);
+			}
 			hunt_next(ms, now);
 		}
 		break;
@@ -2755,7 +2786,7 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		}
 		bool held = ms->weak_hold_until != 0;
 		if (!(ms->cfg->opts & T3_OPT_NO_ROAM) && weak(ms, ms->level_dbm) && ms->ax.state == T3_AX_IDLE &&
-		    hunt_count(ms) > 1 && !held) {
+		    (hunt_count(ms) > 1 || ms->cfg->next_ctrl != NULL) && !held) {
 			// Below the threshold (6.3.3.1 a) for T3_WEAK_MS, with somewhere else to look: hunt, and take only a
 			// stronger TSCC for one pass
 			if (ms->weak_since == 0) {
@@ -2763,6 +2794,8 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 			} else if (since(now, ms->weak_since, T3_WEAK_MS)) {
 				ms->st.weak_leaves++;
 				ms->hunt_idx = 0;	// from the adjacent sites
+				ms->ctrl_due = false;
+				ms->strict_left = ms->ctrl_later ? 2 : 1;	// from a later list, every one once
 				enter_hunt(ms, now, false);
 				ms->hunt_strict = true;
 				break;

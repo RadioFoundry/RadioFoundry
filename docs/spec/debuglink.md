@@ -1084,7 +1084,7 @@ LC was heard; 0: none), `why` (the last refused PTT's reason: 1 transmit off, 2 
 denied, 5 no answer, 7 only another system heard, 8 registration refused, 9 granted on a channel the codeplug doesn't
 list: `last_unmapped`), `refused` (1: the system refused the
 registration, `t3_ms_reg_refused`), `crc_taken` (PDUs taken with a failed CRC: the channel's Accept invalid CRC,
-dmr-trunking.md 6), `unverified` (1 while the last PDU taken failed it: listen-only), `adjacent` (how many of the latest are kept), `adj_old` (how many those pushed out), then each of the latest as `adjN=rx_hz,sys14,conf_prio,adj_prio,dbm,age_ms`
+dmr-trunking.md 6), `unverified` (1 while the last PDU taken failed it: listen-only), `adjacent` (how many of the latest are kept), `adj_old` (how many those pushed out), `ctrl_from` (the control channels hunted now begin with this entry of the system, 0: the first), then each of the latest as `adjN=rx_hz,sys14,conf_prio,adj_prio,dbm,age_ms`
 (sys14 the system code's 14 high bits in hex; dbm 0 and age -1: never sampled).
 
 `rfoundry_debug.py t3 setup --model 1 --net 5 --cc 2 --ctrl 1:RX_MHZ:TX_MHZ --tg 1` stages and starts one;

@@ -4138,6 +4138,7 @@ static void t3_publish(radio_sm_t *sm)
 	v->vote_on = m->vote.on;
 	v->hunt_strict = m->hunt_strict;
 	_Static_assert(T3_ADJ_MAX == sizeof v->adj / sizeof v->adj[0], "radio_t3_view_t.adj");
+	v->ctrl_from = t3s.ctrl_from;
 	v->nadj_old = m->nadj_old;
 	v->nadj = m->nadj;
 	for (uint8_t i = 0; i < m->nadj; i++) {
@@ -4289,6 +4290,11 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 		t3_ms_stop(&t3m);
 		sm->t3_on = false;
 	}
+	if (t3s.ctrl_from != 0) {
+		// From the system's first control channels each time: a look from the fallback channel only gets to a few
+		t3s.ctrl_next = 0;
+		(void)radio_t3_next_ctrl(&t3s);
+	}
 	if (t3s.cfg.own_id == 0) {
 		t3s.cfg.own_id = sm->own_id;
 	}
@@ -4436,6 +4442,8 @@ static void t3_off(radio_sm_t *sm)
 	radio_t3v.fallback = 0;
 }
 
+static bool t3_next_ctrl(void) { return radio_t3_next_ctrl(&t3s); }
+
 // A channel selected (docs/spec/dmr-trunking-codeplug.md 4): a trunked one starts its system, or on the system running
 // takes the channel's talk target and talkgroups; an unavailable one leaves any; a conventional one leaves it. True:
 // the system running kept its engine and channel
@@ -4479,6 +4487,7 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 		sm->t3_fb_number = 0;
 		return false;
 	}
+	t3s.cfg.next_ctrl = t3s.ctrl_next != 0 ? t3_next_ctrl : NULL;
 	sm->t3_kv = codeplug_kv_serial();
 	sm->t3_ch_rx = ch->rx_only;
 	if (!(t3s.cfg.opts & T3_OPT_LISTEN_ONLY)) {

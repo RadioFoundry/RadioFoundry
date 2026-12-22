@@ -166,7 +166,9 @@ register, answer, ask or send anything, and a call it follows is heard only. The
 | FOLLOW | listens to one slot of a payload channel |
 
 **Hunt.** The candidates are the adjacent sites' control channels (7.18), then the programmed control channels in
-order, then the adjacent sites the latest four pushed out. Each gets a dwell (700 ms: at least 12 TSCC slots and two short
+order, then the adjacent sites the latest four pushed out. Programmed control channels past the first 4
+(`T3_CTRL_MAX`) follow 4 at a time, read from the codeplug by the tick (`cfg.next_ctrl`), and after the last the hunt
+starts over. A strict pass (7.18) covers them all. Each gets a dwell (700 ms: at least 12 TSCC slots and two short
 LCs). After a loss, the lost TSCC is tried first.
 
 - An authorized C_ALOHA confirms the channel: the radio camps, and keeps the color code it was heard with.
@@ -932,8 +934,10 @@ is taken as sent, so an open system's radios leave 0x0400 off.
 
 ### 12.2 System channels
 
-The entries: [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2. Control channels are hunted in entry order. A
-system takes its first `T3_CTRL_MAX` control channels and first `RADIO_T3_CHANS` channels; the rest are skipped.
+The entries: [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2. Control channels are hunted in entry order. All
+of them are hunted, `T3_CTRL_MAX` at a time. The channel plan's table takes the system's first `RADIO_T3_CHANS` channels;
+a grant on a later one needs the fixed plan or the channel's frequencies from the air. A look for the system from the
+fallback channel (12.5) starts with the first control channels each time and gets to two or three.
 
 ### 12.3 Authentication key
 

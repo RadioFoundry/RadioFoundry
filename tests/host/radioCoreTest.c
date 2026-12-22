@@ -14784,6 +14784,49 @@ static void test_t3_fallback(void)
 	t3_cp_done();
 }
 
+// A system with nine control channels, only the last on the air: found, past the first list and the plan's table. Each
+// start of the engine, a probe from the fallback channel too, hunts from the first again
+#define T3_MANY_HZ(i)	(T3_RX_HZ + 500000u + 25000u * (i))
+static void test_t3_many_control(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 6, 6, "Other");
+	for (uint8_t n = 0; n < 9; n++) {
+		uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, CODEPLUG_ENTRY_CONTROL, n + 1, 0 };
+		uint32_t rx = n == 8 ? T3_RX_HZ : T3_MANY_HZ(n), tx = rx + (T3_TX_HZ - T3_RX_HZ);
+		for (int i = 0; i < 4; i++) {
+			c[6 + i] = (uint8_t)(rx >> (8 * i));
+			c[10 + i] = (uint8_t)(tx >> (8 * i));
+		}
+		c[14] = 2;
+		kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + n), c, sizeof(c));
+	}
+	req(RREQ_ZONE, 2);
+	run(100);				// the channel's own frequency is the last control channel's
+	uint32_t seen = 0;
+	for (unsigned t = 0; t < 6500u && hw.rx_hz != T3_RX_HZ; t += 100) {
+		for (unsigned i = 0; i < 8; i++) {
+			seen |= hw.rx_hz == T3_MANY_HZ(i) ? 1u << i : 0u;
+		}
+		run(100);
+	}
+	CHECK(seen == 0xFFu && hw.rx_hz == T3_RX_HZ && radio_t3v.ctrl_from == 8);
+	run(500);				// not heard: the hold ends, to the fallback channel
+	CHECK(radio_t3v.fallback == 1);
+	run(RADIO_T3_PROBE_MS);
+	CHECK(radio_t3v.fallback == 2 && hw.rx_hz == T3_MANY_HZ(0) && radio_t3v.ctrl_from == 0);
+	req(RREQ_ZONE, 0);
+	run(100);
+	req(RREQ_ZONE, 2);
+	run(100);
+	for (unsigned t = 0; t < 6500u && hw.rx_hz != T3_RX_HZ; t += 100) {
+		run(100);
+	}
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ && radio_t3v.ctrl_from == 8);
+	kv_t3_clear();
+	t3_cp_done();
+}
+
 // A stun on a codeplug system outlasts a restart: kept in the settings with the system's slot and network, lifted by
 // the revive; a stun kept for another network doesn't apply
 static void t3_stun_ahoy(bool revive)
@@ -15715,6 +15758,7 @@ int main(void)
 	test_t3_other_system();
 	test_t3_other_kind();
 	test_t3_fallback();
+	test_t3_many_control();
 	test_t3_follow_all();
 	test_t3_learn_syscode();
 #if CONFIG_DUAL_WATCH

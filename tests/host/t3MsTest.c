@@ -882,6 +882,75 @@ static void test_adjacent_many(void)
 	CHECK(ms.nadj_old == T3_ADJ_OLD_MAX && ms.adj_old[0].rx125 * 125u == RX(200 + T3_ADJ_OLD_MAX), "the oldest replaced");
 }
 
+// More control channels than ctrl[] holds: 10, as 4, 4 and 2
+#define CTRL_ALL	10u
+#define CTRL_HZ(i)	(453500000u + (i) * 12500u)
+static unsigned ctrl_from, ctrl_loads;
+static void ctrl_fill(void)
+{
+	cfg.nctrl = 0;
+	for (unsigned i = ctrl_from; i < CTRL_ALL && cfg.nctrl < T3_CTRL_MAX; i++) {
+		cfg.ctrl[cfg.nctrl++] = (t3_chan_t){ .lcn = 0, .cc = T3_CC_ANY, .rx_hz = CTRL_HZ(i), .tx_hz = CTRL_HZ(i) + 5000000u };
+	}
+}
+static bool ctrl_next(void)
+{
+	ctrl_loads++;
+	ctrl_from = ctrl_from + T3_CTRL_MAX >= CTRL_ALL ? 0 : ctrl_from + T3_CTRL_MAX;
+	ctrl_fill();
+	return ctrl_from == 0;
+}
+
+static void camp_weak(t3_ms_t *ms, uint32_t dur);
+
+static void test_many_ctrl(void)
+{
+	t3_ms_t ms;
+	for (unsigned k = 0; k < CTRL_ALL; k++) {
+		setup();
+		cfg.next_ctrl = ctrl_next;
+		ctrl_from = ctrl_loads = 0;
+		ctrl_fill();
+		t3_ms_start(&ms, &cfg, T);
+		poll_all(&ms);
+		for (unsigned i = 0; i < k; i++) {
+			CHECK(last.chan.rx_hz == CTRL_HZ(i), "%u: candidate %u: %u", k, i, last.chan.rx_hz);
+			if (i & 1u) {
+				adv(&ms, T3_SETTLE_MS);
+				aloha(&ms, CC, theirs, true);	// another network: on at the next tick, not the dwell's end
+				adv(&ms, 20);
+			} else {
+				adv(&ms, T3_DWELL_MS + 20);
+			}
+		}
+		adv(&ms, T3_SETTLE_MS);
+		aloha(&ms, CC, ours, true);
+		CHECK(ms.state == T3_CAMPED && ms.tscc.rx_hz == CTRL_HZ(k) && ctrl_loads == k / T3_CTRL_MAX,
+		      "control channel %u found: on %u, %u loads", k, ms.tscc.rx_hz, ctrl_loads);
+	}
+	// Camped on the last with two neighbors, then weak: the neighbors, then every control channel once at the strict
+	// level, before any TSCC is taken again
+	unsigned seen[CTRL_ALL] = { 0 }, all = 0;
+	cfg.leave_dbm = -100;
+	announce(&ms, T3_ANN_ADJACENT, ours, 0, 0, 200);
+	announce(&ms, T3_ANN_ADJACENT, ours, 0, 0, 201);
+	CHECK(ms.nadj == 2, "two neighbors");
+	camp_weak(&ms, T3_WEAK_MS + 2000u);
+	CHECK(ms.state == T3_HUNT && ms.hunt_strict && last.chan.rx_hz == RX(200), "weak: hunting from the neighbors, on %u",
+	      last.chan.rx_hz);
+	for (unsigned k = 0; k < 40 && ms.hunt_strict; k++) {
+		for (unsigned i = 0; i < CTRL_ALL; i++) {
+			seen[i] += last.chan.rx_hz == CTRL_HZ(i);
+		}
+		adv(&ms, T3_DWELL_MS + 20);
+	}
+	for (unsigned i = 0; i < CTRL_ALL; i++) {
+		all += seen[i] != 0;
+	}
+	CHECK(!ms.hunt_strict && ms.weak_failed && all == CTRL_ALL, "a strict pass is the whole system: %u", all);
+	cfg.next_ctrl = NULL;
+}
+
 static void test_vote(void)
 {
 	t3_ms_t ms;
@@ -1128,6 +1197,7 @@ int main(void)
 	test_monitor_emergency();
 	test_adjacent();
 	test_adjacent_many();
+	test_many_ctrl();
 	test_vote();
 	test_weak();
 	test_weak_hold();
