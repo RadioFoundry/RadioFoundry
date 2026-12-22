@@ -17,7 +17,7 @@
 
 import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner } from "./dom.js";
 import { hex, sha256, sleep } from "./bytes.js";
-import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
+import { SerialStream, Link, CableError, probe, serialSupported, choosePort, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
 import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
 import * as c7 from "./c7000.js";
 import { nandSize } from "./nandparts.js";
@@ -307,7 +307,7 @@ async function openCable(any = false) {
 	// in (the radio may be off or on its original firmware: the connect step finds out)
 	const known = any ? null : await knownRadioPort(CABLES, (p) => answersAs().includes(p.board));
 	const granted = any || known ? [] : await grantedPorts(CABLES);
-	const port = known?.port || (granted.length === 1 ? granted[0] : await serialApi().requestPort(any ? {} : { filters: CABLES }));
+	const port = known?.port || (granted.length === 1 ? granted[0] : await choosePort(any ? {} : { filters: CABLES }));
 	c.portInfo = port.getInfo();
 	ctx.useAdapter?.(fromSerialInfo(c.portInfo));
 	c.stream = known?.stream || await SerialStream.open(port);
@@ -1897,7 +1897,8 @@ export function mapOffer(c) {
 function backupDoneView() {
 	const c = session();
 	const out = h("div", { class: "flasher" });
-	const go = (task) => () => {
+	const go = (task) => async () => {
+		await dropC7();	// the next task opens the port itself
 		S().c7 = null;
 		S().task = task;
 		S().step = 0;

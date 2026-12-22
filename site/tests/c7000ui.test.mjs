@@ -633,7 +633,15 @@ test("backup: after Restart Radio the task ends on a finished screen, not at the
 	assert.match(c7ui.backupView().textContent, /Connect Your/);
 	state.radio = radio;
 	c7ui.backupView();
+	// a cable still open is closed first, or the next task finds its port already open
+	let closed = 0;
+	const fake = state.fakeC7;
+	delete state.fakeC7;
+	state.c7.stream = { close: async () => { closed++; } };
 	forwards.at(-1)[0].click();
+	await sleep(20);
+	state.fakeC7 = fake;
+	assert.equal(closed, 1);
 	assert.equal(state.task, "install");
 	assert.equal(state.step, 0);
 	assert.equal(state.c7, null, "the install starts with a new session: its check step reads the radio itself");

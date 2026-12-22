@@ -151,6 +151,8 @@ async function within(p, ms) {
 	}
 }
 
+const closing = new Map();	// port -> the close under way (SerialStream.close): an open waits for it
+
 export class SerialStream {
 	constructor(port) {
 		this.port = port;
@@ -188,6 +190,7 @@ export class SerialStream {
 			throw new CableError("stalled", `the port did not open within ${Math.round(limits.open / 1000)} s`);
 		});
 		const openFresh = async (opts) => {
+			if (closing.has(port)) await within(closing.get(port), limits.open);
 			try {
 				await opening(port.open(opts));
 			} catch (e) {
@@ -316,7 +319,13 @@ export class SerialStream {
 	// still locked, and a port left open fails the next connection with "The port is already open"
 	// What was written leaves first (OUT_SETTLE): a port closed with data going out can stop a cable for good. Not after
 	// a stalled write: nothing leaves then
-	async close() {
+	close() {
+		const done = this.closeNow().finally(() => { if (closing.get(this.port) === done) closing.delete(this.port); });
+		closing.set(this.port, done);
+		return done;
+	}
+
+	async closeNow() {
 		this.closed = true;
 		const wait = Math.min(this.outUntil + OUT_SETTLE - Date.now(), OUT_WAIT_MAX);
 		if (!this.fault && wait > 0) await sleep(wait);
@@ -656,12 +665,28 @@ export async function returnedPorts(filters, { port = null, info = {} }) {
 	return same.sort((a, b) => (b === port) - (a === port));
 }
 
+// The chooser came too late for its click (choosePort): the next click goes straight to it, or the same checks would
+// spend that click too
+let straightToChooser = false;
+export async function choosePort(options) {
+	try {
+		return await serialApi().requestPort(options);
+	} catch (e) {
+		if (browserErrorKey(e) === "flash.err.gesture") straightToChooser = true;
+		throw e;
+	}
+}
+
 // A granted port (grantedPorts) whose radio answers, so the page needs no chooser: want(probe) says whether it's the
 // radio expected. {stream, port, probe}, or null (none answered, the page shows the chooser). The probe is short: the
 // chooser opens only within a few seconds of the click that asked for it
 // A cable that fails its send check (SerialStream.open) is the answer when no other port is: its CableError is thrown,
 // so the page says what to do instead of opening it once more
 export async function knownRadioPort(filters, want = () => true) {
+	if (straightToChooser) {
+		straightToChooser = false;
+		return null;
+	}
 	let stuck = null;
 	for (const port of await grantedPorts(filters)) {
 		let stream;
