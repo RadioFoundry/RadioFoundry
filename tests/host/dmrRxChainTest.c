@@ -15,6 +15,7 @@
 #include "dmr/fec/dmrCach.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 static int failures;
 
@@ -97,7 +98,7 @@ static bool fake_sys_line_low(void *ctx) { return rd[4][0x82] != 0; }
 
 static const hrc6000_dmr_ops_t ops = { fake_rf, fake_now, NULL, NULL, NULL, fake_sys_line_low, NULL, NULL, NULL };
 
-// --- The board glue (what platform/stm32f4/hrc/dmr_glue.c does): hal_dmr_modem_t over the engine, a draining task ---
+// --- The board glue (what platform/cortexm/hrc/dmr_glue.c does): hal_dmr_modem_t over the engine, a draining task ---
 
 static dmr_event_cb_t stack_cb;
 static void *stack_ctx;
@@ -145,7 +146,7 @@ static void board_task(void)
 	dmr_event_t ev;
 	dmr_burst_t b;
 	if (rd[4][0x82] != 0) {
-		hrc6000_dmr_isr_sys(&eng);	// a flag still holds the line low: no edge will come (the board pends it)
+		hrc6000_dmr_isr_sys_late(&eng);	// a flag still holds the line low: no edge will come (the board pends it)
 	}
 	while (hrc6000_dmr_pop(&eng, &ev, &b)) {
 		if (ev.kind == DMR_EV_BURST_RX && b.kind == DMR_BURST_VOICE) {
@@ -209,7 +210,8 @@ typedef struct {
 	uint32_t poll_ms;	// the stack's poll period
 	bool same_lc_before;	// the previous call heard had the same LC (late entry's stale LC)
 	unsigned voice_lost_at;	// voice burst number whose report also flags voice sync lost on its slot (0 = none)
-	uint32_t late_us;	// reports after the first serviced this long after their timeslot interrupt (0 = 3.5 ms)
+	uint32_t late_us;	// reports after the first serviced this long after their timeslot interrupt until a resync
+				// puts the chip's timing back on the sender's (0 = 3.5 ms)
 	bool late_junk;		// ... and read then: 0x52 holds CC 5 for voice, class 2 types read as 0 (the chip moved on)
 	bool sticky;		// no system interrupt edge: a report waits with the line low until someone looks
 	unsigned late;		// late entry: no headers, the first n voice bursts not sent (the receiver joins at n + 1)
@@ -229,6 +231,7 @@ typedef struct {
 	uint8_t r51, r52;
 	bool voice;
 	unsigned burst_no;	// voice: 1-based number of the burst on air
+	int8_t v;		// ... its voice index (A 0)
 	uint8_t page2[12];
 	bool post_access;
 } report_t;
@@ -273,6 +276,7 @@ static unsigned build(const chip_t *c, unsigned start)
 			int v = (i - 8) % 6, sf = (i - 8) / 6;
 			r->voice = true;
 			r->burst_no = ++burst_no;
+			r->v = (int8_t)v;
 			if (v == 0) {
 				r->r51 = 0x91;
 				if (c->a_cc_junk) {
@@ -354,6 +358,19 @@ typedef struct {
 
 static unsigned vb_back;	// frames played before the change back (change_at)
 
+// The receive tap as the HR_C6000 filled it on the bench: burst idx (B-F) of a superframe carrying the call's LC, its
+// EMB around the 32 embedded bits after the CACH, each burst of the call in the second area
+static void tap_put(int idx)
+{
+	uint8_t frag[4][4];
+	dmr_emb_lc_encode(call_lc, frag);
+	uint16_t emb = dmrFecEmbEncode((uint8_t)eng.cc_cur, false, dmr_emb_lcss((uint8_t)idx));
+	uint8_t *f = &rd[2][0x60 + 3];
+	f[0] = (uint8_t)(emb >> 8);
+	memcpy(&f[1], idx <= 4 ? frag[idx - 1] : (const uint8_t[4]){ 0 }, 4);
+	f[5] = (uint8_t)emb;
+}
+
 static void run_call(const chip_t *c, result_t *res)
 {
 	memset(rd, 0, sizeof(rd));
@@ -431,6 +448,9 @@ static void run_call(const chip_t *c, result_t *res)
 		const report_t *r = &sched[tick];
 		if (r->r51 != 0xFF) {
 			memcpy(&rd[2][0], r->page2, 12);
+			if (r->voice && r->v > 0) {
+				tap_put(r->v);
+			}
 			memset(voice_rx, 0, sizeof(voice_rx));
 			if (r->voice) {
 				for (int f = 0; f < 3; f++) {
@@ -440,7 +460,7 @@ static void run_call(const chip_t *c, result_t *res)
 			}
 			bool first = !r_seen;
 			r_seen = true;
-			uint32_t delay = first || c->late_us == 0 ? 3500 : c->late_us;
+			uint32_t delay = first || c->late_us == 0 || eng.st.rs_why[HRC6000_RS_OOS] != 0 ? 3500 : c->late_us;
 			t_us = tick_t + delay;
 			rd[4][0x82] = r->post_access ? 0x18 : 0x08;
 			if (c->voice_lost_at != 0 && r->voice && r->burst_no == c->voice_lost_at) {
@@ -564,13 +584,18 @@ static void test_lone_voice_sync(void)
 // read when 0x52 held CC 5 and class 2 types had gone to 0. The driver took only every other voice burst (B, D, F:
 // the ones between were "extra reports" by delay alone) and gave them CC 5, which the stack dropped:
 //   drx @16995 F15 B15/4 D15/4 F15/4 ...      crx @16995 F1x B1x/4 D1x/4 ...
-// Every burst must still come through once, with the call's CC
+// Every burst must still come through once, with the call's CC. Those reports were the chip's timing off the sender's
+// (gotchas 1.5): the receiver resyncs at the second, and the chip's reports come in step after it (bench)
 static void test_late_reports(void)
 {
 	chip_t c = base;
 	c.late_us = 15000;
 	c.late_junk = true;
-	CHECK(expect_clean("late reports", &c));
+	// The call starts again at the resync, in its headers: no voice lost
+	result_t r;
+	run_call(&c, &r);
+	CHECK(eng.st.rs_why[HRC6000_RS_OOS] == 1 && r.voice_events == 96 && r.cs.rx_lost_frames == 0 && sk.frames == 288 &&
+	      sk.losts == 0 && sk.in_order && sk.begins == 2);
 	if (getenv("RXCHAIN_TRACE") != NULL) {
 		printf("%s", trace);
 	}

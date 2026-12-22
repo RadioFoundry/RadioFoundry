@@ -22,7 +22,7 @@ export const CABLES = CABLE_FILTERS;
 // it for the serial port (netmode.js)
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
-export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, REBOOT: 0x0D, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -61,6 +61,18 @@ export function browserErrorKey(e) {
 	case "NotSupportedError": return /serial device this page/i.test(raw) ? "flash.err.usb_chip" : null;
 	default: return null;
 	}
+}
+
+// No connection to a radio, for a reason on the user's side: no port, driver or permission, the wrong port, a radio that
+// is off or runs something else, a cable that fails or was pulled out, a browser without the API. Not the port this page
+// left open itself (InvalidStateError), which is a fault of the page
+const CONNECT_KEYS = new Set(["no_device", "disconnected", "usb_busy", "port_busy", "gesture", "not_allowed", "connection_lost", "usb_chip", "no_answer",
+	"not_rfoundry", "openfw", "rfoundry_nodebug", "no_serial", "no_usb", "normal_mode", "not_in_bootloader"].map((k) => `flash.err.${k}`).concat("flash.origbackup.unknown_device"));
+const CONNECT_CODES = new Set(["no_serial", "no_answer", "no_answer_cable", "not_rfoundry", "openfw"]);	// transport.js TransportError
+export function connectFailure(e) {
+	if (e instanceof CableError) return true;
+	if (e?.name === "TransportError") return CONNECT_CODES.has(e.code);
+	return CONNECT_KEYS.has(typeof e?.key === "string" ? e.key : browserErrorKey(e));
 }
 
 // Web Serial, or WebUSB standing in for it where Web Serial reaches no USB device (usbserial.js)
@@ -644,6 +656,16 @@ export async function grantedPorts(filters) {
 		const i = p.getInfo();
 		return filters.some((f) => i.usbVendorId === f.usbVendorId && (f.usbProductId === undefined || i.usbProductId === f.usbProductId));
 	});
+}
+
+// The granted ports that can be the one at `last` ({port, info}) after its device went away: that port itself first, then
+// the others with its USB IDs (a second cable of the same kind looks the same, so the caller checks what answers)
+export async function returnedPorts(filters, { port = null, info = {} }) {
+	const same = (await grantedPorts(filters)).filter((p) => {
+		const i = p.getInfo();
+		return i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId;
+	});
+	return same.sort((a, b) => (b === port) - (a === port));
 }
 
 // A granted port (grantedPorts) whose radio answers, so the page needs no chooser: want(probe) says whether it's the

@@ -34,8 +34,24 @@ A call that doesn't pass is shown as busy ("not played") while it lasts, and cou
 
 A voice LC header or terminator whose RS(12,9) check fails is not taken. With the channel's Accept invalid CRC
 (`dmr_listen_filter_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md) 7.3.3) it is taken when the same
-9 LC octets failed among the last four failures (`core/fec/rx_seen.h`): a system that sends every LC that way repeats
-it, and a burst damaged on the air rarely decodes the same twice. The call stack counts those (`rx_lc_taken`).
+9 LC octets are among the last 12 different ones that failed (`core/fec/rx_seen.h`): a system that sends every LC that
+way repeats it, and a burst damaged on the air rarely decodes the same twice. A voice burst's embedded LC whose
+checksum failed (`dmr_burst_t.lc_bad`, [dmr-modem.md](dmr-modem.md) 2.4) is taken by the same rule, so a late entry on
+such a system opens at the second superframe's burst F. A modem whose chip gives no voice before it reports the call
+can't do that when the chip reports no such late entry (the modem's or the radio's page says so). The table is shared
+with the headers (the same 9 octets) and holds a call's LC, its talker alias and its position together. The call stack
+counts those (`rx_lc_taken`).
+
+Some of these systems also send a manufacturer's FLCOs, with FID 0x10, in the embedded LC, while their headers and
+terminators carry the standard's (seen on the air). An LC taken by this rule is first rewritten in the standard's
+numbers (`dmr_lc_to_standard`), so both name the same call:
+
+| FID 0x10, FLCO | Taken as |
+|---|---|
+| 0x10 | group voice (FLCO 0, FID 0) |
+| 0x20 | group voice with the privacy option (FLCO 0, the FID kept) |
+| 0x14-0x17 | talker alias header and blocks 1-3 (FLCO 4-7, FID 0) |
+| any other | not taken |
 
 The caller is shown by name when one is known: the channel's talk target and listen list contacts first, then every
 codeplug contact with that ID (group and private IDs are separate name spaces), then, for a private ID, the DMR ID
@@ -51,7 +67,8 @@ emergency calls carry the option (`dmr-emergency.md`).
 PTT sends to, in order:
 
 0. a one-shot target: the row with the focus in the talk target picker or a list (`radio_req_dmr_focus`, handed over
-   by the UI as the focus moves). PTT talks to it once; after the call the radio follows it (plays its calls and
+   by the UI as the focus moves). The focused row takes precedence even when it names the configured target
+   and a reply would go elsewhere. PTT talks to it once; after the call the radio follows it (plays its calls and
    sends to it on PTT) for the reply window, then goes back to the channel's target. The target the one-shot stands
    in for (the chosen or the channel's talk target, never a reply target), when a talkgroup, is still heard meanwhile
    on the one-shot's timeslot (the channel's; #1814). A call played meanwhile starts its own reply window (item 1),
@@ -61,11 +78,14 @@ PTT sends to, in order:
 1. the reply target while the reply window runs: after a call we played, its talkgroup (group call) or its caller
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
-   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it, and so
-   does a zone or VFO scan moving on from the stop it was heard on, a skip included (#1515); dual watch keeps it.
+   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. Changing stored channels ends
+   the old reception and its reply, even when both channels have the same contact, slot and color code. BACK on Home
+   ends the window, as does a zone or VFO scan leaving the stop (including a skip, #1515). Dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
-   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
-   until the channel changes or it is cleared.
+   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). An ID or
+   talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen (the
+   screens name a target by its ID: `radio_req_dmr_target` looks the contact up). It lasts until the channel changes
+   or it is cleared.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 
@@ -94,14 +114,14 @@ sends bursts. When the modem takes no burst for `DMR_CALL_TX_STALL_MS` (1.5 s; a
 slot starts), the stack aborts the transmission and returns to receive with `DMR_TX_ERR_STALLED` (`dmr.tx_error=stalled`
 on the debug link). With PTT still held the radio shows "Modem refused to send" until release. A modem without slot
 timing (a modem that stops answering) otherwise kept the radio keyed until the battery came out
-([gotchas](gotchas.md) 3.12). Through a repeater, before the first burst's slot, the wait is 300 ms longer
+([gotchas](gotchas/03-tx-rx-pa.md) 3.12). Through a repeater, before the first burst's slot, the wait is 300 ms longer
 (`DMR_CALL_TX_ALIGN_GRACE_MS`): the modem's own aligned-start timeout (1.5 s and a slot) must come first, so its
 refusal wakes the repeater again ([dmr-modem.md](dmr-modem.md) 2.7). With an encoder slow to start, the headers are
 the last bursts queued, so without the margin the stall cut comes first.
 
 ### 2.1 The DMR VFO
 
-With `CONFIG_VFO_DMR` the VFO has a mode, FM or DMR, as a setting of its own, next to its frequency, bandwidth and
+With `CONFIG_VFO` and `CONFIG_DMR` the VFO has a mode, FM or DMR, as a setting of its own, next to its frequency, bandwidth and
 tones. In DMR it works like a DMR channel that has no codeplug record behind it:
 
 | What | In the DMR VFO |
@@ -120,15 +140,14 @@ These are the VFO's own settings, so they are not temporary changes: no dot on H
 they stay while the radio is on a channel, and they are kept across power cycles with the VFO's frequency
 (`settings-store.md` 3). Squelch has no VFO value: changed in the VFO it becomes the radio's default squelch at once,
 so it is not temporary either. The requests are the ones a channel uses and the radio core gives them the VFO meaning:
-`radio_req_mode` (needs both `CONFIG_VFO_FM` and `CONFIG_VFO_DMR`; on a channel the mode is no longer a quick menu change, Copy to VFO (2.2) is the way in), `radio_req_dmr_color_code`,
+`radio_req_mode` (needs `CONFIG_FM` and `CONFIG_DMR`; on a channel the mode is no longer a quick menu change, Copy to VFO (2.2) is the way in), `radio_req_dmr_color_code`,
 `radio_req_dmr_timeslot`, and `radio_req_dmr_target` / `radio_req_dmr_contact` for the talk target. A typed or
 chosen target is the VFO's from then on (`dmr.target_manual` stays 0); "call back" is for now as on a channel and
 `radio_req_dmr_target_clear` returns to the VFO's target. All are refused while transmitting.
 
 A mode change retunes the same frequency. FM to DMR starts the call stack and sets the board to DMR; DMR to FM stops
 it, and the VFO's FM bandwidth and tones come back. No sub-audio squelch is set while in DMR, whatever tone the VFO
-holds. A build with only `CONFIG_VFO_DMR` has a DMR VFO and no mode change; one with only `CONFIG_VFO_FM` is as
-before.
+holds. A build without `CONFIG_FM` has a DMR VFO and no mode change; one without `CONFIG_DMR` has an FM VFO only.
 
 A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quick tile TX freq, [information-architecture.md](../ux/information-architecture.md) 5): any frequency in a transmit band, 0 for simplex, in the VFO only, not while transmitting or in hotspot mode. The receiver isn't retuned. It is saved with the VFO's settings (`vfo_tx_hz`).
 
@@ -136,8 +155,7 @@ A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quic
 
 From a channel (FM or DMR), Copy to VFO (`radio_req_vfo_copy`, `RREQ_VFO_COPY`) makes the channel's settings the VFO's
 own and opens the VFO. It is in the channel's quick menu (tile 4, "To VFO"), on the assignable key function "Copy to
-VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). It needs `CONFIG_VFO_FM` or
-`CONFIG_VFO_DMR`.
+VFO" (`KEYFN_COPY_VFO`, short or long press) and on the debug link (RADIO op 32). It needs `CONFIG_VFO`.
 
 What is copied is what is in effect now, so a temporary change on the channel (bandwidth, tone, mode, color code,
 timeslot, power, a talk target chosen for now) goes along. The channel itself is unchanged: leaving the VFO brings
@@ -163,7 +181,7 @@ Nothing changes, and the UI says why (`radio_vfo_copy_check`), when:
 | Reason | Toast | Debug link status |
 |---|---|---|
 | No VFO in the build | "VFO: not in this build" | UNAVAILABLE |
-| A DMR channel without `CONFIG_VFO_DMR`, or an FM channel without `CONFIG_VFO_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
+| A DMR channel without `CONFIG_DMR`, or an FM channel without `CONFIG_FM` | "VFO: no DMR in this build" / "VFO: no FM in this build" | REFUSED |
 | RX or TX frequency outside the board's bands | "VFO: frequency outside its bands" | REFUSED |
 | Already in the VFO | "Already in VFO" | UNAVAILABLE |
 
@@ -214,6 +232,8 @@ LC is one more entry at the end of the talker alias rotation in the odd superfra
 block 2, LC, GPS, ... with an alias, or LC, GPS, LC, GPS without (counter `tx_gps_lcs`). The position error says 20 m
 for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. It needs no APRS: the setting and the
 position are the position service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
+A modem that can't send the LC mid-call sets `hal_dmr_modem_t.tx_no_gps_lc`, and its overs carry no GPS Info
+(debug link `dmr.tx_gps=0`); receive is unchanged.
 
 The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c`).
 
@@ -225,9 +245,21 @@ in two superframes. Playback starts at the burst that completed the LC. A new ta
 passing overs without a header) switches the caller from the embedded LC. The host tests cover joining at burst C,
 the lone burst, the stale LC needing confirmation, a fresh LC taken at once, and a talker change.
 
-A call lost for a moment, with no terminator heard, ends and has to be joined again. Where the modem can prove the
-same call is back, that takes one superframe instead of two, and it counts as one call
-([dmr-modem.md](dmr-modem.md) 2.4).
+On a weak signal the embedded LC can stay unreadable for seconds while the voice is still good enough to follow. Two
+consecutive voice bursts therefore play without an LC when it is known whose they are (`rx_presume`):
+
+| Voice without an LC | Taken for | Until |
+|---|---|---|
+| After a call that faded or lost its sync, no terminator heard, the same frequency, slot and color code (with digital monitor on, both must be known), not when turning digital monitor off ended the call | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
+| On a channel a trunked system granted (`dmr_call_expect`) | the granted call. The talker is the grant's; in a group call after a terminator nobody until an LC names one, and the screens show the talkgroup. A terminator names the talker of a call that ends without an LC | the next channel |
+
+The first LC read settles it: the same target plays on without a break, another target ends the presumed call and is
+judged by the listen rules. Nothing is presumed in the fade time after a terminator (its call's last bursts can be
+reported behind it), for a burst whose slot is not known through a repeater, or for a granted target that may be
+encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not
+the last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that target whose
+checksum failed is enough to mark the call encrypted. Nor for
+1.5 s after a PI header (the call it begins is encrypted), nor while our own over may be coming back from a repeater.
 
 ## 5. Privacy
 
@@ -358,7 +390,8 @@ driver clears it for voice (`modem-hrc6000.md`).
 
 The vocoder encodes each 20 ms of microphone audio (`core/dmr/ambe/ambeVoice.c`, in the audio task). Before that the
 samples are scaled by the mic gain (Settings > Talk & listen, 2 dB a step). The codec itself can also clean up the
-input. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
+input. Audio from a host (a USRP session, [usrp-adpcm.md](usrp-adpcm.md) 8) skips both: no mic gain and no options,
+the level sent is the level encoded. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
 codec bits.
 
 | Option | Effect | Default | Setting |

@@ -131,6 +131,7 @@ typedef struct {
 	uint32_t tr_miss_same;	// reads on the call's slot lost because the port had not changed since the last tick
 	uint32_t tr_miss_bad;	// ... because the read changed but no frame checked
 	uint32_t tr_emb_lcs;	// embedded LCs put together from the receive tap (modem-hrc6000.md 5.2)
+	uint32_t tr_emb_bd;	// ... from B-D alone, E failing the checks (dmr_emb_lc_decode_bd)
 	uint32_t tr_index_fix;	// bursts whose voice index the tap's EMB corrected (a call joined past its A)
 	uint32_t lc_resumed;	// interrupted calls taken back from two late entry reports with their LC (modem-hrc6000.md 5.6)
 	uint32_t rx_lc_header;	// voice LC headers
@@ -145,6 +146,7 @@ typedef struct {
 	uint32_t rx_dup;	// second report for one burst (the EMB report, extra reports), dropped
 	uint32_t rx_dup_slot;	// ... of those: a second report in the same tick
 	uint32_t rx_dup_extra;	// ... the same voice number again in the next slot (beyond the 45 ms window)
+	uint32_t rx_echo;	// ... the last slot's report again at the next tick, its type cleared
 	uint32_t rx_dup_repeat;	// ... the same burst again (same kind and number / payload within 45 ms)
 	uint32_t rx_no_call;	// class 0 reports with no superframe in progress on their slot (empty slot, after a call)
 	uint32_t rx_stale;	// class 0 reports repeating the number of the burst just taken on that slot
@@ -289,14 +291,21 @@ typedef struct {
 	bool rx_any;		// a burst taken since the last restart
 	uint32_t t_voice;	// now_us of the last voice burst taken
 	bool voice_valid;
+	uint32_t seen_tick;	// tick of the last DMR_EV_ACTIVITY (one per tick)
+	uint8_t seq_index[2];	// per slot phase: the last voice number reported, and its tick (voice_seen)
+	uint32_t seq_tick[2];
+	uint8_t raw_r51, raw_r52;	// the last report read, taken or not, and its tick (the echo at the next tick)
+	uint32_t raw_tick;
 	uint32_t report_tick;	// tick of the last report taken (one per slot)
 	bool report_valid;
 	uint8_t out_of_step_run;
+	bool sys_late;		// this system interrupt is serviced late (hrc6000_dmr_isr_sys_late)
 	uint32_t heard_tick;	// tick of the last burst taken, kept across receiver restarts (stale LC rule)
 	bool heard_any;
 	// The LC look (modem-hrc6000.md 5.2): from a capture of page 2 until a voice LC is handed over. One opens at a
 	// reception's start and again when the stack ends its call (rx_call_ended)
 	uint8_t stale_lc[9];	// the capture (a header's or terminator's LC replaces it)
+	bool cap_pending;	// ... page 2 was being rewritten at the capture: the next settled read is the capture
 	uint8_t voice_since_start;	// voice bursts since the capture
 	uint32_t cap_tick;	// tick of the capture
 	bool lc_given;		// the look's voice LC was handed over (a header, a valid embedded voice LC)
@@ -363,9 +372,9 @@ typedef struct {
 	bool tx_end_req;
 	bool tx_abort_req;
 	uint32_t tx_wait;	// ticks waited for alignment
-	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick
 	uint32_t tx_go_tick;
 	uint32_t tx_last_setup;	// tick of the last burst set up
+	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick (here: txq word-aligned)
 	bool tx_any_setup;
 	uint8_t reg40;		// shadow of 0x40 while transmitting
 	uint8_t sync_cur;	// sync family in page 1
@@ -407,8 +416,15 @@ typedef struct {
 	dmr_emb_rx_t tr_emb;
 	uint8_t tr_emb_lc[9];
 	bool tr_emb_ok;
+	bool tr_emb_bad;	// ... its checksum failed (the FEC held): for Accept invalid CRC (dmr_burst_t.lc_bad)
 	bool p2_count_ok;	// page 2 unchanged since the capture may be taken by the voice count: until the tap gives
 				// this reception an LC (an alias or GPS block too), then page 2 counts only when it changed
+	bool p2_tap_ok;		// ... and the HR_C6000's tap put the capture's LC together: the same talker (emb_tap_read)
+	uint8_t tap_lc[9];	// ... the last good voice LC it gave this look that isn't the capture's: given when it repeats
+	bool tap_seen;		// ... tap_lc holds one
+	bool tap_two;		// ... both its areas held a burst that could be ours (a call on each slot): none is given
+	uint32_t tap_tick;	// ... the tick of its last read
+	uint8_t tap_cc;		// ... the color code of the LC being put together
 	bool tr_named;		// the tap named a burst of this lock (A, B, E or F): its count is the call's
 	uint32_t tr_emb_tick;
 	uint32_t tr_cont_tick;	// tick of the last read whose EMB was a continuation (C or D)
@@ -444,6 +460,9 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e);
 void hrc6000_dmr_isr_tick_port(hrc6000_dmr_t *e);
 bool hrc6000_dmr_reads_voice(const hrc6000_dmr_t *e);	// the chip's voice is read at the ticks
 void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e);
+// The system interrupt serviced late, its edge lost (the board pended it): a report's time is then the service's, not
+// the chip's, so the report doesn't count for the step rule (gotchas 1.5)
+void hrc6000_dmr_isr_sys_late(hrc6000_dmr_t *e);
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e);
 
 // Task side. pop: the next event (ev->burst points at *burst for DMR_EV_BURST_RX); false when none

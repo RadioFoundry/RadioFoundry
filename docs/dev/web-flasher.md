@@ -17,6 +17,7 @@ The flasher is plain ES modules. The logic ports rfoundry, and the tests check t
 | `codecmap.js` | Codec maps: which words a relocated codec rewrites ([codec-placement.md](../spec/codec-placement.md)) | `rfoundry/codecmap.py` |
 | `plan.js` | Sector plans: keep, merge, and restore (a whole image put back exactly) | `rfoundry/plan.py` |
 | `manifest.js` | Release manifest checks | `rfoundry/manifest.py` |
+| `stamp.js` | The image stamp: the model written into the image before every install ([image-stamp.md](../spec/image-stamp.md), below) | `rfoundry/stamp.py` |
 | `decide.js` | Keep or merge the codec | `rfoundry/cli.py` `decide_codec` |
 | `dfu.js` | The AnyRoad DFU bootloader over WebUSB. `WebUsbTransport.open` refuses the radio switched on normally (`normalMode`: the board's `dfu_layout`, else a layout of only the bootloader's sectors) before it claims the interface. `run` erases and writes in the board's sector order; for a codec move (`plan.js` `vectorLast`) the application's first sector is erased first and written last. Every USB call fails after 10 s with no reply (`USB_TIMEOUT_MS`, a lost connection to the user), so a radio that stops answering can't hold the page | `rfoundry/dfu.py` |
 | `codecsave.js` | The codec read back from a radio that runs RadioFoundry (where stock keeps it, where the merge placed it, or where an earlier release's layout placed it: `codecSegments()` moves that copy to the current layout), checked against the profile's hashes, and a copy kept in IndexedDB, one per radio by its chip UID (a move reads the codec again and falls back only to that radio's copy): before every update that erases it, elsewhere once, so an install that can't keep or check the codec (a radio back on stock firmware, in its bootloader, or after an interrupted install) needs no stock file | `rfoundry/codecsave.py` |
@@ -160,10 +161,24 @@ Linux device permission, reload the page.
 The page offers **Send this file for further analysis** for `unmapped`, `wrong-key` and `internal`, when what was
 picked holds a vendor firmware container: a file with the `OutSecurityBin` or the C-SKY stock header, 4 MB at most.
 For `dump` it offers **Send This Firmware to the RadioFoundry Team to Be Mapped** with the program memory dump itself
-(reason `progmem-dump`): the backend takes a dump by the bootloader ID in its first 48 KB. It
-comes both when the codec can't be taken from the file and when a later step fails on a file identified for this radio
-(placing the codec, restoring). Readouts, other files and a file identified as another radio's are never offered. The
-text asks for the manufacturer's original file only. The file goes to the backend only on the user's click, with:
+(reason `progmem-dump`): the backend takes a dump by the bootloader ID in its first 48 KB, or by the size of the radio's
+program memory.
+
+The page makes the same offer itself after it reads the program memory, on every radio it can read: when the firmware
+is not RadioFoundry and gives no codec the page can use, `mapOffer()` (`c7000ui.js`) puts it on the codec step of an
+install and at the end of a backup. Its note says that the page read the file, and gives the version when it is known.
+
+A dump is sent whole, so no part of the firmware is missing. On a radio that keeps its factory calibration in program
+flash the calibration goes with it, which the notice says. Channels, contacts and settings are in the data memory.
+
+A picked file that the page doesn't recognize but that is as long as the radio's program memory is offered too
+(`maybeProgmemDump()`), under the notice that says why the file can't be used. It is never a restore source. The page
+does not check what is in it, and the text says so: the data memory of some radios has the same size.
+
+The offer comes both when the codec can't be taken from the file and when a later step fails on a file identified for
+this radio (placing the codec, restoring). Readouts, unrecognized files of any other size, a file identified as another radio's and a dump that
+holds RadioFoundry are never offered. The text asks for the manufacturer's original file only. The file goes to the
+backend only on the user's click, with:
 
 - its name;
 - the radio being flashed;
@@ -171,9 +186,10 @@ text asks for the manufacturer's original file only. The file goes to the backen
 - the site version;
 - an optional note (it asks where the file came from). For `internal`, the page's message is added to it.
 
-The backend (`POST /v1/samples`, raw body, the rest as query parameters) checks the header (or a dump's bootloader ID)
-and the size itself. It rate-limits per address and per day, caps the total storage, keeps one copy per SHA-256 and never serves a file back.
-Simulations don't offer it.
+The backend (`POST /v1/samples`, raw body, the rest as query parameters) checks the header (or a dump's bootloader ID or
+size) and the size itself. When it refuses a file the page offered (415 or 422), the page shows its reason and reports
+an error, because the two disagree about what can be sent. It rate-limits per address and per day, caps the total
+storage, keeps one copy per SHA-256 and never serves a file back. Simulations don't offer it.
 
 ### What an error report says about the file
 
@@ -485,6 +501,17 @@ each part's address, size, SHA-256 and whether the read completed), `internal-fl
 base; the bootloader is never read or written), `spi-flash.bin`, `security-registers.bin` (the factory calibration),
 `radio-info.bin`, and `stock-firmware.bin` when the user gave one.
 
+`nand.bin` is the whole SPI NAND of a radio whose loader reads one (`f4stub.boards.<id>.spi_nand`, the board's
+`[flash.stub] spi_nand`): every block's main area in order, bad blocks included, no spare bytes. Only the loader reads
+it. On such a radio "Everything" is the internal flash and the NAND. After a first install the done step offers this
+backup while the NAND still holds the original firmware's data (`backupAfterInstall`), before anything claims it.
+
+Every loader sizes an SPI NAND by its ID: `nandparts.js` `nandSize` looks the maker and device bytes up in
+`flash-boards.json` `nand_parts` ([maker, device, blocks of 128 KB], the firmware driver's table in
+`drivers/flash/spi_nand/spi_nand.c`, exported by `tools/boards.py`). The board's size is the upper limit; a part the
+table doesn't know is read to that limit. `rfoundry.boards.nand_size` does the same for `stub/f4stub.py` and
+`stub/stubtool.py`.
+
 `spi-flash.bin` is the radio's own memory chip: `backup.spi_size`, or less when the radio reports a smaller chip
 (`spiBytes`: the radio info's flash part id, or the loader's SPI flash size from HELLO). Some radios of a model came
 with a smaller chip, and a read past its end is refused or wraps around. A backup over another open firmware sizes its
@@ -651,7 +678,7 @@ programming cable with Web Serial, through the boot stub ([stub/README.md](../..
 |---|---|
 | Connect | The page looks for a stub that still runs, then for RadioFoundry. RadioFoundry with `CONFIG_STUB_ENTRY` hands over to the stub (command 0x1A); RadioFoundry without it is restarted with its CPS reboot, which passes the boot ROM's serial window (not yet tried on a radio). Otherwise the page asks the user to switch the radio off and on and catches the boot ROM. The stub image sent carries the board's LED pins in its parameter block (`stubFor()` in `c7000ui.js`), so the stub drives no other pin before CONFIG. The radio model is then checked by the bootloader's ID string, and the page sends the stub the board's profile (CONFIG: clocks, UART, pins, board id) and checks the echo; the stub refuses writes until then |
 | Back up and check | A first install reads the whole program memory (required) and the calibration area; the whole data memory only if asked (off by default: many minutes at 115200 baud). Each choice shows its time: the stub's sector sums count the blank sectors first (no data moved, `c7000.js` `blankCount`, at most 8 s per memory, windows spread over the range), and `readSeconds` turns the used share into wire bytes, plus the radio's own time per sector where it is slower (a NAND), pessimistically: every used sector whole (no credit for LZ4), 13 bytes a record, at 9000 B/s or the rate measured on this radio, never above the 11,520 B/s of the line; without a count every sector is taken as used ("up to"). The page keeps the program memory in IndexedDB and downloads a backup bundle. A first install can skip the program memory read, before or during it, and take the codec from the stock file instead: only the codec slot is read, and the firmware is reported as not read. An update reads only the codec slot. The page then decides the codec |
-| Write | Only sectors whose CRC differs are written. The first application sector goes last, each sector is read back right away (three tries), and a final pass checks every sector. A board the boot ROM starts directly then gets its flag sector ([below](#a-board-the-boot-rom-starts-directly)) |
+| Write | Only sectors whose CRC differs are written. The first application sector goes last and its first page last of all (an HR_C7000 application has no vector table to check, so that page is the commit mark), each sector is read back right away (three tries), and a final pass checks every sector. A board the boot ROM starts directly gets its flag sector just before that last sector ([below](#a-board-the-boot-rom-starts-directly)) |
 | Check | The stub resets the chip; the page asks RadioFoundry's VERSION for the build and the codec |
 
 A cable whose USB vendor id is a CH340's (1a86) gets a warning on the connect, check, write, backup and restore steps:
@@ -663,7 +690,7 @@ A USB-serial cable (FTDI, CH340, CP210x or PL2303 vendor id; not the WebUSB stan
 (`SerialStream.open()`, `sendsData()` in `link.js`): the port is opened with a 256-byte buffer and takes 8 KB of 0xFF,
 which must leave within their time on the line plus `limits.sendCheck` (0.7 s + 1.5 s at 115200). An adapter whose
 sending side stopped takes about 1 KB and then nothing, and fails as `CableError("stalled")`: the connect step shows
-the cable fault, with Try Again ([gotchas.md](../spec/gotchas.md) 16.6). The pending write is aborted, never
+the cable fault, with Try Again ([gotchas](../spec/gotchas/16-input.md) 16.6). The pending write is aborted, never
 drained: a drain on such an adapter froze the browser. `knownRadioPort()` throws that fault when no other granted port
 answers. A cable that passes waits for the burst to leave before the port is closed and opened again with the 64 KB
 buffer, and `SerialStream.close()` waits for whatever was written (`outUntil`, at most 3 s): a port closed with data
@@ -678,7 +705,7 @@ flash address, and doesn't count the ones in an echo of the frame just sent (the
 The greeting, answers already on their way and then the sign-off is `rom-deaf`: nothing the cable sends reaches
 the radio, and the connect step shows it as the cable fault `oneway` instead of offering another try. Two bursts of
 a few bytes 25 to 300 ms apart, then a quiet line, with no greeting in them, is `rom-garbled`: the ROM's two frames
-read at the wrong rate (a cable adapter in a bad state, [gotchas](../spec/gotchas.md) 16.6), shown at once as the cable
+read at the wrong rate (a cable adapter in a bad state, [gotchas](../spec/gotchas/16-input.md) 16.6), shown at once as the cable
 fault `rom_garbled`. Stray bytes from the power switch come one at a time and don't count. Answering only
 after the greeting arrived failed often on the first try, so every wait for the ROM uses the **slow cable mode**
 (`powerCycle()` in `c7000ui.js`; it was once a choice offered after a failure, and a collapsed note on these panels
@@ -710,11 +737,27 @@ no steps.
 
 | Protocol | Module | What it takes |
 |---|---|---|
-| `iap` | `iap.js` | Erase, then 2 KB pages with an additive checksum the loader reports back. The install image starts with the first stage. A radio without a complete application stays in this mode at every power-on, so the page probes for it when nothing else answers |
+| `iap` | `iap.js` | Erase, then 2 KB pages with an additive checksum the loader reports back. The install image starts with the BL2. A radio without a complete application stays in this mode at every power-on, so the page probes for it when nothing else answers. The loader's UART clock can sit several percent off 115200 and drift, which some cables (CH340) don't tolerate: see [the loader's rate](#the-loaders-rate) |
 | `baofeng` | `bfloader.js` | The Baofeng updater (the protocol `tools/serial_loader.py` names, on the radio pages of the boards that use it): steps 1-3 identify the loader by the board's `bootloader_id`, step 7 erases the whole application area (the codec slot included), then 1 KB blocks, each acknowledged by its CRC-16/XMODEM. A port of `tools/serial_loader.py`'s `Flasher`; `site/tests/bfloader.test.mjs` checks the bytes it sends against the Python tool's (`fixtures.py`) and runs it against `FakeBfLoader` |
 
+### The loader's rate
+
+The IAP loader's 115200 baud comes from a clock that can sit several percent off and drift. FTDI and Prolific
+adapters tolerate that; a CH340 at the edge of its range garbles the loader's replies and loses bytes of the pages,
+so a write stalls or reads a garbled reply as a refusal. `iap.js` checks every answer, and measures the rate when the
+answers show it is off.
+
+| Step | What `Iap` does |
+|---|---|
+| Measure (`tune`) | Only on evidence: a garbled reply (8 bytes or more that match nothing, fewer being line noise, or a page that doesn't add up to its checksum), or a write run that failed. A cable that reads the loader whole stays at 115200 and pays nothing. A read of one NAND page counts when its version string is exact and its page adds up to the loader's `ChecksumR`; each takes over a second, since the loader is busy that long after a page. Reads go from 115200 outward in 4 % steps (88 % to 112 %) until a run of whole reads has a failed rate on each side. The run's ends are read again (a rate at the edge of the loader's passes only now and then), each edge is halved to 2 %, and the middle must read whole, else that run is dropped and the sweep goes on. The cable runs at the middle. About 10-15 s, with "Finding the radio's connection speed" on the page. Where the loader answered but no rate read whole, the probe stops measuring and the write goes on at 115200; where nothing answered at any rate, a later probe may measure again |
+| Switch | Each `Iap` call (probe, `whose`, write) runs at the measured rate and puts the cable back at 115200 when it ends, so the console, the stub and RadioFoundry are met at their own rate |
+| Wait for update mode | A probe that finds nothing asks at another rate every third time, for a loader too far off to answer at 115200 |
+| Reads | A page and its checksum that don't agree are no answer (`whose` never compares a garbled sum). The loader takes no "Read" while busy, so "Read" goes again every 250 ms until the checksum comes |
+| Write | Any reply of up to 8 bytes after a page acknowledges it (the loader answers only once it has the whole page); a longer one is the loader's error, garbled or not. "Erase ok" may arrive with 2 bytes garbled. The run succeeds only on `ChecksumI` equal to the sum of every byte sent (our 4 bytes found in the reply, where the label arrived garbled) |
+| Retry | A run that fails (no reply to a page, the loader's error, another checksum) waits for the loader to start over (a page left short makes it report `TimeOut!` and `Flash operation fail!` and wait for a new Erase), measures again, and starts from the Erase once the loader answers a read: three runs in all. A radio whose loader doesn't answer gets nothing more |
+
 The page offers it when the boot ROM load fails (above), in Troubleshooting
-(`recovery.extra`, "Reinstall in Factory Update Mode"), and where the stock console and the first stage routes offer it.
+(`recovery.extra`, "Reinstall in Factory Update Mode"), and where the factory console and the BL2 routes offer it.
 Nothing is read from the radio this way, so the check step takes the codec from a file (`factoryRoute()` in
 `c7000ui.js`): the stock firmware file where a profile of the board names one, else a program memory backup (or a slot
 this browser kept). The decision is never "keep": the image is `c7.target()` with the slot, without the 0xFF tail
@@ -741,34 +784,34 @@ backup reads.
 | Step | What changes |
 |---|---|
 | Back up and check | The whole program flash is read (`c7.totalSize()`): the only copy of the original firmware below the application area is this backup |
-| Write | After the application and the codec slot are written and verified, `installWrite()` (`c7000ui.js`) has `Stub.writeRomFlag()` make the flag sector name `rom_entry`: the flag, the entry, then the rest of the sector as it was when it held the flag, else 0xFF (`stubtool.py` `write_rom_flag`). It is the last write, so an install stopped before it leaves the radio starting its original firmware, and running the install again writes only that sector |
+| Write | `installWrite()` (`c7000ui.js`) passes `writeProgram` a `romFlag`: the flag sector naming `rom_entry` (the flag, the entry, then the rest of the sector unchanged when the sector already held the flag, else 0xFF; `stubtool.py` `rom_flag_wanted`). `Stub.writeRomFlag()` writes the flag sector while the application's start sector is blank, and the start sector comes back last, its first page after the rest of that sector (`Stub.writeStartSector()`). An install stopped before then reads uncommitted (`Stub.committed()` reads the first page), so no restart leaves the loader; running the install again writes the flag and the start sector. `Stub.committed()` also wants sector 0 to hold a flag naming an entry, the original firmware's included (`configure()` takes `rom_entry` from the profile). Sector 0 is read once per install (`romFlagFor`, `Stub.flagPlan`), and its protected regions are checked before the link check. A write that keeps the start sector (a carved restore) writes the flag last |
 | Bootloader check | The hash of the area below the application before and after the write leaves out that one sector; the rest of the area is checked as on every board |
-| Restore | `restoreWrite()`: the backup must start with the flag (else nothing is written), the radio's flash between the flag sector and the application must already match the backup by CRC (nothing writes it; else nothing is written), then the application area, then the backup's own flag sector, last |
+| Restore | `restoreWrite()`: the backup must start with the flag (else nothing is written), the radio's flash between the flag sector and the application must already match the backup by CRC (nothing writes that area; else nothing is written), then the application area, with the backup's own flag sector just before the start sector, which goes last |
 
 The restore puts back the program flash up to the end of the application area; flash past it is not written by any
 route. `stubtool.py` has no restore: it reads the whole program flash and writes only the application
 area and the flag sector. `site/tests/c7000boot.test.mjs` runs the backup, the codec from the radio's own flash, the
-install, an install stopped before the flag sector and the restore against the simulated radio (`fakec7000.js`
+install, an install stopped at the flag sector and the restore against the simulated radio (`fakec7000.js`
 `romEntry`: it starts what the flag names).
 
-### A board with a first stage
+### A board with a BL2
 
-A board with a first stage has no boot ROM window on its cable until the first stage is installed, and may have no
+A board with a BL2 has no boot ROM window on its cable until the BL2 is installed, and may have no
 SPI data flash the page can read. The board's table entry in `data/flash-boards.json` (`c7000.boards.<id>`, from
 `tools/hrc7000_codec.py` `BOARDS`) carries the program flash size, `data_flash` and `stub_board`, the profile the page
 sends in CONFIG (`stub/stubtool.py` `C7_BOARDS`). Its `data/radios.json` `flash` entry, from board.toml and board.mk,
-names the rest: `first_stage` (`BOOT_SIZE`, `BOOT_SIGNATURE`), `stock_console` with the `stock_versions` the console
+names the rest: `bl2` (`BOOT_SIZE`, `BOOT_SIGNATURE`), `stock_console` with the `stock_versions` the console
 route knows, `update_mode` (the `serial-iap` family), `read_rate` (the program memory read's time estimate) and
 `codec_version` (the stock file the page asks for). The steps are the ones above, with these changes:
 
 | Situation | What the page does |
 |---|---|
 | RadioFoundry runs (debug link answers) | The universal stub (`data/c7000-stub.json`, `stubImages()` in `stub.js`) goes into the RAM span the firmware reports in STUB INFO and copies itself to 0x30000. `univFits()` refuses a span whose copy would overlap or leave SRAM, as `stubtool.py` does. After HELLO the page sends CONFIG with the board's profile and checks the echo before any write |
-| RadioFoundry runs but does not answer | "Recover at Power-On": the first stage offers the boot ROM handshake for a short time at power-on. The page answers it and loads the universal stub, as the boot ROM route does |
+| RadioFoundry runs but does not answer | "Recover at Power-On": the BL2 offers the boot ROM handshake for a short time at power-on. The page answers it and loads the universal stub, as the boot ROM route does |
 | The stock firmware runs | `usmart.js`: the stock firmware's debug console takes one framed command per write and answers `read_addr` and `write_addr`. The page identifies the build from its version string (another build is refused), writes the universal stub word by word into RAM, reads every word back, and points the console's command entry at it. Only RAM addresses can be written, never flash. The stub then copies itself to 0x30000 and the radio continues as from RadioFoundry |
-| Factory update mode (recovery) | `iap.js`: the loader's update mode takes `Erase` and 2 KB pages with additive checksums. Install: the first stage, RadioFoundry and the codec slot in one file; it must start with the first stage's signature (`flash.first_stage`). Restore: a backup's application area and slot (`restoreTarget()`), or the original firmware from its file. Offered when nothing answers on the cable, for a stock build the page doesn't know, and as on every HR_C7000 board ([above](#the-factory-update-mode)) |
+| Factory update mode (recovery) | `iap.js`: the loader's update mode takes `Erase` and 2 KB pages with additive checksums. Install: the BL2, RadioFoundry and the codec slot in one file; it must start with the BL2's signature (`flash.bl2`). Restore: a backup's application area and slot (`restoreTarget()`), or the original firmware from its file. Offered when nothing answers on the cable, for a stock build the page doesn't know, and as on every HR_C7000 board ([above](#the-factory-update-mode)) |
 
-The first stage is the only way into the stub from a radio that runs RadioFoundry without answering.
+The BL2 is the only way into the stub from a radio that runs RadioFoundry without answering.
 `site/tests/iap.test.mjs` runs the console stub load and the IAP write against simulated radios (`fakec7000.js`) and
 compares the codec carve with `tools/hrc7000_codec.py`.
 
@@ -788,7 +831,7 @@ first chip. The first chip's stub, kept from its own write, passes the cable thr
 [rx2-link.md](../spec/rx2-link.md) 4.2; RadioFoundry on the first chip loads that stub when the second chip is installed
 alone). The second chip's stub loads and writes as usual. The page then restarts the second chip, ends the pass-through
 (`endPass()`) and restarts the first chip; the done step asks it whether the second chip answers. A second chip that
-still runs its original firmware has no first stage and no link: the first chip reports it down (`DL_CMD_RX2` flags), so
+still runs its factory firmware has no BL2 and no link: the first chip reports it down (`DL_CMD_RX2` flags), so
 the chain offers the factory update mode there (`IAP_B`, steps from the second board's `[flash.bootloader]`), with the
 same write as any other factory update mode install. Without a second image (an own file for the first chip only) the
 install is the plain one, and the done step says the second chip was left as it is. The page's `#sim=` simulation has a
@@ -831,8 +874,8 @@ the program memory, the calibration and the whole data memory, each with its siz
 | `{progmem, nand, magic}` | A NAND radio: a copy in a 4 KB sector of the program memory and one in the NAND, each starting with `magic` | Both sectors. The NAND copy is looked for at `nand`, then a block later each time (`findNandCalibration`): the stock firmware skips its bad blocks, so a bad block at or below the copy moves it up. The bundle keeps the copies starting with `magic` and names a blank one (`calibrationCopies`). The program memory choice is then "Program Memory & Calibration" |
 
 The NAND is read through the stub's NAND path (`stub.js` `MEM.nand`: flags bit 2 on op 07 and 09, the stub configured
-for a NAND board): its 2 KB pages without the spare bytes, two to a 4 KB sector, never written. The whole chip (256 MB)
-reads in minutes because the stub sends a blank sector as its record alone. `blankCount` samples windows spread over the
+for a NAND board): its 2 KB pages without the spare bytes, two to a 4 KB sector, never written. The chip's size comes
+from its ID (`nandparts.js`, below); `MEM.nand` holds only the largest part's. The whole chip (128 or 256 MB) reads in minutes because the stub sends a blank sector as its record alone. `blankCount` samples windows spread over the
 whole range, so the estimate holds for a chip whose data sits in a few areas.
 
 The count gives how much of a memory is used, not how well it packs. `readSeconds` takes a used sector whole for its
@@ -932,6 +975,26 @@ A build too big for the radio fails at the build service with `too big: <region>
 linker's region, flash first). The build step shows it as a notice, not an error to report: how many KB too big for
 the program memory (or the RAM), to turn features off in Custom or pick a smaller build, and, when the Radio language
 added a pack, that English leaves it out again (`flasher/buildfit.js`; strings `flash.build.too_big*`).
+
+### The model in the image stamp
+
+A board whose registry gives its looks a `model` ([board-registry.md](board-registry.md)) is installed with the radio's
+model in the image stamp ([image-stamp.md](../spec/image-stamp.md)). The radio step shows a card for the radio and one
+for each look (`data/radios.json` `looks`); the card picked is `S.look`. `#radio=<id>-<look id>` opens the install
+with a look picked.
+
+Every write takes the image through `stampedImage()` (`stamp.js`) after the manifest check: a copy with the model
+filled in, the blank image left as it was. The model, first that applies:
+
+| Source | Where it is read |
+|---|---|
+| VERSION `model=` of the RadioFoundry on the radio | The current-firmware step's probe (`S.now`), the HR_C7000 cable probe |
+| The update mode's identity answer, where `flash-boards.json` `stamp.identity` maps it | The update mode's identify (`anytoneui.js`) |
+| The look card picked | `S.look` |
+| The board's own `model` | The radio's own card |
+
+The sector plans, the loader's sector compares and the CRC checks all run on the stamped copy. An image without a
+record (a build from before the stamp) is written as it is.
 
 ## Version links
 
