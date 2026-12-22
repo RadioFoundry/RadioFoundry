@@ -105,14 +105,14 @@ for what it has: no display, keys, radio core or storage. The host reaches it th
 
 On a board where B has a transmitter of its own, A can send DMR on it while its own modem goes on receiving: a single
 frequency repeater's repeat ([sfr.md](sfr.md) 3 item 7). The modem A's core gets is A's own with the transmit calls
-(`tx_begin`, `tx_queue`, `tx_listen`, `tx_end`, `tx_abort`, `set_embedded_lc`) sent to B while the split is on, and
+(`tx_begin`, `tx_queue`, `tx_listen`, `tx_end`, `tx_abort`, `set_embedded_lc`, `set_burst_f`) sent to B while the split is on, and
 B's transmit events passed back to the core's callback (`core/rx2/rx2_dmr.c`, both ends).
 
 | Op | Name | Fields | B |
 |---|---|---|---|
 | 0x01 | `SPLIT` | u8 on, i8 color code | on: stops its own receiving and takes the role; off: back to A's last `TUNE` |
 | 0x02 | `ARM` | u32 Hz (0 = disarm), u8 power level | receives there in DMR (the modem's slot timing comes from the inbound bursts) and keys its PA per burst there, with its own calibration |
-| 0x03 | `BEGIN` | u8 timing, i8 slot, u8 access | `tx_begin`; refused: a `TX_REJECTED` event |
+| 0x03 | `BEGIN` | u8 timing, i8 slot, u8 access, then the 4 bytes of `set_burst_f`'s field if there is one | `set_burst_f`, `tx_begin`; refused: a `TX_REJECTED` event |
 | 0x04 | `BURST` | u8 kind, u8 voice index, u8 flags (bit 0 host CRC), u8 sync override, u8 length, the payload | `tx_queue` |
 | 0x05 | `END` | none | `tx_end` |
 | 0x06 | `ABORT` | none | `tx_abort` |

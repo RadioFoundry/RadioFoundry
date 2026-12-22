@@ -18,7 +18,7 @@
 enum {
 	RX2_DMR_SPLIT	= 0x01,	// u8 on, i8 color code: the transmitter role on or off
 	RX2_DMR_ARM	= 0x02,	// u32 Hz (0: disarm), u8 power level: receive there for the slot timing, key the PA there
-	RX2_DMR_BEGIN	= 0x03,	// u8 dmr_timing_t, i8 ts, u8 dmr_access_t
+	RX2_DMR_BEGIN	= 0x03,	// u8 dmr_timing_t, i8 ts, u8 dmr_access_t, then 4 bytes of set_burst_f's field if any
 	RX2_DMR_BURST	= 0x04,	// u8 kind, u8 voice index, u8 flags (bit 0 host_crc), u8 sync_override, u8 len, payload.
 				// No tx_fill: its answer can't wait for the link, so the main side queues instead
 	RX2_DMR_END	= 0x05,
@@ -59,6 +59,8 @@ typedef struct {
 	uint8_t space;		// the receiver's last reported queue space
 	uint8_t sent, taken;	// bursts sent, and taken by the receiver at its last report (mod 256)
 	int8_t cc;		// the color code the receiver filters on (start, set_cc_filter)
+	bool f_set;		// set_burst_f's field, for the next tx_begin
+	uint8_t burst_f[4];
 	uint32_t arm_hz;	// where the receiver's transmitter was armed last (0: not), and at what power
 	uint8_t arm_power;
 	uint32_t split_ms;	// when the split went on

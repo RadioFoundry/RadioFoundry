@@ -19,6 +19,8 @@ typedef struct {
 	dmr_access_t access;
 	dmr_tx_burst_t last;
 	uint8_t emb[9];
+	uint8_t f[4];		// set_burst_f's last field
+	bool f_set;
 	uint8_t space;
 	bool refuse, tx;
 	dmr_event_cb_t cb;
@@ -39,12 +41,13 @@ static uint8_t X##_tx_queue_space(void) { return f##X##_.space; }							\
 static void X##_tx_end(void) { f##X##_.ends++; }									\
 static void X##_tx_abort(void) { f##X##_.aborts++; f##X##_.tx = false; }						\
 static void X##_set_embedded_lc(const uint8_t lc[9]) { f##X##_.embs++; memcpy(f##X##_.emb, lc, 9); }			\
+static void X##_set_burst_f(const uint8_t f[4]) { f##X##_.f_set = f != NULL; if (f != NULL) memcpy(f##X##_.f, f, 4); }	\
 static bool X##_is_transmitting(void) { return f##X##_.tx; }							\
 static void X##_tx_listen(void) { f##X##_.listens++; }								\
 static const hal_dmr_modem_t X##_modem = { .start = X##_start, .stop = X##_stop, .tx_begin = X##_tx_begin,	\
 	.tx_queue = X##_tx_queue, .tx_queue_space = X##_tx_queue_space, .tx_end = X##_tx_end,			\
 	.tx_abort = X##_tx_abort, .set_embedded_lc = X##_set_embedded_lc, .is_transmitting = X##_is_transmitting,	\
-	.tx_listen = X##_tx_listen };
+	.tx_listen = X##_tx_listen, .set_burst_f = X##_set_burst_f };
 
 FAKE_OPS(ma)
 FAKE_OPS(mb)
@@ -254,6 +257,30 @@ static void test_repeat(void)
 	CHECK(mod->tx_begin(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE) && fa.begins == 1);
 }
 
+// Voice burst F's field (set_burst_f) goes to the chip that sends the over, for that over alone
+static void test_burst_f(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 };
+	const hal_dmr_modem_t *mod = setup(RX2_HELLO_DMR_TX);
+	mod->set_burst_f(field);
+	CHECK(mod->tx_begin(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(fa.f_set && memcmp(fa.f, field, 4) == 0);
+	mod->tx_abort();
+	CHECK(mod->tx_begin(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE) && !fa.f_set);
+	mod->tx_abort();
+
+	CHECK(mod->tx_split(true) && rx2_dmr_main_arm(438500000u, 1));
+	run(30);
+	mod->set_burst_f(field);
+	CHECK(mod->tx_begin(DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+	run(20);
+	CHECK(fb.begins == 1 && fb.f_set && memcmp(fb.f, field, 4) == 0 && !fa.f_set);
+	mod->tx_abort();
+	CHECK(mod->tx_begin(DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+	run(20);
+	CHECK(fb.begins == 2 && !fb.f_set);
+}
+
 // A transmission aborted and a new one begun while bursts of the old one are still on the link, and the modem's end of
 // the aborted one still queued on B: the new one keeps its queue space and isn't ended by the old one's TX_DONE
 static void test_abort_then_begin(void)
@@ -420,6 +447,7 @@ int main(void)
 	test_cc_change();
 	test_listen();
 	test_repeat();
+	test_burst_f();
 	test_quiet();
 	test_abort_then_begin();
 	test_not_offered();
