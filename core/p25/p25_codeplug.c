@@ -248,8 +248,9 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 			ctl_n[i] = (uint8_t)num;
 			out->ctl_site[i] = e.group;
 			p25_ctl_decode(b, e.len, &out->ctl[i]);
-			if (out->ctl_count < P25_CP_CTL_MAX)
+			if (out->ctl_count < P25_CP_CTL_MAX) {
 				out->ctl_count++;
+			}
 		} else if (e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
 			   ((out->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
 			out->iden_set |= (uint16_t)(1u << e.group);
