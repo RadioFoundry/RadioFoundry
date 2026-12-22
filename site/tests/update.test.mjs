@@ -482,6 +482,21 @@ test("a custom build without off= starts from the closest variant with what feat
 	assert.deepEqual(run("1797206400", "FM,NET_WEBCTL", null), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "only a build that says custom");
 });
 
+test("a feature the board couldn't have when a custom build was made follows Full, not the build", () => {
+	// NET_USRP, NET_PPP: neither in off= (the board couldn't have them then) nor in features=, which names them
+	const feats = ["FM", "SNMP", "NET_USRP", "NET_PPP", "FONT_AA"].map((name) => ({ name, group: "Radio", needs: { all: [], any: [] } }));
+	const radio = { ...RRADIO, unsupported: [], config: { full: ["FM", "SNMP", "NET_PPP", "FONT_AA"] } };
+	const run = (features) => {
+		const cur = currentBuild(probe({ git: "abc", git_time: "1795831962", preset: "custom", off: "SNMP", start: "en" }, features), radio, [],
+			["FM", "SNMP", "NET_USRP", "NET_PPP"], null, feats);
+		const s = new Selection(radio, feats, [{ id: "full" }]), plan = planUpdate(cur, s);
+		return [cur.kind, [...s.on].sort().join(), plan.added.join()];
+	};
+	assert.deepEqual(run("FM"), ["custom", "FM,FONT_AA,NET_PPP", "NET_PPP"]);
+	assert.deepEqual(run("FM,NET_USRP"), ["custom", "FM,FONT_AA,NET_PPP,NET_USRP", "NET_PPP"], "the radio has it: it stays");
+	assert.deepEqual(run(""), ["custom", "FM,FONT_AA,NET_PPP,NET_USRP", ""], "a reply without features= says nothing");
+});
+
 test("a switch the table doesn't have yet: what the radio or its release says decides, else the page says it can't tell", () => {
 	const feats = [...RFEATS, ...["LATER", "LATER_FULL"].map((name) => ({ name, group: "Radio", needs: { all: [], any: [] } }))];
 	const radio = { ...RRADIO, config: { full: [...RRADIO.config.full, "LATER_FULL"] } };

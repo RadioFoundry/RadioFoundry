@@ -71,6 +71,9 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	if (byTime) {
 		const named = new Set([...split(v.off), ...split(probe.features), ...old.flatMap((e) => [...split(e.features), ...split(e.off)])]);
 		for (const n of names) if (named.has(n)) byTime.add(n);
+		// neither in off= nor in features=, which would name it: the board couldn't have it then, so it counts as new
+		const says = split(probe.features);
+		if (v.off !== undefined && says.length) for (const n of reported) if (!named.has(n) && namedAt(n, v.git_time)) byTime.delete(n);
 		if (!match && !old.some((e) => sameCommit(e, commitOf(probe)))) said.unsure = names.filter((n) => !byTime.has(n) && !hasTime(n));
 	}
 	if (v.preset && v.preset !== "custom" && v.off === undefined)
