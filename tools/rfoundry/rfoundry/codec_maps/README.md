@@ -16,7 +16,7 @@ each: the DM-1701 noCSV files have `dm1701-v0206-nocsv` and `dm1701-v0203-nocsv`
 words outside the codec also gets its own map, as `dm32-l01-048`, `dm32-047-20250425` (a second 01.01.047 build),
 `dm32-041` and `dm32-nrf-050` do.
 
-`md9600/` maps the 33 TYT MD-9600 and Retevis RT90 original firmware files, one per build (03.28 to 126.61, in the CSV,
+`md9600/` maps the 39 TYT MD-9600 and Retevis RT90 original firmware files, one per build (03.28 to 126.61, in the CSV,
 CSV-GPS, REC and GPS-REC variants that exist). The MD-9600 board installs the codec from any of them, and the DM-1701
 takes its codec from the 21 of them it has profiles for, since an open-firmware install leaves that codec on the radio
 ([docs/spec/codec-md9600.md](../../../../docs/spec/codec-md9600.md),
