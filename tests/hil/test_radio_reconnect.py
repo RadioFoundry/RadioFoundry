@@ -228,9 +228,9 @@ def _vfo_radio(bench, monkeypatch, state, sent):
         def view(self, sections):
             return super().view(sections) if sections == ["link"] else state
 
-        def vfo_set(self, hz):
+        def vfo_set(self, hz, tx_hz=None):
             sent.append("freq")
-            state["rx_hz"] = str(hz)
+            state["rx_hz"], state["tx_hz"] = str(hz), str(hz if tx_hz is None else tx_hz)
 
         def dmr_fields(self, mode=None, cc=None, ts=None):
             sent.append("fields")
@@ -259,18 +259,19 @@ def _vfo_radio(bench, monkeypatch, state, sent):
 def test_restore_puts_the_vfo_back(bench, monkeypatch, mode):
     """A test that leaves the VFO as a DMR test does (frequency, mode, color code, slot, talk target): restore()
     puts back what the test found, and sends nothing when nothing changed"""
-    found = {"vfo": "1", "zone_index": "0", "zone_pos": "0", "rx_hz": "438475000", "power": "0", "temp": "0x00",
-             "squelch": "3", "monitor": "0", "hotspot": "0", "mode": mode, "dmr.cc": "2", "dmr.ts": "1",
-             "dmr.target_id": "201", "dmr.target_private": "0"}
+    found = {"vfo": "1", "zone_index": "0", "zone_pos": "0", "rx_hz": "438475000", "tx_hz": "430875000",
+             "power": "0", "temp": "0x00", "squelch": "3", "monitor": "0", "hotspot": "0", "mode": mode,
+             "dmr.cc": "2", "dmr.ts": "1", "dmr.target_id": "201", "dmr.target_private": "0"}
     state, sent = dict(found), []
     r = _vfo_radio(bench, monkeypatch, state, sent)
     snap = r.snapshot()
     r.restore(snap)
     assert sent == [] and state == found
-    state.update({"rx_hz": "438500000", "mode": "dmr", "dmr.cc": "1", "dmr.ts": "2", "dmr.target_id": "9"})
+    state.update({"rx_hz": "438500000", "tx_hz": "438500000", "mode": "dmr", "dmr.cc": "1", "dmr.ts": "2",
+                  "dmr.target_id": "9"})
     r.restore(snap)
     if mode == "fm":        # the FM VFO's DMR fields matter in DMR only: put back at the end of the session
-        assert state["mode"] == "fm" and state["rx_hz"] == found["rx_hz"]
+        assert all(state[k] == found[k] for k in ("mode", "rx_hz", "tx_hz"))
     else:
         assert state == found
 
