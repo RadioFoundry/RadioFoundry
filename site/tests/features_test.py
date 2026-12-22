@@ -7,9 +7,11 @@
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from rfoundrysite import repo  # noqa: E402
+from rfoundrysite.build import Site  # noqa: E402
 
 
 class Dependencies(unittest.TestCase):
@@ -30,6 +32,23 @@ class Dependencies(unittest.TestCase):
 				if n not in seen and n in feats:
 					seen.add(n)
 					todo += feats[n]["needs"]["all"]
+
+
+class RadioBands(unittest.TestCase):
+	def test_receive_only_bands_omit_unwritten_features(self):
+		site = SimpleNamespace(t=lambda _lang, key: {
+			"radio.bands_am": "Air band AM",
+			"radio.bands_bcast": "Broadcast FM",
+		}[key])
+
+		self.assertEqual(
+			Site.bands(site, "en", {
+				"bands": "136-174 / 400-480 MHz",
+				"unsupported": {},
+				"not_written": {"AM_RX": "not wired yet"},
+			}),
+			"136-174 / 400-480 MHz · Broadcast FM",
+		)
 
 
 if __name__ == "__main__":

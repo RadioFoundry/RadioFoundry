@@ -237,7 +237,7 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 |---|---|
 | `registry` | Every `board.toml` and `platform.toml` is well formed and agrees with `board.mk`, the linker scripts and `board_t`; `tools/rfoundry/rfoundry/registry.json` is current; the loader's self-test (`tools/boards.py`) |
 | `host` | `make -C tests/host`, with each board's own tests (`boards/<b>/tests/host.mk`) |
-| `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25 and NXDN tools), with zero warnings |
+| `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25, NXDN and YSF tools), with zero warnings |
 | `python` | Every Python file parses, the HIL test collection, rfoundry's tests, every tool's `--self-test` (found by searching `tools/` and `stub/`, so a new tool needs no ci.sh change), doc links, the glossary, the web site build and the flasher's tests |
 | `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`) |
 | `licenses` | `tools/license_grep.sh` and `reuse lint` |
@@ -266,7 +266,10 @@ support claims with the records is not checked yet.
 unknown id fails with exit status 2, so a typo in a workflow never passes with nothing built.
 
 `tools/install-arm-toolchain.sh` installs the pinned Arm toolchain on Linux x86_64 the way CI does, trimmed to the
-Cortex-M4 multilib (215 MB instead of 1 GB; `FULL=1` for all of it).
+multilibs the Arm platforms' `CPUFLAGS` select (about 215 MB each instead of 1 GB; `FULL=1` for all of it). The build
+service copies the same pinned image, so the image must hold every one of them: a copy that lacks one fails the job.
+A platform with a new CPU lands with a new image (`tools/docker/toolchains/build-arm-ci.sh`) pinned in every Arm
+`platform.toml`.
 
 ## Toolchains
 

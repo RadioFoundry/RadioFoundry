@@ -77,6 +77,11 @@
 #define OUT_OF_STEP_US		22000u
 #endif
 #define OUT_OF_STEP_RESYNC	2	// consecutive out-of-step reports before the receiver is restarted
+// A report this late is off the chip's normal 3-5 ms: its slot timing is off the sender's, and the TC read at the tick
+// names the wrong slot from 9 ms on (gotchas 1.5). Lower than OUT_OF_STEP_US, which only bounds a report's own slot
+#ifndef RESYNC_US
+#define RESYNC_US		8000u
+#endif
 #define ECHO_US			2000u	// a report this soon after the tick can be the last slot's again (rx_report)
 #define VOICE_DEDUP_US		45000u	// the same burst reported again
 #define VOICE_DEDUP_BOTH_US	28000u	// any two voice bursts
@@ -1730,7 +1735,7 @@ static bool rx_report(hrc6000_dmr_t *e, uint32_t t, uint8_t r52, bool at_tick)
 		e->st.last_data_r51 = r51;
 	}
 	// The HR_C5000 reports data 25 ms after the tick as a rule, so its reports never count as out of step
-	if (e->timing && !at_tick && dt >= OUT_OF_STEP_US && e->dev->chip->rx_voice_read == NULL) {
+	if (e->timing && !at_tick && !e->sys_late && dt >= RESYNC_US && e->dev->chip->rx_voice_read == NULL) {
 		e->st.rx_out_of_step++;
 		// The chip's timing is off the sender's (it locked to noise): resynchronize (gotchas 1.5)
 		if (!tx && ++e->out_of_step_run >= OUT_OF_STEP_RESYNC) {
@@ -2410,6 +2415,13 @@ void hrc6000_dmr_isr_sys(hrc6000_dmr_t *e)
 	e->st.sys_ints++;
 	sys_service(e, t, false);
 	isr_done(e);
+}
+
+void hrc6000_dmr_isr_sys_late(hrc6000_dmr_t *e)
+{
+	e->sys_late = true;
+	hrc6000_dmr_isr_sys(e);
+	e->sys_late = false;
 }
 
 void hrc6000_dmr_isr_rftx(hrc6000_dmr_t *e)
