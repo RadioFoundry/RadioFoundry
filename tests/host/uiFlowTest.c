@@ -395,6 +395,11 @@ static const flow_t flows[] = {
 	{ "1 USB serial again: no word", "usbnet:on", "usbnet:off", "hides=IP", 0, false },
 	{ "1 USB network: the PC brings the link up, the arrows appear", "usbnet:on", "usbnet:up", "markafter=IP", 0, false },
 	{ "1 USB network: the link goes down, the arrows go", "usbnet:up", "usbnet:on", "shows=IP nomarkafter=IP", 0, false },
+	// A FOTA update (docs/spec/fota.md 9): a toast on each step; a transfer that stops stops showing
+	{ "1 FOTA: the part received", "", "fota:42", "screen=home toast=Receiving_update_42%", 0, false },
+	{ "1 FOTA: verifying", "fota:100", "fota:verify", "toast=Verifying_update", 0, false },
+	{ "1 FOTA: the restart to install", "fota:verify", "fota:install", "toast=Restarting_to_install", 0, false },
+	{ "1 FOTA: a transfer that stops", "fota:42", "wait:3000", "toast=none", 0, false },
 	{ "1 USB network: SCAN wins the strip's word", "usbnet:on", "ok 6 1", "scanning=1 shows=SCAN hides=IP", 3, false },
 	{ "1 USB network from Tools: IP", "", "ok 6 4 ok", "usbnet=1 shows=IP", 4, false },
 	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },
@@ -406,6 +411,10 @@ static const flow_t flows[] = {
 	{ "4 call back after the window", CALLER, "ctx ptt", "txid=91", 2, false },
 	{ "4 3rd station in Recent", "call:9991234,91,g call:9995678,3100,g call:9992222,93,g wait:11000",
 	  "ok 3 down down ptt", "txid=91", 5, false },
+	{ "4 Recent: a new private caller replaces the focused group", CALLER "ok 3",
+	  "call:9995678,1,p wait:11000 ptt", "txid=9995678 txpriv=1", 1, false },
+	{ "4 Recent: a new call shifts a group into the second row", CALLER "call:9995678,3100,g ok 3 down",
+	  "call:9992222,93,g ptt", "txid=3100 txpriv=0", 1, false },
 	{ "5 private call by name", "", "5 6 3 ptt", "txid=9991234 txpriv=1", 4, false },
 	{ "5 private call by ID", "", "9 9 9 9 9 9 9 down ptt", "txid=9999999 txpriv=1", 9, false },
 	{ "6 canned reply to last caller", CALLER, "ctx 3 ok", "sent=1 text=OK", 4, false },
@@ -457,6 +466,26 @@ static const flow_t flows[] = {
 	{ "9 power count=2 stays 2 steps", "powercfg:2,0 power:0",
 	  "quick 1 expect:power=1 1 back", "power=0 screen=home", 4, false },
 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
+#if CONFIG_SUBTONE
+	// Tone (quick 3) on an FM channel with TX 100.0, no RX tone: # picks the side(s), Up/Dn step, closing the editor
+	// applies what it shows; the tile shows both tones when they differ
+	{ "9 tone: # to RX, Up sets RX only", "down", "quick 3 ctx up ok",
+	  "screen=quick txtone=ctcss:1000 rxtone=ctcss:670", 5, false },
+	{ "9 tone: TX and RX differ, the tile shows both", "down quick 3 ctx up ok", "", "shows=T100.0 shows=R67.0", 0,
+	  false },
+	{ "9 tone: # to both, OK makes them the same", "down quick 3 ctx up ok", "3 ctx ctx ok",
+	  "txtone=ctcss:1000 rxtone=ctcss:1000 shows=100.0 hides=R67.0", 4, false },
+	{ "9 tone: RX only shows R", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok", "",
+	  "txtone=none:0 rxtone=ctcss:670 shows=R67.0", 0, false },
+	{ "9 tone: RX only, # to both, None, OK clears it", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
+	  "3 ctx ctx ok", "txtone=none:0 rxtone=none:0 shows=None", 4, false },
+	{ "9 tone: Down to None on RX clears only RX", "down quick 3 ctx up ok", "3 ctx down ok",
+	  "txtone=ctcss:1000 rxtone=none:0", 4, false },
+	{ "9 tone: BACK drops a # not applied", "down quick 3 ctx up ok", "3 ctx ctx back",
+	  "screen=home txtone=ctcss:1000 rxtone=ctcss:670", 4, false },
+	{ "9 tone: a digit to another tile applies it too", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
+	  "3 ctx ctx 2", "txtone=none:0 rxtone=none:0", 4, false },
+#endif
 #if CONFIG_DMR && CONFIG_DMR_PRIVACY
 	{ "10 privacy", "", "quick 6 back", "privacy=1 screen=home", 3, false },
 #endif
@@ -725,6 +754,19 @@ static const flow_t flows[] = {
 	// The first channel of the zone is the other pane's: the next one
 	{ "11 dual watch: the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+", "homekey",
 	  "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 1, false },
+	// #1057: picking a zone in the Zones list moves B there too, past A's channel, and leaves A as it is; a move
+	// to A's own channel made elsewhere (debug link) still selects A
+	{ "11 dual watch: Zones list, the zone's first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "ok 4 up ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 4, false },
+	// A zone whose only channel is A's: B stays where it is
+	{ "11 dual watch: Zones list, the zone has only A's channel", "down down quick 7 ctx 3 5 ok ctx 1 zone+ zonesize:0,1",
+	  "ok 4 up ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=1 toast=No_other_channel_here:_A_has_it", 4, false },
+	{ "11 dual watch: Zones list, an empty zone", "zone+ quick 7 ctx 1 zonesize:0,1 cpdel:1", "ok 4 up ok wait:1000",
+	  "dual=1 sel=B azone=1 apos=1 bzone=1 bpos=2 toast=Empty_zone", 4, false },
+	{ "11 dual watch: Find, a zone whose first channel is A", "down down quick 7 ctx 3 5 ok ctx 1 zone+",
+	  "5 6 2 2 5 down ok wait:1000", "dual=1 sel=B azone=0 apos=1 bzone=0 bpos=2", 7, false },
+	{ "11 dual watch: A's channel tuned elsewhere selects A", "dlpos:1 wait:1000 quick 7 ctx 1 zone+ zone-",
+	  "dlpos:1 wait:1000", "dual=1 sel=A apos=1 bzone=0 bpos=2 toast=Talking_on_A", 0, false },
 	{ "11 dual watch: the zone key on the VFO", "quick 7 ctx 1 vfokey ctx 1 ctx 1", "zone+", "dual=1 sel=B bvfo=0 bzone=0 bpos=1", 1, false },
 	{ "11 dual watch: Up/Down on zone moves the selected", "ok 7 8 down down ok long:back quick 7 ctx 3 5 ok", "up",
 	  "dual=1 azone=1 bzone=0", 1, false },
@@ -883,6 +925,9 @@ static const flow_t flows[] = {
 	{ "15 VFO SFR role: User, then TS2", "ok 4 up ok ok 6 5", "ok down ok", "screen=info shows=User shows=TS2", 3,
 	  false },
 	{ "15 VFO SFR slot needs a role", "ok 4 up ok ok 6 5", "down ok", "toast=Pick_a_role_first", 2, false },
+	// An SFR user's slot is its role's inbound slot: Quick 2 says so and changes nothing
+	{ "15 VFO SFR user: no timeslot change", "ok 4 up ok quick 4 back dlsfr:1", "quick 2",
+	  "toast=The_SFR_role_sets_the_timeslot ts=1 temporary=0", 2, false },
 #endif
 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
 	// Tile 4 on a channel copies it to the VFO (docs/spec/dmr-voice.md 2.2); the VFO's own tile 4 stays Mode
@@ -1041,6 +1086,41 @@ static const flow_t flows[] = {
 	{ "S DMR ID: past the last is refused", "ok 7 0 ok", "1 6 7 7 6 4 1 6", "toast=IDs_go_up", 8, false },
 	{ "S DMR ID: the refused digit isn't kept", "ok 7 0 ok", "1 6 7 7 6 4 1 6 ok", "set76=1677641", 9, false },
 	{ "S DMR ID 0 is refused", "ok 7 0 ok 3 1 ok", "0 ok", "set76=31 toast=IDs_start screen=dmr-id", 2, false },
+#if CONFIG_BT
+	// Bluetooth (Settings > Connections, the row above Data services): the page, a search, the paired list, a device
+	{ "S Bluetooth opens", "bt:on", "ok 7 6 up up ok", "screen=bluetooth shows=Pair_a_device shows=Paired_devices", 6,
+	  false },
+	{ "S Bluetooth search lists devices", "bt:on ok 7 6 up up ok", "down ok", "screen=bluetooth-found shows=Car_kit", 2,
+	  false },
+	{ "S Bluetooth paired list", "bt:on ok 7 6 up up ok", "down down down ok",
+	  "screen=bluetooth-paired shows=Headset_H5", 4, false },
+	{ "S Bluetooth device actions", "bt:on ok 7 6 up up ok down down down ok", "ok",
+	  "screen=bluetooth-device shows=Disconnect shows=Auto_connect", 1, false },
+	{ "S Bluetooth device choices", "bt:on ok 7 6 up up ok down down down ok ok", "up up",
+	  "screen=bluetooth-device focus=PTT_and_keys", 2, false },
+	{ "S Bluetooth device: Auto connect turns off", "bt:on ok 7 6 up up ok down down down ok ok", "down ok",
+	  "screen=bluetooth-device focus=Auto_connect shows=Off", 2, false },
+	// Forget all devices, on the page below Disconnect all: a question that defaults to No
+	{ "S Bluetooth Forget all asks", "bt:on ok 7 6 up up ok", "down down down down down ok",
+	  "screen=bluetooth-forget-all shows=No,_keep_them shows=Yes,_forget_all", 6, false },
+	{ "S Bluetooth Forget all: No keeps the list", "bt:on ok 7 6 up up ok down down down down down ok", "ok",
+	  "screen=bluetooth focus=Forget_all_devices", 1, false },
+	{ "S Bluetooth Forget all: Yes", "bt:on ok 7 6 up up ok down down down down down ok", "down ok",
+	  "toast=All_devices_forgotten screen=bluetooth", 2, false },
+	// A device the user didn't pair links: the question comes up by itself; Pair keeps it, Back refuses it
+	{ "S Bluetooth asks about a device", "bt:ask", "wait:1500", "screen=bluetooth-ask shows=Stranger shows=Don't_pair",
+	  0, false },
+	{ "S Bluetooth asks about an unnamed device", "bt:ask-unnamed", "wait:1500",
+	  "screen=bluetooth-ask shows=Bluetooth_Pairing shows=Device shows=00:1A:7D:DA:71:09 shows=wants_to_connect", 1, false },
+	{ "S Bluetooth question: Pair", "bt:ask wait:1500", "ok", "toast=Paired screen=home", 1, false },
+	{ "S Bluetooth question: Back refuses", "bt:ask wait:1500", "back wait:1500", "screen=home", 1, false },
+	{ "S Bluetooth serial bridge: connect from the peer", "bt:serial ok 7 6 up up ok", "down ok",
+	  "screen=bluetooth toast=Connect_from_the_phone_or_computer", 2, false },
+	{ "S Bluetooth serial bridge: no pairing", "bt:serial ok 7 6 up up ok", "down down ok",
+	  "screen=bluetooth toast=Not_on_this_radio", 3, false },
+	{ "S Bluetooth without a module says so", "bt:none", "ok 7 6 up up ok",
+	  "toast=No_Bluetooth_module_found", 6, false },
+#endif
 	// Data services (Settings > Connections, the last row; set86 ARS server, set87 IP gateway, the codeplug's settings
 	// area): typed as the DMR ID, 0 turns the service off
 	{ "S data services opens", "", "ok 7 6 up ok", "screen=data-services shows=ARS_server shows=IP_gateway shows=Off", 5,
@@ -1833,6 +1913,30 @@ static const flow_t ysf_dual_flows[] = {
 	  "dual=1 shows=DN:_SP0ABCD/P shows=87.6_km_NW", 0, false },
 	{ "YSF dual watch: no distance in the next call", "dlmode:ysf quick 7 tune:a ysfrx:SP0ABCD/P,0 ysfgps:87600,315", "ysfrx:N1ABC,0,w",
 	  "dual=1 shows=VW:_N1ABC hides=87.6_km", 0, false },
+};
+#endif
+#if CONFIG_P25_TRUNK
+// #1744: the radio refuses to watch a trunked channel or one that can't be read, so a start never offers one as B: not
+// the next channel, not the last B, not the last A. Each setup checks where it leaves the radio
+#define TRUNKED_B_PICKED	"chkind:5,p25tr quick 7 ctx 1 expect:sel=B ok 5 5 ctx wait:1000 expect:dual=0 expect:pos=5 " \
+	"ok 5 up up up ctx wait:1000 expect:dual=0 expect:pos=2 expect:screen=home "
+#define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
+static const flow_t trunked_dual_flows[] = {
+	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
+	  2, false },
+	{ "11 dual watch: the next channel is conventional P25", "chkind:4,p25 expect:pos=3", "quick 7",
+	  "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: after a trunked channel picked for B", TRUNKED_B_PICKED, "quick 7", "dual=1 sel=A apos=2 bpos=3", 2,
+	  false },
+	{ "11 dual watch: after a trunked channel picked for B and power off", TRUNKED_B_PICKED "reboot expect:pos=2", "quick 7",
+	  "dual=1 sel=A apos=2 bpos=3", 2, false },
+	{ "11 dual watch: the last B made trunked", B_IS_5 "chkind:5,p25tr", "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: the last B can't be read", B_IS_5 "chbad:5", "quick 7", "dual=1 sel=A apos=3 bpos=4", 2, false },
+	{ "11 dual watch: the last B made conventional P25", B_IS_5 "chkind:5,p25", "quick 7", "dual=1 sel=A apos=3 bpos=5", 2,
+	  false },
+	{ "11 dual watch: on the last B, the last A trunked",
+	  "chkind:5,p25tr quick 7 expect:bpos=4 dlpos:5 wait:1000 expect:dual=0 dlpos:4 wait:1000 expect:dual=0 expect:pos=4",
+	  "quick 7", "dual=1 sel=A apos=4 bpos=6", 2, false },
 };
 #endif
 
@@ -2709,6 +2813,10 @@ int main(void)
 #if CONFIG_YSF
 	for (size_t i = 0; i < sizeof ysf_dual_flows / sizeof ysf_dual_flows[0]; i++)
 		run_flow(&ysf_dual_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+#endif
+#if CONFIG_P25_TRUNK
+	for (size_t i = 0; i < sizeof trunked_dual_flows / sizeof trunked_dual_flows[0]; i++)
+		run_flow(&trunked_dual_flows[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
 #endif
 #if CONFIG_SATELLITE_TLE
 	const sim_geom_t *satellite_geom = sim_geom_find("240x320");
