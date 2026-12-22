@@ -269,6 +269,39 @@ static int afsk_run(uint32_t mod_rate, uint32_t demod_rate, float snr_db, float 
 	return afsk_run_emph(mod_rate, demod_rate, snr_db, tilt, EMPH_NONE, count);
 }
 
+// The modulator against the direct formula: sample i is in bit i x 1200 / rate, whatever the size of the pieces
+static void test_afsk_bits(void)
+{
+	static const uint32_t rates[] = { 8000, 9600, 22050, 44100, 48000 };
+	static const uint8_t tones[25] = { 0xA7, 0x31, 0x00, 0xFF, 0x5C, 0x92, 0x1E, 0x43, 0xE8, 0x06 };
+	static int16_t pcm[8100];
+
+	for (size_t r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+		uint32_t rate = rates[r], phase = 0, bad = 0;
+		uint32_t mark = (uint32_t)(((uint64_t)AFSK_MARK_HZ << 32) / rate), space = (uint32_t)(((uint64_t)AFSK_SPACE_HZ << 32) / rate);
+		size_t n = 0, k, chunk = 1;
+		afsk_mod_t m, one;
+
+		afsk_mod_init(&m, rate);
+		while ((k = afsk_mod(&m, tones, 200, 16384, pcm + n, chunk)) != 0) {
+			n += k;
+			chunk = 1 + (chunk * 7) % 83;
+		}
+		CHECK(n == (200 * rate + AFSK_BAUD - 1) / AFSK_BAUD, "%u Hz: %u samples", (unsigned)rate, (unsigned)n);
+		afsk_mod_init(&one, rate);
+		for (size_t i = 0; i < n; i++) {
+			int16_t v = 0;
+
+			one.phase = phase;	// the table's value at the expected phase
+			one.bit = one.frac = 0;
+			afsk_mod(&one, tones, 1, 16384, &v, 1);
+			bad += v != pcm[i];
+			phase += hdlc_tone_bit(tones, (uint32_t)((uint64_t)i * AFSK_BAUD / rate)) ? mark : space;
+		}
+		CHECK(bad == 0, "%u Hz: %u samples differ", (unsigned)rate, (unsigned)bad);
+	}
+}
+
 static void test_afsk(void)
 {
 	int n = afsk_run(8000, 8000, 40.0f, 0.0f, 20);
@@ -1520,6 +1553,7 @@ int main(int argc, char **argv)
 	test_fcs();
 	test_addresses();
 	test_hdlc();
+	test_afsk_bits();
 	test_afsk();
 	test_position_build();
 	test_position_parse();
