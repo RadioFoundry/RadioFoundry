@@ -26,12 +26,15 @@
 // Timers, ms
 #define P25_FOLLOW_DWELL_MS	600	// a control channel candidate with nothing decoded: the next
 #define P25_FOLLOW_ID_MS	4000	// ... with signaling but not yet the system's identity
-#define P25_FOLLOW_CC_LOST_MS	1000	// nothing decoded on the control channel held: hunt again
+#define P25_FOLLOW_CC_LOST_MS	3000	// nothing decoded on the control channel held: hunt again
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_REGROUP_MS	20000	// Tgrp_rgrp, AABH Annex A
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
+#define P25_FOLLOW_SILENT_MS	5000	// ... nor a channel's the site still held when its silence ended our stay
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
+#define P25_FOLLOW_HANG_MS	2500	// a group's channel is kept this long after voice while terminators come
+#define P25_FOLLOW_HANG_LOST_MS	400	// ... and left this soon once they stop
 #define P25_FOLLOW_CALL_MAX_MS	120000
 
 // p25_follow_cfg_t.flags
@@ -212,7 +215,8 @@ typedef struct {
 	const p25_follow_cfg_t *cfg;		// the caller's, kept until p25_follow_end
 	const p25_follow_hooks_t *hooks;
 	void *ctx;
-	uint32_t t_state;	// the step in hand began (a dwell, an identity wait, a backoff)
+	uint32_t t_state;	// the step in hand began (a dwell, an identity wait, a backoff); on a voice channel the
+				// last voice unit, t_call before any
 	uint32_t t_good;	// the last block decoded on the control channel, or the last voice unit
 	uint32_t t_nocc;	// no control channel since
 	uint32_t t_call;	// on the voice channel since
@@ -229,6 +233,7 @@ typedef struct {
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	uint8_t regroup_opts;	// A4 options including SSN, zero for MFID 90
 	bool left_wrong : 1;
+	bool left_silent : 1;
 	bool left_enc : 1;		// left_ch / left_tg is an encrypted call skipped
 	bool tuning : 1;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool have_id : 1;		// the candidate's system identity matched
@@ -251,10 +256,12 @@ uint16_t p25_follow_alias(const p25_follow_t *f);
 void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now);
 void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now);
 // What the caller's two-slot receiver heard on the slot followed (cfg.phase2): voice (keeps the call; src, when not 0,
-// the talker), the call's end (MAC_END_PTT, MAC_IDLE, MAC_HANGTIME: back as on a terminator) or an encrypted call
+// the talker), nobody talking (MAC_END_PTT, MAC_HANGTIME: as a terminator, each time the slot says so), the slot free
+// (MAC_IDLE: as a terminator that releases the channel) or an encrypted call
 // (skipped as P25_FOLLOW_SKIP_ENC says). Bursts too weak or still unscrambled send nothing: the voice-lost timer ends
 // such a call
-enum { P25_FOLLOW_SLOT_VOICE, P25_FOLLOW_SLOT_END, P25_FOLLOW_SLOT_ENC, P25_FOLLOW_SLOT_WRONG };
+enum { P25_FOLLOW_SLOT_VOICE, P25_FOLLOW_SLOT_END, P25_FOLLOW_SLOT_FREE, P25_FOLLOW_SLOT_ENC,
+       P25_FOLLOW_SLOT_WRONG };
 void p25_follow_slot(p25_follow_t *f, uint8_t ev, uint32_t src, uint32_t now);
 // One block whose CRC held, from a control channel of this NAC (p25_follow_unit calls it for each)
 void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now);
