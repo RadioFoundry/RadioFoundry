@@ -28,6 +28,7 @@
 #endif
 #define APRS_TOCALL		"APRDF" APRS_TOCALL_ID
 #define APRS_SSID_DEFAULT	7		// handheld
+#define APRS_DMR_WAIT_MS	30000u		// a digital beacon waits this long for the DMR channel (aprs.md 8)
 #define APRS_DMR_DST_DEFAULT	310999u		// BrandMeister's APRS gateway, <master MCC>999 (310999 for US masters); 5057 retired 2019-03-01
 #define APRS_LEVEL_DEFAULT	50
 #define APRS_TXDELAY_DEFAULT	30		// 300 ms of flags
@@ -162,7 +163,8 @@ typedef struct {
 	bool can_rf;		// an FM APRS transmission could start now (nothing else on the air, no PTT, no scan ...)
 	bool fm_rx;		// receiving FM (the receive path's audio is worth demodulating)
 	uint32_t rx_hz;		// on this frequency: APRS receive runs only on the APRS frequency
-	bool on_dmr;		// the channel is DMR with the call stack running (digital positions can go out)
+	bool on_dmr;		// the channel is DMR with the call stack running (digital positions can go out); with dual
+				// watch, only while the receiver is on the selected channel
 	uint32_t own_dmr_id;
 } aprs_radio_t;
 
@@ -208,6 +210,9 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
 // A DMR caller's position (ETSI GPS Info) for the station list: named by its alias's callsign, else its DMR ID.
 // Any task. Not gated or sent anywhere: the list only
 void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms);
+// The same for a YSF caller's position, by its callsign ("N1ABC/P", "N1ABC-7": what is before the sign). One that is
+// no callsign is left out
+void aprs_ysf_heard(const char *src, int32_t lat, int32_t lon, uint32_t now_ms);
 #endif
 
 // --- Any task ---

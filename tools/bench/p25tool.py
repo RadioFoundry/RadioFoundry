@@ -11,7 +11,7 @@ than its sources).
                [--ber P --seed S] [--emergency] [--unpacked]
     p25tool.py decode IN.dibits [--expect EXP.json] [--unpacked | --air-jsonl] [--soft FILE] [--nac 293]
     p25tool.py disc IN.raw --rate HZ [--full HZ | --counts-per-khz N] [--invert] [--bits 8 --shift S] [--skip S]
-               [--slope-hz HZ] [--eq T0,T1,...[@AT]] [--meta IN.json] [--expect EXP.json]
+               [--slope-hz HZ | --hp-hz HZ] [--eq T0,T1,...[@AT]] [--meta IN.json] [--expect EXP.json]
     p25tool.py cc OUT.dibits --expect EXP.json [--nac 293] [--wacn A4C21] [--sysid 2F3] [--rfss N] [--site N]
                [--units N] [--ch 1004] [--base HZ] [--spacing HZ] [--tx-offset HZ]
                [--grant TG:CH[:SRC[:SVC]] [--grant-at FIRST[:COUNT[:EVERY]]]] [--reg UNIT[:RV] [--reg-at FIRST[:COUNT[:EVERY]]]]
@@ -26,7 +26,7 @@ than its sources).
 gen writes a transmission as the firmware's transmit path builds it (p25_call_tx): the profile's idle symbols as a
 lead, a header, N pairs of LDU1 and LDU2, a terminator, a tail. Voice frames are one made-up 88-bit pattern (--voice),
 random (--random-voice), or the 11-byte full-rate frames of a file in order (--voice-file, as
-tests/data/voice/test_transmission.imbe holds them; its last one repeats). The dibit file is the air interface's
+tests/data/voice/test_transmission.imbe holds them; from its start again past its end). The dibit file is the air interface's
 packing (four a byte, the first in bits 7-6; 01 +3, 00 +1, 10 -1, 11 -3), which the bench's fsk4 transmitter takes as
 it is. --ber flips bits after the expect file was written. The expect file (JSON) lists every unit with its symbols, position and
 voice frames, for decode and disc to compare against.
@@ -418,7 +418,7 @@ def cmd_disc(a):
         args = ["disc", inp, "--rate", int(round(float(rate)))]
         if full:
             args += ["--full", full]
-        lines = run(args + pass_opts(a, ["counts-per-khz", "slope-hz", "eq", "invert", "bits", "shift", "skip", "nac", "trunk", "inbound"]))
+        lines = run(args + pass_opts(a, ["counts-per-khz", "slope-hz", "hp-hz", "eq", "invert", "bits", "shift", "skip", "nac", "trunk", "inbound"]))
     return report(lines, a, True)
 
 
@@ -628,6 +628,8 @@ def main(argv=None):
                    help="the tap's receive equalizer: Q14 taps at --rate, tap AT time 0 (hal_baseband_t.rx_eq)")
     s.add_argument("--slope-hz", type=int, default=None,
                    help="the samples are the deviation's derivative: integrate with a leak at about this corner")
+    s.add_argument("--hp-hz", type=int, default=None,
+                   help="the samples passed a first-order high-pass of this corner: undo it")
     s.add_argument("--invert", action="store_true", help="the discriminator's sense is the other way")
     s.add_argument("--bits", type=int, choices=(8, 16), default=None)
     s.add_argument("--shift", type=int, default=None, help="--bits 8: the shift the tap applied (8)")

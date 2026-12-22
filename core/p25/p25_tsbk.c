@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "../air/air_syms.h"
+#include "../fec/crc16.h"
 #include "../fec/trellis.h"
 
 #define SS_EVERY	35	// information dibits between two status symbols
@@ -35,17 +36,10 @@ uint16_t p25_block_end_sym(uint8_t k)
 	return dibits_syms((uint16_t)(BLOCK_AT / 2 + (k + 1) * (BLOCK_BITS / 2)));
 }
 
-// ── CRC-CCITT of the first 80 bits: x^16 + x^12 + x^5 + 1, register from 0, the remainder inverted ──
+// ── CRC-CCITT of the first 80 bits (fec/crc16.h) ──
 uint16_t p25_tsbk_crc(const uint8_t blk[P25_TSBK_BYTES])
 {
-	uint16_t r = 0;
-
-	for (unsigned i = 0; i < 10; i++) {
-		r ^= (uint16_t)(blk[i] << 8);
-		for (unsigned b = 0; b < 8; b++)
-			r = (uint16_t)((r & 0x8000) ? (r << 1) ^ 0x1021 : r << 1);
-	}
-	return (uint16_t)~r;
+	return fec_crc_ccitt(blk, 10);
 }
 
 void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES])
@@ -587,8 +581,10 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 	p25_mbt_t h;
 	if (u->duid != P25_DUID_PDU || u->nsyms < p25_blocks_syms(2) ||
 	    p25_block_get(u->air, 0, hdr) < 0 || !p25_mbt_parse(hdr, &h) ||
-	    h.format != P25_PDU_FMT_AMBTC || h.blocks != 1 || (h.mfid != 0 && h.mfid != 1) ||
-	    !(hdr[0] & 0x20) || (h.opcode != P25_OP_NET_STS_BCST && h.opcode != P25_OP_RFSS_STS_BCST))
+	    h.format != P25_PDU_FMT_AMBTC || h.blocks != 1 || !(hdr[0] & 0x20))
+		return false;
+	bool regroup = h.mfid == 0x90 && h.opcode == 2 && h.sap == 61;
+	if (!regroup && (h.mfid > 1 || (h.opcode != P25_OP_NET_STS_BCST && h.opcode != P25_OP_RFSS_STS_BCST)))
 		return false;
 	if (p25_block_decode(u->air, 1, data) < 0)
 		return false;
@@ -602,6 +598,15 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 	uint32_t want = (uint32_t)data[8] << 24 | (uint32_t)data[9] << 16 | (uint32_t)data[10] << 8 | data[11];
 	if (~crc != want)
 		return false;
+	if (regroup) {
+		// AABH 4.4.3.1. Only the outbound channel is needed to receive.
+		uint8_t b[12] = { P25_TSBK_LB | 2, 0x90, hdr[8], data[0], data[1], data[4], data[5],
+				  hdr[3], hdr[4], hdr[5] };
+
+		p25_tsbk_seal(b);
+		memcpy(normalized, b, sizeof b);
+		return true;
+	}
 	p25_tsbk_t m = { .opcode = h.opcode };
 	uint16_t sysid = (uint16_t)((hdr[4] & 15u) << 8 | hdr[5]);
 	if (h.opcode == P25_OP_NET_STS_BCST) {
@@ -623,6 +628,26 @@ bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
 	}
 	p25_tsbk_make(&m, normalized);
 	return true;
+}
+
+
+bool p25_tsdu_sys_no_tx(const p25_rx_unit_t *u)
+{
+	uint8_t blk[P25_TSBK_BYTES];
+	p25_tsbk_t m;
+
+	if (u->duid != P25_DUID_TSDU)
+		return false;
+	uint8_t n = u->nsyms <= p25_blocks_syms(1) ? 1 : u->nsyms <= p25_blocks_syms(2) ? 2 : 3;
+	for (uint8_t k = 0; k < n; k++) {
+		if (p25_block_get(u->air, k, blk) < 0 || !p25_tsbk_parse(blk, &m))
+			continue;
+		if (m.kind == P25_TSBK_NET && (p25_wacn_no_tx(m.u.net.wacn) || p25_sysid_no_tx(m.u.net.sysid)))
+			return true;
+		if (m.kind == P25_TSBK_RFSS && p25_sysid_no_tx(m.u.site.sysid))
+			return true;
+	}
+	return false;
 }
 
 #endif

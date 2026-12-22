@@ -133,13 +133,16 @@ Messages read from MAC_IDLE, MAC_ACTIVE and MAC_HANGTIME:
 
 | Code | Message | Fields used |
 |---|---|---|
+| `0x80`, `0xA0` (MFID `0x90`) | regroup voice channel user | protection, supergroup, source |
 | `0x01`, `0x21` | group voice channel user | service options, group, source |
 | `0x02`, `0x22` | unit to unit voice channel user | service options, target, source |
 | `0x03` | telephone interconnect voice channel user | service options, unit |
 | `0x7B`, `0xFB` | network status broadcast | WACN, system ID, color code: the scrambler's seed |
 
 The walk through a PDU takes each message's length from table 8-2, the manufacturer's messages from their length
-octet, paging from its count. A null or unknown message ends the walk. Every message goes to the sink's `msg` hook
+octet, paging from its count. TIA-102.AABH 6.2 specifies fixed lengths for the MFID `0x90` abbreviated
+regroup user (8 bytes) and regroup update (7 bytes). The extended user must declare 16 bytes. An update
+describes another channel and never replaces this slot's destination. A null or unknown message ends the walk. Every message goes to the sink's `msg` hook
 for the follower.
 
 ## 7. The engine (`core/p25/p25p2_rx.c`)
@@ -194,8 +197,8 @@ of these hold; otherwise the grant is refused and the reason shows in the view (
 | Step | What happens |
 |---|---|
 | Grant | The follower gives the slot (`view.slot`) with the tune. The radio task ends the Phase 1 engine and voice path, then opens `p25p2_rx` on the slot in their memory (below), keeping the engine's set-up for its restart, with the WACN, system ID and NAC the control channel gave (NULL when any is unknown: the engine waits for a network status broadcast), an air session on `p25p2_air_mode` and the DMR voice playback (`core/radio/voice_play.c`, shared with NXDN) |
-| Call | The engine's hooks run in the provider's task and leave news for the radio task, which feeds the follower (`p25_follow_slot`: voice, encrypted, end). Voice plays only once the call's ALGID or service options are known and clear |
-| Return | Leaving the slot (the call's end, the follower's timers, another grant) closes the engine and the playback, adds its calls and voice frames to `p25.rx_calls`, `p25.voice`, `p25.voice_bad`, then starts the Phase 1 voice path and engine again on the control channel |
+| Call | The engine's hooks run in the provider's task and leave news for the radio task, which feeds the follower (`p25_follow_slot`: voice, encrypted, wrong destination, nobody talking, the slot free). Voice plays only once the call's ALGID or service options are known and clear. Group grants also require a matching destination from MAC_PTT or a voice user message. A simulselect member grant also accepts its learned supergroup. A mismatch mutes the slot and returns to control with the same retry delay as Phase 1. |
+| Return | Leaving the slot (the call's end as [p25-trunking.md](p25-trunking.md) 4 has it, the follower's timers, another grant) closes the engine and the playback, adds its calls and voice frames to `p25.rx_calls`, `p25.voice`, `p25.voice_bad`, then starts the Phase 1 voice path and engine again on the control channel |
 
 Memory. The slot's receiver shares P25's memory with the Phase 1 engine and voice path (`p25_mem_t`), so the engine's
 view, counters and transmit calls are closed to the rest of the radio core while it runs (`engine()` is NULL). Where
@@ -221,7 +224,7 @@ off" for reason 3. The debug link's `p25_trunk` section adds `p25t.tdma_rx` (1: 
 | MAC_END_PTT color code | the low 12 bits of octets 2 and 3 |
 | A CRC on voice bursts | none: the vocoder's own FEC judges each frame |
 | Codes shared by an inbound request and an outbound message | the outbound message's length |
-| The manufacturer's message length | the length octet (BBAC-1 8.3.1.37) |
+| The manufacturer's message length | AABH 6.2 for regrouping, otherwise the length octet (BBAC-1 8.3.1.37) |
 
 ## 9. Not written
 

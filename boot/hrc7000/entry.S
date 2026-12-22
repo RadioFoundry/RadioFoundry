@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 The RadioFoundry Authors */
-/* HR_C7000 first stage entry (boot/<radio>/boot.c, stage.c; boot/README.md): every HR_C7000 board with a first stage,
+/* HR_C7000 BL2 entry (boot/<radio>/boot.c, stage.c; boot/README.md): every HR_C7000 board with a BL2,
  * on each of its SoCs. The IAP
  * loader jumps to 0x0300C000, the first byte of this sector. On a normal power-on it does so only if the application's
  * first 4 bytes are 2C 11 01 C0 (right after an update it jumps without looking): those decode as

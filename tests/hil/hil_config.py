@@ -20,7 +20,7 @@ DEFAULT_FILE = "~/.config/rfoundry/hil.toml"
 TX_TOL_MHZ = 1e-6
 
 # The digital modes' test frequencies that default to --dmr-freq
-DMR_FREQ_DEFAULT = ("p25-mhz", "nxdn-mhz")
+DMR_FREQ_DEFAULT = ("p25-mhz", "nxdn-mhz", "ysf-mhz")
 
 # option name -> (type, help, the radio or the bench transmits on it)
 RIG = {
@@ -44,6 +44,7 @@ RIG = {
     "p25-voice-out-mhz": (float, "MHz: where a second bench transmitter plays the call the bench's control channel "
                                  "grants (the voice channel's outbound side; test_p25_trunk_rx)", True),
     "nxdn-mhz": (float, "MHz: the NXDN test frequency (the radio's VFO; test_nxdn_tx_off_air; default --dmr-freq)", True),
+    "ysf-mhz": (float, "MHz: the YSF test frequency (the radio's VFO; test_ysf_tx_off_air)", True),
     "noaa-mhz": (float, "MHz: a NOAA weather radio station heard at the rig (test_fm; receive only)", False),
     "vhf-fm-mhz": (float, "MHz: a VHF FM frequency the bench transmits on (test_fm: receive in the VHF band)", True),
     "aprs-test-mhz": (float, "MHz: test_aprs's AFSK frequency, an amateur simplex frequency that is not an APRS "
@@ -77,6 +78,10 @@ RIG = {
                         False),
     "t3-tg-list": (str, "talkgroups, comma separated, the radio subscribes to after --t3-tg as a list "
                         "(test_t3_reg_list)", False),
+    "t3-bench-site": (str, "MHz OUT:IN pairs, comma separated, the first the control channel: the bench board "
+                           "(--bench-api) runs this Tier III site for test_t3_site, one carrier a composite control "
+                           "channel, with two simulated radios, and the --t3-* options left out follow from it; the "
+                           "bench transmits on each OUT and the radio on each IN, so each must be in tx_mhz", False),
     "t3-call-cmd": (str, "a shell command that has another radio on the Tier III site make one group call to --t3-tg "
                          "carrying speech (test_t3_follow_speech); it returns once the call is asked for", False),
     "t3-cease-cmd": (str, "a shell command that has the Tier III site end the radio's over on --t3-tg with a reverse "
@@ -88,7 +93,7 @@ RIG = {
 # the transmit frequencies among the other options (None when not given)
 TX_OPTIONS = ("dmr-freq", "fm-mhz", "p25-mhz", "aprs-test-mhz", "sfr-freq", "roam-rx", "roam-tx", "split-out-mhz",
               "split-tx-mhz", "outbound-mhz", "am-mhz", "vhf-fm-mhz", "repeater-in-mhz", "t3-tx-mhz", "p25-cc-mhz",
-              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "p25-site-mhz", "nxdn-mhz")
+              "p25-cc-in-mhz", "p25-voice-mhz", "p25-voice-out-mhz", "p25-site-mhz", "nxdn-mhz", "ysf-mhz")
 
 
 def add_options(g):
@@ -182,6 +187,7 @@ def configure(config):
         if v is None and dest in data:
             v, where = data[dest], f"{path}"
         setattr(config.option, dest, None if v is None else _parse(name, v, typ, where))
+    bench_site_defaults(config)
     # Every digital voice mode runs on the DMR test channel unless the rig names a frequency of its own: one leased
     # simplex frequency serves them all, so no protocol's tests skip for want of one
     for name in DMR_FREQ_DEFAULT:
@@ -195,11 +201,17 @@ def configure(config):
         if given and not allowed:
             raise pytest.UsageError("--allow-rf: give the frequencies this rig may transmit on (--tx-mhz, "
                                     f"${env_name('tx-mhz')} or tx_mhz in the rig's file)")
-        given.update({f"t3-payload-tx-mhz {f:g}": f for f in t3_payload_tx_mhz(config)})
+        given.update({f"t3-payload-tx-mhz {mhz_text(f)}": f for f in t3_payload_tx_mhz(config)})
+        given.update({f"t3-bench-site {mhz_text(f)}": f for pair in t3_bench_site(config) for f in pair})
         bad = {n: f for n, f in given.items() if not tx_allowed(config, f)}
         if bad:
             raise pytest.UsageError("transmit frequencies not in tx_mhz: "
-                                    + ", ".join(f"--{n}" if " " in n else f"--{n} {f:g}" for n, f in bad.items()))
+                                    + ", ".join(f"--{n}" if " " in n else f"--{n} {mhz_text(f)}" for n, f in bad.items()))
+
+
+def mhz_text(f):
+    """MHz as given, to the Hz (:g keeps six digits: 439.2375 would read 439.238)"""
+    return f"{f:.6f}".rstrip("0").rstrip(".")
 
 
 def tx_allowed(config, mhz):
@@ -226,6 +238,42 @@ def t3_payload_tx_mhz(config=None):
         return [float(x) for x in str(v).replace(",", " ").split()] if v else []
     except ValueError:
         raise pytest.UsageError(f"--t3-payload-tx-mhz {v!r}: MHz, comma separated")
+
+
+# The site the bench runs (--t3-bench-site): what the other --t3-* options are when the rig gives none
+BENCH_SITE_SYSTEM = "1,5,1"         # small, net 5, site 1
+BENCH_SITE_AIR_ID = 1000001         # the first simulated radio; the second is the next ID
+BENCH_SITE_TG = 1
+
+
+def t3_bench_site(config=None):
+    """The carriers of the Tier III site the bench runs, [(out, in) MHz], the first the control channel; [] none"""
+    config = config or CONFIG
+    v = getattr(config.option, key("t3-bench-site"), None) if config is not None else None
+    if not v:
+        return []
+    try:
+        cars = [tuple(float(f) for f in pair.split(":")) for pair in str(v).replace(",", " ").split()]
+    except ValueError:
+        cars = []
+    if not cars or len(cars) > 4 or any(len(c) != 2 for c in cars):
+        raise pytest.UsageError(f"--t3-bench-site {v!r}: 1 to 4 OUT:IN pairs in MHz, comma separated")
+    return cars
+
+
+def bench_site_defaults(config):
+    """The --t3-* options the bench's site gives, where the rig gave none"""
+    cars = t3_bench_site(config)
+    if not cars:
+        return
+    out = {"t3-rx-mhz": cars[0][0], "t3-tx-mhz": cars[0][1], "t3-lcn": 1, "t3-system": BENCH_SITE_SYSTEM, "t3-cc": 1,
+           "t3-tg": BENCH_SITE_TG, "t3-peer": BENCH_SITE_AIR_ID, "t3-broadcast-tg": BENCH_SITE_TG + 1,
+           "t3-tg-list": f"{BENCH_SITE_TG + 2},{BENCH_SITE_TG + 3}"}
+    if len(cars) > 1:
+        out["t3-payload-tx-mhz"] = ",".join(mhz_text(i) for _, i in cars[1:])
+    for name, v in out.items():
+        if getattr(config.option, key(name), None) is None:
+            setattr(config.option, key(name), v)
 
 
 def run_tx_mhz(config=None):
