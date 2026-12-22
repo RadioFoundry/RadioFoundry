@@ -63,6 +63,11 @@ SOURCES := dmrDataTest.c $(DATA) $(FRAME)
 dmrDataTest: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
 	$(CC) $(CFLAGS) -o $@ $(SOURCES) $(CRC16)
 
+# The same with a CJK catalog: the radio's text is UTF-8 there
+TESTS   += dmrDataTestZh
+dmrDataTestZh: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
+	$(CC) $(CFLAGS) -DCONFIG_LANG_ZH=1 -o $@ $(SOURCES) $(CRC16)
+
 HSDATA  := hotspotDataTest.c $(CORE)/hotspot/hotspotData.c $(DATA) $(FRAME)
 
 hotspotDataTest: $(HSDATA) $(CORE)/hotspot/hotspotData.h
