@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""GD-77 bring-up checks (docs/spec/hardware-gd77.md 14), radio only, never transmits. Everything is read from the
+"""GD-77 bring-up checks, radio only, never transmits. Everything is read from the
 debug link's board view section (board.* keys: pin levels, the clock plan, the reset cause, ADC readings, what the chip
 drivers found) and the diagnostics lines; nothing writes a pin or a chip register. The manual test asks a person to
 hold each key, to settle the key roles that are still open. A board's own test: skipped other_board on any other

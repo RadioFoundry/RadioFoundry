@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Internal interfaces between the GD-77 board files (docs/spec/hardware-gd77.md)
+// Internal interfaces between the GD-77 board files
 #ifndef GD77_H
 #define GD77_H
 

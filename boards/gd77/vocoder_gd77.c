@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 vocoder: the radio's own stock AMBE+2 codec, run in place from flash (docs/spec/codec-gd77.md). The codec is the
-// one the other HR_C6000 boards carry and runs through the same calls; the audio goes over I2S and the C6000 only frames the voice
-// (docs/spec/hardware-gd77.md 5).
+// GD-77 vocoder: the radio's own AMBE+2 codec, run in place from flash. The codec is the
+// one the other HR_C6000 boards carry and runs through the same calls; the audio goes over I2S and the C6000 only frames the voice.
 //
 // The merge on the user's machine (tools/rfoundry/rfoundry/k22fcodec.py) writes the codec's code at CODE_BASE, its table
 // window at the build's own address, and the descriptor at 0x7B700 (platform/cortexm/codec_desc.h). The code reaches its

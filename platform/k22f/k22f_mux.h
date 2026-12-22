@@ -3,8 +3,8 @@
 // The K22F pin alternates the platform's boards may choose (PORTx_PCRn MUX values), as one table: a board's
 // configuration check (boards/gd77/bus_cfg.h) refuses a peripheral on a pin unless the pin and its ALT number are
 // listed here. Only the alternates RadioFoundry uses or offers are in it. Rows marked unverified haven't been checked against
-// the data sheet's signal multiplexing table or on a radio; the others are in use on a board already
-// (docs/spec/hardware-gd77.md 4.2). Pure: the host tests include it.
+// the data sheet's signal multiplexing table or on a radio; the others are in use on a board already.
+// Pure: the host tests include it.
 #ifndef K22F_MUX_H
 #define K22F_MUX_H
 
@@ -40,7 +40,7 @@ __attribute__((unused)) static const k22f_mux_t k22f_mux_table[] = {
 	{ K22F_PIN(K22F_PORT_A, 14), 6, K22F_FN_I2S0_RX_BCLK, true },
 	{ K22F_PIN(K22F_PORT_A, 15), 6, K22F_FN_I2S0_RXD0, true },
 	{ K22F_PIN(K22F_PORT_A, 16), 6, K22F_FN_I2S0_RX_FS, true },
-	// Unverified alternates, the hardware options of hardware-gd77.md 4.2
+	// Unverified alternates
 	{ K22F_PIN(K22F_PORT_D, 0), 2, K22F_FN_SPI0_PCS0, false },
 	{ K22F_PIN(K22F_PORT_E, 24), 5, K22F_FN_I2C0_SCL, false },
 	{ K22F_PIN(K22F_PORT_E, 25), 5, K22F_FN_I2C0_SDA, false },

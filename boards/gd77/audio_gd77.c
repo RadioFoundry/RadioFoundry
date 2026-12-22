@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 PCM audio (hal_audio_t): I2S0 as a slave of the HR_C6000's codec, with one DMA ring each way
-// (docs/spec/hardware-gd77.md 8). Beeps and DMR voice use it; FM receive audio doesn't (the HR_C6000 passes it to the
+// GD-77 PCM audio (hal_audio_t): I2S0 as a slave of the HR_C6000's codec, with one DMA ring each way.
+// Beeps and DMR voice use it; FM receive audio doesn't (the HR_C6000 passes it to the
 // line out itself).
 //
 // The codec drives a 512 kHz bit clock and an 8 kHz frame sync. platform/k22f/i2s.c runs the receiver on those clocks
@@ -10,7 +10,7 @@
 // receive frames into 160-sample blocks, speaker samples into both transmit slots) and wakes the audio task once a
 // microphone block is complete. The task runs the block callback, never the interrupt. One block of latency each way.
 //
-// Unverified: the pins (hardware-gd77.md 11), and which slot the codec fills with the microphone.
+// Unverified: the pins, and which slot the codec fills with the microphone.
 #include "gd77.h"
 #include "config.h"
 

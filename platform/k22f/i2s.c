@@ -5,7 +5,7 @@
 // pair of clock pins serves both. DMA channel 0 drains the receive FIFO into rx_ring, channel 1 fills the transmit FIFO
 // from tx_ring, both 16 bits at a time from the data registers' low half (a 16-bit sample right-justified in a 32-bit
 // word by the first-bit setting). The half and major loop interrupts tell the stream's owner which half is free.
-// Written from the manual and not yet run on a radio (docs/spec/hardware-gd77.md 8).
+// Written from the manual and not yet run on a radio.
 #include "platform.h"
 
 #define DMA_RX		0u

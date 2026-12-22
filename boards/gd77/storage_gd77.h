@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 storage map (docs/spec/hardware-gd77.md 6.2, 6.3): where RadioFoundry keeps its data on the SPI NOR, which ranges of
+// GD-77 storage map: where RadioFoundry keeps its data on the SPI NOR, which ranges of
 // both chips RadioFoundry never writes, and the radio's own logical codeplug space across the EEPROM and the NOR (read only,
 // for diagnostics and a future import). No platform code here, so the host tests run it.
 #ifndef STORAGE_GD77_H

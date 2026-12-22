@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The SGL update file (.sgl) and the vendor bootloader's USB HID update protocol (docs/spec/update-gd77.md). A port of
+// The SGL update file (.sgl) and the radio's own USB HID update protocol. A port of
 // tools/rfoundry/rfoundry/updatefile.py and hidboot.py; site/tests/hidboot.test.mjs checks the two agree byte for byte.
 //
 // An update file is a 1 KB header, then the flash image and one zero byte, byte-scrambled. A new image keeps the header

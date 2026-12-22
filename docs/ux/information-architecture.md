@@ -247,8 +247,8 @@ scroll wheel does; Home and editors follow the number. (Until 2026-10-10 the kno
 | PTT | `PTT` |
 
 128x64 has no room for a 3x3 grid; quick settings are a numbered list with the same numbers. Home uses two text sizes only.
-Which matrix position is which navigation key, and which direct input is which side key, isn't confirmed yet
-([hardware-gd77.md](../spec/hardware-gd77.md) 9.1); the board's table is `boards/gd77/keymap_gd77.h`.
+Which matrix position is which navigation key, and which direct input is which side key, isn't confirmed yet.
+The board's table is `boards/gd77/keymap_gd77.h`.
 
 ### 7.4 TYT MD-9600 (mobile): front panel keys and encoder, hand mic with keypad, 128x64 monochrome
 

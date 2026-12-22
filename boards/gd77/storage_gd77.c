@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 storage map (storage_gd77.h, docs/spec/hardware-gd77.md 6.2, 6.3)
+// GD-77 storage map (storage_gd77.h)
 #include <stddef.h>
 #include "storage_gd77.h"
 

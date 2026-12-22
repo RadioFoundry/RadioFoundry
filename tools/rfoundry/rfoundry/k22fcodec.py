@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """K22F: place a radio's own AMBE+2 codec where RadioFoundry wants it, from a stock firmware that spreads it over several parts
-(docs/spec/codec-gd77.md, platform/cortexm/codec_desc.h).
+(platform/cortexm/codec_desc.h).
 
 The codec sits in three parts of the radio's stock firmware: a low block (0x4400, the fixed-point helpers), a main block
 (about 69 KB, with a 13 KB stretch of the stock firmware's own code inside it) and a table window (about 78 KB, with two

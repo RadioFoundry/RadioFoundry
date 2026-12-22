@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 diagnostics page: the raw readings the first radio session needs to settle the open pin roles
-// (docs/spec/hardware-gd77.md 11): key bits, the battery channel, the chips' answers, the clock
+// GD-77 diagnostics page: the raw readings the first radio session needs to settle the open pin roles: key bits, the battery channel, the chips' answers, the clock
 #include <stdio.h>
 #include "gd77.h"
 #include "dmr_gd77.h"
@@ -105,7 +104,7 @@ static const char *bus_state(gd77_bus_id_t id)
 }
 
 // One key per line; every value is read without side effects: GPIO input registers, the clock state, cached ADC
-// readings, what the chip drivers found at start-up (docs/spec/hardware-gd77.md 14)
+// readings, what the chip drivers found at start-up
 bool gd77_view_line(uint8_t i, char *buf, uint8_t len)
 {
 	static const char *const bus_names[GD77_BUS_COUNT] = { "i2c_a", "i2c_b", "nor", "lcd", "c6000" };

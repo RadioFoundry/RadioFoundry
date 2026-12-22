@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// K22F: place a radio's own AMBE+2 codec where RadioFoundry wants it, and build the update file the page sends
-// (docs/spec/codec-gd77.md, docs/spec/update-gd77.md). A port of tools/rfoundry/rfoundry/k22fcodec.py and of
+// K22F: place a radio's own AMBE+2 codec where RadioFoundry wants it, and build the update file the page sends.
+// A port of tools/rfoundry/rfoundry/k22fcodec.py and of
 // rfoundry's hid_update_file (cli.py); site/tests/hidboot.test.mjs checks them against the Python byte for byte.
 //
 // The merge moves the codec's main block to CODE_BASE and its low block after it, leaves the table window where it is,

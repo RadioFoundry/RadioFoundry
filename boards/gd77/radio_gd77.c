@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 radio: the AT1846S (I2C bus A) with the radio's own register profile, the HR_C6000 (SPI0) as the FM audio chain
-// and DMR modem, the RF path lines, DAC0 and the calibration (docs/spec/hardware-gd77.md 5, 8). The structure
+// and DMR modem, the RF path lines, DAC0 and the calibration. The structure
 // of boards/dm1701/radio_dm1701.c with this radio's wiring.
 //
 // Switch sequences (rf_gd77.h): receive is TX enable off, drive ramped down, TX path off, tune, the AT1846S to
@@ -389,7 +389,7 @@ void gd77_speaker_pcm(bool on)
 // --- hal_radio_t ---
 
 // The HR_C6000 out of power-down: the control line high for 10 ms, then low; the other control line stays high
-// (hardware-gd77.md 5.2: which line is reset and which is power-down is unverified)
+// (which line is reset and which is power-down is unverified)
 static void c6k_power_up(void)
 {
 	k22f_pin_write(PIN_C6K_E0, true);

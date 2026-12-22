@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""Merge a K22F radio's own AMBE+2 codec into an RadioFoundry image, on your machine (docs/spec/codec-gd77.md).
+"""Merge a K22F radio's own AMBE+2 codec into an RadioFoundry image, on your machine.
 
 The codec belongs to DVSI and the radio maker: this repository and its releases never contain it. The tool reads the
 radio's stock firmware as a flat flash image (the program flash from address 0x4000: byte 0 of the file is the vector
@@ -14,7 +14,7 @@ built image, in build/, which git ignores).
 
 Supported stock builds: one codec pack each (tools/rfoundry/rfoundry/codec_packs/<board>/); the file is recognized by
 the hashes of the codec's three parts, not by its name. The result is a flat image from 0x4000, to be packaged for the
-radio's update path (README, docs/spec/hardware-gd77.md 10).
+radio's update path (README).
 """
 import argparse
 import os

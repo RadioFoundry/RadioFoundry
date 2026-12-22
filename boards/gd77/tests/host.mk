@@ -7,8 +7,7 @@ GD77 := $(HERE)..
 GD77_K22F := $(ROOT)/platform/k22f
 
 # The K22F platform's clock, divider and pin arithmetic with this board's clock plans; its flash window, reset causes,
-# HSRUN step and time base, I2C / DSPI / PWM arithmetic and pin alternates; the board's pin table, key map and bus
-# choices (docs/spec/hardware-gd77.md)
+# HSRUN step and time base, I2C / DSPI / PWM arithmetic and pin alternates; the board's pin table, key map and bus choices
 TESTS   += k22fPlatformTest k22fSystemTest gd77BoardTest
 k22fPlatformTest: $(HERE)k22fPlatformTest.c $(GD77_K22F)/clock_math.h $(GD77_K22F)/k22f_pin.h $(GD77)/clock_gd77.h
 	$(CC) $(CFLAGS) -I$(GD77_K22F) -I$(dir $<).. -Wshadow -o $@ $<
@@ -39,7 +38,7 @@ gd77RfTest: $(HERE)gd77RfTest.c $(GD77)/rf_gd77.c $(GD77)/c6k_gd77.c $(ROOT)/dri
             $(ROOT)/drivers/modem/hrc_common/hrc.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/hal -Wshadow -o $@ $(filter %.c,$^)
 
-# Storage and calibration (hardware-gd77.md 6.2-6.4): the board's NOR map and write guard with core/storage and
+# Storage and calibration: the board's NOR map and write guard with core/storage and
 # core/settings on it under power cuts, the logical space split, the calibration blocks (drivers/cal/cal_block and this
 # board's layout) and the calibration point: node layouts, interpolation, every destination value and its fallback, the
 # band split and invalid blocks, on synthetic data

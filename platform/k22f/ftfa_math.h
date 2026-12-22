@@ -12,7 +12,7 @@
 #define K22F_FTFA_CMD_ERASE_SECTOR	0x09u
 #define K22F_FTFA_SECTOR		0x800u		// 2 KB
 // What the API never writes: the radio's bootloader below 0x4000 (with the flash configuration field at 0x400) and
-// the last sector, radio data that must survive (docs/spec/hardware-gd77.md 6.1)
+// the last sector, radio data that must survive
 #define K22F_FTFA_LO			0x00004000u
 #define K22F_FTFA_HI			0x0007F800u	// exclusive
 

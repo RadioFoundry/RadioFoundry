@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The flasher's steps for the radios of the "sgl-hid" backend. Two routes: the radio's own update mode over USB HID
-// (hidboot.js, k22fcodec.js, docs/spec/update-gd77.md), which every radio has, and, on a radio that already runs RadioFoundry
+// (hidboot.js, k22fcodec.js), which every radio has, and, on a radio that already runs RadioFoundry
 // built with CONFIG_STUB_ENTRY, the cable route: RadioFoundry hands over to the K22F stub on its debug link, which writes only
 // the changed flash sectors (k22stub.js, docs/spec/stub-k22f.md).
 //

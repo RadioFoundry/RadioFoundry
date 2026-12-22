@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 factory calibration (docs/spec/hardware-gd77.md 6.4): two blocks in the EEPROM, one per band, read once at
+// GD-77 factory calibration: two blocks in the EEPROM, one per band, read once at
 // start-up and never written: pick the block by frequency, read a field by id. Every field comes back as raw bytes;
 // what the fields mean and the values they give at a frequency is cal_gd77.h.
 #ifndef CAL_BLOCKS_GD77_H
@@ -22,7 +22,7 @@ typedef enum {
 	GD77_CAL_BANDS
 } gd77_cal_band_t;
 
-// Field ids in block order, with their sizes and contents (docs/spec/hardware-gd77.md 6.4, all unverified)
+// Field ids in block order, with their sizes and contents (all unverified)
 enum {
 	GD77_CAL_ID_40 = 0x40,	// 3 bytes: two-point bias (16 bit), DC offset
 	GD77_CAL_ID_41 = 0x41,	// 48 bytes: TX drive per 5 MHz node, low and high power byte each

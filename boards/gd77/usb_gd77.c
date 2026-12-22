@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 USB identity (docs/spec/hardware-gd77.md 13)
+// GD-77 USB identity
 #include "config.h"
 #if CONFIG_USB	// the whole file
 #include "platform.h"

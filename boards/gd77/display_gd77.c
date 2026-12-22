@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 display: a UC1701 / ST7567-class 128x64 monochrome LCD on a write-only serial bus on port C (chip select PTC8,
-// reset PTC9, A0 PTC10, clock PTC11, data PTC12; docs/spec/hardware-gd77.md 7), reached through gd77_lcd_bus. The
+// reset PTC9, A0 PTC10, clock PTC11, data PTC12), reached through gd77_lcd_bus. The
 // controller driver is the shared one (drivers/display/st7567). The backlight on PTC4 is on or off; a build with
 // GD77_BACKLIGHT_PWM (bus_cfg.h) dims it with an FTM channel on the same pin instead (unverified pin mux).
 #include "gd77.h"
@@ -52,8 +52,8 @@ static const st7567_bus_t bus = {
 };
 
 // Column offset 4 (132-column RAM, 128 visible) with the segment order reversed and the common order normal; bias 1/9,
-// electronic volume 0x11. Unverified on a radio: the orientation and contrast are the first things to check
-// (hardware-gd77.md 7). The regulator ratio isn't known; 4 is a starting value
+// electronic volume 0x11. Unverified on a radio: the orientation and contrast are the first things to check.
+// The regulator ratio isn't known; 4 is a starting value
 static const st7567_t panel = {
 	.bus = &bus,
 	.col_offset = 4,

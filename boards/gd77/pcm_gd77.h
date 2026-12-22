@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 PCM framing between the I2S0 DMA rings and the core's 20 ms blocks (docs/spec/hardware-gd77.md 8). Pure: no
+// GD-77 PCM framing between the I2S0 DMA rings and the core's 20 ms blocks. Pure: no
 // hardware access, so tests/host/gd77PcmTest.c runs it.
 //
 // Each I2S frame carries two 32-bit slots with a 16-bit sample in the low half, and the DMA moves that half: one ring

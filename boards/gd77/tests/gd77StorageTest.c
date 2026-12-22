@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 storage and calibration (docs/spec/hardware-gd77.md 6.2-6.4): the map per NOR size, the guard that keeps every
+// GD-77 storage and calibration: the map per NOR size, the guard that keeps every
 // write out of the first megabyte, the logical space split across the EEPROM and the NOR, and core/storage and
 // core/settings running on a simulated NOR through the guard, with a power cut at every unit of a codeplug sector
 // rewrite and of a settings save. Then the generic calibration loader (drivers/cal/cal_block) and the GD-77 layout
@@ -351,7 +351,7 @@ static void make_block(uint8_t *b, uint16_t lo, uint16_t hi, uint8_t seed)
 
 static void test_cal_layout(void)
 {
-	// Field offsets from the block start (the 8-byte header included), as hardware-gd77.md 6.4 lists them
+	// Field offsets from the block start (the 8-byte header included)
 	static const struct { uint8_t id, size; int off; } want[] = {
 		{ 0x40, 3, 0x08 }, { 0x41, 48, 0x0B }, { 0x42, 4, 0x3B }, { 0x43, 20, 0x3F }, { 0x44, 2, 0x53 },
 		{ 0x01, 8, 0x55 }, { 0x30, 1, 0x5D }, { 0x31, 1, 0x5E }, { 0x32, 1, 0x5F }, { 0x33, 2, 0x60 },

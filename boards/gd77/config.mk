@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# GD-77 feature defaults (config/features.mk lists them all). Bring-up state (docs/spec/hardware-gd77.md 12): the UI on
+# GD-77 feature defaults (config/features.mk lists them all). Bring-up state: the UI on
 # the 128x64 display, keys, power and FM receive. DMR: the HR_C6000 slot engine, the voice port (SPI1) and the PCM
-# stream are wired; the codec is the radio's own, merged on the user's machine (docs/spec/codec-gd77.md)
+# stream are wired; the codec is the radio's own, merged on the user's machine
 # Transmit, FM and DMR: off until the PA path and the calibration are confirmed on a radio. With y the bands allow it
 # and tx() keys only with a valid calibration point (docs/build-config.md, "Board build variables")
 CONFIG_GD77_TX ?= n
 MCU_DEFS += -DCONFIG_GD77_TX=$(if $(filter y,$(CONFIG_GD77_TX)),1,0)
-# USB serial (CDC-ACM) with the host link, the debug link and the open-firmware CPS (docs/spec/hardware-gd77.md 13)
+# USB serial (CDC-ACM) with the host link, the debug link and the open-firmware CPS
 # The radio's languages: off, as the image doesn't fit the flash below the codec slot with them (11 KB over with
 # Spanish); the maximal configuration leaves them off too
 CONFIG_LANG_ES ?= n
@@ -20,9 +20,9 @@ CONFIG_FAULT_TRACE ?= n
 CONFIG_FONT_XL ?= n
 CONFIG_UI_COLOR ?= n
 BOARD_UNSUPPORTED += AM_RX	# no air band receiver: the AT1846S is FM only (docs/spec/airband-and-broadcast.md)
-BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver (docs/spec/hardware-gd77.md 1)
-BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is a SPI NOR (docs/spec/hardware-gd77.md 6.2)
-BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (docs/spec/hardware-gd77.md 3.1)
+BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver
+BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is a SPI NOR
+BOARD_UNSUPPORTED += VIBRATE	# no vibration motor
 BOARD_UNSUPPORTED += FONT_XL	# the 128x64 panel is too small for the large font (it is for 240 px and wider)
 BOARD_UNSUPPORTED += FONT_AA	# a 1 bit panel: no edge grays
 BOARD_UNSUPPORTED += UI_COLOR	# monochrome panel
@@ -81,7 +81,7 @@ BOARD_NOT_WRITTEN += NXDN	# needs board.air, as P25 (above)
 BOARD_NOT_WRITTEN += NXDN_SCRAMBLER	# needs NXDN (above)
 # Supported, but off by default: they don't fit the flash below the codec slot with the rest, or need what this build
 # doesn't have yet. Not in either list above, so a leaner custom build can turn one on
-# No GPS receiver is fitted (hardware-gd77.md 1), but one can be added by a modification, so GPS isn't unsupported: the
+# No GPS receiver is fitted, but one can be added by a modification, so GPS isn't unsupported: the
 # wiring for such a module isn't written (below). The satellite data, which needs a position, is off with it
 CONFIG_GPS ?= n
 CONFIG_SATELLITE_TLE ?= n

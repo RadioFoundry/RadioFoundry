@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Radioddity GD-77 / TYT MD-760: NXP MK22FN512 (Kinetis K22F, Cortex-M4F) + HR_C6000 + AT1846S + 128x64 monochrome
-# UC1701 / ST7567-class LCD on a bit-banged serial bus (docs/spec/hardware-gd77.md). Bring-up: the image is the raw
+# UC1701 / ST7567-class LCD on a bit-banged serial bus. Bring-up: the image is the raw
 # application for flash 0x4000, and with the radio's stock firmware in codecs/ the image with the codec merged in
 # (tools/k22f_codec.py); the radio's update path needs a packaging step this repository doesn't have yet (10)
 PLATFORM   := k22f
@@ -13,7 +13,7 @@ BOARD_DIRS := boards/gd77 drivers/rf/at1846s drivers/rf/subaudio drivers/modem/h
 MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
 # The open-firmware codeplug images where the flash map has them (storage_gd77.h), not at the STM32 defaults
 MCU_DEFS   += -DCODEPLUG_OPENFW_EEPROM_BASE=0x100000u -DCODEPLUG_OPENFW_FLASH_BASE=0x120000u
-# Bring-up knobs (docs/spec/hardware-gd77.md 4.1, 2.2), e.g. GD77_DEFS="-DGD77_I2C_A_HW=1 -DGD77_CLOCK_TARGET=1"
+# Bring-up knobs, e.g. GD77_DEFS="-DGD77_I2C_A_HW=1 -DGD77_CLOCK_TARGET=1"
 GD77_DEFS ?=
 MCU_DEFS   += $(GD77_DEFS)
 # The codec's descriptor is the last 128 bytes below this address (platform/cortexm/codec_desc.h)

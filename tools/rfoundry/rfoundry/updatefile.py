@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """The SGL update file (.sgl) a vendor loader takes over USB HID (hidboot.py): read one into the flat flash image, and
-write an image into a copy of a file the user already has (docs/spec/update-gd77.md).
+write an image into a copy of a file the user already has.
 
 An update file is a 1 KB header, then the flash image and one zero byte, byte-scrambled. The header names the
 company, model and version the radio's loader compares, the address and length fields, and the sum check. A new
@@ -9,7 +9,7 @@ image keeps the header of the file it is written into (the donor): same names, s
 and the sum check change. A donor is any update file of the same radio; its own tail, which is zero before
 scrambling, shows the stream, so no key is needed.
 
-Unverified on a radio: whether the loader accepts a body written this way (docs/spec/update-gd77.md section 5).
+Unverified on a radio: whether the loader accepts a body written this way.
 """
 import struct
 

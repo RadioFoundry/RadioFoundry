@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // A simulated radio in a vendor loader's USB HID update mode, for the tests and the page's practice mode (#sim=<board>
-// on a board of the sgl-hid backend): the loader as docs/spec/update-gd77.md reads it (a port of
+// on a board of the sgl-hid backend): the loader (a port of
 // hidboot.FakeBootloader), a WebHID model to reach it through, and a synthetic stock update file with a made-up codec in
 // the shape of a real build (a port of the rfoundry tests' synthetic image and update file). No vendor data. Also such
 // a radio running RadioFoundry with stub entry: its debug link, the hand-over and the K22F stub's protocol and interlock as stub/f4stub.py's FakeF4 has them.

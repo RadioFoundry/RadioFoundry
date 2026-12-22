@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 RF data and pure rules (rf_gd77.h, docs/spec/hardware-gd77.md 5.1, 5.4). Unverified on a radio.
+// GD-77 RF data and pure rules (rf_gd77.h). Unverified on a radio.
 #include "rf_gd77.h"
 
-// --- AT1846S (hardware-gd77.md 5.1) ---
+// --- AT1846S ---
 
 // After the soft reset: power on, the 26 MHz clock mode, the radio's register values, then the chip's own calibration
 // (reg 0x30 0x40A4, 0x40A6, then 0x4006 with xtal_mode, pdn_reg and chip_cal_en)
@@ -102,7 +102,7 @@ const at1846s_profile_t gd77_at1846s = {
 	.no_mode_tables = true,
 };
 
-// --- RF path lines (hardware-gd77.md 5.4) ---
+// --- RF path lines ---
 
 const uint8_t gd77_rf_tx_seq[6] = {
 	GD77_RF_RX_PATH_OFF, GD77_RF_TUNE, GD77_RF_CHIP_TX, GD77_RF_TX_PATH_ON, GD77_RF_TX_EN_ON, GD77_RF_RAMP_UP,

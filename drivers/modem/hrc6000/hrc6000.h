@@ -40,7 +40,7 @@ typedef struct {
 	uint8_t clkout_div;	// 4:0xBB
 } hrc6000_clock_t;
 extern const hrc6000_clock_t hrc6000_clock_29m4912;	// a 29.4912 MHz reference (hardware-dm1701.md)
-extern const hrc6000_clock_t hrc6000_clock_12m288;	// a 12.288 MHz reference (hardware-gd77.md 5.2)
+extern const hrc6000_clock_t hrc6000_clock_12m288;	// a 12.288 MHz reference
 // Microphone gain, 4:0xE4 = 0x20 + gain (modem-hrc6000.md 2): bits 5-4 = 10 put the BL2 at -12 dB and the
 // gain goes in bits 3-0, the second stage, 3 dB a step (hrc6000-registers.md 3.20). A gain above 15 would set bit 4,
 // which leaves the BL2 at -12 dB and starts the steps again, so the driver clamps there

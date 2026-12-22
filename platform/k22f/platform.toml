@@ -15,7 +15,7 @@ stubs = ["stub/k22f"]
 # (pins.h PIN_NOR_*) with its chip select's idle state and write floor, and where an image merged with the codec ends
 board_stub = { tool = "f4stub", keys = ["spi_gpio", "codec_image_end"], optional = [], ram_end = 0x20010000 }
 # Linker symbols every board's scripts must define: the codec's area in program flash, which the merge fills
-# (docs/spec/codec-gd77.md)
+#
 codec_symbols = ["__codec_slot", "__codec_slot_end"]
 # Program flash starts here. The radio's bootloader holds the flash from here to a board's image (its linker FLASH
 # origin), which is never written
