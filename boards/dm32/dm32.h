@@ -25,7 +25,8 @@ extern const hal_input_t dm32_input;
 uint32_t dm32_input_ptt_ignored(void);
 // The shared-line gate's state (SHARED_PTT_*) and its count of held presses ended by a flagged character
 void dm32_input_ptt_gate(uint8_t *state, uint8_t *noise_releases);
-// The shared PTT gate's log (drivers/input/sharedptt shared_ptt_log_line): line 0 the counters, then the events
+// The shared PTT gate's log (drivers/input/sharedptt shared_ptt_log_line): line 0 the counters, then the events.
+// CONFIG_BENCH_DIAG builds only
 bool dm32_input_ptt_log_line(uint8_t i, char *buf, uint8_t len);
 bool dm32_radio_transmitting(void);	// the radio is keyed (the shared PTT line's gate)
 extern const hal_radio_t dm32_radio;
@@ -54,6 +55,8 @@ void dm32_bcast_audio(bool on);	// the broadcast receiver's audio path (CONFIG_B
 // Who keeps the speaker amplifier on: 0x01 receive audio, 0x02 speaker PCM, 0x04 the broadcast receiver, 0x40 the
 // TX tone's sidetone (radio_dm32.c amp())
 uint8_t dm32_amp_users(void);
+// The speaker plays the radio's own sound: a beep or the TX tone's sidetone, not received audio or the broadcast receiver
+bool dm32_amp_own_sound(void);
 #if CONFIG_AIR
 extern const hal_baseband_t dm32_copy;	// radio_dm32.c: the receive copy with its measured inverse (board.baseband)
 #endif

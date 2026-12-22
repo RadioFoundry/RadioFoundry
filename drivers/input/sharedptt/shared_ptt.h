@@ -25,10 +25,11 @@
 // The radio's own sound reaches the line as well: on a hand mic the speaker and the PTT line share a ground, and the
 // start tone after a press made characters and high reads that ended each press as noise before the radio keyed
 // (issue #1764); measured, the line read high for 100 ms and more while the tone played with the key held. So while
-// the board reports its speaker playing (shared_ptt_line_t.sound), and SHARED_PTT_SOUND_TAIL_MS after, a held press
+// the board reports its own sound playing (shared_ptt_line_t.sound), and SHARED_PTT_SOUND_TAIL_MS after, a held press
 // stays held whatever the line does, and the key is judged once the sound is over. Only a held press: noise never
 // starts one, sound or not. A release during the sound counts when it ends; the sounds of a press are short (a start
-// tone, a talk permit), and the radio's receive audio stops once it transmits.
+// tone, a talk permit). Received audio is not the radio's own sound: a press refused on a busy channel would stay held
+// after its release until the call ended.
 //
 // The line can also latch low: the radio starting to send while the host still sends clamps it until a power cycle, and
 // a chip reset doesn't release it (docs/spec/gotchas.md 16.5). It reads just like a held key, but it starts differently:
@@ -75,9 +76,9 @@ typedef struct {
 	bool keyed;		// the radio is transmitting
 	bool tx_seen;		// the radio has sent on the line
 	uint32_t tx_ms;		// when it last did (same clock): now while a send is under way
-	// The radio's own speaker plays (a beep, received audio). On a hand mic in the jack the speaker and the PTT line
-	// share a ground, so the sound reaches the line: characters, and high reads with the key held (issue #1764). A
-	// board that can't tell leaves it false
+	// The speaker plays the radio's own sound (a beep, a sidetone), never received audio. On a hand mic in the jack
+	// the speaker and the PTT line share a ground, so the sound reaches the line: characters, and high reads with the
+	// key held (issue #1764). A board that can't tell leaves it false
 	bool sound;
 } shared_ptt_line_t;
 
@@ -116,7 +117,7 @@ bool shared_ptt_stuck(const shared_ptt_t *s, uint32_t now_ms);
 // SHARED_PTT_LOG_N changes after start-up, and its counters run on, to be read once the cable is back in. A change is
 // any of the pin, the gate's report and state or the radio keying, and, with the pin low, a good byte, a flagged
 // character or a send of the radio's own. Traffic on a high line (the debug link reading the log) is no event: it shows
-// on the next one
+// on the next one. It costs about 600 bytes of RAM: a board keeps one only in a CONFIG_BENCH_DIAG build
 #define SHARED_PTT_LOG_N	64u
 
 enum {

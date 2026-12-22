@@ -10,7 +10,7 @@
 
 bool dm32_view_line(uint8_t i, char *buf, uint8_t len)
 {
-	// A row added here moves the PTT gate's log: DM32_VIEW_OWN_ROWS (view_rows.h) counts these cases
+	// A row added here moves the PTT gate's log (CONFIG_BENCH_DIAG): DM32_VIEW_OWN_ROWS (view_rows.h) counts these cases
 	switch (i) {
 	case 0:		// who keeps the speaker amplifier on (dm32_amp_users): 0 while nothing plays
 		dl_fmt(buf, len, "amp_users=0x%02x", (unsigned)dm32_amp_users());
@@ -24,9 +24,13 @@ bool dm32_view_line(uint8_t i, char *buf, uint8_t len)
 		return true;
 	}
 	default: {
+#if CONFIG_BENCH_DIAG
 		// The shared PTT gate's log (issue #1764): board.ptt_gate, board.ptt_tail, then board.ptt_log0, ptt_log1, ...
 		uint8_t line;
 		return dm32_view_log_row(i, &line) && dm32_input_ptt_log_line(line, buf, len);
+#else
+		return false;
+#endif
 	}
 	}
 }

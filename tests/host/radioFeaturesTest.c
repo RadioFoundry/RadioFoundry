@@ -1042,7 +1042,7 @@ static void test_beep_module(void)
 	// Own stream: started, one silent block with the speaker routed (the route settles), the pattern for its length
 	// (25 ms = 200 samples: two blocks), the route held through four silent blocks, then the stream stops
 	beep_play(BEEP_KEY, 100, false);
-	CHECK(aud.starts == 1 && aud.streaming && beep_busy());
+	CHECK(aud.starts == 1 && aud.streaming && beep_busy() && beep_on_speaker());
 	int16_t blk[AUDIO_BLOCK_SAMPLES];
 	beep_audio_block(mic, blk, NULL);
 	CHECK(aud.pcm && blk[0] == 0 && blk[80] == 0 && blk[159] == 0 && beep_busy());
@@ -1067,11 +1067,12 @@ static void test_beep_module(void)
 		beep_audio_block(mic, blk, NULL);
 		beep_service(false, 0);
 		CHECK(aud.pcm && aud.streaming && !beep_busy() && blk[0] == 0);	// held: the queued tail plays out
+		CHECK(beep_on_speaker());
 	}
 	beep_audio_block(mic, blk, NULL);
 	CHECK(!aud.pcm);
 	beep_service(false, 0);
-	CHECK(!aud.streaming && aud.stops == 1);
+	CHECK(!aud.streaming && aud.stops == 1 && !beep_on_speaker());
 
 	// The stream's clock stops after one block (a codec that goes quiet): the beep gives the stream and the speaker
 	// route up after STALL_POLLS polls instead of holding the PCM route on until a reboot
@@ -1085,7 +1086,7 @@ static void test_beep_module(void)
 	}
 	CHECK(aud.streaming && aud.pcm);	// 7 polls (175 ms) without a block: still waiting
 	beep_service(false, 0);
-	CHECK(!aud.streaming && !aud.pcm && !beep_busy() && aud.stops == 2);
+	CHECK(!aud.streaming && !aud.pcm && !beep_busy() && !beep_on_speaker() && aud.stops == 2);
 	beep_stats_t bs;
 	beep_get_stats(&bs);
 	CHECK(bs.stalls == 1);
@@ -1119,7 +1120,7 @@ static void test_beep_module(void)
 
 	// Shared (the voice stream runs): no stream started; beep_mix adds into the block
 	beep_play(BEEP_TX_PERMIT, 50, true);
-	CHECK(aud.starts == 4);	// no stream of its own
+	CHECK(aud.starts == 4 && beep_on_speaker());	// no stream of its own
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		blk[i] = 1000;
 	}
@@ -1139,11 +1140,12 @@ static void test_beep_module(void)
 	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last tone (the eighth was the
 	// first of them)
 	for (int i = 0; i < BEEP_ROUTE_HOLD_BLOCKS; i++) {
+		CHECK(beep_on_speaker());
 		CHECK(beep_mix(blk) && blk[42] == 1000);
 		CHECK(beep_mic_echo() == (i + 1 < BEEP_ECHO_BLOCKS));
 	}
 	CHECK(!beep_mix(blk));
-	CHECK(!beep_mic_echo());
+	CHECK(!beep_mic_echo() && !beep_on_speaker());	// the voice stream goes on without the beep
 	// Saturation
 	beep_play(BEEP_ERROR, 100, true);
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {

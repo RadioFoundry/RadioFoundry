@@ -37,3 +37,13 @@ viewRowsTest: $(HERE)viewRowsTest.c $(HERE)../view_rows.h $(ROOT)/drivers/input/
 
 run-boards:: viewRowsTest
 	./viewRowsTest
+
+# What the shared PTT gate takes for the radio's own sound. LTO drops the rest of the radio file, which needs hardware
+OWN_SOUND_LD := $(if $(and $(findstring clang,$(CC)),$(filter Linux,$(shell uname -s)),$(shell command -v ld.lld)),-fuse-ld=lld)
+TESTS   += ownSoundTest
+ownSoundTest: $(HERE)ownSoundTest.c $(HERE)../radio_dm32.c $(HERE)../audio_route.h $(HERE)../pins.h $(ROOT)/core/radio/beep.h
+	$(CC) $(CFLAGS) -U__attribute__ -O2 -flto $(OWN_SOUND_LD) -I$(dir $<).. -I$(ROOT)/hal \
+		-I$(ROOT)/platform/hrc7000 -o $@ $<
+
+run-boards:: ownSoundTest
+	./ownSoundTest

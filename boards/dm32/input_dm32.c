@@ -36,7 +36,7 @@ static const keymatrix_t matrix = { .rows = KEY_ROWS, .cols = KEY_COLS, .map = m
 
 static uint32_t last_raw, stable;
 static shared_ptt_t ptt_gate;	// the PTT pin is also the cable's serial line (6.2)
-#if CONFIG_DEBUGLINK
+#if CONFIG_DEBUGLINK && CONFIG_BENCH_DIAG
 static shared_ptt_log_t ptt_log;	// what the gate saw, read back with the cable in (board.ptt_*)
 #endif
 
@@ -123,15 +123,16 @@ static uint32_t scan(void)
 #ifdef PIN_SK1
 	raw |= (hrc_pin_read(PIN_SK1) ? 0u : 1u << KEY_SK1) | (hrc_pin_read(PIN_SK2) ? 0u : 1u << KEY_SK2);	// low = pressed
 #endif
-	// The amplifier on is the radio's own sound: on a hand mic in the K1 jack it reaches the PTT line (issue #1764)
+	// The radio's own sound reaches the PTT line on a hand mic in the K1 jack (issue #1764). Received audio doesn't
+	// count: it would hold a refused press, released or not, until the call ends
 	shared_ptt_line_t line = { .flagged = hrc_host_uart_line_errors(), .keyed = dm32_radio_transmitting(),
-				   .sound = dm32_amp_users() != 0u };
+				   .sound = dm32_amp_own_sound() };
 	line.rx_seen = hrc_host_uart_last_rx(&line.rx_ms);
 	line.tx_seen = hrc_host_uart_last_tx(&line.tx_ms);
 	bool low = !hrc_pin_read(PIN_PTT);
 	uint32_t now = hal_millis();
 	bool ptt = shared_ptt_pressed(&ptt_gate, low, &line, now);
-#if CONFIG_DEBUGLINK
+#if CONFIG_DEBUGLINK && CONFIG_BENCH_DIAG
 	shared_ptt_log(&ptt_log, &ptt_gate, low, &line, ptt, now);
 #endif
 	if (ptt) {
@@ -185,7 +186,7 @@ void dm32_input_ptt_gate(uint8_t *state, uint8_t *noise_releases)
 	*noise_releases = ptt_gate.noise_releases;
 }
 
-#if CONFIG_DEBUGLINK
+#if CONFIG_DEBUGLINK && CONFIG_BENCH_DIAG
 bool dm32_input_ptt_log_line(uint8_t i, char *buf, uint8_t len)
 {
 	return shared_ptt_log_line(&ptt_log, i, buf, len);

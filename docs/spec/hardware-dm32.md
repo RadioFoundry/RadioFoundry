@@ -594,12 +594,13 @@ PTT line share a ground. Measured with the gate's log below: each press was repo
 tone arrived on the line as about 9 flagged characters a scan and held it high for 100 ms and more, the press
 ended, and the radio never keyed (`ptt_gate` `press22 noise12 keyed0` over a few presses held 3 s, from a build before the
 `nr`/`dr` split: with the radio never keyed, all 12 were flagged characters). With the start tone off the
-mic keyed normally. The key scan passes the amplifier's state as the line's `sound` (`dm32_amp_users() != 0`), and the
-gate keeps a press held through it ([gotchas](gotchas.md) 16.2).
+mic keyed normally. The key scan passes the radio's own sound as the line's `sound` (`dm32_amp_own_sound()`: the
+amplifier on for a beep or the sidetone, not for received audio or the broadcast receiver), and the gate keeps a press
+held through it ([gotchas](gotchas.md) 16.2).
 
 **The gate's log (issue #1764).** A wired hand mic on the jack can key and drop the radio again and again. The debug
 link and the mic share the jack, so the gate keeps a log to read once the cable is back in (`shared_ptt_log`). The debug
-link's `board` section shows it:
+link's `board` section shows it. Only a `CONFIG_BENCH_DIAG=y` build has the log, which takes about 600 bytes of RAM:
 
 | Key | Content |
 |---|---|

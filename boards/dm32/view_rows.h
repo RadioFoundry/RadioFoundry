@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The DM-32UV's board.* view rows (view_dm32.c): the board's own keys first, then the shared PTT gate's log lines
-// (board.ptt_gate, board.ptt_tail, board.ptt_log0, ...). Kept apart so a host test can check the mapping
+// (board.ptt_gate, board.ptt_tail, board.ptt_log0, ...) in a CONFIG_BENCH_DIAG build. Kept apart so a host test can check the mapping
 #ifndef DM32_VIEW_ROWS_H
 #define DM32_VIEW_ROWS_H
 

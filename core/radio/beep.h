@@ -156,6 +156,9 @@ bool beep_mic_echo(void);
 #define BEEP_ECHO_BLOCKS	3	// 60 ms: the speaker's block is heard in the mic's two blocks later (I2S, on the radio)
 // Whether a pattern is still playing (as last seen by the audio side)
 bool beep_busy(void);
+// A beep has the speaker: its own stream runs, or it plays in the voice stream, from beep_play to the end of its route
+// hold (beep_busy ends with the last sample). It tells a beep from received voice, which routes the speaker the same way
+bool beep_on_speaker(void);
 // The pattern's segments (for tests and docs); count returned
 uint8_t beep_pattern(beep_t b, const beep_seg_t **segs);
 void beep_get_stats(beep_stats_t *out);

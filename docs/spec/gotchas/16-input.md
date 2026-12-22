@@ -42,11 +42,12 @@ ground, so the start tone that plays after a press reaches the line as flagged c
 high reads with the key still held, 100 ms and more at a time. Each press then ended as noise about 100 ms in, before the radio keyed, and the
 next press started as soon as the tone stopped: the backlight came on at every press and nothing went out (issue
 #1764, measured: about 9 flagged characters a 10 ms scan from the tone; with the tone off the mic worked). Rule:
-the board says when its speaker plays (`shared_ptt_line_t.sound`), and a press held through the sound and
-`SHARED_PTT_SOUND_TAIL_MS` after it stays held whatever the line reads; the key is judged once the sound is over, so
-a release during it counts then. Outside that window the rules above are unchanged, and noise never starts a press,
-sound or not. Radios: one
-confirmed.
+the board says when its speaker plays the radio's own sound (`shared_ptt_line_t.sound`), and a press held through the
+sound and `SHARED_PTT_SOUND_TAIL_MS` after it stays held whatever the line reads; the key is judged once the sound is
+over, so a release during it counts then. Own sound means a beep or a sidetone, not received audio: a press refused on a busy
+channel would otherwise stay held after its release until the call ended. Digital voice and beeps use the same speaker
+PCM, so a board asks `beep_on_speaker()` which one plays. Outside that window the rules above are unchanged, and noise
+never starts a press, sound or not. Radios: one confirmed.
 
 **16.3 PTT on an empty mic jack.**
 Symptom: a radio powered on without its hand mic transmitted at once (issue #230). Cause: the PTT pin's
