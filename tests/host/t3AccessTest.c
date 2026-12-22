@@ -811,6 +811,8 @@ static void test_blocked_backoff(void)
 	}
 }
 
+static bool sent_rand(t3_ms_t *ms);
+
 static void test_group_call(void)
 {
 	t3_ms_t ms;
@@ -891,6 +893,22 @@ static void test_group_call(void)
 	CHECK(ok, "P_MAINT DISCON to TSI from us on the call's slot");
 	CHECK(nsent >= 2 && sent_ms[1] - sent_ms[0] == 60u, "consecutive frames");
 	CHECK(ms.state == T3_CAMPED && ntune > t0 && tuned.chan.rx_hz == RX(TSCC_LCN), "back on the TSCC");
+}
+
+// An all-call ID on a private contact is still a talkgroup service: asked for as one, and its TV_GRANT is the answer
+static void test_allcall_private_contact(void)
+{
+	t3_ms_t ms;
+	setup(T3_OPT_PRIVATE, true);
+	camp_registered(&ms);
+	CHECK(t3_ms_request(&ms, T, T3_ID_ALLMSID, false, false), "all-call request");
+	CHECK(sent_rand(&ms), "sent");
+	const t3_rand_t *q = &sent[nsent - 1].u.rand;
+	CHECK(q->kind == T3_SK_TG_VOICE && q->options == T3_SO_BROADCAST, "kind %u, options 0x%02x", q->kind, q->options);
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 895, 2, T3_ID_ALLMSID, OWN);
+	rx(&ms, 1, &g);
+	CHECK(ms.state == T3_FOLLOW && ms.call.ours && ms.ax.result == T3_RES_GRANTED, "followed: state %s, result %s",
+	      t3_state_name(ms.state), t3_res_name(ms.ax.result));
 }
 
 static void test_grant_for_other_tg_not_ours(void)
@@ -3489,6 +3507,7 @@ int main(void)
 	test_blocked_backoff();
 	test_group_call();
 	test_grant_for_other_tg_not_ours();
+	test_allcall_private_contact();
 	test_group_heard();
 	test_private_call();
 	test_cancel();

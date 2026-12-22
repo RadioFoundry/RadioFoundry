@@ -2823,6 +2823,7 @@ void t3_ms_set_killed(t3_ms_t *ms, bool killed)
 
 bool t3_ms_request(t3_ms_t *ms, uint32_t now, uint32_t dst, bool group, bool emergency)
 {
+	group = group || is_allcall(dst);	// a talkgroup call even from a private contact (table 7.52)
 	bool bad = dst == T3_ID_NULL || dial_bad(ms, dst, group);
 	if (bad || ms->ax.state != T3_AX_IDLE || !may_ask(ms)) {
 		if (bad) {
