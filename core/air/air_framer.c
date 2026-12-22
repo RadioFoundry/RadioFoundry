@@ -65,9 +65,13 @@ static int16_t sync_need(const air_sync_t *s)
 	return (int16_t)(s->nsyms - s->frame_at);
 }
 
+// n x 1000000 / rate, once a symbol received: the whole microseconds a symbol, then the rest, which fits 32 bits (both
+// factors are under 65536), so no 64-bit divide
 static uint32_t syms_us(const air_framer_t *fr, uint16_t n)
 {
-	return (uint32_t)(((uint64_t)n * 1000000u) / fr->mode->profile.sym_rate);
+	uint32_t rate = fr->mode->profile.sym_rate;
+
+	return n * (1000000u / rate) + n * (1000000u % rate) / rate;
 }
 
 static uint8_t slice(const air_framer_t *fr, int8_t s)
