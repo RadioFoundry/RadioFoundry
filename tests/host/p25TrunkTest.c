@@ -2302,6 +2302,101 @@ static void testAirLoss(void)
 	rig_end();
 }
 
+static void testRegroup(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100,
+				 .flags = P25_FOLLOW_SKIP_ENC, .ncc = 1, .cc = cc };
+	p25_follow_t *f = &rig.fol;
+	uint8_t b[12], add[12] = { 0, 0x90, 1, 2, 0, 99, 0, 98, 0, 100 };
+	uint8_t cmd[12] = { 0x30, 0xA4, 0xE1, 1, 2, 0, 0, 0, 0, 100 };
+	uint8_t update[12] = { 3, 0x90, 0x10, 9, 0, 99, 0x10, 10, 1, 2 };
+	uint8_t air[P25_LDU_SYMS], raw[9] = { 0, 0x90, 0, 0, 1, 2, 0, 0, 9 };
+	p25_rx_unit_t u = { .duid = P25_DUID_LDU1, .nac = NAC, .nsyms = P25_LDU_SYMS, .air = air };
+
+	rig_begin(&cfg, 0);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	add[0] = P25_TSBK_P;
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	add[0] = 0;
+	p25_follow_tsbk(f, add, NAC + 1, now_ms);
+	p25_follow_tsbk(f, update, NAC, now_ms);
+	CHECK(!f->supergroup && view(f).state == P25_FOLLOW_CONTROL, "protected and foreign regroup ignored");
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	add[0] = 1;
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	CHECK(!f->supergroup, "member deleted");
+	add[0] = 0;
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	add[9] = 101;
+	p25_follow_tsbk(f, add, NAC, now_ms + 19000);
+	now_ms += 20000;
+	p25_follow_tsbk(f, update, NAC, now_ms);
+	CHECK(!f->supergroup && view(f).state == P25_FOLLOW_CONTROL, "other member does not renew timer");
+	add[9] = 100;
+	p25_follow_tsbk(f, add, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, P25_SVC_PROTECTED, 0x1009, 258, 42);
+	b[0] = 2;
+	b[1] = 0x90;
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	CHECK(view(f).enc_skip == 1, "protected supergroup grant skipped");
+	p25_follow_tsbk(f, update, NAC, now_ms);
+	CHECK(view(f).state == P25_FOLLOW_VOICE && view(f).tg == 258 && view(f).voice_hz == HZ_VA,
+	      "second regroup update grant followed");
+	retune(f);
+	unit_duid(f, P25_DUID_TDU);
+	retune(f);
+	cmd[2] = 0x61;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	cmd[2] = 2;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	CHECK(f->supergroup == 258, "stale cancellation ignored");
+	cmd[2] = 1;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	CHECK(!f->supergroup, "matching sequence removed");
+	cmd[2] = 0x61;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 42);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	CHECK(!f->supergroup && view(f).tg == 100, "member grant cancels patch");
+	retune(f);
+	unit_duid(f, P25_DUID_TDU);
+	retune(f);
+	cmd[2] = 0xE1;
+	p25_follow_tsbk(f, cmd, NAC, now_ms);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	CHECK(view(f).tg == 100 && p25_follow_alias(f) == 258, "simulselect survives member grant");
+	// Monitor encrypted calls without skipping to check the engine itself mutes them.
+	cfg.flags = 0;
+	rig.ecfg.rx_tgid = 100;
+	rig.ecfg.rx_alias = p25_follow_alias(f);
+	p25_engine_set(&rig.eng, &rig.ecfg);
+	p25_engine_retuned(&rig.eng);
+	retune(f);
+	p25_unit_begin(air, u.nsyms, NAC, u.duid, P25_SS_UNKNOWN);
+	for (unsigned i = 0; i < 3; i++) {
+		raw[2] = i == 0 ? 0x40 : 0;
+		raw[5] = i == 2 ? 3 : 2;
+		p25_ldu_lc_put(air, raw);
+		rig.eng.rx.rx.unit(&u, rig.eng.rx.rx.ctx);
+		if (i == 0)
+			CHECK(!rig.frames && !rig.starts, "protected late entry muted");
+		if (i == 1)
+			CHECK(rig.frames == 9 && rig.last_tg == 258 && rig.last_src == 9 && !view(f).wrong_call,
+			      "supergroup link control opens selective squelch");
+	}
+	CHECK(rig.frames == 9 && view(f).wrong_call == 1, "unrelated group closes squelch");
+	retune(f);
+	p25_follow_tsbk(f, b, NAC, now_ms);
+	CHECK(view(f).state == P25_FOLLOW_CONTROL, "immediate repeat of wrong grant suppressed");
+	p25_follow_tsbk(f, b, NAC, now_ms + P25_FOLLOW_REJOIN_MS);
+	CHECK(view(f).state == P25_FOLLOW_VOICE, "wrong grant suppression expires");
+	rig_end();
+}
+
 static void testExplicitStatus(void)
 {
 	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
@@ -2358,6 +2453,12 @@ static void testExplicitStatus(void)
 	p25_tsbk_seal(hdr);
 	p25_block_put(unit, 0, hdr);
 	CHECK(!p25_mbt_status(&u, norm), "vendor packet not interpreted as standard");
+	hdr[7] = 2;
+	p25_tsbk_seal(hdr);
+	p25_block_put(unit, 0, hdr);
+	CHECK(p25_mbt_status(&u, norm) && norm[1] == 0x90 && norm[3] == site[0] && norm[4] == site[1] &&
+	      norm[5] == site[4] && norm[6] == site[5] && norm[7] == hdr[3], "explicit regroup grant fields");
+	hdr[7] = P25_OP_RFSS_STS_BCST;
 	hdr[2] = 0;
 	hdr[6] = 0x82;
 	p25_tsbk_seal(hdr);
@@ -2496,6 +2597,7 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testRegroup();
 	testFollowPhase2();
 	testFollowOptions();
 	testAccess();
