@@ -87,9 +87,10 @@ void EXTI15_10_IRQHandler(void)
 #endif
 
 #ifdef PIN_NAV_UP
-// The navigation ring: each of its four lines changes level once per step in its direction.
-// Sampled with the keys; each step becomes one press of that direction's arrow key (drivers/input/steplines)
+// The navigation ring: a line per direction, which changes level several times in a small roll. Sampled with the keys;
+// every NAV_CHANGES_PER_PRESS changes become one press of that direction's arrow key (drivers/input/steplines)
 #define NAV_LINES	4
+#define NAV_CHANGES_PER_PRESS	4	// chosen by feel on the radio (1, 2 and 4 tried)
 static const struct { GPIO_TypeDef *port; uint16_t pin; uint8_t key; } nav[NAV_LINES] = {
 	{ PIN_PORT(PIN_NAV_UP), PIN_MASK(PIN_NAV_UP), KEY_UP },
 	{ PIN_PORT(PIN_NAV_DOWN), PIN_MASK(PIN_NAV_DOWN), KEY_DOWN },
@@ -117,6 +118,7 @@ static void nav_init(void)
 	stm32_pin_in(PIN_PORT(PIN_KEY_TOP), PIN_MASK(PIN_KEY_TOP), GPIO_PULLUP);
 	hal_delay_us(10);	// let the pull-ups settle before the first sample
 	steplines_init(&ring, NAV_LINES, nav_sample());
+	steplines_set_divide(&ring, NAV_CHANGES_PER_PRESS);
 }
 
 static uint32_t nav_scan(void)
