@@ -17,6 +17,7 @@ State:
 | The engine (`p25p2_rx`), with its reasons for silence (7) | written, host tested on channels the test builds (slot 0 followed beside a busy slot 1), through the framer and through the soft modem on a modeled H-DQPSK signal |
 | The follower tuning a Phase 2 grant, the radio core, the UI, the debug link view (7.2) | written, host tested (`radioCoreTestP25T2`, a fake site with a TDMA carrier; `radioCoreTestP25T2Lend` with a vocoder that lends its memory) |
 | On air | run on radios against a mixed Phase 1 and Phase 2 site the SDR bench plays (`test_p25_trunk_phase_mix`): Phase 1 and Phase 2 calls of recorded speech in turn, each followed to its carrier and slot, its speech decoded and, by microphone, played. Not run on a live system ([feature matrix](../feature-matrix.md) for the radios) |
+| Receive load | At 6000 symbols a second with two short syncs, a Phase 2 call is the most work the soft modem has, and the vocoder runs beside it: too much of it leaves the screen and the watchdog no time. `test_p25_trunk_phase2_load` checks what a long call leaves |
 
 ## 1. On air (BBAB 4)
 

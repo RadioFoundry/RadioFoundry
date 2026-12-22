@@ -39,7 +39,7 @@ RIG = {
     "p25-voice-mhz": (float, "MHz: where the radio transmits on the voice channel the bench's control channel grants "
                              "(its inbound side; test_p25_trunk_tx)", True),
     "p25-site-mhz": (float, "MHz: the control channel of a P25 site one bench transmitter plays whole; Phase 1 voice "
-                            "12.5 kHz above, two Phase 2 carriers 37.5 and 50 kHz above (test_p25_trunk_phase_mix)",
+                            "12.5 kHz above, two Phase 2 carriers 37.5 and 50 kHz above (test_p25_trunk_phase_mix, test_p25_trunk_phase2_load)",
                      True),
     "p25-voice-out-mhz": (float, "MHz: where a second bench transmitter plays the call the bench's control channel "
                                  "grants (the voice channel's outbound side; test_p25_trunk_rx)", True),
