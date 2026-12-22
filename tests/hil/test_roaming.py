@@ -9,12 +9,10 @@ The radio-only tests never transmit: roaming starts passive (set.roam_probe=pass
 bench test uses the wake probe (the radio transmits BS_Dwn_Act on each site it visits) and the SDR bench's modem as
 a second site (a bench_repeater job, which keys only when woken). The beacon tests have the bench repeater
 key an idle beacon (a bench_repeater job with --beacon) and the radio only listens (the survey, dmr-roaming.md 4.8 - 4.10).
-The bench tests use the first duplex DMR channel receiving --roam-rx as the bench site. When the codeplug's sites
-transmit where the bench can't serve them, bench_sites() writes the TX frequencies over CPS for the test and puts the
-codeplug back after (--allow-codeplug-write): the bench site on --roam-tx, any other site the rig may not transmit on
-(tx_mhz) on --roam-rx, where the bench repeater doesn't listen. When no duplex DMR channel receives --roam-rx, the
-first site of the codeplug's first roaming zone (duplex DMR channels on one talkgroup, two or more receive frequencies)
-is moved onto the bench pair and the bench's color code the same way. test_roam_now_passive looks for a zone with
+The bench tests write two sites of their own (--allow-codeplug-write): a scratch zone "HIL roam" after the codeplug's
+last zone, with a bench site on the bench pair (--roam-rx / --roam-tx, --dmr-cc) and a silent site that transmits on
+--roam-rx, where the bench repeater doesn't listen. Both are taken back after the test (Radio.hil_edit), the zone's
+roaming flag turned off first. The user's zones and channels are not edited. test_roam_now_passive looks for a zone with
 sites itself when the current channel isn't one; every zone whose roaming flag a test turned on is put back.
 
 Pass criteria:
@@ -29,15 +27,15 @@ Pass criteria:
   roaming on, roam now: roam.searches +1 within 5 s (the quiet time is 3 s), roam.state back to watch within
   sites x 2 s + 5 s; the radio is then on one of the sites, roam.probes unchanged (nothing sent), roam.aborts
   unchanged. Then lock: roam.state=locked; roam now ends the lock (watch or search).
-- test_roam_to_bench_repeater (rf, radio_tx, bench_service): the zone holds a site whose frequencies are the bench
-  repeater's (--roam-rx / --roam-tx, color code --dmr-cc) and another site with no repeater on the air. Starting on
+- test_roam_to_bench_repeater (rf, radio_tx, bench_service, codeplug_write): bench_sites' zone, a site on the bench
+  repeater's pair (--roam-rx / --roam-tx, color code --dmr-cc) and another site with no repeater on the air. Starting on
   the other site with the wake probe on and the threshold at its lowest (-125 dBm: the bench's level is not the test),
   roam now: within 40 s the radio is on the bench site (roam.roams +1, roam.probes >= 1) and the bench_repeater job
   reported a wakeup. On a timeout it prints the radio's visits and the bench repeater's output.
 - test_roam_survey_settings_round_trip: SETTING roam_beacon_s / roam_beacon_len_s / roam_survey (25-27) show in
   set.* within 1 s and are put back.
-- test_roam_beacon_home (rf, bench_service; the radio does not transmit): the zone holds the bench repeater's site
-  (--roam-rx / --roam-tx) and at least one other site with the same talkgroup (no repeater on the air needed). The
+- test_roam_beacon_home (rf, bench_service, codeplug_write; the radio does not transmit): bench_sites' zone, the bench
+  repeater's site (--roam-rx / --roam-tx) and a silent site with the same talkgroup. The
   radio sits on the bench site, survey synced, beacon --roam-beacon s / --roam-beacon-len s (both sides). Within 2
   intervals + 10 s roam.beacons >= 1 and roam.win_conf >= 1 (learned from its own site); within 2 more intervals
   roam.surveys +1 (a round in the window), roam.win_conf >= 2 after another interval; roam.searches, roam.roams,
@@ -48,11 +46,10 @@ Pass criteria:
   duration one discovery visit listens to another site through an interval; the bench site's surv.<i> ends with a
   dBm value and fresh=1, roam.win_conf >= 1; the radio is on its own site at the end, nothing transmitted.
 
-Setup for the beacon tests: a zone with the bench repeater pair as a DMR repeater channel (TX != RX, the bench's
-color code --dmr-cc, contact TG 9 or any talkgroup) and a second DMR repeater channel with the same contact on an
-unused pair, roaming allowed for the zone (the tests turn it on and put it back). Example:
+Setup for the bench tests: the HIL zone in the codeplug (tests/hil/README.md, "The HIL zone"); the sites are written
+for each test. Example:
 
-    python3 -m pytest tests/hil/test_roaming.py -v -rs -k beacon --allow-rf --allow-service-stop \
+    python3 -m pytest tests/hil/test_roaming.py -v -rs -k beacon --allow-rf --allow-service-stop --allow-codeplug-write \
         --roam-rx RX_MHZ --roam-tx TX_MHZ --dmr-cc CC [--roam-beacon 20 --roam-beacon-len 3]
 
 (the pair in the rig's tx_mhz too: hil_config.py)
@@ -65,7 +62,6 @@ import pytest
 
 from rfoundry_hil import skip
 from rfoundry_debug import as_int
-import hil_config
 from hil_config import rig
 
 ROAM_KEYS = ("roam.built", "roam.zone_on", "roam.state", "roam.why", "roam.pending", "roam.blocked", "roam.sites",
@@ -115,109 +111,70 @@ def roaming(radio):
         del radio.roam_flags
 
 
-def _site_zone(img):
-    """(zone name, its sites) of the codeplug's first zone with duplex DMR channels on one talkgroup on two or more
-    receive frequencies (sites roaming moves between, dmr-roaming.md 2; one pair's two timeslots never retune), or
-    None"""
+ROAM_ZONE = "HIL roam"
+ROAM_OTHER_BELOW_HZ = 100000    # the silent site: this far under the bench site's receive frequency
+
+
+def _roam_zone(img, rx_hz, tx_hz, cc, level, count):
+    """img with a scratch zone ROAM_ZONE (hil_zone.scratch_zone) of two sites: "HIL roam bench" on the bench repeater's
+    pair, and "HIL roam other", a site with no repeater that transmits on rx_hz, where the bench repeater doesn't
+    listen. Both DMR, color code cc, slot 1, no contact (both talk to group 9: one talkgroup, so roaming takes them for
+    sites of one system, dmr-roaming.md 2), at the power level. Returns the zone's slot."""
     import cps_client
-    for _, name, members in cps_client.zones(img):
-        by_tg = {}
-        for n in members:
-            ch = cps_client.decode_channel(img, n)
-            dmr, _, contact = cps_client.channel_dmr(img, n)
-            if ch and dmr and contact and ch["rx_hz"] != ch["tx_hz"]:
-                by_tg.setdefault(contact, []).append(n)
-        for sites in by_tg.values():
-            if len({cps_client.decode_channel(img, n)["rx_hz"] for n in sites}) >= 2:
-                return name, sites
-    return None
+    import hil_zone
+    sites = [("HIL roam bench", cps_client._channel_record("", rx_hz, tx_hz, True, cc=cc, ts=1)),
+             ("HIL roam other", cps_client._channel_record("", rx_hz - ROAM_OTHER_BELOW_HZ, rx_hz, True, cc=cc, ts=1))]
+    try:
+        slot, numbers = hil_zone.scratch_zone(img, ROAM_ZONE, sites)
+    except hil_zone.PlanError as e:
+        skip("state", f"no scratch zone for the sites: {e}")
+    for n in numbers:
+        cps_client.set_channel_power(img, n, level, count)
+    return slot
 
 
 @contextlib.contextmanager
-def _bench_site_written(radio, backup_dir, pytestconfig, rx, tx):
-    """No duplex DMR channel receives rx: the first site of the codeplug's first roaming zone becomes the bench site
-    (RX rx, TX tx, the bench's color code), and the zone's other sites that transmit where the rig may not transmit on
-    rx. Every site's power is the bench level (site_power). Written over CPS for the test and put back after."""
+def bench_sites(radio, pytestconfig, rx, tx):
+    """Two roaming sites of the harness's own for the test (_roam_zone, Radio.hil_edit takes them back after): the
+    bench site at zone position 0 on the bench pair (RX rx, TX tx, --dmr-cc), the silent site at position 1, both at
+    the bench level (site_power). Yields with the radio on the bench site and roaming on for the zone. The user's
+    zones and channels are never edited."""
+    import hil_zone
     if not pytestconfig.getoption("--allow-codeplug-write"):
-        skip("opt_in", f"no duplex DMR channel receives {rx} MHz: run with --allow-codeplug-write to make a roaming "
-                       "zone's site the bench site (written for the test, put back after)")
-    import cps_client
-    from test_cps import codeplug_edited
+        skip("opt_in", "the roaming sites are a scratch zone written for the test: run with --allow-codeplug-write")
     cc = rig(pytestconfig, "dmr-cc")
     level, count = site_power(radio)
+    rx_hz, tx_hz = round(rx * 1e6), round(tx * 1e6)
+    where = {}
 
     def edit(img):
-        z = _site_zone(img)
-        if z is None:
-            skip("state", "no zone with duplex DMR channels on one talkgroup on two receive frequencies (roaming's "
-                          "sites)")
-        name, sites = z
-        print(f"bench site: channel {sites[0]} of zone {name!r} on {rx}/{tx} MHz, color code {cc}")
-        cps_client.set_channel_rx(img, sites[0], round(rx * 1e6))
-        cps_client.set_channel_tx(img, sites[0], round(tx * 1e6))
-        cps_client.set_channel_cc(img, sites[0], cc)
-        for n in sites[1:]:
-            if not hil_config.tx_allowed(pytestconfig, cps_client.decode_channel(img, n)["tx_hz"] / 1e6):
-                cps_client.set_channel_tx(img, n, round(rx * 1e6))
-        for n in sites:
-            cps_client.set_channel_power(img, n, level, count)
-    with codeplug_edited(radio, backup_dir, edit, "roam"):
-        radio.find_channel(round(rx * 1e6), "dmr", duplex=True)
-        radio.wait_for(lambda x: x.get("tx_hz") == str(round(tx * 1e6)), timeout=5, what="the bench site's TX")
-        yield
-
-
-@contextlib.contextmanager
-def bench_sites(radio, backup_dir, pytestconfig, rx, tx):
-    """The roaming zone's sites on frequencies this bench serves, for the test. The bench site (the first duplex DMR
-    channel receiving rx) transmits on tx, and every other site whose TX the rig may not transmit on (tx_mhz) transmits
-    on rx instead, so a wake probe there stays on an allowed frequency where the bench repeater doesn't listen; every
-    site's power is the bench level (site_power). Written over CPS and put back afterwards (needs
-    --allow-codeplug-write); nothing is written when the codeplug has them so already. With no duplex DMR channel on rx, a roaming zone's first site is moved there (_bench_site_written)."""
-    try:
-        radio.find_channel(round(rx * 1e6), "dmr", duplex=True)
-    except AssertionError:
-        with _bench_site_written(radio, backup_dir, pytestconfig, rx, tx):
+        where["slot"] = _roam_zone(img, rx_hz, tx_hz, cc, level, count)
+        where["index"] = hil_zone.zone_index(img, where["slot"])
+    with radio.hil_edit(edit):
+        L, z = radio.link, where["index"]
+        radio.leave_vfo()
+        radio._req_until(lambda: L.zone(z), lambda x: x.get("zone_index") == str(z), f"zone {z} ({ROAM_ZONE})")
+        radio._req_until(lambda: L.zone_pos(0), lambda x: x.get("zone_pos") == "0" and x.get("tx_hz") == str(tx_hz),
+                         "the bench site")
+        try:
             yield
-        return
-    v = zone_on(radio)
-    if v["roam.state"] == "off":
-        skip("state", "the bench repeater's channel is not a site with a second site (same talkgroup) in its zone")
-    bench_ch = v["channel_number"]
-    numbers = {v[f"site.{i}"].split(":")[0] for i in range(as_int(v["roam.sites"]))}
-    level, count = site_power(radio)
-    want = {}           # channel number -> the TX it needs
-    power = set()       # the sites whose power isn't the bench level
-    size = as_int(radio.core().get("zone_size") or "0")
-    for pos in range(size):
-        radio.link.zone_pos(pos)
-        c = wait_roam(radio, lambda x: x.get("zone_pos") == str(pos), 2.0, f"position {pos}")
-        n, cur = c.get("channel_number"), as_int(c.get("tx_hz") or "0")
-        if n == bench_ch and cur != round(tx * 1e6):
-            want[int(n)] = round(tx * 1e6)
-        elif n in numbers and n != bench_ch and not hil_config.tx_allowed(pytestconfig, cur / 1e6):
-            want[int(n)] = round(rx * 1e6)
-        if n in numbers and as_int(c.get("power") or "0") != level:
-            power.add(int(n))
-    if not want and not power:
-        yield
-        return
-    if not pytestconfig.getoption("--allow-codeplug-write"):
-        skip("opt_in", f"the zone's sites need TX frequencies the bench serves ({want}) and power level {level} "
-                       f"(channels {sorted(power)}): run with --allow-codeplug-write (written for the test, put back "
-                       "after)")
-    import cps_client
-    from test_cps import codeplug_edited
+        finally:
+            # The zone goes with the edit: its roaming flag (a settings store bit by zone index) goes off now, while the
+            # zone is still there, so no zone the user adds later at that index starts as a roaming zone
+            L.roam("unlock")
+            if radio.core().get("zone_index") != str(z):
+                L.zone(z)
+                radio.wait_for(lambda x: x.get("zone_index") == str(z), 3.0, what=f"zone {z}")
+            if roam(radio).get("roam.zone_on") == "1":
+                L.roam("zone_off")
+                wait_roam(radio, lambda v: v.get("roam.zone_on") == "0", 1.0, "roaming off for the scratch zone")
+            getattr(radio, "roam_flags", {}).pop(str(z), None)
 
-    def edit(img):
-        for n, hz in want.items():
-            cps_client.set_channel_tx(img, n, hz)
-        for n in power:
-            cps_client.set_channel_power(img, n, level, count)
-    with codeplug_edited(radio, backup_dir, edit, "roam"):
-        radio.find_channel(round(rx * 1e6), "dmr", duplex=True)
-        radio.wait_for(lambda x: x.get("tx_hz") == str(round(tx * 1e6)), timeout=5, what="the bench site's TX")
-        yield
+
+def _on_bench_site(radio):
+    """The radio on bench_sites' bench site (position 0 of its zone); returns the position"""
+    radio._req_until(lambda: radio.link.zone_pos(0), lambda x: x.get("zone_pos") == "0", "the bench site")
+    return 0
 
 
 def site_power(radio):
@@ -239,15 +196,12 @@ def zone_on(radio):
 
 def site_zone(radio):
     """Roaming on, on a repeater site with a second site: the current channel if it is one, else the first such
-    channel of the other zones in order (each zone's flag put back by the roaming fixture). Its view."""
+    channel of the zones in order (each zone's flag put back by the roaming fixture). Its view."""
     v = zone_on(radio)
     if v["roam.state"] != "off":
         return v
     L = radio.link
-    start = radio.core().get("zone_index")
     for zone in range(int(radio.core().get("zone_count") or 1)):
-        if str(zone) == start:
-            continue
         L.zone(zone)
         radio.wait_for(lambda x: x.get("zone_index") == str(zone), 3.0, what=f"zone {zone}")
         for pos in range(int(radio.core().get("zone_size") or 0)):
@@ -346,24 +300,26 @@ def test_roam_now_passive(roaming):
     wait_roam(roaming, lambda x: x.get("roam.state") in ("watch", "search", "survey"), 1.0, "roam now ends the lock")
 
 
+@pytest.mark.codeplug_write
 @pytest.mark.feature("dmr_roaming")
 @pytest.mark.rf
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-def test_roam_to_bench_repeater(roaming, sdr_bench, pytestconfig, backup_dir):
+@pytest.mark.hil_channels("dmr")       # the scratch sites go below the HIL zone's channels
+def test_roam_to_bench_repeater(roaming, sdr_bench, pytestconfig):
     rx, tx = pytestconfig.getoption("--roam-rx"), pytestconfig.getoption("--roam-tx")
     if not rx or not tx:
         skip("opt_in", "give the bench repeater's pair as the radio sees it: --roam-rx MHz (radio receives, bench "
                        "transmits) --roam-tx MHz (radio transmits, bench receives); a pair you are licensed for")
-    with bench_sites(roaming, backup_dir, pytestconfig, rx, tx):
+    with bench_sites(roaming, pytestconfig, rx, tx):
         _roam_to_bench_repeater(roaming, sdr_bench, pytestconfig, rx, tx)
 
 
 def _roam_to_bench_repeater(roaming, sdr_bench, pytestconfig, rx, tx):
     cc = rig(pytestconfig, "dmr-cc")
     L = roaming.link
-    pos_b = roaming.find_channel(round(rx * 1e6), "dmr", duplex=True)
+    pos_b = _on_bench_site(roaming)
     v = zone_on(roaming)
     if v["roam.state"] == "off":
         skip("state", "the bench repeater's channel is not a site with a second site in its zone")
@@ -444,7 +400,7 @@ def beacon_setup(roaming, pytestconfig):
                        "are licensed for), in a zone with a second repeater channel on the same talkgroup")
     every, length = pytestconfig.getoption("--roam-beacon"), pytestconfig.getoption("--roam-beacon-len")
     L = roaming.link
-    pos_b = roaming.find_channel(round(rx * 1e6), "dmr", duplex=True)
+    pos_b = _on_bench_site(roaming)
     v = zone_on(roaming)
     if v["roam.state"] == "off":
         skip("state", "the bench repeater's channel is not a site with a second site (same talkgroup) in its zone")
@@ -465,9 +421,12 @@ def bench_beacon(sdr_bench, pytestconfig, rx, tx, every, length, seconds):
 def bench_events(p):
     """End the bench repeater (repeater_start) and return (its JSON events, its output)."""
     p.terminate()
-    if getattr(p, "reader", None) is not None:
-        p.reader.join(5)
-    out = "".join(p.lines)              # the board job's lines as they came
+    if hasattr(p, "lines"):
+        if getattr(p, "reader", None) is not None:
+            p.reader.join(5)
+        out = "".join(p.lines)          # the board job's lines as they came
+    else:
+        out, _ = p.communicate(timeout=10)
     events = []
     for line in (out or "").splitlines():
         try:
@@ -477,15 +436,17 @@ def bench_events(p):
     return events, out
 
 
+@pytest.mark.codeplug_write
 @pytest.mark.feature("dmr_roaming")
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-def test_roam_beacon_home(roaming, sdr_bench, pytestconfig, backup_dir):
+@pytest.mark.hil_channels("dmr")       # the scratch sites go below the HIL zone's channels
+def test_roam_beacon_home(roaming, sdr_bench, pytestconfig):
     rx, tx = pytestconfig.getoption("--roam-rx"), pytestconfig.getoption("--roam-tx")
     if not rx or not tx:
         beacon_setup(roaming, pytestconfig)         # the skip that says what to give
-    with bench_sites(roaming, backup_dir, pytestconfig, rx, tx):
+    with bench_sites(roaming, pytestconfig, rx, tx):
         _roam_beacon_home(roaming, sdr_bench, pytestconfig)
 
 
@@ -523,15 +484,17 @@ def _roam_beacon_home(roaming, sdr_bench, pytestconfig):
                                       "roam.cuts", "roam.beacons")))
 
 
+@pytest.mark.codeplug_write
 @pytest.mark.feature("dmr_roaming")
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-def test_roam_beacon_other_site(roaming, sdr_bench, pytestconfig, backup_dir):
+@pytest.mark.hil_channels("dmr")       # the scratch sites go below the HIL zone's channels
+def test_roam_beacon_other_site(roaming, sdr_bench, pytestconfig):
     rx, tx = pytestconfig.getoption("--roam-rx"), pytestconfig.getoption("--roam-tx")
     if not rx or not tx:
         beacon_setup(roaming, pytestconfig)         # the skip that says what to give
-    with bench_sites(roaming, backup_dir, pytestconfig, rx, tx):
+    with bench_sites(roaming, pytestconfig, rx, tx):
         _roam_beacon_other_site(roaming, sdr_bench, pytestconfig)
 
 

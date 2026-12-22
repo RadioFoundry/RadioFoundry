@@ -118,7 +118,7 @@ uint32_t dl_dmrip_reply_ip(uint32_t id, uint32_t src_ip);
 #define DL_DETOUR_ITEM_WAIT	0u	// an item's cmd: wait ms u16 before the next item
 #define DL_DETOUR_BUSY_MS	1000u	// an item answered BUSY is tried again this long
 #define DL_DETOUR_ARM_MS	2000u	// the radio core arms within this, else the run fails with BUSY
-#define DL_DETOUR_CLEAR_MS	3000u	// over the air the first item waits for the RUN reply to go out, this long at most
+#define DL_DETOUR_CLEAR_MS	6000u	// over the air the first item waits for the RUN reply to go out, this long at most
 #define DL_DETOUR_REPOST_MS	500u	// the return is asked again until the core says it is done
 
 // An item a detour may run: the changes the return undoes (the list in 7.4)
@@ -153,6 +153,7 @@ typedef struct {
 	uint8_t failed;			// the failed item's number + 1, 0 none
 	bool asked;			// the return was asked (RETURN), not the deadline
 	bool clear_wait;		// the first item waits for the RUN reply to leave (over the air)
+	bool clear_seen;		// the reply was seen on its way: clear before that is a reply not queued yet
 	uint32_t deadline_ms;
 	uint32_t phase_ms;
 	uint32_t wait_until;

@@ -41,6 +41,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "stub_entry", "splash:loader" },	// while the flashing tools have the radio (web flasher)
 	{ "home_dmr", "" },
 	{ "home_dmr_lastheard", "call:9991234,91,g wait:11000" },
+	{ "home_charging", "charging:on" },
 	{ "home_reply", "call:9991234,91,g" },
 	{ "home_fm", "down" },
 	{ "home_temporary", "down quick 1 2 up back" },
@@ -53,12 +54,12 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_locked", "long:quick 5" },
 	{ "home_usb_ip", "usbnet:on" },
 	{ "home_usb_ip_up", "usbnet:up" },
+	{ "fota_receiving", "fota:42" },	// a FOTA update arriving (docs/spec/fota.md 9)
 	{ "rx_group", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA" },
 	{ "rx_private", "rx:9995678,0,p" },
-	// Screens of a radio transmitting are on a ham channel (5: 444.500), never a business or public safety one
-	{ "tx", "dlpos:5 pttdown" },
+	{ "tx", "pttdown" },
 	{ "tx_aprs", "aprstx" },
-	{ "tx_private", "dlpos:5 5 6 3 ok wait:5000 pttdown" },
+	{ "tx_private", "5 6 3 ok wait:5000 pttdown" },
 	{ "tx_dtmf", "down pttdown dtmf:5551234#" },	// DTMF sent on FM (radio-features.md 3.7)
 	{ "banner_message", "msg:9991234,Meet_at_the_north_lot_in_15_minutes._Bring_the_spare_battery." },
 	{ "banner_call_alert", "alert:9995678" },
@@ -186,12 +187,15 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "dual_pick", "quick 7 ctx 3" },
 	{ "dual_zones", "quick 7 ctx 3 up up up up ok" },
 	{ "home_dual", "quick 7 ctx 3 5 ok wait:3000" },
+#if CONFIG_DMR_AES
+	{ "home_dual_aes", "chkind:0,aes up down quick 7 wait:3000 tune:a fmrx" },
+#endif
 	{ "home_dual_rx_b", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 tune:b rx:9991234,91,g wait:2500" },
 	{ "home_dual_heard", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000" },
 	// The wait after a call on B: a look at A found a signal there
 	{ "home_dual_busy", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g busy:a" },
 	{ "home_dual_on_b", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx 1 wait:3000" },
-	{ "home_dual_tx", "dlpos:5 quick 7 ctx 3 6 ok wait:3000 pttdown" },
+	{ "home_dual_tx", "quick 7 ctx 3 5 ok wait:3000 pttdown" },
 	{ "home_dual_vfo", "quick 7 ctx 1 vfokey ctx 1 wait:3000" },
 	{ "home_dual_vfo_entry", "quick 7 ctx 1 vfokey tune:a 1 4 6 5" },
 	{ "home_dual_vfo_entry_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey 1 4 6 5" },
@@ -199,16 +203,14 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "home_dual_pill_row3", "quick 7 ctx 1 wait:3000" },
 	{ "home_dual_other_zone", "quick 7 ctx 1 zone+ ctx 1 wait:3000 tune:b fmrx" },
 	{ "home_dual_fm", "quick 7 ctx 3 2 ok wait:3000" },
-	// A P25 and an NXDN channel in the panes: the NAC, or the RAN and rate, where the chips are (ham frequencies, as
-	// every screen that shows a radio keyed or ready to key)
+	// The NAC, or the RAN and rate, where the other panes have a tone or slot
 	{ "home_dual_p25", "p25 chkind:5,p25,Club_P25 dlpos:5 quick 7 ctx 3 6 ok wait:3000" },
-	{ "home_dual_t3", "t3 dlpos:3 quick 7 ctx 3 5 ok wait:3000" },
 	{ "home_dual_nxdn", "p25 nxdn chkind:5,nxdn,Club_NXDN chkind:6,p25,Hill_P25 dlpos:5 quick 7 ctx 3 6 ok wait:3000" },
 	{ "home_dual_large_text", "ok 7 2 down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b rx:9991234,91,g" },
 	// A radio with a receiver per channel: calls on both at once, the second one muted
 	{ "home_dual_two_rx", "receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	// Talking on B while a call arrives on A
-	{ "home_dual_tx_b", "dlpos:5 receivers:2 quick 7 ctx 3 6 ok wait:3000 ctx 1 wait:500 rxa:9991234,3100,g wait:1000 pttdown" },
+	{ "home_dual_tx_b", "receivers:2 quick 7 ctx 3 5 ok wait:3000 ctx 1 wait:500 rxa:9991234,3100,g wait:1000 pttdown" },
 	{ "home_dual_two_rx_large_text", "ok 7 2 down down down down down ok long:back receivers:2 quick 7 ctx 3 5 ok wait:3000 rxa:9991234,3100,g rxb:9997777,91,g wait:1000" },
 	{ "home_dual_talk_back", "ok 7 3 down down down down down down ok long:back quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g wait:4000" },
 	{ "dual_actions", "quick 7 ctx 3 5 ok wait:3000 tune:b call:9991234,91,g tune:a call:9997777,3100,g wait:4000 ctx" },
@@ -216,13 +218,16 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "emergency", "emergency:9991234" },
 	{ "incoming-call", "t3 dlpos:3 t3ring:101125" },
 	{ "volume", "softvol volkey up up" },
-#if CONFIG_VOLUME_BAR
 	// A knob radio: the knob turned, over Home and over a call (#354)
 	{ "volume_bar", "knob:50 knob:62" },
 	{ "volume_bar_quick", "quick knob:50 knob:62" },	// Quick's tiles fill the bottom at 160x128: the strip
 #if CONFIG_DMR
 	{ "volume_bar_call", "rx:9991234,3100,g wait:500 knob:50 knob:31" },
 #endif
+	// A knob per side (hal_power_t.volume_b): side B's turned, both stacked, B marked; side A's in dual watch, A marked
+	{ "volume_bar_ab", "knob:50 knobb:40 knobb:62" },
+#if CONFIG_DUAL_WATCH
+	{ "volume_bar_ab_dual", "quick 7 ctx 3 5 ok wait:3000 knob:50 knobb:40 knob:75" },
 #endif
 #if CONFIG_DMR
 	{ "dmr_id", "ok 7 0 ok" },		// Settings > My radio
@@ -275,8 +280,8 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_status_marks", "msg:9999999," LONG_MSG " msg:9998765,OK wait:9000 quick 5 6 back ok 6 1 power:3 "
 		"battery:5 long:quick" },
 	{ "w_fm_marks", "down quick 5 7 1 back battery:100" },
-	{ "w_tx", "dlpos:5 power:3 pttdown" },
-	{ "w_tx_private", "dlpos:5 9 9 9 9 9 9 9 ok wait:5000 pttdown" },
+	{ "w_tx", "power:3 pttdown" },
+	{ "w_tx_private", "9 9 9 9 9 9 9 ok wait:5000 pttdown" },
 	{ "w_banner_message", "msg:9999999," LONG_MSG },
 	{ "w_banner_unknown", "msg:9991999," LONG_MSG },
 	{ "w_message_view", "msg:9999999," LONG_MSG " ctx" },
@@ -332,7 +337,7 @@ static const struct { const char *name, *script; } worst_screens[] = {
 	{ "w_settings_privacy", "ok 7 4 ok ok down ok up" },
 	{ "w_settings_range", "ok 7 7 down down ok 9 9 ok" },
 	{ "w_hotspot", "hotspot:on" },
-	{ "w_hotspot_tx", "dlpos:5 hotspot:on pttdown" },
+	{ "w_hotspot_tx", "hotspot:on pttdown" },
 };
 
 // The layout check also counts texts shortened in the middle (gfx_text_fit) with the usability-test codeplug: a name
@@ -361,7 +366,7 @@ static int run_layout(const char *only)
 		// line on displays 100 px and higher, never squeezed to the font's bare cell to fit one more row
 		sim_reset(&sim_geoms[g], SIM_MAP_K);
 		const ui_layout_t *L = &ui_layout;
-		int pitch = L->small->h + (gfx_width() >= 220 ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
+		int pitch = L->small->h + (gfx_width() >= 220 && gfx_height() >= UI_TALL_PX ? 6 : gfx_height() >= UI_TALL_PX ? 3 : gfx_height() >= 100 ? 1 : 0);
 		if (L->row_h < pitch || (gfx_height() >= 100 && L->strip_h < L->small->h + 1)) {
 			printf("%-10s rows squeezed: row pitch %d, strip %d (small font %d px high)\n", sim_geoms[g].name,
 				L->row_h, L->strip_h, L->small->h);

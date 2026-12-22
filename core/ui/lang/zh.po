@@ -20,14 +20,14 @@ msgid "Couldn't save satellite TLE"
 msgstr "无法保存卫星 TLE"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_TITLE_PC_LOADER"
-msgid "PC Loader Connected"
-msgstr "PC 加载器已连接"
+msgctxt "STUB_TITLE_NO_POWER_OFF"
+msgid "Do Not Power Off"
+msgstr "请别关机"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_HINT_POWER_CYCLE"
-msgid "Power-cycle to exit"
-msgstr "断电重启退出"
+msgctxt "STUB_HINT_EXIT_WITH_PC"
+msgid "Exit with the PC"
+msgstr "请从电脑退出"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_OFFICIAL"
@@ -94,7 +94,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "未设置"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "关"
@@ -219,7 +219,7 @@ msgctxt "APRS_BANNER_MSG_FROM"
 msgid "APRS message from "
 msgstr "APRS 信息来自 "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
+#: core/ui/ui_app.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "TOAST_SAVE_FAILED"
 msgid "Couldn't save: try again"
 msgstr "保存失败：请重试"
@@ -494,6 +494,11 @@ msgctxt "QUICK_WHY_FM_ONLY_NXDN_CHANNEL"
 msgid "FM only: this is NXDN"
 msgstr "仅 FM：这是 NXDN"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
+msgid "FM only: this is YSF"
+msgstr "仅 FM：这是 YSF"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -555,6 +560,11 @@ msgid "VOX on: speak to transmit"
 msgstr "VOX 开：说话即发射"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_TIMESLOT_SFR"
+msgid "The SFR role sets the timeslot"
+msgstr "时隙由单频中继角色设定"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TIMESLOT_1"
 msgid "Timeslot 1"
 msgstr "时隙 1"
@@ -573,6 +583,16 @@ msgstr "暂时时隙 1"
 msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
 msgid "Timeslot 2 for now"
 msgstr "暂时时隙 2"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "GPS in YSF calls on"
+msgstr "YSF 通话带位置：开"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "GPS in YSF calls off"
+msgstr "YSF 通话带位置：关"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
@@ -614,7 +634,7 @@ msgctxt "QUICK_TOAST_TONE_RX_ONLY"
 msgid "Tone for RX only"
 msgstr "仅接收亚音"
 
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TOAST_NO_ACTIONS_HERE"
 msgid "No actions here"
 msgstr "此处无操作"
@@ -750,6 +770,21 @@ msgid "%: charge soon"
 msgstr "%：请尽快充电"
 
 #: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RECEIVING"
+msgid "{Receiving update|Receiving}"
+msgstr "{正在接收更新|接收更新}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_VERIFYING"
+msgid "{Verifying update|Verifying}"
+msgstr "{正在检查更新|检查更新}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RESTARTING"
+msgid "{Restarting to install|Restarting}"
+msgstr "{正在重启更新|重启更新}"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "已回到 "
@@ -794,7 +829,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 分钟"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "无"
@@ -979,7 +1014,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "USB NMEA"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "开"
@@ -1084,10 +1119,350 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "数据包"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK 选  返回"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_DEVICE"
+msgid "Device"
+msgstr "设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_PTT_BUTTON"
+msgid "PTT button"
+msgstr "PTT按钮"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_HEADSET"
+msgid "Headset"
+msgstr "Headset"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_CAR_KIT"
+msgid "Car kit"
+msgstr "车载设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_HEADPHONES"
+msgid "Headphones"
+msgstr "Headphones"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_SPEAKER_MIC"
+msgid "Speaker mic"
+msgstr "扬声器麦克风"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_PHONE"
+msgid "Phone or computer"
+msgstr "电话或电脑"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_OFF"
+msgid "Turn Bluetooth on first"
+msgstr "请先打开Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_CONNECT_FROM_PEER"
+msgid "Connect from the phone or computer"
+msgstr "请从移动设备或电脑连接"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "本机不支持"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_NOTHING_LINKED"
+msgid "No device connected"
+msgstr "未连接设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_EMPTY_NO_PAIRED"
+msgid "No paired devices"
+msgstr "无已配对设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_STARTING"
+msgid "Bluetooth is still starting"
+msgstr "Bluetooth仍在启动"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_DEVICE"
+msgid "Pair a device"
+msgstr "配对设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_PTT_BUTTON"
+msgid "Pair a PTT button"
+msgstr "配对PTT按钮"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIRED_DEVICES"
+msgid "Paired devices"
+msgstr "已配对设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DISCONNECT_ALL"
+msgid "Disconnect all"
+msgstr "全部断开"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET_ALL"
+msgid "Forget all devices"
+msgstr "删除所有设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_RADIO_NAME"
+msgid "Radio name"
+msgstr "电台名称"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PIN"
+msgid "Pairing PIN"
+msgstr "配对PIN"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PTT_BUTTON_PRESS"
+msgid "PTT button press"
+msgstr "PTT按钮按下"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_HEADSET_MIC"
+msgid "Headset mic level"
+msgstr "麦克风电平"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_HEADSET_VOLUME"
+msgid "Headset volume"
+msgstr "Headset音量"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_RADIO_SPEAKER_TOO"
+msgid "Radio speaker too"
+msgstr "电台扬声器同时发声"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_COMPUTER_LINK"
+msgid "Computer link"
+msgstr "电脑连接"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_TOGGLES"
+msgid "Toggles"
+msgstr "切换"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_HOLD"
+msgid "Hold"
+msgstr "按下保持"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_NO_MODULE"
+msgid "No Bluetooth module found"
+msgstr "未找到Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_OFF"
+msgid "Bluetooth is off"
+msgstr "Bluetooth已关闭"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_STARTING"
+msgid "Starting"
+msgstr "正在启动"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_READY"
+msgid "Ready, nothing connected"
+msgstr "就绪，未连接"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_ONE_CONNECTED"
+msgid "1 device connected"
+msgstr "已连接1个设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_N_CONNECTED"
+msgid " devices connected"
+msgstr " 个设备已连接"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "TOAST_SAVED"
+msgid "Saved"
+msgstr "已保存"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PIN_DIGITS"
+msgid "A PIN is 4 or 6 digits"
+msgstr "PIN为4或6位数字"
+
+#: core/ui/ui_bt.c
+msgctxt "TOAST_BUSY_TRY_AGAIN"
+msgid "Busy: try again"
+msgstr "忙：请重试"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PRESS_PTT_BUTTON"
+msgid "Press the PTT button to pair"
+msgstr "按PTT按钮进行配对"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_DISCONNECTING"
+msgid "Disconnecting"
+msgstr "正在断开"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_position.c
+msgctxt "HINT_OK_CHANGE_BACK"
+msgid "OK change  Back"
+msgstr "OK 改  返回"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_CONNECTED"
+msgid "Connected"
+msgstr "已连接"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_SEARCHING"
+msgid "Searching. Put the device in pairing mode."
+msgstr "正在搜索。请使设备进入配对模式。"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_NONE_FOUND"
+msgid "No devices found. OK searches again."
+msgstr "未找到设备。按OK重新搜索。"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_CONNECTING"
+msgid "Connecting"
+msgstr "正在连接"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIR"
+msgid "Pair a Device"
+msgstr "配对设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK连接  返回"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIRED"
+msgid "Paired Devices"
+msgstr "已配对设备"
+
+#: core/ui/ui_bt.c core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "HINT_OK_PICK_BACK"
+msgid "OK pick  Back"
+msgstr "OK 选  返回"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_KEEP_DEVICES"
+msgid "No, keep them"
+msgstr "否，保留"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET_ALL_YES"
+msgid "Yes, forget all"
+msgstr "是，全部删除"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_ALL_FORGOTTEN"
+msgid "All devices forgotten"
+msgstr "已删除所有设备"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ASK_FORGET_ALL"
+msgid "Forget every paired device and end every Bluetooth connection?"
+msgstr "删除所有已配对设备，断开所有 Bluetooth 连接？"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_FORGET_ALL"
+msgid "Forget All"
+msgstr "全部删除"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+msgid "OK choose  Back cancel"
+msgstr "OK 选  返回取消"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_CONNECT"
+msgid "Connect"
+msgstr "连接"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "断开"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_AUTO_CONNECT"
+msgid "Auto connect"
+msgstr "自动连接"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET"
+msgid "Forget"
+msgstr "删除"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DEV_AUDIO"
+msgid "Audio"
+msgstr "音频"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DEV_PTT"
+msgid "PTT and keys"
+msgstr "PTT 和按键"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_NOT_THIS_DEVICE"
+msgid "n/a"
+msgstr "无"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_FORGOTTEN"
+msgid "Device forgotten"
+msgstr "设备已删除"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_NOT_THIS_DEVICE"
+msgid "This kind of device can't do that"
+msgstr "此类设备不支持"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "配对"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_REFUSE_PAIR"
+msgid "Don't pair"
+msgstr "不配对"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_WANTS_TO_CONNECT"
+msgid "wants to connect"
+msgstr "请求连接"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PAIRED"
+msgid "Paired"
+msgstr "已配对"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIR_REQUEST"
+msgid "Bluetooth Pairing"
+msgstr "Bluetooth配对"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_HINT_OK_CHOOSE_BACK_NO"
+msgid "OK choose  Back no"
+msgstr "OK 选  返回否"
 
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
@@ -1194,6 +1569,11 @@ msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "无其他区域"
 
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "空区域"
+
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
 msgid "{No other channel to watch|No other channel}"
@@ -1213,6 +1593,11 @@ msgstr "P25 通话"
 msgctxt "DUAL_VALUE_NXDN_CALL"
 msgid "NXDN call"
 msgstr "NXDN 通话"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_YSF_CALL"
+msgid "YSF call"
+msgstr "YSF 通话"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
@@ -1313,11 +1698,6 @@ msgstr "{OK 守候  0-9 查找  返回|OK 守候  返回}"
 msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "区域为"
-
-#: core/ui/ui_dual.c core/ui/ui_menus.c
-msgctxt "HINT_OK_PICK_BACK"
-msgid "OK pick  Back"
-msgstr "OK 选  返回"
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "TITLE_CONTACTS"
@@ -2130,11 +2510,6 @@ msgid "OK go  0-9 find  Back"
 msgstr "OK 进入  0-9 查找  返回"
 
 #: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "空区域"
-
-#: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
 msgid "That's the most it can hold"
 msgstr "已达上限"
@@ -2243,6 +2618,11 @@ msgstr "编号"
 msgctxt "LABEL_MODE"
 msgid "Mode"
 msgstr "模式"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "语音"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
@@ -2770,11 +3150,6 @@ msgid "Delete Zone"
 msgstr "删除区域"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
-msgid "OK choose  Back cancel"
-msgstr "OK 选  返回取消"
-
-#: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_TX_CONTACT"
 msgid "TX Contact"
 msgstr "发射联系人"
@@ -3055,6 +3430,16 @@ msgid "Not set"
 msgstr "未设置"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_CALLSIGN"
+msgid "YSF callsign"
+msgstr "YSF 呼号"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_RID"
+msgid "YSF RID"
+msgstr "YSF RID"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
 msgstr "电台名称"
@@ -3080,9 +3465,9 @@ msgid "Radio: "
 msgstr "电台： "
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_SAVED"
-msgid "Saved"
-msgstr "已保存"
+msgctxt "MYID_TOAST_YSF_CALL_CHARS"
+msgid "Letters, digits, - and / only"
+msgstr "仅限字母、数字、- 和 /"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -3093,6 +3478,11 @@ msgstr "ID 从 1 开始"
 msgctxt "MYID_TOAST_SAVED"
 msgid "DMR ID saved"
 msgstr "DMR ID 已保存"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_READ_ONLY"
+msgid "Read only"
+msgstr "只读"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TYPING_NOT_IN_BUILD"
@@ -3223,6 +3613,11 @@ msgstr "构建： "
 msgctxt "ABOUT_BODY_DATE"
 msgid "Date: "
 msgstr "日期： "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_YSF_RID"
+msgid "YSF RID: "
+msgstr "YSF RID： "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
@@ -3579,6 +3974,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "收到的区域/信道"
 
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_TITLE"
+msgid "Rooms"
+msgstr "房间"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -3900,6 +4300,11 @@ msgid "Vibrate"
 msgstr "振动"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "麦克风扬声器"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
 msgid "DMR start tone"
 msgstr "DMR 起始音"
@@ -4113,6 +4518,11 @@ msgstr "固定位置"
 msgctxt "SET_LABEL_SEND_IN_DMR_CALLS"
 msgid "Send in DMR calls"
 msgstr "DMR 通话带位置"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "YSF 通话带位置"
 
 #: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
@@ -4370,6 +4780,11 @@ msgid " steps"
 msgstr " 步"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "未找到 Bluetooth"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
 msgstr "通话许可音：本版本无"
@@ -4413,11 +4828,6 @@ msgstr "麦克风 AGC 设定电平"
 msgctxt "WHY_NOISE_REDUCTION_NOT_IN_BUILD"
 msgid "Noise reduction: not in this build"
 msgstr "降噪：本版本无"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "本机不支持"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
@@ -4468,11 +4878,6 @@ msgstr "当前无 GPS 定位"
 msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
 msgid "Settings are saved as you change them"
 msgstr "设置更改即保存"
-
-#: core/ui/ui_menus.c core/ui/ui_position.c
-msgctxt "HINT_OK_CHANGE_BACK"
-msgid "OK change  Back"
-msgstr "OK 改  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -4623,6 +5028,111 @@ msgstr "经度"
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "北南 90，东西 180"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_YSF_ONLY"
+msgid "Rooms: on a YSF channel"
+msgstr "房间：仅限 YSF 信道"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_REFRESH"
+msgid "Refresh"
+msgstr "更新"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_NODE"
+msgid "Node"
+msgstr "节点"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM"
+msgid "Room"
+msgstr "房间"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM_ID"
+msgid "Room ID"
+msgstr "房间 ID"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_CONNECT"
+msgid "Connect"
+msgstr "连接"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "断开"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "房间列表"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "搜索"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_WAITING"
+msgid "Waiting..."
+msgstr "等待中..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "无应答"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_ROOM_ID_FIRST"
+msgid "Type a room ID first"
+msgstr "请先输入房间 ID"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NODE"
+msgid "Node: "
+msgstr "节点： "
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_TYPE_OK_SEND_BACK"
+msgid "0-9 room  OK send  Back"
+msgstr "0-9 房间  OK 发送  返回"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "下一页"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "等待节点..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "未找到"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "尚无列表"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " / "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "房间列表"
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK 连接  返回"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
@@ -4840,6 +5350,16 @@ msgid "Registering"
 msgstr "正在注册"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "无编解码器：语音关闭"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{跳过 Phase 2 呼叫|跳过 Phase 2}"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
 msgstr "等待呼叫"
@@ -4853,6 +5373,11 @@ msgstr "监听"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "无发射频率"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_NO_CALLSIGN"
+msgid "No callsign"
+msgstr "无呼号"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
@@ -4920,11 +5445,6 @@ msgid "Mode: not in this build"
 msgstr "模式：本版本无"
 
 #: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "无编解码器：语音关闭"
-
-#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
 msgid "DMR modem not running"
 msgstr "DMR 调制解调器未运行"
@@ -4945,6 +5465,16 @@ msgid "Modem refused to send"
 msgstr "调制解调器拒绝发送"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "DMR调制解调器重启中"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_BASEBAND_VERSION"
+msgid "Unsupported baseband version"
+msgstr "基带版本不受支持"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
 msgstr "热点模式：PTT 关闭"
@@ -4955,6 +5485,11 @@ msgid "No DMR ID in codeplug"
 msgstr "电台频率中无 DMR ID"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_NO_CALLSIGN"
+msgid "No callsign set"
+msgstr "未设置呼号"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_REPEATER_CHANNEL"
 msgid "Repeater channel: PTT off"
 msgstr "中继信道：PTT 关闭"
@@ -4963,6 +5498,16 @@ msgstr "中继信道：PTT 关闭"
 msgctxt "DENY_WHY_RADIO_REFUSED"
 msgid "Radio refused to send"
 msgstr "电台拒绝发射"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
+msgid "Power level not calibrated"
+msgstr "该功率未校准"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_CANT_TUNE"
+msgid "Can't tune this frequency"
+msgstr "无法调谐到此频率"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
@@ -5080,6 +5625,11 @@ msgid "Set your DMR ID in qdmr"
 msgstr "在 qdmr 中设置 DMR ID"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
+msgid "Set callsign in My radio"
+msgstr "在“我的电台”中设置呼号"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
 msgid "Tune out of the band"
 msgstr "请调离该频段"
@@ -5090,9 +5640,19 @@ msgid "Pick a user channel to talk"
 msgstr "请选用户信道通话"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_ANOTHER_POWER"
+msgid "Pick another power level"
+msgstr "请另选功率"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "在电脑上结束测试台"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_REPORT_BASEBAND"
+msgid "Report the baseband version"
+msgstr "请报告基带版本"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"
@@ -5353,6 +5913,16 @@ msgstr "其他通话组：不播放"
 msgctxt "CALL_HINT_MON_DMON"
 msgid "MON: digital monitor"
 msgstr "MON：数字监听"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_NOT_DN"
+msgid "Not DN voice: not played"
+msgstr "非 DN 语音：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_DGID"
+msgid "Other DG-ID: not played"
+msgstr "其他 DG-ID：不播放"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
@@ -5655,6 +6225,16 @@ msgid "{TX freq|TXFreq}"
 msgstr "{发射频率|发频}"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_ROOMS"
+msgid "Rooms"
+msgstr "房间"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_SEND_GPS"
+msgid "{Send GPS|GPS TX}"
+msgstr "{发送 GPS|GPS TX}"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
 msgid "Tone TX"
 msgstr "发射亚音"
@@ -5668,6 +6248,11 @@ msgstr "接收亚音"
 msgctxt "QUICK_VALUE_COPY"
 msgid "Copy"
 msgstr "复制"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_OPEN"
+msgid "Open"
+msgstr "打开"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_ALL"

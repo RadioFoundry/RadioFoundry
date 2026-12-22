@@ -17,9 +17,18 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
-static int flushes, flushed_rows;
+static int flushes, flushed_rows, rests;
+static int band_max, band_misaligned;	// the tallest band sent, bands that end off a GFX_SEND_ROWS boundary
+static void d_rest(void) { rests++; }
+static void note_band(uint16_t y0, uint16_t y1, uint16_t h)
+{
+	if (y1 - y0 > band_max)
+		band_max = y1 - y0;
+	if (y1 % GFX_SEND_ROWS != 0 && y1 != h)
+		band_misaligned++;
+}
 static void d_init(void) {}
-static void d_flush(const void *fb, uint16_t y0, uint16_t y1) { (void)fb; flushes++; flushed_rows += y1 - y0; }
+static void d_flush(const void *fb, uint16_t y0, uint16_t y1) { (void)fb; flushes++; flushed_rows += y1 - y0; note_band(y0, y1, 120); }
 static uint16_t sent_pal[16];
 static void d_flush_indexed(const void *fb, const uint16_t *pal, uint16_t y0, uint16_t y1)
 {
@@ -37,6 +46,16 @@ const board_t board = {
 	.name = "Test radio", .bands = bands, .band_count = 2, .power_count = 9, .power_names = power_names,
 	.power_default = 4, .display = &disp,
 };
+
+static int lit_pixels(void)
+{
+	int n = 0;
+	color_t bg = gfx_get_pixel(0, gfx_height() - 1);
+	for (int y = 0; y < gfx_height(); y++)
+		for (int x = 0; x < gfx_width(); x++)
+			n += gfx_get_pixel(x, y) != bg;
+	return n;
+}
 
 static void save(const char *name)
 {
@@ -130,6 +149,16 @@ static void render_set(const char *cls)
 	snprintf(name, sizeof name, "%s_home_toast", cls); save(name);
 	s.toast = NULL;
 
+	// Charging: a bolt inside the battery in place of the level, so the status bar changes
+	ui_draw_home(&v, &s);
+	int lit_off = lit_pixels(), lit_on;
+	s.charging = true;
+	ui_draw_home(&v, &s);
+	lit_on = lit_pixels();
+	CHECK(lit_on != lit_off);
+	snprintf(name, sizeof name, "%s_home_charging", cls); save(name);
+	s.charging = false;
+
 	s.quick_focus = QT_SQUELCH; s.quick_edit = true;
 	ui_draw_quick(&v, &s);
 	snprintf(name, sizeof name, "%s_quick", cls); save(name);
@@ -207,7 +236,7 @@ static void render_set(const char *cls)
 	v.temporary = true;
 	ui_draw_home(&v, &s);
 	snprintf(name, sizeof name, "%s_home_temp", cls); save(name);
-	char label[20], value[12];
+	char label[20], value[16];
 	CHECK(ui_quick_tile(QT_BANDWIDTH, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(label, "8Width") == 0 && strcmp(value, GLYPH_DOT "12.5k") == 0);
 	s.quick_edit = false;
@@ -216,6 +245,22 @@ static void render_set(const char *cls)
 	v.ch.rx_tone.type = TONE_NONE;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(value, GLYPH_DOT "T100.0") == 0);
+	// TX and RX differ: both, as on Home; RX only: marked R
+	v.ch.rx_tone.type = TONE_CTCSS; v.ch.rx_tone.value = 670;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "T100.0 R67.0") == 0);
+	v.ch.tx_tone.type = TONE_DCS_INV; v.ch.tx_tone.value = 0754;
+	v.ch.rx_tone.type = TONE_DCS; v.ch.rx_tone.value = 023;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "TD754I RD023N") == 0);	// the longest: fits the grid's buffer
+	s.quick_focus = 0;
+	ui_draw_quick(&v, &s);
+	snprintf(name, sizeof name, "%s_quick_tone_split", cls); save(name);
+	v.ch.tx_tone.type = TONE_NONE;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "RD023N") == 0);
+	v.ch.tx_tone.type = TONE_CTCSS; v.ch.tx_tone.value = 1000;
+	v.ch.rx_tone.type = TONE_NONE;
 	s.quick_focus = QT_TONE; s.quick_edit = true; s.tone_target = RADIO_TONE_TX;
 	s.tone_edit.type = TONE_DCS_INV; s.tone_edit.value = 0754;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
@@ -547,13 +592,18 @@ static void test_big_text(void)
 {
 	hal_display_t d = disp;
 	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	d.width = 240; d.height = 160; d.bpp = 4;	// the 240 px class in 16 colors (the frame buffer here holds 160 rows)
+	d.width = 320; d.height = 240; d.bpp = 4;	// the 240 px class in 16 colors (gfxTest is built for 240 rows)
 	d.flush_indexed = d_flush_indexed;
 	CHECK(gfx_init(&d));
 	ui_layout_init();
 	CHECK(ui_layout.small->w == (CONFIG_FONT_BIG ? 9 : 8) && ui_layout.small->h == (CONFIG_FONT_BIG ? 18 : 16));
 	CHECK(ui_layout.tiny->w == (CONFIG_FONT_BIG ? 8 : 6) && ui_layout.medium->w == 12);
 	CHECK(ui_layout.row_h == ui_layout.small->h + 6);
+	// Wide but short (220x176, large pixels): the 160 px class's fonts
+	d.width = 220; d.height = 176;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	CHECK(ui_layout.small->w == 6 && ui_layout.medium->w == 8);
 	d.width = 160; d.height = 128;
 	CHECK(gfx_init(&d));
 	ui_layout_init();
@@ -618,6 +668,34 @@ static void test_aa_text(void)
 			ink += gfx_get_pixel(x, y) == 1;
 	CHECK(ink >= full && ink < full + edge);
 	gfx_init(&disp);
+}
+
+// A full frame goes out in bands of at most GFX_SEND_ROWS, ending on a multiple of it, with the rest hook after each:
+// the UI task lets the idle task in there, as one frame of a large panel outlasts the hang check while DMR TX keeps
+// the CPU busy (core/ui/ui.c ui_rest)
+static void test_flush_bands(void)
+{
+	hal_display_t d = disp;
+	d.width = 160; d.height = 120;
+	d.bpp = 16;	// a fill in a new color changes the 16-color palette, and with it every row
+	CHECK(gfx_init(&d));
+	gfx_fill(0, 0, 160, 120, 0x0000);
+	gfx_set_rest(d_rest);
+	gfx_invalidate();
+	flushes = flushed_rows = rests = band_max = band_misaligned = 0;
+	gfx_flush();
+	CHECK(flushed_rows == 120 && flushes == (120 + GFX_SEND_ROWS - 1) / GFX_SEND_ROWS);
+	CHECK(rests == flushes && band_max == GFX_SEND_ROWS && band_misaligned == 0);
+	// A changed band that starts mid-way: its first piece ends on the next boundary, its last where the band does
+	gfx_fill(0, GFX_SEND_ROWS / 2, 10, GFX_SEND_ROWS, 0xFFFF);
+	flushes = flushed_rows = rests = band_max = band_misaligned = 0;
+	gfx_flush();
+	CHECK(flushed_rows == GFX_SEND_ROWS && flushes == 2 && rests == 2 && band_misaligned == 1);
+	gfx_set_rest(NULL);
+	flushes = rests = 0;
+	gfx_invalidate();
+	gfx_flush();
+	CHECK(flushes > 0 && rests == 0);
 }
 
 // The UI task's pacing while a capture holds redraws: it waits a frame each pass rather than spinning with a wait of 0,
@@ -843,7 +921,7 @@ int main(void)
 	ui_draw_home(&v, &s);
 	flushes = flushed_rows = 0;
 	gfx_flush();
-	CHECK(flushes == 1 && flushed_rows == 120);
+	CHECK(flushes == (120 + GFX_SEND_ROWS - 1) / GFX_SEND_ROWS && flushed_rows == 120);
 	ui_draw_home(&v, &s);
 	flushes = flushed_rows = 0;
 	gfx_flush();
@@ -852,7 +930,7 @@ int main(void)
 	ui_draw_home(&v, &s);
 	flushes = flushed_rows = 0;
 	gfx_flush();
-	CHECK(flushes == 1 && flushed_rows > 0 && flushed_rows <= ui_layout.strip_h);
+	CHECK(flushes >= 1 && flushed_rows > 0 && flushed_rows <= ui_layout.strip_h);
 #if CONFIG_NET_WEBCTL
 	// The web control's copy: the rows that changed, kept until taken; not readable while a frame is drawn
 	uint32_t seq, seq2;
@@ -928,6 +1006,7 @@ int main(void)
 	test_aa_text();
 	test_splash_footer();
 	test_pass_wait();
+	test_flush_bands();
 	test_idle_pill_contrast();
 	test_big_text();
 	test_hc_strip_white();

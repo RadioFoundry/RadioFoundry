@@ -12,9 +12,9 @@
 
 #if CONFIG_DIAG
 
-// Lines 0-11 are always there; the storage lines (12-15) follow when it is built in, then the GPS line, then the DMR
+// Lines 0-11 are always there; the storage lines (12-16) follow when it is built in, then the GPS line, then the DMR
 // lines. The page lists lines until the first missing one, so each group starts right after the one before
-#define DIAG_STORAGE_LINES	(CONFIG_NAND_STORAGE ? 4 : 0)
+#define DIAG_STORAGE_LINES	(CONFIG_NAND_STORAGE ? 5 : 0)
 #define DIAG_GPS_LINE		(12 + DIAG_STORAGE_LINES)
 #define DIAG_DMR_FIRST		(DIAG_GPS_LINE + 1)
 
@@ -131,8 +131,8 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 	case 8:
 		// The NAND's ID (98 then the device) and how many page reads needed ECC corrections
 		put(&o, "nand ");
-		if (db25d_nand_ready()) {
-			put_x(&o, db25d_nand_id(), 4);
+		if (nand_store_ready()) {
+			put_x(&o, nand_store_id(), 4);
 			put(&o, " ecc ");
 			put_u(&o, db25d_nand_corrected());
 		} else {
@@ -191,13 +191,13 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 		// written, block erases, blocks emptied by garbage collection and pages that read back wrong since boot;
 		// then torn pages the mount set aside, blocks retired since boot and the next sequence number
 		nand_sectors_stats_t st;
-		db25d_flash_stats(&st);
+		nand_store_stats(&st);
 		put(&o, "nst ");
-		if (db25d_flash.size == 0) {
+		if (nand_store_flash.size == 0) {
 			if (st.status == NAND_SECTORS_FOREIGN && i == 12) {
 				// Data RadioFoundry didn't write in its range: nothing touched, no storage. The physical block and how many
 				put(&o, "foreign ");
-				put_u(&o, DB25D_NAND_RFOUNDRY_FIRST + st.foreign_block);
+				put_u(&o, db25d_nand_first_block() + DB25D_NAND_IDDB_BLOCKS + st.foreign_block);
 				put(&o, " n");
 				put_u(&o, st.foreign);
 			} else if (i == 12) {
@@ -248,6 +248,31 @@ bool db25d_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_u(&o, st.saves);
 		put(&o, " f");
 		put_u(&o, st.failures);
+		break;
+	}
+	case 16: {
+		// The ID database's NAND range (nand-blocks.md): logical blocks holding data, spare blocks, bad blocks, and
+		// pages lost (unreadable when copied); "off" and the mount status when it didn't mount, and the first foreign
+		// block when foreign data stopped it
+		nand_blocks_stats_t st;
+		nand_store_ext_stats(&st);
+		put(&o, "iddb ");
+		if (st.status == NAND_BLOCKS_MOUNTED) {
+			put_u(&o, st.blocks_used);
+			put(&o, " free ");
+			put_u(&o, st.blocks_free);
+			put(&o, " bad ");
+			put_u(&o, st.blocks_bad);
+			put(&o, " lost ");
+			put_u(&o, st.lost);
+		} else {
+			put(&o, "off ");
+			put_u(&o, st.status);
+			if (st.status == NAND_BLOCKS_FOREIGN) {
+				put(&o, " ");
+				put_u(&o, db25d_nand_first_block() + st.foreign_block);
+			}
+		}
 		break;
 	}
 #endif
