@@ -130,6 +130,8 @@ typedef struct {
 // Channel number's set-up from its tag, its system and its record ch; false when it isn't a live P25 trunked channel
 // or its system is missing
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out);
+// The channel's RX group list, as P25 talk group IDs (all-call maps to 65535); private and invalid contacts are skipped
+uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap);
 #endif
 
 #endif

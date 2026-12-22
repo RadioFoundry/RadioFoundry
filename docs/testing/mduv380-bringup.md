@@ -22,10 +22,11 @@ change when one fails.
 
 ## Status
 
-Runs on radios (community testers). First recorded run: a Retevis RT3S GPS on 2026-12-07, build a4b7d594
+Runs on radios (community testers). First recorded run: a Retevis RT3S GPS, build a4b7d594
 ([the record](results/mduv380/)): every radio-only HIL test passes (stages 1-4 below, plus keys, encoder, pot ends and
-GPS sentences by hand, [hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). Nothing has run against the SDR
-bench or on air yet (stages 5-9), so FM and DMR voice stay untested there. The codec builds were checked on a host:
+GPS sentences by hand, [hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). DMR voice passes both ways
+against a DM-1701 (stages 7 and 8). Nothing has run against the SDR bench yet (stages 5-9), so FM on air stays
+untested. The codec builds were checked on a host:
 TYT 19.26; TYT 19.74 and 219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A
 first DMR test should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74,
 S19.74).
@@ -154,7 +155,7 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 
 The codec needs the merged image (`_codec.bin`). `diag` DMR counters, `tests/hil` DMR receive cases from the bench HAT.
 
-Without the bench, a second RadioFoundry radio is the transmitter: `tests/hil/test_dmr_voice_peer.py` with `--allow-rf --peer-port`, both radios on the same simplex DMR channel. Done on the RT3S GPS with a DM-1701 a meter away, stock antennas, lowest power: 162 of 162 frames, 0 lost, the call played.
+Without the bench, a second RadioFoundry radio is the transmitter: `tests/hil/test_dmr_voice_peer.py` with `--allow-rf --peer-port`, which puts both radios in the DMR VFO on the same simplex frequency. Done on the RT3S GPS with a DM-1701 a meter away, stock antennas, lowest power: 162 of 162 frames, 0 lost, the call played.
 
 ## 8. DMR transmit (dummy load, then a hotspot or repeater)
 

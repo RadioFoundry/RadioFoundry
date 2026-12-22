@@ -285,5 +285,52 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	}
 	return true;
 }
+
+uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
+{
+#if CONFIG_DMR
+	listen_list_t list;
+	uint8_t count = 0;
+
+	if (ch == NULL || groups == NULL || cap == 0u || ch->listen_list == 0u ||
+	    !codeplug_listen_list(ch->listen_list, &list)) {
+		return 0;
+	}
+	for (uint8_t i = 0; i < list.count; i++) {
+		contact_t c;
+		uint32_t tg;
+		bool duplicate = false;
+
+		if (!codeplug_contact(list.contacts[i], &c)) {
+			continue;
+		}
+		if (c.type == CONTACT_GROUP && c.id >= 1u && c.id <= 0xFFFFu) {
+			tg = c.id;
+		} else if (c.type == CONTACT_ALL_CALL) {
+			tg = P25_CP_TG_ALL;
+		} else {
+			continue;
+		}
+		for (uint8_t j = 0; j < count; j++) {
+			if (groups[j] == tg) {
+				duplicate = true;
+				break;
+			}
+		}
+		if (!duplicate) {
+			if (count >= cap) {
+				break;
+			}
+			groups[count++] = (uint16_t)tg;
+		}
+	}
+	return count;
+#else
+	(void)ch;
+	(void)groups;
+	(void)cap;
+	return 0;
+#endif
+}
 #endif
 #endif

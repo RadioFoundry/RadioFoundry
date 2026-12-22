@@ -1,28 +1,25 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """DMR voice between two RadioFoundry radios, with no bench: the --peer-port radio and the --radio-port radio on the
-same DMR channel at --dmr-freq, each keying TX_S of the voice test signal at its lowest power while the other
-decodes. A second radio with an HR_C6000 or HR_C7000 is a receiver the bench doesn't have to be, so an owner of two
-radios can check voice both ways on a new board before it ever sees the bench (docs/testing/mduv380-bringup.md 7
-and 8).
+DMR test channel in the DMR VFO at --dmr-freq, each keying TX_S of the voice test signal at its lowest power while
+the other decodes. A second radio with an HR_C6000 or HR_C7000 is a receiver the bench doesn't have to be, so an owner of two
+radios can check voice both ways on a new board before it ever sees the bench (its bring-up page, stages 7 and 8).
 
 The receiver must play one call (call.rx_calls_played), take nearly every burst (the sender's call.tx_calls and
 voice.tx_frames say how many), lose none, decode audio that peaks as speech does (voice.rx_peak) and not repeat a
 frame (voice.rx_repeats): the same bar as test_dmr_audio_smoke's bench call, judged against what the sender's
 encoder made rather than a file. How the call ended is printed, not judged: a terminator burst missed at the end
-closes the call by time-out, as it would on the air. The channels on both radios must agree on color code, slot and talk target, or the
-receiver drops the call before the voice layer sees it (dmr-voice.md 3): the test skips (state) when they don't,
-naming both.
+closes the call by time-out, as it would on the air. Radio.dmr_vfo sets the same color code, slot and talk target on
+both radios, so no codeplug channel is needed.
 
-Both radios keep their channel, power and zone: the radio fixture restores the radio under test, the test restores
-the peer from its snapshot."""
+Both radios keep their channel, power, zone and VFO: the radio fixture restores the radio under test, the test restores
+the peer."""
 import time
 
 import pytest
 
-from hil_config import rig
 from rfoundry_hil import Radio, counter_deltas, skip
-from test_dmr_audio_smoke import TX_S, check_played, dmr_channel, find_dmr_channel
+from test_dmr_audio_smoke import TX_S, check_played, dmr_channel
 
 LOST_MAX = 2            # bursts lost in TX_S at a meter: an antenna-to-antenna pair loses none
 IN_MIN = 0.85           # share of the sender's frames that must reach the receiver's voice layer
@@ -40,32 +37,31 @@ def _peer(pytestconfig):
     return Radio(port)
 
 
-def _channel_facts(r):
-    d, c = r.view(["dmr"]), r.view(["channel"])
-    return {"cc": c.get("ch.color_code"), "ts": c.get("ch.timeslot"), "target": d.get("dmr.target_id"),
-            "private": d.get("dmr.target_private")}
+def _put_back(peer, snap):
+    try:
+        peer.dmr_vfo_put_back()
+        peer.restore(snap)
+    finally:
+        peer.close()
 
 
 def _pair(radio, peer, pytestconfig):
-    """Both radios on the DMR channel at --dmr-freq, at their lowest power; (freq, the shared channel facts)."""
-    freq, _, _, _, own = dmr_channel(radio, pytestconfig)
+    """Both radios in the DMR VFO at --dmr-freq, at their lowest power; the call's (color code, talk target)."""
+    freq, cc, dst, private, own = dmr_channel(radio, pytestconfig)
     if own == 0:
         pytest.fail("the radio has no DMR ID (dmr.own_id=0): it can't transmit DMR")
     if "DMR" not in peer.features():
         skip("state", "the peer's firmware is built without DMR")
-    if peer.view(["dmr"]).get("dmr.codec") != "1":
+    d = peer.view(["dmr"])
+    if d.get("dmr.codec") != "1":
         skip("state", "the peer has no vocoder merged (dmr.codec=0): it can neither send nor play voice")
-    if int(peer.view(["dmr"]).get("dmr.own_id", 0)) == 0:
+    if int(d.get("dmr.own_id", 0)) == 0:
         skip("state", "the peer has no DMR ID (dmr.own_id=0)")
     peer.go_home()
-    find_dmr_channel(peer, round(freq * 1e6))
-    a, b = _channel_facts(radio), _channel_facts(peer)
-    if a != b:
-        skip("state", f"the two channels on {freq} MHz differ: radio {a}, peer {b}; the receiver would drop the "
-                      "call. Program both with the same color code, slot and talk target")
+    peer.dmr_vfo(round(freq * 1e6), cc=cc, tg=dst, private=private)
     radio.lowest_power()
     peer.lowest_power()
-    return freq, a
+    return cc, dst
 
 
 def _over(sender, receiver, what):
@@ -112,12 +108,11 @@ def test_peer_call_is_played(radio, pytestconfig):
     peer = _peer(pytestconfig)
     snap = peer.snapshot()
     try:
-        _, facts = _pair(radio, peer, pytestconfig)
-        d, stats, tx = _over(peer, radio, f"peer -> radio on cc {facts['cc']} ts {facts['ts']}")
+        cc, dst = _pair(radio, peer, pytestconfig)
+        d, stats, tx = _over(peer, radio, f"peer -> radio on cc {cc} to {dst}")
         _judge(d, stats, tx, "peer -> radio")
     finally:
-        peer.restore(snap)
-        peer.close()
+        _put_back(peer, snap)
 
 
 @pytest.mark.feature("dmr_voice")
@@ -130,9 +125,8 @@ def test_own_call_reaches_peer(radio, pytestconfig):
     peer = _peer(pytestconfig)
     snap = peer.snapshot()
     try:
-        _, facts = _pair(radio, peer, pytestconfig)
-        d, stats, tx = _over(radio, peer, f"radio -> peer on cc {facts['cc']} ts {facts['ts']}")
+        cc, dst = _pair(radio, peer, pytestconfig)
+        d, stats, tx = _over(radio, peer, f"radio -> peer on cc {cc} to {dst}")
         _judge(d, stats, tx, "radio -> peer")
     finally:
-        peer.restore(snap)
-        peer.close()
+        _put_back(peer, snap)

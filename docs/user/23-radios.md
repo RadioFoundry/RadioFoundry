@@ -389,8 +389,8 @@ A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 ## TYT MD-UV380
 
 Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S, the MD-UV390 Plus 5 W and the MD-UV390 Plus 10 W, with or
-without GPS. **In bring-up: the radio-side tests pass on a Retevis RT3S GPS; FM and DMR on air are not checked
-yet.** It is the DM-1701's board design, and the image is built from the
+without GPS. **In bring-up: the radio-side tests pass on a Retevis RT3S GPS, and DMR voice works both ways with
+a DM-1701 close by. FM on air is not checked yet.** It is the DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
 Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
@@ -465,8 +465,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
-- Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
-  FM and DMR voice on air are not yet: treat those as untested.
+- Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS,
+  and so is DMR voice at close range, both ways. FM on air is not checked yet, so treat FM as untested.
 
 ## Baofeng DM-32UV
 
