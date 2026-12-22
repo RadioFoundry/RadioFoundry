@@ -73,6 +73,7 @@ typedef struct {
 	bool rx_ticks_only;	// no slot ticks while transmitting (a modem whose slot timing comes from received frames)
 	bool free_ticks;	// slot numbers alternate with the repeater down too (the modem's own timing, held)
 	bool listen_other_cc;	// the repeater's bursts carry another color code (a neighbor's repeater; no CC filter here)
+	bool tick_cc_other;	// ticks carry DMR_TICK_CC_OTHER (a cach_ticks modem that read another color code)
 	bool lose_own_csbk;	// a CSBK begun on DMR_TIMING_ASAP or ALIGNED never goes on air: TX done, no slot started
 	unsigned lose_next;	// this many next CSBKs never go on air, whatever their timing
 	bool no_split_listen;	// tx_listen_split refused (the radio's RF can't retune between bursts)

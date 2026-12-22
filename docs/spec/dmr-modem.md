@@ -335,7 +335,9 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   numbers don't. They run on from the timing it last had, so a repeater that had dropped counted as up for a key-up
   0.6 s later, and a second wake-up counted as answered by them. Not on a modem whose slot ticks are CACHs it heard
   (`cach_ticks`, the SCT): a repeater's idle outbound gives it no bursts, so its ticks are what keeps the repeater up
-  while a key-up waits for `slot_verified`, and what answers a wake-up to a repeater already up.
+  while a key-up waits for `slot_verified`, and what answers a wake-up to a repeater already up. A tick with
+  `DMR_TICK_CC_OTHER` (the last color code the modem read on the channel is not ours) counts for none of this: it is
+  another repeater's outbound. Before the modem reads a color code, its ticks count.
 - On any other modem, slot numbers never bring a repeater up on their own: only its bursts (BS sync, our color code) do.
   The slot numbers only hold a repeater its bursts showed up through our own over, when nothing is heard between our
   bursts. The HR_C6000 labels slots from its CACH TC reads, which noise gives too: on a duplex channel with nothing

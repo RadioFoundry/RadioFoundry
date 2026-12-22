@@ -2621,6 +2621,51 @@ static void test_dmr_rx_bs_direct(void)
 	}
 	keep_ticks = false;
 	CHECK(ticks == 10);
+
+	// A tick after another color code's slot type says so (that outbound is not our repeater), until ours is read twice
+	// in a row (one read of ours as that outbound ends is a misread now and then). Ours alone, or none read since the
+	// channel was set, says nothing: our repeater comes up as fast as before
+	static const uint8_t other[] = { SCT_F_DMR_SLOT_TYPE, 0x51, SCT_F_DMR_SLOT_FOUND, 0x84 };
+	static const uint8_t own[] = { SCT_F_DMR_SLOT_TYPE, 0x21, SCT_F_DMR_SLOT_FOUND, 0x80 };
+	keep_ticks = true;
+	nev = 0;
+	chip_packet(other, 4, SCT_TYPE_READ, 7000);
+	chip_packet(tc1, 2, SCT_TYPE_READ, 7030);
+	chip_packet(own, 4, SCT_TYPE_READ, 7060);
+	chip_packet(own, 4, SCT_TYPE_READ, 7090);
+	m->configure(&rmo);
+	chip_packet(tc1, 2, SCT_TYPE_READ, 7120);	// no color code read since
+	chip_packet(own, 4, SCT_TYPE_READ, 7150);
+	keep_ticks = false;
+	CHECK(nev == 6);
+	for (int i = 0; i < nev; i++) {
+		CHECK(!!(evs[i].flags & DMR_TICK_CC_OTHER) == (i < 3));
+	}
+
+	// As that outbound ends, the chip reads our color code from the noise: no read counts without the board's carrier,
+	// and a sync lost or a receive restart starts the count again. The channel stays the one another repeater was on
+	keep_ticks = true;
+	nev = 0;
+	chip_packet(other, 4, SCT_TYPE_READ, 7200);
+	sct_dmr_carrier(1);
+	sct_dmr_carrier(0);
+	chip_packet(own, 4, SCT_TYPE_READ, 7230);
+	chip_packet(own, 4, SCT_TYPE_READ, 7260);
+	sct_dmr_carrier(1);
+	chip_packet(own, 4, SCT_TYPE_READ, 7290);
+	m->rx_restart();
+	chip_packet(own, 4, SCT_TYPE_READ, 7320);
+	chip_packet(own, 4, SCT_TYPE_READ, 7350);
+	keep_ticks = false;
+	CHECK(nev >= 6);
+	int flagged = 0, last = -1;
+	for (int i = 0; i < nev; i++) {
+		if (evs[i].kind != DMR_EV_SLOT_TICK)
+			continue;
+		last = i;
+		flagged += (evs[i].flags & DMR_TICK_CC_OTHER) != 0;
+	}
+	CHECK(flagged == 5 && last >= 0 && !(evs[last].flags & DMR_TICK_CC_OTHER));
 	m->stop();
 }
 

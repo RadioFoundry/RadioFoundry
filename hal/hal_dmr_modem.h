@@ -94,8 +94,9 @@ typedef enum {
 } dmr_event_kind_t;
 
 // DMR_EV_SLOT_TICK flags: the AT bit of the last CACH that named this slot (ETSI TS 102 361-1 9.3.5, the inbound
-// slot's access type), when the driver reads it and the reading is fresh
-enum { DMR_TICK_AT_KNOWN = 1u, DMR_TICK_AT_BUSY = 2u };
+// slot's access type), when the driver reads it and the reading is fresh. CC_OTHER: the last color code read on this
+// channel is another one's (a cach_ticks modem: its ticks are then not our repeater's)
+enum { DMR_TICK_AT_KNOWN = 1u, DMR_TICK_AT_BUSY = 2u, DMR_TICK_CC_OTHER = 4u };
 enum { DMR_RC_EMBEDDED = 1u };
 
 typedef struct {
