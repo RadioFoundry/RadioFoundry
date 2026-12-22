@@ -2623,7 +2623,7 @@ static void test_dmr_rx_bs_direct(void)
 	CHECK(ticks == 10);
 
 	// A tick after another color code's slot type read twice in a row says so (that outbound is not our repeater),
-	// until ours is read twice in a row (one read of ours as that outbound ends is a misread now and then). One other
+	// until ours is read twice (one read of ours as that outbound ends is a misread now and then). One other
 	// read alone, ours alone, or none since the channel was set says nothing: our repeater comes up as fast as before
 	static const uint8_t other[] = { SCT_F_DMR_SLOT_TYPE, 0x51, SCT_F_DMR_SLOT_FOUND, 0x84 };
 	static const uint8_t misread[] = { SCT_F_DMR_SLOT_TYPE, 0x41, SCT_F_DMR_SLOT_FOUND, 0x80 };
@@ -2706,6 +2706,20 @@ static void test_dmr_rx_bs_direct(void)
 	chip_packet(tc1, 2, SCT_TYPE_READ, 8030);
 	keep_ticks = false;
 	CHECK(nev == 1 && (evs[0].flags & DMR_TICK_CC_OTHER));
+
+	// That outbound gone for longer than the gap before the transmission (a wake-up): the carrier after it is a new one
+	sct_dmr_carrier(0);
+	fake_now = 9000;
+	sct_dmr_poll(9000);
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	m->tx_abort();
+	chip_packet(tc1, 2, SCT_TYPE_READ, 9200);
+	sct_dmr_carrier(1);
+	keep_ticks = true;
+	nev = 0;
+	chip_packet(tc1, 2, SCT_TYPE_READ, 9230);
+	keep_ticks = false;
+	CHECK(nev == 1 && !(evs[0].flags & DMR_TICK_CC_OTHER));
 	m->stop();
 }
 

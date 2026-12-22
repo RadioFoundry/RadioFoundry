@@ -981,8 +981,8 @@ static void cc_read(uint8_t cc)
 }
 
 // Another repeater's outbound: a color code not the channel's (as the stack's repeater check has it, digital monitor
-// or not), and not ours twice in a row since, with the board's carrier present and no sync lost between. As that
-// outbound ends, reads of ours come from what the chip makes of the noise
+// or not), and not ours twice since (a lone other read between aside), with the board's carrier present and no sync
+// lost between. As that outbound ends, reads of ours come from what the chip makes of the noise
 static bool cc_other_read(void)
 {
 	return s.cfg.cc >= 0 && s.cc_other_seen && s.cc_own_reads < 2;
@@ -2651,7 +2651,10 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.tx_edges = s.port->burst_edges != NULL ? s.port->burst_edges() : 0;
 	rx_voice_clear();
 	s.cr_want = 0;	// the board's next reading after the transmission says what is there
-	s.cc_gap = false;	// what comes back after it is what was there before
+	// What comes back after it is what was there before, unless that had already gone: a wake-up brings ours up
+	if (s.cc_gap && (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
+		cc_reads_clear();
+	s.cc_gap = false;
 	s.tx_ts = (int8_t)(ts == 2 ? 2 : 1);
 	s.q_count = 0;
 	s.waiting = false;
