@@ -118,11 +118,14 @@ static void test_words(void)
 	CHECK(fd6818sh_mic_word(27) == 0x1B06);
 	CHECK(fd6818sh_mic_word(99) == 0x3F06);
 
-	CHECK(fd6818sh_volume_word(0) == 0x941D);
-	CHECK(fd6818sh_volume_word(15) == (0x15 << 5 | 0x941D));
-	CHECK(fd6818sh_volume_word(8) == 0xF6BD);			// step 8: the word step 14 gave before (a board with a fixed step keeps its level)
-	CHECK(fd6818sh_volume_word(1) == (0x04 << 5 | 0xF41D));	// the quieter coarse step first (#1606)
-	CHECK(fd6818sh_volume_word(9) == (0x17 << 5 | 0xF41D) && fd6818sh_volume_word(10) == (0x03 << 5 | 0x941D));
+	CHECK(fd6818sh_volume_word(0) == (0x01 << 5 | 0xF41D));
+	CHECK(fd6818sh_volume_word(15) == (0x19 << 5 | 0x941D));
+	CHECK(fd6818sh_volume_word(6) == 0xF6BD);			// the level of the boards with a fixed step
+	// Every step is louder than the one below: RX gain 1 dB a code, coarse step 6 dB a code with 0 the loudest
+	for (uint8_t v = 1; v <= 15; v++) {
+		uint16_t lo = fd6818sh_volume_word((uint8_t)(v - 1u)), hi = fd6818sh_volume_word(v);
+		CHECK((hi >> 5 & 31) - 6 * (hi >> 13) > (lo >> 5 & 31) - 6 * (lo >> 13));
+	}
 	CHECK(fd6818sh_volume_word(200) == fd6818sh_volume_word(15));
 
 	// The working firmware's CTCSS words

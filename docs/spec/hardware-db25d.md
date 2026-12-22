@@ -664,10 +664,20 @@ map, [hardware-dm32.md](hardware-dm32.md) 8). Page select 0x7F (1 = page 1).
 | 0x52 | 0x028F normal; 0x828F the tail (bit 15) |
 | 0x28 | PA gain: `(v >> 3 ? 0x38 : 0) \| (v & 7)`, v 0..15 from the calibration (0x09B, 6.3) |
 | 0x47 | AF output: 0x7040 mute, 0x7140 FM receive, 0x6140 DMR receive, 0x7840 the sidetone (a tone) |
-| 0x53 | Volume: `(G << 5) \| C`, quietest first: 0 with C = 0x941D; 4 7 9 11 13 15 17 19 21 23 25 with C = 0xF41D (the quieter coarse step, issue #1606); then 3 6 10 14 17 19 21 with C = 0x941D. 0x957D in the digital set |
+| 0x53 | Volume: `(G << 5) \| C`, quietest first: 1 3 6 10 14 17 19 21 with C = 0xF41D, then 4 7 9 11 13 15 17 19 21 23 25 with C = 0x941D. G is nominally 1 dB a code and bits 15:13, the coarse step, 6 dB a code with 0 the loudest; 0xF41D plays 19-24 dB under 0x941D at the same G (measured, below; issue #1606). 0x957D in the digital set |
 | 0x70 / 0x71 / 0x72 | Tones: 0x70 = 0x8000 \| gain << 8 (one tone) or 0x8989 (DTMF), 0x71 / 0x72 = `subaudio_tone_word` (truncated for one tone, rounded for DTMF) |
 | 0x25 / 0x26 / 0x27 | GPIO outputs; output selects, a nibble per pin |
 | 0x65 / 0x67 | Noise / RSSI, as on the BK4819 (4.3) |
+
+**Volume levels.** The chip's audio output for `fd6818sh_volume_word` 0-15, in dB under step 15: a 1 kHz tone at 3 kHz
+deviation, measured on one radio with this chip, at the chip's output. The loudness after the amplifier is not measured.
+
+| Step | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| dB | -46.9 | -45.5 | -42.7 | -39.0 | -35.2 | -29.5 | -26.2 | -24.4 | -20.1 | -16.7 | -12.0 | -10.3 | -8.3 | -5.7 | -4.1 | 0 |
+
+Step 15's second harmonic is 40 dB down. Step 0 is audible, so a board mutes volume 0 itself. G = 0 with C = 0x941D is
+silent.
 
 **Mode sets.** Each leaves the chip at the IF (`1a`, `38`, `39`, then `03` = 0, 0xBFF1).
 

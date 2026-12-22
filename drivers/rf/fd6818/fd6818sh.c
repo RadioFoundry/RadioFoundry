@@ -114,18 +114,16 @@ static const uint16_t sect_word[SECTIONS][5] = {
 	{ 0x1000, 0x9D8A, 0x38D0, 0x1F50, 0x22F2 },
 };
 
-// 0x53 by volume, quietest first: bits 9:5 the RX gain, the rest the coarse step. The VOL_HIGH coarse step is the
-// quieter one: every gain under it plays below the VOL_LOW gains from 0x03 (#1606), so its gains
-// come first. VOL_LOW 0x01 played no sound and is left out
-#define VOL_LOW		0x941Du
-#define VOL_HIGH	0xF41Du
+// 0x53 by volume, quietest first: bits 9:5 the RX gain, bits 15:13 the coarse step (0 the loudest). VOL_QUIET plays 19
+// to 24 dB under VOL_LOUD at the same gain, so its gains come first (#1606). Levels: hardware-db25d.md 4.8
+#define VOL_QUIET	0xF41Du
+#define VOL_LOUD	0x941Du
 static const uint16_t vol_word[] = {
-	0x00 << 5 | VOL_LOW,
-	0x04 << 5 | VOL_HIGH, 0x07 << 5 | VOL_HIGH, 0x09 << 5 | VOL_HIGH, 0x0B << 5 | VOL_HIGH, 0x0D << 5 | VOL_HIGH,
-	0x0F << 5 | VOL_HIGH, 0x11 << 5 | VOL_HIGH, 0x13 << 5 | VOL_HIGH, 0x15 << 5 | VOL_HIGH, 0x17 << 5 | VOL_HIGH,
-	0x19 << 5 | VOL_HIGH,
-	0x03 << 5 | VOL_LOW, 0x06 << 5 | VOL_LOW, 0x0A << 5 | VOL_LOW, 0x0E << 5 | VOL_LOW, 0x11 << 5 | VOL_LOW,
-	0x13 << 5 | VOL_LOW, 0x15 << 5 | VOL_LOW,
+	0x01 << 5 | VOL_QUIET, 0x03 << 5 | VOL_QUIET, 0x06 << 5 | VOL_QUIET, 0x0A << 5 | VOL_QUIET, 0x0E << 5 | VOL_QUIET,
+	0x11 << 5 | VOL_QUIET, 0x13 << 5 | VOL_QUIET, 0x15 << 5 | VOL_QUIET,
+	0x04 << 5 | VOL_LOUD, 0x07 << 5 | VOL_LOUD, 0x09 << 5 | VOL_LOUD, 0x0B << 5 | VOL_LOUD, 0x0D << 5 | VOL_LOUD,
+	0x0F << 5 | VOL_LOUD, 0x11 << 5 | VOL_LOUD, 0x13 << 5 | VOL_LOUD, 0x15 << 5 | VOL_LOUD, 0x17 << 5 | VOL_LOUD,
+	0x19 << 5 | VOL_LOUD,
 };
 #define VOL_STEPS	(sizeof(vol_word) / sizeof(vol_word[0]))
 #define VOL_DIGITAL	0x957Du
