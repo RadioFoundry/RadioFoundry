@@ -229,6 +229,8 @@ APP_SRC := $(filter-out core/fota/fota_keys.c,$(APP_SRC)) $(FOTA_KEYS)
 endif
 APP_SRC += $(filter-out $(APP_SRC),core/support/sha256.c core/support/rsa_verify.c core/cps/cps_lz4.c)
 endif
+# 64-bit division in place of the compiler library's, on every radio
+APP_SRC += $(filter-out $(APP_SRC),core/support/div64.c)
 # The stub entry without the debug link: its listener uses the debug link's framing (dl_frame.c, no RTOS or board)
 ifeq ($(CONFIG_STUB_ENTRY)$(CONFIG_DEBUGLINK),yn)
 APP_SRC += core/debuglink/dl_frame.c
@@ -464,10 +466,10 @@ endif
 # it (some STM32 radios do: without it their images don't hold their features). LTO_3P=1 takes the
 # third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along: FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the
 # vectors and SystemInit are referenced from the assembly start-up, which the linker sees. Files with file-scope
-# assembly are never in it (LTO_EXCLUDE). The optimization flags go to the link too, where the code is generated
+# assembly, and the 64-bit division the compiler calls, are never in it (LTO_EXCLUDE). The optimization flags go to the link too, where the code is generated
 LTO ?= 0
 LTO_3P ?= 0
-LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c
+LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c core/support/div64.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
 LDFLAGS += $(OPT) -flto=auto $(STACK_INFO) $(LTO_LD_EXTRA)

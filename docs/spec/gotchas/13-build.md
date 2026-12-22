@@ -41,8 +41,9 @@ one level. STM32F4 boards; built, not run on a clone.
 
 **13.12 No double in firmware code, and no 64-bit division in hot code.** No core has a double-precision FPU; the
 Cortex-M4F's is single precision, the C-SKY core has none. A `double` constant, `sqrt()` or `cos()` pulls in soft-float
-calls and libm (several KB) and is slow; LTO only drops it when every caller is dead. A 64-bit division is a library
-call too, about 2 us at 120 MHz: fine once a call, a retune or a packet, but not in a clock read
-(`platform/cortexm/time_fold.h`) or a loop over samples or symbols, which use 32-bit math or carry the remainder. Rule:
-integer fixed point (1e-7 degree, x10 units, carried remainders); float only where a single-precision FPU does it in
-hardware. `tools/ci.sh` warns when a default or maximal image links double or libm code.
+calls and libm (several KB) and is slow; LTO only drops it when every caller is dead. A 64-bit division is a call too
+(`core/support/div64.c`, small in place of the compiler library's), slow for a divisor of 65,536 or more: fine once a
+call, a retune or a packet, but not in a clock read (`platform/cortexm/time_fold.h`) or a loop over samples or symbols,
+which use 32-bit math or carry the remainder. Rule: integer fixed point (1e-7 degree, x10 units, carried remainders);
+float only where a single-precision FPU does it in hardware. `tools/ci.sh` warns when a default or maximal image links
+double or libm code.
