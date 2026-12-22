@@ -4,7 +4,7 @@
  * and its MEMORY (docs/spec/codec-placement.md).
  *
  * Program flash (XIP at 0x03000000): the factory loader below the image (never written), the application from
- * ORIGIN(FLASH) (board.mk APP_BASE, after the first stage when there is one), then the codec slot __codec_slot ..
+ * ORIGIN(FLASH) (board.mk APP_BASE, after the BL2 when there is one), then the codec slot __codec_slot ..
  * __codec_slot_end: the stock codec code and tables are merged there on the user's machine and never linked into.
  *
  * SRAM: one region for RadioFoundry from ORIGIN(RAM) (the vector table, .ramfunc: interrupt entry and the modem slot engine, the
@@ -37,7 +37,7 @@ SECTIONS
 {
 	.text :
 	{
-		KEEP(*(.entry))	/* crt0: the loader, or the first stage, jumps to the first byte */
+		KEEP(*(.entry))	/* crt0: the loader, or the BL2, jumps to the first byte */
 		*(EXCLUDE_FILE(*hrc7000_dmr.o *hrc7000_bs.o *dmr_glue.o) .text EXCLUDE_FILE(*hrc7000_dmr.o *hrc7000_bs.o *dmr_glue.o) .text.*)
 		*(.flashfunc .flashfunc.*)	/* HRC_FLASHFUNC: task-side code in the files placed in RAM below */
 		/* ... and the engine's set-up, start and stop: task-side, once per mode change; matched here before .ramfunc */

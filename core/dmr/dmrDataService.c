@@ -199,6 +199,7 @@ static struct
 {
 	bool active;
 	bool sent;						// at least one alarm completed at the modem
+	bool failed;
 	uint32_t dst;
 	bool group;
 	uint8_t fid;
@@ -1460,6 +1461,7 @@ bool dmrDataServiceEmergencyAlarm(uint32_t dst, bool group, uint8_t fid, uint8_t
 	emg.tries = tries;
 	emg.waiting = false;
 	emg.due = now;
+	emg.failed = false;
 	emg.active = true;
 	if (!canTransmit())
 	{
@@ -1514,13 +1516,14 @@ static void emergencyTxDone(bool ok)
 	}
 	emg.waiting = false;
 	emg.sent |= ok;
+	emg.failed |= !ok;
 	if (emg.tries > 0)
 	{
 		emg.tries--;
 	}
 	if (emg.tries == 0)
 	{
-		emergencyFinish(ok);
+		emergencyFinish(!emg.failed);
 		return;
 	}
 	emg.due = now + DMR_DATA_EMERGENCY_GAP_MS;

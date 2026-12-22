@@ -842,9 +842,9 @@ No layer-3 BS activation: LAYER2_BS_MODE, BS_* registers and WORK_MODE values 0x
 |---|---|---|
 | 1 | PTT on a repeater channel with no repeater heard | codec reset; LAYER2_CONTROL = 0xC3 |
 | 2 | timeslot interrupt | TX RAM bytes 0–11: 0xB8 (last block, CSBKO 0x38 BS_Dwn_Act), FID 0, bytes 2–6 = 0 (BS address 0), bytes 7–9 = own ID big endian, bytes 10–11 = 0; SEND_TYPE = 0x30; TXRX_CTRL = 0x80; **start the PA one-shot**; red LED |
-| 3 | next timeslot interrupt | **SEND_TYPE = 0x30, TXRX_CTRL = 0x80 again**: the same CSBK in the immediately following slot; wake response timeout 600 ms |
+| 3 | next timeslot interrupt | **SEND_TYPE = 0x30, TXRX_CTRL = 0x80 again**: the same CSBK in the immediately following slot |
 | 4 | next | go to receive (5.2), count TC toggles |
-| 5 | while waiting | when the received TC has toggled correctly 4 times → repeater awake, start 6.1; otherwise retry from step 2 after 600 ms, give up after a few tries |
+| 5 | while waiting | when the received TC has toggled correctly 4 times → repeater awake, start 6.1; the [call stack](dmr-modem.md#27-bs-activation-repeater-wake-up) handles the response timeout and retries |
 
 One CSBK without keying the PA gives only an unmodulated carrier. The PA one-shot and the second consecutive CSBK
 make repeater wake work (which of the two matters is not known).
@@ -952,8 +952,8 @@ to 0x16000980..0x160009BF; clear b7 when done (measured). High byte first (16 sa
 
 RadioFoundry plays all speaker PCM through this FIFO (`platform/hrc7000/audio_pcm.c`). The CPU-fed speaker buffer at
 0x180000A0 (AUDIO_CONTROL b5, section 3) gave rough, choppy beeps on one board with every sample layout tried,
-with no queue underruns (measured). Boards attach the modem to the PCM path (`hrc_audio_pcm_attach`) before the first
-beep, whether or not their RF chips were found, so beeps still play on a radio that refuses every key-up. A board that
+with no queue underruns (measured). Boards attach the modem to the PCM path, with the DMR glue, the FM receive copy
+and APRS, in one call (`hrc_board_attach`, `platform/hrc7000/hrc_board.h`) before the first beep, whether or not their RF chips were found, so beeps still play on a radio that refuses every key-up. A board that
 hasn't attached the modem gets no stream: `hrc_audio_pcm_start` returns false, and the beep counts in `beep.no_stream`.
 
 The FIFO takes two pushes from empty (64 samples, 8 ms) before b31 sets (measured), less than one 20 ms PCM block.
@@ -1073,7 +1073,10 @@ The audio is not squelched: it carries noise while no signal is present, so a de
 Receiver noise reaches full scale (peak 32767) with the reset AF gain (measured).
 
 RadioFoundry reads it in the system interrupt (`platform/hrc7000/fm_rx_audio.c`): the DMR glue owns that interrupt and calls
-an FM hook for bit 14, in FM too, and the hook copies each half into a 128 ms ring for the APRS demodulator.
+an FM hook for bit 14, in FM too, and the hook copies each half into a 128 ms ring. The ring has a reader each for the
+APRS demodulator and the host audio stream ([usb-audio.md](usb-audio.md) 9.1), each with its own read position: the
+first reader to start turns the copy on, the last to stop turns it off. A half is dropped when it would overwrite
+samples a reader hasn't taken.
 
 ---
 
@@ -1119,6 +1122,10 @@ air (10.4; [feature-matrix.md](../feature-matrix.md) has which radios).
 | Interrupts | System (bit 14 copy half, bit 12 PHY_RDY), both timeslot vectors, RF TX. Their handlers run from RAM (9 #15) |
 | Mode changes | Leaving DMR under a session ends any transmission (PA off, `AIR_EV_TX_DONE`) and stops receive; the next DMR entry sets the copy up again |
 | Events | From the interrupts through an 8-entry queue to the modem task, which calls the session's callback. TX_SPACE events in a row merge into one; the last entry is kept for TX_DONE |
+
+A board with a receive filter for a particular waveform can select it in the optional `rx_profile` hook.
+The provider passes the profile after a successful open and NULL on close, with modem interrupts masked.
+The raw receive tap does not open a waveform session.
 
 ### 10.1 Receive: the FM receive copy
 

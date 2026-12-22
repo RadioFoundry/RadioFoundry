@@ -20,7 +20,8 @@ ID.
 | **Back** | Hides the screen |
 
 The same radio's emergency again within 30 s of its last activity (repeated alarms, the call that follows) doesn't
-raise a second alert.
+raise a second alert, even if another station raised an alert in between. The radio remembers the eight most
+recently active emergency sources.
 
 ## Declaring an emergency
 
@@ -44,6 +45,9 @@ motor, pulses. Keep holding to the end (3 s from the press by default) to reques
 | Press **Back** on Home while the radio transmits for the emergency | The open mic stops. The radio stays in emergency |
 | Hold again, during an emergency | "HOLD TO CANCEL" counts down; at the end CANCELED. Let go early and it stays on |
 | Press **Back** twice on Home, when no key is set to Emergency | The emergency ends |
+
+SENT confirms that at least one alarm left the radio. Other repeats can fail, and the radio cannot confirm
+that anyone received the alarm.
 
 Until you cancel it, Home's bottom row is red and says so: "EMERGENCY  Back: mic off" while the radio transmits,
 then "EMERGENCY  Hold <key> to end", with the name of whichever key holds Emergency in Settings > Keys. With no key set

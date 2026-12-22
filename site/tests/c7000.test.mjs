@@ -49,7 +49,7 @@ test("the universal stub decodes to its SHA-256 and fits every way in", async ()
 	// The stub feeds the watchdog in its wait and read loops; RadioFoundry leaves it running (docs/spec/watchdog.md 3.2): the
 	// feed value 0x55AADD22 is in the image
 	assert.ok(Buffer.from(stubs.image).includes(Buffer.from([0x22, 0xDD, 0xAA, 0x55])), "the stub feeds the watchdog");
-	// boot ROM / first stage, RadioFoundry on the DM-32UV and DM-1801 Pro, the DB25-D with and without DMR, a stock DB25-D's console
+	// boot ROM / BL2, RadioFoundry on the DM-32UV and DM-1801 Pro, the DB25-D with and without DMR, a factory DB25-D's console
 	for (const [load, win] of [[0x10000, null], [0x17000, [0x17000, 0x18000]], [0x1D000, [0x1D000, 0x12000]], [0x30000, [0x30000, 0x20000]], [0x54000, null]])
 		univFits(stubs.image, load, win);
 	assert.throws(() => univFits(stubs.image, 0x30800), StubError);		// overlaps its run copy
@@ -98,7 +98,7 @@ test("#sim=<board>: every C7 stub radio's fake comes from its data", async () =>
 		assert.ok(FB.boards[r.id].debuglink_names.includes(o.board), r.id);
 		assert.equal(o.codecId, FB.boards[r.id].codec.id, r.id);
 		const sim = await c7000Simulation(C, r.id, 7000, r);
-		const fs = r.flash.first_stage;
+		const fs = r.flash.bl2;
 		const head = [...sim.progmem.subarray(C.app_start, C.app_start + 4)].map((x) => x.toString(16).padStart(2, "0")).join("");
 		if (fs) assert.equal(head, fs.head, `${r.id}: the stock application starts as the vendor loader checks`);
 		// a stock console's version string is where the console's build check reads it
@@ -149,7 +149,7 @@ async function mainStub(r) {
 	return s;
 }
 
-test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose first stage takes the stub", async (t) => {
+test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose BL2 takes the stub", async (t) => {
 	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88" });
 	t.after(() => r.stop());
 	const main = await mainStub(r);
@@ -163,7 +163,7 @@ test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose first 
 	await s.waitForRom(3000);
 	const image = stubFor(C, "gd88b", stubs.image);
 	await s.loadThroughRom(image, stubs.load);
-	assert.ok(r.events.includes("first stage (second SoC)") && r.state === "stub" && r.passUp);
+	assert.ok(r.events.includes("BL2 (second SoC)") && r.state === "stub" && r.passUp);
 	assert.ok(equal(r.loaded.subarray(0, image.length), image), "B got the patched image");
 	await s.configure(C.boards.gd88b.stub_board, ledFor(C, "gd88b"));
 	assert.equal(r.stubCfg.board, C.boards.gd88b.stub_board.id, "the gd88b profile reached B's stub");
@@ -225,7 +225,7 @@ test("GD-88 receiver B without RadioFoundry: the pass reaches nothing; a stub wi
 	await s.configure(C.boards.gd88.stub_board, ledFor(C, "gd88"));
 	await s.passTo(C.boards.gd88b.stub_board.bridge);
 	await assert.rejects(new Stub(r.stream, { log: quiet }).waitForRom(600));
-	assert.ok(!r.events.includes("first stage (second SoC)"));
+	assert.ok(!r.events.includes("BL2 (second SoC)"));
 	assert.ok(await s.passExit(), "A's stub still takes the cable back");
 	const old = await radio("rfoundry", { rx2: true, board: "GD-88", stubPass: false });
 	t.after(() => old.r.stop());
@@ -1336,6 +1336,30 @@ test("a program memory dump of this radio with no codec restores, but never give
 	const bo = await openVendorFile("d.bin", blank, fb, id);
 	assert.equal(bo.best, null);
 	assert.throws(() => vendorBundle(radioInfo, { path: "d.bin", data: blank, match: { kind: "key", board: id } }, C), (e) => e.code === "unmapped");
+});
+
+test("an unrecognized file as long as the radio's program memory is offered for mapping on every radio, never as a restore", async () => {
+	const fb = json("flash-boards.json");
+	for (const id of Object.keys(C.boards)) for (const sig of [false, true]) {
+		const dump = new Uint8Array(c7.totalSize(C, id)).fill(0xA5);	// no bootloader ID this page knows
+		if (sig) {	// a codec no profile describes
+			new DataView(dump.buffer).setUint32(C.app_start + 0x2000, C.codec_sig[0], true);
+			new DataView(dump.buffer).setUint32(C.app_start + 0x2004, C.codec_sig[1], true);
+		}
+		const opened = await openVendorFile("program-memory.bin", dump, fb, id);
+		assert.equal(opened.best, null, "names no radio, so it never restores");
+		assert.equal(explain.pickProblem(opened, id).problem, sig ? "unmapped" : "not-vendor");
+		const offer = analysisCandidate(opened, fb, id);
+		assert.equal(offer?.reason, "progmem-dump", id);
+		assert.ok(offer.unsure, "the text says the page can't tell what it is");
+		assert.equal(offer.file.data, dump, "sent whole");
+		// cut short, another radio's, or RadioFoundry itself: nothing to map
+		const not = async (edit) => { const d = dump.slice(); return analysisCandidate(await openVendorFile("d.bin", edit(d) || d, fb, id), fb, id); };
+		const named = Object.entries(C.boards).find(([b, x]) => b !== id && x.bootloader_id)[1].bootloader_id;
+		assert.equal(await not((d) => d.subarray(0, d.length - 4096)), null);
+		assert.equal(await not((d) => void d.set(new TextEncoder().encode(named), 0x100)), null);
+		assert.equal(await not((d) => void d.set(new TextEncoder().encode("RadioFoundry"), C.app_start + 0x400)), null);
+	}
 });
 
 test("a pick nothing in which serves is logged with its problem and why, not as an empty record", async () => {

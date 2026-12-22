@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "sin definir"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "No"
@@ -217,7 +217,7 @@ msgctxt "APRS_BANNER_MSG_FROM"
 msgid "APRS message from "
 msgstr "Mensaje APRS de "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
+#: core/ui/ui_app.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "TOAST_SAVE_FAILED"
 msgid "Couldn't save: try again"
 msgstr "No se guardó: reintenta"
@@ -558,6 +558,11 @@ msgid "VOX on: speak to transmit"
 msgstr "VOX on: habla para transmitir"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_TIMESLOT_SFR"
+msgid "The SFR role sets the timeslot"
+msgstr "La función SFR fija el timeslot"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TIMESLOT_1"
 msgid "Timeslot 1"
 msgstr "Timeslot 1"
@@ -786,6 +791,21 @@ msgstr "Batería "
 msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
 msgstr "%: cargar pronto"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RECEIVING"
+msgid "{Receiving update|Receiving}"
+msgstr "{Recibiendo actualización|Recibiendo}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_VERIFYING"
+msgid "{Verifying update|Verifying}"
+msgstr "{Verificando actualización|Verificando}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RESTARTING"
+msgid "{Restarting to install|Restarting}"
+msgstr "{Reiniciando para instalar|Reiniciando}"
 
 #: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
@@ -1017,7 +1037,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA por USB"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "Sí"
@@ -1122,10 +1142,350 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Paquetes"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK elegir  Atrás"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_DEVICE"
+msgid "Device"
+msgstr "Dispositivo"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_PTT_BUTTON"
+msgid "PTT button"
+msgstr "Botón PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_HEADSET"
+msgid "Headset"
+msgstr "Auricular con mic"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_CAR_KIT"
+msgid "Car kit"
+msgstr "Kit de coche"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_HEADPHONES"
+msgid "Headphones"
+msgstr "Auriculares"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_SPEAKER_MIC"
+msgid "Speaker mic"
+msgstr "Micrófono altavoz"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_PHONE"
+msgid "Phone or computer"
+msgstr "Teléfono u ordenador"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_OFF"
+msgid "Turn Bluetooth on first"
+msgstr "Activa Bluetooth primero"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_CONNECT_FROM_PEER"
+msgid "Connect from the phone or computer"
+msgstr "Conéctate desde el teléfono o el ordenador"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "No en esta radio"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_NOTHING_LINKED"
+msgid "No device connected"
+msgstr "Ningún dispositivo conectado"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_EMPTY_NO_PAIRED"
+msgid "No paired devices"
+msgstr "No hay dispositivos emparejados"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_STARTING"
+msgid "Bluetooth is still starting"
+msgstr "Bluetooth aún se inicia"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_DEVICE"
+msgid "Pair a device"
+msgstr "Emparejar dispositivo"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_PTT_BUTTON"
+msgid "Pair a PTT button"
+msgstr "Emparejar botón PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIRED_DEVICES"
+msgid "Paired devices"
+msgstr "Dispositivos emparejados"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DISCONNECT_ALL"
+msgid "Disconnect all"
+msgstr "Desconectar todo"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET_ALL"
+msgid "Forget all devices"
+msgstr "Olvidar todos"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_RADIO_NAME"
+msgid "Radio name"
+msgstr "Nombre de la radio"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PIN"
+msgid "Pairing PIN"
+msgstr "PIN de emparejamiento"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PTT_BUTTON_PRESS"
+msgid "PTT button press"
+msgstr "Pulsar botón PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_HEADSET_MIC"
+msgid "Headset mic level"
+msgstr "Nivel mic auricular"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_HEADSET_VOLUME"
+msgid "Headset volume"
+msgstr "Volumen auricular"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_RADIO_SPEAKER_TOO"
+msgid "Radio speaker too"
+msgstr "También altavoz radio"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_COMPUTER_LINK"
+msgid "Computer link"
+msgstr "Enlace con ordenador"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_TOGGLES"
+msgid "Toggles"
+msgstr "Alterna"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_HOLD"
+msgid "Hold"
+msgstr "Mantener"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_NO_MODULE"
+msgid "No Bluetooth module found"
+msgstr "No hay módulo Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_OFF"
+msgid "Bluetooth is off"
+msgstr "Bluetooth apagado"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_STARTING"
+msgid "Starting"
+msgstr "Iniciando"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_READY"
+msgid "Ready, nothing connected"
+msgstr "Listo, nada conectado"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_ONE_CONNECTED"
+msgid "1 device connected"
+msgstr "1 dispositivo conectado"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_N_CONNECTED"
+msgid " devices connected"
+msgstr " dispositivos conectados"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "TOAST_SAVED"
+msgid "Saved"
+msgstr "Guardado"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PIN_DIGITS"
+msgid "A PIN is 4 or 6 digits"
+msgstr "El PIN tiene 4 o 6 dígitos"
+
+#: core/ui/ui_bt.c
+msgctxt "TOAST_BUSY_TRY_AGAIN"
+msgid "Busy: try again"
+msgstr "Ocupado: reintenta"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PRESS_PTT_BUTTON"
+msgid "Press the PTT button to pair"
+msgstr "Pulsa el botón PTT para emparejar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_DISCONNECTING"
+msgid "Disconnecting"
+msgstr "Desconectando"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_position.c
+msgctxt "HINT_OK_CHANGE_BACK"
+msgid "OK change  Back"
+msgstr "OK cambiar  Atrás"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_CONNECTED"
+msgid "Connected"
+msgstr "Conectado"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_SEARCHING"
+msgid "Searching. Put the device in pairing mode."
+msgstr "Buscando. Pon el dispositivo en modo de emparejamiento."
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_NONE_FOUND"
+msgid "No devices found. OK searches again."
+msgstr "No se encontraron dispositivos. OK busca de nuevo."
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_CONNECTING"
+msgid "Connecting"
+msgstr "Conectando"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIR"
+msgid "Pair a Device"
+msgstr "Emparejar dispositivo"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK conectar  Atrás"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIRED"
+msgid "Paired Devices"
+msgstr "Dispositivos emparejados"
+
+#: core/ui/ui_bt.c core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "HINT_OK_PICK_BACK"
+msgid "OK pick  Back"
+msgstr "OK elegir  Atrás"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_KEEP_DEVICES"
+msgid "No, keep them"
+msgstr "No, conservarlos"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET_ALL_YES"
+msgid "Yes, forget all"
+msgstr "Sí, olvidar todos"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_ALL_FORGOTTEN"
+msgid "All devices forgotten"
+msgstr "Dispositivos olvidados"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ASK_FORGET_ALL"
+msgid "Forget every paired device and end every Bluetooth connection?"
+msgstr "¿Olvidar todos los dispositivos emparejados y cerrar todas las conexiones Bluetooth?"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_FORGET_ALL"
+msgid "Forget All"
+msgstr "Olvidar todos"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+msgid "OK choose  Back cancel"
+msgstr "OK elegir  Atrás cancelar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_CONNECT"
+msgid "Connect"
+msgstr "Conectar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "Desconectar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_AUTO_CONNECT"
+msgid "Auto connect"
+msgstr "Conexión automática"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET"
+msgid "Forget"
+msgstr "Olvidar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DEV_AUDIO"
+msgid "Audio"
+msgstr "Audio"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DEV_PTT"
+msgid "PTT and keys"
+msgstr "PTT y teclas"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_NOT_THIS_DEVICE"
+msgid "n/a"
+msgstr "n/d"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_FORGOTTEN"
+msgid "Device forgotten"
+msgstr "Dispositivo olvidado"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_NOT_THIS_DEVICE"
+msgid "This kind of device can't do that"
+msgstr "Este tipo de dispositivo no lo admite"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "Emparejar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_REFUSE_PAIR"
+msgid "Don't pair"
+msgstr "No emparejar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_WANTS_TO_CONNECT"
+msgid "wants to connect"
+msgstr "quiere conectarse"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PAIRED"
+msgid "Paired"
+msgstr "Emparejado"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIR_REQUEST"
+msgid "Bluetooth Pairing"
+msgstr "Emparejar Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_HINT_OK_CHOOSE_BACK_NO"
+msgid "OK choose  Back no"
+msgstr "OK elegir  Atrás no"
 
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
@@ -1231,6 +1591,11 @@ msgstr "Zona A: "
 msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "No hay otra zona"
+
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "Zona vacía"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
@@ -1356,11 +1721,6 @@ msgstr "{OK escuchar  0-9 buscar  Atrás|OK escuchar  Atrás}"
 msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "Zona para"
-
-#: core/ui/ui_dual.c core/ui/ui_menus.c
-msgctxt "HINT_OK_PICK_BACK"
-msgid "OK pick  Back"
-msgstr "OK elegir  Atrás"
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "TITLE_CONTACTS"
@@ -2173,11 +2533,6 @@ msgid "OK go  0-9 find  Back"
 msgstr "OK ir  0-9 buscar  Atrás"
 
 #: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "Zona vacía"
-
-#: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
 msgid "That's the most it can hold"
 msgstr "Máximo alcanzado"
@@ -2818,11 +3173,6 @@ msgid "Delete Zone"
 msgstr "Borrar zona"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
-msgid "OK choose  Back cancel"
-msgstr "OK elegir  Atrás cancelar"
-
-#: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_TX_CONTACT"
 msgid "TX Contact"
 msgstr "Contacto TX"
@@ -3141,11 +3491,6 @@ msgstr "Radio: "
 msgctxt "MYID_TOAST_YSF_CALL_CHARS"
 msgid "Letters, digits, - and / only"
 msgstr "Solo letras, dígitos, - y /"
-
-#: core/ui/ui_menus.c
-msgctxt "TOAST_SAVED"
-msgid "Saved"
-msgstr "Guardado"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -4418,11 +4763,6 @@ msgid "Advanced"
 msgstr "Avanzado"
 
 #: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "No en esta radio"
-
-#: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
 msgid "0-9 open  Back"
 msgstr "0-9 abrir  Atrás"
@@ -4491,6 +4831,11 @@ msgstr " paso"
 msgctxt "SIG_UNIT_STEPS"
 msgid " steps"
 msgstr " pasos"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Sin módulo Bluetooth"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
@@ -4563,11 +4908,6 @@ msgid "No GPS on this radio"
 msgstr "Sin GPS en esta radio"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
-msgid "No Bluetooth module found"
-msgstr "Sin módulo Bluetooth"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
 msgid "DMR position: not in this build"
 msgstr "Posición DMR: no disponible"
@@ -4596,11 +4936,6 @@ msgstr "Los ajustes se guardan al cambiarlos"
 msgctxt "EMERG_SETTINGS_HINT"
 msgid "Hold 1-10 s, Emergency key On/Off, Alert Beep+vibrate/Silent"
 msgstr "Pulsación 1-10 s, Tecla emergencia Sí/No, Aviso Tono+vibración/Silencioso"
-
-#: core/ui/ui_menus.c core/ui/ui_position.c
-msgctxt "HINT_OK_CHANGE_BACK"
-msgid "OK change  Back"
-msgstr "OK cambiar  Atrás"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
