@@ -2308,7 +2308,7 @@
  "editor.problem.out_of_band": "Il campo {field} è fuori dalle bande della radio.",
  "editor.problem.bad_tone": "Il campo {field} non è un tono CTCSS o DCS valido.",
  "editor.problem.range": "Il campo {field} deve essere tra {min} e {max}.",
- "editor.problem.no_contact": "Il canale non ha un contatto TX né un gruppo nella sua lista gruppi RX: il PTT chiama il gruppo 9.",
+ "editor.problem.no_contact": "Il canale non ha né un contatto TX né un gruppo nella sua lista gruppi RX: il PTT chiama il gruppo 9.",
  "editor.problem.dangling": "Il campo {field} rimanda al record {number}, che non è memorizzato.",
  "editor.problem.duplicate": "Un altro canale ha lo stesso nome.",
  "editor.problem.empty": "La zona non ha canali.",

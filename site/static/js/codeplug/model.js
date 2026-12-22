@@ -309,8 +309,9 @@ export function followListen(c) {
 // --- Validation ---
 
 // Whether PTT on a DMR channel has a target in the codeplug: its TX contact, else a contact of its RX group list that
-// isn't private, as the radio's codeplug_channel_talk_contact() picks. A list entry that is a number is a missing record
-const hasTalkTarget = (c) => !!c.contact || !!c.rxList?.contacts?.some((x) => typeof x === "object" && x.type !== "private");
+// isn't private, as the radio's codeplug_channel_talk_contact() picks. A number is a missing record: skipped in the list,
+// while a missing TX contact has its own warning ("dangling")
+const hasTalkTarget = (c) => !!c.contact || !!c.rxList?.contacts?.some((x) => x?.type && x.type !== "private");
 
 // Problems as {level: "error" | "warning", table, item, field, code, params}; the page words them
 export function validate(m, { bands = null, features = null } = {}) {

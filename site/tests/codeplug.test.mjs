@@ -243,9 +243,12 @@ test("a DMR channel without a TX contact is warned only when its RX group list g
 	const ch = (name, fields) => newChannel({ name, mode: "dmr", ...fields });
 	const list = (...contacts) => ({ number: null, name: "L", contacts });
 	m.channels.push(ch("contact", { contact: group }), ch("group", { rxList: list(group) }), ch("private first", { rxList: list(priv, group) }),
-		ch("all call", { rxList: list(all) }), ch("rx only", { rxOnly: true }), newChannel({ name: "fm" }),
+		ch("all call", { rxList: list(all) }), ch("missing first", { rxList: list(7, group) }), ch("rx only", { rxOnly: true }), newChannel({ name: "fm" }),
 		ch("no list"), ch("empty list", { rxList: list() }), ch("private", { rxList: list(priv) }), ch("missing", { rxList: list(7) }), ch("missing list", { rxList: 7 }));
 	assert.deepEqual(validate(m).filter((p) => p.code === "no_contact").map((p) => p.item.name), ["no list", "empty list", "private", "missing", "missing list"]);
+	// a TX contact that isn't stored has its own warning
+	m.channels = [ch("missing contact", { contact: 7 })];
+	assert.deepEqual(validate(m).filter((p) => p.table === "channels").map((p) => p.code), ["dangling"]);
 });
 
 test("the air band and broadcast FM are receive only: a DMR channel there is warned", () => {
