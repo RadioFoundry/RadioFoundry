@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """FM receive. test_noaa_receive, no transmission: the VFO on a NOAA weather radio station (--noaa-mhz, the rig's) opens
-the squelch or shows an RSSI above the floor within a few seconds. Depends on reception at the bench, so it is optional:
-test_fm_receive_bench is the same check with the bench's carrier. A radio whose bands miss NOAA hears the bench board's
+the squelch, or reads RSSI_RISE_DB over an empty channel, within a few seconds. Depends on reception at the bench, so
+it is optional: test_fm_receive_bench is the same check with the bench's carrier. A radio whose bands miss NOAA hears the bench board's
 FM transmitter on --fm-mhz instead (--allow-rf, --bench-api): short keys of a 1 kHz tone with no sub-audio tone, the
 run's output saying so (a pass there isn't NOAA coverage).
 
@@ -32,6 +32,7 @@ import pytest
 from rfoundry_hil import skip
 from hil_config import rig
 
+RSSI_RISE_DB = 6        # a signal's least RSSI over an empty channel's, which differs by radio
 BENCH_FM_S = 3.0        # the bench's 1 kHz tone, under the 10 s key limit with the lead and tail
 FALLBACK_PROGRAM = [{"kind": "tone", "hz": 1000, "s": BENCH_FM_S, "level": 0.6}]
 
@@ -72,10 +73,18 @@ def test_noaa_receive(radio, pytestconfig, request):
     mhz, bench = fm_source(radio, pytestconfig, request)
     hz = round(mhz * 1e6)
     radio.skip_out_of_band(hz)
-    floor = pytestconfig.getoption("--rssi-floor")
+
+    def tune(to):
+        radio.link.vfo_set(to)
+        radio.wait_for(lambda v: v.get("rx_hz") == str(to) and v.get("mode") == "fm", what="VFO tuned")
+
     with radio.vfo_session():
-        radio.link.vfo_set(hz)
-        radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="VFO tuned")
+        # The empty channel: 2 MHz over the station, the bench's own frequency before it transmits
+        tune(hz if bench else hz + 2_000_000)
+        time.sleep(0.5)
+        quiet = _listen(radio, 2)[1]
+        tune(hz)
+        time.sleep(0.5)         # past the last channel's reading
         best, opened = -999, False
         if bench is None:
             end = time.monotonic() + 10
@@ -93,8 +102,9 @@ def test_noaa_receive(radio, pytestconfig, request):
                     opened = opened or v["state"] == "rx"
                     time.sleep(0.2)
                 print(f"bench FM: opened {opened}, best RSSI {best} dBm; bench {tx.wait(5)}")
-        assert opened or best > floor, (f"no signal on {hz / 1e6:.3f} MHz in 10 s: best RSSI {best} dBm "
-                                        f"(floor {floor}); squelch {radio.core()['squelch']}")
+        assert opened or best >= quiet + RSSI_RISE_DB, (
+            f"no signal on {hz / 1e6:.3f} MHz in 10 s: best RSSI {best} dBm, {quiet} dBm on an empty one; "
+            f"squelch {radio.core()['squelch']}")
 
 
 WIDE_LEVELS = (128, 180, 255)    # the bench's FM levels: a signal only weak ones leave near the squelch's threshold
