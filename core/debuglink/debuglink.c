@@ -218,13 +218,26 @@ static size_t cmd_reset(uint8_t *out)
 
 // --- version ---
 
-static size_t cmd_version(uint8_t *out, size_t cap)
+// The build's keys. dl_text, not dl_text_kv_str: that cuts a value at 39 characters, and a cut off= list would read as
+// complete
+static void version_build(dl_text_t *t)
+{
+	dl_text(t, "start=%s\n", build_start_now());
+	dl_text(t, "preset=%s\n", build_preset);
+	dl_text(t, "off=%s\n", build_off);	// may be empty: present, it says the build is known in full
+}
+
+static size_t cmd_version(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	dl_text_t t;
 	const hal_display_t *d = board.display;
 
 	out[0] = DL_ST_OK;
 	dl_text_init(&t, (char *)out + 1, cap - 1);
+	if (len >= 1 && req[0] == DL_VERSION_BUILD) {
+		version_build(&t);
+		return 1 + t.len;
+	}
 	dl_text(&t, "proto=%u\nview=%u\n", DL_PROTO_VERSION, DL_VIEW_VERSION);
 	dl_text_kv_str(&t, "git", RFOUNDRY_GIT);
 	if (RFOUNDRY_GIT_TIME != 0u) {
@@ -253,11 +266,8 @@ static size_t cmd_version(uint8_t *out, size_t cap)
 	if (CONFIG_FM_TX_TONES) {
 		dl_text(&t, "tone_burst_max_ms=%u\n", INPUT_INJECT_MAX_MS);	// the burst ends by itself (TONE_BURST, op 23)
 	}
-	// last: a long list that doesn't fit drops only itself (a host then treats the build as unknown). dl_text, not
-	// dl_text_kv_str: that cuts a value at 39 characters, and a cut off= list would read as complete
-	dl_text(&t, "start=%s\n", build_start_now());
-	dl_text(&t, "preset=%s\n", build_preset);
-	dl_text(&t, "off=%s\n", build_off);	// may be empty: present, it says the build is known in full
+	// last: a long list that doesn't fit drops only itself, and the host asks for DL_VERSION_BUILD
+	version_build(&t);
 	return 1 + t.len;
 }
 
@@ -518,8 +528,8 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 	case DL_OP_VFO:
 		radio_req_vfo(a[0] != 0);
 		break;
-	case DL_OP_VFO_SET:
-		radio_req_vfo_set(get32(a));
+	case DL_OP_VFO_SET:	// RX, then TX if given: without it the VFO is simplex, whatever split it had
+		radio_req_vfo_set_tx(get32(a), len >= 9u ? get32(a + 4) : get32(a));
 		break;
 	case DL_OP_VFO_STEP:
 		radio_req_vfo_step((int8_t)a[0]);
@@ -913,7 +923,7 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 		memcpy(out + 1, req, len);
 		return 1u + len;
 	case DL_CMD_VERSION:
-		return cmd_version(out, cap);
+		return cmd_version(req, len, out, cap);
 	case DL_CMD_GET_DIAG:
 		return cmd_get_diag(req, len, out, cap);
 	case DL_CMD_RESET_COUNTERS:

@@ -311,7 +311,7 @@ A burst that fails its CRC still gets its event (flag 01 clear), though no uplin
 | SET_FREQ | the repeater pair: RX = f_in (not used by this half), TX = f_out; RF level capped by the power cap. A retune restarts the slot clock (new epoch) and drops the buffers |
 | SET_CONFIG | duplex flag clear (simplex flag set is accepted too); color code for the outbound; the rest as `mmdvm-protocol.md` 2.5. The SFR trigger never fires in a role |
 | SET_MODE | 02 DMR: normal; 00 idle: buffers dropped, keying ends after the burst on air |
-| DMR_START `1D 01` / `1D 00` | key the continuous outbound / unkey once what is buffered has gone out (at most 1 s). ACKed |
+| DMR_START `1D 01` / `1D 00` | key the continuous outbound / unkey once the core and modem buffers have gone out (at most 1 s). ACKed |
 | DMR_DATA1 / DMR_DATA2 | one 33-byte burst for outbound slot 1 / 2, as a host builds it (BS sync, control byte 00 allowed: classified from the burst as in 2.8). Queued per slot. The first frame while unkeyed keys up too. Silent on success (as MMDVM boards); NAK 5 when that slot's buffer is full, NAK 2 in the cool-down, NAK 4 wrong length |
 | DMR_SHORTLC `1C <9 bytes>` | the CACH short LC, sent from the next 4-CACH boundary and repeated every 120 ms until replaced (section 5.3). ACKed |
 | DMR_ABORT `1E <slot>` | drop what is buffered for that slot (not yet on air). ACKed |
@@ -411,7 +411,7 @@ the next gap between calls (a stream that ends drains, a new one prebuffers agai
 
 ### 5.6 Keying and the power / duty guard
 
-- Keyed by DMR_START 01 or the first DMR_DATA; unkeyed by DMR_START 00 (after the buffers drain, at most 1 s), SET_MODE
+- Keyed by DMR_START 01 or the first DMR_DATA; unkeyed by DMR_START 00 (after the core and modem buffers drain, at most 1 s), SET_MODE
   idle, DMR_ABORT of both slots while idle, the end of the role, or the guard.
 - **Power**: the RF level from SET_FREQ is capped by the role's power cap (default 64, about 25 %: the lowest step on
   most boards). A handheld's PA and battery aren't made for continuous transmission; use mains power and a low step.
