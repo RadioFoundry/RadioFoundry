@@ -2308,7 +2308,7 @@
  "editor.problem.out_of_band": "The {field} is outside the radio's bands.",
  "editor.problem.bad_tone": "The {field} is not a valid CTCSS or DCS tone.",
  "editor.problem.range": "The {field} must be between {min} and {max}.",
- "editor.problem.no_contact": "The channel has no TX contact and no talkgroup in its RX group list: PTT calls talkgroup 9.",
+ "editor.problem.no_contact": "No TX contact set: PTT calls talkgroup 9.",
  "editor.problem.dangling": "The {field} refers to record {number}, which is not stored.",
  "editor.problem.duplicate": "Another channel has the same name.",
  "editor.problem.empty": "The zone has no channels.",

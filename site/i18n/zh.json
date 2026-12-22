@@ -2308,7 +2308,7 @@
  "editor.problem.out_of_band": "{field} 超出电台的频段范围。",
  "editor.problem.bad_tone": "{field} 不是有效的 CTCSS 或 DCS 亚音。",
  "editor.problem.range": "{field} 必须在 {min} 到 {max} 之间。",
- "editor.problem.no_contact": "信道没有发射联系人，其接收组列表中也没有通话组：按 PTT 会呼叫通话组 9。",
+ "editor.problem.no_contact": "未设置发射联系人：按 PTT 会呼叫通话组 9。",
  "editor.problem.dangling": "{field} 指向未存储的记录 {number}。",
  "editor.problem.duplicate": "另一个信道使用了相同名称。",
  "editor.problem.empty": "区域中没有信道。",
