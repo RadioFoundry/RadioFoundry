@@ -67,8 +67,8 @@ A radio whose memory chip is too small for RadioFoundry's settings area can't st
 says so instead of reading it ([radios](23-radios.md) lists the models where this can happen).
 
 Write to Radio is blocked while the **Problems** tab lists errors, such as a name that is too long or a frequency that
-isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel without a TX contact, don't
-block it.
+isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel with neither a TX contact nor a
+talkgroup in its RX group list ([PTT calls talkgroup 9](09-dmr.md)), don't block it.
 
 A browser can't reach a radio in USB network mode. There, choose **Save > For USB Network** and send the file with
 TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
@@ -275,7 +275,7 @@ A new channel takes the editor's defaults for the columns the file leaves out, e
 in the file it transmits on its RX frequency, and with one the editor can't read it is receive only.
 The editor reads files saved as UTF-8, GBK (Chinese) or Windows-1252 (Western European), the encodings spreadsheet
 programs use.
-A new channel whose Mode is neither FM nor DMR, such as NXDN, is skipped.
+In the Mode column, Analog is read as FM and Digital as DMR. A new channel with any other mode, such as NXDN, is skipped.
 Values the editor can't take are listed by row and column after the import. A channel's TX timeout rounds up to the
 next 15 s step, as the radio stores it (100 s becomes 105 s).
 

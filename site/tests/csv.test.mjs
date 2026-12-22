@@ -175,6 +175,40 @@ test("a new channel whose Mode can't be read is skipped, never added in another 
 	assert.deepEqual(m.channels.map((c) => [c.name, c.mode]), [["Local", "fm"]]);
 });
 
+test("Analog and Digital under Channel Type are read as FM and DMR (#2093)", () => {
+	const m = empty();
+	const r = importTable(m, "Name,RX Frequency,TX Frequency,Channel Type\nA,446.1,446.1,Analog\nB,446.2,446.2,Digital\nC,446.3,446.3, ANALOG \nD,446.4,446.4,digital\n");
+	assert.deepEqual(r.problems, []);
+	assert.deepEqual(m.channels.map((c) => [c.name, c.mode]), [["A", "fm"], ["B", "dmr"], ["C", "fm"], ["D", "dmr"]]);
+	// the export keeps the editor's own words
+	assert.deepEqual(parse(exportTable(m, "channels")).slice(1).map((row) => row[2]), ["FM", "DMR", "FM", "DMR"]);
+});
+
+test("Analog and Digital switch an existing channel's mode, as FM and DMR do (#2093)", () => {
+	for (const [word, from, to] of [["Analog", "dmr", "fm"], ["Digital", "fm", "dmr"]]) {
+		const m = empty();
+		m.channels.push(newChannel({ number: 1, name: "Calling", mode: from }));
+		assert.deepEqual(importTable(m, `Name,RX Frequency,Channel Type\nCalling,446.3,${word}\n`).problems, [], word);
+		assert.deepEqual(m.channels.map((c) => c.mode), [to], word);
+	}
+});
+
+test("Channel Type takes FM and DMR, and refuses words that name no mode the editor has (#2093)", () => {
+	const head = "Name,RX Frequency,TX Frequency,Channel Type\n";
+	for (const [word, mode] of [["FM", "fm"], ["dmr", "dmr"]]) {
+		const m = empty();
+		assert.deepEqual(importTable(m, `${head}Calling,446.3,446.3,${word}\n`).problems, [], word);
+		assert.deepEqual(m.channels.map((c) => c.mode), [mode], word);
+	}
+	// "constructor" is a key every plain object has
+	for (const word of ["NXDN", "D-Digital", "constructor"]) {
+		const m = empty();
+		const r = importTable(m, `${head}Calling,446.3,446.3,${word}\n`);
+		assert.deepEqual(r.problems.map((p) => [p.row, p.column, p.code, p.params.allowed, p.skipped]), [[2, "Mode", "bad_value", "FM, DMR", true]], word);
+		assert.deepEqual(m.channels, [], word);
+	}
+});
+
 test("references by name, '#n' for duplicate names, and problems for unknown ones", () => {
 	const m = empty();
 	const c1 = newChannel({ number: 1, name: "Same" }), c2 = newChannel({ number: 2, name: "Same" }), c3 = newChannel({ number: 3, name: "Other" });

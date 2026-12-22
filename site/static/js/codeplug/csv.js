@@ -169,6 +169,9 @@ const asWord = (words, dflt, lo, hi) => (s) => {
 const POWER = { ...POWER_NAMES };
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
+// The words a CPS writes under Channel Type. Read only: in MODES they would become a channel's mode and go into exports
+const CPS_MODES = new Map([["analog", "fm"], ["digital", "dmr"]]);
+const asMode = (s) => CPS_MODES.get(s.trim().toLowerCase()) ?? asWord(MODES, "fm")(s);
 const TYPES = Object.fromEntries(CALL_TYPES.map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
 
 // --- References by name ---
@@ -317,7 +320,7 @@ export const TABLES = {
 		columns: [
 			NUMBER(LIMITS.channels),
 			c("Name", "name", asName(LIMITS.name), undefined, ["Channel Name", "Channel"]),
-			c("Mode", "mode", asWord(MODES, "fm"), (r) => MODES[r.mode], ["Channel Mode", "Channel Type", "Type"]),
+			c("Mode", "mode", asMode, (r) => MODES[r.mode], ["Channel Mode", "Channel Type", "Type"]),
 			c("RX Frequency (MHz)", "rxHz", asFreq(), (r) => mhz(r.rxHz), ["RX Frequency", "RX Freq", "Receive Frequency", "RX"]),
 			c("TX Frequency (MHz)", "txHz", asFreq(), (r) => mhz(r.txHz), ["TX Frequency", "TX Freq", "Transmit Frequency", "TX"]),
 			c("Power", "power", asWord(POWER, 0, 0, 10), (r) => powerText(r.power), ["TX Power"]),
@@ -359,7 +362,7 @@ export const TABLES = {
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
-		// a Mode the file gives that is neither FM nor DMR skips a new row, rather than making it an FM channel
+		// a Mode the file gives that can't be read as FM or DMR skips a new row, rather than making it an FM channel
 		strict: ["mode"],
 		// A new channel the file gave no TX frequency transmits where it listens, never on the blank channel's default.
 		// With a TX cell that can't be read it is receive only, as a CHIRP row without a usable transmit frequency is
