@@ -15,6 +15,9 @@ enum {
 	CMD_STATUS1		= 0x05,
 	CMD_STATUS2		= 0x35,
 	CMD_STATUS3		= 0x15,
+	CMD_WRITE_STATUS1	= 0x01,
+	CMD_WRITE_STATUS2	= 0x31,
+	CMD_VOLATILE_SR_ENABLE	= 0x50,
 	CMD_JEDEC_ID		= 0x9F,
 	CMD_READ_SECURITY	= 0x48,
 	CMD_READ_UID		= 0x4B,
@@ -22,6 +25,8 @@ enum {
 
 #define STATUS1_BUSY	0x01u
 #define STATUS1_WEL	0x02u
+#define STATUS1_PROTECT	0x7Cu	// BP0-BP2, TB, SEC (W25Q; BP0-BP4 on GD25Q / PY25Q)
+#define STATUS2_CMP	0x40u	// complement protect: with BP clear, the whole chip is protected
 
 // Busy limits in 1 ms polls (datasheet maximums: page program 3 ms, 4 KB erase 400 ms)
 #define PROGRAM_POLLS	20u
@@ -80,6 +85,39 @@ static bool write_enable(const spi_nor_t *nor)
 	return command(nor, &cmd, 1, NULL, NULL, 0) && spi_nor_status(nor, 1, &st) && (st & STATUS1_WEL) != 0;
 }
 
+// One status register, written volatile (0x50 first): the bits come back at the next power-up, nothing wears, and
+// the OTP lock bits of status register 2 can't be set this way
+static bool write_status_volatile(const spi_nor_t *nor, uint8_t cmd, uint8_t value)
+{
+	static const uint8_t en = CMD_VOLATILE_SR_ENABLE;
+	return command(nor, &en, 1, NULL, NULL, 0) && command(nor, &cmd, 1, &value, NULL, 1) &&
+	       wait_ready(nor, PROGRAM_POLLS);
+}
+
+// Some chips arrive with block protection set (issue 648: every erase ignored, the codeplug never stored). Clear it for
+// this power-up; status register 2 only when CMP is set, written back as read twice alike but for CMP
+static void unprotect(spi_nor_t *nor)
+{
+	uint8_t sr1, sr2, again;
+	if (!spi_nor_status(nor, 1, &sr1) || !spi_nor_status(nor, 2, &sr2)) {
+		return;
+	}
+	if ((sr1 & STATUS1_PROTECT) == 0 && (sr2 & STATUS2_CMP) == 0) {
+		return;
+	}
+	nor->protect = (uint8_t)((sr1 & STATUS1_PROTECT) | ((sr2 & STATUS2_CMP) != 0 ? 0x80u : 0u));
+	if ((sr1 & STATUS1_PROTECT) != 0) {
+		(void)write_status_volatile(nor, CMD_WRITE_STATUS1, (uint8_t)(sr1 & ~STATUS1_PROTECT));
+	}
+	if ((sr2 & STATUS2_CMP) != 0 && spi_nor_status(nor, 2, &again) && again == sr2) {
+		(void)write_status_volatile(nor, CMD_WRITE_STATUS2, (uint8_t)(sr2 & ~STATUS2_CMP));
+	}
+	if (spi_nor_status(nor, 1, &sr1) && spi_nor_status(nor, 2, &sr2) && (sr1 & STATUS1_PROTECT) == 0 &&
+	    (sr2 & STATUS2_CMP) == 0) {
+		nor->protect |= 0x01u;	// cleared
+	}
+}
+
 bool spi_nor_probe(spi_nor_t *nor)
 {
 	static const uint8_t cmd = CMD_JEDEC_ID;
@@ -87,6 +125,7 @@ bool spi_nor_probe(spi_nor_t *nor)
 	nor->manufacturer = 0;
 	nor->device = 0;
 	nor->size = 0;
+	nor->protect = 0;
 	if (!command(nor, &cmd, 1, NULL, id, 3)) {
 		return false;
 	}
@@ -104,6 +143,9 @@ bool spi_nor_probe(spi_nor_t *nor)
 		// Larger parts (0x19 32 MB; Winbond goes on 0x20 64 MB, 0x21 128 MB, others 0x1A...): 3-byte addresses
 		// reach only the first 16 MB, and an address above that would wrap to the bottom of the chip
 		nor->size = SPI_NOR_MAX_SIZE;
+	}
+	if (nor->size != 0) {
+		unprotect(nor);
 	}
 	return true;
 }
