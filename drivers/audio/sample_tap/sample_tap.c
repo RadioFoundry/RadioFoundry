@@ -4,7 +4,7 @@
 #include "config.h"
 // Its interrupt handlers only where a feature samples or sends
 #define TAP_TONES		(CONFIG_DTMF || CONFIG_FM_TX_TONES)
-#if CONFIG_APRS || CONFIG_AIR || TAP_TONES
+#if CONFIG_APRS || CONFIG_AIR || TAP_TONES || CONFIG_NET_USRP
 #include "sample_tap.h"
 #include "mcu_io.h"
 #include "hal_time.h"
@@ -416,6 +416,18 @@ bool sample_tap_tx_playing(void)
 {
 	return tx_on && tx_next != NULL;
 }
+
+#if CONFIG_NET_USRP
+bool sample_tap_tx_source(const sample_tap_out_t *o, uint32_t hz, int32_t (*next)(void))
+{
+	if (tx_on || o->reg == NULL || next == NULL || hz == 0u) {
+		return false;
+	}
+	sample_tap_tx_ring(o, NULL, 0);
+	tx_next = next;
+	return tx_go(hz, false);
+}
+#endif
 
 #if TAP_TONES
 // The tones' state: written by a task while the handler plays them, a value at a time. A sample made between two of

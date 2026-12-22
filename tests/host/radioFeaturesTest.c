@@ -274,7 +274,7 @@ static bool t_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	tap_hw.pull = pull;
 	return true;
 }
-static const hal_audio_tap_t fake_tap = { .caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX, .fm_tx_inject = t_inject };
+static hal_audio_tap_t fake_tap = { .caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX, .fm_tx_inject = t_inject };
 
 static bool v_present(void) { return true; }
 static void v_reset(void) {}
@@ -318,6 +318,7 @@ board_t board = {
 	.vocoder = &fake_vocoder,
 	.battery_low_mv = 6400,
 	.battery_critical_mv = 6000,
+	.battery_empty_mv = 5500,
 };
 
 // ---- fake codeplug: one zone of 7 channels ----
@@ -709,6 +710,24 @@ static void test_scan_engine(void)
 
 static void test_battery_module(void)
 {
+	CHECK(batt_can_start(0, 0) && batt_can_start(5000, 0));		// no empty level
+	CHECK(!batt_can_start(5500, 5500) && !batt_can_start(5599, 5500));	// the start needs the margin
+	CHECK(batt_can_start(5600, 5500) && batt_can_start(0, 5500));		// 0 = no reading
+	// A charging screen's level: never 100 from a voltage, 100 only when the charger is done
+	CHECK(batt_charge_pct(100, false) == 99 && batt_charge_pct(62, false) == 62 && batt_charge_pct(0, false) == 0);
+	CHECK(batt_charge_pct(62, true) == 100 && batt_charge_pct(100, true) == 100);
+	{	// "Charged" needs done held BATT_CHARGED_MS at a full level, stays through the charger's flips back to
+		// charging, and lets go when the level falls below BATT_CHARGED_PCT
+		uint32_t d = 0;
+		CHECK(!batt_charged(&d, false, 100, BATT_CHARGED_MS - 10u) && !batt_charged(&d, true, 100, 10));	// glitch
+		CHECK(!batt_charged(&d, false, 100, BATT_CHARGED_MS - 10u) && batt_charged(&d, false, 100, 10));
+		CHECK(batt_charged(&d, true, 100, 10) && batt_charged(&d, true, BATT_CHARGED_PCT, 50));
+		CHECK(!batt_charged(&d, false, BATT_CHARGED_PCT - 1u, 10));		// the level fell: not full
+		CHECK(!batt_charged(&d, false, 100, BATT_CHARGED_MS - 10u) && batt_charged(&d, false, 100, 10));
+		d = 0;
+		CHECK(!batt_charged(&d, false, 60, BATT_CHARGED_MS * 2u));		// done but low: never "Charged"
+	}
+
 	batt_t b;
 	batt_init(&b);
 	CHECK(batt_update(&b, 7800, 6400, 6000, 1000) == BATT_EV_NONE && b.level == BATT_OK);
@@ -3309,6 +3328,13 @@ static void test_dual_rx2(void)
 	dual(dmr, home, 1);
 	CHECK(on_ref(home) && r2.t.mode == RADIO_MODE_DMR && r2.t.rx_hz == 438500000 && r2.t.color_code == 1 &&
 	      r2.t.timeslot == 1 && r2.t.own_id == 9996543 && r2.t.talk_group == 9);
+	// A DMR channel stored with 25 kHz still gets the 12.5 kHz filter there (#297)
+	CHECK(r2.t.bw == RADIO_BW_12K5);
+	chans[6].bw = RADIO_BW_25K;
+	dual(home, tone, 1);
+	dual(dmr, home, 1);
+	CHECK(on_ref(home) && r2.t.mode == RADIO_MODE_DMR && r2.t.bw == RADIO_BW_12K5);
+	chans[6].bw = RADIO_BW_12K5;
 
 	// It goes down: the main receiver alternates; back up, it is given the channel again within the retry time
 	dual(home, tone, 0);
@@ -4149,6 +4175,24 @@ static void test_subtone_tail(void)
 	CHECK(sm.view.state != RS_TX && hw.tx_off_calls == 5);
 }
 
+// A poll 160 ms into the roger beep's first tone (the radio task held up): the second still sounds its full step
+static void test_roger_late_poll(void)
+{
+	start();
+	settings(set_roger);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.roger && hw.tone_hz == RADIO_ROGER_HZ1);
+	now += 160;
+	radio_sm_poll(&sm, now);
+	CHECK(hw.tone_hz == RADIO_ROGER_HZ2 && sm.view.state == RS_TX);
+	run(90);
+	CHECK(hw.tone_hz == RADIO_ROGER_HZ2 && sm.view.state == RS_TX);
+	run(30);
+	CHECK(sm.view.state == RS_IDLE && !sm.view.roger && hw.tone_hz == 0);
+}
+
 static void test_roger_burst(void)
 {
 	start();
@@ -4705,6 +4749,21 @@ static void test_battery(void)
 	hw.battery_mv = 7800;
 	run(2000);
 	CHECK(!sm.view.power_off && sm.view.battery == RADIO_BATT_OK);
+	// Empty: switched off after three readings below the board's level, without battery_off_s; a spike back up
+	// starts the count over
+	start();
+	run(1500);
+	hw.battery_mv = 5400;
+	run(2000);
+	CHECK(!sm.view.power_off);
+	hw.battery_mv = 5600;
+	run(1000);
+	hw.battery_mv = 5400;
+	run(2000);
+	CHECK(!sm.view.power_off);
+	run(1500);
+	CHECK(sm.view.power_off);
+	hw.battery_mv = 8000;
 }
 
 // CAP_NO_BATTERY: the monitor never reads the board, never warns, never refuses a transmission and never asks for
@@ -6036,6 +6095,15 @@ static void test_host_audio(void)
 	req(RREQ_PTT, 0);
 	tap_hw.ok = true;
 
+	// A board without host FM transmit (no AUDIO_TAP_FM_TX): refused before keying, so no bare carrier goes out
+	fake_tap.caps = AUDIO_TAP_FM_RX;
+	int keys = hw.tx_calls, injects = tap_hw.calls;
+	req(RREQ_PTT, 2);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODE);
+	CHECK(hw.tx_calls == keys && tap_hw.calls == injects && hw.tx_off_calls == 3);
+	req(RREQ_PTT, 0);
+	fake_tap.caps = AUDIO_TAP_FM_RX | AUDIO_TAP_FM_TX;
+
 	// The local PTT afterwards is the microphone's again
 	int calls = tap_hw.calls;
 	req(RREQ_PTT, 1);
@@ -6088,6 +6156,7 @@ int main(void)
 	test_rx_open();
 	test_tx_limit();
 	test_roger_burst();
+	test_roger_late_poll();
 	test_burst_key();
 	test_channel_burst();
 	test_burst_deadlines();

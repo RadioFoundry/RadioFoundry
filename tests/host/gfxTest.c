@@ -47,6 +47,16 @@ const board_t board = {
 	.power_default = 4, .display = &disp,
 };
 
+static int lit_pixels(void)
+{
+	int n = 0;
+	color_t bg = gfx_get_pixel(0, gfx_height() - 1);
+	for (int y = 0; y < gfx_height(); y++)
+		for (int x = 0; x < gfx_width(); x++)
+			n += gfx_get_pixel(x, y) != bg;
+	return n;
+}
+
 static void save(const char *name)
 {
 	char path[128];
@@ -139,6 +149,16 @@ static void render_set(const char *cls)
 	snprintf(name, sizeof name, "%s_home_toast", cls); save(name);
 	s.toast = NULL;
 
+	// Charging: a bolt inside the battery in place of the level, so the status bar changes
+	ui_draw_home(&v, &s);
+	int lit_off = lit_pixels(), lit_on;
+	s.charging = true;
+	ui_draw_home(&v, &s);
+	lit_on = lit_pixels();
+	CHECK(lit_on != lit_off);
+	snprintf(name, sizeof name, "%s_home_charging", cls); save(name);
+	s.charging = false;
+
 	s.quick_focus = QT_SQUELCH; s.quick_edit = true;
 	ui_draw_quick(&v, &s);
 	snprintf(name, sizeof name, "%s_quick", cls); save(name);
@@ -216,7 +236,7 @@ static void render_set(const char *cls)
 	v.temporary = true;
 	ui_draw_home(&v, &s);
 	snprintf(name, sizeof name, "%s_home_temp", cls); save(name);
-	char label[20], value[12];
+	char label[20], value[16];
 	CHECK(ui_quick_tile(QT_BANDWIDTH, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(label, "8Width") == 0 && strcmp(value, GLYPH_DOT "12.5k") == 0);
 	s.quick_edit = false;
@@ -225,6 +245,22 @@ static void render_set(const char *cls)
 	v.ch.rx_tone.type = TONE_NONE;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(value, GLYPH_DOT "T100.0") == 0);
+	// TX and RX differ: both, as on Home; RX only: marked R
+	v.ch.rx_tone.type = TONE_CTCSS; v.ch.rx_tone.value = 670;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "T100.0 R67.0") == 0);
+	v.ch.tx_tone.type = TONE_DCS_INV; v.ch.tx_tone.value = 0754;
+	v.ch.rx_tone.type = TONE_DCS; v.ch.rx_tone.value = 023;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "TD754I RD023N") == 0);	// the longest: fits the grid's buffer
+	s.quick_focus = 0;
+	ui_draw_quick(&v, &s);
+	snprintf(name, sizeof name, "%s_quick_tone_split", cls); save(name);
+	v.ch.tx_tone.type = TONE_NONE;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "RD023N") == 0);
+	v.ch.tx_tone.type = TONE_CTCSS; v.ch.tx_tone.value = 1000;
+	v.ch.rx_tone.type = TONE_NONE;
 	s.quick_focus = QT_TONE; s.quick_edit = true; s.tone_target = RADIO_TONE_TX;
 	s.tone_edit.type = TONE_DCS_INV; s.tone_edit.value = 0754;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
@@ -500,6 +536,75 @@ static void test_hc_strip_white(void)
 	ui_accent_set(UI_ACCENT_DEFAULT);
 	ui_theme_set(0);
 	CHECK(ui_col.strip_bg == RGB565(216, 216, 216));
+}
+
+// The status strip with this signal, copied to px
+static void bars_strip(int16_t dbm, color_t px[24][160])
+{
+	radio_view_t v;
+	ui_state_t st;
+	memset(&st, 0, sizeof st);
+	st.battery_pct = 84;
+	base_view(&v);
+	v.rssi_dbm = dbm;
+	gfx_clear(ui_col.bg);
+	ui_draw_top(&v, &st, NULL, NULL);
+	for (int y = 0; y < ui_layout.strip_h; y++)
+		for (int x = 0; x < 160; x++)
+			px[y][x] = gfx_get_pixel(x, y);
+}
+
+// The signal icon stays visible with no signal, in every theme, strip and highlight color, and each level adds to it.
+// High contrast has no gray: only the strip's text color may draw it, or unlit bars look lit or vanish
+static void test_signal_bars_visible(void)
+{
+	static const int16_t dbm[] = { -130, -112, -102, -92, -70 };	// 0 to 4 bars
+	static color_t px[5][24][160];
+	hal_display_t d = disp;
+	d.width = 160; d.height = 120; d.bpp = 16;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	CHECK(ui_layout.strip_h <= 24);
+	for (int i = 0; i < UI_THEME_COUNT * 2 * UI_ACCENT_COUNT; i++) {
+		int theme = i / (2 * UI_ACCENT_COUNT), filled = i / UI_ACCENT_COUNT % 2, accent = i % UI_ACCENT_COUNT;
+		ui_accent_set((uint8_t)accent);
+		ui_strip_set(filled != 0);
+		ui_theme_set((uint8_t)theme);
+		color_t bg = filled ? ui_col.strip_bg : ui_col.bg, fg = filled ? ui_col.pill_dark_fg : ui_col.fg;
+		for (int n = 0; n < 5; n++)
+			bars_strip(dbm[n], px[n]);
+		// The icon's columns: where no signal and full signal differ
+		int x0 = 160, x1 = -1;
+		for (int y = 0; y < ui_layout.strip_h; y++)
+			for (int x = 0; x < 160; x++)
+				if (px[0][y][x] != px[4][y][x]) {
+					x0 = x < x0 ? x : x0;
+					x1 = x > x1 ? x : x1;
+				}
+		int text[5] = { 0 }, other = 0;	// pixels in the text color by level; in a third color with no signal
+		for (int n = 0; n < 5; n++)
+			for (int y = 0; y < ui_layout.strip_h; y++)
+				for (int x = x0; x <= x1; x++) {
+					text[n] += px[n][y][x] == fg;
+					other += n == 0 && px[n][y][x] != fg && px[n][y][x] != bg;
+				}
+		int before = fails;
+		CHECK(x1 > x0);
+		CHECK(text[0] < text[1] && text[1] < text[2] && text[2] < text[3] && text[3] < text[4]);
+		if (theme == UI_THEME_HIGH_CONTRAST) {
+			CHECK(text[0] > 0);
+			CHECK(other == 0);
+		} else {
+			CHECK(text[0] + other > 0);
+		}
+		if (fails != before)
+			printf("  theme %d, filled strip %d, highlight color %d\n", theme, filled, accent);
+	}
+	ui_accent_set(UI_ACCENT_DEFAULT);
+	ui_strip_set(false);
+	ui_theme_set(UI_THEME_DARK);
+	gfx_init(&disp);
 }
 
 // Night: every color red only, whatever the highlight color or strip; the highlight is its brightest red with black
@@ -974,6 +1079,7 @@ int main(void)
 	test_idle_pill_contrast();
 	test_big_text();
 	test_hc_strip_white();
+	test_signal_bars_visible();
 	test_night_palette();
 
 	printf(fails ? "# FAILED gfxTest: %d\n" : "# PASSED gfxTest\n", fails);

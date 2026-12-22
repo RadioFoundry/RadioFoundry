@@ -94,7 +94,7 @@ RV and GAV: 0 accepted, 1 failed (try again), 2 denied, 3 refused. The service t
 opcode of the request it answers.
 
 Not decoded, counted by opcode in the view and skipped: every other opcode of the standard table; any block with a
-MFID other than `0x00` or `0x01` (a manufacturer's own message, whatever its opcode); any protected block (its
+MFID other than `0x00` or `0x01` except the regroup messages below; any protected block (its
 arguments are encrypted). A multi-block trunking packet's header is recognized (format `0x15` or `0x17`, service
 access point 61 or 63) and its opcode kept in the view. One-block outbound AMBTC (`0x17`) network status (`0x3B`)
 and RFSS status (`0x3A`) bodies are decoded for standard MFIDs. Header CRC-16 and body CRC-32 must both pass.
@@ -158,8 +158,8 @@ one lock).
 | State | What it does | Leaves |
 |---|---|---|
 | HUNT | tunes the control channel candidates in turn: the programmed ones (`cfg.cc`, first the primary), then the ones learned off air (adjacent sites, secondary channels of this system), from the last one that answered | a candidate decodes and is the system: CONTROL |
-| CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 1 s, or the network status names another system: HUNT |
-| VOICE | the conventional call layer plays the call | a terminator, no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
+| CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 3 s, or the network status names another system: HUNT |
+| VOICE | the conventional call layer plays the call | the call's end (below), no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
 
 Hunting:
 
@@ -175,6 +175,22 @@ A candidate without a frequency (a channel number whose identifier is not known 
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
 system but not the WACN: it settles a candidate only when the WACN is any.
 
+**Group regrouping (TIA-102.AABH, sections 2 through 6 and Annex A).** The follower tracks one
+supergroup for the selected talkgroup. It learns membership from CRC-verified MFID `0x90` add/delete commands
+or an MFID `0xA4` group-targeted regroup command with a nonzero sequence number. It follows MFID `0x90`
+grants (including single-block AMBTC with both CRCs valid) and updates, or ordinary group grants and updates
+for the learned supergroup. MFID `0x90` group user link control identifies the group and source on late entry.
+Two-slot grants use the same membership and the assigned slot on receivers that support
+[Phase 2](p25-phase2.md). A protected regroup call stays muted. Affiliation stays on the selected talkgroup.
+PTT still requests the selected talkgroup. That matches an MFID `0xA4` patch (AABH 2.3.1), but in an MFID
+`0x90` regroup AABH 3.3 has the radio talk on the supergroup with `MOT_GRG_V_REQ`, which is not written.
+
+A matching deletion, cancellation, replacement, new hunt, system change or 20 seconds without a refresh on
+control ends membership. Time on voice does not count. An ordinary grant for the member ends a two-way patch.
+For one-way simulselect that grant still admits the learned supergroup in the header and link control.
+An unrelated group in link control sends the radio back to control. Repeats for that channel and talkgroup
+are ignored for 1.5 seconds from the mismatch, without extending the wait.
+
 Following a grant (group: `talk_group`, the `groups` list, or every group with `P25_FOLLOW_ALL_GROUPS`; unit to unit:
 to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 
@@ -184,8 +200,8 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 | Its identifier unknown | not followed (view: refused NO_IDEN); followed once the identifier arrives |
 | A TDMA identifier other than single-slot full rate, and `cfg.phase2` off | not followed (view: refused TDMA; home: "Phase 2 call skipped"). With `cfg.phase2` (the radio receives Phase 2, [p25-phase2.md](p25-phase2.md) 7.2) a two-slot grant is followed and `view.slot` gives the slot |
 | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
-| A call left on its terminator | its updates are not followed for 1.5 s; a new grant is |
-| `hold_ms` after a followed group call | only that group is followed |
+| A unit call, or a call followed under `P25_FOLLOW_ALL_GROUPS` with `hold_ms` 0, left on its terminator | its updates are not followed for 1.5 s; a new grant is |
+| `hold_ms` after a followed group call's last voice (after a fade, from the return to the control channel) | only that group is followed |
 | Otherwise | `tune(hz, GROUP or UNIT, group or target)`, state VOICE |
 
 On the voice channel the follower watches the call layer's fields (`rx_call`): a group call to another group sends
@@ -193,11 +209,25 @@ it back (the channel was given to another call), an ALGID other than clear marks
 `P25_FOLLOW_SKIP_ENC`, sends it back and skips that call's grants and updates as above. The engine never plays
 encrypted voice in any case.
 
-Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 1 s, backoff 2 s to 30 s, rejoin 1.5 s,
-voice lost 1 s (`cfg.voice_lost_ms`), longest call 120 s (`cfg.call_max_ms`).
+A terminator ends an over, not the call. A site keeps a group's channel for the reply and sends terminators (Phase 2:
+MAC_END_PTT, MAC_HANGTIME) while it does, and it can send them ahead of a call's first voice too:
+
+| On the voice channel | Result |
+|---|---|
+| A terminator before any voice | stay while they come, for up to 2.5 s after the grant, then 1 s more for voice |
+| A terminator after voice, one group or a list followed | stay while they come, for up to 2.5 s after the last voice or `hold_ms` if that is longer, then 400 ms more. With `P25_FOLLOW_ALL_GROUPS`, up to `hold_ms`: the other groups wait that long anyway. A reply on the channel is heard from its start, and the longest call counts from it |
+| Terminators stop and no voice comes | back after 400 ms (1 s if no voice was heard yet). The next update is followed |
+| Terminators go on past either limit: the site holds the channel for nobody | back; its updates are not followed for 1.5 s, then for a look: voice there (a late reply) is stayed on, a terminator ends the look and the next is 1.5 s later. A look without voice starts no `hold_ms`. A new grant, or an update more than 5 s after the last look, is followed as any |
+| The channel released: a TDULC with link control `0x4F` (TIA-102.AABF 7.3.8), or MAC_IDLE in the slot | back at once if voice was heard. The next update is a new call's and is followed |
+| A terminator after voice in a unit call, or with `P25_FOLLOW_ALL_GROUPS` and `hold_ms` 0 (others may be talking) | back at once |
+| PTT | back at once, to ask for a channel |
+
+Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 3 s (a weak control channel can lose every
+block for a second or more, and a hunt costs more than the wait), backoff 2 s to 30 s, rejoin 1.5 s, voice lost 1 s
+(`cfg.voice_lost_ms`), hang 2.5 s and its loss 400 ms, longest call 120 s (`cfg.call_max_ms`).
 
 **A bad CRC.** A TSDU block whose CRC fails is dropped and counted. With `P25_FOLLOW_BAD_CRC` (the channel's Accept
-invalid CRC) it is taken when the same 12 octets failed among the last four failures (`core/fec/rx_seen.h`): a system
+invalid CRC) it is taken when the same 12 octets are among the last 12 different ones that failed (`core/fec/rx_seen.h`): a system
 whose control channel fails the check repeats its blocks, and a block damaged on the air rarely decodes the same twice.
 While the last block taken failed (`view.unverified`) the transmit side waits: nothing is sent, and
 `p25_follow_can_talk` says `P25_TALK_OFF`. The next block that passes ends that. A packet header is not taken that way.

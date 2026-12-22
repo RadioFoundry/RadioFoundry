@@ -69,6 +69,7 @@ after `close`; the board's RF side is already tuned and in its digital mode.
 | `now_us()` | the clock of every time stamp here: free running microseconds |
 | `slot_clock()`, `slot_slew()` | TDMA providers: the latest slot boundary, and stretching the next slot |
 | `rx_load(work_us, span_us)` | optional: what receive costs the MCU since `open`: the time the provider spent turning samples into symbols, and the time of signal they covered. NULL when a chip does that work; false when a chip does it for the profile that is open |
+| `tx_settle_ms()` | optional: the air time of a transmission before its first queued symbol, for a provider that sends idle symbols while the carrier settles. A voice path skips that much of the microphone, so its queue holds the speech that follows. NULL: none. P25 keeps 120 ms of it, so the queue rides out a pause of the encoder |
 
 Constants a provider states: `tx_chunk_syms`, `tx_queue_depth`, `tx_lead_ms` (how far ahead of the air the queue
 must be kept) and `time_accuracy_us`.
@@ -119,9 +120,11 @@ Receive:
 | Step | Rule |
 |---|---|
 | Search | the last 24 symbols against every pattern of the profile, each within its error limit |
-| Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. The frame's symbols are sliced again with those levels |
+| Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. Symbols whose sign is not the pattern's (within its error limit) are left out of the fit: a phase step that wraps reads as the opposite outer symbol. Not in a pattern under 16 symbols, which data would match too often. The frame's symbols are sliced again with those levels |
 | Head | a mode with units of different lengths gives a head hook: it sees the first symbols behind a sync, confirms the unit (or says it is none: the search goes on, replaying what it held) and gives its length |
+| A symbol lost or gained | a 24-symbol sync one symbol before or after the one due is the same transmission: the frame starts again at that sync. A receiver that sets its symbol timing at the start of a call can move by a symbol there. Hard symbols only; a shorter sync appears in payload too often |
 | Frames | a frame is handed over whole, or in pieces when it is longer than the mode's buffer. A pattern may sit inside its frame (a negative start offset): the framer keeps history for it |
+| Prior frame | a mode with an `rx_prior` hook and a history buffer (`air_framer_prior`) gets, at each lock, the frame's worth of symbols before the locked frame: a call's first frame whose sync was lost. NXDN reads the LICH, SACCH and FACCH1 of that frame, and the call layer uses them only with a confirmed frame, for a call not yet started: a header starts the call, a superframe's first SACCH counts as its first part |
 | Coasting | a frame whose sync is missed is placed by counting, up to the mode's limit; then the mode is told the signal is lost |
 | Gaps | a chunk that says symbols were lost, or no signal, ends the lock |
 
@@ -321,7 +324,10 @@ Transmit states: idle, priming, on, ending (the last symbol is queued), done.
 In the radio core each mode on the air interface fills one table of these steps (`radio_air_ops_t`,
 `core/radio/radio_air.h`: running, no TX, prepare, go, stop, abort, state, clear), so PTT, the time-out and the
 release are one path for every mode. A mode whose session opened with `AIR_FIT_RX` and no `AIR_FIT_TX` refuses PTT
-before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A board whose modem runs a software
+before anything is queued: `tx_deny=air_no_tx` ("This mode: receive only"). A tune starts the mode's engine
+(`radio_sm.c` `air_begin`); a start that fails (the provider's open refused while another user holds its audio path,
+or no memory) is tried again every second (`AIR_BEGIN_RETRY_MS`) while the channel stays and nothing else has taken
+the modem. Until one succeeds PTT is refused as on a channel with no engine. A board whose modem runs a software
 version that can't carry the air modes' voice (`board_t.modem_version_unsupported`) refuses PTT the same way:
 `tx_deny=modem_version` ("Unsupported baseband version").
 

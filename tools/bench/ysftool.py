@@ -19,7 +19,8 @@ bits 7-6, as `fsk4_bench.py rx --out` writes it), one symbol a byte with --unpac
 gen writes a voice transmission (made-up voice frames, radio ID K7Q2Z): DN, VW with --vw, as the firmware's transmit
 path builds them, DN with --pos carrying that position (degrees), or V/D mode 1 with --vd1, which the firmware receives
 but never sends, from the frame codec's channels as the standard places them (docs/spec/ysf.md 3.6). With
---voice-file, the voice frames are speech from that file: DN's 9-byte AMBE+2 frames (tests/data/voice/*.ambe), VW's
+--voice-file, the voice frames are speech from that file: DN's and V/D mode 1's 9-byte AMBE+2 frames
+(tests/data/voice/*.ambe), VW's
 11-byte full-rate frames (*.imbe).
 """
 import argparse

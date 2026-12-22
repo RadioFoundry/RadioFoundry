@@ -32,6 +32,7 @@
 #include "config.h"
 #include "audio_pcm.h"
 #include "prompt_fifo.h"
+#include "fm_rx_audio.h"
 
 #if CONFIG_DMR	// the whole file: DMR only
 #include "platform.h"
@@ -87,6 +88,14 @@ static uint32_t gate_at;		// hrc_micros() at the last close
 // Gate closings; of those, with loud audio still queued or playing; checks that found ring play on while gated
 static volatile uint32_t gates, loud_at_gate, ring_on_air;
 static bool isr_registered;
+#if HRC_FM_RX_HOST
+// The FM input (hrc_audio_pcm_fm_input). The copy comes in 256-sample halves every 32 ms and the stream takes 160 every
+// 20 ms, so a block waits until a half and a block are there: the reads then never catch up with the halves
+#define FM_PRIME	(HRC7000_FM_RX_SAMPLES + AUDIO_BLOCK_SAMPLES)
+static volatile bool fm_input;
+static bool fm_primed;
+static uint32_t fm_underruns;
+#endif
 
 #if CONFIG_VOX
 #define METER_IDLE_BLOCKS	100u	// halves (1 s) without a mic_level() call: the meter stops
@@ -215,6 +224,33 @@ static void fifo_tick(void)
 	}
 }
 
+#if HRC_FM_RX_HOST
+static void fm_take(int16_t *pcm)
+{
+	if (!fm_primed && hrc_fm_rx_avail(HRC_FM_RX_STREAM) >= FM_PRIME) {
+		fm_primed = true;
+	}
+	uint16_t n = fm_primed ? hrc_fm_rx_read_by(HRC_FM_RX_STREAM, pcm, AUDIO_BLOCK_SAMPLES) : 0u;
+	if (n < AUDIO_BLOCK_SAMPLES) {
+		memset(&pcm[n], 0, (AUDIO_BLOCK_SAMPLES - n) * sizeof *pcm);
+		if (fm_primed) {
+			fm_underruns++;
+			fm_primed = false;
+		}
+	}
+}
+
+void hrc_audio_pcm_fm_input(bool on)
+{
+	fm_input = on;
+}
+
+uint32_t hrc_audio_pcm_fm_underruns(void)
+{
+	return fm_underruns;
+}
+#endif
+
 static void audio_task(void *arg)
 {
 	(void)arg;
@@ -235,6 +271,14 @@ static void audio_task(void *arg)
 		if (idx < 0 || !running || cb == NULL) {
 			continue;
 		}
+#if HRC_FM_RX_HOST
+		// The radio task stops the reader only after fm_input goes false, and never while this task, above it, runs
+		if (fm_input) {
+			fm_take(mic);
+		} else {
+			fm_primed = false;
+		}
+#endif
 		uint8_t next = (uint8_t)((spk_head + 1u) % SPK_BLOCKS);
 		// head is the reserved empty slot, even when the queue is full. The timer can free space during cb().
 		int16_t *q = spk_q[spk_head];
