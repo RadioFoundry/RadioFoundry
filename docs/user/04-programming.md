@@ -211,7 +211,7 @@ transmit.
 |---|---|
 | WACN, System ID | The system's identity, hex. Blank: any |
 | Control channel NAC | Blank: any |
-| Control channels | RX in MHz, tried top to bottom. TX, identifier and channel number can stay 0 when the control channel announces them |
+| Control channels | RX in MHz, tried top to bottom. The radio tries all of them, so put the sites you use most at the top. TX, identifier and channel number can stay 0 when the control channel announces them |
 | Skip encrypted calls | Don't follow a grant for an encrypted call |
 | Hold after a call | Seconds the radio waits for a reply after a call's last voice. Calls to other talk groups are not followed meanwhile. With **Follow every group of the system** on, 0 returns to the control channel at once, so a quick reply can be missed |
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |

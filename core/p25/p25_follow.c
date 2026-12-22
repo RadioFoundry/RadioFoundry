@@ -18,7 +18,7 @@ _Static_assert(sizeof(p25_follow_t) <= 480 || sizeof(void *) > 4, "the trunking 
 
 #define NO_OP		0xFF	// acc.pend: nothing waiting
 
-enum { PH_DWELL, PH_IDENT, PH_BACKOFF };
+enum { PH_DWELL, PH_IDENT, PH_BACKOFF, PH_LIST };
 // Why a voice channel is left
 enum { LEAVE_TERM, LEAVE_SILENT, LEAVE_OTHER, LEAVE_ENC, LEAVE_WRONG };	// (from LEAVE_ENC on: its grants are skipped too)
 
@@ -165,8 +165,26 @@ static void hunt_next(p25_follow_t *f, uint32_t now)
 	hunt_try(f, now);
 }
 
-// Tune the candidate view.cc; one with no frequency yet is passed over. A whole pass without an answer: wait on
-// the last good one (or the first) a while, longer each pass, then try them all again
+// Where a pass begins: the last control channel that answered, else the first of the list in hand
+static uint8_t cc_start(const p25_follow_t *f)
+{
+	return f->good < cc_count(f) ? f->good : 0;
+}
+
+// A whole pass without an answer: wait on the last good one (or the first) a while, longer each pass, then try them all
+// again
+static void hunt_wait(p25_follow_t *f)
+{
+	f->phase = PH_BACKOFF;
+	f->tried = 0;
+	f->view.cc = cc_start(f);
+	f->view.cc_hz = cc_count(f) ? cc_hz(f, f->view.cc) : 0;
+	if (f->view.cc_hz)
+		tune(f, f->view.cc_hz, P25_FOLLOW_TUNE_CONTROL, 0);
+}
+
+// Tune the candidate view.cc; one with no frequency yet is passed over. After the last, the system's next list if it has
+// one (the tick loads it)
 static void hunt_try(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
@@ -185,12 +203,24 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
 		f->tried++;
 		f->view.cc = (uint8_t)(f->view.cc + 1 >= n ? 0 : f->view.cc + 1);
 	}
-	f->phase = PH_BACKOFF;
+	if (f->cfg->cc_more && f->hooks->next_list)
+		f->phase = PH_LIST;
+	else
+		hunt_wait(f);
+}
+
+static void hunt_list(p25_follow_t *f, uint32_t now)
+{
+	f->hooks->next_list(f->ctx);
+	f->good = 0xFF;		// it was of the list before
+	if (!f->cfg->cc_list) {	// every list from the one the hunt began with has been tried
+		f->t_state = now;
+		hunt_wait(f);
+		return;
+	}
 	f->tried = 0;
-	f->view.cc = f->good < n ? f->good : 0;
-	f->view.cc_hz = n ? cc_hz(f, f->view.cc) : 0;
-	if (f->view.cc_hz)
-		tune(f, f->view.cc_hz, P25_FOLLOW_TUNE_CONTROL, 0);
+	f->view.cc = 0;
+	hunt_try(f, now);
 }
 
 static void acc_lost(p25_follow_t *f);
@@ -212,7 +242,7 @@ static void hunt_start(p25_follow_t *f, uint32_t now)
 	f->t_nocc = now;
 	f->tried = 0;
 	f->backoff = P25_FOLLOW_BACKOFF_MS;
-	f->view.cc = f->good < cc_count(f) ? f->good : 0;
+	f->view.cc = cc_start(f);
 	hunt_try(f, now);
 }
 
@@ -772,7 +802,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	p25_tsbk_t m;
 	bool known = p25_tsbk_parse(blk, &m);
 
-	if (st != P25_FOLLOW_HUNT && st != P25_FOLLOW_CONTROL)
+	if ((st != P25_FOLLOW_HUNT || f->phase == PH_LIST) && st != P25_FOLLOW_CONTROL)
 		return;
 	if (c->nac != P25_NAC_ANY && nac != c->nac) {
 		// Another system on the frequency
@@ -1166,6 +1196,8 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 			hunt_next(f, now);
 		} else if (f->phase == PH_IDENT && elapsed(now, f->t_state, P25_FOLLOW_ID_MS)) {
 			hunt_next(f, now);
+		} else if (f->phase == PH_LIST) {
+			hunt_list(f, now);
 		} else if (f->phase == PH_BACKOFF && elapsed(now, f->t_state, f->backoff)) {
 			f->backoff = f->backoff * 2 > P25_FOLLOW_BACKOFF_MAX ? P25_FOLLOW_BACKOFF_MAX : f->backoff * 2;
 			f->tried = 0;

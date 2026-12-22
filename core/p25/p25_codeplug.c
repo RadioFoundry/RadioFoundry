@@ -182,11 +182,12 @@ void p25_site_decode(const uint8_t *b, int len, p25_site_t *out)
 	out->site = len >= 2 ? b[1] : P25_CP_UNKNOWN;
 }
 
-void p25_ctl_decode(const uint8_t *b, int len, p25_ctl_t *out)
+void p25_ctl_decode(const uint8_t *b, int len, p25_follow_cc_t *out)
 {
 	out->chan = rd16(b, len, 0);
-	out->rx_hz = rd32(b, len, 2);
+	out->hz = rd32(b, len, 2);
 	out->tx_hz = rd32(b, len, 6);
+	out->site = P25_CP_UNKNOWN;
 }
 
 void p25_iden_decode(const uint8_t *b, int len, p25_iden_t *out)
@@ -209,6 +210,68 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN])
 	out[17] = i->type == P25_IDEN_TDMA ? i->slots : 0u;
 }
 
+// System's control channels from entry number from on, and with plan its identifier plan. One walk of the area for all
+// of them: a walk per entry re-reads the area each time, which on a system with many entries held the radio task past
+// its watchdog. Entries come in no order: the lowest numbers win
+static uint8_t entries_load(uint8_t system, uint8_t from, p25_follow_cc_t *ctl, uint8_t *next, p25_trunk_cfg_t *plan)
+{
+	uint8_t b[24 + CODEPLUG_SYS_HDR];
+	codeplug_sys_entry_t e;
+	codeplug_kv_cursor_t c;
+	uint8_t ctl_n[P25_CP_CTL_MAX], iden_n[P25_CP_IDEN_MAX];
+	uint8_t serial, count, walks = 0;
+	int num;
+	do {	// again if a key was written meanwhile: that ends the walk, and the entries left would be missing
+		serial = codeplug_kv_serial();
+		count = 0;
+		*next = 0;
+		if (plan != NULL) {
+			plan->iden_set = 0;
+		}
+		codeplug_sys_entries_begin(&c);
+		while ((num = codeplug_sys_entries_next(&c, system, &e, b, 24)) >= 0) {
+			if (e.cls == CODEPLUG_ENTRY_CHANNEL && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
+				if (num < from) {
+					continue;
+				}
+				uint8_t i = count;
+				if (i == P25_CP_CTL_MAX) {
+					// full: the highest number makes room, and the lowest left out begins the next list
+					bool out = num > ctl_n[i - 1];
+					uint8_t left = out ? (uint8_t)num : ctl_n[i - 1];
+					if (*next == 0 || left < *next) {
+						*next = left;
+					}
+					if (out) {
+						continue;
+					}
+					i--;
+				} else {
+					count++;
+				}
+				for (; i > 0 && ctl_n[i - 1] > num; i--) {
+					ctl_n[i] = ctl_n[i - 1];
+					ctl[i] = ctl[i - 1];
+				}
+				ctl_n[i] = (uint8_t)num;
+				p25_ctl_decode(b, e.len, &ctl[i]);
+				ctl[i].site = e.group;
+			} else if (plan != NULL && e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
+				   ((plan->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
+				plan->iden_set |= (uint16_t)(1u << e.group);
+				iden_n[e.group] = (uint8_t)num;
+				p25_iden_decode(b, e.len, &plan->iden[e.group]);
+			}
+		}
+	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
+	return count;
+}
+
+uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next)
+{
+	return entries_load(system, from, ctl, next, NULL);
+}
+
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 {
 	uint8_t b[24 + CODEPLUG_SYS_HDR];
@@ -226,44 +289,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	out->listen_only = (sy.flags & CODEPLUG_SYS_TX) == 0;
 	out->unit_id = unit_id(ch, sy.own_id);
 
-	// One walk of the area for the whole system: a walk per entry re-reads the area each time, which on a system with
-	// many entries held the radio task past its watchdog. Entries come in no order: the lowest numbers win, as before
-	codeplug_sys_entry_t e;
-	codeplug_kv_cursor_t c;
-	uint8_t ctl_n[P25_CP_CTL_MAX], iden_n[P25_CP_IDEN_MAX];
-	uint8_t serial, walks = 0;
-	int num;
-	do {	// again if a key was written meanwhile: that ends the walk, and the entries left would be missing
-		serial = codeplug_kv_serial();
-		out->ctl_count = 0;
-		out->iden_set = 0;
-		codeplug_sys_entries_begin(&c);
-		while ((num = codeplug_sys_entries_next(&c, ch->system, &e, b, 24)) >= 0) {
-			if (e.cls == CODEPLUG_ENTRY_CHANNEL && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
-				uint8_t i = out->ctl_count;
-				if (i == P25_CP_CTL_MAX && num > ctl_n[i - 1]) {
-					continue;
-				}
-				i -= i == P25_CP_CTL_MAX;	// full: the highest number makes room
-				for (; i > 0 && ctl_n[i - 1] > num; i--) {
-					ctl_n[i] = ctl_n[i - 1];
-					out->ctl_site[i] = out->ctl_site[i - 1];
-					out->ctl[i] = out->ctl[i - 1];
-				}
-				ctl_n[i] = (uint8_t)num;
-				out->ctl_site[i] = e.group;
-				p25_ctl_decode(b, e.len, &out->ctl[i]);
-				if (out->ctl_count < P25_CP_CTL_MAX) {
-					out->ctl_count++;
-				}
-			} else if (e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
-				   ((out->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
-				out->iden_set |= (uint16_t)(1u << e.group);
-				iden_n[e.group] = (uint8_t)num;
-				p25_iden_decode(b, e.len, &out->iden[e.group]);
-			}
-		}
-	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
+	out->ctl_count = entries_load(ch->system, 0, out->ctl, &out->ctl_next, out);
 
 	uint32_t tg;
 	bool unit;

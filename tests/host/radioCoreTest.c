@@ -9522,6 +9522,22 @@ uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
 	return n;
 }
 
+// The system's second list, when stored_trunk says there is one (ctl_next)
+static int ctl_list_loads;
+uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next)
+{
+	CHECK(system == chans[3].system && (from == 0 || from == stored_trunk.ctl_next));
+	ctl_list_loads++;
+	if (from == 0) {
+		memcpy(ctl, stored_trunk.ctl, sizeof stored_trunk.ctl);
+		*next = stored_trunk.ctl_next;
+		return stored_trunk.ctl_count;
+	}
+	ctl[0] = (p25_follow_cc_t){ .hz = TS_CC1, .site = 9 };
+	*next = 0;
+	return 1;
+}
+
 static void p25t_view_text(char *buf, size_t cap)
 {
 	dl_text_t t;
@@ -9547,9 +9563,9 @@ static void test_p25_trunk(void)
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 2;
-	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
-	stored_trunk.ctl[1] = (p25_ctl_t){ .chan = 0x1002 };
-	stored_trunk.ctl_site[0] = stored_trunk.ctl_site[1] = 7;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .chan = 0x1002 };
+	stored_trunk.ctl[0].site = stored_trunk.ctl[1].site = 7;
 	stored_trunk.iden_set = 1u << 1;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
 	stored_trunk.talk_group = 201;
@@ -9732,6 +9748,24 @@ static void test_p25_trunk(void)
 	req(RREQ_ZONE_POS, 2);
 	run(3000);
 	CHECK(radio_p25_trunked() && hw.rx_hz == TS_CC2 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+	// More control channels than one list holds: none of the first list answers, one of the second does
+	stored_trunk.ctl[0].hz = TS_CC1 + 1000000;
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .hz = TS_CC1 + 2000000 };
+	stored_trunk.ctl_next = 40;
+	site.cc_hz = 0;
+	ctl_list_loads = 0;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(4500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && ctl_list_loads == 2);	// the second list, then the first again
+	site.cc_hz = TS_CC1;
+	run(6000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.cc=0\np25t.cc_list=40\n") != NULL);
+	stored_trunk.ctl_next = 0;
+	site.cc_hz = TS_CC2;
 
 	// No control channel programmed: the follower hunts and finds none
 	stored_trunk.ctl_count = 0;
@@ -9954,8 +9988,8 @@ static void test_p25_phase2(void)
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 1;
-	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
-	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
+	stored_trunk.ctl[0].site = 7;
 	stored_trunk.iden_set = 1u << 1 | 1u << 3;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_FDMA };
 	stored_trunk.iden[3] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .type = P25_IDEN_TDMA, .slots = 2 };
@@ -10133,8 +10167,8 @@ static void test_p25_trunk_tx(void)
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 1;
-	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
-	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
+	stored_trunk.ctl[0].site = 7;
 	stored_trunk.iden_set = 1u << 1;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
 					     .type = P25_IDEN_FDMA };
@@ -10273,8 +10307,8 @@ static void test_p25_trunk_wacn_nogo(void)
 	stored_trunk.sys = (p25_tsys_t){ .wacn = P25_CP_WACN_ANY, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 1;
-	stored_trunk.ctl[0] = (p25_ctl_t){ .chan = 0x1001, .rx_hz = TS_CC1 };
-	stored_trunk.ctl_site[0] = 7;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .chan = 0x1001, .hz = TS_CC1 };
+	stored_trunk.ctl[0].site = 7;
 	stored_trunk.iden_set = 1u << 1;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,
 					     .type = P25_IDEN_FDMA };
@@ -10409,8 +10443,8 @@ static void test_p25_block_scope(void)
 	stored_trunk.unit_id = 4321;
 	stored_trunk.ctl_count = 9;
 	for (uint8_t i = 0; i < 9; i++) {
-		stored_trunk.ctl[i] = (p25_ctl_t){ .chan = (uint16_t)(0x1001 + i), .rx_hz = TS_CC1 + i * 12500u };
-		stored_trunk.ctl_site[i] = 7;
+		stored_trunk.ctl[i] = (p25_follow_cc_t){ .chan = (uint16_t)(0x1001 + i), .hz = TS_CC1 + i * 12500u };
+		stored_trunk.ctl[i].site = 7;
 	}
 	stored_trunk.iden_set = 1u << 1;
 	stored_trunk.iden[1] = (p25_iden_t){ .base_hz = TS_BASE, .spacing_hz = 12500, .tx_offset_hz = TS_OFFSET,

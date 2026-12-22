@@ -125,6 +125,7 @@ in the system (0-254). Body: RFSS (1), site (1), 0xFF = not known. Both are for 
 ### 3.2 Control channels
 
 Entries of class 0, flag bit 0 set, group = the site's. Entry order is the hunt order: the first is the primary.
+The radio tries them all, 16 at a time ([p25-trunking.md](p25-trunking.md) 4).
 Body: the channel number (2: identifier in bits 15-12, channel in bits 11-0; 0 = given by frequency only), RX Hz (4),
 TX Hz (4: the inbound frequency where the radio sends its requests; 0 = from the channel number and the identifier's
 transmit offset).
