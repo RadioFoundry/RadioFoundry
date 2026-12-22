@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
+#include "codeplug/codeplug_kv.h"
 
 // A reference to a record of a family (5.1): its number + 1 (0 = none) and the name check of the name it had, so a
 // record deleted or replaced never resolves. 4 octets wherever stored
@@ -84,6 +85,11 @@ int codeplug_system(uint8_t n, codeplug_system_t *s, uint8_t *block, uint16_t ca
 // body (at most cap octets, up to 64). Its entry number, -1 at the end
 int codeplug_sys_entry_next(int *at, uint8_t system, uint8_t cls, codeplug_sys_entry_t *e, uint8_t *body,
 			    uint16_t cap);
+// Every entry of system, of any class, in one walk of the area (start c with codeplug_sys_entries_begin): its header in
+// *e, its body into body (at most cap octets, up to 64). Its entry number, -1 at the end. Entries come in no order
+void codeplug_sys_entries_begin(codeplug_kv_cursor_t *c);
+int codeplug_sys_entries_next(codeplug_kv_cursor_t *c, uint8_t system, codeplug_sys_entry_t *e, uint8_t *body,
+			      uint16_t cap);
 // System n's own secret into buf (at most cap): its length, -1 when none
 int codeplug_system_secret(uint8_t n, uint8_t *buf, uint16_t cap);
 

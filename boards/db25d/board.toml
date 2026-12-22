@@ -75,7 +75,7 @@ release = "stable"
 [flash]
 family = "serial-iap"
 keep_codec = false
-stock_versions = ["909E.DBB.EARSAB.018", "909E.DBB.EARSAB.020"]
+stock_versions = ["909E.DBB.EARSAB.018", "909E.DBB.EARSAB.019", "909E.DBB.EARSAB.020"]
 backup = { stock = "full", rfoundry = "full", spi_size = 0 }
 # The one radio read so far has a 1 Gbit NAND (1024 blocks, 98 C2); the bring-up notes said 2 Gbit (2048), and whether
 # that was a doc error or another fitted part is unknown, so everything works with either. nand_db25d.c declares the
