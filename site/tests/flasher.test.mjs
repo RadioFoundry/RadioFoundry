@@ -1088,7 +1088,7 @@ test("WebUSB transport refuses the radio switched on normally", async () => {
 });
 
 // Browsers give no interfaceName (every bootloader seen in the field), so the transport reads each string through the
-// configuration descriptor's iInterface: without it, the normal-mode guard, the original firmware's version read and
+// configuration descriptor's iInterface: without it, the normal-mode guard, the version read and
 // the backup before the install never saw a string
 test("WebUSB transport reads interface strings the browser leaves out", async () => {
 	const NORMAL = ["@Internal Flash   /0x08000000/03*016Kg", "@SPI Flash Memory /0x00000000/16*064Kg"];

@@ -224,7 +224,7 @@ export class WebUsbTransport {
 		this.names = names;
 	}
 
-	// original: the caller reads the original firmware too (version read, backup), so the radio switched on normally
+	// original: the caller only reads (version read, backup), so the radio switched on normally
 	// is not refused; it tells the two apart from fingerprint()
 	static async request(board, { original = false } = {}) {
 		const [vendorId, productId] = board.dfu_ids;
