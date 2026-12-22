@@ -159,7 +159,7 @@ def test_speaker_beep(ready, ear):
 @pytest.mark.manual
 @pytest.mark.by_ear
 def test_speaker_fm_noise(ready, ear, pytestconfig):
-    if "VFO_FM" not in ready.features():
+    if not {"VFO", "FM"} <= ready.features():
         skip("not_built", "built without the FM VFO")
     hz = round(rig(pytestconfig, "fm-mhz") * 1e6)
     L = ready.link
@@ -183,13 +183,14 @@ def _call_heard(radio, ear, sdr_bench, pytestconfig, what):
     """A bench call of speech on the DMR test channel (the countdown, cut to what one key-up of the bench holds: 9 s
     on a 10 s bench) while the person listens."""
     freq, cc, tg = (rig(pytestconfig, o) for o in ("dmr-freq", "dmr-cc", "dmr-tg"))
+    cc, dst, private = radio.dmr_call_target(cc, tg)
     ambe = sdr_bench.upload(sdr_bench.fit_speech(speech_file(pytestconfig, "--ambe", 9, long=True))[0],
                             "hil_speech.ambe")
     res = {}
 
     def call():
         try:
-            sdr_bench.voice_call(freq, cc, tg, superframes=20, calls=1, ambe=ambe)
+            sdr_bench.voice_call(freq, cc, dst, private=private, superframes=20, calls=1, ambe=ambe)
         except Exception as e:  # noqa: BLE001 (reported below, after the answer)
             res["error"] = e
 
@@ -213,7 +214,7 @@ def _call_heard(radio, ear, sdr_bench, pytestconfig, what):
 @pytest.mark.bench_modem
 def test_speaker_dmr_voice(ready, ear, sdr_bench, pytestconfig):
     hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
-    ready.find_channel(hz, "dmr")
+    ready.dmr_vfo(hz)
     assert _call_heard(ready, ear, sdr_bench, pytestconfig, "a DMR call from the bench"), \
         "the bench call wasn't heard"
 
@@ -224,24 +225,13 @@ def test_speaker_dmr_voice(ready, ear, sdr_bench, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
+@pytest.mark.hil_channels("dmr", "watch")
 def test_speaker_second_receiver(ready, ear, sdr_bench, pytestconfig):
     from test_radio_features import features, need_scan, scan_off, settings, wait_features
     need_scan(ready)
     two = features(ready).get("dual.receivers") == "2"
-    hz = round(rig(pytestconfig, "dmr-freq") * 1e6)
-    pos = ready.find_channel(hz, "dmr")
-    size = as_int(ready.core().get("zone_size"), 0)
-    other = None
-    for p in range(size):
-        if p == pos:
-            continue
-        ready.link.zone_pos(p)
-        ready.wait_for(lambda v: v.get("zone_pos") == str(p), what="another channel of the zone")
-        if ready.core().get("rx_hz") != str(hz):
-            other = p
-            break
-    if other is None:
-        skip("state", "no other channel of the DMR test channel's zone is on another frequency")
+    pos = ready.hil_channel("dmr")
+    ready.hil_channel("watch")          # selected: dual watch of it and the DMR test channel
     with settings(ready, scan_resume=1):
         ready.link.scan("dual", pos)
         try:

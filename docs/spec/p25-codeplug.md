@@ -143,8 +143,6 @@ control channel. Body:
 | 16 | 1 | Channel type: 0 FDMA, 1 TDMA |
 | 17 | 1 | TDMA: slots per carrier (0 = 2) |
 
-A grant on a TDMA identifier is recognized and reported; its voice is not decoded.
-
 ## 4. Trunked channel (kind 3)
 
 The tag names the system; flag bit 0 (transmit allowed) clear by default, and the transmit side needs it, the
