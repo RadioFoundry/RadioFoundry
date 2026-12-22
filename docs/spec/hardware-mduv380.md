@@ -386,15 +386,15 @@ either file.
 
 ## 14. Unknowns that need a radio
 
-The 19.26 images settled what the vendor software does. The first radio, a Retevis RT3S GPS (2026-12-07, build
-a4b7d594, [the record](../testing/results/mduv380/)), settled rows 1, 2, 4, 5, 7 and 8 over the debug link; the rows
+The 19.26 images settled what the vendor software does. The first radio, a Retevis RT3S GPS (build a4b7d594,
+[the record](../testing/results/mduv380/)), settled rows 1, 2, 4, 5, 7 and 8 over the debug link; the rows
 that need the bench or a meter are still open.
 
 | # | Unknown | State | How to settle it |
 |---|---|---|---|
 | 1 | HSE crystal or bypass | **settled: crystal.** `diag` "hse xtal" on the RT3S GPS, USB enumerates | USB enumerates on HSE; read which mode started |
 | 2 | Panel types 0-3: MADCTL, RGB / BGR | **type 1 settled**: the RT3S GPS reads type 1, upright, not mirrored, right colors. Types 0, 2 and 3 still open | the boot screen is upright, not mirrored and the right colors; read sec. reg 3 byte 0x1D |
-| 3 | 5 W or 10 W from the radio itself | sec. reg 3 byte 0x1C is no marker (section 4); one 5 W radio reads 0xF4 ([#773](https://github.com/radiofoundry/radiofoundry/issues/773)), so the byte can only warn that a 5 W image is running | the label; the original firmware version (section 13) |
+| 3 | 5 W or 10 W from the radio itself | none known: sec. reg 3 byte 0x1C is no marker (section 4) | the label; the original firmware version (section 13) |
 | 4 | Key matrix and side key order | **settled** on the RT3S GPS: every key of section 5 reports its own bit (`input.raw_keys`), SK1 the upper side key, SK2 the lower | press each key, compare with section 5 |
 | 5 | Encoder direction | **settled** on the RT3S GPS: one clockwise detent is the next channel (`input.encoder_total` +1, `zone_pos` +1) | clockwise = next channel |
 | 6 | Battery divider (40.3) | open: no scale in the images; thresholds are raw counts. The RT3S GPS reads 8.16-8.19 V on a full pack, plausible but not metered | compare against a meter |

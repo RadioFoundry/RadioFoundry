@@ -22,7 +22,7 @@ change when one fails.
 
 ## Status
 
-Runs on radios (community testers). First recorded run: a Retevis RT3S GPS on 2026-12-07, build a4b7d594
+Runs on radios (community testers). First recorded run: a Retevis RT3S GPS, build a4b7d594
 ([the record](results/mduv380/)): every radio-only HIL test passes (stages 1-4 below, plus keys, encoder, pot ends and
 GPS sentences by hand, [hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). Nothing has run against the SDR
 bench or on air yet (stages 5-9), so FM and DMR voice stay untested there. The codec builds were checked on a host:
