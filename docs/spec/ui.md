@@ -221,8 +221,11 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   only in a listen band. A DMR channel in a receive-only band, or on a radio with no transmit band, saves RX only.
 - Save writes with `codeplug_set_channel` as a storage job (`ui_svc_write_channel`), like Save to channel, so the UI
   never waits for a flash erase. A failed write raises `UI_EV_SAVE_FAILED`. The radio core re-reads the channel in
-  use when `codeplug_serial()` changes, so any save drops its temporary changes, whichever channel was written.
+  use when `codeplug_serial()` changes, so a channel editor save drops its temporary changes, whichever channel was written.
   Whether the written channel is the one in use is decided when the job is posted, on the UI task.
+- In dual watch, a power-only Quick save on a stored channel leaves the other channel's temporary power in
+  place. The storage job records the saved channel number and codeplug serial under the storage lock. The radio
+  keeps the other channel's power on that reload if its number and stored power are unchanged.
 - Save as new channel writes the copy to the lowest free number (`codeplug_free_channel`) and opens that channel.
   "No free channel" when all 1024 are used. The new channel is in no zone until its Zones row or a zone's Add channel puts it in one (2.2);
   Copy here makes a copy that goes in a zone as it is saved.

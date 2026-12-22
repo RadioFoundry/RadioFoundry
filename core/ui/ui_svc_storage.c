@@ -27,6 +27,10 @@
 #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
 #include "hal_time.h"
 #include "config.h"
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+#include "radio/dual_power.h"
+#include "radio/scan.h"
+#endif
 #if CONFIG_BT
 #include "bt/bt.h"
 #endif
@@ -854,6 +858,9 @@ static struct {
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	bool dual_power;
+#endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
@@ -936,6 +943,11 @@ static bool cp_post(void (*fn)(void *ctx))
 	if (job.held != 0) {
 		return false;
 	}
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (fn == save_channel_job)
+		job.dual_power = ui_svc_view.scan == SCAN_DUAL && job.temp == RADIO_TEMP_POWER &&
+				 ui_svc_view.split == RADIO_SPLIT_OFF;
+#endif
 	if (!codeplug_foreign()) {
 		return storage_job_post(fn, NULL);
 	}
@@ -1298,8 +1310,21 @@ static void save_channel_job(void *ctx)
 	if (job.temp & RADIO_TEMP_TS)
 		job_ch.timeslot = job.now.timeslot;
 	bool ok;
-	if (!air_save_now(job.channel, &job_ch, &ok))
-		ok = codeplug_set_channel(job.channel, &job_ch);
+	if (!air_save_now(job.channel, &job_ch, &ok)) {
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+		// Publish the channel with the write. A clear request here would follow a later A/B selection.
+		if (job.dual_power) {
+			storage_lock();
+			ok = codeplug_set_channel(job.channel, &job_ch);
+			if (ok)
+				radio_dual_power_saved(job.channel);
+			storage_unlock();
+			if (ok)
+				return;
+		} else
+#endif
+			ok = codeplug_set_channel(job.channel, &job_ch);
+	}
 	if (!ok) {
 		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
