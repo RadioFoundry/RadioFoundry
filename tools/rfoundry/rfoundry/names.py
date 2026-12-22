@@ -41,11 +41,11 @@ def build_dir(board_id, options, chosen, variant=None):
     return "build/" + board_id + _variant(variant) + suffix(options, chosen)
 
 
-def build_image(board_id, options, chosen, variant=None, first_stage=False):
+def build_image(board_id, options, chosen, variant=None, bl2=False):
     """The image make writes and a release carries: rfoundry_<image id>.bin in the build directory, or
-    rfoundry_<image id>_install.bin (the first stage and the application) on a board with a first stage."""
+    rfoundry_<image id>_install.bin (the BL2 and the application) on a board with a BL2."""
     return "%s/rfoundry_%s%s.bin" % (build_dir(board_id, options, chosen, variant), image_id(board_id, options, chosen),
-                                "_install" if first_stage else "")
+                                "_install" if bl2 else "")
 
 
 def release_name(name_id, version, ext="bin"):

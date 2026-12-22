@@ -20,6 +20,16 @@ int main(void)
 	CHECK(UVF_BL_PERIOD == 36000u);
 	CHECK(UVF_BL_PERIOD - 1 <= 0xFFFFu);
 	CHECK(UVF_BL_PWM_HZ >= 1000u && UVF_BL_PWM_HZ <= 5000u);
+	CHECK(UVF_BL_RATE_STD < UVF_BL_RATES);
+	CHECK(uvf_bl_rate_hz(UVF_BL_RATE_STD) == UVF_BL_PWM_HZ);
+	CHECK(uvf_bl_rate_hz(UVF_BL_RATES - 1u) == 100u);
+	CHECK(uvf_bl_rate_hz(200) == 100u);
+	for (uint8_t i = 0; i < UVF_BL_RATES; i++) {
+		CHECK(uvf_bl_div[i] >= 1u && uvf_bl_div[i] - 1u <= 0xFFFFu);
+		if (i > 0) {
+			CHECK(uvf_bl_rate_hz(i) < uvf_bl_rate_hz((uint8_t)(i - 1u)));
+		}
+	}
 	// The tail in timer counts: 38 us at 72 MHz, a small share of the period
 	CHECK(UVF_BL_TAIL == 2736u);
 	CHECK(UVF_BL_TAIL * 10u < UVF_BL_PERIOD);

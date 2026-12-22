@@ -172,6 +172,9 @@ typedef struct {
 bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel);
 // The radio's dual watch now: the pair and the selected one. False: it isn't watching
 bool ui_svc_dual_get(ui_dual_ref_t ref[2], uint8_t *sel);
+// Dual watch: the UI's view of the selected channel, also while the receiver is on it, since the receiver may move before
+// the save (NULL: no dual watch, the radio's own view). A save to channel or talk target acts on that channel
+void ui_svc_selected_view(const radio_view_t *v);
 // How many channels the radio hears at once: 1 = dual watch alternates between them (no radio in the tree has more)
 uint8_t ui_svc_receivers(void);
 // On a radio with a receiver per dual watch channel (ui_svc_receivers() > 1): what pane's receiver hears. Both can
@@ -269,6 +272,12 @@ typedef struct {
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
+#if CONFIG_FOTA
+// A FOTA update in progress (docs/spec/fota.md 9), for the toast: UI_FOTA_*, *pct the part received, *step a count that
+// moves with each chunk or verify step
+enum { UI_FOTA_NONE, UI_FOTA_RECEIVING, UI_FOTA_VERIFYING, UI_FOTA_INSTALLING };
+uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step);
+#endif
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif
@@ -495,7 +504,13 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
-	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
+	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT; bt_off inverted)
+	// Settings > Connections > Bluetooth (core/bt/bt.h; settings_t bt_flags): 1 on, 0 off; the levels 0-4
+	UI_SET_BT_PTT_TOGGLE,	// a PTT button press toggles transmit, else transmit while held
+	UI_SET_BT_LOCAL_SPK,	// the radio's speaker plays too while a headset is linked
+	UI_SET_BT_MIC_GAIN,	// a headset's microphone level
+	UI_SET_BT_SPK_GAIN,	// a headset's speaker level
+	UI_SET_BT_HOST_LINK,	// the host link over the serial link (CONFIG_BT_HOSTLINK): not stored, off at every start
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
 	UI_SET_HANDSET_SPK,

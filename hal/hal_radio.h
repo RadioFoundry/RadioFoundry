@@ -52,7 +52,7 @@ typedef struct {
 	// Optional (DMR): the end of a DMR transmission, once the stack is off the air. Ends it as tx_off() does, but
 	// leaves the receiver as the last burst's switch left it when that is on the last rx() settings: a reply can come
 	// 30 ms after our terminator, in our own timeslot, and a receive set-up then misses it. The modem glue implements
-	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
+	// it (hrc_dmr_tx_end, hrc_glue_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
 	// Optional (DMR): for a board whose tx() leaves the receiver deaf between bursts (RF chips held on the transmit
 	// frequency). true: a repeater wake-up burst has gone, or a key-up waits for the modem's slot_verified: receive on
@@ -148,7 +148,7 @@ typedef struct {
 	// limiter (radio/mic_gain.h), so a shout isn't clipped by it. 0 = as the board gives it. Not P25's yet: its voice
 	// path keeps the step alone
 	int8_t mic_pcm_db;
-	// Optional: dB of gain on decoded digital voice (DMR, NXDN, P25) before it reaches the speaker, for a board whose
+	// Optional: dB of gain on decoded digital voice (DMR, NXDN, YSF, P25) before it reaches the speaker, for a board whose
 	// speaker path plays it quieter than its FM: a call's speech decodes well under full scale. The core applies it with
 	// a peak limiter (radio/voice_gain.h), so loud speech isn't clipped; beeps mixed in afterwards keep their level.
 	// 0 = as decoded
