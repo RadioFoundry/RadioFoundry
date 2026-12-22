@@ -13,17 +13,22 @@
 # under .github/ takes the owner's review (.github/CODEOWNERS). Never add secrets, a write permission, a self-hosted
 # runner, actions/cache or the pull request's text (title, body, branch name) in a run step to this file. Nothing here
 # reads a repository variable: a fork's run may not get them.
+#
+# The merge queue (merge_group) runs the same jobs on the commit it is about to put on main, so `PR checks` reports
+# there too. That run is the repository's own, and it runs a pull request's code: the rules above hold for it as well.
 name: PR tests
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-tests-${{ github.event.pull_request.number }}
+  group: pr-tests-${{ github.event.pull_request.number || github.ref }}   # the queue's ref is unique to its commit
   cancel-in-progress: true
 
 env:
@@ -46,9 +51,16 @@ jobs:
           submodules: false
       - name: What the pull request changes
         id: files
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}   # empty for a pull request
         run: |
           set -eu
-          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/files"
+          base=HEAD^1
+          if [ -n "$QUEUE_BASE" ]; then
+            git fetch -q --no-tags --depth=1 origin "$QUEUE_BASE"
+            base=$QUEUE_BASE
+          fi
+          git diff --name-only "$base" HEAD > "$RUNNER_TEMP/files"
           src=false; docs=false; release=false
           # ci.yml's paths
           grep -qE '^(Makefile|AUTHORS|\.gitmodules|REUSE\.toml|\.github/actions/|(boards|boot|config|core|drivers|hal|platform|tests|third_party|tools|LICENSES)/)' \
