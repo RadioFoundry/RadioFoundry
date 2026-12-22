@@ -613,25 +613,38 @@ export class F4Stub extends Stub {
 		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
 	}
 
+	// After a request without a clean reply: the stub answers again, its late bytes gone, before anything else is sent.
+	// A bare HELLO, as hello() would take the record of the moment (the stage's, during a draw) for this install's
+	async resync(what, e) {
+		this.log(`${what}: ${e.message}`);
+		await sleep(300);
+		await this.request(OP.HELLO, new Uint8Array(0), { retries: 2, timeout: 500 });	// request() clears the input first
+	}
+
 	// Draw commands on the BL2's screen; false when nothing was drawn. While the image being written carries a
-	// stage, a refusal skips only this draw; otherwise a refusal, an older stub or a command refused end the tries
+	// stage, a refusal skips only this draw; otherwise a refusal, an older stub or a command refused end the tries. A
+	// reply lost on the way skips only this draw, if the stub still answers
 	async draw(cmds) {
 		if (!this.screen) return false;
 		const kept = this.keptApp !== null;
 		try {
 			// the loader finds the screen at its base: the stage's for the draw, nothing written meanwhile
 			if (kept) await this.request(OP.CONFIG, fromHex(this.board.record), { retries: 0 });
-			try {
-				await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
-			} finally {
-				if (kept) await this.request(OP.CONFIG, this.record(), { retries: 0 });
-			}
+			await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
 			return true;
 		} catch (e) {
+			if (e.transport) {
+				await this.resync("draw", e);
+				return false;
+			}
 			if (e.status === undefined) throw e;
 			// While the image being written carries a stage, a refusal (that stage not whole in flash yet): this draw only
 			if (!(e.status === REFUSED && this.stageComing)) this.screen = false;
 			return false;
+		} finally {
+			// This install's record back before the next write. CONFIG sets the same record each time, so it is sent
+			// again when its reply is lost; a stub that stays silent stops the install here
+			if (kept) await this.request(OP.CONFIG, this.record(), { retries: 2 });
 		}
 	}
 

@@ -13,6 +13,7 @@ import { F4Stub, MEM_SPI, OP } from "../static/js/flasher/f4stub.js";
 import { nandSize } from "../static/js/flasher/nandparts.js";
 import { FakeGd32Stub } from "../static/js/flasher/fakegd32.js";
 import { BackupError, readRadio } from "../static/js/flasher/backup.js";
+import { OK } from "../static/js/flasher/stub.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const fb = JSON.parse(readFileSync(join(DIR, "flash-boards.json"), "utf8"));
@@ -179,4 +180,42 @@ test("BL2 kept: the application alone is written, and a cut-short install leaves
 	assert.equal(await again.committed(fs), false, "a new page doesn't take the stage for the firmware");
 	await again.writeImage(b.owned, [[base, img2]], { bl2: fs });
 	assert.ok(equal(sim.flash.subarray(o, o + img2.length), img2) && (await again.committed()), "the next run commits");
+});
+
+// A progress draw over the kept stage swaps the loader's record for the stage's and back (f4stub.js draw). A reply
+// lost on the way costs that step of the bar; the application's record must be back before the next write
+test("BL2 kept: a DRAW whose reply is lost skips that step of the bar, and the install goes on; a stub gone silent stops it", async () => {
+	const id = NAND[0], b = fb.f4stub.boards[id], base = b.app_base, size = 0x4000, o = base - 0x08000000;
+	for (const gone of [false, true]) {
+		const sim = new FakeGd32Stub({ flash: randomBytes(rng(7), 0x100000), nandSize: 0x40000 });
+		const fs = { size, head: "52464232" };
+		sim.flash.set([0x52, 0x46, 0x42, 0x32, ...[0, 8, 16, 24].map((k) => ((base + 0x101) >>> k) & 0xFF)], o);
+		const stage = sim.flash.slice(o, o + size);
+		const img = randomBytes(rng(8), 0x20000);
+		img.set(stage);
+		img.set([0x00, 0x10, 0x00, 0x20], size);
+		const s = await attached(id, sim);
+		const write = sim.write.bind(sim);
+		const drawnAt = [];
+		let lost = 0;
+		sim.write = async (f) => {
+			if (gone && lost) return;
+			if (f[1] !== OP.DRAW) return write(f);
+			if (!lost++) return;	// the first draw's reply never comes
+			drawnAt.push(sim.base());
+			return sim.reply(OK);
+		};
+		sim.erased = [];
+		const run = s.writeImage(b.owned, [[base, img]], { bl2: fs });
+		if (gone) {
+			await assert.rejects(run);
+			assert.deepEqual(sim.erased, [], "stopped before the first erase");
+			continue;
+		}
+		await run;
+		assert.ok(drawnAt.length && s.screen, "the screen is tried again at the next step");
+		assert.ok(drawnAt.every((a) => a === base), "each draw with the stage's record");
+		assert.equal(sim.base(), base + size, "the application's record back after the last one");
+		assert.ok(equal(sim.flash.subarray(o, o + img.length), img) && (await s.committed()), "the install finished");
+	}
 });

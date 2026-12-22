@@ -190,7 +190,7 @@ other target before it sends anything that writes.
 | Hand-over | sends the image `f4stub.py` embeds (`make -C stub/gd32f30x check` fails while it differs from a fresh build), enters it at its run address (section 3.2), checks the stack top its entry code loads |
 | Configure | sends the 8-byte record (section 5) and checks the echo in the next HELLO |
 | Install | erases the sector at the application base first, programs the commit sector except its first word, then every other changed sector the firmware owns, verifies all by CRC, then programs the first word |
-| Install over the same BL2 | when the radio already holds the install image's BL2, the stage stays: the tool configures the application's start as the base, so that start is the commit and the stub refuses to touch the stage. An install cut short leaves the stage whole, and the stage then starts its loader. Each progress draw switches the base back to the stage's for that one request, because the screen code lives in the stage |
+| Install over the same BL2 | when the radio already holds the install image's BL2, the stage stays: the tool configures the application's start as the base, so that start is the commit and the stub refuses to touch the stage. An install cut short leaves the stage whole, and the stage then starts its loader. Each progress draw switches the base back to the stage's for that one request, because the screen code lives in the stage, and then to the application's start again before the next write, also when the draw's reply is lost |
 | Protect list | every erase and program is checked against the board's `[[flash.protect]]` before it is sent |
 
 The flash after the application (a board's codec slot, if any) is written only from an image merged with it, as on
