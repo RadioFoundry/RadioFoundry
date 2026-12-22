@@ -228,7 +228,12 @@ BOARD_SCHEMA = {
     "status": _req({"level": _req(LEVELS), "summary": _req(str), "release": _req(RELEASES)}),
     "build_options": _opt(("list", {"name": _req(str), "title": _req(str), "help": _req(str),
                                     "values": _req(("list", {"id": _req(str), "title": _req(str), "text": _req(str),
-                                                             "board_name": _req(str)}))})),
+                                                             "board_name": _req(str),
+                                                             # the original firmware versions (flash.stock_versions) this
+                                                             # value's hardware runs, a regular expression matched in full:
+                                                             # the version a user picks settles the option (exactly one value
+                                                             # matches each listed version)
+                                                             "stock_pattern": _opt(str)}))})),
     # ram_static: the most static RAM the default build may use, in bytes (docs/dev/ram.md; ci.sh's firmware step)
     "ci": _opt({"extra": _opt(("list", {"name": _req(str), "make": _req(STR_LIST)})), "ram_static": _opt(int)}),
     "flash": _req({
@@ -1685,6 +1690,25 @@ def check(root=ROOT):
             elif ids != mk_ids:
                 bad("build option %s: board.toml has the values %s, board.mk %s_VALUES %s"
                     % (o["name"], ids, o["name"], mk_ids))
+            pats = [(v["id"], v["stock_pattern"]) for v in o["values"] if "stock_pattern" in v]
+            if pats:
+                for vid, pat in pats:
+                    try:
+                        re.compile(pat)
+                    except re.error as e:
+                        bad("build option %s value %s: stock_pattern %r: %s" % (o["name"], vid, pat, e))
+                        pats = []
+                for ver in d["flash"]["stock_versions"] if pats else []:
+                    hits = [vid for vid, pat in pats if re.fullmatch(pat, ver)]
+                    if len(hits) != 1:
+                        bad("build option %s: stock version %r matches %s of the values' stock_pattern, not exactly one"
+                            % (o["name"], ver, hits or "none"))
+        # the web flasher matches these in JavaScript: only syntax both languages read the same
+        for where, pat in [("build option %s value %s" % (o["name"], v["id"]), v["stock_pattern"])
+                            for o in d.get("build_options", []) for v in o["values"] if "stock_pattern" in v]:
+            if re.search(r"\(\?(?![:!=])|\\[AZzGQE]|\(\?<", pat):
+                bad("%s: stock_pattern %r uses syntax JavaScript reads differently: plain groups, (?:, (?! and (?= only"
+                    % (where, pat))
     if not problems:
         # the build view's names are the Makefile's: every build in full, the first one also in the first variant
         bv = build_view(boards, root)

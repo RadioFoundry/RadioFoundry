@@ -300,7 +300,7 @@ def main(out):
 	fb = repo.flash_boards()
 	fb["codec_maps"].update(test_maps)
 	fb["c7000"]["codec_maps"].update(test_maps)
-	for name, obj in (("c7000-stub.json", repo.c7000_stub()), ("f4-stub.json", repo.f4_stub()), ("flash-boards.json", fb), ("features.json", {"features": feats}),
+	for name, obj in (("c7000-stub.json", repo.c7000_stub()), ("f4-stub.json", repo.f4_stub()), ("flash-boards.json", fb), ("features.json", {"features": feats, "reported": repo.reported_features()}),
 			  ("variants.json", {"variants": variants}), ("radios.json", {"radios": radios})):
 		with open(os.path.join(out, name), "w") as f:
 			json.dump(obj, f)
