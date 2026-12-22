@@ -1722,9 +1722,15 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 	sb_str(b, TEXT_ALT_CLOSE);
 }
 
+static void sb_call_dst(sbuf_t *b, const radio_dmr_call_t *c);
+
 // The caller as the big line: the contact name, else the ID
 static void sb_caller(sbuf_t *b, const radio_dmr_call_t *c)
 {
+	if (c->src == 0) {	// a trunked call whose talker hasn't been read yet
+		sb_call_dst(b, c);
+		return;
+	}
 	if (c->src_name[0] == '\0' && ui_sb_gw_caller(b, c->src))
 		return;
 	if (c->src_name[0] != '\0')

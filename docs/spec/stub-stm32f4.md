@@ -167,7 +167,7 @@ arriving for 200 ms is dropped. The largest payload is 4104 bytes (`STUBENG_MAX_
 | `13` | XPROGRAM | addr u32, 1 to 4096 bytes inside one 4 KB SPI flash sector | OK once programmed and read back |
 | `14` | CONFIG | the board record (24 bytes, section 5.2) | OK once checked and applied (SPI bus set up, chip woken). A refused record answers `0D` and leaves the stub unconfigured, even if an earlier record was in force |
 | `15` | SREAD | reg u8: 0 status register 2 only, 1-3 a security register | status register 2 u8; for reg 1-3 then CRC-32 u32 of the register and its 256 bytes (section 6.2). Version 5 |
-| `17` | DRAW | the BL2's draw commands ([boot/boot_gfx.h](../../boot/boot_gfx.h)) | Calls the drawing in the BL2 at the application base, when one is there: its table's magic at base + 0x40, its entry at base + 0x50, which checks the stage's CRC before it draws. A host switches to the factory screen (SCREEN 4) and writes its status (TEXT) and progress (BAR). `05` drawn; `0D` a command refused; `0F` no BL2 (an application or blank flash there, or no board record yet) or its CRC differs. A stub without the op answers `0B`: the host shows no screen |
+| `17` | DRAW | the BL2's draw commands ([boot/boot_gfx.h](../../boot/boot_gfx.h)) | Calls the drawing in the BL2 at the application base, when one is there: its table's magic at base + 0x40, its entry at base + 0x50, which checks the stage's CRC before it draws. A host switches to the factory screen (SCREEN 4) and writes its status (TEXT) and progress (BAR). `05` drawn; `0D` a command refused; `0F` no BL2 (an application or blank flash there, or no board record yet) or its CRC differs. A stub without the op answers `0B`: the host shows no screen. A DRAW without a clean reply costs only that draw: the host waits for the stub to answer HELLO again, then goes on with the install |
 | `16` | SWRITE | reg u8 (1-3), magic u32, 256 bytes | OK once the register is erased, programmed and read back equal; `0F` when its lock bit is set; `10` when it reads back different (section 6.2). Version 5 |
 
 The magic is `0x46345342` ("F4SB").
@@ -330,7 +330,7 @@ The bootloader stays in DFU mode when the application's initial stack pointer at
 3. Save any sector that also holds bytes the firmware doesn't own (an HR_C5000 board's sector 6) to a file outside git.
    Then the link check (below), once per session.
 4. ERASE sector 3. From here on the bootloader stays in DFU at every power-on.
-5. PROGRAM sector 3 from 0x0800C004, so a BL2 there can draw the install's screen (DRAW) the whole time.
+5. PROGRAM sector 3 from 0x0800C004.
 6. ERASE and PROGRAM every other changed sector (4 KB pieces, blank pieces skipped).
 7. SUMS over everything written, with the first word expected erased.
 8. PROGRAM the first word (the commit). SUMS of its block.
@@ -344,6 +344,28 @@ The bootloader stays in DFU mode when the application's initial stack pointer at
 | after step 8 | the new RadioFoundry | none needed |
 
 The bootloader (sectors 0-2) is never touched, so the bootloader route always stays.
+
+Progress (the tool's and the BL2's bar) counts the bytes programmed, so it moves evenly on chips with large sectors.
+
+### On a radio with a BL2
+
+A board with a BL2 holds two images, each started by the one before it: the BL2, started by the radio's bootloader,
+and the application behind it, started by the BL2. A missing application leaves the BL2's loader; a missing BL2
+leaves only the radio's update mode. When the radio already holds a BL2, the install writes them as two parts, each
+with steps 4 to 8 and its own commit word, with the stub's base (CONFIG) at that part's start:
+
+| Part | Base | Written | Screen |
+|---|---|---|---|
+| The BL2 | the board's application base | first, and only when the image's BL2 differs | none: its code is being rewritten |
+| The application | behind the BL2 | then | the BL2's bar, by the percent |
+
+The BL2 goes first because of the stage ABI (`FOTA_STAGE_ABI` in `core/fota/fota_format.h`): an application names
+the oldest BL2 it works with, so a BL2 runs every older application, while an older BL2 may not run a newer one. A
+stop between the two parts leaves the old application under the new BL2, both committed, and the next install writes
+the application alone. A stop in the application's part leaves the BL2 whole, and the BL2 starts its loader. Only a
+stop in the BL2's own sectors leaves the radio without a starter. A radio that holds no BL2 (a first install, or a stop in the BL2's
+sectors) takes the image as one part, as above, with no screen. Each DRAW while the base is the application's sets
+the board's own record for that one request, because the stub finds the screen at its base.
 
 On the bench, a host USB controller fault at step 5 dropped the link and the radio came back in DFU (the stub reset,
 nothing committed). The host reports any failure from step 4 on as one error (`UncommittedError` in `f4stub.py`): the
