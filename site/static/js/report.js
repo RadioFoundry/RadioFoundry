@@ -106,6 +106,8 @@ const ordinary = (e) => connectFailure(e) || e?.name === "FileError";
 // errorKey -> the event ID it went out as. The delivered ones are kept in this browser for the day, so the same error
 // goes out once a day from it, and again after an update of the site
 const SENT_KEY = "rfoundry-errors-sent", SENT_MAX = 100;
+const VISIT_MAX = 5;	// different errors sent in one page visit: the first ones tell what went wrong, the rest follow from them
+let visitSent = 0;
 const today = () => new Date().toISOString().slice(0, 10);
 const sent = new Map();
 const sentFor = () => `${today()} ${site.git || ""}`;
@@ -155,11 +157,14 @@ async function startSentry(dsn, tool) {
 		// a retry that fails the same way is the same report: it keeps the first one's reference
 		const key = errorKey(rec, e);
 		rec.eventId = sent.get(key);
-		if (rec.eventId) return;
+		if (rec.eventId || visitSent >= VISIT_MAX) return;
 		const err = e instanceof Error ? e : new Error(rec.message);
 		// the id ties the details the user may add (reportedLine) to this event
 		rec.eventId = sentry.captureException(err, captureOptions(rec, e, { ...diag.context(), ...(adapterNow ? { adapter: adapterNow } : {}), trail: diag.trail(40) }));
-		if (rec.eventId) sent.set(key, rec.eventId);
+		if (rec.eventId) {
+			visitSent++;
+			sent.set(key, rec.eventId);
+		}
 	});
 	diag.note("error reporting on");
 }

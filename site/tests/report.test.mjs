@@ -428,6 +428,20 @@ test("an error says it was reported only after the error tracker took it; otherw
 		assert.equal(at("0x0001F570"), at("0x0002554C"));
 		assert.equal(S.n, events + 1);
 		assert.notEqual(diag.error("read", new Error("refused")).eventId, refused.eventId, "refused before: sent now");
+
+		// no more than five in a page visit; the line under the error still offers the report. Another visit starts again
+		const full = S.n, sixth = diag.error("read", new Error("a sixth one"));
+		assert.equal(full, 5);
+		assert.ok(sixth.eventId === undefined && S.n === full);
+		assert.ok(r.reportedLine(sixth).textContent.includes(en["report.lead"]));
+		assert.equal(diag.error("read", new Error("no answer")).eventId, ok.eventId, "a repeat keeps its reference");
+		const again = async (tag) => {
+			const m = await import(`../static/js/report.js?${tag}`), hooks = { ...S.hooks };
+			await m.initReporting({ tool: "editor", context: () => ({}) });
+			S.hooks = hooks;	// the answers below are for the first visit
+			return diag.error("read", new Error("no answer")).eventId;
+		};
+		assert.equal(await again("visit1b"), ok.eventId);
 		assert.notEqual(diag.error("write", new Error("no answer")).eventId, ok.eventId, "another step is another error");
 
 		// a failure the flash log takes is not sent as well; one of the script itself is, for its stack
@@ -462,12 +476,6 @@ test("an error says it was reported only after the error tracker took it; otherw
 
 		// once a day from this browser: another page visit the same day keeps the delivered reference; one not
 		// delivered, another day or another version of the site sends again
-		const again = async (tag) => {
-			const m = await import(`../static/js/report.js?${tag}`), hooks = { ...S.hooks };
-			await m.initReporting({ tool: "editor", context: () => ({}) });
-			S.hooks = hooks;	// the answers below are for the first visit
-			return diag.error("read", new Error("no answer")).eventId;
-		};
 		assert.equal(await again("visit2"), ok.eventId);
 		assert.ok(diag.error("write codeplug", new TransportError("verify_failed")).eventId.startsWith(`e${S.n}a`), "never delivered: sent now");
 		const kept = JSON.parse(store.get("rfoundry-errors-sent"));
