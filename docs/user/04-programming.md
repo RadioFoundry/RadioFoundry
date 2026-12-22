@@ -191,6 +191,8 @@ as well.
 #### NXDN AES-256
 
 Firmware built with `CONFIG_NXDN_AES` can receive and transmit conventional AES-256 voice.
+AES-256 requires the radio to process NXDN frames in firmware. On radios where the modem
+handles NXDN voice itself, encrypted calls stay muted and PTT on an encrypted channel is refused.
 In an **NXDN Conventional** system, add a traffic key, choose **AES-256** and select its
 Key ID. Enter a 32-byte hexadecimal key or use **Generate**. The same system can contain
 scrambler keys, including one with the same Key ID. The channel's **Transmit key** names both
