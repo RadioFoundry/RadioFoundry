@@ -1298,7 +1298,13 @@ static void test_channel_step(void)
 	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0);
 	req(RREQ_CH_STEP, -1);			// wraps backwards
 	CHECK(sm.view.channel_number == 5);
-	req(RREQ_CH_STEP, -2);
+	int rx_calls = hw.rx_calls;
+	req(RREQ_CH_STEP, -2);			// one tune for a turn of several steps
+	CHECK(sm.view.channel_number == 2 && hw.rx_calls == rx_calls + 1);
+	rx_calls = hw.rx_calls;
+	req(RREQ_CH_STEP, 3);			// skips the empty slot 3 inside the turn
+	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0 && hw.rx_calls == rx_calls + 1);
+	req(RREQ_CH_STEP, -3);
 	CHECK(sm.view.channel_number == 2);
 	req(RREQ_ZONE_POS, 3);
 	CHECK(sm.view.channel_number == 4);
@@ -5204,6 +5210,20 @@ static void test_position(void)
 #if CONFIG_SATELLITE_TLE
 	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
 	CHECK(gps_date == 230394u && gps_utc == 123519u);
+	// Out of date at a minute, and for good: not back when the stamps' age wraps (24.8 days)
+	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + POSITION_STALE_MS));
+	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
+	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x40000000u));
+	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x80000000u));
+	position_nmea(rmc_void, strlen(rmc_void), true, now);
+	position_nmea(gga, strlen(gga), true, now);
+	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
+	// The same with nothing reading them in between: the radio's poll forgets them
+	position_tick(now + 0x40000000u);
+	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x80000000u));
+	position_nmea(rmc_void, strlen(rmc_void), true, now);
+	position_nmea(gga, strlen(gga), true, now);
+	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
 #endif
 	position_nmea(rmc, strlen(rmc), true, now);
 	CHECK(ui_svc_position(&up) && up.fix && up.sats == 8 && up.lat_e7 == 481173000 && up.lon_e7 == 115166666);
