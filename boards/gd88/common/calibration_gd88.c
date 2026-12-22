@@ -246,11 +246,7 @@ uint16_t gd88_cal_rx_tune(uint32_t hz)
 
 uint8_t gd88_cal_tx_center(void)
 {
-#ifdef GD88_TX_CENTER_OVERRIDE
-	return GD88_TX_CENTER_OVERRIDE;	// bench sweep of the reference trim: make GD88_TX_CENTER=116 (config.mk)
-#else
 	return valid ? page[OFF_TX_CENTER] : 0x80u;
-#endif
 }
 
 uint8_t gd88_cal_mod(uint32_t hz)

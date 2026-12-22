@@ -270,6 +270,12 @@ typedef struct {
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
+#if CONFIG_FOTA
+// A FOTA update in progress (docs/spec/fota.md 9), for the toast: UI_FOTA_*, *pct the part received, *step a count that
+// moves with each chunk or verify step
+enum { UI_FOTA_NONE, UI_FOTA_RECEIVING, UI_FOTA_VERIFYING, UI_FOTA_INSTALLING };
+uint8_t ui_svc_fota(uint8_t *pct, uint32_t *step);
+#endif
 #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
 bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
 #endif
@@ -496,7 +502,13 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
-	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
+	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT; bt_off inverted)
+	// Settings > Connections > Bluetooth (core/bt/bt.h; settings_t bt_flags): 1 on, 0 off; the levels 0-4
+	UI_SET_BT_PTT_TOGGLE,	// a PTT button press toggles transmit, else transmit while held
+	UI_SET_BT_LOCAL_SPK,	// the radio's speaker plays too while a headset is linked
+	UI_SET_BT_MIC_GAIN,	// a headset's microphone level
+	UI_SET_BT_SPK_GAIN,	// a headset's speaker level
+	UI_SET_BT_HOST_LINK,	// the host link over the serial link (CONFIG_BT_HOSTLINK): not stored, off at every start
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
 	UI_SET_HANDSET_SPK,

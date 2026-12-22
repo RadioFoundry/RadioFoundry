@@ -37,13 +37,25 @@ async function described(link, fb) {
 	return [u32le(b, 8), [u32le(b, 12), ...Array.from({ length: n }, (_, i) => u32le(b, 28 + 12 * i))]];
 }
 
+// Whether a layout ([prof, form, wins]) is the one the descriptor names
+const namedBy = (desc) => ([, form, wins]) => !!desc && !!form && form.placement.tag === desc[0] && wins.map(([a]) => a).join() === desc[1].join();
+const candidates = (board, fb) => profilesFor(board, fb).flatMap((prof) => formsOf(prof).map(([form, wins]) => [prof, form, wins]));
+
+// The codec id (what VERSION codec= reports) of the layout the radio's descriptor names, or null: none there, or one no
+// layout of this board has. link: anything with readMem, the debug link or the STM32F4 loader (f4stub.js), which a radio
+// whose install stopped part way still runs while RadioFoundry can't answer
+export async function describedCodec(link, board, fb) {
+	const named = namedBy(await described(link, fb));
+	const hit = candidates(board, fb).find(named);
+	return hit ? hit[1].codec_profile : null;
+}
+
 // {profile, segments} through an open debug link, or null when the flash doesn't hold this codec or can't be read. Each
 // layout the board has is tried in turn, the ones the radio's descriptor names first (it isn't trusted: the windows
 // are checked as for any other)
 export async function readCodec(link, board, fb) {
-	const desc = await described(link, fb);
-	const named = ([, form, wins]) => !!desc && !!form && form.placement.tag === desc[0] && wins.map(([a]) => a).join() === desc[1].join();
-	const cands = profilesFor(board, fb).flatMap((prof) => formsOf(prof).map(([form, wins]) => [prof, form, wins]));
+	const named = namedBy(await described(link, fb));
+	const cands = candidates(board, fb);
 	cands.sort((x, y) => named(y) - named(x));
 	for (const [prof, form, wins] of cands) {
 		const parts = [];

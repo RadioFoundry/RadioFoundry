@@ -5,8 +5,8 @@
 
 The air interface carries channel symbols with time stamps between a radio's modem hardware and the core. It knows
 no mode. A digital mode the core frames itself (P25, [p25.md](p25.md)) describes what it needs as a profile, and
-every layer below works from that profile. Built with the modes on it: `CONFIG_P25`, `CONFIG_NXDN` ([nxdn.md](nxdn.md),
-[build-config.md](../build-config.md); `CONFIG_AIR` is derived from them). Which
+every layer below works from that profile. Built with the modes on it: `CONFIG_P25`, `CONFIG_NXDN` ([nxdn.md](nxdn.md)),
+`CONFIG_YSF` ([ysf.md](ysf.md); [build-config.md](../build-config.md): `CONFIG_AIR` is derived from them). Which
 radios have a provider: [feature-matrix.md](../feature-matrix.md).
 
 State: host tested. The HR_C6000 provider is also checked on air both ways with C4FM
@@ -69,6 +69,7 @@ after `close`; the board's RF side is already tuned and in its digital mode.
 | `now_us()` | the clock of every time stamp here: free running microseconds |
 | `slot_clock()`, `slot_slew()` | TDMA providers: the latest slot boundary, and stretching the next slot |
 | `rx_load(work_us, span_us)` | optional: what receive costs the MCU since `open`: the time the provider spent turning samples into symbols, and the time of signal they covered. NULL when a chip does that work; false when a chip does it for the profile that is open |
+| `tx_settle_ms()` | optional: the air time of a transmission before its first queued symbol, for a provider that sends idle symbols while the carrier settles. A voice path skips that much of the microphone, so its queue holds the speech that follows. NULL: none. P25 keeps 120 ms of it, so the queue rides out a pause of the encoder |
 
 Constants a provider states: `tx_chunk_syms`, `tx_queue_depth`, `tx_lead_ms` (how far ahead of the air the queue
 must be kept) and `time_accuracy_us`.
@@ -121,7 +122,9 @@ Receive:
 | Search | the last 24 symbols against every pattern of the profile, each within its error limit |
 | Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. The frame's symbols are sliced again with those levels |
 | Head | a mode with units of different lengths gives a head hook: it sees the first symbols behind a sync, confirms the unit (or says it is none: the search goes on, replaying what it held) and gives its length |
+| A symbol lost or gained | a 24-symbol sync one symbol before or after the one due is the same transmission: the frame starts again at that sync. A receiver that sets its symbol timing at the start of a call can move by a symbol there. Hard symbols only; a shorter sync appears in payload too often |
 | Frames | a frame is handed over whole, or in pieces when it is longer than the mode's buffer. A pattern may sit inside its frame (a negative start offset): the framer keeps history for it |
+| Prior frame | a mode with an `rx_prior` hook and a history buffer (`air_framer_prior`) gets, at each lock, the frame's worth of symbols before the locked frame: a call's first frame whose sync was lost. NXDN reads the LICH, SACCH and FACCH1 of that frame, and the call layer uses them only with a confirmed frame, for a call not yet started: a header starts the call, a superframe's first SACCH counts as its first part |
 | Coasting | a frame whose sync is missed is placed by counting, up to the mode's limit; then the mode is told the signal is lost |
 | Gaps | a chunk that says symbols were lost, or no signal, ends the lock |
 
@@ -356,7 +359,7 @@ it yet.
 
 ## 9. Bench access
 
-`CONFIG_BENCH_DIAG` adds, with P25 or NXDN, debug link commands that open a session and move raw symbols and tap
+`CONFIG_BENCH_DIAG` adds, with P25, NXDN or YSF, debug link commands that open a session and move raw symbols and tap
 samples, for bench tests ([debuglink.md](debuglink.md)). Off by default. While the bench holds the modem, PTT is refused with
 `tx_deny=bench` ("Air bench: PTT off").
 

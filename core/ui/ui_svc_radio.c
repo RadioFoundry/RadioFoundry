@@ -20,6 +20,9 @@
 #include "settings/settings.h"
 #include <string.h>
 #include "config.h"
+#if CONFIG_BT
+#include "bt/bt.h"
+#endif
 #if CONFIG_POSITION
 #include "position/position.h"
 #endif
@@ -81,7 +84,7 @@ static void rs_send(const radio_settings_t *was)
 // FM monitor latch: the squelch held open until off (a press of the MONITOR key ends it too)
 bool ui_svc_monitor(bool on)
 {
-	radio_req_monitor(on);
+	radio_req_monitor_latch(on);
 	return true;
 }
 #endif
@@ -307,14 +310,13 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
 	switch (life) {
 	case UI_TALK_TEMPORARY:
-		radio_req_dmr_target(id, private_call);
+		radio_req_dmr_target(id, private_call, false);
 		return true;
 	case UI_TALK_DEFAULT:
 		radio_req_dmr_target_clear();
 		return true;
 	case UI_TALK_PERMANENT:
-		// In effect at once as a temporary target; the housekeeping job writes it into the channel and then
-		// clears the temporary one (or tells the UI it stays for now only)
+		// The radio uses this choice until it reads the saved contact or the user picks another target.
 		return ui_svc_save_talk_target(id, private_call);
 	default:
 		return false;
@@ -630,8 +632,15 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
-	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
-		board_bt_enable(value != 0);
+	case UI_SET_BLUETOOTH:		// the Bluetooth settings, now (not radio core settings)
+	case UI_SET_BT_PTT_TOGGLE:
+	case UI_SET_BT_LOCAL_SPK:
+	case UI_SET_BT_MIC_GAIN:
+	case UI_SET_BT_SPK_GAIN:
+	case UI_SET_BT_HOST_LINK:
+#if CONFIG_BT
+		bt_apply();
+#endif
 		return;
 	case UI_SET_GPS:		// the module's power and the position sources, now (not a radio core setting)
 		board_gps_enable(value != 0);
