@@ -38,6 +38,8 @@ release = "stable"
 # built beside Spanish with the debug link on: the 720 KB app region has room for both once satellite tracking, NXDN
 # and SNMP are left out, beside YSF (boards/dm1701/memory.ld). The other two leave SNMP out for room too
 [ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 175004
 extra = [
 	{ name = "bench-diag", make = ["CONFIG_BENCH_DIAG=y", "CONFIG_APRS_RX=n", "CONFIG_SNMP=n", "LTO=1"] },
 	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n"] },

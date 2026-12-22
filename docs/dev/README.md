@@ -16,6 +16,7 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
 | 5. CI | [CI](ci.md) | The workflows per push, per pull request and nightly; running each piece locally; coverage |
 | | [CI runners and images](ci-runners.md) | The Gitea and GitHub runners, the csky-elf image, the HIL runner |
 | | [Stack check](stack-check.md) | The static worst-case stack depth of every task |
+| | [Static RAM](ram.md) | RAM by owner, and the figure per board that CI holds it to |
 | 6. Add a radio | [Adding a radio](adding-a-radio.md) | The files a board needs, `board_t`, the key map, bring-up order and records |
 | | [The board registry](board-registry.md) | `board.toml` and `platform.toml` field by field, what is derived, `tools/boards.py` |
 | | [Adding a mode](adding-a-mode.md) | A digital mode in the codeplug, the firmware, the Codeplug Editor and zone sharing |

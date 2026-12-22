@@ -74,6 +74,7 @@ command there.
 | `make BOARD=<b> BAND=vhf` | A build option (`board.toml` `[[build_options]]`) on a board that has one: the VHF image, in `build/<b>-vhf` (one image per band) |
 | `make BOARD=<b> size` | Section sizes and the space left before the codec |
 | `make BOARD=<b> stack-check` | Each task's worst-case stack depth against its stack ([stack-check.md](stack-check.md)) |
+| `make BOARD=<b> ram-report` | Static RAM by directory, object and symbol, from an `LTO=0` build ([ram.md](ram.md)) |
 | `make test` | The host tests (the same as `make -C tests/host`); needs no `BOARD` |
 | `make BOARD=<b> print-config` | The feature switches this board builds with, as `NAME=y/n` |
 | `make BOARD=<b> print-cc` | The compiler the board uses (ci.sh checks it is installed) |

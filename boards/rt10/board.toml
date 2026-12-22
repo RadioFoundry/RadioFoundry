@@ -35,6 +35,10 @@ decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (c
 NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio."""
 release = "stable"
 
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 119324
+
 # No vendor loader: the boot ROM's serial window on the accessory jack is the way in at every power-on
 # (hardware-rt10.md 2). RadioFoundry replaces the whole program flash image; a full backup puts the original back
 [flash]

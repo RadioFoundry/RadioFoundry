@@ -202,7 +202,8 @@ A bring-up page under [docs/testing/](../testing/README.md) is this list made co
 What the docs claim for a radio comes from its records, so each step above ends with a recorded run.
 
 1. Add `boards/<b>/board.toml` with `[status] level = "bring-up"` and a `summary`. A new radio has no `[docs]`
-   table ([board registry](board-registry.md#docs)), so the README shows its name without a link.
+   table ([board registry](board-registry.md#docs)), so the README shows its name without a link. Record
+   the default build's static RAM in `[ci] ram_static` ([Static RAM](ram.md)); ci.sh's firmware step prints it.
 2. `tools/bringup.py list --radio <b>` shows the checklist: every feature of
    [tests/hil/features.toml](../../tests/hil/features.toml) the board builds, `n/a` for its `BOARD_UNSUPPORTED`
    switches and `not written` for its `BOARD_NOT_WRITTEN` ones. Each needs a reason in `config.mk`; a feature built

@@ -133,6 +133,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | Key | Meaning |
 |---|---|
 | `extra` | A list of `{ name, make }`: more configurations ci.sh builds for this board, with their make arguments |
+| `ram_static` | The most static RAM the default build may use, in bytes. ci.sh's firmware step needs it ([RAM](ram.md)) |
 
 ### [flash]
 

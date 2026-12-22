@@ -42,6 +42,10 @@ FM and DMR voice both ways, CTCSS/DCS, APRS both ways, GPS, the hotspot and each
 Open: both slots through a duplex hotspot."""
 release = "stable"
 
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 198572
+
 # The Baofeng serial updater erases the whole application area before it writes (hardware-dm32.md 13.2 step 7), so
 # the codec can't be kept across an update: every flash merges it again. The platform's two "sectors", the application
 # and the codec slot (boards/dm32/memory.ld), let manifests say where the codec goes

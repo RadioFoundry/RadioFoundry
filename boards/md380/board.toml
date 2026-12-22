@@ -52,6 +52,8 @@ values = [
 extra = [
 	{ name = "bench-diag", make = ["CONFIG_BENCH_DIAG=y"] },
 ]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 161308
 
 [flash]
 family = "usb-dfu"

@@ -63,7 +63,8 @@
 #      with that platform's compiler.
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
-#      deepest call chain fits its stack with the margin.
+#      deepest call chain fits its stack with the margin. The default build's static RAM must not be over the board's
+#      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); under it is a warning to lower the figure.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -88,7 +89,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,69p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,70p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -548,7 +549,28 @@ build() {
 	fi
 	echo "| $b | $name | $bytes | $delta | $free | $pct % |" >> "$REPORT"
 	ok "$b $name: $bytes bytes, $free bytes free in the app region"
-	# a tree that failed (warnings, stack check) stays for debugging
+	# the RAM ratchet (docs/dev/ram.md): the default build's static RAM against the board's recorded figure. The
+	# figures hold for the pinned toolchain (platform.toml [toolchain] version, major.minor against the compiler's)
+	if [ "$name" = default ]; then
+		limit=$(reg get "$b" ci.ram_static 2>/dev/null) || limit=""
+		pin=$(reg platform "$(reg get "$b" platform 2>/dev/null)" toolchain.version 2>/dev/null) || pin=""
+		have=$("$cc" -dumpfullversion 2>/dev/null) || have=""
+		if [ -z "$REG_PY" ]; then
+			skip "$b $name: static RAM not checked: the board registry can't be read ($(cat "$OUT/rfoundry-python.log"))"
+		elif [ "$(echo "$have" | cut -d. -f1-2)" != "$(echo "$pin" | cut -d. -f1-2)" ]; then
+			skip "$b $name: static RAM not checked: $(basename "$cc") ${have:-?}, the recorded figure is for ${pin:-?} ($(python3 tools/ram_report.py --check 0 "$target.map" | sed 's/, .*//'))"
+		elif [ -z "$limit" ]; then
+			bad "$b $name: no recorded static RAM (boards/$b/board.toml [ci] ram_static, docs/dev/ram.md): $(python3 tools/ram_report.py --check 0 "$target.map" | sed 's/, .*//')"
+		elif ! ram=$(python3 tools/ram_report.py --check "$limit" "$target.map" 2>&1); then
+			bad "$b $name: $ram (docs/dev/ram.md)"
+		else
+			case "$ram" in
+			*"lower it"*) warn "$b $name: $ram (boards/$b/board.toml [ci] ram_static)" ;;
+			*) ok "$b $name: $ram" ;;
+			esac
+		fi
+	fi
+	# a tree that failed (warnings, stack check, RAM) stays for debugging
 	if [ "${RFOUNDRY_CI_PRUNE:-1}" != 0 ] && [ "$FAILED" = "$failed_before" ]; then
 		cp "$bin" "$dir.bin" && rm -rf "$dir"
 	fi

@@ -41,6 +41,8 @@ release = "stable"
 # This board's own switches (config.mk, config_md9600.h) aren't feature switches, so ci's per-switch builds don't cover
 # them: a receive-only image, and a single-revision image
 [ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 176924
 extra = [
 	{ name = "no-tx", make = ["CONFIG_MD9600_TX=n", "CONFIG_MD9600_DMR_TX=n"] },
 	{ name = "v5-only", make = ["CONFIG_MD9600_V1V3=n", "CONFIG_MD9600_V4=n"] },

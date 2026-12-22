@@ -5,6 +5,7 @@
 ##   make BOARD=<radio>         -> build/<radio>/rfoundry_<radio>.{elf,bin,map}, plus rfoundry_<radio>_codec.bin when the
 ##                                 radio's stock firmware is in codecs/ (codecs/README.md)
 ##   make BOARD=<radio> size    -> section sizes and the space left before the codec
+##   make BOARD=<radio> ram-report -> static RAM by directory, object and symbol (docs/dev/ram.md)
 ##   make test                  -> host tests (no BOARD needed)
 ##   make                       -> lists the boards
 ##
@@ -491,7 +492,7 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
 
 # No built-in suffix rules (the .S -> .s rule deletes sources on case-insensitive file systems, gotchas 13.3)
 .SUFFIXES:
-.PHONY: all codec clean size stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
+.PHONY: all codec clean size ram-report stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
 all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) codec
 
 # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
@@ -522,7 +523,7 @@ VERSION_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -lE 'RFOUNDRY_(GIT|RELEA
 VERSION_TR := $(filter $(VERSION_OBJ:.o=.tr),$(TR_USED))
 BUILD_INFO_TR := $(filter $(BUILD)/core/hostlink/build_info.tr,$(TR_USED))
 ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars \
-	print-vars,$(MAKECMDGOALS)),)
+	print-vars ram-report,$(MAKECMDGOALS)),)
 $(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' | cmp -s - $(BUILD)/flags || \
 	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' > $(BUILD)/flags; \
 	rm -f $(OBJ) $(TR_USED); })
@@ -628,6 +629,17 @@ size: $(TARGET).elf
 
 test: $(REGISTRY_JSON)
 	$(MAKE) -C tests/host
+
+# Static RAM by owner (docs/dev/ram.md): an LTO=0 build of its own, so each object and symbol keeps its name. The
+# parent builds nothing: the recipe's make does, with the same command line otherwise. Without LTO an image can be too
+# big for its flash; ld still writes the map, with every RAM section placed, so the report goes on from it
+RAM_BUILD ?= build/t-ram
+RAM_TARGET = $(RAM_BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
+ram-report:
+	@rm -f $(RAM_TARGET).elf $(RAM_TARGET).map
+	@$(MAKE) BOARD=$(BOARD) BUILD=$(RAM_BUILD) LTO=0 $(RAM_TARGET).elf || { [ -f $(RAM_TARGET).map ] && \
+		echo "ram-report: the LTO=0 image didn't link (above); the report is from its map" >&2; }
+	@python3 tools/ram_report.py $(RAM_TARGET).map $(RAM_REPORT_ARGS)
 
 # Static worst-case stack depth of every task against its stack (docs/dev/stack-check.md). The platform gives the bytes
 # its RTOS port saves on a task stack (STACK_OVERHEAD) and, where interrupts have a stack of their own, its size and
