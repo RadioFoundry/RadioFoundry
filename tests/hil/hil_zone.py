@@ -28,11 +28,11 @@ BANKS = CHANNELS // cps_client.CHANNELS_PER_BANK
 # "HIL" prefix, so a user's own "HIL North" or "HILLTOP" is never taken for the harness's. A test that adds a
 # scratch name declares it here (scratch_zone refuses any other).
 SPEC_NAMES = ("HIL DMR", "HIL FM", "HIL FM tone", "HIL watch", "HIL DMR duplex")       # specs()
-SCRATCH_CHANNELS = ("HIL renamed", "HIL renamed 2", "HIL TFTP", "HIL TFTP 2",           # test_cps, test_net_services
-                    "HIL roam bench", "HIL roam other") \
-    + tuple(f"HIL mix {m}" for m in ("FM", "DMR", "P25", "NXDN", "YSF"))                # test_roaming, every mode scan
+# test_cps and test_net_services; test_roaming and the every mode scan; the tone scan
+SCRATCH_CHANNELS = ("HIL renamed", "HIL renamed 2", "HIL TFTP", "HIL TFTP 2", "HIL roam bench", "HIL roam other") \
+    + tuple(f"HIL mix {m}" for m in ("FM", "DMR", "P25", "NXDN", "YSF")) + ("HIL scan tone", "HIL scan plain")
 HARNESS_CHANNELS = frozenset(SPEC_NAMES + SCRATCH_CHANNELS)
-SCRATCH_ZONES = ("HIL roam", "HIL every mode")
+SCRATCH_ZONES = ("HIL roam", "HIL every mode", "HIL tone scan")
 # A zone share import of the HIL zone on a radio that has one gets " 2" ... " 99" (zone-share.md: a name no other
 # zone has)
 HARNESS_ZONES = frozenset((ZONE_NAME,) + SCRATCH_ZONES + tuple(f"{ZONE_NAME} {k}" for k in range(2, 100)))
