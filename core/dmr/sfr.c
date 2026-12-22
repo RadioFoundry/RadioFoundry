@@ -12,6 +12,7 @@
 #include <string.h>
 #include "dmr/sfr.h"
 #include "dmr/dmrData.h"
+#include "dmr/call/dmr_lc.h"
 #include "fec/crc16.h"
 
 // ETSI TS 102 361-1 table D.2, I(95) first
@@ -133,16 +134,6 @@ bool sfrInboundSyncAccepted(const sfrConfig_t *cfg, uint8_t sync)
 		default:
 			return false;
 	}
-}
-
-bool sfrRoleIsRepeater(uint8_t role)
-{
-	return (role == SFR_ROLE_RPT_STANDARD) || (role == SFR_ROLE_RPT_MOTOROLA) || (role == SFR_ROLE_HOTSPOT);
-}
-
-bool sfrRoleIsUser(uint8_t role)
-{
-	return (role == SFR_ROLE_USER_STANDARD) || (role == SFR_ROLE_USER_ERDM);
 }
 
 const char *sfrRoleName(uint8_t role)
@@ -554,11 +545,17 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 			}
 			memcpy(e->txLc, lc, SFR_LC_LENGTH);
 			e->txLcOrigin = origin;
+			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
 		}
 		else if (isLcBurst(out))
 		{
 			memcpy(e->txLc, out->payload, SFR_LC_LENGTH);
 			e->txLcOrigin = origin;
+			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
+		}
+		else
+		{
+			e->hangVoice = false;
 		}
 
 		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time
@@ -576,9 +573,23 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 	if (e->keyed)
 	{
-		// Gaps in a call (a burst lost on the inbound slot, the host late) and the hang time are filled with idle bursts
-		if ((e->rfCall && !e->rfTot) || e->netStream || ((nowMs - e->lastTrafficMs) < e->cfg.hangMs))
+		// Gaps in a call (a burst lost on the inbound slot, the host late) are filled with idle bursts
+		if ((e->rfCall && !e->rfTot) || e->netStream)
 		{
+			return SFR_TX_IDLE;
+		}
+		if ((nowMs - e->lastTrafficMs) < e->cfg.hangMs)
+		{
+			if (e->hangVoice)
+			{
+				memset(out, 0, sizeof(*out));
+				out->kind = SFR_BURST_DATA;
+				out->type = DMR_TYPE_TERMINATOR_LC;
+				out->length = DMR_LC_FULL_BYTES;
+				out->flags = SFR_BURST_FLAG_MCU_CRC;
+				dmr_lc_encode_full(e->txLc, DMR_RS_MASK_TERMINATOR, out->payload);
+				return SFR_TX_BURST;
+			}
 			return SFR_TX_IDLE;
 		}
 

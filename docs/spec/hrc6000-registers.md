@@ -698,8 +698,8 @@ the figure as illustrative.
 | | | | | 3-1 | default 001 |
 | | | | | 0 | codec internal DAC-ADC pass-through: 1 = on, 0 in normal operation (direction not stated) |
 | 0xE4 | W/R | - | - | 7-6 | LINEOUT gain: 00 0 dB, 01 2 dB, 10 4 dB, 11 6 dB |
-| | | | | 5-4 | mic first stage: 00 0 dB, 01 -6 dB, other -12 dB |
-| | | | | 3-0 | mic second stage: 3 dB steps above the first stage, 0000 lowest |
+| | | | | 5-4 | mic BL2: 00 0 dB, 01 -6 dB, other -12 dB |
+| | | | | 3-0 | mic second stage: 3 dB steps above the BL2, 0000 lowest |
 | 0xE5 | W/R | - | - | 7-1 | default 00001010 (the table gives 8 bits for a 7-bit field) |
 | 0xE6 | W/R | - | - | 7 | HP_PREV_EN, default 0 |
 | | | | | 6-5 | HP_TIME_SET, default 00 |
@@ -719,7 +719,7 @@ ADC; the output path K1 drives LINEOUT1 / LINEOUT2. Table 4.3 says 0xE3 is "the 
 | 0xE0 | MCU control of the codec; LINEIN, MIC and LINEOUT enables |
 | 0xE2 | DAC / ADC switches and codec power down |
 | 0xE3 | K1 switch control |
-| 0xE4 | LINEOUT gain (7-6), mic first stage (5-4), mic second stage (3-0) |
+| 0xE4 | LINEOUT gain (7-6), mic BL2 (5-4), mic second stage (3-0) |
 | 0x37 | DALIN_VOL: bits 5-0 in 1.5 dB steps (all zero is the minimum), bit 6 louder / quieter, bit 7 enable |
 
 ### 3.22 Addresses the register table omits
