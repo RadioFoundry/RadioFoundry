@@ -61,6 +61,8 @@ size_t ppp_input(const uint8_t *buf, size_t len, uint32_t now_ms);
 void ppp_poll(uint32_t now_ms);
 // End the link from our side: Terminate-Request, then finished on the Terminate-Ack or the time-out
 void ppp_close(uint32_t now_ms);
+// The serial link under it is gone (a Bluetooth link dropped): finished at once, nothing sent
+void ppp_down(void);
 bool ppp_running(void);
 // IPCP is open: IPv4 goes both ways
 bool ppp_ip_up(void);

@@ -192,7 +192,7 @@ which gives receive audio on the speaker path (measured).
   still follows that order with 1 ms waits, and FM transmit works with it.
 - RSSI register 0x67, low 9 bits: dBm = value / 2 - 160 (FD6818 programming guide; 0x2C = 0x0022 sets 2 dB of external
   LNA gain). On this radio that formula reads high, by an amount that changes with frequency, so RadioFoundry adds a correction
-  table (`rssi_cal` in `radio_dm1801pro.c`, `fd6818_rssi_cal_db`), measured against another radio (2026-10-20).
+  table (`rssi_cal` in `radio_dm1801pro.c`, `rssi_cal_db`), measured against another radio (2026-10-20).
   - UHF: the SDR bench's carrier at three levels from -125 to -99 dBm, both radios side by side on identical dummy
     loads, read +16 dB at 451.5 MHz, +11 dB at two test frequencies near 461 MHz, +10 dB near 467 MHz (linear, an offset only; the
     same in FM and DMR). Corrections -16 dB at 400-451, -11 at 461, -10 at 467-470. 400-450 isn't measured: 451's value
@@ -322,7 +322,7 @@ The modem is the HR_C7000's, so the slot engine, the interrupt glue and the PCM 
 
 Voice-access slot polarity: this board kept the driver's old default of `HRC7000_RX_NEXT_SLOT_XOR` = 1 and played every DMR
 call silent (2026-10-22, bench speech: `voice.rx_peak` 6 with 1, 32768 with 0), every other counter clean. The board
-config sets 0 now, the driver's default ([gotchas.md](gotchas.md) 14.16, [modem-hrc7000.md](modem-hrc7000.md) 5.3).
+config sets 0 now, the driver's default ([gotchas](gotchas/14-sfr.md) 14.16, [modem-hrc7000.md](modem-hrc7000.md) 5.3).
 
 ### 5.7 FD6818 register fields
 
@@ -872,4 +872,15 @@ after RF on. Fixed by switching the FD6818 straight between RX and TX per burst 
 
 ## Receive past the rated bands
 
-16-65, 174-400 and 470-740 MHz: the FD6818 band table. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2). Not measured on the radio.
+16-65, 174-400, 470-584 and 740-880 MHz. Receive only, FM, off by default ([radio-features.md](radio-features.md) 6.2).
+
+| Range | Basis |
+|---|---|
+| 16-65, 174-400, 470-584 MHz | The synthesizer's lower half ([rf-fd6818.md](rf-fd6818.md#synthesizer-lock)). This radio writes no band word (5.2), so the chip picks its own divider. The bench unit locks from 15.5 MHz to 585.0 MHz; the 1 MHz margin is for temperature. |
+| 585-739 MHz | Not listed: the synthesizer never locks from 585.25 to 738.0 MHz on the bench unit, whatever the band words. |
+| 740-880 MHz | The synthesizer's upper half, which locks from 738.25 MHz to 1262.5 MHz. The top is the last frequency that reaches 12 dB SINAD. |
+
+Measured on the bench unit, cabled, FM 12 dB SINAD (in band, 430.2875 MHz: -123 dBm): -122 at 180 MHz, -114 to -116 at
+220-300, -122 at 350, -108.5 at 580, -71 at 740, -70.5 at 761, -59.5 at 790, -50 to -54 at 820-880. Past 740 MHz only strong nearby
+signals are heard. The receiver's gain word (0x13) reads 0x03DF in every band; full gain (0x03FF) changes nothing
+from 180 to 851 MHz, so this radio keeps one word. 16-65 MHz is not measured.

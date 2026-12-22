@@ -246,7 +246,7 @@ static void test_chip_sequences(void)
 }
 
 // Mic gain with the user's offset (hrc6000_mic_gain, radio-features.md 3.6): 3 dB a step, rounded, kept in 0..15
-// (above 15 the register's first stage stays at -12 dB and the steps start again), and the code where FM TX and DMR
+// (above 15 the register's BL2 stays at -12 dB and the steps start again), and the code where FM TX and DMR
 // entry write it
 static void test_mic_gain(void)
 {
@@ -551,22 +551,35 @@ static void test_rx_stale_lc(void)
 	CHECK(stale_lc_entry(old_lc, new_lc, 4, false, &at) == 5 && at == 6);
 }
 
-static void test_out_of_step_resync(void)
+// The receiver's restarts and out-of-step count after three reports at late_us after the tick
+static uint32_t late_reports(uint32_t late_us)
 {
 	fresh_engine();
 	uint32_t t = 4000000;
 	uint32_t restarts = eng.st.rx_restarts;
 	for (int k = 0; k < 3; k++) {
 		ts_at(t);
-		report_at(t + 27000, 0x32, 0x20, 0x00);	// 27 ms after the tick: the chip's timing is off the sender's
+		report_at(t + late_us, 0x32, 0x20, 0x00);
 		t += 60000;
 		ts_at(t - 30000);
 	}
 	ts_at(t);
-	CHECK(eng.st.rx_out_of_step >= 2);
-	CHECK(eng.st.rx_restarts > restarts);
+	return eng.st.rx_restarts - restarts;
+}
+
+static void test_out_of_step_resync(void)
+{
+	// 27 ms after the tick: the chip's timing is off the sender's
+	CHECK(late_reports(27000) > 0 && eng.st.rx_out_of_step >= 2);
 	drain();
 	CHECK(count_ev(DMR_EV_SYNC_LOST) >= 1);
+	// 15 ms: off too, and the TC read at the tick names the wrong slot (bench, a restart from FM)
+	CHECK(late_reports(15000) > 0 && eng.st.rs_why[HRC6000_RS_OOS] >= 1);
+	// 8 ms, the first late one
+	CHECK(late_reports(8000) > 0);
+	// The chip's normal 3-5 ms, and 7 ms: in step
+	CHECK(late_reports(4000) == 0 && eng.st.rx_out_of_step == 0);
+	CHECK(late_reports(7900) == 0 && eng.st.rx_out_of_step == 0);
 }
 
 static dmr_tx_burst_t mk(uint8_t kind, uint8_t idx, bool host_crc)
@@ -2814,6 +2827,111 @@ static void test_rx_late_entry_stale_number(void)
 	CHECK(k == 0 && eng.st.rx_no_call == 1);
 }
 
+// Voice of our color code in no call the engine joined is reported as activity once its numbers follow each other on
+// a slot phase: never for one lone report, unnumbered status, a stale repeat of a number, or with no color code
+// filter (any code deframed). The voice port plays no part: a chip may not refresh it for a call it hasn't joined
+static int voice_seen_events(const uint8_t *r51s, const bool *same_voice, int n, int8_t cc)
+{
+	uint8_t got[8];
+	(void)feed_numbers_cc(r51s, same_voice, n, got, cc);
+	return count_ev(DMR_EV_ACTIVITY);
+}
+
+static void test_rx_voice_seen(void)
+{
+	static const bool fresh[3] = { false };
+	static const bool stale[3] = { false, true, true };
+	static const uint8_t lone_d[] = { 0xC0 };			// D, nothing before it
+	static const uint8_t lone_a[] = { 0x91 };			// A, held for B
+	static const uint8_t status[] = { 0x00, 0x80, 0x70 };		// no burst number
+	static const uint8_t d_again[] = { 0xC0, 0xC0, 0xC0 };
+	static const uint8_t d_e_f[] = { 0xC0, 0xD0, 0xE0 };
+	static const uint8_t f_a[] = { 0xE0, 0x91 };
+	static const uint8_t d_f[] = { 0xC0, 0xE0 };			// a number skipped
+	CHECK(voice_seen_events(lone_d, fresh, 1, 2) == 0 && count_ev(DMR_EV_BURST_RX) == 0);
+	CHECK(voice_seen_events(lone_a, fresh, 1, 2) == 0 && count_ev(DMR_EV_BURST_RX) == 0);
+	CHECK(voice_seen_events(status, fresh, 3, 2) == 0);
+	CHECK(voice_seen_events(d_again, fresh, 3, 2) == 0);
+	CHECK(voice_seen_events(d_e_f, fresh, 3, 2) == 2 && count_ev(DMR_EV_BURST_RX) == 0);
+	CHECK(voice_seen_events(d_e_f, stale, 3, 2) == 2);	// the port unchanged: the numbers still count
+	CHECK(voice_seen_events(f_a, fresh, 2, 2) == 1);
+	CHECK(voice_seen_events(d_f, fresh, 2, 2) == 0);
+	CHECK(voice_seen_events(d_e_f, fresh, 3, -1) == 0);
+	// A call it joins is delivered as bursts, not as activity
+	static const uint8_t call[] = { 0x91, 0xA0, 0xB0 };
+	CHECK(voice_seen_events(call, fresh, 3, 2) == 0 && count_ev(DMR_EV_BURST_RX) == 3);
+
+	// A numbered report late in its slot (one at a retune) starts no sequence
+	fresh_engine();
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	for (uint32_t t = 14000000; t <= 14300000; t += 30000) {
+		ts_at(t);
+	}
+	report_at(14322000, 0xC0, 0x20, 0x00);	// D at 22 ms
+	ts_at(14330000);
+	ts_at(14360000);
+	report_at(14363500, 0xD0, 0x20, 0x00);	// E in step
+	drain();
+	CHECK(count_ev(DMR_EV_ACTIVITY) == 0);
+	ts_at(14390000);
+	ts_at(14420000);
+	report_at(14423500, 0xE0, 0x20, 0x00);	// F in step: activity
+	drain();
+	CHECK(count_ev(DMR_EV_ACTIVITY) == 1);
+
+	// A restart (a retune) between two numbers that follow: the one before is another channel's
+	fresh_engine();
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	for (uint32_t t = 14000000; t <= 14300000; t += 30000) {
+		ts_at(t);
+	}
+	report_at(14303500, 0xC0, 0x20, 0x00);	// D in step
+	hrc6000_dmr_rx_restart(&eng);
+	ts_at(14330000);
+	ts_at(14360000);
+	report_at(14363500, 0xD0, 0x20, 0x00);	// E in step, after the restart
+	drain();
+	CHECK(count_ev(DMR_EV_ACTIVITY) == 0);
+
+	// A late entry report: activity only from a chip without voice reports (hrc5000Test), these have them
+	fresh_engine();
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	ts_at(14000000);
+	t_us = 14004000;
+	rd[4][0x82] = 0x10;
+	rd[4][0x51] = 0x00;
+	rd[4][0x52] = 0x20;
+	hrc6000_dmr_isr_sys(&eng);
+	rd[4][0x82] = 0;
+	drain();
+	CHECK(count_ev(DMR_EV_ACTIVITY) == 0);
+}
+
+// The system line falling again with the next tick: the last slot's report read again, its type nibble cleared and
+// the same 0x52. It is no report of the new slot, whose own report comes later in the slot and is taken
+static void test_rx_echo(void)
+{
+	fresh_engine();
+	for (uint32_t t = 14000000; t <= 14300000; t += 30000) {
+		ts_at(t);
+	}
+	report_at(14310000, 0x92, 0x1F, 0x01);	// idle, in step
+	ts_at(14330000);
+	report_at(14331200, 0x02, 0x1F, 0x01);	// the echo
+	report_at(14340000, 0x92, 0x1B, 0x01);	// this slot's idle
+	drain();
+	CHECK(eng.st.rx_echo == 1 && eng.st.rx_dup_slot == 0);
+	CHECK(count_ev(DMR_EV_BURST_RX) == 2);
+	for (int i = 0; i < nev; i++) {
+		CHECK(evs[i].kind != DMR_EV_BURST_RX || bursts[i].kind == DMR_BURST_IDLE);
+	}
+	// Another 0x52 (the other slot's TC) is a report of its own
+	ts_at(14360000);
+	report_at(14361200, 0x02, 0x1F, 0x01);
+	drain();
+	CHECK(eng.st.rx_echo == 1);
+}
+
 static void test_halt(void)
 {
 	fresh_engine();
@@ -2866,6 +2984,8 @@ int main(void)
 	test_rx_wrong_number();
 	test_rx_a_after_f();
 	test_rx_late_entry_stale_number();
+	test_rx_voice_seen();
+	test_rx_echo();
 	test_halt();
 	if (failures) {
 		printf("# hrc6000DmrTest: %d FAILED\n", failures);

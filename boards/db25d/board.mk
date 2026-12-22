@@ -22,7 +22,7 @@ BOARD_DIRS := boards/db25d drivers/rf/rfbus drivers/rf/superhet drivers/rf/bk481
 	drivers/flash/spi_nand drivers/flash/nand_store drivers/modem/hrc7000
 # The core's storage on the NAND and the ID database's range, with CONFIG_NAND_STORAGE (hardware-db25d.md 6.6)
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks
-# The image starts where the IAP loader jumps (hardware-db25d.md 2) with the first stage (boot/db25d): the stub window
+# The image starts where the IAP loader jumps (hardware-db25d.md 2) with the BL2 (boot/db25d): the stub window
 # on the PC cable at power-on, then the application right after it. It starts with the stock entry the IAP loader checks
 # for
 APP_BASE   := 0x0300C000
@@ -38,7 +38,7 @@ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=10240u -DGFX_MAX_ROWS=128u
 # decode is slower than the defaults assume (the probe climbs to 675; the floor is the parked 100 ms), and that is
 # what makes the scan faster, not slower: a tone caught on the first visit saves the re-visits it used to cost.
 # 7.3 stops/s against 4.3 at the defaults on this radio. The DMR probe's 700 is the default, so it isn't set here;
-# the P25 / NXDN probe is unmeasured and keeps its default. The run also recommends squelch 2 (the loosest shut on
+# the P25 / NXDN / YSF probe is unmeasured and keeps its default. The run also recommends squelch 2 (the loosest shut on
 # the band's noise), left to the core's default as on the other radios
 MCU_DEFS   += -DSCAN_SETTLE_MS=35 -DRADIO_SCAN_DWELL_MS=110 -DRADIO_SCAN_FM_PROBE_MS=675
 # The hand mic's held * and # are Quick and Context, and the radio has no key lock (board.no_key_lock in board.c):
