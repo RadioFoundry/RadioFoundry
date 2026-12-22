@@ -237,6 +237,17 @@ test("validation finds the problems the radio would refuse", () => {
 	assert.deepEqual(codes, ["bad_freq", "bad_tone", "id_range", "too_many"]);
 });
 
+test("a DMR channel without a TX contact is warned only when its RX group list gives PTT no target (#1934)", () => {
+	const m = empty();
+	const [group, priv, all] = [["group", 91], ["private", 1234567], ["all", 0xFFFFFF]].map(([type, id]) => newContact({ name: type, type, id }));
+	const ch = (name, fields) => newChannel({ name, mode: "dmr", ...fields });
+	const list = (...contacts) => ({ number: null, name: "L", contacts });
+	m.channels.push(ch("contact", { contact: group }), ch("group", { rxList: list(group) }), ch("private first", { rxList: list(priv, group) }),
+		ch("all call", { rxList: list(all) }), ch("rx only", { rxOnly: true }), newChannel({ name: "fm" }),
+		ch("no list"), ch("empty list", { rxList: list() }), ch("private", { rxList: list(priv) }), ch("missing", { rxList: list(7) }), ch("missing list", { rxList: 7 }));
+	assert.deepEqual(validate(m).filter((p) => p.code === "no_contact").map((p) => p.item.name), ["no list", "empty list", "private", "missing", "missing list"]);
+});
+
 test("the air band and broadcast FM are receive only: a DMR channel there is warned", () => {
 	assert.deepEqual([64990000, 65000000, 107990000, 108000000, 136990000, 137000000].map(listenBand), [null, "bcast", "bcast", "air", "air", null]);
 	const m = empty();
