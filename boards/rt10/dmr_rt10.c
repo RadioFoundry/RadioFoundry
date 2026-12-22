@@ -50,11 +50,11 @@ static void speaker_pcm(bool on)
 	rt10_speaker_pcm(on);
 }
 
-void rt10_dmr_init(hrc7000_t *m)
+void rt10_dmr_init(hrc7000_t *m, hrc_board_t *hb)
 {
 	modem = m;	// attached and powered on by the radio init
-	hrc_dmr_board_init(modem, &dmr_board);
-	hrc_audio_pcm_attach(modem, speaker_pcm);
+	hb->dmr = &dmr_board;
+	hb->speaker_pcm = speaker_pcm;
 }
 
 void rt10_dmr_enter(uint32_t mod_bias)

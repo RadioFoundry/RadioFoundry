@@ -58,9 +58,17 @@ typedef struct {
 	// sync is shorter than 24 symbols); 0 = sync_every_syms. The soft modem holds its timing this long
 	uint16_t sync_any_syms;
 	uint8_t idle;			// four dibits a provider sends when a continuous transmission runs dry
+	// What a soft modem receiving the profile adds (AIR_RX_*): a mode's own choice, 0 for the plain receiver. Only
+	// where the build has them (CONFIG_AIR_RX_ADAPT) and the session lent their memory (air_softmodem_lend)
+	uint8_t rx_opts;
 	uint8_t nsyncs;
 	air_sync_t sync[AIR_SYNCS_MAX];
 } air_profile_t;
+
+// air_profile_t.rx_opts (docs/spec/air-interface.md 6.3)
+#define AIR_RX_EQ		0x01	// an adaptive equalizer on the symbols: inter-symbol interference a repeater adds
+#define AIR_RX_TONE		0x02	// a CTCSS tone found under the signal and notched out of the samples
+#define AIR_RX_DCS		0x04	// a DCS code found under the signal, its waveform learned and taken off the samples
 
 // What a provider answers for a profile (fit). 0 = can't
 enum {
@@ -124,6 +132,18 @@ typedef struct {
 
 // Called by the provider at task level (its deferred handler), never from an interrupt. Must not block
 typedef void (*air_event_cb_t)(const air_event_t *ev, void *ctx);
+
+// A measuring signal in place of symbols (the debug link's air bench, docs/spec/debuglink.md 3.28): a sine at the tap's
+// sample rate whose phase step grows by step x grow / 2^32 a sample (an exponential sweep; grow 0: a steady tone).
+// Past the soft modem's pulse and the tap's tx_eq and tx_lf: it measures the tap's own path
+typedef struct {
+	uint64_t step;		// the first sample's phase step, a turn = 2^64
+	uint32_t grow;
+	uint32_t n;		// samples of sine, faded in and out over fade
+	uint32_t lead, tail;	// samples of nothing before (after the tap's tx_settle_ms) and after
+	uint16_t fade;
+	uint16_t dev_hz;	// peak deviation
+} air_tx_signal_t;
 
 // What a provider's receive side delivered since the session opened (debug link, HIL): a field the provider doesn't
 // have stays 0
@@ -206,6 +226,12 @@ typedef struct {
 	bool (*rx_load)(uint32_t *work_us, uint32_t *span_us);
 	// Optional (NULL: not counted). The receive side's counters (air_rx_counts_t); false while no session is open
 	bool (*rx_counts)(air_rx_counts_t *c);
+	// Optional (NULL: can't). The next transmission sends s instead of symbols: tx_signal, then hal_radio_t.tx() and
+	// tx_begin as for symbols; AIR_EV_TX_DONE after the tail. False while transmitting or when the provider has no tap
+	bool (*tx_signal)(const air_tx_signal_t *s);
+	// Optional (NULL: none). The air time of a transmission before its first queued symbol (a provider that sends idle
+	// symbols while the carrier settles): a voice path skips that much of the microphone
+	uint16_t (*tx_settle_ms)(void);
 	uint16_t tx_chunk_syms;		// symbols per transmit chunk (every chunk but the last is full)
 	uint8_t tx_queue_depth;		// chunks the queue holds
 	uint16_t tx_lead_ms;		// how far ahead of the air the queue must be kept: the framer holds this much queued

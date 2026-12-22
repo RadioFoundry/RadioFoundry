@@ -55,6 +55,10 @@ typedef struct {
 	// Level of injected TX audio that gives the channel's nominal deviation (60 % of the peak, e.g. 1.5 kHz on a
 	// 12.5 kHz channel), as a 16-bit sample peak; lets the core scale host audio. 0 = unknown
 	int16_t fm_tx_nominal_peak;
+	// Where taking FM receive audio holds a resource or changes the receive route, the stream's input carries it only
+	// while this is on: on while the radio receives FM, off before it tunes out of FM (radio task). False if the
+	// board can't take it now (retried later). NULL: the input carries it whenever the radio receives FM
+	bool (*fm_rx_input)(bool on);
 
 	// --- probe (diagnostics, CONFIG_AUDIO_PROBE; NULL otherwise) ---
 

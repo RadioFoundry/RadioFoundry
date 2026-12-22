@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """FM receive. test_noaa_receive, no transmission: the VFO on a NOAA weather radio station (--noaa-mhz, the rig's) opens
-the squelch or shows an RSSI above the floor within a few seconds. Depends on reception at the bench, so it is optional:
-test_fm_receive_bench is the same check with the bench's carrier. A radio whose bands miss NOAA hears the bench board's
+the squelch, or reads RSSI_RISE_DB over an empty channel, within a few seconds. Depends on reception at the bench, so
+it is optional: test_fm_receive_bench is the same check with the bench's carrier. A radio whose bands miss NOAA hears the bench board's
 FM transmitter on --fm-mhz instead (--allow-rf, --bench-api): short keys of a 1 kHz tone with no sub-audio tone, the
 run's output saying so (a pass there isn't NOAA coverage).
 
@@ -32,6 +32,7 @@ import pytest
 from rfoundry_hil import skip
 from hil_config import rig
 
+RSSI_RISE_DB = 6        # a signal's least RSSI over an empty channel's, which differs by radio
 BENCH_FM_S = 3.0        # the bench's 1 kHz tone, under the 10 s key limit with the lead and tail
 FALLBACK_PROGRAM = [{"kind": "tone", "hz": 1000, "s": BENCH_FM_S, "level": 0.6}]
 
@@ -64,7 +65,7 @@ def _watch(radio, tx):
 
 @pytest.mark.feature("fm", "vfo_fm", optional=True)
 def test_noaa_receive(radio, pytestconfig, request):
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -72,10 +73,18 @@ def test_noaa_receive(radio, pytestconfig, request):
     mhz, bench = fm_source(radio, pytestconfig, request)
     hz = round(mhz * 1e6)
     radio.skip_out_of_band(hz)
-    floor = pytestconfig.getoption("--rssi-floor")
+
+    def tune(to):
+        radio.link.vfo_set(to)
+        radio.wait_for(lambda v: v.get("rx_hz") == str(to) and v.get("mode") == "fm", what="VFO tuned")
+
     with radio.vfo_session():
-        radio.link.vfo_set(hz)
-        radio.wait_for(lambda v: v.get("rx_hz") == str(hz) and v.get("mode") == "fm", what="VFO tuned")
+        # The empty channel: 2 MHz over the station, the bench's own frequency before it transmits
+        tune(hz if bench else hz + 2_000_000)
+        time.sleep(0.5)
+        quiet = _listen(radio, 2)[1]
+        tune(hz)
+        time.sleep(0.5)         # past the last channel's reading
         best, opened = -999, False
         if bench is None:
             end = time.monotonic() + 10
@@ -93,8 +102,9 @@ def test_noaa_receive(radio, pytestconfig, request):
                     opened = opened or v["state"] == "rx"
                     time.sleep(0.2)
                 print(f"bench FM: opened {opened}, best RSSI {best} dBm; bench {tx.wait(5)}")
-        assert opened or best > floor, (f"no signal on {hz / 1e6:.3f} MHz in 10 s: best RSSI {best} dBm "
-                                        f"(floor {floor}); squelch {radio.core()['squelch']}")
+        assert opened or best >= quiet + RSSI_RISE_DB, (
+            f"no signal on {hz / 1e6:.3f} MHz in 10 s: best RSSI {best} dBm, {quiet} dBm on an empty one; "
+            f"squelch {radio.core()['squelch']}")
 
 
 WIDE_LEVELS = (128, 180, 255)    # the bench's FM levels: a signal only weak ones leave near the squelch's threshold
@@ -128,7 +138,7 @@ def test_wide_squelch_opens_like_narrow(radio, pytestconfig, request):
     25 kHz one, and a quiet 25 kHz channel stays shut. Weak signals are what tell them apart, so a strong one proves
     nothing: NOAA (--noaa-mhz) on an antenna, and with --allow-rf the bench's FM at WIDE_LEVELS. A signal the narrow
     filter doesn't open on is left out; none left: skip."""
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -226,7 +236,7 @@ def _tone_squelch_bench(radio, mhz, bench):
 
 @pytest.mark.feature("subtone", optional=True)
 def test_rx_tone_squelch(radio, pytestconfig, request):
-    if "VFO_FM" not in radio.features() or "SUBTONE" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features() or "SUBTONE" not in radio.features():
         skip("not_built", "built without the FM VFO or CTCSS / DCS")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -282,7 +292,7 @@ def test_rx_tone_squelch(radio, pytestconfig, request):
 @pytest.mark.feature("fm", "vfo_fm")
 @pytest.mark.rf
 @pytest.mark.bench_service
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_receive_bench(radio, sdr_bench, pytestconfig):
     _bench_receive(radio, sdr_bench, pytestconfig, "fm-mhz")
 
@@ -290,13 +300,13 @@ def test_fm_receive_bench(radio, sdr_bench, pytestconfig):
 @pytest.mark.feature("fm", "vfo_fm")
 @pytest.mark.rf
 @pytest.mark.bench_service
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_fm_receive_bench_vhf(radio, sdr_bench, pytestconfig):
     _bench_receive(radio, sdr_bench, pytestconfig, "vhf-fm-mhz", power=255)
 
 
 def _bench_receive(radio, sdr_bench, pytestconfig, option, power=None):
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -347,9 +357,9 @@ def _bench_receive(radio, sdr_bench, pytestconfig, option, power=None):
     ("ctcss", 1000, {"ctcss": 100.0}, {"ctcss": 131.8}),
     ("dcs", 0o23, {"dcs": "023N"}, {"dcs": "025N"}),
 ], ids=["ctcss", "dcs"])
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 def test_rx_tone_decode_bench(radio, sdr_bench, pytestconfig, kind, value, sub, wrong):
-    if "VFO_FM" not in radio.features() or "SUBTONE" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features() or "SUBTONE" not in radio.features():
         skip("not_built", "built without the FM VFO or CTCSS / DCS")
     radio.go_home()
     if radio.screen() == "hotspot":
