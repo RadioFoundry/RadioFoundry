@@ -1002,6 +1002,12 @@ static void req(uint8_t type, int32_t arg)
 	radio_sm_request(&sm, &r, now);
 }
 
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { type, arg, arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
 static void poll_for(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
@@ -1756,6 +1762,16 @@ static void test_vfo(void)
 	req(RREQ_VFO_TX, 473000000);
 	req(RREQ_VFO_TX, 0);			// 0: simplex again
 	CHECK(sm.view.ch.tx_hz == 478000000);
+	// A request that names the TX frequency (the debug link) sets it, whatever split the VFO had
+	req(RREQ_VFO_TX, 473000000);
+	req2(RREQ_VFO_SET, 431400000, 431400000);	// simplex: the old offset isn't kept
+	CHECK(sm.view.ch.rx_hz == 431400000 && sm.view.ch.tx_hz == 431400000);
+	req2(RREQ_VFO_SET, 438000000, 430400000);	// a split
+	CHECK(sm.view.ch.rx_hz == 438000000 && sm.view.ch.tx_hz == 430400000);
+	req2(RREQ_VFO_SET, 440000000, 120000000);	// TX in a receive-only band: all of it refused
+	CHECK(sm.view.ch.rx_hz == 438000000 && sm.view.ch.tx_hz == 430400000);
+	req(RREQ_VFO_SET, 478000000);			// back where the next checks start: simplex, out of the split's reach
+	req(RREQ_VFO_TX, 0);
 	uint32_t serial = sm.serial;		// the UI sees a new split at once
 	req(RREQ_VFO_TX, 473000000);
 	CHECK(sm.serial != serial);
@@ -2333,6 +2349,30 @@ static void dmr_start(bool codec)
 	start();
 	req(RREQ_ZONE_POS, 3);		// channel 4: DMR, CC 2, TS 1, talk target TG 201, listen list 1
 	run(50);
+}
+
+// A settings change on the current channel reaches the DMR call as well as the countdown (#1554).
+static void test_dmr_timeout_setting(void)
+{
+	dmr_start(true);
+	CHECK(sm.view.tot_s == 180 && sm.view.ch.tot_s == 0);
+	ui_svc_apply(UI_SET_TOT_S, 30);
+	CHECK(sm.view.tot_s == 30);
+	req(RREQ_PTT, 1);
+	run(29000);
+	CHECK(sm.view.state == RS_TX);
+	run(2000);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+	req(RREQ_PTT, 0);
+	run(600);
+
+	// Turning the limit off must also take effect without leaving the channel.
+	ui_svc_apply(UI_SET_TOT_S, 0);
+	req(RREQ_PTT, 1);
+	run(31000);
+	CHECK(sm.view.tot_s == 0 && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(600);
 }
 
 static void test_dmr_rx(void)
@@ -4014,6 +4054,8 @@ static void test_dmr_voice_features(void)
 	dmr_start(true);
 	chans[4].tot_s = 2;
 	reload_channel();
+	ui_svc_apply(UI_SET_TOT_S, 30);
+	CHECK(sm.view.tot_s == 2);	// the channel's own limit still wins
 	req(RREQ_PTT, 1);
 	run(3000);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
@@ -5503,6 +5545,32 @@ static void test_ui_glue(void)
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "for now only") != NULL && d->target_manual && d->target_id == 9999999);
 	chans[4].contact = 1;
 	reload_channel();
+#if CONFIG_DUAL_WATCH
+	// Dual watch with B (channel 6) selected and the receiver on A (channel 4): the UI's view is B's, so a save
+	// writes B and leaves A alone (#1843)
+	{
+		static radio_view_t b;
+		channel_t a4 = chans[4], b6 = chans[6];
+		b = sm.view;
+		b.channel_number = 6;
+		b.ch = chans[6];
+		b.temp = RADIO_TEMP_POWER;
+		b.power = (uint8_t)(chans[6].power == 0 ? 1 : 0);
+		ui_svc_selected_view(&b);
+		CHECK(ui_svc_save_talk_target(9, false));
+		storage_job_poll();
+		CHECK(chans[6].contact == 3 && chans[4].contact == a4.contact);
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		CHECK(chans[6].power == b.power && chans[4].power == a4.power);
+		ui_svc_selected_view(NULL);
+		chans[4] = a4;
+		chans[6] = b6;
+		run(20);
+		req(RREQ_CLEAR_TEMP, 0);
+		reload_channel();
+	}
+#endif
 	// Another firmware's codeplug: the write is held and the UI asked; nothing written until the answer
 	cp_foreign = true;
 	ed = chans[6];
@@ -9297,6 +9365,7 @@ static void p25t_view_text(char *buf, size_t cap)
 	dl_text_t t;
 	dl_text_init(&t, buf, cap);
 	debuglink_view_p25_trunk(&t);
+	debuglink_view_p25_p2(&t);
 }
 
 static void test_p25_trunk(void)
@@ -11142,6 +11211,108 @@ static void test_scan_every_mode(void)
 	p25_defaults();
 	nxdn_defaults();
 }
+
+// HIL (test_scan_every_mode, the DB25-D): the FM step never held the FM stop. A heard state left from an earlier call
+// on a digital stop of the frequency would send the scan past FM at every check: a call on each digital mode in turn,
+// then a plain FM signal in the same scan, holds the FM stop
+static void test_scan_every_mode_after_calls(void)
+{
+	enum { M_DMR, M_P25, M_NXDN, M_YSF };
+	const int last = CONFIG_YSF ? M_YSF : M_NXDN;
+	const uint32_t hz = 446100000;
+	uint8_t lc[9];
+
+	mk_lc(lc, true, 201, 9991234);
+	setup_codeplug();
+	add(2, "Mixed FM", hz, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	add(3, "Mixed P25", hz, RADIO_MODE_P25, false, 2);
+	chans[4].rx_hz = chans[4].tx_hz = hz;
+	add(5, "Mixed NXDN", hz, RADIO_MODE_NXDN, false, 2);
+#if CONFIG_YSF
+	ysf_mixed_add(6, hz);
+#endif
+	radio_p25_reset_stats();
+	radio_nxdn_reset_stats();
+	air_nofit = false;
+	air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+	memset(fair, 0, sizeof(fair));
+	start();
+	p25_defaults();
+	nxdn_defaults();
+	far_hz = hz;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	for (int sig = M_DMR; sig <= last; sig++) {
+		if (sig == M_P25) {
+			far_begin(P25_NAC_DEFAULT, 1001, false, 201);
+			CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+			far_tx = true;
+		} else if (sig == M_NXDN) {
+			nfar_begin(true, 0, 2001, false, 20);
+			CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+			nfar_tx = true;
+#if CONFIG_YSF
+		} else if (sig == M_YSF) {
+			ysf_mix_call();
+#endif
+		} else {
+			far_carrier = true;
+		}
+		static const uint16_t number[] = { 4, 3, 5, 6 };	// the channel each call holds
+		uint8_t vi = 0;
+		bool call_held = false;
+		for (uint32_t t = 0; t < 5000; t += 60) {
+			if (sig == M_DMR && hw.rx_hz == hz && sm.view.ch.mode == RADIO_MODE_DMR) {
+				burst_voice(vi, 2, lc);
+				vi = (uint8_t)((vi + 1u) % 6u);
+			}
+			run(60);
+			call_held |= sm.view.scan_phase == SCAN_PH_HOLD && sm.view.channel_number == number[sig];
+		}
+		CHECK(call_held);
+		if (sig == M_P25) {
+			p25_engine_tx_stop(&far_eng);
+#if CONFIG_YSF
+		} else if (sig == M_YSF) {
+			ysf_mix_call_end();
+#endif
+		} else if (sig == M_NXDN) {
+			nxdn_engine_tx_stop(&nfar);
+		}
+		far_carrier = false;
+		run(600);
+		far_stop();
+		nfar_stop();
+		far_hz = hz;
+		run(4000);		// the resume delay and back to scanning
+	}
+	// Then a plain FM signal: after a check of each digital stop, the FM stop holds (14 s: the scan may be anywhere in
+	// the zone when the signal starts, and a check of the four digital stops takes about 3.5 s)
+	far_carrier = true;
+	uint16_t held[8] = { 0 };
+	uint32_t last_ms = 0;
+	for (uint32_t t = 0; t < 14000; t += 60) {
+		run(60);
+		bool hold = sm.view.scan_phase == SCAN_PH_HOLD;
+		if (hold && !sm.view.vfo && sm.view.channel_number < 8) {
+			held[sm.view.channel_number]++;
+		}
+		last_ms = hold && sm.view.channel_number == 2 ? last_ms + 60 : 0;
+	}
+	if (last_ms < 3000) {
+		printf("  every mode after calls, FM signal: held on channel %u for %u ms at the end; holds FM %u P25 %u "
+		       "DMR %u NXDN %u YSF %u\n", sm.view.channel_number, last_ms, held[2], held[3], held[4], held[5], held[6]);
+	}
+	CHECK(last_ms >= 3000 && held[3] == 0 && held[4] == 0 && held[5] == 0 && held[6] == 0);
+	far_carrier = false;
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(100);
+	far_hz = 0;
+	setup_codeplug();
+	p25_defaults();
+	nxdn_defaults();
+}
 #endif
 #if CONFIG_DUAL_WATCH
 // Dual watch with a stored NXDN channel on one side: the receiver alternates onto it and a call that plays holds the
@@ -11585,6 +11756,7 @@ static void test_nxdn(void)
 	test_nxdn_scan();
 #if CONFIG_P25
 	test_scan_every_mode();
+	test_scan_every_mode_after_calls();
 #endif
 #if CONFIG_DUAL_WATCH
 	test_nxdn_dual();
@@ -15238,6 +15410,7 @@ int main(void)
 	test_temp_bw_tone();
 	test_split();
 	test_tone_lists();
+	test_dmr_timeout_setting();
 	test_dmr_rx();
 	test_dmr_rssi_hold();
 	test_fm_rssi_raw();

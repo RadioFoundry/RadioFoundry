@@ -512,6 +512,10 @@ static const flow_t flows[] = {
 	// Back clears the selected channel's changes first, then asks
 	{ "11 dual watch: Back undoes changes first", "quick 7 ctx 3 5 ok quick 2 back", "back", "dual=1 temporary=0 toast=Changes_undone",
 	  1, false },
+	// A save acts on the selected channel, given also while the receiver is on it: it may move before the save (#1843)
+	{ "11 dual watch: a save's channel, receiver on A", "quick 7 ctx 3 5 ok", "tune:a wait:100", "dual=1 sel=A savepos=3", 0, false },
+	{ "11 dual watch: a save's channel, receiver on B", "quick 7 ctx 3 5 ok", "tune:b wait:100", "dual=1 sel=A savepos=3", 0, false },
+	{ "11 dual watch: a save's channel after it stops", "quick 7 ctx 3 5 ok", "quick 7 wait:100", "dual=0 savepos=0", 2, false },
 	{ "11 dual watch: quick 7 stops it", "quick 7 ctx 3 5 ok", "quick 7", "dual=0 pos=3", 2, false },
 	{ "11 dual watch: a quick setting keeps it on", "down quick 7 ctx 3 5 ok", "quick 8 back", "dual=1 sel=A", 3, false },
 	{ "11 dual watch, two receivers: a call on each", "receivers:2 quick 7 ctx 3 5 ok",

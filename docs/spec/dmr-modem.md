@@ -517,6 +517,10 @@ interrupt.
 | `voice_frames(mode)` | optional, a modem with its own vocoder: the voice bursts' AMBE frames go through the MCU, received ones in the bursts reported and transmitted ones from the queued bursts. `HAL_VF_RELAY`: the hotspot, for its session. `HAL_VF_CODEC`: privacy and AES; the modem's decoder plays only the frames given to `play_frame`, and from `tx_begin` `rec_frame` gives the encoder's frames. `HAL_VF_OFF`: the modem's vocoder alone |
 | `power(on/off)` | chip power down / up with its init sequence |
 
+The optional split-duplex BS interface has the same ownership rule. `bs_pending` stays true while a non-idle burst
+accepted by `bs_queue` or `bs_queue_at` has not reached air. Before a graceful `bs_key(false)`, the caller waits for
+it to become false; forced stops may discard those bursts.
+
 ### 6.4 Timing requirements on a driver
 
 - Slot ticks every 30.000 ms +- 1.25 ms when following a signal (the chip's real-time sync correction window), with no

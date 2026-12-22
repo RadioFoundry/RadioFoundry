@@ -15,6 +15,7 @@ import { importStock, STOCK, RDT_MD380 } from "../codeplug/stock_tyt.js";
 import { DM32_STOCK, importStock as importDm32 } from "../codeplug/stock_baofeng.js";
 import { empty, encode } from "../codeplug/model.js";
 import { isChirp } from "../codeplug/chirp.js";
+import { decodeText } from "../codeplug/csv.js";
 import { isChirpImg } from "../codeplug/chirp_img.js";
 
 // code: the editor.err.* text; params: what the file was, for the error report (never its contents)
@@ -63,8 +64,7 @@ export async function openFile(name, bytes) {
 		// a radio backup, or the editor's own .zip of CSV tables
 		const entries = await unzip(bytes);
 		if (bundleFolder(entries) === null) {
-			const dec = new TextDecoder();
-			const files = [...entries].filter(([n]) => /\.csv$/i.test(n)).map(([n, d]) => ({ name: n.replace(/^.*\//, ""), text: dec.decode(d) }));
+			const files = [...entries].filter(([n]) => /\.csv$/i.test(n)).map(([n, d]) => ({ name: n.replace(/^.*\//, ""), text: decodeText(d) }));
 			if (!files.length) throw new FileError("unknown_file", fileFacts(name, bytes, { entries: entries.size, types: [...new Set([...entries.keys()].map(extOf))].slice(0, 10) }));
 			return { kind: "csv-set", files };
 		}
@@ -84,7 +84,7 @@ export async function openFile(name, bytes) {
 	}
 	if (/\.ya?ml$/i.test(name)) return { kind: "yaml", text: new TextDecoder().decode(bytes) };
 	if (/\.(csv|txt)$/i.test(name)) {
-		const text = new TextDecoder().decode(bytes);
+		const text = decodeText(bytes);
 		return { kind: isChirp(text) ? "chirp" : "csv", text };
 	}
 	if (/\.img$/i.test(name) && isChirpImg(bytes)) return { kind: "chirp-img", bytes };

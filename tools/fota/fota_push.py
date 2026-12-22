@@ -11,6 +11,9 @@ image, or a delta from the image the radio runs, over any debug link port, then 
                                                       signs on the fly
   fota_push.py --port PORT cancel                      drop a transfer
 
+push refuses an image that would take away a way the radio takes updates now (unsigned images, Bluetooth): after
+it installs, the next update would need a signature or the cable. --force sends it anyway.
+
 PORT is anything the debug link opens: a serial device (a Bluetooth serial port included), socket://HOST:PORT,
 rfc2217://HOST:PORT; or ws://RADIO, the radio's web control over the network link (one request in flight, from the
 computer the radio is plugged into only). A transfer that stops (a lost link, Ctrl-C) resumes where it was: run the same push again
@@ -42,6 +45,7 @@ WIRE = 1
 X_OK, X_BAD_ARG, X_BUSY, X_UNAVAILABLE, X_REFUSED = 0, 2, 3, 4, 7
 X_FLASH, X_HASH, X_IMAGE, X_DELTA, X_ROOM, X_BASE, X_BATTERY = 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16
 X_SIG, X_OLDER = 0x17, 0x18
+APP_UNSIGNED, APP_BT_LINK = 0x0002, 0x0004  # app header flags (core/fota/fota_format.h)
 STATUS = {X_OK: "ok", 1: "unknown command (firmware without CONFIG_FOTA)", X_BAD_ARG: "bad argument", X_BUSY: "busy",
           X_UNAVAILABLE: "no staging area on this radio", 6: "request too long (firmware without CONFIG_FOTA)",
           X_REFUSED: "refused", X_FLASH: "flash write failed", X_HASH: "the object's SHA-256 does not match",
@@ -352,18 +356,33 @@ def choose(new, old, info, out=print):
     return KIND_DELTA, patch
 
 
-def stamped(fota, new, old, model):
+def running_version(fota):
+    """The radio's VERSION keys ({} when it doesn't answer); over /ws, the hello"""
+    if hasattr(fota.link, "hello"):  # /ws: the hello carries the model
+        return fota.link.hello
+    try:
+        return link_call(fota.link.version)
+    except (dl.DebugLinkError, FotaError):
+        return {}
+
+
+def lost_ways(h, info, v):
+    """The ways the radio takes updates now that the image h (app_header) would take away"""
+    lost = []
+    if info["unsigned"] and not h["flags"] & APP_UNSIGNED:
+        lost.append("unsigned images (the image is built without CONFIG_FOTA_UNSIGNED: later updates need a signature)")
+    if "BT_HOSTLINK" in v.get("features", "").split(",") and not h["flags"] & APP_BT_LINK:
+        lost.append("Bluetooth (the image is built without CONFIG_BT_HOSTLINK: later updates need the cable)")
+    return lost
+
+
+def stamped(fota, new, old, model, v=None):
     """new stamped with model, else with the model the radio runs (docs/spec/image-stamp.md), as an installer does;
     old as the radio holds it: stamped with that model only when it came from the stamp (model_from=stamp, or no
-    model_from from firmware before the key), else blank, so a delta is made from the bytes the radio holds"""
-    v = {}
-    if hasattr(fota.link, "hello"):  # /ws: the hello carries the model
-        v = fota.link.hello
-    else:
-        try:
-            v = link_call(fota.link.version)
-        except (dl.DebugLinkError, FotaError):
-            pass
+    model_from from firmware before the key), else blank, so a delta is made from the bytes the radio holds. v: the
+    radio's VERSION keys, when already read"""
+    if v is None:
+        v = running_version(fota)
     running = v.get("model")
     model = model or running
     if model and stamp.find(new) is not None:
@@ -373,7 +392,7 @@ def stamped(fota, new, old, model):
     return new, old
 
 
-def push(fota, new, old=None, install=True, token=None, rounds=20, out=print, model=None, sig=None):
+def push(fota, new, old=None, install=True, token=None, rounds=20, out=print, model=None, sig=None, force=False):
     info = fota.info()
     if info["wire"] != WIRE:
         raise FotaError(f"the radio speaks FOTA wire version {info['wire']}, this tool {WIRE}")
@@ -394,7 +413,14 @@ def push(fota, new, old=None, install=True, token=None, rounds=20, out=print, mo
     elif not info["unsigned"]:
         raise FotaError("the radio takes signed images only: pass --sig or --key (firmware without "
                        "CONFIG_FOTA_UNSIGNED=y)")
-    new, old = stamped(fota, new, old, model)
+    v = running_version(fota)
+    lost = lost_ways(h, info, v)
+    if lost and not force:
+        raise FotaError("after this image installs, the radio would no longer take updates by " + "; or by ".join(lost)
+                        + ". Rebuild with those switches, or pass --force to send it anyway")
+    for w in lost:
+        out(f"--force: the radio will no longer take updates by {w}")
+    new, old = stamped(fota, new, old, model, v)
     kind, obj = choose(new, old, info, out)
     chunk, chunks, have = fota.start(kind, obj, sig)
     if have:
@@ -463,6 +489,8 @@ def main(argv=None):
     p.add_argument("--model", help="the model to stamp in the image (default: the one the radio runs with)")
     p.add_argument("--sig", help="the image's signature file (fota_sign.py sign)")
     p.add_argument("--key", help="sign with this private key (PEM) instead")
+    p.add_argument("--force", action="store_true", help="send an image that would take away a way the radio takes "
+                   "updates now (unsigned images, Bluetooth)")
     sub.add_parser("cancel")
     args = ap.parse_args(argv)
     try:
@@ -486,7 +514,7 @@ def main(argv=None):
                 old = open(args.old, "rb").read() if args.old else None
                 sig = open(args.sig, "rb").read() if args.sig else \
                     fota_sign.sign_image(new, args.key) if args.key else None
-                push(fota, new, old, install=not args.no_install, model=args.model, sig=sig)
+                push(fota, new, old, install=not args.no_install, model=args.model, sig=sig, force=args.force)
     except (FotaError, dl.DebugLinkError, fota_delta.DeltaError, stamp.StampError, fota_sign.SignError, rfoundry_ws.WebControlError,
             OSError) as e:
         print(f"fota_push: {e}", file=sys.stderr)
