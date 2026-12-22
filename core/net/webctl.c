@@ -63,7 +63,7 @@ static struct {
 	uint8_t pay[PAYLOAD_MAX];
 	uint32_t rx_ms, ping_ms, status_ms;
 	uint32_t status_hash;
-	bool hash_changes;	// status_hash is a change key's (status?changes), not a whole status's
+	uint32_t status_key;	// the change key's hash at the last status sent (status?changes)
 	uint32_t held;		// key bits this client holds down (not PTT)
 	bool ptt;		// this client holds PTT
 	bool ptt_expired;	// held to WEBCTL_PTT_MAX_MS: not again until the page lets go
@@ -736,30 +736,24 @@ void webctl_poll(uint32_t now_ms)
 #endif
 	if ((now_ms - w.status_ms) >= WEBCTL_STATUS_MS) {
 		dl_text_t t;
-		uint32_t h = 0;
+		change_key_t k;
+
+		// Kept with every status sent, so the first poll after status?changes compares with the place the client
+		// last got. Taken before the status is rendered: a change between the two is sent once more, never missed
+		change_key(net_radio_view(), &k);
+		uint32_t key = fnv(&k, sizeof(k));
 
 		// With "status?changes" only a zone or channel change sends it (the link is for the user's data): the
 		// change key is checked first, and the status rendered only when it moved
-		if (w.changes) {
-			change_key_t k;
-
-			change_key(net_radio_view(), &k);
-			h = fnv(&k, sizeof(k));
-			// A whole status sent before status?changes already gave this place: not a change
-			if (!w.hash_changes && (w.status_hash != 0)) {
-				w.status_hash = h;
-				w.hash_changes = true;
-			}
-		}
-		if (!w.changes || (h != w.status_hash)) {
+		if (!w.changes || (w.status_hash == 0) || (key != w.status_key)) {
 			dl_text_init(&t, json, sizeof(json));
 			http_status_json(&t);
-			if (!w.changes) {
-				h = fnv(json, t.len);
-			}
-			if (!t.full && (h != w.status_hash) && send_frame(WS_OP_TEXT, json, (uint32_t)t.len)) {
+			uint32_t h = fnv(json, t.len);
+
+			if (!t.full && ((h != w.status_hash) || (key != w.status_key)) &&
+			    send_frame(WS_OP_TEXT, json, (uint32_t)t.len)) {
 				w.status_hash = h;
-				w.hash_changes = w.changes;
+				w.status_key = key;
 			}
 		}
 		w.status_ms = now_ms;

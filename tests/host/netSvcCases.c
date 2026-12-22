@@ -1651,6 +1651,14 @@ static void test_webctl_ctl(void)
 	at = a.rxn;
 	run_for(1300);
 	CHECK(ws_find(&a, &at, "\"uptime_s\"", m, sizeof m));	// every change again
+	// A change between the last whole status and the first poll after "status?changes" is still sent
+	fake_view.zone_pos = 2;
+	ws_text(&a, "status?changes");
+	run_for(300);
+	CHECK(ws_find(&a, &at, "\"pos\":2,", m, sizeof m));
+	ws_text(&a, "status");
+	run_for(300);
+	at = a.rxn;
 	ws_text(&a, "status?all");
 	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"err\":400}") == 0);
 
