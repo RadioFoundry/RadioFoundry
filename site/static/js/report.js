@@ -8,6 +8,7 @@
 import * as diag from "./diag.js";
 import { h, t, num, ROOT, button, download, stopBars } from "./flasher/dom.js";
 import { zip } from "./flasher/zip.js";
+import { connectFailure } from "./flasher/link.js";
 import { reportBody, sendProblemReport, contactOk, practiceFetch } from "./problemreport.js";
 
 // The Sentry browser bundle, loaded only when the site has a reporting address
@@ -92,13 +93,37 @@ export function captureOptions(rec, e, context) {
 	};
 }
 
-// What makes two errors the same within a page visit: the step, and the catalog key or the message without its numbers
+// What makes two errors the same: the tool, the step, and the catalog key or the message without its numbers
 // (addresses, block numbers and byte counts differ from try to try)
 export function errorKey(rec, e) {
-	return `${rec.stage}|${typeof e?.key === "string" ? e.key : `${rec.name}|${String(rec.message).replace(/0x[0-9a-f]+|\d+/gi, "#")}`}`;
+	return `${diag.toolName()}|${rec.stage}|${typeof e?.key === "string" ? e.key : `${rec.name}|${String(rec.message).replace(/0x[0-9a-f]+|\d+/gi, "#")}`}`;
 }
 
-const sent = new Map();		// errorKey -> the event ID it went out as, this page visit
+// Not a fault to look into: a radio that couldn't be connected, or a file that is no codeplug (editor/files.js FileError).
+// The user still gets the report button
+const ordinary = (e) => connectFailure(e) || e?.name === "FileError";
+
+// errorKey -> the event ID it went out as. The delivered ones are kept in this browser for the day, so the same error
+// goes out once a day from it, and again after an update of the site
+const SENT_KEY = "rfoundry-errors-sent", SENT_MAX = 100;
+const today = () => new Date().toISOString().slice(0, 10);
+const sent = new Map();
+const sentFor = () => `${today()} ${site.git || ""}`;
+function loadSent() {
+	try {
+		const o = JSON.parse(localStorage.getItem(SENT_KEY) || "{}");
+		if (o.for !== sentFor()) return;
+		for (const [k, id] of Object.entries(o.sent || {})) {
+			sent.set(k, id);
+			delivered.add(id);
+		}
+	} catch (e) { /* not remembered: once per page visit then */ }
+}
+function saveSent() {
+	try {
+		localStorage.setItem(SENT_KEY, JSON.stringify({ for: sentFor(), sent: Object.fromEntries([...sent].filter(([, id]) => delivered.has(id)).slice(-SENT_MAX)) }));
+	} catch (e) { /* not remembered */ }
+}
 
 async function startSentry(dsn, tool) {
 	await loadScript(SENTRY_JS, SENTRY_SRI);
@@ -113,6 +138,7 @@ async function startSentry(dsn, tool) {
 		beforeSend: (ev, hint) => (hint?.attachments?.length ? ev : scrubEvent(ev)),
 	});
 	S.setTag("tool", tool);
+	loadSent();
 	S.setTag("web_serial", "serial" in navigator);
 	S.setTag("web_usb", "usb" in navigator);
 	if (adapterNow) S.setTag("adapter_chip", adapterNow.chip || "none");
@@ -125,7 +151,7 @@ async function startSentry(dsn, tool) {
 		for (const [k, id] of sent) if (id === ev?.event_id) sent.delete(k);	// not delivered: the next one may be
 	});
 	diag.setSink((rec, e) => {
-		if (rec.expected || rec.logged) return;
+		if (rec.expected || rec.logged || ordinary(e)) return;
 		// a retry that fails the same way is the same report: it keeps the first one's reference
 		const key = errorKey(rec, e);
 		rec.eventId = sent.get(key);
@@ -185,6 +211,7 @@ const waiting = new Map();	// event id -> [{el, rec}]: the report lines shown un
 function taken(id) {
 	if (!id) return;
 	delivered.add(id);
+	saveSent();
 	for (const { el, rec } of waiting.get(id) || []) if (el.isConnected) el.replaceWith(reportedBox(rec));
 	waiting.delete(id);
 }

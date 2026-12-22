@@ -390,6 +390,8 @@ function fakeSentry() {
 test("an error says it was reported only after the error tracker took it; otherwise the report line stays", async () => {
 	const S = fakeSentry();
 	const saved = { Sentry: globalThis.Sentry, location: globalThis.location, head: document.head };
+	const store = new Map(), storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+	Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
 	globalThis.Sentry = S;
 	globalThis.location = { search: "", hostname: "test", hash: "" };
 	document.head = { append: (el) => el.onload?.() };
@@ -438,6 +440,42 @@ test("an error says it was reported only after the error tracker took it; otherw
 		assert.ok(r.reportedLine(rec).textContent.includes(en["report.lead"]), "the report line, no reference");
 		assert.ok(diag.error("install/write", bug).eventId && S.n === n + 1);
 
+		// a radio that couldn't be connected and a wrong file are not sent; the report line is still there
+		const { TransportError } = await import("../static/js/codeplug/transport.js");
+		const { FileError } = await import("../static/js/editor/files.js");
+		const { CableError } = await import("../static/js/flasher/link.js");
+		const { keyedError } = await import("../static/js/flasher/dom.js");
+		const dom = (name, message) => Object.assign(new Error(message), { name });
+		const count = S.n;
+		for (const e of [dom("NetworkError", "Failed to open serial port."), dom("NetworkError", "The device has been lost."),
+			dom("SecurityError", "Failed to execute 'open' on 'USBDevice': Access denied."), new TransportError("no_answer_cable"), new TransportError("not_rfoundry"),
+			new CableError("stalled", "the cable took nothing"), keyedError("flash.err.no_serial"), new FileError("unknown_file")]) {
+			const x = diag.error("connect", e);
+			assert.equal(x.eventId, undefined, e.message);
+			assert.ok(r.reportedLine(x).textContent.includes(en["report.lead"]));
+		}
+		assert.equal(S.n, count);
+		// a port the page itself left open, and a failure past the connection, are
+		assert.ok(diag.error("connect", dom("InvalidStateError", "The port is already open.")).eventId);
+		assert.ok(diag.error("write codeplug", new TransportError("verify_failed")).eventId);
+		assert.equal(S.n, count + 2);
+
+		// once a day from this browser: another page visit the same day keeps the delivered reference; one not
+		// delivered, another day or another version of the site sends again
+		const again = async (tag) => {
+			const m = await import(`../static/js/report.js?${tag}`), hooks = { ...S.hooks };
+			await m.initReporting({ tool: "editor", context: () => ({}) });
+			S.hooks = hooks;	// the answers below are for the first visit
+			return diag.error("read", new Error("no answer")).eventId;
+		};
+		assert.equal(await again("visit2"), ok.eventId);
+		assert.ok(diag.error("write codeplug", new TransportError("verify_failed")).eventId.startsWith(`e${S.n}a`), "never delivered: sent now");
+		const kept = JSON.parse(store.get("rfoundry-errors-sent"));
+		store.set("rfoundry-errors-sent", JSON.stringify({ ...kept, for: "2000-01-01 " }));
+		assert.notEqual(await again("visit3"), ok.eventId, "another day");
+		store.set("rfoundry-errors-sent", "{broken");
+		assert.ok(await again("visit4"), "storage that can't be read: sent");
+
 		// Report a Problem without a backend: "sent" only when the ingest took it
 		const send = async () => {
 			const d = r.reportDialog();
@@ -447,9 +485,10 @@ test("an error says it was reported only after the error tracker took it; otherw
 		S.onFlush = null;
 		assert.ok((await send()).includes(en["report.send_failed"]), "no answer: not sent");
 		S.onFlush = () => S.answer(`m${S.n}aaaaaaaaaaaaaa`, 200);
-		assert.ok((await send()).includes(en["report.sent"].replace("{id}", `m${S.n}aaaaaa`)), "taken: sent with its reference");
+		assert.ok((await send()).includes(en["report.sent"].replace("{id}", `m${S.n}aaaaaa`.slice(0, 8))), "taken: sent with its reference");
 	} finally {
 		Object.assign(globalThis, { Sentry: saved.Sentry, location: saved.location });
 		document.head = saved.head;
+		storage ? Object.defineProperty(globalThis, "localStorage", storage) : delete globalThis.localStorage;
 	}
 });

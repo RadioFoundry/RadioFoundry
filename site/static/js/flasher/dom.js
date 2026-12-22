@@ -16,6 +16,9 @@ export const HOME = globalThis.document?.body.dataset.home ?? ROOT;
 // The project's backend: custom builds, the flash log and problem reports
 export const API = "https://api.radiofoundry.org/v1/";
 
+// An error with a catalog text that keeps its key: reports group by the key, not by the translated text
+export const keyedError = (key, args) => Object.assign(new Error(t(key, args)), { key });
+
 export function h(tag, attrs = {}, ...children) {
 	const el = document.createElement(tag);
 	for (const [k, v] of Object.entries(attrs || {})) {

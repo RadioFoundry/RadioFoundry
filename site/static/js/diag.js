@@ -157,6 +157,7 @@ export function report(description = "") {
 	};
 }
 
+export const toolName = () => info.tool;
 export const lastError = () => errors.at(-1) || null;
 // The record of the error handled last, for the message that shows it (report.js reportedLine)
 export const currentError = () => current;
