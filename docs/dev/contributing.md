@@ -113,7 +113,7 @@ the project lead, never in public CI).
 - C11 (gnu11) with `-Wall -Wextra -Wshadow -Wdouble-promotion`. Zero warnings in every configuration.
 - Follow the style of the file you edit. Comments say why, not what.
 - Keep RTOS calls and blocking waits out of the UI's behavior code and the protocol engines, so the host tests can run them.
-- Read the section of [gotchas.md](../spec/gotchas.md) for the subsystem you change.
+- Read the gotchas page for the subsystem you change ([the index](../spec/gotchas.md) lists them).
 - One way to do a thing. When the firmware already has a service for a job, use it or extend it: the web control
   WebSocket (`/ws`) and the HTTP API for controlling the radio from a computer, `position_*` for the radio's location,
   the settings store for settings, `dl_text_t` and `sbuf_t` for building text. Don't add a second transport, store,

@@ -370,9 +370,9 @@ typedef struct {
 	bool tx_end_req;
 	bool tx_abort_req;
 	uint32_t tx_wait;	// ticks waited for alignment
-	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick
 	uint32_t tx_go_tick;
 	uint32_t tx_last_setup;	// tick of the last burst set up
+	bool tx_found;		// tx_slot_found called: the start waits for tx_go_tick (here: txq word-aligned)
 	bool tx_any_setup;
 	uint8_t reg40;		// shadow of 0x40 while transmitting
 	uint8_t sync_cur;	// sync family in page 1

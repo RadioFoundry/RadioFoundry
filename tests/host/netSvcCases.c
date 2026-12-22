@@ -4,8 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "netSvcFakes.h"
 #include "board.h"
+#include "netSvcFakes.h"
 #include "hostlink/hostlink_view.h"
 extern hal_audio_tap_t fake_tap;
 #include "fuzz.h"
@@ -210,6 +210,12 @@ void gfx_rows_mark_all(void) { memset(rows_new, 1, sizeof rows_new); }
 // The audio linking and PPP the web control asks about: built in, PPP not running unless a case says so
 void usrp_net_start(void) {}
 void usrp_net_poll(uint32_t t, bool link_up) { (void)t; (void)link_up; }
+static bool fake_host_tx;	// a USRP session keyed the radio (radio/host_tx.h)
+bool audio_mux_host_transmits(void) { return fake_host_tx; }
+#if USRP_ADPCM
+static bool fake_usrp_voice;
+bool usrp_net_voice(void) { return fake_usrp_voice; }
+#endif
 static bool fake_ppp;
 bool ppp_running(void) { return fake_ppp; }
 extern hal_display_t fake_display;
@@ -273,6 +279,25 @@ static const char *body_of(peer_t *p)
 {
 	char *b = strstr((char *)p->rx, "\r\n\r\n");
 	return b ? b + 4 : "";
+}
+
+// While a host transmits (usrp-adpcm.md 8): on a UART link the gateway takes only the USRP port and the services' polls
+// wait, so a web request gets no answer at all; after the unkey the page comes again. Over USB nothing is held
+static void test_host_tx(void)
+{
+	static peer_t a;
+	fake_host_tx = true;
+#if USRP_ADPCM
+	ipGatewayQuiet(34001);
+	CHECK(http_get(&a, 51900, "GET / HTTP/1.0\r\n\r\n") <= 0 && !a.established);
+#else
+	CHECK(http_get(&a, 51900, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
+#endif
+	fake_host_tx = false;
+#if USRP_ADPCM
+	ipGatewayQuiet(0);
+#endif
+	CHECK(http_get(&a, 51901, "GET / HTTP/1.0\r\n\r\n") > 0 && strstr((char *)a.rx, "200 OK"));
 }
 
 static void test_http(void)
@@ -974,7 +999,7 @@ static void ws_send(peer_t *p, uint8_t op, const void *data, int len)
 	f[0] = (uint8_t)(0x80 | op);
 	if (len < 126) {
 		f[1] = (uint8_t)(0x80 | len);
-	} else {		// the 16-bit length (5.2): a microphone frame
+	} else {
 		f[1] = 0x80 | 126;
 		f[2] = (uint8_t)(len >> 8);
 		f[3] = (uint8_t)len;
@@ -1108,7 +1133,7 @@ static void test_webctl_screen(void)
 	memset(rows_new, 0, sizeof rows_new);
 	CHECK(ws_open(&a, net_test_host_ip(), 53021, ""));
 	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
-	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"screen\":[160,128,4,0,0,160,128]}"));
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"screen\":[160,128,4,0,0,160,128],"));
 	run_for(300);
 	CHECK(screen_frames(&a, &at, img, &rows, &raw) == 0);	// not asked for
 	ws_text(&a, "s1");
@@ -1141,7 +1166,7 @@ static void test_webctl_screen(void)
 	f8[13 * 4 + 12] = 0x80;	// the last pixel of row 4
 	CHECK(ws_open(&a, net_test_host_ip(), 53022, ""));
 	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
-	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"screen\":[100,128,1,0,0,100,128]}"));
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"screen\":[100,128,1,0,0,100,128],"));
 	ws_text(&a, "s1");
 	rows = raw = 0;
 	memset(img, 0xEE, sizeof img);
@@ -1259,6 +1284,109 @@ static void test_webctl_mic(void)
 	fake_tap.fm_tx_inject = NULL;
 }
 
+#if CONFIG_FOTA
+// The transfer engine's carrier entry, faked: echoes the request's op and length, and arms the restart on INSTALL
+static uint8_t fota_req[300];
+static size_t fota_req_len;
+static bool fota_armed;
+static int fota_restarts_later;
+size_t debuglink_cmd_fota(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	CHECK(len <= sizeof fota_req && cap >= 64);
+	memcpy(fota_req, req, len);
+	fota_req_len = len;
+	fota_armed = req[0] == 5;	// FOTA_OP_INSTALL
+	out[0] = 0;
+	out[1] = req[0];
+	out[2] = (uint8_t)len;
+	out[3] = (uint8_t)(len >> 8);
+	return 4;
+}
+const char *image_stamp_model(void) { return "AT-TEST"; }
+const char *image_stamp_model_from(void) { return "stamp"; }
+void debuglink_restart_later(uint32_t t)
+{
+	(void)t;
+	fota_restarts_later += fota_armed;
+	fota_armed = false;
+}
+
+// FOTA requests as binary frames ('O' and the request): host only; the reply 'O' and the engine's; an install's
+// restart waits for the reply to go out; other binary frames still close 1003, long text frames 1009
+static void test_webctl_fota(void)
+{
+	peer_t a, far;
+	char m[1024];
+	int at, len;
+	uint8_t req[1 + 9 + 256];
+
+	CHECK(ws_open(&a, net_test_host_ip(), 53030, ""));
+	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"model\":\"AT-TEST\",\"model_from\":\"stamp\",\"fota_token\":305419896}"));	// the stamped model, the token
+	run_for(300);
+	req[0] = 'O';
+	req[1] = 2;	// DATA: op, idx, crc, then a full chunk
+	for (size_t i = 2; i < sizeof req; i++) {
+		req[i] = (uint8_t)i;
+	}
+	at = a.rxn;
+	ws_send(&a, 0x2, req, (int)sizeof req);
+	run_for(20);
+	CHECK(fota_req_len == sizeof req - 1 && memcmp(fota_req, req + 1, fota_req_len) == 0);
+	int op;
+	while ((op = ws_next(&a, &at, m, sizeof m, &len)) == 0x1) {
+	}
+	CHECK(op == 0x2 && len == 5 && m[0] == 'O' && m[1] == 0 && m[2] == 2 && (uint8_t)m[3] == ((sizeof req - 1) & 0xFF));
+	const uint8_t install[] = { 'O', 5, 1, 2, 3, 4 };
+	ws_send(&a, 0x2, install, (int)sizeof install);
+	run_for(20);
+	CHECK(fota_restarts_later == 1);
+	at = a.rxn;
+	ws_send(&a, 0x2, "X1", 2);
+	run_for(20);
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x8 && len == 2 && (uint8_t)m[0] == 0x03 && (uint8_t)m[1] == 0xEB);
+	peer_close(&a);
+	run_for(3000);
+
+	// One byte over the largest FOTA request: 1009, whatever room a microphone frame leaves in the buffer
+	uint8_t big[sizeof req + 1] = { 'O', 2 };
+	fota_req_len = 0;
+	CHECK(ws_open(&a, net_test_host_ip(), 53033, ""));
+	run_for(300);
+	at = a.rxn;
+	ws_send(&a, 0x2, big, (int)sizeof big);
+	run_for(20);
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x8 && len == 2 && (uint8_t)m[0] == 0x03 && (uint8_t)m[1] == 0xF1);
+	CHECK(fota_req_len == 0);
+	peer_close(&a);
+	run_for(3000);
+
+	char text[200];
+	memset(text, 'x', sizeof text);
+	text[0] = 'd';
+	CHECK(ws_open(&a, net_test_host_ip(), 53031, ""));
+	run_for(300);
+	at = a.rxn;
+	ws_send(&a, 0x1, text, (int)sizeof text);
+	run_for(20);
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x8 && len == 2 && (uint8_t)m[0] == 0x03 && (uint8_t)m[1] == 0xF1);
+	peer_close(&a);
+	run_for(3000);
+
+	fota_req_len = 0;
+	CHECK(ws_open(&far, 0xC0000201u, 53032, ""));
+	at = (int)(strstr((char *)far.rx, "\r\n\r\n") + 4 - (char *)far.rx);
+	CHECK(ws_next(&far, &at, m, sizeof m, &len) == 0x1 && !strstr(m, "fota_token"));	// the host's only
+	run_for(300);
+	at = far.rxn;
+	ws_send(&far, 0x2, install, (int)sizeof install);
+	run_for(20);
+	CHECK(fota_req_len == 0 && ws_find(&far, &at, "{\"err\":403}", m, sizeof m));
+	peer_close(&far);
+	run_for(3000);
+}
+#endif
+
 static void test_webctl(void)
 {
 	static peer_t a, b, far;
@@ -1275,8 +1403,8 @@ static void test_webctl(void)
 	CHECK(strstr((char *)a.rx, "\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"));
 	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
 	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1);
-	CHECK(strcmp(m, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\",\"gps\"],\"control\":true,\"audio\":true,\"keys\":[3,7],\"ptt\":7,\"encoder\":true,"
-		"\"screen\":[160,128,16,0,0,160,128]}") == 0);
+	CHECK(strcmp(m, "{\"hello\":1,\"proto\":1,\"caps\":[\"select\",\"step\",\"status\",\"gps\",\"fota\"],\"control\":true,\"audio\":true,\"keys\":[3,7],\"ptt\":7,\"encoder\":true,"
+		"\"screen\":[160,128,16,0,0,160,128],\"model\":\"AT-TEST\",\"model_from\":\"stamp\",\"fota_token\":305419896}") == 0);
 	run_for(300);
 	CHECK(ws_find(&a, &at, "\"rx_hz\":446006250", m, sizeof m));
 	CHECK(strstr(m, "\"led_green\":true,\"led_red\":false,\"led_blue\":false,\"backlight\":80,\"draws\":0"));
@@ -1399,6 +1527,9 @@ static void test_webctl(void)
 	test_webctl_mic();
 
 	test_webctl_screen();
+#if CONFIG_FOTA
+	test_webctl_fota();
+#endif
 
 	// Over PPP: no audio offered and "a1" refused (128 kbit/s doesn't fit the serial link), keys still work
 	fake_ppp = true;
@@ -1685,6 +1816,34 @@ static void test_webctl_ctl(void)
 	run_for(30);
 	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "{\"gps\":1,\"lat\":-0.0000001,\"lon\":-180.0000000,\"sats\":9,"
 		     "\"utc\":123520}") == 0);
+#if USRP_ADPCM
+	// USRP voice on a UART link: a fix every 3 GPS seconds, every second again once the voice stops
+	fake_usrp_voice = true;
+	for (int s = 0; s < 3; s++) {
+		fake_gps.utc_hms++;
+		run_for(1000);
+		CHECK(strcmp(ws_last(&a, &at, m, sizeof m), s < 2 ? "" : "{\"gps\":1,\"lat\":-0.0000001,\"lon\":-180.0000000,"
+			     "\"sats\":9,\"utc\":123523}") == 0);
+	}
+	fake_gps.utc_hms++;
+	run_for(1000);
+	CHECK(strcmp(ws_last(&a, &at, m, sizeof m), "") == 0);
+	fake_usrp_voice = false;
+	fake_gps.utc_hms++;
+	run_for(30);
+	CHECK(strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123525}") != NULL);
+	// the seconds counted across the minute: 59, then 00 and 01 held back, 02 sent
+	fake_gps.utc_hms = 123559;
+	run_for(30);
+	CHECK(strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123559}") != NULL);
+	fake_usrp_voice = true;
+	for (int s = 0; s < 3; s++) {
+		fake_gps.utc_hms = 123600u + (uint32_t)s;
+		run_for(1000);
+		CHECK((strstr(ws_last(&a, &at, m, sizeof m), "\"utc\":123602}") != NULL) == (s == 2));
+	}
+	fake_usrp_voice = false;
+#endif
 	// no fix or the GPS not heard: nothing
 	fake_gps.fix = false;
 	fake_gps.utc_hms++;
@@ -1730,6 +1889,7 @@ void tests_run(void)
 {
 	test_kiss();
 	test_http();
+	test_host_tx();
 #if CONFIG_NET_WEBCTL
 	test_webctl();
 #endif

@@ -204,7 +204,7 @@ maps a peak level to the HR_C6000 DAC gain; not a hardware fact.
 
 The MD-9600 is reported to lack the hardware for the receive-side interrupt the other STM32 radios
 use to end a TX burst (unverified); the burst can end from the timeslot interrupt once the PA has been on 20 ms. Whether
-the RF TX interrupt (PC2) works as on the DM-1701 is not stated (?). [gotchas.md](gotchas.md) 14.6: every TX/RX switch means a new
+the RF TX interrupt (PC2) works as on the DM-1701 is not stated (?). [gotchas](gotchas/14-sfr.md) 14.6: every TX/RX switch means a new
 synthesizer word and a different VCO (5.2), so the per-burst relock time is the main DMR timing risk.
 
 ---
@@ -597,8 +597,8 @@ are linear between neighbors and held at the end points outside the range, clamp
 W25Q128 class, 16 MB, JEDEC 0x4018, on SPI2 with CS PB12, shared with the LCD (7.1). The bus runs in mode 3
 at PCLK1 / 2 = 18 MHz for both the flash and the LCD (unverified). Commands in use: 0x03 read, 0x06 write enable, 0x05
 status, 0x02 page program, 0x20 4 KB erase, 0xD8 64 KB erase, 0x44 / 0x42 / 0x48 security register erase / program /
-read with the register number in address bits 15-12. RadioFoundry reads the JEDEC ID but accepts any part that answers with a
-size. Security registers hold the calibration (11.1).
+read with the register number in address bits 15-12. RadioFoundry accepts a part of a family in the shared table
+([flash-parts.md](flash-parts.md)) that answers with a size. Security registers hold the calibration (11.1).
 
 ### 12.2 Map
 
@@ -807,7 +807,7 @@ last (unidentified synthesizer, needs its power-on quirk).
 | 1 | Which revision the test radio is | Settled for the first test radio (2026-11-02): its original firmware reported v06.09, so V1-V3; FM receive works with the V1-V3 words. PCB label not read |
 | 2 | V4 synthesizer exact part ("PLL1590"), V5 IF part. V5 use of PE15: none, V26.45 leaves it an input | Photos of the board (and FCC internal photos) |
 | 3 | Lock detect pin (none mapped; V26.45 reads none) | Scope / board photos; otherwise lock is inferred from RX |
-| 4 | LMX2571 delays after reset and calibration. V26.45 waits 10 ticks after the reset and 12 from the transmit words to the PA; the relock time itself is not measured | Scope the PLL on retune; measure the relock time (also [gotchas.md](gotchas.md) 14.6, SFR / DMR burst switching) |
+| 4 | LMX2571 delays after reset and calibration. V26.45 waits 10 ticks after the reset and 12 from the transmit words to the PA; the relock time itself is not measured | Scope the PLL on retune; measure the relock time (also [gotchas](gotchas/14-sfr.md) 14.6, SFR / DMR burst switching) |
 | 5 | RF TX interrupt usefulness and the 20 ms burst-off workaround | Settled (2026-11-03): keyed from the RF TX interrupt, the burst reaches full power ahead of its payload and every burst decodes; no workaround (19.8) |
 | 6 | Power level labels (5/10/25/40 W) and the low-level parts on more radios | Power meter into a dummy load, both bands, edges and center |
 | 7 | RSSI / noise curves per revision | Signal generator steps |
@@ -1017,7 +1017,8 @@ set, any brightness above 0 drives the backlight fully on. Transmit stays refuse
 
 ### 19.6 Debug link keys
 
-The `board` view section ([debuglink.md](debuglink.md) 3.7) carries these keys, each as `board.<key>`. The supply
+The `board` and `board_more` view sections ([debuglink.md](debuglink.md) 3.7) carry these keys, each as `board.<key>`:
+the first 24 in `board`, the rest (from `pin.tx` on) in `board_more`. The supply
 voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the divider's scale is unverified, 10.3).
 
 | Key | Value |
@@ -1041,7 +1042,7 @@ voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the div
 | `mic_key` | the hand-mic key decoded on the last scan, 255 for none |
 | `subtone` | the sub-audio decoder (`CONFIG_SUBTONE`): samples fed / rate; the input's rms and mean over 0.11 s (12-bit counts); the tone kind (0 none, 1 CTCSS, 2 DCS, 3 DCS inverted); match; an ADC or DMA fault |
 
-`tests/hil/test_md9600.py` checks them on a radio: identity, every key present, the transmitter switches low, the
+`boards/md9600/hil/test_md9600.py` checks them on a radio: identity, every key present, the transmitter switches low, the
 clock, the flash and its map, both blocks readable, no key or PTT down at rest, the ADC scan in range and a plausible
 supply, and the receiver tuned when the revision is driven. It never transmits and skips on any other radio.
 
@@ -1050,7 +1051,7 @@ supply, and the receiver tuned when the revision is driven. It never transmits a
 | Path | State |
 |---|---|
 | USB device | CDC serial with the other RadioFoundry STM32 radios' IDs (1FC9:0094, network personality 0096, not built yet), product "MD-9600", serial number from the chip UID; VBUS sensing off (15) |
-| Debug link | on the same port ([debuglink.md](debuglink.md)); the `board` view section (19.6) |
+| Debug link | on the same port ([debuglink.md](debuglink.md)); the `board` and `board_more` view sections (19.6) |
 | Codeplug | the open-firmware CPS protocol as radio type 5 ([open-firmware-cps.md](open-firmware-cps.md)) and the fast codeplug protocol, writing through the journal (19.5). Area 10 reads the security registers; the CPS calibration window is empty (no calibration in the main array), so no CPS can write calibration |
 | TYT's CPS | not supported: its command set is unknown (17 #21). Nothing of it is implemented |
 | ROM DFU | debug link REBOOT mode 1 ([debuglink.md](debuglink.md) 3.11), only at RDP level 0, with the same safe pin levels as at power-up first (`board_sysboot_prepare`) |

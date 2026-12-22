@@ -83,8 +83,13 @@ bool fake_gps_fitted = true;
 static bool fake_gps_present(void) { return fake_gps_fitted; }
 static const hal_gps_t fake_gps_hal = { .present = fake_gps_present };	// the web control's fixes (webctl.c)
 hal_audio_tap_t fake_tap;	// a case gives it a transmit hook (the web control's microphone)
+// A FOTA area (only its presence counts: the engine is faked) and the chip UID for the hello's restart token
+static const hal_fota_t fake_fota;
+static bool fake_chip(hal_chip_t *c) { memset(c, 0, sizeof *c); c->uid[0] = 0x12345678u; return true; }
+static const hal_system_t fake_system = { .chip = fake_chip };
 const board_t board = { .name = "fake", .audio_tap = &fake_tap, .caps = CAP_GPS, .gps = &fake_gps_hal, .input = &fake_input, .netif = &fake_netif, .display = &fake_display, .power_count = 2,
-			.power_names = power_names, .bands = bands, .band_count = 6, .keymap = keymap, .keymap_len = 2 };
+			.power_names = power_names, .bands = bands, .band_count = 6, .keymap = keymap, .keymap_len = 2,
+			.system = &fake_system, .fota = &fake_fota };
 
 // ---- what the gateway needs from its user ----
 bool ipGatewaySendFrame(const uint8_t *f, int length) { return board.netif->send(f, length); }
@@ -365,7 +370,7 @@ void peer_clear(peer_t *p)
 
 void net_test_start(void)
 {
-	pcap = fopen("netSvcTest.pcap", "wb");
+	pcap = fopen(USRP_ADPCM ? "netSvcAdpcmTest.pcap" : "netSvcTest.pcap", "wb");
 	uint32_t hdr[6] = { 0xA1B2C3D4u, 0x00040002u, 0, 0, 65535, 1 };
 	fwrite(hdr, sizeof(hdr), 1, pcap);
 	ipGatewayInit(RADIO_MAC, HOST_MAC);

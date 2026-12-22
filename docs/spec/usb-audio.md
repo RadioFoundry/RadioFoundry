@@ -48,6 +48,7 @@ What each radio offers the design. Radios not listed have not been studied.
 | STM32 with an HR_C6000 | USB | I2S | the I2S stream (squelch gated) or the modem's RX RAM (ungated), 8 kHz | PWM into the mic input, or the modulator offset register (about 6 bits); AFSK from the modem's tone generator | the board's hardware page |
 | STM32 with an HR_C5000 | USB | I2S | the discriminator on an MCU ADC, unused so far | through the modem's codec, as with the HR_C6000; the C5000's FM registers are unconfirmed | the board's hardware page |
 | STM32 with an HR_C6000 and an IF chip | USB | I2S | the IF chip's discriminator on an MCU ADC; FM doesn't pass through the modem | as the HR_C6000 row | the board's hardware page |
+| STM32 with an FM chip and a DMR modem that keeps the voice | USB | none: the voice stays in the modem | the FM chip's audio on an MCU ADC (the receive tap), 16 kHz | PWM into the FM chip's line input (the transmit line) | the board's hardware page |
 | HR_C7000 without USB | UART on the programming cable (no USB connector) | the SoC's mic and speaker PCM buffers | plausible (documented FM data interrupts and PCM bits), unverified | plausible, unverified | the board's hardware page |
 
 A discriminator signal is flat (before de-emphasis and the voice filters). Voice needs de-emphasis and a 300 Hz high
@@ -407,12 +408,14 @@ over USB.
 
 | Item | Files | Tested |
 |---|---|---|
-| USRP framing, G.711 mu-law, the link state (keyup PTT, keyup watchdog, TX limit with lockout, sequence accounting) | `core/usbaudio/usrp.h`, `usrp.c` | `tests/host/usrpTest.c` |
+| USRP framing, G.711 mu-law (radios with USB networking), the link state (keyup PTT, keyup watchdog, TX limit with lockout, sequence accounting) | `core/usbaudio/usrp.h`, `usrp.c` | `tests/host/usrpTest.c` |
 | jitter buffer with sample slipping | `core/usbaudio/pcm_slip.h`, `pcm_slip.c` | `tests/host/usrpTest.c` (±200 ppm and 15 ms jitter for 10 minutes) |
 | the shared stream (receive ring, transmit jitter buffer, DMR microphone replacement) | `core/usbaudio/audio_mux.h`, `audio_mux.c`; `radio_sm.c` hands the radio's users the wrapped stream | `tests/host/usrpNetTest.c`, `radioFeaturesTest.c` |
 | USRP on the network address | `core/usbaudio/usrp_net.h`, `usrp_net.c`; `tools/usrp_client.py` (reference peer) | `tests/host/usrpNetTest.c`, `tests/hil/test_usrp.py` |
 | host audio PTT in the radio core | `radio_req_ptt_host()`, `radio_sm.c` (`host_audio`, its watchdog) | `tests/host/radioFeaturesTest.c` |
-| audio tap: FM transmit audio from the MCU | `hal/hal_audio_tap.h`; the HR_C6000 board's audio file (PWM) and radio file (`<id>_fm_tx_inject`) under `boards/` | HIL `test_usrp.py` |
+| audio tap: FM transmit audio from the MCU | `hal/hal_audio_tap.h`; the HR_C6000 board's audio file (PWM) and radio file (`<id>_fm_tx_inject`) under `boards/`; on the HR_C7000 platform `platform/hrc7000/hrc_audio_tap.c` with `hrc_afsk.c` (transmit) and `fm_rx_audio.c`, `audio_pcm.c` (receive) | `tests/host/usrpNetTest.c`, `hrc7000PcmTest.c`, HIL `test_usrp.py` |
+| a host-only stream for a radio without its own PCM stream (`board.audio` NULL): FM receive audio as the input, used by USRP alone; DMR receive is silence and DMR transmit is refused | `hal/board.h` (`host_audio`), `audio_mux_host_only()`; `drivers/audio/tap_stream` (16 kHz receive tap to 8 kHz: half-band decimator, optional de-emphasis, 300 Hz high pass) | `tests/host/usrpNetTest.c`, `tests/host/tapStreamTest.c` |
+| FM transmit audio on the transmit line: 8 kHz pulled samples interpolated to 24 kHz, optional pre-emphasis | `drivers/audio/line_tap` (`line_tap_pcm_start`), `sample_tap_tx_source()` | `tests/host/lineTapTest.c` |
 | the probe: registers, PCM levels, HR_C6000 RAM, FM flag watch | `core/debuglink/debuglink_audio_probe.c`, the board's audio and radio files (`CONFIG_AUDIO_PROBE` parts), `hrc6000_ram()`, `tools/rfoundry_debug.py aprobe` | `tests/hil/test_audio_probe.py` |
 
 Running the probe: `tools/rfoundry_debug.py aprobe`, in a `CONFIG_BENCH_DIAG` build.
@@ -423,13 +426,15 @@ What the radio does with the switch on, in the USB network personality (or PPP):
 
 | Item | Behavior |
 |---|---|
-| Ports | listens on UDP 34001 at its own address; sends from 34001 to UDP 32001 (`USRP_PORT`, `USRP_PEER_PORT`). An AllStar node's `rxchannel = usrp/<radio address>:34001:32001`, or Analog_Bridge with `txPort = 34001`, `rxPort = 32001` |
+| Ports | listens on UDP 34001 at its own address; sends from 34001 to UDP 32001 (`USRP_PORT`, `USRP_PEER_PORT`). An AllStar node's `rxchannel = usrp/<radio address>:34001:32001` on a radio with USB networking (ASL3 plays only VOICE, [usrp-asl3.md](usrp-asl3.md); a radio without one sends ADPCM and needs a bridge to PCM, [usrp-adpcm.md](usrp-adpcm.md)), or Analog_Bridge with `txPort = 34001`, `rxPort = 32001` |
 | Peer | the address of the last valid frame received; before one (or 60 s after the last), the host's address on the link. No setting yet |
-| Receive (radio to peer) | a VOICE frame (16-bit PCM) every 20 ms while the radio's receiver is active (`state` rx: FM squelch and tone open, or a DMR call playing), keyup 1; one keyup 0 frame of silence when it closes; nothing in between. Not while transmitting or in hotspot mode |
-| Receive audio | FM: the I2S stream's input (the HR_C6000's FM receive audio, squelch gated, after its de-emphasis and filters). DMR: the decoded voice the speaker gets (beeps mixed in) |
-| Transmit | a frame with keyup 1 after keyup 0 (or none) keys the radio (`radio_req_ptt_host`); its audio and the following frames' go through a 60 ms jitter buffer. FM: the board's `fm_tx_inject` (refused on a board without `AUDIO_TAP_FM_TX`). DMR: the samples replace the microphone's on the way to the encoder; the call goes to the channel's talk target |
+| Receive (radio to peer) | a voice frame every 20 ms: VOICE (16-bit PCM) on a radio with USB networking, VOICE_ADPCM (IMA / DVI ADPCM, 116 bytes, [usrp-adpcm.md](usrp-adpcm.md) 5) on one whose IP link is its UART, while the radio's receiver is active (`state` rx: FM squelch and tone open, or a DMR call playing), keyup 1; one keyup 0 frame of silence when it closes; nothing in between. Not while transmitting or in hotspot mode |
+| Receive audio | FM: the stream's input. On an HR_C6000 board, the I2S stream's input (the FM receive audio, squelch gated, after its de-emphasis and filters). On the HR_C7000 platform, the modem's FM receive copy ([modem-hrc7000.md](modem-hrc7000.md) 8.5), taken while the radio receives FM and a session takes the input (`hal_audio_tap_t.fm_rx_input`; `mux.fm_in`, refusals in `mux.fm_in_fails`). On a board whose stream doesn't carry FM receive audio (no `AUDIO_TAP_FM_RX`), silence (`usrp.fm_rx_audio=0`). DMR: the decoded voice the speaker gets (beeps mixed in) |
+| Sequence | a gap is counted (`usrp.lost`); a frame up to 32 behind the last is late or repeated and dropped (`usrp.out_of_order`). After 300 ms without a frame, the next one starts a new stream whatever its number (a restarted client, another peer) |
+| Transmit | VOICE frames are taken, and VOICE_ULAW on a radio with USB networking or VOICE_ADPCM on one without (a VOICE_ULAW frame there is refused and counted in `usrp.bad`: it never keys the radio). A frame with keyup 1 after keyup 0 (or none) keys the radio (`radio_req_ptt_host`); its audio and the following frames' go through a 60 ms jitter buffer. FM: the board's `fm_tx_inject` (refused on a board without `AUDIO_TAP_FM_TX`). DMR: the samples replace the microphone's on the way to the encoder; the call goes to the channel's talk target |
 | Unkey | keyup 0; no keyup frame for 300 ms; 180 s in one transmission (then locked out until keyup 0 or a quiet gap); the radio's TOT; the link going down; and, in the radio task, no host audio for 1 s (`AUDIO_MUX_HOST_STALE_MS`: the network service doesn't run while the USB link is in the serial personality). No roger beep. A transmission keeps the source it started with: local PTT pressed meanwhile doesn't switch to the microphone |
 | Refused | in hotspot mode, and FM on a board without the transmit tap (counted in `usrp.refused`) |
+| While the host transmits | DMR frames go to the encoder as sent: the level in is the level out (no mic gain, no AGC, no other encoder options). On a UART host port the radio runs only the transmission (keypad, PTT and knob not read; APRS, satellite and DMR data held; the network takes only UDP to 34001, everything else dropped without an answer and counted in `net_svc.quiet_drops`; the display once a second); over USB nothing is held, [usrp-adpcm.md](usrp-adpcm.md) 8 |
 | Debug link | view section `usrp` ([debuglink.md](debuglink.md) 3.7) |
 
 An HR_C6000 board's FM transmit path is PWM into the HR_C6000's differential microphone input: MIC_P / MIC_N on and the microphone (LINEIN1) off while the host transmits, a timer channel with DMA rewriting
@@ -440,7 +445,19 @@ limiter, sub-audio tone). On the SDR bench a 1 kHz tone at the nominal level goe
 with 13-16 dB SINAD in the voice band; the probe's plain PWM measures the same, so neither the error feedback nor the
 PWM's resolution is the limit.
 
-Known limits:
+On the HR_C7000 platform the host's FM audio takes the APRS paths every board there already has
+(`platform/hrc7000/hrc_audio_tap.c`, [aprs.md](aprs.md)). Transmit: the samples go through the modem's prompt FIFO into
+the FM modulator, as the APRS tones do, on the board's APRS route (`hrc_afsk_board_t.tx_route`). The level is the
+board's `tap_level`: the APRS level a 1 kHz tone at `fm_tx_nominal_peak` (16384) plays at for 1.5 kHz peak deviation,
+measured on the radio because the tones' levels don't predict 1 kHz. The samples are clipped at 2.5 kHz
+(`HRC_TAP_PEAK_MAX`), a 12.5 kHz channel's peak deviation: the modem's own FM limiter is open for the tones. A board
+with no measurement uses `hrc_audio_tap_rx`, which has no `AUDIO_TAP_FM_TX`, so the host's FM keyup is refused
+(`usrp.refused`) before the radio keys; `tap_level` 0 also makes the transmitter refuse. Receive: the modem's FM receive copy, read by the audio task in place of
+the microphone while the session takes FM receive audio; it is primed with a half and a block, and an underrun plays
+a silent block and primes again. The board's APRS listen route (`hrc_afsk_board_t.listen`) keeps the FM audio on the
+modem's input. The tap is built with `CONFIG_NET_USRP` and `CONFIG_APRS_AFSK`, receive also with `CONFIG_APRS_RX`.
+
+Known limits of the HR_C6000 path:
 
 - The receive audio is the speaker's FM feed-through, so it follows the volume knob (the HR_C6000's RX gain), stops
   at volume zero, and drops out while a beep plays (the feed-through is off for PCM). A tap independent of the
