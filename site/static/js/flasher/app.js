@@ -1234,10 +1234,12 @@ function updateView() {
 // install and backup: the radio
 
 function radioView() {
+	// the task a radio's backend answers for here: backup, or the install every other task's radio step stands for
+	const cardTask = S.task === "backup" ? "backup" : "install";
 	// a card for the radio, then one for each other body it ships in (its looks), as on the home page: the card picked
 	// is the model the install stamps (stampedImage)
 	const card = (r, look) => {
-		const ok = available(r, S.task === "backup" ? "backup" : "install");
+		const ok = available(r, cardTask);
 		const moved = new Set((r.looks || []).flatMap((lk) => [lk.name, ...(lk.also || [])]));
 		const also = look ? (look.also || []) : r.also.filter((n) => !moved.has(n));
 		return h("button", { class: "choice", type: "button", "aria-pressed": String((S.card || S.radio)?.id === r.id && S.look === (look?.id ?? null)), disabled: !ok,
@@ -1253,8 +1255,9 @@ function radioView() {
 		try {
 			const link = await connectSerial();
 			const p = await probe(link);
-			// RadioFoundry silent: a loader a stopped install left running answers instead, as on the update's connect step
-			const left = p ? null : await leftLoader(link, null);
+			// RadioFoundry silent: a loader a stopped install left running answers instead, as on the update's connect step.
+			// Only the install goes on through it; the other tasks need RadioFoundry's debug link
+			const left = p || S.task !== "install" ? null : await leftLoader(link, null);
 			if (left) {
 				selectReported(await leftCard(left));
 				S.now = await leftLoaderNow(left);
@@ -1265,7 +1268,7 @@ function radioView() {
 			const found = cardForName(S.data.radios, S.data.fb, p.board);
 			if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
 			// a radio the page has no route for (its card isn't offered either): said here, not met as a step without a view
-			if (!available(found.card, S.task)) throw new Error(t("flash.err.unsupported_radio", { radio: found.card.name }));
+			if (!available(found.card, cardTask)) throw new Error(t("flash.err.unsupported_radio", { radio: found.card.name }));
 			selectReported(found);
 			optionsFromProbe(p);
 			S.now = await rfoundryNow(link, p);

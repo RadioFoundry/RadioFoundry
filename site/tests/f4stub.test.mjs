@@ -359,6 +359,17 @@ test("Detect Radio after a stop: the loader left running names the radio, and th
 	assert.match(p.step() || "", /Build/, "on to the build, the radio picked");
 });
 
+// Only the install goes on through the loader: the backup needs RadioFoundry's debug link, so its Detect Radio says the
+// radio didn't answer rather than moving on to a step that can't read it
+test("Detect Radio in the backup task: a loader left running is not taken", async () => {
+	const p = await openPage("#sim=dm1701-left");
+	await p.press("Back Up");
+	await p.press("Detect Radio", 300);
+	await p.until(/did not respond|Select Your Radio/);
+	assert.match(p.text(), /did not respond/);
+	assert.doesNotMatch(p.step() || "", /Back Up/, "still on the radio step");
+});
+
 // The update task's connect step doesn't know the radio before it answers: a loader left running is taken without a board,
 // and the board id in its record names the radio (app.js leftRadio); an unconfigured loader names none
 test("a reload during an update: a loader left running is taken without a board and its record names the radio", async () => {
