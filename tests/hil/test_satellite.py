@@ -101,4 +101,4 @@ def test_satellite_exit_restores_channel(radio):
                                sections=("core", "channel"), what="restored channel or VFO")
         assert all(after.get(k) == before.get(k) for k in keys), after
     finally:
-        radio.press("back", LONG)
+        radio.go_home()     # not a held Back: on Home that locks the keys on a board with lock_on_back

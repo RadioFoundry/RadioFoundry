@@ -190,6 +190,23 @@ uint8_t hrc7000_bs_space(const hrc7000_dmr_t *e, int8_t ts)
 	return (uint8_t)(HRC7000_BS_Q - q_count(bs, (ts == 1) ? 0 : 1));
 }
 
+bool hrc7000_bs_pending(const hrc7000_dmr_t *e)
+{
+	const hrc7000_bs_t *bs = e->bs;
+
+	if ((bs == NULL) || bs->staged_traffic) {
+		return bs != NULL;
+	}
+	for (int k = 0; k < 2; k++) {
+		for (uint8_t at = bs->tail[k]; at != bs->head[k]; at = (uint8_t)((at + 1u) % (HRC7000_BS_Q + 1u))) {
+			if (bs->q[k][at].kind != DMR_BURST_IDLE) {
+				return true;
+			}
+		}
+	}
+	return bs->staged_traffic;
+}
+
 // The chip back to layer 2 (WORK_MODE through FM, passive timing, both slot syncs released), PA off. The receiver is
 // restarted by the caller
 void hrc7000_bs_release(hrc7000_dmr_t *e)
@@ -295,6 +312,7 @@ static void boundary(hrc7000_dmr_t *e, hrc7000_bs_t *bs)
 	// (SDR bench 2026-10-21: the epoch was one slot early, and the RX half labeled a subscriber's TS2 call TS1)
 	int8_t next = ts_of(bs, e->tick + 1u);
 	bs->ts_tick = next;
+	bs->staged_traffic = false;	// the burst set up at the last boundary has finished its slot
 
 	if (!bs->keyed) {
 		w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
@@ -325,6 +343,7 @@ static void boundary(hrc7000_dmr_t *e, hrc7000_bs_t *bs)
 
 		setup(e, bs, next, &bs->q[k][at], bs->q_lc_valid[k][at] ? bs->q_lc[k][at] : NULL,
 		      bs->q_cach_valid[k][at] ? &bs->q_cach[k][at] : NULL);
+		bs->staged_traffic = bs->q[k][at].kind != DMR_BURST_IDLE;
 		bs->tail[k] = (uint8_t)((at + 1u) % (HRC7000_BS_Q + 1u));
 	} else {
 		dmr_tx_burst_t idle;

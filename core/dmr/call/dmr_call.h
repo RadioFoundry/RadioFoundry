@@ -43,8 +43,9 @@
 #define DMR_CALL_FADE_MS		390	// no voice burst on the call for this long ends it (13 slots)
 #define DMR_CALL_RESUME_MS		1500	// the same LC this soon after a call faded is that call, not a new one
 #define DMR_CALL_WAKEUP_ATTEMPTS	3
-#define DMR_CALL_WAKEUP_LISTEN_MS	600	// after each BS_Dwn_Act
+#define DMR_CALL_WAKEUP_LISTEN_MS	360	// T_SyncWu after BS_Dwn_Act (TS 102 361-1 F.1)
 #define DMR_CALL_REPEATER_HOLD_MS	300	// the repeater counts as up this long after its outbound was last seen
+#define DMR_CALL_SLOT_VERIFY_MS		1000	// an aligned key-up waits this long for hal_dmr_modem_t.slot_verified, then is denied
 #define DMR_CALL_LBT_DMO_MS		120	// machine traffic: quiet needed before sending (gotcha 3.6)
 #define DMR_CALL_LBT_RMO_MS		180
 #define DMR_CALL_RMO_HANG_MS		3000	// machine traffic waits this long after a call through a repeater
@@ -53,7 +54,7 @@
 typedef enum {
 	DMR_SFR_RX_REPEATER,	// the repeat only: the talker's own copy is dropped
 	DMR_SFR_RX_FIRST,	// both: each voice burst played once, whichever copy comes first
-	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR_DUALPATH_RX)
+	DMR_SFR_RX_DUALPATH,	// both: a frame whose FEC failed is taken from the other copy when it decodes (CONFIG_SFR)
 	DMR_SFR_RX_NUM
 } dmr_sfr_rx_t;
 #define DMR_SFR_DUALPATH_MS		120	// a burst with a failed frame waits this long for the other copy (90 ms behind)
@@ -80,16 +81,17 @@ typedef struct {
 } dmr_target_t;
 
 // Which group calls are played. A group call passes when hear_all is on, or its TG is the talk target's, all call
-// (0xFFFFFF), the reply target's during the reply window, in groups[], or group_ok() says so.
+// (0xFFFFFF), the reply target's during the reply window, base_group, in groups[], or group_ok() says so.
 typedef struct {
 	bool hear_all;		// every talkgroup (and private calls between others) on our timeslot
 	bool any_cc;		// monitor: any color code too
 	bool both_ts;		// monitor: either timeslot, the first call heard until it ends
-	bool accept_bad_crc;	// the channel's Accept invalid CRC: a header / terminator LC that fails, taken when it repeats
+	bool accept_bad_crc;	// the channel's Accept invalid CRC: a header, terminator or embedded LC that fails, taken when it repeats
 	const uint32_t *groups;	// the channel's listen list (RX group list), owned by the caller, may be NULL
 	uint16_t group_count;
 	bool (*group_ok)(uint32_t tg, void *ctx);	// optional lookup instead of / besides the table
 	void *group_ctx;
+	uint32_t base_group;	// a talkgroup the talk target stands in for, heard all the same (a one-shot's); 0 none
 } dmr_listen_filter_t;
 
 // Voice privacy hook: transform the 27 raw AMBE octets of a burst in place (TX before queueing, RX before the sink).
@@ -118,6 +120,7 @@ typedef struct {
 	dmr_target_t talk_target;
 	dmr_listen_filter_t listen;
 	dmr_access_t access;		// voice PTT policy
+	uint16_t memory;		// stored channel number, 0 outside ordinary memory operation
 	uint16_t access_wait_ms;	// polite and busy: wait this long for the channel (0 = refuse at once)
 	uint8_t reply_window_s;		// group calls: 0 = off, up to 30
 	uint8_t reply_window_private_s;	// private calls: 0 = reply_window_s, up to 30
@@ -126,7 +129,7 @@ typedef struct {
 	uint16_t fade_ms;		// 0 = DMR_CALL_FADE_MS
 	uint8_t tx_fid;			// voice LC FID (privacy schemes: 0x10)
 	uint8_t tx_svc;			// voice LC service options (privacy bit, emergency, priority)
-	dmr_privacy_fn privacy;		// NULL = none: bursts with PI set are not played
+	dmr_privacy_fn privacy;		// NULL = none: calls with the privacy service option and no PI header are not played
 	void *privacy_ctx;
 	dmr_crypt_fn crypt;		// NULL = none: calls with a PI header are not played
 	void *crypt_ctx;
@@ -154,6 +157,9 @@ typedef struct {
 	// DMR_CALL_PERMIT_MAX_MS, then keys. Each hold counts in view.permit_seq: the tone's cue. 0 = keys at once
 	uint16_t permit_hold_ms;
 	bool (*permit_busy)(void);	// NULL = the minimum alone
+	// Bursts queued ahead of the air, 0 = DMR_CALL_TX_MAX_INFLIGHT. Each one is 60 ms more between the end being
+	// decided and it going out. A modem that makes the voice itself needs no audio buffered here, so it takes fewer
+	uint8_t tx_ahead;
 	// Receive both slots through a repeater (rmo): a trunked control channel (CONFIG_DMR_TRUNK). The stack still
 	// takes calls on ts only; the other slot reaches the RX tap (dmr_call_set_rx_tap)
 	bool both_slots;
@@ -227,6 +233,7 @@ typedef enum {
 	DMR_TX_ERR_STALLED,		// the modem took no burst for DMR_CALL_TX_STALL_MS (no slot timing)
 	DMR_TX_ERR_CEASED,		// the system stopped the over with the reverse channel
 	DMR_TX_ERR_CRYPT,		// tx_crypt_required and the over can't be encrypted (no hook, key or MI)
+	DMR_TX_ERR_MODEM_FAULT,		// the modem chip stopped answering; its driver is restarting it (health)
 } dmr_tx_error_t;
 
 typedef struct {
@@ -251,6 +258,7 @@ typedef struct {
 	uint32_t last_heard_ms;		// poll time of its last burst, 0 = none
 	uint32_t evq_overflows;		// diagnostics
 	uint32_t tx_underruns;		// voice frames replaced with silence
+	bool tx_released;		// PTT is up and the transmission runs on to its boundary; true until the next one starts
 	uint8_t wake_admits;		// counts repeater wake-ups answered after PTT was let go: the call would have been admitted
 	uint8_t permit_seq;		// counts talk permit holds (permit_hold_ms): play the talk permit now
 	uint8_t wake_sent;		// counts BS_Dwn_Act bursts sent (repeater wake-ups): the red LED blinks once per burst
@@ -264,6 +272,12 @@ void dmr_call_init(const hal_dmr_modem_t *modem);
 void dmr_call_set_voice(const dmr_voice_sink_t *sink, const dmr_voice_source_t *source);
 // Apply a channel / talk target / filter. A change of CC, TS or RMO ends any call in progress
 void dmr_call_configure(const dmr_call_config_t *cfg);
+// The receiver went to another frequency, whatever the configuration (a scan step): voice whose LC can't be read is not
+// taken there for the call that just faded
+void dmr_call_moved(void);
+// After dmr_call_configure, for a channel granted to one call: whose voice it carries, until the next configure. Voice
+// there plays from its second burst, without waiting for an LC that says the same. src 0: not known (a reply)
+void dmr_call_expect(bool group, uint32_t dst, uint32_t src);
 // The board's RF side is in DMR mode: start the modem (false if it can't)
 bool dmr_call_start(void);
 // Leaving DMR: abort any call and stop the modem
@@ -286,6 +300,16 @@ void dmr_call_poll(uint32_t now_ms);
 // dmr_call_init
 void dmr_call_set_wake(void (*fn)(void));
 
+// Called with true when a repeater wake-up burst has gone and the stack listens for the answer, and with false before
+// it sends again (another try, or the call once the repeater is up). For a board whose transmit set-up leaves it deaf
+// (hal_radio_t.dmr_wake_listen). NULL: none. Kept across dmr_call_init
+void dmr_call_set_wake_listen(void (*fn)(bool listen));
+// Just before tx() for a call or burst list: through a repeater on a board keyed deaf (dmr_wake_listen), tell the board
+// to keep receiving until the first burst, so the slot verify and the repeater's hold hear the outbound throughout
+void dmr_call_key_listening(void);
+// The key-up after dmr_call_key_listening was refused before the board's tx(): the board stops waiting to arm
+void dmr_call_key_refused(void);
+
 const dmr_call_view_t *dmr_call_view(void);
 
 // Diagnostics counters (the debug link's GET_DIAG / RESET_COUNTERS; wrap freely)
@@ -307,12 +331,12 @@ typedef struct {
 	uint32_t tx_wake_lost;		// wake-up CSBKs whose transmission ended without going on air (tried again at once)
 	uint32_t evq_overflows;		// modem events dropped
 	uint32_t rx_cc_dropped;		// bursts dropped for another color code (never voice A: it has no CC on air)
-	uint32_t rx_lc_taken;		// header / terminator LCs taken with a failed check (listen.accept_bad_crc)
+	uint32_t rx_lc_taken;		// header, terminator and embedded voice LCs taken with a failed check (accept_bad_crc)
 	uint32_t rx_ts_dropped;		// bursts of another slot than our call's / the channel's
 	uint32_t rx_term_dropped;	// late-entry starts refused: the call a terminator just ended (its late reports)
 	uint32_t rx_private_calls;	// rx_calls that were private (FLCO 3), to us or not
 	uint32_t rx_emergency_calls;	// rx_calls with the emergency service option
-	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options, PI or a PI header
+	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options or a PI header
 	uint32_t rx_pi_headers;		// PI headers with a good CRC on our call's slot
 	uint32_t tx_pi_headers;		// PI headers sent (encrypted overs, tx_crypt_alg)
 	uint32_t rx_alias_complete;	// talker aliases completed
@@ -346,8 +370,12 @@ void dmr_call_set_rx_trace(bool on);
 // a call on our slot; RMO 180 ms without bursts on our slot, no call, and the last call over DMR_CALL_RMO_HANG_MS ago
 bool dmr_call_channel_clear(uint32_t now_ms);
 // Activity on the channel for the scan: the poll time of the last burst (not idle) on our slot with our color code,
-// a call or not (a late entry before its LC is known counts). False if none since the stack was initialized
-bool dmr_call_last_activity(uint32_t *ms);
+// a call or not (a late entry before its LC is known counts). slot_known: through a repeater, only bursts whose slot
+// is known. False if none since the stack was initialized
+bool dmr_call_last_activity(uint32_t *ms, bool slot_known);
+// The channel heard: the poll time of the last burst with our color code, any slot or kind (a repeater's idle bursts
+// too). False if none since the stack was initialized
+bool dmr_call_last_heard(uint32_t *ms);
 
 // --- Data and CSBK (core/dmr/dmrDataService.c sits on these) ---
 
@@ -376,6 +404,9 @@ typedef struct {
 bool dmr_call_data_tx(const dmr_data_source_t *src);
 // A list is being sent (or its repeater woken)
 bool dmr_call_data_busy(void);
+// The modem's driver found its chip not answering and is restarting it: a transmission now would be refused
+// (DMR_TX_ERR_MODEM_FAULT). Asked before the transmitter keys, so the refusal names the modem
+bool dmr_call_modem_fault(void);
 
 // The RX tap (a trunked system, CONFIG_DMR_TRUNK): every burst heard, either slot, after the color code filter and
 // before the slot filter, never while we transmit, from dmr_call_poll(). True takes the burst: the stack doesn't look at

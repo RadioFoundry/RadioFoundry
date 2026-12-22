@@ -46,6 +46,12 @@ values = [
 	{ id = "vhf", title = "VHF", text = "136-174 MHz", board_name = "MD-380 VHF" },
 ]
 
+# The bench diagnostics build: the maximal build leaves BENCH_DIAG off, and this board's display code has its own
+# backlight test hooks
+[ci]
+extra = [
+	{ name = "bench-diag", make = ["CONFIG_BENCH_DIAG=y"] },
+]
 
 [flash]
 family = "usb-dfu"
@@ -131,6 +137,9 @@ shape = "handheld"
 body = "#1f2124"
 accent = "#3d7bd9"
 lens = [30, 30]
+
+[hil.limits]
+dmr_bad_lc_joins = { value = 0, reason = "the HR_C5000 reports no late entry when every embedded LC fails its checksum and gives no voice for a call it has not reported; hardware-md380.md 4.9" }
 
 # The open-firmware CPS radio types qdmr knows the radio by (docs/spec/cps-protocol.md 2.2), as board.c's hal_cps_t
 # reports them
