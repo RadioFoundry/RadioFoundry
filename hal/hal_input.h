@@ -28,7 +28,6 @@ typedef enum {
 	ACT_TALK_LABEL,		// Home's talk line: the talkgroup's name or its number first (a side key function)
 	ACT_SCAN_SKIP,		// skip the channel that stopped the scan, until the scan stops (a side key function)
 	ACT_MONITOR_TOGGLE,	// latch the monitor on / off, as quick tile 5 does (a side key function)
-	ACT_QUIET_SCREEN,	// the radio's activity stops lighting the screen until a key (a side key function)
 	ACT_SPLIT,		// repeat, talkaround, reverse in turn on a duplex channel (a side key function)
 	ACT_YSF_ROOMS,		// the Rooms page (a side key function, on a YSF channel)
   ACT_QUIET_SCREEN, // the radio's activity stops lighting the screen until a key (a side key function)

@@ -2144,6 +2144,7 @@ void ui_app_init(void)
 	knob_seen = -1;
 	knob_b_seen = -1;
 	wake_req = false;
+  quiet_screen = false;
 #if CONFIG_DUAL_WATCH
 	ui_dual_reset();
 #endif

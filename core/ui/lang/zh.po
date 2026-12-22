@@ -729,6 +729,16 @@ msgctxt "TALK_WHY_DMR_CHANNELS_ONLY"
 msgid "Talk target: DMR channels only"
 msgstr "通话目标：仅 DMR 信道"
 
+#: core/ui/ui_app.c
+msgctxt "QUIET_SCREEN_ON"
+msgid "Quiet screen on"
+msgstr ""
+
+#: core/ui/ui_app.c
+msgctxt "QUIET_SCREEN_OFF"
+msgid "Quiet screen off"
+msgstr ""
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "SET_LABEL_TG_NAME_FIRST"
 msgid "Talkgroup name first"
@@ -4173,6 +4183,11 @@ msgstr "回呼"
 msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "TG 名称/号码"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_QUIET_SCREEN"
+msgid "Quiet screen"
+msgstr ""
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"

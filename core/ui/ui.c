@@ -235,8 +235,6 @@ static void ui_task(void *arg)
         ui_app_quiet_screen_set(false);
 			dirty = true;
 		}
-    if (!ui_app_quiet_screen() && radio_view_wakes(&view))
-      radio_active_ms = now;
 		now = hal_millis();
 		s = radio_view_serial();
 		if (s != serial) {	// and after it: what the key changed shows in this pass
@@ -244,14 +242,14 @@ static void ui_task(void *arg)
 			radio_get_view(&view);
 			radio_view_for_screen(&view);
 		}
-		if (radio_view_wakes(&view))
+		if (!ui_app_quiet_screen() && radio_view_wakes(&view))
 			radio_active_ms = now;
 		// While a host transmits a frame a second at most (radio/host_tx.h): the timer is all that changes, and a redraw
 		// costs the codec 30 ms
 		if (ui_app_tick(&view, now) && (!radio_host_tx() || now - last_draw >= HOST_TX_FRAME_MS))
 			dirty = true;
-		if (ui_app_take_wake())
-			radio_active_ms = now;
+    if (ui_app_take_wake())
+      radio_active_ms = now;
 		set_backlight(backlight_target(now));
 
 		if (dirty && have_fb && now - last_draw >= FRAME_MIN_MS && !gfx_held(now) &&
