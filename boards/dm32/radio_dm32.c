@@ -135,6 +135,10 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #endif
 _Static_assert(DM32_DMR_AF_RX_GAIN >= 0 && DM32_DMR_AF_RX_GAIN <= 0xFF, "DM32_DMR_AF_RX_GAIN is RF_MODE bits 23:16 (0-255)");
 #define C7_AF_GAIN_A		((uint32_t)DM32_DMR_AF_RX_GAIN << 16)
+// 1: set-up B takes the classic section's receive copy inverse too, for comparing the two (hardware-dm32.md 8.10)
+#ifndef DM32_RF_B_COPY_EQ
+#define DM32_RF_B_COPY_EQ	0
+#endif
 #define C7_AF_GAIN_INIT		(HRC7000_RF_MODE_DEFAULT & C7_RF_MODE_AF_GAIN)	// the start-up gain, put back for FM
 
 static fd6818_t fd;
@@ -427,6 +431,10 @@ static void dmr_tx_end(void);
 // The receive copy through this radio's RF chip: flat to about 2.7 kHz, and to 3.2 kHz with this measured inverse
 static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -442 };
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
+#if !DM32_RF_B_COPY_EQ
+// Set-up B's copy isn't measured: flat, not the classic section's inverse (hardware-dm32.md 8.10)
+static const hal_baseband_t copy_flat = HRC_BASEBAND(3200u, NULL, 0, 0);
+#endif
 #endif
 
 #if CONFIG_AIR
@@ -471,18 +479,28 @@ static const hal_baseband_t *tx_path(const air_profile_t *p)
 #endif
 
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
-static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
-	.air_verified = true,
 #if CONFIG_AIR
-	.rx_profile = rx_profile,
+#define DMR_BOARD_RX_PROFILE	.rx_profile = rx_profile,
+#else
+#define DMR_BOARD_RX_PROFILE
 #endif
 #if HRC7000_AIR_PCM
-	.tx_path = tx_path,
+#define DMR_BOARD_TX_PATH	.tx_path = tx_path,
+#else
+#define DMR_BOARD_TX_PATH
 #endif
+#define DMR_BOARD \
+	.burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true, .air_verified = true, \
+	DMR_BOARD_RX_PROFILE DMR_BOARD_TX_PATH
+static const hrc_dmr_board_t dmr_board = {
+	DMR_BOARD
 #if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
 	.copy = &dm32_copy,
 #endif
 };
+#if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR) && !DM32_RF_B_COPY_EQ
+static const hrc_dmr_board_t dmr_board_b = { DMR_BOARD .copy = &copy_flat };
+#endif
 
 // Per-burst keying off (task level): waits for the RF task to finish the burst it is in and leave the RF receiving
 static void dmr_disarm(void)
@@ -565,6 +583,11 @@ static void init(void)
 	}
 
 	hrc_board_t hb = { .dmr = &dmr_board, .speaker_pcm = speaker_pcm };
+#if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR) && !DM32_RF_B_COPY_EQ
+	if (rf_b) {
+		hb.dmr = &dmr_board_b;
+	}
+#endif
 #if CONFIG_APRS_AFSK
 	hb.aprs = &afsk_board;
 #endif

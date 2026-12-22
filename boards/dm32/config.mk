@@ -46,6 +46,11 @@ endif
 ifneq ($(DM32_DMR_AF_LEVEL),)
 MCU_DEFS += -DFD6818_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)
 endif
+# And on the newer section (set-up B): DM32_RF_B_COPY_EQ=1 (the classic section's receive copy inverse, for P25
+# and NXDN)
+ifneq ($(DM32_RF_B_COPY_EQ),)
+MCU_DEFS += -DDM32_RF_B_COPY_EQ=$(DM32_RF_B_COPY_EQ)
+endif
 # Left out of tools/ci.sh's maximal configuration: Chinese (about 48 KB, 27 KB of it the glyphs). With every other
 # language and YSF the maximal image doesn't fit the app region; the maximal builds of the radios with room still
 # carry Chinese

@@ -1232,6 +1232,10 @@ They were found on radios with the newer section (user). Scanning P25 for half a
 section, one with these words decoded 38 calls to its 42 and 7074 voice frames to its 7209. Not checked on a
 RadioFoundry test radio. A transmission keeps 0x43 = 0x3048, and the session's word returns with receive.
 
+**Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
+and NXDN receive from, isn't measured. RadioFoundry takes it as flat: the inverse it applies on set-up A was measured
+there. `make BOARD=dm32 DM32_RF_B_COPY_EQ=1` applies that inverse to set-up B too, for comparing the two.
+
 The data flash can't tell the sections apart: a Puya part (JEDEC 852018) is fitted with both. One radio has a Boya part
 (JEDEC 684018; section 10), which works like the others.
 
