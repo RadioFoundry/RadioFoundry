@@ -172,7 +172,8 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
    Commercial or Custom). The update installs the same build of the new release.
    - If a feature is no longer included in your preset, the installer names the feature. To keep it, select
      **Edit Build**, then **Build Firmware**: your current features are already selected.
-   - To change to another preset or choose features yourself, select **Edit Build**.
+   - To change to another preset or choose features yourself, select **Edit Build**. To return to the radio's own
+     build, go back to the first step and select **Undo Changes**.
    - If the build exceeds the radio's memory in the new version, the installer leaves out languages that you didn't add
      and that the radio doesn't start in, and names them. Select **Update** again to continue, or **Edit Build** to make a
      different choice.

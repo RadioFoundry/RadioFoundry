@@ -150,6 +150,8 @@ const initialState = () => ({
 	openGroups: new Set(),	// feature groups expanded on the build step
 	showFeatures: true,	// Edit Build of an update: its list of features is open
 	unknownKey: null,	// the selection an update starts from when the radio doesn't say its build: not shown as its build
+	planned: null,		// what an update installs without Edit Build: {key, options}, its selection and build options
+	editSeen: false,	// the build step was open since Edit Build was pressed
 	editFrom: null,		// the selection Edit Build started from: {key, names: the features kept that its preset left out}
 	allNames: false,	// the update step lists every feature it names (nameList)
 	openTip: null,		// the feature whose ⓘ bubble is open
@@ -1062,6 +1064,7 @@ async function connectForUpdate(status) {
 		S.current = { probe: S.now.probe, kind: "unknown", guess: "full", old: [] };
 		S.decided = {};
 		S.editBuild = true;
+		S.planned = null;
 		S.unknownKey = selectionKey(S.selection);
 		diag.note("update: loader left running", { board: r.id, committed: S.now.left.committed, codec: S.now.probe.codec });
 		return;
@@ -1086,6 +1089,7 @@ async function connectForUpdate(status) {
 	const plan = planUpdate(S.current, S.selection, S.decided);
 	// a build the radio doesn't say: the build step, starting from the closest variant
 	S.editBuild = S.current.kind === "unknown";
+	S.planned = null;
 	S.unknownKey = S.editBuild ? selectionKey(S.selection) : null;
 	S.editFrom = null;
 	S.showFeatures = true;
@@ -1131,7 +1135,21 @@ async function buildRecord(p, r) {
 	}
 }
 
+// The update goes back to the radio's own build: what Edit Build changed is forgotten, with a build made of it (the
+// languages that one left out are not left out of the radio's own)
+function dropEdits() {
+	if (S.build?.selection !== S.planned.key) S.build = null;
+	if (S.firmware?.selection && S.firmware.selection !== S.planned.key) S.firmware = null;
+	Object.assign(S, { editBuild: false, editSeen: false, editFrom: null, startLang: null, langAdded: null, customPicked: false,
+		buildOptions: S.planned.options });
+}
+
 function updateView() {
+	// back from Edit Build without a change: the radio's own build, as before
+	if (S.editBuild && S.editSeen && S.planned?.key === selectionKey(S.selection)) {
+		dropEdits();
+		render.stepper();
+	}
 	const out = h("div", { class: "flasher" });
 	const status = h("div");
 	const draw = () => {
@@ -1178,7 +1196,10 @@ function updateView() {
 		// includes. A backup asked for first and not made yet stays on this page: Next waits for it as usual
 		// over: the build that turned out too big, for the build step to say so. The user chooses what to turn off there
 		const toEdit = (over = null) => {
+			if (S.editBuild) return S.updateBackup && backupPanel ? render() : next();	// the changes so far stay
+			S.planned = { key: selectionKey(S.selection), options: { ...S.buildOptions } };
 			S.editBuild = true;
+			S.editSeen = false;
 			const back = over ? [] : plan.optional.flatMap((o) => [o.name, ...o.parts]);
 			for (const n of back) S.selection.set(n, true);
 			S.customPicked = false;
@@ -1188,10 +1209,11 @@ function updateView() {
 			if (S.updateBackup && backupPanel) render();
 			else next();
 		};
-		const edit = S.editBuild ? button(t("flash.update.keep_build"), () => {
-			S.editBuild = false;
+		const undo = !S.editBuild || !S.planned || S.planned.key === selectionKey(S.selection) ? null : button(t("flash.update.undo_changes"), () => {
+			dropEdits();
 			render();	// the radio's own build again (planUpdate in the redraw)
-		}, { quiet: true }) : plan.optional.length || plan.unsure.length ? null : button(t("flash.update.edit_build"), () => toEdit(), { quiet: true });
+		}, { quiet: true });
+		const edit = plan.optional.length || plan.unsure.length ? null : button(t("flash.update.edit_build"), () => toEdit(), { quiet: true });
 		// features the variant no longer includes: one line, with Edit Build in it in place of the button
 		const line = (key, names, fmt = {}, nodes = {}) => {
 			const list = nameList(names, draw);
@@ -1230,7 +1252,7 @@ function updateView() {
 			h("dl", { class: "kv-list" },
 				h("dt", {}, t("flash.update.radio")), h("dd", {}, S.radio.name),
 				h("dt", {}, t("flash.update.version")), h("dd", {}, S.now.left ? updateVersion() : t("flash.update.from_to", { from: firmwareName(p.version), to: updateVersion() })),
-				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : edit, optional, unsure, dropped)),
+				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : [edit, undo && " ", undo], optional, unsure, dropped)),
 			S.now.left ? leftNotice(status, () => { S.now = null; draw(); })
 				: cur.kind === "unknown" ? notice(t(p.version?.preset === "custom" ? "flash.update.unknown_custom" : "flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
 			S.editBuild ? null : startAsk, S.now.left ? null : backup, backupPanel, image, status));
@@ -1414,6 +1436,7 @@ function buildView() {
 	// custom. The Custom card can also be picked by hand before any change (it opens the groups).
 	// Edit Build of an update: the presets, and the features once Custom is picked
 	const edit = S.task === "update";
+	if (edit) S.editSeen = true;
 	const change = (name, value) => {
 		sel.set(name, value);
 		if (!value && name === S.langAdded) S.langAdded = null;

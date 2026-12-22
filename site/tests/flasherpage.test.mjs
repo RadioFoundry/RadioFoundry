@@ -392,6 +392,59 @@ test("a long list of features a preset lost is cut to a few, the rest behind a l
 	assert.match(p.text(), /Your current features\./);
 });
 
+test("Edit Build keeps its label and the changes, and Undo Changes is there only after a change", async () => {
+	const { p } = await updatePage({ gone: [] });
+	const buttons = () => [p.find("Edit Build").length, p.find("Undo Changes").length];
+	const back = () => p.press("Back", 300);
+	assert.deepEqual(buttons(), [1, 0]);
+	// opened and left without a change: the page is as it was
+	await p.press("Edit Build", 300);
+	await back();
+	assert.deepEqual(buttons(), [1, 0]);
+	assert.equal(p.find("Update").length, 1, "the update goes on without the build step");
+	assert.doesNotMatch(p.text(), /Custom/);
+	// a change stays, in the build line and when Edit Build is opened again
+	await p.press("Edit Build", 300);
+	await p.press("For amateur radio", 100);
+	await back();
+	assert.deepEqual(buttons(), [1, 1]);
+	assert.match(p.text(), /BuildAmateur/);
+	await p.press("Edit Build", 300);
+	await back();
+	assert.match(p.text(), /BuildAmateur/);
+	await p.press("Undo Changes", 300);
+	assert.deepEqual(buttons(), [1, 0]);
+	assert.match(p.text(), /BuildFull/);
+	assert.equal(p.find("Update").length, 1);
+	// a language picked there is a change too, and doesn't come back after Undo Changes
+	await p.press("Edit Build", 300);
+	const lang = p.root.all().find((e) => e.tagName === "SELECT");
+	lang.value = "es";
+	await lang.fire("change");
+	await back();
+	assert.deepEqual(buttons(), [1, 1]);
+	await p.press("Undo Changes", 300);
+	await p.press("Edit Build", 300);
+	await back();
+	assert.deepEqual(buttons(), [1, 0]);
+});
+
+test("Undo Changes after an edited build that left a language out: the radio's own build keeps the language", async () => {
+	const full = LEFT.radio.config.full, own = full.filter((n) => /^LANG_/.test(n));
+	assert.ok(own.length && own.some((n) => LEFT.radio.config.amateur.includes(n)), "a language in both presets");
+	// only the edited build is too big with its languages
+	const { p } = await updatePage({ gone: [], builds: true, tooBig: (on) => (on.length < full.length && own.some((n) => on.includes(n)) ? 30000 : 0) });
+	await p.press("Edit Build", 300);
+	await p.press("For amateur radio", 100);
+	await p.press("Build Firmware", 600);
+	assert.equal(allSent(p).length, 2, "asked again without the language");
+	await p.press("Back", 300);
+	await p.press("Undo Changes", 300);
+	await p.press("Update", 600);
+	assert.deepEqual(allSent(p)[2], [...full].sort());
+	assert.notEqual(p.step(), "Update", "built, and on to the next step");
+});
+
 test("Edit Build with a preset selected shows the presets alone, the features once Custom is picked", async () => {
 	const { p } = await updatePage({ gone: [] });
 	assert.doesNotMatch(p.text(), /now optional/);

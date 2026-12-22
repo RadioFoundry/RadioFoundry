@@ -357,6 +357,10 @@ added. **Update** then waits for one more press, with a line that names the lang
 If the build is still too big, nothing is written. The page opens **Edit Build** with the radio's own build and how much
 is over, and the user chooses what to turn off. The page never turns a feature off to make room.
 
+On the first step, **Edit Build** always opens the build step, with the changes made so far. **Undo Changes** goes back
+to the radio's own build and is there only when the selection differs from what **Update** would install. Back from the
+build step without a change leaves the update as it was.
+
 The build step of an update is titled **Edit Build**. It opens with the radio's own build: the preset, or **Custom** with
 the features its preset left out still on. With a preset selected it shows the presets alone; **Custom** adds the
 feature list.

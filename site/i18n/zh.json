@@ -481,7 +481,7 @@
  "flash.update.unknown_text": "请在下一屏确认功能。我们先为你选了 {variant}，它看起来最接近你的电台现有的功能。以后的更新会记住你的选择。",
  "flash.update.unknown_custom": "请在下一个界面检查功能。本页面只能读取你电台自定义构建的部分信息，因此我们已匹配能够识别的功能，其余功能按{variant}补全。以后的更新会记住你的选择。",
  "flash.update.edit_build": "编辑构建",
- "flash.update.keep_build": "保留电台的构建",
+ "flash.update.undo_changes": "撤销更改",
  "flash.update.optional.one": "{names}现为可选功能，不再包含在你选择的预设“{variant}”中。如需保留此功能，请选择“{edit}”。",
  "flash.update.optional.other": "以下功能现为可选，不再包含在你选择的预设“{variant}”中：{names}。如需保留其中任何一项，请选择“{edit}”。",
  "flash.update.dropped.one": "新版本中，{radio} 不支持{names}。更新后此功能将关闭。",
