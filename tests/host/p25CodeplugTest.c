@@ -19,7 +19,15 @@ static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
-void storage_lock(void) {}
+// Another task's key write at the write_at-th lock from now (0: none)
+static unsigned write_at;
+void storage_lock(void)
+{
+	if (write_at != 0 && --write_at == 0) {
+		static uint32_t v;
+		(void)codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, ++v);
+	}
+}
 void storage_unlock(void) {}
 
 // The board's air interface (core/radio/radio_p25.c in the firmware): whether the radio runs kind 2 here
@@ -443,9 +451,16 @@ static void test_trunk_load_many(void)
 		CHECK(cfg.ctl[i].rx_hz == 851000000u + i * 12500u && cfg.ctl_site[i] == ((19 - i) & 1));
 	}
 	CHECK(cfg.iden_set == 0x0008 && cfg.iden[3].tx_offset_hz == 5000000);
-	// Every kv read checks the whole area first: the channel, its tag and system, and one walk of the entries come to
-	// about 13 checks here, a walk per entry to over 50
-	CHECK(reads < 20 * check);
+	// One walk of the entries, and lookups that skip the area's check: under 6 checks' worth of reads here
+	CHECK(reads < 8 * check);
+	// A key written during the load, at any point of it, leaves out no entry
+	for (unsigned n = 1; n <= 200; n++) {
+		write_at = n;
+		memset(&cfg, 0, sizeof cfg);
+		CHECK(p25_trunk_load(150, &c, &cfg) && cfg.ctl_count == P25_CP_CTL_MAX && cfg.iden_set == 0x0008);
+		CHECK(cfg.ctl[0].rx_hz == 851000000u && cfg.iden[3].tx_offset_hz == 5000000);
+		write_at = 0;
+	}
 }
 #endif
 

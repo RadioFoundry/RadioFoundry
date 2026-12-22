@@ -65,8 +65,6 @@ static bool walk_ok(const uint8_t *data, uint16_t len, uint16_t *count)
 	return true;
 }
 
-// The area in flash, checked (magic, version, bounds, CRC, every entry inside the data). On CODEPLUG_KV_VALID: where
-// the data starts, its length and its CRC. Under storage_lock
 static uint8_t kv_serial;	// codeplug_kv_serial(): one byte, only compared for a change
 
 // The last area found valid: its header and entry count, and codeplug_kv_serial() then. A later check that reads the
@@ -79,6 +77,8 @@ static struct {
 	bool ok;
 } checked;
 
+// The area in flash, checked (magic, version, bounds, CRC, every entry inside the data). On CODEPLUG_KV_VALID: where
+// the data starts, its length and its CRC. Under storage_lock
 static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *count, uint32_t *crc)
 {
 	uint8_t b[CODEPLUG_KV_HDR];	// small chunks: no RAM of its own, little stack (the debug link's view runs deep)
