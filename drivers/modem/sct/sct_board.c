@@ -401,7 +401,8 @@ bool sct_board_synced(void)
 #if defined(MCU_SPI_MASTER)
 
 #define RESET_STEP_MS		100
-#define RESET_SETTLE_MS		1500	// after the reset, before the greeting is read: the boot is proven with this wait
+#define RESET_SETTLE_MS		1500	// after the reset, the longest wait for HOBI
+#define RESET_READY_MS		10u	// after HOBI, before the greeting is read
 #define KICK_MS			20u
 #define APP_SETTLE_MS		200u	// the application's start, before its first packets: proven with this wait
 #define BYTE_PAUSE_US		100u
@@ -474,7 +475,11 @@ void sct_spi_board_reset(void *ctx)
 	pin_write(p->reset, false);
 	hal_delay_ms(RESET_STEP_MS);
 	pin_write(p->reset, true);
-	hal_delay_ms(RESET_SETTLE_MS);
+	// The boot ROM raises HOBI once its greeting is waiting, a few ms after the reset; RESET_SETTLE_MS is the limit
+	uint32_t t0 = hal_millis();
+	while (!mcu_pin_read(p->hobi.port, p->hobi.pin) && hal_millis() - t0 < RESET_SETTLE_MS)
+		hal_delay_ms(1);
+	hal_delay_ms(RESET_READY_MS);
 }
 
 void sct_spi_board_kick(void *ctx)

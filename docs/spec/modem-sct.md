@@ -53,7 +53,7 @@ answer are dropped.
 | Boot | Sequence | Success |
 | --- | --- | --- |
 | `SCT_BOOT_BLOCK` | the board's reset, then exactly 2048 bytes (the boot block) | `ACK_MESSAGE` 0x01 (reset ready) |
-| `SCT_BOOT_ROM` | the board's reset, then wait for the ROM's greeting. 0x01: the chip started its application itself. 0x0E (not loaded): send the start command, wait for 0x01 | `ACK_MESSAGE` 0x01 |
+| `SCT_BOOT_ROM` | the board's reset, then wait for the ROM's greeting (HOBIB says it waits a few ms after the reset; the reset waits for it, 1.5 s at most). 0x01: the chip started its application itself. 0x0E (not loaded): send the start command, wait for 0x01 | `ACK_MESSAGE` 0x01 |
 
 The start command is `74 A9 01 hi lo 00`: the flash address of the image to run, divided by 256, big-endian
 (`sct_host_t.app_addr`). The SCT3288 holds two images: the main application at 0x000100 (`00 01`, the default when
