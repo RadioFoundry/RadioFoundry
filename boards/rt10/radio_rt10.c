@@ -29,6 +29,7 @@
 #endif
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
+#include "hrc_board.h"
 #include "fm_rx_audio.h"
 #endif
 
@@ -202,16 +203,17 @@ static void init(void)
 	hrc7000_attach(&modem, (volatile uint32_t *)HRC7000_REG_BASE, (volatile uint8_t *)HRC7000_BUF_BASE);
 	hrc7000_power_on_init(&modem, rt10_cal_tx_center(), MODEM_MIC_DB);
 	write_bias(RT10_BIAS_DEFAULT_HZ);
-#if CONFIG_DMR
-	rt10_dmr_init(&modem);
+	// Before the FD6818 check: board.afsk is hrc_afsk either way, and its receive start calls these hooks
+	hrc_board_t hb = { 0 };
+#if CONFIG_APRS_AFSK
+	hb.aprs = &afsk_board;
 #endif
+#if CONFIG_DMR
+	rt10_dmr_init(&modem, &hb);
+#endif
+	hrc_board_attach(&modem, &hb);
 	hrc_pin_in(PIN_RF_CSS);
 	hrc_pin_in(PIN_RF_SQ);
-#if CONFIG_APRS_AFSK
-	// Before the FD6818 check: board.afsk is hrc_afsk either way, and its receive start calls these hooks
-	hrc_fm_rx_attach(&modem);
-	hrc_afsk_attach(&modem, &afsk_board);	// opens the modem's FM limiter for the tones (modem_tx)
-#endif
 	hrc_pin_out(PIN_FD_SCL, true);
 	rfbus_i2c_attach(&fd_bus, &fd_i2c, FD_ADDR7, hal_delay_ms);
 	fd_bus.crit_enter = hrc_irq_save;
