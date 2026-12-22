@@ -42,6 +42,8 @@ BOARD_DIRS += $(if $(filter y,$(CONFIG_MD9600_V1V3) $(CONFIG_MD9600_V4)),drivers
 CONFIG_UI_COLOR ?= n
 CONFIG_AM_RX ?= n
 CONFIG_BCAST_FM ?= n
+# Link time optimization takes the third-party code along: about 3 KB, without which the default image doesn't fit
+LTO_3P ?= 1
 # What the hardware can't do, and what the hardware can do but this board's code doesn't yet, one switch per line with
 # the reason (docs/build-config.md, "Unsupported, not written, unconfirmed"; tools/boards.py checks there is one). ci's
 # maximal configuration leaves both lists off
