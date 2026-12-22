@@ -323,6 +323,12 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	return true;
 }
 
+// On a voice channel kept after an over: voice was heard there, and terminators came since
+static bool between_overs(const p25_follow_t *f)
+{
+	return f->t_state != f->t_call && f->t_good != f->t_state;
+}
+
 // Back to the control channel held. why: LEAVE_*; a call that ended on its terminator, or was found encrypted, is
 // not joined again on its updates
 static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
@@ -331,7 +337,7 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 
 	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC && why != LEAVE_WRONG) {
 		f->hold_tg = f->view.tg;
-		f->t_hold = f->t_state != f->t_call ? f->t_state : now;	// from the last voice, not from the end of our stay
+		f->t_hold = between_overs(f) ? f->t_state : now;	// our stay between overs was part of the hold
 	}
 	f->left_tg = keep ? f->view.tg : 0;
 	f->left_ch = keep ? f->left_ch : 0;
@@ -966,18 +972,14 @@ void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	view_end(f);
 }
 
-// On a voice channel kept after an over: voice was heard there, and terminators came since
-static bool between_overs(const p25_follow_t *f)
-{
-	return f->t_state != f->t_call && f->t_good != f->t_state;
-}
-
-// How long terminators keep us on the channel. Following every group, no longer than the hold makes the others wait
+// How long terminators keep us on the channel. After voice at least the hold, which makes the other groups wait anyway,
+// and following every group no longer than that
 static uint32_t hang_ms(const p25_follow_t *f)
 {
-	bool all = f->t_state != f->t_call && (f->cfg->flags & P25_FOLLOW_ALL_GROUPS);
+	uint32_t hold = f->cfg->hold_ms;
+	bool heard = f->t_state != f->t_call;
 
-	return all && f->cfg->hold_ms < P25_FOLLOW_HANG_MS ? f->cfg->hold_ms : P25_FOLLOW_HANG_MS;
+	return heard && (hold > P25_FOLLOW_HANG_MS || (f->cfg->flags & P25_FOLLOW_ALL_GROUPS)) ? hold : P25_FOLLOW_HANG_MS;
 }
 
 // Leaving a voice channel with no voice: the site held it with terminators to the hang time's end, for nobody, or it

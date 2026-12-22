@@ -3579,7 +3579,31 @@ static void test_expected_call(void)
 			run_ms(60);
 		}
 		CHECK((sink_log.frames > 0) == (k == 0));
+		// Its own LC settles whether it is
+		CHECK(V()->caller.encrypted == (k == 1));
+		rx_voice(5, 1, 0, DMR_SYNC_MS, &frame, lc, false);
+		run_ms(60);
+		CHECK(sink_log.frames > 0 && !V()->caller.encrypted);
 	}
+
+	// ... nor for longer than a superframe on a target last heard in the clear, which plays at once
+	setup(&c);
+	dmr_call_expect(true, 5555, 9997030);
+	rx_call(lc, 1, true, 0, 1, true, &frame);
+	run_ms(DMR_CALL_FADE_MS + 100);
+	unsigned frames = 0;
+	for (int i = 0; i < 12; i++) {
+		dmr_burst_t b = { .kind = DMR_BURST_VOICE, .voice_index = (uint8_t)(i % 6), .sync = DMR_SYNC_MS, .cc = 1,
+				  .crc_ok = true, .in_step = true, .len = 27, .lc_bad = i % 6 == 5 };
+
+		if (i == 5)
+			frames = sink_log.frames;
+		memcpy(b.lc, lc, 9);
+		b.lc[2] = DMR_SVC_PRIVACY;
+		sim_rx(&b);
+		run_ms(60);
+	}
+	CHECK(sink_log.begins == 2 && sink_log.frames == frames && V()->caller.encrypted);
 
 	// No LC read before the terminator: the call is logged under the talker the terminator names
 	setup(&c);

@@ -443,7 +443,6 @@ static void tap_put(int idx, const uint8_t lc[9])
 	tap_put_cs(idx, lc, -1);
 }
 
-static const uint8_t *p2_whole;	// page 2 gets this LC with the first superframe's E (NULL: it never changes)
 static int8_t tap_filter = -1;	// the engine's color code filter, -1 any (digital monitor)
 
 // Page 2 holding old_lc for 12 voice bursts of a late entry, the tap carrying tap_lc with checksum cs (none: the tap
@@ -461,9 +460,6 @@ static int tap_stale_entry_x(const uint8_t *old_lc, const uint8_t *tap_lc, int c
 	int first = -1, voices = 0;
 	*bad = 0;
 	for (int n = 0; n < 12; n++) {
-		if (p2_whole != NULL && n == 4) {
-			memcpy(&rd[2][0], p2_whole, 9);
-		}
 		ts_at(t);
 		t += 30000;
 		ts_at(t);
@@ -625,10 +621,6 @@ static void test_rx_stale_lc_tap(void)
 	int bad;
 	CHECK(tap_stale_entry(old_lc, new_lc, (dmr_emb_lc_checksum(new_lc) + 1) % 31, &bad) < 0 && bad >= 1);
 	CHECK(tap_stale_entry(old_lc, NULL, -1, &bad) < 0 && bad == 0);
-	// The tap's read damaged, the superframe whole in page 2: given at its F
-	p2_whole = new_lc;
-	CHECK(tap_stale_entry(old_lc, new_lc, (dmr_emb_lc_checksum(new_lc) + 1) % 31, &bad) == 6 && bad == 0);
-	p2_whole = NULL;
 	CHECK(tap_stale_entry(old_lc, old_lc, -1, &bad) == 7 && bad == 0);
 }
 

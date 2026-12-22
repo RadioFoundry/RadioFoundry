@@ -1677,17 +1677,11 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 				lc_note(e, 'F', 'e', lc_src(b->lc));
 			}
 		} else if (tap == DMR_EMB_LC_BAD_CS) {
-			// The tap's LC failed its checksum: page 2 may have this superframe's whole, and only a changed one counts
-			// (p2_count_ok), at the A reread too. Else the tap's goes up flagged
-			b->lc_valid = lc_read(e, b->lc) && s->crc_ok && lc_slot_ok(e, ts, b->lc, true);
-			if (b->lc_valid) {
-				e->st.lc_f_new++;
-				lc_note(e, 'F', 'n', lc_src(b->lc));
-			} else {
-				memcpy(b->lc, e->tr_emb_lc, sizeof(b->lc));
-				b->lc_bad = lc_slot_ok(e, ts, b->lc, false);
-			}
-			e->f_crc_bad = !s->crc_ok;
+			// The tap's LC failed its checksum: it goes up flagged, and page 2 (not per slot) isn't read in its place,
+			// at F nor at the A reread
+			memcpy(b->lc, e->tr_emb_lc, sizeof(b->lc));
+			b->lc_bad = lc_slot_ok(e, ts, b->lc, false);
+			e->f_crc_bad = true;
 			e->f_whole = false;
 		} else if (s->voice_index == 5) {	// the embedded LC of B-E is assembled by F
 			bool changed = lc_read(e, b->lc);

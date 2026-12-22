@@ -1818,7 +1818,38 @@ static void testFollowOptions(void)
 	retune(&f);
 	call_done(&f);
 	retune(&f);
-	// Hold: only group 100 for 3 s
+	// Hold: between overs the radio stays that long
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	uint32_t voice = now_ms;
+	while (view(&f).state == P25_FOLLOW_VOICE && now_ms - voice < 6000) {
+		run_ms(&f, 100);
+		unit_duid(&f, P25_DUID_TDU);
+	}
+	CHECK(now_ms - voice >= 3000 && now_ms - voice <= 3600, "hold: stayed %u ms between overs", (unsigned)(now_ms - voice));
+	retune(&f);
+	// ... and after a fade it counts from the return: the group has its time to come back
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "hold: faded");
+	retune(&f);
+	run_ms(&f, 2500);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "hold: another group waits after a fade");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 1);
+	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	// Only group 100 for 3 s
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "hold: another group of ours waits");

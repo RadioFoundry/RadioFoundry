@@ -679,6 +679,15 @@ static bool same_dst(const uint8_t a[DMR_LC_BYTES], const uint8_t b[DMR_LC_BYTES
 	return ((a[0] ^ b[0]) & 0x3F) == 0 && memcmp(a + 3, b + 3, 3) == 0;
 }
 
+// An LC to lc's target that failed its checksum still says the call is encrypted: a muted over beats noise
+static bool bad_lc_privacy(const dmr_burst_t *b, uint8_t lc[DMR_LC_BYTES])
+{
+	if (!b->lc_bad || !(b->lc[2] & DMR_SVC_PRIVACY) || !same_dst(b->lc, lc))
+		return false;
+	lc[2] |= DMR_SVC_PRIVACY;
+	return true;
+}
+
 // On a channel granted to one call (dmr_call_expect)
 static bool expected(void)
 {
@@ -790,7 +799,8 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 	c->svc = l.svc;
 	bool was_encrypted = continuing && c->encrypted;
 
-	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 || was_encrypted;
+	// (a call opened without its LC was only taken for encrypted: its own LC or a PI header says)
+	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 || (was_encrypted && (!settled || c->pi_header));
 	c->emergency = (l.svc & DMR_SVC_EMERGENCY) != 0;
 	c->late_entry = late;
 	memcpy(c->alias, s.ta.text, sizeof(c->alias));
@@ -867,7 +877,10 @@ static void rx_named(const uint8_t lc[DMR_LC_BYTES], const dmr_lc_t *l)
 	}
 	c->src = l->src;
 	c->svc = l->svc;
-	c->encrypted |= (l->svc & DMR_SVC_PRIVACY) != 0;
+	if ((l->svc & DMR_SVC_PRIVACY) && !c->encrypted) {
+		c->encrypted = true;
+		stats.rx_encrypted_calls++;
+	}
 	c->emergency = (l->svc & DMR_SVC_EMERGENCY) != 0;
 }
 
@@ -1134,9 +1147,8 @@ static void rx_late_entry(const dmr_burst_t *b, bool lc_ok, uint32_t now, uint32
 #if CONFIG_DMR_TRUNK
 	s.le_whole = i <= 1 || (s.le_whole && next);
 	s.expect_f |= i == 5 && s.le_whole && !lc_ok;
-	// An LC to the granted call that failed its checksum still says it is encrypted: a mute over beats noise
-	if (!lc_ok && b->lc_bad && same_dst(b->lc, s.expect_lc))
-		s.expect_lc[2] |= b->lc[2] & DMR_SVC_PRIVACY;
+	if (!lc_ok)
+		bad_lc_privacy(b, s.expect_lc);
 #endif
 
 	const dmr_burst_t *from = b;	// the burst whose LC starts the call
@@ -1483,6 +1495,8 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		phase_note(b, slot);
 		if (lc_ok)
 			rx_embedded(b, now);
+		else if (s.rx_presumed && bad_lc_privacy(b, s.call_lc))
+			s.view.caller.svc |= DMR_SVC_PRIVACY;
 		TR_WHAT('o');
 		if (s.rx == RXC_PLAY)
 			rx_voice(b, now, slot);

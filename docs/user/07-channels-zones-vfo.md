@@ -390,7 +390,7 @@ The configured system identity still has to match; receive-only operation never 
 |---|---|
 | Finding system | Trying the system's control channels in turn |
 | RX only | On the control channel of a system the radio can't transmit on (set to listen only, or a blocked network ID), waiting for a call to the channel's talkgroup |
-| Following TG 201 | On the voice channel of a call. Between two transmissions, the radio stays there for up to 2.5 seconds, so the start of the reply is heard, then returns to the control channel |
+| Following TG 201 | On the voice channel of a call. Between two transmissions, the radio stays there for up to 2.5 seconds, or for the system's **Hold after a call** if that is longer, so the start of the reply is heard, then returns to the control channel. With **Follow every group of the system** on, the radio stays only for **Hold after a call** |
 | Phase 2 call skipped | The system put a call you follow on a Phase 2 voice channel, that this radio can't play, because its firmware is built without Phase 2, the radio model can't receive Phase 2, or the voice channel doesn't carry two calls side by side. The notice stays while the call lasts. Smaller screens say "Phase 2 skipped" |
 | Control channel | Transmit is on, but this control channel has no inbound frequency: the radio waits for a call |
 | Registering | Transmit is on: registering with the system and joining the talkgroup |
