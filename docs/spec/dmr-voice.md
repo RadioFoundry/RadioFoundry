@@ -51,7 +51,8 @@ emergency calls carry the option (`dmr-emergency.md`).
 PTT sends to, in order:
 
 0. a one-shot target: the row with the focus in the talk target picker or a list (`radio_req_dmr_focus`, handed over
-   by the UI as the focus moves). PTT talks to it once; after the call the radio follows it (plays its calls and
+   by the UI as the focus moves). The focused row takes precedence even when it names the configured target
+   and a reply would go elsewhere. PTT talks to it once; after the call the radio follows it (plays its calls and
    sends to it on PTT) for the reply window, then goes back to the channel's target. The target the one-shot stands
    in for (the chosen or the channel's talk target, never a reply target), when a talkgroup, is still heard meanwhile
    on the one-shot's timeslot (the channel's; #1814). A call played meanwhile starts its own reply window (item 1),
@@ -61,11 +62,14 @@ PTT sends to, in order:
 1. the reply target while the reply window runs: after a call we played, its talkgroup (group call) or its caller
    (private call to us); after our own call, its target again. The window is the codeplug's group or private call
    hang time (rounded up to whole seconds, at most 30 s), or 10 s when the codeplug has none; the reply time setting
-   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. BACK on Home ends it, and so
-   does a zone or VFO scan moving on from the stop it was heard on, a skip included (#1515); dual watch keeps it.
+   (`reply_s`, 0 to 30 s, Settings > Talk & listen) replaces the codeplug's for both. Changing stored channels ends
+   the old reception and its reply, even when both channels have the same contact, slot and color code. BACK on Home
+   ends the window, as does a zone or VFO scan leaving the stop (including a skip, #1515). Dual watch keeps it.
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
-   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). It lasts
-   until the channel changes or it is cleared.
+   back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). An ID or
+   talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen (the
+   screens name a target by its ID: `radio_req_dmr_target` looks the contact up). It lasts until the channel changes
+   or it is cleared.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.
 
@@ -94,7 +98,7 @@ sends bursts. When the modem takes no burst for `DMR_CALL_TX_STALL_MS` (1.5 s; a
 slot starts), the stack aborts the transmission and returns to receive with `DMR_TX_ERR_STALLED` (`dmr.tx_error=stalled`
 on the debug link). With PTT still held the radio shows "Modem refused to send" until release. A modem without slot
 timing (a modem that stops answering) otherwise kept the radio keyed until the battery came out
-([gotchas](gotchas.md) 3.12). Through a repeater, before the first burst's slot, the wait is 300 ms longer
+([gotchas](gotchas/03-tx-rx-pa.md) 3.12). Through a repeater, before the first burst's slot, the wait is 300 ms longer
 (`DMR_CALL_TX_ALIGN_GRACE_MS`): the modem's own aligned-start timeout (1.5 s and a slot) must come first, so its
 refusal wakes the repeater again ([dmr-modem.md](dmr-modem.md) 2.7). With an encoder slow to start, the headers are
 the last bursts queued, so without the margin the stall cut comes first.
@@ -212,6 +216,8 @@ LC is one more entry at the end of the talker alias rotation in the odd superfra
 block 2, LC, GPS, ... with an alias, or LC, GPS, LC, GPS without (counter `tx_gps_lcs`). The position error says 20 m
 for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. It needs no APRS: the setting and the
 position are the position service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
+A modem that can't send the LC mid-call sets `hal_dmr_modem_t.tx_no_gps_lc`, and its overs carry no GPS Info
+(debug link `dmr.tx_gps=0`); receive is unchanged.
 
 The hotspot already passes FLCO 4-8 embedded LCs through to the host (`hotspot.c`).
 
@@ -363,7 +369,8 @@ driver clears it for voice (`modem-hrc6000.md`).
 
 The vocoder encodes each 20 ms of microphone audio (`core/dmr/ambe/ambeVoice.c`, in the audio task). Before that the
 samples are scaled by the mic gain (Settings > Talk & listen, 2 dB a step). The codec itself can also clean up the
-input. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
+input. Audio from a host (a USRP session, [usrp-adpcm.md](usrp-adpcm.md) 8) skips both: no mic gain and no options,
+the level sent is the level encoded. These are generic encode options in `hal_vocoder_t`; the board maps them to its codec, and `core/` never sees
 codec bits.
 
 | Option | Effect | Default | Setting |

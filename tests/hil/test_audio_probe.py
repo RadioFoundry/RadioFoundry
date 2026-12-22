@@ -1692,7 +1692,7 @@ def pwm_runs(probe, sdr_bench, pytestconfig, variants):
 
 
 # test_probe_fm_tx_pin_pwm (2026-10-12): 10 % already drives the chip's limiter (2.6 kHz rms). Lower levels, the mic
-# first stage at -12 dB (0xE4 bits 5-4), then flat (0x34 bits 7-5 off: band-pass, compressor, pre-emphasis) across
+# BL2 at -12 dB (0xE4 bits 5-4), then flat (0x34 bits 7-5 off: band-pass, compressor, pre-emphasis) across
 # the band: how wide is this path for data (4800 / 9600 baud FSK needs flat to 2.4 / 4.8 kHz)?
 FLAT = (0x34, 0, 0xE0)
 PWM_SWEEP = [

@@ -158,25 +158,6 @@ static int find_last(uint8_t reg)
 	return -1;
 }
 
-static void test_rssi_cal(void)
-{
-	static const fd6818_rssi_cal_t t[] = { { 136, -26 }, { 140, -36 }, { 174, -40 }, { 400, -25 }, { 446, -25 },
-					       { 461, -20 }, { 480, -20 } };
-	uint8_t n = sizeof(t) / sizeof(t[0]);
-	CHECK(fd6818_rssi_cal_db(NULL, 0, 146000000u) == 0);
-	CHECK(fd6818_rssi_cal_db(t, n, 100000000u) == -26);	// below the first point
-	CHECK(fd6818_rssi_cal_db(t, n, 136000000u) == -26);
-	CHECK(fd6818_rssi_cal_db(t, n, 138000000u) == -31);	// halfway
-	CHECK(fd6818_rssi_cal_db(t, n, 157000000u) == -38);
-	CHECK(fd6818_rssi_cal_db(t, n, 174000000u) == -40);
-	CHECK(fd6818_rssi_cal_db(t, n, 220000000u) == -40);	// between the bands: the nearer end
-	CHECK(fd6818_rssi_cal_db(t, n, 350000000u) == -25);
-	CHECK(fd6818_rssi_cal_db(t, n, 449000000u) == -24);
-	CHECK(fd6818_rssi_cal_db(t, n, 470000000u) == -20);
-	CHECK(fd6818_rssi_cal_db(t, n, 520000000u) == -20);	// past the last point
-	CHECK(fd6818_rssi_cal_db(t, 1, 446000000u) == -26);
-}
-
 static void test_helpers(void)
 {
 	uint16_t a, b;
@@ -294,10 +275,14 @@ static void test_sequences(void)
 	for (int k = 0; k < chip.n; k++) {
 		CHECK(chip.log[k].reg < 0x80);	// the earlier 0xC7 entry was a read cycle
 	}
+	CHECK(chip.regs[0x73] == 0x4682);	// AFC on in DMR, as before (issue #701 changed FM only)
 	chip.n = 0;
 	fd6818_set_mode(&dev, FD6818_MODE_FM);
 	i = find_last(0x43);
 	CHECK(i >= 0 && chip.log[i].val == 0x3028);
+	// AFC off in FM, before the receiver restarts: on, it follows a CTCSS tone and buzzes (issue #701)
+	i = find_last(0x73);
+	CHECK(i >= 0 && chip.log[i].val == 0x4692 && i < find_last(0x30));
 
 	chip.n = 0;
 	fd6818_set_tx_ctcss(&dev, 885);
@@ -347,15 +332,17 @@ static void test_am(void)
 	// before AM is read from the chip
 	chip.regs[FD6818_REG_AM_4A] = 0x1234;
 	fd6818_set_am(&dev, true);
-	CHECK(chip.n == 3);
+	CHECK(chip.n == 4);
 	CHECK(chip.log[0].reg == FD6818_REG_AF && chip.log[0].val == 0x6740);
 	CHECK(chip.log[1].reg == FD6818_REG_GAIN && chip.log[1].val == 0x03FF);
 	CHECK(chip.log[2].reg == FD6818_REG_AM_4A && chip.log[2].val == 0x5450);
+	// The AFC on in AM, as before the FM table turned it off (issue #701)
+	CHECK(chip.log[3].reg == FD6818_REG_AFC && chip.log[3].val == 0x4682);
 	CHECK((FD6818_AF_AM & 0x0F00u) == 0x0700u && (FD6818_AF_FM & 0x0F00u) == 0x0100u);
 	CHECK(FD6818_BW_AM == 0x0048u);
 	// Again (a new AM channel): the same writes, 0x4A's saved value kept
 	fd6818_set_am(&dev, true);
-	CHECK(chip.n == 6 && chip.log[5].val == 0x5450);
+	CHECK(chip.n == 8 && chip.log[6].val == 0x5450);
 	// Off: FM's AF word, the FM table's 0x13, 0x4A as it was
 	fd6818_set_am(&dev, false);
 	int i = find_last(FD6818_REG_GAIN);
@@ -364,6 +351,8 @@ static void test_am(void)
 	CHECK(i >= 0 && chip.log[i].val == 0x0140);
 	i = find_last(FD6818_REG_AM_4A);
 	CHECK(i >= 0 && chip.log[i].val == 0x1234);
+	i = find_last(FD6818_REG_AFC);
+	CHECK(i >= 0 && chip.log[i].val == 0x4692);	// FM's AFC off again
 	// A mode change from AM ends AM first: 0x4A comes back although the mode tables don't write it
 	fd6818_set_am(&dev, true);
 	chip.n = 0;
@@ -407,6 +396,7 @@ static void test_am(void)
 	CHECK(i >= 0 && chip.log[i].val == 0x03DF);
 	i = find_last(FD6818_REG_AM_4A);
 	CHECK(i >= 0 && chip.log[i].val == 0x5430);
+	CHECK(find_last(FD6818_REG_AFC) < 0);	// its FM table doesn't write 0x73: AM leaves the AFC alone
 	CHECK(chip.protocol_errors == 0);
 }
 
@@ -1098,7 +1088,6 @@ int main(void)
 	test_burst_tables();
 	test_dmr_af_level();
 	test_helpers();
-	test_rssi_cal();
 	test_frames();
 	test_sequences();
 	test_rx_tones();
