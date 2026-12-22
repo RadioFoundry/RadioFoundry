@@ -382,6 +382,9 @@ A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - Some early VHF radios have a 1 MB memory chip instead of 16 MB. RadioFoundry keeps settings and the codeplug on it
   as on other radios; the DMR ID database is limited to what fits.
+- With **Accept Invalid CRC** on, the MD-380 hears a DMR call from a system that alters the caller checksum only when
+  the radio receives the call from its start. A call joined partway through, after a scan stops on it or a missed
+  start, stays silent until the next call, because the radio's DMR chip doesn't pass on its voice.
 
 ## TYT MD-UV380
 
@@ -558,6 +561,8 @@ A 240 x 320 color screen. RadioFoundry uses its full resolution, with smooth (an
 - The signal strength in dBm is uncalibrated: strong signals read high.
 - No vibration alerts: RadioFoundry doesn't drive a vibration motor on it, and **Settings > Sound > Vibrate** isn't in the
   image.
+- With **Accept Invalid CRC** on, the DM-32UV hears a DMR call from a system that alters the caller checksum only when
+  the radio receives the call from its start. A call joined partway through stays silent until the next call.
 
 ## Radioddity DB25-D PRO
 
@@ -899,6 +904,9 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
 - DMR voice, text messages, positions, the ID database, talker alias, emergency calls and roaming work on the radio.
   A text message with a response requested longer than 32 characters is lost: the DMR chip clears part of each
   data block ([DMR data](../spec/modem-sct.md)).
+- With **Accept Invalid CRC** on, the AT-D578UV hears a DMR call from a system that alters the caller checksum only
+  when the radio receives the call from its start. A call joined partway through stays silent until the next call,
+  because the radio's DMR chip doesn't report such a call.
 - Dual watch hears both channels at once only when the other channel is FM: the second receiver has no DMR decoder.
   With a DMR channel there it watches for a signal, and while the selected channel is quiet the radio goes over to
   decode the call and comes back after it.
@@ -1077,10 +1085,16 @@ A 128 x 64 monochrome screen.
 
 ### What the MD-9600 lacks today
 
-- No transmit, FM or DMR: it stays refused until a radio confirms the transmit sequence.
-- No CTCSS or DCS: the sub-audio path isn't written.
-- No hotspot, DTMF, USB network or IP services: they all need the transmitter.
-- No APRS: the radio doesn't pass its received audio to the decoder yet.
+- No split duplex repeater (two radios working as one duplex repeater), SNMP or rig control over the network (rigctld) in
+  the default image. The radio's memory is nearly full with split duplex, and leaving out the other two makes room for
+  another language on the radio. To have any of them, turn the feature on in a build of your own, on the build step of the
+  web flasher ([Installing](02-installing.md)) or with `make`:
+
+```
+make BOARD=md9600 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y
+make BOARD=md9600 CONFIG_HOTSPOT_SPLIT=y
+```
+
 - No air band or broadcast receiver, and no vibration motor.
 
 ## Radioddity GD-88

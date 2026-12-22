@@ -206,6 +206,14 @@ static void test_mux_passthrough(void)
 	block();
 	audio_mux_host_read(got, AUDIO_BLOCK_SAMPLES);
 	CHECK(got[0] == 7);
+	// A mode with no receive audio on the stream: silence, a block for a block
+	audio_mux_host_rx(AUDIO_MUX_RX_SILENT);
+	block();
+	memset(got, 0x55, sizeof got);
+	CHECK(audio_mux_host_read(got, AUDIO_BLOCK_SAMPLES) == AUDIO_BLOCK_SAMPLES);
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		CHECK(got[i] == 0);
+	}
 	radio_audio->stop();
 	// Session over: the radio task stops the stream
 	audio_mux_host_rx(AUDIO_MUX_RX_OFF);

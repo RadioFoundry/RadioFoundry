@@ -64,6 +64,7 @@ typedef struct {
 	bool pi;		// EMB pre-emption and power control indicator (RC in burst F's field), not privacy
 	bool in_step;		// reported in time to be trusted (HR_C6000: unreliable while we transmit)
 	bool lc_valid;		// lc[] holds a complete embedded LC (voice F) or the header / terminator LC
+	bool lc_bad;		// voice: lc[] holds an embedded LC whose FEC held and whose checksum failed (Accept invalid CRC)
 	int16_t rssi_dbm;	// 0 = unknown
 	uint8_t len;		// payload bytes: 27 voice, 12 rate 1/2 (LC/CSBK/header 9+3 CRC), 18 rate 3/4, 24 rate 1
 	uint8_t payload[DMR_PAYLOAD_MAX];
