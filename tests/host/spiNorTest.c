@@ -261,6 +261,13 @@ static void test_probe(void)
 	} ids[] = {
 		{ 0xEF, 0x40, 0x18, 16u << 20, true },	// W25Q128JV: 16 MB
 		{ 0xC8, 0x40, 0x18, 16u << 20, true },	// GD25Q128
+		{ 0x85, 0x20, 0x18, 16u << 20, true },	// PY25Q128HA (#1701)
+		{ 0x68, 0x40, 0x18, 16u << 20, true },	// BY25Q128
+		{ 0xC8, 0x40, 0x14, 1u << 20, true },	// GD25Q80
+		// Answered, but not a family in flash/flash_parts.h: size 0, so no platform uses it
+		{ 0x20, 0x40, 0x18, 0, true },
+		{ 0xEF, 0x20, 0x18, 0, true },
+		{ 0x85, 0x40, 0x18, 0, true },
 		{ 0xEF, 0x40, 0x17, 8u << 20, true },	// W25Q64: 8 MB
 		{ 0xEF, 0x40, 0x14, 1u << 20, true },	// W25Q80: 1 MB
 		{ 0xEF, 0x40, 0x10, 64u << 10, true },	// W25X05 class: 64 KB
