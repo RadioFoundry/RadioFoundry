@@ -29,17 +29,20 @@ export const KEYS = [
 ];
 export const KEY = Object.fromEntries(KEYS.map((k) => [k.name, k.key]));
 
-// The record keys the editor knows (3.2): one per signaling tone event (Settings > Signaling tones), 32 bytes each: the
+// The record keys the editor knows (3.2): one per signaling tone event (Settings > Signaling tones), 35 bytes each: the
 // outputs for DMR and FM (0 the radio's own sound, 1 off, 2 speaker, 3 on air, 4 both), then ten frequencies (u16) and ten
 // lengths in 10 ms units; the first five of each come first, as the first version's 17 byte record had them, and the
-// other five follow. In the model a record is {dmr, fm, hz: [10], ms: [10]}, the lengths in ms (0 ends the chain);
+// other five follow, then one output each for P25, NXDN and YSF. In the model a record is
+// {dmr, fm, p25, nxdn, ysf, hz: [10], ms: [10]}, the lengths in ms (0 ends the chain);
 // null is an absent key. air: the event has an on-air copy (the end of a reception has none); fmAir: and FM sends it
 export const SIG_STEPS = 10;
 export const SIG_BASE = 5;	// the steps laid out as the first version's record had them
 export const SIG_HZ_MAX = 3400;
 export const SIG_HZ_UNIT = 10;	// frequencies are multiples of this
 export const SIG_MS_MAX = 900;	// a step's length, and the chain's total: the radio cuts it to this
-export const SIG_REC_LEN = 2 + 3 * SIG_STEPS;
+export const SIG_AIR_MODES = ["p25", "nxdn", "ysf"];
+const SIG_AIR_OFFSET = 2 + 3 * SIG_STEPS;
+export const SIG_REC_LEN = SIG_AIR_OFFSET + SIG_AIR_MODES.length;
 // Byte offsets of step i's frequency and length in a record
 const recHz = (i) => i < SIG_BASE ? 2 + 2 * i : 2 + 3 * SIG_BASE + 2 * (i - SIG_BASE);
 const recMs = (i) => i < SIG_BASE ? 2 + 2 * SIG_BASE + i : 2 + 3 * SIG_BASE + 2 * (SIG_STEPS - SIG_BASE) + (i - SIG_BASE);
@@ -146,6 +149,7 @@ export function recordValid(row, rec) {
 	if (!rec || !Array.isArray(rec.hz) || !Array.isArray(rec.ms) || rec.hz.length !== SIG_STEPS || rec.ms.length !== SIG_STEPS) return false;
 	const out = (v, air) => Number.isInteger(v) && v >= 0 && v <= 4 && (air || (v !== 3 && v !== 4));
 	return out(rec.dmr, row.air) && out(rec.fm, row.fmAir)
+		&& SIG_AIR_MODES.every((key) => out(rec[key], row.air))
 		&& rec.hz.every((x) => Number.isInteger(x) && x >= 0 && x <= SIG_HZ_MAX && x % SIG_HZ_UNIT === 0)
 		&& rec.ms.every((x) => Number.isInteger(x) && x >= 0 && x <= SIG_MS_MAX && x % 10 === 0);
 }
@@ -158,6 +162,7 @@ export function getRecord(entries, row) {
 	const b = new Uint8Array(SIG_REC_LEN);
 	b.set(v.subarray(0, SIG_REC_LEN));
 	const rec = { dmr: b[0], fm: b[1], hz: [], ms: [] };
+	SIG_AIR_MODES.forEach((key, i) => { rec[key] = b[SIG_AIR_OFFSET + i]; });
 	for (let i = 0; i < SIG_STEPS; i++) {
 		rec.hz.push(u16(b, recHz(i)));
 		rec.ms.push(b[recMs(i)] * 10);
@@ -165,12 +170,13 @@ export function getRecord(entries, row) {
 	return recordValid(row, rec) ? rec : null;
 }
 
-// The value a writer stores for a record: its 32 bytes. A stored value longer than that keeps the bytes after them (4)
+// The value a writer stores for a record: its 35 bytes. A stored value longer than that keeps the bytes after them (4)
 export function recordValue(rec, old = null) {
 	const b = new Uint8Array(Math.max(SIG_REC_LEN, old ? old.length : 0));
 	if (old) b.set(old);
 	b[0] = rec.dmr;
 	b[1] = rec.fm;
+	SIG_AIR_MODES.forEach((key, i) => { b[SIG_AIR_OFFSET + i] = rec[key]; });
 	for (let i = 0; i < SIG_STEPS; i++) {
 		b[recHz(i)] = rec.hz[i] & 0xFF;
 		b[recHz(i) + 1] = rec.hz[i] >> 8;
@@ -180,6 +186,7 @@ export function recordValue(rec, old = null) {
 }
 
 export const sameRecord = (a, b) => a === b || (a != null && b != null && a.dmr === b.dmr && a.fm === b.fm
+	&& SIG_AIR_MODES.every((key) => a[key] === b[key])
 	&& a.hz.every((x, i) => x === b.hz[i]) && a.ms.every((x, i) => x === b.ms[i]));
 
 // The sector for entries (duplicates dropped): header, entries, 0xFF to the end. Throws when they don't fit. prev, a
