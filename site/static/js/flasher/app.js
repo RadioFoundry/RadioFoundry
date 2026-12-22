@@ -60,7 +60,7 @@ import * as adapter from "./adapter.js";
 import * as crumbs from "./trail.js";
 import { missingApi, kitPanel, kitLine, supportNotices } from "./manual.js";
 import { showBetaNotice } from "./beta.js";
-import { START_KEEP, addedPacks, currentBuild, dropPresetPacks, grouped, makeRoom, moveToPreset, planUpdate } from "./update.js";
+import { ROOM_ASK, START_KEEP, addedPacks, currentBuild, dropPresetPacks, grouped, makeRoom, moveToPreset, planUpdate } from "./update.js";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, runsOriginal, BOOTLOADER } from "./origversion.js";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js";
 import { toSerial, CLICK_WAIT_MS } from "./netmode.js";
@@ -149,6 +149,7 @@ const initialState = () => ({
 	openGroups: new Set(),	// feature groups expanded on the build step
 	showFeatures: true,	// Edit Build of an update: its list of features is open
 	editFrom: null,		// the selection Edit Build started from: {key, names: the features kept that its preset left out}
+	roomAsk: null,		// the update fits only without ROOM_ASK (update.js): {error, off: what the update leaves out then, packs: left out of it already, pick: true unless Customize}
 	unfit: null,		// the update's custom build is too big for the radio: {error, packs: left out of it already, preset, pick: preset or null}
 	allNames: false,	// the update step lists every feature it names (nameList)
 	openTip: null,		// the feature whose ⓘ bubble is open
@@ -1081,7 +1082,7 @@ async function connectForUpdate(status) {
 	const record = await buildRecord(p, r);
 	S.current = currentBuild(p, r, S.data.releases.filter((x) => x.board === r.id), S.data.reported, record, S.data.features);
 	S.decided = {};
-	S.unfit = null;
+	S.unfit = S.roomAsk = null;
 	S.allNames = false;
 	const plan = planUpdate(S.current, S.selection, S.decided);
 	// a build the radio doesn't say: the build step, starting from the closest variant
@@ -1157,18 +1158,20 @@ function updateView() {
 		}
 		const p = S.now.probe, cur = S.current;
 		// the radio's own build, unless the build step has the selection (edits kept when the user comes back)
-		const plan = S.editBuild ? { preset: S.selection.matches(startCode), optional: [], dropped: [], startAsk: [], ready: true }
+		const plan = S.editBuild ? { preset: S.selection.matches(startCode), optional: [], dropped: [], unsure: [], startAsk: [], ready: true }
 			: planUpdate(cur, S.selection, S.decided);
 		// a custom build too big for the radio: the preset instead, unless the user picks Customize
-		let lost = null;
+		let lost = null, more = false;
 		if (!S.editBuild && S.unfit) {
 			const own = new Set(S.selection.on);
 			lost = moveToPreset(S.selection, S.unfit.preset);
+			more = [...S.selection.on].some((n) => !own.has(n) && !packCode(n));
 			if (!S.unfit.pick) {
 				S.selection.on = own;
 				for (const n of S.unfit.packs) S.selection.set(n, false);
 			}
 		}
+		if (!S.editBuild && S.roomAsk && !S.roomAsk.pick) for (const n of S.roomAsk.packs) S.selection.set(n, false);
 		// planUpdate sets the selection from the radio's build: what a too-big build left out stays out
 		if (!S.editBuild) for (const n of S.firmware?.dropped || S.build?.dropped || []) S.selection.set(n, false);
 		// an image built for another selection no longer applies
@@ -1186,7 +1189,7 @@ function updateView() {
 		// includes. A backup asked for first and not made yet stays on this page: Next waits for it as usual
 		const toEdit = () => {
 			S.editBuild = true;
-			S.unfit = null;
+			S.unfit = S.roomAsk = null;
 			const back = plan.optional.flatMap((o) => [o.name, ...o.parts]);
 			for (const n of back) S.selection.set(n, true);
 			S.customPicked = false;
@@ -1198,17 +1201,19 @@ function updateView() {
 		const edit = S.editBuild ? button(t("flash.update.keep_build"), () => {
 			S.editBuild = false;
 			render();	// the radio's own build again (planUpdate in the redraw)
-		}, { quiet: true }) : plan.optional.length || lost ? null : button(t("flash.update.edit_build"), toEdit, { quiet: true });
+		}, { quiet: true }) : plan.optional.length || plan.unsure.length || lost || S.roomAsk ? null : button(t("flash.update.edit_build"), toEdit, { quiet: true });
 		// features the variant no longer includes: one line, with Edit Build in it in place of the button
 		const line = (key, names, fmt = {}, nodes = {}) => {
 			const list = nameList(names, draw);
-			if (names.length === 1) list[0] = list[0].charAt(0).toLocaleUpperCase(LANG) + list[0].slice(1);
+			if (names.length === 1 && key !== "flash.update.unsure") list[0] = list[0].charAt(0).toLocaleUpperCase(LANG) + list[0].slice(1);
 			return h("p", { class: "small muted update-line" }, tNodes(key, { names: list, ...nodes }, { ...fmt, n: names.length }));
 		};
 		const optional = !plan.optional.length ? null : line("flash.update.optional", plan.optional.map((o) => o.name),
 			{ variant: vtitle(plan.preset) }, { edit: textLink(t("flash.update.edit_build"), toEdit) });
 		// features the radio's build had on that this release can't build on it: nothing to choose, so only said
 		const dropped = !plan.dropped.length ? null : line("flash.update.dropped", plan.dropped.map((d) => d.name), { radio: S.radio.name });
+		// features the radio's build may have had, which nothing the page can read says
+		const unsure = !plan.unsure.length ? null : line("flash.update.unsure", plan.unsure, {}, { edit: textLink(t("flash.update.edit_build"), toEdit) });
 		// a start language an earlier update may have set by mistake: the user keeps it or goes back to English
 		const askLang = plan.startAsk.map((n) => languageName(startCode(n))).join(", ");
 		const startAsk = !plan.startAsk.length ? null : h("div", { class: `notice ${START_KEEP in S.decided ? "info" : "action"} update-note` },
@@ -1220,10 +1225,10 @@ function updateView() {
 		const building = S.build && S.build.selection === selectionKey(S.selection);
 		// what the preset left out to fit with its language: read before the write
 		const moved = plan.preset || S.unfit?.preset;
-		const gone = S.editBuild || !moved || !S.firmware?.dropped?.length ? null : h("div", { class: "notice info", role: "status" },
+		const gone = S.editBuild || !moved || !mustRead(S.firmware) || !S.firmware.dropped?.length ? null : h("div", { class: "notice info", role: "status" },
 			h("p", {}, tNodes("flash.update.room", { names: nameList(grouped(S.selection, S.firmware.dropped).map((o) => o.name), draw),
 				edit: textLink(t("flash.update.edit_build"), toEdit) }, { build: presetText(moved) })));
-		const choice = !lost ? null : unfitChoice(presetText(S.unfit.preset), lost, draw);
+		const choice = S.roomAsk ? roomChoice(presetText(moved), draw) : !lost ? null : unfitChoice(presetText(S.unfit.preset), lost, more, draw);
 		const image = gone || (S.firmware ? imageReady()
 			: building && S.build.error ? buildErrorNotice(S.build.error)
 			: building ? h("p", { class: "muted", role: "status" }, spinner(), S.build.text) : null);
@@ -1237,27 +1242,31 @@ function updateView() {
 			h("dl", { class: "kv-list" },
 				h("dt", {}, t("flash.update.radio")), h("dd", {}, S.radio.name),
 				h("dt", {}, t("flash.update.version")), h("dd", {}, S.now.left ? updateVersion() : t("flash.update.from_to", { from: firmwareName(p.version), to: updateVersion() })),
-				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : edit, optional, dropped)),
+				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : edit, optional, unsure, dropped)),
 			S.now.left ? leftNotice(status, () => { S.now = null; draw(); })
 				: cur.kind === "unknown" ? notice(t("flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
 			S.editBuild ? null : startAsk, choice, S.now.left ? null : backup, backupPanel, image, status));
 		const busy = building && !S.build.error;
 		const go = async () => {
 			if (S.editBuild) return next();
-			if (S.unfit && !S.unfit.pick) {	// Customize: the build step, with the user's own build and how far over it is
-				const { error } = S.unfit;
+			const customize = [S.roomAsk, S.unfit].find((x) => x && !x.pick);
+			if (customize) {	// the build step, with the user's own build and how far over it is
+				const { error } = customize;
 				toEdit();
 				S.build = { selection: selectionKey(S.selection), error };
 				return render();
 			}
 			if (!S.firmware && S.sim) await ensureFirmware();
 			if (!S.firmware && !S.sim) {
-				await requestBuild(draw);
+				// what was left out so far stays out: agreed to, or from a try the service didn't answer
+				const out = S.roomAsk ? S.roomAsk.off : S.build?.error ? S.build.dropped : [];
+				for (const n of out) S.selection.set(n, false);
+				await requestBuild(draw, out);
 				if (mustRead(S.firmware)) return;	// stays on the step until its notice was read (leftOutNotice, droppedNotice)
 			}
 			if (S.firmware) next();
 		};
-		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(S.now.left ? "flash.c7.connect.continue" : S.editBuild || (S.unfit && !S.unfit.pick) ? "flash.update.to_build" : "flash.update.go"), go,
+		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(S.now.left ? "flash.c7.connect.continue" : S.editBuild || [S.roomAsk, S.unfit].some((x) => x && !x.pick) ? "flash.update.to_build" : "flash.update.go"), go,
 			{ primary: true, disabled: busy || (!S.editBuild && !plan.ready) || (S.updateBackup && !!backupPanel) }),
 			S.editBuild || plan.ready ? null : t("flash.update.start_first"));
 	};
@@ -1265,16 +1274,24 @@ function updateView() {
 	return out;
 }
 
-// The update's custom build is too big for the radio: the preset, picked already, or Customize
-function unfitChoice(title, lost, draw) {
-	const card = (pick, name, text) => h("button", { class: "choice", type: "button", role: "radio", "aria-checked": String(S.unfit.pick === pick),
-		onclick: () => { S.unfit.pick = pick; draw(); } }, h("strong", {}, name), text ? h("span", { class: "small" }, text) : null);
-	const names = new Intl.ListFormat(LANG, { type: "conjunction" }).format(lost.map((o) => featureName(o.name)));
-	return h("div", { class: "unfit", role: "status" }, h("p", { class: "small muted" }, t("flash.update.unfit")),
-		h("div", { class: "choice-grid", role: "radiogroup" },
-			card(S.unfit.preset, title, lost.length ? t("flash.update.unfit_lost", { names }) : null),
-			card(null, t("flash.update.customize"), t("flash.update.customize_text"))));
+// An update too big for the radio: what the page suggests (state.pick, picked already), or Customize (pick null)
+function fitChoice(state, why, pick, name, texts, draw) {
+	const card = (value, title, lines) => h("button", { class: "choice", type: "button", role: "radio", "aria-checked": String(state.pick === value),
+		onclick: () => { state.pick = value; draw(); } }, h("strong", {}, title), ...lines.filter(Boolean).map((text) => h("span", { class: "small" }, text)));
+	return h("div", { class: "unfit", role: "status" }, h("p", { class: "small muted" }, why),
+		h("div", { class: "choice-grid", role: "radiogroup" }, card(pick, name, texts),
+			card(null, t("flash.update.customize"), [t("flash.update.customize_text")])));
 }
+const listText = (names) => new Intl.ListFormat(LANG, { type: "conjunction" }).format(names.map(featureName));
+
+// A custom build: the preset. more: the preset has features the user's build has off
+const unfitChoice = (title, lost, more, draw) => fitChoice(S.unfit, t("flash.update.unfit"), S.unfit.preset, title,
+	[lost.length ? t("flash.update.unfit_lost", { names: listText(lost.map((o) => o.name)) }) : null, more ? t("flash.update.unfit_more") : null], draw);
+
+// A preset that fits only without satellite tracking (ROOM_ASK)
+const roomChoice = (title, draw) => fitChoice(S.roomAsk, t("flash.update.room_ask", { build: title }), true,
+	t("flash.update.room_without", { names: listText([ROOM_ASK]) }),
+	S.roomAsk.off.length > 1 ? [t("flash.update.room_also", { names: listText(S.roomAsk.off.filter((n) => n !== ROOM_ASK)) })] : [], draw);
 
 // ---------------------------------------------------------------------------------------------------------------
 // install and backup: the radio
@@ -1767,6 +1784,12 @@ async function requestBuild(redraw, dropped = []) {
 			// last. A custom build moves to Full if the user agrees
 			let off = update ? dropPresetPacks(sel, preset || "full") : dropOtherPacks(S.data.features, sel);
 			if (!off.length && preset && e.fit.memory === "flash") off = makeRoom(sel, e.fit.bytes);
+			if (!off) {	// asked once, without the features left out so far: satellite tracking alone may be enough
+				const packs = dropped.filter((n) => packCode(n));
+				S.roomAsk = { error: { text: fitText(e.fit), fit: e.fit }, off: [...packs, ROOM_ASK], packs: dropped, pick: true };
+				S.build = null;
+				return redraw();
+			}
 			if (!off.length && preset) off = dropOtherPacks(S.data.features, sel);
 			if (off.length) return requestBuild(redraw, [...dropped, ...off]);
 			if (update) {
@@ -1800,7 +1823,7 @@ function droppedNotice(fw) {
 	return notice(t("flash.build.langs_dropped", { languages: fw.dropped.map((n) => languageName(packCode(n))).join(", ") }), "info");
 }
 // The step waits for a click after a build with a notice to read
-const mustRead = (fw) => leftOut(fw).length > 0 || fw?.dropped?.length > 0;
+const mustRead = (fw) => leftOut(fw).length > 0 || (fw?.dropped || []).some((n) => !S.roomAsk?.off.includes(n));
 
 // Features the version being built doesn't have yet (the latest release, or a version link to an older one): the build
 // service leaves them out and lists them in the manifest

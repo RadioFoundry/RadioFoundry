@@ -316,15 +316,18 @@ Which build runs (`update.js` `currentBuild`), from VERSION ([debuglink.md](../s
 | `preset=custom`, the switches of its build a variant's (below) | that variant, with the languages it has | as above |
 | `preset=custom`, `off=` equal to a variant's in its release | that variant | as above |
 | `preset=custom`, `off=` | custom | every switch as it was; each feature added since is on if Full includes it, unless it needs one the build has off. A switch a kept feature now needs comes on with it. A feature it had on that now needs what the radio can't have is left out and named |
-| neither, or `preset=custom` without `off=` | its `features=` against the variants of its release, by the names `features=` can carry (`features.json` `reported`) | one exact match: that variant; else the build step, from the closest |
+| neither | its `features=` against the variants of its release, by the names `features=` can carry (`features.json` `reported`) | one exact match: that variant; else the build step, from the closest |
+| `preset=custom`, no `off=` (too long for the reply, on firmware that can't send it alone) | not known. `features=` names only some of the switches, so it can match a variant the build isn't | the build step, from the closest variant |
 
 An update never moves a radio off its variant, and never changes its start language unless the user picks one. The
 build service sets every switch on the make command line, so its builds said `preset=custom` until it passed
 `RFOUNDRY_PRESET`; for those, the page asks the service which build it made (`GET /v1/builds/match` with the radio's
 board, `git=` and `off=`: the largest build at that commit with none of `off=`). That record gives the build's exact
 switches, and every switch the build knew, so one newer than it is never taken as the user's choice. Without a record,
-what the build knew comes from its `git_time` and the time each switch came into the tree (`switchsince.js`), and what
-it has on is what it knew and `off=` doesn't name. Remove that table once no firmware from before the first release is
+what the build knew comes from its `git_time` and the time each switch came into the tree (`switchsince.js`), and from
+every name in its `off=`, its `features=` and its release. What it has on is what it knew and `off=` doesn't name. A new
+switch needs its entry in `switchsince.js` (a host test checks it). The page names a switch it leaves out when nothing
+says whether the build has it (`planUpdate` `unsure`). Remove that table once no firmware from before the first release is
 left to update.
 
 The switches are a variant's (`variantByRecord`) when they equal today's, not counting languages, the feature matrix's
@@ -344,8 +347,8 @@ press. Nothing is written before it.
 
 | Radio's build | What is left out, in this order |
 |---|---|
-| a preset | the languages the preset came with, except the one the radio starts in; then features from `ROOM` (`update.js`), as few as their sizes in `features.json` say are needed (`makeRoom`); last, the languages the user added. The page names all of it |
-| custom | the same languages first. If that isn't enough, the page offers Full, already selected, with what it doesn't include, and **Customize**, which opens **Edit Build** with the user's own build and how much is over. Full keeps the radio's languages (`moveToPreset`) and then makes room as a preset does |
+| a preset | the languages the preset came with, except the one the radio starts in; then small features from `ROOM` (`update.js`), as few as their sizes in `features.json` say are needed (`makeRoom`); last, the languages the user added. The page names all of it. When `ROOM` isn't enough, it asks before it leaves out satellite tracking (`ROOM_ASK`): **Without satellite tracking**, already selected, or **Customize** |
+| custom | the same languages first. If that isn't enough, the page offers Full, already selected, with what it doesn't include and whether it turns on features the user has off, and **Customize**, which opens **Edit Build** with the user's own build and how much is over. Full keeps the radio's languages (`moveToPreset`) and then makes room as a preset does |
 
 The sizes are estimates, so a build can still be too big; the page then leaves out more and builds again.
 

@@ -5,7 +5,8 @@
 // build or the release it came from says which; for a build with neither, this table and the build's git_time do.
 //
 // Only builds from before the first release need it: a release lists every switch it knew. A switch missing here
-// counts as newer than every build. No DOM here, so the host tests check it.
+// counts as newer than every build, unless the radio names it, so each new switch needs its entry (a host test checks
+// it). No DOM here, so the host tests check it.
 
 import { startKnownAt } from "./langsuggest.js";
 
@@ -43,6 +44,9 @@ const SINCE = [
 	[1797711094, "BT,BT_AUDIO,BT_HOSTLINK,BT01"],
 	[1797818391, "FOTA,FOTA_UNSIGNED"],
 ];
+
+// Whether the table (or START_SINCE) says when a switch came
+export const hasTime = (name) => knownAt([name], Infinity).has(name);
 
 // The switches of names a build made at gitTime (VERSION git_time) knew; null when the build doesn't say its time
 export function knownAt(names, gitTime) {
