@@ -148,8 +148,8 @@ with a toast, Up / Down or the knob switch N / S or E / W, BACK takes the last d
 the editor unchanged), OK saves with the places not typed as zeros. The editor starts with the stored value shown;
 the first digit starts over. Altitude takes whole meters from -500 to 9999: Up / Down switches it below sea level, a
 change past -500 is refused with a toast, and OK saves it. With no digit typed the stored value stays, and "Not set"
-stays "Not set". Satellite passes need it: a fixed position without an altitude
-leaves their list unavailable ([satellite.md](satellite.md) 5).
+stays "Not set". Taking back every digit typed leaves the field empty, and OK then stores "Not set". Satellite passes
+need the altitude: a fixed position without one leaves their list unavailable ([satellite.md](satellite.md) 5).
 
 The ambiguity is set over the debug link.
 

@@ -29,7 +29,7 @@ static uint8_t pos_n;			// digits typed (0 = showing the stored value)
 static char pos_digits[POS_DIGITS_MAX + 1];
 static uint32_t pos_stored;		// the stored value, 1e-4 degree
 static bool pos_neg;			// south / west / below sea level
-static bool pos_unset;			// the altitude had no value when the editor opened
+static bool pos_unset;			// no altitude: none stored, or BACK took back every digit typed
 
 static uint8_t pos_int_digits(uint16_t row) { return row == PP_LAT ? 2u : 3u; }
 static uint32_t pos_max(uint16_t row) { return row == PP_LAT ? 900000u : 1800000u; }	// 1e-4 degree
@@ -99,7 +99,7 @@ static void pos_item(uint16_t i, ui_item_t *it)
 			it->flags |= UI_ITEM_EDIT;
 			if (pos_neg)
 				sb_chr(&b, '-');
-			if (pos_n == 0) {
+			if (pos_n == 0 && !pos_unset) {
 				sb_u32(&b, pos_stored, 1);
 			} else {
 				for (uint8_t k = 0; k < pos_n; k++)
@@ -151,9 +151,12 @@ static void pos_save(uint16_t row)
 {
 	if (row == PP_ALT) {
 		int32_t v = (int32_t)(pos_n != 0 ? alt_typed() : pos_stored);
-		if (pos_n != 0 || !pos_unset) {	// OK with nothing typed leaves "Not set": 0 m is an altitude
-			(void)ui_svc_setting_set(UI_SET_POS_FIXED_ALT, pos_neg ? -v : v);
+		if (pos_n == 0 && pos_unset) {
+			v = POSITION_ALT_NONE;	// an empty field is "Not set": 0 m is an altitude
+		} else if (pos_neg) {
+			v = -v;
 		}
+		(void)ui_svc_setting_set(UI_SET_POS_FIXED_ALT, v);
 		pos_editing = false;
 		return;
 	}
@@ -230,6 +233,11 @@ static bool pos_key(const input_event_t *ev)
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
 		if (pos_n != 0) {
 			pos_n--;	// the last digit back
+			if (row == PP_ALT && pos_n == 0) {	// all of them: the field is empty, and OK clears the altitude
+				pos_unset = true;
+				pos_neg = false;
+				pos_stored = 0;
+			}
 		} else {
 			pos_editing = false;	// nothing typed: leave without a change
 		}
