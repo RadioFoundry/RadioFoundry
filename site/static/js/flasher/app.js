@@ -89,6 +89,7 @@ function errorText(e) {
 	const withRaw = (key) => `${t(key)} (${raw})`;
 	if (e instanceof NetworkModeError) return t("flash.net.found");
 	// the cable's own fault (a port that never opened, an adapter that stopped taking data): what it is, then what to do
+	if (e instanceof CableError && e.code === "unreliable_usb") return withRaw("flash.cable.unreliable_usb");	// no cable to replace
 	if (e instanceof CableError) return `${withRaw(`flash.cable.${e.code}`)} ${t("flash.cable.fix")}`;
 	const browser = browserErrorKey(e);
 	if (browser) return ["flash.err.no_device", "flash.err.security", "flash.err.gesture"].includes(browser) ? t(browser) : withRaw(browser);

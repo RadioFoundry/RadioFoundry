@@ -742,6 +742,16 @@ export function makeStockRoutes(host) {
 			throw new Error(t("flash.iap.no_update_mode"));
 		}
 
+		// What the wait for update mode heard since `from`, as the likely reason it ended without one; null for a port that
+		// doesn't count. Nothing at all, not even the line errors a radio's power switch makes: no contact
+		function noUpdateMode(from) {
+			const s = c.stream;
+			if (typeof s?.received !== "number" || typeof from.bytes !== "number") return null;
+			const bytes = s.received - from.bytes, errors = (s.lineErrors || 0) - from.errors, echo = !!c.loader?.echoing;
+			diag.note("update mode wait ended", { bytes, errors, echo });
+			return t(echo ? "flash.iap.echo" : bytes || errors ? "flash.iap.heard" : "flash.cable.rom_silent");
+		}
+
 		async function run() {
 			go.disabled = true;
 			careful.hidden = false;
@@ -771,16 +781,21 @@ export function makeStockRoutes(host) {
 			let writing = false, erasing = null;
 			const watch = setInterval(() => { if (!writing && left()) stop.abort(); }, 250);
 			const started = ctx.flashStarted(report);
+			const from = { bytes: c.stream?.received, errors: c.stream?.lineErrors || 0 };
+			let waited = false;
 			try {
 				// A loader that identified itself (bfloader.js ready) answers that once per power-on: the session keeps it
 				// for the next try. After a write started, a try needs the radio switched off and into update mode again
 				// (flash.iap.retry_how), which a new listen waits for
 				const loader = c.loader?.ready && c.loader.s === c.stream ? c.loader : (c.loader = makeLoader(c));
 				loader.onTune = tuningIn(status);
+				loader.onEcho = (on) => fill(status, on ? notice(t("flash.iap.echo"), "info") : null, h("p", { class: "muted c7-big" }, spinner(), " ", t("flash.iap.listening")));
+				waited = !c.iapReady && !loader.ready;
 				// a loader that answered the probe is waiting already: its banner was printed before the page asked
 				if (c.iapReady) c.iapReady = false;
 				else if (!loader.ready && silent) await probeUntil(loader, stop.signal);
 				else if (!loader.ready) await loader.listen(LISTEN_MS, { signal: stop.signal });
+				waited = false;
 				if (left()) throw new Error("stopped");
 				if (!allowed()) throw new Error(t("flash.variant.nothing_written"));
 				writing = true;
@@ -816,9 +831,10 @@ export function makeStockRoutes(host) {
 				const cableLoses = c.blockFails >= 2 ? h("div", { class: "notice bad" }, h("p", {}, h("b", {}, t("flash.cable.fault_title"))),
 					h("p", {}, t("flash.cable.blocks_lost", { tries: c.blockFails })), h("p", {}, t("flash.cable.blocks_fix"))) : null;
 				if (cableLoses) diag.note("cable fault", { code: "blocks_lost", tries: c.blockFails, block: e.block });
+				const why = waited && !stopped ? noUpdateMode(from) : null;
 				// one notice and one line on what to do: the error notice carries the help links already
 				careful.hidden = true;
-				fill(status, (stopped ? notice(t("flash.iap.cancelled"), "info") : errorNotice(t("flash.iap.failed", { error: ctx.errorText(e) }))), cableLoses,
+				fill(status, (stopped ? notice(t("flash.iap.cancelled"), "info") : errorNotice(t("flash.iap.failed", { error: ctx.errorText(e) }))), cableLoses, why ? h("p", {}, why) : null,
 					// with the cable at fault, the retry steps come after the cable change the warning asks for
 					stopped ? null : h("p", {}, t("flash.iap.retry_safe"), cableLoses ? null : [" ", t("flash.iap.retry_how")]));
 				prog.el.hidden = true;

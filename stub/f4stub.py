@@ -765,6 +765,8 @@ class F4Radio(stubtool.Radio):
 
     def __init__(self, port, log=print, retries=3, reopen=None, target=None):
         super().__init__(port, log=log, retries=retries)
+        orig = getattr(reopen, "orig", None)
+        self.own_usb = orig is not None and (orig.vid, orig.pid) == STUB_USB_ID
         self.reopen = reopen
         self.target = target
         self.flash_kb = 0

@@ -217,6 +217,27 @@ test("Baofeng updater: steps 1-3 once per power-on; the instance that did them w
 	assert.ok(fake.done && !fake.errors.length && equal(fake.image(), img));
 });
 
+test("Baofeng updater: the page's own byte coming back is told after a while, and forgotten once the radio is on", async () => {
+	const { s, fake } = bench();
+	let on = false;
+	const said = [];
+	s.write = async (b) => { if (on) fake.feed(b); else s.buf = b.slice(); };
+	const l = loaderOn(s, { echoAfter: 150 });
+	l.onEcho = (x) => { said.push(x); if (x) on = true; };
+	await l.listen(5000);
+	assert.deepEqual(said, [true]);
+	assert.ok(l.ready && !l.echoing);
+	// silence after it: no echo any more
+	const b = bench({ silent: true });
+	let n = 0;
+	b.s.write = async (x) => { b.s.buf = ++n < 5 ? x.slice() : new Uint8Array(0); };
+	const k = loaderOn(b.s, { echoAfter: 100 }), told = [];
+	k.onEcho = (x) => told.push(x);
+	await assert.rejects(k.listen(500), /did not report update mode/);
+	assert.deepEqual(told, [true, false]);
+	assert.equal(k.echoing, false);
+});
+
 // ---- the install the page writes that way
 
 async function withFile() {
