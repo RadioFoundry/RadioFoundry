@@ -4,11 +4,6 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
-// A board changes a setting in boards/<id>/freertos_board.h, read first; every setting below it is a default
-#if __has_include("freertos_board.h")
-#include "freertos_board.h"
-#endif
-
 #include <stdint.h>
 extern uint32_t SystemCoreClock;
 #ifndef __ASSEMBLER__
