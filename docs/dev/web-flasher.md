@@ -275,6 +275,13 @@ and the tag `adapter_chip`.
 2. Each checked file: `POST /v1/reports/{id}/files?kind=stock|backup|readout&name=&token=`, `application/octet-stream`.
    A refused file (413, 409, 410, 429, ...) is listed under the result. The report still counts.
 
+The trail ends with the crash record of the last RadioFoundry radio the page talked to (`crash.js`, `Link.crash()`, read
+with VERSION when the build has the crash log): what kind of crash, the task, the addresses, the build and where the
+other tasks were. The general registers and the stack words are left out, since they are the radio's memory and can
+hold a contact, a message or a key. The record is not a step of the log, so automatic error reports and the flash log
+never carry it. The radio forgets it when it loses power ([crash-log.md](../spec/crash-log.md) 2), so it is there only
+if the radio wasn't switched off since the crash.
+
 The files offered are the vendor file picked, the internal flash read and the last backup the page saved. All are
 checked by default. The message and the email address are optional. The dialog says what is sent and that files and
 the address are deleted within 90 days. It works with `?reporting=0`, since the user sends it. `#sim` answers

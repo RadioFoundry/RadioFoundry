@@ -176,6 +176,7 @@ test("Report a Problem: what is sent, the files checked by default, both fields 
 	diag.reset();
 	diag.note("file picked", { name: "stock.bin", size: 3 });
 	diag.note("write plan merge: erase 3,4; write 3:app; keep -; 9 blocks");
+	diag.setCrash(["radio crash record: fault in audio at 0x00012345"]);
 	const attachments = () => [
 		{ name: "stock.bin", kind: "stock", size: 3, checked: true, label: "The stock firmware file: stock.bin", data: () => new Uint8Array([1, 2, 3]) },
 		{ name: "internal-flash.bin", kind: "readout", size: 2048, checked: true, label: "The firmware read from the radio", data: () => new Uint8Array(2048) },
@@ -214,6 +215,7 @@ test("Report a Problem: what is sent, the files checked by default, both fields 
 	assert.deepEqual(body.adapter, META.adapter);
 	assert.deepEqual(body.decisions, META.decisions);
 	assert.ok(body.trail.some((l) => l.includes("write plan merge")), "the trail");
+	assert.equal(body.trail.at(-1), "radio crash record: fault in audio at 0x00012345");
 	assert.deepEqual(posts.slice(1).map((c) => c.url.searchParams.get("kind")), ["stock", "readout"]);
 	const after = d.textContent;
 	assert.ok(after.includes("Report sent: R7K2. Quote it if you write to us."));

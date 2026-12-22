@@ -390,7 +390,9 @@ page walks through the update mode. See also [Troubleshooting](20-troubleshootin
 
 **Report a Problem** sits under every failure, in the bar of buttons under every step and on the Verify step. Use it
 when the page seems stuck with no error, before reloading: a reload loses its log. It sends what the installer decided
-and its last steps. You can add a message, an email address for a reply and the files it lists (the stock firmware
+and its last steps, and where the radio's firmware last crashed if it did (leave the radio on after a crash, because
+the record is lost when it is switched off).
+You can add a message, an email address for a reply and the files it lists (the stock firmware
 file, a backup, the firmware read from the radio). A backup holds your channels, contacts and the radio's calibration:
 uncheck it to leave it out. Attached files and your email address are deleted within 90 days.
 

@@ -7,7 +7,8 @@
 // option an install learned (origversion.js).
 
 import { be32, concat, le32, sleep, u16be, u16le, u32le, toHex } from "./bytes.js";
-import { wire, note } from "../diag.js";
+import { wire, note, setCrash } from "../diag.js";
+import { VIEW_CRASH, crashLines } from "./crash.js";
 import { serialApi, usbSerialNeeded, UsbSerialPort } from "./usbserial.js";
 import { usbSerialChip, CABLE_FILTERS } from "./adapter.js";
 
@@ -449,6 +450,17 @@ export class Link {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
 	}
 
+	// The crash record from before this start, as a report's lines (crash.js); [] without one, or from a firmware without
+	// the crash log. version: this radio's VERSION answer, which says whether it has one
+	async crash(version) {
+		if (!/\bCRASH_LOG\b/.test(version?.features || "")) return [];
+		try {
+			return crashLines(parseKv(new TextDecoder().decode(await this.request(CMD.GET_VIEW, new Uint8Array([VIEW_CRASH])))), version);
+		} catch (e) {
+			return [];	// a report does without it
+		}
+	}
+
 	// SUPPORT INFO (debuglink.md 3.29): {source, repo, hw.<part>, image.addr, image.size}; null from firmware without
 	// the command (status 1 unknown, 4 not built in)
 	async support() {
@@ -638,6 +650,7 @@ export async function probe(link) {
 		const v = await link.version();
 		let chip = null;
 		try { chip = await link.chip(); } catch (e) { /* older firmware */ }
+		setCrash(await link.crash(v));
 		return { board: v.board, git: v.git, codec: v.codec, features: v.features || "", display: v.display, version: v, chip };
 	} catch (e) {
 		link.probeError = e;

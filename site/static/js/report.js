@@ -246,7 +246,7 @@ export function reportDialog() {
 		send.disabled = true;
 		result.replaceChildren(h("p", { class: "muted" }, t("report.sending")));
 		try {
-			const meta = { ...backend.meta(), trail: diag.trail(200).map((l) => diag.scrub(l)) };
+			const meta = { ...backend.meta(), trail: [...diag.trail(200), ...diag.crashRecord()].map((l) => diag.scrub(l)) };
 			const body = reportBody(meta, { message: text.value, contact: email.value, result: meta.result || "failed" });
 			const r = await sendProblemReport({ api: backend.api, body, files: picked(), ...(backend.practice?.() ? { fetchFn: practiceFetch } : {}) });
 			diag.note("problem report sent", { id: r.id, files: r.sent.length, refused: r.refused.map((x) => x.why) });
