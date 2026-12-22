@@ -67,6 +67,18 @@ static bool walk_ok(const uint8_t *data, uint16_t len, uint16_t *count)
 
 // The area in flash, checked (magic, version, bounds, CRC, every entry inside the data). On CODEPLUG_KV_VALID: where
 // the data starts, its length and its CRC. Under storage_lock
+static uint8_t kv_serial;	// codeplug_kv_serial(): one byte, only compared for a change
+
+// The last area found valid: its header and entry count, and codeplug_kv_serial() then. A later check that reads the
+// same header at the same serial skips the CRC and framing walks; any rewrite changes the CRC or the length, and the
+// raw writers (CPS, TFTP) move the serial. RAM is lost at a restart, so writes outside the firmware are checked
+static struct {
+	uint32_t crc;
+	uint16_t len, count;
+	uint8_t hdr, serial;
+	bool ok;
+} checked;
+
 static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *count, uint32_t *crc)
 {
 	uint8_t b[CODEPLUG_KV_HDR];	// small chunks: no RAM of its own, little stack (the debug link's view runs deep)
@@ -81,6 +93,11 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
 		return s;
 	}
 	*data = a + hdr;
+	uint8_t serial = codeplug_kv_serial();
+	if (checked.ok && checked.crc == *crc && checked.len == *len && checked.hdr == hdr && checked.serial == serial) {
+		*count = checked.count;
+		return CODEPLUG_KV_VALID;
+	}
 	uint32_t c = 0, at = 0, entry = 0;
 	while (at < *len) {
 		uint32_t n = *len - at < sizeof(b) ? *len - at : sizeof(b);
@@ -101,6 +118,12 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
 		entry += ENTRY_HDR + get16(&b[2]);
 		(*count)++;
 	}
+	checked.crc = *crc;
+	checked.len = *len;
+	checked.count = *count;
+	checked.hdr = (uint8_t)hdr;
+	checked.serial = serial;
+	checked.ok = true;
 	return CODEPLUG_KV_VALID;
 }
 
@@ -192,8 +215,6 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 	storage_unlock();
 	return found;
 }
-
-static uint8_t kv_serial;	// codeplug_kv_serial(): one byte, only compared for a change
 
 uint8_t codeplug_kv_serial(void)
 {

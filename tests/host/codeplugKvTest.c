@@ -450,6 +450,38 @@ static void test_keep(void)
 	CHECK(!codeplug_kv_keep(AREA, file));
 }
 
+// The check is cached: a second lookup at the same serial reads no more than a header and entries; a rewrite through
+// the store, a raw rewrite with a new header, or a move of the codeplug serial checks the area again
+static void test_check_cache(void)
+{
+	uint8_t v[8], d[16];
+	fresh();
+	for (uint16_t k = 0; k < 100; k++) {
+		CHECK(codeplug_kv_set(0x7000 + k, "\x00\x00\x00\x00\x00\x00\x00\x00", 8));
+	}
+	uint32_t at = sim_flash_reads();
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8);
+	uint32_t first = sim_flash_reads() - at;
+	at = sim_flash_reads();
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8);
+	uint32_t again = sim_flash_reads() - at;
+	CHECK(first > 20u * again);		// the first pays for 100 entries' CRC and framing, the second for one lookup
+	CHECK(codeplug_kv_set(0x7000, "\x05", 1));
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 1 && v[0] == 5);
+	uint16_t len = entry(d, CODEPLUG_KEY_ARS_SERVER, "\x07\x00\x00\x00", 4);
+	raw_area(d, len, 1, 16, false);	// another tool's area: a new CRC and length, seen without a serial move
+	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) < 0);
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4 && v[0] == 7);
+	raw_area(d, len, 1, 16, true);	// a bad CRC
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) < 0);
+	raw_area(d, len, 1, 16, false);
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4);
+	sim_flash_data[AREA + 16 + 4] ^= 1;	// a flip under the same header: unseen until the serial moves
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4);
+	codeplug_reload();
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) < 0);
+}
+
 // A scalar is 1 to 8 bytes, zero-extended; what a u32 reader can't hold reads as absent (spec 3.1)
 static void test_scalar(void)
 {
@@ -598,6 +630,7 @@ int main(void)
 	test_batch();
 	test_remove();
 	test_walk();
+	test_check_cache();
 	test_keep();
 	test_scalar();
 	test_head();
