@@ -14,7 +14,7 @@
 
 import { be32, concat, crc32, le32, sleep, u32le } from "./bytes.js";
 import { decodeBlock } from "./lz4.js";
-import { CableError, Link, LinkError, crc16 } from "./link.js";
+import { CMD, CableError, Link, LinkError, crc16 } from "./link.js";
 import * as protect from "./protect.js";
 
 // USB-serial chips known to take the boot ROM load well (adapter.js names a cable by these)
@@ -131,7 +131,7 @@ export function wholeRate(hz, nominal) {
 	if (!(hz > 1e6 && hz < 4e8)) return null;
 	return Math.floor(hz / (16 * Math.max(1, Math.round(hz / (16 * nominal)))));
 }
-// The rx2 link's STUB frame (docs/spec/rx2-link.md 2): the second SoC's RadioFoundry starts its first stage
+// The rx2 link's STUB frame (docs/spec/rx2-link.md 2): the second SoC's RadioFoundry starts its BL2
 export const RX2_STUB = 0x05, RX2_STUB_MAGIC = 0x53545542;
 export function rx2Frame(type, seq, payload) {
 	const body = concat(new Uint8Array([payload.length, type, seq]), payload);
@@ -654,7 +654,7 @@ export class Stub {
 
 	// The second SoC through this stub, running on the first (docs/spec/rx2-link.md 4.2): the first SoC's UART to it gets
 	// its pins (bridge.mux: address, bits to set), the stub passes the cable through (PASS), and the rx2 STUB frame sends
-	// the second SoC's RadioFoundry to its first stage, which then offers the boot ROM's handshake (waitForRom). A
+	// the second SoC's RadioFoundry to its BL2, which then offers the boot ROM's handshake (waitForRom). A
 	// second SoC still in a stub from an earlier run is silent instead. Throws when the stub has no PASS
 	async passTo(bridge) {
 		const [addr, bits] = bridge.mux;
@@ -725,7 +725,7 @@ export class Stub {
 	}
 
 	// entry: where RadioFoundry jumps (the offered load address unless the stub runs elsewhere, as the STM32F4 one does)
-	async enterFromRFoundry(image, progress = () => {}, { entry = null } = {}) {
+	async enterFromRFoundry(image, progress = () => {}, { entry = null, restarted = false } = {}) {
 		const link = new Link(this.s);
 		const dl = async (payload, what) => {
 			let last;
@@ -741,7 +741,10 @@ export class Stub {
 		};
 		const offer = await Stub.rfoundryOffer(link, { strict: true });
 		if (!offer) throw new StubError("this RadioFoundry build cannot hand over to the loader (built without CONFIG_STUB_ENTRY)");
-		if (image.length > offer.size) throw new StubError(`the stub (${image.length} bytes) does not fit RadioFoundry's free RAM (${offer.size} bytes)`);
+		if (image.length > offer.size) {
+			if (!restarted && (await this.restartToLoader(link))) return this.enterFromRFoundry(image, progress, { entry, restarted: true });
+			throw new StubError(`the stub (${image.length} bytes) does not fit RadioFoundry's free RAM (${offer.size} bytes)`);
+		}
 		if (entry === null) univFits(image, offer.load, [offer.load, offer.size]);
 		this.log(`RadioFoundry offers ${offer.size} bytes of RAM at 0x${offer.load.toString(16)}; sending the ${image.length}-byte stub`);
 		await dl(concat(new Uint8Array([1]), le32(STUB_MAGIC), le32(image.length), le32(crc32(image)), le32(entry ?? offer.load)), "the stub transfer");
@@ -754,6 +757,34 @@ export class Stub {
 		this.log("RadioFoundry is jumping to the stub");
 		this.jumped = true;
 		await this.afterJump();
+	}
+
+	// A build whose free RAM is too small for the stub: RadioFoundry restarts into its BL2's loader (debug link
+	// REBOOT mode 2), which offers the stub the RAM the application used, and the stub goes in from there. False when the
+	// radio refuses (a build without that loader) or the loader doesn't answer within reconnectMs
+	async restartToLoader(link) {
+		if (!this.reopen) return false;
+		const chip = await link.chip().catch(() => null);
+		if (!chip) return false;
+		try {
+			await link.request(CMD.REBOOT, concat(new Uint8Array([2]), le32(chip.token)));
+		} catch (e) {
+			if (e instanceof LinkError) return false;
+			throw e;
+		}
+		this.log("RadioFoundry has too little free RAM for the stub: restarting into its BL2's loader");
+		await sleep(1000);
+		try { await this.s.close?.(); } catch (e) { /* gone */ }
+		const end = Date.now() + this.reconnectMs;
+		for (let pause = 300; Date.now() < end; pause = Math.min(pause * 2, 2000)) {
+			await sleep(pause);
+			try {
+				this.s = await this.reopen();
+				if (await Stub.rfoundryOffer(new Link(this.s))) return true;
+				await this.s.close?.();
+			} catch (e) { /* not back yet */ }
+		}
+		return false;
 	}
 
 	async afterJump() {

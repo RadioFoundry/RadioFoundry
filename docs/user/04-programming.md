@@ -67,8 +67,8 @@ A radio whose memory chip is too small for RadioFoundry's settings area can't st
 says so instead of reading it ([radios](23-radios.md) lists the models where this can happen).
 
 Write to Radio is blocked while the **Problems** tab lists errors, such as a name that is too long or a frequency that
-isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel without a TX contact, don't
-block it.
+isn't valid. Warnings, such as a frequency outside the radio's bands or a DMR channel with neither a TX contact nor a
+talkgroup in its RX group list ([PTT calls talkgroup 9](09-dmr.md)), don't block it.
 
 A browser can't reach a radio in USB network mode. There, choose **Save > For USB Network** and send the file with
 TFTP ([USB network](15-usb-network.md#programming-over-the-network)).
@@ -210,7 +210,7 @@ transmit.
 | Control channel NAC | Blank: any |
 | Control channels | RX in MHz, tried top to bottom. TX, identifier and channel number can stay 0 when the control channel announces them |
 | Skip encrypted calls | Don't follow a grant for an encrypted call |
-| Hold after a call | Seconds on the voice channel after a call ends. 0: back to the control channel at once |
+| Hold after a call | Seconds the radio waits for a reply after a call's last voice. Calls to other talk groups are not followed meanwhile. With **Follow every group of the system** on, 0 returns to the control channel at once, so a quick reply can be missed |
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |
 | Change site below (sites and roaming) | Kept in the codeplug; the radio doesn't change site on signal level yet |
 
@@ -273,6 +273,9 @@ zone's channels). Save a table first to see the columns. An import matches rows 
 name. A file can hold only some columns; the others keep their values. Records missing from the file are removed.
 A new channel takes the editor's defaults for the columns the file leaves out, except its TX frequency: without one
 in the file it transmits on its RX frequency, and with one the editor can't read it is receive only.
+The editor reads files saved as UTF-8, GBK (Chinese) or Windows-1252 (Western European), the encodings spreadsheet
+programs use.
+In the Mode column, Analog is read as FM and Digital as DMR. A new channel with any other mode, such as NXDN, is skipped.
 Values the editor can't take are listed by row and column after the import. A channel's TX timeout rounds up to the
 next 15 s step, as the radio stores it (100 s becomes 105 s).
 
@@ -283,7 +286,7 @@ shortened. Saving as qdmr YAML lists what qdmr's format can't hold: SFR settings
 and locations, which are rounded to 6-character grid locators (about 5 km). The Tools page converts between qdmr YAML
 and codeplug files too, and converts an original firmware codeplug to either.
 
-Systems, channel modes (Tier III, P25, NXDN) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
+Systems, channel modes (Tier III, P25, NXDN, YSF) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
 block. qdmr opens the file and ignores the block, and never writes one: save from the Codeplug Editor to keep the block.
 Opening a file with the block replaces the codeplug's systems too. Opening a file without one, such as any file qdmr
 wrote, keeps the systems. Keys are never saved in the file: when the file is opened again in a codeplug that has the

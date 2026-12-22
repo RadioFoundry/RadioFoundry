@@ -20,7 +20,7 @@ DEFAULT_FILE = "~/.config/rfoundry/hil.toml"
 TX_TOL_MHZ = 1e-6
 
 # The digital modes' test frequencies that default to --dmr-freq
-DMR_FREQ_DEFAULT = ("p25-mhz", "nxdn-mhz")
+DMR_FREQ_DEFAULT = ("p25-mhz", "nxdn-mhz", "ysf-mhz")
 
 # option name -> (type, help, the radio or the bench transmits on it)
 RIG = {

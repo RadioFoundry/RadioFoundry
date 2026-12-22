@@ -170,6 +170,10 @@ class Site:
 			r["image"] = "static/img/radios/%s.svg" % b["id"]
 			r["frame_image"] = "static/img/radios/%s-frame.svg" % b["id"]
 			r["frame_geometry"] = b["frame_geometry"]
+			# the other bodies it ships in (board.toml looks): the flasher's radio step shows each as its own card, and
+			# the one picked is the model it stamps (stamp.js)
+			r["looks"] = [{"id": lk["id"], "name": lk["name"], "also": list(lk.get("also", [])), "model": lk.get("model"),
+				       "image": "static/img/radios/%s-%s.svg" % (b["id"], lk["id"])} for lk in b["looks"]]
 			radios.append(r)
 		planned = [{"radio": p["radio"], "support": p["support"], "status": p["status"], "pr": p["pr"],
 			    "hardware_needed": p["hardware_needed"]} for p in self.planned]
@@ -497,16 +501,16 @@ class Site:
 
 	def bands(self, lang, b):
 		"""The board's transmit bands, then the receive-only ones its hardware can have: air band AM and broadcast FM
-		unless the board lists the switch unsupported (a part the board's code doesn't drive yet still counts)."""
+		unless the board lists the switch unsupported or its code isn't written yet."""
 		extra = [self.t(lang, "radio.bands_" + k) for sw, k in (("AM_RX", "am"), ("BCAST_FM", "bcast"))
-			 if sw not in b["unsupported"]]
+			 if sw not in b["unsupported"] and sw not in b["not_written"]]
 		return " · ".join([b["bands"]] + extra)
 
 	def modes(self, lang, b):
-		"""The voice modes the board's default build runs, "FM·DMR·P25·NXDN": its switches, so a mode the board can't
-		run yet is left out. The names are the same in every language."""
+		"""The voice modes the board's default build runs, "FM·DMR·P25·NXDN·YSF": its switches, so a mode the board
+		can't run yet is left out. The names are the same in every language."""
 		on = b["config"]["full"]
-		return "·".join(["FM"] + [m for m in ("DMR", "P25", "NXDN") if m in on])
+		return "·".join(["FM"] + [m for m in ("DMR", "P25", "NXDN", "YSF") if m in on])
 
 	def radio_card(self, lang, b):
 		"""The board's card, then one per other body it ships in (board.toml looks), each with its own drawing and the

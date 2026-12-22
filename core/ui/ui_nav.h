@@ -13,6 +13,7 @@
 #include "ui_svc.h"
 #include "i18n.h"
 #include "config.h"	// the switches that shape the types below
+#include "fmt.h"
 
 typedef enum {
 	SCR_HOME, SCR_QUICK, SCR_HUB, SCR_FIND, SCR_ACTIONS, SCR_CONTACTS, SCR_MESSAGES, SCR_MESSAGE, SCR_COMPOSE,
@@ -142,7 +143,7 @@ typedef struct {
 // Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
 void ui_rooms_open(void);
 #endif
-#if CONFIG_CHANNEL_EDIT
+#if CONFIG_CHANNEL_EDIT || UI_BT
 // Text entry for another screen's field: target holds max characters; done runs once the text is kept
 void ui_menus_text(char *target, uint8_t max, void (*done)(void));
 #endif
@@ -170,6 +171,10 @@ void ui_toast(const char *text);
 bool ui_try_save_channel(void);
 void ui_dirty(void);
 bool ui_about_busy(void);	// About is still working out the image hash: redraw it at the fast rate (CONFIG_SUPPORT_INFO)
+// The one buffer for the text a page builds as it draws (a list's body, About): starts *b over it, returns its start.
+// Only a screen's body() or its own draw() calls it (never item(), title() or a hint): the text is rebuilt on every
+// draw and never kept
+char *ui_page_text(sbuf_t *b);
 // The focused row changed: tell the radio what PTT would talk to now
 void ui_focus_changed(void);
 // Open the actions for a target (SCR_ACTIONS)
@@ -204,6 +209,7 @@ void ui_dual_select(uint8_t pane);		// PTT and the keys on pane 0 (A) or 1 (B)
 void ui_dual_ab_key(void);			// the A/B key: the other channel (a toast when the watch is off)
 bool ui_dual_zone_step(int dir);		// the zone keys: the selected channel's zone (false: the watch is off)
 bool ui_dual_zone_home(void);			// the Home zone key: the selected channel to the first zone (same)
+bool ui_dual_zone_pick(uint16_t zi);		// Zones list, Find: the selected channel to zone zi, then Home (same)
 void ui_dual_key(void);				// the Dual watch key: on (the last B, or the picker) / off
 bool ui_dual_home_key(const input_event_t *ev);	// Home's keys while it runs (true: used)
 bool ui_dual_tick(const radio_view_t *v, uint32_t now);	// true: redraw

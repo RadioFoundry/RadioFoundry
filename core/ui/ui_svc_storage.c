@@ -1312,13 +1312,33 @@ static void save_channel_job(void *ctx)
 	radio_req_clear_temporary();
 }
 
+#if CONFIG_DUAL_WATCH
+static const radio_view_t *selected;	// ui_svc_selected_view: the UI's, NULL the radio's
+
+void ui_svc_selected_view(const radio_view_t *v)
+{
+	selected = v;
+}
+#endif
+
+// The view a save acts on, in ui_svc_view: in dual watch the selected channel's wherever the receiver is, as the
+// requests after it do (RQ_SELECTED, #1843)
+static void selected_view(void)
+{
+	radio_get_view(&ui_svc_view);
+#if CONFIG_DUAL_WATCH
+	if (selected != NULL)
+		ui_svc_view = *selected;
+#endif
+}
+
 // Whether the radio is on a stored channel (its view in ui_svc_view)
 static bool take_channel(void)
 {
 	if (job_busy()) {
 		return false;	// the last write is still going on
 	}
-	radio_get_view(&ui_svc_view);
+	selected_view();
 	if (ui_svc_view.vfo || ui_svc_view.channel_number == 0 || ui_svc_view.hotspot) {
 		return false;
 	}
@@ -1376,8 +1396,8 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 // The channel editor's whole channel (ui.md 2.1). Writing the channel in use drops its temporary changes: the radio
 // core re-reads it (codeplug_serial), and the edited values are what the user wants now. Whether it is the channel in
 // use is decided here on the UI task: the job runs on the housekeeping task, which must not touch ui_svc_view. A copy
-// of a channel of a kind takes its source's tag (job.id: the source); a plain channel in P25 or NXDN becomes a stored
-// one of that kind
+// of a channel of a kind takes its source's tag (job.id: the source); a plain channel in P25, NXDN or YSF becomes a
+// stored one of that kind
 static void write_channel_job(void *ctx)
 {
 	(void)ctx;
@@ -1410,7 +1430,7 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	if (number == 0 || number > CODEPLUG_CHANNELS_MAX || job_busy()) {
 		return false;
 	}
-	radio_get_view(&ui_svc_view);
+	selected_view();
 	job.channel = number;
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
@@ -1561,7 +1581,7 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 {
 	if (id == 0)
 		return false;
-	radio_get_view(&ui_svc_view);
+	selected_view();
 	if (ui_svc_view.vfo) {
 		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
 			return false;
