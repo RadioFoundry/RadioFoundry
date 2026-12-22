@@ -31,7 +31,7 @@ void debuglink_start(void);
 	X(DMR_STATS, 4, "dmr_stats")	/* the DMR voice path counters: call stack, AMBE voice (debuglink_view_dmr.c) */ \
 	X(HOTSPOT, 5, "hotspot")	/* the host link mode and the hotspot engine */ \
 	X(LINK, 6, "link")		/* input and debug link state */ \
-	X(FEATURES, 7, "features")	/* scan, FM extras, battery, beeps, the radio settings (debuglink_view_radio.c) */ \
+	X(FEATURES, 7, "features")	/* scan, FM extras, battery, beeps (debuglink_view_radio.c) */ \
 	X(DMR_DATA, 8, "dmr_data")	/* the DMR data service: state, settings, counters (debuglink_dmr_data.c) */ \
 	X(STORAGE, 9, "storage")	/* settings store, flash journal, codeplug */ \
 	X(DMR_EXT, 10, "dmr_ext")	/* DMR emergency, ETSI short data, the hotspot CW ID (debuglink_view_ext.c) */ \
@@ -65,7 +65,18 @@ void debuglink_start(void);
 	X(NXDN, 38, "nxdn")		/* NXDN on the channel: the call, settings, the provider's fit, engine counters (debuglink_view_nxdn.c) */ \
 	X(POWER, 39, "power")		/* the power levels' drives and the DMR PA key-up (were in DL_VIEW_CORE until view version 6) */ \
 	X(DMRIP, 40, "dmrip")		/* the debug link over the air: its counters and the detour (debuglink_dmrip.c) */ \
-	X(SENSORS, 41, "sensors")	/* the temperature sensors and the fan (core/app/temp.c) */
+	X(SENSORS, 41, "sensors")	/* the temperature sensors and the fan (core/app/temp.c) */ \
+	X(YSF, 42, "ysf")		/* YSF on the channel: the call, our callsign and radio ID, DG-IDs, engine counters (debuglink_view_ysf.c) */ \
+	X(YSF_RX, 43, "ysf_rx")	/* ... its voice paths (VW) and the soft modem's receive options (the same file) */ \
+	X(YSF_ROOMS, 44, "ysf_rooms")	/* ... its rooms: what was asked, the node's reply (the same file) */ \
+	X(BT, 45, "bt")			/* the Bluetooth module: state, links, the raw log of its lines (debuglink_bt.c) */ \
+	X(FOTA, 46, "fota")		/* FOTA updates: the record, the transfer, the verification (debuglink_fota.c) */ \
+	X(APRS_RX, 47, "aprs_rx")	/* the APRS receiver and the newest message (were in DL_VIEW_APRS until view version 8) */ \
+	X(DMR_MODEM, 48, "dmr_modem")	/* the DMR modem's health and the last over's mic content (in DL_VIEW_DMR until view version 9) */ \
+	X(P25_P2, 49, "p25_p2")	/* the P25 Phase 2 slot receiver's counters (in DL_VIEW_P25_TRUNK until view version 9) */ \
+	X(RADIO_SET, 50, "radio_set")	/* the radio settings (in DL_VIEW_FEATURES until view version 9) */ \
+	X(NET_TCP, 51, "net_tcp")	/* the TCP and network link counters (in DL_VIEW_NET until view version 9) */ \
+	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -78,15 +89,15 @@ enum { DL_VIEW_COUNT = 0 DL_VIEW_TABLE(DL_VIEW_ONE) };
 #define DL_VIEW_IN_RANGE(id, n, name)	_Static_assert((n) < DL_VIEW_COUNT, "view section " name ": a gap in the numbers");
 DL_VIEW_TABLE(DL_VIEW_IN_RANGE)
 #undef DL_VIEW_IN_RANGE
-#define DL_VIEW_VERSION		7	// bumped when a key changes meaning or goes away (new keys don't bump it)
+#define DL_VIEW_VERSION		10	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);
 // A section's name ("core", ...), NULL past the last
 const char *debuglink_view_name(uint8_t section);
 
-// The DMR sections (part 0: DL_VIEW_DMR, 1: DL_VIEW_DMR_CALL, 2: DL_VIEW_DMR_STATS), in their own file so the DMR
-// integration can change them without touching the rest; built without DMR they say "dmr.built=0"
+// The DMR sections (part 0: DL_VIEW_DMR, 1: DL_VIEW_DMR_CALL, 2: DL_VIEW_DMR_STATS, 3: DL_VIEW_DMR_MODEM), in their
+// own file so the DMR integration can change them without touching the rest; built without DMR they say "dmr.built=0"
 void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t);
 // The DMR voice path counters as diagnostics lines (call stack, AMBE voice): line i < DL_DMR_DIAG_LINES
 #define DL_DMR_DIAG_LINES	4
@@ -96,18 +107,26 @@ void debuglink_dmr_reset(void);
 
 // The radio features (debuglink_view_radio.c): the "features" section, and the RADIO operations for scan, beeps, the
 // tone burst, one setting, roaming, vibration, volume, the DMR voice test signal, DTMF keys, the test TX limit, the PA
-// drive, the DMR PA key-up constants, the VFO's SFR role, the P25 and the NXDN settings (DL_OP_*;
+// drive, the DMR PA key-up constants, the VFO's SFR role, the P25, NXDN and YSF settings (DL_OP_*;
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_radio_set(dl_text_t *t);	// the radio_set section
 void debuglink_view_audio(dl_text_t *t);
 // The p25 section (debuglink_view_p25.c; "p25.built=0" without CONFIG_P25) and its counter reset
 void debuglink_view_p25(const radio_view_t *v, dl_text_t *t);
 // The p25_trunk section ("p25t.built=0" without CONFIG_P25_TRUNK)
 void debuglink_view_p25_trunk(dl_text_t *t);
+// The p25_p2 section ("p25t.p2_built=0" without CONFIG_P25_PHASE2)
+void debuglink_view_p25_p2(dl_text_t *t);
 void debuglink_p25_reset(void);
 // The nxdn section (debuglink_view_nxdn.c; "nxdn.built=0" without CONFIG_NXDN) and its counter reset
 void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t);
 void debuglink_nxdn_reset(void);
+// The ysf sections (debuglink_view_ysf.c; "ysf.built=0" without CONFIG_YSF) and their counter reset
+void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_ysf_rx(dl_text_t *t);
+void debuglink_view_ysf_rooms(dl_text_t *t);
+void debuglink_ysf_reset(void);
 void debuglink_view_keys(dl_text_t *t);
 // RADIO operations (DL_CMD_RADIO, first payload byte; docs/spec/debuglink.md 3.6): 1-19, 25, 27, 28 in debuglink.c,
 // the rest in debuglink_view_radio.c
@@ -142,6 +161,8 @@ enum {
 	DL_OP_VOICE_CAPTURE = 41,
 	DL_OP_P25 = 42,
 	DL_OP_NXDN = 43,
+	DL_OP_DMR_FOCUS = 44,	// target u32: the focused row's target, which PTT calls once (dmr-voice.md)
+	DL_OP_YSF = 45,
 };
 uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *args, uint16_t len);
 // After a reply: the host port's reattach a PA key run asked for (PA_KEYRUN_FLAG_REATTACH); else a no-op
@@ -153,7 +174,7 @@ static inline bool debuglink_is_feature_op(uint8_t op)
 	       op == DL_OP_DMR_FIELDS || op == DL_OP_VFO_COPY || op == DL_OP_VOICE_TEST || op == DL_OP_DTMF ||
 	       op == DL_OP_TX_LIMIT || op == DL_OP_TX_DRIVE || op == DL_OP_PA_KEYUP || op == DL_OP_VFO_SFR ||
 	       op == DL_OP_PA_SWEEP || op == DL_OP_PA_KEYRUN || op == DL_OP_VOICE_CAPTURE ||
-	       op == DL_OP_P25 || op == DL_OP_NXDN;
+	       op == DL_OP_P25 || op == DL_OP_NXDN || op == DL_OP_DMR_FOCUS || op == DL_OP_YSF;
 }
 // VERSION's codec= for a vocoder (hal_vocoder_id; the name the host tests use); the board's is board_codec_id()
 static inline const char *debuglink_codec_id(const hal_vocoder_t *v)
@@ -175,7 +196,7 @@ void debuglink_view_dmr_ext(dl_text_t *t);
 // The roam section (debuglink_view_roam.c); built without CONFIG_DMR_ROAMING it says "roam.built=0"
 void debuglink_view_roam(const radio_view_t *v, dl_text_t *t);
 // APRS (debuglink_aprs.c): the aprs section and the APRS command; without CONFIG_APRS "aprs.built=0" / unavailable
-void debuglink_view_aprs(uint8_t part, dl_text_t *t);	// part 0: state and counters, 1: settings
+void debuglink_view_aprs(uint8_t part, dl_text_t *t);	// part 0: state and counters, 1: settings, 2: receiver
 size_t debuglink_cmd_aprs(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // The position service (debuglink_position.c): the pos keys of the aprs sections, and its part of the APRS command
 // (the position settings' fields, NMEA as from the host). True: the request was its own, *st the answer
@@ -184,6 +205,8 @@ bool debuglink_cmd_position(const uint8_t *req, uint16_t len, uint8_t *st);
 
 // The net section (debuglink_view_net.c); built without any of the radio's own services (CONFIG_NET_LOCAL) it says "net.built=0"
 void debuglink_view_net(dl_text_t *t);
+// The net_tcp section ("net_tcp.built=0" without CONFIG_NET_LOCAL)
+void debuglink_view_net_tcp(dl_text_t *t);
 // The net_svc section (debuglink_view_net.c): mDNS and TFTP; "net_svc.built=0" without either
 void debuglink_view_net_svc(dl_text_t *t);
 // The air section (debuglink_view_air.c): "airq.built=0" / "zs.built=0" without the air queue / zone sharing
@@ -261,8 +284,7 @@ bool debuglink_transmitting(void);
 size_t debuglink_cmd_chip_reg(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 
 // The hardware watchdog (debuglink_watchdog.c, docs/spec/debuglink.md 3.21): the watchdog section, DL_CMD_WATCHDOG's
-// bench tests and the service hook that starts them after the reply. Without CONFIG_WATCHDOG: "watchdog.built=0",
-// unavailable, empty
+// bench tests and the service hook that starts them after the reply
 void debuglink_view_watchdog(dl_text_t *t);
 size_t debuglink_cmd_watchdog(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 void debuglink_watchdog_service(void);
@@ -270,6 +292,26 @@ void debuglink_watchdog_service(void);
 size_t debuglink_cmd_hwopt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 // DL_CMD_SUPPORT: the support info (debuglink_support.c, CONFIG_SUPPORT_INFO)
 size_t debuglink_cmd_support(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+// The Bluetooth module's bring-up (debuglink_bt.c, docs/spec/debuglink.md 3.32): DL_CMD_BT, and the raw log from line
+// number from on for the bt section (CONFIG_BT_HOSTLINK)
+size_t debuglink_cmd_bt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+void debuglink_bt_raw(dl_text_t *t, uint32_t from);
+
+// FOTA updates (debuglink_fota.c, docs/spec/debuglink.md 3.33, docs/spec/fota.md 7): DL_CMD_FOTA hands the request to
+// the transfer engine (core/fota/fota_xfer.c); the fota section; the service hook the host link task calls every pass
+// (the confirm of a new app). Without CONFIG_FOTA: unknown command, "fota.built=0", no-op
+size_t debuglink_cmd_fota(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+void debuglink_view_fota(dl_text_t *t);
+void debuglink_fota_service(uint32_t now_ms);
+// The restart after this reply, as REBOOT normal with the token (the chip UID's low word): 0 when it will come, else
+// the refusal (DL_REBOOT_*). For the FOTA install
+uint8_t debuglink_restart_after_reply(uint32_t token);
+// Undoes debuglink_restart_after_reply before its reply goes out
+void debuglink_restart_cancel(void);
+// A request that came through the network stack (the web control's /ws, which runs in the host link task): the
+// restart it armed waits without blocking, so the reply leaves first; the poll restarts once the delay is over
+void debuglink_restart_later(uint32_t now_ms);
+void debuglink_restart_poll(uint32_t now_ms);
 
 // The debug link's own counters: frames answered, bad CRC, too long, timed out (debuglink.c)
 #define DL_LINK_COUNTERS	4
