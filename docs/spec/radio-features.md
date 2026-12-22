@@ -870,6 +870,8 @@ Idle time restarts on input and while `radio_view_wakes(view)` holds: something 
 backlight off, a key only wakes it, except the ones `ui_app_key_while_dark` lets through (PTT, Monitor, Emergency).
 Emergency sends only its long press, so it must act on the first event.
 
+While quiet screen is on (a side key function, [ui.md](ui.md)), `radio_view_wakes` doesn't restart the idle time. Input and banners still do.
+
 | State | Wakes | Why |
 |---|---|---|
 | `RS_TX`, `tx_auto` 0 | yes | the user's PTT (or VOX) |
