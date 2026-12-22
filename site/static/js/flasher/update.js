@@ -4,7 +4,7 @@
 // its features= list matched against the releases), the build the update installs, and the features that came after it.
 //
 //   currentBuild(probe, radio, releases, reported, match, features)   what runs: {kind: "preset" | "custom" | "unknown", ...}
-//   makeRoom(sel, bytes), moveToPreset(sel, id)         what goes when the update's build is too big for the radio
+//   dropPresetPacks(sel, id)                                the languages that go when the update's build is too big for the radio
 //   planUpdate(cur, sel, decided)                           the update's selection, what it adds and leaves out
 //
 // An update never moves a radio off its variant, and never changes the language it starts in unless the user picks
@@ -265,46 +265,10 @@ function optionalFeatures(cur, sel) {
 }
 
 // Features as [{name, parts}]: one that needs another of them is one of its parts
-export function grouped(sel, names) {
+function grouped(sel, names) {
 	const above = (n) => (sel.byName[n]?.needs?.all || []).find((x) => names.includes(x));
 	const root = (n, seen = [n]) => (above(n) && !seen.includes(above(n)) ? root(above(n), [...seen, above(n)]) : n);
 	return names.filter((n) => root(n) === n).map((name) => ({ name, parts: names.filter((n) => n !== name && root(n) === name) }));
-}
-
-// What a preset with an added language leaves out when it no longer fits, the first ones first: services for a computer
-// next to the radio, then features few radios use on the air
-export const ROOM = ["SNMP", "NET_USRP", "NET_RIGCTL", "NET_KISS", "NET_APRSIS", "APRS_IGATE", "NXDN", "HOTSPOT_SPLIT"];
-// What it leaves out only when the user agrees, asked when ROOM isn't enough
-export const ROOM_ASK = "SATELLITE_TLE";
-
-// A feature's flash bytes on a radio, from features.json (docs/feature-matrix.md, two radios measured): the radio's own
-// column, else the largest. 0: not measured
-function flashBytes(feature, model) {
-	const num = (s) => Number(String(s).replace(/[^\d]/g, "")) || 0;
-	const by = feature?.bytes || {};
-	return by[model] !== undefined ? num(by[model]) : Math.max(0, ...Object.values(by).map(num));
-}
-
-// Make room for a build `bytes` too big for the flash: turn off as few of ROOM as the sizes say are needed. The sizes are
-// estimates, so the build may still not fit; the next call then turns off more. Returns the switches turned off, []
-// when nothing is left; null, with sel as it was, when it takes ROOM_ASK, which the page asks about
-export function makeRoom(sel, bytes) {
-	const size = (n) => flashBytes(sel.byName[n], sel.radio.model);
-	const need = bytes * 1.1;
-	let off = [], room = 0;
-	for (const n of ROOM.filter((x) => sel.on.has(x) && !sel.required(x))) {
-		if (room >= need) break;
-		off.push(n);
-		room += size(n);
-	}
-	if (room < need && sel.on.has(ROOM_ASK) && !sel.required(ROOM_ASK)) return null;
-	// a large one may do without the small ones before it
-	for (const n of [...off]) {
-		if (off.length === 1 || room - size(n) < need) continue;
-		off = off.filter((x) => x !== n);
-		room -= size(n);
-	}
-	return [...new Set(off.flatMap((n) => sel.set(n, false)))];
 }
 
 // The language packs in sel that preset `id` doesn't include: the ones the user added
@@ -316,15 +280,4 @@ export function dropPresetPacks(sel, id) {
 	const starts = [...sel.on].filter((n) => startCode(n)).map((n) => `LANG_${startCode(n).toUpperCase()}`);
 	const off = [...sel.on].filter((n) => packCode(n) && sel.radio.config[id].includes(n) && !starts.includes(n));
 	return off.flatMap((n) => sel.set(n, false));
-}
-
-// Move a custom build that doesn't fit, selected in sel, to a preset. It keeps the language it starts in and the ones the
-// user added, which take the place of the preset's own. Returns what the preset doesn't include, as grouped(); not the
-// test switches
-export function moveToPreset(sel, id) {
-	const had = sel.features.map((f) => f.name).filter((n) => sel.on.has(n)), starts = had.filter((n) => startCode(n)), added = addedPacks(sel, id), test = testSwitches(sel.features);
-	sel.useVariant(id);
-	for (const n of [...starts, ...added]) sel.set(n, true);
-	if (starts.length || added.length) dropPresetPacks(sel, id);
-	return grouped(sel, had.filter((n) => !sel.on.has(n) && !startCode(n) && !test.has(n)));
 }

@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { PRESET_SINCE, START_KEEP, addedPacks, currentBuild, dropPresetPacks, makeRoom, moveToPreset, planUpdate, releaseOf, sameVariant } from "../static/js/flasher/update.js";
+import { PRESET_SINCE, START_KEEP, addedPacks, currentBuild, dropPresetPacks, planUpdate, releaseOf, sameVariant } from "../static/js/flasher/update.js";
 import { Selection } from "../static/js/flasher/select.js";
 import { START_SINCE, startKnownAt } from "../static/js/flasher/langsuggest.js";
 import { hasTime, knownAt } from "../static/js/flasher/switchsince.js";
@@ -555,13 +555,10 @@ test("what a build knew by its time: every switch in the tree then, the start la
 	assert.equal(knownAt(names, undefined), null);
 });
 
-// Too big for the radio. Sizes as features.json has them: text, some marked with a star
-const SIZES = { NET_USRP: "3,112", NET_KISS: "776", SATELLITE_TLE: "28,184", LANG_ES: "28,616", LANG_ZH: "48,052*" };
-const BFEATS = ["FM", "NET_USRP", "NET_KISS", "SATELLITE_TLE", "EXTRA", "EXTRA_PART", "LANG_ES", "LANG_IT", "LANG_ZH", "LANG_DEFAULT_ES", "LANG_DEFAULT_ZH"]
-	.map((name) => ({ name, group: "Radio", bytes: SIZES[name] ? { "XR-1": SIZES[name] } : {},
-		needs: { all: name.startsWith("LANG_DEFAULT_") ? [`LANG_${name.slice(13)}`] : name === "EXTRA_PART" ? ["EXTRA"] : [], any: [] } }))
-	.concat({ name: "VOICE_CAPTURE", group: "Bench", needs: { all: [], any: [] } });
-const BRADIO = { ...RADIO, config: { full: ["FM", "NET_USRP", "NET_KISS", "SATELLITE_TLE", "LANG_ES"] } };
+// Too big for the radio
+const BFEATS = ["FM", "LANG_ES", "LANG_IT", "LANG_DEFAULT_ES"]
+	.map((name) => ({ name, group: "Radio", needs: { all: name.startsWith("LANG_DEFAULT_") ? [`LANG_${name.slice(13)}`] : [], any: [] } }));
+const BRADIO = { ...RADIO, config: { full: ["FM", "LANG_ES"] } };
 const bsel = (...on) => {
 	const s = new Selection(BRADIO, BFEATS, [{ id: "full" }]);
 	s.useVariant("full");
@@ -569,29 +566,8 @@ const bsel = (...on) => {
 	return s;
 };
 
-test("room for a language: as few features as are needed, the ones few radios use first", () => {
-	assert.deepEqual(makeRoom(bsel(), 2000), ["NET_USRP"]);
-	assert.deepEqual(makeRoom(bsel(), 3300), ["NET_USRP", "NET_KISS"]);
-	const s = bsel(), was = [...s.on];
-	assert.equal(makeRoom(s, 16000), null, "satellite tracking only if the user agrees");
-	assert.deepEqual([...s.on], was);
-	s.set("SATELLITE_TLE", false);
-	assert.deepEqual(makeRoom(s, 90000), ["NET_USRP", "NET_KISS"]);
-	assert.deepEqual([...s.on].sort(), ["FM", "LANG_ES"]);
-	assert.deepEqual(makeRoom(s, 1000), [], "nothing left to leave out");
-});
-
 test("a preset too big for the radio gives up its own languages before the ones the user added or starts in", () => {
 	assert.deepEqual(dropPresetPacks(bsel("LANG_IT"), "full"), ["LANG_ES"]);
 	assert.deepEqual(dropPresetPacks(bsel("LANG_DEFAULT_ES", "LANG_IT"), "full"), []);
 	assert.deepEqual(addedPacks(bsel("LANG_IT"), "full"), ["LANG_IT"]);
-});
-
-test("a custom build moves to a preset with its languages, and the page can name what stays behind", () => {
-	const s = bsel("EXTRA_PART", "VOICE_CAPTURE", "LANG_DEFAULT_ZH");
-	assert.deepEqual(moveToPreset(s, "full"), [{ name: "EXTRA", parts: ["EXTRA_PART"] }, { name: "LANG_ES", parts: [] }]);
-	assert.deepEqual([...s.on].sort(), ["FM", "LANG_DEFAULT_ZH", "LANG_ZH", "NET_KISS", "NET_USRP", "SATELLITE_TLE"]);
-	const en = bsel("EXTRA");
-	assert.deepEqual(moveToPreset(en, "full"), [{ name: "EXTRA", parts: [] }]);
-	assert.ok(en.on.has("LANG_ES"), "in English the preset stays as it is");
 });

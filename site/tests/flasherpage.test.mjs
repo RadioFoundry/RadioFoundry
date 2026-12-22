@@ -318,11 +318,11 @@ const LEFT = (() => {
 	assert.equal(off.length, 6);
 	return { radio, off };
 })();
-// gone: the ones that left; the record: the presets' features now, with extra and without lacks. off: the radio's off=
+// gone: the ones that left; the record: the presets' features now, with extra and without lacks.
 // tooBig(features): bytes a build of them is over the radio's flash, or 0; builds: the service makes the others
-const updatePage = async ({ gone, extra = [], lacks = [], preset = "full", off, tooBig = () => 0, builds = false }) => {
+const updatePage = async ({ gone, extra = [], lacks = [], preset = "full", tooBig = () => 0, builds = false }) => {
 	const now = LEFT.radio.config.full.filter((n) => !gone.includes(n)).sort();
-	const radio = new FakeVersionRadio(FB.boards[LEFT.radio.flash.board].debuglink_names[0], { preset, ...(off ? { off: off.join(",") } : {}) });
+	const radio = new FakeVersionRadio(FB.boards[LEFT.radio.flash.board].debuglink_names[0], { preset });
 	const features = [...now.filter((n) => !lacks.includes(n)), ...extra];
 	const radios = (d) => ({ ...d, radios: d.radios.map((r) => (r.id !== LEFT.radio.id ? r
 		: { ...r, config: Object.fromEntries(Object.entries(r.config).map(([id, on]) => [id, on.filter((n) => !gone.includes(n))])) })) });
@@ -382,83 +382,48 @@ test("an update of a custom build asks nothing: its features stay, and the new o
 	assert.deepEqual(sentFeatures(p), [...now, kept].sort());
 });
 
-test("a custom build too big for the radio: Full is picked already, one more press builds it", async () => {
-	const kept = LEFT.off[0], tooBig = (on) => (on.includes(kept) ? 9000 : 0);
-	const { p, now } = await updatePage({ gone: [kept], extra: [kept], lacks: [LEFT.off[1]], preset: "custom", tooBig });
-	await p.press("Update", 300);
-	assert.match(p.text(), /Your custom build exceeds this radio's memory in the new version\. Select a build for this update\.Full ?Not included: [^.]+\.Customize ?Choose which features to keep\./);
-	assert.deepEqual(["Not included", "Choose which"].map((x) => p.find(x)[0].attrs["aria-checked"]), ["true", "false"]);
-	assert.equal(p.find("Edit Build").length, 0, "Customize stands in for it");
-	const before = allSent(p).length;
-	await p.press("Update", 300);
-	assert.deepEqual(allSent(p)[before], now, "Full, with what the custom build lacked");
-});
-
-test("a custom build too big for the radio: the page says that Full turns on features the user has off", async () => {
-	const [kept, off] = LEFT.off, tooBig = (on) => (on.includes(kept) ? 9000 : 0);
-	const { p, now } = await updatePage({ gone: [kept], extra: [kept], lacks: [off], off: [off], preset: "custom", tooBig });
-	await p.press("Update", 300);
-	assert.match(p.text(), /Not included: [^.]+\. ?This preset also turns on features that are off in your build\.Customize/);
-	assert.ok(allSent(p).every((on) => !on.includes(off)), "off until the user picks Full");
-	const before = allSent(p).length;
-	await p.press("Update", 300);
-	assert.deepEqual(allSent(p)[before], now);
-});
-
-test("a custom build too big for the radio: Customize opens its features, with how much is over", async () => {
-	const kept = LEFT.off[0], tooBig = (on) => (on.includes(kept) ? 9000 : 0);
-	const { p } = await updatePage({ gone: [kept], extra: [kept], lacks: [LEFT.off[1]], preset: "custom", tooBig });
-	await p.press("Update", 300);
-	await p.press("Choose which features");
-	assert.deepEqual(["Not included", "Choose which"].map((x) => p.find(x)[0].attrs["aria-checked"]), ["false", "true"]);
-	await p.press("Next", 300);
+// Still too big without the languages nobody uses: nothing is installed, and the user chooses what goes
+const overEdit = (p, kb) => {
+	assert.equal(p.step(), "Build");
+	assert.match(p.text(), new RegExp(`Edit BuildThis build exceeds the radio's memory by ${kb} KB\\. Turn off some features or select a preset\\.`));
+	assert.match(p.text(), /Your current features\./);
 	assert.match(p.text(), /All Features/);
-	assert.match(p.text(), /Edit BuildThis build exceeds the radio's memory by 9 KB\. Turn off some features or select a preset\./);
-	const before = allSent(p).length;
-	await p.press("Build Firmware", 300);
-	assert.ok(allSent(p)[before].includes(kept), "the user's own features, not Full's");
-});
-
-test("a preset with a language too big for the radio keeps both, and names what it leaves out", async () => {
-	const pack = "LANG_IT", own = LEFT.radio.config.full.filter((n) => /^LANG_/.test(n));
-	const room = ["NET_USRP", "NET_KISS", "NET_APRSIS", "SATELLITE_TLE"].filter((n) => LEFT.radio.config.full.includes(n));
-	assert.ok(room.length, "a radio with something to leave out");
-	const tooBig = (on) => (own.some((n) => on.includes(n)) || room.every((n) => on.includes(n)) ? 1000 : 0);
-	const { p } = await updatePage({ gone: [], extra: [pack], preset: "custom", tooBig, builds: true });
-	assert.match(p.text(), /Full \(Italian\)/);
-	await p.press("Update", 600);
-	assert.match(p.text(), /“Full \(Italian\)” exceeds this radio's memory in the new version, so this update leaves out .+\. To choose what to leave out, select Edit Build\./);
-	const last = allSent(p).at(-1);
-	assert.ok(last.includes(pack) && !own.some((n) => last.includes(n)) && !room.every((n) => last.includes(n)));
-	// read, then on with the image it has
-	const before = allSent(p).length;
-	await p.press("Update", 300);
-	assert.notEqual(p.step(), "Update");
-	assert.equal(allSent(p).length, before);
-});
-
-// Satellite tracking goes only when the user agrees: Full with Italian, too big until it does
-const needsRoom = (on) => (on.some((n) => LEFT.radio.config.full.includes(n) && /^LANG_/.test(n)) ? 50000 : on.includes("SATELLITE_TLE") ? 24000 : 0);
-const satellitePage = async () => {
-	const { p } = await updatePage({ gone: [], extra: ["LANG_IT"], preset: "custom", tooBig: needsRoom, builds: true });
-	await p.press("Update", 600);
-	assert.match(p.text(), /“Full \(Italian\)” exceeds this radio's memory in the new version\. Select a build for this update\.Without satellite tracking ?Also not included: Spanish\.Customize/);
-	assert.ok(allSent(p).every((on) => on.includes("SATELLITE_TLE")), "asked first");
-	return p;
 };
 
-test("a preset that fits only without satellite tracking asks first, and one more press installs it", async () => {
-	const p = await satellitePage();
+test("a custom build too big for the radio opens in Edit Build with its own features, and says how much is over", async () => {
+	const kept = LEFT.off[0], tooBig = (on) => (on.includes(kept) ? 9000 : 0);
+	const { p } = await updatePage({ gone: [kept], extra: [kept], lacks: [LEFT.off[1]], preset: "custom", tooBig });
 	await p.press("Update", 600);
-	const last = allSent(p).at(-1);
-	assert.ok(last.includes("LANG_IT") && last.includes("NET_KISS") && !last.includes("SATELLITE_TLE"), "the small features stay");
-	assert.notEqual(p.step(), "Update", "nothing more to read");
+	overEdit(p, 9);
+	const before = allSent(p).length, own = allSent(p)[before - 1];
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(allSent(p)[before], own, "the user's own features, not Full's");
+	overEdit(p, 9);
+	// Full instead: built, nothing over
+	await p.press("The standard set of features");
+	assert.doesNotMatch(p.text(), /exceeds the radio's memory/);
 });
 
-test("a preset that fits only without satellite tracking: Customize opens its features", async () => {
-	const p = await satellitePage();
-	await p.press("Choose which features");
-	await p.press("Next", 300);
-	assert.match(p.text(), /This build exceeds the radio's memory by 24 KB/);
-	assert.match(p.text(), /All Features/);
+test("a preset with a language too big for the radio: only the languages nobody uses go by themselves", async () => {
+	const pack = "LANG_IT", own = LEFT.radio.config.full.filter((n) => /^LANG_/.test(n));
+	assert.ok(own.length, "a radio with a language in Full");
+	const first = [...LEFT.radio.config.full, pack].sort(), less = first.filter((n) => !own.includes(n));
+	for (const fits of [true, false]) {
+		const { p } = await updatePage({ gone: [], extra: [pack], preset: "custom", builds: true,
+			tooBig: (on) => (own.some((n) => on.includes(n)) ? 30000 : fits ? 0 : 18132) });
+		assert.match(p.text(), /Full \(Italian\)/);
+		await p.press("Update", 600);
+		assert.deepEqual(allSent(p), [first, less]);
+		if (fits) {
+			assert.match(p.text(), /“Full \(Italian\)” exceeds this radio's memory in the new version, so this update leaves out Spanish\./);
+			await p.press("Update", 300);
+			assert.notEqual(p.step(), "Update");
+			assert.equal(allSent(p).length, 2, "read, then on with the image it has");
+		} else {
+			overEdit(p, 18);
+			assert.match(p.text(), /this build leaves out these radio languages: Spanish\./);
+			await p.press("Build Firmware", 300);
+			assert.deepEqual(allSent(p)[2], less, "Italian stays until the user turns it off");
+		}
+	}
 });
