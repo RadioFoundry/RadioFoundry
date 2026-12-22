@@ -354,7 +354,8 @@ typedef struct {
 	uint16_t reg_area;	// the area registered in
 	uint8_t dmrla;
 	bool vote_on, hunt_strict;	// sampling an adjacent TSCC; hunting away from a weak one
-	uint8_t nadj;		// adjacent sites known, then each
+	uint8_t nadj_old;	// adjacent sites pushed out of adj[]
+	uint8_t nadj;		// adjacent sites heard last, then each
 	struct {
 		uint32_t rx_hz;
 		uint16_t sys14;

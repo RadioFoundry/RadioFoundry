@@ -829,6 +829,59 @@ static void test_adjacent(void)
 	CHECK(ms.nadj == 1, "an unauthorized Aloha isn't a network change");
 }
 
+// A site with more neighbors than adj[] holds: every one is hunted, those pushed out after the programmed list
+static void test_adjacent_many(void)
+{
+	enum { N = T3_ADJ_MAX + T3_ADJ_OLD_MAX };
+	t3_ms_t ms;
+	unsigned seen[N] = { 0 }, first = 0, missing = 0;
+
+	roam_setup(&ms, -90);
+	for (unsigned round = 0; round < 3; round++) {
+		for (unsigned i = 0; i < N; i++) {
+			announce(&ms, T3_ANN_ADJACENT, site1, 0, 0, (uint16_t)(200 + i));
+		}
+	}
+	CHECK(ms.nadj == T3_ADJ_MAX && ms.nadj_old == T3_ADJ_OLD_MAX, "all kept once: %u + %u", ms.nadj, ms.nadj_old);
+	adv(&ms, T3_NOSIG_MS + 100);
+	for (unsigned k = 1; k <= N + 3u; k++) {
+		adv(&ms, T3_DWELL_MS + 20);
+		for (unsigned i = 0; i < N; i++) {
+			if (last.chan.rx_hz == RX(200 + i)) {
+				CHECK(last.chan.tx_hz == RX(200 + i) + 5000000u && last.chan.lcn == 200 + i && last.chan.cc == T3_CC_ANY,
+				      "site %u: its channel whole: TX %u LCN %u CC %u", i, last.chan.tx_hz, last.chan.lcn, last.chan.cc);
+				seen[i]++;
+			}
+		}
+		if (last.chan.rx_hz == 452000000u && first == 0) {
+			first = k;
+		}
+	}
+	for (unsigned i = 0; i < N; i++) {
+		missing += seen[i] != 1;
+	}
+	CHECK(missing == 0, "each neighbor once a pass: %u not", missing);
+	CHECK(first == T3_ADJ_MAX + 1u, "the programmed list right after the latest: %u", first);
+	// A Vote Now for one pushed out samples it; it trades places with the oldest of the latest
+	roam_setup(&ms, -90);
+	for (unsigned i = 0; i < T3_ADJ_MAX + 2u; i++) {
+		announce(&ms, T3_ANN_ADJACENT, site1, 0, 0, (uint16_t)(200 + i));
+	}
+	CHECK(ms.nadj_old == 2, "two pushed out: %u", ms.nadj_old);
+	announce(&ms, T3_ANN_VOTE_NOW, site1, 0, 0, 200);
+	CHECK(ms.vote.on && last.chan.rx_hz == RX(200) && ms.nadj == T3_ADJ_MAX && ms.nadj_old == 2, "sampled: %u + %u", ms.nadj,
+	      ms.nadj_old);
+	camp_at(&ms, 300, site1, -70);
+	adv(&ms, T3_VOTE_MS);
+	CHECK(ms.tscc.rx_hz == RX(200) && ms.tscc.tx_hz == RX(200) + 5000000u, "moved there");
+	// One more than both hold: the longest pushed out goes
+	roam_setup(&ms, -90);
+	for (unsigned i = 0; i < N + 1u; i++) {
+		announce(&ms, T3_ANN_ADJACENT, site1, 0, 0, (uint16_t)(200 + i));
+	}
+	CHECK(ms.nadj_old == T3_ADJ_OLD_MAX && ms.adj_old[0].rx125 * 125u == RX(200 + T3_ADJ_OLD_MAX), "the oldest replaced");
+}
+
 static void test_vote(void)
 {
 	t3_ms_t ms;
@@ -1074,6 +1127,7 @@ int main(void)
 	test_learn();
 	test_monitor_emergency();
 	test_adjacent();
+	test_adjacent_many();
 	test_vote();
 	test_weak();
 	test_weak_hold();

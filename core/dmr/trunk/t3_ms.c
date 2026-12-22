@@ -183,10 +183,11 @@ static bool chan_lookup(const t3_ms_t *ms, uint16_t lcn, t3_chan_t *out)
 
 // ---- Hunting (6.3.2.1, Annex D) ----
 
-// The adjacent sites' TSCCs come first (6.7.1.7: they are the likelier to serve), then the programmed ones
+// The adjacent sites' TSCCs heard last come first (6.7.1.7: they are the likelier to serve), then the programmed ones,
+// then the other adjacent sites'
 static uint8_t hunt_count(const t3_ms_t *ms)
 {
-	return (uint8_t)(ms->nadj + ms->cfg->nctrl);
+	return (uint8_t)(ms->nadj + ms->cfg->nctrl + ms->nadj_old);
 }
 
 static bool hunt_candidate(const t3_ms_t *ms, uint8_t i, t3_chan_t *out)
@@ -200,6 +201,13 @@ static bool hunt_candidate(const t3_ms_t *ms, uint8_t i, t3_chan_t *out)
 	if (i < c->nctrl) {
 		*out = c->ctrl[i];
 		return out->rx_hz != 0;
+	}
+	i = (uint8_t)(i - c->nctrl);
+	if (i < ms->nadj_old) {
+		const t3_adj_old_t *a = &ms->adj_old[i];
+		*out = (t3_chan_t){ .lcn = (uint16_t)a->lcn, .cc = a->cc == T3_ADJ_CC_ANY ? T3_CC_ANY : (uint8_t)a->cc,
+				    .rx_hz = (uint32_t)a->rx125 * 125u, .tx_hz = (uint32_t)a->tx125 * 125u };
+		return true;
 	}
 	return false;
 }
@@ -1788,6 +1796,8 @@ static void confirm(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t cc, const t
 			t3_learn_clear(&ms->learned);
 			ms->nadj = 0;
 			ms->adj_next = 0;
+			ms->nadj_old = 0;
+			ms->adj_old_next = 0;
 		}
 	}
 	ms->confirmed = true;
@@ -1843,6 +1853,23 @@ static void on_move(t3_ms_t *ms, uint32_t now, const t3_move_t *m, const t3_cdef
 
 // ---- Adjacent sites, Vote Now (6.7.1.3, 6.7.1.7) ----
 
+// The channel out leaves adj[] for in: kept in adj_old[], in the place of `in` if that was there, else the longest kept
+static void adj_push_out(t3_ms_t *ms, const t3_chan_t *out, const t3_chan_t *in)
+{
+	uint8_t i = 0;
+	while (i < ms->nadj_old && ms->adj_old[i].rx125 != in->rx_hz / 125u) {
+		i++;
+	}
+	if (i == T3_ADJ_OLD_MAX) {
+		i = ms->adj_old_next;
+		ms->adj_old_next = (uint8_t)((ms->adj_old_next + 1u) % T3_ADJ_OLD_MAX);
+	} else if (i == ms->nadj_old) {
+		ms->nadj_old++;
+	}
+	ms->adj_old[i] = (t3_adj_old_t){ .rx125 = out->rx_hz / 125u, .tx125 = out->tx_hz / 125u, .lcn = out->lcn & 0xFFFu,
+					 .cc = out->cc < T3_ADJ_CC_ANY ? out->cc : T3_ADJ_CC_ANY };
+}
+
 // An Adjacent_Site or Vote_Now broadcast (tables 7.71, 7.79): Parms1 the adjacent TSCC's 14 system code MSBs; Parms2
 // Active_Connection available and its flag, the confirmed and the adjacent channel priority, 4 reserved, the channel
 // (4 095: an MBC whose appended block holds the frequencies). Kept when it is the radio's network; the entry's index,
@@ -1881,6 +1908,7 @@ static int adj_note(t3_ms_t *ms, const t3_bcast_t *b, const t3_cdef_t *cdef)
 		} else {
 			i = ms->adj_next;
 			ms->adj_next = (uint8_t)((ms->adj_next + 1u) % T3_ADJ_MAX);
+			adj_push_out(ms, &ms->adj[i].chan, &c);
 		}
 		memset(&ms->adj[i], 0, sizeof(ms->adj[i]));
 	}

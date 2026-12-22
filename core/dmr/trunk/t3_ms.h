@@ -97,7 +97,8 @@
 #define T3_SUPL_HOLD_MS		10000	// supplementary data waits this long for the call that names its sender
 #define T3_DIAL_MAX		44	// dialed digits through a gateway (the Proxy Flag's most, 6.6.2.1.2)
 #define T3_DENIED_MAX		4	// SYS_AREAs that denied registration (cleared by t3_ms_start)
-#define T3_ADJ_MAX		4	// adjacent sites' TSCCs (Adjacent_Site, Vote_Now), hunted first
+#define T3_ADJ_MAX		4	// adjacent sites' TSCCs (Adjacent_Site, Vote_Now) heard last, hunted first
+#define T3_ADJ_OLD_MAX		12	// ... those they pushed out, hunted last
 #define T3_VOTE_MS		360	// sampling an adjacent TSCC after a Vote Now (VOTE_BLK: 2-10 frames)
 #define T3_VOTE_MARGIN_DB	6	// an adjacent TSCC this much stronger is better (no radiated preference)
 #define T3_WEAK_MS		5000	// camped with the level below leave_dbm this long: hunt (6.3.3.1 a)
@@ -120,6 +121,13 @@ typedef struct {
 	int16_t dbm;		// its level when last sampled, 0 = never
 	uint32_t sampled_ms;	// when (0: never)
 } t3_adj_t;
+
+// An adjacent TSCC pushed out of adj[]: only its channel, packed (frequencies in the air interface's 125 Hz steps)
+typedef struct {
+	uint64_t rx125 : 23, tx125 : 23, lcn : 12, cc : 5;	// cc T3_ADJ_CC_ANY: T3_CC_ANY
+} t3_adj_old_t;
+#define T3_ADJ_CC_ANY	16u
+_Static_assert(sizeof(t3_adj_old_t) == 8, "t3_adj_old_t packs into 8 bytes");
 
 typedef struct {
 	uint32_t own_id;
@@ -499,6 +507,8 @@ typedef struct {
 	t3_adj_t adj[T3_ADJ_MAX];
 	uint8_t nadj;
 	uint8_t adj_next;		// the entry a new site replaces when full
+	uint8_t nadj_old, adj_old_next;	// adj_old[], as nadj and adj_next
+	t3_adj_old_t adj_old[T3_ADJ_OLD_MAX];
 	int16_t level_dbm;		// the tuned channel's averaged signal level (t3_ms_level), 0 = none yet
 	uint32_t weak_since;		// camped and below leave_dbm since (0: not)
 	bool hunt_strict;		// hunting after a weak TSCC: confirm only one above leave_dbm, for one pass

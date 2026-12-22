@@ -4138,6 +4138,7 @@ static void t3_publish(radio_sm_t *sm)
 	v->vote_on = m->vote.on;
 	v->hunt_strict = m->hunt_strict;
 	_Static_assert(T3_ADJ_MAX == sizeof v->adj / sizeof v->adj[0], "radio_t3_view_t.adj");
+	v->nadj_old = m->nadj_old;
 	v->nadj = m->nadj;
 	for (uint8_t i = 0; i < m->nadj; i++) {
 		v->adj[i].rx_hz = m->adj[i].chan.rx_hz;

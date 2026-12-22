@@ -166,7 +166,7 @@ register, answer, ask or send anything, and a call it follows is heard only. The
 | FOLLOW | listens to one slot of a payload channel |
 
 **Hunt.** The candidates are the adjacent sites' control channels (7.18), then the programmed control channels in
-order. Each gets a dwell (700 ms: at least 12 TSCC slots and two short
+order, then the adjacent sites the latest four pushed out. Each gets a dwell (700 ms: at least 12 TSCC slots and two short
 LCs). After a loss, the lost TSCC is tried first.
 
 - An authorized C_ALOHA confirms the channel: the radio camps, and keeps the color code it was heard with.
@@ -753,8 +753,10 @@ The standard leaves what a radio does with these to the manufacturer. The engine
 
 **Adjacent sites.** An Adjacent_Site or Vote_Now broadcast (tables 7.71, 7.79) names another TSCC: its logical
 channel, or (channel 4 095) the frequencies of the appended block, and the 14 high bits of its system code. One that
-belongs to the radio's network (authorized as an Aloha would be) is kept, up to 4, the oldest replaced. Hunting tries
-them first. Another network's Aloha confirmed drops them, with the learned channels.
+belongs to the radio's network (authorized as an Aloha would be) is kept. The 4 heard last (`T3_ADJ_MAX`) have their
+priorities and level, and hunting tries them first. The ones they push out keep only their channel, up to 12
+(`T3_ADJ_OLD_MAX`), the oldest replaced; hunting tries those after the programmed channels. One of them announced again
+trades places with the oldest of the 4. Another network's Aloha confirmed drops them all, with the learned channels.
 
 **Signal level.** The radio reports the tuned channel's level once a TDMA frame while it isn't following a call
 (`t3_ms_level`); the engine averages it (3/4 old, 1/4 new) and starts again on each retune. The threshold is the
