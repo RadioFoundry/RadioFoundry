@@ -7,6 +7,7 @@
    "name": "AnyTone AT-D578UV",
    "model": "AT-D578UV",
    "part_of": null,
+   "image_stamp": true,
    "platform": "gd32f30x",
    "platform_stubs": [
     "stub/gd32f30x"
@@ -23,7 +24,7 @@
    "flash_end": 135266304,
    "restore_end": 135266304,
    "app_region": [
-    134242304,
+    134258688,
     135266304
    ],
    "sectors": [
@@ -1903,7 +1904,10 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": [
+    16384,
+    "00c00020"
+   ],
    "codec_tool": null,
    "codec_stock": [],
    "codec_from": [],
@@ -1944,11 +1948,13 @@
     "spi_nand": {
      "mb": 256,
      "dual": true,
+     "page": 2048,
      "cs": "PB8",
      "clk": "PB15",
      "io0": "PB14",
      "io1": "PA15"
-    }
+    },
+    "ram_end": null
    },
    "variants": {
     "GD": [
@@ -1956,7 +1962,7 @@
      "d578uv",
      null,
      "testing",
-     "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "AT": [
@@ -1964,12 +1970,12 @@
      "d578uva",
      null,
      "bring-up",
-     "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
+     "AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode.",
      {
       "title": "Beta firmware for AT32 radios",
       "points": [
        "AT-D578UVIII Plus radios run RadioFoundry: receive, FM transmit with CTCSS and DCS, and DMR on channels work.",
-       "Not yet on these radios: 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. The signal strength in dBm reads too high.",
+       "Not yet on these radios: 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. The signal strength in dBm reads too high.",
        "Other AT32 radios have not been reported yet. Expect problems.",
        "The factory update mode is never written. To go back, write the manufacturer's firmware file through the factory update mode."
       ],
@@ -1987,6 +1993,10 @@
      "D578UVA"
     ]
    },
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -1995,6 +2005,7 @@
    "name": "AnyTone AT-D578UV (AT32)",
    "model": "AT-D578UV",
    "part_of": "d578uv",
+   "image_stamp": true,
    "platform": "at32f43x",
    "platform_stubs": [
     "stub/at32f43x"
@@ -4531,7 +4542,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": null,
    "codec_stock": [],
    "codec_from": [],
@@ -4569,7 +4580,16 @@
     "boot_end": 134242304,
     "hse": null,
     "spi": null,
-    "spi_nand": null
+    "spi_nand": {
+     "mb": 256,
+     "dual": true,
+     "page": 2048,
+     "cs": "PB8",
+     "clk": "PB15",
+     "io0": "PB14",
+     "io1": "PA15"
+    },
+    "ram_end": null
    },
    "variants": {
     "GD": [
@@ -4577,7 +4597,7 @@
      "d578uv",
      null,
      "testing",
-     "In testing: FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "FM, DMR voice and data, dual watch and GPS work on the radio. Air band AM needs the KTMicro receiver, which some radios don't carry. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "AT": [
@@ -4585,12 +4605,12 @@
      "d578uva",
      null,
      "bring-up",
-     "Beta: AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode. Please report what works and what does not.",
+     "AT-D578UVIII Plus radios run this build. Receive, FM transmit with CTCSS and DCS, and DMR on channels and in VFO mode work. Open on these radios: the signal strength in dBm (reads too high), and on their RF chips 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. Other AT32 radios have not been reported yet. The factory update mode is never written, so a radio that does not start still goes back: write the manufacturer's firmware file through the factory update mode.",
      {
       "title": "Beta firmware for AT32 radios",
       "points": [
        "AT-D578UVIII Plus radios run RadioFoundry: receive, FM transmit with CTCSS and DCS, and DMR on channels work.",
-       "Not yet on these radios: 1750 Hz and DTMF tones, APRS, P25 and NXDN transmit, and VOX. The signal strength in dBm reads too high.",
+       "Not yet on these radios: 1750 Hz and DTMF tones, APRS, P25, NXDN and YSF transmit, and VOX. The signal strength in dBm reads too high.",
        "Other AT32 radios have not been reported yet. Expect problems.",
        "The factory update mode is never written. To go back, write the manufacturer's firmware file through the factory update mode."
       ],
@@ -4608,6 +4628,10 @@
      "D578UVA"
     ]
    },
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -4616,6 +4640,7 @@
    "name": "Radioddity DB25-D PRO",
    "model": "DB25-D PRO",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-iap",
@@ -4685,7 +4710,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": [
+   "bl2": [
     4096,
     "2c1101c0"
    ],
@@ -4769,7 +4794,7 @@
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "D66": [
@@ -4777,7 +4802,7 @@
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "D6T": [
@@ -4785,11 +4810,15 @@
      "db25d",
      null,
      "testing",
-     "Untested on this hardware: its FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ]
    },
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     6
@@ -4800,6 +4829,7 @@
    "name": "Baofeng DM-1701",
    "model": "DM-1701",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32f4",
    "platform_stubs": [
     "stub/stm32f4"
@@ -4887,7 +4917,7 @@
     }
    ],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
     "0314efd4c62625661a2d693261ae682dff8a1b075a30620f3dbda4be065de32d",
@@ -4967,10 +4997,15 @@
      "cs": "PD7",
      "idle": []
     },
-    "spi_nand": null
+    "spi_nand": null,
+    "ram_end": 537001984
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     8,
@@ -4982,6 +5017,7 @@
    "name": "Baofeng DM-1801 Pro",
    "model": "DM-1801 Pro",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-loader",
@@ -5027,7 +5063,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
    "codec_from": [],
@@ -5100,6 +5136,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5108,6 +5148,7 @@
    "name": "Baofeng DM-32UV",
    "model": "DM-32UV",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-loader",
@@ -5159,7 +5200,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
    "codec_from": [],
@@ -5233,6 +5274,166 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
+   "build_options": [],
+   "cps_radio_types": []
+  },
+  "dm36": {
+   "id": "dm36",
+   "name": "Baofeng DM-36",
+   "model": "DM-36",
+   "part_of": null,
+   "image_stamp": true,
+   "platform": "hrc7000",
+   "platform_stubs": [],
+   "family": "serial-loader",
+   "link": "serial-cable",
+   "release": "testing",
+   "debuglink_names": [
+    "Baofeng DM-36",
+    "dm36"
+   ],
+   "rom_base": 50331648,
+   "app_base": 50380800,
+   "flash_end": 51380224,
+   "restore_end": 51380224,
+   "app_region": [
+    50380800,
+    51281920
+   ],
+   "sectors": [
+    [
+     0,
+     50380800,
+     901120
+    ],
+    [
+     1,
+     51281920,
+     98304
+    ]
+   ],
+   "protected": [
+    [
+     50331648,
+     50380800
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "data",
+     "start": 0,
+     "end": 823296,
+     "what": "radio-owned header and native codeplug pool, including factory calibration (hardware-dm36.md 10)"
+    },
+    {
+     "mem": "data",
+     "start": 823296,
+     "end": 1347584,
+     "what": "dense radio-owned data (hardware-dm36.md 10)"
+    },
+    {
+     "mem": "data",
+     "start": 1376256,
+     "end": 1531904,
+     "what": "boot images (hardware-dm36.md 10)"
+    },
+    {
+     "mem": "data",
+     "start": 1572864,
+     "end": 2072576,
+     "what": "radio-owned tables and fonts (hardware-dm36.md 10)"
+    },
+    {
+     "mem": "data",
+     "start": 2101248,
+     "end": 2613248,
+     "what": "radio-owned data and voice prompts (hardware-dm36.md 10)"
+    },
+    {
+     "mem": "data",
+     "start": 7192576,
+     "end": 7241728,
+     "what": "sparse radio-owned sectors (hardware-dm36.md 10)"
+    }
+   ],
+   "keep_codec_supported": false,
+   "bl2": null,
+   "codec_tool": "hrc7000_codec",
+   "codec_stock": [],
+   "codec_from": [],
+   "codec": {
+    "id": "dm36-020",
+    "windows": [
+     [
+      51281920,
+      98304
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "a program flash read of the radio"
+    ]
+   },
+   "codec_code": 51281920,
+   "codec_slot": [
+    51281920,
+    51380224
+   ],
+   "codec_run": [
+    276992,
+    360448
+   ],
+   "codec_tables": [
+    402656840,
+    402669316
+   ],
+   "loader_id": "BFUV36-V1",
+   "loader_keys": "PTT + SK1 (reported)",
+   "loader_sign": "",
+   "bootloader_steps": [
+    "With the owner supervising, verify complete program- and data-flash backups and the recovery procedure before any write.",
+    "Enter the SoC boot ROM and load the universal stub with this board profile; do not use the stock updater.",
+    "Confirm the target, image bounds and readback plan; write only the reviewed application at program offset 0xC000, preserving 0x0000-0xBFFF.",
+    "Keep data flash read-only. Read back and compare the application before attempting a supervised first boot."
+   ],
+   "stock_download": null,
+   "key_sha256": null,
+   "key_prefix": null,
+   "dfu_ids": null,
+   "dfu_string1": null,
+   "dfu_product": null,
+   "dfu_layout": null,
+   "original_version": null,
+   "original_backup": null,
+   "stub": {
+    "tool": "stubtool",
+    "id": 7,
+    "tested": false,
+    "latch": 255,
+    "key": 255,
+    "nand": false,
+    "progmem": 1048576,
+    "stock_console": null,
+    "rom_entry": null,
+    "led": {
+     "red": 33,
+     "green": 32
+    },
+    "calibration": {
+     "area": 823296,
+     "page_id": 2
+    }
+   },
+   "variants": {},
+   "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5241,6 +5442,7 @@
    "name": "Radioddity GD-88",
    "model": "GD-88",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-iap",
@@ -5303,7 +5505,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": [
+   "bl2": [
     4096,
     "2c1101c0"
    ],
@@ -5376,6 +5578,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     6
@@ -5386,6 +5592,7 @@
    "name": "Radioddity GD-88 (second receiver)",
    "model": "GD-88 receiver B",
    "part_of": "gd88",
+   "image_stamp": false,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-iap",
@@ -5448,7 +5655,7 @@
     }
    ],
    "keep_codec_supported": false,
-   "first_stage": [
+   "bl2": [
     4096,
     "2c1101c0"
    ],
@@ -5532,6 +5739,10 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   },
@@ -5540,6 +5751,7 @@
    "name": "TYT MD-380",
    "model": "MD-380",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32f4",
    "platform_stubs": [
     "stub/stm32f4"
@@ -5622,7 +5834,7 @@
     }
    ],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
     "e1a1a11a84d9afd2d2ceed61be8395e32a8034785abd0be0236478f7d8609f43",
@@ -5700,10 +5912,15 @@
      "cs": "PD7",
      "idle": []
     },
-    "spi_nand": null
+    "spi_nand": null,
+    "ram_end": 537001984
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [
     {
      "name": "BAND",
@@ -5734,6 +5951,7 @@
    "name": "TYT MD-9600",
    "model": "MD-9600",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32f4",
    "platform_stubs": [
     "stub/stm32f4"
@@ -5810,7 +6028,7 @@
    ],
    "protect": [],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
     "79a561eda2f5843334ea5974f5de511b6e172a1643f9163806d54a94404f0f09@md9600",
@@ -5924,10 +6142,15 @@
       "PD14"
      ]
     },
-    "spi_nand": null
+    "spi_nand": null,
+    "ram_end": 537001984
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": [
     5
@@ -5938,6 +6161,7 @@
    "name": "TYT MD-UV380",
    "model": "MD-UV380",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32f4",
    "platform_stubs": [
     "stub/stm32f4"
@@ -6026,7 +6250,7 @@
     }
    ],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
     "75e4d470b451cb5d191a647c0836c71801433b826cc4a7fe2c48d750036bd98e",
@@ -6120,20 +6344,25 @@
      "cs": "PD7",
      "idle": []
     },
-    "spi_nand": null
+    "spi_nand": null,
+    "ram_end": 537001984
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [
     {
      "name": "POWER",
      "title": "Power",
-     "help": "The MD-UV380, MD-UV390 and RT3S are 5 W radios. Choose 10 W only for an MD-UV390 Plus, whose box and label say 10 W.",
+     "help": "The MD-UV380, MD-UV390, RT3S, and some MD-UV390 Plus are 5 W radios. Choose 10 W only if your MD-UV390 Plus says Output: 10 W behind the battery.",
      "values": [
       {
        "id": "5w",
        "title": "5 W",
-       "text": "MD-UV380, MD-UV390, RT3S",
+       "text": "MD-UV380, MD-UV390, RT3S, MD-UV390 Plus 5 W",
        "board_name": "MD-UV380"
       },
       {
@@ -6154,6 +6383,7 @@
    "name": "Retevis RT10",
    "model": "RT10",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "boot-rom",
@@ -6198,7 +6428,7 @@
     }
    ],
    "keep_codec_supported": true,
-   "first_stage": null,
+   "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
    "codec_from": [],
@@ -6265,8 +6495,54 @@
    },
    "variants": {},
    "anytone_models": {},
+   "anytone_sets": {},
+   "anytone_hello": "UPDATE",
+   "anytone_channels": true,
+   "stamp": null,
    "build_options": [],
    "cps_radio_types": []
   }
- }
+ },
+ "nand_parts": [
+  [
+   152,
+   194,
+   1024
+  ],
+  [
+   152,
+   226,
+   1024
+  ],
+  [
+   152,
+   203,
+   2048
+  ],
+  [
+   152,
+   235,
+   2048
+  ],
+  [
+   200,
+   209,
+   1024
+  ],
+  [
+   200,
+   210,
+   2048
+  ],
+  [
+   201,
+   33,
+   1024
+  ],
+  [
+   201,
+   82,
+   2048
+  ]
+ ]
 }

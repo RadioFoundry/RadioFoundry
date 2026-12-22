@@ -8,7 +8,7 @@
 // gd88_pa_arm() hands B the drive and delays before a transmission (RX2_TX) and waits for B to take them; B then keys
 // the PA on A's TX line.
 //
-// B's update route (rx2-link.md 4): bridge() sends B to its first stage, then copies bytes between the PC cable
+// B's update route (rx2-link.md 4): bridge() sends B to its BL2, then copies bytes between the PC cable
 // (UART1) and the link (UART3) in a polled loop with interrupts off and the transmitter off, until the host sends the
 // exit sequence (4.1) or has been quiet 10 s (90 s if it never sent anything), then restarts A. Not a break: the
 // cable's RX line is also the PTT line, so a press or a loose plug would end a write half done.
@@ -33,9 +33,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
-#if CONFIG_WATCHDOG
 #include "hal_watchdog.h"
-#endif
 
 #define LINK_BAUD		115200u
 #define DIPLEX0_UART3		0x6000u		// IO_DIPLEX0 bits 13 / 14 set: UART3 on PTA13 / PTA14
@@ -431,9 +429,7 @@ static void bridge(void)
 		uint32_t now = hal_millis();
 		if (now - fed >= BRIDGE_FEED_MS) {
 			fed = now;
-#if CONFIG_WATCHDOG
 			hal_watchdog_feed();
-#endif
 		}
 		if (host_seen ? now - host_ms >= BRIDGE_HOST_QUIET_MS : now - start >= BRIDGE_NO_HOST_MS) {
 			break;

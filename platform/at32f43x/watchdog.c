@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The AT32F43x watchdog, WDT (hal_watchdog.h, CONFIG_WATCHDOG; docs/spec/watchdog.md). It runs from the LICK
+// The AT32F43x watchdog, WDT (hal_watchdog.h, docs/spec/watchdog.md). It runs from the LICK
 // RC oscillator, which starts by itself with it, and once started nothing but a reset stops it. The register layout
 // and keys are the STM32's IWDG (platform/stm32f4/watchdog.c).
 #include "config.h"
 
-#if CONFIG_WATCHDOG
 #include "platform.h"
 #include "hal_watchdog.h"
 
@@ -85,4 +84,3 @@ bool hal_watchdog_test_load(const uint32_t arg[3])
 	return false;
 }
 
-#endif	// CONFIG_WATCHDOG

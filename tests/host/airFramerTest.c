@@ -316,6 +316,33 @@ static void testMissedSyncAndLoss(void)
 	CHECK(!air_framer_locked(&fr), "still locked");
 }
 
+// The receiver loses a symbol in frame 1 and gains one in frame 3: the frames after them start at their own syncs, in
+// the same transmission
+static void testSlip(void)
+{
+	uint32_t at;
+
+	mode_p25ish();
+	st_reset();
+	st_random(77);
+	at = st_frames(6, 200);
+	memmove(&st_sym[at + 350], &st_sym[at + 351], st_n - (at + 351));
+	st_n--;
+	memmove(&st_sym[at + 750], &st_sym[at + 749], st_n - (at + 749));
+	st_n++;
+	for (uint8_t chunk = 0; chunk < 2; chunk++) {
+		begin(200, false);
+		feed(0, st_n, chunk ? 1 : 0, &HARD);
+		CHECK(nseen == 6 && nlost == 0 && fr.stats.locks == 1, "%u frames, %u lost, %u locks", nseen, nlost, fr.stats.locks);
+		for (uint16_t i = 0; i < 6 && i < nseen; i++) {
+			uint32_t want = at + 200u * i - (i == 2 || i == 3 ? 1 : 0);
+
+			CHECK(seen[i].at == want && !(seen[i].flags & AIR_FRAME_NO_SYNC), "frame %u at %u", i, (unsigned)seen[i].at);
+			CHECK(i == 1 || i == 3 || seen[i].errs == 0, "frame %u errs %u", i, (unsigned)seen[i].errs);
+		}
+	}
+}
+
 static void testGap(void)
 {
 	uint32_t at;
@@ -337,6 +364,28 @@ static void testGap(void)
 	for (uint16_t i = 5; i < nseen; i++)
 		CHECK(seen[i].at == at + 200u * (i + 2) && seen[i].errs == 0, "frame %u at %u", i, (unsigned)seen[i].at);
 	CHECK(fr.stats.locks == 2, "locks %u", fr.stats.locks);
+}
+
+// The owner ends the reception (a transmission starts): the mode hears of it once, and only with a signal in hand
+static void testRxEnd(void)
+{
+	uint32_t at;
+
+	mode_p25ish();
+	st_reset();
+	st_random(30);
+	at = st_frames(12, 200);
+	begin(200, true);
+	air_framer_rx_end(&fr);
+	CHECK(nlost == 0, "lost %u with nothing received", nlost);
+	feed(0, at + 5 * 200 + 60, 144, &CLEAN);
+	CHECK(nseen == 5 && nlost == 0, "%u frames, lost %u", nseen, nlost);
+	air_framer_rx_end(&fr);
+	CHECK(nlost == 1 && !air_framer_locked(&fr), "lost %u", nlost);
+	air_framer_rx_end(&fr);
+	CHECK(nlost == 1, "lost %u, said twice", nlost);
+	feed(at + 7 * 200 - 10, st_n, 144, &CLEAN);
+	CHECK(nseen == 5 + 5, "%u frames after it", nseen);
 }
 
 // Units of several lengths, the length in a field behind the sync
@@ -516,6 +565,52 @@ static void testShortSync(void)
 	}
 }
 
+// The frame before a lock (its sync lost): rx_prior gets it from the history
+static uint8_t pbuf[(200 + 3) / 4];
+static uint16_t prior_calls, prior_from, prior_errs;
+static uint32_t prior_expect;		// stream index of the frame before the lock's
+
+static void on_prior(const air_frame_t *f, uint16_t from, void *ctx)
+{
+	(void)ctx;
+	prior_calls++;
+	prior_from = from;
+	prior_errs = 0;
+	for (uint16_t k = from; k < f->nsyms; k++)
+		prior_errs += air_sym_get(f->hard, k) != st_sym[prior_expect + k];
+}
+
+static void testPrior(void)
+{
+	for (uint8_t pass = 0; pass < 4; pass++) {
+		uint32_t at;
+
+		mode_p25ish();
+		mode.rx_prior = on_prior;
+		st_reset();
+		st_random(pass == 3 ? 20 : 300 + rng() % 200);
+		at = st_frames(6, 200);
+		// The first frame's sync lost: the lock comes with the second (pass 3: with the first, 20 symbols in)
+		for (uint8_t i = 0; i < 24 && pass != 3; i += 2)
+			st_sym[at + i] ^= 2;
+		st_random(100);
+		prior_calls = prior_from = prior_errs = 0;
+		prior_expect = at;
+		begin(200, pass != 1);
+		air_framer_prior(&fr, pbuf);
+		feed(0, st_n, pass == 2 ? 1 : 0, pass == 1 ? &HARD : &CLEAN);
+		CHECK(nseen == (pass == 3 ? 6 : 5) && seen[0].at == at + (pass == 3 ? 0u : 200u), "prior pass %u: %u frames",
+		      pass, nseen);
+		CHECK(prior_calls == 1, "prior pass %u: %u calls", pass, prior_calls);
+		if (pass == 3) {
+			// 20 symbols of history before the first frame: none given
+			CHECK(prior_from == 200, "prior short history: from %u", prior_from);
+		} else {
+			CHECK(prior_from == 24 && prior_errs == 0, "prior pass %u: from %u, %u wrong", pass, prior_from, prior_errs);
+		}
+	}
+}
+
 // Nothing but noise: how often does a 24-symbol sync "lock"?
 static void testNoise(void)
 {
@@ -663,12 +758,15 @@ int main(void)
 	testLevels();
 	testLowLevel();
 	testMissedSyncAndLoss();
+	testSlip();
 	testGap();
+	testRxEnd();
 	testVariableUnits();
 	testPieces();
 	testSyncInside();
 	testTakeover();
 	testShortSync();
+	testPrior();
 	testNoise();
 	testFuzz();
 	testTx();

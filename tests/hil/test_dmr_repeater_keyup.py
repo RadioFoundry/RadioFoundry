@@ -32,7 +32,6 @@ import pytest
 
 from rfoundry_hil import skip
 from hil_config import rig
-from test_dmr_audio_smoke import find_dmr_channel
 
 KEY_S = 1.5             # each key-up's length
 HANG_MAX_S = 20.0       # a repeater that holds its output longer is never down between key-ups here
@@ -57,14 +56,14 @@ def _deltas(a, b):
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
 @pytest.mark.codeplug_write
-def test_dmr_repeater_keyup(radio, sdr_bench, pytestconfig, backup_dir):
+@pytest.mark.hil_channels("dmr")
+def test_dmr_repeater_keyup(radio, sdr_bench, pytestconfig):
     out_mhz = pytestconfig.getoption("--repeater-out-mhz")
     in_mhz = pytestconfig.getoption("--repeater-in-mhz")
     if not out_mhz or not in_mhz:
         skip("opt_in", "a duplex DMR repeater that answers a wake-up: --repeater-out-mhz MHz (its output) and "
                        "--repeater-in-mhz MHz (its input, one you may transmit on)")
     import cps_client
-    from test_cps import codeplug_edited
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     cc = pytestconfig.getoption("--repeater-cc")
@@ -72,7 +71,7 @@ def test_dmr_repeater_keyup(radio, sdr_bench, pytestconfig, backup_dir):
         cc = rig(pytestconfig, "dmr-cc")
     keyups = pytestconfig.getoption("--repeater-keyups")
     radio.go_home()
-    find_dmr_channel(radio, round(rig(pytestconfig, "dmr-freq") * 1e6))
+    radio.hil_channel("dmr")        # edited to the repeater's pair for the test, put back after
     radio.lowest_power()
     d = radio.view(["dmr", "core"])
     if int(d["dmr.own_id"]) == 0:
@@ -137,7 +136,7 @@ def test_dmr_repeater_keyup(radio, sdr_bench, pytestconfig, backup_dir):
         return t_key, released, released_utc, samples
 
     results = []
-    with codeplug_edited(radio, backup_dir, edit, "repeater"):
+    with radio.hil_edit(edit):
         radio.wait_for(lambda x: x.get("tx_hz") == str(in_hz) and x.get("rx_hz") == str(out_hz), timeout=5,
                        what="the channel's frequencies")
         radio.tx_gate(True)
