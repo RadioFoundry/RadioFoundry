@@ -63,6 +63,11 @@ SOURCES := dmrDataTest.c $(DATA) $(FRAME)
 dmrDataTest: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
 	$(CC) $(CFLAGS) -o $@ $(SOURCES) $(CRC16)
 
+# The same with a CJK catalog: the radio's text is UTF-8 there
+TESTS   += dmrDataTestZh
+dmrDataTestZh: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
+	$(CC) $(CFLAGS) -DCONFIG_LANG_ZH=1 -o $@ $(SOURCES) $(CRC16)
+
 HSDATA  := hotspotDataTest.c $(CORE)/hotspot/hotspotData.c $(DATA) $(FRAME)
 
 hotspotDataTest: $(HSDATA) $(CORE)/hotspot/hotspotData.h
@@ -308,6 +313,7 @@ run: $(TESTS)
 	./dmrSoftBptcTest
 	./dmrSoftCombTest
 	./dmrDataTest > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
+	./dmrDataTestZh > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
 	./dmrDataServiceTest
 	./dmrDataServiceTestNoTms
 	./dmrDataServiceTestNoEmergency
@@ -1012,12 +1018,12 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
 # (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
-# (CONFIG_AM_RX=n): no 8.33 kHz VFO step.
+# (CONFIG_AM_RX=n): no 8.33 kHz VFO step. Without GPS (CONFIG_GPS=n), keep host and fixed positions.
 # uiFlowTest has P25, NXDN and YSF (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF) and this one not: their home screen flows run
 # in the first
 uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_DMR_PRIVACY=0 \
-		-DCONFIG_AM_RX=0 -o $@ \
+		-DCONFIG_AM_RX=0 -DCONFIG_GPS=0 -o $@ \
 		uiFlowTest.c $(UIAPP) -lz
 
 uiFlowTestSatellite: uiFlowTest.c $(UIDEPS)

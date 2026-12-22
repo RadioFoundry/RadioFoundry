@@ -23,6 +23,7 @@ export const CABLES = CABLE_FILTERS;
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
 export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, REBOOT: 0x0D, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+const VERSION_BUILD = 1;	// VERSION's request byte: start=, preset= and off= alone (debuglink.md 3.1)
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -163,6 +164,8 @@ async function within(p, ms) {
 	}
 }
 
+const closing = new Map();	// port -> the close under way (SerialStream.close): an open waits for it
+
 export class SerialStream {
 	constructor(port) {
 		this.port = port;
@@ -200,6 +203,7 @@ export class SerialStream {
 			throw new CableError("stalled", `the port did not open within ${Math.round(limits.open / 1000)} s`);
 		});
 		const openFresh = async (opts) => {
+			if (closing.has(port)) await within(closing.get(port), limits.open);
 			try {
 				await opening(port.open(opts));
 			} catch (e) {
@@ -328,7 +332,13 @@ export class SerialStream {
 	// still locked, and a port left open fails the next connection with "The port is already open"
 	// What was written leaves first (OUT_SETTLE): a port closed with data going out can stop a cable for good. Not after
 	// a stalled write: nothing leaves then
-	async close() {
+	close() {
+		const done = this.closeNow().finally(() => { if (closing.get(this.port) === done) closing.delete(this.port); });
+		closing.set(this.port, done);
+		return done;
+	}
+
+	async closeNow() {
 		this.closed = true;
 		const wait = Math.min(this.outUntil + OUT_SETTLE - Date.now(), OUT_WAIT_MAX);
 		if (!this.fault && wait > 0) await sleep(wait);
@@ -433,7 +443,11 @@ export class Link {
 	}
 
 	async version() {
-		return parseKv(new TextDecoder().decode(await this.request(CMD.VERSION)));
+		const ask = async (...part) => parseKv(new TextDecoder().decode(await this.request(CMD.VERSION, new Uint8Array(part))));
+		const v = await ask();
+		// off= too long for the reply: the build's keys alone. Firmware from before that request sends the first reply again
+		if (v.preset === undefined || v.off !== undefined) return v;
+		return { ...v, ...await ask(VERSION_BUILD).catch(() => ({})) };
 	}
 
 	// HWOPT LIST (debuglink.md 3.25): [{name, value (-1: none stored), restart, choices, state}]; state ok, ask,
@@ -668,12 +682,28 @@ export async function returnedPorts(filters, { port = null, info = {} }) {
 	return same.sort((a, b) => (b === port) - (a === port));
 }
 
+// The chooser came too late for its click (choosePort): the next click goes straight to it, or the same checks would
+// spend that click too
+let straightToChooser = false;
+export async function choosePort(options) {
+	try {
+		return await serialApi().requestPort(options);
+	} catch (e) {
+		if (browserErrorKey(e) === "flash.err.gesture") straightToChooser = true;
+		throw e;
+	}
+}
+
 // A granted port (grantedPorts) whose radio answers, so the page needs no chooser: want(probe) says whether it's the
 // radio expected. {stream, port, probe}, or null (none answered, the page shows the chooser). The probe is short: the
 // chooser opens only within a few seconds of the click that asked for it
 // A cable that fails its send check (SerialStream.open) is the answer when no other port is: its CableError is thrown,
 // so the page says what to do instead of opening it once more
 export async function knownRadioPort(filters, want = () => true) {
+	if (straightToChooser) {
+		straightToChooser = false;
+		return null;
+	}
 	let stuck = null;
 	for (const port of await grantedPorts(filters)) {
 		let stream;

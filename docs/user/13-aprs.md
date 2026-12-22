@@ -147,9 +147,11 @@ The position comes from:
 
 Auto takes a fresh GPS position, else the computer's, else the fixed one.
 
-The position is not only APRS's: DMR calls and location requests (LRRP) use the same one. Its settings are under
-**Settings > Location**: **Position source** (Auto, GPS, Computer, Fixed) and **Fixed position**, a page with
-**Latitude** and **Longitude**. To set the fixed position:
+APRS, DMR calls and replies to location requests (LRRP) use the same position. Choose the source under
+**Settings > Location > Position source**. Firmware without GPS support skips GPS in this list and omits
+**Tools > Position**. You can still enter a fixed position or use a computer that supplies one.
+
+To enter a fixed position, follow these steps.
 
 1. Open Settings > Location > Fixed position, select Latitude and press OK. The value opens for editing.
 2. Type the degrees with the digits, decimal places included: `3`,`3`,`7`,`4`,`9`,`0` is 33.7490. The decimal point is
@@ -169,10 +171,10 @@ seconds, so there are three pages.
 
 | Page | What it shows |
 |---|---|
-| 1 Status | 3D Fix, 2D Fix (Fix when the receiver doesn't say which) or Searching; satellites used and seen; position, altitude, speed, HDOP (accuracy: good, fair, poor) and the UTC time of the fix |
+| 1 Status | 3D Fix, 2D Fix (Fix when the receiver doesn't say which) or Searching; satellites used and seen; position (in the **Settings > Location > Position format** you pick), altitude, speed, HDOP (accuracy: good, fair, poor) and the UTC time of the fix |
 | 2 Sky | where each satellite is: the outer ring is the horizon, the middle ring 45 degrees up, north at the top. A filled dot is used in the fix. The colors and the legend show the system: GPS, GLONASS, Galileo, BeiDou, QZSS |
 | 3 Signal | each satellite's signal strength as a bar; filled bars are used in the fix |
-| 4 Grid | your Maidenhead grid locator (FN42li), and the position in degrees, minutes and seconds |
+| 4 Grid | your Maidenhead grid locator (FN42li), and the position in degrees, minutes and seconds, then in decimal degrees (or degrees and decimal minutes when that is the format picked) |
 
 "No GPS, or it is off" means the radio has no GPS or **Settings > Location > GPS** is off. A first fix outdoors takes
 from a few seconds to a few minutes; indoors there may be none.
