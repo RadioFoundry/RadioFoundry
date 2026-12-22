@@ -73,6 +73,7 @@ typedef struct {
 	bool listen_bursts;	// the repeater's idle bursts heard while transmitting too: after tx_listen, in the slots
 				// between ours
 	bool ticks_only;	// repeater: its slot numbers but none of its bursts (a modem's slot labels from noise, issue 721)
+	bool rx_ticks_only;	// no slot ticks while transmitting (a modem whose slot timing comes from received frames)
 	bool free_ticks;	// slot numbers alternate with the repeater down too (the modem's own timing, held)
 	bool listen_other_cc;	// the repeater's bursts carry another color code (a neighbor's repeater; no CC filter here)
 	bool lose_own_csbk;	// a CSBK begun on DMR_TIMING_ASAP or ALIGNED never goes on air: TX done, no slot started
@@ -104,6 +105,7 @@ typedef struct {
 extern sim_modem_t sim;
 extern const hal_dmr_modem_t sim_modem;
 extern const hal_dmr_modem_t sim_modem_gaps;	// the same with tx_listen_gaps
+extern const hal_dmr_modem_t sim_modem_no_gps;	// the same with tx_no_gps_lc
 
 void sim_reset(void);
 // Advance one 30 ms slot: tick, send our burst if it is our slot, tx_done when drained

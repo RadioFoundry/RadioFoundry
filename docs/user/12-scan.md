@@ -21,9 +21,9 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
 ## How the scan moves
 
 - The scan visits the zone's channels in order, from the one it started on. It skips empty positions and channels
-  the codeplug marks to skip. FM, DMR, P25 and NXDN channels can be mixed. P25 trunked channels are skipped.
+  the codeplug marks to skip. FM, DMR, P25, NXDN and YSF channels can be mixed. P25 trunked channels are skipped.
 - On each channel it listens for 150 ms. An FM channel stops the scan when the squelch opens (with the channel's tone,
-  if it needs one). A DMR, P25 or NXDN channel stops it when the radio plays a call. On a signal it listens up to
+  if it needs one). A DMR, P25, NXDN or YSF channel stops it when the radio plays a call. On a signal it listens up to
   1.5 s for a call it would play.
 - Turn on [digital monitor](09-dmr.md) before you start the scan to stop on a call to any talkgroup, not only
   the channel's talkgroup and RX group list. It stays on at every channel and on the one the scan ends on. Pressing
@@ -69,8 +69,8 @@ VFO. It is two frequencies, not the two timeslots of one DMR frequency.
 - The radio has one receiver, so it alternates between A and B. A call on one can be missed while the radio is on the
   other. A radio with two receivers would hear both and show a call on each channel at once. No radio has that yet
   ([Radio reference](23-radios.md#dual-watch-on-each-radio)).
-- A or B can be a P25 or NXDN channel, but not a trunked P25 channel. On a radio with two receivers, the second one
-  doesn't take P25 or NXDN: the radio alternates when the channel not selected is one.
+- A or B can be a P25, NXDN or YSF channel, but not a trunked P25 channel. On a radio with two receivers, the second
+  one doesn't take P25, NXDN or YSF: the radio alternates when the channel not selected is one of those.
 
 ### Start it
 
@@ -83,7 +83,8 @@ Home shows both channels, A over B, and "DUAL" in the status strip.
 
 If dual watch is on when you switch the radio off, it starts again when you switch it on. The radio also keeps the
 last B when you switch it off. It is found again by its channel number: in A's zone first, then in
-the first zone that holds it. If the channel is gone from the codeplug, B is the next channel again.
+the first zone that holds it. If the channel is gone from the codeplug, or is now a trunked channel,
+which dual watch can't use, B is the next channel again. The radio never chooses a trunked channel as B.
 
 If you stop dual watch with B selected, the radio stays on B. The next start watches the same two channels.
 
@@ -121,7 +122,7 @@ the next call ([DMR privacy](09-dmr.md#privacy)).
 | **RX** (green) and "Receiving on B" | A call is coming in on B. The channel shows who is calling, with RX at the right of that line |
 | "B Joe Smith TG 91 10s ago" | The last calls, newest first, with their channel |
 | "Heard 7s ago" (on the channel) | When the last call on this channel ended, where it fits: amber for the newest call, dim for the other channel |
-| **Busy** (green, on the channel) | The radio is waiting for a reply on the other channel and found a signal here. It is not played yet: the radio goes to it when the wait ends |
+| **Busy** (green, on the channel) | The radio is waiting for a reply on the other channel and found a call here. The call is not played yet: the radio goes to it when the wait ends. On an FM channel, any signal counts as a call. On a digital channel, a repeater with nobody talking doesn't |
 | "# 1 talk on B" | A call came in on B in the last 10 s. **#**, **1** talks back there |
 | "# 1 back to A" | Talk back is on and **PTT** is on B (see below) |
 
@@ -133,6 +134,8 @@ The radio has one receiver, so it switches between A and B. When a call ends, it
 hears the reply. While it waits, it takes short looks at the other channel. A call there shows **Busy** but doesn't
 interrupt: when the wait ends, the radio goes to it. Change the wait with **Settings > Talk > Dual watch delay**
 (0.5 s to 5 s). Shorter finds the other channel sooner; longer keeps more of a reply that starts late.
+
+The signal bars at the top show the selected channel. While a call comes in on the other channel, they show that call.
 
 ### Talk back
 
@@ -179,7 +182,9 @@ no frequency being typed, **#** opens the dual watch actions. Hotspot mode and a
 The zone keys (**Previous zone** and **Next zone**, and **Left** / **Right** on a radio with an **A/B** key) move the
 selected channel to the previous or next zone, on the zone's first channel that isn't the other one ("A zone:
 Simplex"). Dual watch goes on. The **Home zone** key moves it to the first zone. If **Up** / **Down** are set to **Zone** (Settings > Keys), they do
-the same, and the knob still steps the channel.
+the same, and the knob still steps the channel. Picking a zone in **Menu** > **Zones** or in Find moves the selected
+channel the same way. If the zone's only channel is the other one, the selected channel stays where it is and the
+radio shows "No other channel here: A has it" (or "B has it").
 
 ### Stop it
 
