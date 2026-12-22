@@ -1131,6 +1131,10 @@ air (10.4; [feature-matrix.md](../feature-matrix.md) has which radios).
 | Mode changes | Leaving DMR under a session ends any transmission (PA off, `AIR_EV_TX_DONE`) and stops receive; the next DMR entry sets the copy up again |
 | Events | From the interrupts through an 8-entry queue to the modem task, which calls the session's callback. TX_SPACE events in a row merge into one; the last entry is kept for TX_DONE |
 
+A board with a receive filter for a particular waveform can select it in the optional `rx_profile` hook.
+The provider passes the profile after a successful open and NULL on close, with modem interrupts masked.
+The raw receive tap does not open a waveform session.
+
 ### 10.1 Receive: the FM receive copy
 
 The copy of 8.5 with the RF chip left in its DMR set-up, the band-pass off, so the copy carries the discriminator's

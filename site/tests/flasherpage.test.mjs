@@ -79,6 +79,27 @@ test("a running radio of each board a card covers is recognized by Update > Conn
 	}
 });
 
+// The radio step checks a radio against the install for every task but the backup, as its cards do: the restart task
+// takes a radio whose page route offers only the install
+test("Detect Radio in the restart task: a radio its cards offer is taken, not called unsupported", async () => {
+	const at = RADIOS.find((r) => r.flash.backend === "anytone-update");
+	const p = await openPage("", { radio: new FakeVersionRadio(FB.boards[at.flash.board].debuglink_names?.[0] || at.name) });
+	await p.press("Radio Stuck in Update Mode");
+	await p.press("Detect Radio", 300);
+	await p.until(/./);
+	assert.doesNotMatch(p.text(), /doesn't support/);
+});
+
+test("Detect Radio on a running radio the page has no install route for: said so, and the steps don't start", async () => {
+	const none = RADIOS.find((r) => r.flash.backend === "none" && FB.boards[r.flash.board]?.debuglink_names?.length);
+	if (!none) return;	// every radio has a route
+	const p = await openPage("", { radio: new FakeVersionRadio(FB.boards[none.flash.board].debuglink_names[0]) });
+	await p.press("Install");
+	await p.press("Detect Radio", 300);
+	await p.until(new RegExp(`This page doesn't support the ${none.name} yet`));
+	assert.match(p.text(), /Select Your Radio/, "still on the radio step");
+});
+
 test("practice Update of each board a card covers: the running radio names its variant, then the update mode takes the write", async () => {
 	for (const b of COVERED) {
 		const p = await openPage(`#sim=${b.id}&update`);

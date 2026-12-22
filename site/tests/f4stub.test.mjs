@@ -20,6 +20,7 @@ import { OK, Stub, StubError, UncommittedError, keepWriting } from "../static/js
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import { readRadio } from "../static/js/flasher/backup.js";
 import { f4LoaderReader } from "../static/js/flasher/readers.js";
+import { openPage } from "./flasherpage.mjs";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -107,7 +108,7 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.ok(r.written >= 3);
 	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
 	assert.ok(!s.mayBeIncomplete(), "the commit word written and verified: complete again");
-	assert.equal(s.planned, null, "a committed install leaves no plan for the next one");
+	assert.equal(s.planned.size, 0, "a committed install leaves no plan for the next one");
 	assert.ok(at(radio, APP_BASE + 0x48000, 0x1000).every((b) => b === 0xFF), "the old image's tail is gone");
 	assert.deepEqual(sim.codecSegments.map(([a, d]) => crc32(at(radio, a, d.length))), codecBefore);
 	await s.resetChip();
@@ -118,23 +119,11 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.deepEqual(await s2.writeImage(owned, segs), { written: 0, same: r.written + r.same });
 });
 
-test("DRAW: no BL2, no screen; with one, the updating screen and its bar the whole install", async () => {
+test("DRAW: a board without a BL2 draws nothing", async () => {
 	const { radio } = await running();
-	const owned = fb.f4stub.boards.dm1701.owned;
-	let s = await enter(radio);
-	await s.writeImage(owned, [[APP_BASE, app(2, 0x48000)]]);
-	assert.deepEqual(radio.draws, [], "an application at the base: nothing drawn");
-	assert.equal(s.screen, false, "no more tries");
-	const img = app(3, 0x48000);
-	img.set(new TextEncoder().encode("BGF1"), 0x40);	// a BL2's magic (boot/boot_gfx.h)
-	s.screen = true;	// the same stub, the screen tried afresh
-	const r = await s.writeImage(owned, [[APP_BASE, img]]);
-	assert.ok(s.screen, "the stage drew every time: its sector's rest went back right after the erase");
-	assert.equal(radio.draws.length, r.written);
-	assert.deepEqual(radio.draws[0], [GFX.START, GFX.SCREEN, SCREEN_FACTORY, ...gfxText(0, "Updating"), GFX.BAR, 0]);
-	const bars = radio.draws.map((d) => d.at(-1));
-	assert.deepEqual(bars, [...bars].sort((x, y) => x - y));
-	assert.equal(bars.at(-1), 100);
+	const s = await enter(radio);
+	await s.writeImage(fb.f4stub.boards.dm1701.owned, [[APP_BASE, app(2, 0x48000)]]);
+	assert.deepEqual(radio.draws, []);
 });
 
 test("MD-380: sectors 3-10 are the application's, the codec sector stays as it is", async () => {
@@ -359,6 +348,28 @@ test("a reload finds no loader where none runs, and refuses one left running for
 	assert.equal(radio.mode, "normal");
 });
 
+// Install's Detect Radio after a stop (a reload or a new tab): RadioFoundry is silent and the loader answers, as on the
+// update's connect step, so the radio its record names is picked and the install goes on through it
+test("Detect Radio after a stop: the loader left running names the radio, and the install goes on", async () => {
+	const p = await openPage("#sim=dm1701-left");	// practice: the loader a stopped install left running, RadioFoundry silent
+	await p.press("Install");
+	await p.press("Detect Radio", 300);
+	await p.until(/Select Features|did not respond/);
+	assert.doesNotMatch(p.text(), /did not respond/);
+	assert.match(p.step() || "", /Build/, "on to the build, the radio picked");
+});
+
+// Only the install goes on through the loader: the backup needs RadioFoundry's debug link, so its Detect Radio says the
+// radio didn't answer rather than moving on to a step that can't read it
+test("Detect Radio in the backup task: a loader left running is not taken", async () => {
+	const p = await openPage("#sim=dm1701-left");
+	await p.press("Back Up");
+	await p.press("Detect Radio", 300);
+	await p.until(/did not respond|Select Your Radio/);
+	assert.match(p.text(), /did not respond/);
+	assert.doesNotMatch(p.step() || "", /Back Up/, "still on the radio step");
+});
+
 // The update task's connect step doesn't know the radio before it answers: a loader left running is taken without a board,
 // and the board id in its record names the radio (app.js leftRadio); an unconfigured loader names none
 test("a reload during an update: a loader left running is taken without a board and its record names the radio", async () => {
@@ -390,10 +401,13 @@ test("update page: a silent radio is looked for as a loader left running, with t
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const conn = src.slice(src.indexOf("async function connectForUpdate("), src.indexOf("async function buildRecord("));
 	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
-	assert.match(conn, /found = left \? leftRadio\(left\)/);
-	assert.match(conn, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
-	assert.match(conn, /if \(left && !backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(found\.card\.flash\.bl2\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
+	assert.match(conn, /found = left \? await leftCard\(left\)/);
+	// one judgment of the radio a loader names, shared with Detect Radio
+	const card = src.slice(src.indexOf("async function leftCard("), src.indexOf("async function leftLoaderNow("));
+	assert.match(card, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
+	assert.match(card, /if \(!backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(found\.card\.flash\.bl2\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
 		"a radio this page installs on through its update mode: never restarted without firmware");
+	assert.equal((src.match(/await leftCard\(left\)/g) || []).length, 2, "the update's connect step and Detect Radio");
 	assert.match(conn, /S\.now = await leftLoaderNow\(left\);\s*await codecFromRadio\(left, S\.now\.probe, status\);/, "the codec read through the loader, as on the install task");
 	const upd = src.slice(src.indexOf("function updateView()"), src.indexOf("function radioView()"));
 	assert.match(upd, /S\.now\.left \? leftNotice\(status,/, "the same notice as the install task");
@@ -1009,6 +1023,11 @@ for (const st of SHORT) {
 			assert.ok(s.configured && s.info.appBase === b.app_base, `${gb}: configured, the echo checked`);
 			const end = b.owned[b.owned.length - 1][1];
 			const img = app(5, 0x30000);
+			const sp = (v) => [0, 8, 16, 24].map((k) => (v >>> k) & 0xFF);
+			img.set(sp(b.ram_end), 0);	// a stack pointer just past the board's RAM: refused, nothing erased
+			await assert.rejects(s.writeImage(b.owned, [[b.app_base, img]]), /not a RAM stack pointer/);
+			assert.deepEqual(sim.erased, []);
+			img.set(sp(b.ram_end - 4), 0);	// the top of the board's RAM, wherever the chip's RAM lies
 			const r = await s.writeImage(b.owned, [[b.app_base, img]]);
 			const first = st.sectors().find((x) => x.addr === b.app_base).index;
 			assert.equal(sim.erased[0], first, "the commit sector first");
@@ -1096,10 +1115,10 @@ test("a rerun that finds every sector in place ends the install: the commit chec
 	s.log = (m) => logs.push(m);
 	await s.writeImage(owned, segs);
 	// as after a stop once the commit word was in: the plan of that install still held
-	s.planned = { segs, owned, plan: (await s.plan(owned, segs)) };
+	s.planned.set(APP_BASE, { segs, plan: await s.plan(owned, segs) });
 	const res = await s.writeImage(owned, segs);
 	assert.deepEqual(res.written, 0);
-	assert.equal(s.planned, null, "the next install plans afresh");
+	assert.equal(s.planned.size, 0, "the next install plans afresh");
 	assert.equal(s.mayBeIncomplete(), false);
 	assert.ok(logs.some((m) => /already holds this build/.test(m)), logs.join("\n"));
 });

@@ -429,9 +429,36 @@ static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -4
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 #endif
 
+#if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
+static bool c4fm_rx;
+
+static uint16_t digital_rx_bw(void)
+{
+	return c4fm_rx ? BOARD_FD6818_B_C4FM_BW : fd.variant->bw_dmr;
+}
+
+// P25 and NXDN share the board's digital mode with DMR. The session opens after the first tune and can
+// span more tunes (a trunked call, or the return to receive after transmitting).
+static void rx_profile(const air_profile_t *p)
+{
+	bool wide = rf_b && p != NULL && p->shape == AIR_SHAPE_C4FM && p->sym_rate == 4800;
+	if (wide != c4fm_rx) {
+		c4fm_rx = wide;
+		if (mode == RADIO_MODE_DMR && have_rx && !transmitting) {
+			fd6818_set_bandwidth(&fd, digital_rx_bw());
+		}
+	}
+}
+#else
+static uint16_t digital_rx_bw(void) { return fd.variant->bw_dmr; }
+#endif
+
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
 	.air_verified = true,
+#if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
+	.rx_profile = rx_profile,
+#endif
 #if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
 	.copy = &dm32_copy,
 #endif
@@ -598,7 +625,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		// receiving already
 	} else if (mode == RADIO_MODE_DMR) {
 		fd6818_set_freq(&fd, synth_hz(hz));
-		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
+		fd6818_set_bandwidth(&fd, digital_rx_bw());
 		fd6818_set_state(&fd, FD6818_STATE_RX);
 	} else {
 		fd6818_set_freq(&fd, synth_hz(hz));
