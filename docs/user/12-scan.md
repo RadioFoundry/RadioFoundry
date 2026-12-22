@@ -83,7 +83,8 @@ Home shows both channels, A over B, and "DUAL" in the status strip.
 
 If dual watch is on when you switch the radio off, it starts again when you switch it on. The radio also keeps the
 last B when you switch it off. It is found again by its channel number: in A's zone first, then in
-the first zone that holds it. If the channel is gone from the codeplug, B is the next channel again.
+the first zone that holds it. If the channel is gone from the codeplug, or is now a trunked channel,
+which dual watch can't use, B is the next channel again. The radio never chooses a trunked channel as B.
 
 If you stop dual watch with B selected, the radio stays on B. The next start watches the same two channels.
 
@@ -181,7 +182,9 @@ no frequency being typed, **#** opens the dual watch actions. Hotspot mode and a
 The zone keys (**Previous zone** and **Next zone**, and **Left** / **Right** on a radio with an **A/B** key) move the
 selected channel to the previous or next zone, on the zone's first channel that isn't the other one ("A zone:
 Simplex"). Dual watch goes on. The **Home zone** key moves it to the first zone. If **Up** / **Down** are set to **Zone** (Settings > Keys), they do
-the same, and the knob still steps the channel.
+the same, and the knob still steps the channel. Picking a zone in **Menu** > **Zones** or in Find moves the selected
+channel the same way. If the zone's only channel is the other one, the selected channel stays where it is and the
+radio shows "No other channel here: A has it" (or "B has it").
 
 ### Stop it
 

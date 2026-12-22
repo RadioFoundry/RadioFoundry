@@ -15,6 +15,7 @@
 #include "dmr/fec/dmrCach.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
+#include "dmr/fec/dmrFec.h"
 
 static int failures;
 
@@ -230,6 +231,7 @@ typedef struct {
 	uint8_t r51, r52;
 	bool voice;
 	unsigned burst_no;	// voice: 1-based number of the burst on air
+	int8_t v;		// ... its voice index (A 0)
 	uint8_t page2[12];
 	bool post_access;
 } report_t;
@@ -274,6 +276,7 @@ static unsigned build(const chip_t *c, unsigned start)
 			int v = (i - 8) % 6, sf = (i - 8) / 6;
 			r->voice = true;
 			r->burst_no = ++burst_no;
+			r->v = (int8_t)v;
 			if (v == 0) {
 				r->r51 = 0x91;
 				if (c->a_cc_junk) {
@@ -355,6 +358,19 @@ typedef struct {
 
 static unsigned vb_back;	// frames played before the change back (change_at)
 
+// The receive tap as the HR_C6000 filled it on the bench: burst idx (B-F) of a superframe carrying the call's LC, its
+// EMB around the 32 embedded bits after the CACH, each burst of the call in the second area
+static void tap_put(int idx)
+{
+	uint8_t frag[4][4];
+	dmr_emb_lc_encode(call_lc, frag);
+	uint16_t emb = dmrFecEmbEncode((uint8_t)eng.cc_cur, false, dmr_emb_lcss((uint8_t)idx));
+	uint8_t *f = &rd[2][0x60 + 3];
+	f[0] = (uint8_t)(emb >> 8);
+	memcpy(&f[1], idx <= 4 ? frag[idx - 1] : (const uint8_t[4]){ 0 }, 4);
+	f[5] = (uint8_t)emb;
+}
+
 static void run_call(const chip_t *c, result_t *res)
 {
 	memset(rd, 0, sizeof(rd));
@@ -432,6 +448,9 @@ static void run_call(const chip_t *c, result_t *res)
 		const report_t *r = &sched[tick];
 		if (r->r51 != 0xFF) {
 			memcpy(&rd[2][0], r->page2, 12);
+			if (r->voice && r->v > 0) {
+				tap_put(r->v);
+			}
 			memset(voice_rx, 0, sizeof(voice_rx));
 			if (r->voice) {
 				for (int f = 0; f < 3; f++) {

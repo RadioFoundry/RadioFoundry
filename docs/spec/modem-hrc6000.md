@@ -364,6 +364,33 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   voice LC ends the look: a talker alias or GPS block names no call. A block handed over at F (a call that sends one
   in every other superframe) leaves the kept LC in place, which goes with the next voice burst (issue 1759: a digital
   monitor slot change on the HR_C6000 was never joined again).
+- **An embedded LC whose checksum fails never reaches page 2** (HR_C6000, bench). With the Hamming rows and column
+  parity good and the 5-bit checksum wrong, page 2 keeps the LC it held and burst F's CRC error bit (0x51 bit 2)
+  stays clear, so an unchanged page 2 may be the previous call's. The HR_C6000 driver reads the EMB field of each
+  voice burst from the receive tap (0x30 and 0x60, the area that changed) while a look is open, and puts the
+  embedded LC together itself:
+  - A failed checksum: the LC goes up flagged (`lc_bad`) for Accept invalid CRC, and page 2 unchanged no longer
+    counts in that reception.
+  - The capture's own LC: the same talker. Only then does an unchanged page 2 count after a whole superframe (the
+    rule above). Otherwise an unchanged page 2 names no caller.
+  - Another good voice LC: given at burst F once the tap gave the same one twice running in the look, since these
+    reads miss bursts and can be torn. Page 2 is the first source, but after a scan step it kept the last channel's LC
+    through the whole next call (bench), so without this rule the call had no caller. The slot checks below apply.
+  - With digital monitor's any color code, the fragments of one LC need only share a color code: the engine's own
+    (`cc_cur`) may still be another call's at a reception's start.
+  - With a call on each slot both areas can hold a new burst. The one whose LCSS fits the burst's voice index is
+    taken. If both fit and no read was missed, whose LC it is can't be told, and the look gives none from the tap.
+- **Page 2 and the tap change while they are read** (HR_C6000, bench). While the chip puts an embedded LC together
+  it rewrites page 2, and a read then can return bits of neither LC (source IDs with bit 7 flipped). Every read of
+  page 2's LC and of a tap field is repeated until two reads in a row agree, at most four reads; a read that never
+  settles counts as page 2 unchanged. A capture that never settles is taken from the next read that does, before
+  page 2 is compared with it: a torn capture let the last call's LC through as a new one.
+- **Burst E's tap field can lose bits** (HR_C6000, bench). In some superframes of a call whose other fragments read
+  right every time, E's last embedded bits came with bits cleared, at the same delay after the tick as every other
+  read. E holds only the LC's Hamming parity (ETSI TS 102 361-1 B.2.1: the matrix is sent by column, E has columns
+  12-15). So when B-E fail the checks, the LC comes from B-D alone (`dmr_emb_lc_decode_bd`): nothing is corrected,
+  and each row's first parity bit and the column parities of columns 0-11 must hold. Counter `tr_emb_bd`,
+  diagnostics `bd`. Both chips' tap paths use the rule.
 - **Page 2 isn't per slot.** With a call on each slot it holds what the chip assembled last, of either call, so at
   one call's F it can hold the other's. The driver keeps each slot's call LC (a voice LC, FLCO 0 or 3, from its
   header or terminator, or the embedded LC it handed over) and checks each embedded LC it would hand over for a burst
@@ -407,7 +434,7 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   | What | How |
   |---|---|
   | Names the burst | A by its voice sync (4 bit errors or fewer of 48), B and E by the EMB's LCSS (1 and 2, 1 bit error or fewer, the channel's color code). Until one of these names a burst of the lock, a single fragment (LCSS 0) is F, and a continuation (LCSS 3, the same on C and D) is C unless the count is already at C or D, and one read right after a continuation is D. So a call joined past A is never counted from A; a first read at D is counted as C until the next burst |
-  | Puts the slot's embedded LC together | The fragments of B-E in LCSS order, with the Hamming and checksum checks of ETSI TS 102 361-1 B.2.1 (the core's `dmr_emb_rx_push`). Only the locked slot's bursts are read, so the LC is that slot's call's |
+  | Puts the slot's embedded LC together | The fragments of B-E in LCSS order, with the Hamming and checksum checks of ETSI TS 102 361-1 B.2.1 (the core's `dmr_emb_rx_take`, which also combines a damaged superframe with the ones before it: [dmr-modem.md](dmr-modem.md) 2.4). Only the locked slot's bursts are read, so the LC is that slot's call's |
   | Hands the LC over | With the burst F after the E that completed the LC, in place of page 2: the tap's LC is neither sticky nor the other slot's, so the stale and slot checks above don't apply. Talker alias and GPS blocks come the same way, for their own slot |
 
   Page 2 stays the fallback for a superframe whose LC didn't complete (a fragment with errors, a lost burst). Once the
@@ -416,7 +443,7 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   works), but as in page 2 only a voice LC ends the look. So a call whose tap voice LCs are lost after such a block
   shows no caller until the tap gives one, rather than the last call's. The rule holds for the whole reception, also
   when the tap read restarts inside the reception. Counters `tr_emb_lcs` (LCs put together) and `tr_index_fix` (voice
-  indexes the tap corrected), diagnostics line `emb fix cv i n`. The same line counts the voice bursts delivered with
+  indexes the tap corrected), diagnostics line `emb bd fix cv i n`. The same line counts the voice bursts delivered with
   a CRC error (`cv`, debug link `modem.crc_voice`; `crc` counts every kind) and gives the last one's voice index and
   the voice bursts since its LC look opened.
 - **LC trace** (for the bench): every look at page 2 until the look's LC is handed over is logged, with the ticks
@@ -426,7 +453,7 @@ Voice: 27 bytes from page 3 on V_SPI (three 72-bit AMBE+2 frames with their FEC,
   post-access, `p` post-access just before the reception, `H` header; res: `n` differs from the capture, taken; `s`
   same, held back; `v` same, taken after more than one superframe; `k` differs, kept for the next voice burst; `a`
   differs, a talker alias or GPS block, not kept; `c` CRC error flagged; `o` the other slot's call's, held back; `r` an interrupted call's, read twice, kept, 5.6; `e` the
-  slot's own, put together from the receive tap, HR_C5000). Diagnostics
+  slot's own, put together from the receive tap). Diagnostics
   lines `lc n= s= v= c=` (at F), `lc2 a= f= p= k= o= r=` (found at A, at F's repeat, at post-access; kept LCs handed
   over; held back as the other slot's call's; interrupted calls taken back) and `lt <how><capture src> <ev><res><ticks>...` (the last look).
 - Talker alias and GPS embedded data (FLCO 4-8) appear in the same page 2 location as the embedded LC.
@@ -566,9 +593,9 @@ chip descriptor's `slc_rx_addr` gives the location; a chip without one reports n
 | Signal | Rule |
 |---|---|
 | Terminator with LC, good CRC | ends the call in **direct mode**. Through a repeater, ignore it: the repeater echoes our own terminators, which would end our next reception |
-| no valid burst for 13 timeslot interrupts while receiving (about 390 ms) | call over; restart the receiver. The restart drops the chip's sync, so it costs more than the wait ([gotchas 1.12](gotchas.md)) |
+| no valid burst for 13 timeslot interrupts while receiving (about 390 ms) | call over; restart the receiver. The restart drops the chip's sync, so it costs more than the wait ([gotchas 1.12](gotchas/01-hrc6000-timing.md)) |
 | no valid burst for 20 timeslot interrupts while idle, and no report of any kind for as long (reports put the restart off to 40 interrupts at most: a chip on junk timing reports junk) | restart the receiver, once per quiet period. Every restart starts a new period (as the HR_C7000 driver's stale count does): the chip can keep timing from a search and report nothing of a carrier that starts later. The idle and lost restarts are the period's own, and a hunt dwell restarts on its own schedule. A restart left pending keeps the reason it was first asked for when another rule asks in the same slot. A scan dwell (under 600 ms) never reaches the restart, and a scan probe (700 ms) or a wake whose sender the chip reports gets none |
-| an aligned start (through a repeater) waiting for its slot, no valid burst for 8 timeslot interrupts and no slot timing | restart the receiver, every 8 interrupts until the slot is found or the start times out at 1.5 s ([gotchas 1.13](gotchas.md)). Diagnostics: `rs ... a` |
+| an aligned start (through a repeater) waiting for its slot, no valid burst for 8 timeslot interrupts and no slot timing | restart the receiver, every 8 interrupts until the slot is found or the start times out at 1.5 s ([gotchas 1.13](gotchas/01-hrc6000-timing.md)). Diagnostics: `rs ... a` |
 | no timeslot interrupt for 200 ms while not idle | the modem has stopped: re-initialize the DMR state and the receiver |
 | slot captured but silent for the "capture timeout" (user setting, seconds) through a repeater, no slot filter | switch to the other slot |
 | slot sync search timeouts | 2.5 s at start-up, 390 ms (one superframe + one slot) while scanning |
@@ -672,6 +699,8 @@ Common: 0x21=0xA2 (polite to own CC, clear the encode buffer), 0x22=0x86 (start 
 
 - **Direct mode**: from idle, with the modem interrupts masked: 0x21, 0x22 as above, unmask, then **0x40=0xE3** (active
   timing). The timeslot interrupts start on the chip's own timing; the next one starts the burst sequence.
+  An aligned start in direct mode (a station heard just before) keys in the slot heard; with no slot numbered yet
+  (a late entry report with no burst behind it) it takes its own timing the same way instead of waiting for a slot.
 - **Through a repeater, already receiving it** (its hang time or a call): stay in passive timing; when the slot
   tracking is stable with no disagreement and the slot that just started is the other one, lock to ours, write
   0x21=0xA2, 0x22=0x86, 0x41=0x00, and start the sequence at the next timeslot interrupt. A transmission that
@@ -679,7 +708,7 @@ Common: 0x21=0xA2 (polite to own CC, clear the encode buffer), 0x22=0x86 (start 
   and keeps the timing the over was aligned with to its end, where passive timing comes back. In passive timing the
   chip followed the outbound heard in the listen slots and stepped its own bursts (104 us on the HR_C5000, about
   63 us on the HR_C6000), away from the repeater's grid, and each step's burst reached the repeater with bit errors
-  ([gotchas.md](gotchas.md) 14.6.1).
+  ([gotchas](gotchas/14-sfr.md) 14.6.1).
 - **Through a repeater, nothing heard**: wake it (section 6.5) first.
 - **Data**: as voice, but the sequence sends the queued bursts instead of headers and voice.
 
@@ -831,7 +860,7 @@ bit 1 switches it on (the manual: in FM mode, receive opens the voice channel's 
 doesn't reach the line out then, with the bit set or clear. A board whose FM audio comes from elsewhere puts 0x10 back
 to DMR after the FM receive rows (`hrc6000_fm_rx_pcm()`), so PCM plays in FM receive as it does in DMR. Where the
 chip must stay in FM, the prompt tone FIFO (8.1) carries the speaker's PCM instead: the FIFO reaches the line out in FM mode
-([gotchas.md](gotchas.md) 1.14). That is the FM copy (10.6), which plays every block there, and FM receive on a board
+([gotchas](gotchas/01-hrc6000-timing.md) 1.14). That is the FM copy (10.6), which plays every block there, and FM receive on a board
 whose FM audio comes through the chip, which plays a beep there only while the PCM route is on. The FM feed-through
 (0x36) is off for that time, so the beep and the FM audio take turns on the line out. The board reports its chip in
 FM receive (`hrc_pcm_fm_chip`), and clears that report before a DMR set-up or a transmission: a beep while keyed stays

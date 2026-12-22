@@ -79,15 +79,15 @@ measured, not estimated: the least that catches every call, most of them on the 
 plus a margin. It may be slower than the default where the board's receiver decodes more slowly. The scan polls the
 receiver every 25 ms, so a dwell ends on the poll after it: 55, 60 and 75 ms cost the same. On DMR a carrier is the noise reading at the squelch level
 or the signal strength at the DMR scale (level 1 above -112 dBm, 3 dB a level: -100 dBm at the default level; some
-receivers' noise reading doesn't follow a DMR signal, [gotchas](gotchas.md) 17.3). Level 1 is also at least 6 dB above
+receivers' noise reading doesn't follow a DMR signal, [gotchas](gotchas/17-scan.md) 17.3). Level 1 is also at least 6 dB above
 the floor: the lowest strength read past the settle on the last 8 stops (the first stop has none), since a strength
-reading that isn't calibrated can sit above the scale on an empty channel ([gotchas](gotchas.md) 17.4). A carrier seen in the last 150 ms still counts (direct
+reading that isn't calibrated can sit above the scale on an empty channel ([gotchas](gotchas/17-scan.md) 17.4). A carrier seen in the last 150 ms still counts (direct
 mode is on air 30 ms in every 60, and the noise reading drops between bursts), and once the modem delivers bursts with
 the channel's color code since the stop's settle ("sync", from `dmr_call_last_activity`, a late entry still waiting for
 its LC included) the probe lasts up to 1.5 s: a call already in progress is taken from its embedded LC, which needs the
 next complete superframe at best and the one after it when the modem's sticky LC equals this call's (about 1.1 s from
 the retune). Each DMR stop on a new frequency restarts the modem's receiver, so it searches from the retune and not on the
-last transmitter's slot timing ([gotchas](gotchas.md) 17.2). A call known not to be for us (another talkgroup) ends
+last transmitter's slot timing ([gotchas](gotchas/17-scan.md) 17.2). A call known not to be for us (another talkgroup) ends
 the probe. P25, NXDN and YSF stops read a carrier as DMR does, probe up to 700 ms for a call of the channel's NAC, RAN or DG-ID,
 up to 1.5 s while its squelch waits for a field (a late entry's talk group or group), hold on a call that plays and
 move on from one that doesn't ([p25.md](p25.md) 7.1). Digital monitor on when a zone or VFO scan starts (the hear-all latch, [dmr-voice.md](dmr-voice.md) 1) stays on
@@ -158,7 +158,9 @@ A P25, NXDN or YSF channel (a stored one, or the VFO in that mode) can be either
 is one only where the board receives that mode at the channel's rate, never as a trunked channel, and a look there
 starts its engine, probes a carrier for up to 700 ms and holds for a call that plays. The air interface runs one engine
 at a time, so with two air modes on the two sides (P25 and NXDN, say) each hop stops one engine and starts the other. The UI
-refuses a trunked channel (P25 or Tier III) at once; a mode the board can't receive is refused by the radio core, and
+refuses a trunked channel (P25 or Tier III) at once, and a start from the Dual watch key or tile doesn't use one it
+remembers or finds itself: when the last B (or the last A, taken when the radio is on the last B) is trunked or can't be
+read, B is the next channel that can be watched. A mode the board can't receive is refused by the radio core, and
 the watch doesn't start. The panes name the mode and show no tone or bandwidth for it. They show the caller of a YSF
 call, not of a P25 or NXDN call.
 
@@ -427,7 +429,7 @@ again); false when the board can't (not in FM TX). The pairs (`hal/hal_dtmf.h`, 
 | Chip | How | Deviation |
 |---|---|---|
 | HR_C7000 | the DTMF sender as for `tx_tone` (`modem-hrc7000.md` 8.3): the low tone's step in FM_TONE1's high half, the high tone's in FM_TONE3's, digit "1" sent; TONE_SEND_CTRL b6 = 0 mutes the microphone | SUBVOICE_COEF b15:8 as for the 1750 Hz burst (`hrc7000_dtmf_dev`) |
-| AT1846S | tone1 = low, tone2 = high, voice_sel 011 (both tones), the HR_C6000 microphone input muted | reg 0x59 bits 15:6 = `DTMF_DEV` |
+| AT1846S (HR_C6000 radios) | the pair synthesized as PCM (`dtmf_synth_t`) into the HR_C6000 microphone input by the board's PWM audio path, because the AT1846S two-tone generator adds third-order products 11 dB under the tones | PCM peaks `DTMF_SYNTH_PEAK_LOW` / `DTMF_SYNTH_PEAK_HIGH` |
 | BK4819 | tone 1 and tone 2 on (0x70), frequencies in 0x71 / 0x72, microphone ADC off | levels 0x70 = 0x9090, 0x40 = 0x348A |
 | HR_C5000 boards | none: no FM TX tone path yet | |
 
@@ -439,11 +441,11 @@ pre-emphasis reads 3 to 7 dB higher on the carrier than it is received. Measured
 
 | Chip | On the carrier | Received | Why |
 |---|---|---|---|
-| AT1846S | -0.1 to +0.2 dB | -4.6 to -2.8 dB | equal tones, injected after the pre-emphasis. "A" (697 + 1633 Hz) would be about -7 dB |
+| AT1846S (HR_C6000 radios) | +3.8 to +6.3 dB | -0.4 to +1.8 dB | PCM with the high tone 2.4 dB above the low one, through the HR_C6000's pre-emphasis (digits 1, 5, 9, 3, \*, #) |
 | HR_C7000 | +5.0 dB, every digit | +0.4 to +2.1 dB | the chip's DTMF sender sets the low tone below the high one by design (`modem-hrc7000.md` 8.3), after the pre-emphasis |
 | BK4819 | +3.6 to +7.0 dB | +0.7 to +2.3 dB | equal tones (0x70 = 0x9090) through the microphone's pre-emphasis, as a DTMF microphone's would be |
 
-None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
+The HR_C7000 and BK4819 need no correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
 `test_fm_tx_dtmf_stop` checks on air that a held digit ends with the carrier at PTT release and at the time-out.
 
 ### 3.8 Bluetooth PTT and keys (CONFIG_BT)
@@ -955,7 +957,7 @@ Two timed signals go over that (`radio_sm.c` `led_signals`, the times in `radio_
 | --- | --- |
 | Waking a repeater (DMR, PTT through a repeater that isn't up) | red once per wake-up burst sent, `RADIO_LED_WAKE_MS` (100 ms) each, dark while the radio listens for the answer. The call stack counts the bursts (`dmr_call_view_t.wake_sent`) |
 | A TX deny, every reason (`RS_TX_DENIED`), and a repeater that didn't wake after a short press was let go | red, green, red, green, red, green, `RADIO_LED_DENY_STEP_MS` (100 ms) each, once, with the deny tone (none for a busy channel, 3.1); then what the state shows. A transmission that starts during it ends it |
-| The PTT line stuck low, which only a power cycle releases ([gotchas.md](gotchas.md) 16.5) | red and green in turn, 125 ms each, until the power cycle |
+| The PTT line stuck low, which only a power cycle releases ([gotchas](gotchas/16-input.md) 16.5) | red and green in turn, 125 ms each, until the power cycle |
 
 Once the repeater answers and the voice goes out, red is solid as for any transmission. The tick and the poll keep
 calling `outputs()` while a signal runs, so it keeps time when nothing else changes.

@@ -43,7 +43,6 @@ def pytest_addoption(parser):
     g.addoption("--usrp-seconds", type=float, default=60.0,
                 help="s: the length of test_usrp's long transmit and receive soaks (up to 175: the radio unkeys a host "
                      "transmission at 180 s)")
-    g.addoption("--rssi-floor", type=int, default=-115, help="dBm: test_fm passes above this")
     g.addoption("--shots", default=None, help="directory for screenshots taken by the tests")
     g.addoption("--bench-wait-max", type=float, default=float(os.environ.get("RFOUNDRY_SDR_BENCH_WAIT_MAX", "900")),
                 help="s: a test that would wait longer for a shared SDR bench (rfoundry-benchd) is skipped")

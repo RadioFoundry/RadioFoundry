@@ -31,7 +31,7 @@ void debuglink_start(void);
 	X(DMR_STATS, 4, "dmr_stats")	/* the DMR voice path counters: call stack, AMBE voice (debuglink_view_dmr.c) */ \
 	X(HOTSPOT, 5, "hotspot")	/* the host link mode and the hotspot engine */ \
 	X(LINK, 6, "link")		/* input and debug link state */ \
-	X(FEATURES, 7, "features")	/* scan, FM extras, battery, beeps, the radio settings (debuglink_view_radio.c) */ \
+	X(FEATURES, 7, "features")	/* scan, FM extras, battery, beeps (debuglink_view_radio.c) */ \
 	X(DMR_DATA, 8, "dmr_data")	/* the DMR data service: state, settings, counters (debuglink_dmr_data.c) */ \
 	X(STORAGE, 9, "storage")	/* settings store, flash journal, codeplug */ \
 	X(DMR_EXT, 10, "dmr_ext")	/* DMR emergency, ETSI short data, the hotspot CW ID (debuglink_view_ext.c) */ \
@@ -71,7 +71,12 @@ void debuglink_start(void);
 	X(YSF_ROOMS, 44, "ysf_rooms")	/* ... its rooms: what was asked, the node's reply (the same file) */ \
 	X(BT, 45, "bt")			/* the Bluetooth module: state, links, the raw log of its lines (debuglink_bt.c) */ \
 	X(FOTA, 46, "fota")		/* FOTA updates: the record, the transfer, the verification (debuglink_fota.c) */ \
-	X(APRS_RX, 47, "aprs_rx")	/* the APRS receiver and the newest message (were in DL_VIEW_APRS until view version 8) */
+	X(APRS_RX, 47, "aprs_rx")	/* the APRS receiver and the newest message (were in DL_VIEW_APRS until view version 8) */ \
+	X(DMR_MODEM, 48, "dmr_modem")	/* the DMR modem's health and the last over's mic content (in DL_VIEW_DMR until view version 9) */ \
+	X(P25_P2, 49, "p25_p2")	/* the P25 Phase 2 slot receiver's counters (in DL_VIEW_P25_TRUNK until view version 9) */ \
+	X(RADIO_SET, 50, "radio_set")	/* the radio settings (in DL_VIEW_FEATURES until view version 9) */ \
+	X(NET_TCP, 51, "net_tcp")	/* the TCP and network link counters (in DL_VIEW_NET until view version 9) */ \
+	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -84,15 +89,15 @@ enum { DL_VIEW_COUNT = 0 DL_VIEW_TABLE(DL_VIEW_ONE) };
 #define DL_VIEW_IN_RANGE(id, n, name)	_Static_assert((n) < DL_VIEW_COUNT, "view section " name ": a gap in the numbers");
 DL_VIEW_TABLE(DL_VIEW_IN_RANGE)
 #undef DL_VIEW_IN_RANGE
-#define DL_VIEW_VERSION		9	// bumped when a key changes meaning or goes away (new keys don't bump it)
+#define DL_VIEW_VERSION		10	// bumped when a key changes meaning or goes away (new keys don't bump it)
 
 // Render one section of v into t. Every section starts with "section=<name>"
 void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t);
 // A section's name ("core", ...), NULL past the last
 const char *debuglink_view_name(uint8_t section);
 
-// The DMR sections (part 0: DL_VIEW_DMR, 1: DL_VIEW_DMR_CALL, 2: DL_VIEW_DMR_STATS), in their own file so the DMR
-// integration can change them without touching the rest; built without DMR they say "dmr.built=0"
+// The DMR sections (part 0: DL_VIEW_DMR, 1: DL_VIEW_DMR_CALL, 2: DL_VIEW_DMR_STATS, 3: DL_VIEW_DMR_MODEM), in their
+// own file so the DMR integration can change them without touching the rest; built without DMR they say "dmr.built=0"
 void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t);
 // The DMR voice path counters as diagnostics lines (call stack, AMBE voice): line i < DL_DMR_DIAG_LINES
 #define DL_DMR_DIAG_LINES	4
@@ -105,11 +110,14 @@ void debuglink_dmr_reset(void);
 // drive, the DMR PA key-up constants, the VFO's SFR role, the P25, NXDN and YSF settings (DL_OP_*;
 // returns a DL_ST_* status)
 void debuglink_view_radio(const radio_view_t *v, dl_text_t *t);
+void debuglink_view_radio_set(dl_text_t *t);	// the radio_set section
 void debuglink_view_audio(dl_text_t *t);
 // The p25 section (debuglink_view_p25.c; "p25.built=0" without CONFIG_P25) and its counter reset
 void debuglink_view_p25(const radio_view_t *v, dl_text_t *t);
 // The p25_trunk section ("p25t.built=0" without CONFIG_P25_TRUNK)
 void debuglink_view_p25_trunk(dl_text_t *t);
+// The p25_p2 section ("p25t.p2_built=0" without CONFIG_P25_PHASE2)
+void debuglink_view_p25_p2(dl_text_t *t);
 void debuglink_p25_reset(void);
 // The nxdn section (debuglink_view_nxdn.c; "nxdn.built=0" without CONFIG_NXDN) and its counter reset
 void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t);
@@ -200,6 +208,8 @@ bool debuglink_cmd_position(const uint8_t *req, uint16_t len, uint8_t *st);
 
 // The net section (debuglink_view_net.c); built without any of the radio's own services (CONFIG_NET_LOCAL) it says "net.built=0"
 void debuglink_view_net(dl_text_t *t);
+// The net_tcp section ("net_tcp.built=0" without CONFIG_NET_LOCAL)
+void debuglink_view_net_tcp(dl_text_t *t);
 // The net_svc section (debuglink_view_net.c): mDNS and TFTP; "net_svc.built=0" without either
 void debuglink_view_net_svc(dl_text_t *t);
 // The air section (debuglink_view_air.c): "airq.built=0" / "zs.built=0" without the air queue / zone sharing
