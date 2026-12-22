@@ -278,8 +278,8 @@ static void test_dmr_timing(void)
 // The reported RSSI is at the antenna, the front end's gain for the band taken out, with or without a page
 static void test_rssi(void)
 {
-	CHECK(db25d_rssi_antenna_dbm(461462500, -76) == -100);
-	CHECK(db25d_rssi_antenna_dbm(146535000, -71) == -100);
+	CHECK(db25d_rssi_antenna_dbm(438500000, -76) == -100);
+	CHECK(db25d_rssi_antenna_dbm(145050000, -71) == -100);
 	CHECK(db25d_rssi_antenna_dbm(279999999, -71) == -100);	// VHF below the band split
 	CHECK(db25d_rssi_antenna_dbm(280000000, -76) == -100);
 }
