@@ -1931,7 +1931,8 @@ static int adj_note(t3_ms_t *ms, const t3_bcast_t *b, const t3_cdef_t *cdef)
 		if (cdef == NULL) {
 			return -1;
 		}
-		c = (t3_chan_t){ .lcn = cdef->chan, .cc = cdef->cc, .rx_hz = cdef->rx_hz, .tx_hz = cdef->tx_hz };
+		// (a broadcast's block carries no color code)
+		c = (t3_chan_t){ .lcn = cdef->chan, .cc = T3_CC_ANY, .rx_hz = cdef->rx_hz, .tx_hz = cdef->tx_hz };
 	} else if (!chan_lookup(ms, ch, &c)) {
 		return -1;
 	}

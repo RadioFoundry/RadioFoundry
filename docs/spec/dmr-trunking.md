@@ -754,7 +754,8 @@ channel and sends a status on the TSCC; the TS answers, then stops the talker wi
 The standard leaves what a radio does with these to the manufacturer. The engine:
 
 **Adjacent sites.** An Adjacent_Site or Vote_Now broadcast (tables 7.71, 7.79) names another TSCC: its logical
-channel, or (channel 4 095) the frequencies of the appended block, and the 14 high bits of its system code. One that
+channel, or (channel 4 095) the frequencies of the appended block, and the 14 high bits of its system code. It gives no
+color code (`T3_CC_ANY`): the radio looks there with the color code it uses for the system. One that
 belongs to the radio's network (authorized as an Aloha would be) is kept. The 4 heard last (`T3_ADJ_MAX`) have their
 priorities and level, and hunting tries them first. The ones they push out keep only their channel, up to 12
 (`T3_ADJ_OLD_MAX`), the oldest replaced; hunting tries those after the programmed channels. One of them announced again

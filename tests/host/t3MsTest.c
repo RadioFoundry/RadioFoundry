@@ -882,6 +882,38 @@ static void test_adjacent_many(void)
 	CHECK(ms.nadj_old == T3_ADJ_OLD_MAX && ms.adj_old[0].rx125 * 125u == RX(200 + T3_ADJ_OLD_MAX), "the oldest replaced");
 }
 
+// A neighbor announced by its frequencies (channel 4 095): the broadcast has no color code, so any is taken there
+static void test_adjacent_absolute(void)
+{
+	for (int vote = 0; vote < 2; vote++) {
+		t3_ms_t ms;
+		roam_setup(&ms, -90);
+		t3_csbk_t b = { .lb = false, .op = T3_OP_C_BCAST };
+		b.u.bcast.type = vote ? T3_ANN_VOTE_NOW : T3_ANN_ADJACENT;
+		b.u.bcast.syscode = ours;
+		b.u.bcast.reg = true;
+		b.u.bcast.parms1 = t3_syscode_14(site1);
+		b.u.bcast.parms2 = T3_LPCN_ABSOLUTE;
+		const t3_cdef_t c = { .chan = 700, .rx_hz = 446500000u, .tx_hz = 441500000u };
+		send_mbc(&ms, 1, &b, &c);
+		CHECK(ms.nadj == 1 && ms.adj[0].chan.rx_hz == 446500000u && ms.adj[0].chan.cc == T3_CC_ANY, "%d: kept: %u, CC %u", vote,
+		      ms.nadj, ms.adj[0].chan.cc);
+		if (vote) {
+			camp_at(&ms, 300, site1, -70);
+			adv(&ms, T3_VOTE_MS);
+			CHECK(ms.tscc.rx_hz == 446500000u && ms.tscc.cc == CC, "sampled and moved to: TSCC %u", ms.tscc.rx_hz);
+			continue;
+		}
+		adv(&ms, T3_NOSIG_MS + 100);
+		adv(&ms, T3_DWELL_MS + 20);
+		CHECK(last.chan.rx_hz == 446500000u, "hunted: %u", last.chan.rx_hz);
+		adv(&ms, T3_SETTLE_MS);
+		aloha(&ms, CC, site1, true);
+		CHECK(ms.state == T3_CAMPED && ms.tscc.rx_hz == 446500000u && ms.tscc.cc == CC, "camped there: %s",
+		      t3_state_name(ms.state));
+	}
+}
+
 // More control channels than ctrl[] holds: 10, as 4, 4 and 2
 #define CTRL_ALL	10u
 #define CTRL_HZ(i)	(453500000u + (i) * 12500u)
@@ -1197,6 +1229,7 @@ int main(void)
 	test_monitor_emergency();
 	test_adjacent();
 	test_adjacent_many();
+	test_adjacent_absolute();
 	test_many_ctrl();
 	test_vote();
 	test_weak();
