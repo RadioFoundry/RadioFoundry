@@ -32,6 +32,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
 #include "ui/ui_svc.h"
+#include "ui/fmt.h"
 #include "storage/storage.h"
 #include "codeplug/codeplug_kv.h"
 #include "dmr/dmrPrivacy.h"
@@ -6470,7 +6471,7 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 99999) && ui_svc_setting_get(UI_SET_AUTO_LOCK_S) == 3600);
 	CHECK(ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 10) && ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 200);
 	CHECK(ui_svc_setting_set(UI_SET_REPEAT_MS, 5000) && ui_svc_setting_get(UI_SET_REPEAT_MS) == 1000);
-	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == 2);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == POS_FMT_DDM);
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
@@ -14372,6 +14373,32 @@ static void test_t3_no_id(void)
 	t3_cp_done();
 }
 
+// A receiver needs no registration ID to camp or to follow a group grant.
+static void test_t3_receive_without_id(void)
+{
+	own_dmr_id = 0;
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_tag_flags(7, 0, 0);	// An RX-only channel on a transmit-capable system.
+	unsigned air = sim.air_count;
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.on && !radio_t3v.unavail && sm.view.ch.rx_only && radio_t3v.state == T3_CAMPED);
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state != RS_TX && sim.air_count == air);
+	t3_csbk_t grant = { .lb = true, .op = T3_OP_TV_GRANT };
+	grant.u.grant.lpcn = 1;
+	grant.u.grant.slot = 2;
+	grant.u.grant.dst = 201;
+	grant.u.grant.src = 1000001u;
+	t3_csbk_rx(&grant, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 1 && sim.air_count == air);
+	t3_cp_done();
+	own_dmr_id = 9996543;
+}
+
 // Selecting trunked channels: the first starts its system and camps; another of the same system keeps the TSCC; an
 // untagged channel leaves; a renamed channel (its name check no longer matches) is conventional; one whose system
 // authenticates without a key is unavailable and refuses PTT; zone scan passes trunked channels by
@@ -15614,6 +15641,7 @@ int main(void)
 	test_t3_never_keys();
 	test_t3_boot();
 	test_t3_no_id();
+	test_t3_receive_without_id();
 	test_t3_system_late();
 	test_t3_other_system();
 	test_t3_other_kind();
