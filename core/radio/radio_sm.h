@@ -157,9 +157,9 @@ typedef enum {
 	RREQ_ZONE,		// arg: zone index
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
-	RREQ_VFO_SET,		// arg: Hz
+	RREQ_VFO_SET,		// arg: Hz, arg2: TX Hz, or 0 to keep a split's offset
 	RREQ_PTT,		// arg: 1 down, 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
-	RREQ_MONITOR,		// arg: 1 down, 0 up
+	RREQ_MONITOR,		// arg: 1 down, 0 up, 2 up after the key's hold function, 3 FM latch on
 	RREQ_POWER,		// arg: direction
 	RREQ_SQUELCH,		// arg: direction
 	RREQ_CLEAR_TEMP,
@@ -297,6 +297,8 @@ typedef struct {
 typedef struct {
 	radio_dual_keep_t keep;		// the channel's changes for now and its talk target
 	bool monitor;
+	bool monitor_latch, monitor_vfo;
+	uint16_t monitor_ch;
 	bool vfo;			// where it was: the VFO, or zone / position
 	uint16_t zone, pos;
 	uint32_t rx_hz, tx_hz;		// for the restored check
@@ -418,6 +420,9 @@ typedef struct {
 
 	radio_settings_t set;		// the settings in effect
 	uint32_t activity_ms;		// last request, reception or transmission (battery save)
+#if CONFIG_AIR
+	uint32_t air_retry_ms;		// the engine's start was refused: when air_retry tries again (0: none)
+#endif
 	bool tot_warned;		// the time-out warning sounded for this transmission
 #if CONFIG_SCAN
 	scan_t scan;
@@ -515,6 +520,9 @@ typedef struct {
 #endif
 	bool power_off_req;		// RREQ_POWER_OFF seen
 	bool power_off_busy;		// still sending what has to go out before the supply drops
+	// view.monitor is the FM latch (RREQ_MONITOR 3), not a held key: it lasts as long as its channel (#1016)
+	bool monitor_latch, monitor_vfo;
+	uint16_t monitor_ch;
 #if CONFIG_DMR
 	uint8_t dmr_wake_admits;	// the stack's wake_admits at the last tick (the permit tone for a short press)
 	uint8_t dmr_permit_seq;		// the stack's permit_seq at the last tick (the permit tone before keying)

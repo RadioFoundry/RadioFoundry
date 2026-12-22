@@ -2,7 +2,7 @@
 
 # Baofeng DM-1701 hardware (and its STM32 siblings)
 
-The Baofeng DM-1701, the Retevis RT84 and the TYT MD-UV380 / MD-UV390 (5 W and "Plus 10 W") are one board family:
+The Baofeng DM-1701, the Retevis RT84 and the TYT MD-UV380 / MD-UV390 (5 W and 10 W) are one board family:
 an STM32F405VGT6 (LQFP100) MCU, an HR_C6000 DMR baseband/codec chip, one AT1846S RF transceiver covering both VHF
 and UHF, a 160 x 128 color LCD on an 8-bit 8080-style bus, a 16 MB SPI NOR flash, a 3-row keypad matrix that shares
 its column lines with the LCD data bus, a rotary channel encoder, a volume potentiometer with a built-in power switch,
@@ -174,7 +174,7 @@ All 100 pins that matter, by port. "In" pins have the pull noted. Active levels 
 | PC2 | in, EXTI2 falling | HR_C6000 RF_TX_INTER | the chip's RF_RX_EN / RF_TX_EN outputs are **not** routed to the MCU |
 | PC4 | out | PA enable 2: power control (APC) loop enable | high = on |
 | PC5 | out | PA enable 1: TX supply | high = on |
-| PC6 | out | PA band select (DM-1701, RT84, MD-UV380 5 W) | low = VHF PA, high = UHF PA. On the MD-UV390 Plus 10 W this pin is the LCD backlight instead |
+| PC6 | out | PA band select (DM-1701, RT84, MD-UV380 5 W) | low = VHF PA, high = UHF PA. On the 10 W MD-UV380 / MD-UV390 this pin is the LCD backlight instead |
 | PC7 | out, open drain | CTCSS/DCS PWM output | idles high; not used (the AT1846S generates sub-audio tones) |
 | PC8 | out | beep PWM output | idles low; not used (beeps go out as PCM via the HR_C6000) |
 | PC9 | AF4 open drain | I2C3_SDA (AT1846S) | |
@@ -195,7 +195,7 @@ All 100 pins that matter, by port. "In" pins have the pull noted. Active levels 
 | PD5 | AF12 | LCD WR (FSMC_NWE) | |
 | PD6 | out | LCD chip select | GPIO, active low (not an FSMC NE pin) |
 | PD7 | out | SPI flash chip select | idle high. (This pin is FSMC_NE1 but is not used as such) |
-| PD8 | out | LCD backlight (DM-1701, RT84, MD-UV380 5 W) | high = on, PWM by DMA (9.3). On the Plus 10 W this pin is the PA band select instead |
+| PD8 | out | LCD backlight (DM-1701, RT84, MD-UV380 5 W) | high = on, PWM by DMA (9.3). On the 10 W MD-UV380 / MD-UV390 this pin is the PA band select instead |
 | PD9 | out | RX audio source multiplexer | default high (HR_C6000 line out to the speaker amp); driven low to route the AT1846S audio output directly (used while sending AFSK audibly). Polarity meaning unverified |
 | PD12 | AF12 | LCD RS / D-C (FSMC_A17) | 0 = command, 1 = data |
 | PD13 | out | LCD reset | active low |
@@ -245,7 +245,7 @@ clock is on. The AT1846S and HR_C6000 keep their state until the next start.
 ### 3.1 Interrupt priorities
 
 RTOS kernel at the lowest priority; RTOS "max syscall" priority 4: ISRs that call RTOS APIs must be at 4..15. No
-interrupt uses 4. The level is even so a part with 3 priority bits can hold it (14.1, [gotchas.md](gotchas.md) 13.11).
+interrupt uses 4. The level is even so a part with 3 priority bits can hold it (14.1, [gotchas](gotchas/13-build.md) 13.11).
 
 | IRQ | Priority | Source |
 |---|---|---|
@@ -654,10 +654,16 @@ RadioFoundry's `tx_tone(hz)` (`boards/dm1701/radio_dm1701.c`, the roger beep and
 3.3) uses tone1 with 0x79 = 0xC000 and tone deviation 0x1C, and mutes the HR_C6000 microphone path (page 4 0xE0
 bit 6). `tx_tone(0)` and every return to receive restore the saved registers.
 
-DTMF (`tx_dtmf`, `radio-features.md` 3.7) is the same path with tone2 as well: 0x35 = the low tone, 0x36 = the high
-tone, voice_sel = 011 (tone1 + tone2), single tone select and enable as above (0x7A bit 15, the chip's own DTMF mode,
-times each digit itself and isn't used). The deviation is `DTMF_DEV` in 0x59 bits 15:6, 0x1C like the single tone
-until measured for the pair. A new digit only rewrites 0x35 and 0x36.
+DTMF (`tx_dtmf`, `radio-features.md` 3.7) doesn't use the AT1846S tone generator. With tone1 and tone2 both on
+(voice_sel 011), the chip sums the pair like a limiter: third-order products (2 x low - high, 2 x high - low) come out
+about 11 dB under the tones, and decoders refuse the digit (#1705). Instead the radio synthesizes the pair as PCM
+(`dtmf_synth_t`, `drivers/audio/tone_synth`) and sends it through the PWM audio path of 21.3.1 (`fm_tx_inject`, PC8 into
+MIC_P / MIC_N, voice tap, so the HR_C6000's pre-emphasis applies). Peaks are `DTMF_SYNTH_PEAK_LOW` 9900 and
+`DTMF_SYNTH_PEAK_HIGH` 13100 in PCM units, the high tone 2.4 dB above the low one, so that the pair arrives near equal
+after a receiver's de-emphasis. On the SDR bench, at 12.5 kHz the digits go out at 970-1090 Hz deviation (rms x sqrt 2),
+1930-2170 Hz at 25 kHz. Every other line in the audio is at least 33 dB under the strongest tone at 12.5 kHz and 37 dB
+at 25 kHz. Twist is +3.8 to +6.3 dB on the carrier and -0.4 to +1.8 dB received. Host FM audio and DTMF share the path,
+so a digit is refused while the host holds the transmitter.
 
 ### 5.9 RSSI, noise, squelch
 
@@ -762,7 +768,7 @@ bursts (an SFR, section 6) don't write it: they take the receive offset back out
 | VHF RX 5 V | PA5 | high if VHF | low | low | low |
 | TX supply (PA enable 1) | PC5 | low | high | high | low |
 | APC loop enable (PA enable 2) | PC4 | low | high | high | low |
-| PA band select | PC6 (PD8 on Plus 10 W) | don't care | low | high | low |
+| PA band select | PC6 (PD8 on the 10 W MD-UV380) | don't care | low | high | low |
 | APC reference | DAC1 / PA4 | 0 | drive value | drive value | 0 |
 | HR_C6000 PWD | PE6 | low | low | low | high |
 
@@ -970,7 +976,7 @@ ripple there (0.3 dB at UHF), in a pattern that repeats every fifth burst, and t
 level at 146 MHz.
 
 Key-down: TIM7 drops the PA 30 ms after the RF TX interrupt, when the burst's last symbol ends
-([gotchas.md](gotchas.md) 3.4); the timeslot interrupt after it puts the receiver back and stays the fallback. The
+([gotchas](gotchas/03-tx-rx-pa.md) 3.4); the timeslot interrupt after it puts the receiver back and stays the fallback. The
 carrier is 30 dB down 0.5-0.9 ms after the last symbol's end, inside the 1.25 ms guard time. Dropped at the timeslot
 interrupt alone it fell 1.7-1.8 ms after the last symbol, about 0.5 ms into the next slot. By level at 432, 445 and
 449.9 MHz: 100 mW to 2.5 W reach -3 dB 0.43-0.47 ms after the last symbol's end and are 30 dB down by 0.49-0.58 ms;
@@ -1065,7 +1071,7 @@ MD-UV380 panels are always treated as RGB order. MADCTL (0x36) written at the en
 type 2, 0xA0 for types 0 and 3. Color: RGB565 big-endian on the bus (high byte first); in BGR panels red and blue fields
 are swapped.
 
-On the MD-UV380, security register 3 byte 0x1C = 0xF4 identifies a Plus 10 W radio (seen, not used).
+On the MD-UV380, security register 3 byte 0x1C does not tell 5 W from 10 W ([hardware-mduv380.md](hardware-mduv380.md) 4).
 
 ### 9.3 Init sequences (data)
 
@@ -1142,7 +1148,7 @@ Inversion: 0x21 / 0x20.
 
 ### 9.4 Backlight
 
-PD8 (PC6 on Plus 10 W), active high. Dimming: a 101-entry table of 32-bit words is sent by DMA2 Stream1 (TIM1 CC1
+PD8 (PC6 on the 10 W MD-UV380), active high. Dimming: a 101-entry table of 32-bit words is sent by DMA2 Stream1 (TIM1 CC1
 request, circular, 100 transfers) to the port's BSRR register: entry 0 sets the pin, entry N resets it, all others are
 0, so the duty is N %. 0 % and 100 % stop the DMA and drive the pin directly.
 
@@ -1354,7 +1360,7 @@ RadioFoundry's thresholds: `board.battery_low_mv` 6200, `battery_critical_mv` 60
 ### 11.2 Volume pot
 
 Log-taper pot read on PA0. Raw ranges (measured): DM-1701 min about 29, max about 2075,
-breakpoint about 318; MD-UV380 22..2070, breakpoint 309; MD-UV390 Plus 10 W 19..2054, breakpoint 308; RT3S 23..2020,
+breakpoint about 318; MD-UV380 22..2070, breakpoint 309; MD-UV380 / MD-UV390 10 W 19..2054, breakpoint 308; RT3S 23..2020,
 breakpoint 317; MD-2017 32..2048, breakpoint 321. A two-segment linear approximation around the breakpoint maps it to
 -31..+31 dB, with a "minimum = mute" zone at the bottom (with 5 counts of hysteresis). RadioFoundry writes the knob's
 0..100 % linearly over -31..+31 steps of HR_C6000 4:0x37 ([modem-hrc6000.md](modem-hrc6000.md) 2). The same gain scales
@@ -1433,7 +1439,7 @@ converting: low x= k1, mid x= k2, high x= k3.
 | DM-1701 / RT84 | VHF | 0.61 | 1.00 | 0.85 | 1.30 |
 | DM-1701 / RT84 | UHF | 0.65 | 1.00 | 0.86 | 1.70 |
 | MD-UV380 5 W | VHF / UHF | 0.63 / 0.72 | 1.00 | 1.00 / 1.05 | 1.10 / 1.25 |
-| MD-UV390 Plus 10 W | VHF / UHF | 0.35 / 0.40 | 0.65 / 0.70 | 1.25 / 1.20 | 1.40 / 1.35 |
+| MD-UV380 / MD-UV390 10 W | VHF / UHF | 0.35 / 0.40 | 0.65 / 0.70 | 1.25 / 1.20 | 1.40 / 1.35 |
 
 ### 12.2 Table layout (512 bytes)
 
@@ -1570,11 +1576,11 @@ HR_C6000 FM TX deviation coefficients used instead of the table rows:
 
 | Item | Value |
 |---|---|
-| Part | Winbond W25Q128 class, 16 MB; JEDEC 0x9F returns manufacturer 0xEF (Winbond; others may appear) and device 0x4018 |
+| Part | 16 MB. Winbond W25Q128 class: JEDEC 0x9F returns manufacturer 0xEF and device 0x4018. Newer units: Puya PY25Q128HA, JEDEC 85 20 18 (measured on a unit, the commands below work) |
 | Bus | SPI1 master, mode 0 (CPOL 0, CPHA first edge), MSB first, 8 bit, APB2/16 = 4.5 MHz; CS = PD7 (GPIO) |
 | Commands used | 0x03 read, 0x02 page program (256 B), 0x20 4 KB sector erase, 0x06 write enable, 0x05/0x35/0x15 status 1/2/3, 0x9F JEDEC ID, 0x48 read security register (3 address bytes + 1 dummy) |
 | Busy wait | poll status 1 bit 0 with 1 ms sleeps |
-| Init check | treat "device ID != 0x4018" as a flash failure (safe mode) |
+| Init check | a part of a family in the shared table ([flash-parts.md](flash-parts.md)) that holds the map (13.2); any other is a flash failure (safe mode) |
 
 ### 13.2 Map
 
@@ -1601,7 +1607,7 @@ records are in `open-firmware-cps.md`.
 | 0xF00000 - 0xF3FFFF | (ours) | 256 KB | staging area for a codeplug written over TFTP (`tftp.md` 4): the commit record, then the staged image |
 | 0xF40000 - 0xFFFFFF | | 768 KB | unused |
 | security register 1-2 | | 512 B | factory calibration (read only) |
-| security register 3 | | 256 B | factory flags: 0x1C (0xF4 = MD-UV390 Plus 10 W), 0x1D (LCD type) |
+| security register 3 | | 256 B | factory flags: 0x1D (LCD type) |
 
 ---
 
@@ -1623,7 +1629,7 @@ can't tell the two apart that way. The differences that matter here:
 
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
-| NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas.md](gotchas.md) 13.11) |
+| NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas](gotchas/13-build.md) 13.11) |
 | ADC and temperature calibration in system memory | missing (user reports) | none: nothing reads them |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
@@ -1854,7 +1860,7 @@ USB gotchas found on the DM-1701:
 
 Build variants: DM1701, RT84, MDUV380, MDUV380_10W_PLUS. The MD-2017 is not built: its pins are not defined.
 
-| Aspect | DM-1701 | RT84 | MD-UV380 / UV390 5 W | MD-UV390 Plus 10 W | MD-2017 (partial code only) |
+| Aspect | DM-1701 | RT84 | MD-UV380 / UV390 5 W | MD-UV380 / UV390 10 W | MD-2017 (partial code only) |
 |---|---|---|---|---|---|
 | Visible LCD rows | 120 (8-row offset) | 128 | 128 | 128 | 128 |
 | LCD type source | sec. reg 3 byte 0x1D, DM-1701 table (9.2) | as DM-1701 (unverified) | sec. reg 3 byte 0x1D, MD-UV380 table, always RGB | as MD-UV380 | fixed: type 3, RGB |
@@ -1868,7 +1874,7 @@ Build variants: DM1701, RT84, MDUV380, MDUV380_10W_PLUS. The MD-2017 is not buil
 | Power fractions | 7, 12.1 DM-1701 rows | same | 5 W rows | 10 W rows | |
 | AT1846S count | 1 | 1 | 1 | 1 | 2 (two independent receivers) |
 | DFU key | DM-1701 key | DM-1701 key (unverified) | MD-UV380 key | MD-UV380 key | MD-UV380 key |
-| 10 W identification | n/a | n/a | sec. reg 3 byte 0x1C = 0xF4 means Plus 10 W | | |
+| 10 W identification | n/a | n/a | none: the label ([hardware-mduv380.md](hardware-mduv380.md) 13) | | |
 | Soft volume (volume shown on screen) | yes | yes | yes | yes | no |
 
 Everything else (MCU pins for RF, HR_C6000, AT1846S, SPI flash, USB, clocks, flash layout, codec address) is the same

@@ -84,7 +84,7 @@ static void rs_send(const radio_settings_t *was)
 // FM monitor latch: the squelch held open until off (a press of the MONITOR key ends it too)
 bool ui_svc_monitor(bool on)
 {
-	radio_req_monitor(on);
+	radio_req_monitor_latch(on);
 	return true;
 }
 #endif

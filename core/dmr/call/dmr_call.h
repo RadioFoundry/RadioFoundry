@@ -86,7 +86,7 @@ typedef struct {
 	bool hear_all;		// every talkgroup (and private calls between others) on our timeslot
 	bool any_cc;		// monitor: any color code too
 	bool both_ts;		// monitor: either timeslot, the first call heard until it ends
-	bool accept_bad_crc;	// the channel's Accept invalid CRC: a header / terminator LC that fails, taken when it repeats
+	bool accept_bad_crc;	// the channel's Accept invalid CRC: a header, terminator or embedded LC that fails, taken when it repeats
 	const uint32_t *groups;	// the channel's listen list (RX group list), owned by the caller, may be NULL
 	uint16_t group_count;
 	bool (*group_ok)(uint32_t tg, void *ctx);	// optional lookup instead of / besides the table
@@ -272,6 +272,12 @@ void dmr_call_init(const hal_dmr_modem_t *modem);
 void dmr_call_set_voice(const dmr_voice_sink_t *sink, const dmr_voice_source_t *source);
 // Apply a channel / talk target / filter. A change of CC, TS or RMO ends any call in progress
 void dmr_call_configure(const dmr_call_config_t *cfg);
+// The receiver went to another frequency, whatever the configuration (a scan step): voice whose LC can't be read is not
+// taken there for the call that just faded
+void dmr_call_moved(void);
+// After dmr_call_configure, for a channel granted to one call: whose voice it carries, until the next configure. Voice
+// there plays from its second burst, without waiting for an LC that says the same. src 0: not known (a reply)
+void dmr_call_expect(bool group, uint32_t dst, uint32_t src);
 // The board's RF side is in DMR mode: start the modem (false if it can't)
 bool dmr_call_start(void);
 // Leaving DMR: abort any call and stop the modem
@@ -325,7 +331,7 @@ typedef struct {
 	uint32_t tx_wake_lost;		// wake-up CSBKs whose transmission ended without going on air (tried again at once)
 	uint32_t evq_overflows;		// modem events dropped
 	uint32_t rx_cc_dropped;		// bursts dropped for another color code (never voice A: it has no CC on air)
-	uint32_t rx_lc_taken;		// header / terminator LCs taken with a failed check (listen.accept_bad_crc)
+	uint32_t rx_lc_taken;		// header, terminator and embedded voice LCs taken with a failed check (accept_bad_crc)
 	uint32_t rx_ts_dropped;		// bursts of another slot than our call's / the channel's
 	uint32_t rx_term_dropped;	// late-entry starts refused: the call a terminator just ended (its late reports)
 	uint32_t rx_private_calls;	// rx_calls that were private (FLCO 3), to us or not

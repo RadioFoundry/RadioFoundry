@@ -110,7 +110,7 @@ NO_PIN = 255			# the universal stub's "no pin"
 # board.mk values the registry reads, through make (conditionals and config.mk included)
 MAKE_VARS = ("PLATFORM", "APP_BASE", "LDSCRIPT", "BOOT_STAGE", "BOOT_SIZE", "BOOT_SIGNATURE", "BOARD_DIRS",
              "BUILD_OPTIONS", "BOARD_UNSUPPORTED", "BOARD_NOT_WRITTEN", "BOARD_DEFAULT_OFF", "HSE_VALUE", "MCU_DEFS",
-             "BOARD_T_NAME")
+             "BOARD_T_NAME", "CORE_BASE_DIRS")
 # The frame buffer core/ui/gfx.h builds when a board's MCU_DEFS don't size it (RGB565, 160x128, at most 160 rows)
 GFX_DEFAULTS = {"GFX_FB_BYTES": 160 * 128 * 2, "GFX_MAX_ROWS": 160, "GFX_INDEXED": 0, "GFX_FB_SAFE_AREA": 0}
 # The [flash.stub] id every stub keeps for its tools' test profiles (stub/f4stub.py test_board()), so a test record
@@ -154,6 +154,8 @@ HIL_LIMITS = {
     "beep_dropouts": "tone dropouts allowed in one run of tests/hil/test_speaker.py test_speaker_beeps",
     "fm_squelch_tail_ms": "the noise heard after an FM carrier ends, until the squelch closes (tests/hil/test_speaker.py "
                           "test_fm_rx_speaker)",
+    "dmr_bad_lc_joins": "calls joined late that open when every embedded LC fails its checksum: 1, or 0 on a DMR chip "
+                        "that gives no voice for them (tests/hil/test_dmr_rx.py test_dmr_rx_bad_embedded_lc)",
 }
 HIL_LIMIT = {"value": _req(float), "reason": _req(str)}
 RANGE = ("list", int)
@@ -226,7 +228,12 @@ BOARD_SCHEMA = {
     "status": _req({"level": _req(LEVELS), "summary": _req(str), "release": _req(RELEASES)}),
     "build_options": _opt(("list", {"name": _req(str), "title": _req(str), "help": _req(str),
                                     "values": _req(("list", {"id": _req(str), "title": _req(str), "text": _req(str),
-                                                             "board_name": _req(str)}))})),
+                                                             "board_name": _req(str),
+                                                             # the original firmware versions (flash.stock_versions) this
+                                                             # value's hardware runs, a regular expression matched in full:
+                                                             # the version a user picks settles the option (exactly one value
+                                                             # matches each listed version)
+                                                             "stock_pattern": _opt(str)}))})),
     "ci": _opt({"extra": _req(("list", {"name": _req(str), "make": _req(STR_LIST)}))}),
     "flash": _req({
         "family": _req(tuple(FAMILIES)),
@@ -660,28 +667,29 @@ def nand_geometry(board_dir):
     return out
 
 
-NAND_PARTS_SRC = os.path.join("drivers", "flash", "spi_nand", "spi_nand.c")
+FLASH_PARTS_SRC = os.path.join("drivers", "flash", "flash_parts.h")
+
+
+def flash_parts(root=ROOT):
+    """(NOR families {(maker, memory type)}, NAND parts [[maker, device, blocks]]) from the one parts table the firmware
+    uses (FLASH_PARTS_TABLE in drivers/flash/flash_parts.h): the host tools size the NAND a flash stub reads by the ID it
+    reports, and check() holds each board.toml flash_jedec to the NOR families."""
+    with open(os.path.join(root, FLASH_PARTS_SRC), encoding="utf-8") as f:
+        text = _strip_c_comments(f.read())
+    m = re.search(r"#\s*define\s+FLASH_PARTS_TABLE\s*\{(.*?)\}\s*\n", text.replace("\\\n", " "), re.S)
+    if not m:
+        raise RegistryError("%s: no FLASH_PARTS_TABLE" % FLASH_PARTS_SRC)
+    num = lambda v: int(v.strip().rstrip("uU"), 0)
+    nor = {(num(a), num(b)) for a, b in re.findall(r"\bFLASH_NOR\(([^,]+),([^)]+)\)", m.group(1))}
+    nand = [[num(a), num(b), num(c)] for a, b, c in re.findall(r"\bFLASH_NAND\(([^,]+),([^,]+),([^)]+)\)", m.group(1))]
+    if not nor or not nand:
+        raise RegistryError("%s: FLASH_PARTS_TABLE reads empty" % FLASH_PARTS_SRC)
+    return nor, nand
 
 
 def nand_parts(root=ROOT):
-    """[[maker, device, blocks]] of the SPI NAND parts the driver knows by ID (spi_nand_blocks_of's table in
-    spi_nand.c, its maker macros from spi_nand.h): the host tools size the NAND a flash stub reads by the ID it reports,
-    from the same table the firmware uses."""
-    src = os.path.join(root, NAND_PARTS_SRC)
-    with open(os.path.splitext(src)[0] + ".h", encoding="utf-8") as f:
-        macros = {m.group(1): int(m.group(2), 16)
-                  for m in re.finditer(r"(?m)^\s*#\s*define\s+(SPI_NAND_MFR_\w+)\s+0[xX]([0-9A-Fa-f]+)[uU]?\b", f.read())}
-    with open(src, encoding="utf-8") as f:
-        text = _strip_c_comments(f.read())
-    m = re.search(r"\bspi_nand_blocks_of\s*\([^)]*\)\s*\{.*?\bparts\s*\[\s*\]\s*=\s*\{", text, re.S)
-    if not m:
-        raise RegistryError("%s: no parts[] table in spi_nand_blocks_of" % NAND_PARTS_SRC)
-    num = lambda v: macros[v] if v in macros else int(v.rstrip("uU"), 0)
-    out = [[num(a), num(b), num(c)] for a, b, c in
-           re.findall(r"\{\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\}", _braced(text, m.end()))]
-    if not out:
-        raise RegistryError("%s: spi_nand_blocks_of's parts[] table reads empty" % NAND_PARTS_SRC)
-    return out
+    """[[maker, device, blocks]] of the SPI NAND parts the driver knows by ID (flash_parts)."""
+    return flash_parts(root)[1]
 
 
 UNSUPPORTED_RE = re.compile(r"^\s*BOARD_UNSUPPORTED\s*[:+]?=([^#]*)(?:#(.*))?$")
@@ -1460,6 +1468,12 @@ def check(root=ROOT):
                 if n not in d["also"]:
                     bad("looks %s: %r is not in also" % (lk["id"], n))
         stamp_problems(d, bad)
+        nor = flash_parts(root)[0]
+        for j in d.get("hil", {}).get("flash_jedec", []):
+            if not re.fullmatch(r"[0-9A-F]{6}", j):
+                bad("hil.flash_jedec %r is not six hex digits (maker, type, capacity)" % j)
+            elif (int(j[0:2], 16), int(j[2:4], 16)) not in nor:
+                bad("hil.flash_jedec %s: its family isn't in drivers/flash/flash_parts.h, so the radio refuses it" % j)
         if b.family["update_mode"] and not d["flash"]["bootloader"]["steps"]:
             bad("flash.bootloader.steps is empty: the web flasher walks the user into the %s update mode with them"
                 % b.family["update_mode"])
@@ -1675,6 +1689,25 @@ def check(root=ROOT):
             elif ids != mk_ids:
                 bad("build option %s: board.toml has the values %s, board.mk %s_VALUES %s"
                     % (o["name"], ids, o["name"], mk_ids))
+            pats = [(v["id"], v["stock_pattern"]) for v in o["values"] if "stock_pattern" in v]
+            if pats:
+                for vid, pat in pats:
+                    try:
+                        re.compile(pat)
+                    except re.error as e:
+                        bad("build option %s value %s: stock_pattern %r: %s" % (o["name"], vid, pat, e))
+                        pats = []
+                for ver in d["flash"]["stock_versions"] if pats else []:
+                    hits = [vid for vid, pat in pats if re.fullmatch(pat, ver)]
+                    if len(hits) != 1:
+                        bad("build option %s: stock version %r matches %s of the values' stock_pattern, not exactly one"
+                            % (o["name"], ver, hits or "none"))
+        # the web flasher matches these in JavaScript: only syntax both languages read the same
+        for where, pat in [("build option %s value %s" % (o["name"], v["id"]), v["stock_pattern"])
+                            for o in d.get("build_options", []) for v in o["values"] if "stock_pattern" in v]:
+            if re.search(r"\(\?(?![:!=])|\\[AZzGQE]|\(\?<", pat):
+                bad("%s: stock_pattern %r uses syntax JavaScript reads differently: plain groups, (?:, (?! and (?= only"
+                    % (where, pat))
     if not problems:
         # the build view's names are the Makefile's: every build in full, the first one also in the first variant
         bv = build_view(boards, root)
@@ -1765,6 +1798,9 @@ def rfoundry_view(boards):
         dfu = fl.get("dfu")
         e = {
             "id": bid, "name": d["name"], "model": d["model"], "part_of": d.get("part_of"),
+            # the image carries the stamp record (core/app/image_stamp.c, docs/spec/image-stamp.md): not a second SoC
+            # that runs none of the radio core
+            "image_stamp": "core/app" in b.mk.get("CORE_BASE_DIRS", "core/app").split(),
             "platform": b.platform.id, "platform_stubs": list(b.platform.data["stubs"]), "family": fl["family"],
             "link": b.link, "release": d["status"]["release"], "debuglink_names": b.debuglink_names(),
             # rom_base: the MCU flash's first byte (the platform's flash_base), where the open-firmware CPS's area 5
@@ -2506,6 +2542,8 @@ def self_test():
         shutil.copy(os.path.join(ROOT, "Makefile"), tmp)
         os.makedirs(os.path.join(tmp, "boot"))
         shutil.copy(os.path.join(ROOT, "boot", "boot.mk"), os.path.join(tmp, "boot"))
+        os.makedirs(os.path.dirname(os.path.join(tmp, FLASH_PARTS_SRC)))
+        shutil.copy(os.path.join(ROOT, FLASH_PARTS_SRC), os.path.join(tmp, FLASH_PARTS_SRC))
         shutil.copytree(os.path.join(ROOT, "tools", "rfoundry", "rfoundry"), os.path.join(tmp, "tools", "rfoundry", "rfoundry"))
         for t in CODEC_TOOLS:
             open(os.path.join(tmp, "tools", t + ".py"), "w").close()
