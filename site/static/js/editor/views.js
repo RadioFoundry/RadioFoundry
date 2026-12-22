@@ -13,6 +13,7 @@ import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js";
 import { setKind } from "../codeplug/channelmodes.js";
 import { specField } from "./modefields.js";
 import { combo, comboText } from "./combo.js";
+import { iconButton } from "./phone.js";
 
 // --- Parsers shared by the columns and the forms ---
 
@@ -589,9 +590,28 @@ export function formDialog(title, fields, record, t, onSave, opts = {}) {
 	dlg.showModal();
 }
 
+// A table's columns as formDialog fields, for a record with no form of its own: the phone layout opens every row in a
+// form, since a card has no cells to edit. Only the columns this row can change, each edited as the table edits it
+// (grid.js edit): a select by its options, a check box, or text that the column's set parses
+export function rowFields(cols, r) {
+	const locked = (c) => !c.set || (typeof c.readOnly === "function" ? c.readOnly(r) : !!c.readOnly);
+	return cols.filter((c) => !locked(c)).map((c) => {
+		const set = (w, v) => c.set(w, v);
+		if (c.type === "bool") return { key: c.key, label: c.label, type: "bool", get: c.get, set };
+		if (c.type === "select") return { key: c.key, label: c.label, type: "select", get: c.get, options: (w) => c.options(w), set };
+		const text = (w) => {
+			const v = c.get(w);
+			return c.editValue ? c.editValue(v, w) : c.format ? c.format(v, w) : v;
+		};
+		return { key: c.key, label: c.label, type: "text", get: text, parse: (w, k, v) => set(w, v), combo: c.combo };
+	});
+}
+
 // --- Members of a zone or an RX group list ---
 
-export function membersDialog(title, members, pool, max, t, label, onSave) {
+// compact: the phone layout, one checklist (membersChecklist) in place of the two lists
+export function membersDialog(title, members, pool, max, t, label, onSave, { compact = false } = {}) {
+	if (compact) return membersChecklist(title, members, pool, max, t, label, onSave);
 	let list = members.slice();
 	const filter = h("input", { type: "search", placeholder: t("editor.filter"), "aria-label": t("editor.filter") });
 	const avail = h("select", { multiple: true, size: 14, class: "members-list", "aria-label": t("editor.members.available") });
@@ -634,6 +654,61 @@ export function membersDialog(title, members, pool, max, t, label, onSave) {
 			h("div", { class: "members-actions" }, button(t("editor.members.add"), add), button(t("editor.members.remove"), del),
 				button(t("editor.move_up"), () => move(-1)), button(t("editor.move_down"), () => move(1))),
 			h("div", {}, h("h3", {}, t("editor.members.chosen")), chosen, count)),
+		h("div", { class: "confirm-actions" }, button(t("editor.cancel"), () => dlg.close()),
+			button(t("editor.save_record"), () => {
+				onSave(list);
+				dlg.close();
+			}, { primary: true })));
+	dlg.addEventListener("close", () => dlg.remove());
+	document.body.append(dlg);
+	dlg.showModal();
+}
+
+// The members as Android lists choose them: one list, the members first in their order, each with a check box that
+// takes it out and buttons that move it up or down, then the rest, each with an empty check box that adds it at the
+// end. A whole row is the check box's label, so a tap anywhere on it counts. The filter narrows both parts
+function membersChecklist(title, members, pool, max, t, label, onSave) {
+	let list = members.slice();
+	const filter = h("input", { type: "search", class: "members-search", placeholder: t("editor.filter"), "aria-label": t("editor.filter") });
+	const count = h("span", { class: "members-count" });
+	const chosen = h("ul", { class: "check-list", "aria-label": t("editor.members.chosen") });
+	const avail = h("ul", { class: "check-list", "aria-label": t("editor.members.available") });
+	const name = (x) => (typeof x === "number" ? t("editor.missing", { n: x }) : label(x));
+	const row = (x, member) => {
+		const box = h("input", { type: "checkbox" });
+		box.checked = member;
+		box.disabled = !member && list.length >= max;
+		box.addEventListener("change", () => {
+			list = member ? list.filter((y) => y !== x) : [...list, x];
+			fill();
+		});
+		const li = h("li", { class: "check-row" }, h("label", {}, box, h("span", {}, name(x))));
+		if (member) {
+			const i = list.indexOf(x);
+			const swap = (d) => {
+				[list[i], list[i + d]] = [list[i + d], list[i]];
+				fill();
+			};
+			li.append(iconButton("up", t("editor.move_up"), () => swap(-1), { disabled: i === 0 }),
+				iconButton("down", t("editor.move_down"), () => swap(1), { disabled: i === list.length - 1 }));
+		}
+		return li;
+	};
+	const fill = () => {
+		const f = filter.value.toLowerCase();
+		const shown = (x) => !f || name(x).toLowerCase().includes(f);
+		const inList = new Set(list);
+		chosen.replaceChildren(...list.filter(shown).map((x) => row(x, true)));
+		avail.replaceChildren(...pool.filter((x) => !inList.has(x) && shown(x)).map((x) => row(x, false)));
+		count.textContent = t("editor.members.count", { n: list.length, max });
+	};
+	filter.addEventListener("input", fill);
+	fill();
+	const dlg = h("dialog", { class: "confirm editor-dialog" });
+	dlg.append(h("h2", {}, title),
+		h("div", { class: "members-checklist" }, filter,
+			h("h3", {}, t("editor.members.chosen"), " ", count), chosen,
+			h("h3", {}, t("editor.members.available")), avail),
 		h("div", { class: "confirm-actions" }, button(t("editor.cancel"), () => dlg.close()),
 			button(t("editor.save_record"), () => {
 				onSave(list);

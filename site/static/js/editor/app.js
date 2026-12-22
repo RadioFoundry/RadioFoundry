@@ -18,8 +18,9 @@ import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.j
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
+import { appBar, drawer, fab, iconButton } from "./phone.js";
 import { History } from "./undo.js";
-import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
+import { bulkColumns, columns, channelForm, formDialog, membersDialog, rowFields, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
@@ -31,6 +32,17 @@ import { updateFor } from "../flasher/version.js";
 
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
+// The phone layout: below this width the tables are cards (grid.js compact) and every row opens in a form. The same
+// width as the stylesheet's phone rules (site.css, "Codeplug Editor on a phone")
+const PHONE = globalThis.matchMedia?.("(max-width: 640px)");
+const phone = () => !!PHONE?.matches;
+// What a card shows under the record's name: column keys (views.js columns)
+const CARDS = {
+	channels: ["mode", "rxHz", "txHz"], zones: ["count"], contacts: ["id", "type"], rxLists: ["count"],
+	dtmfContacts: ["code"], aprs: ["ssid", "txHz"],
+};
+// The form title of a record with no form of its own (rowFields)
+const ROW_TITLES = { contacts: "editor.contact_title", dtmfContacts: "editor.dtmf_contact_title", aprs: "editor.aprs_title" };
 
 const S = {
 	model: null,
@@ -46,6 +58,8 @@ const S = {
 	iddbChanged: false,
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
 	filter: {},
+	searching: false,	// the phone's app bar shows the search field
+	counts: {},		// each section's record count, as the tabs and the drawer show it
 };
 
 const root = document.getElementById("editor");
@@ -54,6 +68,21 @@ const status = h("div", { class: "ed-status small muted", "aria-live": "polite" 
 const tabs = h("nav", { class: "ed-tabs", role: "tablist", "aria-label": t("editor.tabs") });
 const view = h("div", { class: "ed-view" });
 const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
+// the phone layout's app bar and add button (phone.js), in place of the toolbar and the tabs
+const phoneBar = h("div", { class: "ed-appbar-slot" });
+const fabSlot = h("div", { class: "ed-fab-slot" });
+const fileInput = h("input", { type: "file", accept: ".bin,.zip,.yaml,.yml,.csv,.txt", hidden: true, onchange: async () => {
+	const f = fileInput.files?.[0];
+	fileInput.value = "";
+	if (f) await openPicked(f.name, new Uint8Array(await f.arrayBuffer()));
+} });
+
+// The page's parts for the layout in use: the desktop's toolbar and tabs, or the phone's app bar
+function layout() {
+	root.classList.toggle("ed-phone", phone());
+	if (phone()) root.replaceChildren(phoneBar, messages, view, fabSlot, fileInput);
+	else root.replaceChildren(h("div", { class: "ed-head" }, toolbar, status), messages, tabs, view, fileInput);
+}
 
 // --- Model changes ---
 
@@ -127,27 +156,115 @@ function features() {
 function refresh() {
 	const p = problems();
 	const errors = p.filter((x) => x.level === "error").length;
-	renderToolbar(errors);
-	const counts = {
+	const counts = S.counts = {
 		channels: S.model.channels.length, zones: S.model.zones.length, contacts: S.model.contacts.length,
 		rxLists: S.model.rxLists.length, dtmfContacts: S.model.dtmfContacts.length, aprs: S.model.aprs.length,
 		systems: S.model.systems?.length || 0, iddb: S.model.iddb?.count || 0, problems: p.length,
 	};
-	// the Systems tab only where a mode that has systems is offered, or the codeplug has systems
-	tabs.replaceChildren(...TABS.filter((k) => k !== "systems" || systemsShown(S.model, features())).map((k) => {
+	tabs.replaceChildren(...sections().map((k) => {
 		const b = h("button", { type: "button", role: "tab", "aria-selected": String(S.tab === k), class: k === "problems" && errors ? "has-errors" : "",
 			onclick: () => show(k) }, t(`editor.tab.${k}`), k in counts && k !== "radio" ? h("span", { class: "ed-count" }, String(counts[k])) : null);
 		return b;
 	}));
 	const conn = S.conn ? t("editor.status.connected", { radio: S.conn.radio.name }) : "";
 	status.textContent = [S.fileName, S.dirty ? t("editor.status.unsaved") : t("editor.status.saved"), conn].filter(Boolean).join(" · ");
+	S.errors = errors;
+	if (!phone()) renderToolbar(errors);
 	renderView(p);
+	if (phone()) renderPhoneBar();
+}
+
+// The sections the editor shows: the Systems tab only where a mode that has systems is offered, or the codeplug has
+// systems
+function sections() {
+	return TABS.filter((k) => k !== "systems" || systemsShown(S.model, features()));
 }
 
 function show(tab) {
 	S.tab = tab;
 	S.grid = null;
+	S.searching = false;
 	refresh();
+}
+
+// --- The phone layout (phone.js) ---
+
+// The app bar: the open section, search, read and write, and the menu; while rows are selected, what can be done
+// with them
+function renderPhoneBar() {
+	const tab = S.tab;
+	const g = S.grid?.table === tab ? S.grid.g : null;
+	const sel = g ? g.selection() : [];
+	const more = t("editor.phone.more");
+	fabSlot.hidden = sel.length > 0;	// no adding while rows are selected, as in Android lists
+	if (sel.length) {
+		const full = S.model[tab].length >= TABLE_MAX[tab];
+		const bulk = bulkColumns(tab, S.model, t, { features: features() }).length > 0;
+		phoneBar.replaceChildren(appBar({
+			selecting: true,
+			lead: iconButton("close", t("editor.phone.clear_selection"), () => g.clearSelection()),
+			title: t("editor.phone.selected", { n: sel.length }),
+			actions: [
+				iconButton("copy", t("editor.duplicate"), () => duplicate(tab, g), { disabled: full }),
+				iconButton("delete", t("editor.delete"), () => del(tab, g)),
+			],
+			menu: { label: more, items: [
+				bulk ? [t("editor.bulk_edit_n", { n: sel.length }), () => bulkSet(tab, g), { disabled: sel.length < 2 }] : null,
+				[t("editor.move_up"), () => move(tab, g, -1)],
+				[t("editor.move_down"), () => move(tab, g, 1)],
+			].filter(Boolean) },
+		}));
+		return;
+	}
+	let title = t(`editor.tab.${tab}`);
+	if (S.searching && g) {
+		title = h("input", { type: "search", class: "ed-appbar-search", placeholder: t("editor.filter"), "aria-label": t("editor.filter"), value: S.filter[tab] || "",
+			oninput: (e) => {
+				S.filter[tab] = e.target.value;
+				g.setFilter(e.target.value);
+			} });
+	}
+	const search = () => {
+		S.searching = !S.searching;
+		if (!S.searching) {
+			S.filter[tab] = "";
+			g.setFilter("");
+		}
+		renderPhoneBar();
+		phoneBar.querySelector(".ed-appbar-search")?.focus();
+	};
+	phoneBar.replaceChildren(appBar({
+		lead: iconButton("menu", t("editor.phone.sections"), openDrawer),
+		title,
+		actions: [
+			g ? iconButton(S.searching ? "close" : "search", t(S.searching ? "editor.phone.close_search" : "editor.phone.search"), search) : null,
+			iconButton("read", t("editor.read"), readRadio),
+			iconButton("write", t("editor.write"), writeRadio),
+		].filter(Boolean),
+		menu: { label: more, items: [
+			[t("editor.new"), newCodeplug],
+			[t("editor.open"), () => fileInput.click()],
+			[t("editor.save.bin"), () => saveFile("bin")],
+			[t("editor.save.tftp"), () => saveFile("tftp")],
+			...extensions.saveItems(api()),
+			[t("editor.undo"), undo, { disabled: !S.history.canUndo }],
+			[t("editor.redo"), redo, { disabled: !S.history.canRedo }],
+			...(g && tab !== "zones" ? [[t("editor.renumber"), () => renumber(tab)]] : []),
+			...(g ? extensions.tableActions(tab, api()) : []),
+		] },
+	}));
+}
+
+function openDrawer() {
+	drawer({
+		label: t("editor.phone.sections"),
+		header: [h("strong", {}, t("editor.title")), h("span", { class: "small muted" }, status.textContent)],
+		sections: sections().map((k) => ({ key: k, label: t(`editor.tab.${k}`), count: k === "radio" ? null : S.counts[k],
+			bad: k === "problems" && S.errors > 0 })),
+		current: S.tab,
+		pick: show,
+		links: [h("a", { href: `${HOME}index.html` }, t("editor.phone.website"))],
+	});
 }
 
 function renderToolbar(errors) {
@@ -159,15 +276,10 @@ function renderToolbar(errors) {
 	save.addEventListener("click", (e) => {
 		if (e.target.closest(".ed-menu-list button")) save.open = false;
 	});
-	const input = h("input", { type: "file", accept: ".bin,.zip,.yaml,.yml,.csv,.txt", hidden: true, onchange: async () => {
-		const f = input.files?.[0];
-		input.value = "";
-		if (f) await openPicked(f.name, new Uint8Array(await f.arrayBuffer()));
-	} });
 	toolbar.replaceChildren(
 		h("div", { class: "ed-group" },
 			button(t("editor.new"), newCodeplug),
-			button(t("editor.open"), () => input.click()), input,
+			button(t("editor.open"), () => fileInput.click()),
 			save),
 		h("div", { class: "ed-group" },
 			button(t("editor.read"), readRadio),
@@ -180,12 +292,14 @@ function renderToolbar(errors) {
 
 function renderView(p) {
 	const tab = S.tab;
+	fabSlot.replaceChildren();
 	if (tab === "radio") return view.replaceChildren(radioTab());
 	if (tab === "iddb") return view.replaceChildren(extensions.iddbTab(api()));
 	if (tab === "systems") return view.replaceChildren(systemsTab(api(), features()));
 	if (tab === "problems") return view.replaceChildren(problemsTab(p));
 	// a table: keep the grid (focus, sort, selection) when only its rows changed
 	if (S.grid && S.grid.table === tab) {
+		if (phone()) fabSlot.replaceChildren(fab(t("editor.add"), () => addRecord(tab, S.grid.g), { disabled: S.model[tab].length >= TABLE_MAX[tab] }));
 		S.grid.g.setRows(S.model[tab]);
 		S.grid.update();
 		return;
@@ -202,6 +316,8 @@ function renderView(p) {
 		},
 		onSelect: () => S.grid?.update(),
 		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" ? (r) => openRecord(tab, r) : null,
+		onTap: (r) => openRecord(tab, r),
+		compact: phone(), card: { meta: CARDS[tab] },
 	});
 	g.filter = S.filter[tab] || "";
 	g.render();
@@ -211,8 +327,13 @@ function renderView(p) {
 			g.setFilter(e.target.value);
 		} });
 	const actions = h("div", { class: "ed-actions" });
-	const update = () => actions.replaceChildren(...tableActions(tab, g));
+	const update = () => (phone() ? renderPhoneBar() : actions.replaceChildren(...tableActions(tab, g)));
 	S.grid = { table: tab, g, update };
+	if (phone()) {
+		fabSlot.replaceChildren(fab(t("editor.add"), () => addRecord(tab, g), { disabled: S.model[tab].length >= TABLE_MAX[tab] }));
+		view.replaceChildren(g.el);
+		return;
+	}
 	update();
 	view.replaceChildren(h("div", { class: "ed-bar" }, actions, filter), g.el);
 }
@@ -370,10 +491,13 @@ function openRecord(tab, r) {
 		}));
 	} else if (tab === "zones") {
 		membersDialog(t("editor.zone_title", { name: r.name }), r.channels, [...S.model.channels].sort((a, b) => a.number - b.number), LIMITS.zoneChannels, t,
-			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)));
+			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)), { compact: phone() });
 	} else if (tab === "rxLists") {
 		membersDialog(t("editor.rx_list_title", { name: r.name }), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
-			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)));
+			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)), { compact: phone() });
+	} else if (ROW_TITLES[tab]) {
+		formDialog(t(ROW_TITLES[tab], { name: r.name }), rowFields(columns(tab, S.model, t, { features: features() }), r), r, t,
+			(work) => change(t("editor.undo.edit"), () => Object.assign(r, work)));
 	}
 }
 
@@ -1292,7 +1416,7 @@ function reportFiles() {
 
 async function start() {
 	initReporting({ tool: "editor", context: reportContext, attachments: reportFiles });
-	root.replaceChildren(h("div", { class: "ed-head" }, toolbar, status), messages, tabs, view);
+	layout();
 	try {
 		const r = await fetch(`${ROOT}data/radios.json`);
 		S.radios = (await r.json()).radios || [];
@@ -1308,6 +1432,13 @@ async function start() {
 	} else load(empty(), "codeplug");
 	if (!serialSupported() && !S.sim) say(t("editor.no_serial"), "info");
 	if (S.sim) say(t("editor.sim"), "info");
+	// turning a phone or resizing the window across the phone width: the table again, as cards or cells
+	PHONE?.addEventListener("change", () => {
+		S.grid = null;
+		S.searching = false;
+		layout();
+		refresh();
+	});
 }
 
 start();
