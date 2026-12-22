@@ -149,10 +149,6 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 	static const char *const kinds[] = { "off", "zone", "vfo", "dual" };
 	static const char *const phases[] = { "listen", "probe", "hold", "resume", "paused" };
 	static const char *const batt[] = { "ok", "low", "critical" };
-	static const char *const resumes[] = { "time", "carrier", "stop" };
-	static const char *const bcls[] = { "off", "carrier", "wrong_tone" };
-	static const char *const voxes[] = { "off", "channel", "all" };
-	radio_settings_t s;
 
 	dl_text(t, "scan.built=%u\n", CONFIG_SCAN);
 	if (board.radio != NULL && board.radio->tx_drive_now != NULL) {
@@ -248,6 +244,16 @@ void debuglink_view_radio(const radio_view_t *v, dl_text_t *t)
 #else
 	dl_text(t, "vibe.built=0\n");
 #endif
+}
+
+// The radio settings: in features until view version 9, where they made it outgrow a reply
+void debuglink_view_radio_set(dl_text_t *t)
+{
+	static const char *const resumes[] = { "time", "carrier", "stop" };
+	static const char *const bcls[] = { "off", "carrier", "wrong_tone" };
+	static const char *const voxes[] = { "off", "channel", "all" };
+	radio_settings_t s;
+
 	radio_get_settings(&s);
 	dl_text(t, "set.tot_s=%u\nset.tot_warn_s=%u\nset.bcl=%s\nset.roger_beep=%u\nset.tx_inhibit=%u\n", s.tot_s,
 		s.tot_warn_s, word(s.bcl, bcls, 3), s.roger_beep, s.tx_inhibit);

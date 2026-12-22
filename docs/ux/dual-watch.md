@@ -10,9 +10,9 @@ its screens), `ui_draw_home_dual` in `core/ui/ui_screens.c` (Home), `ui_svc_dual
 The radio listens on two channels, **A** and **B**, and you talk on one of them. Each can be any channel of any zone,
 or the VFO: dual watch is two frequencies, not the two timeslots of one DMR frequency.
 
-- **A** is the channel you were on when dual watch started. **B** starts as the next channel of A's zone (else the
-  first channel of a later zone, else the VFO). Change either the way you change the channel on Home: select it, then
-  Up / Down, digits, Find, Zones or the VFO key; or **#** **2** / **3**.
+- **A** is the channel you were on when dual watch started. **B** starts as the next channel of A's zone that
+  can be watched (else the first one of a later zone, else the VFO). Change either the way you change the channel on
+  Home: select it, then Up / Down, digits, Find, Zones or the VFO key; or **#** **2** / **3**.
 - One of them is **selected**. PTT transmits on it, and the dual watch keeps going after the transmission. Up / Down,
   the knob, digits, Quick settings, the talk target and the menus act on it, as they act on the one channel of the
   normal Home, even while the receiver is on the other channel. A quick setting changed on the selected channel keeps
@@ -27,13 +27,14 @@ or the VFO: dual watch is two frequencies, not the two timeslots of one DMR freq
   would be the first.
 - What the radio core does with the pair (any zone or the VFO, PTT, retunes) is in
   [radio-features.md 2.1](../spec/radio-features.md#21-dual-watch). The UI refuses only a channel the radio can't
-  read, or the same channel twice: "Can't watch that channel: pick another".
+  read, a trunked channel, or the same channel twice: "Can't watch that channel: pick another". A last B that has become
+  one of these doesn't block the start: the default B takes its place.
 
 ## 2. Turning it on and off
 
 | How | Does |
 |---|---|
-| **\***, **7** (Quick tile **Dual watch**) | On with the last B (2 presses), the first time with the default B (section 1); off while it runs. The tile says On or Off |
+| **\***, **7** (Quick tile **Dual watch**) | On with the last B (2 presses), or with the default B (section 1) the first time and when the last B can't be watched; off while it runs. The tile says On or Off |
 | Hold **SK2** (every radio with an SK2; the DB25-D PRO's tone key) | The same: on with the last B / off |
 | **A/B** key (DM-1801 Pro's A/B key and the DM-1701's SK2 on a press; a side key function elsewhere) | On: selects the other channel. Off: "Turn on dual watch first" ("Dual watch is off" where that doesn't fit); it never starts it |
 | **Dual watch** key (DM-1801 Pro's A/B key held; a side key function elsewhere) | On (last B, or the default B) / off |
@@ -144,7 +145,7 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 | **\*** | Quick settings of the selected channel |
 | **VFO** key | The selected channel becomes its own VFO ("A: VFO"); again, back to the channel it was ("Back to channels"). Each channel has its own VFO: with the other channel on one, this one gets the second |
 | Copy to VFO | The selected channel is copied into its own VFO, which becomes the selected channel. With the other channel on a VFO, the copy goes to the second; the other's frequency doesn't change |
-| Find, Channels, Zones | A channel picked there becomes the selected channel; the other channel picked selects it |
+| Find, Channels, Zones | A channel picked there becomes the selected channel; the other channel picked selects it. A zone picked there (Menu › Zones, a Find zone result) moves the selected channel to the zone's first channel that isn't the other one, as the zone keys do; a zone whose only channel is the other one leaves it where it is ("No other channel here: A has it"), and so does an empty zone ("Empty zone") |
 | **Back**, twice | Stops, staying on the selected channel (section 2) |
 
 <img src="screens/160x120i5/dual_actions.png" width="200" alt="Dual watch actions">

@@ -27,3 +27,5 @@ BOARD_DIRS := boards/md9600 drivers/display/st7567 drivers/flash/spi_nor drivers
 	drivers/gps/nmea_line drivers/gps/gps_rx platform/stm32f4/gps_uart drivers/rf/subaudio
 # APRS receives FM audio from the audio tap's stream (Makefile BOARD_APRS_TAP)
 BOARD_APRS_TAP := y
+# Scan: the software tone decoder opens on a narrow-band tone up to 0.7 s into the probe (measured on the SDR bench)
+MCU_DEFS   += -DRADIO_SCAN_FM_PROBE_MS=800

@@ -166,7 +166,10 @@ def main(argv=None):
         raise SystemExit("release: %s" % e)
     man["variant"] = variant or "full"
     # where an installer writes the radio's model before the install (docs/spec/image-stamp.md); the hash is the blank image's
-    man["stamp"] = {"offset": stamp_offset(image), "size": 32}
+    if board.image_stamp:
+        man["stamp"] = {"offset": stamp_offset(image), "size": 32}
+    elif STAMP_MAGIC in image:
+        raise SystemExit("release: %s builds no stamp, but the image holds one (registry.json image_stamp)" % board.id)
     # every switch the build has off: with features, the switches this release knew, so the web flasher's update tells
     # a feature added since from one a custom build left on (site/static/js/flasher/update.js)
     if args.features is None:

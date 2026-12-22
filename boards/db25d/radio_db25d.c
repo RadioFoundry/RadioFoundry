@@ -900,10 +900,11 @@ static void status(radio_status_t *st)
 	}
 	// 0x0C on every poll, tone or not: the diagnostics page shows it (which sub-audio the chip hears)
 	db25d_main_status(&last_rssi_raw, &last_noise_raw, &last_css_raw);
-	// At the main chip's input: the front end's gain isn't taken out yet (needs the calibration page). Both chip
-	// kinds read RSSI as half dB with a 160 dB offset
-	st->rssi_dbm = bk4819_rssi_dbm(last_rssi_raw);
-	st->noise = sql_noise(st->rssi_dbm);
+	// Both chip kinds read RSSI at their input as half dB with a 160 dB offset. The squelch compares that reading with
+	// the page's thresholds, which are at the main chip too; the radio reports it at the antenna
+	int16_t chip_dbm = bk4819_rssi_dbm(last_rssi_raw);
+	st->rssi_dbm = db25d_rssi_antenna_dbm(rx_hz, chip_dbm);
+	st->noise = sql_noise(chip_dbm);
 	st->carrier = false;
 	// may_clear: the FD6818 batches write the receive sub-audio set again to clear a held match, in analog receive only
 	st->tone_ok = db25d_main_tone_heard(last_css_raw, rx_tone.type, mode != RADIO_MODE_DMR && !transmitting);
