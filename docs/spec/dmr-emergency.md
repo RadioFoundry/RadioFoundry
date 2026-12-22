@@ -83,6 +83,10 @@ extends that source's window without adding an alert or tone. An alert from anot
 window. The radio tracks eight sources and replaces the least recently active one when the table is full.
 `dmr_emergency_dismiss()` clears the banner without clearing the activity history.
 
+The call's option counts from a voice LC header or terminator at once. From an embedded LC (late entry, a new talker
+without a header) it counts once the next superframe's embedded LC agrees, about 360 ms later: the embedded LC has
+only a 5-bit checksum, so a corrupted one sometimes passes, and a false alert is loud.
+
 ## 5. Settings
 
 Kept in the settings store (`settings_t em_*`, `settings-store.md` 3); the radio core saves a change made through

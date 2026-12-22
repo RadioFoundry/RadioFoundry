@@ -3328,6 +3328,13 @@ static void test_dual_rx2(void)
 	dual(dmr, home, 1);
 	CHECK(on_ref(home) && r2.t.mode == RADIO_MODE_DMR && r2.t.rx_hz == 438500000 && r2.t.color_code == 1 &&
 	      r2.t.timeslot == 1 && r2.t.own_id == 9996543 && r2.t.talk_group == 9);
+	// A DMR channel stored with 25 kHz still gets the 12.5 kHz filter there (#297)
+	CHECK(r2.t.bw == RADIO_BW_12K5);
+	chans[6].bw = RADIO_BW_25K;
+	dual(home, tone, 1);
+	dual(dmr, home, 1);
+	CHECK(on_ref(home) && r2.t.mode == RADIO_MODE_DMR && r2.t.bw == RADIO_BW_12K5);
+	chans[6].bw = RADIO_BW_12K5;
 
 	// It goes down: the main receiver alternates; back up, it is given the channel again within the retry time
 	dual(home, tone, 0);

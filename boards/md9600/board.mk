@@ -13,8 +13,8 @@ APP_BASE   := 0x0800C000
 # default
 MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
 # The start task's deepest chain (make stack-check) is 64 bytes over the core's 640 words with YSF on: 656 words,
-# and 660 for a little room
-MCU_DEFS   += -DSTART_TASK_STACK=660
+# and 664 for a little room
+MCU_DEFS   += -DSTART_TASK_STACK=664
 # The revision driven when none is stored and the probe has no verdict: v5 (V4A / V5, the current boards), v4 or v1v3
 MD9600_REV_DEFAULT ?= v5
 MCU_DEFS   += -DMD9600_REV_DEFAULT=MD9600_REV_$(shell echo $(MD9600_REV_DEFAULT) | tr a-z A-Z)
