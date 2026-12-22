@@ -115,6 +115,13 @@ static struct {
 
 	// RX
 	uint8_t rx_cc;
+	// Another repeater's outbound heard (cc_read): its color code read twice in a row, and until ours is read twice
+	// in a row or the carrier comes back after a gap (the run of one other value, and the gap seen, kept for that)
+	bool cc_other_seen;
+	bool cc_gap;
+	uint8_t cc_own_reads;
+	uint8_t cc_other_val;
+	uint8_t cc_other_run;
 	uint8_t sync;		// dmr_sync_family_t from the last DMR_SLOT_FOUND
 	int8_t ts;
 	bool slot_verified;	// a repeater's outbound: DMR_SLOT_FOUND said its slot numbering is settled, since the last return to receive
@@ -953,6 +960,42 @@ static bool cc_heard(uint8_t cc)
 	return s.cc_filter < 0 || cc == (uint8_t)s.cc_filter;
 }
 
+static void cc_read(uint8_t cc)
+{
+	s.rx_cc = cc;
+	if (s.cfg.cc < 0)
+		return;
+	if (cc != (uint8_t)(s.cfg.cc & 0x0F)) {
+		// one read alone may be a misread as a signal comes up
+		s.cc_other_run = cc == s.cc_other_val && s.cc_other_run != 0 ? 2 : 1;
+		s.cc_other_val = cc;
+		if (s.cc_other_run == 2) {
+			s.cc_other_seen = true;
+			s.cc_own_reads = 0;
+		}
+	} else {
+		s.cc_other_run = 0;
+		if (s.cc_own_reads < 2 && (!s.cr_used || s.cr_want != 0))
+			s.cc_own_reads++;
+	}
+}
+
+// Another repeater's outbound: a color code not the channel's (as the stack's repeater check has it, digital monitor
+// or not), and not ours twice since (a lone other read between aside), with the board's carrier present and no sync
+// lost between. As that outbound ends, reads of ours come from what the chip makes of the noise
+static bool cc_other_read(void)
+{
+	return s.cfg.cc >= 0 && s.cc_other_seen && s.cc_own_reads < 2;
+}
+
+static void cc_reads_clear(void)
+{
+	s.cc_other_seen = false;
+	s.cc_gap = false;
+	s.cc_own_reads = 0;
+	s.cc_other_run = 0;
+}
+
 static void rx_voice_clear(void)
 {
 	if (s.rv[0].on || s.rv[1].on)
@@ -1027,7 +1070,13 @@ static void slot_tick(int8_t ts, bool frame)
 			return;
 		s.tick_ms[i] = s.now | 1u;
 	}
-	emit(DMR_EV_SLOT_TICK, ts, air_slot(ts), NULL);	// the received bursts' count space
+	if (s.cb == NULL)
+		return;
+	// the received bursts' count space
+	dmr_event_t ev = { .kind = DMR_EV_SLOT_TICK, .ts = ts, .arg = air_slot(ts),
+			   .flags = (uint8_t)(cc_other_read() ? DMR_TICK_CC_OTHER : 0u) };
+
+	s.cb(&ev, s.cb_ctx);
 }
 
 static void rx_frame(const uint8_t *f, uint8_t flen)
@@ -1392,6 +1441,7 @@ static void rx_event(uint8_t code)
 		s.slot_hunt = 0;
 		s.hunting = false;
 		s.rehunted = false;
+		s.cc_own_reads = 0;
 		rx_voice_clear();
 		if (s.tx == TX_IDLE)
 			emit(DMR_EV_SYNC_LOST, s.ts, next_counter(), NULL);
@@ -1799,12 +1849,12 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 			continue;
 		switch (id) {
 		case SCT_F_DMR_CC:
-			s.rx_cc = d[0] & 0x0F;
+			cc_read(d[0] & 0x0F);
 			if (cc_heard(s.rx_cc))
 				s.cr_heard = s.cr_decoded = now_ms;
 			break;
 		case SCT_F_DMR_SLOT_TYPE:
-			s.rx_cc = d[0] >> 4;
+			cc_read(d[0] >> 4);
 			if (cc_heard(s.rx_cc))
 				s.cr_heard = s.cr_decoded = now_ms;
 			break;
@@ -2428,6 +2478,7 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	s.start_timed = false;	// s.now can be old here (the first start waits out the boot): the poll times it
 	s.started = true;
 	s.sync = DMR_SYNC_NONE;
+	cc_reads_clear();
 	s.slot_verified = false;
 	s.slot_hunt = 0;
 	s.hunting = false;
@@ -2510,6 +2561,7 @@ static void x_configure(const dmr_config_t *cfg)
 	sct_pkt_t p;
 
 	s.cfg = *cfg;
+	cc_reads_clear();	// another channel's, maybe
 	s.restart_ms = s.now;	// the chip answers these with ACK 0x01 too: not a restart
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
 	send_config(&p, cfg);
@@ -2518,6 +2570,7 @@ static void x_configure(const dmr_config_t *cfg)
 
 static void x_rx_restart(void)
 {
+	s.cc_own_reads = 0;	// the same channel: another repeater heard on it still is
 	s.slot_verified = false;
 	s.slot_hunt = 0;
 	s.hunting = false;
@@ -2598,6 +2651,10 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.tx_edges = s.port->burst_edges != NULL ? s.port->burst_edges() : 0;
 	rx_voice_clear();
 	s.cr_want = 0;	// the board's next reading after the transmission says what is there
+	// What comes back after it is what was there before, unless that had already gone: a wake-up brings ours up
+	if (s.cc_gap && (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
+		cc_reads_clear();
+	s.cc_gap = false;
 	s.tx_ts = (int8_t)(ts == 2 ? 2 : 1);
 	s.q_count = 0;
 	s.waiting = false;
@@ -2818,11 +2875,19 @@ void sct_dmr_carrier(uint8_t ready)
 		bool was = s.cr_want != 0;
 
 		s.cr_want = ready <= 2 ? ready : 1;
-		if (ready == 0 && was)
+		if (ready == 0 && was) {
 			s.cr_gone = s.now;
+			s.cc_own_reads = 0;
+			s.cc_gap = true;
+		}
 		if (ready != 0 && !was) {
 			s.cr_back = s.now;
 			s.cr_back_kicked = false;
+			// A new outbound, maybe our repeater's: its ticks count until another color code is read in it, so a
+			// late or missing read doesn't hold our repeater back
+			if (s.cc_gap && (int32_t)(s.now - s.cr_gone) >= SCT_DMR_CR_LATE_MS)
+				cc_reads_clear();
+			s.cc_gap = false;
 		}
 		if (ready != 0) {
 			if (s.cr_blind && !s.port->cr_late_keep && !s.rv[0].on && !s.rv[1].on &&
