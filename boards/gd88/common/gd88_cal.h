@@ -66,6 +66,8 @@ uint16_t gd88_apc_level(uint16_t target, uint16_t step);
 uint8_t gd88_cal_main_pa(uint32_t hz);
 // Squelch open threshold for level 0..9, in dB below 0 dBm at the main chip (bk4819_squelch_rssi(-v, 2))
 uint8_t gd88_cal_squelch_db(uint32_t hz, uint8_t level);
+// The signal strength at the antenna from the main chip's RSSI: the front end's gain taken out
+int16_t gd88_rssi_antenna_dbm(int16_t chip_dbm);
 // An FD6818-family main chip's readings as a noise value on the squelch's scale (radio_squelch.h). Its noise reading
 // spans too little for the noise levels, so a level opens on RSSI (0x67) at or above that level's calibrated
 // threshold (9 - gd88_cal_squelch_db dBm, in 0x67's 0.5 dB steps), and only while noise (0x65) and glitch (0x6A)

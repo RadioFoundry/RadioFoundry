@@ -884,8 +884,23 @@ shared calibration curve (`core/radio/cal_curve.h`). Receive sets DAC A and DAC 
 TX refuses when the page is missing or the PA value for the frequency is 0 or above the DAC's range. On the first
 unit's page, table 0x045 is the higher DAC value on both bands (UHF 1430-2001 against 999-1193, VHF 916-1512 against
 590-928), so it is the high level; that a higher DAC B value is more output depends on the APC loop and isn't measured
-(unverified). The RSSI that RadioFoundry shows stays the chip's own reading: the page has no RSSI
-offset, only squelch thresholds (unverified).
+(unverified). The page has no RSSI offset, only squelch thresholds.
+
+**RSSI.** The main chip reads the signal at the 51.55 MHz IF (4.1), after the front end's gain, so its RSSI reads high.
+RadioFoundry reports the signal at the antenna: the chip's reading less the front end's gain for the band,
+`db25d_rssi_antenna_dbm` (VHF 29 dB, UHF 24 dB). The squelch keeps the chip's reading, which the page's thresholds
+are in. Measured on the SDR bench, conducted through a 40 dB pad, BK4819 batch (the FD6818 batches are unverified):
+
+| Where | Chip reading less the input | DMR voice, 5 % bit errors |
+|---|---|---|
+| VHF, in the 2 m band | 31 dB | -128 dBm |
+| VHF, above it | 27 dB | -128 dBm |
+| UHF, in the 70 cm band | 23 dB | -126 dBm |
+| UHF, above it (two points) | 27 and 22 dB | -128 dBm |
+
+From -125 to -60 dBm at the antenna the offset holds within about 1 dB at each frequency; the chip's reading stops
+rising above about -60 dBm. Before this the radio showed the chip's reading, 21 to 31 dB high, and a test that set its
+level from the radio's RSSI ran the receiver near its sensitivity (measured).
 
 ### 6.5 NAND access
 
