@@ -408,14 +408,35 @@ test("an error says it was reported only after the error tracker took it; otherw
 		assert.ok(r.reportedLine(ok).textContent.includes(reported("e1aaaaaa")), "shown again: reported right away");
 
 		// dropped in the browser (no answer) or refused (429): never "reported"
-		const held = diag.error("read", new Error("no answer"));
+		const held = diag.error("read", new Error("held back"));
 		const heldLine = r.reportedLine(held);
 		assert.equal(heldLine.replacedBy, undefined);
 		assert.ok(!r.reportedLine(held).textContent.includes(reported("e2aaaaaa")));
-		const refused = diag.error("read", new Error("no answer"));
+		const refused = diag.error("read", new Error("refused"));
 		const refusedLine = r.reportedLine(refused);
 		S.answer(refused.eventId, 429);
 		assert.equal(refusedLine.replacedBy, undefined);
+
+		// once per page visit: the same failure again keeps the delivered reference, whatever its numbers; an event that
+		// was refused is not counted as sent
+		const events = S.n;
+		assert.equal(diag.error("read", new Error("no answer")).eventId, ok.eventId);
+		assert.equal(S.n, events, "nothing sent for the repeat");
+		const at = (a) => diag.error("write", new Error(`stopped at ${a}: no answer after 5 tries`)).eventId;
+		assert.equal(at("0x0001F570"), at("0x0002554C"));
+		assert.equal(S.n, events + 1);
+		assert.notEqual(diag.error("read", new Error("refused")).eventId, refused.eventId, "refused before: sent now");
+		assert.notEqual(diag.error("write", new Error("no answer")).eventId, ok.eventId, "another step is another error");
+
+		// a failure the flash log takes is not sent as well; one of the script itself is, for its stack
+		const n = S.n;
+		const cable = new Error("the connection was lost"), bug = new TypeError("x is null");
+		diag.inFlashLog(cable);
+		diag.inFlashLog(bug);
+		const rec = diag.error("install/write", cable);
+		assert.ok(rec.logged && !rec.eventId && S.n === n);
+		assert.ok(r.reportedLine(rec).textContent.includes(en["report.lead"]), "the report line, no reference");
+		assert.ok(diag.error("install/write", bug).eventId && S.n === n + 1);
 
 		// Report a Problem without a backend: "sent" only when the ingest took it
 		const send = async () => {

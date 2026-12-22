@@ -92,6 +92,14 @@ export function captureOptions(rec, e, context) {
 	};
 }
 
+// What makes two errors the same within a page visit: the step, and the catalog key or the message without its numbers
+// (addresses, block numbers and byte counts differ from try to try)
+export function errorKey(rec, e) {
+	return `${rec.stage}|${typeof e?.key === "string" ? e.key : `${rec.name}|${String(rec.message).replace(/0x[0-9a-f]+|\d+/gi, "#")}`}`;
+}
+
+const sent = new Map();		// errorKey -> the event ID it went out as, this page visit
+
 async function startSentry(dsn, tool) {
 	await loadScript(SENTRY_JS, SENTRY_SRI);
 	const S = globalThis.Sentry;
@@ -113,13 +121,19 @@ async function startSentry(dsn, tool) {
 	// back by the SDK after a 429) never gets an answer, so its report line stays
 	S.getClient?.()?.on?.("afterSendEvent", (ev, res) => {
 		const code = res?.statusCode;
-		if (code >= 200 && code < 300) taken(ev?.event_id);
+		if (code >= 200 && code < 300) return taken(ev?.event_id);
+		for (const [k, id] of sent) if (id === ev?.event_id) sent.delete(k);	// not delivered: the next one may be
 	});
 	diag.setSink((rec, e) => {
-		if (rec.expected) return;
+		if (rec.expected || rec.logged) return;
+		// a retry that fails the same way is the same report: it keeps the first one's reference
+		const key = errorKey(rec, e);
+		rec.eventId = sent.get(key);
+		if (rec.eventId) return;
 		const err = e instanceof Error ? e : new Error(rec.message);
 		// the id ties the details the user may add (reportedLine) to this event
 		rec.eventId = sentry.captureException(err, captureOptions(rec, e, { ...diag.context(), ...(adapterNow ? { adapter: adapterNow } : {}), trail: diag.trail(40) }));
+		if (rec.eventId) sent.set(key, rec.eventId);
 	});
 	diag.note("error reporting on");
 }
@@ -167,14 +181,12 @@ export function reportLine() {
 }
 
 const delivered = new Set();	// events the ingest took
-const waiting = new Map();	// event id -> {el: the report line shown until the ingest takes the event, rec}
+const waiting = new Map();	// event id -> [{el, rec}]: the report lines shown until the ingest takes the event
 function taken(id) {
 	if (!id) return;
 	delivered.add(id);
-	const w = waiting.get(id);
-	if (!w) return;
+	for (const { el, rec } of waiting.get(id) || []) if (el.isConnected) el.replaceWith(reportedBox(rec));
 	waiting.delete(id);
-	if (w.el.isConnected) w.el.replaceWith(reportedBox(w.rec));
 }
 
 // Under a failure message: once the error's event reached the error tracker (error reporting on, not one the user
@@ -187,7 +199,7 @@ export function reportedLine(rec = diag.currentError()) {
 	if (!sentry || !rec?.eventId) return reportLine();
 	if (delivered.has(rec.eventId)) return reportedBox(rec);
 	const el = reportLine();
-	waiting.set(rec.eventId, { el, rec });
+	waiting.set(rec.eventId, [...(waiting.get(rec.eventId) || []), { el, rec }]);
 	return el;
 }
 

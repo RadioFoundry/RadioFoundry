@@ -391,7 +391,7 @@ note is left off the pages. With it:
 
 | Sent | When |
 |---|---|
-| The error, its stage, code and params, the tool's state (radio model, firmware version, task; no codeplug contents), the last 20 notes and errors of the log (`diag.trail()`, one line each cut to 300 characters; no wire lines, no shown messages, USB serial numbers masked), and an unknown file's type, size and first 8 bytes (never its name) | Every error except ones the user caused (port chooser closed, Stop) |
+| The error, its stage, code and params, the tool's state (radio model, firmware version, task; no codeplug contents), the last 20 notes and errors of the log (`diag.trail()`, one line each cut to 300 characters; no wire lines, no shown messages, USB serial numbers masked), and an unknown file's type, size and first 8 bytes (never its name) | The first time in a page visit (numbers in the message don't make it another error), except errors the user caused (port chooser closed, Stop) and failures the flash log takes. An error of the script itself (`TypeError` and the like) is sent even then, for its stack |
 | What the user typed under an error that was reported | Only when the user clicks Send Details |
 
 Automatic reports go through `diag.scrub()`, which removes callsigns, DMR IDs and email addresses. The Sentry bundle

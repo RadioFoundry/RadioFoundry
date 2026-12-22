@@ -11,6 +11,7 @@ const ERRORS_MAX = 50;
 const events = [];
 const errors = [];
 const recs = new WeakMap();	// each error object's record
+const logged = new WeakSet();	// errors the flash log takes (inFlashLog)
 let current = null;		// the record of the error handled last (recorded now, or again)
 const started = Date.now();
 let info = { tool: "", version: "" };
@@ -52,6 +53,13 @@ export function expected(e) {
 	return e?.name === "NotFoundError" || e?.name === "AbortError" || e?.code === "stopped" || e?.message === "stopped";
 }
 
+// The flash log takes this error, with its reason and the trail: its record says so (rec.logged), and report.js doesn't
+// send it a second time. An error of the script itself is not marked: its stack is only in the error report
+export function inFlashLog(e) {
+	if (e && typeof e === "object" && !scriptError(e)) logged.add(e);
+}
+const scriptError = (e) => e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError || e instanceof SyntaxError;
+
 // Record an error once (the same object reaching two handlers is one error), print it and pass it to the sink.
 // stage: what was being done ("write codeplug", "flash/write"). Returns the record, the first one for an error seen
 // before.
@@ -61,7 +69,10 @@ export function error(stage, e, extra) {
 		return current;
 	}
 	const rec = { t: since(), stage, ...describe(e), ...(extra !== undefined ? { extra: plain(extra) } : {}), expected: expected(e) };
-	if (e && typeof e === "object") recs.set(e, rec);
+	if (e && typeof e === "object") {
+		if (logged.has(e)) rec.logged = true;
+		recs.set(e, rec);
+	}
 	current = rec;
 	errors.push(rec);
 	if (errors.length > ERRORS_MAX) errors.shift();

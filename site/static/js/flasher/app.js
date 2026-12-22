@@ -357,6 +357,7 @@ async function flashMark(started, event, outcome = null) {
 
 async function flashFinished(started, error = null) {
 	stopBars();	// a bar left short of 100% by a failure or a cancel stops saying it waits
+	if (error && started) diag.inFlashLog(error);	// before errorText records it
 	if (error) errorText(error);
 	else diag.note("flash finished");
 	if (!started) return;
