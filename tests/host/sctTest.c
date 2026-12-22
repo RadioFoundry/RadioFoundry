@@ -5201,6 +5201,31 @@ static void test_spk_stall(void)
 		CHECK(nsent == 1 && memcmp(sent[0].pkt, on, sizeof(on)) == 0 && sent[0].pkt[9] == (uint8_t)(session + k) &&
 		      sent[0].pkt[10] == 0x03);
 	}
+	// Still nothing after SCT_DMR_SPK_SWITCHES switches: the stream's whole setup (its work mode, then the switch)
+	nsent = 0;
+	for (int i = 0; i < SCT_DMR_SPK_STALL_MS / 20; i++, t += 20) {
+		mic_run(100, t);
+		sct_dmr_poll(t + 2);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.spk_stalls == 3 && st.spk_setups == 1 && st.pcm_stalls == 0);
+	bool idle = false, sw = false;
+	for (int i = 0; i < nsent; i++) {
+		if (sent_field(i, SCT_F_WORK_MODE, NULL) != NULL)
+			idle = true;
+		if (memcmp(sent[i].pkt, on, sizeof(on)) == 0 && sent[i].pkt[10] == 0x03)
+			sw = idle;
+	}
+	CHECK(idle && sw);
+	// The run starts over: the next stall is a switch again
+	nsent = 0;
+	for (int i = 0; i < SCT_DMR_SPK_STALL_MS / 20; i++, t += 20) {
+		mic_run(100, t);
+		sct_dmr_poll(t + 2);
+	}
+	sct_dmr_get_stats(&st);
+	CHECK(st.spk_stalls == 4 && st.spk_setups == 1 && nsent == 1 && memcmp(sent[0].pkt, on, sizeof(on)) == 0);
+
 	// Requests again, from either half: each one gets its block
 	nsent = 0;
 	spk_next = 0;
@@ -5214,7 +5239,7 @@ static void test_spk_stall(void)
 		sct_dmr_poll(t + 20);
 	}
 	sct_dmr_get_stats(&st);
-	CHECK(st.spk_stalls == 3 && st.spk_held == SCT_DMR_SPK_STALL_MS / 20);
+	CHECK(st.spk_stalls == 5 && st.spk_held == SCT_DMR_SPK_STALL_MS / 20);
 
 	// Receive: the callback's blocks, which the pcm_watch covers
 	m->pcm_tx(false);
@@ -5223,7 +5248,7 @@ static void test_spk_stall(void)
 		sct_dmr_poll(t + 20);
 	}
 	sct_dmr_get_stats(&st);
-	CHECK(st.spk_stalls == 3);
+	CHECK(st.spk_stalls == 5);
 	m->pcm_stop();
 	sct_dmr_init(&port);
 }

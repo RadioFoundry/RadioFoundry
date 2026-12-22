@@ -205,6 +205,7 @@ typedef struct {
 	uint32_t pcm_stalls;	// the stream set up or primed again: nothing from it for PCM_STALL_MS
 	uint32_t spk_stalls;	// the board's speaker feed (spk_pull) switched on again: no block taken for SCT_DMR_SPK_STALL_MS
 	uint32_t spk_held;	// ... speaker requests that took none: the chip still held one, or named the other half
+	uint32_t spk_setups;	// ... a stall that outlasted SCT_DMR_SPK_SWITCHES switches: the stream set up again
 	uint32_t first_ms;	// the poll time of the first of either, 0 none yet
 	uint8_t first[4];	// ... then: the transmission's state, its queued frames, the last event and NAK codes
 } sct_dmr_stats_t;
@@ -234,6 +235,8 @@ typedef struct {
 // The board's speaker feed modulates the carrier: this long without a block taken (one each 20 ms), the chip's switch is
 // written again. A board that ends the transmission itself (hal_baseband_t.tx_failed) waits for several of these
 #define SCT_DMR_SPK_STALL_MS	100
+// Switches written for one stall before the stream's whole setup goes out instead
+#define SCT_DMR_SPK_SWITCHES	2
 // A call cut this soon before the stack ends its own still has the receiver restarted (rx_call_ended)
 #define SCT_DMR_REJOIN_MS	1000
 // The start's last field unanswered this long: the chip doesn't take the mode (a fault, sct_health.h). It answers in

@@ -203,6 +203,7 @@ static struct {
 	uint32_t pcm_heard_ms;	// the last microphone block, speaker request or prime (PCM_STALL_MS)
 	bool pcm_timed;		// pcm_heard_ms set since the start (else by the next poll)
 	uint32_t spk_ms;	// the board's speaker feed: its last block taken, or its start (SCT_DMR_SPK_STALL_MS)
+	uint8_t spk_run;	// ... stalls since its last block taken (spk_watch)
 	uint8_t pcm_stall_run;	// stalls since the last block or request: the setup's acks don't end the run
 	int16_t *pcm_buf;
 	audio_block_cb_t pcm_cb;
@@ -1647,6 +1648,7 @@ static void spk_answer(void)
 	int16_t *blk = w + (PCM_HDR + 1) / 2;
 
 	s.spk_ms = s.now;
+	s.spk_run = 0;
 	uint16_t n = s.port->spk_pull(blk, AUDIO_BLOCK_SAMPLES, s.port->ctx);
 
 	memcpy(pkt, hdr, PCM_HDR);
@@ -2244,6 +2246,7 @@ static void x_pcm_tx(bool on)
 	if (!s.pcm)
 		return;
 	s.pcm_heard_ms = s.spk_ms = s.now;	// the direction that starts here has the whole stall time
+	s.spk_run = 0;
 	pcm_mute(&p, on);
 	if (pcm_io() != was) {	// playback and the recorder share the chip's buffer: one at a time
 		s.pcm_ready = s.pcm_want = false;
@@ -2710,13 +2713,22 @@ static void pcm_watch(void)
 }
 
 // The chip stopped taking the board's speaker blocks in a transmission while the microphone's still come, so pcm_watch
-// sees a live stream: the switch again, as a new session (pcm_switch). The carrier has no modulation until then
+// sees a live stream. The switch again first (pcm_switch); a stop that outlasts SCT_DMR_SPK_SWITCHES of
+// those gets the stream's whole setup: on the radio a stop that the switch alone didn't end had ended the transmission.
+// The carrier has no modulation until then
 static void spk_watch(void)
 {
 	if (s.port->pcm_ctl == 0 || !((s.pcm && spk_feed()) || (s.rec && s.port->spk_pull != NULL)) ||
 	    (s.port->ready != NULL && !s.port->ready(s.port->ctx)) || (int32_t)(s.now - s.spk_ms) < SCT_DMR_SPK_STALL_MS)
 		return;
 	s.st.spk_stalls++;
+	if (++s.spk_run > SCT_DMR_SPK_SWITCHES && s.pcm) {
+		s.st.spk_setups++;
+		s.spk_run = 0;
+		pcm_setup(false);
+		s.spk_ms = s.now;
+		return;
+	}
 	pcm_switch(s.pcm ? PCM_CTL_MIC | PCM_CTL_SPK : PCM_CTL_SPK);
 }
 
