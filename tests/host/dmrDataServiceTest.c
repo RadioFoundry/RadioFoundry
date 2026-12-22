@@ -3,8 +3,8 @@
 /*
  * Host unit test for the DMR data service (core/dmr/dmrDataService.c): the reply queue and retried message handling,
  * CSBK signaling both ways, our SMS with its ACK, ARS registration, LRRP answers with and without a position, the
- * 400 ms block window, and the dmr_data_api.h mailbox; ETSI IP text, the control station passthrough. Built twice: as
- * the firmware has it, and with CONFIG_DMR_TMS=0 (dmrDataServiceTestNoTms: TMS heard but neither kept nor ACKed).
+ * 400 ms block window, and the dmr_data_api.h mailbox; ETSI IP text, the control station passthrough. Built with the
+ * firmware defaults, CONFIG_DMR_TMS=0, and CONFIG_DMR_EMERGENCY=0.
  *
  *   make -C tests/host
  *
@@ -760,6 +760,48 @@ static void testSignaling(void)
 	CHECK(events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
 }
 
+#if CONFIG_DMR_EMERGENCY
+static void testEmergencyAlarmResult(void)
+{
+	const dmr_emergency_settings_t emSettings = { .mode = DMR_EMERGENCY_MODE_ALARM, .alarm_tries = 3 };
+	const dmr_emergency_channel_t emChannel = { .can_transmit = true, .talk_id = 91 };
+
+	reset();
+	dmr_emergency_init(&emSettings);
+	CHECK(dmr_emergency_start());
+	dmr_emergency_tick(millis, &emChannel);
+	// The first alarm times out waiting for a clear channel. The remaining two go out.
+	channelClear = false;
+	runMainTask(START_TIMEOUT_MS + 20);
+	CHECK(sentCount == 0 && dmrDataServiceEmergencyAlarmBusy());
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 0 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 0);
+	channelClear = true;
+	runMainTask(2 * DMR_DATA_EMERGENCY_GAP_MS + 100);
+	dmr_emergency_tick(millis, &emChannel);
+	int alarms = countCsbk(DMR_CSBKO_EMERGENCY_ALARM, emChannel.talk_id);
+	bool active = dmr_emergency_state() == DMR_EMERGENCY_ACTIVE;
+	if (alarms != 2 || !active || events[DMR_DATA_EV_EMERGENCY_SENT] != 0 || events[DMR_DATA_EV_EMERGENCY_FAILED] != 1)
+	{
+		printf("SuppSvc emergency: TX=%d/3 SENT=%d FAILED=%d active=%d\n", alarms,
+			   events[DMR_DATA_EV_EMERGENCY_SENT], events[DMR_DATA_EV_EMERGENCY_FAILED], active);
+	}
+	CHECK(alarms == 2 && active);
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 0 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 1);
+
+	// A new alarm starts with a clean result.
+	dmr_emergency_cancel();
+	dmr_emergency_tick(millis, &emChannel);
+	reset();
+	CHECK(dmr_emergency_start());
+	dmr_emergency_tick(millis, &emChannel);
+	runMainTask(2 * DMR_DATA_EMERGENCY_GAP_MS + 100);
+	CHECK(countCsbk(DMR_CSBKO_EMERGENCY_ALARM, emChannel.talk_id) == 3);
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 1 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 0);
+	dmr_emergency_cancel();
+	dmr_emergency_tick(millis, &emChannel);
+}
+#endif
+
 // Radio check CSBKs as heard on air (12 octets with the CRC) between radios 3229842 and 3229279. FID 0x10 form,
 // between two commercial portables: 3229842 checks 3229279, which answers
 static const uint8_t rcMotoRequest[12] = { 0xA4, 0x10, 0x00, 0x00, 0x31, 0x48, 0x92, 0x31, 0x46, 0x5F, 0xD5, 0xD3 };
@@ -866,6 +908,49 @@ static void testRadioCheckForms(void)
 	ch.ownId = OUR_ID;
 	reset();
 }
+
+#if CONFIG_DMR_EMERGENCY
+static void testEmergencyHeard(void)
+{
+	dmr_emergency_alert_t alert;
+	const dmr_emergency_channel_t emergencyChannel = { 0 };
+
+	reset();
+	dmr_emergency_init(NULL);
+	int txBefore = txLists;
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_A && alert.pending == 1);
+	CHECK(dmr_emergency_take_tone());
+	runMainTask(1000);
+	// The radio core reports a played emergency call at its start time.
+	dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, RADIO_B, ch.talkGroup, true, millis);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_B && alert.pending == 2);
+	CHECK(dmr_emergency_take_tone());
+	runMainTask(1000);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	runMainTask(500);
+	bool active = dmr_emergency_alert(&alert);
+	bool toneAgain = dmr_emergency_take_tone();
+	if (alert.pending != 2 || toneAgain || txLists != txBefore)
+	{
+		printf("SuppSvc heard: A alarm, B voice, A repeat, pending=%u A tone again=%d TX=%d\n",
+			   (unsigned)alert.pending, toneAgain, txLists - txBefore);
+	}
+	CHECK(active && alert.src == RADIO_B && alert.pending == 2);
+	CHECK(!toneAgain && txLists == txBefore);
+
+	// The suppressed repeat extended A's window, even after the user dismisses the banner.
+	dmr_emergency_dismiss();
+	dmr_emergency_tick(millis, &emergencyChannel);
+	runMainTask(28500);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(!dmr_emergency_alert(&alert) && !dmr_emergency_take_tone());
+	runMainTask(29940);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_A && alert.pending == 1);
+	CHECK(dmr_emergency_take_tone());
+}
+#endif
 
 static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t rule0, uint32_t rule1);
 static void respond(uint32_t from, uint8_t sap, uint8_t response, const uint8_t *flags);
@@ -1817,7 +1902,8 @@ static void testIpText(void)
 	// icons (core/ui/font.h), so a sender's U+0082 would have drawn an arrow. Latin-1 letters stay
 	static const uint8_t c1[] = { 0x00, 'a', 0x00, 0x82, 0x00, 0x85, 0x00, 0x7F, 0x00, 0x9F, 0x00, 0x0A, 0x00, 0xE9, 0x00, 0xA0 };
 	CHECK(dmrDataDecodeIPText(c1, sizeof(c1), text, sizeof(text)) && (strcmp(text, "a\xE9\xA0") == 0));
-	// The same in ISO 8859-1 defined short data, where the bytes are the characters
+	// Defined short data from our sender: the arrow glyph goes as U+2192 (so UTF-16BE) and a C1 byte as '?', and
+	// the decoder shows what Latin-1 lacks as '?' (dmrDataTest testTextEncodings has the sender's side)
 	count = dmrDataBuildEtsiText(false, OUR_ID, RADIO_A, "x\x82y\x9Fz\xF1", false, 0, bursts, DMR_DATA_MAX_BURSTS);
 	r = DMR_DATA_RX_NONE;
 	dmrDataRxReset();
@@ -1826,12 +1912,12 @@ static void testIpText(void)
 		r = dmrDataRxBurst(&bursts[i]);
 	}
 	CHECK((count > 0) && (r == DMR_DATA_RX_PACKET));
-	CHECK(dmrDataDecodeEtsiText(&dmrDataRxPacket, text, sizeof(text)) && (strcmp(text, "xyz\xF1") == 0));
+	CHECK(dmrDataDecodeEtsiText(&dmrDataRxPacket, text, sizeof(text)) && (strcmp(text, "x?y?z\xF1") == 0));
 	dmrDataRxReset();
 
 #if CONFIG_DMR_TMS
-	// The same in a Motorola-format TMS message (UTF-16), decoded by dmrDataDecodeTMS: the controls drop, the
-	// Latin-1 letters stay. The string literals are kept separate so a \xNN escape never swallows the next letter.
+	// The same in a Motorola-format TMS message (UTF-16), decoded by dmrDataDecodeTMS: DEL drops, the glyphs and the
+	// C1 byte read '?', the Latin-1 letters stay. The string literals are kept separate so a \xNN escape never swallows the next letter.
 	// TMS-only: dmrDataBuildTMS/dmrDataDecodeTMS are compiled out of a CONFIG_DMR_TMS=0 firmware (dmrDataServiceTestNoTms).
 	dmrDataTMS_t tms;
 	count = dmrDataBuildTMS(false, OUR_ID, RADIO_A, "a" "\x82" "\x85" "\x7F" "\x9F" "\xE9" "z", 1, false,
@@ -1844,7 +1930,7 @@ static void testIpText(void)
 	}
 	CHECK((count > 0) && (r == DMR_DATA_RX_PACKET));
 	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && dmrDataDecodeTMS(udp.payload, udp.length, &tms) &&
-		  (strcmp(tms.text, "a\xE9z") == 0));
+		  (strcmp(tms.text, "a???" "\xE9" "z") == 0));
 	dmrDataRxReset();
 #endif	// CONFIG_DMR_TMS
 
@@ -2803,6 +2889,9 @@ int main(void)
 	testLrrp();
 	testSignaling();
 	testRadioCheckForms();
+#if CONFIG_DMR_EMERGENCY
+	testEmergencyHeard();
+#endif
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
 	testOurSms();
@@ -2837,6 +2926,9 @@ int main(void)
 #endif
 #if !CONFIG_DMR_TMS
 	testTmsOff();
+#endif
+#if CONFIG_DMR_EMERGENCY
+	testEmergencyAlarmResult();
 #endif
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
