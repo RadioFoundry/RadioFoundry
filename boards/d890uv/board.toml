@@ -95,3 +95,6 @@ model = "DA-7X2"
 id = "maverick"
 name = "BridgeCom Maverick"
 model = "Maverick"
+
+[hil.limits]
+dmr_bad_lc_joins = { value = 0, reason = "the DMR chip reports no late entry when every embedded LC fails its checksum: only the terminator comes; modem-sct.md 6" }

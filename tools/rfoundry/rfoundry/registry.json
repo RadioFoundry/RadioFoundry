@@ -7,6 +7,7 @@
    "name": "AnyTone AT-D578UV",
    "model": "AT-D578UV",
    "part_of": null,
+   "image_stamp": true,
    "platform": "gd32f30x",
    "platform_stubs": [
     "stub/gd32f30x"
@@ -2004,6 +2005,7 @@
    "name": "AnyTone AT-D578UV (AT32)",
    "model": "AT-D578UV",
    "part_of": "d578uv",
+   "image_stamp": true,
    "platform": "at32f43x",
    "platform_stubs": [
     "stub/at32f43x"
@@ -4638,6 +4640,7 @@
    "name": "AnyTone AT-D890UV",
    "model": "AT-D890UV",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32u5",
    "platform_stubs": [
     "stub/stm32u5"
@@ -6021,6 +6024,7 @@
    "name": "Radioddity DB25-D PRO",
    "model": "DB25-D PRO",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-iap",
@@ -6209,6 +6213,7 @@
    "name": "Baofeng DM-1701",
    "model": "DM-1701",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32f4",
    "platform_stubs": [
     "stub/stm32f4"
@@ -6396,6 +6401,7 @@
    "name": "Baofeng DM-1801 Pro",
    "model": "DM-1801 Pro",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-loader",
@@ -6526,6 +6532,7 @@
    "name": "Baofeng DM-32UV",
    "model": "DM-32UV",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-loader",
@@ -6663,6 +6670,7 @@
    "name": "Baofeng DM-36",
    "model": "DM-36",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-loader",
@@ -6818,6 +6826,7 @@
    "name": "Radioddity GD-88",
    "model": "GD-88",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-iap",
@@ -6967,6 +6976,7 @@
    "name": "Radioddity GD-88 (second receiver)",
    "model": "GD-88 receiver B",
    "part_of": "gd88",
+   "image_stamp": false,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "serial-iap",
@@ -7125,6 +7135,7 @@
    "name": "TYT MD-380",
    "model": "MD-380",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32f4",
    "platform_stubs": [
     "stub/stm32f4"
@@ -7324,6 +7335,7 @@
    "name": "TYT MD-9600",
    "model": "MD-9600",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32f4",
    "platform_stubs": [
     "stub/stm32f4"
@@ -7533,6 +7545,7 @@
    "name": "TYT MD-UV380",
    "model": "MD-UV380",
    "part_of": null,
+   "image_stamp": true,
    "platform": "stm32f4",
    "platform_stubs": [
     "stub/stm32f4"
@@ -7754,6 +7767,7 @@
    "name": "Retevis RT10",
    "model": "RT10",
    "part_of": null,
+   "image_stamp": true,
    "platform": "hrc7000",
    "platform_stubs": [],
    "family": "boot-rom",

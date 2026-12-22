@@ -92,13 +92,13 @@ def over(radio, s, inject):
     resync(radio)
     radio.link.ptt(False)
     radio.wait_for(lambda v: v.get("state") != "tx", timeout=3.0, what="the radio back from transmit")
-    v = radio.view(["dmr"])
+    v = radio.view(["dmr_modem"])
     return {k: int(v.get(f"voice.tx_mic_{k}") or 0) for k in ("level_db", "spread_db", "zc", "blocks")}
 
 
 @pytest.mark.radio_tx
 def test_mic_uart_inject(radio, inject_port, pytestconfig):
-    f = radio.view(["dmr"])
+    f = radio.view(["dmr_modem"])
     if "voice.tx_mic_level_db" not in f:
         skip("not_built", "this build has no voice.tx_mic_* statistics")
     radio.dmr_vfo()

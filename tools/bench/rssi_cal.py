@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
 """rssi_cal: check a radio's RSSI against the SDR bench, step by step down in level.
 
 A transmitter sends a signal on the radio's frequency at each level of a sweep; the radio's rssi_dbm (and, where the

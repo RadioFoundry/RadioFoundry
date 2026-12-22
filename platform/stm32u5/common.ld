@@ -15,13 +15,7 @@ _Min_Stack_Size = 0x800;	/* main stack: start-up and interrupts */
 
 SECTIONS
 {
-	/* The FOTA app header (core/fota/fota_format.h) at its fixed offset after the table, in builds that have one */
-	.isr_vector :
-	{
-		. = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4);
-		. = DEFINED(fota_app_hdr) ? 0x400 : .;
-		KEEP(*(.app_header))
-	} >FLASH
+	.isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); INCLUDE fota_app_hdr.ld } >FLASH
 
 	.text :
 	{

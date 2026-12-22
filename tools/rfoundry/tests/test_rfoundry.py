@@ -597,6 +597,38 @@ class Manifests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.main(common[:1] + ["no-such-board"] + common[2:])
 
+    def test_release_every_board(self):
+        """Every board packages, part_of boards too: a board whose image carries the stamp gets the manifest's stamp
+        and is refused without one; a second SoC that builds no stamp releases without one (#2100)."""
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        import release
+        self.assertFalse(boards.get("gd88b").image_stamp)
+        with tempfile.TemporaryDirectory() as d:
+            bp = os.path.join(d, "in.bin")
+            for b in boards.BOARDS.values():
+                with self.subTest(board=b.id):
+                    img = bytearray(app_image(0x2000))
+                    if not b.image_stamp:
+                        img = img.replace(stamp.MAGIC, bytes(len(stamp.MAGIC)))
+                    if b.bl2:			# the installer image: its BL2, then the application
+                        size, head = b.bl2
+                        img = bytearray(head) + bytes(size - len(head)) + img
+                    out = os.path.join(d, b.id)
+                    common = ["--board", b.id, "--version", "v9.9.9", "--out", out, "--git", "d" * 40,
+                              "--features", "FM", "--toolchain", "test"]
+                    open(bp, "wb").write(img)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        release.main(common + ["--bin", bp])
+                    m = json.load(open(os.path.join(out, "rfoundry-%s-v9.9.9.json" % b.id)))
+                    self.assertEqual("stamp" in m, b.image_stamp)
+                    # the other kind of image is refused: a stamped board's without its stamp, and the other way round
+                    at = img.find(stamp.MAGIC)
+                    other = (img[:at] + bytes(len(stamp.MAGIC)) + img[at + len(stamp.MAGIC):] if b.image_stamp else
+                             img[:-0x100] + stamp.MAGIC + bytes(0x100 - len(stamp.MAGIC)))
+                    open(bp, "wb").write(other)
+                    with self.assertRaises(SystemExit):
+                        release.main(common + ["--bin", bp])
+
     def test_release_sign(self):
         """--sign-key: the application's FOTA signature beside the image, in SHA256SUMS and the manifest; an image
         without an app header (a build without CONFIG_FOTA) is refused."""

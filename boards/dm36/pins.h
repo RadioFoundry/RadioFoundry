@@ -41,6 +41,7 @@
 // Set-up B with the DM-36's DMR level into the HR_C7000 (0x48 = B2F8) and its air band entry
 // (drivers/rf/fd6818/fd6818_setup_b.c)
 #define BOARD_FD6818_VARIANT_B   fd6818_variant_b_dmr_b2f8
+#define BOARD_FD6818_B_C4FM_BW   0x3028u  // P25 Phase 1 receive only (hardware-dm36.md 8.5)
 
 // shortcut: this handset's K = 774 gives 103 raw per volt; read factory K when another handset needs a different scale.
 #undef BAT_RAW_PER_10V
