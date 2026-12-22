@@ -47,7 +47,7 @@ const uint8_t gd77_c6k_row_count = sizeof(gd77_c6k_rows) / sizeof(gd77_c6k_rows[
 
 bool gd77_c6k_board_init(hrc_t *dev)
 {
-	dev->mic_input = GD77_MIC_INPUT;
+	hrc6000_mic_input(dev, GD77_MIC_INPUT);
 	dev->mic_gain_base = GD77_MIC_GAIN_BASE;
 	bool ok = hrc_write_burst(dev, HRC_PAGE_AUX, 0x10, aux_10, sizeof aux_10);
 	ok &= hrc_write_burst(dev, HRC_PAGE_AUX, 0x30, aux_30, sizeof aux_30);

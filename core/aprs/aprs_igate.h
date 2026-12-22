@@ -23,9 +23,12 @@
 #define APRS_DEDUP_SLOTS	16
 #define APRS_DEDUP_MS		30000u
 
+// A slot keeps 16 bits of the hash and the time in 256 ms ticks (0: empty). Another packet in the window matches one
+// slot's 16 bits about once in 65,536, so with all APRS_DEDUP_SLOTS in use about once in 4,096: that one is taken for
+// a duplicate (not gated or digipeated)
 typedef struct {
-	uint32_t hash[APRS_DEDUP_SLOTS];
-	uint32_t ms[APRS_DEDUP_SLOTS];
+	uint16_t hash[APRS_DEDUP_SLOTS];
+	uint16_t tick[APRS_DEDUP_SLOTS];
 	uint8_t next;
 } aprs_dedup_t;
 
@@ -34,6 +37,9 @@ typedef struct {
 uint32_t aprs_frame_hash(const ax25_frame_t *f);
 // True when hash was seen in the last window_ms; else it is noted and false is returned
 bool aprs_dedup_seen(aprs_dedup_t *d, uint32_t hash, uint32_t now_ms, uint32_t window_ms);
+// Empties slots older than the window. Ticks are 16 bits of 256 ms and wrap after 4.7 h, when an old slot would read
+// as new: called at least every few minutes, a slot is emptied long before that
+void aprs_dedup_expire(aprs_dedup_t *d, uint32_t now_ms, uint32_t window_ms);
 
 typedef enum {
 	APRS_GATE_OK, APRS_GATE_NO_PATH, APRS_GATE_QUERY, APRS_GATE_DUP, APRS_GATE_FROM_IS, APRS_GATE_BAD,

@@ -32,8 +32,9 @@ LDSCRIPT ?= boards/$(BOARD)/memory.ld
 # The USB device stack, built only with CONFIG_USB
 BOARD_USB_DIRS ?= drivers/usb
 
-PLATFORM_DIRS := platform/k22f
-PLATFORM_INC := -I$(CMSIS_CORE)/Include -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F \
+# platform/cortexm: the shared Cortex-M crash log (crash_cm.c), the codec's descriptor and the image's span
+PLATFORM_DIRS := platform/k22f platform/cortexm
+PLATFORM_INC := -Iplatform/cortexm -I$(CMSIS_CORE)/Include -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F \
 	$(if $(filter y,$(CONFIG_USB)),-I$(TUSB) -Idrivers/usb -Iplatform/k22f/tusb)
 
 PLATFORM_3P_SRC := $(RTOS)/tasks.c $(RTOS)/queue.c $(RTOS)/list.c $(RTOS)/timers.c $(RTOS)/event_groups.c \

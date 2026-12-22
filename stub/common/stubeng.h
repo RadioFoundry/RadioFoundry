@@ -13,29 +13,32 @@
 //  - the address ranges PEEK may read besides the internal flash (RAM, ID registers; never peripherals);
 //  - callbacks: write a reply, read memory, erase a sector, program words, reset, the external SPI flash (read, erase
 //    a 4 KB sector, program inside one), configure: check and apply the board record the host sends in CONFIG, and
-//    optionally feed the watchdog.
+//    an optional watchdog feed.
 //
 // The board record is the target's business (its layout is in the target's header); the engine keeps a copy for the
-// HELLO echo and takes these facts back from the target: the application base (the first writable internal flash
-// address, which is also the commit word, see below), optionally the end of the writable internal flash (a radio that
-// keeps data in its last sectors) and the SPI flash's size, JEDEC ID and optionally its write floor (a radio whose own
-// data fills the chip's first part). Until a CONFIG has been accepted the stub reads internal flash only, and every
-// write answers STUB_ST_NOCONFIG.
+// HELLO echo and takes three facts back from the target: the application base (the first writable internal flash
+// address, which is also the commit word, see below) and the SPI flash's size and JEDEC ID. Until a CONFIG has been
+// accepted the stub reads internal flash only, and every write answers STUB_ST_NOCONFIG.
 //
 // Safety rules, checked here so a host tool with a bug can't break them:
-//  - nothing below the application base or from the application end up is erased or programmed, and neither can be
-//    configured below the target's floor or off a sector start;
+//  - nothing below the application base is erased or programmed, and the base itself can't be configured below the
+//    target's floor or off a sector start;
 //  - the interlock: any erase other than the commit sector (the one holding the application base), and any program
 //    outside it, needs the word at the application base to read erased. The radios' bootloaders treat an erased first
 //    word as "no application", so while any application sector is half written the radio stays in its bootloader. The
 //    host programs that word last, as the commit;
 //  - a program only goes to units that read erased, and every word is read back;
 //  - the external SPI flash holds no code: erase there needs the magic, program needs erased bytes, every byte is read
-//    back, and nothing below the board's write floor is erased or programmed. What to write is the host's choice (a
-//    backup put back, a codeplug);
+//    back. What to write is the host's choice (a backup put back, a codeplug);
 //  - its security registers (SREAD / SWRITE, a Winbond chip only): a write carries the magic, is refused while the
 //    register's one-time lock bit (status register 2, LB1-LB3) is set, and is read back. Nothing ever writes a status
 //    register, so nothing can set a lock bit.
+//
+// Build switches, for a target short of room: STUBENG_NO_NOR leaves out XERASE, XPROGRAM, SREAD and SWRITE (a target
+// with an SPI NAND and no SPI NOR flash; it answers them as a target with no SPI flash), STUBENG_LZ4 adds READ's LZ4
+// compression (the firmware's encoder, core/cps/cps_lz4.c, which the target builds with the engine), STUBENG_NO_SREG
+// leaves out SREAD and SWRITE alone, STUBENG_LIMITS adds an end to the writable internal flash and a write floor to the
+// SPI flash (a radio that keeps its own data there), both from the board record
 #ifndef STUBENG_H
 #define STUBENG_H
 
@@ -71,6 +74,9 @@ enum {
 	STUB_OP_CONFIG		= 0x14,	// the target's board record -> ok once applied (HELLO echoes it)
 	STUB_OP_SREAD		= 0x15,	// reg u8 (0-3) -> status register 2 u8; for reg 1-3 then crc32 u32, the 256 bytes
 	STUB_OP_SWRITE		= 0x16,	// reg u8 (1-3), magic u32, 256 bytes -> ok once erased, programmed and read back
+	STUB_OP_DRAW		= 0x17,	// draw commands (boot/boot_gfx.h) -> ok once drawn, through the BL2's screen
+					// at the app base; REFUSED: none there (or no CONFIG yet), or its CRC differs; BADARG: a
+					// command it refused
 };
 
 // Reply status bytes (the HR_C7000 stub's values where they exist)
@@ -102,7 +108,7 @@ typedef struct {
 	uint32_t size;			// bytes on this chip: sectors that don't fit wholly are not there
 	const stubeng_run_t *runs;	// the sector map in address order
 	uint8_t nruns;
-	uint8_t prog_unit;		// PROGRAM's address and length granularity: 4 or 8 bytes
+	uint8_t prog_unit;		// PROGRAM's address and length granularity: 4, 8 or 16 bytes
 	uint32_t min_app_base;		// no CONFIG opens anything below this for writing
 } stubeng_flash_t;
 
@@ -113,9 +119,11 @@ typedef struct {
 // What the target's configure gives back to the engine
 typedef struct {
 	uint32_t app_base;		// first writable internal flash address, a sector start (the engine checks it)
+#ifdef STUBENG_LIMITS
 	uint32_t app_end;		// first address above the writable internal flash, a sector start; 0: the flash's end
-	uint32_t xsize;			// SPI flash bytes (0: none, or none answered)
 	uint32_t xfloor;		// SPI flash below this is never erased or programmed (0: none of it is protected)
+#endif
+	uint32_t xsize;			// SPI flash bytes (0: none, or none answered)
 	uint8_t xid[3];			// its JEDEC ID
 } stubeng_config_t;
 
@@ -140,8 +148,9 @@ typedef struct {
 	bool (*program)(void *ctx, uint32_t addr, const uint32_t *words, uint32_t n);
 	// Called after the RESET reply has been sent; does not return on the target
 	void (*reset)(void *ctx);
-	// The external SPI flash (NULL where the target has none): read, erase one 4 KB sector, program bytes inside one
-	// sector (checked erased); false on a chip that stays busy or doesn't answer
+	// The external memory (NULL where the target has none): an SPI NOR flash, or an SPI NAND's main areas as one
+	// linear space. Read, erase one 4 KB sector, program bytes inside one sector (checked erased); false on a chip
+	// that stays busy or doesn't answer. xerase and xprogram NULL: read only (XERASE, XPROGRAM answer BADOP)
 	bool (*xread)(void *ctx, uint32_t addr, void *dst, uint32_t n);
 	bool (*xerase)(void *ctx, uint32_t addr);
 	bool (*xprogram)(void *ctx, uint32_t addr, const uint8_t *data, uint32_t n);
@@ -152,9 +161,8 @@ typedef struct {
 	// Check and apply a board record (1 to STUBENG_CONFIG_MAX bytes, the target's layout, first byte the nonzero
 	// board id). False: refused, and the stub is left unconfigured
 	bool (*configure)(void *ctx, const uint8_t *rec, uint32_t n, stubeng_config_t *out);
-	// Optional (NULL: none): feed the target's watchdog. The engine calls it at every request, before each erase or
-	// program, and once per 4 KB block in SUMS and READ, so no request runs a second without a feed
-	// (docs/spec/watchdog.md 3.1)
+	// Optional (NULL: none): feed the watchdog. The engine calls it at every request, before each erase or program, and
+	// once per 4 KB block in SUMS and READ, so no request runs a second without a feed (docs/spec/watchdog.md 3.1)
 	void (*feed)(void *ctx);
 } stubeng_port_t;
 

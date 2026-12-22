@@ -41,6 +41,16 @@ __attribute__((naked, section(".entry"))) void k22stub_entry(void)
 		".ltorg\n\t");
 }
 
+// The image header (k22stub_header.h), at K22STUB_HDR_OFFSET by the linker script
+_Static_assert(sizeof(k22stub_header_t) == K22STUB_HDR_SIZE, "the image header is 16 bytes");
+__attribute__((section(".stub_header"), used)) const k22stub_header_t k22stub_header = {
+	.magic = K22STUB_HDR_MAGIC,
+	.layout = K22STUB_HDR_LAYOUT,
+	.size = K22STUB_HDR_SIZE,
+	.version = K22STUB_VERSION,
+	.flags = K22STUB_FLAG_FEEDS_WDOG,
+};
+
 // The watchdog (stubrt.h): RadioFoundry's start-up switches the K22F's WDOG off (platform/k22f/startup.c) and nothing turns it
 // on again, so there is nothing to feed
 void stub_feed(void)
@@ -74,7 +84,8 @@ static void port_read(void *ctx, uint32_t addr, void *dst, uint32_t n)
 static bool port_erase(void *ctx, unsigned sector)
 {
 	(void)ctx;
-	return k22flash_erase(K22_FLASH_BASE + sector * K22_SECTOR);
+	uint32_t a = K22_FLASH_BASE + sector * K22_SECTOR;
+	return k22flash_erase(a) && k22flash_erase(a + K22_PAGE);
 }
 
 static bool port_program(void *ctx, uint32_t addr, const uint32_t *words, uint32_t n)

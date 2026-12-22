@@ -10,9 +10,9 @@ model = "GD-77"
 also = ["TYT MD-760"]
 kind = "handheld"
 # where the radio appears in the site's lists (the lowest: the home page's radio)
-order = 12
+order = 23
 # the sixth character of the APRS tocall, APRDFG (docs/spec/aprs.md 4.2): one per radio, never reused
-aprs_tocall = "G"
+aprs_tocall = "4"
 
 [docs]
 hardware = "docs/spec/hardware-gd77.md"
@@ -49,12 +49,12 @@ steps = [
 	"Release the keys.",
 ]
 
-# The K22F stub's board record (stub/k22stub.py, docs/spec/stub-k22f.md): its board id (HELLO echoes it), whether it
+# The K22F stub's board record (stub/f4stub.py, docs/spec/stub-k22f.md): its board id (HELLO echoes it), whether it
 # has run on a radio, the SPI NOR on GPIO pins (pins.h PIN_NOR_*) with the chip select released to its pull-up when idle
 # (it is also XTAL0) and its first megabyte the radio's own data (hardware-gd77.md 6.2), and where an image merged with
-# the codec ends: after the descriptor at 0x7B700 (platform/k22f/codec_desc.h)
+# the codec ends: after the descriptor at 0x7B700 (platform/cortexm/codec_desc.h)
 [flash.stub]
-id = 1
+id = 12
 tested = false
 spi_gpio = { cs_released = true, floor = 0x100000 }
 codec_image_end = 0x7B780

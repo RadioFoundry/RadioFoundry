@@ -16,3 +16,5 @@ MCU_DEFS   += -DCODEPLUG_OPENFW_EEPROM_BASE=0x100000u -DCODEPLUG_OPENFW_FLASH_BA
 # Bring-up knobs (docs/spec/hardware-gd77.md 4.1, 2.2), e.g. GD77_DEFS="-DGD77_I2C_A_HW=1 -DGD77_CLOCK_TARGET=1"
 GD77_DEFS ?=
 MCU_DEFS   += $(GD77_DEFS)
+# The codec's descriptor is the last 128 bytes below this address (platform/cortexm/codec_desc.h)
+MCU_DEFS   += -DCODEC_FLASH_END=0x0007B780u

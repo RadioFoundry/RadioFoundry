@@ -2,14 +2,15 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The flash stubs' shared protocol engine (stub/common/stubeng.c) with the K22F target's facts and board record check
 // (stub/k22f/k22stub_board.c, docs/spec/stub-k22f.md) against a simulated 512 KB flash and a 2 MB SPI flash: the
-// test profile's record and the records refused, the 2 KB map and 8-byte units, the loader below 0x4000 and the last sector
-// never erased or programmed, the commit sector interlock on a 2 KB sector, an update in the host tool's order, the SPI
+// test profile's record and the records refused, the 4 KB map and 8-byte units, the loader below 0x4000 and the last sector
+// never erased or programmed, the commit sector interlock on a 4 KB sector, an update in the host tool's order, the SPI
 // flash's write floor, and PEEK's ranges.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "k22stub.h"
 #include "stubeng.h"
+#include "stubeng_target.h"
 
 static int failures, checks;
 
@@ -26,13 +27,13 @@ static int failures, checks;
 
 #define FLASH_SIZE	0x80000u
 #define APP_BASE	0x4000u
-#define APP_END		0x7F800u
+#define APP_END		0x7F000u
 #define XFLOOR		0x100000u
 #define SPI_SIZE	0x200000u
 
 static uint8_t flash[FLASH_SIZE];
 static uint8_t spi[SPI_SIZE];
-static int erases[256];
+static int erases[128];
 static int spi_erases;
 static k22_board_t last_board;
 static stubeng_port_t port;
@@ -202,7 +203,7 @@ static uint8_t xop(uint8_t op, uint32_t addr, const uint8_t *data, uint32_t n)
 	return simple(op, p, (uint16_t)(4u + n));
 }
 
-// The test profile's record (stub/k22stub.py test_board(), id 0xFE)
+// The test profile's record (stub/f4stub.py k22_test_board(), id 0xFE)
 static void test_record(uint8_t r[K22_REC_LEN])
 {
 	memset(r, 0, K22_REC_LEN);
@@ -268,16 +269,16 @@ static void test_records(void)
 		CHECK(simple(STUB_OP_CONFIG, x, sizeof(x)) == STUB_ST_BADARG, "the engine answers BADARG: %s", bad[i].what);
 	}
 	CHECK(!k22_board_parse(r, sizeof(r) - 1u, &b), "refused: short record");
-	// What the engine checks itself: the range against the 2 KB map
+	// What the engine checks itself: the range against the 4 KB map
 	struct {
 		uint32_t base, end;
 		const char *what;
 	} ranges[] = {
 		{ 0x0000u, APP_END, "sector 0 (the vector table, the flash configuration field)" },
 		{ 0x4400u, APP_END, "a base off a sector start" },
-		{ APP_BASE, 0x7F400u, "an end off a sector start" },
+		{ APP_BASE, 0x7F800u, "an end off a sector start" },
 		{ APP_BASE, APP_BASE, "an empty range" },
-		{ APP_BASE, 0x80800u, "an end past the flash" },
+		{ APP_BASE, 0x81000u, "an end past the flash" },
 	};
 	for (unsigned i = 0; i < sizeof(ranges) / sizeof(ranges[0]); i++) {
 		uint8_t x[K22_REC_LEN];
@@ -312,29 +313,29 @@ static void test_flash_rules(void)
 	memset(data, 0x5A, sizeof(data));
 	CHECK(erase(20) == STUB_ST_NOCONFIG && program(0x10000u, data, 8) == STUB_ST_NOCONFIG, "nothing before CONFIG");
 	configure_test();
-	CHECK(erase(7) == STUB_ST_REFUSED && erase(0) == STUB_ST_REFUSED, "the loader's sectors refused");
-	CHECK(erase(255) == STUB_ST_REFUSED, "the last sector (0x7F800, radio data) refused");
+	CHECK(erase(3) == STUB_ST_REFUSED && erase(0) == STUB_ST_REFUSED, "the loader's sectors refused");
+	CHECK(erase(127) == STUB_ST_REFUSED, "the last sector (0x7F000, radio data) refused");
 	CHECK(erase(20) == STUB_ST_REFUSED && erases[20] == 0, "interlock: the application is committed");
 	CHECK(program(0x3FF8u, data, 8) == STUB_ST_REFUSED, "program into the loader refused");
-	CHECK(erase(8) == STUB_ST_OK && erases[8] == 1, "the commit sector (8, 0x4000) erases");
-	CHECK(erase(254) == STUB_ST_OK, "the sector below the last one erases");
-	CHECK(program(0x7F7F8u, data, 8) == STUB_ST_OK, "program the last unit below 0x7F800");
-	CHECK(program(0x7F7F8u + 8u, data, 8) == STUB_ST_REFUSED, "program at 0x7F800 refused");
-	memset(flash + 0x7F000u, 0xFF, 0x800);
-	CHECK(program(0x7F7F0u, data, 24) == STUB_ST_REFUSED && flash[0x7F7F0] == 0xFF, "a program crossing 0x7F800 refused");
+	CHECK(erase(4) == STUB_ST_OK && erases[4] == 1, "the commit sector (4, 0x4000) erases");
+	CHECK(erase(126) == STUB_ST_OK, "the sector below the last one erases");
+	CHECK(program(0x7EFF8u, data, 8) == STUB_ST_OK, "program the last unit below 0x7F000");
+	CHECK(program(0x7EFF8u + 8u, data, 8) == STUB_ST_REFUSED, "program at 0x7F000 refused");
+	memset(flash + 0x7E000u, 0xFF, 0x1000);
+	CHECK(program(0x7EFF0u, data, 24) == STUB_ST_REFUSED && flash[0x7EFF0] == 0xFF, "a program crossing 0x7F000 refused");
 	CHECK(program(0x4004u, data, 8) == STUB_ST_BADARG, "a program off an 8-byte unit");
 	CHECK(program(0x4008u, data, 12) == STUB_ST_BADARG, "a program of part of a unit");
-	CHECK(program(0x4008u, data, 2040) == STUB_ST_OK, "the commit sector except its first unit");
-	CHECK(erase(9) == STUB_ST_OK, "uncommitted: the next sector erases");
-	CHECK(program(0x4800u, data, 2048) == STUB_ST_OK, "uncommitted: programs outside the commit sector");
+	CHECK(program(0x4008u, data, 4088) == STUB_ST_OK, "the commit sector except its first unit");
+	CHECK(erase(5) == STUB_ST_OK, "uncommitted: the next sector erases");
+	CHECK(program(0x5000u, data, 4096) == STUB_ST_OK, "uncommitted: programs outside the commit sector");
 	CHECK(program(0x4000u, data, 8) == STUB_ST_OK, "the commit unit");
-	CHECK(erase(9) == STUB_ST_REFUSED, "committed again: the interlock is back");
-	CHECK(memcmp(flash + 0x4000u, data, 0x1000) == 0, "both sectors hold what was sent");
+	CHECK(erase(5) == STUB_ST_REFUSED, "committed again: the interlock is back");
+	CHECK(memcmp(flash + 0x4000u, data, 0x1000) == 0 && memcmp(flash + 0x5000u, data, 0x1000) == 0, "both sectors hold what was sent");
 	unsigned total = 0;
-	for (unsigned i = 0; i < 8; i++) {
+	for (unsigned i = 0; i < 4; i++) {
 		total += (unsigned)erases[i];
 	}
-	CHECK(total == 0 && erases[255] == 0, "the loader and the last sector never erased");
+	CHECK(total == 0 && erases[127] == 0, "the loader and the last sector never erased");
 }
 
 static void test_spi_floor(void)
@@ -393,16 +394,17 @@ static void test_peek(void)
 static void test_geometry(void)
 {
 	stubeng_flash_t f = k22_flash(512);
-	CHECK(stubeng_sector_count(&f) == 256 && stubeng_sector_of(&f, 0x7F800u) == 255 && stubeng_sector_of(&f, 0x4000u) == 8,
-	      "512 KB: 256 sectors of 2 KB");
+	CHECK(stubeng_sector_count(&f) == 128 && stubeng_sector_of(&f, 0x7F000u) == 127 && stubeng_sector_of(&f, 0x4000u) == 4,
+	      "512 KB: 128 sectors of 4 KB");
 	f = k22_flash(256);
-	CHECK(stubeng_sector_count(&f) == 128, "256 KB: 128 sectors");
+	CHECK(stubeng_sector_count(&f) == 64, "256 KB: 64 sectors");
 	CHECK(k22_flash_kb(0xB) == 512 && k22_flash_kb(0x9) == 256 && k22_flash_kb(0x7) == 128 && k22_flash_kb(0xF) == 0,
 	      "SIM_FCFG1 PFSIZE codes");
 }
 
 int main(void)
 {
+	stubeng_host_mem = flash, stubeng_host_base = K22_FLASH_BASE, stubeng_host_size = FLASH_SIZE;
 	port = (stubeng_port_t){
 		.write = sim_write,
 		.read = sim_read,

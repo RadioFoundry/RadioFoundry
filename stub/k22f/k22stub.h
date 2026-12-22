@@ -9,19 +9,21 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "stubeng.h"
+#include "k22stub_header.h"
 
-#define K22STUB_VERSION		4u		// the shared engine's protocol: CONFIG, the board record, HELLO's echo
 #define K22STUB_NAME		"K2STUB"
 #define K22STUB_MAGIC		0x4B325342u	// 'K2SB' (big endian on the wire, as every field here)
 
 #define K22_FLASH_BASE		0x00000000u
-#define K22_SECTOR		0x800u		// 2 KB erase sector
+#define K22_PAGE		0x800u		// the chip's 2 KB erase sector
+#define K22_SECTOR		0x1000u		// the engine's 4 KB sector (one SUMS and READ block): two of the chip's
+#define K22_SECTORS		128u		// 512 KB
 // The program unit on the wire. The FTFA programs longwords; the protocol's unit is 8 bytes, which keeps the commit
 // (the first unit at the application base, written last) whole on a part that programs phrases
 #define K22_PROG_UNIT		8u
 // Sector 0 holds the vector table the chip boots from and the flash configuration field (0x400..0x40F: the security
 // byte and the protection bits). No board record opens it for writing; each board's own loader end comes in its record
-#define K22_MIN_APP_BASE	0x00000800u
+#define K22_MIN_APP_BASE	0x00001000u
 
 // What RadioFoundry passes at the jump (r0 flags, r1 USB data toggles, r2 the core clock) and where the stub runs:
 // platform/k22f/stub_handoff.h
@@ -30,7 +32,7 @@
 #define K22_HELLO_USB_ADOPTED	0x01u	// the stub took over RadioFoundry's configured USB device (no re-enumeration)
 
 // The board record (CONFIG payload, 24 bytes, big endian). Pins are port * 32 + pin (port 0 = A ... 4 = E, as
-// platform/k22f/k22f_pin.h), 0xFF for none. The host keeps one profile per radio (stub/k22stub.py BOARDS)
+// platform/k22f/k22f_pin.h), 0xFF for none. The host keeps one profile per radio (stub/f4stub.py BOARDS)
 #define K22_REC_LEN		24u
 #define K22_REC_LAYOUT		1u	// byte 1: this layout
 #define K22_PIN_NONE		0xFFu

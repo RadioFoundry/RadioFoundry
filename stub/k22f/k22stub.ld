@@ -21,6 +21,8 @@ SECTIONS
 	.image :
 	{
 		KEEP(*(.entry))
+		. = 0x10;		/* K22STUB_HDR_OFFSET (k22stub_header.h) */
+		KEEP(*(.stub_header))
 		*(.text) *(.text*)
 		*(.rodata) *(.rodata*)
 		*(.data) *(.data*)

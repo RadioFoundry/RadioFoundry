@@ -15,10 +15,13 @@
 #include "md9600.h"
 #include "rfseq_md9600.h"
 #include "radio/pa_keyup.h"
+#include "radio/pa_sweep.h"
 #include "config.h"
 #include "pins.h"
 #include "periph_md9600.h"
 #include "hal_time.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #if CONFIG_MD9600_DMR_TX
 #include "hrc/dmr_glue.h"
 #endif
@@ -37,7 +40,7 @@
 
 #define PLL_HALF_NS		1000u	// about 500 kHz: well inside every synthesizer's timing
 #define IF_HALF_NS		600u	// the AK2365A needs 500 ns high and low
-#define CARRIER_DBM		(-118)	// placeholder until the RSSI curves are measured
+#define CARRIER_DBM		(-112)	// 8 dB over an empty channel's reading (hardware-md9600.md 5.7)
 
 static const stm32_wire3_t pll_wire = {
 	.clk_port = GPIOD, .clk_pin = GPIO_PIN_11,
@@ -147,6 +150,8 @@ static uint16_t op_rx_tune(void *ctx, uint32_t hz)
 // The PA drive set over the debug link for the next transmission (power calibration; hal_radio_t.tx_drive), 0 = the
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
+// An FM transmission's top level drive at its frequency (hal_radio_t.tx_drive_top), 0 otherwise
+static volatile uint16_t fm_top;
 
 static bool op_apc(void *ctx, uint32_t hz, uint8_t power, uint16_t *dac)
 {
@@ -163,10 +168,10 @@ static bool op_apc(void *ctx, uint32_t hz, uint8_t power, uint16_t *dac)
 	return md9600_cal_apc(hz, power, dac);
 }
 
-static uint16_t op_apc_floor(void *ctx, uint8_t band)
+static uint16_t op_apc_floor(void *ctx, uint32_t hz, uint16_t apc)
 {
 	(void)ctx;
-	return md9600_cal_apc_floor(band);
+	return md9600_cal_apc_floor(hz, apc);
 }
 
 static uint16_t op_noise(void *ctx, uint8_t band)
@@ -322,10 +327,7 @@ static void keyup_plan(uint32_t hz, uint8_t power)
 	if (!op_apc(NULL, hz, power, &d) || !md9600_cal_apc(hz, MD9600_POWER_LEVELS - 1u, &top)) {
 		return;
 	}
-	ku_floor = md9600_cal_apc_floor(band);
-	if (ku_floor >= d) {
-		ku_floor = 0;	// as the RF sequence takes it (md9600_rf_tx_tune)
-	}
+	ku_floor = md9600_cal_apc_floor(hz, d);	// as the RF sequence takes it (md9600_rf_tx_tune)
 	// The dead zone's anchor: the drive where the band's loop gives no output
 	ku = pa_keyup_plan(d, top, ku_floor);
 	// The loop closed at the first drive T5 ahead of the PA's point, which is the band's supply (key_point)
@@ -383,7 +385,7 @@ static void key_hold(void)
 {
 	bool timed = key_timed && key_since_us < KEY_HOLD_US;
 #if CONFIG_SFR
-	timed = timed && !stm32_hrc_dmr_tx_listening();
+	timed = timed && !hrc_glue_dmr_tx_listening();
 #endif
 	if (timed) {
 		key_drop = true;
@@ -463,7 +465,7 @@ bool md9600_rf_dmr_key(bool tx)
 		key_timer_stop();
 		(void)md9600_rf_pa_burst(&rf, false);
 #if CONFIG_SFR
-		if (dmr_tuned && stm32_hrc_dmr_tx_listening()) {
+		if (dmr_tuned && hrc_glue_dmr_tx_listening()) {
 			if (!dmr_lead) {
 				md9600_c6000_tx_lead(SFR_TX_LEAD);
 				dmr_lead = true;
@@ -474,7 +476,7 @@ bool md9600_rf_dmr_key(bool tx)
 			}
 		}
 #endif
-		if (dmr_tuned && stm32_hrc_dmr_tx_last_out() && md9600_rf_burst_rx(&rf) == MD9600_RF_OK) {
+		if (dmr_tuned && hrc_glue_dmr_tx_last_out() && md9600_rf_burst_rx(&rf) == MD9600_RF_OK) {
 			// The last burst: the receiver back now, a slot before the engine's TX done gets to the task. An answer
 			// one frame later (a confirmed data link ACK, 30 ms after this burst) found the receiver set up only
 			// as it came in, and was taken on about one try in three
@@ -511,9 +513,9 @@ bool md9600_rf_dmr_key(bool tx)
 	key_since_us = 0;
 	uint32_t until;
 	// a BS outbound or the air interface's continuous transmission keys once: no drop per burst
-	key_timed = !stm32_hrc_dmr_bs_boundary_us(&until) && !stm32_hrc_dmr_tx_continuous();
+	key_timed = !hrc_glue_dmr_bs_boundary_us(&until) && !hrc_glue_dmr_tx_continuous();
 
-	if (stm32_hrc_dmr_bs_boundary_us(&until)) {
+	if (hrc_glue_dmr_bs_boundary_us(&until)) {
 		// The split duplex BS outbound keys once, and its slot starts with the CACH, not a guard. Its RF TX interrupt
 		// comes once, anywhere in the slot: the key-up is timed off the slot clock. Full power at the boundary
 		// clipped the first CACH; during the slot's sync, the receiver took that burst with noise for its CACH
@@ -572,8 +574,8 @@ void md9600_rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx)
 static void dmr_disarm(void)
 {
 	dmr_armed = false;
-	if (stm32_hrc_dmr_tx_active()) {
-		stm32_hrc_dmr_tx_drop();
+	if (hrc_glue_dmr_tx_active()) {
+		hrc_glue_dmr_tx_drop();
 	}
 	key_timer_stop();
 	(void)md9600_rf_pa_burst(&rf, false);
@@ -691,6 +693,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		if (md9600_rf_tx_check(&rf, hz, power) != MD9600_RF_OK) {
 			return false;
 		}
+		md9600_c6000_dmr_tx();	// the mic gain with the user's offset
 		dmr_hz = hz;
 		dmr_power = power;
 		keyup_plan(hz, power);
@@ -698,7 +701,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		dmr_rx_early = false;
 		__DMB();
 		dmr_armed = true;
-		stm32_hrc_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
+		hrc_glue_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
 		return true;
 #else
 		return false;
@@ -712,6 +715,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		md9600_c6000_fm_tx_end();
 		return false;
 	}
+#if CONFIG_MD9600_TX
+	uint16_t top;
+	fm_top = md9600_cal_apc(hz, MD9600_POWER_LEVELS - 1u, &top) ? top : 0u;
+#endif
 #if CONFIG_SUBTONE && CONFIG_MD9600_TX
 	if (tx_tone != NULL) {
 		uint8_t band = MD9600_UHF;
@@ -728,7 +735,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 // The DCS turn-off tail from the PWM generator; the core holds the carrier for it
 static bool tx_tail(bool on)
 {
-	return !dmr_mode && rf.state == MD9600_RF_TX && md9600_subtone_tx_tail(on);
+	if (dmr_mode || rf.state != MD9600_RF_TX || !md9600_subtone_tx_tail(on)) {
+		return false;
+	}
+	md9600_c6000_mic(!on);	// PTT is up: the microphone off for the tail
+	return true;
 }
 #endif
 
@@ -757,9 +768,10 @@ static bool tx_dtmf(char digit)
 #endif
 
 // keep (the end of a DMR transmission, md9600_dmr_tx_end): the TX done already put the receiver back on the RX
-// frequency; only the VHF front-end tune, which shares the DAC with the PA drive, is set again
+// frequency; only the front-end tune, at 0 in transmit, is set again
 static void tx_end(bool keep)
 {
+	fm_top = 0u;	// first: a drive sweep's next write is refused before the PA goes off
 #if CONFIG_SUBTONE && CONFIG_MD9600_TX
 	md9600_subtone_tx_stop();
 #endif
@@ -781,7 +793,7 @@ static void tx_off(void)
 }
 
 #if CONFIG_MD9600_DMR_TX
-// stm32_hrc_dmr_board_t.tx_end: md9600_rf_dmr_done left the receiver on the channel
+// hrc_glue_dmr_board_t.tx_end: md9600_rf_dmr_done left the receiver on the channel
 void md9600_dmr_tx_end(void)
 {
 	tx_end(true);
@@ -802,6 +814,28 @@ static bool tx_drive(uint16_t drive)
 	}
 	drive_override = drive;
 	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the APC reference at once during an FM transmission; the drive stays where
+// the sweep leaves it until the transmission ends
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool sweep_write(uint16_t drive)
+{
+	return md9600_rf_pa_drive(&rf, drive) == MD9600_RF_OK;	// out of TX: refused, and the PA goes safe
+}
+
+// In a critical section: the APC DAC is also the receiver's front-end tune, and a write out of TX puts the PA safe,
+// the DAC at 0, after rx() set the tune. Inside it, fm_top set means tx_end hasn't begun, so the state is TX
+static bool tx_drive_now(uint16_t drive)
+{
+	taskENTER_CRITICAL();
+	bool ok = pa_sweep_gate(&fm_top, drive, MD9600_APC_DAC_MAX, sweep_write);
+	taskEXIT_CRITICAL();
+	return ok;
 }
 #endif
 
@@ -883,7 +917,7 @@ const hal_radio_t md9600_radio = {
 	.tx = tx,
 	.tx_off = tx_off,
 #if CONFIG_MD9600_DMR_TX
-	.dmr_tx_end = stm32_hrc_dmr_tx_end,
+	.dmr_tx_end = hrc_glue_dmr_tx_end,
 #endif
 #if CONFIG_SUBTONE && CONFIG_MD9600_TX
 	.tx_tail = tx_tail,
@@ -904,5 +938,8 @@ const hal_radio_t md9600_radio = {
 #if CONFIG_MD9600_TX
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
+	.mic_gain = md9600_c6000_mic_gain,
 #endif
 };

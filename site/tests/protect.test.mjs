@@ -43,7 +43,10 @@ test("every table the page reads carries each board's protected regions", () => 
 	for (const [id, b] of Object.entries(registry)) {
 		assert.deepEqual(fb.boards[id].protect, b.protect, `flash-boards boards.${id}`);
 		if (fb.c7000.boards[id]) assert.deepEqual(fb.c7000.boards[id].protect, b.protect, `c7000.boards.${id}`);
-		if (fb.f4stub.boards[id]) assert.deepEqual(fb.f4stub.boards[id].protect, b.protect, `f4stub.boards.${id}`);
+		// the stub's floor of an SPI flash on GPIO pins comes on top of the registry's
+		const floor = b.stub?.spi_gpio?.floor;
+		const own = floor ? [{ mem: "data", start: 0, end: floor, what: "the radio's own data" }] : [];
+		if (fb.f4stub.boards[id]) assert.deepEqual(fb.f4stub.boards[id].protect, [...b.protect, ...own], `f4stub.boards.${id}`);
 		const r = radios.find((x) => x.flash?.board === id);
 		if (r) assert.deepEqual(r.flash.protect, b.protect, `radios.json ${r.id}`);
 	}

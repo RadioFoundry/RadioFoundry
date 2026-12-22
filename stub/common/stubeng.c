@@ -4,6 +4,23 @@
 // The safety rules are listed in stubeng.h.
 #include <string.h>
 #include "stubeng.h"
+#include "../../boot/boot_gfx.h"
+#ifdef STUBENG_LZ4
+#include "cps/cps_lz4.h"
+#endif
+
+#ifdef __thumb__
+#define STUBENG_CODE_BIT	1u	// a Thumb call
+#else
+#define STUBENG_CODE_BIT	0u
+#endif
+// A target address as a pointer; a host build maps its own memory (tests/host/stubeng_target.c)
+#ifdef STUBENG_HOST
+#include "stubeng_target.h"
+#define STUBENG_TARGET_PTR(a)	stubeng_host_target((a), s->cfg.app_base)
+#else
+#define STUBENG_TARGET_PTR(a)	((void *)(uintptr_t)(a))
+#endif
 
 #define SUM_MAX		(STUBENG_MAX_PAYLOAD / 5u)	// SUMS records per reply
 #define READ_REC_HDR	7u				// crc32 u32, method u8, len u16
@@ -147,6 +164,21 @@ static bool app_committed(const stubeng_t *s)
 	return read32(s, s->cfg.app_base) != 0xFFFFFFFFu;
 }
 
+// DRAW: the BL2's screen at the app base (boot/boot_gfx.h). A radio without a BL2 has its
+// application's vectors there, and an erased one 0xFF, so the magic is the detection. The entry checks the stage's CRC
+// before it draws and answers with the reply's status. Read and called in place, not through the port: the stage is
+// in memory-mapped flash on every target
+_Static_assert(BOOT_GFX_OK == STUB_ST_OK && BOOT_GFX_BAD == STUB_ST_BADARG && BOOT_GFX_CRC == STUB_ST_REFUSED,
+	       "the screen's entry answers with the stub's status bytes");
+static uint8_t draw(const stubeng_t *s, const uint8_t *p, uint32_t n)
+{
+	const uint32_t a = s->cfg.app_base;
+	if (*(const volatile uint32_t *)STUBENG_TARGET_PTR(a + BOOT_GFX_OFFSET) != BOOT_GFX_MAGIC) {
+		return STUB_ST_REFUSED;
+	}
+	return ((boot_gfx_entry_t *)STUBENG_TARGET_PTR(a + BOOT_GFX_ENTRY + STUBENG_CODE_BIT))(p, n);
+}
+
 static void reply(stubeng_t *s, uint8_t status, uint32_t n)
 {
 	uint8_t sum = 0;
@@ -201,25 +233,24 @@ static void op_config(stubeng_t *s, const uint8_t *p, uint16_t len)
 		status(s, STUB_ST_BADARG);
 		return;
 	}
-	// The application base: a sector start inside the flash, not below the target's floor, never sector 0. Its end: a
-	// sector start above it, or the flash's end
+	// The application base: a sector start inside the flash, not below the target's floor, never sector 0
 	int sec = stubeng_sector_of(geo(s), c.app_base);
 	if (sec <= 0 || stubeng_sector_addr(geo(s), (unsigned)sec) != c.app_base || c.app_base < geo(s)->min_app_base) {
 		status(s, STUB_ST_BADARG);
 		return;
 	}
+#ifdef STUBENG_LIMITS
+	// The end of the writable flash: a sector start above the base, or 0 for the flash's end
 	if (c.app_end == 0) {
 		c.app_end = flash_end(s);
 	}
 	int end = stubeng_sector_of(geo(s), c.app_end);
-	if (c.app_end != flash_end(s) && (end < 0 || stubeng_sector_addr(geo(s), (unsigned)end) != c.app_end)) {
+	if (c.app_end <= c.app_base ||
+	    (c.app_end != flash_end(s) && (end < 0 || stubeng_sector_addr(geo(s), (unsigned)end) != c.app_end))) {
 		status(s, STUB_ST_BADARG);
 		return;
 	}
-	if (c.app_end <= c.app_base) {
-		status(s, STUB_ST_BADARG);
-		return;
-	}
+#endif
 	s->cfg = c;
 	memcpy(s->rec, p, len);
 	s->rec_len = (uint8_t)len;
@@ -283,7 +314,6 @@ static bool mem_read(stubeng_t *s, int mem, uint32_t addr, void *dst, uint32_t n
 	return true;
 }
 
-// The target's watchdog, where one runs (stubeng_port_t.feed)
 static void feed(stubeng_t *s)
 {
 	if (s->port->feed != NULL) {
@@ -338,8 +368,8 @@ static void op_sums(stubeng_t *s, const uint8_t *p, uint16_t len)
 	reply(s, STUB_ST_OK, count * 5u);
 }
 
-// One frame per block. Compression is not offered (USB full speed is fast enough): a compress request is answered
-// raw, which the record's method byte tells the host
+// One frame per block. A build with STUBENG_LZ4 sends a block LZ4-compressed when the host asks and it is smaller,
+// else raw; the record's method byte tells the host which
 static void op_read(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
 	int mem = mem_arg(p, len, 6);
@@ -368,13 +398,28 @@ static void op_read(stubeng_t *s, const uint8_t *p, uint16_t len)
 		put32(o, stubeng_crc32(0, o + READ_REC_HDR, STUBENG_BLOCK));
 		o[4] = blank ? STUB_METHOD_BLANK : STUB_METHOD_RAW;
 		uint16_t n = blank ? 0u : (uint16_t)STUBENG_BLOCK;
+#ifdef STUBENG_LZ4
+		// The encoder writes at most a block and returns the whole stream's length: used only when shorter
+		uint32_t z = blank || p[5] != STUB_METHOD_LZ4 ? STUBENG_BLOCK :
+			     cps_lz4_encode(o + READ_REC_HDR, STUBENG_BLOCK, (uint8_t *)s->words, 0, STUBENG_BLOCK);
+		if (z < STUBENG_BLOCK) {
+			memcpy(o + READ_REC_HDR, s->words, z);
+			o[4] = STUB_METHOD_LZ4;
+			n = (uint16_t)z;
+		}
+#endif
 		put16(o + 5, n);
 		reply(s, STUB_ST_OK, READ_REC_HDR + n);
 	}
 }
 
+#ifndef STUBENG_NO_NOR
 static void op_xerase(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
+	if (s->port->xerase == NULL) {
+		status(s, STUB_ST_BADOP);	// an external memory the stub only reads (an SPI NAND)
+		return;
+	}
 	if (len != 8) {
 		status(s, STUB_ST_BADARG);
 		return;
@@ -388,10 +433,12 @@ static void op_xerase(stubeng_t *s, const uint8_t *p, uint16_t len)
 		status(s, STUB_ST_BADARG);
 		return;
 	}
+#ifdef STUBENG_LIMITS
 	if (addr < s->cfg.xfloor) {
 		status(s, STUB_ST_REFUSED);	// the radio's own data
 		return;
 	}
+#endif
 	feed(s);
 	status(s, s->port->xerase(s->port->ctx, addr) ? STUB_ST_OK : STUB_ST_FLASHERR);
 }
@@ -399,6 +446,10 @@ static void op_xerase(stubeng_t *s, const uint8_t *p, uint16_t len)
 // Bytes inside one 4 KB sector, all reading erased first, read back after
 static void op_xprogram(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
+	if (s->port->xprogram == NULL) {
+		status(s, STUB_ST_BADOP);
+		return;
+	}
 	if (len < 5 || len - 4u > STUBENG_BLOCK) {
 		status(s, STUB_ST_BADARG);
 		return;
@@ -409,10 +460,12 @@ static void op_xprogram(stubeng_t *s, const uint8_t *p, uint16_t len)
 		status(s, STUB_ST_BADARG);
 		return;
 	}
+#ifdef STUBENG_LIMITS
 	if (addr < s->cfg.xfloor) {
 		status(s, STUB_ST_REFUSED);	// the radio's own data
 		return;
 	}
+#endif
 	uint8_t *buf = (uint8_t *)s->words;
 	if (!s->port->xread(s->port->ctx, addr, buf, n)) {
 		status(s, STUB_ST_FLASHERR);
@@ -483,14 +536,18 @@ static uint8_t op_sreg(stubeng_t *s, bool write, const uint8_t *p, uint16_t len)
 }
 #endif
 
+#endif
+
+// The sector as one byte (5-byte request) or, for a map past 256 sectors, two (big endian, 6 bytes); the magic follows
 static void op_erase(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
-	if (len != 5) {
+	if (len != 5 && len != 6) {
 		status(s, STUB_ST_BADARG);
 		return;
 	}
-	unsigned sector = p[0];
-	if (get32(p + 1) != s->port->magic) {
+	unsigned sector = len == 5 ? p[0] : ((unsigned)p[0] << 8 | p[1]);
+	p += len - 4u;
+	if (get32(p) != s->port->magic) {
 		status(s, STUB_ST_REFUSED);
 		return;
 	}
@@ -498,15 +555,21 @@ static void op_erase(stubeng_t *s, const uint8_t *p, uint16_t len)
 		status(s, STUB_ST_BADARG);
 		return;
 	}
-	if (stubeng_sector_addr(geo(s), sector) < s->cfg.app_base || stubeng_sector_addr(geo(s), sector) >= s->cfg.app_end) {
-		status(s, STUB_ST_REFUSED);	// the bootloader, or the radio's data above the application
+	if (stubeng_sector_addr(geo(s), sector) < s->cfg.app_base) {
+		status(s, STUB_ST_REFUSED);	// the bootloader
 		return;
 	}
+#ifdef STUBENG_LIMITS
+	if (stubeng_sector_addr(geo(s), sector) >= s->cfg.app_end) {
+		status(s, STUB_ST_REFUSED);	// the radio's data above the application
+		return;
+	}
+#endif
 	if ((int)sector != stubeng_sector_of(geo(s), s->cfg.app_base) && app_committed(s)) {
 		status(s, STUB_ST_REFUSED);	// the interlock: erase the commit sector first
 		return;
 	}
-	feed(s);	// a 128 KB STM32F4 sector takes up to 2 s: the target's busy wait feeds as well
+	feed(s);	// a 128 KB sector takes up to 2 s: the target's wait loop feeds as well (f4stub_flash.c)
 	status(s, s->port->erase(s->port->ctx, sector) ? STUB_ST_OK : STUB_ST_FLASHERR);
 }
 
@@ -523,10 +586,16 @@ static void op_program(stubeng_t *s, const uint8_t *p, uint16_t len)
 		status(s, STUB_ST_BADARG);
 		return;
 	}
-	if (addr < s->cfg.app_base || addr >= s->cfg.app_end || n * 4u > s->cfg.app_end - addr) {
-		status(s, STUB_ST_REFUSED);	// the bootloader, or the radio's data above the application
+	if (addr < s->cfg.app_base) {
+		status(s, STUB_ST_REFUSED);	// the bootloader
 		return;
 	}
+#ifdef STUBENG_LIMITS
+	if (addr >= s->cfg.app_end || n * 4u > s->cfg.app_end - addr) {
+		status(s, STUB_ST_REFUSED);	// the radio's data above the application
+		return;
+	}
+#endif
 	unsigned commit = (unsigned)stubeng_sector_of(geo(s), s->cfg.app_base);
 	uint32_t commit_end = stubeng_sector_addr(geo(s), commit) + stubeng_sector_size(geo(s), commit);
 	if (addr + n * 4u > commit_end && app_committed(s)) {
@@ -586,6 +655,7 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 	case STUB_OP_PROGRAM:
 		op_program(s, p, len);
 		break;
+#ifndef STUBENG_NO_NOR
 	case STUB_OP_XERASE:
 		op_xerase(s, p, len);
 		break;
@@ -601,6 +671,15 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 		}
 		break;
 	}
+#else
+	case STUB_OP_SREAD:	// as a build with no SPI flash configured; XERASE and XPROGRAM are BADOP, as with no callback
+	case STUB_OP_SWRITE:
+		status(s, STUB_ST_BADARG);
+		break;
+#endif
+	case STUB_OP_DRAW:
+		status(s, draw(s, p, len));
+		break;
 	case STUB_OP_RESET:
 		if (len != 4 || get32(p) != s->port->magic) {
 			status(s, STUB_ST_REFUSED);

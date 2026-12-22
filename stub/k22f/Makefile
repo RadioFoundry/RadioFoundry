@@ -8,19 +8,27 @@
 #
 #   make -C stub/k22f                 build/stub-k22f/k22stub.bin (loaded by stub/stubtool.py --rfoundry-enter)
 #   make -C stub/k22f BUILD=DIR       elsewhere
-#   make -C stub/k22f check           build, then fail if the copy embedded in stub/k22stub.py differs (ci.sh runs it)
+#   make -C stub/k22f check           build, then fail if the copy embedded in stub/f4stub.py differs (ci.sh runs it)
 ROOT := ../..
-ARM_GCC_DIR ?= $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/) /usr/bin/)
+TP_ROOT := $(ROOT)
+include $(ROOT)/platform/third_party.mk
+$(TP_CHECK)
+# The pinned release in ~/opt (platform.toml [toolchain] version), else the last one there by name, else /usr/bin
+ARM_GCC_PIN := $(shell $(ROOT)/tools/platform_toolchain.sh k22f version 2>/dev/null)
+ARM_GCC_DIR ?= $(or $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-$(ARM_GCC_PIN)-*-arm-none-eabi/bin/)),$(lastword $(sort $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/))),/usr/bin/)
 CROSS ?= $(ARM_GCC_DIR)arm-none-eabi-
 CC := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 BUILD ?= $(ROOT)/build/stub-k22f
 
+# GCC 15's CRC tables cost flash, as in the firmware (../../Makefile NO_CRC_OPT); older GCC rejects the option
+NO_CRC_OPT := $(shell $(CC) -fno-optimize-crc -E -x c /dev/null > /dev/null 2>&1 && echo -fno-optimize-crc)
 # Soft float: the stub has no floating point, and RadioFoundry hands over with the FPU context flag cleared. Link time
 # optimization inlines the shared pieces across files. No security register ops (STUBENG_NO_SREG): the image is at its limit
-CFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
-	-fdata-sections -fno-common -Wall -Wextra -Wshadow -Wstrict-prototypes -DSTUBENG_NO_SREG \
-	-I../common -I$(ROOT)/platform/k22f -I$(ROOT)/drivers/bus/spi_gpio -I$(ROOT)/third_party/cmsis-core/Include
+CFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os $(NO_CRC_OPT) -flto -std=gnu11 -ffreestanding -fno-builtin -ffunction-sections \
+	-fdata-sections -fno-common -Wall -Wextra -Wshadow -Wstrict-prototypes -DSTUBENG_NO_SREG -DSTUBENG_LIMITS \
+	-I. -I../common -I$(ROOT)/platform/k22f -I$(ROOT)/drivers/bus/spi_gpio $(call TP_INCLUDES,-I$(ROOT)/third_party/cmsis-core/Include) \
+	$(TP_PREFIX_MAP)
 LDFLAGS := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -flto -Os -nostdlib -nostartfiles -Wl,--gc-sections -T k22stub.ld \
 	-Wl,-Map=$(BUILD)/k22stub.map -Wl,--print-memory-usage -Wl,--no-warn-rwx-segments
 
@@ -45,8 +53,8 @@ $(BUILD)/k22stub.bin: $(BUILD)/k22stub.elf
 	@echo "stub image $@: $$(wc -c < $@ | tr -d ' ') bytes (at most 8192)"
 
 check: $(BUILD)/k22stub.bin
-	@python3 ../k22stub.py --check-embedded $< > /dev/null || \
-		{ echo "the copy embedded in stub/k22stub.py differs from $<: python3 stub/k22stub.py --embed $<"; exit 1; }
+	@python3 ../f4stub.py --check-embedded $< > /dev/null || \
+		{ echo "the copy embedded in stub/f4stub.py differs from $<: python3 stub/f4stub.py --embed $<"; exit 1; }
 
 clean:
 	rm -rf $(BUILD)

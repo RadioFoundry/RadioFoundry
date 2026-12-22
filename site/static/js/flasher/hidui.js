@@ -26,8 +26,8 @@ import { readDonor, updateFile, ownImage, merge, pack } from "./k22fcodec.js";
 import { FakeHid, loaderFor } from "./fakehid.js";
 import { Link, SerialStream, RFOUNDRY_USB, probe, serialSupported } from "./link.js";
 import { Stub } from "./stub.js";
-import { f4Image } from "./f4stub.js";
-import { k22Board, k22Stub, k22Install } from "./k22stub.js";
+import { F4Stub, f4Image, f4StubEntry } from "./f4stub.js";
+import { k22Install } from "./k22stub.js";
 
 let ctx = null;			// from app.js: {S, next, render, reset, fb, helpLink, flashStarted, flashFinished, errorText}
 const S = () => ctx.S;
@@ -154,8 +154,7 @@ function connectView() {
 			const p = await probe(link);
 			if (!p) throw new Error(t("flash.hid.connect.no_answer"));
 			g.log.add(`radio    ${p.board} ${p.git}, codec ${p.codec}`);
-			const board = k22Board(G().stub, p.board);
-			if (board !== S().radio.flash.board) throw new Error(t("flash.hid.connect.other_radio", { board: p.board }));
+			if (!ctx.fb().boards[S().radio.flash.board].debuglink_names.includes(p.board)) throw new Error(t("flash.hid.connect.other_radio", { board: p.board }));
 			const rows = h("dl", { class: "kv-list" }, h("dt", {}, t("flash.now.firmware")), h("dd", {}, p.git));
 			if (!(await Stub.rfoundryOffer(link))) {
 				await closeLink();
@@ -252,8 +251,8 @@ function fileView() {
 // ---------------------------------------------------------------------------------------------------------------
 // write over the cable: RadioFoundry hands over to the K22F stub, which writes the changed sectors and restarts the radio
 
-let k22Json = null;
-const stubJson = async () => (k22Json ||= await (await fetch(`${ROOT}data/k22-stub.json`)).json());
+let stubs = null;
+const stubJson = async () => (stubs ||= await (await fetch(`${ROOT}data/f4-stub.json`)).json());
 
 function cableView() {
 	const g = session();
@@ -292,9 +291,10 @@ function cableView() {
 			if (!stub) {
 				const link = await openLink();
 				const json = await stubJson();
-				stub = k22Stub(link.s, G().stub, S().radio.flash.board, { log: g.log.add, reopen });
+				const board = ctx.fb().f4stub.boards[S().radio.flash.board];
+				stub = new F4Stub(link.s, { log: g.log.add, reopen, board });
 				g.link = null;		// the port belongs to the loader from here
-				await stub.enterFromRFoundry(f4Image(json), (d, n) => prog.set(d, n, t("flash.hid.cable.sending")), { entry: json.run });
+				await stub.enterFromRFoundry(f4Image(json, board.target), (d, n) => prog.set(d, n, t("flash.hid.cable.sending")), { entry: f4StubEntry(json, board.target).run });
 			}
 			prog.set(0, 1, t("flash.hid.cable.reading"));
 			const r = await k22Install(stub, g.out.image, {

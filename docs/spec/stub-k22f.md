@@ -8,7 +8,7 @@ backs up the internal flash, and reads and writes the external SPI NOR. A runnin
 ([stub-stm32f4.md](stub-stm32f4.md)): the same wire protocol, the same protocol engine, the same host tool class, the
 same install order. This page covers only what differs.
 
-Status (2026-10-21): built and host tested. **Nothing here has run on a radio.** Every K22F register fact in the
+Status: built and host tested. **Nothing here has run on a radio.** Every K22F register fact in the
 stub and the entry code is unverified.
 
 | Part | Where |
@@ -17,20 +17,20 @@ stub and the entry code is unverified.
 | The stub | `stub/k22f/` (`make -C stub/k22f` writes `build/stub-k22f/k22stub.bin`) |
 | Shared with the STM32F4 stub | `stub/common/`: `stubeng` (protocol engine), `stubrt` (runtime, main loop, reset), `stubcdc` (CDC-ACM descriptors and control requests), `stubnor` (SPI NOR commands) |
 | The K22F target's facts and board record check (portable) | `stub/k22f/k22stub.h`, `k22stub_board.c`; host test `tests/host/k22stubTest.c` |
-| Host tool and the board profile | `stub/k22stub.py` (`BOARDS`), on top of `stub/f4stub.py`; called by `stub/stubtool.py`; `tests/host/k22stub_wire_check.py` runs it against the real engine and checks each board's profile against that board's sources |
+| Host tool and the board profile | `stub/f4stub.py` (`BOARDS`, target `k22f`); called by `stub/stubtool.py`; `tests/host/k22stub_wire_check.py` runs it against the real engine and checks each board's profile against that board's sources |
 | Switch | `CONFIG_STUB_ENTRY` (on by default; which radios have it: [feature-matrix.md](../feature-matrix.md)) |
 
 ## 1. Chip facts
 
 | Item | Value |
 |---|---|
-| Flash | 512 KB at 0 (`SIM_FCFG1` PFSIZE), 2 KB sectors, 8-byte program units (FTFA "program longword" twice per unit) |
+| Flash | 512 KB at 0 (`SIM_FCFG1` PFSIZE), 2 KB erase sectors taken in pairs as the protocol's 4 KB sectors, 8-byte program units (FTFA "program longword" twice per unit) |
 | Flash commands | FTFA erase sector (0x09), program longword (0x06), run from the stub's RAM with no flash access, 300 ms / 5 ms time-outs; refused in HSRUN; the flash cache invalidated after each |
-| Never written | sector 0 always (the engine's `min_app_base` 0x800: vector table and the flash configuration field at 0x400); also everything below the application base and from the application end up, as the board record gives them |
+| Never written | sector 0 always (the engine's `min_app_base` 0x1000: vector table and the flash configuration field at 0x400); also everything below the application base and from the application end up, as the board record gives them |
 | Run address | 0x1FFF0000, SRAM_L's base; stack top 0x20000000; image at most 8 KB, stack 4 KB (both checked by the linker script) |
 | Clock | what RadioFoundry left, in RUN; r2 carries the core clock in Hz for the cycle counter timing |
 | Float | soft float: the stub has none, and RadioFoundry clears the FPU context flag before the jump |
-| HELLO | name `K2STUB`, protocol 4, magic `K2SB` 0x4B325342; byte 11 is `FTFA_FSEC`; flags bit 0: USB adopted |
+| HELLO | name `K2STUB`, protocol 1, magic `K2SB` 0x4B325342; byte 11 is `FTFA_FSEC`; flags bit 0: USB adopted |
 | Serial number | RadioFoundry's: the low 96 bits of the unique ID (UIDMH, UIDML, UIDL) as 24 hex digits |
 | PEEK | SRAM 0x1FFF0000..0x2000FFFF, the SIM's ID registers 0x40048024..0x40048063 (one word at a time), the FTFA registers 0x40020000..0x40020013, the internal flash. Never the USB controller (its status registers change when read) |
 
@@ -94,25 +94,26 @@ endian. The stub writes nothing before a record is accepted; the host checks the
 | 1 | layout, 1 | equal |
 | 2 | SPI flash: 0 none, 1 NOR on GPIO pins | at most 1 |
 | 3 | chip select mode: 0 driven high when idle, 1 released to its pull-up | at most 1 |
-| 4-7 | application base, the commit word | a sector start, at or above 0x800 (the engine) |
+| 4-7 | application base, the commit word | a sector start, at or above 0x1000 (the engine) |
 | 8-11 | application end: no ERASE or PROGRAM at or above it (0: the flash end) | a sector start above the base, inside the flash (the engine) |
 | 12-15 | SPI write floor: no XERASE or XPROGRAM below it | a 4 KB multiple |
 | 16-19 | SCK, MOSI, MISO, CS pins: port × 32 + pin (port A = 0 to E = 4) | ports A-E, all four different (only with an SPI flash) |
 | 20-23 | 0 | equal |
 
-`k22stub.config_record(board_id)` builds the record from the board's profile, which comes from the registry
+`f4stub.config_record(board_id)` builds the record from the board's profile, which comes from the registry
 (`boards/<id>/board.toml` `[flash.stub]`, read through `tools/boards.py`). Each radio's record, pins and protected
 ranges are on its hardware page. A chip select that idles released (mode 1) is only ever driven low, so a pin that
 also serves another function is never pushed high. A write floor keeps the part of the SPI flash below it, typically
 the radio's own data, read only.
-The self-tests and host tests use a test profile with the same layout and id 0xFE (`k22stub.test_board()`).
+The self-tests and host tests use a test profile with the same layout and id 0xFE (`f4stub.k22_test_board()`).
 `app_end` and `xfloor` are engine fields; the STM32F4 stub leaves them 0 (no limit).
 
 ## 5. Host side
 
-`stub/k22stub.py` defines `K22Chip` (a `f4stub.Chip`) and `K22`, passed as `chip=` to `f4stub.F4Radio`, `run`,
-`load_segments` and `board_from_version`. `stubtool.py` routes a board in `k22stub.BOARDS` to it, found from RadioFoundry's
-VERSION `board=` with `--rfoundry-enter`, or `--board BOARD` with `--attach`.
+`stub/f4stub.py` drives the stub as its `k22f` target ([stub-stm32f4.md](stub-stm32f4.md) 7): the same install order,
+backup and verify, with 4 KB sectors, 8-byte units and the flash at address 0. A running stub is recognized by HELLO's
+name, an image by its header's magic, a board by its profile. The web flasher takes the same facts from
+`data/flash-boards.json` (`f4stub.boards`) and the image from `data/f4-stub.json`.
 
 | Profile key (`BOARDS[board_id]`) | Value |
 |---|---|
@@ -120,15 +121,11 @@ VERSION `board=` with `--rfoundry-enter`, or `--board BOARD` with `--attach`.
 | `owned` | the application area (the linker's FLASH region): what a plain build replaces |
 | `codec`, `codec_image_end` | the codec area (memory.ld's codec slot); a merged image ends at `codec_image_end` (the descriptor's end) |
 | `app_end` | the end of the writable flash; the board's protected last sector stays |
-| `spi`, `spi_floor` | the NOR's pins and chip select idle state; the write floor |
+| `spi_gpio` | the NOR's pins, the chip select's idle state and the write floor |
 
-The install order is the STM32F4 stub's ([stub-stm32f4.md](stub-stm32f4.md) 7): the commit sector at the application
-base (`k22stub.APP_BASE`, 0x4000) first, its first 8-byte unit last. When the codec area starts inside a sector, that
-sector holds both the application's end and the codec's start; the tool reads it back, saves it to the backup directory and keeps the codec bytes. `spi_write` refuses a file that differs from the
-radio below the floor before anything is sent.
-
-For a web flasher: `k22stub.APP_BASE`, `BOARDS`, `K22STUB_SHA256`, `stub_image()` and `config_record(board_id)` mirror
-`f4stub`'s names.
+When the codec area starts inside a sector, that sector holds both the application's end and the codec's start. The
+tool reads it back, saves it to the backup directory and keeps the codec bytes. The SPI flash below the write floor is a
+protected region: `spi_write` leaves it as the radio has it.
 
 ## 6. Open points
 

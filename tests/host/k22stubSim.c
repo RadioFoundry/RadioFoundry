@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The K22F flash stub's real protocol engine (stub/common/stubeng.c) and board record check (stub/k22f/k22stub_board.c)
 // on a simulated 512 KB flash and a 2 MB SPI flash, speaking its wire protocol on stdin / stdout, so the host tool
-// (stub/k22stub.py) can be checked against it end to end (k22stub_wire_check.py). Usage: k22stubSim FLASH_IN FLASH_OUT;
+// (stub/f4stub.py) can be checked against it end to end (k22stub_wire_check.py). Usage: k22stubSim FLASH_IN FLASH_OUT;
 // the flash is written out when stdin closes, the SPI flash (a fixed pattern) to FLASH_OUT.spi. Erases, SPI erases and
 // every accepted board record are logged on stderr.
 #include <stdio.h>
@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include "k22stub.h"
 #include "stubeng.h"
+#include "stubeng_target.h"
 
 #define FLASH_SIZE	0x80000u
 #define SPI_SIZE	0x200000u
@@ -108,6 +109,7 @@ static void sim_reset(void *ctx)
 
 int main(int argc, char **argv)
 {
+	stubeng_host_mem = flash, stubeng_host_base = K22_FLASH_BASE, stubeng_host_size = FLASH_SIZE;
 	if (argc != 3) {
 		fprintf(stderr, "usage: k22stubSim FLASH_IN FLASH_OUT\n");
 		return 2;

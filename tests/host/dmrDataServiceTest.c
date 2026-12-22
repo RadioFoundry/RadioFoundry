@@ -3,8 +3,8 @@
 /*
  * Host unit test for the DMR data service (core/dmr/dmrDataService.c): the reply queue and retried message handling,
  * CSBK signaling both ways, our SMS with its ACK, ARS registration, LRRP answers with and without a position, the
- * 400 ms block window, and the dmr_data_api.h mailbox; ETSI IP text, the control station passthrough. Built twice: as
- * the firmware has it, and with CONFIG_DMR_TMS=0 (dmrDataServiceTestNoTms: TMS heard but neither kept nor ACKed).
+ * 400 ms block window, and the dmr_data_api.h mailbox; ETSI IP text, the control station passthrough. Built with the
+ * firmware defaults, CONFIG_DMR_TMS=0, and CONFIG_DMR_EMERGENCY=0.
  *
  *   make -C tests/host
  *
@@ -32,7 +32,7 @@ static dmrDataChannel_t ch = { .ownId = OUR_ID, .talkGroup = 9, .rmo = false, .c
 static bool channelClear = true;
 static bool txAccept = true;
 static bool txAutoDone = true;		// the fake stack finishes each list at once
-static int events[16];
+static int events[32];
 
 // Zone sharing's receive hook (zoneShareSvc.c in the firmware): what the service handed it
 static int zsRxCalls;
@@ -186,7 +186,7 @@ static bool fakeTxStart(const dmrBurst_t *bursts, int count, void *ctx)
 
 static bool fakeClear(uint32_t nowMs, void *ctx) { return channelClear; }
 static bool fakeInRxGroup(uint32_t tg, void *ctx) { return tg == 91; }
-static void fakeNotify(const dmrDataEvent_t *e, void *ctx) { if (e->kind < 16) events[e->kind]++; }
+static void fakeNotify(const dmrDataEvent_t *e, void *ctx) { if (e->kind < 32) events[e->kind]++; }
 
 static int packetsHeard;
 static void fakePacket(const dmrDataPacket_t *p, void *ctx) { packetsHeard++; }
@@ -760,6 +760,48 @@ static void testSignaling(void)
 	CHECK(events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
 }
 
+#if CONFIG_DMR_EMERGENCY
+static void testEmergencyAlarmResult(void)
+{
+	const dmr_emergency_settings_t emSettings = { .mode = DMR_EMERGENCY_MODE_ALARM, .alarm_tries = 3 };
+	const dmr_emergency_channel_t emChannel = { .can_transmit = true, .talk_id = 91 };
+
+	reset();
+	dmr_emergency_init(&emSettings);
+	CHECK(dmr_emergency_start());
+	dmr_emergency_tick(millis, &emChannel);
+	// The first alarm times out waiting for a clear channel. The remaining two go out.
+	channelClear = false;
+	runMainTask(START_TIMEOUT_MS + 20);
+	CHECK(sentCount == 0 && dmrDataServiceEmergencyAlarmBusy());
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 0 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 0);
+	channelClear = true;
+	runMainTask(2 * DMR_DATA_EMERGENCY_GAP_MS + 100);
+	dmr_emergency_tick(millis, &emChannel);
+	int alarms = countCsbk(DMR_CSBKO_EMERGENCY_ALARM, emChannel.talk_id);
+	bool active = dmr_emergency_state() == DMR_EMERGENCY_ACTIVE;
+	if (alarms != 2 || !active || events[DMR_DATA_EV_EMERGENCY_SENT] != 0 || events[DMR_DATA_EV_EMERGENCY_FAILED] != 1)
+	{
+		printf("SuppSvc emergency: TX=%d/3 SENT=%d FAILED=%d active=%d\n", alarms,
+			   events[DMR_DATA_EV_EMERGENCY_SENT], events[DMR_DATA_EV_EMERGENCY_FAILED], active);
+	}
+	CHECK(alarms == 2 && active);
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 0 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 1);
+
+	// A new alarm starts with a clean result.
+	dmr_emergency_cancel();
+	dmr_emergency_tick(millis, &emChannel);
+	reset();
+	CHECK(dmr_emergency_start());
+	dmr_emergency_tick(millis, &emChannel);
+	runMainTask(2 * DMR_DATA_EMERGENCY_GAP_MS + 100);
+	CHECK(countCsbk(DMR_CSBKO_EMERGENCY_ALARM, emChannel.talk_id) == 3);
+	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 1 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 0);
+	dmr_emergency_cancel();
+	dmr_emergency_tick(millis, &emChannel);
+}
+#endif
+
 // Radio check CSBKs as heard on air (12 octets with the CRC) between radios 3229842 and 3229279. FID 0x10 form,
 // between two commercial portables: 3229842 checks 3229279, which answers
 static const uint8_t rcMotoRequest[12] = { 0xA4, 0x10, 0x00, 0x00, 0x31, 0x48, 0x92, 0x31, 0x46, 0x5F, 0xD5, 0xD3 };
@@ -866,6 +908,49 @@ static void testRadioCheckForms(void)
 	ch.ownId = OUR_ID;
 	reset();
 }
+
+#if CONFIG_DMR_EMERGENCY
+static void testEmergencyHeard(void)
+{
+	dmr_emergency_alert_t alert;
+	const dmr_emergency_channel_t emergencyChannel = { 0 };
+
+	reset();
+	dmr_emergency_init(NULL);
+	int txBefore = txLists;
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_A && alert.pending == 1);
+	CHECK(dmr_emergency_take_tone());
+	runMainTask(1000);
+	// The radio core reports a played emergency call at its start time.
+	dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, RADIO_B, ch.talkGroup, true, millis);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_B && alert.pending == 2);
+	CHECK(dmr_emergency_take_tone());
+	runMainTask(1000);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	runMainTask(500);
+	bool active = dmr_emergency_alert(&alert);
+	bool toneAgain = dmr_emergency_take_tone();
+	if (alert.pending != 2 || toneAgain || txLists != txBefore)
+	{
+		printf("SuppSvc heard: A alarm, B voice, A repeat, pending=%u A tone again=%d TX=%d\n",
+			   (unsigned)alert.pending, toneAgain, txLists - txBefore);
+	}
+	CHECK(active && alert.src == RADIO_B && alert.pending == 2);
+	CHECK(!toneAgain && txLists == txBefore);
+
+	// The suppressed repeat extended A's window, even after the user dismisses the banner.
+	dmr_emergency_dismiss();
+	dmr_emergency_tick(millis, &emergencyChannel);
+	runMainTask(28500);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(!dmr_emergency_alert(&alert) && !dmr_emergency_take_tone());
+	runMainTask(29940);
+	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
+	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_A && alert.pending == 1);
+	CHECK(dmr_emergency_take_tone());
+}
+#endif
 
 static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t rule0, uint32_t rule1);
 static void respond(uint32_t from, uint8_t sap, uint8_t response, const uint8_t *flags);
@@ -991,6 +1076,34 @@ static void testOurSms(void)
 	receiveTMS(RADIO_A, "m6", 51);
 	runMainTask(500);
 	CHECK(sms_inbox_count() == 1 && sms_inbox_get(0, &m) && (strcmp(m.text, "m6") == 0));
+
+	// Open a message by its ID, receive two more, then read and delete it by the same ID
+	reset();
+	while (sms_inbox_count() > 0)
+	{
+		CHECK(sms_inbox_delete(0));
+	}
+	receiveTMS(RADIO_A, "open me", 60);
+	runMainTask(500);
+	CHECK(sms_inbox_get(0, &m) && (m.inboxId != 0));
+	uint16_t openId = m.inboxId;
+	CHECK(sms_inbox_find(openId, &m, true) == 0);
+	receiveTMS(RADIO_A, "later 1", 61);
+	runMainTask(500);
+	receiveTMS(RADIO_A, "later 2", 62);
+	runMainTask(500);
+	CHECK(sms_inbox_count() == 3);
+	memset(&m, 0, sizeof(m));
+	CHECK(sms_inbox_find(openId, &m, true) == 2);		// two newer ones moved it back
+	CHECK((strcmp(m.text, "open me") == 0) && (m.inboxId == openId));
+	CHECK(sms_inbox_find(openId, NULL, false) == 2);
+	CHECK(sms_inbox_find(0, &m, false) == -1);		// 0 is never an ID
+	CHECK(sms_inbox_delete_id(openId));
+	CHECK(sms_inbox_count() == 2);
+	CHECK(sms_inbox_find(openId, &m, false) == -1);
+	CHECK(!sms_inbox_delete_id(openId));
+	CHECK(sms_inbox_get(0, &m) && (strcmp(m.text, "later 2") == 0));
+	CHECK(sms_inbox_get(1, &m) && (strcmp(m.text, "later 1") == 0));
 }
 
 // Data blocks long after their header are noise (gotcha 5.4); group data to the listen list is ours
@@ -1584,6 +1697,16 @@ static void testIpAddresses(void)
 	p = txPacket();
 	CHECK(p != NULL && p->sap == DMR_SAP_UDPIP_COMPRESSION);
 	CHECK(p != NULL && dmrDataGetUDP(p, &udp) && udp.dstIp == dmrDataIdAddress(false, RADIO_A));
+	// From the host behind us (usb-network.md 3.1): our peripheral network address, SAID 1, under the ID the packet
+	// goes from, also when the channel's ID changed after it was queued
+	CHECK(dmrDataServiceSendIP(false, RADIO_A, DMR_DATA_IP_OUR_PERIPHERAL, DMR_DATA_IP_OURS, DMR_IP_TTL_DEFAULT,
+							   DMR_IP_PROTO_UDP, ipL4, 8 + 20));
+	ch.ownId = OUR_ID + 1;
+	runMainTask(SEND_MS);
+	p = txPacket();
+	CHECK(p != NULL && p->sap == DMR_SAP_UDPIP_COMPRESSION && p->src == OUR_ID + 1 && p->data[2] == 0x10);
+	CHECK(p != NULL && dmrDataGetUDP(p, &udp) && udp.srcIp == dmrDataPeripheralAddress(OUR_ID + 1));
+	ch.ownId = OUR_ID;
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_RULES, 0, 0, 0);
 	decodeTx = true;
 
@@ -2673,7 +2796,7 @@ static void testPrivacy(void)
 	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
 	int count, heard;
 
-	// A scheme with no data form: the text never goes out, and fails
+	// A scheme with no data form: the text never goes out, and fails as blocked, not as unanswered
 	reset();
 	ch.privacy = block;
 	CHECK(sms_send(RADIO_A, false, "secret", true, DMR_SMS_FORMAT_TMS));
@@ -2681,6 +2804,34 @@ static void testPrivacy(void)
 	CHECK(sentCount == 0);
 	CHECK(stats.txPrivacyBlocked >= 1);
 	CHECK(sms_send_state() == DMR_REQ_FAILED);
+	CHECK((events[DMR_DATA_EV_SMS_BLOCKED] == 1) && (events[DMR_DATA_EV_SMS_FAILED] == 0));
+
+	// ... but signaling carries no content: radio check and call alert still go (#1109)
+	reset();
+	ch.privacy = block;
+	CHECK(dmr_signal_radio_check(RADIO_A));
+	runMainTask(100);
+	CHECK(countCsbk(DMR_CSBKO_RADIO_CHECK, OUR_ID) == 1);
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0x80, OUR_ID, RADIO_A);
+	runMainTask(100);
+	CHECK(events[DMR_DATA_EV_RADIO_CHECK_OK] == 1);
+	reset();
+	ch.privacy = block;
+	uint32_t blocked = stats.txPrivacyBlocked;
+	CHECK(dmr_signal_call_alert(RADIO_B));
+	runMainTask(100);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT, RADIO_B) == 1);
+	CHECK(stats.txPrivacyBlocked == blocked);
+
+	// ARS has nothing to register there: no registration is built and refused every tick
+	reset();
+	ch.privacy = block;
+	settings.arsServer = ARS_SERVER;
+	blocked = stats.txPrivacyBlocked;
+	uint32_t arsSent = stats.arsSent;
+	runMainTask(20000);
+	CHECK((stats.txPrivacyBlocked == blocked) && (stats.arsSent == arsSent));
+	settings.arsServer = 0;
 
 	// Encrypted: the privacy header follows the data header, and the receiver with the key reads the text
 	reset();
@@ -2737,6 +2888,9 @@ int main(void)
 	testLrrp();
 	testSignaling();
 	testRadioCheckForms();
+#if CONFIG_DMR_EMERGENCY
+	testEmergencyHeard();
+#endif
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
 	testOurSms();
@@ -2771,6 +2925,9 @@ int main(void)
 #endif
 #if !CONFIG_DMR_TMS
 	testTmsOff();
+#endif
+#if CONFIG_DMR_EMERGENCY
+	testEmergencyAlarmResult();
 #endif
 
 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);

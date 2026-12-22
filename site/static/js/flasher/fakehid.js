@@ -8,10 +8,11 @@
 
 import { UpdateFile, forward, PERIOD, BODY_AT, INFO_LEN, REPORT, parse } from "./hidboot.js";
 import { encodeBranch } from "./k22fcodec.js";
-import { concat, crc32, fromHex, le32, sha256, u32le } from "./bytes.js";
+import { concat, crc32, le32, sha256, u32le } from "./bytes.js";
 import { rng, randomBytes } from "./fake.js";
 import { frame as dlFrame, parseFrames } from "./link.js";
 import { STUB_MAGIC } from "./stub.js";
+import { K22_RUN, K22_SECTOR, REC_LEN, TARGETS } from "./f4stub.js";
 
 const bytesOf = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -202,25 +203,30 @@ export const loaderFor = (file, opts) => new FakeHidLoader(new UpdateFile(file),
 const be32 = (n) => new Uint8Array([(n >>> 24) & 0xFF, (n >>> 16) & 0xFF, (n >>> 8) & 0xFF, n & 0xFF]);
 const u32be = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const blank = (b) => b.every((x) => x === 0xFF);
+const FLASH_KB = 512, PROTOCOL = 1, UNIT = TARGETS.k22f.unit, MAGIC = TARGETS.k22f.magic;
 const OK = 0x05, BADSUM = 0x0A, BADOP = 0x0B, BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
 
+// The boards on the K22F target
+export const k22Boards = (fb) => Object.keys(fb.f4stub.boards).filter((id) => fb.f4stub.boards[id].target === "k22f");
+
 // The radio: its loader below the application base, an RadioFoundry already installed, a codec in its area, radio data in the
-// last sector, the SPI flash's first megabyte the radio's own. st: flash-boards.json hid.stub; board: one of its boards (the first by default).
+// last sector, the SPI flash's first megabyte the radio's own. fb: flash-boards.json; board: one of its
+// f4stub.boards on the K22F target (the first by default).
 //   codecId    what the debug link reports as the codec (the board's id by default)
 //   stubEntry  RadioFoundry built with CONFIG_STUB_ENTRY        adopt     the stub keeps RadioFoundry's USB device (else a new port)
 //   cutAfter   programs before the cable is pulled     badAt     a flash address that programs wrong (verify fails)
 export class FakeHidRFoundry {
-	constructor(st, { board = Object.keys(st.boards)[0], spiSize = 0x200000, stubEntry = true, adopt = true, cutAfter = null, badAt = null, codecId = board, seed = 77 } = {}) {
-		this.st = st;
-		this.b = st.boards[board];
-		this.flash = new Uint8Array(st.flash_kb * 1024).fill(0xFF);
+	constructor(fb, { board = k22Boards(fb)[0], spiSize = 0x200000, stubEntry = true, adopt = true, cutAfter = null, badAt = null, codecId = board, seed = 77 } = {}) {
+		this.b = fb.f4stub.boards[board];
+		this.name = fb.boards[board].debuglink_names[0];
+		this.flash = new Uint8Array(FLASH_KB * 1024).fill(0xFF);
 		const r = rng(seed);
-		this.flash.set(randomBytes(r, st.app_base), 0);
+		this.flash.set(randomBytes(r, this.b.app_base), 0);
 		const app = randomBytes(r, 0x30000).map((x) => (x < 90 ? x : 0));
 		app.set(le32(0x2000FEF0), 0);
-		this.flash.set(app, st.app_base);
+		this.flash.set(app, this.b.app_base);
 		this.flash.set(randomBytes(r, this.b.codec_image_end - this.b.codec[0]), this.b.codec[0]);
-		this.flash.set(randomBytes(r, st.sector), this.flash.length - st.sector);
+		this.flash.set(randomBytes(r, K22_SECTOR), this.flash.length - K22_SECTOR);
 		this.spi = new Uint8Array(spiSize).fill(0xFF);
 		this.spi.set(randomBytes(r, 0x100000), 0);
 		this.mode = "rfoundry";		// "rfoundry", "stub", or "loader" (no application committed: no serial port)
@@ -232,7 +238,7 @@ export class FakeHidRFoundry {
 		this.port = 0;
 	}
 
-	word(addr) { return u32le(this.flash, addr - this.st.flash_base); }
+	word(addr) { return u32le(this.flash, addr); }
 
 	// ---- the serial port, as a link.js stream (the same USB identity for RadioFoundry and the stub)
 
@@ -264,16 +270,15 @@ export class FakeHidRFoundry {
 		const ok = (p) => dlFrame(f.cmd | 0x80, f.seq, concat(new Uint8Array([0]), p));
 		const fail = (st) => dlFrame(f.cmd | 0x80, f.seq, new Uint8Array([st]));
 		if (f.cmd === 0x02) {
-			const name = this.b.debuglink_names[0];
-			return ok(new TextEncoder().encode(`proto=1\ngit=${this.git}\nboard=${name}\nfeatures=FM,DMR\ncodec=${this.codecId}\ndisplay=128x64x1\n`));
+			return ok(new TextEncoder().encode(`proto=1\ngit=${this.git}\nboard=${this.name}\nfeatures=FM,DMR\ncodec=${this.codecId}\ndisplay=128x64x1\n`));
 		}
 		if (f.cmd === 0x1A && this.stubEntry) {
 			const op = f.payload[0], q = f.payload;
-			if (op === 0) return ok(concat(le32(STUB_MAGIC), le32(this.st.run), le32(8192), new Uint8Array([59, 0, 0]), le32(0)));
+			if (op === 0) return ok(concat(le32(STUB_MAGIC), le32(K22_RUN), le32(8192), new Uint8Array([59, 0, 0]), le32(0)));
 			if (op === 1) { this.stubLen = u32le(q, 5); this.stubCrc = u32le(q, 9); this.stubEntryAt = u32le(q, 13); this.loaded = new Uint8Array(this.stubLen); return ok(le32(0)); }
 			if (op === 2) { this.loaded.set(q.subarray(5), u32le(q, 1)); return ok(le32(u32le(q, 1) + q.length - 5)); }
 			if (op === 3) {
-				if (!this.loaded || crc32(this.loaded) !== this.stubCrc || this.stubEntryAt !== this.st.run) return fail(4);
+				if (!this.loaded || crc32(this.loaded) !== this.stubCrc || this.stubEntryAt !== K22_RUN) return fail(4);
 				this.mode = "stub";
 				this.record = new Uint8Array(0);
 				this.events.push("stub (from RadioFoundry)");
@@ -285,7 +290,7 @@ export class FakeHidRFoundry {
 		return fail(1);
 	}
 
-	// ---- the stub (stub/common/stubeng.c's rules, as FakeF4 with k22stub.K22)
+	// ---- the stub (stub/common/stubeng.c's rules, as f4stub.py's FakeF4 with the k22f target)
 
 	stubFeed(inb, send) {
 		while (inb.length >= 6) {
@@ -303,32 +308,32 @@ export class FakeHidRFoundry {
 		return inb;
 	}
 
-	// {appBase, appEnd, xfloor} of a board record the stub takes (k22stub.py K22Chip.parse_record), or null
+	// {appBase, appEnd, xfloor} of a board record the stub takes (stub/k22f/k22stub_board.c), or null
 	parse(rec) {
-		if (rec.length !== this.st.record_len || rec[0] === 0 || rec[1] !== 1 || rec.subarray(20, 24).some((x) => x)) return null;
+		if (rec.length !== REC_LEN || rec[0] === 0 || rec[1] !== 1 || rec.subarray(20, 24).some((x) => x)) return null;
 		return { appBase: u32be(rec, 4), appEnd: u32be(rec, 8) || this.flash.length, xfloor: u32be(rec, 12) };
 	}
 
-	// HELLO v4 (stub-k22f.md 1): name, protocol, max payload, flash KB, the security byte, flags, application base, SPI
+	// HELLO (stub-k22f.md 1): name, protocol, max payload, flash KB, the security byte, flags, application base, SPI
 	// size and JEDEC ID, then the board id, the record length and the record
 	hello() {
 		const rec = this.record, on = rec.length > 0;
-		return concat(new TextEncoder().encode(this.st.name), new Uint8Array([this.st.protocol, 4104 >> 8, 4104 & 0xFF, this.st.flash_kb >> 8,
-			this.st.flash_kb & 0xFF, 0x55, (this.adopt ? 1 : 0) | (on ? 0x80 : 0)]), be32(on ? this.parse(rec).appBase : 0),
+		return concat(new TextEncoder().encode(TARGETS.k22f.hello), new Uint8Array([PROTOCOL, 4104 >> 8, 4104 & 0xFF, FLASH_KB >> 8,
+			FLASH_KB & 0xFF, 0x55, (this.adopt ? 1 : 0) | (on ? 0x80 : 0)]), be32(on ? this.parse(rec).appBase : 0),
 		be32(on ? this.spi.length : 0), new Uint8Array([0xEF, 0x40, 0x18, on ? rec[0] : 0, rec.length]), rec);
 	}
 
 	stubOp(op, p, reply) {
-		const st = this.st, BLOCK = 4096;
+		const BLOCK = 4096;
 		if ([0x10, 0x11, 0x12, 0x13].includes(op) && !this.record.length) return reply(NOCONFIG);
 		const c = this.record.length ? this.parse(this.record) : null;
 		const appBlank = () => c && this.word(c.appBase) === 0xFFFFFFFF;
-		const commitEnd = () => c.appBase - (c.appBase % st.sector) + st.sector;
-		const mem = (addr) => (p.length > 6 && p[6] === 1 ? [this.spi, addr] : [this.flash, addr - st.flash_base]);
+		const commitEnd = () => c.appBase - (c.appBase % K22_SECTOR) + K22_SECTOR;
+		const mem = (addr) => (p.length > 6 && p[6] === 1 ? [this.spi, addr] : [this.flash, addr]);
 		if (op === 0x01) return reply(OK, this.hello());
 		if (op === 0x14) {
 			const got = this.parse(p);
-			const ok = got && got.appBase === st.app_base;
+			const ok = got && got.appBase % K22_SECTOR === 0 && got.appBase > 0;
 			this.record = ok ? p.slice() : new Uint8Array(0);
 			this.events.push(ok ? "config" : "config refused");
 			return reply(ok ? OK : BADARG);
@@ -356,30 +361,29 @@ export class FakeHidRFoundry {
 		}
 		if (op === 0x02) {
 			const a = u32be(p, 0), n = (p[4] << 8) | p[5];
-			return reply(OK, this.flash.slice(a - st.flash_base, a - st.flash_base + n));
+			return reply(OK, this.flash.slice(a, a + n));
 		}
 		if (op === 0x10) {
-			const s = p[0], a = st.flash_base + s * st.sector;
-			const commit = a <= c.appBase && c.appBase < a + st.sector;
-			if (u32be(p, 1) !== st.magic || a < c.appBase || a >= c.appEnd || (!commit && !appBlank())) return reply(REFUSED);
-			this.flash.fill(0xFF, a - st.flash_base, a - st.flash_base + st.sector);
+			const s = p[0], a = s * K22_SECTOR;
+			const commit = a <= c.appBase && c.appBase < a + K22_SECTOR;
+			if (u32be(p, 1) !== MAGIC || a < c.appBase || a >= c.appEnd || (!commit && !appBlank())) return reply(REFUSED);
+			this.flash.fill(0xFF, a, a + K22_SECTOR);
 			this.events.push(`erase ${s}`);
 			return reply(OK);
 		}
 		if (op === 0x11) {
-			const a = u32be(p, 0), data = p.subarray(4), u = st.prog_unit;
+			const a = u32be(p, 0), data = p.subarray(4), u = UNIT;
 			if (a % u || data.length % u || a < c.appBase || a + data.length > c.appEnd || (a + data.length > commitEnd() && !appBlank())) return reply(REFUSED);
-			const o = a - st.flash_base;
-			if (!blank(this.flash.subarray(o, o + data.length))) return reply(REFUSED);
-			this.flash.set(data, o);
-			if (this.badAt !== null && this.badAt >= a && this.badAt < a + data.length) this.flash[this.badAt - st.flash_base] ^= 0x01;
+			if (!blank(this.flash.subarray(a, a + data.length))) return reply(REFUSED);
+			this.flash.set(data, a);
+			if (this.badAt !== null && this.badAt >= a && this.badAt < a + data.length) this.flash[this.badAt] ^= 0x01;
 			this.programs++;
 			this.events.push(`program 0x${a.toString(16)}`);
 			return reply(OK);
 		}
 		if (op === 0x12) {
 			const a = u32be(p, 0);
-			if (u32be(p, 4) !== st.magic || a % BLOCK || a < c.xfloor || a >= this.spi.length) return reply(REFUSED);
+			if (u32be(p, 4) !== MAGIC || a % BLOCK || a < c.xfloor || a >= this.spi.length) return reply(REFUSED);
 			this.spi.fill(0xFF, a, a + BLOCK);
 			return reply(OK);
 		}
@@ -390,7 +394,7 @@ export class FakeHidRFoundry {
 			return reply(OK);
 		}
 		if (op === 0x0D) {
-			if (u32be(p, 0) !== st.magic) return reply(REFUSED);
+			if (u32be(p, 0) !== MAGIC) return reply(REFUSED);
 			reply(OK);
 			this.events.push("reset");
 			return this.powerOn();
@@ -402,9 +406,6 @@ export class FakeHidRFoundry {
 	powerOn() {
 		this.port++;
 		this.record = new Uint8Array(0);
-		this.mode = this.word(this.st.app_base) === 0xFFFFFFFF ? "loader" : "rfoundry";
+		this.mode = this.word(this.b.app_base) === 0xFFFFFFFF ? "loader" : "rfoundry";
 	}
 }
-
-// The board record of a board of hid.stub as bytes (the first by default)
-export const recordOf = (st, board = Object.keys(st.boards)[0]) => fromHex(st.boards[board].record);

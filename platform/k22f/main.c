@@ -4,6 +4,7 @@
 #include "platform.h"
 #include "board.h"
 #include "config.h"
+#include "hal_watchdog.h"
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -13,9 +14,12 @@ int main(void)
 {
 	board_rf_safe();		// transmitter off before anything that could hang (docs/spec/crash-log.md 8)
 	NVIC_SetPriorityGrouping(0);	// all 4 bits preemption (FreeRTOS needs this)
+	hal_watchdog_start();
 	k22f_time_init();
 	board_early_init();		// the clock switch keeps the time base going (time.c)
+	hal_watchdog_feed();
 	app_start();
+	hal_watchdog_feed();	// the start-up task's first work runs before the idle task does
 	vTaskStartScheduler();
 	for (;;) {
 	}

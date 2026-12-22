@@ -3,9 +3,9 @@
 // The K22F stub's chip facts and its board record check (k22stub.h). Portable: the host tests run it too.
 #include "k22stub.h"
 
-// 256 sectors of 2 KB reach 512 KB; the engine cuts the map at the part's size
+// The engine cuts the map at the part's size
 const stubeng_run_t k22_sector_runs[1] = {
-	{ K22_SECTOR, 256 },
+	{ K22_SECTOR, K22_SECTORS },
 };
 
 // SRAM_L and SRAM_U (one span: the engine reads byte by byte, so a read may cross 0x20000000); the SIM from SDID to

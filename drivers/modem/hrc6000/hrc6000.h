@@ -26,7 +26,8 @@ typedef struct {
 	uint8_t mod2;		// 4:0x45 (calibration "I", FM pair)
 	uint8_t mod1;		// 4:0x46 (calibration "Q", FM pair)
 	int8_t ref_offset;	// reference oscillator tune - 128 for the TX band
-	uint8_t mic_gain;	// 0..31
+	uint8_t mic_gain;	// 0..HRC6000_MIC_GAIN_MAX (hrc6000_mic_gain)
+	uint8_t voice_dev;	// 4:0x35, the board's measured voice deviation coefficient; 0: the band's (hrc6000_fm_deviation)
 } hrc6000_fm_tx_t;
 
 // The PLL and clock dividers for the clock the board feeds XTALI (modem-hrc6000.md 1.2). Both presets are the
@@ -40,6 +41,21 @@ typedef struct {
 } hrc6000_clock_t;
 extern const hrc6000_clock_t hrc6000_clock_29m4912;	// a 29.4912 MHz reference (hardware-dm1701.md)
 extern const hrc6000_clock_t hrc6000_clock_12m288;	// a 12.288 MHz reference (hardware-gd77.md 5.2)
+// Microphone gain, 4:0xE4 = 0x20 + gain (modem-hrc6000.md 2): bits 5-4 = 10 put the BL2 at -12 dB and the
+// gain goes in bits 3-0, the second stage, 3 dB a step (hrc6000-registers.md 3.20). A gain above 15 would set bit 4,
+// which leaves the BL2 at -12 dB and starts the steps again, so the driver clamps there
+#define HRC6000_MIC_GAIN_MAX	15u
+#define HRC6000_MIC_STEP_DB	3
+// A board's mic gain with the user's offset in dB (hal_radio_t.mic_gain), rounded to the nearest step and clamped to
+// 0..HRC6000_MIC_GAIN_MAX
+static inline uint8_t hrc6000_mic_gain(uint8_t base, int8_t offset_db)
+{
+	int half = HRC6000_MIC_STEP_DB / 2;
+	int steps = offset_db >= 0 ? (offset_db + half) / HRC6000_MIC_STEP_DB : -((-offset_db + half) / HRC6000_MIC_STEP_DB);
+	int v = (int)base + steps;
+	return (uint8_t)(v < 0 ? 0 : v > (int)HRC6000_MIC_GAIN_MAX ? (int)HRC6000_MIC_GAIN_MAX : v);
+}
+
 // The FM TX signaling generator used for single tones and DTMF (hrc6000_tx_pair): the registers it borrows, kept
 // to give back when the tone ends
 typedef struct {
@@ -65,6 +81,22 @@ bool hrc6000_rx_iq_swap(hrc_t *dev, bool swap, bool dmr);
 // 29.4912 MHz clock preset
 bool hrc6000_power_on_init(hrc_t *dev, uint8_t dmr_mic_gain);
 bool hrc6000_power_on_init_clock(hrc_t *dev, uint8_t dmr_mic_gain, const hrc6000_clock_t *clk);
+// The 4:0xE0 input bits the board's microphone is wired to (HRC6000_E0_*), before hrc6000_power_on_init. Without a
+// call, LINEIN1
+#define HRC6000_E0_LINEIN1	0x40u
+#define HRC6000_E0_LINEIN2	0x20u
+#define HRC6000_E0_MIC_N	0x04u
+#define HRC6000_E0_MIC_P	0x02u
+void hrc6000_mic_input(hrc_t *dev, uint8_t e0_bits);
+// The codec's input during FM or DMR transmit: e0_bits (HRC6000_E0_*) in place of the microphone, or 0 for the
+// microphone again. The mode set-ups put the microphone back
+bool hrc6000_codec_input(hrc_t *dev, uint8_t e0_bits);
+// The codec set for PCM playback: its DAC to the line out (4:0xE2 bit 1), and in DMR the codec under MCU control with
+// the I2S mode bits of 4:0x22 (0x06, as at init and in the TX start) kept set
+bool hrc6000_pcm_out(hrc_t *dev, bool dmr);
+// RF_TX_INTER's advance (4:0x12 bits 5-0): the RF TX interrupt this many steps ahead of the slot, for a board that
+// retunes its one synthesizer per burst (gotchas 14.6); 0 puts it back
+bool hrc6000_tx_lead(hrc_t *dev, uint8_t steps);
 
 // FM receive (modem-hrc6000.md 8). The audio feed-through is left as it was: see hrc6000_fm_audio()
 bool hrc6000_set_mode_fm_rx(hrc_t *dev);

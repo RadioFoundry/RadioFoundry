@@ -18,6 +18,8 @@
 #include <string.h>
 #include "platform.h"
 #include "board.h"
+#include "hal_watchdog.h"
+#include "../../stub/k22f/k22stub_header.h"	// the stub's image header: one definition, shared with the stub
 #include "k22f_usb_regs.h"
 #include "stub_handoff.h"
 #if CONFIG_USB
@@ -80,6 +82,11 @@ static uint32_t usb_handoff(uint32_t *toggles)
 	return flags;
 }
 
+bool k22f_stub_image_ok(const uint8_t *img, uint32_t len)
+{
+	return k22stub_image_ok(img, len);
+}
+
 bool k22f_enter_stub(uint32_t entry)
 {
 	if (entry < K22F_STUB_RUN_ADDR || entry >= K22F_STUB_RUN_ADDR + K22F_STUB_STAGE_SIZE) {
@@ -91,6 +98,9 @@ bool k22f_enter_stub(uint32_t entry)
 	if (src < K22F_STUB_RUN_ADDR || src + sizeof(stage) > K22F_STUB_RUN_ADDR + K22F_STUB_SPAN) {
 		return false;
 	}
+	if (!k22f_stub_image_ok(stage, sizeof(stage))) {
+		return false;	// not this chip's stub
+	}
 	board_rf_safe();		// transmitter off; the power hold and the display stay as they are
 	// The flash controller runs no command in HSRUN; the stub never steps back up
 	if (!k22f_clock_step_down(true)) {
@@ -98,6 +108,7 @@ bool k22f_enter_stub(uint32_t entry)
 	}
 
 	__disable_irq();
+	hal_watchdog_stop();		// the stub never feeds it
 	SysTick->CTRL = 0;
 	for (unsigned i = 0; i < sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0]); i++) {
 		NVIC->ICER[i] = 0xFFFFFFFFu;

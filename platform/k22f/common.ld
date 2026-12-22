@@ -50,6 +50,8 @@ SECTIONS
 		. = ALIGN(4);
 		_edata = .;
 	} >SRAM_L AT> FLASH
+	/* the end of the .bin (the last section copied into it): the support info's image hash runs __app_base .. here */
+	__image_end = _sidata + SIZEOF(.data);
 
 	.bss :
 	{

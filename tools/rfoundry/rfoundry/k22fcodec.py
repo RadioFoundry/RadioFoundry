@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """K22F: place a radio's own AMBE+2 codec where RadioFoundry wants it, from a stock firmware that spreads it over several parts
-(docs/spec/codec-gd77.md, platform/k22f/codec_desc.h).
+(docs/spec/codec-gd77.md, platform/cortexm/codec_desc.h).
 
 The codec sits in three parts of the radio's stock firmware: a low block (0x4400, the fixed-point helpers), a main block
 (about 69 KB, with a 13 KB stretch of the stock firmware's own code inside it) and a table window (about 78 KB, with two
@@ -12,7 +12,7 @@ code, so the merge:
   * leaves the table window at its stock address (the code reaches its tables through absolute addresses),
   * rewrites the 3 to 6 words that hold a code address (a spec lists them) and the 171 branches that cross between the
     parts (the spec lists those too: each is re-encoded for the new distance),
-  * writes a descriptor at DESC_ADDR (platform/k22f/codec_desc.h) that names the code region and the table window with
+  * writes a descriptor at DESC_ADDR (platform/cortexm/codec_desc.h) that names the code region and the table window with
     their CRC-32.
 
 The spec for each supported stock build is codec_packs/<board>/<profile>.json (format rfoundry-codec-pack/1): addresses,
@@ -30,7 +30,7 @@ import zlib
 
 FLASH_BASE = 0x4000			# flat image offset 0 is this flash address
 CODE_BASE = 0x00055D00			# where the main block goes (the board's memory.ld ends the application here)
-DESC_ADDR = 0x0007B700			# the descriptor (platform/k22f/codec_desc.h)
+DESC_ADDR = 0x0007B700			# the descriptor (platform/cortexm/codec_desc.h)
 DESC_LEN = 0x80
 DESC_MAGIC = 0x43534544			# "DESC"
 DESC_VERSION = 1

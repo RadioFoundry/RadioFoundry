@@ -7,10 +7,10 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include "modem/hrc_common/hrc.h"
+#include "modem/hrc6000/hrc6000.h"
 
 // The microphone on the codec's MIC_P input; 0xE4 = 0x40 (LINEOUT +2 dB, first mic stage 0 dB) + the gain (0..15)
-#define GD77_MIC_INPUT		HRC_MIC_MIC_P
+#define GD77_MIC_INPUT		HRC6000_E0_MIC_P
 #define GD77_MIC_GAIN_BASE	0x40u
 #define GD77_MIC_GAIN		11u
 

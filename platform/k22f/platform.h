@@ -139,12 +139,17 @@ k22f_status_t k22f_flash_erase_sector(uint32_t addr);
 // Program len bytes (addr and len multiples of 4) into erased flash, one longword at a time
 k22f_status_t k22f_flash_program(uint32_t addr, const void *data, uint32_t len);
 
+// --- Crash log (platform/cortexm/crash_cm.c, crash_k22f.c) ---
+#define CRASH_CM_CODE_BASE	0u	// program flash is mapped at 0
+#define CRASH_CM_OWN_STORE		// SRAM_U's .crash_noinit: no .kept section here
+
 // --- System (system.c) ---
 extern const hal_system_t k22f_system;
 // Runtime flash-stub entry (CONFIG_STUB_ENTRY, stub_entry.c, stub_handoff.h): the staging buffer the debug link loads
 // the image into, and the quiesce, park, copy-to-SRAM_L and jump, with the transmitter off first (board_rf_safe)
 uint8_t *k22f_stub_region(uint32_t *size);
 bool k22f_enter_stub(uint32_t entry);
+bool k22f_stub_image_ok(const uint8_t *img, uint32_t len);	// this chip's stub, by its image header
 uint16_t k22f_reset_cause(void);	// the last reset's sources: RCM_SRS0 | RCM_SRS1 << 8 (ftfa_math.h k22f_reset_name)
 void k22f_reset(void) __attribute__((noreturn));
 

@@ -11,9 +11,9 @@ cpu = "MK22FN512"
 # end of this file
 # Built by ci.sh with this platform's compiler when any of its boards is selected: the flash stub CONFIG_STUB_ENTRY loads
 stubs = ["stub/k22f"]
-# Every board's [flash.stub] is its record for that stub (stub/k22stub.py, stub-k22f.md): the SPI NOR on GPIO pins
+# Every board's [flash.stub] is its record for that stub (stub/f4stub.py, stub-k22f.md): the SPI NOR on GPIO pins
 # (pins.h PIN_NOR_*) with its chip select's idle state and write floor, and where an image merged with the codec ends
-board_stub = { tool = "k22stub", keys = ["spi_gpio", "codec_image_end"], optional = [] }
+board_stub = { tool = "f4stub", keys = ["spi_gpio", "codec_image_end"], optional = [], ram_end = 0x20010000 }
 # Linker symbols every board's scripts must define: the codec's area in program flash, which the merge fills
 # (docs/spec/codec-gd77.md)
 codec_symbols = ["__codec_slot", "__codec_slot_end"]
@@ -99,6 +99,6 @@ id = "arm"
 name = "Arm"
 cc = "arm-none-eabi-gcc"
 build = "tools/install-arm-toolchain.sh"
-version = "13.3.rel1"
-sha256 = "95c011cee430e64dd6087c75c800f04b9c49832cc1000127a92a97f9c8d83af4"
-image = "ghcr.io/radiofoundry/rfoundry-arm-ci:13.3.rel1-20261117@sha256:9cc22ddf202dd7f10c133be9d69770e133be5071738b676027df86710ad41971"
+version = "15.2.rel1"
+sha256 = "597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16"
+image = "ghcr.io/radiofoundry/rfoundry-arm-ci:15.2.rel1-20261218@sha256:98154b10556e2432b509b64956fcf7e8cdc3aecb9050af8e7ac35fa364241105"

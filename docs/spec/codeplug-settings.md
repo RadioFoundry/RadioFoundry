@@ -114,6 +114,7 @@ continuation keeps the reserved bytes and the header length as it found them.
 | 0x1800 | Target lists | record list | 0x1800-0x18FF: receive lists of targets ([channel-modes.md](channel-modes.md) 5.3) | none | a kind that uses them built |
 | 0x1900 | Traffic keys | record list | 0x1900-0x1CFF: keys that encrypt traffic, each a system's ([channel-modes.md](channel-modes.md) 5.4) | none | a type that uses them built |
 | 0x1D00 | Zone tags | record list | 0x1D00-0x1DFF: reserved for per-zone mode records ([channel-modes.md](channel-modes.md) 5.6) | none | none yet |
+| 0x1E00 | Bluetooth devices | record list | 0x1E00-0x1E0F: the Bluetooth paired list, oldest first: kind (1 byte, bit 7 set: a choices byte follows the address), address (6 bytes, most significant first), choices (1 byte: bits 0-2 Audio, PTT and keys, Computer link; bit 7 Auto connect), name (the rest, at most 20 bytes). A record with bit 7 clear has no choices byte and takes its kind's defaults ([bluetooth.md](bluetooth.md) 3) | none | Bluetooth in the build (`CONFIG_BT`) |
 
 **Radio's own copy** is the setting's field in the settings store ([settings-store.md](settings-store.md) 3). Every
 scalar key has one (3.2).
@@ -338,9 +339,13 @@ to a radio it sends (`areaForWrite`):
 | Case | What goes to the radio |
 |---|---|
 | The radio's area is of a newer version | The radio's own, untouched |
-| The edit changed no key | The radio's own. A file opened before the radio's menu changed a key doesn't put the old value back |
+| A file or draft was opened, or the destination radio changed | The file's valid area, including its channel tags and systems |
+| The codeplug was read from or successfully written to this connection, and the edit changed no key | The radio's own. An unchanged key doesn't put an old menu value back |
 | The edit changed keys and the radio has a valid area | The radio's area with only those keys set or removed. Every other key keeps the radio's value |
 | The edit changed keys and the radio has no valid area | The file's area |
+
+The merge baseline applies only to the radio connection that supplied it. Opening a file or draft clears that
+association. A successful write establishes a new baseline; a different or unknown chip UID clears it.
 
 ## 8. The native codeplug
 

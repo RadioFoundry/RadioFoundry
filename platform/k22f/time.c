@@ -8,6 +8,11 @@
 // time keeps running without a jump. Every clock plan here has a whole number of cycles per millisecond.
 #include "platform.h"
 #include "hal_time.h"
+#include "hal_watchdog.h"
+#include "config.h"
+#if CONFIG_CRASH_LOG
+#include "app/watchdog.h"
+#endif
 #include "FreeRTOS.h"
 #include "task.h"
 
@@ -79,6 +84,11 @@ void hal_delay_ms(uint32_t ms_)
 {
 	if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
 		vTaskDelay(pdMS_TO_TICKS(ms_));
+	} else if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) {
+		for (uint32_t i = 0; i < ms_; i++) {	// start-up: no idle task yet, so the waits feed the watchdog
+			hal_delay_us(1000u);
+			hal_watchdog_feed();
+		}
 	} else {
 		hal_delay_us(ms_ * 1000u);
 	}
@@ -89,4 +99,15 @@ void vApplicationTickHook(void)
 	uint32_t s = k22f_irq_save();
 	fold();
 	k22f_irq_restore(s);
+}
+
+// The tick interrupt: the hang check first (crash-log.md 1.1), as on the STM32F4 (platform/stm32f4/time.c has why)
+void xPortSysTickHandler(void);
+void SysTick_Handler(void);
+void SysTick_Handler(void)
+{
+#if CONFIG_CRASH_LOG
+	watchdog_tick();
+#endif
+	xPortSysTickHandler();
 }

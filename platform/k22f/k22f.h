@@ -190,6 +190,9 @@ typedef enum IRQn {
 #define WDOG_TOVALL		K22F_REG16(WDOG_BASE + 0x6)
 #define WDOG_REFRESH		K22F_REG16(WDOG_BASE + 0xC)
 #define WDOG_UNLOCK		K22F_REG16(WDOG_BASE + 0xE)
+#define WDOG_TMROUTH		K22F_REG16(WDOG_BASE + 0x10)	// the running count
+#define WDOG_TMROUTL		K22F_REG16(WDOG_BASE + 0x12)
+#define WDOG_PRESC		K22F_REG16(WDOG_BASE + 0x16)	// bits 10:8: the clock divided by this + 1
 #define WDOG_UNLOCK_KEY1	0xC520u
 #define WDOG_UNLOCK_KEY2	0xD928u
 #define WDOG_REFRESH_KEY1	0xA602u
