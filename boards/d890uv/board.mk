@@ -16,15 +16,15 @@ BOARD_YSF_VW_OWN := y
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks drivers/flash/nand_fota
 # The 160x128 panel in 16 colors (display_d890uv.c): the 4 bpp frame buffer, as on the other radios of this panel size
-# The start task's deepest chain (make stack-check, with the port's 212 and the 128 margin: 2,540 bytes, with DMR 2,920
-# in the deepest configuration, UI_SETTINGS off; the Bluetooth service's saves run there) needs more than the default 640 words, and the radio task's 2,896 more than
-# its DMR default of 776 words.
+# The start task's deepest chain (make stack-check, with the port's 212 and the 128 margin: 2,540 bytes, with DMR 2,936
+# in the deepest configuration) needs more than the default 640 words, and the radio task's 2,980 more than its DMR
+# default of 776 words.
 # Bench knobs, e.g. D890UV_DEFS="-DD890UV_TAP_INVERT=0" (tap_d890uv.c)
 D890UV_DEFS ?=
 MCU_DEFS   += $(D890UV_DEFS)
 # Expanded when used (MCU_DEFS is a recursive variable here): CONFIG_DMR is set after this file is read. The radio
-# task's deepest chain (a scan tuning P25 starts the SCT's PCM through the audio mux) is 2956 bytes: 828 words
-MCU_DEFS   += $(if $(filter y,$(CONFIG_DMR)),-DSTART_TASK_STACK=730 -DRADIO_TASK_STACK=828,-DSTART_TASK_STACK=672)
+# task's deepest chain (a scan tuning P25 starts the SCT's PCM through the audio mux) is 2980 bytes: 832 words
+MCU_DEFS   += $(if $(filter y,$(CONFIG_DMR)),-DSTART_TASK_STACK=740 -DRADIO_TASK_STACK=832,-DSTART_TASK_STACK=672)
 # The UI task's deepest chain is 1736 bytes: with make stack-check's overhead and margin, 519 words; 522 leaves room
 # for FOTA's few more bytes
 MCU_DEFS   += -DUI_TASK_STACK_WORDS=522
