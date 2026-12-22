@@ -37,8 +37,8 @@ quick changes therefore never reads back a value from before its own last change
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
 | `key_beep` | on | `radio_req_beep(BEEP_KEY)` sounds |
-| `talk_permit` | on | DMR: the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
-| `sig_dmr[3]`, `sig_fm[3]` | default | signaling tones (4.3): where the start of transmission, end of transmission and reception end tones sound, in DMR and in FM: default, off, speaker, on air, speaker + air |
+| `talk_permit` | on | DMR, P25, NXDN and YSF voice calls use the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
+| `sig_dmr[3]`, `sig_fm[3]`, `sig_air[3][3]` | default | signaling tones (4.3): where the start of transmission, end of transmission and reception end tones sound in DMR, FM, P25, NXDN and YSF. The choices are default, off, speaker, on air, speaker + air |
 | `sig_hz[3][10]`, `sig_ms[3][10]` | none | signaling tones: each event's chain of ten steps, a frequency in Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends the chain; no step = the event's standard sound) |
 | `vox` | off | off, on channels whose codeplug entry allows it, on every FM channel (CONFIG_VOX) |
 | `vox_level` | 5 | sensitivity 1 (loud voice needed) to 10 |
@@ -518,10 +518,10 @@ transmission. The board answers the hand mic's hello through the tunnel. The hos
 |---|---|---|
 | key | 1000 Hz 25 ms | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
 | error | 400 Hz 150 ms | UI errors |
-| TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
+| TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted. P25, NXDN and YSF voice calls sound the tone at key-up (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
 | TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while DMR transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). The same conditions as the TX permit |
 | TX deny | 300 Hz 400 ms | any TX refusal but a busy channel (3.1), unless Settings > Sound > TX denied tone is off (settings area key 0x0006) |
-| call end | 1200 Hz 50 ms, 900 Hz 70 ms | DMR: a played call ended (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
+| call end | 1200 Hz 50 ms, 900 Hz 70 ms | A played DMR, P25, NXDN or YSF call ended (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
 | TOT warning | 1000 Hz 100 ms twice | 3.2, unless Settings > Sound > TOT warning tone is off (settings area key 0x0004) |
 | battery low | 800 Hz, 600 Hz | entering low, then every 2 min, unless Settings > Sound > Battery tone is off (settings area key 0x0005) |
 | battery critical | 600 Hz three times | entering critical, then every 30 s; the same setting as battery low |
@@ -726,15 +726,16 @@ Stored in `settings_t.sound_flags` (`SETTINGS_SOUND_HANDSET_SPK`); a record writ
 
 ### 4.3 Signaling tones (CONFIG_SIG_TONES)
 
-Short tone sequences at three events, on the speaker, on air or both, set separately for DMR and for FM
-(`core/radio/sigtone.h`, Settings > Sound). Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
+Short tone sequences at three events, on the speaker, on air or both, set separately for DMR, FM, P25, NXDN and YSF
+(`core/radio/sigtone.h`, Settings > Signaling tones). Each event has one sequence shared by all modes.
+YSF room commands and P25 control bursts bypass the voice tones. Each sequence is up to 10 steps of `{Hz, ms}` (`SIG_STEPS`), at most 900 ms in
 all (`SIG_MAX_MS`), a pause being a step of 0 Hz: the shape of the rows of a CPS alert tone page.
 
 | Event | Where it fires | Default (the output setting 0) |
 |---|---|---|
-| start (`SIG_EV_BEGIN`) | DMR: the talk permit's place. FM: when the transmitter keys | DMR: the talk permit (`talk_permit`). FM: none |
-| end (`SIG_EV_END`) | DMR: our transmission is over. FM: PTT released | DMR: none. FM: the roger beep, if `roger_beep` is on |
-| idle (`SIG_EV_IDLE`) | DMR: a call heard ended. FM: the squelch closed after a reception | DMR: the call end beep. FM: none |
+| start (`SIG_EV_BEGIN`) | At the talk permit for digital voice, or at key-up for FM | DMR, P25, NXDN and YSF use the talk permit (`talk_permit`). FM: none |
+| end (`SIG_EV_END`) | PTT released | Silent on digital voice. FM uses the roger beep if `roger_beep` is on |
+| idle (`SIG_EV_IDLE`) | A played digital call ends or the FM squelch closes after reception | Digital voice uses the call end beep. FM stays silent |
 
 Output (`sig_out_t`): *default* leaves the row above as it was and an older settings record reads it, *off* silences
 the event (the talk permit, the call end beep and the roger beep included), *speaker*, *on air* and *speaker + air*
@@ -760,21 +761,27 @@ and carried but do nothing.
 |---|---|
 | DMR start | `ambeVoiceTxTone` is asked for as PTT goes down; the encoder sends the sequence in place of the microphone from the transmission's first block, after the headers. The encoder waits for room in its queue (`AMBE_VOICE_QUEUE`, 8 frames) before each block of the tone, so none of it is lost to an overflow |
 | DMR end | asked for as PTT is let go while on air, with the microphone muted after it (`final`). The call stack holds the over open while the source is busy (`dmr_voice_source_t.busy`: the tone not yet pulled), one superframe at a time, at most `DMR_CALL_TX_TAIL_HOLDS` (3, about 1.1 s). A time-out ends the over at once |
+| P25, NXDN and YSF start | The radio requests the tone before starting the encoder. P25 waits for a trunked grant when required. P25 and YSF VW use `imbeVoiceTxTone`. NXDN and YSF DN use `ambeVoiceTxTone` on the MCU voice path, as DMR does. |
+| P25, NXDN and YSF end | On PTT release the radio waits for the engine to take the final tone frame before requesting the terminator. The wait is bounded by `AIR_END_MAX_MS` (1600 ms) and the TX time-out still applies. The local copy plays after TX shuts down. |
 | FM end | `roger_poll` steps through the sequence with `hal_radio_t.tx_tone`, from each step's own start (a step begins at the first poll, `RADIO_POLL_MS`, after its time), then unkeys. The default is the two step roger beep. A board with no `tx_tone` sends none |
 
-The tone is encoded as a tone frame (`VOCODER_OPT_TONE_FRAMES`) with the noise reduction off while it plays, and the
+On boards where the modem handles AMBE voice internally, the firmware cannot insert an on-air AMBE tone.
+The MCU AMBE encoder sends the tone as a tone frame (`VOCODER_OPT_TONE_FRAMES`) with the noise reduction off while it plays, and the
 options are put back after it. AMBE is a speech codec: a steady tone passes, a sequence of steps shorter than about
 60 ms is two or three frames each and may sound rough, and what another make's radio does with a tone frame is not
-specified here. A start tone is sent with the host's audio (USRP) never, and a start tone longer than the encoder queue
+specified here. Host audio (USRP) bypasses the tones. A start tone longer than the encoder queue
 can hold waits for the call stack, which delays the voice that much. The tone counts in the TX time-out.
 
-The DMR on air copy carries `SIG_AIR_GUARD_MS` (60 ms) of silence on its outer side before a start tone and `SIG_AIR_END_GUARD_MS` (100 ms) after an end tone, which a receiver slow to close its audio cut now and then at 60. A
+The digital on-air copy carries `SIG_AIR_GUARD_MS` (60 ms) of silence on its outer side before a start tone and `SIG_AIR_END_GUARD_MS` (100 ms) after an end tone, which a receiver slow to close its audio cut now and then at 60. A
 link that drops the first or last frames of a transmission (a hotspot, a repeater that opens late) then loses the
 silence and not the tone. The guard counts in the tone's length for the tail hold: 900 ms and the longer guard (1000 ms) are inside the
-three superframes (1080 ms) the over is held for.
+three superframes (1080 ms) of the DMR tail hold.
 
 On the speaker the start tone follows the board. A board with `CAP_BEEP_NOT_ON_AIR` plays a DMR start tone before
-keying, in the talk permit's hold (`permit_before_key`). A board with `CAP_BEEP_NOT_IN_FM_TX` plays the FM start tone on
+keying, in the talk permit's hold (`permit_before_key`). On these boards P25, NXDN and YSF voice calls wait for the speaker and
+queued audio for at least 40 ms and up to `SIG_MAX_MS` + 300 ms. A trunked P25 call starts the tone at the grant.
+Releasing PTT during the tone cancels key-up and returns any grant. During the hold, the VFO rejects TX frequency
+changes and the radio defers reference trim retuning. A board with `CAP_BEEP_NOT_IN_FM_TX` plays the FM start tone on
 the speaker before keying (`fm_start_before_key`): it can't play the speaker while it transmits FM (it gates the codec's
 speaker PCM because the ring playback mixes into the modulator, or it switches the speaker amplifier off). The two flags
 are independent: a radio can play beeps in one mode's transmission and not the other's, and the flag is set whether or
@@ -1002,7 +1009,8 @@ The hook returns whether the board takes the trim at the next tune. A board that
 one that applies it when it tunes returns true, and the caller (the UI, the debug link) then asks the radio task to
 tune again (`radio_req_retune`, the `RREQ_RETUNE` request). A tune ends a reception in progress, so the radio task tunes
 once the trim has held still `RADIO_RETUNE_SETTLE_MS` (400 ms), not at each step: when idle, after an APRS
-transmission, or at the end of a transmission or the hotspot. Until then the hotspot or a transmission in progress
+transmission, after a P25, NXDN or YSF talk permit before keying (4.3: the tune would end it), or at the end of a
+transmission or the hotspot. Until then the hotspot or a transmission in progress
 keeps the trim it started with on receive. The RF chips' bus stays the radio task's.
 
 The value is a correction to enter by hand: measure the carrier against a reference (a frequency counter, a service

@@ -33,6 +33,7 @@ slicer (mode fsk4) is not used: at 2400 baud it loses frames of an over the disc
 - at least as many frames as the over's length gives, less MISSING_FRAMES (80 ms a frame at both rates);
 - voice frames handed on; at most MAX_CRC_FAIL SACCH and FACCH1 CRC failures;
 - on the radio: nxdn.tx_calls one more, no nxdn.tx_underruns.
+- With the default digital start tone, one permit when enabled and the tone volume is up, otherwise none.
 Skipped where the radio's air interface can't transmit the rate (`nxdn.fit4800` / `nxdn.fit9600` without TX).
 
 test_nxdn_rx_from_bench[9600|4800] (opt-in: --allow-rf --allow-service-stop --nxdn-mhz MHz; the bench transmits, the
@@ -319,7 +320,8 @@ def test_nxdn_tx_off_air(radio, sdr_bench, pytestconfig, rate):
                                what=f"NXDN at {rate} bit/s on the VFO")
             assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
             radio.lowest_power()
-            over = key_over(radio, sdr_bench, mhz, rate, v)
+            with radio.check_talk_permit():
+                over = key_over(radio, sdr_bench, mhz, rate, v)
         finally:
             L.nxdn_settings(**old)
     check_over(over, rate, TEST_RAN, TEST_UNIT, TEST_GROUP)
@@ -447,11 +449,19 @@ def rx_call(radio, sdr_bench, pytestconfig, rate, frames, extra=(), before=None)
                 n = len(data) * 4
                 assert n <= FSK4_HEX_MAX, f"the call holds {n} symbols, past {FSK4_HEX_MAX}"
                 # clip_hz: a bench board's deviation limit, which the 9600 bit/s shape's overshoot passes
+                tones = radio.view(["audio", "features"])
                 tx = sdr_bench.tx_start("fsk4", mhz, None, air="nxdn", max_s=n / baud + 2, symbols=n, hex=data.hex(), shape=SHAPE,
                                         baud=baud, dev_hz=dev, clip_hz=4064)
+                heard = False
+                end = time.monotonic() + n / baud + 1.0
+                while time.monotonic() < end and not tx.over.is_set() and not heard:
+                    heard = radio.view(["nxdn"]).get("nxdn.played") == "1"
+                    time.sleep(0.1)
                 tx.wait(n / baud + 30)
             time.sleep(0.6)
             v1 = radio.view(["core", "nxdn"])
+            if heard:
+                radio.check_voice_tones(tones)
         finally:
             L.nxdn_settings(**old)
     return v0, v1

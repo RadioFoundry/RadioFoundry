@@ -230,6 +230,8 @@ order ([nxdn-codeplug.md](nxdn-codeplug.md)). The debug settings apply to the VF
 | Bandwidth | 12.5 kHz | | radios set 12.5 kHz at both rates (9) |
 | Talk-around | | | not a setting: the frames are inbound either way (table 5.2-2) |
 
+Both rates use the NXDN start, end and idle outputs in [Signaling tones](radio-features.md#43-signaling-tones-config_sig_tones).
+
 ### 6.3 What it shows
 
 | Where | What |

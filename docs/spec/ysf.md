@@ -242,6 +242,7 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 | Memory | The engine runs in P25's memory where P25's isn't lent to the vocoder, else in one block it shares with NXDN (`radio_air_mem.c`): one air mode runs at a time |
 | Voice | The DMR side's voice path, shared with NXDN (`radio_air_voice.c`, [air-interface.md](air-interface.md) 7.1): the vocoder the board hosts, or on a board whose baseband plays the voice (`CAP_MODEM_VOICE`) the modem's play and record hooks, with the speaker path opened while a call plays, as [nxdn.md](nxdn.md) 5 describes (`radioCoreTestAirModemVoice`) |
 | PTT | Refused without a callsign (`TXDENY_NO_CALLSIGN`, 5.2), without the vocoder where DN is sent (`TXDENY_NO_CODEC`; VW needs no stock codec), and where the provider can't transmit the profile |
+| Signaling tones | DN and VW voice calls share the YSF start, end and idle outputs ([radio-features.md](radio-features.md) 4.3). With `CAP_BEEP_NOT_ON_AIR`, the tone plays before key-up and releasing PTT during the tone cancels transmission. Room commands bypass the permit. |
 | Scan, dual watch | As NXDN: a stop holds on a call it would play. Dual watch pairs a YSF channel with any other mode's (FM, DMR, P25, NXDN, YSF): one receiver alternates, each look starts that channel's engine or the DMR stack and stops the other first, never two at once (`radioCoreTestAir`); a radio with a second receiver gives it the FM or DMR channel and alternates the main one only between two air channels |
 
 ### 5.1 The DG-ID squelch

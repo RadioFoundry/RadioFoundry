@@ -23,6 +23,7 @@ for the host) decodes the symbols. Pass criteria:
 - at least as many frames as the over's length gives, less MISSING_FRAMES (100 ms a frame);
 - voice frames handed on; at most MAX_FICH_FAIL FICH failures;
 - on the radio: ysf.tx_calls one more, no ysf.tx_underruns.
+- With the default digital start tone, one permit when enabled and the tone volume is up, otherwise none.
 Skipped where the radio's air interface can't transmit YSF (`ysf.fit` without TX) or the radio has no callsign
 (`ysf.callsign` empty: PTT is refused, ysf.md 5.2). Parametrized by what PTT sends: [dn] DN (DT 2), [vw] VW (DT 3,
 ysf.md 5.5: the full-rate vocoder encodes the mic; `ysf.vw_tx_encoded` grows, no `ysf.vw_tx_dropped`).
@@ -352,7 +353,8 @@ def tx_over(radio, sdr_bench, pytestconfig, vw, before=None):
         if before is not None:
             before()
         v0.update(radio.view(["ysf", "ysf_rx"]))
-        lines, stats, grew = key_off_air(radio, sdr_bench, mhz, v0, lambda: radio.ptt_for(PTT_S))
+        with radio.check_talk_permit():
+            lines, stats, grew = key_off_air(radio, sdr_bench, mhz, v0, lambda: radio.ptt_for(PTT_S))
     print(f"\nysf tx ({'VW' if vw else 'DN'}): radio {grew}; decoded {stats}")
     return lines, stats, v0, grew
 
@@ -433,6 +435,7 @@ def rx_call(radio, sdr_bench, pytestconfig, call, kind, frames, pos=None, voice_
             v0 = radio.view(["core", "ysf", "ysf_rx"])     # before() may reset the counters
         with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
             data, n = bench_call(tmp, pytestconfig, call, kind, frames, TEST_DGID, pos, voice_file)
+            tones = radio.view(["audio", "features"])
             tx = sdr_bench.tx_start("fsk4", mhz, None, air="ysf", max_s=n / BAUD + 2, symbols=n, hex=data, shape="rrc",
                                     baud=BAUD, dev_hz=DEV_HZ, clip_hz=4064)
             # The call's flags (played, VW) and the caller's position show while it is heard only: the last view
@@ -447,6 +450,8 @@ def rx_call(radio, sdr_bench, pytestconfig, call, kind, frames, pos=None, voice_
             tx.wait(n / BAUD + 30)
         time.sleep(0.6)
         v1 = radio.view(["core", "ysf", "ysf_rx"])
+        if heard.get("ysf.played") == "1":
+            radio.check_voice_tones(tones)
     d = {k: (as_int(v1.get("ysf." + k)) or 0) - (as_int(v0.get("ysf." + k)) or 0) for k in RX_KEYS}
     return v0, v1, heard, d
 

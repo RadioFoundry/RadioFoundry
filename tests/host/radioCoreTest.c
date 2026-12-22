@@ -4868,6 +4868,7 @@ static void test_ui_requests(void)
 uint32_t hal_millis(void) { return now; }
 void hal_delay_ms(uint32_t ms) { now += ms; }	// the PA sweep op's wait
 void radio_get_view(radio_view_t *v) { *v = sm.view; }
+void radio_get_channel_profile(channel_t *ch) { *ch = sm.view.ch; }
 uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
 void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }
@@ -5975,12 +5976,13 @@ static void test_ui_glue(void)
 	      sv.sig_dmr[SIG_EV_IDLE] == SIG_OUT_DEFAULT);
 	memset(sr.sig_dmr, 0, sizeof sr.sig_dmr);
 	memset(sr.sig_fm, 0, sizeof sr.sig_fm);
+	memset(sr.sig_air, 0, sizeof sr.sig_air);
 	memset(sr.sig_hz, 0, sizeof sr.sig_hz);
 	memset(sr.sig_ms, 0, sizeof sr.sig_ms);
 	radio_set_settings(&sr);
 	run(20);
 	CHECK(sm.set.sig_dmr[SIG_EV_BEGIN] == SIG_OUT_DEFAULT && sm.set.sig_ms[SIG_EV_END][1] == 0);
-	// Set from the menu (docs/spec/codeplug-settings.md 5.2): a job writes the event's record, 17 bytes with the
+	// Set from the menu (docs/spec/codeplug-settings.md 5.2): a job writes the event's record with the
 	// outputs first, and the radio core takes the change as the radio's own; a step goes whole
 	n_ev = 0;
 	CHECK(ui_svc_setting_set(UI_SET_SIG_STEP, UI_SIG_STEP(SIG_EV_END, 1, 1570, 40)) && storage_job_busy());
@@ -6059,6 +6061,7 @@ static void test_ui_glue(void)
 	radio_get_settings(&sr);
 	memset(sr.sig_dmr, 0, sizeof sr.sig_dmr);
 	memset(sr.sig_fm, 0, sizeof sr.sig_fm);
+	memset(sr.sig_air, 0, sizeof sr.sig_air);
 	memset(sr.sig_hz, 0, sizeof sr.sig_hz);
 	memset(sr.sig_ms, 0, sizeof sr.sig_ms);
 	radio_set_settings(&sr);
@@ -6900,6 +6903,29 @@ static void test_side_keys(void)
 	ui_svc_keys_poll();
 }
 
+static void test_air_outputs(void)
+{
+	settings_t sv;
+	setup_codeplug();
+	start();
+	// The three new outputs share the chain, but setting one preserves the other modes.
+	for (unsigned m = 0; m < SIG_MODE_COUNT; m++) {
+		uint8_t id = UI_SET_SIG_AIR + m * SIG_EV_COUNT;
+		CHECK(ui_svc_setting_get(id + SIG_EV_END) == SIG_OUT_DEFAULT);
+		CHECK(!ui_svc_setting_set(id + SIG_EV_IDLE, SIG_OUT_AIR));
+		CHECK(ui_svc_setting_set(id + SIG_EV_END, SIG_OUT_LOCAL + m));
+		storage_job_poll();
+		run(20);
+	}
+	settings_read(&sv);
+	for (unsigned m = 0; m < SIG_MODE_COUNT; m++) {
+		CHECK(ui_svc_setting_get(UI_SET_SIG_AIR + m * SIG_EV_COUNT + SIG_EV_END) == (int)(SIG_OUT_LOCAL + m));
+		CHECK(kv_sig[SIG_EV_END][32 + m] == SIG_OUT_LOCAL + m && sv.sig_air[m][SIG_EV_END] == SIG_OUT_LOCAL + m);
+	}
+	CHECK(sm.set.sig_dmr[SIG_EV_END] == SIG_OUT_DEFAULT);
+	kv_sig_len[SIG_EV_END] = -1;
+}
+
 // Switching off with ARS on (gotcha 7.4): the radio core holds the power off until the deregistration is on air, as
 // app.c's power_off() waits on radio_power_off_busy() before it drops the latch (the DM-1701 and MD-380 knob)
 static void test_power_off_ars(void)
@@ -7466,7 +7492,7 @@ static void test_factory_reset(void)
 	CHECK(settings_flush());
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(452);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(sizeof(settings_t) + 20 * SETTINGS_PAGES);	// records committed, native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
@@ -8071,6 +8097,74 @@ static bool scan_holds_on(uint16_t number, uint32_t ms, uint16_t *visits)
 }
 #endif
 
+#if CONFIG_AIR
+#if CONFIG_IMBE
+#include "imbe/imbeVoice.h"
+#endif
+// One check against each real voice path, with the radio and the provider on the simulated clock.
+static void check_air_tones(sig_mode_t mode)
+{
+	radio_settings_t was, s;
+	beep_stats_t before, after;
+	radio_get_settings(&was);
+	s = was;
+	s.sig_air[mode][SIG_EV_BEGIN] = SIG_OUT_AIR;
+	s.sig_air[mode][SIG_EV_END] = SIG_OUT_BOTH;
+	s.sig_hz[SIG_EV_BEGIN][0] = 900;
+	s.sig_ms[SIG_EV_BEGIN][0] = 30;
+	s.sig_hz[SIG_EV_END][0] = 1200;
+	s.sig_ms[SIG_EV_END][0] = 45;
+	radio_set_settings(&s);
+	run(40);
+	beep_get_stats(&before);
+#if CONFIG_IMBE
+	imbeVoiceResetStats();
+#endif
+	req(RREQ_PTT, 1);
+	run(200);
+#if CONFIG_IMBE
+	bool full_rate = mode == SIG_P25;
+#if CONFIG_YSF
+	full_rate |= mode == SIG_YSF && sm.view.ysf.tx_vw;
+#endif
+	if (full_rate) {
+		imbe_voice_stats_t v;
+		imbeVoiceGetStats(&v);
+		// Only the start tone can produce non-silent frames over the simulated silent microphone.
+		CHECK(v.tx_encoded > v.tx_silent + v.tx_dropped + v.tx_skipped && !v.tx_mic_peak);
+	} else
+#endif
+	{
+		const dmr_voice_source_t *src = ambeVoiceSource();
+		CHECK(src->busy(src->ctx));
+	}
+	run(200);
+	beep_get_stats(&after);
+	CHECK(sm.view.state == RS_TX && hw.keyed && after.played == before.played);
+	req(RREQ_PTT, 0);
+	run(300);
+	CHECK(sm.air_end_ms && hw.keyed);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played);
+	run(1000);	// the engine drained the end tone before the 1600 ms backstop
+	beep_get_stats(&after);
+	CHECK(!hw.keyed && !sm.air_end_ms && sm.view.state == RS_IDLE);
+	CHECK(after.played == before.played + 1 && after.last == BEEP_CUSTOM);
+	s.sig_air[mode][SIG_EV_BEGIN] = SIG_OUT_OFF;
+	s.sig_air[mode][SIG_EV_END] = SIG_OUT_OFF;
+	radio_set_settings(&s);
+	run(40);
+	req(RREQ_PTT, 1);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	beep_get_stats(&after);
+	CHECK(!hw.keyed && after.played == before.played + 1);
+	radio_set_settings(&was);
+	run(40);
+}
+#endif
+
 #if CONFIG_P25
 // ---- P25 conventional in the radio core (docs/spec/p25.md 7): the far radio is a P25 engine on the other fake
 // provider; it transmits calls the radio under test hears, and hears what the radio sends ----
@@ -8217,8 +8311,12 @@ static void test_p25_rx(void)
 	CHECK(aud.started);			// the voice stream plays it
 	p25_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25.rx=1\np25.played=1\n") != NULL && strstr(buf, "p25.src=1001\np25.dst=77\n") != NULL);
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
 	p25_engine_tx_stop(&far_eng);
 	run(600);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_CALL_END);
 	CHECK(!far_tx && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
 	CHECK(v->flags == RADIO_P25_ON && v->src == 1001 && v->dst == 77);	// the last call heard stays
 	CHECK(sm.view.last_rx_ms != 0);
@@ -8257,8 +8355,18 @@ static void test_p25_rx(void)
 	run(600);
 	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_P25_RX) && !(v->flags & RADIO_P25_PLAYED) && v->dst == 77);
 	CHECK(!hw.led[LED_GREEN] && !radio_view_wakes(&sm.view));
+	beep_get_stats(&b0);
 	p25_engine_tx_stop(&far_eng);
 	run(600);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);
+	// A custom idle tone replaces the default even with the call end switch off.
+	radio_settings_t tones;
+	radio_get_settings(&tones);
+	tones.tones_off |= 1;
+	tones.sig_air[SIG_P25][SIG_EV_IDLE] = SIG_OUT_LOCAL;
+	radio_set_settings(&tones);
+	run(20);
 	// Talk group 5: played
 	far_begin(P25_NAC_DEFAULT, 1003, false, 5);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
@@ -8267,6 +8375,12 @@ static void test_p25_rx(void)
 	CHECK((v->flags & RADIO_P25_PLAYED) && v->dst == 5 && hw.led[LED_GREEN]);
 	p25_engine_tx_stop(&far_eng);
 	run(600);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_CUSTOM);
+	tones.sig_air[SIG_P25][SIG_EV_IDLE] = SIG_OUT_DEFAULT;
+	radio_set_settings(&tones);
+	run(20);
+	beep_get_stats(&b0);
 	// A unit call to us (unit_id 0: the radio's DMR ID): played, shown as a unit call
 	far_begin(P25_NAC_DEFAULT, 1004, true, own_dmr_id);
 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
@@ -8276,6 +8390,8 @@ static void test_p25_rx(void)
 	CHECK(v->dst == own_dmr_id && v->src == 1004);
 	p25_engine_tx_stop(&far_eng);
 	run(600);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);	// the default obeys the call end switch
 	// ... and to someone else: not played
 	far_begin(P25_NAC_DEFAULT, 1004, true, 4242);
 	far_call(600);
@@ -8481,6 +8597,199 @@ static void test_p25_tx_over_rx(void)
 static bool modem_unsupported(void)
 {
 	return true;
+}
+
+// The talk permit on P25 (#803), as DMR's: Settings > Sound's switch, the channel's "no beep", the mode's start
+// tone. Played as the transmitter keys; on a board whose beeps can't sound on air, first, and the key-up waits for it
+static void test_p25_permit(void)
+{
+	beep_stats_t b0, b1;
+	radio_settings_t sr;
+
+	radio_p25_end();	// release the previous test's stream before start clears the simulated audio device
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	aud.feed = true;	// the beeps play out on the PCM stream, so the hold before keying ends as on the radio
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running());
+	check_air_tones(SIG_P25);
+
+	// Beeps that sound on air: the permit as it keys
+	beep_get_stats(&b0);
+	int calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == calls + 1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// The switch off, then a no-beep channel: none. The debug link's audio section says which (beep.talk_permit), so
+	// a bench test can tell "off" from "didn't play"
+	static char dl[1024];
+	dl_text_t t;
+	dl_text_init(&t, dl, sizeof dl);
+	debuglink_view_audio(&t);
+	CHECK(strstr(dl, "beep.talk_permit=1\n") != NULL && strstr(dl, "beep.sig=000\n") != NULL);
+	ui_svc_apply(UI_SET_TALK_PERMIT, 0);
+	run(20);
+	dl_text_init(&t, dl, sizeof dl);
+	debuglink_view_audio(&t);
+	CHECK(strstr(dl, "beep.talk_permit=0\n") != NULL);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played && sm.view.state == RS_IDLE);
+	ui_svc_apply(UI_SET_TALK_PERMIT, 1);
+	chans[3].no_beep = true;
+	req(RREQ_RELOAD, 0);
+	run(100);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played && sm.view.state == RS_IDLE);
+	chans[3].no_beep = false;
+	req(RREQ_RELOAD, 0);
+	run(100);
+
+	// The P25 speaker setting selects the custom start tone
+	radio_get_settings(&sr);
+	sr.sig_air[SIG_P25][SIG_EV_BEGIN] = SIG_OUT_LOCAL;
+	sr.sig_hz[SIG_EV_BEGIN][0] = 910;
+	sr.sig_ms[SIG_EV_BEGIN][0] = 10;
+	radio_set_settings(&sr);
+	run(20);
+	dl_text_init(&t, dl, sizeof dl);
+	debuglink_view_audio(&t);
+	CHECK(strstr(dl, "beep.sig=200\n") != NULL);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1 && b1.last == BEEP_CUSTOM);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	sr.sig_air[SIG_P25][SIG_EV_BEGIN] = SIG_OUT_DEFAULT;
+	sr.sig_hz[SIG_EV_BEGIN][0] = 0;
+	sr.sig_ms[SIG_EV_BEGIN][0] = 0;
+	radio_set_settings(&sr);
+	run(20);
+
+	// Beeps that can't sound on air: the short permit first, the key-up once it is over
+	uint32_t caps = board.caps;
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	beep_get_stats(&b0);
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.state != RS_TX);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT_SHORT && beep_busy());
+	int waited = 0;
+	while (!hw.keyed && waited < 2000) {
+		run(10);
+		waited += 10;
+	}
+	// Keyed as the beep ends (about 80 ms here), not at the hold's limit
+	CHECK(hw.keyed && sm.view.state == RS_TX && hw.tx_calls == calls + 1 && waited >= 40 && waited < 400);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1);	// once: none again as it keys
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// Let go during the permit: it never keys
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(10);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(hw.tx_calls == calls && !hw.keyed && sm.view.state == RS_IDLE);
+
+	// A reference trim change comes due during the permit (RREQ_RETUNE): its tune waits, as it does for a transmission,
+	// so the press still keys, and the tune follows the transmission
+	req(RREQ_RETUNE, 0);
+	run(RADIO_RETUNE_SETTLE_MS - 10);
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);			// due 10 ms into the permit
+	CHECK(sm.air_permit_ms != 0 && sm.retune_due && !hw.keyed);
+	run(20);
+	CHECK(sm.air_permit_ms != 0 && sm.retune_due && !hw.keyed);
+	run(400);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == calls + 1 && sm.retune_pending);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && !sm.retune_due && !sm.retune_pending);
+	// ... and PTT let go during that permit: nothing keys, and the tune comes then
+	int tunes = hw.rx_calls;
+	req(RREQ_RETUNE, 0);
+	run(RADIO_RETUNE_SETTLE_MS - 10);
+	req(RREQ_PTT, 1);
+	run(20);
+	CHECK(sm.air_permit_ms != 0 && sm.retune_due && hw.rx_calls == tunes);
+	req(RREQ_PTT, 0);
+	run(100);
+	CHECK(hw.tx_calls == calls + 1 && !hw.keyed && !sm.retune_due && hw.rx_calls == tunes + 1);
+
+	// The VFO's TX frequency doesn't change during the permit, as it doesn't while transmitting: the key-up is on the
+	// frequency the radio shows
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 446100000);
+	req(RREQ_MODE, RADIO_MODE_P25);
+	run(100);
+	CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running());
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.air_permit_ms != 0 && !hw.keyed);
+	req(RREQ_VFO_TX, 451000000);
+	CHECK(sm.view.ch.tx_hz == 446100000);
+	run(400);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_hz == 446100000 && sm.view.ch.tx_hz == 446100000);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_VFO, 0);
+	run(100);
+	CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running() && sm.view.state == RS_IDLE);
+
+	// The engine gone under the permit other than by a tune: the press is refused once the permit is over, as PTT is
+	// with no engine, and nothing keys
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.air_permit_ms != 0 && radio_p25_running());
+	radio_p25_end();
+	run(600);
+	CHECK(sm.air_permit_ms == 0 && sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	CHECK(!hw.keyed && hw.tx_calls == calls);
+	req(RREQ_PTT, 0);
+	req(RREQ_CH_STEP, 1);
+	req(RREQ_CH_STEP, -1);
+	run(300);
+	CHECK(radio_p25_running() && sm.view.state == RS_IDLE);
+
+	// The switch off: keyed at once, no beep
+	ui_svc_apply(UI_SET_TALK_PERMIT, 0);
+	run(20);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(hw.keyed && sm.view.state == RS_TX && b1.played == b0.played);
+	req(RREQ_PTT, 0);
+	run(600);
+	ui_svc_apply(UI_SET_TALK_PERMIT, 1);
+	run(20);
+	board.caps = caps;
+	aud.feed = false;
 }
 
 static void test_p25_denied(void)
@@ -9426,6 +9735,8 @@ static void test_p25_trunk(void)
 	// A grant for our talk group: the receiver goes to the voice channel, the call plays, then back
 	radio_p25_reset_stats();
 	imbeVoiceResetStats();
+	beep_stats_t before, after;
+	beep_get_stats(&before);
 	far_begin(TS_NAC, 1001, false, 201);
 	site.grant_tg = 201;
 	site.grant_ch = 0x100A;
@@ -9444,6 +9755,8 @@ static void test_p25_trunk(void)
 	run(P25_FOLLOW_HANG_LOST_MS + 300);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
 	CHECK(!hw.led[LED_GREEN] && !hw.audio);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1 && after.last == BEEP_CALL_END);
 	imbeVoiceGetStats(&vs);
 	radio_p25_stats(&st);
 	CHECK(vs.rx_calls == 1 && vs.rx_in > 0 && st.trunk_retunes >= 2 && st.trunk_untuned == 0 && st.tx_calls == 0);
@@ -9770,6 +10083,8 @@ static void test_p25_phase2(void)
 	// A grant for our talk group on slot 0 of the TDMA carrier: the slot's receiver plays the call, then back
 	radio_p25_reset_stats();
 	ambeVoiceResetStats();
+	beep_stats_t before, after;
+	beep_get_stats(&before);
 	p2_call(0, P25_ALGID_CLEAR, 12);
 	site.grant_tg = 201;
 	site.grant_ch = 0x3018;
@@ -9786,6 +10101,8 @@ static void test_p25_phase2(void)
 	// Back on the control channel at the call's end (the TDMA carrier's sender stops with the radio's listening)
 	CHECK(p2s.sf_n >= p2s.sfs && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
 	CHECK(radio_p25_running() && v->p2 == RADIO_P25_P2_NONE);
+	beep_get_stats(&after);
+	CHECK(after.played == before.played + 1 && after.last == BEEP_CALL_END);
 	ambeVoiceGetStats(&as);
 	radio_p25_stats(&st);
 	CHECK(as.rx_calls == 1 && as.rx_in >= 100 && as.rx_frames > 0 && as.rx_bad == 0);
@@ -9964,33 +10281,109 @@ static void test_p25_trunk_tx(void)
 	radio_p25_stats(&st);
 	CHECK(st.trunk_bursts == site.reg_rx + site.aff_rx && st.trunk_burst_refused == 0 && st.tx_calls == 0);
 
-	// PTT: the request, the grant, the call on the voice channel's transmit frequency, then back
+	// PTT: the request, the grant, the call on the voice channel's transmit frequency, then back. The talk permit
+	// sounds once, at the grant (air_key on the voice channel), not at the request: a beep at PTT would promise a
+	// channel the site may still queue or deny
+	beep_stats_t b0, b1;
 	site.ans_req = SITE_ANS_ACCEPT;
+	beep_get_stats(&b0);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_IDLE && sm.p25_req);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);
 	run(600);
 	CHECK(site.req_rx == 1 && site.last.opcode == P25_ISP_GRP_V_REQ && site.last.tg == 201 && site.last.src == 4321);
 	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_hz == TS_VOICE + TS_OFFSET && hw.rx_hz == TS_VOICE);
 	CHECK(v->trunk == RADIO_P25_TRUNK_VOICE && v->treq == P25_REQ_TALK);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT);
 	run(1500);
 	CHECK(sm.view.state == RS_TX && far_heard.starts == 1 && far_heard.call.lc.tgid == 201 && far_heard.call.lc.src == 4321);
 	req(RREQ_PTT, 0);
 	run(600);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1);	// once for the over: none again on the voice channel or the way back
 	CHECK(!hw.keyed && sm.view.state != RS_TX && far_heard.ends == 1 && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 	CHECK(v->treq == P25_REQ_IDLE && fair[0].keyed_violations == 0);
 	radio_p25_stats(&st);
 	CHECK(st.tx_calls == 1);
 	run(1500);
 
-	// Queued, then granted
+	// A board whose beeps would go on air (CAP_BEEP_NOT_ON_AIR): the grant plays the short permit while the radio still
+	// receives on the voice channel, and keys there once it is over, as a conventional channel's PTT does
+	uint32_t caps = board.caps;
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	int reqs = site.req_rx;
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	int waited = 0;
+	while (sm.p25_req && waited < 2000) {
+		run(10);
+		waited += 10;
+	}
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT_SHORT && !hw.keyed && hw.rx_hz == TS_VOICE);
+	waited = 0;
+	while (!hw.keyed && waited < 2000) {
+		run(10);
+		waited += 10;
+	}
+	CHECK(hw.keyed && sm.view.state == RS_TX && hw.tx_hz == TS_VOICE + TS_OFFSET && waited < 400);
+	CHECK(site.req_rx == reqs + 1);
+	run(1000);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && far_heard.starts == 2);	// once: none again as it keys
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(!hw.keyed && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && v->treq == P25_REQ_IDLE);
+	run(1500);
+	// Let go during that permit: it never keys on the voice channel, and the grant is given back (the control channel)
+	int heard = far_heard.starts;
+	req(RREQ_PTT, 1);
+	waited = 0;
+	while (sm.p25_req && waited < 2000) {
+		run(1);
+		waited += 1;
+	}
+	CHECK(!hw.keyed && beep_busy());
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(!hw.keyed && far_heard.starts == heard && sm.view.state != RS_TX && hw.rx_hz == TS_CC1);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && v->treq == P25_REQ_IDLE && fair[0].keyed_violations == 0);
+	board.caps = caps;
+	run(1500);
+
+	// A queued request stays silent until granted. The P25 end tone keeps the voice channel
+	// until the encoder drains, then plays on the speaker as the radio returns to control.
+	radio_settings_t old, tones;
+	radio_get_settings(&old);
+	tones = old;
+	tones.sig_air[SIG_P25][SIG_EV_BEGIN] = SIG_OUT_BOTH;
+	tones.sig_air[SIG_P25][SIG_EV_END] = SIG_OUT_BOTH;
+	tones.sig_hz[SIG_EV_END][0] = 1200;
+	tones.sig_ms[SIG_EV_END][0] = 45;
+	radio_set_settings(&tones);
+	run(20);
+	beep_get_stats(&b0);
+	reqs = site.req_rx;
 	site.ans_req = SITE_ANS_QUEUE;
 	req(RREQ_PTT, 1);
 	run(800);
 	CHECK(v->treq == P25_REQ_QUEUED && sm.view.state == RS_IDLE && !hw.keyed);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);
 	run(2500);
-	CHECK(sm.view.state == RS_TX && hw.tx_hz == TS_VOICE + TS_OFFSET && site.req_rx == 2);
+	CHECK(sm.view.state == RS_TX && hw.tx_hz == TS_VOICE + TS_OFFSET && site.req_rx == reqs + 1);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_CUSTOM);
 	req(RREQ_PTT, 0);
-	run(1500);
+	run(300);
+	CHECK(hw.keyed && sm.air_end_ms && sm.p25_talk);
+	run(1200);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 2 && b1.last == BEEP_CUSTOM);
+	radio_set_settings(&old);
+	run(20);
 	CHECK(!hw.keyed && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 
 	// Denied
@@ -10380,6 +10773,7 @@ static void test_p25(void)
 #endif
 #endif
 	test_p25_tx();
+	test_p25_permit();
 #if CONFIG_IMBE
 	test_p25_mic_gate();
 #endif
@@ -10611,6 +11005,8 @@ static void test_nxdn_rx(void)
 	CHECK((v->flags & (RADIO_NXDN_RX | RADIO_NXDN_PLAYED)) == (RADIO_NXDN_RX | RADIO_NXDN_PLAYED));
 	CHECK(v->src == 2001 && v->dst == 20 && v->ran == 1 && !(v->flags & (RADIO_NXDN_UNIT | RADIO_NXDN_ENC)));
 	CHECK(dec_in_order >= 30);
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
 	nxdn_engine_tx_stop(&nfar);
 	// The call's counters are read when its release ends it: the framer stays locked a few frames after, and the
 	// noise there can pass for a frame (a LICH that reads, then coasted ones), counted but no part of the call
@@ -10626,6 +11022,8 @@ static void test_nxdn_rx(void)
 	nxdn_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "nxdn.src=2001\nnxdn.dst=20\n") != NULL && strstr(buf, "nxdn.rx_calls=1\n") != NULL);
 
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_CALL_END);
 	// Another RAN: not taken, counted
 	s.rx_ran = 5;
 	radio_req_nxdn_settings(&s);
@@ -10722,6 +11120,18 @@ static void test_modem_voice_nxdn(void)
 	mv_modem.rec_begin = mv_rec_begin;
 	mv_modem.rec_frame = mv_rec_frame;
 	mv_modem.rec_end = mv_rec_end;
+	run(300);
+
+	// A restarting modem refuses PTT immediately, before a permit can hold the key-up.
+	uint32_t caps = board.caps;
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	sim.fault = true;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_MODEM_FAULT);
+	CHECK(!hw.keyed && sm.air_permit_ms == 0 && mv_rec_begins == 0);
+	req(RREQ_PTT, 0);
+	sim.fault = false;
+	board.caps = caps;
 	run(300);
 	radio_nxdn_stats(&st);
 	uint32_t filler0 = st.air.tx_filler;
@@ -10863,6 +11273,103 @@ static void test_nxdn_tx(void)
 	run(100);
 	CHECK(sm.view.state == RS_IDLE && v->tx == AIR_TX_IDLE && fair[0].keyed_violations == 0);
 	nfar_stop();
+}
+
+// The talk permit on NXDN: the same path as P25's (air_talk, air_key), checked here so a change that breaks it for
+// one mode and not the other is caught. Settings > Sound's switch, the mode's start tone, and the hold before keying
+// on a board whose beeps can't sound on air
+static void test_nxdn_permit(void)
+{
+	beep_stats_t b0, b1;
+	radio_settings_t sr;
+
+	setup_codeplug_nxdn();
+	start();
+	nxdn_defaults();
+	aud.feed = true;	// the beeps play out on the PCM stream, so the hold before keying ends as on the radio
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_NXDN && radio_nxdn_running());
+	check_air_tones(SIG_NXDN);
+
+	// Beeps that sound on air: the permit as it keys
+	beep_get_stats(&b0);
+	int calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == calls + 1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// The switch off: keyed, none
+	ui_svc_apply(UI_SET_TALK_PERMIT, 0);
+	run(20);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.keyed && b1.played == b0.played);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played && sm.view.state == RS_IDLE);
+	ui_svc_apply(UI_SET_TALK_PERMIT, 1);
+	run(20);
+
+	// The NXDN speaker setting selects the custom start tone
+	radio_get_settings(&sr);
+	sr.sig_air[SIG_NXDN][SIG_EV_BEGIN] = SIG_OUT_LOCAL;
+	sr.sig_hz[SIG_EV_BEGIN][0] = 910;
+	sr.sig_ms[SIG_EV_BEGIN][0] = 10;
+	radio_set_settings(&sr);
+	run(20);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1 && b1.last == BEEP_CUSTOM);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	sr.sig_air[SIG_NXDN][SIG_EV_BEGIN] = SIG_OUT_DEFAULT;
+	sr.sig_hz[SIG_EV_BEGIN][0] = 0;
+	sr.sig_ms[SIG_EV_BEGIN][0] = 0;
+	radio_set_settings(&sr);
+	run(20);
+
+	// Beeps that can't sound on air: the short permit first, the key-up once it is over, not at the hold's limit
+	uint32_t caps = board.caps;
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	beep_get_stats(&b0);
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(!hw.keyed && hw.tx_calls == calls && sm.view.state != RS_TX);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT_SHORT && beep_busy());
+	int waited = 0;
+	while (!hw.keyed && waited < 2000) {
+		run(10);
+		waited += 10;
+	}
+	CHECK(hw.keyed && sm.view.state == RS_TX && hw.tx_calls == calls + 1 && waited >= 40 && waited < 400);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1);	// once: none again as it keys
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// Let go during the permit: it never keys
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(10);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(hw.tx_calls == calls && !hw.keyed && sm.view.state == RS_IDLE);
+	board.caps = caps;
+	aud.feed = false;
 }
 
 // NXDN shares the AMBE voice path and its mic gate: a beep's echo is muted, unless the board's audio path has dropped
@@ -11623,6 +12130,7 @@ static void test_nxdn(void)
 {
 	test_nxdn_rx();
 	test_nxdn_tx();
+	test_nxdn_permit();
 	test_nxdn_mic_gate();
 #if CONFIG_NXDN_SCRAMBLER
 	test_nxdn_system();
@@ -11806,6 +12314,76 @@ static void test_ysf_no_callsign(void)
 	run(50);
 }
 
+// Both YSF voice modes use the digital talk permit. Only a held press may key after the short tone.
+static void test_ysf_permit(void)
+{
+	uint32_t caps = board.caps;
+	beep_stats_t b0, b1;
+
+	setup_codeplug();
+	add(3, "YSF rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_YSF;
+	chans[3].system = 0xFF;
+	stored_ysf[3] = (ysf_chan_t){ 0 };
+	air_nofit = false;
+	codec_present = true;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	aud.feed = true;
+	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
+
+	for (int vw = 0; vw < 2; vw++) {
+		CHECK(ui_svc_ysf_set(0, 0, vw != 0, 3));
+		run(100);
+		CHECK(sm.view.ysf.tx_vw == (vw != 0));
+		board.caps &= ~CAP_BEEP_NOT_ON_AIR;
+		check_air_tones(SIG_YSF);
+		beep_get_stats(&b0);
+		req(RREQ_PTT, 1);
+		beep_get_stats(&b1);
+		CHECK(sm.view.state == RS_TX && hw.keyed && b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT);
+		run(300);
+		req(RREQ_PTT, 0);
+		run(600);
+
+		board.caps |= CAP_BEEP_NOT_ON_AIR;
+		int calls = hw.tx_calls;
+		beep_get_stats(&b0);
+		req(RREQ_PTT, 1);
+		beep_get_stats(&b1);
+		CHECK(!hw.keyed && sm.air_permit_ms != 0 && b1.last == BEEP_TX_PERMIT_SHORT);
+		run(400);
+		beep_get_stats(&b1);
+		CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == calls + 1 && b1.played == b0.played + 1);
+		req(RREQ_PTT, 0);
+		run(600);
+
+		calls = hw.tx_calls;
+		req(RREQ_PTT, 1);
+		run(10);
+		CHECK(sm.air_permit_ms != 0);
+		req(RREQ_PTT, 0);
+		run(1500);
+		CHECK(sm.view.state == RS_IDLE && !hw.keyed && hw.tx_calls == calls && sm.air_permit_ms == 0);
+	}
+
+	// No permit requested, so there is no hold even when the board cannot play beeps on air.
+	ui_svc_apply(UI_SET_TALK_PERMIT, 0);
+	run(20);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && hw.keyed && b1.played == b0.played);
+	run(300);
+	req(RREQ_PTT, 0);
+	run(600);
+	ui_svc_apply(UI_SET_TALK_PERMIT, 1);
+	board.caps = caps;
+	aud.feed = false;
+}
+
 // A far call of ms, DN or VW
 static void yfar_call(bool vw, uint32_t ms)
 {
@@ -11857,7 +12435,11 @@ static void test_ysf_vw(void)
 	radio_ysf_stats(&y0);
 	imbeVoiceGetStats(&iv0);
 	lends0 = lends;
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
 	yfar_call(true, 1500);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_CALL_END);
 	radio_ysf_stats(&y1);
 	imbeVoiceGetStats(&iv1);
 	CHECK(y1.voice_switches == y0.voice_switches + 1 && y1.voice_waits == y0.voice_waits && lends == lends0 + 1);
@@ -12370,8 +12952,12 @@ static void test_ysf_wx(void)
 	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
 	yfar_begin(0);
 	data0 = yfar.rx.stats.data_frames;
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
 	radio_req_ysf_wx(YSF_WX_CONNECT, 27299, NULL);
+	beep_get_stats(&b1);
 	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == keyed0 + 1);
+	CHECK(b1.played == b0.played && sm.air_permit_ms == 0);	// a data command has no talk permit
 	radio_ysf_wx(&w);
 	CHECK(w.asked == 1 && w.asked_cmd == YSF_WX_CONNECT);
 	for (int i = 0; i < 200 && sm.view.state == RS_TX; i++)
@@ -15415,6 +16001,7 @@ int main(void)
 #if CONFIG_YSF
 	test_ysf_wx();
 	test_ysf_no_callsign();
+	test_ysf_permit();
 	test_ysf_vw();
 #if CONFIG_POSITION
 	test_ysf_gps();
@@ -15432,6 +16019,7 @@ int main(void)
 	test_air_dmr_dual();
 #endif
 	test_dmr_data_glue();	// (last: the data service's state carries over)
+	test_air_outputs();
 	test_factory_reset();
 #if CONFIG_RADIO_DETOUR
 	test_detour();

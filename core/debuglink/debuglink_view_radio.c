@@ -13,6 +13,7 @@
 #include "debuglink/debuglink_proto.h"
 #include "radio/speaker_out.h"
 #include "radio/beep.h"
+#include "radio/sigtone.h"
 #include "radio/spk_aux.h"
 #include "radio/vibe.h"
 #include "radio/mic_gain.h"
@@ -68,7 +69,15 @@ void debuglink_view_audio(dl_text_t *t)
 	}
 	radio_settings_t rs;	// the features section is full: the Sound tones' switches go here
 	radio_get_settings(&rs);
-	dl_text(t, "beep.tones_off=%u\n", rs.tones_off);
+	dl_text(t, "beep.tones_off=%u\nbeep.talk_permit=%u\n", rs.tones_off, rs.talk_permit ? 1u : 0u);
+#if CONFIG_SIG_TONES
+	channel_t ch;
+	radio_get_channel_profile(&ch);
+	const uint8_t *out = radio_sig_outputs(&rs, ch.mode);
+	dl_text(t, "beep.sig=%u%u%u\n", out[SIG_EV_BEGIN], out[SIG_EV_END], out[SIG_EV_IDLE]);
+#else
+	dl_text(t, "beep.sig=000\n");
+#endif
 #endif
 	const hal_audio_t *a = board.audio;
 	if (a != NULL && a->stream_stats != NULL) {

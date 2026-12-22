@@ -96,13 +96,13 @@ continuation keeps the reserved bytes and the header length as it found them.
 |---|---|---|---|---|---|
 | 0x0001 | ARS server | id | The presence server's DMR ID for ARS registration ([dmr-data.md](dmr-data.md) 6); 0 = ARS off | `ds_ars_server` | ARS in the build (`CONFIG_DMR_ARS`) |
 | 0x0002 | IP gateway | id | The DMR ID of the radio that takes the host's off-net IP packets ([usb-network.md](usb-network.md) 3.1); 0 = none | `ds_ip_gateway` | IP gateway in the build (`CONFIG_DMR_IP_GATEWAY`) |
-| 0x0003 | Call end tone | bool | Off silences the tone when a DMR call heard ends (Settings > Sound) | `sound_flags` bit 4 | DMR and tones in the build (`CONFIG_DMR`, `CONFIG_BEEP`) |
+| 0x0003 | Call end tone | bool | Off silences the default idle tone after a played digital voice call (Settings > Sound) | `sound_flags` bit 4 | `CONFIG_BEEP` and either `CONFIG_DMR` or `CONFIG_AIR` |
 | 0x0004 | TOT warning tone | bool | Off silences the tone before the transmit time-out | `sound_flags` bit 5 | Tones in the build (`CONFIG_BEEP`) |
 | 0x0005 | Battery tone | bool | Off silences the low and critical battery tones | `sound_flags` bit 6 | Tones in the build (`CONFIG_BEEP`) |
 | 0x0006 | TX denied tone | bool | Off silences the tone when PTT is refused or the time-out cuts a transmission | `sound_flags` bit 7 | Tones in the build (`CONFIG_BEEP`) |
-| 0x0007 | Start tone | record | The signaling tone of a transmission's start: outputs and chain (3.3) | `sig_dmr[0]`, `sig_fm[0]`, `sig_hz[0]`, `sig_ms[0]` | Signaling tones in the build (`CONFIG_SIG_TONES`) |
-| 0x0008 | End tone | record | The same for a transmission's end | `sig_dmr[1]`, `sig_fm[1]`, `sig_hz[1]`, `sig_ms[1]` | `CONFIG_SIG_TONES` |
-| 0x0009 | Idle tone | record | The same for a reception's end (no on-air output) | `sig_dmr[2]`, `sig_fm[2]`, `sig_hz[2]`, `sig_ms[2]` | `CONFIG_SIG_TONES` |
+| 0x0007 | Start tone | record | The signaling tone of a transmission's start: outputs and chain (3.3) | `sig_dmr[0]`, `sig_fm[0]`, `sig_air[][0]`, `sig_hz[0]`, `sig_ms[0]` | Signaling tones in the build (`CONFIG_SIG_TONES`) |
+| 0x0008 | End tone | record | The same for a transmission's end | `sig_dmr[1]`, `sig_fm[1]`, `sig_air[][1]`, `sig_hz[1]`, `sig_ms[1]` | `CONFIG_SIG_TONES` |
+| 0x0009 | Idle tone | record | The same for a reception's end (no on-air output) | `sig_dmr[2]`, `sig_fm[2]`, `sig_air[][2]`, `sig_hz[2]`, `sig_ms[2]` | `CONFIG_SIG_TONES` |
 | 0x0100 | Systems | record list | 0x0100-0x01FF: system n's record ([channel-modes.md](channel-modes.md) 7.1) | none (codeplug data) | the system's type built |
 | 0x0200 | System entries | record list | 0x0200-0x02FF: a system's sites, channels and plan rows ([channel-modes.md](channel-modes.md) 7.2) | none | the system's type built |
 | 0x0300 | System secrets | record list | 0x0300-0x03FF: system n's own secret ([channel-modes.md](channel-modes.md) 7.4) | none | the system's type built |
@@ -183,7 +183,7 @@ change that needs it, never by moving the first.
 ### 3.3 The signaling tone records
 
 One record per event, because a chain's steps are only valid together and the outputs go with the event they sound
-for. 32 bytes, little endian (the first version's record had five steps and 17 bytes: the first five steps are laid out as
+for. 35 bytes, little endian (the first version's record had five steps and 17 bytes: the first five steps are laid out as
 it had them, and the other five follow):
 
 | Offset | Size | Field |
@@ -194,14 +194,15 @@ it had them, and the other five follow):
 | 12 | 5 | Lengths of steps 1 to 5 in units of 10 ms. A step of length 0 ends the chain, and a chain with no step is the event's own sound. At most 90 (900 ms) |
 | 17 | 10 | Frequencies of steps 6 to 10, as above |
 | 27 | 5 | Lengths of steps 6 to 10, as above |
+| 32 | 3 | Outputs in P25, NXDN and YSF order, one byte each with the same values as DMR |
 
-- A record shorter than 32 bytes (the first version's 17, say) reads with the missing fields zero. A longer one (a later version) is read from the
+- A record shorter than 35 bytes (including older 17- and 32-byte records) reads with the missing fields zero. A longer one (a later version) is read from the
   front.
 - The record is absent for the reader when a field is outside what the setting takes: an output of 3 or 4 for the end
   of a reception, a frequency over 3400 Hz or not a multiple of 10, or a length over 900 ms. Nothing is
   clamped (3.1).
 - A record whose key is present holds over the radio's own copy (5.2). The radio writes the whole record when one of
-  its fields changes from the menu, and keeps the bytes after the 32nd (4).
+  its fields changes from the menu, and keeps the bytes after the 35th (4).
 
 ## 4. Rules for readers and writers
 

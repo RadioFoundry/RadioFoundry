@@ -849,6 +849,33 @@ class Radio:
         self.go_home()
         return lang
 
+    @contextlib.contextmanager
+    def check_talk_permit(self):
+        """Count start and end tones during one digital voice transmission on the VFO."""
+        before = self.view(["audio", "features"])
+        yield
+        self.check_voice_tones(before, tx=True)
+
+    def check_voice_tones(self, before, tx=False):
+        """Check one VFO transmission or one received voice call that played on the speaker."""
+        sig = before.get("beep.sig", "")
+        if before.get("beep.built") != "1" or len(sig) != 3:
+            print("Firmware lacks signaling tone diagnostics. Speaker tones were not checked.")
+            return
+        played = int(self.view(["features"])["beep.played"]) - int(before["beep.played"])
+        if tx:
+            fixed = sig[0] == "0" and before["beep.talk_permit"] == "1"
+            outputs = sig[:2]
+        else:
+            fixed = sig[2] == "0" and not (int(before["beep.tones_off"]) & 1)
+            outputs = sig[2]
+        # A custom speaker sequence can consist entirely of pauses. Only audible sequences count.
+        minimum = int(fixed)
+        maximum = minimum + sum(out in "24" for out in outputs)
+        if int(before["set.beep_level"]) == 0:
+            minimum = maximum = 0
+        assert minimum <= played <= maximum, f"Expected {minimum} to {maximum} speaker tones, counted {played}"
+
     def ptt_for(self, seconds):
         try:
             self.link.ptt_for(seconds)

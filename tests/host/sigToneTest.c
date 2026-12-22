@@ -122,9 +122,10 @@ static int crossings(const int16_t *p, int n)
 // and five lengths, then the other five of each (the first version's layout is the front of this one). Short reads zero-filled, long from the front, what the setting can't take reads as absent
 static void test_rec(void)
 {
-	sig_rec_t r = { SIG_OUT_BOTH, SIG_OUT_LOCAL, { 1600, 0, 800, 3400, 10, 1060, 0, 0, 0, 2200 }, { 5, 0, 7, 60, 1, 7, 0, 0, 0, 9 } }, d;
+	sig_rec_t r = { SIG_OUT_BOTH, SIG_OUT_LOCAL, { 1600, 0, 800, 3400, 10, 1060, 0, 0, 0, 2200 }, { 5, 0, 7, 60, 1, 7, 0, 0, 0, 9 },
+		{ SIG_OUT_AIR, SIG_OUT_BOTH, SIG_OUT_OFF } }, d;
 	uint8_t b[SIG_REC_LEN + 4] = { 0 };
-	CHECK(SIG_REC_LEN == 32);
+	CHECK(SIG_REC_LEN == 35);
 	sig_rec_encode(&r, b);
 	CHECK(b[0] == SIG_OUT_BOTH && b[1] == SIG_OUT_LOCAL && b[2] == (1600 & 0xFF) && b[3] == (1600 >> 8) &&
 	      b[2 + 4] == (800 & 0xFF) && b[2 + 10] == 5 && b[2 + 10 + 3] == 60);
@@ -132,6 +133,12 @@ static void test_rec(void)
 	      d.hz[0] == 1600 && d.hz[3] == 3400 && d.ms10[2] == 7 && d.ms10[3] == 60);
 	CHECK(sig_rec_decode(b, SIG_REC_LEN + 4, SIG_EV_END, &d) && d.hz[4] == 10 && d.hz[5] == 1060 && d.hz[9] == 2200 &&
 	      d.ms10[5] == 7 && d.ms10[9] == 9);	// a later version's longer record, and the steps 6 to 10
+	CHECK(!memcmp(d.air, r.air, SIG_MODE_COUNT));
+	CHECK(sig_rec_decode(b, 32, SIG_EV_END, &d) && d.ms10[9] == 9 &&
+	      !d.air[SIG_P25] && !d.air[SIG_NXDN] && !d.air[SIG_YSF]);
+	b[0] = SIG_OUT_DEFAULT;
+	CHECK(!sig_rec_decode(b, SIG_REC_LEN, SIG_EV_IDLE, &d));
+	b[0] = SIG_OUT_BOTH;
 	// The first version's record (five steps, 17 bytes) reads as it did, with the other five empty
 	CHECK(sig_rec_decode(b, 17, SIG_EV_END, &d) && d.hz[3] == 3400 && d.ms10[3] == 60 && d.hz[5] == 0 && d.ms10[9] == 0);
 	CHECK(sig_rec_decode(b, 2, SIG_EV_END, &d) && d.dmr == SIG_OUT_BOTH && d.hz[0] == 0 && d.ms10[0] == 0);	// short

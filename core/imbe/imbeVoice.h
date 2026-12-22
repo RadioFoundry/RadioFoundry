@@ -27,6 +27,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "hal_audio.h"
+#include "config.h"
+#if CONFIG_SIG_TONES
+#include "radio/beep.h"
+#endif
 #include "../mbe/imbe.h"
 #include "../mbe/mbe_est.h"
 
@@ -99,6 +103,12 @@ void imbeVoicePoll(void);
 // A transmission starts (the stream starts if it was not running; from the next block the mic is encoded) or ends.
 // Radio task, around the engine's transmit calls
 void imbeVoiceTx(bool on);
+#if CONFIG_SIG_TONES
+// Radio task. A start tone before Tx(true), an end tone while transmitting, or NULL to cancel.
+// A final tone keeps the microphone muted. Busy until the engine takes its last frame.
+void imbeVoiceTxTone(const beep_seg_t *steps, uint8_t n, bool final);
+bool imbeVoiceToneBusy(void);
+#endif
 // Before imbeVoiceTx(true): the next transmission's first ms of microphone are encoded (the encoder's history) and
 // not queued, the air time before its first symbol (hal_air_t.tx_settle_ms). Radio task
 void imbeVoiceTxSkip(uint16_t ms);

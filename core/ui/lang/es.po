@@ -4318,6 +4318,51 @@ msgid "DMR idle tone"
 msgstr "Tono de canal libre DMR"
 
 #: core/ui/ui_menus.c
+msgctxt "SIG_ROW_P25_START_TONE"
+msgid "P25 start tone"
+msgstr "Tono de inicio P25"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_P25_END_TONE"
+msgid "P25 end tone"
+msgstr "Tono de fin P25"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_P25_IDLE_TONE"
+msgid "P25 idle tone"
+msgstr "Tono de canal libre P25"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_NXDN_START_TONE"
+msgid "NXDN start tone"
+msgstr "Tono de inicio NXDN"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_NXDN_END_TONE"
+msgid "NXDN end tone"
+msgstr "Tono de fin NXDN"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_NXDN_IDLE_TONE"
+msgid "NXDN idle tone"
+msgstr "Tono de canal libre NXDN"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_YSF_START_TONE"
+msgid "YSF start tone"
+msgstr "Tono de inicio YSF"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_YSF_END_TONE"
+msgid "YSF end tone"
+msgstr "Tono de fin YSF"
+
+#: core/ui/ui_menus.c
+msgctxt "SIG_ROW_YSF_IDLE_TONE"
+msgid "YSF idle tone"
+msgstr "Tono de canal libre YSF"
+
+#: core/ui/ui_menus.c
 msgctxt "SIG_ROW_FM_START_TONE"
 msgid "FM start tone"
 msgstr "Tono de inicio FM"

@@ -4,6 +4,7 @@
 #include "config.h"
 #if CONFIG_IMBE	// the whole file
 #include "imbeVoice.h"
+#include "radio/sigtone.h"
 #include "dsp/miclimit.h"
 
 #include <stddef.h>
@@ -55,6 +56,32 @@ static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// imbeVoiceSetSpkGainQ8
 static imbe_voice_stats_t stats;
 static imbe_voice_mixer_t mixer;
 static imbe_voice_mic_gate_t mic_gate;
+
+#if CONFIG_SIG_TONES
+// The radio task publishes one request per boundary. Separate buffers keep a quick release from
+// rewriting the start sequence while the audio callback is reading it.
+static beep_seg_t tone_steps[2][SIG_AIR_STEPS];
+static beep_gen_t tone_gen[2];
+static beep_gen_t *tone;
+static bool tone_sent;
+
+void imbeVoiceTxTone(const beep_seg_t *steps, uint8_t n, bool final)
+{
+	if (!steps || !n || n > SIG_AIR_STEPS) {
+		STORE(tone, NULL);
+		return;
+	}
+	memcpy(tone_steps[final], steps, n * sizeof(*steps));
+	beep_gen_start(&tone_gen[final], tone_steps[final], n, 14000);
+	STORE(tone_sent, false);
+	STORE(tone, &tone_gen[final]);
+}
+
+bool imbeVoiceToneBusy(void)
+{
+	return LOAD(tone) == &tone_gen[1] && (!LOAD(tone_sent) || LOAD(tx_head) != LOAD(tx_tail));
+}
+#endif
 
 // --- the engine's side (provider's task) ---
 
@@ -261,6 +288,13 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		stats.tx_dropped++;
 		return;
 	}
+#if CONFIG_SIG_TONES
+	// Only advance the generator for a block that will actually be queued, after settling and backpressure.
+	beep_gen_t *gen = LOAD(tone);
+	if (gen == &tone_gen[1] && LOAD(tone_sent))
+		return;		// drain the final frames without sending more microphone audio
+	bool last = gen && gen->i < gen->n && !beep_gen_block(gen, scaled, AUDIO_BLOCK_SAMPLES);
+#endif
 	imbe_voice_tx_entry_t *e = &mem->tq[h & (IMBE_VOICE_TX_QUEUE - 1)];
 	e->gen = g;
 	imbe_enc_frame(&enc, scaled, e->imbe);
@@ -269,6 +303,10 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		stats.tx_silent++;
 	}
 	STORE(tx_head, (uint8_t)(h + 1));
+#if CONFIG_SIG_TONES
+	if (last && gen == &tone_gen[1])
+		STORE(tone_sent, true);
+#endif
 }
 
 void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
@@ -387,8 +425,12 @@ void imbeVoiceTx(bool on)
 		return;
 	}
 	STORE(tx_gen, (uint8_t)(tx_gen + 1));
-	if (!on)
-		STORE(tx_skip, 0);	// set for each transmission
+	if (!on) {
+#if CONFIG_SIG_TONES
+		imbeVoiceTxTone(NULL, 0, false);
+#endif
+		STORE(tx_skip, 0);
+	}	// set for each transmission
 	if (on && !streaming && aud != NULL) {
 		stream_start();
 	}
@@ -415,6 +457,9 @@ void imbeVoiceEnd(void)
 		}
 	}
 	streaming = false;
+#if CONFIG_SIG_TONES
+	STORE(tone, NULL);
+#endif
 	STORE(mem, (imbe_voice_mem_t *)NULL);
 }
 

@@ -399,8 +399,16 @@ typedef struct {
 	bool hotspot;			// hotspot mode: the host link owns the modem
 #if CONFIG_AIR
 	// An air-framed mode (P25, NXDN, YSF; radio_air.h)
+#if CONFIG_SIG_TONES
+	bool air_voice_tx;		// a keyed voice call, as opposed to a room command or control burst
+	bool air_end_local;		// play the end tone after the transmitter is off
+	uint32_t air_end_ms;		// PTT released, waiting for the encoder's final tone, 0 when not waiting
+#endif
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
+	uint32_t air_permit_ms;		// PTT held, the talk permit playing before keying (CAP_BEEP_NOT_ON_AIR): since
+					// when, 0 none
+	uint32_t air_permit_hz;		// where that key-up keys: the channel's TX frequency, or a trunked grant's
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK

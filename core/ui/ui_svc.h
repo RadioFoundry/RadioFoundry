@@ -485,7 +485,7 @@ typedef enum {
 	UI_SET_IP_GATEWAY,
 	// Settings > Sound, 1 on (the default), 0 off. Tones kept as keys of the settings area over the radio core's
 	// radio_settings_t.tones_off (radio_keys.h radio_tone_rows), set as above
-	UI_SET_CALL_END_TONE,	// DMR: a call heard has ended
+	UI_SET_CALL_END_TONE,	// a digital call heard has ended
 	UI_SET_TOT_WARN_TONE,	// the TX time-out is near
 	UI_SET_BATTERY_TONE,	// low and critical battery
 	UI_SET_TX_DENY_TONE,	// PTT refused, or a transmission cut by the time-out
@@ -493,9 +493,9 @@ typedef enum {
 	// the emergency tone for an alert heard (dmr_emergency_settings_t.rx_tone, CONFIG_DMR_EMERGENCY)
 	UI_SET_SCAN_TONE,
 	UI_SET_EMERGENCY_TONE,
-	// Signaling tones (Settings > Signaling tones; radio_settings_t.sig_dmr / sig_fm / sig_hz / sig_ms,
-	// core/radio/sigtone.h): per event (start of a transmission, its end, a reception's end) where it sounds in DMR and
-	// in FM (sig_out_t), then the event's chain of ten steps, a frequency in Hz and a length in ms (0 ends it). Each
+	// Signaling tones (Settings > Signaling tones; radio_settings_t.sig_dmr / sig_fm / sig_air / sig_hz / sig_ms,
+	// core/radio/sigtone.h): per event (start of a transmission, its end, a reception's end) where it sounds in each
+	// mode (sig_out_t), then the event's chain of ten steps, a frequency in Hz and a length in ms (0 ends it). Each
 	// group is the events in order: UI_SET_SIG_DMR + sig_event_t, UI_SET_SIG_HZ + 10 * event + step
 	UI_SET_SIG_DMR, UI_SET_SIG_DMR_LAST = UI_SET_SIG_DMR + 2,
 	UI_SET_SIG_FM, UI_SET_SIG_FM_LAST = UI_SET_SIG_FM + 2,
@@ -517,6 +517,7 @@ typedef enum {
 	// Our position sent in YSF DN calls 0 / 1 (Settings > Location and quick settings, CONFIG_YSF; the position
 	// service's, as UI_SET_POS_DMR_CALLS)
 	UI_SET_POS_YSF_CALLS,
+	UI_SET_SIG_AIR, UI_SET_SIG_AIR_LAST = UI_SET_SIG_AIR + 8,	// three events per sig_mode_t
 	UI_SET_COUNT
 } ui_setting_t;
 
