@@ -1205,7 +1205,7 @@ CALL    := dmrCallTest.c sim/dmr_sim_modem.c $(CORE)/dmr/call/dmr_call.c $(RXSEE
            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/ambe/ambeFec.c
 TESTS   += dmrCallTest
 
-dmrCallTest: $(CALL) $(wildcard $(CORE)/dmr/call/*.h sim/*.h)
+dmrCallTest: $(CALL) $(wildcard $(CORE)/dmr/call/*.h sim/*.h) $(ROOT)/drivers/modem/sct/sct_key_listen.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DHAS_SFR -DDMR_RX_TRACE=0 -o $@ $(CALL) $(CRC16)
 
 run: run-call

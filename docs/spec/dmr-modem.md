@@ -302,7 +302,8 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   `DMR_EV_TX_SLOT_STARTED`, the modem no longer sending) is sent again at once, as the next attempt
   (`call.tx_wake_lost`).
 - A board whose transmit set-up leaves it deaf between bursts provides `hal_radio_t.dmr_wake_listen`: the stack has it
-  receive after each burst and go back to the transmit set-up before the next one.
+  receive after each burst and go back to the transmit set-up before the next one. On a board with the SCT3258,
+  `drivers/modem/sct/sct_key_listen.h` decides when to key and when to receive.
 - A modem that must settle the outbound's slot numbering before an aligned start gives `slot_verified`. Through a
   repeater the stack keys only once it returns true, with the receiver still on, and denies the call with
   `DMR_TX_ERR_NO_REPEATER` if it hasn't after `DMR_CALL_SLOT_VERIFY_MS` (1 s). On a board with `dmr_wake_listen` the

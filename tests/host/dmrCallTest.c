@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "modem/sct/sct_key_listen.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/sfr.h"
@@ -1688,6 +1689,130 @@ static void test_wake_listen(void)
 	dmr_call_ptt(false);
 	run_ms(3000);
 	dmr_call_set_wake_listen(NULL);
+}
+
+// A board deaf while keyed (its RF chip stays on the transmit frequency for the whole call), as the boards with an
+// SCT3258 are, switched by their key/listen rules (sct_key_listen.h). It keys as the radio task does, and the woken
+// repeater's outbound reaches the stack only while the board receives
+static struct {
+	key_listen_t k;
+	bool keyed, hook;
+	unsigned keys;
+} deaf;
+
+static void deaf_board_tx(void)
+{
+	deaf.keyed = !key_listen_tx(&deaf.k);
+	if (deaf.keyed)
+		deaf.keys++;
+	else
+		key_listen_arm(&deaf.k);
+}
+
+static void deaf_board_listen(bool listen)
+{
+	switch (key_listen_set(&deaf.k, deaf.keyed, listen)) {
+	case KEY_LISTEN_RECEIVE:
+		deaf.keyed = false;
+		key_listen_arm(&deaf.k);
+		break;
+	case KEY_LISTEN_KEY:
+		deaf.keyed = true;
+		deaf.keys++;
+		break;
+	case KEY_LISTEN_NONE:
+		break;
+	}
+}
+
+// A key-up with the repeater asleep: it comes up with the first wake-up burst sent with the board keyed. Returns the
+// phase the call ends up in
+static uint8_t deaf_board_call(bool hook)
+{
+	dmr_call_config_t c = base_cfg();
+	hal_dmr_modem_t m = sim_modem;
+	bool up = false;
+
+	c.rmo = true;
+	m.tx_listen = NULL;	// nothing heard between our bursts
+	m.tx_listen_split = NULL;
+	modem_under_test = &m;
+	memset(&deaf, 0, sizeof(deaf));
+	dmr_call_set_wake_listen(hook ? deaf_board_listen : NULL);
+	setup(&c);
+	dmr_call_key_listening();
+	deaf_board_tx();
+	dmr_call_ptt(true);
+	for (uint32_t t = 0; t < 3000 && V()->phase != DMR_CALL_PHASE_TX_VOICE && V()->phase != DMR_CALL_PHASE_TX_DENIED;
+	     t++) {
+		bool keyed = deaf.keyed;	// as the burst goes out: the board can be receiving once run_ms() returns
+		unsigned sent = sim.air_count;
+
+		run_ms(1);
+		up |= keyed && sim.air_count != sent;
+		sim.repeater = up && !deaf.keyed;
+	}
+	uint8_t phase = V()->phase;
+
+	dmr_call_ptt(false);
+	sim.repeater = false;
+	run_ms(3000);
+	dmr_call_set_wake_listen(NULL);
+	modem_under_test = &sim_modem;
+	return phase;
+}
+
+static void test_wake_deaf_board(void)
+{
+	// Left keyed after the burst, the board hears no answer though the repeater came up
+	CHECK(deaf_board_call(false) == DMR_CALL_PHASE_TX_DENIED);
+	// Receiving after it, the first wake-up is answered and the voice goes out keyed
+	CHECK(deaf_board_call(true) == DMR_CALL_PHASE_TX_VOICE);
+	CHECK(V()->wake_sent == 1 && deaf.keyed && deaf.keys == 2);
+}
+
+// The key/listen rules one by one
+static void test_key_listen_rules(void)
+{
+	key_listen_t k = { 0 };
+
+	// A plain key-up, and a listen told in the middle of it
+	CHECK(!key_listen_tx(&k));
+	CHECK(key_listen_set(&k, true, true) == KEY_LISTEN_RECEIVE);
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+	key_listen_end(&k);
+
+	// Listen first: tx() arms, a second listen changes nothing, the first burst keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_tx(&k));
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && !k.first);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY && !k.armed);
+
+	// Refused before tx(): nothing keys, and the next tx() does
+	key_listen_end(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_NONE);
+	CHECK(!key_listen_tx(&k));
+
+	// Refused by tx() itself: told to stop listening afterwards, nothing keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_NONE);
+
+	// The board refused the key: armed again, the next burst keys
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+	key_listen_arm(&k);
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE);
+	CHECK(key_listen_set(&k, false, false) == KEY_LISTEN_KEY);
+
+	// Released while armed: the next tx() is a plain one
+	CHECK(key_listen_set(&k, false, true) == KEY_LISTEN_NONE && key_listen_tx(&k));
+	key_listen_arm(&k);
+	key_listen_end(&k);
+	CHECK(!key_listen_tx(&k));
 }
 
 static void test_rmo_wakeup(void)
@@ -5151,6 +5276,8 @@ int main(void)
 	test_rmo_wakeup();
 	test_rmo_permit_wake_budget();
 	test_wake_listen();
+	test_wake_deaf_board();
+	test_key_listen_rules();
 	test_slot_verified();
 	test_permit_in_slot_verify();
 	test_slot_verify_listens();

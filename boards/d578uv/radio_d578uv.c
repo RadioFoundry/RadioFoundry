@@ -43,6 +43,7 @@
 // level in its register 8 and values written once at start-up. What a shift register bit does is inferred.
 #include "d578uv.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_key_listen.h"
 #include "config.h"
 #include "pins.h"
 #include "mcu_io.h"
@@ -2478,8 +2479,7 @@ static void rx_sleep(bool sleep)
 // The digital TX-on: chips off, chip 0 to hz with the digital set, keyed, band bits, 10 ms, then the
 // PA is the bursts'. Called before the modem's transmission starts (the core's order), held until tx_off()
 static uint16_t dmr_tx_dac;	// the DAC word of the last dmr_tx, for dmr_wake_listen to key again with
-static bool dmr_listen_first;	// dmr_wake_listen(true) before tx(): the next DMR tx() only arms
-static bool dmr_armed;		// that tx() armed: dmr_wake_listen(false) keys, tx_off() has nothing to undo
+static key_listen_t key_listen;	// when dmr_wake_listen keys and when it receives
 
 static bool dmr_tx(uint32_t hz, uint16_t dac)
 {
@@ -2488,7 +2488,6 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 		return false;
 	}
 	transmitting = true;
-	dmr_armed = false;
 	dmr_tx_dac = dac;
 	tx_hz = hz;	// the modem's set-up for this transmission reads it (d578uv_tx_hz)
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
@@ -2539,9 +2538,7 @@ static void mic_gain(int8_t db)
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
 #if CONFIG_DMR
-	bool listen_first = dmr_listen_first;	// for this tx() only, refused or not
-
-	dmr_listen_first = false;
+	bool listen_first = key_listen_tx(&key_listen);	// for this tx() only, refused or not
 #endif
 	if (!board_in_band(hz, true)) {
 		return false;
@@ -2582,7 +2579,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		if (listen_first) {	// still receiving: the first burst keys (dmr_wake_listen)
 			dmr_tx_dac = dac;
 			tx_hz = hz;
-			dmr_armed = true;
+			key_listen_arm(&key_listen);
 			return true;
 		}
 		return dmr_tx(hz, dac);
@@ -2844,12 +2841,12 @@ static void tx_off(void)
 	fm_top = 0;
 #if CONFIG_DMR
 	burst_disarm();
-	dmr_listen_first = false;
-	if (dmr_armed && !transmitting) {
-		dmr_armed = false;	// never keyed: the receiver is as rx() left it
-		return;
+	bool armed = key_listen.armed;
+
+	key_listen_end(&key_listen);
+	if (armed && !transmitting) {
+		return;		// never keyed, or receiving after a wake-up burst: the receiver is as rx() left it
 	}
-	dmr_armed = false;
 #endif
 	pa_off();
 	if (aux != AUX_NONE) {
@@ -2880,18 +2877,8 @@ static void tx_off(void)
 // radio could not hear the repeater answer
 static void dmr_wake_listen(bool listen)
 {
-	if (!listen && dmr_listen_first) {
-		dmr_listen_first = false;	// the key-up was refused before tx() (dmr_call_key_refused): nothing to key
-		return;
-	}
-	if (listen && !transmitting && !dmr_armed) {
-		dmr_listen_first = true;	// before tx() (dmr_call_key_listening): that tx() only arms
-		return;
-	}
-	if (listen && !transmitting) {
-		return;	// armed, still receiving
-	}
-	if (listen) {
+	switch (key_listen_set(&key_listen, transmitting, listen)) {
+	case KEY_LISTEN_RECEIVE: {
 		// A lone burst's modulation outlasts the burst line by 4.5 ms and PE6 by 5.8 ms (top of this file): off at the
 		// line's fall would cut the end of every wake-up CSBK
 		uint32_t fall_us = burst_fall_us;
@@ -2899,8 +2886,16 @@ static void dmr_wake_listen(bool listen)
 		while (fall_us != 0 && hal_micros() - fall_us < 6500u)
 			;
 		tx_off();
-	} else {
-		(void)dmr_tx(tx_hz, dmr_tx_dac);	// refused: the burst goes without the PA and the wake-up tries again
+		key_listen_arm(&key_listen);	// after tx_off(), which ends a pending key-up
+		break;
+	}
+	case KEY_LISTEN_KEY:
+		if (!dmr_tx(tx_hz, dmr_tx_dac)) {
+			key_listen_arm(&key_listen);	// refused: the burst goes without the PA and the wake-up tries again
+		}
+		break;
+	case KEY_LISTEN_NONE:
+		break;
 	}
 }
 #endif
