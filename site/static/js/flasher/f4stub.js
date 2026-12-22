@@ -244,10 +244,10 @@ export class F4Stub extends Stub {
 	}
 
 	// The images an install writes, in order, each with its own commit (f4stub.py parts). Behind RadioFoundry's BL2
-	// there are two, each started by the one before it: the application, which the BL2 starts and stands in for with
-	// its loader while it is missing, then the BL2, which the radio's own bootloader starts and only its update mode
-	// stands in for. So the application goes first, under the BL2 the radio holds, and the BL2 follows only when the
-	// image's differs. Otherwise one part, the whole image, with no drawing (its screen code is being rewritten): a
+	// there are two: the BL2, which the radio's own bootloader starts and only its update mode stands in for, then the
+	// application, which the BL2 starts and stands in for with its loader while it is missing. The BL2 goes first, only
+	// when the image's differs, so a stop between the two leaves the old application under the new BL2, the pairing the
+	// stage ABI allows (a BL2 runs every older application). Otherwise one part, the whole image, with no drawing (its screen code is being rewritten): a
 	// board without a BL2, a radio that holds none, or a loader before CONFIG. fs: data/flash-boards.json bl2
 	async parts(owned, segs, fs) {
 		const base = this.board?.app_base ?? APP_BASE;
@@ -257,13 +257,12 @@ export class F4Stub extends Stub {
 		const seg = segs.find(([a, d]) => a <= base && base < a + d.length);
 		const head = seg ? seg[1].subarray(base - seg[0], base - seg[0] + fs.size) : new Uint8Array(0);
 		if (head.length !== fs.size || !this.sectors().some((x) => x.addr === app)) return whole;
-		const out = [{
+		const out = (await this.diff(head, base)).length ? [{ name: "BL2", base, owned: [[base, app]], segs: [[base, head]], screen: false }] : [];
+		return [...out, {
 			name: "application", base: app, screen: true,
 			owned: [[app, owned[0][1]], ...owned.slice(1)],
 			segs: segs.filter(([a, d]) => a + d.length > app).map(([a, d]) => [Math.max(a, app), d.subarray(Math.max(0, app - a))]),
 		}];
-		if ((await this.diff(head, base)).length) out.push({ name: "BL2", base, owned: [[base, app]], segs: [[base, head]], screen: false });
-		return out;
 	}
 
 	// Point the loader at a part: its base, the floor and commit of every write until the next part
@@ -691,7 +690,6 @@ export class F4Stub extends Stub {
 			same += r.same;
 		}
 		this.planned.clear();	// the next install plans afresh
-		if (written && this.screenOn && !parts[parts.length - 1].screen) await this.showProgress(1, 1);	// the BL2 whole again: the bar full
 		return { written, same };
 	}
 

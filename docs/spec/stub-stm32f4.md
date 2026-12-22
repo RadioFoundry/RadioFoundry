@@ -356,11 +356,14 @@ with steps 4 to 8 and its own commit word, with the stub's base (CONFIG) at that
 
 | Part | Base | Written | Screen |
 |---|---|---|---|
-| The application | behind the BL2 | first | the BL2's bar, by the percent |
-| The BL2 | the board's application base | last, and only when the image's BL2 differs | none: its code is being rewritten |
+| The BL2 | the board's application base | first, and only when the image's BL2 differs | none: its code is being rewritten |
+| The application | behind the BL2 | then | the BL2's bar, by the percent |
 
-A stop in the application's part leaves the old BL2 whole, and the BL2 starts its loader. Only a stop in the BL2's
-own sectors leaves the radio without a starter. A radio that holds no BL2 (a first install, or a stop in the BL2's
+The BL2 goes first because of the stage ABI (`FOTA_STAGE_ABI` in `core/fota/fota_format.h`): an application names
+the oldest BL2 it works with, so a BL2 runs every older application, while an older BL2 may not run a newer one. A
+stop between the two parts leaves the old application under the new BL2, both committed, and the next install writes
+the application alone. A stop in the application's part leaves the BL2 whole, and the BL2 starts its loader. Only a
+stop in the BL2's own sectors leaves the radio without a starter. A radio that holds no BL2 (a first install, or a stop in the BL2's
 sectors) takes the image as one part, as above, with no screen. Each DRAW while the base is the application's sets
 the board's own record for that one request, because the stub finds the screen at its base.
 

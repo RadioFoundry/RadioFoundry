@@ -1300,11 +1300,11 @@ class F4Radio(stubtool.Radio):
 
     def parts(self, board_id, segments, replace=False):
         """The images an install writes, in order, each with its own commit (Part). Behind RadioFoundry's BL2 there
-        are two, each started by the one before it: the application, which the BL2 starts and stands in for with its
-        loader while it is missing, then the BL2, which the radio's own bootloader starts and only its update mode
-        stands in for. So the application goes first, under the BL2 the radio holds, and the BL2 follows only when
-        the image's differs: a stop anywhere but in the BL2's own sectors leaves the radio a loader to finish with.
-        Otherwise one part, the whole image, with no drawing (its screen code is being rewritten): a board without a
+        are two: the BL2, which the radio's own bootloader starts and only its update mode stands in for, then the
+        application, which the BL2 starts and stands in for with its loader while it is missing. The BL2 goes first,
+        only when the image's differs, so a stop between the two leaves the old application under the new BL2, the
+        pairing the stage ABI allows (a BL2 runs every older application; fota_format.h FOTA_STAGE_ABI), and a stop
+        anywhere but in the BL2's own sectors leaves the radio a loader to finish with. Otherwise one part, the whole image, with no drawing (its screen code is being rewritten): a board without a
         BL2, a radio that holds none (a first install, or a rerun after a stop in the BL2's sectors), --replace-stage,
         or a stub before CONFIG (which takes no other base)"""
         b = BOARDS[board_id]
@@ -1317,11 +1317,9 @@ class F4Radio(stubtool.Radio):
         head = next((d[base - a:base - a + fs[0]] for a, d in segments if a <= base < a + len(d)), b"")
         if len(head) != fs[0] or sector_of(self.sectors(), app) is None:
             return whole
-        out = [Part("application", app, [(app, b["owned"][0][1])] + list(b["owned"][1:]),
-                    [(max(a, app), d[max(0, app - a):]) for a, d in segments if a + len(d) > app], screen=True)]
-        if self.differs(base, head):
-            out.append(Part("BL2", base, [(base, app)], [(base, head)], screen=False))
-        return out
+        out = [Part("BL2", base, [(base, app)], [(base, head)], screen=False)] if self.differs(base, head) else []
+        return out + [Part("application", app, [(app, b["owned"][0][1])] + list(b["owned"][1:]),
+                           [(max(a, app), d[max(0, app - a):]) for a, d in segments if a + len(d) > app], screen=True)]
 
     def plan_part(self, board_id, part, backup_dir, kept_files):
         """A part's plan, (new, changed, kept, saved): plan() and the copies of the bytes that are not the firmware's.
@@ -1367,8 +1365,6 @@ class F4Radio(stubtool.Radio):
             w, u = self.write_part(board_id, part, plan, backup_dir)
             written, unchanged = written + w, unchanged + u
         self.planned = {}                       # the next install plans afresh
-        if written and self.screen_on and not parts[-1].screen:
-            self.show_progress(1, 1)            # the BL2 written last, undrawn, and whole again: the bar full
         return written, unchanged
 
     def write_part(self, board_id, part, plan, backup_dir):
@@ -3414,7 +3410,7 @@ def self_test():
                 check(steps and steps[-1][0] == steps[-1][1] and [d for d, _ in steps] == sorted(d for d, _ in steps)
                       and len({d * 100 // t for d, t in steps}) == len(steps),
                       "%s: progress by the bytes programmed, not by the sector (%d steps)" % (gb, len(steps)))
-                # A new BL2: the application first under the old one, then the BL2's own sectors, last, undrawn
+                # A new BL2 alone: only the BL2's own sectors
                 stage2 = bytearray(image[:size])
                 stage2[0x100:0x104] = b"NEW2"
                 image4 = bytes(stage2) + image2[size:]
@@ -3427,11 +3423,34 @@ def self_test():
                 image5 = image[:size] + over_stage(6)[size:]
                 gf.erased = []
                 r.write_image(gb, [(base, image5)], backup_dir=tmp)
-                first_stage = min(n for n, i in enumerate(gf.erased) if i in stage_secs)
-                check(0 < first_stage and all(i not in stage_secs for i in gf.erased[:first_stage]) and
-                      all(i in stage_secs for i in gf.erased[first_stage:]),
-                      "%s: both changed: the application's sectors first, the BL2's last (%s)" % (gb, gf.erased))
+                last_stage = max(n for n, i in enumerate(gf.erased) if i in stage_secs)
+                check(last_stage < len(gf.erased) - 1 and all(i in stage_secs for i in gf.erased[:last_stage + 1]) and
+                      all(i not in stage_secs for i in gf.erased[last_stage + 1:]),
+                      "%s: both changed: the BL2's sectors first, the application's after (%s)" % (gb, gf.erased))
                 check(bytes(gf.flash[o:o + len(image5)]) == image5 and r.committed(gb), "%s: both in, committed" % gb)
+                # A stop between the two: the new BL2 committed over the old application, still committed (the pairing
+                # the stage ABI allows), and the rerun writes the application alone
+                image7 = bytes(stage2) + over_stage(7)[size:]
+                real7 = gf.handle_op
+
+                def cut_after_bl2(op, p):
+                    real7(op, p)
+                    if op == OP_PROGRAM and int.from_bytes(p[:4], "big") == base:
+                        gf.fail_after, gf.fail_once = gf.programs, False
+                gf.handle_op = cut_after_bl2
+                try:
+                    r.write_image(gb, [(base, image7)], backup_dir=tmp)
+                    check(False, "%s: a stop after the BL2's commit fails the install" % gb)
+                except (OSError, F4Error, stubtool.DumpError):
+                    pass
+                gf.handle_op, gf.fail_after = real7, None
+                check(bytes(gf.flash[o:o + size]) == bytes(stage2) and bytes(gf.flash[o + size:o + len(image5)]) ==
+                      image5[size:] and r.committed(gb),
+                      "%s: a stop between the parts: the new BL2 over the old application, both committed" % gb)
+                gf.erased = []
+                r.write_image(gb, [(base, image7)], backup_dir=tmp)
+                check(gf.erased and not set(gf.erased) & stage_secs and bytes(gf.flash[o:o + len(image7)]) == image7
+                      and r.committed(gb), "%s: the rerun writes the application alone (%s)" % (gb, gf.erased[:3]))
                 # Cut short in the BL2's sectors: no BL2 on the radio, so the rerun writes the image whole
                 image6 = bytes(stage2) + image5[size:]
                 gf.fail_after = gf.programs + 1

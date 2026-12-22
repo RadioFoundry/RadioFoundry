@@ -140,10 +140,11 @@ test("nand: without the loader the backup of the NAND fails, it doesn't save a p
 	await assert.rejects(readRadio(link, board, radio, { what: { internal: false, spi: "none", security: false, nand: true }, readers: [] }), BackupError);
 });
 
-// An install on a radio that holds RadioFoundry's BL2 (f4stub.js parts): the application first, from its own
-// sector under the BL2 the radio holds, with the bar on the BL2's screen; then the BL2's own sectors, only when the
-// image's BL2 differs. Cut short in the application, the BL2 stays whole and the next run finishes
-test("BL2 on the radio: the application first under it, the BL2 last and only when it changed", async () => {
+// An install on a radio that holds RadioFoundry's BL2 (f4stub.js parts): the BL2's own sectors first, only when the
+// image's BL2 differs, then the application from its own sector, with the bar on the BL2's screen. A stop between the
+// two leaves the old application under the new BL2, both committed; cut short in the application, the BL2 stays whole
+// and the next run finishes
+test("BL2 on the radio: the BL2 first and only when it changed, then the application", async () => {
 	const id = NAND[0], b = fb.f4stub.boards[id], base = b.app_base, size = 0x4000, o = base - 0x08000000;
 	const sim = new FakeGd32Stub({ flash: randomBytes(rng(7), 0x100000), nandSize: 0x40000 });
 	const fs = { size, head: "00c00020" };	// the BL2's signature (its stack pointer), then a reset vector inside the BL2
@@ -173,15 +174,37 @@ test("BL2 on the radio: the application first under it, the BL2 last and only wh
 	assert.deepEqual(steps, [...new Set(steps)].sort((x, y) => x - y), "progress by the percent of the bytes");
 	assert.ok(steps.length > 20 && steps.at(-1) === 100, `progress in small steps (${steps.length})`);
 
-	// a new BL2 and a new application: the application's sectors, then the BL2's, last
+	// a new BL2 and a new application: the BL2's sectors, then the application's
 	const bl2 = stage.slice();
 	bl2.set([1, 2, 3, 4], 0x1100);
 	const img3 = image(10, bl2);
 	sim.erased = [];
 	await s.writeImage(b.owned, [[base, img3]], { bl2: fs });
-	const firstStage = sim.erased.findIndex((i) => stageSectors.includes(i));
-	assert.ok(firstStage > 0 && sim.erased.slice(firstStage).every((i) => stageSectors.includes(i)), `the BL2's sectors last (${sim.erased})`);
+	const firstApp = sim.erased.findIndex((i) => !stageSectors.includes(i));
+	assert.ok(firstApp > 0 && sim.erased.slice(0, firstApp).every((i) => stageSectors.includes(i)) &&
+		!sim.erased.slice(firstApp).some((i) => stageSectors.includes(i)), `the BL2's sectors first (${sim.erased})`);
 	assert.ok(equal(sim.flash.subarray(o, o + img3.length), img3) && (await s.committed()), "both in, committed");
+
+	// a stop between the two: the new BL2 committed over the old application, still committed; the rerun writes the
+	// application alone
+	const bl2b = stage.slice();
+	bl2b.set([5, 6, 7, 8], 0x1100);
+	const img4 = image(11, bl2b);
+	const write0 = sim.write.bind(sim);
+	sim.write = async (f) => {
+		if (f[1] === OP.ERASE && !stageSectors.includes(f[6])) throw new Error("cable pulled");
+		return write0(f);
+	};
+	await assert.rejects(s.writeImage(b.owned, [[base, img4]], { bl2: fs }));
+	sim.write = write0;
+	assert.ok(equal(sim.flash.subarray(o, o + size), bl2b) && equal(sim.flash.subarray(o + size, o + img3.length), img3.subarray(size)),
+		"a stop between the parts: the new BL2 over the old application");
+	const between = await attached(id, sim);
+	assert.ok(await between.committed(fs), "both committed: the radio starts the old application under the new BL2");
+	sim.erased = [];
+	await between.writeImage(b.owned, [[base, img4]], { bl2: fs });
+	assert.ok(sim.erased.length && !sim.erased.some((i) => stageSectors.includes(i)) && equal(sim.flash.subarray(o, o + img4.length), img4),
+		`the rerun writes the application alone (${sim.erased})`);
 
 	const img2 = image(9, bl2);
 	const write = sim.write.bind(sim);

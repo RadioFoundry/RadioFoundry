@@ -190,7 +190,7 @@ other target before it sends anything that writes.
 | Hand-over | sends the image `f4stub.py` embeds (`make -C stub/gd32f30x check` fails while it differs from a fresh build), enters it at its run address (section 3.2), checks the stack top its entry code loads |
 | Configure | sends the 8-byte record (section 5) and checks the echo in the next HELLO |
 | Install | erases the sector at the application base first, programs the commit sector except its first word, then every other changed sector the firmware owns, verifies all by CRC, then programs the first word |
-| Install on a radio with a BL2 | the application first, with its start as the base and the commit, then the BL2, only when it changed ([stub-stm32f4.md](stub-stm32f4.md#on-a-radio-with-a-bl2)) |
+| Install on a radio with a BL2 | the BL2 first, only when it changed, then the application, with its start as the base and the commit ([stub-stm32f4.md](stub-stm32f4.md#on-a-radio-with-a-bl2)) |
 | Protect list | every erase and program is checked against the board's `[[flash.protect]]` before it is sent |
 
 The flash after the application (a board's codec slot, if any) is written only from an image merged with it, as on
