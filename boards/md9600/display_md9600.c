@@ -142,8 +142,8 @@ static uint16_t backlight_raw(void)
 #endif
 
 const hal_display_t md9600_display = {
-	.inset_top = CONFIG_DISPLAY_INSET_TOP, .inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
-	.inset_left = CONFIG_DISPLAY_INSET_LEFT, .inset_right = CONFIG_DISPLAY_INSET_RIGHT,
+	.inset_top = DISPLAY_INSET_TOP, .inset_bottom = DISPLAY_INSET_BOTTOM,
+	.inset_left = DISPLAY_INSET_LEFT, .inset_right = DISPLAY_INSET_RIGHT,
 	.width = ST7567_WIDTH,
 	.height = ST7567_HEIGHT,
 	.bpp = 1,

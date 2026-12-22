@@ -204,7 +204,7 @@ maps a peak level to the HR_C6000 DAC gain; not a hardware fact.
 
 The MD-9600 is reported to lack the hardware for the receive-side interrupt the other STM32 radios
 use to end a TX burst (unverified); the burst can end from the timeslot interrupt once the PA has been on 20 ms. Whether
-the RF TX interrupt (PC2) works as on the DM-1701 is not stated (?). [gotchas.md](gotchas.md) 14.6: every TX/RX switch means a new
+the RF TX interrupt (PC2) works as on the DM-1701 is not stated (?). [gotchas](gotchas/14-sfr.md) 14.6: every TX/RX switch means a new
 synthesizer word and a different VCO (5.2), so the per-burst relock time is the main DMR timing risk.
 
 ---
@@ -329,77 +329,77 @@ port's.
 ### 5.6 Power levels and control
 
 DAC2 (12 bit) is the APC reference: the PA drive, in DAC counts. The factory calibration (11.2) holds four PA rows per
-frequency point, labeled 5 W, 10 W, 25 W and 40 W. The labels are wrong: the rows put out about 10, 14-21, 24-28 and
-40-50 W. Measured on one radio with a wattmeter into a dummy load (FM carrier, procedure in
-[power-calibration.md](../testing/power-calibration.md)):
+frequency point, labeled 5 W, 10 W, 25 W and 40 W. Each row is one power level: the drive is the row's value at the
+frequency (11.3). The labels don't hold, so the levels are named by what the rows put out mid-band on one radio: UHF
+10, 15, 25 and 35 W, VHF 10, 20, 25 and 40 W.
 
-| | UHF 446.100 | UHF 440.000 | VHF 151.5125 | VHF 146.535 |
-|---|---|---|---|---|
-| Factory rows (drive → W) | 816 → 9.6, 928 → 13.9, 1232 → 24.8, 1760 → 39.6 | 800 → 8.7, 896 → 12.3, 1216 → 23.6, 1776 → 39.2 | 992 → 10.1, 1072 → 20.7, 1136 → 28.5, 1760 → 50.2 | 1008 → 10.1, 1056 → 15.8, 1136 → 24.7, 1680 → 48.4 |
-| Zero point (highest drive under 0.02 W) | 440 | 450 | 870 | 870 |
-| Cliff (highest drive at about 10 W) | 410 | 420 | 860 | 850 |
-| Hot (after 3 × 5 s at 25 W): zero point, cliff | 445, 415 | | 870, 860 | |
-| Low curve (drive → W) | 450 → 0.07, 504 → 0.96, 677 → 4.99 | 450 → 0.01, 500 → 0.76, 680 → 4.88 | 880 → 0.22, 890 → 0.88, 950 → 5.65 | 880 → 0.36, 890 → 0.86, 950 → 4.85 |
-| Top (drive → W) | 2100 → 45.4, 2250 → 47.1 | 2100 → 44.5, 2200 → 46.1 | 1500 → 46.7 | 1760 → 49.8, 1800 → 50.4 |
+Earlier firmware had five levels (UHF 100 mW, 1, 5, 25 and 45 W; VHF 250 mW, 1, 5, 25 and 50 W). Channels saved
+under them are moved once, at the first start-up, to the nearest level now: the lowest two to 1 W, then 5 W, 25 W and
+the top level ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3).
 
-- **The cliff.** Below the zero point by 5-20 counts the power loop loses control and the PA puts out about 10 W. A
-  drive of 0 is below it: the ramp starts and ends at the band's zero point (UHF 440, VHF 870), and the drive goes to 0
-  only with the loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
-- **The low end** follows the absolute drive: the zero point moved 10 counts between the two UHF frequencies and not
-  at all on VHF. The low levels are fixed drives per band. At the very bottom that spread is 2-3 dB: drive 457 gave
-  0.18 W at 446.100 and 0.10 W at 440.000, so 50 mW can't hold ±2 dB across the band.
-- **The upper levels** move with frequency and follow the factory rows: 25 W is interpolated in watts between the rows
-  around it, the top level is the top row plus a fixed step.
-- **Lowest level.** The margin above the cliff is 20 counts (hot shift 5). UHF: 100 mW (456), the lowest name that
-  fits ±2 dB at both frequencies. VHF: the curve is steeper, and 250 mW (880) is the lowest level that keeps the
-  margin.
+Under the lowest row are three levels, 1, 2.5 and 5 W. Each is a part of the lowest row's drive at the frequency, so
+the level follows the radio's own PA:
 
-| Level | UHF drive | UHF name | VHF drive | VHF name |
-|---|---|---|---|---|
-| 0 | 456 | 100 mW | 880 | 250 mW |
-| 1 | 509 | 1 W | 892 | 1 W |
-| 2 | 680 | 5 W | 947 | 5 W |
-| 3 | rows 2-3 (UHF) or 1-2 (VHF) at 25 W | 25 W | as UHF | 25 W |
-| 4 | top row + 337 (at most 3500) | 45 W | top row + 45 (at most 3500) | 50 W |
+| Level | UHF part | VHF part |
+|---|---|---|
+| 1 W | 0.645 | 0.875 |
+| 2.5 W | 0.765 | 0.910 |
+| 5 W | 0.890 | 0.945 |
 
-The short check with this table (section 4 of the procedure, FM carrier, watts):
+The parts came from a drive sweep on one radio at five points on UHF (420-450 MHz) and four on VHF (150-160 MHz): each
+is the part with the smallest worst-case error over the points. A low level never drives under the ramp floor, just over
+where the PA's output turns on, plus one stored step (16 counts) per level: one step for 1 W, two for 2.5 W, three
+for 5 W. The turn-on moves with the PA as the rows do, so the floor is a part of the
+lowest row at the frequency, 5 % over the highest turn-on seen, for the spread between radios: UHF 0.47 (turn-on 0.34
+to 0.44 from 400 to 480 MHz), VHF 0.83 (0.72 to 0.79 from 137 to 174 MHz). A fixed drive can't serve: on one radio the VHF turn-on ran from 702 to
+939 counts over the band, and a radio with a lowest VHF row of 816 has been seen. A low level that would not drive
+under the lowest row is refused, with `tx_deny=no_pa_cal`. The lowest
+row's output varies by about 3 dB over a band, and the low levels carry that error: in the sweep, 1 W read within 2.1 dB
+on UHF and 2.9 dB on VHF, and 5 W within 1.7 and 0.4 dB.
 
-| Level | 446.100 | 440.000 | 151.5125 |
-|---|---|---|---|
-| 0 | 0.15 (100 mW) | 0.08 (100 mW) | 0.18 (250 mW) |
-| 1 W | 1.06 | | 0.93 |
-| 5 W | 5.07 | | 5.29 |
-| 25 W | 26.1 | | 27.0 |
-| Top | 45.9 (45 W) | | 50.7 (50 W) |
-| Dark step (cliff + 5) | 0.00 (437) | | 0.00 (865) |
+Measured on one radio, FM carrier into a dummy load, with an earlier fixed floor (UHF 440, VHF 870) that lifted 1 W
+where its part fell under that floor (by 2.3 dB at 155 MHz), at the bottom, middle and top of the radio's rated range, watts:
 
-On VHF the low levels' output rises toward the bottom of the band at a fixed drive: level 0 (880) read 0.37 W at
-144.010, 0.25 W at 146.000 and 147.990, and 0.14 W at 151.5125 (−2.5 dB: outside ±2 dB). Drive 882 read 0.45 W
-at 144.100 and 0.20 W at 151.5125. One fixed drive can't hold 250 mW from 144 to 152 MHz, so the VHF low levels are
-calibrated at 146 MHz, the middle of 2 m, and hold ±2 dB across it. The HIL wattmeter check keys at 445 and 146 MHz
-for that reason.
+| Level | UHF bottom | UHF middle | UHF top | VHF bottom | VHF middle | VHF top |
+|---|---|---|---|---|---|---|
+| 1 W | 1.2 | 0.9 | 1.8 | 1.1 | 0.8 | 1.7 |
+| 2.5 W | 1.9 | 2.4 | 4.0 | 2.1 | 1.5 | 3.2 |
+| 5 W | 3.6 | 4.8 | 7.7 | 4.5 | 3.8 | 5.2 |
+| 10 W (row 0) | 5.5 | 8.8 | 12.0 | 9.7 | 8.9 | 9.4 |
+| UHF 15 W, VHF 20 W (row 1) | 9.2 | 12.5 | 17.1 | 19.3 | 19.0 | 16.1 |
+| 25 W (row 2) | 19.7 | 22.9 | 24.6 | 25.6 | 25.5 | 27.4 |
+| UHF 35 W, VHF 40 W (row 3) | 35.9 | 34.2 | 32.6 | 42.0 | 39.7 | 39.7 |
 
-The top level follows each radio's own top row. The factory rows differ between radios, so its bound sits well past any
-row seen: the top level stops at 3500 counts. The output is flat long before that (2250 gave 47.1 W), so a radio clamped
-there still makes its top level. A row byte of 0xFF or 0x00 is no value.
+The levels under 10 W were measured at 420.5, 435 and 449.5 MHz and 150.5, 155 and 159.5 MHz; the rows at the
+edges of the rated range and mid-band. On DMR at the bottom of each band, every 1 W and 5 W burst is within 1.8 dB of
+its level in its first 2 ms, with no overshoot at key-up.
 
-The rows are judged where they are used, level by level:
+- **Under the lowest row** the output falls smoothly with the drive to the exciter's leak (about 240 counts on UHF and
+  760 on VHF at mid-band), with no jump. The lowest row's drive moves strongly with frequency (UHF 656 to 832 counts
+  from 420 to 450 MHz on one radio), so a fixed drive can't hold a low level across a band. The low levels are parts
+  of the row instead.
+- **Ramp.** The ramp starts and ends at the floor, so the reference never waits under the turn-on, where the power
+  loop loses control, and the drive goes to 0 only with the loop open. Ramping from 0 gave a carrier at key-up and a splash at key-down.
+- **DAC1** (the UHF front-end tune) is at 0 during transmit and set again on receive. The DAC1 setting moves the
+  output by under 0.5 dB.
+- Power levels and key-up plans stop at 3500 counts of drive. The output is flat well before that.
 
-| Level | Refused when |
-|---|---|
-| 0-2 (fixed drives) | the band has no front-end tuning row, or the lowest PA row (5 W) has no value at the points the frequency is read from (the factory set up no transmit there) |
-| 3 (25 W) | level 0-2 is refused, either row it lies between has no value at the points the frequency is read from, the upper of the two is not above the lower, or it comes out at or under level 2's drive |
-| 4 (top) | level 0-2 is refused, the top row has no value at the points the frequency is read from, it is not above the row below it, or it comes out at or under the highest level below it that transmits |
-
-A bad point elsewhere in the band refuses nothing. On a calibration point, only that point counts. When the top level is refused, DMR key-up uses the stepped ramp without the key-up plan (the plan needs the top drive). The debug
-link's `tx_drive` view key shows each level's drive (0 where refused). RADIO op 36 sets one transmission's drive
-([debuglink.md](debuglink.md)) to any value the DAC can give, up to its full scale (4095), past the top level's bound.
+A row byte of 0xFF or 0x00 is no value. A level is refused at a frequency when the band has no front-end tuning row,
+its row has no value at the points the frequency is read from, or its drive is not above the level below. A bad point
+elsewhere in the band refuses nothing. When the top level is refused, DMR key-up uses the stepped ramp without the
+key-up plan (the plan needs the top drive). The debug link's `tx_drive` view key shows each level's drive (0 where
+refused), and `cal.grid` the calibration's frequency range per band. RADIO op 36 sets one transmission's drive
+([debuglink.md](debuglink.md)) to any value the DAC can give, up to its full scale (4095).
 
 ### 5.7 RSSI, noise, squelch
 
-Analog per band: VHF RSSI PA0, UHF RSSI PB0, VHF noise PC5, UHF noise PB1. A fit, not a measurement (?): V1/V2/V4
--135 dBm (VHF) / -145 dBm (UHF) + raw8 / 2; V5 -155 dBm + raw8 / 1.95 (raw8 = the 12-bit average >> 4). V26.45 has no
-dBm conversion (it compares raw readings with the calibration's squelch rows), so the V5 fit doesn't come from it. Calibration also has RSSI points at -120 and -70 dBm and squelch open / close rows (11.2).
+Analog per band: VHF RSSI PA0, UHF RSSI PB0, VHF noise PC5, UHF noise PB1. raw8 is the 12-bit average >> 4. V1-V4: -130
+dBm (VHF) / -128 dBm (UHF) + raw8 / 2. On a V1-V3 radio, a carrier stepped from -130 to -50 dBm at 155, 157.25 and 159.5
+MHz and five points over 420-450 MHz read 2.0 counts per dB from -115 dBm up: within 2 dB of the input on VHF and 4 dB
+on UHF, where the reading falls about 3 dB from the bottom of the band to the top. Under about -118 dBm the reading
+flattens at the receiver's noise: an empty channel reads -120 to -123 dBm, so the board reports a carrier from -112 dBm.
+V4A / V5: -155 dBm + raw8 / 1.95, a fit, not measured. The calibration's RSSI points at -120 and -70 dBm (11.2) are not
+used: on the measured radio they hold 30 and 100, where the input read about 25 and 116.
 
 The noise line follows the modulation. Under a -73 dBm NOAA carrier (VHF, 25 kHz), it reads about 100 counts in a pause and
 peaks at 900-1500 in speech for tens of ms; an empty channel holds 1700-1900 (first radio, 2026-11-03). The squelch
@@ -584,8 +584,9 @@ Everything else is unknown. DAC values are byte x 16.
 
 ### 11.3 Interpolation
 
-UHF points every 10 MHz from 400 MHz (index 0-8); VHF every 9.5 MHz from 136 MHz (0-4); linear between neighbors,
-extrapolated with the last slope above the top point, clamped to 0-4095.
+The points are evenly spaced between the transmit frequencies of the band's first and last pair (UHF 0x1B2 and 0x1F2,
+VHF 0x102 and 0x122, BCD MHz x 10). A band whose pairs hold no valid range uses UHF 400-480 or VHF 136-174 MHz. Values
+are linear between neighbors and held at the end points outside the range, clamped to 0-4095.
 
 ---
 
@@ -596,8 +597,8 @@ extrapolated with the last slope above the top point, clamped to 0-4095.
 W25Q128 class, 16 MB, JEDEC 0x4018, on SPI2 with CS PB12, shared with the LCD (7.1). The bus runs in mode 3
 at PCLK1 / 2 = 18 MHz for both the flash and the LCD (unverified). Commands in use: 0x03 read, 0x06 write enable, 0x05
 status, 0x02 page program, 0x20 4 KB erase, 0xD8 64 KB erase, 0x44 / 0x42 / 0x48 security register erase / program /
-read with the register number in address bits 15-12. RadioFoundry reads the JEDEC ID but accepts any part that answers with a
-size. Security registers hold the calibration (11.1).
+read with the register number in address bits 15-12. RadioFoundry accepts a part of a family in the shared table
+([flash-parts.md](flash-parts.md)) that answers with a size. Security registers hold the calibration (11.1).
 
 ### 12.2 Map
 
@@ -806,9 +807,9 @@ last (unidentified synthesizer, needs its power-on quirk).
 | 1 | Which revision the test radio is | Settled for the first test radio (2026-11-02): its original firmware reported v06.09, so V1-V3; FM receive works with the V1-V3 words. PCB label not read |
 | 2 | V4 synthesizer exact part ("PLL1590"), V5 IF part. V5 use of PE15: none, V26.45 leaves it an input | Photos of the board (and FCC internal photos) |
 | 3 | Lock detect pin (none mapped; V26.45 reads none) | Scope / board photos; otherwise lock is inferred from RX |
-| 4 | LMX2571 delays after reset and calibration. V26.45 waits 10 ticks after the reset and 12 from the transmit words to the PA; the relock time itself is not measured | Scope the PLL on retune; measure the relock time (also [gotchas.md](gotchas.md) 14.6, SFR / DMR burst switching) |
+| 4 | LMX2571 delays after reset and calibration. V26.45 waits 10 ticks after the reset and 12 from the transmit words to the PA; the relock time itself is not measured | Scope the PLL on retune; measure the relock time (also [gotchas](gotchas/14-sfr.md) 14.6, SFR / DMR burst switching) |
 | 5 | RF TX interrupt usefulness and the 20 ms burst-off workaround | Settled (2026-11-03): keyed from the RF TX interrupt, the burst reaches full power ahead of its payload and every burst decodes; no workaround (19.8) |
-| 6 | Power level labels (5/10/25/40 W) and the low-level fractions | Power meter into a dummy load, both bands, edges and center |
+| 6 | Power level labels (5/10/25/40 W) and the low-level parts on more radios | Power meter into a dummy load, both bands, edges and center |
 | 7 | RSSI / noise curves per revision | Signal generator steps |
 | 8 | Mic keypad thresholds | Settled (2026-11-02): with the current thresholds all 19 hand mic keys and the mic PTT read as the right key |
 | 9 | Front panel LEDs, key backlight | Look at the radio |
@@ -1016,7 +1017,8 @@ set, any brightness above 0 drives the backlight fully on. Transmit stays refuse
 
 ### 19.6 Debug link keys
 
-The `board` view section ([debuglink.md](debuglink.md) 3.7) carries these keys, each as `board.<key>`. The supply
+The `board` and `board_more` view sections ([debuglink.md](debuglink.md) 3.7) carry these keys, each as `board.<key>`:
+the first 24 in `board`, the rest (from `pin.tx` on) in `board_more`. The supply
 voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the divider's scale is unverified, 10.3).
 
 | Key | Value |
@@ -1040,7 +1042,7 @@ voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the div
 | `mic_key` | the hand-mic key decoded on the last scan, 255 for none |
 | `subtone` | the sub-audio decoder (`CONFIG_SUBTONE`): samples fed / rate; the input's rms and mean over 0.11 s (12-bit counts); the tone kind (0 none, 1 CTCSS, 2 DCS, 3 DCS inverted); match; an ADC or DMA fault |
 
-`tests/hil/test_md9600.py` checks them on a radio: identity, every key present, the transmitter switches low, the
+`boards/md9600/hil/test_md9600.py` checks them on a radio: identity, every key present, the transmitter switches low, the
 clock, the flash and its map, both blocks readable, no key or PTT down at rest, the ADC scan in range and a plausible
 supply, and the receiver tuned when the revision is driven. It never transmits and skips on any other radio.
 
@@ -1049,7 +1051,7 @@ supply, and the receiver tuned when the revision is driven. It never transmits a
 | Path | State |
 |---|---|
 | USB device | CDC serial with the other RadioFoundry STM32 radios' IDs (1FC9:0094, network personality 0096, not built yet), product "MD-9600", serial number from the chip UID; VBUS sensing off (15) |
-| Debug link | on the same port ([debuglink.md](debuglink.md)); the `board` view section (19.6) |
+| Debug link | on the same port ([debuglink.md](debuglink.md)); the `board` and `board_more` view sections (19.6) |
 | Codeplug | the open-firmware CPS protocol as radio type 5 ([open-firmware-cps.md](open-firmware-cps.md)) and the fast codeplug protocol, writing through the journal (19.5). Area 10 reads the security registers; the CPS calibration window is empty (no calibration in the main array), so no CPS can write calibration |
 | TYT's CPS | not supported: its command set is unknown (17 #21). Nothing of it is implemented |
 | ROM DFU | debug link REBOOT mode 1 ([debuglink.md](debuglink.md) 3.11), only at RDP level 0, with the same safe pin levels as at power-up first (`board_sysboot_prepare`) |
@@ -1093,7 +1095,7 @@ interrupt itself (about 1.3 ms ahead of the slot), every burst was 31.7-31.9 ms 
 after the slot boundary, inside the guard ahead of the payload. The split duplex TX half (a BS outbound) keys once and
 has no guard: its slot starts with the CACH. Its key-up is timed from the slot clock instead, full power 6 ms ahead of
 a timeslot interrupt, after that slot's sync (`docs/spec/modem-hrc6000.md` 9.1). The receiver comes back at the last burst's PA
-drop when the engine says no burst follows (`stm32_hrc_dmr_tx_last_out`), else at the slot engine's TX done, on every
+drop when the engine says no burst follows (`hrc_glue_dmr_tx_last_out`), else at the slot engine's TX done, on every
 channel, with the receive column's synthesizer, front-end and line steps and no waits. Back only at TX done, the
 receiver was set up a slot later, as an answer starting at our last burst's end came in. On a split channel a
 wake-up then hears the repeater's answer (left on the carrier, every key-up to a repeater that was down ended in
@@ -1224,7 +1226,7 @@ Feature switches that differ from the platform's defaults (`config.mk`; the two 
 the 450 kHz IF itself (4.2), so its FM copy (10.6 there) is the discriminator: the board sets `air_tap` and gives
 `board.baseband`, and the soft modem receives what the correlator can't, NXDN among it. Both switches are on by
 default. A transmission in the physical layer mode keys the PA once and holds it to the end
-(`stm32_hrc_dmr_tx_continuous`), where a DMR burst's key-up drops it after `KEY_HOLD_US`. Checked on a V1-V3 radio,
+(`hrc_glue_dmr_tx_continuous`), where a DMR burst's key-up drops it after `KEY_HOLD_US`. Checked on a V1-V3 radio,
 UHF, against the SDR bench:
 
 | What | Result |

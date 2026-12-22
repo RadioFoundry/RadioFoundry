@@ -147,7 +147,7 @@ static uint8_t sync_soft_errs(const air_framer_t *fr, const air_sync_t *s)
 // Is pattern s what just came in? With soft values: the signs must match first (they hold at any deviation), then
 // the fit sets the levels and the pattern must read right at them. track: move the levels a quarter of the way (a
 // sync where one was due) instead of taking the new ones whole. Without soft values: the dibits as given
-static bool sync_match(air_framer_t *fr, const air_sync_t *s, bool track, uint8_t *errs)
+__attribute__((hot)) static bool sync_match(air_framer_t *fr, const air_sync_t *s, bool track, uint8_t *errs)
 {
 	uint64_t x = (fr->reg ^ sync_pat(s)) & sync_mask(s);
 	int16_t lvl, off, lvl0 = fr->lvl, off0 = fr->off;
@@ -305,6 +305,50 @@ static void progress(air_framer_t *fr)
 	}
 }
 
+// Rotate the history so the symbol n back from the newest is at index 0 of a frame_syms ring
+static void prior_rotate(air_framer_t *fr, uint16_t n)
+{
+	uint16_t len = fr->mode->frame_syms, st = (uint16_t)((fr->prior_at + len - n) % len);
+	uint16_t parts[3][2] = { { 0, st }, { st, (uint16_t)(len - st) }, { 0, len } };
+
+	for (uint8_t p = 0; p < 3; p++) {
+		for (uint16_t a = parts[p][0], b = (uint16_t)(a + parts[p][1]); b > 0 && a + 1u < b; a++) {
+			uint8_t d = air_sym_get(fr->prior, a);
+
+			b--;
+			air_sym_put(fr->prior, a, air_sym_get(fr->prior, b));
+			air_sym_put(fr->prior, b, d);
+		}
+	}
+	fr->prior_at = n;
+}
+
+// The frame before a lock's, as far as the history holds it
+static void prior_deliver(air_framer_t *fr, uint16_t n)
+{
+	const air_mode_t *m = fr->mode;
+	uint16_t len = m->frame_syms, from = len;
+	air_frame_t f;
+
+	if (!m->rx_prior)
+		return;
+	// (a replay's symbols went into the history once already)
+	if (fr->prior && !fr->relock && fr->run >= len && n < len) {
+		prior_rotate(fr, n);
+		from = n;
+	}
+	f.t_us = fr->t_frame - syms_us(fr, len);
+	f.sync_id = fr->sync_id;
+	f.sync_errs = 0;
+	f.flags = AIR_FRAME_NO_SYNC;
+	f.nsyms = len;
+	f.offset = 0;
+	f.rssi_dbm = fr->rssi_dbm;
+	f.hard = fr->prior;
+	f.soft = NULL;
+	m->rx_prior(&f, from, fr->ctx);
+}
+
 // A frame starts need symbols back from the newest: take them from the register (or the ring) and go on from there
 static bool lock(air_framer_t *fr, const air_sync_t *s, uint8_t errs)
 {
@@ -346,11 +390,44 @@ static bool lock(air_framer_t *fr, const air_sync_t *s, uint8_t errs)
 	fr->confirmed = !fr->head_at;
 	fr->stats.locks++;
 	fr->stats.syncs++;
+	prior_deliver(fr, n);
 	progress(fr);
 	return true;
 }
 
-static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
+// A whole-register sync a symbol before or after the one due: the same signal, whose receiver lost or gained a symbol
+// as it set its timing. The frame starts again at that sync. (A shorter sync turns up in payload too often.) Out of
+// line: its frame stays off the air task's deepest chain
+static __attribute__((noinline)) bool slipped(air_framer_t *fr, uint16_t due)
+{
+	const air_profile_t *p = &fr->mode->profile;
+	uint8_t errs;
+
+	if (due != AIR_SYNC_SYMS_MAX || fr->sync_seen || fr->soft_in || fr->bpos != fr->upos ||
+	    (fr->upos != due - 1u && fr->upos != due + 1u)) {
+		return false;
+	}
+	for (uint8_t i = 0; i < p->nsyncs; i++) {
+		const air_sync_t *s = &p->sync[i];
+
+		if ((s->flags & AIR_SYNC_START_ONLY) || s->nsyms != due || sync_need(s) != (int16_t)due ||
+		    !sync_match(fr, s, true, &errs))
+			continue;
+		for (uint8_t k = 0; k < due; k++)
+			buf_put(fr, k, (uint8_t)((fr->reg >> (2 * (due - 1u - k))) & 3), 0);
+		fr->upos = fr->bpos = due;
+		fr->t_frame = fr->t_sym - syms_us(fr, (uint16_t)(due - 1u));
+		fr->sync_seen = true;
+		fr->sync_id = s->id;
+		fr->sync_errs = errs;
+		fr->misses = 0;
+		fr->stats.syncs++;
+		return true;
+	}
+	return false;
+}
+
+__attribute__((hot)) static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
 {
 	const air_profile_t *p = &fr->mode->profile;
 	uint16_t due = 0;
@@ -368,6 +445,10 @@ static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
 		keep = rescale(fr, soft);
 	}
 	fr->reg = ((fr->reg << 2) | d) & REG_MASK;
+	if (fr->prior && !fr->relock) {
+		air_sym_put(fr->prior, fr->prior_at, d);
+		fr->prior_at = (uint16_t)((fr->prior_at + 1u) % fr->mode->frame_syms);
+	}
 	if (fr->run < UINT16_MAX)
 		fr->run++;
 
@@ -407,6 +488,10 @@ static void rx_sym(air_framer_t *fr, uint8_t d, int8_t soft, bool search)
 		fr->sync_errs = errs;
 		fr->misses = 0;
 		fr->stats.syncs++;
+	}
+	if (slipped(fr, due)) {
+		progress(fr);
+		return;
 	}
 	if (fr->upos == due && !fr->sync_seen) {
 		fr->stats.misses++;
@@ -459,6 +544,12 @@ void air_framer_init(air_framer_t *fr, const air_mode_t *mode, void *ctx, uint8_
 	air_framer_rx_reset(fr);
 }
 
+void air_framer_prior(air_framer_t *fr, uint8_t *buf)
+{
+	fr->prior = buf;
+	fr->prior_at = 0;
+}
+
 void air_framer_rx_reset(air_framer_t *fr)
 {
 	search_start(fr);
@@ -467,7 +558,13 @@ void air_framer_rx_reset(air_framer_t *fr)
 	fr->relock = false;
 }
 
-void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
+void air_framer_rx_end(air_framer_t *fr)
+{
+	drop(fr);
+	air_framer_rx_reset(fr);
+}
+
+__attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
 {
 	if (c->flags & (AIR_CHUNK_GAP | AIR_CHUNK_NO_SIGNAL)) {
 		// The count from the last sync means nothing across a hole

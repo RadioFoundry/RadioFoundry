@@ -9,7 +9,7 @@
 #include "pins.h"
 #include "platform.h"
 #include "ui/fmt.h"
-#include "audio/afsk_tonegen/afsk_tonegen.h"
+#include "hrc_afsk.h"
 #if CONFIG_NET_PPP
 #include "hostlink/hostlink_ppp.h"
 #endif
@@ -120,8 +120,11 @@ const board_t board = {
 	.side_keys = side_keys,
 	.side_key_count = sizeof(side_keys),
 	.radio = &gd88_radio,
-#if CONFIG_APRS && GD88_TX
-	.afsk = &gd88_afsk,
+#if CONFIG_APRS_AFSK && GD88_TX
+	.afsk = &hrc_afsk_ungated,	// the receive copy doesn't follow the squelch
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap,	// host audio (USRP) on the APRS paths
+#endif
 #endif
 	.power = &gd88_power,
 	.battery_low_mv = 6200,	// 10 % on power_gd88.c's 6.0-8.0 V scale, as the other 2S radios
@@ -148,7 +151,7 @@ const board_t board = {
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)
-	.baseband = &hrc_baseband,
+	.baseband = &gd88_copy,
 #endif
 #endif
 #if CONFIG_HOSTLINK
@@ -161,6 +164,7 @@ const board_t board = {
 	.chip_reg = gd88_chip_reg,
 #if CONFIG_NAND_STORAGE
 	.flash = &nand_store_flash,
+	.flash_range = &nand_store_range,
 #endif
 #if CONFIG_CPS_OPENFW
 	.cps = &cps,
@@ -247,10 +251,7 @@ void board_init(void)
 	// Both calibration copies, the higher save counter wins. Without the NAND, the flash copy
 	bool nand = gd88_nand_init(&gd88_store);
 	gd88_cal_load((const uint8_t *)GD88_CAL_FLASH_ADDR, nand ? gd88_nand_read_factory : NULL);
-#if CONFIG_NAND_STORAGE
-	// The core's storage: mounted before storage_init reads it. Without it the radio runs on the default settings
-	nand_store_flash.init();
-#endif
+	// The core's storage (board.flash) mounts in core/app once the boot splash is up
 	gd88_rx2_init();
 #if CONFIG_BCAST_FM
 	gd88_bcast_init();

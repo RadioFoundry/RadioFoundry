@@ -19,7 +19,7 @@ task prvIdleTask configMINIMAL_STACK_SIZE
 
 # The stock AMBE+2 codec runs on the calling task's stack. STM32: the largest stock codec's peak, 4046 bytes
 # measured (docs/spec/codec-md380.md), plus the veneer's 20 bytes of registers, up to 8 stack arguments
-# and 4 for alignment (platform/stm32f4/codec_call.c, assembly)
+# and 4 for alignment (platform/cortexm/hrc/codec_call.c, assembly)
 lib stm32_codec_call 4104
 # HR_C7000: the same codec library on C-SKY, called by address (platform/hrc7000/vocoder.c). Not measured on this core:
 # the STM32 figure, rounded up
@@ -30,7 +30,7 @@ file platform/hrc7000/vocoder.c @hrc_codec
 # with the stack doesn't matter
 extern flash_stub 0
 call enter_stub @flash_stub
-# A board's second SoC enters its first stage the same way for an update through the main one (RX2_STUB)
+# A board's second SoC enters its BL2 the same way for an update through the main one (RX2_STUB)
 extern boot_stage 0
 call enter_stage @boot_stage
 
@@ -44,3 +44,7 @@ lib two_way_long_needle 0
 # Floating point conversions (%e %f %g) only: RadioFoundry formats with %d and %s (snprintf in core/dmr). Without them the
 # C-SKY newlib's snprintf needs about 0.6 KB, with them 2 KB
 lib _dtoa_r 0
+
+# The SCT modem's PCM stream (sct_dmr.c pcm_start) calls the P25 voice path's block callback, on the board's task
+# (sct_dmr_pcm_run) or the modem's
+ptr pcm_cb imbeVoiceAudioBlock

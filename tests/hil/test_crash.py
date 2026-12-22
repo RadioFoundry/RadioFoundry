@@ -12,6 +12,7 @@ from rfoundry_debug import CRASH, CRASH_OP_TEST, CRASH_TESTS, LINK_HOLD
 
 CRASH_KIND_FAULT, CRASH_KIND_ASSERT, CRASH_KIND_HANG, CRASH_KIND_STALL, CRASH_KIND_LINK = 1, 4, 5, 6, 7
 STALL_MS = 60000        # WATCHDOG_STALL_MS (core/app/watchdog.h)
+CLOCK_SLACK_MS = 500    # the view's round trips and the radio's clock against the host's
 
 
 def _need(radio):
@@ -24,7 +25,7 @@ def _need(radio):
 def _restarted(up_before, t_before, up_after):
     """The uptime grew by less than the time that passed. A plain up_after < up_before fails when the test before
     this one also restarted the radio, and the two uptimes are both a few seconds."""
-    return up_after < up_before + (time.monotonic() - t_before) * 1000 - 500
+    return up_after < up_before + (time.monotonic() - t_before) * 1000 - CLOCK_SLACK_MS
 
 
 def _crash(radio, kind, wait_s=30.0):
@@ -149,6 +150,7 @@ def test_crash_hang_kept(radio):
 
 
 @pytest.mark.feature("crash_log")
+@pytest.mark.reboot
 def test_crash_stall_kept(radio):
     """The stall check (crash-log.md 1.1.1): the host link's task waits for good while the idle task still feeds; a
     minute later the tick keeps a stall record and restarts the radio, so the link comes back with no power cycle."""
