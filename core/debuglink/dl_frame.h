@@ -20,7 +20,12 @@
 #define DL_SOF2			0x5Au
 #define DL_PROTO_VERSION	1u
 #define DL_HDR			6u	// SOF1 SOF2 cmd seq len(2)
-#define DL_REQ_MAX		64u	// request payload bytes
+// Request payload bytes; a FOTA build takes a DATA chunk in one request (core/fota/fota_xfer.h: 9 + 256)
+#if defined(CONFIG_FOTA) && CONFIG_FOTA
+#define DL_REQ_MAX		272u
+#else
+#define DL_REQ_MAX		64u
+#endif
 #define DL_REPLY_MAX		1024u	// reply payload bytes, status included
 #define DL_FRAME_TIMEOUT_MS	200u	// a frame left incomplete this long is dropped
 #define DL_REPLY_FLAG		0x80u

@@ -4,7 +4,7 @@
 #include <string.h>
 #include "config.h"
 #include "aprs/aprs_dmr.h"
-#if CONFIG_APRS_DMR
+#if CONFIG_APRS && CONFIG_DMR
 #include "dmr/dmrData.h"
 #include "dmr/dmrLrrp.h"
 #include "dmr/dmrDataService.h"

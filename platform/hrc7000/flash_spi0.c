@@ -69,7 +69,7 @@ static bool init(void)
 	}
 	give();
 	jedec = (uint32_t)nor.manufacturer << 16 | nor.device;
-	// Any vendor whose capacity code the driver knows: GD25Q128 C8 40 18, Puya 85 20 18, Boya 68 40 18
+	// A part of a family in flash/flash_parts.h only: spi_nor_probe gives any other size 0
 	ready = ok;
 	hrc_flash_spi0.size = ok ? nor.size : 0;
 	// The board's map assumes its chip's size: on a smaller part the core gets no areas and stores nothing, rather
