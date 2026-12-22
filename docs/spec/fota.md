@@ -52,7 +52,9 @@ stage, the same image as before. A board without `BOARD_FOTA_AREA` lists `FOTA` 
 
 ## 2. App header
 
-A 48-byte record at offset 0x400 from the application's first byte, after the vector table. The linker fills it.
+A 48-byte record at offset 0x400 from the application's first byte, after the vector table. Each platform's `common.ld`
+places it with `INCLUDE fota_app_hdr.ld` (`core/fota/`) right after the vector table; a build with `CONFIG_FOTA` on a
+platform whose script doesn't stops at the link.
 
 | Offset | Size | Field |
 |---|---|---|
