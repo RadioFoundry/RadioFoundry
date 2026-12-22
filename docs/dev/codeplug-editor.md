@@ -58,7 +58,9 @@ per tab for each radio, running release and new release, after the compact datab
 A transport has `identify(radios)`, `read({iddb, progress, signal})`, `write(image, current, {progress, signal})` and
 `close()`. Addresses are image addresses; the transport adds the radio's base on the wire. `cps-serial` is the only one
 today: the open-firmware CPS ([cps-protocol.md](../spec/cps-protocol.md) 2) over the radio's USB serial port or the
-programming cable (Web Serial). It identifies the radio by the board name the debug link reports, matched against
+programming cable (Web Serial). The page asks for the port with `choosePort` (`flasher/link.js`), whose wait a click can end: Chrome on
+Android never answers the chooser when the device picked leaves the bus, so a click on Read or Write while the chooser
+is still pending ends the wait with `ChooserLost` and the `chooser_lost` message, instead of leaving the page busy. It identifies the radio by the board name the debug link reports, matched against
 `codeplug.names` in `data/radios.json`. The registry (`tools/boards.py` `Board.codeplug()`) fills that entry from the
 board's flash map: the base (the CPS address offset, nonzero on some radios), the end of the room for the codeplug and ID database, and whether
 the radio has a TFTP staging area. The radio can say it has less room: the fast protocol's image end, or a memory

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
 import * as diag from "../static/js/diag.js";
-import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, returnedPorts, knownRadioPort, CABLES, RFOUNDRY_USB } from "../static/js/flasher/link.js";
+import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, returnedPorts, knownRadioPort, choosePort, abandonChooser, ChooserLost, CABLES, RFOUNDRY_USB } from "../static/js/flasher/link.js";
 import { CpsSerial, TransportError } from "../static/js/codeplug/transport.js";
 import { Stub, limits as stubLimits } from "../static/js/flasher/stub.js";
 import { openFile, FileError } from "../static/js/editor/files.js";
@@ -606,6 +606,68 @@ test("the browser's own serial and USB errors get what to do", () => {
 	assert.ok(noDeviceChosen(err("NotFoundError", "Failed to execute 'requestPort' on 'Serial': No port selected by the user.")));
 	assert.ok(!noDeviceChosen(err("NotFoundError", "The device has been disconnected.")));
 	assert.ok(!noDeviceChosen(new Error("No port selected by the user.")));
+});
+
+// A chooser the test answers: requestPort's promise, settled by resolve() or reject()
+function fakeChooser() {
+	const c = { calls: 0 };
+	c.api = { requestPort: (options) => {
+		c.calls++;
+		c.options = options;
+		return new Promise((resolve, reject) => Object.assign(c, { resolve, reject }));
+	} };
+	return c;
+}
+
+test("choosePort: a chooser that never answers ends with ChooserLost when the page gives up on it", async () => {
+	// Chrome on Android picked a cable that left the bus, and requestDevice never settled (bench 2026-12-14): the
+	// editor stayed busy and ignored every later click until a reload
+	const c = fakeChooser();
+	const waiting = choosePort({ filters: CABLES }, c.api);
+	assert.equal(c.calls, 1);
+	assert.deepEqual(c.options, { filters: CABLES });
+	assert.equal(abandonChooser(), true, "a chooser was pending");
+	await assert.rejects(waiting, (e) => e instanceof ChooserLost && e.name === "ChooserLost");
+	assert.equal(abandonChooser(), false, "nothing pending any more");
+	// the browser answering after all changes nothing: no unhandled rejection, no second outcome
+	c.resolve({ port: "late" });
+	await new Promise((r) => setTimeout(r, 0));
+});
+
+test("choosePort: an answered chooser passes the port or the browser's error through, and leaves nothing pending", async () => {
+	const c = fakeChooser();
+	const picked = choosePort({}, c.api);
+	c.resolve("port");
+	assert.equal(await picked, "port");
+	assert.equal(abandonChooser(), false);
+
+	const d = fakeChooser();
+	const closed = choosePort({}, d.api);
+	const none = Object.assign(new Error("Failed to execute 'requestPort' on 'Serial': No port selected by the user."), { name: "NotFoundError" });
+	d.reject(none);
+	await assert.rejects(closed, (e) => e === none && noDeviceChosen(e));
+	assert.equal(abandonChooser(), false);
+});
+
+test("choosePort: giving up ends only the chooser still pending, not one that settled before", async () => {
+	const first = fakeChooser();
+	const a = choosePort({}, first.api);
+	first.resolve("first");
+	assert.equal(await a, "first");
+	const second = fakeChooser();
+	const b = choosePort({}, second.api);
+	assert.equal(abandonChooser(), true);
+	await assert.rejects(b, ChooserLost);
+});
+
+test("the Codeplug Editor asks through choosePort, and a click while it waits gives the chooser up", () => {
+	const src = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
+	assert.match(src, /await choosePort\(\{ filters: \[RFOUNDRY_USB, \.\.\.CABLES\] \}\)/);
+	assert.doesNotMatch(src, /requestPort\(/, "every chooser of the editor goes through choosePort");
+	assert.match(src, /if \(radioBusy && abandonChooser\(\)\)/);
+	assert.match(src, /e instanceof ChooserLost\) return t\("editor\.radio_err\.chooser_lost"\)/);
+	const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+	assert.ok(en["editor.radio_err.chooser_lost"]);
 });
 
 test("an unknown file is reported by its type, size and first 8 bytes, never its name", async () => {

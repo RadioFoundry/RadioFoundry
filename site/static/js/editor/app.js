@@ -6,7 +6,7 @@
 
 import { h, t, ROOT, HOME, API, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
 import { equal } from "../flasher/bytes.js";
-import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
+import { SerialStream, serialSupported, choosePort, abandonChooser, ChooserLost, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
@@ -670,7 +670,7 @@ async function connect() {
 		let port = known?.port;
 		if (!port) {
 			try {
-				port = await serialApi().requestPort({ filters: [RFOUNDRY_USB, ...CABLES] });
+				port = await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] });
 			} catch (e) {
 				if (e?.name !== "NotFoundError") throw e;
 				say(t("editor.connect.none"), "warn");
@@ -718,6 +718,7 @@ function radioError(e) {
 	}
 	if (e instanceof FastError && e.status === "no answer") return t("editor.radio_err.no_answer");
 	if (noDeviceChosen(e)) return null;	// the user closed the port chooser
+	if (e instanceof ChooserLost) return t("editor.radio_err.chooser_lost");
 	// the browser's own serial errors (a port another program holds, a radio unplugged): what to do, then its words
 	const key = browserErrorKey(e);
 	if (key) return `${t(key)} (${e.message})`;
@@ -786,9 +787,11 @@ async function withProgress(title, fn) {
 
 // One radio operation at a time. Connecting shows no dialog while it probes (up to 2 s), so a second click on Read
 // started a second connection to the same port: it failed with "The port is already open", and its failure dropped
-// the first connection too
+// the first connection too. A click while the port chooser is still pending comes after the chooser closed without an
+// answer (link.js choosePort): it ends that wait, so the operation fails with a message instead of keeping the page busy
 let radioBusy = false;
 async function exclusive(fn) {
+	if (radioBusy && abandonChooser()) return diag.note("port chooser closed without an answer: wait abandoned");
 	if (radioBusy) return diag.note("radio busy: click ignored");
 	radioBusy = true;
 	try {
