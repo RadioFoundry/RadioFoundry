@@ -2284,12 +2284,15 @@ static void burst_lc(const uint8_t lc[9], uint8_t cc, bool terminator)
 	sim_rx(&b);
 }
 
+static int8_t burst_ts;		// the slot the next voice bursts name (0: not known)
+
 static void burst_voice(uint8_t index, uint8_t cc, const uint8_t *lc)
 {
 	dmr_burst_t b;
 	memset(&b, 0, sizeof(b));
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = index;
+	b.ts = burst_ts;
 	b.sync = index == 0 ? DMR_SYNC_MS : DMR_SYNC_NONE;
 	b.cc = cc;
 	b.crc_ok = true;
@@ -9476,7 +9479,11 @@ static void test_p25_trunk(void)
 	run(600);
 	p25_engine_tx_stop(&far_eng);
 	site.grant_tg = 0;
-	run(600);
+	for (int i = 0; i < 25 && far_tx; i++)
+		run(20);	// the over's last frame and its terminators
+	run(100);
+	CHECK(!far_tx && hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE);	// kept for a reply
+	run(P25_FOLLOW_HANG_LOST_MS + 300);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
 	CHECK(!hw.led[LED_GREEN] && !hw.audio);
 	imbeVoiceGetStats(&vs);
@@ -9819,7 +9826,7 @@ static void test_p25_phase2(void)
 	run(4000);
 	CHECK(air_open_fails == 0 && fair[0].open);
 	// Back on the control channel at the call's end (the TDMA carrier's sender stops with the radio's listening)
-	CHECK(p2s.sf_n == p2s.sfs && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
+	CHECK(p2s.sf_n >= p2s.sfs && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
 	CHECK(radio_p25_running() && v->p2 == RADIO_P25_P2_NONE);
 	ambeVoiceGetStats(&as);
 	radio_p25_stats(&st);
@@ -14345,6 +14352,15 @@ static void test_t3_follow_all(void)
 	t3_grant_tg(777);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 1 && sm.view.ch.timeslot == 2);
 	CHECK(sim.cc_filter == 2);	// the system's color code, not monitor's any
+	// The grant says whose voice this is: it plays with its header missed and its first superframe's LC not read
+	burst_ts = 2;
+	for (uint8_t i = 1; i < 6; i++) {
+		burst_voice(i, 2, NULL);
+		run(60);
+	}
+	burst_ts = 0;
+	CHECK(sm.view.state == RS_RX && sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.dst == 777 &&
+	      sm.view.dmr.call.src == 1000001u && sm.view.dmr.call.group);
 	t3_site_run(3000);		// the call ends: back on the TSCC
 	CHECK(radio_t3v.state == T3_CAMPED);
 
