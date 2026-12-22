@@ -158,6 +158,9 @@ static void update_focus_target(void)
 {
 	const ui_scr_def_t *d = ui_scr[stack[sp].scr];
 	ui_target_t t;
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+	ui_svc_p25_pattern(stack[sp].scr == SCR_P25_TEST ? stack[sp].focus + 1 : 0);
+#endif
 	if (d->target != NULL && d->count != NULL && stack[sp].focus < d->count() && d->target(stack[sp].focus, &t))
 		ui_svc_focus_target(t.id, !t.group);
 	else

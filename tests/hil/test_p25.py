@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""P25 conventional on the radio, with nothing sent (docs/spec/p25.md 7). Radio only: the radio never transmits.
+"""P25 on the radio (docs/spec/p25.md 7). Transmit tests require --allow-rf.
+
+test_p25_pattern_off_air: select all seven bench signals and capture the 1011 Hz LDUs on the SDR bench.
 
 test_p25_channel_switch: the channel on view becomes P25 by a temporary mode change (the debug link's mode request,
 debuglink.md 3.8 op 31); the p25 view section must show the engine running (`p25.on=1`, no new `begin_fails`) and,
@@ -332,6 +334,62 @@ def p25_decode(job, *extra):
             return p25tool.run(["disc", raw, "--rate", int(round(float(rate))), "--full", full] + list(extra))
         except SystemExit as e:
             pytest.fail(f"p25tool: {e}")
+
+
+@pytest.mark.feature("bench_diag")
+@pytest.mark.needs_switch("P25")
+@pytest.mark.needs_switch("UI_SETTINGS")
+@pytest.mark.needs_switch("VFO")
+@pytest.mark.needs_switch("IMBE")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+def test_p25_pattern_off_air(radio, sdr_bench, pytestconfig):
+    """Select all seven rows, capture the standard tone, then leave the test screen with normal PTT restored."""
+    mhz = rig(pytestconfig, "p25-mhz")
+    hz = round(mhz * 1e6)
+    p25_ready(radio)
+    if "p25.pattern" not in p25_view(radio):
+        skip("not_built", "the P25 test menu needs CONFIG_BENCH_DIAG")
+    p25_can_tx(radio)
+    if not sdr_bench.can_fm_rx():
+        skip("bench", "no FM receiver on the bench")
+    with radio.vfo_session():
+        radio.link.vfo_set(hz)
+        radio.wait_for(lambda v: v.get("rx_hz") == str(hz), what="VFO tuned")
+        radio.link.dmr_fields(mode="p25")
+        radio.wait_for(lambda v: v.get("p25.on") == "1", sections=("p25",), what="P25 running")
+        radio.lowest_power()
+        try:
+            # Settings > Advanced. P25 test follows Factory reset in a bench build with Backlight tests.
+            for key in ("ok", "7", "up", "ok", "down", "down", "down", "down", "down", "ok"):
+                radio.press(key)
+            assert radio.screen() == "p25-test"
+            for row in range(1, 8):
+                assert as_int(p25_view(radio).get("p25.pattern")) == row
+                radio.press("down")
+            v = radio.view(["core", "p25"])
+            assert v.get("tx_hz") == str(hz) and v.get("p25.pattern") == "1"
+            job, grew = key_over(radio, sdr_bench, mhz, v)
+        finally:
+            radio.go_home()
+        assert p25_view(radio).get("p25.pattern") == "0"
+    assert grew == (0, 0), "test pattern counted as a voice call or the transmit queue ran dry"
+    check_1011(p25_decode(job))
+
+
+def check_1011(lines):
+    units = [d for d in lines if d["ev"] == "unit"]
+    # No terminator. The receiver can coast past the carrier, and PTT release can cut the last LDU short.
+    while units and units[-1]["no_sync"]:
+        units.pop()
+    assert abs(len(units) - PTT_S * 1000 / LDU_MS) <= 2, f"{len(units)} LDUs in {PTT_S} s"
+    # The receiver may acquire sync on the second LDU. Check the payload up to the last observed sync.
+    for i, u in enumerate(units, start=int(units[0]["name"] == "LDU2")):
+        assert u["name"] == ("LDU1", "LDU2")[i % 2] and u["nac"] == 0x293
+        assert not u["no_sync"] and 0 <= u["nid_errs"] <= MAX_NID_ERRS
+        if u is not units[-1]:
+            assert [f["imbe"] for f in u["voice"]] == [f"09b0880cc621f680a8260{(i + j) % 2}" for j in range(9)]
 
 
 @pytest.mark.feature("p25")

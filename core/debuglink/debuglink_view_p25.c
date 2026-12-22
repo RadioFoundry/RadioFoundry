@@ -38,6 +38,9 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	}
 	// What the board's air interface gives P25 (AIR_FIT_*: without TX a P25 PTT is refused)
 	dl_text(t, "p25.fit=%u\n", board.air != NULL ? (unsigned)p25_engine_fit(board.air) : 0u);
+#if CONFIG_BENCH_DIAG
+	dl_text(t, "p25.pattern=%u\n", radio_p25_pattern());
+#endif
 	radio_p25_settings(&s);
 	dl_text(t, "p25.rx_nac=%u\np25.tx_nac=%u\np25.rx_tgid=%u\np25.talkaround=%u\np25.unit_call=%u\n", s.rx_nac,
 		s.tx_nac, s.rx_tgid, s.talkaround, s.unit_call);

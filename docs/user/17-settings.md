@@ -227,6 +227,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | Diagnostics | The diagnostics page (also **OK**, **6**, **7**) |
 | Backlight tests | Only in builds with `CONFIG_BENCH_DIAG` ([Build configuration](../build-config.md)): a bench tool for measuring the backlight, in English only. **OK** steps through the pages the radio supports. **Raw duty** (the radio's own duty setting, 0 to its maximum): the knob steps 1, **Up** / **Down** 50 (1 on a radio whose channel knob has end stops), digits type a value (it applies when it has as many digits as the maximum; **#** applies a shorter one, **Back** deletes a digit), **\*** changes the PWM rate, holding **OK** switches to full and back; it shows the duty and the rate, and under them the setting over the radio's maximum (`937/1800`) with the on and off time each period. **Brightness**: 0 to 100 % in steps of 10, kept as the Brightness setting (10 % for 0). **PWM rate**: the rates the radio has, at that brightness; the standard rate again on leaving. How to use them: [Backlight curve](../testing/backlight-curve.md) |
 | Factory reset | Puts every setting back to its default ([below](#factory-reset)) |
+| P25 test | Send a [test pattern](#p25-test) on a conventional P25 channel (bench builds only) |
 | Crash log | What the last crash left, and sending it to the developers ([below](#crash-log)) |
 | RX past bands | Only on radios with a range for it: receive above the radio's rated bands, FM only. Off by default. Sensitivity isn't rated there, and the radio never transmits there |
 | Freq trim | Moves the radio's receive and transmit frequency together, for a radio that is off frequency. Measure the error (a frequency counter, a service monitor, or a hotspot's BER test) and enter it with the sign reversed. The page shows what the trim comes to in Hz at 440 MHz and 144 MHz: a radio 2 kHz high at 440 MHz takes about -4.5 ppm (-1980 Hz). The page shows the trim in large type over a slider from -10 to +10, with "+ to increase frequency" under it where the display has room. Up and Down (or the knob) step 0.1 ppm, # flips the sign, digits type it (# 4 5 OK is -4.5 ppm). Takes effect once you stop changing it. Only on radios that have it ([which radios](../feature-matrix.md)). Range -10.0 to +10.0 ppm in 0.1 ppm steps, default 0 |
@@ -294,6 +295,16 @@ undone." The focus starts on "No, keep settings". Focus "Yes, reset" and press *
 
 The reset puts every setting back to its default (brightness, radio settings, the privacy key, the channel
 position), erases RadioFoundry's own data area, and restarts the radio. The codeplug and the calibration stay.
+
+## P25 test
+
+This menu is for bench builds with P25 and `CONFIG_BENCH_DIAG=y`. Connect a rated dummy load or use a
+shielded test setup. Select a conventional P25 channel, check its transmit frequency and set low power.
+
+Open **Settings > Advanced > P25 test**. Highlight **1011 Hz**, **V.52/O.153**, **Silence**, **Busy**,
+**Symbol rate**, **Low deviation** or **C4FM fidelity**. Hold **PTT** to send the highlighted pattern.
+Release **PTT** to stop. Each press starts at the beginning. Press **Back** to return to normal PTT.
+The radio forgets the selection when you leave the list.
 
 ## Crash log
 
