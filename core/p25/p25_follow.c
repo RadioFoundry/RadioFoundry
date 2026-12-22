@@ -331,7 +331,7 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 
 	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC && why != LEAVE_WRONG) {
 		f->hold_tg = f->view.tg;
-		f->t_hold = now;
+		f->t_hold = f->t_state != f->t_call ? f->t_state : now;	// from the last voice, not from the end of our stay
 	}
 	f->left_tg = keep ? f->view.tg : 0;
 	f->left_ch = keep ? f->left_ch : 0;
@@ -972,24 +972,33 @@ static bool between_overs(const p25_follow_t *f)
 	return f->t_state != f->t_call && f->t_good != f->t_state;
 }
 
+// How long terminators keep us on the channel. Following every group, no longer than the hold makes the others wait
+static uint32_t hang_ms(const p25_follow_t *f)
+{
+	bool all = f->t_state != f->t_call && (f->cfg->flags & P25_FOLLOW_ALL_GROUPS);
+
+	return all && f->cfg->hold_ms < P25_FOLLOW_HANG_MS ? f->cfg->hold_ms : P25_FOLLOW_HANG_MS;
+}
+
 // Leaving a voice channel with no voice: the site held it with terminators to the hang time's end, for nobody, or it
 // went off the air before that (the next update may be a new call's)
 static int silent_why(const p25_follow_t *f)
 {
-	return elapsed(f->t_good, f->t_state, P25_FOLLOW_HANG_MS - P25_FOLLOW_HANG_LOST_MS / 2) ? LEAVE_SILENT : LEAVE_OTHER;
+	return elapsed(f->t_good, f->t_state, hang_ms(f) - P25_FOLLOW_HANG_LOST_MS / 2) ? LEAVE_SILENT : LEAVE_OTHER;
 }
 
 // The voice channel followed says nobody talks. An over's end is not the call's: the site keeps a group's channel for
 // the reply, and says so ahead of a call's first voice too. Released (the channel's own word) it is over; a unit call
-// has no talk group to tell the next user's call by and following every group has others to hear, so those end here
+// has no talk group to tell the next user's call by, and following every group with no hold has others to hear, so those
+// end here
 static void over_end(p25_follow_t *f, bool released, uint32_t now)
 {
 	bool heard = f->t_state != f->t_call;
 
-	if (heard && (released || f->view.unit_call || (f->cfg->flags & P25_FOLLOW_ALL_GROUPS))) {
+	if (heard && (released || f->view.unit_call || !hang_ms(f))) {
 		// (released, the updates that come next are a new call's: joined at once)
 		leave(f, released ? LEAVE_OTHER : LEAVE_TERM, now);
-	} else if (!elapsed(now, f->t_state, P25_FOLLOW_HANG_MS)) {
+	} else if (!elapsed(now, f->t_state, hang_ms(f))) {
 		f->t_good = now;
 		if (heard)
 			// The call limit is for one over. t_call == t_state is no voice yet, so never that

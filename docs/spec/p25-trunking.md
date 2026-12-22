@@ -200,8 +200,8 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 | Its identifier unknown | not followed (view: refused NO_IDEN); followed once the identifier arrives |
 | A TDMA identifier other than single-slot full rate, and `cfg.phase2` off | not followed (view: refused TDMA; home: "Phase 2 call skipped"). With `cfg.phase2` (the radio receives Phase 2, [p25-phase2.md](p25-phase2.md) 7.2) a two-slot grant is followed and `view.slot` gives the slot |
 | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
-| A unit call, or a call followed under `P25_FOLLOW_ALL_GROUPS`, left on its terminator | its updates are not followed for 1.5 s; a new grant is |
-| `hold_ms` after a followed group call | only that group is followed |
+| A unit call, or a call followed under `P25_FOLLOW_ALL_GROUPS` with `hold_ms` 0, left on its terminator | its updates are not followed for 1.5 s; a new grant is |
+| `hold_ms` after a followed group call's last voice | only that group is followed |
 | Otherwise | `tune(hz, GROUP or UNIT, group or target)`, state VOICE |
 
 On the voice channel the follower watches the call layer's fields (`rx_call`): a group call to another group sends
@@ -215,11 +215,11 @@ MAC_END_PTT, MAC_HANGTIME) while it does, and it can send them ahead of a call's
 | On the voice channel | Result |
 |---|---|
 | A terminator before any voice | stay while they come, for up to 2.5 s after the grant, then 1 s more for voice |
-| A terminator after voice, one group or a list followed | stay while they come, for up to 2.5 s after the last voice, then 400 ms more. A reply on the channel is heard from its start, and the longest call counts from it |
+| A terminator after voice, one group or a list followed | stay while they come, for up to 2.5 s after the last voice, then 400 ms more. With `P25_FOLLOW_ALL_GROUPS`, up to `hold_ms` if that is shorter: the other groups wait that long anyway. A reply on the channel is heard from its start, and the longest call counts from it |
 | Terminators stop and no voice comes | back after 400 ms (1 s if no voice was heard yet). The next update is followed |
 | Terminators go on past either 2.5 s limit: the site holds the channel for nobody | back; its updates are not followed for 5 s (longer than one stay, so the control channel is heard most of the time); a new grant is |
 | The channel released: a TDULC with link control `0x4F` (TIA-102.AABF 7.3.8), or MAC_IDLE in the slot | back at once if voice was heard. The next update is a new call's and is followed |
-| A terminator after voice in a unit call, or with `P25_FOLLOW_ALL_GROUPS` (others may be talking) | back at once |
+| A terminator after voice in a unit call, or with `P25_FOLLOW_ALL_GROUPS` and `hold_ms` 0 (others may be talking) | back at once |
 | PTT | back at once, to ask for a channel |
 
 Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 3 s (a weak control channel can lose every

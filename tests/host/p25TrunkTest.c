@@ -913,8 +913,36 @@ static void testFollowHand(void)
 	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100E, 555, 0);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "every group: trailing update skipped");
+	// With a hold the others wait anyway: a reply on the channel is heard, and the hold counts from the last voice
+	cfg.hold_ms = 2000;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100E, 555, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	for (unsigned k = 0; k < 2; k++) {
+		run_ms(&f, 10);
+		unit_duid(&f, P25_DUID_LDU1);
+		uint32_t voice = now_ms;
+		while (view(&f).state == P25_FOLLOW_VOICE && now_ms - voice < (k ? 5000u : 1200u)) {
+			run_ms(&f, 100);
+			unit_duid(&f, P25_DUID_TDU);
+		}
+		CHECK((view(&f).state == P25_FOLLOW_VOICE) == !k, "every group, held: over %u", k);
+		CHECK(!k || (now_ms - voice >= 2000 && now_ms - voice <= 2600), "every group, held: left after %u ms",
+		      (unsigned)(now_ms - voice));
+	}
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_UPDT, 0, 0x100E, 555, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "every group, held: the silent channel's update skipped");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100D, 777, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 777, "every group: another one after the hold");
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	cfg.hold_ms = 0;
 	cfg.flags &= (uint8_t)~P25_FOLLOW_ALL_GROUPS;
-	n += 2;
+	n += 2 + 4;
 	// ... and one between two others: not ours
 	mk_grant(b, P25_OP_UU_V_GRANT, 0, 0x100D, 1, 2);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
