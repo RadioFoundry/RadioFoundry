@@ -975,7 +975,8 @@ An AT32 radio can still get its original firmware back: `rfoundry restore-stock 
 ## AnyTone AT-D168UV
 
 A dual band handheld for 136-174 and 400-480 MHz with a 160 × 128 color screen, a keypad and a channel knob, also sold
-as the Radioddity GD-168 and the Radtel RT-7D.
+as the Radioddity GD-168 and the Radtel RT-7D. The PRO models (AT-D168UV PRO, GD-168 PRO) are the same radio and
+differ only in GPS.
 
 **Not ready to install.** RadioFoundry for this radio is in bring-up. The screen, keys, knob, LEDs, USB debug link and
 settings storage run on the radio. FM receive, FM transmit with its tones (DTMF, the 1750 Hz burst, CTCSS/DCS), DMR
