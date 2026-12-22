@@ -16,13 +16,13 @@ reuse.
 ## The files
 
 A board's files list only how it differs from its platform. The platform's defaults are in `platform/<p>/`:
-`platform.mk` (compiler, part defines, HAL modules), `config.mk` (feature defaults), `common.ld` (the sections) and
-`FreeRTOSConfig.h`. Glue that every radio with the same part on that SoC shares is in a subdirectory the board lists
+`platform.mk` (compiler, part defines, HAL modules), `config.mk` (feature defaults), `common.ld` (the sections, with
+`INCLUDE fota_app_hdr.ld` after the vector table for the FOTA app header) and `FreeRTOSConfig.h`. Glue that every radio with the same part on that SoC shares is in a subdirectory the board lists
 in `BOARD_DIRS`. The board then keeps only its wiring and what its chips leave to it.
 
 | Subdirectory | For |
 |---|---|
-| `platform/stm32f4/hrc` | an HR_C6000 or HR_C5000: DMR glue, I2S audio, the chip's ports, the stock codec host |
+| `platform/cortexm/hrc` with `platform/stm32f4/hrc` | an HR_C6000 or HR_C5000: DMR glue, I2S audio, the chip's ports (shared by every Cortex-M platform; the platform's `hrc/` gives the MCU side, `platform/cortexm/hrc/hrc_port.h`), and in `platform/stm32f4/hrc` the codec host (`vocoder.c`) |
 | `platform/stm32f4/spi_flash` | the data flash on SPI NOR, with its security registers. A flash that shares its bus with another device takes the board's bus lock (`bus_take`, `bus_give`) instead of the driver's own mutex |
 | `platform/stm32f4/fsmc_keypad` | a key matrix on the LCD data lines |
 | `platform/stm32f4/gps_uart` | a GPS module on a USART |
@@ -77,7 +77,7 @@ Look at the boards on your platform for a model (`tools/boards.py list --platfor
 | `variant_mismatch` | Optional: true when a marker the board reads suggests another hardware version than the image's build option. A warning only: the diagnostics page shows a line, the debug link `board.variant_mismatch=1`, and the radio still transmits. Use for a marker not yet confirmed on every radio |
 | `battery_low_mv`, `battery_critical_mv` | Battery warning levels; 0 for none |
 | `audio_tap`, `bcast`, `afsk` | Optional: audio path taps, a broadcast FM receiver, APRS AFSK transmit and receive audio |
-| `air`, `baseband` | Optional: the modem chip's air interface provider for the modes the core frames itself (P25, NXDN; [air-interface.md](../spec/air-interface.md) 3), and the sample taps the soft modem receives through (section 6). The platform's DMR glue exports `air` (`stm32_hrc_air`, `hrc_air`) and a macro for the tap (`STM32_HRC_BASEBAND`, `HRC_BASEBAND`); the board builds its tap with its measured band and receive equalizer and points both `baseband` and the glue hook (`air_tap`, `copy`) at it. Without `air`, list `P25`, `P25_TRUNK`, `P25_PHASE2` and `NXDN` in `BOARD_NOT_WRITTEN` |
+| `air`, `baseband` | Optional: the modem chip's air interface provider for the modes the core frames itself (P25, NXDN, YSF; [air-interface.md](../spec/air-interface.md) 3), and the sample taps the soft modem receives through (section 6). The platform's DMR glue exports `air` (`hrc_glue_air`, `hrc_air`) and a macro for the tap (`HRC_GLUE_BASEBAND`, `HRC_BASEBAND`); the board builds its tap with its measured band and receive equalizer and points both `baseband` and the glue hook (`air_tap`, `copy`) at it. Without `air`, list `P25`, `P25_TRUNK`, `P25_PHASE2` and `NXDN` in `BOARD_NOT_WRITTEN` |
 | `gps` | With `CAP_GPS`: the GPS receiver ([hal_gps.h](../../hal/hal_gps.h)): whether the module was heard, and its power for Settings > Location > GPS. The platform drivers export one (`stm32_gps`, `hrc_gps`); the board gives them its UART and a power hook |
 
 Optional hooks may be NULL; the core checks them.
@@ -154,11 +154,11 @@ one without a label.
 3. The debug link on the host port, so screenshots and key injection work from here on ([Debug link](debug-link.md)).
    If the host port is a two-pin K-type programming jack, check whether PTT shares the line that carries the host's
    data: send back-to-back 0x00 bytes and watch the raw PTT pin. If it goes low, gate PTT on UART traffic
-   (`drivers/input/sharedptt`, [gotchas.md](../spec/gotchas.md) 16.2) before anything transmits. Then run
+   (`drivers/input/sharedptt`, [gotchas](../spec/gotchas/16-input.md) 16.2) before anything transmits. Then run
    `tests/hil/test_ptt_host_traffic.py`: host polling must make no PTT press.
    If PTT comes through a mic jack or the cable, power on with the jack empty, then with a mic in, then with the
    cable in, and watch the raw pins. Count each line only once the line has idled high (`drivers/input/plugptt`,
-   [gotchas.md](../spec/gotchas.md) 16.3).
+   [gotchas](../spec/gotchas/16-input.md) 16.3).
 4. Flash, settings and calibration reads. Check the foreign-region guard on a radio that still runs the vendor firmware
    ([settings-store.md](../spec/settings-store.md) 5).
 5. RF chip: FM receive, then FM transmit into a dummy load.

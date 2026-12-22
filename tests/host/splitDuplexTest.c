@@ -970,6 +970,30 @@ static void test_net_voice_order(void)
 	CHECK(index == 1);
 }
 
+static void test_graceful_stop_queued_tail(void)
+{
+	uint8_t f[33];
+
+	session(&ssim_modem);
+	CHECK(split_cmd(SPLIT_SUB_SET_ROLE, (const uint8_t[]){ 1, 10, 50, 3 }, 4) == 0);
+	lc_frame(DMR_TYPE_VOICE_LC_HEADER, LC1, f);
+	net(MMDVM_DMR_DATA1, 0x41, f);
+	voice_frame(0, 0x11, LC1, f);
+	net(MMDVM_DMR_DATA1, 0x20, f);
+	lc_frame(DMR_TYPE_TERMINATOR_LC, LC1, f);
+	net(MMDVM_DMR_DATA1, 0x42, f);
+	// Playout supplies B through F. Request stop with F and the terminator already in the modem.
+	run_ms(65 + 5 * 60);
+	CHECK(ssim.keyed && ssim.qn[0] == 2);
+
+	host(MMDVM_DMR_START, (const uint8_t[]){ 0 }, 1);
+	run_ms(200);
+	CHECK(!ssim.keyed);
+	CHECK(air_find(0, 1, DMR_BURST_VOICE_LC_HEADER, -1) >= 0);
+	CHECK(air_find(0, 1, DMR_BURST_VOICE, 0) >= 0);
+	CHECK(air_find(0, 1, DMR_BURST_TERMINATOR_LC, -1) >= 0);
+}
+
 // An SFR mode that says it's active (hotspotSfr.c is not linked here)
 static bool fsfr_on;
 static bool fsfr_active(void) { return fsfr_on; }
@@ -2164,6 +2188,7 @@ int main(void)
 	test_raw_slot();
 	test_epoch();
 	test_normal();
+	test_graceful_stop_queued_tail();
 	test_tx_half();
 	test_net_termination();
 	test_net_voice_order();

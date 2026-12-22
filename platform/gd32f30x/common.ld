@@ -10,20 +10,29 @@ ENTRY(Reset_Handler)
 
 /* The initial stack pointer: the top of the board's RAM region, which ends where KEPT starts */
 _estack = ORIGIN(RAM) + LENGTH(RAM);
+__ram_end = _estack;	/* the debug link's readable SRAM (../cortexm/sys_windows.h) */
+/* The vector table's initial stack pointer, in the first 64 KB of SRAM: a bootloader may refuse to start an application
+ * whose stack pointer lies higher (one check of that kind is SP & 0x2FFE0000 == 0x20000000). gd32_entry moves to
+ * _estack before anything is pushed */
+_boot_sp = MIN(_estack, ORIGIN(RAM) + 0x10000);
 _Min_Heap_Size = 0;	/* no C heap: _sbrk refuses (syscalls.c); FreeRTOS has its own */
 /* Main stack: start-up and interrupts. 304-320 bytes were used on a radio after P25 calls (debug link tasks.irq_free);
  * the link fails if less than this is left above .bss, and the stack gets all that is left. 768 leaves room for
  * the maximal configuration */
 _Min_Stack_Size = 0x300;
 
+/* The end of the flash that runs without wait states: 256 KB on the GD32F303; the AT32F403A in its 224 KB SRAM setting has
+ * 128 KB (its reference manual 2.3). A board with a smaller area sets it before INCLUDEing this file */
+PROVIDE(__zw_flash_end = 0x08040000);
+
 SECTIONS
 {
-	.isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); } >FLASH
+	.isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); INCLUDE fota_app_hdr.ld } >FLASH
 
 	.text :
 	{
 		. = ALIGN(4);
-		INCLUDE text_hot.ld	/* only the first 256 KB of flash run without wait states */
+		INCLUDE text_hot.ld	/* only the start of flash runs without wait states (__zw_flash_end) */
 		*(.text) *(.text*) *(.glue_7) *(.glue_7t) *(.eh_frame)
 		KEEP(*(.init)) KEEP(*(.fini))
 		. = ALIGN(4);
@@ -50,6 +59,11 @@ SECTIONS
 	} >RAM AT> FLASH
 	/* the end of the .bin (the last section copied into it): the support info's image hash runs __app_base .. here */
 	__image_end = _sidata + SIZEOF(.data);
+	/* What the image needs, for the BL2 (platform/cortexm/app_need.h, vector table entry 8): SRAM up to KEPT's
+	 * end, flash up to the image's end or a board's __flash_need_end */
+	__ram_need_kb = (ORIGIN(KEPT) + LENGTH(KEPT) - ORIGIN(RAM) + 1023) / 1024;
+	__flash_need_kb = ((DEFINED(__flash_need_end) ? __flash_need_end : __image_end) - 0x08000000 + 1023) / 1024;
+	__mem_need = (__ram_need_kb << 16) | __flash_need_kb;
 
 	.bss :
 	{
@@ -80,6 +94,7 @@ SECTIONS
 	.ARM.attributes 0 : { *(.ARM.attributes) }
 
 	ASSERT(ORIGIN(KEPT) == ORIGIN(RAM) + LENGTH(RAM), "KEPT must follow RAM: the main stack starts below it")
-	ASSERT(__text_hot_end <= 0x08040000, "hot code past the zero-wait 256 KB of flash")
+	INCLUDE fota_checks.ld
+	ASSERT(__text_hot_end <= __zw_flash_end, "hot code past the flash that runs without wait states")
 	ASSERT(_sidata + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH), "the image is larger than the board's FLASH region")
 }

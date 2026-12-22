@@ -14,7 +14,7 @@
     rfoundry_debug.py key --mask 0xBITS --hold MS    physical key bits
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
-    rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ, power lowest|LEVEL|+1, copy-vfo, ...
+    rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ [TX_MHZ], power lowest|LEVEL|+1, copy-vfo, ...
     rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
@@ -29,7 +29,8 @@
     rfoundry_debug.py dump --addr A --len N -o F     read flash or another readable window to a file (debuglink.md 3.10)
     rfoundry_debug.py peek ADDR[:LEN]                hex dump of LEN bytes (default 4) at ADDR, in words where aligned
                                                 outside any git tree
-    rfoundry_debug.py reboot [--rom-dfu]             reset; --rom-dfu: into ST's ROM USB DFU (RDP level 0 only)
+    rfoundry_debug.py reboot [--rom-dfu|--loader]    reset; --rom-dfu: into ST's ROM USB DFU (RDP level 0 only);
+                                                     --loader: into the BL2's loader
     rfoundry_debug.py crash [show|clear|test trap|test assert|test hang|test stall]
                                                 the crash log (CONFIG_CRASH_LOG): the record kept from before this
                                                 start, forget it, or crash on purpose (the radio restarts)
@@ -59,6 +60,8 @@
     rfoundry_debug.py air open --profile p25 [--dev HZ] [--hard-only]  a session on the board's provider
     rfoundry_debug.py air rx --seconds S --out F.jsonl                 its receive chunks
     rfoundry_debug.py air tx --syms F [--max-ms MS]                    send the file's symbols (the radio core keys)
+    rfoundry_debug.py air sweep [--f1 HZ --f2 HZ --seconds S --dev HZ] --out F.json   a measuring sweep past the
+                                                tap's equalizers; F.json holds what regenerates it sample for sample
     rfoundry_debug.py --port dmrip:ID[@HOST[:PORT]] CMD   the debug link over the air (CONFIG_DEBUGLINK_DMRIP;
                                                 debuglink.md 7): reads, and changes only in a detour
     rfoundry_debug.py view --section S --prefix P    only the keys that start with P, in small pages (over the air)
@@ -84,6 +87,7 @@ a radio error, 2 on a usage or connection problem.
 """
 import argparse
 import json
+import math
 import os
 import socket
 import struct
@@ -120,9 +124,12 @@ HWOPT = 0x21                        # the board's hardware options (docs/spec/de
 HWOPT_OP_LIST, HWOPT_OP_SET = range(2)
 AIR = 0x24                          # the air interface on the bench (CONFIG_AIR_RAW; docs/spec/debuglink.md 3.28)
 AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, AIR_OP_CLOSE, AIR_OP_RX_READ, \
-    AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT = range(12)
+    AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT, AIR_OP_TX_SIGNAL = range(13)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
+BT = 0x2A                           # the Bluetooth module's bring-up (CONFIG_BT_HOSTLINK; docs/spec/debuglink.md 3.32)
+BT_OP_AT, BT_OP_LINES = range(2)
+FOTA = 0x2B                         # FOTA updates: transfer, verify, install (CONFIG_FOTA; docs/spec/debuglink.md 3.33)
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
 AIR_FIT = {0x1: "rx", 0x2: "tx", 0x4: "soft", 0x8: "shape_approx", 0x10: "dev_approx", 0x20: "rate_doubled",
@@ -134,6 +141,11 @@ AIR_PROFILES = {
             "slot_syms": 0, "sync_every_syms": 864, "idle": 0x5F,
             "syncs": [{"id": 0, "nsyms": 24, "max_errs": 4, "flags": 0, "frame_at": 0,
                        "syms": bytes([0x55, 0x75, 0xF5, 0xFF, 0x77, 0xFF])}]},
+    # NXDN 9600 (core/nxdn/nxdn_rx.c): root raised cosine, the frame sync only
+    "nxdn96": {"sym_rate": 4800, "levels": 4, "shape": 0, "shape_param": 20, "dev_outer_hz": 2400, "timing": 0, "bw": 0,
+               "slot_syms": 0, "sync_every_syms": 0, "idle": 0x5F,
+               "syncs": [{"id": 0, "nsyms": 10, "max_errs": 2, "flags": 0, "frame_at": 0,
+                          "syms": bytes([0xCD, 0xF5, 0x90])}]},
 }
 CRASH_TESTS = {"trap": 1, "assert": 2, "hang": 3, "stall": 4}
 CRASH_TOKEN = 0x48535243            # 'CRSH'
@@ -221,11 +233,12 @@ STATUS = {0: "ok", 1: "unknown command", 2: "bad argument", 3: "busy", 4: "unava
           6: "request too long", 7: "refused"}
 ST_REFUSED = 7
 MEM_READ_MAX = 1000
-REBOOT_NORMAL, REBOOT_ROM_DFU = 0, 1
+REBOOT_NORMAL, REBOOT_ROM_DFU, REBOOT_LOADER = 0, 1, 2
 REBOOT_REASONS = {1: "wrong confirmation token (not the chip UID's low word)",
                   2: "RDP is not level 0: the ROM bootloader would refuse flash access and its unprotect mass-erases "
                      "everything, the stock bootloader included",
-                  3: "transmitting", 4: "chip info unreadable", 5: "could not arm the ROM DFU flag"}
+                  3: "transmitting", 4: "chip info unreadable", 5: "could not arm the ROM DFU flag",
+                  6: "this build has no BL2 loader (CONFIG_FOTA and CONFIG_CRASH_LOG)"}
 # STM32F405 sectors: (start, size)
 F4_SECTORS = [(0x08000000 + i * 0x4000, 0x4000) for i in range(4)] + [(0x08010000, 0x10000)] + \
     [(0x08020000 + i * 0x20000, 0x20000) for i in range(7)]
@@ -245,7 +258,8 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc", "net_link", "cps", "board", "audio", "t3",
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
-                 "ysf_rooms"]
+                 "ysf_rooms", "bt", "fota", "aprs_rx", "dmr_modem", "p25_p2", "radio_set",
+                 "net_tcp", "board_more"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -390,7 +404,7 @@ def find_cables():
 
 
 # Commands (and their ops) that only read: everything else restarts the radio or changes it
-READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "screenshot": None, "log": None, "chip": None,
+READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "bt": ("lines",), "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
              "aprobe": ("status", "reg", "samples", "ram", "watch")}
@@ -469,6 +483,7 @@ class DebugLink:
     hold_watch_s = 0                    # the hold's link watch: the radio restarts after this long without a frame
     _held = False
     _hold_t = 0.0
+    _rehold = False                     # pause_hold let go: the next request holds again
 
     def __init__(self, port=None, timeout=1.0, rx2=False, s=None, dmrip_key=None):
         """rx2: every request goes to the second SoC through the first (RX2 FORWARD). s: an open port-like object
@@ -527,6 +542,13 @@ class DebugLink:
         elif ok:
             self._held = True
         return ok
+
+    def pause_hold(self):
+        """Let go of the hold while this client goes quiet for a while (tests that don't use the radio), so its link
+        watch doesn't restart the radio; the next request holds again."""
+        if self._held:
+            self.hold(False)
+            self._rehold = True
 
     def close(self):
         if self._held:
@@ -620,8 +642,9 @@ class DebugLink:
         if len(payload) > REQ_MAX:
             raise DebugLinkError(f"request payload {len(payload)} > {REQ_MAX}")
         timeout = self.timeout if timeout is None else timeout
-        if self._held and time.monotonic() - self._hold_t > 20.0:
-            self.hold(True)             # the radio may have restarted since
+        if self._rehold or (self._held and time.monotonic() - self._hold_t > 20.0):
+            self._rehold = False
+            self.hold(True)             # paused, or the radio may have restarted since
         end_busy = time.monotonic() + busy_wait
         while True:
             data = self._forward(cmd, payload, timeout) if self.rx2 else self._exchange(cmd, payload, timeout)
@@ -854,7 +877,7 @@ class DebugLink:
         return {name for bit, name in RX2_FLAGS.items() if flags & bit}
 
     def rx2_bridge(self):
-        """Hand the cable to the second SoC: about 100 ms after the reply, the port carries its first stage's handshake
+        """Hand the cable to the second SoC: about 100 ms after the reply, the port carries its BL2's handshake
         (stub/stubtool.py --board <the second SoC's board>). The radio restarts once the host has been quiet for a
         while."""
         self.request(RX2, struct.pack("<BI", RX2_OP_BRIDGE, RX2_TOKEN))
@@ -892,6 +915,19 @@ class DebugLink:
             if progress is not None:
                 progress(int(kv.get("image.done", "0")), int(kv.get("image.size", "0")))
         raise DebugLinkError("image hash: no end")
+
+    def bt_lines(self, start=0):
+        """The Bluetooth module's raw log from line number start on: (next line number, [(n, line)])"""
+        kv = parse_kv(self.request(BT, struct.pack("<BI", BT_OP_LINES, start))[1].decode("ascii", "replace"))
+        lines = sorted((int(k[7:]), v) for k, v in kv.items() if k.startswith("bt.raw."))
+        return int(kv.get("bt.raw_seq", "0")), lines
+
+    def bt_at(self, line, wait=0.5):
+        """Send one AT line to the module as typed and return the lines after it ("> " before the ones sent)"""
+        start, _ = self.bt_lines(1 << 31)
+        self.request(BT, bytes([BT_OP_AT]) + line.encode("ascii"))
+        time.sleep(wait)
+        return self.bt_lines(start)[1]
 
     def hwopt_set(self, option, choice):
         """Store a choice; raises DebugLinkError (status 7) when the board refuses it or the radio transmits."""
@@ -981,6 +1017,10 @@ class DebugLink:
 
     def air_tx_abort(self):
         self.request(AIR, bytes([AIR_OP_TX_ABORT]))
+
+    def air_tx_signal(self, step, grow, n, lead, tail, fade, dev_hz):
+        """Queue the measuring signal (hal_air.h air_tx_signal_t) in place of symbols; air_tx_key sends it"""
+        self.request(AIR, struct.pack("<BQIIIIHH", AIR_OP_TX_SIGNAL, step, grow, n, lead, tail, fade, dev_hz))
 
     def iddb(self, dmr_id=0):
         """The DMR ID database as the radio sees it, and the text it shows for dmr_id: {format, records, found, text}"""
@@ -1438,8 +1478,9 @@ class DebugLink:
     def vfo(self, on):
         self.radio(OP_VFO, bytes([1 if on else 0]))
 
-    def vfo_set(self, hz):
-        self.radio(OP_VFO_SET, struct.pack("<I", int(hz)))
+    def vfo_set(self, hz, tx_hz=None):
+        """The VFO's frequency: simplex, or a split with tx_hz"""
+        self.radio(OP_VFO_SET, struct.pack("<I", int(hz)) + (b"" if tx_hz is None else struct.pack("<I", int(tx_hz))))
 
     def vfo_step(self, d):
         self.radio(OP_VFO_STEP, struct.pack("<b", d))
@@ -2196,6 +2237,18 @@ class ItemRecorder(DebugLink):
         self.items.append((cmd, bytes(payload)))
         return ST_OK, bytes(64)
 
+    # The view can't be read while recording, so a step's settings not named take their defaults
+    def p25_settings_update(self, **kw):
+        self.p25_settings(**kw)
+
+    def nxdn_settings_update(self, **kw):
+        self.nxdn_settings(**kw)
+
+    def ysf_settings_update(self, **kw):
+        if kw.get("bench") is not None:
+            raise DebugLinkError("a detour can't change the soft modem's bench options (eq, tone, dcs)")
+        self.ysf_settings(**kw)
+
 
 def detour_steps(steps):
     """A detour's items from the command line: "radio OP ARG...", "wait MS", "ptt S" (key S seconds, then release),
@@ -2326,7 +2379,7 @@ def cmd_radio(link, a):
     elif op == "vfo":
         link.vfo(args[:1] != ["off"])
     elif op == "freq":
-        link.vfo_set(round(num(0, float) * 1e6))
+        link.vfo_set(round(num(0, float) * 1e6), round(num(1, float) * 1e6) if len(args) > 1 else None)
     elif op == "step":
         link.vfo_step(num(0))
     elif op == "power":               # power lowest|highest|LEVEL|+N|-N (never wraps)
@@ -2608,7 +2661,7 @@ def cmd_data(link, a):
     return 0
 
 
-CHIP_STM32F4, CHIP_HRC7000, CHIP_GD32F30X, CHIP_AT32F43X = 0, 1, 2, 3   # INFO_CHIP's family byte (debuglink.md 3.9)
+CHIP_STM32F4, CHIP_HRC7000, CHIP_GD32F30X, CHIP_AT32F43X, CHIP_STM32U5 = 0, 1, 2, 3, 4   # INFO_CHIP's family byte (debuglink.md 3.9)
 
 
 def decode_chip(r):
@@ -2685,10 +2738,11 @@ def dump_path_ok(path):
 
 def print_chip(c):
     if c["family"] != CHIP_STM32F4:
-        name = {CHIP_HRC7000: "HR_C7000", CHIP_GD32F30X: "GD32F30x", CHIP_AT32F43X: "AT32F43x"}.get(
+        name = {CHIP_HRC7000: "HR_C7000", CHIP_GD32F30X: "GD32F30x", CHIP_AT32F43X: "AT32F43x",
+                CHIP_STM32U5: "STM32U5"}.get(
             c["family"], f"family {c['family']}")
         print(f"chip     {name} (no ID or option byte registers)")
-        if c["family"] in (CHIP_GD32F30X, CHIP_AT32F43X):
+        if c["family"] in (CHIP_GD32F30X, CHIP_AT32F43X, CHIP_STM32U5):
             print(f"flash    {c['flash_kb']} KB")
             print(f"uid      {c['uid'][2]:08X}{c['uid'][1]:08X}{c['uid'][0]:08X} (token 0x{c['token']:08X})")
             return
@@ -2741,7 +2795,7 @@ def cmd_dump(link, a):
         f.write(data)
     import hashlib
     print(f"{out}: {len(data)} bytes from 0x{addr:08X}, sha256 {hashlib.sha256(data).hexdigest()}")
-    if family in (None, CHIP_STM32F4) and addr < 0x0800C000 and addr >= 0x08000000:
+    if chip_family(link) in (None, CHIP_STM32F4) and addr < 0x0800C000 and addr >= 0x08000000:
         print("note: this holds the proprietary stock bootloader: never commit or publish it")
     return 0
 
@@ -3084,6 +3138,19 @@ def cmd_watchdog(link, a):
                 print(f"{k}={v}")
 
 
+def cmd_bt(link, a):
+    if a.op == "at":
+        if not a.line:
+            print("bt at: the AT line, e.g. bt at \"AT+CONN?\"", file=sys.stderr)
+            return 2
+        lines = link.bt_at(a.line, a.wait)
+    else:
+        lines = link.bt_lines(0)[1]
+    for n, line in lines:
+        print(f"{n} {line}")
+    return 0
+
+
 def cmd_hwopt(link, a):
     opts = link.hwopts()
     if a.option is not None:
@@ -3172,6 +3239,8 @@ def cmd_air(link, a):
                     time.sleep(0.02)
         print(f"{chunks} chunks, {dropped} dropped on the radio -> {a.out}")
         return 1 if dropped else 0
+    elif a.op == "sweep":
+        return cmd_air_sweep(link, a)
     elif a.op == "tx":
         if not a.syms:
             print("air tx: --syms FILE (dibits packed four to a byte, the first in bits 7-6)", file=sys.stderr)
@@ -3222,13 +3291,99 @@ def cmd_air(link, a):
     return 0
 
 
+def air_signal_params(rate, f1, f2, seconds):
+    """An exponential sweep from f1 to f2 Hz over seconds at rate: (step, grow, n) for air_tx_signal"""
+    n = round(seconds * rate)
+    step = round(f1 / rate * 2 ** 64)
+    grow = round((math.exp(math.log(f2 / f1) / n) - 1) * 2 ** 32) if f2 != f1 else 0
+    return step, grow, n
+
+
+def air_signal_wave(sig):
+    """The signal's samples as the radio makes them, before its path, as floats of peak 1: lead, sine, tail. sig is
+    what `air sweep --out` writes (lead_total includes the settling time)"""
+    import numpy as np
+    n, fade, grow, step, ph = sig["n"], sig["fade"], sig["grow"], sig["step"], 0
+    m64 = (1 << 64) - 1
+    phase = np.empty(n)
+    for i in range(n):
+        phase[i] = ph >> 32
+        ph = (ph + step) & m64
+        step = (step + (step >> 32) * grow + (((step & 0xFFFFFFFF) * grow) >> 32)) & m64
+    w = np.sin(2 * np.pi * phase / 2 ** 32)
+    edge = np.minimum(np.arange(n), n - 1 - np.arange(n))
+    w *= np.where(edge < fade, edge / max(fade, 1), 1.0)
+    return np.concatenate([np.zeros(sig["lead_total"]), w, np.zeros(sig["tail"])])
+
+
+def cmd_air_sweep(link, a):
+    if not a.out:
+        print("air sweep: --out FILE.json (the parameters that regenerate the signal)", file=sys.stderr)
+        return 2
+    st = link.air_status()
+    if st.get("air.tx_signal") != "1" or "air.tx_rate_hz" not in st:
+        print("air sweep: this radio's air interface has no measuring signal", file=sys.stderr)
+        return 1
+    rate, settle = int(st["air.tx_rate_hz"]), int(st["air.tx_settle_ms"])
+    if not 0 < a.f1 <= a.f2 < rate / 2:
+        print(f"air sweep: needs 0 < --f1 <= --f2 < {rate / 2:g} Hz (half the tap's rate; the sweep only rises)",
+              file=sys.stderr)
+        return 2
+    step, grow, n = air_signal_params(rate, a.f1, a.f2, a.seconds)
+    a.dev = a.dev or 1500
+    lead, tail, fade = round(a.lead_ms * rate / 1000), round(a.tail_ms * rate / 1000), round(a.fade_ms * rate / 1000)
+    ms = settle + (lead + n + tail) * 1000 // rate
+    max_ms = a.max_ms or min(30000, ms + 1000)
+    if not ms < max_ms <= 0xFFFF:
+        # The core's cap would end it early, and the file would describe a signal that never went out whole
+        print(f"air sweep: the signal takes {ms} ms, past the cap of {max_ms} ms (--max-ms, at most 65535)",
+              file=sys.stderr)
+        return 2
+    opened = st.get("air.state") != "open"
+    if opened:
+        link.air_open(dict(AIR_PROFILES[a.profile]), soft=False)
+    try:
+        done0 = int(link.air_status().get("air.tx_done", "0"))
+        link.air_tx_signal(step, grow, n, lead, tail, fade, a.dev)
+        try:
+            link.air_tx_key(max_ms)
+        except DebugLinkError:
+            link.air_tx_abort()     # a signal left queued blocks the session's symbols
+            raise
+        deadline = time.monotonic() + max_ms / 1000 + 2
+        while time.monotonic() < deadline:
+            st = link.air_status()
+            if int(st.get("air.tx_done", "0")) > done0:
+                break
+            time.sleep(0.05)
+        else:
+            link.air_tx_abort()
+            print("air sweep: no TX_DONE in time, aborted", file=sys.stderr)
+            return 1
+    finally:
+        if opened:
+            link.air_close()
+    sig = {"rate_hz": rate, "f1_hz": a.f1, "f2_hz": a.f2, "step": step, "grow": grow, "n": n,
+           "lead_total": settle * (rate // 1000) + lead, "tail": tail, "fade": fade, "dev_hz": a.dev,
+           "counts_per_khz": int(st.get("air.tx_counts_per_khz", "0")), "settle_ms": settle,
+           "started_us": int(st["air.tx_started_us"]), "done_us": int(st["air.tx_done_us"])}
+    with open(a.out, "w") as f:
+        json.dump(sig, f, indent=1)
+    print(f"sweep {a.f1:g}-{a.f2:g} Hz over {n / rate:.2f} s at {a.dev} Hz peak, {rate} Hz; "
+          f"on air {(sig['done_us'] - sig['started_us']) / 1000:.0f} ms -> {a.out}")
+    return 0
+
+
 def cmd_reboot(link, a):
-    mode = REBOOT_ROM_DFU if a.rom_dfu else REBOOT_NORMAL
+    if a.rom_dfu and a.loader:
+        print("rfoundry_debug: --rom-dfu or --loader, not both", file=sys.stderr)
+        return 2
+    mode = REBOOT_ROM_DFU if a.rom_dfu else REBOOT_LOADER if a.loader else REBOOT_NORMAL
     try:
         c = link.chip()
     except DebugLinkError as e:
         # a SoC without a chip UID may not answer INFO_CHIP: a plain restart then takes RX2_TOKEN (rx2_dl.c)
-        if mode == REBOOT_ROM_DFU or e.status != ST_UNAVAILABLE:
+        if mode != REBOOT_NORMAL or e.status != ST_UNAVAILABLE:
             raise
         print("no chip info (INFO_CHIP unavailable): restarting with the second SoC's token", file=sys.stderr)
         c = {"family": None, "token": RX2_TOKEN}
@@ -3247,6 +3402,9 @@ def cmd_reboot(link, a):
     if mode == REBOOT_ROM_DFU:
         print("rebooting into the ROM bootloader: look for USB 0483:DF11 'STM32 BOOTLOADER' "
               "(then tools/stm32_dfu.py --rom IMAGE.bin)")
+    elif mode == REBOOT_LOADER:
+        print("rebooting into the BL2's loader: stubtool --rfoundry-enter takes the radio from there; with no "
+              "computer for 60 s the radio starts RadioFoundry again")
     else:
         print("rebooting")
     return 0
@@ -3360,6 +3518,16 @@ def self_test_rx2():
         check(False, "--rx2 rx2 refused")
     except SystemExit as e:
         check(e.code == 2, "--rx2 rx2 refused by the command line")
+    # a paused hold: let go once, held again (with the watch) by the next request, not let go twice
+    f = _FakeLink([b"\x00", b"\x00", b"\x00", b"\x00board=X\n"])
+    link = DebugLink(s=f)
+    link.hold_watch_s = 120
+    link.hold(True)
+    link.pause_hold()
+    link.pause_hold()
+    link.version()
+    check([b[2] for b in f.sent] == [LINK_HOLD, LINK_HOLD, LINK_HOLD, VERSION] and f.sent[1][6] == 0 and
+          f.sent[2][4:9] == bytes([3, 0, 1]) + struct.pack("<H", 120), "a paused hold: let go, then held before the next request")
     print(f"rfoundry_debug RX2 self-test {'PASSED' if not fails else 'FAILED'} ({len(fails)} failures)")
     return not fails
 
@@ -3496,6 +3664,18 @@ def self_test():
     items = detour_steps(["radio freq 461.0875", "wait 500", "ptt 2"])
     check(items == [(RADIO, bytes([5]) + struct.pack("<I", 461087500)), (0, 500), (PTT, struct.pack("<BH", 1, 2300)),
                     (0, 2000), (PTT, struct.pack("<BH", 0, 0))], "detour steps: frequency, wait, PTT for 2 s")
+    # Air settings steps: built from the step alone, the view unread
+    check(detour_steps(["radio ysf dgid=5"]) == [(RADIO, bytes([OP_YSF, 5, 5]))], "detour steps: ysf dgid")
+    check(detour_steps(["radio ysf tx_dgid=7 vw=on"]) == [(RADIO, bytes([OP_YSF, 7, 0, 0xFF, 1]))],
+          "detour steps: ysf vw, bench options left")
+    check(detour_steps(["radio nxdn ran=3"])[0][1][2:4] == bytes([3, 3]), "detour steps: nxdn ran")
+    check(detour_steps(["radio p25 nac=0x123"])[0][1][1:5] == struct.pack("<HH", 0x123, 0x123), "detour steps: p25 nac")
+    try:
+        detour_steps(["radio ysf eq=off"])
+        refused = False
+    except DebugLinkError:
+        refused = True
+    check(refused, "detour steps: ysf bench options refused")
     try:
         detour_steps(["reg 0 1"])
         refused = False
@@ -3604,6 +3784,8 @@ def main(argv=None):
     p.add_argument("where", metavar="ADDR[:LEN]", type=peek_spec, help="e.g. 0x14100040 or 0x17000060:0x30 (LEN default 4)")
     p = sub.add_parser("reboot")
     p.add_argument("--rom-dfu", action="store_true", help="into ST's ROM USB DFU (refused unless RDP level 0)")
+    p.add_argument("--loader", action="store_true", help="into the BL2's loader, which takes a flash stub "
+                   "bigger than RadioFoundry stages (boot/README.md)")
     p = sub.add_parser("crash", help="the crash log: show, clear, test trap|assert (docs/spec/crash-log.md)")
     p.add_argument("op", nargs="?", default="show", choices=["show", "clear", "test"])
     p.add_argument("kind", nargs="?", default="trap")
@@ -3626,19 +3808,30 @@ def main(argv=None):
     p = sub.add_parser("hwopt", help="hardware options: list, or set OPTION CHOICE (docs/spec/debuglink.md 3.25)")
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
+    p = sub.add_parser("bt", help="the Bluetooth module's bring-up: at LINE (send one AT line, print the module's "
+                       "next lines), lines (the raw log); docs/spec/debuglink.md 3.32")
+    p.add_argument("op", choices=["at", "lines"])
+    p.add_argument("line", nargs="?", help="at: the line as typed, no CR LF")
+    p.add_argument("--wait", type=float, default=0.5, help="at: seconds to wait for the module's replies")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_BENCH_DIAG builds; docs/spec/debuglink.md 3.28)")
-    p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "restart", "abort", "close"])
-    p.add_argument("--seconds", type=float, default=5.0, help="tap, rx: how long")
+    p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "sweep", "restart", "abort", "close"])
+    p.add_argument("--seconds", type=float, default=5.0, help="tap, rx, sweep: how long")
     p.add_argument("--out", help="tap: raw samples; rx: one JSON chunk per line")
     p.add_argument("--bits", type=int, choices=[8, 16], default=16, help="tap: sample width (8 halves the link load)")
     p.add_argument("--shift", type=int, default=8, help="tap --bits 8: right shift before the clip")
     p.add_argument("--profile", choices=sorted(AIR_PROFILES), default="p25", help="open: the mode's profile")
-    p.add_argument("--dev", type=int, help="open: outer deviation in Hz instead of the profile's")
+    p.add_argument("--dev", type=int, help="open: outer deviation in Hz instead of the profile's; sweep: its peak "
+                   "(default 1500)")
     p.add_argument("--hard-only", action="store_true", help="open: no soft values in the receive records")
     p.add_argument("--syms", help="tx: symbol file, dibits packed four to a byte, the first in bits 7-6")
     p.add_argument("--nsyms", type=int, help="tx: symbols in the file (default: all of it)")
-    p.add_argument("--max-ms", type=int, help="tx: the transmission's cap (default: its length + 1 s, 30 s at most)")
+    p.add_argument("--max-ms", type=int, help="tx, sweep: the transmission's cap (default: its length + 1 s, 30 s at most)")
+    p.add_argument("--f1", type=float, default=2.0, help="sweep: start, Hz")
+    p.add_argument("--f2", type=float, default=6000.0, help="sweep: end, Hz (the same as --f1: a steady tone)")
+    p.add_argument("--lead-ms", type=float, default=100.0, help="sweep: carrier only before it, after the settling time")
+    p.add_argument("--tail-ms", type=float, default=300.0, help="sweep: carrier only after it")
+    p.add_argument("--fade-ms", type=float, default=20.0, help="sweep: fade in and out")
     p = sub.add_parser("t3", help="a Tier III trunked system (docs/spec/debuglink.md 3.26): show (the t3 view), "
                        "start, stop, dereg, end, or setup: reset then stage one from the options and start it")
     p.add_argument("op", nargs="?", default="show",
@@ -3769,6 +3962,8 @@ def main(argv=None):
                 return cmd_pin(link, a)
             elif a.cmd == "hwopt":
                 return cmd_hwopt(link, a)
+            elif a.cmd == "bt":
+                return cmd_bt(link, a)
             elif a.cmd == "support":
                 return cmd_support(link, a)
             elif a.cmd == "air":

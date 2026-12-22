@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
 import * as diag from "../static/js/diag.js";
-import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, knownRadioPort, CABLES, RFOUNDRY_USB } from "../static/js/flasher/link.js";
+import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, returnedPorts, knownRadioPort, CABLES, RFOUNDRY_USB } from "../static/js/flasher/link.js";
 import { CpsSerial, TransportError } from "../static/js/codeplug/transport.js";
 import { Stub, limits as stubLimits } from "../static/js/flasher/stub.js";
 import { openFile, FileError } from "../static/js/editor/files.js";
@@ -335,6 +335,16 @@ test("AIOC (1209:7388) is offered by exact product id, without matching other pi
 	const aioc = new GrantedPort(0x1209, 0x7388), other = new GrantedPort(0x1209, 0x0001);
 	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [aioc, other] } }, configurable: true });
 	assert.deepEqual(await grantedPorts([RFOUNDRY_USB, ...CABLES]), [aioc]);
+});
+
+test("a cable that came back: its own port first, then the others of its kind, never another kind", async (t) => {
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => { nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator; });
+	const other = new GrantedPort(0x0403, 0x6001), kind = new GrantedPort(0x1209, 0x7388), own = new GrantedPort(0x0403, 0x6001);
+	const info = own.getInfo();
+	Object.defineProperty(globalThis, "navigator", { value: { serial: { getPorts: async () => [other, kind, own] } }, configurable: true });
+	assert.deepEqual(await returnedPorts(CABLES, { port: own, info }), [own, other]);
+	assert.deepEqual(await returnedPorts(CABLES, { port: null, info }), [other, own], "enumerated as a new port: each is tried");
 });
 
 test("the cable vendor ids are listed once: no page keeps a copy of its own", () => {

@@ -90,9 +90,18 @@ uint16_t    sfrHangMs(uint8_t hangIndex);
 uint8_t     sfrResolveFraming(uint8_t role, uint8_t framing);
 uint8_t     sfrOutboundSync(const sfrConfig_t *cfg);
 bool        sfrInboundSyncAccepted(const sfrConfig_t *cfg, uint8_t sync);
-bool        sfrRoleIsRepeater(uint8_t role);
-bool        sfrRoleIsUser(uint8_t role);
 const char *sfrRoleName(uint8_t role);
+
+// Inline: the UI asks too, without linking the SFR engine
+static inline bool sfrRoleIsRepeater(uint8_t role)
+{
+	return (role == SFR_ROLE_RPT_STANDARD) || (role == SFR_ROLE_RPT_MOTOROLA) || (role == SFR_ROLE_HOTSPOT);
+}
+
+static inline bool sfrRoleIsUser(uint8_t role)
+{
+	return (role == SFR_ROLE_USER_STANDARD) || (role == SFR_ROLE_USER_ERDM);
+}
 const char *sfrFramingName(uint8_t framing);
 
 // The user roles' receiver: both slots' copies of a call (direct and repeated) may be heard. A voice burst is played
@@ -171,7 +180,7 @@ typedef enum
 {
 	SFR_TX_NONE = 0,			// not transmitting: the outbound slot stays off
 	SFR_TX_BURST,				// *out to send
-	SFR_TX_IDLE,				// an idle burst (gaps in a call, hang time)
+	SFR_TX_IDLE,				// idle fill (a call or network gap, or non-voice hang time)
 	SFR_TX_END					// the transmission is over (this slot stays off)
 } sfrTxAction_t;
 
@@ -218,9 +227,10 @@ typedef struct
 	bool        netVoiceOpen;		// a voice superframe is on air (either origin)
 	uint8_t     voiceOrigin;		// SFR_BURST_FLAG_NET or 0
 	dmrVoicePlayout_t netVoice;	// next A-F position for that superframe
-	uint32_t    lastTrafficMs;	// last burst sent that wasn't idle
+	uint32_t    lastTrafficMs;	// start of the current hang: the last queued traffic burst sent
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
+	bool        hangVoice;		// the last traffic was voice with a known LC: repeat its terminator through the hang
 } sfrEngine_t;
 
 void          sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg);

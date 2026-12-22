@@ -433,7 +433,7 @@ static void test_rf_call(void)
 	}
 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
 	rx_then_wait();
-	unsigned in_call = sim.air_count;
+	unsigned hang_start = sim.air_count;
 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);	// the second terminator: not repeated again
 	slots(6);
 
@@ -477,17 +477,27 @@ static void test_rf_call(void)
 		}
 	}
 	// The gap and the slots before the repeat started stay empty (received), never an idle burst (gotchas 14.4)
-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)in_call);
+	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)hang_start);
 	CHECK(sim.empty_slots >= 1);
 	CHECK(sim.emb_lc_set && memcmp(sim.emb_lc, LC1, 9) == 0);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	bool hang_terminators = sim.cfg.cc == 1 && sim.air_count > hang_start;
+	for (unsigned i = hang_start; i < sim.air_count; i++) {
+		uint8_t lc[DMR_LC_BYTES];
+
+		hang_terminators = hang_terminators && sim.air[i].kind == DMR_BURST_TERMINATOR_LC &&
+			sim.air[i].sync == DMR_SYNC_TS2 && sim.air[i].ts == 2 && sim.air[i].host_crc &&
+			sim.air[i].len == DMR_LC_FULL_BYTES &&
+			dmr_lc_decode_full(sim.air[i].payload, DMR_RS_MASK_TERMINATOR, lc) >= 0 &&
+			memcmp(lc, LC1, DMR_LC_BYTES) == 0;
+	}
+	CHECK(hang_terminators);
 	st = status();
 	CHECK(st && (st[5] & MMDVM_STATUS_INBOUND_BUSY) == 0);	// busy ends with the terminator repeated, not the hang
 	CHECK(st && (st[13 + 11] & 0x01));			// still keyed: the hang
 
-	// The hang (1 s) with idle bursts, then unkeyed
+	// The hang (1 s) carries the ended call's LC, then the repeater unkeys
 	slots(40);
-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) > 10);
+	CHECK(air_count_kind(DMR_BURST_IDLE, hang_start) == 0);
 	CHECK(!sim.tx_active && !hotspot_transmitting());
 	hotspot_sfr_view_t v;
 	hotspot_sfr_get_view(&v);
@@ -512,7 +522,7 @@ static void test_net_stream(void)
 	CHECK(sim.first_timing == DMR_TIMING_OWN && sim.first_ts == 2);	// nothing heard: our own slot clock
 	int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
 	CHECK(h >= 0 && memcmp(sim.air[h].payload, LC2, 9) == 0);
-	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);
 	for (unsigned i = 0; i < sim.air_count; i++) {
 		if (sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].voice_index == 2) {
 			uint8_t frame[33], voice[27];
@@ -537,6 +547,25 @@ static void test_net_stream(void)
 	slots(60);
 }
 
+// Count each call once. During hang the repeater repeats the ending LC on the same slot.
+static int call_ends(void)
+{
+	int ends = 0;
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+		if (a->kind != DMR_BURST_TERMINATOR_LC)
+			continue;
+		if (i == 0 || sim.air[i - 1].kind != DMR_BURST_TERMINATOR_LC) {
+			ends++;
+		} else {
+			const sim_air_t *prev = &sim.air[i - 1];
+			CHECK(a->slot == prev->slot + 2 && a->ts == prev->ts && a->host_crc);
+			CHECK(memcmp(a->payload, prev->payload, DMR_LC_BYTES) == 0);
+		}
+	}
+	return ends;
+}
+
 static void test_net_retry(void)
 {
 	sfr_on();
@@ -550,7 +579,7 @@ static void test_net_retry(void)
 	int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
 
 	CHECK(h >= 0 && air_count_kind(DMR_BURST_VOICE_LC_HEADER, 0) == 1);
-	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && call_ends() == 1);
 	int n = 0;
 	for (unsigned i = (unsigned)(h + 1); i < sim.air_count && n < 6; i++) {
 		if (sim.air[i].kind == DMR_BURST_VOICE) {
@@ -600,7 +629,7 @@ static void test_net_termination(void)
 		} else {
 			slots(90);
 			CHECK(sim.tx_ends == 1);
-			CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+			CHECK(call_ends() == 1);
 			net_lc(MMDVM_DMR_DATA2, DMR_TYPE_TERMINATOR_LC, LC1);	// late after local expiry
 		}
 		slots(60);
@@ -609,7 +638,7 @@ static void test_net_termination(void)
 
 		CHECK(h1 >= 0 && t1 > h1 && memcmp(sim.air[t1].payload, LC1, 9) == 0 && !sim.air[t1].host_crc);
 		CHECK(t1 > 0 && sim.air[t1 - 1].kind == DMR_BURST_VOICE && sim.air[t1 - 1].voice_index == 5);
-		CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1 + handoff);
+		CHECK(call_ends() == 1 + handoff);
 		if (handoff && h1 >= 0 && t1 >= 0) {
 			int h2 = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, (unsigned)h1 + 1);
 			int t2 = air_find(DMR_BURST_TERMINATOR_LC, DMR_SYNC_TS2, (unsigned)t1 + 1);
@@ -646,7 +675,9 @@ static void test_net_voice_order(void)
 				CHECK(a->payload[0] == (strchr(input[n], air[count - 1]) ?
 				      0x11 + a->voice_index : 0xB9));
 			} else if (a->kind == DMR_BURST_TERMINATOR_LC) {
-				air[count++] = 'T';
+				if (count == 0 || air[count - 1] != 'T')
+					air[count++] = 'T';
+				CHECK(memcmp(a->payload, LC1, DMR_LC_BYTES) == 0);
 			} else {
 				continue;
 			}
@@ -794,12 +825,13 @@ static void silent_call(void)
 	slots(6);
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_bad_crc == 0 && v.stats.rx_lc_rebuilt == 1);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) >= 1);	// the late second-transmitter copy has no hang terminator yet
 	CHECK(v.stats.rx_echo == 0);
 	CHECK(v.stats.rx_repeated == 20);
 	CHECK(count_out(MMDVM_DMR_DATA1, o) == 20);	// the terminator too
 	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 18);
 	slots(60);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);	// the hang repeats the terminator
 }
 
 static void test_keyed_voice_rejoin(void)
