@@ -503,7 +503,6 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel
 	c->unit_id = (set.unit_id != 0 ? set.unit_id : l->unit_id) & 0xFFFFFFu;
 	c->talk_group = l->talk_group;
 #if CONFIG_DMR
-	c->list_only = true;
 	c->ngroups = p25_trunk_rx_groups(ch, t->groups, CODEPLUG_LIST_LEN);
 	c->groups = t->groups;
 #else

@@ -243,7 +243,7 @@ static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 		return tg == f->hold_tg || (f->supergroup &&
 			((tg == f->supergroup && f->hold_tg == c->talk_group) ||
 			 (tg == c->talk_group && f->hold_tg == f->supergroup)));
-	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || (!c->list_only && tg == c->talk_group) || tg == f->supergroup)
+	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || tg == c->talk_group || tg == f->supergroup)
 		return true;
 	for (uint8_t i = 0; i < c->ngroups; i++)
 		if (c->groups[i] == tg)
