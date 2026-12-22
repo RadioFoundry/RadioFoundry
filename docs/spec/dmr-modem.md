@@ -437,8 +437,8 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   it).
 - **Enhanced / AES schemes**: need a PI header (DT 0) before the voice and the algorithm / key ID in burst F's
   embedded field ([dmr-voice.md](dmr-voice.md) 5.1). The modem must let the stack send a PI header burst (a host CRC
-  burst, mask 0x6969) and set burst F's field before key-up (`set_burst_f`; the HR_C7000 driver has it, the
-  HR_C6000's is #864). A late entry's MI is carried in the voice frames' late-entry bits, not in burst F; our RX
+  burst, mask 0x6969) and set burst F's field before key-up (`set_burst_f`, for one
+  `tx_begin`). A late entry's MI is carried in the voice frames' late-entry bits, not in burst F; our RX
   doesn't read it yet (#863).
 - The HR_C6000 has its own "end-to-end encryption" interrupts (TX-start sub-status bit 5); not used.
 
@@ -525,6 +525,7 @@ interrupt.
 | `tx_abort` | stop at the next slot (emergency, timeout) |
 | `tx_release` | optional: the call is ending and runs to its superframe boundary. A modem that takes the voice from the microphone itself sends silence from here on |
 | `set_embedded_lc` | the LC (or talker alias / GPS embedded LC) the modem spreads over B-E from the next superframe |
+| `set_burst_f(field or none)` | optional: voice burst F's 32-bit embedded field for the next `tx_begin` alone (an encrypted over's algorithm and key ID, [dmr-voice.md](dmr-voice.md) 5.1). A driver without it needs a reason in `tools/check_modem_hooks.py`, as for any hook it leaves out |
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |
 | `is_transmitting` | slot-state based (6.1 point 5) |
 | `set_audio_path` | vocoder PCM in / out routing and gains (where the modem owns the codec) |
@@ -570,5 +571,5 @@ it to become false; forced stops may discard those bursts.
 - The HR_C7000 facts come from the chip's manual and the port. What has been seen on air is in the "Checked on each radio" records of [feature-matrix.md](../feature-matrix.md#checked-on-each-radio).
 - RF TX interrupt lead on the HR_C6000 has not been measured.
 - Whether the C7000 has the double voice report and the stale LC behavior (assumed, as it derives from the C6000).
-- AES-256 (PI header, burst F field) is sent through the HR_C7000 driver only; the HR_C6000 driver has no
-  `set_burst_f` yet (#864).
+- AES-256's burst F field (`set_burst_f`) is measured on air from the HR_C7000 only. On the HR_C5000 the TX RAM address
+  is assumed to be the HR_C6000's: its manual doesn't give one.

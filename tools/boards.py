@@ -2515,6 +2515,17 @@ def self_test():
            and cc("needs re-run", "run", "fail at x; changed since: y") == "fail, needs re-run"
            and cc("needs re-run", "seed", "seed: z; changed since: y") == "pass (seed), needs re-run",
            "checked_cell: no record is never a pass; a stale check keeps its old result")
+        import types
+        fb = types.SimpleNamespace(unsupported={"A"}, not_written={"B"}, data={"hardware": {"unconfirmed": {"C": ""}}})
+        fm = registry_docs.feature_mark
+        ok([fm(fb, s, {"D": "y", "E": "y"}, {"E"}) for s in "ABCDEF"] == ["✕", "…", "?", "●", "◐", "○"],
+           "feature_mark: on is ● and, while a radio has yet to confirm the feature, ◐")
+        fe = [{"id": "x", "switch": "X", "confirm": "why", "planned_tests": [], "source": [], "spec": None},
+              {"id": "y", "switch": "Y", "confirm": None, "planned_tests": [], "source": [], "spec": None}]
+        seed = {"b": {"runs": [], "seed": {"source": "s", "features": {"x": {"result": "pass"}}}}}
+        ok(registry_docs.unconfirmed_switches("b", fe, {}) == {"X"}
+           and registry_docs.unconfirmed_switches("b", fe, seed) == set(),
+           "unconfirmed_switches: a feature with confirm, until a record passes it")
         old = ("## Radios and status\n\n| Radio | Builds | Host tests | On the radio | Support |\n"
                "|---|---|---|---|---|\n"
                "| [Maker AB-100](x) | ● | ● | %s | ok |\n| Maker CD-9 | ○ | ○ | ○ | %s |\n")

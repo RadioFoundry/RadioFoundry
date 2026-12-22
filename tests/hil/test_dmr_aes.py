@@ -14,13 +14,19 @@ test_aes_signaling_tx (radio_tx, codeplug_write, the bench modem listens): the s
 (docs/spec/dmr-data.md 13). Signaling goes in the clear: a radio check of the bench is on air (three tries, no answer).
 Packet data is held back: a text fails as blocked (data.event sms_blocked) and no data header from us is on air. The
 test owns system CP_SYS and the traffic key family's last entry (TRAFFIC_SLOT) for the run.
+
+test_aes_burst_f_tx (radio_tx, codeplug_write, the bench receives): an AES voice over on the same channel. Every voice
+burst F must carry the algorithm and key ID (dmr-voice.md 5.1), which a receiver that missed the PI header needs. A clear
+over right after it must not. The failure names the radio and the field it sent.
 """
+import contextlib
 import struct
 import time
 
 import pytest
 
 from rfoundry_debug import as_int, DebugLink, CPKV_SYSTEM, CPKV_CH_TAG
+import dmr_burst
 from rfoundry_hil import skip
 from hil_config import rig, tx_allowed
 from test_dmr_data import (BENCH_SRC, CSBK_RADIO_CHECK, FID_MOTOROLA, _deltas, _heard_headers, _radio_sends,
@@ -31,6 +37,9 @@ AES_ALG = 0x25
 CP_SYS = 251            # a system index the test owns for the run (checked free)
 KEY_ID = 0xA5           # a PI key ID no traffic key holds on the test system
 TRAFFIC_SLOT = 0x1CFF   # the traffic key family's last entry (docs/spec/channel-modes.md 5.4)
+BURST_F_S = 3.0         # an over of about 8 superframes
+BURST_F_MIN = 4         # voice bursts F the bench must decode of it
+BURST_F_ERRORS = 3      # wrong bits of 32 that still name the field: two fields are at least 8 apart (test_dmr_packets.py)
 
 
 def _dmr_channel(radio, freq):
@@ -39,6 +48,46 @@ def _dmr_channel(radio, freq):
     pos = radio.hil_channel("dmr")
     return pos, as_int(radio.core().get("zone_size")), as_int(radio.core().get("channel_number")), \
         radio.view(["channel"])
+
+
+@contextlib.contextmanager
+def _aes_channel(radio, freq):
+    """The HIL zone's DMR channel on freq as an AES channel with a traffic key (AES_ALG, KEY_ID), ready to send: yields
+    the radio's DMR ID. The records are taken out and the channel loaded again afterwards."""
+    L = radio.link
+    radio.go_home()
+    pos, size, c, ch = _dmr_channel(radio, freq)
+    radio.lowest_power()
+    own = as_int(radio.view(["dmr"]).get("dmr.own_id")) or 0
+    if own == 0:
+        skip("state", "the radio has no DMR ID (dmr.own_id=0)")
+    keys = (CPKV_SYSTEM + CP_SYS, CPKV_CH_TAG + c - 1)
+    for k in keys:
+        if L.cpkv_get(k) is not None:
+            skip("state", f"codeplug key {k:#06x} is in use: the test won't write over the user's set-up")
+    other = (pos + 1) % size
+
+    def select():
+        L.zone_pos(other)
+        time.sleep(0.5)
+        L.zone_pos(pos)
+        time.sleep(0.5)
+
+    try:
+        L.cpkv_set(keys[0], DebugLink.system_record(SYSTYPE_DMR_AES, "HIL AES", b"\x01", identity_len=1))
+        L.cpkv_set(TRAFFIC_SLOT, struct.pack("<BBHB", CP_SYS, AES_ALG, KEY_ID, 0) + bytes(range(32)))
+        L.cpkv_set(keys[1], DebugLink.tag_record(KIND_DMR_AES, CP_SYS, ch.get("ch.name", ""),
+                                                 flags=0x01 | 0x02, params=struct.pack("<BB", AES_ALG, KEY_ID)))
+        select()
+        tx_hz = as_int(radio.core().get("tx_hz")) or 0
+        assert abs(tx_hz - round(freq * 1e6)) < 100, f"TX on {tx_hz / 1e6:.5f} MHz, not --dmr-freq {freq:.5f} MHz"
+        # The MI reservation is saved a moment after the channel loads (aes_wait), then the channel may send
+        radio.wait_for(lambda v: v.get("data_deny") == "none", 10, sections=("core",), what="data_deny none")
+        yield own
+    finally:
+        for k in keys + (TRAFFIC_SLOT,):
+            L.cpkv_remove(k)
+        select()
 
 
 @pytest.mark.hil_channels("dmr", "watch")
@@ -112,34 +161,8 @@ def test_aes_signaling_tx(radio, sdr_bench, pytestconfig):
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     if not tx_allowed(None, freq):
         skip("opt_in", f"--dmr-freq {freq:.5f} MHz isn't in tx_mhz")
-    radio.go_home()
-    pos, size, c, ch = _dmr_channel(radio, freq)
-    radio.lowest_power()
-    own = as_int(radio.view(["dmr"]).get("dmr.own_id")) or 0
-    if own == 0:
-        skip("state", "the radio has no DMR ID (dmr.own_id=0)")
-    keys = (CPKV_SYSTEM + CP_SYS, CPKV_CH_TAG + c - 1)
-    for k in keys:
-        if L.cpkv_get(k) is not None:
-            skip("state", f"codeplug key {k:#06x} is in use: the test won't write over the user's set-up")
-    other = (pos + 1) % size
-
-    def select():
-        L.zone_pos(other)
-        time.sleep(0.5)
-        L.zone_pos(pos)
-        time.sleep(0.5)
-
-    try:
-        L.cpkv_set(keys[0], DebugLink.system_record(SYSTYPE_DMR_AES, "HIL AES", b"\x01", identity_len=1))
-        L.cpkv_set(TRAFFIC_SLOT, struct.pack("<BBHB", CP_SYS, AES_ALG, KEY_ID, 0) + bytes(range(32)))
-        L.cpkv_set(keys[1], DebugLink.tag_record(KIND_DMR_AES, CP_SYS, ch.get("ch.name", ""),
-                                                 flags=0x01 | 0x02, params=struct.pack("<BB", AES_ALG, KEY_ID)))
-        select()
-        tx_hz = as_int(radio.core().get("tx_hz")) or 0
-        assert abs(tx_hz - round(freq * 1e6)) < 100, f"TX on {tx_hz / 1e6:.5f} MHz, not --dmr-freq {freq:.5f} MHz"
-        # The MI reservation is saved a moment after the channel loads (aes_wait), then data may go
-        v = radio.wait_for(lambda v: v.get("data_deny") == "none", 10, sections=("core",), what="data_deny none")
+    with _aes_channel(radio, freq) as own:
+        v = radio.core()
         assert v.get("packet_deny") == "data_encrypted", f"packet_deny {v.get('packet_deny')!r}, not data_encrypted"
 
         # Signaling: the radio check goes on air in the clear
@@ -166,7 +189,54 @@ def test_aes_signaling_tx(radio, sdr_bench, pytestconfig):
         assert d["data.sms_sent"] == 0, d
         ours = [h for h in _heard_headers(heard) if h[1] == own]
         assert not ours, f"a data header from us was on air (destination, source): {ours}"
-    finally:
-        for k in keys + (TRAFFIC_SLOT,):
-            L.cpkv_remove(k)
-        select()
+
+
+def _burst_f_fields(radio, sdr_bench, freq, cc):
+    """The 32 embedded bits of each voice burst F in a PTT over, as the bench received them."""
+    with sdr_bench.lease():
+        watch = sdr_bench.bursts_start(freq, BURST_F_S + 5, cc=cc)
+        radio.ptt_for(BURST_F_S)
+        radio.wait_for(lambda v: v.get("state") != "tx", timeout=3, what="TX ended")
+        rows, _ = sdr_bench.bursts_result(watch)
+    if rows and not any(r.get("raw_hex") for r in rows):
+        skip("bench", "the bench board's burst records have no raw_hex")
+    return [dmr_burst.embedded_bits(bytes.fromhex(r["raw_hex"])) for r in rows
+            if r.get("kind") == "VOICE_F" and r.get("raw_hex")]
+
+
+def _is_field(got, want):
+    return bin(got ^ want).count("1") <= BURST_F_ERRORS
+
+
+@pytest.mark.hil_channels("dmr", "watch")
+@pytest.mark.feature("dmr_aes")
+@pytest.mark.radio_tx
+@pytest.mark.codeplug_write
+@pytest.mark.sdr_rx
+def test_aes_burst_f_tx(radio, sdr_bench, pytestconfig):
+    if "DMR_AES" not in radio.features():
+        skip("not_built", "built without CONFIG_DMR_AES")
+    freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
+    if not tx_allowed(None, freq):
+        skip("opt_in", f"--dmr-freq {freq:.5f} MHz isn't in tx_mhz")
+    if not sdr_bench.can_watch(freq):
+        skip("bench", f"the SDR bench can't decode bursts on {freq} MHz (no shared daemon, or outside its window)")
+    name = radio.version().get("board", "?")
+    with _aes_channel(radio, freq):
+        secure = _burst_f_fields(radio, sdr_bench, freq, cc)
+    clear = _burst_f_fields(radio, sdr_bench, freq, cc)     # the channel as it was: no key
+    want = dmr_burst.privacy_field(AES_ALG, KEY_ID)
+    print(f"{name}: burst F on an AES over {[f'{x:08x}' for x in secure]}, on a clear one after it "
+          f"{[f'{x:08x}' for x in clear]}; ALG {AES_ALG:#x} key ID {KEY_ID:#x} is {want:08x}")
+    # Both overs judged before failing, so one run says everything about this radio
+    faults = []
+    if len(secure) < BURST_F_MIN or len(clear) < BURST_F_MIN:
+        faults.append(f"the bench decoded {len(secure)} and {len(clear)} voice bursts F, not {BURST_F_MIN} of each over")
+    wrong = [x for x in secure if not _is_field(x, want)]
+    if wrong:
+        faults.append(f"{len(wrong)} of {len(secure)} voice bursts F of the AES over don't name the algorithm and key ID "
+                      f"({wrong[0]:08x}, not {want:08x}): a radio that misses the PI header can't play the call")
+    stale = [x for x in clear if _is_field(x, want)]
+    if stale:
+        faults.append(f"{len(stale)} of {len(clear)} voice bursts F of the clear over name the last over's key")
+    assert not faults, f"{name}: " + "; ".join(faults)

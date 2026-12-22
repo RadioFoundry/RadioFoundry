@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""The DMR data decoders the on-air tests use (dmr_packets.py). No radio: these run anywhere, and tools/ci.sh runs
+"""The DMR data decoders the on-air tests use (dmr_packets.py), and voice burst F's key field (dmr_burst.py). No radio: these run anywhere, and tools/ci.sh runs
 them."""
 import pytest
 
+import dmr_burst
 import dmr_packets as D
 
 LAT, LON = 33.7490, -84.3880
@@ -137,3 +138,12 @@ def test_network_header_is_not_a_privacy_header():
     h[10:12] = B.crc16(h, 0xCC).to_bytes(2, "big")
     heard[3]["info"] = bytes(h).hex()
     assert "privacy" not in D.data_packets(heard)[0]
+
+
+def test_privacy_field():
+    # Voice burst F of an encrypted over, as test_dmr_aes.py reads it off the bench
+    assert dmr_burst.privacy_field(0x25, 1) == 0x44428881      # measured on air
+    fields = [dmr_burst.privacy_field(i & 7, i >> 3) for i in range(2048)]
+    assert min(bin(x).count("1") for x in fields[1:]) == 8     # a linear code: the least distance between two
+    b = dmr_burst.voice_burst(5, 1, [(0x44428881 >> (31 - i)) & 1 for i in range(32)])
+    assert dmr_burst.embedded_bits(b) == 0x44428881

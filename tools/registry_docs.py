@@ -286,17 +286,19 @@ def print_config(root, bid):
 # the feature matrix's mark for a switch the radio's hardware can do but whose code isn't written for it yet
 # (config.mk BOARD_NOT_WRITTEN); ✕ is only for what the hardware can't (docs/build-config.md)
 NOT_WRITTEN_MARK = "…"
+# ... and for one that is on, whose feature needs a radio to confirm it (tests/hil/features.toml confirm), before it does
+UNCONFIRMED_MARK = "◐"
 
 
-def feature_mark(b, s, cfg):
+def feature_mark(b, s, cfg, unconfirmed=()):
     """A switch's mark for a board in the feature matrix: ✕ the hardware can't, … not written yet, ● on by default,
-    ? not known whether the radio has the part, ○ off."""
+    ◐ on and not confirmed on the radio (unconfirmed: the switches), ? not known whether the radio has the part, ○ off."""
     if s in b.unsupported:
         return "✕"
     if s in getattr(b, "not_written", {}):
         return NOT_WRITTEN_MARK
     if cfg.get(s) == "y":
-        return "●"
+        return UNCONFIRMED_MARK if s in unconfirmed else "●"
     return "?" if s in b.data["hardware"].get("unconfirmed", {}) else "○"
 
 
@@ -308,15 +310,31 @@ def column(b, bs):
     return b.data["model"]
 
 
+def unconfirmed_switches(bid, feats, records):
+    """The switches of the features that ask for a radio's confirmation (confirm) and have no passing record on this
+    board. One whose files changed since it passed stays confirmed: the Checked table says it needs a re-run."""
+    import bringup
+    out = set()
+    for e in feats:
+        if e["confirm"] and e["switch"]:
+            status, basis, detail = bringup.feature_status(bid, e, records)
+            if not checked_cell(status, basis, detail).startswith("pass"):
+                out.add(e["switch"])
+    return out
+
+
 def feature_defaults(root, boards):
     """The feature matrix's table of every switch on every board: on by default, off, not written yet, or not available."""
+    import bringup
+    feats = bringup.load_features(os.path.join(root, "tests", "hil", "features.toml"))
+    records = bringup.load_records(os.path.join(root, "docs", "testing", "results"))
     bs = ordered(boards)
     cfg = {b.id: dict(print_config(root, b.id)) for b in bs}
     order = [s for s, _ in print_config(root, bs[0].id)] if bs else []
     out = ["| Feature switch | %s |" % " | ".join(column(b, bs) for b in bs),
            "|---|" + ":-:|" * len(bs)]
     for s in order:
-        marks = [feature_mark(b, s, cfg[b.id]) for b in bs]
+        marks = [feature_mark(b, s, cfg[b.id], unconfirmed_switches(b.id, feats, records)) for b in bs]
         out.append("| `%s` | %s |" % (s, " | ".join(marks)))
     # not a switch: what the board measures (hal/board.h board_volts), for the battery or supply features
     out.append("| Voltage reading (board, no switch) | %s |" % " | ".join(VOLTS_WORD[b.volts] for b in bs))

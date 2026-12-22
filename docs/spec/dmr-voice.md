@@ -343,7 +343,10 @@ its voice goes out as silence.
 Burst F's field is written by the modem driver (`hal_dmr_modem_t.set_burst_f`, before `tx_begin`). TX to a receiver
 of another make needs it: without it such a receiver played the first superframe and then noise, and through a
 repeater the over played garbled. Between two radios running this firmware it isn't needed, since our RX counts from
-the PI header. Which modems have it: [feature-matrix.md](../feature-matrix.md) (the HR_C6000 is #864).
+the PI header. The field is for that one over: a single frequency repeat or a hotspot's transmission after it carries
+no key. Which radios have been seen to send it: the `dmr_aes` row of
+[feature-matrix.md](../feature-matrix.md#checked-on-each-radio). A single frequency repeater or a hotspot that relays
+another station's AES call doesn't pass on that call's field.
 In an [on-air test](https://github.com/RadioFoundry/RadioFoundry/pull/758#issuecomment-7090126707), one repeater
 preserved the PI header and MI fragments but replaced burst F's field on its outbound. A late joiner there can
 receive the MI fragments without receiving the algorithm and key ID from burst F.

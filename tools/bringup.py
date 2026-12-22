@@ -142,6 +142,7 @@ def load_features(path=FEATURES_TOML):
                 raise SystemExit(f"features.toml: [feature.{fid}] {k} must be a list of strings")
         e.setdefault("switch", None)
         e.setdefault("requires", None)
+        e.setdefault("confirm", None)
         feats.append(e)
     return feats
 
