@@ -82,7 +82,7 @@ uint32_t d578uv_rxtap_time_us(void);
 void d578uv_rxtap_stop(void);
 #endif
 #if CONFIG_AIR
-// P25 and NXDN receive: the air tap on PC0 (rxtap_d578uv.c), polled by the modem task (modem_d578uv.c)
+// P25, NXDN and YSF receive: the air tap on PC0 (rxtap_d578uv.c), polled by the modem task (modem_d578uv.c)
 extern const hal_baseband_t d578uv_baseband;
 void d578uv_air_init(void);
 uint16_t d578uv_air_spk_pull(int16_t *s, uint16_t n, void *ctx);
@@ -92,7 +92,8 @@ bool d578uv_digital(void);		// the board is in its digital mode (radio_d578uv.c)
 // The modem task's lock (recursive), held around each of its polls
 void d578uv_modem_lock(void);
 void d578uv_modem_unlock(void);
-// The radio keyed for P25 or NXDN transmit: tx() on a digital channel while an air session is open (radio_d578uv.c)
+// The radio keyed for P25, NXDN or YSF transmit: tx() on a digital channel while an air session is open
+// (radio_d578uv.c)
 bool d578uv_air_keyed(void);
 #endif
 #if CONFIG_APRS
@@ -174,41 +175,26 @@ bool d578uv_a_wx(void);		// side A's transceiver is a WX4818N (radio_d578uv.c)
 #define D578UV_NAND_IDDB_FIRST		1792u
 #define D578UV_NAND_IDDB_BLOCKS		224u
 #define D578UV_NAND_IDDB_LOGICAL	192u	// logical blocks: 24 MB
+// The FOTA image's range (CONFIG_FOTA), in 7.75 MB the radio's own data doesn't use at 0x00820000 (blocks 65-126; "Initialize
+// radio" doesn't reach it): 48 logical blocks hold the largest application below the FOTA area (board.mk, 2896 KB)
+// and the running one's copy, with 12 spares
+#define D578UV_NAND_FOTA_FIRST		65u
+#define D578UV_NAND_FOTA_BLOCKS		60u
+#define D578UV_NAND_FOTA_LOGICAL	48u
+// Probe the chip and hand drivers/flash/nand_store its ranges. The reads, the lock and the core's storage
+// (board.flash = nand_store_flash, mounted by core/app after the boot splash) are the shared driver's
+#include "flash/nand_store/nand_store.h"
 bool d578uv_nand_init(void);
-bool d578uv_nand_ready(void);
-uint16_t d578uv_nand_id(void);		// manufacturer << 8 | device, 0 if nothing answered
-bool d578uv_nand_read(uint32_t addr, void *buf, uint32_t len);
-// The same with a page whose ECC failed passed on (spi_nand_read_any): the factory calibration's first page reads so
-bool d578uv_nand_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
-// The NAND's mutex (recursive): taken by every function here, and by the storage around each whole operation
-void d578uv_nand_lock(void);
-void d578uv_nand_unlock(void);
-#if CONFIG_NAND_STORAGE
-#include "flash/nand_sectors/nand_sectors.h"
-#include "hal_flash.h"
-extern const nand_dev_t d578uv_nand_dev;	// the sectors' range
-extern const nand_dev_t d578uv_nand_iddb_dev;	// the ID database's range (drivers/flash/nand_blocks)
-extern hal_flash_t d578uv_flash;		// flash_d578uv.c
-bool d578uv_flash_init(void);
-#include "flash/nand_blocks/nand_blocks.h"
-void d578uv_flash_ext_stats(nand_blocks_stats_t *st);	// the ID database's range
-#endif
 
-// --- Bluetooth PTT and keys (bt_d578uv.c), with CONFIG_BT_PTT. Input task ---
-#if CONFIG_BT_PTT
+// --- Bluetooth (bt_d578uv.c, drivers/bluetooth), with CONFIG_BT. Input task ---
+#if CONFIG_BT
+#include "bluetooth/bt_dev.h"
 void d578uv_bt_init(void);
-uint32_t d578uv_bt_scan(void);		// key bits from the module, the probe while nothing has answered
-void d578uv_bt_stats(hal_bt_stats_t *st);
+uint32_t d578uv_bt_scan(void);		// key bits from the module's linked devices
+int8_t d578uv_mic_key_bit(uint8_t code);	// a speaker microphone's key code as a key bit, -1 none
 bool d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply, only while d578uv_bt_quiet
 bool d578uv_bt_quiet(void);		// no audio path live (radio_d578uv.c)
-int8_t d578uv_bt_detents(void);		// the hand mic's channel knob steps (input_d578uv.c encoder)
-void d578uv_bt_enable(bool on);		// the user's Bluetooth setting (hal_input_t.bt_enable)
-// The diagnostics line: the module's state (bt_at_session.h), versions, the APRS board's frames, supply restarts
-typedef struct {
-	const char *state, *module, *board;
-	uint32_t aprs, aprs_bad, restarts;
-} d578uv_bt_diag_t;
-void d578uv_bt_diag(d578uv_bt_diag_t *d);
+uint8_t d578uv_bt_radio_audio(void);	// what the radio's audio does (bt_cmdset.h BT_RADIO_*; radio_d578uv.c)
 #endif
 
 // --- GPS (gps_d578uv.c) ---

@@ -12,7 +12,7 @@ which RadioFoundry already drives; the AT-D578UV has four QA4818N / WX4818N chip
 Each AT-D578UV slot holds a QA4818N or a WX4818N; the Artery builds probe every slot at start-up and drive each chip
 by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the result, `rf qa|wx|no` per chip 0-3). The
 probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
-transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25 and NXDN transmit), and VOX
+transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25, NXDN and YSF transmit), and VOX
 never keys. With a WX4818N as side B's LO (chip 3) the air band LO runs above the signal; with a QA4818N in slot 1
 it also stops that chip's tone generator.
 The broadcast FM receiver plays through the speaker gate side A uses, so side A's chips are switched off while it plays

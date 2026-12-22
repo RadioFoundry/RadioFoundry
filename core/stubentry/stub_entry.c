@@ -7,6 +7,7 @@
 // monitor.
 #include "config.h"
 #include "board.h"
+#include "app/image_stamp.h"
 #include "hal_time.h"
 #include "hal_vocoder.h"
 #include "stubentry/stub_entry.h"
@@ -56,7 +57,7 @@ static void show_banner(void)
 	if (board.display == NULL || gfx_framebuffer() == NULL || gfx_width() <= 0) {
 		return;
 	}
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, tr(STUB_ENTRY_LINE1),
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, tr(STUB_ENTRY_LINE1),
 		       tr(STUB_ENTRY_LINE2));
 	gfx_flush();
 	// Full backlight: the UI's idle timeout may have dimmed or switched it off, and the UI never runs again while the
@@ -254,6 +255,7 @@ void stub_entry_start(void)
 	dl_parser_init(&parser);
 	parser.reply_cap = STUB_LINK_REPLY_MAX;
 	ident.board = board.name;
+	ident.model = image_stamp_model();
 	ident.git = RFOUNDRY_GIT;
 	ident.git_time = RFOUNDRY_GIT_TIME;
 	ident.release = RFOUNDRY_RELEASE;

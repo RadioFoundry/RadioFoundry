@@ -23,5 +23,6 @@ bool net_tnc_taken(void);
 // The services' state and counters as key=value lines (the debug link's net view section)
 #include "debuglink/dl_fmt.h"
 void net_view(dl_text_t *t);
+void net_link_view(dl_text_t *t);	// the link driver's counters (net_tcp section)
 
 #endif

@@ -644,8 +644,8 @@ test("backup: after Restart Radio the task ends on a finished screen, not at the
 const twoChip = json("radios.json").radios.find((r) => r.flash.second && fb.c7000.boards[r.id]);
 const installImage = (r, seed) => {
 	const img = Uint8Array.from({ length: 8192 }, (_, i) => (i * seed + 1) & 0xFF);
-	const fs = r.flash.first_stage;
-	if (fs) {	// an install image: the first stage's signature, then RadioFoundry's reset handler (iap.js checkInstallImage)
+	const fs = r.flash.bl2;
+	if (fs) {	// an install image: the BL2's signature, then RadioFoundry's reset handler (iap.js checkInstallImage)
 		img.set(fs.head.match(/../g).map((x) => parseInt(x, 16)), 0);
 		img.set([0x80, 0xC0, 0x20, 0x70], fs.size);
 	}

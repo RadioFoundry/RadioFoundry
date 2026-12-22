@@ -40,10 +40,10 @@ all: run
 
 # The tests that link $(CRC16) in their recipe rebuild when it changes
 CRC16_TESTS := airQueueTest sctTest debuglinkDmrDataTest dmrCallTest dmrDataChainTest dmrDataServiceTest dmrDataServiceTestNoTms \
-               dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
+               dmrDataServiceTestNoEmergency dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
                hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000RxChainTest \
                ipGatewayTest ipGatewayTest16 ipGatewayTestAir440 ipGatewayTestShared lrrpTest mdnsTest mmdvmTest \
-               mmdvmTestSplit netSvcTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
+               mmdvmTestSplit netSvcTest netSvcAdpcmTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
                radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestNoVfoDmr radioFeaturesTest radioFeaturesTestNoDual \
                radioListenBandsTest roamTest sfrTest snmpAgentTest splitDuplexTest splitSim t3AccessTest t3MsTest t3PduTest \
                t3ReplayTest t3SiteTest tftpTest zoneShareSvcTest
@@ -84,7 +84,7 @@ spkAuxTestMux: spkAuxTest.c $(CORE)/radio/spk_aux.c $(CORE)/radio/spk_aux.h $(CO
 	      $(CORE)/radio/spk_aux.c $(CORE)/usbaudio/audio_mux.c $(CORE)/usbaudio/pcm_slip.c
 
 ipGatewayTest: $(IPGW) $(CORE)/dmr/ipGateway.h
-	$(CC) $(CFLAGS) -o $@ $(IPGW) $(CRC16)
+	$(CC) $(CFLAGS) -DUSRP_ADPCM=1 -o $@ $(IPGW) $(CRC16)
 
 # The same gateway test with a /16 plan on a shared /15 link: radios 10.250.0.0/16, their hosts (the peripheral range)
 # 10.251.0.0/16, talkgroups 10.252.0.0/16, multicast 239.250.0.0/16
@@ -113,6 +113,11 @@ dmrDataServiceTest: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataServi
 TESTS   += dmrDataServiceTestNoTms
 dmrDataServiceTestNoTms: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataService.h $(CORE)/dmr/dmr_data_api.h
 	$(CC) $(CFLAGS) -DCONFIG_DMR_TMS=0 -o $@ $(SVC) -lm $(CRC16)
+
+# The same with emergency support disabled: its alarm tests must compile out with the feature.
+TESTS   += dmrDataServiceTestNoEmergency
+dmrDataServiceTestNoEmergency: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataService.h $(CORE)/dmr/dmr_data_api.h
+	$(CC) $(CFLAGS) -DCONFIG_DMR_EMERGENCY=0 -o $@ $(SVC) -lm $(CRC16)
 
 # LRRP on its own: request decoding (malformed and mutated too), the answers' bounds, the distance
 TESTS   += lrrpTest
@@ -145,6 +150,15 @@ hrc6000AirTest: hrc6000AirTest.c fuzz.h $(HRCAIR) $(ROOT)/drivers/modem/hrc_comm
 TESTS   += p25EngineTest
 p25EngineTest: p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/p25/p25_engine.h $(CORE)/air/air_session.c $(CORE)/air/air_session.h $(CORE)/air/air_framer.c $(P25) $(FEC)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ p25EngineTest.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(P25) $(FEC)
+
+# DTMF as PCM for boards that feed the FM modulator from MCU audio (tone_synth.h)
+TESTS   += dtmfSynthTest
+dtmfSynthTest: dtmfSynthTest.c $(ROOT)/drivers/audio/tone_synth/tone_synth.h $(ROOT)/hal/hal_dtmf.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ dtmfSynthTest.c -lm
+run: run-dtmf-synth
+run-dtmf-synth: dtmfSynthTest
+	./dtmfSynthTest
+.PHONY: run-dtmf-synth
 
 # NXDN frames, their FEC and calls through the framer (core/nxdn); the engine on two made-up providers
 NXDN    := $(CORE)/nxdn/nxdn_frame.c $(CORE)/nxdn/nxdn_rx.c $(CORE)/nxdn/nxdn_call.c
@@ -232,7 +246,7 @@ airSoftmodemTxTest: airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ airSoftmodemTxTest.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_framer.c $(P25) $(NXDN) $(YSF) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
 TESTS   += airTapTest
 airTapTest: airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_tap.h $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_softmodem.h $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) $(ROOT)/hal/hal_baseband.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) -lm
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_AIR_RAW=1 -o $@ airTapTest.c $(CORE)/air/air_tap.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/air/air_framer.c $(CORE)/air/air_session.c $(P25) $(NXDN) $(FEC) -lm
 
 airFramerTest: airFramerTest.c $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(CORE)/air/air_syms.h $(ROOT)/hal/hal_air.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ airFramerTest.c $(CORE)/air/air_framer.c
@@ -272,7 +286,7 @@ dmrPrivacyTest: dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrPrivacy
 	$(CC) $(CFLAGS) -o $@ dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
 
 # The single frequency repeater's generic logic (with BPTC for the idle message)
-SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME)
+SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(CORE)/dmr/call/dmr_lc.c $(DATA) $(FRAME)
 
 sfrTest: $(SFRSRC) $(CORE)/dmr/sfr.h
 	$(CC) $(CFLAGS) -DHAS_SFR -o $@ $(SFRSRC) $(CRC16)
@@ -296,27 +310,28 @@ run: $(TESTS)
 	./dmrDataTest > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
 	./dmrDataServiceTest
 	./dmrDataServiceTestNoTms
+	./dmrDataServiceTestNoEmergency
 	./hotspotDataTest
 	./hotspotUplinkTest
 	./dmrPrivacyTest
 	./lrrpTest
 	./airQueueTest
-	./fecTest | tail -1
+	./fecTest > fecTest.out || { cat fecTest.out; exit 1; }; tail -1 fecTest.out
 	./airFramerTest
 	./p25Test
 	./fxpTest
-	./mbeTest | tail -1
-	./imbeEncTest | tail -1
-	./mbe2400Test | tail -1
+	./mbeTest > mbeTest.out || { cat mbeTest.out; exit 1; }; tail -1 mbeTest.out
+	./imbeEncTest > imbeEncTest.out || { cat imbeEncTest.out; exit 1; }; tail -1 imbeEncTest.out
+	./mbe2400Test > mbe2400Test.out || { cat mbe2400Test.out; exit 1; }; tail -1 mbe2400Test.out
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
-	./airSoftmodemTest | tail -1
-	./airSoftmodemTxTest | tail -1
-	./airTapTest | tail -1
+	./airSoftmodemTest > airSoftmodemTest.out || { cat airSoftmodemTest.out; exit 1; }; tail -1 airSoftmodemTest.out
+	./airSoftmodemTxTest > airSoftmodemTxTest.out || { cat airSoftmodemTxTest.out; exit 1; }; tail -1 airSoftmodemTxTest.out
+	./airTapTest > airTapTest.out || { cat airTapTest.out; exit 1; }; tail -1 airTapTest.out
 	./p25EngineTest
-	./nxdnTest | tail -1
-	./nxdnEngineTest | tail -1
-	./ysfTest | tail -1
-	./nxdnEngineTestNxdnRx | tail -1
+	./nxdnTest > nxdnTest.out || { cat nxdnTest.out; exit 1; }; tail -1 nxdnTest.out
+	./nxdnEngineTest > nxdnEngineTest.out || { cat nxdnEngineTest.out; exit 1; }; tail -1 nxdnEngineTest.out
+	./ysfTest > ysfTest.out || { cat ysfTest.out; exit 1; }; tail -1 ysfTest.out
+	./nxdnEngineTestNxdnRx > nxdnEngineTestNxdnRx.out || { cat nxdnEngineTestNxdnRx.out; exit 1; }; tail -1 nxdnEngineTestNxdnRx.out
 	./p25TrunkTest
 	./p25p2Test
 	./imbeVoiceTest
@@ -332,6 +347,8 @@ run: $(TESTS)
 	./sfrTest
 	./aprsTest
 	$(PYTHON) satelliteTleTest.py
+	@# Its log lines only on a failure; the exit status stays the test's
+	@$(PYTHON) bleBridgeTest.py > bleBridgeTest.out 2>&1 || { cat bleBridgeTest.out; exit 1; }; tail -1 bleBridgeTest.out
 ifneq ($(TSHARK),)
 	@# Independent check of the frames the gateway sent: no malformed packets or bad checksums
 	@for f in ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap; do "$(TSHARK)" -r $$f -o ip.check_checksum:TRUE -o udp.check_checksum:TRUE -z expert,note -q; done > ipGatewayTest.expert
@@ -352,7 +369,7 @@ clean:
 
 # The radio core's state machine and the input gesture engine, against a fake board and codeplug (no RTOS)
 CORE_HAL := -I$(ROOT)/hal -Wshadow
-TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest anytoneMicTest btAtTest
+TESTS   += radioCoreTest inputTest switchFollowTest quadratureTest serialmicTest anytoneMicTest btAtTest btDevTest bt01Test
 
 # A Tier III trunked system on the radio (radio_sm.c's trunk block): the engine and what it reads PDUs with
 T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/codeplug/codeplug_records.c \
@@ -398,7 +415,7 @@ radioCoreTestNoAm: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr
 # end is a second P25 engine, and a vocoder that lends its memory as the HR_C7000 platform's does
 TESTS   += radioCoreTestP25
 RCP25   := $(RCORE) $(CORE)/radio/radio_p25.c $(CORE)/radio/voice_play.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c \
-           $(P25) $(FEC) $(CORE)/imbe/imbeVoice.c $(MBE) $(CORE)/debuglink/debuglink_view_p25.c $(CORE)/hostlink/build_info.c
+           $(P25) $(FEC) $(CORE)/imbe/imbeVoice.c $(CORE)/radio/radio_imbe.c $(MBE) $(CORE)/debuglink/debuglink_view_p25.c $(CORE)/hostlink/build_info.c
 radioCoreTestP25: $(RCP25) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                   $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
@@ -457,7 +474,7 @@ radioCoreTestNxdnModemVoice: $(RCNXDN) $(wildcard $(CORE)/radio/*.h) $(wildcard 
 
 # P25 and NXDN together, no lending vocoder: one engine at a time, NXDN in the memory P25 keeps for itself. With the
 # detour (CONFIG_RADIO_DETOUR, docs/spec/debuglink.md 7.4), whose return covers the P25 and NXDN settings too
-RCP25NX := $(RCNXDN) $(CORE)/radio/radio_p25.c $(CORE)/p25/p25_engine.c $(P25) $(CORE)/imbe/imbeVoice.c $(MBE) \
+RCP25NX := $(RCNXDN) $(CORE)/radio/radio_p25.c $(CORE)/p25/p25_engine.c $(P25) $(CORE)/imbe/imbeVoice.c $(CORE)/radio/radio_imbe.c $(MBE) \
            $(CORE)/debuglink/debuglink_view_p25.c
 radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                       $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h) \
@@ -607,8 +624,17 @@ serialmicTest: serialmicTest.c $(ROOT)/drivers/input/serialmic/serialmic.c $(ROO
 anytoneMicTest: anytoneMicTest.c $(ROOT)/drivers/input/anytone_mic/anytone_mic.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ anytoneMicTest.c
 
-btAtTest: btAtTest.c $(ROOT)/drivers/input/bt_at/bt_at.h $(ROOT)/drivers/input/bt_at/bt_at_session.h
-	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ btAtTest.c
+btAtTest: btAtTest.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ btAtTest.c
+
+# The device layer over each command set (drivers/bluetooth/bt_dev.c), with the host stream and the BT01
+BTDEV := $(ROOT)/drivers/bluetooth/bt_dev.c $(ROOT)/drivers/bluetooth/bt_spkmic_bt01.c
+BTDEV_FLAGS := -I$(ROOT)/hal -Wshadow -DCONFIG_BT=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1
+btDevTest: btDevTest.c $(BTDEV) $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at.c $(wildcard $(ROOT)/drivers/bluetooth/*.h $(ROOT)/drivers/bluetooth/cmd_at/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) $(BTDEV_FLAGS) -o $@ btDevTest.c $(BTDEV) $(ROOT)/drivers/bluetooth/cmd_at/bt_cmd_at.c
+
+bt01Test: bt01Test.c $(ROOT)/drivers/accessory/bt01.h $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -I$(ROOT)/hal -Wshadow -o $@ bt01Test.c
 
 # The VOX mic level (drivers/audio/miclevel): the boards' analog-tap scale and the level from PCM blocks
 # The second receiver's link (core/rx2): frames and both ends back to back
@@ -639,14 +665,22 @@ TESTS   += lineTapTest
 lineTapTest: lineTapTest.c $(ROOT)/drivers/audio/sample_tap/tap_lend.c $(ROOT)/drivers/audio/sample_tap/tap_lend.h \
 	     $(ROOT)/drivers/audio/line_tap/line_tap.c $(ROOT)/drivers/audio/line_tap/line_tap.h stubs/mcu_io/mcu_io.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Istubs/mcu_io -DCONFIG_AIR=1 -DCONFIG_APRS=1 -DCONFIG_DTMF=1 -DCONFIG_FM_TX_TONES=1 \
-	      -Wshadow -o $@ lineTapTest.c
+	      -DCONFIG_NET_USRP=1 -Wshadow -o $@ lineTapTest.c
 TESTS   += sampleTapTest
 sampleTapTest: sampleTapTest.c $(ROOT)/drivers/audio/sample_tap/sample_tap.h $(ROOT)/drivers/audio/tone_synth/tone_synth.h $(ROOT)/drivers/audio/adc_pcm/adc_pcm.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ sampleTapTest.c
+# FM transmit's tones through a line input (drivers/audio/line_tones)
+TESTS   += lineTonesTest
+lineTonesTest: lineTonesTest.c $(ROOT)/drivers/audio/line_tones/line_tones.c $(ROOT)/drivers/audio/line_tones/line_tones.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ lineTonesTest.c $(ROOT)/drivers/audio/line_tones/line_tones.c
 # The ring-to-block rate converter for ADC audio on the PCM stream (drivers/audio/resample)
 TESTS   += resampleTest
 resampleTest: resampleTest.c $(ROOT)/drivers/audio/resample/resample.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ resampleTest.c -lm
+# The receive tap's audio onto the 8 kHz stream for a host session (drivers/audio/tap_stream)
+TESTS   += tapStreamTest
+tapStreamTest: tapStreamTest.c $(ROOT)/drivers/audio/tap_stream/tap_stream_dsp.c $(ROOT)/drivers/audio/tap_stream/tap_stream_dsp.h
+	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ tapStreamTest.c $(ROOT)/drivers/audio/tap_stream/tap_stream_dsp.c -lm
 # The mic gain and peak limiter before a vocoder's encoder (core/dsp/miclimit.h): DMR's
 TESTS   += miclimitTest
 miclimitTest: miclimitTest.c $(CORE)/dsp/miclimit.h
@@ -654,6 +688,11 @@ miclimitTest: miclimitTest.c $(CORE)/dsp/miclimit.h
 
 # The battery average and charge estimate the radios share (drivers/power/battery)
 TESTS   += batteryTest
+TESTS   += imageStampTest imageStampTestKept
+imageStampTest: imageStampTest.c $(CORE)/app/image_stamp.c $(CORE)/app/image_stamp.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ imageStampTest.c $(CORE)/app/image_stamp.c
+imageStampTestKept: imageStampTest.c $(CORE)/app/image_stamp.c $(CORE)/app/image_stamp.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DKEPT -o $@ imageStampTest.c $(CORE)/app/image_stamp.c
 batteryTest: batteryTest.c $(ROOT)/drivers/power/battery/battery.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ batteryTest.c
 # The band check of hal/board.h, which the core and the radios share
@@ -662,8 +701,8 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAir radioCoreTestAirModemVoice radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest \
-          adcPcmTest sampleTapTest lineTapTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest radioCoreTestYsfAprs
+run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest tapStreamTest radioCoreTestAir radioCoreTestAirModemVoice \
+          adcPcmTest sampleTapTest lineTapTest lineTonesTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest imageStampTest imageStampTestKept bt01Test btDevTest radioCoreTestYsfAprs
 	./aprsRadioTest
 	./afskTonegenTest
 	./radioCoreTest
@@ -692,11 +731,15 @@ run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP
 	./serialmicTest
 	./anytoneMicTest
 	./btAtTest
+	./btDevTest
+	./bt01Test
 	./miclevelTest
 	./adcPcmTest
 	./sampleTapTest
 	./lineTapTest
+	./lineTonesTest
 	./resampleTest
+	./tapStreamTest
 	./rx2LinkTest
 	./rx2DmrTest
 	./dlMemTest
@@ -706,6 +749,8 @@ run-core: radioCoreTest radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP
 	./powerKeyTest
 	./boardBandTest
 	./batteryTest
+	./imageStampTest
+	./imageStampTestKept
 .PHONY: run-core
 
 # The read-only codeplug (open-firmware layout and built-in channels), on fake flash images
@@ -781,7 +826,9 @@ qa4818Test: qa4818Test.c $(ROOT)/drivers/rf/qa4818/qa4818.c $(ROOT)/drivers/rf/q
 
 # The WX4818N-class transceiver: the bus's two address formats, the probe beside the QA4818N's, pure helpers and
 # register sequences on a fake bus
-TESTS   += wx4818nTest
+TESTS   += wx4818nTest rssiCalTest
+rssiCalTest: rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ rssiCalTest.c $(ROOT)/drivers/rf/rssi_cal/rssi_cal.c
 
 wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/rf/wx4818n/wx4818n.h \
              $(ROOT)/drivers/rf/superhet/superhet.h \
@@ -790,11 +837,12 @@ wx4818nTest: wx4818nTest.c $(ROOT)/drivers/rf/wx4818n/wx4818n.c $(ROOT)/drivers/
 		$(RFBUS) $(SUBAUDIO)
 
 run: run-rf
-run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest
+run-rf: at1846sTest subaudioTest qa4818Test wx4818nTest rssiCalTest
 	./at1846sTest
 	./subaudioTest
 	./qa4818Test
 	./wx4818nTest
+	./rssiCalTest
 .PHONY: run-rf
 
 # The SKY72310 synthesizer's divider words against the data sheet and a register model, the HR_C5000 variant of the
@@ -813,9 +861,16 @@ hrc5000Test: hrc5000Test.c $(HRC5K) $(wildcard $(ROOT)/drivers/modem/hrc5000/*.h
 # The SCT baseband driver (drivers/modem/sct): packets, both chips' boot and voice set-up, the DMR engine on a fake chip
 TESTS   += sctTest
 SCT := $(ROOT)/drivers/modem/sct/sct_pkt.c $(ROOT)/drivers/modem/sct/sct_host.c $(ROOT)/drivers/modem/sct/sct_dmr.c \
-	$(ROOT)/drivers/modem/sct/sct_health.c $(ROOT)/drivers/modem/sct/sct_ident.c
+	$(ROOT)/drivers/modem/sct/sct_spi.c $(ROOT)/drivers/modem/sct/sct_health.c $(ROOT)/drivers/modem/sct/sct_tap.c \
+	$(ROOT)/drivers/modem/sct/sct_ring.c $(ROOT)/drivers/modem/sct/sct_air.c \
+	$(ROOT)/drivers/modem/sct/sct_link.c $(ROOT)/drivers/modem/sct/sct_ident.c
 sctTest: sctTest.c $(SCT) $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_dmr_modem.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ sctTest.c $(SCT) $(CRC16)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DSCT_LINK_READERS=1 -o $@ sctTest.c $(SCT) -lm $(CRC16)
+
+# The SCT3288 NXDN image driver on a fake chip: bring-up, reports, the paced transmit
+TESTS   += sctNxdnTest
+sctNxdnTest: sctNxdnTest.c $(ROOT)/drivers/modem/sct/sct_nxdn.c $(ROOT)/drivers/modem/sct/sct_pkt.c $(wildcard $(ROOT)/drivers/modem/sct/*.h) $(ROOT)/hal/hal_nxdn_modem.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_NXDN=1 -o $@ sctNxdnTest.c $(ROOT)/drivers/modem/sct/sct_nxdn.c $(ROOT)/drivers/modem/sct/sct_pkt.c
 
 nmeaLineTest: nmeaLineTest.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c $(ROOT)/drivers/gps/nmea_line/nmea_line.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ nmeaLineTest.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c
@@ -844,11 +899,11 @@ TESTS   += gpsPowerTest
 gpsPowerTest: gpsPowerTest.c $(ROOT)/drivers/gps/gps_rx/gps_power.c $(ROOT)/drivers/gps/gps_rx/gps_power.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ gpsPowerTest.c $(ROOT)/drivers/gps/gps_rx/gps_power.c
 
-# The STM32 codec descriptor (platform/stm32f4/codec_desc.h): its checks, and codec sectors 10 and 11 as
+# The STM32 codec descriptor (platform/cortexm/codec_desc.h): its checks, and codec sectors 10 and 11 as
 # tools/codec_extract.py merges them (docs/spec/codec-placement.md)
 TESTS   += codecDescTest
 
-codecDescTest: codecDescTest.c $(ROOT)/platform/stm32f4/codec_desc.h
+codecDescTest: codecDescTest.c $(ROOT)/platform/cortexm/codec_desc.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ codecDescTest.c
 
 # The two-level analog keypad (drivers/input/adckeys) a hand microphone may use
@@ -858,10 +913,11 @@ adckeysTest: adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c $(ROOT)/drive
 	$(CC) $(CFLAGS) -Wshadow -o $@ adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c
 
 run: run-chips
-run-chips: sky72310Test hrc5000Test sctTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
+run-chips: sky72310Test hrc5000Test sctTest sctNxdnTest nmeaLineTest gpsRxTest gpsBaudTest gpsSetupTest gpsPowerTest adckeysTest codecDescTest
 	./sky72310Test
 	./hrc5000Test
 	./sctTest
+	./sctNxdnTest
 	./nmeaLineTest
 	./gpsRxTest
 	./gpsBaudTest
@@ -896,7 +952,7 @@ ifneq ($(filter i18n-failed,$(shell python3 $(ROOT)/tools/i18n.py --gen $(LANG_H
 $(error tools/i18n.py --gen failed (above))
 endif
 # UI drawing: text helpers, changed-row flushing, Home and quick settings at each display class (out/*.ppm to look at)
-UI      := $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
+UI      := $(CORE)/app/image_stamp.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
            $(CORE)/dmr/trunk/t3_sys.c
 TESTS   += gfxTest
 
@@ -935,7 +991,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/radio/tones.c \
+UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_bt.c $(CORE)/bt/bt_kind.c $(CORE)/radio/tones.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c
@@ -943,7 +999,8 @@ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c
 ABOUT_H := out/gen/rfoundry_about.h
 $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
-           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE
+           '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE \
+           -DCONFIG_BT=1 -DCONFIG_FOTA=1
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite
@@ -956,7 +1013,8 @@ uiFlowTest: uiFlowTest.c $(UIDEPS)
 # (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
 # (CONFIG_AM_RX=n): no 8.33 kHz VFO step.
-# uiFlowTest has P25 and NXDN (CONFIG_P25, CONFIG_NXDN) and this one not: their home screen flows run in the first
+# uiFlowTest has P25, NXDN and YSF (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF) and this one not: their home screen flows run
+# in the first
 uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_DMR_PRIVACY=0 \
 		-DCONFIG_AM_RX=0 -o $@ \
@@ -1114,12 +1172,18 @@ crashCaptureTest: $(CRASHC) $(CORE)/crash/crash.h $(ROOT)/hal/hal_crash.h $(ROOT
 	$(CC) $(CFLAGS) -Istubs/crash_rtos -I$(ROOT)/hal -DCONFIG_TASK_STACKS=1 -Wshadow -o $@ $(CRASHC)
 
 run: run-crash
-run-crash: crashTest crashCaptureTest
+run-crash: crashTest crashCaptureTest cmYieldTest
 	./crashTest
 	./crashCaptureTest
+	./cmYieldTest
 	@if command -v python3 > /dev/null; then python3 $(ROOT)/tools/rfoundry_fault_trace.py --selftest; \
 	else echo "# rfoundry_fault_trace selftest: skipped (no python3)"; fi
 .PHONY: run-crash
+
+# The Cortex-M crash log's kernel-wait check on a task's saved pc (platform/cortexm/cm_yield.h)
+TESTS   += cmYieldTest
+cmYieldTest: cmYieldTest.c $(ROOT)/platform/cortexm/cm_yield.h
+	$(CC) $(CFLAGS) -I$(ROOT)/platform/cortexm -Wshadow -o $@ cmYieldTest.c
 
 # The DMR PA key-up (core/radio/pa_keyup.c): the boost and hold from the cal table's drives, the constants' checks
 TESTS   += paKeyupTest
@@ -1181,7 +1245,7 @@ hrc6000ToneTest: hrc6000ToneTest.c $(HRCDMR)/hrc6000_dmr.c $(HRC6K)/hrc6000.c $(
 
 # The speaker path through the HR_C6000's prompt FIFO in the FM copy (#673): the sample ring and the chip's FIFO writes
 TESTS   += promptFifoTest
-promptFifoTest: promptFifoTest.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hrc.h $(ROOT)/platform/stm32f4/hrc/pcm_ring.h
+promptFifoTest: promptFifoTest.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c $(HRCDMR)/hrc.h $(ROOT)/platform/cortexm/hrc/pcm_ring.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ promptFifoTest.c $(HRC6K)/hrc6000.c $(HRCDMR)/hrc.c
 
 run: run-modem
@@ -1435,18 +1499,20 @@ run-debuglinkDmrData: debuglinkDmrDataTest
 	./debuglinkDmrDataTest
 .PHONY: run-debuglinkDmrData
 
+# Every host build of the stub engine maps target addresses into its own memory (stubeng_target.c)
+STUBENG_HOST := -DSTUBENG_HOST -I.
 # The flash stubs' shared protocol engine (stub/common/stubeng.c) with the STM32F4 target's board record check
 # (stub/stm32f4/f4stub_board.c, docs/spec/stub-stm32f4.md)
-F4STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/stub/stm32f4/f4stub_board.c
+F4STUB_SRC := $(ROOT)/stub/common/stubeng.c stubeng_target.c $(ROOT)/stub/stm32f4/f4stub_board.c
 F4STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/stm32f4/f4stub.h $(ROOT)/stub/stm32f4/f4stub_header.h
 F4STUB_INC := -I$(ROOT)/stub/common -I$(ROOT)/stub/stm32f4
 TESTS   += f4stubTest
 f4stubTest: f4stubTest.c $(F4STUB_SRC) $(F4STUB_H)
-	$(CC) $(CFLAGS) -Wshadow $(F4STUB_INC) -o $@ f4stubTest.c $(F4STUB_SRC)
+	$(CC) $(CFLAGS) $(STUBENG_HOST) -Wshadow $(F4STUB_INC) -o $@ f4stubTest.c $(F4STUB_SRC)
 
 TESTS   += f4stubSim
 f4stubSim: f4stubSim.c $(F4STUB_SRC) $(F4STUB_H)
-	$(CC) $(CFLAGS) -Wshadow $(F4STUB_INC) -o $@ f4stubSim.c $(F4STUB_SRC)
+	$(CC) $(CFLAGS) $(STUBENG_HOST) -Wshadow $(F4STUB_INC) -o $@ f4stubSim.c $(F4STUB_SRC)
 
 run: run-f4stub
 run-f4stub: f4stubTest f4stubSim
@@ -1457,17 +1523,18 @@ run-f4stub: f4stubTest f4stubSim
 # The GD32F30x stub's portable parts with the same engine (stub/gd32f30x/gd32stub_board.c, docs/spec/stub-gd32f30x.md)
 # The engine switches of stub/gd32f30x/Makefile (ENGINE_OPTS)
 GD32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
-GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/gd32f30x/gd32stub_board.c
-GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h $(ROOT)/stub/gd32f30x/gd32stub_header.h \
-	$(ROOT)/stub/stm32f4/f4stub_header.h
+GD32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/gd32f30x/gd32stub_board.c \
+	$(ROOT)/stub/common/stubnand.c stubnand_sim.c
+GD32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/gd32f30x/gd32stub.h \
+	$(ROOT)/stub/gd32f30x/gd32stub_header.h $(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/platform/gd32f30x/fmc.h
 TESTS   += gd32stubTest
 gd32stubTest: gd32stubTest.c $(GD32STUB_SRC) $(GD32STUB_H)
-	$(CC) $(CFLAGS) $(GD32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/stub/stm32f4 -o $@ gd32stubTest.c \
+	$(CC) $(CFLAGS) $(GD32STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/platform/gd32f30x -o $@ gd32stubTest.c \
 		$(GD32STUB_SRC)
 
 TESTS   += gd32stubSim
 gd32stubSim: gd32stubSim.c $(GD32STUB_SRC) $(GD32STUB_H)
-	$(CC) $(CFLAGS) $(GD32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
+	$(CC) $(CFLAGS) $(GD32STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/gd32f30x -I$(ROOT)/platform/gd32f30x -o $@ gd32stubSim.c $(GD32STUB_SRC)
 
 run: run-gd32stub
 # The stubs' shared SPI NAND reader against a simulated chip: 2 and 4 KB pages, single and dual SPI, GigaDevice's
@@ -1488,23 +1555,91 @@ run-gd32stub: gd32stubTest gd32stubSim
 # The AT32F43x stub's portable parts with the same engine (stub/at32f43x/at32stub_board.c, docs/spec/stub-at32f43x.md)
 # The engine switches of stub/at32f43x/Makefile (ENGINE_OPTS)
 AT32STUB_OPTS := -DSTUBENG_NO_NOR -DSTUBENG_LZ4
-AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c $(ROOT)/stub/common/stubnand.c stubnand_sim.c $(ROOT)/stub/at32f43x/at32stub_board.c
-AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/at32f43x/at32stub.h $(ROOT)/stub/at32f43x/at32stub_header.h \
-	$(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h
+AT32STUB_SRC := $(ROOT)/stub/common/stubeng.c $(ROOT)/core/cps/cps_lz4.c stubeng_target.c $(ROOT)/stub/at32f43x/at32stub_board.c \
+	$(ROOT)/stub/common/stubnand.c stubnand_sim.c
+AT32STUB_H   := $(ROOT)/stub/common/stubeng.h $(ROOT)/stub/common/stubnand.h stubnand_sim.h $(ROOT)/stub/at32f43x/at32stub.h \
+	$(ROOT)/stub/at32f43x/at32stub_header.h $(ROOT)/stub/stm32f4/f4stub_header.h $(ROOT)/stub/gd32f30x/gd32stub_header.h
 TESTS   += at32stubTest
 at32stubTest: at32stubTest.c $(AT32STUB_SRC) $(AT32STUB_H)
-	$(CC) $(CFLAGS) $(AT32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
+	$(CC) $(CFLAGS) $(AT32STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -I$(ROOT)/stub/stm32f4 -I$(ROOT)/stub/gd32f30x \
 		-o $@ at32stubTest.c $(AT32STUB_SRC)
 
 TESTS   += at32stubSim
 at32stubSim: at32stubSim.c $(AT32STUB_SRC) $(AT32STUB_H)
-	$(CC) $(CFLAGS) $(AT32STUB_OPTS) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -o $@ at32stubSim.c $(AT32STUB_SRC)
+	$(CC) $(CFLAGS) $(AT32STUB_OPTS) $(STUBENG_HOST) -Wshadow -I$(ROOT)/stub/common -I$(ROOT)/stub/at32f43x -o $@ at32stubSim.c $(AT32STUB_SRC)
 
 run: run-at32stub
 run-at32stub: at32stubTest at32stubSim
 	./at32stubTest
 	python3 f4stub_wire_check.py --at32 ./at32stubSim
 .PHONY: run-at32stub
+
+# FOTA: the BL2's swap install, rollback and record log under power cuts at every flash write
+# (core/fota, docs/spec/fota.md)
+FOTA     := $(CORE)/fota/fota_record.c $(CORE)/fota/fota_plan.c $(CORE)/support/sha256.c
+FOTA_H   := $(wildcard $(CORE)/fota/*.h) $(ROOT)/hal/hal_fota.h
+TESTS   += fotaStageTest
+fotaStageTest: fotaStageTest.c $(CORE)/fota/fota_stage.c $(FOTA) $(FOTA_H)
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ fotaStageTest.c $(CORE)/fota/fota_stage.c $(FOTA)
+
+# The BL2's screen (boot/boot_gfx.c) on a fake panel: icons, text, bar, the command parser
+TESTS   += bootGfxTest
+bootGfxTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c
+# The first stage's decisions at a start (boot/stage.c): the application, the loader, the LEDs
+TESTS   += stageFlowTest
+stageFlowTest: stageFlowTest.c $(ROOT)/boot/stage.c $(wildcard $(ROOT)/boot/*.h stubs/stage/*.h) $(FOTA_H) $(ROOT)/hal/hal_crash.h
+	$(CC) $(CFLAGS) -Wno-address -Wno-unused-variable -DBOOT_BATTERY=0 -Istubs/stage -I$(ROOT)/hal -I$(ROOT)/boot -o $@ stageFlowTest.c
+TESTS   += appNeedTest
+appNeedTest: appNeedTest.c $(ROOT)/platform/cortexm/app_need.h
+	$(CC) $(CFLAGS) -o $@ appNeedTest.c
+# bootGfxTest on a 240 x 320 panel: the icon 4 times its size and the text 3 times
+TESTS   += bootGfxLargeTest
+bootGfxLargeTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
+	$(CC) $(CFLAGS) -Wshadow -DPW=240u -DPH=320u -DICON_S=4u -DTEXT_S=3u -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c
+
+TESTS   += bootGfxNoBatteryTest
+bootGfxNoBatteryTest: bootGfxTest.c $(ROOT)/boot/boot_gfx.c $(ROOT)/boot/boot_gfx.h $(ROOT)/boot/boot_glyphs.inc $(ROOT)/boot/stage_board.h
+	$(CC) $(CFLAGS) -Wshadow -DBOOT_BATTERY=0 -I$(ROOT)/hal -I$(ROOT)/boot -o $@ bootGfxTest.c
+
+# The delta applier, from patches tools/fota/fota_delta.py makes (fota_delta_check.py)
+TESTS   += fotaDeltaSim
+fotaDeltaSim: fotaDeltaSim.c $(CORE)/fota/fota_delta.c $(CORE)/fota/fota_record.c $(CORE)/cps/cps_lz4.c $(FOTA_H)
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ fotaDeltaSim.c $(CORE)/fota/fota_delta.c $(CORE)/fota/fota_record.c \
+		$(CORE)/cps/cps_lz4.c
+
+# The RSA-2048 signature check against a signature from tools/fota/fota_sign.py
+TESTS   += rsaVerifyTest
+rsaVerifyTest: rsaVerifyTest.c $(CORE)/support/rsa_verify.c $(CORE)/support/rsa_verify.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ rsaVerifyTest.c $(CORE)/support/rsa_verify.c
+
+# The transfer engine as a carrier drives it, through the stage's install
+TESTS   += fotaXferTest
+fotaXferTest: fotaXferTest.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c $(CORE)/fota/fota_delta.c $(FOTA) \
+		$(CORE)/cps/cps_lz4.c $(CORE)/fota/fota_keys.c $(CORE)/support/rsa_verify.c $(FOTA_H)
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -DFOTA_XFER_PROG_MAX=4096u -o $@ fotaXferTest.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c \
+		$(CORE)/fota/fota_delta.c $(FOTA) $(CORE)/cps/cps_lz4.c $(CORE)/fota/fota_keys.c $(CORE)/support/rsa_verify.c
+
+# The engine and the stage behind debug link frames, for tools/fota/fota_push.py (fota_push_check.py)
+TESTS   += fotaXferSim
+fotaXferSim: fotaXferSim.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c $(CORE)/fota/fota_delta.c $(FOTA) \
+		$(CORE)/cps/cps_lz4.c fotaTestKeys.c $(CORE)/support/rsa_verify.c $(FOTA_H)
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -DFOTA_XFER_PROG_MAX=4096u -o $@ fotaXferSim.c $(CORE)/fota/fota_xfer.c $(CORE)/fota/fota_stage.c \
+		$(CORE)/fota/fota_delta.c $(FOTA) $(CORE)/cps/cps_lz4.c fotaTestKeys.c $(CORE)/support/rsa_verify.c
+
+run: run-fota
+run-fota: fotaStageTest stageFlowTest bootGfxTest bootGfxLargeTest bootGfxNoBatteryTest appNeedTest fotaDeltaSim fotaXferTest fotaXferSim rsaVerifyTest
+	./rsaVerifyTest
+	./fotaStageTest
+	./stageFlowTest
+	./bootGfxTest
+	./bootGfxLargeTest
+	./bootGfxNoBatteryTest
+	./appNeedTest
+	./fotaXferTest
+	$(PYTHON) -B fota_delta_check.py ./fotaDeltaSim
+	$(PYTHON) -B fota_push_check.py ./fotaXferSim
+.PHONY: run-fota
 
 # FD6818 frames on a fake three-wire chip, ST7567 and ST7789 init streams and 2x scaling, key matrix decode with the
 # column-to-ground side keys, the HR_C7000 DMR engine on plain register arrays, the Baofeng factory calibration decoder
@@ -1815,13 +1950,15 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest nandSectorsTest nandBlocksTest
+run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest nandStoreTest
 	./settingsTest
 	./spiNorTest
 	./spiNandTest
 	./spiNandLutTest
+	./spiNandBbtTest
 	./nandSectorsTest
 	./nandBlocksTest
+	./nandStoreTest
 .PHONY: run-settings
 
 TESTS   += satelliteStoreTest
@@ -1861,7 +1998,7 @@ satelliteServiceTest: satelliteServiceTest.c $(SAT_SERVICE) $(wildcard $(CORE)/s
 # 1 MB parts, power cuts tearing page programs and erases)
 TESTS   += spiNorTest
 
-spiNorTest: spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c $(ROOT)/drivers/flash/spi_nor/spi_nor.h \
+spiNorTest: spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c $(ROOT)/drivers/flash/spi_nor/spi_nor.h $(ROOT)/drivers/flash/flash_parts.h \
             $(ROOT)/drivers/bus/spi_bus.h $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c \
 		$(CORE)/storage/storage.c $(CORE)/settings/settings.c
@@ -1871,7 +2008,7 @@ spiNorTest: spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c $(ROOT)/drivers
 # window, reported failures
 TESTS   += spiNandTest
 
-spiNandTest: spiNandTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand.c $(ROOT)/drivers/flash/spi_nand/spi_nand.h \
+spiNandTest: spiNandTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand.c $(ROOT)/drivers/flash/spi_nand/spi_nand.h $(ROOT)/drivers/flash/flash_parts.h \
              $(ROOT)/drivers/bus/spi_bus.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ spiNandTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand.c
 
@@ -1887,6 +2024,12 @@ TESTS   += spiNandLutTest
 
 spiNandLutTest: spiNandLutTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ spiNandLutTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c
+
+# A per-block bad-block substitution table over an SPI NAND: no entries, a listed block, the offset within it, no table
+TESTS   += spiNandBbtTest
+
+spiNandBbtTest: spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ spiNandBbtTest.c $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
 
 # NOR-like 4 KB sectors over NAND (drivers/flash/nand_sectors) on a simulated NAND: bad and worn blocks, garbage
 # collection, wear leveling, a power cut at every operation of a write, an erase and a garbage collection (torn pages
@@ -1909,13 +2052,35 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
                 $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c
 
+# The shared SPI NAND and the core's data flash on it (drivers/flash/nand_store) over a simulated chip: ranges across
+# the ID database's edges, erase and replace routed by owner, the range refusing foreign data while the sectors keep
+# working, the late mount, sector_blocks, a board's own range, the mutex around every chip access
+NSTORE  := $(ROOT)/drivers/flash/nand_store/nand_store.c $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(NBLK) \
+           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
+TESTS   += nandStoreTest
+nandStoreTest: nandStoreTest.c $(NSTORE) $(ROOT)/drivers/flash/nand_store/nand_store.h \
+               $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
+               $(wildcard stubs/nand_store/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Istubs/nand_store -Wshadow -DCONFIG_NAND_STORAGE=1 -DNAND_STORE_BLOCKS=1 \
+		-DCONFIG_WATCHDOG=1 -o $@ nandStoreTest.c $(NSTORE)
+
+# The USB personality switch against a host that misses it (drivers/usb, TinyUSB and the RTOS stubbed)
+TESTS   += usbSwitchTest
+usbSwitchTest: usbSwitchTest.c $(wildcard $(ROOT)/drivers/usb/*.[ch]) $(wildcard stubs/usb/*.h stubs/usb/device/*.h)
+	$(CC) $(CFLAGS) -Istubs/usb -I$(ROOT)/hal -I$(ROOT)/core -I$(ROOT)/drivers -DCONFIG_USB_NETWORK=1 -o $@ usbSwitchTest.c
+
+run: run-usb
+run-usb: usbSwitchTest
+	./usbSwitchTest
+.PHONY: run-usb
+
 # Codeplug editing: the open-firmware record encoder, the built-in set made a stored codeplug, zones / contacts / lists,
 # the round trip read -> write -> read, power cuts during an edit
 CPEDIT  := $(CORE)/codeplug/codeplug.c $(CORE)/codeplug/codeplug_kv.c $(CORE)/codeplug/codeplug_tag.c $(CORE)/storage/storage.c sim/sim_flash.c
 TESTS   += codeplugEditTest
 
 codeplugEditTest: codeplugEditTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugEditTest.c $(CPEDIT)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT01=1 -o $@ codeplugEditTest.c $(CPEDIT)
 
 # The channels' power bytes after the board's level count changed (codeplug_power_migrate)
 TESTS   += codeplugPowerMigrateTest
@@ -1930,14 +2095,22 @@ run-cpedit: codeplugEditTest codeplugPowerMigrateTest
 .PHONY: run-cpedit
 
 # The codeplug settings area: keyed values, unknown keys kept, invalid and newer areas, power cuts during a write
-TESTS   += codeplugKvTest
+TESTS   += codeplugKvTest btServiceTest btServiceTestHostLink
 
 codeplugKvTest: codeplugKvTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ codeplugKvTest.c $(CPEDIT)
 
+BTSVC := $(CORE)/bt/bt.c $(CORE)/bt/bt_kind.c $(CPEDIT)
+btServiceTest: btServiceTest.c $(BTSVC) $(wildcard $(CORE)/bt/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT=1 -o $@ btServiceTest.c $(BTSVC)
+btServiceTestHostLink: btServiceTest.c $(BTSVC) $(wildcard $(CORE)/bt/*.h) $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_BT=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_HOSTLINK=1 -o $@ btServiceTest.c $(BTSVC)
+
 run: run-cpkv
-run-cpkv: codeplugKvTest
+run-cpkv: codeplugKvTest btServiceTest btServiceTestHostLink
 	./codeplugKvTest
+	./btServiceTest
+	./btServiceTestHostLink
 .PHONY: run-cpkv
 
 # The generic channel-mode layer (core/codeplug/codeplug_tag.c, codeplug_records.c) with a synthetic kind: tags, the
@@ -2141,21 +2314,30 @@ UAUDIO  := usrpTest.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c
 TESTS   += usrpTest
 
 usrpTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) -Wshadow -o $@ $(UAUDIO) -lm
+	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=1 -o $@ $(UAUDIO) -lm
 
 # The shared PCM stream and USRP on the network address (core/usbaudio/audio_mux.c, usrp_net.c) against fake
 # gateway, radio core and board
 UNET    := usrpNetTest.c $(CORE)/usbaudio/usrp_net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/usbaudio/usrp.c $(CORE)/usbaudio/pcm_slip.c \
            $(CORE)/usbaudio/audio_mux.c $(CORE)/debuglink/dl_fmt.c
-TESTS   += usrpNetTest
+TESTS   += usrpNetTest usrpPcmTest usrpNetPcmTest
 
 usrpNetTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
-	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -o $@ $(UNET) -lm
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=1 -o $@ $(UNET) -lm
+
+# The same two as a radio with USB networking builds them (USRP_ADPCM 0, config.h): USRP in 16-bit PCM
+usrpPcmTest: $(UAUDIO) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) -Wshadow -DUSRP_ADPCM=0 -o $@ $(UAUDIO) -lm
+
+usrpNetPcmTest: $(UNET) $(wildcard $(CORE)/usbaudio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -DCONFIG_NET_USRP=1 -DUSRP_ADPCM=0 -o $@ $(UNET) -lm
 
 run: run-usbaudio
-run-usbaudio: usrpTest usrpNetTest
+run-usbaudio: usrpTest usrpNetTest usrpPcmTest usrpNetPcmTest
 	./usrpTest
 	./usrpNetTest
+	./usrpPcmTest
+	./usrpNetPcmTest
 .PHONY: run-usbaudio
 
 # The minimal TCP (core/net/tcp.c) against a scripted peer; tshark checks the segments it wrote to tcpTest.pcap
@@ -2175,22 +2357,33 @@ endif
 .PHONY: run-tcp
 
 # The TCP services (core/net) through the real gateway and TCP, against a scripted TCP peer and fakes of the APRS
-# engine and the radio core; tshark checks netSvcTest.pcap
+# engine and the radio core; tshark checks netSvcTest.pcap and netSvcAdpcmTest.pcap
 NETSVC  := netSvcTest.c netSvcCases.c $(CORE)/net/net.c $(CORE)/hostlink/hostlink_view.c $(CORE)/net/tcp.c $(CORE)/net/kiss_tcp.c $(CORE)/aprs/kiss.c \
            $(CORE)/net/http.c $(CORE)/net/radio_ctl.c $(CORE)/net/rigctld.c $(CORE)/net/aprsis.c $(CORE)/net/webctl.c $(CORE)/net/ws.c \
            $(CORE)/dmr/ipGateway.c $(CORE)/debuglink/dl_fmt.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(DATA)
+NETSVC_DEPS  := $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
+NETSVC_FLAGS := -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DCONFIG_DEBUGLINK=1 \
+                -DCONFIG_FOTA=1 -DGFX_INDEXED=1
 TESTS   += netSvcTest
 
-netSvcTest: $(NETSVC) netSvcFakes.h $(wildcard $(CORE)/net/*.h) $(CORE)/dmr/ipGateway.h gen/gz/http_assets_gen.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Igen/gz -Wshadow -DCONFIG_MDNS=0 -DCONFIG_TFTP=0 -DCONFIG_NET_USRP=1 -DCONFIG_NET_PPP=1 -DGFX_INDEXED=1 -o $@ $(NETSVC) $(CRC16)
+netSvcTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -o $@ $(NETSVC) $(CRC16)
+
+# The same as a radio without USB networking builds it (USRP_ADPCM 1): GPS fixes slow down while USRP voice is on
+TESTS   += netSvcAdpcmTest
+netSvcAdpcmTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DUSRP_ADPCM=1 -o $@ $(NETSVC) $(CRC16)
 
 run: run-netsvc
-run-netsvc: netSvcTest
+run-netsvc: netSvcTest netSvcAdpcmTest
 	./netSvcTest
+	./netSvcAdpcmTest
 ifneq ($(TSHARK),)
-	@"$(TSHARK)" -r netSvcTest.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
-		| grep -i -E "malformed|bad checksum|checksum.*incorrect" > netSvcTest.expert || true
-	@if [ -s netSvcTest.expert ]; then echo "# tshark found problems in netSvcTest.pcap"; cat netSvcTest.expert; exit 1; else echo "# tshark: netSvcTest.pcap has no malformed segments or bad checksums"; fi
+	@for t in netSvcTest netSvcAdpcmTest; do \
+		"$(TSHARK)" -r $$t.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
+			| grep -i -E "malformed|bad checksum|checksum.*incorrect" > $$t.expert || true; \
+		if [ -s $$t.expert ]; then echo "# tshark found problems in $$t.pcap"; cat $$t.expert; exit 1; else echo "# tshark: $$t.pcap has no malformed segments or bad checksums"; fi; \
+	done
 endif
 .PHONY: run-netsvc
 
@@ -2280,12 +2473,12 @@ mbeExactOptsSplitTest: mbeExactTest.c $(MBE) $(MBE2400) $(FEC) $(wildcard $(CORE
 
 run: run-mbe-halves
 run-mbe-halves: fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest mbeExactOptsTest mbeExactOptsSplitTest
-	./fxpHalvesTest | tail -1
-	./fxpHalvesSplitTest | tail -1
-	./mbeExactTest | tail -1
-	./mbeExactSplitTest | tail -1
-	./mbeExactOptsTest | tail -1
-	./mbeExactOptsSplitTest | tail -1
+	./fxpHalvesTest > fxpHalvesTest.out || { cat fxpHalvesTest.out; exit 1; }; tail -1 fxpHalvesTest.out
+	./fxpHalvesSplitTest > fxpHalvesSplitTest.out || { cat fxpHalvesSplitTest.out; exit 1; }; tail -1 fxpHalvesSplitTest.out
+	./mbeExactTest > mbeExactTest.out || { cat mbeExactTest.out; exit 1; }; tail -1 mbeExactTest.out
+	./mbeExactSplitTest > mbeExactSplitTest.out || { cat mbeExactSplitTest.out; exit 1; }; tail -1 mbeExactSplitTest.out
+	./mbeExactOptsTest > mbeExactOptsTest.out || { cat mbeExactOptsTest.out; exit 1; }; tail -1 mbeExactOptsTest.out
+	./mbeExactOptsSplitTest > mbeExactOptsSplitTest.out || { cat mbeExactOptsSplitTest.out; exit 1; }; tail -1 mbeExactOptsSplitTest.out
 .PHONY: run-mbe-halves
 
 # Each board's own host tests (boards/<id>/tests/host.mk): a fragment adds its tests to TESTS and a run-boards:: rule
