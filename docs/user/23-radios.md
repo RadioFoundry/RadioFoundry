@@ -1077,9 +1077,16 @@ A 128 x 64 monochrome screen.
 
 ### What the MD-9600 lacks today
 
-- Split duplex repeater (two radios working as one duplex repeater): not in the default image, because the radio's memory
-  is nearly full with it. To have it, turn it on in a build of your own (`make BOARD=md9600 CONFIG_HOTSPOT_SPLIT=y`) and
-  install the image with the web flasher ([Installing](02-installing.md)).
+- No split duplex repeater (two radios working as one duplex repeater), SNMP or rig control over the network (rigctld) in
+  the default image. The radio's memory is nearly full with split duplex, and leaving out the other two makes room for
+  another language on the radio. To have any of them, turn the feature on in a build of your own, on the build step of the
+  web flasher ([Installing](02-installing.md)) or with `make`:
+
+```
+make BOARD=md9600 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y
+make BOARD=md9600 CONFIG_HOTSPOT_SPLIT=y
+```
+
 - No air band or broadcast receiver, and no vibration motor.
 
 ## Radioddity GD-88
