@@ -34,7 +34,7 @@ CONFIG_FONT_XL ?= n
 CONFIG_NAND_STORAGE ?= y
 # PTT and keys from the Bluetooth module on UART4 (PC10 / PC11). Found by asking it at start,
 # so a radio without the module (not every model has it) only shows it absent
-CONFIG_BT_PTT ?= y
+CONFIG_BT ?= y
 CONFIG_SATELLITE_TLE ?= n	# RAM: about 1.2 KB, and this build is about 0.9 KB short with APRS receive on
 CONFIG_SIG_TONES ?= n	# RAM: about 0.7 KB, which P25 and NXDN take here
 # Air band AM and broadcast FM receive run on the KTMicro receiver on PB6/PB7, AM behind side B's chips.
@@ -47,13 +47,14 @@ BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (a mobile)
 # TCP and the services on it, and the zone and channel control over UDP (about 100 bytes, built by default: the maximal
 # set's languages and fonts take that RAM); satellite tracking and signaling tones (off by default, above); voice capture (off by default, a
 # bench tool; about 330 bytes); mDNS (about 430 bytes, which the maximal set's P25 and NXDN take); and PPP, which
-# stands in for the USB network adapter on radios without one
+# stands in for the USB network adapter on radios without one; the Bluetooth host link (off by default; about 2.9 KB)
 MAXIMAL_SKIP := NET_PPP NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS SATELLITE_TLE \
-	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS
+	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS BT_HOSTLINK
 # (they follow the USB network, the IP gateway, the debug link and beeps by default, so the maximal configuration
 # turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n CONFIG_MDNS=n
 # What the hardware can do but this radio's driver or glue doesn't yet
+BOARD_NOT_WRITTEN += BT_AUDIO	# where the module's microphone enters the radio's audio path isn't known
 BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's frame bypass isn't written
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
 BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)

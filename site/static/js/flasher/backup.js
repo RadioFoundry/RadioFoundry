@@ -8,6 +8,8 @@
 //   internal-flash.bin       the MCU flash from the application base (the bootloader is never read or written)
 //   spi-flash.bin            the external SPI flash: codeplug, calibration, the stock firmware's resources. As big as
 //                            the radio's chip, which can be smaller than the board's usual one (radios.json backup.spi_size)
+//   nand.bin                 a radio whose data memory is an SPI NAND: the whole chip as the loader reads it, every
+//                            block's main area in order, bad blocks included, no spare bytes (as the cable radios' nand.bin)
 //   security-registers.bin   the SPI flash's security registers (the factory calibration on the DM-1701); not in a
 //                            backup taken over another open firmware's CPS (openfw.js), which never asks area 10
 //   radio-info.bin           the CPS radio info block (open-firmware-cps.md 4)
@@ -30,7 +32,9 @@ export const CODEPLUG_SPAN = 0x120000;	// the open-firmware layout: emulated EEP
 
 export class BackupError extends Error {}
 
-// Read a radio that runs RadioFoundry. what: {internal, spi: "full" | "codeplug" | "none", security}. Returns the parts.
+// Read a radio that runs RadioFoundry. what: {internal, spi: "full" | "codeplug" | "none", security, nand}. Returns the
+// parts. nand: the loader's external memory is the radio's SPI NAND, read whole as nand.bin; only a reader that reports
+// its size (the loader) reads it, so a backup that wants it fails when none opens.
 // readers (readers.js): bulk readers to try first, in order, for the two memories; the debug link reads them when
 // none opens. The small parts the codeplug protocol serves (radio info, security registers) come first, before a
 // reader may hand the radio over to a loader. A build may not serve the security registers there: then a reader is
@@ -39,7 +43,7 @@ export class BackupError extends Error {}
 // failure) before this returns.
 export async function readRadio(link, board, radio, { what = {}, progress = () => {}, signal, readers = [] } = {}) {
 	const parts = [];
-	const want = { internal: true, spi: "full", security: true, ...what };
+	const want = { internal: true, spi: "full", security: true, nand: false, ...what };
 	const step = (name) => (done, total) => progress(name, done, total);
 	// a build without the codeplug protocol's areas refuses these, or doesn't answer them: not the long retries of a
 	// read that must finish
@@ -76,7 +80,7 @@ export async function readRadio(link, board, radio, { what = {}, progress = () =
 		parts.push({ file: "internal-flash.bin", what: "internal-flash", addr: base, data: r.data, complete: r.complete });
 	}
 	let reader = debugLinkReader(link);
-	if (readers.length && ((want.internal && !internalFirst) || want.spi !== "none" || (want.security && !security?.complete))) {
+	if (readers.length && ((want.internal && !internalFirst) || want.spi !== "none" || want.nand || (want.security && !security?.complete))) {
 		await link.cpsClose();	// the debug link's CPS session ends before a reader takes the radio
 		for (const r of readers) {
 			if (await r.open(step("loader"))) {
@@ -86,6 +90,8 @@ export async function readRadio(link, board, radio, { what = {}, progress = () =
 		}
 	}
 	try {
+		// before the other reads: the debug link would read the internal flash for minutes, then fail here anyway
+		if (want.nand && !reader.spiSize) throw new BackupError("the NAND reads only through the loader, and the loader found none");
 		if (want.security && reader.security) {
 			const data = await reader.security();
 			if (data) {
@@ -103,6 +109,10 @@ export async function readRadio(link, board, radio, { what = {}, progress = () =
 			const size = Math.min(want.spi === "full" ? radio.backup.spi_size : CODEPLUG_SPAN, spiBytes(radio, info, reader));
 			const r = await reader.read("spi", 0, size, { progress: step("spi"), signal });
 			parts.push({ file: "spi-flash.bin", what: "spi-flash", addr: 0, data: r.data, complete: r.complete && want.spi === "full" });
+		}
+		if (want.nand) {
+			const r = await reader.read("spi", 0, reader.spiSize, { progress: step("nand"), signal });
+			parts.push({ file: "nand.bin", what: "nand", addr: 0, data: r.data, complete: r.complete });
 		}
 	} catch (e) {
 		await reader.abort();

@@ -77,6 +77,7 @@ typedef struct {
 	uint32_t tx_frames;	// frames handed to the engine for transmission
 	uint32_t tx_encoded;	// mic blocks encoded
 	uint32_t tx_dropped;	// encoded frames dropped, queue full (the engine took none in time)
+	uint32_t tx_skipped;	// encoded frames not queued: the air's settle before the first symbol (imbeVoiceTxSkip)
 	uint32_t tx_silent;	// of tx_encoded, the frames the encoder made silence frames (no signal at all)
 	uint32_t tx_mic_peak;	// largest mic sample (absolute, after the gain and its limiter) in the latest transmission
 	uint32_t tx_mic_muted;	// blocks of it sent as silence: the mic gate was on (a beep, imbeVoiceSetMicGate)
@@ -98,6 +99,9 @@ void imbeVoicePoll(void);
 // A transmission starts (the stream starts if it was not running; from the next block the mic is encoded) or ends.
 // Radio task, around the engine's transmit calls
 void imbeVoiceTx(bool on);
+// Before imbeVoiceTx(true): the next transmission's first ms of microphone are encoded (the encoder's history) and
+// not queued, the air time before its first symbol (hal_air_t.tx_settle_ms). Radio task
+void imbeVoiceTxSkip(uint16_t ms);
 // Microphone gain for its transmissions, Q8 (256 = as the board delivers it), through the same peak limiter as DMR's
 // (core/dsp/miclimit.h). Any task; a transmission starts at the gain set then and follows a change from its next
 // block. Set through radio_set_mic_gain (radio/mic_gain.h), with the same gain DMR gets: the Mic gain step where the
@@ -114,9 +118,10 @@ bool imbeVoiceStreaming(void);
 typedef bool (*imbe_voice_mixer_t)(int16_t *spk);
 void imbeVoiceSetMixer(imbe_voice_mixer_t mixer);
 // While transmitting, asked before each mic block is encoded: true sends the block as silence (a beep on the speaker
-// is in the mic too), as ambeVoiceSetMicGate. NULL = none
-typedef bool (*imbe_voice_mic_gate_t)(void);
+// is in the mic too), as ambeVoiceSetMicGate; tx_start on the first ask of a transmission. NULL = none
+typedef bool (*imbe_voice_mic_gate_t)(bool tx_start);
 void imbeVoiceSetMicGate(imbe_voice_mic_gate_t gate);
+imbe_voice_mic_gate_t imbeVoiceMicGate(void);	// the gate set, for the host tests
 // Provider's task. A call that plays begins; its next frame, errs what the FEC corrected (IMBE_ERRS): frames with no
 // call open begin one; it ended
 void imbeVoiceRxStart(void);
