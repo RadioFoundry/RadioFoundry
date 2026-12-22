@@ -734,7 +734,8 @@ export async function knownRadioPort(filters, want = () => true) {
 	return null;
 }
 
-// Why a probe got no answer, for the message and the error report: what failed, and what the port gave meanwhile.
+// Why a probe got no answer, for the message and the error report: what failed, and what the port gave meanwhile
+// (first: with 0x, because diag.scrub() takes 6 to 8 bare digits for an ID).
 // kind "silent": nothing at all (the wrong port, a radio that is off, a cable not plugged in fully); "link": debug
 // link frames that weren't the reply (RadioFoundry, but the exchange failed); "other": bytes that aren't the debug
 // link, so something else answers there, most often a radio still on its original firmware
@@ -743,7 +744,7 @@ export function silence(link) {
 	const first = s.first || new Uint8Array(0);
 	const kind = !s.received ? "silent" : first[0] === SOF1 && first[1] === SOF2 ? "link" : "other";
 	return { kind, cause: link.probeError ? String(link.probeError.message || link.probeError) : null,
-		received: s.received ?? null, first: first.length ? toHex(first) : null };
+		received: s.received ?? null, first: first.length ? `0x${toHex(first)}` : null };
 }
 
 // The open-firmware CPS's radio info (open-firmware-cps.md 4: area 9, little endian): {structVersion, radioType, git,

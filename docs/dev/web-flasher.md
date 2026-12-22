@@ -241,7 +241,8 @@ and the events don't. Both requests carry `adapter`, and the PATCH carries `trai
 
 ### Breadcrumbs
 
-`diag.note()` lines record what the page decided, built in `trail.js` (names, sizes, hashes and reasons; never bytes):
+`diag.note()` lines record what the page decided, built in `trail.js` (names, sizes, hashes and reasons; no
+bytes but the first 16 of an answer the page did not recognize):
 
 | Line | When |
 |---|---|
@@ -257,6 +258,7 @@ and the events don't. Both requests carry `adapter`, and the PATCH carries `trai
 | `cable radio check`, `cable radio codec decision` | The cable radio's read choices and codec decision |
 | `no codec confirm` | The answer to the dialog Install opens before an install without the codec: `go`, `back` or `stay` |
 | `adapter` | The USB device, once per change |
+| `no answer` | A radio that did not answer the debug link (`whyNoAnswer()`, also in the Codeplug Editor): the kind, why the probe failed, how many bytes came in and the first 16 in hex; the radio type and revision when another open firmware gave them |
 
 The cable log (`logBox()`) also goes to the trail, so a boot ROM load that fails leaves the bytes received.
 

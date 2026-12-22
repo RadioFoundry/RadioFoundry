@@ -309,6 +309,7 @@ function failureNotice(e, file = null) {
 // manifest of the build just written, so that a RadioFoundry build without the debug link is named as that
 async function noAnswer(link, { written = null } = {}) {
 	const why = await whyNoAnswer(link, { written });
+	diag.note("no answer", why);
 	const key = noAnswerKey(why);
 	const e = new Error(t(key));
 	e.key = key;	// the report groups by it, not by the translated message (report.js captureOptions)

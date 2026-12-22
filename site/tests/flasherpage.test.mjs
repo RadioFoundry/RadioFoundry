@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { openPage, fixture } from "./flasherpage.mjs";
 import { FakeVersionRadio } from "../static/js/flasher/fake.js";
+import * as diag from "../static/js/diag.js";
 
 const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
 // the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
@@ -97,6 +98,19 @@ test("Detect Radio in the restart task: a radio its cards offer is taken, not ca
 	await p.press("Detect Radio", 300);
 	await p.until(/./);
 	assert.doesNotMatch(p.text(), /doesn't support/);
+});
+
+test("a radio that answers something else: the trail a report sends has the first bytes", async () => {
+	const p = await openPage("#update", { radio: { answer: () => new Uint8Array([0x15, 0x02, 0x31, 0x38]) } });
+	diag.reset();
+	await p.press("Connect", 300);
+	await p.until(/Something answered on this port, but not RadioFoundry/);
+	const lines = diag.trail(200).map((l) => diag.scrub(l)).filter((l) => / no answer \{/.test(l));
+	assert.equal(lines.length, 1);
+	const why = JSON.parse(lines[0].slice(lines[0].indexOf("{")));
+	assert.equal(why.kind, "other");
+	assert.match(why.first, /^0x15023138/);
+	assert.ok(why.received >= 4 && why.cause);
 });
 
 test("Detect Radio on a running radio the page has no install route for: said so, and the steps don't start", async () => {
