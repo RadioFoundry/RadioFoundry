@@ -249,6 +249,8 @@ static void band_restore(int band, const uint8_t *in)
 	table[REF_TUNE[band]] = *in;
 }
 
+// Out of line: its copies would sit on the start task's stack under the whole radio start
+__attribute__((noinline))
 bool uvf_cal_load(void)
 {
 	source = CAL_NONE;
