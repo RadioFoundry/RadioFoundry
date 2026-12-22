@@ -30,6 +30,14 @@ import { acceptVariant, identifyLink } from "./variantdialogs.js";
 import { stampedImage } from "./stamp.js";
 
 const ERASE_TAU_MS = 4000;	// the erase bar's time constant: about 60 % of its way in 4 s
+
+// The erase reports nothing until it ends: the bar creeps toward 90 % meanwhile, so a working radio never sits at 0. A
+// write that starts again erases again. Returns the interval, for clearInterval
+function eraseBar(prog, text) {
+	const t0 = Date.now();
+	prog.set(0, 100, text);
+	return setInterval(() => prog.set(90 * (1 - Math.exp(-(Date.now() - t0) / ERASE_TAU_MS)), 100, text), 250);
+}
 const LISTEN_MS = 180000;	// how long the page waits for update mode
 const QUIET_HINT_MS = 8000;	// silence on the cable this long while waiting: the page says what to check
 
@@ -621,11 +629,10 @@ export function makeStockRoutes(host) {
 				prog.set(0, 100);	// not the last step's bar; the heading says what is going on
 				// the bar takes the steps' place beside the picture: the radio stays where it was, so the page doesn't jump
 				fill(p.body, withPicture(prog.el, p.screen, false));
-				const t0 = Date.now();
-				erasing = setInterval(() => prog.set(90 * (1 - Math.exp(-(Date.now() - t0) / ERASE_TAU_MS)), 100), 250);
 				await loader.write(p.bytes, { name: `rfoundry_${p.board}.bin`,
 					onPhase: (ph) => {
-						if (ph !== "erase") clearInterval(erasing);
+						clearInterval(erasing);
+						if (ph === "erase") erasing = eraseBar(prog);
 						mark(p, "active", t(ph === "erase" ? "flash.iap.erasing" : "flash.iap.writing"));
 					},
 					onPage: (k, n) => { if (k > 0) ctx.flashMark(started, "first_byte"); prog.set(k, n, t("flash.iap.page", { done: k, total: n })); } });
@@ -780,12 +787,10 @@ export function makeStockRoutes(host) {
 				await busy(true);
 				fill(status, h("p", { class: "muted c7-big" }, t("flash.iap.erasing")));
 				prog.el.hidden = false;
-				// the erase reports nothing until it ends: the bar creeps toward 90 % meanwhile, so a working radio never sits at 0
-				const t0 = Date.now();
-				erasing = setInterval(() => prog.set(90 * (1 - Math.exp(-(Date.now() - t0) / ERASE_TAU_MS)), 100, t("flash.iap.erasing")), 250);
 				await loader.write(image, { signal: stop.signal, restore, name,
 					onPhase: (p) => {
-						if (p !== "erase") clearInterval(erasing);
+						clearInterval(erasing);
+						if (p === "erase") erasing = eraseBar(prog, t("flash.iap.erasing"));
 						fill(status, h("p", { class: "muted c7-big" }, t(p === "erase" ? "flash.iap.erasing" : "flash.iap.writing")));
 					},
 					onPage: (i, n) => { if (i > 0) ctx.flashMark(started, "first_byte"); prog.set(i, n, t("flash.iap.page", { done: i, total: n })); } });
