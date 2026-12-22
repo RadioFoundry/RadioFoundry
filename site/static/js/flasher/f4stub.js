@@ -28,8 +28,12 @@ export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it 
 export const GD32_MAGIC = 0x47445342, GD32_SECTOR = 0x1000, GD32_SECTORS = 768;	// 'GDSB'; the GD32F30x stub's 4 KB sectors, up to 3 MB
 export const AT32_MAGIC = 0x41545342, AT32_SECTOR = 0x1000, AT32_SECTORS = 1008;	// 'ATSB'; the AT32F43x stub's 4 KB sectors, up to 4032 KB
 export const MEM_INTERNAL = 0, MEM_SPI = 1;
-export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15 };
+export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15, DRAW: 0x17 };
 export const BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
+// DRAW's commands (boot/boot_gfx.h BOOT_GFX_CMD_*, BOOT_SCREEN_*): the BL2's screen, on a radio with one
+export const GFX = { START: 0x01, SCREEN: 0x03, TEXT: 0x05, BAR: 0x06, LIGHT: 0x07 }, SCREEN_FACTORY = 4;
+// A TEXT command: line 0 or 1, ASCII
+export const gfxText = (line, text) => [GFX.TEXT, line, text.length, ...Array.from(text, (c) => c.charCodeAt(0) & 0x7f)];
 export const HELLO_CONFIGURED = 0x80, HELLO_LEN = 26, REC_LEN = 24;	// HELLO v4 without the record echo; the board record
 export const CONFIG_VERSION = 4;	// the first protocol with CONFIG (3 added the image header and the watchdog feed)
 export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash's security registers 1-3 (stub-stm32f4.md 6.2)
@@ -111,7 +115,7 @@ export const TARGETS = {
 // than the flash the firmware owns. Some radios' chips read 512 KB while the board's flash reaches 1 MB (the codec sits
 // in the top sectors): the loader refuses everything past the register's size, so their install goes through the
 // bootloader. owned: [[lo, hi)] (data/f4-stub.json). An unknown size (null, 0) is not short
-// The codec descriptor at the end of the codec flash (platform/stm32f4/codec_desc.h)
+// The codec descriptor at the end of the codec flash (platform/cortexm/codec_desc.h)
 const DESC_LEN = 0x80, DESC_MAGIC = 0x43534544;
 
 // The segments the loader writes for a build merged with the codec: the build, then the codec's sectors (codec: [lo,
@@ -124,6 +128,14 @@ export function withCodec(segs, codecSegs, codec) {
 		buf.set(d, a - lo);
 	}
 	return [...segs, [lo, buf]];
+}
+
+// Whether head, the 8 bytes at base, begins the BL2 fs ({size, head}): its signature and a reset vector inside it
+// (f4stub.py starts_with_stage)
+export function startsWithStage(head, base, fs) {
+	if (head.length < 8 || !fromHex(fs.head).every((x, i) => head[i] === x)) return false;
+	const reset = (u32le(head, 4) & ~1) >>> 0;
+	return reset >= base && reset < base + fs.size;
 }
 
 export const registerShort = (flashKb, owned) => !!flashKb && owned.some(([, hi]) => hi > FLASH_BASE + flashKb * 1024);
@@ -145,7 +157,12 @@ export class F4Stub extends Stub {
 		if (!this.t) throw new StubError(`no loader for the ${board?.target || target} chips on this page`);
 		this.appBase = board?.app_base ?? APP_BASE;
 		this.configured = false;	// the stub confirmed this.board's record (or, protocol 2, has its wiring built in)
+		this.screen = true;		// draw on the BL2's screen until the radio says it has none
+		this.screenOn = false;
+		this.stageComing = false;	// the image being written carries a stage (draw)
 		this.planned = null;		// {segs, owned, plan}: an install's first plan, kept across its runs (writeImage)
+		this.keptApp = null;		// the application's start, while an install keeps the radio's BL2 (keepStage)
+		this.bl2 = null;		// the radio's BL2 {size, head} (data/flash-boards.json bl2), once known (committed)
 	}
 
 	async enterFromRFoundry(image, progress = () => {}, opts = {}) {
@@ -206,7 +223,42 @@ export class F4Stub extends Stub {
 	// The last HELLO echoes exactly this radio's record, with the application base the page writes from
 	echoes() {
 		const b = this.board, i = this.info;
-		return !!(b && i && i.version >= this.t.configVersion && i.boardId === b.stub_id && i.appBase === this.appBase && equal(i.record, fromHex(b.record)));
+		return !!(b && i && i.version >= this.t.configVersion && i.boardId === b.stub_id && i.appBase === this.appBase && equal(i.record, this.record()));
+	}
+
+	// The board record this install sends: with the radio's BL2 kept (keepStage), the application's start is
+	// the base, the stub's floor and the commit
+	record() {
+		const rec = fromHex(this.board.record);
+		if (this.keptApp !== null) new DataView(rec.buffer, rec.byteOffset).setUint32(this.t.key === "stm32f4" ? 8 : 4, this.keptApp, false);
+		return rec;
+	}
+
+	// An install image whose BL2 the radio already holds (fs: data/flash-boards.json bl2): the stage
+	// stays and the application alone is written, its first word the commit. An install cut short then leaves the stage
+	// whole, and the stage starts its loader, where erasing the stage's sector first left only the factory update mode
+	// (f4stub.py keep_stage). Configures the loader and returns the {owned, segs} to write
+	async keepStage(owned, segs, fs) {
+		const base = this.board?.app_base ?? APP_BASE;
+		let keep = null;
+		if (fs && this.board && this.configured && this.info.version >= this.t.configVersion) {
+			const app = base + fs.size;
+			const seg = segs.find(([a, d]) => a <= base && base < a + d.length);
+			const head = seg ? seg[1].subarray(base - seg[0], base - seg[0] + fs.size) : new Uint8Array(0);
+			if (head.length === fs.size && fs.size % BLOCK === 0 && this.sectors().some((x) => x.addr === app) && !(await this.diff(head, base)).length) keep = app;
+		}
+		if (keep !== this.keptApp) {	// the loader's base moves: configured again, its echo checked
+			this.keptApp = keep;
+			this.appBase = keep ?? base;
+			this.configured = this.echoes();
+			await this.configure();
+		}
+		if (keep === null) return { owned, segs };
+		this.log(`the radio already holds this image's BL2, so the stage stays and the application is written from 0x${keep.toString(16).padStart(8, "0")}`);
+		return {
+			owned: [[keep, owned[0][1]], ...owned.slice(1)],
+			segs: segs.filter(([a, d]) => a + d.length > keep).map(([a, d]) => [Math.max(a, keep), d.subarray(Math.max(0, keep - a))]),
+		};
 	}
 
 	// Send the radio's board record (CONFIG) and check the echo in the next HELLO; the stub writes nothing before. A stub
@@ -221,7 +273,7 @@ export class F4Stub extends Stub {
 			return;
 		}
 		if (this.configured) return;
-		const rec = fromHex(b.record);
+		const rec = this.record();
 		try {
 			await this.request(OP.CONFIG, rec, { retries: 0 });
 		} catch (e) {
@@ -353,9 +405,14 @@ export class F4Stub extends Stub {
 			throw refusal(`the loader left running on this port serves another radio, not the ${this.board.name}: wrong port? Nothing was sent`);
 	}
 
-	// The application's first word is in: an install that stopped part way leaves it erased (the commit sector first)
-	async committed() {
-		return u32le(await this.peek(this.appBase, 4), 0) !== 0xFFFFFFFF;
+	// The firmware is complete: the image's first word (the commit, programmed last) is in, and behind a BL2 (fs) the
+	// application's first word too, which an update that keeps the BL2 (keepStage) commits instead. An install cut short
+	// leaves one of them erased: the bootloader doesn't start the image, or the BL2 runs its loader (f4stub.py committed)
+	async committed(fs = this.bl2) {
+		const base = this.board?.app_base ?? this.appBase;
+		const head = await this.peek(base, 8);
+		if (fs?.head && startsWithStage(head, base, fs)) return u32le(await this.peek(base + fs.size, 4), 0) !== 0xFFFFFFFF;
+		return u32le(head, 0) !== 0xFFFFFFFF;
 	}
 
 	// restartFirmware (Stub's one way out of the loader) leaves only once the commit word reads in (committed). A radio
@@ -469,10 +526,12 @@ export class F4Stub extends Stub {
 		return this.request(OP.ERASE, concat(num, be32(this.t.magic)), { retries: 0, timeout: ERASE_TIMEOUT });
 	}
 
-	// data (whole words) at addr in pieces of up to 4 KB, all-0xFF pieces skipped (erased already)
+	// data (whole program units) at addr in pieces of up to 4 KB, all-0xFF pieces skipped
+	// (erased already)
 	async program(addr, data) {
 		this.needConfigured();
-		if (addr % 4 || data.length % 4) throw new StubError(`program ${hex8(addr)}+${data.length}: words only`);
+		const u = this.t.unit;
+		if (addr % u || data.length % u) throw new StubError(`program ${hex8(addr)}+${data.length}: whole ${u}-byte units only`);
 		this.guard("progmem", addr - FLASH_BASE, addr + data.length - FLASH_BASE);
 		for (let off = 0; off < data.length; off += BLOCK) {
 			const piece = data.subarray(off, off + BLOCK);
@@ -554,28 +613,60 @@ export class F4Stub extends Stub {
 		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
 	}
 
+	// Draw commands on the BL2's screen; false when nothing was drawn. While the image being written carries a
+	// stage, a refusal skips only this draw; otherwise a refusal, an older stub or a command refused end the tries
+	async draw(cmds) {
+		if (!this.screen) return false;
+		const kept = this.keptApp !== null;
+		try {
+			// the loader finds the screen at its base: the stage's for the draw, nothing written meanwhile
+			if (kept) await this.request(OP.CONFIG, fromHex(this.board.record), { retries: 0 });
+			try {
+				await this.request(OP.DRAW, new Uint8Array(cmds), { retries: 0 });
+			} finally {
+				if (kept) await this.request(OP.CONFIG, this.record(), { retries: 0 });
+			}
+			return true;
+		} catch (e) {
+			if (e.status === undefined) throw e;
+			// While the image being written carries a stage, a refusal (that stage not whole in flash yet): this draw only
+			if (!(e.status === REFUSED && this.stageComing)) this.screen = false;
+			return false;
+		}
+	}
+
+	// The factory screen, "Updating" and the bar at done of total
+	async showProgress(done, total) {
+		const start = this.screenOn ? [] : [GFX.START, GFX.SCREEN, SCREEN_FACTORY, ...gfxText(0, "Updating")];
+		if (await this.draw([...start, GFX.BAR, Math.min(100, Math.floor((done * 100) / Math.max(total, 1)))])) this.screenOn = true;
+	}
+
 	// Install a build, in the order the stub's interlock enforces: erase the sector at the application base (the
-	// bootloader doesn't start the application from here to the end), erase and program every other changed sector, program
-	// that sector but its first word, verify all by CRC, program the first word (the commit), verify it. onKept(sector) runs before anything is erased, for each
+	// bootloader doesn't start the application from here to the end), program that sector but its first word, erase and
+	// program every other changed sector, verify all by CRC, program the first word (the commit), verify it. That
+	// sector's rest goes back first because on a radio with a BL2 it holds the stage's screen (DRAW), which then
+	// shows the progress the whole way. onKept(sector) runs before anything is erased, for each
 	// sector to be rewritten that holds bytes that are not the firmware's (keep a copy). progress(done, total, what).
 	// keptFrom: Map(sector index => the copy saved before an earlier install erased it), for a radio whose install
 	// stopped part way: such a sector's read-back may be erased, so without its copy the install is refused (keptNeeded)
 	// rather than writing 0xFF over the bytes that are not the firmware's. Returns {written, same}.
-	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null } = {}) {
+	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, plan = null, keptFrom = null, bl2 = null } = {}) {
 		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
+		if (bl2) this.bl2 = bl2;
+		const w = await this.keepStage(owned, segs, bl2);
 		this.needConfigured();
 		const first = this.commitSector(), base = this.appBase, u = this.t.unit;
 		// Planned once per install: a later run (keepWriting) would read sectors this one left erased or half written,
 		// so it keeps the first plan's content (and its copies already made) and only asks again which sectors differ
 		let p;
-		if (!plan && this.planned && this.planned.segs === segs && this.planned.owned === owned) {
+		if (!plan && this.planned && this.planned.segs === segs && this.planned.owned === owned && this.planned.keptApp === this.keptApp) {
 			p = this.planned.plan;
 			const changed = [];
 			for (const sec of p.sectors) if ((await this.diff(sec.data, sec.addr)).length) changed.push(sec.index);
 			p = { ...p, changed };
 		} else {
-			p = plan || await this.plan(owned, segs);
+			p = plan || await this.plan(w.owned, w.segs);
 			if (this.touched) p = this.keptBack(p, keptFrom);
 			for (const i of p.changed) {	// before the first erase
 				const sec = p.sectors.find((x) => x.index === i);
@@ -585,7 +676,7 @@ export class F4Stub extends Stub {
 				const sec = p.sectors.find((x) => x.index === i);
 				if (sec.kept) await onKept(sec);
 			}
-			this.planned = { segs, owned, plan: p };
+			this.planned = { segs, owned, keptApp: this.keptApp, plan: p };
 		}
 		if (!p.changed.length) {
 			// every sector holds the build already: the same build again, or a rerun after a stop that came once the
@@ -604,15 +695,20 @@ export class F4Stub extends Stub {
 			await this.checkLink();	// nothing erased yet: a damaging link stops here
 			this.linkChecked = true;
 		}
+		const at = base - s3.addr + 0x40;	// boot_gfx.h BOOT_GFX_OFFSET
+		this.stageComing = String.fromCharCode(...s3.data.subarray(at, at + 4)) === "BGF1";
+		await this.showProgress(0, order.length);	// the factory screen from the start, while an old stage is whole
 		this.touched = this.runWrote = true;	// from here the radio starts its bootloader (the commit sector blank) until the commit word
 		await this.erase(first);
+		await this.program(base + u, s3.data.subarray(u));
 		for (const [n, i] of order.slice(1).entries()) {
+			await this.showProgress(n, order.length);
 			progress(n + 1, order.length, i);
 			await this.erase(i);
 			await this.program(by.get(i).addr, by.get(i).data);
 		}
+		await this.showProgress(order.length, order.length);
 		progress(order.length, order.length, first);
-		await this.program(base + u, s3.data.subarray(u));
 		const bad = [];
 		for (const i of order) {
 			const want = i === first ? concat(new Uint8Array(u).fill(0xFF), s3.data.subarray(u)) : by.get(i).data;

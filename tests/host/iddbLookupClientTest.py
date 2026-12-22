@@ -182,29 +182,32 @@ def main():
         want = [(i, text_of(t, words)) for _, recs in pages for i, t in recs]
         against_radio(sim, dump, want, [2000001, 2000000 + 11 * n, 1999999], "format C")
 
-        # tools/iddb_write.py as tests/hil/test_iddb.py uses it: the format C database above backed up, a synthetic
-        # one of each format put over it and looked up, the backup restored byte for byte
+        # tools/iddb_write.py's put: a synthetic database of each format put over the format C one above (its blocks
+        # kept in memory) and looked up, then the blocks put back and read back byte for byte
+
+        def put_back(link, blocks):
+            iddb_write.put(link, blocks)
+            check(not iddb_write.differ(link, blocks), "put back: blocks differ")
         link = cps_fast.open_link(exec_cmd=f"{shlex.quote(sim)} --image {shlex.quote(dump)}")
         try:
             before = link.iddb()
             recs = iddb_write.synthetic_records()
             for fmt, blocks in (("N", iddb_write.encode_n(recs)), ("C", iddb_write.encode_c(recs))):
-                backup = iddb_write.save(link, blocks, os.path.join(d, "iddb.bak"))
-                check(iddb_write.load(os.path.join(d, "iddb.bak")) == backup, f"write {fmt}: backup file")
+                backup = iddb_write.read_blocks(link, blocks)
                 check(iddb_write.put(link, blocks) > 0, f"write {fmt}: nothing written")
                 check(not iddb_write.differ(link, blocks), f"write {fmt}: blocks differ after the write")
                 info = link.iddb()
                 check(info["format"] == fmt and info["records"] == len(recs), f"write {fmt}: radio {info}")
                 bad = [(i, t) for i, t in recs[::7] if link.iddb(i).get("text") != t]
                 check(not bad, f"write {fmt}: {len(bad)} lookups differ, first {bad[:2]}")
-                iddb_write.restore(link, backup)
-                check(link.iddb() == before, f"write {fmt}: after the restore {link.iddb()}, before {before}")
-                check(iddb_write.put(link, backup) == 0, f"write {fmt}: the restore left a block to write")
+                put_back(link, backup)
+                check(link.iddb() == before, f"write {fmt}: after the put back {link.iddb()}, before {before}")
+                check(iddb_write.put(link, backup) == 0, f"write {fmt}: the put back left a block to write")
             # The radio ends the session partway (no request for 10 s: the host stalled; here an ABORT does what the
             # time-out does): the next BLOCK is refused for the state, put begins again and sends that block again (the
             # header block goes twice anyway: erased first, written last)
             blocks = iddb_write.encode_c(recs)
-            backup = iddb_write.save(link, blocks, os.path.join(d, "iddb.bak"))
+            backup = iddb_write.read_blocks(link, blocks)
             send, sent = link.write_block, []
 
             def cut(addr, data, **kw):
@@ -217,9 +220,9 @@ def main():
             link.write_block = send
             check(n > 3 and len(sent) == n + 2 and sent[2] == sent[3], f"a session cut: {len(sent)} sends for {n} blocks")
             check(not iddb_write.differ(link, blocks) and link.iddb()["records"] == len(recs), "a session cut: written")
-            iddb_write.restore(link, backup)
-            check(link.iddb() == before, "a session cut: restored")
-            print(f"# iddb_write: {len(recs)} synthetic records in formats N and C, put and restored")
+            put_back(link, backup)
+            check(link.iddb() == before, "a session cut: put back")
+            print(f"# iddb_write: {len(recs)} synthetic records in formats N and C, put and put back")
 
             # A full dictionary (as RadioID's worldwide list makes): its strings run past area 1's end and go on in
             # area 2, one string across the seam; nothing lands between the areas
@@ -241,15 +244,15 @@ def main():
             check(db.records() == want, "full dictionary: read back differs")
             entry = db.entry(seam[0]) if seam else None
             look = [r for r in want if entry and entry in r[1]] + want[::997] + want[-2:]
-            backup = iddb_write.save(link, blocks, os.path.join(d, "iddb.bak"))
+            backup = iddb_write.read_blocks(link, blocks)
             iddb_write.put(link, blocks)
             info = link.iddb()
             check(info["format"] == "C" and info["records"] == len(want), f"full dictionary: radio {info}")
             bad = [(i, t, r.get("text")) for i, t in look if (r := link.iddb(i)).get("text") != t]
             check(not bad and len(look) > 2 + len(want) // 997, f"full dictionary: {len(bad)} of {len(look)} lookups "
                   f"differ, first {bad[:2]}")
-            iddb_write.restore(link, backup)
-            check(link.iddb() == before, "full dictionary: restored")
+            put_back(link, backup)
+            check(link.iddb() == before, "full dictionary: put back")
             print(f"# full dictionary: {db.dict} entries, strings {db.strings:#x} to past area 1; {len(want)} records, "
                   f"{len(look)} looked up (the seam's entry {entry!r})")
         finally:
