@@ -1217,6 +1217,21 @@ order. A continuous carrier (a BS outbound) decoded clean. The pull on the last 
   across both bands), but with the AFC on the AFC takes the offset back out within a call, and with the AFC off a
   carrier 1 kHz off pulls ±12.
 
+**P25 and NXDN receive, set-up B.** While a P25 or NXDN session is open the receiver takes these words over the DMR
+ones (`fd6818_set_air`), and the DMR ones return when it closes:
+
+| Register | DMR | P25, NXDN |
+|---|---|---|
+| 0x43 (filter) | 0x3048 | 0x3028 |
+| 0x48 (AF level into the modem) | 0xB2FF | 0xB2F2 |
+| 0x13 (receive gain) | 0x03DF | 0x03FF |
+| 0x4F (squelch noise thresholds) | 0x2A28 | 0x3630 |
+| 0x73 (AFC) | 0x6681, on | 0x6691, off |
+
+They were found on radios with the newer section (user). Scanning P25 for half an hour beside a radio with the classic
+section, one with these words decoded 38 calls to its 42 and 7074 voice frames to its 7209. Not checked on a
+RadioFoundry test radio. A transmission keeps 0x43 = 0x3048, and the session's word returns with receive.
+
 The data flash can't tell the sections apart: a Puya part (JEDEC 852018) is fitted with both. One radio has a Boya part
 (JEDEC 684018; section 10), which works like the others.
 

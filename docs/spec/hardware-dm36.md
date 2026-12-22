@@ -58,7 +58,7 @@ On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 
 ### 8.5 P25 Phase 1 receive filter
 
 On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028. At a −2 kHz offset on one UHF handset, the
-narrower 0x3048 setting split a single transmission into multiple calls. Opening the session selects the filter
+narrower 0x3048 setting split a single transmission into multiple calls (`fd6818_variant_b_dmr_b2f8`, `bw_c4fm`). Opening the session selects the filter
 after the initial tune. Retunes keep it, and closing the session restores the digital receive bandwidth. FM uses
 the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8), tracking (0x7E =
 0xB03F) and transmit settings stay the same.

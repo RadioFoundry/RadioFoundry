@@ -41,7 +41,6 @@
 // Set-up B with the DM-36's DMR level into the HR_C7000 (0x48 = B2F8) and its air band entry
 // (drivers/rf/fd6818/fd6818_setup_b.c)
 #define BOARD_FD6818_VARIANT_B   fd6818_variant_b_dmr_b2f8
-#define BOARD_FD6818_B_C4FM_BW   0x3028u  // P25 Phase 1 receive only (hardware-dm36.md 8.5)
 // DAC C in DMR: the start-up level, as no DM-36 has been measured (modem-hrc7000.md 2.1)
 #define BOARD_DMR_DAC_C          0x06E2u
 

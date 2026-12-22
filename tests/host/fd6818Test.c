@@ -807,6 +807,65 @@ static void test_setup_b(void)
 	CHECK(chip.protocol_errors == 0);
 }
 
+#if CONFIG_AIR
+// A P25 or NXDN session's receive words (fd6818_set_air): over the DMR table while it lasts, what was there back after
+// it, a mode change ending it, and 0x43 by variant and kind (hardware-dm32.md 8.10, hardware-dm36.md 8.5)
+static void test_air_words(void)
+{
+	static const uint8_t reg[4] = { 0x48, 0x13, 0x4F, 0x73 };
+	static const uint16_t air[4] = { 0xB2F2, 0x03FF, 0x3630, 0x6691 }, dmr[4] = { 0xB2FF, 0x03DF, 0x2A28, 0x6681 };
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b_dmr6943);
+	fd6818_init(&dev);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	CHECK(fd6818_dmr_bw(&dev) == 0x3048);
+	fd6818_set_air(&dev, FD6818_AIR_OFF);	// none open: nothing to write
+	for (int i = 0; i < 4; i++) {
+		CHECK(chip.regs[reg[i]] == dmr[i]);
+	}
+	fd6818_set_air(&dev, FD6818_AIR_C4FM);
+	for (int i = 0; i < 4; i++) {
+		CHECK(chip.regs[reg[i]] == air[i]);
+	}
+	CHECK(fd6818_dmr_bw(&dev) == 0x3028);
+	// Another kind, a retune and a burst's switches keep them; the saved words stay the DMR table's
+	fd6818_set_air(&dev, FD6818_AIR_OTHER);
+	CHECK(fd6818_dmr_bw(&dev) == 0x3028);
+	fd6818_set_freq(&dev, 438500000u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	fd6818_dmr_burst(&dev, true, fd6818_dmr_bw(&dev));
+	fd6818_dmr_burst(&dev, false, fd6818_dmr_bw(&dev));
+	for (int i = 0; i < 4; i++) {
+		CHECK(chip.regs[reg[i]] == air[i]);
+	}
+	fd6818_set_air(&dev, FD6818_AIR_OFF);
+	for (int i = 0; i < 4; i++) {
+		CHECK(chip.regs[reg[i]] == dmr[i]);
+	}
+	fd6818_set_air(&dev, FD6818_AIR_OTHER);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	CHECK(chip.regs[0x48] == 0xB386 && chip.regs[0x13] == 0x03DF && chip.regs[0x4F] == 0x2A28 && chip.regs[0x73] == 0x6681);
+	CHECK(fd6818_dmr_bw(&dev) == 0x3048);
+	CHECK(chip.protocol_errors == 0);
+
+	// The lower DMR level's variant takes only the filter, and only for C4FM
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b_dmr_b2f8);
+	chip.n = 0;
+	fd6818_set_air(&dev, FD6818_AIR_C4FM);
+	CHECK(chip.n == 0 && fd6818_dmr_bw(&dev) == 0x3028);
+	fd6818_set_air(&dev, FD6818_AIR_OTHER);
+	CHECK(chip.n == 0 && fd6818_dmr_bw(&dev) == 0x3048);
+	// The others have no words of their own
+	const fd6818_variant_t *none[] = { &fd6818_variant_default, &fd6818_variant_b };
+	for (int i = 0; i < 2; i++) {
+		fd6818_attach_variant(&dev, bus(), none[i]);
+		fd6818_set_air(&dev, FD6818_AIR_C4FM);
+		CHECK(chip.n == 0 && fd6818_dmr_bw(&dev) == none[i]->bw_dmr);
+	}
+}
+#endif
+
 // fd6818_detect against a section that locks on some set-ups only, after some reads of 0x0C
 static fd6818_t det_dev;
 static const fd6818_variant_t *det_locks[2];	// the set-ups that lock this section
@@ -1097,6 +1156,9 @@ int main(void)
 	test_squelch_cal();
 	test_fm_tx();
 	test_setup_b();
+#if CONFIG_AIR
+	test_air_words();
+#endif
 	test_detect();
 	test_burst_split();
 	test_dm1801pro();

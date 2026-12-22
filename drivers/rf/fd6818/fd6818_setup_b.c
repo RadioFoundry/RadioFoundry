@@ -88,6 +88,17 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 	return true;
 }
 
+// P25 and NXDN receive. The DMR filter split an off-frequency P25 call into several, so C4FM takes the 25 kHz FM one
+// (hardware-dm36.md 8.5). With dmr_table_6943 the discriminator came out too hot and with the AFC pulling at it:
+// a lower AF level into the modem, full receive gain, the squelch's noise thresholds up and the AFC off
+// (hardware-dm32.md 8.10)
+#define BW_WIDE		0x3028u
+static const fd6818_regval_t air_6943[] = {
+	{ FD6818_REG_VOLUME, 0xB2F2 }, { FD6818_REG_GAIN, 0x03FF }, { FD6818_REG_SQ_NOISE, 0x3630 },
+	{ FD6818_REG_AFC, AFC_OFF },
+};
+_Static_assert(sizeof(air_6943) / sizeof(air_6943[0]) <= FD6818_AIR_WORDS, "more air words than fd6818_t saves");
+
 #define SETUP_B(fm_tbl, dmr_tbl) \
 	.init = init_table, .init_n = TBL_N(init_table), \
 	.fm = fm_tbl, .fm_n = TBL_N(fm_tbl), \
@@ -97,14 +108,16 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 	.burst_rx = burst_rx, .burst_rx_n = TBL_N(burst_rx), \
 	.burst_tx = burst_tx, .burst_tx_n = TBL_N(burst_tx), \
 	/* Two words only: 12.5 kHz FM shares the DMR word (5.2) */ \
-	.bw_fm_25k = 0x3028u, .bw_fm_12k5 = 0x3048u, .bw_dmr = 0x3048u, \
+	.bw_fm_25k = BW_WIDE, .bw_fm_12k5 = 0x3048u, .bw_dmr = 0x3048u, \
 	/* hardware-dm32.md 8.10: the receiver's sleep words */ \
 	.sleep_fm = 0x9D17u, .sleep_dmr = 0x9D00u, .sleep_wake = 0x9D1Fu, \
 	.band_words = band_words, \
 	.r40_tx = 0x3480u
 
 const fd6818_variant_t fd6818_variant_b = { SETUP_B(fm_table, dmr_table) };
-const fd6818_variant_t fd6818_variant_b_dmr6943 = { SETUP_B(fm_table, dmr_table_6943) };
+const fd6818_variant_t fd6818_variant_b_dmr6943 = {
+	SETUP_B(fm_table, dmr_table_6943), .bw_c4fm = BW_WIDE, .bw_air = BW_WIDE, .air = air_6943, .air_n = TBL_N(air_6943)
+};
 const fd6818_variant_t fd6818_variant_b_dmr_b2f8 = {
-	SETUP_B(fm_gated, dmr_table_b2f8), .am = am_b2f8, .am_n = TBL_N(am_b2f8)
+	SETUP_B(fm_gated, dmr_table_b2f8), .am = am_b2f8, .am_n = TBL_N(am_b2f8), .bw_c4fm = BW_WIDE
 };

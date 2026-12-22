@@ -193,6 +193,9 @@ void fd6818_attach_variant(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *
 	dev->state = 0;
 	dev->r24 = 0;
 	dev->r24_held = false;
+#if CONFIG_AIR
+	dev->air = FD6818_AIR_OFF;
+#endif
 #if CONFIG_AM_RX
 	dev->am = false;
 	dev->am_noise_off = 0;
@@ -253,6 +256,7 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode)
 #if CONFIG_AM_RX
 	fd6818_set_am(dev, false);	// 0x4A: the mode tables don't write it
 #endif
+	fd6818_set_air(dev, FD6818_AIR_OFF);	// nor all of the air words' registers
 	if (mode == FD6818_MODE_DMR) {
 		if (v->dmr != NULL) {
 			write_table(dev, v->dmr, v->dmr_n);
@@ -339,6 +343,37 @@ uint8_t fd6818_detect(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *const
 void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg)
 {
 	fd6818_write(dev, FD6818_REG_BANDWIDTH, bw_reg);
+}
+
+void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
+{
+#if CONFIG_AIR
+	const fd6818_variant_t *v = dev->variant;
+	bool on = air != FD6818_AIR_OFF, was = dev->air != FD6818_AIR_OFF;
+	dev->air = (uint8_t)air;
+	if (on == was) {
+		return;
+	}
+	for (uint8_t i = 0; i < v->air_n; i++) {
+		if (on) {
+			dev->air_saved[i] = fd6818_read(dev, v->air[i].reg);
+		}
+		fd6818_write(dev, v->air[i].reg, on ? v->air[i].val : dev->air_saved[i]);
+	}
+#else
+	(void)dev;
+	(void)air;
+#endif
+}
+
+uint16_t fd6818_dmr_bw(const fd6818_t *dev)
+{
+	const fd6818_variant_t *v = dev->variant;
+	uint16_t bw = 0;
+#if CONFIG_AIR
+	bw = dev->air == FD6818_AIR_C4FM ? v->bw_c4fm : dev->air == FD6818_AIR_OTHER ? v->bw_air : 0u;
+#endif
+	return bw != 0u ? bw : v->bw_dmr;
 }
 
 void fd6818_set_state(fd6818_t *dev, uint16_t state)

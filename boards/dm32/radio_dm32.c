@@ -411,7 +411,7 @@ static void burst_off(hrc_rfburst_wait_fn wait)
 	wait(DM32_DMR_FALL_US);	// the loop's fall as a sleep: spun here at the top priority, it took 1.3 % of the CPU from the codec
 #endif
 	pa_off();
-	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
+	fd6818_dmr_burst_at(&fd, false, fd6818_dmr_bw(&fd), synth_hz(rx_hz));
 	lna(rx_hz, true);
 }
 
@@ -429,28 +429,21 @@ static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -4
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 #endif
 
-#if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
-static bool c4fm_rx;
+#if CONFIG_AIR
+static fd6818_air_t air_rx;	// the open session's receive words, kept while the radio is out of DMR mode
 
-static uint16_t digital_rx_bw(void)
-{
-	return c4fm_rx ? BOARD_FD6818_B_C4FM_BW : fd.variant->bw_dmr;
-}
-
-// P25 and NXDN share the board's digital mode with DMR. The session opens after the first tune and can
-// span more tunes (a trunked call, or the return to receive after transmitting).
+// P25 and NXDN share the board's digital mode with DMR. The session opens after the first tune and can span more tunes
+// (a trunked call, or the return to receive after transmitting)
 static void rx_profile(const air_profile_t *p)
 {
-	bool wide = rf_b && p != NULL && p->shape == AIR_SHAPE_C4FM && p->sym_rate == 4800;
-	if (wide != c4fm_rx) {
-		c4fm_rx = wide;
-		if (mode == RADIO_MODE_DMR && have_rx && !transmitting) {
-			fd6818_set_bandwidth(&fd, digital_rx_bw());
+	air_rx = p == NULL ? FD6818_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? FD6818_AIR_C4FM : FD6818_AIR_OTHER;
+	if (mode == RADIO_MODE_DMR) {
+		fd6818_set_air(&fd, air_rx);
+		if (have_rx && !transmitting && fd.bw_reg != fd6818_dmr_bw(&fd)) {
+			fd6818_set_bandwidth(&fd, fd6818_dmr_bw(&fd));
 		}
 	}
 }
-#else
-static uint16_t digital_rx_bw(void) { return fd.variant->bw_dmr; }
 #endif
 
 #if HRC7000_AIR_PCM
@@ -480,7 +473,7 @@ static const hal_baseband_t *tx_path(const air_profile_t *p)
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
 	.air_verified = true,
-#if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
+#if CONFIG_AIR
 	.rx_profile = rx_profile,
 #endif
 #if HRC7000_AIR_PCM
@@ -614,6 +607,9 @@ static void set_mode(radio_mode_t m)
 		if (!rf_b) {	// set-up B keeps the board's own DMR table and the default gain
 			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
 		}
+#if CONFIG_AIR
+		fd6818_set_air(&fd, air_rx);	// back under an open session
+#endif
 		mode = RADIO_MODE_DMR;
 		hrc_dmr_enter();
 	} else {
@@ -649,10 +645,13 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 	pa_off();
 	lna(hz, true);
 	if (back) {
-		// receiving already
+		// Receiving already, on the transmission's filter: set-up B's burst switch doesn't write 0x43
+		if (fd.bw_reg != fd6818_dmr_bw(&fd)) {
+			fd6818_set_bandwidth(&fd, fd6818_dmr_bw(&fd));
+		}
 	} else if (mode == RADIO_MODE_DMR) {
 		fd6818_set_freq(&fd, synth_hz(hz));
-		fd6818_set_bandwidth(&fd, digital_rx_bw());
+		fd6818_set_bandwidth(&fd, fd6818_dmr_bw(&fd));
 		fd6818_set_state(&fd, FD6818_STATE_RX);
 	} else {
 		fd6818_set_freq(&fd, synth_hz(hz));
