@@ -34,7 +34,8 @@ export function systemsTab(api, features) {
 		h("p", { class: "small muted" }, t("editor.modes.intro")),
 		types.length ? h("div", { class: "ed-bar" }, h("div", { class: "ed-actions" }, pick,
 			button(t("editor.modes.add"), () => {
-				const s = newSystem(m, Number(pick.value), newName(m, t));
+				const s = newSystem(m, picked(), newName(m, t));
+				s.entries = typeRow(s.type).module.newEntries?.() ?? [];
 				systemDialog(api, s, true);
 			}, { disabled: full }), ham)) : null,
 	];
@@ -322,7 +323,11 @@ function entryTables(api, s, restricted) {
 				out.push(e);
 			});
 		}
-		if (!bad.length) form.entries = [...out, ...others];
+		if (!bad.length) {
+			form.entries = [...out, ...others];
+			const issue = mod.migrationIssue?.(form);
+			if (issue) bad.push(t(`editor.problem.${issue.code}`, issue.params));
+		}
 		return bad;
 	};
 	return work.map((w, n) => {

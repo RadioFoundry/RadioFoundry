@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { convertersFor } from "../static/js/flasher/codeplug.js";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decodeArea, getValue, setValue, putArea, KV_ADDR, KV_SIZE } from "../static/js/codeplug/kv.js";
 import { decode, encode, empty, newChannel, newContact, remove, validate, numberAll } from "../static/js/codeplug/model.js";
@@ -68,6 +69,97 @@ test("vectors: P25 trunked system block and identifier plan rows", () => {
 		const e = plan.decode(bytes(b));
 		assert.deepEqual([e.baseHz, e.spacingHz, e.txOffsetHz >>> 0, e.bwHz, e.tdma ? 1 : 0, e.tdma ? e.slots : 1], [base, sp, off, bw, type, slots], l);
 	}
+});
+
+test("P25 site NAC: clearing reclaims the field and keeps any other bytes in place", () => {
+	const site = p25System.classes.find((c) => c.cls === 1);
+	const clear = (b) => site.encode({ ...site.decode(b), nac: null }, b);
+	assert.equal(hexOf(clear(bytes("01070080"))), "0107");
+	assert.equal(hexOf(clear(bytes("01077E8FAABB"))), "01070000AABB");
+	for (const hex of ["0107FF", "01070000", "01079392AABB"]) assert.equal(hexOf(clear(bytes(hex))), hex);
+});
+
+test("P25 NACs move to sites on read, once. Conventional P25, other modes and unknown bytes are unchanged", () => {
+	const { m } = sample();
+	const img = encode(m), records = area(img);
+	const sys = MODE_KEY.system + 1, site = MODE_KEY.entry + 1, ctl = site + 1;
+	const old = getValue(records, sys);
+	old.set(bytes("9382050477"), 28 + 5);	// legacy default 293, options, hold, roam
+	const add = (key, value) => records.push({ key, value: bytes(value) });
+	add(ctl + 2, "01000701231100000000000000000080");	// group 7, NAC 000
+	add(ctl + 3, "01000801241100000000000000007E8FAABB");	// group 8, any, then unknown bytes
+	add(ctl + 4, "01000901251100000000000000009392AABB");	// group 9, unknown field
+	putArea(img.bytes, records);
+	const before = img.bytes.slice(), d = decode(img), s = d.systems[1];
+	assert.ok(!("ccNac" in s.fields) && s.entries.filter((e) => e.control).every((c) => !("nac" in c)));
+	assert.deepEqual(s.entries.filter((e) => e.cls === 1).map((e) => [e.group, e.nac]), [[0, 0x293], [7, 0], [8, NAC_ANY], [9, 0x293]]);
+	const out = encode(d), written = area(out);
+	assert.deepEqual(img.bytes, before);
+	assert.deepEqual(encode(decode(out)).bytes, out.bytes);
+	assert.equal(hexOf(getValue(written, sys).slice(28 + 5)), "0000050477");
+	assert.equal(hexOf(getValue(written, site).slice(4)), "01079382");
+	assert.equal(getValue(written, ctl + 2).length, 14);
+	assert.equal(hexOf(getValue(written, ctl + 3).slice(14)), "0000AABB");
+	for (const { key, value } of records) if (![sys, site, ctl + 2, ctl + 3].includes(key)) assert.deepEqual(getValue(written, key), value);
+});
+
+test("P25: a conflicting legacy channel or an unknown site extension blocks saves, including drafts", async () => {
+	const img = encode(sample().m);
+	const k = MODE_KEY.entry + 1, e = area(img);
+	for (const [key, tail] of [[k, "9382"], [k + 1, "0080"]]) putArea(img.bytes, setValue(area(img), key, bytes(hexOf(getValue(e, key)) + tail)));
+	const d = decode(img), site = d.systems[1].entries[0];
+	assert.ok(has(validate(d), "p25_nac_conflict"));
+	assert.equal(site.nacConflict, "293, 000");
+	assert.throws(() => encode(d), /p25_nac_conflict/);
+	const toYaml = convertersFor("openfw-image").find((c) => c.id === "rfoundry-to-yaml");
+	await assert.rejects(toYaml.convert(img.bytes, "old.bin"),
+		(e) => e.code === "p25_nac_conflict" && e.params.site === 0 && e.params.values === "293, 000");
+	site.nac = 0;
+	assert.equal(round(d).systems[1].entries[0].nac, 0);
+	putArea(img.bytes, setValue(area(img), k, bytes(hexOf(getValue(e, k)) + "9392")));
+	const unknown = decode(img);
+	assert.ok(has(validate(unknown), "p25_nac_opaque"));
+	assert.throws(() => encode(unknown), /p25_nac_opaque/);
+});
+
+test("P25: migration cannot truncate the entry list or overflow a full settings area", () => {
+	for (const limit of ["count", "space"]) {
+		const img = encode(sample().m), records = area(img);
+		getValue(records, MODE_KEY.entry + 2)[2] = 9;	// a site not listed in the file
+		if (limit === "count") {
+			for (let n = 4; n < 256; n++) records.push({ key: MODE_KEY.entry + n, value: bytes("03630000") });
+		} else {
+			const left = KV_SIZE - img.bytes[KV_ADDR + 5] - records.reduce((n, e) => n + e.value.length + 4, 0);
+			records.push({ key: 0x7110, value: new Uint8Array(left - 4) });
+		}
+		putArea(img.bytes, records);
+		const unlinked = decode(img);
+		assert.ok(!unlinked.systems[1].entries.some((e) => e.cls === 1 && e.group === 9));
+		assert.ok(!validate(unlinked).some((p) => p.level === "error" && p.code === "p25_ctl_no_site"));
+		assert.deepEqual(encode(unlinked).bytes, img.bytes, "no NAC to store, even a full codeplug still fits");
+		getValue(records, MODE_KEY.system + 1).set(bytes("9382"), 28 + 5);	// a real default needs a site
+		putArea(img.bytes, records);
+		const before = img.bytes.slice(), d = decode(img);
+		assert.ok(has(validate(d), limit === "count" ? "mode_entries_too_many" : "settings_area_full"));
+		assert.throws(() => encode(d), RangeError);
+		assert.deepEqual(img.bytes, before);
+	}
+});
+
+test("P25 site NACs warn on old firmware and unlisted sites", () => {
+	const { m, s3 } = sample();
+	const warns = (features) => has(validate(m, { features }), "p25_nac_unsupported", s3);
+	assert.equal(warns("P25_TRUNK"), false);
+	s3.entries[0].nac = 0;
+	assert.equal(warns("P25,P25_TRUNK"), true);
+	assert.equal(warns(["P25_TRUNK", "P25_SITE_NAC"]), false);
+	assert.equal(warns(null), false);
+	s3.entries[0].nac = 0xF7F;
+	assert.ok(has(validate(m), "p25_entry_nac", s3));
+	assert.throws(() => encode(m), /p25_entry_nac/);
+	s3.entries[0].nac = null;
+	s3.entries[0].group = 1;
+	assert.ok(has(validate(m).filter((p) => p.level === "warning"), "p25_ctl_no_site", s3));
 });
 
 test("registry: unique ids, names, a module each", () => {
@@ -852,9 +944,10 @@ test("recommended ham systems: Tier III Huge NET 1 and P25 WACN 32350, transmit 
 	assert.equal(HAM_T3.lcn(HAM_T3.siteMax, 4), 4092);
 	const p25 = newHamSystem(m, 3, { name: "Club P25", rxHz: 442037500, txHz: 0 });
 	assert.equal(p25.name, "Club P25");
-	assert.deepEqual([p25.tx, p25.fields.wacn, p25.fields.sysid, p25.fields.ccNac, p25.fields.skipEnc], [true, HAM_P25.wacn, null, 0x293, true]);
+	assert.deepEqual([p25.tx, p25.fields.wacn, p25.fields.sysid, p25.fields.skipEnc], [true, HAM_P25.wacn, null, true]);
 	assert.notEqual(p25.fields.wacn, 0xBEE00, "never the common commercial default");
-	assert.deepEqual(p25.entries.map((e) => [e.cls, e.group, e.control, e.rxHz, e.txHz]), [[0, 0, true, 442037500, 442037500]]);
+	assert.deepEqual(p25.entries.map((e) => [e.cls, e.group, e.nac]), [[0, 0, undefined], [1, 0, 0x293]]);
+	assert.deepEqual([p25.entries[0].control, p25.entries[0].rxHz, p25.entries[0].txHz], [true, 442037500, 442037500]);
 	assert.equal(newHamSystem(m, 4, { rxHz: 1 }), null, "NXDN has none");
 	// added and written: both validate without errors and read back the same
 	for (const s of [t3, p25]) m.systems.push(s);
@@ -947,7 +1040,7 @@ test("qdmr export of a blocked system says transmit: false", () => {
 });
 
 test("liveSystemFields: the identity as typed over the stored fields", () => {
-	const stored = { wacn: 0x32350, sysid: null, ccNac: 0x293, skipEnc: true };
+	const stored = { wacn: 0x32350, sysid: null, skipEnc: true };
 	const live = (typed) => liveSystemFields(p25System, stored, (k) => typed[k], t);
 	assert.equal(p25System.noTx(live({ "sys.wacn": "bee5a" })), true, "typed over a stored WACN that isn't blocked");
 	assert.equal(live({ "sys.wacn": "bee5a" }).wacn, 0xBEE5A);

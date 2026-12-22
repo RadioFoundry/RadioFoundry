@@ -875,7 +875,7 @@ def bcd_hz(hz):
 
 
 def make_p25_trunk(img, number, plan, cc_hz, in_hz, tx=True, wacn=SITE_WACN, sysid=SITE_SYSID, iden=True,
-                   sysn=0, entry=0):
+                   sysn=0, entry=0, site_override=False):
     """Channel number of img made a stored P25 trunked channel: the stand-in record on the control channel pair (the
     frequencies the views show before the follower runs), system sysn with its control channel and one identifier, then
     the channel's tag. tx: transmit on in the system and the tag (off: a listen-only system, the radio never keys).
@@ -890,14 +890,21 @@ def make_p25_trunk(img, number, plan, cc_hz, in_hz, tx=True, wacn=SITE_WACN, sys
     img[a + 0x14:a + 0x18] = bcd_hz(in_hz)
     lo, hi = cps_client.SETTINGS_AREA
     area = bytes(img[lo:hi])
+    # With an override, only the site NAC matches the bench (p25-codeplug.md 3.1).
+    nac = 0x8000 | int(SITE_NAC, 16)
+    system_nac = nac ^ 1 if site_override else nac
     # channel-modes.md 7.1: type 3 (P25 trunked), flags, the name (hil_zone.HARNESS_SYSTEMS), WACN, system ID, NAC
     system = bytes([3, 0x02 if tx else 0, 0, 5]) + bytes(8) + b"HIL P25T".ljust(16, b"\0") \
         + int(wacn, 16).to_bytes(3, "little") + int(sysid, 16).to_bytes(2, "little") \
-        + (0x8000 | int(SITE_NAC, 16)).to_bytes(2, "little") + bytes(3)
+        + system_nac.to_bytes(2, "little") + bytes(3)
     area = area_with(area, KEY_SYSTEM + sysn, system)
     # 7.2: the system's control channel (class 0), then its identifier 0 (class 2)
     area = area_with(area, KEY_SYS_ENTRY + entry, bytes([sysn, 0, 0, 0x01]) + (cc if iden else 0).to_bytes(2, "little")
                      + cc_hz.to_bytes(4, "little") + in_hz.to_bytes(4, "little"))
+    if site_override:
+        assert not iden  # the site takes the second free entry instead of a programmed identifier
+        area = area_with(area, KEY_SYS_ENTRY + entry + 1, bytes([sysn, 1, 0, 0, 0xFF, 0xFF])
+                         + nac.to_bytes(2, "little"))
     if iden:
         area = area_with(area, KEY_SYS_ENTRY + entry + 1, bytes([sysn, 2, 1, 0]) + base.to_bytes(4, "little")
                          + SPACING_HZ.to_bytes(4, "little") + off.to_bytes(4, "little", signed=True)
@@ -1165,8 +1172,9 @@ def test_p25_trunk_rx(radio, sdr_bench, pytestconfig):
     plan = site_plan(cc_hz, cc_hz, voice_hz)        # no offset: nothing is sent inbound
     number, sysn, entry = trunk_slot(radio)
     kind0 = radio.view(["channel"]).get("ch.kind")   # the HIL channel's kind, back after the edit
+    site_override = "P25_SITE_NAC" in radio.features()
     with radio.hil_edit(lambda img: make_p25_trunk(img, number, plan, cc_hz, cc_hz, tx=False, iden=False, sysn=sysn,
-                                                   entry=entry)):
+                                                   entry=entry, site_override=site_override)):
         v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
                            sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
         if v.get("mode") != "p25":
@@ -1227,6 +1235,8 @@ def test_p25_trunk_rx(radio, sdr_bench, pytestconfig):
     assert v1.get("p25.src") == str(RX_SRC) and v1.get("p25.dst") == str(tg), \
         f"the call {v1.get('p25.src')} -> {v1.get('p25.dst')}, sent {RX_SRC} -> {tg}"
     assert back is not None, "never back on the control channel after a call while it still played"
+    if site_override:
+        assert back.get("p25t.nac") == str(int(SITE_NAC, 16)), back
     assert grew("p25.tx_calls") == 0 and grew("p25t.bursts") == 0, "the radio sent something"
     if "p25v.frames" in v1 and v1.get("p25v.built") == "1":
         assert grew("p25v.frames") > 0, "no voice frame played"

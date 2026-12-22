@@ -107,14 +107,42 @@ static uint8_t cc_count(const p25_follow_t *f)
 	return (uint8_t)(f->cfg->ncc + f->nlearn);
 }
 
+static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
+static bool any_sysid(const p25_follow_cfg_t *c) { return c->sysid > 0xFFFu; }
+
+uint16_t p25_follow_nac(const p25_follow_t *f)
+{
+	const p25_follow_cfg_t *c = f->cfg;
+	if (f->view.state != P25_FOLLOW_HUNT)
+		return f->view.nac;	// TIA-102.AABD-B 3.8: one NAC for control and traffic after acquisition
+	if (f->view.cc < c->ncc)
+		return c->cc[f->view.cc].nac;
+	// A learned neighbor can have a different NAC. Keep a common filter only if neither ID can identify it.
+	if (!any_wacn(c) || !any_sysid(c))
+		return P25_NAC_ANY;
+	for (uint8_t i = 1; i < c->ncc; i++)
+		if (c->cc[i].nac != c->cc[0].nac)
+			return P25_NAC_ANY;
+	return c->ncc ? c->cc[0].nac : P25_NAC_ANY;
+}
+
+static uint32_t programmed_hz(const p25_follow_t *f, uint8_t i)
+{
+	const p25_follow_cc_t *c = &f->cfg->cc[i];
+
+	return c->hz ? c->hz : c->chan ? chan_hz(f, c->chan) : 0;
+}
+
 static uint32_t cc_hz(const p25_follow_t *f, uint8_t i)
 {
-	if (i < f->cfg->ncc) {
-		const p25_follow_cc_t *c = &f->cfg->cc[i];
-
-		return c->hz ? c->hz : c->chan ? chan_hz(f, c->chan) : 0;
-	}
-	return chan_hz(f, f->learn[i - f->cfg->ncc]);
+	if (i < f->cfg->ncc)
+		return programmed_hz(f, i);
+	// Identifiers can arrive after the announcement. Never retry a programmed frequency as a learned wildcard.
+	uint32_t hz = chan_hz(f, f->learn[i - f->cfg->ncc]);
+	for (uint8_t j = 0; hz && j < f->cfg->ncc; j++)
+		if (programmed_hz(f, j) == hz)
+			return 0;
+	return hz;
 }
 
 // The inbound frequency of control channel i: programmed, else its receive frequency plus its identifier's offset (its
@@ -171,7 +199,8 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
 
-	f->have_id = false;
+	f->have_net = false;
+	f->view.sys_ok = false;
 	f->t_state = now;
 	while (f->tried < n) {
 		uint32_t hz = cc_hz(f, f->view.cc);
@@ -208,6 +237,7 @@ static void hunt_start(p25_follow_t *f, uint32_t now)
 	regroup_clear(f);
 	acc_lost(f);
 	f->view.state = P25_FOLLOW_HUNT;
+	f->view.nac = P25_NAC_ANY;
 	count(&f->view.hunts);
 	f->t_nocc = now;
 	f->tried = 0;
@@ -228,9 +258,6 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 	if (f->view.reg == P25_REG_NO_TX)
 		f->view.reg = P25_REG_IDLE;	// this one may have an inbound frequency
 }
-
-static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
-static bool any_sysid(const p25_follow_cfg_t *c) { return c->sysid > 0xFFFu; }
 
 // ── Following ──
 static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
@@ -765,6 +792,24 @@ static void regroup(p25_follow_t *f, const uint8_t *b, const p25_tsbk_t *m, uint
 }
 
 // ── Blocks ──
+// Count units, not their individual blocks. One co-channel transmission cannot end a pending request.
+static bool control_nac(p25_follow_t *f, uint16_t nac, uint32_t now)
+{
+	uint16_t filter = p25_follow_nac(f);
+
+	if ((filter == P25_NAC_ANY || nac == filter) && nac != P25_NAC_ANY && nac != P25_NAC_REPEAT_ANY) {
+		f->wrong_nacs = 0;
+		return true;
+	}
+	count(&f->view.wrong_sys);
+	if (f->view.state == P25_FOLLOW_CONTROL) {
+		if (++f->wrong_nacs == 3)
+			hunt_start(f, now);
+	} else if (f->view.state == P25_FOLLOW_HUNT && f->phase != PH_BACKOFF)
+		hunt_next(f, now);
+	return false;
+}
+
 static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
@@ -774,13 +819,6 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 
 	if (st != P25_FOLLOW_HUNT && st != P25_FOLLOW_CONTROL)
 		return;
-	if (c->nac != P25_NAC_ANY && nac != c->nac) {
-		// Another system on the frequency
-		count(&f->view.wrong_sys);
-		if (st == P25_FOLLOW_HUNT && f->phase != PH_BACKOFF)
-			hunt_next(f, now);
-		return;
-	}
 	if (m.kind == P25_TSBK_MFR) {
 		count(&f->view.mfr);
 	} else if (f->view.op[m.opcode] != UINT8_MAX) {
@@ -800,9 +838,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 					hunt_next(f, now);
 				return;
 			}
-			f->have_id = true;
+			need = false;
 		}
-		if (need && !f->have_id) {
+		if (need) {
 			if (f->phase == PH_DWELL) {
 				f->phase = PH_IDENT;
 				f->t_state = now;
@@ -819,6 +857,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		regroup(f, blk, &m, now);
 	if (!known)
 		return;
+	// A repeated bad block can support reception, but cannot replace or revoke a verified identity.
+	if (f->view.unverified && (m.kind == P25_TSBK_NET || m.kind == P25_TSBK_RFSS))
+		return;
 	switch (m.kind) {
 	case P25_TSBK_IDEN:
 		iden_learn(f, &m.u.iden);
@@ -833,19 +874,23 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 		}
 		if (p25_wacn_no_tx(m.u.net.wacn) || p25_sysid_no_tx(m.u.net.sysid))
 			sys_block(f);
-		else if (!f->acc.blocked)
-			f->view.sys_ok = true;
 		if (f->view.sysid != m.u.net.sysid || f->view.wacn != m.u.net.wacn)
 			regroup_clear(f);
 		f->view.wacn = m.u.net.wacn;
 		f->view.sysid = m.u.net.sysid;
 		f->acc.cc_chan = m.u.net.ch;
+		f->have_net = true;
+		f->view.sys_ok = !f->acc.blocked;
 		break;
 	case P25_TSBK_RFSS:
 		if (p25_sysid_no_tx(m.u.site.sysid))
 			sys_block(f);
-		if (f->view.sysid != m.u.site.sysid)
+		if (m.u.site.sysid != f->view.sysid) {
 			regroup_clear(f);
+			f->have_net = false;
+			f->view.sys_ok = false;
+			f->view.wacn = UINT32_MAX;
+		}
 		f->view.sysid = m.u.site.sysid;
 		f->view.rfss = m.u.site.rfss;
 		f->view.site = m.u.site.site;
@@ -953,6 +998,7 @@ void p25_follow_retuned(p25_follow_t *f, uint32_t now)
 {
 	view_begin(f);
 	f->tuning = false;
+	f->wrong_nacs = 0;
 	// Timers run from the moment the receiver is there
 	f->t_state = now;
 	if (f->view.state == P25_FOLLOW_VOICE)
@@ -967,9 +1013,11 @@ void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	if (f->tuning || f->view.state == P25_FOLLOW_OFF)
 		return;
 	view_begin(f);
-	f->view.blocks++;
-	f->view.unverified = false;	// a block that passed its CRC
-	on_block(f, blk, nac, now);
+	if (control_nac(f, nac, now)) {
+		f->view.blocks++;
+		f->view.unverified = false;	// a block that passed its CRC
+		on_block(f, blk, nac, now);
+	}
 	view_end(f);
 }
 
@@ -1018,6 +1066,10 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 	if (f->tuning || f->view.state == P25_FOLLOW_OFF)
 		return;
 	view_begin(f);
+	if ((u->duid == P25_DUID_TSDU || u->duid == P25_DUID_PDU) && !control_nac(f, u->nac, now)) {
+		view_end(f);
+		return;
+	}
 	// A voice channel's link control may carry the network or RFSS status broadcast: a blocked system there blocks
 	// as it does here
 	if (p25_unit_sys_no_tx(u))

@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel } from "../static/js/codeplug/model.js";
-import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
-import { areaForWrite, decodeArea, putKeys } from "../static/js/codeplug/kv.js";
+import { newSystem, setKind, MODE_KEY, countSecrets, migrationIssue, withoutSecrets } from "../static/js/codeplug/channelmodes.js";
+import { areaForWrite, decodeArea, putArea, putKeys } from "../static/js/codeplug/kv.js";
 
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 const load = app.slice(app.indexOf("function load("), app.indexOf("// Run fn as one undoable change"));
@@ -91,4 +91,31 @@ test("multisite roaming survives file import and write preparation with receive-
 		assert.equal(actual.channels[0].rxOnly, true);
 		assert.equal(actual.channels[0].tagTx, false);
 	}
+});
+
+test("a NAC conflict can be reported without rewriting the original or attaching an unrelated YAML base", () => {
+	const img = fixture(), entries = decodeArea(img.bytes).entries;
+	entries.push({ key: MODE_KEY.secret + 7, value: Uint8Array.of(1, 2, 3) },
+		{ key: MODE_KEY.entry, value: Uint8Array.of(0, 1, 0, 0, 1, 7, 0x93, 0x82) },
+		{ key: MODE_KEY.entry + 1, value: Uint8Array.of(0, 0, 0, 1, ...new Uint8Array(11), 0x80) });
+	putArea(img.bytes, entries);
+	const model = decode(img), system = model.systems[0], raw = system.raw;
+	const code = app.slice(app.indexOf("function reportCodeplug("), app.indexOf("async function start("));
+	const file = () => runInNewContext(code + "reportFiles()[0]", {
+		S: { model }, migrationIssue, withoutSecrets, encode, TextEncoder, saveBytes: (image) => image.bytes,
+		t: (key, p) => p ? key + " " + p.values : key,
+	});
+	assert.throws(() => encode(model), /p25_nac_conflict/);
+	assert.equal(file().name, "codeplug-original.bin");
+	const expected = img.bytes.slice();
+	withoutSecrets(expected);
+	assert.deepEqual(file().data(), expected);
+	assert.equal(countSecrets(img.bytes), 1);
+	system.raw = null;
+	assert.equal(file().name, "codeplug-problem.txt");
+	assert.equal(new TextDecoder().decode(file().data()), "editor.problem.p25_nac_conflict 293, 000");
+	system.raw = raw;
+	system.entries[0].nac = 0;
+	assert.equal(file().name, "codeplug-edited.bin");
+	assert.equal(countSecrets(file().data()), 0);
 });

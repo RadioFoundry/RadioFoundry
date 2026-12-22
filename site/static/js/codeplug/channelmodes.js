@@ -17,7 +17,7 @@
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
 import { getName, putName } from "./fields.js";
-import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
+import { KINDS, kindRow, typeRow, radioRuns, featureList } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00, traffic: 0x1900 };
@@ -154,6 +154,7 @@ export function decodeModes(m, b) {
 		if (t && t.flags & TAG.fallback) c.fallback = fallbackRef(m, t.fbChan, t.fbCheck);
 	}
 	for (const s of m.systems) {
+		typeRow(s.type)?.module.migrate?.(s);
 		s.fallback = fallbackRef(m, s.fbChan, s.fbCheck);
 		delete s.fbChan;
 		delete s.fbCheck;
@@ -287,6 +288,12 @@ function encodeEntry(s, e) {
 	return v;
 }
 
+// Preserve orphan entries unless their system number is back in use.
+function keptOrphans(m, systems) {
+	const nums = new Set(systems.map((s) => s.number - 1));
+	return (m.orphanEntries ?? []).filter((v) => !nums.has(v[0]));
+}
+
 // The settings area's entries with the model's modes in place of those stored. baseNames: a function that gives the
 // names of the channels the image the model came from stores, by number (model.js knows the record layout)
 export function modeEntries(m, entries, baseNames = () => new Map(), sizing = false) {
@@ -358,9 +365,11 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 	// Entries: the family rewritten from 0x0200 up, in system order, when any record changed
 	const want = [];
 	for (const s of [...systems].sort((a, b) => a.number - b.number)) for (const e of s.entries) want.push(encodeEntry(s, e));
-	const nums = new Set(systems.map((s) => s.number - 1));
-	want.push(...(m.orphanEntries ?? []).filter((v) => !nums.has(v[0])));
-	want.length = Math.min(want.length, MODE_LIMITS.entries);
+	want.push(...keptOrphans(m, systems));
+	if (want.length > MODE_LIMITS.entries) {
+		if (!sizing) throw new RangeError("System entry limit exceeded");
+		for (const value of want.splice(MODE_LIMITS.entries)) overflow.push({ value });
+	}
 	const have = out.filter((e) => inFamily(e.key, MODE_KEY.entry, MODE_LIMITS.entries)).sort((a, b) => a.key - b.key);
 	if (!(have.length === want.length && have.every((e, i) => e.key === MODE_KEY.entry + i && sameBytes(e.value, want[i])))) {
 		out = out.filter((e) => !inFamily(e.key, MODE_KEY.entry, MODE_LIMITS.entries));
@@ -407,9 +416,19 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 	return overflow.length ? [...out, ...overflow] : out;
 }
 
+// A draft is also a binary save. Don't erase conflicting legacy values by saving before the user resolves them.
+export function migrationIssue(m) {
+	for (const s of m.systems ?? []) {
+		const issue = typeRow(s.type)?.module.migrationIssue?.(s);
+		if (issue) return issue;
+	}
+}
+
 // The model's modes written into the image's settings area, only when they change it. An area of a newer version is
 // never written (validate() warns)
 export function encodeModes(m, b, baseNames) {
+	const issue = migrationIssue(m);
+	if (issue) throw Object.assign(new Error(issue.code), issue);
 	const area = decodeArea(b);
 	if (area.state === "newer") return;
 	const entries = area.state === "valid" ? dedupe(area.entries) : [];
@@ -460,10 +479,11 @@ const kindTx = (c) => !!c.tagTx && !(c.system && typeof c.system === "object" &&
 
 // Problems of the modes, in validate()'s terms. features: the connected radio's (null: none)
 export function validateModes(m, err, warn, { features = null, baseNames } = {}) {
+	if (features != null) features = featureList(features);
 	const systems = m.systems ?? [];
 	const S = "systems";
 	if (systems.length > MODE_LIMITS.systems) err(S, null, null, "too_many", { max: MODE_LIMITS.systems, count: systems.length });
-	const nEntries = systems.reduce((n, s) => n + s.entries.length, 0);
+	const nEntries = systems.reduce((n, s) => n + s.entries.length, keptOrphans(m, systems).length);
 	if (nEntries > MODE_LIMITS.entries) err(S, null, null, "mode_entries_too_many", { max: MODE_LIMITS.entries, count: nEntries });
 	const ids = new Map();
 	for (const s of systems) {
@@ -479,7 +499,7 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 		if (!(Number.isInteger(s.ownId) && s.ownId >= 0 && s.ownId <= ownIdMax))
 			err(S, s, "ownId", "range", { min: mod.ownIdMax == null ? 0 : 1, max: ownIdMax });
 		const problem = { err: (f, code, p = {}) => err(S, s, f, code, p), warn: (f, code, p = {}) => warn(S, s, f, code, p) };
-		mod.validate(s, s.fields, s.entries, problem);
+		mod.validate(s, s.fields, s.entries, problem, features);
 		if (mod.classes.some((c) => c.control) && !s.entries.some((e) => e.cls === 0 && e.control)) warn(S, s, "entries", "mode_no_control");
 		if (s.needsKey && !s.secret) warn(S, s, "secret", "mode_no_secret");
 		if (s.secret && !s.secret.raw && mod.secret && !mod.secret.valid(s.secret)) err(S, s, "secret", "mode_secret_bad");

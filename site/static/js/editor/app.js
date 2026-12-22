@@ -21,7 +21,7 @@ import { Grid } from "./grid.js";
 import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
-import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
+import { syncModes, countSecrets, withoutSecrets, migrationIssue } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
@@ -656,7 +656,7 @@ async function connect() {
 		const hash = location.hash;
 		S.fake = S.fake || new FakeCpsRadio({ board: "DM-1701", image: CodeplugImage.blank().bytes, foreign: hash === "#sim-foreign",
 			// #sim-modes: firmware that runs every channel mode the editor knows (modes.js)
-			features: hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,NXDN,YSF" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
+			features: hash.startsWith("#sim-compact") ? "FM,DMR,IDDB_COMPACT" : hash.startsWith("#sim-modes") ? "FM,DMR,DMR_TRUNK,P25,P25_TRUNK,P25_SITE_NAC,NXDN,YSF" : "FM,DMR", release: hash.match(/[#&]release=([\w.]+)/)?.[1],
 			gitTime: Number(hash.match(/[#&]git_time=(\d+)/)?.[1]) || 0 });
 		stream = S.fake.stream();
 	} else {
@@ -1030,6 +1030,9 @@ async function planWrite() {
 	try {
 		const c = await connect();
 		if (!c) return;
+		// The target may only have been identified on this click. Older builds ignore the migrated site NAC.
+		if (problems().some((p) => p.code === "p25_nac_unsupported"))
+			return say(t("editor.problem.p25_nac_unsupported"), "bad");
 		stage = "prepare radio";
 		if (!await ensureStorage(c)) return;
 		stage = "encode codeplug";
@@ -1293,7 +1296,17 @@ function reportMeta() {
 
 function reportFiles() {
 	const out = [];
-	if (S.model) out.push({ name: "codeplug-edited.bin", label: t("report.attach_codeplug"), data: () => reportCodeplug(encode(S.model)) });
+	const issue = S.model && migrationIssue(S.model);
+	if (issue) {
+		// Keep the conflicting values. After a YAML import the base image may belong to another codeplug.
+		if (S.model.systems.every((s) => s.raw))
+			out.push({ name: "codeplug-original.bin", label: t("report.attach_original"), data: () => reportCodeplug(S.model.base) });
+		else
+			out.push({ name: "codeplug-problem.txt", label: t("report.attach_problem"),
+				data: () => new TextEncoder().encode(t(`editor.problem.${issue.code}`, issue.params)) });
+	} else if (S.model) {
+		out.push({ name: "codeplug-edited.bin", label: t("report.attach_codeplug"), data: () => reportCodeplug(encode(S.model)) });
+	}
 	const radio = S.conn?.image || S.lastRadioImage;
 	if (radio) out.push({ name: "codeplug-radio.bin", label: t("report.attach_radio"), data: () => reportCodeplug(radio) });
 	return out;

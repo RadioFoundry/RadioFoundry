@@ -81,7 +81,8 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	errs = p25_nid_get(f->hard, &nac, &duid);
 #if CONFIG_P25_TRUNK
 	if (errs >= 0 && takes_blocks(rx, duid)) {
-		if (rx->nac != P25_NAC_ANY && nac != rx->nac)
+		// The trunking follower needs a wrong NAC to restart the hunt.
+		if (!rx->trunk && rx->nac != P25_NAC_ANY && nac != rx->nac)
 			return 0;
 		rx->cur_nac = nac;
 		rx->cur_duid = duid;
