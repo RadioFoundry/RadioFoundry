@@ -1072,7 +1072,7 @@ static int frames_good(const uint8_t v[DMR_VOICE_BYTES]);
 // A class 0 report with no voice number (type 0, 7, 8 or F) in a superframe in progress on its slot. A clean call has
 // a handful. A chip that deframes noise after a call whose terminator was missed reports one every frame, none
 // numbered and no voice sync between them: taken by sequence, each kept the call open, and garble played for minutes
-// (bench 2026-12-05, one radio of two alike: 2100 such bursts at -108 dBm). Taken only within a
+// (measured on one radio of two alike: 2100 such bursts at -108 dBm). Taken only within a
 // superframe of the slot's last header, voice sync or numbered report, and only when its frames pass the FEC as a
 // burst's do. A burst of noise taken mid-call also shifts an AES keystream (the position follows the burst count)
 static bool unnumbered_ok(hrc6000_dmr_t *e, uint32_t anchor, const uint8_t *v)

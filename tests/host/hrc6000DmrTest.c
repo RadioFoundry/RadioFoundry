@@ -3073,7 +3073,7 @@ static int voice_taken(void)
 	return n;
 }
 
-// The hang on the bench (2026-12-05): a call whose terminator was missed, then at -108 dBm a class 0 report with no
+// The hang: a call whose terminator was missed, then at -108 dBm a class 0 report with no
 // voice number every frame (0x51 0x00 / 0x08 / 0x80 / 0x88), no voice sync, each with new bytes. Taken by sequence,
 // they kept the reception open for minutes. Now only a superframe's worth is taken, and the reception ends
 static void test_rx_unnumbered_after_call(void)
