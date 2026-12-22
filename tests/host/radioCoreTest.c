@@ -4843,6 +4843,7 @@ uint32_t radio_view_serial(void) { return sm.serial; }
 void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
 void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }
 void radio_req_monitor(bool down) { req(RREQ_MONITOR, down); }
+void radio_req_monitor_latch(bool on) { req(RREQ_MONITOR, on ? 3 : 0); }
 void radio_req_reload(void) { req(RREQ_RELOAD, 0); }
 void radio_req_volume(uint8_t step) { req(RREQ_VOLUME, step); }
 void radio_req_volume_override(int8_t step) { req(RREQ_VOLUME_OVERRIDE, step); }
@@ -5503,6 +5504,32 @@ static void test_ui_glue(void)
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "for now only") != NULL && d->target_manual && d->target_id == 9999999);
 	chans[4].contact = 1;
 	reload_channel();
+#if CONFIG_DUAL_WATCH
+	// Dual watch with B (channel 6) selected and the receiver on A (channel 4): the UI's view is B's, so a save
+	// writes B and leaves A alone (#1843)
+	{
+		static radio_view_t b;
+		channel_t a4 = chans[4], b6 = chans[6];
+		b = sm.view;
+		b.channel_number = 6;
+		b.ch = chans[6];
+		b.temp = RADIO_TEMP_POWER;
+		b.power = (uint8_t)(chans[6].power == 0 ? 1 : 0);
+		ui_svc_selected_view(&b);
+		CHECK(ui_svc_save_talk_target(9, false));
+		storage_job_poll();
+		CHECK(chans[6].contact == 3 && chans[4].contact == a4.contact);
+		CHECK(ui_svc_save_channel());
+		storage_job_poll();
+		CHECK(chans[6].power == b.power && chans[4].power == a4.power);
+		ui_svc_selected_view(NULL);
+		chans[4] = a4;
+		chans[6] = b6;
+		run(20);
+		req(RREQ_CLEAR_TEMP, 0);
+		reload_channel();
+	}
+#endif
 	// Another firmware's codeplug: the write is held and the UI asked; nothing written until the answer
 	cp_foreign = true;
 	ed = chans[6];
@@ -6144,6 +6171,59 @@ static void test_ui_glue(void)
 	run(100);
 	CHECK(sm.set.reply_s == RADIO_REPLY_CODEPLUG && sm.set.vox == RADIO_VOX_OFF);
 }
+
+#if CONFIG_FM && CONFIG_DMR
+// #1016: the FM monitor latch (quick tile 5, Monitor toggle) belongs to the channel it was set on, as digital monitor
+// does. On a DMR channel it must not become digital monitor. A monitor key held across the change still is one
+static void test_monitor_latch_fm_to_dmr(void)
+{
+	const radio_dmr_view_t *d = &sm.view.dmr;
+
+	setup_codeplug();
+	start();
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+	CHECK(ui_svc_monitor(true) && sm.view.monitor);
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.channel_number == 2 && !sm.view.monitor);	// FM to FM ends it
+	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
+	CHECK(ui_svc_monitor(true) && sm.view.monitor);
+	int tunes = hw.rx_calls;
+	req(RREQ_RELOAD, 0);			// a retune of the same FM channel keeps it
+	run(50);
+	CHECK(hw.rx_calls > tunes && sm.view.channel_number == 2 && sm.view.monitor);
+	req(RREQ_MODE, RADIO_MODE_DMR);		// the same channel, DMR for now
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.monitor && !d->hear_all);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	CHECK(ui_svc_monitor(true) && sm.view.monitor);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+	CHECK(!d->hear_all && sim.cc_filter == 2);	// the channel's color code, no digital monitor
+	CHECK(ui_svc_hear_all(true) && ui_svc_hear_all(false) && !d->hear_all);	// DMR tile 5 on, then off
+	req(RREQ_CLEAR_TEMP, 0);
+	CHECK(!d->hear_all);
+
+	// Control: the key held on FM across the change is digital monitor until released on DMR
+	start();
+	radio_req_monitor(true);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && d->hear_all);
+	radio_req_monitor(false);
+	CHECK(!d->hear_all && !sm.view.monitor && sim.cc_filter == 2);
+
+	// The key pressed over the latch takes it: released on DMR, it ends there and toggles nothing
+	start();
+	CHECK(ui_svc_monitor(true) && sm.view.monitor);
+	radio_req_monitor(true);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && d->hear_all);
+	radio_req_monitor(false);
+	CHECK(!d->hear_all && !d->hear_all_latch && !sm.view.monitor);
+}
+#endif
 
 // Every setting ui_svc_storage.c answers: where it is read from, the clamps on the way in, the privacy key slot,
 // and the codeplug jobs' refusals (no channel, a job still pending, the channel unreadable)
@@ -9234,6 +9314,7 @@ static void p25t_view_text(char *buf, size_t cap)
 	dl_text_t t;
 	dl_text_init(&t, buf, cap);
 	debuglink_view_p25_trunk(&t);
+	debuglink_view_p25_p2(&t);
 }
 
 static void test_p25_trunk(void)
@@ -11070,6 +11151,108 @@ static void test_scan_every_mode(void)
 	p25_defaults();
 	nxdn_defaults();
 }
+
+// HIL (test_scan_every_mode, the DB25-D): the FM step never held the FM stop. A heard state left from an earlier call
+// on a digital stop of the frequency would send the scan past FM at every check: a call on each digital mode in turn,
+// then a plain FM signal in the same scan, holds the FM stop
+static void test_scan_every_mode_after_calls(void)
+{
+	enum { M_DMR, M_P25, M_NXDN, M_YSF };
+	const int last = CONFIG_YSF ? M_YSF : M_NXDN;
+	const uint32_t hz = 446100000;
+	uint8_t lc[9];
+
+	mk_lc(lc, true, 201, 9991234);
+	setup_codeplug();
+	add(2, "Mixed FM", hz, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	add(3, "Mixed P25", hz, RADIO_MODE_P25, false, 2);
+	chans[4].rx_hz = chans[4].tx_hz = hz;
+	add(5, "Mixed NXDN", hz, RADIO_MODE_NXDN, false, 2);
+#if CONFIG_YSF
+	ysf_mixed_add(6, hz);
+#endif
+	radio_p25_reset_stats();
+	radio_nxdn_reset_stats();
+	air_nofit = false;
+	air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+	memset(fair, 0, sizeof(fair));
+	start();
+	p25_defaults();
+	nxdn_defaults();
+	far_hz = hz;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	for (int sig = M_DMR; sig <= last; sig++) {
+		if (sig == M_P25) {
+			far_begin(P25_NAC_DEFAULT, 1001, false, 201);
+			CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+			far_tx = true;
+		} else if (sig == M_NXDN) {
+			nfar_begin(true, 0, 2001, false, 20);
+			CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+			nfar_tx = true;
+#if CONFIG_YSF
+		} else if (sig == M_YSF) {
+			ysf_mix_call();
+#endif
+		} else {
+			far_carrier = true;
+		}
+		static const uint16_t number[] = { 4, 3, 5, 6 };	// the channel each call holds
+		uint8_t vi = 0;
+		bool call_held = false;
+		for (uint32_t t = 0; t < 5000; t += 60) {
+			if (sig == M_DMR && hw.rx_hz == hz && sm.view.ch.mode == RADIO_MODE_DMR) {
+				burst_voice(vi, 2, lc);
+				vi = (uint8_t)((vi + 1u) % 6u);
+			}
+			run(60);
+			call_held |= sm.view.scan_phase == SCAN_PH_HOLD && sm.view.channel_number == number[sig];
+		}
+		CHECK(call_held);
+		if (sig == M_P25) {
+			p25_engine_tx_stop(&far_eng);
+#if CONFIG_YSF
+		} else if (sig == M_YSF) {
+			ysf_mix_call_end();
+#endif
+		} else if (sig == M_NXDN) {
+			nxdn_engine_tx_stop(&nfar);
+		}
+		far_carrier = false;
+		run(600);
+		far_stop();
+		nfar_stop();
+		far_hz = hz;
+		run(4000);		// the resume delay and back to scanning
+	}
+	// Then a plain FM signal: after a check of each digital stop, the FM stop holds (14 s: the scan may be anywhere in
+	// the zone when the signal starts, and a check of the four digital stops takes about 3.5 s)
+	far_carrier = true;
+	uint16_t held[8] = { 0 };
+	uint32_t last_ms = 0;
+	for (uint32_t t = 0; t < 14000; t += 60) {
+		run(60);
+		bool hold = sm.view.scan_phase == SCAN_PH_HOLD;
+		if (hold && !sm.view.vfo && sm.view.channel_number < 8) {
+			held[sm.view.channel_number]++;
+		}
+		last_ms = hold && sm.view.channel_number == 2 ? last_ms + 60 : 0;
+	}
+	if (last_ms < 3000) {
+		printf("  every mode after calls, FM signal: held on channel %u for %u ms at the end; holds FM %u P25 %u "
+		       "DMR %u NXDN %u YSF %u\n", sm.view.channel_number, last_ms, held[2], held[3], held[4], held[5], held[6]);
+	}
+	CHECK(last_ms >= 3000 && held[3] == 0 && held[4] == 0 && held[5] == 0 && held[6] == 0);
+	far_carrier = false;
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(100);
+	far_hz = 0;
+	setup_codeplug();
+	p25_defaults();
+	nxdn_defaults();
+}
 #endif
 #if CONFIG_DUAL_WATCH
 // Dual watch with a stored NXDN channel on one side: the receiver alternates onto it and a call that plays holds the
@@ -11417,6 +11600,7 @@ static void test_nxdn(void)
 	test_nxdn_scan();
 #if CONFIG_P25
 	test_scan_every_mode();
+	test_scan_every_mode_after_calls();
 #endif
 #if CONFIG_DUAL_WATCH
 	test_nxdn_dual();
@@ -15141,6 +15325,9 @@ int main(void)
 	test_ui_requests();
 	test_pending_talk_target();
 	test_ui_glue();
+#if CONFIG_FM && CONFIG_DMR
+	test_monitor_latch_fm_to_dmr();
+#endif
 	test_position();
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
