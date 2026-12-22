@@ -336,20 +336,35 @@ test("slow cable mode: a cable pulled while the answers go out ends the wait wit
 	assert.equal(unhandled.length, 0);
 });
 
+// Simulated time for tests that depend on a few tens of ms: a busy computer can pause this process for longer than that.
+// The clock moves 1 ms per turn of the event loop, so only the times in a test decide its result
+const simulateTime = (t) => t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+async function simulated(t, wait) {
+	let running = true;
+	const result = wait().finally(() => { running = false; });
+	result.catch(() => {});	// the caller gets the rejection, once the loop has ended
+	while (running) {
+		await new Promise(setImmediate);
+		t.mock.timers.tick(1);
+	}
+	return result;
+}
+
 test("slow cable mode: the answer sent ahead every 30 ms gets the load through the same slow cable", async (t) => {
 	const { r } = await radio("stock", { romWindow: 40, faults: { slowCable: 60 } });
 	t.after(() => r.stop());
+	simulateTime(t);
 	const s = new Stub(r.stream, { log: quiet });
 	const writes = [];
 	const write = r.stream.write.bind(r.stream);
-	r.stream.write = (d) => { writes.push(performance.now()); return write(d); };
+	r.stream.write = (d) => { writes.push(Date.now()); return write(d); };
 	setTimeout(() => r.powerOn(), 300);	// the answers sent before power-on reach a radio that is off: lost, as on the radio
-	const got = await s.waitForRom(5000, { repeat: 30 });
+	const got = await simulated(t, () => s.waitForRom(5000, { repeat: 30 }));
 	assert.deepEqual(got, { answered: true });
 	const gaps = writes.slice(1).map((x, i) => x - writes[i]);
 	assert.ok(gaps.every((g) => g >= 25 && g < 80), `sent every 30 ms (${gaps.map(Math.round)})`);
 	const n = writes.length;
-	await s.loadThroughRom(stubs.image, stubs.load, () => {}, { answered: true });
+	await simulated(t, () => s.loadThroughRom(stubs.image, stubs.load, () => {}, { answered: true }));
 	assert.equal(r.state, "stub");
 	assert.ok(writes.length > n, "the blocks followed; the repeating stopped when the greeting came");
 	assert.ok(s.repeated);
@@ -377,20 +392,6 @@ test("slow cable mode: a ROM that took an earlier answer is found by its NAK of 
 	await s.loadThroughRom(stubs.image, stubs.load, () => {}, { answered: true });
 	assert.equal(r.state, "stub");
 });
-
-// Simulated time for the boot ROM waits below: they tell line quiet of 15 to 300 ms apart, which a busy computer's own
-// pauses can exceed. The clock moves 1 ms per turn of the event loop, so only the times in a test decide its result
-const simulateTime = (t) => t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-async function simulated(t, wait) {
-	let running = true;
-	const result = wait().finally(() => { running = false; });
-	result.catch(() => {});	// the caller gets the rejection, once the loop has ended
-	while (running) {
-		await new Promise(setImmediate);
-		t.mock.timers.tick(1);
-	}
-	return result;
-}
 
 test("boot ROM wait: the ROM giving up with no greeting seen ends the wait at once, saying the radio started", async (t) => {
 	simulateTime(t);
