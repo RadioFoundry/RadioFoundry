@@ -23,6 +23,7 @@ export const CABLES = CABLE_FILTERS;
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
 export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, REBOOT: 0x0D, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+const VERSION_BUILD = 1;	// VERSION's request byte: start=, preset= and off= alone (debuglink.md 3.1)
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -433,7 +434,11 @@ export class Link {
 	}
 
 	async version() {
-		return parseKv(new TextDecoder().decode(await this.request(CMD.VERSION)));
+		const ask = async (...part) => parseKv(new TextDecoder().decode(await this.request(CMD.VERSION, new Uint8Array(part))));
+		const v = await ask();
+		// off= too long for the reply: the build's keys alone. Firmware from before that request sends the first reply again
+		if (v.preset === undefined || v.off !== undefined) return v;
+		return { ...v, ...await ask(VERSION_BUILD).catch(() => ({})) };
 	}
 
 	// HWOPT LIST (debuglink.md 3.25): [{name, value (-1: none stored), restart, choices, state}]; state ok, ask,
