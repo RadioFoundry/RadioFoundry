@@ -2172,7 +2172,7 @@ nandBlocksTest: nandBlocksTest.c $(NBLK) $(ROOT)/drivers/flash/nand_blocks/nand_
 # the ID database's edges, erase and replace routed by owner, the range refusing foreign data while the sectors keep
 # working, the late mount, sector_blocks, a board's own range, the mutex around every chip access
 NSTORE  := $(ROOT)/drivers/flash/nand_store/nand_store.c $(ROOT)/drivers/flash/nand_sectors/nand_sectors.c $(NBLK) \
-           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c
+           $(ROOT)/drivers/flash/spi_nand/spi_nand_bbt.c $(ROOT)/drivers/flash/spi_nand/spi_nand_lut.c
 TESTS   += nandStoreTest
 nandStoreTest: nandStoreTest.c $(NSTORE) $(ROOT)/drivers/flash/nand_store/nand_store.h \
                $(ROOT)/drivers/flash/nand_sectors/nand_sectors.h $(ROOT)/drivers/flash/nand_blocks/nand_blocks.h \
