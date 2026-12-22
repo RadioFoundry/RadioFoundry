@@ -122,7 +122,7 @@ example). `board.mk` holds the build's side: `BUILD_OPTIONS := BAND` and `BAND_V
 |---|---|
 | `name` | The make variable (`BAND`) |
 | `title`, `help` | The question the site and rfoundry ask, and how to tell the answer |
-| `values` | A list of `{ id, title, text, board_name }`: the make value, its label and description, the name the radio reports on the debug link |
+| `values` | A list of `{ id, title, text, board_name, stock_pattern }`: the make value, its label and description, the name the radio reports on the debug link, and (optional) a regular expression matched in full against `flash.stock_versions`: the original firmware the value's hardware runs. With patterns, `check` requires each listed version to match exactly one value, and the web flasher asks the user to confirm the label when the version picked matches another value than the one chosen, before the install continues |
 
 The Makefile defines `RFOUNDRY_<NAME>_<VALUE>` as 1 or 0 for every value. A value other than the default adds `-<value>`
 to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<id>-vhf/rfoundry_<id>-vhf.bin`.

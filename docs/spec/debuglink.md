@@ -88,7 +88,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | Cmd | Name | Request payload | Reply payload after the status |
 |---|---|---|---|
 | `0x01` | PING | anything, up to 64 bytes | the same bytes |
-| `0x02` | VERSION | none | key=value text (3.1) |
+| `0x02` | VERSION | none, or part u8 (3.1) | key=value text (3.1) |
 | `0x03` | GET_DIAG | [first line u8], default 0 | ms u32, next u8, text lines (3.2) |
 | `0x04` | RESET_COUNTERS | none | ms u32: the firmware clock at the reset |
 | `0x05` | SCREENSHOT | offset u32 + format u8 (packed); none, or offset u32 + length u16 (RGB565) | the frame buffer header and a chunk (3.3) |
@@ -174,7 +174,9 @@ a variant's, the start language aside, it also sets `RFOUNDRY_PRESET` to that va
 `start=` is the build's start language (`CONFIG_LANG_DEFAULT_<CODE>`, `en` without one): the language shown until
 the user picks one in Settings. `off=` can't carry it, since a start-language switch added after the build is in
 neither list, and an update keeps it; builds before it don't send it. `preset=` and `off=` come last, so a list
-too long for the reply drops only itself. Older builds send neither. All three come from `core/hostlink/build_info.c`, as
+too long for the reply drops only itself. With the request byte `1` (`DL_VERSION_BUILD`) the reply is `start=`,
+`preset=` and `off=` alone, which leaves nearly 1,000 bytes for the list. A host asks for it when `preset=` comes
+without `off=`. Older firmware ignores the byte and sends the full reply again; so does a build for any other value. Older builds send neither. All three come from `core/hostlink/build_info.c`, as
 does `features=`, and a build without the debug link sends them too, from the stub entry's listener
 ([stub-entry.md](stub-entry.md) 2).
 

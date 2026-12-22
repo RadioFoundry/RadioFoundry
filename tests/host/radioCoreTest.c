@@ -1299,7 +1299,13 @@ static void test_channel_step(void)
 	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0);
 	req(RREQ_CH_STEP, -1);			// wraps backwards
 	CHECK(sm.view.channel_number == 5);
-	req(RREQ_CH_STEP, -2);
+	int rx_calls = hw.rx_calls;
+	req(RREQ_CH_STEP, -2);			// one tune for a turn of several steps
+	CHECK(sm.view.channel_number == 2 && hw.rx_calls == rx_calls + 1);
+	rx_calls = hw.rx_calls;
+	req(RREQ_CH_STEP, 3);			// skips the empty slot 3 inside the turn
+	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0 && hw.rx_calls == rx_calls + 1);
+	req(RREQ_CH_STEP, -3);
 	CHECK(sm.view.channel_number == 2);
 	req(RREQ_ZONE_POS, 3);
 	CHECK(sm.view.channel_number == 4);
@@ -10001,9 +10007,12 @@ static void test_p25_trunk_tx(void)
 	req(RREQ_ZONE_POS, 3);
 	run(800);
 	CHECK(site.reg_rx == registered && site.aff_rx == 2 && site.dereg_rx == 0);
-	req(RREQ_ZONE_POS, 2);
+	// One turn from channel 4 through FM channels 5, 1 and 2 to channel 3 on the same site.
+	req(RREQ_CH_STEP, 4);
+	CHECK(!sm.p25_pending && sm.view.channel_number == 3);
 	run(800);
-	CHECK(site.reg_rx == registered && site.aff_rx == 3 && site.last.tg == 201 && v->treg == P25_REG_READY);
+	CHECK(site.reg_rx == registered && site.aff_rx == 3 && site.dereg_rx == 0 &&
+	      site.last.tg == 201 && v->treg == P25_REG_READY);
 
 	// PTT: the request, the grant, the call on the voice channel's transmit frequency, then back
 	site.ans_req = SITE_ANS_ACCEPT;
@@ -10067,9 +10076,9 @@ static void test_p25_trunk_tx(void)
 	req(RREQ_PTT, 0);
 	sm.set.tx_inhibit = false;
 
-	// Leaving for FM: send on the old control channel and wait for the matching answer.
-	req(RREQ_ZONE_POS, 0);
-	CHECK(sm.p25_pending && hw.rx_hz == TS_CC1);
+	// Step past group 202 and the first FM channel. Wait on control, then tune channel 1.
+	req(RREQ_CH_STEP, 3);
+	CHECK(sm.p25_pending && sm.view.channel_number == 3 && hw.rx_hz == TS_CC1);
 	run(700);
 	CHECK(site.dereg_rx == 1 && site.last.src == 4321 && site.last.wacn == TS_WACN &&
 	      site.last.sysid == TS_SYSID && site.last.opcode == 0x2B && hw.tx_hz == TS_CC1 + TS_OFFSET);

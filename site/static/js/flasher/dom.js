@@ -19,6 +19,12 @@ export const API = "https://api.radiofoundry.org/v1/";
 // An error with a catalog text that keeps its key: reports group by the key, not by the translated text
 export const keyedError = (key, args) => Object.assign(new Error(t(key, args)), { key });
 
+// A string with nodes in it (a link inside a sentence): nodes {name: node, text or a list of them} for its {name}
+// placeholders, fmt as for t(). A list for h()
+export function tNodes(key, nodes, fmt = {}) {
+	return t(key, fmt).split(/(\{\w+\})/).flatMap((part) => nodes[part.slice(1, -1)] ?? [part]);
+}
+
 export function h(tag, attrs = {}, ...children) {
 	const el = document.createElement(tag);
 	for (const [k, v] of Object.entries(attrs || {})) {
