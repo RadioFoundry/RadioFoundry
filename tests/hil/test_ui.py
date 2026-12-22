@@ -443,13 +443,14 @@ def test_quick_vox_toggle(home):
     leave_quick(r)
 
 
-@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ui_navigation")
 @pytest.mark.needs_switch("DMR")
 def test_picker_focus_target(home):
     """The talk target picker tells the radio core which row has the focus (the one-shot PTT target); long BACK
-    clears it. Nothing transmits: the one-shot only arms on PTT (radio_tx tests key it)."""
-    r = dmr_home(home)
+    clears it. Nothing transmits: the one-shot only arms on PTT (radio_tx tests key it). On the DMR VFO, whose talk
+    target is always a row: the HIL zone's channel has no contact, so its picker can hold text rows only."""
+    r = home
+    r.dmr_vfo()
     r.press("tt")
     s = wait_screen(r, "picker", "the talk target picker")
     if as_int(s.get("ui.count"), 0) < 2:
