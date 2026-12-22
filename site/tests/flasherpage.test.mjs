@@ -338,6 +338,21 @@ const updatePage = async ({ gone, extra = [], lacks = [], preset = "full", tooBi
 const allSent = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((x) => JSON.parse(x).features);
 const sentFeatures = (p) => allSent(p)[0];
 
+test("a custom build without off= is Not known, and Edit Build starts without the feature the radio lacks", async () => {
+	const rep = fixture("features.json").reported, full = CARD.config.full;
+	const has = full.filter((n) => rep.includes(n) && !n.startsWith("P25"));
+	assert.ok(full.includes("P25"));
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { preset: "custom", off: null, time: 1797206400, features: has.join(",") }) });
+	await p.press("Connect", 300);
+	await p.until(/Not known/);
+	assert.match(p.text(), /can read only part of your radio's custom build/);
+	await p.press("Next", 300);
+	await p.press("Build Firmware", 300);
+	const body = p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b)).at(-1);
+	assert.deepEqual(body.features.filter((n) => n.startsWith("P25")), [], "P25 isn't built back in");
+	assert.ok(body.features.includes("DMR"));
+});
+
 test("an update of a preset that lost a feature says so in one line, and Edit Build keeps the feature", async () => {
 	const gone = [LEFT.off[0]];
 	let { p, now } = await updatePage({ gone, extra: gone });

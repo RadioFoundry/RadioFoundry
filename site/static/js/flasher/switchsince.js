@@ -55,3 +55,11 @@ export function knownAt(names, gitTime) {
 	const had = new Set(SINCE.filter(([since]) => since <= at).flatMap(([, list]) => list.split(",")));
 	return new Set(names.filter((n) => had.has(n) || startKnownAt(n, at)));
 }
+
+// The switches features= named only later than they came into the tree, with the build time from which it does: missing
+// from an older build's features=, one of these may still be on
+const NAMED_SINCE = {
+	CHANNEL_LIST: 1794113386, UI_SETTINGS: 1794113386, GPS: 1794442869, KEY_ASSIGN: 1796791384, NET_WEBCTL: 1796791384,
+	BT_HOSTLINK: 1797911185,
+};
+export const namedAt = (name, gitTime) => !NAMED_SINCE[name] || Number(gitTime) >= NAMED_SINCE[name];

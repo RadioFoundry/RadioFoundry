@@ -463,6 +463,25 @@ test("a custom build whose off= didn't fit is never taken for a preset, however 
 	assert.equal(currentBuild(probe({ git: "aaaa111" }, "A,C"), RADIO, RELEASES, REPORTED).preset, "amateur");
 });
 
+test("a custom build without off= starts from the closest variant with what features= says it has and lacks", () => {
+	const feats = ["FM", "P25", "P25_PHASE2", "SNMP", "NET_WEBCTL", "FONT_AA", "BENCH_DIAG"].map((name) => ({ name, group: name === "BENCH_DIAG" ? "Bench" : "Radio",
+		needs: { all: name === "P25_PHASE2" ? ["P25"] : [], any: [] } }));
+	const radio = { ...RRADIO, unsupported: [], config: { full: ["FM", "P25", "P25_PHASE2", "NET_WEBCTL", "FONT_AA"] } };
+	const run = (git_time, features, preset = "custom") => {
+		const cur = currentBuild(probe({ git: "abc", git_time, ...(preset ? { preset } : {}) }, features), radio, [],
+			["FM", "P25", "SNMP", "NET_WEBCTL", "BENCH_DIAG"], null, feats);
+		const s = new Selection(radio, feats, [{ id: "full" }]);
+		planUpdate(cur, s);
+		return [cur.kind, [...s.on].sort().join()];
+	};
+	assert.deepEqual(run("1797206400", "FM,NET_WEBCTL"), ["unknown", "FM,FONT_AA,NET_WEBCTL"], "P25 stays off, and what needs it");
+	assert.deepEqual(run("1797206400", "FM,P25,SNMP,BENCH_DIAG"), ["unknown", "FM,FONT_AA,P25,P25_PHASE2,SNMP"], "an extra feature stays on, a test switch doesn't");
+	assert.deepEqual(run("1796000000", "FM,P25"), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "a build that couldn't name it yet");
+	assert.deepEqual(run("1794890000", "FM"), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "a feature newer than the build");
+	assert.deepEqual(run("1797206400", ""), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "no features= at all");
+	assert.deepEqual(run("1797206400", "FM,NET_WEBCTL", null), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "only a build that says custom");
+});
+
 test("a switch the table doesn't have yet: what the radio or its release says decides, else the page says it can't tell", () => {
 	const feats = [...RFEATS, ...["LATER", "LATER_FULL"].map((name) => ({ name, group: "Radio", needs: { all: [], any: [] } }))];
 	const radio = { ...RRADIO, config: { full: [...RRADIO.config.full, "LATER_FULL"] } };

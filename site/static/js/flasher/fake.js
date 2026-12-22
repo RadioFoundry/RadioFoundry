@@ -785,8 +785,8 @@ export class FakeRadio {
 // simulation for (the practice Update of an AnyTone radio, which then goes on through its update mode), and the page's
 // tests. answer(bytes) is what the radio sends back; stream() is a link.js stream to it
 export class FakeVersionRadio {
-	constructor(name, { git = "1a2b3c4d", preset = "full", off = "" } = {}) {
-		Object.assign(this, { name, git, preset, off });	// off: null leaves it out, as a list too long for the reply
+	constructor(name, { git = "1a2b3c4d", preset = "full", off = "", features = "FM,DMR", time = null } = {}) {
+		Object.assign(this, { name, git, preset, off, features, time });	// off: null leaves it out, as a list too long for the reply
 		this.asked = [];	// the commands received, in order
 	}
 
@@ -794,7 +794,7 @@ export class FakeVersionRadio {
 		return concat(...parseFrames(req).map((f) => {
 			this.asked.push(f.cmd);
 			if (f.cmd !== 0x02) return frame(f.cmd | 0x80, f.seq, new Uint8Array([1]));
-			const text = `proto=1\ngit=${this.git}\nboard=${this.name}\nfeatures=FM,DMR\ndisplay=160x128x16\npreset=${this.preset}\n${this.off === null ? "" : `off=${this.off}\n`}`;
+			const text = `proto=1\ngit=${this.git}\n${this.time ? `git_time=${this.time}\n` : ""}board=${this.name}\nfeatures=${this.features}\ndisplay=160x128x16\npreset=${this.preset}\n${this.off === null ? "" : `off=${this.off}\n`}`;
 			return frame(0x82, f.seq, concat(new Uint8Array([0]), new TextEncoder().encode(text)));
 		}), new Uint8Array(0));
 	}

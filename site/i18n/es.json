@@ -479,6 +479,7 @@
  "flash.update.build": "Compilación",
  "flash.update.build_unknown": "Desconocida",
  "flash.update.unknown_text": "Revisa las funciones en la siguiente pantalla. Hemos empezado con {variant}, que parece lo más parecido a lo que tu radio tiene ahora. Las próximas actualizaciones recordarán lo que elijas.",
+ "flash.update.unknown_custom": "Revisa las funciones en la siguiente pantalla. Esta página solo puede leer una parte de la compilación personalizada de tu radio, así que hemos seleccionado lo que pudimos reconocer y hemos completado el resto con {variant}. Las próximas actualizaciones recordarán lo que elijas.",
  "flash.update.edit_build": "Editar compilación",
  "flash.update.keep_build": "Mantener la compilación de la radio",
  "flash.update.optional.one": "{names} ahora es opcional y ya no forma parte de la configuración predefinida que elegiste, «{variant}». Para conservar esta función, selecciona {edit}.",

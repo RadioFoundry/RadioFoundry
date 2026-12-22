@@ -182,7 +182,8 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
    - If the new release can't support one of your custom build's features on this radio, the installer names the
      feature and turns it off.
    - If the installer can't tell which features the radio has, it asks you to check them on the next screen. It
-     starts with the closest match, and future updates remember what you choose.
+     starts with the closest preset. For a custom build, the features the installer could read are already set to match
+     the radio. Future updates remember what you choose.
    - The radio keeps the language it starts in. If an earlier update may have changed it by mistake, the installer
      asks whether to keep that language or start in English.
 3. **Save a backup first** is optional and off. An update keeps the channels, settings, calibration and codec.

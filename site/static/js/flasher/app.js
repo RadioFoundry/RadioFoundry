@@ -148,6 +148,7 @@ const initialState = () => ({
 	useId: null,		// the flash log's id for this use (see useId)
 	openGroups: new Set(),	// feature groups expanded on the build step
 	showFeatures: true,	// Edit Build of an update: its list of features is open
+	unknownKey: null,	// the selection an update starts from when the radio doesn't say its build: not shown as its build
 	editFrom: null,		// the selection Edit Build started from: {key, names: the features kept that its preset left out}
 	allNames: false,	// the update step lists every feature it names (nameList)
 	openTip: null,		// the feature whose ⓘ bubble is open
@@ -1060,6 +1061,7 @@ async function connectForUpdate(status) {
 		S.current = { probe: S.now.probe, kind: "unknown", guess: "full", old: [] };
 		S.decided = {};
 		S.editBuild = true;
+		S.unknownKey = selectionKey(S.selection);
 		diag.note("update: loader left running", { board: r.id, committed: S.now.left.committed, codec: S.now.probe.codec });
 		return;
 	}
@@ -1083,6 +1085,7 @@ async function connectForUpdate(status) {
 	const plan = planUpdate(S.current, S.selection, S.decided);
 	// a build the radio doesn't say: the build step, starting from the closest variant
 	S.editBuild = S.current.kind === "unknown";
+	S.unknownKey = S.editBuild ? selectionKey(S.selection) : null;
 	S.editFrom = null;
 	S.showFeatures = true;
 	diag.note("update: radio", { board: p.board, git: p.git, git_time: p.version?.git_time ?? null, said: p.version?.preset ?? null,
@@ -1169,7 +1172,7 @@ function updateView() {
 			return !codes.length ? vtitle(id) : t("flash.update.with_lang", { build: vtitle(id),
 				language: new Intl.ListFormat(LANG, { type: "conjunction" }).format(codes.map(languageName)) });
 		};
-		const buildText = cur.kind === "unknown" && !S.editBuild ? t("flash.update.build_unknown") : plan.preset ? presetText(plan.preset) : t("flash.build.custom");
+		const buildText = cur.kind === "unknown" && S.unknownKey === selectionKey(S.selection) ? t("flash.update.build_unknown") : plan.preset ? presetText(plan.preset) : t("flash.build.custom");
 		// to the build step, starting from what the radio has: its own build, with the features its variant no longer
 		// includes. A backup asked for first and not made yet stays on this page: Next waits for it as usual
 		// over: the build that turned out too big, for the build step to say so. The user chooses what to turn off there
@@ -1228,7 +1231,7 @@ function updateView() {
 				h("dt", {}, t("flash.update.version")), h("dd", {}, S.now.left ? updateVersion() : t("flash.update.from_to", { from: firmwareName(p.version), to: updateVersion() })),
 				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : edit, optional, unsure, dropped)),
 			S.now.left ? leftNotice(status, () => { S.now = null; draw(); })
-				: cur.kind === "unknown" ? notice(t("flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
+				: cur.kind === "unknown" ? notice(t(p.version?.preset === "custom" ? "flash.update.unknown_custom" : "flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
 			S.editBuild ? null : startAsk, S.now.left ? null : backup, backupPanel, image, status));
 		const busy = building && !S.build.error;
 		const go = async () => {

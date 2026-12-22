@@ -479,6 +479,7 @@
  "flash.update.build": "Build",
  "flash.update.build_unknown": "Not known",
  "flash.update.unknown_text": "Please check the features on the next screen. We've started you with {variant}, which looks closest to what your radio has now. Future updates will remember what you choose.",
+ "flash.update.unknown_custom": "Please check the features on the next screen. This page can read only part of your radio's custom build, so we've matched what we could and filled in the rest from {variant}. Future updates will remember what you choose.",
  "flash.update.edit_build": "Edit Build",
  "flash.update.keep_build": "Keep the Radio's Build",
  "flash.update.optional.one": "{names} is now optional and is no longer included in your selected build preset, “{variant}”. To keep this feature, select {edit}.",

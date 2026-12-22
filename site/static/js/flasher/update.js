@@ -12,7 +12,7 @@
 // match: GET /v1/builds/match), and the start language comes from VERSION start= or that record.
 
 import { START_SINCE, packCode, startCode, startKnownAt } from "./langsuggest.js";
-import { hasTime, knownAt } from "./switchsince.js";
+import { hasTime, knownAt, namedAt } from "./switchsince.js";
 
 // The commit time (#643) from which the build service says preset=<variant> for a build that is one. An older service
 // build says custom whatever it is, so one with all of a variant and something more is that variant from before a
@@ -44,6 +44,7 @@ export function releaseOf(probe, releases) {
 //   {kind: "custom", off, old}           a build of its own, every switch known
 //   {kind: "unknown", guess, old}        older firmware whose features= list fits no one variant, or a custom build that
 //                                        doesn't say its off=; guess: the closest
+//                                        lacks: for that custom build, the switches it knew that features= would name
 // start: the start-language switches it has on (planUpdate keeps them); null: not known (the off= rule applies)
 // startAsk: start switches an earlier update may have turned on by mistake (an Update asked for this build, or no record
 // says whether it has them, and the firmware doesn't say start=): the user keeps the language or goes back to English, decided[START_KEEP]
@@ -120,7 +121,9 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	const exact = scored.filter((c) => c.miss === 0);
 	// a custom build whose off= didn't fit: features= names some of the switches only, so equal there is not equal
 	if (exact.length === 1 && v.preset !== "custom") return { ...said, kind: "preset", preset: exact[0].id, off: null, old, ...told };
-	return { ...said, kind: "unknown", guess: scored[0]?.id || "full", old, ...told };
+	const lacks = v.preset === "custom" && byTime && have.size
+		? [...rep].filter((n) => byTime.has(n) && namedAt(n, v.git_time) && !have.has(n)) : [];
+	return { ...said, kind: "unknown", guess: scored[0]?.id || "full", lacks, old, ...told };
 }
 
 // The start switches a VERSION start= code means: none for English
@@ -176,7 +179,8 @@ function knownBefore(cur, probe) {
 //           optional: features the radio has and the variant no longer includes: [{name, parts}], parts: the ones that
 //           need it. The page says so, and Edit Build starts with them on
 //   custom: the same switches; added: the features since that Full includes, unless one needs a feature the build has off
-//   unknown: the closest variant, for the build step to show
+//   unknown: the closest variant, for the build step to show; for a custom build, with what features= says it has and
+//            lacks
 // unsure: the switches left out that the radio's build may have had (currentBuild unsure), for the page to say so
 // A custom build's kept features bring what they need now: a new switch is in added, one the build had off in needed.
 // dropped: [{name, blockers}] the build had on that this release can't build on the radio, because something it now
@@ -205,6 +209,11 @@ function planSwitches(cur, sel) {
 	const none = { optional: [], needed: [], dropped: [] };
 	if (cur.kind === "unknown") {
 		sel.useVariant(variants.includes(cur.guess) ? cur.guess : "full");
+		if (cur.probe?.version?.preset === "custom") {
+			const test = testSwitches(sel.features);
+			for (const n of cur.on || []) if (sel.byName[n] && !test.has(n) && !sel.on.has(n) && sel.supported(n)) sel.set(n, true);
+			for (const n of cur.lacks || []) if (sel.on.has(n) && !sel.required(n)) sel.set(n, false);
+		}
 		return { ...none, preset: null, added: [] };
 	}
 	if (cur.kind === "preset" && variants.includes(cur.preset)) {
