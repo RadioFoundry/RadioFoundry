@@ -231,7 +231,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	codeplug_sys_entry_t e;
 	codeplug_kv_cursor_t c;
 	uint8_t ctl_n[P25_CP_CTL_MAX], iden_n[P25_CP_IDEN_MAX];
-	uint8_t serial;
+	uint8_t serial, walks = 0;
 	int num;
 	do {	// again if a key was written meanwhile: that ends the walk, and the entries left would be missing
 		serial = codeplug_kv_serial();
@@ -263,7 +263,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 				p25_iden_decode(b, e.len, &out->iden[e.group]);
 			}
 		}
-	} while (serial != codeplug_kv_serial());
+	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
 
 	uint32_t tg;
 	bool unit;
