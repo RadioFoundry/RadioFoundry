@@ -13,6 +13,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../config.h"
+#if CONFIG_NXDN_AES
+#include "nxdn_aes.h"
+#endif
 #include "../air/air_framer.h"
 #include "../fec/conv.h"
 
@@ -192,6 +196,9 @@ typedef struct {
 	bool late;		// joined after its first frame: the fields came from the SACCH superframe
 	bool have_vcall;	// the fields below are in
 	bool iv;		// a VCALL_IV was seen (DES or AES)
+#if CONFIG_NXDN_AES
+	bool aes_ready;		// synchronized to a voice session
+#endif
 	nxdn_vcall_t vcall;
 	int16_t rssi_dbm;
 } nxdn_call_t;
@@ -227,10 +234,22 @@ typedef struct {
 	bool sf_vcall_seen;
 	uint8_t ran_next;		// a SACCH's RAN other than the call's, + 1, until the next SACCH confirms it (0: none)
 	uint16_t scramble_key;		// zero disables NXDN scramble decryption
+#if CONFIG_NXDN_AES
+	aes256_ctx_t aes_key;
+	nxdn_ofb_t aes;
+	uint64_t aes_pending;
+	uint64_t aes_seed;
+	uint32_t aes_t_us;
+	uint8_t aes_half, aes_part;
+	bool aes_have_key, aes_have_time;
+#endif
 	nxdn_call_stats_t stats;
 } nxdn_call_rx_t;
 
 void nxdn_call_rx_init(nxdn_call_rx_t *c, uint8_t ran, const nxdn_call_sink_t *sink, void *ctx);
+#if CONFIG_NXDN_AES
+void nxdn_call_rx_clear_aes(nxdn_call_rx_t *c);
+#endif
 // A frame from a modem that decodes the air interface itself (hal_nxdn_modem.h): its LICH, RAN (-1 none) and layer 3
 // messages, n of them; sacch[i]: msg[i] is a superframe's SACCH message, else a FACCH1. fails: blocks lost to CRC
 void nxdn_call_rx_decoded(nxdn_call_rx_t *c, uint8_t lich, int8_t ran, int16_t rssi_dbm, const uint8_t (*msg)[NXDN_FACCH1_BYTES],
@@ -252,9 +271,20 @@ typedef struct {
 	uint8_t msg[NXDN_FACCH1_BYTES];	// VCALL, as FACCH1 and SACCH carry it
 	uint8_t rel[NXDN_FACCH1_BYTES];	// TX_REL
 	uint8_t frame[NXDN_FRAME_BYTES];
+#if CONFIG_NXDN_AES
+	nxdn_ofb_t aes;
+	uint64_t aes_seed;
+	uint16_t aes_sessions;
+	uint8_t aes_iv[NXDN_FACCH1_BYTES];
+	bool aes_second;
+#endif
 } nxdn_call_tx_t;
 
 void nxdn_call_tx_begin(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600);
+#if CONFIG_NXDN_AES
+bool nxdn_call_tx_begin_aes(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600,
+			  const aes256_ctx_t *key, uint64_t seed);
+#endif
 uint16_t nxdn_call_tx_ready(const nxdn_call_tx_t *t, uint16_t *first);
 const uint8_t *nxdn_call_tx_syms(const nxdn_call_tx_t *t);
 void nxdn_call_tx_sent(nxdn_call_tx_t *t, uint16_t n);

@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decodeArea, getValue, setValue, putArea, KV_ADDR, KV_SIZE } from "../static/js/codeplug/kv.js";
-import { decode, encode, empty, newChannel, newContact, remove, validate, numberAll } from "../static/js/codeplug/model.js";
+import { decode, encode, protectModeTx, empty, newChannel, newContact, remove, validate, numberAll } from "../static/js/codeplug/model.js";
 import { MODE_KEY, decodeTag, encodeTag, newSystem, setKind, syncModes, decodeSystemRecord, identityKey, countSecrets, withoutSecrets } from "../static/js/codeplug/channelmodes.js";
 import { KINDS, SYSTEM_TYPES, offeredKinds, offeredTypes, kindName } from "../static/js/codeplug/modes.js";
 import { nameCheck } from "../static/js/codeplug/modebytes.js";
@@ -759,7 +759,89 @@ test("a qdmr file that drops a system ahead of a Tier III one keeps the Tier III
 
 // --- Encrypted TX on amateur frequencies (docs/user/04-programming.md) ---
 
+test("NXDN: AES and scrambler keys with the same ID select distinct ciphers and round-trip", () => {
+	const { m, a } = nxdnSample();
+	const system = newSystem(m, 4, "Mixed");
+	const key = "AB".repeat(32);
+	system.trafficKeys = [{ id: 7, seed: 4321 }, { id: 7, algorithm: 3, key }];
+	m.systems.push(system);
+	numberAll(m);
+	a.system = system;
+	const tx = channelForm(m, (value) => value).find((field) => field.key === "k4.txKeyId");
+	assert.deepEqual(tx.options(a).map(([value]) => value), [null, 7, 0x307]);
+	tx.set(a, 0x307);
+	assert.equal(a.params.txCipher, 3);
+	assert.equal(a.params.txKeyId, 7);
+	assert.ok(!has(validate(m), "nxdn_missing_tx_key", a));
+	const img = encode(m);
+	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic + 1)), "0003070000" + key);
+	const roundTrip = decode(img);
+	assert.equal(roundTrip.channels[0].params.txCipher, 3);
+	assert.equal(roundTrip.systems[0].trafficKeys[1].key, key);
+	assert.deepEqual(encode(roundTrip).bytes, img.bytes);
+	system.trafficKeys.pop();
+	assert.ok(has(validate(m), "nxdn_missing_tx_key", a));
+	tx.set(a, 7);
+	assert.equal(a.params.txCipher, undefined);
+	assert.ok(!has(validate(m), "nxdn_missing_tx_key", a));
+	assert.equal(countSecrets(img.bytes), 2);
+	withoutSecrets(img.bytes);
+	assert.equal(countSecrets(img.bytes), 0);
+});
+
 import { AMATEUR_HZ } from "../static/js/codeplug/channelmodes.js";
+
+test("NXDN: outgoing codeplugs require support for the selected TX cipher", () => {
+	const { m, a, b } = nxdnSample();
+	const clear = newChannel({ name: "Clear", rxHz: 451250000, txHz: 451250000 });
+	m.channels.push(clear);
+	setKind(m, clear, 4);
+	a.params = { ...a.params, txKeyId: 0, txCipher: 3 };
+	a.baseOwn = true;
+	a.rxOnly = false;
+	b.params = { ...b.params, txKeyId: 0 };
+	const draft = encode(m);
+	for (const [features, aesTx, scramblerTx] of [
+		[null, false, false],
+		["", false, false],
+		["NXDN,DMR_AES", false, false],
+		["NXDN_AES,NXDN_SCRAMBLER", false, false],
+		["NXDN,NXDN_SCRAMBLER,", false, true],
+		["NXDN,NXDN_AES,", true, false],
+		["NXDN,NXDN_AES,NXDN_SCRAMBLER,", true, true],
+	]) {
+		const image = protectModeTx(draft.clone(), features);
+		const [aes, scrambler, clear] = decode(image).channels;
+		assert.equal(aes.tagTx, true, features);
+		assert.equal(Boolean(aes.tagRaw[4] & 1), aesTx, features);
+		assert.equal(aes.rxOnly, !aesTx, features);
+		assert.equal(scrambler.tagTx, true, features);
+		assert.equal(Boolean(scrambler.tagRaw[4] & 1), scramblerTx, features);
+		assert.equal(scrambler.rxOnly, true, features);
+		assert.equal(clear.tagTx, true, features);
+		assert.equal(aes.params.txCipher, 3);
+		assert.equal(aes.params.txKeyId, 0);
+	}
+	assert.equal(a.tagTx, true);
+	assert.equal(a.rxOnly, false);
+	assert.equal(b.tagTx, true);
+	assert.deepEqual(encode(m).bytes, draft.bytes);
+	const portable = decode(protectModeTx(draft.clone(), null));
+	portable.channels[1].tagTx = false;
+	const supported = decode(protectModeTx(encode(portable), "NXDN,NXDN_AES,NXDN_SCRAMBLER"));
+	assert.equal(supported.channels[0].tagRaw[4] & 1, 1, "writing the opened export restores AES TX");
+	assert.equal(supported.channels[1].tagRaw[4] & 1, 0, "an explicit RX Only edit stays in effect");
+});
+
+test("NXDN: an unrecognized or incomplete cipher selection remains receive-only", () => {
+	const { m, a, b } = nxdnSample();
+	a.params = { ...a.params, txKeyId: 7, txCipher: 2 };
+	b.params = { ...b.params, txKeyId: 7, txCipher: 3 };
+	const img = encode(m), entries = area(img), key = MODE_KEY.tag + b.number - 1;
+	putArea(img.bytes, setValue(entries, key, getValue(entries, key).slice(0, -1)));
+	const out = decode(protectModeTx(img, "NXDN,NXDN_AES,NXDN_SCRAMBLER")).channels;
+	assert.deepEqual(out.map((c) => c.tagRaw[4] & 1), [0, 0]);
+});
 
 test("encrypted TX on amateur frequencies: AES and NXDN scrambler channels warn in 144-148, 222-225 and 420-450 MHz, edges included", () => {
 	assert.deepEqual(AMATEUR_HZ, [[144000000, 148000000], [222000000, 225000000], [420000000, 450000000]]);

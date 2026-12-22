@@ -250,7 +250,11 @@ static void make_call(const nxdn_vcall_t *v, uint8_t ran, bool rate9600, uint16_
 	uint16_t sent_voice = 0;
 	bool ended = false;
 
-	nxdn_call_tx_begin(&t, v, ran, NXDN_DIR_INBOUND, rate9600);
+	// The receive fixture can mark dummy voice as encrypted without a real key.
+	nxdn_vcall_t clear = *v;
+	clear.cipher = NXDN_CIPHER_NONE;
+	nxdn_call_tx_begin(&t, &clear, ran, NXDN_DIR_INBOUND, rate9600);
+	nxdn_vcall_build(v, t.msg, sizeof t.msg);
 	while (!nxdn_call_tx_done(&t)) {
 		uint16_t first, n = nxdn_call_tx_ready(&t, &first);
 

@@ -133,6 +133,29 @@ test("channel form: the AES key list follows a change of system and keeps a key 
 	assert.equal(saved.params.id, 2);
 });
 
+test("channel form: RX Only follows the selected NXDN cipher and preserves the user's TX setting", () => {
+	const m = empty(), system = newSystem(m, 4, "Ops");
+	system.trafficKeys = [{ id: 7, seed: 1234 }, { id: 7, algorithm: 3, key: "AB".repeat(32) }];
+	m.systems.push(system);
+	const c = newChannel({ name: "NXDN", rxHz: 451250000, txHz: 451250000 });
+	m.channels.push(c);
+	let saved = null;
+	const form = openForm(channelForm(m, t, { features: "NXDN,NXDN_SCRAMBLER" }), c, (work) => (saved = work));
+	form.pick("mode", kindName(4));
+	form.pick("k4.system", "Ops");
+	const rxOnly = form.input("rxOnly");
+	form.pick("k4.txKeyId", "7 · editor.nxdn.aes256");
+	assert.equal(rxOnly.checked, true);
+	assert.equal(rxOnly.disabled, true);
+	form.pick("k4.txKeyId", "7 · editor.nxdn.scrambler");
+	assert.equal(rxOnly.checked, false);
+	assert.equal(rxOnly.disabled, false);
+	form.pick("k4.txKeyId", "7 · editor.nxdn.aes256");
+	form.save();
+	assert.equal(saved.tagTx, true);
+	assert.equal(saved.params.txCipher, 3);
+});
+
 // ---- The system form (modesview.js), opened as the Systems tab's Edit button opens it
 
 const { systemsTab } = await import("../static/js/editor/modesview.js");
@@ -179,6 +202,31 @@ function openSystem(m, s) {
 	const save = () => dlg.find((e) => e.tagName === "BUTTON" && e.textContent === t("editor.save_record")).click();
 	return { dlg, input, type, row, heads, typeCell, note, save, choices: (key) => input(key).children.map((o) => o.textContent) };
 }
+
+test("NXDN Conventional can save a scrambler key and an AES key with the same ID", () => {
+	const m = empty();
+	const system = newSystem(m, 4, "Mixed NXDN");
+	system.trafficKeys = [{ id: 7, seed: 543 }];
+	m.systems.push(system);
+	numberAll(m);
+	const { dlg, save } = openSystem(m, system);
+	dlg.find((e) => e.tagName === "BUTTON" && e.textContent === `+ ${t("editor.nxdn.add_key")}`).click();
+	const rows = () => dlg.find((e) => e.tagName === "TBODY").children;
+	const field = (key) => rows()[1].find((e) => e.getAttribute("aria-label") === t(key));
+	const algorithm = field("editor.nxdn.algorithm");
+	assert.deepEqual(algorithm.children.map((o) => o.textContent), ["editor.nxdn.scrambler", "editor.nxdn.aes256"]);
+	algorithm.selectedIndex = 1;
+	algorithm.dispatch("change");
+	const key = "A5".repeat(32);
+	for (const [name, value] of [["editor.nxdn.key_id", "7"], ["editor.aes.key", key]]) {
+		const input = field(name);
+		input.value = value;
+		input.dispatch("input");
+	}
+	save();
+	assert.deepEqual(system.trafficKeys.map(({ id, algorithm, seed, key }) => [id, algorithm, seed ?? key]),
+		[[7, 1, 543], [7, 3, key]]);
+});
 
 function trunked() {
 	const m = empty();

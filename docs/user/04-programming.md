@@ -175,8 +175,8 @@ To use the NXDN scrambler:
 
 1. In **Systems**, choose **Add System** and set the type to **NXDN Conventional**. Leave **Radio ID on this system**
    blank to use the **NXDN unit ID** from the **Radio** tab on channels without their own **Own ID**.
-2. Under **Traffic keys**, select **Add key**. Enter a **Key ID** from 0 to 63 and a **Scrambler seed** from
-   1 to 32767. Use each key ID once per system. Radios exchanging scrambled calls need the same key ID and seed.
+2. Under **Traffic keys**, select **Add key**. Choose **Scrambler** as the algorithm. Enter a **Key ID** from 0 to 63 and a
+   **Scrambler seed** from 1 to 32767. Use each key ID once per algorithm and system. Radios exchanging scrambled calls need the same key ID and seed.
 3. Edit an NXDN channel, select the **System**, and choose a **Transmit key**. Choose **Clear** to transmit without
    scrambling while still receiving scrambled calls with matching system keys. Save the channel and write the
    codeplug to the radio.
@@ -185,8 +185,32 @@ The radio shows **ENC** when it plays scrambled voice. If a scrambled call has n
 shows **Encrypted: not played**. If a channel's selected transmit key is missing, pressing PTT on that channel
 does not transmit.
 
-**Show scrambler seeds** reveals the stored values. File exports omit the keys by default. Zone shares omit them
+**Show keys** reveals the stored values. File exports omit the keys by default. Zone shares omit them
 as well.
+
+#### NXDN AES-256
+
+Firmware built with `CONFIG_NXDN_AES` can receive and transmit conventional AES-256 voice.
+AES-256 requires the radio to process NXDN frames in firmware. On radios where the modem
+handles NXDN voice itself, encrypted calls stay muted and PTT on an encrypted channel is refused.
+In an **NXDN Conventional** system, add a traffic key, choose **AES-256** and select its
+Key ID. Enter a 32-byte hexadecimal key or use **Generate**. The same system can contain
+scrambler keys, including one with the same Key ID. The channel's **Transmit key** names both
+the algorithm and ID. The Home screen shows **AES** when the channel selects AES-256 for
+transmit, including in the channel's Dual Watch pane. A missing transmit key or an IV
+reservation still being saved blocks TX.
+When the connected radio does not report support for the selected algorithm, the Codeplug
+Editor writes the channel as **RX Only**. Binary and TFTP exports also mark encrypted NXDN
+channels **RX Only** because the destination firmware is unknown. The editor preserves the
+requested transmit setting in both cases and applies it automatically when writing to a
+radio that supports the selected cipher.
+
+AES protects the voice payload. Unit and group IDs, the RAN, and the cipher and key ID are
+still visible on air. The radio can receive clear calls on an AES channel. AES voice has no
+authentication or replay detection. Anyone who can read the radio's codeplug can retrieve
+its traffic keys. Replace those keys if the radio is lost or before reusing a raw settings
+backup that could restore an older IV reservation. See the [feature matrix](../feature-matrix.md)
+for interoperability status.
 
 #### Encryption on amateur frequencies
 

@@ -35,7 +35,7 @@ static uint32_t rng(void)
 typedef struct {
 	air_event_cb_t cb;
 	void *ctx;
-	bool open, on, begun_ev;
+	bool open, on, begun_ev, deaf, rx_gap;
 	uint16_t chunk;
 	air_tx_chunk_t q[DEPTH];
 	uint8_t qn;
@@ -58,6 +58,14 @@ static void deliver(prov_t *to, const uint8_t *syms, uint16_t n)
 	int8_t soft[CHUNK_MAX];
 	air_chunk_t c = { .t_us = to->now_us, .nsyms = n, .sync_at = -1, .hard = syms, .soft = soft };
 
+	if (to->deaf) {
+		to->rx_gap = true;
+		return;
+	}
+	if (to->rx_gap) {
+		c.flags = AIR_CHUNK_GAP;
+		to->rx_gap = false;
+	}
 	for (uint16_t i = 0; i < n; i++)
 		soft[i] = (int8_t)(32 * air_sym_level(air_sym_get(syms, i)));
 	if (to->open && !to->on)
@@ -192,17 +200,40 @@ static uint16_t h_key(uint8_t system, uint8_t cipher, uint8_t id, void *ctx)
 	return id == 63 ? seeds[(radio_t *)ctx - r] : 0;
 }
 #endif
+#if CONFIG_NXDN_AES
+static uint8_t aes_keys[2];
+static uint64_t tx_seed;
+
+static bool h_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES], void *ctx)
+{
+	uint8_t value = aes_keys[(radio_t *)ctx - r];
+
+	if (system != 2 || id != 9 || !value)
+		return false;
+	memset(key, value, AES256_KEY_BYTES);
+	return true;
+}
+
+static uint64_t h_aes_seed(void *ctx)
+{
+	(void)ctx;
+	return tx_seed;
+}
+#endif
 static const nxdn_engine_hooks_t hooks = {
-	h_start, h_update, h_voice, h_end, h_tx_voice,
+	.rx_start = h_start, .rx_update = h_update, .rx_voice = h_voice, .rx_end = h_end, .tx_voice = h_tx_voice,
 #if CONFIG_NXDN_SCRAMBLER
-	h_key,
+	.traffic_key = h_key,
+#endif
+#if CONFIG_NXDN_AES
+	.aes_key = h_aes_key, .aes_tx_seed = h_aes_seed,
 #endif
 };
 
 static void encode(radio_t *x, uint8_t n)
 {
 	while (n-- && x->enc_made < VMAX) {
-		if (x->e.cfg.tx_cipher == NXDN_CIPHER_SCRAMBLE) {
+		if (x->e.cfg.tx_cipher == NXDN_CIPHER_SCRAMBLE || x->e.cfg.tx_cipher == NXDN_CIPHER_AES) {
 			uint8_t bits[AMBE_PARAM_BITS];
 			for (uint8_t k = 0; k < AMBE_PARAM_BITS; k++)
 				bits[k] = (uint8_t)(rng() & 1u);
@@ -286,6 +317,7 @@ static nxdn_engine_cfg_t base_cfg(bool rate9600)
 	return cfg;
 }
 
+#if CONFIG_NXDN_SCRAMBLER
 static void testSystemKeys(bool rate9600)
 {
 	static const uint8_t valid_silence[9] = { 0xb9, 0xe8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2a, 0x6b };
@@ -325,7 +357,94 @@ static void testSystemKeys(bool rate9600)
 	begin(0, &tx, &hooks);
 	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "unsupported cipher refuses transmit");
 	nxdn_engine_end(&r[0].e);
+
+	// System 2 has a scrambler key at ID 0. An AES channel needs an AES key for that ID.
+	tx.tx_cipher = NXDN_CIPHER_AES;
+	tx.tx_key_id = 0;
+	begin(0, &tx, &hooks);
+	CHECK(!nxdn_engine_tx_prepare(&r[0].e) && nxdn_engine_tx_state(&r[0].e) == AIR_TX_IDLE && !prov[0].on,
+	      "%u: missing AES key stays idle with a scrambler key at the same ID", rate9600 ? 9600u : 4800u);
+	nxdn_engine_end(&r[0].e);
 }
+
+#endif
+
+static void testAesBuilderRefusal(void)
+{
+	nxdn_vcall_t v = { .msg = NXDN_MSG_VCALL, .cipher = NXDN_CIPHER_AES };
+	nxdn_call_tx_t call;
+	uint16_t first;
+
+	nxdn_call_tx_begin(&call, &v, 5, NXDN_DIR_INBOUND, false);
+	CHECK(nxdn_call_tx_done(&call) && !nxdn_call_tx_ready(&call, &first),
+	      "the clear builder emits no symbols for an AES call");
+#if CONFIG_NXDN_AES
+	aes256_ctx_t key = { 0 };
+	CHECK(!nxdn_call_tx_begin_aes(&call, &v, 5, NXDN_DIR_INBOUND, false, NULL, 1) &&
+	      nxdn_call_tx_done(&call) && !nxdn_call_tx_ready(&call, &first), "AES builder emits no symbols without a key");
+	CHECK(!nxdn_call_tx_begin_aes(&call, &v, 5, NXDN_DIR_INBOUND, false, &key, 0) &&
+	      nxdn_call_tx_done(&call) && !nxdn_call_tx_ready(&call, &first), "AES builder emits no symbols without an IV");
+#endif
+}
+
+#if CONFIG_NXDN_AES
+static void testAesVoice(bool rate9600)
+{
+	static const uint8_t valid_silence[9] = { 0xb9, 0xe8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2a, 0x6b };
+	nxdn_engine_cfg_t tx = base_cfg(rate9600), rx = base_cfg(rate9600);
+	uint16_t first;
+
+	tx.tx_cipher = NXDN_CIPHER_AES;
+	tx.tx_key_id = 9;
+	tx.system = rx.system = 2;
+	tx.silence = rx.silence = valid_silence;
+	aes_keys[0] = aes_keys[1] = 1;
+	tx_seed = 0;
+	begin(0, &tx, &hooks);
+	begin(1, &rx, &hooks);
+	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "AES voice needs a seed");
+	tx_seed = UINT64_C(0xabcdef1234567890);
+	over(80, 0, 0);
+	CHECK(r[1].starts == 1 && r[1].ends == 1 && r[1].nvoice > 60 &&
+	      check_order(&r[1], &r[0], &first) == 0 && first == 0,
+	      "AES voice at %u: starts %u ends %u voice %u", rate9600 ? 9600u : 4800u,
+	      r[1].starts, r[1].ends, r[1].nvoice);
+	CHECK(!r[1].e.rx.aes_have_key, "release clears RX AES schedule");
+	nxdn_engine_end(&r[1].e);
+
+	// Join partway through a call. Voice can start only at a session boundary after a complete IV.
+	r[0].enc_made = r[0].enc_taken = 0;
+	tx_seed = aes_iv64_next_reservation(tx_seed);
+	CHECK(nxdn_engine_tx_prepare(&r[0].e), "prime AES late-entry transmission");
+	prov[0].keyed = true;
+	CHECK(nxdn_engine_tx_go(&r[0].e), "start AES late-entry transmission");
+	for (unsigned n = 0; n < 150; n++) {
+		if (n == 33)
+			begin(1, &rx, &hooks);
+		if (n == 90) {
+			CHECK(r[1].starts == 1 && r[1].call.late && r[1].nvoice > 20 &&
+			      check_order(&r[1], &r[0], &first) == 0 && first >= 40,
+			      "%u AES late entry: starts %u, voice %u, first %u",
+			      rate9600 ? 9600u : 4800u, r[1].starts, r[1].nvoice, first);
+			r[1].nvoice = 0;
+			prov[1].deaf = true;
+		}
+		if (n == 96)
+			prov[1].deaf = false;
+		encode(&r[0], (uint8_t)(1 + (n & 1)));
+		steps(1);
+	}
+	nxdn_engine_tx_stop(&r[0].e);
+	steps(20);
+	CHECK(r[1].starts >= 2 && r[1].nvoice > 20 && check_order(&r[1], &r[0], &first) == 0 && first >= 120,
+	      "%u AES recovery after loss: starts %u, voice %u, first %u",
+	      rate9600 ? 9600u : 4800u, r[1].starts, r[1].nvoice, first);
+	prov[0].keyed = false;
+	nxdn_engine_end(&r[1].e);
+	nxdn_engine_end(&r[0].e);
+	aes_keys[0] = aes_keys[1] = 0;
+}
+#endif
 
 static void testCall(bool rate9600)
 {
@@ -406,11 +525,10 @@ static void testCall(bool rate9600)
 	nxdn_engine_end(&r[1].e);
 }
 
-// An encrypted call (as a radio with a key sends it: VCALL with the cipher, VCALL_IV in place of the VCALL in the
-// header's second FACCH1) delivered to radio 1 as symbols
-static void send_encrypted(void)
+// Synthetic encrypted-call signaling with dummy payload, for receivers that have no key or no AES support.
+static void send_with_iv(uint8_t cipher)
 {
-	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 77, NXDN_CIPHER_AES, 9 };
+	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 77, NXDN_CIPHER_NONE, 0 };
 	static uint8_t syms[NXDN_PREAMBLE_SYMS / 4 + 12 * NXDN_FRAME_BYTES + CHUNK_MAX / 4];
 	uint16_t at = 0;
 	nxdn_call_tx_t t;
@@ -418,6 +536,9 @@ static void send_encrypted(void)
 
 	memset(syms, 0x5F, sizeof syms);
 	nxdn_call_tx_begin(&t, &v, 5, NXDN_DIR_INBOUND, false);
+	v.cipher = cipher;
+	v.key_id = 9;
+	nxdn_vcall_build(&v, t.msg, sizeof t.msg);
 	while (!nxdn_call_tx_done(&t)) {
 		uint16_t first, n = nxdn_call_tx_ready(&t, &first);
 
@@ -529,7 +650,7 @@ static void testSquelch(void)
 	r[1].starts = 0;
 	r[1].nvoice = 0;
 	nxdn_engine_view(&r[1].e, &v);
-	send_encrypted();
+	send_with_iv(NXDN_CIPHER_AES);
 	{
 		nxdn_engine_view_t w;
 
@@ -538,6 +659,8 @@ static void testSquelch(void)
 		      r[1].nvoice == 0 && r[1].e.rx.stats.voice_held >= 28, "encrypted: calls %u cipher %u iv %u voice %u held %u",
 		      w.rx_calls, w.rx.vcall.cipher, w.rx.iv, r[1].nvoice, r[1].e.rx.stats.voice_held);
 	}
+	send_with_iv(NXDN_CIPHER_NONE);
+	CHECK(r[1].starts == 1 && r[1].nvoice > 0, "a stray IV cannot mute a clear call");
 	// A closed engine refuses
 	nxdn_engine_end(&r[0].e);
 	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "closed: no transmit");
@@ -991,8 +1114,15 @@ static void testKeyOver(bool rate9600, bool goes_on)
 
 int main(void)
 {
+	testAesBuilderRefusal();
+#if CONFIG_NXDN_AES
+	testAesVoice(false);
+	testAesVoice(true);
+#endif
+#if CONFIG_NXDN_SCRAMBLER
 	testSystemKeys(false);
 	testSystemKeys(true);
+#endif
 	testCall(false);
 	testCall(true);
 	for (uint8_t k = 0; k < 4; k++)
