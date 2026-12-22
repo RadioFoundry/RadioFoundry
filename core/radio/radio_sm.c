@@ -8763,8 +8763,9 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now_ms)
 {
 #if CONFIG_DMR
+	uint16_t old_tot = sm->view.tot_s;
 	bool inhibit_changed = s->tx_inhibit != sm->set.tx_inhibit;
-	bool reply_changed = s->reply_s != sm->set.reply_s || s->sfr_rx != sm->set.sfr_rx ||
+	bool call_changed = s->reply_s != sm->set.reply_s || s->sfr_rx != sm->set.sfr_rx ||
 		s->talk_permit != sm->set.talk_permit	// the permit hold (permit_before_key)
 #if CONFIG_SIG_TONES
 		|| s->sig_dmr[SIG_EV_BEGIN] != sm->set.sig_dmr[SIG_EV_BEGIN]
@@ -8784,8 +8785,8 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 	if (inhibit_changed) {
 		hotspot_arm(sm);	// the hotspot's keying stays armed between bursts: dropped or armed again
 	}
-	if (reply_changed && sm->dmr_running) {
-		dmr_configure(sm);	// the reply window, an SFR user's copies, the talk permit
+	if (sm->dmr_running && (call_changed || sm->view.tot_s != old_tot)) {
+		dmr_configure(sm);	// the call enforces the effective time-out, including a channel override
 	}
 #endif
 #if CONFIG_VOX
