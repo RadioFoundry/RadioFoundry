@@ -40,7 +40,7 @@ all: run
 
 # The tests that link $(CRC16) in their recipe rebuild when it changes
 CRC16_TESTS := airQueueTest sctTest debuglinkDmrDataTest dmrCallTest dmrDataChainTest dmrDataServiceTest dmrDataServiceTestNoTms \
-               dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
+               dmrDataServiceTestNoEmergency dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
                hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000RxChainTest \
                ipGatewayTest ipGatewayTest16 ipGatewayTestAir440 ipGatewayTestShared lrrpTest mdnsTest mmdvmTest \
                mmdvmTestSplit netSvcTest netSvcAdpcmTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
@@ -118,6 +118,11 @@ dmrDataServiceTest: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataServi
 TESTS   += dmrDataServiceTestNoTms
 dmrDataServiceTestNoTms: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataService.h $(CORE)/dmr/dmr_data_api.h
 	$(CC) $(CFLAGS) -DCONFIG_DMR_TMS=0 -o $@ $(SVC) -lm $(CRC16)
+
+# The same with emergency support disabled: its alarm tests must compile out with the feature.
+TESTS   += dmrDataServiceTestNoEmergency
+dmrDataServiceTestNoEmergency: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataService.h $(CORE)/dmr/dmr_data_api.h
+	$(CC) $(CFLAGS) -DCONFIG_DMR_EMERGENCY=0 -o $@ $(SVC) -lm $(CRC16)
 
 # LRRP on its own: request decoding (malformed and mutated too), the answers' bounds, the distance
 TESTS   += lrrpTest
@@ -310,6 +315,7 @@ run: $(TESTS)
 	./dmrDataTest > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
 	./dmrDataServiceTest
 	./dmrDataServiceTestNoTms
+	./dmrDataServiceTestNoEmergency
 	./hotspotDataTest
 	./hotspotUplinkTest
 	./dmrPrivacyTest

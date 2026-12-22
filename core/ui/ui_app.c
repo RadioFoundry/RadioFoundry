@@ -60,7 +60,6 @@ ui_target_t ui_target;
 zone_t ui_tmp_zone;	// ui_nav.h
 channel_t ui_tmp_ch;	// ui_nav.h
 static const radio_view_t *view;
-static const radio_view_t view_none;	// until the first tick (const: flash, not RAM)
 #if CONFIG_DUAL_WATCH
 static const radio_view_t *radio_view;	// the radio's view as the last tick had it (the UI task refreshes it in place)
 #endif
@@ -2125,12 +2124,12 @@ static uint32_t roams_seen;	// radio_view_t.roam.roams last tick (a change: "Mov
 static bool roams_known;
 #endif
 
-void ui_app_init(void)
+void ui_app_init(const radio_view_t *v)
 {
 #if CONFIG_DMR_ROAMING
 	roams_known = false;
 #endif
-	view = &view_none;
+	view = v;
 #if CONFIG_DUAL_WATCH
 	radio_view = NULL;
 	ui_svc_selected_view(NULL);

@@ -146,9 +146,14 @@ retune not yet taken and what was queued after it.
 
 **A bad CRC.** A CSBK or MBC block whose CRC fails the standard check (TS 102 361-1 B.3.12) is dropped and counted.
 With the channel's Accept invalid CRC (`channel_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md)
-7.3.3; the radio core sets `T3_OPT_ACCEPT_BAD_CRC`) it is taken when the same 12 octets failed among the last four
-failures (`core/fec/rx_seen.h`): a system whose control channel fails the check on every PDU repeats its PDUs, and one
-damaged on the air rarely decodes the same twice. An MBC counts as failed when its header or its continuation failed.
+7.3.3; the radio core sets `T3_OPT_ACCEPT_BAD_CRC`) it is taken when the same 12 octets are among the last 12 different ones that
+failed (`core/fec/rx_seen.h`): a system whose control channel fails the check on every PDU repeats its PDUs, and one
+damaged on the air rarely decodes the same twice. The table has to hold the TSCC's whole rotation (Alohas, broadcasts,
+one PDU per adjacent site): with fewer places each PDU is pushed out before its next copy. A voice grant is taken the
+first time, since a call may get one grant and its late entry repeat only seconds later, when its talkgroup is in the
+radio's list (not follow all) and its channel was learned or is programmed (`grant_fits`): those 36 bits stand in for
+the CRC. Not a frequency the fixed plan gives, as its formula has one for nearly any number. An MBC counts as failed
+when its header or its continuation failed.
 While the last PDU taken failed its check, the engine is listen-only (`t3_ms_t.unverified`, `may_send`): it doesn't
 register, answer, ask or send anything, and a call it follows is heard only. The next PDU that passes ends that.
 
@@ -224,6 +229,7 @@ one, else the TSCC's. On the payload channel:
 
 | Heard on the call's slot | Result |
 |---|---|
+| voice, its header missed or its LC not readable | played as the granted call ([dmr-voice.md](dmr-voice.md) 4) |
 | any burst with voice or data sync, idle bursts in the hang included (6.6.2.3.2.9 a) | the call stays alive |
 | P_CLEAR for the call, or to ALLMSI | return; to the LPCN it names, or to the frequencies of its appended block (LPCN 0xFFF, an MBC), else to the last TSCC |
 | P_MAINT disconnect from the call's source (either party of a private call) | return |

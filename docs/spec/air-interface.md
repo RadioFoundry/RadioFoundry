@@ -120,7 +120,7 @@ Receive:
 | Step | Rule |
 |---|---|
 | Search | the last 24 symbols against every pattern of the profile, each within its error limit |
-| Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. The frame's symbols are sliced again with those levels |
+| Levels | with soft values, a least squares fit of the pattern's levels gives the signal's level and offset; a match that does not lie on a line is noise. Symbols whose sign is not the pattern's (within its error limit) are left out of the fit: a phase step that wraps reads as the opposite outer symbol. Not in a pattern under 16 symbols, which data would match too often. The frame's symbols are sliced again with those levels |
 | Head | a mode with units of different lengths gives a head hook: it sees the first symbols behind a sync, confirms the unit (or says it is none: the search goes on, replaying what it held) and gives its length |
 | A symbol lost or gained | a 24-symbol sync one symbol before or after the one due is the same transmission: the frame starts again at that sync. A receiver that sets its symbol timing at the start of a call can move by a symbol there. Hard symbols only; a shorter sync appears in payload too often |
 | Frames | a frame is handed over whole, or in pieces when it is longer than the mode's buffer. A pattern may sit inside its frame (a negative start offset): the framer keeps history for it |

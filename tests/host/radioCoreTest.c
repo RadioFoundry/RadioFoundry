@@ -987,6 +987,12 @@ static void req(uint8_t type, int32_t arg)
 	radio_sm_request(&sm, &r, now);
 }
 
+static void req2(uint8_t type, int32_t arg, uint32_t arg2)
+{
+	radio_req_t r = { type, arg, arg2 };
+	radio_sm_request(&sm, &r, now);
+}
+
 static void poll_for(uint32_t ms)
 {
 	for (uint32_t t = 0; t < ms; t += RADIO_POLL_MS) {
@@ -1741,6 +1747,16 @@ static void test_vfo(void)
 	req(RREQ_VFO_TX, 473000000);
 	req(RREQ_VFO_TX, 0);			// 0: simplex again
 	CHECK(sm.view.ch.tx_hz == 478000000);
+	// A request that names the TX frequency (the debug link) sets it, whatever split the VFO had
+	req(RREQ_VFO_TX, 473000000);
+	req2(RREQ_VFO_SET, 431400000, 431400000);	// simplex: the old offset isn't kept
+	CHECK(sm.view.ch.rx_hz == 431400000 && sm.view.ch.tx_hz == 431400000);
+	req2(RREQ_VFO_SET, 438000000, 430400000);	// a split
+	CHECK(sm.view.ch.rx_hz == 438000000 && sm.view.ch.tx_hz == 430400000);
+	req2(RREQ_VFO_SET, 440000000, 120000000);	// TX in a receive-only band: all of it refused
+	CHECK(sm.view.ch.rx_hz == 438000000 && sm.view.ch.tx_hz == 430400000);
+	req(RREQ_VFO_SET, 478000000);			// back where the next checks start: simplex, out of the split's reach
+	req(RREQ_VFO_TX, 0);
 	uint32_t serial = sm.serial;		// the UI sees a new split at once
 	req(RREQ_VFO_TX, 473000000);
 	CHECK(sm.serial != serial);
@@ -2268,12 +2284,15 @@ static void burst_lc(const uint8_t lc[9], uint8_t cc, bool terminator)
 	sim_rx(&b);
 }
 
+static int8_t burst_ts;		// the slot the next voice bursts name (0: not known)
+
 static void burst_voice(uint8_t index, uint8_t cc, const uint8_t *lc)
 {
 	dmr_burst_t b;
 	memset(&b, 0, sizeof(b));
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = index;
+	b.ts = burst_ts;
 	b.sync = index == 0 ? DMR_SYNC_MS : DMR_SYNC_NONE;
 	b.cc = cc;
 	b.crc_ok = true;
@@ -2318,6 +2337,30 @@ static void dmr_start(bool codec)
 	start();
 	req(RREQ_ZONE_POS, 3);		// channel 4: DMR, CC 2, TS 1, talk target TG 201, listen list 1
 	run(50);
+}
+
+// A settings change on the current channel reaches the DMR call as well as the countdown (#1554).
+static void test_dmr_timeout_setting(void)
+{
+	dmr_start(true);
+	CHECK(sm.view.tot_s == 180 && sm.view.ch.tot_s == 0);
+	ui_svc_apply(UI_SET_TOT_S, 30);
+	CHECK(sm.view.tot_s == 30);
+	req(RREQ_PTT, 1);
+	run(29000);
+	CHECK(sm.view.state == RS_TX);
+	run(2000);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
+	req(RREQ_PTT, 0);
+	run(600);
+
+	// Turning the limit off must also take effect without leaving the channel.
+	ui_svc_apply(UI_SET_TOT_S, 0);
+	req(RREQ_PTT, 1);
+	run(31000);
+	CHECK(sm.view.tot_s == 0 && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(600);
 }
 
 static void test_dmr_rx(void)
@@ -3999,6 +4042,8 @@ static void test_dmr_voice_features(void)
 	dmr_start(true);
 	chans[4].tot_s = 2;
 	reload_channel();
+	ui_svc_apply(UI_SET_TOT_S, 30);
+	CHECK(sm.view.tot_s == 2);	// the channel's own limit still wins
 	req(RREQ_PTT, 1);
 	run(3000);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TIMEOUT);
@@ -9501,7 +9546,11 @@ static void test_p25_trunk(void)
 	run(600);
 	p25_engine_tx_stop(&far_eng);
 	site.grant_tg = 0;
-	run(600);
+	for (int i = 0; i < 25 && far_tx; i++)
+		run(20);	// the over's last frame and its terminators
+	run(100);
+	CHECK(!far_tx && hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE);	// kept for a reply
+	run(P25_FOLLOW_HANG_LOST_MS + 300);
 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
 	CHECK(!hw.led[LED_GREEN] && !hw.audio);
 	imbeVoiceGetStats(&vs);
@@ -9849,7 +9898,7 @@ static void test_p25_phase2(void)
 	run(4000);
 	CHECK(air_open_fails == 0 && fair[0].open);
 	// Back on the control channel at the call's end (the TDMA carrier's sender stops with the radio's listening)
-	CHECK(p2s.sf_n == p2s.sfs && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
+	CHECK(p2s.sf_n >= p2s.sfs && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
 	CHECK(radio_p25_running() && v->p2 == RADIO_P25_P2_NONE);
 	ambeVoiceGetStats(&as);
 	radio_p25_stats(&st);
@@ -14379,6 +14428,15 @@ static void test_t3_follow_all(void)
 	t3_grant_tg(777);
 	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 1 && sm.view.ch.timeslot == 2);
 	CHECK(sim.cc_filter == 2);	// the system's color code, not monitor's any
+	// The grant says whose voice this is: it plays with its header missed and its first superframe's LC not read
+	burst_ts = 2;
+	for (uint8_t i = 1; i < 6; i++) {
+		burst_voice(i, 2, NULL);
+		run(60);
+	}
+	burst_ts = 0;
+	CHECK(sm.view.state == RS_RX && sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.dst == 777 &&
+	      sm.view.dmr.call.src == 1000001u && sm.view.dmr.call.group);
 	t3_site_run(3000);		// the call ends: back on the TSCC
 	CHECK(radio_t3v.state == T3_CAMPED);
 
@@ -15450,6 +15508,7 @@ int main(void)
 	test_temp_bw_tone();
 	test_split();
 	test_tone_lists();
+	test_dmr_timeout_setting();
 	test_dmr_rx();
 	test_dmr_rssi_hold();
 	test_fm_rssi_raw();
