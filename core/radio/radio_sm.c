@@ -9564,12 +9564,23 @@ static void vfo_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint3
 	}
 }
 
+// arg2 names the TX frequency (the debug link); 0 keeps a split's offset, as a frequency typed on the keypad does
 static void vfo_set_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
 {
 	if (busy || !VFO_AVAILABLE || req->arg <= 0 || !board_in_band((uint32_t)req->arg, false)) {
 		return;
 	}
+	uint32_t tx = req->arg2;
+	if (tx != 0 && tx != (uint32_t)req->arg && !board_in_band(tx, true)) {
+		return;
+	}
 	vfo_set_hz(sm, (uint32_t)req->arg);
+	if (tx != 0) {
+		sm->vfo_ch.tx_hz = tx;
+		if (sm->view.vfo) {
+			sm->view.ch.tx_hz = tx;
+		}
+	}
 	if (sm->view.vfo) {
 		tune(sm, now_ms);
 	} else {
