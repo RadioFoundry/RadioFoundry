@@ -110,7 +110,7 @@ def _quiet(what):
 
 
 def _beep_ready(radio):
-    f = radio.view(["features"])
+    f = radio.view(["features", "radio_set"])
     if f.get("beep.built") != "1":
         skip("not_built", "built without CONFIG_BEEP")
     if int(f.get("set.beep_level") or 0) == 0:
