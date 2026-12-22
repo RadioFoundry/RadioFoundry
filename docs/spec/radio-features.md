@@ -429,7 +429,7 @@ again); false when the board can't (not in FM TX). The pairs (`hal/hal_dtmf.h`, 
 | Chip | How | Deviation |
 |---|---|---|
 | HR_C7000 | the DTMF sender as for `tx_tone` (`modem-hrc7000.md` 8.3): the low tone's step in FM_TONE1's high half, the high tone's in FM_TONE3's, digit "1" sent; TONE_SEND_CTRL b6 = 0 mutes the microphone | SUBVOICE_COEF b15:8 as for the 1750 Hz burst (`hrc7000_dtmf_dev`) |
-| AT1846S | tone1 = low, tone2 = high, voice_sel 011 (both tones), the HR_C6000 microphone input muted | reg 0x59 bits 15:6 = `DTMF_DEV` |
+| AT1846S (HR_C6000 radios) | the pair synthesized as PCM (`dtmf_synth_t`) into the HR_C6000 microphone input by the board's PWM audio path, because the AT1846S two-tone generator adds third-order products 11 dB under the tones | PCM peaks `DTMF_SYNTH_PEAK_LOW` / `DTMF_SYNTH_PEAK_HIGH` |
 | BK4819 | tone 1 and tone 2 on (0x70), frequencies in 0x71 / 0x72, microphone ADC off | levels 0x70 = 0x9090, 0x40 = 0x348A |
 | HR_C5000 boards | none: no FM TX tone path yet | |
 
@@ -441,11 +441,11 @@ pre-emphasis reads 3 to 7 dB higher on the carrier than it is received. Measured
 
 | Chip | On the carrier | Received | Why |
 |---|---|---|---|
-| AT1846S | -0.1 to +0.2 dB | -4.6 to -2.8 dB | equal tones, injected after the pre-emphasis. "A" (697 + 1633 Hz) would be about -7 dB |
+| AT1846S (HR_C6000 radios) | +3.8 to +6.3 dB | -0.4 to +1.8 dB | PCM with the high tone 2.4 dB above the low one, through the HR_C6000's pre-emphasis (digits 1, 5, 9, 3, \*, #) |
 | HR_C7000 | +5.0 dB, every digit | +0.4 to +2.1 dB | the chip's DTMF sender sets the low tone below the high one by design (`modem-hrc7000.md` 8.3), after the pre-emphasis |
 | BK4819 | +3.6 to +7.0 dB | +0.7 to +2.3 dB | equal tones (0x70 = 0x9090) through the microphone's pre-emphasis, as a DTMF microphone's would be |
 
-None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
+The HR_C7000 and BK4819 need no correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
 `test_fm_tx_dtmf_stop` checks on air that a held digit ends with the carrier at PTT release and at the time-out.
 
 ### 3.8 Bluetooth PTT and keys (CONFIG_BT)

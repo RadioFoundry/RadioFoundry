@@ -1017,7 +1017,8 @@ set, any brightness above 0 drives the backlight fully on. Transmit stays refuse
 
 ### 19.6 Debug link keys
 
-The `board` view section ([debuglink.md](debuglink.md) 3.7) carries these keys, each as `board.<key>`. The supply
+The `board` and `board_more` view sections ([debuglink.md](debuglink.md) 3.7) carry these keys, each as `board.<key>`:
+the first 24 in `board`, the rest (from `pin.tx` on) in `board_more`. The supply
 voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the divider's scale is unverified, 10.3).
 
 | Key | Value |
@@ -1041,7 +1042,7 @@ voltage is the generic `supply_mv` key instead (`hal_power_t.supply_mv`; the div
 | `mic_key` | the hand-mic key decoded on the last scan, 255 for none |
 | `subtone` | the sub-audio decoder (`CONFIG_SUBTONE`): samples fed / rate; the input's rms and mean over 0.11 s (12-bit counts); the tone kind (0 none, 1 CTCSS, 2 DCS, 3 DCS inverted); match; an ADC or DMA fault |
 
-`tests/hil/test_md9600.py` checks them on a radio: identity, every key present, the transmitter switches low, the
+`boards/md9600/hil/test_md9600.py` checks them on a radio: identity, every key present, the transmitter switches low, the
 clock, the flash and its map, both blocks readable, no key or PTT down at rest, the ADC scan in range and a plausible
 supply, and the receiver tuned when the revision is driven. It never transmits and skips on any other radio.
 
@@ -1050,7 +1051,7 @@ supply, and the receiver tuned when the revision is driven. It never transmits a
 | Path | State |
 |---|---|
 | USB device | CDC serial with the other RadioFoundry STM32 radios' IDs (1FC9:0094, network personality 0096, not built yet), product "MD-9600", serial number from the chip UID; VBUS sensing off (15) |
-| Debug link | on the same port ([debuglink.md](debuglink.md)); the `board` view section (19.6) |
+| Debug link | on the same port ([debuglink.md](debuglink.md)); the `board` and `board_more` view sections (19.6) |
 | Codeplug | the open-firmware CPS protocol as radio type 5 ([open-firmware-cps.md](open-firmware-cps.md)) and the fast codeplug protocol, writing through the journal (19.5). Area 10 reads the security registers; the CPS calibration window is empty (no calibration in the main array), so no CPS can write calibration |
 | TYT's CPS | not supported: its command set is unknown (17 #21). Nothing of it is implemented |
 | ROM DFU | debug link REBOOT mode 1 ([debuglink.md](debuglink.md) 3.11), only at RDP level 0, with the same safe pin levels as at power-up first (`board_sysboot_prepare`) |
