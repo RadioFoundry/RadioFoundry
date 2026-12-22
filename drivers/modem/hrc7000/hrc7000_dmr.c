@@ -1285,6 +1285,7 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 				e->dev->buf[C7_TX_RAM + 0x29u + i] = e->burst_f[i];
 		}
 		w(e, C7_VOICE_EMB_CTRL, e->burst_f_set ? 0x00 : 0x02);
+		e->burst_f_set = false;	// this over's alone: a repeat or a hotspot's transmission after it has no key
 		// Through a repeater (a CACH on air): the slot from the TC lock. Aligned to a direct mode station, BS sync
 		// too when no CACH came with it: the slot its bursts came in (issue 928: the lock never came, refused)
 		e->tx_bs = timing == DMR_TIMING_ALIGNED && e->rx_bs && ts > 0 && cach_on_air(e);

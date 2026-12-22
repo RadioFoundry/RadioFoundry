@@ -596,6 +596,36 @@ static void test_cc_restore(void)
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
 }
 
+// Voice burst F's embedded field (set_burst_f): in the TX RAM before key-up, for that over alone
+static void test_tx_burst_f(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 };	// ALG 0x25, key ID 1, as measured on air
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
+
+	setup();
+	hrc7000_dmr_run(&eng);
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	hrc7000_dmr_set_burst_f(&eng, field);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(&buf[C7_TX_RAM + 0x29], field, 4) == 0);
+	hrc7000_dmr_tx_abort(&eng);
+	for (int i = 0; i < 8 && hrc7000_dmr_is_transmitting(&eng); i++)
+		tick(true);
+
+	// The next over without a call (a repeat, a hotspot's): the chip's filler, not the last over's key
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x02);
+	hrc7000_dmr_tx_abort(&eng);
+	for (int i = 0; i < 8 && hrc7000_dmr_is_transmitting(&eng); i++)
+		tick(true);
+
+	hrc7000_dmr_set_burst_f(&eng, field);
+	hrc7000_dmr_set_burst_f(&eng, NULL);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x02);
+}
+
 static void test_tx(void)
 {
 	setup();
@@ -2158,6 +2188,7 @@ int main(void)
 	test_tx_color_code();
 	test_cc_restore();
 	test_tx();
+	test_tx_burst_f();
 	test_tx_end_hold();
 	test_tx_edges();
 	test_lost_requests();
