@@ -200,8 +200,9 @@ class BlockParser {
 		} else if (text === "" && tag) {
 			v = this.child(indent);
 		} else {
-			// a flow collection or a quoted scalar left open continues on the next lines
-			while (open(text) && !this.done()) {
+			// a flow collection or a quoted scalar left open continues on the next lines; in a plain one
+			// ("Relais [alt") brackets and quotes are text
+			while (/^[[{"']/.test(text) && open(text) && !this.done()) {
 				const n = this.cur();
 				this.i++;
 				if (n.indent >= 0) text += " " + n.text;
