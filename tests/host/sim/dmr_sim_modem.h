@@ -31,6 +31,7 @@ typedef struct {
 	bool started;
 	dmr_config_t cfg;
 	int8_t cc_filter;
+	bool listen_key;
 	int8_t locked_ts;
 	unsigned tx_begins;
 	unsigned tx_listens;
@@ -115,5 +116,7 @@ void sim_event(uint8_t kind, int8_t ts);
 void sim_short_lc(uint32_t slc, uint8_t crc);
 // A reverse channel heard between our bursts: the 11 RC info bits and DMR_RC_* flags (DMR_EV_RC)
 void sim_rc(uint16_t info, uint8_t flags);
+// The key burst F names, before that burst (DMR_EV_KEY)
+void sim_key(uint8_t alg, uint8_t key_id);
 
 #endif

@@ -386,6 +386,32 @@ static void testReverseChannel(void)
 	CHECK(memcmp(field, onAir, 6) == 0, "RC field: as on air");
 	// Burst F of an AES-256 call, key ID 1, measured on air
 	CHECK(dmrFecPrivacyField(0x25, 1) == 0x44428881u, "privacy burst F field: as on air");
+	uint8_t alg = 0, key = 0;
+	int named = 0, misread = 0;
+	for (int k = 0; k < 256; k++) {
+		for (uint8_t a = 1; a < 8; a++) {
+			uint32_t f = dmrFecPrivacyField(a, (uint8_t)k);
+			named += dmrFecPrivacyFieldDecode(f, &alg, &key) && alg == a && key == k;
+			f ^= 1u << (k % 32);	// any one bit error is corrected
+			named += dmrFecPrivacyFieldDecode(f, &alg, &key) && alg == a && key == k;
+			f ^= 1u << ((k * 7 + a) % 32);	// two are corrected or refused, never misread
+			misread += dmrFecPrivacyFieldDecode(f, &alg, &key) && (alg != a || key != k);
+		}
+	}
+	CHECK(named == 2 * 256 * 7, "privacy field: %d of %d decoded", named, 2 * 256 * 7);
+	CHECK(misread == 0, "privacy field: %d misread with two bit errors", misread);
+	int wrong = dmrFecPrivacyFieldDecode(0, &alg, &key);	// a null fragment
+	for (uint8_t c = 0; c < 16; c++)
+		wrong += dmrFecPrivacyFieldDecode(dmrFecRcEncode(c), &alg, &key);
+	CHECK(wrong == 0, "privacy field: %d taken from a null fragment or an RC", wrong);
+	uint16_t emb = dmrFecEmbEncode(5, false, 0), embLc = dmrFecEmbEncode(5, false, 1);
+	uint8_t f48[6] = { (uint8_t)(emb >> 8), 0x44, 0x42, 0x88, 0x81, (uint8_t)emb };
+	CHECK(dmrFecPrivacyFromField(f48, 5, &alg, &key) && alg == 5 && key == 1, "privacy field: with its EMB");
+	CHECK(dmrFecPrivacyFromField(f48, 0xFF, &alg, &key), "privacy field: any color code");
+	CHECK(!dmrFecPrivacyFromField(f48, 6, &alg, &key), "privacy field: another color code");
+	f48[0] = (uint8_t)(embLc >> 8);
+	f48[5] = (uint8_t)embLc;
+	CHECK(!dmrFecPrivacyFromField(f48, 5, &alg, &key), "privacy field: an LC fragment's EMB");
 	CHECK(dmrFecRcFromField(field, 2, &got) == 0 && got == DMR_RC_CEASE, "RC field: decode");
 	field[2] ^= 0x41;	// two RC bit errors and one EMB bit error
 	field[0] ^= 0x02;

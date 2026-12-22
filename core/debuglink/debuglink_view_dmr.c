@@ -213,6 +213,13 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 				"voice.tx_mic_blocks=%u\n", (unsigned)a.tx_mic_level_db, (unsigned)a.tx_mic_spread_db,
 				(unsigned)a.tx_mic_zc, (unsigned)a.tx_mic_blocks);
 		}
+		// MI-based encryption: MIs taken from the late-entry field, bursts it moved (dmr_stats fills a reply)
+		{
+			dmr_call_stats_t c;
+			dmr_call_get_stats(&c);
+			dl_text(t, "call.rx_crypt_late_mi=%u\ncall.rx_crypt_moved=%u\n", (unsigned)c.rx_crypt_late_mi,
+				(unsigned)c.rx_crypt_moved);
+		}
 		break;
 	default:
 		break;

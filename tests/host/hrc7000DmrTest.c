@@ -1458,6 +1458,46 @@ static void soft_field(uint8_t *soft, const uint8_t field[6], uint8_t mark)
 	}
 }
 
+// The key burst F names, from the soft values of the burst being reported, before that burst. Only with listen_key on
+static void test_rx_key(void)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 2, .access = DMR_ACCESS_IMPOLITE };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_set_cc_filter(&eng, 2);
+	tick(false);
+	count_kind(0xFF, NULL);
+	uint16_t emb = dmrFecEmbEncode(2, false, 0);
+	uint32_t f = dmrFecPrivacyField(0x25, 7);
+	const uint8_t field[6] = { (uint8_t)(emb >> 8), (uint8_t)(f >> 24), (uint8_t)(f >> 16), (uint8_t)(f >> 8), (uint8_t)f,
+				   (uint8_t)emb };
+	soft_field(&buf[C7_RX_RAM + 0x48], field, 1);
+	for (int on = 0; on < 2; on++) {
+		hrc7000_dmr_listen_key(&eng, on != 0);
+		int keys = 0, f_at = -1, key_at = -1;
+		dmr_event_t evs[32];
+		static dmr_burst_t bs[32];
+		for (int i = 0; i < 6; i++) {
+			tick(false);
+			deframe(rti((uint8_t)(i + 1), 0, 2, 0, 0, 0));
+			tick(false);
+		}
+		int n = drain(evs, bs, 32);
+		for (int i = 0; i < n; i++) {
+			if (evs[i].kind == DMR_EV_KEY) {
+				keys++;
+				key_at = i;
+				CHECK(evs[i].arg == (7u << 8 | 5u));
+			} else if (evs[i].kind == DMR_EV_BURST_RX && bs[i].voice_index == 5) {
+				f_at = i;
+			}
+		}
+		CHECK(keys == on && f_at >= 0);
+		CHECK(!on || key_at == f_at - 1);
+	}
+}
+
 static void test_tx_listen_rc(void)
 {
 	setup();
@@ -2162,6 +2202,7 @@ int main(void)
 	test_tx_edges();
 	test_lost_requests();
 	test_tx_sync_and_listen();
+	test_rx_key();
 	test_tx_listen_rc();
 	test_tx_aligned();
 	test_tx_repeater_lock();

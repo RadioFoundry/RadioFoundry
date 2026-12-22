@@ -778,6 +778,18 @@ static void tx_end_check(hrc6000_dmr_t *e, uint8_t r42)
 	}
 }
 
+// Whether a receive area differs from its last read, by its FNV-1a hash
+static bool tap_changed(uint32_t *last, const uint8_t *b, uint8_t n)
+{
+	uint32_t sum = 2166136261u;
+	while (n-- > 0u) {
+		sum = (sum ^ *b++) * 16777619u;
+	}
+	bool changed = sum != *last;
+	*last = sum;
+	return changed;
+}
+
 // The slot just listened to, for a BS's outbound RC burst: EMB + RC in place of the sync (ETSI TS 102 361-1 6.4.2).
 // The chip reports nothing for it, but its receive tap (tap_addr) holds the burst with that field where a voice burst's
 // sync or EMB goes. Read the field and the voice bytes after it, which change per burst: an area unchanged since its
@@ -798,14 +810,9 @@ static void rc_tap_read(hrc6000_dmr_t *e)
 		if (addr == 0u || !hrc_read_burst(e->dev, HRC_PAGE_DATA, (uint8_t)(addr + chip->tap_field), raw, TAP_READ_LEN)) {
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < TAP_READ_LEN; i++) {
-			sum = (sum ^ raw[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		if (!tap_changed(&e->tap_sum[a], raw, TAP_READ_LEN)) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
 		e->st.rc_tap_changed++;
 		uint8_t command;
 		if (dmrFecRcFromField(raw, (uint8_t)e->cc_filter, &command) < 0 || reported) {
@@ -1470,14 +1477,9 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 		if (addr == 0u || !p2_read(e, (uint8_t)(addr + chip->tap_field), f, sizeof(f))) {
 			continue;
 		}
-		uint32_t sum = 2166136261u;	// FNV-1a
-		for (uint8_t i = 0; i < sizeof(f); i++) {
-			sum = (sum ^ f[i]) * 16777619u;
-		}
-		if (sum == e->tap_sum[a]) {
+		if (!tap_changed(&e->tap_sum[a], f, sizeof(f))) {
 			continue;
 		}
-		e->tap_sum[a] = sum;
 		uint8_t cc, l;
 		bool pi;
 		int err = dmrFecEmbDecode((uint16_t)((uint16_t)f[0] << 8 | f[5]), &cc, &pi, &l);
@@ -1522,6 +1524,51 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 		}
 		memcpy(e->tap_lc, e->tr_emb_lc, sizeof(e->tap_lc));
 		e->tap_seen = true;
+	}
+}
+
+static void key_event(hrc6000_dmr_t *e, int8_t ts, uint8_t alg, uint8_t key)
+{
+	hrc6000_dmr_evslot_t *ev = ev_begin(e);
+	if (ev != NULL) {
+		ev->ev.kind = DMR_EV_KEY;
+		ev->ev.ts = ts;
+		ev->ev.flags = 0;
+		ev->ev.arg = (uint32_t)key << 8 | alg;
+		ev->ev.burst = NULL;
+		ev_commit(e);
+	}
+}
+
+// The key that burst F names, from the receive tap (listen_key; the HR_C6000, tr_emb has it on a chip with tick reads).
+// Either area may hold the burst: an area that hasn't changed since the last F is skipped (the voice bytes after the
+// field change per burst), and two areas that name different keys are two calls, one on each slot, so neither is taken
+static void key_tap_read(hrc6000_dmr_t *e, int8_t ts)
+{
+	const hrc_chip_t *chip = e->dev->chip;
+	uint8_t alg = 0, key = 0;
+	bool found = false;
+	for (int a = 0; a < 2; a++) {
+		uint8_t raw[9], al, k;
+		uint8_t addr = chip->tap_addr[a];
+		if (addr == 0u || !p2_read(e, (uint8_t)(addr + chip->tap_field), raw, sizeof(raw))) {
+			continue;
+		}
+		if (!tap_changed(&e->key_sum[a], raw, sizeof(raw))) {
+			continue;
+		}
+		if (!dmrFecPrivacyFromField(raw, cc_any(e) ? 0xFFu : e->cc_cur, &al, &k)) {
+			continue;
+		}
+		if (found && (al != alg || k != key)) {
+			return;
+		}
+		found = true;
+		alg = al;
+		key = k;
+	}
+	if (found) {
+		key_event(e, ts, alg, key);
 	}
 }
 
@@ -1635,6 +1682,9 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 	default: e->st.rx_data++; break;
 	}
 
+	if (voice && s->voice_index == 5u && e->key_rx && !tx && !hrc_voice_at_ticks(e->dev)) {
+		key_tap_read(e, ts_out);
+	}
 	hrc6000_dmr_evslot_t *slot = ev_begin(e);
 	if (slot == NULL) {
 		return;
@@ -2209,6 +2259,10 @@ static void tr_emb(hrc6000_dmr_t *e)
 	if (err < 0 || cc != e->cc_cur) {
 		dmr_emb_rx_drop(&e->tr_emb);	// A's sync, or a field that can't be trusted: no fragment
 		return;
+	}
+	uint8_t alg, key;
+	if (e->key_rx && dmrFecPrivacyFromField(f, e->cc_cur, &alg, &key)) {
+		key_event(e, 0, alg, key);	// (only the locked slot is read)
 	}
 	dmr_emb_result_t r = tr_emb_put(e, &f[1], lcss);
 	if (r != DMR_EMB_NONE) {
@@ -3105,6 +3159,13 @@ void hrc6000_dmr_set_embedded_lc(hrc6000_dmr_t *e, const uint8_t lc[9])
 	memcpy(e->emb_lc, lc, sizeof(e->emb_lc));
 	e->emb_set = true;
 	e->emb_pending = true;
+	unlock(e);
+}
+
+void hrc6000_dmr_listen_key(hrc6000_dmr_t *e, bool on)
+{
+	lock(e);
+	e->key_rx = on;
 	unlock(e);
 }
 
