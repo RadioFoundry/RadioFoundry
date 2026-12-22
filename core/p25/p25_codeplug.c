@@ -226,22 +226,44 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	out->listen_only = (sy.flags & CODEPLUG_SYS_TX) == 0;
 	out->unit_id = unit_id(ch, sy.own_id);
 
+	// One walk of the area for the whole system: a walk per entry re-reads the area each time, which on a system with
+	// many entries held the radio task past its watchdog. Entries come in no order: the lowest numbers win, as before
 	codeplug_sys_entry_t e;
-	int at = -1;
-	while (out->ctl_count < P25_CP_CTL_MAX &&
-	       codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_CHANNEL, &e, b, 24) >= 0) {
-		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
-			out->ctl_site[out->ctl_count] = e.group;
-			p25_ctl_decode(b, e.len, &out->ctl[out->ctl_count++]);
+	codeplug_kv_cursor_t c;
+	uint8_t ctl_n[P25_CP_CTL_MAX], iden_n[P25_CP_IDEN_MAX];
+	uint8_t serial, walks = 0;
+	int num;
+	do {	// again if a key was written meanwhile: that ends the walk, and the entries left would be missing
+		serial = codeplug_kv_serial();
+		out->ctl_count = 0;
+		out->iden_set = 0;
+		codeplug_sys_entries_begin(&c);
+		while ((num = codeplug_sys_entries_next(&c, ch->system, &e, b, 24)) >= 0) {
+			if (e.cls == CODEPLUG_ENTRY_CHANNEL && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
+				uint8_t i = out->ctl_count;
+				if (i == P25_CP_CTL_MAX && num > ctl_n[i - 1]) {
+					continue;
+				}
+				i -= i == P25_CP_CTL_MAX;	// full: the highest number makes room
+				for (; i > 0 && ctl_n[i - 1] > num; i--) {
+					ctl_n[i] = ctl_n[i - 1];
+					out->ctl_site[i] = out->ctl_site[i - 1];
+					out->ctl[i] = out->ctl[i - 1];
+				}
+				ctl_n[i] = (uint8_t)num;
+				out->ctl_site[i] = e.group;
+				p25_ctl_decode(b, e.len, &out->ctl[i]);
+				if (out->ctl_count < P25_CP_CTL_MAX) {
+					out->ctl_count++;
+				}
+			} else if (e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
+				   ((out->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
+				out->iden_set |= (uint16_t)(1u << e.group);
+				iden_n[e.group] = (uint8_t)num;
+				p25_iden_decode(b, e.len, &out->iden[e.group]);
+			}
 		}
-	}
-	at = -1;
-	while (codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_PLAN, &e, b, 24) >= 0) {
-		if (e.group < P25_CP_IDEN_MAX && (out->iden_set & (1u << e.group)) == 0) {
-			out->iden_set |= (uint16_t)(1u << e.group);
-			p25_iden_decode(b, e.len, &out->iden[e.group]);
-		}
-	}
+	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
 
 	uint32_t tg;
 	bool unit;

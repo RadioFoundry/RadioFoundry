@@ -16,6 +16,12 @@ The NOR families are Winbond W25Q (EF 40), GigaDevice GD25Q (C8 40), Puya PY25Q 
 with the commands `drivers/flash/spi_nor` sends. A smaller part than a board's map needs still gets no areas
 (`hal_flash_map_for`), so a board needs no size check of its own.
 
+A NOR part that arrives with block protection set (status register 1 BP and TB/SEC bits, or status register 2 CMP)
+ignores every erase and program. `spi_nor_probe` clears those bits with a volatile status register write (0x50,
+then 0x01 or 0x31), so the chip is writable until the next power-up and the next start clears them again. Nothing is
+written to the chip's nonvolatile status bits, and the status register 2 lock bits are written back as read. If the
+writes don't take (status register protect with the WP pin held low), the chip stays read-only as before.
+
 Adding a part:
 
 - Record its ID from the radio (the diagnostics `flash` line, or the support line), then add one `FLASH_NOR` or

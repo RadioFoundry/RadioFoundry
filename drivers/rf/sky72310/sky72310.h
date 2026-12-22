@@ -95,6 +95,7 @@ typedef struct {
 	uint8_t ref_div;	// reference divider currently programmed, 0 = not yet
 	uint8_t pd_gain;	// 0..31 (0.125..1 mA/rad, data sheet register 6)
 	uint8_t mux;		// SKY72310_MUX_xxx for Mux_out
+	bool down;		// powered down (sky72310_power_down); the next sky72310_set_vco powers it up
 	uint32_t vco_hz;	// last frequency programmed, 0 = none
 	uint32_t writes;	// words written (diagnostics)
 } sky72310_t;
@@ -102,8 +103,8 @@ typedef struct {
 void sky72310_attach(sky72310_t *dev, const sky72310_bus_t *bus, uint32_t f_osc_hz, uint8_t pd_gain);
 // Power up in fractional-N, 18-bit unsigned mode with no modulation, Mux_out as dev->mux
 bool sky72310_init(sky72310_t *dev);
-// Program f_vco with the reference divider ref_div (written only when it changes). False: out of range (nothing
-// written) or a bus error
+// Program f_vco with the reference divider ref_div (written only when it changes), powering the synthesizer up
+// first if it was down. False: out of range (nothing written) or a bus error
 bool sky72310_set_vco(sky72310_t *dev, uint8_t ref_div, uint32_t f_vco_hz);
 // Whole synthesizer powered down (true) or up again (false); the last frequency is kept
 bool sky72310_power_down(sky72310_t *dev, bool down);

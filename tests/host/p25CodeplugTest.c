@@ -19,7 +19,15 @@ static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
-void storage_lock(void) {}
+// Another task's key write at the write_at-th lock from now (0: none)
+static unsigned write_at;
+void storage_lock(void)
+{
+	if (write_at != 0 && --write_at == 0) {
+		static uint32_t v;
+		(void)codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, ++v);
+	}
+}
 void storage_unlock(void) {}
 
 // The board's air interface (core/radio/radio_p25.c in the firmware): whether the radio runs kind 2 here
@@ -415,6 +423,77 @@ static void test_trunk_load(void)
 	CHECK(codeplug_kv_remove(CODEPLUG_KEY_SYSTEM + 2));
 	CHECK(!p25_trunk_load(21, &c, &cfg));
 }
+
+// A system with more control channels than the set-up holds, stored highest number first, beside other systems' entries
+// and many channels: the lowest numbers in hunt order, the lowest-numbered plan row of a group, and one walk of the area
+// for the entries (a walk per entry held the radio task past its watchdog, #1214)
+static void test_trunk_load_many(void)
+{
+	fresh();
+	uint8_t hd[CODEPLUG_SYS_HDR];
+	memset(hd, 0, sizeof hd);
+	hd[0] = CODEPLUG_SYSTYPE_P25_TRUNK;
+	memset(&hd[12], 0xFF, CODEPLUG_NAME_LEN);
+	p25_tsys_t s = { 0xBEE00, 0x3A1, P25_NAC_ANY, 0, 3, -95 };
+	uint8_t blk[P25_CP_TSYS_LEN];
+	p25_tsys_encode(&s, blk);
+	p25_iden_t id = { 851006250, 6250, -45000000, 12500, P25_IDEN_FDMA, 1 };
+	uint8_t ib[P25_CP_IDEN_LEN];
+	uint8_t key = 0;
+	for (uint8_t sy = 1; sy <= 4; sy++) {
+		memcpy(&hd[12], "Sys", 3);
+		put((uint16_t)(CODEPLUG_KEY_SYSTEM + sy), hd, sizeof hd, blk, sizeof blk);
+		if (sy == 2) {
+			continue;	// written below, out of order
+		}
+		for (int i = 0; i < 14; i++) {
+			uint8_t eh[4] = { sy, CODEPLUG_ENTRY_CHANNEL, 0, CODEPLUG_ENTRY_CONTROL };
+			uint8_t b[10] = { 0 };
+			put((uint16_t)(CODEPLUG_KEY_SYS_CHAN + key++), eh, 4, b, sizeof b);
+		}
+	}
+	for (int i = 0; i < 20; i++) {
+		put_ctl((uint8_t)(219 - i), (uint8_t)(i & 1), 851000000u + (uint32_t)(19 - i) * 12500u);
+	}
+	uint8_t ph[4] = { 2, CODEPLUG_ENTRY_PLAN, 3, 0 };
+	p25_iden_encode(&id, ib);
+	put(CODEPLUG_KEY_SYS_CHAN + 231, ph, 4, ib, sizeof ib);
+	id.tx_offset_hz = 5000000;
+	p25_iden_encode(&id, ib);
+	put(CODEPLUG_KEY_SYS_CHAN + 230, ph, 4, ib, sizeof ib);
+
+	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25_TRUNK, .system = 2 };
+	channel_t c;
+	char nm[CODEPLUG_NAME_LEN + 1];
+	for (uint16_t n = 1; n <= 150; n++) {
+		snprintf(nm, sizeof nm, "TG %u", (unsigned)n);
+		c = make(nm, 851012500, 806012500);
+		CHECK(codeplug_set_channel(n, &c));
+		CHECK(codeplug_tag_write(n, nm, &t, NULL, 0));
+	}
+	CHECK(codeplug_channel(150, &c));
+	uint16_t len, entries;
+	CHECK(codeplug_kv_info(&len, &entries) == CODEPLUG_KV_VALID);
+	static p25_trunk_cfg_t cfg;
+	uint32_t r0 = sim_flash_reads();
+	CHECK(p25_trunk_load(150, &c, &cfg));
+	uint32_t reads = sim_flash_reads() - r0, check = len / CODEPLUG_KV_HDR + entries;
+	CHECK(cfg.ctl_count == P25_CP_CTL_MAX);
+	for (unsigned i = 0; i < P25_CP_CTL_MAX; i++) {
+		CHECK(cfg.ctl[i].rx_hz == 851000000u + i * 12500u && cfg.ctl_site[i] == ((19 - i) & 1));
+	}
+	CHECK(cfg.iden_set == 0x0008 && cfg.iden[3].tx_offset_hz == 5000000);
+	// One walk of the entries, and lookups that skip the area's check: under 6 checks' worth of reads here
+	CHECK(reads < 8 * check);
+	// A key written during the load, at any point of it, leaves out no entry
+	for (unsigned n = 1; n <= 200; n++) {
+		write_at = n;
+		memset(&cfg, 0, sizeof cfg);
+		CHECK(p25_trunk_load(150, &c, &cfg) && cfg.ctl_count == P25_CP_CTL_MAX && cfg.iden_set == 0x0008);
+		CHECK(cfg.ctl[0].rx_hz == 851000000u && cfg.iden[3].tx_offset_hz == 5000000);
+		write_at = 0;
+	}
+}
 #endif
 
 int main(void)
@@ -424,6 +503,7 @@ int main(void)
 	test_conv_save();
 #if CONFIG_P25_TRUNK
 	test_trunk_load();
+	test_trunk_load_many();
 #endif
 	sim_flash_free();
 	if (failures) {
