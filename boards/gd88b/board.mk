@@ -24,7 +24,7 @@ BOARD_CORE_FILES += core/debuglink/dlog.c core/debuglink/dl_chip.c core/debuglin
 	core/debuglink/dl_mem_target.c core/debuglink/debuglink_chipreg.c
 MCU_DEFS += -DCONFIG_RX2_DL_SERVER=1
 endif
-# The image starts where B's IAP loader jumps, with the first stage (boot/gd88b): it offers the boot ROM's handshake on
+# The image starts where B's IAP loader jumps, with the BL2 (boot/gd88b): it offers the boot ROM's handshake on
 # the link (UART3), for a minute when the application asked for it, then runs the application right after it
 APP_BASE   := 0x0300C000
 BOOT_STAGE := gd88b

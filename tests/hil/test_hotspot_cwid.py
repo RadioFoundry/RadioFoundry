@@ -61,7 +61,7 @@ def test_hotspot_cwid(radio, sdr_bench, pytestconfig):
     mhz = rig(pytestconfig, "dmr-freq")
     hz = round(mhz * 1e6)
     radio.go_home()
-    radio.find_channel(hz, "dmr")
+    radio.dmr_vfo(hz)
     radio.lowest_power()
     rf_level = radio.hotspot_rf_level()
     x0 = radio.view(["dmr_ext"])

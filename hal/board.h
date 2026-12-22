@@ -9,10 +9,12 @@
 #include <stdbool.h>
 #include "hal_display.h"
 #include "hal_input.h"
+#include "hal_bt.h"
 #include "hal_radio.h"
 #include "hal_power.h"
 #include "hal_flash.h"
 #include "hal_dmr_modem.h"
+#include "hal_nxdn_modem.h"
 #include "hal_audio.h"
 #include "hal_audio_tap.h"
 #include "hal_vocoder.h"
@@ -28,6 +30,7 @@
 #include "hal_rx2.h"
 #include "hal_temp.h"
 #include "hal_hwopt.h"
+#include "hal_fota.h"
 #include "hal_traits.h"
 
 typedef struct {
@@ -86,6 +89,14 @@ typedef struct {
 
 typedef struct {
 	const char *name;
+	// Optional: the model the radio finds itself where the image stamp is blank (docs/spec/image-stamp.md), such as in
+	// the flash past this image; NULL or "" for none (the name shows)
+	const char *(*model_found)(void);
+	// Optional, with model_found: a 16-byte flash word no install, update or FOTA stage writes (the top of the flash),
+	// where the radio keeps the model it found, read while the stamp is blank; erased (0xFF) until then. model_program
+	// programs it once; false on a refusal
+	const volatile uint8_t *model_word;
+	bool (*model_program)(const volatile uint8_t *word, const uint8_t src[16]);
 	uint32_t caps;
 	const band_t *bands;
 	uint8_t band_count;
@@ -156,13 +167,15 @@ typedef struct {
 	// Optional, a board whose modem plays the voice (CAP_MODEM_VOICE, no vocoder): VERSION's codec= for the modem's own
 	// voice code, "<chip>-<software version>" as the modem reports it, "<chip>-unknown" until it answers. NULL: none
 	const char *(*modem_codec)(void);
-	// Optional: true when the modem's software version can't carry the voice of the air modes (P25, NXDN); PTT there
-	// is refused (TXDENY_MODEM_VERSION). NULL, or false: supported, or not known yet
+	// Optional: true when the modem's software version can't carry the voice of the air modes (P25, NXDN, YSF); PTT
+	// there is refused (TXDENY_MODEM_VERSION). NULL, or false: supported, or not known yet
 	bool (*modem_version_unsupported)(void);
 	// True while something the boot screen should cover is still starting (a baseband booting); the UI holds the
 	// splash until it is false, so it must end by itself. NULL: the splash has its fixed time only
 	bool (*boot_busy)(void);
 	const hal_stream_t *host_port;	// the link to a host computer (MMDVM hotspot, CPS); NULL if none
+	// Optional: the Bluetooth module (CONFIG_BT; drivers/bluetooth, docs/spec/bluetooth.md). NULL: none
+	const hal_bt_t *bt;
 	// Optional: line i of a board diagnostics page (raw readings for bench checks); false past the last line
 	bool (*diag_line)(uint8_t i, char *buf, uint8_t len);
 	// Optional: zero the counters behind diag_line (the debug link's RESET_COUNTERS)
@@ -185,12 +198,18 @@ typedef struct {
 	// battery_critical_mv it refuses to transmit (and may switch off). 0 = no warning of that kind
 	uint16_t battery_low_mv;
 	uint16_t battery_critical_mv;
+	// Below battery_empty_mv the radio can't run its loads: it switches off (whatever the battery_off_s setting) and
+	// starts only BATT_START_MARGIN_MV above it, instead of resetting under load again and again. 0 = no such level
+	uint16_t battery_empty_mv;
 	// Optional: the open-firmware CPS shim's view of the radio (hal_cps.h)
 	const hal_cps_t *cps;
 	// Optional: the USB network personality (hal_netif.h); NULL when not built
 	const hal_netif_t *netif;
 	// Optional: taps on the audio path (hal_audio_tap.h); NULL when the board has none
 	const hal_audio_tap_t *audio_tap;
+	// Optional: a PCM stream for a host audio session only (USRP), on a board whose radio has no PCM stream of its
+	// own (audio NULL): FM receive audio as its input (drivers/audio/tap_stream). The radio's users never see it
+	const hal_audio_t *host_audio;
 	// Optional: the broadcast FM receiver (hal_bcast.h); NULL when the board has none or it isn't built
 	const hal_bcast_t *bcast;
 	// Optional: APRS AFSK through the FM transmitter, and received audio for the demodulator (hal_afsk.h); NULL when
@@ -199,6 +218,8 @@ typedef struct {
 	// Optional: the air interface of the board's modem chip, for digital modes the core frames itself (hal_air.h);
 	// NULL when not built or the chip has no such mode
 	const hal_air_t *air;
+	// Optional: a modem that runs NXDN and its voice itself (hal_nxdn_modem.h). When given, NXDN runs on it, not on air
+	const hal_nxdn_modem_t *nxdn;
 	// Optional: sample taps on the discriminator and the modulator (hal_baseband.h); NULL when the board has none
 	const hal_baseband_t *baseband;
 	// Optional, with CAP_GPS: the GPS receiver (hal_gps.h); NULL when not built
@@ -229,6 +250,11 @@ typedef struct {
 #if RFOUNDRY_HWOPTS
 	const hal_hwopt_t *hwopts;
 	uint8_t hwopt_count;
+#endif
+	// Optional: the FOTA staging area and the application region (hal_fota.h, docs/spec/fota.md). NULL: none. Only in a
+	// CONFIG_FOTA build
+#if defined(CONFIG_FOTA) && CONFIG_FOTA
+	const hal_fota_t *fota;
 #endif
 } board_t;
 
@@ -408,26 +434,6 @@ static inline void board_gps_enable(bool on)
 	if (board.gps != NULL && board.gps->enable != NULL) {
 		board.gps->enable(on);
 	}
-}
-
-// Settings > Connections > Bluetooth took effect: use the module or ignore it (hal_input_t.bt_enable; a board
-// without a module has nothing to do)
-static inline void board_bt_enable(bool on)
-{
-	if (board.input != NULL && board.input->bt_enable != NULL) {
-		board.input->bt_enable(on);
-	}
-}
-
-// A Bluetooth module answered at start-up (hal_input_t.bt_stats, with CONFIG_BT_PTT): its setting does something
-static inline bool board_has_bt(void)
-{
-	if (board.input == NULL || board.input->bt_stats == NULL) {
-		return false;
-	}
-	hal_bt_stats_t st;
-	board.input->bt_stats(&st);
-	return st.present;
 }
 
 // The radio has a GPS receiver now: CAP_GPS with the driver built and, where the board detects the module at run time,

@@ -691,7 +691,7 @@ ETSI DMR doesn't need a gap between data packets: each has its own data header, 
   the same destination and call type, with the same IP addresses and TTL (`dmrDataServiceSendIPChain`; the
   gateway's off-net packets carry their own, 11.1). Anything else stops the chain, so the order stays.
 - The service takes the first as usual. If it goes unconfirmed, the service adds the following ones that also go
-  unconfirmed, up to 8 packets and the 64-burst list ([gotchas.md](gotchas.md) 5.5). What doesn't fit goes in the
+  unconfirmed, up to 8 packets and the 64-burst list ([gotchas](gotchas/05-data-bursts.md) 5.5). What doesn't fit goes in the
   next transmission. The list is counted with each packet's own header: a full IPv4 header (SAP 4) takes more blocks
   than a compressed one.
 - Confirmed packets are never chained: a confirmed first goes alone, and a confirmed packet after it ends the chain
@@ -706,7 +706,7 @@ ETSI DMR doesn't need a gap between data packets: each has its own data header, 
   chain, so a scanning or sleeping receiver that trusts the count stays for the whole transmission
   (`dmrDataBuildPreambles`).
 - One transmission, one result: every packet in it ends sent or failed together.
-- A transmission stays within the stack's TX deadline ([gotchas.md](gotchas.md) 3.9), which grows with the list.
+- A transmission stays within the stack's TX deadline ([gotchas](gotchas/03-tx-rx-pa.md) 3.9), which grows with the list.
 - Receive needs nothing new: a data header resets the receiver, also right after the previous packet's last block
   (`dmrDataRxBurst`).
 
@@ -720,7 +720,7 @@ Lists held back are counted (`data.tx_guarded`).
 The guard is a workaround. On the SDR bench, #154 found receivers lost the second of two packets sent as separate
 transmissions with no gap, with `data.rx_blocks_stale` on the receiver: it never saw the second transmission's
 preamble CSBKs or header. The cause is not known. Candidates: our own re-key (the transmitter's ramp), or the
-receiving modem's end-of-call state (200-400 ms, [gotchas.md](gotchas.md) 3.6). 250 ms was enough in every trial.
+receiving modem's end-of-call state (200-400 ms, [gotchas](gotchas/03-tx-rx-pa.md) 3.6). 250 ms was enough in every trial.
 Chaining avoids the re-key for packets that can share a transmission.
 
 For finding the cause, the debug link's DMR_DATA op 11 TX_SPACING sets the guard and turns chaining off in RAM
@@ -778,7 +778,7 @@ The longest IP datagram we send in one transmission. It is not below the USB lin
   from other radios. A longer packet ends in a receive error (`data.rx_crc_errors`) and nothing is delivered. The
   gateway passes the host what fits its link (586 octets of IPv4); a longer packet, from a radio that sends more than
   we do, is dropped and counted (`net.up_too_big`).
-- Keyed time: the stack's TX deadline grows with the list (10 s + 60 ms a burst, [gotchas.md](gotchas.md) 3.9), so a
+- Keyed time: the stack's TX deadline grows with the list (10 s + 60 ms a burst, [gotchas](gotchas/03-tx-rx-pa.md) 3.9), so a
   64-burst list has about 13.8 s. The guard (12.6.3) is per transmission and doesn't change.
 - RAM: one list of 64 bursts (27 octets each, 1,728) in the data service. The air queue builds raw packets in it
   (`dmrDataServiceSendShortData`) instead of a list of its own; the hotspot keeps its own list (it runs in the host

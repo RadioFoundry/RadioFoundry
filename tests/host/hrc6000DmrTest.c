@@ -246,7 +246,7 @@ static void test_chip_sequences(void)
 }
 
 // Mic gain with the user's offset (hrc6000_mic_gain, radio-features.md 3.6): 3 dB a step, rounded, kept in 0..15
-// (above 15 the register's first stage stays at -12 dB and the steps start again), and the code where FM TX and DMR
+// (above 15 the register's BL2 stays at -12 dB and the steps start again), and the code where FM TX and DMR
 // entry write it
 static void test_mic_gain(void)
 {
@@ -551,22 +551,35 @@ static void test_rx_stale_lc(void)
 	CHECK(stale_lc_entry(old_lc, new_lc, 4, false, &at) == 5 && at == 6);
 }
 
-static void test_out_of_step_resync(void)
+// The receiver's restarts and out-of-step count after three reports at late_us after the tick
+static uint32_t late_reports(uint32_t late_us)
 {
 	fresh_engine();
 	uint32_t t = 4000000;
 	uint32_t restarts = eng.st.rx_restarts;
 	for (int k = 0; k < 3; k++) {
 		ts_at(t);
-		report_at(t + 27000, 0x32, 0x20, 0x00);	// 27 ms after the tick: the chip's timing is off the sender's
+		report_at(t + late_us, 0x32, 0x20, 0x00);
 		t += 60000;
 		ts_at(t - 30000);
 	}
 	ts_at(t);
-	CHECK(eng.st.rx_out_of_step >= 2);
-	CHECK(eng.st.rx_restarts > restarts);
+	return eng.st.rx_restarts - restarts;
+}
+
+static void test_out_of_step_resync(void)
+{
+	// 27 ms after the tick: the chip's timing is off the sender's
+	CHECK(late_reports(27000) > 0 && eng.st.rx_out_of_step >= 2);
 	drain();
 	CHECK(count_ev(DMR_EV_SYNC_LOST) >= 1);
+	// 15 ms: off too, and the TC read at the tick names the wrong slot (bench, a restart from FM)
+	CHECK(late_reports(15000) > 0 && eng.st.rs_why[HRC6000_RS_OOS] >= 1);
+	// 8 ms, the first late one
+	CHECK(late_reports(8000) > 0);
+	// The chip's normal 3-5 ms, and 7 ms: in step
+	CHECK(late_reports(4000) == 0 && eng.st.rx_out_of_step == 0);
+	CHECK(late_reports(7900) == 0 && eng.st.rx_out_of_step == 0);
 }
 
 static dmr_tx_burst_t mk(uint8_t kind, uint8_t idx, bool host_crc)
