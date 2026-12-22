@@ -8,8 +8,11 @@
 
 void ui_start(void);
 // The boot splash without the boot text, drawn as soon as the display is up (the start-up task, before the storage and
-// the radio's set-up): the UI task draws it again with the boot text once it starts
+// the radio's set-up)
 void ui_boot_splash(void);
+// The splash again with the codeplug's boot text, as soon as the codeplug is read: the radio's set-up after it can take
+// seconds, so the text isn't left to the UI task
+void ui_boot_text(void);
 // The same splash with two lines of text under the name, for a boot mode that runs without the UI task
 void ui_boot_message(const char *line1, const char *line2);
 // The screen shown now, for the debug link's view: "home", "quick", "hub", "find", "diag", "hotspot", ... (any task)
