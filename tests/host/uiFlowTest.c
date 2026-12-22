@@ -1900,6 +1900,8 @@ static const flow_t flows_p[] = {
 	{ "P call back on P2", CALLER, "ctx ptt", "txid=91", 2, false },
 	{ "P radio check last caller", CALLER, "ctx down down down ok", "checks=1", 5, false },
 	{ "P one-shot talk group on P4", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
+	{ "P a call with a talker alias keeps the signal meter", "", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA",
+	  "shows=dBm shows=TG_91", 0, false },
 };
 // Side keys only (no QUICK, no Back): no key can unlock, so auto lock never locks; a side key set to key lock still
 // locks and unlocks
