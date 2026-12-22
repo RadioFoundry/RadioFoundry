@@ -266,6 +266,13 @@ void ui_boot_splash(void)
 	ui_boot_message("", "");
 }
 
+void ui_boot_text(void)
+{
+	char line1[17], line2[17];
+	ui_svc_boot_text(line1, line2);
+	ui_boot_message(line1, line2);
+}
+
 void ui_start(void)
 {
 	xTaskCreate(ui_task, "ui", UI_TASK_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
