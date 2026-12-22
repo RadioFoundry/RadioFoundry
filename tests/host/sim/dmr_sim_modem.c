@@ -162,6 +162,16 @@ const hal_dmr_modem_t sim_modem_gaps = {
 	.tx_listen_gaps = true,
 };
 
+// The same, a modem that can't send GPS Info mid-call (tx_no_gps_lc)
+const hal_dmr_modem_t sim_modem_no_gps = {
+	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
+	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
+	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
+	.health = health,
+	.tx_no_gps_lc = true,
+};
+
 void sim_reset(void)
 {
 	memset(&sim, 0, sizeof(sim));
@@ -251,7 +261,7 @@ void sim_slot(void)
 	if (ts != 0) {
 		tick.flags = (uint8_t)(DMR_TICK_AT_KNOWN | ((sim.at_busy >> (ts - 1)) & 1u ? DMR_TICK_AT_BUSY : 0u));
 	}
-	if (sim.cb)
+	if (sim.cb && !(sim.rx_ticks_only && sim.tx_active))
 		sim.cb(&tick, sim.ctx);
 	if (sim.tx_active && sim.align_needs_repeater && sim.last_timing == DMR_TIMING_ALIGNED && !sim.align_found) {
 		if (sim.repeater && (sim.last_ts == 1 || sim.last_ts == 2)) {

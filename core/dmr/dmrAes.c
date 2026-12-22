@@ -153,14 +153,18 @@ void dmrAesApplyBurst(const uint8_t ks[DMR_AES_BURST_KS_BYTES], uint8_t ambe27[2
 		uint8_t *frame = &ambe27[f * DMR_PRIVACY_AMBE_FRAME_BYTES];
 		const uint8_t *k = &ks[f * DMR_AES_FRAME_KS_BYTES];
 		uint8_t bits[DMR_PRIVACY_AMBE_FRAME_BITS];
+		uint8_t err[DMR_PRIVACY_AMBE_FRAME_BYTES];
 
-		if (correctErrors)
-			ambeFecDecode(frame, bits, NULL);
-		else
+		if (!correctErrors)
 			dmrPrivacyAmbeExtract(frame, bits);
+		else if (!dmrPrivacyRxOpen(frame, bits, err))
+			continue;	// C0 failed: left as received, concealed downstream
 		for (int i = 0; i < DMR_PRIVACY_AMBE_FRAME_BITS; i++)
 			bits[i] ^= (uint8_t)((k[i >> 3] >> (7 - (i & 7))) & 1u);
-		dmrPrivacyAmbeEncode(bits, frame);
+		if (correctErrors)
+			dmrPrivacyRxClose(bits, err, frame);
+		else
+			dmrPrivacyAmbeEncode(bits, frame);
 	}
 }
 
