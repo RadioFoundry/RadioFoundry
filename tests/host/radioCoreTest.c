@@ -9600,7 +9600,12 @@ static void test_p25_trunk(void)
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == keyed);
 	req(RREQ_PTT, 0);
+	run(10000);		// tried again, once a second
+	radio_p25_stats(&st);
+	CHECK(!radio_p25_running() && st.begin_fails > 1 && st.begin_fails <= 11);
 	trunk_load_fails = false;
+	run(1100);		// ... and the system is found without a retune
+	CHECK(radio_p25_running() && radio_p25_trunked());
 	req(RREQ_ZONE_POS, 0);
 	far_stop();
 	site.on = false;
@@ -12227,12 +12232,14 @@ static void test_ysf_gps(void)
 	CHECK(ui_svc_ysf_set(0, 0, false, 3));
 	run(700);
 	CHECK(v->tx_gps);
+	air_open_fails = 100;			// and its retries are refused
 	radio_ysf_end();
 	run(50);
 	CHECK(!radio_ysf_running() && sm.view.ch.mode == RADIO_MODE_YSF && v->tx_gps);
 	CHECK(ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0));
 	run(700);
 	CHECK(!radio_ysf_running() && !v->tx_gps);
+	air_open_fails = 0;
 	position_set_cfg(&pc0, now);
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
@@ -12415,7 +12422,7 @@ static void test_ysf_wx_dual(void)
 static void test_ysf_wx(void)
 {
 	radio_ysf_wx_t w;
-	int keyed0 = hw.tx_calls;
+	int keyed0;
 	uint32_t data0;
 
 	setup_codeplug();
@@ -12430,6 +12437,7 @@ static void test_ysf_wx(void)
 	run(200);
 	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
 	yfar_begin(0);
+	keyed0 = hw.tx_calls;
 	data0 = yfar.rx.stats.data_frames;
 	radio_req_ysf_wx(YSF_WX_CONNECT, 27299, NULL);
 	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == keyed0 + 1);
@@ -15291,6 +15299,100 @@ static void test_detour(void)
 }
 #endif
 
+#if CONFIG_AIR
+// ---- An air mode's engine refused at the tune: tried again without a retune (air_retry) ----
+static bool air_now_running(uint8_t mode)
+{
+	switch (mode) {
+#if CONFIG_YSF
+	case RADIO_MODE_YSF: return radio_ysf_running();
+#endif
+#if CONFIG_NXDN
+	case RADIO_MODE_NXDN: return radio_nxdn_running();
+#endif
+#if CONFIG_P25
+	case RADIO_MODE_P25: return radio_p25_running();
+#endif
+	default: return false;
+	}
+}
+
+static void test_air_retry(uint8_t mode)
+{
+	radio_req_t r;
+
+	setup_codeplug();
+	add(3, "Air", 446100000, mode, false, 2);	// zone Local, position 2
+#if CONFIG_YSF
+	if (mode == RADIO_MODE_YSF) {
+		add(3, "Air", 446100000, RADIO_MODE_DMR, false, 2);
+		chans[3].kind = CODEPLUG_KIND_YSF;
+		chans[3].system = 0xFF;
+		stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+		snprintf(stored_ysf_call, sizeof(stored_ysf_call), "N0CALL");
+	}
+#endif
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+
+	// Refused once: PTT is refused until the retry, then the channel works
+	air_open_fails = 1;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == mode && !air_now_running(mode) && air_open_fails == 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	run(1100);
+	CHECK(air_now_running(mode) && fair[0].open && fair[0].opens == 1);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// Refused for good: once a second
+	req(RREQ_ZONE_POS, 0);
+	air_open_fails = 100;
+	req(RREQ_ZONE_POS, 2);
+	run(10500);
+	CHECK(!air_now_running(mode) && air_open_fails <= 100 - 1 - 9 && air_open_fails >= 100 - 1 - 10);
+	// Another channel: none
+	req(RREQ_ZONE_POS, 0);
+	air_open_fails = 100;
+	run(10000);
+	CHECK(air_open_fails == 100 && !air_now_running(mode));
+
+	// The bench holds the modem: none, and the engine is back after it
+	req(RREQ_ZONE_POS, 2);
+	r = (radio_req_t){ RREQ_AIR_BENCH, 1, 0 };
+	radio_sm_request(&sm, &r, now);
+	air_open_fails = 0;
+	run(10000);
+	CHECK(sm.air_bench && !air_now_running(mode) && !fair[0].open);
+	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
+	radio_sm_request(&sm, &r, now);
+	CHECK(air_now_running(mode));
+
+	// The provider can't carry the mode: never tried again
+	req(RREQ_ZONE_POS, 0);
+	air_nofit = true;
+	req(RREQ_ZONE_POS, 2);
+	air_nofit = false;
+	air_fit4800 = air_fit2400[0] = air_fit2400[1] = 0;
+	air_open_fails = 100;
+	run(10000);
+	CHECK(!air_now_running(mode) && air_open_fails == 100);
+	air_open_fails = 0;
+	air_fit4800 = air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+	CHECK(!air_now_running(mode));
+}
+#endif
+
 int main(void)
 {
 #if FAKE_MODEM_VOICE
@@ -15462,13 +15564,16 @@ int main(void)
 #endif
 #if CONFIG_P25
 	test_p25();
+	test_air_retry(RADIO_MODE_P25);
 #endif
 #if CONFIG_NXDN
 	test_nxdn();
+	test_air_retry(RADIO_MODE_NXDN);
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
 	test_ysf_no_callsign();
+	test_air_retry(RADIO_MODE_YSF);
 	test_ysf_vw();
 #if CONFIG_POSITION
 	test_ysf_gps();
