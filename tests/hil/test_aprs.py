@@ -489,6 +489,7 @@ def test_aprs_on_air_beep(radio, sdr_bench, aprs_air):
 def test_aprs_on_air_keeps_digital_monitor(radio, sdr_bench, aprs_air):
     """An FM APRS beacon from a DMR channel leaves digital monitor on: only a channel change ends it (#2112)."""
     radio.hil_channel("dmr")
+    radio.lowest_power(absolute=True)     # the fixture set it on the start channel only
     v = radio.view(["aprs"])
     assert v["aprs.tx_power"] == "0", f"not at the lowest power on the DMR channel: {v['aprs.tx_power']}"
     was = _hear_all(radio, True)
