@@ -73,8 +73,9 @@ edit them into a short list of what changed for users.
 
 | File | What |
 |---|---|
-| `rfoundry-<board>-<version>.bin` | The raw image `make BOARD=<board>` built, linked for the board's application base. No codec. A board with a first stage releases `rfoundry_<board>_install.bin`, the first stage then the application; `tools/release.py` refuses the application alone |
+| `rfoundry-<board>-<version>.bin` | The raw image `make BOARD=<board>` built, linked for the board's application base. No codec. A board with a BL2 releases `rfoundry_<board>_install.bin`, the BL2 then the application; `tools/release.py` refuses the application alone |
 | `rfoundry-<board>-<version>.json` | Its manifest (below) |
+| `rfoundry-<board>-<version>.bin.rfsig` | With `--sign-key`: the FOTA signature of its application ([fota.md](../spec/fota.md) section 8), made on a maintainer's machine, never in CI |
 | `rfoundry-<version>-<os>-<arch>[.exe]` | rfoundry, one file per system: `linux-x86_64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64` |
 | `SHA256SUMS` | SHA-256 of every file above |
 | `RadioFoundry-manual-<version>.pdf` | The user manual (the manual workflow) |
@@ -83,6 +84,11 @@ edit them into a short list of what changed for users.
 VARIANT=amateur` as `rfoundry-<board>-amateur-<version>.bin`, its manifest naming the variant: [build-config.md](../build-config.md#variants)) and the sums for a built image into `dist/`
 (or `--out DIR`). It refuses an image that reaches into a codec sector or carries the codec's signature word, so a
 release can never contain the codec, even by accident.
+
+`--sign-key KEY.pem` (with `--sign-slot N`, 0 the release key, 1 the spare, and `--sign-downgrade` for a rollback
+release) also writes the image's `.rfsig`, adds the file to `SHA256SUMS` and names it in the manifest (`fota_sig`:
+file and slot). Only an image built with `CONFIG_FOTA` has the app header a signature names; any other is refused.
+With a BL2, the signature covers the application past it, the image a FOTA push sends.
 
 The manifest (`format` `rfoundry-release/1`, written and checked by `tools/rfoundry/rfoundry/manifest.py`):
 
@@ -99,7 +105,7 @@ The manifest (`format` `rfoundry-release/1`, written and checked by `tools/rfoun
                         {"addr": "0x080FFF80", "size": 128}],
             "keep_supported": true},
   "features": "FM,SUBTONE,DMR,...",
-  "toolchain": "arm-none-eabi-gcc (Arm GNU Toolchain 13.3.Rel1 (Build arm-13.24)) 13.3.1 20240614",
+  "toolchain": "arm-none-eabi-gcc (Arm GNU Toolchain 15.2.Rel1 (Build arm-15.86)) 15.2.1 20251203",
   "variant": "full", "git_time": 1761840000
 }
 ```

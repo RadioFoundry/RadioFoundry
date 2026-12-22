@@ -15,8 +15,8 @@ from rfoundry_hil import diag_lines, find
 
 # ILI9341 variants (drivers/display/ili9341/ili9341.h): 0-3
 PANEL_VARIANTS = range(4)
-# B's program flash: RadioFoundry's first stage at 0x0300C000 starts with this word (boot/README.md)
-B_FIRST_STAGE, B_FIRST_STAGE_SIG = 0x0300C000, bytes([0x2C, 0x11, 0x01, 0xC0])
+# B's program flash: RadioFoundry's BL2 at 0x0300C000 starts with this word (boot/README.md)
+B_BL2, B_BL2_SIG = 0x0300C000, bytes([0x2C, 0x11, 0x01, 0xC0])
 
 
 @pytest.fixture
@@ -102,10 +102,10 @@ def test_soc_b_log(soc_b):
     assert dropped >= 0 and isinstance(text, str)
 
 
-def test_soc_b_first_stage(soc_b):
-    """B's READ_MEM of its program flash: RadioFoundry's first stage at 0x0300C000."""
-    got = soc_b.read_mem(B_FIRST_STAGE, len(B_FIRST_STAGE_SIG))
-    assert got == B_FIRST_STAGE_SIG, f"0x{B_FIRST_STAGE:08X}: {got.hex(' ')}"
+def test_soc_b_bl2(soc_b):
+    """B's READ_MEM of its program flash: RadioFoundry's BL2 at 0x0300C000."""
+    got = soc_b.read_mem(B_BL2, len(B_BL2_SIG))
+    assert got == B_BL2_SIG, f"0x{B_BL2:08X}: {got.hex(' ')}"
 
 
 def test_soc_b_view(soc_b):

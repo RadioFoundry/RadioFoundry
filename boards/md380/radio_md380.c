@@ -339,7 +339,7 @@ void TIM7_IRQHandler(void)
 			key_point(r.key_pt[p].kind);
 		}
 		r.key_i = ++i;
-		if (i >= r.key_ns && stm32_hrc_dmr_tx_continuous()) {
+		if (i >= r.key_ns && hrc_glue_dmr_tx_continuous()) {
 			// The air interface's transmission is keyed once and held: its end drops the PA (the RF switch)
 			pa_timer_stop();
 			return;
@@ -450,7 +450,7 @@ static void rx_path(bool on)
 // slot between, and RF_TX_INTER advanced for the retune back (modem ISR or TIM7, the PA already off)
 static void listen_rx(void)
 {
-	if (!r.dmr_armed || !r.dmr_tx_tuned || !r.rx_valid || !stm32_hrc_dmr_tx_listening()) {
+	if (!r.dmr_armed || !r.dmr_tx_tuned || !r.rx_valid || !hrc_glue_dmr_tx_listening()) {
 		return;
 	}
 	if (!r.dmr_lead) {
@@ -482,7 +482,7 @@ bool md380_rf_dmr_switch(bool tx)
 	uint32_t t0 = hal_micros();
 
 	if (!tx) {
-		if (stm32_hrc_dmr_tx_continuous()) {
+		if (hrc_glue_dmr_tx_continuous()) {
 			pa_timer_stop();	// the end of an air interface transmission, key-up points still running or not
 			pa_off();
 		} else if (!pa_timer_running) {
@@ -593,7 +593,7 @@ static void rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx_b
 static void dmr_tx_end(void);
 
 // The shared DMR glue's view of this board: the modem's interrupt lines are PC0-PC2
-// stm32_hrc_dmr_board_t.carrier: the noise detector (BUSY, raw / 16) reads 83-109 on a quiet channel and falls with a
+// hrc_glue_dmr_board_t.carrier: the noise detector (BUSY, raw / 16) reads 83-109 on a quiet channel and falls with a
 // signal: 2-7 at -91 dBm, 12-38 at -97, 35-70 at -101 where decoding ends (hardware-md380.md 5.5). Under 64, a
 // carrier down to there, about 20 below the quiet floor. Called with the modem lines masked: no ADC restart here.
 // With no reading (the scan restarting after an overrun), the last one; with none yet, a carrier: the engine then hunts
@@ -614,7 +614,7 @@ static bool dmr_carrier(void)
 	return busy_carrier(last);
 }
 
-static const stm32_hrc_dmr_board_t dmr_board = {
+static const hrc_glue_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
 	.carrier = dmr_carrier,
 	.rf_switch = md380_rf_dmr_switch,
@@ -630,8 +630,8 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 static void dmr_disarm(void)
 {
 	r.dmr_armed = false;
-	if (stm32_hrc_dmr_tx_active()) {
-		stm32_hrc_dmr_tx_drop();
+	if (hrc_glue_dmr_tx_active()) {
+		hrc_glue_dmr_tx_drop();
 	}
 	pa_timer_stop();
 	pa_off();
@@ -645,7 +645,7 @@ static void dmr_enter(void)
 #if CONFIG_DMR
 	count(hrc6000_dmr_enter(hrc5000_hrc(&r.modem), cal.dmr_i, cal.dmr_q, C5000_MIC_GAIN));
 #endif
-	stm32_hrc_dmr_enter();
+	hrc_glue_dmr_enter();
 }
 
 // --- Speaker (hardware-md380.md 6) ---
@@ -720,7 +720,7 @@ void md380_speaker_aux(uint8_t state)
 // registers while the pins stay on I2S, 20000 samples once a second, logged with the audio block count and the mode
 #include <string.h>
 #include "debuglink/dlog.h"
-#include "hrc/i2s_pcm.h"
+#include "hrc/hrc_pcm.h"
 static void i2s_probe_task(void *arg)
 {
 	(void)arg;
@@ -735,8 +735,8 @@ static void i2s_probe_task(void *arg)
 			lck = c;
 			lws = w;
 		}
-		stm32_i2s_pcm_stats_t a;
-		stm32_i2s_pcm_stats(&a);
+		hrc_pcm_stats_t a;
+		hrc_pcm_stats(&a);
 		dlog("i2s ck %u ws %u blk %u %s%s", (unsigned)ck, (unsigned)ws, (unsigned)a.blocks,
 			r.mode == RADIO_MODE_DMR ? "dmr" : "fm", r.tx_on ? " tx" : "");
 #ifdef HRC5000_I2S_CYCLE
@@ -878,7 +878,7 @@ static void init(void)
 	audio(false);
 	// 0xFF is a floating data line, never a register value here (FM receive leaves 0x10 = 0x80)
 	r.diag.c5000_ok = hrc_read(hrc5000_hrc(&r.modem), HRC_PAGE_SYS, 0x10, &r.diag.c5000_r10) && r.diag.c5000_r10 != 0xFF;
-	stm32_hrc_dmr_init(hrc5000_hrc(&r.modem), &dmr_board);
+	hrc_glue_dmr_init(hrc5000_hrc(&r.modem), &dmr_board);
 }
 
 static void set_mode(radio_mode_t mode)
@@ -891,7 +891,7 @@ static void set_mode(radio_mode_t mode)
 		}
 	} else if (prev == RADIO_MODE_DMR) {
 		dmr_disarm();
-		stm32_hrc_dmr_leave();
+		hrc_glue_dmr_leave();
 		r.dmr_tx_tuned = false;
 		r.tx_on = false;
 		count(hrc5000_set_mode_fm_rx(&r.modem));
@@ -955,7 +955,7 @@ static bool rx_set(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone, bool ke
 		}
 		if (!same) {
 			count(hrc_set_mod_gain(hrc5000_hrc(&r.modem), cal.dmr_i, cal.dmr_q));
-			stm32_hrc_dmr_rx_restart();
+			hrc_glue_dmr_rx_restart();
 		}
 	}
 	r.tx_on = false;
@@ -1021,7 +1021,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		__DMB();
 		r.dmr_armed = true;
 		r.tx_on = true;
-		stm32_hrc_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
+		hrc_glue_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
 		return true;
 	}
 
@@ -1136,7 +1136,7 @@ static bool tx_drive_now(uint16_t drive)
 	return ok;
 }
 
-// stm32_hrc_dmr_board_t.tx_end: the TX done left the synthesizer receiving
+// hrc_glue_dmr_board_t.tx_end: the TX done left the synthesizer receiving
 static void dmr_tx_end(void)
 {
 	tx_end(true);
@@ -1217,7 +1217,7 @@ const hal_radio_t md380_radio = {
 	.rx = rx,
 	.tx = tx,
 	.tx_off = tx_off,
-	.dmr_tx_end = stm32_hrc_dmr_tx_end,
+	.dmr_tx_end = hrc_glue_dmr_tx_end,
 #if CONFIG_SUBTONE
 	.tx_tail = tx_tail,
 #endif

@@ -17,7 +17,7 @@ TESTS   += gd88PanelTest
 gd88PanelTest: $(HERE)gd88PanelTest.c $(HERE)../panel_gd88.h $(ROOT)/drivers/display/ili9341/ili9341.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/drivers -Wshadow -o $@ $<
 
-# The two first stages (boot/gd88, boot/gd88b): the RF chain and UART1 on A, UART3 and the long window on B. One test,
+# The two BL2s (boot/gd88, boot/gd88b): the RF chain and UART1 on A, UART3 and the long window on B. One test,
 # built for each SoC; it includes the stage's boot.c
 TESTS   += bootGd88Test bootGd88bTest
 bootGd88Test: $(HERE)bootGd88Test.c $(ROOT)/boot/gd88/boot.c $(ROOT)/boot/hrc7000/stage.c

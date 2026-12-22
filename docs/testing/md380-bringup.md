@@ -121,7 +121,7 @@ With SNMP off by default (`boards/md380/config.mk`) all of them fit together.
 |---|---|---|
 | Backlight on | TIM8 CH1 on PC6 | `display_md380.c` backlight set-up; the LAMP pin may be plain GPIO, not PWM |
 | The Home screen, right side up, black background, red and blue right | FSMC timing, controller init, the factory panel type (hardware-md380.md 7) | Note the `display.panel_*` keys (debug link `link` section: controller, ID bytes, factory byte, type), then rebuild with `MD380_PANEL_TYPE` set to another of the st7735 driver's types, then `MD380_PANEL_MADCTL_XOR` (0x40, 0x80, 0xC0) for orientation. Unknown 2 |
-| No band of garbage at the edges | 160 x 128 window, no inset | `CONFIG_DISPLAY_INSET` in `config.mk`, the panel's row offset in `display_md380.c` |
+| No band of garbage at the edges | 160 x 128 window, no inset | `DISPLAY_INSET` in `board.mk`, the panel's row offset in `display_md380.c` |
 
 ## 3. Keys, channel switch, power, flash
 
@@ -137,7 +137,7 @@ Open Diagnostics (Menu > Settings > Diagnostics, or `rfoundry_debug.py diag`). T
 | The volume bar follows the knob: step 8 near mid-rotation ("vol" about 327 there), 16 at the top, nothing at power-up or switch-off; the bottom stop reads 0 and the speaker is silent there (the knob alone leaves faint audio) | `volume()` in `power_md380.c` (the midpoint 327) |
 | "bat raw R NNNNmV" matches a meter within 2 % | `MD380_BATT_COUNTS_X10` in `power_md380.c`. Unknown 6 |
 | Switching off with the knob: the radio dies at once | if it stays on, the switch is sensed, not direct: `switch_on()` in `power_md380.c`. Unknown 7 |
-| "flash EF4018 16384K" (W25Q128) or a 1 MB part | `flash_md380.c` accepts any JEDEC type 0x40. Unknown 8 |
+| "flash EF4018 16384K" (W25Q128) or a 1 MB part | `drivers/flash/flash_parts.h` lists the families accepted. Unknown 8 |
 | Settings survive a power cycle (16 MB and 1 MB parts) | the flash map in `flash_md380.c` |
 
 ## 4. Synthesizer, HR_C5000, calibration

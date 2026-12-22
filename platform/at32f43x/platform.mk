@@ -2,7 +2,10 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # AT32F43x: arm-none-eabi GCC, Cortex-M4F hard float, register-level platform code (at32f43x.h) + CMSIS core,
 # FreeRTOS CM4F port, TinyUSB's dwc2 driver on the OTGFS1 core
-ARM_GCC_DIR ?= $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/) /usr/bin/)
+# The pinned release in ~/opt (platform.toml [toolchain] version), else the last one there by name,
+# else /usr/bin
+ARM_GCC_PIN := $(shell tools/platform_toolchain.sh at32f43x version 2>/dev/null)
+ARM_GCC_DIR ?= $(or $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-$(ARM_GCC_PIN)-*-arm-none-eabi/bin/)),$(lastword $(sort $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/))),/usr/bin/)
 CROSS ?= $(ARM_GCC_DIR)arm-none-eabi-
 CC := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
@@ -33,7 +36,7 @@ TUSB_SRC := $(TUSB)/tusb.c $(TUSB)/common/tusb_fifo.c $(TUSB)/device/usbd.c \
 	$(TUSB)/portable/synopsys/dwc2/dwc2_common.c \
 	$(if $(filter y,$(CONFIG_USB_NETWORK)),$(TUSB)/class/net/ncm_device.c)
 
-# platform/cortexm: the shared Cortex-M crash log (crash_cm.c)
+# platform/cortexm: the shared Cortex-M crash log (crash_cm.c) and FOTA flash port (fota_iflash.c)
 PLATFORM_DIRS := platform/at32f43x platform/cortexm
 PLATFORM_INC := -I$(CMSIS_CORE)/Include -I$(RTOS)/include -I$(RTOS)/portable/GCC/ARM_CM4F -I$(TUSB) -Idrivers/usb
 

@@ -46,6 +46,10 @@ typedef enum {
 	SCR_SATELLITE,			// selected satellite: live pass details and tracking controls
 	SCR_SATELLITE_TEXT,		// one 69-character TLE line
 	SCR_SIG_CHAIN,			// Settings > Signaling tones: one event's five steps (arg = sig_event_t)
+	SCR_ROOMS, SCR_ROOM_LIST,	// Rooms (CONFIG_YSF, ui_rooms.c): the node and room; a page of rooms
+	// Settings > Connections > Bluetooth (UI_BT, ui_bt.c): the page, a search's devices, the paired devices, one,
+	// and the question for a device that linked unasked
+	SCR_BT, SCR_BT_FOUND, SCR_BT_PAIRED, SCR_BT_DEVICE, SCR_BT_ASK, SCR_BT_FORGET_ALL,
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
@@ -75,6 +79,17 @@ typedef struct {
 	bool saved;		// in the contacts
 	char name[CODEPLUG_NAME_LEN + 1];
 } ui_target_t;
+
+// The Bluetooth pages: only where Settings is built
+#define UI_BT		(CONFIG_BT && CONFIG_UI_SETTINGS)
+#if UI_BT
+// Type a name starting from start (at most max bytes, and the name entry's limit of CODEPLUG_NAME_LEN); done once
+// the text is kept, and reads it with ui_menus_text_kept (ui_menus.c)
+void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void));
+const char *ui_menus_text_kept(void);
+// After bt_tick: the pairing question up or down (ui_bt.c); true when it changed the screen
+bool ui_bt_tick(void);
+#endif
 
 #if CONFIG_SATELLITE_TLE
 void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void));
@@ -123,6 +138,14 @@ typedef struct {
 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
 } ui_scr_def_t;
 
+#if CONFIG_YSF
+// Rooms (ui_rooms.c): open its page, or say it needs a YSF channel
+void ui_rooms_open(void);
+#endif
+#if CONFIG_CHANNEL_EDIT || UI_BT
+// Text entry for another screen's field: target holds max characters; done runs once the text is kept
+void ui_menus_text(char *target, uint8_t max, void (*done)(void));
+#endif
 extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
 extern ui_state_t ui_st;
 extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
@@ -181,6 +204,7 @@ void ui_dual_select(uint8_t pane);		// PTT and the keys on pane 0 (A) or 1 (B)
 void ui_dual_ab_key(void);			// the A/B key: the other channel (a toast when the watch is off)
 bool ui_dual_zone_step(int dir);		// the zone keys: the selected channel's zone (false: the watch is off)
 bool ui_dual_zone_home(void);			// the Home zone key: the selected channel to the first zone (same)
+bool ui_dual_zone_pick(uint16_t zi);		// Zones list, Find: the selected channel to zone zi, then Home (same)
 void ui_dual_key(void);				// the Dual watch key: on (the last B, or the picker) / off
 bool ui_dual_home_key(const input_event_t *ev);	// Home's keys while it runs (true: used)
 bool ui_dual_tick(const radio_view_t *v, uint32_t now);	// true: redraw
@@ -227,7 +251,16 @@ typedef struct {
 	bool gps_range;		// the caller sent its position (ETSI GPS Info) and ours was known: how far, which way
 	uint16_t gps_bearing;
 	uint32_t gps_dist_m;
+#if CONFIG_YSF
+	bool ysf;		// a YSF call heard: name is the caller's callsign; no IDs, no DMR actions
+	uint8_t ysf_sub;	// ... what it was (RADIO_YSF_SUB_*)
+#endif
 } ui_recent_t;
+#if CONFIG_YSF
+#define ui_recent_ysf(r)	((r)->ysf)
+#else
+#define ui_recent_ysf(r)	false
+#endif
 uint8_t ui_recent_count(void);
 const ui_recent_t *ui_recent_get(uint8_t i);
 // The recent entry as an actions target (the caller of a heard call, the target of one we made)
