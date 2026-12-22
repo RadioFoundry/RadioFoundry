@@ -337,7 +337,8 @@ test("slow cable mode: a cable pulled while the answers go out ends the wait wit
 });
 
 // Simulated time for tests that depend on a few tens of ms: a busy computer can pause this process for longer than that.
-// The clock moves 1 ms per turn of the event loop, so only the times in a test decide its result
+// The clock moves 1 ms per turn of the event loop, so only the times in a test decide its result.
+// performance.now() stays real, and with it the pacing of FakeC7000's replies
 const simulateTime = (t) => t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 async function simulated(t, wait) {
 	let running = true;
@@ -587,7 +588,7 @@ test("NAND calibration: found past bad blocks the stock firmware skips, else the
 	assert.deepEqual([none.addr, none.data[0]], [0x280000, 0xFF]);
 });
 
-test("boot ROM ack read: an exact echo is dropped, a partial one waits, anything else fails with its bytes", async () => {
+test("boot ROM ack read: an exact echo is dropped, a partial one waits, anything else fails with its bytes", async (t) => {
 	const stream = { buf: new Uint8Array(0), take(n) { const b = this.buf.slice(0, n); this.buf = this.buf.slice(n); return b; } };
 	const s = new Stub(stream, { log: quiet });
 	const frame = new Uint8Array([0x02, 0x1B, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00]);
@@ -612,11 +613,12 @@ test("boot ROM ack read: an exact echo is dropped, a partial one waits, anything
 	assert.equal(stream.buf.length, 0);
 	// a NAK ends the wait at once
 	stream.buf = new Uint8Array([0x00, 0x00, 0x02, 0x0A, 0x00, 0x03]);
+	simulateTime(t);
 	const t0 = Date.now();
-	const nak = await s.romAck(frame, 5000);
+	const nak = await simulated(t, () => s.romAck(frame, 5000));
 	assert.ok(!nak.ok && Date.now() - t0 < 500);
 	stream.buf = new Uint8Array(0);
-	assert.deepEqual(await s.romAck(frame, 30), { ok: false, got: new Uint8Array(0) }, "silence");
+	assert.deepEqual(await simulated(t, () => s.romAck(frame, 30)), { ok: false, got: new Uint8Array(0) }, "silence");
 });
 
 test("boot ROM path: load, read with damaged frames, write, reset into RadioFoundry", async (t) => {

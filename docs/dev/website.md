@@ -13,7 +13,7 @@ python3 site/build.py                       # build/site/
 python3 site/build.py --serve               # http://localhost:8000, rebuilt on changes (WebUSB needs localhost or https)
 python3 site/build.py --firmware build/dist # with release images for the flasher (tools/release.py --out)
 python3 site/build.py --strict              # any warning fails (CI)
-site/tests/run.sh                           # the flasher's and the editor's tests (Node 20+)
+site/tests/run.sh                           # the flasher's and the editor's tests (Node 20.11+)
 ```
 
 On Windows, load the session helpers first (Git for Windows, Python 3.11 or later, and `ezwinports.make`; see
