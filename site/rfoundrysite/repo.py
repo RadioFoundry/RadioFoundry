@@ -437,7 +437,8 @@ def c7000_stub():
 
 def f4_flash():
 	"""What the web flasher's loader route needs per radio on a Cortex-M stub (stub/f4stub.py BOARDS), on a radio that
-	already runs RadioFoundry: the stub's target and the application base, the flash its firmware owns, and the board record
+	already runs RadioFoundry: the stub's target and the application base, the flash its firmware owns, the end of its RAM
+	(an image's stack pointer is below it), and the board record
 	the stub takes in CONFIG (config_record(), as hex), so the page and f4stub.py send the same bytes. v2_wiring: the radio
 	has the wiring an STM32F4 protocol 2 stub had built in (f4stub.V2_WIRING), so an older stub left running can still
 	serve it. The stub images go to f4-stub.json (f4_stub()), loaded only when one is used. app_base, protocol and
@@ -447,7 +448,7 @@ def f4_flash():
 	return {"app_base": f4.APP_BASE, "protocol": f4.VERSION, "record_len": f4.REC_LEN,
 		"boards": {bid: {"target": b["target"], "app_base": b["boot_end"],
 				 "owned": [list(r) for r in b["owned"]], "codec": list(b["codec"]) if b["codec"] else None,
-				 "name": b["name"], "stub_id": b["id"], "record": f4.config_record(bid).hex(),
+				 "name": b["name"], "stub_id": b["id"], "record": f4.config_record(bid).hex(), "ram_end": b["ram_end"],
 				 "v2_wiring": b["target"] == "stm32f4" and f4.config_record(bid)[1:] == v2, "protect": b["protect"],
 				 # an SPI NAND the stub reads: its largest size and wiring (the chip's own size: nand_parts)
 				 "spi_nand": b["spi_nand"]}
