@@ -338,19 +338,33 @@ const updatePage = async ({ gone, extra = [], lacks = [], preset = "full", tooBi
 const allSent = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((x) => JSON.parse(x).features);
 const sentFeatures = (p) => allSent(p)[0];
 
-test("a custom build without off= is Not known, and Edit Build starts without the feature the radio lacks", async () => {
-	const rep = fixture("features.json").reported, full = CARD.config.full;
-	const has = full.filter((n) => rep.includes(n) && !n.startsWith("P25"));
-	assert.ok(full.includes("P25"));
-	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { preset: "custom", off: null, time: 1797206400, features: has.join(",") }) });
-	await p.press("Connect", 300);
-	await p.until(/Not known/);
-	assert.match(p.text(), /can read only part of your radio's custom build/);
-	await p.press("Next", 300);
-	await p.press("Build Firmware", 300);
-	const body = p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b)).at(-1);
-	assert.deepEqual(body.features.filter((n) => n.startsWith("P25")), [], "P25 isn't built back in");
-	assert.ok(body.features.includes("DMR"));
+// features= as a radio running the build sent it: a custom build with P25 off (P25 trunking and Phase 2 go with it), from
+// before YSF, its off= too long for the reply. The names features= can carry are the site build's own (repo.py)
+const NO_P25 = { preset: "custom", off: null, time: 1797290309, features: "NXDN,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,"
+	+ "DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,"
+	+ "DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,SFR,HOTSPOT,HOTSPOT_SPLIT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,"
+	+ "NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,NET_USRP,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,"
+	+ "VFO_DMR,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,VOX,BATTERY_SAVE,CPS_FAST,"
+	+ "USB,DEBUGLINK,HOSTLINK" };
+
+test("a custom build without off= is Not known, and Edit Build starts with the features the radio lacks off", async () => {
+	// a radio whose Full names nothing else at that age: the reply is one it could send
+	const says = [...NO_P25.features.split(","), "P25", "P25_TRUNK", "YSF"], rep = fixture("features.json").reported;
+	const radio = RADIOS.find((r) => r.config?.full.includes("P25_PHASE2") && r.config.full.every((n) => says.includes(n) || !rep.includes(n)));
+	const full = radio.config.full, name = FB.boards[radio.flash.board].debuglink_names[0];
+	const build = async (features) => {
+		const p = await openPage("#update", { radio: new FakeVersionRadio(name, { ...NO_P25, features }) });
+		await p.press("Connect", 300);
+		await p.until(/Not known/);
+		assert.match(p.text(), /can read only part of your radio's custom build/);
+		await p.press("Next", 300);
+		await p.press("Build Firmware", 300);
+		return p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b)).at(-1).features;
+	};
+	const off = (on) => full.filter((n) => !on.includes(n)).sort();
+	assert.deepEqual(off(await build(NO_P25.features)), ["P25", "P25_PHASE2", "P25_TRUNK"], "what the radio lacks, and nothing newer");
+	const noNxdn = NO_P25.features.replace("NXDN,NXDN_SCRAMBLER,", "P25,P25_TRUNK,");
+	assert.deepEqual(off(await build(noNxdn)), ["NXDN", "NXDN_SCRAMBLER"]);
 });
 
 test("an update of a preset that lost a feature says so in one line, and Edit Build keeps the feature", async () => {

@@ -5,6 +5,7 @@
     python3 site/tests/features_test.py
 """
 import os
+import re
 import sys
 import unittest
 from types import SimpleNamespace
@@ -41,6 +42,16 @@ class Reported(unittest.TestCase):
 		for n in ("FM", "DMR", "HOTSPOT_SPLIT", "SNMP", "HOSTLINK"):
 			self.assertIn(n, names)
 		self.assertNotIn("DMR_DATA_CORE", names)
+
+	def test_names_every_switch_in_the_file(self):
+		# the modes are outside features[], where a list of that block alone misses them: a radio without one of them
+		# would look like it might have it
+		names = repo.reported_features()
+		for n in ("P25", "P25_TRUNK", "NXDN", "YSF"):
+			self.assertIn(n, names)
+		with open(repo.path("core", "hostlink", "build_info.c"), encoding="utf-8") as f:
+			guards = set(re.findall(r"\bCONFIG_([A-Z0-9_]+)", f.read()))
+		self.assertEqual(sorted(guards & set(repo.feature_names()) - set(names)), [])
 
 
 class RadioBands(unittest.TestCase):

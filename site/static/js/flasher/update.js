@@ -113,16 +113,18 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	const have = new Set(split(probe.features).filter((n) => rep.has(n)));
 	const candidates = old.length ? old.map((e) => ({ id: e.variant, on: split(e.features) }))
 		: Object.entries(radio.config).map(([id, on]) => ({ id, on }));
+	// the names a custom build could give: not the switches newer than it, nor the ones features= named only later
+	const could = (n) => rep.has(n) && (v.preset !== "custom" || have.has(n) || !byTime || (byTime.has(n) && namedAt(n, v.git_time)));
 	const miss = (c) => {
-		const want = c.on.filter((n) => rep.has(n));
+		const want = c.on.filter(could);
 		return want.filter((n) => !have.has(n)).length + [...have].filter((n) => !want.includes(n)).length;
 	};
 	const scored = candidates.map((c) => ({ id: c.id, miss: miss(c) })).sort((a, b) => a.miss - b.miss);
 	const exact = scored.filter((c) => c.miss === 0);
 	// a custom build whose off= didn't fit: features= names some of the switches only, so equal there is not equal
 	if (exact.length === 1 && v.preset !== "custom") return { ...said, kind: "preset", preset: exact[0].id, off: null, old, ...told };
-	const lacks = v.preset === "custom" && byTime && have.size
-		? [...rep].filter((n) => byTime.has(n) && namedAt(n, v.git_time) && !have.has(n)) : [];
+	// a mode (P25, NXDN, YSF) is missing from features= too where the board can't run it: the radio doesn't have it either
+	const lacks = v.preset === "custom" && byTime && have.size ? [...rep].filter((n) => could(n) && !have.has(n)) : [];
 	return { ...said, kind: "unknown", guess: scored[0]?.id || "full", lacks, old, ...told };
 }
 
