@@ -164,6 +164,49 @@ int main(void)
 	turn(9, 1, 2);
 	CHECK(q.detents == 18);
 
+	// A knob whose rests differ from click to click (#1944): B changes once per click, A anywhere between two clicks.
+	// Clockwise clicks with 1, 5, 1 and 3 line changes, from rest 00: 01, 00, 01, 00
+	static const uint8_t clicks[] = { 1, 3, 1, 3, 2, 0, 1, 3, 2, 0 };
+	static const uint8_t ends[] = { 1, 6, 7, 10 };		// samples up to the end of each click
+	pos = 0;
+	events = backward = 0;
+	quad_init_line(&q, QUAD_LINE_B, 0);
+	for (unsigned i = 0, c = 0; i < sizeof(clicks); i++) {
+		sample(clicks[i], 1);
+		if (i + 1u == ends[c])
+			CHECK(q.detents == (int32_t)++c);
+	}
+	CHECK(q.detents == 4 && events == 4 && backward == 0 && q.illegal == 0);
+	// The same clicks by rest state count 0, 2, 0, 2: a row held back, then a jump of two
+	static const uint8_t by_rest[] = { 0, 2, 2, 4 };
+	reset(2, QUAD_REST_EQUAL, 0);
+	for (unsigned i = 0, c = 0; i < sizeof(clicks); i++) {
+		sample(clicks[i], 1);
+		if (i + 1u == ends[c])
+			CHECK(q.detents == by_rest[c++]);
+	}
+	// A knob that rests at A == B counts the same with one line, both ways and with bounce
+	pos = 0;
+	quad_init_line(&q, QUAD_LINE_B, 0);
+	turn(25, 2, 3);
+	CHECK(q.detents == 25 && q.illegal == 0);
+	turn(-40, 2, 2);
+	CHECK(q.detents == -15 && q.illegal == 0);
+	CHECK(q.steps == 2);		// line changes per click, as the debug link reports it
+	// The other line moving back and forth at rest counts nothing
+	pos = 0;
+	events = 0;
+	quad_init_line(&q, QUAD_LINE_B, 0);
+	for (int i = 0; i < 20; i++) {
+		sample(QUAD_AB(1, 0), 0);
+		sample(QUAD_AB(0, 0), 0);
+	}
+	CHECK(q.detents == 0 && events == 0);
+	// quad_init() after it goes back to counting by rest state
+	reset(2, QUAD_REST_EQUAL, 0);
+	turn(3, 2, 0);
+	CHECK(q.detents == 3);
+
 	// The consumer: takes what accumulated, at most 127 at a time, the rest on the next take
 	reset(2, QUAD_REST_EQUAL, 0);
 	int32_t taken = 0;

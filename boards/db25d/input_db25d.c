@@ -60,10 +60,9 @@ static plug_ptt_t mic_ptt;	// PTC11 rests low with no mic
 static uint8_t mic_levels;
 static uint16_t a9_changes, c11_changes;
 
-// Encoder: both lines on both edges into the table decoder, two steps per detent resting where A == B (as on the
-// other HR_C7000 boards). PTB8 goes in as A and PTB5 as B: the other way round, clockwise stepped down on the radio. The interrupt is
-// the only writer
-#define ENC_STEPS	2
+// Encoder: both lines on both edges into the table decoder, counting PTB5: it changes once per click on every
+// batch, while PTB8 can change before or after the click, so the rests differ (#1944). PTB8 goes in as A and PTB5 as B:
+// the other way round, clockwise stepped down on the radio. The interrupt is the only writer
 static quad_dec_t enc;
 static int32_t enc_taken;
 
@@ -126,7 +125,7 @@ static void init(void)
 	hrc_pin_in(PIN_PTT2);
 	hrc_pin_in(PIN_ENC_A);
 	hrc_pin_in(PIN_ENC_B);
-	quad_init(&enc, ENC_STEPS, QUAD_REST_EQUAL, QUAD_AB(hrc_pin_read(PIN_ENC_B), hrc_pin_read(PIN_ENC_A)));
+	quad_init_line(&enc, QUAD_LINE_B, QUAD_AB(hrc_pin_read(PIN_ENC_B), hrc_pin_read(PIN_ENC_A)));
 	enc_taken = 0;
 	ptt_low = 0;
 	mic_levels = (uint8_t)((hrc_pin_read(PIN_MIC_RXD) ? 1u : 0u) | (hrc_pin_read(PIN_PTT2) ? 2u : 0u));
@@ -224,7 +223,7 @@ static void encoder_stats(hal_encoder_stats_t *st)
 	st->transitions = enc.transitions;
 	st->illegal = enc.illegal;
 	st->reversals = enc.reversals;
-	st->steps_per_detent = ENC_STEPS;
+	st->steps_per_detent = enc.steps;
 	hrc_gpio_watch_stats(st);
 }
 

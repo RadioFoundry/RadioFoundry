@@ -8,8 +8,11 @@ Part of [the gotchas](../gotchas.md): how entries are written, the status words 
 Symptom: on a board with a rotary encoder the knob sometimes skipped a step, counted two, or stepped back. Cause: one
 count per edge of B with A read in the interrupt; a knob leaving a detent and settling back counts a step and a step
 back, and bounce edges merged by the single pending flag count twice. Rule: interrupt on both lines (or poll both fast)
-and decode with a table that counts only whole detents at a rest state and ignores samples where both lines changed
-(`drivers/input/quadrature`). Radios: all with an encoder. Also:
+and decode with a table that ignores samples where both lines changed (`drivers/input/quadrature`). It counts whole
+detents at a rest state (`quad_init`). A knob that clicks before one line has changed skips a click and then jumps two
+that way (issue #1944): count the changes of the other line, the one that changes between two clicks, through the same
+table (`quad_init_line`). Bounce of that line counts a step and a step back, so the total stays right; pushing the knob
+past its edge without a click moves one step and back. Radios: all with an encoder. Also:
 when the UI's event queue is full, carry the detents over to the next scan instead of dropping them.
 
 **16.2 PTT on the programming cable's serial line.**

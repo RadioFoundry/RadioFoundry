@@ -10,6 +10,9 @@
 // detent's worth of steps in the same direction. So contact bounce (a line flicking back and forth, +1 -1 +1 ...)
 // and a knob wobbling around a detent without reaching the next one never count, and a missed sample can lose at most
 // the detent it fell in, never add one or count backward.
+//
+// Some knobs have no fixed rest state: one line changes once per detent, the other anywhere between two of them, so the
+// rests differ from click to click. quad_init_line() counts each change of that one line in the table's direction.
 #ifndef QUADRATURE_H
 #define QUADRATURE_H
 
@@ -22,11 +25,14 @@
 #define QUAD_REST_EQUAL	0x09u	// two steps per detent, resting where A == B (00 and 11)
 #define QUAD_REST_DIFFER	0x06u	// two steps per detent, resting where A != B (01 and 10)
 #define QUAD_REST_11	0x08u	// four steps per detent, resting at 11 (both lines released, with pull-ups)
+#define QUAD_LINE_A	2u	// the line that counts (quad_init_line), as QUAD_AB has it
+#define QUAD_LINE_B	1u
 
 typedef struct {
 	uint8_t ab;		// the last sample (QUAD_AB)
 	uint8_t steps;		// steps per detent: 1, 2 or 4
 	uint8_t rest;		// rest-state mask
+	uint8_t line;		// QUAD_LINE_*: the line whose every change is a detent, 0 = by rest state
 	int8_t acc;		// steps since the last rest state
 	int8_t last_step;	// direction of the last valid step (for the reversal count)
 	volatile int32_t detents;	// running total, +1 per detent forward
@@ -37,6 +43,8 @@ typedef struct {
 
 // steps per detent (1, 2 or 4) and its rest-state mask; ab = the lines' levels now (QUAD_AB)
 void quad_init(quad_dec_t *q, uint8_t steps, uint8_t rest, uint8_t ab);
+// Count every change of one line (QUAD_LINE_*) instead, whatever the lines rest at
+void quad_init_line(quad_dec_t *q, uint8_t line, uint8_t ab);
 // One sample of both lines; returns the detents it completed (-1, 0 or +1). Safe to call from an interrupt; with a
 // single writer the counters can be read from anywhere (32-bit reads)
 int8_t quad_sample(quad_dec_t *q, uint8_t ab);
