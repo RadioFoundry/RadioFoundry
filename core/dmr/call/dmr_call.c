@@ -154,6 +154,7 @@ static struct {
 #if CONFIG_DMR_AES
 	// where the call's bursts sit in the PI header's keystream (dmr_crypt_fn)
 	bool crypt_have;	// crypt_n is known
+	bool crypt_late;	// the call's MI came from the late-entry field, not a PI header
 	uint32_t crypt_n;	// the last burst played, counted from burst A of superframe 0
 	uint32_t crypt_pi_ms;	// the PI header heard
 #endif
@@ -813,6 +814,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 			c->pi_mi = 0;
 #if CONFIG_DMR_AES
 			s.crypt_have = false;
+			s.crypt_late = false;
 #endif
 		}
 		// Only to a call whose LC says it is encrypted: a stray PI header must not send a clear call through the hook
@@ -822,6 +824,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 			c->pi_key = s.pi_pending_key;
 			c->pi_mi = s.pi_pending_mi;
 #if CONFIG_DMR_AES
+			s.crypt_late = false;
 			s.crypt_pi_ms = s.pi_pending_ms;
 			s.crypt_have = false;
 #endif
@@ -951,13 +954,9 @@ static bool crypt_rx(uint8_t v[DMR_VOICE_BYTES], uint8_t i)
 static void crypt_sync_rx(const uint8_t v[DMR_VOICE_BYTES], uint8_t *i, uint32_t now)
 {
 	dmr_caller_t *c = &s.view.caller;
-	struct dmr_crypt_pos pos = { .superframe = s.crypt_n / 6, .voice_index = *i }, entry;
-
-	if (c->pi_header) {
-		pos.alg = c->pi_alg;
-		pos.key_id = c->pi_key;
-		pos.mi = c->pi_mi;
-	}
+	// Without a PI header the algorithm and key ID are burst F's (key_named), 0 when no burst F gave them
+	struct dmr_crypt_pos pos = { .alg = c->pi_alg, .key_id = c->pi_key, .mi = c->pi_header ? c->pi_mi : 0,
+				     .superframe = s.crypt_n / 6, .voice_index = *i }, entry;
 
 	int8_t k = s.cfg.crypt_sync(v, &pos, &entry, s.cfg.crypt_ctx);
 
@@ -965,6 +964,7 @@ static void crypt_sync_rx(const uint8_t v[DMR_VOICE_BYTES], uint8_t *i, uint32_t
 		if (entry.mi == 0)
 			return;
 		c->pi_header = true;
+		s.crypt_late = true;
 		c->pi_alg = entry.alg;
 		c->pi_key = entry.key_id;
 		c->pi_mi = entry.mi;
@@ -980,6 +980,21 @@ static void crypt_sync_rx(const uint8_t v[DMR_VOICE_BYTES], uint8_t *i, uint32_t
 	s.crypt_n = (uint32_t)((int32_t)s.crypt_n + k);
 	*i = (uint8_t)(s.crypt_n % 6);
 	stats.rx_crypt_moved++;
+}
+
+// The key the call's burst F names (DMR_EV_KEY). A PI header's key stands. A call whose MI came from the late-entry
+// field takes a key named later: its own may have been the channel's, a guess
+static void key_named(uint8_t alg, uint8_t key_id)
+{
+	dmr_caller_t *c = &s.view.caller;
+
+	if (!(c->svc & DMR_SVC_PRIVACY) || (c->pi_header && !s.crypt_late))
+		return;
+	if ((c->pi_alg & 0x07u) == alg && c->pi_key == key_id)
+		return;
+	c->pi_alg = alg;
+	c->pi_key = key_id;
+	s.dirty = true;
 }
 #endif
 
@@ -1323,6 +1338,7 @@ static void rx_pi_header(const dmr_burst_t *b, uint32_t now)
 	c->pi_mi = pi_mi(b->payload);
 	c->encrypted = true;
 #if CONFIG_DMR_AES
+	s.crypt_late = false;
 	s.crypt_have = false;	// a new MI: superframe 0 starts at the next burst A
 	s.crypt_pi_ms = now;
 #endif
@@ -2475,6 +2491,12 @@ static void handle_event(evq_item_t *it, uint32_t now)
 	case DMR_EV_RC:
 		rc_heard(it->arg, now);
 		break;
+#if CONFIG_DMR_AES
+	case DMR_EV_KEY:
+		if (s.rx == RXC_PLAY && !transmitting() && (it->ts == 0 || s.call_ts == 0 || it->ts == s.call_ts))
+			key_named((uint8_t)it->arg, (uint8_t)(it->arg >> 8));
+		break;
+#endif
 	case DMR_EV_ACTIVITY:
 		// A burst the driver keeps (a call not joined yet) counts as one delivered of our color code
 		s.cc_heard_ms = now;
@@ -2582,6 +2604,15 @@ static void modem_config(dmr_config_t *mc)
 	mc->repeater = s.cfg.rmo;
 }
 
+// Burst F's key is needed only where a late entry can be decrypted
+static void listen_key(void)
+{
+#if CONFIG_DMR_AES
+	if (s.modem->listen_key != NULL)
+		s.modem->listen_key(s.cfg.crypt_sync != NULL);
+#endif
+}
+
 static int8_t modem_cc_filter(void)
 {
 	bool two_cc = sfr_user() && s.cfg.cc2 >= 0 && s.cfg.cc2 != s.cfg.cc;	// an ERDM user: the stack filters
@@ -2603,6 +2634,7 @@ static void modem_apply(void)
 		s.mc_ok = true;
 	}
 	s.modem->set_cc_filter(modem_cc_filter());
+	listen_key();
 	s.modem->rx_lock_slot(lock_slot());
 }
 
@@ -2717,6 +2749,7 @@ bool dmr_call_start(void)
 	s.mc = mc;
 	s.mc_ok = true;
 	s.modem->set_cc_filter(modem_cc_filter());
+	listen_key();
 	s.modem->rx_lock_slot(lock_slot());
 	s.dirty = true;
 	return true;

@@ -600,6 +600,52 @@ uint32_t dmrFecPrivacyField(uint8_t alg, uint8_t keyId)
 	return field;
 }
 
+bool dmrFecPrivacyFieldDecode(uint32_t field, uint8_t *alg, uint8_t *keyId)
+{
+	// Each bit of the row is sent twice: either copy may be the one received whole
+	for (int copy = 0; copy < 2; copy++)
+	{
+		uint16_t row = 0;
+
+		for (int j = 0; j < 16; j++)
+		{
+			row = (uint16_t)((row << 1) | ((field >> (31 - (((2 * j + copy) * 17) % 32))) & 1u));
+		}
+
+		uint16_t h15 = (uint16_t)(row >> 1);
+
+		if (!dmrFecHamming15113Correct(&h15))
+		{
+			continue;
+		}
+
+		uint8_t a = (uint8_t)((h15 >> 4) & 0x07u), k = (uint8_t)(h15 >> 7);
+
+		// A null fragment is all zeros, the field of algorithm 0
+		if (a != 0 && popcount32(dmrFecPrivacyField(a, k) ^ field) <= 2)
+		{
+			*alg = a;
+			*keyId = k;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool dmrFecPrivacyFromField(const uint8_t field[6], uint8_t colorCode, uint8_t *alg, uint8_t *keyId)
+{
+	uint8_t cc, lcss;
+	bool pi;
+	int err = dmrFecEmbDecode((uint16_t)((uint16_t)field[0] << 8 | field[5]), &cc, &pi, &lcss);
+
+	if (err < 0 || err > 1 || lcss != 0 || (colorCode != 0xFFu && cc != colorCode))
+	{
+		return false;
+	}
+	return dmrFecPrivacyFieldDecode((uint32_t)field[1] << 24 | (uint32_t)field[2] << 16 | (uint32_t)field[3] << 8 |
+					field[4], alg, keyId);
+}
+
 int dmrFecRcDecode(uint32_t field, uint8_t *command)
 {
 	// 16 codewords at least 12 bits apart: the nearest within 3, so noise is seldom taken for a command

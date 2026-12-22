@@ -438,8 +438,11 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
 - **Enhanced / AES schemes**: need a PI header (DT 0) before the voice and the algorithm / key ID in burst F's
   embedded field ([dmr-voice.md](dmr-voice.md) 5.1). The modem must let the stack send a PI header burst (a host CRC
   burst, mask 0x6969) and set burst F's field before key-up (`set_burst_f`; the HR_C7000 driver has it, the
-  HR_C6000's is #864). A late entry's MI is carried in the voice frames' late-entry bits, not in burst F; our RX
-  doesn't read it yet (#863).
+  HR_C6000's is #864). A late entry's MI is carried in the voice frames' late-entry bits, not in burst F.
+  For a late entry, `listen_key` has the modem report the key burst F names (`DMR_EV_KEY`, just before that burst's
+  event) on a channel with an AES key. The HR_C5000, HR_C6000 and HR_C7000 read the field from the receive tap: on the
+  HR_C6000 from the area that changed since the last burst F, and from neither when the two name different keys; on
+  the HR_C7000 from the reported burst's soft values. A modem without it leaves the late entry the channel's key.
 - The HR_C6000 has its own "end-to-end encryption" interrupts (TX-start sub-status bit 5); not used.
 
 ---

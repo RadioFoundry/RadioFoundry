@@ -3120,6 +3120,75 @@ static void test_rx_echo(void)
 	CHECK(eng.st.rx_echo == 1);
 }
 
+// The key an encrypted call's burst F names, from the receive tap: reported before the burst with listen_key on, from
+// either area, never from an area left as it was at the last F, and not when the two areas name different keys
+static int keys_heard(uint32_t *arg)
+{
+	int n = 0;
+	drain();
+	for (int i = 0; i < nev; i++) {
+		if (evs[i].kind == DMR_EV_KEY) {
+			n++;
+			*arg = evs[i].arg;
+			CHECK(i + 1 < nev && evs[i + 1].kind == DMR_EV_BURST_RX && bursts[i + 1].voice_index == 5);
+		}
+	}
+	nev = 0;
+	return n;
+}
+
+static void key_field(uint8_t area, uint8_t key, uint8_t mark)
+{
+	uint16_t emb = dmrFecEmbEncode(2, false, 0);
+	uint32_t f = dmrFecPrivacyField(0x25, key);
+	uint8_t *p = &rd[2][area + 3];
+	p[0] = (uint8_t)(emb >> 8);
+	p[1] = (uint8_t)(f >> 24);
+	p[2] = (uint8_t)(f >> 16);
+	p[3] = (uint8_t)(f >> 8);
+	p[4] = (uint8_t)f;
+	p[5] = (uint8_t)emb;
+	p[6] = mark;	// the voice after it
+}
+
+static void key_superframe(uint32_t *t)
+{
+	static const uint8_t call[] = { 0x91, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0 };
+	for (unsigned i = 0; i < sizeof(call); i++) {
+		ts_at(*t);
+		memset(voice_rx, (int)(*t / 60000u), sizeof(voice_rx));	// new voice every frame
+		report_at(*t + 3500, call[i], 0x20, 0x00);
+		*t += 60000;
+		ts_at(*t - 30000);
+		drain();	// the board's task keeps up
+	}
+}
+
+static void test_rx_key(void)
+{
+	fresh_engine();
+	hrc6000_dmr_set_cc_filter(&eng, 2);
+	drain();
+	nev = 0;
+	uint32_t t = 14000000, arg = 0;
+	key_field(0x30, 7, 1);
+	key_superframe(&t);
+	CHECK(keys_heard(&arg) == 0);	// not asked for
+	hrc6000_dmr_listen_key(&eng, true);
+	key_field(0x30, 7, 2);
+	key_superframe(&t);
+	CHECK(keys_heard(&arg) == 1 && arg == (7u << 8 | 5u));
+	key_superframe(&t);
+	CHECK(keys_heard(&arg) == 0);	// the same bytes: an old burst
+	key_field(0x60, 9, 3);
+	key_superframe(&t);
+	CHECK(keys_heard(&arg) == 1 && arg == (9u << 8 | 5u));
+	key_field(0x30, 7, 4);
+	key_field(0x60, 9, 4);
+	key_superframe(&t);
+	CHECK(keys_heard(&arg) == 0);	// a call on each slot
+}
+
 static void test_halt(void)
 {
 	fresh_engine();
@@ -3179,6 +3248,7 @@ int main(void)
 	test_rx_late_entry_stale_number();
 	test_rx_voice_seen();
 	test_rx_echo();
+	test_rx_key();
 	test_halt();
 	if (failures) {
 		printf("# hrc6000DmrTest: %d FAILED\n", failures);

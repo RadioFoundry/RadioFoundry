@@ -1525,6 +1525,56 @@ static void emb_tap_read(hrc6000_dmr_t *e, uint8_t idx)
 	}
 }
 
+static void key_event(hrc6000_dmr_t *e, int8_t ts, uint8_t alg, uint8_t key)
+{
+	hrc6000_dmr_evslot_t *ev = ev_begin(e);
+	if (ev != NULL) {
+		ev->ev.kind = DMR_EV_KEY;
+		ev->ev.ts = ts;
+		ev->ev.flags = 0;
+		ev->ev.arg = (uint32_t)key << 8 | alg;
+		ev->ev.burst = NULL;
+		ev_commit(e);
+	}
+}
+
+// The key that burst F names, from the receive tap (listen_key; the HR_C6000, tr_emb has it on a chip with tick reads).
+// Either area may hold the burst: an area that hasn't changed since the last F is skipped (the voice bytes after the
+// field change per burst), and two areas that name different keys are two calls, one on each slot, so neither is taken
+static void key_tap_read(hrc6000_dmr_t *e, int8_t ts)
+{
+	const hrc_chip_t *chip = e->dev->chip;
+	uint8_t alg = 0, key = 0;
+	bool found = false;
+	for (int a = 0; a < 2; a++) {
+		uint8_t raw[9], al, k;
+		uint8_t addr = chip->tap_addr[a];
+		if (addr == 0u || !p2_read(e, (uint8_t)(addr + chip->tap_field), raw, sizeof(raw))) {
+			continue;
+		}
+		uint32_t sum = 2166136261u;	// FNV-1a
+		for (uint8_t i = 0; i < sizeof(raw); i++) {
+			sum = (sum ^ raw[i]) * 16777619u;
+		}
+		if (sum == e->key_sum[a]) {
+			continue;
+		}
+		e->key_sum[a] = sum;
+		if (!dmrFecPrivacyFromField(raw, cc_any(e) ? 0xFFu : e->cc_cur, &al, &k)) {
+			continue;
+		}
+		if (found && (al != alg || k != key)) {
+			return;
+		}
+		found = true;
+		alg = al;
+		key = k;
+	}
+	if (found) {
+		key_event(e, ts, alg, key);
+	}
+}
+
 // At a voice burst of the read slot (index idx): at its F, the slot's own embedded LC into lc, when tr_emb put it
 // together from the B-E just before (its E two ticks back). Not page 2's, so neither sticky nor the other slot's
 static dmr_emb_result_t tr_emb_take(hrc6000_dmr_t *e, uint8_t idx, uint8_t lc[9])
@@ -1635,6 +1685,9 @@ static void take(hrc6000_dmr_t *e, const hrc6000_rx_status_t *s, const dmr_burst
 	default: e->st.rx_data++; break;
 	}
 
+	if (voice && s->voice_index == 5u && e->key_rx && !tx && !hrc_voice_at_ticks(e->dev)) {
+		key_tap_read(e, ts_out);
+	}
 	hrc6000_dmr_evslot_t *slot = ev_begin(e);
 	if (slot == NULL) {
 		return;
@@ -2209,6 +2262,10 @@ static void tr_emb(hrc6000_dmr_t *e)
 	if (err < 0 || cc != e->cc_cur) {
 		dmr_emb_rx_drop(&e->tr_emb);	// A's sync, or a field that can't be trusted: no fragment
 		return;
+	}
+	uint8_t alg, key;
+	if (e->key_rx && dmrFecPrivacyFromField(f, e->cc_cur, &alg, &key)) {
+		key_event(e, 0, alg, key);	// (only the locked slot is read)
 	}
 	dmr_emb_result_t r = tr_emb_put(e, &f[1], lcss);
 	if (r != DMR_EMB_NONE) {
@@ -3105,6 +3162,13 @@ void hrc6000_dmr_set_embedded_lc(hrc6000_dmr_t *e, const uint8_t lc[9])
 	memcpy(e->emb_lc, lc, sizeof(e->emb_lc));
 	e->emb_set = true;
 	e->emb_pending = true;
+	unlock(e);
+}
+
+void hrc6000_dmr_listen_key(hrc6000_dmr_t *e, bool on)
+{
+	lock(e);
+	e->key_rx = on;
 	unlock(e);
 }
 

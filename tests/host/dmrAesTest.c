@@ -272,7 +272,7 @@ static void test_le_decode(void)
 		CHECK(!dmrAesLeDecode(f, &mi, NULL) || mi != want, "call %u: 4 bits in a word", c);
 	}
 
-	// The stock radio's call: every superframe's field read off the air gives the next superframe's MI, the first
+	// A captured call: every superframe's field read off the air gives the next superframe's MI, the first
 	// one with the three bits it differs in (spec 5.1.2) corrected
 	for (unsigned sf = 0; sf + 1 <= N_BCAP1 / 6; sf++) {
 		uint16_t f[6];
@@ -342,6 +342,7 @@ static void test_sync_late_mi(void)
 	// A superframe read clean is taken at once; noise (fields of no MI) never
 	dmrAesStateInit(&st);
 	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
+	dmrAesSetTx(&st, 0);
 	got_at = -1;
 	for (unsigned n = 6; n < 12; n++) {
 		uint8_t v[27];
@@ -380,6 +381,18 @@ static void test_sync_late_mi(void)
 		hex(BCAP1[n], v, 27);
 		dmrAesCallSync(v, &pos, &entry, &st);
 		CHECK(entry.mi == 0, "key ID 9: no MI");
+	}
+
+	// Burst F named no key and the channel has none: another key loaded is never tried, it would play noise
+	dmrAesStateInit(&st);
+	dmrAesSetKey(&st, 0, DMR_AES_ALG_AES256, 1, key);
+	for (unsigned n = 6; n < 12; n++) {
+		uint8_t v[27];
+		struct dmr_crypt_pos pos = { .superframe = 1, .voice_index = (uint8_t)(n % 6) };
+
+		hex(BCAP1[n], v, 27);
+		dmrAesCallSync(v, &pos, &entry, &st);
+		CHECK(entry.mi == 0, "no key named, none for the channel: no MI");
 	}
 
 	// Burst F naming the short AES-256 ID 0x05: the provisioned 0x25 key, as with a PI header

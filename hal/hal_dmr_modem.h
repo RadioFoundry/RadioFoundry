@@ -92,6 +92,9 @@ typedef enum {
 	// A non-idle burst of the channel's color code that the driver doesn't deliver as DMR_EV_BURST_RX, such as voice of
 	// a call it hasn't joined yet: ts = its slot, 0 if unknown. Optional: a driver that delivers every burst sends none
 	DMR_EV_ACTIVITY,
+	// The key an encrypted call's voice burst F names (dmrFecPrivacyField), before that burst's DMR_EV_BURST_RX: ts = its
+	// slot, 0 if unknown; arg = key ID << 8 | the algorithm's low 3 bits. Only while listen_key is on
+	DMR_EV_KEY,
 } dmr_event_kind_t;
 
 // DMR_EV_SLOT_TICK flags: the AT bit of the last CACH that named this slot (ETSI TS 102 361-1 9.3.5, the inbound
@@ -239,6 +242,8 @@ typedef struct {
 	// Optional (NULL: the driver can't): voice burst F's 32-bit embedded field from the next tx_begin on, TX(31) first
 	// in field[0] bit 7 (an encrypted over's late-entry ALG / key ID, dmrFecPrivacyField); NULL: the chip's own filler
 	void (*set_burst_f)(const uint8_t field[4]);
+	// Optional (NULL: the driver can't): report the key burst F names (DMR_EV_KEY). Set after start() and configure()
+	void (*listen_key)(bool on);
 	// The receive filter: -1 = any, else the configured code (the call layer passes nothing else, so a driver that
 	// writes it to the chip's one CC register leaves the TX code as configured). configure() keeps any-CC listening:
 	// callers set the filter after start() and configure()

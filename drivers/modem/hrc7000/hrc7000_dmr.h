@@ -140,6 +140,7 @@ typedef struct {
 	void (*fm_rx)(void);
 	bool lcss;		// LCSS on voice bursts B-E (user guide); false = 0 on every burst like the 2026 builds
 	dmr_config_t cfg;
+	bool key_rx;		// listen_key: burst F's key is reported (DMR_EV_KEY)
 	int8_t cc_filter;	// -1 any (LOCAL_CC cc_opt 1)
 	int8_t lock_ts;
 
@@ -266,6 +267,7 @@ void hrc7000_dmr_tx_abort(hrc7000_dmr_t *e);
 void hrc7000_dmr_set_embedded_lc(hrc7000_dmr_t *e, const uint8_t lc[9]);
 // Burst F's 32-bit embedded field (TX RAM 0x29-0x2C, VOICE_EMB_CTRL b1 off) from the next tx_begin; NULL: the chip's RC filler again
 void hrc7000_dmr_set_burst_f(hrc7000_dmr_t *e, const uint8_t field[4]);
+void hrc7000_dmr_listen_key(hrc7000_dmr_t *e, bool on);
 void hrc7000_dmr_set_cc_filter(hrc7000_dmr_t *e, int8_t cc);
 bool hrc7000_dmr_is_transmitting(const hrc7000_dmr_t *e);
 // The latest slot boundary (hal_dmr_modem_t.slot_clock): its tick and time; ts the outbound slot that started there

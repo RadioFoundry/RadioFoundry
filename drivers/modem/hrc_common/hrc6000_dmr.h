@@ -366,6 +366,8 @@ typedef struct {
 	uint8_t tx_access;
 	bool tx_listen;		// receive in the slots between our bursts (hrc6000_dmr_tx_listen)
 	bool tx_master;		// this transmission's bursts keep the timing it started with (0x40 MasterMode)
+	bool key_rx;		// listen_key: burst F's key is reported (DMR_EV_KEY)
+	uint32_t key_sum[2];	// a checksum of each receive tap area at the last burst F (key_tap_read)
 	uint32_t tap_sum[2];	// a checksum of each receive tap area at its last read: only a changed one is decoded
 	uint32_t tap_reports;	// st.rc_reports at that read: one since means the chip reported this burst's RC already
 	uint8_t tx_phase;	// phase (tick & 1) of our slots
@@ -488,6 +490,7 @@ void hrc6000_dmr_tx_end(hrc6000_dmr_t *e);
 void hrc6000_dmr_tx_abort(hrc6000_dmr_t *e);
 void hrc6000_dmr_set_embedded_lc(hrc6000_dmr_t *e, const uint8_t lc[9]);
 void hrc6000_dmr_set_cc_filter(hrc6000_dmr_t *e, int8_t cc);
+void hrc6000_dmr_listen_key(hrc6000_dmr_t *e, bool on);
 bool hrc6000_dmr_is_transmitting(const hrc6000_dmr_t *e);
 // The end is asked for and every queued burst is set up: a PA drop now ends the last one (interrupt context, the
 // board's rf switch: it may put the receiver back at once). Never during an SFR's transmission (tx_listen)

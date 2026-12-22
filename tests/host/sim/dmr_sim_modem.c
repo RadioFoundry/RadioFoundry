@@ -136,6 +136,7 @@ static bool tx_split(bool on)
 }
 
 static void set_cc_filter(int8_t cc) { sim.cc_filter = cc; }
+static void listen_key(bool on) { sim.listen_key = on; }
 static bool is_transmitting(void) { return sim.tx_active; }
 
 static void health(dmr_modem_health_t *h)
@@ -147,7 +148,7 @@ static void health(dmr_modem_health_t *h)
 const hal_dmr_modem_t sim_modem = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter, .listen_key = listen_key,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.health = health,
 	.tx_split = tx_split, .tx_split_stats = tx_split_stats,
@@ -157,7 +158,7 @@ const hal_dmr_modem_t sim_modem = {
 const hal_dmr_modem_t sim_modem_gaps = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter, .listen_key = listen_key,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.tx_listen_gaps = true,
 };
@@ -166,7 +167,7 @@ const hal_dmr_modem_t sim_modem_gaps = {
 const hal_dmr_modem_t sim_modem_no_gps = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter, .listen_key = listen_key,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.health = health,
 	.tx_no_gps_lc = true,
@@ -203,6 +204,14 @@ void sim_short_lc(uint32_t slc, uint8_t crc)
 void sim_rc(uint16_t info, uint8_t flags)
 {
 	dmr_event_t ev = { .kind = DMR_EV_RC, .ts = -1, .flags = flags, .arg = info };
+
+	if (sim.cb)
+		sim.cb(&ev, sim.ctx);
+}
+
+void sim_key(uint8_t alg, uint8_t key_id)
+{
+	dmr_event_t ev = { .kind = DMR_EV_KEY, .arg = (uint32_t)key_id << 8 | (alg & 7u) };
 
 	if (sim.cb)
 		sim.cb(&ev, sim.ctx);

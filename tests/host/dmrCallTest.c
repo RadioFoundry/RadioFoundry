@@ -4673,6 +4673,81 @@ static int8_t crypt_sync(const uint8_t ambe27[27], const struct dmr_crypt_pos *p
 	return pos->superframe == 1 && pos->voice_index == 2 ? sync_move : 0;
 }
 
+// The key burst F names (DMR_EV_KEY) goes to the late-entry hook. A key named only after the hook gave the MI under the
+// channel's key takes its place, and one a PI header gave stands. The hooks here log what they were given
+static struct dmr_crypt_pos key_seen;
+
+static int8_t key_sync(const uint8_t ambe27[27], const struct dmr_crypt_pos *pos, struct dmr_crypt_pos *entry, void *ctx)
+{
+	if (pos->mi == 0 && pos->voice_index == 5)
+		key_seen = *pos;
+	return crypt_sync(ambe27, pos, entry, ctx);
+}
+
+static void one_superframe(const uint8_t *lc, uint8_t key, unsigned *frame)
+{
+	for (uint8_t i = 0; i < 6; i++) {
+		if (i == 5 && key != 0)
+			sim_key(0x25, key);
+		rx_voice(i, 1, 0, DMR_SYNC_MS, frame, i == 5 ? lc : NULL, false);
+		run_ms(60);
+	}
+}
+
+static void test_crypt_key_named(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	c.crypt = crypt_hook;
+	mk_lc(lc, 0, TG_TALK, 9997030);
+	lc[2] = DMR_SVC_PRIVACY;
+	setup(&c);
+	CHECK(!sim.listen_key);		// nothing to decrypt a late entry with
+	c.crypt_sync = key_sync;
+	sync_mi = 0x7B451C0A;
+	sync_move = 0;
+
+	// Named in the superframe that gives the MI
+	setup(&c);
+	CHECK(sim.listen_key);
+	memset(&key_seen, 0, sizeof(key_seen));
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	one_superframe(lc, 9, &frame);
+	CHECK(key_seen.alg == 5 && key_seen.key_id == 9);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// Not named then, but in the next: the named key from there on
+	setup(&c);
+	crypt_n = 0;
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	one_superframe(lc, 0, &frame);
+	CHECK(key_seen.alg == 0 && V()->caller.pi_header && V()->caller.pi_key == 5);
+	one_superframe(lc, 9, &frame);
+	CHECK(V()->caller.pi_key == 9 && V()->caller.pi_mi == 0x7B451C0A);
+	CHECK(crypt_n == 5 && crypt_log[4].key_id == 5);	// the hook has no key 9: burst F is not played
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+
+	// The next call starts with no key named
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	CHECK(V()->caller.pi_key == 0 && V()->caller.pi_alg == 0);
+
+	// A PI header's key stands
+	static const uint8_t info[10] = { 0x25, 0x10, 0x05, 0xCD, 0x65, 0x54, 0xE0, 0x00, 0x00, 0x01 };
+	rx_pi_header_burst(info, 1, true);
+	run_ms(60);
+	one_superframe(lc, 9, &frame);
+	CHECK(V()->caller.pi_key == 5 && V()->caller.pi_alg == 0x25);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
+	run_ms(500);
+}
+
 static void test_crypt_sync(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -5874,6 +5949,7 @@ int main(void)
 	test_crypt_hook();
 	test_crypt_batched();
 	test_crypt_sync();
+	test_crypt_key_named();
 	test_crypt_tx();
 	test_private_calls();
 	test_basic_privacy();

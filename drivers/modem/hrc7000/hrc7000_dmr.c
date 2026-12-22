@@ -481,6 +481,7 @@ static uint32_t listen_ctl(const hrc7000_dmr_t *e)
 // per bit, bits 5-0, the hard bit = 32 or more). An area unchanged since its last read holds the same burst, or a
 // stale one, and is skipped. One slot is listened to between two reads: one RC at most
 #define TAP_AREA_0	(C7_RX_RAM + 0x30u + 3u)	// the field, after the CACH
+#define TAP_FIELD_0	(C7_RX_RAM + 0x48u)		// the burst being reported: its field's soft values
 #define TAP_SOFT_1	(C7_RX_RAM + 0x1C8u)		// the second area's soft values, no CACH
 #define TAP_HARD_LEN	12u	// the field (6) and as many voice bytes: they change per burst
 #define TAP_SOFT_LEN	96u	// the field's 48 bits and as many voice bits
@@ -494,6 +495,27 @@ TAP_FLASHFUNC static uint32_t tap_hash(const volatile uint8_t *p, uint8_t n)
 		sum = (sum ^ p[i]) * 16777619u;
 	}
 	return sum;
+}
+
+// The field's hard bits from its soft values
+TAP_FLASHFUNC static void tap_soft_field(const volatile uint8_t *p, uint8_t field[6])
+{
+	memset(field, 0, 6);
+	for (uint8_t i = 0; i < 48u; i++) {
+		if ((p[i] & 0x3Fu) >= 32u) {
+			field[i / 8u] |= (uint8_t)(0x80u >> (i % 8u));
+		}
+	}
+}
+
+// The key that the voice burst F being reported names (listen_key), from that burst's soft values
+TAP_FLASHFUNC static void key_tap_read(hrc7000_dmr_t *e, int8_t ts, uint8_t cc)
+{
+	uint8_t field[6], alg, key;
+	tap_soft_field(&e->dev->buf[TAP_FIELD_0], field);
+	if (dmrFecPrivacyFromField(field, cc, &alg, &key)) {
+		ev_simple(e, DMR_EV_KEY, ts, (uint32_t)key << 8 | alg);
+	}
 }
 
 TAP_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
@@ -517,12 +539,7 @@ TAP_FLASHFUNC static void rc_tap_read(hrc7000_dmr_t *e)
 				field[i] = p[i];
 			}
 		} else {
-			memset(field, 0, sizeof field);
-			for (uint8_t i = 0; i < 48u; i++) {
-				if ((p[i] & 0x3Fu) >= 32u) {
-					field[i / 8u] |= (uint8_t)(0x80u >> (i % 8u));
-				}
-			}
+			tap_soft_field(p, field);
 		}
 		if (!found && dmrFecRcFromField(field, (uint8_t)e->cc_filter, &command) >= 0) {
 			found = true;
@@ -861,6 +878,9 @@ static void rx_burst(hrc7000_dmr_t *e)
 	bool trust = s.crc_ok || e->tx_state != TXS_IDLE;
 	if (!s.crc_ok) {
 		e->st.rx_crc_err++;
+	}
+	if (e->key_rx && s.kind == DMR_BURST_VOICE && s.voice_index == 5u && e->tx_state == TXS_IDLE) {
+		key_tap_read(e, ts, s.cc);
 	}
 	hrc7000_dmr_evslot_t *slot = ev_alloc(e);
 	if (slot == NULL) {
@@ -1396,6 +1416,13 @@ void hrc7000_dmr_set_burst_f(hrc7000_dmr_t *e, const uint8_t field[4])
 	if (field != NULL)
 		memcpy(e->burst_f, field, 4);
 	e->burst_f_set = field != NULL;
+	unlock(e);
+}
+
+void hrc7000_dmr_listen_key(hrc7000_dmr_t *e, bool on)
+{
+	lock(e);
+	e->key_rx = on;
 	unlock(e);
 }
 

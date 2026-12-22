@@ -592,12 +592,10 @@ static void le_collect(dmrAesState_t *st, const struct dmr_crypt_pos *pos, uint1
 	}
 	st->le_pending = 0;
 
-	// The call's key: the one burst F named, else the channel's (a repeater may replace burst F's field)
+	// The call's key: the one burst F named (none of ours: not played), else the channel's, as a repeater may replace
+	// burst F's field and not every modem reads it. Never another key: a wrong one plays noise
 	int8_t slot = pos->alg != 0 ? dmrAesFindKey(st, rx_alg(pos->alg), pos->key_id) : st->tx_slot;
 
-	for (int k = 0; slot < 0 && pos->alg == 0 && k < DMR_AES_KEY_SLOTS; k++)
-		if (st->keys[k].alg != 0)
-			slot = (int8_t)k;
 	if (slot < 0)
 		return;
 	entry->alg = st->keys[slot].alg;
