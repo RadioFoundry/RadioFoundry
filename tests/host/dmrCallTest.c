@@ -4734,6 +4734,23 @@ static void test_crypt_hook(void)
 	run_ms(500);
 }
 
+// Every voice burst F on air (at least two) carries want, or no field from the stack with want 0
+static void check_burst_f(uint32_t want)
+{
+	unsigned n = 0;
+
+	for (unsigned i = 0; i < sim.air_count; i++) {
+		const sim_air_t *a = &sim.air[i];
+
+		if (a->kind != DMR_BURST_VOICE || a->voice_index != 5)
+			continue;
+		CHECK(a->f_set == (want != 0));
+		CHECK(((uint32_t)a->emb[0] << 24 | (uint32_t)a->emb[1] << 16 | (uint32_t)a->emb[2] << 8 | a->emb[3]) == want);
+		n++;
+	}
+	CHECK(n >= 2);
+}
+
 // An encrypted over: voice LC headers with FID 0x10 and the privacy option, our PI header with the new MI, then every
 // voice burst through the hook with its superframe
 static void test_crypt_tx(void)
@@ -4792,6 +4809,19 @@ static void test_crypt_tx(void)
 	}
 	dmr_call_get_stats(&st);
 	CHECK(st.tx_pi_headers == 1);
+	// The late-entry field in every burst F: a receiver that missed the PI header has the ALG and key ID (issue 864)
+	check_burst_f(dmrFecPrivacyField(0x25, 5));
+
+	// A clear over after it has none
+	dmr_call_config_t clear = base_cfg();
+
+	sim.air_count = 0;
+	dmr_call_configure(&clear);
+	dmr_call_ptt(true);
+	run_ms(1500);
+	dmr_call_ptt(false);
+	run_ms(700);
+	check_burst_f(0);
 
 	// The key gone: the over goes out as silence, never in the clear
 	crypt_key_id = 6;

@@ -896,6 +896,75 @@ static void test_tx_voice_dmo(void)
 	CHECK(memcmp(voice_tx_last, (const uint8_t[]){ 0xB9, 0xE8, 0x81 }, 3) == 0);	// terminator: silence AMBE
 }
 
+// The writes of page 2 0x29-0x2C (voice burst F's embedded field) in the log, and the last one's bytes
+static int burst_f_writes(uint8_t last[4])
+{
+	int n = 0;
+
+	for (int i = 0; i < nx; i++) {
+		if (!xlog[i].read && xlog[i].page == 2 && xlog[i].reg <= 0x2C && xlog[i].reg + xlog[i].n > 0x29) {
+			CHECK(xlog[i].reg == 0x29 && xlog[i].n == 4);	// alone: 0x24-0x28 are the CACH's
+			memcpy(last, xlog[i].data, 4);
+			n++;
+		}
+	}
+	return n;
+}
+
+// One over of a superframe: true when nothing wrote burst F's field after tx_begin
+static bool burst_f_kept(uint32_t t)
+{
+	uint8_t f[4];
+	bool kept = true;
+
+	pending_burst = false;
+	nev = 0;
+	for (int i = 0; i < 6; i++) {
+		dmr_tx_burst_t v = mk(DMR_BURST_VOICE, (uint8_t)i, false);
+		CHECK(hrc6000_dmr_tx_queue(&eng, &v));
+	}
+	hrc6000_dmr_tx_end(&eng);
+	for (int k = 0; k < 40 && hrc6000_dmr_is_transmitting(&eng); k++) {
+		int r50, r41;
+		tx_tick(t, &r50, &r41);
+		kept = kept && burst_f_writes(f) == 0;
+		drain();
+		t += 30000;
+	}
+	CHECK(!hrc6000_dmr_is_transmitting(&eng));
+	return kept;
+}
+
+// Voice burst F's embedded field (set_burst_f, issue 864): in the TX RAM before key-up, for that over alone. The
+// chip sends what the RAM holds, so an over without a field writes a null message
+static void test_tx_burst_f(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 }, null_f[4];	// ALG 0x25, key ID 1, as on air
+	uint8_t f[4];
+
+	fresh_engine();
+	hrc6000_dmr_set_burst_f(&eng, field);
+	log_reset();
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
+	CHECK(burst_f_writes(f) == 1 && memcmp(f, field, 4) == 0);
+	CHECK(burst_f_kept(5000000));
+
+	// The next over without a call (a repeat, a hotspot's): not the last over's key
+	log_reset();
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
+	CHECK(burst_f_writes(f) == 1 && memcmp(f, null_f, 4) == 0);
+	CHECK(burst_f_kept(9000000));
+
+	// NULL: a clear over, also after a field that was never sent
+	hrc6000_dmr_set_burst_f(&eng, field);
+	hrc6000_dmr_set_burst_f(&eng, NULL);
+	log_reset();
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
+	CHECK(burst_f_writes(f) == 1 && memcmp(f, null_f, 4) == 0);
+	hrc6000_dmr_tx_abort(&eng);
+	drain();
+}
+
 // An SFR's transmission (tx_listen): the slots between our bursts are received, and a burst heard there is reported
 // while we are keyed (sfr.md 3 item 1). Without it they stay closed (test_tx_voice_dmo)
 static void test_tx_listen(void)
@@ -3162,6 +3231,7 @@ int main(void)
 	test_call_ended_alias_in_page2();
 	test_out_of_step_resync();
 	test_tx_voice_dmo();
+	test_tx_burst_f();
 	test_tx_listen();
 	test_tx_listen_rc();
 	test_tx_empty_slot();

@@ -882,6 +882,11 @@ static void set_embedded_lc(const uint8_t lc[9])
 	hrc6000_dmr_set_embedded_lc(&eng, lc);
 }
 
+static void set_burst_f(const uint8_t field[4])
+{
+	hrc6000_dmr_set_burst_f(&eng, field);
+}
+
 static void set_cc_filter(int8_t cc)
 {
 	hrc6000_dmr_set_cc_filter(&eng, cc);
@@ -964,8 +969,8 @@ const hal_dmr_modem_t hrc_glue_dmr = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.rx_call_ended = rx_call_ended,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
-	.is_transmitting = is_transmitting, .tx_listen = tx_listen,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f,
+	.set_cc_filter = set_cc_filter, .is_transmitting = is_transmitting, .tx_listen = tx_listen,
 	.tx_listen_split = tx_listen_split, .tx_fill = tx_fill, .health = health,
 	SPLIT_OPS
 };

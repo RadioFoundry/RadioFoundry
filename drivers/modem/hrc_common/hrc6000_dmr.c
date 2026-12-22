@@ -36,6 +36,7 @@
 #define R_INT_FLAGS	0x82
 #define R_INT_CLEAR	0x83
 #define R_VOICE_ABN	0x98
+#define P2_BURST_F	0x29	// page 2, not a register: voice burst F's embedded field, 4 bytes
 
 // 0x40
 #define L2_PASSIVE	0xC3	// TX + RX enabled, timing follows received bursts
@@ -3028,6 +3029,9 @@ bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		if (e->dev->chip->tx_begin != NULL) {
 			e->dev->chip->tx_begin(e->dev, hrc6000_dmr_access_reg(access));
 		}
+		// Burst F's field, before key-up: the chip sends TX RAM 0x29-0x2C as it is (modem-hrc6000.md 6.2)
+		write_page2(e, P2_BURST_F, e->burst_f, sizeof(e->burst_f), sizeof(e->burst_f));
+		memset(e->burst_f, 0, sizeof(e->burst_f));
 		e->reg40 = timing == DMR_TIMING_OWN ? L2_ACTIVE : L2_PASSIVE;
 		if (timing == DMR_TIMING_OWN) {
 			w(e->dev, R_L2_CTL, L2_ACTIVE);
@@ -3111,6 +3115,17 @@ void hrc6000_dmr_set_embedded_lc(hrc6000_dmr_t *e, const uint8_t lc[9])
 	memcpy(e->emb_lc, lc, sizeof(e->emb_lc));
 	e->emb_set = true;
 	e->emb_pending = true;
+	unlock(e);
+}
+
+void hrc6000_dmr_set_burst_f(hrc6000_dmr_t *e, const uint8_t field[4])
+{
+	lock(e);
+	if (field != NULL) {
+		memcpy(e->burst_f, field, sizeof(e->burst_f));
+	} else {
+		memset(e->burst_f, 0, sizeof(e->burst_f));
+	}
 	unlock(e);
 }
 

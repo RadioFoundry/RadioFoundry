@@ -40,6 +40,11 @@ static bool tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
 	sim.last_timing = t;
 	sim.last_ts = ts;
 	sim.last_access = a;
+	sim.cur_f_set = sim.next_f_set;
+	memset(sim.cur_f, 0, 4);
+	if (sim.next_f_set)
+		memcpy(sim.cur_f, sim.next_f, 4);
+	sim.next_f_set = false;
 	if (sim.refuse_tx)
 		return false;
 	sim.tx_active = true;
@@ -99,6 +104,14 @@ static void set_embedded_lc(const uint8_t lc[9])
 	sim.emb_lc_set = true;
 }
 
+// For the next tx_begin alone, as the drivers
+static void set_burst_f(const uint8_t field[4])
+{
+	sim.next_f_set = field != NULL;
+	if (field != NULL)
+		memcpy(sim.next_f, field, 4);
+}
+
 static void tx_listen(void)
 {
 	if (sim.tx_active) {
@@ -147,7 +160,7 @@ static void health(dmr_modem_health_t *h)
 const hal_dmr_modem_t sim_modem = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.health = health,
 	.tx_split = tx_split, .tx_split_stats = tx_split_stats,
@@ -157,7 +170,7 @@ const hal_dmr_modem_t sim_modem = {
 const hal_dmr_modem_t sim_modem_gaps = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.tx_listen_gaps = true,
 };
@@ -166,7 +179,7 @@ const hal_dmr_modem_t sim_modem_gaps = {
 const hal_dmr_modem_t sim_modem_no_gps = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_burst_f = set_burst_f, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.health = health,
 	.tx_no_gps_lc = true,
@@ -241,6 +254,10 @@ static void send_one(void)
 
 				dmr_emb_lc_encode(sim.cur_emb_lc, frag);
 				memcpy(a->emb, frag[b.voice_index - 1], 4);
+			}
+			if (b.voice_index == 5) {
+				a->f_set = sim.cur_f_set;
+				memcpy(a->emb, sim.cur_f, 4);
 			}
 		}
 	}
