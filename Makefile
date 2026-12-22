@@ -438,8 +438,13 @@ LDSPECS ?= --specs=nano.specs --specs=nosys.specs -Wl,--no-warn-rwx-segments
 # The image address (board.mk APP_BASE) reaches the linker scripts as __app_base, and the application's first byte, after
 # a BL2 when there is one, as __app_start. A board's memory.ld INCLUDEs the platform's common.ld (-L)
 APP_START := $(APP_BASE)$(if $(BOOT_STAGE),+$(BOOT_SIZE))
-LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -Wl,--defsym=__app_base=$(APP_BASE) \
+LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -Lcore/fota -Wl,--defsym=__app_base=$(APP_BASE) \
 	-Wl,--defsym=__app_start=$(APP_START) -Wl,--gc-sections -Wl,-Map=$(TARGET).map -Wl,--print-memory-usage $(LDSPECS)
+# The app header's place (core/fota/fota_app_hdr.ld, fota_format.h FOTA_APP_HDR_OFFSET); 0 places nothing
+LDFLAGS += -Wl,--defsym=__fota_app_hdr=$(if $(filter y,$(CONFIG_FOTA)),0x400,0)
+ifeq ($(CONFIG_FOTA),y)
+LDFLAGS += core/fota/fota_app_hdr_check.ld
+endif
 # The FOTA staging area's start: the image must end below it (the platform's linker script checks), with or without
 # CONFIG_FOTA, since the BL2 starts only an application that does
 ifneq ($(BOARD_FOTA_AREA),)
