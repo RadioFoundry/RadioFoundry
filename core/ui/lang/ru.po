@@ -19,14 +19,14 @@ msgid "Couldn't save satellite TLE"
 msgstr "Не удалось сохранить TLE"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_TITLE_PC_LOADER"
-msgid "PC Loader Connected"
-msgstr "Загрузчик ПК подключён"
+msgctxt "STUB_TITLE_NO_POWER_OFF"
+msgid "Do Not Power Off"
+msgstr "Не выключайте"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_HINT_POWER_CYCLE"
-msgid "Power-cycle to exit"
-msgstr "Для выхода перезапустите радио"
+msgctxt "STUB_HINT_EXIT_WITH_PC"
+msgid "Exit with the PC"
+msgstr "Выход с ПК"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_OFFICIAL"
@@ -93,7 +93,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "не задано"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "Выкл."
@@ -164,6 +164,11 @@ msgid "Delivered to "
 msgstr "доставляемый в "
 
 #: core/ui/ui_app.c
+msgctxt "SHARE_BANNER_NOT_SENT_TO"
+msgid "Not sent to "
+msgstr "Не отправлены в "
+
+#: core/ui/ui_app.c
 msgctxt "BANNER_NO_ANSWER_FROM"
 msgid "No answer from "
 msgstr "Нет ответа от "
@@ -208,7 +213,12 @@ msgctxt "HOTSPOT_BANNER_OK_STOPS"
 msgid "OK stops it"
 msgstr "OK stops it"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
+#: core/ui/ui_app.c
+msgctxt "APRS_BANNER_MSG_FROM"
+msgid "APRS message from "
+msgstr "APRS от "
+
+#: core/ui/ui_app.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "TOAST_SAVE_FAILED"
 msgid "Couldn't save: try again"
 msgstr "Не удалось: попробуйте еще раз"
@@ -238,12 +248,7 @@ msgctxt "SHARE_BANNER_ZONE_FROM"
 msgid "⤓ Zone from "
 msgstr "⤓ Zone from "
 
-#: core/ui/ui_app.c
-msgctxt "SHARE_BANNER_NOT_SENT_TO"
-msgid "Not sent to "
-msgstr "Не отправлены в "
-
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_screens.c
 msgctxt "SHARE_BANNER_TRY_ON_DMR"
 msgid "Try again on a DMR channel"
 msgstr "Попробуй еще раз на канале DMR"
@@ -424,6 +429,21 @@ msgid "Scanning this zone"
 msgstr "Сканирование этой зоны"
 
 #: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_NOT_SCANNING"
+msgid "Not scanning"
+msgstr "Нет сканирования"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "SCAN_TOAST_SKIPPED_UNTIL_STOP"
+msgid "Skipped until the scan stops"
+msgstr "Пропущено до тех пор, пока сканирование не прекратится"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "SCAN_TOAST_NOTHING_TO_SKIP"
+msgid "Nothing to skip yet"
+msgstr "Пока нечего пропустить"
+
+#: core/ui/ui_app.c
 msgctxt "TALK_TOAST_DEFAULT"
 msgid "Default: "
 msgstr "По умолчанию: "
@@ -473,6 +493,11 @@ msgctxt "QUICK_WHY_FM_ONLY_NXDN_CHANNEL"
 msgid "FM only: this is NXDN"
 msgstr "Только FM: это NXDN"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
+msgid "FM only: this is YSF"
+msgstr "Только FM: это YSF"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -492,6 +517,11 @@ msgstr "VFO: один режим в этой сборке"
 msgctxt "WHY_VOX_NOT_ON_RADIO_YET"
 msgid "VOX: not on this radio yet"
 msgstr "VOX: пока нет на радио"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "Не используется здесь"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
@@ -529,6 +559,11 @@ msgid "VOX on: speak to transmit"
 msgstr "VOX on: говорить, чтобы передать"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_TIMESLOT_SFR"
+msgid "The SFR role sets the timeslot"
+msgstr "Слот задаёт роль SFR"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TIMESLOT_1"
 msgid "Timeslot 1"
 msgstr "Временной слот 1"
@@ -547,6 +582,16 @@ msgstr "Timeslot 1 на данный момент"
 msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
 msgid "Timeslot 2 for now"
 msgstr "Timeslot 2 на данный момент"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "GPS in YSF calls on"
+msgstr "GPS в вызовах YSF вкл."
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "GPS in YSF calls off"
+msgstr "GPS в вызовах YSF выкл."
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
@@ -588,7 +633,7 @@ msgctxt "QUICK_TOAST_TONE_RX_ONLY"
 msgid "Tone for RX only"
 msgstr "Тон только для RX"
 
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TOAST_NO_ACTIONS_HERE"
 msgid "No actions here"
 msgstr "Никаких действий здесь"
@@ -704,11 +749,6 @@ msgid "Voice prompts: not in this build"
 msgstr "Голосовые подсказки: не в этой сборке"
 
 #: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "Не используется здесь"
-
-#: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
 msgid "Switching off in 1 min"
 msgstr "Выключение через 1 мин."
@@ -727,6 +767,21 @@ msgstr "Аккумулятор "
 msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
 msgstr "%: скоро плата"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RECEIVING"
+msgid "{Receiving update|Receiving}"
+msgstr "{Приём обновления|Приём}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_VERIFYING"
+msgid "{Verifying update|Verifying}"
+msgstr "{Проверка обновления|Проверка}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RESTARTING"
+msgid "{Restarting to install|Restarting}"
+msgstr "{Перезапуск для установки|Перезапуск}"
 
 #: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
@@ -773,7 +828,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 мин."
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "Нет"
@@ -889,6 +944,16 @@ msgid "  Sent "
 msgstr "  отправленный "
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_TYPING"
+msgid "0-9 type  OK set  Back"
+msgstr "0-9 ввод  OK задать  Назад"
+
+#: core/ui/ui_aprs.c
+msgctxt "HINT_0_9_PICK_BACK"
+msgid "0-9 pick  Back"
+msgstr "0-9 pick  Назад"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_ROW_SEND_NOW"
 msgid "Send position now"
 msgstr "Отправить позицию сейчас"
@@ -948,7 +1013,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA на USB"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "Вкл."
@@ -987,11 +1052,6 @@ msgstr "Освободить маяки"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "Радио не может принимать APRS."
-
-#: core/ui/ui_aprs.c
-msgctxt "HINT_0_9_PICK_BACK"
-msgid "0-9 pick  Back"
-msgstr "0-9 pick  Назад"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
@@ -1058,10 +1118,350 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Пакеты"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK выбрать  Назад"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_DEVICE"
+msgid "Device"
+msgstr "Устройство"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_PTT_BUTTON"
+msgid "PTT button"
+msgstr "Кнопка PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_HEADSET"
+msgid "Headset"
+msgstr "Гарнитура"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_CAR_KIT"
+msgid "Car kit"
+msgstr "Автокомплект"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_HEADPHONES"
+msgid "Headphones"
+msgstr "Наушники"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_SPEAKER_MIC"
+msgid "Speaker mic"
+msgstr "Тангента"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_PHONE"
+msgid "Phone or computer"
+msgstr "Телефон или ПК"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_OFF"
+msgid "Turn Bluetooth on first"
+msgstr "Сначала включите Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_CONNECT_FROM_PEER"
+msgid "Connect from the phone or computer"
+msgstr "Подключитесь с телефона или ПК"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "Не на этом радио"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_NOTHING_LINKED"
+msgid "No device connected"
+msgstr "Нет подключённых устройств"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_EMPTY_NO_PAIRED"
+msgid "No paired devices"
+msgstr "Нет сопряжённых устройств"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_STARTING"
+msgid "Bluetooth is still starting"
+msgstr "Bluetooth ещё запускается"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_DEVICE"
+msgid "Pair a device"
+msgstr "Добавить устройство"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_PTT_BUTTON"
+msgid "Pair a PTT button"
+msgstr "Добавить кнопку PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIRED_DEVICES"
+msgid "Paired devices"
+msgstr "Сопряжённые устройства"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DISCONNECT_ALL"
+msgid "Disconnect all"
+msgstr "Отключить все"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET_ALL"
+msgid "Forget all devices"
+msgstr "Забыть все устройства"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_RADIO_NAME"
+msgid "Radio name"
+msgstr "Имя рации"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PIN"
+msgid "Pairing PIN"
+msgstr "PIN сопряжения"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PTT_BUTTON_PRESS"
+msgid "PTT button press"
+msgstr "Нажатие кнопки PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_HEADSET_MIC"
+msgid "Headset mic level"
+msgstr "Микрофон гарнитуры"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_HEADSET_VOLUME"
+msgid "Headset volume"
+msgstr "Громкость гарнитуры"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_RADIO_SPEAKER_TOO"
+msgid "Radio speaker too"
+msgstr "И динамик рации"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_COMPUTER_LINK"
+msgid "Computer link"
+msgstr "Связь с ПК"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_TOGGLES"
+msgid "Toggles"
+msgstr "Перекл."
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_HOLD"
+msgid "Hold"
+msgstr "Удерж."
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_NO_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Модуль Bluetooth не найден"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_OFF"
+msgid "Bluetooth is off"
+msgstr "Bluetooth выключен"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_STARTING"
+msgid "Starting"
+msgstr "Запуск"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_READY"
+msgid "Ready, nothing connected"
+msgstr "Готов, нет подключений"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_ONE_CONNECTED"
+msgid "1 device connected"
+msgstr "Подключено 1 устройство"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_N_CONNECTED"
+msgid " devices connected"
+msgstr " устройств подключено"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "TOAST_SAVED"
+msgid "Saved"
+msgstr "Сохранено"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PIN_DIGITS"
+msgid "A PIN is 4 or 6 digits"
+msgstr "PIN: 4 или 6 цифр"
+
+#: core/ui/ui_bt.c
+msgctxt "TOAST_BUSY_TRY_AGAIN"
+msgid "Busy: try again"
+msgstr "Занято: повторите"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PRESS_PTT_BUTTON"
+msgid "Press the PTT button to pair"
+msgstr "Нажмите кнопку PTT для сопряжения"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_DISCONNECTING"
+msgid "Disconnecting"
+msgstr "Отключение"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_position.c
+msgctxt "HINT_OK_CHANGE_BACK"
+msgid "OK change  Back"
+msgstr "OK изменить  Назад"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_CONNECTED"
+msgid "Connected"
+msgstr "Подключено"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_SEARCHING"
+msgid "Searching. Put the device in pairing mode."
+msgstr "Поиск. Включите на устройстве режим сопряжения."
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_NONE_FOUND"
+msgid "No devices found. OK searches again."
+msgstr "Устройства не найдены. OK повторяет поиск."
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_CONNECTING"
+msgid "Connecting"
+msgstr "Подключение"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIR"
+msgid "Pair a Device"
+msgstr "Сопряжение"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK подключить  Назад"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIRED"
+msgid "Paired Devices"
+msgstr "Сопряжённые"
+
+#: core/ui/ui_bt.c core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "HINT_OK_PICK_BACK"
+msgid "OK pick  Back"
+msgstr "OK выбрать  Назад"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_KEEP_DEVICES"
+msgid "No, keep them"
+msgstr "Нет, оставить"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET_ALL_YES"
+msgid "Yes, forget all"
+msgstr "Да, забыть все"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_ALL_FORGOTTEN"
+msgid "All devices forgotten"
+msgstr "Все устройства забыты"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ASK_FORGET_ALL"
+msgid "Forget every paired device and end every Bluetooth connection?"
+msgstr "Забыть все сопряжённые устройства и разорвать все соединения Bluetooth?"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_FORGET_ALL"
+msgid "Forget All"
+msgstr "Забыть все"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+msgid "OK choose  Back cancel"
+msgstr "OK выбрать  Назад отмена"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_CONNECT"
+msgid "Connect"
+msgstr "Подключить"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "Отключить"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_AUTO_CONNECT"
+msgid "Auto connect"
+msgstr "Автоподключение"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET"
+msgid "Forget"
+msgstr "Забыть"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DEV_AUDIO"
+msgid "Audio"
+msgstr "Звук"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DEV_PTT"
+msgid "PTT and keys"
+msgstr "PTT и кнопки"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_NOT_THIS_DEVICE"
+msgid "n/a"
+msgstr "нет"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_FORGOTTEN"
+msgid "Device forgotten"
+msgstr "Устройство забыто"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_NOT_THIS_DEVICE"
+msgid "This kind of device can't do that"
+msgstr "Это устройство так не умеет"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "Разрешить"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_REFUSE_PAIR"
+msgid "Don't pair"
+msgstr "Отклонить"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_WANTS_TO_CONNECT"
+msgid "wants to connect"
+msgstr "запрашивает подключение"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PAIRED"
+msgid "Paired"
+msgstr "Сопряжено"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIR_REQUEST"
+msgid "Bluetooth Pairing"
+msgstr "Сопряжение Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_HINT_OK_CHOOSE_BACK_NO"
+msgid "OK choose  Back no"
+msgstr "OK выбрать  Назад нет"
 
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
@@ -1168,6 +1568,11 @@ msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "Никакой другой зоны"
 
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "Пустая зона"
+
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
 msgid "{No other channel to watch|No other channel}"
@@ -1187,6 +1592,11 @@ msgstr "P25 Вызов"
 msgctxt "DUAL_VALUE_NXDN_CALL"
 msgid "NXDN call"
 msgstr "Звонок NXDN"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_YSF_CALL"
+msgid "YSF call"
+msgstr "Вызов YSF"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
@@ -1287,11 +1697,6 @@ msgstr "{OK следить  0-9 поиск  Назад|OK следить  Наз
 msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "Зона для"
-
-#: core/ui/ui_dual.c core/ui/ui_menus.c
-msgctxt "HINT_OK_PICK_BACK"
-msgid "OK pick  Back"
-msgstr "OK выбрать  Назад"
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "TITLE_CONTACTS"
@@ -1614,24 +2019,29 @@ msgid "Messages: not in this build"
 msgstr "Оригинальное название: Not in This Build"
 
 #: core/ui/ui_menus.c
-msgctxt "ACT_TOAST_CHECKING"
-msgid "Checking "
-msgstr "Проверка "
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_RADIO_CHECK_NOT_IN_BUILD"
 msgid "Radio check: not in this build"
 msgstr "Проверка по радио: не в этой сборке"
 
 #: core/ui/ui_menus.c
-msgctxt "ACT_TOAST_CALL_ALERT_TO"
-msgid "Call alert to "
-msgstr "Предупреждение о вызове "
+msgctxt "ACT_TOAST_CHECKING"
+msgid "Checking "
+msgstr "Проверка "
+
+#: core/ui/ui_menus.c
+msgctxt "MSG_TOAST_SEND_FAILED"
+msgid "Couldn't send: try again"
+msgstr "Не могу отправить: попробуйте еще раз"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_CALL_ALERT_NOT_IN_BUILD"
 msgid "Call alert: not in this build"
 msgstr "Вызов тревоги: не в этой сборке"
+
+#: core/ui/ui_menus.c
+msgctxt "ACT_TOAST_CALL_ALERT_TO"
+msgid "Call alert to "
+msgstr "Предупреждение о вызове "
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_POS_REQUESTS_NOT_IN_BUILD"
@@ -1702,11 +2112,6 @@ msgstr "Запросить подтверждение"
 msgctxt "MSG_LABEL_INCLUDE_POSITION"
 msgid "Include position"
 msgstr "Включать позицию"
-
-#: core/ui/ui_menus.c
-msgctxt "MSG_TOAST_SEND_FAILED"
-msgid "Couldn't send: try again"
-msgstr "Не могу отправить: попробуйте еще раз"
 
 #: core/ui/ui_menus.c
 msgctxt "TOAST_SENDING_TO"
@@ -2104,11 +2509,6 @@ msgid "OK go  0-9 find  Back"
 msgstr "OK перейти  0-9 поиск  Назад"
 
 #: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "Пустая зона"
-
-#: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
 msgid "That's the most it can hold"
 msgstr "Это самое большее, что он может выдержать."
@@ -2218,6 +2618,11 @@ msgctxt "LABEL_MODE"
 msgid "Mode"
 msgstr "Режим"
 
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "Голос"
+
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
 msgid "Rate"
@@ -2247,6 +2652,11 @@ msgstr "TX CTCSS/DCS"
 msgctxt "WORD_TONE_BURST"
 msgid "Tone burst"
 msgstr "Тон лопнул"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_AES_KEY"
+msgid "AES key"
+msgstr "Ключ AES"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_COLOR_CODE"
@@ -2739,11 +3149,6 @@ msgid "Delete Zone"
 msgstr "Удалить зону"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
-msgid "OK choose  Back cancel"
-msgstr "OK выбрать  Назад отмена"
-
-#: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_TX_CONTACT"
 msgid "TX Contact"
 msgstr "Контакт TX"
@@ -3024,6 +3429,16 @@ msgid "Not set"
 msgstr "Не установлен"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_CALLSIGN"
+msgid "YSF callsign"
+msgstr "Позывной YSF"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_RID"
+msgid "YSF RID"
+msgstr "YSF RID"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
 msgstr "Радио название"
@@ -3049,9 +3464,9 @@ msgid "Radio: "
 msgstr "Радио: "
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_SAVED"
-msgid "Saved"
-msgstr "Сохранено"
+msgctxt "MYID_TOAST_YSF_CALL_CHARS"
+msgid "Letters, digits, - and / only"
+msgstr "Только буквы, цифры, - и /"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -3062,6 +3477,11 @@ msgstr "Идентификаторы начинаются с 1"
 msgctxt "MYID_TOAST_SAVED"
 msgid "DMR ID saved"
 msgstr "DMR ID saved"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_READ_ONLY"
+msgid "Read only"
+msgstr "Только чтение"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TYPING_NOT_IN_BUILD"
@@ -3192,6 +3612,11 @@ msgstr "Сборка: "
 msgctxt "ABOUT_BODY_DATE"
 msgid "Date: "
 msgstr "Дата: "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_YSF_RID"
+msgid "YSF RID: "
+msgstr "YSF RID: "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
@@ -3548,6 +3973,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "Полученные зоны/ЧС"
 
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_TITLE"
+msgid "Rooms"
+msgstr "Комнаты"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -3699,6 +4129,21 @@ msgid "Prev zone"
 msgstr "Предварительная зона"
 
 #: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SCAN_SKIP"
+msgid "Scan skip"
+msgstr "Пропуск в скан."
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_MONITOR_TOGGLE"
+msgid "Monitor toggle"
+msgstr "Монитор вкл/выкл"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_TALKAROUND"
+msgid "Talkaround/Rev"
+msgstr "Прямая/Реверс"
+
+#: core/ui/ui_menus.c
 msgctxt "WORD_KEY_LOCK"
 msgid "Key lock"
 msgstr "Блокировка клавиш"
@@ -3762,6 +4207,16 @@ msgstr "Первая копия"
 msgctxt "SET_VALUE_SFR_RX_DUAL_PATH"
 msgid "Dual-path RX"
 msgstr "Двухканальный RX"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_KEY_TYPE_8_BIT"
+msgid "{8-bit (1-255)|8-bit}"
+msgstr "{8 бит (1-255)|8 бит}"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_KEY_TYPE_16_BIT"
+msgid "{16-bit (0-65535)|16-bit}"
+msgstr "{16 бит (0-65535)|16 бит}"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_VALUE_SPEAKER"
@@ -3842,6 +4297,11 @@ msgstr "Тон сообщения"
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "Вибрировать"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Динамик тангенты"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
@@ -3942,6 +4402,11 @@ msgstr "TX timeout"
 msgctxt "SET_LABEL_DEFAULT_SQUELCH"
 msgid "Default squelch"
 msgstr "По умолчанию Squelch"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DEFAULT_POWER"
+msgid "Default power"
+msgstr "Мощность по умолч."
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_STEP"
@@ -4052,6 +4517,11 @@ msgstr "Фиксированная позиция"
 msgctxt "SET_LABEL_SEND_IN_DMR_CALLS"
 msgid "Send in DMR calls"
 msgstr "Отправить в DMR-звонки"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "Слать в вызовах YSF"
 
 #: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
@@ -4309,6 +4779,11 @@ msgid " steps"
 msgstr " шаг"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Модуль Bluetooth не найден"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
 msgstr "Разрешение на разговор тон: не в этой сборке"
@@ -4317,6 +4792,11 @@ msgstr "Разрешение на разговор тон: не в этой сб
 msgctxt "WHY_DMR_NOT_IN_BUILD"
 msgid "DMR: not in this build"
 msgstr "DMR: not in this build"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_WHY_ONE_POWER_LEVEL"
+msgid "This radio has one power level"
+msgstr "У рации один уровень мощности"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NO_VIBRATION_MOTOR"
@@ -4347,11 +4827,6 @@ msgstr "Mic AGC устанавливает уровень"
 msgctxt "WHY_NOISE_REDUCTION_NOT_IN_BUILD"
 msgid "Noise reduction: not in this build"
 msgstr "Уменьшение шума: не в этой сборке"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "Не на этом радио"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
@@ -4402,11 +4877,6 @@ msgstr "Нет текущей позиции GPS"
 msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
 msgid "Settings are saved as you change them"
 msgstr "Настройки сохраняются по мере их изменения"
-
-#: core/ui/ui_menus.c core/ui/ui_position.c
-msgctxt "HINT_OK_CHANGE_BACK"
-msgid "OK change  Back"
-msgstr "OK изменить  Назад"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
@@ -4494,16 +4964,6 @@ msgid "Always skip"
 msgstr "Всегда пропускать"
 
 #: core/ui/ui_menus.c
-msgctxt "SCAN_TOAST_SKIPPED_UNTIL_STOP"
-msgid "Skipped until the scan stops"
-msgstr "Пропущено до тех пор, пока сканирование не прекратится"
-
-#: core/ui/ui_menus.c
-msgctxt "SCAN_TOAST_NOTHING_TO_SKIP"
-msgid "Nothing to skip yet"
-msgstr "Пока нечего пропустить"
-
-#: core/ui/ui_menus.c
 msgctxt "SCAN_TOAST_STOPPED_HERE"
 msgid "Scan stopped here"
 msgstr "Сканирование остановилось здесь"
@@ -4567,6 +5027,111 @@ msgstr "долгота"
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "До 90 Н/С, 180 Е/Вт"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_YSF_ONLY"
+msgid "Rooms: on a YSF channel"
+msgstr "Комнаты: на канале YSF"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_REFRESH"
+msgid "Refresh"
+msgstr "Обновить"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_NODE"
+msgid "Node"
+msgstr "Узел"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM"
+msgid "Room"
+msgstr "Комната"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM_ID"
+msgid "Room ID"
+msgstr "ID комнаты"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_CONNECT"
+msgid "Connect"
+msgstr "Подключить"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "Отключить"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "Комнаты"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "Поиск"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_WAITING"
+msgid "Waiting..."
+msgstr "Ожидание..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "Нет ответа"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_ROOM_ID_FIRST"
+msgid "Type a room ID first"
+msgstr "Сначала введите ID комнаты"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NODE"
+msgid "Node: "
+msgstr "Узел: "
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_TYPE_OK_SEND_BACK"
+msgid "0-9 room  OK send  Back"
+msgstr "0-9 комната  OK слать  Назад"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "Следующая страница"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "Ожидание узла..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "Ничего не найдено"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "Списка пока нет"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " из "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "Комнаты"
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK подключить  Назад"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
@@ -4714,6 +5279,21 @@ msgid "Tracking stopped"
 msgstr "Слежение остановлено"
 
 #: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REPEAT"
+msgid "RPT"
+msgstr "RPT"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_TALKAROUND"
+msgid "DIR"
+msgstr "DIR"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_REVERSE"
+msgid "RVS"
+msgstr "RVS"
+
+#: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "ОЖИД."
@@ -4769,6 +5349,16 @@ msgid "Registering"
 msgstr "Регистрация"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "Нет кодека: звук отключён"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{Вызов Phase 2 пропущен|Phase 2 пропущен}"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
 msgstr "Канал управления"
@@ -4782,6 +5372,11 @@ msgstr "Последующий"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "Нет TX частоты"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_NO_CALLSIGN"
+msgid "No callsign"
+msgstr "Нет позывного"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
@@ -4834,14 +5429,19 @@ msgid "No TX frequency set"
 msgstr "Нет частоты TX"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_AES_KEY"
+msgid "AES key or TX disabled"
+msgstr "Нет ключа AES или TX выкл."
+
+#: core/ui/ui_screens.c
+msgctxt "WHY_AES_WAIT"
+msgid "AES: saving, try again"
+msgstr "AES: сохранение, повторите"
+
+#: core/ui/ui_screens.c
 msgctxt "WHY_MODE_NOT_IN_BUILD"
 msgid "Mode: not in this build"
 msgstr "Режим: не в этой сборке"
-
-#: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "Нет кодека: звук отключён"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
@@ -4864,6 +5464,16 @@ msgid "Modem refused to send"
 msgstr "Модем отказался отправлять"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_MODEM_RESTARTING"
+msgid "DMR modem is restarting"
+msgstr "Модем DMR перезапускается"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_BASEBAND_VERSION"
+msgid "Unsupported baseband version"
+msgstr "Версия baseband не поддерживается"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_HOTSPOT_MODE"
 msgid "Hotspot mode: PTT off"
 msgstr "Режим Hotspot: PTT off"
@@ -4872,6 +5482,11 @@ msgstr "Режим Hotspot: PTT off"
 msgctxt "DENY_WHY_NO_DMR_ID"
 msgid "No DMR ID in codeplug"
 msgstr "DMR ID в Codeplug отсутствует"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_NO_CALLSIGN"
+msgid "No callsign set"
+msgstr "Позывной не задан"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_REPEATER_CHANNEL"
@@ -4884,6 +5499,16 @@ msgid "Radio refused to send"
 msgstr "Радио отказали в отправке"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
+msgid "Power level not calibrated"
+msgstr "Мощность не откалибрована"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_CANT_TUNE"
+msgid "Can't tune this frequency"
+msgstr "Частота недоступна"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
 msgid "Air bench: PTT off"
 msgstr "Воздушная скамейка: PTT off"
@@ -4892,6 +5517,11 @@ msgstr "Воздушная скамейка: PTT off"
 msgctxt "DENY_WHY_AIR_NO_TX"
 msgid "This mode: receive only"
 msgstr "Этот режим: получайте только"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_DATA_ENCRYPTED"
+msgid "Encrypted channels can't send text"
+msgstr "В шифрованном канале нет сообщений"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_P25T_NO_CC"
@@ -4917,6 +5547,11 @@ msgstr "Нет ответа от системы"
 msgctxt "DENY_WHY_P25T_NO_CHAN"
 msgid "Voice channel unusable"
 msgstr "Голосовой канал не работает"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_P25T_WACN_BLOCKED"
+msgid "RX-only system: no TX"
+msgstr "Система только RX: нет TX"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_OTHER_SYS"
@@ -4989,6 +5624,11 @@ msgid "Set your DMR ID in qdmr"
 msgstr "Установите DMR ID в qdmr"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
+msgid "Set callsign in My radio"
+msgstr "Задайте позывной в «Моё радио»"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
 msgid "Tune out of the band"
 msgstr "Настройка вне диапазона"
@@ -4999,9 +5639,19 @@ msgid "Pick a user channel to talk"
 msgstr "Выберите пользовательский канал для разговора"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_ANOTHER_POWER"
+msgid "Pick another power level"
+msgstr "Выберите другую мощность"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "Завершить скамейку на ПК"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_REPORT_BASEBAND"
+msgid "Report the baseband version"
+msgstr "Сообщите версию baseband"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_CHECK_SYSTEM"
@@ -5264,6 +5914,16 @@ msgid "MON: digital monitor"
 msgstr "MON: цифровой монитор"
 
 #: core/ui/ui_screens.c
+msgctxt "CALL_WHY_NOT_DN"
+msgid "Not DN voice: not played"
+msgstr "Не DN: не играется"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_DGID"
+msgid "Other DG-ID: not played"
+msgstr "Другой DG-ID: не играется"
+
+#: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
 msgid "Squelch open"
 msgstr "Шумоподавитель открыт"
@@ -5297,6 +5957,11 @@ msgstr "Не может передавать"
 msgctxt "ACTIVITY_BODY_TX_WAITS"
 msgid "Transmit waits for it"
 msgstr "Транзит ждет его"
+
+#: core/ui/ui_screens.c
+msgctxt "APRS_ACTIVITY_LAST_MSG"
+msgid "APRS: "
+msgstr "APRS: "
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_BODY_LAST"
@@ -5559,6 +6224,16 @@ msgid "{TX freq|TXFreq}"
 msgstr "{TX freq|TXFreq}"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_ROOMS"
+msgid "Rooms"
+msgstr "Комнаты"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_SEND_GPS"
+msgid "{Send GPS|GPS TX}"
+msgstr "{Слать GPS|GPS TX}"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
 msgid "Tone TX"
 msgstr "Тон TX"
@@ -5572,6 +6247,11 @@ msgstr "Тон RX"
 msgctxt "QUICK_VALUE_COPY"
 msgid "Copy"
 msgstr "Копировать"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_OPEN"
+msgid "Open"
+msgstr "Открыть"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_ALL"
