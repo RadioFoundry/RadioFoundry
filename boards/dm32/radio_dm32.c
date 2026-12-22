@@ -19,6 +19,7 @@
 #include "fm_rx_audio.h"
 #include "audio_route.h"
 #include "hrc_afsk.h"
+#include "hrc_board.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
 #include "radio/pa_sweep.h"
@@ -98,9 +99,9 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 // TX data advance (hrc7000_t.tx_pre_on): the chip's 0.4 ms until the inbound burst's offset against the outbound is
 // measured here. The other FD6818 board needed 1.1 ms
 #define TX_PRE_ON		4u
-// FM TX limiter (FM_DEV_COEF b23:16, hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: the driver's default 4 holds mic audio
-// to about 1.65 kHz peak at 25 kHz (modem-hrc7000.md 8.4). The values measured on the other FD6818 board; at 12.5 kHz a loud whistle and
-// voice peaked at 1.3 kHz (99.9 %) on the SDR bench, so the 12.5 kHz value may still be low. 25 kHz not measured yet
+// FM TX limiter (FM_DEV_COEF b23:16, hrc7000_t.fm_tx_limit) at 12.5 / 25 kHz: for audio through the modem's codec ADC
+// (modem-hrc7000.md 8.4). In FM the microphone goes to the FD6818 (PIN_MIC_PATH), whose 0x7D sets its level; these
+// values don't seem to limit it (hardware-dm32.md 9)
 #define FM_TX_LIMIT_12K5	5u
 #define FM_TX_LIMIT_25K		0x0Fu
 #define FD_REG_NOISE		0x65u
@@ -428,9 +429,36 @@ static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -4
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 #endif
 
+#if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
+static bool c4fm_rx;
+
+static uint16_t digital_rx_bw(void)
+{
+	return c4fm_rx ? BOARD_FD6818_B_C4FM_BW : fd.variant->bw_dmr;
+}
+
+// P25 and NXDN share the board's digital mode with DMR. The session opens after the first tune and can
+// span more tunes (a trunked call, or the return to receive after transmitting).
+static void rx_profile(const air_profile_t *p)
+{
+	bool wide = rf_b && p != NULL && p->shape == AIR_SHAPE_C4FM && p->sym_rate == 4800;
+	if (wide != c4fm_rx) {
+		c4fm_rx = wide;
+		if (mode == RADIO_MODE_DMR && have_rx && !transmitting) {
+			fd6818_set_bandwidth(&fd, digital_rx_bw());
+		}
+	}
+}
+#else
+static uint16_t digital_rx_bw(void) { return fd.variant->bw_dmr; }
+#endif
+
 // air_verified: P25 (conventional and trunked) and NXDN at both rates checked both ways (hardware-dm32.md 17.3)
 static const hrc_dmr_board_t dmr_board = { .burst = &rf_board, .tx_end = dmr_tx_end, .listen_split = true,
 	.air_verified = true,
+#if CONFIG_P25 && defined(BOARD_FD6818_B_C4FM_BW)
+	.rx_profile = rx_profile,
+#endif
 #if CONFIG_AIR && !defined(BOARD_EXTERNAL_DESCRIPTOR)
 	.copy = &dm32_copy,
 #endif
@@ -459,6 +487,7 @@ static void aprs_listen_route(bool on);
 #endif
 static const hrc_afsk_board_t afsk_board = {
 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
+	.tap_level = 99,	// SDR bench: 1 kHz at 13800 gave 870 Hz rms
 };
 #endif
 
@@ -477,6 +506,7 @@ static void rf_detect(void)
 	uint8_t i = fd6818_detect(&fd, &fd_bus.bus, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
 	rf_b = i == 1;
 	rf_unlocked = i == 2;
+	bands_rf_section(rf_b);
 	fd6818_set_state(&fd, FD6818_STATE_IDLE);
 	if (rf_b) {
 		fd6818_write(&fd, FD_REG_7D, FD_7D_B);
@@ -514,12 +544,11 @@ static void init(void)
 		fm_af_ready = true;
 	}
 
-	hrc_dmr_board_init(&modem, &dmr_board);
-	hrc_audio_pcm_attach(&modem, speaker_pcm);
-	hrc_fm_rx_attach(&modem);
+	hrc_board_t hb = { .dmr = &dmr_board, .speaker_pcm = speaker_pcm };
 #if CONFIG_APRS_AFSK
-	hrc_afsk_attach(&modem, &afsk_board);
+	hb.aprs = &afsk_board;
 #endif
+	hrc_board_attach(&modem, &hb);
 }
 
 // Out of the receiver's sleep before anything else touches the FD6818: its 0x37 low-power word would stay otherwise
@@ -594,7 +623,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 		// receiving already
 	} else if (mode == RADIO_MODE_DMR) {
 		fd6818_set_freq(&fd, synth_hz(hz));
-		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
+		fd6818_set_bandwidth(&fd, digital_rx_bw());
 		fd6818_set_state(&fd, FD6818_STATE_RX);
 	} else {
 		fd6818_set_freq(&fd, synth_hz(hz));
@@ -894,15 +923,19 @@ static void status(radio_status_t *st)
 {
 	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
 	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
+	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
 	last_rssi_raw = fd6818_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
 	st->rssi_dbm = fd6818_rssi_dbm(r67);
-	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
+	st->noise = fd6818_noise_dev(&fd, r65, r0c);	// placed on the core's squelch levels by band (fd6818.h)
 #if CONFIG_AM_RX
 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif
 	st->carrier = false;
-	st->tone_ok = mode != RADIO_MODE_FM || fd6818_rx_tone_ok(&fd, fd_tone(rx_tone.type));
+	st->tone_ok = mode != RADIO_MODE_FM || fd6818_tone_found(r0c, fd_tone(rx_tone.type));	// the 0x0C read above
+#if CONFIG_SYNTH_LOCK
+	st->unlocked = fd.state == FD6818_STATE_RX && (r0c & FD6818_CSS_PLL_LOCK) == 0u;	// idle or TX: says nothing
+#endif
 }
 
 // The speaker hears one of two sources (PTB15, checked on the radio): 1 = the FD6818's audio output directly (FM
@@ -1124,20 +1157,10 @@ static void rx_sleep(bool sleep)
 	}
 }
 
-// The debug link's CHIP_REG (board.chip_reg, hardware-dm32.md 8.1): chip 0 is the FD6818, page 0 only, registers
-// 0x00-0x7F (bit 7 of the address is the read flag). Straight on the bus: the driver's copies of the state and bandwidth
-// words don't follow a write, and its next set-up overwrites it. A frame is atomic (rfbus.h), so the radio task's
-// frames and this one don't mix
+// The debug link's CHIP_REG (board.chip_reg, hardware-dm32.md 8.1): chip 0 is the FD6818
 bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	if (chip != 0 || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu) || fd.bus == NULL) {
-		return false;	// fd.bus: not attached yet (radio init)
-	}
-	if (write) {
-		rfbus_write(fd.bus, reg, (uint16_t)*val);
-	}
-	*val = rfbus_read(fd.bus, reg);
-	return true;
+	return fd6818_chip_reg(&fd, chip, page, reg, val, write);
 }
 
 // Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter). Measured

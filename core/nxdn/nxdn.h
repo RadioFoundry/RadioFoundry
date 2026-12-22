@@ -142,6 +142,14 @@ uint8_t nxdn_pn(uint16_t sym);		// the scrambler's bit for frame symbol sym (0 i
 uint16_t nxdn_crc(const uint8_t *bits, uint16_t n, uint8_t width, uint16_t poly);
 
 // ── Receive: the framer's table and its hooks ──
+// The frame before a lock (a call's first frames whose FSW was lost), as far as it reads
+typedef struct {
+	uint8_t nmsg;
+	uint8_t msg[2][NXDN_FACCH1_BYTES];	// FACCH1 messages whose CRC holds
+	int16_t lich;				// -1: not a conventional channel's, or its SACCH failed
+	uint8_t sacch[NXDN_SACCH_BYTES];
+} nxdn_rx_prior_t;
+
 // One frame as taken: its LICH and SACCH read by the head hook
 typedef struct {
 	int16_t lich;		// -1 lost: placed by the call's order (coasting)
@@ -152,6 +160,7 @@ typedef struct {
 	int16_t rssi_dbm;
 	const uint8_t *hard;	// the frame as on air
 	const int8_t *soft;	// or NULL
+	const nxdn_rx_prior_t *prior;	// the first frame after a lock: the frame before it, or NULL
 } nxdn_rx_frame_t;
 
 typedef struct {
@@ -166,6 +175,8 @@ typedef struct {
 	int16_t last_lich;	// the frame before (-1 none)
 	uint8_t coasted;	// frames in a row placed without a LICH
 	nxdn_fec_work_t work;	// the decoders' memory (the call layer's too)
+	nxdn_rx_prior_t prior;	// rx_prior's, for the lock's first frame
+	bool has_prior;
 	uint32_t ran_rejects;	// frames of another RAN dropped
 } nxdn_rx_t;
 
@@ -224,6 +235,12 @@ typedef struct {
 } nxdn_call_rx_t;
 
 void nxdn_call_rx_init(nxdn_call_rx_t *c, uint8_t ran, const nxdn_call_sink_t *sink, void *ctx);
+// A frame from a modem that decodes the air interface itself (hal_nxdn_modem.h): its LICH, RAN (-1 none) and layer 3
+// messages, n of them; sacch[i]: msg[i] is a superframe's SACCH message, else a FACCH1. fails: blocks lost to CRC
+void nxdn_call_rx_decoded(nxdn_call_rx_t *c, uint8_t lich, int8_t ran, int16_t rssi_dbm, const uint8_t (*msg)[NXDN_FACCH1_BYTES],
+			  const bool *sacch, uint8_t n, uint8_t fails);
+// The modem lost the signal
+void nxdn_call_rx_lost(nxdn_call_rx_t *c);
 
 // Transmit: a call's frames, built one at a time and released as they fill. ready: symbols from `first` that can
 // go now; sent: n of them went

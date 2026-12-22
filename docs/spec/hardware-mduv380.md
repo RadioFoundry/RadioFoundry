@@ -103,7 +103,7 @@ of GPIOD.
 ### 3.1 P25 receive on the Plus 10 W
 
 The Plus 10 W receives every air interface profile through the HR_C6000's FM copy
-([modem-hrc6000.md](modem-hrc6000.md) 10.6, `stm32_hrc_dmr_board_t.air_rx_copy`), not its correlator records (10.2).
+([modem-hrc6000.md](modem-hrc6000.md) 10.6, `hrc_glue_dmr_board_t.air_rx_copy`), not its correlator records (10.2).
 Through the correlator, a P25 call played its first two units and then nothing (#1001, #1384).
 
 Measured on one radio, P25 conventional from a DM-32UV at short range:

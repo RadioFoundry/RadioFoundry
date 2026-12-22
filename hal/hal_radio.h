@@ -9,9 +9,10 @@
 #include <stdbool.h>
 #include "hal_traits.h"
 
-// RADIO_MODE_P25 and RADIO_MODE_NXDN are a channel's modes only (the radio core runs them with the board in
-// RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6): set_mode never gets them
-typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN } radio_mode_t;
+// RADIO_MODE_P25, RADIO_MODE_NXDN and RADIO_MODE_YSF are a channel's modes only (the radio core runs them with the
+// board in RADIO_MODE_DMR, its modem chip's digital mode, docs/spec/p25.md 7, docs/spec/nxdn.md 6, docs/spec/ysf.md
+// 5): set_mode never gets them
+typedef enum { RADIO_MODE_FM, RADIO_MODE_DMR, RADIO_MODE_P25, RADIO_MODE_NXDN, RADIO_MODE_YSF } radio_mode_t;
 typedef enum { RADIO_BW_12K5, RADIO_BW_25K } radio_bw_t;
 
 typedef enum { TONE_NONE, TONE_CTCSS, TONE_DCS, TONE_DCS_INV } tone_type_t;
@@ -31,6 +32,7 @@ typedef struct {
 	uint8_t noise;		// chip noise reading, larger = more noise (1 dB units where the chip allows); UINT8_MAX when it can't hear
 	bool carrier;		// the chip's own squelch says carrier (if it has one)
 	bool tone_ok;		// the RX sub-audio tone or code matches (true when none is set)
+	bool unlocked;		// the receiver's synthesizer has no lock in receive (false where the board can't tell; the core debounces)
 } radio_status_t;
 
 // hal_radio_t.speaker_outputs / speaker_select: a speaker the radio has besides the one in its body, which the user
@@ -50,7 +52,7 @@ typedef struct {
 	// Optional (DMR): the end of a DMR transmission, once the stack is off the air. Ends it as tx_off() does, but
 	// leaves the receiver as the last burst's switch left it when that is on the last rx() settings: a reply can come
 	// 30 ms after our terminator, in our own timeslot, and a receive set-up then misses it. The modem glue implements
-	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
+	// it (hrc_dmr_tx_end, hrc_glue_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
 	// Optional (DMR): for a board whose tx() leaves the receiver deaf between bursts (RF chips held on the transmit
 	// frequency). true: a repeater wake-up burst has gone, or a key-up waits for the modem's slot_verified: receive on
@@ -76,7 +78,7 @@ typedef struct {
 	// With speaker_outputs: the ones that play now, a subset of it. Called from the UI and at start-up, and the board
 	// drives them from its own speaker path, so a sound already playing moves without a gap
 	void (*speaker_select)(uint8_t outputs);
-	// Optional: receive audio from a signal is open: FM squelch open or monitor, or a DMR, P25 or NXDN call playing
+	// Optional: receive audio from a signal is open: FM squelch open or monitor, or a DMR, P25, NXDN or YSF call playing
 	// (the green LED's state). Local beeps don't set it. For a board whose own noise reaches the audio only with a
 	// carrier present, such as backlight PWM through the synthesizer
 	void (*rx_open)(bool on);
@@ -146,7 +148,7 @@ typedef struct {
 	// limiter (radio/mic_gain.h), so a shout isn't clipped by it. 0 = as the board gives it. Not P25's yet: its voice
 	// path keeps the step alone
 	int8_t mic_pcm_db;
-	// Optional: dB of gain on decoded digital voice (DMR, NXDN, P25) before it reaches the speaker, for a board whose
+	// Optional: dB of gain on decoded digital voice (DMR, NXDN, YSF, P25) before it reaches the speaker, for a board whose
 	// speaker path plays it quieter than its FM: a call's speech decodes well under full scale. The core applies it with
 	// a peak limiter (radio/voice_gain.h), so loud speech isn't clipped; beeps mixed in afterwards keep their level.
 	// 0 = as decoded
