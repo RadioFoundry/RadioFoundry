@@ -6,7 +6,7 @@
 // as RGB565.
 //
 // Which controller is fitted: a panel that answers ID 0xC505 to command 0xD3 is the register-style one (type 1); else a
-// radio whose factory loader carries the build date "Oct 11 2022" at 0x0300642C has the 220x176 type 0 panel; else
+// radio whose build date is the small panel's has the 220x176 type 0 panel; else
 // the panel record in program flash at 0x031FD000 gives the type ("lcd" and 0..3), else type 3.
 #include "gd88.h"
 #include "config.h"
@@ -24,9 +24,9 @@
 #define PANEL_RECORD		0x031FD000u
 // The record is four bytes, "lcd" and the type 0..3 (an ASCII digit is taken too)
 #define PANEL_DEFAULT		ILI9341_VARIANT_3
-// The factory loader's build date on the radios with the type 0 panel (never written: below 0x0300C000)
-#define LOADER_DATE		0x0300642Cu
-static const char loader_date_t0[] = "Oct 11 2022";
+// The build date of the radios with the type 0 panel
+#define BUILD_DATE		0x0300642Cu
+static const char build_date_t0[] = "Oct 11 2022";
 
 static bool ready;
 static ili9341_t panel;
@@ -71,10 +71,10 @@ static uint8_t panel_variant(void)
 		support_source = "id";
 		return ILI9341_VARIANT_REG;
 	}
-	const volatile char *d = (const volatile char *)LOADER_DATE;
+	const volatile char *d = (const volatile char *)BUILD_DATE;
 	bool date_match = true;
-	for (unsigned i = 0; i < sizeof loader_date_t0 - 1u; i++) {
-		date_match = date_match && d[i] == loader_date_t0[i];
+	for (unsigned i = 0; i < sizeof build_date_t0 - 1u; i++) {
+		date_match = date_match && d[i] == build_date_t0[i];
 	}
 	if (date_match) {
 		source = "boot";
