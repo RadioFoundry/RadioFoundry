@@ -180,8 +180,14 @@ event. Once confirmed, voice frames are delivered from that frame 0 and the head
 `dstar_rx_lost` ends a transmission in hand as lost and clears the window. The engine calls it for a hole in the
 symbols, a retune and a transmission of the radio's own (5).
 
-Counters in `dstar_rx_t`: `headers`, `headers_bad`, `slow_headers`, `frames`, `syncs`, `sync_misses`, `late_entries`
-(the confirmed ones), `ends`, `losts`, and `last_corrected`.
+The end pattern is 1010 followed by the frame sync's 15 bits inverted, so an end pattern seen while searching reads
+as the start of a transmission of the other polarity, and the 660 bits after it as a header that fails its CRC. That
+happens when a transmitter sends the end pattern more than once. For 192 bits (40 ms) of searching after an end by
+pattern, a frame sync is taken only in the polarity of the transmission that ended. `dstar_rx_lost` ends that wait.
+
+Counters in `dstar_rx_t`: `headers`, `headers_bad`, `slow_headers`, `frames`, `syncs`, `sync_misses` (resync patterns
+missing in a confirmed transmission; a late entry that never confirms is not counted), `late_entries` (the confirmed
+ones), `ends`, `losts`, and `last_corrected` (the corrected bits of the last coded header decoded, good or bad).
 
 ### 3.5 Slow data (JARL chapter 6)
 

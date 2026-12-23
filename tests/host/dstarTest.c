@@ -665,6 +665,66 @@ static void test_end_place(void)
 	}
 }
 
+// The end pattern's 15 bits are the frame sync's inverted, after the same 1010 run: seen again once the transmission
+// has ended (a transmitter that sends it twice, a tail of 1010) it reads as an inverted transmission's start, and 660
+// bits of whatever follows become a bad header. Right after an end that is not a start; a real inverted transmission
+// later is still taken, and one of the same polarity at once
+static void feed(dstar_rx_t *rx, dstar_tx_t *tx, bool invert)
+{
+	int b;
+
+	while ((b = dstar_tx_bit(tx)) >= 0) {
+		int16_t s = b ? 64 : -64;
+		dstar_rx_bit(rx, invert ? (int16_t)-s : s, 64);
+	}
+}
+
+static void test_end_repeated(void)
+{
+	static dstar_rx_t rx;
+	static dstar_tx_t tx;
+	rx_log_t l;
+	dstar_rx_cb_t cb = cbs;
+	dstar_header_t h;
+	voice_src_t src = { 0, 30 };
+	fuzz_t f;
+
+	memset(&l, 0, sizeof l);
+	cb.ctx = &l;
+	dstar_rx_init(&rx, &cb);
+	fuzz_init(&f, 0x51DE);
+	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
+	dstar_tx_init(&tx, &h, "CQ from the bench", 64, pull_voice, &src);
+	feed(&rx, &tx, false);
+	CHECK(l.headers == 1 && l.ends == 1 && rx.state == DSTAR_RX_SEARCH, "the transmission: %d headers %d ends",
+	      l.headers, l.ends);
+	for (int rep = 0; rep < 2; rep++) {
+		for (uint32_t i = 0; i < DSTAR_END_BITS; i++) {
+			dstar_rx_bit(&rx, dstar_bit(dstar_end, i) ? 64 : -64, 64);
+		}
+		CHECK(rx.state == DSTAR_RX_SEARCH, "the end pattern again (%d) taken as a frame sync", rep + 1);
+	}
+	for (int i = 0; i < 1000; i++) {
+		dstar_rx_bit(&rx, (fuzz_next(&f) & 1u) ? 40 : -40, 64);
+	}
+	CHECK(rx.headers == 1 && rx.headers_bad == 0 && rx.polarity == 1, "after the repeats: %u headers, %u bad",
+	      rx.headers, rx.headers_bad);
+	// An inverted transmission after that is a transmission
+	src.sent = 0;
+	dstar_tx_init(&tx, &h, "CQ from the bench", 64, pull_voice, &src);
+	feed(&rx, &tx, true);
+	CHECK(l.headers == 2 && l.ends == 2 && rx.polarity == -1 && rx.headers_bad == 0, "inverted next: %d headers %d ends",
+	      l.headers, l.ends);
+	// And another straight behind it, of the same polarity, with the standard's 64 bits of preamble
+	src.sent = 0;
+	dstar_tx_init(&tx, &h, "CQ from the bench", 64, pull_voice, &src);
+	feed(&rx, &tx, true);
+	CHECK(l.headers == 3 && l.ends == 3 && rx.headers_bad == 0, "the next at once: %d headers %d ends", l.headers,
+	      l.ends);
+	// Noise that looked like a resync pattern and was never confirmed is not a miss of a transmission
+	CHECK(rx.sync_misses == 0, "%u sync misses with every transmission whole", rx.sync_misses);
+}
+
 // The repeated header in the slow data runs for the whole over, between the message's superframes, and is the header
 // sent at the start, byte for byte: a receiver that missed the start (or joins late) has it within two superframes
 static void test_slow_header_whole_over(void)
@@ -692,6 +752,7 @@ int main(void)
 	test_vectors();
 	test_icom_headers();
 	test_end_place();
+	test_end_repeated();
 	test_slow_header_whole_over();
 	test_field_text();
 	test_header_errors();

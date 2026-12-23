@@ -167,6 +167,7 @@ typedef struct {
 	uint32_t bit;			// bit within the header or the frame
 	uint8_t frame;			// frame within the superframe
 	uint8_t sync_miss;		// resync patterns missed in a row
+	uint8_t end_guard;		// bits left in which a frame sync of the other polarity is the end pattern again
 	bool header_seen;		// a header was delivered for this transmission
 	bool confirmed;			// locked by a header, or by a second resync pattern after a late entry
 	uint8_t cur[DSTAR_FRAME_BITS / 8u];	// the frame being received (voice then data)

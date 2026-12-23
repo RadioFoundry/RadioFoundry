@@ -22,6 +22,11 @@ const uint8_t dstar_voice_silence[DSTAR_VOICE_BYTES] = { 0x9Eu, 0x8Du, 0x32u, 0x
 // Resync patterns missed in a row before the transmission counts as lost (a fade, or a transmitter gone without its
 // end pattern): 3 superframes, 1.26 s, about what a squelch tail lets through
 #define SYNC_MISS_LOST		3u
+// The end pattern is 1010 and then the frame sync's 15 bits inverted, so a transmitter that sends it again, or goes on
+// with 1010 and it, looks like a transmission of the other polarity starting. For this many bits after an end a frame
+// sync is taken in the ended transmission's polarity only (40 ms: the same transmitter does not change polarity, and
+// another one of the other polarity is not on the air that soon). The count runs on bits received while searching
+#define END_GUARD_BITS		192u
 
 static void pad(char *dst, const char *src, size_t n)
 {
@@ -358,6 +363,7 @@ static void end(dstar_rx_t *r, dstar_end_t why)
 		return;		// a late entry that never confirmed: noise that looked like a resync pattern
 	}
 	if (why == DSTAR_END_PATTERN) {
+		r->end_guard = END_GUARD_BITS;
 		r->ends++;
 	} else {
 		r->losts++;
@@ -369,10 +375,16 @@ static void end(dstar_rx_t *r, dstar_end_t why)
 
 static void search(dstar_rx_t *r)
 {
+	if (r->end_guard != 0) {
+		r->end_guard--;
+	}
 	uint64_t pre = r->win >> DSTAR_FRAME_SYNC_BITS;
 	if (distance(pre, W_ALTERNATING, PREAMBLE_CHECK_BITS, false) <= PREAMBLE_ERRS ||
 	    distance(pre, W_ALTERNATING, PREAMBLE_CHECK_BITS, true) <= PREAMBLE_ERRS) {
 		for (int inv = 0; inv < 2; inv++) {
+			if (r->end_guard != 0 && (inv != 0) != (r->polarity < 0)) {
+				continue;	// the end pattern again, not a transmission of the other polarity
+			}
 			if (distance(r->win, W_FRAME_SYNC, DSTAR_FRAME_SYNC_BITS, inv != 0) <= FRAME_SYNC_ERRS) {
 				r->polarity = inv ? -1 : 1;
 				r->state = DSTAR_RX_HEADER;
@@ -450,6 +462,7 @@ void dstar_rx_lost(dstar_rx_t *r)
 	if (r->state != DSTAR_RX_SEARCH) {
 		end(r, DSTAR_END_LOST);
 	}
+	r->end_guard = 0;	// the bits stopped: what comes next is another transmission
 	r->win = 0;
 }
 
@@ -492,7 +505,9 @@ void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit)
 				r->syncs++;
 				r->sync_miss = 0;
 			} else {
-				r->sync_misses++;
+				if (r->confirmed) {
+					r->sync_misses++;	// of a transmission: an entry never confirmed was noise
+				}
 				if (!r->confirmed || ++r->sync_miss >= SYNC_MISS_LOST) {
 					end(r, DSTAR_END_LOST);
 					break;
