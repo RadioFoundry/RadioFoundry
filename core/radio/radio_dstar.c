@@ -533,6 +533,7 @@ bool radio_dstar_ur(uint8_t mode, const char *in)
 	switch (mode) {
 	case RDSTAR_UR_CHANNEL:
 		ur_temp[0] = ur_once[0] = 0;
+		once_sent = false;
 		break;
 	case RDSTAR_UR_CQ:
 		memcpy(ur_temp, DSTAR_CP_UR_CQ, RADIO_DSTAR_CALL);
@@ -551,6 +552,7 @@ bool radio_dstar_ur(uint8_t mode, const char *in)
 			return false;
 		memcpy(ur_once, once, RADIO_DSTAR_CALL);
 		ur_once_mode = mode;
+		once_sent = false;
 		break;
 	case RDSTAR_UR_UNLINK:
 	case RDSTAR_UR_ECHO:
@@ -559,6 +561,7 @@ bool radio_dstar_ur(uint8_t mode, const char *in)
 		memset(ur_once, ' ', RADIO_DSTAR_CALL);
 		ur_once[RADIO_DSTAR_CALL - 1] = mode == RDSTAR_UR_UNLINK ? 'U' : mode == RDSTAR_UR_ECHO ? 'E' : 'I';
 		ur_once_mode = mode;
+		once_sent = false;
 		break;
 	case RDSTAR_RPT1:
 	case RDSTAR_RPT2:
@@ -575,7 +578,8 @@ bool radio_dstar_ur(uint8_t mode, const char *in)
 	default:
 		return false;
 	}
-	once_sent = false;
+	// once_sent is cleared above only where the command itself changes: a choice for now made while a command is on
+	// the air leaves it, so that command still ends with its transmission
 	ur_changed();
 	return true;
 }

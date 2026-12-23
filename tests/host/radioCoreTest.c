@@ -13323,6 +13323,23 @@ static void test_dstar(void)
 	radio_req_dstar_ur(RDSTAR_UR_REPLY, NULL);
 	radio_req_clear_temporary();
 	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
+	// A UR for now chosen while a gateway command is on the air: the command went out and is not sent again
+	radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+	dfar_begin(0, "W1FAR", NULL);
+	req(RREQ_PTT, 1);
+	run(300);
+	radio_req_dstar_ur(RDSTAR_UR_REPLY, NULL);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 300 && (sm.view.state == RS_TX || hw.keyed); i++)
+		run(10);
+	run(100);
+	CHECK(memcmp(dfar_heard.call.h.ur, "       E", DSTAR_CALL_LEN) == 0);
+	CHECK(strcmp(dsends()->ur, "W1DAT") == 0 && v->ur_mode == RDSTAR_UR_REPLY && sm.view.temporary);
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(400);
+	CHECK(dfield(dfar_heard.call.h.ur, "W1DAT"));
+	radio_req_clear_temporary();
+	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
 
 	// The repeater channel: the module letter moves to the eighth place and naming a repeater sets the flag
 	req(RREQ_ZONE_POS, 3);

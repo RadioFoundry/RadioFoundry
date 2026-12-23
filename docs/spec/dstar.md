@@ -185,8 +185,13 @@ as the start of a transmission of the other polarity, and the 660 bits after it 
 happens when a transmitter sends the end pattern more than once. For 192 bits (40 ms) of searching after an end by
 pattern, a frame sync is taken only in the polarity of the transmission that ended. `dstar_rx_lost` ends that wait.
 
+The end pattern starts in the last frame's data place, and that frame is whole 24 bits before the pattern is. A
+frame whose 24 data bits are 1010 with at most one bit off is therefore given to the slow data as lost: it is the
+end's start and would otherwise close a message block with three characters of the pattern.
+
 Counters in `dstar_rx_t`: `headers`, `headers_bad`, `slow_headers`, `frames`, `syncs`, `sync_misses` (resync patterns
-missing in a confirmed transmission; a late entry that never confirms is not counted), `late_entries` (the confirmed
+missing in a confirmed transmission; a late entry that never confirms is not counted, nor is the end pattern in a
+resync pattern's place, when the last frame is a superframe's first), `late_entries` (the confirmed
 ones), `ends`, `losts`, and `last_corrected` (the corrected bits of the last coded header decoded, good or bad).
 
 ### 3.5 Slow data (JARL chapter 6)

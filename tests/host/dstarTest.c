@@ -725,6 +725,36 @@ static void test_end_repeated(void)
 	CHECK(rx.sync_misses == 0, "%u sync misses with every transmission whole", rx.sync_misses);
 }
 
+// The end pattern takes the last frame's data place. Where that is the resync pattern's (the last frame is a
+// superframe's first), it is the end and not a resync pattern missed; where it is the second half of the message's
+// last block (nine frames), it is not three characters of the message (on_message checks the text)
+static void test_end_in_data_place(void)
+{
+	dstar_header_t h;
+
+	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
+	for (uint32_t n = 1; n <= 44; n++) {
+		static dstar_rx_t rx;
+		static dstar_tx_t tx;
+		rx_log_t l;
+		dstar_rx_cb_t cb = cbs;
+		voice_src_t src = { 0, n };
+
+		memset(&l, 0, sizeof l);
+		cb.ctx = &l;
+		dstar_rx_init(&rx, &cb);
+		dstar_tx_init(&tx, &h, "CQ from the bench", 64, pull_voice, &src);
+		feed(&rx, &tx, false);
+		// A resync pattern in every whole first frame of a superframe: the last frame's data place has the end
+		uint32_t syncs = n >= 2 ? (n - 2u) / 21u + 1u : 0;
+		CHECK(l.ends == 1 && l.losts == 0 && l.voices == (int)n && rx.sync_misses == 0 && rx.syncs == syncs,
+		      "%u frames: %d ends %d losts %d voices %u syncs %u sync misses", n, l.ends, l.losts, l.voices, rx.syncs,
+		      rx.sync_misses);
+		// The message is whole with the ninth frame's data, so from ten frames on
+		CHECK(l.messages == (n >= 10 ? 1 : 0), "%u frames: %d messages", n, l.messages);
+	}
+}
+
 // The repeated header in the slow data runs for the whole over, between the message's superframes, and is the header
 // sent at the start, byte for byte: a receiver that missed the start (or joins late) has it within two superframes
 static void test_slow_header_whole_over(void)
@@ -753,6 +783,7 @@ int main(void)
 	test_icom_headers();
 	test_end_place();
 	test_end_repeated();
+	test_end_in_data_place();
 	test_slow_header_whole_over();
 	test_field_text();
 	test_header_errors();

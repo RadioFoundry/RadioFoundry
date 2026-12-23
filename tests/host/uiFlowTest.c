@@ -1254,6 +1254,9 @@ static const flow_t flows[] = {
 	{ "D unlink in two presses", "dstarch", "ctx 6", "screen=home shows=Unlink_once", 2, false },
 	{ "D link a reflector", "dstarch", "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 2 2 2 ok",
 	  "screen=home shows=Link_REF030_C", 19, false },
+	// Eight characters, a space before the module: the module is the eighth and still goes
+	{ "D link typed with a space", "dstarch", "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 0 2 2 2 ok",
+	  "screen=home shows=Link_REF030_C", 20, false },
 	{ "D Back on Home: the channel's UR again", "dstarch ctx 4", "back", "screen=home shows=CQCQCQ hides=Echo_test", 1,
 	  false },
 	// The message is under the caller where Home's activity has two rows

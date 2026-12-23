@@ -73,8 +73,9 @@ static void ur_done(uint8_t mode, const char *ref, const char *toast)
 }
 
 #if CONFIG_CHANNEL_EDIT
-// The reflector and its module as typed ("REF030C"; with the closing L of the command as it is written down, eight),
-// in the text entry's own buffer
+// The reflector and its module as typed ("REF030C"; with a space before the module or the closing L of the command
+// as it is written down, eight), in the text entry's own buffer. All of it goes to the request, which drops the
+// spaces and carries the first seven characters left: cut here to seven, "REF030 C" lost its module
 static void link_kept(void)
 {
 	char link_text[RADIO_DSTAR_CALL + 1];
@@ -86,8 +87,6 @@ static void link_kept(void)
 		ui_toast(TR(DSTAR_TOAST_LINK_FORMAT, "Type the reflector and module: REF030C"));
 		return;
 	}
-	if (n == RADIO_DSTAR_CALL)
-		link_text[n - 1u] = '\0';	// the request carries seven: the radio core adds the L
 	ur_done(RDSTAR_UR_LINK, link_text, TR(DSTAR_TOAST_LINK, "Link: press PTT once"));
 }
 #endif

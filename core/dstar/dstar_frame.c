@@ -19,6 +19,10 @@ const uint8_t dstar_voice_silence[DSTAR_VOICE_BYTES] = { 0x9Eu, 0x8Du, 0x32u, 0x
 #define RESYNC_ENTRY_ERRS	1u
 #define RESYNC_TRACK_ERRS	4u
 #define END_ERRS		5u
+// The end pattern's first 24 bits in a frame's data place, before the pattern is whole: that frame carries no slow
+// data. Held this tight no text is taken for it: the nearest three printable characters are two bits away, the nearest
+// mini header three. Header bytes that happen to match cost that superframe's copy of the header, which the next gives
+#define END_START_ERRS		1u
 // Resync patterns missed in a row before the transmission counts as lost (a fade, or a transmitter gone without its
 // end pattern): 3 superframes, 1.26 s, about what a squelch tail lets through
 #define SYNC_MISS_LOST		3u
@@ -439,7 +443,10 @@ static void frame_done(dstar_rx_t *r)
 	if (r->frame != 0) {
 		dstar_data_scramble(d);
 	}
-	dstar_slow_event_t ev = dstar_slow_rx_frame(&r->slow, r->frame, d, true);
+	// The last frame has the end pattern in its data place (the window's last 24 bits are this frame's): as slow
+	// data it would close a message block with three characters of the pattern
+	bool data = distance(r->win, W_ALTERNATING, DSTAR_DATA_BITS, r->polarity < 0) > END_START_ERRS;
+	dstar_slow_event_t ev = dstar_slow_rx_frame(&r->slow, r->frame, d, data);
 	if (ev == DSTAR_SLOW_MESSAGE && r->confirmed && r->cb.message) {
 		r->cb.message(r->cb.ctx, r->slow.msg);
 	} else if (ev == DSTAR_SLOW_HEADER) {
@@ -489,6 +496,12 @@ void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit)
 	}
 	case DSTAR_RX_VOICE:
 		if (distance(r->win, W_END, DSTAR_END_BITS, r->polarity < 0) <= END_ERRS) {
+			// The pattern began in the resync pattern's place (the last frame was a superframe's first): the miss
+			// counted there, 24 bits ago, was the end and no resync pattern missing
+			if (r->frame == 1 && r->bit + 1u + DSTAR_DATA_BITS == DSTAR_END_BITS && r->sync_miss != 0 &&
+			    r->sync_misses != 0) {
+				r->sync_misses--;
+			}
 			end(r, DSTAR_END_PATTERN);
 			break;
 		}

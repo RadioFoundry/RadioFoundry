@@ -2085,13 +2085,18 @@ void radio_req_dstar_ur(uint8_t mode, const char *ref)
 	switch (mode) {
 	case RDSTAR_UR_REPLY: snprintf(sim_sends.ur, sizeof sim_sends.ur, "%s", sim_heard.my); break;
 	case RDSTAR_UR_LINK: {
-		// "REF030C": the reflector in the first six places, its module in the seventh, then the L
-		char r[8] = "       ";
-		size_t n = strlen(ref != NULL ? ref : "");
+		// "REF030C": the reflector in the first six places, its module in the seventh, then the L. As the request
+		// carries it (radio_task.c): without its spaces, the first seven characters left
+		char r[8] = "       ", t[8];
+		size_t n = 0;
 
-		if (n >= 2 && n <= 7) {
-			memcpy(r, ref, n - 1u);
-			r[6] = ref[n - 1u];
+		for (size_t i = 0; ref != NULL && ref[i] != '\0' && n < 7; i++) {
+			if (ref[i] != ' ')
+				t[n++] = ref[i];
+		}
+		if (n >= 2) {
+			memcpy(r, t, n - 1u);
+			r[6] = t[n - 1u];
 		}
 		snprintf(sim_sends.ur, sizeof sim_sends.ur, "%.7sL", r);
 		break;
