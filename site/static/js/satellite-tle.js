@@ -25,6 +25,11 @@ export const DEFAULT_SELECTED_IDS = Object.freeze([25544, 27607, 43017]);
 export const AMSAT_BULLETIN = "https://www.amsat.org/tle/daily-bulletin.txt";
 export const MAX_SELECTED_PROFILES = 10;
 
+// The text the page's filter matches: the name, the decimal ID and the ID as the TLE lines carry it (A1101 for 101101).
+export function catalogSearchText(record) {
+	return `${record.name} ${record.catalog_id} ${record.line1?.slice(2, 7) ?? ""}`.toLocaleLowerCase();
+}
+
 export function filterFmSatellites(records) {
 	const fmIds = new Set(SATELLITES.map((satellite) => satellite.id));
 	return records.filter((record) => fmIds.has(record.catalog_id));

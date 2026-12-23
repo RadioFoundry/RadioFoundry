@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { buildTleBundle, decodeCatalogId, DEFAULT_SELECTED_IDS, filterFmSatellites, MAX_CATALOG_ID,
+import { buildTleBundle, catalogSearchText, decodeCatalogId, DEFAULT_SELECTED_IDS, filterFmSatellites, MAX_CATALOG_ID,
 	MAX_SELECTED_PROFILES, parseTleCatalog, SATELLITES } from "../static/js/satellite-tle.js";
 
 const SAMPLE = `ISS (ZARYA)\n1 25544U 98067A   26317.20662175  .00008559  00000+0  16132-3 0  9990\n2 25544  51.6325 282.6584 0007349  20.2588 339.8690 15.49346920594859\nSO-50\n1 27607U 02058C   26316.49281663  .00001582  00000+0  20311-3 0  9999\n2 27607  64.5539  30.0380 0068124 235.0518 124.4178 14.83333417286454\nAO-91\n1 43017U 17073E   26317.60524444  .00008151  00000+0  33970-3 0  9990\n2 43017  97.4443 181.7665 0144887 171.0350 189.3523 15.14807395487992\n`;
@@ -286,4 +286,12 @@ test("a catalog with Alpha-5 objects loads, and their records build into a bundl
 		/catalog IDs do not match/);
 	assert.throws(() => parseTleCatalog(SO_131.replace(/A1101/g, "I1101")), /invalid NORAD catalog ID/);
 	assert.throws(() => parseTleCatalog(`${SO_131}${SO_131.replace("SO-131", "AGAIN")}`), /duplicate ID 101101/);
+});
+
+test("the filter text matches a satellite by name, decimal ID or Alpha-5 ID", () => {
+	const [iss, so131] = parseTleCatalog(`${SAMPLE.split("\n").slice(0, 3).join("\n")}\n${SO_131}`);
+	for (const query of ["so-131", "101101", "a1101"]) assert.ok(catalogSearchText(so131).includes(query), query);
+	assert.ok(!catalogSearchText(so131).includes("25544"));
+	assert.ok(catalogSearchText(iss).includes("25544") && catalogSearchText(iss).includes("iss"));
+	assert.ok(catalogSearchText({ catalog_id: 25544, name: "ISS" }).includes("25544"), "a record without TLE lines");
 });

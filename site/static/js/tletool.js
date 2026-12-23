@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 
 import {
-	AMSAT_BULLETIN, buildTleBundle, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, filterFmSatellites,
-	parseTleCatalog, SATELLITES,
+	AMSAT_BULLETIN, buildTleBundle, catalogSearchText, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES,
+	filterFmSatellites, parseTleCatalog, SATELLITES,
 } from "./satellite-tle.js";
 import { pushSatelliteBundle } from "./satellite-radio.js";
 import {
@@ -76,7 +76,7 @@ function renderOptions() {
 		catalog_id: satellite.id, name: satellite.name,
 	})));
 	const query = searchInput.value.trim().toLocaleLowerCase();
-	const matching = records.filter((record) => `${record.name} ${record.catalog_id}`.toLocaleLowerCase().includes(query));
+	const matching = records.filter((record) => catalogSearchText(record).includes(query));
 	for (const record of matching) {
 		const satellite = profileById.get(record.catalog_id);
 		const row = document.createElement("div");
