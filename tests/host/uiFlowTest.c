@@ -1875,7 +1875,7 @@ static const flow_t flows_k[] = {
 	// An open list keeps the mode it was opened with: the row, the focus and what PTT calls stay together when a scan or
 	// the knob changes the channel under it. Each starts on the FM channel, which lists every contact, and goes to DMR
 	{ "S mode change under Find: the second row", "ctscope:5,2 down 8 2 2 down expect:focus=TG_311_TAC_311 expect:focusid=311",
-	  "dlmode:dmr wait:200 expect:shows=310 expect:focus=TG_311_TAC_311 expect:focusid=311 ptt", "txid=311 talk=311", 1, false },
+	  "dlmode:dmr wait:200 expect:focusid=311 expect:focus=TG_311_TAC_311 expect:shows=310 ptt", "txid=311 talk=311", 1, false },
 	{ "S mode change under Find: the last contact", "ctscope:5,2 ctscope:11-12,2 down 8 2 2 down down",
 	  "dlmode:dmr wait:200 expect:focus=TG_312_TAC_312 ptt", "txid=312", 1, false },
 	{ "S mode change under Find: typing reads it", "ctscope:5,2 down 8 2 2 down", "dlmode:dmr wait:200 back 2",
@@ -1887,7 +1887,7 @@ static const flow_t flows_k[] = {
 	{ "S mode change under Contacts: a long list, a row past the kept ones",
 	  "contacts:full ctscope:5,2 ctscope:500,2 down ok 1 up up up expect:focus=Long_1021",
 	  "dlmode:dmr wait:200 expect:focus=Long_1021 up expect:focus=Long_1019 down ptt", "focus=Long_1021 txid=101021", 3, false },
-	{ "S mode change under Contacts: DMR to P25, a long list", "contacts:full ctscope:500,2 ok 1 up up expect:focus=Long_1022",
+	{ "S mode change under Contacts: DMR to P25, a long list", "contacts:full ctscope:500,2 ctscope:502,2 ok 1 up up expect:focus=Long_1022",
 	  "dlmode:p25 wait:200 expect:focus=Long_1022 down expect:focus=Long_1024 down down up up",
 	  "focus=Long_1024 focusid=101024", 5, false },
 	{ "S mode change under Contacts: DMR to P25", "ctscope:5,2 ok 1 8 2 2 expect:focus=TAC_311", "dlmode:p25 wait:200",
@@ -1896,7 +1896,7 @@ static const flow_t flows_k[] = {
 	  "screen=contacts count=31 focus=N.Amer txid=93", 2, false },
 	{ "S mode change under Contacts: typing reads it", "ctscope:5,2 down ok 1", "dlmode:dmr wait:200 8 2 2",
 	  "count=3 focus=TAC_311 shows=Show_all_contacts", 3, false },
-	{ "S mode change under Contacts: opened again", "ctscope:1,2 down ok 1 down down down", "dlmode:dmr wait:200 long:back ok 1",
+	{ "S mode change under Contacts: opened again", "ctscope:1,2 down ok 1 expect:shows=USA down down down", "dlmode:dmr wait:200 long:back ok 1",
 	  "count=31 hides=USA shows=Show_all_contacts", 3, false },
 	{ "S mode change under Find: opened again", "ctscope:5,2 down 8 2 2 down", "dlmode:dmr wait:200 long:back 8 2 2",
 	  "focus=TG_311_TAC_311 hides=310", 4, false },
