@@ -130,3 +130,12 @@ then (`HRC7000_RX_NEXT_SLOT_XOR` 0), not the one after it. With the flag on the 
 voice RAM, and every frame of every call reads the same stale bytes: silence (`voice.rx_peak` about 6), exactly 3 bit
 errors a frame, every other counter clean. Two boards found it and set 0 in their board config; a third kept the driver's
 old default of 1 and played every DMR call silent (bench speech: peak 6 with 1, 32768 with 0). Rule: 0 is the driver default; `test_dmr_voice_speech` checks the peak, a frame counter can't.
+
+**14.17 A PI header is lost in the repeater.** The repeater keys 90 ms after the call's first voice LC header, so the PI
+header that follows the headers is always heard while keyed, and its info bytes can come out wrong (14.1). The runner
+drops a PI header whose CRC fails. A voice LC header can be rebuilt from the call's LC; the key ID and MI of a PI header
+are nowhere else in the repeater. The repeated copy then has no PI header, and burst F names no key, so a receiver that
+hears only the repeat has to join as a late entry. On a board whose receiver settles after each of our bursts this hit
+every AES call, and cost about one voice frame in seven of every call, clear ones too. Clear voice hides it: the frames
+are concealed. Rule: check a repeater with the voice frames lost and an encrypted call, not only with audio that plays;
+such a board sets `BOARD_RX_SETTLES` ([modem-hrc7000.md](../modem-hrc7000.md) 5.4).

@@ -908,6 +908,7 @@ HRC_FLASHFUNC bool hrc_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 		put_kv(&o, " c", ss.combined);
 		put_kv(&o, " x", ss.changed);
 		put_kv(&o, " s", ss.stale);
+		put_kv(&o, " r", m.rx_settle);
 #else
 		put(&o, "soft -");
 #endif

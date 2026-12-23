@@ -649,8 +649,8 @@ void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw)
 		fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
 		write_table(dev, dev->variant->tx, dev->variant->tx_n);
 	} else {
+		// Straight from transmit: through idle the receiver starts to settle later (hardware-dm32.md 8.5)
 		fd6818_write(dev, FD6818_REG_BANDWIDTH, rx_bw);
-		fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
 		write_table(dev, dev->variant->rx, dev->variant->rx_n);
 	}
 }

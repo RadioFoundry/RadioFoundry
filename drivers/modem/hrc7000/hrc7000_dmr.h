@@ -34,6 +34,7 @@
 #include <stdbool.h>
 #include "config.h"
 #include "hrc7000.h"
+#include "hal_traits.h"
 #include "hal_dmr_modem.h"
 #include "dmr/fec/dmrSoftComb.h"
 #include "modem/hrc_common/hrc_voice_seq.h"
@@ -87,6 +88,7 @@ typedef struct {
 	uint32_t ts_tx_ints, ts_rx_ints, sys_ints, rftx_ints;
 	uint32_t rx_voice, rx_lc_header, rx_terminator, rx_csbk, rx_data, rx_idle;
 	uint32_t rx_crc_err;	// delivered with a bad flag: the receivers check what they take
+	uint32_t rx_settle;	// bursts sliced again as the receiver settled after one of ours (BOARD_RX_SETTLES)
 	uint32_t rx_unusable;	// RC or no type: dropped
 	uint32_t late_entry;	// system interrupt bit 2
 	uint32_t slot_abnormal;	// bits 5, 6, 16
@@ -196,6 +198,9 @@ typedef struct {
 	bool tx_end_req, tx_abort_req;
 	uint8_t tx_wait;
 	uint32_t tx_last_arm;	// tick of the last burst armed
+#if RFOUNDRY_RX_SETTLES
+	uint32_t tx_prev_arm;	// and of the one before
+#endif
 	bool tx_any;
 	bool tx_listen;		// the other slot is received while we send (an SFR's inbound slot)
 	bool listen_voice;	// a voice call was heard on that slot: receive it with the voice-access flag

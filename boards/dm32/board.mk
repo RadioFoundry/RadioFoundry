@@ -24,3 +24,4 @@ DISPLAY_INSET_LEFT := 10
 DISPLAY_INSET_RIGHT := 10
 DISPLAY_INSET_TOP := 5
 DISPLAY_INSET_BOTTOM := 5
+BOARD_RX_SETTLES := y	# the FD6818's receiver after a DMR burst of ours (docs/spec/hardware-dm32.md 8.5)

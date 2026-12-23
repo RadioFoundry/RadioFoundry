@@ -313,7 +313,7 @@ static inline uint8_t fd6818_am_noise(uint16_t r65, uint8_t offset) { return fd6
 // DMR 0x1D00); wake = 0x37 back to the receive word (0x1F1F, then 0x1F0F) with the state still idle: the caller
 // retunes and sets the RX state next (fd6818_set_freq, fd6818_set_state)
 void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t mode);
-// From an interrupt: idle then TX, or idle then RX with the bandwidth (DMR per-burst switching, 8.5); a variant with
+// From an interrupt: idle then TX, or straight to RX with the bandwidth (DMR per-burst switching, 8.5); a variant with
 // burst tables writes only those
 void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw);
 // The same switch for a split channel (RX and TX frequencies differ, a repeater or duplex hotspot): the synthesizer is

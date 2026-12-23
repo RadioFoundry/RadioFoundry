@@ -719,7 +719,7 @@ squelch and CTCSS decode chatter. With the AFC off the harmonics stay at the bar
 |---|---|
 | Frequency | 32-bit value in **10 Hz units**: register 0x39 = high 16 bits, 0x38 = low 16 bits (144.000 MHz = 0x00DBBA00) |
 | Order | mute (0x30 = 0000), band select (0x1A and 0x40), 0x38, 0x39, bandwidth (0x43), state (0x30) |
-| State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Always go through idle between RX and TX |
+| State register 0x30 | 0x0000 idle; 0xBFF1 RX on; 0xC1FE TX on. Go through idle from RX to TX; after a DMR burst, straight back to RX (8.5) |
 | Bandwidth 0x43 | 0x3028 = 25 kHz FM; 0x4008 = 12.5 kHz FM; **0x4048 = DMR** (12.5 kHz with bit 6 set) |
 | FM TX extra writes | 0x3F = 0000, 0x40 = 34EA, 0x37 = 1D0F before switching to TX (analog only); then 0x24 = 0000 (its receive value back at the next switch to RX) and, with a valid calibration, 0x40 = 0x3400 \| the band's TX deviation byte (calibration +0x1C UHF / +0xAB VHF, the `BF_ROW_REG40` row). 0x50 = 3B18 after the switch to TX, BB18 when the transmission ends |
 
@@ -777,12 +777,25 @@ on the 4FSK, and the SDR bench decoded none of the DMR bursts the radio sent and
 | Enter FM TX | both LNAs off; FD6818 0x3F, 0x40, 0x37 as above; C7000 FM TX mode; audio path 0x2E = 1; 0x30 = 0000, 0x43 = bandwidth, 0x30 = C1FE; then PA select of the TX band high; DAC B = power |
 | Enter DMR TX | both LNAs off; C7000 DMR mode; audio path 0x2E = 0; FD6818 0x43 = 4048, 0x30 = 0000, 0x30 = C1FE. **PA select and DAC B are not set here** |
 | Each DMR burst | at the modem RF TX interrupt: FD6818 0x30 = 0000 then C1FE. A one-shot timer started when the burst is armed (in the TX timeslot interrupt) fires after the DMR PA delay and then raises the band's PA select and writes DAC B (section 8.6) |
-| After each DMR burst | DAC B = 0; both PA selects low; FD6818 0x43 = the RX bandwidth, 0x30 = 0000, 0x30 = BFF1 |
+| After each DMR burst | DAC B = 0; both PA selects low; FD6818 0x43 = the RX bandwidth, 0x30 = BFF1 (no idle state between on one frequency; a split channel's retune goes through it) |
 
 RadioFoundry departs from "Enter DMR TX" in one place: it leaves the FD6818 in RX (0x30 = BFF1) with the RX band's LNA on, and
 turns the LNA off at each burst's RF TX interrupt and back on after the burst. The hotspot keys the transmitter to
 listen (`radio_sm.c`, hotspot_arm); with C1FE and the LNAs off at key-up, the radio heard nothing until its first
 burst. Found on a board with the same chips (measured there); DMR TX off air still passes on the DM-32UV with the change (measured).
+
+**Settling after a burst of ours.** Each change of the FD6818 from transmit to receive starts its receiver again: the
+symbols it gives the modem grow to full size with a time constant of about 6 ms, at every level tried. A repeater
+hears the next slot's burst through that. The first voice frame lost about half its copies, 14 to 16 % of all frames
+repeated, and no PI header got through. With the FD6818 left in receive nothing was lost. The LNA, the PA, the drive
+DAC, the AFC, the IF filter, the DC filter and the AGC make no difference. Two parts recover it:
+
+- Back to receive goes straight to BFF1. Through the idle state the receiver starts to settle later, and the second voice
+  frame has errors too.
+- The modem driver slices the first voice frame and a control burst again at a level that grows as the symbols do
+  (`BOARD_RX_SETTLES`, [modem-hrc7000.md](modem-hrc7000.md) 5.4).
+
+Switching back earlier doesn't help: it cuts into our own burst, and the neighboring channel rises from -48 to -25 dB.
 
 Split channels (RX and TX frequencies differ: a repeater or a duplex hotspot) have one synthesizer for both. RadioFoundry keeps
 it on the RX frequency from key-up on, so the radio hears the downlink's CACH and sync between bursts and can time its

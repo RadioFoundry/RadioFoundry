@@ -464,6 +464,9 @@ static void arm(hrc7000_dmr_t *e, const dmr_tx_burst_t *b)
 	w(e, C7_LAYER2_TXRX_CTRL, TXRX_TX);
 	e->ops->pa_arm(e->ops->ctx);	// every arming starts the PA one-shot (hardware-dm32.md 8.6)
 	e->last_kind = kind;
+#if RFOUNDRY_RX_SETTLES
+	e->tx_prev_arm = e->tx_last_arm;
+#endif
 	e->tx_last_arm = e->tick;
 	e->tx_any = true;
 	e->st.tx_bursts++;
@@ -794,6 +797,53 @@ TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uin
 }
 #endif
 
+#if RFOUNDRY_RX_SETTLES
+// A burst heard right after one of ours on a board whose RF chip settles in it (BOARD_RX_SETTLES): the soft values grow
+// through its first half, and the chip slices a symbol's size at a fixed 16. The first voice frame, or a control burst
+// with a bad CRC, is sliced again from the tap's second area (modem-hrc7000.md 5.4) at a level that grows as they do.
+// A single frequency repeater has an AES call's key ID and MI from its PI header alone (gotchas 14.17)
+#define SETTLE_SOFT	(C7_RX_RAM + 0x1C8u)
+#define SETTLE_FIRST	0x180u	// the first area's copy of a value is that far below
+#define SETTLE_SYMBOLS	52u	// the level is 16 from there on
+#define SETTLE_VOICE	9u	// the first voice frame's bytes
+#define SETTLE_FULL	96u	// the first 12 symbols' sizes together: 28-77 while it settles, 118-221 at full size
+#define SETTLE_EMPTY	64u	// all of them in an area without a burst
+TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, dmr_burst_t *b)
+{
+	bool voice = b->kind == DMR_BURST_VOICE;
+	// The burst armed three ticks ago went out in the slot before the one reported
+	if (!tx_ticking(e) || e->tick - e->tx_prev_arm != 3u ||
+	    (!voice && (b->crc_ok || b->len != DMR_FEC_BPTC_PAYLOAD_BYTES))) {
+		return;
+	}
+	uint8_t burst[DMR_FEC_BURST_BYTES] = { 0 };
+	const volatile uint8_t *soft = &e->dev->buf[SETTLE_SOFT + (voice ? 48u : HRC_SOFT_INFO_OFS)];
+	uint32_t sum = 0;
+	for (uint32_t k = 0, n = voice ? SETTLE_VOICE * 4u : 98u; k < n; k++, soft += 2) {
+		uint32_t x = *soft, size = x & 0x3Fu, sign = x >> 5 & 2u;	// the sign is b6, also of a zero
+		uint32_t at = k < 49u ? k : k + 34u, sh = 6u - 2u * (at & 3u);	// past the middle field
+		if (size > 32u) {
+			size = 64u - size;
+		}
+		sum += size;
+		if (k == 11u && sum > SETTLE_FULL) {
+			return;		// settled already: the chip's level is the right one
+		}
+		burst[at >> 2] |= (uint8_t)((sign | (size > (k < SETTLE_SYMBOLS ? 3u + k / 4u : 16u))) << sh);
+		// The area holds this burst if the signs are those of the chip's voice, or of a control burst's first area
+		uint32_t ref = voice ? (uint32_t)b->payload[at >> 2] >> sh : (uint32_t)soft[-(int)SETTLE_FIRST] >> 4;
+		if (size > 2u && ((ref ^ sign) & 2u) != 0u) {
+			return;
+		}
+	}
+	if (sum < SETTLE_EMPTY || (!voice && dmrFecBptcDecode(burst, burst) < 0)) {
+		return;
+	}
+	memcpy(b->payload, burst, voice ? SETTLE_VOICE : DMR_FEC_BPTC_PAYLOAD_BYTES);
+	e->st.rx_settle++;
+}
+#endif
+
 static void rx_burst(hrc7000_dmr_t *e)
 {
 	uint32_t rti = r(e, C7_RX_TYPE_INFO);
@@ -884,6 +934,9 @@ static void rx_burst(hrc7000_dmr_t *e)
 	b->len = hrc7000_dmr_payload_len(s.kind);
 	if (s.kind == DMR_BURST_VOICE) {
 		memcpy(b->payload, voice_payload, DMR_VOICE_BYTES);
+#if RFOUNDRY_RX_SETTLES
+		rx_settle(e, b);
+#endif
 		if (e->emb_pending & (1u << s.chip_slot)) {
 			memcpy(b->lc, e->emb_rx[s.chip_slot], 9);
 			b->lc_valid = true;
@@ -898,6 +951,9 @@ static void rx_burst(hrc7000_dmr_t *e)
 		for (uint8_t i = 0; i < b->len; i++) {
 			b->payload[i] = e->dev->buf[C7_RX_RAM + i];
 		}
+#if RFOUNDRY_RX_SETTLES
+		rx_settle(e, b);
+#endif
 		switch (s.kind) {
 		case DMR_BURST_VOICE_LC_HEADER:
 			memcpy(b->lc, b->payload, 9);

@@ -259,7 +259,7 @@ static void test_sequences(void)
 
 	chip.n = 0;
 	fd6818_dmr_burst(&dev, false, FD6818_BW_DMR);
-	CHECK(chip.n == 3 && chip.log[0].reg == 0x43 && chip.log[0].val == 0x4048 && chip.log[2].val == FD6818_STATE_RX);
+	CHECK(chip.n == 2 && chip.log[0].reg == 0x43 && chip.log[0].val == 0x4048 && chip.log[1].val == FD6818_STATE_RX);
 	chip.n = 0;
 	fd6818_dmr_burst(&dev, true, FD6818_BW_DMR);
 	CHECK(chip.n == 2 && chip.log[0].val == 0 && chip.log[1].val == FD6818_STATE_TX);
