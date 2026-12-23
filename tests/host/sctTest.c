@@ -5377,6 +5377,21 @@ static void test_spk_stall(void)
 	sct_dmr_get_stats(&st);
 	CHECK(st.spk_stalls == stalls);
 	m->pcm_stop();
+
+	// A stream closed on that fault doesn't stop the watch in a later transmission on the record path
+	CHECK(m->pcm_start(buf, pcm_cb, NULL));
+	m->pcm_tx(true);
+	for (int i = 0; i < 40; i++, t += 20)
+		sct_dmr_poll(t + 20);
+	m->pcm_stop();
+	CHECK(m->rec_begin());
+	sct_dmr_get_stats(&st);
+	stalls = st.spk_stalls;
+	for (int i = 0; i < 2 * SCT_DMR_SPK_STALL_MS / 20; i++, t += 20)
+		sct_dmr_poll(t + 20);
+	sct_dmr_get_stats(&st);
+	CHECK(st.spk_stalls > stalls);
+	m->rec_end();
 	sct_dmr_init(&port);
 }
 
