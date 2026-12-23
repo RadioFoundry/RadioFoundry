@@ -465,13 +465,16 @@ static void audio_plain(qa4818_t *c)
 	rfbus_write_table(c->bus, t, sizeof(t) / sizeof(t[0]));
 }
 
+#define R3A		0x0040u
+#define R3A_WIDE_RX	0x00E0u	// receiving a 25 kHz FM channel
+
 // 0x3A and 0x43 for an analog or a digital channel (0x43 is not the FM bandwidth: the same for 12.5 and 25 kHz). A
 // digital channel widens 0x43 bits 11:9, in the BK4819 map the weak-signal channel filter (4.5 kHz, 1.7 kHz for
 // analog; inferred), which 4FSK's +-1944 Hz outer deviation needs. rx_wide: a 25 kHz FM channel's receive value.
 // The transmit side keeps 0x40 there: its levels were measured with it
 static void channel_mode(qa4818_t *c, bool digital, bool rx_wide)
 {
-	wr(c, 0x3A, rx_wide && !digital ? 0x00E0 : 0x0040);
+	wr(c, 0x3A, rx_wide && !digital ? R3A_WIDE_RX : R3A);
 	wr(c, 0x43, digital ? 0x6E09 : 0x6009);
 }
 
@@ -572,6 +575,7 @@ void qa4818_fm_tx(qa4818_t *c, uint32_t hz)
 void qa4818_dmr_tx(qa4818_t *c, uint32_t hz)
 {
 	qa4818_out(c, hz < MHZ(200) ? QA4818_OUT_TX_VHF : QA4818_OUT_TX_UHF);
+	wr(c, 0x3A, R3A);	// a 25 kHz FM receive before the key-up left its own
 	wr(c, 0x18, 0x4125);
 	page(c, 1);
 	wr(c, 0x17, 0x0AA8);

@@ -299,7 +299,7 @@ static void test_paths(void)
 	n = f.n;
 	qa4818_dmr_tx(&c, 146520000u);
 	SEQ(&f, n,
-	    { 0x28, 0x0018 }, { 0x18, 0x4125 }, { 0x7F, 1 }, { 0x17, 0x0AA8 }, { 0x7F, 0 }, { 0x51, 0x1050 },
+	    { 0x28, 0x0018 }, { 0x3A, 0x0040 }, { 0x18, 0x4125 }, { 0x7F, 1 }, { 0x17, 0x0AA8 }, { 0x7F, 0 }, { 0x51, 0x1050 },
 	    { 0x52, 0x028A }, { 0x40, 0x0000 }, { 0x51, 0x1000 });
 	qa4818_dmr_tx(&c, 446000000u);
 	CHECK(f.regs[0x28] == 0x0009 && f.regs[0x40] == 0);
@@ -570,6 +570,16 @@ static void test_jobs(void)
 		qa4818_rx_on(&b, rx[i].digital, rx[i].hz < 300000000u);
 		CHECK(same_log(&fa, &fb));
 		CHECK(fa.regs[0x3A] == (rx[i].wide && !rx[i].digital ? 0x00E0 : 0x0040));	// wide FM only, not wide DMR
+	}
+	// A 25 kHz FM receive, then a DMR or an FM key-up on the same chip (dual watch): 0x3A is back at the transmit value
+	for (int digital = 0; digital < 2; digital++) {
+		pair(&fa, &a, &fb, &b, false);
+		superhet_rx_t r = { 38850000u, SUPERHET_TONE_NONE, 0, false, true, false, 0x52 };
+		qa4818_rx_run(&a, &r);
+		CHECK(fa.regs[0x3A] == 0x00E0);
+		superhet_tx_t t = { 446000000u, 446000037u, SUPERHET_TONE_NONE, 0, digital != 0, true, 0, 0, 0, 0, 0 };
+		qa4818_tx_run(&a, &t);
+		CHECK(fa.regs[0x3A] == 0x0040);
 	}
 	// The board's IF values: the sub-band, 0x13 analog and digital
 	for (int digital = 0; digital < 2; digital++) {
