@@ -151,6 +151,8 @@ static const flow_t flows[] = {
 	  "screen=home shows=COUNTY_NXDN shows=ENC shows=ID_1234 shows=TG_7 hides=Encrypted:_not_played", 0, false },
 	{ "NXDN home: scrambled call without a matching key", "dlmode:nxdn", "nxdnrx:1234,7,e",
 	  "screen=home shows=Encrypted:_not_played hides=ID_1234", 0, false },
+	{ "NXDN channel: monitor latch is FM only", "dlmode:nxdn", "quick 5", "monitor=0 toast=FM_only:_this_is_NXDN", 2, false },
+	{ "NXDN channel: monitor held isn't RX", "dlmode:nxdn", "mondown", "monitor=1 shows=IDLE hides=Squelch_open", 1, false },
 	{ "NXDN channel: bandwidth is FM only", "dlmode:nxdn", "quick 8", "mode=nxdn toast=FM_only:_this_is_NXDN", 2, false },
 #endif
 	// #1545: no squelch to open on P25: tile 5 and a Monitor toggle key say so, and the held key doesn't show RX
