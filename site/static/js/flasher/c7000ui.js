@@ -18,7 +18,7 @@
 import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner, keyedError } from "./dom.js";
 import { hex, sha256, sleep, u32le } from "./bytes.js";
 import { SerialStream, Link, CableError, probe, parseFrames, serialSupported, choosePort, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
-import { CABLE_UARTS, OK, BADSUM, BADOP, TOOLONG, Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
+import { CABLE_UARTS, OK, Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
 import * as c7 from "./c7000.js";
 import { nandSize } from "./nandparts.js";
 import { openVendorFile, describe as describeVendorFile, analysisCandidate, whyNot } from "./vendorfile.js";
@@ -379,13 +379,15 @@ async function loaderGone(c) {
 	lost();
 	const stub = new Stub(s, { log: (l) => c.log.add(l) });
 	await stub.drain(100, 1000);
-	// the loader's own statuses only: other bytes can be the radio starting, or a cable that echoes the request
-	const status = await stub.request(0x01, new Uint8Array(0), { retries: 3, timeout: 400 }).then(() => OK, (e) => {
+	// a reply frame is the loader's, also with a damaged status; other bytes can be the radio starting. A cable that echoes
+	// the request sends its op back where a status goes
+	const HELLO = 0x01;
+	const status = await stub.request(HELLO, new Uint8Array(0), { retries: 3, timeout: 400 }).then(() => OK, (e) => {
 		if (!e.transport && !e.status) throw e;		// the request didn't go out: silence would say nothing
 		return e.status || e.answered;
 	});
 	lost();
-	const runs = [OK, BADSUM, BADOP, TOOLONG].includes(status);
+	const runs = !!status && status !== HELLO;
 	if (runs) throw new StubError("the loader still answers, so the radio was not restarted");
 }
 

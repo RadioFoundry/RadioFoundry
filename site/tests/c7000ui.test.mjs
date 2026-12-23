@@ -2043,6 +2043,10 @@ test("the restart is confirmed only by a loader that is silent on a cable that i
 	await assert.rejects(c7ui.restartLeft(), /stalled/);
 	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
 	assert.ok(!state.writing);
+	// the loader's reply with its status damaged
+	Object.assign(r.faults, { resetDamage: 1 });
+	Stub.prototype.request = answer(() => Object.assign(new Error("refused: status 0x45"), { status: 0x45 }));
+	await assert.rejects(c7ui.restartLeft(), /loader still answers/);
 	// a cable that echoes the request: no loader in that
 	r.faults.resetSilent = false;
 	Stub.prototype.request = answer(() => Object.assign(new Error("refused: status 0x1"), { status: 0x01 }));
