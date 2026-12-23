@@ -917,7 +917,7 @@ const startOver = async () => {
 	location.reload();
 };
 const trail = stepHistory(window, {
-	busy: transferring,
+	busy: () => transferring() || halfInstalled(),
 	show: (place) => {
 		if (!place) return reset();
 		const [task, step] = place.split("/");

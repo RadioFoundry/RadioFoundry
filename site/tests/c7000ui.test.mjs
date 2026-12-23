@@ -2082,14 +2082,15 @@ test("between two receivers written in update mode: Start Over asks and Back is 
 	const { state } = twoChipHost({ second: false });
 	const b = backendOf(state.radio);
 	state.chain = null;
-	assert.ok(!b.halfInstalled() && !b.noBack());
+	assert.ok(!b.halfInstalled() && !b.noBack("write"));
 	state.c7.oneWritten = true;
-	assert.ok(b.halfInstalled() && b.noBack());
+	assert.ok(!b.noBack("codec"), "on the write step only");
+	assert.ok(b.halfInstalled() && b.noBack("write"));
 	state.c7 = null;
-	assert.ok(!b.halfInstalled() && !b.noBack());
+	assert.ok(!b.halfInstalled() && !b.noBack("write"));
 	for (const stage of ["connect", "check"]) {
 		state.chain = { stage };
-		assert.ok(b.halfInstalled() && b.noBack(), stage);
+		assert.ok(b.halfInstalled() && b.noBack("write"), stage);
 	}
 	state.chain = { stage: "write" };
 	assert.ok(!b.halfInstalled());

@@ -190,7 +190,8 @@ const CHAIN = ["write", "connect", "check", "write2", "done"];
 // [red, green, ms] steps, repeated: the LEDs in turn at 2 Hz
 const ALT_LED = [[255, 0, 250], [0, 255, 250]];
 // one receiver of two written, the other one not yet: over the cable (S.chain) or in update mode (iapui.js iapBothView)
-const halfInstalled = () => (!!S().chain && S().chain.stage !== "write") || !!S().c7?.oneWritten;
+const pastFirst = () => !!S().chain && S().chain.stage !== "write";
+const halfInstalled = () => pastFirst() || !!S().c7?.oneWritten;
 const inChain = (...stages) => !!S().chain && ctx.stepName?.() === "write" && stages.includes(S().chain.stage);
 // the second chip's part of a chain: nothing waits for a click that the page can decide
 const secondPart = () => !!S().radio.second_of && !!S().chain;
@@ -1937,6 +1938,7 @@ export function writeView() {
 		S().chain = null;
 		return routes.iapBothView();
 	}
+	if (S().c7) S().c7.oneWritten = false;	// this installation has one part
 	const view = inChain("connect") ? connectView() : inChain("check") ? checkView() : writeOne();
 	return view;
 }
@@ -2579,7 +2581,7 @@ register({
 	// through update mode nothing is read or backed up: the check step only chooses the codec
 	stepLabel: (step, task) => (task !== "backup" && step === "done" ? "c7_done" : step === "check" && S().c7 && viaIap() ? "codec" : step),
 	// the second chip's install follows the first's in the same step: no Back into the first chip's steps from there
-	noBack: () => halfInstalled(),
+	noBack: (step) => pastFirst() || (step === "write" && halfInstalled()),
 	halfInstalled: () => halfInstalled(),
 	views: { restart: restartView, connect: connectView, check: checkView, write: writeView, done: doneView, backup: backupView, restore: restoreView },
 	recovery: { first: "fix", stock: "restore", reach: "flash.help.c7_reach", stockText: "flash.help.fix.stock_c7",

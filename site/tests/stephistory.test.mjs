@@ -93,7 +93,7 @@ test("an entry from an earlier load of the page is left alone", () => {
 // half a minute). A Back then once left the write running behind a fresh step, whose Install started a second one
 test("the page holds Back during a write with no moving bar", () => {
 	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
-	assert.match(app, /const transferring = \(\) => !!S\.writing \|\| \(barsRunning\(\) && transferStep\(\)\);[\s\S]*busy: transferring,/);
+	assert.match(app, /const transferring = \(\) => !!S\.writing \|\| \(barsRunning\(\) && transferStep\(\)\);[\s\S]*busy: \(\) => transferring\(\) \|\| halfInstalled\(\),/);
 	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.match(c7, /async function busy\(on\) \{[\s\S]{0,400}S\(\)\.writing = !!on;/);
 });
@@ -139,5 +139,5 @@ test("between two receivers written in update mode, Start Over asks", () => {
 	const iap = readFileSync(new URL("../static/js/flasher/iapui.js", import.meta.url), "utf8");
 	assert.match(iap, /c\.oneWritten = i === 0;[^\n]*\n\s+await busy\(false\);[\s\S]{0,160}if \(left\(\)\) return;\s+if \(i === 0\) return open\(1\);/);
 	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
-	assert.match(c7, /const halfInstalled = \(\) => .*S\(\)\.c7\?\.oneWritten/);
+	assert.match(c7, /const halfInstalled = \(\) => pastFirst\(\) \|\| !!S\(\)\.c7\?\.oneWritten/);
 });

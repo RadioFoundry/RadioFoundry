@@ -658,7 +658,7 @@ export function makeStockRoutes(host) {
 				finish();
 			} catch (e) {
 				if (started) ctx.flashFinished(started, e);
-				await busy(false);
+				if (wrote) await busy(false);	// a wait that was left took nothing: the step in its place may be writing
 				careful.hidden = true;
 				if (left()) return;
 				const stopped = e.message === "stopped";
@@ -831,7 +831,7 @@ export function makeStockRoutes(host) {
 				if (!left()) onDone();
 			} catch (e) {
 				ctx.flashFinished(started, e);
-				await busy(false);
+				if (writing) await busy(false);	// a wait that was left took nothing: the step in its place may be writing
 				// a block the radio never took, the loader's retries spent: a second in a row on this cable is the cable,
 				// which loses the same data on every try (users repeated one such write 19 times). Counted per stream, so
 				// another cable starts again; block numbers wrap, so block 0 counts too. A loader that wrote more than
