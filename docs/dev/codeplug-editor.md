@@ -16,6 +16,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `codeplug/fields.js` | Field encodings: BCD frequencies, IDs and tones, 0xFF-padded names, 24-bit locations |
 | `codeplug/records.js` | Each record decoded into a plain object and encoded back. An encoder writes only the fields it owns, so vendor bytes survive an edit |
 | `codeplug/model.js` | The editing model. References are the records themselves, so a delete or renumber can't leave one pointing at the wrong record. `encode()` rewrites only changed records: an unedited codeplug round-trips byte for byte. `validate()` returns the Problems list |
+| `codeplug/contactscope.js` | A contact's scope ([codeplug-native.md](../spec/codeplug-native.md) 2.1): the two bytes and their check |
 | `codeplug/iddb.js` | The DMR ID database, format N (7.5): area 1, then area 2 up to the radio's end |
 | `codeplug/csv.js` | Tables as CSV (RFC 4180): fixed English headers, references by name, import matched by number then name |
 | `codeplug/chirp.js` | Imports and exports FM, NFM and air band AM in CHIRP CSV files. Import replaces the channels and zones |
@@ -52,6 +53,13 @@ compared by commit time (`git_time=` against the release's `git_time`) and is of
 from before `git_time=` that isn't a release gets no offer. The dialog lists what the editor gains (`CPS_FAST`,
 `IDDB_COMPACT`, when the release has them and the radio doesn't) and opens the installer for the radio. It comes once
 per tab for each radio, running release and new release, after the compact database offer when both apply.
+
+## Contact scope
+
+`contact.scope` is `null`, a set of modes, or the system itself, so renumbering a system rewrites its contacts'
+bytes and deleting one leaves them the system's mode. Each contact keeps the record it was read from. A move or a sort
+takes the whole record along, a duplicate copies it, and a new contact starts from an erased one, so no contact takes
+the bytes of another that had its number. The page shows no scope and sets none.
 
 ## Transports
 
