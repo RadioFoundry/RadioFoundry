@@ -74,6 +74,23 @@ Images in `build/dstar-test/` (see `SHA256SUMS` there): db25d at `9b1daad7a`, `5
 
 ## Next steps, in order
 
+0. **Owner's first item on resume: dual watch and large text.** The UI rework moved D-STAR's call lines onto
+   `air_call` / `air_call_line`, so both must be verified and covered by tests.
+   - Dual watch (`core/ui/ui_dual*`): a D-STAR channel on either side, receiving and sending: caller and suffix,
+     message, own echo, the for-now UR and route. Check the reads of the 10-byte view plus `radio_dstar_heard()`
+     from the dual-watch status copy (`heard_gen` / `tx_gen` redraw), and that the other side's mode is not
+     disturbed.
+   - Large text (the big font setting) on every panel size: the D-STAR Home and activity lines and the D-STAR
+     page's "Heard CALL/SFX via RPT1 > RPT2 message" line (wrap or clip, no `sbuf_t` overflow), 128x64 one-row
+     panels included.
+   - Add `uiFlowTest` flows for each (D-STAR in dual watch, D-STAR with large text) on every panel the test
+     covers, and regenerate only the gallery PNGs that should change.
+   - What exists now (found by grep, not verified by running): `ui_dual*.c` has only the mode mapping
+     (`CODEPLUG_KIND_DSTAR` to `RADIO_MODE_DSTAR`), one mode test and the "D-STAR call" value label; no D-STAR
+     caller, message, echo or for-now text is drawn there by D-STAR code. `uiFlowTest` has the single-watch flows
+     ("D ..." rows: page, echo, unlink, link, caller while receiving, via repeater, transmitting, no callsign) and
+     `dstar_heard_checks` for the page's heard line. No flow puts D-STAR in dual watch and none sets large text
+     with D-STAR, so the gap is all of the three points above.
 1. `make -C tests/host -j2 dstarTest dstarEngineTest imbeVoiceTest imbeVoice2400Test radioCoreTestDstar
    radioCoreTestAirDstar`, run them, `python3 tools/bench/dstartool.py --self-test`. Fix, then split the WIP commit
    into three (padding with dstartool; trim; polarity rule), each with its spec text in `docs/spec/dstar.md`.
