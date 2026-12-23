@@ -2232,7 +2232,8 @@ class Radio:
                     moved += k
             except FrameError as e:
                 bad(str(e), "no or malformed" not in str(e))
-        self.log("link check: %d KB both ways in %.1f s, every frame intact" % (moved // 1024, time.monotonic() - t0))
+        self.log("link check: %d KB both ways in %.1f s, %s" % (moved // 1024, time.monotonic() - t0,
+                                                                "one frame sent again" if lost else "every frame intact"))
 
     def reconnect(self):
         """After an install stopped mid-write: the stub still runs from RAM. Let it finish what it was doing, drop what

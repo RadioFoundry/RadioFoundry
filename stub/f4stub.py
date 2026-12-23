@@ -2402,8 +2402,9 @@ def self_test():
     def usb_reopen(t):
         raise OSError("not opened in this test")
     usb_reopen.orig = types.SimpleNamespace(vid=STUB_USB_ID[0], pid=STUB_USB_ID[1])
-    for what, damage in (("a read that fails its CRC", "read_flips"), ("a frame to the radio damaged", "badsum")):
-        for count in (1, 2):
+    # 99: every block of the second streamed read as well
+    for what, damage, again in (("a read that fails its CRC", "read_flips", 99), ("a frame to the radio damaged", "badsum", 2)):
+        for count in (1, again):
             fake = FakeF4(stock(7))
             logs = []
             r = F4Radio(fake, log=logs.append, reopen=usb_reopen)
@@ -2416,7 +2417,7 @@ def self_test():
                       and bytes(fake.flash[0xC000:0xC000 + 300000]) == segs[0][1],
                       "link check on the radio's own USB, %s once: sent again, the install finishes" % what)
             except stubtool.LinkError as e:
-                check(count == 2 and fake.erased == [] and fake.programs == 0 and "extension cable" not in str(e)
+                check(count == again and fake.erased == [] and fake.programs == 0 and "extension cable" not in str(e)
                       and "Turn the radio off and on" in str(e),
                       "link check on the radio's own USB, %s %d times: nothing erased (%s)" % (what, count, e))
 
