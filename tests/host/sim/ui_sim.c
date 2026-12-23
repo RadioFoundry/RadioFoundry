@@ -1363,6 +1363,10 @@ static radio_satellite_view_t satellite_view;
 static channel_t ch_saved;	// the channel as stored (temporary changes are on view.ch)
 static uint32_t temp_target;	// temporary talk target (0 = channel default)
 static bool temp_private;
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+static uint8_t p25_pattern;
+void ui_svc_p25_pattern(uint8_t id) { p25_pattern = id; }
+#endif
 static uint32_t focus_id;
 static bool focus_private;
 // The VFO's own mode, color code, slot and talk target: kept while on a channel (core/radio/radio_sm.c vfo_ch)
@@ -3108,6 +3112,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(sim_zone_size, 0, sizeof sim_zone_size);
 	sim_zones_edited = false;
 	sim_zn = 0;
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	p25_pattern = 0;
+#endif
 	focus_id = 0;
 	check_due = 0;
 	ptt_up_at = 0;
@@ -3416,6 +3423,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);
 	else if (strcmp(key, "vox") == 0) snprintf(got, sizeof got, "%u", view.vox_on);
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	else if (strcmp(key, "pattern") == 0) snprintf(got, sizeof got, "%u", p25_pattern);
+#endif
 	else if (strcmp(key, "focusid") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.focus_id);
 #if CONFIG_DMR_TRUNK
 	else if (strcmp(key, "dial") == 0) snprintf(got, sizeof got, "%s", t3_dial_digits);

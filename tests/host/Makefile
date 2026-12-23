@@ -331,6 +331,7 @@ run: $(TESTS)
 	./fecTest > fecTest.out || { cat fecTest.out; exit 1; }; tail -1 fecTest.out
 	./airFramerTest
 	./p25Test
+	$(PYTHON) -I p25PatternTest.py
 	./fxpTest
 	./mbeTest > mbeTest.out || { cat mbeTest.out; exit 1; }; tail -1 mbeTest.out
 	./imbeEncTest > imbeEncTest.out || { cat imbeEncTest.out; exit 1; }; tail -1 imbeEncTest.out
@@ -448,11 +449,11 @@ radioCoreTestP25NoCodec: $(RCP25) $(wildcard $(CORE)/radio/*.h) $(wildcard $(COR
 
 # The same with P25 trunking (CONFIG_P25_TRUNK): a trunked site on the fake air, the follower in the radio core
 TESTS   += radioCoreTestP25T
-RCP25T  := $(RCP25) $(CORE)/p25/p25_tsbk.c $(CORE)/p25/p25_follow.c
+RCP25T  := $(RCP25) $(CORE)/p25/p25_pattern.c $(CORE)/p25/p25_tsbk.c $(CORE)/p25/p25_follow.c
 radioCoreTestP25T: $(RCP25T) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_AIR_RAW=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o $@ $(RCP25T) -lm
+		-DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_AIR_RAW=1 -DCONFIG_BENCH_DIAG=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o $@ $(RCP25T) -lm
 
 # The same with P25 Phase 2 (CONFIG_P25_PHASE2): the site's TDMA grants are followed on a board whose air receives them.
 # No vocoder lends memory
@@ -576,15 +577,15 @@ TESTS   += volumePotTest
 volumePotTest: volumePotTest.c $(CORE)/radio/volume_pot.c $(CORE)/radio/volume_pot.h $(CORE)/radio/cal_curve.h
 	$(CC) $(CFLAGS) -o $@ volumePotTest.c $(CORE)/radio/volume_pot.c
 
-# The volume knob power switch read from the battery sense line
+# The power switch, a knob or a button, and switching off with it at start-up and later
 TESTS   += powerSwitchTest
 
-powerSwitchTest: powerSwitchTest.c $(CORE)/radio/power_switch.c $(CORE)/radio/power_switch.h
-	$(CC) $(CFLAGS) -o $@ powerSwitchTest.c $(CORE)/radio/power_switch.c
+powerSwitchTest: powerSwitchTest.c $(CORE)/radio/power_switch.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ $<
 
-TESTS   += powerKeyTest
-powerKeyTest: powerKeyTest.c $(CORE)/radio/power_key.c $(CORE)/radio/power_key.h
-	$(CC) $(CFLAGS) -o $@ powerKeyTest.c $(CORE)/radio/power_key.c
+TESTS   += powerOffTest powerOffTestButton
+powerOffTest powerOffTestButton: powerOffTest.c $(CORE)/app/power_off.c $(CORE)/app/power_off.h $(CORE)/radio/power_switch.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -DCONFIG_CRASH_LOG=1 -DRFOUNDRY_POWER_BUTTON=$(if $(filter %Button,$@),1,0) -Wshadow -o $@ $(filter %.c,$^)
 
 # DMR repeater roaming: the engine, and through the radio core against fake repeaters on the simulated modem
 TESTS   += roamTest
@@ -720,7 +721,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 
 run: run-core
 run-core: radioCoreTest radioTaskTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest tapStreamTest radioCoreTestAir radioCoreTestAirModemVoice \
-          adcPcmTest sampleTapTest lineTapTest lineTonesTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest imageStampTest imageStampTestKept bt01Test btDevTest radioCoreTestYsfAprs
+          adcPcmTest sampleTapTest lineTapTest lineTonesTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerOffTest powerOffTestButton startUpTest boardBandTest batteryTest afskTonegenTest imageStampTest imageStampTestKept bt01Test btDevTest radioCoreTestYsfAprs
 	./aprsRadioTest
 	./afskTonegenTest
 	./radioCoreTest
@@ -765,7 +766,9 @@ run-core: radioCoreTest radioTaskTest radioCoreTestNoVfoDmr radioCoreTestModemVo
 	./keyassignTest
 	./volumePotTest
 	./powerSwitchTest
-	./powerKeyTest
+	./powerOffTest
+	./powerOffTestButton
+	./startUpTest
 	./boardBandTest
 	./batteryTest
 	./imageStampTest
@@ -970,6 +973,12 @@ LANG_H := out/gen/lang_tables.h
 ifneq ($(filter i18n-failed,$(shell python3 $(ROOT)/tools/i18n.py --gen $(LANG_H) || echo i18n-failed)),)
 $(error tools/i18n.py --gen failed (above))
 endif
+# The start-up task itself, its steps stand-ins, with the knob turned off in each
+TESTS   += startUpTest
+startUpTest: startUpTest.c $(CORE)/app/app.c $(CORE)/app/power_off.c $(CORE)/app/power_off.h $(CORE)/radio/power_switch.h $(LANG_H)
+	$(CC) $(CFLAGS) -Istubs/radio_task -I$(ROOT)/hal -DCONFIG_USB=0 -DCONFIG_USB_NETWORK=0 -DCONFIG_HOSTLINK=0 -DCONFIG_HOTSPOT=0 \
+		-DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_CRASH_LOG=1 -DRFOUNDRY_POWER_BUTTON=0 -Wshadow -o $@ startUpTest.c $(CORE)/app/power_off.c
+
 # UI drawing: text helpers, changed-row flushing, Home and quick settings at each display class (out/*.ppm to look at)
 UI      := $(CORE)/app/image_stamp.c $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
            $(CORE)/dmr/trunk/t3_sys.c
@@ -1025,11 +1034,11 @@ TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite uiSimLangs
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_BENCH_DIAG=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
-# (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down; and
+# (CONFIG_BACKLIGHT_TEST=y): their screen and the Advanced rows below it; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
 # (CONFIG_AM_RX=n): no 8.33 kHz VFO step. Without GPS (CONFIG_GPS=n), keep host and fixed positions.
 # uiFlowTest has P25, NXDN and YSF (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF) and this one not: their home screen flows run
