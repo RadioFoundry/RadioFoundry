@@ -121,6 +121,17 @@ test("crash record: where and in which task, never the registers or the stack; r
 	assert.doesNotMatch(supportReport(data(), releases), /\[crash\]/);
 });
 
+test("crash record: a lost link's packed cause is readable after the scrub", () => {
+	const lines = crashLines({ ...CRASH, "crash.kind": "7", "crash.cause": String(0x01020304) }).map((l) => diag.scrub(l));
+	assert.match(lines[0], /link lost/);
+	assert.match(lines[1], /cause=0x01020304 /);
+});
+
+test("crash record: both pages that send it say so", () => {
+	const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
+	for (const key of ["report.text_backend", "report.text_backend_editor"]) assert.match(en[key], /last crashed/, key);
+});
+
 test("crash record: read with the probe, only from a build that has the crash log; in the user's report, not in the trail", async () => {
 	diag.reset();
 	const radio = (features, reply) => {

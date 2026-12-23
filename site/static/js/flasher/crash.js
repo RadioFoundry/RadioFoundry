@@ -15,10 +15,12 @@ export function crashLines(kv, version = {}) {
 	if (kv?.["crash.valid"] !== "1") return [];
 	const get = (k) => String(kv[`crash.${k}`] ?? "").replace(/[^\w ,.-]/g, "").slice(0, 60);
 	const kind = KINDS[kv["crash.kind"]] || `kind ${get("kind")}`;
+	// a lost link's cause packs three fields (crash-log.md 1.1.2): in hex, or the scrub takes its digits for an ID
+	const cause = kv["crash.kind"] === "7" ? `0x${(Number(kv["crash.cause"]) >>> 0).toString(16).padStart(8, "0")}` : get("cause");
 	const ran = Math.round((Number(kv["crash.uptime_ms"]) || 0) / 1000);
 	const out = [`radio crash record: ${kind} in ${get("task").trim() || "an interrupt"} at ${get("pc")}, build 0x${get("build")}, ran ${ran}s; `
 		+ `now runs ${version.board || "?"} ${version.git || "?"} codec ${version.codec || "none"}`,
-	`radio crash details: ${FIELDS.filter((k) => kv[`crash.${k}`] !== undefined).map((k) => `${k}=${get(k)}`).join(" ")}`];
+	`radio crash details: ${FIELDS.filter((k) => kv[`crash.${k}`] !== undefined).map((k) => `${k}=${k === "cause" ? cause : get(k)}`).join(" ")}`];
 	const tasks = [];
 	for (let i = 0; i < 8; i++) {
 		const [name, where] = get(`t${i}`).split(",");
