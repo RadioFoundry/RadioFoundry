@@ -1363,3 +1363,43 @@ test("Start over while the connect step waits: the wait that fails later goes no
 	await sleep(100);
 	assert.deepEqual(late, []);
 });
+
+test("the second SoC's loader left running, in the second part of an install: no other Continue is asked for", async (t) => {
+	const { state, went, forwards } = await twoChips(t, { at: "loader", card: secondCard, complete: false });
+	state.chain = {};
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => went.length);
+	assert.match(box.textContent, /Continuing…/);
+	assert.equal(state.c7.how, "attach");
+	assert.ok(!forwards.some((f) => [f].flat().some((b) => b?.textContent === "Continue")));
+});
+
+test("a loader left running: the page doesn't say it continues while it waits for the user", async (t) => {
+	const { forwards } = await twoChips(t, { at: "greeting" });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => Array.isArray(forwards.at(-1)));
+	assert.match(box.textContent, /The radio's screen is dark\./);
+	assert.doesNotMatch(box.textContent, /Continuing/);
+});
+
+test("the backup before an install is called the original firmware's only copy while that firmware is there", async (t) => {
+	const read = async (prepare) => {
+		const { r, state, forwards } = await twoChips(t, { at: "greeting" });
+		prepare(r.progmem, fb.c7000.boards[FIRST].slot[0]);
+		const box = c7ui.connectView();
+		await until(() => box.textContent, () => Array.isArray(forwards.at(-1)));
+		const text = c7ui.checkView().textContent;
+		state.c7.stopSizing = true;
+		return text;
+	};
+	const slot = (p, at, magic) => p.set(new Uint8Array(Uint32Array.of(magic).buffer), at);
+	const original = await read((p, at) => slot(p, at, 0));
+	assert.match(original, /only copy of your radio's original firmware/);
+	assert.match(original, /required to restore the original firmware/);
+	for (const [what, prepare] of [["stopped part way", (p) => p.fill(0xFF, fb.c7000.app_start, fb.c7000.app_start + 0x1000)],
+		["complete", (p, at) => slot(p, at, fb.c7000.slot_magic)]]) {
+		const text = await read(prepare);
+		assert.doesNotMatch(text, /only copy|Contains the original firmware/, what);
+		assert.match(text, /this backup cannot restore it/, what);
+	}
+});

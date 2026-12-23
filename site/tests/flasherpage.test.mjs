@@ -607,3 +607,20 @@ test("Update with the second chip's loader left before it got its settings: stil
 	assert.match(p.text(), new RegExp(TWO.name));
 	assert.ok(r.events.includes("pass exit"));
 });
+
+test("Detect Radio on a programming cable with the page's loader left running: the radio is named, and the connect step goes on", async (t) => {
+	const { r } = await leftInSecond(t, `#sim=${TWO.id}`, { complete: false });
+	// the simulated radio on a real port of the page's: what it sends goes there, not to its own stream
+	const radio = { answer(b) { r.stream.write(b); return new Uint8Array(0); }, listen(f) {
+		const every = setInterval(() => { if (r.stream.buf.length) f(r.stream.take(r.stream.buf.length)); }, 2);
+		t.after(() => clearInterval(every));
+	} };
+	const p = await openPage("", { radio });
+	await p.press("Back Up");	// the backup's steps go from the radio straight to the cable
+	await p.press("Detect Radio", 1500);
+	await p.until(/no complete firmware/, 15000);
+	assert.match(p.text(), new RegExp(TWO.name));
+	assert.ok(r.events.includes("pass exit") && !r.passUp);
+	assert.deepEqual(p.calls.filter((c) => c === "port.open"), ["port.open"], "the cable stays open, with no second chooser");
+	assert.ok(!p.calls.includes("serial.requestPort"));
+});

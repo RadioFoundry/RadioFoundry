@@ -755,13 +755,14 @@ SoC's BL2 repeats its greeting until the answer reaches it, so over a slow cable
 page has answered.
 
 A page closed or reloaded while the second SoC was in its loader leaves both SoCs in a loader, with the first one
-passing the cable. What answers then is the second SoC's loader. The Update page asks for a loader when RadioFoundry
-is silent (`leftRunning`), and names the radio by the UART in the loader's settings block (`listensOn`: a second SoC's
-loader listens on the UART to the first), else by the board id in its HELLO. The connect step of an install compares
-that UART with the second SoC's, and checks it again before it configures a loader. Both then go back to the first SoC (`backToFirst`): the second SoC is restarted if its
-firmware is complete, the exit sequence ends the pass-through, and the first SoC's loader answers again. The user can
-restart the radio or continue the installation. A second SoC without complete firmware stays in its loader, only
-Continue is offered, and the installation reaches it again after the first SoC.
+passing the cable. What answers then is the second SoC's loader. The Update page and Detect Radio ask for a loader when
+RadioFoundry is silent (`leftRunning`). The radio is named by the UART in the loader's settings block (`listensOn`: a
+second SoC's loader listens on the UART to the first), else by the board id in its HELLO. The connect step of an install
+compares that UART with the second SoC's, and checks it again before it configures a loader. Both then go back to the
+first SoC (`backToFirst`): the second SoC is restarted if its firmware is complete, the exit sequence ends the
+pass-through, and the first SoC's loader answers again. The user can restart the radio or continue the installation. A
+second SoC without complete firmware stays in its loader, only Continue is offered, and the installation reaches it
+again after the first SoC.
 
 If the page was left earlier, the second SoC is in its BL2 and no loader answers, but the first SoC still passes the
 cable. When nothing answers, the connect step sends the exit sequence (`endLeftPass`), and the first SoC's loader
@@ -849,7 +850,7 @@ backup reads.
 
 | Step | What changes |
 |---|---|
-| Back up and check | The whole program flash is read (`c7.totalSize()`): the only copy of the original firmware below the application area is this backup |
+| Back up and check | The whole program flash is read (`c7.totalSize()`): the only copy of the original firmware below the application area is this backup. The page says so only while the radio still holds that firmware (`originalReplaced`: the application's first page is not erased, and there is no codec slot) |
 | Write | `installWrite()` (`c7000ui.js`) passes `writeProgram` a `romFlag`: the flag sector naming `rom_entry` (the flag, the entry, then the rest of the sector unchanged when the sector already held the flag, else 0xFF; `stubtool.py` `rom_flag_wanted`). `Stub.writeRomFlag()` writes the flag sector while the application's start sector is blank, and the start sector comes back last, its first page after the rest of that sector (`Stub.writeStartSector()`). An install stopped before then reads uncommitted (`Stub.committed()` reads the first page), so no restart leaves the loader; running the install again writes the flag and the start sector. `Stub.committed()` also wants sector 0 to hold a flag naming an entry, the original firmware's included (`configure()` takes `rom_entry` from the profile). Sector 0 is read once per install (`romFlagFor`, `Stub.flagPlan`), and its protected regions are checked before the link check. A write that keeps the start sector (a carved restore) writes the flag last |
 | Bootloader check | The hash of the area below the application before and after the write leaves out that one sector; the rest of the area is checked as on every board |
 | Restore | `restoreWrite()`: the backup must start with the flag (else nothing is written), the radio's flash between the flag sector and the application must already match the backup by CRC (nothing writes that area; else nothing is written), then the application area, with the backup's own flag sector just before the start sector, which goes last |

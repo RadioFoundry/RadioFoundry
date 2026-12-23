@@ -16,7 +16,7 @@
 // (only what still differs is written).
 
 import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner, keyedError } from "./dom.js";
-import { hex, sha256, sleep } from "./bytes.js";
+import { hex, sha256, sleep, u32le } from "./bytes.js";
 import { SerialStream, Link, CableError, probe, parseFrames, serialSupported, choosePort, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
 import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
 import * as c7 from "./c7000.js";
@@ -304,6 +304,14 @@ const secondLeft = async (stub) => {
 	const board = bridged() ? null : flash().second?.board;
 	return board && (await runsOn(stub, board)) ? board : null;
 };
+
+// Whether an earlier installation already replaced the original firmware, in whole or in part: the application's first
+// page is erased, or the codec's slot, which only RadioFoundry has, is there
+async function originalReplaced(st) {
+	const at = (a, n) => st.spi("progmem", new Uint8Array([0x03, (a >> 16) & 0xFF, (a >> 8) & 0xFF, a & 0xFF]), n);
+	if ((await at(C().app_start, 256)).every((b) => b === 0xFF)) return true;
+	return u32le(await at(C().boards[boardId()].slot[0], 4), 0) === C().slot_magic;
+}
 
 // The loader an earlier visit left running on this programming cable, for a page that doesn't know the radio yet: the
 // {card, board} it serves by the UART it listens on (a second SoC's: the radio it is part of) or the id in its HELLO,
@@ -980,6 +988,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			c.jedec = { progmem: await st.checkId("progmem"), [dataMem()]: await st.checkId(dataMem()) };
 			// an SPI NAND is read up to its own size, by its ID, not the largest part MEM allows for
 			if (MEM[dataMem()].nand) st.size[dataMem()] = nandSize(c.jedec[dataMem()], MEM[dataMem()].size, ctx.fb().nand_parts);
+			c.replaced = !c.rfoundry && await originalReplaced(st);
 			// RadioFoundry named the radio already; otherwise the bootloader's ID string does (48 KB, a few seconds). A radio
 			// whose loader has no ID string is the one the page was told
 			c.model = c.rfoundry || !C().boards[boardId()].bootloader_id ? boardId()
@@ -989,19 +998,21 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 				show({ led: "wait", screen }, notice(t("flash.c7.connect.wrong_radio", { name: S().radio.name, other: other?.name || c.model }), "bad"));
 				return act(restart ? button(t("flash.c7.leave"), () => restartNow(true), { primary: true }) : leaveLoaderButton(undefined, null, true));
 			}
+			// a loader left running by an earlier visit (an interrupted backup, a closed tab): the user may only want the
+			// radio back, so nothing goes on by itself. The second chip's part of an install was asked for with the first's
+			const asks = c.how === "attach" && !secondPart();
 			show({ led: "wait", screen }, h("p", { class: "c7-big" }, h("b", {}, how)),
 				h("dl", { class: "kv-list" },
 					h("dt", {}, t("flash.c7.radio")), h("dd", {}, c.model ? S().radio.name : t("flash.c7.radio_unconfirmed"))),
 				h("p", {}, t(c.how === "usmart" ? "flash.usmart.led" : noScreen() ? "flash.c7.connect.led_rom_noscreen"
-					: `flash.c7.connect.led_${{ rfoundry: "rfoundry", bridge: "bridge" }[c.how] || "rom"}${hasLed() ? "" : "_noled"}`)));
+					: `flash.c7.connect.led_${{ rfoundry: "rfoundry", bridge: "bridge" }[c.how] || "rom"}${hasLed() ? "" : "_noled"}`),
+					...(asks && !restart ? [] : [" ", t("flash.c7.connect.continuing")])));
 			if (restart) {
 				await sleep(S().fakeC7 ? 400 : 1500);
 				if (gone()) return;
 				return restartNow();
 			}
-			// a loader left running by an earlier visit (an interrupted backup, a closed tab): the user may only want the
-			// radio back, so nothing goes on by itself
-			if (c.how === "attach") {
+			if (asks) {
 				if (c.secondStopped) {
 					body.append(notice(t("flash.f4.left_incomplete"), "action"));
 					return act(button(t("flash.c7.connect.continue"), () => onReady(), { primary: true }));
@@ -1239,6 +1250,8 @@ export function checkView() {
 		: { led: "wait", screen: screenNow() }, { hasLed: hasLed() });
 	// a second chip that answers the first (connectPanel secondState) runs RadioFoundry, though nothing named its build
 	const firstInstall = !c.rfoundry && !c.secondUp;
+	// what is read may be the radio's only copy of its original firmware (originalReplaced)
+	const original = firstInstall && !c.replaced;
 	// an update reads nothing but the codec slot unless the user asked for a backup (S.updateBackup); so does the second
 	// chip's part of an install that follows the first's by itself, when that chip runs RadioFoundry already
 	const update = (S().task === "update" && !S().updateBackup) || (secondPart() && !!c.secondUp);
@@ -1258,7 +1271,7 @@ export function checkView() {
 	const prog = progressBar();
 	const status = h("div");
 	const options = backupOptions(want, { firstInstall,
-		text: (k) => t(k === "q128" ? "flash.c7.check.opt_q128_text" : firstInstall ? "flash.c7.check.opt_progmem_first" : "flash.c7.check.opt_progmem_text") });
+		text: (k) => t(k === "q128" ? "flash.c7.check.opt_q128_text" : original ? "flash.c7.check.opt_progmem_first" : "flash.c7.check.opt_progmem_text") });
 	const run = button(t("flash.c7.check.run"), () => go(), { primary: true });
 	// A first install may take the codec from the stock file instead of the program memory read: before the reading
 	// starts, or by stopping it. The firmware in the radio is then not backed up; the stock file restores it.
@@ -1278,8 +1291,8 @@ export function checkView() {
 	const stopRead = canSkip ? button(t("flash.c7.check.skip_stop"), () => reading?.abort()) : null;
 	if (stopRead) stopRead.hidden = true;
 	// through update mode the step only chooses the codec (nothing can be read): no backup list, no lead
-	const checkLeft = h("div", {}, cableBanner(), viaIap() || carried ? null : h("p", {}, t(firstInstall ? "flash.c7.check.lead_first" : "flash.c7.check.lead_update")),
-		firstInstall && !viaIap() && !carried && !S().radio.flash.stock_download ? h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.c7.check.only_copy"))), h("p", {}, t("flash.c7.check.only_copy_text"))) : null,
+	const checkLeft = h("div", {}, cableBanner(), viaIap() || carried ? null : h("p", {}, t(original ? "flash.c7.check.lead_first" : firstInstall ? "flash.c7.check.lead_replaced" : "flash.c7.check.lead_update")),
+		original && !viaIap() && !carried && !S().radio.flash.stock_download ? h("div", { class: "notice action" }, h("p", {}, h("b", {}, t("flash.c7.check.only_copy"))), h("p", {}, t("flash.c7.check.only_copy_text"))) : null,
 		skip, options,
 		checks, prog.el, stopRead, status);
 	const checkSlots = chainSlots(checkLeft);
@@ -1387,7 +1400,7 @@ export function checkView() {
 			}
 			// redundancy: before anything is written, this browser keeps the program memory and the codec
 			if (c.progmem) {
-				const kept = await putBlob(store(firstInstall ? "progmem-before-rfoundry" : "progmem"), c.progmem);
+				const kept = await putBlob(store(original && fw !== "rfoundry" ? "progmem-before-rfoundry" : "progmem"), c.progmem);
 				if (c.analysis.codec) await putBlob(store("slot"), c7.slotBytes(C(), boardId(), c.analysis.codec));
 				await saveBundle();
 				say("saved", "ok", t(kept ? "flash.c7.check.saved_both" : "flash.c7.check.saved_download", { name: c.backupName }));

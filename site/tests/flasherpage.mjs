@@ -85,13 +85,14 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let loads = 0;
 
 // A serial port as Web Serial gives it, its radio's answer(bytes) giving what comes back on it; without a radio,
-// opening it fails
+// opening it fails. listen(f), if it has one: f(bytes) for what it sends later
 function grantedPort(radio, count) {
 	const port = { getInfo: () => ({ ...RFOUNDRY_USB }), readable: null, writable: null, async close() { port.readable = port.writable = null; } };
 	port.open = count("port.open", async () => {
 		if (!radio) throw new Error("a real port was opened");
 		let ctl;
 		port.readable = new ReadableStream({ start(c) { ctl = c; } });
+		radio.listen?.((b) => ctl.enqueue(b));
 		port.writable = new WritableStream({ write(chunk) { const r = radio.answer(new Uint8Array(chunk)); if (r.length) ctl.enqueue(r); } });
 	});
 	return port;

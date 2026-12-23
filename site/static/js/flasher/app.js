@@ -1328,6 +1328,16 @@ function radioView() {
 				await codecFromRadio(left, S.now.probe, status);
 				return next();
 			}
+			// the same on a programming cable. Every task's connect step goes on from there, on the cable already open
+			const cableLeft = p ? null : await c7ui.leftRunning(link.s, S.data.radios, fb().c7000.boards);
+			if (cableLeft) {
+				if (!cableLeft.card) throw new Error(t("flash.c7.left_unknown"));
+				if (!available(cableLeft.card, cardTask)) throw new Error(t("flash.err.unsupported_radio", { radio: cableLeft.card.name }));
+				selectReported(cableLeft);
+				c7ui.adoptCable(link.s, link.s.port?.getInfo?.() || {}, null);
+				S.link = null;
+				return next();
+			}
 			if (!p) throw await noAnswer(link);
 			const found = cardForName(S.data.radios, S.data.fb, p.board);
 			if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
