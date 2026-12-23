@@ -218,7 +218,8 @@ RadioFoundry plays no part, so this route works whatever runs on A, as long as t
    answer to its greeting in an earlier run, whose load then broke off, waits for blocks and greets no more: the host
    sends block 0 of the stub, and goes on with the load if it is acknowledged. If not, it waits for the greeting.
    Before `CONFIG` or any write the host reads the UART in the stub's settings block (0 on A, UART3 on B) and stops
-   if the stub runs on the other SoC.
+   if the stub runs on the other SoC. The host also sends the exit sequence before it waits for A's boot ROM: behind a
+   pass left on, B's greeting would be taken for A's.
 5. The host loads B's stub, writes B's image and restarts B (`--boot reset`), as in steps 4 and 5 of the bridge.
 6. It sends the exit sequence (4.1). A's stub sends what B still had, replies `05` with why = 1, and answers requests
    again with the configuration it had before PASS. The host then restarts A.

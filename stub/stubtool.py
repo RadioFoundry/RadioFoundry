@@ -735,6 +735,11 @@ def univ_for_board(image, prof):
     return bytes(b)
 
 
+def second_soc(board):
+    """The board id of a radio's second SoC (its part_of names board), or None"""
+    return next((k for k, b in C7_BOARDS.items() if board and b.get("part_of") == board), None)
+
+
 def check_univ_load(image, load, window=None):
     """Refuse a load of the universal stub that could go wrong, before anything is sent: its run area [run, end) must be
     inside SRAM; the image must land 4-byte aligned inside SRAM (and inside `window` = (base, size) when the firmware
@@ -1291,6 +1296,9 @@ class Radio:
             return None, "reply checksum"
         if hdr[1] == BADSUM:
             return None, "the radio saw a bad request checksum"
+        if hdr[1] == TOOLONG:               # no request here is too long: its length came damaged (no checksum covers it)
+            time.sleep(len(frame) * 10 / self.rate())       # the stub answered at the header: the rest is still on its way
+            return None, "the radio saw a damaged request header"
         return hdr[1], body
 
     def send(self, frame):
@@ -1327,6 +1335,8 @@ class Radio:
             if status == OK:
                 self.link_score = max(0, self.link_score - 1)
                 return body
+            if status == BADOP and attempt < retries:
+                status, body = None, "the radio did not know the request"      # the op may have come damaged: no checksum covers it
             if status is not None:
                 raise StatusError("stub op 0x%02X refused: status 0x%02X (%s)" % (op, status, STATUS_TEXT.get(
                     status, "unknown status")), status)
@@ -1498,6 +1508,13 @@ class Radio:
             other = next((b["name"] for b in C7_BOARDS.values() if b["id"] == have), "board %d" % have)
             raise Refusal("the loader left running on this port serves the %s, not the %s that --board names: wrong "
                           "port? Nothing was sent" % (other, C7_BOARDS[board]["name"]))
+        # a stub that got no CONFIG yet has no board: on a radio with two SoCs its UART tells the second one's
+        second = second_soc(board)
+        if second and self.stub_uart() == C7_BOARDS[second]["uart"]:
+            raise Refusal("the loader left running on this port is on the radio's second SoC (%s), not the %s that --board "
+                          "names: switch the radio off and on (take its battery out if the switch does nothing), then "
+                          "try again. Nothing was sent"
+                          % (C7_BOARDS[second]["name"], C7_BOARDS[board]["name"]))
 
     def take_left_running(self, board):
         """Take over a stub an earlier run left running (RadioFoundry doesn't answer) and check its radio: a HELLO at
@@ -1729,10 +1746,25 @@ class Radio:
                 return True
         return False
 
+    def stub_uart(self):
+        """The UART in the settings block of the stub that answers (0: any), or None for an older stub"""
+        block = self.peek(self.v6["run"] + 0x80, UCFG_UART - 0x80 + 4) if self.v6 else b""
+        return int.from_bytes(block[UCFG_UART - 0x80:], "little") if block[:4] == b"UCFG" else None
+
+    def end_left_pass(self):
+        """The main SoC's stub may still pass the cable from a run that broke off, and the second SoC's BL2 then offers
+        what the main SoC's boot ROM offers at power-on. The exit sequence ends that: True when a stub answers now"""
+        self.exit_burst()
+        self.drain(0.3)
+        try:
+            self.hello(retries=1)
+        except DumpError:
+            return False
+        return True
+
     def check_second(self, board):
         """The stub that answers must run on the second SoC: its settings block names the UART it listens on"""
-        block = self.peek(self.v6["run"] + 0x80, UCFG_UART - 0x80 + 4) if self.v6 else b""
-        if block[:4] != b"UCFG" or int.from_bytes(block[UCFG_UART - 0x80:], "little") != C7_BOARDS[board]["uart"]:
+        if self.stub_uart() != C7_BOARDS[board]["uart"]:
             raise DumpError("the stub that answers does not run on the radio's second SoC: nothing was written. Switch the "
                             "radio off and on, then try again")
 
@@ -2487,8 +2519,6 @@ class Radio:
         for i in range(count):
             status, r = self.read_frame(3.0 if i == 0 else 1.5)
             if status != OK:
-                if status in (BADOP, TOOLONG):
-                    raise DumpError("stub op 0x09 refused: status 0x%02X" % status)
                 if status == ECC and mem == "nand":
                     raise EccError("0x%X: the NAND's ECC fails" % (addr + i * SECTOR), status)
                 raise FrameError("stub op 0x09: status 0x%02X" % status)
@@ -4203,6 +4233,41 @@ def self_test():
         check(False, "PASS: another SoC's stub is refused")
     except DumpError as e:
         check("second SoC" in str(e) and not fp.b.configs, "PASS: another SoC's stub is refused (%s)" % e)
+    # B's stub without CONFIG, left behind a pass that is still on, is never taken for A's; the exit sequence brings A's back
+    fp = FakePass(FakeRadio(images), b_in_stub=True)
+    fp.b.loaded += pb
+    fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+    fp.passing = fp.b_up = True
+    r = Radio(fp, log=quiet)
+    try:
+        r.attach_for("gd88")
+        check(False, "B's stub is refused for A")
+    except Refusal as e:
+        check("second SoC" in str(e) and not fp.b.configs, "B's stub is refused for A (%s)" % e)
+    check(r.end_left_pass() and not fp.passing and fp.exits == 1, "a pass left on ends: A's stub answers")
+    fp = FakePass(FakeRadio(images))            # B's BL2 greets behind the pass: the boot ROM route for A must not load it
+    fp.b.out += b"\x02\x24\x00\x03"
+    fp.passing = fp.b_up = True
+    check(Radio(fp, log=quiet).end_left_pass() and not fp.passing and not fp.b.loaded,
+          "B's greeting behind a left pass gets no stub")
+    check(second_soc("gd88") == "gd88b" and second_soc("gd88b") is None and second_soc(None) is None, "second_soc")
+    # A request whose header came damaged (no checksum covers it): too long or unknown to the stub, sent again
+    fr = FakeRadio(images)
+    fr.running, fr.loaded = True, bytearray(pb)
+    r, write, hurt = Radio(fr, log=quiet), fr.write, [TOOLONG, BADOP]
+    fr.write = lambda b: fr.out.extend(fr.frame(hurt.pop(0), b"")) if hurt else write(b)
+    check(r.hello(retries=2) and not hurt, "a damaged request header is sent again")
+    hurt[:] = [TOOLONG, BADOP]
+    got = io.BytesIO()
+    r.dump(got, "progmem", 0, SECTOR)
+    check(not hurt and got.getvalue() == images["progmem"][:SECTOR], "so is a streamed read's")
+    for st, exc in ((BADOP, StatusError), (TOOLONG, NoReply)):
+        hurt[:] = [st] * 9
+        try:
+            r.hello(retries=2)
+            check(False, "status 0x%02X every time ends the request" % st)
+        except DumpError as e:
+            check(isinstance(e, exc) and len(hurt) == 6, "status 0x%02X every time ends the request (%s)" % (st, e))
     # B's BL2 took the answer in an earlier run whose load broke off: no greeting, the blocks go in at once
     b = FakeRadio(images, stub_len=(len(univ) + BLOCK - 1) // BLOCK * BLOCK)
     b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
@@ -5403,9 +5468,11 @@ def main(argv=None, raise_errors=False):
         elif a.rfoundry_enter:
             radio.rfoundry_enter(open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else ("legacy" if a.legacy_stub else None),
                                  board=a.board, force=a.force, version=a.dl_version)
-        elif a.attach:
+        elif a.attach or (second_soc(a.board) and radio.end_left_pass()):
             radio.attach_for(a.board)
         else:
+            if a.board is None:                 # it may have a second SoC: no greeting from that one is answered
+                radio.end_left_pass()
             load = LOAD_ADDR if a.load_base is None else a.load_base
             if stub is None and a.legacy_stub:
                 if load == LOAD_ADDR:
