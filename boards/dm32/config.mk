@@ -45,9 +45,17 @@ endif
 ifneq ($(DM32_DMR_AF_LEVEL),)
 MCU_DEFS += -DFD6818_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)
 endif
-# Left out of tools/ci.sh's maximal configuration: Chinese (about 48 KB, 27 KB of it the glyphs). With every other
-# language and YSF the maximal image doesn't fit the app region; the maximal builds of the radios with room still
-# carry Chinese. Portuguese (about 20 KB) doesn't fit either
-MAXIMAL_SKIP := LANG_PT LANG_DEFAULT_PT LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+# And on the newer section (set-up B): DM32_RF_B_COPY_EQ=1 (the classic section's receive copy inverse, for P25
+# and NXDN) and DM32_RF_B_DMR_DAC_C (af_bias.h: DAC C in DMR, 0-4095)
+ifneq ($(DM32_RF_B_COPY_EQ),)
+MCU_DEFS += -DDM32_RF_B_COPY_EQ=$(DM32_RF_B_COPY_EQ)
+endif
+ifneq ($(DM32_RF_B_DMR_DAC_C),)
+MCU_DEFS += -DDM32_RF_B_DMR_DAC_C=$(DM32_RF_B_DMR_DAC_C)
+endif
+# Left out of tools/ci.sh's maximal configuration, which with YSF has room for Spanish and Italian only: French and
+# Portuguese (about 20 KB each) and Chinese (about 48 KB, 27 KB of it the glyphs). The maximal builds of the radios
+# with room still carry them
+MAXIMAL_SKIP := LANG_FR LANG_DEFAULT_FR LANG_PT LANG_DEFAULT_PT LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y
