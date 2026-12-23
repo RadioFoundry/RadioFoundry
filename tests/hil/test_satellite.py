@@ -53,7 +53,7 @@ def test_satellite_tracking_heap(radio):
     tasks = tasks_section(radio)
     if tasks is None or tasks.get("tasks.built") == "0" or "tasks.heap_min_free" not in tasks:
         skip("not_built", "firmware without task heap reporting")
-    check_heap(tasks)
+    check_heap(radio, tasks)
 
 
 @pytest.mark.feature(

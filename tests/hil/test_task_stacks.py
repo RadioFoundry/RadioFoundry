@@ -16,11 +16,12 @@ import os
 import pytest
 
 from rfoundry_hil import as_int, skip
+from test_crash import CRASH_KIND_HEAP
 
 MIN_FREE = int(os.environ.get("RFOUNDRY_HIL_STACK_MIN_FREE", "64"))
 # The RTOS heap holds only the buffers features take while they run (core/app/rtos_heap.h), sized for all of them at
-# once: a least of 0 is allowed, since heap_4 gives a block a remainder too small for one of its own. An allocation that
-# fails leaves a crash record. A bench may ask for a margin
+# once: a least of 0 is allowed, since heap_4 gives a block a remainder too small for one of its own. check_heap looks
+# for the crash record of an allocation that failed. A bench may ask for a margin
 HEAP_MIN_FREE = int(os.environ.get("RFOUNDRY_HIL_HEAP_MIN_FREE", "0"))
 # Created on every radio: the kernel's idle task, the core's five (the board's audio, dmr, usb, gps vary, and the
 # kernel's timer task, Tmr_Svc, runs only on a platform with software timers: configUSE_TIMERS)
@@ -38,11 +39,14 @@ def tasks_section(radio):
     return None
 
 
-def check_heap(kv):
-    """The RTOS heap kept HEAP_MIN_FREE bytes. Both keys 0: a platform whose heap reads 0 until the first allocation."""
+def check_heap(radio, kv):
+    """The RTOS heap never ran out: no out-of-heap record from before this start (a failed allocation restarts the
+    radio), and HEAP_MIN_FREE bytes kept. Both keys 0: a platform whose heap reads 0 until the first allocation."""
     free, least = as_int(kv["tasks.heap_free"]), as_int(kv["tasks.heap_min_free"])
     print("heap free (bytes):", free, "least", least)
     assert least <= free, kv
+    crash = radio.view(["crash"])
+    assert crash.get("crash.valid") != "1" or as_int(crash["crash.kind"]) != CRASH_KIND_HEAP, crash
     if free == 0 and least == 0:
         print("RTOS heap: nothing allocated since start")
         return
@@ -69,7 +73,7 @@ def test_every_task_has_stack_left(radio):
     least = min(free, key=free.get)
     assert as_int(kv["tasks.min_free"]) == free[least] and kv["tasks.min_task"] in free, kv
     if "tasks.heap_min_free" in kv:     # firmware from before the heap keys has none
-        check_heap(kv)
+        check_heap(radio, kv)
 
 
 # The interrupt handlers' own stack, where the platform has one (tasks.irq_free): make stack-check computes the worst

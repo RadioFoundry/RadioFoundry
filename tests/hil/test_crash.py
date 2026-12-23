@@ -10,7 +10,8 @@ import pytest
 from rfoundry_hil import DebugLinkError, as_int, skip
 from rfoundry_debug import CRASH, CRASH_OP_TEST, CRASH_TESTS, LINK_HOLD
 
-CRASH_KIND_FAULT, CRASH_KIND_ASSERT, CRASH_KIND_HANG, CRASH_KIND_STALL, CRASH_KIND_LINK = 1, 4, 5, 6, 7
+CRASH_KIND_FAULT, CRASH_KIND_HEAP, CRASH_KIND_ASSERT = 1, 3, 4
+CRASH_KIND_HANG, CRASH_KIND_STALL, CRASH_KIND_LINK = 5, 6, 7
 STALL_MS = 60000        # WATCHDOG_STALL_MS (core/app/watchdog.h)
 CLOCK_SLACK_MS = 500    # the view's round trips and the radio's clock against the host's
 
