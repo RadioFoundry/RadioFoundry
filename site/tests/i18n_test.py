@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -134,19 +135,29 @@ class Check(unittest.TestCase):
 				self.assertIn("languages.json", errors[0])
 				self.assertIn("array" if meta else "default", errors[0])
 				self.assertEqual(missing, [])
-		for bad in (None, "es", ["es"], {"code": 7}, {"code": ["es"]}, {"name": "x"}, {"code": "es", "name": 7},
+		for bad in (None, "es", ["es"], {"code": 7}, {"code": ["es"]}, {"name": "x"}, {"code": "es", "name": 7}, {"code": "es", "name": ""},
 			    {"code": "es", "name": "Español", "dir": "down"}):
 			with self.subTest(entry=bad):
 				errors, missing = self.validate({"default": "en", "languages": [en, bad]}, en={})
 				self.assertEqual(len(errors), 1)
 				self.assertIn("languages[1]", errors[0])
 				self.assertEqual(missing, [])
-		for bad in (None, 7, ["en"], "fr"):
+		self.assertEqual(self.validate({"default": "en", "languages": [en, {"code": "ar", "name": "x", "dir": "rtl"}]}, en={}, ar={}), ([], []))
+		for bad in (None, 7, ["en"], "", "fr"):
 			with self.subTest(default=bad):
 				errors, missing = self.validate({"default": bad, "languages": [en]}, en={})
 				self.assertEqual(len(errors), 1)
 				self.assertIn("default", errors[0])
 				self.assertEqual(missing, [])
+
+	def test_missing_default(self):
+		errors, _ = self.validate({"default": "en", "languages": []})
+		self.assertEqual(len(errors), 1)
+		self.assertIn("default 'en'", errors[0])
+		# every entry malformed: only those are reported, since one of them may be the default's
+		errors, _ = self.validate({"default": "en", "languages": [{"code": "en"}]})
+		self.assertEqual(len(errors), 1)
+		self.assertIn("languages[0]", errors[0])
 
 	def test_missing_default_with_bad_sibling(self):
 		errors, missing = self.validate({"default": "fr", "languages": [{"code": "en", "name": "English"}, None]})
@@ -169,6 +180,48 @@ class Check(unittest.TestCase):
 				self.assertEqual(len(errors), 2)
 				self.assertIn("es.json", errors[1])
 				self.assertEqual(missing, [])
+
+	def test_command(self):
+		en = [{"code": "en", "name": "English"}]
+		for languages, catalog, problem in ((en, [], "en.json: not an object"), (en, {"label": 7}, "en.json label: not a string"),
+						    (None, {}, "languages.json: languages must be an array"), (en, {"label": "Hello"}, None)):
+			with self.subTest(languages=languages, catalog=catalog), tempfile.TemporaryDirectory() as tmp:
+				for name, data in (("languages", {"default": "en", "languages": languages}), ("en", catalog)):
+					with open(os.path.join(tmp, name + ".json"), "w", encoding="utf-8") as f:
+						json.dump(data, f)
+				p = subprocess.run([sys.executable, "-m", "rfoundrysite.i18n", tmp], cwd=repo.path("site"),
+						   capture_output=True, text=True, timeout=30)
+				self.assertEqual(p.stderr, "")
+				self.assertEqual(p.returncode, 1 if problem else 0)
+				lines = p.stdout.splitlines()
+				self.assertEqual(len(lines), 2 if problem else 1)	# the problem, then the summary
+				if problem:
+					self.assertIn(problem, lines[0])
+
+	def test_bad_source_text_does_not_hide_other_problems(self):
+		meta = {"default": "en", "languages": [{"code": "en", "name": "English"}, {"code": "es", "name": "Español"}]}
+		errors, missing = self.validate(meta, en={"bad": 7, "good": "{n}", "title": "Hello", "x.one": "one", "x.other": None},
+						es={"good": "sin número"})
+		self.assertEqual(len(errors), 3)
+		self.assertIn("en.json bad: not a string", errors[0])
+		self.assertIn("en.json x.other: not a string", errors[1])
+		self.assertIn("es.json good: placeholders", errors[2])
+		self.assertEqual(missing, ["site/i18n/es.json: 1 key(s) not translated: title"])
+
+	def test_unreadable_file_is_reported_once(self):
+		for name in ("languages", "en", "es"):
+			for data in (b"{", b'{"x": "a", "x": "b"}', b'{"x": "\xff"}', None):
+				with self.subTest(file=name, data=data), tempfile.TemporaryDirectory() as tmp:
+					catalogs(tmp, {})
+					path = os.path.join(tmp, name + ".json")
+					os.remove(path)
+					if data is not None:
+						with open(path, "wb") as f:
+							f.write(data)
+					errors = i18n.check(tmp)
+					self.assertEqual(len(errors), 1)
+					self.assertIn(name + ".json", errors[0])
+					self.assertEqual(i18n.missing(tmp), [])
 
 
 class Plurals(unittest.TestCase):

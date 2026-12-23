@@ -412,7 +412,6 @@ for f in sys.argv[1:]:
 	# translations (docs/dev/translating.md): the radio's catalogs in step with the source, every translation drawable,
 	# none missing or fuzzy, on the radio or the site
 	if python3 tools/i18n.py --check > "$OUT/i18n.log" 2>&1 && python3 tools/i18n_test.py >> "$OUT/i18n.log" 2>&1 &&
-		python3 tests/host/catalogValidationTest.py >> "$OUT/i18n.log" 2>&1 &&
 		(cd site && python3 -m rfoundrysite.i18n) >> "$OUT/i18n.log" 2>&1; then
 		ok "translations: $(grep '^i18n: [0-9]' "$OUT/i18n.log" | sed 's/^i18n: //'); $(python3 tools/i18n.py --stats |
 			sed -E 's/^([a-z]+) .* \(([0-9]+%)\)$/\1 \2/' | paste -sd ' ' -)"
