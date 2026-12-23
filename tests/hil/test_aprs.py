@@ -54,6 +54,7 @@ Pass criteria:
   demodulated audio over the transmission) 2.0-4.5 kHz; |twist| (mark / space tone amplitudes) under 6 dB. Printed,
   not asserted: the mark and space deviation, TX delay (flags before the frame), the tones' frequencies.
 - test_aprs_on_air_status: the frame's information field is ">" + the status text.
+- test_aprs_on_air_keeps_digital_monitor: digital monitor turned on on the DMR test channel is still on after a beacon.
 - test_aprs_on_air_message: ":ADDRESSEE:text{N" with the addressee padded to 9 characters and N a message number
   1-99999; then the retries (aprs.rf_sent +3 in all, aprs.msg_tries 3).
 - test_aprs_dmr_position[lrrp|udt]: aprs.dmr_sent +1; a data header from our DMR ID to the destination (CRC ok),
@@ -72,6 +73,7 @@ import pytest
 from dmr_packets import crc16_ccitt, crc32_dmr, data_packets, lrrp_position, udt_position
 from rfoundry_hil import DebugLinkError, skip
 from hil_config import rig, tx_allowed
+from test_dmr_outbound_voice import _hear_all
 
 POS = (33.7490, -84.3880)
 # The APRS network's own frequencies (regional, public): digipeaters and iGates there would repeat and gate the test
@@ -474,6 +476,30 @@ def test_aprs_on_air_beep(radio, sdr_bench, aprs_air):
     f = send_and_capture(radio, sdr_bench, aprs_air, send)
     assert f["info"] == ">" + text, f
     check_tones(f)
+
+
+@pytest.mark.feature("aprs")
+@pytest.mark.feature("aprs_afsk")
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.hil_channels("dmr")
+@pytest.mark.needs_switch("DMR")
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.sdr_rx
+def test_aprs_on_air_keeps_digital_monitor(radio, sdr_bench, aprs_air):
+    """An FM APRS beacon from a DMR channel leaves digital monitor on: only a channel change ends it (#2112)."""
+    radio.hil_channel("dmr")
+    radio.lowest_power(absolute=True)     # the fixture set it on the start channel only
+    v = radio.view(["aprs"])
+    assert v["aprs.tx_power"] == "0", f"not at the lowest power on the DMR channel: {v['aprs.tx_power']}"
+    was = _hear_all(radio, True)
+    try:
+        send_and_capture(radio, sdr_bench, aprs_air, radio.link.aprs_send_now)
+        v = radio.view(["dmr"])
+        assert v["dmr.hear_all_latch"] == "1" and v["dmr.hear_all"] == "1", \
+            f"digital monitor off after the beacon: {v['dmr.hear_all_latch']}, {v['dmr.hear_all']}"
+    finally:
+        _hear_all(radio, was)
 
 
 @pytest.mark.feature("aprs")

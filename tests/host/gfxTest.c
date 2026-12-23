@@ -236,7 +236,7 @@ static void render_set(const char *cls)
 	v.temporary = true;
 	ui_draw_home(&v, &s);
 	snprintf(name, sizeof name, "%s_home_temp", cls); save(name);
-	char label[20], value[12];
+	char label[20], value[16];
 	CHECK(ui_quick_tile(QT_BANDWIDTH, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(label, "8Width") == 0 && strcmp(value, GLYPH_DOT "12.5k") == 0);
 	s.quick_edit = false;
@@ -245,6 +245,22 @@ static void render_set(const char *cls)
 	v.ch.rx_tone.type = TONE_NONE;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
 	CHECK(strcmp(value, GLYPH_DOT "T100.0") == 0);
+	// TX and RX differ: both, as on Home; RX only: marked R
+	v.ch.rx_tone.type = TONE_CTCSS; v.ch.rx_tone.value = 670;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "T100.0 R67.0") == 0);
+	v.ch.tx_tone.type = TONE_DCS_INV; v.ch.tx_tone.value = 0754;
+	v.ch.rx_tone.type = TONE_DCS; v.ch.rx_tone.value = 023;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "TD754I RD023N") == 0);	// the longest: fits the grid's buffer
+	s.quick_focus = 0;
+	ui_draw_quick(&v, &s);
+	snprintf(name, sizeof name, "%s_quick_tone_split", cls); save(name);
+	v.ch.tx_tone.type = TONE_NONE;
+	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+	CHECK(strcmp(value, GLYPH_DOT "RD023N") == 0);
+	v.ch.tx_tone.type = TONE_CTCSS; v.ch.tx_tone.value = 1000;
+	v.ch.rx_tone.type = TONE_NONE;
 	s.quick_focus = QT_TONE; s.quick_edit = true; s.tone_target = RADIO_TONE_TX;
 	s.tone_edit.type = TONE_DCS_INV; s.tone_edit.value = 0754;
 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
@@ -520,6 +536,75 @@ static void test_hc_strip_white(void)
 	ui_accent_set(UI_ACCENT_DEFAULT);
 	ui_theme_set(0);
 	CHECK(ui_col.strip_bg == RGB565(216, 216, 216));
+}
+
+// The status strip with this signal, copied to px
+static void bars_strip(int16_t dbm, color_t px[24][160])
+{
+	radio_view_t v;
+	ui_state_t st;
+	memset(&st, 0, sizeof st);
+	st.battery_pct = 84;
+	base_view(&v);
+	v.rssi_dbm = dbm;
+	gfx_clear(ui_col.bg);
+	ui_draw_top(&v, &st, NULL, NULL);
+	for (int y = 0; y < ui_layout.strip_h; y++)
+		for (int x = 0; x < 160; x++)
+			px[y][x] = gfx_get_pixel(x, y);
+}
+
+// The signal icon stays visible with no signal, in every theme, strip and highlight color, and each level adds to it.
+// High contrast has no gray: only the strip's text color may draw it, or unlit bars look lit or vanish
+static void test_signal_bars_visible(void)
+{
+	static const int16_t dbm[] = { -130, -112, -102, -92, -70 };	// 0 to 4 bars
+	static color_t px[5][24][160];
+	hal_display_t d = disp;
+	d.width = 160; d.height = 120; d.bpp = 16;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	CHECK(gfx_init(&d));
+	ui_layout_init();
+	CHECK(ui_layout.strip_h <= 24);
+	for (int i = 0; i < UI_THEME_COUNT * 2 * UI_ACCENT_COUNT; i++) {
+		int theme = i / (2 * UI_ACCENT_COUNT), filled = i / UI_ACCENT_COUNT % 2, accent = i % UI_ACCENT_COUNT;
+		ui_accent_set((uint8_t)accent);
+		ui_strip_set(filled != 0);
+		ui_theme_set((uint8_t)theme);
+		color_t bg = filled ? ui_col.strip_bg : ui_col.bg, fg = filled ? ui_col.pill_dark_fg : ui_col.fg;
+		for (int n = 0; n < 5; n++)
+			bars_strip(dbm[n], px[n]);
+		// The icon's columns: where no signal and full signal differ
+		int x0 = 160, x1 = -1;
+		for (int y = 0; y < ui_layout.strip_h; y++)
+			for (int x = 0; x < 160; x++)
+				if (px[0][y][x] != px[4][y][x]) {
+					x0 = x < x0 ? x : x0;
+					x1 = x > x1 ? x : x1;
+				}
+		int text[5] = { 0 }, other = 0;	// pixels in the text color by level; in a third color with no signal
+		for (int n = 0; n < 5; n++)
+			for (int y = 0; y < ui_layout.strip_h; y++)
+				for (int x = x0; x <= x1; x++) {
+					text[n] += px[n][y][x] == fg;
+					other += n == 0 && px[n][y][x] != fg && px[n][y][x] != bg;
+				}
+		int before = fails;
+		CHECK(x1 > x0);
+		CHECK(text[0] < text[1] && text[1] < text[2] && text[2] < text[3] && text[3] < text[4]);
+		if (theme == UI_THEME_HIGH_CONTRAST) {
+			CHECK(text[0] > 0);
+			CHECK(other == 0);
+		} else {
+			CHECK(text[0] + other > 0);
+		}
+		if (fails != before)
+			printf("  theme %d, filled strip %d, highlight color %d\n", theme, filled, accent);
+	}
+	ui_accent_set(UI_ACCENT_DEFAULT);
+	ui_strip_set(false);
+	ui_theme_set(UI_THEME_DARK);
+	gfx_init(&disp);
 }
 
 // Night: every color red only, whatever the highlight color or strip; the highlight is its brightest red with black
@@ -817,6 +902,53 @@ static void test_text_cut_round_trip(void)
 	}
 }
 
+// The rightmost pixel of the signal meter (its lit or unlit segments) on the rows of the line at y
+static int meter_right(int y, int h)
+{
+	int right = -1;
+	for (int yy = y; yy < y + h; yy++)
+		for (int x = 0; x < gfx_width(); x++) {
+			color_t c = gfx_get_pixel(x, yy);
+			if ((c == ui_col.rx || c == ui_col.line) && x > right)
+				right = x;
+		}
+	return right;
+}
+
+// The signal meter keeps its length when the reading crosses from two digits to three (-99 to -100 dBm), on the FM
+// activity line and the DMR call screen alike: the reading sits in a fixed field, not one as wide as its digits
+static void test_meter_width(void)
+{
+	CHECK(gfx_init(&disp));
+	ui_layout_init();
+	const ui_layout_t *L = &ui_layout;
+	radio_view_t v;
+	ui_state_t st;
+	memset(&st, 0, sizeof st);
+	st.battery_pct = 84;
+	base_view(&v);
+	v.state = RS_RX;
+	int right[2];
+	for (int i = 0; i < 2; i++) {
+		v.rssi_dbm = i ? -100 : -99;
+		ui_draw_home(&v, &st);
+		right[i] = meter_right(L->activity_y, L->small->h);
+	}
+	CHECK(right[0] > 0 && right[0] == right[1]);
+
+	base_view(&v);
+	v.ch.mode = RADIO_MODE_DMR;
+	v.dmr.active = true; v.dmr.codec = true; v.dmr.cc = v.dmr.rx_cc = 1; v.dmr.ts = 1;
+	v.state = RS_RX; v.dmr.state = RDMR_RX;
+	v.dmr.call.src = 9991234; v.dmr.call.dst = 201; v.dmr.call.group = true;
+	for (int i = 0; i < 2; i++) {
+		v.dmr.rssi_dbm = i ? -100 : -99;
+		ui_draw_home(&v, &st);
+		right[i] = meter_right(L->strip_h + 1, L->hint_y - L->strip_h - 1);	// the call screen lays out from the top
+	}
+	CHECK(right[0] > 0 && right[0] == right[1]);
+}
+
 int main(void)
 {
 	mkdir("out", 0755);
@@ -838,6 +970,18 @@ int main(void)
 	t.type = TONE_CTCSS; t.value = 885;
 	sb_init(&b, buf, sizeof buf); sb_tone(&b, &t); CHECK(strcmp(buf, "88.5") == 0);
 	// Split offsets: whole units, decimals only where they count
+	// Coordinates: Belmont NSW, -33.0412 151.6583; degrees and minutes round up into the next degree
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, -330412000, 'N', 'S'); CHECK(strcmp(buf, "33 02.4720'S") == 0);
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 1516583000, 'E', 'W'); CHECK(strcmp(buf, "151 39.4980'E") == 0);
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 0, 'N', 'S'); CHECK(strcmp(buf, "0 00.0000'N") == 0);
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 339999999, 'N', 'S'); CHECK(strcmp(buf, "34 00.0000'N") == 0);
+	sb_init(&b, buf, sizeof buf); sb_ddm(&b, -1799999990, 'E', 'W'); CHECK(strcmp(buf, "179 59.9999'W") == 0);
+	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_DDM);
+	CHECK(strcmp(buf, "33 02.4720'S") == 0);
+	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_DMS);
+	CHECK(strcmp(buf, "33 02'28.3\"S") == 0);
+	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_GRID);
+	CHECK(strcmp(buf, "33.041200 S") == 0);
 	sb_init(&b, buf, sizeof buf); sb_split(&b, 146520000, 146520000); CHECK(strcmp(buf, "Off") == 0);
 	sb_init(&b, buf, sizeof buf); sb_split(&b, 146520000, 147120000); CHECK(strcmp(buf, "+600k") == 0);
 	sb_init(&b, buf, sizeof buf); sb_split(&b, 446000000, 441000000); CHECK(strcmp(buf, "-5M") == 0);
@@ -894,6 +1038,7 @@ int main(void)
 	// 160x120 color
 	ui_layout_init();
 	render_set("160x120");
+	test_meter_width();
 
 	// Flushing sends only rows whose content changed
 	radio_view_t v;
@@ -994,6 +1139,7 @@ int main(void)
 	test_idle_pill_contrast();
 	test_big_text();
 	test_hc_strip_white();
+	test_signal_bars_visible();
 	test_night_palette();
 
 	printf(fails ? "# FAILED gfxTest: %d\n" : "# PASSED gfxTest\n", fails);

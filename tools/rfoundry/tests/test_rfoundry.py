@@ -597,6 +597,38 @@ class Manifests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 release.main(common[:1] + ["no-such-board"] + common[2:])
 
+    def test_release_every_board(self):
+        """Every board packages, part_of boards too: a board whose image carries the stamp gets the manifest's stamp
+        and is refused without one; a second SoC that builds no stamp releases without one (#2100)."""
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        import release
+        self.assertFalse(boards.get("gd88b").image_stamp)
+        with tempfile.TemporaryDirectory() as d:
+            bp = os.path.join(d, "in.bin")
+            for b in boards.BOARDS.values():
+                with self.subTest(board=b.id):
+                    img = bytearray(app_image(0x2000))
+                    if not b.image_stamp:
+                        img = img.replace(stamp.MAGIC, bytes(len(stamp.MAGIC)))
+                    if b.bl2:			# the installer image: its BL2, then the application
+                        size, head = b.bl2
+                        img = bytearray(head) + bytes(size - len(head)) + img
+                    out = os.path.join(d, b.id)
+                    common = ["--board", b.id, "--version", "v9.9.9", "--out", out, "--git", "d" * 40,
+                              "--features", "FM", "--toolchain", "test"]
+                    open(bp, "wb").write(img)
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        release.main(common + ["--bin", bp])
+                    m = json.load(open(os.path.join(out, "rfoundry-%s-v9.9.9.json" % b.id)))
+                    self.assertEqual("stamp" in m, b.image_stamp)
+                    # the other kind of image is refused: a stamped board's without its stamp, and the other way round
+                    at = img.find(stamp.MAGIC)
+                    other = (img[:at] + bytes(len(stamp.MAGIC)) + img[at + len(stamp.MAGIC):] if b.image_stamp else
+                             img[:-0x100] + stamp.MAGIC + bytes(0x100 - len(stamp.MAGIC)))
+                    open(bp, "wb").write(other)
+                    with self.assertRaises(SystemExit):
+                        release.main(common + ["--bin", bp])
+
     def test_release_sign(self):
         """--sign-key: the application's FOTA signature beside the image, in SHA256SUMS and the manifest; an image
         without an app header (a build without CONFIG_FOTA) is refused."""
@@ -907,7 +939,9 @@ MD9600_STOCK = tuple(k for k, p in stockfw.PROFILES.items() if p["board"] == "md
 MD9600_ONLY = {"MD9600-CSV-V06.03.bin", "MD9600-CSV-GPS-P06.03.bin", "MD9600-REC-D06.03.bin", "MD9600-GPS-REC-S06.03.bin",
                "MD9600-REC-D03.28.bin", "MD9600-REC-D03.29.bin", "MD9600-REC-D04.03.bin",
                "RT90-CSV(2571V5)-V26.41.bin", "RT90-CSV-GPS(2571V5)-P26.41.bin", "RT90-REC(2571V5)-D26.38.bin",
-               "RT90-GPS-REC(2571V5)-S26.42.bin", "MD9600-AES-GPS-REC(2571V5)-S126.61.bin"}
+               "RT90-GPS-REC(2571V5)-S26.42.bin", "MD9600-AES-GPS-REC(2571V5)-S126.61.bin",
+               "MD9600-CSV-V05.05.bin", "MD9600-CSV-GPS-P05.05.bin", "MD9600-REC-D05.05.bin",
+               "MD9600-CSV-V06.bin", "MD9600-REC(2571V5)-D26.80.bin", "MD9600-AES-REC(2571V5)-D126.61.bin"}
 
 
 class StockLibrary(unittest.TestCase):
@@ -1654,7 +1688,7 @@ class MdUv380(unittest.TestCase):
     def test_board(self):
         b = self.B
         self.assertEqual(b.codec.id, "mduv380-1926-s11")
-        self.assertEqual(len(b.codec_stock), 41)
+        self.assertEqual(len(b.codec_stock), 69)
         self.assertEqual(b.codec_stock[0], self.V1926)		# the first: what the simulations use
         self.assertEqual([s.index for s in b.codec_sectors()], [10, 11])
         self.assertEqual(b.app_region, (0x0800C000, 0x080C0000))
@@ -1699,7 +1733,7 @@ class MdUv380(unittest.TestCase):
             self.assertEqual(tw["min_len"], pl["tables_len"])
             wins = stockfw.layout(prof)
             self.assertEqual(wins[-1][:2], (stockfw.DESC_ADDR, stockfw.DESC_LEN))
-        self.assertEqual(len(tags), 41)
+        self.assertEqual(len(tags), 69)
 
     def synthetic(self):
         return stockfw.build_synthetic_stock(KEY, random.Random(19), self.V1926)

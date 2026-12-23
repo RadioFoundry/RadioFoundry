@@ -304,38 +304,69 @@ reads only the codec slot unless the user asked for a backup, and `connect`, `wr
 (`flash.bootloader_hold`), and checks the model the update mode answers against the variant the running radio named
 (no variant choice there). In practice mode the running AnyTone radio is `fake.js` `FakeVersionRadio`, which answers
 VERSION alone; its update mode is `fakeanytone.js`. **Edit Build** (or a build the radio can't name) puts
-`build` after `update`. On the HR_C7000 radios an update that keeps the codec runs from the check to the write without
+`build` after `update` and opens it. On the HR_C7000 radios an update that keeps the codec runs from the check to the write without
 another click, once per cable session; a failed write, and the step reached by **Back**, wait for the button.
 
 Which build runs (`update.js` `currentBuild`), from VERSION ([debuglink.md](../spec/debuglink.md) 3.1):
 
 | Radio says | Build | The update |
 |---|---|---|
-| `preset=` a variant, `off=` | that variant | the same variant; features it gained since are listed |
-| `preset=custom`, the build service's record of it a variant's switches | that variant | as above |
+| `preset=` a variant, `off=` | that variant | the same variant, with the features it gained since. Features the variant no longer includes are left out and named in one line, which links to **Edit Build** |
+| `preset=` a variant, no `off=` (too long for the reply) | that variant | as above |
+| `preset=custom`, the switches of its build a variant's (below) | that variant, with the languages it has | as above |
 | `preset=custom`, `off=` equal to a variant's in its release | that variant | as above |
-| `preset=custom`, `off=` | custom | every switch as it was; each feature added since is asked, On or Off, before Update. A switch a kept feature now needs comes on with it and is listed. A feature it had on that now needs what the radio can't have is listed with that need (`Selection.blockers`); the user disables them or edits the build |
-| neither (older firmware) | its `features=` against the variants of its release, by the names `features=` can carry (`features.json` `reported`) | one exact match: that variant; else the build step, from the closest |
+| `preset=custom`, `off=` | custom | every switch as it was; each feature added since is on if Full includes it, unless it needs one the build has off. A switch a kept feature now needs comes on with it. A feature it had on that now needs what the radio can't have is left out and named |
+| neither | its `features=` against the variants of its release, by the names `features=` can carry (`features.json` `reported`) | one exact match: that variant; else the build step, from the closest |
+| `preset=custom`, no `off=` (too long for the reply, on firmware that can't send it alone) | not known. `features=` names only some of the switches, so it can match a variant the build isn't | the build step, from the closest variant, with the switches `features=` names on, and the ones it would name but doesn't off (`lacks`; `switchsince.js` `namedAt` for names it carried only later) |
 
 An update never moves a radio off its variant, and never changes its start language unless the user picks one. The
 build service sets every switch on the make command line, so its builds said `preset=custom` until it passed
 `RFOUNDRY_PRESET`; for those, the page asks the service which build it made (`GET /v1/builds/match` with the radio's
 board, `git=` and `off=`: the largest build at that commit with none of `off=`). That record gives the build's exact
-switches: the variant they are, the start language aside (`sameVariant`, the same rule as the service's), and every
-switch the build knew, so one newer than it is asked about, never taken as on.
+switches, and every switch the build knew, so one newer than it is never taken as the user's choice. Without a record,
+what the build knew comes from its `git_time` and the time each switch came into the tree (`switchsince.js`), and from
+every name in its `off=`, its `features=` and its release. What it has on is what it knew and `off=` doesn't name. A
+switch that `features=` would name and neither list has is one the board couldn't have then, so it counts as new. A new
+switch needs its entry in `switchsince.js` (a host test checks it). The page names a switch it leaves out when nothing
+says whether the build has it (`planUpdate` `unsure`). Remove that table once no firmware from before the first release is
+left to update.
+
+The switches are a variant's (`variantByRecord`) when they equal today's, not counting languages, the feature matrix's
+Bench group (an older update page turned those on by itself), switches that no longer exist, ones the radio can't
+have now (unsupported, not written or unconfirmed) and ones newer than the build. On a build from before the service named variants (`PRESET_SINCE`), switches Full has lost since don't count
+either: the service said custom for every build then. The service itself says custom for a variant with other languages
+built in; the update keeps those languages. A new Bench switch is never turned on.
+
+The page asks nothing about features. What it doesn't say (`added`, `needed`) goes in the problem report's
+`update: radio` note. A preset's record or `features=` shows what the radio has that the variant left out since
+(`planUpdate` `optional`). Three names at most are shown when there are more than four, with a link to the rest. A
+feature's name inside a sentence is `flash.feature_name.<SWITCH>` in the site's catalog, else its title: add one when
+a feature leaves a preset.
+
+An update too big for the radio is only known once the build service has tried it. The page then turns off the languages
+Full came with, except the one the radio starts in, and builds again (`dropPresetPacks`). It keeps a language the user
+added. **Update** then waits for one more press, with a line that names the languages left out.
+
+If the build is still too big, nothing is written. The page opens **Edit Build** with the radio's own build and how much
+is over, and the user chooses what to turn off. The page never turns a feature off to make room.
+
+The build step of an update is titled **Edit Build**. It opens with the radio's own build: the preset, or **Custom** with
+the features its preset left out still on. With a preset selected it shows the presets alone; **Custom** adds the
+feature list.
 
 The start language is VERSION `start=`, else the record's start switch. Without either, a start switch that `off=`
 doesn't name is on only if the build is at least as new as that switch (`langsuggest.js` `START_SINCE`). A record that
 an Update asked for, on firmware without `start=`, may carry a start language that update set by mistake (before this
-rule, every radio updated came up in the newest language): the page asks whether to keep it or start in English
+rule, every radio updated came up in the newest language), and a start switch taken from `git_time` alone may be one the
+radio couldn't have then, which `off=` doesn't name. In both cases the page asks whether to keep it or start in English
 (`START_KEEP`), and Update waits for the answer.
 
 The release a radio's build came from is the one with its commit, else the newest one older than its `git_time`. What
 that release knew is its variants' features and its manifests' `off` lists (`tools/release.py`): a switch in neither
 is new. A release from before manifests carried `off` names only its variants' features, so a switch a custom build had
-on in no variant reads as new, once.
+on in no variant reads as new and follows Full.
 
-A start-language switch (`LANG_DEFAULT_<CODE>`) is never asked about. One that `off=` doesn't name is on only when the
+A start-language switch (`LANG_DEFAULT_<CODE>`) doesn't follow Full. One that `off=` doesn't name is on only when the
 radio's `git_time` is at or after that switch's merge (`START_SINCE` in `langsuggest.js`), with or without releases;
 otherwise it is off and the radio keeps the language it starts in. A new start switch needs its entry there (a host test
 checks it).
@@ -674,7 +705,7 @@ A USB-serial cable (FTDI, CH340, CP210x or PL2303 vendor id; not the WebUSB stan
 (`SerialStream.open()`, `sendsData()` in `link.js`): the port is opened with a 256-byte buffer and takes 8 KB of 0xFF,
 which must leave within their time on the line plus `limits.sendCheck` (0.7 s + 1.5 s at 115200). An adapter whose
 sending side stopped takes about 1 KB and then nothing, and fails as `CableError("stalled")`: the connect step shows
-the cable fault, with Try Again ([gotchas.md](../spec/gotchas.md) 16.6). The pending write is aborted, never
+the cable fault, with Try Again ([gotchas](../spec/gotchas/16-input.md) 16.6). The pending write is aborted, never
 drained: a drain on such an adapter froze the browser. `knownRadioPort()` throws that fault when no other granted port
 answers. A cable that passes waits for the burst to leave before the port is closed and opened again with the 64 KB
 buffer, and `SerialStream.close()` waits for whatever was written (`outUntil`, at most 3 s): a port closed with data
@@ -689,7 +720,7 @@ flash address, and doesn't count the ones in an echo of the frame just sent (the
 The greeting, answers already on their way and then the sign-off is `rom-deaf`: nothing the cable sends reaches
 the radio, and the connect step shows it as the cable fault `oneway` instead of offering another try. Two bursts of
 a few bytes 25 to 300 ms apart, then a quiet line, with no greeting in them, is `rom-garbled`: the ROM's two frames
-read at the wrong rate (a cable adapter in a bad state, [gotchas](../spec/gotchas.md) 16.6), shown at once as the cable
+read at the wrong rate (a cable adapter in a bad state, [gotchas](../spec/gotchas/16-input.md) 16.6), shown at once as the cable
 fault `rom_garbled`. Stray bytes from the power switch come one at a time and don't count. Answering only
 after the greeting arrived failed often on the first try, so every wait for the ROM uses the **slow cable mode**
 (`powerCycle()` in `c7000ui.js`; it was once a choice offered after a failure, and a collapsed note on these panels
@@ -699,6 +730,17 @@ greeting, so one leaves within 30 ms of it whatever the cable's latency. The pag
 ignores them, stock firmware is untested. So on a radio not known to run RadioFoundry the sending starts only after the
 user selects "Radio Is Off"; RadioFoundry's soft reset and a power cycle of a radio it found running RadioFoundry start
 at once. When the load fails, the factory update mode is the main action. `stubtool.py --slow-cable` does the same.
+
+A greeting that comes in while a block or the start command waits for its acknowledgement, or while the page waits
+for a quiet line before block 0, is `rom-restarted`: the radio started again. A radio switched off can greet on the
+power it draws through some cables, and then restarts at the first block. So the listening step, with its instruction
+to switch the radio on, stays on screen until the ROM acknowledges block 0. A restart before that answers the new
+greeting (`waitForRom({ greeted })` keeps the bytes after it) and loads again, with a line saying the radio restarted.
+A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
+listening.
+After `connectLimits.restartWait` (60 s) of restarts, the step ends with a message that the radio restarted at every
+load, with Try Again and the factory update mode. That holds too for a radio that only greets and gives up in that
+time (`rom-restarts`). A restart after block 0 fails the load as before.
 
 The session holds a stub only once it answered HELLO. A cable whose reading stopped (the device lost) is dropped
 before a step uses it, and after a failed backup, restore or check read the page asks the stub for HELLO: one that
@@ -714,6 +756,10 @@ sums a window that holds one sector by sector and leaves it out, and `backup.jso
 
 ### The factory update mode
 
+Every wait of a cable protocol is `bytes.js` `sleep` or `SerialStream.arrived`, never a bare `setTimeout`: a browser slows
+the timers of a tab in the background to one a second or less, and a loader gives up meanwhile. `sleep` waits on a
+worker's timer there.
+
 Every HR_C7000 board has one: `update_mode` in its `data/radios.json` `flash` entry, from the family in
 `tools/boards.py` (`serial-iap`: `iap`; `serial-loader`: `baofeng`), entered by the keys in `flash.bootloader` (the
 steps) and `bootloader_hold` (marked on the radio's picture). The registry check refuses a board on such a family with
@@ -722,7 +768,7 @@ no steps.
 | Protocol | Module | What it takes |
 |---|---|---|
 | `iap` | `iap.js` | Erase, then 2 KB pages with an additive checksum the loader reports back. The install image starts with the BL2. A radio without a complete application stays in this mode at every power-on, so the page probes for it when nothing else answers. The loader's UART clock can sit several percent off 115200 and drift, which some cables (CH340) don't tolerate: see [the loader's rate](#the-loaders-rate) |
-| `baofeng` | `bfloader.js` | The Baofeng updater (the protocol `tools/serial_loader.py` names, on the radio pages of the boards that use it): steps 1-3 identify the loader by the board's `bootloader_id`, step 7 erases the whole application area (the codec slot included), then 1 KB blocks, each acknowledged by its CRC-16/XMODEM. A port of `tools/serial_loader.py`'s `Flasher`; `site/tests/bfloader.test.mjs` checks the bytes it sends against the Python tool's (`fixtures.py`) and runs it against `FakeBfLoader` |
+| `baofeng` | `bfloader.js` | The Baofeng updater (the protocol `tools/serial_loader.py` names, on the radio pages of the boards that use it): steps 1-3 identify the loader by the board's `bootloader_id`, step 7 erases the whole application area (the codec slot included), then 1 KB blocks, each acknowledged by its CRC-16/XMODEM. A block that ends the transfer starts the write again from the erase, without a power cycle, up to four writes in all ([what the loader does](../spec/platform-hrc7000.md#factory-serial-loader)). A port of `tools/serial_loader.py`'s `Flasher`; `site/tests/bfloader.test.mjs` checks the bytes it sends against the Python tool's (`fixtures.py`) and runs it against `FakeBfLoader` |
 
 ### The loader's rate
 

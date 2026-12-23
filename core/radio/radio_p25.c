@@ -53,6 +53,7 @@ typedef struct {
 	bool known;			// the call says whether it is encrypted: no voice plays before
 	uint16_t voice_seen;		// the radio task's
 	uint8_t ends_seen;
+	uint16_t pdus_seen;
 	bool enc_seen;
 	// The Phase 1 engine's set-up, for its start after: its memory is this receiver's and the vocoder's meanwhile
 	p25_engine_cfg_t cfg;
@@ -67,6 +68,9 @@ typedef struct {
 	p25_follow_cfg_t cfg;
 	p25_follow_cc_t cc[P25_CP_CTL_MAX];
 	p25_follow_iden_t iden[P25_FOLLOW_IDENS];
+#if CONFIG_DMR
+	uint16_t groups[CODEPLUG_LIST_LEN];
+#endif
 	// The last retune the follower asked (its tune hook, from either task): want moves past done until the radio
 	// task has carried it out
 	volatile uint8_t want, done;
@@ -479,7 +483,8 @@ static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send };
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
 // and a missing unit ID or talk group keep the transmit side off. bad_crc: the channel's Accept invalid CRC
-static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool bad_crc, p25_engine_cfg_t *cfg)
+static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel_t *ch, bool tx, bool bad_crc,
+			 p25_engine_cfg_t *cfg)
 {
 	p25_follow_cfg_t *c = &t->cfg;
 
@@ -497,6 +502,12 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
 		c->flags |= P25_FOLLOW_BAD_CRC;
 	c->unit_id = (set.unit_id != 0 ? set.unit_id : l->unit_id) & 0xFFFFFFu;
 	c->talk_group = l->talk_group;
+#if CONFIG_DMR
+	c->ngroups = p25_trunk_rx_groups(ch, t->groups, CODEPLUG_LIST_LEN);
+	c->groups = t->groups;
+#else
+	(void)ch;
+#endif
 	if (tx && !l->listen_only && c->unit_id != 0 && c->talk_group != 0)
 		c->flags |= P25_FOLLOW_TX;
 	if (l->sys.options & P25_TSYS_NO_REG)
@@ -647,6 +658,7 @@ static void p2_open(p25_mem_t *m, uint8_t slot, const p25_engine_cfg_t *cfg, boo
 	p25p2_rx_init(&p->rx, &p2_sink, p);
 	p->rx.stats = p2_total;
 	p->voice_seen = p2_total.voice;
+	p->pdus_seen = p2_total.pdus;
 	p25p2_rx_open(&p->rx, slot, known ? &sys : NULL);
 	p->why = P25P2_WHY_NO_SIGNAL;
 	voice_play_open();
@@ -701,7 +713,9 @@ static void p2_follow(p25_mem_t *m, uint32_t now)
 	p25_p2_t *p = &m->p2;
 	p25_follow_t *f = &m->trunk.f;
 	uint16_t voice = *(volatile uint16_t *)&p->rx.stats.voice;	// every frame heard, encrypted ones too
-	uint8_t ends = p->ends;
+	uint16_t pdus = *(volatile uint16_t *)&p->rx.stats.pdus;
+	uint8_t ends = p->ends, why = p->why;
+	bool quiet;
 
 	if (p->wrong) {
 		p25_follow_slot(f, P25_FOLLOW_SLOT_WRONG, 0, now);
@@ -711,14 +725,17 @@ static void p2_follow(p25_mem_t *m, uint32_t now)
 		p->voice_seen = voice;
 		p25_follow_slot(f, P25_FOLLOW_SLOT_VOICE, p->src, now);
 	}
-	if (p->enc && !p->enc_seen) {
-		p->enc_seen = true;
-		p25_follow_slot(f, P25_FOLLOW_SLOT_ENC, 0, now);
+	if (p->enc != p->enc_seen) {
+		p->enc_seen = p->enc;
+		if (p->enc)
+			p25_follow_slot(f, P25_FOLLOW_SLOT_ENC, 0, now);
 	}
-	if (ends != p->ends_seen) {
-		p->ends_seen = ends;
-		p25_follow_slot(f, P25_FOLLOW_SLOT_END, 0, now);
-	}
+	// An end, and each message of the quiet slot after it: the follower keeps the channel by them
+	quiet = why == P25P2_WHY_END_PTT || why == P25P2_WHY_HANGTIME || why == P25P2_WHY_IDLE;
+	if (ends != p->ends_seen || (quiet && pdus != p->pdus_seen))
+		p25_follow_slot(f, why == P25P2_WHY_IDLE ? P25_FOLLOW_SLOT_FREE : P25_FOLLOW_SLOT_END, 0, now);
+	p->ends_seen = ends;
+	p->pdus_seen = pdus;
 }
 
 // What keeps the slot silent, for the view
@@ -1026,7 +1043,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			return false;
 		}
 		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
-		trunk_params(&mem->trunk, &mem->load,
+		trunk_params(&mem->trunk, &mem->load, ch,
 			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
 			     ch->accept_bad_crc, &cfg);
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;

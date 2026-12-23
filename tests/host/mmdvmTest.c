@@ -646,6 +646,10 @@ static void test_config(void)
 	CHECK(nak_for(0xC3, MMDVM_NAK_UNKNOWN));
 	host(MMDVM_RFOUNDRY_SFR_DEBUG, junk, 2);
 	CHECK(nak_for(MMDVM_RFOUNDRY_SFR_DEBUG, MMDVM_NAK_UNKNOWN));
+#if !CONFIG_HOTSPOT_SPLIT
+	host(MMDVM_RFOUNDRY_SPLIT, junk, 1);
+	CHECK(nak_for(MMDVM_RFOUNDRY_SPLIT, MMDVM_NAK_UNKNOWN));
+#endif
 	int before = out_count;
 	host(MMDVM_QSO_INFO, junk, 10);
 	CHECK(out_count == before);	// never answered
@@ -1373,6 +1377,10 @@ static void test_trial(void)
 	CHECK(out_count == 0 && r.enters == 0 && mmdvm_in_trial());
 	host(MMDVM_GET_VERSION, (const uint8_t *)"x", 1);	// GET_VERSION with a payload: not a host's
 	CHECK(out_count == 0 && mmdvm_in_trial());
+#if !CONFIG_HOTSPOT_SPLIT
+	host(MMDVM_RFOUNDRY_SPLIT, (const uint8_t *)"\0", 1);	// not a host without split duplex
+	CHECK(out_count == 0 && mmdvm_in_trial());
+#endif
 
 	// MMDVMHost: GET_VERSION answered without the modem, then SET_FREQ ends the trial
 	reset_world();
@@ -1383,6 +1391,10 @@ static void test_trial(void)
 	CHECK(r.enters == 0);			// mmdvm_poll doesn't take it either
 	set_freq(461462500, 461462500, 0);
 	CHECK(!mmdvm_in_trial() && r.enters == 1 && hotspot_running());
+#if !CONFIG_HOTSPOT_SPLIT
+	host(MMDVM_RFOUNDRY_SPLIT, (const uint8_t *)"\0", 1);	// after the trial: a NAK
+	CHECK(nak_for(MMDVM_RFOUNDRY_SPLIT, MMDVM_NAK_UNKNOWN));
+#endif
 	// The bench tools: SET_FREQ, SET_CONFIG
 	reset_world();
 	mmdvm_trial_begin();
