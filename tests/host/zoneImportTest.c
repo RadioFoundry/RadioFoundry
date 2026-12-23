@@ -1001,8 +1001,9 @@ static void share_conv(uint8_t kind, const uint8_t *blk, int blk_len)
 	CHECK(codeplug_tag_params(z.channels[0], &ch, params, 8) == blk_len && memcmp(params, blk, (size_t)blk_len) == 0);
 }
 
-// A contact that channels of two modes use is added for both
-static void test_shared_contact(void)
+// A contact that channels of two modes use is added for both. twice: the sender has it twice, one for each channel, and so
+// has the record; it is added once
+static void test_shared_contact(bool twice)
 {
 	static const uint8_t blk[] = { 0xA0, 0x82, 0xA0, 0x82, 0x01 };
 	static uint8_t sent[ZS_RECORD_MAX];
@@ -1013,21 +1014,24 @@ static void test_shared_contact(void)
 	contact_t c = contact("Both", 501, CONTACT_GROUP);
 
 	fresh();
-	CHECK(codeplug_set_contact(1, &c));
+	CHECK(codeplug_set_contact(1, &c) && (!twice || codeplug_set_contact(2, &c)));
 	channel_t ch = make("DMR ops", 441000000, 441000000, true);
 	ch.contact = 1;
 	CHECK(codeplug_set_channel(1, &ch));
 	ch = make("P25 ops", 451500000, 451500000, true);
 	ch.rx_only = true;
-	ch.contact = 1;
+	ch.contact = twice ? 2 : 1;
 	CHECK(codeplug_set_channel(2, &ch) && codeplug_tag_write(2, ch.name, &tag, blk, sizeof(blk)));
 	CHECK(codeplug_set_zone(0, &z));
 	int len = zone_export_zone(0, sent, sizeof(sent), &included);
-	CHECK(len > 0 && included == 2);
+	zsRecord_t rec;
+	CHECK(len > 0 && included == 2 && zsParse(sent, len, &rec) && rec.contacts == (twice ? 2 : 1));
 	fresh();
 	with_zones();
 	CHECK(zone_import_zone(sent, len, 77, imports, &res) == ZI_OK && res.contacts_added == 1);
-	CHECK(codeplug_zone(res.zone, &z) && codeplug_channel(z.channels[0], &ch) && codeplug_contact(ch.contact, &c));
+	CHECK(codeplug_zone(res.zone, &z) && codeplug_channel(z.channels[1], &ch));
+	uint16_t second = ch.contact;
+	CHECK(codeplug_channel(z.channels[0], &ch) && ch.contact == second && codeplug_contact(second, &c));
 	CHECK(c.id == 501 && c.scope == (CONTACT_SCOPE_DMR | CONTACT_SCOPE_P25));
 }
 
@@ -1097,7 +1101,8 @@ int main(void)
 	test_export();
 	test_modes();
 #if CONFIG_ZONE_SHARE_MODES
-	test_shared_contact();
+	test_shared_contact(false);
+	test_shared_contact(true);
 	test_modes_p25_conv();
 	test_modes_nxdn_conv();
 #if CONFIG_NXDN
