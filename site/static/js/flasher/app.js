@@ -558,10 +558,13 @@ function leftNotice(status, onRestarted) {
 	const restart = !L.committed ? null : button(t("flash.c7.connect.restart"), async () => {
 		restart.disabled = true;
 		try {
-			const stub = await leftLoader(await connectSerial());
-			if (!stub) throw new Error(t("flash.c7.write.lost"));
-			await stub.restartFirmware();
-			await dropSerial();
+			if (L.restart) await L.restart();	// on a programming cable
+			else {
+				const stub = await leftLoader(await connectSerial());
+				if (!stub) throw new Error(t("flash.c7.write.lost"));
+				await stub.restartFirmware();
+				await dropSerial();
+			}
 			onRestarted();
 			status.replaceChildren(notice(t("flash.f4.guard_restarted"), "ok"));
 		} catch (e) {
@@ -571,7 +574,7 @@ function leftNotice(status, onRestarted) {
 	}, { quiet: true });
 	return h("div", {}, h("div", { class: `notice ${L.committed ? "info" : "action"}` }, h("p", {}, h("b", {}, t("flash.f4.left_title"))),
 		h("p", {}, t(L.committed ? "flash.f4.left_text" : "flash.f4.left_incomplete")),
-		stubRoute() ? null : h("p", {}, t("flash.f4.left_no_codec"))), restart ? h("p", {}, restart) : null);
+		L.restart || stubRoute() ? null : h("p", {}, t("flash.f4.left_no_codec"))), restart ? h("p", {}, restart) : null);
 }
 
 const grantedRFoundryPorts = async () => (await serialApi().getPorts()).filter((p) => {
@@ -1024,6 +1027,17 @@ function simLinks() {
 const updateVersion = () => VERSION_REF ? versionShort()
 	: S.data.releases.filter((x) => x.board === S.radio.id).at(-1)?.version || defaultRef(S.data.site.branch);
 
+// The update through a loader left running, which can't say the build on the radio: the build step, from the closest
+// variant (as an old firmware's)
+function leftBuild(r) {
+	S.current = { probe: S.now.probe, kind: "unknown", guess: "full", old: [] };
+	S.decided = {};
+	S.editBuild = true;
+	S.planned = null;
+	S.unknownKey = selectionKey(S.selection);
+	diag.note("update: loader left running", { board: r.id, committed: S.now.left.committed, codec: S.now.probe.codec });
+}
+
 // One port chooser for every radio: RadioFoundry's USB port or a programming cable. Whatever answers names the radio, and
 // the radio's backend takes the connection from there (c7000ui.js adoptCable: no second chooser)
 async function connectForUpdate(status) {
@@ -1041,14 +1055,16 @@ async function connectForUpdate(status) {
 		link = new Link(stream, { timeout: 1200 });
 	}
 	status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
-	let p, found, left = null;
+	let p, found, left = null, cableLeft = null;
 	try {
 		p = await probe(link);
 		// RadioFoundry silent: a loader an earlier visit left running answers instead (after a reload or in a new tab), and
 		// its record names the radio
 		if (!p && !S.fakeC7) left = await leftLoader(link, null);
-		if (!p && !left) throw await noAnswer(link);
-		found = left ? await leftCard(left) : cardForName(S.data.radios, S.data.fb, p.board);
+		if (!p && !left && stream && !S.fakeVersion) cableLeft = await c7ui.leftRunning(stream, S.data.radios, fb().c7000.boards);
+		if (!p && !left && !cableLeft) throw await noAnswer(link);
+		if (cableLeft && !cableLeft.card) throw new Error(t("flash.c7.left_unknown"));
+		found = cableLeft || (left ? await leftCard(left) : null) || cardForName(S.data.radios, S.data.fb, p.board);
 		if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
 	} catch (e) {
 		// the port isn't S.link's or the cable session's yet, so dropSerial and dropC7 can't close it: the next Connect
@@ -1058,6 +1074,11 @@ async function connectForUpdate(status) {
 	}
 	// from here on the record of the board the radio runs: a variant's (its id for the releases and the build record)
 	const r = selectReported(found);
+	if (cableLeft) {
+		S.now = { kind: "rfoundry", probe: { board: S.board.debuglink_names[0], codec: null }, stubOffer: null,
+			left: { ...(await c7ui.adoptLeft(stream, stream.port?.getInfo?.() || {})), restart: c7ui.restartLeft } };
+		return leftBuild(r);
+	}
 	if (left) {
 		if (stream) {
 			S.link = new Link(stream);
@@ -1065,14 +1086,7 @@ async function connectForUpdate(status) {
 		}
 		S.now = await leftLoaderNow(left);
 		await codecFromRadio(left, S.now.probe, status);
-		// the loader can't say the build on the radio: the build step, from the closest variant (as an old firmware's)
-		S.current = { probe: S.now.probe, kind: "unknown", guess: "full", old: [] };
-		S.decided = {};
-		S.editBuild = true;
-		S.planned = null;
-		S.unknownKey = selectionKey(S.selection);
-		diag.note("update: loader left running", { board: r.id, committed: S.now.left.committed, codec: S.now.probe.codec });
-		return;
+		return leftBuild(r);
 	}
 	optionsFromProbe(p);
 	if (c7ui.isC7000(r, fb())) {

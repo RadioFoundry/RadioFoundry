@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { openPage, fixture } from "./flasherpage.mjs";
+import { sleep } from "../static/js/flasher/bytes.js";
 import { FakeVersionRadio } from "../static/js/flasher/fake.js";
+import { FakeC7000 } from "../static/js/flasher/fakec7000.js";
+import { Stub, stubImages } from "../static/js/flasher/stub.js";
 import * as diag from "../static/js/diag.js";
 
 const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
@@ -522,4 +525,72 @@ test("a preset with a language too big for the radio: only the languages nobody 
 			assert.deepEqual(allSent(p)[2], less, "Italian stays until the user turns it off");
 		}
 	}
+});
+
+// A radio with a second chip, its page left while the second one was in its loader: the first chip's loader passes the
+// cable, so what answers is the second chip's. complete: the second chip has firmware (else an install stopped part way)
+const UPDATE_TILE = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"))["flash.task.update.text"];
+const TWO = RADIOS.find((r) => r.flash.backend === "c7000-stub" && r.flash.second);
+async function leftInSecond(t, hash, { complete = true } = {}) {
+	let r = null;
+	const powerOn = FakeC7000.prototype.powerOn;
+	FakeC7000.prototype.powerOn = function () { r = this; return powerOn.call(this); };
+	const every = globalThis.setInterval;	// the practice radio's panel redraws for good: it must not keep the tests running
+	globalThis.setInterval = (...a) => { const i = every(...a); i.unref?.(); return i; };
+	t.after(() => { globalThis.setInterval = every; });
+	const p = await openPage(hash);
+	try { await p.until(/Install/); } finally { FakeC7000.prototype.powerOn = powerOn; }
+	t.after(() => { r.powerOff(); r.stop(); });
+	await sleep(800);
+	const { ledFor, stubFor } = await import("../static/js/flasher/c7000ui.js");	// after the page: it reads the page's strings
+	const C = FB.c7000, first = TWO.flash.board, second = TWO.flash.second.board, log = () => {};
+	const { image, load } = stubImages(fixture("c7000-stub.json"));
+	const main = new Stub(r.stream, { log });
+	await main.enterFromRFoundry(stubFor(C, first, image));
+	await main.configure(C.boards[first].stub_board, ledFor(C, first));
+	await main.passTo(C.boards[second].stub_board.bridge);
+	const s = new Stub(r.stream, { log });
+	await s.waitForRom(3000);
+	await s.loadThroughRom(stubFor(C, second, image), load);
+	await s.configure(C.boards[second].stub_board, ledFor(C, second));
+	if (complete) r.progmem.fill(0x5A, C.app_start, C.app_start + 0x1000);
+	else r.progmem.fill(0xFF, C.app_start, C.app_start + 0x1000);
+	r.events.length = 0;
+	return { p, r, C, first };
+}
+
+test("Update after the page was left with the second chip in its loader: named, and restarted from there", async (t) => {
+	const { p, r } = await leftInSecond(t, `#sim=${TWO.id}`);
+	await p.press(UPDATE_TILE);
+	await p.press("Connect", 1500);
+	await p.until(/loader is still running/, 15000);
+	assert.match(p.text(), new RegExp(TWO.name));
+	assert.match(p.text(), /The radio's firmware is complete/);
+	assert.deepEqual(r.events.filter((e) => /reset|pass/.test(e)), ["reset (second SoC)", "pass exit"], "the second chip restarted before the cable goes back");
+	await p.press("Restart Radio", 1000);
+	await p.until(/The radio was restarted/);
+	assert.ok(r.events.includes("reset"), "then the first chip");
+});
+
+test("the same with the second chip's install stopped part way: no restart is offered, only Continue", async (t) => {
+	const { p, r } = await leftInSecond(t, `#sim=${TWO.id}`, { complete: false });
+	await p.press(UPDATE_TILE);
+	await p.press("Connect", 1500);
+	await p.until(/no complete firmware/, 15000);
+	assert.equal(p.find("Restart Radio").length, 0);
+	assert.ok(p.find("Continue").length);
+	assert.ok(r.events.includes("pass exit") && !r.events.some((e) => /^reset/.test(e)), "nothing restarted");
+});
+
+test("Install after the page was left with the second chip in its loader: the first chip's loader is used, never the second's as the first", async (t) => {
+	const { p, r, C, first } = await leftInSecond(t, `#sim=${TWO.id}`, { complete: false });
+	await p.press("Install");
+	await p.press(TWO.name);
+	for (let i = 0; i < 4 && !p.find("Choose Cable").length; i++) await p.press("Next", 300);
+	await p.press("Choose Cable", 1500);
+	await p.until(/no complete firmware/, 15000);
+	assert.ok(r.events.includes("pass exit") && !r.passUp);
+	assert.equal(r.stubCfg.board, C.boards[first].stub_board.id);
+	assert.equal(p.find("Restart Radio").length, 0);
+	assert.ok(p.find("Continue").length);
 });

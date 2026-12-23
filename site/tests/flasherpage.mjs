@@ -73,6 +73,7 @@ const DATA = {
 		const f = JSON.parse(readFileSync(join(DIR, "features.json"), "utf8"));
 		return JSON.stringify({ groups: [...new Set(f.features.map((x) => x.group))], ...f });
 	},
+	"c7000-stub.json": () => readFileSync(join(DIR, "c7000-stub.json"), "utf8"),
 	"variants.json": () => readFileSync(join(DIR, "variants.json"), "utf8"),
 	"flash-boards.json": () => readFileSync(join(DIR, "flash-boards.json"), "utf8"),
 	"releases.json": () => JSON.stringify({ releases: [] }),

@@ -420,8 +420,9 @@ test("a reload during an update: a loader left running is taken without a board 
 test("update page: a silent radio is looked for as a loader left running, with the install's notice and no backup", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const conn = src.slice(src.indexOf("async function connectForUpdate("), src.indexOf("async function buildRecord("));
-	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
-	assert.match(conn, /found = left \? await leftCard\(left\)/);
+	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);/);
+	assert.match(conn, /if \(!p && !left && !cableLeft\) throw await noAnswer\(link\);/, "nor one on a programming cable");
+	assert.match(conn, /found = cableLeft \|\| \(left \? await leftCard\(left\) : null\)/);
 	// one judgment of the radio a loader names, shared with Detect Radio
 	const card = src.slice(src.indexOf("async function leftCard("), src.indexOf("async function leftLoaderNow("));
 	assert.match(card, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);

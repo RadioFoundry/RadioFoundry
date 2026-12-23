@@ -1193,6 +1193,7 @@
  "flash.c7.radio_unconfirmed": "not confirmed",
  "flash.c7.chips": "Memory chips",
  "flash.c7.log": "Details for troubleshooting",
+ "flash.c7.left_unknown": "The installer's loader is still running on the radio, but the loader doesn't say which radio it serves. Select Install, then select the radio, and the installation continues through the loader.",
  "flash.c7.leave": "Restart Radio",
  "flash.restart.title": "Restart {name}",
  "flash.restart.manual": "Turn the radio off, then on again, and wait for the home screen.",

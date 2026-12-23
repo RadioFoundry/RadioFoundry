@@ -753,6 +753,15 @@ greeting (`waitForRom({ greeted })` keeps the bytes after it) and loads again, w
 Through the first SoC's pass-through, a greeting counts as a restart only after block 0 is acknowledged: the second
 SoC's BL2 repeats its greeting until the answer reaches it, so over a slow cable more greetings can come in after the
 page has answered.
+
+A page closed or reloaded while the second SoC was in its loader leaves both SoCs in a loader, with the first one
+passing the cable. What answers then is the second SoC's loader. The Update page asks for a loader when RadioFoundry
+is silent (`leftRunning`; the board id in its HELLO names the radio), and the connect step of an install compares the
+id with the radio's second SoC. Both then go back to the first SoC (`backToFirst`): the second SoC is restarted if its
+firmware is complete, the exit sequence ends the pass-through, and the first SoC's loader answers again. The user can
+restart the radio or continue the installation. A second SoC without complete firmware stays in its loader, only
+Continue is offered, and the installation reaches it again after the first SoC.
+
 A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
 listening.
 After `connectLimits.restartWait` (60 s) of restarts, the step ends with a message that the radio restarted at every

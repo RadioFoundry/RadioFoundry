@@ -1193,6 +1193,7 @@
  "flash.c7.radio_unconfirmed": "sin confirmar",
  "flash.c7.chips": "Chips de memoria",
  "flash.c7.log": "Detalles para la solución de problemas",
+ "flash.c7.left_unknown": "El cargador del instalador sigue en marcha en la radio, pero el cargador no indica a qué radio sirve. Elige Instalar y selecciona la radio, y la instalación continuará a través del cargador.",
  "flash.c7.leave": "Reiniciar la radio",
  "flash.restart.title": "Reiniciar {name}",
  "flash.restart.manual": "Apaga la radio, vuelve a encenderla y espera a la pantalla de inicio.",

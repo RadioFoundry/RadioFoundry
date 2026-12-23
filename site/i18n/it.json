@@ -1193,6 +1193,7 @@
  "flash.c7.radio_unconfirmed": "non confermata",
  "flash.c7.chips": "Chip di memoria",
  "flash.c7.log": "Dettagli per la risoluzione dei problemi",
+ "flash.c7.left_unknown": "Il caricatore dell'installazione è ancora in esecuzione sulla radio, ma il caricatore non indica quale radio serve. Scegli Installa e seleziona la radio, e l'installazione proseguirà tramite il caricatore.",
  "flash.c7.leave": "Riavvia la radio",
  "flash.restart.title": "Riavvia {name}",
  "flash.restart.manual": "Spegni la radio, poi riaccendila e attendi la schermata home.",

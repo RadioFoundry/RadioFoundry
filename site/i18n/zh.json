@@ -1193,6 +1193,7 @@
  "flash.c7.radio_unconfirmed": "未确认",
  "flash.c7.chips": "存储芯片",
  "flash.c7.log": "故障排除详情",
+ "flash.c7.left_unknown": "安装程序的加载器仍在电台上运行，但加载器未说明它服务于哪台电台。请选择“安装”，然后选择电台，安装将通过加载器继续。",
  "flash.c7.leave": "重启电台",
  "flash.restart.title": "重启 {name}",
  "flash.restart.manual": "关闭电台，再开机，等待主屏幕出现。",
