@@ -1533,11 +1533,6 @@ msgid "That is B: pick another"
 msgstr "Canal B: autre choix"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Un seul canal zone|Un seul canal zone}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{Canal unique: sur A|Canal unique: sur A}"
@@ -1546,6 +1541,11 @@ msgstr "{Canal unique: sur A|Canal unique: sur A}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{Canal unique: sur B|Canal unique: sur B}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Un seul canal zone|Un seul canal zone}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"

@@ -1955,6 +1955,7 @@ static const flow_t ysf_dual_flows[] = {
 // the next channel, not the last B, not the last A. Each setup checks where it leaves the radio
 #define TRUNKED_B_PICKED	"chkind:5,p25tr quick 7 ctx 1 expect:sel=B ok 5 5 ctx wait:1000 expect:dual=0 expect:pos=5 " \
 	"ok 5 up up up ctx wait:1000 expect:dual=0 expect:pos=2 expect:screen=home "
+#define FIRST_OF_1_TRUNKED	"chkind:17,p25tr "
 #define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
 static const flow_t trunked_dual_flows[] = {
 	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
@@ -1972,6 +1973,17 @@ static const flow_t trunked_dual_flows[] = {
 	{ "11 dual watch: on the last B, the last A trunked",
 	  "chkind:5,p25tr quick 7 expect:bpos=4 dlpos:5 wait:1000 expect:dual=0 dlpos:4 wait:1000 expect:dual=0 expect:pos=4",
 	  "quick 7", "dual=1 sel=A apos=4 bpos=6", 2, false },
+	// While it runs: Up / Down and the zone keys go past them, or the selected channel could never get by
+	{ "11 dual watch: Up past a trunked channel", "chkind:5,p25tr quick 7 expect:bpos=4", "up", "dual=1 sel=A apos=6 bpos=4",
+	  1, false },
+	{ "11 dual watch: next zone, its first channel trunked", FIRST_OF_1_TRUNKED "quick 7", "zone+",
+	  "dual=1 sel=A azone=1 apos=2", 1, false },
+	{ "11 dual watch: Zones list, the zone's first channel trunked", FIRST_OF_1_TRUNKED "quick 7", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=1 apos=2", 4, false },
+	{ "11 dual watch: next zone, only a trunked channel", FIRST_OF_1_TRUNKED "zonesize:1,1 quick 7", "zone+",
+	  "dual=1 sel=A azone=2 apos=1", 1, false },
+	{ "11 dual watch: Zones list, only a trunked channel", FIRST_OF_1_TRUNKED "zonesize:1,1 quick 7",
+	  "ok 4 down ok wait:1000", "dual=1 sel=A azone=0 apos=3 toast=Can't_watch_that_channel", 4, false },
 };
 #endif
 
