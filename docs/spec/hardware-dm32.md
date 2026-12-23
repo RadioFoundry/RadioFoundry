@@ -731,6 +731,15 @@ word, with another transmitter near the channel, so the words compare but the co
 | Bit errors in the first voice frame | 131 | 227 | 481 | 490 |
 | Bit errors a call in the repeated copy | 95-103 | 54-73 | 90-93 | 113-161 |
 
+The same test at 15 and 30 Hz on a quiet channel, with a corrected receive level in the repeater, frames lost:
+
+| Signal | B03F (15 Hz) | B037 (30) |
+|---|---|---|
+| Strong, both slots | 1 of 2,466 | 5 of 2,466 |
+| Weak (-92 to -94 dBm), one slot | 26 of 1,188 | 23 of 1,188 |
+
+All of these are from builds that also correct how the repeater's receiver settles after its own burst.
+
 RadioFoundry takes 30 Hz in DMR: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about as few frames
 as at 15 Hz. These are set-up A's. Set-up B (8.10) takes the same 7E=B037 in DMR, not measured there. A P25 or NXDN
 session sets 7E=B03F (15 Hz) on both set-ups: those modes send continuously, and their transmit path (8.11) was measured
