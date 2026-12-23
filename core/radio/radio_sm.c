@@ -199,6 +199,9 @@ static void step_update(radio_sm_t *sm)
 static void changed(radio_sm_t *sm)
 {
 	step_update(sm);	// every change that can move the width comes here
+#if PREKEY
+	sm->view.tx_hold = sm->pre_ms != 0;
+#endif
 	sm->serial++;
 }
 
@@ -1925,11 +1928,7 @@ static bool permit_busy(void)
 // The board's beeps sound while it transmits a digital mode
 static inline bool permit_on_air(void)
 {
-#ifdef RFOUNDRY_BEEP_BY_CAPS
-	return (board.caps & CAP_BEEP_NOT_ON_AIR) == 0;
-#else
-	return !RFOUNDRY_BEEP_BEFORE_KEY;
-#endif
+	return !RFOUNDRY_BEEP_BEFORE_KEY || (board.caps & CAP_BEEP_NOT_ON_AIR) == 0;
 }
 
 // Whether it sounds on this channel: the radio's own tone when the setting is the default (and the talk permit is on),
@@ -7178,6 +7177,7 @@ static void prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 	sm->pre_go = 1;
 #if CONFIG_P25_TRUNK
 	if (sm->p25_req) {
+		changed(sm);
 		return;
 	}
 #endif
@@ -7999,6 +7999,9 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 		p25t_ptt_drop(sm);
 #endif
 		changed(sm);
+		if (sm->retune_pending) {
+			tune(sm, now_ms);	// as fm_tx_end: receive settings changed while the tone played
+		}
 		return;
 	}
 #endif
@@ -11145,12 +11148,15 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		beep(sm, b);
 	}
 	beep_service(shared, now_ms);
-#if CONFIG_DMR || (CONFIG_AIR && (PREKEY || CONFIG_BEEP))
-	if (sm->view.state != RS_TX && sm->pre_ms == 0
-#if CONFIG_DMR
-	    && !dmr_tx_phase(dmr_call_view()->phase)
+#if RFOUNDRY_BEEP_BEFORE_KEY && (CONFIG_DMR || CONFIG_AIR)
+	bool spk_keep = sm->view.state == RS_TX;
+#if PREKEY
+	spk_keep = spk_keep || sm->pre_ms != 0;
 #endif
-	    ) {
+#if CONFIG_DMR
+	spk_keep = spk_keep || dmr_tx_phase(dmr_call_view()->phase);
+#endif
+	if (!spk_keep) {
 		speaker_hold(false);
 	}
 #endif
@@ -11182,7 +11188,11 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_APRS_AFSK
 		aprs = sm->aprs_phase != APRS_RF_OFF;
 #endif
-		if (sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm)) {
+		bool busy = sm->view.state == RS_TX || sm->hotspot || BENCH_HELD(sm);
+#if PREKEY
+		busy = busy || sm->pre_ms != 0;	// PTT is down: a tune would drop it
+#endif
+		if (busy) {
 			sm->retune_due = false;
 			sm->retune_pending = true;
 		} else if (!aprs) {

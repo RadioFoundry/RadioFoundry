@@ -8384,13 +8384,37 @@ static void permit_air(bool (*gate)(bool tx_start))
 	uint16_t number = sm.view.channel_number;
 	req(RREQ_PTT, 1);
 	run(40);
-	CHECK(!hw.keyed);
+	CHECK(!hw.keyed && sm.view.tx_hold);
 	req(RREQ_ZONE_POS, 0);
 	run(300);
-	CHECK(sm.view.state == RS_TX && hw.keyed && sm.view.channel_number == number);
+	CHECK(sm.view.state == RS_TX && hw.keyed && sm.view.channel_number == number && !sm.view.tx_hold);
 	req(RREQ_PTT, 0);
 	run(1500);
 	CHECK(sm.view.state == RS_IDLE);
+
+	// A reference trim's tune due while the tone plays waits as on air: PTT isn't dropped, the tune follows the over
+	req(RREQ_RETUNE, 0);
+	run(RADIO_RETUNE_SETTLE_MS - 30);
+	int tunes = hw.rx_calls;
+	req(RREQ_PTT, 1);
+	run(60);
+	CHECK(!hw.keyed && sm.view.tx_hold && sm.retune_pending && hw.rx_calls == tunes);
+	run(300);
+	CHECK(sm.view.state == RS_TX && hw.keyed && sm.retune_pending);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE && !sm.retune_pending && hw.rx_calls > tunes);
+	// ... or the release, when nothing keyed
+	req(RREQ_RETUNE, 0);
+	run(RADIO_RETUNE_SETTLE_MS - 30);
+	tunes = hw.rx_calls;
+	req(RREQ_PTT, 1);
+	run(60);
+	CHECK(!hw.keyed && sm.retune_pending && hw.rx_calls == tunes);
+	req(RREQ_PTT, 0);
+	run(20);
+	CHECK(!sm.retune_pending && !sm.view.tx_hold && hw.rx_calls > tunes);
+	run(1000);
 
 	// Let go while the tone plays: nothing keys
 	calls = hw.tx_calls;

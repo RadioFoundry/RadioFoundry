@@ -588,11 +588,11 @@ static void tx_block(const int16_t *mic)
 	replaced = replaced || tone_active || tone_mute;
 #endif
 	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
-	bool tx_start = cb_gate_fresh && !replaced;
-	if (tx_start) {
-		cb_gate_fresh = false;
-	}
-	bool mute = !replaced && gate != NULL && gate(tx_start);
+	// Asked for the transmission's first block all the same: the mic path settles from there, under a tone too
+	bool tx_start = cb_gate_fresh;
+	cb_gate_fresh = false;
+	bool closed = gate != NULL && (tx_start || !replaced) && gate(tx_start);
+	bool mute = closed && !replaced;
 	stats.tx_mic_muted += mute;
 	if (test) {
 		test_block(scaled);

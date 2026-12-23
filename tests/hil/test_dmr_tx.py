@@ -466,7 +466,6 @@ PERMIT_LEVEL_DB = 1.5     # a header's level against the over's median (a beep o
 PERMIT_MUTED_BLOCKS = 6   # the permit's blocks after its first (7 x 20 ms), at least: its echo after it adds 3 more
 
 
-@pytest.mark.feature("beep")
 @pytest.mark.feature("dmr_voice")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
@@ -484,6 +483,8 @@ def test_host_link_idle_after_tx(radio, sdr_bench, pytestconfig):
     assert mode == "idle", f"host link mode {mode!r} after the over"
 
 
+@pytest.mark.feature("beep")
+@pytest.mark.feature("dmr_voice")
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_or_modem

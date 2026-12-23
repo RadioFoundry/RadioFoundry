@@ -58,7 +58,6 @@
 // start tone wait before keying (docs/spec/radio-features.md 4.0)
 #ifndef RFOUNDRY_BEEP_BEFORE_KEY
 #define RFOUNDRY_BEEP_BEFORE_KEY	1
-#define RFOUNDRY_BEEP_BY_CAPS	1	// the host tests' boards: their caps say which, a radio's trait does alone
 #endif
 
 #endif

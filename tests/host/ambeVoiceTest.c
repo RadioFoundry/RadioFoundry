@@ -869,6 +869,22 @@ static void testMicGate(void)
 	CHECK(gateStarts == 2, "tx_start %d times in two transmissions", gateStarts);
 	src->end(src->ctx);
 	block();
+	// A start tone in place of the mic: told at the tone's first block, not again when the mic follows it. The tone
+	// itself isn't muted
+	static const beep_seg_t one[] = { { 1000, 40 } };
+	gate = true;
+	src->begin(src->ctx);
+	ambeVoiceTxTone(one, 1, false);
+	block();
+	ambeVoiceGetStats(&st);
+	CHECK(gateStarts == 3 && st.tx_mic_muted == 0, "tone: tx_start %d, muted %u", gateStarts, (unsigned)st.tx_mic_muted);
+	for (int n = 0; n < 12; n++)
+		block();
+	ambeVoiceGetStats(&st);
+	CHECK(gateStarts == 3 && st.tx_mic_muted > 0, "after it: tx_start %d, muted %u", gateStarts, (unsigned)st.tx_mic_muted);
+	gate = false;
+	src->end(src->ctx);
+	block();
 	ambeVoiceSetMicGate(NULL);
 }
 
