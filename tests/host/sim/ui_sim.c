@@ -478,7 +478,7 @@ static bool long_diag_line(uint8_t i, char *buf, uint8_t len)
 {
 	if (i >= SIM_DIAG_LINES)
 		return false;
-	snprintf(buf, len, "flash EF4018 cal factory rf A more L%02u", i);
+	snprintf(buf, len, "%-59s L%02u", "flash EF4018 cal factory rf A and more counters to the end", i);
 	return true;
 }
 static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };

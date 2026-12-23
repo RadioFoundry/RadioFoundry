@@ -4276,7 +4276,7 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->tiny != NULL ? L->tiny : L->small;	// small print: as many lines as fit
-	char buf[40];
+	char buf[64];	// a board line as long as the debug link gives it (cmd_get_diag)
 	sbuf_t b;
 	int y = 0;
 
