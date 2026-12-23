@@ -11,7 +11,7 @@ MCU_DEFS += -DCONFIG_GD77_TX=$(if $(filter y,$(CONFIG_GD77_TX)),1,0)
 # The radio's languages: off, as the image doesn't fit the flash below the codec slot with them (11 KB over with
 # Spanish); the maximal configuration leaves them off too
 CONFIG_LANG_ES ?= n
-MAXIMAL_SKIP := LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH
+MAXIMAL_SKIP := LANG_ES LANG_IT LANG_FR LANG_PT LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_PT LANG_DEFAULT_ZH
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): off by default, and off in ci's maximal configuration
 CONFIG_AM_RX ?= n

@@ -405,6 +405,12 @@ radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/cal
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_SATELLITE_TLE=1 -o $@ $(RCORE) -lm $(CRC16)
 
+# The radio core's task around the state machine: settings and requests from other tasks, also with a full queue (the RTOS
+# and the state machine stubbed)
+TESTS   += radioTaskTest
+radioTaskTest: radioTaskTest.c $(CORE)/radio/radio_task.c $(wildcard $(CORE)/radio/*.h) $(wildcard stubs/radio_task/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -DCONFIG_SATELLITE_TLE=0 -o $@ radioTaskTest.c
+
 # The same with a modem that plays the voice itself (CAP_MODEM_VOICE): the speaker path during a call
 TESTS   += radioCoreTestModemVoice
 radioCoreTestModemVoice: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
@@ -707,11 +713,12 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest tapStreamTest radioCoreTestAir radioCoreTestAirModemVoice \
+run-core: radioCoreTest radioTaskTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest tapStreamTest radioCoreTestAir radioCoreTestAirModemVoice \
           adcPcmTest sampleTapTest lineTapTest lineTonesTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerKeyTest boardBandTest batteryTest afskTonegenTest imageStampTest imageStampTestKept bt01Test btDevTest radioCoreTestYsfAprs
 	./aprsRadioTest
 	./afskTonegenTest
 	./radioCoreTest
+	./radioTaskTest
 	./radioCoreTestModemVoice
 	./radioCoreTestNoAm
 	./radioCoreTestP25
@@ -1972,9 +1979,11 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest nandStoreTest
+run-settings: settingsTest spiNorTest dataFlashStm32Test dataFlashHrc7000Test spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest nandStoreTest
 	./settingsTest
 	./spiNorTest
+	./dataFlashStm32Test
+	./dataFlashHrc7000Test
 	./spiNandTest
 	./spiNandLutTest
 	./spiNandBbtTest
@@ -2024,6 +2033,23 @@ spiNorTest: spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c $(ROOT)/drivers
             $(ROOT)/drivers/bus/spi_bus.h $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c \
 		$(CORE)/storage/storage.c $(CORE)/settings/settings.c
+
+# The same model under each platform's data flash file, as a radio starts: settings, codeplug and factory calibration on
+# parts of every maker, and nothing written to a chip that isn't accepted
+TESTS   += dataFlashStm32Test dataFlashHrc7000Test
+DATA_FLASH := dataFlashTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c $(CORE)/storage/storage.c $(CORE)/settings/settings.c
+DATA_FLASH_DEPS := spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.h $(ROOT)/drivers/flash/flash_parts.h \
+                   $(wildcard stubs/data_flash/*.h $(CORE)/storage/*.h $(CORE)/settings/*.h)
+
+dataFlashStm32Test: $(DATA_FLASH) $(ROOT)/platform/stm32f4/spi_flash/spi_flash.c \
+                    $(ROOT)/boards/uv380_family/calibration_uvf.c $(DATA_FLASH_DEPS)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Istubs/data_flash -I$(ROOT)/platform/stm32f4 -I$(ROOT)/boards/uv380_family -I. \
+		-Wshadow -o $@ $(filter-out spiNorTest.c,$(filter %.c,$^))
+
+dataFlashHrc7000Test: $(DATA_FLASH) $(ROOT)/platform/hrc7000/flash_spi0.c \
+                      $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(DATA_FLASH_DEPS)
+	$(CC) $(CFLAGS) -DTEST_HRC7000=1 -I$(ROOT)/hal -Istubs/data_flash -include stubs/data_flash/platform.h -I. \
+		-Wshadow -o $@ $(filter-out spiNorTest.c,$(filter %.c,$^))
 
 # The SPI NAND driver against a model of the chip at the bus: ID, page reads through the cache, ECC status, bad-block
 # marks, a chip that stays busy or doesn't answer; program loads, internal data moves, erase, the block lock, the write
