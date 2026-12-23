@@ -343,8 +343,8 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   its last block zeroed and every other octet as sent, with A set in the header or not. On a chip marked
   `udt_crc_zeroed` in its board's port the engine rebuilds it over all the blocks, inverted when one of them failed; a
   CRC the chip left in place stays, and a block missing or another frame between them leaves the zeros, so the stack's
-  check fails. Measured on one-block messages. Not yet checked: whether PROP bit 6 reports a UDT whose own CRC is
-  wrong, and messages of 2 to 4 blocks.
+  check fails. PROP bit 6 on the last block also reports a UDT whose own CRC is wrong. Checked with messages of 1 to 4
+  blocks, good and damaged (`test_t3_sdata_rx`).
 - The chip reports a voice call by its header (each repeat, when the board has DMR_CALL_OPTION report them), or by
   the first superframe's LC on a late entry. From there the engine reports a voice burst without payload every
   60 ms, from burst A (a late entry's LC is burst A itself), at most 4 catching up at once, until the terminator,
