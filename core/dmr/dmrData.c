@@ -31,7 +31,8 @@ static bool    rxCollecting = false;
 static uint8_t rxBlocksReceived;
 static uint16_t rxBytes;
 
-static void putId(uint8_t *p, uint32_t id)
+// noinline: LTO would copy it into its callers, which costs flash
+static __attribute__((noinline)) void putId(uint8_t *p, uint32_t id)
 {
 	p[0] = (id >> 16) & 0xFF;
 	p[1] = (id >> 8) & 0xFF;
@@ -60,7 +61,8 @@ static uint32_t getU32(const uint8_t *p)
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
-uint32_t dmrDataIdAddress(bool group, uint32_t id)
+// noinline: LTO would copy it into its callers, which costs flash
+__attribute__((noinline)) uint32_t dmrDataIdAddress(bool group, uint32_t id)
 {
 	return ((uint32_t)(group ? CAI_NETWORK_GROUP : CAI_NETWORK_INDIVIDUAL) << 24) | (id & 0xFFFFFF);
 }
@@ -427,7 +429,7 @@ int dmrDataPacketBursts(int length, uint8_t blockType)
 	return 1 + extra + blocks;
 }
 
-// Unconfirmed packet of Rate 1/2, Rate 3/4 or Rate 1 blocks, preceded by preamble CSBKs
+// Unconfirmed or raw short-data packet of Rate 1/2, Rate 3/4 or Rate 1 blocks, preceded by preamble CSBKs
 int dmrDataBuildPacket(uint8_t dpf, uint8_t sap, bool group, uint32_t dst, uint32_t src,
 						const uint8_t *data, int length, uint8_t blockType, int preambles, dmrBurst_t *out, int maxBursts)
 {
@@ -444,7 +446,8 @@ int dmrDataBuildPacket(uint8_t dpf, uint8_t sap, bool group, uint32_t dst, uint3
 	int bursts = preambles + 1 + extra + blocks;
 	uint8_t buf[12];
 
-	if ((length <= 0) || (padOctets > 31) || ((blocks + extra) > 127) || (bursts > maxBursts) ||
+	if ((length <= 0) || (padOctets > 31) || ((blocks + extra) > ((dpf == DMR_DPF_RAW_SHORT) ? 63 : 127)) ||
+			(bursts > maxBursts) ||
 			((blocks * blockLen) > DMR_DATA_MAX_PACKET))
 	{
 		return 0;
@@ -452,13 +455,21 @@ int dmrDataBuildPacket(uint8_t dpf, uint8_t sap, bool group, uint32_t dst, uint3
 
 	out += dmrDataBuildPreambles(group, dst, src, preambles, 1 + extra + blocks, out);
 
-	// Figure 8.3, unconfirmed data header
-	buf[0] = (group ? 0x80 : 0x00) | ((padOctets & 0x10) ? 0x10 : 0x00) | (dpf & 0x0F);
-	buf[1] = (sap << 4) | (padOctets & 0x0F);
+	if (dpf == DMR_DPF_RAW_SHORT)
+	{
+		buf[0] = (group ? 0x80 : 0x00) | ((((blocks + extra) >> 4) & 0x03) << 4) | DMR_DPF_RAW_SHORT;
+		buf[1] = (sap << 4) | ((blocks + extra) & 0x0F);
+	}
+	else
+	{
+		// Figure 8.3, unconfirmed data header
+		buf[0] = (group ? 0x80 : 0x00) | ((padOctets & 0x10) ? 0x10 : 0x00) | (dpf & 0x0F);
+		buf[1] = (sap << 4) | (padOctets & 0x0F);
+	}
 	putId(&buf[2], dst);
 	putId(&buf[5], src);
-	buf[8] = 0x80 | (blocks + extra);// Full message; the privacy header is one of the blocks to follow
-	buf[9] = 0x00;// FSN: unconfirmed single fragment
+	buf[8] = (dpf == DMR_DPF_RAW_SHORT) ? 0x01 : (0x80 | (blocks + extra));
+	buf[9] = (dpf == DMR_DPF_RAW_SHORT) ? (padOctets * 8) : 0x00;
 	addCRC16(buf, 0xCC);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 

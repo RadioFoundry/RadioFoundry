@@ -11,6 +11,10 @@
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+#include "radio/dual_power.h"
+#include "storage/storage.h"
+#endif
 #include "radio/host_tx.h"
 #include "hal_dtmf.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
@@ -5075,7 +5079,10 @@ static void dual_keep_save(radio_sm_t *sm, uint8_t i)
 
 static void dual_keep_load(radio_sm_t *sm, uint8_t i)
 {
-	keep_load(sm, &sm->dual_keep[i]);
+	radio_dual_keep_t *k = &sm->dual_keep[i];
+	if (k->valid && k->temp_power && !sm->view.vfo && k->power == sm->view.ch.power)
+		k->temp_power = false;	// the receiver was away when this power became permanent
+	keep_load(sm, k);
 }
 #endif
 
@@ -7701,6 +7708,13 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	// A retune while the test list is up must never turn test PTT into a voice call or a trunking request.
+	if (radio_p25_pattern() && (sm->view.ch.mode != RADIO_MODE_P25 || radio_p25_trunked())) {
+		deny(sm, TXDENY_MODE);
+		return;
+	}
+#endif
 	bool was_rx = sm->view.state == RS_RX;
 	uint8_t reason = tx_check(sm);	// before the reception ends: busy channel lockout asks if the squelch is open
 	end_reception(sm, now_ms);
@@ -8758,7 +8772,8 @@ static void clamp_settings(radio_settings_t *s)
 }
 
 // The radio core's settings as kept in the settings store (docs/spec/settings-store.md 3); the defaults if never set
-static void settings_to_radio(const settings_t *st, radio_settings_t *s)
+// noinline: LTO would copy it into its callers, which costs flash
+static __attribute__((noinline)) void settings_to_radio(const settings_t *st, radio_settings_t *s)
 {
 	radio_settings_default(s);
 	if (st->roam_stored == 1) {
@@ -8959,6 +8974,31 @@ static uint32_t zone_sum(const radio_sm_t *sm)
 #endif
 #endif
 
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+static uint32_t power_save_serial;
+static uint16_t power_save_channel;
+
+// Called by the storage worker with the channel write still under the storage lock.
+void radio_dual_power_saved(uint16_t channel)
+{
+	power_save_serial = codeplug_serial();
+	power_save_channel = channel;
+}
+
+// Only a Quick power save to a different memory can leave the current power in place.
+// Other writes and explicit settings reloads retain their usual reset behavior.
+static bool other_power_saved(const radio_sm_t *sm, uint32_t serial)
+{
+	if (!dual_running(sm) || sm->view.vfo || !sm->temp_power || serial == sm->codeplug_serial)
+		return false;
+	storage_lock();
+	bool keep = power_save_serial == serial && power_save_channel != 0 &&
+		    power_save_channel != sm->view.channel_number;
+	storage_unlock();
+	return keep;
+}
+#endif
+
 static void reload(radio_sm_t *sm, uint32_t now_ms)
 {
 	settings_t *st = &st_copy;
@@ -8969,7 +9009,12 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	sm->roam_dirty = true;
 #endif
 	sm->reload_pending = false;
-	sm->codeplug_serial = codeplug_serial();
+	uint32_t serial = codeplug_serial();
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	bool keep_power = other_power_saved(sm, serial);
+	uint8_t power = sm->view.power, stored = sm->view.ch.power;
+#endif
+	sm->codeplug_serial = serial;
 	sm->view.source = codeplug_source();
 #if CONFIG_DMR
 	// The cached names may be gone or new now ("" is cached too): a contact added after its ID was heard or called
@@ -8997,6 +9042,13 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	load_own_id(sm);
 	select_position(sm, zi, number, pos);
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (keep_power && sm->have_channels && sm->view.channel_number == number && sm->view.ch.power == stored) {
+		sm->view.power = power;
+		sm->temp_power = true;
+		set_temporary(sm);
+	}
+#endif
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
 	if (sm->scan.kind == SCAN_ZONE && zone_sum(sm) != sum) {
 		scan_stop(sm, false, now_ms);
