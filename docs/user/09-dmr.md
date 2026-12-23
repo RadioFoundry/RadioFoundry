@@ -180,7 +180,7 @@ names everyone else.
 
 ### Contacts for one mode
 
-A contact can be for every mode, for some modes, or for one trunked system. DMR, P25 and NXDN number their talkgroups and
+A contact can be for every mode, for some modes, or for one of the codeplug's systems. DMR, P25 and NXDN number their talkgroups and
 radios separately, so the same number can be a different talkgroup or person on each of them.
 
 On a DMR, P25 or NXDN channel, Contacts, Find and the talk target picker show the contacts for that mode and the contacts
@@ -188,8 +188,11 @@ for every mode. The TX contact list in a channel's settings follows the mode of 
 channel, the lists show every contact.
 
 When a list leaves contacts out, it has the row **Show all contacts**. Press **OK** on the row to see every contact, and
-press **OK** again to go back. Once you type to find a contact, the row is the last one, and it appears only when the
+press **OK** on the row again to go back. Once you type to find a contact, the row is the last one, and it appears only when the
 hidden contacts have a match. The lists follow the mode again the next time you open them from Home.
+
+A list that is open stays as it is when a scan or the channel knob changes the channel. To see the contacts for the new
+channel's mode, open the list again.
 
 <img src="../ux/screens/160x120i5/contacts_by_mode.png" width="200" alt="Contacts with the row Show all contacts">
 
@@ -219,7 +222,8 @@ Make a contact on the radio from Contacts, a number or a call:
 
 The radio refuses a contact that is already there ("Already a contact: ..."). The same number can be saved again for
 another mode or system. Editing or deleting a stored contact is
-not built yet: use qdmr. A codeplug write from a CPS replaces the contacts you made on the radio, so read the codeplug
+not built yet: use qdmr. If you change a contact's ID or the order of the contacts in qdmr, those contacts are for every
+mode again. The Codeplug Editor keeps a contact's mode but doesn't show it. A codeplug write from a CPS replaces the contacts you made on the radio, so read the codeplug
 into the CPS first.
 
 ## Private calls
