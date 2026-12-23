@@ -21,8 +21,8 @@ On Windows, load the session helpers first (Git for Windows, Python 3.11 or late
 
 ```
 . tools/winbin/env.ps1
-py -3 -m pip install -r site/requirements.txt
-py -3 site/build.py --serve
+python3 -m pip install -r site/requirements.txt
+python3 site/build.py --serve
 ```
 
 Use `--serve` to test the Satellite TLE Update page locally. A plain static server cannot provide its `/api/amsat-tle` proxy.
