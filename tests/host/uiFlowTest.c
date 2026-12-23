@@ -1781,6 +1781,9 @@ static const flow_t flows_k[] = {
 	  "count=30 focus=Show_all_contacts shows=Off hides=USA", 1, false },
 	{ "S show all lasts under Contacts", "ctscope:1-2,2 ok 1 down ok down ctx", "back", "screen=contacts count=32", 1,
 	  false },
+	// Talk to, opened over Contacts' last row, switches Show all off: the list below comes back shorter
+	{ "S Back to a Contacts list that got shorter: its last row", "ctscope:2-20,2 ok 1 down ok up up expect:focus=All_call tt up up up ok",
+	  "back", "screen=contacts focus=All_call focusid=16777215", 1, false },
 	{ "S show all is off after Home", "ctscope:1-2,2 ok 1 down ok long:back", "ok 1", "count=30 hides=USA", 2, false },
 	{ "S typed, the only match left out: the row says so", "ctscope:2,2 ok 1", "9 6 7 5 3",
 	  "count=1 focus=Show_all_contacts hides=World", 5, false },

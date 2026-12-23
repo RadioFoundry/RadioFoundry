@@ -109,6 +109,7 @@ ui_frame_t *ui_frame(void) { return &stack[sp]; }
 uint8_t ui_depth(void) { return sp; }
 void ui_dirty(void) { dirty = true; }
 static void update_focus_target(void);
+static void filter_reread(void);
 void ui_focus_changed(void) { update_focus_target(); }
 
 void ui_toast(const char *text)
@@ -248,7 +249,7 @@ void ui_pop(void)
 	if (sp > 0)
 		sp--;
 	if (ui_scr[stack[sp].scr]->flags & SF_FILTER)
-		ui_filter_rebuild();
+		filter_reread();
 #if CONFIG_ZONE_EDIT
 	ui_menus_resume();
 #endif
@@ -376,6 +377,15 @@ void ui_filter_rebuild(void)
 		WALK_I = last;	// the cursor starts there
 }
 
+// The rows again under a focus that stays, on the last row when the list got shorter than it
+static void filter_reread(void)
+{
+	ui_frame_t *f = &stack[sp];
+	ui_filter_rebuild();
+	if (f->focus >= filter_n)
+		f->focus = filter_n > 0 ? (uint16_t)(filter_n - 1u) : 0;
+}
+
 void ui_filter_reset(void)
 {
 	filter_keys[0] = 0;
@@ -457,9 +467,7 @@ void ui_show_all_flip(void)
 		if (!ui_contacts_all)
 			f->focus = row;	// still on this row; switched on, a contact takes its place
 	} else {
-		ui_filter_rebuild();
-		if (f->focus >= filter_n)
-			f->focus = (uint16_t)(filter_n - 1u);	// this row, the last under typed keys
+		filter_reread();	// still on this row, the last under typed keys
 	}
 	if (!ui_contacts_other)
 		f->focus = 0;	// the channel's mode is another one now, and this list has them all
@@ -3004,11 +3012,8 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 				ui_toast(TR(ZONE_TOAST_WAS_DELETED, "That zone was deleted"));
 			}
 		}
-		ui_frame_t *f = &stack[sp];
-		if (ui_scr[f->scr]->flags & SF_FILTER) {
-			ui_filter_rebuild();
-			if (f->focus >= ui_filter_count())
-				f->focus = ui_filter_count() > 0 ? (uint16_t)(ui_filter_count() - 1u) : 0;
+		if (ui_scr[stack[sp].scr]->flags & SF_FILTER) {
+			filter_reread();
 #if CONFIG_ZONE_EDIT
 			ui_menus_resume();
 #endif
