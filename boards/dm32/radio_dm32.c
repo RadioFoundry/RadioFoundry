@@ -525,9 +525,12 @@ static void aprs_listen_route(bool on);
 #ifndef BOARD_AFSK_AMP_PER_LEVEL
 #define BOARD_AFSK_AMP_PER_LEVEL 9
 #endif
+#ifndef BOARD_AFSK_MARK_Q12
+#define BOARD_AFSK_MARK_Q12 6129
+#endif
 static const hrc_afsk_board_t afsk_board = {
 	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = BOARD_AFSK_AMP_PER_LEVEL,
-	.mark_q12 = 6129,
+	.mark_q12 = BOARD_AFSK_MARK_Q12,
 	.tap_level = 99,	// SDR bench: 1 kHz at 13800 gave 870 Hz rms
 };
 #endif
