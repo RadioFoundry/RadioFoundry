@@ -944,12 +944,21 @@ bool dmr_iddb_lookup(uint32_t id, char *out, size_t len)
 	snprintf(out, len, "QD9XYZ Robert Longname Springfield");
 	return true;
 }
+static uint32_t list_reads;
 bool codeplug_listen_list(uint16_t index, listen_list_t *out)
 {
-	if (index != 1 && index != 2) {
+	list_reads++;
+	if (index < 1 || index > 3) {
 		return false;
 	}
 	memset(out, 0, sizeof(*out));
+	if (index == 3) {		// with the contact added
+		strcpy(out->name, "Added");
+		out->count = 2;
+		out->contacts[0] = 1;
+		out->contacts[1] = 4;
+		return true;
+	}
 	if (index == 2) {		// a private contact first: no talk target, the default skips it
 		strcpy(out->name, "Joe first");
 		out->count = 2;
@@ -8530,7 +8539,29 @@ static void test_p25_rx(void)
 	sm.view.ch.system = 3;
 	run(300);
 	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0);
+	// ... until the channel has another contact: the caller, mode and system are the same
 	sm.view.ch.contact = 0;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	// So does a private contact of its RX group list, read once for the caller
+	uint32_t lists0 = list_reads, finds1 = contact_finds;
+	sm.view.ch.listen_list = 3;
+	run(300);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Pat P25") == 0 && list_reads == lists0 + 1 && contact_finds == finds1);
+	// A talk group with the caller's number is not the caller
+	added_contact.type = CONTACT_GROUP;
+	added_contact.scope = 0;
+	sm.view.ch.contact = 4;
+	sm.view.ch.listen_list = 0;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	sm.view.ch.contact = 0;
+	sm.view.ch.listen_list = 3;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	added_contact.type = CONTACT_PRIVATE;
+	added_contact.scope = CONTACT_SCOPE_NXDN;
+	sm.view.ch.listen_list = 0;
 	sm.view.ch.system = 7;
 	run(300);
 	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');

@@ -403,7 +403,8 @@ typedef struct {
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
 	uint32_t air_name_id;		// the caller ID RADIO_AIR_SRC_NAME(view) was looked up for (0: none; a reload clears it)
-	uint8_t air_name_mode, air_name_sys;	// ... in this mode (CONTACT_SCOPE_*), on this system
+	uint8_t air_name_mode, air_name_sys;	// ... in this mode (CONTACT_SCOPE_*), on this system,
+	uint16_t air_name_contact, air_name_list;	// ... with this channel contact and RX group list
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
