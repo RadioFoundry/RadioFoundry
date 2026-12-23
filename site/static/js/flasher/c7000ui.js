@@ -18,7 +18,7 @@
 import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner, keyedError } from "./dom.js";
 import { hex, sha256, sleep, u32le } from "./bytes.js";
 import { SerialStream, Link, CableError, probe, parseFrames, serialSupported, choosePort, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
-import { CABLE_UARTS, Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
+import { CABLE_UARTS, OK, BADSUM, BADOP, TOOLONG, Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
 import * as c7 from "./c7000.js";
 import { nandSize } from "./nandparts.js";
 import { openVendorFile, describe as describeVendorFile, analysisCandidate, whyNot } from "./vendorfile.js";
@@ -374,14 +374,18 @@ async function loaderGone(c) {
 	await sleep(S().fakeC7 ? 300 : 1500);
 	const lost = () => {
 		if (!s || c.stream !== s) throw new StubError("the cable was closed");
-		if (s.lost && !isRadioUsb(s.port?.getInfo?.())) throw new StubError("the cable was lost before the restart was confirmed");
+		if ((s.lost || s.fault) && !isRadioUsb(s.port?.getInfo?.())) throw new StubError("the cable was lost before the restart was confirmed");
 	};
 	lost();
 	const stub = new Stub(s, { log: (l) => c.log.add(l) });
 	await stub.drain(100, 1000);
-	// any status is the loader's; other bytes can be the radio starting
-	const runs = await stub.request(0x01, new Uint8Array(0), { retries: 3, timeout: 400 }).then(() => true, (e) => !!(e.status || e.answered));
+	// the loader's own statuses only: other bytes can be the radio starting, or a cable that echoes the request
+	const status = await stub.request(0x01, new Uint8Array(0), { retries: 3, timeout: 400 }).then(() => OK, (e) => {
+		if (!e.transport && !e.status) throw e;		// the request didn't go out: silence would say nothing
+		return e.status || e.answered;
+	});
 	lost();
+	const runs = [OK, BADSUM, BADOP, TOOLONG].includes(status);
 	if (runs) throw new StubError("the loader still answers, so the radio was not restarted");
 }
 
@@ -1226,10 +1230,8 @@ async function restartRadio() {
 		c.log.add(`the radio was not restarted: ${e.message}`);
 		return left() ? null : false;	// refused, or not confirmed
 	} finally {
-		if (S().c7 === c) {
-			holdBack(false);
-			await busy(false);
-		}
+		if (S().c7 === c) holdBack(false);
+		if (S().c7 === c || !S().writing) await busy(false);	// not while the next step has a transfer of its own
 	}
 	if (left()) return null;
 	await dropC7();

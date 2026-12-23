@@ -2033,23 +2033,42 @@ test("the restart is confirmed only by a loader that is silent on a cable that i
 	await assert.rejects(c7ui.restartLeft(), /lost before the restart was confirmed/);
 	r.stream.lost = false;
 	Stub.prototype.request = request;
+	// the cable takes no data: nothing was asked, so nothing is confirmed
+	Object.assign(r.faults, { resetDamage: 1 });
+	const answer = (make) => async function (op, p, o) {
+		if (op === 0x01 && o?.timeout === 400) throw make();
+		return request.call(this, op, p, o);
+	};
+	Stub.prototype.request = answer(() => new Error("stalled"));
+	await assert.rejects(c7ui.restartLeft(), /stalled/);
 	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
 	assert.ok(!state.writing);
+	// a cable that echoes the request: no loader in that
+	r.faults.resetSilent = false;
+	Stub.prototype.request = answer(() => Object.assign(new Error("refused: status 0x1"), { status: 0x01 }));
+	await c7ui.restartLeft();
+	assert.deepEqual(r.events.filter((e) => /^reset/.test(e)), ["reset"]);
 });
 
 test("Start Over while a restart is confirmed: the next session keeps its cable and nothing is drawn", async (t) => {
 	const { r, state, forwards } = await bothComplete(t);
 	state.navBack = new El("button");
+	const leaving = new Set(), win = { ...globalThis.window };
+	t.after(() => Object.assign(globalThis.window, win));
+	Object.assign(globalThis.window, { addEventListener: (ev, f) => leaving.add(f), removeEventListener: (ev, f) => leaving.delete(f) });
 	const box = c7ui.connectView();
 	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
 	forwards.at(-1)[0].click();
 	await until(() => r.events.join(), () => r.events.includes("reset"));
 	assert.equal(state.navBack.disabled, true);
 	const n = forwards.length;
+	assert.ok(leaving.size, "closing the page asks first");
+	state.writing = false;
 	state.c7 = null;		// as Start Over leaves it, then the next step takes the cable
 	c7ui.adoptCable(r.stream, {}, null);
 	await sleep(3500);
 	assert.equal(state.c7.stream, r.stream);
+	assert.equal(leaving.size, 0, "and no longer does");
 	assert.equal(forwards.length, n);
 	assert.doesNotMatch(box.textContent, /restarted into normal mode/);
 });
