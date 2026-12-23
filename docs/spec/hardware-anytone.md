@@ -298,7 +298,8 @@ On every model, register 0x3A is 0xE0 when receiving 25 kHz FM and 0x40 otherwis
 
 The RF chips and the calibration don't tell the models apart. The update mode does: it answers with a name, which lies
 in the program flash below our image, where no install writes. `d578uv_model_find` reads the name at start-up
-(`boards/d578uv/rf_plan.h`). The name's place there is confirmed on a GD32 PRO only:
+(`boards/d578uv/rf_plan.h`). A name shorter than its 7 bytes ends in a NUL; one that fills them has the version straight
+after it (`578UV2AV100`). Read from flash on a GD32 PRO and an AT32 PLUS; not yet on the other two:
 
 | Name | Model |
 |---|---|
