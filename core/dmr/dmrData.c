@@ -1472,6 +1472,7 @@ static struct
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
 	bool ignored;						// and some at a rate that isn't the packet's
+	uint8_t retries;					// selective retries of the held packet so far
 	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
 	dmrDataPrivacyHeader_t privacy;		// the first try's privacy header (a retry's says the same)
@@ -1503,6 +1504,7 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 	}
 	cnf.held = true;
 	cnf.retry = retry;
+	cnf.retries = retry ? (cnf.retries + 1) : 0;
 	cnf.unmatched = !p->firstTry && !retry;
 	cnf.arrived = 0;
 	cnf.ignored = false;
@@ -1535,17 +1537,26 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 			rxDecrypt(p);
 			return DMR_DATA_RX_PACKET;
 		}
-		// Still wrong with all of a retry's blocks in, on a modem that flags good blocks: one it took for good may be bad
-		if ((cnf.good == cnfAll()) || (clearedBitsOn && cnf.retry && (rxBlocksReceived >= p->blocksToFollow)))
+		if (clearedBitsOn && (cnf.retries >= 2))
 		{
-			cnf.held = false;
+			cnf.held = false;// that modem flags good blocks: one it took for good may be the bad one
 			return DMR_DATA_RX_NACK;
 		}
 	}
-	if (cnf.unmatched || (cnf.ignored && (cnf.arrived == 0)))
+	if (cnf.good == cnfAll())
 	{
-		// Its serial numbers needn't be ours to place, or the rate held is noise's: a NACK has the sender send the whole
-		// packet again
+		cnf.held = false;
+		return DMR_DATA_RX_NACK;
+	}
+	if (cnf.ignored && (cnf.arrived == 0) && ((cnf.good & (cnf.good - 1)) == 0))
+	{
+		// Nothing at a rate we can take: the one good block held was noise, or the packet is too long for us
+		cnf.held = false;
+		return DMR_DATA_RX_ERROR;
+	}
+	if (cnf.unmatched)
+	{
+		// Its serial numbers needn't be ours to place: a NACK has the sender send the whole packet again
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
@@ -1576,7 +1587,9 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	}
 	if (burst->dataType != cnf.dataType)
 	{
-		cnf.filled = 0;// only bad blocks, at another rate
+		rxBlocksReceived -= cnf.arrived;// only bad blocks, at another rate: noise
+		cnf.arrived = 0;
+		cnf.filled = 0;
 	}
 	cnf.dataType = burst->dataType;
 	p->dataType = burst->dataType;
@@ -1632,7 +1645,7 @@ dmrDataRxResult_t dmrDataRxConfirmedEnd(void)
 		return DMR_DATA_RX_NONE;
 	}
 	rxCollecting = false;
-	return (cnf.dataType != 0) ? confirmedFinish(&dmrDataRxPacket) : DMR_DATA_RX_RETRY;
+	return ((cnf.dataType != 0) || cnf.ignored) ? confirmedFinish(&dmrDataRxPacket) : DMR_DATA_RX_RETRY;
 }
 
 uint32_t dmrDataRxCrc9Mismatches(void)
