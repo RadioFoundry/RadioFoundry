@@ -658,6 +658,74 @@ static void test_tap_redirect(void)
 	sct_tap_stop(&t);
 }
 
+// A stop and a start with a request still out: its replies are dropped, never taken as the new request's
+static void test_tap_restart(void)
+{
+	static sct_tap_t t;
+	static sct_pkt_t p, old;
+	static int16_t ring[256], out[256];
+	uint16_t addr[96], v, len;
+	bool write;
+	uint32_t now = 1000;
+
+	memset(&t, 0, sizeof(t));
+	memset(tap_mem, 0, sizeof(tap_mem));
+	for (unsigned i = 0x0350; i < 0x0710 + 480u; i++)
+		tap_mem[i] = 0x1111;
+	tap_mem[0x10E4] = 0x0350 + 96;
+	tap_mem[0x1071] = 0x0170;
+	sct_tap_start(&t, ring, 256);
+	len = sct_tap_request(&t, &p, now);
+	tap_answer(&t, &p, len, now);
+	tap_mem[0x10E4] = 0x0350 + 192;
+	len = sct_tap_request(&t, &p, now += 2000);	// learns the pointer
+	tap_answer(&t, &p, len, now);
+	CHECK(sct_tap_request(&t, &old, now += 2000) != 0);	// samples: out as the tap starts again
+	CHECK(tap_fields(&old, 0, addr, 96, &write, &v) > 4);
+	sct_tap_stop(&t);
+	sct_tap_start(&t, ring, 256);
+	uint32_t n0 = t.samples;
+	CHECK(sct_tap_waiting(&t) && sct_tap_request(&t, &p, now) == 0);	// one request out at a time
+	tap_answer(&t, &old, 0, now);
+	CHECK(!sct_tap_waiting(&t) && t.samples == n0 && !t.have_ptr && sct_tap_read(&t, out, 256) == 0);
+	// The new run's first request: the pointer and the check, then its own samples
+	len = sct_tap_request(&t, &p, now += 2000);
+	CHECK(tap_fields(&p, len, addr, 96, &write, &v) == 3 && !write && addr[0] == 0x10E4);
+	tap_answer(&t, &p, len, now);
+	for (unsigned i = 0x0350; i < 0x0710 + 480u; i++)
+		tap_mem[i] = 0x2222;
+	tap_mem[0x10E4] = 0x0350 + 288;
+	for (int i = 0; i < 2; i++) {
+		len = sct_tap_request(&t, &p, now += 2000);
+		tap_answer(&t, &p, len, now);
+	}
+	uint16_t n = sct_tap_read(&t, out, 256);
+	CHECK(n > 0 && t.timeouts == 0 && t.refusals == 0);
+	for (uint16_t i = 0; i < n; i++)
+		CHECK(out[i] == 0x2222);
+
+	// The restore's check out as the tap starts again: it doesn't put the chip's word back under the new run
+	sct_tap_stop(&t);
+	CHECK(sct_tap_request(&t, &old, now += 2000) != 0);
+	sct_tap_start(&t, ring, 256);
+	tap_answer(&t, &old, 0, now);
+	for (int i = 0; i < 4; i++) {
+		len = sct_tap_request(&t, &p, now += 2000);
+		tap_fields(&p, len, addr, 96, &write, &v);
+		CHECK(len != 0 && !write);
+		tap_answer(&t, &p, len, now);
+	}
+	CHECK(tap_mem[0x1071] == 0x0170);
+	// A request lost across the start: dropped after its wait, then the new run's
+	CHECK(sct_tap_request(&t, &old, now += 2000) != 0);
+	sct_tap_stop(&t);
+	sct_tap_start(&t, ring, 256);
+	len = sct_tap_request(&t, &p, now += 50000);
+	CHECK(t.timeouts == 1 && tap_fields(&p, len, addr, 96, &write, &v) == 3 && addr[0] == 0x10E4);
+	tap_answer(&t, &p, len, now);
+	CHECK(t.have_ptr);
+}
+
 // A fill pointer out of the halves, or one standing still, counts as a stall (the link takes it as a miss)
 static void test_tap_stall(void)
 {
@@ -887,6 +955,52 @@ static void test_ring_rate(uint16_t rate)
 	      rg_mem[0x342A] == 1);
 	CHECK(sct_ring_request(&r, &p, now) == 0);
 	(void)nw;
+}
+
+// A stop or a start while a write is out: its answer comes after the new writes are queued and takes none of them off
+static void test_ring_late_ack(void)
+{
+	static const uint8_t refuse[8] = { 0x84, 0xA9, 0x61, 0x00, 0x02, 0x00, 0x17, 0x05 };
+	static sct_ring_t r;
+	static sct_pkt_t p;
+	static uint8_t buf[64];
+	uint32_t now = 1000000;
+
+	for (int refused = 0; refused < 2; refused++) {
+		memset(&r, 0, sizeof(r));
+		memset(rg_mem, 0, sizeof(rg_mem));
+		rg_mem[0x2BA8] = 0x2BAE;
+		rg_words = 0;
+		rg_word_us_x3 = 2500u;
+		rg_t0 = now;
+		sct_ring_start(&r, buf, sizeof(buf), 4800, 0x4800);
+		for (unsigned i = 0; i < 4; i++, now += 500)
+			rg_step(&r, &p, now);
+		// The gate's write is out as the ring stops: all four restores go after its answer
+		CHECK(sct_ring_request(&r, &p, now) != 0 && p.buf[7] == 0x3D && p.buf[8] == 0xE7 && p.buf[10] == 1);
+		sct_ring_stop(&r);
+		CHECK(!sct_ring_idle(&r) && sct_ring_request(&r, &p, now) == 0);
+		if (refused)
+			CHECK(sct_ring_reply(&r, refuse, sizeof(refuse), now));
+		else
+			rg_answer(&r, &p, now);
+		CHECK(rg_step(&r, &p, now += 500) == 0x3DE7);
+		// ... and a start in the middle of the restores: all five set-up writes
+		CHECK(sct_ring_request(&r, &p, now += 500) != 0);
+		sct_ring_start(&r, buf, sizeof(buf), 4800, 0x4800);
+		rg_answer(&r, &p, now);
+		static const uint16_t want[5] = { 0x1072, 0x3DD6, 0x342A, 0x3DE8, 0x3DE7 };
+		for (unsigned i = 0; i < 5; i++)
+			CHECK(rg_step(&r, &p, now += 500) == want[i]);
+		CHECK(rg_mem[0x3DE7] == 1 && rg_mem[0x3DD6] == 1);
+		// A write lost on the link after a stop: nothing of the new queue goes with it
+		sct_ring_stop(&r);
+		CHECK(sct_ring_request(&r, &p, now += 500) != 0);
+		now += 1000000;
+		for (unsigned i = 0; i < 8 && !sct_ring_idle(&r); i++, now += 500)
+			rg_step(&r, &p, now);
+		CHECK(sct_ring_idle(&r) && rg_mem[0x3DE7] == 0 && rg_mem[0x3DD6] == 0 && rg_mem[0x3DE8] == 0x800);
+	}
 }
 
 // A pattern as the chip slices it: a raised cosine pulse (roll-off 0.2), the timing tau of a symbol late, an offset of dc
@@ -1238,6 +1352,7 @@ static void test_ring(void)
 	test_ring_rate(4800);
 	test_ring_rate(2400);
 	test_ring_align();
+	test_ring_late_ack();
 }
 
 // The link (sct_link): the tap's replies in one bulk read, the samples into the tap's ring
@@ -6174,6 +6289,7 @@ int main(void)
 	test_spi_link();
 	test_spi_framed();
 	test_tap_redirect();
+	test_tap_restart();
 	test_tap_stall();
 	test_ring();
 	test_sct_air();
