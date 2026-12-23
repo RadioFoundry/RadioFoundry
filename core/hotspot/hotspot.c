@@ -62,6 +62,7 @@ static uint32_t first_frame_ms, last_net_ms;
 static bool enq_open;			// a call from the host is open on the queue side (no terminator yet)
 static uint8_t enq_lc[LC_LEN];
 static uint8_t enq_index;		// last voice burst index queued
+static bool enq_voice;			// ... and there is one since the call's header
 static uint8_t cur_lc[LC_LEN];		// the call on air
 // Not in CCM RAM with the other big buffers: the data service's bursts (one transmission's worth) took the room there
 static dmrBurst_t data_store[DMR_DATA_MAX_BURSTS];
@@ -677,6 +678,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			memcpy(enq_lc, info, LC_LEN);
 			enq_open = true;
 			enq_index = 5;	// burst A next
+			enq_voice = false;
 			last_net_ms = now_ms;
 			return 0;
 		}
@@ -693,8 +695,9 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			last_net_ms = now_ms;
 			return 0;
 		case DMR_TYPE_PI_HEADER: {
-			// An encrypted call's algorithm, key ID and MI: sent on, or no receiver can decode it (gotchas 8.2)
-			if (!enq_open) {
+			// An encrypted call's algorithm, key ID and MI: sent on, or no receiver can decode it (gotchas 8.2).
+			// Not between two voice bursts: it would push the rest of the superframe back a burst
+			if (!enq_open || enq_voice) {
 				return 0;
 			}
 			if (ring_count >= VOICE_RING) {
@@ -744,6 +747,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 	it->len = DMR_VOICE_BYTES;
 	frame_to_voice(frame, it->payload);
 	enq_index = index;
+	enq_voice = true;
 	last_net_ms = now_ms;
 	return 0;
 }

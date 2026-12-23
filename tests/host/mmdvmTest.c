@@ -734,6 +734,17 @@ static void test_net_pi_header(void)
 	CHECK(m.log[1].kind == DMR_BURST_PI_HEADER && m.log[1].len == 12 && m.log[1].host_crc);
 	CHECK(memcmp(m.log[1].payload, pi, 12) == 0);
 	CHECK(m.log[2].kind == DMR_BURST_VOICE && m.log[3].kind == DMR_BURST_TERMINATOR_LC);
+
+	// One that comes after the voice began is dropped: between two bursts it would shift the superframe
+	reset_world();
+	configure(1);
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	net_voice(0, 1);
+	CHECK(net(f) == 0);
+	net_voice(1, 2);
+	net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+	poll_for(5);
+	CHECK(m.log_count == 4 && m.log[1].kind == DMR_BURST_VOICE && m.log[2].kind == DMR_BURST_VOICE);
 	CHECK(no_dmr_nak());
 }
 

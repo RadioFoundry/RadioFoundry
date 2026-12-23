@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""The DMR data decoders the on-air tests use (dmr_packets.py), and voice burst F's key field (dmr_burst.py). No radio: these run anywhere, and tools/ci.sh runs
-them."""
+"""The DMR data decoders the on-air tests use (dmr_packets.py), and voice burst F's key field (dmr_burst.py). No
+radio: these run anywhere, and tools/ci.sh runs them."""
 import pytest
 
 import dmr_burst

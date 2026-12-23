@@ -10,8 +10,9 @@ Part of [the gotchas](../gotchas.md): how entries are written, the status words 
 **8.2 Type frames from the burst, not the control byte.** A host may write control byte 0 on every frame; typing from
 it sent data as voice, ignored terminators, and NAKed the 6 idle frames before each call. Terminator / start detection
 by slot type only matched color code 1. Rule: classify from the sync (BS, MS, TS1, TS2; voice or data) and the slot
-type's systematic bits; ACK and drop idle frames. A PI
-header is sent on air: without it an encrypted call from the network names its key and MI nowhere (#2183).
+type's systematic bits; ACK and drop idle frames. A PI header is sent on air: without it an encrypted call from the
+network names its key and MI nowhere (#2183). One that comes after the call's first voice burst is dropped: sent
+between two voice bursts, it would shift the rest of the superframe.
 
 **8.3 Back-to-back network calls.** A new call's header while the last call was still going out was merged into one
 transmission under the old LC. Hold the new call's voice behind the old call, end the old call with its terminator,
