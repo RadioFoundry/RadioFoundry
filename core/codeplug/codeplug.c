@@ -1650,9 +1650,10 @@ bool codeplug_set_dmr_id(uint32_t id)
 }
 
 // --- Contact scope (docs/spec/codeplug-native.md 2.1) ---
-// What scopes need of the systems, half a byte each: their modes, 0 for a system that doesn't exist. Read in one walk of
-// the settings area, when a contact with a system scope is first met after a change of codeplug_kv_serial(), so a scan
-// never reads the area per contact and a codeplug without such contacts never reads it. Under storage_lock
+// What scopes need of the systems, half a byte each: their modes, 0 for a system that doesn't exist. systems_read()
+// fills it in one walk of the settings area when codeplug_kv_serial() has moved, so a scan never reads the area per
+// contact. Every function here that decodes contacts calls it first, not contact_decode: the walk needs some 200 bytes of
+// stack, too many below a scan on the UI's (the two readers are noinline to stay out of its way). Under storage_lock
 static uint8_t sys_modes[CONTACT_SCOPE_SYSTEMS / 2u];
 static uint8_t sys_serial;
 static bool sys_read;
@@ -1675,12 +1676,12 @@ static uint8_t systype_modes(uint8_t type)
 	}
 }
 
-static uint8_t system_modes(uint8_t n)
+static void systems_read(void)
 {
 	storage_lock();
 	uint8_t serial_now = codeplug_kv_serial();
 	if (!sys_read || serial_now != sys_serial) {
-		codeplug_kv_cursor_t c;
+		static codeplug_kv_cursor_t c;	// static, as the lock allows: less stack
 		uint16_t key;
 		uint8_t type;
 		int len;
@@ -1695,12 +1696,10 @@ static uint8_t system_modes(uint8_t n)
 		sys_serial = serial_now;
 		sys_read = true;
 	}
-	uint8_t m = (sys_modes[n / 2u] >> (4u * (n & 1u))) & 0x0Fu;
 	storage_unlock();
-	return m;
 }
 
-// The modes of a scope value, 0 when it is no scope: 0x00, 0xFF, a reserved value or a system that doesn't exist
+// After systems_read(): the modes of a scope value, 0 when it is no scope: 0x00, 0xFF, a reserved value or a system that doesn't exist
 static uint8_t scope_modes(uint8_t scope)
 {
 	if (scope <= CONTACT_SCOPE_ALL) {
@@ -1709,11 +1708,13 @@ static uint8_t scope_modes(uint8_t scope)
 	if (scope < CONTACT_SCOPE_SYSTEM || scope >= CONTACT_SCOPE_SYSTEM + CONTACT_SCOPE_SYSTEMS) {
 		return 0;
 	}
-	return system_modes((uint8_t)(scope - CONTACT_SCOPE_SYSTEM));
+	unsigned n = scope - CONTACT_SCOPE_SYSTEM;
+	return (sys_modes[n / 2u] >> (4u * (n & 1u))) & 0x0Fu;
 }
 
 uint8_t codeplug_scope_modes(uint8_t scope)
 {
+	systems_read();
 	uint8_t m = scope_modes(scope);
 	return m != 0 ? m : CONTACT_SCOPE_ALL;
 }
@@ -1759,7 +1760,7 @@ static bool contacts_shown(void)
 	return source == CODEPLUG_OPENFW || (source == CODEPLUG_BUILTIN && !codeplug_foreign());
 }
 
-bool codeplug_contact(uint16_t index, contact_t *out)
+static __attribute__((noinline)) bool contact_read(uint16_t index, contact_t *out)
 {
 	uint8_t r[CONTACT_SIZE];
 	storage_lock();
@@ -1769,8 +1770,14 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 	return ok && contact_decode(r, out);
 }
 
+bool codeplug_contact(uint16_t index, contact_t *out)
+{
+	systems_read();
+	return contact_read(index, out);
+}
 
-bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
+
+static __attribute__((noinline)) bool contacts_scan(codeplug_contact_fn fn, void *ctx)
 {
 	if (source == CODEPLUG_BUILTIN && codeplug_foreign()) {
 		// Another firmware's contacts: none shown, every slot free (the first edit clears them)
@@ -1793,13 +1800,19 @@ bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
 		ok = nested || flash_read(CONTACT_BASE + first * CONTACT_SIZE, scan_blk, n * CONTACT_SIZE);
 		for (unsigned i = 0; i < n && ok && go; i++) {
 			uint16_t index = (uint16_t)(first + i + 1u);
-			bool have = nested ? codeplug_contact(index, &c) : contact_decode(&scan_blk[i * CONTACT_SIZE], &c);
+			bool have = nested ? contact_read(index, &c) : contact_decode(&scan_blk[i * CONTACT_SIZE], &c);
 			go = fn(index, have ? &c : NULL, ctx);
 		}
 		in_scan = nested;
 		storage_unlock();
 	}
 	return ok;
+}
+
+bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx)
+{
+	systems_read();
+	return contacts_scan(fn, ctx);
 }
 
 bool codeplug_set_contact(uint16_t index, const contact_t *c)
@@ -1994,7 +2007,8 @@ static bool rank_one(uint16_t index, const contact_t *c, void *ctx)
 static uint16_t rank_find(rank_t *f)
 {
 	if (f->id != 0 && f->id <= 0xFFFFFFu) {
-		codeplug_contacts_each(rank_one, f);
+		systems_read();
+		contacts_scan(rank_one, f);
 	}
 	return f->index;
 }

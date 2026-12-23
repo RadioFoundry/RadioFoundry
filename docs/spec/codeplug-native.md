@@ -137,8 +137,8 @@ the two bytes in the old slot, beside another contact. About 1 in 256 of those p
 **Reading.** A contact has no scope, so it is for every mode, when the scope byte is 0x00, 0xFF or reserved, the check
 doesn't match, or the system doesn't exist: no record at its key, one shorter than a system's header, or one of type 0 or
 0xFF. A reader never hides or refuses a contact because of these bytes. It reports a timeslot override whatever the scope.
-What the systems are is read in one walk of the settings area, when a contact with a system scope is first met after a
-change, and kept in 92 bytes of RAM.
+What the systems are is read in one walk of the settings area, before the first contact read after a change, and kept in
+92 bytes of RAM.
 
 **Writing.** `codeplug_set_contact()` compares the contact with the record it replaces:
 

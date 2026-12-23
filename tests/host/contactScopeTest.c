@@ -236,6 +236,42 @@ static void test_system_gone(void)
 	CHECK(codeplug_contact(1, &c) && c.scope == CONTACT_SCOPE_SYSTEM && strcmp(c.name, "Net 2") == 0);
 }
 
+// Each way of reading contacts sees a change of the systems by itself, with no other read before it
+static bool each_scope(uint16_t index, const contact_t *c, void *ctx)
+{
+	if (index == 1 && c != NULL) {
+		*(int *)ctx = c->scope;
+	}
+	return index < 1;
+}
+
+static void test_systems_changed(void)
+{
+	contact_t c;
+	char on[] = "0:3", off[] = "-";
+	fresh();
+	set_systems(on);
+	put(1, "Net", 77, CONTACT_GROUP, 0, CONTACT_SCOPE_SYSTEM);
+	put(2, "Mode", 77, CONTACT_GROUP, 0, CONTACT_SCOPE_P25);
+	for (int i = 0; i < 2; i++) {
+		int scope = -1;
+		set_systems(off);
+		CHECK(codeplug_contacts_each(each_scope, &scope) && scope == 0);
+		set_systems(on);
+		CHECK(codeplug_contacts_each(each_scope, &scope) && scope == CONTACT_SCOPE_SYSTEM);
+#if CONFIG_CONTACT_SCOPE
+		set_systems(off);
+		CHECK(strcmp(name_of(77, true, CONTACT_SCOPE_P25, 0), "Mode") == 0);
+		set_systems(on);
+		CHECK(strcmp(name_of(77, true, CONTACT_SCOPE_P25, 0), "Net") == 0);
+#endif
+		set_systems(off);
+		CHECK(codeplug_contact(1, &c) && c.scope == 0);
+		set_systems(on);
+		CHECK(codeplug_contact(1, &c) && c.scope == CONTACT_SCOPE_SYSTEM);
+	}
+}
+
 // The searches for a call or a channel, with a wrong scope on every contact: by number and call type alone
 static void test_call_side(void)
 {
@@ -284,6 +320,7 @@ int main(void)
 	test_vectors();
 	test_lookup_order();
 	test_system_gone();
+	test_systems_changed();
 	test_call_side();
 	test_channel();
 	sim_flash_free();
