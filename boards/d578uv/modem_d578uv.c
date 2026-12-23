@@ -22,6 +22,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #if CONFIG_DMR
 
@@ -392,8 +393,7 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // The P25 voice codec on the baseband's PCM stream (sct_dmr_pcm_run): about 8 ms a 20 ms block, too long for the
 // modem task's 2 ms poll, so a task of its own just below the modem's: the poll preempts an encode. At the radio
 // task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
-// (make stack-check); with the overhead, margin and 32 bytes to spare, 380 words, from the RTOS heap at boot
-// (freertos_board.h)
+// (make stack-check); with the overhead, margin and 32 bytes to spare, 380 words
 #define VOCODER_TASK_STACK	380
 #define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
 static TaskHandle_t vocoder;
@@ -518,10 +518,9 @@ void d578uv_modem_init(void)
 {
 	cal_values();
 	sct_board_init(&sct);
-	xTaskCreate(sct_board_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
+	RTOS_TASK(sct_board_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
 #if CONFIG_IMBE
-	xTaskCreate(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
-	configASSERT(vocoder != NULL);	// the heap is sized for every task (freertos_board.h)
+	RTOS_TASK(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
 #endif
 }
 

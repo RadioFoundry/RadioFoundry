@@ -15,6 +15,7 @@
 
 #define RING_HALVES	4u
 #define RING		(RING_HALVES * HRC7000_FM_RX_SAMPLES)	// samples, a power of two
+_Static_assert(RING * sizeof(int16_t) <= HRC_HEAP_FM_RX, "the heap is sized for the ring (FreeRTOSConfig.h)");
 
 static hrc7000_t *modem;
 static int16_t *ring;
@@ -45,7 +46,7 @@ void hrc_fm_rx_attach(hrc7000_t *m)
 
 static bool start(void)
 {
-	if (modem == NULL) {
+	if (!CONFIG_DMR || modem == NULL) {	// without DMR nothing feeds the ring, and the heap isn't sized for it
 		return false;
 	}
 	ring = pvPortMalloc(RING * sizeof(int16_t));

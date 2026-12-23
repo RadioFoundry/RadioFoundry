@@ -7,8 +7,7 @@ PLATFORM   := hrc7000
 # The IAP loader leaves the PLL at 72 MHz (hardware-db25d.md 2). With DB25D_FULL_CLOCK=1 (default) RadioFoundry re-programs it to
 # the platform's 168 MHz CPU / 84 MHz APB at start-up (platform/hrc7000/clock.c) and puts the loader's clocks back before
 # it hands over to the runtime stub (built for them) or resets. DB25D_FULL_CLOCK=0 keeps the loader's 72 / 36 MHz.
-# The runtime stub's RAM window (HRC_STUB_BASE) and, without DMR, the linker script are set in config.mk: the stub gets
-# the stock codec's RAM window with DMR (memory.ld), and 128 KB above the bss without it (fm_only.ld keeps it free)
+# The runtime stub's RAM window (HRC_STUB_BASE) is set in config.mk: the codec's RAM window (memory.ld)
 DB25D_FULL_CLOCK ?= 1
 MCU_DEFS   := -DHRC_HOST_UART=1 -DHRC_LOADER_CPU_HZ=72000000u
 # 2 MB program flash (hardware-db25d.md 2): the debug link's READ_MEM window over it (platform/hrc7000/mem_window.h)

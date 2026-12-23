@@ -15,7 +15,7 @@ CONFIG_SFR ?= n
 # modem makes them (boards/d578uv/rxtap_d578uv.c); to transmit, the soft modem's samples go out as PWM on PB9 into the
 # RF chip's line input (boards/d578uv/tone_d578uv.c). The MCU has no PCM path to the speaker or from the microphone:
 # the baseband carries the P25 voice codec's as PCM (BOARD_MODEM_PCM, modem-sct.md 7.3). They take about 7.2 KB of RAM
-# here with the codec (the sample ring is APRS receive's) and 1 KB more of RTOS heap (freertos_board.h)
+# here with the codec (the sample ring is APRS receive's) and the vocoder task's stack
 BOARD_NO_PCM := y
 BOARD_MODEM_PCM := y
 # RAM decides what runs on the USB network adapter beside DMR, APRS receive, P25 and NXDN. The IP gateway (about
