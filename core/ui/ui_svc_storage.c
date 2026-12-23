@@ -15,6 +15,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_svc.h"
+#include "fmt.h"	// POS_FMT_*
 #include "i18n.h"
 #include "radio/radio.h"
 #include "settings/settings.h"
@@ -323,7 +324,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 #endif
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
-		return format <= 2 ? format : 0;
+		return format < POS_FMT_COUNT ? format : POS_FMT_DEGREES;
 	}
 	case UI_SET_POS_SEND_S:
 		return SETTINGS_FIELD(pos_send_s);
@@ -428,10 +429,13 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
+	case UI_SET_POS_FIXED_ALT:
 	case UI_SET_POS_DMR_CALLS:
 	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
+		if (id == UI_SET_POS_FIXED_ALT)
+			return pc.fix_alt_m == INT16_MIN ? POSITION_ALT_NONE : pc.fix_alt_m;
 		return id == UI_SET_POS_SOURCE ? pc.pref : id == UI_SET_POS_FIXED_LAT ? pc.fix_lat :
 		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon :
 		       id == UI_SET_POS_DMR_CALLS ? pc.dmr_gps : pc.ysf_gps;
@@ -611,7 +615,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		} else if (id == UI_SET_GPS) {
 			st->gps = value != 0;
 		} else if (id == UI_SET_POS_FORMAT) {
-			st->pos_format = (uint8_t)clamp16(value, 0, 2);
+			st->pos_format = (uint8_t)clamp16(value, 0, POS_FMT_COUNT - 1);
 		} else {
 			st->pos_send_s = clamp16(value, 0, 0xFFFF);
 		}
@@ -792,11 +796,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
+	case UI_SET_POS_FIXED_ALT:
 	case UI_SET_POS_DMR_CALLS:
 	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
-		if (id == UI_SET_POS_SOURCE) {
+		if (id == UI_SET_POS_FIXED_ALT) {
+			if (value != POSITION_ALT_NONE && (value < -500 || value > 9999))
+				return false;
+			pc.fix_alt_m = value == POSITION_ALT_NONE ? INT16_MIN : (int16_t)value;
+		} else if (id == UI_SET_POS_SOURCE) {
 			if (value < 0 || value >= POSITION_PREF_COUNT)
 				return false;
 			pc.pref = (uint8_t)value;

@@ -111,7 +111,7 @@ typedef struct {
 	uint16_t long_press_ms;		// long press threshold for core/input, 0 = INPUT_LONG_MS
 	uint16_t repeat_ms;		// key repeat period, 0 = INPUT_REPEAT_MS
 	uint8_t gps;			// GPS on: Settings > Location > GPS powers the module (board_gps_enable) and lets APRS use its fix
-	uint8_t pos_format;		// position format shown (UI list index)
+	uint8_t pos_format;		// position format shown (POS_FMT_*, ui/fmt.h)
 	uint16_t pos_send_s;		// send our position every so many seconds, 0 = never (kept only)
 	// DMR emergency (dmr_emergency_settings_t, docs/spec/dmr-emergency.md); em_stored 0 = never set (the defaults)
 	uint32_t em_dst;		// emergency target, 0 = the channel's talk target

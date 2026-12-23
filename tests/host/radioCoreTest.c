@@ -32,6 +32,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
 #include "ui/ui_svc.h"
+#include "ui/fmt.h"
 #include "storage/storage.h"
 #include "codeplug/codeplug_kv.h"
 #include "dmr/dmrPrivacy.h"
@@ -6485,7 +6486,7 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 99999) && ui_svc_setting_get(UI_SET_AUTO_LOCK_S) == 3600);
 	CHECK(ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 10) && ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 200);
 	CHECK(ui_svc_setting_set(UI_SET_REPEAT_MS, 5000) && ui_svc_setting_get(UI_SET_REPEAT_MS) == 1000);
-	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == 2);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == POS_FMT_DDM);
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
@@ -9524,6 +9525,8 @@ static void site_chunk(uint8_t *syms)
 
 // The codec's side (p25_codeplug.c, tested in p25CodeplugTest): channel 3's system
 static p25_trunk_cfg_t stored_trunk;
+static uint16_t test_rx_groups[CODEPLUG_LIST_LEN];
+static uint8_t test_rx_group_count;
 static int trunk_loads;
 static bool trunk_load_fails;
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
@@ -9534,6 +9537,14 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	trunk_loads++;
 	*out = stored_trunk;
 	return true;
+}
+
+uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
+{
+	(void)ch;
+	uint8_t n = test_rx_group_count < cap ? test_rx_group_count : cap;
+	memcpy(groups, test_rx_groups, n * sizeof groups[0]);
+	return n;
 }
 
 static void p25t_view_text(char *buf, size_t cap)
@@ -9556,6 +9567,7 @@ static void test_p25_trunk(void)
 	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
+	test_rx_group_count = 0;
 	memset(&stored_trunk, 0, sizeof stored_trunk);
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
@@ -9621,6 +9633,30 @@ static void test_p25_trunk(void)
 	run(1500);
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
 
+	// A group in the channel's RX group list is followed. The list stays for the calls to the talk group below
+	test_rx_groups[0] = 202;
+	test_rx_group_count = 1;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+	far_begin(TS_NAC, 1001, false, 202);
+	site.grant_tg = 202;
+	site.grant_ch = 0x100A;
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(800);
+	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 202);
+	p25_engine_tx_stop(&far_eng);
+	site.grant_tg = 0;
+	run(P25_FOLLOW_HANG_LOST_MS + 1000);
+	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+	test_rx_group_count = 0;
 	// A grant for our talk group: the receiver goes to the voice channel, the call plays, then back
 	radio_p25_reset_stats();
 	imbeVoiceResetStats();
@@ -14502,6 +14538,32 @@ static void test_t3_no_id(void)
 	t3_cp_done();
 }
 
+// A receiver needs no registration ID to camp or to follow a group grant.
+static void test_t3_receive_without_id(void)
+{
+	own_dmr_id = 0;
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_tag_flags(7, 0, 0);	// An RX-only channel on a transmit-capable system.
+	unsigned air = sim.air_count;
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.on && !radio_t3v.unavail && sm.view.ch.rx_only && radio_t3v.state == T3_CAMPED);
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state != RS_TX && sim.air_count == air);
+	t3_csbk_t grant = { .lb = true, .op = T3_OP_TV_GRANT };
+	grant.u.grant.lpcn = 1;
+	grant.u.grant.slot = 2;
+	grant.u.grant.dst = 201;
+	grant.u.grant.src = 1000001u;
+	t3_csbk_rx(&grant, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 1 && sim.air_count == air);
+	t3_cp_done();
+	own_dmr_id = 9996543;
+}
+
 // Selecting trunked channels: the first starts its system and camps; another of the same system keeps the TSCC; an
 // untagged channel leaves; a renamed channel (its name check no longer matches) is conventional; one whose system
 // authenticates without a key is unavailable and refuses PTT; zone scan passes trunked channels by
@@ -15744,6 +15806,7 @@ int main(void)
 	test_t3_never_keys();
 	test_t3_boot();
 	test_t3_no_id();
+	test_t3_receive_without_id();
 	test_t3_system_late();
 	test_t3_other_system();
 	test_t3_other_kind();

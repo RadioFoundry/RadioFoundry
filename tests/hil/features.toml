@@ -606,6 +606,10 @@ spec = "docs/spec/ui.md"
 switch = "LANG_FR"
 spec = "docs/spec/ui.md"
 
+[feature.lang_pt]
+switch = "LANG_PT"
+spec = "docs/spec/ui.md"
+
 [feature.lang_zh]
 switch = "LANG_ZH"
 spec = "docs/spec/ui.md"
@@ -625,6 +629,10 @@ spec = "docs/spec/ui.md"
 
 [feature.lang_default_fr]
 switch = "LANG_DEFAULT_FR"
+spec = "docs/spec/ui.md"
+
+[feature.lang_default_pt]
+switch = "LANG_DEFAULT_PT"
 spec = "docs/spec/ui.md"
 
 [feature.lang_default_zh]

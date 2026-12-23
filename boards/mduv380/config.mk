@@ -21,7 +21,7 @@ MAXIMAL_VARS := LTO=1
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
 # split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too.
 # NXDN AES takes the maximal build over its flash budget.
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
 	HOTSPOT_SPLIT FONT_AA NXDN_AES
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
