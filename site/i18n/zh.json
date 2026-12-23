@@ -224,7 +224,7 @@
  "notfound.text": "您请求的页面不存在，可能已移动。",
  "notfound.home": "首页",
  "flash.title": "安装与备份",
- "flash.lead": "通过 USB 安装、备份和恢复电台固件。请使用电脑上的 Chrome 或 Edge，或 Android 上的 Chrome。对于没有 USB 引导程序的电台，也可以使用电脑上的 Firefox 151 或更高版本。",
+ "flash.lead": "通过 USB 安装、备份和恢复电台固件。请使用电脑上的 Chrome 或 Edge，或 Android 上的 Chrome。对于部分电台，也可以使用电脑上的 Firefox 151 或更高版本。",
  "flash.beta.title": "RadioFoundry 是测试版软件",
  "flash.beta.lead": "RadioFoundry 固件和这个网页安装器仍在积极开发中。目前已有 1000 多次安装成功完成，但您仍可能偶尔遇到问题。开始前请先了解以下情况。",
  "flash.beta.risks_title": "可能出现的问题",

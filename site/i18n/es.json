@@ -224,7 +224,7 @@
  "notfound.text": "La página solicitada no está aquí. Puede que se haya movido.",
  "notfound.home": "Inicio",
  "flash.title": "Instalar y hacer copia de seguridad",
- "flash.lead": "Instala, haz copia de seguridad y restaura el firmware de la radio por USB. Usa Chrome o Edge en una computadora, o Chrome en Android. Firefox 151 o posterior en una computadora también sirve para las radios sin bootloader USB.",
+ "flash.lead": "Instala, haz copia de seguridad y restaura el firmware de la radio por USB. Usa Chrome o Edge en una computadora, o Chrome en Android. Firefox 151 o posterior en una computadora también sirve para algunas radios.",
  "flash.beta.title": "RadioFoundry es software beta",
  "flash.beta.lead": "El firmware RadioFoundry y este instalador web siguen en desarrollo activo. Hasta ahora se han completado con éxito más de 1000 instalaciones, pero aún puedes encontrar algún problema ocasional. Esto es lo que puedes esperar antes de empezar.",
  "flash.beta.risks_title": "Qué puede fallar",

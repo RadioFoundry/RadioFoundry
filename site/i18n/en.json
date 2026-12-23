@@ -224,7 +224,7 @@
  "notfound.text": "The page you asked for isn't here. It may have moved.",
  "notfound.home": "Home",
  "flash.title": "Install and Back Up",
- "flash.lead": "Install, back up and restore radio firmware over USB. Use Chrome or Edge on a computer, or Chrome on Android. Firefox 151 or later on a computer also works for radios without a USB bootloader.",
+ "flash.lead": "Install, back up and restore radio firmware over USB. Use Chrome or Edge on a computer, or Chrome on Android. Firefox 151 or later on a computer also works for some radios.",
  "flash.beta.title": "RadioFoundry Is Beta Software",
  "flash.beta.lead": "The RadioFoundry firmware and this web installer are still under active development. More than 1000 installations have succeeded so far, but you may still run into the occasional problem. Here is what to expect before you start.",
  "flash.beta.risks_title": "What Can Go Wrong",
