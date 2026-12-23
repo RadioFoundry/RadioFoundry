@@ -46,7 +46,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 FEATURES_TOML = os.path.join(ROOT, "tests", "hil", "features.toml")
 RESULTS = os.path.join(ROOT, "docs", "testing", "results")
 RECORD_FORMAT = 1
-FIELDS = {"switch", "requires", "hardware", "spec", "source", "planned_tests", "manual"}
+FIELDS = {"switch", "requires", "hardware", "spec", "source", "planned_tests", "confirm", "manual"}
 OVERRIDE_STATES = ("unsupported", "n/a")
 # How list shows a resolved state: "required" is the checklist's word, "built" what it means to a reader
 SHOWN = {"required": "built"}
@@ -625,6 +625,8 @@ def check(feats, boards, records, found, all_switches, derived=()):
         where = f"feature {e['id']}"
         for k in sorted(set(e) - FIELDS - {"id"}):
             errs.append(f"{where}: unknown field {k}")
+        if e.get("confirm") and not e.get("switch"):
+            errs.append(f"{where}: confirm without a switch: it changes the switch's mark in docs/feature-matrix.md")
         if not e.get("spec"):
             errs.append(f"{where}: no spec")
         if not re.fullmatch(r"[a-z][a-z0-9_]*", e["id"]):
