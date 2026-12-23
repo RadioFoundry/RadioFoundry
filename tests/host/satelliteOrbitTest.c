@@ -406,7 +406,7 @@ static void test_alpha5_catalog_ids(void)
 
 static void test_alpha5_published_tle(void)
 {
-	// SO-131 (UNNE-1B, NORAD 101101) as Space-Track distributes it. Its checksums count no value for the letter.
+	// SO-131 (UNNE-1B, NORAD 101101) as Space-Track distributes it. The letter adds nothing to the checksum.
 	satellite_record_t record = { .catalog_id = 101101u };
 	memcpy(record.line1, "1 A1101U 26227CP  26356.17426110  .00005160  00000-0  24274-3 0  9990", 70u);
 	memcpy(record.line2, "2 A1101  97.4344  64.4063 0000424   9.6168 350.5075 15.19998214 12365", 70u);

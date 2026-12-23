@@ -323,7 +323,7 @@ def test_provider_parser_fuzz():
     check(True, "provider parser mutation loop completed without unexpected exceptions")
 
 
-def test_so131_catalog_ids():
+def test_alpha5_catalog_ids():
     valid = {"00001": 1, "99999": 99999, "A0000": 100000, "A1101": 101101, "A1102": 101102, "H9999": 179999,
              "J0000": 180000, "N9999": 229999, "P0000": 230000, "Z9999": 339999}
     check(all(tle.decode_catalog_id(text) == value for text, value in valid.items()),
@@ -589,7 +589,7 @@ def main():
     test_tle_validation()
     test_provider_selection()
     test_provider_parser_fuzz()
-    test_so131_catalog_ids()
+    test_alpha5_catalog_ids()
     test_bundle_round_trip()
     test_install_transaction()
     test_protocol_versions()

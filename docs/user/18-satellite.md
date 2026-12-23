@@ -29,7 +29,8 @@ the number or in the form the TLE lines show it, so `--id 101101` and `--id A110
 python tools/satellite_tle.py sync --source amsat --id 25544,43017
 ```
 
-CelesTrak doesn't serve TLE text for IDs from 100000, so `sync` and `fetch` can't get those satellites from it.
+`fetch` queries CelesTrak, which doesn't serve TLE text for IDs from 100000, so it can't get those satellites. `sync`
+finds them when the bulletin it reads lists them.
 
 To prepare data offline, fetch selected IDs into a bundle, validate it, then install it when the radio is connected:
 

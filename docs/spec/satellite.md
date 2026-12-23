@@ -205,10 +205,11 @@ The catalog-ID columns (3-7 of both lines) hold five digits, or the Alpha-5 form
 letters A-H are 10-17, J-N are 18-22 and P-Z are 23-33; I and O are not used. For example, `A1101` is 101101. The
 host tools, the site and the firmware decode both forms to the integer `catalog_id`, compare it with both lines, and
 keep the lines as supplied. A letter adds nothing to the line checksum. The tools and the radio show the integer ID,
-and the debug link carries it as a `u32`. The PC tool sends it in decimal in a CelesTrak `CATNR` query, which accepts
-only integers. `--id` takes the decimal or the Alpha-5 form. CelesTrak's GP endpoint returns IDs above 99999 only in
-its OMM formats (JSON, CSV and XML), not as TLE text, so `fetch` and `sync` find no TLE for them there. Space-Track's
-TLE files carry them in the Alpha-5 form.
+and the debug link carries it as a `u32`. `--id` takes the decimal or the Alpha-5 form. `fetch` sends the ID in
+decimal in a CelesTrak `CATNR` query, which accepts only integers. CelesTrak's GP endpoint returns IDs above 99999 only
+in its OMM formats (JSON, CSV and XML), not as TLE text, so `fetch` finds no TLE for them there. `sync` and `catalog`
+read the AMSAT or ARISS bulletin, or the `--provider-url` text, and take an Alpha-5 object from it like any other.
+Space-Track's TLE files carry these IDs in the Alpha-5 form.
 
 Firmware that predates Alpha-5 support refuses a record with an ID above 99999. After a downgrade it ignores an
 inventory generation that holds one and falls back to an older valid generation, or to an empty inventory.
