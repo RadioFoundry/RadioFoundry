@@ -1,6 +1,7 @@
 {
  "_about": "Cadenas en español del sitio (site/i18n/README en docs/dev/website.md). Las claves se agrupan por página; el generador o los scripts rellenan los marcadores {name}.",
  "site.tagline": "Firmware multimodo de código abierto para radios digitales.",
+ "site.reload": "Recargar página",
  "site.preview_alt": "Las radios en las que funciona RadioFoundry, cada una con una pantalla distinta.",
  "nav.skip": "Saltar al contenido",
  "nav.menu": "Menú",
@@ -272,6 +273,7 @@
  "flash.noscript": "Esta página necesita JavaScript.",
  "flash.stay_on_page": "No cambies a otra aplicación ni dejes que la pantalla se apague mientras haya una transferencia con la radio en curso.",
  "flash.loading": "Cargando…",
+ "flash.load_failed_radio": "Si se interrumpió una instalación, mantén la radio conectada y encendida.",
  "screen.about": "Acerca de",
  "screen.banner_call_alert": "Alerta de llamada recibida",
  "screen.banner_message": "Mensaje nuevo",
@@ -1646,6 +1648,7 @@
  "editor.title": "Editor de codeplug",
  "editor.lead": "Edite canales, zonas, contactos y la base de datos de ID DMR, y luego escríbalos en la radio o guárdelos en un archivo. Todo se queda en la computadora.",
  "editor.loading": "Cargando el editor de codeplug…",
+ "editor.load_failed": "El editor de codeplug no se cargó por completo. Recarga la página.",
  "editor.noscript": "El editor de codeplug necesita JavaScript.",
  "editor.no_serial": "Este navegador no puede comunicarse con una radio. Aquí puedes abrir, editar y guardar archivos; para leer o escribir una radio, usa un navegador basado en Chromium como Chrome, Edge u Opera.",
  "editor.sim": "Simulación: Leer de la radio y Escribir en la radio usan una DM-1701 simulada.",

@@ -1,6 +1,7 @@
 {
  "_about": "本站点的简体中文文案（site/i18n/README 见 docs/dev/website.md）。键按页面分组；{name} 等占位符由生成器或脚本填入。",
  "site.tagline": "适用于数字电台的开源多模固件。",
+ "site.reload": "重新加载页面",
  "site.preview_alt": "运行 RadioFoundry 的各款电台，每台显示不同的屏幕。",
  "nav.skip": "跳到内容",
  "nav.menu": "菜单",
@@ -272,6 +273,7 @@
  "flash.noscript": "此页面需要 JavaScript。",
  "flash.stay_on_page": "电台传输进行期间，请勿切换到其他应用或让屏幕超时！",
  "flash.loading": "正在加载…",
+ "flash.load_failed_radio": "如果安装被中断，请保持电台连接并开机。",
  "screen.about": "关于",
  "screen.banner_call_alert": "收到呼叫提示",
  "screen.banner_message": "新消息",
@@ -1646,6 +1648,7 @@
  "editor.title": "电台频率编辑器",
  "editor.lead": "编辑信道、区域、联系人和 DMR ID 数据库，然后写入电台或保存到文件。所有内容都留在您的电脑上。",
  "editor.loading": "正在加载电台频率编辑器……",
+ "editor.load_failed": "电台频率编辑器未能完全加载。请重新加载页面。",
  "editor.noscript": "电台频率编辑器需要 JavaScript。",
  "editor.no_serial": "此浏览器无法访问电台。可在此打开、编辑和保存文件；要读取或写入电台，请使用基于 Chromium 的浏览器，例如 Chrome、Edge 或 Opera。",
  "editor.sim": "模拟：从电台读取和写入电台使用模拟的 DM-1701。",

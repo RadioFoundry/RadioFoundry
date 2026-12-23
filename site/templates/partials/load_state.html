@@ -1,0 +1,11 @@
+<p class="muted">{{ loading }}</p>
+<div id="load-failed" class="notice bad" hidden>
+	<p>{{ failed }}</p>
+	{{{ more }}}
+	<p><button class="btn" type="button" onclick="location.reload()">{{t site.reload}}</button></p>
+</div>
+<script>
+// the page's own scripts replace all this once they run: one that failed calls it (onerror), and so does a load that hangs
+function loadFailed(){var n=document.getElementById("load-failed");if(n){n.hidden=false;n.previousElementSibling.hidden=true}}
+setTimeout(loadFailed,30000);
+</script>

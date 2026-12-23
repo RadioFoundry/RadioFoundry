@@ -66,6 +66,12 @@ an AnyTone install, Detect Radio on a radio with no simulated RadioFoundry) conn
 (`practiceStop()` in `app.js`). `site/tests/flasherpage.test.mjs` walks the page in Node (`flasherpage.mjs`: a small DOM,
 the fixtures' data, and serial and USB APIs that count every call) and checks that no call reaches them.
 
+## When the page doesn't load completely
+
+Until its scripts run, the page shows `templates/partials/load_state.html`, as the codeplug editor does. When one of the
+script files doesn't arrive (the entry script's `onerror`), or nothing has replaced it after 30 seconds, it says that the
+page did not load completely and offers Reload Page. That part is inline: it needs none of the script files.
+
 ## The beta notice
 
 The page opens a dialog (`templates/partials/beta_notice.html`, opened by `beta.js`) before anything else: what can

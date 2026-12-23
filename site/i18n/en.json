@@ -1,6 +1,7 @@
 {
  "_about": "English strings for the site (site/i18n/README in docs/dev/website.md). Keys are grouped by page; {name} placeholders are filled in by the generator or the scripts.",
  "site.tagline": "Open-source multi-mode firmware for digital radios.",
+ "site.reload": "Reload Page",
  "site.preview_alt": "The radios RadioFoundry runs on, each showing a different screen.",
  "nav.skip": "Skip to content",
  "nav.menu": "Menu",
@@ -272,6 +273,7 @@
  "flash.noscript": "This page needs JavaScript.",
  "flash.stay_on_page": "Do not switch to another app or let the screen time out while a radio transfer is active.",
  "flash.loading": "Loading…",
+ "flash.load_failed_radio": "If an installation was interrupted, keep the radio connected and turned on.",
  "screen.about": "About",
  "screen.banner_call_alert": "Call alert received",
  "screen.banner_message": "New message",
@@ -1646,6 +1648,7 @@
  "editor.title": "Codeplug Editor",
  "editor.lead": "Edit channels, zones, contacts and the DMR ID database, then write them to the radio or save them to a file. Everything stays on your computer.",
  "editor.loading": "Loading the codeplug editor…",
+ "editor.load_failed": "The codeplug editor did not load completely. Reload the page.",
  "editor.noscript": "The codeplug editor needs JavaScript.",
  "editor.no_serial": "This browser cannot reach a radio. Files can be opened, edited and saved here; to read or write a radio, use a Chromium-based browser such as Chrome, Edge or Opera.",
  "editor.sim": "Simulation: Read from Radio and Write to Radio use a simulated DM-1701.",
