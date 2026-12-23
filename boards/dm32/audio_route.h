@@ -4,7 +4,7 @@
 // speaker_source; during a transmission the TX path owns PTB14 and 0x47). Table-free, so the host test
 // (boards/dm32/tests/audioRouteTest.c) checks both boards' levels. The two board options:
 // - by_mode: PTB14 follows the mode (FM low, DMR high), set at channel entry;
-//   otherwise it is PTB15's complement
+//   otherwise it is PTB15's complement, and low from the tone before a digital transmission on (tx_soon)
 // - af_gated: in FM the FD6818's AF output is muted (0x47 bits 11:8 cleared) unless the speaker plays FM receive audio
 //   or APRS listens: muted before a tone, opened with the squelch; otherwise it stays on
 #ifndef DM32_AUDIO_ROUTE_H

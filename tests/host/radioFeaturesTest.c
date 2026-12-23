@@ -4941,11 +4941,11 @@ static void test_dmr_beeps(void)
 	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && aud.starts == starts);
 	ambe_voice_stats_t vs;
 	ambeVoiceGetStats(&vs);
-	// The permit is 7 blocks (BEEP_TX_PERMIT, 140 ms): muted from the block after the first to BEEP_ECHO_BLOCKS
-	// after the last
-	CHECK(vs.tx_mic_muted == 6 + BEEP_ECHO_BLOCKS);
+	// The permit is a lead-in block and 7 more (BEEP_TX_PERMIT, 140 ms): muted from the first to BEEP_ECHO_BLOCKS
+	// after the last, in one piece
+	CHECK(vs.tx_mic_muted == 1 + 7 + BEEP_ECHO_BLOCKS);
 	CHECK(v_enc_blocks - v_enc_tone == vs.tx_mic_muted && v_enc_blocks > vs.tx_mic_muted + 10);
-	CHECK(v_enc_first == 1 && v_enc_last == v_enc_blocks);
+	CHECK(v_enc_first == vs.tx_mic_muted + 1 && v_enc_last == v_enc_blocks);
 	req(RREQ_PTT, 0);
 	run(1000);
 	// A host audio session's samples in place of the mic never hear the speaker: nothing is muted
@@ -5335,20 +5335,6 @@ static void test_sig_fm(void)
 	run(300);
 	beep_get_stats(&b1);
 	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && b1.played == b0.played + 1);		// keyed after it, no second tone
-	req(RREQ_PTT, 0);
-	run(100);
-	// The speaker's route closed for hal_audio_t.spk_off_ms first, on the beep's own stream too
-	start();
-	settings(set_sig_begin_local);
-	fake_audio.spk_off_ms = 60;
-	uint32_t down = 0, held = 0;
-	req(RREQ_PTT, 1);
-	for (; sm.view.state != RS_TX && held < 1000; held += 5) {
-		down = aud.pcm ? 0 : down + 5;
-		run(5);
-	}
-	CHECK(sm.view.state == RS_TX && !aud.pcm && down >= 60 && down <= 100);	// FM keys on the 25 ms poll
-	fake_audio.spk_off_ms = 0;
 	req(RREQ_PTT, 0);
 	run(100);
 	// Let go during the tone: it never keys and nothing goes on air
@@ -5779,6 +5765,38 @@ static void test_dmr_permit_before_key(void)
 	req(RREQ_PTT, 0);
 	run(1000);
 	CHECK(sm.view.state == RS_IDLE && !mic_soon);
+
+	// The speaker's route is closed for hal_audio_t.spk_off_ms before it keys: on the beep's own stream, and mixed into
+	// the voice stream the first over started. Volume 0 plays nothing, so nothing waits. The last over's tone is over
+	// before the radio task looks again (held up by another task)
+	fake_audio.spk_off_ms = 60;
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	for (int over = 0; over < 4; over++) {
+		uint32_t down = 0, held = 0;
+		CHECK(ambeVoiceStreaming() == (over != 0));
+		uint8_t level = sm.set.beep_level;
+		sm.set.beep_level = over == 2 ? 0 : level;
+		req(RREQ_PTT, 1);
+		if (over == 3) {
+			run(10);
+			for (int i = 0; i < 6; i++) {
+				aud.cb(mic, spk, NULL);
+			}
+			CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && !beep_busy() && aud.pcm);
+		}
+		for (; sm.view.dmr.state != RDMR_TX && held < 1000; held += 5) {
+			down = aud.pcm ? 0 : down + 5;
+			run(5);
+		}
+		CHECK(sm.view.dmr.state == RDMR_TX && !aud.pcm);
+		CHECK(over == 2 ? held <= 60 : down >= 60 && down <= 75);
+		sm.set.beep_level = level;
+		req(RREQ_PTT, 0);
+		run(1000);
+	}
+	fake_audio.spk_off_ms = 0;
 
 	// Talk permit off (the stack is configured again): no hold, no beep
 	settings(set_no_permit);

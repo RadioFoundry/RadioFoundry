@@ -64,6 +64,9 @@
 // start tone wait before keying (docs/spec/radio-features.md 4.0)
 #ifndef RFOUNDRY_BEEP_BEFORE_KEY
 #define RFOUNDRY_BEEP_BEFORE_KEY	1
+#define RFOUNDRY_BEEP_ON_AIR		1	// the host tests have both kinds of board
+#else
+#define RFOUNDRY_BEEP_ON_AIR		(!RFOUNDRY_BEEP_BEFORE_KEY)
 #endif
 
 #endif

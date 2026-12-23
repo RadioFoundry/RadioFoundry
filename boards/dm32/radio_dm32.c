@@ -942,7 +942,8 @@ static void status(radio_status_t *st)
 // The speaker hears one of two sources (PTB15, checked on the radio): 1 = the FD6818's audio output directly (FM
 // receive), 0 = the HR_C7000's codec output (beeps, DMR voice). PTB15 = 1 also takes the FD6818's audio off the
 // HR_C7000's ADC, so DMR receive finds no sync while it is high. PTB14 is driven as its complement, as on the other
-// FD6818 board; during a transmission the TX path owns PTB14 (the microphone route).
+// FD6818 board, but low from the tone before a digital transmission on (tx_soon); during a transmission the TX path
+// owns PTB14 (the microphone route).
 //
 // While APRS listens the HR_C7000 must hear the FD6818 all the time (its FM receive audio is what the demodulator
 // gets, squelch open or not), so PTB15 stays 0 and an open squelch plays FM through the HR_C7000's own FM playback

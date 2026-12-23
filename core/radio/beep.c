@@ -130,6 +130,7 @@ static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pa
 static uint8_t mix_echo;	// blocks the mic may still hear the last mixed one (beep_mic_echo)
 static bool route_end;		// beep_route_end, until the next beep
 static uint8_t mix_hold;	// blocks the voice stream keeps the speaker routed after the last mixed one
+static bool mix_up;		// what beep_mix returned last
 
 void beep_init(const hal_audio_t *audio)
 {
@@ -569,23 +570,22 @@ bool beep_mix(int16_t *spk)
 {
 	uint8_t got = mix_block(spk);
 	echo_count(got == MIX_TONE);	// a silent lead-in is nothing for the mic to hear
+	bool up = true;
 	if (got != MIX_NONE) {
 		mix_hold = BEEP_ROUTE_HOLD_BLOCKS;
-		return true;
-	}
-	if (LOAD(route_end)) {
-		STORE(mix_hold, 0);
-	}
-	if (mix_hold != 0) {
+	} else if (mix_hold != 0 && !LOAD(route_end)) {
 		mix_hold--;		// as the own stream's hold: the route off drops the tail still queued
-		return true;
+	} else {
+		mix_hold = 0;
+		up = false;
 	}
-	return false;
+	STORE(mix_up, up);
+	return up;
 }
 
 bool beep_route_up(bool shared)
 {
-	return shared ? LOAD(mix_hold) != 0 : own_stream && LOAD(cb_lead) != 0;
+	return shared ? LOAD(mix_up) : own_stream && LOAD(cb_lead) != 0;
 }
 
 void beep_route_end(void)

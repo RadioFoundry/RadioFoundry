@@ -376,7 +376,7 @@ mode treats them the same way:
 - The mic goes to the encoder as silence while its path settles, `hal_radio_t.mic_settle_ms` from the key-up or from
   the first samples, whichever comes last, whether or not a tone played, and under a start tone sent on air. It is for a board whose key-up switches the mic's path. Speech in that time is lost. It is 0 on
   other boards, which lose nothing.
-- It is silent too while it can still hear a beep (4).
+- It is silent too while it can still hear a beep (4), and from the start of the voice when the talk permit plays on air (4.0).
 - The gain and its limiter come last.
 
 On the AMBE path a host session's audio and the test signal take the mic's place: they skip the first three. A signaling tone
@@ -557,7 +557,7 @@ and the start tone the user set (4.3). A board gives only what it can do:
 
 | Board | Tone | When |
 |---|---|---|
-| beeps sound while it transmits | TX permit (two beeps) | as the voice goes on air. The microphone is muted while it can hear the tone |
+| beeps sound while it transmits | TX permit (two beeps) | as the voice goes on air. The microphone is muted from the start of the voice until it no longer hears the tone, so nothing said before the tone goes out as a piece with a gap after it |
 | `CAP_BEEP_NOT_ON_AIR` | TX permit, before keying (one beep) | before the radio keys, while it still receives |
 
 - What the mode needs comes first: a clear channel, a woken repeater, a trunked system's grant. A refusal here has the deny

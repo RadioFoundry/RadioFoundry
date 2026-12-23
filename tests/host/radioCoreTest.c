@@ -8349,10 +8349,14 @@ static void permit_air(bool (*gate)(bool tx_start))
 	req(RREQ_PTT, 1);
 	beep_get_stats(&b1);
 	CHECK(sm.view.state == RS_TX && hw.keyed && b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT);
-	for (ms = 0; ms < 100 && !beep_mic_echo(); ms += 5) {
+	// Muted from the first block, before the tone has reached the speaker, with no gap until its echo is over
+	CHECK(gate != NULL && !beep_mic_echo() && gate(true));
+	unsigned open = 0;
+	for (ms = 0; ms < 400 && (beep_busy() || beep_mic_echo()); ms += 5) {
 		run(5);
+		open += !gate(false) && (beep_busy() || beep_mic_echo());
 	}
-	CHECK(gate != NULL && gate(false));
+	CHECK(open == 0 && ms >= 140 && ms < 300);
 	run(500);
 	beep_get_stats(&b1);
 	CHECK(sm.view.state == RS_TX && !beep_busy() && !gate(false) && b1.played == b0.played + 1 && !mic_soon);

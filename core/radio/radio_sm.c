@@ -1748,6 +1748,18 @@ static bool tx_held(const radio_sm_t *sm)
 // When the mic path was last switched on (the transmitter keyed or, in the digital modes, armed) or gave its first
 // samples, whichever came last, for mic_gate
 static volatile uint32_t mic_on_ms;
+#if CONFIG_BEEP
+// The talk permit is about to play on air, or plays: the mic muted from the voice's start, so what is said before the
+// tone doesn't go out as a piece with a gap after it
+static volatile bool permit_mute;
+
+static inline void permit_mute_set(bool on)
+{
+	if (RFOUNDRY_BEEP_ON_AIR) {
+		permit_mute = on;
+	}
+}
+#endif
 
 static void mic_keyed(void)
 {
@@ -1908,26 +1920,24 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 #if PREKEY || (CONFIG_DMR && RFOUNDRY_BEEP_BEFORE_KEY)
 // A beep is playing or its audio is still in the board's buffers: a hold before keying waits for it, so none of it is
 // left to reach the modulator or the microphone
+static bool spk_off_due;	// the talk permit plays: its route closes and settles before the key-up (spk_off_ms)
 static bool permit_busy(void)
 {
 #if CONFIG_BEEP
-	static bool up;		// a beep sounded, or its route was up, at the last look
 	static uint32_t down_ms;
 	const hal_audio_t *a = board.audio;
 	if (beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending())) {
-		up = true;
 		return true;
 	}
 	if (a == NULL || a->spk_off_ms == 0) {
 		return false;
 	}
-	// The route closes and the amplifier goes off before the key-up, not in the voice (hal_audio_t.spk_off_ms)
-	if (beep_route_up(voice_streaming())) {
-		beep_route_end();
-		return true;
-	}
-	if (up) {
-		up = false;
+	if (spk_off_due) {
+		if (beep_route_up(voice_streaming())) {
+			beep_route_end();
+			return true;
+		}
+		spk_off_due = false;
 		down_ms = hal_millis();
 	}
 	return hal_millis() - down_ms < a->spk_off_ms;
@@ -1946,7 +1956,7 @@ static bool permit_busy(void)
 // The board's beeps sound while it transmits a digital mode
 static inline bool permit_on_air(void)
 {
-	return !RFOUNDRY_BEEP_BEFORE_KEY || (board.caps & CAP_BEEP_NOT_ON_AIR) == 0;
+	return RFOUNDRY_BEEP_ON_AIR && (!RFOUNDRY_BEEP_BEFORE_KEY || (board.caps & CAP_BEEP_NOT_ON_AIR) == 0);
 }
 
 // Whether it sounds on this channel: the radio's own tone when the setting is the default (and the talk permit is on),
@@ -1970,6 +1980,7 @@ static void tx_soon(bool on)
 {
 #if RFOUNDRY_BEEP_BEFORE_KEY && CONFIG_BEEP
 	static bool told;
+	spk_off_due = false;	// set again as the tone plays
 	if (on != told && board.audio != NULL && board.audio->tx_soon != NULL) {
 		told = on;
 		board.audio->tx_soon(on);
@@ -1992,6 +2003,12 @@ static void permit_play(radio_sm_t *sm)
 	} else {
 		sig_local(sm, SIG_EV_BEGIN);
 	}
+#if CONFIG_BEEP
+#if RFOUNDRY_BEEP_BEFORE_KEY
+	spk_off_due = !permit_on_air() && beep_busy();	// not at volume 0
+#endif
+	permit_mute_set(permit_on_air() && beep_busy());
+#endif
 }
 #endif
 
@@ -7570,11 +7587,16 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 // An air mode's voice call: keyed, with its talk permit on a board that can sound it on air
 static void air_talk(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 {
-	air_key(sm, now_ms, hz);
 #if CONFIG_BEEP
+	permit_mute_set(permit_on_air() && permit_on(sm));
+	air_key(sm, now_ms, hz);
 	if (sm->air_keyed && sm->view.state == RS_TX && permit_on_air()) {
 		permit_play(sm);
+	} else {
+		permit_mute_set(false);
 	}
+#else
+	air_key(sm, now_ms, hz);
 #endif
 }
 
@@ -9513,7 +9535,7 @@ static bool mic_gate(bool tx_start)
 		return true;
 	}
 #if CONFIG_BEEP
-	return !dropped && (beep_mic_echo() || spk_aux_busy(board.audio));
+	return !dropped && ((RFOUNDRY_BEEP_ON_AIR && permit_mute) || beep_mic_echo() || spk_aux_busy(board.audio));
 #else
 	(void)dropped;
 	(void)tx_start;
@@ -11166,6 +11188,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		beep(sm, b);
 	}
 	beep_service(shared, now_ms);
+	if (RFOUNDRY_BEEP_ON_AIR && permit_mute && !beep_busy()) {
+		permit_mute_set(false);	// the mic gate counts out the echo
+	}
 #if RFOUNDRY_BEEP_BEFORE_KEY && (CONFIG_DMR || CONFIG_AIR)
 	bool soon = sm->view.state == RS_TX;
 #if PREKEY
