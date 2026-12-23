@@ -32,8 +32,8 @@ export function missingApi(radio, task, step, { usb, serial, stub = false }) {
 }
 
 // The start page's banner, as [i18n key, notice level] pairs: nothing with both APIs, else what is missing and the kit
-// that stands in for it. Without WebUSB alone (Firefox has Web Serial) radios on a programming cable still install
-// here, so it is a warning, not a stop, and the kit is only for the radios that install over USB (DFU)
+// that stands in for it. Without WebUSB alone (Firefox has Web Serial) radios without a USB bootloader still install
+// here, so it is a warning, not a stop, and the kit is only for the radios that have one (DFU)
 export function supportNotices({ usb, serial }) {
 	if (usb && serial) return [];
 	if (serial) return [["flash.support.usb", "warn"], ["flash.kit.start_usb", "info"]];

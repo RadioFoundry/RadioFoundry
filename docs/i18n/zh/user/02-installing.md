@@ -2,7 +2,9 @@
 
 # 安装
 
-在电台上安装 RadioFoundry、更新、备份与恢复，推荐使用项目网站 [radiofoundry.org](https://radiofoundry.org/flash/index.html) 上的**网页安装器**。它运行在基于 Chromium 的浏览器（Chrome、Edge）中，无需安装任何东西。对于通过写频线更新的电台，也可以使用电脑上的 Firefox 151 或更高版本。你载入其中的文件不会离开你的电脑。这里的任何操作都不会改动电台的校准。
+在电台上安装 RadioFoundry、更新、备份与恢复，推荐使用项目网站 [radiofoundry.org](https://radiofoundry.org/flash/index.html) 上的**网页安装器**。它运行在基于 Chromium 的浏览器（Chrome、Edge）中，无需安装任何东西。你载入其中的文件不会离开你的电脑。这里的任何操作都不会改动电台的校准。
+
+对于没有 USB 引导程序的电台，也可以使用电脑上的 Firefox 151 或更高版本。[电台参考](23-radios.md)中你的电台一节会说明它的安装方式。在页面使用串口之前，Firefox 会要求你安装一个网站权限附加组件，你需要接受。
 
 命令行工具 **rfoundry** 可在终端中完成同样的工作。它是进阶选项：用于脚本、无法与电台通信的浏览器，或本地构建（[进阶：命令行 rfoundry](#advanced-rfoundry-on-the-command-line)）。
 
@@ -13,7 +15,7 @@
 | 项目 | 来源 |
 |---|---|
 | 一台装有 Windows、macOS 或 Linux 的电脑，或一台 Android 手机 / 平板 | Android：Chrome，以及用于线缆的 USB OTG 转接头（[常见问题](21-faq.md)） |
-| 一个基于 Chromium 的浏览器；对于通过写频线更新的电台，也可以使用电脑上的 Firefox 151 或更高版本 | 用于网页安装器 |
+| 一个基于 Chromium 的浏览器；对于没有 USB 引导程序的电台，也可以使用电脑上的 Firefox 151 或更高版本 | 用于网页安装器 |
 | 你的电台的原厂固件文件 | 厂商提供的文件，版本需被安装器识别。你的电台的“安装”一节会说明文件名和获取位置 |
 | 电台的 USB 线或编程线 | 随电台附带的线缆 |
 
@@ -132,7 +134,7 @@ FTDI 的驱动说明不建议使用 1，因为它与一个 USB 帧的长度相�
 
 | 安装器何时提供 | 位置 |
 |---|---|
-| 浏览器没有 WebUSB 或 Web Serial（Safari、Firefox） | 起始页会说明。需要电台的步骤改为显示安装包，并提供原厂固件文件选择器 |
+| 浏览器没有 WebUSB 和 Web Serial（Safari），或没有 WebUSB（Firefox） | 起始页会说明。需要电台的步骤改为显示安装包，并提供原厂固件文件选择器。仅缺少 WebUSB 时，没有 USB 引导程序的电台仍可在浏览器中安装 |
 | 引导程序连接或写入失败 | 错误信息下方的一行 |
 | 电台在三分钟内未回应线缆，或准备失败 | 错误信息下方的一行 |
 
