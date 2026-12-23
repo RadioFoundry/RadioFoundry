@@ -10,7 +10,7 @@ baseband over an 8-bit parallel host port. The SCT3258 runs DMR layers 1 and 2 a
 voice audio goes codec ↔ SCT3258 over I2S without passing through the MCU. The handhelds' RF chip is the AT1846S,
 which RadioFoundry already drives; the AT-D578UV has four QA4818N / WX4818N chips with a different register set.
 Each AT-D578UV slot holds a QA4818N or a WX4818N; the Artery builds probe every slot at start-up and drive each chip
-by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the result, `rf qa|wx|no` per chip 0-3). The
+by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 and the support info show the result, `qa|wx|no` per chip 0-3). The
 probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
 transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25, NXDN and YSF transmit), and VOX
 never keys. With a WX4818N as side B's LO (chip 3) the air band LO runs above the signal; with a QA4818N in slot 1
@@ -271,6 +271,34 @@ of this table is what the handhelds still need.
 - Vendor update packages (Anytone / BridgeCom): D868UVE FW 1.40 and 2.40, D878UV PLUS and D878UVII PLUS 3.08N
   (2025-06-14), D578UV PLUS 2.08 (2024-06-19), AT-D578 PRO 1.21; their "Firmware Update Instructions", "D878UV IC
   3258 Base Band Update" and "D578UV FW Update Including MCU Reboot" PDFs
+
+### First IF by model (AT-D578UV)
+
+The PLUS and the other AT-D578UV models have different first IFs, on the GD32 and the AT32 builds alike. In MHz:
+
+| Model | Transceiver | Side A | Side B |
+|---|---|---|---|
+| PLUS | QA4818N or WX4818N | 49.95 | 46.35 |
+| AT-D578UV, UVIII, PRO | QA4818N | 38.85 | 38.55 |
+| AT-D578UV, UVIII, PRO | WX4818N | 49.95 | 46.35 |
+
+A WX4818N on side B whose revision code (0x51) reads 3 takes 49.65. The LO chips' class changes only the spur bands
+([rf-wx4818n.md](rf-wx4818n.md) section 8), not the IF.
+
+The RF chips and the calibration don't tell the models apart. The update mode does: it answers with a name, which lies
+in its own flash (0x08000000 to 0x08005FFF), where no install writes. `d578uv_model_find` reads the name at start-up
+(`boards/d578uv/rf_plan.h`):
+
+| Name | Model |
+|---|---|
+| `D578UV2` | PLUS, GD32 |
+| `578UV2A` | PLUS, AT32 |
+| `D578UV` | AT-D578UV, UVIII or PRO, GD32 |
+| `D578UVA` | AT-D578UV, UVIII or PRO, AT32 |
+
+With no name found, the IF goes by the RF chips: 49.95 / 46.35 with a WX4818N as the side's transceiver or LO, else
+38.85 / 38.55. The diagnostics' last line and the support info show the name and the IFs in use
+(`578UV2A IF 49.95/46.35`).
 
 ### WX4818N calibration block (D578UV PLUS)
 

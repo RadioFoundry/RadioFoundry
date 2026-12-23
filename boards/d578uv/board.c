@@ -7,6 +7,7 @@
 #include "pins.h"
 #include "mcu_io.h"
 #include "hal_time.h"
+#include "ui/fmt.h"
 #if CONFIG_DMR
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_ident.h"
@@ -115,6 +116,46 @@ static const keymap_entry_t keymap[] = {
 static const uint8_t side_keys[] = { KEY_P3, KEY_P4, KEY_P5, KEY_P6, KEY_PUSH };
 static const char *const side_key_names[] = { "P3", "P4", "P5", "P6", "PUSH" };
 
+void d578uv_model_line(char *buf, uint8_t len)
+{
+	sbuf_t b;
+	sb_init(&b, buf, len);
+	const char *name = d578uv_model_name();
+	sb_str(&b, name[0] != '\0' ? name : "?");
+	sb_str(&b, " IF ");
+	for (uint8_t side = 0; side < 2u; side++) {
+		uint32_t khz10 = d578uv_if_hz(side) / 10000u;
+		sb_u32(&b, khz10 / 100u, 1);
+		sb_chr(&b, '.');
+		sb_u32(&b, khz10 % 100u, 2);
+		sb_str(&b, side == 0 ? "/" : "");
+	}
+}
+
+static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
+{
+	if (i == 0) {
+		*role = BOARD_HW_BOARD;
+		d578uv_model_line(buf, len);
+		return true;
+	}
+#if D578UV_RF_WX
+	if (i == 1u) {
+		// The class each RF chip slot's probe found, chips 0 to 3 (the diagnostics' rf line)
+		sbuf_t b;
+		sb_init(&b, buf, len);
+		*role = BOARD_HW_RF;
+		for (uint8_t k = 0; k < 4u; k++) {
+			uint8_t kind = d578uv_chip_kind(k);
+			sb_str(&b, kind == D578UV_CHIP_WX ? "wx" : kind == D578UV_CHIP_QA ? "qa" : "no");
+			sb_str(&b, k < 3u ? " " : "");
+		}
+		return true;
+	}
+#endif
+	return false;
+}
+
 const board_t board = {
 	.name = BOARD_T_NAME,	// board.mk: the GD32 and Artery builds report their own
 #if CONFIG_DMR
@@ -151,6 +192,7 @@ const board_t board = {
 	.lock_on_back = true,
 	.text_star_space = true,
 	.radio = &d578uv_radio,
+	.hw_line = hw_line,
 	.chip_reg = d578uv_chip_reg,
 	.chip_reg_bytes = d578uv_chip_reg_bytes,
 #if CONFIG_DUAL_WATCH

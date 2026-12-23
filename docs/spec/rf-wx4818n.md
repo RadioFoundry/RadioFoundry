@@ -151,9 +151,11 @@ write always.
 `superhet_rx_plan` (shared with the QA4818N class, `drivers/rf/superhet/superhet.h`) places the LO for receiving a
 frequency at an IF: below (frequency - IF) when that is at least 300 MHz, else above. Each IF has a spur band where the LO below lands on a spur: inside that band the LO goes above,
 and the board swaps the digital polarity (section 4). The board gives the IF and the spur band; the IF can depend on
-the revision code (section 3) and on which classes hold the transceiver and LO slots. A unit can mix the classes, with
-QA4818N transceivers behind WX4818N LOs. The IF follows the LO's class: behind a WX4818N LO the transceiver runs at the
-WX4818N IFs whatever its own class. At the QA4818N's own IFs such a unit receives about 57 dB low.
+the revision code (section 3) and on the transceiver's class. A unit can mix the classes, with QA4818N transceivers
+behind WX4818N LOs. The LO's class doesn't set the IF: the IF belongs to the receiver's filters, which can differ
+between models built with the same chips, so the board takes the IF from the model where it can tell. At the wrong IF a
+radio hears only strong signals nearby (one measured about 57 dB low). Which model has which IF is on the radio's
+hardware page.
 
 ## 9. Jobs
 

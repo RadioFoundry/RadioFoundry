@@ -10,6 +10,56 @@
 #include <stdint.h>
 #include "rf/cal_curve/cal_curve.h"
 
+// --- The model, by the name the update mode answers with ("D578UV", "D578UVA": the standard models; "D578UV2",
+// "578UV2A": the PLUS). The name lies in the update mode's own flash, which no install writes. The models' receivers
+// have different first IFs, and nothing on the RF bus or in the calibration tells them apart ---
+typedef enum { D578UV_MODEL_UNKNOWN, D578UV_MODEL_STANDARD, D578UV_MODEL_PLUS } d578uv_model_t;
+#define D578UV_NAME_MAX		8u	// the longest name and its NUL
+
+// The model named in n bytes at p, the name to name[] ("" with none found)
+static inline d578uv_model_t d578uv_model_find(const uint8_t *p, uint32_t n, char name[D578UV_NAME_MAX])
+{
+	name[0] = '\0';
+	for (uint32_t i = 0; i + 6u <= n; i++) {
+		if (p[i] != '5' || p[i + 1u] != '7' || p[i + 2u] != '8' || p[i + 3u] != 'U' || p[i + 4u] != 'V') {
+			continue;
+		}
+		uint32_t end = i + 5u;
+		bool plus = p[end] == '2';
+		end += plus ? 1u : 0u;
+		end += end < n && p[end] == 'A' ? 1u : 0u;
+		if (end >= n || p[end] != '\0') {
+			continue;	// a longer word: not the name
+		}
+		uint32_t from = i > 0 && p[i - 1u] == 'D' ? i - 1u : i, k = 0;
+		for (; from + k < end && k < D578UV_NAME_MAX - 1u; k++) {
+			name[k] = (char)p[from + k];
+		}
+		name[k] = '\0';
+		return plus ? D578UV_MODEL_PLUS : D578UV_MODEL_STANDARD;
+	}
+	return D578UV_MODEL_UNKNOWN;
+}
+
+// --- The first IF of a side (0 side A, 1 side B). The PLUS has 49.95 / 46.35 MHz whatever its RF chips; the standard
+// models have 38.85 / 38.55 MHz with a QA4818N transceiver and the PLUS's with a WX4818N. A WX4818N on side B whose
+// revision code (0x51) reads 3 takes 49.65 MHz. The LO's class matters only with no model name found: behind a WX4818N
+// LO, a QA4818N then takes the PLUS's IFs (one such radio, a PLUS, heard nothing at the others) ---
+#define IF_A_HZ			38850000u
+#define IF_B_HZ			38550000u
+#define IF_A_HIGH_HZ		49950000u
+#define IF_B_HIGH_HZ		46350000u
+#define IF_B_REV3_HZ		49650000u
+
+static inline uint32_t rx_if_hz(d578uv_model_t model, uint8_t side, bool trx_wx, bool lo_wx, bool rev3)
+{
+	bool high = trx_wx || model == D578UV_MODEL_PLUS || (model == D578UV_MODEL_UNKNOWN && lo_wx);
+	if (side == 0) {
+		return high ? IF_A_HIGH_HZ : IF_A_HZ;
+	}
+	return !high ? IF_B_HZ : trx_wx && rev3 ? IF_B_REV3_HZ : IF_B_HIGH_HZ;
+}
+
 // --- Air band: chip 3's LO for the KTMicro receiver's 29.25 MHz IF ---
 // The radio's "AM Offset" menu setting puts the LO 29.25 MHz below the signal (its default) or above it. Below keeps
 // the LO (78.75-107.75 MHz for 108-137 MHz) clear of the air band itself. The VCO sub-band by the LO: 3 at or above 140

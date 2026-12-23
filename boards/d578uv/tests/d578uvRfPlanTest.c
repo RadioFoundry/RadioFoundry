@@ -4,6 +4,7 @@
 // either side and its VCO sub-band at the radio's limits; the PA5 trims' tables from the factory defaults, and
 // lookups worked out apart from the code, rising and falling tables, at the cells' edges and outside the bands
 #include <stdio.h>
+#include <string.h>
 #include "rf_plan.h"
 
 static int failures;
@@ -143,8 +144,65 @@ static void test_pa_220(void)
 	CHECK(!pa_220_calibrated(zero, zero));
 }
 
+static d578uv_model_t find(const char *text, uint32_t n, char name[D578UV_NAME_MAX])
+{
+	return d578uv_model_find((const uint8_t *)text, n, name);
+}
+
+static void test_model(void)
+{
+	char name[D578UV_NAME_MAX];
+	// The four names, among the words around them
+	static const char std[] = "UPDATE\0END\0D578UV\0V100", std_a[] = "END\0D578UVA\0V100";
+	static const char plus[] = "END\0D578UV2\0V100", plus_a[] = "END\000578UV2A\0V100";
+	CHECK(find(std, sizeof(std), name) == D578UV_MODEL_STANDARD && !strcmp(name, "D578UV"));
+	CHECK(find(std_a, sizeof(std_a), name) == D578UV_MODEL_STANDARD && !strcmp(name, "D578UVA"));
+	CHECK(find(plus, sizeof(plus), name) == D578UV_MODEL_PLUS && !strcmp(name, "D578UV2"));
+	CHECK(find(plus_a, sizeof(plus_a), name) == D578UV_MODEL_PLUS && !strcmp(name, "578UV2A"));
+	// None: erased flash, a longer word, a name cut off by the end
+	static const uint8_t erased[16] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+	CHECK(d578uv_model_find(erased, sizeof(erased), name) == D578UV_MODEL_UNKNOWN && name[0] == '\0');
+	CHECK(find("D578UV3\0", 9, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("D578UV2", 7, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("D578UV", 6, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("", 0, name) == D578UV_MODEL_UNKNOWN);
+	// A longer word first, then the name
+	CHECK(find("D578UVX\0D578UV2\0", 17, name) == D578UV_MODEL_PLUS);
+}
+
+// Every model by transceiver and LO class: { model, transceiver wx, LO wx, revision 3, side A, side B }
+static void test_if(void)
+{
+	static const struct {
+		d578uv_model_t model;
+		bool trx, lo, rev3;
+		uint32_t a, b;
+	} t[] = {
+		{ D578UV_MODEL_PLUS, false, false, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_PLUS, false, true, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_PLUS, true, true, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_PLUS, true, true, true, 49950000u, 49650000u },
+		{ D578UV_MODEL_STANDARD, false, false, false, 38850000u, 38550000u },
+		{ D578UV_MODEL_STANDARD, false, true, false, 38850000u, 38550000u },
+		{ D578UV_MODEL_STANDARD, true, true, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_STANDARD, true, false, true, 49950000u, 49650000u },
+		// No name: by the RF chips' classes
+		{ D578UV_MODEL_UNKNOWN, false, false, false, 38850000u, 38550000u },
+		{ D578UV_MODEL_UNKNOWN, false, true, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_UNKNOWN, true, true, true, 49950000u, 49650000u },
+	};
+	for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		CHECK(rx_if_hz(t[i].model, 0, t[i].trx, t[i].lo, t[i].rev3) == t[i].a);
+		CHECK(rx_if_hz(t[i].model, 1, t[i].trx, t[i].lo, t[i].rev3) == t[i].b);
+	}
+	// A revision 3 reading without a WX4818N on the side (a stale or bus value) changes nothing
+	CHECK(rx_if_hz(D578UV_MODEL_PLUS, 1, false, true, true) == 46350000u);
+}
+
 int main(void)
 {
+	test_model();
+	test_if();
 	test_pa_220();
 	test_am_lo();
 	test_mod_gain();
