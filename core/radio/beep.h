@@ -60,7 +60,7 @@ typedef struct {
 	uint32_t shared;	// patterns mixed into the voice stream (no lead-in of their own)
 	uint32_t leads;		// silent lead-in blocks played on the own stream
 	uint32_t warms;		// times the amplifier was powered up ahead of a sound (hal_audio_t.speaker_warm)
-	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
+	uint8_t last;		// the last pattern given to beep_play (beep_t), played or dropped
 } beep_stats_t;
 
 #define BEEP_SEGS_MAX	13	// steps of a fixed pattern (the call alert ring is the longest)

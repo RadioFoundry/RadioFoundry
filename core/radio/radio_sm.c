@@ -302,6 +302,10 @@ static bool beep_shared_now(void)
 }
 #endif
 
+#if CONFIG_BEEP && RFOUNDRY_BEEP_BEFORE_KEY
+static bool spk_off_due;	// the talk permit plays: the speaker's route closes and settles before the key-up (spk_off_ms)
+#endif
+
 // A beep at the settings' level: mixed into the voice stream when one runs, else on its own stream
 static void beep(radio_sm_t *sm, uint8_t b)
 {
@@ -310,9 +314,15 @@ static void beep(radio_sm_t *sm, uint8_t b)
 		return;		// Settings > Sound turned it off (the codeplug's settings area)
 	}
 #if RFOUNDRY_BEEP_BEFORE_KEY
+	if (spk_off_due && (b == BEEP_KEY || b == BEEP_ERROR)) {
+		return;		// a key's would open the speaker's route again and hold the key-up back
+	}
 	const hal_audio_t *a = board.audio;
-	if (sm->view.state == RS_TX && a != NULL && a->speaker_blocked != NULL && a->speaker_blocked()) {
-		return;		// nothing of it would sound, and the amplifier's switching would reach the microphone
+	if (sm->view.state == RS_TX && !sm->view.tx_auto && a != NULL && a->speaker_blocked != NULL &&
+	    a->speaker_blocked()) {
+		// Nothing of it would sound, and the amplifier's switching would reach the microphone. The radio's own data
+		// bursts have no microphone, and end soon enough for the rest of a call alert's ring
+		return;
 	}
 #endif
 	beep_play((beep_t)b, beep_level_now(sm), beep_shared_now());
@@ -1925,8 +1935,7 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 
 #if PREKEY || (CONFIG_DMR && RFOUNDRY_BEEP_BEFORE_KEY)
 #if CONFIG_BEEP
-static bool spk_off_due;	// the talk permit plays: the speaker's route closes and settles before the key-up (spk_off_ms)
-static uint32_t spk_down_ms;	// since when it is closed, 0: not seen closed yet
+static uint32_t spk_down_ms;	// since when the speaker's route is closed, 0: not seen closed yet
 #endif
 
 // A beep is playing or its audio is still in the board's buffers: a hold before keying waits for it, so none of it is
@@ -1942,7 +1951,7 @@ static bool permit_busy(void)
 	if (!spk_off_due || a == NULL || a->spk_off_ms == 0) {
 		return false;
 	}
-	if (beep_route_up(voice_streaming())) {	// the talk permit's, or a key beep's in the wait
+	if (beep_route_up(voice_streaming())) {	// the talk permit's, or a beep's in the wait
 		beep_route_end();
 		spk_down_ms = 0;
 		return true;
