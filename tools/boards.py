@@ -223,8 +223,8 @@ BOARD_SCHEMA = {
                                                  "blocked": _opt(str),
                                                  "runs": _opt({"board": _req(str), "options": _opt(("map", str))})})),
                       "variant_pattern": _opt(str), "variant_check": _opt(str),
-                      # a radio without variants: the USB ids ("VVVV:PPPP", hex) the manufacturer's firmware and the update
-                      # mode enumerate with, which the web flasher's port chooser lists (variants carry their own)
+                      # a radio without variants: the USB ids ("VVVV:PPPP", hex) the manufacturer's firmware and the
+                      # update mode enumerate with, which the web flasher's port chooser lists (variants carry their own)
                       "usb_ids": _opt(("list", str))}),
     # summary: what works, then at most one short clause of what is open; plain text, no links (the README, the
     # user manual's radio table and the site show it)
