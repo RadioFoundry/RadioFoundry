@@ -9,6 +9,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include "hal_stream.h"
 
 #define HAL_BT_NAME_MAX		20u	// a device's or the radio's Bluetooth name, bytes
@@ -158,5 +159,17 @@ typedef struct {
 	// name for no such zone. The core reads the codeplug, so the board's key scan never does
 	void (*mic_zone)(uint8_t index, const char *name, uint8_t size);
 } hal_bt_t;
+
+// The module's UART and supply as they are, for the debug link's tunnel (CONFIG_BT_TUNNEL, board.bt_uart;
+// docs/spec/debuglink.md 3.32). Between open and close the bytes are the tunnel's: a board whose driver uses the module
+// (board.bt) keeps it off the UART meanwhile. Host link task only
+typedef struct {
+	bool (*open)(void);		// the UART at the module's usual rate, the supply on; false: not now
+	void (*close)(void);		// back to how the board keeps the module
+	void (*baud)(uint32_t baud);	// after the bytes written so far have gone out
+	void (*supply)(bool on);
+	size_t (*read)(uint8_t *buf, size_t max);	// what has come, without waiting
+	size_t (*write)(const uint8_t *buf, size_t len);
+} hal_bt_uart_t;
 
 #endif

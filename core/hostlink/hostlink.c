@@ -48,6 +48,9 @@
 #if USRP_ADPCM
 #include "usbaudio/usrp_net.h"
 #endif
+#if CONFIG_BT_TUNNEL
+#include "hostlink/bt_tunnel.h"
+#endif
 #include "debuglink/dlog.h"
 #include "settings/settings.h"
 #include "app/watchdog.h"
@@ -72,7 +75,9 @@
 #endif
 #define POLL_IDLE_MS		20	// the housekeeping pass while nothing arrives: each costs 150-400 us of cold code
 #define POLL_MS			5	// hotspot, CPS, a codeplug commit and USB network housekeeping while nothing arrives
+#define POLL_TUNNEL_MS		2	// a Bluetooth module's bytes don't wake the wait, and its ring holds 44 ms of them
 #define READ_CHUNK		64
+#define TUNNEL_CHUNKS		8	// a ring's worth (512 bytes) of a Bluetooth module's bytes at a time
 #define CPS_GAP_MS		3	// a new CPS request starts after this much quiet (open-firmware-cps.md 1.2)
 #define PPP_FLAG		0x7E	// starts every PPP frame (RFC 1662); no other protocol here starts a request with it
 #define KISS_FEND_BYTE		0xC0	// a short low pulse reads as this too
@@ -193,6 +198,11 @@ bool hostlink_network_mode(void)
 // protocol's stats copy added 24 bytes to hostlink_task's frame, which is under every deep chain of the task
 static uint32_t __attribute__((noinline)) poll_ms(hostlink_mode_t m)
 {
+#if CONFIG_BT_TUNNEL
+	if (bt_tunnel_active()) {
+		return POLL_TUNNEL_MS;
+	}
+#endif
 	if (m != HOSTLINK_IDLE) {
 		return POLL_MS;
 	}
@@ -716,11 +726,43 @@ void hostlink_settings_changed(void)
 #endif
 }
 
+#if CONFIG_BT_TUNNEL
+// The Bluetooth module's bytes to the host port, TUNNEL_CHUNKS at most: a module that sends without a pause fills its ring
+// as fast as the port empties it, and the task's pass and the host's bytes must still get their turn. Its own frame, so
+// the task's doesn't grow
+static void __attribute__((noinline)) tunnel_out(void)
+{
+	uint8_t buf[READ_CHUNK];
+
+	for (int i = 0; i < TUNNEL_CHUNKS; i++) {
+		size_t n = bt_tunnel_out(buf, sizeof(buf), hal_millis());
+
+		if (n == 0) {
+			break;
+		}
+		hostlink_port_write(buf, n);
+	}
+}
+#endif
+
 // The serial protocols' bytes from one port (PPP first, while it runs or a request starts it)
 static void port_in(const uint8_t *buf, size_t n, uint32_t now)
 {
 	sniff.last_rx_ms = now;
 	sniff.rx_seen = true;
+#if CONFIG_BT_TUNNEL
+	if (bt_tunnel_active()) {
+		size_t t = bt_tunnel_in(buf, n, now);
+
+		tunnel_out();		// a host that keeps sending keeps the task in its read loop
+		buf += t;
+		n -= t;
+		side_ended = true;	// what follows the tunnel starts a new request
+		if (n == 0) {
+			return;
+		}
+	}
+#endif
 #if CONFIG_NET_PPP
 	size_t p = port_ppp(buf, n, now);
 
@@ -739,6 +781,9 @@ static bool port_held(uint32_t now)
 	bool held = (mode != HOSTLINK_IDLE) || ((side != NULL) && side->in_frame(now));
 #if CONFIG_NET_PPP
 	held = held || ppp_on;
+#endif
+#if CONFIG_BT_TUNNEL
+	held = held || bt_tunnel_active();
 #endif
 	return held;
 }
@@ -973,6 +1018,12 @@ static void hostlink_task(void *arg)
 		bool tnc_out = !net_tnc_taken();	// else KISS over TCP or APRS-IS takes it (core/net)
 #else
 		bool tnc_out = true;
+#endif
+#if CONFIG_BT_TUNNEL
+		if (bt_tunnel_active()) {
+			tunnel_out();
+			tnc_out = false;	// the port's bytes are the module's
+		}
 #endif
 		if ((tnc != NULL) && tnc_out && ((mode == HOSTLINK_IDLE) || (mode == HOSTLINK_TNC))) {
 			size_t n;

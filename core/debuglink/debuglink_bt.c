@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The Bluetooth module's bring-up on the debug link (DL_CMD_BT, docs/spec/debuglink.md 3.32): one AT line sent as
-// typed, and the raw log of the lines to and from the module. CONFIG_BT_HOSTLINK, the module's data link switch
+// typed, and the raw log of the lines to and from the module (CONFIG_BT_HOSTLINK, the module's data link switch), and
+// the tunnel to the module's UART (CONFIG_BT_TUNNEL)
 #include <string.h>
 #include "config.h"
 #include "board.h"
@@ -9,6 +10,10 @@
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_fmt.h"
 #include "hostlink/hostlink.h"
+#if CONFIG_BT_TUNNEL
+#include "hal_time.h"
+#include "hostlink/bt_tunnel.h"
+#endif
 
 #if CONFIG_BT && CONFIG_BT_HOSTLINK
 // The raw log from line number from on: bt.raw_seq, then bt.raw.<n> for each line still kept
@@ -26,7 +31,7 @@ void debuglink_bt_raw(dl_text_t *t, uint32_t from)
 	}
 }
 
-size_t debuglink_cmd_bt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+static size_t lines_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	if (board.bt == NULL || board.bt->at == NULL || board.bt->raw == NULL) {
 		out[0] = DL_ST_UNAVAILABLE;
@@ -54,5 +59,44 @@ size_t debuglink_cmd_bt(const uint8_t *req, uint16_t len, uint8_t *out, size_t c
 	}
 	out[0] = DL_ST_BAD_ARG;
 	return 1;
+}
+#endif
+
+#if CONFIG_BT_TUNNEL
+// The reply goes out first: the tunnel's first bytes to the host are the module's, on a later step of the same task
+static uint8_t tunnel(uint16_t len)
+{
+	if (len != 1u) {
+		return DL_ST_BAD_ARG;
+	}
+	if (board.bt_uart == NULL) {
+		return DL_ST_UNAVAILABLE;
+	}
+	if (hostlink_remote() || hostlink_network_mode()) {
+		return DL_ST_REFUSED;	// only the cable's port can carry the module's bytes
+	}
+	if (hostlink_mode() != HOSTLINK_IDLE || !bt_tunnel_start(board.bt_uart, hal_millis())) {
+		return DL_ST_BUSY;
+	}
+	return DL_ST_OK;
+}
+#endif
+
+#if (CONFIG_BT && CONFIG_BT_HOSTLINK) || CONFIG_BT_TUNNEL
+size_t debuglink_cmd_bt(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+#if CONFIG_BT_TUNNEL
+	if (len >= 1u && req[0] == DL_BT_OP_TUNNEL) {
+		out[0] = tunnel(len);
+		return 1;
+	}
+#endif
+#if CONFIG_BT && CONFIG_BT_HOSTLINK
+	return lines_cmd(req, len, out, cap);
+#else
+	(void)cap;
+	out[0] = DL_ST_UNAVAILABLE;
+	return 1;
+#endif
 }
 #endif

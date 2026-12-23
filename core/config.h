@@ -313,6 +313,10 @@
 #ifndef CONFIG_BT_HOSTLINK
 #define CONFIG_BT_HOSTLINK		0
 #endif
+// The host port joined to the Bluetooth module's UART by the debug link (docs/spec/debuglink.md 3.32)
+#ifndef CONFIG_BT_TUNNEL
+#define CONFIG_BT_TUNNEL		0
+#endif
 // FOTA updates and their unsigned development path (docs/spec/fota.md)
 #ifndef CONFIG_FOTA
 #define CONFIG_FOTA			0
@@ -634,6 +638,9 @@
 #endif
 #if CONFIG_FOTA_UNSIGNED && !CONFIG_FOTA
 #error "CONFIG_FOTA_UNSIGNED needs CONFIG_FOTA"
+#endif
+#if CONFIG_BT_TUNNEL && !(CONFIG_DEBUGLINK && CONFIG_HOSTLINK)
+#error "CONFIG_BT_TUNNEL needs CONFIG_DEBUGLINK and CONFIG_HOSTLINK"
 #endif
 #if CONFIG_BT_HOSTLINK && !(CONFIG_BT && CONFIG_HOSTLINK)
 #error "CONFIG_BT_HOSTLINK needs CONFIG_BT and CONFIG_HOSTLINK"

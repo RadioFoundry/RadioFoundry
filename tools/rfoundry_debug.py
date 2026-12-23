@@ -128,8 +128,9 @@ AIR_OP_STATUS, AIR_OP_TAP_START, AIR_OP_TAP_READ, AIR_OP_TAP_STOP, AIR_OP_OPEN, 
     AIR_OP_RX_RESTART, AIR_OP_TX_DATA, AIR_OP_TX_KEY, AIR_OP_TX_END, AIR_OP_TX_ABORT, AIR_OP_TX_SIGNAL = range(13)
 SUPPORT = 0x25                      # the support info (CONFIG_SUPPORT_INFO; docs/spec/debuglink.md 3.29)
 SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
-BT = 0x2A                           # the Bluetooth module's bring-up (CONFIG_BT_HOSTLINK; docs/spec/debuglink.md 3.32)
-BT_OP_AT, BT_OP_LINES = range(2)
+BT = 0x2A                           # the Bluetooth module's bring-up and tunnel (docs/spec/debuglink.md 3.32)
+BT_OP_AT, BT_OP_LINES, BT_OP_TUNNEL = range(3)
+BT_TUNNEL_ESC = b"\x10"
 FOTA = 0x2B                         # FOTA updates: transfer, verify, install (CONFIG_FOTA; docs/spec/debuglink.md 3.33)
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
@@ -475,6 +476,49 @@ class UdpPort:
 
     def close(self):
         self.sock.close()
+
+
+class BtTunnel:
+    """The Bluetooth module's UART through the radio (DebugLink.bt_tunnel). The debug link is back after close(). The
+    radio also ends a tunnel by itself after 30 s without a byte from here, so a longer wait needs keep()."""
+
+    def __init__(self, s):
+        self.s = s
+
+    def send(self, data):
+        self.s.write(bytes(data).replace(BT_TUNNEL_ESC, BT_TUNNEL_ESC * 2))
+
+    def recv(self, seconds=0.0):
+        """The module's bytes that come within seconds (0: those already here)"""
+        out, end = b"", time.monotonic() + seconds
+        while True:
+            n = self.s.in_waiting
+            out += self.s.read(n) if n else b""
+            if time.monotonic() >= end:
+                return out
+            time.sleep(0.002)
+
+    def baud(self, rate):
+        """The module's side only; the radio waits until what was sent before has gone out"""
+        self.s.write(BT_TUNNEL_ESC + b"B" + struct.pack("<I", rate))
+
+    def supply(self, on):
+        self.s.write(BT_TUNNEL_ESC + b"P" + bytes([1 if on else 0]))
+
+    def keep(self):
+        """Restart the radio's 30 s without sending the module anything (an unknown escape, which the radio drops)"""
+        self.s.write(BT_TUNNEL_ESC + b"\0")
+
+    def close(self):
+        self.s.write(BT_TUNNEL_ESC + b"Q")
+        time.sleep(0.1)
+        self.recv()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 class DebugLink:
@@ -929,6 +973,15 @@ class DebugLink:
         self.request(BT, bytes([BT_OP_AT]) + line.encode("ascii"))
         time.sleep(wait)
         return self.bt_lines(start)[1]
+
+    def bt_tunnel(self):
+        """Join this port to the Bluetooth module's UART (115200 8N1; its supply is switched on) until the returned
+        BtTunnel is closed. Over the programming cable or a USB serial port only"""
+        if self.air or self.rx2 or self.port.startswith("udp:"):
+            raise DebugLinkError("the Bluetooth module tunnel needs the radio's cable")
+        self.request(BT, bytes([BT_OP_TUNNEL]))
+        self.buf.clear()
+        return BtTunnel(self.s)
 
     def hwopt_set(self, option, choice):
         """Store a choice; raises DebugLinkError (status 7) when the board refuses it or the radio transmits."""
@@ -3149,6 +3202,15 @@ def cmd_bt(link, a):
             print("bt at: the AT line, e.g. bt at \"AT+CONN?\"", file=sys.stderr)
             return 2
         lines = link.bt_at(a.line, a.wait)
+    elif a.op == "tunnel":
+        if not a.line:
+            print("bt tunnel: the line to send, e.g. bt tunnel \"AT+VER?\"", file=sys.stderr)
+            return 2
+        with link.bt_tunnel() as t:
+            t.recv(max(a.wait, 1.0))            # a module just switched on starts first
+            t.send(a.line.encode("ascii") + b"\r\n")
+            print(t.recv(a.wait).decode("ascii", "backslashreplace").strip())
+        return 0
     else:
         lines = link.bt_lines(0)[1]
     for n, line in lines:
@@ -3818,10 +3880,11 @@ def main(argv=None):
     p.add_argument("option", nargs="?", help="number or name, e.g. 'Board revision'")
     p.add_argument("choice", nargs="?", help="one of the option's choices, e.g. V4A/V5")
     p = sub.add_parser("bt", help="the Bluetooth module's bring-up: at LINE (send one AT line, print the module's "
-                       "next lines), lines (the raw log); docs/spec/debuglink.md 3.32")
-    p.add_argument("op", choices=["at", "lines"])
-    p.add_argument("line", nargs="?", help="at: the line as typed, no CR LF")
-    p.add_argument("--wait", type=float, default=0.5, help="at: seconds to wait for the module's replies")
+                       "next lines), lines (the raw log), tunnel LINE (the same straight on the module's UART, "
+                       "on a radio without the Bluetooth driver too); docs/spec/debuglink.md 3.32")
+    p.add_argument("op", choices=["at", "lines", "tunnel"])
+    p.add_argument("line", nargs="?", help="at, tunnel: the line as typed, no CR LF")
+    p.add_argument("--wait", type=float, default=0.5, help="at, tunnel: seconds to wait for the module's replies")
     sub.add_parser("support", help="the support info: build source, hardware, image hash (docs/spec/debuglink.md 3.29)")
     p = sub.add_parser("air", help="the air interface on the bench (CONFIG_BENCH_DIAG builds; docs/spec/debuglink.md 3.28)")
     p.add_argument("op", choices=["status", "tap", "open", "rx", "tx", "sweep", "restart", "abort", "close"])

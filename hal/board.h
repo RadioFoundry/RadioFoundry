@@ -176,6 +176,8 @@ typedef struct {
 	const hal_stream_t *host_port;	// the link to a host computer (MMDVM hotspot, CPS); NULL if none
 	// Optional: the Bluetooth module (CONFIG_BT; drivers/bluetooth, docs/spec/bluetooth.md). NULL: none
 	const hal_bt_t *bt;
+	// Optional: that module's UART for the debug link's tunnel (CONFIG_BT_TUNNEL). NULL: none
+	const hal_bt_uart_t *bt_uart;
 	// Optional: line i of a board diagnostics page (raw readings for bench checks); false past the last line
 	bool (*diag_line)(uint8_t i, char *buf, uint8_t len);
 	// Optional: zero the counters behind diag_line (the debug link's RESET_COUNTERS)

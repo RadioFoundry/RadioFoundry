@@ -1494,6 +1494,19 @@ debuglinkChipRegTest: $(CHIPREG) $(ROOT)/hal/board.h $(ROOT)/hal/hal_system.h $(
 		$(CORE)/debuglink/debuglink_proto.h
 	$(CC) $(CFLAGS) -Iwatchdog_stub -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUG_MEM=1 -o $@ $(CHIPREG)
 
+# The Bluetooth module tunnel and the debug link operation that starts it (core/hostlink/bt_tunnel.c,
+# core/debuglink/debuglink_bt.c): the module's UART and the host link's state are faked
+BTTUN   := btTunnelTest.c $(CORE)/hostlink/bt_tunnel.c $(CORE)/debuglink/debuglink_bt.c
+TESTS   += btTunnelTest
+btTunnelTest: $(BTTUN) $(CORE)/hostlink/bt_tunnel.h $(CORE)/hostlink/hostlink.h $(CORE)/debuglink/debuglink.h \
+		$(CORE)/debuglink/debuglink_proto.h $(ROOT)/hal/board.h $(ROOT)/hal/hal_bt.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DEBUGLINK=1 -DCONFIG_HOSTLINK=1 -DCONFIG_BT_TUNNEL=1 -o $@ $(BTTUN)
+
+run: run-btTunnel
+run-btTunnel: btTunnelTest
+	./btTunnelTest
+.PHONY: run-btTunnel
+
 run: run-debuglinkChipReg
 run-debuglinkChipReg: debuglinkChipRegTest
 	./debuglinkChipRegTest

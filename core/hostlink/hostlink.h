@@ -28,6 +28,9 @@
 // framer would throw the byte away as junk). Once a side frame has started, its bytes go to it until it ends or
 // times out.
 //
+// The Bluetooth module tunnel (CONFIG_BT_TUNNEL, bt_tunnel.h) takes the whole port when the debug link's BT command asks:
+// every byte goes to or comes from the module's UART until the host ends it or is quiet for 30 s.
+//
 // PPP (CONFIG_NET_PPP, docs/spec/ppp.md 4) is a personality of a serial port, as the network adapter is of the USB
 // one: in idle mode a request starting with the PPP flag 0x7E (pppd's first LCP frame), or the debug link's PPP op,
 // gives the port to PPP (core/net/ppp.c). The network personality is then in use: the IP gateway and its services,

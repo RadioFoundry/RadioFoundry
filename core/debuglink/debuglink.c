@@ -1003,7 +1003,7 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 		return debuglink_cmd_dmrip(req, len, out, cap);
 #endif
 	case DL_CMD_BT:
-#if CONFIG_BT && CONFIG_BT_HOSTLINK
+#if (CONFIG_BT && CONFIG_BT_HOSTLINK) || CONFIG_BT_TUNNEL
 		return debuglink_cmd_bt(req, len, out, cap);
 #else
 		return status_only(out, DL_ST_UNAVAILABLE);

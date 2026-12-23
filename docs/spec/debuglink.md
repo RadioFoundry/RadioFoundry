@@ -122,7 +122,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x27` | DETOUR | operation u8 + arguments (7.4); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the deadline, the detour's state, or none (7.4) |
 | `0x28` | DMRIP | operation u8 + arguments (7.5); `CONFIG_DEBUGLINK_DMRIP` builds, else unknown command | the transport's state, or none (7.5) |
 | `0x29` | LINK_HOLD | on u8, optional watch seconds u16 (3.31) | none |
-| `0x2A` | BT | operation u8 + arguments (3.32); `CONFIG_BT_HOSTLINK` builds, else unavailable | none, or the raw log as `key=value` text (3.32) |
+| `0x2A` | BT | operation u8 + arguments (3.32); `CONFIG_BT_HOSTLINK` or `CONFIG_BT_TUNNEL` builds, else unavailable | none, or the raw log as `key=value` text (3.32) |
 | `0x2B` | FOTA | operation u8 + arguments (3.33); `CONFIG_FOTA` builds, else unknown command | the transfer engine's reply (3.33) |
 
 ### 3.1 VERSION
@@ -1214,13 +1214,15 @@ without `CONFIG_CRASH_LOG` answers unavailable to a watch.
 
 ### 3.32 BT
 
-`DL_CMD_BT` (`0x2A`) brings up a radio's Bluetooth module ([bluetooth.md](bluetooth.md) 2) by hand. It is built with
-`CONFIG_BT_HOSTLINK` and answers 4 (unavailable) without a module or in other builds.
+`DL_CMD_BT` (`0x2A`) brings up a radio's Bluetooth module ([bluetooth.md](bluetooth.md) 2) by hand. AT and LINES are
+built with `CONFIG_BT_HOSTLINK`, TUNNEL with `CONFIG_BT_TUNNEL`. An operation answers 4 (unavailable) without a module or
+in other builds.
 
 | Op | Payload after the op | Reply |
 |---|---|---|
 | 0 AT | the line's text, 2 to 45 bytes, no CR LF | none. The driver sends the line, with CR LF, at its next quiet moment. Busy: the line before still waits. Refused over Bluetooth (the line could end the link the request came on) |
 | 1 LINES | from u32 | `bt.raw_seq` (the lines logged so far), then `bt.raw.<n>=<line>` for each line from number `from` on still in the log |
+| 2 TUNNEL | none | none; then the port is joined to the module's UART (below) |
 
 The raw log keeps the module's last 8 lines in both directions, each up to 47 characters. A line sent has `> `
 before it. Bytes outside the printable range show as `.`. Tunnel payloads are not logged; the `link` section's
@@ -1228,6 +1230,36 @@ before it. Bytes outside the printable range show as `.`. Tunnel payloads are no
 
 `rfoundry_debug.py bt at "AT+CONN?"` reads `bt.raw_seq`, sends the line, waits 0.5 s (`--wait`) and prints the lines
 logged after it. `bt lines` prints the whole log.
+
+**The tunnel.** TUNNEL joins the host port to the module's UART, so a tool on the computer can talk to the module as if
+it were wired to it: for bring-up on a radio without a driver for the module, or for the module's own firmware update.
+The firmware knows nothing about the module or its commands. The board gives the UART and the supply
+(`board.bt_uart`, `hal_bt_uart_t`); which radios have it: [feature-matrix.md](../feature-matrix.md).
+
+Once the reply has gone out, every byte passes in both directions as it is, at 115200 baud on the module's side until
+the host changes it. The module is switched on when the tunnel starts, so it needs a moment before it answers. Only the
+host's byte `0x10` is special:
+
+| Host sends | Does |
+|---|---|
+| `10 10` | Sends one `0x10` to the module |
+| `10 42` (`B`), rate u32 | Sets the baud rate of the module's UART once the bytes before it have gone out: 9600 to 460800, others are ignored. The host's side stays at its own rate |
+| `10 50` (`P`), on u8 | Switches the module's supply |
+| `10 51` (`Q`) | Ends the tunnel. The next byte is the debug link's (or another protocol's) again |
+| `10` and any other byte | Nothing: both are dropped. A host uses it to keep the tunnel open |
+
+- The tunnel also ends 30 s after the host's last byte, so a host that went away gets the port back by waiting. The
+  module's bytes don't count.
+- When it ends, the board takes the module back as it keeps it otherwise (off, on a radio that doesn't use it).
+- Refused over Bluetooth, over the air and in network mode (PPP, the USB network adapter): only a serial port can carry
+  the module's bytes. Busy while another protocol has the port or a tunnel is open.
+- The radio works on meanwhile. The KISS TNC's output waits until the port is back.
+- The module's bytes wait in a receive ring while the host link task is busy (512 bytes on the `hrc7000` platform, 44 ms
+  at 115200 baud). A module that sends faster than the host's port takes loses bytes, so a protocol through the tunnel
+  needs its own check.
+
+`rfoundry_debug.py bt tunnel "AT+VER?"` sends one line through the tunnel and prints what comes back within `--wait`
+seconds. `DebugLink.bt_tunnel()` gives a script the tunnel.
 
 ### 3.33 FOTA
 
@@ -1257,6 +1289,8 @@ transfer.
   (system block, GPIO, PIC), in aligned words only, on the HR_C7000. Nothing in the debug link writes or erases
   internal flash or the option bytes, except a peek and poke write (CHIP_REG chip `0xFE`, 3.24) to a flash controller's registers, which the person at the
   bench chooses.
+- BT TUNNEL (3.32) gives whoever holds the cable the Bluetooth module itself, its firmware update included. A tool that
+  writes to a module can leave it without firmware; nothing in the radio checks what passes.
 - CHIP_REG chip `0xFE` reads any address; a read can clear a status flag or pop a FIFO. Its writes and pin changes can key the
   transmitter, short a driven pin or hang the SoC: they need the key, last 60 s, and the host tool sends the key only
   with `--dangerous` (3.24).
