@@ -635,5 +635,9 @@ test("Detect Radio on a programming cable with RadioFoundry running: the connect
 	assert.equal(p.find("Choose Cable").length, 0);
 	assert.ok(!p.calls.includes("serial.requestPort"));
 	assert.equal(p.calls.filter((c) => c === "serial.getPorts").length, 1, "no port looked for again");
+	// Back, then Detect Radio again: the cable the connect step had open is closed first
+	await p.press("Back", 300);
+	await p.press("Detect Radio", 1500);
+	await p.until(new RegExp(`Connect Your ${C7.name}`), 5000);
 	await p.press("Start Over", 300);	// ends the step's waits
 });

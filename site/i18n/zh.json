@@ -1418,6 +1418,7 @@
  "flash.second.bridge.asking": "正在请求接收机 A 把线缆接到接收机 B。",
  "flash.second.bridge.found": "接收机 B 已通过接收机 A 应答。",
  "flash.second.bridge.failed": "接收机 B 未通过接收机 A 应答：{error}",
+ "flash.second.bridge.no_ack": "接收机 B 停止接收更新，通常是因为线缆接触不良。请将插头完全插入插孔，并将线缆直接插到电脑上，不要通过集线器。然后选择“重试”。",
  "flash.second.bridge.failed_iap": "如果接收机 B 仍运行原始固件，接收机 B 无法通过接收机 A 应答。首次在接收机 B 上安装 RadioFoundry 时，请选择“使用工厂更新模式”。",
  "flash.second.bridge.second_down": "接收机 A 运行着 RadioFoundry，但接收机 B 没有响应接收机 A。",
  "flash.second.bridge.second_down_iap": "接收机 B 很可能仍在运行原始固件。首次在其上安装 RadioFoundry 时，请选择“使用工厂更新模式”，它使用同一根线缆。之后的更新会通过接收机 A 进行。",
@@ -1445,6 +1446,7 @@
  "flash.c7.done.check": "再次检查",
  "flash.c7.done.backup_kept": "请保留您下载的备份。要恢复原始固件，请在开始页面选择“恢复”，然后选择该备份。",
  "flash.c7.done.backup_kept_rfoundry": "请保留您下载的备份。要恢复此次更新前电台运行的固件，请在开始页面选择“恢复”，然后选择该备份。",
+ "flash.c7.done.backup_kept_replaced": "请保留您下载的备份。其中是此次安装前电台程序存储中的内容，而不是完整的原始固件。",
  "flash.c7.done.next_time": "以后的更新会自动让电台进入更新模式，您无需关机或按住任何按键。",
  "flash.c7.done.next_time_power": "以后的更新中，电台编程工具会尝试自动将电台切换到更新模式，只有失败时才会请您关机再开机。",
  "flash.c7.backup.lead": "适用于电台上的任何固件。每一部分读取后都会校验。",
@@ -2689,5 +2691,6 @@
  "editor.sig.empty": "无步骤:使用标准声音",
  "flash.second.part.intro": "此电台分两部分安装。先备份并编程接收机 A，然后自动开始备份并编程接收机 B。",
  "flash.second.part.first": "接收机 A",
+ "flash.second.waits": "接收机 B 未重新启动。请关闭电台再开机，以启动两个接收机。如果之后接收机 B 无法工作，请重新安装 RadioFoundry。",
  "flash.second.done.lead": "接下来，本页面会确认两个接收机上的 RadioFoundry 都在运行。"
 }

@@ -1420,6 +1420,7 @@
  "flash.second.bridge.asking": "Pidiendo al receptor A que conecte el cable al receptor B.",
  "flash.second.bridge.found": "El receptor B respondió a través del receptor A.",
  "flash.second.bridge.failed": "El receptor B no respondió a través del receptor A: {error}",
+ "flash.second.bridge.no_ack": "El receptor B dejó de recibir la actualización, normalmente por una conexión floja del cable. Inserta el conector por completo en el jack y conecta el cable directamente a la computadora en lugar de a un hub. Luego selecciona Reintentar.",
  "flash.second.bridge.failed_iap": "Si el receptor B aún ejecuta su firmware original, no puede responder a través del receptor A. Para instalar RadioFoundry en el receptor B la primera vez, selecciona Usar modo de actualización de fábrica.",
  "flash.second.bridge.second_down": "El receptor A ejecuta RadioFoundry, pero el receptor B no le responde.",
  "flash.second.bridge.second_down_iap": "Lo más probable es que el receptor B aún ejecute su firmware original. Para instalar RadioFoundry en él la primera vez, selecciona Usar modo de actualización de fábrica, que usa el mismo cable. Las actualizaciones posteriores pasan por el receptor A.",
@@ -1445,6 +1446,7 @@
  "flash.c7.done.check": "Comprobar de nuevo",
  "flash.c7.done.backup_kept": "Guarda la copia de seguridad que descargaste. Para volver al firmware original, elige Restaurar en la página de inicio y selecciona esa copia.",
  "flash.c7.done.backup_kept_rfoundry": "Guarda la copia de seguridad que descargaste. Para volver al firmware que tenía la radio antes de esta actualización, elige Restaurar en la página de inicio y selecciona esa copia.",
+ "flash.c7.done.backup_kept_replaced": "Guarda la copia de seguridad que descargaste. Contiene lo que había en la memoria de programa de la radio antes de esta instalación, no el firmware original completo.",
  "flash.c7.done.next_time": "Las próximas actualizaciones ponen la radio en modo de actualización por ti, así que no tendrás que apagarla ni mantener pulsada ninguna tecla.",
  "flash.c7.done.next_time_power": "En las próximas actualizaciones, la utilidad de programación de radios intenta cambiar la radio al modo de actualización automáticamente, y solo te pide que la apagues y enciendas si eso falla.",
  "flash.c7.backup.lead": "Funciona con cualquier firmware en la radio. Cada parte se verifica después de leerse.",
@@ -2689,5 +2691,6 @@
  "editor.sig.empty": "Sin pasos: el sonido estándar",
  "flash.second.part.intro": "Esta radio se instala en dos partes. Primero se hace la copia de seguridad del receptor A y se programa. Después, la copia de seguridad y la programación del receptor B empiezan automáticamente.",
  "flash.second.part.first": "Receptor A",
+ "flash.second.waits": "El receptor B no se reinició. Apaga la radio y vuelve a encenderla para iniciar ambos receptores. Si después el receptor B no funciona, instala RadioFoundry de nuevo.",
  "flash.second.done.lead": "A continuación, esta página confirma que RadioFoundry funciona en los dos receptores."
 }

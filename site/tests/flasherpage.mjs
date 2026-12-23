@@ -88,9 +88,13 @@ let loads = 0;
 // opening it fails. listen(f), if it has one: f(bytes) for what it sends later;
 // usb: the port's USB IDs, a programming cable's
 function grantedPort(radio, count) {
-	const port = { getInfo: () => ({ ...(radio?.usb || RFOUNDRY_USB) }), readable: null, writable: null, async close() { port.readable = port.writable = null; } };
+	const port = { getInfo: () => ({ ...(radio?.usb || RFOUNDRY_USB) }), readable: null, writable: null, async close() {
+		if (port.readable?.locked || port.writable?.locked) throw new TypeError("The port's streams are in use.");	// as a browser does
+		port.readable = port.writable = null;
+	} };
 	port.open = count("port.open", async () => {
 		if (!radio) throw new Error("a real port was opened");
+		if (port.readable) throw Object.assign(new Error("The port is already open."), { name: "InvalidStateError" });
 		let ctl;
 		port.readable = new ReadableStream({ start(c) { ctl = c; } });
 		radio.listen?.((b) => ctl.enqueue(b));

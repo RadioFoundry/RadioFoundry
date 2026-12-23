@@ -1418,6 +1418,7 @@
  "flash.second.bridge.asking": "Asking receiver A to connect the cable to receiver B.",
  "flash.second.bridge.found": "Receiver B answered through receiver A.",
  "flash.second.bridge.failed": "Receiver B did not answer through receiver A: {error}",
+ "flash.second.bridge.no_ack": "Receiver B stopped receiving the update, usually because of a loose cable connection. Push the plug fully into the jack and plug the cable directly into the computer rather than a hub. Then select Try Again.",
  "flash.second.bridge.failed_iap": "If receiver B still runs the original firmware, receiver B cannot answer through receiver A. To install RadioFoundry on receiver B the first time, select Use Factory Update Mode.",
  "flash.second.bridge.second_down": "Receiver A runs RadioFoundry, but receiver B does not respond to receiver A.",
  "flash.second.bridge.second_down_iap": "Receiver B most likely still runs the original firmware. To install RadioFoundry on receiver B the first time, select Use Factory Update Mode, which uses the same cable. Later updates go through receiver A.",
@@ -1445,6 +1446,7 @@
  "flash.c7.done.check": "Check Again",
  "flash.c7.done.backup_kept": "Keep the backup you downloaded. To go back to the original firmware, choose Restore on the start page and select that backup.",
  "flash.c7.done.backup_kept_rfoundry": "Keep the backup you downloaded. To go back to the firmware the radio ran before this update, choose Restore on the start page and select that backup.",
+ "flash.c7.done.backup_kept_replaced": "Keep the backup you downloaded. It holds what was in the radio's program memory before this installation, not the complete original firmware.",
  "flash.c7.done.next_time": "Future updates put the radio in update mode for you, so you won't need to turn it off or hold any keys.",
  "flash.c7.done.next_time_power": "For future updates, the radio programming utility tries to switch the radio to update mode automatically, and asks you to turn it off and on only if that fails.",
  "flash.c7.backup.lead": "Works with any firmware on the radio. Every part is verified after it is read.",
@@ -2689,5 +2691,6 @@
  "editor.sig.empty": "No steps: the standard sound",
  "flash.second.part.intro": "This radio installs in two parts. Receiver A is backed up and programmed first. Receiver B's backup and programming then start automatically.",
  "flash.second.part.first": "Receiver A",
+ "flash.second.waits": "Receiver B did not restart. Turn the radio off and on again to start both receivers. If receiver B does not work afterwards, install RadioFoundry again.",
  "flash.second.done.lead": "Next, this page confirms that RadioFoundry is running on both receivers."
 }

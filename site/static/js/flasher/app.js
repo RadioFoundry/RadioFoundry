@@ -557,8 +557,9 @@ function leftNotice(status, onRestarted) {
 	const L = S.now.left;
 	const restart = !L.committed ? null : button(t("flash.c7.connect.restart"), async () => {
 		restart.disabled = true;
+		let waits = null;
 		try {
-			if (L.restart) await L.restart();	// on a programming cable
+			if (L.restart) waits = await L.restart();	// on a programming cable
 			else {
 				const stub = await leftLoader(await connectSerial());
 				if (!stub) throw new Error(t("flash.c7.write.lost"));
@@ -566,7 +567,7 @@ function leftNotice(status, onRestarted) {
 				await dropSerial();
 			}
 			onRestarted();
-			status.replaceChildren(notice(t("flash.f4.guard_restarted"), "ok"));
+			status.replaceChildren(...[notice(t("flash.f4.guard_restarted"), "ok"), waits && notice(waits, "action")].filter(Boolean));
 		} catch (e) {
 			restart.disabled = false;
 			status.replaceChildren(errorNotice(errorText(e)));
@@ -1040,6 +1041,7 @@ function leftBuild(r) {
 
 // RadioFoundry's USB port or a programming cable, for a step that doesn't know the radio yet (Detect Radio, Update)
 async function openAnyRadioPort() {
+	await c7ui.dropC7();	// Back from a connect step: the cable it had open
 	practiceStop();
 	if (!serialSupported()) throw keyedError("flash.err.no_serial");
 	if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();

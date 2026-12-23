@@ -593,6 +593,7 @@ test("connect step: a loader already running offers Restart Radio next to Contin
 	assert.equal(forwards.at(-1), null, "the actions go at once: no second reset, no Continue into a radio restarting");
 	for (let i = 0; i < 300 && !/restarted into normal mode/.test(box.textContent); i++) await sleep(20);
 	assert.match(box.textContent, /restarted into normal mode/);
+	assert.doesNotMatch(box.textContent, /Receiver B/);
 	assert.equal(r.events.filter((e) => e === "reset").length, 1);
 	assert.equal(went, 0);
 });
@@ -1310,6 +1311,10 @@ for (const [at, lost] of [["answered", 0], ["greeting", 0], ["answered", 2]]) te
 	assert.equal(await state.c7.stub.listensOn(), 0);
 	assert.equal(state.c7.stub.configured.id, BOARDS[FIRST].stub_board.id);
 	assert.equal(r.loaded.length, r.passSaved[0].length, "no loader went to the second SoC");
+	// only the first SoC restarts: the second one waits in its BL2 until the radio is switched off
+	[forwards.at(-1)].flat()[0].click();
+	await until(() => box.textContent, () => /restarted into normal mode/.test(box.textContent));
+	assert.match(box.textContent, /Receiver B did not restart\. Turn the radio off and on again/);
 });
 
 test("the exit sequence goes out before the page listens for the boot ROM, on a radio with two SoCs", async (t) => {
@@ -1398,6 +1403,7 @@ test("the backup before an install is called the original firmware's only copy w
 	assert.match(original, /only copy of your radio's original firmware/);
 	assert.match(original, /required to restore the original firmware/);
 	for (const [what, prepare] of [["stopped part way", (p) => p.fill(0xFF, fb.c7000.app_start, fb.c7000.app_start + 0x1000)],
+		["complete, without a codec", (p) => p.fill(0xFF, fb.c7000.app_start + 0x400, fb.c7000.app_start + 0x1000)],
 		["complete", (p, at) => slot(p, at, fb.c7000.slot_magic)]]) {
 		const text = await read(prepare);
 		assert.doesNotMatch(text, /only copy|Contains the original firmware/, what);
@@ -1418,6 +1424,8 @@ test("the cable cut while the second SoC's loader goes in, so the exit sequence 
 	const again = () => [forwards.at(-1)].flat().find((b) => b?.textContent === "Try Again");
 	await until(() => box.textContent, again, 60000);
 	assert.ok(r.passUp, "the first SoC still passes the cable");
+	assert.match(box.textContent, /Receiver B stopped receiving the update.*Then select Try Again/);
+	assert.doesNotMatch(box.textContent, /turn the radio off/);
 	r.stream.write = write;
 	r.faults.exitsLost = 1;
 	again().click();
@@ -1441,4 +1449,19 @@ test("the second SoC's loader answers while the exit sequence is lost: never tak
 	assert.equal(await main.passExit(), true);
 	assert.equal(await main.listensOn(), 0);
 	assert.ok(!r.passUp);
+});
+
+test("done step: what the backup holds, by what was on the radio before the install", async (t) => {
+	const { FakeVersionRadio } = await import("../static/js/flasher/fake.js");
+	for (const [c, text] of [[{}, /To go back to the original firmware, choose Restore/], [{ replaced: true }, /not the complete original firmware/],
+		[{ rfoundry: { git: "1a2b3c4d" } }, /the firmware the radio ran before this update/]]) {
+		const stream = Object.assign(new FakeVersionRadio(fb.boards[radio.flash.board].debuglink_names[0]).stream(), { received: 0, lineErrors: 0 });
+		const state = { radio, task: "install", fakeC7: { stream }, forward() {}, data: { fb, radios: [radio] } };
+		c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message });
+		state.c7 = { log: { add() {}, el: new El("div") }, how: "rfoundry", stream, resetAt: Date.now() - 60000, decision: { mode: "none" }, backupSaved: true, ...c };
+		const box = c7ui.doneView();
+		box.isConnected = true;
+		await until(() => box.textContent, () => /Keep the backup/.test(box.textContent));
+		assert.match(box.textContent, text);
+	}
 });

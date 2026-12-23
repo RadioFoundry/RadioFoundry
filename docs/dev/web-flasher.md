@@ -767,7 +767,8 @@ again after the first SoC.
 If the page was left earlier, the second SoC is in its BL2 and no loader answers, but the first SoC still passes the
 cable. When nothing answers, the connect step sends the exit sequence (`endLeftPass`), and the first SoC's loader
 answers again. The sequence also goes out before the page listens for the boot ROM, because the second SoC's BL2 greets
-in the same way.
+in the same way. The second SoC stays in its BL2 until the radio is switched off, so Restart Radio restarts the first
+one only, and the page then asks for the radio to be turned off and on (`secondWaits`).
 
 A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
 listening.
@@ -850,7 +851,7 @@ backup reads.
 
 | Step | What changes |
 |---|---|
-| Back up and check | The whole program flash is read (`c7.totalSize()`): the only copy of the original firmware below the application area is this backup. The page says so only while the radio still holds that firmware (`originalReplaced`: the application's first page is not erased, and there is no codec slot) |
+| Back up and check | The whole program flash is read (`c7.totalSize()`): the only copy of the original firmware below the application area is this backup. The page says so only while the radio still holds that firmware (`originalReplaced`: the end of the application's first sector is not erased, and there is no codec slot) |
 | Write | `installWrite()` (`c7000ui.js`) passes `writeProgram` a `romFlag`: the flag sector naming `rom_entry` (the flag, the entry, then the rest of the sector unchanged when the sector already held the flag, else 0xFF; `stubtool.py` `rom_flag_wanted`). `Stub.writeRomFlag()` writes the flag sector while the application's start sector is blank, and the start sector comes back last, its first page after the rest of that sector (`Stub.writeStartSector()`). An install stopped before then reads uncommitted (`Stub.committed()` reads the first page), so no restart leaves the loader; running the install again writes the flag and the start sector. `Stub.committed()` also wants sector 0 to hold a flag naming an entry, the original firmware's included (`configure()` takes `rom_entry` from the profile). Sector 0 is read once per install (`romFlagFor`, `Stub.flagPlan`), and its protected regions are checked before the link check. A write that keeps the start sector (a carved restore) writes the flag last |
 | Bootloader check | The hash of the area below the application before and after the write leaves out that one sector; the rest of the area is checked as on every board |
 | Restore | `restoreWrite()`: the backup must start with the flag (else nothing is written), the radio's flash between the flag sector and the application must already match the backup by CRC (nothing writes that area; else nothing is written), then the application area, with the backup's own flag sector just before the start sector, which goes last |
