@@ -3,8 +3,9 @@
 // GD-77 storage and calibration: the map per NOR size, the guard that keeps every
 // write out of the first megabyte, the logical space split across the EEPROM and the NOR, and core/storage and
 // core/settings running on a simulated NOR through the guard, with a power cut at every unit of a codeplug sector
-// rewrite and of a settings save. Then the generic calibration loader (drivers/cal/cal_block) and the GD-77 layout
-// on synthetic blocks: field offsets, the sanity check at each limit, the band rule, unreadable, glitchy and blank
+// rewrite and of a settings save. The settings in the EEPROM where the NOR is too small: the write guard, foreign data,
+// wear, and a power cut in every page write. Then the generic calibration loader (drivers/cal/cal_block)
+// and the GD-77 layout on synthetic blocks: field offsets, the sanity check at each limit, the band rule, unreadable, glitchy and blank
 // blocks.
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 #include "storage/storage.h"
 #include "settings/settings.h"
 #include "sim/sim_flash.h"
+#include "flash/eeprom_flash/eeprom_flash.h"
 #include "storage_gd77.h"
 #include "cal_blocks_gd77.h"
 #include "cal_gd77.h"
@@ -28,7 +30,8 @@ void storage_quick_unlock(void) {}
 
 static hal_flash_t gd77;
 static uint32_t refusals;
-const board_t board = { .name = "test", .flash = &gd77 };
+static const hal_settings_flash_t ee_settings;
+const board_t board = { .name = "test", .flash = &gd77, .settings_flash = &ee_settings };
 
 static bool g_write(uint32_t addr, const void *buf, uint32_t len)
 {
@@ -201,15 +204,239 @@ static void test_store(uint32_t size)
 	sim_flash_free();
 }
 
-// A part too small: the core sees no flash, the settings run from RAM, nothing is touched
-static void test_small_part(void)
+// ---- The settings in the EEPROM, on a radio whose NOR part is too small ----
+
+static uint8_t eeprom[0x10000];
+
+// The part as eeprom_gd77.c wires it: writes only in the free end, a page at a time, with a power cut in page write
+// number ee_cut that leaves the page untouched, half written or holding neither the old nor the new bytes
+enum { CUT_NONE, CUT_HALF, CUT_GARBAGE, CUT_MODES };
+static bool ee_absent, ee_off, ee_deaf;
+static uint32_t ee_writes, ee_cut, ee_bad_calls, page_writes[0x10000 / GD77_EEPROM_PAGE];
+static int ee_mode;
+
+static bool ee_part_read(uint32_t addr, void *buf, uint32_t len)
+{
+	if (ee_absent || ee_off || addr + len > sizeof(eeprom)) {
+		return false;
+	}
+	memcpy(buf, &eeprom[addr], len);
+	return true;
+}
+
+static bool ee_part_write(uint32_t addr, const void *buf, uint32_t len)
+{
+	if (!gd77_eeprom_writable(addr, len) || len > GD77_EEPROM_PAGE ||
+	    addr / GD77_EEPROM_PAGE != (addr + len - 1u) / GD77_EEPROM_PAGE) {
+		ee_bad_calls++;
+		return false;
+	}
+	if (ee_absent || ee_off || ee_deaf) {
+		return false;
+	}
+	page_writes[addr / GD77_EEPROM_PAGE]++;
+	if (++ee_writes == ee_cut) {
+		memcpy(&eeprom[addr], buf, ee_mode == CUT_HALF ? len / 2u : 0u);
+		if (ee_mode == CUT_GARBAGE) {
+			memset(&eeprom[addr], 0xA7, len);
+		}
+		ee_off = true;
+		return false;
+	}
+	memcpy(&eeprom[addr], buf, len);
+	return true;
+}
+
+static const eeprom_flash_cfg_t ee_cfg = {
+	.read = ee_part_read,
+	.write = ee_part_write,
+	.base = GD77_EE_SETTINGS,
+	.size = GD77_EE_SETTINGS_SIZE,
+	.page = GD77_EEPROM_PAGE,
+	.unit = GD77_EE_SETTINGS_UNIT,
+};
+static eeprom_flash_t ee = { .cfg = &ee_cfg };
+static bool es_attach(void *mem, uint32_t len) { return eeprom_flash_attach(&ee, mem, len); }
+static bool es_read(uint32_t off, void *buf, uint32_t len) { return eeprom_flash_read(&ee, off, buf, len); }
+static bool es_write(uint32_t off, const void *buf, uint32_t len) { return eeprom_flash_write(&ee, off, buf, len); }
+static bool es_erase(uint32_t off) { return eeprom_flash_erase(&ee, off); }
+static const hal_flash_map_t es_map = { .settings_addr = 0, .settings_size = GD77_EE_SETTINGS_SIZE };
+static const hal_flash_t es_flash = { .size = GD77_EE_SETTINGS_SIZE, .erase_size = GD77_EE_SETTINGS_UNIT,
+				      .read = es_read, .write = es_write, .erase = es_erase, .map = &es_map };
+static const hal_settings_flash_t ee_settings = { .flash = &es_flash, .attach = es_attach };
+
+// The radio's own bytes below the free end, blank above
+static void ee_create(void)
+{
+	for (uint32_t i = 0; i < sizeof(eeprom); i++) {
+		eeprom[i] = i < GD77_LOGICAL_EEPROM_END + 4u ? (uint8_t)(i * 7u + 3u) : 0xFF;
+	}
+	ee_absent = ee_off = ee_deaf = false;
+	ee_writes = ee_cut = ee_bad_calls = 0;
+	memset(page_writes, 0, sizeof(page_writes));
+}
+
+static bool ee_rest_intact(void)
+{
+	for (uint32_t i = 0; i < GD77_EE_SETTINGS; i++) {
+		if (eeprom[i] != (i < GD77_LOGICAL_EEPROM_END + 4u ? (uint8_t)(i * 7u + 3u) : 0xFF)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// A start: the core's one sector buffer is handed out again, as after a reset
+static settings_load_t ee_boot(void)
+{
+	ee_off = false;
+	ee_cut = 0;
+	storage_buffer_release();
+	(void)storage_init();
+	return settings_init();
+}
+
+static bool ee_save(uint8_t brightness, uint8_t power)
+{
+	settings_t *st = settings_begin();
+	st->brightness = brightness;
+	st->vfo2_power = power;		// a field of the second page
+	settings_end(1);
+	return settings_flush();
+}
+
+static bool ee_holds(uint8_t brightness, uint8_t power)
+{
+	settings_t now;
+	settings_read(&now);
+	return now.brightness == brightness && now.vfo2_power == power;
+}
+
+static void test_eeprom_guard(void)
+{
+	CHECK(!gd77_eeprom_writable(GD77_CAL_UHF_ADDR, 1) && !gd77_eeprom_writable(0, GD77_EEPROM_SIZE));
+	CHECK(!gd77_eeprom_writable(GD77_EEPROM_FREE - 1u, 1) && !gd77_eeprom_writable(GD77_EEPROM_FREE - 1u, 2));
+	CHECK(gd77_eeprom_writable(GD77_EEPROM_FREE, 1) && gd77_eeprom_writable(0xFFFFu, 1));
+	CHECK(!gd77_eeprom_writable(0xFFFFu, 2) && !gd77_eeprom_writable(0x10000u, 1));
+	CHECK(!gd77_eeprom_writable(0xC000u, 0));
+	CHECK(!gd77_eeprom_writable(0xC000u, 0xFFFFFFFFu));
+	CHECK(GD77_EEPROM_FREE >= GD77_LOGICAL_EEPROM_END + 4u && GD77_EE_SETTINGS >= GD77_EEPROM_FREE);
+	CHECK(gd77_eeprom_writable(GD77_EE_SETTINGS, GD77_EE_SETTINGS_SIZE));
+	// The driver can't be asked for anything outside its window
+	uint8_t b[8] = { 0 };
+	static uint8_t mem[STORAGE_SECTOR];
+	ee_create();
+	CHECK(!eeprom_flash_attach(&ee, mem, GD77_EE_SETTINGS_SIZE - 1u) && !es_write(0, b, 1));
+	CHECK(eeprom_flash_attach(&ee, mem, sizeof(mem)));
+	CHECK(!es_write(GD77_EE_SETTINGS_SIZE - 4u, b, 8) && !es_write(0xFFFFFFF8u, b, 8));
+	CHECK(!es_erase(GD77_EE_SETTINGS_SIZE));
+	CHECK(ee_writes == 0 && ee_bad_calls == 0);
+}
+
+static void test_eeprom_settings(void)
 {
 	part_create(1u << 20);
 	CHECK(gd77.size == 0 && gd77.map == NULL);
-	CHECK(!storage_init() && settings_init() == SETTINGS_RAM);
+	ee_create();
+	CHECK(ee_boot() == SETTINGS_DEFAULTS && storage_settings_region() == STORAGE_REGION_OURS);
+	// The data flash stays closed, and so does every codeplug write
 	uint8_t b[4] = { 0 };
-	CHECK(!storage_write(0x100u, b, sizeof(b)));
-	CHECK(factory_intact() && sim_flash_units() == 0);
+	CHECK(!storage_ready() && storage_region() == STORAGE_REGION_NONE && !storage_write(0x100u, b, sizeof(b)));
+	CHECK(storage_buffer_acquire() == NULL && !storage_claim_request());
+	CHECK(ee_save(42, 2));
+	CHECK(ee_boot() == SETTINGS_LOADED && ee_holds(42, 2));
+	// Many saves: every start finds the last one, and the pages wear evenly
+	const uint32_t saves = 800;
+	memset(page_writes, 0, sizeof(page_writes));
+	for (uint32_t i = 0; i < saves; i++) {
+		CHECK(ee_save((uint8_t)(i % 100u), (uint8_t)(i % 3u)));
+		if (i % 7u == 0) {
+			CHECK(ee_boot() == SETTINGS_LOADED && ee_holds((uint8_t)(i % 100u), (uint8_t)(i % 3u)));
+		}
+	}
+	uint32_t worst = 0;
+	for (uint32_t i = 0; i < sizeof(page_writes) / sizeof(page_writes[0]); i++) {
+		worst = page_writes[i] > worst ? page_writes[i] : worst;
+	}
+	printf("gd77 eeprom: %u saves, the busiest page written %u times\n", saves, worst);
+	CHECK(worst * 8u <= saves * 3u + 24u);		// at most 3 writes of a page per 8 saves
+	CHECK(ee_rest_intact() && ee_bad_calls == 0 && factory_intact() && sim_flash_units() == 0);
+	// No EEPROM: the settings run from RAM
+	ee_absent = true;
+	storage_buffer_release();
+	CHECK(!storage_init() && settings_init() == SETTINGS_RAM && !ee_save(9, 1));
+	sim_flash_free();
+	// A part with room: the settings are in the NOR, the EEPROM isn't touched
+	part_create(2u << 20);
+	ee_create();
+	storage_buffer_release();
+	CHECK(storage_init() && settings_init() == SETTINGS_DEFAULTS && ee_save(9, 1) && ee_writes == 0);
+	sim_flash_free();
+}
+
+// Bytes that aren't ours anywhere in the ring: nothing is written
+static void test_eeprom_foreign(void)
+{
+	static const uint32_t at[] = { GD77_EE_SETTINGS, GD77_EE_SETTINGS + 0x7F3u, 0xFFFFu };
+	part_create(1u << 20);
+	for (unsigned k = 0; k < sizeof(at) / sizeof(at[0]); k++) {
+		ee_create();
+		eeprom[at[k]] = 0x31;
+		CHECK(ee_boot() == SETTINGS_FOREIGN && !ee_save(7, 1) && !storage_claim_request());
+		CHECK(ee_writes == 0 && eeprom[at[k]] == 0x31);
+	}
+	ee_create();
+	memset(&eeprom[GD77_EE_SETTINGS], 0, GD77_EE_SETTINGS_SIZE);
+	CHECK(ee_boot() == SETTINGS_FOREIGN && !ee_save(7, 1) && ee_writes == 0);
+	sim_flash_free();
+}
+
+// Power lost in every page write of a save, from every position in the ring: the old or the new settings load whole,
+// and saving goes on. Then a save refused for a while (a transmission): stored settings stay, and a later one works
+static void test_eeprom_cuts(void)
+{
+	static uint8_t snap[sizeof(eeprom)];
+	int old_seen = 0, new_seen = 0;
+	part_create(1u << 20);
+	ee_create();
+	CHECK(ee_boot() == SETTINGS_DEFAULTS && ee_save(10, 1));
+	for (int start = 0; start < 9; start++) {
+		CHECK(ee_boot() == SETTINGS_LOADED && ee_save(11, 0) && ee_save(10, 1));
+		memcpy(snap, eeprom, sizeof(snap));
+		uint32_t w0 = ee_writes;
+		CHECK(ee_save(90, 2));
+		uint32_t total = ee_writes - w0;
+		for (uint32_t cut = 1; cut <= total; cut++) {
+			for (int mode = 0; mode < CUT_MODES; mode++) {
+				memcpy(eeprom, snap, sizeof(snap));
+				CHECK(ee_boot() == SETTINGS_LOADED && ee_holds(10, 1));
+				ee_mode = mode;
+				ee_cut = ee_writes + cut;
+				(void)ee_save(90, 2);
+				CHECK(ee_off);
+				CHECK(ee_boot() == SETTINGS_LOADED);
+				old_seen += ee_holds(10, 1);
+				new_seen += ee_holds(90, 2);
+				CHECK(ee_holds(10, 1) || ee_holds(90, 2));
+				CHECK(ee_save(55, 0) && ee_save(56, 1));
+				CHECK(ee_boot() == SETTINGS_LOADED && ee_holds(56, 1));
+			}
+		}
+		memcpy(eeprom, snap, sizeof(snap));
+		CHECK(ee_boot() == SETTINGS_LOADED && ee_save(12, 0));	// on by one save, for the next position
+		ee_deaf = true;
+		for (int i = 0; i < 5; i++) {
+			CHECK(!ee_save(70, 2));
+		}
+		ee_deaf = false;
+		CHECK(ee_save(71, 2) && ee_boot() == SETTINGS_LOADED && ee_holds(71, 2));
+		ee_deaf = true;
+		CHECK(!ee_save(72, 1));
+		ee_deaf = false;
+		CHECK(ee_boot() == SETTINGS_LOADED && ee_holds(71, 2));
+	}
+	CHECK(old_seen > 0 && ee_rest_intact() && ee_bad_calls == 0);
+	printf("gd77 eeprom save cuts: old %d new %d\n", old_seen, new_seen);
 	sim_flash_free();
 }
 
@@ -315,7 +542,6 @@ static void test_save_cuts(void)
 
 // ---- Calibration ----
 
-static uint8_t eeprom[0x10000];
 static int read_calls, glitch_every, fail_reads;
 
 static bool ee_read(void *ctx, uint32_t addr, void *buf, uint32_t len)
@@ -467,7 +693,10 @@ int main(void)
 	test_logical();
 	test_store(2u << 20);
 	test_store(4u << 20);
-	test_small_part();
+	test_eeprom_guard();
+	test_eeprom_settings();
+	test_eeprom_foreign();
+	test_eeprom_cuts();
 	test_foreign();
 	test_rewrite_cuts();
 	test_save_cuts();

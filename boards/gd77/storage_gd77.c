@@ -68,3 +68,8 @@ bool gd77_logical_piece(uint32_t logical, uint32_t len, gd77_logical_piece_t *ou
 	}
 	return true;
 }
+
+bool gd77_eeprom_writable(uint32_t addr, uint32_t len)
+{
+	return len != 0 && addr >= GD77_EEPROM_FREE && addr < GD77_EEPROM_SIZE && len <= GD77_EEPROM_SIZE - addr;
+}

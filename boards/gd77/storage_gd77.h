@@ -15,6 +15,13 @@
 #define GD77_EEPROM_SIZE	0x10000u
 #define GD77_EEPROM_PAGE	64u
 #define GD77_EEPROM_WRITE_MS	5u
+// The radio's own data and the factory calibration end at 0xB1B4. Nothing is ever written below GD77_EEPROM_FREE; the
+// settings ring is the last 4 KB: 4 erase units of 4 slots
+#define GD77_EEPROM_FREE	0xB200u
+#define GD77_EE_SETTINGS	0xF000u
+#define GD77_EE_SETTINGS_SIZE	0x1000u
+#define GD77_EE_SETTINGS_UNIT	0x400u
+bool gd77_eeprom_writable(uint32_t addr, uint32_t len);
 
 // --- The SPI NOR ---
 // The first megabyte holds the factory header and the radio's codeplug as it came: RadioFoundry never erases or programs it

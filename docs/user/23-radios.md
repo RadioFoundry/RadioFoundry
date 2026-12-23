@@ -1185,7 +1185,8 @@ The programming cable disconnects the built-in microphone. Unplug the cable befo
 ### What the GD-77 lacks today
 
 - Transmit, FM or DMR. The standard build leaves transmit off until it has been measured on a radio.
-- Saved settings on radios with a 1 MB data flash, because the radio's own data fills it.
+- Codeplug storage on radios with a 1 MB data flash, because the radio's own data fills it. Settings are saved in a free
+  part of another memory. If that part already holds other data, RadioFoundry leaves the data alone and does not save settings.
 - The hotspot, roaming, APRS, VOX and other features that the standard build leaves out to save flash. The
   [feature matrix](../feature-matrix.md) lists them all.
 - The installation, the keys, FM and DMR receive and the battery reading haven't been checked on a radio.

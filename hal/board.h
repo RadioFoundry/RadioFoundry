@@ -161,6 +161,8 @@ typedef struct {
 	const hal_power_t *power;
 	const hal_flash_t *flash;
 	const hal_flash_range_t *flash_range;	// optional (NULL: none): a range of flash claimable for foreign data
+	// Optional: where the settings go when flash has no room. Used only with BOARD_SETTINGS_FLASH := y
+	const hal_settings_flash_t *settings_flash;
 	const hal_dmr_modem_t *dmr;	// NULL on FM-only radios
 	const hal_audio_t *audio;
 	const hal_vocoder_t *vocoder;

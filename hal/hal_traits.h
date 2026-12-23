@@ -54,4 +54,10 @@
 #define RFOUNDRY_NXDN_MODEM	1
 #endif
 
+// A second memory that takes the settings when the data flash has no room for them (board_t.settings_flash,
+// docs/spec/settings-store.md 7)
+#ifndef RFOUNDRY_SETTINGS_FLASH
+#define RFOUNDRY_SETTINGS_FLASH	1
+#endif
+
 #endif

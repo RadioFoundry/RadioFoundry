@@ -79,6 +79,7 @@ bool gd77_flash_raw_read(uint32_t addr, void *buf, uint32_t len);
 // --- EEPROM and calibration (eeprom_gd77.c, cal_blocks_gd77.h) ---
 void gd77_eeprom_init(void);		// probe, then load the calibration; after gd77_i2c_init
 bool gd77_eeprom_present(void);
+extern const hal_settings_flash_t gd77_settings_flash;	// the settings on a radio with a 1 MB data flash
 bool gd77_eeprom_read(uint32_t addr, void *buf, uint32_t len);
 // The radio's own logical codeplug space across both chips (storage_gd77.h), read only
 bool gd77_logical_read(uint32_t logical, void *buf, uint32_t len);

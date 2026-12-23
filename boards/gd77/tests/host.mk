@@ -58,9 +58,10 @@ gd77RadioTxTest: $(GD77_RADIO_SRC) $(GD77_RADIO_DEP)
 TESTS   += gd77StorageTest gd77CalTest
 gd77StorageTest: $(HERE)gd77StorageTest.c $(GD77)/storage_gd77.c $(GD77)/cal_blocks_gd77.c $(GD77)/cal_gd77.c \
                  $(ROOT)/drivers/cal/cal_block.c $(ROOT)/core/storage/storage.c $(ROOT)/core/settings/settings.c \
+                 $(ROOT)/drivers/flash/eeprom_flash/eeprom_flash.c $(ROOT)/drivers/flash/eeprom_flash/eeprom_flash.h \
                  sim/sim_flash.c $(GD77)/storage_gd77.h $(GD77)/cal_blocks_gd77.h $(GD77)/cal_gd77.h \
                  $(ROOT)/drivers/cal/cal_block.h $(wildcard $(ROOT)/core/storage/*.h $(ROOT)/core/settings/*.h)
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(dir $<).. -I. -Wshadow -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/drivers -I$(dir $<).. -I. -Wshadow -o $@ $(filter %.c,$^)
 gd77CalTest: $(HERE)gd77CalTest.c $(GD77)/cal_gd77.c $(GD77)/cal_blocks_gd77.c $(ROOT)/drivers/cal/cal_block.c \
              $(GD77)/cal_gd77.h $(GD77)/cal_blocks_gd77.h $(ROOT)/drivers/cal/cal_block.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
