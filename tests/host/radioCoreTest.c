@@ -5486,10 +5486,18 @@ static void test_position(void)
 	CHECK(!dmrDataServiceOwnPosition(&lp));
 	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
 	CHECK(!ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 900000001) && !ui_svc_setting_set(UI_SET_POS_SOURCE, 9));
+	// Its altitude: not set until typed, 0 m and below sea level are altitudes, out of range is refused
+	CHECK(ui_svc_setting_get(UI_SET_POS_FIXED_ALT) == POSITION_ALT_NONE);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_ALT, 0) && ui_svc_setting_get(UI_SET_POS_FIXED_ALT) == 0);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_ALT, 9999) && ui_svc_setting_set(UI_SET_POS_FIXED_ALT, -500));
+	CHECK(!ui_svc_setting_set(UI_SET_POS_FIXED_ALT, 10000) && !ui_svc_setting_set(UI_SET_POS_FIXED_ALT, -501));
 	boot();
 	req(RREQ_ZONE_POS, 3);
 	run(50);
 	CHECK(ui_svc_setting_get(UI_SET_POS_FIXED_LAT) == 337490000 && ui_svc_setting_get(UI_SET_POS_FIXED_LON) == -843880000);
+	CHECK(ui_svc_setting_get(UI_SET_POS_FIXED_ALT) == -500);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_ALT, POSITION_ALT_NONE) &&
+	      ui_svc_setting_get(UI_SET_POS_FIXED_ALT) == POSITION_ALT_NONE);
 	CHECK(dmrDataServiceOwnPosition(&lp) && lp.location.fixValid && lp.location.north && !lp.location.east);
 	CHECK(lp.location.latDegrees == 33 && lp.location.latMinutes10000 == 449400 && lp.location.lonDegrees == 84 &&
 	      lp.location.lonMinutes10000 == 232800 && lp.utcYear == 0 && !lp.hasCourse);
