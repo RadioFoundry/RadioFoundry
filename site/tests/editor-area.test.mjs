@@ -6,13 +6,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
-import { decode, encode, empty, newChannel } from "../static/js/codeplug/model.js";
+import { decode, encode, protectModeTx, empty, newChannel } from "../static/js/codeplug/model.js";
 import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
 import { areaForWrite, decodeArea, putKeys } from "../static/js/codeplug/kv.js";
 
 const app = readFileSync(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
 const load = app.slice(app.indexOf("function load("), app.indexOf("// Run fn as one undoable change"));
-const prepare = app.match(/areaForWrite\(file\.bytes, c\.image\.bytes, .*\);/)[0];
+const prepare = app.match(/areaForWrite\(file\.bytes, c\.image\.bytes, .*\);\s*protectModeTx\(file, targetFeatures\);/)[0];
 function fixture() {
 	const m = empty(), s = newSystem(m, 3, "County");
 	s.tx = false;
@@ -26,9 +26,11 @@ function fixture() {
 	ch.tagTx = false;
 	return encode(m);
 }
-function send(base, radio, fromRadio) {
+function send(base, radio, fromRadio, targetFeatures = "") {
 	const c = { image: radio }, S = { conn: c, history: { reset() {} } };
-	const ctx = { S, c, model: decode(base), file: encode(decode(base)), areaForWrite, refresh() {}, draftSoon() {} };
+	const model = decode(base);
+	const file = protectModeTx(encode(model), targetFeatures);
+	const ctx = { S, c, model, file, areaForWrite, protectModeTx, targetFeatures, refresh() {}, draftSoon() {} };
 	runInNewContext(load + `load(model, "test", {fromRadio: ${fromRadio}});` + prepare, ctx);
 	return ctx;
 }
@@ -52,6 +54,25 @@ test("editing on the source radio preserves a menu setting changed since the rea
 	putKeys(radio.bytes, { arsServer: 200 });
 	const { file } = send(base, radio, true);
 	assert.deepEqual(file.bytes.subarray(0xE000, 0xF000), radio.bytes.subarray(0xE000, 0xF000));
+});
+
+test("writing to an NXDN radio without AES clears TX even if the settings merge restores it", () => {
+	const m = empty(), ch = newChannel({ name: "Secure", rxHz: 451250000, txHz: 451250000 });
+	m.channels.push(ch);
+	setKind(m, ch, 4);
+	ch.params = { ...ch.params, txKeyId: 7, txCipher: 3 };
+	ch.tagTx = false;
+	const base = encode(m);
+	ch.tagTx = true;
+	const radio = encode(m);
+	putKeys(radio.bytes, { arsServer: 200 });
+	const { file } = send(base, radio, true, "NXDN,NXDN_SCRAMBLER");
+	const out = decode(file);
+	assert.equal(out.general.arsServer, 200);
+	assert.equal(out.channels[0].params.txCipher, 3);
+	assert.equal(out.channels[0].tagTx, true);
+	assert.equal(out.channels[0].tagRaw[4] & 1, 0);
+	assert.equal(out.channels[0].rxOnly, true);
 });
 test("opening a replacement file replaces the previous system's transmit permissions", () => {
 	const base = fixture(), old = decode(base);

@@ -17,22 +17,15 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "crypto/aes256.h"
 
 #define DMR_AES_ALG_AES256		0x25	// PI header algorithm ID
-#define DMR_AES_KEY_BYTES		32
+#define DMR_AES_KEY_BYTES		AES256_KEY_BYTES
 #define DMR_AES_KEY_SLOTS		1	// a channel's key
 #define DMR_AES_SF_FRAMES		18	// vocoder frames in a superframe
 #define DMR_AES_FRAME_KS_BYTES		7	// keystream bytes a frame takes (49 bits used)
 #define DMR_AES_SF_SKIP_BYTES		16	// keystream bytes skipped at the start of each superframe
 #define DMR_AES_BURST_KS_BYTES		(3 * DMR_AES_FRAME_KS_BYTES)	// 21
-
-// --- AES-256 (FIPS-197), encryption only (OFB needs no decryption) ---
-typedef struct {
-	uint8_t rk[240];	// the 15 round keys
-} aes256_ctx_t;
-
-void aes256Init(aes256_ctx_t *ctx, const uint8_t key[DMR_AES_KEY_BYTES]);
-void aes256Encrypt(const aes256_ctx_t *ctx, const uint8_t in[16], uint8_t out[16]);
 
 // --- The DMRA scheme ---
 
@@ -87,7 +80,7 @@ void dmrAesSeqReserved(dmrAesSeq_t *q, uint32_t saved);
 void dmrAesSeqDropPending(dmrAesSeq_t *q);
 
 // Overwrite n bytes through a volatile pointer: a wipe the compiler can't drop as a dead store
-void dmrAesWipe(void *p, unsigned n);
+static inline void dmrAesWipe(void *p, unsigned n) { aes256Wipe(p, n); }
 
 // --- Keys and the call stack's hook ---
 typedef struct {

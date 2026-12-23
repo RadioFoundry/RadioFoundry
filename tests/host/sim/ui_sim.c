@@ -105,6 +105,9 @@
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#if CONFIG_NXDN_AES
+#include "nxdn/nxdn.h"
+#endif
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -972,6 +975,9 @@ bool radio_p25_fits(void) { return p25_radio; }
 #endif
 #if CONFIG_NXDN
 static bool nxdn_radio;		// below: the "nxdn" token
+#if CONFIG_NXDN_AES
+static uint16_t nxdn_aes_channel;
+#endif
 bool radio_nxdn_fits(void) { return nxdn_radio; }
 // A stored NXDN channel's set-up (nxdn_codeplug.c): 9600 bit/s, RAN 1, unless the editor saved a block
 bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
@@ -984,6 +990,10 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 		out->conv = sim_air(number)->nxdn;
 	out->unit_id = 1;
 	out->target = 1;
+#if CONFIG_NXDN_AES
+	if (number && number == nxdn_aes_channel)
+		out->tx_cipher = NXDN_CIPHER_AES;
+#endif
 	return true;
 }
 #endif
@@ -3135,6 +3145,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 #if CONFIG_NXDN
 	memset(&view.nxdn, 0, sizeof view.nxdn);
+#if CONFIG_NXDN_AES
+	nxdn_aes_channel = 0;
+#endif
 	view.nxdn.flags = RADIO_NXDN_9600;	// the NXDN settings' defaults (radio_nxdn.c): 9600 bit/s, RAN 1, group 1
 	view.nxdn.tx_ran = 1;
 	view.nxdn.talk = 1;
@@ -3948,6 +3961,15 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 #endif
 #if CONFIG_NXDN
+#if CONFIG_NXDN_AES
+	if (strcmp(t, "nxdnaes") == 0) {
+		nxdn_aes_channel = view.channel_number;
+		view.nxdn.aes_tx = true;
+		changed();
+		advance(300);
+		return true;
+	}
+#endif
 	if (strcmp(t, "nxdnrx") == 0) {
 		unsigned src = 0, dst = 0;
 		char kind = 'g';

@@ -267,6 +267,16 @@ endif
 ifeq ($(CONFIG_DMR_PRIVACY),y)
 APP_SRC += core/dmr/dmrPrivacy.c
 endif
+ifneq ($(filter y,$(CONFIG_NXDN_AES) $(CONFIG_DMR_AES)),)
+APP_SRC += core/crypto/aes256.c
+endif
+
+ifeq ($(CONFIG_NXDN_AES),y)
+APP_SRC += core/crypto/aes_iv64.c
+else
+APP_SRC := $(filter-out core/nxdn/nxdn_aes.c,$(APP_SRC))
+endif
+
 ifeq ($(CONFIG_DMR_AES),y)
 APP_SRC += core/dmr/dmrAes.c
 else

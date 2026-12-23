@@ -17,7 +17,7 @@
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
 import { getName, putName } from "./fields.js";
-import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
+import { KINDS, kindRow, typeRow, radioRuns, featureList } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00, traffic: 0x1900 };
@@ -57,6 +57,10 @@ export function encodeTag(t) {
 
 // A tag is live for a channel record (2.3): the record's name, and a stand-in shape unless the base stands on its own
 export const tagLive = (t, rec) => !!t && !!rec && t.check === nameCheck(rec.name) && ((t.flags & TAG.baseOwn) !== 0 || (rec.mode === "dmr" && rec.rxOnly));
+
+export function modeTxUnsupported(c, features) {
+	return !!kindRow(c.kind)?.module.txUnsupported?.(c.params, featureList(features));
+}
 
 // A system record's header (7.1) and its block; null when the value is no system
 export function decodeSystemRecord(v) {
@@ -143,7 +147,8 @@ export function decodeModes(m, b) {
 		if (!tagLive(t, c)) continue;
 		const mod = kindRow(t.kind)?.module;
 		Object.assign(c, {
-			kind: t.kind, system: t.system === 0xFF ? null : find(m.systems, t.system + 1), tagTx: (t.flags & TAG.tx) !== 0,
+			kind: t.kind, system: t.system === 0xFF ? null : find(m.systems, t.system + 1),
+			tagTx: (t.flags & (TAG.tx | (mod?.txIntentFlag ?? 0))) !== 0,
 			baseOwn: (t.flags & TAG.baseOwn) !== 0, fallback: null, params: mod ? mod.decode(t.params) : null, tagRaw: raw,
 		});
 		for (const [k, bit] of Object.entries(mod?.flags ?? {})) c[k] = (t.flags & bit) !== 0;
@@ -409,7 +414,8 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 		const mod = kindRow(c.kind)?.module;
 		let params = src ? src.params : new Uint8Array(0);
 		if (mod && !(src && sameValue(mod.decode(src.params), c.params))) params = mod.encode(c.params, src?.params ?? null);
-		let flags = (src ? src.flags & (0xF0 | TAG.reserved) : 0) | (c.tagTx ? TAG.tx : 0) | (c.baseOwn ? TAG.baseOwn : 0);
+		const preserved = (0xF0 | TAG.reserved) & ~(mod?.txIntentFlag ?? 0);
+		let flags = (src ? src.flags & preserved : 0) | (c.tagTx ? TAG.tx : 0) | (c.baseOwn ? TAG.baseOwn : 0);
 		for (const [k, bit] of Object.entries(mod?.flags ?? {})) flags = c[k] ? flags | bit : flags & ~bit;
 		const fb = fallbackOut(c.fallback, src?.fbChan, src?.fbCheck);
 		if (fb.chan) flags |= TAG.fallback;
