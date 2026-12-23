@@ -9,16 +9,12 @@
 #include "db25d.h"
 #include "pins.h"
 #include "platform.h"
-#include "radio/power_key.h"
-
-static pwrkey_t power_key;
 
 static void init(void)
 {
 	hrc_adc_init();
 	hrc_pin_out(PIN_POWER_LATCH, true);
 	hrc_pin_in(PIN_POWER_KEY);
-	pwrkey_init(&power_key);
 }
 
 static void latch(bool on)
@@ -31,9 +27,9 @@ static int8_t volume(void)
 	return -1;
 }
 
-static bool switch_on(void)
+static bool switch_off(void)
 {
-	return pwrkey_on(&power_key, !hrc_pin_read(PIN_POWER_KEY));
+	return !hrc_pin_read(PIN_POWER_KEY);
 }
 
 static void led(uint8_t which, bool on)
@@ -45,6 +41,6 @@ const hal_power_t db25d_power = {
 	.init = init,
 	.latch = latch,
 	.volume = volume,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 };

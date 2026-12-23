@@ -359,8 +359,8 @@ hear the radio.
 
 ### MD-380 power switch
 
-The power switch is on the volume knob. It is believed to switch the supply directly, so RadioFoundry doesn't see the knob
-turn off. When RadioFoundry switches itself off (auto power off), it drops its power latch. Unchecked on a radio.
+As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it turn off through the battery line. Whether auto
+power off can cut the power while the knob is still on hasn't been checked.
 
 ### MD-380 display
 

@@ -23,7 +23,6 @@ static volatile uint16_t samples[SCANS * CH_COUNT];
 static bool started;
 static uint32_t start_ms;
 static uint32_t filtered_mv, filter_ms;
-static pwrsw_t pwrsw;
 static volume_pot_t vol_pot;
 
 static void adc_start(void)
@@ -155,13 +154,10 @@ static int8_t volume(void)
 	return volume_pot_percent(&vol_pot, &cal, adc_read(CH_VOLUME));
 }
 
-// The volume knob switch cuts the battery sense line: a few low readings in a row mean the user switched off
-static bool switch_on(void)
+// The volume knob switch cuts the battery sense line (spec 10.4)
+static bool switch_off(void)
 {
-	if (!settled()) {
-		return true;
-	}
-	return pwrsw_on(&pwrsw, battery_now_mv(), hal_millis());	// spec 10.4
+	return settled() && battery_now_mv() < PWRSW_OFF_MV;
 }
 
 static void led(uint8_t which, bool on)
@@ -199,7 +195,7 @@ const hal_power_t uvf_power = {
 	.battery_mv = battery_mv,
 	.battery_pct = battery_pct,
 	.volume = volume,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 	.mic_level = mic_level,
 };

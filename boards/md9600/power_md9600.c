@@ -11,7 +11,6 @@
 #include "pins.h"
 #include "periph_md9600.h"
 #include "hal_time.h"
-#include "radio/power_key.h"
 #include "board.h"
 #include "crash/crash.h"
 #include "audio/miclevel/miclevel.h"
@@ -32,7 +31,6 @@ static const uint8_t channels[MD9600_ADC_COUNT] = {
 static volatile uint16_t samples[SCANS * MD9600_ADC_COUNT];
 static bool adc_ok;
 static volatile bool key_down;
-static pwrkey_t pwrkey;
 
 uint16_t md9600_adc_raw(uint8_t ch)
 {
@@ -106,7 +104,6 @@ static void init(void)
 	stm32_pin_analog(PIN_PORT(PIN_NOISE_V), PIN_MASK(PIN_NOISE_V));
 	DMA_RAM_OK(samples);
 	adc_ok = stm32_adc1_scan_start(channels, MD9600_ADC_COUNT, samples, SCANS);
-	pwrkey_init(&pwrkey);
 }
 
 // Power_Control is the radio code's (it powers the receivers); the MCU itself can't switch off. latch(false) is the
@@ -132,10 +129,9 @@ static int8_t volume(void)
 	return -1;	// the knob is analog only
 }
 
-// Held 2 s switches off; the press that switched it on doesn't count (core/radio/power_key.c)
-static bool switch_on(void)
+static bool switch_off(void)
 {
-	return pwrkey_on(&pwrkey, key_down);
+	return key_down;
 }
 
 // No LED lines are known (hardware-md9600.md 8)
@@ -158,7 +154,7 @@ const hal_power_t md9600_power = {
 	.init = init,
 	.latch = latch,
 	.volume = volume,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 	.supply_mv = md9600_supply_mv,
 #if CONFIG_VOX

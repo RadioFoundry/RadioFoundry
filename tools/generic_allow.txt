@@ -104,7 +104,6 @@ tests/host/hrc7000DmrTest.c uses one radio's recorded data
 tests/host/keymatrixTest.c uses one radio's recorded data
 tests/host/mdnsTest.c uses one radio's recorded data
 tests/host/nandSectorsTest.c uses one radio's recorded data
-tests/host/powerSwitchTest.c uses one radio's recorded data
 tests/host/radioCoreTest.c uses one radio's recorded data
 tests/host/sim/ui_sim.c uses one radio's recorded data
 tests/host/sky72310Test.c uses one radio's recorded data

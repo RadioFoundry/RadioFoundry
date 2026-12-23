@@ -1,82 +1,82 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The volume knob power switch read from the battery sense line (core/radio/power_switch.c), with the MD-380's
-// measured readings (docs/spec/hardware-md380.md 10.1: 8.3 V with the knob on, about 7 mV with it off)
+// The power switch, a knob or a button (core/radio/power_switch.h)
 #include <stdio.h>
-#include <string.h>
 #include "radio/power_switch.h"
 
 static int failures;
 static int checks;
 #define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
-#define ON_MV	8300
-#define OFF_MV	7	// raw 3 at 40.3 counts per 0.1 V
+enum { KNOB, BUTTON };
 
-// Readings every step_ms from t, all at mv; returns the last answer
-static bool feed(pwrsw_t *s, uint32_t *t, uint32_t mv, int n, uint32_t step_ms)
+// n polls at one level; returns the last answer
+static bool feed(pwrsw_t *s, bool button, bool active, unsigned n)
 {
-	bool on = true;
+	bool off = false;
 
-	for (int i = 0; i < n; i++, *t += step_ms)
-		on = pwrsw_on(s, mv, *t);
-	return on;
+	for (unsigned i = 0; i < n; i++)
+		off = pwrsw_off(s, button, active);
+	return off;
 }
 
-static void test_knob_off(void)
+static void test_knob(void)
 {
-	pwrsw_t s;
-	uint32_t t = 2000;
+	pwrsw_t s = { 0 };
 
-	memset(&s, 0, sizeof(s));
-	CHECK(feed(&s, &t, ON_MV, 100, 10));
-	// The knob turns off: on for the first two low readings, off at the third
-	CHECK(pwrsw_on(&s, OFF_MV, t));
-	t += 10;
-	CHECK(pwrsw_on(&s, OFF_MV, t));
-	t += 10;
-	CHECK(!pwrsw_on(&s, OFF_MV, t));
-	// and stays off
-	CHECK(!feed(&s, &t, OFF_MV, 50, 10));
-	// On again: at the first good reading
-	CHECK(pwrsw_on(&s, ON_MV, t));
-}
-
-static void test_glitches(void)
-{
-	pwrsw_t s;
-	uint32_t t = 2000;
-
-	memset(&s, 0, sizeof(s));
-	// One or two low readings between good ones never switch off (a TX load dip, an ADC glitch)
-	for (int i = 0; i < 200; i++) {
-		CHECK(pwrsw_on(&s, i % 3 == 2 ? ON_MV : OFF_MV, t));
-		t += 10;
+	CHECK(!feed(&s, KNOB, false, 10));
+	CHECK(!feed(&s, KNOB, true, PWRSW_KNOB_POLLS - 1));
+	CHECK(feed(&s, KNOB, true, 1));
+	CHECK(feed(&s, KNOB, true, 1000));	// and stays off
+	CHECK(!feed(&s, KNOB, false, 1));	// on at the first poll that says so
+	// A bouncing contact, never at off for PWRSW_KNOB_POLLS polls in a row
+	for (int i = 0; i < 50; i++) {
+		CHECK(!feed(&s, KNOB, true, PWRSW_KNOB_POLLS - 1));
+		CHECK(!feed(&s, KNOB, false, 1));
 	}
-	// Low readings faster than PWRSW_SAMPLE_MS count once per PWRSW_SAMPLE_MS: a burst of polls isn't three readings
-	memset(&s, 0, sizeof(s));
-	CHECK(feed(&s, &t, OFF_MV, 20, 0));		// 20 polls at one instant: one reading
-	t += PWRSW_SAMPLE_MS - 1;
-	CHECK(pwrsw_on(&s, OFF_MV, t));			// too soon: still one
-	t += 1;
-	CHECK(pwrsw_on(&s, OFF_MV, t));			// two
-	t += PWRSW_SAMPLE_MS;
-	CHECK(!pwrsw_on(&s, OFF_MV, t));		// three
-	// The threshold: a flat battery (critical 6.0 V) is on, anything under 5.5 V is the switch
-	memset(&s, 0, sizeof(s));
-	CHECK(feed(&s, &t, 6000, 10, 10));
-	CHECK(feed(&s, &t, PWRSW_OFF_MV, 10, 10));
-	CHECK(!feed(&s, &t, PWRSW_OFF_MV - 1, PWRSW_SAMPLES, 10));
-	// The millisecond clock wrapping between readings
-	memset(&s, 0, sizeof(s));
-	t = 0xFFFFFFF0u;
-	CHECK(!feed(&s, &t, OFF_MV, PWRSW_SAMPLES, 10));
+}
+
+// Turned off before the first poll: the position counts, no change has to be seen
+static void test_knob_off_from_the_start(void)
+{
+	pwrsw_t s = { 0 };
+
+	CHECK(feed(&s, KNOB, true, PWRSW_KNOB_POLLS));
+}
+
+static void test_button(void)
+{
+	pwrsw_t s = { 0 };
+
+	// The press that switched the radio on, held long past 2 s, never switches it off
+	CHECK(!feed(&s, BUTTON, true, 100));
+	CHECK(!feed(&s, BUTTON, false, 1));
+	// A press short of 2 s isn't off, and it doesn't add up with the next one
+	CHECK(!feed(&s, BUTTON, true, PWRSW_BUTTON_POLLS - 1));
+	CHECK(!feed(&s, BUTTON, false, 1));
+	CHECK(!feed(&s, BUTTON, true, PWRSW_BUTTON_POLLS - 1));
+	CHECK(feed(&s, BUTTON, true, 1));
+	CHECK(feed(&s, BUTTON, true, 1));	// stays off while still held
+}
+
+// The times a user meets, whatever the poll counts are: a knob is off in 300 ms, a button takes a 2 s hold
+static void test_times(void)
+{
+	pwrsw_t knob = { 0 }, button = { 0 };
+
+	CHECK(!feed(&knob, KNOB, true, 200 / PWRSW_POLL_MS));
+	CHECK(feed(&knob, KNOB, true, 100 / PWRSW_POLL_MS));
+	CHECK(!feed(&button, BUTTON, false, 1));
+	CHECK(!feed(&button, BUTTON, true, 1900 / PWRSW_POLL_MS));
+	CHECK(feed(&button, BUTTON, true, 100 / PWRSW_POLL_MS));
 }
 
 int main(void)
 {
-	test_knob_off();
-	test_glitches();
+	test_knob();
+	test_knob_off_from_the_start();
+	test_button();
+	test_times();
 	printf("# powerSwitchTest: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
 }
