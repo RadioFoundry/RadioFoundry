@@ -467,13 +467,14 @@ endif
 # vectors and SystemInit are referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out:
 # those with file-scope assembly, and the C library's hooks (syscalls.c). The link's code generation puts many functions
 # in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
-# the code is generated
+# the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
+# by alignment, so no RAM goes to padding
 LTO ?= 0
 LTO_3P ?= 0
 LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
-LDFLAGS += $(OPT) -flto=auto $(STACK_INFO) $(LTO_LD_EXTRA)
+LDFLAGS += $(OPT) -flto=auto -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
 ifeq ($(LTO_3P),1)
 CFLAGS_3P += -flto=auto
 endif

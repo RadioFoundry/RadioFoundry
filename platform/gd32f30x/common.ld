@@ -53,7 +53,7 @@ SECTIONS
 	{
 		. = ALIGN(4);
 		_sdata = .;
-		*(.data) *(.data*)
+		*(SORT_BY_ALIGNMENT(.data*))
 		. = ALIGN(4);
 		_edata = .;
 	} >RAM AT> FLASH
@@ -70,7 +70,7 @@ SECTIONS
 		. = ALIGN(4);
 		_sbss = .;
 		__bss_start__ = _sbss;
-		*(.bss) *(.bss*) *(COMMON)
+		*(SORT_BY_ALIGNMENT(.bss*)) *(COMMON)
 		. = ALIGN(4);
 		_ebss = .;
 		__bss_end__ = _ebss;

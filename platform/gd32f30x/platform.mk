@@ -29,7 +29,7 @@ $(error boards/$(BOARD)/board.mk: MCU must name a supported part (gd32f303, at32
 endif
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
 # The link's code generation (LTO) puts every function in its own section too, or text_hot.ld can't place the hot ones
-LTO_LD_EXTRA := -ffunction-sections -fdata-sections
+LTO_LD_EXTRA := -ffunction-sections
 LDSCRIPT ?= boards/$(BOARD)/memory.ld
 
 # The USB device stack, built only with CONFIG_USB. The USBD core is the STM32F103's (stm32f1xx.h here says where)

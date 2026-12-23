@@ -29,7 +29,7 @@ total.
 | `dmr_isr` in a RAM code section | A function that runs from RAM, by its name |
 | `(.ccmbss)` and other names in parentheses | A section the source names itself: its contents aren't listed one by one |
 | `(linker script)` | A reservation with no object behind it, such as the main or interrupt stack |
-| `(alignment fill)` | Padding between variables |
+| `(alignment fill)` | Padding between variables. The linker scripts sort `.data` and `.bss` by alignment, so little is left |
 | `ltrans3.ltrans.o` under `(LTO partitions)` | A link time optimization partition: code from many sources |
 
 Objects and symbols need an `LTO=0` build: with link time optimization the map names partitions, not sources, and a
