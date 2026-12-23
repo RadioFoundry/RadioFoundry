@@ -36,6 +36,8 @@ ifeq ($(BOARD_RF_WX),y)
 BOARD_DIRS += drivers/rf/wx4818n
 endif
 MCU_DEFS   += -DD578UV_RF_WX=$(if $(filter y,$(BOARD_RF_WX)),1,0)
+# The processor, for the RF values that differ by it (boards/d578uv/rf_plan.h qa_set)
+MCU_DEFS   += -DD578UV_AT32=1
 # The core's storage on the NAND, with CONFIG_NAND_STORAGE
 BOARD_NAND_DIRS := drivers/flash/nand_sectors drivers/flash/nand_blocks
 # The GD32 builds' FOTA BL2 steps (boards/d578uv/stage_d578uv.c) stay out of the application; FOTA here waits for
