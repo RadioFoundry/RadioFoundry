@@ -1714,8 +1714,10 @@ static uint8_t scope_modes(uint8_t scope)
 
 uint8_t codeplug_scope_modes(uint8_t scope)
 {
+	storage_lock();		// from the check of the table to its use
 	systems_read();
 	uint8_t m = scope_modes(scope);
+	storage_unlock();
 	return m != 0 ? m : CONTACT_SCOPE_ALL;
 }
 
@@ -1765,9 +1767,9 @@ static __attribute__((noinline)) bool contact_read(uint16_t index, contact_t *ou
 	uint8_t r[CONTACT_SIZE];
 	storage_lock();
 	bool ok = contacts_shown() && index >= 1 && index <= CODEPLUG_CONTACTS_MAX &&
-		  flash_read(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r));
+		  flash_read(CONTACT_BASE + (index - 1u) * CONTACT_SIZE, r, sizeof(r)) && contact_decode(r, out);
 	storage_unlock();
-	return ok && contact_decode(r, out);
+	return ok;
 }
 
 bool codeplug_contact(uint16_t index, contact_t *out)
