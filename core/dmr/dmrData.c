@@ -1488,8 +1488,9 @@ static uint64_t cnfAll(void)
 
 static void confirmedHeader(const dmrDataPacket_t *p)
 {
-	bool retry = !p->firstTry && cnf.held && (cnf.src == p->src) && (cnf.dst == p->dst) && (cnf.sap == p->sap) &&
-					(cnf.ns == p->sendSeq);
+	bool match = !p->firstTry && cnf.held && (cnf.src == p->src) && (cnf.dst == p->dst) && (cnf.sap == p->sap) &&
+					(cnf.ns == p->sendSeq) && (cnf.padOctets == p->padOctets);
+	bool retry = match && (cnf.good != 0);// with no good block held every block is sent again: as a first try
 
 	if (!retry)
 	{
@@ -1507,7 +1508,7 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 	}
 	cnf.held = true;
 	cnf.retry = retry;
-	cnf.unmatched = !p->firstTry && !retry;
+	cnf.unmatched = !p->firstTry && !match;
 	cnf.arrived = 0;
 	cnf.arrivedGood = false;
 	cnf.ignored = false;
@@ -1558,10 +1559,9 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return (cnf.good == 0) ? DMR_DATA_RX_ERROR : DMR_DATA_RX_NACK;
 	}
-	if (cnf.unmatched || (!CLEARED_BITS && (cnf.good == 0)))
+	if (cnf.unmatched)
 	{
-		// Its serial numbers needn't be ours to place, or its CRC-9 isn't ours (a retry's blocks would all be dropped): a
-		// NACK has the sender send the whole packet again
+		// Its serial numbers needn't be ours to place: a NACK has the sender send the whole packet again
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}

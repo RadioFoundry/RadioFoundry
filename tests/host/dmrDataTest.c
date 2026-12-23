@@ -693,12 +693,12 @@ static void testMixedBlockRates(void)
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) == DMR_DATA_RX_NONE);
 		CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
-		// Another packet with the held one's N(S) and another rate, its first header lost: a NACK, never a selective
+		// Another packet with the held one's N(S) and pad, at another rate, its first header lost: a NACK, never a selective
 		// ACK made from the held one's blocks, and the new one completes when it is sent again
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_3_4, 6 + cleared, true, 0, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, n - 1) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
-		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 6 + cleared, false, ~0ULL, 0, bursts,
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 66, DMR_TYPE_RATE_1_2, 6 + cleared, false, ~0ULL, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
@@ -706,7 +706,7 @@ static void testMixedBlockRates(void)
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_3_4, 6 + cleared, true, 0, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, n - 1) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
-		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 4, DMR_TYPE_RATE_1_2, 6 + cleared, false, 1, 0, bursts,
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 6, DMR_TYPE_RATE_1_2, 6 + cleared, false, 1, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		bursts[1].flags = cleared ? DMR_BURST_FLAG_RX_CRC_ERROR : 0;
 		CHECK(n == 2 && feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
@@ -715,23 +715,35 @@ static void testMixedBlockRates(void)
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_3_4, 6 + cleared, true, 0, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, n - 1) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
-		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 4, DMR_TYPE_RATE_1_2, 6 + cleared, false, 1, 0, bursts,
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 6, DMR_TYPE_RATE_1_2, 6 + cleared, false, 1, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) != DMR_DATA_RX_PACKET);
 		CHECK(!dmrDataRxConfirmedActive() || dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
 	}
 	dmrDataSetClearedBitsRepair(false);
-	// A sender whose CRC-9 isn't ours, and noise in the first try: a NACK, and the CRC-32 passes the whole packet again
+	// A sender whose CRC-9 isn't ours, and noise in the first try: the CRC-32 passes the whole packet sent again
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 5, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
 	for (int i = 1; i < n; i++) { bursts[i].payload[1] ^= 0xFF; }
 	CHECK(feed(bursts, 2) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) == DMR_DATA_RX_NONE);
 	dmrDataRxResult_t r = DMR_DATA_RX_NONE;
 	for (int i = 2; i < n; i++) { r = dmrDataRxBurst(&bursts[i]); }
-	CHECK(((r == DMR_DATA_RX_NONE) ? dmrDataRxConfirmedEnd() : r) == DMR_DATA_RX_NACK);
+	CHECK(((r == DMR_DATA_RX_NONE) ? dmrDataRxConfirmedEnd() : r) == DMR_DATA_RX_RETRY);
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 5, false, ~0ULL, 0, bursts, DMR_DATA_MAX_BURSTS);
 	for (int i = 1; i < n; i++) { bursts[i].payload[1] ^= 0xFF; }
 	CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
+	// Another packet with a held one's N(S), as many blocks and another pad: its own length
+	for (int cleared = 0; cleared < 2; cleared++)
+	{
+		dmrDataSetClearedBitsRepair(cleared != 0);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 20, DMR_TYPE_RATE_1_2, cleared, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
+		CHECK(n == 4 && feed(bursts, 2) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, &longer[40], 25, DMR_TYPE_RATE_1_2, cleared, false, ~0ULL, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(n == 4 && feed(bursts, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.length == 25 &&
+			  memcmp(dmrDataRxPacket.data, &longer[40], 25) == 0);
+	}
+	dmrDataSetClearedBitsRepair(false);
 }
 
 // Compressed UDP/IPv4 headers (SAP 3) on transmit, read back by the receive decoder. The vectors here and in
