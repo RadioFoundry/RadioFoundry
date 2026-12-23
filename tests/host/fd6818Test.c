@@ -715,9 +715,9 @@ static void test_dmr_af_level(void)
 	}
 }
 
-// The TX DC filter (0x7E bits 5:3) in DMR on the default set and the DM-32UV's and DM-36's set-up B: 30 Hz (110), not
-// 15 Hz (111), which flipped bits of each burst's first voice frame, nor 120 Hz (100), with which a repeater lost
-// symbols after its own bursts, nor bypassed (000); FM keeps its own word (hardware-dm32.md 8.2)
+// The TX DC filter (0x7E bits 5:3) in DMR on the default set: 30 Hz (110), not 15 Hz (111), which flipped bits of each
+// burst's first voice frame, nor 120 Hz (100), with which a repeater lost symbols after its own bursts, nor bypassed
+// (000). Set-up B's receive isn't measured with another word: 15 Hz. FM keeps its own word (hardware-dm32.md 8.2)
 static void test_dmr_tx_dc_filter(void)
 {
 	fd6818_t dev;
@@ -729,11 +729,11 @@ static void test_dmr_tx_dc_filter(void)
 	CHECK(chip.regs[0x7E] == 0xB037);
 	fd6818_set_mode(&dev, FD6818_MODE_FM);
 	CHECK(chip.regs[0x7E] == 0x302E);
-	const fd6818_variant_t *b[] = { &fd6818_variant_b_dmr6943, &fd6818_variant_b_dmr_b2f8 };
-	for (int i = 0; i < 2; i++) {
+	const fd6818_variant_t *b[] = { &fd6818_variant_b, &fd6818_variant_b_dmr6943, &fd6818_variant_b_dmr_b2f8 };
+	for (int i = 0; i < 3; i++) {
 		fd6818_attach_variant(&dev, bus(), b[i]);
 		fd6818_set_mode(&dev, FD6818_MODE_DMR);
-		CHECK(chip.regs[0x7E] == 0xB037);
+		CHECK(chip.regs[0x7E] == 0xB03F);
 		fd6818_set_mode(&dev, FD6818_MODE_FM);
 		CHECK(chip.regs[0x7E] == 0x302E);
 	}
@@ -823,7 +823,7 @@ static void test_air_words(void)
 {
 	static const uint8_t reg[5] = { 0x48, 0x13, 0x4F, 0x73, 0x7E };
 	static const uint16_t air[5] = { 0xB2F2, 0x03FF, 0x3630, 0x6691, 0xB03F };
-	static const uint16_t dmr[5] = { 0xB2FF, 0x03DF, 0x2A28, 0x6681, 0xB037 };
+	static const uint16_t dmr[5] = { 0xB2FF, 0x03DF, 0x2A28, 0x6681, 0xB03F };
 	fd6818_t dev;
 	reset_chip();
 	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b_dmr6943);
@@ -834,7 +834,6 @@ static void test_air_words(void)
 	for (int i = 0; i < 5; i++) {
 		CHECK(chip.regs[reg[i]] == dmr[i]);
 	}
-	chip.regs[0x7E] = 0xB7F7;	// as it reads after 0xB037: the table's word comes back, not this one
 	fd6818_set_air(&dev, FD6818_AIR_C4FM);
 	for (int i = 0; i < 5; i++) {
 		CHECK(chip.regs[reg[i]] == air[i]);
@@ -860,7 +859,7 @@ static void test_air_words(void)
 	CHECK(fd6818_dmr_bw(&dev) == 0x3048);
 	CHECK(chip.protocol_errors == 0);
 
-	// The lower DMR level's variant keeps its receive words: the filter only for C4FM, and the TX DC filter
+	// The lower DMR level's variant keeps its receive words: the filter only for C4FM
 	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b_dmr_b2f8);
 	fd6818_set_mode(&dev, FD6818_MODE_DMR);
 	fd6818_set_air(&dev, FD6818_AIR_C4FM);
@@ -868,11 +867,12 @@ static void test_air_words(void)
 	fd6818_set_air(&dev, FD6818_AIR_OTHER);
 	CHECK(chip.regs[0x48] == 0xB2F8 && fd6818_dmr_bw(&dev) == 0x3048);
 	fd6818_set_air(&dev, FD6818_AIR_OFF);
-	CHECK(chip.regs[0x7E] == 0xB037);
+	CHECK(chip.regs[0x7E] == 0xB03F);
 	// Set-up A: the TX DC filter alone, and the DMR receive filter
 	fd6818_attach_variant(&dev, bus(), &fd6818_variant_default);
 	fd6818_set_mode(&dev, FD6818_MODE_DMR);
 	CHECK(chip.regs[0x7E] == 0xB037);
+	chip.regs[0x7E] = 0xB7F7;	// as it reads after 0xB037: the table's word comes back, not this one
 	for (fd6818_air_t a = FD6818_AIR_C4FM; a <= FD6818_AIR_OTHER; a++) {
 		fd6818_set_air(&dev, a);
 		CHECK(chip.regs[0x7E] == 0xB03F && chip.regs[0x48] == 0xBBB8 && fd6818_dmr_bw(&dev) == 0x4048);

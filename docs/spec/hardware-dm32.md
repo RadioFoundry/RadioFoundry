@@ -741,10 +741,11 @@ The same test at 15 and 30 Hz on a quiet channel, with a corrected receive level
 All of these are from builds that also correct how the repeater's receiver settles after its own burst.
 
 RadioFoundry takes 30 Hz in DMR: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about as few frames
-as at 15 Hz. These are set-up A's. Set-up B (8.10) takes the same 7E=B037 in DMR, not measured there. A P25 or NXDN
-session sets 7E=B03F (15 Hz) on both set-ups: those modes send continuously, and their transmit path (8.11) was measured
-with it. 0x7E doesn't read back as written: bits 10:6 vary from read to read (B037 reads B7F7 or B337), so a session's end
-writes the DMR word again, not the one read before it.
+as at 15 Hz. These are set-up A's, on a DM-32UV. Set-up B (8.10) keeps 7E=B03F in DMR. With B027 its DMR
+transmit had less modulation error on one DM-32UV and one DM-36 (user), but what it receives with another word isn't
+measured, and neither is a repeater. A P25 or NXDN session has 7E=B03F (15 Hz) on both set-ups: those modes send continuously, and their
+transmit path (8.11) was measured with it. 0x7E doesn't read back as written: bits 10:6 vary from read to read (B037 reads
+B7F7 or B337), so on set-up A a session's end writes the DMR word again, not the one read before it.
 
 Any change to these registers needs the repeater runs in [dmr-bench.md](../testing/dmr-bench.md#5-hotspot-and-sfr).
 
@@ -1262,11 +1263,10 @@ ones (`fd6818_set_air`), and the DMR ones return when it closes:
 | 0x13 (receive gain) | 0x03DF | 0x03FF |
 | 0x4F (squelch noise thresholds) | 0x2A28 | 0x3630 |
 | 0x73 (AFC) | 0x6681, on | 0x6691, off |
-| 0x7E (TX DC filter, 8.2) | 0xB037, 30 Hz | 0xB03F, 15 Hz |
 
 They were found on radios with the newer section (user). Scanning P25 for half an hour beside a radio with the classic
 section, one with these words decoded 38 calls to its 42 and 7074 voice frames to its 7209. Not checked on a
-RadioFoundry test radio. The 0x7E word is for transmit, and set-up A takes it too (8.2). A transmission keeps
+RadioFoundry test radio. A transmission keeps
 0x43 = 0x3048, and the session's word returns with receive.
 
 **Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
