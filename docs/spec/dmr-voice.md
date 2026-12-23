@@ -340,13 +340,14 @@ header after the voice LC headers, and every voice burst encrypted from burst A 
 hook, no key, no MI) with `DMR_TX_ERR_CRYPT`, and never sends it in the clear. If the key goes away during an over,
 its voice goes out as silence.
 
-Burst F's field is written by the modem driver (`hal_dmr_modem_t.set_burst_f`, before `tx_begin`). TX to a receiver
+The modem driver writes burst F's field from the PI header it sends (`dmrFecPrivacyFieldOfHeader`). TX to a receiver
 of another make needs it: without it such a receiver played the first superframe and then noise, and through a
 repeater the over played garbled. Between two radios running this firmware it isn't needed, since our RX counts from
-the PI header. The field is for that one over: a single frequency repeat or a hotspot's transmission after it carries
-no key. Which radios have been seen to send it: the `dmr_aes` row of
-[feature-matrix.md](../feature-matrix.md#checked-on-each-radio). A single frequency repeater or a hotspot that relays
-another station's AES call doesn't pass on that call's field.
+the PI header. The next voice LC header or transmission clears the field, so a clear call after it carries no key.
+Which radios have been seen to send it: the `dmr_aes` row of
+[feature-matrix.md](../feature-matrix.md#checked-on-each-radio). A single frequency repeater or a hotspot passes on
+the PI header, so the call that goes out has the field too. One joined after its PI header goes out with a null
+message: the repeater doesn't read the key from the voice bursts it hears.
 In an [on-air test](https://github.com/RadioFoundry/RadioFoundry/pull/758#issuecomment-7090126707), one repeater
 preserved the PI header and MI fragments but replaced burst F's field on its outbound. A late joiner there can
 receive the MI fragments without receiving the algorithm and key ID from burst F.

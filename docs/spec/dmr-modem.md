@@ -437,8 +437,7 @@ The CC fields are defined by TS 102 361-1 9.1.2 (EMB), 9.1.3 (slot type) and 9.3
   it).
 - **Enhanced / AES schemes**: need a PI header (DT 0) before the voice and the algorithm / key ID in burst F's
   embedded field ([dmr-voice.md](dmr-voice.md) 5.1). The modem must let the stack send a PI header burst (a host CRC
-  burst, mask 0x6969) and set burst F's field before key-up (`set_burst_f`, for one
-  `tx_begin`). A late entry's MI is carried in the voice frames' late-entry bits, not in burst F; our RX
+  burst, mask 0x6969) and set burst F's field from it (`tx_queue_burst` below). A late entry's MI is carried in the voice frames' late-entry bits, not in burst F; our RX
   doesn't read it yet (#863).
 - The HR_C6000 has its own "end-to-end encryption" interrupts (TX-start sub-status bit 5); not used.
 
@@ -520,12 +519,11 @@ interrupt.
 | `rx_lock_slot(slot or none)` | receive only our slot / both |
 | `rx_call_ended` | optional: the stack ended its call for a receive change (any change the stack ends calls on: slot, color code, own ID, key; digital monitor off with a call on the other slot or in another color code) or a fade. A modem that hands over a call's LC once looks for the next call's LC afresh, so a call still on air is reported again with its LC; what the ended call left (its LC, its burst count) must not decide the next call's. Its own setup may show no change (a slot change with the lock open for digital monitor). A slot lock change alone (`rx_lock_slot`) keeps the call |
 | `tx_begin(timing)` | start a transmission: own timing (DMO), aligned to the received signal on the next slot carrying a given TS (RMO, SFR user), or as soon as possible; with the access policy for this transmission |
-| `tx_queue_burst` | one burst: type (voice header, voice A-F with 27-byte AMBE, terminator, PI header, CSBK, data header / block, idle, raw DT), payload, "host supplied CRC" flag, embedded LC for B-E (voice), sync family override (SFR outbound) |
+| `tx_queue_burst` | one burst: type (voice header, voice A-F with 27-byte AMBE, terminator, PI header, CSBK, data header / block, idle, raw DT), payload, "host supplied CRC" flag, embedded LC for B-E (voice), sync family override (SFR outbound). A PI header sets the 32-bit embedded field of every voice burst F after it to the call's algorithm and key ID, and a voice LC header or a new transmission sets a null message ([dmr-voice.md](dmr-voice.md) 5.1). `tools/check_modem_hooks.py` checks that each driver does it |
 | `tx_end` | no more bursts: finish the queued ones (a voice call ends at the superframe boundary with its terminator, which the stack has queued), then `tx_done` |
 | `tx_abort` | stop at the next slot (emergency, timeout) |
 | `tx_release` | optional: the call is ending and runs to its superframe boundary. A modem that takes the voice from the microphone itself sends silence from here on |
 | `set_embedded_lc` | the LC (or talker alias / GPS embedded LC) the modem spreads over B-E from the next superframe |
-| `set_burst_f(field or none)` | optional: voice burst F's 32-bit embedded field for the next `tx_begin` alone (an encrypted over's algorithm and key ID, [dmr-voice.md](dmr-voice.md) 5.1). A driver without it needs a reason in `tools/check_modem_hooks.py`, as for any hook it leaves out |
 | `set_cc_filter(cc or any)` | receive color code deframing; keeps the configured transmit color code |
 | `is_transmitting` | slot-state based (6.1 point 5) |
 | `set_audio_path` | vocoder PCM in / out routing and gains (where the modem owns the codec) |
@@ -571,5 +569,5 @@ it to become false; forced stops may discard those bursts.
 - The HR_C7000 facts come from the chip's manual and the port. What has been seen on air is in the "Checked on each radio" records of [feature-matrix.md](../feature-matrix.md#checked-on-each-radio).
 - RF TX interrupt lead on the HR_C6000 has not been measured.
 - Whether the C7000 has the double voice report and the stale LC behavior (assumed, as it derives from the C6000).
-- AES-256's burst F field (`set_burst_f`) is measured on air from the HR_C7000 only. On the HR_C5000 the TX RAM address
+- AES-256's burst F field is measured on air from the HR_C6000 and the HR_C7000 only. On the HR_C5000 the TX RAM address
   is assumed to be the HR_C6000's: its manual doesn't give one.

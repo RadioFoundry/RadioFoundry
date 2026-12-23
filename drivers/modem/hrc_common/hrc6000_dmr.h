@@ -385,7 +385,6 @@ typedef struct {
 	uint8_t last_voice;
 	uint8_t emb_lc[9];
 	bool emb_set, emb_pending;
-	uint8_t burst_f[4];	// burst F's embedded field for the next tx_begin alone, zeros: a null message
 	// PA
 	bool pa_on;
 	uint32_t t_pa_on;
@@ -488,7 +487,6 @@ uint8_t hrc6000_dmr_tx_queue_space(const hrc6000_dmr_t *e);
 void hrc6000_dmr_tx_end(hrc6000_dmr_t *e);
 void hrc6000_dmr_tx_abort(hrc6000_dmr_t *e);
 void hrc6000_dmr_set_embedded_lc(hrc6000_dmr_t *e, const uint8_t lc[9]);
-void hrc6000_dmr_set_burst_f(hrc6000_dmr_t *e, const uint8_t field[4]);
 void hrc6000_dmr_set_cc_filter(hrc6000_dmr_t *e, int8_t cc);
 bool hrc6000_dmr_is_transmitting(const hrc6000_dmr_t *e);
 // The end is asked for and every queued burst is set up: a PA drop now ends the last one (interrupt context, the

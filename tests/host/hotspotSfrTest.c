@@ -884,6 +884,65 @@ static void test_rx_fec(void)
 	slots(60);
 }
 
+// Voice burst F on air from burst from on: at least two, all with field
+static void check_burst_f(unsigned from, const uint8_t field[4])
+{
+	unsigned n = 0;
+
+	for (unsigned i = from; i < sim.air_count; i++) {
+		if (sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].voice_index == 5) {
+			CHECK(memcmp(sim.air[i].emb, field, 4) == 0);
+			n++;
+		}
+	}
+	CHECK(n >= 2);
+}
+
+static void rx_call(const uint8_t *pi)
+{
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	if (pi != NULL) {
+		dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_TS1, .cc = 1, .ts = 1, .crc_ok = true,
+				  .in_step = true, .len = 12, .rssi_dbm = -80 };
+
+		memcpy(b.payload, pi, 12);
+		sim_rx(&b);
+		rx_then_wait();
+	}
+	for (int k = 0; k < 12; k++) {
+		rx_voice((uint8_t)(k % 6), (uint8_t)(0x10 * (k / 6) + k), LC1, 1);
+		rx_then_wait();
+	}
+	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+}
+
+// An AES-256 call repeated: the PI header goes out as heard, and voice burst F names its key, which lets a radio that
+// missed the header join. The clear call after it, in the same transmission's hang, names none
+static void test_encrypted_call(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 }, null_f[4];	// ALG 0x25, key ID 1
+	uint8_t pi[12] = { 0x25, 0x10, 1, 0x12, 0x34, 0x56, 0x78, 0x00, 0x00, 0x09 };
+
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
+	sfr_on();
+	rx_call(pi);
+	slots(6);
+	int p = air_find(DMR_BURST_PI_HEADER, DMR_SYNC_TS2, 0);
+
+	CHECK(p >= 0 && memcmp(sim.air[p].payload, pi, 12) == 0);
+	check_burst_f(0, field);
+
+	unsigned from = sim.air_count;
+
+	rx_call(NULL);
+	slots(6);
+	CHECK(sim.tx_begins == 1);	// one transmission
+	check_burst_f(from, null_f);
+	slots(60);
+}
+
 int main(void)
 {
 	test_trigger();
@@ -895,6 +954,7 @@ int main(void)
 	test_silent_call_split();
 	test_split_lost_echo();
 	test_rx_fec();
+	test_encrypted_call();
 	test_echo_and_late_entry();
 	test_vendor();
 	test_beacon();

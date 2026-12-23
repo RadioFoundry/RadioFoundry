@@ -2076,58 +2076,68 @@ static void test_dmr_data_tx(void)
 	CHECK(count_ev(DMR_EV_TX_DONE) == 1);
 }
 
-// An over's voice start: header, then a voice burst. Returns the packets sent for the voice burst from the first one
-static int voice_start_at(uint32_t t)
+// An over's voice start: the LC header, the PI header if any, then a voice burst, due at *t + 60. Returns the packets
+// sent for the voice burst from the first one
+static int voice_start_at(uint32_t *t, const dmr_tx_burst_t *pi)
 {
 	dmr_tx_burst_t b = burst(DMR_BURST_VOICE_LC_HEADER, 0, 12);
 
-	sct_dmr_poll(t);
+	sct_dmr_poll(*t);
 	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 	CHECK(m->tx_queue(&b));
+	CHECK(pi == NULL || m->tx_queue(pi));
 	b = burst(DMR_BURST_VOICE, 0, 27);
 	CHECK(m->tx_queue(&b));
-	frame_ok(t + 10);
+	frame_ok(*t + 10);
+	if (pi != NULL) {
+		*t += 60;
+		sct_dmr_poll(*t);
+		frame_ok(*t + 10);
+	}
 	int first = nsent;
 
-	sct_dmr_poll(t + 60);
+	sct_dmr_poll(*t + 60);
 	return first;
 }
 
-// Voice burst F's embedded field (set_burst_f): its info bits go to the chip before the frame that starts the voice,
+// Voice burst F's embedded field: after a PI header its info bits go to the chip before the frame that starts the voice,
 // as a packet with no slot of its own. A chip that refuses it or stays silent still sends the call
 static void test_dmr_burst_f(void)
 {
-	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 };	// ALG 0x25, key ID 1, as measured on air
 	static const uint8_t refused[] = { 0x43, SCT_ACK_FIELD_ERROR };
 	const uint8_t *d;
 	uint32_t t = 9000;
 	uint8_t n;
 
+	dmr_tx_burst_t pi = burst(DMR_BURST_PI_HEADER, 0, 12);
+
+	pi.payload[0] = 0x25;
+	pi.payload[1] = 0x10;
+	pi.payload[2] = 1;
 	start();
-	m->set_burst_f(field);
-	int i = voice_start_at(t);
+	int i = voice_start_at(&t, &pi);
 	CHECK(nsent == i + 1);
 	d = sent_field(i, SCT_F_DATA_FRAME, &n);
 	CHECK(d != NULL && n == 4 && d[0] == SCT_PROP_BURST_F && d[1] == 2 && d[2] == 0x00 && d[3] == 0x0D);	// 1 << 3 | 5
-	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 1);
+	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 2);
 	frame_ok(t + 62);
-	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 1);	// no burst: no slot
+	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 2);	// no burst: no slot
 	sct_dmr_poll(t + 63);
 	d = sent_field(nsent - 1, SCT_F_DATA_FRAME, NULL);
 	CHECK(nsent == i + 2 && d != NULL && d[0] == SCT_PROP_VOICE_LC);
 	frame_ok(t + 70);
-	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 2);
+	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 3);
 	m->tx_abort();
 
-	// The next over without a call clears it on the chip, and the one after sends nothing more
+	// The next call without a PI header clears it on the chip, and the one after sends nothing more
 	t += 1000;
-	i = voice_start_at(t);
+	i = voice_start_at(&t, NULL);
 	d = sent_field(i, SCT_F_DATA_FRAME, NULL);
 	CHECK(nsent == i + 1 && d != NULL && d[0] == SCT_PROP_BURST_F && d[2] == 0 && d[3] == 0);
 	frame_ok(t + 62);
 	m->tx_abort();
 	t += 1000;
-	i = voice_start_at(t);
+	i = voice_start_at(&t, NULL);
 	d = sent_field(i, SCT_F_DATA_FRAME, NULL);
 	CHECK(nsent == i + 1 && d != NULL && d[0] == SCT_PROP_VOICE_LC);
 	m->tx_abort();
@@ -2135,8 +2145,7 @@ static void test_dmr_burst_f(void)
 	// Refused, then unanswered: the voice starts, no TX_REJECTED
 	for (int k = 0; k < 2; k++) {
 		t += 1000;
-		m->set_burst_f(field);
-		i = voice_start_at(t);
+		i = voice_start_at(&t, &pi);
 		CHECK(nsent == i + 1);
 		if (k == 0)
 			chip_packet(refused, 2, SCT_TYPE_DMR, t + 62);

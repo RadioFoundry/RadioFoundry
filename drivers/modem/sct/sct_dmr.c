@@ -105,8 +105,7 @@ static struct {
 	bool mic_off;		// codec_mic_off went: codec_mic_on is due at the return to receive
 	bool lc_new;		// set_embedded_lc gave an LC not yet sent
 	uint8_t emb_lc[LC_BYTES];
-	uint16_t f_next;	// burst F's info bits (set_burst_f) for the next tx_begin, 0 none
-	uint16_t f_info;	// ... this transmission's
+	uint16_t f_info;	// burst F's info bits, of the last header sent: a call's algorithm and key ID, 0 none
 	bool f_due;		// ... to send before its voice starts
 	bool f_wait;		// ... sent at f_ms, not answered yet
 	bool f_held;		// the chip may hold a field other than 0
@@ -757,6 +756,13 @@ static void tx_pump(void)
 		if (n == 0 || b->len < n) {
 			q_pop();	// nothing the chip can send (USBD, EMPTY) or a short payload
 			continue;
+		}
+		uint8_t f[4];
+
+		if (dmrFecPrivacyFieldOfHeader(b->kind, b->payload, b->len, f)) {
+			s.f_info = dmrFecPrivacyFieldInfo((uint32_t)f[0] << 24 | (uint32_t)f[1] << 16 | (uint32_t)f[2] << 8 |
+							  f[3]);
+			s.f_due = s.f_info != 0 || s.f_held;
 		}
 		if (b->kind == DMR_BURST_VOICE_LC_HEADER && !s.lc_new)
 			memcpy(s.emb_lc, b->payload, LC_BYTES);	// the embedded LC is the header's until told otherwise
@@ -2538,9 +2544,6 @@ static void x_rx_lock_slot(int8_t ts)
 static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 {
 	(void)access;	// the chip has no polite access of its own; the stack's channel check stands
-	uint16_t f_info = s.f_next;
-
-	s.f_next = 0;	// for this tx_begin alone
 	if (!s.running || s.tx != TX_IDLE)
 		return false;
 	sct_pkt_t p;
@@ -2580,8 +2583,8 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.paced = false;
 	s.voice_on = false;
 	s.lc_new = false;
-	s.f_info = f_info;
-	s.f_due = f_info != 0 || s.f_held;
+	s.f_info = 0;
+	s.f_due = s.f_held;
 	s.f_wait = false;
 	vf_clear();
 	vf_route();
@@ -2634,12 +2637,6 @@ static void x_tx_abort(void)
 	vf_clear();
 	rx_after_tx();
 	audio_rx();
-}
-
-static void x_set_burst_f(const uint8_t field[4])
-{
-	s.f_next = field == NULL ? 0 : dmrFecPrivacyFieldInfo((uint32_t)field[0] << 24 | (uint32_t)field[1] << 16 |
-							     (uint32_t)field[2] << 8 | field[3]);
 }
 
 static void x_set_embedded_lc(const uint8_t lc[9])
@@ -2852,7 +2849,6 @@ LOCKED_VOID(tx_end, (void), ())
 LOCKED_VOID(tx_abort, (void), ())
 LOCKED_VOID(tx_release, (void), ())
 LOCKED_VOID(set_embedded_lc, (const uint8_t lc[9]), (lc))
-LOCKED_VOID(set_burst_f, (const uint8_t field[4]), (field))
 LOCKED_VOID(set_cc_filter, (int8_t cc), (cc))
 LOCKED(bool, is_transmitting, (void), ())
 LOCKED(bool, play_begin, (void), ())
@@ -3033,7 +3029,6 @@ const hal_dmr_modem_t sct_dmr_modem = {
 	.tx_abort = m_tx_abort,
 	.tx_release = m_tx_release,
 	.set_embedded_lc = m_set_embedded_lc,
-	.set_burst_f = m_set_burst_f,
 	.tx_no_gps_lc = SCT_NO_GPS_LC,
 	.set_cc_filter = m_set_cc_filter,
 	.is_transmitting = m_is_transmitting,

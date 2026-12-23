@@ -197,6 +197,9 @@ typedef struct {
 	void (*rx_call_ended)(void);
 	bool (*tx_begin)(dmr_timing_t timing, int8_t ts, dmr_access_t access);
 	// Queue one burst for our next free slot; false if the queue is full (depth >= 8)
+	// A voice LC or PI header also sets the embedded field of every voice burst F after it, a null message or the call's
+	// algorithm and key ID (dmrFecPrivacyFieldOfHeader): a receiver that missed the header has them from there alone.
+	// tools/check_modem_hooks.py checks that each driver does it. A new transmission starts with a null message
 	bool (*tx_queue)(const dmr_tx_burst_t *b);
 	uint8_t (*tx_queue_space)(void);
 	void (*tx_end)(void);		// send what is queued, then DMR_EV_TX_DONE
@@ -236,11 +239,6 @@ typedef struct {
 	// play_frame, and from tx_begin rec_frame gives the encoder's. HAL_VF_OFF (at start): its own vocoder alone
 	void (*voice_frames)(uint8_t mode);
 	void (*set_embedded_lc)(const uint8_t lc[9]);	// spread over B-E from the next superframe
-	// Optional (NULL: the driver can't): voice burst F's 32-bit embedded field for the next tx_begin alone, TX(31) first
-	// in field[0] bit 7 (an encrypted over's late-entry ALG / key ID, dmrFecPrivacyField). NULL, or a tx_begin with no
-	// call before it: the driver's filler, never the field of an over before. A modem without it sends AES overs that
-	// a receiver can't join late (tools/check_modem_hooks.py)
-	void (*set_burst_f)(const uint8_t field[4]);
 	// The receive filter: -1 = any, else the configured code (the call layer passes nothing else, so a driver that
 	// writes it to the chip's one CC register leaves the TX code as configured). configure() keeps any-CC listening:
 	// callers set the filter after start() and configure()

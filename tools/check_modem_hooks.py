@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""Check that every DMR modem driver has every hook of hal_dmr_modem_t, or a reason here for each it leaves out.
+"""Check that every DMR modem driver has every hook of hal_dmr_modem_t, or a reason here for each it leaves out, and
+meets the parts of the interface that no hook shows (DUTIES).
 
     tools/check_modem_hooks.py [--self-test]
 
@@ -10,7 +11,8 @@ radio without part of a feature. This reads the hooks (function pointers) from h
 table (const hal_dmr_modem_t NAME = { ... }) under drivers/, platform/ and boards/. It fails on
 
 - a hook a table doesn't set with no reason in MISSING: a new hook asks every driver, a new driver every hook,
-- a reason for a hook the driver sets now, or for a driver or hook that is gone.
+- a reason for a hook the driver sets now, or for a driver or hook that is gone,
+- a table whose driver source isn't in DRIVERS, or a driver source that never calls a function in DUTIES.
 
 A reason says why the radios lose nothing, or names the issue for what they lose. Exit status 0 when all agree, 1
 otherwise.
@@ -52,6 +54,18 @@ MISSING = {
         "bs_pending": _NO_SPLIT_DUPLEX, "bs_stop": _NO_SPLIT_DUPLEX, "bs_keyed": _NO_SPLIT_DUPLEX,
         "bs_queue_at": _NO_SPLIT_DUPLEX, "bs_restart": _NO_SPLIT_DUPLEX, "bs_slew": _NO_SPLIT_DUPLEX,
     },
+}
+
+# {the table's name: the driver source that makes its bursts}
+DRIVERS = {
+    "hrc_glue_dmr": "drivers/modem/hrc_common/hrc6000_dmr.c",
+    "hrc_dmr": "drivers/modem/hrc7000/hrc7000_dmr.c",
+    "sct_dmr_modem": "drivers/modem/sct/sct_dmr.c",
+}
+# {function every driver source calls: what radios lose without it}
+DUTIES = {
+    "dmrFecPrivacyFieldOfHeader": "voice burst F doesn't carry an encrypted call's algorithm and key ID, and a "
+                                  "receiver that missed the PI header plays noise (docs/spec/dmr-voice.md 5.1)",
 }
 
 
@@ -99,6 +113,21 @@ def problems(all_hooks, found, missing):
     return out
 
 
+def duty_problems(tables_found, drivers, sources):
+    """sources: {driver source path: its text}"""
+    out = []
+    for name in sorted(tables_found):
+        path = drivers.get(name)
+        if path is None:
+            out.append(f"tools/check_modem_hooks.py: DRIVERS doesn't name the driver source of {name}")
+            continue
+        text = strip_comments(sources.get(path, ""))
+        for func, loss in DUTIES.items():
+            if not re.search(rf"\b{func}\s*\(", text):
+                out.append(f"{path}: never calls {func}: {loss}")
+    return out
+
+
 def read(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -121,7 +150,7 @@ def self_test():
 typedef struct {
 	bool (*start)(int a);	// (*not_a_hook)(void)
 	bool flag;
-	void (*set_burst_f)(const uint8_t field[4]);
+	void (*set_embedded_lc)(const uint8_t lc[9]);
 	void (*bs_key)(bool on);
 } hal_dmr_modem_t;"""
     source = """#if A
@@ -131,19 +160,25 @@ typedef struct {
 #define OPS
 #endif
 const hal_dmr_modem_t one = {
-	.start = start,	// .set_burst_f = x
+	.start = start,	// .set_embedded_lc = x
 	OPS
 };
 """
     h = hooks(header)
     t = {n: ("a.c", v) for n, v in tables(source).items()}
     cases = (
-        (h == ["start", "set_burst_f", "bs_key"], "the hooks, comments and flags left out"),
+        (h == ["start", "set_embedded_lc", "bs_key"], "the hooks, comments and flags left out"),
         (t["one"][1] == {"start", "bs_key", "flag"}, "a table with a macro"),
-        (len(problems(h, t, {})) == 1 and "set_burst_f" in problems(h, t, {})[0], "a hook left out without a reason"),
-        (problems(h, t, {"one": {"set_burst_f": "why"}}) == [], "a hook left out with one"),
-        (len(problems(h, t, {"one": {"set_burst_f": "why", "start": "old"}})) == 1, "a reason that no longer holds"),
-        (len(problems(h, t, {"one": {"set_burst_f": "why"}, "gone": {}})) == 1, "a driver that is gone"),
+        (len(problems(h, t, {})) == 1 and "set_embedded_lc" in problems(h, t, {})[0], "a hook left out without a reason"),
+        (problems(h, t, {"one": {"set_embedded_lc": "why"}}) == [], "a hook left out with one"),
+        (len(problems(h, t, {"one": {"set_embedded_lc": "why", "start": "old"}})) == 1, "a reason that no longer holds"),
+        (len(problems(h, t, {"one": {"set_embedded_lc": "why"}, "gone": {}})) == 1, "a driver that is gone"),
+    )
+    call = "if (dmrFecPrivacyFieldOfHeader(k, p, n, f)) {}"
+    cases += (
+        (duty_problems(t, {"one": "d.c"}, {"d.c": call}) == [], "a driver that sets burst F"),
+        (len(duty_problems(t, {"one": "d.c"}, {"d.c": "// " + call})) == 1, "a driver that doesn't"),
+        (len(duty_problems(t, {}, {"d.c": call})) == 1, "a table with no driver source named"),
     )
     for good, what in cases:
         print(("ok   " if good else "FAIL ") + what)
@@ -155,6 +190,7 @@ def main():
         return self_test()
     all_hooks, found = hooks(read(os.path.join(ROOT, HEADER))), find_tables()
     bad = problems(all_hooks, found, MISSING)
+    bad += duty_problems(found, DRIVERS, {p: read(os.path.join(ROOT, p)) for p in DRIVERS.values()})
     for p in bad:
         print(p)
     print(f"check_modem_hooks: {len(bad)} problems" if bad else

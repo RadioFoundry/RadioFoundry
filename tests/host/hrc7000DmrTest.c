@@ -596,45 +596,53 @@ static void test_cc_restore(void)
 	CHECK(!hrc7000_dmr_is_transmitting(&eng));
 }
 
-// Voice burst F's embedded field (set_burst_f): in the TX RAM before key-up, for that over alone
+// Voice burst F's embedded field, always from the TX RAM: a null message from key-up, the call's ALG and key ID once
+// its PI header is sent, and a null message again with the next LC header
 static void test_tx_burst_f(void)
 {
 	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 }, null_f[4];	// ALG 0x25, key ID 1, as measured on air
 	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
+	const dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 12 };
+	const dmr_tx_burst_t p = { .kind = DMR_BURST_PI_HEADER, .len = 12, .payload = { 0x25, 0x10, 1 } };
+	const uint8_t *f = &buf[C7_TX_RAM + 0x29];
 
 	setup();
 	hrc7000_dmr_run(&eng);
 	hrc7000_dmr_configure(&eng, &cfg);
 	tick(false);
-	hrc7000_dmr_set_burst_f(&eng, field);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(&buf[C7_TX_RAM + 0x29], field, 4) == 0);
-	hrc7000_dmr_tx_abort(&eng);
-	for (int i = 0; i < 8 && hrc7000_dmr_is_transmitting(&eng); i++)
-		tick(true);
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(f, null_f, 4) == 0);
 
-	// The next over without a call (a repeat, a hotspot's): the chip's filler, not the last over's key
-	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(&buf[C7_TX_RAM + 0x29], null_f, 4) == 0);
-
-	// A repeated AES call: its PI header, sent during the transmission, names the key; the next call's LC header ends it
-	const dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 12 };
-	const dmr_tx_burst_t p = { .kind = DMR_BURST_PI_HEADER, .len = 12, .payload = { 0x25, 0x10, 1 } };
-	CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, &p) && hrc7000_dmr_tx_queue(&eng, &h));
-	bool named = false;
-	for (int i = 0; i < 10; i++) {
+	// The PI header names the key, and the voice after it doesn't touch the field: two superframes
+	CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, &p));
+	for (int i = 0; i < 6 && memcmp(f, field, 4) != 0; i++)
 		tick(true);
-		named = named || memcmp(&buf[C7_TX_RAM + 0x29], field, 4) == 0;
+	CHECK(memcmp(f, field, 4) == 0);
+	for (int i = 0; i < 12; i++) {
+		dmr_tx_burst_t v = voice((uint8_t)(i % 6), 0x11);
+
+		CHECK(hrc7000_dmr_tx_queue(&eng, &v));
+		tick(true);
+		tick(true);
+		CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(f, field, 4) == 0);
 	}
-	CHECK(named && memcmp(&buf[C7_TX_RAM + 0x29], null_f, 4) == 0);
+
+	// The next call in the same transmission (a repeater's hang time): its LC header ends the key
+	CHECK(hrc7000_dmr_tx_queue(&eng, &h));
+	for (int i = 0; i < 4; i++)
+		tick(true);
+	CHECK(memcmp(f, null_f, 4) == 0);
+
+	// A new transmission starts without a key, also with no header sent (a repeat of a call joined late)
+	CHECK(hrc7000_dmr_tx_queue(&eng, &p));
+	for (int i = 0; i < 4; i++)
+		tick(true);
+	CHECK(memcmp(f, field, 4) == 0);
 	hrc7000_dmr_tx_abort(&eng);
 	for (int i = 0; i < 8 && hrc7000_dmr_is_transmitting(&eng); i++)
 		tick(true);
-
-	hrc7000_dmr_set_burst_f(&eng, field);
-	hrc7000_dmr_set_burst_f(&eng, NULL);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(&buf[C7_TX_RAM + 0x29], null_f, 4) == 0);
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(f, null_f, 4) == 0);
 }
 
 static void test_tx(void)

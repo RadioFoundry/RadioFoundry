@@ -3033,9 +3033,10 @@ bool hrc6000_dmr_tx_begin(hrc6000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		if (e->dev->chip->tx_begin != NULL) {
 			e->dev->chip->tx_begin(e->dev, hrc6000_dmr_access_reg(access));
 		}
-		// Burst F's field, before key-up: the chip sends TX RAM 0x29-0x2C as it is (modem-hrc6000.md 6.2)
-		write_page2(e, P2_BURST_F, e->burst_f, sizeof(e->burst_f), sizeof(e->burst_f));
-		memset(e->burst_f, 0, sizeof(e->burst_f));
+		// No key in burst F until a PI header is sent (setup_burst): the chip sends TX RAM 0x29-0x2C as it is
+		// (modem-hrc6000.md 6.2)
+		static const uint8_t null_f[4];
+		write_page2(e, P2_BURST_F, null_f, sizeof(null_f), sizeof(null_f));
 		e->reg40 = timing == DMR_TIMING_OWN ? L2_ACTIVE : L2_PASSIVE;
 		if (timing == DMR_TIMING_OWN) {
 			w(e->dev, R_L2_CTL, L2_ACTIVE);
@@ -3119,17 +3120,6 @@ void hrc6000_dmr_set_embedded_lc(hrc6000_dmr_t *e, const uint8_t lc[9])
 	memcpy(e->emb_lc, lc, sizeof(e->emb_lc));
 	e->emb_set = true;
 	e->emb_pending = true;
-	unlock(e);
-}
-
-void hrc6000_dmr_set_burst_f(hrc6000_dmr_t *e, const uint8_t field[4])
-{
-	lock(e);
-	if (field != NULL) {
-		memcpy(e->burst_f, field, sizeof(e->burst_f));
-	} else {
-		memset(e->burst_f, 0, sizeof(e->burst_f));
-	}
 	unlock(e);
 }
 

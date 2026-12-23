@@ -4734,7 +4734,7 @@ static void test_crypt_hook(void)
 	run_ms(500);
 }
 
-// Every voice burst F on air (at least two) carries want, or no field from the stack with want 0
+// Every voice burst F on air (at least two) carries want (0: a null message)
 static void check_burst_f(uint32_t want)
 {
 	unsigned n = 0;
@@ -4744,7 +4744,6 @@ static void check_burst_f(uint32_t want)
 
 		if (a->kind != DMR_BURST_VOICE || a->voice_index != 5)
 			continue;
-		CHECK(a->f_set == (want != 0));
 		CHECK(((uint32_t)a->emb[0] << 24 | (uint32_t)a->emb[1] << 16 | (uint32_t)a->emb[2] << 8 | a->emb[3]) == want);
 		n++;
 	}

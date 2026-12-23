@@ -109,26 +109,8 @@ static bool m_tx_split(bool on)
 	return true;
 }
 
-static void m_set_burst_f(const uint8_t field[4])
-{
-	ms.f_set = field != NULL;
-	if (field != NULL) {
-		memcpy(ms.burst_f, field, sizeof(ms.burst_f));
-	}
-}
-
-static bool local_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access, bool f_set)
-{
-	if (mcfg.local->set_burst_f != NULL) {
-		mcfg.local->set_burst_f(f_set ? ms.burst_f : NULL);
-	}
-	return mcfg.local->tx_begin(timing, ts, access);
-}
-
 static bool m_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 {
-	bool f_set = ms.f_set;
-	ms.f_set = false;	// for this tx_begin alone
 	ms.remote = false;
 	if (ms.split && !ms.ready) {
 		if ((int32_t)(ms.now_ms - ms.split_ms) < (int32_t)RX2_DMR_READY_MS) {
@@ -137,15 +119,12 @@ static bool m_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 		mfallback();
 	}
 	if (!ms.split) {
-		return local_begin(timing, ts, access, f_set);
+		return mcfg.local->tx_begin(timing, ts, access);
 	}
-	uint8_t p[8] = { RX2_DMR_BEGIN, (uint8_t)timing, (uint8_t)ts, (uint8_t)access };
-	if (f_set) {
-		memcpy(&p[4], ms.burst_f, 4);
-	}
-	if (!mcfg.send(p, f_set ? 8 : 4)) {
+	uint8_t p[4] = { RX2_DMR_BEGIN, (uint8_t)timing, (uint8_t)ts, (uint8_t)access };
+	if (!mcfg.send(p, 4)) {
 		mfallback();
-		return local_begin(timing, ts, access, f_set);
+		return mcfg.local->tx_begin(timing, ts, access);
 	}
 	ms.remote = ms.remote_tx = true;
 	ms.ending = false;
@@ -281,7 +260,6 @@ void rx2_dmr_main_init(const rx2_dmr_main_cfg_t *cfg, hal_dmr_modem_t *out)
 	out->tx_end = m_tx_end;
 	out->tx_abort = m_tx_abort;
 	out->set_embedded_lc = m_set_embedded_lc;
-	out->set_burst_f = m_set_burst_f;
 	out->is_transmitting = m_is_transmitting;
 	out->tx_listen = m_tx_listen;
 	out->tx_fill = m_tx_fill;
@@ -479,9 +457,6 @@ void rx2_dmr_recv(const uint8_t *p, uint8_t len)
 			rs.tx = false;
 		}
 		r_gen++;	// what the modem reports from here on is this transmission's
-		if (rcfg.modem->set_burst_f != NULL) {
-			rcfg.modem->set_burst_f(len >= 8 ? &p[4] : NULL);
-		}
 		if (!rs.split || !rs.armed ||
 		    !rcfg.modem->tx_begin((dmr_timing_t)p[1], (int8_t)p[2], (dmr_access_t)p[3])) {
 			rs.refused++;

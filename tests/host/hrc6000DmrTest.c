@@ -935,51 +935,54 @@ static bool burst_f_kept(uint32_t t)
 	return kept;
 }
 
-// Voice burst F's embedded field (set_burst_f, issue 864): in the TX RAM before key-up, for that over alone. The
-// chip sends what the RAM holds, so an over without a field writes a null message
+// Voice burst F's embedded field: a null message from key-up, since the chip sends what the TX RAM holds, the call's
+// ALG and key ID once its PI header is sent, and a null message again with the next LC header
 static void test_tx_burst_f(void)
 {
 	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 }, null_f[4];	// ALG 0x25, key ID 1, as on air
+	const dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, true);
+	dmr_tx_burst_t p = mk(DMR_BURST_PI_HEADER, 0, true);
 	uint8_t f[4];
 
+	p.payload[0] = 0x25;
+	p.payload[1] = 0x10;
+	p.payload[2] = 1;
+	p.len = 12;
+
+	// The PI header names the key, and nothing during the voice changes the field
 	fresh_engine();
-	hrc6000_dmr_set_burst_f(&eng, field);
 	log_reset();
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
-	CHECK(burst_f_writes(f) == 1 && memcmp(f, field, 4) == 0);
+	CHECK(burst_f_writes(f) == 1 && memcmp(f, null_f, 4) == 0);
+	CHECK(hrc6000_dmr_tx_queue(&eng, &h) && hrc6000_dmr_tx_queue(&eng, &p));
+	bool named = false;
+	for (int i = 0; i < 8 && !named; i++) {
+		int r50, r41;
+
+		drain();
+		tx_tick(1000000 + 30000u * (uint32_t)i, &r50, &r41);
+		named = burst_f_writes(f) == 1 && memcmp(f, field, 4) == 0;
+	}
+	CHECK(named);
+	drain();
 	CHECK(burst_f_kept(5000000));
 
-	// The next over without a call (a repeat, a hotspot's): not the last over's key
+	// The next transmission starts without that key, also with no header sent (a repeat of a call joined late)
 	log_reset();
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
 	CHECK(burst_f_writes(f) == 1 && memcmp(f, null_f, 4) == 0);
 	CHECK(burst_f_kept(9000000));
 
-	// NULL: a clear over, also after a field that was never sent
-	hrc6000_dmr_set_burst_f(&eng, field);
-	hrc6000_dmr_set_burst_f(&eng, NULL);
-	log_reset();
-	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
-	CHECK(burst_f_writes(f) == 1 && memcmp(f, null_f, 4) == 0);
-	hrc6000_dmr_tx_abort(&eng);
-	for (int i = 0; i < 8 && hrc6000_dmr_is_transmitting(&eng); i++) {
-		int r50, r41;
-		tx_tick(12000000 + 30000u * (uint32_t)i, &r50, &r41);
-	}
-	drain();
+	// Two calls in one transmission (a repeater's hang time): the second one's LC header ends the first one's key
+	bool ended = false;
 
-	// A repeated AES call: its PI header, sent during the transmission, names the key; the next call's LC header ends it
-	dmr_tx_burst_t p = mk(DMR_BURST_PI_HEADER, 0, true);
-	const dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, true);
-	bool named = false, ended = false;
-	p.payload[0] = 0x25;
-	p.payload[1] = 0x10;
-	p.payload[2] = 1;
-	p.len = 12;
+	named = false;
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
+	drain();
 	CHECK(hrc6000_dmr_tx_queue(&eng, &p) && hrc6000_dmr_tx_queue(&eng, &h));
 	for (int i = 0; i < 8; i++) {
 		int r50, r41;
+
 		tx_tick(15000000 + 30000u * (uint32_t)i, &r50, &r41);
 		if (burst_f_writes(f) == 1) {
 			ended = named && memcmp(f, null_f, 4) == 0;
