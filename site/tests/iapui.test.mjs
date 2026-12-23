@@ -40,6 +40,7 @@ globalThis.Node = El;
 globalThis.document = { createElement: (t) => new El(t), body: new El("body"), getElementById: (id) => (id === "i18n" ? { textContent: strings } : null) };
 
 const { makeStockRoutes, variantWarning } = await import("../static/js/flasher/iapui.js");
+const { h } = await import("../static/js/flasher/dom.js");
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -509,6 +510,38 @@ test("update mode: Install without a codec asks once more; Go Back returns to th
 
 // A hardware variant in development: the sentence every radio shares, under the name of the radio picked, then what
 // the board lists for that variant
+// After an installation that stopped, the page's loader still holds the power of a radio with a power latch, and its
+// switch does nothing: each step that says to turn the radio off also says to take the battery out, on those radios only
+test("update mode steps and the silent radio: the battery hint on every radio whose loader holds the power", () => {
+	const hint = JSON.parse(strings)["flash.restart.battery"];
+	const all = json("radios.json").radios.filter((r) => C.boards[r.flash?.board]);
+	const holds = (r) => C.boards[r.flash.board].stub_board.latch !== 255;
+	assert.ok(all.some(holds) && all.some((r) => !holds(r)));
+	const said = (r, el) => assert.equal(el.textContent.split(hint).length - 1, holds(r) ? 1 : 0, r.id);
+	for (const r of all) {
+		let shown = null;
+		route(r).routes.nothing({ show: (state, ...parts) => { shown = h("div", {}, ...parts); }, act() {}, onAgain() {}, onPowerOn() {} });
+		said(r, shown);
+		if (!r.flash.update_mode) continue;
+		const { state, routes } = route(r, { cableBanner: () => null });
+		said(r, routes.iapRestoreView(backup(), null, () => {}));
+		if (!r.flash.second) continue;
+		// both receivers in one card: the hint once, with the first one's steps
+		const image = Uint8Array.from({ length: 4096 }, (_, i) => (i * 7 + 1) & 0xFF);
+		state.firmware = { image, source: "a build", manifest: {}, second: { image } };
+		state.c7.decision = { mode: "none" };
+		const box = routes.iapBothView();
+		assert.match(box.textContent, /Receiver B/);
+		said(r, box);
+	}
+	// the second receiver on its own: the first one's loader holds the power
+	const two = all.find((r) => r.flash.second && holds(r));
+	let shown = null;
+	const second = { ...two, flash: { ...two.flash, board: two.flash.second.board, via: two.flash.board, second: null } };
+	route(second).routes.nothing({ show: (state, ...parts) => { shown = h("div", {}, ...parts); }, act() {}, onAgain() {}, onPowerOn() {} });
+	assert.ok(shown.textContent.includes(hint));
+});
+
 test("variantWarning: the catalog's sentence names the radio picked, then the variant's notice", () => {
 	const en = JSON.parse(strings);
 	const vd = { kind: "dev", code: "X1", variant: { name: "Example hardware", level: "testing", notice: "FM works." } };
