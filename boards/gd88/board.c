@@ -82,7 +82,7 @@ static const hal_cps_t cps = {
 // The shared PCM audio; the core sets the beeps' level (hal_radio_t.volume_db10). No amplifier hang
 // (hal_audio_t.speaker_warm): its own off pop, alone in the quiet after a beep, was louder than the beep's (**HW**, by
 // microphone); the amplifier comes on at the beep's first sound instead (gd88_path_sound)
-static const hal_audio_t audio = { HRC_AUDIO_PCM_OPS, .speaker_hold = gd88_path_hold };
+static const hal_audio_t audio = { HRC_AUDIO_PCM_OPS, .spk_off_ms = HRC_AUDIO_PCM_SPK_OFF_MS };
 #endif
 
 // The support info (docs/spec/support-info.md 2): SoC A's RF chips, the part and ID register each read at start-up.

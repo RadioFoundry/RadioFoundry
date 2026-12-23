@@ -280,7 +280,6 @@ static bool fm_af_on(void);
 #endif
 
 static volatile bool pcm_on;	// the modem plays CPU samples (a beep, DMR voice): db25d_speaker_pcm()
-static volatile bool amp_hold;	// the amplifier, if on, stays on (hal_audio_t.speaker_hold)
 static volatile bool warm_on;	// the core's amplifier hang (hal_audio_t.speaker_warm): the amplifier on, the source muted
 static volatile uint8_t spk_outputs;	// Settings > Sound > Hand mic speaker (hal_radio_t.speaker_select): SPK_OUT_*
 
@@ -312,11 +311,9 @@ static void speaker_pins(void)
 {
 	bool allowed = !(transmitting && mode != RADIO_MODE_DMR) && !vol_muted;
 	bool on = (audio_open || pcm_on) && allowed;
+	bool amp = (on || warm_on) && allowed;
 	bool handset = (spk_outputs & SPK_OUT_HANDSET) != 0;
-	static bool amp_out;
 	uint32_t s = hrc_irq_save();	// also called from the audio task (db25d_speaker_pcm): the pin writes are read-modify-write
-	bool amp = ((on || warm_on) && allowed) || (amp_hold && amp_out);
-	amp_out = amp;
 	if (!amp) {
 		hrc_pin_write(PIN_SPK_BODY, true);
 		hrc_pin_write(PIN_SPK_MIC, true);
@@ -366,19 +363,12 @@ static void speaker_warm(bool on)
 	}
 }
 
-static void speaker_hold(bool on)
-{
-	amp_hold = on;
-	speaker_pins();
-}
-
 // The amplifier stays up DB25D_SPEAKER_HANG_S after the last key, PTT, reception or beep, so a key click, the talk
 // permit tone or a call's start plays without the enable's pop; a handheld on a battery, so only a few seconds
 #ifndef DB25D_SPEAKER_HANG_S
 #define DB25D_SPEAKER_HANG_S	5
 #endif
-const hal_audio_t db25d_audio = { HRC_AUDIO_PCM_OPS, .speaker_warm = speaker_warm, .speaker_hang_s = DB25D_SPEAKER_HANG_S,
-				   .speaker_hold = speaker_hold };
+const hal_audio_t db25d_audio = { HRC_AUDIO_PCM_OPS, .speaker_warm = speaker_warm, .speaker_hang_s = DB25D_SPEAKER_HANG_S };
 #endif
 
 static void set_mode(radio_mode_t m)

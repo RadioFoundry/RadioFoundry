@@ -135,30 +135,6 @@ int main(void)
 	gd88_path_sound(false);
 	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
 
-	// Held on for a transmission after its tone: neither the tone's end nor the route turns the amplifier off, until
-	// the hold ends. A hold with it off turns nothing on; volume 0 still mutes
-	gd88_path_speaker(false, false, false);
-	gd88_path_service(3000);
-	gd88_path_hold(true);
-	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
-	gd88_path_speaker(true, true, true);
-	gd88_path_sound(true);
-	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
-	gd88_path_sound(false);
-	gd88_path_speaker(false, true, true);
-	gd88_path_service(4000);
-	CHECK(level[PIN_SPK_AMP & 0x7F] == 1);
-	gd88_path_hold(false);
-	gd88_path_service(5000);
-	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
-	gd88_path_speaker(true, true, true);
-	gd88_path_sound(true);
-	gd88_path_hold(true);
-	gd88_path_mute(true);
-	CHECK(level[PIN_SPK_AMP & 0x7F] == 0);
-	gd88_path_mute(false);
-	gd88_path_hold(false);
-
 	if (failures) {
 		printf("gd88PathsTest: %d failure(s)\n", failures);
 		return 1;

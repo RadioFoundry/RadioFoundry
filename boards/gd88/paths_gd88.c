@@ -43,7 +43,6 @@ static bool muted;		// volume step 0 (gd88_path_mute): the amplifier off, B's sp
 static bool spk_wait, spk_heard;
 static volatile bool spk_any;	// the amplifier on: B closes the switch in the speaker's path (gd88_path_speaker_wanted)
 static bool amp_on, amp_off_pending;
-static bool hold;		// gd88_path_hold
 static uint32_t amp_off_at;
 // Where A receives, for B (gd88_path_wanted): A's front end and path pins are on SoC B. The TX start
 // (gd88_path_rx_front_off) leaves it, since it also runs per DMR burst, faster than the link can follow
@@ -98,9 +97,9 @@ static void outputs(void)
 		amp(false);
 	} else if (amp_want) {
 		amp_off_pending = false;
-	} else if (want && amp_on && !hold) {
+	} else if (want && amp_on) {
 		amp(false);		// the samples went quiet: off now, so the route closing after them is silent
-	} else if (!want && amp_on && !hold && !amp_off_pending) {
+	} else if (!want && amp_on && !amp_off_pending) {
 		amp_off_pending = true;
 		amp_off_at = hal_millis() + AMP_OFF_MS;
 	}
@@ -192,18 +191,6 @@ void gd88_path_sound(bool on)
 	uint32_t s = hrc_irq_save();
 	if (spk_a && spk_wait && on != spk_heard) {
 		spk_heard = on;
-		outputs();
-	}
-	hrc_irq_restore(s);
-}
-
-void gd88_path_hold(bool on)
-{
-	uint32_t s = hrc_irq_save();
-	hold = on;
-	if (on) {
-		amp_off_pending = false;
-	} else {
 		outputs();
 	}
 	hrc_irq_restore(s);

@@ -26,7 +26,6 @@
 #include "rf/fd6818/fd6818sh.h"
 #if CONFIG_DMR
 #include "dmr_glue.h"
-#include "audio_pcm.h"
 #endif
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
@@ -249,44 +248,29 @@ static bool af_on(void)
 // 10 ms before the amplifier turns on and stops 10 ms after it turns off, when the caller may wait (the radio task:
 // audio()); the modem's PCM hook switches at once
 static bool amp_out, af_out;
-static volatile bool amp_hold;	// on stays on (hal_audio_t.speaker_hold)
-
-static bool amp_wanted(void)
-{
-	return ((audio_open || pcm_on) && !transmitting) || (amp_hold && amp_out);
-}
 
 static void amp_update(bool may_wait)
 {
-	uint32_t s = hrc_irq_save();	// the audio task calls it too (rt10_speaker_pcm); the waits are outside
 	bool af = audio_open && !transmitting;
-	bool off = amp_out && !amp_wanted();
-	if (off) {
+	bool amp = (audio_open || pcm_on) && !transmitting;
+	if (!amp && amp_out) {
 		hrc_pin_write(PIN_AMP_EN, false);
 		amp_out = false;
+		if (may_wait && af_out && !af) {
+			hal_delay_ms(SPK_SWITCH_MS);
+		}
 	}
-	bool wait = may_wait && off && af_out && !af;
-	hrc_irq_restore(s);
-	if (wait) {
-		hal_delay_ms(SPK_SWITCH_MS);
-	}
-	s = hrc_irq_save();
-	af = audio_open && !transmitting;
-	wait = may_wait && af && !af_out && !amp_out;
 	if (af != af_out) {
 		hrc_pin_write(PIN_SPK_FD, af);
 		af_out = af;
+		if (may_wait && af && amp && !amp_out) {
+			hal_delay_ms(SPK_SWITCH_MS);
+		}
 	}
-	hrc_irq_restore(s);
-	if (wait) {
-		hal_delay_ms(SPK_SWITCH_MS);
-	}
-	s = hrc_irq_save();
-	if (!amp_out && amp_wanted()) {
+	if (amp && !amp_out) {
 		hrc_pin_write(PIN_AMP_EN, true);
 		amp_out = true;
 	}
-	hrc_irq_restore(s);
 }
 
 #if CONFIG_DMR
@@ -297,14 +281,6 @@ void rt10_speaker_pcm(bool on)
 		amp_update(false);
 	}
 }
-
-static void speaker_hold(bool on)
-{
-	amp_hold = on;
-	amp_update(false);
-}
-
-const hal_audio_t rt10_audio = { HRC_AUDIO_PCM_OPS, .speaker_hold = speaker_hold };
 #endif
 
 static void set_mode(radio_mode_t m)

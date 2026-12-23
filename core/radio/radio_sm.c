@@ -1911,8 +1911,26 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 static bool permit_busy(void)
 {
 #if CONFIG_BEEP
+	static bool up;		// a beep sounded, or its route was up, at the last look
+	static uint32_t down_ms;
 	const hal_audio_t *a = board.audio;
-	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
+	if (beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending())) {
+		up = true;
+		return true;
+	}
+	if (a == NULL || a->spk_off_ms == 0) {
+		return false;
+	}
+	// The route closes and the amplifier goes off before the key-up, not in the voice (hal_audio_t.spk_off_ms)
+	if (beep_route_up(voice_streaming())) {
+		beep_route_end();
+		return true;
+	}
+	if (up) {
+		up = false;
+		down_ms = hal_millis();
+	}
+	return hal_millis() - down_ms < a->spk_off_ms;
 #else
 	return false;
 #endif
@@ -1947,14 +1965,14 @@ static inline bool permit_before_key(const radio_sm_t *sm)
 	return !permit_on_air() && permit_on(sm);
 }
 
-// The speaker amplifier stays on from that tone until the transmission ends (hal_audio_t.speaker_hold)
-static void speaker_hold(bool on)
+// hal_audio_t.tx_soon: from that tone until the transmission ends or didn't come
+static void tx_soon(bool on)
 {
 #if RFOUNDRY_BEEP_BEFORE_KEY && CONFIG_BEEP
-	static bool held;
-	if (on != held && board.audio != NULL && board.audio->speaker_hold != NULL) {
-		held = on;
-		board.audio->speaker_hold(on);
+	static bool told;
+	if (on != told && board.audio != NULL && board.audio->tx_soon != NULL) {
+		told = on;
+		board.audio->tx_soon(on);
 	}
 #else
 	(void)on;
@@ -1967,7 +1985,7 @@ static void permit_play(radio_sm_t *sm)
 		return;
 	}
 	if (!permit_on_air()) {
-		speaker_hold(true);
+		tx_soon(true);
 	}
 	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
 		beep(sm, permit_on_air() ? BEEP_TX_PERMIT : BEEP_TX_PERMIT_SHORT);
@@ -11149,15 +11167,15 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 	beep_service(shared, now_ms);
 #if RFOUNDRY_BEEP_BEFORE_KEY && (CONFIG_DMR || CONFIG_AIR)
-	bool spk_keep = sm->view.state == RS_TX;
+	bool soon = sm->view.state == RS_TX;
 #if PREKEY
-	spk_keep = spk_keep || sm->pre_ms != 0;
+	soon = soon || sm->pre_ms != 0;
 #endif
 #if CONFIG_DMR
-	spk_keep = spk_keep || dmr_tx_phase(dmr_call_view()->phase);
+	soon = soon || dmr_tx_phase(dmr_call_view()->phase);
 #endif
-	if (!spk_keep) {
-		speaker_hold(false);
+	if (!soon) {
+		tx_soon(false);
 	}
 #endif
 #endif

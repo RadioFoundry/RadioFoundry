@@ -186,7 +186,7 @@ static volatile bool fm_af_ready;
 #define AMP_SIDE	0x40u	// the transmitted tone's sidetone
 #define AMP_BCAST	0x04u	// the broadcast receiver (dm32_bcast_audio)
 static uint8_t amp_users;	// AMP_* bits (the debug link's board.amp_users)
-static volatile bool amp_hold;	// on stays on with none of them (hal_audio_t.speaker_hold)
+static volatile bool tx_soon;	// a digital transmission's talk permit plays: PTB14 already as it sets it (tx_soon_set)
 
 static void speaker_source(void);
 static void rx_gate(void);
@@ -953,7 +953,7 @@ static void speaker_source(void)
 {
 	dm32_audio_route_t r = dm32_audio_route((dm32_audio_state_t){
 		.fm = mode == RADIO_MODE_FM, .transmitting = transmitting, .pcm = pcm_on, .rx_audio = rx_audio,
-		.aprs_listen = aprs_listen,
+		.aprs_listen = aprs_listen, .tx_soon = tx_soon,
 	}, BOARD_PATH_PIN_BY_MODE, BOARD_FM_AF_GATED);
 	bool gate = BOARD_FM_AF_GATED && fm_af_ready && !transmitting && fd.bus != NULL;
 	if (gate && !r.af_on) {
@@ -995,20 +995,22 @@ static void amp(uint8_t who, bool on)
 {
 	uint32_t s = hrc_irq_save();
 	amp_users = on ? (uint8_t)(amp_users | who) : (uint8_t)(amp_users & ~who);
-	if (amp_users != 0 || !amp_hold) {
-		hrc_pin_write(PIN_AMP_EN, amp_users != 0);
-	}
+	hrc_pin_write(PIN_AMP_EN, amp_users != 0);
 	hrc_irq_restore(s);
 }
 
 #if CONFIG_DMR
-static void speaker_hold(bool on)
+// The microphone's path switches with the tone, not at the key-up: the step it makes there is over before the voice
+static void tx_soon_set(bool on)
 {
-	amp_hold = on;
-	amp(0, false);
+	uint32_t s = hrc_irq_save();	// speaker_source also runs from the audio task
+	tx_soon = on;
+	speaker_source();
+	hrc_irq_restore(s);
 }
 
-const hal_audio_t dm32_audio = { HRC_AUDIO_PCM_OPS, .speaker_hold = speaker_hold };
+// The amplifier's step as it goes off takes 70 ms to die away in the microphone (**HW**)
+const hal_audio_t dm32_audio = { HRC_AUDIO_PCM_OPS, .spk_off_ms = 70, .tx_soon = tx_soon_set };
 #endif
 
 uint8_t dm32_amp_users(void)
@@ -1186,7 +1188,7 @@ bool dm32_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool 
 
 const hal_radio_t dm32_radio = {
 	.mic_pcm_db = MIC_PCM_DB,
-	.mic_settle_ms = 20,	// PTB14 switches to the codec at the key-up
+	.mic_settle_ms = 20,	// PTB14 switches to the codec at the key-up when no talk permit plays before it
 	.init = init,
 	.set_mode = set_mode,
 	.rx = rx,

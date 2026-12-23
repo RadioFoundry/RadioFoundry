@@ -221,9 +221,9 @@ static bool a_start(audio_block_cb_t cb, void *ctx)
 }
 static void a_stop(void) { aud.started = false; aud.stops++; }
 static void a_pcm(bool on) { aud.pcm = on; }
-static bool spk_hold;	// hal_audio_t.speaker_hold
-static void a_hold(bool on) { spk_hold = on; }
-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_hold = a_hold };
+static bool mic_soon;	// hal_audio_t.tx_soon
+static void a_soon(bool on) { mic_soon = on; }
+static hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .tx_soon = a_soon };
 
 static bool codec_present;
 static bool v_present(void) { return codec_present; }
@@ -8355,12 +8355,11 @@ static void permit_air(bool (*gate)(bool tx_start))
 	CHECK(gate != NULL && gate(false));
 	run(500);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && !beep_busy() && !gate(false) && b1.played == b0.played + 1 && !spk_hold);
+	CHECK(sm.view.state == RS_TX && !beep_busy() && !gate(false) && b1.played == b0.played + 1 && !mic_soon);
 	req(RREQ_PTT, 0);
 	run(1500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
 
-	// The speaker amplifier stays on from the tone to the end of the transmission: off, it would reach the microphone
 	board.caps |= CAP_BEEP_NOT_ON_AIR;
 	int calls = hw.tx_calls;
 	beep_get_stats(&b0);
@@ -8375,10 +8374,42 @@ static void permit_air(bool (*gate)(bool tx_start))
 	CHECK(sm.view.state == RS_TX && hw.keyed && ms >= 80 && ms <= 200 && !beep_busy());
 	run(300);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1 && spk_hold);
+	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1 && mic_soon);
 	req(RREQ_PTT, 0);
 	run(1500);
-	CHECK(sm.view.state == RS_IDLE && !hw.keyed && !spk_hold);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && !mic_soon);
+
+	// The speaker's route is closed spk_off_ms before the radio keys, and the wait for that is no longer than it needs:
+	// a block for the callback to close it and the polls'. Without the field the radio keys with the route up
+	uint32_t plain = 0;
+	for (int off = 0; off <= 70; off += 35) {
+		uint32_t down = 0;
+		fake_audio.spk_off_ms = (uint8_t)off;
+		req(RREQ_PTT, 1);
+		for (ms = 0; sm.view.state != RS_TX && ms < 1000; ms += 5) {
+			down = aud.pcm ? 0 : down + 5;
+			run(5);
+		}
+		CHECK(sm.view.state == RS_TX && aud.pcm == (off == 0));
+		plain = off == 0 ? ms : plain;
+		CHECK(off == 0 || (down >= (uint32_t)off && down <= (uint32_t)off + 10 && ms <= plain + (uint32_t)off + 40));
+		run(300);
+		CHECK(sm.view.state == RS_TX && !aud.pcm);
+		req(RREQ_PTT, 0);
+		run(1500);
+		CHECK(sm.view.state == RS_IDLE);
+	}
+	// No tone at volume 0, or a beep's end still to come from before: no wait for a route that isn't up
+	fake_audio.spk_off_ms = 70;
+	uint8_t level = sm.set.beep_level;
+	sm.set.beep_level = 0;
+	req(RREQ_PTT, 1);
+	run(60);
+	CHECK(sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(1500);
+	sm.set.beep_level = level;
+	fake_audio.spk_off_ms = 0;
 
 	// The channel stays while the tone plays: a change is refused, as on air, and the radio keys
 	uint16_t number = sm.view.channel_number;
@@ -8422,7 +8453,7 @@ static void permit_air(bool (*gate)(bool tx_start))
 	run(40);
 	req(RREQ_PTT, 0);
 	run(1000);
-	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == calls && !hw.keyed && !spk_hold);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == calls && !hw.keyed && !mic_soon);
 
 	// The channel's beeps off, then the talk permit off: no tone, keyed at once. The settling mute holds all the same
 	settling = *saved;

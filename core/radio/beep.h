@@ -154,6 +154,10 @@ bool beep_mix(int16_t *spk);
 // task as beep_mix, before it in the block
 bool beep_mic_echo(void);
 #define BEEP_ECHO_BLOCKS	3	// 60 ms: the speaker's block is heard in the mic's two blocks later (I2S, on the radio)
+// The speaker is still routed for a beep, its hold included; shared as for beep_play. beep_route_end: the hold ends at the
+// next block, for a caller that knows the tail has played (hal_audio_t.spk_pending)
+bool beep_route_up(bool shared);
+void beep_route_end(void);
 // Whether a pattern is still playing (as last seen by the audio side)
 bool beep_busy(void);
 // The pattern's segments (for tests and docs); count returned

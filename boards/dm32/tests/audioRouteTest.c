@@ -50,6 +50,17 @@ int main(void)
 	r = dm32_audio_route((dm32_audio_state_t){ .pcm = true }, true, true);
 	CHECK(!r.fd6818_spk && r.path_pin && r.af_on);
 
+	// The talk permit before a digital transmission: PTB14 low as the transmission has it, where it doesn't follow the
+	// mode. Nothing else moves, and FM is as without it
+	for (unsigned pcm = 0; pcm < 2; pcm++) {
+		r = dm32_audio_route((dm32_audio_state_t){ .pcm = pcm, .tx_soon = true }, false, false);
+		CHECK(!r.path_pin && !r.fd6818_spk && r.af_on);
+		r = dm32_audio_route((dm32_audio_state_t){ .pcm = pcm, .tx_soon = true }, true, true);
+		CHECK(r.path_pin);
+		r = dm32_audio_route((dm32_audio_state_t){ .fm = true, .pcm = pcm, .tx_soon = true }, false, false);
+		CHECK(r.path_pin);
+	}
+
 	if (failures) {
 		printf("audioRouteTest: %d failures\n", failures);
 		return 1;
