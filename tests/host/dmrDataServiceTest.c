@@ -2770,6 +2770,45 @@ static void testNoRate34(void)
 	CHECK(dmrDataServiceIpConfirmedRate() == DMR_TYPE_RATE_3_4);
 }
 
+static int udtSends;
+
+static bool fakeSmsUdt(uint32_t dst, bool group, const char *text, uint32_t nowMs, void *ctx)
+{
+	(void)dst; (void)group; (void)text; (void)nowMs; (void)ctx;
+	udtSends++;
+	return false;		// refused: the message ends there
+}
+
+// On a trunked channel a text of up to 23 characters goes as short data (docs/spec/dmr-trunking.md 7.6), whatever its
+// bytes: a CJK character is three. A longer one goes as IP text
+static void testUdtLength(void)
+{
+	static const char *const chr[] = { "a", "\xE9", "\xE4\xBD\xA0" };	// Latin-1; UTF-8 in a CJK build only
+	dmrDataEnv_t e = fakeEnv;
+	e.txSmsUdt = fakeSmsUdt;
+	reset();
+	dmrDataServiceInit(&e);
+	ch.trunked = true;
+	runMainTask(100);
+	for (unsigned c = 0; c < (CONFIG_LANG_ZH ? 3u : 2u); c++)
+	{
+		for (int len = 22; len <= 24; len++)
+		{
+			char text[24 * 3 + 1] = "";
+			for (int i = 0; i < len; i++)
+			{
+				strcat(text, chr[c]);
+			}
+			udtSends = 0;
+			CHECK(dmrDataServiceSendSMSFormat(false, RADIO_A, text, false, DMR_SMS_FORMAT_T3_UDT));
+			runMainTask(6000);
+			CHECK(udtSends == (len <= 23 ? 1 : 0));
+		}
+	}
+	ch.trunked = false;
+	dmrDataServiceInit(&fakeEnv);
+}
+
 #if CONFIG_DMR_TMS && CONFIG_DMR_PRIVACY
 // A 16-bit XOR keystream over the user data, as a static key scheme gives (core/dmr/dmrPrivacy.c has the real ones)
 static bool serviceCrypt(const void *ctx, uint8_t alg, uint32_t mi, uint8_t *data, int length)
@@ -2877,6 +2916,7 @@ static void testPrivacy(void)
 int main(void)
 {
 	testNoRate34();
+	testUdtLength();
 	dmrDataServiceInit(&fakeEnv);
 
 #if CONFIG_DMR_TMS
