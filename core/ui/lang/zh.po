@@ -2935,6 +2935,11 @@ msgid "{OK choose  Back keep editing|OK choose  Back}"
 msgstr "{OK 选  返回继续编辑|OK 选  返回}"
 
 #: core/ui/ui_menus.c
+msgctxt "CONTACT_VALUE_ALL_MODES"
+msgid "All"
+msgstr "全部"
+
+#: core/ui/ui_menus.c
 msgctxt "CONTACT_LABEL_TYPE"
 msgid "Type"
 msgstr "类型"

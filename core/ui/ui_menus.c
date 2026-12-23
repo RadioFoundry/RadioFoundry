@@ -19,6 +19,8 @@
 #include "codeplug/codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "codeplug/codeplug_tag.h"
+#include "codeplug/codeplug_records.h"
+#include "codeplug/contact_scope.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #endif
@@ -4093,13 +4095,13 @@ static const ui_scr_def_t discard_screen = {
 // A new contact: from Find's "Create contact" on a typed number, or a station's actions (Save as contact). Name (text
 // entry), ID (typed), type (talkgroup / private, flips on OK), timeslot (the channel's, 1, 2), Save. Long OK saves too
 
-enum { CT_NAME, CT_ID, CT_TYPE, CT_TS, CT_SAVE, CT_COUNT, CT_NONE = 0xFF };
+enum { CT_NAME, CT_ID, CT_TYPE, CT_SCOPE, CT_TS, CT_SAVE, CT_COUNT, CT_NONE = 0xFF };
 #define CT_ID_DIGITS	8
 #define CT_GROUP_MAX	0xFFFFFEu	// 0xFFFFFF is all call
 #define CT_PRIVATE_MAX	((uint32_t)CODEPLUG_DMR_ID_MAX)
 
 static contact_t ct;			// the contact being made
-static uint8_t ct_edit = CT_NONE;	// the row whose editor is open (the ID)
+static uint8_t ct_edit = CT_NONE;	// the row whose editor is open (the ID, the mode)
 // The ID being typed goes in the channel editor's ced_digits, ced_len and ced_val: the two editors are never open at
 // once, and RAM is short
 _Static_assert(CT_ID_DIGITS <= CE_DIGITS, "the ID's digits fit ced_digits");
@@ -4122,12 +4124,86 @@ void ui_new_contact(const ui_target_t *t)
 	ui_push(SCR_CONTACT_EDIT, 0);
 }
 
-static uint16_t ct_count(void) { return CT_COUNT; }
+#if CONFIG_CONTACT_SCOPE
+#define CT_MODES	(CONTACT_SCOPE_DMR | (CONFIG_P25 ? CONTACT_SCOPE_P25 : 0u) | (CONFIG_NXDN ? CONTACT_SCOPE_NXDN : 0u))
 
-static void ct_item(uint16_t i, ui_item_t *it)
+// A scope the Mode row offers: every mode, a set of the modes this build runs, or one of the codeplug's systems of such a
+// mode. A system past the last a scope can name isn't there; its mode is
+static bool ct_scope_ok(uint8_t s)
+{
+	uint8_t m = s;
+	if (s >= CONTACT_SCOPE_ALL) {
+		m = codeplug_scope_modes(s);
+		if (m == CONTACT_SCOPE_ALL)
+			return false;	// no such system
+	}
+	return (m & ~CT_MODES) == 0;
+}
+
+static void ct_scope_step(int dir)
+{
+	do {
+		ct.scope = (uint8_t)(ct.scope + dir);
+	} while (!ct_scope_ok(ct.scope));	// 0 always is
+}
+
+// "All", "DMR, P25", or a system after its mode, "P25 City", its name alone where that doesn't fit
+static void ct_sb_scope(sbuf_t *b, uint8_t scope)
+{
+	static const char modes[][5] = { "DMR", "P25", "NXDN" };
+	uint8_t m = codeplug_scope_modes(scope);
+	if (scope == 0) {
+		sb_str(b, TR(CONTACT_VALUE_ALL_MODES, "All"));
+		return;
+	}
+#if CODEPLUG_MODE_RECORDS
+	if (scope >= CONTACT_SCOPE_SYSTEM)
+		sb_str(b, TEXT_ALT_OPEN);
+#endif
+	for (uint8_t i = 0, n = 0; i < 3; i++) {
+		if (m & (1u << i)) {
+			if (n++ > 0)
+				sb_str(b, ", ");
+			sb_str(b, modes[i]);
+		}
+	}
+#if CODEPLUG_MODE_RECORDS
+	if (scope >= CONTACT_SCOPE_SYSTEM) {
+		codeplug_system_t s;
+		uint8_t rec[CODEPLUG_SYS_HDR];
+		s.name[0] = 0;
+		(void)codeplug_system((uint8_t)(scope - CONTACT_SCOPE_SYSTEM), &s, rec, 0);
+		sb_chr(b, ' ');
+		sb_str(b, s.name);
+		sb_str(b, TEXT_ALT_NEXT);
+		sb_str(b, s.name);
+		sb_str(b, TEXT_ALT_CLOSE);
+	}
+#endif
+}
+#endif
+
+// Row i's field. Only DMR has timeslots: a contact for other modes has no Timeslot row, and none is stored
+static uint8_t ct_row_of(uint16_t i)
+{
+#if CONFIG_CONTACT_SCOPE
+	if (i >= CT_TS && !(codeplug_scope_modes(ct.scope) & CONTACT_SCOPE_DMR))
+		i++;
+#else
+	if (i >= CT_SCOPE)
+		i++;
+#endif
+	return i < CT_COUNT ? (uint8_t)i : CT_COUNT;
+}
+
+static uint16_t ct_count(void) { return ct_row_of(CT_COUNT - 1u) == CT_COUNT ? CT_COUNT - 1u : CT_COUNT; }
+
+static void ct_item(uint16_t row, ui_item_t *it)
 {
 	static const tr_id_t labels[CT_COUNT] = { TRN(LABEL_NAME, "Name"), TRX(CONTACT_LABEL_ID, "ID"),
-		TRN(CONTACT_LABEL_TYPE, "Type"), TRN(LABEL_TIMESLOT, "Timeslot"), TRN(ROW_SAVE, "Save") };
+		TRN(CONTACT_LABEL_TYPE, "Type"), TRN(LABEL_MODE, "Mode"), TRN(LABEL_TIMESLOT, "Timeslot"),
+		TRN(ROW_SAVE, "Save") };
+	uint8_t i = ct_row_of(row);
 	if (i >= CT_COUNT)
 		return;
 	str_copy(it->label, sizeof it->label, tr(labels[i]));
@@ -4150,6 +4226,13 @@ static void ct_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, ct.type == CONTACT_PRIVATE ? TR(VALUE_PRIVATE, "Private") :
 			TR(CONTACT_VALUE_TALKGROUP, "Talkgroup"));
 		break;
+#if CONFIG_CONTACT_SCOPE
+	case CT_SCOPE:
+		if (ct_edit == CT_SCOPE)
+			it->flags |= UI_ITEM_EDIT;
+		ct_sb_scope(&b, ct.scope);
+		break;
+#endif
 	case CT_TS:
 		if (ct.timeslot == 0) {
 			sb_str(&b, TR(CONTACT_VALUE_CHANNEL_DEFAULT, "Channel's"));
@@ -4177,7 +4260,9 @@ static bool ct_scan(uint16_t index, const contact_t *c, void *ctx)
 			sc->free = index;
 		return true;
 	}
-	if (c->id == ct.id && (c->type != CONTACT_PRIVATE) == sc->group) {
+	// The same number for another mode or system is another station or talkgroup
+	if (c->id == ct.id && (c->type != CONTACT_PRIVATE) == sc->group &&
+	    (!CONFIG_CONTACT_SCOPE || (c->scope == CONTACT_SCOPE_ALL ? 0 : c->scope) == ct.scope)) {
 		*sc->dup = *c;
 		sc->dup_found = true;
 		return false;
@@ -4241,8 +4326,9 @@ static void ct_save(void)
 	ui_toast(toast_msg);
 }
 
-static void ct_select(uint16_t i, bool hold)
+static void ct_select(uint16_t row, bool hold)
 {
+	uint8_t i = ct_row_of(row);
 	if (hold) {
 		ct_save();
 		return;
@@ -4260,6 +4346,12 @@ static void ct_select(uint16_t i, bool hold)
 	case CT_TYPE:
 		ct.type = ct.type == CONTACT_PRIVATE ? CONTACT_GROUP : CONTACT_PRIVATE;
 		break;
+#if CONFIG_CONTACT_SCOPE
+	case CT_SCOPE:
+		ct_edit = CT_SCOPE;
+		ced_val = ct.scope;	// for Back
+		break;
+#endif
 	case CT_TS:
 		ct.timeslot = (uint8_t)((ct.timeslot + 1u) % 3u);
 		break;
@@ -4284,6 +4376,25 @@ static bool ct_key(const input_event_t *ev)
 		}
 		return false;
 	}
+#if CONFIG_CONTACT_SCOPE
+	if (ct_edit == CT_SCOPE) {
+		// The mode: Up / Down and the knob step it, OK keeps it, Back leaves it as it was
+		int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
+			ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+		if (dir != 0) {
+			if (ev->gesture != GESTURE_UP)
+				ct_scope_step(dir);
+		} else if (ev->action == ACT_SELECT ? press : ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+			if (ev->action == ACT_BACK)
+				ct.scope = (uint8_t)ced_val;
+			ct_edit = CT_NONE;
+		} else {
+			return false;
+		}
+		ui_dirty();
+		return true;
+	}
+#endif
 	// The ID being typed: digits append (refused past the largest talkgroup), Back takes one back or closes it, OK
 	// keeps it; the knob can't move the focus under it
 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {

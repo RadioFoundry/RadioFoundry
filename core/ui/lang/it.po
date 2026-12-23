@@ -2933,6 +2933,11 @@ msgid "{OK choose  Back keep editing|OK choose  Back}"
 msgstr "{OK scegli  Indietro continua|OK scegli  Indietro}"
 
 #: core/ui/ui_menus.c
+msgctxt "CONTACT_VALUE_ALL_MODES"
+msgid "All"
+msgstr "Tutti"
+
+#: core/ui/ui_menus.c
 msgctxt "CONTACT_LABEL_TYPE"
 msgid "Type"
 msgstr "Tipo"
