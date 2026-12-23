@@ -36,13 +36,6 @@ void ktamfm_attach(ktamfm_t *k, const ktamfm_bus_t *bus)
 	k->fm = false;
 }
 
-bool ktamfm_probe(ktamfm_t *k)
-{
-	k->ok = true;
-	uint16_t id = (uint16_t)(rd(k, 0x02) << 8 | rd(k, 0x03));
-	return k->ok && id == KTAMFM_ID;
-}
-
 // Out of standby: two enables, then a power-down bit cleared (inferred)
 static void wake(ktamfm_t *k)
 {
@@ -51,6 +44,40 @@ static void wake(ktamfm_t *k)
 	upd(k, 0x76, 0xFF, 0x02);
 	k->bus->delay_us(5000);
 	upd(k, 0x10, (uint8_t)~0x40u, 0);
+}
+
+static bool id_ok(ktamfm_t *k)
+{
+	k->ok = true;
+	uint16_t id = (uint16_t)(rd(k, 0x02) << 8 | rd(k, 0x03));
+	return k->ok && id == KTAMFM_ID;
+}
+
+// The chip keeps its supply across an MCU restart, so it may still be in the standby a previous run left: woken once
+// before it counts as absent
+bool ktamfm_probe(ktamfm_t *k)
+{
+	if (id_ok(k)) {
+		return true;
+	}
+	k->ok = true;
+	wake(k);
+	return id_ok(k);
+}
+
+// wake() in reverse
+bool ktamfm_sleep(ktamfm_t *k)
+{
+	k->ok = true;
+	upd(k, 0x10, 0xFF, 0x40);
+	k->bus->delay_us(5000);
+	upd(k, 0x76, (uint8_t)~0x02u, 0);
+	k->bus->delay_us(1000);
+	upd(k, 0x0E, 0xFF, 0x20);
+	k->ready = false;
+	k->am = false;
+	k->fm = false;
+	return k->ok;
 }
 
 bool ktamfm_init(ktamfm_t *k)

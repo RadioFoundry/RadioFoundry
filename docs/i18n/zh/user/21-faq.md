@@ -19,7 +19,7 @@ DMR 有许多低价电台很少实现的功能。它们对商业应用和业余�
 以任何力所能及的方式：
 
 - **测试并报告。** 在你的电台上运行 RadioFoundry 并[报告问题](https://github.com/radiofoundry/radiofoundry/issues/new?template=bug_report.yml)。如果电台重启过，请附上**设置 > 高级 > 崩溃日志**中的记录（[设置](17-settings.md#crash-log)）。
-- **帮助他人。** 在 Facebook 的[社区群组](https://www.facebook.com/groups/radiofoundry/)中回答问题、分享经验。
+- **帮助他人。** 在 [Discord](https://discord.gg/V5qZWtJwXk) 或 Facebook 的[社区群组](https://www.facebook.com/groups/radiofoundry/)中回答问题、分享经验。
 - **提出需求。**[请求功能](https://github.com/radiofoundry/radiofoundry/issues/new?template=feature_request.yml)，或[请求支持某款电台](https://github.com/radiofoundry/radiofoundry/issues/new?template=radio_request.yml)。
 - **贡献。** 为代码或文档提交 pull request（[贡献指南](../dev/contributing.md)）。
 - **捐赠或借出电台。** 这帮助最大，尤其是现在难以找到的老型号，因为每个移植都需要台架上的硬件。
@@ -30,9 +30,11 @@ DMR 有许多低价电台很少实现的功能。它们对商业应用和业余�
 
 **网页刷机工具或电台频率编辑器失败了，如何报告？**
 
-在 radiofoundry.org 上，大多数错误会自动报告：信息会说明并提供参考号。在下方框中输入你当时在做什么并点击**发送详情**；开发者会审阅每一份报告并处理根本问题。要发送更多内容，或在报告关闭/被阻止时，请使用**报告问题**。
+在 radiofoundry.org 上，大多数错误会自动报告。开发者的错误跟踪系统收到报告后，信息会说明并提供参考号。在下方框中输入你当时在做什么并点击**发送详情**；开发者会审阅每一份报告并处理根本问题。要发送更多内容，或信息没有说明错误已报告时，请使用**报告问题**。
 
-点击错误信息下方的**报告问题**，描述你在做什么，并下载报告。它是一个 zip，含页面执行的步骤、错误和浏览器信息。可通过电子邮件发给开发者、附到 GitHub issue，或在[社区群组](https://www.facebook.com/groups/radiofoundry/)中分享。如果问题是读取或写入电台频率，请勾选包含电台频率的选项：电台频率含你的呼号、DMR ID 和联系人，因此除非你添加，否则不会包含。开发者也可打开浏览器控制台（F12）：每个错误及其详情都会打印在那里。
+点击错误信息下方的**报告问题**，描述你在做什么，并点击**发送报告**。报告列出页面执行的步骤、错误和浏览器信息，页面会显示其参考号。联系开发者时请注明参考号。无法发送时，请改为下载报告：它是一个 zip，可通过电子邮件发给开发者、附到 GitHub issue，或在 [Discord](https://discord.gg/V5qZWtJwXk) 或[社区群组](https://www.facebook.com/groups/radiofoundry/)中分享。
+
+电台频率含你的呼号、DMR ID 和联系人，因此编辑器从不发送电台频率。如果问题是读取或写入电台频率，请勾选包含电台频率的选项，下载报告，并将 zip 文件通过电子邮件发给开发者。开发者也可打开浏览器控制台（F12）：每个错误及其详情都会打印在那里。
 
 **写入电台频率失败并提示“电台拒绝写入电台频率”，怎么办？**
 

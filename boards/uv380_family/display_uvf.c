@@ -213,24 +213,29 @@ static void bl_init(void)
 // The brightness, or fully on during TX or open receive audio (uvf_backlight_rx). Interrupts off: called from the
 // backlight's task, the radio's tx and the radio task's rx_open, where the pin is steady before the PA or receive audio
 // comes on. The compare is preloaded, so a new duty starts at the next cycle.
-static void bl_apply(void)
+static void bl_apply_cmp(uint16_t cmp)
 {
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();
-	uint16_t cmp = uvf_bl_compare(bl_percent, bl_tx || bl_rx_open);
-
+	if (ready) {
+		TIM1->CCR1 = cmp;
+	}
 	if (!ready || cmp == 0 || cmp >= UVF_BL_PERIOD) {
 		if (bl_running) {
 			bl_dma_stop();
 		}
 		PIN_WRITE(PIN_LCD_BACKLIGHT, cmp > 0);
 	} else {
-		TIM1->CCR1 = cmp;
 		if (!bl_running) {
 			bl_dma_start();
 		}
 	}
 	__set_PRIMASK(primask);
+}
+
+static void bl_apply(void)
+{
+	bl_apply_cmp(uvf_bl_compare(bl_percent, bl_tx || bl_rx_open));
 }
 
 // 0 = off, 100 or more = fully on, otherwise PWM duty in percent
@@ -239,6 +244,33 @@ static void set_backlight(uint8_t percent)
 	bl_percent = percent;
 	bl_apply();
 }
+
+#if CONFIG_BACKLIGHT_TEST
+static void set_backlight_raw(uint16_t value)
+{
+	if (!ready) {
+		return;
+	}
+	bl_apply_cmp(value > UVF_BL_PERIOD ? UVF_BL_PERIOD : value);
+}
+
+static uint16_t backlight_raw(void)
+{
+	return ready ? (uint16_t)TIM1->CCR1 : 0;
+}
+
+// The prescaler is buffered: it takes effect at the next update event, within one period
+static uint32_t set_backlight_rate(uint8_t i)
+{
+	if (i >= UVF_BL_RATES) {
+		i = UVF_BL_RATES - 1u;
+	}
+	if (ready) {
+		TIM1->PSC = uvf_bl_div[i] - 1u;
+	}
+	return uvf_bl_rate_hz(i);
+}
+#endif
 
 void uvf_backlight_tx(bool tx)
 {
@@ -308,6 +340,14 @@ const hal_display_t uvf_display = {
 	.init = init,
 	.flush_indexed = flush,
 	.set_backlight = set_backlight,
+#if CONFIG_BACKLIGHT_TEST
+	.backlight_raw_max = UVF_BL_PERIOD,
+	.set_backlight_raw = set_backlight_raw,
+	.backlight_raw = backlight_raw,
+	.backlight_rates = UVF_BL_RATES,
+	.backlight_rate_std = UVF_BL_RATE_STD,
+	.set_backlight_rate = set_backlight_rate,
+#endif
 	.panel = panel_info,
 };
 

@@ -96,7 +96,7 @@ def test_webctl_gps(ws, radio):
     w, link = ws
     if "gps" not in w.hello["caps"]:
         skip("no_hw", "no GPS (or built without CONFIG_GPS)")
-    pos = link.view(["aprs"])
+    pos = link.view(["aprs_set"])
     if pos.get("pos.gps_fix") != "1":
         skip("bench", "no GPS fix: take the radio where it sees the sky")
     w.send("status?changes")

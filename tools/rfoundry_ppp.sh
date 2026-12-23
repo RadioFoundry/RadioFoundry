@@ -16,10 +16,12 @@
 set -e
 UNIT=7
 IF=ppp$UNIT
-PIDFILE=/var/run/$IF.pid
 
 if [ "$1" = "--stop" ]; then
-	[ -f $PIDFILE ] && kill "$(head -n 1 $PIDFILE)" && echo "rfoundry_ppp: $IF hung up" && exit 0
+	# By its command line (below): where pppd keeps its pid file depends on how it was built
+	PIDS=$(pgrep -f "^([^ ]*/)?pppd .* unit $UNIT updetach\$" || true)
+	# shellcheck disable=SC2086  # one argument a pid
+	[ -n "$PIDS" ] && kill $PIDS && echo "rfoundry_ppp: $IF hung up" && exit 0
 	echo "rfoundry_ppp: no $IF running"
 	exit 1
 fi
@@ -46,6 +48,10 @@ Darwin)
 	ip route replace 12.0.0.0/8 dev $IF
 	ip route replace 13.0.0.0/8 dev $IF
 	ip route replace 225.0.0.0/8 dev $IF
+	# A plain FIFO, not the default fq_codel: at 115200 baud one USRP frame takes 13 ms on the line, more than
+	# fq_codel's 5 ms target, so it dropped voice frames whenever two queued (docs/spec/ppp.md 6). 16 packets is about
+	# 200 ms of USRP voice
+	tc qdisc replace dev $IF root pfifo limit 16 2>/dev/null || true
 	;;
 esac
 echo "rfoundry_ppp: radio at $RADIO on $IF. Try:"
