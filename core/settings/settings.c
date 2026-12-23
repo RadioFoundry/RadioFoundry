@@ -281,7 +281,8 @@ void settings_read(settings_t *out)
 	storage_quick_unlock();
 }
 
-uint32_t settings_read_field(size_t offset, size_t size)
+// noinline: LTO would copy it into its callers, which costs flash
+uint32_t __attribute__((noinline)) settings_read_field(size_t offset, size_t size)
 {
 	uint32_t v = 0;
 	if ((size != 1 && size != 2 && size != 4) || offset > sizeof(live) || size > sizeof(live) - offset) {

@@ -17,7 +17,7 @@ import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fa
 import { F4Stub, f4Image, f4StubHeader, gd32Sectors, at32Sectors, HDR, APP_BASE, GD32_MAGIC, AT32_MAGIC, MEM_SPI, OP, GFX, SCREEN_FACTORY, gfxText, TARGETS, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
 import { codecSegments, describedCodec, readCodec } from "../static/js/flasher/codecsave.js";
 import { OK, Stub, StubError, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
-import { CableError, Link, probe } from "../static/js/flasher/link.js";
+import { CableError, Link, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { readRadio } from "../static/js/flasher/backup.js";
 import { f4LoaderReader } from "../static/js/flasher/readers.js";
 import { openPage } from "./flasherpage.mjs";
@@ -335,6 +335,26 @@ test("a reload after a stop: RadioFoundry silent, the loader taken over, the cod
 	await again.restartFirmware();
 	const p = await probe(new Link(radio.serialStream()));
 	assert.equal(p?.codec, sim.board.codec.id, "RadioFoundry runs again and reports its codec");
+});
+
+test("VERSION: an off= too long for the reply is asked for with the build's keys alone", async () => {
+	const FULL = "board=dm1701\npreset=custom\n", BUILD = "start=es\npreset=custom\noff=A,B\n";
+	const run = async (first, second) => {
+		const asked = [];
+		const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+			async write(d) {
+				const [f] = parseFrames(d), text = f.payload.length ? second : first;
+				asked.push([...f.payload]);
+				if (text !== null) s.buf = frame(0x82, f.seq, new Uint8Array([0, ...new TextEncoder().encode(text)]));
+			}, async close() {} };
+		return [await new Link(s, { timeout: 50 }).version(), asked];
+	};
+	const v = { board: "dm1701", preset: "custom" };
+	assert.deepEqual(await run(FULL, BUILD), [{ ...v, start: "es", off: "A,B" }, [[], [1]]]);
+	assert.deepEqual(await run(FULL, FULL), [v, [[], [1]]]);	// older firmware: the same reply again
+	assert.deepEqual(await run(FULL, null), [v, [[], [1]]]);	// no answer: what the first reply said
+	assert.deepEqual(await run(FULL + "off=\n", null), [{ ...v, off: "" }, [[]]]);	// complete: not asked again
+	assert.deepEqual(await run("board=dm1701\n", null), [{ board: "dm1701" }, [[]]]);	// from before preset=
 });
 
 test("a reload finds no loader where none runs, and refuses one left running for another radio", async () => {

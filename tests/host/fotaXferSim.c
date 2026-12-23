@@ -6,7 +6,8 @@
 // chunk; a fourth argument M answers every Mth request of any command as one that arrived damaged (DL_CMD_ERROR, bad
 // CRC), every third of those with a damaged seq. At the end of the input, after an install, the BL2 runs and the app region goes to the file named
 // second. With FOTA_SIM_EXT=1 in the environment the image is staged in an external flash (hal_fota_t.image): 4 KB units
-// programmed whole, in order.
+// programmed whole, in order. With FOTA_SIM_SIGNED=1 the radio takes signed images only, as a build without
+// CONFIG_FOTA_UNSIGNED does.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -199,6 +200,8 @@ int main(int argc, char **argv)
 	if (external) {
 		cfg.hal = &hal_x;
 	}
+	const char *only = getenv("FOTA_SIM_SIGNED");
+	cfg.unsigned_ok = only == NULL || strcmp(only, "1") != 0;
 	FILE *f = fopen(argv[1], "rb");
 	if (f == NULL) {
 		return 2;

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
 import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
-import { verify, segments, ManifestError } from "../static/js/flasher/manifest.js";
+import { verify, segments, forDevBuild, ManifestError } from "../static/js/flasher/manifest.js";
 import { Dfu, NormalModeError, WebUsbTransport, dfuRegion, normalMode } from "../static/js/flasher/dfu.js";
 import { Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { FakeRadio, simulation } from "../static/js/flasher/fake.js";
@@ -597,6 +597,28 @@ test("manifest from rfoundry verifies; tampering is refused", async () => {
 	const bad = image.slice();
 	bad[100] ^= 1;
 	await assert.rejects(verify(fx.manifest, bad, fb), ManifestError);
+});
+
+test("the application alone is refused on a radio whose install image starts with the BL2", async () => {
+	const boards = Object.values(fb.boards).filter((b) => b.bl2 && b.family === "anytone-update");
+	assert.ok(boards.length, "a radio with a BL2");
+	for (const b of boards) {
+		// an image linked at base: the mark and the flash it needs, in KB, in its vector table (app_need.h)
+		const linked = (base, n = 300001) => {
+			const img = new Uint8Array(n), v = new DataView(img.buffer);
+			v.setUint32(28, 0x50414652, true);
+			v.setUint32(32, (96 << 16) | Math.ceil((base - b.rom_base + n) / 1024), true);
+			return img;
+		};
+		const check = async (img) => verify(await forDevBuild(b, img), img, fb, b.id);
+		const alone = linked(b.app_base + b.bl2.size);
+		await assert.rejects(check(alone), (e) => e instanceof ManifestError && /_install\.bin/.test(e.message));
+		const install = new Uint8Array(b.bl2.size + alone.length);
+		install.set(fromHex(b.bl2.head), 0);
+		install.set(alone, b.bl2.size);
+		assert.equal((await check(install)).id, b.id);
+		assert.equal((await check(linked(b.app_base))).id, b.id, "a build from before the radio had a BL2");
+	}
 });
 
 test("zip round trip", async () => {

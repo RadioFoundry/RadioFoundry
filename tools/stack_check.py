@@ -40,6 +40,9 @@ FRAME_RE = re.compile(r'^(\d+) bytes \(([\w,]+)\)$')
 LOC_RE = re.compile(r'^(.*):(\d+):(\d+)$')
 LTRANS_RE = re.compile(r'^.*\.ltrans\d+\.o:')
 IDENT = r'[A-Za-z_]\w*'
+# Member types that hold a number, never a function: stores into such a member are not followed as pointers
+SCALAR_TYPES = {"bool", "char", "int", "unsigned", "short", "long", "float", "double", "int8_t", "uint8_t", "int16_t",
+                "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t", "size_t"}
 TASK_RE = re.compile(r'\bxTaskCreate(?:Static)?\s*\(\s*&?\s*(' + IDENT + r')\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,\s*'
                      r'([^,]+?)\s*,')
 # The callee of a call expression: a name, then members and subscripts, maybe as (*p)
@@ -586,6 +589,11 @@ class CModel:
                 self.file_vars.setdefault((ft.path, m.group(1)), "?")
         for m in re.finditer(r"\btypedef\s+(?:struct\s+|union\s+)?(" + IDENT + r")\s+\**\s*(" + IDENT + r")\s*;", t):
             self.alias.setdefault(m.group(2), m.group(1))
+        # A type named by a macro, #define mcu_gps_cfg_t at32_gps_cfg_t: the shared MCU contract's names
+        for name, defs in ft.macros.items():
+            for params, body in defs:
+                if params is None and name.endswith("_t") and re.fullmatch(IDENT, body.strip()):
+                    self.alias.setdefault(name, body.strip())
         for m in re.finditer(r"\bextern\s+(?:const\s+)?(?:struct\s+)?(" + IDENT + r")\s+(?:const\s+)?\**\s*"
                              r"(?:const\s+)?(" + IDENT + r")\s*[;\[]", t):
             self.globals.setdefault(m.group(2), m.group(1))
@@ -827,6 +835,11 @@ class CModel:
             return ("m", self.resolve_type(typ), parts[-1])
         return ("f", parts[-1])
 
+    def scalar_member(self, typ, name):
+        st = self.struct(typ)
+        m = st.member(name) if st is not None else None
+        return m is not None and not m[2] and m[1] in SCALAR_TYPES
+
     def targets(self, key, opaque=None):
         """Functions a pointer may hold, following stores of one pointer into another. opaque (a list): set when a
         store along the way came from something the sources can't follow"""
@@ -836,6 +849,10 @@ class CModel:
             if k in seen:
                 continue
             seen.add(k)
+            # A number: what is stored into it is no function (a radio's power level). Never the pointer that is called:
+            # a number there means two files name different types alike (sink_t), so its stores are still followed
+            if k != key and k[0] == "m" and self.scalar_member(k[1], k[2]):
+                continue
             for ref in self.binds.get(k, ()):
                 if ref[0] == "fns":
                     out.update(ref[1])
@@ -1689,6 +1706,17 @@ def self_test():
         check(stored("a == b") == [] and stored("a->x < b->y") == [] and stored("a && b") == [] and stored("!a") == [],
               "a comparison or a logical operator stores a number, not a pointer")
         check(stored("a->go") == ["go"] and stored("(cb_t)a") == ["a"], "a plain chain or a cast is stored as before")
+        # a type named by a macro, a number member between two pointers, and a call through what looks like a number
+        fm = FileText("m.c", "typedef struct {\n\tvoid (*power)(void);\n} a_gps_t;\n#define gps_t a_gps_t\n"
+                      "typedef struct {\n\tuint8_t level;\n} view_t;\nvoid f(const gps_t *g)\n{\n\tg->power();\n}\n")
+        model.scan_types(fm)
+        power = model.chain_key(fm, fm.code.index("g->power"), "g->power")
+        check(power == ("m", model.resolve_type("a_gps_t"), "power"), "a type named by a macro: %s" % (power,))
+        level = ("m", model.resolve_type("view_t"), "level")
+        model.bind(level, ("fns", ("t.c:leaf",)))
+        model.bind(power, ("key", level))
+        check(model.targets(power) == set(), "stores into a number member are not followed")
+        check(model.targets(level) == {"t.c:leaf"}, "a call through a member taken for a number keeps its targets")
         t = Table()
         t.ptr["go"] = ["leaf"]
         an3 = Analysis(g, model, t, DEFAULT_LIB_BYTES)

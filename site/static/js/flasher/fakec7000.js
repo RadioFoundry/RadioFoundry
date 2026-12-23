@@ -50,7 +50,7 @@
 
 import { concat, crc32, le32, sha256, sleep, u32le } from "./bytes.js";
 import { frame, parseFrames } from "./link.js";
-import { ACK, NAK, CRC_REQ, STX, EOT, BLOCK, HEADER_BLOCK, xmodem } from "./bfloader.js";
+import { ACK, CAN, CRC_REQ, STX, EOT, START, ABORT, BLOCK, HEADER_BLOCK, xmodem } from "./bfloader.js";
 import { encodeBlock } from "./lz4.js";
 import { BRIDGE_EXIT, OP_PASS, RX2_STUB, RX2_STUB_MAGIC, rx2Frame, CRASH_BOOT_SOFT, CRASH_SOFT_MARK, STUB_MAGIC, SSI_PROG, SYS_SOFT_RSTN, TIMER2_VALUE, WDT_EN, ROM_FLAG, hasRomFlag } from "./stub.js";
 import { HIJACK, STUB_WINDOW, BUILDS, FLASH_BASE, buildTail, seriesOf } from "./usmart.js";
@@ -122,12 +122,15 @@ export function fakeC7000Options(radio, fb) {
 
 // The radio side of the Baofeng updater (docs/spec/hardware-dm32.md 13.2), a port of tools/serial_loader.py's
 // FakeBootloader: checks every step, the header CRC, each block's number (with the 0xFF -> 0x00 wrap), complement and
-// CRC. send(bytes, delayMs) carries its answers to the host. Faults: corrupt, block numbers whose first transfer
-// arrives damaged (the radio NAKs); silent, never answers; badStep2, a wrong answer at step 2; eraseMs, how long the
+// CRC. send(bytes, delayMs) carries its answers to the host. A damaged block (18 18), a block number other than the next
+// (no answer) and 41 end the transfer; the loader then waits for a new one (31). The rest of a block that doesn't come
+// within restMs is given up, and what comes later is read as commands. Faults: corrupt, block numbers whose first transfer
+// arrives damaged; silent, never answers; badStep2, a wrong answer at step 2; eraseMs, how long the
 // erase takes before step 7's answer; onEnd(), the end of transfer acknowledged. After step 3 it ignores step 1 (0x52) and waits for step 4, until the radio is
 // switched off (a new FakeBfLoader at the next power-on), as the radio does (hardware-dm32.md 13.2). onErase() and onBlock(k, data) (k from 0) let a radio model keep what is written.
+const MENU = 11;
 export class FakeBfLoader {
-	constructor({ id, send, corrupt = [], silent = false, badStep2 = false, eraseMs = 0, onErase = () => {}, onBlock = () => {}, onEnd = () => {} }) {
+	constructor({ id, send, restMs = 0, corrupt = [], silent = false, badStep2 = false, eraseMs = 0, onErase = () => {}, onBlock = () => {}, onEnd = () => {} }) {
 		this.magic = new TextEncoder().encode(id);
 		this.send = send;
 		this.corrupt = new Set(corrupt);
@@ -142,7 +145,10 @@ export class FakeBfLoader {
 		this.expectN = 1;
 		this.blocks = [];
 		this.header = null;
-		this.naks = 0;
+		this.restMs = restMs;
+		this.refused = 0;
+		this.restarts = 0;	// transfers started after one that failed
+		this.stray = 0;		// bytes that were no command
 		this.ignored = 0;	// step 1 bytes passed over after step 3
 		this.done = false;
 		this.errors = [];
@@ -152,6 +158,11 @@ export class FakeBfLoader {
 		if (this.silent) return;
 		this.inbuf = concat(this.inbuf, b);
 		while (this.step()) { /* each step takes what it can */ }
+		clearTimeout(this.rest);
+		if (this.state === 9 && this.restMs) this.rest = setTimeout(() => {
+			this.inbuf = new Uint8Array(0);
+			this.state = 8;
+		}, this.restMs);
 	}
 
 	take(want) {
@@ -189,30 +200,39 @@ export class FakeBfLoader {
 			const blk = f.subarray(2, 2 + HEADER_BLOCK);
 			if (f[0] !== 0x00 || f[1] !== 0xFF || ((f.at(-2) << 8) | f.at(-1)) !== xmodem(blk)) {
 				this.errors.push("header block");
-				this.send(Uint8Array.of(NAK));
-				return true;
+				return this.end([CAN, CAN]);
 			}
 			const nul = blk.indexOf(0);
 			const rest = blk.subarray(nul + 1);
 			const end = rest.indexOf(0);
 			this.header = [String.fromCharCode(...blk.subarray(0, nul)), Number(String.fromCharCode(...rest.subarray(0, end < 0 ? rest.length : end)))];
+			this.blocks = [];
+			this.expectN = 1;
 			this.onErase();
 			this.send(Uint8Array.of(ACK, CRC_REQ), this.eraseMs);
 			this.state = 8;
 			return true;
 		}
-		if (s === 8) {		// waiting for STX or EOT
+		if (s === MENU) {	// no transfer open: only a new one's start is taken
+			this.inbuf = ib.slice(1);
+			if (ib[0] === START) {
+				this.send(Uint8Array.of(CRC_REQ));
+				this.state = 6;
+				this.restarts++;
+			}
+			return true;
+		}
+		if (s === 8) {		// a transfer is open: 43 to any byte, then what the byte says
 			const c = ib[0];
 			this.inbuf = ib.slice(1);
-			if (c === STX) {
-				this.send(Uint8Array.of(CRC_REQ));
-				this.state = 9;
-			} else if (c === EOT) {
-				this.send(Uint8Array.of(ACK));
+			this.send(Uint8Array.of(CRC_REQ));
+			if (c === STX) this.state = 9;
+			else if (c === EOT) {
 				this.done = true;
 				this.state = 10;
 				this.onEnd();
-			} else this.errors.push(`expected 02 or 04, got ${c.toString(16)}`);
+			} else if (c === ABORT) this.end([CAN, CAN]);
+			else this.stray++;
 			return true;
 		}
 		if (s === 9) {		// one data frame
@@ -225,25 +245,28 @@ export class FakeBfLoader {
 				f[10] ^= 0x40;		// line noise on the first transfer
 			}
 			const data = f.subarray(2, 2 + BLOCK);
-			let ok = f[1] === 0xFF - n && ((f.at(-2) << 8) | f.at(-1)) === xmodem(data);
-			if (ok && n !== (this.expectN & 0xFF)) {
-				this.errors.push(`block number ${n}, expected ${this.expectN & 0xFF}`);
-				ok = false;
-			}
-			if (ok) {
-				this.onBlock(this.blocks.length, data.slice());
-				this.blocks.push(data.slice());
-				this.expectN++;
-				this.send(Uint8Array.of(ACK));
-			} else {
-				this.naks++;
-				this.send(Uint8Array.of(NAK));
-			}
 			this.state = 8;
+			if (f[1] !== 0xFF - n) return true;		// dropped without an answer
+			if (n !== (this.expectN & 0xFF)) return this.end([]);
+			if (((f.at(-2) << 8) | f.at(-1)) !== xmodem(data)) {
+				this.refused++;
+				return this.end([CAN, CAN]);
+			}
+			this.onBlock(this.blocks.length, data.slice());
+			this.blocks.push(data.slice());
+			this.expectN++;
+			this.send(Uint8Array.of(ACK));
 			return true;
 		}
 		this.inbuf = new Uint8Array(0);
 		return false;
+	}
+
+	// The transfer is over: back to waiting for a new one
+	end(answer) {
+		if (answer.length) this.send(Uint8Array.from(answer));
+		this.state = MENU;
+		return true;
 	}
 
 	image() {
@@ -446,12 +469,40 @@ export class FakeC7000 {
 	// ---- power and resets
 	// keys: the update mode keys held while switching on (a radio with the Baofeng updater enters it after the boot ROM)
 	powerOn({ keys = false } = {}) {
+		if (this.cablePower) {
+			this.cablePower = false;
+			this.state = "off";
+		}
 		if (this.state !== "off") return;
 		this.keysHeld = keys;
 		this.boot();
 	}
 
+	// The radio switched off, on a cable that powers it a little through its data line (#1802): its boot ROM greets,
+	// starts the firmware when no answer comes and greets again, and restarts at the first block of a load, over and
+	// over until the radio is switched on (powerOn)
+	poweredByCable(period = 300) {
+		this.cablePower = true;
+		this.cableBoot(period);
+	}
+
+	cableBoot(period) {
+		if (!this.cablePower || this.stream.closed) return;
+		this.state = "rom";
+		this.inb = new Uint8Array(0);
+		this.cableBoots = (this.cableBoots || 0) + 1;
+		const gen = (this.gen = (this.gen || 0) + 1);
+		this.send(new Uint8Array([0x02, 0x24, 0x00, 0x03]));
+		setTimeout(() => {
+			if (this.gen !== gen || this.state !== "rom") return;
+			this.send(new Uint8Array([0x00, 0x10, 0x00, 0x03]));
+			this.state = "off";
+			setTimeout(() => this.gen === gen && this.cableBoot(period), period / this.speed);
+		}, this.romWindow);
+	}
+
 	powerOff() {
+		this.cablePower = false;
 		this.state = "off";
 		this.bridgeUp = false;
 		this.passUp = false;
@@ -591,6 +642,10 @@ export class FakeC7000 {
 		const payload = ib.slice(4, n);
 		this.inb = ib.slice(n);
 		if (sum8(payload) !== ib[2]) return 1;
+		if (this.cablePower) {			// too little power for the load: the ROM starts again
+			this.cableBoot(300);
+			return 0;
+		}
 		if (op === 0x18) this.loaded = concat(this.loaded, payload.subarray(8));
 		else this.startStub("stub (boot ROM)");
 		this.send(new Uint8Array(this.faults.romNak ? [0x02, 0x0A, 0x00, 0x03]

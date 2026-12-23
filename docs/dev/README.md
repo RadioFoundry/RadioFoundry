@@ -10,6 +10,7 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
 | Step | Page | What it covers |
 |---|---|---|
 | 1. Rules | [Contributing](contributing.md) | Branches, pull requests, clean-room rules, code, tests and docs a change needs |
+| | [Writing style](doc-style.md) | How to write docs, text on the radio and the site, comments, commits and pull requests |
 | 2. Layout | [Architecture](architecture.md) | The layers (core, hal, drivers, platform, boards), the tasks, where each feature lives |
 | 3. Build | [Building](building.md) | Toolchains, make targets, feature switches, build options, image size, flashing your own build |
 | 4. Test | [Testing](testing.md) | Host tests, the UI simulator and gallery, sanitizers, fuzzing, HIL and the SDR bench |
