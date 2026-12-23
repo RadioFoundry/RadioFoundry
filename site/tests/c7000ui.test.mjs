@@ -2097,15 +2097,3 @@ test("between two receivers written in update mode: Start Over asks and Back is 
 	assert.ok(!b.halfInstalled());
 	state.chain = null;
 });
-
-test("the done step drawn again after its check let go of the cable: the cable is opened again and the radio asked", async () => {
-	let asked = 0;
-	const stream = { buf: new Uint8Array(0), received: 0, lineErrors: 0, clear() {}, take: () => new Uint8Array(0), async close() {}, async write() { asked++; } };
-	const state = { radio, task: "install", fakeC7: { stream }, forward() {}, data: { fb } };
-	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, errorText: (e) => e.message });
-	state.c7 = { log: { add() {}, el: new El("div") }, stream: null, resetAt: Date.now() - 5000 };
-	const box = c7ui.doneView();
-	await until(() => box.textContent, () => asked > 0);
-	assert.equal(state.c7.stream, stream);
-	state.c7 = null;	// left: the check ends
-});

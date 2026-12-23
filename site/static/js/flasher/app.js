@@ -1450,11 +1450,13 @@ function variantLines(r) {
 
 function selectRadio(r, look = null) {
 	S.look = look;
-	S.chain = S.first = null;	// an earlier installation of two chips (left through Troubleshooting) ends here
+	// an earlier installation of two chips (left through Troubleshooting) ends here; its session is the second chip's
+	const second = !!S.first;
+	S.chain = S.first = null;
 	// S.radio is a variant board's record once its variant is known: the card says whether this is another radio
-	if (S.radio && (S.card || S.radio).id !== r.id) {
+	if (S.radio && (second || (S.card || S.radio).id !== r.id)) {
 		backend().release?.();	// takes the session with it: a new one can start before the old cable is closed
-		S.c7 = null;
+		S.c7 = S.c7want = null;
 		S.secondOurs = false;
 		// another radio's backup is not this one's: its install backs up again and brings back no channels of the other
 		S.backupDone = false;
