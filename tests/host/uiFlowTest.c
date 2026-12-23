@@ -1244,6 +1244,62 @@ static const flow_t flows[] = {
 	{ "S USB network off", "ok 6 4 ok", "ok 6 4 ok", "usbnet=0 toast=USB_is_a_serial", 4, false },
 	{ "S message failed text", "", "", "screen=home", 0, false },
 	// APRS (docs/spec/aprs.md 10): Tools 9, one row each
+#if CONFIG_DSTAR
+	// D-STAR (docs/spec/ui.md 2.6, task-flows.md 28): "dstarch" makes the channel a stored D-STAR one. # on Home opens
+	// its page; the shortcuts only set UR and go Home, where the talk line says what the next transmission does
+	{ "D D-STAR page from Home", "dstarch", "ctx", "screen=dstar focus=Send_to shows=CQCQCQ", 1, false },
+	{ "D talk target key opens the page too", "dstarch", "long:ctx", "screen=dstar", 1, false },
+	{ "D echo test in two presses", "dstarch", "ctx 4", "screen=home shows=Echo_test_once toast=Echo:_talk", 2, false },
+	{ "D echo goes out once", "dstarch ctx 4", "ptt", "shows=CQCQCQ hides=Echo_test", 1, false },
+	{ "D unlink in two presses", "dstarch", "ctx 6", "screen=home shows=Unlink_once", 2, false },
+	{ "D link a reflector", "dstarch", "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 2 2 2 ok",
+	  "screen=home shows=Link_REF030_C", 19, false },
+	{ "D Back on Home: the channel's UR again", "dstarch ctx 4", "back", "screen=home shows=CQCQCQ hides=Echo_test", 1,
+	  false },
+	{ "D caller and message shown while receiving", "dstarch", "dstarrx:M0XYZ,5100,CQCQCQ,Hello_there",
+	  "screen=home shows=M0XYZ shows=Hello_there shows=/5100", 0, false },
+	// The last caller's line is on Home where the panel has the rows for it, so only the talk line is checked here
+	{ "D Home again after the transmission", "dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello_there", "dstarend",
+	  "screen=home shows=CQCQCQ hides=Hello_there_late", 0, false },
+	{ "D call the last caller", "dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello dstarend", "ctx 3",
+	  "screen=home shows=M0XYZ_for_now", 2, false },
+	{ "D nobody heard: no caller to call", "dstarch", "ctx 3", "screen=dstar toast=No_calls_heard", 2, false },
+	{ "D through a repeater", "dstarch:rpt", "", "screen=home shows=via_Q1RPT", 0, false },
+	{ "D transmitting", "dstarch:rpt", "pttdown", "screen=home shows=TALKING shows=CQCQCQ shows=Q1ABC", 1, false },
+	{ "D no callsign: Home says so", "dstarch:nocall", "", "screen=home shows=No_callsign", 0, false },
+	{ "D no callsign: PTT says where to set one", "dstarch:nocall", "pttdown",
+	  "screen=home shows=NO_TX shows=No_callsign_set shows=My_radio hides=TALKING tx=0", 1, false },
+	{ "D no memory for the codec: PTT refused", "dstarch:novoice", "pttdown",
+	  "screen=home shows=NO_TX shows=No_memory_for_voice tx=0", 1, false },
+	{ "D the page off a D-STAR channel", "dstar", "3 7 8 2 7 ok", "screen=dstar shows=Not_a_D-STAR_channel", 6, false },
+	{ "D its rows need a D-STAR channel", "dstar 3 7 8 2 7 ok", "4", "screen=dstar toast=D-STAR_channels_only", 1,
+	  false },
+	// The station (Settings > My radio): MY, its suffix and the message, saved in the codeplug's D-STAR record
+	{ "S My radio shows the D-STAR callsign", "dstarch:nocall ok 7 0 ok", "down down down down down down",
+	  "screen=dmr-id focus=D-STAR_callsign shows=None", 6, false },
+	{ "S D-STAR callsign typed and saved", "dstarch:nocall ok 7 0 ok down down down down down down",
+	  "ok 6 long:0 2 wait:1200 2 2 wait:1200 9 9 9 9 ok", "screen=dmr-id toast=Saved writes=1 shows=M0ABZ", 12, true },
+	{ "S the typed callsign is what PTT sends",
+	  "dstarch:nocall ok 7 0 ok down down down down down down ok 6 long:0 2 wait:1200 2 2 wait:1200 9 9 9 9 ok long:back",
+	  "pttdown", "screen=home shows=TALKING shows=M0ABZ", 1, true },
+	{ "S D-STAR message takes 20 characters", "dstarch ok 7 0 ok up",
+	  "ok long:1 long:2 long:3 long:4 long:5 long:6 long:7 long:8 long:9 long:0 long:1 long:2 long:3 long:4 long:5 "
+	  "long:6 long:7 long:8 long:9 long:0 long:1 ok", "screen=dmr-id focus=D-STAR_message shows=12345678901234567890",
+	  23, true },
+	// The VFO's mode tile and the channel editor's Mode row offer D-STAR where the radio runs it
+	{ "S VFO mode: DMR to D-STAR", "dstar ok 4 up ok quick 4 back", "quick 4", "toast=VFO:_DV mode=dstar", 2, false },
+	{ "S VFO mode: D-STAR back to FM", "dstar ok 4 up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_FM mode=fm",
+	  2, false },
+	{ "S VFO mode: no D-STAR where the radio has none", "ok 4 up ok quick 4 back", "quick 4", "toast=VFO:_FM mode=fm", 2,
+	  false },
+	{ "E Mode: DMR to D-STAR", "dstar ok 5 ok down down", "ok", "focus=Mode shows=DV shows=RPT1 hides=Color_code", 1,
+	  false },
+	{ "E Mode: DMR channel saved as D-STAR", "dstar ok 5 ok down down ok", "long:ok",
+	  "screen=channel writes=1 toast=Saved_channel_3 shows=DV shows=CQCQCQ", 1, true },
+	{ "E D-STAR via repeater", "dstar ok 5 ok down down ok", "down down down down ok", "focus=Via_repeater shows=On", 5,
+	  false },
+	{ "E D-STAR RPT1 opens text entry", "dstar ok 5 ok down down ok", "down down ok", "screen=text", 3, false },
+#endif
 	{ "A APRS page", "", "ok 6 8", "screen=aprs", 3, false },
 #if CONFIG_DMR_TRUNK
 	// Trunked channels (dmr-trunking.md 12.4): "t3" makes channel 3 a channel of "County" and 5 one of "Metro", not set up

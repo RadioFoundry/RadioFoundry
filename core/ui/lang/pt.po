@@ -142,7 +142,7 @@ msgctxt "TALK_TOAST_TALKING_TO"
 msgid "Talking to "
 msgstr "Falando com "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_app.c core/ui/ui_dstar.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
 msgid "No calls heard yet"
 msgstr "Nenhuma chamada ouvida"
@@ -496,6 +496,11 @@ msgstr "Só FM: este é NXDN"
 msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
 msgid "FM only: this is YSF"
 msgstr "Só em FM: canal YSF"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_DSTAR_CHANNEL"
+msgid "FM only: this is D-STAR"
+msgstr "Só em FM: canal D-STAR"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
@@ -947,7 +952,7 @@ msgctxt "APRS_HINT_TYPING"
 msgid "0-9 type  OK set  Back"
 msgstr "0-9 digita  OK grava  Voltar"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_dstar.c
 msgctxt "HINT_0_9_PICK_BACK"
 msgid "0-9 pick  Back"
 msgstr "0-9 escolher  Voltar"
@@ -1462,6 +1467,101 @@ msgctxt "BT_HINT_OK_CHOOSE_BACK_NO"
 msgid "OK choose  Back no"
 msgstr "OK escolher  Voltar não"
 
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_SEND_TO"
+msgid "Send to"
+msgstr "Enviar para"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_CALL_CQ"
+msgid "Call CQ"
+msgstr "Chamar CQ"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_CALL_CALLER"
+msgid "Call last caller"
+msgstr "Chamar o último"
+
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
+msgctxt "DSTAR_ROW_ECHO"
+msgid "Echo test"
+msgstr "Teste de eco"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_ROW_LINK"
+msgid "Link reflector"
+msgstr "Ligar refletor"
+
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
+msgctxt "DSTAR_ROW_UNLINK"
+msgid "Unlink"
+msgstr "Desligar refletor"
+
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
+msgctxt "DSTAR_ROW_INFO"
+msgid "Gateway info"
+msgstr "Info do gateway"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_LINK_FORMAT"
+msgid "Type the reflector and module: REF030C"
+msgstr "Digite refletor e módulo: REF030C"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_LINK"
+msgid "Link: press PTT once"
+msgstr "Ligar: aperte PTT uma vez"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_WHY_CHANNELS_ONLY"
+msgid "D-STAR channels only"
+msgstr "Só em canais D-STAR"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_CHANNEL_UR"
+msgid "Sending to the channel's UR"
+msgstr "Enviando ao UR do canal"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_CQ"
+msgid "Calling CQ"
+msgstr "Chamando CQ"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_CALLER"
+msgid "Calling the last caller"
+msgstr "Chamando o último"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_ECHO"
+msgid "Echo: talk, then listen"
+msgstr "Eco: fale e depois ouça"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_UNLINK"
+msgid "Unlink: press PTT once"
+msgstr "Desligar: aperte PTT uma vez"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_TOAST_INFO"
+msgid "Info: press PTT once"
+msgstr "Info: aperte PTT uma vez"
+
+#: core/ui/ui_dstar.c core/ui/ui_menus.c
+msgctxt "WHY_TYPING_NOT_IN_BUILD"
+msgid "Typing: not in this build"
+msgstr "Digitação: não inclusa"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_BODY_NOT_HERE"
+msgid "Not a D-STAR channel"
+msgstr "Não é um canal D-STAR"
+
+#: core/ui/ui_dstar.c
+msgctxt "DSTAR_BODY_HEARD"
+msgid "Heard "
+msgstr "Ouvido "
+
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
 msgid "Air Band AM"
@@ -1596,6 +1696,11 @@ msgstr "Chamada NXDN"
 msgctxt "DUAL_VALUE_YSF_CALL"
 msgid "YSF call"
 msgstr "Chamada YSF"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_DSTAR_CALL"
+msgid "D-STAR call"
+msgstr "Chamada D-STAR"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
@@ -2627,6 +2732,11 @@ msgctxt "CHAN_LABEL_RATE"
 msgid "Rate"
 msgstr "Taxa"
 
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DSTAR_VIA"
+msgid "Via repeater"
+msgstr "Via repetidor"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "WORD_RX_ONLY"
 msgid "RX only"
@@ -3453,6 +3563,21 @@ msgid "Boot 2"
 msgstr "Abert. 2"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_CALLSIGN"
+msgid "D-STAR callsign"
+msgstr "Indicativo D-STAR"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_SUFFIX"
+msgid "D-STAR suffix"
+msgstr "Sufixo D-STAR"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_DSTAR_MESSAGE"
+msgid "D-STAR message"
+msgstr "Mensagem D-STAR"
+
+#: core/ui/ui_menus.c
 msgctxt "BODY_SAVED_IN_CODEPLUG"
 msgid "Saved in the codeplug"
 msgstr "Salvo no codeplug"
@@ -3481,11 +3606,6 @@ msgstr "ID DMR salvo"
 msgctxt "VALUE_READ_ONLY"
 msgid "Read only"
 msgstr "Somente leitura"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_TYPING_NOT_IN_BUILD"
-msgid "Typing: not in this build"
-msgstr "Digitação: não inclusa"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_MY_RADIO"
@@ -5348,6 +5468,26 @@ msgid "ROAM"
 msgstr "ROAM"
 
 #: core/ui/ui_screens.c
+msgctxt "DSTAR_UR_LINK"
+msgid "Link "
+msgstr "Ligar "
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_UR_ONCE"
+msgid " once"
+msgstr " uma vez"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_UR_FOR_NOW"
+msgid " for now"
+msgstr " por agora"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_NO_VOICE"
+msgid "No memory for voice"
+msgstr "Sem memória para voz"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_HUNT"
 msgid "Finding system"
 msgstr "Buscando sistema"
@@ -5411,6 +5551,16 @@ msgstr "Sem indicativo"
 msgctxt "HOME_CHIP_BROADCAST_FM"
 msgid "Broadcast FM"
 msgstr "FM comercial"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_CHIP_VIA"
+msgid "via "
+msgstr "via "
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_CHIP_DIRECT"
+msgid "Direct"
+msgstr "Direto"
 
 #: core/ui/ui_screens.c
 msgctxt "HW_BODY_RESTART_TO_APPLY"
@@ -5953,14 +6103,24 @@ msgid "Other DG-ID: not played"
 msgstr "Outro DG-ID: mudo"
 
 #: core/ui/ui_screens.c
-msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
-msgid "Squelch open"
-msgstr "Squelch aberto"
-
-#: core/ui/ui_screens.c
 msgctxt "STATE_RECEIVING"
 msgid "Receiving"
 msgstr "Recebendo"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_DATA"
+msgid "Data: not played"
+msgstr "Dados: não tocados"
+
+#: core/ui/ui_screens.c
+msgctxt "DSTAR_HINT_PAGE"
+msgid "# D-STAR"
+msgstr "# D-STAR"
+
+#: core/ui/ui_screens.c
+msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
+msgid "Squelch open"
+msgstr "Squelch aberto"
 
 #: core/ui/ui_screens.c
 msgctxt "STATE_SENDING"

@@ -441,6 +441,33 @@ characters (`tools/cjkfont.py`). It needs an advance width and row pitch of its 
 screen that draws words needs checking at the new pitch. The generated 16x16 face is cropped there and cannot be
 reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a face with a suitable license exists.
 
+### 2.6 D-STAR
+
+On a D-STAR channel (`RADIO_MODE_DSTAR`; `CONFIG_DSTAR`, [dstar.md](dstar.md) 5) Home shows D-STAR's talk target, UR
+([dstar.md](dstar.md) 6), and receiving and sending have a call screen of their own. Code: `ui_screens.c` (Home, the
+call screen), `ui_dstar.c` (the page), `ui_menus.c` (My radio, the channel editor); the data is the radio view's
+`radio_dstar_view_t`. The mode word is `DV`, the kind's short name ([dstar-codeplug.md](dstar-codeplug.md)).
+
+| Where | What |
+|---|---|
+| Home, talk line | UR: the channel's (`CQCQCQ`), a callsign picked for now (`M0XYZ for now`) or a gateway command for one transmission (`Echo test once`, `Link REF030 C once`), the last two in the warn color; too wide, UR alone. `No callsign` with no MY set (`RADIO_DSTAR_NO_CALL`), `RX only` |
+| Home, chips | Power, then the route: `Direct`, or `via` and RPT1 |
+| Home, activity | The last caller with their suffix and how long ago (`M0XYZ/5100 12s ago`), on the second line their message in quotes, else `UR` and where the transmission went; `No calls heard yet`; `No memory for voice` where the voice codec has no memory (`RADIO_DSTAR_NO_VOICE`) |
+| Call screen, receiving | The caller's callsign large (`Receiving` until a header is in), `/suffix UR ...` (and `late` for a header from the slow data), RPT1 > RPT2 when through a repeater, the message (two lines where they fit), `Data: not played` for a data transmission, the signal meter; hint `# D-STAR` |
+| Call screen, sending | `TALKING`, UR, the route, MY and its suffix, the time and the time-out |
+| The D-STAR page (`dstar`) | `CONTEXT` on Home and the talk target key (long `CONTEXT`) on a D-STAR channel; Find "D-STAR". Numbered rows: 1 Send to (UR now; `SELECT` goes back to the channel's), 2 Call CQ, 3 Call last caller (their callsign as UR, for now), 4 Echo test, 5 Link reflector (typed, `REF030C`: the name and the module letter; needs `CONFIG_CHANNEL_EDIT` for the text entry), 6 Unlink, 7 Gateway info. Each calls `radio_req_dstar_ur` and sends the user Home with a toast, so the talk line confirms what PTT does. Body: the last transmission heard and its message. Off a D-STAR channel the rows are dimmed and say `D-STAR channels only` |
+| Lifetimes | As a DMR talk target's (P7): the channel's UR; for now (CQ, the caller) until the channel changes or `BACK` on Home (`radio_req_clear_temporary`, "Changes undone"); one transmission (link, unlink, echo, information), then back. Nothing here writes the codeplug |
+| Settings > My radio | Three rows with `CONFIG_DSTAR`: D-STAR callsign (MY, 8 characters), D-STAR suffix (4) and D-STAR message (20, sent in the slow data). `SELECT` opens text entry; keeping the text writes the codeplug's D-STAR record ([dstar-codeplug.md](dstar-codeplug.md) 3) through the UI's storage job (`ui_svc_name_set`, `UI_NAME_DSTAR_*`), the other two fields kept. The radio core takes the change by itself. `None` for the callsign: PTT refused |
+| Channel editor (2.1) | Mode steps to `DV` where the radio runs D-STAR (`UI_FEAT_DSTAR`). A D-STAR channel has UR, RPT1, RPT2 (text entry, 8 characters; no UR is `CQCQCQ`) and Via repeater (On / Off) in place of the NAC, and no TX contact, Own ID, tones or bandwidth. Save writes a plain channel in D-STAR as a stored one: the base record, then its tag with the block (`dstar_chan_write`); one saved without routing of its own is `CQCQCQ`, direct |
+| Mode tile, dual watch | The VFO's mode tile steps to `DV` after the other air modes; a dual watch pane takes the mode from the channel's kind and says `D-STAR call` |
+| PTT refused | No MY callsign (`TXDENY_NO_CALLSIGN`: `No callsign set`, hint `Set callsign in My radio`); no memory for the voice codec (`TXDENY_NO_CODEC` on a D-STAR channel: `No memory for voice`, hint `Pick another channel`) |
+
+A D-STAR caller is not in Recent, and a dual watch pane does not name the caller. Task flows:
+[task-flows.md](../ux/task-flows.md) 28. Flows in `uiFlowTest` ("D ...", and the "S" and "E" ones that name D-STAR);
+the gallery's `home_dstar*`, `rx_dstar`, `tx_dstar*`, `dstar`, `dstar_link_entry`, `my_radio_dstar`,
+`channel_dstar`; the simulator's `dstar` (the radio runs D-STAR), `dstarch[:rpt|:nocall|:novoice]` (the channel is a
+stored D-STAR one), `dstarrx:CALL,SUFFIX,UR,MESSAGE` and `dstarend` tokens.
+
 ## 3. Key meanings
 
 The same on every screen (information-architecture.md, key maps 7.1 to 7.5):

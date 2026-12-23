@@ -856,14 +856,14 @@ static struct {
 #if CONFIG_CONTACT_EDIT
 		contact_t contact;	// the contact editor's, at index channel (one job at a time: RAM is short)
 #endif
-		char name[CODEPLUG_NAME_LEN + 1];	// a name field's new text, UI_NAME_* in channel
+		char name[UI_NAME_TEXT_MAX + 1];	// a name field's new text, UI_NAME_* in channel
 #if CONFIG_DMR
 		contact_t target;	// save_target_job's search: the stored contact found
 #endif
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
 #endif
@@ -1253,6 +1253,31 @@ static bool ysf_save_now(uint16_t number, const channel_t *ch, const ysf_chan_t 
 }
 #endif
 
+#if CONFIG_DSTAR
+// A D-STAR channel written as a stored one (dstar-codeplug.md 2): the base record first, as the safe stand-in (DMR,
+// receive only; the tag carries transmit allowed), then its tag with the block given (the channel editor's). A plain
+// channel in D-STAR (the VFO, a mode changed for now) has none: CQCQCQ direct, as the radio core sends on it. Uses
+// job_ch
+static bool dstar_save(uint16_t number, const channel_t *ch, const dstar_chan_t *given)
+{
+	dstar_chan_t dc;
+	bool tx = !ch->rx_only;
+
+	memset(&dc, ' ', sizeof dc);
+	memcpy(dc.ur, DSTAR_CP_UR_CQ, sizeof dc.ur);
+	dc.flags = 0;
+	if (given != NULL)
+		dc = *given;
+	if (ch != &job_ch)
+		job_ch = *ch;
+	job_ch.kind = CODEPLUG_KIND_DSTAR;
+	job_ch.system = CODEPLUG_SYSTEM_NONE;
+	job_ch.mode = RADIO_MODE_DMR;
+	job_ch.rx_only = true;
+	return codeplug_set_channel(number, &job_ch) && dstar_chan_write(number, job_ch.name, &dc, tx);
+}
+#endif
+
 // A plain channel in an air mode written as a stored channel of its kind (the VFO, a mode changed for now); false in
 // *ok's place when it isn't one: the caller writes it as a plain channel
 static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
@@ -1274,6 +1299,12 @@ static bool air_save_now(uint16_t number, const channel_t *ch, bool *ok)
 #if CONFIG_YSF
 	if (ch->mode == RADIO_MODE_YSF) {
 		*ok = ysf_save_now(number, ch, NULL);
+		return true;
+	}
+#endif
+#if CONFIG_DSTAR
+	if (ch->mode == RADIO_MODE_DSTAR) {
+		*ok = dstar_save(number, ch, NULL);
 		return true;
 	}
 #endif
@@ -1364,15 +1395,15 @@ bool ui_svc_save_channel(void)
 	return take_channel() && cp_post(save_channel_job);
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// The channel editor's P25, NXDN or YSF channel with its block: a plain one in that mode becomes a stored one as in
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
+// The channel editor's P25, NXDN, YSF or D-STAR channel with its block: a plain one in that mode becomes a stored one as in
 // air_save_now; one of the kind is written with the block over its tag's, the rest of the tag kept. A copy (from: the
 // source, another number) takes the source's tag first, so it keeps the same; where that fails its tag is new. False
 // in *ok's place when ch is neither: the caller writes it as usual
 static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, const ui_air_conv_t *conv, bool *ok)
 {
 	bool plain = ch->kind == CODEPLUG_KIND_NONE;
-	bool p25 = false, nxdn = false, ysf = false;
+	bool p25 = false, nxdn = false, ysf = false, dstar = false;
 #if CONFIG_P25
 	p25 = plain ? ch->mode == RADIO_MODE_P25 : ch->kind == CODEPLUG_KIND_P25;
 #endif
@@ -1382,7 +1413,10 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 #if CONFIG_YSF
 	ysf = plain ? ch->mode == RADIO_MODE_YSF : ch->kind == CODEPLUG_KIND_YSF;
 #endif
-	if (!p25 && !nxdn && !ysf)
+#if CONFIG_DSTAR
+	dstar = plain ? ch->mode == RADIO_MODE_DSTAR : ch->kind == CODEPLUG_KIND_DSTAR;
+#endif
+	if (!p25 && !nxdn && !ysf && !dstar)
 		return false;
 	if (!plain && from != 0 && from != number && codeplug_set_channel(number, ch))
 		(void)codeplug_tag_copy(from, number, ch);
@@ -1398,6 +1432,10 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 	if (ysf)
 		*ok = plain ? ysf_save_now(number, ch, &conv->ysf) : ysf_chan_save(number, ch, &conv->ysf);
 #endif
+#if CONFIG_DSTAR
+	if (dstar)
+		*ok = dstar_save(number, ch, &conv->dstar);
+#endif
 	return true;
 }
 #endif
@@ -1405,15 +1443,15 @@ static bool air_conv_save(uint16_t number, uint16_t from, const channel_t *ch, c
 // The channel editor's whole channel (ui.md 2.1). Writing the channel in use drops its temporary changes: the radio
 // core re-reads it (codeplug_serial), and the edited values are what the user wants now. Whether it is the channel in
 // use is decided here on the UI task: the job runs on the housekeeping task, which must not touch ui_svc_view. A copy
-// of a channel of a kind takes its source's tag (job.id: the source); a plain channel in P25, NXDN or YSF becomes a
-// stored one of that kind
+// of a channel of a kind takes its source's tag (job.id: the source); a plain channel in P25, NXDN, YSF or D-STAR
+// becomes a stored one of that kind
 static void write_channel_job(void *ctx)
 {
 	(void)ctx;
 	bool ok = false;
 	uint16_t from = (uint16_t)job.id;
 	bool done = false;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
 	done = job.air_set && air_conv_save(job.channel, from, &job.now, &job.air, &ok);
 #endif
 	if (!done && !air_save_now(job.channel, &job.now, &ok))
@@ -1433,7 +1471,7 @@ static void write_channel_job(void *ctx)
 	}
 }
 
-// conv: the block of a P25, NXDN or YSF channel (the channel editor's), NULL: none given
+// conv: the block of a P25, NXDN, YSF or D-STAR channel (the channel editor's), NULL: none given
 static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t from, const void *conv)
 {
 	if (number == 0 || number > CODEPLUG_CHANNELS_MAX || job_busy()) {
@@ -1444,7 +1482,7 @@ static bool write_channel_post(uint16_t number, const channel_t *ch, uint16_t fr
 	job.temp = !ui_svc_view.vfo && ui_svc_view.channel_number == number && ui_svc_view.temporary;	// here: drop the temporary changes after it
 	job.now = *ch;
 	job.id = from;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
 	job.air_set = conv != NULL;	// before the post: the job may run at once on its own task
 	if (conv != NULL)
 		job.air = *(const ui_air_conv_t *)conv;
@@ -1459,7 +1497,7 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 	return write_channel_post(number, ch, from, NULL);
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	return write_channel_post(number, ch, from, conv);
@@ -1647,7 +1685,7 @@ void ui_svc_boot_text(char line1[17], char line2[17])
 	codeplug_boot_text(line1, line2);
 }
 
-void ui_svc_name_get(uint8_t which, char out[17])
+void ui_svc_name_get(uint8_t which, char out[UI_NAME_TEXT_MAX + 1])
 {
 	char other[CODEPLUG_NAME_LEN + 1];
 	if (which == UI_NAME_RADIO)
@@ -1662,6 +1700,20 @@ void ui_svc_name_get(uint8_t which, char out[17])
 
 		ysf_radio_load(&r);	// as stored; "" none
 		memcpy(out, r.callsign, sizeof r.callsign);
+	}
+#endif
+#if CONFIG_DSTAR
+	else if (which >= UI_NAME_DSTAR_MY && which <= UI_NAME_DSTAR_MSG) {
+		dstar_station_t st;
+		const char *f = which == UI_NAME_DSTAR_MY ? st.my : which == UI_NAME_DSTAR_SUFFIX ? st.suffix : st.msg;
+		size_t n = which == UI_NAME_DSTAR_MY ? sizeof st.my : which == UI_NAME_DSTAR_SUFFIX ? sizeof st.suffix :
+			   sizeof st.msg;
+
+		(void)dstar_station_load(&st);	// as stored, its trailing spaces off; "" none
+		while (n > 0 && f[n - 1u] == ' ')
+			n--;
+		memcpy(out, f, n);
+		out[n] = '\0';
 	}
 #endif
 	else
@@ -1698,6 +1750,31 @@ static void name_job(void *ctx)
 		else
 			ok = codeplug_kv_remove(key);
 #endif
+#if CONFIG_DSTAR
+	} else if (job.channel >= UI_NAME_DSTAR_MY && job.channel <= UI_NAME_DSTAR_MSG) {
+		// The D-STAR record (dstar-codeplug.md 3): the field typed, cleaned as a decode would, over the front of the
+		// record; the other two fields and what a later version keeps past them stay as stored
+		dstar_station_t st;
+		uint8_t rec[DSTAR_CP_STATION_LEN + 32u];
+		uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_DSTAR);
+		int len = codeplug_kv_get(key, rec, sizeof rec);
+
+		if (len > (int)sizeof rec) {
+			ok = false;	// longer than any version's: not cut short
+		} else {
+			dstar_station_decode(rec, len, &st);
+			if (job.channel == UI_NAME_DSTAR_MY)
+				dstar_field_set(st.my, sizeof st.my, job.name);
+			else if (job.channel == UI_NAME_DSTAR_SUFFIX)
+				dstar_field_set(st.suffix, sizeof st.suffix, job.name);
+			else
+				dstar_msg_set(st.msg, job.name);
+			dstar_station_encode(&st, rec);
+			if (len < (int)DSTAR_CP_STATION_LEN)
+				len = DSTAR_CP_STATION_LEN;
+			ok = codeplug_kv_set(key, rec, (uint16_t)len);
+		}
+#endif
 	} else {
 		codeplug_boot_text(l1, l2);
 		ok = codeplug_set_boot_text(job.channel == UI_NAME_BOOT1 ? job.name : l1,
@@ -1712,8 +1789,8 @@ bool ui_svc_name_set(uint8_t which, const char *text)
 	if (which >= UI_NAME_COUNT || job_busy())
 		return false;
 	job.channel = which;
-	strncpy(job.name, text, CODEPLUG_NAME_LEN);
-	job.name[CODEPLUG_NAME_LEN] = '\0';
+	strncpy(job.name, text, sizeof job.name - 1u);
+	job.name[sizeof job.name - 1u] = '\0';
 	return cp_post(name_job);
 }
 

@@ -54,6 +54,9 @@ typedef enum {
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
+#if CONFIG_DSTAR
+	SCR_DSTAR,			// D-STAR: UR and its shortcuts (ui_dstar.c)
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
