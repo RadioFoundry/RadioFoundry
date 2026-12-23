@@ -692,7 +692,23 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			enq_open = false;
 			last_net_ms = now_ms;
 			return 0;
-		case DMR_TYPE_PI_HEADER:
+		case DMR_TYPE_PI_HEADER: {
+			// An encrypted call's algorithm, key ID and MI: sent on, or no receiver can decode it (gotchas 8.2)
+			if (!enq_open) {
+				return 0;
+			}
+			if (ring_count >= VOICE_RING) {
+				tx_overflow = true;
+				return MMDVM_NAK_FULL;
+			}
+			tx_item_t *it = ring_push();
+			it->kind = DMR_BURST_PI_HEADER;
+			it->voice_index = 0;
+			it->len = sizeof(info);
+			dmrFecBptcDecode(frame, it->payload);
+			last_net_ms = now_ms;
+			return 0;
+		}
 		case DMR_TYPE_IDLE:
 			return 0;		// taken and dropped: the radio makes its own (gotchas 8.2)
 		default: {
@@ -799,7 +815,7 @@ static bool queue_item(const tx_item_t *it)
 
 	b.kind = it->kind;
 	b.voice_index = it->voice_index;
-	b.host_crc = false;
+	b.host_crc = it->kind == DMR_BURST_PI_HEADER;	// its CRC is the host's (an LC goes without its checksum)
 	b.sync_override = DMR_SYNC_NONE;
 	b.len = it->len;
 	memcpy(b.payload, it->payload, it->len);

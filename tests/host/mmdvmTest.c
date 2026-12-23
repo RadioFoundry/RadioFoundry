@@ -713,6 +713,30 @@ static void test_short_call(void)
 	CHECK(m.begins == 1 && m.ends == 1 && m.log_count == 4);
 }
 
+// An AES call from the network: its PI header goes on air after the LC headers with the CRC the host sent, since a
+// receiver decodes nothing without it (issue 2183). One outside a call is dropped
+static void test_net_pi_header(void)
+{
+	// ALG 0x25, key ID 1, an MI, TG 9; the CRC-CCITT masked 0x6969
+	uint8_t pi[12] = { 0x25, 0x10, 0x01, 0x12, 0x34, 0x56, 0x78, 0x00, 0x00, 0x09 }, f[33];
+
+	reset_world();
+	configure(1);
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
+	data_frame(DMR_TYPE_PI_HEADER, pi, 1, f);
+	CHECK(net(f) == 0);
+	net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	CHECK(net(f) == 0);
+	net_voice(0, 1);
+	net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+	poll_for(5);
+	CHECK(m.begins == 1 && m.log_count == 4 && m.log[0].kind == DMR_BURST_VOICE_LC_HEADER && !m.log[0].host_crc);
+	CHECK(m.log[1].kind == DMR_BURST_PI_HEADER && m.log[1].len == 12 && m.log[1].host_crc);
+	CHECK(memcmp(m.log[1].payload, pi, 12) == 0);
+	CHECK(m.log[2].kind == DMR_BURST_VOICE && m.log[3].kind == DMR_BURST_TERMINATOR_LC);
+	CHECK(no_dmr_nak());
+}
+
 // A host sends the next call's headers right behind the last call (or a call loses its terminator):
 // the old call ends with a terminator and the new one keys up again with its own header and LC
 static void test_back_to_back(void)
@@ -1585,6 +1609,7 @@ int main(void)
 	test_extension();
 	test_net_call();
 	test_short_call();
+	test_net_pi_header();
 	test_back_to_back();
 	test_full();
 	test_net_lost();
