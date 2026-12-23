@@ -8,7 +8,9 @@ radios can check voice both ways on a new board before it ever sees the bench (i
 The receiver must play one call (call.rx_calls_played), take nearly every burst (the sender's call.tx_calls and
 voice.tx_frames say how many), lose none, decode audio that peaks as speech does (voice.rx_peak) and not repeat a
 frame (voice.rx_repeats): the same bar as test_dmr_audio_smoke's bench call, judged against what the sender's
-encoder made rather than a file. How the call ended is printed, not judged: a terminator burst missed at the end
+encoder made rather than a file. An over ends at a superframe boundary, so after PTT is let go the sender fills up to
+17 frames with silence, which repeat each other (END_FILL). Silence during the over is call.tx_underruns, which must
+be 0. How the call ended is printed, not judged: a terminator burst missed at the end
 closes the call by time-out, as it would on the air. Radio.dmr_vfo sets the same color code, slot and talk target on
 both radios, so no codeplug channel is needed.
 
@@ -22,12 +24,13 @@ from rfoundry_hil import Radio, counter_deltas, skip
 from test_dmr_audio_smoke import TX_S, check_played, dmr_channel
 
 LOST_MAX = 2            # bursts lost in TX_S at a meter: an antenna-to-antenna pair loses none
+END_FILL = 16           # repeats from the silence that fills the last superframe: 17 frames at most (dmr-voice.md)
 IN_MIN = 0.85           # share of the sender's frames that must reach the receiver's voice layer
 
 RX_KEYS = ["voice.rx_in", "voice.rx_frames", "voice.rx_repeats", "voice.rx_bit_errors", "voice.rx_bad",
            "voice.rx_lost", "call.rx_calls", "call.rx_calls_played", "call.rx_voice_bursts", "call.rx_lost_frames",
            "call.rx_end_term"]
-TX_KEYS = ["voice.tx_frames", "voice.tx_repeats", "call.tx_calls"]
+TX_KEYS = ["voice.tx_frames", "voice.tx_repeats", "call.tx_calls", "call.tx_underruns"]
 
 
 def _peer(pytestconfig):
@@ -90,8 +93,10 @@ def _over(sender, receiver, what):
 
 
 def _judge(d, stats, tx, what):
-    bad = check_played(d, stats, tx["voice.tx_frames"], tx["voice.tx_repeats"] + 2 + tx["voice.tx_frames"] // 50,
-                       what, min_in=IN_MIN)
+    allowed = tx["voice.tx_repeats"] + END_FILL + 2 + tx["voice.tx_frames"] // 50
+    bad = check_played(d, stats, tx["voice.tx_frames"], allowed, what, min_in=IN_MIN)
+    if tx["call.tx_underruns"]:
+        bad.append(f"{what}: the sender sent {tx['call.tx_underruns']} frames of silence during the over")
     if d["call.rx_calls"] != 1:
         bad.append(f"{what}: {d['call.rx_calls']} calls received, not 1")
     if d["call.rx_lost_frames"] > LOST_MAX:
