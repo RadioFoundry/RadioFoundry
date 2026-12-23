@@ -8,7 +8,7 @@
 
 import { parseFreq, parseTone, mhz } from "./fields.js";
 import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf } from "./records.js";
-import { newChannel, newContact, remove, assignNumbers } from "./model.js";
+import { newChannel, newContact, remove, assignNumbers, keepScopes } from "./model.js";
 
 // --- RFC 4180 ---
 
@@ -473,6 +473,7 @@ export function importTable(m, text, table = detect(text)) {
 	const keys = new Set(found.map((f) => f.col.key));
 	const hasNumber = keys.has("number");
 	const old = m[table];
+	const had = table === "contacts" ? old.map((x) => ({ ...x })) : null;	// the rows change the records in place
 	const taken = new Set();
 	const out = [];
 	let added = 0, updated = 0;
@@ -523,6 +524,7 @@ export function importTable(m, text, table = detect(text)) {
 	const gone = old.filter((x) => !taken.has(x));
 	remove(m, table, gone);
 	m[table] = out;
+	if (had) keepScopes(m, out, had);
 	// rows the file numbered twice keep the first; the rest get free numbers
 	if (table !== "zones") assignNumbers(out, LIMITS[table]);
 	if (out.length > LIMITS[table]) problems.push({ row: 0, column: "", code: "too_many", params: { max: LIMITS[table], count: out.length } });

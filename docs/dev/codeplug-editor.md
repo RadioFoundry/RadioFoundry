@@ -61,6 +61,11 @@ bytes and deleting one leaves them the system's mode. Each contact keeps the rec
 takes the whole record along, a duplicate copies it, and a new contact starts from an erased one, so no contact takes
 the bytes of another that had its number. The page shows no scope and sets none.
 
+A CSV file holds no scope. Each imported contact takes the scope of the old contact with its ID and call type, the name
+and then the number deciding between several, and has none when there is no such contact. A scope without DMR isn't
+taken when the row brings a timeslot that it would drop. A qdmr YAML import and a stock conversion replace the contacts,
+so none has a scope. Adding RadioID contacts counts a number as there only when a contact for it covers DMR.
+
 ## Transports
 
 A transport has `identify(radios)`, `read({iddb, progress, signal})`, `write(image, current, {progress, signal})` and

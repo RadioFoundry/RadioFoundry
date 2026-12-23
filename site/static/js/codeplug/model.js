@@ -81,6 +81,39 @@ export function decode(image) {
 	return m;
 }
 
+// After a list of contacts was laid over others (a CSV import, which says nothing of scopes): each takes the scope and
+// record of an old contact with its ID and call type, its name and number deciding between several, else it has none and
+// is written as a new one. had: copies of the old contacts. A scope without DMR isn't taken where it would drop a
+// timeslot the list brought
+export function keepScopes(m, rows, had) {
+	const same = (a, b) => a.type === b.type && (a.type === "all" || a.id === b.id);
+	const fits = (c, o) => same(c, o) && (!c.timeslot || (scopeValue(o.scope, m.systems).modes & SCOPE.dmr) !== 0 ||
+		(c.name === o.name && c.timeslot === o.timeslot));	// its record stays as it is
+	const from = new Map(), used = new Set();
+	const ranks = [
+		(c, o) => c.name === o.name && c.number === o.number,
+		(c, o) => c.name === o.name,
+		(c, o) => c.number === o.number,
+		() => true,
+	];
+	for (const rank of ranks) {
+		for (const c of rows) {
+			const o = !from.has(c) && had.find((x) => !used.has(x) && fits(c, x) && rank(c, x));
+			if (o) {
+				from.set(c, o);
+				used.add(o);
+			}
+		}
+	}
+	for (const c of rows) {
+		// more rows than old contacts share one
+		const o = from.get(c) ?? had.find((x) => fits(c, x));
+		c.scope = o?.scope ?? null;
+		if (o?.[STORED]) c[STORED] = o[STORED];
+		else delete c[STORED];
+	}
+}
+
 export function empty() {
 	return decode(CodeplugImage.blank());
 }

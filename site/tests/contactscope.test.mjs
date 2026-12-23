@@ -15,6 +15,7 @@ import { CONTACTS, CONTACT_SIZE } from "../static/js/codeplug/records.js";
 import { MODE_KEY, newSystem } from "../static/js/codeplug/channelmodes.js";
 import { SCOPE, scopeCheck } from "../static/js/codeplug/contactscope.js";
 import { addContacts } from "../static/js/codeplug/sources/output.js";
+import { exportTable, importTable } from "../static/js/codeplug/csv.js";
 import { History } from "../static/js/editor/undo.js";
 
 const VECTORS = new URL("../../tests/vectors/contact-scope.txt", import.meta.url);
@@ -244,4 +245,76 @@ test("a system numbered above 183 stands for its mode", () => {
 	assert.equal(byName(back, "Low").scope.number, 184);
 	assert.equal(byName(back, "Low").timeslot, 0);
 	assert.equal(byName(back, "High").scope, SCOPE.p25);
+});
+
+const HEAD = "Number,Name,ID,Call Type,Timeslot";
+
+test("an unchanged contacts CSV export and import changes no byte", () => {
+	const img = sample();
+	// two contacts with one ID and name, told apart by their numbers only
+	slot(img, 9).set(record("Twin", 3000, "group", SCOPE.dmr));
+	slot(img, 10).set(record("Twin", 3000, "group", SCOPE.nxdn));
+	const m = decode(img);
+	importTable(m, exportTable(m, "contacts"), "contacts");
+	assert.deepEqual(encode(m).bytes, img.bytes);
+});
+
+test("a CSV with two numbers swapped keeps each contact's scope and timeslot", () => {
+	const img = sample();
+	slot(img, 9).set(record("DMR TG", 200, "group", 0, { ts: 0x02 }));
+	slot(img, 10).set(record("P25 TG", 100, "group", SCOPE.p25));
+	const before = pairs(img);
+	const m = decode(img);
+	const csv = exportTable(m, "contacts").replace("\n9,DMR TG", "\nX,DMR TG").replace("\n10,P25 TG", "\n9,P25 TG").replace("\nX,", "\n10,");
+	importTable(m, csv, "contacts");
+	const out = encode(m), back = decode(out);
+	assert.deepEqual([byName(back, "DMR TG").number, byName(back, "P25 TG").number], [10, 9]);
+	assert.deepEqual(pairs(out), before);
+	assert.equal(byName(back, "DMR TG").timeslot, 2);
+	assert.equal(byName(back, "P25 TG").scope, SCOPE.p25);
+});
+
+test("another contact list imported over scoped contacts takes a scope by ID and call type only", () => {
+	const img = sample();
+	slot(img, 2)[0x17] = 0x81;	// a bit of another tool's, which goes where its record goes
+	const m = decode(img);
+	const history = new History();
+	m.contacts.push(newContact({ number: 20, name: "Page", id: 5 }));
+	const before = encode(m).bytes;
+	history.record(m);
+	importTable(m, [HEAD,
+		"1,Stranger,7001,Private,2",	// over "DMR sys"
+		"2,Moved,1001,Private,1",	// "DMR sys" renamed and renumbered
+		"3,NXDN,1003,Private,",	// another call type
+		"6,New TS,1002,Private,2",	// a P25 system's ID, with a timeslot
+		"8,P25 slot,1008,Group,2",	// unchanged, its timeslot stored beside a P25 scope
+		"20,Twice,1002,Private,",	// over the contact the page added
+	].join("\n"), "contacts");
+	const out = encode(m), back = decode(out);
+	assert.equal(byName(back, "Stranger").scope, null);
+	assert.equal(byName(back, "Stranger").timeslot, 2);
+	assert.equal(byName(back, "Moved").scope, back.systems[0]);
+	assert.equal(byName(back, "NXDN").scope, null);
+	assert.equal(byName(back, "New TS").scope, null);
+	assert.equal(byName(back, "New TS").timeslot, 2);
+	assert.equal(byName(back, "P25 slot").scope, SCOPE.p25);
+	assert.equal(byName(back, "P25 slot").timeslot, 2);
+	assert.equal(byName(back, "Twice").scope, back.systems[1]);
+	// undone, the contact the page added is new again: it takes none of the record the import gave it
+	history.undo(m);
+	assert.deepEqual(encode(m).bytes, before);
+});
+
+test("adding RadioID contacts skips a number only when a contact for it covers DMR", () => {
+	const m = decode(sample());
+	const [dmr, p25] = m.systems;
+	m.contacts = [
+		newContact({ name: "P25", id: 1, type: "private", scope: SCOPE.p25 }),
+		newContact({ name: "P25 sys", id: 2, type: "private", scope: p25 }),
+		newContact({ name: "DMR sys", id: 3, type: "private", scope: dmr }),
+		newContact({ name: "Any", id: 4, type: "private" }),
+	];
+	const users = [1, 2, 3, 4].map((id) => ({ id, call: `N${id}`, name: "", city: "", state: "", country: "" }));
+	assert.deepEqual(addContacts(m, users, { template: "{call}" }), { added: 2, existing: 2, full: 0 });
+	assert.deepEqual(m.contacts.slice(4).map((c) => c.id), [1, 2]);
 });
