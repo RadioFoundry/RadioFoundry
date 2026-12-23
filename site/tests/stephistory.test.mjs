@@ -93,7 +93,7 @@ test("an entry from an earlier load of the page is left alone", () => {
 // half a minute). A Back then once left the write running behind a fresh step, whose Install started a second one
 test("the page holds Back during a write with no moving bar", () => {
 	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
-	assert.match(app, /const transferring = \(\) => \(barsRunning\(\) \|\| !!S\.writing\) && transferStep\(\);[\s\S]*busy: transferring,/);
+	assert.match(app, /const transferring = \(\) => !!S\.writing \|\| \(barsRunning\(\) && transferStep\(\)\);[\s\S]*busy: transferring,/);
 	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.match(c7, /async function busy\(on\) \{[\s\S]{0,400}S\(\)\.writing = !!on;/);
 });
@@ -116,4 +116,28 @@ test("Start over on a page opened at a step: Back doesn't return to the steps be
 	for (const p of ["install/1", "", "backup/0"]) one.h.sync(p);
 	one.win.history.go(-1);
 	assert.deepEqual(one.shown, [""]);
+});
+
+// Start Over asks while the radio is written, and a bar alone doesn't show that: none moves during an update mode erase,
+// before the first frames, or while a finished write is checked
+test("every write to the radio is marked as running, whichever way it goes", () => {
+	const src = (n) => readFileSync(new URL(`../static/js/flasher/${n}`, import.meta.url), "utf8");
+	const app = src("app.js");
+	for (const call of [/whileWriting\(\(\) => new Dfu\(/, /whileWriting\(\(\) => keepWriting\(stub/]) assert.match(app, call);
+	assert.equal(app.match(/new Dfu\([^)]*\)\.run\(|new Dfu\(transport, \{ log: log\.add \}\)\.run\(/g).length, 1, "one bootloader write");
+	// each codeplug write sits in a whileWriting block that opens just before it
+	const writes = [...app.matchAll(/await writeCodeplug\(|return writeCodeplug\(/g)];
+	assert.equal(writes.length, 2);
+	for (const m of writes) assert.match(app.slice(m.index - 260, m.index), /whileWriting\(async \(\) => \{\s+await prepareStorage\(/);
+	assert.match(src("anytoneui.js"), /whileWriting\(\(\) => a\.radio\.write\(/);
+	assert.match(src("c7000ui.js"), /whileWriting\(\(\) => m\.writeConverted\(/);
+	// the done step writes channels, so it isn't one of the steps that never talk to the radio
+	assert.doesNotMatch(app.match(/const NO_TRANSFER = .*/)[0], /"done"/);
+});
+
+test("between two receivers written in update mode, Start Over asks", () => {
+	const iap = readFileSync(new URL("../static/js/flasher/iapui.js", import.meta.url), "utf8");
+	assert.match(iap, /c\.oneWritten = i === 0;[^\n]*\n\s+if \(i === 0\) return open\(1\);\s+finish\(\);/);
+	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
+	assert.match(c7, /halfInstalled: \(\) => .*S\(\)\.c7\?\.oneWritten/);
 });

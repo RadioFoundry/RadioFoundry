@@ -163,8 +163,9 @@ async function busy(on) {
 		try { wake ||= await navigator.wakeLock?.request("screen"); } catch (e) { /* not offered */ }
 	} else {
 		window.removeEventListener("beforeunload", leaving);
-		try { await wake?.release(); } catch (e) { /* gone */ }
+		const held = wake;
 		wake = null;
+		try { await held?.release(); } catch (e) { /* gone */ }
 	}
 }
 
@@ -2266,7 +2267,7 @@ async function bringChannels(c, status, left) {
 	});
 	try {
 		box.append(prog.el);
-		const r = await m.writeConverted(tr, Object.values(S().data.radios), conv, {
+		const r = await ctx.whileWriting(() => m.writeConverted(tr, Object.values(S().data.radios), conv, {
 			ask: async (now) => {
 				prog.el.remove();
 				const yes = await ask(now);
@@ -2274,7 +2275,7 @@ async function bringChannels(c, status, left) {
 				if (yes) box.append(prog.el);
 				return yes;
 			},
-			progress: (what, d, n) => prog.set(d, n, t(`flash.channels.${what}`)) });
+			progress: (what, d, n) => prog.set(d, n, t(`flash.channels.${what}`)) }));
 		prog.el.remove();
 		diag.note("channels written", { written: r.written, ok: r.ok, have: r.have });
 		if (!r.written) return;
@@ -2572,6 +2573,7 @@ register({
 	stepLabel: (step, task) => (task !== "backup" && step === "done" ? "c7_done" : step === "check" && S().c7 && viaIap() ? "codec" : step),
 	// the second chip's install follows the first's in the same step: no Back into the first chip's steps from there
 	noBack: () => !!S().chain && S().chain.stage !== "write",
+	halfInstalled: () => (!!S().chain && S().chain.stage !== "write") || !!S().c7?.oneWritten,
 	views: { restart: restartView, connect: connectView, check: checkView, write: writeView, done: doneView, backup: backupView, restore: restoreView },
 	recovery: { first: "fix", stock: "restore", reach: "flash.help.c7_reach", stockText: "flash.help.fix.stock_c7",
 		// the factory update mode: a reinstall that needs nothing to answer on the cable but the radio's own loader. stuck:
@@ -2592,7 +2594,9 @@ register({
 		return image;
 	},
 	release: async () => {
-		await dropC7();
-		await busy(false);	// the browser's question on closing goes with the transfer
+		const closed = dropC7();
+		// the browser's question on closing goes with the transfer: before the wait, since a new session may start in it
+		await busy(false);
+		await closed;
 	},
 });

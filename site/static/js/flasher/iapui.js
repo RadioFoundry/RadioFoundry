@@ -653,6 +653,7 @@ export function makeStockRoutes(host) {
 				mark(p, "done", t("flash.both.done"));
 				fill(p.body);
 				if (left()) return;
+				c.oneWritten = i === 0;	// Start Over asks until the second one is written too
 				if (i === 0) return open(1);
 				finish();
 			} catch (e) {
@@ -686,6 +687,7 @@ export function makeStockRoutes(host) {
 		}
 
 		mark(parts[1], "waiting", t("flash.both.waiting"));
+		c.oneWritten = false;
 		open(0);
 		return box;
 	}

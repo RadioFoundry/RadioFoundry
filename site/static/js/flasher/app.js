@@ -887,11 +887,24 @@ async function getKey(board) {
 // layout
 
 // The steps that never talk to the radio: everything else may have a transfer running
-const NO_TRANSFER = new Set(["radio", "build", "bundle", "symptom", "recover", "done"]);
+const NO_TRANSFER = new Set(["radio", "build", "bundle", "symptom", "recover"]);
 const transferStep = () => !!S.task && !NO_TRANSFER.has(stepsFor()[S.step]);
-const transferring = () => (barsRunning() || !!S.writing) && transferStep();
+const transferring = () => !!S.writing || (barsRunning() && transferStep());
+// Runs a write to the radio: Start Over then asks first, and both Back buttons wait, also while no bar moves (an erase, a
+// check at the end)
+async function whileWriting(run) {
+	const before = !!S.writing, back = S.navBack, held = !!back?.disabled;
+	S.writing = true;
+	if (back) back.disabled = true;
+	try {
+		return await run();
+	} finally {
+		S.writing = before;
+		if (back) back.disabled = held;
+	}
+}
 // one chip of two installed, the other one not yet
-const halfInstalled = () => !!S.radio && stepsFor()[S.step] === "write" && !!backend().noBack?.("write");
+const halfInstalled = () => !!S.radio && stepsFor()[S.step] === "write" && !!backend().halfInstalled?.();
 const startOver = async () => {
 	const working = () => transferring() || halfInstalled();
 	if (!working()) return reset();
@@ -2803,10 +2816,10 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				await dropSerial();
 				started = flashStarted(what);
 				const programMode = !!loaderProgramMode && loaderProgramMode === (S.fakeRadio || transport.device);
-				await new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
+				await whileWriting(() => new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
 					if (d > 0) flashMark(started, "first_byte");
 					prog.set(d, total, t("flash.write.writing"));
-				}, { programMode });
+				}, { programMode }));
 				loaderProgramMode = null;
 				flashMark(started, "last_byte");
 				flashFinished(started);
@@ -2923,7 +2936,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			prog.set(0, 1, t("flash.f4.reading"));
 			// the link check before the first erase, then the one write path; a stop past the first erase carries on
 			// through the same loader (keepWriting), writing only what still differs, the commit word last
-			const r = await keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, { keptFrom, bl2: S.radio.flash.bl2,
+			const r = await whileWriting(() => keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, { keptFrom, bl2: S.radio.flash.bl2,
 				// bytes in a rewritten sector that aren't the firmware's (no radio has them since the codec moved): a copy first
 				onKept: async (sec) => {
 					const file = `${S.board.id}_sector${sec.index}_${hex(sec.addr)}.bin`;
@@ -2933,7 +2946,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				progress: (done, total) => {	// bytes programmed
 					if (done > 0) flashMark(started, "first_byte");
 					prog.set(done, total, t("flash.write.writing"));
-				} }), { log: log.add });
+				} }), { log: log.add }));
 			flashMark(started, "last_byte");
 			prog.set(1, 1, t("flash.c7.write.verified"));
 			S.stubResult = t(r.written ? "flash.f4.ok" : "flash.f4.same", r);
@@ -3326,10 +3339,13 @@ async function bringChannels(status, { finish, converted = null }) {
 		try {
 			const radio = read.data.subarray(0, m.readSpan(null));
 			const sectors = m.migrationSectors(conv.image, radio, S.board?.protect);
-			await prepareStorage(box);	// the radio refuses every codeplug write until its settings area is RadioFoundry's
-			const refused = await writeCodeplug(link, sectors, (d, n) => prog.set(d, n, t("flash.channels.writing")));
-			// the span the first read took: a memory chip smaller than the codeplug span ends the read early
-			const back = await link.cpsDump(1, 0, radio.length, { progress: (d, n) => prog.set(d, n, t("flash.channels.checking")) });
+			const { refused, back } = await whileWriting(async () => {
+				await prepareStorage(box);	// the radio refuses every codeplug write until its settings area is RadioFoundry's
+				const refused = await writeCodeplug(link, sectors, (d, n) => prog.set(d, n, t("flash.channels.writing")));
+				// the span the first read took: a memory chip smaller than the codeplug span ends the read early
+				const back = await link.cpsDump(1, 0, radio.length, { progress: (d, n) => prog.set(d, n, t("flash.channels.checking")) });
+				return { refused, back };
+			});
 			const check = m.checkMigration(sectors, back.data, conv.counts);
 			prog.el.remove();
 			diag.note("channels written", { sectors: sectors.length, refused: refused.length, differ: check.differ.length, have: check.have });
@@ -3573,8 +3589,10 @@ function afterRestore() {
 			const spi = S.bundle.parts.get("spi-flash");
 			const now = await link.cpsDump(1, 0, Math.min(spi.data.length, 0x120000), { progress: (d, n) => prog.set(d, n, t("flash.restore.comparing")) });
 			const sectors = codeplugSectors(spi.data, now.data, S.board?.protect);
-			await prepareStorage(status);	// the radio refuses every codeplug write until its settings area is RadioFoundry's
-			const refused = await writeCodeplug(link, sectors, (d, n) => prog.set(d, n, t("flash.restore.writing_codeplug")));
+			const refused = await whileWriting(async () => {
+				await prepareStorage(status);	// the radio refuses every codeplug write until its settings area is RadioFoundry's
+				return writeCodeplug(link, sectors, (d, n) => prog.set(d, n, t("flash.restore.writing_codeplug")));
+			});
 			status.append(notice(refused.length ? t("flash.restore.codeplug_refused", { n: refused.length, total: sectors.length })
 				: t("flash.restore.codeplug_done", { n: sectors.length }), refused.length ? "" : "ok"));
 			S.forward(button(t("flash.nav.finish"), () => reset(), { primary: true }));
@@ -3915,7 +3933,7 @@ async function main() {
 	}
 	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, backupAfterInstall, backupView, dropSerial, stepsFor, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText,
 		analysisOffer, problemNotice, failureNotice, useAdapter,
-		toSecond, stepName: () => stepsFor()[S.step], stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
+		toSecond, stepName: () => stepsFor()[S.step], whileWriting, stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
 	c7ui.init(backendCtx);
 	atui.init(backendCtx);
 	// #sim=<board>[-stock|-romfail|-slowcable|-deafcable|-openfw|-openfw-nocodec|-left][-bstock]: that board, running RadioFoundry, its stock firmware or another
