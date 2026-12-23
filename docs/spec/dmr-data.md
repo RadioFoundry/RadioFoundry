@@ -623,9 +623,10 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
 - Each block's CRC-9 is checked; a good one is placed by its serial number. A bad one is kept in arrival order on a
   first try (the CRC-32 may still pass: then it is counted in `ip.rx_crc9_mismatch`, a sign our CRC-9 disagrees with
   the sender's) and dropped in a selective retry (its serial number can't be trusted).
-- A modem that clears the CRC-9 bits (`hal_dmr_modem_t.clears_crc9`) flags a block that failed its FEC instead, and
-  that flag stands for the CRC-9. It can flag a good last block every time, so a flagged block of a selective retry is
-  placed by its serial number too, and the CRC-32 decides.
+- A modem that clears the CRC-9 bits (`hal_dmr_modem_t.clears_crc9`) flags a block that failed its FEC instead,
+  but it flags good blocks too. A flagged block is placed by its serial number, never over a good one, and stays until
+  a good one replaces it. The CRC-32 decides once every place is filled. A selective ACK asks for the missing blocks and
+  the flagged ones.
 - The CRC-32 decides once every block has a place. A failure with blocks bad or missing: a selective ACK with their
   flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP and N(S)).
   Every block good and the CRC-32 wrong: a NACK (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before

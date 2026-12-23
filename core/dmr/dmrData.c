@@ -1545,7 +1545,10 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
-	cnf.filled = cnf.good;// the bad ones are replaced by the retry
+	if (!clearedBitsOn)
+	{
+		cnf.filled = cnf.good;// the bad ones are replaced by the retry
+	}
 	return DMR_DATA_RX_RETRY;
 }
 
@@ -1570,9 +1573,9 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	bool ok = clearedBitsOn ? ((burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0) :
 			((dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9);
 	// A bad block can't be trusted for its serial number either: in a first try (blocks in order) it goes where it
-	// arrived, in a selective retry it is dropped. That modem can flag a good last block each time, so there the
-	// retry's is placed and the CRC-32 decides
-	int place = (ok || (cnf.retry && clearedBitsOn)) ? serial : (cnf.retry ? -1 : cnf.arrived);
+	// arrived, in a selective retry it is dropped. That modem flags good blocks too, so a flagged one stays at its
+	// serial number until a good one comes for it, and the CRC-32 decides
+	int place = (ok || clearedBitsOn) ? serial : (cnf.retry ? -1 : cnf.arrived);
 
 	cnf.arrived++;
 	if ((place >= 0) && (place < cnf.total) && !((cnf.good >> place) & 1))

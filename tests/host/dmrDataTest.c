@@ -956,6 +956,44 @@ static void testConfirmedTx(void)
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 1, false, 1ULL << 3, 0, b, DMR_DATA_MAX_BURSTS);
 		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
 		CHECK(feed(b, n) == DMR_DATA_RX_PACKET && memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
+		// The damaged serial number names a later block: the good one takes its place back
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 3, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		b[2].payload[0] = 4 << 1;// block 1 as block 4
+		b[2].payload[7] ^= 0x40;
+		b[2].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+		CHECK(feed(b, n) == DMR_DATA_RX_RETRY);
+		dmrDataRxRetryFlags(flags);
+		CHECK(flags[0] == 0xFD && flags[1] == 0xFF);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 3, false, 1ULL << 1, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		CHECK(feed(b, n) == DMR_DATA_RX_PACKET && memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
+		// Every block in, one flagged and damaged: it alone is asked for, and a good one replaces it
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 4, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		b[3].payload[7] ^= 0x40;
+		b[3].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+		CHECK(feed(b, n) == DMR_DATA_RX_RETRY);
+		dmrDataRxRetryFlags(flags);
+		CHECK(flags[0] == 0xFB && flags[1] == 0xFF);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 4, false, 1ULL << 2, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		CHECK(feed(b, n) == DMR_DATA_RX_PACKET && memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
+		// Good blocks flagged: a whole packet completes, and one with a block lost does with that block alone sent again
+		for (int lost = -1; lost <= 2; lost += 3) {
+			n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 5, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+			for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+			b[1].flags = b[5].flags = b[n - 1].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+			if (lost >= 0) {
+				n = dropBurst(b, n, 1 + lost);
+				CHECK(feed(b, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+				n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 5, false, 1ULL << lost,
+							  0, b, DMR_DATA_MAX_BURSTS);
+				for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+				b[1].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+			}
+			CHECK(feed(b, n) == DMR_DATA_RX_PACKET && memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
+		}
 		// Some chips report a good last block as failed, in the retry too: the CRC-32 decides
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 2, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
 		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
