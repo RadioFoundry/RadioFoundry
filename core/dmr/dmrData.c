@@ -1472,7 +1472,7 @@ static struct
 	uint32_t src, dst;
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
-	bool ignored;						// and a good one at a rate that isn't the packet's
+	uint8_t ignored;					// and good ones at a rate that isn't the packet's
 	uint8_t failures;					// CRC-32 failures of the held packet so far
 	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
@@ -1508,7 +1508,7 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 	cnf.retry = retry;
 	cnf.unmatched = !p->firstTry && !retry;
 	cnf.arrived = 0;
-	cnf.ignored = false;
+	cnf.ignored = 0;
 }
 
 // The blocks so far: the CRC-32 decides once every place holds a block (our CRC-9 isn't trusted over it); a failure
@@ -1549,9 +1549,11 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
-	if (cnf.ignored && ((cnf.good == 0) || ((cnf.arrived == 0) && ((cnf.good & (cnf.good - 1)) == 0))))
+	if (cnf.ignored && ((cnf.good == 0) ||
+			((cnf.arrived == 0) && ((cnf.ignored > 1) || ((cnf.good & (cnf.good - 1)) == 0)))))
 	{
-		// No good block at a rate we can take: the packet is too long for us, or the one good block held was noise
+		// Good blocks only at another rate: the packet is too long for us, the one good block held was noise, or the
+		// sender has moved on to another packet
 		cnf.held = false;
 		return DMR_DATA_RX_ERROR;
 	}
@@ -1590,7 +1592,7 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	// asked for
 	if ((cnf.good && (burst->dataType != cnf.dataType)) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET))
 	{
-		cnf.ignored |= ok;
+		cnf.ignored += ok ? 1 : 0;
 		return DMR_DATA_RX_NONE;
 	}
 	if (burst->dataType != cnf.dataType)

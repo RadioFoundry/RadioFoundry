@@ -693,6 +693,15 @@ static void testMixedBlockRates(void)
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) == DMR_DATA_RX_NONE);
 		CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		// Another packet with the held one's N(S) and another rate, its first header lost: the held one goes, and
+		// the new one completes when it is sent again
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_3_4, 6 + cleared, true, 0, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(feed(bursts, n - 1) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 6 + cleared, false, ~0ULL, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_ERROR);
+		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
 	}
 	dmrDataSetClearedBitsRepair(false);
 }
