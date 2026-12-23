@@ -272,3 +272,53 @@ test("a board with a bootloader: the install never writes below the application,
 	await restoreWrite(s, sim.c, id, backup);
 	assert.ok(equal(r.progmem.subarray(0, C.app_end), sim.progmem.subarray(0, C.app_end)));
 });
+
+// Field (#1802): a radio switched off greeted on power it drew through the cable and restarted at the first block. The
+// restart is its own error, the bytes after the new greeting are kept, and once the radio is switched on the wait
+// that answers that greeting loads the stub
+test("a boot ROM that restarts during the load is a rom-restarted error; the radio switched on then takes the stub", async (t) => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	const r = new FakeC7000({ progmem: new Uint8Array(0x100000).fill(0xFF), dataSize: 0x200000, speed: 200, romWindow: 400, bootTime: 200 });
+	t.after(() => r.stop());
+	const s = new Stub(r.stream, { log: quiet });
+	r.poweredByCable();
+	const { answered } = await s.waitForRom(5000, { repeat: 30 });
+	assert.ok(answered);
+	await assert.rejects(s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, { answered }), (e) => e.code === "rom-restarted");
+	assert.equal(r.state, "rom", "the ROM greeted again");
+	setTimeout(() => r.powerOn(), 20);
+	let greeted = true, loaded = false;
+	for (let i = 0; i < 10 && !loaded; i++) {
+		const w = await s.waitForRom(5000, { repeat: 30, greeted });
+		try {
+			await s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, w);
+			loaded = true;
+		} catch (e) {
+			assert.equal(e.code, "rom-restarted");
+			greeted = true;
+		}
+	}
+	assert.ok(loaded, "the stub loaded once the radio was on");
+	assert.equal(r.state, "stub");
+});
+
+// It took an answer before it restarted, so a sign-off after the new greeting is no fault of the cable (rom-deaf)
+test("a boot ROM that restarts during the load and then gives up: the wait goes on to its next greeting", async () => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	const HELLO = [0x02, 0x24, 0x00, 0x03], SIGN_OFF = [0x00, 0x10, 0x00, 0x03];
+	// at: the restart comes at the first block, or in the wait for a quiet line before it
+	for (const at of ["block", "quiet"]) {
+		const stream = { buf: new Uint8Array(0), blocks: 0, clear() { this.buf = new Uint8Array(0); },
+			take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+			async write(b) { if (at === "block" && b.length > 64 && !this.blocks++) restart(5); } };
+		const say = (b, ms) => setTimeout(() => { stream.buf = concat(stream.buf, Uint8Array.from(b)); }, ms);
+		const restart = (ms) => { say(HELLO, ms); say(SIGN_OFF, ms + 48); };
+		const s = new Stub(stream, { log: quiet });
+		say(HELLO, 20);
+		const w = await s.waitForRom(3000, { repeat: 30 });
+		if (at === "quiet") restart(20);
+		await assert.rejects(s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, w), (e) => e.code === "rom-restarted", at);
+		say(HELLO, 600);
+		assert.deepEqual(await s.waitForRom(3000, { repeat: 30, greeted: true }), { answered: true }, at);
+	}
+});

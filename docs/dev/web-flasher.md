@@ -731,6 +731,17 @@ ignores them, stock firmware is untested. So on a radio not known to run RadioFo
 user selects "Radio Is Off"; RadioFoundry's soft reset and a power cycle of a radio it found running RadioFoundry start
 at once. When the load fails, the factory update mode is the main action. `stubtool.py --slow-cable` does the same.
 
+A greeting that comes in while a block or the start command waits for its acknowledgement, or while the page waits
+for a quiet line before block 0, is `rom-restarted`: the radio started again. A radio switched off can greet on the
+power it draws through some cables, and then restarts at the first block. So the listening step, with its instruction
+to switch the radio on, stays on screen until the ROM acknowledges block 0. A restart before that answers the new
+greeting (`waitForRom({ greeted })` keeps the bytes after it) and loads again, with a line saying the radio restarted.
+A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
+listening.
+After `connectLimits.restartWait` (60 s) of restarts, the step ends with a message that the radio restarted at every
+load, with Try Again and the factory update mode. That holds too for a radio that only greets and gives up in that
+time (`rom-restarts`). A restart after block 0 fails the load as before.
+
 The session holds a stub only once it answered HELLO. A cable whose reading stopped (the device lost) is dropped
 before a step uses it, and after a failed backup, restore or check read the page asks the stub for HELLO: one that
 no longer answers (the radio switched off or reset) is dropped too, and Try Again goes to the connect step, which says
@@ -745,6 +756,10 @@ sums a window that holds one sector by sector and leaves it out, and `backup.jso
 
 ### The factory update mode
 
+Every wait of a cable protocol is `bytes.js` `sleep` or `SerialStream.arrived`, never a bare `setTimeout`: a browser slows
+the timers of a tab in the background to one a second or less, and a loader gives up meanwhile. `sleep` waits on a
+worker's timer there.
+
 Every HR_C7000 board has one: `update_mode` in its `data/radios.json` `flash` entry, from the family in
 `tools/boards.py` (`serial-iap`: `iap`; `serial-loader`: `baofeng`), entered by the keys in `flash.bootloader` (the
 steps) and `bootloader_hold` (marked on the radio's picture). The registry check refuses a board on such a family with
@@ -753,7 +768,7 @@ no steps.
 | Protocol | Module | What it takes |
 |---|---|---|
 | `iap` | `iap.js` | Erase, then 2 KB pages with an additive checksum the loader reports back. The install image starts with the BL2. A radio without a complete application stays in this mode at every power-on, so the page probes for it when nothing else answers. The loader's UART clock can sit several percent off 115200 and drift, which some cables (CH340) don't tolerate: see [the loader's rate](#the-loaders-rate) |
-| `baofeng` | `bfloader.js` | The Baofeng updater (the protocol `tools/serial_loader.py` names, on the radio pages of the boards that use it): steps 1-3 identify the loader by the board's `bootloader_id`, step 7 erases the whole application area (the codec slot included), then 1 KB blocks, each acknowledged by its CRC-16/XMODEM. A port of `tools/serial_loader.py`'s `Flasher`; `site/tests/bfloader.test.mjs` checks the bytes it sends against the Python tool's (`fixtures.py`) and runs it against `FakeBfLoader` |
+| `baofeng` | `bfloader.js` | The Baofeng updater (the protocol `tools/serial_loader.py` names, on the radio pages of the boards that use it): steps 1-3 identify the loader by the board's `bootloader_id`, step 7 erases the whole application area (the codec slot included), then 1 KB blocks, each acknowledged by its CRC-16/XMODEM. A block that ends the transfer starts the write again from the erase, without a power cycle, up to four writes in all ([what the loader does](../spec/platform-hrc7000.md#factory-serial-loader)). A port of `tools/serial_loader.py`'s `Flasher`; `site/tests/bfloader.test.mjs` checks the bytes it sends against the Python tool's (`fixtures.py`) and runs it against `FakeBfLoader` |
 
 ### The loader's rate
 

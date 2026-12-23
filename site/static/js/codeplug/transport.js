@@ -13,6 +13,8 @@
 import { CodeplugImage, EDITOR_REGIONS, IDDB_HEADER, CODEPLUG_SPAN } from "./image.js";
 import { readHeader, extent, AREA1, AREA1_SIZE, AREA2 } from "./iddb.js";
 import { GENERAL, BOOT_TEXT } from "./records.js";
+import { KV_ADDR, KV_SIZE } from "./kv.js";
+import { keepUnitIds } from "./channelmodes.js";
 import { Link, probe, whyNoAnswer } from "../flasher/link.js";
 import { crc32, sleep } from "../flasher/bytes.js";
 import { FastLink, FastError, BLOCK, REASON } from "./fastlink.js";
@@ -33,7 +35,8 @@ const KEEP_OUT = [[0x604B, 0x6060]];
 // overlay"), so a verify doesn't compare it
 export const VFOS = [0x7590, 0x7600];
 
-// What makes one radio itself (open-firmware-cps.md 7.3.2, 7.2): its name and DMR ID, and its boot text. A write that
+// What makes one radio itself (open-firmware-cps.md 7.3.2, 7.2): its name and DMR ID, and its boot text.
+// Its radio-wide P25 and NXDN unit IDs are records of the settings area (keepUnitIds). A write that
 // keeps them programs one codeplug into many radios
 export const IDENTITY = [[GENERAL, GENERAL + 12], [BOOT_TEXT, BOOT_TEXT + 32]];
 
@@ -44,8 +47,13 @@ export function keepIdentity(want, have) {
 		out.ensure(b);
 		out.bytes.set(have.bytes.subarray(a, b), a);
 	}
+	keepUnitIds(out.bytes, have.bytes);
 	return out;
 }
+
+// Whether keepIdentity changed anything: kept is its result for file
+export const identityDiffers = (file, kept) => [...IDENTITY, [KV_ADDR, KV_ADDR + KV_SIZE]].some(([a, b]) =>
+	kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
 
 // Regions of the codeplug a write may change
 export function writeRanges() {
