@@ -78,6 +78,61 @@ test("install done: a check still running when the user starts over draws nothin
 	assert.ok(forwards.length >= 1);
 });
 
+// The radio stays in its update mode after the write until the user switches it off and on: the page must not say that it
+// restarted before anything was heard from it
+test("update mode install done: the page keeps asking for the off and on until it hears the radio", async () => {
+	const limits = { ...c7ui.doneLimits };
+	Object.assign(c7ui.doneLimits, { cycle: 50, heard: 50, reopen: 20 });
+	// a cable: what comes back for each request (null: nothing)
+	const cable = (answer) => ({ buf: new Uint8Array(0), received: 0, lineErrors: 0, sent: 0, answer,
+		clear() { this.buf = new Uint8Array(0); }, take(n) { const out = this.buf.slice(0, n); this.buf = this.buf.slice(n); return out; }, async close() {},
+		async write(d) { this.sent++; const b = this.answer?.(d); if (b) { this.buf = b; this.received += b.length; } } });
+	const run = (stream) => {
+		const r = json("radios.json").radios.find((x) => x.flash.update_mode === "iap");
+		const state = { radio: r, task: "install", fakeC7: { iap: {}, stream }, forwards: [], data: { fb } };
+		state.forward = (b) => state.forwards.push(b);
+		c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {} });
+		state.c7 = { log: { add() {}, el: new El("div") }, how: "iap", stream, resetAt: Date.now() - 60000 };
+		const box = c7ui.doneView();
+		box.isConnected = true;
+		return { box, state, buttons: () => state.forwards.filter(Boolean).map((b) => b.textContent) };
+	};
+	const asks = ({ box, buttons }, what) => {
+		assert.match(box.textContent, /Turn the radio off and on again/, what);
+		assert.match(box.textContent, /take the battery out for a few seconds/, what);
+		assert.doesNotMatch(box.textContent, /has restarted/, what);
+		assert.deepEqual(buttons(), [], what);
+	};
+	try {
+		// silent, well past the wait; then a radio that is heard but gives no answer
+		const quiet = cable(null), a = run(quiet);
+		await sleep(2300);
+		asks(a, "nothing heard");
+		assert.ok(quiet.sent >= 2, "still listening");
+		quiet.answer = () => Uint8Array.of(0x00, 0x80);
+		for (let i = 0; i < 60 && !a.buttons().length; i++) await sleep(100);
+		assert.match(a.box.textContent, /has restarted but does not respond/);
+		assert.deepEqual(a.buttons(), ["Check Again"]);
+		// a cable that sends the request back: no radio in that
+		const b = run(cable((d) => d.slice()));
+		await sleep(2300);
+		asks(b, "the page's own data");
+		b.state.c7 = null;
+		// the cable pulled out: opened again once it is back, the page stays usable meanwhile
+		const gone = Object.assign(cable(null), { lost: true }), back = cable(null), d = run(gone);
+		await sleep(100);
+		asks(d, "cable out");
+		assert.equal(gone.sent, 0);
+		d.state.fakeC7.stream = back;
+		await sleep(1300);
+		assert.ok(back.sent >= 1, "the cable is used again");
+		asks(d, "cable back");
+		d.state.c7 = null;
+	} finally {
+		Object.assign(c7ui.doneLimits, limits);
+	}
+});
+
 test("restore: a backup without the program memory (the calibration or the data memory alone) says so, offers no restore", () => {
 	const forwards = [];
 	let reset = 0;

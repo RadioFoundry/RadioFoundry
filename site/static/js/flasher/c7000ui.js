@@ -17,7 +17,7 @@
 
 import { h, t, HOME, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames, spinner, keyedError } from "./dom.js";
 import { hex, sha256, sleep } from "./bytes.js";
-import { SerialStream, Link, CableError, probe, serialSupported, choosePort, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
+import { SerialStream, Link, CableError, probe, parseFrames, serialSupported, choosePort, knownRadioPort, grantedPorts, returnedPorts, CABLES } from "./link.js";
 import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, RX2_F, ROM_REPEAT, SECTOR, hasRomFlag, keepWriting, romFlagSector } from "./stub.js";
 import * as c7 from "./c7000.js";
 import { nandSize } from "./nandparts.js";
@@ -47,7 +47,9 @@ const ROM_WAIT = 180000;		// how long the page listens for the boot ROM per try
 // it draws through some cables, and restarts at the load (#1802), until the user switches it on
 export const connectLimits = { restartWait: 60000 };
 const BOOT_MS = 9000;			// a soft reset to RadioFoundry answering its debug link (bench 2026-10-15: 8-9 s)
-const CYCLE_WAIT_MS = 180000;	// the user switching the radio off and on after an update mode install, then its boot
+// the user switching the radio off and on after an update mode install, then its boot. cycle: nothing heard until then, and
+// the page goes on asking; heard: how long a radio that made itself heard has to answer after that
+export const doneLimits = { cycle: 180000, heard: 20000, reopen: 1000 };
 
 let ctx = null;				// from app.js: {S, next, render, fb, flashStarted, flashFinished, flashMark, errorText, analysisOffer,
 					// problemNotice, failureNotice, stubJson, toSecond, stepName}; next and back know the
@@ -1728,10 +1730,12 @@ export function doneView() {
 	// a serial update mode loader (flash.update_mode "iap") keeps the radio in update mode after the write, until the user
 	// switches it off: the page says so and waits for RadioFoundry, not for a restart that doesn't come
 	const cycles = viaIap() && flash().update_mode === "iap";
-	const waiting = () => h("p", { class: "muted c7-big" }, spinner(), " ", t(cycles && !tries ? "flash.c7.done.power_cycle" : "flash.c7.done.restarting"));
+	const waiting = (ask = cycles && !tries) => h("div", {}, h("p", { class: "muted c7-big" }, spinner(), " ", t(ask ? "flash.c7.done.power_cycle" : "flash.c7.done.restarting")),
+		ask ? h("p", { class: "small muted" }, t("flash.restart.battery")) : null);
 	let tries = 0;
 	const status = h("div", {}, waiting());
 	const quiet = h("p", { class: "small muted" }, t("report.something_wrong"), " ", reportButton());
+	const noAnswer = () => (noScreen() ? "flash.c7.done.no_answer_noscreen" : "flash.c7.done.no_answer");
 	const doneLeft = h("div", {}, h("p", {}, t(S().chain ? "flash.second.done.lead" : "flash.c7.done.lead")), status, quiet);
 	const parts = chainSlots(doneLeft);
 	const box = panel(t("flash.done.title"), h("div", { class: "c7-grid" }, parts || doneLeft, top.el));
@@ -1755,18 +1759,42 @@ export function doneView() {
 		// the first: the first restarted right after it, then it reports it
 		await sleep(Math.max(0, (c.resetAt || 0) + (S().fakeC7 ? 1500 : BOOT_MS) - Date.now()));
 		const restartsItself = viaIap() && flash().update_mode === "baofeng";
-		const until = Date.now() + (cycles && !tries ? CYCLE_WAIT_MS : tries || restartsItself ? 20000 : 6000);
+		const asked = cycles && !tries;		// the radio is still in update mode: only the user can restart it
+		let until = Date.now() + (asked ? doneLimits.cycle : tries || restartsItself ? 20000 : 6000);
 		tries++;
-		let p = null;
-		while (!p && Date.now() < until) {
-			if (!c.stream) break;
-			p = await probe(new Link(c.stream, { timeout: 1000 }));
+		let p = null, heard = false, late = false, shut = null;
+		while (!p && c.stream && !left()) {
+			const s = c.stream;
+			if (s.lost || s.fault) {	// pulled out to reach the switch, say: opened again once it is back
+				if (!asked && Date.now() >= until) break;
+				await sleep(doneLimits.reopen);
+				if (shut !== s) try { await s.close?.(); } catch (e) { /* gone */ }
+				shut = s;
+				if (!left()) await reopenCable(c).catch(() => {});
+				if (left() && c.stream !== s) await c.stream?.close?.();	// the user left while the port opened
+				continue;
+			}
+			const was = (s.received || 0) + (s.lineErrors || 0);
+			p = await probe(new Link(s, { timeout: 1000 }));
+			// a cable that sends the page's own request back says nothing about the radio
+			const echo = parseFrames(s.buf || new Uint8Array(0)).some((f) => !(f.cmd & 0x80));
+			if (!heard && !echo && (s.received || 0) + (s.lineErrors || 0) > was) {
+				heard = true;
+				until = Math.max(until, Date.now() + doneLimits.heard);
+			}
+			if (Date.now() < until) continue;
+			if (!asked || heard) break;
+			if (!late && !p) {
+				late = true;
+				diag.note("verify: nothing heard, still waiting for the off and on");
+				fill(status, waiting(true), ctx.helpLink());
+			}
 		}
 		if (left()) return;
 		if (!p) {
 			diag.note("verify: no answer", { tries });
 			top.set({ led: "off", screen: "rfoundry", knob: "cycle" });
-			fill(status, notice(t(noScreen() ? "flash.c7.done.no_answer_noscreen" : "flash.c7.done.no_answer"), tries > 1 ? "bad" : ""),
+			fill(status, notice(t(asked && !heard ? "flash.err.disconnected" : noAnswer()), tries > 1 ? "bad" : ""),
 				S().fakeC7 && !S().fakeC7.iap ? h("div", { class: "actions" }, button(t("flash.sim.c7_off"), () => S().fakeC7.powerOff()),
 					button(t("flash.sim.c7_on"), () => S().fakeC7.powerOn())) : null,
 				tries > 1 ? ctx.helpLink() : null, tries > 1 ? reportLine() : null);
