@@ -565,9 +565,17 @@ export class F4Stub extends Stub {
 	}
 
 	// System reset: the bootloader runs, then the application (unless none is committed)
-	resetChip() {
-		this.resetSent = true;	// on the radio's own USB: the reset takes the port, and maybe the reply, with it
-		return this.request(OP.RESET, be32(this.t.magic), { retries: 0 });
+	async resetChip() {
+		this.resetSent = false;
+		try {
+			await this.request(OP.RESET, be32(this.t.magic), { retries: 0 });
+			this.resetSent = true;
+		} catch (e) {
+			// on the radio's own USB the reset takes the port, and maybe the reply, with it: sent when no answer came at all.
+			// Not when the write itself failed, nor when the loader answered that it refused
+			this.resetSent = !!e.transport && !e.answered;
+			throw e;
+		}
 	}
 
 	// The flash the stub sees must hold what the firmware owns (owned: [[lo, hi)]), on the target's map; the loader

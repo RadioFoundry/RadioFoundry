@@ -1202,6 +1202,7 @@
  "flash.restart.manual_noscreen": "Apague la radio, enciéndala de nuevo y espere unos segundos.",
  "flash.restart.battery": "Si el interruptor de encendido no responde, quita la batería unos segundos y vuelve a ponerla.",
  "flash.restart.supply": "Si el botón de encendido no responde, desconecta el cable de alimentación de la radio unos segundos y vuelve a conectarlo.",
+ "flash.c7.restart.busy": "Comprobando el firmware y, después, reiniciando la radio…",
  "flash.c7.restart.done": "La radio se reinició en modo normal.",
  "flash.c7.restart.wait": "Espera a la pantalla de inicio. Si no aparece, apaga la radio y vuelve a encenderla.",
  "flash.c7.restart.wait_noscreen": "Espere unos segundos. Si la radio no responde, apáguela y enciéndala de nuevo.",

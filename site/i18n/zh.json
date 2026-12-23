@@ -1202,6 +1202,7 @@
  "flash.restart.manual_noscreen": "关闭电台，再开机，等待几秒。",
  "flash.restart.battery": "如果电源开关无反应，取出电池几秒后再装回。",
  "flash.restart.supply": "如果电源键无反应，断开电台的电源线几秒后再接上。",
+ "flash.c7.restart.busy": "正在检查固件，然后重新启动电台……",
  "flash.c7.restart.done": "电台已重启进入正常模式。",
  "flash.c7.restart.wait": "等待主屏幕出现。若未出现，请关闭电台再开机。",
  "flash.c7.restart.wait_noscreen": "等待几秒。若电台无响应，请关闭电台再开机。",

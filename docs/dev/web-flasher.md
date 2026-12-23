@@ -788,6 +788,9 @@ through a short pass (`askSecond`), and the answer is kept in `c.second` until t
 
 Leaving a step (`dropC7`) ends a pass and restarts nothing.
 
+The page says that the radio was restarted only when the request for the reset went out whole (`resetChip` throws
+otherwise) and the loader no longer answers a HELLO afterwards (`loaderGone`). The reset itself has no answer.
+
 **Repairing a stopped installation.** The check step doesn't let a failed backup stop the repair of firmware that is
 already incomplete. If the codec is known from the codec slot or from this browser, the program memory is not read. If the
 codec isn't known, the read is tried, and the step goes on when it fails. The factory calibration is read by itself, and

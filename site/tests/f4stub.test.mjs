@@ -1153,3 +1153,24 @@ test("a build with too little free RAM for the stub: restarted into the BL2's lo
 	await assert.rejects(enter(old), /does not fit RadioFoundry's free RAM/, "no loader: refused, as before");
 	assert.deepEqual(old.events, []);
 });
+
+test("a reset counts as sent only when the request left whole and the loader didn't refuse it", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	const write = s.s.write;
+	const reset = () => radio.events.filter((e) => e === "reset").length;
+	s.s.write = async () => { throw new Error("The device has been lost."); };
+	await assert.rejects(s.resetChip(), /has been lost/);
+	assert.equal(s.resetSent, false, "the write failed");
+	s.s.write = (d) => write.call(s.s, d.map((b, i) => (i === d.length - 1 ? b ^ 1 : b)));
+	await assert.rejects(s.resetChip());
+	assert.equal(s.resetSent, false, "damaged on the way: the loader said so");
+	assert.equal(reset(), 0);
+	s.s.write = async () => {};
+	await assert.rejects(s.resetChip(), /no clean reply/);
+	assert.equal(s.resetSent, true, "no answer: the reset took the port with it");
+	s.s.write = write;
+	await s.resetChip().catch(() => {});
+	assert.equal(s.resetSent, true);
+	assert.equal(reset(), 1);
+});

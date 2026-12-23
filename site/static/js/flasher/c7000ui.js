@@ -367,6 +367,16 @@ async function restartAll() {
 	await restartFirst(c);
 }
 
+// After a restart whose result the page states itself: the request to restart has no answer, and one that was damaged can
+// be lost without a word. A loader that still answers wasn't restarted
+async function loaderGone() {
+	const c = S().c7;
+	await sleep(S().fakeC7 ? 300 : 1500);
+	if (!c.stream || c.stream.lost) return;
+	if (await new Stub(c.stream, { log: (l) => c.log.add(l) }).attach({ retries: 1 }).catch(() => null))
+		throw new StubError("the loader still answers, so the radio was not restarted");
+}
+
 // The first SoC's restart, after the second one's (c.firstLeft: its loader)
 async function restartFirst(c) {
 	const first = c.firstLeft;
@@ -443,6 +453,7 @@ export async function restartLeft() {
 	stub.romEntry = romEntry(C(), boardId());
 	c.stub = stub;
 	await restartAll();
+	await loaderGone();
 	await dropC7();
 }
 
@@ -1072,6 +1083,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	// wrong: the radio is not the one the page was told; a refused restart then stops there, with nothing to go on to
 	const restartNow = async (wrong = false) => {
 		act();
+		show({ led: "wait", screen: "off" }, h("p", { class: "muted" }, t("flash.c7.restart.busy")));
 		if (await restartRadio()) return restarted();
 		// refused (no complete firmware) or the state can't be read: the radio stays in loader mode
 		show({ led: "wait", screen: "off" }, refusedNotice());
@@ -1190,8 +1202,10 @@ async function restartRadio() {
 	if (!S().c7.stub) return false;		// no loader, nothing restarted
 	try {
 		await restartAll();
+		await loaderGone();
 	} catch (e) {
-		return false;	// refused, or the state could not be read: nothing sent
+		S().c7.log.add(`the radio was not restarted: ${e.message}`);
+		return false;	// refused, or not confirmed
 	}
 	await dropC7();
 	return true;

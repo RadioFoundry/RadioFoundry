@@ -370,7 +370,7 @@ test("backup: a failed read whose loader no longer answers sends Try Again to th
 	state.c7 = { log: { add() {}, el: new El("div") }, stream: { lost: false, close: async () => {} }, size: {}, stopSizing: true,
 		stub: { size: {}, sums: async () => { throw new Error("no radio"); },
 			dump: async () => { dumps++; throw new Error("op 0x5: no clean reply after 7 tries (no or malformed reply header)"); },
-			attach: async () => null } };	// the radio was switched off: HELLO goes unanswered
+			mayBeIncomplete: () => false, attach: async () => null } };	// the radio was switched off: HELLO goes unanswered
 	const box = c7ui.backupView();
 	forwards.at(-1).click();
 	for (let i = 0; i < 50 && !finished.length; i++) await sleep(10);
@@ -675,7 +675,7 @@ test("backup: after Restart Radio the task ends on a finished screen, not at the
 	assert.equal(leave.textContent, "Restart Radio");
 	leave.click();
 	assert.ok(leave.disabled, "one reset: a second click does nothing");
-	for (let i = 0; i < 100 && !rendered; i++) await sleep(20);
+	for (let i = 0; i < 500 && !rendered; i++) await sleep(20);	// the loader is asked whether it is gone
 	assert.equal(rendered, 1);
 	assert.ok(r.events.includes("reset"));
 	const after = c7ui.backupView();
@@ -1219,7 +1219,7 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	const back = src.slice(src.indexOf("async function backToFirst("), src.indexOf("const otherChip = "));
 	const calls = (x) => (x.match(/\.restartFirmware\(/g) || []).length;
 	assert.equal(calls(src), calls(all) + calls(back), "every restart goes through restartAll, or starts a second chip read as complete");
-	assert.match(src, /async function restartRadio\(\) \{\s+if \(!S\(\)\.c7\.stub\) return false;[^\n]*\s+try \{\s+await restartAll\(\);\s+\} catch \(e\) \{\s+return false;/);
+	assert.match(src, /async function restartRadio\(\) \{\s+if \(!S\(\)\.c7\.stub\) return false;[^\n]*\s+try \{\s+await restartAll\(\);\s+await loaderGone\(\);\s+\} catch \(e\) \{[\s\S]{0,120}return false;/);
 	assert.match(src, /const noFirmware = stoppedNotice\(\);/);
 	assert.match(src, /function stoppedNotice\(\) \{\s+return S\(\)\.c7\?\.stub\?\.mayBeIncomplete\(\) \|\|/, "the failed install's notice from the one fact");
 	assert.doesNotMatch(src, /attachState|readState/, "the write path reads the state once (writeProgram)");
@@ -1945,7 +1945,6 @@ test("the cable lost while the radio is asked to restart: never said to be resta
 	const send = Stub.prototype.sendNoReply;
 	t.after(() => { Stub.prototype.sendNoReply = send; });
 	Stub.prototype.sendNoReply = async function () { this.s.lost = true; };
-	state.adapter = { chip: "FTDI" };
 	await assert.rejects(c7ui.restartLeft(), /lost while the radio was asked to restart/);
 	r.stream.lost = false;
 	Stub.prototype.sendNoReply = send;
@@ -1958,8 +1957,12 @@ test("the cable lost while the radio is asked to restart: never said to be resta
 test("the request to restart damaged each time: an error, no restart claimed", async (t) => {
 	const { r } = await bothComplete(t);
 	await c7ui.adoptLeft(r.stream, {});
-	r.faults.resetDamage = 3;
-	await assert.rejects(c7ui.restartLeft(), /came damaged each time/);
+	for (const status of [0x0A, 0x0B, 0x05]) {
+		Object.assign(r.faults, { resetDamage: 3, resetStatus: status });
+		await assert.rejects(c7ui.restartLeft(), /came damaged each time/);
+	}
+	Object.assign(r.faults, { resetDamage: 1, resetSilent: true });	// nothing says that it was damaged
+	await assert.rejects(c7ui.restartLeft(), /loader still answers/);
 	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
 });
 

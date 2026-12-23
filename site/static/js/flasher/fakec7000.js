@@ -389,7 +389,7 @@ export class FakeC7000 {
 		// link check's frames (op 0x0E, flag 0x80) arrive damaged (the stub answers BADSUM); lostHellos: which of the next HELLOs get no answer (true, false, ...);
 		// passStatus: what the next PASS requests get instead of a pass: a status, or null for no answer;
 		// stall: for how long (ms) the line goes silent in the middle of each next frame over 1000 bytes;
-		// resetDamage: how many of the next requests to restart arrive damaged
+		// resetDamage: how many of the next requests to restart arrive damaged (answered with resetStatus, or not at all with resetSilent)
 		this.iapLost = 0;
 		this.iapGarbled = 0;
 		this.faults = { iapRate: 0, flip: 0, misplace: [], silentAfterReset: false, romEcho: false, romNak: false, romAckHigh: false, slowCable: 0, deafCable: false, badWrite: 0,
@@ -1029,7 +1029,8 @@ export class FakeC7000 {
 		if (sum8(p) !== ib[4]) return this.reply(BADSUM, new Uint8Array(0)), 1;
 		if (op === 0x03 && this.faults.resetDamage > 0 && u32be(p, 0) === SYS_SOFT_RSTN) {
 			this.faults.resetDamage--;
-			return this.reply(BADSUM, new Uint8Array(0)), 1;
+			if (this.faults.resetSilent) return 1;
+			return this.reply(this.faults.resetStatus || BADSUM, new Uint8Array(0)), 1;
 		}
 		if (op === 0x0E && p[4] === 0x80 && this.faults.probeDamage > 0) {
 			this.faults.probeDamage--;

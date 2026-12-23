@@ -1202,6 +1202,7 @@
  "flash.restart.manual_noscreen": "Turn the radio off, then on again, and wait a few seconds.",
  "flash.restart.battery": "If the power switch does nothing, take the battery out for a few seconds, then put it back in.",
  "flash.restart.supply": "If the power button does nothing, disconnect the radio's power cable for a few seconds, then connect it again.",
+ "flash.c7.restart.busy": "Checking the firmware, then restarting the radio…",
  "flash.c7.restart.done": "The radio was restarted into normal mode.",
  "flash.c7.restart.wait": "Wait for the home screen. If it does not appear, turn the radio off and on again.",
  "flash.c7.restart.wait_noscreen": "Wait a few seconds. If the radio does not respond, turn it off and on again.",

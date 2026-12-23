@@ -942,6 +942,7 @@ export class Stub {
 	async request(op, payload = new Uint8Array(0), { retries = this.retries, timeout = 1000 } = {}) {
 		const frame = concat(new Uint8Array([0x02, op, payload.length >> 8, payload.length & 0xFF, sum8(payload), 0x03]), payload);
 		let why = "";
+		let answered = 0;	// the status of the loader's last answer: it heard something, and still runs
 		let late = false;	// a reply came damaged or in part: the rest may still come, and spoil the next answer
 		for (let attempt = 0; attempt <= retries; attempt++) {
 			this.s.clear();
@@ -953,6 +954,7 @@ export class Stub {
 			} else {
 				const n = (hdr[2] << 8) | hdr[3];
 				const body = await this.readExact(n, 500 + n * 0.2);
+				answered = hdr[1];
 				late ||= body.length !== n;
 				if (body.length !== n) why = `reply short (${body.length} of ${n} bytes)`;
 				else if (sum8(body) !== hdr[4]) why = "reply checksum";
@@ -972,7 +974,7 @@ export class Stub {
 				await (late ? this.drain(150 * (attempt + 1), 1500) : sleep(20));
 			}
 		}
-		throw Object.assign(new StubError(`op 0x${op.toString(16)}: no clean reply after ${retries + 1} tries (${why})`), { transport: true });
+		throw Object.assign(new StubError(`op 0x${op.toString(16)}: no clean reply after ${retries + 1} tries (${why})`), { transport: true, answered });
 	}
 
 	// The write resolves once the bytes are handed to the cable's driver, not once they are on the line: wait out the
@@ -1500,9 +1502,9 @@ export class Stub {
 		await this.poke(LCSFC_BAUDR, le32(4));
 		for (let k = 0; ; k++) {
 			await this.sendNoReply(0x03, concat(be32(SYS_SOFT_RSTN), le32(0)));
-			if (this.cable && this.s.lost) throw new StubError("the cable was lost while the radio was asked to restart");
+			if (this.s.lost && !isRadioUsb(this.s.port?.getInfo?.() || {})) throw new StubError("the cable was lost while the radio was asked to restart");
 			const b = this.s.buf;
-			if (!(b.length >= 6 && b[0] === 0x02 && b[5] === 0x03 && (b[1] === BADSUM || b[1] === TOOLONG))) break;
+			if (!(b.length >= 6 && b[0] === 0x02 && b[5] === 0x03 && [OK, BADSUM, BADOP, TOOLONG].includes(b[1]))) break;
 			if (k === 2) throw new StubError("the request to restart came damaged each time");
 			this.log(`the request to restart came damaged, again (${k + 1} of 2)`);
 			await this.drain(100, 1000);
