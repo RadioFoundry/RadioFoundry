@@ -54,9 +54,10 @@ numbers (`dmr_lc_to_standard`), so both name the same call:
 | any other | not taken |
 
 The caller is shown by name when one is known: the channel's talk target and listen list contacts first, then every
-codeplug contact with that ID (group and private IDs are separate name spaces), then, for a private ID, the DMR ID
-database text (callsign and name, cut to the 16-character name field). The radio core keeps the last four answers
-(including "no name"), so flash is read once per new ID.
+codeplug contact with that ID (group and private IDs are separate name spaces) by its scope
+([codeplug-native.md](codeplug-native.md) 2.1: one for the channel's system, for DMR, then for every mode), then, for a
+private ID, the DMR ID database text (callsign and name, cut to the 16-character name field). The radio core keeps the
+last four answers (including "no name") with their system, so flash is read once per new ID.
 
 The emergency service option (bit 7) marks the call (`emergency` in the view, the call screen's warning color). With
 `CONFIG_DMR_EMERGENCY` a played emergency call also raises the emergency alert and tone, and the radio's own
@@ -84,7 +85,8 @@ PTT sends to, in order:
 2. a talk target chosen for now: a typed ID or talkgroup, a codeplug contact (with its timeslot override), or "call
    back", which takes the last call heard (its caller for a private call, its talkgroup for a group call). An ID or
    talkgroup that is a codeplug contact takes that contact's timeslot override too, however it was chosen (the
-   screens name a target by its ID: `radio_req_dmr_target` looks the contact up). It lasts until the channel changes
+   screens name a target by its ID: `radio_req_dmr_target` looks the contact up by number and call type, whatever its
+   scope; of several, the first with an override counts). It lasts until the channel changes
    or it is cleared.
 3. the channel's TX contact; with none, the first talkgroup of its RX group list (private calls skipped); with neither,
    talkgroup 9. `codeplug_channel_talk_contact()` is the one place this is decided.

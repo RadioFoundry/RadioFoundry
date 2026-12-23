@@ -11,6 +11,7 @@
 #include "fmt.h"
 #include "i18n.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/contact_scope.h"
 #include "codeplug/zone_import.h"
 #include "dmr/zone_share_api.h"
 #include "dmr/zoneShare.h"
@@ -25,7 +26,7 @@ static void contact_name(uint32_t id, bool group, char *out, size_t len)
 {
 	contact_t c;
 	out[0] = 0;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (codeplug_contact_find_name(id, group, CONTACT_SCOPE_DMR, CODEPLUG_SYSTEM_NONE, &c)) {
 		strncpy(out, c.name, len - 1);
 		out[len - 1] = 0;
 	}

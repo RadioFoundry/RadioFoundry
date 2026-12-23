@@ -10,6 +10,7 @@
 #include "ui_svc.h"
 #include "dmr/dmr_emergency.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/contact_scope.h"
 
 uint32_t ui_svc_feat_ext(void)
 {
@@ -60,7 +61,7 @@ void ui_svc_emergency_poll(void)
 	ev.id = a.src;
 	ev.ok = a.kind == DMR_EMERGENCY_ALERT_ALARM;	// an alarm (else a voice call)
 	contact_t c;
-	if (codeplug_contact_find(a.src, false, &c)) {
+	if (codeplug_contact_find_name(a.src, false, CONTACT_SCOPE_DMR, CODEPLUG_SYSTEM_NONE, &c)) {
 		strncpy(ev.name, c.name, sizeof ev.name - 1);
 	}
 	ui_notify(&ev);

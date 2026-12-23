@@ -27,6 +27,7 @@
 #include "radio/tones.h"
 #include "config.h"
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE
+#include "codeplug/contact_scope.h"
 #if CONFIG_BT
 #include "bt/bt.h"
 #endif
@@ -520,18 +521,19 @@ static void recent_update(const radio_view_t *v)
 }
 #endif
 
-bool ui_contact_name(uint32_t id, bool group, char *out)
+bool ui_contact_name(uint32_t id, bool group, uint8_t system, char *out)
 {
 	out[0] = 0;
 #if CONFIG_DMR
 	contact_t c;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (codeplug_contact_find_name(id, group, CONTACT_SCOPE_DMR, system, &c)) {
 		strcpy(out, c.name);
 		return true;
 	}
 #else
 	(void)id;
 	(void)group;
+	(void)system;
 #endif
 	return false;
 }
@@ -885,7 +887,7 @@ static void banner_open(void)
 	ui_target_t t;
 	memset(&t, 0, sizeof t);
 	t.id = b->id;
-	t.saved = ui_contact_name(b->id, false, t.name);
+	t.saved = ui_contact_name(b->id, false, CODEPLUG_SYSTEM_NONE, t.name);
 	uint8_t kind = b->kind;
 	uint16_t msg = b->msg;
 	b->kind = UI_BANNER_NONE;
@@ -1912,7 +1914,7 @@ bool ui_volume_key(const input_event_t *ev)
 void ui_incoming_call_draw(void)
 {
 	static char name[CODEPLUG_NAME_LEN + 1];
-	(void)ui_contact_name(view->t3.ring_src, false, name);
+	(void)ui_contact_name(view->t3.ring_src, false, codeplug_channel_system(&view->ch), name);
 	ui_draw_incoming_call(view, &ui_st, name);
 }
 
@@ -2309,7 +2311,7 @@ static void call_back_key(void)
 		memset(&t, 0, sizeof t);
 		t.group = r->group;
 		t.id = r->group ? r->dst : r->src;
-		if (!ui_contact_name(t.id, t.group, t.name) && !r->group)
+		if (!ui_contact_name(t.id, t.group, codeplug_channel_system(&view->ch), t.name) && !r->group)
 			strcpy(t.name, r->name);
 		t.saved = t.name[0] != 0;
 		ui_talk(&t, false);

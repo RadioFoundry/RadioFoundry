@@ -10,6 +10,7 @@
 #include "ui_svc.h"
 #include "dmr/dmr_data_api.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/contact_scope.h"
 #include "hal_time.h"
 
 static dmrDataMessage_t inbox_message;	// shared by the UI task; too big for its stack
@@ -24,7 +25,7 @@ static void contact_name(uint32_t id, bool group, char *out, size_t len)
 {
 	contact_t c;
 	out[0] = 0;
-	if (codeplug_contact_find(id, group, &c)) {
+	if (codeplug_contact_find_name(id, group, CONTACT_SCOPE_DMR, CODEPLUG_SYSTEM_NONE, &c)) {
 		strncpy(out, c.name, len - 1);
 		out[len - 1] = 0;
 	}

@@ -259,6 +259,7 @@ typedef struct {
 typedef struct {
 	uint32_t id;
 	bool group;
+	uint8_t system;		// lookups: the system it was looked up for (a contact can be one system's)
 	char name[CODEPLUG_NAME_LEN + 1];
 } radio_name_t;
 #endif
@@ -402,6 +403,7 @@ typedef struct {
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
 	uint32_t air_name_id;		// the caller ID RADIO_AIR_SRC_NAME(view) was looked up for (0: none; a reload clears it)
+	uint8_t air_name_mode, air_name_sys;	// ... in this mode (CONTACT_SCOPE_*), on this system
 #endif
 #if CONFIG_P25
 #if CONFIG_P25_TRUNK
@@ -547,7 +549,7 @@ typedef struct {
 	uint16_t listen_count;
 	radio_name_t names[RADIO_NAMES_MAX];
 	uint8_t name_count;
-	radio_name_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find / dmr_iddb_lookup answers ("" = none)
+	radio_name_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find_name / dmr_iddb_lookup answers ("" = none)
 	uint8_t lookup_next;
 	// A talk target chosen for now (RREQ_DMR_TARGET / _CONTACT / _CALL_BACK), on channel manual_ch
 	bool manual;

@@ -15,6 +15,7 @@
 #include "sim/dmr_sim_modem.h"
 #include "settings/settings.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
+#include "codeplug/contact_scope.h"
 
 static int failures;
 static int checks;
@@ -218,6 +219,9 @@ uint8_t codeplug_kv_serial(void) { return 0; }
 bool codeplug_contact(uint16_t index, contact_t *out) { (void)index; (void)out; return false; }
 bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out) { (void)id; (void)group; (void)out; return false; }
+bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out)
+	{ (void)mode; (void)system; return codeplug_contact_find(id, group, out); }
+uint16_t codeplug_contact_find_target(uint32_t id, bool group, contact_t *out) { return codeplug_contact_find(id, group, out); }
 bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 {
 	*out = (codeplug_dmr_settings_t){ "Q0TEST", 0, 0 };

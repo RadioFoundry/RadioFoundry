@@ -1576,7 +1576,8 @@ bool ui_svc_zone_pending(void)
 #endif
 
 #if CONFIG_DMR
-// The first stored contact with this ID and kind becomes the channel's talk target. Searching the contacts reads up
+// The stored contact with this ID and kind becomes the channel's talk target, whatever its scope: the one a call to the
+// number takes its timeslot from (dmr_target_request). Searching the contacts reads up
 // to 1024 records, so it is part of the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
 static void save_target_job(void *ctx)
 {
@@ -1586,7 +1587,7 @@ static void save_target_job(void *ctx)
 		return;
 	}
 	// A contact record that couldn't be read counts as not stored: nothing is written then
-	uint16_t found = codeplug_contact_find_index(job.id, !job.private_call, &job.target);
+	uint16_t found = codeplug_contact_find_target(job.id, !job.private_call, &job.target);
 	if (found == 0) {
 		save_failed(TRN(STORE_ERR_TARGET_NOT_STORED, "Not a stored contact: for now only"));
 		return;

@@ -270,8 +270,9 @@ uint8_t ui_recent_count(void);
 const ui_recent_t *ui_recent_get(uint8_t i);
 // The recent entry as an actions target (the caller of a heard call, the target of one we made)
 void ui_recent_target(const ui_recent_t *r, ui_target_t *t);
-// Name of a contact by ID from the codeplug ("" if none); talkgroup = a group contact
-bool ui_contact_name(uint32_t id, bool group, char *out);
+// A DMR contact's name by ID from the codeplug ("" if none), by its scope: the system's own first (codeplug_channel_system,
+// CODEPLUG_SYSTEM_NONE for none); group: a talkgroup's
+bool ui_contact_name(uint32_t id, bool group, uint8_t system, char *out);
 
 // Diagnostics, emergency, banners (ui_app.c)
 #if CONFIG_DMR_TRUNK

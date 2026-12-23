@@ -106,6 +106,7 @@
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#include "codeplug/contact_scope.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -1290,6 +1291,25 @@ uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out)
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	return codeplug_contact_find_index(id, group, out) != 0;
+}
+
+bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out)
+{
+	uint8_t best = 0;
+	contact_t c;
+	for (uint16_t i = 1; id != 0 && i <= CODEPLUG_CONTACTS_MAX; i++) {
+		if (codeplug_contact(i, &c) && c.id == id && (c.type != CONTACT_PRIVATE) == group &&
+		    codeplug_scope_rank(c.scope, mode, system) > best) {
+			best = codeplug_scope_rank(c.scope, mode, system);
+			*out = c;
+		}
+	}
+	return best != 0;
+}
+
+uint8_t codeplug_scope_modes(uint8_t scope)
+{
+	return scope != 0 && scope <= CONTACT_SCOPE_ALL ? scope : CONTACT_SCOPE_ALL;	// the simulated systems have no records
 }
 
 bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])

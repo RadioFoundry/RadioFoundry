@@ -15,6 +15,7 @@
 #include "sim/dmr_sim_modem.h"
 #include "settings/settings.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
+#include "codeplug/contact_scope.h"
 
 static int failures;
 static int checks;
@@ -781,7 +782,7 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 	*out = zone;
 	return true;
 }
-static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "World", 91, CONTACT_GROUP, 0 } };
+static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0, 0 }, { "World", 91, CONTACT_GROUP, 0, 0 } };
 uint32_t codeplug_dmr_id(void) { return 9996543; }
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max) { (void)key; (void)buf; (void)max; return -1; }	// no settings area
 bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return false; }
@@ -811,6 +812,9 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 	}
 	return false;
 }
+bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out)
+	{ (void)mode; (void)system; return codeplug_contact_find(id, group, out); }
+uint16_t codeplug_contact_find_target(uint32_t id, bool group, contact_t *out) { return codeplug_contact_find(id, group, out); }
 bool codeplug_dmr_settings(codeplug_dmr_settings_t *out)
 {
 	*out = (codeplug_dmr_settings_t){ "Q0TEST", 0, 0 };
