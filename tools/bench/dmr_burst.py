@@ -11,6 +11,8 @@ TS 102 361-3 (5.6, 7.2); the privacy header is docs/spec/dmr-data.md 13. Pure Py
     import dmr_burst
     bursts = dmr_burst.data_bursts(dst, src, sap, user, cc=1, group=False, preambles=2, privacy=None)
     -> list of 33-byte bursts, sent back to back on one slot
+    bursts = dmr_burst.udt_bursts(dst, src, b"text", cc=1, group=False)
+    -> a Tier III short data message, header and blocks
     bursts = dmr_burst.voice_bursts(dmr_burst.voice_lc(dst, src), cc=1, superframes=4, cs=None)
     -> a headerless voice call (superframes A-F, embedded LC in B-E), cs a wrong embedded LC checksum to send
 """
@@ -20,6 +22,7 @@ DPF_UNCONFIRMED, DPF_PROPRIETARY = 2, 15
 SAP_IP, SAP_PROPRIETARY = 4, 9
 CSBKO_PREAMBLE = 0x3D
 PRIVACY_MFID = 0x10
+T3_C_UDTHD, UDT_FORMAT_ISO8 = 0x1A, 4
 MS_DATA_SYNC = 0xD5D7F77FD757
 MS_VOICE_SYNC = 0x7F7D5DD57DFD
 LCSS_SINGLE, LCSS_FIRST, LCSS_LAST, LCSS_CONTINUATION = 0, 1, 2, 3
@@ -168,12 +171,40 @@ def voice_bursts(lc, cc, superframes, cs=None):
 
 def crc16(octets10, mask):
     """B.3.8: CRC-CCITT over 10 octets, inverted, masked (0xCC data header, 0xA5 CSBK)."""
+    return crc_ccitt(octets10[:10]) ^ ((mask << 8) | mask)
+
+
+def crc_ccitt(data):
+    """B.3.8: CRC-CCITT over all of data, inverted, no mask."""
     crc = 0
-    for b in octets10[:10]:
+    for b in data:
         crc ^= b << 8
         for _ in range(8):
             crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
-    return (~crc ^ ((mask << 8) | mask)) & 0xFFFF
+    return ~crc & 0xFFFF
+
+
+def udt_bursts(dst, src, data, cc, group=False, a=None, crc_xor=0, damaged=()):
+    """A Tier III short data message from the control channel (TS 102 361-4 6.6.4; 361-1 8.2.1.8, 8.2.2.5) as ISO 8-bit
+    text: the header (C_UDTHD), then 1 to 4 rate 1/2 blocks, the last ending with the CRC-CCITT of them all. a: a
+    response is asked for (default: of a single radio). crc_xor: a wrong CRC in blocks that are coded correctly;
+    damaged: the blocks (0 the first) sent with more bit errors than their code corrects."""
+    blocks = (len(data) + 2 + 11) // 12
+    if not 1 <= blocks <= 4:
+        raise ValueError(f"{len(data)} octets: a message holds 1 to 46")
+    pad = 12 * blocks - 2 - len(data)
+    body = bytes(data) + bytes(pad)
+    body += (crc_ccitt(body) ^ crc_xor).to_bytes(2, "big")
+    a = not group if a is None else a
+    h = bytes([(0x80 if group else 0) | (0x40 if a else 0), UDT_FORMAT_ISO8]) + dst.to_bytes(3, "big") + \
+        src.to_bytes(3, "big") + bytes([(2 * pad) << 3 | (blocks - 1), T3_C_UDTHD])
+    out = [burst(h + crc16(h, 0xCC).to_bytes(2, "big"), DT_DATA_HEADER, cc)]
+    for i in range(blocks):
+        b = burst(body[12 * i:12 * i + 12], DT_RATE_12, cc)
+        if i in damaged:    # every other bit of the first 96 of the 196: the slot type and the sync stay
+            b = bytes(x ^ 0x55 for x in b[:12]) + b[12:]
+        out.append(b)
+    return out
 
 
 def crc32(data):
@@ -293,6 +324,13 @@ def _self_test():
     assert min(bin(a ^ b).count("1") for i, a in enumerate(qs) for b in qs[i + 1:]) == 6
     v = voice_bursts(voice_lc(9, 1), 1, 2)
     assert len(v) == 12 and all(len(b) == 33 for b in v)
+    # B.3.8 over any length; a message's blocks, and the damage and the wrong CRC a test asks for
+    assert crc_ccitt(b"123456789") == 0x31C3 ^ 0xFFFF
+    assert crc_ccitt(b"zero  aehk") == 0
+    assert [len(udt_bursts(1, 2, bytes(n), 1)) for n in (1, 10, 11, 22, 46)] == [2, 2, 3, 3, 5]
+    good, wrong = udt_bursts(1, 2, b"text", 1), udt_bursts(1, 2, b"text", 1, crc_xor=1)
+    assert good[0] == wrong[0] and good[1] != wrong[1]
+    assert udt_bursts(1, 2, b"text", 1, damaged=(0,))[1][12:] == good[1][12:]
     print("dmr_burst self-test ok")
 
 
