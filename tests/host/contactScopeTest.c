@@ -228,6 +228,12 @@ static void test_system_gone(void)
 	CHECK(codeplug_scope_modes(CONTACT_SCOPE_SYSTEM + 1) == CONTACT_SCOPE_DMR);
 	CHECK(codeplug_scope_modes(CONTACT_SCOPE_SYSTEM + 2) == CONTACT_SCOPE_ALL && codeplug_scope_modes(0) == CONTACT_SCOPE_ALL);
 	CHECK(codeplug_scope_modes(CONTACT_SCOPE_P25) == CONTACT_SCOPE_P25);
+	// A record shorter than a system's header is no system
+	static const uint8_t head[CODEPLUG_SYS_HDR] = { CODEPLUG_SYSTYPE_P25_TRUNK };
+	codeplug_kv_op_t op = { .key = CODEPLUG_KEY_SYSTEM, .value = head, .len = CODEPLUG_SYS_HDR - 1u };
+	CHECK(codeplug_kv_write(&op, 1) && codeplug_contact(1, &c) && c.scope == 0);
+	op.len = CODEPLUG_SYS_HDR;
+	CHECK(codeplug_kv_write(&op, 1) && codeplug_contact(1, &c) && c.scope == CONTACT_SCOPE_SYSTEM);
 	set_systems(none);
 	CHECK(codeplug_contact(1, &c) && c.scope == 0);
 	strcpy(c.name, "Net 2");
