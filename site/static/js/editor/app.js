@@ -65,6 +65,7 @@ function load(model, name, { fromRadio = false } = {}) {
 	S.dirty = false;
 	S.iddbChanged = false;
 	S.iddbSkipped = null;
+	S.grid = null;	// its columns hold the records of the codeplug it was built for
 	if (!fromRadio && S.conn) S.conn.dbKnown = false;
 	refresh();
 	draftSoon();
@@ -186,6 +187,8 @@ function renderView(p) {
 	if (tab === "problems") return view.replaceChildren(problemsTab(p));
 	// a table: keep the grid (focus, sort, selection) when only its rows changed
 	if (S.grid && S.grid.table === tab) {
+		// the modes offered follow the radio connected and the channels
+		S.grid.g.columns = columns(tab, S.model, t, { features: features() });
 		S.grid.g.setRows(S.model[tab]);
 		S.grid.update();
 		return;
