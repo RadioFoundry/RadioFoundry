@@ -2057,6 +2057,8 @@
  "editor.p25.rx_nac": "接收 NAC（十六进制）",
  "editor.p25.tx_nac": "发射 NAC（十六进制；留空：同接收）",
  "editor.p25.nac_any": "留空则为常用 NAC 293。F7E 接收所有 NAC。",
+ "editor.p25.caller_iddb": "从 ID 数据库显示呼叫方名称",
+ "editor.p25.caller_iddb_help": "不在联系人中的呼叫方，从 DMR ID 数据库查找名称。仅当系统用户以其 RadioID DMR ID 作为单元 ID 时才开启，因为在其他系统上同一号码可能属于其他人。",
  "editor.p25.unit_id": "单元 ID",
  "editor.p25.unit_id_help": "留空则使用 DMR ID。信道或系统上设置的 ID 优先。",
  "editor.p25.wacn": "WACN（十六进制）",

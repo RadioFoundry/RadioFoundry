@@ -145,6 +145,7 @@ channel.
 | Squelch | Normal: every call on the NAC. Selective: the talk group, calls to everyone and calls to this radio |
 | RX NAC | Network access code heard, 3 hex digits. Blank: 293. F7E receives every NAC |
 | TX NAC | Code sent. Blank: the RX NAC (293 when the RX NAC is F7E) |
+| Caller names from the ID database | Off by default. On: a caller who isn't a contact is named from the DMR ID database. Turn it on only for a system whose users use their RadioID DMR ID as their unit ID |
 
 **NXDN channel:**
 

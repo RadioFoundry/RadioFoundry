@@ -2057,6 +2057,8 @@
  "editor.p25.rx_nac": "NAC de RX (hex)",
  "editor.p25.tx_nac": "NAC de TX (hex; en blanco: el de RX)",
  "editor.p25.nac_any": "Déjelo en blanco para 293, el NAC habitual. F7E recibe todos los NAC.",
+ "editor.p25.caller_iddb": "Nombres de llamantes desde la base de datos de ID",
+ "editor.p25.caller_iddb_help": "Muestra el nombre de un llamante que no está en los contactos a partir de la base de datos de ID DMR. Actívelo solo en un sistema cuyos usuarios usan su ID DMR de RadioID como ID de unidad, porque en otros sistemas el mismo número puede pertenecer a otra persona.",
  "editor.p25.unit_id": "ID de unidad",
  "editor.p25.unit_id_help": "Déjelo en blanco para usar el ID DMR. Un ID del canal o del sistema tiene prioridad.",
  "editor.p25.wacn": "WACN (hex)",

@@ -27,10 +27,12 @@
 // A conventional channel's parameter block (2)
 #define P25_CP_CONV_LEN		5u
 enum { P25_SQUELCH_NORMAL, P25_SQUELCH_SELECTIVE };
+#define P25_CP_CALLER_IDDB	0x04u	// byte 0: name a caller not in the contacts from the DMR ID database
 typedef struct {
 	uint16_t rx_nac;	// P25_NAC_ANY: every NAC
 	uint16_t tx_nac;
 	uint8_t squelch;	// P25_SQUELCH_*
+	bool caller_iddb;	// P25_CP_CALLER_IDDB: off by default, since other P25 systems reuse the same unit IDs
 } p25_conv_t;
 
 // Decode len bytes of a block (a short one, or none, takes the defaults); never fails: a value out of range is read as

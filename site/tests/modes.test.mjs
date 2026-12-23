@@ -37,12 +37,12 @@ test("vectors: name check", () => {
 
 test("vectors: P25 conventional block, unit ID record", () => {
 	for (const l of vectors("p25conv")) {
-		const [b, rx, tx, sq] = l.split(" ");
-		assert.deepEqual(decodeConv(bytes(b)), { squelch: parseInt(sq, 16), rxNac: parseInt(rx, 16), txNac: parseInt(tx, 16) }, l);
+		const [b, rx, tx, sq, ids] = l.split(" ");
+		assert.deepEqual(decodeConv(bytes(b)), { squelch: parseInt(sq, 16), rxNac: parseInt(rx, 16), txNac: parseInt(tx, 16), ...(ids === "1" && { callerIdDb: true }) }, l);
 	}
 	for (const l of vectors("p25enc")) {
-		const [rx, tx, sq, b] = l.split(" ");
-		assert.equal(hexOf(encodeConv({ squelch: parseInt(sq, 16), rxNac: parseInt(rx, 16), txNac: parseInt(tx, 16) })), b, l);
+		const [rx, tx, sq, ids, b] = l.split(" ");
+		assert.equal(hexOf(encodeConv({ squelch: parseInt(sq, 16), rxNac: parseInt(rx, 16), txNac: parseInt(tx, 16), callerIdDb: ids === "1" })), b, l);
 	}
 	for (const l of vectors("p25unit")) {
 		const [b, dmr, unit] = l.split(" ");
