@@ -703,6 +703,8 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	{ "11 dual watch: B VFO shows a deleted digit", "quick 7 ctx 1 vfokey tune:a", "1 4 6 5 back",
 	  "dual=1 sel=B entry=146 showsraw=146.___", 5, false },
+	{ "12 Large text shows the typed VFO frequency", "ok 7 2 down down down down down ok long:back vfokey", "4 3 8",
+	  "vfo=1 entry=438 showsraw=438.___ shows=FM_1W hides=No_tone", 3, false },
 	{ "11 dual watch: Large text shows typed B VFO frequency", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey",
 	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	// Up / Down with nothing to step to says why
