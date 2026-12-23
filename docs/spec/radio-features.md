@@ -897,17 +897,27 @@ on an AT1846S board since 2026-10-10 (`test_battery_save*`: cycles when idle, MO
 
 ### 5.5 Power switch
 
-On boards with a volume knob that has a switch, the switch doesn't cut the supply: the MCU holds its own with the power
-latch, and the switch only breaks the battery sense line, so the unfiltered battery reading drops to about 0 V the
-moment the knob turns off. `core/radio/power_switch.c` turns that
-into the board's `switch_on()`: three readings in a row below 5.5 V, at least 10 ms apart, mean off; one low reading
-doesn't. The boards ignore it for the first 1.5 s after power-up while the readings settle. `core/app/app.c` polls
-`switch_on()` and powers off (settings saved, latch released). 5.5 V sits well under a flat 2S pack (critical
-6.0 V), so a weak battery never reads as the switch.
+A radio has one of two kinds, and `core/radio/power_switch.h` has the rule for both. A board gives only which one it
+has (board trait `BOARD_POWER_BUTTON`) and its level now, unfiltered (`hal_power_t.switch_off`):
 
-Boards with a power key instead (mobiles) feed the key's level to `core/radio/power_key.c` from their `switch_on()`.
-The press that switched the radio on is usually still held at start-up, so the key counts only once it has been seen
-released; then 20 polls held in a row (2 s at the 100 ms poll) mean off. A shorter press doesn't count toward the next.
+| Kind | Off when | At start-up |
+|---|---|---|
+| A switch on the volume knob (handhelds) | It has read off at three polls in a row, 100 ms apart | Its position counts from the first poll, so a knob turned off during the start-up is never missed |
+| A power button (mobiles) | It has been held for 20 polls in a row (2 s). A shorter press doesn't count toward the next | The press that switched the radio on is usually still held, so it counts only once it has been seen released |
+
+Neither cuts the supply: the MCU holds its own with the power latch. Where the knob's switch only breaks the battery
+sense line, the unfiltered battery reading drops to about 0 V the moment the knob turns off, and the board's
+`switch_off()` is a reading below 5.5 V. That sits well under a flat 2S pack (critical 6.0 V), so a weak battery never
+reads as the switch. The board answers false for the first 1.5 s after power-up while the readings settle.
+
+`core/app/app.c` polls the switch every 100 ms once the radio runs, and switches off: settings saved, latch released.
+The start-up looks at the knob twice (`power_start_check()`, `core/app/power_off.c`): before the storage is mounted,
+and once every write of the start-up is done, before the radio is set up. A step under way is never cut, so a slow
+mount ends first. A knob at on costs the start-up no time.
+
+The latch drops under the storage lock, so no flash write is cut (a codeplug write of many blocks can stop between two
+of them; the next start finishes it). If the knob is turned on again before the supply is gone, the knob holds the
+supply with the radio already shut down: the radio restarts 2.5 s after the latch dropped.
 
 On some radios external power (a charger, a computer on USB) runs the MCU with the switch off. Such a board has a
 second-stage bootloader that reads the switch (its `stage_board.switch_off`), and the radio then charges with that

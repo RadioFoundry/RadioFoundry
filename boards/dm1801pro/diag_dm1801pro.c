@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include "dm1801pro.h"
 #include "config.h"
+#include "pins.h"
 #include "platform.h"
 #include "cal/baofeng/baofeng_cal.h"
 
@@ -77,6 +78,8 @@ bool dm1801pro_diag_line(uint8_t i, char *buf, uint8_t len)
 		put_x(&o, dm1801pro_key_raw(), 6);	// matrix bit = strobe * 4 + input; direct pins in bits 20-23
 		put(&o, " ptt ign ");
 		put_u(&o, dm1801pro_input_ptt_ignored());	// PTT lows taken for host serial data (hardware-dm1801pro.md 9.1)
+		put(&o, " sw ");
+		put_u(&o, hrc_pin_read(PIN_POWER_KEY));	// the knob's switch: its level at on isn't recorded yet
 		break;
 	case 1:
 		put(&o, "bat ");
