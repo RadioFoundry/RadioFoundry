@@ -1787,7 +1787,7 @@ static const flow_t flows_k[] = {
 	{ "S and is there", "contacts:full ctscope:31-40,2 ok 1 5 6", "up", "focus=Show_all_contacts", 1, false },
 	{ "S a system's contact is of its mode", "ctsys:4,2,City ctscope:2,0x44", "ok 1", "count=31 hides=World", 2, false },
 	{ "S a DMR system's contact on DMR", "ctsys:4,1,City ctscope:2,0x44", "ok 1", "count=31 shows=World", 2, false },
-	{ "S a long list with some left out to its end", "contacts:full ctscope:1021-1024,2 ok 1", "up", "focus=Long_1019",
+	{ "S a long list with some left out to its end", "contacts:full ctscope:500,2 ctscope:1021-1024,2 ok 1", "up", "focus=Long_1019",
 	  1, false },
 	{ "S Find leaves it out and says so", "ctscope:2,2", "9 6 7 5 3", "screen=find hides=World shows=Show_all_contacts", 5,
 	  false },
@@ -1817,6 +1817,9 @@ static const flow_t flows_k[] = {
 	{ "S TX contact: the channel's own always shows",
 	  "ctscope:1,2 ok 5 ok down down down down down down down down down", "ok",
 	  "screen=chpick focus=USA hides=Show_all_contacts count=31", 1, false },
+	{ "S TX contact, a long list with some left out to its end",
+	  "contacts:full ctscope:500,2 ctscope:1021-1024,2 ok 5 ok down down down down down down down down down ok", "up up up",
+	  "screen=chpick focus=Long_1019", 3, false },
 	// The contact editor's Mode row
 	{ "S a new contact is for every mode", "", "ok 1 ok down down down", "focus=Mode shows=All", 6, false },
 	{ "S a new contact, for every mode", "ok 1 ok ok 2 ok down ok 9 9 9 ok", "long:ok", "writes=1 ctscope=0", 1, true },
@@ -2984,24 +2987,25 @@ static void scoped_list_checks(void)
 {
 	static char down[400][40];
 	char err[120], script[80];
-	for (unsigned last = 170; last <= 190; last++) {
+	for (unsigned last = 170; last <= 200; last++) {
 		sim_reset(sim_geom_find("160x120i5"), SIM_MAP_K);
-		snprintf(script, sizeof script, "contacts:%u ctscope:31,2 ctscope:160,2 ok 1", last);
+		snprintf(script, sizeof script, "contacts:%u ctscope:31,2 ctscope:160,2 ctscope:187,2 ok 1", last);
 		if (!sim_run(script, err, sizeof err)) {
 			printf("FAIL scoped list %u: %s\n", last, err);
 			fails++;
 			return;
 		}
-		// New contact, Show all, the 30 built-in ones, then the numbers up to last but every third and the two left out
+		// New contact, Show all, the 30 built-in ones, then the numbers up to last but every third and the three left
+		// out, one of them past the rows the filter keeps
 		unsigned want = 2u + 30u, n = 0;
 		for (unsigned i = 31; i <= last; i++)
-			want += i % 3u != 0 && i != 31 && i != 160;
+			want += i % 3u != 0 && i != 31 && i != 160 && i != 187;
 		bool ok = true;
 		do {
 			snprintf(down[n++], sizeof down[0], "%s", ui_app_focus_label());
 			sim_run("down", err, sizeof err);
 		} while (n < 400u && strcmp(ui_app_focus_label(), down[0]) != 0);
-		snprintf(script, sizeof script, "Long %u", last % 3u == 0 ? last - 1u : last);
+		snprintf(script, sizeof script, "Long %u", last == 187 ? 185 : last % 3u == 0 ? last - 1u : last);
 		ok = n == want && strcmp(down[1], "Show all contacts") == 0 && strcmp(down[2], "USA") == 0 &&
 			strcmp(down[n - 1u], script) == 0;
 		for (unsigned i = n; ok && i-- > 0;) {
