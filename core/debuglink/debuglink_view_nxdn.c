@@ -24,6 +24,9 @@ void debuglink_view_nxdn(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "nxdn.ready=%u\n", radio_nxdn_ready());
 	dl_text(t, "nxdn.ran=%u\nnxdn.src=%u\nnxdn.dst=%u\nnxdn.emergency=%u\nnxdn.tx=%u\nnxdn.deny=%u\n", n->ran, n->src,
 		n->dst, n->emergency, n->tx, v->tx_deny);
+#if CONFIG_NXDN_OTA_ALIAS
+	dl_text(t, "nxdn.alias=%s\n", n->alias);
+#endif
 	// What the board's provider gives the rate in force (AIR_FIT_*: 1 receive, 2 transmit, 4 soft values, 32 rate
 	// doubled, 32768 untested), each rate's too
 	dl_text(t, "nxdn.fit=%u\nnxdn.fit4800=%u\nnxdn.fit9600=%u\n", n->fit, (unsigned)radio_nxdn_fit(false),

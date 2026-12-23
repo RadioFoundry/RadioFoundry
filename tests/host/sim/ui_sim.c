@@ -32,7 +32,7 @@
 //   fmrx / fmrxend      an FM signal opens / closes the squelch
 //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
 //                       (both not played); p25rxend ends it
-//   nxdnrx:<src>,<dst>[,e|p]    an NXDN call: e scrambled and muted, p scrambled and played
+//   nxdnrx:<src>,<dst>[,<kind>[,<alias>]]  an NXDN call: e scrambled and muted, p scrambled and played
 //   ysfrx:<call>,<dgid>[,w|o|v|d|e] a YSF call: w VW, e our own echoed, o another DG-ID (not played), v not DN voice (not played), d a data
 //                               transmission (room data: shown, no voice)
 //   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
@@ -3960,6 +3960,12 @@ static bool run_token(char *t, char *err, size_t len)
 			(kind == 'e' ? 0 : RADIO_NXDN_PLAYED));
 		view.nxdn.src = (uint16_t)src;
 		view.nxdn.dst = (uint16_t)dst;
+#if CONFIG_NXDN_OTA_ALIAS
+		const char *alias = strchr(arg, ',');
+		alias = alias ? strchr(alias + 1, ',') : NULL;
+		alias = alias ? strchr(alias + 1, ',') : NULL;
+		snprintf(view.nxdn.alias, sizeof view.nxdn.alias, "%s", alias ? alias + 1 : "");
+#endif
 		view.state = RS_RX;
 		view.rssi_dbm = -84;
 		changed();

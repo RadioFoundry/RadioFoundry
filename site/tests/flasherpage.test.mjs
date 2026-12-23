@@ -340,7 +340,7 @@ const sentFeatures = (p) => allSent(p)[0];
 
 // features= as a radio running the build sent it: a custom build with P25 off (P25 trunking and Phase 2 go with it), from
 // before YSF, its off= too long for the reply. The names features= can carry are the site build's own (repo.py)
-const NO_P25 = { preset: "custom", off: null, time: 1797290309, features: "NXDN,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,"
+const NO_P25 = { preset: "custom", off: null, time: 1797290309, features: "NXDN,NXDN_SCRAMBLER,NXDN_OTA_ALIAS,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,"
 	+ "DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,"
 	+ "DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,SFR,HOTSPOT,HOTSPOT_SPLIT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,"
 	+ "NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,NET_USRP,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,"
@@ -363,8 +363,8 @@ test("a custom build without off= is Not known, and Edit Build starts with the f
 	};
 	const off = (on) => full.filter((n) => !on.includes(n)).sort();
 	assert.deepEqual(off(await build(NO_P25.features)), ["P25", "P25_PHASE2", "P25_TRUNK"], "what the radio lacks, and nothing newer");
-	const noNxdn = NO_P25.features.replace("NXDN,NXDN_SCRAMBLER,", "P25,P25_TRUNK,");
-	assert.deepEqual(off(await build(noNxdn)), ["NXDN", "NXDN_SCRAMBLER"]);
+	const noNxdn = NO_P25.features.replace("NXDN,NXDN_SCRAMBLER,NXDN_OTA_ALIAS,", "P25,P25_TRUNK,");
+	assert.deepEqual(off(await build(noNxdn)), ["NXDN", "NXDN_OTA_ALIAS", "NXDN_SCRAMBLER"]);
 });
 
 test("an update of a preset that lost a feature says so in one line, and Edit Build keeps the feature", async () => {
