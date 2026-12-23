@@ -52,6 +52,7 @@ typedef enum
 #define SFR_QUEUE_SIZE				16			// bursts waiting for the outbound slot (repeats and network)
 #define SFR_REPEAT_DELAY_MS			90			// the HR-C6000 can't repeat in the next slot: the one after, 90 ms later
 #define SFR_DATA_HOLD_GAP_MS		130U		// a held data call (sfrEngine_t.rfHold) is over after this long without a burst
+#define SFR_PI_HOLD_MS				360U		// a voice header waits this long at most for the PI header (sfrEngine_t.rfPiHold)
 
 // Channel codeplug encoding (the CPS doesn't know these; set on the radio, Channel details):
 //   flag 1 (offset 0x26) bit 0x02: SFR set for this channel (the other two bytes are only read with it)
@@ -208,6 +209,8 @@ typedef struct
 	bool        rfVoice;		// the call is a voice call (a voice header, PI header or voice burst taken in it)
 	bool        rfHold;			// a data call (CSBK, data header, blocks) being heard: not sent until it's over, so it's
 								// heard with the repeater not keyed (its receiver reports bit errors while it sends)
+	bool        rfPiHold;		// an encrypted call's voice header heard, its PI header not yet: nothing sent until then
+	bool        rfLate;			// such a call goes out later than 90 ms: a burst lost in it keeps its slot (txSkipped)
 	bool        noDataHold;		// set by the glue: data calls repeated as they're heard, 90 ms later (no rfHold)
 
 	// The network stream (hotspot)
@@ -221,6 +224,8 @@ typedef struct
 	uint32_t    lastTrafficMs;	// start of the current hang: the last queued traffic burst sent
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
+	uint8_t     txNext;			// rfLate: the call's next voice burst (0-5)
+	uint8_t     txSkipped;		// rfLate: slots left empty since its last burst
 	bool        hangVoice;		// the last traffic was voice with a known LC: repeat its terminator through the hang
 } sfrEngine_t;
 
@@ -239,6 +244,12 @@ uint8_t       sfrEngineSpace(const sfrEngine_t *e);
 static inline bool sfrEngineRfBusy(const sfrEngine_t *e)
 {
 	return e->rfBusy;
+}
+
+// Keyed for the hang time only
+static inline bool sfrEngineInHang(const sfrEngine_t *e)
+{
+	return e->keyed && !e->rfCall && !e->netStream && (e->count == 0);
 }
 
 static inline bool sfrEngineKeyed(const sfrEngine_t *e)

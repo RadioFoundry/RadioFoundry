@@ -179,7 +179,7 @@ static void make_tx(sfrRunner_t *r, const sfrBurst_t *b, bool idle, dmr_tx_burst
 
 	memset(&t, 0, sizeof(t));
 	t.sync_override = to_family(sfrOutboundSync(&r->eng.cfg));
-	if (idle && r->eng.rfCall) {
+	if (idle && sfrEngineRfBusy(&r->eng)) {
 		t.kind = DMR_BURST_EMPTY;	// a gap inside the inbound call: no idle burst, the slot is received (gotchas 14.4)
 		r->stats.tx_gaps++;
 	} else if (idle) {
@@ -237,7 +237,8 @@ static bool has_placeholder(const sfrRunner_t *r)
 // goes out 90 ms after the inbound burst (gotchas 14.3) instead of behind them
 static void fill_gaps(sfrRunner_t *r, uint32_t now_ms)
 {
-	while ((r->modem->tx_fill != NULL) && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0) && has_placeholder(r)) {
+	// Not in a call that goes out later (rfLate): its placeholders are the slots of lost bursts
+	while ((r->modem->tx_fill != NULL) && !r->eng.rfLate && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0) && has_placeholder(r)) {
 		sfrBurst_t b;
 		dmr_tx_burst_t t;
 
@@ -344,7 +345,9 @@ void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms)
 		try_key(r, now_ms);
 	}
 	fill_gaps(r, now_ms);
-	while ((r->state == SFR_RUN_KEYED) && (r->in_modem < SFR_RUNNER_IN_MODEM) && (r->modem->tx_queue_space() > 0)) {
+	// One less in the hang time: the repeater is then off in time for a call it holds (rfHold, rfPiHold)
+	while ((r->state == SFR_RUN_KEYED) &&
+	       (r->in_modem < (sfrEngineInHang(&r->eng) ? SFR_RUNNER_IN_MODEM - 1 : SFR_RUNNER_IN_MODEM)) && (r->modem->tx_queue_space() > 0)) {
 		uint8_t before = r->in_modem;
 
 		next_slot(r, now_ms);

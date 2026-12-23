@@ -898,24 +898,34 @@ static void check_burst_f(unsigned from, const uint8_t field[4])
 	CHECK(n >= 2);
 }
 
+static uint32_t pi_slot, last_sent;	// the PI header heard; our last burst on air before it
+
 static void rx_call_end(const uint8_t *pi, bool terminator)
 {
-	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
-	rx_then_wait();
+	uint8_t lc[9];
+
+	memcpy(lc, LC1, 9);
+	lc[2] = pi != NULL ? DMR_SVC_PRIVACY : 0;
+	for (int h = 0; h < 3; h++) {
+		rx_lc(DMR_BURST_VOICE_LC_HEADER, lc, 1, DMR_SYNC_TS1);
+		rx_then_wait();
+	}
 	if (pi != NULL) {
 		dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_TS1, .cc = 1, .ts = 1, .crc_ok = true,
 				  .in_step = true, .len = 12, .rssi_dbm = -80 };
 
 		memcpy(b.payload, pi, 12);
+		pi_slot = sim.slot;
+		last_sent = sim.air_count != 0 ? sim.air[sim.air_count - 1].slot : 0;
 		sim_rx(&b);
 		rx_then_wait();
 	}
 	for (int k = 0; k < 12; k++) {
-		rx_voice((uint8_t)(k % 6), (uint8_t)(0x10 * (k / 6) + k), LC1, 1);
+		rx_voice((uint8_t)(k % 6), (uint8_t)(0x10 * (k / 6) + k), lc, 1);
 		rx_then_wait();
 	}
 	if (terminator) {
-		rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+		rx_lc(DMR_BURST_TERMINATOR_LC, lc, 1, DMR_SYNC_TS1);
 		rx_then_wait();
 	}
 }
@@ -937,6 +947,11 @@ static void test_encrypted_call(void)
 
 	CHECK(p >= 0 && memcmp(sim.air[p].payload, pi, 12) == 0);
 	check_burst_f(0, field);
+	CHECK(sim.air[0].slot > pi_slot && p == 1);	// nothing sent before the PI header was heard, then one header
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 12 && sim.empty_slots <= 1);
+	for (int k = 1; k < 12; k++) {	// an empty slot may follow the PI header, none falls in the voice
+		CHECK(sim.air[p + 1 + k].slot - sim.air[p + k].slot == 2);
+	}
 
 	unsigned from = sim.air_count;
 
@@ -944,6 +959,13 @@ static void test_encrypted_call(void)
 	slots(6);
 	CHECK(sim.tx_begins == 1);	// one transmission
 	check_burst_f(from, null_f);
+
+	// An AES call in its hang: the repeater is off well before the PI header
+	from = sim.air_count;
+	rx_call(pi);
+	slots(6);
+	CHECK(sim.tx_begins == 2 && pi_slot - last_sent >= 4);
+	check_burst_f(from, field);
 	slots(60);
 
 	// The clear call's header missed: repeated from its embedded LC, it doesn't carry the AES call's key either. The

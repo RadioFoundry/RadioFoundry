@@ -131,11 +131,18 @@ voice RAM, and every frame of every call reads the same stale bytes: silence (`v
 errors a frame, every other counter clean. Two boards found it and set 0 in their board config; a third kept the driver's
 old default of 1 and played every DMR call silent (bench speech: peak 6 with 1, 32768 with 0). Rule: 0 is the driver default; `test_dmr_voice_speech` checks the peak, a frame counter can't.
 
-**14.17 A PI header is lost in the repeater.** The repeater keys 90 ms after the call's first voice LC header, so the PI
-header that follows the headers is always heard while keyed, and its info bytes can come out wrong (14.1). The runner
-drops a PI header whose CRC fails. A voice LC header can be rebuilt from the call's LC; the key ID and MI of a PI header
-are nowhere else in the repeater. The repeated copy then has no PI header, and burst F names no key, so a receiver that
-hears only the repeat has to join as a late entry. On a board whose receiver settles after each of our bursts this hit
-every AES call, and cost about one voice frame in seven of every call, clear ones too. Clear voice hides it: the frames
-are concealed. Rule: check a repeater with the voice frames lost and an encrypted call, not only with audio that plays;
-such a board sets `BOARD_RX_SETTLES` ([modem-hrc7000.md](../modem-hrc7000.md) 5.4).
+**14.17 The repeater keys after a PI header, not before.** A repeater that keys 90 ms after the first voice LC header
+hears the PI header while it sends, and the info bytes can come out wrong (14.1). The key ID and MI are nowhere else in
+the repeater, so the repeat had no PI header, burst F named no key, and a receiver hearing only the repeat had to join
+as a late entry. On an HR_C7000 the call also lost its first 0.7-0.8 s of voice after such a PI header
+([modem-hrc7000.md](../modem-hrc7000.md) 5.3). Rule: a voice LC header with the privacy bit in its service options is
+held, and the repeater keys at the PI header, or at the first voice burst if no PI header was read, or 360 ms after the
+header if neither came (`SFR_PI_HOLD_MS`). A repeater in its hang time stops sending for it. The call then goes out
+later than 90 ms, so a lost burst must keep its slot: bursts waiting in the queue would close up, and a receiver counts
+the superframe on and decrypts with the wrong part of the keystream. Clear calls and calls heard from the middle are
+not held.
+
+**14.18 A receiver that settles after each of our bursts** costs a repeater about one voice frame in seven of every
+call. Clear voice hides it: the frames are concealed. Rule: check a repeater with the voice frames lost and an encrypted
+call, not only with audio that plays; such a board sets `BOARD_RX_SETTLES`
+([modem-hrc7000.md](../modem-hrc7000.md) 5.4).

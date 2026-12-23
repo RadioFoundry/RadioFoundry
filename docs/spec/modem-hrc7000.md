@@ -743,6 +743,12 @@ Measured on air in the SFR repeater role, while keyed, the HR_C7000 can stop upd
 about 1.3 s into a repeated over. Reports continue with the same stale RAM and checksum, so up to about nine inbound
 voice bursts are not repeated. The cause is
 not known; the driver drops the stale reports, and the SFR runner can rejoin the open call when fresh RAM returns.
+A longer gap, about 13 bursts, followed a PI header heard while keyed that the chip reported with a bad CRC, in every
+such over recorded; it did not come in overs whose PI header the chip read, nor in clear calls. The SFR therefore
+keys after the PI header (gotchas 14.17).
+
+A burst A the chip reports by its sync restarts the count (`hrc_voice_seq_by_count`). Without that, a count that went
+wrong in a gap stays one burst off for the rest of the over: clear voice still plays, encrypted voice is noise.
 
 ### 5.4 The receive tap
 
@@ -776,15 +782,16 @@ bits.
 the soft values of the burst heard next start small and reach full size about
 halfway through it (measured, one repeater, both levels tried). The signs are right from the first symbol. The chip
 tells an outer symbol from an inner one at a fixed size of 16, so it reads the first outer symbols as inner ones: a bit
-error in most of them, enough to lose the first voice frame and a PI header. With `BOARD_RX_SETTLES` the driver
-slices those bursts again from RX 0x1C8 (`rx_settle`):
+error in most of them, enough to lose the first voice frame. With `BOARD_RX_SETTLES` the driver slices that frame
+again from RX 0x1C8 (`rx_settle`). Control bursts are left as the chip read them: an SFR hears a call's PI header
+before it keys (gotchas 14.17).
 
 | What | How |
 |---|---|
-| Which bursts | the one heard in the slot right after ours, also when our next slot was left empty: the first 36 symbols of a voice burst (its first frame), and all 98 of a 12-byte control burst with a bad CRC |
-| A symbol's two bits | the first is the sign, b6; the second is 1 for a size over 3 + k / 4 at symbol k, over 16 from symbol 52 on |
+| Which bursts | a voice burst heard in the slot right after ours, also when our next slot was left empty: its first 36 symbols (the first frame) |
+| A symbol's two bits | the first is the sign, b6; the second is 1 for a size over 3 + k / 4 at symbol k |
 | Not when settled | the sizes of the first 12 symbols add up to more than 96: 28 to 77 were recorded while the receiver settles, 118 to 221 at full size |
-| Checks | the sign of every symbol over size 2 must match the chip's payload (voice) or the first area, RX 0x48 (control), or the area holds another burst. All did in every burst recorded. A control burst must also decode as a BPTC, and the second area must have changed since the last control burst, as both areas can keep an old one. The burst keeps its bad CRC flag, and the receiver checks the checksum itself |
+| Checks | the sign of every symbol over size 2 must match the chip's payload, or the area holds another burst. All did in every burst recorded |
 
 The `soft` diagnostics line counts them as `r`. Both areas held the same burst in every recording made while sending,
 all on chip slot 1.

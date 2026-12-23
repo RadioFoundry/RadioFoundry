@@ -21,7 +21,7 @@ the keyed voice-RAM limit. See the [feature matrix](../feature-matrix.md) for ea
 
 | Layer | File | What it does |
 |---|---|---|
-| Logic | `core/dmr/sfr.c` | roles, channel settings, framing, the repeat queue and its rules (`sfrEngine_t`: RF priority, TOT, data hold, hang), voice dedup, late entry, the uplink rules, checksums, version suffix, the MMDVM trigger. No hardware |
+| Logic | `core/dmr/sfr.c` | roles, channel settings, framing, the repeat queue and its rules (`sfrEngine_t`: RF priority, TOT, data hold, PI header hold, hang), voice dedup, late entry, the uplink rules, checksums, version suffix, the MMDVM trigger. No hardware |
 | Runner | `core/dmr/sfrRunner.c` | the repeater roles on any modem behind `hal_dmr_modem_t`: received bursts filtered and fed to the engine, the outbound slot kept fed, an optional uplink to a host |
 | MMDVM SFR | `core/hotspot/hotspotSfr.c` | the MMDVM extension (version suffix, status flag 0x80, the space bytes, 108 extra status bytes, command 0xD5) and `hotspot.c`'s other mode (`hotspot_alt_t`) |
 | Standalone SFR | `core/radio/radio_sfr.c`, `core/radio/radio_sm.c`, `core/dmr/call/dmr_call.c` | a channel's role from its codeplug bytes; the repeater roles run the runner instead of the call stack; the user roles are the call stack's SFR user mode |
@@ -59,13 +59,18 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     call's inbound color code instead of the unreliable EMB color code, with a 2 s rejoin window while the RF LC is
     still known;
   - keyed aligned to the inbound call (`DMR_TIMING_ALIGNED`, the outbound TS) when one is being heard, else on its own
-    slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem, one engine
-    decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
-    empty and is received, never an idle burst, which corrupts the inbound burst decoded next to it (gotchas 14.4,
-    `sfr.tx_gaps`); a burst heard while such placeholders wait in the modem takes the oldest one's slot (`tx_fill`),
-    so it still goes out 90 ms later; after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill
-    its configured hang, then the repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and
-    beacons; `DMR_EV_TX_REJECTED` unkeys.
+    slot clock (`DMR_TIMING_OWN`), always impolite (gotchas 1.8); two bursts kept queued in the modem (one in the hang
+    time, so the repeater is off in time for a call it holds), one engine decision per outbound slot; a gap inside an
+    inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays empty and is received, never an idle burst, which
+    corrupts the inbound burst decoded next to it (gotchas 14.4, `sfr.tx_gaps`); a burst heard while such placeholders
+    wait in the modem takes the oldest one's slot (`tx_fill`), so it still goes out 90 ms later;
+  - an encrypted call is held from its voice header until its PI header (gotchas 14.17): the repeater hears the PI
+    header with its transmitter off, then sends one header, the PI header and the voice. Without a PI header the call
+    starts at its first voice burst, or 360 ms after the header. Such a call goes out later than 90 ms, and the slot
+    of a lost burst stays empty in it, so the superframe positions hold;
+  - after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill its configured hang, then the
+    repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and beacons; `DMR_EV_TX_REJECTED`
+    unkeys.
 - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
   measure the site (`sfrRunnerSetBeacon`, `hotspot_sfr_set_beacon`; `dmr-roaming.md` 7). Traffic has priority. The

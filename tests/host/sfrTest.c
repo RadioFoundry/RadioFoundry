@@ -789,6 +789,85 @@ static void testDataHold(void)
 	CHECK(!sfrEngineEndHang(&e), "not keyed");
 }
 
+// An encrypted call is held until its PI header: its receiver hears it with the repeater not sending. Bursts are heard
+// each 60 ms, and the outbound slot asked 30 ms after each. t: the talker's bursts, '.' one not heard; want: what goes
+// out from the slot after the first burst on, '.' nothing sent, '-' a slot left empty in the call
+static void privacyCase(const char *what, bool privacy, bool hang, const char *t, const char *want)
+{
+	static const char VOICE[] = "abcdef";
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_AUTO, 0);
+	uint8_t lc[9];
+	char got[64] = "";
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint32_t now = 90000;
+
+	memcpy(lc, LC1, 9);
+	lc[2] = privacy ? 0x40 : 0;
+	sfrEngineInit(&e, &cfg);
+	if (hang)
+	{
+		b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+		sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+		b = data(DMR_TYPE_TERMINATOR_LC, LC2);
+		sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now + 60);
+		for (int n = 0; n < 4; n++)
+		{
+			CHECK(sfrEngineInHang(&e) == (n > 1), "%s: hang (%d)", what, n);
+			CHECK(sfrEngineOutboundSlot(&e, now + 90 + 60 * n, &out) == SFR_TX_BURST, "%s: before it (%d)", what, n);
+		}
+		now += 360;
+	}
+	for (size_t n = 0; n < strlen(want); n++, now += 60)
+	{
+		char c = (n < strlen(t)) ? t[n] : '.';
+		const char *v = strchr(VOICE, c);
+
+		if (c != '.')
+		{
+			b = (v != NULL) ? voice((uint8_t)(v - VOICE), (uint8_t)n) :
+				data((c == 'H') ? DMR_TYPE_VOICE_LC_HEADER : (c == 'P') ? DMR_TYPE_PI_HEADER : DMR_TYPE_TERMINATOR_LC,
+				     (c == 'P') ? NULL : lc);
+			CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now) == SFR_RX_REPEATED, "%s: burst %u", what, (unsigned)n);
+		}
+		switch (sfrEngineOutboundSlot(&e, now + 30, &out))
+		{
+			case SFR_TX_BURST:
+				got[n] = (out.kind == SFR_BURST_VOICE) ? VOICE[out.type] : (out.type == DMR_TYPE_VOICE_LC_HEADER) ? 'H' :
+					(out.type == DMR_TYPE_PI_HEADER) ? 'P' : 'T';
+				break;
+			case SFR_TX_IDLE:
+				got[n] = '-';
+				break;
+			case SFR_TX_END:
+				got[n] = 'E';
+				break;
+			default:
+				got[n] = '.';
+				break;
+		}
+	}
+	CHECK(strcmp(got, want) == 0, "%s: sent %s, not %s", what, got, want);
+}
+
+static void testPrivacyHold(void)
+{
+	privacyCase("clear call", false, false, "HHHabcdefabcT", "HHHabcdefabcT");
+	privacyCase("PI header heard", true, false, "HHHPabcdefabcT", "...HPabcdefabcT");
+	privacyCase("PI header lost", true, false, "HHH.abcdefabcT", "....HabcdefabcT");
+	privacyCase("no PI header", true, false, "HHHabcdefabcT", "...HabcdefabcT");
+	privacyCase("PI header heard, A lost", true, false, "HHHP.bcdefabcT", "...HP-bcdefabcT");
+	privacyCase("lost in the call", true, false, "HHHPabc.efabcdefabcT", "...HPabc-efabcdefabcT");
+	privacyCase("two lost in the call", true, false, "HHHPabc..fabcdefabcT", "...HPabc--fabcdefabcT");
+	privacyCase("the last burst but one lost", true, false, "HHHPabcdefabc.eT", "...HPabcdefabc-eT");
+	privacyCase("a second header only", true, false, ".HHPabcdefT", "...HPabcdefT");
+	privacyCase("first heard at the PI header", true, false, "PabcdefT", "PabcdefT");
+	privacyCase("headers only", true, false, "HHHHHHHHHabcT", "......HHHabcT");
+	privacyCase("one header, then nothing", true, false, "H", "......HTT");
+	privacyCase("in the hang of a call", true, true, "HHHPabcdefT", "E..HPabcdefT");
+	privacyCase("a clear one in the hang", false, true, "HHHabcdefT", "HHHabcdefT");
+}
+
 // A resync drops what's queued but keeps the call (its LC, busy)
 static void testFlush(void)
 {
@@ -834,6 +913,7 @@ int main(void)
 	testFlush();
 	testDataThenVoice();
 	testDataHold();
+	testPrivacyHold();
 	testLcGuess();
 	testRaw();
 	testCrc();
