@@ -2135,15 +2135,20 @@ run-cpedit: codeplugEditTest codeplugPowerMigrateTest
 	./codeplugPowerMigrateTest
 .PHONY: run-cpedit
 
-# A contact's scope: the shared vectors, the name lookup's order, the searches for a call blind to it
-TESTS   += contactScopeTest
+# A contact's scope: the shared vectors, the name lookup's order, the searches for a call blind to it. NoLookup: without
+# CONFIG_CONTACT_SCOPE, the same bytes read, kept and written
+TESTS   += contactScopeTest contactScopeTestNoLookup
 
 contactScopeTest: contactScopeTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h) ../vectors/contact-scope.txt
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ contactScopeTest.c $(CPEDIT)
 
+contactScopeTestNoLookup: contactScopeTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h) ../vectors/contact-scope.txt
+	$(CC) $(CFLAGS) -DCONFIG_CONTACT_SCOPE=0 -I$(ROOT)/hal -I. -Wshadow -o $@ contactScopeTest.c $(CPEDIT)
+
 run: run-ctscope
-run-ctscope: contactScopeTest
+run-ctscope: contactScopeTest contactScopeTestNoLookup
 	./contactScopeTest
+	./contactScopeTestNoLookup
 .PHONY: run-ctscope
 
 # The codeplug settings area: keyed values, unknown keys kept, invalid and newer areas, power cuts during a write

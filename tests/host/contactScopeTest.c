@@ -159,6 +159,7 @@ static const char *name_of(uint32_t id, bool group, uint8_t mode, uint8_t system
 	return codeplug_contact_find_name(id, group, mode, system, &c) ? c.name : "-";
 }
 
+#if CONFIG_CONTACT_SCOPE
 // The same number as a contact of this system, of this mode, of every mode and of another mode, in all 24 slot orders
 static void test_lookup_order(void)
 {
@@ -198,6 +199,18 @@ static void test_lookup_order(void)
 	CHECK(strcmp(name_of(77, true, CONTACT_SCOPE_P25, CODEPLUG_SYSTEM_NONE), "High") == 0);
 	CHECK(strcmp(name_of(0, true, CONTACT_SCOPE_P25, CODEPLUG_SYSTEM_NONE), "-") == 0);
 }
+
+#else
+// Without the switch the first contact with the number names it, whatever its scope
+static void test_lookup_order(void)
+{
+	fresh();
+	put(2, "Low", 77, CONTACT_GROUP, 0, CONTACT_SCOPE_NXDN);
+	put(33, "High", 77, CONTACT_GROUP, 0, CONTACT_SCOPE_P25);
+	CHECK(strcmp(name_of(77, true, CONTACT_SCOPE_P25, 5), "Low") == 0);
+	CHECK(strcmp(name_of(77, false, CONTACT_SCOPE_P25, 5), "-") == 0);
+}
+#endif
 
 // A system deleted: its contacts read as every mode's, with their bytes kept through an edit of the name; the system
 // back, so is the scope. A system scope is its mode's for the timeslot and the lists
