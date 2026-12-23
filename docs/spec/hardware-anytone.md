@@ -320,6 +320,18 @@ With no name found, a side goes by its RF chips. A QA4818N behind a WX4818N LO i
 and values; any other side as the other models, so a WX4818N transceiver has 49.95 / 46.35 and a QA4818N 38.85 / 38.55.
 The diagnostics' last line and the support info show the name and the IFs in use (`578UV2A IF 49.95/46.35`).
 
+### Standby (AT-D578UV)
+
+The radio can't cut its own supply, so "off" is a standby that ends when the power button is held for a second. The
+switched rail (PE0) carries the RF chips, the backlight and part of the audio. The baseband has its own supply enable
+(PA8), so the rail going down doesn't stop it. Switching off (`boards/d578uv/power_d578uv.c`) does this in order:
+
+1. Transmitter off, speaker amplifier muted (PA7 high, held through the standby).
+2. Baseband supply off, its lines low.
+3. Shift register outputs off, then the rail.
+4. The lines to the RF chips, the serial device beside them, the GPS receiver and the Bluetooth module are released, so
+   that no high level feeds an unpowered chip through its input.
+
 ### WX4818N calibration block (D578UV PLUS)
 
 The WX4818N has its own calibration block, in the same NAND calibration copy as the rest: copy base + `0x680`, 0x30 bytes,

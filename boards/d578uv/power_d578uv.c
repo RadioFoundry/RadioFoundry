@@ -35,9 +35,24 @@ static void init(void)
 	mcu_adc_init();
 }
 
+// The lines to the chips that lose their supply, no longer driven: a high level would feed a chip through its input
+static void release_lines(void)
+{
+	mcu_pin_analog(PIN_RF_CS0);
+	mcu_pin_analog(PIN_RF_CS1);
+	mcu_pin_analog(PIN_RF_CS2);
+	mcu_pin_analog(PIN_RF_CS3);
+	mcu_pin_analog(PIN_AUX_CS);
+	mcu_pin_analog(PIN_RF_SCLK);
+	mcu_pin_analog(PIN_RF_SDIO);
+	mcu_pin_analog(PIN_GPS_TX);
+	mcu_pin_analog(PIN_BT_TX);
+}
+
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
-// the switched rail (backlight, RF chips, audio) down, then nothing but the power key: a one second hold restarts the
-// radio. The scheduler stays held, so no task drives the unpowered chips
+// the speaker amplifier muted (a sound may be playing), the baseband off (its supply isn't on the rail: left on, it
+// runs on through the standby), the switched rail (backlight, RF chips, audio) down, then nothing but the power key:
+// a one second hold restarts the radio. The scheduler stays held, so no task drives the unpowered chips
 static void latch(bool on)
 {
 	if (on) {
@@ -46,8 +61,13 @@ static void latch(bool on)
 	}
 	vTaskSuspendAll();
 	board_rf_safe();
+	mcu_pin_write(PIN_SPK_MUTE, true);
+#if CONFIG_DMR
+	d578uv_modem_off();
+#endif
 	d578uv_outputs_off();
 	mcu_pin_write(PIN_RAIL, false);
+	release_lines();
 	bool released = false;
 	uint32_t polls = 0;
 	for (;;) {
