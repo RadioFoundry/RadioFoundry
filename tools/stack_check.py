@@ -849,8 +849,10 @@ class CModel:
             if k in seen:
                 continue
             seen.add(k)
-            if k[0] == "m" and self.scalar_member(k[1], k[2]):
-                continue	# a number: what is stored into it is no function (a radio's power level)
+            # A number: what is stored into it is no function (a radio's power level). Never the pointer that is called:
+            # a number there means two files name different types alike (sink_t), so its stores are still followed
+            if k != key and k[0] == "m" and self.scalar_member(k[1], k[2]):
+                continue
             for ref in self.binds.get(k, ()):
                 if ref[0] == "fns":
                     out.update(ref[1])
@@ -1704,6 +1706,17 @@ def self_test():
         check(stored("a == b") == [] and stored("a->x < b->y") == [] and stored("a && b") == [] and stored("!a") == [],
               "a comparison or a logical operator stores a number, not a pointer")
         check(stored("a->go") == ["go"] and stored("(cb_t)a") == ["a"], "a plain chain or a cast is stored as before")
+        # a type named by a macro, a number member between two pointers, and a call through what looks like a number
+        fm = FileText("m.c", "typedef struct {\n\tvoid (*power)(void);\n} a_gps_t;\n#define gps_t a_gps_t\n"
+                      "typedef struct {\n\tuint8_t level;\n} view_t;\nvoid f(const gps_t *g)\n{\n\tg->power();\n}\n")
+        model.scan_types(fm)
+        power = model.chain_key(fm, fm.code.index("g->power"), "g->power")
+        check(power == ("m", model.resolve_type("a_gps_t"), "power"), "a type named by a macro: %s" % (power,))
+        level = ("m", model.resolve_type("view_t"), "level")
+        model.bind(level, ("fns", ("t.c:leaf",)))
+        model.bind(power, ("key", level))
+        check(model.targets(power) == set(), "stores into a number member are not followed")
+        check(model.targets(level) == {"t.c:leaf"}, "a call through a member taken for a number keeps its targets")
         t = Table()
         t.ptr["go"] = ["leaf"]
         an3 = Analysis(g, model, t, DEFAULT_LIB_BYTES)
