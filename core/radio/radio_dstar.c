@@ -579,8 +579,8 @@ static void dstar_tx_clear(void)
 		// The command went out: the next transmission is the channel's (or the for-now choice) again
 		once_sent = false;
 		ur_once[0] = 0;
-		ur_changed();
 	}
+	ur_changed();	// and a UR chosen or dropped while this one was on the air is the next one's
 }
 
 static bool dstar_tx_failed(void)

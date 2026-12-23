@@ -13288,6 +13288,20 @@ static void test_dstar(void)
 	dfar_begin(0, "W1FAR", NULL);
 	dstar_over(600);
 	CHECK(dfield(dfar_heard.call.h.ur, "W1DAT") && v->ur_mode == RDSTAR_UR_REPLY);	// stays for the next one
+	// Dropped in the middle of a transmission: that one's header is what went out, the next one's is the channel's
+	dfar_begin(0, "W1FAR", NULL);
+	req(RREQ_PTT, 1);
+	run(300);
+	radio_req_dstar_ur(RDSTAR_UR_CHANNEL, NULL);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 300 && (sm.view.state == RS_TX || hw.keyed); i++)
+		run(10);
+	run(100);
+	CHECK(dfield(dfar_heard.call.h.ur, "W1DAT"));
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(400);
+	CHECK(dfield(dfar_heard.call.h.ur, "CQCQCQ"));
+	radio_req_dstar_ur(RDSTAR_UR_REPLY, NULL);
 	radio_req_clear_temporary();
 	CHECK(strcmp(v->tx_ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
 
