@@ -1583,7 +1583,7 @@ static void test_voice(void)
 
 // --- The DMR engine, on a fake chip ---
 
-#define SENT_MAX 64
+#define SENT_MAX 128
 static struct {
 	uint8_t pkt[SCT_RX_MAX];
 	uint16_t len;
@@ -2172,15 +2172,47 @@ static void test_dmr_burst_f(void)
 	frame_ok(t + 64);
 	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == slots + 1);
 	m->tx_abort();
+
+	// That refusal could have been the voice start's, so the chip may have the key: the next clear call clears it. An
+	// answer as late to the clearing packet proves nothing either, one in time does
+	i = voice_queued(&t, NULL);
+	CHECK(nsent == i + 1 && is_burst_f(i, 0));
+	check_voice_start(t, i, 1);
+	frame_ok(t + 62);
+	m->tx_abort();
+	i = voice_queued(&t, NULL);
+	CHECK(nsent == i + 1 && is_burst_f(i, 0));
+	frame_ok(t + 12);
+	check_voice_start(t, i, 1);
+	m->tx_abort();
 	i = voice_queued(&t, NULL);
 	check_voice_start(t, i, 0);
 	m->tx_abort();
+
+	// Never answered: the next transmission's first answer is its header's, not the field's
+	i = voice_queued(&t, &pi);
+	check_voice_start(t, i, 1);
+	m->tx_abort();
+	slots = count_ev(DMR_EV_TX_SLOT_STARTED);
+	i = voice_queued(&t, NULL);
+	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == slots + 1 && nsent == i + 1 && is_burst_f(i, 0));
+	m->tx_abort();
+
+	// The link slipped with the voice start out: that frame is lost too, and the call ends
+	static const uint8_t slip[] = { SCT_F_ACK, SCT_ACK_SLIPPED };
+
+	i = voice_queued(&t, &pi);
+	check_voice_start(t, i, 1);
+	chip_packet(slip, 2, SCT_TYPE_CONTROL, t + 64);
+	CHECK(count_ev(DMR_EV_TX_REJECTED) == 1 && !m->is_transmitting());
+	start();
+	slots = 0;
 
 	// Accepted late, then the voice start refused: that one still ends the call
 	i = voice_queued(&t, &pi);
 	check_voice_start(t, i, 1);
 	frame_ok(t + 62);
-	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == slots + 4 && m->is_transmitting());
+	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == slots + 2 && m->is_transmitting());
 	chip_packet(refused, 2, SCT_TYPE_DMR, t + 64);
 	CHECK(count_ev(DMR_EV_TX_REJECTED) == 1 && !m->is_transmitting());
 

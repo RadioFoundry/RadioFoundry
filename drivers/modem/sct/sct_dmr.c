@@ -706,9 +706,12 @@ static bool f_answered(bool ok)
 {
 	if (s.tx == TX_IDLE || (!s.f_wait && !s.f_owed))
 		return false;
+	// A late answer can be the voice start's, with the field's lost: only one in time says what the chip holds. Else a
+	// key it may hold stays marked, and the next clear call clears it
+	if (s.f_wait)
+		s.f_held = ok ? s.f_info != 0 : s.f_was;
 	s.f_wait = false;
 	s.f_owed = false;
-	s.f_held = ok ? s.f_info != 0 : s.f_was;
 	return true;
 }
 

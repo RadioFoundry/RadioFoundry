@@ -281,9 +281,11 @@ modem task can both call in. No RTOS calls and no waits: the host tests run the 
    answered, before the voice's slot, as `43 1F 02 info`: its 11 information bits, big endian. The chip encodes them
    and sends them in every superframe. It is no burst of its own: no slot is counted for it, and the voice starts when
    the chip refuses it or gives no answer in `SCT_DMR_F_WAIT_MS` (20 ms). The first frame answer after that wait is
-   still this packet's, so a late refusal doesn't end the call as a refused voice start does. The next call without a
-   PI header sends 0 once. Measured on the SDR bench: the chip accepted each packet 2 ms after it went, the AES overs
-   had the field in every burst F and the clear overs a null message.
+   still this packet's, so a late refusal doesn't end the call as a refused voice start does. If the chip never
+   answers this packet and then refuses the voice start, the two can't be told apart, and the call goes on without
+   voice. The next call without a PI header sends 0, until the chip answers that packet in time. Measured on the SDR
+   bench: the chip accepted each packet 2 ms after it went, the AES overs had the field in every burst F and the clear
+   overs a null message.
 5. `TX_DONE` comes on the first ACK 0x0A at least a slot after the last frame (an earlier one is another frame's),
    also when it comes before the queue has drained, or `SCT_DMR_DONE_MS` (600 ms) after it. Then WORK_MODE
    receive. `tx_abort` goes back to receive without `TX_DONE`.
