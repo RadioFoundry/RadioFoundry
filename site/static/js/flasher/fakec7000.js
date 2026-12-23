@@ -386,11 +386,11 @@ export class FakeC7000 {
 		// deafCable: nothing the host writes reaches the radio, while the radio is heard (a cable that holds the line);
 		// badWrite: how many of the next WRITEs (op 0x0E) leave a bit wrong in their sector; writeStatus: the status every
 		// WRITE answers instead (0x0F write protected, 0x0C flash busy too long), 0 = none; probeDamage: how many of the
-		// link check's frames (op 0x0E, flag 0x80) arrive damaged (the stub answers BADSUM)
+		// link check's frames (op 0x0E, flag 0x80) arrive damaged (the stub answers BADSUM); lostHellos: which of the next HELLOs get no answer (true, false, ...)
 		this.iapLost = 0;
 		this.iapGarbled = 0;
 		this.faults = { iapRate: 0, flip: 0, misplace: [], silentAfterReset: false, romEcho: false, romNak: false, romAckHigh: false, slowCable: 0, deafCable: false, badWrite: 0,
-			writeStatus: 0, nandEcc: [], iapBlankCal: false, probeDamage: 0, ...faults };
+			writeStatus: 0, nandEcc: [], iapBlankCal: false, probeDamage: 0, lostHellos: [], ...faults };
 		this.rand = rng(11);
 		this.state = "off";		// off | rom | booting | firmware | stub | bfloader
 		this.inb = new Uint8Array(0);
@@ -1031,6 +1031,7 @@ export class FakeC7000 {
 		const crcOf = (sec) => (sec === BLANK_SECTOR ? BLANK_CRC : crc32(sec));
 		const univ = this.loaded.length >= 0xC0 && String.fromCharCode(...this.loaded.subarray(0x80, 0x84)) === "UCFG";
 		const be = (v) => new Uint8Array([v >>> 24, (v >>> 16) & 0xFF, (v >>> 8) & 0xFF, v & 0xFF]);
+		if (op === 0x01 && this.faults.lostHellos.shift()) return 1;
 		if (op === 0x01 && univ) {		// the universal stub: protocol 6 or 7, board and flags echoed, its RAM footprint
 			const run = u32le(this.loaded, 0xB8), end = u32le(this.loaded, 0xBC);
 			this.reply(OK, concat(new TextEncoder().encode("C7STUB"), new Uint8Array([this.stubPass ? 8 : this.stubWrite ? 7 : 6, 0x04, 0x08]), be(0x10000), be(0x0808),

@@ -1006,10 +1006,11 @@ export class Stub {
 	}
 
 	// A stub left running by an earlier run (the radio still in loader mode)
-	async attach() {
+	// retries: for a loader known to run, whose reply a poor link can lose like any other
+	async attach({ retries = 0 } = {}) {
 		await this.drain(300);
 		try {
-			return await this.hello();
+			return await this.hello({ retries });
 		} catch (e) {
 			return null;
 		}
@@ -1446,10 +1447,10 @@ export class Stub {
 	}
 
 	// [[red, green, ms]] played by the radio itself; the status blink resumes after unless repeat or hold
-	async ledSequence(steps, { repeat = false, hold = false } = {}) {
+	async ledSequence(steps, { repeat = false, hold = false, retries = this.retries } = {}) {
 		const payload = [repeat | (hold << 1), steps.length];
 		for (const [r, g, ms] of steps) payload.push((ms >> 8) & 0xFF, ms & 0xFF, r, g);
-		await this.request(0x0A, Uint8Array.from(payload));
+		await this.request(0x0A, Uint8Array.from(payload), { retries });
 	}
 
 	// Soft-reset the SoC: XIP quad off and the reset divider (the soft reset keeps it, and the ROM can't read flash at

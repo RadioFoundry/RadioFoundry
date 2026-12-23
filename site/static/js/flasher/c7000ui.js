@@ -290,7 +290,7 @@ async function backToFirst(c, stub, board) {
 	c.log.add(`the second chip was still in its loader${c.secondStopped ? ", without complete firmware" : ": restarted"}`);
 	const ended = await endPass({ restart: false });
 	const main = mkStub();
-	if (!ended || !(await main.attach())) throw new StubError("the first chip's loader did not take the cable back: turn the radio off and on");
+	if (!ended || !(await main.attach({ retries: main.retries }))) throw new StubError("the first chip's loader did not take the cable back: turn the radio off and on");
 	return main;
 }
 const runsOn = async (stub, board) => (await stub.listensOn()) === C().boards[board].stub_board.uart;
@@ -1784,7 +1784,7 @@ function writeOne() {
 		try {
 			await quiet(c);	// a size count still running (backupView) ends before the write uses the stub
 			// writeProgram reads the radio's state before any step that can fail: every message below decides from it
-			if (!(await c.stub.attach())) throw new StubError(t("flash.c7.write.lost"));
+			if (!(await c.stub.attach({ retries: c.stub.retries }))) throw new StubError(t("flash.c7.write.lost"));
 			// the stub that answers must be the one this chip's profile went to (a pass to the second chip that ended
 			// leaves the first chip's stub on the cable)
 			if (c.stub.configured && c.stub.v6 && c.stub.v6.board !== c.stub.configured.id) throw new StubError(t("flash.c7.write.lost"));
@@ -1809,7 +1809,7 @@ function writeOne() {
 			c.result = res;
 		} catch (e) {
 			ctx.flashFinished(started, e);
-			if (S().radio.second_of) await c.stub?.ledSequence([]).catch(() => {});	// the status blink again
+			if (S().radio.second_of) await c.stub?.ledSequence([], { retries: 1 }).catch(() => {});	// the status blink again
 			// the second SoC: its stub stays reachable through the first's, for a retry
 			await busy(false);
 			top.set({ led: "wait", screen: "off" });
@@ -1818,7 +1818,7 @@ function writeOne() {
 			const noFirmware = c.stub?.mayBeIncomplete() ? noFirmwareNotice() : retryHelp();
 			fill(status, errorNotice(t("flash.c7.write.failed", { error: ctx.errorText(e) })), noFirmware, ctx.helpLink());
 			S().forward(button(t("flash.c7.write.again"), async () => {
-					if (!c.stub || !(await c.stub.attach().catch(() => false))) {
+					if (!c.stub || !(await c.stub.attach({ retries: c.stub.retries }).catch(() => false))) {
 						await dropC7();
 						return ctx.back(2);	// to connect: the radio has to be found again
 					}

@@ -2996,7 +2996,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			}
 			const again = button(t("flash.f4.again"), async () => {
 				again.disabled = true;
-				if (await stub.attach()) {
+				if (await stub.attach({ retries: 3 })) {
 					status.replaceChildren();
 					return install();
 				}

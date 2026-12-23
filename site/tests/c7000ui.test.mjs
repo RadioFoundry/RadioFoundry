@@ -1466,3 +1466,30 @@ test("done step: what the backup holds, by what was on the radio before the inst
 		assert.match(box.textContent, text);
 	}
 });
+
+test("the second SoC's write stopped by a damaged link check: Try Again goes on when the next replies are lost too", async (t) => {
+	const { r, state, forwards } = await twoChips(t, { at: "answered", card: secondCard });
+	const went = [], failed = [];
+	if (!("classList" in El.prototype)) Object.defineProperty(El.prototype, "classList", { get() { return { add() {}, remove() {} }; } });
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, stubJson: async () => json("c7000-stub.json"), reset() {}, render() {}, errorText: (e) => e.message,
+		next: () => went.push("next"), back: () => went.push("back"), flashStarted: () => 0, flashMark() {}, flashFinished: (s, e) => { if (e) failed.push(e.message); } });
+	c7ui.connectView();
+	await until(() => "the connect step", () => went.length);
+	state.firmware = { image: installImage(secondCard, 11), source: "second image", manifest: { version: "t" } };
+	state.c7.decision = { mode: "keep" };
+	state.c7.analysis = {};
+	r.faults.probeDamage = 1;
+	went.length = 0;
+	const box = c7ui.writeView();
+	forwards.at(-1).click();
+	const again = () => [forwards.at(-1)].flat().find((b) => b?.textContent === "Try Again");
+	await until(() => box.textContent, again);
+	assert.match(failed[0], /unreliable.*nothing was erased or written/);
+	assert.equal(r.writes, 0);
+	r.faults.lostHellos = [true, true, false, true, false];	// two at the button, one more as the write starts
+	again().click();
+	await until(() => `${failed} ${box.textContent}`, () => went.length || failed.length > 1, 40000);
+	assert.deepEqual([went, failed.length], [["next"], 1]);
+	assert.deepEqual(r.faults.lostHellos, []);
+	assert.ok(r.writes > 0);
+});
