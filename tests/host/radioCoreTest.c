@@ -8433,6 +8433,22 @@ static void p25_defaults(void)
 	radio_req_p25_settings(&s);
 }
 
+// #1545: P25 has no squelch to latch open, and a latch there would stop a scan. The key held still pauses one
+static void test_p25_monitor(void)
+{
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25);
+	CHECK(ui_svc_monitor(true) && !sm.view.monitor && !sm.monitor_latch && !hw.audio);
+	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
+	req(RREQ_MONITOR, 1);
+	CHECK(sm.view.monitor && !hw.audio);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor);
+}
+
 static void test_p25_rx(void)
 {
 	static char buf[4096];
@@ -10803,6 +10819,7 @@ static void test_p25(void)
 	test_p25_conv_wacn_nogo();
 	test_p25_block_scope();
 #endif
+	test_p25_monitor();
 	test_p25_rx();
 	test_p25_begin_retry();
 	test_p25_stored();

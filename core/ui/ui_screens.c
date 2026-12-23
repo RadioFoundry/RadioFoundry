@@ -314,6 +314,12 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 }
 #endif
 
+// The monitor opens FM's audio only: on a digital mode the held key just pauses a scan or dual watch
+static bool squelch_held_open(const radio_view_t *v)
+{
+	return v->monitor && v->ch.mode == RADIO_MODE_FM;
+}
+
 // Status strip (P2): state pill, mode, monitor, lock, unread messages, signal, battery.
 // A titled screen (prefix and / or name) on a display under UI_TALL_PX high merges its title into the strip
 // (wireframes 160x128 and 128x64): the pill shows only while not idle, the signal bars and the battery give way to the
@@ -419,7 +425,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	color_t pbg = ui_col.idle, pfg = ui_col.idle_fg;
 	// FM with the monitor holding the squelch open shows RX, as the green LED does (radio_sm.c outputs()); MON stays
 	// beside the mode
-	if (st == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR)
+	if (st == RS_IDLE && squelch_held_open(v))
 		st = RS_RX;
 #if CONFIG_DUAL_WATCH
 	if (st == RS_IDLE && s->dual.on && s->dual.rx != UI_DUAL_NONE)
@@ -2444,7 +2450,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 	sb_init(&b, buf, sizeof buf);
 
 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
-	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
+	bool meter = v->state == RS_RX || (v->state == RS_IDLE && squelch_held_open(v));
 #if CONFIG_SYNTH_LOCK
 	if (v->rx_unlocked && v->state != RS_TX && v->state != RS_TX_DENIED) {	// in place of the meter and last call
 		gfx_text_fit(sm, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency"), w, fit, sizeof fit);
@@ -2471,7 +2477,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
+		gfx_text(sm, 0, y2, squelch_held_open(v) ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
 			TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
 		break;
 	}
@@ -2574,7 +2580,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 		}
 #endif
-		bool mon = v->monitor && L->activity_h >= 2 * sm->h;
+		bool mon = squelch_held_open(v) && L->activity_h >= 2 * sm->h;
 		y += (L->activity_h - (mon ? 2 : 1) * sm->h) / 2;	// centered in the activity area
 		gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
 		gfx_text(sm, 0, y, fit, ui_col.dim);
@@ -4043,7 +4049,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		return v->vfo && CONFIG_VFO;
 	case QT_MONITOR:
 		sb_str(&b, v->monitor ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
-		return feat(UI_FEAT_MONITOR_LATCH);
+		return feat(UI_FEAT_MONITOR_LATCH) && v->ch.mode == RADIO_MODE_FM;
 	case QT_VOX:
 		sb_str(&b, v->vox_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return feat(UI_FEAT_VOX) && v->ch.mode == RADIO_MODE_FM;

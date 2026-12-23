@@ -153,6 +153,10 @@ static const flow_t flows[] = {
 	  "screen=home shows=Encrypted:_not_played hides=ID_1234", 0, false },
 	{ "NXDN channel: bandwidth is FM only", "dlmode:nxdn", "quick 8", "mode=nxdn toast=FM_only:_this_is_NXDN", 2, false },
 #endif
+	// #1545: no squelch to open on P25: tile 5 and a Monitor toggle key say so, and the held key doesn't show RX
+	{ "P25 channel: monitor latch is FM only", "dlmode:p25", "quick 5", "monitor=0 toast=FM_only:_this_is_a_P25_channel", 2, false },
+	{ "P25 channel: a key set to monitor toggle", "dlmode:p25", "monkey", "monitor=0 toast=FM_only:_this_is_a_P25_channel", 1, false },
+	{ "P25 channel: monitor held isn't RX", "dlmode:p25", "mondown", "monitor=1 shows=IDLE hides=Squelch_open", 1, false },
 	{ "P25 channel: bandwidth is FM only", "dlmode:p25", "quick 8", "mode=p25 toast=FM_only:_this_is_a_P25_channel",
 	  2, false },
 #if CONFIG_YSF
