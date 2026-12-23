@@ -54,6 +54,7 @@ BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and 
 # without it. Chinese must not build here (the 720 KB and 880 KB radios carry it)
 BOARD_UNSUPPORTED += LANG_ZH	# the CJK glyphs won't fit beside the default build in 464 KB
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
+BOARD_UNSUPPORTED += CROSSBAND	# one receiver: it can't hear one channel while it transmits on the other
 # P25 and NXDN transmit on the HR_C5000's physical layer mode (board.air, hardware-md380.md 4.11), but receive isn't
 # written: the chip gives no physical layer records, and NXDN's receive needs a flat discriminator copy, which this
 # radio isn't known to give the MCU (same section). Off until receive works

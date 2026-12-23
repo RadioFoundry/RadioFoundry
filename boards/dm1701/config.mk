@@ -39,6 +39,7 @@ BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module
 BOARD_UNSUPPORTED += BT01	# no Bluetooth module
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, and the one UART is the GPS line
+BOARD_UNSUPPORTED += CROSSBAND	# one receiver: it can't hear one channel while it transmits on the other
 # GPS stays on: no module from the factory, but owners fit one on PA10 / PA9 (hardware-dm1701.md 14.2). Detected at run
 # time in the background: a radio without one stops listening after 5 s of silence
 
