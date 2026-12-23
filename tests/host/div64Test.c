@@ -47,7 +47,7 @@ static uint64_t rng(void)
 int main(void)
 {
 	static const uint64_t edge[] = { 0, 1, 2, 3, 7, 10, 125, 1000, 65535, 65536, 65537, 1000000, 5832000, 10000000,
-					0x7FFFFFFF0000ull, 0xFFFEFFFFFFFFull, 0x80008000FFFFFFFFull };
+					0x7FFFFFFF0000ull, 0xFFFEFFFFFFFFull, 0x80008000FFFFFFFFull, 0x8000FFFFull };
 	uint64_t v[64 * 3 + 64 * 3 + sizeof(edge) / sizeof(edge[0])];
 	uint32_t k = 0;
 
