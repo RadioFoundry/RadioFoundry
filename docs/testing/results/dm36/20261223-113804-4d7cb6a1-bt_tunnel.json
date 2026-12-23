@@ -1,0 +1,48 @@
+{
+ "board": "dm36",
+ "commit": "4d7cb6a1590c7a1e29c9cf7164a31ac5619a951c",
+ "date": "2026-12-23T11:38:04Z",
+ "dirty": false,
+ "features": [
+  "bt_tunnel"
+ ],
+ "firmware": {
+  "board": "Baofeng DM-36",
+  "codec": "dm36-020",
+  "display": "240x320x4",
+  "features": "P25,P25_TRUNK,NXDN,YSF,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,DMR_GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,SFR,HOTSPOT,HOTSPOT_SPLIT,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,NET_PPP,NET_KISS,NET_HTTP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,AM_RX,BCAST_FM,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,BATTERY_SAVE,CPS_FAST,DEBUGLINK,BT_TUNNEL,HOSTLINK",
+  "git": "4d7cb6a1",
+  "proto": "1",
+  "view": "10"
+ },
+ "format": 1,
+ "granted": [
+  "bench",
+  "radio"
+ ],
+ "kind": "run",
+ "options": {},
+ "sources": {
+  "bt_tunnel": {
+   "core/debuglink/debuglink_bt.c": "6d3579fc9e8cf05e90516e51b71742b71367d851",
+   "core/hostlink/bt_tunnel.c": "c98a35831a24bcaa9fea007e99e3b7a6c91a8634",
+   "core/hostlink/bt_tunnel.h": "162bd285e537cf4e96035e6278cbb7a6d30d4e8b",
+   "docs/spec/debuglink.md": "8c737957bf28abee371ce1d1505a913442be3f1b"
+  }
+ },
+ "tests": [
+  {
+   "features": [
+    "bt_tunnel"
+   ],
+   "id": "tests/hil/test_bluetooth.py::test_bt_tunnel",
+   "optional": [],
+   "outcome": "passed",
+   "required": true
+  }
+ ],
+ "tools": {
+  "pytest": "9.2.0",
+  "python": "3.12.14"
+ }
+}
