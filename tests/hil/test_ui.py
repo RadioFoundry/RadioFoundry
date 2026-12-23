@@ -448,14 +448,20 @@ def test_quick_vox_toggle(home):
 @pytest.mark.needs_switch("DMR")
 def test_picker_focus_target(home):
     """The talk target picker tells the radio core which row has the focus (the one-shot PTT target); long BACK
-    clears it. Nothing transmits: the one-shot only arms on PTT (radio_tx tests key it)."""
-    r = dmr_home(home)
+    clears it. Nothing transmits: the one-shot only arms on PTT (radio_tx tests key it). In the DMR VFO, whose own
+    talk target is the picker's "Current" row: a stored channel may have no contact (the HIL zone's has none)."""
+    r = home
+    if "DMR" not in r.features():
+        skip("not_built", "built without DMR")
+    r.dmr_vfo()
+    r.go_home()
     r.press("tt")
     s = wait_screen(r, "picker", "the talk target picker")
     # Two rows are always there (Type a number..., Select contact...), so a target row makes three
     if as_int(s.get("ui.count"), 0) < 3:
         r.press("back", LONG)
-        skip("state", "the picker has no talk target rows: the channel has no contact or group list")
+        skip("state", "the picker has no talk target rows: no VFO talk target, and the channel has no contact or "
+                      "group list")
     # The focus starts on the first target; the last row ("Type a number...") has none
     v = r.wait_for(lambda x: as_int(x.get("dmr.focus_id"), 0) != 0, sections=("dmr",), what="a focus id")
     assert v["dmr.one_shot"] == "0", v
