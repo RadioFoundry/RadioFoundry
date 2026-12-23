@@ -343,11 +343,12 @@ its voice goes out as silence.
 The modem driver writes burst F's field from the PI header it sends (`dmrFecPrivacyFieldOfHeader`). TX to a receiver
 of another make needs it: without it such a receiver played the first superframe and then noise, and through a
 repeater the over played garbled. Between two radios running this firmware it isn't needed, since our RX counts from
-the PI header. The next voice LC header or transmission clears the field, so a clear call after it carries no key.
-Which radios have been seen to send it: the `dmr_aes` row of
-[feature-matrix.md](../feature-matrix.md#checked-on-each-radio). A single frequency repeater or a hotspot passes on
-the PI header, so the call that goes out has the field too. One joined after its PI header goes out with a null
-message: the repeater doesn't read the key from the voice bursts it hears.
+the PI header. The terminator, the next voice LC header or the next transmission clears the field, so a clear call
+after it carries no key, also one repeated without its header. Which radios have been seen to send it: the `dmr_aes`
+row of [feature-matrix.md](../feature-matrix.md#checked-on-each-radio). A single frequency repeater or a hotspot
+passes on the PI header, so the call that goes out has the field too. One joined after its PI header goes out with a
+null message: the repeater doesn't read the key from the voice bursts it hears. The split duplex outbound frames its
+own bursts and keeps the field for each slot (`core/dmr/bsOutbound.c`).
 In an [on-air test](https://github.com/RadioFoundry/RadioFoundry/pull/758#issuecomment-7090126707), one repeater
 preserved the PI header and MI fragments but replaced burst F's field on its outbound. A late joiner there can
 receive the MI fragments without receiving the algorithm and key ID from burst F.

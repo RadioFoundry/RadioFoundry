@@ -197,9 +197,10 @@ typedef struct {
 	void (*rx_call_ended)(void);
 	bool (*tx_begin)(dmr_timing_t timing, int8_t ts, dmr_access_t access);
 	// Queue one burst for our next free slot; false if the queue is full (depth >= 8)
-	// A voice LC or PI header also sets the embedded field of every voice burst F after it, a null message or the call's
-	// algorithm and key ID (dmrFecPrivacyFieldOfHeader): a receiver that missed the header has them from there alone.
-	// tools/check_modem_hooks.py checks that each driver does it. A new transmission starts with a null message
+	// A PI header also sets the embedded field of every voice burst F after it to the call's algorithm and key
+	// ID, and a voice LC header or terminator sets it to a null message (dmrFecPrivacyFieldOfHeader): a
+	// receiver that missed the header has them from there alone. tools/check_modem_hooks.py checks that each
+	// driver does it. A new transmission starts with a null message
 	bool (*tx_queue)(const dmr_tx_burst_t *b);
 	uint8_t (*tx_queue_space)(void);
 	void (*tx_end)(void);		// send what is queued, then DMR_EV_TX_DONE
@@ -286,8 +287,9 @@ typedef struct {
 	bool (*slot_clock)(uint32_t *counter, uint32_t *t_us, int8_t *ts);
 	// TX half: the continuous BS outbound. bs_start: receiver off, own slot clock running, not keyed yet (true when
 	// running). bs_key: key the continuous outbound, starting with an outbound TS1 slot (idle bursts where nothing
-	// is queued) / unkey after the slot on air, the queues dropped. bs_queue: the burst and its CACH for the next free outbound slot ts (1 or 2), in order per slot, and for
-	// voice burst A the embedded LC for B-E of its superframe (else NULL); false when that slot's queue is full.
+	// is queued) / unkey after the slot on air, the queues dropped. bs_queue: the burst and its CACH for the next free
+	// outbound slot ts (1 or 2), in order per slot, and emb_lc, 9 bytes: for voice burst A the embedded LC for B-E of its
+	// superframe, for voice burst F its 32-bit field in the first 4 (else NULL); false when that slot's queue is full.
 	// bs_pending: a non-idle burst accepted by bs_queue or bs_queue_at has not reached air yet. bs_stop: unkey at
 	// once, back to normal receive (the hotspot restarts it)
 	bool (*bs_start)(const dmr_bs_config_t *cfg);

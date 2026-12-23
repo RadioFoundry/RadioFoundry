@@ -364,13 +364,14 @@ static void test_raw_slot(void)
 	CHECK(bsOutboundRawSlot(&t, &c, 1, 2, NULL, raw));
 	CHECK(dmrFecBptcDecode(raw + 3, pl) == 0 && memcmp(pl, full, 12) == 0);
 
-	// Voice: A has the BS voice sync, B-E the EMB (LCSS by position) and the embedded LC's fragments, F a null one;
+	// Voice: A has the BS voice sync, B-E the EMB (LCSS by position) and the embedded LC's fragments, F its own field;
 	// the AMBE bits sit either side of the middle 48 as in a hotspot frame
 	uint8_t frag[4][4], voice27[DMR_VOICE_BYTES];
 	dmr_emb_lc_encode(lc, frag);
 	for (uint8_t index = 0; index < 6; index++) {
 		dmr_tx_burst_t v = voice(index, (uint8_t)(0x30 + index));
-		CHECK(bsOutboundRawSlot(&v, &c, 1, 5, lc, raw));
+		static const uint8_t field[9] = { 0x44, 0x42, 0x88, 0x81 };
+		CHECK(bsOutboundRawSlot(&v, &c, 1, 5, index == 5 ? field : lc, raw));
 		hotspot_frame_voice(raw + 3, voice27);
 		CHECK(memcmp(voice27, v.payload, DMR_VOICE_BYTES) == 0);
 		uint64_t mid = raw_sync(raw + 3);
@@ -383,7 +384,7 @@ static void test_raw_slot(void)
 		bool pi;
 		CHECK(dmrFecEmbDecode(emb, &cc, &pi, &lcss) == 0 && cc == 5 && !pi && lcss == dmr_emb_lcss(index));
 		uint32_t want = (index <= 4) ? ((uint32_t)frag[index - 1][0] << 24 | (uint32_t)frag[index - 1][1] << 16 |
-						(uint32_t)frag[index - 1][2] << 8 | frag[index - 1][3]) : 0u;
+						(uint32_t)frag[index - 1][2] << 8 | frag[index - 1][3]) : 0x44428881u;
 		CHECK(sig == want);
 	}
 
@@ -391,6 +392,55 @@ static void test_raw_slot(void)
 	dmr_tx_burst_t bad = { .kind = DMR_BURST_RATE_34_DATA, .host_crc = true, .len = 3 };
 	CHECK(!bsOutboundRawSlot(&bad, &c, 1, 2, NULL, raw));
 	CHECK(dmrFecSlotTypeDecode(raw + 3, &cc, &dt) && dt == DMR_BURST_IDLE);
+}
+
+// Voice burst F's field is each slot's own: an AES call on TS1 (ALG 0x25, key ID 1) names its key in every burst F, also
+// in the silence of an underrun, while the clear call on TS2 names none. The next call on TS1 is clear again
+static void test_outbound_burst_f(void)
+{
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 }, null_f[4];
+	dmr_tx_burst_t hdr = lcb(DMR_BURST_VOICE_LC_HEADER, 0x11), term = lcb(DMR_BURST_TERMINATOR_LC, 0x11);
+	dmr_tx_burst_t pi = lcb(DMR_BURST_PI_HEADER, 0), b;
+	bsOutbound_t o;
+	dmr_cach_t c;
+	const uint8_t *lc;
+	unsigned n[2] = { 0, 0 };
+
+	pi.payload[0] = 0x25;
+	pi.payload[1] = 0x10;
+	pi.payload[2] = 1;
+	bsOutboundInit(&o, 3);
+	for (int call = 0; call < 2; call++) {
+		for (int8_t ts = 1; ts <= 2; ts++) {
+			if (call == 0 || ts == 1)
+				bsOutboundPush(&o, ts, &hdr, NULL, 1000);
+			if (call == 0 && ts == 1)
+				bsOutboundPush(&o, ts, &pi, NULL, 1000);
+			for (uint8_t i = 0; i < 6; i++) {
+				dmr_tx_burst_t v = voice(i, i);
+
+				bsOutboundPush(&o, ts, &v, NULL, 1000);
+			}
+			if (call == 1)
+				bsOutboundPush(&o, ts, &term, NULL, 1000);
+		}
+		for (int i = 0; i < 2 * 14; i++) {	// past the first superframe: silence follows
+			int8_t ts = (int8_t)(1 + (i & 1));
+
+			bsOutboundNext(&o, ts, 1000, &b, &c, &lc);
+			if (b.kind == DMR_BURST_VOICE && b.voice_index == 5) {
+				CHECK(lc != NULL && memcmp(lc, call == 0 && ts == 1 ? field : null_f, 4) == 0);
+				n[call]++;
+			}
+		}
+		if (call == 0)
+			for (int8_t ts = 1; ts <= 2; ts++) {
+				bsOutboundPush(&o, ts, &term, NULL, 1000);
+				bsOutboundNext(&o, ts, 1000, &b, &c, &lc);
+				CHECK(b.kind == DMR_BURST_TERMINATOR_LC);
+			}
+	}
+	CHECK(n[0] >= 4 && n[1] >= 2);
 }
 
 static void test_outbound(void)
@@ -1985,6 +2035,7 @@ int main(void)
 	test_idle_info();
 	test_outbound();
 	test_raw_slot();
+	test_outbound_burst_f();
 	test_epoch();
 	test_normal();
 	test_graceful_stop_queued_tail();

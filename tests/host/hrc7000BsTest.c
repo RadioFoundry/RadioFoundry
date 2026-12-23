@@ -48,7 +48,6 @@ static int built;
 static bool fake_raw(const dmr_tx_burst_t *b, const dmr_cach_t *cach, int8_t ts, uint8_t cc, const uint8_t *emb_lc,
 		     uint8_t *out)
 {
-	(void)emb_lc;
 	memset(out, 0xEE, HRC7000_BS_RAW_BYTES);
 	out[0] = (uint8_t)ts;
 	out[1] = b->kind;
@@ -56,6 +55,7 @@ static bool fake_raw(const dmr_tx_burst_t *b, const dmr_cach_t *cach, int8_t ts,
 	out[3] = b->payload[0];
 	out[4] = cc;
 	out[5] = (cach != NULL) ? cach->tc : 0xFF;
+	out[6] = (emb_lc != NULL) ? emb_lc[0] : 0xFF;
 	built++;
 	return true;
 }
@@ -228,6 +228,31 @@ static void test_keyed_outbound(void)
 	CHECK(!rf_state);
 }
 
+// What goes to the builder with a voice burst: the superframe's LC from burst A on, burst F's own field with F
+static void test_voice_embedded(void)
+{
+	static const uint8_t lc[9] = { 0x10, 0, 0, 0, 0, 9, 0, 0, 1 }, field[9] = { 0x44, 0x42, 0x88, 0x81 };
+	dmr_bs_config_t c = cfg_of(0);
+
+	setup();
+	CHECK(hrc7000_bs_start(&bs, &eng, &c, fake_raw));
+	slot();
+	hrc7000_bs_key(&eng, true);
+	for (uint8_t i = 0; i < 4; i++) {
+		static const uint8_t index[4] = { 0, 1, 5, 5 }, want[4] = { 0x10, 0x10, 0x44, 0xFF };
+		dmr_tx_burst_t v = burst(DMR_BURST_VOICE, 0x33);
+
+		v.voice_index = index[i];
+		CHECK(hrc7000_bs_queue(&eng, 1, &v, NULL, i == 0 ? lc : i == 2 ? field : NULL));
+		slot();
+		if (buf[0] != 1)
+			slot();
+		CHECK(buf[0] == 1 && buf[1] == DMR_BURST_VOICE && buf[6] == want[i]);
+		slot();
+	}
+	hrc7000_bs_stop(&eng);
+}
+
 static void test_variants(void)
 {
 	setup();
@@ -397,6 +422,7 @@ int main(void)
 	test_start_and_clock();
 	test_keyed_outbound();
 	test_variants();
+	test_voice_embedded();
 	test_stall_and_release();
 	test_queue_at();
 	test_restart();
