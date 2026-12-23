@@ -9,6 +9,5 @@
 TickType_t xTaskGetTickCount(void);
 void vTaskSuspendAll(void);
 BaseType_t xTaskResumeAll(void);
-BaseType_t xTaskCreate(void (*task)(void *), const char *name, uint32_t stack, void *arg, UBaseType_t priority, void *handle);
 
 #endif
