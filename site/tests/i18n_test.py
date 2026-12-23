@@ -100,6 +100,76 @@ class Check(unittest.TestCase):
 		p = self.problems(languages=[{"code": "en", "name": "English"}, {"code": "Spanish", "name": "Español"}])
 		self.assertTrue(any("needs a code" in x for x in p), p)
 
+	def validate(self, languages, **files):
+		"""Run both checks on small JSON fixtures without filling in missing files."""
+		with tempfile.TemporaryDirectory() as tmp:
+			for name, data in dict(files, languages=languages).items():
+				with open(os.path.join(tmp, name + ".json"), "w", encoding="utf-8") as f:
+					json.dump(data, f)
+			return i18n.check(tmp), i18n.missing(tmp)
+
+	def test_malformed_catalogs(self):
+		en, es = {"code": "en", "name": "English"}, {"code": "es", "name": "Español"}
+		one, two = {"default": "en", "languages": [en]}, {"default": "en", "languages": [en, es]}
+		self.assertEqual(self.validate(one, en={"_about": ["x"], "label": "Hello"}), ([], []))
+		for bad in ([], None, 7, "x"):
+			for name, meta, files in (("languages", bad, {}), ("en", one, {"en": bad}), ("es", two, {"en": {}, "es": bad})):
+				with self.subTest(file=name, value=bad):
+					errors, missing = self.validate(meta, **files)
+					self.assertEqual(len(errors), 1)
+					self.assertIn(name + ".json", errors[0])
+					self.assertIn("object", errors[0])
+					self.assertEqual(missing, [])
+		for bad in (7, None, ["x"], {"x": "y"}):
+			with self.subTest(label=bad):
+				self.assertEqual(self.validate(two, en={"label": bad}, es={"label": "Hola"}),
+						 (["site/i18n/en.json label: not a string"], []))
+
+	def test_malformed_languages(self):
+		en = {"code": "en", "name": "English"}
+		for meta in ({}, {"default": "en"}, {"default": "en", "languages": None}, {"default": "en", "languages": {}}):
+			with self.subTest(meta=meta):
+				errors, missing = self.validate(meta)
+				self.assertEqual(len(errors), 1)
+				self.assertIn("languages.json", errors[0])
+				self.assertIn("array" if meta else "default", errors[0])
+				self.assertEqual(missing, [])
+		for bad in (None, "es", ["es"], {"code": 7}, {"code": ["es"]}, {"name": "x"}, {"code": "es", "name": 7},
+			    {"code": "es", "name": "Español", "dir": "down"}):
+			with self.subTest(entry=bad):
+				errors, missing = self.validate({"default": "en", "languages": [en, bad]}, en={})
+				self.assertEqual(len(errors), 1)
+				self.assertIn("languages[1]", errors[0])
+				self.assertEqual(missing, [])
+		for bad in (None, 7, ["en"], "fr"):
+			with self.subTest(default=bad):
+				errors, missing = self.validate({"default": bad, "languages": [en]}, en={})
+				self.assertEqual(len(errors), 1)
+				self.assertIn("default", errors[0])
+				self.assertEqual(missing, [])
+
+	def test_missing_default_with_bad_sibling(self):
+		errors, missing = self.validate({"default": "fr", "languages": [{"code": "en", "name": "English"}, None]})
+		self.assertEqual(len(errors), 2)
+		self.assertIn("languages[1]", errors[0])
+		self.assertIn("default", errors[1])
+		self.assertIn("fr", errors[1])
+		self.assertEqual(missing, [])
+
+	def test_repeated_language_codes(self):
+		en, es = {"code": "en", "name": "English"}, {"code": "es", "name": "Español"}
+		for lang in (en, es):
+			with self.subTest(code=lang["code"]):
+				meta = {"default": "en", "languages": [en, es, lang, lang]}
+				errors, missing = self.validate(meta, en={"title": "Hello"}, es={})
+				self.assertEqual(len(errors), 1)
+				self.assertIn("duplicate language code " + lang["code"], errors[0])
+				self.assertEqual(missing, ["site/i18n/es.json: 1 key(s) not translated: title"])
+				errors, missing = self.validate(meta, en={}, es=[])
+				self.assertEqual(len(errors), 2)
+				self.assertIn("es.json", errors[1])
+				self.assertEqual(missing, [])
+
 
 class Plurals(unittest.TestCase):
 	def setUp(self):
