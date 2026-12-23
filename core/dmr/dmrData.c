@@ -1472,6 +1472,7 @@ static struct
 	uint32_t src, dst;
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
+	bool arrivedGood;					// a good one among them
 	bool ignored;						// and some at a rate that isn't the packet's
 	uint8_t failures;					// CRC-32 failures of the held packet so far
 	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
@@ -1508,6 +1509,7 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 	cnf.retry = retry;
 	cnf.unmatched = !p->firstTry && !retry;
 	cnf.arrived = 0;
+	cnf.arrivedGood = false;
 	cnf.ignored = false;
 }
 
@@ -1549,16 +1551,17 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
-	if (cnf.ignored && ((cnf.good == 0) || (cnf.arrived == 0)))
+	if (cnf.ignored && ((cnf.good == 0) || !cnf.arrivedGood))
 	{
-		// Too long for us at its rate: no answer. Blocks only at another rate than the good ones held: one of those was
+		// Too long for us at its rate: no answer. Blocks at another rate and no good one at the held rate: a held one was
 		// noise, or this is another packet, whose sender a selective ACK would mislead. A NACK has it sent whole
 		cnf.held = false;
 		return (cnf.good == 0) ? DMR_DATA_RX_ERROR : DMR_DATA_RX_NACK;
 	}
-	if (cnf.unmatched)
+	if (cnf.unmatched || (!CLEARED_BITS && (cnf.good == 0)))
 	{
-		// Its serial numbers needn't be ours to place: a NACK has the sender send the whole packet again
+		// Its serial numbers needn't be ours to place, or its CRC-9 isn't ours (a retry's blocks would all be dropped): a
+		// NACK has the sender send the whole packet again
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
@@ -1612,6 +1615,7 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	int place = (ok || CLEARED_BITS) ? serial : (cnf.retry ? -1 : cnf.arrived);
 
 	cnf.arrived++;
+	cnf.arrivedGood |= ok;
 	if ((place >= 0) && (place < cnf.total) && !((cnf.good >> place) & 1))
 	{
 		memcpy(&p->data[place * dataLen], &burst->payload[2], dataLen);

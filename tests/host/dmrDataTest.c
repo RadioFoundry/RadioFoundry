@@ -711,8 +711,27 @@ static void testMixedBlockRates(void)
 		bursts[1].flags = cleared ? DMR_BURST_FLAG_RX_CRC_ERROR : 0;
 		CHECK(n == 2 && feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
+		// And with bad noise at the held packet's rate after it
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_3_4, 6 + cleared, true, 0, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(feed(bursts, n - 1) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 4, DMR_TYPE_RATE_1_2, 6 + cleared, false, 1, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) != DMR_DATA_RX_PACKET);
+		CHECK(!dmrDataRxConfirmedActive() || dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
+		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
 	}
 	dmrDataSetClearedBitsRepair(false);
+	// A sender whose CRC-9 isn't ours, and noise in the first try: a NACK, and the CRC-32 passes the whole packet again
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 5, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
+	for (int i = 1; i < n; i++) { bursts[i].payload[1] ^= 0xFF; }
+	CHECK(feed(bursts, 2) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) == DMR_DATA_RX_NONE);
+	dmrDataRxResult_t r = DMR_DATA_RX_NONE;
+	for (int i = 2; i < n; i++) { r = dmrDataRxBurst(&bursts[i]); }
+	CHECK(((r == DMR_DATA_RX_NONE) ? dmrDataRxConfirmedEnd() : r) == DMR_DATA_RX_NACK);
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 5, false, ~0ULL, 0, bursts, DMR_DATA_MAX_BURSTS);
+	for (int i = 1; i < n; i++) { bursts[i].payload[1] ^= 0xFF; }
+	CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
 }
 
 // Compressed UDP/IPv4 headers (SAP 3) on transmit, read back by the receive decoder. The vectors here and in
