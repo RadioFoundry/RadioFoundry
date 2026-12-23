@@ -942,13 +942,15 @@ export class Stub {
 	async request(op, payload = new Uint8Array(0), { retries = this.retries, timeout = 1000 } = {}) {
 		const frame = concat(new Uint8Array([0x02, op, payload.length >> 8, payload.length & 0xFF, sum8(payload), 0x03]), payload);
 		let why = "";
-		let late = false;	// a reply broke off in its body: the rest may still come, and spoil the next answer
+		let late = false;	// a reply came damaged or in part: the rest may still come, and spoil the next answer
 		for (let attempt = 0; attempt <= retries; attempt++) {
 			this.s.clear();
 			await this.s.write(frame);
 			const hdr = await this.readExact(6, timeout);
-			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) why = `no or malformed reply header, ${this.came(hdr)}`;
-			else {
+			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) {
+				why = `no or malformed reply header, ${this.came(hdr)}`;
+				late ||= hdr.length > 0;
+			} else {
 				const n = (hdr[2] << 8) | hdr[3];
 				const body = await this.readExact(n, 500 + n * 0.2);
 				late ||= body.length !== n;
@@ -967,7 +969,7 @@ export class Stub {
 			this.retried++;
 			if (attempt < retries) {
 				this.log(`op 0x${op.toString(16)}: ${why}, again (${attempt + 1} of ${retries})`);
-				await (late ? this.drain(150 * (attempt + 1)) : sleep(20));
+				await (late ? this.drain(150 * (attempt + 1), 1500) : sleep(20));
 			}
 		}
 		throw Object.assign(new StubError(`op 0x${op.toString(16)}: no clean reply after ${retries + 1} tries (${why})`), { transport: true });

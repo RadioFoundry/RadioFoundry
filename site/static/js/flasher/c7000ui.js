@@ -277,11 +277,12 @@ const NO_CABLE_BACK = "the first chip's loader did not take the cable back. Leav
 // complete firmware is started first, since nothing reaches it afterwards; one without stays in its loader, where the
 // install of both finds it (passThrough)
 async function backToFirst(c, stub, board, main = mkStub()) {
-	c.second = "unknown";
+	if (c.second !== "stopped") c.second = "unknown";
 	c.passing = true;
 	await stub.passRate();	// a fresh stream starts at 115200: back to the UARTs' rate
 	stub.romEntry = romEntry(C(), board);
 	const complete = await stub.committed(C().app_start);
+	if (!complete) c.second = "stopped";	// known, also when the cable doesn't come back
 	if (complete) await stub.restartFirmware(C().app_start);
 	c.log.add(`the second chip was still in its loader${complete ? ": restarted" : ", without complete firmware"}`);
 	if (!(await endPass()) || !(await main.attach({ retries: main.retries }))) throw new StubError(NO_CABLE_BACK);
@@ -296,14 +297,15 @@ const otherChip = () => (bridged() ? null : flash().second?.board || null);
 
 // What the second SoC holds, asked through a short pass of the first one's loader (main), into c.second: "complete" (its
 // RadioFoundry answers, or its loader read complete firmware and restarted it), "stopped" (its loader read none), or
-// "unknown": anything else, silence and a damaged or lost answer included. c.second is good for this connection only
+// "unknown": anything else, silence and a damaged or lost answer included, unless it was read as stopped before. c.second is good for this connection only
 async function askSecond(c, main) {
 	const board = otherChip(), bridge = C().boards[board].stub_board.bridge;
 	const here = () => { if (!c.stream) throw new StubError("the cable was closed"); };
-	c.second = "unknown";
+	let done = false;
+	if (c.second !== "stopped") c.second = "unknown";
 	c.main = main;		// ends the pass, also when the user leaves meanwhile (dropC7)
 	try {
-		for (let k = 0; k < 2 && c.second === "unknown"; k++) {
+		for (let k = 0; k < 2 && !done; k++) {
 			here();
 			c.passing = true;
 			try {
@@ -312,7 +314,7 @@ async function askSecond(c, main) {
 				const runs = await main.secondRuns(BRIDGE_LISTEN_MS);
 				if (runs) {
 					c.second = "complete";
-					S().secondOurs = true;
+					S().secondOurs = done = true;
 				}
 				else if (runs === null) k = 2;		// its BL2 waits for a loader: asking again changes nothing
 				else {
@@ -1189,6 +1191,25 @@ async function restartRadio() {
 	return true;
 }
 
+// After a verified write of the first chip whose restart was refused: whether the second one is the reason
+function secondUnconfirmed(c) {
+	if (!otherChip() || c.second === "complete") return false;
+	c.second ||= "unknown";
+	return true;
+}
+
+// Try Again for a refused restart. A loader that is gone (the cable unplugged) is looked for again by the Restart task
+async function restartAgain(retry) {
+	const c = S().c7;
+	if (c.passing && otherChip()) await endPass();
+	if (!(await stale(c, { ask: true }))) return retry();
+	if (!S().radio.second_of) {
+		S().task = "restart";
+		S().step = ctx.stepsFor()[0] === "radio" ? 1 : 0;
+	}
+	ctx.render();
+}
+
 // A restart refused (no complete firmware, or a state that can't be read): ask again, or install, which the loader
 // still running carries out. The install starts with this session's loader, so nothing is looked for again
 function refusedRestartActions(retry) {
@@ -1198,7 +1219,7 @@ function refusedRestartActions(retry) {
 		ctx.render();
 	}, { primary: true });
 	// only an installation changes a second chip that stopped part way
-	const again = button(t("flash.c7.connect.try_again"), () => retry(), { quiet: true }), second = S().c7?.second;
+	const again = button(t("flash.c7.connect.try_again"), () => { again.disabled = true; return restartAgain(retry); }, { quiet: true }), second = S().c7?.second;
 	return second === "stopped" ? [install] : second === "unknown" ? [again, button(t("flash.nav.finish"), () => ctx.reset(), { primary: true })] : [again, install];
 }
 
@@ -1954,22 +1975,28 @@ function writeOne() {
 		// The install is verified: the LED and a restart whose read fails here are no failed install
 		await c.stub.ledSequence(DONE_LED).catch(() => {});
 		top.set({ led: "done", screen: screenNow() });
-		fill(status, notice(t("flash.c7.write.ok", { written: c.result.written, same: c.result.same }), "ok"));
+		// with two chips the restart waits for the check of the second one
+		fill(status, notice(t(otherChip() ? "flash.c7.write.verified" : "flash.c7.write.ok", { written: c.result.written, same: c.result.same }), "ok"));
 		await sleep(1200);
 		// the radio's own chip of two: its stub stays and takes the second chip's install through to it
 		if (S().chain && !S().radio.second_of) {
 			await busy(false);
 			return chainToSecond(c);
 		}
+		await end();
+	}
+
+	async function end() {
+		await busy(true);
 		try {
 			await restartAll();	// read from the radio first: never a restart without firmware
 		} catch (e) {
 			if (!c.stub?.resetSent) {
 				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
 				await busy(false);
-				if (c.second === "stopped") {	// verified, but the radio must stay on for the second chip's installation
-					fill(status, notice(t("flash.c7.write.ok", { written: c.result.written, same: c.result.same }), "ok"), refusedNotice());
-					S().forward(refusedRestartActions()[0]);
+				if (secondUnconfirmed(c)) {
+					fill(status, notice(t("flash.c7.write.verified"), "ok"), refusedNotice());
+					S().forward(refusedRestartActions(end));
 					return;
 				}
 				fill(status, notice(t("flash.stub.verified_no_restart"), "ok"));
@@ -2407,6 +2434,11 @@ export function restoreView() {
 		await c.stub.ledSequence(DONE_LED).catch(() => {});
 		top.set({ led: "done", screen: "off" });
 		await sleep(1200);
+		await end(res, slotState);
+	}, { primary: true });
+	const end = async (res, slotState) => {
+		await busy(true);
+		const [slot0, slot1] = C().boards[boardId()].slot;
 		let restarted = true;
 		try {
 			await restartAll();	// read from the radio first: never a restart without firmware
@@ -2417,7 +2449,7 @@ export function restoreView() {
 			}
 		}
 		if (restarted) await dropC7();
-		const second = !restarted && c.second === "stopped";	// the radio must stay on for the second chip's installation
+		const second = !restarted && secondUnconfirmed(c);
 		// what was written and what was not, in words: a square left "unchanged" on the map alone reads as skipped
 		const slotKept = slotState.same > 0 && !slotState.todo && pm.subarray(slot0, slot1).some((b) => b !== 0xFF);
 		// not restarted: verified all the same, the radio switched off and on by hand (as an install)
@@ -2426,9 +2458,10 @@ export function restoreView() {
 				slotKept ? h("p", { class: "small" }, t("flash.c7.restore.slot_same")) : null),
 			second ? refusedNotice() : null,
 			S().bundle.parts.get("c7000-data") ? notice(t("flash.c7.restore.data_note"), "info") : null);
-		if (second) S().forward(refusedRestartActions()[0]);
 		await busy(false);
-	}, { primary: true });
+		if (second) S().forward(refusedRestartActions(() => end(res, slotState)));
+		else S().forward(go);
+	};
 	out.append(panel(t("flash.c7.restore.title"), h("div", { class: "c7-grid" },
 		h("div", {}, cableBanner(), h("p", {}, romEntry(C(), boardId()) !== null ? t("flash.c7.restore.lead_rom")
 			: vendor ? t("flash.c7.restore.lead_vendor", { file: vendor }) : t("flash.c7.restore.lead")), prog.el, status, map.el), top.el)));

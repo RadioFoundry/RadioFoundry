@@ -1740,8 +1740,57 @@ test("the first chip written while the second one has no complete firmware: the 
 		forwards.at(-1).click();
 		await until(() => box.textContent, () => /Receiver B has no complete firmware/.test(box.textContent));
 		assert.doesNotMatch(box.textContent, /Turn the radio off and on/, task);
-		assert.equal(forwards.at(-1).textContent, "Install");
+		assert.doesNotMatch(box.textContent, /radio is restarting/, task);
+		assert.deepEqual(buttons(forwards), ["Install"]);
 	}
+});
+
+test("the first chip written, the second one's answer lost: asked again with Try Again, and the restart then ends the step", async () => {
+	for (const task of ["install", "restore"]) {
+		const { state, forwards, calls } = twoChipHost({ second: false });
+		state.task = task;
+		let lost = true;
+		Object.assign(state.c7.stub, { committed: async () => { if (lost) throw new Error("no answer"); return true; },
+			drain: async () => true, attach: async () => ({}) });
+		const pm = new Uint8Array(fb.c7000.progmem_size).fill(0xFF).fill(0x11, fb.c7000.app_start, fb.c7000.app_start + 8192);
+		state.bundle = { meta: { radio: { name: TWO.name }, firmware_now: { kind: "stock" } },
+			parts: new Map([["c7000-progmem", { what: "c7000-progmem", file: "program-memory.bin", complete: true, addr: 0, data: pm }]]) };
+		const box = task === "install" ? c7ui.writeView() : c7ui.restoreView();
+		forwards.at(-1).click();
+		await until(() => box.textContent, () => /could not check the firmware of receiver B/.test(box.textContent));
+		await until(() => buttons(forwards).join(), () => buttons(forwards).includes("Try Again"));
+		assert.doesNotMatch(box.textContent, /radio is restarting|but the radio did not restart/, task);
+		assert.equal(calls.resets.length, 0);
+		lost = false;
+		state.c7.second = "complete";	// as the check behind Try Again finds it
+		forwards.at(-1).flat().find((b) => b?.textContent === "Try Again").click();
+		await until(() => box.textContent, () => calls.resets.length === 1);
+	}
+});
+
+test("the cable unplugged while the second SoC is asked: Try Again looks for the radio again", async (t) => {
+	const { r, state, forwards } = await bothComplete(t);
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
+	state.c7.second = null;
+	r.faults.exitsLost = 100;
+	forwards.at(-1)[0].click();
+	await until(() => box.textContent, () => buttons(forwards).includes("Try Again"), 40000);
+	state.c7.stream.lost = true;
+	forwards.at(-1).flat().find((b) => b.textContent === "Try Again").click();
+	await until(() => state.task, () => state.task === "restart");
+	assert.equal(state.step, 1);
+	assert.ok(!state.c7?.stream, "the lost port is dropped");
+	r.stream.lost = false;
+});
+
+test("a second SoC read as stopped stays so when a later answer is lost", async (t) => {
+	const { r, state } = await twoChips(t, { at: "loader", complete: false });
+	assert.equal((await c7ui.adoptLeft(r.stream, {})).committed, false);
+	assert.equal(state.c7.second, "stopped");
+	r.faults.exitsLost = 100;
+	await assert.rejects(c7ui.restartLeft());
+	assert.equal(state.c7.second, "stopped");
 });
 
 test("what is known of the second SoC ends with its connection, and with the radio", async (t) => {
