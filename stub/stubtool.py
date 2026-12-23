@@ -2179,8 +2179,8 @@ class Radio:
         """Before an install's first erase: full-size frames to the radio (op 0E with a flag no stub takes, refused with
         BADOP once its checksum checked out: nothing is written) and streamed reads back, each checked by CRC, until
         LINK_CHECK_BYTES have moved or LINK_CHECK_S have passed. A damaged frame, a CRC that doesn't match or more than
-        LINK_CHECK_LOST lost replies (damaged frames too on the radio's own USB port) raise LinkError, with the radio as it was. At a raised rate the check runs once
-        more at the home rate first."""
+        LINK_CHECK_LOST lost replies (damaged frames too on the radio's own USB port) raise LinkError, with the radio as
+        it was. At a raised rate the check runs once more at the home rate first."""
         try:
             self._check_link()
         except (LinkError, LinkLost) as e:      # a rerun on a radio that may be incomplete: as tolerant as the first
@@ -2205,9 +2205,10 @@ class Radio:
                 why = "the cable or USB link to the radio is unreliable (%s, after %d KB)" % (why, moved // 1024)
                 if self.may_be_incomplete():        # keep_installing says what that means: never "nothing was erased"
                     raise LinkLost(why)
-                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s. Then run the same command again"
-                              % (why, "Turn the radio off and on, or use another USB port" if self.own_usb else
-                                 CABLE_ADVICE + ", or try another USB port"))
+                advice = "Turn the radio off and on, or use another USB port" if self.own_usb else \
+                    CABLE_ADVICE + ", or try another USB port"
+                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s. Then run the "
+                              "same command again" % (why, advice))
                 e.why = why
                 raise e
             lost += 1

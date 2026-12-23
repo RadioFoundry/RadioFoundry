@@ -51,6 +51,7 @@ import struct
 import subprocess
 import sys
 import time
+import types
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -2396,6 +2397,29 @@ def self_test():
                   and "USB extension cable" in str(e) and not r.flash_touched,
                   "link check, %s: nothing erased, the cable named (%s)" % (what, e))
 
+    # The radio's own USB port, with no cable that could wear out: one damaged read or frame is sent again, a second stops
+    # the install as above, with advice that names no cable
+    def usb_reopen(t):
+        raise OSError("not opened in this test")
+    usb_reopen.orig = types.SimpleNamespace(vid=STUB_USB_ID[0], pid=STUB_USB_ID[1])
+    for what, damage in (("a read that fails its CRC", "read_flips"), ("a frame to the radio damaged", "badsum")):
+        for count in (1, 2):
+            fake = FakeF4(stock(7))
+            logs = []
+            r = F4Radio(fake, log=logs.append, reopen=usb_reopen)
+            r.hello()
+            r.configure("dm1701")
+            fake.on_probe = (damage, count)
+            try:
+                stubtool.keep_installing(r, lambda: r.write_image("dm1701", segs, backup_dir=tmp), log=quiet)
+                check(count == 1 and fake.w(APP_BASE) != 0xFFFFFFFF and any("once more" in m for m in logs)
+                      and bytes(fake.flash[0xC000:0xC000 + 300000]) == segs[0][1],
+                      "link check on the radio's own USB, %s once: sent again, the install finishes" % what)
+            except stubtool.LinkError as e:
+                check(count == 2 and fake.erased == [] and fake.programs == 0 and "extension cable" not in str(e)
+                      and "Turn the radio off and on" in str(e),
+                      "link check on the radio's own USB, %s %d times: nothing erased (%s)" % (what, count, e))
+
     # A link that drops after the first erase and comes back while the stub runs: the same run carries on with the
     # sectors still differing, the commit word last, and finishes
     f = stock(7)
@@ -2569,7 +2593,6 @@ def self_test():
         check(time.monotonic() - t0 < 1.0 and "power-cycle" not in str(e), "nothing answers: NoAnswer at once (%s)" % e)
     # The same command again after a stop, with no --board and RadioFoundry silent: the loader's HELLO picks the STM32
     # host side and the attach route (stubtool pick_route), and the loader's own reply names the radio
-    import types
 
     def route_args(**k):
         return types.SimpleNamespace(**dict({"board": None, "rfoundry_enter": True, "attach": False}, **k))
