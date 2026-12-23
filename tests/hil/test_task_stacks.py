@@ -6,7 +6,8 @@ The firmware reports each FreeRTOS task's least free stack since it started (the
 the radio has done a little work (every view section read, a screenshot), every task must still have at least
 MIN_FREE bytes free (64; `RFOUNDRY_HIL_STACK_MIN_FREE` overrides it) and none may be missing from the table
 (`tasks.untracked=0`). Once anything came from the RTOS heap, its least free since start must be at least
-HEAP_MIN_FREE (0; `RFOUNDRY_HIL_HEAP_MIN_FREE`); on most platforms it reports 0 free and 0 least until then. The idle,
+HEAP_MIN_FREE (0; `RFOUNDRY_HIL_HEAP_MIN_FREE`); on most platforms it reports 0 free and 0 least until then. The crash log's last
+record must not be this build's out-of-heap one (`rfoundry_debug.py crash clear` removes it). The idle,
 timer, start, radio, input, UI and host tasks must be there. Radio only, nothing transmitted; skipped on
 firmware without the section or built with `CONFIG_TASK_STACKS=n`. A task near the limit here but passing
 `make stack-check` points at the check's table (docs/dev/stack-check.md); a task failing both needs a larger stack.
@@ -40,13 +41,15 @@ def tasks_section(radio):
 
 
 def check_heap(radio, kv):
-    """The RTOS heap never ran out: no out-of-heap record from before this start (a failed allocation restarts the
-    radio), and HEAP_MIN_FREE bytes kept. Both keys 0: a platform whose heap reads 0 until the first allocation."""
+    """HEAP_MIN_FREE bytes of the RTOS heap kept, and the crash log's last record, if this build wrote it, isn't an
+    out-of-heap one (a failed allocation restarts the radio). Both keys 0: nothing allocated yet, on most platforms."""
     free, least = as_int(kv["tasks.heap_free"]), as_int(kv["tasks.heap_min_free"])
     print("heap free (bytes):", free, "least", least)
     assert least <= free, kv
     crash = radio.view(["crash"])
-    assert crash.get("crash.valid") != "1" or as_int(crash["crash.kind"]) != CRASH_KIND_HEAP, crash
+    if crash.get("crash.valid") == "1" and as_int(crash["crash.kind"]) == CRASH_KIND_HEAP:
+        assert crash["crash.build"] != radio.version(fresh=True).get("git", "")[:8], \
+            f"an allocation failed ('rfoundry_debug.py crash clear' removes the record): {crash}"
     if free == 0 and least == 0:
         print("RTOS heap: nothing allocated since start")
         return
