@@ -8211,7 +8211,7 @@ static void confirm_select(uint16_t i, bool hold)
 
 static const char *confirm_body(void)
 {
-	return TR(RESET_ASK, "Reset all settings to factory defaults? Channels stay. This can't be undone.");
+	return TR(RESET_ASK, "Restore factory defaults? Channels stay. This can't be undone.");
 }
 
 static const ui_scr_def_t confirm_screen = {
@@ -8533,8 +8533,7 @@ static void cpf_select(uint16_t i, bool hold)
 
 static const char *cpf_body(void)
 {
-	return TR(CPLUG_ASK_OTHER_FIRMWARE,
-		"Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first.");
+	return TR(CPLUG_ASK_OTHER_FIRMWARE, "Back up first. Start new erases contacts, callsign and DMR ID.");
 }
 
 static const ui_scr_def_t cpf_screen = {

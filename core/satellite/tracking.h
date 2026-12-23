@@ -16,6 +16,10 @@ typedef enum {
 	SATELLITE_TRACKING_UNAVAILABLE,
 	SATELLITE_TRACKING_BELOW_HORIZON,
 	SATELLITE_TRACKING_VISIBLE,
+	// Tracking refused to start, and why; the service reports these with tracking off.
+	SATELLITE_TRACKING_NO_FREQUENCIES,
+	SATELLITE_TRACKING_SCAN_ON,
+	SATELLITE_TRACKING_HOTSPOT_ON,
 } satellite_tracking_status_t;
 
 typedef struct {

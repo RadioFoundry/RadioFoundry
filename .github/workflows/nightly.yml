@@ -61,7 +61,7 @@ jobs:
           git diff --name-only "$last" HEAD > "$RUNNER_TEMP/files"
           [ -s "$RUNNER_TEMP/files" ] || decide false false "no change since ${last::8} passed"
           # what the firmware builds read (ci.yml's paths, less the tests and license files)
-          if grep -qE '^(Makefile|\.gitmodules|\.github/actions/|\.github/workflows/nightly\.yml$|(boards|boot|config|core|drivers|hal|platform|third_party|tools)/)' \
+          if grep -qE '^(Makefile|\.gitmodules|\.github/actions/|\.github/workflows/nightly\.yml$|(boards|boot|config|core|drivers|hal|platform|stub|third_party|tools)/)' \
             "$RUNNER_TEMP/files"; then
             decide true true "firmware inputs changed since ${last::8} passed"
           fi

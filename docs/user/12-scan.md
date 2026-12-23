@@ -169,8 +169,9 @@ Press **#** on Home. The actions are:
 
 A channel can't be both A and B. Changing A or B clears the calls listed for it.
 
-**Up** / **Down** and the knob move the selected channel through its zone, skipping the other channel. On the VFO they
-step the frequency. In a zone with no other channel to go to, the radio says so ("Only one channel in this zone").
+**Up** / **Down** and the knob move the selected channel through its zone, skipping the other channel and
+trunked channels. On the VFO they step the frequency. In a zone with no other channel to go to, the radio says so ("Only
+one channel in this zone").
 
 A channel you pick in Find, Channels or Zones becomes the selected channel; picking the other channel selects it. The
 **VFO** key puts the selected channel on a VFO, and a second press takes it back to its channel. Copy to VFO copies

@@ -42,6 +42,10 @@ TEST_GROUP, RX_VOICE_FRAMES voice frames). On the radio: one reception more (nxd
 group (nxdn.src, nxdn.dst) with that RAN. Skipped where the radio's air interface can't receive the rate (the fit
 without RX: a provider whose receiver needs a 24-symbol sync has none for NXDN's 10-symbol FSW).
 
+test_nxdn_rx_trunked_channel (the same opt-ins): test_nxdn_rx_from_bench's call at 4800 bit/s with every LICH
+marked RTCH (nxdntool.py gen --rtch), as a trunked system's voice channel sends it. On the radio: one reception more
+from that unit to that group.
+
 test_nxdn_rx_after_lost_copy (the same opt-ins; the bench transmits, the radio only receives): a provider that takes
 the receive copy by interrupt (`airp.halves`) must recover when no half comes (modem-hrc7000.md 3.3). With NXDN at
 4800 bit/s on the VFO, the copy's interrupt is turned off through CHIP_REG (debuglink.md 3.24: the interrupt
@@ -474,6 +478,20 @@ def test_nxdn_rx_from_bench(radio, sdr_bench, pytestconfig, rate):
     assert v1.get("nxdn.src") == str(TEST_UNIT) and v1.get("nxdn.dst") == str(TEST_GROUP), \
         f"the call {v1.get('nxdn.src')} -> {v1.get('nxdn.dst')}, sent {TEST_UNIT} -> {TEST_GROUP}"
     assert v1.get("nxdn.ran") == str(TEST_RAN), f"RAN {v1.get('nxdn.ran')}, sent {TEST_RAN}"
+
+
+@pytest.mark.feature("nxdn")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+@pytest.mark.needs_switch("VFO")
+def test_nxdn_rx_trunked_channel(radio, sdr_bench, pytestconfig):
+    v0, v1 = rx_call(radio, sdr_bench, pytestconfig, "4800", RX_VOICE_FRAMES, extra=["--rtch"])
+    print(f"\nnxdn RTCH call from the bench: rx_calls {v0.get('nxdn.rx_calls')}->{v1.get('nxdn.rx_calls')}, "
+          f"frames {v0.get('nxdn.frames')}->{v1.get('nxdn.frames')}, voice {v0.get('nxdn.voice')}->{v1.get('nxdn.voice')}")
+    assert (as_int(v1.get("nxdn.rx_calls")) or 0) == (as_int(v0.get("nxdn.rx_calls")) or 0) + 1, "no call received"
+    assert v1.get("nxdn.src") == str(TEST_UNIT) and v1.get("nxdn.dst") == str(TEST_GROUP), \
+        f"the call {v1.get('nxdn.src')} -> {v1.get('nxdn.dst')}, sent {TEST_UNIT} -> {TEST_GROUP}"
 
 
 @pytest.mark.feature("nxdn")

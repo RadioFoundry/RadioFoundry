@@ -95,6 +95,7 @@ test("Baofeng updater: a block refused every time stops the write and names it; 
 	fake.corrupt.delete = () => true;	// damaged on every transfer
 	const img = app(4096);
 	await assert.rejects(loaderOn(s, { runs: 3 }).write(img), (e) => {
+		assert.equal(e.tries, 3);
 		assert.ok(e instanceof BfError);
 		assert.match(e.message, /block 2: refused \(18\)/);
 		assert.match(e.message, /erased/);
@@ -141,7 +142,7 @@ test("Baofeng updater: a radio that restarted during the write is reported, neve
 	img[3 * 1024 - 20] = 0x04;		// in the rest of block 3: the loader takes it as the end of the transfer
 	const { s, fake } = bench({ restMs: 20 });
 	pausing(3, 500, 60)(s, fake);
-	await assert.rejects(loaderOn(s, { quiet: 100, runs: 2 }).write(img), (e) => e.block === 3 && /Enter update mode again/.test(e.message));
+	await assert.rejects(loaderOn(s, { quiet: 100, runs: 2 }).write(img), (e) => e.block === 3 && e.tries === 1 && /Enter update mode again/.test(e.message));
 	assert.ok(fake.done && fake.blocks.length === 2);
 });
 
@@ -215,6 +216,27 @@ test("Baofeng updater: steps 1-3 once per power-on; the instance that did them w
 	const img = new Uint8Array(3000).map((_, i) => (i * 13 + 1) & 0xFF);
 	assert.equal(await first.write(img), 3);
 	assert.ok(fake.done && !fake.errors.length && equal(fake.image(), img));
+});
+
+test("Baofeng updater: the page's own byte coming back is told after a while, and forgotten once the radio is on", async () => {
+	const { s, fake } = bench();
+	let on = false;
+	const said = [];
+	s.write = async (b) => { if (on) fake.feed(b); else s.buf = b.slice(); };
+	const l = loaderOn(s, { echoAfter: 150 });
+	l.onEcho = (x) => { said.push(x); if (x) on = true; };
+	await l.listen(5000);
+	assert.deepEqual(said, [true]);
+	assert.ok(l.ready && !l.echoing);
+	// silence after it: no echo any more
+	const b = bench({ silent: true });
+	let n = 0;
+	b.s.write = async (x) => { b.s.buf = ++n < 5 ? x.slice() : new Uint8Array(0); };
+	const k = loaderOn(b.s, { echoAfter: 100 }), told = [];
+	k.onEcho = (x) => told.push(x);
+	await assert.rejects(k.listen(500), /did not report update mode/);
+	assert.deepEqual(told, [true, false]);
+	assert.equal(k.echoing, false);
 });
 
 // ---- the install the page writes that way
