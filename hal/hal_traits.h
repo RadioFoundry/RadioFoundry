@@ -49,6 +49,12 @@
 #define RFOUNDRY_CHARGE		1
 #endif
 
+// The radio is switched off with a held button (mobiles), not a switch on the volume knob: the two kinds of power
+// switch (core/radio/power_switch.h)
+#ifndef RFOUNDRY_POWER_BUTTON
+#define RFOUNDRY_POWER_BUTTON	1
+#endif
+
 // A modem that runs NXDN and its voice itself (board_t.nxdn, hal_nxdn_modem.h): the NXDN engine's modem session
 #ifndef RFOUNDRY_NXDN_MODEM
 #define RFOUNDRY_NXDN_MODEM	1
