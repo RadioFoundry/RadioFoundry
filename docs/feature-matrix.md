@@ -94,7 +94,7 @@ is `tools/bringup.py list --radio <id>`.
 | `bt_audio` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | not written | ✕ | not written |
 | `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | ✕ | not written |
 | `bt01` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | ✕ | off |
-| `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial | ✕ | ✕ |
+| `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | ✕ | ✕ |
 | `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
 | `position` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
