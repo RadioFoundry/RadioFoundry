@@ -738,14 +738,15 @@ The same test at 15 and 30 Hz on a quiet channel, with a corrected receive level
 | Strong, both slots | 1 of 2,466 | 5 of 2,466 |
 | Weak (-92 to -94 dBm), one slot | 26 of 1,188 | 23 of 1,188 |
 
-All of these are from builds that also correct how the repeater's receiver settles after its own burst.
+All of these repeater runs are from builds that also correct how the repeater's receiver settles after its own burst,
+and they hold only with that correction.
 
 RadioFoundry takes 30 Hz in DMR: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about as few frames
-as at 15 Hz. These are set-up A's, on a DM-32UV. Set-up B (8.10) keeps 7E=B03F in DMR. With B027 its DMR
-transmit had less modulation error on one DM-32UV and one DM-36 (user), but what it receives with another word isn't
-measured, and neither is a repeater. A P25 or NXDN session has 7E=B03F (15 Hz) on both set-ups: those modes send continuously, and their
-transmit path (8.11) was measured with it. 0x7E doesn't read back as written: bits 10:6 vary from read to read (B037 reads
-B7F7 or B337), so on set-up A a session's end writes the DMR word again, not the one read before it.
+as at 15 Hz. These are set-up A's, on a DM-32UV. Set-up B (8.10) keeps 7E=B03F in DMR. With B027 its DMR transmit had
+less modulation error on one DM-32UV and one DM-36 (user), but what it receives with another word isn't measured, and
+neither is a repeater. A P25 or NXDN session has 7E=B03F (15 Hz) on both set-ups: those modes send continuously, and
+their transmit path (8.11) was measured with it. 0x7E doesn't read back as written: bits 10:6 vary from read to read
+(B037 reads B7F7 or B337), so on set-up A a session's end writes the DMR word again, not the one read before it.
 
 Any change to these registers needs the repeater runs in [dmr-bench.md](../testing/dmr-bench.md#5-hotspot-and-sfr).
 
