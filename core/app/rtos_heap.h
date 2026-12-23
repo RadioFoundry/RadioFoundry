@@ -14,6 +14,7 @@
 #define RTOS_HEAP_ZONE_SHARE		1024u	// core/ui/ui_svc_zone.c: the record being sent (ZS_RECORD_MAX)
 #define RTOS_HEAP_AIR_RAW		1396u	// core/debuglink/debuglink_air.c: a bench session's receive ring
 #define RTOS_HEAP_DMR_SOFT		1996u	// core/dmr/fec/dmrSoftComb.h: a combiner the modem glue holds while DMR runs
+#define RTOS_HEAP_COUNT_MAX		4u	// the blocks RTOS_HEAP_SIZE is checked for
 
 #define RTOS_HEAP_MAX(a, b)		((a) > (b) ? (a) : (b))
 #define RTOS_HEAP_CORE_ZS		(CONFIG_ZONE_SHARE ? RTOS_HEAP_BLOCK(RTOS_HEAP_ZONE_SHARE) : 0u)
@@ -27,7 +28,7 @@
 // their sum: with one held, the free bytes are one piece, before it or after it. heap_4 takes the first free block
 // that fits, so three or more, freed in another order than they were taken, can leave the free bytes in pieces: each
 // block past the second keeps one more of the largest free. Every order of taking and freeing up to four blocks fits
-// in this (simulated); one more of the largest alone is short for four. The 32 bytes: heap_4's alignment of the
+// in this (tests/host/rtosHeapTest.c); one more of the largest alone is short for four. The 32 bytes: heap_4's alignment of the
 // array's start and its end marker. Never empty: heap_4 needs an array even where nothing allocates
 #define RTOS_HEAP_SIZE(sum, largest, count)	((sum) + ((count) > 2u ? ((count) - 2u) * (largest) : 0u) + 32u)
 

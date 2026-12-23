@@ -1445,6 +1445,16 @@ run-taskStack: taskStackTest
 	./taskStackTest
 .PHONY: run-taskStack
 
+# The RTOS heap's size (core/app/rtos_heap.h): every order of taking and freeing the blocks fits
+TESTS   += rtosHeapTest
+rtosHeapTest: rtosHeapTest.c $(CORE)/app/rtos_heap.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ rtosHeapTest.c
+
+run: run-rtosHeap
+run-rtosHeap: rtosHeapTest
+	./rtosHeapTest
+.PHONY: run-rtosHeap
+
 # The temperature sensors' framework: curves, the board's sensors read (core/app/temp.c, hal_temp.h)
 TEMPT   := tempTest.c $(CORE)/app/temp.c
 TESTS   += tempTest

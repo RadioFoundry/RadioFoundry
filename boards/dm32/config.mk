@@ -3,8 +3,7 @@
 # DM-32UV feature defaults (config/features.mk lists them all). 880 KB of code space before the codec slot, so RAM is
 # the limit: 211,456 B below the codec's RAM window (boards/dm32/memory.ld, docs/spec/hardware-dm32.md 17.1), the task
 # stacks and the RTOS heap among them (core/app/rtos_static.h, rtos_heap.h). Every feature the radio has hardware and
-# glue for is on, and the image (P25, P25 trunking and NXDN among them) keeps about 750 B of it free: a feature that
-# needs more RAM cuts some first. The codec's encoder and decoder share one state block
+# glue for is on, P25, P25 trunking and NXDN among them (make BOARD=dm32 ram-report shows what uses the RAM). The codec's encoder and decoder share one state block
 # (platform/hrc7000/vocoder.c), which P25 borrows while it runs
 # The host link runs on the programming cable's UART0; USB, PPP and TCP_CONNS follow the platform
 # (platform/hrc7000/config.mk)

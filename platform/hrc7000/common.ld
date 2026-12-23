@@ -22,8 +22,8 @@
 ENTRY(Reset_Handler)
 
 /* The start-up stack: main() until the scheduler starts (tasks have their own stacks, interrupts the interrupt stack).
- * It is the top of the RTOS heap (.rtos_heap below), so the tasks get its RAM afterwards: make stack-check checks main()
- * against this size, xPortStartScheduler that the tasks made before it stayed below (freertos/port.c) */
+ * It is the top of the RTOS heap (.rtos_heap below), so the heap gets its RAM afterwards: make stack-check checks main()
+ * against this size, xPortStartScheduler that no block allocated before it reached into it (freertos/port.c) */
 _Min_Stack_Size = 0x800;
 _Irq_Stack_Size = 0x800;
 /* The modem SRAM's fixed users (platform.h, hrc7000.h): the PCM buffers below, the restart cause's words and the crash

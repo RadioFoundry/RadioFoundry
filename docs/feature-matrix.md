@@ -505,7 +505,7 @@ The DM-32UV has 880 KB of code space, so RAM limits it: 165,612 bytes above the 
 below it (RAM_LO). Its network is PPP on the programming cable (`NET_PPP`), on by default with the IP gateway and
 every service, `TCP_CONNS=3` (`boards/dm32/config.mk`). It fits because the state the core marks `RFOUNDRY_CPU_RAM` lives
 in RAM_LO ([hardware-dm32.md](spec/hardware-dm32.md) 17.1). Measured with csky-elf GCC 14 (bytes of the image, RAM
-of the linker's regions; the RTOS heap, 40 KB with every task stack, is inside the used part):
+of the linker's regions; the RTOS heap is inside the used part, 40 KB then: it held every task stack, which are statics now):
 
 | DM-32UV build | Image | RAM (165,612 B) | RAM_LO (27,868 B) |
 |---|---:|---:|---:|

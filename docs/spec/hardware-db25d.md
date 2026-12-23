@@ -1256,7 +1256,7 @@ State on a radio:
 **DMR receive check** (passed on the owner's radio, 4.5): build with the vendor firmware file in `codecs/` and `make BOARD=db25d`; flash `rfoundry_db25d_codec.bin`; with a DMR repeater or the SDR bench's DMR source on a channel of the zone, read the
 diagnostics page. In order: the codec line shows `db25d-...` and a non-zero tag; the sync counters move (the AF phase range isn't a level check on this board, 4.5; if nothing syncs, try the AF gain
 and RF_MODE knobs of 4.5); `ts` and `si` climb (the modem has slot timing); then V / H / T counts rise on a talk burst.
-Voice and the speaker route come last. `stubtool --rfoundry-enter` loads the stub into a DMR build's 0x1D000 span by itself (7).
+Voice and the speaker route come last. `stubtool --rfoundry-enter` loads the stub into the span the build reports by itself (7).
 
 **DMR transmit check** (passed on the owner's radio, 4.5; on a dummy load or into the SDR bench): key a
 DMR channel on the low power level. On the diagnostics page `b` (bursts keyed) and its pair (bursts ended) climb by 16

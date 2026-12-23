@@ -20,7 +20,7 @@ STACK_OVERHEAD := 68
 # catches what slips past)
 STACK_IRQ := --irq-stack-symbols __irq_stack_bottom,__irq_stack_top --irq-register hrc_irq_register
 # main() runs on the top of the RTOS heap until the scheduler starts (common.ld): checked against that size too, since
-# below it lie the first tasks' stacks rather than free RAM
+# only the heap's start, then the data and bss, lie below it
 STACK_IRQ += --startup-stack-symbols __startup_stack_bottom,__stack_top
 
 RTOS := third_party/FreeRTOS-Kernel

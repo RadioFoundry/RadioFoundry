@@ -16,6 +16,7 @@ void app_start(void);	// core/app: creates the tasks
 // RAM, dead after start-up). Nothing is allocated before then; xPortStartScheduler checks that anything that was
 // stayed below the stack (freertos/port.c). Not zeroed by crt0: heap_4 writes its own block headers
 uint8_t ucHeap[configTOTAL_HEAP_SIZE] __attribute__((section(".rtos_heap"), aligned(8)));
+_Static_assert(RTOS_HEAP_NEED_COUNT <= RTOS_HEAP_COUNT_MAX, "RTOS_HEAP_SIZE is checked for fewer blocks");
 
 int main(void)
 {

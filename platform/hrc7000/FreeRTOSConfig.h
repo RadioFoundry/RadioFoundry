@@ -26,11 +26,12 @@
 #define HRC_HEAP_FM_RX				2048u	// fm_rx_audio.c: RING samples
 #define RTOS_HEAP_PLATFORM_DMR			(CONFIG_DMR ? RTOS_HEAP_BLOCK(RTOS_HEAP_DMR_SOFT) : 0u)
 #define RTOS_HEAP_PLATFORM_FM			(CONFIG_APRS_RX && CONFIG_DMR ? RTOS_HEAP_BLOCK(HRC_HEAP_FM_RX) : 0u)
+#define RTOS_HEAP_NEED_COUNT			(RTOS_HEAP_CORE_COUNT + (RTOS_HEAP_PLATFORM_DMR ? 1u : 0u) +	\
+						 (RTOS_HEAP_PLATFORM_FM ? 1u : 0u))
 #define RTOS_HEAP_NEED				RTOS_HEAP_SIZE(RTOS_HEAP_CORE + RTOS_HEAP_PLATFORM_DMR + RTOS_HEAP_PLATFORM_FM,	\
 							       RTOS_HEAP_MAX(RTOS_HEAP_CORE_LARGEST,				\
 									     RTOS_HEAP_MAX(RTOS_HEAP_PLATFORM_DMR, RTOS_HEAP_PLATFORM_FM)),	\
-							       RTOS_HEAP_CORE_COUNT + (RTOS_HEAP_PLATFORM_DMR ? 1u : 0u) +	\
-							       (RTOS_HEAP_PLATFORM_FM ? 1u : 0u))
+							       RTOS_HEAP_NEED_COUNT)
 // main() runs on the heap's top before the scheduler starts (common.ld _Min_Stack_Size, 2 KB, below heap_4's 8-byte
 // end marker), so the heap is at least that and the marker, aligned: nothing is allocated before the scheduler runs
 #define HRC_STARTUP_STACK			2048u

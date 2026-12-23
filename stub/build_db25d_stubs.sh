@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 #
-# Build the DB25-D runtime-entry stubs (the ones stubtool loads with --rfoundry-enter) for both RAM layouts:
-#   stub_db25d_rfoundry.bin      linked for 0x30000, 128 KB window   (older builds without CONFIG_DMR)
-#   stub_db25d_rfoundry_dmr.bin  linked for 0x1D000, 72 KB window    (CONFIG_DMR=y: boards/db25d/memory.ld)
-# The base and size must match HRC_STUB_BASE / HRC_STUB_SIZE in boards/db25d/config.mk: the running firmware reports
-# them in STUB INFO and stubtool picks the image by that base. The monitor is position dependent, so a stub linked for
+# Build the DB25-D's position-dependent runtime-entry stubs (stubtool --legacy-stub) for the RAM spans of older builds:
+#   stub_db25d_rfoundry.bin      linked for 0x30000, 128 KB window   (older builds with CONFIG_DMR=n)
+#   stub_db25d_rfoundry_dmr.bin  linked for 0x1D000, 72 KB window    (older builds with CONFIG_DMR=y)
+# The running firmware reports its span in STUB INFO and stubtool picks the image by that base. Current builds report
+# 0x45000 (boards/db25d/config.mk HRC_STUB_BASE), which only the universal stub serves. The monitor is position dependent, so a stub linked for
 # the wrong base would run wild.
 #
 #   STUB_SRC=/path/to/monitor/source STUB_HOST=user@buildhost stub/build_db25d_stubs.sh [OUTDIR]

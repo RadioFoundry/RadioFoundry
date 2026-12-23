@@ -660,7 +660,7 @@ def stub_rfoundry_image():
 def rfoundry_stubs():
     """The stubs embedded for --rfoundry-enter, by the load address the running firmware reports in STUB INFO (the
     monitor is position dependent, so the image has to be linked for exactly the span RadioFoundry offers): {base: (name, image)}.
-    0x17000 DM-32UV / DM-1801 Pro; 0x30000 DB25-D; 0x1D000 DB25-D built with CONFIG_DMR=y (boards/db25d/config.mk)."""
+    0x17000 DM-32UV / DM-1801 Pro; 0x30000 and 0x1D000 (with CONFIG_DMR=y) DB25-D. All are spans of older builds."""
     out = {0x17000: ("DM-32UV / DM-1801 Pro", stub_rfoundry_image())}
     for base, name, b64, sha in ((0x30000, "DB25-D", "STUB_DB25D_B64", "STUB_DB25D_SHA256"),
                                  (0x1D000, "DB25-D with DMR", "STUB_DB25D_DMR_B64", "STUB_DB25D_DMR_SHA256")):
@@ -5157,7 +5157,7 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--stub", metavar="FILE", help="load this stub image instead of the embedded universal one (a universal "
                     "image, or a position-dependent one linked for the load address)")
     ap.add_argument("--legacy-stub", action="store_true", help="use the position-dependent stubs embedded before the universal "
-                    "one (one per RAM span: the boot ROM's 0x10000, RadioFoundry's 0x17000, the DB25-D's 0x30000 / 0x1D000). Fallback only")
+                    "one (one per RAM span: the boot ROM's 0x10000, RadioFoundry's 0x17000, the DB25-D's 0x30000 / 0x1D000), for older builds. Fallback only")
     ap.add_argument("--load-base", metavar="ADDR", type=lambda s: int(s, 0),
                     help="power-on load: write and start the stub at ADDR (default 0x%X). The universal stub runs from any "
                          "base that doesn't overlap its run area; a legacy stub must be linked for it (the DB25-D's BL2 "

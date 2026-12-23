@@ -44,7 +44,7 @@ extern uint32_t SystemCoreClock;
 #define configUSE_TICK_HOOK			1
 #define configCHECK_FOR_STACK_OVERFLOW		2
 #define configUSE_MALLOC_FAILED_HOOK		1
-// No software timers on these radios: no timer task, whose stack and queue the RTOS heap keeps
+// No software timers on these radios: no timer task, nor RAM for its stack and queue
 #define configUSE_TIMERS			0
 #define configUSE_TRACE_FACILITY		0
 #define configUSE_STATS_FORMATTING_FUNCTIONS	0
