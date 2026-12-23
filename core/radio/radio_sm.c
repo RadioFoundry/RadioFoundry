@@ -7271,8 +7271,8 @@ static bool channel_names_caller(const channel_t *ch, uint32_t src, contact_t *c
 
 // The caller's name on P25 and NXDN (#1141): its private contact in the codeplug, the contacts these modes' talk
 // groups come from: the channel's own contacts whatever their scope, else by scope. Looked up once per caller ID, mode,
-// system and channel's contacts (a contact search reads flash). Not the DMR ID database: P25 and NXDN IDs are numbered apart from DMR's. True
-// when the name changed
+// system and channel's contacts (a contact search reads flash). Not the DMR ID database: P25 and NXDN IDs are numbered
+// apart from DMR's. True when the name changed
 static bool air_name(radio_sm_t *sm, uint32_t src, uint8_t mode)
 {
 	const channel_t *ch = &sm->view.ch;
