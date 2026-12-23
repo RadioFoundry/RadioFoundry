@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // NXDN receive (nxdn.h): the framer's tables for the mode and its hooks. The FSW is ten symbols, so it also turns
-// up in payload and noise: the head hook takes a frame only when the LICH behind it reads as a conventional
-// channel's (parity, RF channel type, all outer symbols) and drops frames of another RAN (a SACCH whose CRC holds).
+// up in payload and noise: the head hook takes a frame only when the LICH behind it reads as a voice channel's
+// (parity, RF channel type RDCH or RTCH, all outer symbols) and drops frames of another RAN (a SACCH whose CRC holds).
 // Section numbers are NXDN TS 1-A's.
 
 #include "nxdn.h"
 
 #include "../air/air_syms.h"
 #include "../../hal/hal_radio.h"
+
+#include <stddef.h>
 
 #define COAST_FRAMES	2	// superframe frames in a row placed by the call's order when their LICH can't be read
 #define LICH_INNER_MAX	1	// LICH symbols are all outer (figure 4.5-7): more inner ones than this is not a LICH
@@ -18,12 +20,13 @@ static bool superframe(int16_t lich)
 	return lich >= 0 && (NXDN_LICH_USC(lich) == NXDN_USC_SACCH_SF || NXDN_LICH_USC(lich) == NXDN_USC_SACCH_SF_IDLE);
 }
 
-// A conventional voice channel's frame: RDCH, SACCH (not UDCH)
+// A voice channel's frame, conventional (RDCH) or a trunked system's (RTCH): SACCH, not UDCH
 static bool lich_ok(const air_frame_t *f, int lich)
 {
 	uint8_t inner = 0;
 
-	if (lich < 0 || NXDN_LICH_RF(lich) != NXDN_RF_RDCH || NXDN_LICH_USC(lich) == NXDN_USC_UDCH)
+	if (lich < 0 || (NXDN_LICH_RF(lich) != NXDN_RF_RDCH && NXDN_LICH_RF(lich) != NXDN_RF_RTCH) ||
+	    NXDN_LICH_USC(lich) == NXDN_USC_UDCH)
 		return false;
 	for (uint8_t i = 0; i < 8; i++) {
 		if (f->soft) {
@@ -75,6 +78,8 @@ static void rx_frame(const air_frame_t *f, void *ctx)
 	fr.rssi_dbm = f->rssi_dbm;
 	fr.hard = f->hard;
 	fr.soft = f->soft;
+	fr.prior = rx->has_prior ? &rx->prior : NULL;
+	rx->has_prior = false;
 	if (rx->cur_lich >= 0)
 		rx->last_lich = rx->cur_lich;
 	if (rx->frame)
@@ -87,8 +92,29 @@ static void rx_lost(void *ctx)
 
 	rx->last_lich = -1;
 	rx->coasted = 0;
+	rx->has_prior = false;
 	if (rx->lost)
 		rx->lost(rx->ctx);
+}
+
+// The frame before a lock's: its LICH and SACCH where they read as a frame of ours, its FACCH1 halves where their
+// CRC holds. The call layer takes them only with a frame the head hook confirms, and only for a call not yet started
+static void rx_prior(const air_frame_t *f, uint16_t from, void *ctx)
+{
+	nxdn_rx_t *rx = ctx;
+	nxdn_rx_prior_t *p = &rx->prior;
+	int lich = from <= NXDN_LICH_SYM ? nxdn_lich_get(f->hard, NULL) : -1;
+
+	p->nmsg = 0;
+	p->lich = -1;
+	if (lich_ok(f, lich) && nxdn_sacch_get(f->hard, NULL, &rx->work, p->sacch) >= 0 &&
+	    (rx->ran == NXDN_RAN_ANY || NXDN_SR_RAN(p->sacch[0]) == rx->ran))
+		p->lich = (int16_t)lich;
+	for (uint8_t h = 0; h < 2 && from <= NXDN_HEAD_SYMS; h++) {
+		if (nxdn_facch1_get(f->hard, NULL, h, &rx->work, p->msg[p->nmsg]) >= 0)
+			p->nmsg++;
+	}
+	rx->has_prior = p->nmsg || p->lich >= 0;
 }
 
 // 4.4.4: the FSW, -3 +1 -3 +3 -3 -3 +3 +3 -1 +3; 4.4.3 and 5.3.1.2: the preamble's last 9 symbols with it, which
@@ -124,6 +150,7 @@ const air_mode_t nxdn_air_mode = {
 	.head = rx_head,
 	.rx_frame = rx_frame,
 	.rx_lost = rx_lost,
+	.rx_prior = rx_prior,
 };
 
 const air_mode_t nxdn_air_mode_9600 = {
@@ -147,6 +174,7 @@ const air_mode_t nxdn_air_mode_9600 = {
 	.head = rx_head,
 	.rx_frame = rx_frame,
 	.rx_lost = rx_lost,
+	.rx_prior = rx_prior,
 };
 
 void nxdn_rx_init(nxdn_rx_t *rx, uint8_t ran, void (*frame)(const nxdn_rx_frame_t *f, void *ctx), void (*lost)(void *ctx),

@@ -10,7 +10,9 @@
 # config/features.mk has no entry or a test marks a feature this file doesn't have.
 #
 # [feature.<id>]    the id: stable, snake case, what the tests' feature markers name
-#   switch          the CONFIG_ switch without the prefix; left out for a feature without one
+#   switch          the CONFIG_ switch without the prefix, or a part config/features.mk derives from one and the
+#                   radio's hardware (FEATURE_DEFS: DMR_SIGNALING is DMR on a radio that transmits); left out for a
+#                   feature without one
 #   requires        for a feature without a switch that is part of another's (DMR data within DMR): that switch. Where a
 #                   board leaves it out (n/a, not written, off), the feature follows it instead of being required
 #   hardware        what the switch needs that some radios physically lack. tools/boards.py check fails on a board
@@ -36,6 +38,12 @@ source = ["core/radio", "drivers/rf", "hal/hal_radio.h", "hal/hal_audio.h"]
 switch = "REF_TRIM"
 hardware = "a reference oscillator the board can trim (hal_radio_t.ref_trim)"
 spec = "docs/spec/radio-features.md"
+
+[feature.speaker_select]
+switch = "SPEAKER_SELECT"
+hardware = "a speaker besides the one in the radio's body, switched by the board (hal_radio_t.speaker_select)"
+spec = "docs/spec/radio-features.md"
+manual = ["With a speaker microphone plugged in, Settings > Sound > Hand mic speaker On: a received call is heard from the microphone's speaker as well as the radio's, at the volume the radio is set to, and switching it Off leaves the radio's speaker playing alone. No counter can hear this"]
 
 [feature.subtone]
 switch = "SUBTONE"
@@ -76,17 +84,29 @@ switch = "RX_EXT"
 hardware = "a receiver chip whose documents give a range past the rated bands"
 spec = "docs/spec/radio-features.md"
 
+# The receiver's synthesizer lock watch (radio_status_t.unlocked), on boards whose RF chip reports lock
+[feature.synth_lock]
+switch = "SYNTH_LOCK"
+spec = "docs/spec/radio-features.md"
+source = ["drivers/rf/fd6818/fd6818.c", "core/radio/radio_sm.c", "hal/hal_radio.h"]
+
 # P25 brings the air interface, the full-rate voice decoder and the MBE core (derived switches AIR, IMBE, MBE)
 [feature.p25]
 switch = "P25"
 spec = "docs/spec/p25.md"
-source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe",
+source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe", "core/imbe",
           "hal/hal_air.h", "hal/hal_baseband.h"]
 
 [feature.p25_trunk]
 switch = "P25_TRUNK"
 spec = "docs/spec/p25-trunking.md"
 source = ["core/p25/p25_follow.c", "core/p25/p25_tsbk.c", "core/radio/radio_p25.c"]
+
+[feature.p25_phase2]
+switch = "P25_PHASE2"
+spec = "docs/spec/p25-phase2.md"
+source = ["core/p25/p25p2.h", "core/p25/p25p2_burst.c", "core/p25/p25p2_mac.c", "core/p25/p25p2_rx.c",
+          "core/p25/p25p2_rx.h", "core/p25/p25p2_scramble.c"]
 
 [feature.nxdn]
 switch = "NXDN"
@@ -98,6 +118,13 @@ source = ["core/nxdn", "core/air", "core/fec", "core/radio/radio_nxdn.c", "core/
 switch = "NXDN_SCRAMBLER"
 spec = "docs/spec/nxdn.md"
 source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c"]
+
+[feature.ysf]
+switch = "YSF"
+spec = "docs/spec/ysf.md"
+source = ["core/ysf", "core/air", "core/fec", "core/mbe", "core/imbe", "core/radio/radio_ysf.c", "core/radio/radio_ysf.h",
+          "core/radio/radio_air.h", "core/radio/radio_air_mem.c", "core/radio/radio_air_voice.c",
+          "core/debuglink/debuglink_view_ysf.c"]
 
 [feature.mbe2400]
 spec = "docs/spec/mbe-2400.md"
@@ -115,7 +142,7 @@ spec = "docs/spec/dmr-voice.md"
 [feature.dmr_aes]
 switch = "DMR_AES"
 spec = "docs/spec/dmr-voice.md"
-manual = "A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up, simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)"
+manual = ["A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up, simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)"]
 
 [feature.dmr_data_privacy]
 requires = "DMR_PRIVACY"
@@ -172,11 +199,11 @@ switch = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.vfo_fm]
-switch = "VFO_FM"
+requires = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.vfo_dmr]
-switch = "VFO_DMR"
+requires = "VFO"
 spec = "docs/spec/dmr-voice.md"
 
 [feature.channel_list]
@@ -196,7 +223,6 @@ switch = "CONTACT_EDIT"
 spec = "docs/spec/ui.md"
 
 [feature.volume_bar]
-switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
 [feature.talkaround]
@@ -232,10 +258,28 @@ hardware = "a vibration motor"
 spec = "docs/spec/radio-features.md"
 
 [feature.bt_ptt]
-switch = "BT_PTT"
+switch = "BT"
 hardware = "a Bluetooth module on a UART"
-spec = "docs/spec/radio-features.md"
-source = ["drivers/input/bt_at", "hal/hal_input.h"]
+spec = "docs/spec/bluetooth.md"
+source = ["drivers/bluetooth", "core/bt", "hal/hal_bt.h"]
+
+[feature.bt_audio]
+switch = "BT_AUDIO"
+hardware = "a Bluetooth module with a hands-free audio path the board can switch"
+spec = "docs/spec/bluetooth.md"
+source = ["drivers/bluetooth/bt_cmdset.h", "drivers/bluetooth/bt_dev.c", "drivers/bluetooth/cmd_at/bt_at_ctl.h"]
+
+[feature.bt_hostlink]
+switch = "BT_HOSTLINK"
+hardware = "a Bluetooth module with a serial data link"
+spec = "docs/spec/bluetooth.md"
+source = ["drivers/bluetooth/bt_stream.h", "drivers/bluetooth/bt_dev.c", "core/hostlink/hostlink.c"]
+
+[feature.bt01]
+switch = "BT01"
+hardware = "a Bluetooth module (the BT01 speaker microphone pairs with it)"
+spec = "docs/spec/bluetooth.md"
+source = ["drivers/accessory/bt01.h", "drivers/bluetooth/bt_spkmic_bt01.c"]
 
 [feature.gps]
 switch = "GPS"
@@ -298,12 +342,12 @@ switch = "SFR"
 spec = "docs/spec/sfr.md"
 
 [feature.sfr_dualpath_rx]
-switch = "SFR_DUALPATH_RX"
+requires = "SFR"
 spec = "docs/spec/sfr.md"
 planned_tests = ["tests/hil/test_sfr_standalone.py::test_sfr_user_dualpath_rx"]
 
 [feature.sfr_cwid]
-switch = "SFR_CWID"
+requires = "SFR"
 spec = "docs/spec/sfr.md"
 
 [feature.aprs]
@@ -315,7 +359,7 @@ switch = "APRS_AFSK"
 spec = "docs/spec/aprs.md"
 
 [feature.aprs_dmr]
-switch = "APRS_DMR"
+requires = "APRS"
 spec = "docs/spec/aprs.md"
 
 [feature.aprs_rx]
@@ -401,7 +445,6 @@ switch = "CRASH_REPORT"
 spec = "docs/spec/crash-log.md"
 
 [feature.watchdog]
-switch = "WATCHDOG"
 spec = "docs/spec/watchdog.md"
 
 [feature.support_info]
@@ -449,10 +492,6 @@ spec = "docs/spec/tcp-services.md"
 
 [feature.net_http]
 switch = "NET_HTTP"
-spec = "docs/spec/tcp-services.md"
-
-[feature.net_http_gzip]
-switch = "NET_HTTP_GZIP"
 spec = "docs/spec/tcp-services.md"
 
 [feature.net_webctl]
@@ -562,6 +601,10 @@ spec = "docs/spec/ui.md"
 switch = "LANG_FR"
 spec = "docs/spec/ui.md"
 
+[feature.lang_pt]
+switch = "LANG_PT"
+spec = "docs/spec/ui.md"
+
 [feature.lang_zh]
 switch = "LANG_ZH"
 spec = "docs/spec/ui.md"
@@ -581,6 +624,10 @@ spec = "docs/spec/ui.md"
 
 [feature.lang_default_fr]
 switch = "LANG_DEFAULT_FR"
+spec = "docs/spec/ui.md"
+
+[feature.lang_default_pt]
+switch = "LANG_DEFAULT_PT"
 spec = "docs/spec/ui.md"
 
 [feature.lang_default_zh]
@@ -605,6 +652,7 @@ source = ["core/codeplug/codeplug.c"]
 switch = "NAND_STORAGE"
 hardware = "SPI NAND data flash"
 spec = "docs/spec/nand-sectors.md"
+source = ["drivers/flash/nand_store", "drivers/flash/nand_sectors", "drivers/flash/nand_blocks"]
 
 [feature.codec_check]
 spec = "docs/spec/codec-placement.md"
@@ -612,16 +660,35 @@ source = ["tools/rfoundry/rfoundry"]
 
 # ── Bench ──
 
+[feature.bench_diag]
+switch = "BENCH_DIAG"
+spec = "docs/build-config.md"
+
 [feature.air_raw]
 switch = "AIR_RAW"
 spec = "docs/spec/debuglink.md"
 source = ["core/debuglink/debuglink_air.c", "core/debuglink/debuglink_air.h"]
 
+[feature.air_rx_adapt]
+switch = "AIR_RX_ADAPT"
+spec = "docs/spec/air-interface.md"
+source = ["core/air/air_softmodem.c"]
 [feature.debuglink_dmrip]
 switch = "DEBUGLINK_DMRIP"
 spec = "docs/spec/debuglink.md"
 source = ["core/debuglink/debuglink_dmrip.c", "core/debuglink/dl_dmrip.c", "core/debuglink/dl_dmrip.h",
           "tools/rfoundry/rfoundry/dmrip.py"]
+
+[feature.fota]
+switch = "FOTA"
+spec = "docs/spec/fota.md"
+source = ["core/fota", "core/debuglink/debuglink_fota.c", "boot", "tools/fota", "hal/hal_fota.h"]
+manual = ["push over Bluetooth: tools/fota/fota_push.py --port <the Bluetooth serial port> --timeout 3 push NEW.bin --from OLD.bin",
+          "a resumed transfer: push --no-install, stop it halfway, restart the radio, push again: only the missing chunks go"]
+
+[feature.fota_unsigned]
+switch = "FOTA_UNSIGNED"
+spec = "docs/spec/fota.md"
 
 [feature.audio_probe]
 switch = "AUDIO_PROBE"

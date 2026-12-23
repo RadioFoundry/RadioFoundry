@@ -52,6 +52,7 @@ export const START_SINCE = {
 	LANG_DEFAULT_ES: 1793469559, LANG_DEFAULT_IT: 1793469559,	// #290
 	LANG_DEFAULT_ZH: 1794446428,	// #365
 	LANG_DEFAULT_FR: 1794881988,	// #346
+	LANG_DEFAULT_PT: 1797986058,	// #2128
 };
 
 // Whether a build made at gitTime (VERSION git_time, Unix seconds) could have had this start switch
@@ -92,4 +93,13 @@ export function setStartLanguage(features, sel, code, { include = false } = {}) 
 	for (const f of features) if (startCode(f.name) && f.name !== pick?.name && sel.on.has(f.name)) sel.set(f.name, false);
 	if (pick?.name) sel.set(pick.name, true);	// its pack too (the start switch needs it)
 	return pick?.name && sel.on.has(pick.name) ? code : "en";
+}
+
+// A build too big for the radio loses its language packs first: every pack on but the one the radio starts in (a radio
+// starting in English keeps none). Returns the pack switches turned off.
+export function dropOtherPacks(features, sel) {
+	const start = startLanguage(features, sel);
+	const off = features.map((f) => f.name).filter((n) => packCode(n) && packCode(n) !== start && sel.on.has(n));
+	for (const n of off) sel.set(n, false);
+	return off;
 }

@@ -121,6 +121,20 @@ export function assignNumbers(list, max) {
 	}
 }
 
+// Records of a table moved, as one block in their current order, so the first of them is number at (a zone: at its
+// place at). The table keeps the numbers it uses, gaps included, and the records between shift; past the end is the end
+export function moveTo(m, table, items, at) {
+	const numbered = table !== "zones";
+	const list = numbered ? [...m[table]].sort((a, b) => a.number - b.number) : m[table];
+	const numbers = list.map((x, i) => (numbered ? x.number : i + 1));
+	const moving = new Set(items);
+	const block = list.filter((x) => moving.has(x)), rest = list.filter((x) => !moving.has(x));
+	const i = numbers.findIndex((n) => n >= at);
+	rest.splice(i < 0 ? rest.length : Math.min(i, rest.length), 0, ...block);
+	if (numbered) rest.forEach((x, j) => (x.number = numbers[j]));
+	m[table] = rest;
+}
+
 export function numberAll(m) {
 	assignNumbers(m.channels, LIMITS.channels);
 	assignNumbers(m.contacts, LIMITS.contacts);
@@ -308,6 +322,11 @@ export function followListen(c) {
 
 // --- Validation ---
 
+// Whether PTT on a DMR channel has a target in the codeplug: its TX contact, else a contact of its RX group list that
+// isn't private, as the radio's codeplug_channel_talk_contact() picks. A number is a missing record: skipped in the list,
+// while a missing TX contact has its own warning ("dangling")
+const hasTalkTarget = (c) => !!c.contact || !!c.rxList?.contacts?.some((x) => x?.type && x.type !== "private");
+
 // Problems as {level: "error" | "warning", table, item, field, code, params}; the page words them
 export function validate(m, { bands = null, features = null } = {}) {
 	const out = [];
@@ -342,7 +361,7 @@ export function validate(m, { bands = null, features = null } = {}) {
 		}
 		for (const f of ["rxTone", "txTone"]) if (parseTone(c[f]) === null) err("channels", c, f, "bad_tone");
 		if (c.colorCode < 0 || c.colorCode > 15) err("channels", c, "colorCode", "range", { min: 0, max: 15 });
-		if (c.mode === "dmr" && !c.kind && !c.contact && !c.rxOnly) warn("channels", c, "contact", "no_contact");
+		if (c.mode === "dmr" && !c.kind && !hasTalkTarget(c) && !c.rxOnly) warn("channels", c, "contact", "no_contact");
 		const band = listenBand(c.rxHz);
 		if (band && c.mode === "dmr") warn("channels", c, "mode", `listen_dmr_${band}`);
 		for (const k of REFS) if (typeof c[k] === "number") warn("channels", c, k, "dangling", { number: c[k] });
