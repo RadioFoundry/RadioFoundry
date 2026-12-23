@@ -1220,7 +1220,8 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	const calls = (x) => (x.match(/\.restartFirmware\(/g) || []).length;
 	assert.equal(calls(src), calls(all) + calls(back), "every restart goes through restartAll, or starts a second chip read as complete");
 	assert.match(src, /async function restartRadio\(\) \{\s+if \(!S\(\)\.c7\.stub\) return false;[^\n]*\s+try \{\s+await restartAll\(\);\s+\} catch \(e\) \{\s+return false;/);
-	assert.match(src, /const noFirmware = c\.stub\?\.mayBeIncomplete\(\) \?/, "the failed install's notice from the one fact");
+	assert.match(src, /const noFirmware = stoppedNotice\(\);/);
+	assert.match(src, /function stoppedNotice\(\) \{\s+return S\(\)\.c7\?\.stub\?\.mayBeIncomplete\(\) \|\|/, "the failed install's notice from the one fact");
 	assert.doesNotMatch(src, /attachState|readState/, "the write path reads the state once (writeProgram)");
 	assert.doesNotMatch(src, /button\([^;]*?, restartNow[,)]/, "no handler gets the click event as an argument");
 	assert.match(src, /rom_entry: romEntry\(C\(\), boardId\(\)\)/, "the loader knows the entry its flag must name");
@@ -1929,4 +1930,77 @@ test("lost exit sequences are counted within a connection, and only until the ca
 	d.stuck = 1;
 	await c7ui.dropC7();
 	assert.equal(d.stuck, 0, "the session dropped");
+});
+
+test("the cable lost while the radio is asked to restart: never said to be restarted", async (t) => {
+	const { r, state } = await bothComplete(t);
+	assert.deepEqual(await c7ui.adoptLeft(r.stream, {}), { committed: true, unknown: false });
+	const poke = Stub.prototype.poke;
+	t.after(() => { Stub.prototype.poke = poke; });
+	Stub.prototype.poke = async () => { throw new Error("The device has been lost."); };
+	await assert.rejects(c7ui.restartLeft(), /has been lost/);
+	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
+	Stub.prototype.poke = poke;
+	// the port gone while the request itself leaves
+	const send = Stub.prototype.sendNoReply;
+	t.after(() => { Stub.prototype.sendNoReply = send; });
+	Stub.prototype.sendNoReply = async function () { this.s.lost = true; };
+	state.adapter = { chip: "FTDI" };
+	await assert.rejects(c7ui.restartLeft(), /lost while the radio was asked to restart/);
+	r.stream.lost = false;
+	Stub.prototype.sendNoReply = send;
+	// damaged on the way: the loader says so, and is asked again
+	r.faults.resetDamage = 2;
+	await c7ui.restartLeft();
+	assert.deepEqual(r.events.filter((e) => /^reset/.test(e)), ["reset"]);
+});
+
+test("the request to restart damaged each time: an error, no restart claimed", async (t) => {
+	const { r } = await bothComplete(t);
+	await c7ui.adoptLeft(r.stream, {});
+	r.faults.resetDamage = 3;
+	await assert.rejects(c7ui.restartLeft(), /came damaged each time/);
+	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
+});
+
+test("the second SoC restarted, the first one's restart lost: said so, and Try Again restarts the first one alone", async (t) => {
+	const { r, state, forwards } = await twoChips(t, { at: "loader", left: true, card: secondCard });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"), 40000);
+	r.faults.exitsLost = 100;
+	forwards.at(-1)[0].click();
+	await until(() => box.textContent, () => r.events.includes("reset (second SoC)") && buttons(forwards).includes("Try Again"), 40000);
+	assert.ok(state.c7.firstLeft);
+	assert.doesNotMatch(box.textContent, /restarted into normal mode/);
+	r.faults.exitsLost = 0;
+	[forwards.at(-1)].flat().find((b) => b.textContent === "Try Again").click();
+	await until(() => box.textContent, () => /restarted into normal mode/.test(box.textContent), 40000);
+	assert.deepEqual(r.events.filter((e) => /^reset/.test(e)), ["reset (second SoC)", "reset"]);
+});
+
+test("Try Again after a failed write: one write at a time, Back waits; a stopped receiver B keeps the radio on", async () => {
+	const { state, forwards } = twoChipHost({ second: false });
+	const write = state.c7.stub.writeProgram;
+	let go = null, runs = 0;
+	state.c7.stub.writeProgram = async (...a) => {
+		if (!runs++) throw new Error("the cable is unreliable");
+		await new Promise((ok) => { go = ok; });
+		return write(...a);
+	};
+	state.navBack = new El("button");
+	state.c7.second = "stopped";
+	const box = c7ui.writeView();
+	forwards.at(-1).click();
+	await until(() => box.textContent, () => buttons(forwards).join() === "Try Again");
+	assert.match(box.textContent, /Do Not Turn the Radio Off/);
+	assert.doesNotMatch(box.textContent, /turn it off/);
+	assert.equal(state.navBack.disabled, false);
+	const again = forwards.at(-1);
+	again.click();
+	await until(() => box.textContent, () => go);
+	assert.ok(again.disabled && forwards.at(-1).disabled && forwards.at(-1) !== again);
+	assert.equal(state.navBack.disabled, true);
+	go();
+	await until(() => box.textContent, () => state.navBack.disabled === false);
+	state.c7 = null;
 });

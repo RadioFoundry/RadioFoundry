@@ -349,7 +349,7 @@ export class Stub {
 		this.touched = false;
 		this.runWrote = false;	// a run of this keepWriting erased or wrote (set before the first erase)
 		this.linkChecked = false;	// checkLink passed in this session
-		this.resetSent = false;	// restartFirmware passed its check and sent the reset
+		this.resetSent = false;	// the reset request went out (resetChip)
 		// a board the boot ROM starts directly (board.toml [flash.stub] rom_entry, from configure's profile): committed()
 		// also wants the flag sector at 0 to name this entry
 		this.romEntry = null;
@@ -1420,7 +1420,6 @@ export class Stub {
 		// a read that fails here leaves the fact as it was: a verified install whose restart lost the link is complete
 		if (!(await this.committed(appStart))) this.touched = true;
 		if (this.mayBeIncomplete()) throw refusal("the radio has no complete firmware: an install stopped part way, so the radio was not restarted");
-		this.resetSent = true;
 		await this.resetChip();
 	}
 
@@ -1489,14 +1488,26 @@ export class Stub {
 	// The watchdog goes off first: RadioFoundry leaves it running while the stub feeds it, a soft reset may keep it, and the
 	// bootloader never feeds it. RadioFoundry starts it again. The restart-cause mark goes first, so RadioFoundry's next start reports a
 	// software restart, not the watchdog
+	// Throws unless the request for the reset went out whole (resetSent): the pokes before it are answered, and the loader
+	// answers a request that came damaged. A cable that is lost while the request leaves counts as not sent
 	async resetChip() {
+		this.resetSent = false;
 		await this.poke(CRASH_SOFT_MARK, le32(CRASH_BOOT_SOFT));
 		await this.poke(WDT_LOCK, le32(WDT_KEY));
 		await this.poke(WDT_EN, le32(0));
 		await this.poke(WDT_LOCK, le32(0));
 		await this.poke(QUAD_ENABLE, le32(0));
 		await this.poke(LCSFC_BAUDR, le32(4));
-		await this.sendNoReply(0x03, concat(be32(SYS_SOFT_RSTN), le32(0)));
+		for (let k = 0; ; k++) {
+			await this.sendNoReply(0x03, concat(be32(SYS_SOFT_RSTN), le32(0)));
+			if (this.cable && this.s.lost) throw new StubError("the cable was lost while the radio was asked to restart");
+			const b = this.s.buf;
+			if (!(b.length >= 6 && b[0] === 0x02 && b[5] === 0x03 && (b[1] === BADSUM || b[1] === TOOLONG))) break;
+			if (k === 2) throw new StubError("the request to restart came damaged each time");
+			this.log(`the request to restart came damaged, again (${k + 1} of 2)`);
+			await this.drain(100, 1000);
+		}
+		this.resetSent = true;
 	}
 }
 

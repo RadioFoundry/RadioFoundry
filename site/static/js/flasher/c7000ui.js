@@ -151,6 +151,9 @@ const boardStub = async () => stubFor(C(), boardId(), (await stubs()).image);
 // Keep the computer awake and warn before the page is closed while the radio is being read or written
 let wake = null;
 const leaving = (e) => { e.preventDefault(); e.returnValue = ""; };
+// The nav bar's Back while a write runs: a step drawn behind the write could start a second one
+const holdBack = (on) => { if (S().navBack) S().navBack.disabled = on; };
+
 async function busy(on) {
 	// a write under way holds the browser's Back button even while no bar moves (an erase that reports nothing until
 	// it ends): a Back then left a write running behind a fresh step, whose Install started a second one
@@ -340,10 +343,11 @@ async function askSecond(c, main) {
 
 // The page's one way to restart a radio out of its loader. The loader (c.stub) reads its own SoC's firmware first; on the
 // first SoC of two, the second one's must be confirmed in this connection as well. Throws without a restart otherwise
-// (c.stub.resetSent stays false). The second SoC's loader: the first one takes the cable back and restarts after it
+// (no request to restart went out, or the first SoC still waits: c.firstLeft). The second SoC's loader: the first one
+// takes the cable back and restarts after it
 async function restartAll() {
 	const c = S().c7;
-	c.stub.resetSent = false;
+	if (c.firstLeft) return restartFirst(c);
 	// an earlier check whose cable didn't come back: this loader hears nothing until it does
 	if (otherChip() && c.passing && !(await endPass())) throw new StubError(NO_CABLE_BACK);
 	if (otherChip() && c.second !== "complete" && await c.stub.committed(C().app_start)) {
@@ -353,26 +357,23 @@ async function restartAll() {
 		} finally {
 			if (c.stream) c.stub ||= st;	// asking makes loader objects of its own: this one is still the session's
 		}
-		c.stub.resetSent = false;
 		if (c.second !== "complete") throw new StubError("the second chip's firmware is not confirmed, so the radio was not restarted");
 	}
-	const main = c.main, via = bridged() && flash().via;
-	try {
-		await c.stub.restartFirmware(C().app_start);
-	} catch (e) {
-		if (!c.stub.resetSent) throw e;
-		/* the reset itself may not come back: the radio may be gone already */
-	}
+	const st = c.stub;
+	await st.restartFirmware(C().app_start);
 	if (!c.passing) return;
-	try {
-		const first = main || mkStub();
-		if (!(await endPass())) throw new StubError(NO_CABLE_BACK);
-		first.romEntry = romEntry(C(), via);
-		await first.restartFirmware(C().app_start);
-		c.main = null;
-	} catch (e) {
-		c.log.add(`the main chip was not restarted: ${e.message}`);
-	}
+	c.firstLeft = c.main || mkStub();
+	c.stub = st;
+	await restartFirst(c);
+}
+
+// The first SoC's restart, after the second one's (c.firstLeft: its loader)
+async function restartFirst(c) {
+	const first = c.firstLeft;
+	if (!(await endPass())) throw new StubError(NO_CABLE_BACK);
+	first.romEntry = romEntry(C(), bridged() ? flash().via : boardId());
+	await first.restartFirmware(C().app_start);
+	c.main = c.firstLeft = null;
 }
 const runsOn = async (stub, board) => (await stub.listensOn()) === C().boards[board].stub_board.uart;
 // Nothing answered on a radio with two SoCs: a reply was lost, or the first one's stub still passes the cable, to a second
@@ -451,7 +452,7 @@ export async function dropC7() {
 	if (!c) return;
 	// started before the session lets go: it takes the loader and the cable now, and ends before the port closes
 	const ending = c.stream ? endPass() : null;
-	c.stub = null;
+	c.stub = c.firstLeft = null;
 	c.stuck = 0;
 	c.second = null;
 	const stream = c.stream;
@@ -1063,7 +1064,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 
 	// The radio was reset out of loader mode: the visit ends here, not at the task's connect step again
 	const restarted = () => {
-		show({ led: "off", screen: c.rfoundry ? "rfoundry" : "any", knob: "cycle" }, notice(t("flash.c7.restart.done"), "ok"),
+		show({ led: "off", screen: c.rfoundry ? "rfoundry" : "any" }, notice(t("flash.c7.restart.done"), "ok"),
 			h("p", {}, t(noScreen() ? "flash.c7.restart.wait_noscreen" : "flash.c7.restart.wait"), " ", t(offKey(S().radio))));
 		act(button(t("flash.nav.finish"), () => ctx.reset(), { primary: true }));
 	};
@@ -1172,7 +1173,7 @@ function noFirmwareNotice(text = "flash.stub.no_firmware") {
 // What a stop or a refused restart says: the no-firmware notice only after an erase of ours (mayBeIncomplete), never
 // for a loader that merely doesn't answer
 function stoppedNotice() {
-	return S().c7?.stub?.mayBeIncomplete() ? noFirmwareNotice() : retryHelp();
+	return S().c7?.stub?.mayBeIncomplete() || (otherChip() && S().c7?.second === "stopped") ? noFirmwareNotice() : retryHelp();
 }
 
 // A restart refused: why, where the second chip is the reason
@@ -1208,6 +1209,7 @@ function secondUnconfirmed(c) {
 // Try Again for a refused restart. A loader that is gone (the cable unplugged) is looked for again by the Restart task
 async function restartAgain(retry) {
 	const c = S().c7;
+	if (c.firstLeft && !c.stream?.lost) return retry();	// the second chip's loader is gone by now, as it should be
 	await busy(true);	// no other step may use the cable meanwhile
 	let gone;
 	try {
@@ -1608,7 +1610,7 @@ export function checkView() {
 		} catch (e) {
 			if (left.signal.aborted) return;	// the user left the step: nothing to say here, and the stub is the connect step's
 			say("progmem", items.progmem.dataset.state === "run" ? "bad" : items.progmem.dataset.state);
-			fill(status, errorNotice(t("flash.c7.check.failed", { error: ctx.errorText(e) })), retryHelp());
+			fill(status, errorNotice(t("flash.c7.check.failed", { error: ctx.errorText(e) })), stoppedNotice());
 			if (!viaIap()) await stale(c, { ask: true });	// Try Again then starts at the connect step
 			run.disabled = false;
 		} finally {
@@ -1943,6 +1945,8 @@ function writeOne() {
 
 	async function write() {
 		go.disabled = true;
+		S().forward(go);	// in place of Try Again: one write at a time
+		holdBack(true);
 		fill(status, );
 		await busy(true);
 		top.set({ led: "busy", screen: screenNow() });
@@ -1980,21 +1984,25 @@ function writeOne() {
 			if (S().radio.second_of) await c.stub?.ledSequence([], { retries: 1 }).catch(() => {});	// the status blink again
 			// the second SoC: its stub stays reachable through the first's, for a retry
 			await busy(false);
+			holdBack(false);
 			top.set({ led: "wait", screen: "off" });
 			// past the first erase the radio has no complete firmware: the loader still runs and holds its power, so the
 			// radio stays on and Try Again carries on through the same loader
-			const noFirmware = c.stub?.mayBeIncomplete() ? noFirmwareNotice() : retryHelp();
+			const noFirmware = stoppedNotice();
 			fill(status, errorNotice(t("flash.c7.write.failed", { error: ctx.errorText(e) })), noFirmware, ctx.helpLink());
-			S().forward(button(t("flash.c7.write.again"), async () => {
+			const again = button(t("flash.c7.write.again"), async () => {
+					again.disabled = true;
 					if (!c.stub || !(await c.stub.attach({ retries: c.stub.retries }).catch(() => false))) {
 						await dropC7();
 						return ctx.back(2);	// to connect: the radio has to be found again
 					}
 					write();
-				}, { primary: true }));
+				}, { primary: true });
+			S().forward(again);
 			go.disabled = false;
 			return;
 		}
+		holdBack(false);
 		// The install is verified: the LED and a restart whose read fails here are no failed install
 		await c.stub.ledSequence(DONE_LED).catch(() => {});
 		top.set({ led: "done", screen: screenNow() });
@@ -2015,19 +2023,17 @@ function writeOne() {
 		try {
 			await restartAll();	// read from the radio first: never a restart without firmware
 		} catch (e) {
-			if (!c.stub?.resetSent) {
-				c.byHand = true;	// the done step asks for the off and on
-				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
-				await busy(false);
-				if (secondUnconfirmed(c)) {
-					fill(status, notice(t("flash.c7.write.verified"), "ok"), refusedNotice());
-					S().forward(refusedRestartActions(end, () => ctx.next()));
-					return;
-				}
-				fill(status, notice(t("flash.stub.verified_no_restart"), "ok"));
-				S().forward(button(t("flash.c7.connect.continue"), () => ctx.next(), { primary: true }));
+			c.byHand = true;	// the done step asks for the off and on
+			c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
+			await busy(false);
+			if (secondUnconfirmed(c)) {
+				fill(status, notice(t("flash.c7.write.verified"), "ok"), refusedNotice());
+				S().forward(refusedRestartActions(end, () => ctx.next()));
 				return;
 			}
+			fill(status, notice(t("flash.stub.verified_no_restart"), "ok"));
+			S().forward(button(t("flash.c7.connect.continue"), () => ctx.next(), { primary: true }));
+			return;
 		}
 		c.resetAt = Date.now();
 		await busy(false);
@@ -2336,7 +2342,7 @@ export function backupView() {
 			S().forward(leaveLoaderButton(t("flash.c7.backup.leave"), () => { c.backupDone = S().radio.id; }));
 		} catch (e) {
 			ctx.flashFinished(started, e);
-			fill(status, errorNotice(ctx.errorText(e)), retryHelp());
+			fill(status, errorNotice(ctx.errorText(e)), stoppedNotice());
 			// Try Again with a loader that no longer answers goes to the connect step instead
 			await stale(c, { ask: true });
 			go.disabled = false;
@@ -2419,6 +2425,7 @@ export function restoreView() {
 	const go = button(t("flash.c7.restore.go"), async () => {
 		if (await stale(c)) return ctx.render();	// as the backup's
 		go.disabled = true;
+		holdBack(true);
 		await busy(true);
 		top.set({ led: "busy", screen: "off" });
 		const started = ctx.flashStarted({ task: "restore", source: vendor ? "stock" : "c7000-progmem", radio: boardId(), firmware: S().bundle.meta.firmware_now?.kind || "" });
@@ -2453,9 +2460,11 @@ export function restoreView() {
 			// Try Again with a loader that no longer answers goes to the connect step instead
 			await stale(c, { ask: true });
 			go.disabled = false;
+			holdBack(false);
 			await busy(false);
 			return;
 		}
+		holdBack(false);
 		// The restore is verified: the LED and a restart whose read fails here are no failed restore
 		await c.stub.ledSequence(DONE_LED).catch(() => {});
 		top.set({ led: "done", screen: "off" });
@@ -2469,10 +2478,8 @@ export function restoreView() {
 		try {
 			await restartAll();	// read from the radio first: never a restart without firmware
 		} catch (e) {
-			if (!c.stub?.resetSent) {
-				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
-				restarted = false;
-			}
+			c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
+			restarted = false;
 		}
 		if (restarted) await dropC7();
 		const second = !restarted && secondUnconfirmed(c);

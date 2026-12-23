@@ -566,6 +566,7 @@ export class F4Stub extends Stub {
 
 	// System reset: the bootloader runs, then the application (unless none is committed)
 	resetChip() {
+		this.resetSent = true;	// on the radio's own USB: the reset takes the port, and maybe the reply, with it
 		return this.request(OP.RESET, be32(this.t.magic), { retries: 0 });
 	}
 
