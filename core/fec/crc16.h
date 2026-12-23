@@ -12,4 +12,9 @@
 
 uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len);
 
+// The ISO 3309 / X.25 FCS, as HDLC and AX.25 (APRS) and D-STAR's radio header append it: the same polynomial reflected
+// (0x8408), the register from 0xFFFF, the bytes least significant bit first, the remainder inverted, sent low byte
+// first. Its check value over the ASCII "123456789" is 0x906E.
+uint16_t fec_crc_x25(const uint8_t *p, uint16_t len);
+
 #endif
