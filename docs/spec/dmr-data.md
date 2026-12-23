@@ -631,9 +631,10 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   ignored.
 - The CRC-32 decides once every block has a place. A failure with blocks bad or missing: a selective ACK with their
   flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP, N(S) and pad
-  octets). With no good block held, that retry is received as a first try. Every block good and the CRC-32 wrong: a NACK
-  (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before the header's count (lost bursts): the selective
-  ACK 300 ms after the last one.
+  octets). With no good block held, that retry is received as a first try. A privacy header (13) from an earlier try is
+  kept, so the one in a retry can be lost or bad. Every block good and the CRC-32 wrong: a NACK (class 1 type 1,
+  `ip.rx_nacks_sent`). Blocks that stop coming before the header's count (lost bursts): the selective ACK 300 ms after
+  the last one.
 - A block at another rate than the packet's good blocks is noise read as a block (common right after a transmission
   ends) and is ignored: it doesn't end the packet. A transmission with such blocks and no good one at the held rate: a
   NACK and the held blocks are dropped (one of them was noise, or this is another packet with the same N(S)). A packet
