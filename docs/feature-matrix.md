@@ -485,8 +485,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Maximal (every compatible switch on) | 733,604 | 631,656 |
 | FM only, minimal | 240,436 | 213,428 |
 
-Link time optimization is on by default on both radios. On the DM-1701 `LTO_3P=1` would take another 3 KB or so off
-by optimizing the third-party code too.
+Link time optimization is on by default on both radios, for the third-party code too (`LTO_3P=1`). That takes
+about 3.5 KB off the DM-1701's image; the DM-1701 figures above were measured without it.
 
 The MD-380's app region is sectors 3-10, 0x0800C000..0x080DFFFF, 868,352 bytes (848 KB). The codec runs in place in
 sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, its default:
