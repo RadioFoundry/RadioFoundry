@@ -4,7 +4,12 @@
 // stock firmware uses on it)
 #include <stddef.h>
 #include "spi_nand.h"
+#include "flash/flash_parts.h"
 #include "hal_time.h"
+
+// The bus's command and busy-poll path is hot: it runs from the zero-wait flash where the platform has one
+// (platform/cortexm/text_hot.ld)
+#define NAND_HOT	__attribute__((hot))
 
 enum {
 	CMD_RESET		= 0xFF,
@@ -26,10 +31,10 @@ enum {
 #define PAGE_READ_POLLS		200u
 #define RESET_POLLS		500u
 #define PROGRAM_POLLS		200u
-#define ERASE_POLLS		2000u
+#define ERASE_POLLS_MS		20u	// an erase takes milliseconds: polled once a tick, the other tasks run meanwhile
 
 // One command: a header clocked out, then len bytes read in the same chip select
-static bool command(const spi_nand_t *nand, const uint8_t *hdr, uint32_t hdr_len, uint8_t *rx, uint32_t len)
+NAND_HOT static bool command(const spi_nand_t *nand, const uint8_t *hdr, uint32_t hdr_len, uint8_t *rx, uint32_t len)
 {
 	const spi_bus_t *bus = nand->bus;
 	bus->select(true);
@@ -65,7 +70,7 @@ static bool set_lock(spi_nand_t *nand, uint8_t prot)
 }
 
 // Poll until the operation in progress ends; the last status in *status
-static bool wait_ready(spi_nand_t *nand, uint32_t polls, uint8_t *status)
+NAND_HOT static bool wait_ready(spi_nand_t *nand, uint32_t polls, uint8_t *status)
 {
 	for (uint32_t i = 0; i <= polls; i++) {
 		if (!spi_nand_get_feature(nand, SPI_NAND_FEATURE_STATUS, status)) {
@@ -75,6 +80,21 @@ static bool wait_ready(spi_nand_t *nand, uint32_t polls, uint8_t *status)
 			return true;
 		}
 		hal_delay_us(POLL_US);
+	}
+	return false;
+}
+
+// The same for an erase: sleeps between the polls (hal_delay_ms)
+static bool wait_erased(spi_nand_t *nand, uint8_t *status)
+{
+	for (uint32_t i = 0; i <= ERASE_POLLS_MS; i++) {
+		if (!spi_nand_get_feature(nand, SPI_NAND_FEATURE_STATUS, status)) {
+			return false;
+		}
+		if ((*status & SPI_NAND_STATUS_OIP) == 0) {
+			return true;
+		}
+		hal_delay_ms(1);
 	}
 	return false;
 }
@@ -118,25 +138,33 @@ bool spi_nand_probe(spi_nand_t *nand)
 	return true;
 }
 
-// From the makers' data sheets: Kioxia (0x98) TC58CVG0S3HRAIG / -RAIJ (1 Gbit), TC58CVG1S3HRAIG / -RAIJ (2 Gbit),
-// TC58CVG2S0HRAIG / -RAIJ (4 Gbit); GigaDevice (0xC8) GD5F1GQ4 / GD5F2GQ4 (1 and 2 Gbit)
+// The shared parts table (flash/flash_parts.h)
 uint16_t spi_nand_blocks_of(uint8_t manufacturer, uint8_t device)
 {
-	static const struct {
-		uint8_t mfr, dev;
-		uint16_t blocks;
-	} parts[] = {
-		{ 0x98, 0xC2, 1024 }, { 0x98, 0xE2, 1024 },
-		{ 0x98, 0xCB, 2048 }, { 0x98, 0xEB, 2048 },
-		{ 0x98, 0xCD, 4096 }, { 0x98, 0xED, 4096 },
-		{ SPI_NAND_MFR_GIGADEVICE, 0xD1, 1024 }, { SPI_NAND_MFR_GIGADEVICE, 0xD2, 2048 },
-	};
-	for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
-		if (parts[i].mfr == manufacturer && parts[i].dev == device) {
-			return parts[i].blocks;
+	const flash_part_t *p = flash_part_find(FLASH_PART_NAND, manufacturer, device);
+	return p != NULL ? p->nand_blocks : 0u;
+}
+
+void spi_nand_fit(spi_nand_t *nand)
+{
+	uint16_t blocks = spi_nand_blocks_of(nand->manufacturer, nand->device);
+	if (blocks != 0) {
+		nand->blocks = blocks;
+	}
+	// A window taller than the chip makes it read only: falling through would leave write_first as the board gave
+	// it, which for such a board is 0, and put the window on the vendor's own first blocks
+	if (nand->write_from_top != 0) {
+		if (nand->write_from_top <= nand->blocks) {
+			nand->write_first = (uint16_t)(nand->blocks - nand->write_from_top);
+		} else {
+			nand->write_blocks = 0;
 		}
 	}
-	return 0;
+	if ((uint32_t)nand->write_first + nand->write_blocks > nand->blocks ||
+	    (uint32_t)nand->write2_first + nand->write2_blocks > nand->blocks) {
+		nand->write_blocks = 0;	// read only
+		nand->write2_blocks = 0;
+	}
 }
 
 uint32_t spi_nand_size(const spi_nand_t *nand)
@@ -146,7 +174,7 @@ uint32_t spi_nand_size(const spi_nand_t *nand)
 
 // Bring page into the chip's cache unless it's there already. With any_ecc a page ECC couldn't correct still counts as
 // loaded (its raw data is in the cache), but isn't remembered as cached
-static bool load(spi_nand_t *nand, uint32_t page, bool any_ecc)
+NAND_HOT static bool load(spi_nand_t *nand, uint32_t page, bool any_ecc)
 {
 	if (page == nand->cached) {
 		return true;
@@ -169,7 +197,7 @@ static bool load(spi_nand_t *nand, uint32_t page, bool any_ecc)
 	return true;
 }
 
-static bool read_cache(const spi_nand_t *nand, uint16_t column, void *buf, uint32_t len)
+NAND_HOT static bool read_cache(const spi_nand_t *nand, uint16_t column, void *buf, uint32_t len)
 {
 	// Most parts: the column, then a dummy byte. GigaDevice: a 3-byte address (the column in the low 16 bits), then the
 	// dummy byte
@@ -285,10 +313,16 @@ bool spi_nand_block_bad(spi_nand_t *nand, uint32_t block, bool *bad)
 	return true;
 }
 
+static bool in_range(uint32_t block, uint16_t first, uint16_t count)
+{
+	return count != 0 && block >= first && block - first < count;
+}
+
 static bool writable(const spi_nand_t *nand, uint32_t block)
 {
-	return nand->pages_per_block != 0 && block < nand->blocks && block >= nand->write_first &&
-	       block - nand->write_first < nand->write_blocks;
+	return nand->pages_per_block != 0 && block < nand->blocks &&
+	       (in_range(block, nand->write_first, nand->write_blocks) ||
+		in_range(block, nand->write2_first, nand->write2_blocks));
 }
 
 // A program load: 02 clears the buffer first, 84 keeps what is there
@@ -324,13 +358,13 @@ static void relock_if_idle(spi_nand_t *nand)
 
 // Write enable, the command with a row address, wait, lock again (the caller unlocked). fail_bit: the status bit that
 // says the operation failed
-static spi_nand_result_t execute(spi_nand_t *nand, uint8_t cmd, uint32_t row, uint32_t polls, uint8_t fail_bit)
+static spi_nand_result_t execute(spi_nand_t *nand, uint8_t cmd, uint32_t row, uint8_t fail_bit)
 {
 	static const uint8_t wren = CMD_WRITE_ENABLE;
 	const uint8_t hdr[4] = { cmd, (uint8_t)(row >> 16), (uint8_t)(row >> 8), (uint8_t)row };
 	uint8_t status = 0;
 	if (!command(nand, &wren, 1, NULL, 0) || !command(nand, hdr, sizeof(hdr), NULL, 0) ||
-	    !wait_ready(nand, polls, &status)) {
+	    !(cmd == CMD_BLOCK_ERASE ? wait_erased(nand, &status) : wait_ready(nand, PROGRAM_POLLS, &status))) {
 		relock_if_idle(nand);
 		return SPI_NAND_ERROR;
 	}
@@ -386,7 +420,7 @@ spi_nand_result_t spi_nand_program(spi_nand_t *nand, uint32_t page, uint32_t src
 		relock_if_idle(nand);
 		return SPI_NAND_ERROR;
 	}
-	return execute(nand, CMD_PROGRAM_EXECUTE, page, PROGRAM_POLLS, SPI_NAND_STATUS_P_FAIL);
+	return execute(nand, CMD_PROGRAM_EXECUTE, page, SPI_NAND_STATUS_P_FAIL);
 }
 
 spi_nand_result_t spi_nand_erase(spi_nand_t *nand, uint32_t block)
@@ -400,7 +434,7 @@ spi_nand_result_t spi_nand_erase(spi_nand_t *nand, uint32_t block)
 	if (!unlock(nand)) {
 		return SPI_NAND_ERROR;
 	}
-	return execute(nand, CMD_BLOCK_ERASE, block * nand->pages_per_block, ERASE_POLLS, SPI_NAND_STATUS_E_FAIL);
+	return execute(nand, CMD_BLOCK_ERASE, block * nand->pages_per_block, SPI_NAND_STATUS_E_FAIL);
 }
 
 spi_nand_result_t spi_nand_mark_bad(spi_nand_t *nand, uint32_t block)
@@ -426,5 +460,5 @@ spi_nand_result_t spi_nand_mark_bad(spi_nand_t *nand, uint32_t block)
 		relock_if_idle(nand);
 		return SPI_NAND_ERROR;
 	}
-	return execute(nand, CMD_PROGRAM_EXECUTE, page, PROGRAM_POLLS, SPI_NAND_STATUS_P_FAIL);
+	return execute(nand, CMD_PROGRAM_EXECUTE, page, SPI_NAND_STATUS_P_FAIL);
 }

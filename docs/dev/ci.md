@@ -11,7 +11,7 @@ so one set serves the self-hosted Gitea runner and GitHub.
 | Workflow | Runs on | When | What |
 |---|---|---|---|
 | `ci.yml` | `ubuntu-24.04` | every push to `main` that changes source (below); by hand on any branch | the unit tests (once, with coverage and sanitizers), Python and license checks, every board's default build |
-| `pr-tests.yml` | `ubuntu-24.04` | every pull request; a fork's after a maintainer approves the run | `ci.yml`'s jobs and the manual check, for the files the pull request changes; `PR checks` gates the merge. A branch's only CI |
+| `pr-tests.yml` | `ubuntu-24.04` | every pull request, a fork's after a maintainer approves the run; the merge queue | `ci.yml`'s jobs and the manual check, for the files the pull request changes; `PR checks` gates the merge. A branch's only CI |
 | `nightly.yml` | `ubuntu-24.04` | 07:17 UTC daily when a file the firmware builds read changed since the last pass; by hand | the feature matrix of every board, `reuse lint` |
 | `site.yml` | `ubuntu-24.04` | a published release; by hand | asks Cloudflare Pages to build `main` again, for the new release's images. Pages itself builds every push ([website.md](website.md)); pull requests also build the site in the unit tests job |
 | `hil.yml` | `rfoundry-hil` (the bench Mac) | by hand; nightly only when `RFOUNDRY_HIL_SCHEDULE=true` | `tests/hil` against the radio and the SDR bench |
@@ -19,13 +19,14 @@ so one set serves the self-hosted Gitea runner and GitHub.
 | `ui-gallery-comment.yml` | `ubuntu-24.04` | when `ui-gallery.yml` finishes on a pull request | posts the pull request's gallery comment with the changed screens attached |
 | `beep-reel.yml` | `ubuntu-24.04` | a pull request that changes the beeps (`core/radio/beep.c`, `beep.h`, the reel) | makes the beep reel with the base's beeps and with the pull request's, and uploads both videos and the changed beeps |
 | `manual.yml` | `ubuntu-24.04` | docs changes pushed to `main`, `v*` tags | the user manual PDF ([manual-pdf.md](manual-pdf.md)) |
+| `csky-image.yml` | `ubuntu-24.04`, `ubuntu-24.04-arm` | by hand on `main`, when the C-SKY toolchain changes | builds, checks and pushes the C-SKY image for amd64 and arm64 hosts under one tag ([runners](ci-runners.md#publishing-it-to-github-packages-ghcrio)) |
 | `release.yml` | `ubuntu-24.04`, and for rfoundry the hosted macOS / Windows runners | `v*` tags; pull requests that change rfoundry or this workflow (no release gate; `pr-tests.yml` runs the firmware packaging) | release images and rfoundry ([release.md](release.md)) |
 | `discord-release-notify.yml` | `ubuntu-24.04` | every push to upstream GitHub `main` that changes `ci.yml`'s source paths; by hand on `main` | posts a release notification with merged PRs and a `?version=<sha>` flasher link to Discord `#firmware-releases` (`DISCORD_FIRMWARE_RELEASES_WEBHOOK_URL`) |
 
 On GitHub, `ci.yml` and `nightly.yml` run only when the repository variable `RFOUNDRY_CI_GITHUB` is `true` (on a
 private copy, hosted runners use paid minutes). On Gitea they always run.
 
-Every job on GitHub runs on GitHub's hosted runners; only `hil.yml` has a runner of its own
+Every job on GitHub runs on GitHub's hosted runners (`csky-image.yml` on the arm64 one too); only `hil.yml` has a runner of its own
 ([runners](ci-runners.md)).
 
 Each change is checked once. A branch is tested through its pull request (`pr-tests.yml`), and `main` again after
@@ -87,6 +88,12 @@ would ([release.md](release.md)). `checks` runs on every pull request: the Pytho
 among them) always, and the PDF manual build (as `manual.yml` does) when docs change (`manual.yml`'s paths). The last
 job, `PR checks`, always runs and fails when any job failed or was canceled. It is the one check the `main` ruleset
 requires, so a skipped job never holds a pull request up, and a new job only has to be added to its `needs` list.
+
+GitHub's merge queue runs the same workflow (`merge_group`) on the commit it is about to put on `main`: `main`, the
+pull requests ahead in the queue and this one. `changes` compares that commit with the queue's base, and `PR checks`
+reports on it as it does on a pull request. The run has the same read-only token, and its firmware builds report `pr`
+as their source, not `official` ([support-info.md](../spec/support-info.md)). The queue itself is the `main` ruleset's
+"Require merge queue" rule. It takes the squash commit's message from the pull request's title and description.
 
 The workflow is a plain `pull_request` run: the pull request's own copy of it, on its merge commit, on GitHub's
 hosted runners, with a read-only token that isn't stored in the checkout and no secrets. A fork's run waits until a
@@ -186,7 +193,7 @@ The job summary lists the changed beeps. A video is about 240 KB; a beep's WAV 2
 | `reuse` | `reuse lint`, a warning (the `checks` job fails on it once `RFOUNDRY_CI_REUSE` is `true`) |
 
 The maximal build turns on every switch except the board's `BOARD_UNSUPPORTED` (the hardware can't),
-`BOARD_NOT_WRITTEN` (the code isn't written for the radio yet) and `MAXIMAL_SKIP` lists, and `CONFIG_AUDIO_PROBE`
+`BOARD_NOT_WRITTEN` (the code isn't written for the radio yet) and `MAXIMAL_SKIP` lists, and `CONFIG_BENCH_DIAG`
 ([build-config.md](../build-config.md#unsupported-not-written-unconfirmed)). Not-written switches stay off because
 they add code that doesn't run on the radio but still takes its flash and RAM, so a shared addition could push one
 radio over and fail CI on unrelated pull requests.
@@ -242,7 +249,7 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 |---|---|
 | `registry` | Every `board.toml` and `platform.toml` is well formed and agrees with `board.mk`, the linker scripts and `board_t`; `tools/rfoundry/rfoundry/registry.json` is current; the loader's self-test (`tools/boards.py`) |
 | `host` | `make -C tests/host -j$JOBS`, with each board's own tests (`boards/<b>/tests/host.mk`) |
-| `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25 and NXDN tools), with zero warnings |
+| `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25, NXDN and YSF tools), with zero warnings |
 | `python` | Every Python file parses, the HIL test collection, rfoundry's tests, every tool's `--self-test` (found by searching `tools/` and `stub/`, so a new tool needs no ci.sh change), doc links, the glossary, the web site build and the flasher's tests |
 | `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`) |
 | `licenses` | `tools/license_grep.sh` and `reuse lint` |
@@ -271,7 +278,10 @@ support claims with the records is not checked yet.
 unknown id fails with exit status 2, so a typo in a workflow never passes with nothing built.
 
 `tools/install-arm-toolchain.sh` installs the pinned Arm toolchain on Linux x86_64 the way CI does, trimmed to the
-Cortex-M4 multilib (215 MB instead of 1 GB; `FULL=1` for all of it).
+multilibs the Arm platforms' `CPUFLAGS` select (about 215 MB each instead of 1 GB; `FULL=1` for all of it). The build
+service copies the same pinned image, so the image must hold every one of them: a copy that lacks one fails the job.
+A platform with a new CPU lands with a new image (`tools/docker/toolchains/build-arm-ci.sh`) pinned in every Arm
+`platform.toml`.
 
 ## Toolchains
 
@@ -282,8 +292,8 @@ workflow types a version. Platforms that share a toolchain id must pin the same 
 
 | Toolchain | Set-up |
 |---|---|
-| `arm` | `tools/install-arm-toolchain.sh` copies the pinned toolchain into `~/opt` out of `[toolchain] image` (public on ghcr.io, pinned by digest, made by `tools/docker/toolchains/build-arm-ci.sh`), or downloads Arm's checksummed release when that fails; every time (no cache). A runner that has it already skips both. The build runs on the runner |
-| `csky` | csky-elf GCC on `PATH` when the runner has it; otherwise the csky-elf image (`[toolchain] image`, public on ghcr.io, or `RFOUNDRY_CSKY_IMAGE`): logged in to only when a workflow passes a registry (`RFOUNDRY_CSKY_REGISTRY`, for a private copy), pulled, then the job runs its build through `tools/docker/csky-toolchain/run.sh` (the action's `run` output) |
+| `arm` | `tools/install-arm-toolchain.sh` copies the pinned toolchain into `~/opt` out of `[toolchain] image` when one is pinned (public on ghcr.io, pinned by digest, made by `tools/docker/toolchains/build-arm-ci.sh`), or downloads Arm's checksummed release when that fails or none is pinned; every time (no cache). A runner that has it already skips both. The action points `ARM_GCC_DIR` at it, over any a runner image sets. The build runs on the runner |
+| `csky` | csky-elf GCC on `PATH` when the runner has the pinned version; otherwise the csky-elf image (`[toolchain] image`, public on ghcr.io, or `RFOUNDRY_CSKY_IMAGE`): logged in to only when a workflow passes a registry (`RFOUNDRY_CSKY_REGISTRY`, for a private copy), pulled, then the job runs its build through `tools/docker/csky-toolchain/run.sh` (the action's `run` output) |
 
 No workflow builds csky-elf GCC from source. The image is built by `tools/docker/csky-toolchain/build.sh`
 ([The csky-elf image](ci-runners.md#the-csky-elf-image)). Neither is cached

@@ -10,7 +10,7 @@ a stock file keeps the codec). The recipe, for the DM-32UV from docs/spec/codec-
      header; DB25-D PRO: a plain 909E.D6x.EARSAB.018 image of 2024-05-09 or later);
   2. carve the codec code window and the codec table window (file offset = address - 0x0300C000 + the file's header);
   3. check the code's first two words (0x152514D8, 0x74C776CD);
-  4. write a new raw image: the built image from 0x0300C000 (the DB25-D's includes its first stage), 0xFF padding,
+  4. write a new raw image: the built image from 0x0300C000 (the DB25-D's includes its BL2), 0xFF padding,
      then the codec slot at 0x030E8000: a 128-byte header (platform/hrc7000/codec_slot.h, codec_slot_t), the code, the
      tables and the relocation list. The code and tables are the stock bytes. At boot the firmware copies the code to
      the start of the board's codec window and moves the words the list names (the build's codec map, self_refs:
@@ -148,6 +148,15 @@ PROFILES = {
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": ENTRIES_049,
     },
+    # 01.01.041Beta; the released 01.01.041 holds the same codec 0x14 bytes lower, found by content
+    "733801a7173f20801469b73b19d1c24f18e60ab67e4d402d0949460ac7590d0e": {
+        "name": "DM32_041_20250311.bin", "board": "dm32", "tag": 41, "size": 869152,
+        "code": (0x030C6658, 0x14600, 0x00016CDC),
+        "tables": (0x03072468, 0x2F78, 0x18000EA8),
+        "code_sha256": "a8fdf3f72225eb51d4e19f615d45218c45b86db60b7bdf0270d595c3f310d57e",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
     "1930cbe7c8ae173badff868f5e6f1f754f8601956965696d1de4ce48433cbc93": {
         "name": "DM32.01.02.046.bin", "board": "dm32", "tag": 46, "size": 868952,
         "code": (0x030C6590, 0x14600, 0x00016CDC),
@@ -184,6 +193,48 @@ PROFILES = {
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": ENTRIES_049,
     },
+    # DM32.NRF.01.050, known only from a program flash read
+    "4dead8ff1797a423156b901ad8ea162454b249a065725243c68f957e7f7e97f2": {
+        "name": "DM32.NRF.01.050 program flash", "board": "dm32", "kind": "progmem", "tag": 50,
+        "size": 0x100000,
+        "code": (0x030C7C50, 0x14600, 0x00016CDC),
+        "tables": (0x030731E0, 0x2F78, 0x18000EB0),
+        "code_sha256": "4dead8ff1797a423156b901ad8ea162454b249a065725243c68f957e7f7e97f2",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
+    # DM-36 DM36.NRFB.01.015, the same code length, entry points and table addresses as 020
+    "6be78673da8da146f9f495fce15b69a2f8b7345081f2822a1daf8d5493809ed8": {
+        "name": "DM-36 program flash (DM36.NRFB.01.015)", "board": "dm36", "kind": "progmem", "tag": 15,
+        "size": 0x100000,
+        "code": (0x030C5CA8, 0x14600, 0x00016CDC),
+        "tables": (0x030714AC, 0x2F78, 0x18000EFC),
+        "code_sha256": "6be78673da8da146f9f495fce15b69a2f8b7345081f2822a1daf8d5493809ed8",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
+    # DM-36 DM36.NRFB.01.020, known from a program flash read (hardware-dm36.md 2.1): the 049 codec code with the table
+    # pointers 0x54 above the 049 build's; the tables are the 049 ones and end at 0x18003E74
+    "fcf8d88bf29aab8f6b5404ae47ca75738eaa91483f218c40402054616f8fd834": {
+        "name": "DM-36 program flash (DM36.NRFB.01.020)", "board": "dm36", "kind": "progmem", "tag": 20,
+        "size": 0x100000,
+        "code": (0x030C55A0, 0x14600, 0x00016CDC),
+        "tables": (0x03070D9C, 0x2F78, 0x18000EFC),
+        "code_sha256": "fcf8d88bf29aab8f6b5404ae47ca75738eaa91483f218c40402054616f8fd834",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
+    # DM-36 DM36.NRFB.01.026, the same code length and entry points as 020; the table pointers sit 0x90 above 020's and
+    # the tables end at 0x18003F04
+    "63671d3c1176ecbdffd2af3e0120248f019f6e6d04e01edea27ab140f4136e4e": {
+        "name": "DM-36 program flash (DM36.NRFB.01.026)", "board": "dm36", "kind": "progmem", "tag": 26,
+        "size": 0x100000,
+        "code": (0x030CA79C, 0x14600, 0x00016CDC),
+        "tables": (0x030750AC, 0x2F78, 0x18000F8C),
+        "code_sha256": "63671d3c1176ecbdffd2af3e0120248f019f6e6d04e01edea27ab140f4136e4e",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
+    },
     # A whole program flash dump (1 MB from 0x03000000, e.g. stub/stubtool.py --progmem) holds the radio's own data
     # besides the firmware, so it's known by the SHA-256 of the code window (the key) and of the table window
     # (docs/spec/codec-dm1801pro.md 1)
@@ -196,6 +247,16 @@ PROFILES = {
         "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
         "entries": {"decode": 0x0, "encode": 0x260, "dec_init": 0xB4, "dec_set": 0x84, "enc_init": 0x314,
                     "enc_set": 0x2E4, "fec_init": 0x1BF8},
+    },
+    # 1801.NRFB.00.003: tables 0x10 below the other DM-1801 Pro build's
+    "987636221fa521ac41650ea673ac0a282461126fd2a82afd7e3f348a0ff98edb": {
+        "name": "DM-1801 Pro program flash (1801.NRFB.00.003)", "board": "dm1801pro", "kind": "progmem", "tag": 3,
+        "size": 0x100000,
+        "code": (0x030A2264, 0x14600, 0x00016CDC),
+        "tables": (0x030686E0, 0x2F78, 0x18000EE0),
+        "code_sha256": "987636221fa521ac41650ea673ac0a282461126fd2a82afd7e3f348a0ff98edb",
+        "tables_sha256": "10684c33e3cc8238376e455fd96b1c15a863a864420dbbaa4589803c4eb0b0e1",
+        "entries": ENTRIES_049,
     },
 }
 
@@ -253,6 +314,18 @@ PROFILES.update({
         "tables_sha256": "e1e435822471894c437048396f2ea96bea5803acc08446b8f1073714978e219e",
         "entries": {"decode": 0x0, "encode": 0x294, "dec_init": 0xE8, "dec_set": 0xA4, "enc_init": 0x400,
                     "enc_set": 0x32C, "fec_init": 0x1CE4},
+    },
+})
+# DB25-D PRO 019: the DM-32UV 049 codec at 020's run address, 018's tables at 0x1800153C (hardware-db25d.md 8)
+PROFILES.update({
+    "44fc6fa581b4db161fd716bbf4954dfa14dd5ed5a1bddf9535118d5af1aec2a9": {
+        "name": "DB25-D PRO 909E.D6x.EARSAB.019 (program flash read)", "board": "db25d", "kind": "progmem", "tag": 19,
+        "size": 0x100000,
+        "code": (0x030BF200, 0x1294C, 0x000180B8),
+        "tables": (0x0307CADC, 0x2D50, 0x1800153C),
+        "code_sha256": "44fc6fa581b4db161fd716bbf4954dfa14dd5ed5a1bddf9535118d5af1aec2a9",
+        "tables_sha256": "e1e435822471894c437048396f2ea96bea5803acc08446b8f1073714978e219e",
+        "entries": ENTRIES_049,
     },
 })
 # GD-88: two HR_C7000 SoCs, each with its own plain image linked at 0x0300C000. A is the main
@@ -682,7 +755,7 @@ def self_test():
     expect_error(lambda: merge(b"\0" * (slot_base - APP_BASE + 1), p, c, t, maps), "image too big")
     expect_error(lambda: check_output_path(os.path.join(repo_root(), "codec.bin")), "output outside build/")
 
-    # The DB25-D: a plain image (no header, no magic), the first stage inside the merged image's low part
+    # The DB25-D: a plain image (no header, no magic), the BL2 inside the merged image's low part
     d25 = PROFILES["341536cbac0c1b2471f8198ebc456946e5fe026d96d153df14d6aa5566304f8b"]
     plain = bytearray(d25["size"])
     caddr, clen, crun = d25["code"]
