@@ -117,7 +117,7 @@ Formats (10 octets before the CRC; octets 4-6 and 7-9 are 24-bit radio IDs):
   octet 3 bit 7 flipped, in either form.
 - Call alert and radio check replies share a queue. Two replies can wait in arrival order while a third is already
   staged for TX. If the queue is full, a new reply is dropped. A request heard again before its reply went out gets
-  one reply. A reply not on air 3 s after its request is dropped.
+  one reply. A reply not on air 3 s after the last such request is dropped.
 - The FID 0x10 form matches a commercial portable on air: the request and the answer both carry the checker in
   octets 4-6 and the checked radio in 7-9, and octet 3 is 0x00 in the request and 0x80 in the answer.
 - Our radio check goes in the FID 0x10 form, or in the ETSI form (FID 0x00) with the setting

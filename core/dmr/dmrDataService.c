@@ -156,7 +156,7 @@ static uint8_t tmsAckSeq;
 // Kept as the CSBK's 10 octets: the burst is rebuilt at TX (RAM is tight)
 static uint8_t csbkAnswerCount;
 static uint8_t csbkAnswers[2][10];
-static uint16_t csbkAnswerAt[2];			// when each was queued (low bits: the tick drops an old one within REPLY_TIMEOUT_MS)
+static uint32_t csbkAnswerAt[2];			// when each request was last heard
 static uint32_t lastCallAlertSrc = 0;
 static uint32_t lastCallAlertTime;
 static uint32_t lastBlockWindow;		// last header / CSBK / block (gotcha 5.4)
@@ -2283,7 +2283,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 
 	while (csbkAnswerCount != 0)
 	{
-		uint16_t age = (uint16_t)(now - csbkAnswerAt[0]);
+		uint32_t age = now - csbkAnswerAt[0];
 		bool expired = age > REPLY_TIMEOUT_MS;// the caller has given up
 
 		if (!expired)
@@ -2865,22 +2865,24 @@ static bool signalRunning(uint8_t kind)
 
 static void queueCsbkAnswer(const dmrBurst_t *answer)
 {
-	// A request repeated before its answer went out gets one answer
+	// A request repeated before its answer went out gets one answer, its time from the last one heard
 	if (txPending && txIsReply && (txBursts[0].dataType == DMR_TYPE_CSBK) &&
 			(memcmp(txBursts[0].payload, answer->payload, sizeof(csbkAnswers[0])) == 0))
 	{
+		txPendingSince = now;
 		return;
 	}
 	for (int i = 0; i < csbkAnswerCount; i++)
 	{
 		if (memcmp(csbkAnswers[i], answer->payload, sizeof(csbkAnswers[0])) == 0)
 		{
+			csbkAnswerAt[i] = now;
 			return;
 		}
 	}
 	if (csbkAnswerCount < sizeof(csbkAnswers) / sizeof(csbkAnswers[0]))
 	{
-		csbkAnswerAt[csbkAnswerCount] = (uint16_t)now;
+		csbkAnswerAt[csbkAnswerCount] = now;
 		memcpy(csbkAnswers[csbkAnswerCount++], answer->payload, sizeof(csbkAnswers[0]));
 	}
 }

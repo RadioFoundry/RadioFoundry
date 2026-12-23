@@ -737,6 +737,20 @@ static void testRepeatedAndOldRequests(void)
 	runMainTask(500);
 	CHECK(sentCount == 0);
 
+	// A busy channel: the caller's repeat keeps its answer alive, staged or waiting
+	reset();
+	channelClear = false;
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	runMainTask(10);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_C);
+	runMainTask(REPLY_TIMEOUT_MS - 500);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_A);
+	receiveCSBK(DMR_CSBKO_CALL_ALERT, DMR_FID_ETSI, 0, OUR_ID, RADIO_C);
+	runMainTask(1000);
+	channelClear = true;
+	runMainTask(500);
+	CHECK(countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_A) == 1 && countCsbk(DMR_CSBKO_CALL_ALERT_ACK, RADIO_C) == 1);
+
 	// A busy channel: the second answer's time runs from its request, not from its turn
 	reset();
 	channelClear = false;
