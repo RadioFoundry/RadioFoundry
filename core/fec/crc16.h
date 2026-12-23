@@ -11,5 +11,8 @@
 #include <stdint.h>
 
 uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len);
+// The same over data that comes in parts: the first part from FEC_CRC_CCITT_START, each next one from the last result
+#define FEC_CRC_CCITT_START	0xFFFFu
+uint16_t fec_crc_ccitt_more(uint16_t crc, const uint8_t *p, uint16_t len);
 
 #endif

@@ -2766,6 +2766,103 @@ static void test_dmr_rx_mbc_cont(void)
 	CHECK(ev_bursts[0].payload[10] == (crc >> 8) && ev_bursts[0].payload[11] == (crc & 0xFF));
 }
 
+// A UDT's last block comes with its CRC zeroed: rebuilt over all its blocks, so the stack's check passes. Both slots at
+// once, a failed or missing block, a CRC the chip left in place and blocks of other packets
+static void udt_send(uint8_t slot2, uint8_t kind, uint8_t flag, const uint8_t *d, uint8_t n, uint32_t t)
+{
+	uint8_t p[20] = { 0x43, (uint8_t)(kind | (slot2 ? SCT_PROP_TS2 : 0) | flag), n };
+
+	memcpy(&p[3], d, n);
+	chip_packet(p, (uint8_t)(3 + n), 0x30, t);
+}
+
+static bool udt_ok(const uint8_t blk[][12], uint8_t n)
+{
+	uint16_t crc = ref_crc(blk[0], (uint16_t)(n * 12 - 2));
+
+	return blk[n - 1][10] == (crc >> 8) && blk[n - 1][11] == (crc & 0xFF);
+}
+
+static void test_dmr_rx_udt_crc(void)
+{
+	static const uint8_t slot[2] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS | SCT_SLOT_VERIFIED };
+	dmr_config_t c = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+	uint8_t hdr[10] = { 0x40, 0x04, 0x12, 0xD6, 0x87, 0x01, 0xE2, 0x40, 0x40, 0x1A };	// a reply asked for, 1 block
+	static const uint8_t text[12] = { 'd', 'o', 'w', 'n', ' ', '7', 0xFF, 0xFF, 0xFF, 0xFF, 0, 0 };
+	uint8_t got[4][12];
+
+	sct_dmr_init(&port);
+	nsent = nev = 0;
+	fake_now = 0;
+	CHECK(m->start(&c, on_event, NULL));
+	answer_start(10);
+	chip_packet(slot, 2, 0x30, 100);
+	uint32_t t = 200;
+
+#define UDT_BLOCK(slot2, flag, d, to) do { \
+		nev = 0; \
+		udt_send(slot2, DMR_BURST_RATE_12_DATA, flag, d, 12, t += 30); \
+		CHECK(nev >= 1 && ev_bursts[0].kind == DMR_BURST_RATE_12_DATA && ev_bursts[0].len == 12); \
+		memcpy(to, ev_bursts[0].payload, 12); \
+	} while (0)
+	// One block, to the radio and to a talkgroup
+	for (int group = 0; group < 2; group++) {
+		hdr[0] = group ? 0x80 : 0x40;
+		udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+		UDT_BLOCK(0, 0, text, got[0]);
+		CHECK(memcmp(got[0], text, 10) == 0 && udt_ok(got, 1));
+	}
+	// A block that failed its check: the stack's fails too
+	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+	UDT_BLOCK(0, SCT_PROP_BAD, text, got[0]);
+	CHECK(!udt_ok(got, 1));
+	// A CRC the chip left in place, a wrong one too, isn't touched
+	uint8_t kept[12];
+	memcpy(kept, text, 12);
+	kept[10] = 0x12;
+	kept[11] = 0x34;
+	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+	UDT_BLOCK(0, 0, kept, got[0]);
+	CHECK(memcmp(got[0], kept, 12) == 0);
+	// Four blocks on TS1 with one block on TS2 in between: only each last block changes
+	uint8_t blk[4][12];
+	for (int i = 0; i < 48; i++)
+		blk[i / 12][i % 12] = (uint8_t)(i * 7 + 1);
+	blk[3][10] = blk[3][11] = 0;
+	for (int bad = -1; bad < 4; bad++) {
+		uint8_t other[1][12];
+		hdr[8] = 0x03;
+		udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+		hdr[8] = 0x00;
+		udt_send(1, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+		for (int i = 0; i < 4; i++) {
+			UDT_BLOCK(0, i == bad ? SCT_PROP_BAD : 0, blk[i], got[i]);
+			CHECK(memcmp(got[i], blk[i], i == 3 ? 10 : 12) == 0);
+			if (i == 0) {
+				UDT_BLOCK(1, 0, text, other[0]);
+				CHECK(udt_ok(other, 1));
+			}
+		}
+		CHECK(udt_ok(got, 4) == (bad < 0));
+	}
+	// A block missing, or another frame in between: no CRC is made up
+	hdr[8] = 0x01;
+	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+	UDT_BLOCK(0, 0, text, got[0]);
+	CHECK(memcmp(got[0], text, 12) == 0);
+	hdr[8] = 0x00;
+	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+	udt_send(0, DMR_BURST_CSBK, 0, hdr, 10, t += 30);
+	UDT_BLOCK(0, 0, text, got[0]);
+	CHECK(memcmp(got[0], text, 12) == 0);
+	// A block of any other data packet stays as it came
+	hdr[0] = 0x42;
+	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+	UDT_BLOCK(0, 0, text, got[0]);
+	CHECK(memcmp(got[0], text, 12) == 0);
+#undef UDT_BLOCK
+}
+
 static void test_dmr_rx(void)
 {
 	start();
@@ -6258,6 +6355,7 @@ int main(void)
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
 	test_dmr_rx_mbc_cont();
+	test_dmr_rx_udt_crc();
 	test_dmr_rx_bad_crc();
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();

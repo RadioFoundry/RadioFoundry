@@ -119,6 +119,11 @@ static struct {
 	int8_t ts;
 	bool slot_verified;	// a repeater's outbound: DMR_SLOT_FOUND said its slot numbering is settled, since the last return to receive
 	bool fec_err;		// the last NEW_EVENT was a data sync with an FEC error
+	struct {
+		uint16_t crc;	// over the blocks so far
+		uint8_t left;	// blocks to come; 0: none open
+		bool ok;	// none of them failed
+	} udt[2];		// each slot's UDT (udt_crc)
 	bool mode_wait;		// transmit: WORK_MODE not answered yet, so no frame goes (since mode_ms)
 	uint32_t mode_ms;
 	uint8_t slot_hunt;		// DMR_SLOT_FOUND reports since the receiver started, none verified yet
@@ -955,6 +960,7 @@ static bool cc_heard(uint8_t cc)
 
 static void rx_voice_clear(void)
 {
+	s.udt[0].left = s.udt[1].left = 0;
 	if (s.rv[0].on || s.rv[1].on)
 		s.rv_cut_ms = s.now;
 	s.rv[0].on = false;
@@ -1030,6 +1036,37 @@ static void slot_tick(int8_t ts, bool frame)
 	emit(DMR_EV_SLOT_TICK, ts, air_slot(ts), NULL);	// the received bursts' count space
 }
 
+// A UDT (Tier III short data): a data header, then up to 4 rate 1/2 blocks in the next frames of its slot, the last one
+// ending with the CRC of them all. The chip hands that CRC over as zeros, so it is rebuilt as a CSBK's is, inverted
+// when a block failed. A CRC the chip left in place stays
+static void udt_crc(uint8_t slot, dmr_burst_t *b)
+{
+	if (b->kind == DMR_BURST_DATA_HEADER) {
+		bool udt = b->crc_ok && b->len >= 10 && (b->payload[0] & 0x0F) == 0;
+
+		s.udt[slot].left = udt ? (uint8_t)((b->payload[8] & 3) + 1) : 0;
+		s.udt[slot].crc = FEC_CRC_CCITT_START;
+		s.udt[slot].ok = true;
+		return;
+	}
+	if (b->kind != DMR_BURST_RATE_12_DATA || b->len != 12) {
+		s.udt[slot].left = 0;
+		return;
+	}
+	if (s.udt[slot].left == 0)
+		return;
+	bool last = --s.udt[slot].left == 0;
+
+	s.udt[slot].ok = s.udt[slot].ok && b->crc_ok;
+	s.udt[slot].crc = fec_crc_ccitt_more(s.udt[slot].crc, b->payload, last ? 10 : 12);
+	if (last && b->payload[10] == 0 && b->payload[11] == 0) {
+		uint16_t crc = (uint16_t)(s.udt[slot].crc ^ (s.udt[slot].ok ? 0u : 0xFFFFu));
+
+		b->payload[10] = (uint8_t)(crc >> 8);
+		b->payload[11] = (uint8_t)crc;
+	}
+}
+
 static void rx_frame(const uint8_t *f, uint8_t flen)
 {
 	uint8_t prop = f[0];
@@ -1063,6 +1100,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		// header). The chip plays the voice; the stack gets the LC to show the call
 		bool embedded = (prop & SCT_PROP_VOICE) != 0;
 
+		s.udt[b.ts == 2 ? 1 : 0].left = 0;
 		// A color code the channel doesn't use neither starts, restarts nor ends a call: under base station sync
 		// with no CACH (a direct mode hotspot) the chip also decodes the empty slot between the sender's bursts, and
 		// what it makes of the noise there had a call that never ended (modem-sct.md 6)
@@ -1138,6 +1176,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 			n = DMR_PAYLOAD_MAX;
 		memcpy(b.payload, data, n);
 		b.len = n;
+		udt_crc(b.ts == 2 ? 1 : 0, &b);
 		uint16_t mask = crc_mask(b.kind);
 
 		// An MBC continuation comes as 12 octets with the CRC zeroed, and its CRC has no mask: left as it came,

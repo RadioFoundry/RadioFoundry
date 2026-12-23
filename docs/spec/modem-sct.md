@@ -337,6 +337,11 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   no call plays (on the frame's own slot, with a CACH); the engine drops the rest, as the chip did. A dropped frame
   still takes its NEW_EVENT 1, so the next frame keeps its own check. Framed with base station sync and no CACH, the empty slot
   between a direct mode call's bursts comes up as such frames, and passed up they stepped the call's burst count.
+- A UDT (Tier III short data: a data header of format 0, then 1 to 4 rate 1/2 blocks) comes with the CRC at the end of
+  its last block zeroed and every other octet as sent, with A set in the header or not. The engine rebuilds it over all
+  the blocks, inverted when one of them failed; a CRC the chip left in place stays, and a block missing or another
+  frame between them leaves the zeros, so the stack's check fails. Measured on one-block messages. Not yet checked:
+  whether PROP bit 6 reports a UDT whose own CRC is wrong, and messages of 2 to 4 blocks.
 - The chip reports a voice call by its header (each repeat, when the board has DMR_CALL_OPTION report them), or by
   the first superframe's LC on a late entry. From there the engine reports a voice burst without payload every
   60 ms, from burst A (a late entry's LC is burst A itself), at most 4 catching up at once, until the terminator,

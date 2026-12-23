@@ -7,7 +7,12 @@
 
 uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len)
 {
-	uint16_t r = 0;
+	return fec_crc_ccitt_more(FEC_CRC_CCITT_START, p, len);
+}
+
+uint16_t fec_crc_ccitt_more(uint16_t crc, const uint8_t *p, uint16_t len)
+{
+	uint16_t r = (uint16_t)~crc;
 
 	while (len--) {
 		r ^= (uint16_t)(*p++ << 8);
