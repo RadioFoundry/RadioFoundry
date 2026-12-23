@@ -75,10 +75,13 @@ for one rate. The web flasher stays at 115200.
 The limit was the cable and the radio's jack, not the divisor: 276315 passed full-size reads but damaged long frames
 towards the radio, which is why the proof sends both.
 
-The rates take a measured clock. `timer_hz` times each sample as its request goes out, since the reply can wait up to
-the cable's latency timer (16 ms on an FTDI). Timing to the reply read an 84 MHz clock as about 80 MHz, and every
-divisor but the first came out 5 % off. Both hosts round the measured clock to whole MHz (every APB clock here is:
-24, 36 or 84 MHz), so the same rates come out every run.
+The rates take a measured clock. `timer_hz` (`timerHz` in the web flasher) reads the radio's timer every 30 ms or so
+and notes when each request went out and when its reply was in. Every APB clock here is whole MHz (24, 36 or 84), and
+the samples go on until they leave only one: either because the times of the requests and replies rule out every other,
+or because three quarters of the requests took the same time to reach the radio (within 1.5 ms) at that clock alone.
+Two readings alone are not enough: a request held up 17 ms by a busy computer read 36 MHz as 34, and the reply can wait
+up to the cable's latency timer (16 ms on an FTDI), which read 84 MHz as about 80. After 10 s without an answer both
+hosts stop with an error rather than guess. The clock is measured again for every PASS.
 
 The latency timer is most of each request's round trip at 115200: a 64-byte debug link ping took 32 ms at 16 ms and
 17 ms at 1 ms. `stubtool.py` and `f4stub.py` set it to 1 ms on Linux (pyserial's low latency mode); on macOS and

@@ -132,6 +132,37 @@ export function wholeRate(hz, nominal) {
 	if (!(hz > 1e6 && hz < 4e8)) return null;
 	return Math.floor(hz / (16 * Math.max(1, Math.round(hz / (16 * nominal)))));
 }
+// The radio's timer against this computer's clock, from samples {s, r, v}: the request went out at s, the reply was in at
+// r (ms), and the timer (counting down) read v in between. The clock in whole MHz, which every APB clock here is, or null
+// while the samples leave a doubt. Either of two proofs will do:
+// - bounds: each reading was taken between its s and r, so every pair of samples limits the clock from both sides, and
+//   one whole MHz is left. Slow computers and cables only make this take longer. CLOCK_GRAIN: a browser's clock may
+//   step by 1 ms
+// - agreement: the delay from s to the reading is the same within CLOCK_JITTER for CLOCK_AGREE of the samples at one whole
+//   MHz only. A request sent late (a busy computer) shows up as a sample that doesn't agree
+const CLOCK_SPAN = 300, CLOCK_SAMPLES = 8, CLOCK_JITTER = 1.5, CLOCK_AGREE = 0.75, CLOCK_SLACK = 0.001, CLOCK_GRAIN = 1, CLOCK_MAX = 400;
+export const clockLimits = { most: 10000, pause: 30 };	// ms: the measurement gives up; between samples
+export function clockMhz(at) {
+	const n = at.length;
+	if (n < CLOCK_SAMPLES || at[n - 1].s - at[0].s < CLOCK_SPAN) return null;
+	const ticks = at.map((x) => ((at[0].v - x.v) >>> 0) / 1000);	// ms at 1 MHz
+	let lo = 1, hi = CLOCK_MAX;
+	for (let j = 1; j < n; j++) for (let i = 0; i < j; i++) {
+		const d = ticks[j] - ticks[i];
+		const most = at[j].r - at[i].s + CLOCK_GRAIN, least = at[j].s - at[i].r - CLOCK_GRAIN;
+		lo = Math.max(lo, d / most);
+		if (least > 0) hi = Math.min(hi, d / least);
+	}
+	const left = [];
+	for (let m = Math.ceil(lo * (1 - CLOCK_SLACK)); m <= hi * (1 + CLOCK_SLACK); m++) left.push(m);
+	if (left.length < 2) return left[0] ?? null;
+	const agree = left.filter((m) => {
+		const late = at.map((x, i) => x.s - ticks[i] / m).sort((a, b) => a - b);
+		const k = Math.ceil(n * CLOCK_AGREE) - 1;
+		return late.some((x, i) => i + k < n && late[i + k] - x <= CLOCK_JITTER);
+	});
+	return agree.length === 1 ? agree[0] : null;
+}
 // The rx2 link's STUB frame (docs/spec/rx2-link.md 2): the second SoC's RadioFoundry starts its BL2
 export const RX2_STUB = 0x05, RX2_STUB_MAGIC = 0x53545542;
 export function rx2Frame(type, seq, payload) {
@@ -694,7 +725,12 @@ export class Stub {
 	// second SoC still in a stub from an earlier run is silent instead. Throws when the stub has no PASS
 	async passTo(bridge) {
 		const [addr, bits] = bridge.mux;
-		const hz = this.s.setBaud ? this.uartHz || Math.round((await this.timerHz(300)) / 1e6) * 1e6 : 0;
+		// measured for every pass, never kept from the last one: a try after a wrong rate must not repeat it
+		const hz = this.s.setBaud ? await this.timerHz() : 0;
+		if (hz && this.uartHz && hz !== this.uartHz) {
+			this.log(`the loader's clock is ${hz / 1e6} MHz, not ${this.uartHz / 1e6}: configuring it again`);
+			await this.sendConfig(this.configured, this.led, hz);
+		}
 		const v = u32le(await this.peek(addr, 4), 0);
 		if (((v & bits) >>> 0) !== bits) await this.poke(addr, le32((v | bits) >>> 0));
 		this.passing = true;	// a lost reply may still have started it: passExit ends it
@@ -716,7 +752,7 @@ export class Stub {
 	async passRate(hz = 0) {
 		if (!this.s.setBaud || this.s.passHome) return;
 		const home = this.s.baud || 115200;
-		const rate = wholeRate(hz || Math.round((await this.timerHz(300)) / 1e6) * 1e6, home);
+		const rate = wholeRate(hz || await this.timerHz(), home);
 		this.s.pace = Math.floor((rate || home) * PASS_PACE);
 		if (rate && Math.abs(rate - home) > home * PASS_RATE_SLACK) {
 			await this.s.setBaud(rate);
@@ -890,16 +926,18 @@ export class Stub {
 			this.configured = profile;
 			return;
 		}
-		let hz = await this.timerHz(300);
-		if (!(hz > 1e6 && hz < 4e8)) throw new StubError("the radio's timer rate can't be right: not configuring the loader");
-		hz = Math.round(hz / 1e6) * 1e6;	// every APB clock here is whole MHz
-		this.uartHz = hz;
+		await this.sendConfig(profile, led, await this.timerHz());
+	}
+
+	async sendConfig(profile, led, hz) {
 		await this.request(0x0D, concat(be32(hz), be32(hz), new Uint8Array([profile.latch, profile.key, led.red, led.green, profile.id,
 			profile.nand ? 1 : 0, 3, 0])));
 		await this.hello({ retries: this.retries });	// a request like any other here: a damaged reply is asked for again
 		if (!this.v6 || this.v6.board !== profile.id || this.v6.flags !== (profile.nand ? 1 : 0))
 			throw new StubError("the loader did not take the radio's configuration: nothing was written");
 		this.configured = profile;
+		this.uartHz = hz;
+		this.led = led;
 		this.log(`loader configured (board ${profile.id}, clock ${(hz / 1e6).toFixed(1)} MHz); runs at 0x${this.v6.run.toString(16)}-0x${this.v6.stackTop.toString(16)}, stack ${this.v6.stackUsed} of ${this.v6.stackTop - this.v6.stackLo} bytes used`);
 	}
 
@@ -1331,22 +1369,25 @@ export class Stub {
 
 	// ---- the LED on top of the radio, and leaving the loader
 
-	// Tick rate of timer 2 (it counts down), measured against this computer's clock
-	// Each sample's time is taken as its request goes out: the reply waits up to the cable's latency timer (16 ms on an
-	// FTDI) on its way back, and timing to the second reply read an 84 MHz clock as about 80 MHz over 0.3 s
-	async timerHz(span = 400) {
-		const t0 = performance.now();
-		const v0 = u32le(await this.peek(TIMER2_VALUE, 4), 0);
-		await sleep(span);
-		const t1 = performance.now();
-		const v1 = u32le(await this.peek(TIMER2_VALUE, 4), 0);
-		return (((v0 - v1) >>> 0) / (t1 - t0)) * 1000;
+	// The APB clock, from timer 2 (clockMhz): sampled until it is certain, normally about 0.4 s. Throws when it can't be
+	// measured: a UART rate from a wrong clock damages what goes through it
+	async timerHz() {
+		const at = [];
+		for (;;) {
+			const s = performance.now();
+			const v = u32le(await this.peek(TIMER2_VALUE, 4), 0);
+			at.push({ s, r: performance.now(), v });
+			const mhz = clockMhz(at);
+			if (mhz) return mhz * 1e6;
+			if (performance.now() - at[0].s > clockLimits.most)
+				throw new StubError("the radio's clock could not be measured, because this computer or the cable responds too irregularly. Close other programs and browser tabs, then try again");
+			await sleep(clockLimits.pause);
+		}
 	}
 
 	// Status blink: slow while waiting (500 ms phases), fast while data moves (125 ms). Both LEDs full on make yellow.
 	async setupLed(red, green) {
-		let hz = await this.timerHz();
-		if (!(hz > 1e6 && hz < 4e8)) hz = 24e6;
+		const hz = this.uartHz || (await this.timerHz().catch(() => 24e6));	// only the blink's speed
 		this.ledPerMs = Math.round(hz / 1000);
 		await this.request(0x08, concat(new Uint8Array([red & 0xFF, green & 0xFF, 3]), be32(Math.round(hz * 0.5)),
 			be32(Math.round(hz * 0.125)), be32(this.ledPerMs)));

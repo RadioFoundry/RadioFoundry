@@ -26,6 +26,7 @@ import base64
 import hashlib
 import io
 import os
+import random
 import re
 import sys
 import time
@@ -838,6 +839,41 @@ PASS_PACE = 0.96                        # while passing, the host feeds at most 
 PASS_CHUNK = 128                        # bytes per paced write: a burst at the cable's own rate stays in the FIFOs
 
 
+CLOCK_SPAN, CLOCK_SAMPLES = 0.3, 8
+CLOCK_JITTER, CLOCK_AGREE = 0.0015, 0.75
+CLOCK_SLACK, CLOCK_GRAIN, CLOCK_MAX = 0.001, 0.001, 400
+CLOCK_MOST, CLOCK_PAUSE = 10.0, 0.03    # s: the measurement gives up; between samples
+
+
+def clock_mhz(at):
+    """The radio's timer against this computer's clock, from samples (sent, received, value) in seconds: the timer (it
+    counts down) read value somewhere between the two. The clock in whole MHz, which every APB clock here is, or None
+    while the samples leave a doubt (stub.js clockMhz). Either of two proofs will do: the bounds every pair of samples
+    sets leave one whole MHz; or the delay from sending to the reading is the same within CLOCK_JITTER for CLOCK_AGREE of
+    the samples at one whole MHz only. A request sent late (a busy computer) shows up as a sample that doesn't agree."""
+    n = len(at)
+    if n < CLOCK_SAMPLES or at[-1][0] - at[0][0] < CLOCK_SPAN:
+        return None
+    ticks = [((at[0][2] - v) & 0xFFFFFFFF) / 1e6 for _, _, v in at]     # s at 1 MHz
+    lo, hi = 1.0, float(CLOCK_MAX)
+    for j in range(1, n):
+        for i in range(j):
+            d, most, least = ticks[j] - ticks[i], at[j][1] - at[i][0] + CLOCK_GRAIN, at[j][0] - at[i][1] - CLOCK_GRAIN
+            lo = max(lo, d / most)
+            if least > 0:
+                hi = min(hi, d / least)
+    left = [m for m in range(1, CLOCK_MAX + 1) if lo * (1 - CLOCK_SLACK) <= m <= hi * (1 + CLOCK_SLACK)]
+    if len(left) < 2:
+        return left[0] if left else None
+    k = -int(-n * CLOCK_AGREE // 1) - 1
+
+    def agrees(m):
+        late = sorted(sent - x / m for (sent, _, _), x in zip(at, ticks))
+        return any(late[i + k] - late[i] <= CLOCK_JITTER for i in range(n - k))
+    agree = [m for m in left if agrees(m)]
+    return agree[0] if len(agree) == 1 else None
+
+
 def whole_rate(hz, nominal):
     """The rate an HR_C7000 UART really runs at for a nominal one: its clock over 16 times the nearest whole divisor (no
     fractional divider). The stub's PASS forwards byte by byte through 16-byte FIFOs, so the host must send at this rate:
@@ -1376,10 +1412,7 @@ class Radio:
                 self.log("stub already configured for the %s; %s" % (prof["name"], self.footprint()))
                 return
         prof = C7_BOARDS[board] if board else GENERIC
-        hz = self.timer_hz(0.3)
-        if not 1e6 < hz < 4e8:
-            raise DumpError("the stub's timer runs at %.0f Hz, which can't be right: not configuring it" % hz)
-        hz = int(round(hz / 1e6) * 1e6)         # every APB clock here is whole MHz: rates then come out the same each time
+        hz = self.timer_hz()
         self.uart_hz = hz
         payload = (hz.to_bytes(4, "big") + hz.to_bytes(4, "big")
                    + bytes([prof["latch"], prof["key"], prof["led"]["red"], prof["led"]["green"], prof["id"], 1 if prof["nand"] else 0,
@@ -1638,7 +1671,7 @@ class Radio:
         as it is. Returns True when it attached. pass_exit() gives the cable back to the main SoC's stub."""
         via = C7_BOARDS[board]["bridge"]
         self.main_state = (self.profile, self.configured)   # the main SoC's stub keeps its CONFIG through PASS
-        hz = self.uart_hz or int(round(self.timer_hz(0.3) / 1e6) * 1e6)
+        hz = self.timer_hz()                    # for every pass: a kept one could be wrong
         rate = whole_rate(hz, self.port.baudrate)
         addr, bits = via["mux"]
         v = int.from_bytes(self.peek(addr, 4), "little")
@@ -2095,7 +2128,7 @@ class Radio:
 
     def _set_baud(self, baud, window, tries):
         old = self.rate()
-        hz = self.timer_hz(0.2)
+        hz = self.uart_hz or self.timer_hz()
         if self.sector_op:                      # the proof is full frames both ways (prove_link), and the window is also
             window = max(LINK_WINDOW, 2.5 * tries * (SECTOR + CHUNK + 40) * 10 / baud + 0.5)     # the stub's quiet limit
         else:                                   # older stubs: about 9 * tries full-size reads, with room to spare
@@ -2293,7 +2326,7 @@ class Radio:
 
     def baud_candidates(self):
         """Raised rates this stub can make (whole divisors of its UART clock) in FAST_MIN..FAST_MAX, fastest first."""
-        hz = self.uart_hz or self.timer_hz(0.3)
+        hz = self.uart_hz or self.timer_hz()
         out = []
         for d in range(1, 4096):
             r = int(hz / (16 * d))
@@ -2338,25 +2371,32 @@ class Radio:
         remember_baud(key, self.rate())
         return self.rate()
 
-    def timer_hz(self, span=0.5):
-        """Tick rate of timer 2 (it counts down), measured against this computer's clock. Each sample's time is taken as
-        its request goes out: the stub reads the timer as soon as the request arrives, while the reply waits up to the
-        cable's latency timer (16 ms on an FTDI) on its way back. Timing to the second reply put that wait into the span,
-        and over 0.3 s an 84 MHz clock read about 80 MHz: the UART divisor for every rate but the first was 5 % off."""
-        t0 = time.monotonic()
-        v0 = int.from_bytes(self.peek(TIMER2_VALUE, 4), "little")
-        time.sleep(span)
-        t1 = time.monotonic()
-        v1 = int.from_bytes(self.peek(TIMER2_VALUE, 4), "little")
-        return ((v0 - v1) & 0xFFFFFFFF) / (t1 - t0)
+    def timer_hz(self):
+        """The APB clock, from timer 2 (clock_mhz): sampled until it is certain, normally about 0.4 s. An error when it
+        can't be measured: a UART rate from a wrong clock damages what goes through it."""
+        at = []
+        while True:
+            sent = time.monotonic()
+            v = int.from_bytes(self.peek(TIMER2_VALUE, 4), "little")
+            at.append((sent, time.monotonic(), v))
+            mhz = clock_mhz(at)
+            if mhz:
+                return mhz * 1000000
+            if time.monotonic() - at[0][0] > CLOCK_MOST:
+                raise DumpError("the radio's clock could not be measured because this computer or the cable responds too "
+                                "irregularly: close other programs, then try again")
+            time.sleep(CLOCK_PAUSE)
 
     def setup_led(self, red=LED_RED, green=LED_GREEN, status="both"):
         """Status blink on the chosen LED(s): 500 ms per phase while waiting, 125 ms while data moves. Pin 255 = absent;
         status is "red", "green" or "both"."""
-        hz = self.timer_hz()
-        if not 1e6 < hz < 4e8:
-            self.log("timer rate %.0f Hz looks wrong, assuming 24 MHz" % hz)
-            hz = 24e6
+        hz = self.uart_hz
+        if not hz:
+            try:
+                hz = self.timer_hz()
+            except DumpError as e:
+                self.log("%s; assuming 24 MHz for the LED" % e)
+                hz = 24e6
         mask = {"red": 1, "green": 2, "both": 3, "off": 0}[status]
         self.led_per_ms = int(hz / 1000)
         self.request(0x08, bytes([red & 0xFF, green & 0xFF, mask]) + int(hz * 0.5).to_bytes(4, "big")
@@ -3243,7 +3283,8 @@ class FakePass:
     the rx2 STUB frame sends B's RadioFoundry to its BL2 (FakeRadio's boot ROM). The exit sequence ends PASS:
     A answers 05 + 1 and its own requests again. A has no version for older stubs to test: PASS refused is status 0B."""
 
-    def __init__(self, b, has_pass=True, b_in_stub=False):
+    def __init__(self, b, has_pass=True, b_in_stub=False, t_hz=36e6):
+        self.t_hz = t_hz                    # the APB clock, which timer 2 counts
         self.b = b                          # SoC B: a FakeRadio, silent until it gets STUB
         self.b.out.clear()
         self.b.running = b_in_stub
@@ -3294,7 +3335,9 @@ class FakePass:
             if op == 0x01:
                 body = b"C7STUB" + bytes([8, 0x04, 0x08]) + bytes(34)
             elif op == 0x02:
-                body = self.mem.get(int.from_bytes(p[:4], "big"), 0).to_bytes(4, "little")
+                addr = int.from_bytes(p[:4], "big")
+                v = -int(time.monotonic() * self.t_hz) & 0xFFFFFFFF if addr == TIMER2_VALUE else self.mem.get(addr, 0)
+                body = v.to_bytes(4, "little")
             elif op == 0x03:
                 addr = int.from_bytes(p[:4], "big")
                 if addr == SYS_SOFT_RSTN:
@@ -4080,9 +4123,9 @@ def self_test():
     for hz, during in ((36000000, 112500), (24000000, 115200)):
         b = FakeRadio(images, stub_len=(len(univ) + BLOCK - 1) // BLOCK * BLOCK)
         b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
-        fp = FakePass(b)
+        fp = FakePass(b, t_hz=hz)
         r = Radio(fp, log=quiet)
-        r.uart_hz = hz
+        r.uart_hz = 34000000                    # measured wrong before: every pass measures again
         r.pass_start("gd88b", 2, None, LOAD_ADDR)
         check(fp.baudrate == during, "PASS at %d MHz: the cable at %d baud (%d)" % (hz // 10**6, during, fp.baudrate))
         pace = int(whole_rate(hz, 115200) * PASS_PACE)
@@ -4093,6 +4136,24 @@ def self_test():
               "PASS at %d MHz: a long frame in pieces under %d bit/s (%s)" % (hz // 10**6, pace, sizes))
         r.pass_exit()
         check(fp.baudrate == 115200, "after PASS at %d MHz: 115200 again (%d)" % (hz // 10**6, fp.baudrate))
+    # The clock's samples with requests that leave late: the right clock or none, never another
+    def clock_samples(mhz, n, out, back):
+        at, t = [], 0.0
+        for i in range(n):
+            there = t + out(i)
+            got = there + back(i)
+            at.append((t, got, -int((5 + there) * mhz * 1e6) & 0xFFFFFFFF))
+            t = got + CLOCK_PAUSE
+        return at
+    rng = random.Random(7)
+    for mhz in (24, 36, 84):
+        check(clock_mhz(clock_samples(mhz, 12, lambda i: 0.001, lambda i: 0.016)) == mhz, "clock %d MHz: replies held 16 ms" % mhz)
+        check(clock_mhz(clock_samples(mhz, 24, lambda i: 0.001 if i else 0.018, lambda i: 0.003)) == mhz,
+              "clock %d MHz: the first request 17 ms late" % mhz)
+        late = {clock_mhz(clock_samples(mhz, 8 + k % 40, lambda i: 0.001 + 0.04 * rng.random(), lambda i: 0.001 + 0.04 * rng.random()))
+                for k in range(200)}
+        check(late <= {mhz, None}, "clock %d MHz: every request late by another amount (%s)" % (mhz, late))
+    check(clock_mhz(clock_samples(36, 3, lambda i: 0.001, lambda i: 0.003)) is None, "clock: too few samples")
     fp = FakePass(FakeRadio(images), b_in_stub=True)
     fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     r = Radio(fp, log=quiet)

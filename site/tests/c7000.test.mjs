@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { crc32, equal, sha256, sleep } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { Stub, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
+import { Stub, clockLimits, clockMhz, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
@@ -150,11 +150,10 @@ async function mainStub(r) {
 }
 
 test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose BL2 takes the stub", async (t) => {
-	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88" });
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });	// the UARTs make 112500, not 115200
 	t.after(() => r.stop());
 	const main = await mainStub(r);
 	const bridge = C.boards.gd88b.stub_board.bridge;
-	main.uartHz = 36e6;	// the loader's APB clock: the UARTs make 112500, not 115200
 	await main.passTo(bridge);
 	assert.equal(r.ram.get(bridge.mux[0]) & bridge.mux[1], bridge.mux[1], "the UART's pins routed first");
 	assert.equal(r.stream.baud, 112500, "the cable at the UARTs' rate while it passes");
@@ -178,6 +177,76 @@ test("GD-88 receiver B: the first SoC's stub passes the cable to B, whose BL2 ta
 	await main.resetChip();
 	await sleep(800);
 	assert.equal((await probe(new Link(r.stream, { timeout: 1000 })))?.board, "GD-88", "A's RadioFoundry answers again");
+});
+
+// Samples of a clock of mhz through a computer and cable with these delays (ms): out(i) before the request reaches the
+// radio, back(i) before the page has the reply
+const samples = (mhz, n, out, back, t0 = 5000) => {
+	const at = [];
+	for (let i = 0, t = 0; i < n; i++) {
+		const s = t, there = s + out(i), r = there + back(i);
+		at.push({ s, r, v: (0x10000 - Math.floor((t0 + there) * mhz * 1000)) >>> 0 });
+		t = r + 30;
+	}
+	return at;
+};
+
+test("the radio's clock: a late request never gives a wrong one", () => {
+	for (const mhz of [24, 36, 84]) {
+		assert.equal(clockMhz(samples(mhz, 12, () => 1, () => 16)), mhz, "a cable that holds every reply 16 ms");
+		for (const k of [0, 5, 11]) {
+			const got = clockMhz(samples(mhz, 12, (i) => (i === k ? 18 : 1), () => 3));
+			assert.ok(got === mhz || got === null, `request ${k} of 12 was 17 ms late: ${got}, not ${mhz}`);
+		}
+		assert.equal(clockMhz(samples(mhz, 24, (i) => (i === 0 ? 18 : 1), () => 3)), mhz, "the first request late: found with more samples");
+		// every request late by another amount: no answer, or the right one
+		let seed = 7;
+		const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+		for (let run = 0; run < 200; run++) {
+			const got = clockMhz(samples(mhz, 8 + (run % 40), () => 1 + 40 * rnd(), () => 1 + 40 * rnd()));
+			assert.ok(got === mhz || got === null, `run ${run}: ${got}, not ${mhz}`);
+		}
+	}
+	assert.equal(clockMhz(samples(36, 3, () => 1, () => 3)), null, "too few samples");
+});
+
+test("GD-88 receiver B with requests held up by the computer: the right cable rate, measured for every pass", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const main = await mainStub(r);
+	const write = r.stream.write.bind(r.stream);
+	let n = 0;
+	r.stream.write = async (d) => {	// one request in five leaves 17 ms late, the first one included
+		if (n++ % 5 === 0) await sleep(17);
+		return write(d);
+	};
+	const bridge = C.boards.gd88b.stub_board.bridge;
+	// a clock measured wrong before: the next pass measures again, and the loader gets the right one
+	main.uartHz = 34e6;
+	const configs = r.configs.length;
+	await main.passTo(bridge);
+	assert.equal(r.stream.baud, 112500);
+	assert.equal(main.uartHz, 36e6);
+	assert.equal(r.configs.length, configs + 1, "the loader configured again");
+	assert.equal(new DataView(r.configs.at(-1).slice().buffer).getUint32(0), 36e6);
+	assert.ok(await main.passExit());
+	assert.equal(r.stream.baud, 115200);
+});
+
+test("a clock that can't be measured is an error, never a guess", async (t) => {
+	const { r } = await radio("rfoundry");
+	t.after(() => r.stop());
+	r.powerOn();
+	await sleep(800);
+	const s = new Stub(r.stream, { log: quiet });
+	await s.enterFromRFoundry(stubs.image);
+	const most = clockLimits.most;
+	t.after(() => { clockLimits.most = most; });
+	clockLimits.most = 400;
+	s.peek = async () => { await sleep(5 + 60 * Math.random()); return crypto.getRandomValues(new Uint8Array(4)); };
+	await assert.rejects(s.timerHz(), /clock could not be measured/);
+	await assert.rejects(s.configure(C.boards.dm1801pro.stub_board), /clock could not be measured/);
+	assert.equal(s.configured, null, "nothing configured from a guess");
 });
 
 test("PASS ends on the exit sequence alone, with quiet around it", async (t) => {

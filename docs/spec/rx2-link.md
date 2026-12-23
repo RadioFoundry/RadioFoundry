@@ -205,7 +205,7 @@ RadioFoundry plays no part, so this route works whatever runs on A, as long as t
    host must send no faster than UART3 sends. The UARTs have whole divisors only: at the stub's 36 MHz clock the
    nearest to 115200 is 112500 (36 MHz / (16 x 20)), and a 4 KB write request sent at 115200 overflows A's FIFO part way.
    So after the `05` the host sets the cable to the clock over 16 times the nearest whole divisor (the clock measured
-   when it configured the stub), when that differs from 115200 by more than 0.5 %, and back to 115200 after the exit
+   before every PASS), when that differs from 115200 by more than 0.5 %, and back to 115200 after the exit
    sequence (step 6). Some cable drivers accept 112500 but keep sending at 115200, so the host also paces: while A
    passes, it sends a request longer than 128 bytes in 128-byte writes at no more than 96 % of UART3's rate on
    average, and never catches up after a late write. B's application (before its jump) and B's BL2 set UART3

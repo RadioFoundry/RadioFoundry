@@ -329,7 +329,8 @@ export class FakeC7000 {
 	// nand.calibration ({progmem, nand, magic}, the board profile's) where its two calibration copies go
 	constructor({ progmem, dataSize = 0x1000000, board = "DM-1801 Pro", codecId = "dm1801pro-049", stubEntry = true, speed = 1,
 		romWindow = 400, bootTime = 1500, faults = {}, stubSpan = [0x17000, 0x18000], usmart = null, loaderId = null,
-		rx2 = false, nand = null, stubWrite = true, stubPass = true, variant = "DBB", romEntry = null, iap = null } = {}) {
+		rx2 = false, nand = null, stubWrite = true, stubPass = true, variant = "DBB", romEntry = null, iap = null, clock = 24e6 } = {}) {
+		this.clock = clock;			// the APB clock, which timer 2 counts
 		this.rx2 = rx2;
 		this.iap = iap;				// the serial IAP update mode: {} (state "iap", iapSoc "A" or "B")
 		this.stubPass = stubWrite && stubPass;	// protocol 8: op 0x0F (PASS)
@@ -1045,7 +1046,7 @@ export class FakeC7000 {
 		} else if (op === 0x01) this.reply(OK, concat(new TextEncoder().encode("C7STUB"), new Uint8Array([1, 0x04, 0x08]), le32(0x10000)));
 		else if (op === 0x02) {
 			const a = u32be(p, 0), n = (p[4] << 8) | p[5];
-			const now = (-Math.floor(performance.now() * 24000)) >>> 0;
+			const now = (-Math.floor(performance.now() * this.clock / 1000)) >>> 0;
 			this.reply(OK, a === TIMER2_VALUE ? le32(now) : n === 4 && this.ram.has(a) ? le32(this.ram.get(a)) : new Uint8Array(n));
 		} else if (op === 0x03) {
 			if (u32be(p, 0) === WDT_EN && u32le(p, 4) === 0) this.events.push("wdt-off");
