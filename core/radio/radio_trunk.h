@@ -45,6 +45,7 @@ typedef struct {
 	t3_cfg_t cfg;		// cfg.auth.sites and cfg.plan.table point into this struct once taken (radio_t3_fix)
 	t3_chan_t chans[RADIO_T3_CHANS];
 	uint8_t nchans;
+	uint8_t ctrl_from, ctrl_next;	// cfg.ctrl begins with this entry of the system, the list after it with that (0: none)
 	uint8_t cc;		// the system's color code, for channels programmed with T3_CC_ANY
 	uint8_t sys;		// codeplug system n, or RADIO_T3_STAGED
 	uint8_t fb_hold_s;	// fallback hold time, 0 = RADIO_T3_FALLBACK_HOLD_S
@@ -91,6 +92,8 @@ void radio_t3_dial_args(const char *digits, uint32_t w[2]);
 // absent, not a Tier III one, too short or not usable (no control channel, or it needs a key and has none). A system
 // without the transmit side is listen only (T3_OPT_LISTEN_ONLY)
 bool radio_t3_load(uint8_t n, radio_t3_setup_t *s);
+// The control channels after s's into its cfg.ctrl, the first again after the last (true)
+bool radio_t3_next_ctrl(radio_t3_setup_t *s);
 // The channel's talk target and the talkgroups of its RX group list into s (replacing any)
 void radio_t3_talk(const channel_t *ch, radio_t3_setup_t *s);
 // Whether system n is usable

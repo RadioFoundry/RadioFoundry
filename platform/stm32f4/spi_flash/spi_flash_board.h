@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // What a board gives the STM32F4 data flash (spi_flash.h): the chip's wiring and the core's areas.
-// The parts accepted are those of flash/flash_parts.h.
+// Any part whose capacity code the driver knows is accepted (docs/spec/flash-parts.md).
 #ifndef STM32_SPI_FLASH_BOARD_H
 #define STM32_SPI_FLASH_BOARD_H
 

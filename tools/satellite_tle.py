@@ -534,9 +534,8 @@ def _parse_provider_text(text, strict=False):
     return records
 
 
-def fetch_catalog(provider_url, now=None, max_age_days=DEFAULT_MAX_AGE_DAYS, opener=None):
-    parsed = _https_url(provider_url)
-    request = urllib.request.Request(provider_url, headers={"User-Agent": "RadioFoundry satellite TLE utility"})
+def _fetch_text(url, opener):
+    request = urllib.request.Request(url, headers={"User-Agent": "RadioFoundry satellite TLE utility"})
     try:
         with _open_provider(request, 20, opener) as response:
             if urllib.parse.urlsplit(response.geturl()).scheme.lower() != "https":
@@ -549,10 +548,14 @@ def fetch_catalog(provider_url, now=None, max_age_days=DEFAULT_MAX_AGE_DAYS, ope
     if len(body) > MAX_TLE_RESPONSE_BYTES:
         raise SatelliteTleError("provider response exceeds the 1 MB safety limit")
     try:
-        text = body.decode("ascii")
+        return body.decode("ascii")
     except UnicodeDecodeError as exc:
         raise SatelliteTleError("provider response is not ASCII TLE text") from exc
-    records = _parse_provider_text(text)
+
+
+def fetch_catalog(provider_url, now=None, max_age_days=DEFAULT_MAX_AGE_DAYS, opener=None):
+    _https_url(provider_url)
+    records = _parse_provider_text(_fetch_text(provider_url, opener))
     return validate_records(records, now=now, max_age_days=max_age_days)
 
 
@@ -571,27 +574,12 @@ def fetch_records(catalog_ids, provider_url=DEFAULT_PROVIDER_URL, now=None,
     parsed = _https_url(provider_url)
     query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
     query = [(key, value) for key, value in query if key.upper() not in {"CATNR", "FORMAT"}]
-    query.extend([("CATNR", ",".join(str(i) for i in ids)), ("FORMAT", "TLE")])
-    url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), ""))
-    request = urllib.request.Request(url, headers={"User-Agent": "RadioFoundry satellite TLE utility"})
-    try:
-        with _open_provider(request, 20, opener) as response:
-            if urllib.parse.urlsplit(response.geturl()).scheme.lower() != "https":
-                raise SatelliteTleError("provider redirected away from HTTPS")
-            body = response.read(MAX_TLE_RESPONSE_BYTES + 1)
-    except SatelliteTleError:
-        raise
-    except Exception as exc:
-        raise SatelliteTleError(f"TLE provider request failed: {exc}") from exc
-    if len(body) > MAX_TLE_RESPONSE_BYTES:
-        raise SatelliteTleError("provider response exceeds the 1 MB safety limit")
-    try:
-        text = body.decode("ascii")
-    except UnicodeDecodeError as exc:
-        raise SatelliteTleError("provider response is not ASCII TLE text") from exc
-    records = _parse_provider_text(text)
-    validated = validate_records(records, ids, now, max_age_days)
-    return validated
+    records = []
+    for catalog_id in ids:  # the GP query takes one catalog number
+        q = urllib.parse.urlencode(query + [("CATNR", str(catalog_id)), ("FORMAT", "TLE")])
+        url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, q, ""))
+        records.extend(_parse_provider_text(_fetch_text(url, opener)))
+    return validate_records(records, ids, now, max_age_days)
 
 
 def _request(link, operation, payload=b""):

@@ -53,9 +53,10 @@ To put one codeplug into several radios, write it to each in turn. Before each w
 connected. A radio swapped on the programming cable is read again before anything is written, so the write is
 compared with that radio's codeplug, not the last one's.
 
-The write dialog offers **Keep this radio's name, DMR ID and boot text** when the radio's differ from the file's. With
-it on, each radio keeps its own and gets everything else from the file. The editor remembers the choice for the next
-radio.
+The write dialog offers **Keep this radio's name, IDs and boot text** when the radio's differ from the file's. With it
+on, each radio keeps its own and gets everything else from the file. The IDs are the DMR ID and the radio's P25 and NXDN
+unit IDs. A radio without a unit ID of its own stays without one. An ID set on a channel or a system comes from the
+file. The editor remembers the choice for the next radio.
 
 The first write to a radio that came straight from its original firmware may ask to **Prepare Radio**. The original
 firmware's data is still in the area where RadioFoundry keeps its settings, and until that area is erased the radio
@@ -91,7 +92,9 @@ In a table, double-click a cell or type on it to edit it in place. The RX Tone a
 and DCS codes. Typing narrows the list, and the arrow keys and Enter pick a tone. A tone missing from the list, such as
 69.4, is taken as typed, and a short DCS code such as D23 becomes D023N. Click a column heading to sort, and type in the
 filter to narrow the rows. Check rows and choose **Bulk Edit** to set one field on all of them (not on Zones or RX Lists, whose members are
-edited in their own dialog). **Undo** and **Redo**
+edited in their own dialog). **Move Up** and **Move Down** shift the checked rows by one place. **Move To** takes them to
+a number you enter, as a block in their current order, and the rows between shift to make room. Zones, lists and channels
+that use a moved record keep it. **Undo** and **Redo**
 cover every change, including an import.
 
 **ARS server** is the DMR ID of the presence server the radio registers with
@@ -155,6 +158,8 @@ channel.
 | RX RAN | Radio access number heard, 0-63. 0 receives every RAN |
 | TX RAN | RAN sent. Blank: the RX RAN (1 when the RX RAN is 0) |
 
+An NXDN channel can also be a voice channel of a trunked NXDN system, to listen to the calls on that channel. The radio doesn't follow the system's control channel from call to call.
+
 **Radio tab**, per mode:
 
 | Field | Meaning |
@@ -208,7 +213,7 @@ transmit.
 |---|---|
 | WACN, System ID | The system's identity, hex. Blank: any |
 | Control channel NAC | Blank: any |
-| Control channels | RX in MHz, tried top to bottom. TX, identifier and channel number can stay 0 when the control channel announces them |
+| Control channels | RX in MHz, tried top to bottom. The radio tries all of them, so put the sites you use most at the top. TX, identifier and channel number can stay 0 when the control channel announces them |
 | Skip encrypted calls | Don't follow a grant for an encrypted call |
 | Hold after a call | Seconds the radio waits for a reply after a call's last voice. Calls to other talk groups are not followed meanwhile. With **Follow every group of the system** on, 0 returns to the control channel at once, so a quick reply can be missed |
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |
@@ -350,6 +355,7 @@ TFTP (USB network mode) and other CPS programs use the older format.
 | RX group lists | The talkgroups each channel listens to |
 | Trunked systems (up to 8) | Every field of the **Systems** tab, and which channels are trunked |
 | DMR ID database | Names for DMR IDs that aren't contacts, shown on the receive screen |
+| Key assignments | What the programmable keys do, as set in **Settings > Keys** ([Settings](17-settings.md)). Quick keys set by software for another firmware are ignored |
 | VFO A | Frequency and settings of the VFO, read after the next restart |
 | Boot text | The two lines on the boot screen |
 
@@ -362,8 +368,9 @@ codeplug, so the next read shows them.
 The codeplug can't set these yet:
 
 - Privacy keys ([DMR](09-dmr.md#privacy)).
-- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The codeplug's
-  quick key assignments are ignored.
+- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The signaling
+  tones and the key assignments are the exceptions. The Codeplug Editor has no fields for the key assignments yet, but
+  writing a codeplug that was read from a radio also restores the assignments in it.
 - Emergency and text message format.
 - SFR settings, in qdmr. The Codeplug Editor sets them on each channel.
 

@@ -118,8 +118,8 @@ of the usual "Last activity Xm ago".
 - Battery saving pauses while the radio listens for APRS: a sleeping receiver misses packets.
 - Receiving is on by default. Turn it off with `tools/rfoundry_debug.py aprs set rx 0` (FM only).
 - **Mute APRS audio** (the APRS page, above SSID): the speaker stays off on the APRS frequency, so packets and
-  noise there aren't heard; decoding, Stations heard and the green LED go on. Hold the monitor key to listen anyway.
-  Other channels play as usual.
+  noise there aren't heard and don't turn the backlight on; decoding, Stations heard and the green LED go on. Hold
+  the monitor key to listen anyway. Other channels play as usual.
 
 On a DMR channel, a DMR APRS position another radio sends (some makes send it as an NMEA position) also goes into
 **Stations heard**, whoever it is addressed to: usually the APRS gateway, as on FM every station heard is listed. It
@@ -185,6 +185,9 @@ Turn on **KISS on USB**, then run `tools/aprs_gate.py --port <radio port>`:
 
 - `--kiss-tcp 8001`: APRS programs (APRSdroid, Xastir, YAAC) connect to TCP port 8001 and send through the radio. The
   radio sends only packets from your own callsign, at most one every 10 seconds after a burst of three.
+  Only programs on the same computer can connect. To let a phone or another computer connect, add
+  `--kiss-host 0.0.0.0`, or this computer's address on that network. There is no login, so anyone who can reach the
+  port can transmit through the radio. Use this option only on a network you trust.
 - `--call <your call>`: connects to APRS-IS. A radio that can receive APRS is then an iGate. It passes what it hears
   to APRS-IS. If you allow it, it also passes messages from APRS-IS to local stations back on the air.
 - In USB network mode use `--port udp:<radio address>`.

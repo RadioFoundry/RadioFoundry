@@ -7,7 +7,8 @@
 // option an install learned (origversion.js).
 
 import { be32, concat, le32, sleep, u16be, u16le, u32le, toHex } from "./bytes.js";
-import { wire, note } from "../diag.js";
+import { wire, note, setCrash } from "../diag.js";
+import { VIEW_CRASH, crashLines } from "./crash.js";
 import { serialApi, usbSerialNeeded, UsbSerialPort } from "./usbserial.js";
 import { usbSerialChip, CABLE_FILTERS } from "./adapter.js";
 
@@ -466,6 +467,17 @@ export class Link {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
 	}
 
+	// The crash record from before this start, as a report's lines (crash.js); [] without one, or from a firmware without
+	// the crash log. version: this radio's VERSION answer, which says whether it has one
+	async crash(version) {
+		if (!/\bCRASH_LOG\b/.test(version?.features || "")) return [];
+		try {
+			return crashLines(parseKv(new TextDecoder().decode(await this.request(CMD.GET_VIEW, new Uint8Array([VIEW_CRASH])))), version);
+		} catch (e) {
+			return [];	// a report does without it
+		}
+	}
+
 	// SUPPORT INFO (debuglink.md 3.29): {source, repo, hw.<part>, image.addr, image.size}; null from firmware without
 	// the command (status 1 unknown, 4 not built in)
 	async support() {
@@ -655,6 +667,7 @@ export async function probe(link) {
 		const v = await link.version();
 		let chip = null;
 		try { chip = await link.chip(); } catch (e) { /* older firmware */ }
+		setCrash(await link.crash(v));
 		return { board: v.board, git: v.git, codec: v.codec, features: v.features || "", display: v.display, version: v, chip };
 	} catch (e) {
 		link.probeError = e;
@@ -721,7 +734,8 @@ export async function knownRadioPort(filters, want = () => true) {
 	return null;
 }
 
-// Why a probe got no answer, for the message and the error report: what failed, and what the port gave meanwhile.
+// Why a probe got no answer, for the message and the error report: what failed, and what the port gave meanwhile
+// (first: with 0x, because diag.scrub() takes 6 to 8 bare digits for an ID).
 // kind "silent": nothing at all (the wrong port, a radio that is off, a cable not plugged in fully); "link": debug
 // link frames that weren't the reply (RadioFoundry, but the exchange failed); "other": bytes that aren't the debug
 // link, so something else answers there, most often a radio still on its original firmware
@@ -730,7 +744,7 @@ export function silence(link) {
 	const first = s.first || new Uint8Array(0);
 	const kind = !s.received ? "silent" : first[0] === SOF1 && first[1] === SOF2 ? "link" : "other";
 	return { kind, cause: link.probeError ? String(link.probeError.message || link.probeError) : null,
-		received: s.received ?? null, first: first.length ? toHex(first) : null };
+		received: s.received ?? null, first: first.length ? `0x${toHex(first)}` : null };
 }
 
 // The open-firmware CPS's radio info (open-firmware-cps.md 4: area 9, little endian): {structVersion, radioType, git,

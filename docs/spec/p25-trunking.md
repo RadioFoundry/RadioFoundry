@@ -168,8 +168,14 @@ Hunting:
 | A candidate with nothing decoded | 600 ms | the next |
 | A candidate with signaling but not yet the system's identity (WACN and system ID, when configured) | 4 s | the next |
 | A block of another NAC or another system | at once | the next |
+| A whole pass without an answer, `cfg.cc_more` | at once | the system's next list of control channels (the `next_list` hook), until it is back at the first; then as the row below, on the first candidate |
 | A whole pass without an answer | wait on the last good candidate 2 s, doubled each pass up to 30 s | a new pass |
 | No control channel for `fallback_ms` | once per loss | the `fallback` hook (the caller may move to a fallback channel) |
+
+`cfg.cc` holds 16 control channels at most. A system with more has them in lists of 16 in hunt order, and one is in
+memory at a time: the `next_list` hook replaces it from the codeplug (one read of the settings area, in the radio task).
+Each programmed site is tried this way. A lost control channel is looked for from its own list on, and the lists before
+it follow after the first wait.
 
 A candidate without a frequency (a channel number whose identifier is not known yet) is passed over. With WACN and
 system ID set to any, the first block decoded on a candidate of the right NAC holds it. RFSS status names the
@@ -299,7 +305,7 @@ caller refused, and waits on a busy inbound channel.
 | `flags`: `TX` | the tag allows transmit, not `listen_only`, `unit_id` and `talk_group` set |
 | `flags`: `BAD_CRC` | the channel record's Accept invalid CRC ([open-firmware-cps.md](open-firmware-cps.md) 7.3.3) |
 | `unit_id`, `talk_group` | `unit_id` (the P25 settings' `unit_id` first, as on a conventional channel), `talk_group` |
-| `cc[]`: `hz`, `tx_hz`, `chan`, `site` | `ctl[]`: `rx_hz`, `tx_hz`, `chan`; `ctl_site[]` |
+| `cc[]`, `cc_more` | `ctl[]`, `ctl_next` not 0. The `next_list` hook loads the others with `p25_ctl_list` |
 | `iden_set`, `iden[]`: base, spacing, slots, TDMA, transmit offset | `iden_set`, `iden[]` (bandwidth is not used) |
 | `hold_ms` | `sys.hold_s` x 1000 (0: no hold) |
 | `fallback_ms` | none yet: 0, never (the fallback channel is read, not used) |
