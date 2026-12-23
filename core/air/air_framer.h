@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "config.h"
 #include "../../hal/hal_air.h"
 
 // air_frame_t.flags
@@ -55,6 +56,13 @@ typedef struct {
 	// k at index k of f->hard for k >= from (below from: the new frame's start); from = frame_syms when none are
 	// held. NULL = not wanted; needs a history buffer (air_framer_prior)
 	void (*rx_prior)(const air_frame_t *f, uint16_t from, void *ctx);
+#if CONFIG_AIR_STREAM
+	// A mode that cuts its own frames (its sync does not recur every frame, so the framer could not coast from one to
+	// the next): every received chunk as it came, its flags included, and the framer's receive side stays out of it
+	// (no head, rx_frame or rx_prior; the frame buffer is not used). rx_lost is called when a transmission of ours
+	// starts or ends (air_framer_rx_end). NULL: the framer cuts the frames
+	void (*rx_stream)(const air_chunk_t *c, void *ctx);
+#endif
 } air_mode_t;
 
 typedef struct {

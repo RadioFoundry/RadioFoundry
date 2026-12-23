@@ -581,12 +581,25 @@ void air_framer_rx_reset(air_framer_t *fr)
 
 void air_framer_rx_end(air_framer_t *fr)
 {
+#if CONFIG_AIR_STREAM
+	if (fr->mode->rx_stream) {
+		if (fr->mode->rx_lost)
+			fr->mode->rx_lost(fr->ctx);
+		return;
+	}
+#endif
 	drop(fr);
 	air_framer_rx_reset(fr);
 }
 
 __attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
 {
+#if CONFIG_AIR_STREAM
+	if (fr->mode->rx_stream) {
+		fr->mode->rx_stream(c, fr->ctx);
+		return;
+	}
+#endif
 	if (c->flags & (AIR_CHUNK_GAP | AIR_CHUNK_NO_SIGNAL)) {
 		// The count from the last sync means nothing across a hole
 		drop(fr);
