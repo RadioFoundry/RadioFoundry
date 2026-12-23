@@ -71,7 +71,7 @@ class Route(unittest.TestCase):
         img, spec = T.synthetic(random.Random(77))
         stock = os.path.join(self.tmp, "stock.sgl")
         with open(stock, "wb") as f:
-            f.write(TG.make_update_file(img))
+            f.write(TG.make_update_file(img, model=TG.MODEL))
         G = TG.G
         orig = G.load_specs
         spec["placed"] = {"tag": 1}

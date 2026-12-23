@@ -1023,6 +1023,10 @@ def hid_update_file(args, board, image):
         donor = f.read()
     try:
         u = updatefile.UpdateFile(donor)
+        if u.model_name != board.update_model:
+            raise UsageError("%s is an update file for the model %s; the %s takes files for the %s only. Radios of other "
+                             "models are wired differently, and this firmware must not be installed on them"
+                             % (os.path.basename(args.stock), u.model_name or "(none)", board.name, board.update_model))
         flat = updatefile.unpack(u)
         spec = k22fcodec.find_spec(flat, board=board.id)
         if args.codec == planmod.KEEP:

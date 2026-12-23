@@ -76,9 +76,10 @@ export class UpdateFile {
 	get length() { return u32le(this.info, 6); }	// bytes the loader writes, the zero byte included
 	get company() { return this.info.slice(50, 66); }
 	get model() { return this.info.slice(66, 74); }
+	get modelName() { return printable(this.model).trim(); }
 	get version() { return this.info.slice(74, 82); }
 	get tag() { return this.info.slice(95, 103); }
-	get addrWidth() { return this.info[91] >> 4; }
+	get addrWidth() { return this.info[92] & 7; }
 	get lenWidth() { return (this.info[92] >> 3) & 3; }
 	get blockSize() { return u16le(this.info, 93); }
 	get useFprog() { return !!(this.info[91] & 1); }

@@ -115,7 +115,7 @@ is `tools/bringup.py list --radio <id>`.
 | `aprs_mute` | not recorded | not recorded | not recorded | not recorded | not written | partial | not recorded | pass | off | not recorded | not recorded | not written |
 | `aprs_igate` | not recorded | off | not recorded | not recorded | not written | off | pass, needs re-run | not recorded | off | partial, needs re-run | not recorded | not written |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ | not written |
-| `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | not recorded | ✕ | ✕ | not recorded |
+| `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | not recorded | ✕ | ✕ | pass (seed) |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | not written | off | not recorded | not written |
 | `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not written | not written | not recorded | not written |

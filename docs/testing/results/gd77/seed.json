@@ -1,0 +1,14 @@
+{
+ "format": 1,
+ "kind": "seed",
+ "board": "gd77",
+ "source": "docs/user/23-radios.md",
+ "date": "2026-12-23",
+ "note": "Before the first recorded run: community testers, on builds with their own changes",
+ "features": {
+  "usb": {
+   "result": "pass",
+   "note": "community tester, GD-77, a build with the tester's own changes: the USB serial port and a codeplug write. The port sometimes stopped sending"
+  }
+ }
+}

@@ -18,9 +18,10 @@ import test_k22fcodec as T  # noqa: E402
 
 # a board on the route: the first of the family
 BOARD = OB.by(family="usb-hid-sgl")[0].id
+MODEL = OB.get(BOARD).update_model
 
 
-def make_update_file(plain, total=0x78801 + 0x400, tag=b"DV01test"):
+def make_update_file(plain, total=0x78801 + 0x400, tag=b"DV01test", model="XR-100"):
     """A valid update file around `plain` (the flat image) with the header fields a real file has."""
     rng = random.Random(5)
     seed = [rng.getrandbits(8) for _ in range(16)]
@@ -37,8 +38,8 @@ def make_update_file(plain, total=0x78801 + 0x400, tag=b"DV01test"):
     struct.pack_into("<I", info, 2, 0)
     struct.pack_into("<I", info, 6, n)
     struct.pack_into("<I", info, 10, (~sum(body)) & 0xFFFFFFFF)
-    info[50:66] = b"SG-XR-100".ljust(16, b"\xff")
-    info[66:74] = b"XR-100".ljust(8, b"\xff")
+    info[50:66] = ("SG-" + model).encode().ljust(16, b"\xff")
+    info[66:74] = model.encode().ljust(8, b"\xff")
     info[74:82] = b"V1.00.01"
     info[91], info[92] = 0x35, 0xF4
     struct.pack_into("<H", info, 93, 0x20)
@@ -91,6 +92,18 @@ class Loader(unittest.TestCase):
         self.assertEqual(fake.received(), u.body[:u.length])
         self.assertEqual(seen[-1], u.length)
 
+    def test_data_block_layout(self):
+        """A data block is a 4-byte address, a 2-byte length and the 32 bytes the header names: a report's 38 bytes"""
+        u = U.UpdateFile(make_update_file(b"z" * 1000))
+        self.assertEqual((u.addr_width, u.len_width, u.block_size), (4, 2, 32))
+        fake, sent = hidboot.FakeBootloader(u), []
+        write = fake.write
+        fake.write = lambda r: (sent.append(bytes(r)), write(r))
+        hidboot.Updater(fake, sleep=lambda x: None).flash(u)
+        first = next(r for r in sent if r[2] == hidboot.REPORT - 4)
+        self.assertEqual(first[4:10], struct.pack(">IH", u.start, 32))
+        self.assertEqual(first[10:42], u.body[:32])
+
     def test_refusals_stop_the_run(self):
         u = U.UpdateFile(make_update_file(b"y" * 1000))
         fake = hidboot.FakeBootloader(u, reject=u.model)
@@ -106,7 +119,7 @@ class Cli(unittest.TestCase):
         img, self.spec = T.synthetic(random.Random(77))
         self.stock = os.path.join(self.tmp, "stock.sgl")
         with open(self.stock, "wb") as f:
-            f.write(make_update_file(img))
+            f.write(make_update_file(img, model=MODEL))
         self.app = os.path.join(self.tmp, "rfoundry_%s.bin" % BOARD)
         with open(self.app, "wb") as f:
             f.write(bytes(random.Random(9).getrandbits(8) for _ in range(20000)))
@@ -139,6 +152,18 @@ class Cli(unittest.TestCase):
         rc, log = self.run_cli(["flash", self.app, "--board", BOARD, "--stock", self.stock, "--dry-run"])
         self.assertEqual(rc, 0, log)
         self.assertIn("dry run", log)
+
+    def test_a_file_for_another_model_is_refused(self):
+        img, _ = T.synthetic(random.Random(77))
+        with open(self.stock, "wb") as f:
+            f.write(make_update_file(img, model="ZT-7"))
+        outp = os.path.join(self.tmp, "out.sgl")
+        for argv in (["flash", self.app, "--dry-run"], ["flash", self.app, "--dry-run", "--codec", "keep"],
+                     ["flash", self.app, "--route", "stub", "--dry-run"], ["merge", self.app, "-o", outp]):
+            rc, log = self.run_cli(argv + ["--board", BOARD, "--stock", self.stock])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("update file for the model ZT-7", log)
+        self.assertFalse(os.path.exists(outp))
 
     def test_needs_stock_and_unknown_build(self):
         rc, log = self.run_cli(["flash", self.app, "--board", BOARD, "--dry-run"])

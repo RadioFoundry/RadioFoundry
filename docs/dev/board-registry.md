@@ -140,6 +140,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 |---|---|
 | `family` | The flashing route, by protocol: `usb-dfu`, `serial-loader` or `serial-iap` |
 | `keep_codec` | True when an update leaves the codec in place |
+| `update_model` | `usb-hid-sgl` boards: the model name in the header of the radio's own update files. rfoundry and the web flasher refuse a file for another model |
 | `sectors` | Optional: a geometry of the platform other than its `default_sectors` |
 | `restore_end` | Optional: where a restored original firmware may end, when it is larger than `flash_end`; defaults to `flash_end` |
 | `stock_download` | Optional: where the stock firmware can be downloaded |

@@ -23,6 +23,7 @@ const G = FB.hid;
 const fx = json("hid.json");
 // the fixture's synthetic build as one the page supports, with the tag the fixture used
 const GS = { ...G, specs: { synthetic: fx.spec }, placed: { ...G.placed, synthetic: { tag: fx.tag } } };
+const MODEL = "XR-100";	// the synthetic file's
 const noSleep = { sleep: async () => {} };
 
 test("the backend's data in the flasher tables matches hidboot.js", () => {
@@ -68,7 +69,7 @@ test("codec placement and merge are byte-identical to k22fcodec.py", async () =>
 });
 
 test("the update file the page sends is byte-identical to rfoundry's, with and without the codec", async () => {
-	const donor = await gc.readDonor(GS, bin("hid_donor.sgl"));
+	const donor = await gc.readDonor(GS, bin("hid_donor.sgl"), MODEL);
 	const out = await gc.updateFile(GS, donor, bin("hid_app.bin"));
 	assert.equal(out.profile, "synthetic");
 	assert.equal(await sha256(out.file), fx.out_sha256);
@@ -142,8 +143,19 @@ test("refusals: wrong model, a damaged block, a damaged file, not in update mode
 	assert.throws(() => new g.UpdateFile(other), (e) => e.code === "not_sgl");
 });
 
+test("an update file for another radio model is refused", async () => {
+	for (const b of G.boards) assert.ok(G.models[b], b);
+	await assert.rejects(gc.readDonor(GS, bin("hid_donor.sgl"), "ZT-7"), (e) => e.code === "other_radio" && e.message === MODEL);
+	await assert.rejects(gc.readDonor(GS, bin("hid_donor.sgl")), (e) => e.code === "other_radio");
+});
+
+test("a data block is a 4-byte address, a 2-byte length and 32 bytes", () => {
+	const u = new g.UpdateFile(bin("hid_donor.sgl"));
+	assert.deepEqual([u.addrWidth, u.lenWidth, u.blockSize], [4, 2, 32]);
+});
+
 test("refusals: an image too large, an unsupported stock build", async () => {
-	const donor = await gc.readDonor(GS, bin("hid_donor.sgl"));
+	const donor = await gc.readDonor(GS, bin("hid_donor.sgl"), MODEL);
 	// the application reaching into the codec region
 	const big = new Uint8Array(G.code_base - G.flash_base + 1);
 	await assert.rejects(gc.updateFile(GS, donor, big), (e) => e.code === "app_too_large");
@@ -151,7 +163,7 @@ test("refusals: an image too large, an unsupported stock build", async () => {
 	await assert.rejects(gc.updateFile(GS, donor, new Uint8Array(donor.file.room + 1).fill(1), { codec: "keep" }), (e) => e.code === "too_large");
 	assert.throws(() => g.pack(new Uint8Array(donor.file.data.length), donor.file), (e) => e.code === "too_large");
 	// the real specs don't know the synthetic build
-	const plain = await gc.readDonor(G, bin("hid_donor.sgl"));
+	const plain = await gc.readDonor(G, bin("hid_donor.sgl"), MODEL);
 	assert.equal(plain.spec, null);
 	await assert.rejects(gc.updateFile(G, plain, bin("hid_app.bin")), (e) => e.code === "unsupported" && /gd77-v4\.3\.9/.test(e.message));
 	// a stock file that differs from the spec in one byte
@@ -174,8 +186,9 @@ test("an image merged by make keeps only its application part", () => {
 });
 
 test("the page's practice radio: a synthetic file the page merges and installs", async () => {
-	const sim = await hidSimulation(G);
-	const donor = await gc.readDonor(sim.hid, sim.donor);
+	const model = G.models[G.boards[0]];
+	const sim = await hidSimulation(G, model);
+	const donor = await gc.readDonor(sim.hid, sim.donor, model);
 	assert.equal(donor.spec.profile, "synthetic");
 	const out = await gc.updateFile(sim.hid, donor, new Uint8Array(4000).fill(0x11));
 	const file = new g.UpdateFile(out.file);
@@ -190,7 +203,7 @@ test("the page's practice radio: a synthetic file the page merges and installs",
 
 const real = fx.real;
 test("a real stock update file gives what rfoundry gives (RFOUNDRY_SGL_STOCK)", { skip: !real || !existsSync(real?.path || "") }, async () => {
-	const donor = await gc.readDonor(G, new Uint8Array(readFileSync(real.path)));
+	const donor = await gc.readDonor(G, new Uint8Array(readFileSync(real.path)), G.models[G.boards[0]]);
 	assert.equal(donor.file.label(), real.label);
 	assert.equal(donor.spec?.profile ?? null, real.profile);
 	const out = await gc.updateFile(G, donor, bin("hid_app.bin"), { codec: real.profile ? "auto" : "keep" });

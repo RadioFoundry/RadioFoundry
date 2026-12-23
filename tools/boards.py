@@ -243,6 +243,8 @@ BOARD_SCHEMA = {
     "flash": _req({
         "family": _req(tuple(FAMILIES)),
         "keep_codec": _req(bool),
+        # usb-hid-sgl: the model name the radio's own update files carry; the installers refuse a file for another model
+        "update_model": _opt(str),
         "sectors": _opt(str),
         # address ranges above the image the board never writes (radio data the factory loader or the stock firmware
         # keeps), [start, end) each: no sector that holds a byte of one is erased
@@ -1863,7 +1865,7 @@ def rfoundry_view(boards):
             "sectors": [list(s) for s in b.sectors()], "protected": [list(p) for p in b.protected],
             # [[flash.protect]]: what no tool erases or writes, by memory, offsets from the memory's start (rfoundry/protect.py)
             "protect": b.protect,
-            "keep_codec_supported": fl["keep_codec"],
+            "keep_codec_supported": fl["keep_codec"], "update_model": fl.get("update_model"),
             "bl2": [b.bl2[0], b.bl2[1].hex()] if b.bl2 else None,
             # codec_tool None: the radio needs no codec in flash (no [codec]), so the codec has no id and no windows
             "codec_tool": dc["tool"] if dc else None, "codec_stock": list((dc or {}).get("stock", [])),

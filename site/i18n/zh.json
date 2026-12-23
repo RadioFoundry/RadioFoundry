@@ -2589,6 +2589,7 @@
  "flash.hid.done.not_starting": "如果电台无法启动，请将其切换到更新模式并重新安装，或使用同一更新文件恢复原始固件。更新模式永远不会被覆盖。",
  "flash.hid.err.not_sgl": "这不是 GD-77 更新文件。请选择扩展名为 .sgl 的原始固件更新文件。",
  "flash.hid.err.damaged": "此更新文件已损坏或不完整（{detail}）。请从制造商处重新下载。",
+ "flash.hid.err.other_radio": "此更新文件适用于其他电台型号（{detail}）。请使用 GD-77 的更新文件，不要将此固件安装到任何其他电台上。",
  "flash.hid.err.too_large": "固件无法放入此更新文件（{detail}）。",
  "flash.hid.err.app_too_large": "此固件构建对 GD-77 来说太大（{detail}）。",
  "flash.hid.err.unsupported": "此更新文件中的语音编解码器与其版本不符（{detail}）。",

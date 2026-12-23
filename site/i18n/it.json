@@ -2589,6 +2589,7 @@
  "flash.hid.done.not_starting": "Se la radio non parte, mettila in modalità aggiornamento e installa di nuovo, oppure ripristina il firmware originale con lo stesso file di aggiornamento. La modalità aggiornamento non viene mai sovrascritta.",
  "flash.hid.err.not_sgl": "Questo non è un file di aggiornamento del GD-77. Scegli un file di aggiornamento del firmware originale con estensione .sgl.",
  "flash.hid.err.damaged": "Questo file di aggiornamento è danneggiato o incompleto ({detail}). Scaricalo di nuovo dal produttore.",
+ "flash.hid.err.other_radio": "Questo file di aggiornamento è per un altro modello di radio ({detail}). Usa un file di aggiornamento per il GD-77 e non installare questo firmware su nessun'altra radio.",
  "flash.hid.err.too_large": "Il firmware non entra in questo file di aggiornamento ({detail}).",
  "flash.hid.err.app_too_large": "Questa build del firmware è troppo grande per il GD-77 ({detail}).",
  "flash.hid.err.unsupported": "Il codec vocale in questo file di aggiornamento non corrisponde alla sua versione ({detail}).",

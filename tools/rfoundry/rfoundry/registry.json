@@ -1904,6 +1904,7 @@
     }
    ],
    "keep_codec_supported": false,
+   "update_model": null,
    "bl2": [
     16384,
     "00c00020"
@@ -4542,6 +4543,7 @@
     }
    ],
    "keep_codec_supported": false,
+   "update_model": null,
    "bl2": null,
    "codec_tool": null,
    "codec_stock": [],
@@ -4710,6 +4712,7 @@
     }
    ],
    "keep_codec_supported": false,
+   "update_model": null,
    "bl2": [
     4096,
     "2c1101c0"
@@ -4917,6 +4920,7 @@
     }
    ],
    "keep_codec_supported": true,
+   "update_model": null,
    "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
@@ -5063,6 +5067,7 @@
     }
    ],
    "keep_codec_supported": false,
+   "update_model": null,
    "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
@@ -5200,6 +5205,7 @@
     }
    ],
    "keep_codec_supported": false,
+   "update_model": null,
    "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
@@ -5361,6 +5367,7 @@
     }
    ],
    "keep_codec_supported": false,
+   "update_model": null,
    "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],
@@ -6711,6 +6718,7 @@
    ],
    "protect": [],
    "keep_codec_supported": false,
+   "update_model": "MD-760",
    "bl2": null,
    "codec_tool": "k22f_codec",
    "codec_stock": [],
@@ -6848,6 +6856,7 @@
     }
    ],
    "keep_codec_supported": false,
+   "update_model": null,
    "bl2": [
     4096,
     "2c1101c0"
@@ -6998,6 +7007,7 @@
     }
    ],
    "keep_codec_supported": false,
+   "update_model": null,
    "bl2": [
     4096,
     "2c1101c0"
@@ -7177,6 +7187,7 @@
     }
    ],
    "keep_codec_supported": true,
+   "update_model": null,
    "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
@@ -7375,6 +7386,7 @@
    ],
    "protect": [],
    "keep_codec_supported": true,
+   "update_model": null,
    "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
@@ -7603,6 +7615,7 @@
     }
    ],
    "keep_codec_supported": true,
+   "update_model": null,
    "bl2": null,
    "codec_tool": "codec_extract",
    "codec_stock": [
@@ -7811,6 +7824,7 @@
     }
    ],
    "keep_codec_supported": true,
+   "update_model": null,
    "bl2": null,
    "codec_tool": "hrc7000_codec",
    "codec_stock": [],

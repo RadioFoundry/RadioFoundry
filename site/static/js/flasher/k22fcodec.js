@@ -140,8 +140,10 @@ export function merge(G, app, packed, tag) {
 
 // What a user's stock update file gives: {file: UpdateFile, flat, spec (or null: a build the page can't take the codec
 // from)}. Throws UpdateFileError for a file that isn't a usable update file.
-export async function readDonor(G, data) {
+// model: the model name the radio's update files carry (G.models); a file for another radio is refused
+export async function readDonor(G, data, model) {
 	const file = new UpdateFile(data);
+	if (file.modelName !== model) throw new PackError("other_radio", file.modelName || "?");
 	const flat = unpack(file);
 	return { file, flat, spec: await findSpec(G, flat) };
 }

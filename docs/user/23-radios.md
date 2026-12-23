@@ -20,7 +20,7 @@ and what has been checked on it.
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
-| [Radioddity GD-77](#radioddity-gd-77) | TYT MD-760 | Built and host tested; nothing has run on a radio yet. The UI on the 128x64 display, keys, power, FM receive and DMR data and signaling are written. Open: a first run on a radio, transmit and DMR voice. |
+| [Radioddity GD-77](#radioddity-gd-77) | TYT MD-760 | Testers have run builds with their own changes on GD-77s; the current build has not run on a radio. The UI on the 128x64 display, keys, power, FM and DMR are written. Transmit is off until it is measured on a radio. |
 <!-- end generated -->
 
 [Planned radios](#planned-radios) lists the radios that aren't built yet.
@@ -1155,13 +1155,18 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 ## Radioddity GD-77
 
 Covers the Radioddity GD-77 and the TYT MD-760, handhelds for 136-174 and 400-470 MHz with a keypad, direction keys and
-a 128 x 64 monochrome screen. **In development:** the screens, the keys, power and FM receive are written. DMR carries
-data and signaling but no voice yet.
+a 128 x 64 monochrome screen. **In development:** the screens, the keys, power, FM and DMR are written, but this
+version has not been tried on a radio. Transmit is turned off in the standard build.
+
+> **Warning:** Do not install this firmware on a Baofeng DM-1801, DM-860 or RD-5R, or on a GD-77S. They look related and
+> contain similar chips, but they are wired differently. The radio may not turn on, and a transmitter stage may switch on
+> by itself.
 
 ### Installing on the GD-77
 
 RadioFoundry installs through the radio's own update mode, which stays on the radio. Follow
-[Installing](02-installing.md) with these values. This installation has not been tried on a radio yet.
+[Installing](02-installing.md) with these values. The installer accepts update files for the GD-77 and MD-760 only. This
+installation has not been tried on a radio yet.
 
 | Item | GD-77 |
 |---|---|
@@ -1175,13 +1180,15 @@ RadioFoundry installs through the radio's own update mode, which stays on the ra
 The keys have the same jobs as on the DM-1801 Pro: the green key is **OK**, the red key is **Back**, and the arrows move
 the focus. The key positions haven't been checked on a radio, so a key may do another key's job.
 
+The programming cable disconnects the built-in microphone. Unplug the cable before you test voice.
+
 ### What the GD-77 lacks today
 
-- Transmit, FM or DMR.
-- DMR voice.
+- Transmit, FM or DMR. The standard build leaves transmit off until it has been measured on a radio.
+- Saved settings on radios with a 1 MB data flash, because the radio's own data fills it.
 - The hotspot, roaming, APRS, VOX and other features that the standard build leaves out to save flash. The
   [feature matrix](../feature-matrix.md) lists them all.
-- The installation, the keys and the battery reading haven't been checked on a radio.
+- The installation, the keys, FM and DMR receive and the battery reading haven't been checked on a radio.
 
 ## Baofeng DM-36
 

@@ -3859,7 +3859,7 @@ async function main() {
 	if (simRadio && hidui.isHid(simRadio, S.data.fb)) {
 		// in its update mode, with a made-up update file whose codec the page knows (fakehid.js); without -stock it also
 		// runs RadioFoundry with stub entry, for the cable route
-		const sim = await hidSimulation(S.data.fb.hid, simRadio.model);
+		const sim = await hidSimulation(S.data.fb.hid, S.data.fb.hid.models[simRadio.flash.board]);
 		S.sim = { fb: { ...S.data.fb, hid: sim.hid }, radio: simRadio.id, hidDonor: sim.donor,
 			hidRFoundry: simStock ? null : new FakeHidRFoundry(S.data.fb, { board: simRadio.flash.board }) };
 	} else if (simRadio && c7ui.isC7000(simRadio, S.data.fb)) {
