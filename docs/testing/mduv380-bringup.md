@@ -23,9 +23,17 @@ change when one fails.
 ## Status
 
 Runs on radios (community testers). First recorded run: a Retevis RT3S GPS, build a4b7d594
-([the record](results/mduv380/)): every radio-only HIL test passes (stages 1-4 below, plus keys, encoder, pot ends and
-GPS sentences by hand, [hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). Nothing has run against the SDR
-bench or on air yet (stages 5-9), so FM and DMR voice stay untested there. The codec builds were checked on a host:
+([the record](results/mduv380/)), with the radio-only tests of stages 1-4 below:
+
+| Result | Tests | Why |
+|---|---|---|
+| Passed | 108 | |
+| Skipped | 275 | 257 need an option this run didn't give (208 of them `--allow-rf`, because the radio transmits), 11 are for another radio, 4 need a part this build or platform lacks, 3 need satellite data on the radio |
+| Failed | 6 | 5 are required tests that couldn't run without their setup: an ID database in format N, a P25 trunked channel, a roaming zone, a Tier III site (2 tests). The sixth, `test_theme_is_kept`, had a fault of its own; fixed, it passed in the second recorded run (66b3a6bc) |
+
+The keys, the encoder, the pot ends and the GPS sentences were checked by hand
+([hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). Nothing has run against the SDR bench or on air yet
+(stages 5-9), so FM and DMR voice stay untested there. The codec builds were checked on a host:
 TYT 19.26; TYT 19.74 and 219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A
 first DMR test should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74,
 S19.74).
