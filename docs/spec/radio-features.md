@@ -379,7 +379,8 @@ mode treats them the same way:
 - It is silent too while it can still hear a beep (4).
 - The gain and its limiter come last.
 
-Audio from a host session, signaling tones and the test signal are not the mic's: they skip the first three.
+On the AMBE path a host session's audio and the test signal take the mic's place: they skip the first three. A signaling tone
+replaces the block after them. The full-rate path has the mic only.
 
 The debug link shows the gain in force (`voice.mic_pcm_db`, the `dmr` section) and the latest transmission: the mic's
 peak, the encoder's peak after the gain and the limiter's lowest gain in dB (`voice.tx_mic_peak voice.tx_enc_peak
@@ -566,6 +567,7 @@ and the start tone the user set (4.3). A board gives only what it can do:
   (`dmr_call_config_t.permit_hold_ms`, `permit_busy`; [dmr-modem.md](dmr-modem.md)); P25, NXDN and YSF wait in the radio
   core (`prekey_start`, `prekey_poll`), which the FM start tone uses too (4.3). On a trunked P25 channel the wait comes
   after the grant, on the voice channel, and PTT let go in it gives the grant back.
+- The radio stays on its channel during the wait, as while it transmits: a channel change is refused.
 - With the tone off, the radio keys at once. So does a DMR call on a board that is deaf on its transmit set-up
   (`hal_radio_t.dmr_wake_listen`): it has no DMR talk permit yet.
 - A host audio session's calls have the tone. A YSF room command, the hotspot and the SFR repeater have none: nobody talks.
@@ -812,7 +814,8 @@ link that drops the first or last frames of a transmission (a hotspot, a repeate
 silence and not the tone. The guard counts in the tone's length for the tail hold: 900 ms and the longer guard (1000 ms) are inside the
 three superframes (1080 ms) the over is held for.
 
-The DMR outputs hold for the speaker copy in P25, NXDN and YSF too; the on air copy is sent in DMR and FM only.
+The DMR start tone's output holds for the speaker copy in P25, NXDN and YSF too. The on air copy, the end tone and the idle
+tone are for DMR and FM only.
 
 On the speaker, a digital mode's start tone plays in the talk permit's place (4.0). On a board with
 `CAP_BEEP_NOT_ON_AIR` that is before keying, and the radio keys after 1200 ms at the latest. An FM start tone follows the

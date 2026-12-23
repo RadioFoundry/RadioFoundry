@@ -8377,6 +8377,18 @@ static void permit_air(bool (*gate)(bool tx_start))
 	run(1500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
 
+	// The channel stays while the tone plays: a change is refused, as on air, and the radio keys
+	uint16_t number = sm.view.channel_number;
+	req(RREQ_PTT, 1);
+	run(40);
+	CHECK(!hw.keyed);
+	req(RREQ_ZONE_POS, 0);
+	run(300);
+	CHECK(sm.view.state == RS_TX && hw.keyed && sm.view.channel_number == number);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE);
+
 	// Let go while the tone plays: nothing keys
 	calls = hw.tx_calls;
 	req(RREQ_PTT, 1);

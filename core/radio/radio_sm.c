@@ -10469,6 +10469,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		aprs_rf_abort(sm, now_ms);	// the user does something: an APRS transmission gives way
 	}
 	bool busy = sm->view.state == RS_TX || sm->hotspot;	// no retuning while transmitting or a hotspot
+#if PREKEY
+	busy = busy || sm->pre_ms != 0;				// ... or while a tone plays before keying: PTT is down
+#endif
 #if CONFIG_AIR_RAW
 	busy = busy || sm->air_bench;				// ... or while the air interface bench has the modem
 #endif

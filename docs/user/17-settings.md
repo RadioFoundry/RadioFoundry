@@ -253,8 +253,9 @@ pick where the tone sounds, and you build the tone yourself, step by step.
 | On air | In your transmission, so the other stations hear it. DMR sends it as voice; FM as a tone on the carrier |
 | Speaker + air | Both |
 
-The DMR settings cover P25, NXDN and YSF too, so a radio sounds the same in every digital mode. On air is for DMR and FM
-only. In P25, NXDN and YSF the tone sounds on your speaker or not at all.
+The DMR start tone setting covers P25, NXDN and YSF too, so a radio starts a call with the same sound in every digital
+mode. On air is for DMR and FM only: in P25, NXDN and YSF the start tone sounds on your speaker or not at all. The end and
+idle tones are for DMR and FM.
 
 The idle tone has no On air choice: nothing is sent at that moment. An FM start tone on air plays right after the radio keys, before your voice goes out; let go of PTT and it stops.
 

@@ -378,6 +378,8 @@ static const flow_t flows[] = {
 	{ "E Mode: no NXDN where the radio doesn't run it", "p25 ok 5 ok down down", "ok ok", "focus=Mode shows=FM", 2,
 	  false },
 	// A channel made P25 or NXDN on the radio is saved as one, its NAC or RAN with it
+	{ "E Mode: talk permit beeps off on a P25 channel", "p25 nxdn ok 5 ok down down ok", "down down down down down down down down down ok",
+	  "focus=Talk_permit_beeps", 10, false },
 	{ "E Mode: DMR channel saved as P25", "p25 nxdn ok 5 ok down down ok", "long:ok",
 	  "screen=channel writes=1 toast=Saved_channel_3 shows=P25 shows=293", 1, true },
 	{ "E Mode: DMR channel saved as NXDN", "p25 nxdn ok 5 ok down down ok ok", "long:ok",
