@@ -3022,6 +3022,11 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		if (!queued)
 			ui_menus_codeplug();
 #endif
+		// A list can be shorter now (Save to channel goes with the temporary change): its last row, as list_key does
+		const ui_scr_def_t *d = ui_scr[stack[sp].scr];
+		uint16_t n = (d->flags & SF_LIST) && d->count != NULL ? d->count() : 0;
+		if (stack[sp].focus >= n && n > 0)
+			stack[sp].focus = (uint16_t)(n - 1u);
 		update_focus_target();	// another row may be under the focus now
 		dirty = true;
 	}

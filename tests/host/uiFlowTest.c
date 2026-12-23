@@ -1916,6 +1916,10 @@ static const flow_t flows_k[] = {
 	{ "S a codeplug write under Contacts: PTT calls the row shown",
 	  "cpwrite up expect:mode=dmr ok 1 down down down expect:focus=N.Amer expect:focusid=93",
 	  "ctscope:1-2,2 cpwrite wait:200 expect:mode=dmr expect:focus=Mass expect:focusid=3125 ptt", "txid=3125", 1, false },
+	// The write drops the channel's temporary change, and with it the last row of the actions, Save to channel
+	{ "S a codeplug write under the actions: PTT still calls the talkgroup shown",
+	  "cpwrite up expect:mode=dmr dlmode:dmr tt down expect:focus=TG_91_World ctx up expect:focus=Save_to_channel expect:focusid=91",
+	  "cpwrite wait:200 expect:screen=actions expect:hides=Save_to_channel expect:mode=dmr expect:focusid=91 ptt", "txid=91", 1, false },
 	{ "S mode change under TX contact",
 	  "ctscope:2,2 ok 5 ok down down down down down down down down down ok down down expect:focus=Mass",
 	  "dlmode:p25 wait:200 expect:focus=Mass expect:hides=World ok", "screen=channel focus=TX_contact shows=Mass", 1, false },
