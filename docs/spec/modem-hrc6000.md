@@ -143,7 +143,7 @@ Names are the manual's. Only the bits we rely on are listed.
 | 0xE0 | codec control (MCU control, line in, mic, line out, I2S slave) | **0xC9** in DMR and FM TX (mic on); 0x89 FM RX (mic off). bit 6 = mic input enable |
 | 0xE1, 0xE3, 0xE5 | codec defaults (unexplained) | 0x0F, 0x52, 0x1A |
 | 0xE2 | codec config; bit 1 = DAC to line-out | 0x06 at init; bit 1 cleared mutes the line out |
-| 0xE4 | line-out gain (7-6) / mic gain | 0x20 + mic gain (0..15, 3 dB a step: bits 3-0, the second stage, over the BL2's -12 dB). Above 15, bit 4 is set: the BL2 stays at -12 dB and the steps start again, so the driver clamps to 15 |
+| 0xE4 | line-out gain (7-6) / mic gain | 0x20 + mic gain (0..15, 3 dB a step: bits 3-0, the second stage, over the first stage's -12 dB). Above 15, bit 4 is set: the first stage stays at -12 dB and the steps start again, so the driver clamps to 15 |
 
 Page 1 0x04-0x09 holds the 6-byte **data** sync pattern the chip transmits. The chip sends the voice sync as its
 bitwise inverse. Write the MS-sourced data sync for normal operation. The values are the ETSI ones, and the voice syncs
@@ -699,6 +699,8 @@ Common: 0x21=0xA2 (polite to own CC, clear the encode buffer), 0x22=0x86 (start 
 
 - **Direct mode**: from idle, with the modem interrupts masked: 0x21, 0x22 as above, unmask, then **0x40=0xE3** (active
   timing). The timeslot interrupts start on the chip's own timing; the next one starts the burst sequence.
+  An aligned start in direct mode (a station heard just before) keys in the slot heard; with no slot numbered yet
+  (a late entry report with no burst behind it) it takes its own timing the same way instead of waiting for a slot.
 - **Through a repeater, already receiving it** (its hang time or a call): stay in passive timing; when the slot
   tracking is stable with no disagreement and the slot that just started is the other one, lock to ours, write
   0x21=0xA2, 0x22=0x86, 0x41=0x00, and start the sequence at the next timeslot interrupt. A transmission that

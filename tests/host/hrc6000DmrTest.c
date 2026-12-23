@@ -252,7 +252,7 @@ static void test_chip_sequences(void)
 }
 
 // Mic gain with the user's offset (hrc6000_mic_gain, radio-features.md 3.6): 3 dB a step, rounded, kept in 0..15
-// (above 15 the register's BL2 stays at -12 dB and the steps start again), and the code where FM TX and DMR
+// (above 15 the register's first stage stays at -12 dB and the steps start again), and the code where FM TX and DMR
 // entry write it
 static void test_mic_gain(void)
 {
@@ -1447,21 +1447,35 @@ static void test_tx_aligned_deaf(void)
 	}
 	CHECK(!hrc6000_dmr_is_transmitting(&eng));
 
-	// Direct mode, deaf for the whole wait: no restart (it would drop the chip's sync), refused at the timeout
+	// Direct mode, no slot heard (an aligned start asked for by a late entry report with no burst behind it): our own
+	// timing at once, no restart (it would drop the chip's sync) and no refusal
 	fresh_engine();
 	pending_burst = false;
 	dmr_config_t dmo = cfg;
 	dmo.repeater = false;
 	hrc6000_dmr_configure(&eng, &dmo);
 	rd[4][0x52] = 0x73;
+	log_reset();
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
+	CHECK(eng.tx_timing == DMR_TIMING_OWN && last_write(4, 0x40) == 0xE3);
 	hrc6000_dmr_tx_queue(&eng, &h);
+	hrc6000_dmr_tx_end(&eng);
 	for (int k = 0; k < 60; k++) {
 		tx_tick(t += 30000, &r50, &r41);
 		drain();
 	}
 	CHECK(eng.st.rs_why[HRC6000_RS_ALIGN] == 0);
-	CHECK(count_ev(DMR_EV_TX_REJECTED) == 1);
+	CHECK(count_ev(DMR_EV_TX_REJECTED) == 0 && count_ev(DMR_EV_TX_DONE) == 1 && eng.st.tx_bursts == 1);
+
+	// Direct mode with a slot heard: the start stays aligned to it
+	fresh_engine();
+	pending_burst = false;
+	hrc6000_dmr_configure(&eng, &dmo);
+	eng.phase_ts[0] = 1;
+	eng.phase_ts[1] = 2;
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
+	CHECK(eng.tx_timing == DMR_TIMING_ALIGNED && eng.tx_ts == 2);
+	hrc6000_dmr_tx_abort(&eng);
 }
 
 // Locked to one slot of a repeater: the other slot is closed, so the TC read after our slot follows a slot not

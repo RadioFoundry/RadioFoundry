@@ -12,6 +12,7 @@
 #include "ui_svc_aprs.h"
 #include "ui_screens.h"
 #include "aprs/aprs_fmt.h"
+#include "position/position.h"
 #include "font.h"
 #include "fmt.h"
 #include "text_edit.h"
@@ -4845,9 +4846,11 @@ static const char *info_body(void)
 			sb_u32(&b, p.sats, 1);
 			sb_str(&b, TR(POS_UNIT_SATELLITES, " satellites"));
 			sb_chr(&b, '\n');
-			sb_coord(&b, p.lat_e7, 'N', 'S');
+			int32_t fmt = ui_svc_setting_get(UI_SET_POS_FORMAT);	// Settings > Location > Position format
+			uint8_t f8 = fmt >= 0 && fmt < POS_FMT_COUNT ? (uint8_t)fmt : POS_FMT_DEGREES;
+			sb_position(&b, p.lat_e7, 'N', 'S', f8);
 			sb_chr(&b, ' ');
-			sb_coord(&b, p.lon_e7, 'E', 'W');
+			sb_position(&b, p.lon_e7, 'E', 'W', f8);
 			if (p.alt_ok) {
 				sb_chr(&b, '\n');
 				sb_str(&b, TR(POS_BODY_ALTITUDE, "Altitude "));
@@ -6637,8 +6640,8 @@ static bool tool_shown(uint16_t i)
 	if (i == T_ZONE_OFFER)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
-	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE) &&
-	       (i != T_ROOMS || CONFIG_YSF);
+	return (i != T_POSITION || CONFIG_GPS) && (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER &&
+	       (i != T_SATELLITE || CONFIG_SATELLITE_TLE) && (i != T_ROOMS || CONFIG_YSF);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6864,23 +6867,27 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
 static const int16_t v_lock[] = { 0, 30, 60, 300 };
 static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
 	TRN(VALUE_5_MIN, "5 min") };
-static const int16_t v_posfmt[] = { 0, 1, 2 };
+#if CONFIG_GPS
+// POS_FMT_* (fmt.h): degrees and minutes came last, listed beside the other coordinates
+static const int16_t v_posfmt[] = { POS_FMT_DEGREES, POS_FMT_DDM, POS_FMT_DMS, POS_FMT_GRID };
 static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
-	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid") };
+	TRN(SET_VALUE_POSFMT_DEG_MIN, "Deg min"), TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"),
+	TRN(WORD_GRID, "Grid") };
 static const int16_t v_possend[] = { 0, 60, 300, 900 };
+static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
+	TRN(VALUE_15_MIN, "15 min") };
+#endif
 #if CONFIG_POSITION
-// position_pref_t: where our position comes from. A computer's NMEA only where something takes it in
+// The source list always ends in Fixed. A computer supplies NMEA only where something takes it in.
 #if CONFIG_POSITION_HOST
-static const int16_t v_possrc[] = { 0, 1, 2, 3 };
+static const int16_t v_possrc[] = { POSITION_AUTO, POSITION_GPS, POSITION_HOST, POSITION_FIXED };
 static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"), TRN(POS_VALUE_COMPUTER, "Computer"),
 	TRN(POS_VALUE_FIXED, "Fixed") };
 #else
-static const int16_t v_possrc[] = { 0, 1, 3 };
+static const int16_t v_possrc[] = { POSITION_AUTO, POSITION_GPS, POSITION_FIXED };
 static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"), TRN(POS_VALUE_FIXED, "Fixed") };
 #endif
 #endif
-static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
-	TRN(VALUE_15_MIN, "15 min") };
 #if CONFIG_KEY_ASSIGN
 // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
 // emergency is hold to activate, so a long press only
@@ -7179,9 +7186,11 @@ static const set_item_t s_lock[] = {
 	TOGGLE(TRN(SET_LABEL_KNOB_WHEN_LOCKED, "Knob when locked"), "volume knob key lock", UI_SET_KNOB_WHEN_LOCKED),
 };
 static const set_item_t s_location[] = {
+#if CONFIG_GPS
 	TOGGLE(TRX(WORD_GPS, "GPS"), NULL, UI_SET_GPS),
 	LIST(TRN(SET_LABEL_POSITION_FORMAT, "Position format"), NULL, UI_SET_POS_FORMAT, v_posfmt, n_posfmt),
 	LIST(TRN(SET_LABEL_SEND_POSITION, "Send position"), "APRS", UI_SET_POS_SEND_S, v_possend, n_possend),
+#endif
 	TOGGLE(TRN(SET_LABEL_ANSWER_GPS_REQUESTS, "Answer GPS requests"), "LRRP position location", UI_SET_POS_REPLY),
 #if CONFIG_POSITION
 	// What every position report sends (docs/spec/position.md): DMR GPS Info, LRRP, APRS. After the rows above, so
@@ -7952,6 +7961,11 @@ static void group_select(uint16_t i, bool hold)
 				next = (uint8_t)((next + 1u) % s->n);
 		}
 #endif
+#if CONFIG_POSITION && !CONFIG_GPS
+		// Keep a GPS-only preference from another build readable until the user changes it.
+		if (s->id == UI_SET_POS_SOURCE && s->values[next] == POSITION_GPS)
+			next++;
+#endif
 		set_store(s, s->values[next]);
 		break;
 	}
@@ -8197,7 +8211,7 @@ static void confirm_select(uint16_t i, bool hold)
 
 static const char *confirm_body(void)
 {
-	return TR(RESET_ASK, "Reset all settings to factory defaults? Channels stay. This can't be undone.");
+	return TR(RESET_ASK, "Restore factory defaults? Channels stay. This can't be undone.");
 }
 
 static const ui_scr_def_t confirm_screen = {
@@ -8519,8 +8533,7 @@ static void cpf_select(uint16_t i, bool hold)
 
 static const char *cpf_body(void)
 {
-	return TR(CPLUG_ASK_OTHER_FIRMWARE,
-		"Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first.");
+	return TR(CPLUG_ASK_OTHER_FIRMWARE, "Back up first. Start new erases contacts, callsign and DMR ID.");
 }
 
 static const ui_scr_def_t cpf_screen = {

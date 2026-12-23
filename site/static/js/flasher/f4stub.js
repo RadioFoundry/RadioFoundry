@@ -408,6 +408,8 @@ export class F4Stub extends Stub {
 		await sleep(300);
 		await this.afterJump();
 		this.checkServes();
+		// stopped during a draw: the loader holds the board's own record, not the part's (draw)
+		if (this.part && !this.configured) await this.configure();
 	}
 
 	// The loader that answered (its last HELLO) is configured for this radio, or for none yet
