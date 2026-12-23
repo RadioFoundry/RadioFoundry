@@ -54,6 +54,9 @@ typedef enum {
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+	SCR_P25_TEST,
+#endif
 	SCR_COUNT
 } ui_scr_t;
 
