@@ -623,12 +623,6 @@ MEMORY_RW write (`3F`) at 0xF000 and above, where the I/O registers start (the f
 a write of an unknown ID whose bytes hold `3F`, since the chip could read a memory write inside them. A MEMORY_RW read
 reaches any address.
 
-The field access never writes toward the chip's flash. It refuses TYPE 0x03 writes (the flash erase and write class;
-its queries, such as the identity answers, go out) and anything with TYPE 0x04 (the program class). It refuses a
-MEMORY_RW write (`3F`) at 0xF000 and above, where the I/O registers start (the flash port among them). And it refuses
-a write of an unknown ID whose bytes hold `3F`, since the chip could read a memory write inside them. A MEMORY_RW read
-reaches any address.
-
 The report log (`sct_dmr_report_log`) shows the bench what the chip reports: each field it reports whose ID is on a
 list of up to four (or every field) goes to the debug link's log as hex lines, `sct <type> <id> <len>+<offset>
 <bytes>`, 24 bytes a line. Answers to the host's packets aren't logged. The list is empty at the engine's init. A
