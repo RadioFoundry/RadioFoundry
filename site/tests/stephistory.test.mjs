@@ -142,6 +142,11 @@ test("between two receivers written in update mode, Start Over asks", () => {
 	assert.match(c7, /const halfInstalled = \(\) => pastFirst\(\) \|\| !!S\(\)\.c7\?\.oneWritten/);
 });
 
+test("a radio picked starts its own installation, whatever an earlier one of two chips left behind", () => {
+	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	assert.match(app, /function selectRadio\([^)]*\) \{\s+S\.look = look;\s+S\.chain = S\.first = null;/);
+});
+
 test("the version banner's way to the release asks as Start Over does while an installation is under way", () => {
 	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	assert.match(app, /return working\(\) \? startOver\(\(\) => dropVersion\(false\)\) : dropVersion\(\);/);

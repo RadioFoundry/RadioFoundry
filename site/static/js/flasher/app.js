@@ -1450,6 +1450,7 @@ function variantLines(r) {
 
 function selectRadio(r, look = null) {
 	S.look = look;
+	S.chain = S.first = null;	// an earlier installation of two chips (left through Troubleshooting) ends here
 	// S.radio is a variant board's record once its variant is known: the card says whether this is another radio
 	if (S.radio && (S.card || S.radio).id !== r.id) {
 		backend().release?.();	// takes the session with it: a new one can start before the old cable is closed

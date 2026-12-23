@@ -2135,6 +2135,9 @@ export function doneView() {
 		const asked = cycles && !tries;		// the radio is still in update mode: only the user can restart it
 		let until = Date.now() + (asked ? doneLimits.cycle : tries || restartsItself ? 20000 : 6000);
 		tries++;
+		// the step drawn again after its check let go of the cable (Back from Troubleshooting)
+		if (!c.stream) await openCable().catch((e) => c.log.add(`the cable was not opened: ${ctx.errorText(e)}`));
+		if (left()) return;
 		let p = null, heard = false, late = false, shut = null;
 		while (!p && c.stream && !left()) {
 			const s = c.stream;
