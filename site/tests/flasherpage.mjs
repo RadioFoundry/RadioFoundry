@@ -129,7 +129,7 @@ export async function openPage(hash, { radio = null, service = null, search = ""
 		window: win, Node: El, addEventListener() {}, removeEventListener() {},
 		document: { body, head: new El("head"), documentElement: { lang: "en" }, addEventListener() {}, removeEventListener() {}, createElement: (t) => new El(t), createElementNS: (ns, t) => new El(t),
 			querySelector: () => null, getElementById: (id) => (id === "flasher" ? root : id === "i18n" ? { textContent: STRINGS } : null) },
-		location: { hash, search, pathname: "/flash/", href: `https://example.org/flash/${search}${hash}`, reload() {} },
+		location: { hash, search, pathname: "/flash/", href: `https://example.org/flash/${search}${hash}`, reload() { calls.push("reload"); } },
 		localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
 		// the site's data; anything else (the build service) is only counted, with what was sent, and refused
 		fetch: async (url, init = {}) => {

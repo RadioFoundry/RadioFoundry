@@ -23,6 +23,7 @@ import * as stockfw from "./stockfw.js";
 import { openVendorFile, describe as describeVendorFile, analysisCandidate, offerFile, logId, whyNot } from "./vendorfile.js";
 import { pickProblem, errorProblem, vendorContext, supportedFiles, foldSupported, keepNote, nowFor, nowChoice, OFFER } from "./explain.js";
 import { confirmNoCodec } from "./nocodec.js";
+import { confirmStartOver } from "./startover.js";
 import { acceptVariant } from "./variantdialogs.js";
 import { makePlan, KEEP, MERGE } from "./plan.js";
 import { radioPicture, holdKeys, keyList, hasNoScreen, offKey } from "./radiotop.js";
@@ -888,8 +889,22 @@ async function getKey(board) {
 // The steps that never talk to the radio: everything else may have a transfer running
 const NO_TRANSFER = new Set(["radio", "build", "bundle", "symptom", "recover", "done"]);
 const transferStep = () => !!S.task && !NO_TRANSFER.has(stepsFor()[S.step]);
+const transferring = () => (barsRunning() || !!S.writing) && transferStep();
+// one chip of two installed, the other one not yet
+const halfInstalled = () => !!S.radio && stepsFor()[S.step] === "write" && !!backend().noBack?.("write");
+const startOver = async () => {
+	const working = () => transferring() || halfInstalled();
+	if (!working()) return reset();
+	if (!(await confirmStartOver())) return;
+	if (!working()) return reset();		// ended behind the question
+	// The stopped work still runs its own error handling: a new load of the page, so none of it meets the next session.
+	// A link's #radio or #update would open a step instead of the start
+	await letGo().catch(() => {});
+	if (!S.sim) history.replaceState(null, "", location.pathname + location.search);
+	location.reload();
+};
 const trail = stepHistory(window, {
-	busy: () => (barsRunning() || !!S.writing) && transferStep(),
+	busy: transferring,
 	show: (place) => {
 		if (!place) return reset();
 		const [task, step] = place.split("/");
@@ -947,7 +962,7 @@ function render() {
 		h("div", { class: "nav-back" },
 			// not out of a step the backend can't leave half way (a second chip's install after the first's)
 			S.navBack,
-			h("button", { class: "btn btn-quiet", type: "button", onclick: () => reset() }, t("flash.start_over")),
+			h("button", { class: "btn btn-quiet", type: "button", onclick: startOver }, t("flash.start_over")),
 			// on every step: a page stuck waiting on the radio shows no error, so no error's report button either
 			// (#446). The done step has its own; the stylesheet hides this one while the step shows another
 			step === "done" ? null : h("span", { class: "nav-report" }, reportButton())),
@@ -979,9 +994,13 @@ function next() {
 	app.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-async function reset() {
+async function letGo() {
 	await dropSerial();
 	for (const b of allBackends()) await b.release?.();
+}
+
+async function reset() {
+	await letGo();
 	const keep = { data: S.data, sim: S.sim, fakeRadio: S.fakeRadio, fakeC7: S.fakeC7, fakeVersion: S.fakeVersion };
 	// exactly a fresh load: fields set along the way (buildOptions, keyFromRadio, ...) go, the rest start over
 	for (const k of Object.keys(S)) delete S[k];

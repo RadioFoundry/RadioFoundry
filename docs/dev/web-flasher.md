@@ -956,6 +956,10 @@ false). The dialog says DMR voice calls won't work and offers **Go Back and Add 
 file is selected) and **Install Anyway**. Escape stays on the step. A bootloader route without a codec step before
 the write (an update) offers only **Install Anyway**. A retry after a failed write doesn't ask again.
 
+**Start Over** asks first while the radio is read or written, and between the two chips of an installation
+(`startover.js` `confirmStartOver()`). The transfer goes on behind the dialog. If the user confirms, the page closes the
+cable and loads again, so the error handling of the stopped transfer never meets the next session.
+
 The page never sends a STUB command to RadioFoundry except right before it enters the stub: any STUB command parks RadioFoundry's codec
 until the next restart.
 

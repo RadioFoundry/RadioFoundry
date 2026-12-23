@@ -645,3 +645,44 @@ test("Detect Radio on a programming cable with RadioFoundry running: the connect
 	await p.until(new RegExp(`Connect Your ${C7.name}`), 5000);
 	await p.press("Start Over", 300);	// ends the step's waits
 });
+
+test("Start Over while the radio is read: asked first, and the read goes on behind the question", async () => {
+	const p = await openPage(`#sim=${TWO.id}`);
+	await p.press("Back Up");
+	await p.press(TWO.name);
+	await p.press("Turn On", 1500);
+	await p.press("Choose Cable");
+	await p.until(/Factory calibration/, 15000);
+	const title = /Stop and Start Over\?/, asked = () => title.test(p.body.textContent);
+	const percent = () => Number(p.text().match(/(\d+)%/)?.[1] ?? -1);
+	p.button("Back Up Now").fire("click");
+	await p.until(/[1-9]\d*%/, 15000);
+	p.button("Start Over").fire("click");
+	await p.until(title);
+	const at = percent(), step = p.step();
+	const end = Date.now() + 15000;
+	while (percent() === at && Date.now() < end) await sleep(20);
+	assert.notEqual(percent(), at, "the read goes on");
+	await p.press("Continue", 50);
+	assert.ok(!asked());
+	assert.equal(p.step(), step, "nothing stopped");
+	p.button("Start Over").fire("click");
+	await p.until(title);
+	const over = p.find("Start Over").at(-1);
+	assert.match(over.attrs.class || over.className, /danger/);
+	over.fire("click");
+	const gone = Date.now() + 8000;
+	while (!p.calls.includes("reload") && Date.now() < gone) await sleep(20);
+	assert.ok(p.calls.includes("reload"), "the page is loaded again, so nothing of the stopped read is left");
+	assert.ok(!asked());
+});
+
+test("Start Over with nothing running: no question, and the page isn't loaded again", async () => {
+	const p = await openPage(`#sim=${TWO.id}`);
+	await p.press("Back Up");
+	assert.ok(p.step());
+	await p.press("Start Over");
+	assert.doesNotMatch(p.body.textContent, /Stop and Start Over/);
+	assert.equal(p.step(), null, "the start page");
+	assert.ok(!p.calls.includes("reload"));
+});

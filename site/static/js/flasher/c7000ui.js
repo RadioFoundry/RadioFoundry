@@ -2591,5 +2591,8 @@ register({
 		if (slot) session().fileCodec = slot;
 		return image;
 	},
-	release: dropC7,
+	release: async () => {
+		await dropC7();
+		await busy(false);	// the browser's question on closing goes with the transfer
+	},
 });

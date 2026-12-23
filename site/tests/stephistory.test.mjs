@@ -93,7 +93,7 @@ test("an entry from an earlier load of the page is left alone", () => {
 // half a minute). A Back then once left the write running behind a fresh step, whose Install started a second one
 test("the page holds Back during a write with no moving bar", () => {
 	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
-	assert.match(app, /busy: \(\) => \(barsRunning\(\) \|\| !!S\.writing\) && transferStep\(\)/);
+	assert.match(app, /const transferring = \(\) => \(barsRunning\(\) \|\| !!S\.writing\) && transferStep\(\);[\s\S]*busy: transferring,/);
 	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.match(c7, /async function busy\(on\) \{[\s\S]{0,400}S\(\)\.writing = !!on;/);
 });
