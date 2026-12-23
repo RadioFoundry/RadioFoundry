@@ -50,9 +50,11 @@ def data_packets(lines):
                                   "crc_ok": crc16_ccitt(b, 0xCC) == int.from_bytes(b[10:12], "big")}
                 cur["need"] -= 1
                 continue
-            n = (b[8] & 0x7F) if dpf == 2 else (b[8] & 0x03) + 1 if dpf == 0 else 0
+            raw = dpf == 14  # R_HEAD (raw short data): the blocks in 6 bits, the padding in bits
+            low = b[1] & 0x0F
+            n = (b[8] & 0x7F) if dpf == 2 else (b[8] & 0x03) + 1 if dpf == 0 else (b[0] & 0x30) | low if raw else 0
             cur = {"dpf": dpf, "sap": b[1] >> 4, "dst": int.from_bytes(b[2:5], "big"),
-                   "src": int.from_bytes(b[5:8], "big"), "pad": (b[0] & 0x10) | (b[1] & 0x0F), "fmt": b[1] & 0x0F,
+                   "src": int.from_bytes(b[5:8], "big"), "pad": b[9] >> 3 if raw else (b[0] & 0x10) | low, "fmt": low,
                    "crc_ok": crc16_ccitt(b, 0xCC) == int.from_bytes(b[10:12], "big"), "need": n, "blocks": []}
             out.append(cur)
         elif dt == 7 and cur is not None and len(cur["blocks"]) < cur["need"]:
@@ -63,7 +65,7 @@ def data_packets(lines):
 def packet_user(p):
     """The user data of an unconfirmed packet (data_packets()) with every block heard: the packet CRC-32 checked, the
     pad octets dropped."""
-    assert p["dpf"] == 2, f"not unconfirmed data (DPF {p['dpf']}): {p}"
+    assert p["dpf"] in (2, 14), f"not unconfirmed data (DPF {p['dpf']}): {p}"
     assert len(p["blocks"]) == p["need"], f"{len(p['blocks'])} of {p['need']} blocks heard: {p}"
     user = b"".join(p["blocks"])
     body, crc = user[:-4], int.from_bytes(user[-4:], "little")

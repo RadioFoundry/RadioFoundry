@@ -67,6 +67,18 @@ def test_packet_user_checks_the_crc():
         D.packet_user(p)
 
 
+def test_raw_short_data():
+    """R_HEAD (DPF 14): the blocks and the padding, in bits, are in other places than in an unconfirmed header."""
+    data, pad = b"raw data", 12
+    user = data + bytes(pad)
+    blocks = user + D.crc32_dmr(user).to_bytes(4, "little")
+    h = bytes([14, 0xA0 | len(blocks) // 12, 0, 0, 9, 0, 0, 1, 1, pad * 8])
+    heard = [{"dt": 6, "info": (h + D.crc16_ccitt(h + bytes(2), 0xCC).to_bytes(2, "big")).hex()}] + \
+        [{"dt": 7, "info": blocks[i:i + 12].hex()} for i in range(0, len(blocks), 12)]
+    (p,) = D.data_packets(heard)
+    assert p["crc_ok"] and p["sap"] == 10 and D.packet_user(p) == data
+
+
 # --- The bursts the privacy tests send (tools/bench/dmr_burst.py) ---
 
 # An unconfirmed packet (2 preambles, SAP 4, 30 octets i*7+1, from 9990301 to 3101276, CC 1) with the privacy header,

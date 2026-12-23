@@ -7,8 +7,8 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
 
 - **Bytes** = default image minus the image with that switch off (`tools/ci.sh` builds each switch off), flash bytes.
   A parent switch's figure includes its children (turning `FM` off also drops VOX, APRS, ...).
-- Figures from `tools/ci.sh` at 7ba8949c, GCC 15, each radio's default build: link time optimization on (`LTO=1`;
-  the MD-380 also `LTO_3P=1`) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
+- Figures from `tools/ci.sh` at 7ba8949c, GCC 15, each radio's default build at that commit: link time optimization on
+  (`LTO=1`; the MD-380 also `LTO_3P=1`, now the default on every STM32F4 radio) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
   figures are approximate.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
   - MD-380: default image 575,736 B of its 848 KB app region (sectors 3-10).
@@ -486,8 +486,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Maximal (every compatible switch on) | 733,604 | 631,656 |
 | FM only, minimal | 240,436 | 213,428 |
 
-Link time optimization is on by default on both radios. On the DM-1701 `LTO_3P=1` would take another 3 KB or so off
-by optimizing the third-party code too.
+Link time optimization is on by default on both radios, for the third-party code too (`LTO_3P=1`). That takes
+about 3.5 KB off the DM-1701's image; the DM-1701 figures above were measured without it.
 
 The MD-380's app region is sectors 3-10, 0x0800C000..0x080DFFFF, 868,352 bytes (848 KB). The codec runs in place in
 sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, its default:

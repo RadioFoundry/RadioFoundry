@@ -1491,6 +1491,8 @@ static const flow_t flows[] = {
 	  5, true },
 	{ "23 the menu stays: the digit again moves it on", "ok 4 ctx ctx 2", "2 2", "pos=6 writes=3 toast=Position_6_of_16",
 	  2, true },
+	{ "23 dual watch: a save's channel after it moved, receiver on the other", "quick 7 ctx 3 5 ok tune:b wait:100",
+	  "ok 4 ctx ctx 2 wait:100", "dual=1 sel=A savepos=4", 5, true },
 	{ "23 back on the list, on the moved channel", "ok 4 ctx ctx 2", "back", "screen=zone focus=04_COUNTY_DMR", 1,
 	  true },
 	{ "23 move up", "ok 4 ctx", "ctx 1", "pos=2 writes=1 toast=Position_2_of_16", 2, true },

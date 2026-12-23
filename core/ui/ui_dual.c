@@ -1067,6 +1067,10 @@ static bool find_again(ui_dual_t *d)
 			return false;
 		}
 		ref[i] = r;
+		if (snap[i].channel_number == d->pane[i].number) {	// a save compares the snapshot's place with the radio's
+			snap[i].zone_index = r.zone;
+			snap[i].zone_pos = r.pos;
+		}
 		pane_fill(i);
 	}
 	if (!ui_svc_dual(ref, d->sel)) {
