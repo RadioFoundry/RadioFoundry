@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The DMR voice call stack (core/dmr/call) against a simulated modem (sim/dmr_sim_modem.c), plus its link control
-// coding checked against references written here from the ETSI TS 102 361-1 definitions and against the older
-// clean-tree checkers (sfr.c's RS(12,9) / CRC check, dmrData.c's CSBK builder)
+// coding checked against references written here from the ETSI TS 102 361-1 definitions (ref_rs_parity, ref_rs_eval) and
+// against dmrData.c's CSBK builder
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -183,7 +183,7 @@ static void test_rs129(void)
 	CHECK(full[9] == 0x99 && full[10] == 0x99 && full[11] == 0x99);
 
 	// Group voice TG 9 from 9997030 (the example LC of sfrTest), and random LCs: parity equal to the long-division
-	// reference, syndromes zero, accepted by sfr.c's independent checker with the right mask only
+	// reference, syndromes zero, accepted by sfr.c's check with the right mask only
 	srand(12345);
 	for (int n = 0; n < 300; n++) {
 		uint8_t d[9] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x98, 0x8A, 0xE6 }, p[3], q[3];

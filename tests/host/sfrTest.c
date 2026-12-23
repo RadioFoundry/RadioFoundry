@@ -517,6 +517,10 @@ static void testCrc(void)
 	CHECK(!sfrDataBurstCrcOk(DMR_TYPE_CSBK, built.payload), "CSBK bit error");
 	built.payload[3] ^= 0x10;
 	CHECK(!sfrDataBurstCrcOk(DMR_TYPE_DATA_HEADER, built.payload), "the CSBK's mask isn't a data header's");
+	built.payload[10] ^= 0xA5;
+	CHECK(!sfrDataBurstCrcOk(DMR_TYPE_CSBK, built.payload), "CSBK with half a mask");
+	built.payload[11] ^= 0xA5;
+	CHECK(sfrDataBurstCrcOk(DMR_TYPE_CSBK, built.payload), "unmasked CSBK");
 
 	for (int n = 0; n < 200; n++)
 	{
@@ -539,7 +543,7 @@ static void testCrc(void)
 		lc[10] = par[1];
 		lc[11] = par[0];
 		CHECK(sfrDataBurstCrcOk(DMR_TYPE_TERMINATOR_LC, lc) && sfrDataBurstCrcOk(DMR_TYPE_VOICE_LC_HEADER, lc), "unmasked RS %d", n);
-		lc[n % 9] ^= (uint8_t)(1 << (n % 8));
+		lc[n % 12] ^= (uint8_t)(1 << (n % 8));
 		CHECK(!sfrDataBurstCrcOk(DMR_TYPE_TERMINATOR_LC, lc), "terminator bit error %d", n);
 	}
 
