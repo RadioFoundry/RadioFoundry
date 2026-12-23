@@ -5249,6 +5249,24 @@ static void test_ui_dual(void)
 	CHECK(!sm.view.vfo && sm.view.zone_index == 0 && sm.view.zone_pos == 0);
 }
 
+// #2092: the FM monitor latch belongs to the VFO it was set on, not to VFO mode. Both VFOs read channel 0
+static void test_monitor_latch_other_vfo(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_VFO, 1);
+	req(RREQ_VFO_SET, 146550000);
+	const ui_dual_ref_t v0 = { true, 0, 0 }, v1 = { true, 0, 1 };
+	const ui_dual_ref_t vfos[2] = { v0, v1 };
+	CHECK(ui_svc_dual(vfos, 1) && ui_svc_dual(NULL, 0) && sm.view.vfo_index == 1);
+	req(RREQ_VFO_SET, 446006250);
+	CHECK(ui_svc_dual(vfos, 0) && ui_svc_dual(NULL, 0) && sm.view.vfo_index == 0);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && ui_svc_monitor(true) && sm.view.monitor);
+	CHECK(ui_svc_dual(vfos, 1) && ui_svc_dual(NULL, 0));
+	run(50);
+	CHECK(sm.view.vfo_index == 1 && sm.view.ch.rx_hz == 446006250 && !sm.view.monitor);
+}
+
 // Two VFOs: dual watch gives each channel its own; each keeps its frequency, both come back at power on, and Copy to
 // VFO goes to the one the other channel isn't on
 static void test_dual_two_vfos(void)
@@ -15835,6 +15853,7 @@ int main(void)
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
 	test_dual_two_vfos();
+	test_monitor_latch_other_vfo();
 #endif
 	test_ui_settings();
 	test_soft_volume();
