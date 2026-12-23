@@ -625,6 +625,62 @@ test("IAP: line noise is no reply, and bytes from no loader at any rate don't st
 	assert.ok(!many.iapNoRate, "no loader heard at any rate: a later probe may still measure");
 });
 
+test("IAP: a loader whose pages never read whole at any rate is still found, and the install goes on at 115200", { timeout: 60000 }, async () => {
+	const { pipe, got } = iapRadio();
+	// every page arrives with a byte missing, whatever the cable's rate
+	const push = pipe.push.bind(pipe);
+	pipe.push = (b) => push(b.length === 2048 ? b.slice(1) : b);
+	pipe.baud = 115200;
+	pipe.setBaud = async (r) => { pipe.baud = r; };
+	const iap = iapOn(pipe);
+	const um = await iap.probe(300, 0, { hunt: true });
+	assert.equal(um?.version, "Read_2M_V1.08B", "the loader answered: update mode is found");
+	assert.equal(um.sum, null, "with no page sum to go by");
+	assert.equal(await iap.whose([0], 300), null, "which never tells one SoC from the other");
+	assert.equal((await iap.probe(300))?.version, "Read_2M_V1.08B", "the next probe too, without a new measure");
+	assert.equal(pipe.baud, 115200);
+	const img = installImage();
+	await iap.write(img);
+	assert.ok(equal(Uint8Array.from(got.pages.flatMap((p) => [...p]).slice(0, img.length)), img));
+});
+
+test("IAP: a loader at another rate than the one measured before is found again", { timeout: 60000 }, async (t) => {
+	const { FakeC7000, c7000Simulation, fakeC7000Options } = await import("../static/js/flasher/fakec7000.js");
+	const gd88 = json("radios.json").radios.find((x) => x.id === "gd88");
+	const sim = await c7000Simulation(C, "gd88", 7000, gd88);
+	const simB = await c7000Simulation(C, gd88.flash.second.board, 7001);
+	const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 200, romWindow: 50, bootTime: 50, ...fakeC7000Options(gd88, json("flash-boards.json")),
+		rx2: { progmem: simB.progmem.slice(), stock: true } });
+	t.after(() => r.stop());
+	r.faults.iapRate = 121000;
+	r.powerOn({ keys: true });
+	await new Promise((ok) => setTimeout(ok, 100));
+	const iap = new Iap(r.stream, { bl2: gd88.flash.bl2 });
+	assert.ok((await iap.probe())?.version);
+	const was = r.stream.iapRate;
+	// the second SoC's loader, or the same one after its clock drifted: too far from the rate measured to answer there
+	r.faults.iapRate = 112000;
+	assert.ok(Math.abs(was / 112000 - 1) > 0.06);
+	let um = null;
+	for (let k = 0; k < 9 && !um; k++) um = await iap.probe(200, 0, { hunt: true });
+	assert.ok(um?.version, "found");
+	assert.ok(Math.abs(r.stream.iapRate / 112000 - 1) < 0.025, `tuned to ${r.stream.iapRate}`);
+	assert.equal(r.stream.baud, 115200);
+	// the radio in its normal firmware after such a measure: it answers at 115200 alone, and is said to be that
+	const rates = [];
+	const normal = new Pipe((b, p) => {
+		if (p.baud === 115200 && b.length === 19) p.push("Read_2M_\0\0\0\0");
+	});
+	normal.baud = 115200;
+	normal.setBaud = async (b) => { normal.baud = b; rates.push(b); };
+	normal.iapRate = 124000;
+	const app = iapOn(normal);
+	let answer = null;
+	for (let k = 0; k < 3 && !answer; k++) answer = await app.probe(100, 0, { hunt: true });
+	assert.match(answer?.stock || "", /^Read_2M_/);
+	assert.ok(rates.every((b) => b === 124000 || b === 115200), "no measure on a radio that isn't in update mode");
+});
+
 test("IAP: a backup's application area goes back through update mode; one without an application entry is refused", async () => {
 	const pm = randomFlash(0x200000);
 	pm.set([0x2C, 0x11, 0x01, 0xC0], 0xC000);

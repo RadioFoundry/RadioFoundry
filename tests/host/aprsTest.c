@@ -443,6 +443,20 @@ static void test_messages(void)
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "123") == 0, "ack");
 	s = ":Q0TEST   :rej7";
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.rej && strcmp(p.msgno, "7") == 0, "rej");
+	s = ":Q0TEST   :ack12}";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "12") == 0, "ack of a reply-ack");
+	s = ":Q0TEST   :ack12 \r";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "12") == 0, "padded ack");
+	// Texts that start with the same letters
+	s = ":Q0TEST   :acknowledged{12";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.ack && strcmp(p.msgno, "12") == 0 && p.text_len == 12,
+	      "acknowledged %s", p.msgno);
+	s = ":Q0TEST   :acked{15";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.ack && strcmp(p.msgno, "15") == 0 && p.text_len == 5,
+	      "acked %s", p.msgno);
+	s = ":Q0TEST   :rejoin at 5pm";
+	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.rej && p.msgno[0] == '\0' && p.text_len == 13,
+	      "rejoin %s", p.msgno);
 	// 1.1 reply-ack: "{MM}AA"
 	s = ":Q0TEST   :Hi{AB}CD";
 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && strcmp(p.msgno, "AB") == 0 && p.text_len == 2,

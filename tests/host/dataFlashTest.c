@@ -14,7 +14,7 @@
 #include "flash/flash_parts.h"
 
 static int lock_depth;
-SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &lock_depth; }
+SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *buf) { (void)buf; return &lock_depth; }
 int xSemaphoreTake(SemaphoreHandle_t m, TickType_t wait) { (void)m; (void)wait; CHECK(lock_depth == 0); lock_depth++; return 1; }
 int xSemaphoreGive(SemaphoreHandle_t m) { (void)m; CHECK(lock_depth == 1); lock_depth--; return 1; }
 int xTaskGetSchedulerState(void) { return taskSCHEDULER_RUNNING; }
