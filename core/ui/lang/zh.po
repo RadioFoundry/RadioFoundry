@@ -1564,6 +1564,11 @@ msgctxt "DSTAR_BODY_HEARD"
 msgid "Heard "
 msgstr "收到 "
 
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
+msgctxt "DSTAR_CHIP_VIA"
+msgid "via "
+msgstr "经 "
+
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
 msgid "Air Band AM"
@@ -5553,11 +5558,6 @@ msgstr "无呼号"
 msgctxt "HOME_CHIP_BROADCAST_FM"
 msgid "Broadcast FM"
 msgstr "调频广播"
-
-#: core/ui/ui_screens.c
-msgctxt "DSTAR_CHIP_VIA"
-msgid "via "
-msgstr "经 "
 
 #: core/ui/ui_screens.c
 msgctxt "DSTAR_CHIP_DIRECT"

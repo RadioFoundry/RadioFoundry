@@ -1562,6 +1562,11 @@ msgctxt "DSTAR_BODY_HEARD"
 msgid "Heard "
 msgstr "Sentito "
 
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
+msgctxt "DSTAR_CHIP_VIA"
+msgid "via "
+msgstr "via "
+
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
 msgid "Air Band AM"
@@ -5551,11 +5556,6 @@ msgstr "Nessun nominativo"
 msgctxt "HOME_CHIP_BROADCAST_FM"
 msgid "Broadcast FM"
 msgstr "FM broadcast"
-
-#: core/ui/ui_screens.c
-msgctxt "DSTAR_CHIP_VIA"
-msgid "via "
-msgstr "via "
 
 #: core/ui/ui_screens.c
 msgctxt "DSTAR_CHIP_DIRECT"
