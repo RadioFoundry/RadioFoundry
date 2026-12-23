@@ -22,9 +22,11 @@ MAXIMAL_VARS := LTO=1
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal
 # builds keep Italian); Chinese stays out too (its glyph table does not fit beside the rest); SNMP, rig control and
-# split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too
+# split duplex, off by default (above), stay out as well, and so do the anti-aliased fonts, off by default too.
+# Hotspot MS mode (about 7 KB) doesn't fit the maximal image either; the driver has its outbound path and a build can
+# turn it on with CONFIG_HOTSPOT_MS=y when it makes room
 MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL \
-	HOTSPOT_SPLIT FONT_AA
+	HOTSPOT_SPLIT FONT_AA HOTSPOT_MS
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
