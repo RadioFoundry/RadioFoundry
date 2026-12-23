@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AT-D578UV receive tap: side A's demodulated receive signal on PC0, ADC channel 10,
-// sampled by the MCU. APRS receive reads it at 9600 Hz (afsk_d578uv.c) on an FM channel; P25 and NXDN receive read
+// sampled by the MCU. APRS receive reads it at 9600 Hz (afsk_d578uv.c) on an FM channel; P25, NXDN and YSF receive read
 // it at 16 kHz on a digital channel through the air tap (hal_baseband_t, core/air/air_tap.h), the only way this radio
 // gets their symbols: the SCT3258 baseband gives no symbols of its own. One user at a time. The same file has the
 // air tap's transmit side (below): the soft modem's samples go out on PB9, as DTMF and APRS do.
@@ -31,6 +31,7 @@
 #include "audio/sample_tap/tap_lend.h"
 #if CONFIG_AIR
 #include "air/air_tap.h"
+#include "modem/sct/sct_dmr.h"
 #endif
 
 // 1024 readings: the DMA's buffer and the ring of samples, 512 each (sample_tap.h); the ring holds 32 ms at 16 kHz, 53 ms
@@ -129,7 +130,9 @@ static const int16_t dec[DEC_TAPS] = {
 };
 #define RING_N			TX_RING_N	// a power of two
 #define PIPE_US			40000u	// a taken block's way to the air (the chip's next frame, its filter and DAC)
-#define STALL_US		200000u	// no requests this long: the path failed (a chip restart, a session that stopped)
+// No requests this long: the path failed (a chip restart, a session that stopped). The driver starts a stalled feed again
+// every SCT_DMR_SPK_STALL_MS, so the time covers several tries: a short gap doesn't end the transmission
+#define STALL_US		(6u * SCT_DMR_SPK_STALL_MS * 1000u)
 #define START_US		1000000u	// ... before the first: the baseband's session still starting
 
 #define ring			ring_mem.tx.ring

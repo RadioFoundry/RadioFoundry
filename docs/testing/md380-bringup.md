@@ -121,7 +121,7 @@ With SNMP off by default (`boards/md380/config.mk`) all of them fit together.
 |---|---|---|
 | Backlight on | TIM8 CH1 on PC6 | `display_md380.c` backlight set-up; the LAMP pin may be plain GPIO, not PWM |
 | The Home screen, right side up, black background, red and blue right | FSMC timing, controller init, the factory panel type (hardware-md380.md 7) | Note the `display.panel_*` keys (debug link `link` section: controller, ID bytes, factory byte, type), then rebuild with `MD380_PANEL_TYPE` set to another of the st7735 driver's types, then `MD380_PANEL_MADCTL_XOR` (0x40, 0x80, 0xC0) for orientation. Unknown 2 |
-| No band of garbage at the edges | 160 x 128 window, no inset | `CONFIG_DISPLAY_INSET` in `config.mk`, the panel's row offset in `display_md380.c` |
+| No band of garbage at the edges | 160 x 128 window, no inset | `DISPLAY_INSET` in `board.mk`, the panel's row offset in `display_md380.c` |
 
 ## 3. Keys, channel switch, power, flash
 
@@ -137,7 +137,7 @@ Open Diagnostics (Menu > Settings > Diagnostics, or `rfoundry_debug.py diag`). T
 | The volume bar follows the knob: step 8 near mid-rotation ("vol" about 327 there), 16 at the top, nothing at power-up or switch-off; the bottom stop reads 0 and the speaker is silent there (the knob alone leaves faint audio) | `volume()` in `power_md380.c` (the midpoint 327) |
 | "bat raw R NNNNmV" matches a meter within 2 % | `MD380_BATT_COUNTS_X10` in `power_md380.c`. Unknown 6 |
 | Switching off with the knob: the radio dies at once | if it stays on, the switch is sensed, not direct: `switch_on()` in `power_md380.c`. Unknown 7 |
-| "flash EF4018 16384K" (W25Q128) or a 1 MB part | `flash_md380.c` accepts any JEDEC type 0x40. Unknown 8 |
+| "flash EF4018 16384K" (W25Q128) or a 1 MB part | `docs/spec/flash-parts.md` says which parts are accepted. Unknown 8 |
 | Settings survive a power cycle (16 MB and 1 MB parts) | the flash map in `flash_md380.c` |
 
 ## 4. Synthesizer, HR_C5000, calibration
@@ -174,7 +174,7 @@ With `CONFIG_SUBTONE` (on by default; sub-audio, [hardware-md380.md](../spec/har
 |---|---|
 | Receive: a generator sending 100.0 Hz CTCSS at about 15 % deviation opens a channel with that RX tone and no other (try 97.4 and 103.5); the Home screen shows "tone" | `MD380_SUBTONE_MIN_AMP` (the level on PA2: read `md380_adc_raw` of IN2 with and without the tone), the ADC rate (`md380_adc_scan_rate_hz`), whether PA2 sees the audio at all |
 | Receive: DCS 023N and 023I from a generator each open only their own channel | `MD380_SUBTONE_RX_INVERT=1` if they are swapped |
-| Transmit: CTCSS 100.0 Hz on a dummy load, an SDR or service monitor shows the tone at 0.5 to 0.75 kHz deviation (CTCSS) and the channel's DCS decodes on another radio | `MD380_SUBTONE_PERCENT` for the deviation; no tone at all: whether PC7 reaches the modulator (scope on PC7 first, 17.6 kHz PWM with a 100 Hz envelope), `MD380_SUBTONE_TX_INVERT=0` if the DCS polarity is swapped (on by default: this radio inverts) |
+| Transmit: CTCSS 100.0 Hz on a dummy load, an SDR or service monitor shows the tone at about 0.37 kHz deviation on a 12.5 kHz channel and 0.74 kHz on a 25 kHz one (CTCSS) and the channel's DCS decodes on another radio | `MD380_SUBTONE_PERCENT` for the deviation; no tone at all: whether PC7 reaches the modulator (scope on PC7 first, 17.6 kHz PWM with a 100 Hz envelope), `MD380_SUBTONE_TX_INVERT=0` if the DCS polarity is swapped (on by default: this radio inverts) |
 | Voice still clean with the tone on, and the squelch tail short | the tone level; the turn-off burst is not written |
 
 ## 7. DMR receive

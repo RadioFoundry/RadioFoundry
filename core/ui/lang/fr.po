@@ -18,14 +18,14 @@ msgid "Couldn't save satellite TLE"
 msgstr "Impossible d'enregistrer le TLE satellite"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_TITLE_PC_LOADER"
-msgid "PC Loader Connected"
-msgstr "Chargeur PC connecté"
+msgctxt "STUB_TITLE_NO_POWER_OFF"
+msgid "Do Not Power Off"
+msgstr "Ne pas éteindre"
 
 #: core/stubentry/stub_entry.h
-msgctxt "STUB_HINT_POWER_CYCLE"
-msgid "Power-cycle to exit"
-msgstr "Redémarrer pr sortir"
+msgctxt "STUB_HINT_EXIT_WITH_PC"
+msgid "Exit with the PC"
+msgstr "Quitter via le PC"
 
 #: core/support/support_info.c
 msgctxt "ABOUT_VALUE_SOURCE_OFFICIAL"
@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "non défini"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "Désactivé"
@@ -217,7 +217,7 @@ msgctxt "APRS_BANNER_MSG_FROM"
 msgid "APRS message from "
 msgstr "Message APRS de "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
+#: core/ui/ui_app.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "TOAST_SAVE_FAILED"
 msgid "Couldn't save: try again"
 msgstr "Erreur sauv.: réess."
@@ -492,6 +492,11 @@ msgctxt "QUICK_WHY_FM_ONLY_NXDN_CHANNEL"
 msgid "FM only: this is NXDN"
 msgstr "FM seul: canal NXDN"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
+msgid "FM only: this is YSF"
+msgstr "FM seul: canal YSF"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -553,6 +558,11 @@ msgid "VOX on: speak to transmit"
 msgstr "VOX on: parler p/ TX"
 
 #: core/ui/ui_app.c
+msgctxt "QUICK_WHY_TIMESLOT_SFR"
+msgid "The SFR role sets the timeslot"
+msgstr "Le rôle SFR fixe le TS"
+
+#: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TIMESLOT_1"
 msgid "Timeslot 1"
 msgstr "TS 1"
@@ -571,6 +581,16 @@ msgstr "TS1 actuellement"
 msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
 msgid "Timeslot 2 for now"
 msgstr "TS2 actuellement"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "GPS in YSF calls on"
+msgstr "GPS appels YSF activé"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "GPS in YSF calls off"
+msgstr "GPS appels YSF coupé"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
@@ -612,7 +632,7 @@ msgctxt "QUICK_TOAST_TONE_RX_ONLY"
 msgid "Tone for RX only"
 msgstr "Tonalité RX seule"
 
-#: core/ui/ui_app.c
+#: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "TOAST_NO_ACTIONS_HERE"
 msgid "No actions here"
 msgstr "Pas d'action ici"
@@ -748,6 +768,21 @@ msgid "%: charge soon"
 msgstr "% : recharger vite"
 
 #: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RECEIVING"
+msgid "{Receiving update|Receiving}"
+msgstr "{Réception mise à jour|Réception}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_VERIFYING"
+msgid "{Verifying update|Verifying}"
+msgstr "{Vérification mise à jour|Vérification}"
+
+#: core/ui/ui_app.c
+msgctxt "FOTA_TOAST_RESTARTING"
+msgid "{Restarting to install|Restarting}"
+msgstr "{Redémarrage pour installer|Redémarrage}"
+
+#: core/ui/ui_app.c
 msgctxt "TRUNK_TOAST_BACK_ON"
 msgid "Back on "
 msgstr "De retour sur "
@@ -792,7 +827,7 @@ msgctxt "VALUE_30_MIN"
 msgid "30 min"
 msgstr "30 min"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rooms.c core/ui/ui_screens.c
 msgctxt "VALUE_NONE"
 msgid "None"
 msgstr "Aucun"
@@ -977,7 +1012,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA sur USB"
 
-#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "Activé"
@@ -1082,10 +1117,350 @@ msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Paquets"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK choisir  Retour"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_DEVICE"
+msgid "Device"
+msgstr "Appareil"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_PTT_BUTTON"
+msgid "PTT button"
+msgstr "Bouton PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_HEADSET"
+msgid "Headset"
+msgstr "Casque micro"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_CAR_KIT"
+msgid "Car kit"
+msgstr "Kit voiture"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_HEADPHONES"
+msgid "Headphones"
+msgstr "Écouteurs"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_SPEAKER_MIC"
+msgid "Speaker mic"
+msgstr "Micro HP"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_KIND_PHONE"
+msgid "Phone or computer"
+msgstr "Téléphone ou PC"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_OFF"
+msgid "Turn Bluetooth on first"
+msgstr "Activez d'abord Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_CONNECT_FROM_PEER"
+msgid "Connect from the phone or computer"
+msgstr "Connectez-vous depuis le téléphone ou l'ordinateur"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "WHY_NOT_ON_THIS_RADIO"
+msgid "Not on this radio"
+msgstr "Indisponible radio"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_NOTHING_LINKED"
+msgid "No device connected"
+msgstr "Aucun appareil connecté"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_EMPTY_NO_PAIRED"
+msgid "No paired devices"
+msgstr "Aucun appareil associé"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_STARTING"
+msgid "Bluetooth is still starting"
+msgstr "Bluetooth démarre encore"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_DEVICE"
+msgid "Pair a device"
+msgstr "Associer un appareil"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_PTT_BUTTON"
+msgid "Pair a PTT button"
+msgstr "Associer bouton PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIRED_DEVICES"
+msgid "Paired devices"
+msgstr "Appareils associés"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DISCONNECT_ALL"
+msgid "Disconnect all"
+msgstr "Tout déconnecter"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET_ALL"
+msgid "Forget all devices"
+msgstr "Oublier tous les appareils"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_RADIO_NAME"
+msgid "Radio name"
+msgstr "Nom de la radio"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PIN"
+msgid "Pairing PIN"
+msgstr "PIN d'association"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PTT_BUTTON_PRESS"
+msgid "PTT button press"
+msgstr "Appui bouton PTT"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_HEADSET_MIC"
+msgid "Headset mic level"
+msgstr "Niveau micro casque"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_HEADSET_VOLUME"
+msgid "Headset volume"
+msgstr "Volume du casque"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_RADIO_SPEAKER_TOO"
+msgid "Radio speaker too"
+msgstr "Aussi le HP radio"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_COMPUTER_LINK"
+msgid "Computer link"
+msgstr "Liaison ordinateur"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_TOGGLES"
+msgid "Toggles"
+msgstr "Bascule"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_HOLD"
+msgid "Hold"
+msgstr "Maintenir"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_NO_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Aucun module Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_OFF"
+msgid "Bluetooth is off"
+msgstr "Bluetooth désactivé"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_STARTING"
+msgid "Starting"
+msgstr "Démarrage"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_READY"
+msgid "Ready, nothing connected"
+msgstr "Prêt, rien de connecté"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_ONE_CONNECTED"
+msgid "1 device connected"
+msgstr "1 appareil connecté"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_STATE_N_CONNECTED"
+msgid " devices connected"
+msgstr " appareils connectés"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "TOAST_SAVED"
+msgid "Saved"
+msgstr "Enregistré"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PIN_DIGITS"
+msgid "A PIN is 4 or 6 digits"
+msgstr "Le PIN a 4 ou 6 chiffres"
+
+#: core/ui/ui_bt.c
+msgctxt "TOAST_BUSY_TRY_AGAIN"
+msgid "Busy: try again"
+msgstr "Occupé : réessayez"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PRESS_PTT_BUTTON"
+msgid "Press the PTT button to pair"
+msgstr "Appuyez sur le bouton PTT pour associer"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_DISCONNECTING"
+msgid "Disconnecting"
+msgstr "Déconnexion"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_position.c
+msgctxt "HINT_OK_CHANGE_BACK"
+msgid "OK change  Back"
+msgstr "OK modif  Retour"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_CONNECTED"
+msgid "Connected"
+msgstr "Connecté"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_SEARCHING"
+msgid "Searching. Put the device in pairing mode."
+msgstr "Recherche. Mettez l'appareil en mode association."
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_NONE_FOUND"
+msgid "No devices found. OK searches again."
+msgstr "Aucun appareil trouvé. OK relance la recherche."
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_CONNECTING"
+msgid "Connecting"
+msgstr "Connexion"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIR"
+msgid "Pair a Device"
+msgstr "Associer un appareil"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK connecter  Retour"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIRED"
+msgid "Paired Devices"
+msgstr "Appareils associés"
+
+#: core/ui/ui_bt.c core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "HINT_OK_PICK_BACK"
+msgid "OK pick  Back"
+msgstr "OK choix  Retour"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_KEEP_DEVICES"
+msgid "No, keep them"
+msgstr "Non, les garder"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET_ALL_YES"
+msgid "Yes, forget all"
+msgstr "Oui, tout oublier"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_ALL_FORGOTTEN"
+msgid "All devices forgotten"
+msgstr "Appareils oubliés"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ASK_FORGET_ALL"
+msgid "Forget every paired device and end every Bluetooth connection?"
+msgstr "Oublier tous les appareils associés et fermer toutes les connexions Bluetooth ?"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_FORGET_ALL"
+msgid "Forget All"
+msgstr "Tout oublier"
+
+#: core/ui/ui_bt.c core/ui/ui_menus.c
+msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+msgid "OK choose  Back cancel"
+msgstr "OK choix  Ret annule"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_CONNECT"
+msgid "Connect"
+msgstr "Connecter"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "Déconnecter"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_AUTO_CONNECT"
+msgid "Auto connect"
+msgstr "Connexion auto"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_FORGET"
+msgid "Forget"
+msgstr "Oublier"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DEV_AUDIO"
+msgid "Audio"
+msgstr "Audio"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_DEV_PTT"
+msgid "PTT and keys"
+msgstr "PTT et touches"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_VALUE_NOT_THIS_DEVICE"
+msgid "n/a"
+msgstr "n/d"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_FORGOTTEN"
+msgid "Device forgotten"
+msgstr "Appareil oublié"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_WHY_NOT_THIS_DEVICE"
+msgid "This kind of device can't do that"
+msgstr "Ce type d'appareil ne le permet pas"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "Associer"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_REFUSE_PAIR"
+msgid "Don't pair"
+msgstr "Ne pas associer"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_BODY_WANTS_TO_CONNECT"
+msgid "wants to connect"
+msgstr "veut se connecter"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TOAST_PAIRED"
+msgid "Paired"
+msgstr "Associé"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_TITLE_PAIR_REQUEST"
+msgid "Bluetooth Pairing"
+msgstr "Appairage Bluetooth"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_HINT_OK_CHOOSE_BACK_NO"
+msgid "OK choose  Back no"
+msgstr "OK choix  Ret non"
 
 #: core/ui/ui_dual.c core/ui/ui_screens.c
 msgctxt "HOME_CHIP_AIR_BAND_AM"
@@ -1158,11 +1533,6 @@ msgid "That is B: pick another"
 msgstr "Canal B: autre choix"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Un seul canal zone|Un seul canal zone}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{Canal unique: sur A|Canal unique: sur A}"
@@ -1171,6 +1541,11 @@ msgstr "{Canal unique: sur A|Canal unique: sur A}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{Canal unique: sur B|Canal unique: sur B}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Un seul canal zone|Un seul canal zone}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -1192,6 +1567,11 @@ msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "Aucune autre zone"
 
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "Zone vide"
+
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
 msgid "{No other channel to watch|No other channel}"
@@ -1211,6 +1591,11 @@ msgstr "Appel P25"
 msgctxt "DUAL_VALUE_NXDN_CALL"
 msgid "NXDN call"
 msgstr "Appel NXDN"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_YSF_CALL"
+msgid "YSF call"
+msgstr "Appel YSF"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
@@ -1311,11 +1696,6 @@ msgstr "{OK écouter 0-9|OK écouter Ret.}"
 msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "Zone pour"
-
-#: core/ui/ui_dual.c core/ui/ui_menus.c
-msgctxt "HINT_OK_PICK_BACK"
-msgid "OK pick  Back"
-msgstr "OK choix  Retour"
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "TITLE_CONTACTS"
@@ -2128,11 +2508,6 @@ msgid "OK go  0-9 find  Back"
 msgstr "OK va 0-9 cherch Ret"
 
 #: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "Zone vide"
-
-#: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
 msgid "That's the most it can hold"
 msgstr "Capacité maximale"
@@ -2241,6 +2616,11 @@ msgstr "Numéro"
 msgctxt "LABEL_MODE"
 msgid "Mode"
 msgstr "Mode"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_VOICE"
+msgid "Voice"
+msgstr "Voix"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
@@ -2768,11 +3148,6 @@ msgid "Delete Zone"
 msgstr "Supprimer zone"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
-msgid "OK choose  Back cancel"
-msgstr "OK choix  Ret annule"
-
-#: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_TX_CONTACT"
 msgid "TX Contact"
 msgstr "Contact TX"
@@ -3053,6 +3428,16 @@ msgid "Not set"
 msgstr "Non défini"
 
 #: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_CALLSIGN"
+msgid "YSF callsign"
+msgstr "Indicatif YSF"
+
+#: core/ui/ui_menus.c
+msgctxt "MYID_LABEL_YSF_RID"
+msgid "YSF RID"
+msgstr "RID YSF"
+
+#: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_RADIO_NAME"
 msgid "Radio name"
 msgstr "Nom de la radio"
@@ -3078,9 +3463,9 @@ msgid "Radio: "
 msgstr "Radio : "
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_SAVED"
-msgid "Saved"
-msgstr "Enregistré"
+msgctxt "MYID_TOAST_YSF_CALL_CHARS"
+msgid "Letters, digits, - and / only"
+msgstr "Lettres, chiffres, - et / seulement"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_TOAST_IDS_START_AT_1"
@@ -3091,6 +3476,11 @@ msgstr "Les ID débutent à 1"
 msgctxt "MYID_TOAST_SAVED"
 msgid "DMR ID saved"
 msgstr "ID DMR enregistré"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_READ_ONLY"
+msgid "Read only"
+msgstr "Lecture seule"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TYPING_NOT_IN_BUILD"
@@ -3221,6 +3611,11 @@ msgstr "Build : "
 msgctxt "ABOUT_BODY_DATE"
 msgid "Date: "
 msgstr "Date : "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_YSF_RID"
+msgid "YSF RID: "
+msgstr "RID YSF : "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
@@ -3577,6 +3972,11 @@ msgctxt "TOOLS_ROW_SHARES_RECEIVED"
 msgid "Zones/Chs Received"
 msgstr "Zones/Canaux reçus"
 
+#: core/ui/ui_menus.c core/ui/ui_rooms.c
+msgctxt "WX_TITLE"
+msgid "Rooms"
+msgstr "Salons"
+
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
 msgid "Dual watch"
@@ -3686,6 +4086,11 @@ msgstr "3 min"
 msgctxt "SET_VALUE_POSFMT_DEGREES"
 msgid "Degrees"
 msgstr "Degrés"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "Deg min"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
@@ -3896,6 +4301,11 @@ msgstr "Bip de message"
 msgctxt "SET_LABEL_VIBRATE"
 msgid "Vibrate"
 msgstr "Vibration"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_HANDSET_SPK"
+msgid "Hand mic speaker"
+msgstr "Haut-parleur micro"
 
 #: core/ui/ui_menus.c
 msgctxt "SIG_ROW_DMR_START_TONE"
@@ -4111,6 +4521,11 @@ msgstr "Position fixe"
 msgctxt "SET_LABEL_SEND_IN_DMR_CALLS"
 msgid "Send in DMR calls"
 msgstr "Pos. dans appels DMR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
+msgid "Send in YSF calls"
+msgstr "Pos. dans appels YSF"
 
 #: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
@@ -4368,6 +4783,11 @@ msgid " steps"
 msgstr " étapes"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
+msgid "No Bluetooth module found"
+msgstr "Pas de module Bluetooth"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
 msgid "Talk permit tone: not in this build"
 msgstr "Bip TX non supporté"
@@ -4413,11 +4833,6 @@ msgid "Noise reduction: not in this build"
 msgstr "Réd. bruit indispo"
 
 #: core/ui/ui_menus.c
-msgctxt "WHY_NOT_ON_THIS_RADIO"
-msgid "Not on this radio"
-msgstr "Indisponible radio"
-
-#: core/ui/ui_menus.c
 msgctxt "WHY_MIC_AGC_NOT_IN_BUILD"
 msgid "Mic AGC: not in this build"
 msgstr "AGC mic indispo"
@@ -4441,11 +4856,6 @@ msgstr "Choisir type de clé"
 msgctxt "SET_WHY_NO_GPS_ON_RADIO"
 msgid "No GPS on this radio"
 msgstr "Pas de GPS sur radio"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_WHY_NO_BLUETOOTH_MODULE"
-msgid "No Bluetooth module found"
-msgstr "Pas de module Bluetooth"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_DMR_POSITION_NOT_IN_BUILD"
@@ -4472,11 +4882,6 @@ msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
 msgid "Settings are saved as you change them"
 msgstr "Sauvegarde auto param"
 
-#: core/ui/ui_menus.c core/ui/ui_position.c
-msgctxt "HINT_OK_CHANGE_BACK"
-msgid "OK change  Back"
-msgstr "OK modif  Retour"
-
 #: core/ui/ui_menus.c
 msgctxt "RESET_ROW_KEEP"
 msgid "No, keep settings"
@@ -4499,8 +4904,8 @@ msgstr "Reset non supporté"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "Réinit. usine ?"
+msgid "Restore factory defaults? Channels stay. This can't be undone."
+msgstr "Réglages d'usine ? Canaux conservés. Irréversible."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"
@@ -4604,8 +5009,8 @@ msgstr "Ancien codeplug : refaire"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "Codeplug d'un autre firmware ? Nouveau efface contacts, indicatif et ID DMR. Sauvegardez d'abord."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "Sauvegardez d'abord. Nouveau efface contacts et ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -4623,9 +5028,124 @@ msgid "Longitude"
 msgstr "Longitude"
 
 #: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "Altitude"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "De -500 à 9999 m"
+
+#: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "Max 90 N/S, 180 E/O"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_YSF_ONLY"
+msgid "Rooms: on a YSF channel"
+msgstr "Salons : sur un canal YSF"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_REFRESH"
+msgid "Refresh"
+msgstr "Actualiser"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_NODE"
+msgid "Node"
+msgstr "Noeud"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM"
+msgid "Room"
+msgstr "Salon"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_LABEL_ROOM_ID"
+msgid "Room ID"
+msgstr "ID salon"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_CONNECT"
+msgid "Connect"
+msgstr "Connecter"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_DISCONNECT"
+msgid "Disconnect"
+msgstr "Déconnecter"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "Salons"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "Chercher"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_WAITING"
+msgid "Waiting..."
+msgstr "Attente..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "Pas de réponse"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TOAST_ROOM_ID_FIRST"
+msgid "Type a room ID first"
+msgstr "Tapez d'abord un ID de salon"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NODE"
+msgid "Node: "
+msgstr "Noeud : "
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_TYPE_OK_SEND_BACK"
+msgid "0-9 room  OK send  Back"
+msgstr "0-9 salon  OK envoyer  Retour"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "Page suivante"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "Attente du noeud..."
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "Rien trouvé"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "Pas encore de liste"
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " sur "
+
+#: core/ui/ui_rooms.c
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "Salons"
+
+#: core/ui/ui_rooms.c
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK connecter  Retour"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_TLE_STALE"
@@ -4656,6 +5176,21 @@ msgstr "↑ dans"
 msgctxt "SATELLITE_LABEL_SET"
 msgid "↓ in"
 msgstr "↓ dans"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Aucune fréquence"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Balayage actif"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Point d'accès actif"
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
@@ -4843,6 +5378,16 @@ msgid "Registering"
 msgstr "Enregistrement"
 
 #: core/ui/ui_screens.c
+msgctxt "WHY_NO_CODEC"
+msgid "No codec: voice off"
+msgstr "Pas codec: voix off"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr "{Appel Phase 2 ignoré|Phase 2 ignorée}"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
 msgstr "Canal de contrôle"
@@ -4856,6 +5401,11 @@ msgstr "Suivi"
 msgctxt "HOME_STATE_NO_TX_FREQ"
 msgid "No TX frequency"
 msgstr "Pas de fréq TX"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_NO_CALLSIGN"
+msgid "No callsign"
+msgstr "Pas d'indicatif"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
@@ -4923,11 +5473,6 @@ msgid "Mode: not in this build"
 msgstr "Mode non supporté"
 
 #: core/ui/ui_screens.c
-msgctxt "WHY_NO_CODEC"
-msgid "No codec: voice off"
-msgstr "Pas codec: voix off"
-
-#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
 msgid "DMR modem not running"
 msgstr "Modem DMR inactif"
@@ -4968,6 +5513,11 @@ msgid "No DMR ID in codeplug"
 msgstr "Pas ID DMR codeplug"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_NO_CALLSIGN"
+msgid "No callsign set"
+msgstr "Aucun indicatif défini"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_REPEATER_CHANNEL"
 msgid "Repeater channel: PTT off"
 msgstr "Canal répét.: PTT off"
@@ -4976,6 +5526,16 @@ msgstr "Canal répét.: PTT off"
 msgctxt "DENY_WHY_RADIO_REFUSED"
 msgid "Radio refused to send"
 msgstr "Émission refusée"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_POWER_NOT_CALIBRATED"
+msgid "Power level not calibrated"
+msgstr "Puissance non calibrée"
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_WHY_CANT_TUNE"
+msgid "Can't tune this frequency"
+msgstr "Fréquence impossible à accorder"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_WHY_AIR_BENCH"
@@ -5093,6 +5653,11 @@ msgid "Set your DMR ID in qdmr"
 msgstr "Régler ID DMR qdmr"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_SET_YSF_CALLSIGN"
+msgid "Set callsign in My radio"
+msgstr "Régler indicatif Ma radio"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
 msgid "Tune out of the band"
 msgstr "Fréq. hors bande"
@@ -5101,6 +5666,11 @@ msgstr "Fréq. hors bande"
 msgctxt "DENY_FIX_PICK_USER_CHANNEL"
 msgid "Pick a user channel to talk"
 msgstr "Choisir canal utilis."
+
+#: core/ui/ui_screens.c
+msgctxt "DENY_FIX_PICK_ANOTHER_POWER"
+msgid "Pick another power level"
+msgstr "Autre puissance"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
@@ -5371,6 +5941,16 @@ msgstr "Autre TG : non lu"
 msgctxt "CALL_HINT_MON_DMON"
 msgid "MON: digital monitor"
 msgstr "MON: moniteur num."
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_NOT_DN"
+msgid "Not DN voice: not played"
+msgstr "Pas de voix DN : non lu"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_DGID"
+msgid "Other DG-ID: not played"
+msgstr "Autre DG-ID : non lu"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"
@@ -5673,6 +6253,16 @@ msgid "{TX freq|TXFreq}"
 msgstr "{Fréq TX|FréqTX}"
 
 #: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_ROOMS"
+msgid "Rooms"
+msgstr "Salons"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_SEND_GPS"
+msgid "{Send GPS|GPS TX}"
+msgstr "{Envoi GPS|GPS TX}"
+
+#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
 msgid "Tone TX"
 msgstr "Tonalité TX"
@@ -5686,6 +6276,11 @@ msgstr "Tonalité RX"
 msgctxt "QUICK_VALUE_COPY"
 msgid "Copy"
 msgstr "Copier"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_OPEN"
+msgid "Open"
+msgstr "Ouvrir"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_ALL"

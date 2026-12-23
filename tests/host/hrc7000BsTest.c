@@ -173,6 +173,7 @@ static void test_keyed_outbound(void)
 	CHECK(hrc7000_bs_queue(&eng, 1, &h1, &cach, NULL));
 	CHECK(hrc7000_bs_queue(&eng, 2, &h2, NULL, NULL));
 	CHECK(hrc7000_bs_space(&eng, 1) == HRC7000_BS_Q - 1 && hrc7000_bs_space(&eng, 2) == HRC7000_BS_Q - 1);
+	CHECK(hrc7000_bs_pending(&eng));
 	hrc7000_bs_key(&eng, true);
 	CHECK(hrc7000_dmr_is_transmitting(&eng));	// keying up
 	slot();			// TS1, the key-up's first slot, set up and on air
@@ -193,9 +194,11 @@ static void test_keyed_outbound(void)
 	CHECK(rf_on_calls == 1 && pa_arms == 1);
 	CHECK(built == 2 && buf[0] == 2 && buf[1] == DMR_BURST_CSBK && buf[2] == 0 && buf[3] == 0x22);
 	CHECK(hrc7000_dmr_slot_clock(&eng, &cnt, &t, &ts) && ts == 2);
+	CHECK(hrc7000_bs_pending(&eng));	// the queues are empty, but the CSBK is still in its slot
 	// Empty queues: idle bursts, counted
 	slot();
 	CHECK(built == 3 && buf[0] == 1 && buf[1] == DMR_BURST_IDLE && bs.st.underruns == 1);
+	CHECK(!hrc7000_bs_pending(&eng));
 	CHECK(bs.st.bursts == 3 && bs.st.cach_given == 1 && bs.st.cach_written == 1 && bs.st.keyups == 1);
 	// A queue that fills
 	dmr_tx_burst_t v = burst(DMR_BURST_VOICE, 0x33);

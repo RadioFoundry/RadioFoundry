@@ -2,14 +2,15 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // MD-9600 vocoder: the radio's own stock AMBE+2 codec, run from flash (docs/spec/codec-md9600.md). Every TYT and Retevis
 // build of the codec that has a map is accepted (the profiles below, one per original firmware file: 03.28, 03.29,
-// 04.03, 06.03, 06.09, 06.24, 16.24, 16.45, 26.38, 26.41, 26.42, 26.45, 26.57 and 126.61, each in the CSV, CSV-GPS, REC and
-// GPS-REC variants it exists in); the codec is board-independent, so any of them serves every revision. The calls are
-// the other STM32F4 hosts', at the same entry offsets (platform/stm32f4/hrc/vocoder.c).
+// 04.03, 05.05, 06 (no minor version), 06.03, 06.09, 06.24, 16.24, 16.45, 26.38, 26.41, 26.42, 26.45, 26.57, 26.80 and
+// 126.61, each in the CSV, CSV-GPS, REC and GPS-REC variants it exists in); the codec is board-independent, so any of
+// them serves every revision. The calls are
+// the other STM32F4 hosts', at the same entry offsets (platform/cortexm/hrc/vocoder.c).
 //
 // The merge on the user's machine (rfoundry, tools/codec_extract.py, the web flasher) writes the codec's code at the
 // start of sector 11 (0x080E0000), its table window, moved as one block, at the start of sector 10 (0x080C0000 plus the
 // stock address modulo 16, so a profile names its own) and the descriptor at the end of sector 11
-// (platform/stm32f4/codec_desc.h). It rewrites every address that changes (the codec map): the code's pointers into
+// (platform/cortexm/codec_desc.h). It rewrites every address that changes (the codec map): the code's pointers into
 // itself and into the tables, and the calls from the island in the table window back into the code. None of it is part
 // of this repository or a release. The calls and the checks are the shared ones; this file says which build and where.
 // Without a valid descriptor and codec, present() is false and the radio is FM only. That is also what a codec where an
@@ -268,14 +269,56 @@ static const stm32_codec_profile_t m12661s = {
 	.code_crc = 0x2FC4B765u, .tables = m12661s_tables, .windows = 1, .at = ENTRIES,
 };
 
+// MD9600-CSV-V05.05.bin (V05.05 CSV)
+static const codec_desc_window_t m0505v_tables[1] = { { 0x080C000Cu, 0x10F8Au, 0x27E2EE6Du } };
+static const stm32_codec_profile_t m0505v = {
+	.tag = 0x0505u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO, .code = CODEC_CODE, .code_len = 0x1030Eu,
+	.code_crc = 0xD628675Du, .tables = m0505v_tables, .windows = 1, .at = ENTRIES,
+};
+
+// MD9600-CSV-GPS-P05.05.bin (P05.05 CSV-GPS)
+static const codec_desc_window_t m0505p_tables[1] = { { 0x080C000Cu, 0x1100Au, 0xD9354FAEu } };
+static const stm32_codec_profile_t m0505p = {
+	.tag = 0x10505u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO, .code = CODEC_CODE, .code_len = 0x10316u,
+	.code_crc = 0xA25FA0B1u, .tables = m0505p_tables, .windows = 1, .at = ENTRIES,
+};
+
+// MD9600-REC-D05.05.bin (D05.05 REC)
+static const codec_desc_window_t m0505d_tables[1] = { { 0x080C0000u, 0x10F9Au, 0xAAEFC6D0u } };
+static const stm32_codec_profile_t m0505d = {
+	.tag = 0x20505u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO, .code = CODEC_CODE, .code_len = 0x102D6u,
+	.code_crc = 0xFA88F2DCu, .tables = m0505d_tables, .windows = 1, .at = ENTRIES,
+};
+
+// MD9600-CSV-V06.bin (V06 CSV)
+static const codec_desc_window_t m0600v_tables[1] = { { 0x080C000Cu, 0x10FE6u, 0x8E59AD0Fu } };
+static const stm32_codec_profile_t m0600v = {
+	.tag = 0x0600u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO, .code = CODEC_CODE, .code_len = 0xF22Au,
+	.code_crc = 0x31094F9Fu, .tables = m0600v_tables, .windows = 1, .at = ENTRIES,
+};
+
+// MD9600-REC(2571V5)-D26.80.bin (D26.80 REC)
+static const codec_desc_window_t m2680d_tables[1] = { { 0x080C000Cu, 0x1131Au, 0x9DBD2CCAu } };
+static const stm32_codec_profile_t m2680d = {
+	.tag = 0x22680u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO, .code = CODEC_CODE, .code_len = 0xF2BEu,
+	.code_crc = 0x8BA95B80u, .tables = m2680d_tables, .windows = 1, .at = ENTRIES,
+};
+
+// MD9600-AES-REC(2571V5)-D126.61.bin (D126.61 REC AES)
+static const codec_desc_window_t m12661d_tables[1] = { { 0x080C000Cu, 0x11042u, 0x7BE1E32Bu } };
+static const stm32_codec_profile_t m12661d = {
+	.tag = 0x122661u, .id = CODEC_ID, .flash_lo = CODEC_FLASH_LO, .code = CODEC_CODE, .code_len = 0xF20Eu,
+	.code_crc = 0x99FF136Bu, .tables = m12661d_tables, .windows = 1, .at = ENTRIES,
+};
+
 static const stm32_codec_profile_t *const profiles[] = {
 	&v0609, &v1645, &m0609p, &m0609d, &m0609s, &m0624v,
 	&m0624p, &m0624d, &m0624s, &m1645p, &m1645d, &m1645s,
 	&m1624v, &m1624p, &m1624d, &m1624s, &m2645v, &m2645p,
 	&m2645d, &m2645s, &m2657d, &m0603v, &m0603p, &m0603d,
 	&m0603s, &m0328d, &m0329d, &m0403d, &m2641v, &m2641p, &m2638d, &m2642s,
-	&m12661s,
+	&m12661s, &m0505v, &m0505p, &m0505d, &m0600v, &m2680d, &m12661d,
 };
-const stm32_codec_profiles_t stm32_codec_profiles = { profiles, 33 };
+const stm32_codec_profiles_t stm32_codec_profiles = { profiles, 39 };
 
 #endif	// CONFIG_DMR

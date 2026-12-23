@@ -6,7 +6,7 @@
 # install or run a toolchain. They can run before any Python 3.11 is there, so this reads the file with awk: a value
 # is a quoted string on a "key = value" line of that table.
 #
-#   tools/platform_toolchain.sh stm32f4 version        13.3.rel1
+#   tools/platform_toolchain.sh stm32f4 version        15.2.rel1
 set -eu
 [ $# -eq 2 ] || { echo "usage: $0 PLATFORM KEY" >&2; exit 2; }
 f="$(cd "$(dirname "$0")/.." && pwd)/platform/$1/platform.toml"
