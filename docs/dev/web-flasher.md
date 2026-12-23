@@ -241,7 +241,8 @@ and the events don't. Both requests carry `adapter`, and the PATCH carries `trai
 
 ### Breadcrumbs
 
-`diag.note()` lines record what the page decided, built in `trail.js` (names, sizes, hashes and reasons; never bytes):
+`diag.note()` lines record what the page decided, built in `trail.js` (names, sizes, hashes and reasons; no
+bytes but the first 16 of an answer the page did not recognize):
 
 | Line | When |
 |---|---|
@@ -257,6 +258,7 @@ and the events don't. Both requests carry `adapter`, and the PATCH carries `trai
 | `cable radio check`, `cable radio codec decision` | The cable radio's read choices and codec decision |
 | `no codec confirm` | The answer to the dialog Install opens before an install without the codec: `go`, `back` or `stay` |
 | `adapter` | The USB device, once per change |
+| `no answer` | A radio that did not answer the debug link (`whyNoAnswer()`, also in the Codeplug Editor): the kind, why the probe failed, how many bytes came in and the first 16 in hex; the radio type and revision when another open firmware gave them |
 
 The cable log (`logBox()`) also goes to the trail, so a boot ROM load that fails leaves the bytes received.
 
@@ -274,6 +276,13 @@ and the tag `adapter_chip`.
    with `id` and an upload `token`.
 2. Each checked file: `POST /v1/reports/{id}/files?kind=stock|backup|readout&name=&token=`, `application/octet-stream`.
    A refused file (413, 409, 410, 429, ...) is listed under the result. The report still counts.
+
+The trail ends with the crash record of the last RadioFoundry radio the page talked to (`crash.js`, `Link.crash()`, read
+with VERSION when the build has the crash log): what kind of crash, the task, the addresses, the build and where the
+other tasks were. The general registers and the stack words are left out, since they are the radio's memory and can
+hold a contact, a message or a key. The record is not a step of the log, so automatic error reports and the flash log
+never carry it. The radio forgets it when it loses power ([crash-log.md](../spec/crash-log.md) 2), so it is there only
+if the radio wasn't switched off since the crash.
 
 The files offered are the vendor file picked, the internal flash read and the last backup the page saved. All are
 checked by default. The message and the email address are optional. The dialog says what is sent and that files and
@@ -327,7 +336,8 @@ switches, and every switch the build knew, so one newer than it is never taken a
 what the build knew comes from its `git_time` and the time each switch came into the tree (`switchsince.js`), and from
 every name in its `off=`, its `features=` and its release. What it has on is what it knew and `off=` doesn't name. A
 switch that `features=` would name and neither list has is one the board couldn't have then, so it counts as new. A new
-switch needs its entry in `switchsince.js` (a host test checks it). The page names a switch it leaves out when nothing
+switch needs its entry in `switchsince.js`: the time of the pull request's last update, never a later one (a host test
+fails on a missing entry and on a time in the future). The page names a switch it leaves out when nothing
 says whether the build has it (`planUpdate` `unsure`). Remove that table once no firmware from before the first release is
 left to update.
 
@@ -349,6 +359,10 @@ added. **Update** then waits for one more press, with a line that names the lang
 
 If the build is still too big, nothing is written. The page opens **Edit Build** with the radio's own build and how much
 is over, and the user chooses what to turn off. The page never turns a feature off to make room.
+
+On the first step, **Edit Build** always opens the build step, with the changes made so far. **Undo Changes** goes back
+to the radio's own build and is there only when the selection differs from what **Update** would install. Back from the
+build step without a change leaves the update as it was.
 
 The build step of an update is titled **Edit Build**. It opens with the radio's own build: the preset, or **Custom** with
 the features its preset left out still on. With a preset selected it shows the presets alone; **Custom** adds the
@@ -731,6 +745,20 @@ ignores them, stock firmware is untested. So on a radio not known to run RadioFo
 user selects "Radio Is Off"; RadioFoundry's soft reset and a power cycle of a radio it found running RadioFoundry start
 at once. When the load fails, the factory update mode is the main action. `stubtool.py --slow-cable` does the same.
 
+A greeting that comes in while a block or the start command waits for its acknowledgement, or while the page waits
+for a quiet line before block 0, is `rom-restarted`: the radio started again. A radio switched off can greet on the
+power it draws through some cables, and then restarts at the first block. So the listening step, with its instruction
+to switch the radio on, stays on screen until the ROM acknowledges block 0. A restart before that answers the new
+greeting (`waitForRom({ greeted })` keeps the bytes after it) and loads again, with a line saying the radio restarted.
+Through the first SoC's pass-through, a greeting counts as a restart only after block 0 is acknowledged: the second
+SoC's BL2 repeats its greeting until the answer reaches it, so over a slow cable more greetings can come in after the
+page has answered.
+A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
+listening.
+After `connectLimits.restartWait` (60 s) of restarts, the step ends with a message that the radio restarted at every
+load, with Try Again and the factory update mode. That holds too for a radio that only greets and gives up in that
+time (`rom-restarts`). A restart after block 0 fails the load as before.
+
 The session holds a stub only once it answered HELLO. A cable whose reading stopped (the device lost) is dropped
 before a step uses it, and after a failed backup, restore or check read the page asks the stub for HELLO: one that
 no longer answers (the radio switched off or reset) is dropped too, and Try Again goes to the connect step, which says
@@ -745,6 +773,10 @@ sums a window that holds one sector by sector and leaves it out, and `backup.jso
 
 ### The factory update mode
 
+Every wait of a cable protocol is `bytes.js` `sleep` or `SerialStream.arrived`, never a bare `setTimeout`: a browser slows
+the timers of a tab in the background to one a second or less, and a loader gives up meanwhile. `sleep` waits on a
+worker's timer there.
+
 Every HR_C7000 board has one: `update_mode` in its `data/radios.json` `flash` entry, from the family in
 `tools/boards.py` (`serial-iap`: `iap`; `serial-loader`: `baofeng`), entered by the keys in `flash.bootloader` (the
 steps) and `bootloader_hold` (marked on the radio's picture). The registry check refuses a board on such a family with
@@ -753,7 +785,7 @@ no steps.
 | Protocol | Module | What it takes |
 |---|---|---|
 | `iap` | `iap.js` | Erase, then 2 KB pages with an additive checksum the loader reports back. The install image starts with the BL2. A radio without a complete application stays in this mode at every power-on, so the page probes for it when nothing else answers. The loader's UART clock can sit several percent off 115200 and drift, which some cables (CH340) don't tolerate: see [the loader's rate](#the-loaders-rate) |
-| `baofeng` | `bfloader.js` | The Baofeng updater (the protocol `tools/serial_loader.py` names, on the radio pages of the boards that use it): steps 1-3 identify the loader by the board's `bootloader_id`, step 7 erases the whole application area (the codec slot included), then 1 KB blocks, each acknowledged by its CRC-16/XMODEM. A port of `tools/serial_loader.py`'s `Flasher`; `site/tests/bfloader.test.mjs` checks the bytes it sends against the Python tool's (`fixtures.py`) and runs it against `FakeBfLoader` |
+| `baofeng` | `bfloader.js` | The Baofeng updater (the protocol `tools/serial_loader.py` names, on the radio pages of the boards that use it): steps 1-3 identify the loader by the board's `bootloader_id`, step 7 erases the whole application area (the codec slot included), then 1 KB blocks, each acknowledged by its CRC-16/XMODEM. A block that ends the transfer starts the write again from the erase, without a power cycle, up to four writes in all ([what the loader does](../spec/platform-hrc7000.md#factory-serial-loader)). A port of `tools/serial_loader.py`'s `Flasher`; `site/tests/bfloader.test.mjs` checks the bytes it sends against the Python tool's (`fixtures.py`) and runs it against `FakeBfLoader` |
 
 ### The loader's rate
 
@@ -766,7 +798,9 @@ answers show it is off.
 |---|---|
 | Measure (`tune`) | Only on evidence: a garbled reply (8 bytes or more that match nothing, fewer being line noise, or a page that doesn't add up to its checksum), or a write run that failed. A cable that reads the loader whole stays at 115200 and pays nothing. A read of one NAND page counts when its version string is exact and its page adds up to the loader's `ChecksumR`; each takes over a second, since the loader is busy that long after a page. Reads go from 115200 outward in 4 % steps (88 % to 112 %) until a run of whole reads has a failed rate on each side. The run's ends are read again (a rate at the edge of the loader's passes only now and then), each edge is halved to 2 %, and the middle must read whole, else that run is dropped and the sweep goes on. The cable runs at the middle. About 10-15 s, with "Finding the radio's connection speed" on the page. Where the loader answered but no rate read whole, the probe stops measuring and the write goes on at 115200; where nothing answered at any rate, a later probe may measure again |
 | Switch | Each `Iap` call (probe, `whose`, write) runs at the measured rate and puts the cable back at 115200 when it ends, so the console, the stub and RadioFoundry are met at their own rate |
-| Wait for update mode | A probe that finds nothing asks at another rate every third time, for a loader too far off to answer at 115200 |
+| Wait for update mode | A probe that finds nothing asks at another rate every third time, for a loader too far off to answer at 115200 or at the rate measured before. A version string that arrived whole is enough to go on, even if no page reads whole; a radio with two receivers also needs the page sums, which tell its loaders apart |
+| The wait ends without it | The page says what the cable carried meanwhile: only its own byte back (the Baofeng updater's step 1; also said during the wait once it has lasted 20 s), something else, or nothing at all, not even a line error |
+| The write starts again by itself | The page says so, with the attempt's number. Each attempt that ended at a block counts toward the advice to use another cable (from two in a row on one cable) |
 | Reads | A page and its checksum that don't agree are no answer (`whose` never compares a garbled sum). The loader takes no "Read" while busy, so "Read" goes again every 250 ms until the checksum comes |
 | Write | Any reply of up to 8 bytes after a page acknowledges it (the loader answers only once it has the whole page); a longer one is the loader's error, garbled or not. "Erase ok" may arrive with 2 bytes garbled. The run succeeds only on `ChecksumI` equal to the sum of every byte sent (our 4 bytes found in the reply, where the label arrived garbled) |
 | Retry | A run that fails (no reply to a page, the loader's error, another checksum) waits for the loader to start over (a page left short makes it report `TimeOut!` and `Flash operation fail!` and wait for a new Erase), measures again, and starts from the Erase once the loader answers a read: three runs in all. A radio whose loader doesn't answer gets nothing more |

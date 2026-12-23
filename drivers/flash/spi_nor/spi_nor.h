@@ -12,6 +12,7 @@
 typedef struct {
 	const spi_bus_t *bus;
 	uint8_t manufacturer;	// JEDEC manufacturer ID (0xEF Winbond, 0xC8 GigaDevice, ...)
+	uint8_t protect;	// block protection found at probe: SR1 bits 2-6, bit 7 SR2 CMP, bit 0 cleared; 0 = none
 	uint16_t device;	// memory type << 8 | capacity code
 	uint32_t size;		// bytes, from the capacity code (0 if unknown)
 } spi_nor_t;
@@ -20,8 +21,9 @@ typedef struct {
 #define SPI_NOR_SECTOR_SIZE	4096u
 #define SPI_NOR_MAX_SIZE	0x1000000u	// what 3-byte addresses reach: a larger part is used as 16 MB
 
-// Read the JEDEC ID (0x9F) and fill in manufacturer, device and size (at most SPI_NOR_MAX_SIZE). Size 0 for a part
-// whose family isn't in flash/flash_parts.h. False if the bus fails or nothing answers
+// Read the JEDEC ID (0x9F) and fill in manufacturer, device and size (at most SPI_NOR_MAX_SIZE). Any maker
+// and memory type is accepted; size 0 for a capacity code the driver doesn't know. A family in flash/flash_parts.h with
+// block protection set gets it cleared until the next power-up (protect). False if the bus fails or nothing answers
 bool spi_nor_probe(spi_nor_t *nor);
 bool spi_nor_read(const spi_nor_t *nor, uint32_t addr, void *buf, uint32_t len);
 // Program already erased bytes; split at page boundaries, waits for each page

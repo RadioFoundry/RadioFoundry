@@ -118,7 +118,8 @@ uint32_t dmr_emergency_config_serial(void);
 bool dmr_emergency_hot_mic(void);
 // An emergency tone is due (true once per alert, with rx_tone set)
 bool dmr_emergency_take_tone(void);
-// Heard: from the data service (alarms) and the radio core (calls with the emergency service option)
+// Heard: from the data service (alarms) and the radio core (calls with the emergency service option, every poll while
+// one is received)
 void dmr_emergency_heard(uint8_t kind, uint32_t src, uint32_t dst, bool group, uint32_t now_ms);
 // The settings in effect (the radio core saves them when settings_serial moves)
 void dmr_emergency_get_settings_now(dmr_emergency_settings_t *out);

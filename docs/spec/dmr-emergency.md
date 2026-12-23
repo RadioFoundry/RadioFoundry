@@ -80,8 +80,13 @@ about 1 s). The UI gets `UI_EV_EMERGENCY` (from `ui_svc_poll`), opens the emerge
 with a vibration motor, vibrates (`radio-features.md` 4.1). The same radio's emergency again within
 `DMR_EMERGENCY_REALERT_MS` (30 s) of its last activity (a repeated alarm, the call that follows, the next over)
 extends that source's window without adding an alert or tone. An alert from another source does not reset that
-window. The radio tracks eight sources and replaces the least recently active one when the table is full.
+window. A call counts as activity until it ends, however long it is. The radio tracks eight sources and replaces the
+least recently active one when the table is full.
 `dmr_emergency_dismiss()` clears the banner without clearing the activity history.
+
+The call's option counts from a voice LC header or terminator at once. From an embedded LC (late entry, a new talker
+without a header) it counts once the next superframe's embedded LC agrees, about 360 ms later: the embedded LC has
+only a 5-bit checksum, so a corrupted one sometimes passes, and a false alert is loud.
 
 ## 5. Settings
 

@@ -120,9 +120,12 @@ def main(argv=None):
     ap.add_argument("--toolchain", help="compiler version line (default: the board's compiler --version)")
     ap.add_argument("--sign-key", metavar="KEY.pem", help="sign the application for FOTA (an image built with "
                     "CONFIG_FOTA): writes <image>.rfsig beside the image")
-    ap.add_argument("--sign-slot", type=int, default=0, help="the key slot --sign-key fills (0 the release key, 1 the spare)")
+    ap.add_argument("--sign-slot", type=int, default=0, choices=range(fota_sign.SLOTS),
+                    help="the key slot --sign-key fills (0 the release key, 1 the spare)")
     ap.add_argument("--sign-downgrade", action="store_true", help="the signed image may replace a newer build (a "
                     "rollback release)")
+    ap.add_argument("--sign-old-key", action="store_true", help="--sign-key is the key the radios in use hold, not "
+                    "this build's: the release that changes the key")
     args = ap.parse_args(argv)
 
     try:
@@ -185,10 +188,24 @@ def main(argv=None):
     whole = image
     mf.verify(man, whole, board.id)
     sig = None
+    # a FOTA push sends the application alone: with a BL2, the image past it
+    app = image[board.bl2[0]:] if board.bl2 else image
+    try:
+        keys = fota_sign.read_keys()
+        fota_sign.check_release(app, keys)
+    except (fota_sign.SignError, OSError) as e:
+        raise SystemExit("release: %s" % e)
     if args.sign_key:
-        # a FOTA push sends the application alone: with a BL2, the image past it
-        app = image[board.bl2[0]:] if board.bl2 else image
         try:
+            # no radio takes a signature made with a key it doesn't hold
+            if fota_sign.load_key(args.sign_key)[0] != keys[args.sign_slot] and not args.sign_old_key:
+                raise SystemExit("release: --sign-key: not the key of slot %d in core/fota/fota_keys.c (--sign-slot; "
+                                 "--sign-old-key for the release that changes the key)" % args.sign_slot)
+            # radios refuse a signed build older than their own by this time: a dirty tree's is when it was built
+            seq = fota_sign.build_seq(app)
+            if seq is not None and seq != man.get("git_time", seq):
+                raise SystemExit("release: --sign-key: the image's build is %d, the commit's time %d: built from another "
+                                 "commit or a dirty tree" % (seq, man["git_time"]))
             sig = fota_sign.sign_image(app, args.sign_key, args.sign_slot, args.sign_downgrade)
         except (fota_sign.SignError, OSError, ValueError) as e:
             raise SystemExit("release: --sign-key: %s (sign an image built with CONFIG_FOTA)" % e)
@@ -204,6 +221,8 @@ def main(argv=None):
     if sig is not None:
         with open(os.path.join(args.out, sig_name), "wb") as f:
             f.write(sig)
+    elif os.path.exists(os.path.join(args.out, sig_name)):
+        os.remove(os.path.join(args.out, sig_name))	# an earlier run's: it may name another image
     sums = os.path.join(args.out, "SHA256SUMS")
     old = []
     if os.path.exists(sums):
