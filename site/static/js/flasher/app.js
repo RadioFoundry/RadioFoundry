@@ -1038,6 +1038,16 @@ function leftBuild(r) {
 	diag.note("update: loader left running", { board: r.id, committed: S.now.left.committed, codec: S.now.probe.codec });
 }
 
+// RadioFoundry's USB port or a programming cable, for a step that doesn't know the radio yet (Detect Radio, Update)
+async function openAnyRadioPort() {
+	practiceStop();
+	if (!serialSupported()) throw keyedError("flash.err.no_serial");
+	if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
+	// a port granted before where RadioFoundry answers needs no chooser
+	const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
+	return known?.stream || SerialStream.open(await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] }));
+}
+
 // One port chooser for every radio: RadioFoundry's USB port or a programming cable. Whatever answers names the radio, and
 // the radio's backend takes the connection from there (c7000ui.js adoptCable: no second chooser)
 async function connectForUpdate(status) {
@@ -1045,15 +1055,7 @@ async function connectForUpdate(status) {
 	if (S.fakeRadio) link = await connectSerial();
 	else if (S.fakeC7) link = new Link(stream = S.fakeC7.stream, { timeout: 1200 });
 	else if (S.fakeVersion) link = new Link(stream = S.fakeVersion.stream(), { timeout: 1200 });
-	else {
-		practiceStop();
-		if (!serialSupported()) throw keyedError("flash.err.no_serial");
-		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
-		// a port granted before where RadioFoundry answers needs no chooser
-		const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
-		stream = known?.stream || await SerialStream.open(await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] }));
-		link = new Link(stream, { timeout: 1200 });
-	}
+	else link = new Link(stream = await openAnyRadioPort(), { timeout: 1200 });
 	status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
 	let p, found, left = null, cableLeft = null;
 	try {
@@ -1317,7 +1319,12 @@ function radioView() {
 	const detect = button(t("flash.radio.detect"), async () => {
 		status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
 		try {
-			const link = await connectSerial();
+			if (S.link?.s.lost) await dropSerial();
+			if (!S.link && !S.fakeRadio) {
+				S.link = new Link(await openAnyRadioPort());
+				useAdapter(adapter.fromSerialInfo(S.link.s.port?.getInfo?.()));
+			}
+			const link = await connectSerial(), usb = link.s.port?.getInfo?.() || {};
 			const p = await probe(link);
 			// RadioFoundry silent: a loader a stopped install left running answers instead, as on the update's connect step.
 			// Only the install goes on through it; the other tasks need RadioFoundry's debug link
@@ -1329,12 +1336,12 @@ function radioView() {
 				return next();
 			}
 			// the same on a programming cable. Every task's connect step goes on from there, on the cable already open
-			const cableLeft = p ? null : await c7ui.leftRunning(link.s, S.data.radios, fb().c7000.boards);
+			const cableLeft = p || S.fakeRadio ? null : await c7ui.leftRunning(link.s, S.data.radios, fb().c7000.boards);
 			if (cableLeft) {
 				if (!cableLeft.card) throw new Error(t("flash.c7.left_unknown"));
 				if (!available(cableLeft.card, cardTask)) throw new Error(t("flash.err.unsupported_radio", { radio: cableLeft.card.name }));
 				selectReported(cableLeft);
-				c7ui.adoptCable(link.s, link.s.port?.getInfo?.() || {}, null);
+				c7ui.adoptCable(link.s, usb, null);
 				S.link = null;
 				return next();
 			}
@@ -1348,6 +1355,10 @@ function radioView() {
 			S.now = await rfoundryNow(link, p);
 			await keyFromRadio(link);
 			await codecFromRadio(link, p, status);
+			if (c7ui.isC7000(S.radio, fb()) && !S.fakeRadio) {	// the connect step goes on with the cable this one opened
+				c7ui.adoptCable(link.s, usb, p);
+				S.link = null;
+			}
 			next();
 		} catch (e) {
 			await dropSerial();
