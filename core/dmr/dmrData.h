@@ -146,16 +146,18 @@ typedef enum
 	DMR_DATA_RX_CSBK,							// a non preamble CSBK is in the burst passed in
 	DMR_DATA_RX_ERROR,							// header or packet CRC failed, reassembly reset
 	// Confirmed data, the header's fields in dmrDataRxPacket:
-	DMR_DATA_RX_RETRY,							// blocks are missing or failed their CRC-9: a selective ACK asks for
+	DMR_DATA_RX_RETRY,							// blocks are missing or bad: a selective ACK asks for
 												// them (dmrDataRxRetryFlags); the packet is held for the retry
-	DMR_DATA_RX_NACK							// every block arrived good but the CRC-32 failed: a NACK
+	DMR_DATA_RX_NACK							// a NACK: the packet isn't held, the sender sends it whole again
+												// (docs/spec/dmr-data.md 12.3)
 } dmrDataRxResult_t;
 
 extern dmrDataPacket_t dmrDataRxPacket;
 
 uint32_t dmrDataCRC32(const uint8_t *data, int length);
 // On for a modem that clears the CRC-9 bits of every block after a header with A set (hal_dmr_modem_t.clears_crc9):
-// a short rate 1/2 packet whose CRC-32 fails then has those bits solved from it (dmr-data.md). Off by default
+// a short rate 1/2 packet whose CRC-32 fails then has those bits solved from it, and a confirmed block is judged by
+// the modem's error flag (dmr-data.md). Off by default
 void dmrDataSetClearedBitsRepair(bool on);
 // What a radio check CSBK addressed to own can be (docs/spec/dmr-data.md 4). The ETSI form (FID 0x00): request octet
 // 3 0x80 with the checked radio in octets 4-6 and the checker in 7-9, answer octet 3 0x00. The FID 0x10 form
