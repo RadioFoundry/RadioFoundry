@@ -681,6 +681,15 @@ Used at DMR entry, after TX through a repeater (direct: 5.2a), after a stalled t
 | 6 | LAYER2_TXRX_CTRL | 0x40 | receive in the next slot |
 | 7 | LAYER2_SLOTON | 0x05 | dll_rx_slot_on and dll_tx_slot_on |
 
+**A voice call that stopped without a terminator** (a fade, or a sender cut off) leaves state in the chip that the
+writes above do not clear. The next call joined late (no header heard) then goes without voice burst numbers until about
+its seventh superframe. So about 1.7 s of the call is lost, and every second such call was affected (measured). A
+terminator clears the state. So does toggling SYS_SOFT_RSTN b0 (protocol_soft_rstn) and putting the bit back, after which
+the DMR registers still hold their values. A restart does that first when a voice burst came on a chip slot with no good
+terminator on the slot since. Toggling b1 (phy_soft_rstn), FM mode for 100 ms, receive enable, SLOTON or the voice-access
+flag off and on, and our own slot timing for 300 ms do not clear the state. Diagnostics: `pr` on the `rs` line counts
+these resets.
+
 A sequence of TXRX 0xC00000, 0, 0xC00000, 0x8040 with no SLOTON writes, or a busy wait in the color code probe, does not acquire sync reliably. Use this one everywhere.
 
 A restart also forgets what was heard: the polite-access busy window (`dmr-modem.md`) starts again with the next burst taken. Polite access ages the last decoded activity by `now_us`, with a 360 ms window, independently of timeslot interrupts. Every usable burst refreshes the window, including one later dropped by the slot or CRC filter; unusable deframes do not. In direct mode a terminator with a good CRC, as the last burst taken, closes the window: the call is over and the channel free, as the call stack's own check has it, so a reply keyed within `DMR_CALL_ALIGN_MS` (300 ms) of the terminator, aligned to that call, is not refused. Any later burst opens the window again. Through a repeater a terminator is part of its hang and keeps the channel busy. The own-color-code and all-activity policies retain their existing color-code checks.
@@ -702,7 +711,8 @@ a direct transmission ends without the restart:
 The software state is reset as at a restart (the polite busy window too). A burst taken holds the receiver as any
 reception does; with none, the 5.2 restart comes once 5 slots (150 ms) have passed with nothing taken, so a station
 on a timing of its own is taken after that. Through a repeater the restart stays at once: the next transmission
-needs a new TC lock (issue 72). Diagnostics: `rs restarts/lost/stale h holds`.
+needs a new TC lock (issue 72). Diagnostics: `rs restarts/lost/stale h holds pr resets`
+(`pr`: 5.2).
 
 The RF has the same window. An answer in our own timeslot comes one frame later, 60 ms after the start of our
 terminator (a MOTOTRBO portable's link ACK to confirmed data), and a receive set-up by the board then (idle,

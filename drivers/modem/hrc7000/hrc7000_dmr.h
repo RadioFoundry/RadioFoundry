@@ -123,6 +123,7 @@ typedef struct {
 	uint8_t txb_deframe_ms;	// rx_deframe_ms when it armed
 	uint16_t txa_rx_us;	// first TX tick of an aligned start: 0.1 ms after the last receive tick
 	uint8_t txa_est;	// ... its TC estimate (repeater) or LAYER2_STATUS b31 (SFR) in b0, the next slot ours in b1
+	uint8_t rx_call_resets;	// receiver restarts with the protocol layer reset: a call had no terminator (wraps)
 } hrc7000_dmr_stats_t;
 
 typedef struct {
@@ -167,6 +168,7 @@ typedef struct {
 	// Each chip slot with a voice call on it (bit n: chip slot n), and its last voice burst or header: each gets the
 	// voice-access flag. Two at once for an SFR user, who hears the talker's copy and the repeat (modem-hrc7000.md 5.3)
 	uint8_t voice_slots;
+	uint8_t voice_open;	// chip slots (bit n) with voice heard and no terminator since: chip_rx_restart clears the chip's call
 	uint32_t voice_slot_tick[2];
 	int8_t tc_slot[2];	// TS (1/2) of each chip slot, learned from BS-sync bursts (TC), 0 unknown
 	bool rx_bs;		// the last burst taken was BS-sourced (a repeater, or a direct mode sender with BS sync)

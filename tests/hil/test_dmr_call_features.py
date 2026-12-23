@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+import dmr_burst as B
 from rfoundry_hil import counter_deltas, skip
 from hil_config import rig
 
@@ -173,6 +174,32 @@ def test_late_entry(radio, sdr_bench, pytestconfig):
     # 12-13 with a sticky LC buffer (HR_C6000, HR_C5000); a modem that hands over only LCs it assembled has no stale
     # LC to wait out
     assert 12 <= d["call.rx_voice_bursts"] <= 14 or 18 <= d["call.rx_voice_bursts"] <= 20 + extra, d
+
+
+CUT_CALLS = 4
+CUT_CALL_MIN = 18   # of 36 bursts: the first superframe or two give the LC; an HR_C7000 that kept the last call heard 7
+
+
+@pytest.mark.feature("dmr_voice")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_late_entry_after_cut_call(radio, sdr_bench, pytestconfig):
+    """Calls with no header and no terminator, one after the other: a call that just stopped (a fade) must not cost the
+    next one its start. Six superframes each, from burst A."""
+    _on_dmr_channel(radio, pytestconfig)
+    cc, dst, private = radio.dmr_call_target(pytestconfig.getoption("--dmr-cc"), pytestconfig.getoption("--dmr-tg"))
+    bursts = B.voice_bursts(B.voice_lc(dst, BENCH_SRC, group=not private), cc, 6)
+    got = []
+    with sdr_bench.lease():
+        for _ in range(CUT_CALLS):
+            _, before = radio.counters()
+            sdr_bench.dmr_bursts(rig(pytestconfig, "dmr-freq"), cc, bursts)
+            d = counter_deltas(before, radio.dmr_call_ended(STATS), STATS)
+            got.append((d["call.rx_calls"], d["call.rx_voice_bursts"]))
+    print(f"calls and voice bursts of {len(bursts)}, call by call: {got}")
+    assert all(calls == 1 and voice >= CUT_CALL_MIN for calls, voice in got), got
+    v = radio.view(["dmr", "dmr_call"])
     assert v["last.src"] == str(BENCH_SRC), v
 
 
