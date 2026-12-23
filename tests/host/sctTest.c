@@ -2766,6 +2766,72 @@ static void test_dmr_rx_mbc_cont(void)
 	CHECK(ev_bursts[0].payload[10] == (crc >> 8) && ev_bursts[0].payload[11] == (crc & 0xFF));
 }
 
+// The slot ticks of a repeater channel (color code 2), by the color code reported with them: another repeater's carry no
+// slot, so the stack doesn't take it for ours. Also with digital monitor on (no filter), and until a while after the
+// last report; a channel of any color code, and reports with no color code, keep the slot
+static void test_dmr_ticks_other_cc(void)
+{
+	static const struct {
+		const char *name;
+		int8_t cfg_cc, filter;
+		uint8_t cc;		// reported with each slot, 0xFF none
+		bool slots;		// the ticks carry the slot
+	} c[] = {
+		{ "ours", 2, 2, 2, true },
+		{ "another", 2, 2, 3, false },
+		{ "another, digital monitor", 2, -1, 3, false },
+		{ "ours, digital monitor", 2, -1, 2, true },
+		{ "no color code reported", 2, 2, 0xFF, true },
+		{ "any color code", -1, -1, 3, true },
+	};
+
+	keep_ticks = true;
+	for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+		dmr_config_t cfg = { .own_id = 1234567, .cc = c[i].cfg_cc, .access = DMR_ACCESS_IMPOLITE, .repeater = true };
+		uint32_t t = 1000;
+
+		sct_dmr_init(&port);
+		nsent = nev = 0;
+		fake_now = 0;
+		CHECK(m->start(&cfg, on_event, NULL));
+		answer_start(10);
+		m->set_cc_filter(c[i].filter);
+		sct_dmr_poll(t);
+		nev = 0;
+		for (int k = 0; k < 8; k++, t += 30) {
+			uint8_t b[4];
+			uint8_t n = 0;
+
+			if (c[i].cc != 0xFF) {
+				b[n++] = SCT_F_DMR_SLOT_TYPE;
+				b[n++] = (uint8_t)(c[i].cc << 4 | DMR_BURST_IDLE);
+			}
+			b[n++] = SCT_F_DMR_SLOT_FOUND;
+			b[n++] = (uint8_t)(SCT_SLOT_BS | (k & 1 ? 0x04 : 0));
+			chip_packet(b, n, SCT_TYPE_READ, t);
+		}
+		int ticks = 0, slots = 0;
+
+		for (int e = 0; e < nev; e++)
+			if (evs[e].kind == DMR_EV_SLOT_TICK) {
+				ticks++;
+				slots += evs[e].ts != 0;
+			}
+		if (ticks != 8 || slots != (c[i].slots ? 8 : 0))
+			printf("%s: %d ticks, %d with a slot\n", c[i].name, ticks, slots);
+		CHECK(ticks == 8 && slots == (c[i].slots ? 8 : 0));
+
+		// The last color code reported counts no longer: a repeater that answers a wake-up is up by its slots alone
+		static const uint8_t late[] = { SCT_F_DMR_SLOT_FOUND, SCT_SLOT_BS };
+
+		nev = 0;
+		chip_packet(late, sizeof(late), SCT_TYPE_READ, t + SCT_DMR_CC_FOREIGN_MS);
+		CHECK(count_ev(DMR_EV_SLOT_TICK) == 1 && evs[0].ts == 1);
+		m->stop();
+	}
+	keep_ticks = false;
+}
+
 // A chip locked to noise or a wrong sync reports slots it never verifies, random color codes and failed frames, with
 // the board's carrier steady: only a restart gets it out, so those reports don't put the re-arm off. What a healthy
 // channel reports does, and in direct mode any report does (a sender with BS sync has no CACH to verify)
@@ -6451,6 +6517,7 @@ int main(void)
 	test_dmr_rx_mbc_cont();
 	test_dmr_rx_udt_crc();
 	test_dmr_carrier_false_lock();
+	test_dmr_ticks_other_cc();
 	test_dmr_rx_bad_crc();
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();

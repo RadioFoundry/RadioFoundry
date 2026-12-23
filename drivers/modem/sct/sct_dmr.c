@@ -173,6 +173,7 @@ static struct {
 	uint32_t cr_due;
 	uint32_t cr_heard;	// the chip last reported something that proves reception (cr_proof), or CARRIER_READY last said ready
 	bool cr_cc_ours;	// the last color code reported was ours
+	uint32_t cc_ms;		// when rx_cc was reported
 
 	uint8_t option[5];	// DMR_CALL_OPTION: the port's, unless a bench poke changed a byte
 	bool entered;		// the port's enter ran and its leave hasn't since (chip_enter)
@@ -1022,6 +1023,14 @@ static bool bad_frame_wanted(uint8_t prop, bool slotted, int8_t ts)
 	return kind == DMR_BURST_CSBK || kind == DMR_BURST_MBC_HEADER || kind == DMR_BURST_MBC_CONT;
 }
 
+// Another repeater is on the channel: the last color code reported isn't the channel's. Not compared with the stack's
+// filter, which digital monitor opens to every repeater. False when no code was reported lately
+static bool cc_foreign(void)
+{
+	return s.cfg.repeater && s.cfg.cc >= 0 && s.rx_cc != (uint8_t)s.cfg.cc && s.cc_ms != 0 &&
+	       (int32_t)(s.now - s.cc_ms) < SCT_DMR_CC_FOREIGN_MS;	// signed: cc_ms can be 1 ms ahead
+}
+
 // A slot tick: from each DMR_SLOT_FOUND, and from a frame received on a slot with a CACH when no DMR_SLOT_FOUND gave
 // that slot's. Once locked, the chip stops reporting DMR_SLOT_FOUND on a channel that keeps sending (a Tier III
 // control channel), so its frames are the only ticks there: without them a Tier III access never reached its slot
@@ -1034,6 +1043,10 @@ static void slot_tick(int8_t ts, bool frame)
 			return;
 		s.tick_ms[i] = s.now | 1u;
 	}
+	// DMR_SLOT_FOUND comes for any repeater, whatever its color code, and the stack takes ticks that alternate as ours
+	// being up: another's go with no slot
+	if (cc_foreign())
+		ts = 0;
 	emit(DMR_EV_SLOT_TICK, ts, air_slot(ts), NULL);	// the received bursts' count space
 }
 
@@ -1255,6 +1268,7 @@ static void rx_cc_heard(void)
 {
 	bool ours = cc_heard(s.rx_cc);
 
+	s.cc_ms = s.now | 1u;
 	if (ours) {
 		s.cr_decoded = s.now;
 		cr_proof(s.cr_cc_ours);
