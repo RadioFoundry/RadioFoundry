@@ -1203,9 +1203,15 @@ function secondUnconfirmed(c) {
 // Try Again for a refused restart. A loader that is gone (the cable unplugged) is looked for again by the Restart task
 async function restartAgain(retry) {
 	const c = S().c7;
-	// a pass still on isn't a loader that is gone: the retry ends it, or says again that the cable didn't come back
-	if (c.passing && otherChip() && !(await endPass()) && !c.stream?.lost) return retry();
-	if (!(await stale(c, { ask: true, retries: 6 }))) return retry();
+	await busy(true);	// no other step may use the cable meanwhile
+	let gone;
+	try {
+		if (c.passing && otherChip()) await endPass();
+		gone = await stale(c, { ask: true, retries: 6 });
+	} finally {
+		await busy(false);
+	}
+	if (!gone) return retry();
 	if (!S().radio.second_of) {
 		S().task = "restart";
 		S().step = ctx.stepsFor()[0] === "radio" ? 1 : 0;
@@ -1223,9 +1229,13 @@ function refusedRestartActions(retry, go = null) {
 		ctx.render();
 	}, { primary: true });
 	// only an installation changes a second chip that stopped part way
-	const again = button(t("flash.c7.connect.try_again"), () => { again.disabled = true; return restartAgain(retry); }, { quiet: true }), second = S().c7?.second;
-	return second === "stopped" ? [install] : second === "unknown" && !S().c7.stub?.mayBeIncomplete()
+	const again = button(t("flash.c7.connect.try_again"), () => {
+		for (const b of acts) b.disabled = true;	// none of them may use the loader or leave the step while it is asked
+		return restartAgain(retry);
+	}, { quiet: true }), second = S().c7?.second;
+	const acts = second === "stopped" ? [install] : second === "unknown" && !S().c7.stub?.mayBeIncomplete()
 		? [again, go ? button(t("flash.c7.connect.continue"), go, { primary: true }) : button(t("flash.nav.finish"), () => ctx.reset(), { primary: true })] : [again, install];
+	return acts;
 }
 
 // after: what the task records before the step is drawn again (the backup task's finished screen). wrong: the radio is
@@ -1993,10 +2003,12 @@ function writeOne() {
 
 	async function end() {
 		await busy(true);
+		c.byHand = false;
 		try {
 			await restartAll();	// read from the radio first: never a restart without firmware
 		} catch (e) {
 			if (!c.stub?.resetSent) {
+				c.byHand = true;	// the done step asks for the off and on
 				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
 				await busy(false);
 				if (secondUnconfirmed(c)) {
@@ -2024,7 +2036,8 @@ export function doneView() {
 	const top = radioTop(S().radio, { led: "off", screen: "off" }, { hasLed: hasLed() });
 	// a serial update mode loader (flash.update_mode "iap") keeps the radio in update mode after the write, until the user
 	// switches it off: the page says so and waits for RadioFoundry, not for a restart that doesn't come
-	const cycles = viaIap() && flash().update_mode === "iap";
+	// So is a restart that was refused (c.byHand)
+	const cycles = c.byHand || (viaIap() && flash().update_mode === "iap");
 	const waiting = (ask = cycles && !tries) => h("div", {}, h("p", { class: "muted c7-big" }, spinner(), " ", t(ask ? "flash.c7.done.power_cycle" : "flash.c7.done.restarting")),
 		ask ? h("p", { class: "small muted" }, t(offKey(S().radio))) : null);
 	let tries = 0;

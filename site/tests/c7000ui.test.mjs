@@ -1762,9 +1762,20 @@ test("the first chip written, the second one's answer lost: asked again with Try
 		assert.doesNotMatch(box.textContent, /radio is restarting|but the radio did not restart/, task);
 		assert.equal(calls.resets.length, 0);
 		assert.ok(buttons(forwards).includes(task === "install" ? "Continue" : "Finish"), "an install goes on to its done step");
+		if (task === "install") {
+			const done = c7ui.doneView();
+			assert.match(done.textContent, /Turn the radio off and on again/);
+			assert.doesNotMatch(done.textContent, /is restarting/);
+			done.isConnected = true;
+			await sleep(0);
+			done.isConnected = false;	// the step is left again
+		}
 		lost = false;
+		const acts = forwards.findLast((b) => Array.isArray(b));
 		state.c7.second = "complete";	// as the check behind Try Again finds it
-		forwards.at(-1).flat().find((b) => b?.textContent === "Try Again").click();
+		acts.find((b) => b.textContent === "Try Again").click();
+		assert.ok(acts.every((b) => b.disabled), "one action at a time");
+		assert.equal(state.writing, true);
 		await until(() => box.textContent, () => calls.resets.length === 1);
 	}
 });
@@ -1859,4 +1870,17 @@ test("a verified write: one screen wake lock at a time, released at its end; inc
 	await until(() => box.textContent, () => /Do Not Turn/.test(box.textContent) && buttons(forwards).includes("Install"));
 	assert.doesNotMatch(box.textContent, /could not check the firmware of receiver B|Turn the radio off and on/);
 	assert.equal(held, 0);
+});
+
+test("the radio switched off after the cable was not given back: Try Again looks for the radio again, not the same refusal", async (t) => {
+	const { r, state, forwards } = await bothComplete(t);
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
+	state.c7.second = null;
+	r.faults.exitsLost = 100;
+	forwards.at(-1)[0].click();
+	await until(() => box.textContent, () => buttons(forwards).includes("Try Again"), 40000);
+	r.powerOff();
+	forwards.at(-1).flat().find((b) => b.textContent === "Try Again").click();
+	await until(() => state.task, () => state.task === "restart", 60000);
 });
