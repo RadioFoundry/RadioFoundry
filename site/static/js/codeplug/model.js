@@ -5,7 +5,8 @@
 // are the referenced objects themselves, so deleting or renumbering a record can't leave a reference pointing at the
 // wrong one; a reference to a record that isn't stored stays a plain number, as read. encode() writes the model onto
 // the image it came from and touches only records whose fields changed, so an unedited codeplug round-trips byte for
-// byte.
+// byte. A contact also carries the record it was read from, so it keeps its own bytes wherever its number
+// goes and never takes those of the contact that was there before.
 
 import { CodeplugImage } from "./image.js";
 import {
@@ -17,9 +18,13 @@ import {
 import { parseTone, nameBytes } from "./fields.js";
 import { readHeader } from "./iddb.js";
 import { decodeArea, keyValid, recordValid, KEYS, RECORD_KEYS } from "./kv.js";
+import { SCOPE, typeModes, readScope, modelScope, scopeValue } from "./contactscope.js";
 import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
 
 const REFS = ["contact", "rxList", "aprs"];
+// A contact's record as read: {record, value: the scope it read with}. A symbol, so a copy of the contact takes it
+// along and it is no field of the codeplug
+const STORED = Symbol("stored");
 
 export function decode(image) {
 	const b = image.bytes;
@@ -30,8 +35,9 @@ export function decode(image) {
 		base: image,
 	};
 	for (let n = 1; n <= LIMITS.contacts; n++) {
-		const c = decodeContact(b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE));
-		if (c) m.contacts.push({ number: n, ...c });
+		const r = b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE);
+		const c = decodeContact(r);
+		if (c) m.contacts.push({ number: n, ...c, scope: null, [STORED]: { record: r.slice(), value: 0 } });
 	}
 	for (let n = 1; n <= LIMITS.rxLists; n++) {
 		const count = b[LIST_COUNTS + n - 1];
@@ -53,6 +59,12 @@ export function decode(image) {
 		if (c) m.channels.push(followListen(linkRefs(m, { number: n, ...c })));
 	}
 	decodeModes(m, b);
+	// scopes can name systems, so only now
+	for (const c of m.contacts) {
+		const value = readScope(c[STORED].record);
+		c.scope = modelScope(value, m.systems);
+		if (c.scope !== null) c[STORED].value = value;
+	}
 	for (const a of VFO) {
 		const c = decodeChannel(b.subarray(a, a + CH_SIZE));
 		m.vfo.push(c ? linkRefs(m, c) : null);
@@ -200,13 +212,23 @@ export function encode(m) {
 		b[a] = slot < zones.length ? b[a] | bit : b[a] & ~bit;
 	}
 
-	// Contacts: a number without a contact is erased, as the radio deletes one
+	// Contacts: each is its own record, moved to its number and rewritten only when a field or its scope changed (a new
+	// one starts erased). A number without a contact is erased, as the radio deletes one
 	const contacts = new Map(m.contacts.filter((c) => c.number).map((c) => [c.number, c]));
 	for (let n = 1; n <= LIMITS.contacts; n++) {
 		const r = b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE);
 		const c = contacts.get(n), have = decodeContact(r);
-		if (c && !same(have, c, ["name", "id", "type", "timeslot"])) encodeContact(c, r);
-		else if (!c && have) r.fill(0xFF);
+		if (!c) {
+			if (have) r.fill(0xFF);
+			continue;
+		}
+		const scope = scopeValue(c.scope, m.systems);
+		const stored = c[STORED];
+		const own = stored?.record.slice() ?? new Uint8Array(CONTACT_SIZE).fill(0xFF);
+		if (!stored || scope.value !== stored.value || !same(decodeContact(own), c, ["name", "id", "type", "timeslot"])) {
+			encodeContact(c, own, { ...scope, stored: stored?.value });
+		}
+		r.set(own);
 	}
 
 	// RX group lists: the record, then the count that makes it visible
@@ -277,12 +299,20 @@ export function newChannel(fields = {}) {
 }
 
 export function newContact(fields = {}) {
-	return { number: null, name: "", id: 0, type: "group", timeslot: 0, ...fields };
+	return { number: null, name: "", id: 0, type: "group", timeslot: 0, scope: null, ...fields };
 }
 
 // Remove records and every reference to them
 export function remove(m, table, items) {
 	const gone = new Set(items);
+	// a deleted system's contacts stay for its mode
+	if (table === "systems") {
+		for (const c of m.contacts) {
+			if (!gone.has(c.scope)) continue;
+			const modes = typeModes(c.scope.type);
+			c.scope = modes === SCOPE.all ? null : modes;
+		}
+	}
 	m[table] = m[table].filter((x) => !gone.has(x));
 	removeModes(m, table, gone);
 	if (table === "channels") {

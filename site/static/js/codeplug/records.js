@@ -9,6 +9,7 @@ import { EE, FL } from "./image.js";
 import {
 	getFreq, putFreq, getBcdId, putBcdId, getTone, putTone, getName, putName, getCoord, coordBytes, u16, put16,
 } from "./fields.js";
+import { SCOPE, scopeCheck } from "./contactscope.js";
 import { decodeArea, getKey, getRecord, sameRecord, recordValid, putKeys, keyValid, KEYS, RECORD_KEYS } from "./kv.js";
 
 export const LIMITS = {
@@ -187,16 +188,21 @@ export function decodeContact(r) {
 	return { name: getName(r, 0, 16), id, type, timeslot: ts };
 }
 
-export function encodeContact(c, r) {
+// r is the contact's own record as read, or an erased one. scope: scopeValue() of the contact's scope, and stored, the
+// scope its record was read with
+export function encodeContact(c, r, { value = 0, modes = SCOPE.all, stored = 0 } = {}) {
 	const was = decodeContact(r);
+	const old = r.slice(0x10, 0x15);
 	putName(r, 0, 16, c.name);
 	putBcdId(r, 0x10, c.type === "all" ? 0xFFFFFF : c.id);
 	r[0x14] = CALL_TYPES.indexOf(c.type);
-	if (!was) {
-		r[0x15] = 0;
-		r[0x16] = 0;
+	// The same ID, call type and scope keep both bytes, a pair that doesn't count too: its system may come back
+	if (!was || value !== stored || old.some((x, i) => x !== r[0x10 + i])) {
+		r[0x15] = value !== SCOPE.all ? value : 0;
+		r[0x16] = r[0x15] ? scopeCheck(r) : 0;
 	}
-	if (!was || was.timeslot !== c.timeslot) r[0x17] = c.timeslot ? (c.timeslot - 1) << 1 : 0x01;
+	const ts = modes & SCOPE.dmr ? c.timeslot : 0;	// only DMR has timeslots
+	if (!was || was.timeslot !== ts) r[0x17] = ts ? (ts - 1) << 1 : 0x01;
 	return r;
 }
 
