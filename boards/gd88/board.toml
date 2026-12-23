@@ -36,7 +36,7 @@ release = "testing"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 206848
+ram_static = 206336
 
 # The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's BL2 fills the sector at 0x0300C000
 # (board.mk BOOT_*), the application follows it, the codec slot is the platform's (boards/gd88/memory.ld). The web
