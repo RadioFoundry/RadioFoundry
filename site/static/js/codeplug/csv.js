@@ -89,11 +89,13 @@ export function decodeText(bytes) {
 	if (bad === 0) return text;
 	let good = 0;
 	for (const c of text) if (c > "\x7F" && c !== "\uFFFD") good++;
-	if (good > 4 * bad) return text;
+	if (good > 2 * bad) return text;
 	try {
 		const gbk = new TextDecoder("gbk", { fatal: true }).decode(bytes);
 		if (isChinese(bytes)) return gbk;
 	} catch { /* not GBK */ }
+	// Windows-1252 text hardly ever holds valid UTF-8 characters
+	if (good >= bad) return text;
 	return new TextDecoder("windows-1252").decode(bytes);
 }
 

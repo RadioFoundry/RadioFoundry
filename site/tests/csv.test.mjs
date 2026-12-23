@@ -44,6 +44,9 @@ test("decodeText: one odd name doesn't change how the rest of the file reads", (
 	const zhongji = [0xD6, 0xD0, 0xBC, 0xCC];	// 中继 in GBK
 	// UTF-8 with a name another program cut in the middle of a character
 	assert.equal(read(utf8("中继台\nCaf\u00e9\n"), utf8("北京").slice(0, 4), utf8("\nZ\u00fcrich\n")), "中继台\nCafé\n北\uFFFD\nZürich\n");
+	// the same in a short file, with one other accented name
+	assert.equal(read(utf8("Jos\u00e9\nMar"), 0xC3, ascii(",1\n")), "José\nMar\uFFFD,1\n");
+	assert.equal(read(utf8("\u00c1rea\nZ\u00fcrich\nCaf"), 0xC3, ascii("\n")), "Área\nZürich\nCaf\uFFFD\n");
 	// a GBK character outside GB2312, whose second byte is an ASCII letter's
 	assert.equal(read(ascii("Name\n"), zhongji, ascii("\n"), [0xE9, 0x46], ascii(",1\n")), "Name\n中继\n镕,1\n");
 	// Western names whose accented letters all come in pairs
