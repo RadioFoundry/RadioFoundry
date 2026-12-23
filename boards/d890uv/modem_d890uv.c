@@ -37,7 +37,7 @@
 #define MODEM_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
 #if CONFIG_AIR
 // The air modes' poll (sct_board_air_task)
-#define AIR_TASK_STACK		606	// 2,076 bytes deep (make stack-check: a YSF voice frame starts the voice stream), with the overhead and margin
+#define AIR_TASK_STACK		612	// words: 2,100 bytes deep (make stack-check: a YSF voice frame starts the voice stream), with the overhead and margin
 #define AIR_TASK_PRIORITY	MODEM_TASK_PRIORITY
 #endif
 #if CONFIG_IMBE
