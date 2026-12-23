@@ -349,6 +349,7 @@
  "screen.home_reply": "Inicio, responder a quien llama",
  "screen.home_temporary": "Inicio, destino de habla temporal",
  "screen.home_vfo_entry": "VFO, escribir una frecuencia",
+ "screen.home_vfo_entry_large_text": "VFO, escribir una frecuencia, texto grande",
  "screen.home_vfo_dmr": "VFO, digital (DMR)",
  "screen.home_copy_to_vfo": "Copiar al VFO",
  "screen.home_vfo": "VFO",
