@@ -40,6 +40,9 @@ FRAME_RE = re.compile(r'^(\d+) bytes \(([\w,]+)\)$')
 LOC_RE = re.compile(r'^(.*):(\d+):(\d+)$')
 LTRANS_RE = re.compile(r'^.*\.ltrans\d+\.o:')
 IDENT = r'[A-Za-z_]\w*'
+# Member types that hold a number, never a function: stores into such a member are not followed as pointers
+SCALAR_TYPES = {"bool", "char", "int", "unsigned", "short", "long", "float", "double", "int8_t", "uint8_t", "int16_t",
+                "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t", "size_t"}
 TASK_RE = re.compile(r'\bxTaskCreate(?:Static)?\s*\(\s*&?\s*(' + IDENT + r')\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,\s*'
                      r'([^,]+?)\s*,')
 # The callee of a call expression: a name, then members and subscripts, maybe as (*p)
@@ -586,6 +589,11 @@ class CModel:
                 self.file_vars.setdefault((ft.path, m.group(1)), "?")
         for m in re.finditer(r"\btypedef\s+(?:struct\s+|union\s+)?(" + IDENT + r")\s+\**\s*(" + IDENT + r")\s*;", t):
             self.alias.setdefault(m.group(2), m.group(1))
+        # A type named by a macro, #define mcu_gps_cfg_t at32_gps_cfg_t: the shared MCU contract's names
+        for name, defs in ft.macros.items():
+            for params, body in defs:
+                if params is None and name.endswith("_t") and re.fullmatch(IDENT, body.strip()):
+                    self.alias.setdefault(name, body.strip())
         for m in re.finditer(r"\bextern\s+(?:const\s+)?(?:struct\s+)?(" + IDENT + r")\s+(?:const\s+)?\**\s*"
                              r"(?:const\s+)?(" + IDENT + r")\s*[;\[]", t):
             self.globals.setdefault(m.group(2), m.group(1))
@@ -827,6 +835,11 @@ class CModel:
             return ("m", self.resolve_type(typ), parts[-1])
         return ("f", parts[-1])
 
+    def scalar_member(self, typ, name):
+        st = self.struct(typ)
+        m = st.member(name) if st is not None else None
+        return m is not None and not m[2] and m[1] in SCALAR_TYPES
+
     def targets(self, key, opaque=None):
         """Functions a pointer may hold, following stores of one pointer into another. opaque (a list): set when a
         store along the way came from something the sources can't follow"""
@@ -836,6 +849,8 @@ class CModel:
             if k in seen:
                 continue
             seen.add(k)
+            if k[0] == "m" and self.scalar_member(k[1], k[2]):
+                continue	# a number: what is stored into it is no function (a radio's power level)
             for ref in self.binds.get(k, ()):
                 if ref[0] == "fns":
                     out.update(ref[1])
