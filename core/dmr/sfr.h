@@ -214,7 +214,6 @@ typedef struct
 	bool        rfPiHold;		// an encrypted call's voice header heard, its PI header not yet: nothing sent until then
 	bool        rfHeld;			// the call was held so
 	bool        rfClean;		// set by the glue: heard as well while the repeater sends (no rfPiHold)
-	uint8_t     rfTail;			// bursts of the calls before it still in the queue: sent first
 	bool        noDataHold;		// set by the glue: data calls repeated as they're heard, 90 ms later (no rfHold)
 
 	// The network stream (hotspot)
@@ -253,7 +252,7 @@ static inline bool sfrEngineRfBusy(const sfrEngine_t *e)
 // A call is being heard with the repeater not sending
 static inline bool sfrEngineHolding(const sfrEngine_t *e)
 {
-	return (e->rfHold || e->rfPiHold) && (e->rfTail == 0);
+	return e->rfHold || e->rfPiHold;
 }
 
 // While keyed: for the hang time only

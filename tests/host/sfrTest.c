@@ -868,7 +868,7 @@ static void testPrivacyHold(void)
 	privacyCase("headers without end", true, false, "HHHHHHHHHHHHHHHHHHHH", "....................");
 	privacyCase("a CSBK first", true, false, "CHHPabcdefT", "...CHPabcdefT");
 	privacyCase("again, the terminator lost", true, false, "HPabcdef...HHPabcT", ".HPabcdef--E.HPabcT");
-	privacyCase("again, before the tail is out", true, false, "HPabcdefTHHPabcT", ".HPabcdefTEHPabcTT");
+	privacyCase("again, before the end of the last is out", true, false, "HPabcdefTHHPabcT", ".HPabcdefE.HPabcTT");
 	privacyCase("in the hang of a call", true, true, "HHHPabcdefT", "E..HPabcdefT");
 	privacyCase("a clear one in the hang", false, true, "HHHabcdefT", "HHHabcdefT");
 }
