@@ -17,7 +17,7 @@ import json
 import sys
 
 DT_DATA_HEADER, DT_RATE_12 = 6, 7
-DPF_UDT, DPF_RESPONSE, DPF_UNCONFIRMED, DPF_CONFIRMED = 0, 1, 2, 3
+DPF_UDT, DPF_RESPONSE, DPF_UNCONFIRMED, DPF_CONFIRMED, DPF_RAW_SHORT = 0, 1, 2, 3, 14
 SAP_UDPIP_COMPRESSION, SAP_IP, SAP_SHORT_DATA = 3, 4, 10
 CRC9_MASK_RATE_12 = 0x0F0
 UDPC_PORTS = {1: 5016, 2: 5017, 98: 4007}     # port IDs (TS 102 361-3 Tables 7.17 / 7.18; 98: MOTOTRBO TMS)
@@ -60,6 +60,8 @@ def parse_header(h):
                    ns=(h[9] >> 4) & 7, fsn=h[9] & 0x0F)
     elif dpf == DPF_RESPONSE:
         out.update(blocks=h[8] & 0x7F, pad=0, response=h[9], cls=h[9] >> 6, type=(h[9] >> 3) & 7, status=h[9] & 7)
+    elif dpf == DPF_RAW_SHORT:  # R_HEAD: the blocks in 6 bits, the padding in bits
+        out.update(blocks=(h[0] & 0x30) | (h[1] & 0x0F), pad=h[9] >> 3)
     else:
         out.update(blocks=0, pad=0)
     return out
@@ -187,6 +189,9 @@ def _self_test():
     assert bytes.fromhex(p["payload"]) == bytes.fromhex("4f4452") and p["header_octets"] == 5, p
     assert p["said"] == 0 and p["daid"] == 0 and p["src_ip"] == "12.0.39.21" and p["dst_ip"] == "12.0.0.100", p
     assert decode_udp(3, bytes.fromhex("1234000000c35000a1") + b"x") == (50000, 161, b"x", 9)
+    # Raw short data (R_HEAD): 18 blocks, 5 octets of padding
+    r = parse_header(bytes([0x80 | 0x10 | DPF_RAW_SHORT, 0xA2, 0, 0, 9, 0, 0, 1, 1, 40, 0, 0]))
+    assert r["blocks"] == 18 and r["pad"] == 5 and r["sap"] == 10 and r["group"], r
     # A host's packet (SAID 1) to a talkgroup (DAID 2)
     assert ip_addresses({"sap": 3, "src": 0x989530, "dst": 9}, bytes.fromhex("0001120000")) == \
         {"said": 1, "daid": 2, "src_ip": "13.152.149.48", "dst_ip": "225.0.0.9"}

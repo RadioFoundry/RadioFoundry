@@ -461,10 +461,10 @@ ifneq ($(BOOT_KEPT),)
 LDFLAGS += -Wl,--defsym=__boot_kept=$(BOOT_KEPT)
 endif
 # Link time optimization: LTO=1 compiles our sources to GCC's IR and optimizes them together at the link (inlining and
-# dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A board's config.mk may default
-# it (some STM32 radios do: without it their images don't hold their features). LTO_3P=1 takes the
-# third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along: FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the
-# vectors and SystemInit are referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out:
+# dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A platform's config.mk may
+# default it, as the STM32F4's does. LTO_3P=1 takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along:
+# FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the vectors and SystemInit are
+# referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out, ours and third-party ones:
 # those with file-scope assembly, and the C library's hooks (syscalls.c). The link's code generation puts many functions
 # in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
 # the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
@@ -575,6 +575,7 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
 	-DRFOUNDRY_GIT_REPO=\"$(RFOUNDRY_GIT_REPO)\"
 ifeq ($(LTO),1)
 $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
+$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ)): CFLAGS_3P += -fno-lto
 endif
 
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
