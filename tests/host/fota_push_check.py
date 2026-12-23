@@ -213,7 +213,8 @@ def signature_checks(old, new):
             ("a hole in the padding", b"\0\1" + b"\xff" * (pad - 1) + b"\0\0" + t),
             ("block type 2", b"\0\2" + b"\xff" * pad + b"\0" + t),
             ("no DigestInfo", b"\0\1" + b"\xff" * (pad + 19) + b"\0" + t[19:]),
-            ("the hash alone", bytes(256 - 32) + t[19:]))
+            ("the hash alone", bytes(256 - 32) + t[19:]),
+            ("another hash's DigestInfo", b"\0\1" + b"\xff" * pad + b"\0" + t[:14] + b"\2" + t[15:]))
         for what, em in blocks:
             sig = pow(int.from_bytes(em, "big"), TEST_D, TEST_N).to_bytes(256, "big")
             st = sign(f, sig)
