@@ -33,10 +33,11 @@ typedef struct {
 	uint32_t tx_failed;		// transmissions the provider's path ended early
 } radio_air_counts_t;
 
-// Where the NXDN and YSF engines run: P25's memory while P25 idles, where the board's vocoder doesn't lend P25 its
-// own; else one block both share (radio_air_mem.c), as only one air mode runs at a time. *len: its size; NULL: none
-#if CONFIG_NXDN || CONFIG_YSF
+// Where the NXDN, YSF and D-STAR engines run: P25's memory while P25 idles, where the board's vocoder doesn't lend P25
+// its own; else one block they share (radio_air_mem.c), as only one air mode runs at a time. *len: its size; NULL: none
+#if CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
 #include "air/air_session.h"
+#include "hal_traits.h"
 // A board whose modem codes the DMR voice has no vocoder on the MCU to lend YSF's VW its memory. With RAM to spare
 // (BOARD_YSF_VW_OWN in its board.mk) the full-rate voice sits after the YSF engine in this block, which holds both.
 // Not given (the host tests): on
@@ -58,10 +59,31 @@ typedef struct {
 } radio_air_vw_mem_t;
 #endif
 
+// D-STAR's voice is always the MCU's codec on the PCM voice path (imbeVoice.h), in the memory the vocoder lends. A
+// board with no vocoder to lend (its modem codes the DMR voice and carries the PCM, RFOUNDRY_NO_PCM) has the path's
+// memory after the D-STAR engine in this block instead
+#define RADIO_AIR_DV_OWN	(CONFIG_DSTAR && CONFIG_IMBE && RFOUNDRY_NO_PCM)
+#if RADIO_AIR_DV_OWN
+#include "dstar/dstar_engine.h"
+#include "imbe/imbeVoice.h"
+#include "hal_dmr_modem.h"
+typedef struct {
+	dstar_engine_t eng;
+	imbe_voice_mem_t voice __attribute__((aligned(8)));
+	int16_t pcm[HAL_DMR_PCM_WORDS];	// the modem's PCM stream's block (radio_imbe.h)
+} radio_air_dv_mem_t;
+#endif
+
 void *radio_air_engine_mem(size_t *len);
 // That memory for an engine of `need` bytes; NULL: none, too small or not 8-aligned
 void *radio_air_engine_get(size_t need);
+// The engine's counters into *total. They restart with each engine (*base zeroed at its begin), so what moved since
+// the last look is added
+void radio_air_count(radio_air_counts_t *total, radio_air_counts_t *base, uint32_t rx_calls, uint32_t tx_calls,
+		     uint32_t tx_filler, const air_session_stats_t *a);
+#endif
 
+#if CONFIG_NXDN || CONFIG_YSF
 // The DMR side's voice path as NXDN and YSF use it (radio_air_voice.c): on receive voice_play.h (the MCU's vocoder,
 // or a modem that plays the voice itself, CAP_MODEM_VOICE), on transmit the MCU's encoder (ambeVoice.h) or the
 // modem's (hal_dmr_modem_t.rec_begin). open and close in the radio task, around the engine; the receive and the
@@ -78,11 +100,6 @@ bool radio_air_voice_tx_next(uint8_t *v);
 // at tx_clear, once the transmitter is off: ending it may restore codec outputs that share the modulator with the
 // samples still queued). false: the modem refused its encoder
 bool radio_air_voice_tx(bool on);
-
-// The engine's counters into *total. They restart with each engine (*base zeroed at its begin), so what moved since
-// the last look is added
-void radio_air_count(radio_air_counts_t *total, radio_air_counts_t *base, uint32_t rx_calls, uint32_t tx_calls,
-		     uint32_t tx_filler, const air_session_stats_t *a);
 #endif
 
 #endif

@@ -42,6 +42,7 @@ typedef struct {
 #include "radio/radio_p25.h"
 #include "radio/radio_nxdn.h"
 #include "radio/radio_ysf.h"
+#include "radio/radio_dstar.h"
 
 typedef enum {
 	RS_IDLE,	// receiving, squelch closed
@@ -74,7 +75,7 @@ typedef enum {
 	TXDENY_MODEM_VERSION,	// air modes: the modem's software version is unsupported (board_t.modem_version_unsupported)
 	TXDENY_NO_PA_CAL,	// the board refused and has no drive for this power level here (hal_radio_t.tx_drive_level 0)
 	TXDENY_UNLOCKED,	// the synthesizer has no lock on this channel (radio_view_t.rx_unlocked): it would key off frequency
-	TXDENY_NO_CALLSIGN,	// YSF: no callsign set (Settings > My radio > YSF callsign)
+	TXDENY_NO_CALLSIGN,	// YSF, D-STAR: no callsign set (Settings > My radio)
 } tx_deny_t;
 
 // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
@@ -588,6 +589,9 @@ typedef struct {
 #if CONFIG_YSF
 	radio_ysf_view_t ysf;	// YSF DN (docs/spec/ysf.md 5): the same
 #endif
+#if CONFIG_DSTAR
+	radio_dstar_view_t dstar;	// D-STAR DV (docs/spec/dstar.md 5): what was heard, what PTT sends
+#endif
 #if CONFIG_DMR_TRUNK
 	radio_t3_brief_t t3;
 #endif
@@ -604,7 +608,7 @@ typedef struct {
 #define RADIO_TEMP_RX_TONE	0x10u
 #define RADIO_TEMP_TS		0x20u	// DMR timeslot (radio_req_dmr_timeslot)
 #define RADIO_TEMP_CC		0x40u	// DMR color code (radio_req_dmr_color_code)
-#define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN <-> YSF (radio_req_mode)
+#define RADIO_TEMP_MODE		0x80u	// FM <-> DMR <-> P25 <-> NXDN <-> YSF <-> D-STAR (radio_req_mode)
 
 // view.split: on a duplex channel, a transmit and receive frequency other than the channel's, for now
 #define RADIO_SPLIT_OFF		0u	// the channel's own: through the repeater
@@ -736,9 +740,9 @@ void radio_req_reload(void);			// the settings' preferences changed (squelch, ma
 // Refused on DMR channels, while transmitting, and for tones tones_valid() rejects
 void radio_req_bandwidth(radio_bw_t bw);
 void radio_req_tone(uint8_t which, subtone_t tone);	// which: RADIO_TONE_TX, RADIO_TONE_RX or RADIO_TONE_BOTH
-#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN) or YSF
-// (CONFIG_YSF). On a channel a temporary change; in the VFO its own, kept with it (a saved P25, NXDN or YSF VFO comes back in its default
+#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
+// The current channel's or the VFO's mode (radio_mode_t): FM, DMR, P25 (CONFIG_P25), NXDN (CONFIG_NXDN), YSF
+// (CONFIG_YSF) or D-STAR (CONFIG_DSTAR). On a channel a temporary change; in the VFO its own, kept with it (a saved P25, NXDN or YSF VFO comes back in its default
 // mode where the build or the board doesn't run that mode). Refused while transmitting, in hotspot mode, in a listen
 // band, and for a mode the build, the board or the VFO doesn't have
 void radio_req_mode(uint8_t mode);
@@ -757,6 +761,12 @@ void radio_req_ysf_settings(const radio_ysf_settings_t *s);
 // A room command to the node (docs/spec/ysf.md 9; YSF_WX_*: arg the room ID for CONNECT, the first entry for ALL,
 // text for SEARCH). Sent as a short transmission on a YSF channel, refused as PTT would be (view.tx_deny says why)
 void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
+#endif
+#if CONFIG_DSTAR
+// D-STAR (radio_dstar.h): UR for the next transmission or for now, radio_dstar_ur_t; ref: the reflector and module for
+// RDSTAR_UR_LINK ("REF030C"), else NULL. Taken on a D-STAR channel only. BACK on Home (radio_req_clear_temporary)
+// drops it
+void radio_req_dstar_ur(uint8_t mode, const char *ref);
 #endif
 #if CONFIG_DMR
 void radio_req_reply_cancel(void);		// BACK on Home: end the DMR reply window

@@ -23,6 +23,12 @@ static int failures;
 void storage_lock(void) {}
 void storage_unlock(void) {}
 
+#if CONFIG_DSTAR
+// The board's air interface (core/radio/radio_dstar.c in the firmware): whether the radio runs kind 6 here
+static bool fits = true;
+bool radio_dstar_fits(void) { return fits; }
+#endif
+
 #define FLASH_SIZE	0x200000u
 
 static const hal_flash_map_t map = {
@@ -73,6 +79,13 @@ static void test_registry(void)
 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_DSTAR, .system = CODEPLUG_SYSTEM_NONE, .flags = CODEPLUG_TAG_TX };
 	CHECK(codeplug_tag_write(3, "DV Park", &t, NULL, 0));
 	CHECK(codeplug_channel(3, &c) && c.kind == CODEPLUG_KIND_DSTAR && !c.rx_only);
+#if CONFIG_DSTAR
+	// ... and so does a board whose air interface can't carry it
+	fits = false;
+	CHECK(!codeplug_kind_built(CODEPLUG_KIND_DSTAR) && strcmp(codeplug_kind_name(c.kind), "DV") == 0);
+	fits = true;
+	CHECK(codeplug_kind_built(CODEPLUG_KIND_DSTAR));
+#endif
 }
 
 #if CONFIG_DSTAR
