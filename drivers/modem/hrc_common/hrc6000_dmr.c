@@ -665,6 +665,10 @@ static void setup_burst(hrc6000_dmr_t *e, const dmr_tx_burst_t *b)
 			len = len < size ? len : size;
 		}
 		write_page2(e, 0x00, b->payload, len, size);
+		uint8_t f[4];
+		if (dmrFecPrivacyFieldOfHeader(kind, b->payload, b->len, f)) {
+			write_page2(e, P2_BURST_F, f, sizeof(f), sizeof(f));
+		}
 		if (kind == DMR_BURST_TERMINATOR_LC) {
 			uint8_t frame[DMR_VOICE_BYTES];
 			memcpy(frame, ambe_silence, sizeof(frame));

@@ -600,6 +600,19 @@ uint32_t dmrFecPrivacyField(uint8_t alg, uint8_t keyId)
 	return field;
 }
 
+bool dmrFecPrivacyFieldOfHeader(uint8_t kind, const uint8_t *payload, uint8_t len, uint8_t field[4])
+{
+	uint32_t f = 0;
+
+	if (kind != 0 && kind != 1)	// a PI header names the call's key, a voice LC header starts a call without one
+		return false;
+	if (kind == 0 && len >= 3 && payload[1] == 0x10)
+		f = dmrFecPrivacyField(payload[0], payload[2]);
+	for (int i = 0; i < 4; i++)
+		field[i] = (uint8_t)(f >> (24 - 8 * i));
+	return true;
+}
+
 uint16_t dmrFecPrivacyFieldInfo(uint32_t field)
 {
 	uint16_t info = 0;

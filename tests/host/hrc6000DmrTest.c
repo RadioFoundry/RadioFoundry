@@ -962,6 +962,33 @@ static void test_tx_burst_f(void)
 	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
 	CHECK(burst_f_writes(f) == 1 && memcmp(f, null_f, 4) == 0);
 	hrc6000_dmr_tx_abort(&eng);
+	for (int i = 0; i < 8 && hrc6000_dmr_is_transmitting(&eng); i++) {
+		int r50, r41;
+		tx_tick(12000000 + 30000u * (uint32_t)i, &r50, &r41);
+	}
+	drain();
+
+	// A repeated AES call: its PI header, sent during the transmission, names the key; the next call's LC header ends it
+	dmr_tx_burst_t p = mk(DMR_BURST_PI_HEADER, 0, true);
+	const dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, true);
+	bool named = false, ended = false;
+	p.payload[0] = 0x25;
+	p.payload[1] = 0x10;
+	p.payload[2] = 1;
+	p.len = 12;
+	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 0, DMR_ACCESS_IMPOLITE));
+	CHECK(hrc6000_dmr_tx_queue(&eng, &p) && hrc6000_dmr_tx_queue(&eng, &h));
+	for (int i = 0; i < 8; i++) {
+		int r50, r41;
+		tx_tick(15000000 + 30000u * (uint32_t)i, &r50, &r41);
+		if (burst_f_writes(f) == 1) {
+			ended = named && memcmp(f, null_f, 4) == 0;
+			named = named || memcmp(f, field, 4) == 0;
+		}
+		drain();
+	}
+	CHECK(named && ended);
+	hrc6000_dmr_tx_abort(&eng);
 	drain();
 }
 

@@ -599,7 +599,7 @@ static void test_cc_restore(void)
 // Voice burst F's embedded field (set_burst_f): in the TX RAM before key-up, for that over alone
 static void test_tx_burst_f(void)
 {
-	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 };	// ALG 0x25, key ID 1, as measured on air
+	static const uint8_t field[4] = { 0x44, 0x42, 0x88, 0x81 }, null_f[4];	// ALG 0x25, key ID 1, as measured on air
 	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
 
 	setup();
@@ -615,7 +615,18 @@ static void test_tx_burst_f(void)
 
 	// The next over without a call (a repeat, a hotspot's): the chip's filler, not the last over's key
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x02);
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(&buf[C7_TX_RAM + 0x29], null_f, 4) == 0);
+
+	// A repeated AES call: its PI header, sent during the transmission, names the key; the next call's LC header ends it
+	const dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 12 };
+	const dmr_tx_burst_t p = { .kind = DMR_BURST_PI_HEADER, .len = 12, .payload = { 0x25, 0x10, 1 } };
+	CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, &p) && hrc7000_dmr_tx_queue(&eng, &h));
+	bool named = false;
+	for (int i = 0; i < 10; i++) {
+		tick(true);
+		named = named || memcmp(&buf[C7_TX_RAM + 0x29], field, 4) == 0;
+	}
+	CHECK(named && memcmp(&buf[C7_TX_RAM + 0x29], null_f, 4) == 0);
 	hrc7000_dmr_tx_abort(&eng);
 	for (int i = 0; i < 8 && hrc7000_dmr_is_transmitting(&eng); i++)
 		tick(true);
@@ -623,7 +634,7 @@ static void test_tx_burst_f(void)
 	hrc7000_dmr_set_burst_f(&eng, field);
 	hrc7000_dmr_set_burst_f(&eng, NULL);
 	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
-	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x02);
+	CHECK(REG(C7_VOICE_EMB_CTRL) == 0x00 && memcmp(&buf[C7_TX_RAM + 0x29], null_f, 4) == 0);
 }
 
 static void test_tx(void)

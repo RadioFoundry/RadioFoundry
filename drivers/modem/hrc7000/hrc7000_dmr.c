@@ -451,6 +451,11 @@ static void arm(hrc7000_dmr_t *e, const dmr_tx_burst_t *b)
 			break;
 		}
 		write_tx_ram(e, buf, n);
+		uint8_t f[4];
+		if (dmrFecPrivacyFieldOfHeader(kind, b->payload, b->len, f)) {
+			for (uint8_t i = 0; i < 4; i++)
+				e->dev->buf[C7_TX_RAM + 0x29u + i] = f[i];
+		}
 		w(e, C7_LAYER2_SEND_TYPE, hrc7000_dmr_send_type(kind, 0, false));
 		if (kind == DMR_BURST_VOICE_LC_HEADER || kind == DMR_BURST_PI_HEADER) {
 			e->last_hdr = *b;
@@ -1280,11 +1285,9 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		// Burst F's field for the whole over, set before key-up: our TX RAM 0x29-0x2C (an encrypted over's ALG / key
 		// ID) or the RC encoder's (2.8). Written at the first burst F instead, the chip dropped that burst and the over
 		// slipped 81.6 ms (measured on the SDR bench)
-		if (e->burst_f_set) {
-			for (uint8_t i = 0; i < 4; i++)
-				e->dev->buf[C7_TX_RAM + 0x29u + i] = e->burst_f[i];
-		}
-		w(e, C7_VOICE_EMB_CTRL, e->burst_f_set ? 0x00 : 0x02);
+		for (uint8_t i = 0; i < 4; i++)
+			e->dev->buf[C7_TX_RAM + 0x29u + i] = e->burst_f_set ? e->burst_f[i] : 0;
+		w(e, C7_VOICE_EMB_CTRL, 0x00);	// from the TX RAM all over: a PI header sent changes it there (arm)
 		e->burst_f_set = false;	// this over's alone: a repeat or a hotspot's transmission after it has no key
 		// Through a repeater (a CACH on air): the slot from the TC lock. Aligned to a direct mode station, BS sync
 		// too when no CACH came with it: the slot its bursts came in (issue 928: the lock never came, refused)
