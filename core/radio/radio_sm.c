@@ -309,6 +309,12 @@ static void beep(radio_sm_t *sm, uint8_t b)
 	if (radio_tone_off(sm->set.tones_off, b)) {
 		return;		// Settings > Sound turned it off (the codeplug's settings area)
 	}
+#if RFOUNDRY_BEEP_BEFORE_KEY
+	const hal_audio_t *a = board.audio;
+	if (sm->view.state == RS_TX && a != NULL && a->speaker_blocked != NULL && a->speaker_blocked()) {
+		return;		// nothing of it would sound, and the amplifier's switching would reach the microphone
+	}
+#endif
 	beep_play((beep_t)b, beep_level_now(sm), beep_shared_now());
 #else
 	(void)sm;
@@ -1918,29 +1924,33 @@ static void tx_timer(radio_sm_t *sm, uint32_t now_ms)
 #define PREKEY_MAX_MS		1200u
 
 #if PREKEY || (CONFIG_DMR && RFOUNDRY_BEEP_BEFORE_KEY)
+#if CONFIG_BEEP
+static bool spk_off_due;	// the talk permit plays: the speaker's route closes and settles before the key-up (spk_off_ms)
+static uint32_t spk_down_ms;	// since when it is closed, 0: not seen closed yet
+#endif
+
 // A beep is playing or its audio is still in the board's buffers: a hold before keying waits for it, so none of it is
 // left to reach the modulator or the microphone
-static bool spk_off_due;	// the talk permit plays: its route closes and settles before the key-up (spk_off_ms)
 static bool permit_busy(void)
 {
 #if CONFIG_BEEP
-	static uint32_t down_ms;
 	const hal_audio_t *a = board.audio;
 	if (beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending())) {
+		spk_down_ms = 0;
 		return true;
 	}
-	if (a == NULL || a->spk_off_ms == 0) {
+	if (!spk_off_due || a == NULL || a->spk_off_ms == 0) {
 		return false;
 	}
-	if (spk_off_due) {
-		if (beep_route_up(voice_streaming())) {
-			beep_route_end();
-			return true;
-		}
-		spk_off_due = false;
-		down_ms = hal_millis();
+	if (beep_route_up(voice_streaming())) {	// the talk permit's, or a key beep's in the wait
+		beep_route_end();
+		spk_down_ms = 0;
+		return true;
 	}
-	return hal_millis() - down_ms < a->spk_off_ms;
+	if (spk_down_ms == 0) {
+		spk_down_ms = hal_millis();
+	}
+	return hal_millis() - spk_down_ms < a->spk_off_ms;
 #else
 	return false;
 #endif
@@ -2006,6 +2016,7 @@ static void permit_play(radio_sm_t *sm)
 #if CONFIG_BEEP
 #if RFOUNDRY_BEEP_BEFORE_KEY
 	spk_off_due = !permit_on_air() && beep_busy();	// not at volume 0
+	spk_down_ms = 0;
 #endif
 	permit_mute_set(permit_on_air() && beep_busy());
 #endif
@@ -2014,6 +2025,19 @@ static void permit_play(radio_sm_t *sm)
 
 // --- DMR: the call stack on DMR channels (core/dmr/call), voice through core/dmr/ambe ---
 #if CONFIG_DMR
+// Before a step of the stack that can start our voice: dmr_follow plays the talk permit only after it. radio_sm_poll
+// ends the mute if none came
+static void permit_mute_arm(const radio_sm_t *sm)
+{
+#if CONFIG_BEEP
+	if (sm->ptt && sm->view.dmr.state != RDMR_TX && permit_on_air() && permit_on(sm)) {
+		permit_mute_set(true);
+	}
+#else
+	(void)sm;
+#endif
+}
+
 static void add_name(radio_sm_t *sm, const contact_t *c)
 {
 	if (sm->name_count >= RADIO_NAMES_MAX || c->name[0] == '\0') {
@@ -3123,6 +3147,7 @@ static void dmr_ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	dmr_gps_tx(sm, now_ms);
 #endif
 	sig_air_dmr(sm, SIG_EV_BEGIN);
+	permit_mute_arm(sm);
 	dmr_call_ptt(true);
 	dmr_call_poll(now_ms);
 	dmr_follow(sm, now_ms);
@@ -11580,6 +11605,7 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #endif
 #if CONFIG_DMR
 	if (sm->dmr_running) {
+		permit_mute_arm(sm);
 		dmr_call_poll(now_ms);
 		dmr_follow(sm, now_ms);
 		one_shot_follow(sm, now_ms);

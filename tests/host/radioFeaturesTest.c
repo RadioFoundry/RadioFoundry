@@ -5743,6 +5743,7 @@ static void test_sig_dmr_air(void)
 }
 
 static void no_wake_listen(bool listen) { (void)listen; }
+static bool spk_gone(void) { return true; }
 
 static void test_dmr_permit_before_key(void)
 {
@@ -5796,6 +5797,32 @@ static void test_dmr_permit_before_key(void)
 		req(RREQ_PTT, 0);
 		run(1000);
 	}
+	// A key beep in that wait opens the route again: closed again, and the whole wait from there
+	req(RREQ_PTT, 1);
+	for (int i = 0; i < 100 && (beep_busy() || aud.pcm); i++) {
+		run(5);
+	}
+	run(30);
+	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && !aud.pcm);
+	req(RREQ_BEEP, BEEP_KEY);
+	uint32_t down = 0;
+	for (int i = 0; sm.view.dmr.state != RDMR_TX && i < 200; i++) {
+		down = aud.pcm ? 0 : down + 5;
+		run(5);
+	}
+	CHECK(sm.view.dmr.state == RDMR_TX && down >= 60 && down <= 75);
+	// A beep in the over, where the board drops the speaker's audio, doesn't route the speaker: nothing would sound
+	fake_audio.speaker_blocked = spk_gone;
+	req(RREQ_BEEP, BEEP_KEY);
+	bool routed = false;
+	for (int i = 0; i < 40; i++) {
+		run(5);
+		routed = routed || aud.pcm;
+	}
+	CHECK(sm.view.dmr.state == RDMR_TX && !routed);
+	fake_audio.speaker_blocked = NULL;
+	req(RREQ_PTT, 0);
+	run(1000);
 	fake_audio.spk_off_ms = 0;
 
 	// Talk permit off (the stack is configured again): no hold, no beep
