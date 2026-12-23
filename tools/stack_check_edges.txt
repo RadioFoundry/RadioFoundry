@@ -38,9 +38,6 @@ call enter_stage @boot_stage
 # walk: check the reason still holds when adding a call.
 # vPortYield (C-SKY port, assembly): saves the 17-word frame the port overhead already counts
 lib vPortYield 0
-# newlib's strstr takes its table-driven path (1 KB of stack on C-SKY) only for needles of 32 characters or more;
-# every strstr in RadioFoundry searches for a short literal
-lib two_way_long_needle 0
 # Floating point conversions (%e %f %g) only: RadioFoundry formats with %d and %s (snprintf in core/dmr). Without them the
 # C-SKY newlib's snprintf needs about 0.6 KB, with them 2 KB
 lib _dtoa_r 0
