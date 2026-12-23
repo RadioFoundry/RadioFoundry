@@ -7,8 +7,8 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
 
 - **Bytes** = default image minus the image with that switch off (`tools/ci.sh` builds each switch off), flash bytes.
   A parent switch's figure includes its children (turning `FM` off also drops VOX, APRS, ...).
-- Figures from `tools/ci.sh` at 7ba8949c, GCC 15, each radio's default build: link time optimization on (`LTO=1`;
-  the MD-380 also `LTO_3P=1`) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
+- Figures from `tools/ci.sh` at 7ba8949c, GCC 15, each radio's default build at that commit: link time optimization on
+  (`LTO=1`; the MD-380 also `LTO_3P=1`, now the default on every STM32F4 radio) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
   figures are approximate.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
   - MD-380: default image 575,736 B of its 848 KB app region (sectors 3-10).
