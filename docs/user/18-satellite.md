@@ -22,7 +22,8 @@ TLEs and verifies their epochs. The page can push directly over USB/serial or cr
 Direct push requires a supported browser and a secure context (HTTPS or localhost).
 After an install or update, the web flasher offers this page when the installed build reports satellite support.
 
-Install only the catalog IDs you choose. Repeat `--id` or separate IDs with commas:
+Install only the catalog IDs you choose. Repeat `--id` or separate IDs with commas. An ID from 100000 can be given as
+the number or in the form the TLE lines show it, so `--id 101101` and `--id A1101` select the same satellite:
 
 ```sh
 python tools/satellite_tle.py sync --source amsat --id 25544,43017
