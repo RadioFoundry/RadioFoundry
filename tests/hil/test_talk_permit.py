@@ -28,7 +28,10 @@ def can_tx(radio, mode):
         skip("no_hw", f"the radio's air interface can't transmit {mode.upper()}")
     if v.get("p25v.built") == "0":
         skip("not_built", "built without CONFIG_IMBE (p25v.built=0): PTT is refused")
-    if mode == "ysf" and v.get("ysf.callsign") in (None, "", "-"):
+    vw = mode == "ysf" and v.get("ysf.run.tx_vw", v.get("ysf.tx_vw")) == "1"     # full rate: the P25 codec's
+    if mode != "p25" and not vw and radio.view(["dmr"]).get("dmr.codec") != "1":
+        skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): PTT is refused")
+    if mode == "ysf" and not v.get("ysf.callsign"):
         skip("state", "the radio has no YSF callsign: PTT is refused (ysf.md 5.2)")
 
 
@@ -70,10 +73,12 @@ def test_talk_permit_air(radio, pytestconfig, mode):
             now = as_int(radio.view().get("beep.played")) or 0
             time.sleep(max(0.0, PTT_S - 0.3))
         finally:
-            L.ptt(False)
-            radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
-            if silent:
-                L.volume(back)
+            try:
+                L.ptt(False)
+                radio.wait_for(lambda x: x.get("state") != "tx", timeout=3, what="TX ended")
+            finally:
+                if silent:
+                    L.volume(back)
     print(f"{mode}: state {on_air.get('state')}, beep.played +{now - played}")
     assert now - played == 1, f"{now - played} beeps by the time the radio was on air, not the talk permit's one " \
                               "(is Settings > Talk permit off, or a start tone set?)"
