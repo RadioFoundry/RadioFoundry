@@ -102,6 +102,8 @@ static const fd6818_rx_band_t rx_band_default[] = {
 
 static const regval_t rx_default[] = { { 0x30, FD6818_STATE_RX } };
 static const regval_t tx_default[] = { { 0x30, FD6818_STATE_TX } };
+// P25 and NXDN: the TX DC filter back at 15 Hz. They are continuous, and their transmit path was measured with it
+static const fd6818_regval_t air_default[] = { { 0x7E, 0xB03F } };
 static const regval_t fm_tx_prepare_default[] = { { 0x3F, 0x0000 }, { 0x40, 0x34EA }, { 0x37, 0x1D0F } };
 
 const fd6818_variant_t fd6818_variant_default = {
@@ -117,6 +119,7 @@ const fd6818_variant_t fd6818_variant_default = {
 	.park_10hz = 14400000u,
 	.r40_tx = 0x3400u,
 	.rx_band = rx_band_default, .rx_band_n = (uint8_t)TBL_N(rx_band_default),
+	.air = air_default, .air_n = TBL_N(air_default),
 };
 
 const fd6818_rx_band_t *fd6818_rx_band(const fd6818_variant_t *v, uint32_t freq_10hz)

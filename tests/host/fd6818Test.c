@@ -867,14 +867,21 @@ static void test_air_words(void)
 	CHECK(chip.regs[0x48] == 0xB2F8 && fd6818_dmr_bw(&dev) == 0x3048);
 	fd6818_set_air(&dev, FD6818_AIR_OFF);
 	CHECK(chip.regs[0x7E] == 0xB027);
-	chip.n = 0;
-	// The others have no words of their own
-	const fd6818_variant_t *none[] = { &fd6818_variant_default, &fd6818_variant_b };
-	for (int i = 0; i < 2; i++) {
-		fd6818_attach_variant(&dev, bus(), none[i]);
-		fd6818_set_air(&dev, FD6818_AIR_C4FM);
-		CHECK(chip.n == 0 && fd6818_dmr_bw(&dev) == none[i]->bw_dmr);
+	// Set-up A: the TX DC filter alone, and the DMR receive filter
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_default);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	CHECK(chip.regs[0x7E] == 0xB027);
+	for (fd6818_air_t a = FD6818_AIR_C4FM; a <= FD6818_AIR_OTHER; a++) {
+		fd6818_set_air(&dev, a);
+		CHECK(chip.regs[0x7E] == 0xB03F && chip.regs[0x48] == 0xBBB8 && fd6818_dmr_bw(&dev) == 0x4048);
 	}
+	fd6818_set_air(&dev, FD6818_AIR_OFF);
+	CHECK(chip.regs[0x7E] == 0xB027);
+	chip.n = 0;
+	// The plain set-up B has no words of its own
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b);
+	fd6818_set_air(&dev, FD6818_AIR_C4FM);
+	CHECK(chip.n == 0 && fd6818_dmr_bw(&dev) == fd6818_variant_b.bw_dmr);
 }
 #endif
 

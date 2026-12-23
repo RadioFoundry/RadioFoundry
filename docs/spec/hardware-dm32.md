@@ -716,7 +716,8 @@ of 105:
 
 Errors left between 30 and 480 Hz were single bits, mostly in a burst's first symbol. 120 Hz is the only cutoff with no
 bit error in any run. Bypassed, the modem's DC reached the modulator. These are set-up A's. Set-up B (8.10) takes the same
-7E=B027 in DMR, not measured there.
+7E=B027 in DMR, not measured there. A P25 or NXDN session sets 7E=B03F (15 Hz) on both set-ups: those modes send
+continuously, and their transmit path (8.11) was measured with it.
 
 **AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
 73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
@@ -1236,8 +1237,8 @@ ones (`fd6818_set_air`), and the DMR ones return when it closes:
 
 They were found on radios with the newer section (user). Scanning P25 for half an hour beside a radio with the classic
 section, one with these words decoded 38 calls to its 42 and 7074 voice frames to its 7209. Not checked on a
-RadioFoundry test radio. The 0x7E word is for transmit: P25 and NXDN are continuous, and the transmit path of 8.11 was
-measured with it. A transmission keeps 0x43 = 0x3048, and the session's word returns with receive.
+RadioFoundry test radio. The 0x7E word is for transmit, and set-up A takes it too (8.2). A transmission keeps
+0x43 = 0x3048, and the session's word returns with receive.
 
 **Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
 and NXDN receive from, isn't measured. RadioFoundry takes it as flat: the inverse it applies on set-up A was measured
