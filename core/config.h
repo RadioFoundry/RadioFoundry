@@ -434,10 +434,10 @@
 #ifndef CONFIG_IMBE
 #define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF || CONFIG_DSTAR)
 #endif
-// Derived: the full-rate codec itself behind that voice path, with the modes whose frames it codes. D-STAR alone
-// brings the path with the 2400 bit/s codec only
+// Derived: the full-rate codec itself behind that voice path. Off only where D-STAR is the path's one user: it brings
+// the path with the 2400 bit/s codec alone
 #ifndef CONFIG_IMBE_FULL
-#define CONFIG_IMBE_FULL		(CONFIG_IMBE && (CONFIG_P25 || CONFIG_YSF))
+#define CONFIG_IMBE_FULL		(CONFIG_IMBE && (CONFIG_P25 || CONFIG_YSF || !CONFIG_DSTAR))
 #endif
 // The 2400 bit/s MBE voice codec (core/mbe/mbe2400.h), compatible with D-STAR's voice frames; MBE is on with it too
 #ifndef CONFIG_MBE2400

@@ -265,6 +265,16 @@ p25p2Test: p25p2Test.c $(P25P2) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/a
 TESTS   += imbeVoiceTest
 imbeVoiceTest: imbeVoiceTest.c $(CORE)/imbe/imbeVoice.c $(CORE)/imbe/imbeVoice.h $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/miclimit.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_IMBE=1 -o $@ imbeVoiceTest.c $(CORE)/imbe/imbeVoice.c $(MBE) -lm
+# The same path on the 2400 bit/s codec (D-STAR's voice): beside the full-rate codec, and as a build with D-STAR alone
+# has it, without (none of the full-rate codec's files linked)
+TESTS   += imbeVoice2400Test imbeVoice2400OnlyTest
+MBECORE := $(filter-out $(CORE)/mbe/imbe_%.c,$(MBE))
+imbeVoice2400Test: imbeVoice2400Test.c $(CORE)/imbe/imbeVoice.c $(CORE)/imbe/imbeVoice.h $(MBE) $(MBE2400) $(FEC) $(wildcard $(CORE)/mbe/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_IMBE=1 -DCONFIG_IMBE_FULL=1 -DCONFIG_MBE2400=1 -o $@ imbeVoice2400Test.c \
+		$(CORE)/imbe/imbeVoice.c $(MBE) $(MBE2400) $(FEC) -lm
+imbeVoice2400OnlyTest: imbeVoice2400Test.c $(CORE)/imbe/imbeVoice.c $(CORE)/imbe/imbeVoice.h $(MBECORE) $(MBE2400) $(FEC) $(wildcard $(CORE)/mbe/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_IMBE=1 -DCONFIG_IMBE_FULL=0 -DCONFIG_MBE2400=1 -o $@ imbeVoice2400Test.c \
+		$(CORE)/imbe/imbeVoice.c $(MBECORE) $(MBE2400) $(FEC) -lm
 
 # The fixed-point kernels the signal code shares (core/dsp/fxp.h)
 TESTS   += fxpTest
@@ -372,6 +382,8 @@ run: $(TESTS)
 	./p25TrunkTest
 	./p25p2Test
 	./imbeVoiceTest
+	./imbeVoice2400Test
+	./imbeVoice2400OnlyTest
 	./hrc6000AirTest
 	./radioKeysTest
 	./zoneShareTest

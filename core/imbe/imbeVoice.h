@@ -27,8 +27,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "hal_audio.h"
+#include "config.h"
 #include "../mbe/imbe.h"
 #include "../mbe/mbe_est.h"
+#if CONFIG_MBE2400
+#include "../mbe/mbe2400.h"
+#endif
 
 #define IMBE_VOICE_QUEUE	32	// frames (640 ms), power of two: two of P25's LDUs and room for jitter
 #define IMBE_VOICE_PRIME_MAX	(IMBE_VOICE_QUEUE / 2)
@@ -55,7 +59,14 @@ typedef struct {
 	imbe_voice_entry_t q[IMBE_VOICE_QUEUE];
 	imbe_voice_tx_entry_t tq[IMBE_VOICE_TX_QUEUE];
 	mbe_est_state_t est;
+#if CONFIG_MBE2400
+	union {
+		imbe_dec_state_t st;
+		mbe2400_state_t st24;	// the 2400 bit/s codec's, when the path runs it (imbeVoiceBegin2400)
+	};
+#else
 	imbe_dec_state_t st;
+#endif
 	mbe_params_t pr;
 	mbe_state_t ms;
 	mbe_frame_t prev, cur;
@@ -92,6 +103,12 @@ void imbeVoiceInit(const hal_audio_t *audio);
 // (imbeVoiceStart). prime: frames queued before a call plays, 1..IMBE_VOICE_PRIME_MAX;
 // tx_depth: encoded frames held for the engine at most, 1..IMBE_VOICE_TX_QUEUE
 void imbeVoiceBegin(imbe_voice_mem_t *mem, uint8_t prime, uint8_t tx_depth);
+#if CONFIG_MBE2400
+// The same path on the 2400 bit/s codec (core/mbe/mbe2400.h: D-STAR's voice) until imbeVoiceEnd: frames are
+// MBE2400_BYTES, carried in the first bytes of the IMBE_BYTES the frame calls take; errs is not used (the codec's
+// frame carries its own FEC)
+void imbeVoiceBegin2400(imbe_voice_mem_t *mem, uint8_t prime, uint8_t tx_depth);
+#endif
 void imbeVoiceStart(void);
 // Radio task, every tick while it runs: starts the audio stream once a call is heard, or at once where the stream is
 // slow to start (hal_audio_t.slow_start: the start is retried until the provider takes it)
