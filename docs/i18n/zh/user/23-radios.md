@@ -533,7 +533,7 @@ GPS 模块在启动时检查：若 5 秒内应答，电台就有 GPS（APRS 位�
 | 电台 | 状态 |
 |---|---|
 | TYT MD-9600、Retevis RT90（移动台） | 进行中（[#112](https://github.com/radiofoundry/radiofoundry/pull/112)）。使用同一 STM32F405 和 HR_C6000 组合的移动台，带 SKY72310 合成器（较旧板子）和 128x64 单色 LCD。 |
-| Radioddity GD-77、TYT MD-760 | 开发中。界面、按键、电源、FM 和 DMR 已编写；当前构建尚未在电台上运行，发射保持关闭。请勿将此固件安装到宝锋 DM-1801、DM-860、RD-5R 或 GD-77S 上：它们的接线不同，电台可能无法开机，发射级也可能自行开启。 |
+| Radioddity GD-77、TYT MD-760 | 开发中。界面、按键、电源、FM 和 DMR 已编写；当前构建尚未在电台上运行，发射保持关闭。请勿将此固件安装到宝锋 DM-1801、DM-860、RD-5R 或 GD-77S 上：DM-1801 和 DM-860 的接线不同，其余型号的接线尚未核实，电台可能无法开机，发射级也可能自行开启。 |
 | Radioddity GD-88 | 进行中（[#132](https://github.com/radiofoundry/radiofoundry/pull/132)）。HR_C7000 平台上的双接收机（芯片数量尚未确认）；应可复用 DM-32UV 移植的大部分内容。 |
 | Anytone AT-D868UV / AT-D878UV / AT-D878UVII Plus、BTECH DMR-6X2、Alinco DJ-MD5、Radioddity GD-AT10G | 计划中。新平台（GD32F30x）和新 DMR 芯片（SCT3258，自行运行声码器），因此它开启 Anytone 系列（[hardware-anytone.md](../spec/hardware-anytone.md)）。 |
 | Radioddity DB40-D、Kydera CDR-700UV（移动台） | 计划中。需要硬件。两颗 HR_C7000 级处理器（A 和 B），与 GD-88 类似，因此跟随 GD-88 移植。 |

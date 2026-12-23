@@ -199,8 +199,9 @@ static void test_audio_switches(void)
 	CHECK(!pin[SPK_FM] && pin[MIC_DMR] && !pin[AMP]);
 	gd77_radio.audio(true);
 	CHECK(!pin[AMP]);
+	CHECK(c6k[4][0xE0] == 0x8B);	// DMR entry turns on one line output of the two
 	gd77_speaker_pcm(true);
-	CHECK(pin[AMP] && !pin[SPK_FM] && pin[MIC_DMR]);
+	CHECK(pin[AMP] && !pin[SPK_FM] && pin[MIC_DMR] && c6k[4][0xE0] == 0x9B);
 	gd77_speaker_pcm(false);
 	gd77_radio.audio(false);
 	gd77_radio.set_mode(RADIO_MODE_FM);
@@ -303,6 +304,7 @@ int main(void)
 	pin[RED] = pin[GREEN] = false;
 	gd77_radio.init();
 	CHECK(tx_quiet() && !pin[RX_UHF] && !pin[RX_VHF] && !pin[AMP] && pin[SPK_FM] && !pin[MIC_DMR]);
+	CHECK(bias_is(GD77_CAL_DEF_BIAS, GD77_CAL_DEF_OFFSET));	// what the chip's set-up writes is the fallback
 	test_audio_switches();
 	test_rx_paths_and_bias();
 	test_leds();
