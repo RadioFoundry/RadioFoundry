@@ -89,8 +89,37 @@ typedef struct {
 
 static const int16_t eq_flat = EQ_ONE;
 
+#if CONFIG_DSTAR
+// Gaussian at BT 0.5 (D-STAR, JARL 4.1.1): a one-symbol rectangle through the Gaussian filter. Two symbols each side:
+// past 1.5 its taps round to 0
+#define AIR_PULSE_GAUSS_SPAN	2
+#define AIR_PULSE_GAUSS_TAPS	(2 * AIR_PULSE_GAUSS_SPAN * AIR_PULSE_OSR + 1)
+static const int16_t pulse_gauss50[AIR_PULSE_GAUSS_TAPS] = {
+	0, 0, 0, 0, 0, 1, 6, 21, 68, 193, 485, 1075,
+	2110, 3690, 5783, 8191, 10596, 12673, 14206, 15116, 15414, 15116, 14206, 12673,
+	10596, 8191, 5783, 3690, 2110, 1075, 485, 193, 68, 21, 6, 1,
+	0, 0, 0, 0, 0,
+};
+#endif
+
+// A pulse's symbols each side of its center
+static uint8_t pulse_span(const air_profile_t *p)
+{
+#if CONFIG_DSTAR
+	if (p->shape == AIR_SHAPE_GAUSS)
+		return AIR_PULSE_GAUSS_SPAN;
+#else
+	(void)p;
+#endif
+	return AIR_PULSE_SPAN;
+}
+
 static const int16_t *pulse_of(const air_profile_t *p)
 {
+#if CONFIG_DSTAR
+	if (p->shape == AIR_SHAPE_GAUSS && p->shape_param == 50)
+		return pulse_gauss50;
+#endif
 	if (p->shape == AIR_SHAPE_C4FM && p->shape_param == 20)
 		return pulse_c4fm;
 	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20)
@@ -171,7 +200,7 @@ bool air_softmodem_tx_open(air_softmodem_tx_t *m, const air_profile_t *p, const 
 	m->span = (uint8_t)(AIR_SOFTMODEM_TX_COEFS / m->sps);
 	r.pulse = pulse_of(p);
 	r.step = (uint8_t)(AIR_PULSE_OSR / m->sps);
-	r.center = (int16_t)(AIR_PULSE_SPAN * m->sps);
+	r.center = (int16_t)(pulse_span(p) * m->sps);
 	r.npulse = (int16_t)(2 * r.center + 1);
 	r.eq = bb->tx_eq ? bb->tx_eq : &eq_flat;
 	r.eq_n = (int16_t)(bb->tx_eq ? bb->tx_eq_n : 1);
