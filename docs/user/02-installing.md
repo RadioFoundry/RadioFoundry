@@ -429,6 +429,7 @@ installer's first page and pick the radio. On a radio the installer programs thr
 the installer restarts it into normal mode; for the others the page says how to restart it by hand. When you connect
 again and the loader is already running (after a page reload, in a new tab or for another task), the installer finds
 the loader and offers **Continue**, and **Restart Radio** next to it when the radio's firmware is complete.
+On a radio with two chips, the firmware of both must be complete.
 If the loader does not answer at all, turn the radio off and on; if the power switch does nothing, take the battery out
 for a few seconds.
 

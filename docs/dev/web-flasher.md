@@ -776,6 +776,12 @@ answers again. The sequence also goes out before the page listens for the boot R
 in the same way. The second SoC stays in its BL2 until the radio is switched off, so Restart Radio restarts the first
 one only, and the page then asks for the radio to be turned off and on (`secondWaits`).
 
+The first SoC's loader can also answer directly while the second SoC is still in a loader, because an earlier visit ended
+the pass-through. The page therefore asks the second SoC through a short pass before it offers a restart (`askSecond`).
+This pass sends only a HELLO, so a second SoC that runs its firmware goes on with it. If the second SoC can't be asked,
+the step ends with the error and Try Again. While the second SoC has no complete firmware, `restartRadio` refuses every
+restart, also the one after a backup.
+
 A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
 listening.
 After `connectLimits.restartWait` (60 s) of restarts, the step ends with a message that the radio restarted at every
