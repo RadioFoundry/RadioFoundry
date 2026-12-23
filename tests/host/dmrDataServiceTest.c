@@ -1824,7 +1824,23 @@ static void testConfirmedRx(void)
 	runMainTask(200);
 	CHECK(lastTxCount == 1 && lastTx[0].payload[9] == DMR_RESPONSE_NACK_CRC(0));
 
+	// Too long for us (45 blocks at rate 3/4): one receive error after the stall, no answer
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_B, pdu, sizeof(pdu), DMR_TYPE_RATE_3_4, 1, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+	b[0].payload[8] = (b[0].payload[8] & 0x80) | 45;
+	for (unsigned crc = 0; crc <= 0xFFFF; crc++)
+	{
+		b[0].payload[10] = crc >> 8;
+		b[0].payload[11] = crc & 0xFF;
+		if (dmrDataCheckCRC16(b[0].payload, 0xCC)) break;
+	}
 	dmrDataServiceGetStats(&st);
+	uint32_t errors = st.rxCrcErrors;
+	lastTxCount = 0;
+	rxBursts(b, n);
+	runMainTask(CNF_RX_STALL_MS + 200);
+	dmrDataServiceGetStats(&st);
+	CHECK(lastTxCount == 0 && st.rxCrcErrors == errors + 1);
+
 	CHECK(st.rxSacksSent - st0.rxSacksSent == 4 && st.rxNacksSent - st0.rxNacksSent == 1 &&
 	      st.rxConfirmedDuplicates - st0.rxConfirmedDuplicates == 1);
 	decodeTx = true;

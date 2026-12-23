@@ -365,9 +365,8 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
 - After a data header with A set (response requested), the chip reports every data block as a confirmed one: it clears
   the 9 bits it takes for the serial number's CRC-9 (octet 0 bit 0 and octet 1) and keeps the rest. In a confirmed
   packet PROP bit 6 marks a doubtful block, good ones among them, and the serial number (kept) places it (`dmr-data.md`
-  12.3). In
-  a defined short data packet with a response requested (an ETSI text message asking for an ACK) those bits are user
-  data instead, so its CRC-32 fails. The same message without A decodes. No setting in the Packet Interface document
+  12.3). In a defined short data packet with a response requested (an ETSI text message asking for an ACK) those bits
+  are user data instead, so its CRC-32 fails. The same message without A decodes. No setting in the Packet Interface document
   changes this. The stack recovers the bits of a rate 1/2 packet of up to 3 blocks (`dmr-data.md` 5.2); a longer one
   is lost. Some chips also fail such a packet's last block (PROP bit 6): outside base station sync without a CACH, the
   engine passes a failed data block to the stack, which checks the packet's own CRC-32.

@@ -669,6 +669,31 @@ static void testMixedBlockRates(void)
 		dmrDataRxRetryFlags(flags);
 		CHECK(flags[0] == 0xFB);
 	}
+	// Bad, then lost twice: the same bad data doesn't count again
+	for (int t = 0; t < 3; t++)
+	{
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 3, t == 0, (t == 0) ? 0 : 1ULL << 2, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		if (t == 0) { bursts[3].payload[7] ^= 0x40; bursts[3].flags = DMR_BURST_FLAG_RX_CRC_ERROR; }
+		dmrDataRxResult_t r = feed(bursts, (t == 0) ? n : 1);
+		CHECK(((t == 0) ? r : dmrDataRxConfirmedEnd()) == DMR_DATA_RX_RETRY);
+	}
+	// Noise at the packet's rate ahead of the retry's block, its serial number out of range: the block still counts
+	CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE);
+	noise12.payload[0] = 120 << 1;
+	CHECK(dmrDataRxBurst(&noise12) == DMR_DATA_RX_NONE && dmrDataRxBurst(&bursts[1]) == DMR_DATA_RX_PACKET);
+	// One good block held, the retry's lost, then bad noise at another rate: still asked for
+	for (int cleared = 0; cleared < 2; cleared++)
+	{
+		dmrDataSetClearedBitsRepair(cleared != 0);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 12, DMR_TYPE_RATE_1_2, 4 + cleared, true, 0, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(n == 3 && feed(bursts, 2) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 12, DMR_TYPE_RATE_1_2, 4 + cleared, false, 1ULL << 1, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) == DMR_DATA_RX_NONE);
+		CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+	}
 	dmrDataSetClearedBitsRepair(false);
 }
 

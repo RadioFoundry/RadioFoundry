@@ -632,6 +632,7 @@ static uint8_t udpcPortId(uint16_t port)
 }
 
 static bool clearedBitsOn;
+#define CLEARED_BITS	(RFOUNDRY_PACKET_MODEM && clearedBitsOn)	// none of its code on other boards
 
 void dmrDataSetClearedBitsRepair(bool on)
 {
@@ -1471,7 +1472,7 @@ static struct
 	uint32_t src, dst;
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
-	bool ignored;						// and some at a rate that isn't the packet's
+	bool ignored;						// and a good one at a rate that isn't the packet's
 	uint8_t failures;					// CRC-32 failures of the held packet so far
 	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
@@ -1524,7 +1525,7 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 
 		if (dmrDataCRC32(p->data, bytes - 4) == rxCrc)
 		{
-			if ((cnf.good != cnfAll()) && !clearedBitsOn)
+			if ((cnf.good != cnfAll()) && !CLEARED_BITS)
 			{
 				crc9Mismatches++;
 			}
@@ -1537,7 +1538,7 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 			rxDecrypt(p);
 			return DMR_DATA_RX_PACKET;
 		}
-		if (clearedBitsOn && (++cnf.failures > 2))
+		if (CLEARED_BITS && cnf.arrived && (++cnf.failures > 2))
 		{
 			cnf.held = false;// that modem flags good blocks: one it took for good may be the bad one
 			return DMR_DATA_RX_NACK;
@@ -1560,7 +1561,7 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
-	if (!clearedBitsOn)
+	if (!CLEARED_BITS)
 	{
 		cnf.filled = cnf.good;// the bad ones are replaced by the retry
 	}
@@ -1578,11 +1579,18 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 		cnf.held = false;
 		return DMR_DATA_RX_ERROR;
 	}
+
+	uint8_t serial = burst->payload[0] >> 1;
+	uint16_t rxCrc9 = ((burst->payload[0] & 1) << 8) | burst->payload[1];
+	// A modem that clears the CRC-9 (clearedBitsOn) keeps the serial number and flags a block that failed its FEC
+	bool ok = CLEARED_BITS ? ((burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0) :
+			((dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9);
+
 	// Another rate than the good blocks', or one the packet can't have: noise read as a block. What is missing is
 	// asked for
 	if ((cnf.good && (burst->dataType != cnf.dataType)) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET))
 	{
-		cnf.ignored = true;
+		cnf.ignored |= ok;
 		return DMR_DATA_RX_NONE;
 	}
 	if (burst->dataType != cnf.dataType)
@@ -1593,16 +1601,15 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	}
 	cnf.dataType = burst->dataType;
 	p->dataType = burst->dataType;
+	if (CLEARED_BITS && cnf.retry && (serial >= cnf.total))
+	{
+		return DMR_DATA_RX_NONE;// noise at the packet's rate: the block asked for may still come
+	}
 
-	uint8_t serial = burst->payload[0] >> 1;
-	uint16_t rxCrc9 = ((burst->payload[0] & 1) << 8) | burst->payload[1];
-	// A modem that clears the CRC-9 (clearedBitsOn) keeps the serial number and flags a block that failed its FEC
-	bool ok = clearedBitsOn ? ((burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0) :
-			((dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9);
 	// A bad block can't be trusted for its serial number either: in a first try (blocks in order) it goes where it
 	// arrived, in a selective retry it is dropped. That modem flags good blocks too, so a flagged one goes to its
 	// serial number, where the next one for it replaces it, and the CRC-32 decides
-	int place = (ok || clearedBitsOn) ? serial : (cnf.retry ? -1 : cnf.arrived);
+	int place = (ok || CLEARED_BITS) ? serial : (cnf.retry ? -1 : cnf.arrived);
 
 	cnf.arrived++;
 	if ((place >= 0) && (place < cnf.total) && !((cnf.good >> place) & 1))
@@ -1935,7 +1942,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				uint32_t rxCrc = c[0] | (c[1] << 8) | (c[2] << 16) | ((uint32_t)c[3] << 24);
 
 				if ((dmrDataCRC32(p->data, rxBytes - 4) != rxCrc) &&
-						!(RFOUNDRY_PACKET_MODEM && clearedBitsOn && p->responseRequested && (p->dataType == DMR_TYPE_RATE_1_2) &&
+						!(CLEARED_BITS && p->responseRequested && (p->dataType == DMR_TYPE_RATE_1_2) &&
 						  ((rxBytes % 12) == 0) && clearedBitsRepair(p->data, rxBytes / 12, rxBytes - 4, rxCrc)))
 				{
 					return DMR_DATA_RX_ERROR;
