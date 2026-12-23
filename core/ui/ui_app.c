@@ -3022,6 +3022,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		if (!queued)
 			ui_menus_codeplug();
 #endif
+		update_focus_target();	// another row may be under the focus now
 		dirty = true;
 	}
 	zone_queued = queued;

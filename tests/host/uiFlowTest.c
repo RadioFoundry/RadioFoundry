@@ -1911,6 +1911,11 @@ static const flow_t flows_k[] = {
 	  "dlmode:p25 wait:200 ok", "focus=Type_a_number shows=World hides=Show_all_contacts focusid=0", 1, false },
 	{ "S mode change under Talk to", "ctscope:2,2 tt down expect:focus=TG_93_N.Amer",
 	  "dlmode:p25 wait:200 expect:hides=World expect:focus=TG_93_N.Amer expect:focusid=93 dlmode:dmr ptt", "txid=93", 1, false },
+	// The codeplug is written under an open list and its rows move up: the focus is on another contact, which PTT calls.
+	// The first cpwrite moves the zone's channels, so that the second leaves the radio on the DMR channel
+	{ "S a codeplug write under Contacts: PTT calls the row shown",
+	  "cpwrite up expect:mode=dmr ok 1 down down down expect:focus=N.Amer expect:focusid=93",
+	  "ctscope:1-2,2 cpwrite wait:200 expect:mode=dmr expect:focus=Mass expect:focusid=3125 ptt", "txid=3125", 1, false },
 	{ "S mode change under TX contact",
 	  "ctscope:2,2 ok 5 ok down down down down down down down down down ok down down expect:focus=Mass",
 	  "dlmode:p25 wait:200 expect:focus=Mass expect:hides=World ok", "screen=channel focus=TX_contact shows=Mass", 1, false },
