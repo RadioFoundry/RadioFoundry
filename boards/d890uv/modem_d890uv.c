@@ -28,6 +28,7 @@
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #if CONFIG_DMR
 
@@ -540,12 +541,12 @@ void d890uv_modem_init(void)
 #endif
 	sct_spi_board_link(&link, &pins);
 	sct_board_init(&sct);
-	xTaskCreate(sct_board_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
+	RTOS_TASK(sct_board_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
 #if CONFIG_AIR
-	xTaskCreate(sct_board_air_task, "air", AIR_TASK_STACK, NULL, AIR_TASK_PRIORITY, NULL);
+	RTOS_TASK(sct_board_air_task, "air", AIR_TASK_STACK, NULL, AIR_TASK_PRIORITY, NULL);
 #endif
 #if CONFIG_IMBE
-	xTaskCreate(sct_board_vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, NULL);
+	RTOS_TASK(sct_board_vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, NULL);
 #endif
 }
 

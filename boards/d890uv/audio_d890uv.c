@@ -13,6 +13,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 // The blocks come from the modem task; a block the chip didn't push within PUSH_WAIT_MS is given as silence, so the
 // callback still sees one block every 20 ms or so
@@ -92,10 +93,8 @@ static void audio_task(void *arg)
 
 static bool start(audio_block_cb_t cb, void *ctx)
 {
-	if (task == NULL &&
-	    xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
-		task = NULL;
-		return false;
+	if (task == NULL) {
+		RTOS_TASK(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task);
 	}
 	block_ctx = ctx;
 	block_cb = cb;

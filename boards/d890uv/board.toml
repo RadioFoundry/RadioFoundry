@@ -30,6 +30,10 @@ FM with CTCSS, DMR voice and data, DMR privacy and AES, P25, NXDN and the hotspo
 duplex, single frequency repeating and network audio."""
 release = "testing"
 
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 171008
+
 # The radio's bootloader (the first 48 KB of flash, with a per-radio record) is never written
 [flash]
 family = "anytone-update"

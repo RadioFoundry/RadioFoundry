@@ -18,6 +18,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #if CONFIG_GPS
 #include "gps_uart/gps_uart.h"
 #endif
@@ -205,7 +206,7 @@ static SemaphoreHandle_t bus_mutex;
 void d890uv_bus_init(void)
 {
 	if (bus_mutex == NULL) {
-		bus_mutex = xSemaphoreCreateRecursiveMutex();
+		bus_mutex = RTOS_RECURSIVE_MUTEX();
 	}
 }
 

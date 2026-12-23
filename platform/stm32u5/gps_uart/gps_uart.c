@@ -8,6 +8,7 @@
 #include "gps/gps_rx/gps_rx.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #if CONFIG_GPS
 #include "position/position.h"
 #endif
@@ -24,7 +25,7 @@ static volatile bool present;
 static volatile bool want = true;	// the setting, as u5_gps_enable last had it; on until the UI says otherwise
 static volatile bool running;		// the module is powered and the USART listening (the task's own state)
 static bool set_up;			// the set-up went out since the module was last powered on (task only)
-static TaskHandle_t task;
+static TaskHandle_t task;		// set once: a task that deleted itself keeps its stack (app/rtos_static.h)
 
 void u5_gps_irq(void)
 {
@@ -148,7 +149,6 @@ static void gps_task(void *arg)
 			case GPS_RX_ABSENT:
 				gps_on(false);		// no module answered: don't keep its supply on
 				running = false;
-				task = NULL;
 				vTaskDelete(NULL);
 				break;
 			default:
@@ -169,7 +169,7 @@ void u5_gps_init(const u5_gps_cfg_t *c)
 	present = false;
 	u5_pin_rx(c->rx_port, c->rx_pin, uart_af(), U5_PULL_NONE);
 	if (task == NULL) {
-		xTaskCreate(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
+		RTOS_TASK(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
 	}
 }
 

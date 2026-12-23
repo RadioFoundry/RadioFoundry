@@ -12,6 +12,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 #define XFER_SPINS	100000u		// per byte: a byte takes 4 us at 2 MHz
 #define DSIZE_8		7u		// CFG1 DSIZE: bits per frame - 1
@@ -244,6 +245,7 @@ void u5_spi_dma_stop(SPI_TypeDef *s)
 
 // u5_spi_xfer_dma's wait: the receive channel's interrupt (done or an error) gives the controller's semaphore
 static SemaphoreHandle_t dma_sem[3];
+static StaticSemaphore_t dma_sem_mem[3] RFOUNDRY_RTOS_RAM;	// one per instance (app/rtos_static.h)
 static const IRQn_Type dma_irq[3] = { GPDMA1_Channel10_IRQn, GPDMA1_Channel12_IRQn, GPDMA1_Channel14_IRQn };
 
 static void dma_isr(uint32_t i)
@@ -275,10 +277,7 @@ bool u5_spi_xfer_dma(SPI_TypeDef *s, const uint8_t *tx, uint8_t *rx, uint32_t le
 		return u5_spi_xfer(s, tx, rx, len);
 	}
 	if (dma_sem[i] == NULL) {
-		dma_sem[i] = xSemaphoreCreateBinary();
-		if (dma_sem[i] == NULL) {
-			return u5_spi_xfer(s, tx, rx, len);
-		}
+		dma_sem[i] = xSemaphoreCreateBinaryStatic(&dma_sem_mem[i]);
 		NVIC_SetPriority(dma_irq[i], DMA_IRQ_PRIORITY);
 		NVIC_EnableIRQ(dma_irq[i]);
 	}

@@ -3,20 +3,20 @@
 // The application: the start-up task brings up the board and starts the core tasks, then stays on as housekeeping
 // (power switch watch).
 //
-// Tasks (FreeRTOS, configMAX_PRIORITIES 7, heap 28 KB on the STM32F405 radios, shared by stacks and queues; stack sizes in
-// words):
-//   timer service   6   256   FreeRTOS
-//   start / house   5,1 512   this file: start-up at 5, then at 1 a power switch poll, the settings saves and the
-//                             UI's codeplug writes (storage_job_poll; sleeps nearly always)
-//   audio           5   1280  board (DMR): PCM blocks, the vocoder runs here (created at the first DMR call)
-//   dmr             5   512   board (DMR): modem events to the DMR call stack's queue or the hotspot's
-//   radio           4   768   core/radio: requests, 25 ms status poll, squelch, PTT, TX time-out; 10 ms DMR call
-//                             stack poll (512 without DMR); the voice sink / source and the hotspot radio ops
-//   input           3   256   core/input: 10 ms key scan, gestures, PTT / monitor straight to the radio core
-//   host            3   512   core/hostlink: the host port (USB CDC or a UART): MMDVM hotspot, CPS
-//   usb             3   256   drivers/usb: TinyUSB device stack (tud_task)
-//   ui              2   -     core/ui: chosen there (keep it at or below 2 and within about 1024 words)
-//   idle            0   128   FreeRTOS
+// The core's tasks and the boards' common ones (FreeRTOS, configMAX_PRIORITIES 7). Stacks and queues are
+// statics (app/rtos_static.h); make stack-check lists the stack sizes:
+//   timer service   6     FreeRTOS, on a platform with software timers
+//   start / house   5,1   this file: start-up at 5, then at 1 a power switch poll, the settings saves and the UI's
+//                         codeplug writes (storage_job_poll; sleeps nearly always)
+//   audio           5     board (DMR): PCM blocks, the vocoder runs here (created at the first DMR call)
+//   dmr             5     board (DMR): modem events to the DMR call stack's queue or the hotspot's
+//   radio           4     core/radio: requests, 25 ms status poll, squelch, PTT, TX time-out; 10 ms DMR call stack
+//                         poll; the voice sink / source and the hotspot radio ops
+//   input           3     core/input: 10 ms key scan, gestures, PTT / monitor straight to the radio core
+//   host            3     core/hostlink: the host port (USB CDC or a UART): MMDVM hotspot, CPS
+//   usb             3     drivers/usb: TinyUSB device stack (tud_task)
+//   ui              1     core/ui (keep it at or below 2)
+//   idle            0     FreeRTOS
 // The radio task is above input so a PTT edge is acted on as soon as it is queued; input is above the UI so a busy
 // redraw never delays a key scan.
 #include "board.h"
@@ -52,6 +52,7 @@
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define START_TASK_PRIORITY	5
 #define HOUSE_TASK_PRIORITY	(tskIDLE_PRIORITY + 1)	// below the voice tasks: a flash write can keep the CPU for 100 ms
@@ -205,5 +206,5 @@ void app_start(void)
 #if CONFIG_CRASH_LOG
 	crash_init();			// the record of a crash before this start, before anything can crash again
 #endif
-	xTaskCreate(startup_task, "start", START_TASK_STACK, NULL, START_TASK_PRIORITY, NULL);
+	RTOS_TASK(startup_task, "start", START_TASK_STACK, NULL, START_TASK_PRIORITY, NULL);
 }

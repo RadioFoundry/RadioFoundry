@@ -13,6 +13,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #include "optboard/optb_link.h"
 
 #define BAUD			115200u
@@ -100,8 +101,7 @@ static void poll(void)
 
 void d890uv_optb_init(void)
 {
-	lock = xSemaphoreCreateMutex();
-	configASSERT(lock != NULL);
+	lock = RTOS_MUTEX();
 	optb_init(&link, send, "D890");
 }
 

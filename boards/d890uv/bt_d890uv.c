@@ -13,6 +13,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #if CONFIG_DEBUGLINK
 #include "debuglink/dl_fmt.h"
 #endif
@@ -89,7 +90,7 @@ const bt_port_t bt_port = {
 
 void d890uv_bt_init(void)
 {
-	parser = xSemaphoreCreateMutex();
+	parser = RTOS_MUTEX();
 	bt_dev_init();
 	d890uv_optb_start_text(text_in);
 }
