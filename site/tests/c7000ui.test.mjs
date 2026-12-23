@@ -1219,7 +1219,7 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	const back = src.slice(src.indexOf("async function backToFirst("), src.indexOf("const otherChip = "));
 	const calls = (x) => (x.match(/\.restartFirmware\(/g) || []).length;
 	assert.equal(calls(src), calls(all) + calls(back), "every restart goes through restartAll, or starts a second chip read as complete");
-	assert.match(src, /async function restartRadio\(\) \{\s+if \(!S\(\)\.c7\.stub\) return false;[^\n]*\s+try \{\s+await restartAll\(\);\s+await loaderGone\(\);\s+\} catch \(e\) \{[\s\S]{0,120}return false;/);
+	assert.match(src, /async function restartRadio\(\) \{\s+[\s\S]{0,100}if \(!c\.stub\) return false;[\s\S]{0,120}await restartAll\(\);\s+await loaderGone\(c\);\s+\} catch \(e\) \{[\s\S]{0,120}return left\(\) \? null : false;/);
 	assert.match(src, /const noFirmware = stoppedNotice\(\);/);
 	assert.match(src, /function stoppedNotice\(\) \{\s+return S\(\)\.c7\?\.stub\?\.mayBeIncomplete\(\) \|\|/, "the failed install's notice from the one fact");
 	assert.doesNotMatch(src, /attachState|readState/, "the write path reads the state once (writeProgram)");
@@ -1227,7 +1227,7 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	assert.match(src, /rom_entry: romEntry\(C\(\), boardId\(\)\)/, "the loader knows the entry its flag must name");
 	assert.doesNotMatch(src, /catch\(\(\) => true\)/);
 	const now = src.slice(src.indexOf("const restartNow = async"), src.indexOf("const ready = async"));
-	assert.match(now, /if \(await restartRadio\(\)\) return restarted\(\);/);
+	assert.match(now, /if \(ok\) return restarted\(\);/);
 	assert.match(now, /if \(!wrong\) act\(\.\.\.refusedRestartActions\(restartNow\)\)/);
 	assert.doesNotMatch(now, /onReady\(\)/, "a refused restart never continues to the next step");
 	assert.match(src, /wrong_radio[\s\S]{0,300}restartNow\(true\)[\s\S]{0,80}leaveLoaderButton\(undefined, null, true\)/);
@@ -2006,4 +2006,50 @@ test("Try Again after a failed write: one write at a time, Back waits; a stopped
 	go();
 	await until(() => box.textContent, () => state.navBack.disabled === false);
 	state.c7 = null;
+});
+
+test("the restart is confirmed only by a loader that is silent on a cable that is still there", async (t) => {
+	const { r, state } = await bothComplete(t);
+	const again = () => c7ui.adoptLeft(r.stream, {});
+	await again();
+	// the request lost without a word, and every HELLO after it damaged: the loader's own refusals show that it runs
+	Object.assign(r.faults, { resetDamage: 1, resetSilent: true });
+	const request = Stub.prototype.request;
+	t.after(() => { Stub.prototype.request = request; });
+	let asked = 0;
+	Stub.prototype.request = async function (op, p, o) {
+		if (op !== 0x01 || o?.timeout !== 400) return request.call(this, op, p, o);
+		asked++;
+		throw Object.assign(new Error("no clean reply"), { transport: true, answered: 0x0A });
+	};
+	await assert.rejects(c7ui.restartLeft(), /loader still answers/);
+	assert.equal(asked, 1);
+	// the cable lost while the page waits
+	Object.assign(r.faults, { resetDamage: 1 });
+	Stub.prototype.request = async function (op, p, o) {
+		if (op === 0x01 && o?.timeout === 400) { this.s.lost = true; throw Object.assign(new Error("no clean reply"), { transport: true, answered: 0 }); }
+		return request.call(this, op, p, o);
+	};
+	await assert.rejects(c7ui.restartLeft(), /lost before the restart was confirmed/);
+	r.stream.lost = false;
+	Stub.prototype.request = request;
+	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
+	assert.ok(!state.writing);
+});
+
+test("Start Over while a restart is confirmed: the next session keeps its cable and nothing is drawn", async (t) => {
+	const { r, state, forwards } = await bothComplete(t);
+	state.navBack = new El("button");
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
+	forwards.at(-1)[0].click();
+	await until(() => r.events.join(), () => r.events.includes("reset"));
+	assert.equal(state.navBack.disabled, true);
+	const n = forwards.length;
+	state.c7 = null;		// as Start Over leaves it, then the next step takes the cable
+	c7ui.adoptCable(r.stream, {}, null);
+	await sleep(3500);
+	assert.equal(state.c7.stream, r.stream);
+	assert.equal(forwards.length, n);
+	assert.doesNotMatch(box.textContent, /restarted into normal mode/);
 });

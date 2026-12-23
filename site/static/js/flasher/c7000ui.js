@@ -37,7 +37,7 @@ import { Iap, socPages, checkInstallImage } from "./iap.js";
 import { BfLoader } from "./bfloader.js";
 import { errorNotice, reportLine, reportButton } from "../report.js";
 import * as diag from "../diag.js";
-import { fromSerialInfo, isCh340 } from "./adapter.js";
+import { fromSerialInfo, isCh340, isRadioUsb } from "./adapter.js";
 import * as crumbs from "./trail.js";
 import { stampedImage } from "./stamp.js";
 
@@ -368,13 +368,21 @@ async function restartAll() {
 }
 
 // After a restart whose result the page states itself: the request to restart has no answer, and one that was damaged can
-// be lost without a word. A loader that still answers wasn't restarted
-async function loaderGone() {
-	const c = S().c7;
+// be lost without a word. A loader that still answers wasn't restarted, and a cable lost meanwhile leaves it open
+async function loaderGone(c) {
+	const s = c.stream;
 	await sleep(S().fakeC7 ? 300 : 1500);
-	if (!c.stream || c.stream.lost) return;
-	if (await new Stub(c.stream, { log: (l) => c.log.add(l) }).attach({ retries: 1 }).catch(() => null))
-		throw new StubError("the loader still answers, so the radio was not restarted");
+	const lost = () => {
+		if (!s || c.stream !== s) throw new StubError("the cable was closed");
+		if (s.lost && !isRadioUsb(s.port?.getInfo?.())) throw new StubError("the cable was lost before the restart was confirmed");
+	};
+	lost();
+	const stub = new Stub(s, { log: (l) => c.log.add(l) });
+	await stub.drain(100, 1000);
+	// any status is the loader's; other bytes can be the radio starting
+	const runs = await stub.request(0x01, new Uint8Array(0), { retries: 3, timeout: 400 }).then(() => true, (e) => !!(e.status || e.answered));
+	lost();
+	if (runs) throw new StubError("the loader still answers, so the radio was not restarted");
 }
 
 // The first SoC's restart, after the second one's (c.firstLeft: its loader)
@@ -452,8 +460,13 @@ export async function restartLeft() {
 	if (!stub || !(await stub.attach({ retries: 2 }))) throw keyedError("flash.c7.write.lost");
 	stub.romEntry = romEntry(C(), boardId());
 	c.stub = stub;
-	await restartAll();
-	await loaderGone();
+	await busy(true);
+	try {
+		await restartAll();
+		await loaderGone(c);
+	} finally {
+		await busy(false);
+	}
 	await dropC7();
 }
 
@@ -1084,7 +1097,9 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	const restartNow = async (wrong = false) => {
 		act();
 		show({ led: "wait", screen: "off" }, h("p", { class: "muted" }, t("flash.c7.restart.busy")));
-		if (await restartRadio()) return restarted();
+		const ok = await restartRadio();
+		if (ok === null) return;
+		if (ok) return restarted();
 		// refused (no complete firmware) or the state can't be read: the radio stays in loader mode
 		show({ led: "wait", screen: "off" }, refusedNotice());
 		if (!wrong) act(...refusedRestartActions(restartNow));
@@ -1198,15 +1213,25 @@ function refusedNotice() {
 // Leave loader mode: the chip restarts into whatever firmware is in flash. The session forgets its loader and cable.
 // Never a radio whose application's start sector reads blank (an install stopped part way), nor one whose state can't
 // be read (fails closed), nor one whose second chip has no complete firmware: false then, nothing sent
+// null: the user left meanwhile (Start Over), so the cable and the page belong to another step now
 async function restartRadio() {
-	if (!S().c7.stub) return false;		// no loader, nothing restarted
+	const c = S().c7, s = c.stream, left = () => S().c7 !== c || c.stream !== s;
+	if (!c.stub) return false;		// no loader, nothing restarted
+	await busy(true);
+	holdBack(true);
 	try {
 		await restartAll();
-		await loaderGone();
+		await loaderGone(c);
 	} catch (e) {
-		S().c7.log.add(`the radio was not restarted: ${e.message}`);
-		return false;	// refused, or not confirmed
+		c.log.add(`the radio was not restarted: ${e.message}`);
+		return left() ? null : false;	// refused, or not confirmed
+	} finally {
+		if (S().c7 === c) {
+			holdBack(false);
+			await busy(false);
+		}
 	}
+	if (left()) return null;
 	await dropC7();
 	return true;
 }
@@ -1267,7 +1292,9 @@ function refusedRestartActions(retry, go = null) {
 function leaveLoaderButton(label = t("flash.c7.leave"), after = null, wrong = false) {
 	const b = button(label, async () => {
 		b.disabled = true;	// one reset: a second click would reach a radio that is already restarting
-		if (!(await restartRadio())) {
+		const ok = await restartRadio();
+		if (ok === null) return;
+		if (!ok) {
 			const box = h("div", {}, refusedNotice());
 			if (!wrong) box.append(...refusedRestartActions(() => { box.replaceWith(b); b.disabled = false; b.click(); }));
 			return b.replaceWith(box);

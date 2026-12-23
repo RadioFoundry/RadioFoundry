@@ -123,6 +123,7 @@ export async function openPage(hash, { radio = null, service = null, search = ""
 	const win = {
 		history: { replaceState() {}, pushState() {}, go() { setTimeout(() => (listeners.popstate || []).forEach((f) => f({ state: null })), 0); } },
 		addEventListener: (ev, f) => (listeners[ev] ||= []).push(f),
+		removeEventListener: (ev, f) => { listeners[ev] = (listeners[ev] || []).filter((x) => x !== f); },
 	};
 	Object.assign(globalThis, {
 		window: win, Node: El, addEventListener() {}, removeEventListener() {},
