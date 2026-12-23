@@ -121,6 +121,20 @@ export function assignNumbers(list, max) {
 	}
 }
 
+// Records of a table moved, as one block in their current order, so the first of them is number at (a zone: at its
+// place at). The table keeps the numbers it uses, gaps included, and the records between shift; past the end is the end
+export function moveTo(m, table, items, at) {
+	const numbered = table !== "zones";
+	const list = numbered ? [...m[table]].sort((a, b) => a.number - b.number) : m[table];
+	const numbers = list.map((x, i) => (numbered ? x.number : i + 1));
+	const moving = new Set(items);
+	const block = list.filter((x) => moving.has(x)), rest = list.filter((x) => !moving.has(x));
+	const i = numbers.findIndex((n) => n >= at);
+	rest.splice(i < 0 ? rest.length : Math.min(i, rest.length), 0, ...block);
+	if (numbered) rest.forEach((x, j) => (x.number = numbers[j]));
+	m[table] = rest;
+}
+
 export function numberAll(m) {
 	assignNumbers(m.channels, LIMITS.channels);
 	assignNumbers(m.contacts, LIMITS.contacts);

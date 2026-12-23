@@ -71,7 +71,7 @@ Look at the boards on your platform for a model (`tools/boards.py list --platfor
 | `power_bands`, `power_band_count` | Optional: the labels per band, where a level gives a different power on each band (a top level of 45 W on one band, 50 W on the other). Same `power_count` on every band; a frequency in no entry uses `power_names` |
 | `display`, `input`, `keymap`, `keymap_len` | Display and key interfaces, and the key map (below) |
 | `radio`, `dmr`, `audio`, `vocoder` | RF chip, DMR modem (NULL on an FM-only radio), audio path, codec hosting |
-| `power`, `flash` | Battery and power switch, external flash |
+| `power`, `flash` | Battery, external flash, and the power switch: `switch_off` is its level now with no filtering, and `BOARD_POWER_BUTTON := y` in `board.mk` says a held button instead of a knob ([radio-features.md](../spec/radio-features.md) 5.5) |
 | `host_port`, `cps`, `netif` | The link to a computer (NULL if none), CPS and USB network hooks |
 | `system`, `diag_line`, `diag_reset` | Optional: chip identity and reboot modes, a diagnostics page |
 | `variant_mismatch` | Optional: true when a marker the board reads suggests another hardware version than the image's build option. A warning only: the diagnostics page shows a line, the debug link `board.variant_mismatch=1`, and the radio still transmits. Use for a marker not yet confirmed on every radio |

@@ -11,6 +11,10 @@
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+#include "radio/dual_power.h"
+#include "storage/storage.h"
+#endif
 #include "radio/host_tx.h"
 #include "hal_dtmf.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
@@ -447,6 +451,14 @@ static uint8_t channel_power(const channel_t *ch)
 	return ch->power;
 }
 
+#if CONFIG_APRS_RX
+// APRS > Mute APRS audio: on the APRS frequency (FM) no signal is heard, unless Monitor holds the squelch open
+static bool aprs_muted(const radio_view_t *v)
+{
+	return !v->monitor && v->ch.mode == RADIO_MODE_FM && v->ch.rx_hz == aprs_mute_hz();
+}
+#endif
+
 bool radio_view_wakes(const radio_view_t *v)
 {
 	if (v->hotspot) {
@@ -479,6 +491,11 @@ bool radio_view_wakes(const radio_view_t *v)
 #if CONFIG_YSF
 		if (v->ch.mode == RADIO_MODE_YSF) {
 			return (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
+		}
+#endif
+#if CONFIG_APRS_RX
+		if (aprs_muted(v)) {
+			return false;
 		}
 #endif
 		return true;		// FM: the squelch opened, something plays
@@ -910,7 +927,7 @@ static void outputs(radio_sm_t *sm)
 	// (the squelch held open) still plays it, to listen on purpose. A board with speaker_mute keeps the receive audio
 	// path open for its decoder; otherwise the path closes. The board's mute follows the frequency, not the squelch, so
 	// the amplifier never opens for a moment when the squelch closes, before audio(false)
-	bool on_aprs = !sm->view.monitor && fm && sm->view.ch.rx_hz == aprs_mute_hz();
+	bool on_aprs = fm && aprs_muted(&sm->view);
 	muted = spk && on_aprs;
 	if (board.radio->speaker_mute != NULL) {
 		if (sm->speaker_mute_out != (int8_t)on_aprs) {
@@ -1076,6 +1093,12 @@ static radio_bw_t mode_bw(uint8_t mode, uint8_t bw)
 	return mode == RADIO_MODE_FM && bw == RADIO_BW_25K ? RADIO_BW_25K : RADIO_BW_12K5;
 }
 
+// Where the FM monitor latch was set: both VFOs read channel 0, so a VFO goes by its index
+static uint16_t monitor_pos(const radio_sm_t *sm)
+{
+	return sm->view.vfo ? sm->view.vfo_index : sm->view.channel_number;
+}
+
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
 	#if CONFIG_SATELLITE_TLE
@@ -1127,7 +1150,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.rx_sleeping = false;
 #endif
 	if (sm->monitor_latch && (sm->view.ch.mode != RADIO_MODE_FM || sm->monitor_vfo != sm->view.vfo ||
-				  sm->monitor_ch != sm->view.channel_number)) {
+				  sm->monitor_ch != monitor_pos(sm))) {
 		// The FM latch belongs to its channel, as digital monitor does. Kept, DMR would read it as digital monitor
 		sm->view.monitor = sm->monitor_latch = false;
 	}
@@ -1234,7 +1257,9 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			sm->satellite_pending = false;
 		}
 		sm->satellite_view.tracking = false;
-		sm->satellite_view.status = 0;
+		sm->satellite_view.status = status;	// why a start was refused, or 0
+		if (status != 0)
+			sm->satellite_view.index = record_index;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
 		satellite_apply_pending(sm, now_ms);
 		return;
@@ -2642,6 +2667,17 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 {
 	const dmr_call_view_t *cv = dmr_call_view();
 	radio_dmr_view_t *d = &sm->view.dmr;
+#if CONFIG_DMR_EMERGENCY
+	bool emergency = cv->caller.emergency;
+#if CONFIG_DMR_TRUNK
+	// Trunked: the grant's Emergency flag too (table 7.11), should a site's voice LC lose its option bit
+	emergency |= sm->t3_on && t3m.state == T3_FOLLOW && t3m.call.emergency && !t3m.call.ours;
+#endif
+	// Every poll of the call, not only when its view changes: the re-alert window runs from the call's end
+	if (cv->phase == DMR_CALL_PHASE_RX_VOICE && emergency) {
+		dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, cv->caller.src, cv->caller.dst, cv->caller.group, now_ms);
+	}
+#endif
 	if (cv->serial == sm->dmr_serial) {
 		return;
 	}
@@ -2670,16 +2706,6 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->reply_active = cv->reply_active;
 	d->reply_s = cv->reply_s;
 	d->one_shot = sm->one_shot;
-#if CONFIG_DMR_EMERGENCY
-	bool emergency = cv->caller.emergency;
-#if CONFIG_DMR_TRUNK
-	// Trunked: the grant's Emergency flag too (table 7.11), should a site's voice LC lose its option bit
-	emergency |= sm->t3_on && t3m.state == T3_FOLLOW && t3m.call.emergency && !t3m.call.ours;
-#endif
-	if (d->state == RDMR_RX && emergency) {
-		dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, cv->caller.src, cv->caller.dst, cv->caller.group, cv->call_start_ms);
-	}
-#endif
 	if (d->state != RDMR_IDLE) {
 		copy_call(sm, &cv->caller, &d->call, now_ms);
 		d->late_entry = cv->caller.late_entry;
@@ -4139,6 +4165,8 @@ static void t3_publish(radio_sm_t *sm)
 	v->vote_on = m->vote.on;
 	v->hunt_strict = m->hunt_strict;
 	_Static_assert(T3_ADJ_MAX == sizeof v->adj / sizeof v->adj[0], "radio_t3_view_t.adj");
+	v->ctrl_from = t3s.ctrl_from;
+	v->nadj_old = m->nadj_old;
 	v->nadj = m->nadj;
 	for (uint8_t i = 0; i < m->nadj; i++) {
 		v->adj[i].rx_hz = m->adj[i].chan.rx_hz;
@@ -4289,11 +4317,20 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 		t3_ms_stop(&t3m);
 		sm->t3_on = false;
 	}
+	bool look = sm->t3_fb == 2;	// from the fallback channel: the hunt goes on from where it was left
+	if (t3s.ctrl_from != 0 && !look) {
+		t3s.ctrl_next = 0;
+		(void)radio_t3_next_ctrl(&t3s);
+	}
 	if (t3s.cfg.own_id == 0) {
 		t3s.cfg.own_id = sm->own_id;
 	}
-	if (t3s.cfg.nctrl == 0 || t3s.cfg.own_id == 0) {
-		radio_t3v.unavail = true;	// nothing to hunt on, or no ID: shown, not silently idle
+	if (!CONFIG_DMR_TRUNK_TX) {
+		t3s.cfg.opts |= T3_OPT_LISTEN_ONLY;
+	}
+	if (t3s.cfg.nctrl == 0 ||
+	    (t3s.cfg.own_id == 0 && !(t3s.cfg.opts & T3_OPT_LISTEN_ONLY))) {
+		radio_t3v.unavail = true;	// no control channel, or no ID for registration
 		t3_publish(sm);
 		return;
 	}
@@ -4350,7 +4387,11 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 	}
 	bool killed = t3m.killed || sm->dmr_killed;	// any network's
 	last_net = net;
-	t3_ms_start(&t3m, &t3s.cfg, now_ms);
+	if (look) {
+		t3_ms_look(&t3m, &t3s.cfg, now_ms);
+	} else {
+		t3_ms_start(&t3m, &t3s.cfg, now_ms);
+	}
 	sm->t3_sd_seen = t3m.sd_rx.count;
 	t3_ms_set_stunned(&t3m, stunned);
 	t3_ms_set_killed(&t3m, killed);
@@ -4432,6 +4473,8 @@ static void t3_off(radio_sm_t *sm)
 	radio_t3v.fallback = 0;
 }
 
+static bool t3_next_ctrl(void) { return radio_t3_next_ctrl(&t3s); }
+
 // A channel selected (docs/spec/dmr-trunking-codeplug.md 4): a trunked one starts its system, or on the system running
 // takes the channel's talk target and talkgroups; an unavailable one leaves any; a conventional one leaves it. True:
 // the system running kept its engine and channel
@@ -4466,17 +4509,18 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 		sm->t3_fb_number = 0;
 		return false;
 	}
-	if (t3s.cfg.own_id == 0 && sm->own_id == 0) {
-		radio_t3v.unavail = true;	// no ID to register with: the system's record nor the radio's
+	if (!CONFIG_DMR_TRUNK_TX || ch->rx_only) {
+		// A receive-only channel never transmits or registers (channel-modes.md 2.1).
+		t3s.cfg.opts |= T3_OPT_LISTEN_ONLY;
+	}
+	if (t3s.cfg.own_id == 0 && sm->own_id == 0 && !(t3s.cfg.opts & T3_OPT_LISTEN_ONLY)) {
+		radio_t3v.unavail = true;	// no ID for registration in the system record or the radio
 		sm->t3_fb_number = 0;
 		return false;
 	}
+	t3s.cfg.next_ctrl = t3s.ctrl_next != 0 ? t3_next_ctrl : NULL;
 	sm->t3_kv = codeplug_kv_serial();
 	sm->t3_ch_rx = ch->rx_only;
-	if (ch->rx_only) {
-		// A receive-only channel never transmits (channel-modes.md 2.1): no registration from it either
-		t3s.cfg.opts |= T3_OPT_LISTEN_ONLY;
-	}
 	if (!(t3s.cfg.opts & T3_OPT_LISTEN_ONLY)) {
 		// The system code learned from the air (dmr-trunking-codeplug.md 1) only for listening: a radio that
 		// transmits registers on the system its codeplug names, never on whichever it heard first
@@ -5036,7 +5080,10 @@ static void dual_keep_save(radio_sm_t *sm, uint8_t i)
 
 static void dual_keep_load(radio_sm_t *sm, uint8_t i)
 {
-	keep_load(sm, &sm->dual_keep[i]);
+	radio_dual_keep_t *k = &sm->dual_keep[i];
+	if (k->valid && k->temp_power && !sm->view.vfo && k->power == sm->view.ch.power)
+		k->temp_power = false;	// the receiver was away when this power became permanent
+	keep_load(sm, k);
 }
 #endif
 
@@ -7662,6 +7709,13 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	// A retune while the test list is up must never turn test PTT into a voice call or a trunking request.
+	if (radio_p25_pattern() && (sm->view.ch.mode != RADIO_MODE_P25 || radio_p25_trunked())) {
+		deny(sm, TXDENY_MODE);
+		return;
+	}
+#endif
 	bool was_rx = sm->view.state == RS_RX;
 	uint8_t reason = tx_check(sm);	// before the reception ends: busy channel lockout asks if the squelch is open
 	end_reception(sm, now_ms);
@@ -8719,7 +8773,8 @@ static void clamp_settings(radio_settings_t *s)
 }
 
 // The radio core's settings as kept in the settings store (docs/spec/settings-store.md 3); the defaults if never set
-static void settings_to_radio(const settings_t *st, radio_settings_t *s)
+// noinline: LTO would copy it into its callers, which costs flash
+static __attribute__((noinline)) void settings_to_radio(const settings_t *st, radio_settings_t *s)
 {
 	radio_settings_default(s);
 	if (st->roam_stored == 1) {
@@ -8920,6 +8975,31 @@ static uint32_t zone_sum(const radio_sm_t *sm)
 #endif
 #endif
 
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+static uint32_t power_save_serial;
+static uint16_t power_save_channel;
+
+// Called by the storage worker with the channel write still under the storage lock.
+void radio_dual_power_saved(uint16_t channel)
+{
+	power_save_serial = codeplug_serial();
+	power_save_channel = channel;
+}
+
+// Only a Quick power save to a different memory can leave the current power in place.
+// Other writes and explicit settings reloads retain their usual reset behavior.
+static bool other_power_saved(const radio_sm_t *sm, uint32_t serial)
+{
+	if (!dual_running(sm) || sm->view.vfo || !sm->temp_power || serial == sm->codeplug_serial)
+		return false;
+	storage_lock();
+	bool keep = power_save_serial == serial && power_save_channel != 0 &&
+		    power_save_channel != sm->view.channel_number;
+	storage_unlock();
+	return keep;
+}
+#endif
+
 static void reload(radio_sm_t *sm, uint32_t now_ms)
 {
 	settings_t *st = &st_copy;
@@ -8930,7 +9010,12 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	sm->roam_dirty = true;
 #endif
 	sm->reload_pending = false;
-	sm->codeplug_serial = codeplug_serial();
+	uint32_t serial = codeplug_serial();
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	bool keep_power = other_power_saved(sm, serial);
+	uint8_t power = sm->view.power, stored = sm->view.ch.power;
+#endif
+	sm->codeplug_serial = serial;
 	sm->view.source = codeplug_source();
 #if CONFIG_DMR
 	// The cached names may be gone or new now ("" is cached too): a contact added after its ID was heard or called
@@ -8958,6 +9043,13 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	load_own_id(sm);
 	select_position(sm, zi, number, pos);
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (keep_power && sm->have_channels && sm->view.channel_number == number && sm->view.ch.power == stored) {
+		sm->view.power = power;
+		sm->temp_power = true;
+		set_temporary(sm);
+	}
+#endif
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
 	if (sm->scan.kind == SCAN_ZONE && zone_sum(sm) != sum) {
 		scan_stop(sm, false, now_ms);
@@ -9782,7 +9874,7 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *in, uint32_t now_
 	if (sm->view.monitor != (req->arg == 1)) {
 		sm->view.monitor = req->arg == 1;
 		sm->monitor_latch = latch;
-		sm->monitor_ch = sm->view.channel_number;
+		sm->monitor_ch = monitor_pos(sm);
 		sm->monitor_vfo = sm->view.vfo;
 #if CONFIG_DMR
 		if (sm->dmr_running) {

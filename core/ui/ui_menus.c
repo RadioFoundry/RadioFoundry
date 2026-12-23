@@ -21,6 +21,9 @@
 #include "codeplug/codeplug_tag.h"
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
+#if CONFIG_BENCH_DIAG
+#include "p25/p25_pattern.h"
+#endif
 #endif
 #include "dmr/dmrDataService.h"
 #include "config.h"
@@ -4846,9 +4849,11 @@ static const char *info_body(void)
 			sb_u32(&b, p.sats, 1);
 			sb_str(&b, TR(POS_UNIT_SATELLITES, " satellites"));
 			sb_chr(&b, '\n');
-			sb_coord(&b, p.lat_e7, 'N', 'S');
+			int32_t fmt = ui_svc_setting_get(UI_SET_POS_FORMAT);	// Settings > Location > Position format
+			uint8_t f8 = fmt >= 0 && fmt < POS_FMT_COUNT ? (uint8_t)fmt : POS_FMT_DEGREES;
+			sb_position(&b, p.lat_e7, 'N', 'S', f8);
 			sb_chr(&b, ' ');
-			sb_coord(&b, p.lon_e7, 'E', 'W');
+			sb_position(&b, p.lon_e7, 'E', 'W', f8);
 			if (p.alt_ok) {
 				sb_chr(&b, '\n');
 				sb_str(&b, TR(POS_BODY_ALTITUDE, "Altitude "));
@@ -6813,7 +6818,7 @@ static const ui_scr_def_t tools_screen = {
 
 typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
 enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS,
-	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
+	SA_SAVE_GPS_POS, SA_DATA_SERVICES, SA_BL_TEST, SA_P25_TEST, SA_BLUETOOTH, SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// signaling tone steps, by sig_event_t
 
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
@@ -6868,9 +6873,11 @@ static const int16_t v_lock[] = { 0, 30, 60, 300 };
 static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
 	TRN(VALUE_5_MIN, "5 min") };
 #if CONFIG_GPS
-static const int16_t v_posfmt[] = { 0, 1, 2 };
+// POS_FMT_* (fmt.h): degrees and minutes came last, listed beside the other coordinates
+static const int16_t v_posfmt[] = { POS_FMT_DEGREES, POS_FMT_DDM, POS_FMT_DMS, POS_FMT_GRID };
 static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
-	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid") };
+	TRN(SET_VALUE_POSFMT_DEG_MIN, "Deg min"), TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"),
+	TRN(WORD_GRID, "Grid") };
 static const int16_t v_possend[] = { 0, 60, 300, 900 };
 static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
 	TRN(VALUE_15_MIN, "15 min") };
@@ -7293,6 +7300,35 @@ static const set_item_t s_my_radio[] = {
 	// Also in Advanced, where users didn't look for it
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
 };
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+// As with Backlight tests, bench labels are in English. PTT follows the highlighted row only on this screen.
+static uint16_t p25_test_count(void) { return P25_PATTERN_COUNT - 1; }
+
+static void p25_test_item(uint16_t i, ui_item_t *it)
+{
+	static const char *const labels[P25_PATTERN_COUNT] = {
+		[P25_PATTERN_1011] = "1011 Hz", [P25_PATTERN_V52] = "V.52/O.153",
+		[P25_PATTERN_SILENCE] = "Silence", [P25_PATTERN_BUSY] = "Busy",
+		[P25_PATTERN_RATE] = "Symbol rate", [P25_PATTERN_LOW] = "Low deviation",
+		[P25_PATTERN_FIDELITY] = "C4FM fidelity",
+	};
+
+	str_copy(it->label, sizeof it->label, labels[i + 1]);
+}
+
+static bool p25_test_key(const input_event_t *ev)
+{
+	return ui_view()->state == RS_TX &&
+	       (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN || ev->action == ACT_ENC_STEP);
+}
+
+static const ui_scr_def_t p25_test_screen = {
+	.name = "p25-test", .flags = SF_LIST, .prefix = TRX(TITLE_P25_TEST, "P25 test"),
+	.hint = TRX(P25_TEST_HINT_PTT, "Hold PTT to send"),
+	.count = p25_test_count, .item = p25_test_item, .key = p25_test_key,
+};
+#endif
+
 static const set_item_t s_advanced[] = {
 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version license authors", SA_FIRMWARE),
 	ACTION(TRN(TITLE_CODEPLUG, "Codeplug"), NULL, SA_CODEPLUG),
@@ -7303,6 +7339,9 @@ static const set_item_t s_advanced[] = {
 	ACTION(TRX(TITLE_BACKLIGHT_TESTS, "Backlight tests"), "brightness PWM duty rate", SA_BL_TEST),
 #endif
 	ACTION(TRN(SET_ROW_FACTORY_RESET, "Factory reset"), "erase", SA_RESET),
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	ACTION(TRX(TITLE_P25_TEST, "P25 test"), "pattern 1011 V.52 O.153 C4FM", SA_P25_TEST),
+#endif
 	// After Factory reset, so its place (and its tests' key presses) stays
 #if CONFIG_CRASH_SCREEN
 	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
@@ -7795,6 +7834,11 @@ static const char *set_why_not(const set_item_t *s)
 	if (s->type == ST_ACTION && s->id == SA_BLUETOOTH)
 		return bt_present() ? NULL : TR(SET_WHY_NO_BLUETOOTH_MODULE, "No Bluetooth module found");
 #endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	if (s->type == ST_ACTION && s->id == SA_P25_TEST &&
+	    (ui_view()->ch.mode != RADIO_MODE_P25 || ui_view()->ch.kind == CODEPLUG_KIND_P25_TRUNK))
+		return "Select conventional P25";
+#endif
 	if (s->type == ST_ACTION)
 		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
@@ -7988,6 +8032,9 @@ static void group_select(uint16_t i, bool hold)
 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+		case SA_P25_TEST: ui_push(SCR_P25_TEST, 0); break;
+#endif
 		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
 		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;
 #if UI_BT
@@ -8209,7 +8256,7 @@ static void confirm_select(uint16_t i, bool hold)
 
 static const char *confirm_body(void)
 {
-	return TR(RESET_ASK, "Reset all settings to factory defaults? Channels stay. This can't be undone.");
+	return TR(RESET_ASK, "Restore factory defaults? Channels stay. This can't be undone.");
 }
 
 static const ui_scr_def_t confirm_screen = {
@@ -8531,8 +8578,7 @@ static void cpf_select(uint16_t i, bool hold)
 
 static const char *cpf_body(void)
 {
-	return TR(CPLUG_ASK_OTHER_FIRMWARE,
-		"Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first.");
+	return TR(CPLUG_ASK_OTHER_FIRMWARE, "Back up first. Start new erases contacts, callsign and DMR ID.");
 }
 
 static const ui_scr_def_t cpf_screen = {
@@ -8567,6 +8613,9 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
 #endif
 #if DATA_IDS
 	[SCR_DATA_SERVICES] = &ds_screen,
+#endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+	[SCR_P25_TEST] = &p25_test_screen,
 #endif
 #if CONFIG_BACKLIGHT_TEST
 	[SCR_BL_TEST] = &bl_test_screen,

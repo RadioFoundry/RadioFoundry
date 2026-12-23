@@ -1018,6 +1018,7 @@ class Radio:
         self.flag_plan = None           # (entry, the boot ROM flag sector) an install planned, kept across its reruns
         self.reopen = reopen            # opens the port again after a fresh enumeration (reconnect), or None
         self.link_checked = False       # check_link passed in this session
+        self.own_usb = False            # the port is the radio's own USB, no cable (F4Radio)
 
     def set_timeout(self, t):
         """Only when it changes: on macOS pyserial re-applies the terminal settings on every timeout assignment, which
@@ -2178,8 +2179,8 @@ class Radio:
         """Before an install's first erase: full-size frames to the radio (op 0E with a flag no stub takes, refused with
         BADOP once its checksum checked out: nothing is written) and streamed reads back, each checked by CRC, until
         LINK_CHECK_BYTES have moved or LINK_CHECK_S have passed. A damaged frame, a CRC that doesn't match or more than
-        LINK_CHECK_LOST lost replies raise LinkError, with the radio as it was. At a raised rate the check runs once
-        more at the home rate first."""
+        LINK_CHECK_LOST lost replies (damaged frames too on the radio's own USB port) raise LinkError, with the radio as
+        it was. At a raised rate the check runs once more at the home rate first."""
         try:
             self._check_link()
         except (LinkError, LinkLost) as e:      # a rerun on a radio that may be incomplete: as tolerant as the first
@@ -2196,7 +2197,7 @@ class Radio:
         def bad(why, damaged):
             nonlocal lost
             self.retried += 1
-            if damaged or lost >= LINK_CHECK_LOST:
+            if (damaged and not self.own_usb) or lost >= LINK_CHECK_LOST:
                 try:
                     self.drain(0.3)     # the rest of a streamed read (3 s at 115200 baud), or it hides the next replies
                 except (DumpError, OSError):
@@ -2204,8 +2205,10 @@ class Radio:
                 why = "the cable or USB link to the radio is unreliable (%s, after %d KB)" % (why, moved // 1024)
                 if self.may_be_incomplete():        # keep_installing says what that means: never "nothing was erased"
                     raise LinkLost(why)
-                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s, or try another "
-                              "USB port. Then run the same command again" % (why, CABLE_ADVICE))
+                advice = "Turn the radio off and on, or use another USB port" if self.own_usb else \
+                    CABLE_ADVICE + ", or try another USB port"
+                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s. Then run the "
+                              "same command again" % (why, advice))
                 e.why = why
                 raise e
             lost += 1
@@ -2229,7 +2232,8 @@ class Radio:
                     moved += k
             except FrameError as e:
                 bad(str(e), "no or malformed" not in str(e))
-        self.log("link check: %d KB both ways in %.1f s, every frame intact" % (moved // 1024, time.monotonic() - t0))
+        self.log("link check: %d KB both ways in %.1f s, %s" % (moved // 1024, time.monotonic() - t0,
+                                                                "one frame sent again" if lost else "every frame intact"))
 
     def reconnect(self):
         """After an install stopped mid-write: the stub still runs from RAM. Let it finish what it was doing, drop what

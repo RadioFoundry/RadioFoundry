@@ -161,7 +161,9 @@ static struct {
 
 	// repeater outbound
 	uint32_t rpt_last_ms;
+	uint32_t rpt_other_ms;	// another system's outbound: a burst with base station sync and another color code
 	bool rpt_seen;
+	bool rpt_other;		// ... heard since our repeater's last burst (rpt_other_ms)
 	dmr_config_t mc;	// what the modem was last configured with (mc_ok)
 	bool mc_ok;
 	uint32_t tick_seen;
@@ -212,7 +214,7 @@ static struct {
 	uint8_t tx_ta[DMR_TA_LC_MAX + 1][DMR_LC_BYTES];	// the alias LCs, then our GPS Info
 	uint8_t tx_ta_n;	// LCs in the rotation (alias and GPS)
 	uint8_t tx_gps_at;	// tx_ta index of the GPS Info, 0xFF none
-	uint8_t tx_sf;		// superframes started in this transmission
+	uint32_t tx_sf;		// superframes started in this transmission (never saturates: tx_superframe_lc)
 #if CONFIG_DMR_AES
 	bool tx_pi;		// a PI header still to send (tx_crypt_alg)
 	bool tx_crypt;		// this over is encrypted with tx_mi
@@ -763,8 +765,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 		return;
 	if (s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0) {
 		s.rx_presumed = false;
-		if (late)
-			emg_confirm();
+		emg_confirm();	// the embedded LC that agrees, or a header, which counts at once
 		return;
 	}
 	dmr_lc_unpack(lc, &l);
@@ -1386,6 +1387,10 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	}
 	s.last_any_ms = now;
 	s.any_seen = true;
+	if (b->sync == DMR_SYNC_BS && cc_known(b))
+		s.rpt_other = !own_bs;
+	if (s.rpt_other)
+		s.rpt_other_ms = now;
 
 	if (cc_other(b)) {
 		stats.rx_cc_dropped++;
@@ -1656,15 +1661,23 @@ static bool tx_put(uint8_t kind, uint8_t index, bool host_crc, const uint8_t *pa
 }
 
 // What bursts B-E of the superframe about to start carry: the voice LC, or with a talker alias set, one alias LC in
-// every other superframe (LC, header, LC, block 1, ... from the second superframe on, docs/spec/dmr-modem.md 4).
-// Our GPS Info, when set, is one more LC at the end of that rotation (LC, GPS, LC, GPS ... without an alias).
+// every other superframe (LC, header, LC, block 1, ... docs/spec/dmr-modem.md 4). Our GPS Info, when set, is one more
+// LC at the end of that rotation (LC, GPS, LC, GPS ... without an alias).
+// The first DMR_CALL_TX_ALIAS_LEAD_SF superframes carry the voice LC alone (issue 898). A receiver that loses the
+// start of an over (headers and superframe 1 gone at key-up or in a fade) late-enters on the first embedded LC it
+// decodes. One network logged a call whose source and talkgroup were the bytes of our alias header: it had taken the
+// alias header of superframe 2 for the call's LC, ignoring its FLCO (its log had our GPS Info of superframe 4 before
+// the alias of superframe 6; a good call shows the alias first). We can't fix such a receiver, but we can make the LC
+// it lands on the voice LC unless it lost more than a second of the over.
+// tx_sf used to saturate at 255: from 92 s into an over every superframe then carried the same rotation LC and the
+// voice LC was never sent again, the same trap for anyone joining a long over. It counts on now (32 bits: 49 years).
 // Given to the modem before burst A is queued: it takes a new embedded LC at the next burst A it sets up
 static void tx_superframe_lc(void)
 {
 	uint8_t want = 0;
 
-	if (s.tx_ta_n && (s.tx_sf & 1))
-		want = (uint8_t)(1 + (s.tx_sf / 2) % s.tx_ta_n);
+	if (s.tx_ta_n && s.tx_sf >= DMR_CALL_TX_ALIAS_LEAD_SF && ((s.tx_sf - DMR_CALL_TX_ALIAS_LEAD_SF) & 1) == 0)
+		want = (uint8_t)(1 + ((s.tx_sf - DMR_CALL_TX_ALIAS_LEAD_SF) / 2) % s.tx_ta_n);
 	if (want == s.tx_emb_cur)
 		return;
 	s.modem->set_embedded_lc(want ? s.tx_ta[want - 1] : s.tx_lc);
@@ -1807,7 +1820,7 @@ static void tx_fill(uint32_t now)
 		s.tx_crypt_n++;
 #endif
 		s.stage_n = 0;
-		if (s.voice_index == 0 && s.tx_sf < 255)
+		if (s.voice_index == 0)
 			s.tx_sf++;
 		if (s.voice_index == 0 && s.stop_req)
 			s.tail_holds++;		// a superframe sent for the source's tail (tx_tail_hold)
@@ -2614,7 +2627,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
 		dmr_call_moved();
-		s.rpt_seen = s.rpt_bursts = false;
+		s.rpt_seen = s.rpt_bursts = s.rpt_other = false;
 		s.rpt_data_seen = false;
 		s.dmo_own_data_seen = false;
 	}
@@ -2841,8 +2854,11 @@ void dmr_call_poll(uint32_t now_ms)
 			// gives too: on a duplex channel with nothing on its output, a repeater no burst had ever shown came up
 			// from them 7 to 19 s after the channel was selected, and a key-up then skipped its wake-up (issue 721)
 			// A modem whose ticks are CACHs heard (cach_ticks) reports no idle bursts: there they are the repeater's
-			// only sign, and noise doesn't give them
-			if (s.cfg.rmo && tick_alt > 3 && (MODEM_CACH_TICKS || repeater_up(now_ms)) && !tx_waiting() &&
+			// only sign, and noise doesn't give them. A CACH has no color code, so not while another system's
+			// outbound is what was last heard: with the CACHs alone it counted as ours (issue 2004)
+			bool other = s.rpt_other && !elapsed(now_ms, s.rpt_other_ms, true, DMR_CALL_REPEATER_HOLD_MS);
+
+			if (s.cfg.rmo && tick_alt > 3 && (MODEM_CACH_TICKS || repeater_up(now_ms)) && !tx_waiting() && !other &&
 			    !(s.rpt_bursts && !MODEM_CACH_TICKS && (!transmitting() || s.tx_listening))) {
 				s.rpt_last_ms = now_ms;
 				s.rpt_seen = true;

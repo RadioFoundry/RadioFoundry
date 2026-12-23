@@ -137,10 +137,10 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 | Key | Does |
 |---|---|
 | **PTT** | Transmits on the selected channel; dual watch goes on after |
-| **Up / Down**, the knob | The selected channel moves through its zone (skipping the other one); on the VFO, a step. Nowhere to go: "Only one channel in this zone", or "No other channel here: A has it" |
+| **Up / Down**, the knob | The selected channel moves through its zone (skipping the other one and trunked channels); on the VFO, a step. Nowhere to go: "Only one channel in this zone", or "No other channel here: A has it" |
 | **Left / Right** (DM-1801 Pro, DM-32UV) | Zone keys, as without dual watch (below): both radios have an A/B key. A key map in use without an A/B action (Settings > Keys can move A/B off a side key, or onto one): selects A / B (a press) |
 | **A/B** key | Selects the other channel |
-| Zone keys (Next / Previous zone, the DM-1701's P1 / P2, Left / Right; Up / Down set to Zone in Settings › Keys) | The selected channel goes to the next / previous zone, on its first channel that isn't the other one ("A zone: Simplex"). A zone with no such channel is passed over. From the VFO: the zone the radio was last on. The knob still steps the channel |
+| Zone keys (Next / Previous zone, the DM-1701's P1 / P2, Left / Right; Up / Down set to Zone in Settings › Keys) | The selected channel goes to the next / previous zone, on its first channel that isn't the other one or trunked ("A zone: Simplex"). A zone with no such channel is passed over. From the VFO: the zone the radio was last on. The knob still steps the channel |
 | Up / Down set to Talk target (Settings › Keys) | On a selected DMR channel, the next talk target as on the single Home: its default talkgroup, then its listen list ("Talking to ..."). Nothing to step through, the VFO or another mode: the channel steps as above. The knob still steps the channel |
 | Home zone key | The selected channel goes to the first zone, the same way |
 | **Monitor** (held) | Opens the squelch on the selected channel: the receiver goes there and the watch waits while the key is held. On a DMR channel a press is digital monitor, as without dual watch |

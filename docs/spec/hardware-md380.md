@@ -924,10 +924,10 @@ and battery readings cover 6 ms instead of 3 ms. The detector (`subaudio_rx.h`):
 
 | | CTCSS | DCS |
 |---|---|---|
-| Method | Goertzel at the tone and 3 Hz either side, over overlapping 0.2 s windows, a result every 0.1 s | slicer with peak-tracked threshold around the DC (the mean of the input so far, then a 0.4 s tracker), clock recovery on the edges, 23-bit register against the Golay word |
+| Method | Goertzel at the tone and 3 Hz either side, over overlapping 0.2 s windows, a result every 0.1 s, on the input less its DC (the mean of the input so far, then a 0.1 s tracker) | slicer with peak-tracked threshold around the DC (the mean of the input so far, then a 0.4 s tracker), clock recovery on the edges, 23-bit register against the Golay word |
 | Opens | tone holds 30 % of the AC power, beats both guard bins by 1 dB, amplitude at least 8 counts; two results in a row | word matches with at most 2 bit errors, twice 23 bits (+-1) apart |
 | Closes | three bad results in a row (0.3 s); a 150 ms phase reversal at the end of a transmission is ridden out | no match for three words (0.5 s) |
-| Tested | all 50 standard tones, neighbors rejected, +-1 Hz sender error, noise only for 60 s | all 104 codes both polarities, wrong code and polarity rejected, +-1 % bit rate, locked within 0.7 s after a retune's offset |
+| Tested | all 50 standard tones, neighbors rejected, +-1 Hz sender error, noise only for 60 s, open within 0.45 s of a retune at 30 counts, 0.35 s from 150 | all 104 codes both polarities, wrong code and polarity rejected, +-1 % bit rate, locked within 0.7 s after a retune's offset |
 
 `status().tone_ok` is the detector's verdict (true for a channel without an RX tone); the core debounces it and gates
 the squelch (`radio-features.md`). An inverted code is the same bits inverted on the wire; if the analog path inverts
@@ -1057,12 +1057,13 @@ PTT on PE11 and the accessory jack's PTT on PE12, both active low with pull-ups 
 
 ### 10.1 Power switch and latch
 
-The volume knob carries the power switch. It doesn't switch the supply: POW_C (PA7) is a latch the firmware holds (unverified),
-and the switch breaks the battery sense line (and the volume pot's supply). Measured on a UHF MD-380 with
-the radio on USB: the raw battery reading (ADC1 IN1) is 3341-3351 (8.3 V) with the knob on and 3-4 with it off, at once;
-the volume reading falls from about 130-155 (where the knob was set then) to 2-4. The radio stays on with the knob off, and with `switch_on()` always
-on it only showed the battery running down. `switch_on()` now reads the knob from the battery line (`radio-features.md`
-5.5, `core/radio/power_switch.c`, as on the DM-1701), and power-off drops the latch.
+The volume knob carries the power switch. It doesn't switch the supply: POW_C (PA7) is a latch the firmware holds
+(unverified), and the switch breaks the battery sense line (and the volume pot's supply). Measured on a UHF MD-380
+with the radio on USB: the raw battery reading (ADC1 IN1) is 3341-3351 (8.3 V) with the knob on and 3-4 with it off,
+at once; the volume reading falls from about 130-155 (where the knob was set then) to 2-4. The radio stays on with the
+knob off, and with a switch read as always on it only showed the battery running down. `switch_off()` reads the knob
+from the battery line (`radio-features.md` 5.5, `core/radio/power_switch.h`, as on the DM-1701), and power-off drops
+the latch.
 
 ### 10.2 Battery
 
@@ -1127,8 +1128,8 @@ clamped to the first and last point outside them. Power and tuning bytes go to t
 ### 12.1 Device and bus
 
 Winbond W25Q128FV, 16 MB, on SPI1 (PB3-PB5, AF5) with chip select PD7, mode 0, 4.5 MHz (unverified). Some
-early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). RadioFoundry accepts a part of any family in the
-shared table ([flash-parts.md](flash-parts.md)) and probes the size.
+early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). RadioFoundry accepts any part with a known
+capacity code ([flash-parts.md](flash-parts.md)), which gives the size.
 
 ### 12.2 Map
 

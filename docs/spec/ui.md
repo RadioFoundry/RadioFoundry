@@ -48,8 +48,10 @@ line ("No calls heard yet") is centered in the region. While a hardware option i
 the board asks for, or one waiting for a restart) the idle region says so first, in the warning color ("Set: Board
 revision", or "Restart to apply"), with "Transmit waits for it" under it where there is a second line, and the hint
 row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio off and on". PTT then shows the same
-reason (`TXDENY_HWOPT`). Text that doesn't fit is shortened (an alternate, the name
-dropped, then an ellipsis), never drawn in a smaller font.
+reason (`TXDENY_HWOPT`). While receiving, the region's signal line is the meter (ten segments, -120 to -60 dBm) with
+the reading right-aligned in a field as wide as "-120 dBm", whatever its digits, so the meter keeps its length when
+the reading passes from -99 to -100; the DMR call screen's signal line is the same. Text that doesn't fit is
+shortened (an alternate, the name dropped, then an ellipsis), never drawn in a smaller font.
 
 A page title is in Title Case: every word capitalized except a, an, the, and, or, to, of, in, on, for and by
 inside the title; acronyms and units as written ("Unsaved Changes", "RX Group List", "Single-Freq Repeater", "Send To").
@@ -221,8 +223,11 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   only in a listen band. A DMR channel in a receive-only band, or on a radio with no transmit band, saves RX only.
 - Save writes with `codeplug_set_channel` as a storage job (`ui_svc_write_channel`), like Save to channel, so the UI
   never waits for a flash erase. A failed write raises `UI_EV_SAVE_FAILED`. The radio core re-reads the channel in
-  use when `codeplug_serial()` changes, so any save drops its temporary changes, whichever channel was written.
+  use when `codeplug_serial()` changes, so a channel editor save drops its temporary changes, whichever channel was written.
   Whether the written channel is the one in use is decided when the job is posted, on the UI task.
+- In dual watch, a power-only Quick save on a stored channel leaves the other channel's temporary power in
+  place. The storage job records the saved channel number and codeplug serial under the storage lock. The radio
+  keeps the other channel's power on that reload if its number and stored power are unchanged.
 - Save as new channel writes the copy to the lowest free number (`codeplug_free_channel`) and opens that channel.
   "No free channel" when all 1024 are used. The new channel is in no zone until its Zones row or a zone's Add channel puts it in one (2.2);
   Copy here makes a copy that goes in a zone as it is saved.
