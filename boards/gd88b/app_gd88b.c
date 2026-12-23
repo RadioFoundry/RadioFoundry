@@ -358,6 +358,7 @@ static void view(dl_text_t *t)
 	dl_text(t, "uart.rx=%u\nuart.tx=%u\nuart.overruns=%u\nuart.line_errors=%u\nuart.tx_stalls=%u\n",
 		(unsigned)u.rx_bytes, (unsigned)u.tx_bytes, (unsigned)u.overruns, (unsigned)u.line_errors,
 		(unsigned)u.tx_stalls);
+	// heap.free: 0 until something allocates (the task stacks are statics)
 	dl_text(t, "task.stack_free=%u\nheap.free=%u\n", (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)),
 		(unsigned)xPortGetFreeHeapSize());
 }

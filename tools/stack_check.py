@@ -1563,7 +1563,7 @@ void start(void)
 {
 	lock_fn = other;
 	xTaskCreate(task_a, "a", T_STACK, NULL, 1, NULL);
-	xTaskCreate(task_b, "b", 32, NULL, 1, NULL);	/* "c" */
+	RTOS_TASK(task_b, "b", 32, NULL, 1, NULL);	/* "c" */
 }
 static int add(int a, int b) { return a + b; }
 static void task_c(void *p) { add(1, dev.ops->go(2)); }
