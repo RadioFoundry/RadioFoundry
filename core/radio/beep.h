@@ -22,7 +22,7 @@ typedef enum {
 	BEEP_NONE,
 	BEEP_KEY,		// a key press
 	BEEP_ERROR,		// a key that does nothing here, a refused request
-	BEEP_TX_PERMIT,		// DMR: on air, talk now
+	BEEP_TX_PERMIT,		// a digital mode: on air, talk now
 	BEEP_TX_DENY,		// PTT refused, or the transmission was cut (time-out)
 	BEEP_CALL_END,		// DMR: the call heard has ended
 	BEEP_TOT_WARN,		// the TX time-out is near
@@ -31,7 +31,7 @@ typedef enum {
 	BEEP_SCAN_HOLD,		// the scan stopped on a signal (unused by default)
 	BEEP_EMERGENCY,		// DMR: someone's emergency heard (alarm or emergency call; core/dmr/dmr_emergency.h)
 	BEEP_MESSAGE,		// a text message arrived (the UI, if Settings > Sound > Message tone)
-	BEEP_TX_PERMIT_SHORT,	// DMR: talk now, played before keying (CAP_BEEP_NOT_ON_AIR): one short tone
+	BEEP_TX_PERMIT_SHORT,	// the same, played before keying (CAP_BEEP_NOT_ON_AIR): one short tone
 	BEEP_SWEEP,		// speaker test (debug link only): a 4 s sweep, BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ; PCM route only
 	BEEP_SYSTEM_BACK,	// a trunked system found again, the radio back on it from its fallback channel
 	BEEP_CALL_ALERT,	// DMR: a call alert paged this radio (the UI asks for it)
@@ -148,7 +148,7 @@ static inline uint8_t beep_tone_lead_ms(void)
 bool beep_mix(int16_t *spk);
 #define BEEP_ROUTE_HOLD_BLOCKS	4	// 80 ms
 // The speaker's sound reaches the microphone (a handheld's speaker sits next to it): true from the block after
-// beep_mix first added a tone until BEEP_ECHO_BLOCKS after it last did, the stream's delay from the speaker block to
+// a tone was first played (beep_mix or the own stream) until BEEP_ECHO_BLOCKS after it last was, the stream's delay from the speaker block to
 // the mic block that hears it, plus one. A voice layer that transmits while beeps mix into its stream mutes the mic
 // for these blocks (its mic gate, ambeVoiceSetMicGate), so a beep never goes on air with the voice. The same audio
 // task as beep_mix, before it in the block

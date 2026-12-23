@@ -37,7 +37,7 @@ quick changes therefore never reads back a value from before its own last change
 | `dual_delay_ms` | 1000 | dual watch on one receiver: its wait after a signal ends, in place of `scan_delay_ms` (0-10000; section 2.1) |
 | `beep_level` | 50 | 0 (silent) to 100: the loudest a beep gets (section 4) |
 | `key_beep` | on | `radio_req_beep(BEEP_KEY)` sounds |
-| `talk_permit` | on | DMR: the talk permit tone when the voice goes on air, or just before on boards with `CAP_BEEP_NOT_ON_AIR` (4) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
+| `talk_permit` | on | the talk permit tone when a digital mode's voice call starts (4.0) (stored as `SETTINGS_RS_NO_TALK_PERMIT` in `rs_flags`, 0 = on) |
 | `sig_dmr[3]`, `sig_fm[3]` | default | signaling tones (4.3): where the start of transmission, end of transmission and reception end tones sound, in DMR and in FM: default, off, speaker, on air, speaker + air |
 | `sig_hz[3][10]`, `sig_ms[3][10]` | none | signaling tones: each event's chain of ten steps, a frequency in Hz (a multiple of 10) and a length in 10 ms (a step of length 0 ends the chain; no step = the event's standard sound) |
 | `vox` | off | off, on channels whose codeplug entry allows it, on every FM channel (CONFIG_VOX) |
@@ -362,10 +362,25 @@ is encoded at unity gain ([usrp-adpcm.md](usrp-adpcm.md) 8).
 `imbeVoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR column above) through a gain
 with a peak limiter (`core/dsp/miclimit.h`): one gain a
 20 ms block, never more than the set gain, never so much that the block's peak passes 28000 (about -1.4 dBFS). It
-falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied, so a board at its own level encodes the
-samples as delivered. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
+falls at once and recovers by 0.5 dB a block. At 0 dB nothing is applied. `hal_radio_t.mic_pcm_db` is a board's gain at step 5 for a mic that reaches the PCM quiet:
 one radio has 12 dB (its digital voice decoded off air at -31 dBFS against another maker's handheld's -18 dBFS,
 2026-11-19; its hardware page has the measurement).
+
+**The mic before the encoder.** Both voice paths run the microphone's blocks through `core/dsp/micin.h`, so every digital
+mode treats them the same way:
+
+- The rest level comes off first. A mic that rests off zero meets the encoder as a step, which it codes as a thump at
+  the start of each call. Zeros from a converter that isn't running yet are passed over, so its jump to the rest
+  level isn't heard either. A converter that starts in a block's last 10 ms gives its level in the next block. The level is followed with a corner near 20 Hz, and four times as fast while the mic is
+  muted.
+- The mic goes to the encoder as silence while its path settles, `hal_radio_t.mic_settle_ms` from the key-up, whether
+  or not a tone played. It is for a board whose key-up switches the mic's path. Speech in that time is lost. It is 0 on
+  other boards, which lose nothing.
+- It is silent too while it can still hear a beep (4).
+- The gain and its limiter come last.
+
+Audio from a host session, signaling tones and the test signal are not the mic's: they skip the first three.
+
 The debug link shows the gain in force (`voice.mic_pcm_db`, the `dmr` section) and the latest transmission: the mic's
 peak, the encoder's peak after the gain and the limiter's lowest gain in dB (`voice.tx_mic_peak voice.tx_enc_peak
 voice.tx_mic_low_db`). A lowest gain under the set gain means the
@@ -518,8 +533,8 @@ transmission. The board answers the hand mic's hello through the tunnel. The hos
 |---|---|---|
 | key | 1000 Hz 25 ms | `radio_req_beep(BEEP_KEY)` from the UI, if `key_beep` |
 | error | 400 Hz 150 ms | UI errors |
-| TX permit | 1600 Hz 50 ms twice | DMR: the channel is granted (unless the codeplug channel has "no beep", or `talk_permit` is off: Settings > Sound > Talk permit tone) |
-| TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while DMR transmits: once the call is admitted, the stack holds the key-up (`dmr_call_config_t.permit_hold_ms`, `permit_busy`) while the radio still receives and this tone plays. It keys once the tone and the driver's buffers have played out (`hal_audio_t.spk_pending`): at least 40 ms, at most 400 ms (`DMR_CALL_PERMIT_MAX_MS`). The same conditions as the TX permit |
+| TX permit | 1600 Hz 50 ms twice | every digital mode (DMR, P25, NXDN, YSF): the channel is ours and the voice goes on air, unless the codeplug channel has "no beep" or `talk_permit` is off (Settings > Sound > Talk permit tone). See 4.0 |
+| TX permit, before keying | 1600 Hz 80 ms | The TX permit on boards with `CAP_BEEP_NOT_ON_AIR`, whose beeps can't sound while a digital mode transmits. It plays before the radio keys. The same conditions as the TX permit. See 4.0 |
 | TX deny | 300 Hz 400 ms | any TX refusal but a busy channel (3.1), unless Settings > Sound > TX denied tone is off (settings area key 0x0006) |
 | call end | 1200 Hz 50 ms, 900 Hz 70 ms | DMR: a played call ended (unless "no beep", or Settings > Sound > Call end tone is off: settings area key 0x0003) |
 | TOT warning | 1000 Hz 100 ms twice | 3.2, unless Settings > Sound > TOT warning tone is off (settings area key 0x0004) |
@@ -532,6 +547,29 @@ transmission. The board answers the hand mic's hello through the tunnel. The hos
 | system back | 1000 Hz, 1400 Hz, 60 ms each | a trunked system found again from its fallback channel ([dmr-trunking.md](dmr-trunking.md) 12.5) |
 | call alert | 1400 / 1100 Hz trill, 40 ms steps, twice with 200 ms between (680 ms) | DMR: a call alert received: the UI asks for the ring (`radio_req_beep(BEEP_CALL_ALERT)`) with the banner; also every 2 s while a Tier III individual call rings this radio ([dmr-trunking.md](dmr-trunking.md)). No setting of its own: only Tone volume 0 (or a volume of 0, where beeps follow the volume) silences the ring, so a setting meant for messages never hides a page |
 | sweep | 400 ms silence, then 150 Hz to 3.8 kHz over 4 s, phase continuous | the speaker test, from the debug link only (op 22, which can delay it); `test_speaker_sweep` measures the speaker's response and whether the audio path plays it whole |
+
+### 4.0 The talk permit and the start of the voice
+
+One path in the core plays the talk permit for every digital mode and every radio (`permit_on`, `permit_play` in
+`radio_sm.c`). A radio sounds the same in each mode, with the same settings: Talk permit tone, the channel's "no beep"
+and the start tone the user set (4.3). A board gives only what it can do:
+
+| Board | Tone | When |
+|---|---|---|
+| beeps sound while it transmits | TX permit (two beeps) | as the voice goes on air. The microphone is muted while it can hear the tone |
+| `CAP_BEEP_NOT_ON_AIR` | TX permit, before keying (one beep) | before the radio keys, while it still receives |
+
+- What the mode needs comes first: a clear channel, a woken repeater, a trunked system's grant. A refusal here has the deny
+  tone and no talk permit.
+- The wait before keying lasts at least 40 ms, then until the tone and the driver's buffers have played out
+  (`hal_audio_t.spk_pending`), at most `PREKEY_MAX_MS` (1200 ms), which holds the longest start tone. PTT let go in it sends nothing. DMR waits in its call stack
+  (`dmr_call_config_t.permit_hold_ms`, `permit_busy`; [dmr-modem.md](dmr-modem.md)); P25, NXDN and YSF wait in the radio
+  core (`prekey_start`, `prekey_poll`), which the FM start tone uses too (4.3). On a trunked P25 channel the wait comes
+  after the grant, on the voice channel, and PTT let go in it gives the grant back.
+- With the tone off, the radio keys at once. So does a DMR call on a board that is deaf on its transmit set-up
+  (`hal_radio_t.dmr_wake_listen`): it has no DMR talk permit yet.
+- A host audio session's calls have the tone. A YSF room command, the hotspot and the SFR repeater have none: nobody talks.
+- The microphone is also muted while its path settles (3.6), tone or no tone.
 
 The four tones with a settings area key (`radio_tone_rows` in `core/radio/radio_keys.h`,
 [codeplug-settings.md](codeplug-settings.md) 3) are silenced in `beep()` by `radio_settings_t.tones_off`, saved with
@@ -563,9 +601,10 @@ amplifier isn't ready for (more than one lead-in block, below) gets the same lea
 routed. Otherwise a mixed beep with the speaker not routed yet takes one silent lead-in block, so a board that drops its
 speaker queue when the route comes on loses silence, not the tone's start; within `BEEP_ROUTE_HOLD_BLOCKS` (80 ms) after
 the last mixed beep the route is still up and the tone starts in the first block. `beep_mix` keeps the route up for
-those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk permit, which
-sounds once the voice is on air) reaches the microphone through the air: a handheld's speaker sits next to the mic. The
-voice layer mutes the mic for those blocks (`ambeVoiceSetMicGate`, `imbeVoiceSetMicGate`, with `beep_mic_echo`): from
+those blocks, so a short beep's queued tail plays out. A beep mixed while the radio transmits (the talk
+permit, the time-out warning), or the last of a tone that played just before, reaches the microphone through the air: a
+handheld's speaker sits next to the mic. The
+voice layer mutes the mic for those blocks (`mic_gate` in `radio_sm.c`, given to both voice paths, with `beep_mic_echo`): from
 the block after the first mixed one until `BEEP_ECHO_BLOCKS` (3, 60 ms) after the last, the encoder gets silence, so
 the beep never goes on air with the voice. The stream's delay from a speaker block to the mic block that hears it is
 two blocks. `voice.tx_mic_muted` (DMR, `dmr` section) and `p25v.tx_mic_muted` count the muted blocks of the latest
@@ -575,8 +614,8 @@ the speaker's audio for every DMR and air transmission (`hal_audio_t.speaker_blo
 and YSF DN; P25 and YSF VW) holds the gate once the drop has lasted `BEEP_ECHO_BLOCKS` mic blocks of the
 transmission in a row: the speaker sounds nothing, and what it played before is out of the mic. The lift follows the
 live drop and counts again from each transmission's first block, so the blocks an air mode encodes before the drop
-starts, and the echo of a key beep that played just before it, keep the gate. On the DMR voice
-path, a board with a second speaker output (4.4) keeps the gate, held also while that output is powered
+starts, and the echo of a key beep that played just before it, keep the gate. A
+board with a second speaker output (4.4) keeps the gate, held also while that output is powered
 (`spk_aux_pending`): its sound reaches the speaker later than the stream's would. A mixed beep's silent lead-in (a cold amplifier) mutes the mic too, which keeps the
 amplifier's turn-on click off the air. Without the voice stream the beep
 starts the board's PCM audio stream itself, routes the speaker for silent lead-in blocks before the tone (one 20 ms
@@ -587,7 +626,7 @@ FM channel), the voice stream takes the running stream over; its first block set
 stream wants, so a route the beep had on doesn't stay on (and keep the amplifier on) after the beep. A board
 with `speaker_hang_s` (a mobile on a supply; 0 on battery radios) keeps its amplifier powered and
 silent (`speaker_warm`) from any key, PTT, reception or beep until that many seconds after the last one, so a key click
-or the DMR talk permit tone plays at once: while it is warm, beeps take the one-block lead-in. If that stream delivers no
+or the talk permit tone plays at once: while it is warm, beeps take the one-block lead-in. If that stream delivers no
 block for 200 ms (8 radio polls), its clock has stopped: the beep stops the stream, gives the speaker route back and
 drops the pattern, so a codec that goes quiet can't leave the analog receive audio muted. A start that fails (no codec
 clock) is stopped the same way, in case a block already ran. Counters in the view:
@@ -732,7 +771,7 @@ all (`SIG_MAX_MS`), a pause being a step of 0 Hz: the shape of the rows of a CPS
 
 | Event | Where it fires | Default (the output setting 0) |
 |---|---|---|
-| start (`SIG_EV_BEGIN`) | DMR: the talk permit's place. FM: when the transmitter keys | DMR: the talk permit (`talk_permit`). FM: none |
+| start (`SIG_EV_BEGIN`) | Digital modes: the talk permit's place. FM: when the transmitter keys | DMR: the talk permit (`talk_permit`). FM: none |
 | end (`SIG_EV_END`) | DMR: our transmission is over. FM: PTT released | DMR: none. FM: the roger beep, if `roger_beep` is on |
 | idle (`SIG_EV_IDLE`) | DMR: a call heard ended. FM: the squelch closed after a reception | DMR: the call end beep. FM: none |
 
@@ -773,12 +812,13 @@ link that drops the first or last frames of a transmission (a hotspot, a repeate
 silence and not the tone. The guard counts in the tone's length for the tail hold: 900 ms and the longer guard (1000 ms) are inside the
 three superframes (1080 ms) the over is held for.
 
-On the speaker the start tone follows the board. A board with `CAP_BEEP_NOT_ON_AIR` plays a DMR start tone before
-keying, in the talk permit's hold (`permit_before_key`). A board with `CAP_BEEP_NOT_IN_FM_TX` plays the FM start tone on
+The DMR outputs hold for the speaker copy in P25, NXDN and YSF too; the on air copy is sent in DMR and FM only.
+
+On the speaker, a digital mode's start tone plays in the talk permit's place (4.0). On a board with
+`CAP_BEEP_NOT_ON_AIR` that is before keying, and the radio keys after 1200 ms at the latest. An FM start tone follows the
+board. A board with `CAP_BEEP_NOT_IN_FM_TX` plays the FM start tone on
 the speaker before keying (`fm_start_before_key`): it can't play the speaker while it transmits FM (it gates the codec's
-speaker PCM because the ring playback mixes into the modulator, or it switches the speaker amplifier off). The two flags
-are independent: a radio can play beeps in one mode's transmission and not the other's, and the flag is set whether or
-not DMR is built in. The radio stays on the receive frequency while the tone plays, for at most `FM_PREKEY_MAX_MS`
+speaker PCM because the ring playback mixes into the modulator, or it switches the speaker amplifier off). The radio stays on the receive frequency while the tone plays, for at most `PREKEY_MAX_MS`
 (1200 ms), and the carrier follows. The squelch handling doesn't run during the wait, so a signal that arrives then isn't
 heard. A PTT let go meanwhile never keys, and the channel is checked again before it does. A board with `hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air: the core turns the sidetone on with the tone and off when it ends, and plays no separate beep. The end
 tone plays once the transmitter is off, and on a board whose audio path is closed while the DMR engine sends its last burst

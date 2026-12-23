@@ -4,7 +4,7 @@
 #include "config.h"
 #if CONFIG_IMBE	// the whole file
 #include "imbeVoice.h"
-#include "dsp/miclimit.h"
+#include "dsp/micin.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -48,7 +48,7 @@ static bool cb_live, cb_primed, cb_playing, cb_speaker, cb_mixing;
 static bool cb_speaker_unsent;
 static uint8_t cb_lead;			// silent blocks left before the first frame plays
 static uint32_t cb_call_frames;
-static miclimit_t cb_limit;		// the mic gain's limiter, for the transmission cb_tx_gen
+static micin_t cb_mic;			// the microphone's rest level and limiter, for the transmission cb_tx_gen
 static miclimit_t cb_spk_limit;		// decoded voice's gain on the speaker (spk_gain_q8; audio callback)
 static volatile uint16_t spk_gain_q8 = MICLIMIT_UNITY;	// imbeVoiceSetSpkGainQ8
 
@@ -214,25 +214,15 @@ static void rx_block(int16_t *spk)
 	}
 }
 
-// One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate).
+// One mic block into the transmission g: encoded and queued for the engine, a muted one (the mic gate) as silence.
 // scaled: the block's speaker half, free while transmitting (it may be mic itself, a stream with one block), so no
 // copy on the stack of the task the encoder runs on
-static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
+static void tx_block(uint8_t g, bool mute, const int16_t *mic, int16_t *scaled)
 {
-	uint16_t gain = LOAD(mic_gain_q8);
 	uint32_t peak = 0;
 
-	// The gain with its limiter (as DMR's, ambeVoice.c): a gain that lifts a quiet mic must not clip a loud one, and
-	// IMBE codes a clipped edge as a buzz just as AMBE+2 does. Skipped at unity: a board at its own level encodes the
-	// samples as delivered
-	if (mic == NULL) {
-		silence(scaled);	// the mic gate: silence, and the limiter holds its state
-	} else if (gain != MICLIMIT_UNITY) {
-		miclimit_block(&cb_limit, gain, mic, scaled, AUDIO_BLOCK_SAMPLES);
-		stats.tx_mic_low_q8 = cb_limit.low_q8;
-	} else if (scaled != mic) {
-		memcpy(scaled, mic, AUDIO_BLOCK_SAMPLES * sizeof(int16_t));
-	}
+	micin_block(&cb_mic, mute ? MICIN_MUTE : MICIN_MIC, LOAD(mic_gain_q8), mic, scaled, AUDIO_BLOCK_SAMPLES);
+	stats.tx_mic_low_q8 = cb_mic.limit.low_q8;
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		int32_t v = scaled[i];
 		if ((uint32_t)(v < 0 ? -v : v) > peak) {
@@ -286,8 +276,7 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			cb_skip = LOAD(tx_skip);
 			stats.tx_mic_peak = 0;
 			stats.tx_mic_muted = 0;
-			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
-			stats.tx_mic_low_q8 = cb_limit.low_q8;
+			micin_reset(&cb_mic, LOAD(mic_gain_q8));
 			imbe_enc_init(&enc);
 			cb_primed = cb_playing = false;
 			if (!cb_mixing) {
@@ -297,11 +286,9 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		// Voice received before is not played after: what is queued goes, and a call that goes on primes again
 		STORE(rx_tail, LOAD(rx_head));
 		imbe_voice_mic_gate_t gate = LOAD(mic_gate);
-		if (gate != NULL && gate(tx_start)) {
-			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
-			stats.tx_mic_muted++;
-		}
-		tx_block(g, mic, spk);
+		bool mute = gate != NULL && gate(tx_start);
+		stats.tx_mic_muted += mute;
+		tx_block(g, mute, mic, spk);
 		silence(spk);
 	} else {
 		if ((cb_tx_gen & 1u) != 0) {

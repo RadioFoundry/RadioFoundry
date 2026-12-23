@@ -16,3 +16,5 @@ MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
 # PTT shares UART0's RX line, and the radio sending while the host still sends latched that line low until a power
 # cycle (hardware-rt10.md 3.1): a host port write waits for 2 ms of quiet first (platform/hrc7000/uart_idle.h)
 MCU_DEFS   += -DHRC_HOST_TX_IDLE_MS=2u
+# No beeps while it transmits: the talk permit waits before keying (hal/hal_traits.h)
+BOARD_BEEP_BEFORE_KEY := y

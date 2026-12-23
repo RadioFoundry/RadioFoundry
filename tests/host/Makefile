@@ -238,8 +238,8 @@ p25p2Test: p25p2Test.c $(P25P2) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/a
 
 # The full-rate voice path: engine frames through the full-rate decoder to PCM blocks (core/imbe/imbeVoice.c)
 TESTS   += imbeVoiceTest
-imbeVoiceTest: imbeVoiceTest.c $(CORE)/imbe/imbeVoice.c $(CORE)/imbe/imbeVoice.h $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/miclimit.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_IMBE=1 -o $@ imbeVoiceTest.c $(CORE)/imbe/imbeVoice.c $(MBE) -lm
+imbeVoiceTest: imbeVoiceTest.c $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c $(CORE)/dsp/micin.h $(CORE)/imbe/imbeVoice.c $(CORE)/imbe/imbeVoice.h $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/miclimit.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_IMBE=1 -o $@ imbeVoiceTest.c $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c $(CORE)/imbe/imbeVoice.c $(MBE) -lm
 
 # The fixed-point kernels the signal code shares (core/dsp/fxp.h)
 TESTS   += fxpTest
@@ -389,7 +389,7 @@ T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/co
            $(CORE)/dmr/trunk/t3_ms.c $(CORE)/dmr/trunk/t3_pdu.c $(CORE)/dmr/trunk/t3_sys.c \
            $(CORE)/dmr/trunk/t3_plan.c sim/codeplug_copy_stub.c $(RXSEEN)
 # With the DMR call stack, the AMBE voice glue and the simulated modem behind board.dmr
-RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
+RFEAT   := $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/speaker_out.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
            $(CORE)/codeplug/zone_settle.c \
            $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(T3RADIO)
@@ -702,8 +702,13 @@ tapStreamTest: tapStreamTest.c $(ROOT)/drivers/audio/tap_stream/tap_stream_dsp.c
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ tapStreamTest.c $(ROOT)/drivers/audio/tap_stream/tap_stream_dsp.c -lm
 # The mic gain and peak limiter before a vocoder's encoder (core/dsp/miclimit.h): DMR's
 TESTS   += miclimitTest
-miclimitTest: miclimitTest.c $(CORE)/dsp/miclimit.h
-	$(CC) $(CFLAGS) -Wshadow -o $@ miclimitTest.c -lm
+miclimitTest: miclimitTest.c $(CORE)/dsp/miclimit.c $(CORE)/dsp/miclimit.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ miclimitTest.c $(CORE)/dsp/miclimit.c -lm
+
+# What every digital mode does to the mic before its encoder (core/dsp/micin.h): the rest level, the mute, the gain
+TESTS   += micinTest
+micinTest: micinTest.c $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c $(CORE)/dsp/micin.h $(CORE)/dsp/miclimit.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ micinTest.c $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c -lm
 
 # The battery average and charge estimate the radios share (drivers/power/battery)
 TESTS   += batteryTest
@@ -1109,13 +1114,13 @@ TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest
 ambeFecTest: ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/ambe/ambeFec.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c
 
-ambeVoiceTest: ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
+ambeVoiceTest: ambeVoiceTest.c $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c $(CORE)/dsp/micin.h $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
 	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
 # The same with the voice capture built (CONFIG_VOICE_CAPTURE)
-ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
+ambeVoiceCaptureTest: ambeVoiceTest.c $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c $(CORE)/dsp/micin.h $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeVoice.h $(CORE)/dmr/ambe/ambeFec.c \
 	       $(ROOT)/drivers/vocoder/ambe2_flags.h $(ROOT)/hal/hal_vocoder.h
-	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dmr/ambe/ambeVoice.c \
+	$(CC) $(CFLAGS) -DCONFIG_VOICE_CAPTURE=1 -I$(ROOT)/hal -Wshadow -o $@ ambeVoiceTest.c $(CORE)/dsp/micin.c $(CORE)/dsp/miclimit.c $(CORE)/dmr/ambe/ambeVoice.c \
 	      $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c $(CORE)/dmr/ambe/ambeFec.c
 
 # DMR AES-256 voice decryption (core/dmr/dmrAes.c): FIPS-197, the MI words, a captured test call, the hook
@@ -1226,13 +1231,14 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest miclimitTest micinTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceCaptureTest
 	./sigToneTest
 	./micGainTest
 	./miclimitTest
+	./micinTest
 	./refTrimTest
 	./speakerOutTest
 	./paKeyupTest

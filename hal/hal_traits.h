@@ -54,4 +54,11 @@
 #define RFOUNDRY_NXDN_MODEM	1
 #endif
 
+// Beeps can't sound while the radio transmits (CAP_BEEP_NOT_ON_AIR, CAP_BEEP_NOT_IN_FM_TX): the talk permit and the FM
+// start tone wait before keying (docs/spec/radio-features.md 4.0)
+#ifndef RFOUNDRY_BEEP_BEFORE_KEY
+#define RFOUNDRY_BEEP_BEFORE_KEY	1
+#define RFOUNDRY_BEEP_BY_CAPS	1	// the host tests' boards: their caps say which, a radio's trait does alone
+#endif
+
 #endif

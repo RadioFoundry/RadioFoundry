@@ -44,3 +44,5 @@ MCU_DEFS   += -DSCAN_SETTLE_MS=35 -DRADIO_SCAN_DWELL_MS=110 -DRADIO_SCAN_FM_PROB
 # The hand mic's held * and # are Quick and Context, and the radio has no key lock (board.no_key_lock in board.c):
 # the UI builds those paths only for a board with this trait (hal/hal_traits.h)
 BOARD_HELD_STAR_QUICK := y
+# No beeps while it transmits: the talk permit waits before keying (hal/hal_traits.h)
+BOARD_BEEP_BEFORE_KEY := y

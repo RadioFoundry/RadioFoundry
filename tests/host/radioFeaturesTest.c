@@ -40,6 +40,7 @@ typedef struct {
 } sig_t;
 
 static uint32_t now;
+uint32_t hal_millis(void) { return now; }
 
 static struct {
 	uint32_t rx_hz;
@@ -5683,14 +5684,16 @@ static void test_sig_dmr_air(void)
 	req(RREQ_ZONE_POS, 5);
 	run(50);
 	settings(set_sig_dmr_end_air_chirp);
+	ambe_voice_stats_t vs;
+	ambeVoiceGetStats(&vs);
+	uint32_t ovf = vs.tx_overflows;		// (they count on from the tests before)
 	req(RREQ_PTT, 1);
 	run(600);
 	CHECK(v_enc_tone == 0);
 	req(RREQ_PTT, 0);
 	run(2000);
-	ambe_voice_stats_t vs;
 	ambeVoiceGetStats(&vs);
-	CHECK(sm.view.state == RS_IDLE && v_enc_tone == 6 && vs.tx_overflows == 0 && !ambeVoiceTxToneBusy());
+	CHECK(sm.view.state == RS_IDLE && v_enc_tone == 6 && vs.tx_overflows == ovf && !ambeVoiceTxToneBusy());
 	// ... and the guard's silence after it is encoded too (the transmission ends after it, not with the tone)
 	CHECK(v_enc_blocks >= v_enc_last + SIG_AIR_END_GUARD_MS / 20);
 
@@ -5737,6 +5740,8 @@ static void test_sig_dmr_air(void)
 	CHECK(v_enc_tone == 0);
 }
 
+static void no_wake_listen(bool listen) { (void)listen; }
+
 static void test_dmr_permit_before_key(void)
 {
 	beep_stats_t b0, b1;
@@ -5772,6 +5777,26 @@ static void test_dmr_permit_before_key(void)
 	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played);
 	req(RREQ_PTT, 0);
 	run(1000);
+
+	// A board deaf on its DMR transmit set-up (dmr_wake_listen): on it before the hold could start, so no hold and no tone
+	static hal_radio_t deaf;
+	deaf = *board.radio;
+	deaf.dmr_wake_listen = no_wake_listen;
+	board.radio = &deaf;
+	start();
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	beep_get_stats(&b0);
+	begins = sim.tx_begins;
+	req(RREQ_PTT, 1);
+	run(10);
+	CHECK(sm.set.talk_permit && sm.view.dmr.state != RDMR_TX_PERMIT && sim.tx_begins == begins + 1);
+	run(600);
+	beep_get_stats(&b1);
+	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played);
+	req(RREQ_PTT, 0);
+	run(1000);
+	board.radio = &fake_radio;
 	board.caps = caps;
 }
 

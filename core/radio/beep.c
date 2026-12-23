@@ -554,14 +554,19 @@ static uint8_t mix_block(int16_t *spk)
 	return tone_mix(spk) ? MIX_TONE : MIX_NONE;
 }
 
-bool beep_mix(int16_t *spk)
+static void echo_count(bool tone)
 {
-	uint8_t got = mix_block(spk);
-	if (got == MIX_TONE) {
-		mix_echo = BEEP_ECHO_BLOCKS;	// a silent lead-in is nothing for the mic to hear
+	if (tone) {
+		mix_echo = BEEP_ECHO_BLOCKS;
 	} else if (mix_echo != 0) {
 		mix_echo--;
 	}
+}
+
+bool beep_mix(int16_t *spk)
+{
+	uint8_t got = mix_block(spk);
+	echo_count(got == MIX_TONE);	// a silent lead-in is nothing for the mic to hear
 	if (got != MIX_NONE) {
 		mix_hold = BEEP_ROUTE_HOLD_BLOCKS;
 		return true;
@@ -594,14 +599,16 @@ void beep_audio_block(const int16_t *mic, int16_t *spk, void *ctx)
 			cb_lead = 0;
 		}
 	}
-	bool on;
+	bool on, tone = false;
 	if (cb_lead < lead_target && beep_busy()) {
 		cb_lead++;
 		stats.leads++;
 		on = true;	// silence: the route settles before the tone
 	} else {
-		on = tone_mix(spk) || cb_idle < ROUTE_HOLD_BLOCKS;
+		tone = tone_mix(spk);
+		on = tone || cb_idle < ROUTE_HOLD_BLOCKS;
 	}
+	echo_count(tone);	// the voice stream may take over with the tone's end still in the speaker's queue
 	if (!on) {
 		cb_lead = 0;
 	}

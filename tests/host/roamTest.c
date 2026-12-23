@@ -636,6 +636,7 @@ static struct {
 } hw;
 
 static uint32_t now;
+uint32_t hal_millis(void) { return now; }
 
 static rpt_t *rpt_on_rx(void)
 {

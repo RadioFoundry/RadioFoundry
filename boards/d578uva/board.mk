@@ -49,3 +49,5 @@ BOARD_PACKET_MODEM := y
 BOARD_SLOPE_TAP := y
 BOARD_VOLUME_B := y
 BOARD_TEMP := y
+# No beeps while it transmits: the talk permit waits before keying (hal/hal_traits.h)
+BOARD_BEEP_BEFORE_KEY := y

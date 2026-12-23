@@ -44,7 +44,7 @@ typedef struct {
 	uint8_t alias_tx;	// talker alias TX: CODEPLUG_ALIAS_TS1_* / _TS2_* bits
 	bool scan_skip;		// left out of zone scans
 	bool vox;		// VOX allowed on this channel (FM)
-	bool no_beep;		// no DMR talk permit / call end beeps on this channel
+	bool no_beep;		// no talk permit (digital modes) or DMR call end beep on this channel
 	bool no_eco;		// no receiver battery saving on this channel
 	bool roam;		// a roaming site (the open-firmware Roaming flag; docs/spec/dmr-roaming.md 5.2), read only
 	bool tone_burst;	// FM: the 1750 Hz access burst at each PTT key-up (repeaters that need it)

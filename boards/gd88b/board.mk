@@ -13,7 +13,7 @@ MCU_DEFS   += -DHRC_XIP_FLASH_SIZE=0x200000u
 BOARD_DIRS := boards/gd88b boards/gd88/common drivers/rf/rfbus drivers/rf/superhet drivers/rf/bk4819 drivers/rf/fd6818 drivers/rf/at1141 drivers/rf/subaudio drivers/modem/hrc7000 drivers/flash/spi_nand drivers/flash/nand_store
 BOARD_INC  := boards/gd88/common
 CORE_BASE_DIRS :=
-BOARD_CORE_DIRS := core/rx2
+BOARD_CORE_DIRS := core/rx2 core/dsp
 # The debug link's text helpers: B's diagnostic lines and the crash log's summary use them
 BOARD_CORE_FILES := core/debuglink/dl_fmt.c
 # Its own debug link server, answering through A (core/rx2/rx2_dl.c, docs/spec/rx2-link.md 2.3): the log ring, the

@@ -71,6 +71,10 @@ bool dm32_hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 }
 
 #ifndef BOARD_EXTERNAL_DESCRIPTOR
+#if !RFOUNDRY_BEEP_BEFORE_KEY
+#error "set BOARD_BEEP_BEFORE_KEY := y in board.mk: without it the talk permit plays on air"
+#endif
+
 const board_t board = {
 	.name = "DM-32UV",
 #include "board_fields.h"

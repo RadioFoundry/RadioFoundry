@@ -104,7 +104,7 @@ MCU_DEFS += $(OPTION_DEFS)
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
-BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM BEEP_BEFORE_KEY
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
 # The HR_C5000's voice is read at the timeslot ticks, the HR_C6000's comes with its reports (hrc_voice_at_ticks): each
 # image builds its own chip's half
@@ -134,7 +134,7 @@ TARGET := $(BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
 
 # The radio core every radio runs. A board that runs none of it (a receiver-only second SoC with its own start-up in
 # its board directory, boards/gd88b) sets CORE_BASE_DIRS empty in its board.mk
-CORE_BASE_DIRS ?= core/app core/radio core/ui core/input core/codeplug core/settings core/storage
+CORE_BASE_DIRS ?= core/app core/radio core/dsp core/ui core/input core/codeplug core/settings core/storage
 CORE_DIRS := $(CORE_BASE_DIRS)
 ifeq ($(CONFIG_DMR),y)
 CORE_DIRS += core/dmr/call core/dmr/ambe core/dmr/fec

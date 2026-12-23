@@ -14,3 +14,5 @@ BOARD_DIRS := boards/dm1801pro drivers/rf/rfbus drivers/rf/fd6818 drivers/rf/rss
 # The 128x64 panel is 1 bit per pixel (display_dm1801pro.c): 1 KB of frame buffer and 64 rows, not the 40 KB / 160 row
 # default
 MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
+# No beeps while it transmits: the talk permit waits before keying (hal/hal_traits.h)
+BOARD_BEEP_BEFORE_KEY := y

@@ -3043,8 +3043,8 @@ static void ced_build(void)
 		bool dmr_only = r >= CE_CC && r <= CE_ALIAS2;
 		bool tone = r == CE_RX_TONE || r == CE_TX_TONE;
 		// P25, NXDN and YSF: no sub-audio tones or width; of the digital rows the talk target and unit ID (not
-		// YSF's: it names us by callsign), P25's talkaround; the NAC, RAN or DG-IDs, NXDN's rate
-		bool air_row = air && ((r == CE_CONTACT && CONFIG_DMR && !ysf) || (r == CE_ID && !ysf) || (r == CE_DMO && p25) ||
+		// YSF's: it names us by callsign), P25's talkaround, the talk permit; the NAC, RAN or DG-IDs, NXDN's rate
+		bool air_row = air && ((r == CE_CONTACT && CONFIG_DMR && !ysf) || (r == CE_ID && !ysf) || (r == CE_DMO && p25) || r == CE_BEEP ||
 				       (r == CE_CODE && !into) || ((r == CE_RX_DGID || r == CE_YSF_VOICE) && ysf && !into) ||
 				       (r == CE_RATE && nxdn && !into));
 		if (r == CE_CODE || r == CE_RX_DGID || r == CE_YSF_VOICE || r == CE_RATE ? !air_row : air && (fm_only || (dmr_only && !air_row)))

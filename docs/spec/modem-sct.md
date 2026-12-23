@@ -394,8 +394,9 @@ The speaker: the core opens the board's receive audio (`hal_radio_t.audio`) whil
 it does for an FM signal, and closes it at the call's end; a call it doesn't play (RDMR_RX_OTHER) and a hotspot don't
 open it. The board routes its speaker to the baseband's voice in DMR. Beeps have no PCM path either; such a board plays
 them through `beep_tone` ([radio-features.md](radio-features.md) 4). Where that tone shares a line with the baseband's
-modulation, a beep during DMR TX goes on air and the bursts under it don't decode. Such a board sets
-`CAP_BEEP_NOT_ON_AIR`: the core plays the short talk permit before the key-up, in the stack's permit hold.
+modulation, a beep during DMR TX goes on air and the bursts under it don't decode, so the board refuses beeps while it
+transmits and sets `CAP_BEEP_NOT_ON_AIR`: the talk permit plays before the key-up
+([radio-features.md](radio-features.md) 4.0). A board whose `tx()` in DMR leaves it deaf has no DMR talk permit yet.
 
 The vocoder's frames can be routed through the MCU. The driver uses this for two cases with the DMR side stopped:
 playback (7.1) and the encoder's frames for another air mode's transmission (7.2). The hotspot routes them in a DMR

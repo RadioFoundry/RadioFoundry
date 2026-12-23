@@ -913,6 +913,8 @@ A keypad microphone unplugged while the radio is on stops its PTT within 3 secon
   With a DMR channel there it watches for a signal, and while the selected channel is quiet the radio goes over to
   decode the call and comes back after it.
 - FM transmit, DTMF, VOX and APRS beacons work on the radio.
+- No beeps while transmitting. On P25, NXDN and YSF channels, the talk permit tone is one short beep just before the
+  radio transmits. DMR channels have no talk permit tone on this radio yet.
 - Air band receive (108-137 MHz, AM) needs the KTMicro receiver. Some radios carry an RDA5807 in its place, which
   has FM broadcast only: on those the air band stays silent
   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)). While the air band plays, dual

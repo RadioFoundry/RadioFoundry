@@ -148,6 +148,9 @@ typedef struct {
 	// limiter (radio/mic_gain.h), so a shout isn't clipped by it. 0 = as the board gives it. Not P25's yet: its voice
 	// path keeps the step alone
 	int8_t mic_pcm_db;
+	// Optional: ms the mic path takes to settle after tx() switches it on. The digital modes send silence for it, so
+	// the swing never reaches the encoder. 0 = nothing to hide
+	uint8_t mic_settle_ms;
 	// Optional: dB of gain on decoded digital voice (DMR, NXDN, YSF, P25) before it reaches the speaker, for a board whose
 	// speaker path plays it quieter than its FM: a call's speech decodes well under full scale. The core applies it with
 	// a peak limiter (radio/voice_gain.h), so loud speech isn't clipped; beeps mixed in afterwards keep their level.

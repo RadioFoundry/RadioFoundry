@@ -28,7 +28,7 @@ static void fake_stop(void) { stops++; cb = NULL; }
 static void fake_speaker(bool on) { speaker_on = on; speaker_calls++; }
 static const hal_audio_t audio = { .start = fake_start, .stop = fake_stop, .speaker_pcm = fake_speaker };
 
-// Vocoder: encode copies the low bit of the first 49 samples; decode writes the bits into samples 0..48 and a frame
+// Vocoder: encode sets a bit for each of the first 49 samples over 100; decode writes the bits into samples 0..48 and a frame
 // marker into sample 159
 static int resets, decodes;
 static bool fake_present(void) { return true; }
@@ -39,7 +39,7 @@ static void fake_encode(const int16_t pcm[VOCODER_FRAME_SAMPLES], uint8_t bits[V
 	for (int i = 0; i < VOCODER_FRAME_SAMPLES; i++)
 		enc_peak = pcm[i] > enc_peak ? pcm[i] : -pcm[i] > enc_peak ? -pcm[i] : enc_peak;
 	for (int i = 0; i < VOCODER_BITS; i++)
-		bits[i] = (uint8_t)(pcm[i] & 1);
+		bits[i] = pcm[i] > 100;
 }
 static void fake_decode(const uint8_t bits[VOCODER_BITS], int16_t pcm[VOCODER_FRAME_SAMPLES])
 {
@@ -209,7 +209,7 @@ static void testTx(void)
 	src->begin(src->ctx);
 	for (int n = 0; n < 3; n++) {
 		for (int i = 0; i < 160; i++)
-			mic[i] = (int16_t)((i * 5 + n) & 1 ? 301 : 300);
+			mic[i] = (int16_t)((i * 5 + n) & 1 ? 301 : -300);
 		block();
 	}
 	CHECK(resets == r0 + 1, "encoder reset at the start of a transmission");
@@ -598,10 +598,16 @@ static int zeroCrossings(const int16_t *p, int n)
 	return c;
 }
 
+// About want: the rest level the microphone's path takes off (dsp/micin.h) moves a peak a little
+static bool nearly(int got, int want)
+{
+	return got >= want - want / 50 && got <= want + want / 50;
+}
+
 static bool isMic(const int16_t *p)
 {
 	for (int i = 0; i < 160; i++)
-		if (p[i] != 5000)
+		if (p[i] * (i & 1 ? 1 : -1) < 4900)		// (the rest level, dsp/micin.h, moves it a little)
 			return false;
 	return true;
 }
@@ -666,7 +672,7 @@ static void testTxTone(void)
 	const dmr_voice_source_t *src = ambeVoiceSource();
 	uint8_t frame[9];
 	for (int i = 0; i < 160; i++)
-		mic[i] = 5000;
+		mic[i] = (int16_t)(i & 1 ? 5000 : -5000);
 	// the request comes before the transmission: it is for the first blocks
 	beep_seg_t one[] = { { 1000, 40 } };
 	ncap = 0;
@@ -779,7 +785,7 @@ static void testRouteTakeover(void)
 	starts = stops = 0;
 }
 
-// One transmission of `blocks` mic blocks, a square wave of +-amp: the largest sample the encoder got
+// One transmission of `blocks` mic blocks, +-amp by turns: the largest sample the encoder got
 static int gainOver(int16_t amp, int blocks, ambe_voice_stats_t *st)
 {
 	const dmr_voice_source_t *src = ambeVoiceSource();
@@ -788,7 +794,7 @@ static int gainOver(int16_t amp, int blocks, ambe_voice_stats_t *st)
 	enc_peak = 0;
 	for (int n = 0; n < blocks; n++) {
 		for (int i = 0; i < 160; i++)
-			mic[i] = (int16_t)((i / 10) & 1 ? amp : -amp);
+			mic[i] = (int16_t)(i & 1 ? amp : -amp);
 		block();
 		while (src->next(out, src->ctx))
 			;
@@ -806,12 +812,12 @@ static void testMicGain(void)
 {
 	ambe_voice_stats_t st;
 	int p = gainOver(1000, 3, &st);
-	CHECK(p == 1000 && st.tx_enc_peak == 1000 && st.tx_mic_low_q8 == MICLIMIT_UNITY, "unity: %d %u %u", p,
+	CHECK(nearly(p, 1000) && st.tx_enc_peak == (uint32_t)p && st.tx_mic_low_q8 == MICLIMIT_UNITY, "unity: %d %u %u", p,
 	      st.tx_enc_peak, st.tx_mic_low_q8);
 
 	ambeVoiceSetMicGainQ8(miclimit_db_q8(12));
 	p = gainOver(1000, 3, &st);
-	CHECK(p == 1000 * 1019 / 256 && st.tx_enc_peak == (uint32_t)p && st.tx_mic_peak == 1000, "+12 dB: %d", p);
+	CHECK(nearly(p, 1000 * 1019 / 256) && st.tx_enc_peak == (uint32_t)p && st.tx_mic_peak == 1000, "+12 dB: %d", p);
 	CHECK(st.tx_mic_low_q8 == miclimit_db_q8(12), "the limiter idle: lowest %u", st.tx_mic_low_q8);
 
 	p = gainOver(20000, 3, &st);
@@ -822,7 +828,7 @@ static void testMicGain(void)
 	// A change between transmissions is the next one's gain
 	ambeVoiceSetMicGainQ8(miclimit_db_q8(-6));
 	p = gainOver(1000, 3, &st);
-	CHECK(p == 1000 * 128 / 256, "-6 dB: %d", p);
+	CHECK(nearly(p, 1000 * 128 / 256), "-6 dB: %d", p);
 	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
 }
 
@@ -841,7 +847,7 @@ static void testMicGate(void)
 	for (int n = 0; n < 2; n++) {
 		gate = n == 0;
 		for (int i = 0; i < 160; i++)
-			mic[i] = (int16_t)(i & 1 ? 301 : 300);
+			mic[i] = (int16_t)(i & 1 ? 301 : -300);
 		block();
 		CHECK(src->next(frame, src->ctx) && ambeFecDecode(frame, bits, NULL) == 0, "frame %d", n);
 		int ones = 0;

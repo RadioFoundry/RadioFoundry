@@ -39,7 +39,7 @@ Some settings are on the menu before the feature behind them exists, or don't ap
 | Volume | 0 to 16 | 8 | The speaker volume, on radios without a volume knob only (the row is not shown on the others). 0 is mute. The **Volume** key opens a screen that changes it faster ([Radio reference](23-radios.md#key-roles)) | Works |
 | Hand mic speaker | On, Off | Off | Plays what you hear through the speaker in a speaker microphone as well as the radio's own speaker, so you can hold the microphone to your ear where road noise drowns the radio out. The volume setting covers both. Only on radios wired for it, where the row is shown ([Radio reference](23-radios.md)) | Works |
 | Tone volume | 0 to 10 | 5 | The loudest the radio's beeps get. Beeps follow the speaker volume up to this level, so turning the volume down makes them quieter too. On some radios beeps stop getting louder above volume step 7, so voice can be turned up without louder beeps. On others, beeps always play at this level unless the volume is all the way down ([Radios](23-radios.md)) | Works |
-| Talk permit tone | On, Off | On | The beep when a DMR transmission starts ([DMR](09-dmr.md)) | Works |
+| Talk permit tone | On, Off | On | The beep when a DMR, P25, NXDN or YSF transmission starts ([DMR](09-dmr.md#the-talk-permit-tone)) | Works |
 | Call end tone | On, Off | On | The two-note beep when a DMR call you heard ends | Works |
 | TOT warning tone | On, Off | On | The beep a few seconds before the transmit time-out cuts a transmission | Works |
 | Battery tone | On, Off | On | The beeps for a low and a critical battery | Works |
@@ -253,6 +253,9 @@ pick where the tone sounds, and you build the tone yourself, step by step.
 | On air | In your transmission, so the other stations hear it. DMR sends it as voice; FM as a tone on the carrier |
 | Speaker + air | Both |
 
+The DMR settings cover P25, NXDN and YSF too, so a radio sounds the same in every digital mode. On air is for DMR and FM
+only. In P25, NXDN and YSF the tone sounds on your speaker or not at all.
+
 The idle tone has no On air choice: nothing is sent at that moment. An FM start tone on air plays right after the radio keys, before your voice goes out; let go of PTT and it stops.
 
 **The tone itself** is a chain of up to ten steps per event, like the Frequency and Period rows of a CPS alert tone
@@ -281,7 +284,7 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
   other makes of radio may play them differently. Try it with a second radio before you rely on it.
 - An end tone on air counts in the transmit time-out.
 - On a radio that cannot beep while it transmits, the start tone on the speaker plays just before the radio keys, in
-  DMR and in FM: the radio stays on the receive frequency while it plays (at most about a second), the carrier
+  the digital modes and in FM. The radio stays on the receive frequency while it plays (at most about a second), the carrier
   follows, and a **PTT** let go meanwhile never keys. Where the radio has a tone sidetone, an FM start tone set to
   Speaker + air is the one that goes on air, heard as it goes, so it keys at once.
 - Output Default always plays the radio's own tone, whatever the chain says: pick Speaker, On air or both to use it.

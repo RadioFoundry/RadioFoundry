@@ -24,3 +24,5 @@ DISPLAY_INSET_LEFT := 10
 DISPLAY_INSET_RIGHT := 10
 DISPLAY_INSET_TOP := 5
 DISPLAY_INSET_BOTTOM := 5
+# No beeps while it transmits: the talk permit waits before keying (hal/hal_traits.h)
+BOARD_BEEP_BEFORE_KEY := y

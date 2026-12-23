@@ -115,18 +115,22 @@ static const keymap_entry_t keymap[] = {
 static const uint8_t side_keys[] = { KEY_P3, KEY_P4, KEY_P5, KEY_P6, KEY_PUSH };
 static const char *const side_key_names[] = { "P3", "P4", "P5", "P6", "PUSH" };
 
+#if !RFOUNDRY_BEEP_BEFORE_KEY
+#error "set BOARD_BEEP_BEFORE_KEY := y in board.mk: without it the talk permit plays on air"
+#endif
+
 const board_t board = {
 	.name = BOARD_T_NAME,	// board.mk: the GD32 and Artery builds report their own
 #if CONFIG_DMR
-	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_RGB | CAP_DMR | CAP_MODEM_VOICE | (CONFIG_GPS ? CAP_GPS : 0) |
-		(CONFIG_AM_RX ? CAP_AM_RX : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
+	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_RGB | CAP_BEEP_NOT_ON_AIR | CAP_DMR | CAP_MODEM_VOICE |
+		(CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_AM_RX ? CAP_AM_RX : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
 	.dmr = &sct_dmr_modem,	// start() fails until the baseband has booted
 	.modem_codec = sct_ident_codec,
 	.modem_version_unsupported = sct_ident_version_unsupported,
 	.boot_busy = d578uv_modem_booting,
 #else
-	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_RGB | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_AM_RX ? CAP_AM_RX : 0) |
-		(CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
+	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_LED_RGB | CAP_BEEP_NOT_ON_AIR | (CONFIG_GPS ? CAP_GPS : 0) |
+		(CONFIG_AM_RX ? CAP_AM_RX : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
 #endif
 #if CONFIG_GPS
 	.gps = &mcu_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
