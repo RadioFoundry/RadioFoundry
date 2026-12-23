@@ -5178,6 +5178,21 @@ msgid "↓ in"
 msgstr "↓ en"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Sin frecuencias"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Escaneo activo"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot activo"
+
+#: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
 msgid "Other satellite"
 msgstr "Otro satélite"

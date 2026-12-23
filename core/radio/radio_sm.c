@@ -1234,7 +1234,9 @@ void radio_sm_satellite_update(radio_sm_t *sm, bool enabled, uint8_t record_inde
 			sm->satellite_pending = false;
 		}
 		sm->satellite_view.tracking = false;
-		sm->satellite_view.status = 0;
+		sm->satellite_view.status = status;	// why a start was refused, or 0
+		if (status != 0)
+			sm->satellite_view.index = record_index;
 		sm->satellite_view.rx_offset_hz = sm->satellite_view.tx_offset_hz = 0;
 		satellite_apply_pending(sm, now_ms);
 		return;

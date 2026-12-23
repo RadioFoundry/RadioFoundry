@@ -18,6 +18,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "radio/radio_sfr.h"
 #include "radio/radio_bands.h"
 #include "radio/tones.h"
+#include "satellite/tracking.h"
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "dmr/fec/dmrFec.h"
@@ -1114,6 +1115,12 @@ static void test_satellite_override(void)
 	CHECK(sm.view.ch.rx_hz == restore_rx && sm.view.ch.tx_hz == restore_tx);
 	CHECK(sm.view.ch.bw == RADIO_BW_25K);
 	CHECK(sm.view.ch.tx_tone.type == TONE_CTCSS && sm.view.ch.tx_tone.value == 123u);
+	// A refused start keeps its reason and satellite for the screen; a plain stop clears the reason
+	radio_sm_satellite_update(&sm, false, 1u, SATELLITE_TRACKING_SCAN_ON, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now + 50u);
+	CHECK(!sm.satellite_view.tracking && sm.satellite_view.index == 1u &&
+	      sm.satellite_view.status == SATELLITE_TRACKING_SCAN_ON);
+	radio_sm_satellite_update(&sm, false, 0u, 0u, 0u, 0u, 0u, false, 0u, 0u, 0, 0, now + 51u);
+	CHECK(sm.satellite_view.status == 0u);
 
 	// Talkaround and reverse: refused while a pass is tracked (Doppler sets the frequencies) or its restore waits,
 	// and one already on ends as the pass starts, which then restores the channel's own frequencies (radio-features.md 6.3)
