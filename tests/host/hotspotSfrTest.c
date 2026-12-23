@@ -1030,6 +1030,35 @@ static void test_held_call(void)
 	hotspot_sfr_set_beacon(0, 2);
 }
 
+// The task late in the hang time, and the modem out of bursts: it ends the transmission. The repeater keys again for the
+// rest of the hang, and the next call is repeated
+static void test_late_in_the_hang(void)
+{
+	hotspot_sfr_view_t v;
+
+	sfr_on();
+	sim.end_on_underflow = true;
+	rx_call(NULL);
+	slots(8);
+	CHECK(sim.tx_begins == 1);
+	for (int i = 0; i < 6; i++) {
+		sim_slot();
+		now += 30;
+	}
+	CHECK(!sim.tx_active);
+	slots(6);
+	CHECK(sim.tx_begins == 2 && sim.tx_active);
+	slots(100);
+	hotspot_sfr_get_view(&v);
+	CHECK(!v.keyed && !sim.tx_active);
+	unsigned from = sim.air_count;
+
+	rx_call(NULL);
+	slots(8);
+	CHECK(air_count_kind(DMR_BURST_VOICE, from) == 12);
+	sim.end_on_underflow = false;
+}
+
 int main(void)
 {
 	test_trigger();
@@ -1046,6 +1075,7 @@ int main(void)
 	test_vendor();
 	test_beacon();
 	test_held_call();
+	test_late_in_the_hang();
 	printf("# " SUITE ": %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

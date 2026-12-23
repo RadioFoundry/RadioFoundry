@@ -51,6 +51,7 @@ typedef enum
 #define SFR_DEDUP_RESET_MS			400U		// voice dedup: a gap this long starts over
 #define SFR_QUEUE_SIZE				16			// bursts waiting for the outbound slot (repeats and network)
 #define SFR_REPEAT_DELAY_MS			90			// the HR-C6000 can't repeat in the next slot: the one after, 90 ms later
+#define SFR_LATE_MAX				4			// bursts queued: a held call's lost bursts add no more delay from there
 #define SFR_DATA_HOLD_GAP_MS		130U		// a held data call (sfrEngine_t.rfHold) is over after this long without a burst
 #define SFR_PI_HOLD_MS				240U		// a held voice call (sfrEngine_t.rfPiHold) starts this long after its last header
 

@@ -48,9 +48,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
 - **Runner behavior** (gotchas 14):
   - a burst the modem places on the outbound slot (`ts` = the outbound slot) is ignored: our echo or another
     repeater's;
-  - own echo: a burst with the kind, position and payload of one we put on air in the last 250 ms is dropped (the
-    HR_C6000 reports what it sent in empty inbound slots), except a voice header or terminator while an inbound call
-    is open: a header run is identical copies (gotchas 14.10);
+  - own echo: a burst with the kind, position and payload of one we put on air in the last 250 ms (130 ms in a held
+    call, gotchas 14.17) is dropped (the HR_C6000 reports what it sent in empty inbound slots), except a voice header or
+    terminator while an inbound call is open: a header run is identical copies (gotchas 14.10);
   - late entry: outside a voice call a lone voice A is held; a B 60 ms after it starts the call;
   - while keyed (or for a burst the modem reports out of step) the checksums are checked here, not taken from the
     chip: RS(12,9) of headers and terminators, CRC-CCITT of PI, CSBK, MBC and data headers. A header or terminator

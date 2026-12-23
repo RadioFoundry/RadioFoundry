@@ -870,8 +870,8 @@ static void rx_burst(hrc7000_dmr_t *e)
 		hrc_voice_seq_t *seq = &e->voice_seq[s.chip_slot];
 		uint16_t sum = hrc_voice_sum(voice_payload);
 		// A burst A the chip found by its sync restarts the count, which can run on wrongly over a gap. A number left
-		// over from an A comes right after it
-		bool found_a = s.voice_index == 0u && seq->last != 0u && seq->last != HRC_VOICE_INDEX_UNKNOWN;
+		// over from an A comes without the sync
+		bool found_a = s.voice_index == 0u && (rti & 0x3u) == 1u;
 		if (keyed_voice && !found_a && (hrc_voice_seq_by_count(true, e->tick, seq, &s.voice_index, sum) &
 				    HRC_VOICE_SEQ_STALE)) {
 			return;
@@ -954,6 +954,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 		case DMR_BURST_PI_HEADER:
 			if (s.kind == DMR_BURST_PI_HEADER) {
 				e->st.rx_data++;
+				trust = s.crc_ok;	// while we send, a voice burst or terminator can be misread as one
 			} else {
 				memcpy(b->lc, b->payload, 9);
 				b->lc_valid = trust;
@@ -983,8 +984,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 			}
 			e->voice_slots &= (uint8_t)~(1u << s.chip_slot);
 			e->voice_seq[s.chip_slot].active = false;
-			// A bad one heard while we send can be a header with its type misread: the call's voice needs the flag still
-			e->listen_voice = e->listen_voice && !s.crc_ok;
+			e->listen_voice = false;
 			// Direct mode: the call is over and the channel free, as the call stack's own check has it. A reply keyed
 			// now is aligned to that call (DMR_CALL_ALIGN_MS, 300 ms) and was refused for the rest of the busy window.
 			// Through a repeater a terminator is its hang, and a call there is impolite anyway (gotchas 1.8). Only a good

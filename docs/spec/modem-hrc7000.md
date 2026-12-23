@@ -750,8 +750,7 @@ burst A after that: 0.8 s lost. So the listen slots are open from the key-up on:
 
 - `tx_listen` opens the slot before our first burst. The slot interrupts change over there, and no tick comes for it.
 - TXRX is 0x8040 in the listen slots from a voice header or PI header on, also one heard before the transmission began,
-  until a terminator with a good CRC. One with a bad CRC keeps it: a new caller's header can be reported as one while we
-  send.
+  until its terminator. A PI header with a bad CRC changes nothing: a voice burst can be misread as one while we send.
 
 A burst A the chip reports by its sync restarts the count (`rx_burst`). Without that, a count that went wrong in a gap
 stays one burst off for the rest of the over: clear voice still plays, encrypted voice is noise.

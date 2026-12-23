@@ -549,7 +549,7 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		// Bursts wait in the queue: one lost before this one would close up, and the receivers count the superframe on
 		if ((b->flags & SFR_BURST_FLAG_LATE) != 0)
 		{
-			if ((b->kind == SFR_BURST_VOICE) && (e->txSkipped < ((b->type + 6 - e->txNext) % 6)))
+			if ((b->kind == SFR_BURST_VOICE) && (e->count < SFR_LATE_MAX) && (e->txSkipped < ((b->type + 6 - e->txNext) % 6)))
 			{
 				e->txSkipped++;
 				return SFR_TX_IDLE;

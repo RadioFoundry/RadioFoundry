@@ -42,6 +42,7 @@ typedef struct {
 	int8_t last_ts;
 	dmr_access_t last_access;
 	unsigned tx_ends, tx_aborts, tx_releases, underflows;
+	bool end_on_underflow;	// the HR_C7000 ends a transmission whose queue ran out after data or a terminator
 	bool split_offer;		// tx_split(true) answers true (a second transmitter)
 	bool split;			// on and not off since
 	bool split_lost;		// the split given up while on (tx_split_stats.on false): the repeat goes out here

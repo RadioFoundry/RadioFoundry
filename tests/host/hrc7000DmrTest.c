@@ -531,10 +531,38 @@ static void test_keyed_voice_number_restarts(void)
 			continue;
 		}
 		memset(&buf[C7_VOICE_RAM], 0x40 + n, DMR_VOICE_BYTES);
-		deframe(index == 0 ? rti(1, 0, 1, 2, 0, 0) : n == 13 ? rti(1, 0, 1, 2, 0, 0) :
-			(rti(0, 0, 1, 2, 0, 0) & ~3u));	// 13: a B with A's number
+		deframe(index == 0 ? rti(1, 0, 1, 2, 0, 0) - 1u :	// found by its voice sync (1)
+			rti(n == 13 || n == 14 ? 1 : 0, 0, 1, 2, 0, 0) & ~3u);	// 13, 14: B and C with A's number
 		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_VOICE && b.payload[0] == 0x40 + n);
 		CHECK(b.voice_index == want);
+	}
+}
+
+// A voice burst reported as a PI header with a bad CRC while we send: the count goes on
+static void test_keyed_voice_misread_pi(void)
+{
+	setup();
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t out = voice(0, 0x11);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &out));
+	hrc7000_dmr_tx_listen(&eng);
+	tick(true);
+	tick(true);
+	deframe(rti(0, DMR_BURST_VOICE_LC_HEADER, 1, 2, 0, 0));
+	CHECK(count_kind(DMR_EV_BURST_RX, NULL) == 1);
+	for (uint8_t n = 0; n < 6; n++) {
+		dmr_burst_t b;
+
+		tick(true);
+		tick(true);
+		memset(&buf[C7_VOICE_RAM], 0x40 + n, DMR_VOICE_BYTES);
+		deframe(n == 0 ? rti(1, 0, 1, 2, 0, 0) - 1u : n == 2 ? rti(0, DMR_BURST_PI_HEADER, 1, 2, 0, 0) | (1u << 26) :
+			rti(0, 0, 1, 2, 0, 0) & ~3u);
+		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1);
+		CHECK(b.kind == (n == 2 ? DMR_BURST_PI_HEADER : DMR_BURST_VOICE) && (n == 2 || b.voice_index == n));
 	}
 }
 
@@ -1465,8 +1493,6 @@ static void test_prompt_push(void)
 	CHECK(!hrc7000_prompt_push(&dev, s) && buf[C7_PROMPT_FIFO] == 0);
 }
 
-// An SFR's repeat: the send sync follows each burst's family (MS when none is asked), and with tx_listen the other
-// slot is received between our bursts; without it, nothing is taken while sending
 // A call heard before we key (an SFR keys after an AES call's PI header): its voice comes while we send, and its slot has
 // the voice-access flag from our first listen slot on. Not after a call that ended, nor through a repeater
 static void test_listen_to_a_call_heard_before(void)
@@ -1506,6 +1532,8 @@ static void test_listen_to_a_call_heard_before(void)
 	}
 }
 
+// An SFR's repeat: the send sync follows each burst's family (MS when none is asked), and with tx_listen the other
+// slot is received between our bursts; without it, nothing is taken while sending
 static void test_tx_sync_and_listen(void)
 {
 	setup();
@@ -1545,11 +1573,6 @@ static void test_tx_sync_and_listen(void)
 	// Its terminator with the chip's RS flag (wrong at times while we send, gotchas 14.1): passed on, marked bad
 	deframe(rti(0, DMR_BURST_TERMINATOR_LC, 1, 2, 0, 0) | (1u << 25));
 	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_TERMINATOR_LC && !b.crc_ok);
-	tick(true);
-	tick(true);
-	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x8040);	// it can be a new call's header with its type misread
-	deframe(rti(0, DMR_BURST_TERMINATOR_LC, 1, 2, 0, 0));
-	CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_TERMINATOR_LC && b.crc_ok);
 	tick(true);
 	tick(true);
 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x40);
@@ -2385,6 +2408,7 @@ int main(void)
 	test_cc_any();
 	test_keyed_voice_status();
 	test_keyed_voice_number_restarts();
+	test_keyed_voice_misread_pi();
 	test_tx_color_code();
 	test_cc_restore();
 	test_tx();

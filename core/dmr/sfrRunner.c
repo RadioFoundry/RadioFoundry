@@ -347,9 +347,10 @@ void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms)
 		try_key(r, now_ms);
 	}
 	fill_gaps(r, now_ms);
-	// One less in the hang time: the repeater is then off in time for a call it holds (rfHold, rfPiHold)
+	// One less in the hang time: the repeater is then off in time for a call it holds (rfHold, rfPiHold). Not with a
+	// second transmitter, which has nothing to be off for
 	while ((r->state == SFR_RUN_KEYED) &&
-	       (r->in_modem < SFR_RUNNER_IN_MODEM - sfrEngineInHang(&r->eng)) && (r->modem->tx_queue_space() > 0)) {
+	       (r->in_modem < SFR_RUNNER_IN_MODEM - (!r->eng.rfClean && sfrEngineInHang(&r->eng))) && (r->modem->tx_queue_space() > 0)) {
 		uint8_t before = r->in_modem;
 
 		next_slot(r, now_ms);
@@ -586,7 +587,9 @@ void sfrRunnerEvent(sfrRunner_t *r, uint8_t kind, const dmr_burst_t *b, uint32_t
 		}
 		break;
 	case DMR_EV_TX_DONE:
-		if (r->state == SFR_RUN_ENDING) {
+		// Keyed: the next burst came too late, and the modem ended the transmission by itself. The
+		// next poll keys again for the rest of the hang
+		if ((r->state == SFR_RUN_ENDING) || (r->state == SFR_RUN_KEYED)) {
 			r->state = SFR_RUN_IDLE;
 			r->in_modem = 0;
 		}

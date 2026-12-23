@@ -326,5 +326,9 @@ void sim_slot(void)
 		emit(DMR_EV_TX_DONE, 0, sim.slot, NULL);
 	} else {
 		sim.underflows++;	// a real modem would send silence here
+		if (sim.end_on_underflow) {
+			sim.tx_active = false;
+			emit(DMR_EV_TX_DONE, 0, sim.slot, NULL);
+		}
 	}
 }
