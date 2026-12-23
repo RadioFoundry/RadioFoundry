@@ -11115,6 +11115,27 @@ static void test_nxdn_rx(void)
 	nxdn_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "nxdn.src=2001\nnxdn.dst=20\n") != NULL && strstr(buf, "nxdn.rx_calls=1\n") != NULL);
 
+	// The caller is looked up as NXDN: a P25 contact with the ID isn't it, one for NXDN is
+	CHECK(find_mode == CONTACT_SCOPE_NXDN && find_system == CODEPLUG_SYSTEM_NONE);
+	added_contact = (contact_t){ "Nan NXDN", 2001, CONTACT_PRIVATE, 0, CONTACT_SCOPE_P25 };
+	sm.air_name_id = 0;		// as a reload does
+	run(300);
+	CHECK(v->src == 2001 && RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	// ... unless it is in the channel's RX group list: named whatever its scope
+	uint16_t list_was = sm.view.ch.listen_list;
+	sm.view.ch.listen_list = 3;
+	run(300);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Nan NXDN") == 0);
+	sm.view.ch.listen_list = list_was;
+	run(300);
+	CHECK(RADIO_AIR_SRC_NAME(&sm.view)[0] == '\0');
+	added_contact.scope = CONTACT_SCOPE_NXDN;
+	sm.air_name_id = 0;
+	run(300);
+	CHECK(strcmp(RADIO_AIR_SRC_NAME(&sm.view), "Nan NXDN") == 0);
+	memset(&added_contact, 0, sizeof(added_contact));
+	sm.air_name_id = 0;
+
 	// Another RAN: not taken, counted
 	s.rx_ran = 5;
 	radio_req_nxdn_settings(&s);
