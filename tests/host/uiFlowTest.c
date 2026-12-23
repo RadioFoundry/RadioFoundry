@@ -1455,6 +1455,9 @@ static const flow_t flows[] = {
 #if CONFIG_CONTACT_SCOPE
 	{ "C crash: Send to has the contacts of every mode", "ctscope:1,2 crash:on ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "2",
 	  "focus=USA hides=Show_all_contacts", 1, false },
+	{ "C crash: Send to has them all in a long list",
+	  "contacts:full ctscope:500,2 crash:on ok 7 up ok down down down " ADV_BELOW_DIAG "down ok 2", "up",
+	  "focus=Long_1024", 1, false },
 #endif
 	{ "C crash: Send to picks a contact", "crash:on ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "2 ok", "screen=crash shows=USA", 2,
 	  false },
