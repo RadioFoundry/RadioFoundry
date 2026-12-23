@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
 import * as diag from "../static/js/diag.js";
-import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, returnedPorts, knownRadioPort, CABLES, RFOUNDRY_USB } from "../static/js/flasher/link.js";
+import { SerialStream, CableError, limits, Link, probe, silence, whyNoAnswer, noAnswerKey, writtenWithoutLink, parseRadioInfo, flashBytes, browserErrorKey, noDeviceChosen, grantedPorts, returnedPorts, knownRadioPort, choosePort, CABLES, RFOUNDRY_USB } from "../static/js/flasher/link.js";
 import { CpsSerial, TransportError } from "../static/js/codeplug/transport.js";
 import { Stub, limits as stubLimits } from "../static/js/flasher/stub.js";
 import { openFile, FileError } from "../static/js/editor/files.js";
@@ -375,6 +375,59 @@ test("the line errors of a port are counted, for the page's verdict on a cable t
 	assert.equal(s.lineErrors, 3);
 	assert.equal(s.received, 0);
 	await s.close();
+});
+
+// Field: a connection dropped as its step was left, and the next Connect opened the port before it had closed
+test("a port whose close is under way opens once it has closed", async () => {
+	const port = new FakePort();
+	const s = await SerialStream.open(port);
+	const ending = s.close();	// not awaited: the step was left
+	const next = await SerialStream.open(port);
+	await ending;
+	assert.ok(port.isOpen && !next.closed);
+	assert.equal(port.opens, 2);
+	await next.close();
+	assert.equal(port.isOpen, false);
+});
+
+// Field: the checks of the granted ports took longer than the browser lets a click open its chooser, and every further
+// click ran the same checks again
+test("a chooser that came too late for its click: the next click goes straight to it", async (t) => {
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	t.after(() => (nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator));
+	let listed = 0, late = true;
+	const chosen = {};
+	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serial: {
+		getPorts: async () => { listed++; return []; },
+		requestPort: async () => {
+			if (late) throw Object.assign(new Error("Failed to execute 'requestPort' on 'Serial': Must be handling a user gesture to show a permission request."), { name: "SecurityError" });
+			return chosen;
+		} } } });
+	const click = async () => (await knownRadioPort([RFOUNDRY_USB])) || choosePort({});
+	await assert.rejects(click(), { name: "SecurityError" });
+	assert.equal(listed, 1);
+	late = false;
+	assert.equal(await click(), chosen);
+	assert.equal(listed, 1, "no checks before the chooser");
+	await click();
+	assert.equal(listed, 2, "then as before");
+});
+
+test("a button whose handler still runs takes no second click", async () => {
+	globalThis.document ??= { createElement: () => ({ children: [], append() {}, setAttribute() {}, addEventListener(ev, f) { this[ev] = f; } }), getElementById: () => null, body: { dataset: {} } };
+	globalThis.Node ??= class {};
+	const { button } = await import("../static/js/flasher/dom.js");
+	let runs = 0, end;
+	const b = button("Connect", () => { runs++; return new Promise((r) => { end = r; }); });
+	const click = b.click;
+	const first = click({});
+	click({});
+	assert.equal(runs, 1);
+	end();
+	await first;
+	click({});
+	assert.equal(runs, 2);
+	end();
 });
 
 test("a port this page left open is closed and opened again", async () => {
