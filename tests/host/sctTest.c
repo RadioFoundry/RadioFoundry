@@ -1712,9 +1712,11 @@ static uint32_t fake_now;	// the time of the test's last call in
 
 static bool bus_down;	// the bus refuses every packet (a chip that stopped answering at the start's packets)
 
+static int bus_refuses = -1;	// ... or this one, however often it comes
+
 static bool d_send(const uint8_t *buf, uint16_t len, void *ctx)
 {
-	if (bus_down)
+	if (bus_down || nsent == bus_refuses)
 		return false;
 	if (nsent < SENT_MAX) {
 		memcpy(sent[nsent].pkt, buf, len);
@@ -2247,7 +2249,7 @@ static void test_dmr_burst_f(void)
 	pi.payload[1] = 0x10;
 	pi.payload[2] = 1;
 	start();
-	int i = voice_queued(&t, &pi);
+	int before = nsent, i = voice_queued(&t, &pi), ahead = i - before;
 	CHECK(nsent == i + 1 && is_burst_f(i, key1));
 	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 2);
 	frame_ok(t + 12);
@@ -2265,6 +2267,26 @@ static void test_dmr_burst_f(void)
 	m->tx_abort();
 	i = voice_queued(&t, NULL);
 	check_voice_start(t, i, 0);
+	m->tx_abort();
+
+	// The link doesn't take the field: the next poll sends it, before the voice
+	bus_refuses = nsent + ahead;
+	i = voice_queued(&t, &pi);
+	CHECK(i == bus_refuses);
+	sct_dmr_poll(t + 11);
+	sct_dmr_poll(t + 61);
+	CHECK(nsent == i);
+	bus_refuses = -1;
+	t += 60;
+	sct_dmr_poll(t + 2);
+	CHECK(nsent == i + 1 && is_burst_f(i, key1));
+	frame_ok(t + 12);
+	sct_dmr_poll(t + 13);
+	CHECK(nsent == i + 2 && sent_field(i + 1, SCT_F_DATA_FRAME, NULL)[0] == SCT_PROP_VOICE_LC);
+	m->tx_abort();
+	i = voice_queued(&t, NULL);
+	frame_ok(t + 12);
+	check_voice_start(t, i, 1);
 	m->tx_abort();
 
 	// Refused: the chip still has what it had, so the clear call after it has nothing to clear

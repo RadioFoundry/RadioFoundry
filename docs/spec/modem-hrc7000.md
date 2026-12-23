@@ -781,10 +781,10 @@ slices those bursts again from RX 0x1C8 (`rx_settle`):
 
 | What | How |
 |---|---|
-| Which bursts | the one heard in the slot right after ours: the first 36 symbols of a voice burst (its first frame), and all 98 of a 12-byte control burst with a bad CRC |
+| Which bursts | the one heard in the slot right after ours, also when our next slot was left empty: the first 36 symbols of a voice burst (its first frame), and all 98 of a 12-byte control burst with a bad CRC |
 | A symbol's two bits | the first is the sign, b6; the second is 1 for a size over 3 + k / 4 at symbol k, over 16 from symbol 52 on |
 | Not when settled | the sizes of the first 12 symbols add up to more than 96: 28 to 77 were recorded while the receiver settles, 118 to 221 at full size |
-| Checks | the sign of every symbol over size 2 must match the chip's payload (voice) or the first area, RX 0x48 (control), or the area holds another burst. All did in every burst recorded. A control burst must also decode as a BPTC. The burst keeps its bad CRC flag, and the receiver checks the checksum itself |
+| Checks | the sign of every symbol over size 2 must match the chip's payload (voice) or the first area, RX 0x48 (control), or the area holds another burst. All did in every burst recorded. A control burst must also decode as a BPTC, and the second area must have changed since the last control burst, as both areas can keep an old one. The burst keeps its bad CRC flag, and the receiver checks the checksum itself |
 
 The `soft` diagnostics line counts them as `r`. Both areas held the same burst in every recording made while sending,
 all on chip slot 1.

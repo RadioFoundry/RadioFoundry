@@ -811,10 +811,18 @@ TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uin
 TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, dmr_burst_t *b)
 {
 	bool voice = b->kind == DMR_BURST_VOICE;
-	// The burst armed three ticks ago went out in the slot before the one reported
-	if (!tx_ticking(e) || e->tick - e->tx_prev_arm != 3u ||
-	    (!voice && (b->crc_ok || b->len != DMR_FEC_BPTC_PAYLOAD_BYTES))) {
+	// The burst armed three ticks ago went out in the slot before the one reported. It is the last one armed if the
+	// slot since was left empty
+	if (!tx_ticking(e) || (e->tick - e->tx_prev_arm != 3u && e->tick - e->tx_last_arm != 3u)) {
 		return;
+	}
+	if (!voice) {
+		// The areas can keep an old burst while we send, both the same one: its key would go for this one's
+		uint32_t last = e->settle_sum;
+		e->settle_sum = tap_hash(&e->dev->buf[SETTLE_SOFT + HRC_SOFT_INFO_OFS], 196u);
+		if (e->settle_sum == last || b->crc_ok || b->len != DMR_FEC_BPTC_PAYLOAD_BYTES) {
+			return;
+		}
 	}
 	uint8_t burst[DMR_FEC_BURST_BYTES] = { 0 };
 	const volatile uint8_t *soft = &e->dev->buf[SETTLE_SOFT + (voice ? 48u : HRC_SOFT_INFO_OFS)];

@@ -1532,7 +1532,9 @@ static void test_tx_listen_settle(void)
 		const char *what;
 		uint8_t kind;
 		int ticks;		// since our transmission began: our first burst is on air from tick 1 to 2; 0 not sending
-		enum { TAP_THIS, TAP_OTHER, TAP_NOISE, TAP_SETTLED, TAP_HIGH, TAP_EMPTY } tap;	// what the second area holds
+		// What the second area holds. TAP_OLD: this burst, but since an earlier report; TAP_GAP: this burst, and the
+		// slot after our first burst was left empty
+		enum { TAP_THIS, TAP_OTHER, TAP_NOISE, TAP_SETTLED, TAP_HIGH, TAP_EMPTY, TAP_OLD, TAP_GAP } tap;
 		bool again;
 		bool crc_ok;
 	} cases[] = {
@@ -1540,6 +1542,9 @@ static void test_tx_listen_settle(void)
 		{ "CSBK", DMR_BURST_CSBK, 4, TAP_THIS, true, false },
 		{ "PI header, good CRC", DMR_BURST_PI_HEADER, 4, TAP_THIS, false, true },
 		{ "PI header, an earlier one in the second area", DMR_BURST_PI_HEADER, 4, TAP_OTHER, false, false },
+		{ "PI header, the areas unchanged since the last one", DMR_BURST_PI_HEADER, 4, TAP_OLD, false, false },
+		{ "PI header after an empty slot of ours", DMR_BURST_PI_HEADER, 4, TAP_GAP, true, false },
+		{ "voice after an empty slot of ours", DMR_BURST_VOICE, 4, TAP_GAP, true, false },
 		{ "PI header, no codeword", DMR_BURST_PI_HEADER, 4, TAP_NOISE, false, false },
 		{ "PI header, settled", DMR_BURST_PI_HEADER, 4, TAP_SETTLED, false, false },
 		{ "PI header before our first burst", DMR_BURST_PI_HEADER, 2, TAP_THIS, false, false },
@@ -1563,7 +1568,9 @@ static void test_tx_listen_settle(void)
 		if (cases[c].ticks) {
 			CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
 			dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 9 };
-			CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, &h));
+			dmr_tx_burst_t empty = { .kind = DMR_BURST_EMPTY };
+			CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, cases[c].tap == TAP_GAP ? &empty : &h) &&
+			      hrc7000_dmr_tx_queue(&eng, &h));
 			hrc7000_dmr_tx_listen(&eng);
 			for (int i = 0; i < cases[c].ticks; i++) {
 				tick(true);
@@ -1606,8 +1613,12 @@ static void test_tx_listen_settle(void)
 				memcpy(&buf[C7_RX_RAM + 0x48 + 68], area, sizeof area);
 			}
 		}
-		deframe(is_voice ? rti(1, 0, 1, 2, 1, 0) : rti(0, cases[c].kind, 1, 2, 1, 0) | (cases[c].crc_ok ? 0u : 1u << 26));
 		dmr_burst_t b;
+		if (cases[c].tap == TAP_OLD) {
+			deframe(rti(0, cases[c].kind, 1, 2, 1, 0));	// heard well: nothing sliced
+			CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && eng.st.rx_settle == 0);
+		}
+		deframe(is_voice ? rti(1, 0, 1, 2, 1, 0) : rti(0, cases[c].kind, 1, 2, 1, 0) | (cases[c].crc_ok ? 0u : 1u << 26));
 		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == cases[c].kind);
 		if (memcmp(b.payload, cases[c].again ? good : chip, (size_t)len) != 0 ||
 		    eng.st.rx_settle != (cases[c].again ? 1u : 0u)) {

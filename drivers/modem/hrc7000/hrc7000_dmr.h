@@ -200,6 +200,7 @@ typedef struct {
 	uint32_t tx_last_arm;	// tick of the last burst armed
 #if RFOUNDRY_RX_SETTLES
 	uint32_t tx_prev_arm;	// and of the one before
+	uint32_t settle_sum;	// a checksum of the second tap area at the last control burst (rx_settle)
 #endif
 	bool tx_any;
 	bool tx_listen;		// the other slot is received while we send (an SFR's inbound slot)

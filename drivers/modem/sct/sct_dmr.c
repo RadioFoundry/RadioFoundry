@@ -724,11 +724,11 @@ static bool send_burst_f(void)
 	const uint8_t d[2] = { (uint8_t)(s.f_info >> 8), (uint8_t)s.f_info };
 	sct_pkt_t p;
 
-	s.f_due = false;
 	sct_pkt_begin(&p, SCT_TYPE_DMR);
 	sct_pkt_add_frame(&p, SCT_PROP_BURST_F, d, sizeof(d));
 	if (!send(&p))
 		return false;
+	s.f_due = false;
 	s.f_was = s.f_held;
 	s.f_held = s.f_held || s.f_info != 0;
 	s.f_wait = true;
@@ -743,8 +743,9 @@ static void tx_pump(void)
 	if (s.tx_sent == 0 && (int32_t)(s.now - s.mode_ms) < (int32_t)s.port->tx_first_ms)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
 	// Burst F's field as soon as the headers are through, not in the voice's slot: its answer then holds nothing up
-	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting)
-		(void)send_burst_f();
+	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting &&
+	    !send_burst_f())
+		return;		// the link didn't take it: the next poll tries again, and the voice waits
 	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
 		const dmr_tx_burst_t *b = &s.q[s.q_head];
 

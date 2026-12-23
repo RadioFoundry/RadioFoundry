@@ -330,11 +330,12 @@ def feature_defaults(root, boards):
     records = bringup.load_records(os.path.join(root, "docs", "testing", "results"))
     bs = ordered(boards)
     cfg = {b.id: dict(print_config(root, b.id)) for b in bs}
+    unconfirmed = {b.id: unconfirmed_switches(b.id, feats, records) for b in bs}
     order = [s for s, _ in print_config(root, bs[0].id)] if bs else []
     out = ["| Feature switch | %s |" % " | ".join(column(b, bs) for b in bs),
            "|---|" + ":-:|" * len(bs)]
     for s in order:
-        marks = [feature_mark(b, s, cfg[b.id], unconfirmed_switches(b.id, feats, records)) for b in bs]
+        marks = [feature_mark(b, s, cfg[b.id], unconfirmed[b.id]) for b in bs]
         out.append("| `%s` | %s |" % (s, " | ".join(marks)))
     # not a switch: what the board measures (hal/board.h board_volts), for the battery or supply features
     out.append("| Voltage reading (board, no switch) | %s |" % " | ".join(VOLTS_WORD[b.volts] for b in bs))

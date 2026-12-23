@@ -9,6 +9,7 @@
 #include "hotspot/dmrDataFrame.h"
 #include "dmr/dmrData.h"
 #include "dmr/fec/dmrFec.h"
+#include "fec/crc16.h"
 #include "dmr/call/dmr_lc.h"
 
 #define VOICE_RING		24	// host frames buffered for RF: 1.44 s of voice
@@ -696,8 +697,10 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			return 0;
 		case DMR_TYPE_PI_HEADER: {
 			// An encrypted call's algorithm, key ID and MI: sent on, or no receiver can decode it (gotchas 8.2).
-			// Not between two voice bursts: it would push the rest of the superframe back a burst
-			if (!enq_open || enq_voice) {
+			// Not between two voice bursts: it would push the rest of the superframe back a burst. Not a damaged one:
+			// a chip that makes the CRC itself would send a wrong key ID or MI as a good one
+			if (!enq_open || enq_voice || dmrFecBptcDecode(frame, info) < 0 ||
+			    (fec_crc_ccitt(info, 10) ^ 0x6969) != (info[10] << 8 | info[11])) {
 				return 0;
 			}
 			if (ring_count >= VOICE_RING) {
@@ -708,7 +711,7 @@ uint8_t hotspot_net_frame(uint8_t control, const uint8_t *frame, uint32_t now_ms
 			it->kind = DMR_BURST_PI_HEADER;
 			it->voice_index = 0;
 			it->len = sizeof(info);
-			dmrFecBptcDecode(frame, it->payload);
+			memcpy(it->payload, info, sizeof(info));
 			last_net_ms = now_ms;
 			return 0;
 		}

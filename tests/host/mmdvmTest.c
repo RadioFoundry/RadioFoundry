@@ -735,6 +735,25 @@ static void test_net_pi_header(void)
 	CHECK(memcmp(m.log[1].payload, pi, 12) == 0);
 	CHECK(m.log[2].kind == DMR_BURST_VOICE && m.log[3].kind == DMR_BURST_TERMINATOR_LC);
 
+	// A damaged one is dropped: a chip that makes the CRC itself would send a wrong key ID or MI as a good one
+	for (int bad = 0; bad < 2; bad++) {
+		uint8_t wrong[12], g[33];
+
+		memcpy(wrong, pi, 12);
+		wrong[2] ^= 1;
+		data_frame(DMR_TYPE_PI_HEADER, bad ? pi : wrong, 1, g);
+		for (int i = 0; i < 9 && bad; i++)
+			g[i] = (uint8_t)(0x5A * i);	// past what the BPTC corrects
+		reset_world();
+		configure(1);
+		net_lc(DMR_TYPE_VOICE_LC_HEADER, LC1);
+		CHECK(net(g) == 0);
+		net_voice(0, 1);
+		net_lc(DMR_TYPE_TERMINATOR_LC, LC1);
+		poll_for(5);
+		CHECK(m.log_count == 3 && m.log[1].kind == DMR_BURST_VOICE);
+	}
+
 	// One that comes after the voice began is dropped: between two bursts it would shift the superframe
 	reset_world();
 	configure(1);
