@@ -51,8 +51,8 @@ __attribute__((section(".stub_header"), used)) const k22stub_header_t k22stub_he
 	.flags = K22STUB_FLAG_FEEDS_WDOG,
 };
 
-// The watchdog (stubrt.h): RadioFoundry's start-up switches the K22F's WDOG off (platform/k22f/startup.c) and nothing turns it
-// on again, so there is nothing to feed
+// The watchdog (stubrt.h): RadioFoundry turns the K22F's WDOG off before the jump (platform/k22f/stub_entry.c), so there is
+// nothing to feed
 void stub_feed(void)
 {
 }
