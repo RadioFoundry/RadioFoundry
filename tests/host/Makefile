@@ -142,6 +142,23 @@ TESTS   += fecTest airFramerTest
 fecTest: fecTest.c $(FEC) $(wildcard $(CORE)/fec/*.h)
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_DSTAR=1 -o $@ fecTest.c $(FEC)
 
+# D-STAR DV (core/dstar, docs/spec/dstar.md): the header coding against tools/dstar_ref.py's vectors, the soft
+# Viterbi decoder, slow data, whole transmissions through the deframer
+TESTS   += dstarTest
+DSTARFR := $(CORE)/dstar/dstar_fec.c $(CORE)/dstar/dstar_frame.c $(CORE)/fec/conv.c $(CORE)/fec/crc16.c
+dstarTest: dstarTest.c $(DSTARFR) $(wildcard $(CORE)/dstar/*.h) $(CORE)/fec/conv.h ../vectors/dstar.txt
+	$(CC) $(CFLAGS) -I. -Wshadow -DCONFIG_DSTAR=1 -o $@ dstarTest.c $(DSTARFR)
+
+run: run-dstar
+run-dstar: dstarTest
+	./dstarTest
+ifneq ($(PYTHON),)
+	$(PYTHON) -B $(ROOT)/tools/dstar_ref.py --self-test
+	@$(PYTHON) -B $(ROOT)/tools/dstar_ref.py vectors | cmp -s - ../vectors/dstar.txt || \
+		{ echo "tests/vectors/dstar.txt differs from tools/dstar_ref.py vectors"; exit 1; }
+endif
+.PHONY: run-dstar
+
 # P25 data units, their FEC and a call through the framer (core/p25)
 P25     := $(CORE)/p25/p25_unit.c $(CORE)/p25/p25_rx.c $(CORE)/p25/p25_call.c
 TESTS   += p25Test
