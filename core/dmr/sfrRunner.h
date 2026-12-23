@@ -29,6 +29,7 @@
 
 #define SFR_RUNNER_IN_MODEM	2	// bursts kept queued in the modem while keyed (one on air, one waiting)
 #define SFR_RUNNER_ECHO_MS	250U	// a burst heard that went on air less than this long ago is our own echo (gotchas 14.2)
+#define SFR_RUNNER_ECHO_LATE_MS	130U	// in a held call: our copy of a burst is 150 ms old when the same voice can come again
 #define SFR_RUNNER_ECHO_NUM	8
 
 // Every burst heard on the inbound slot, for a host. header_lc: send a voice LC header made from this LC before it

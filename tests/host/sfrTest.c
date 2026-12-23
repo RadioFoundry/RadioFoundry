@@ -865,7 +865,7 @@ static void testPrivacyHold(void)
 	privacyCase("headers only", true, false, "HHHHHHHHHabcT", ".........HabcT");
 	privacyCase("one header, then nothing", true, false, "H", "....H-T");
 	privacyCase("eight headers", true, false, "HHHHHHHHPabcdefT", "........HPabcdefT");
-	privacyCase("headers without end", true, false, "HHHHHHHHHHHHHHHHHHHH", ".................HHH");
+	privacyCase("headers without end", true, false, "HHHHHHHHHHHHHHHHHHHH", "....................");
 	privacyCase("a CSBK first", true, false, "CHHPabcdefT", "...CHPabcdefT");
 	privacyCase("again, the terminator lost", true, false, "HPabcdef...HHPabcT", ".HPabcdef--E.HPabcT");
 	privacyCase("again, before the tail is out", true, false, "HPabcdefTHHPabcT", ".HPabcdefTEHPabcTT");

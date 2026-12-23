@@ -99,12 +99,13 @@ static void aired(sfrRunner_t *r, uint32_t now_ms)
 static bool is_echo(const sfrRunner_t *r, const sfrBurst_t *b, uint32_t now_ms)
 {
 	uint8_t h[4];
+	uint32_t window = (r->eng.rfCall && r->eng.rfHeld) ? SFR_RUNNER_ECHO_LATE_MS : SFR_RUNNER_ECHO_MS;
 
 	hash_payload(b->payload, b->length, h);
 	for (int i = 0; i < SFR_RUNNER_ECHO_NUM; i++) {
 		const sfrRunnerSent_t *s = &r->sent[i];
 
-		if ((s->ms != 0) && ((now_ms - s->ms) < SFR_RUNNER_ECHO_MS) && (s->kind == b->kind) &&
+		if ((s->ms != 0) && ((now_ms - s->ms) < window) && (s->kind == b->kind) &&
 		    (s->type == b->type) && (memcmp(s->hash, h, 4) == 0)) {
 			return true;
 		}
@@ -237,8 +238,9 @@ static bool has_placeholder(const sfrRunner_t *r)
 // goes out 90 ms after the inbound burst (gotchas 14.3) instead of behind them
 static void fill_gaps(sfrRunner_t *r, uint32_t now_ms)
 {
-	// Not in a call that was held (txLate): its placeholders are the slots of lost bursts
-	while ((r->modem->tx_fill != NULL) && !r->eng.txLate && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0) && has_placeholder(r)) {
+	// Not in a call that was held: its placeholders are the slots of lost bursts
+	while ((r->modem->tx_fill != NULL) && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0) &&
+	       ((r->eng.queue[r->eng.head].flags & SFR_BURST_FLAG_LATE) == 0) && has_placeholder(r)) {
 		sfrBurst_t b;
 		dmr_tx_burst_t t;
 
@@ -347,7 +349,7 @@ void sfrRunnerPoll(sfrRunner_t *r, uint32_t now_ms)
 	fill_gaps(r, now_ms);
 	// One less in the hang time: the repeater is then off in time for a call it holds (rfHold, rfPiHold)
 	while ((r->state == SFR_RUN_KEYED) &&
-	       (r->in_modem < (sfrEngineInHang(&r->eng) ? SFR_RUNNER_IN_MODEM - 1 : SFR_RUNNER_IN_MODEM)) && (r->modem->tx_queue_space() > 0)) {
+	       (r->in_modem < SFR_RUNNER_IN_MODEM - sfrEngineInHang(&r->eng)) && (r->modem->tx_queue_space() > 0)) {
 		uint8_t before = r->in_modem;
 
 		next_slot(r, now_ms);
@@ -495,9 +497,9 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	bool lc_copy = r->eng.rfCall && (s.kind == SFR_BURST_DATA) &&
 		       ((s.type == DMR_TYPE_VOICE_LC_HEADER) || (s.type == DMR_TYPE_TERMINATOR_LC));
 	// The echo is the sending chip's (gotchas 14.2): with a second transmitter (tx_split) the receiving one sends nothing,
-	// and its repeat runs late enough that a call of silence matched its own copy from the superframe before. So does a held call's, in its turn
+	// and its repeat runs late enough that a call of silence matched its own copy from the superframe before
 	r->eng.rfClean = split_now(r);
-	if (!lc_copy && !r->eng.rfClean && !sfrEngineRfInTurn(&r->eng, &s, now_ms) && is_echo(r, &s, now_ms)) {
+	if (!lc_copy && !r->eng.rfClean && is_echo(r, &s, now_ms)) {
 		r->stats.rx_echo++;
 		return;
 	}

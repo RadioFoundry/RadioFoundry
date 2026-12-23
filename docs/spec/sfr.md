@@ -66,9 +66,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     wait in the modem takes the oldest one's slot (`tx_fill`), so it still goes out 90 ms later;
   - an encrypted call is held from its voice header until its PI header (gotchas 14.17): the repeater hears the PI
     header with its transmitter off, then sends one header, the PI header and the voice. Without a PI header the call
-    starts at its first voice burst, or 240 ms after the last header (1 s after the first at most). Such a call goes out
-    later than 90 ms, and the slot of a lost burst stays empty in it, so the superframe positions hold. What the queue
-    still has of the call before goes out first;
+    starts at its first voice burst, or 240 ms after the last header. Such a call goes out later than 90 ms, and the
+    slot of a lost burst stays empty in it, so the superframe positions hold. What the queue still has of the call
+    before goes out first;
   - after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill its configured hang, then the
     repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and beacons; `DMR_EV_TX_REJECTED`
     unkeys.

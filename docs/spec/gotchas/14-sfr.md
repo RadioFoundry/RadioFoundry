@@ -136,12 +136,12 @@ hears the PI header while it sends, and the info bytes can come out wrong (14.1)
 the repeater, so the repeat had no PI header, burst F named no key, and a receiver hearing only the repeat had to join
 as a late entry. Rule: a voice LC header with the privacy bit in its service options is held, and the repeater keys at
 the PI header, or at the first voice burst if no PI header was read, or 240 ms after the last header if neither came
-(`SFR_PI_HOLD_MS`), 1 s after the first at most. A repeater in its hang time stops sending for it. Three things follow:
+(`SFR_PI_HOLD_MS`). A repeater in its hang time stops sending for it. Three things follow:
 
 - The call goes out later than 90 ms, so a lost burst must keep its slot. Bursts waiting in the queue would close up,
   and a receiver counts the superframe on and decrypts with the wrong part of the keystream.
 - Our copy is up to 210 ms old when the same voice can come again (silence, a keystream that restarts at each
-  superframe), so the echo rule (14.2) leaves a voice burst that comes in its turn alone.
+  superframe), so the echo rule (14.2) looks back 130 ms in such a call, not 250 ms.
 - The voice starts after the repeater has keyed, with no header heard while it sends. An HR_C7000 needs its
   voice-access flag from the first listen slot on ([modem-hrc7000.md](../modem-hrc7000.md) 5.3), or about 1 s is lost.
 
