@@ -255,7 +255,12 @@ test("an unchanged contacts CSV export and import changes no byte", () => {
 	slot(img, 9).set(record("Twin", 3000, "group", SCOPE.dmr));
 	slot(img, 10).set(record("Twin", 3000, "group", SCOPE.nxdn));
 	const m = decode(img);
-	importTable(m, exportTable(m, "contacts"), "contacts");
+	const csv = exportTable(m, "contacts");
+	importTable(m, csv, "contacts");
+	assert.deepEqual(encode(m).bytes, img.bytes);
+	// the rows in another order, the numbers as they were
+	const [head, ...rows] = csv.trimEnd().split("\r\n");
+	importTable(m, [head, ...rows.reverse()].join("\r\n"), "contacts");
 	assert.deepEqual(encode(m).bytes, img.bytes);
 });
 
@@ -263,12 +268,17 @@ test("a CSV with two numbers swapped keeps each contact's scope and timeslot", (
 	const img = sample();
 	slot(img, 9).set(record("DMR TG", 200, "group", 0, { ts: 0x02 }));
 	slot(img, 10).set(record("P25 TG", 100, "group", SCOPE.p25));
+	// one ID for two modes: the names say which is which
+	slot(img, 11).set(record("DMR 500", 500, "group", SCOPE.dmr));
+	slot(img, 12).set(record("P25 500", 500, "group", SCOPE.p25));
 	const before = pairs(img);
 	const m = decode(img);
-	const csv = exportTable(m, "contacts").replace("\n9,DMR TG", "\nX,DMR TG").replace("\n10,P25 TG", "\n9,P25 TG").replace("\nX,", "\n10,");
+	const swap = (text, a, b, one, two) => text.replace(`\n${a},${one}`, `\nX,${one}`).replace(`\n${b},${two}`, `\n${a},${two}`).replace("\nX,", `\n${b},`);
+	const csv = swap(swap(exportTable(m, "contacts"), 9, 10, "DMR TG", "P25 TG"), 11, 12, "DMR 500", "P25 500");
 	importTable(m, csv, "contacts");
 	const out = encode(m), back = decode(out);
 	assert.deepEqual([byName(back, "DMR TG").number, byName(back, "P25 TG").number], [10, 9]);
+	assert.deepEqual([byName(back, "DMR 500").number, byName(back, "P25 500").number], [12, 11]);
 	assert.deepEqual(pairs(out), before);
 	assert.equal(byName(back, "DMR TG").timeslot, 2);
 	assert.equal(byName(back, "P25 TG").scope, SCOPE.p25);
@@ -289,6 +299,7 @@ test("another contact list imported over scoped contacts takes a scope by ID and
 		"6,New TS,1002,Private,2",	// a P25 system's ID, with a timeslot
 		"8,P25 slot,1008,Group,2",	// unchanged, its timeslot stored beside a P25 scope
 		"20,Twice,1002,Private,",	// over the contact the page added
+		"7,Again,1001,Private,",	// a second row for one old contact
 	].join("\n"), "contacts");
 	const out = encode(m), back = decode(out);
 	assert.equal(byName(back, "Stranger").scope, null);
@@ -300,6 +311,7 @@ test("another contact list imported over scoped contacts takes a scope by ID and
 	assert.equal(byName(back, "P25 slot").scope, SCOPE.p25);
 	assert.equal(byName(back, "P25 slot").timeslot, 2);
 	assert.equal(byName(back, "Twice").scope, back.systems[1]);
+	assert.equal(byName(back, "Again").scope, back.systems[0]);
 	// undone, the contact the page added is new again: it takes none of the record the import gave it
 	history.undo(m);
 	assert.deepEqual(encode(m).bytes, before);
