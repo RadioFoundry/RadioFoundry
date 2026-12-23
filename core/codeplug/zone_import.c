@@ -7,6 +7,7 @@
 #include "codeplug/zone_import.h"
 #include "codeplug/zone_edit.h"
 #include "board.h"
+#include "codeplug/contact_scope.h"
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE: a share leaves channels of a kind out without the modes part
 #if CONFIG_ZONE_SHARE_MODES
 #include "codeplug/codeplug_kv.h"
@@ -104,18 +105,33 @@ static void undo(void)
 
 // --- Contacts ---
 
-// The record's contacts that channels the radio can receive talk to (needed[k], 1-based references from 1)
-static bool needed[ZS_CONTACTS_MAX];
+// The record's contacts that channels the radio can receive talk to: the modes of those channels (CONTACT_SCOPE_*), 0 for
+// a contact not needed (needed[k], 1-based references from 1)
+static uint8_t needed[ZS_CONTACTS_MAX];
 
 static int mark_needed(void)
 {
 	zsChannel_t z;
 	int n = 0;
+#if CONFIG_ZONE_SHARE_MODES
+	int tag = 0;	// tags are in channel order (zsParse checked it)
+#endif
 
 	memset(needed, 0, sizeof(needed));
 	for (int i = 0; i < rec.channels; i++) {
-		if (zsChannelAt(&rec, i, &z) && z.dmr && z.contact != 0 && zone_import_in_band(&z) && !needed[z.contact - 1]) {
-			needed[z.contact - 1] = true;
+		if (zsChannelAt(&rec, i, &z) && z.dmr && z.contact != 0 && zone_import_in_band(&z)) {
+			uint8_t kind = CODEPLUG_KIND_NONE;
+#if CONFIG_ZONE_SHARE_MODES
+			zsTag_t t;
+
+			while (tag < rec.tags && zsTagAt(&rec, tag, &t) && t.channel < i + 1) {
+				tag++;
+			}
+			if (tag < rec.tags && zsTagAt(&rec, tag, &t) && t.channel == i + 1) {
+				kind = t.kind;
+			}
+#endif
+			needed[z.contact - 1] |= codeplug_kind_modes(kind, true);
 			n++;
 		}
 	}
@@ -125,6 +141,7 @@ static int mark_needed(void)
 typedef struct {
 	uint16_t free_slots[ZS_CONTACTS_MAX];
 	int free_count;
+	uint8_t best[ZS_CONTACTS_MAX];	// how well contact_index[k] fits
 } map_scan_t;
 
 static bool map_one(uint16_t index, const contact_t *have, void *ctx)
@@ -139,15 +156,22 @@ static bool map_one(uint16_t index, const contact_t *have, void *ctx)
 		return true;
 	}
 	for (int k = 0; k < rec.contacts; k++) {
-		if (needed[k] && (contact_index[k] == 0) && zsContactAt(&rec, k, &c) && (c.id == have->id) && (c.type == have->type)) {
-			contact_index[k] = index;
+		if (needed[k] && zsContactAt(&rec, k, &c) && (c.id == have->id) && (c.type == have->type)) {
+			// A call depends on the timeslot, so that comes first; the scope only decides between equal ones
+			uint8_t fit = (uint8_t)(1 + ((c.timeslot == have->timeslot) ? 4 : 0) +
+						codeplug_scope_rank(have->scope, needed[k], CODEPLUG_SYSTEM_NONE));
+
+			if (fit > m->best[k]) {
+				m->best[k] = fit;
+				contact_index[k] = index;
+			}
 		}
 	}
 	return true;
 }
 
-// Every contact the imported channels need mapped to one here: matched by ID and type (the user's name kept), else
-// added in the lowest free slots. One pass over the contact records (up to 24 KB of flash)
+// Every contact the imported channels need mapped to one here: matched by ID and type, best with the same timeslot (the
+// user's name kept), else added in the lowest free slots, for the modes of the channels that use it. One pass over the contact records (up to 24 KB of flash)
 static zone_import_status_t map_contacts(zone_import_result_t *res)
 {
 	memset(contact_index, 0, sizeof(contact_index));
@@ -201,6 +225,13 @@ static zone_import_status_t map_contacts(zone_import_result_t *res)
 		nc.id = c.id;
 		nc.type = c.type;
 		nc.timeslot = c.timeslot;
+		for (int j = k; j < rec.contacts; j++) {	// with the channels of the same contact later in the record
+			zsContact_t d;
+
+			if (needed[j] && zsContactAt(&rec, j, &d) && (d.id == c.id) && (d.type == c.type)) {
+				nc.scope |= needed[j];
+			}
+		}
 		uint16_t slot = free_slots[next_free++];
 
 		if (!codeplug_set_contact(slot, &nc)) {

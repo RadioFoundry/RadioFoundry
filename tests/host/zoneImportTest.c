@@ -12,6 +12,7 @@
 #include "codeplug/codeplug_kv.h"
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
+#include "codeplug/contact_scope.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
 
@@ -528,6 +529,75 @@ static void test_band_and_room(void)
 	CHECK(r.contacts_matched == 1 && r.contacts_added == 0);
 }
 
+// Which contact an imported channel gets: by number and call type, then the same timeslot, then the scope. A contact
+// added is for the mode of the channel that uses it
+static void test_contact_choice(void)
+{
+	zone_import_result_t r;
+	zone_t z;
+	channel_t ch;
+	contact_t c;
+	zsWriter_t w;
+	zsContact_t zc = zct("Net", 91, ZS_CONTACT_GROUP);
+
+	zc.timeslot = 2;
+	zsWriterBegin(&w, recbuf, sizeof(recbuf), 5, 0, "Club");
+	zsWriterContact(&w, &zc);
+	zsChannel_t zch1 = zch("One", 441000000, 0, true, 1);
+	zsWriterChannel(&w, &zch1);
+	int len = zsWriterEnd(&w);
+
+	for (int wrong = 0; wrong < 2; wrong++) {
+		// Slot 2 has the timeslot asked for; the scope of the others fits better
+		fresh();
+		with_zones();
+		contact_t k = contact("Mine", 91, CONTACT_GROUP);
+
+		k.scope = CONTACT_SCOPE_DMR;
+		CHECK(codeplug_set_contact(1, &k));
+		k.timeslot = 1;
+		CHECK(codeplug_set_contact(3, &k));
+		k.timeslot = 2;
+		k.scope = CONTACT_SCOPE_DMR;
+		CHECK(codeplug_set_contact(2, &k));
+		if (wrong) {// every scope wrong, the timeslots as they were (a tool that knows no scope left them)
+			for (unsigned n = 0; n < 3; n++) {
+				uint8_t *b = &sim_flash_data[FL + 0x87620u + 24u * n];
+
+				b[0x15] = CONTACT_SCOPE_NXDN;
+				b[0x16] = (uint8_t)storage_crc32(0, &b[0x10], 6);
+				CHECK(codeplug_contact((uint16_t)(n + 1u), &c) && c.scope == CONTACT_SCOPE_NXDN);
+			}
+		}
+		CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK && r.contacts_matched == 1 && r.contacts_added == 0);
+		CHECK(codeplug_zone(r.zone, &z) && codeplug_channel(z.channels[0], &ch) && ch.contact == 2);
+		CHECK(codeplug_contact(ch.contact, &c) && c.id == 91 && c.timeslot == 2);
+	}
+	// Number, call type and timeslot equal: the scope decides, whatever the slot order
+	static const uint8_t scopes[3] = { CONTACT_SCOPE_DMR | CONTACT_SCOPE_NXDN, 0, CONTACT_SCOPE_DMR };
+
+	for (int first = 0; first < 3; first++) {
+		fresh();
+		with_zones();
+		for (int n = 0; n < 3; n++) {
+			contact_t k = contact("Mine", 91, CONTACT_GROUP);
+
+			k.timeslot = 2;
+			k.scope = scopes[(first + n) % 3];
+			CHECK(codeplug_set_contact((uint16_t)(n + 1), &k));
+		}
+		CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK && codeplug_zone(r.zone, &z));
+		CHECK(codeplug_channel(z.channels[0], &ch) && codeplug_contact(ch.contact, &c));
+		CHECK((c.scope & CONTACT_SCOPE_DMR) && ch.contact == (first == 1 ? 2 : 1));
+	}
+	// None here: added for DMR, its timeslot kept
+	fresh();
+	with_zones();
+	CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK && r.contacts_added == 1 && codeplug_zone(r.zone, &z));
+	CHECK(codeplug_channel(z.channels[0], &ch) && codeplug_contact(ch.contact, &c));
+	CHECK(c.scope == CONTACT_SCOPE_DMR && c.timeslot == 2);
+}
+
 static void test_virtual_zone(void)
 {
 	zone_import_result_t r;
@@ -871,6 +941,11 @@ static void share_conv(uint8_t kind, const uint8_t *blk, int blk_len)
 	tag.system = CODEPLUG_SYSTEM_NONE;
 	tag.flags = CODEPLUG_TAG_TX;
 	CHECK(codeplug_tag_write(1, "Conv ops", &tag, blk, blk_len));
+	contact_t own = contact("Ops", 500, CONTACT_GROUP);
+	CHECK(codeplug_set_contact(1, &own));
+	CHECK(codeplug_channel(1, &ch) && ch.kind == kind);
+	ch.contact = 1;
+	CHECK(codeplug_set_channel(1, &ch));
 	memset(&z, 0, sizeof(z));
 	strcpy(z.name, "Conv");
 	z.count = 1;
@@ -890,11 +965,44 @@ static void share_conv(uint8_t kind, const uint8_t *blk, int blk_len)
 	      ch.rx_only && ch.mode == RADIO_MODE_DMR && ch.tx_hz == 456500000);
 	uint8_t params[16];
 	CHECK(codeplug_tag_params(z.channels[0], &ch, params, 8) == blk_len && memcmp(params, blk, (size_t)blk_len) == 0);
+	contact_t c;
+	uint8_t mode = kind == CODEPLUG_KIND_P25 ? CONTACT_SCOPE_P25 : CONTACT_SCOPE_NXDN;
+	CHECK(res.contacts_added == 1 && codeplug_contact(ch.contact, &c) && c.id == 500 && c.scope == mode);
 	// Receive only as every imported channel with no system (5.3); the user turns transmit on and the tag follows
 	ch.rx_only = false;
 	CHECK(codeplug_set_channel(z.channels[0], &ch));
 	CHECK(codeplug_channel(z.channels[0], &ch) && ch.kind == kind && !ch.rx_only);
 	CHECK(codeplug_tag_params(z.channels[0], &ch, params, 8) == blk_len && memcmp(params, blk, (size_t)blk_len) == 0);
+}
+
+// A contact that channels of two modes use is added for both
+static void test_shared_contact(void)
+{
+	static const uint8_t blk[] = { 0xA0, 0x82, 0xA0, 0x82, 0x01 };
+	static uint8_t sent[ZS_RECORD_MAX];
+	codeplug_tag_t tag = { .kind = CODEPLUG_KIND_P25, .system = CODEPLUG_SYSTEM_NONE };
+	uint8_t included = 0;
+	zone_import_result_t res;
+	zone_t z = { .name = "Both", .count = 2, .channels = { 1, 2 } };
+	contact_t c = contact("Both", 501, CONTACT_GROUP);
+
+	fresh();
+	CHECK(codeplug_set_contact(1, &c));
+	channel_t ch = make("DMR ops", 441000000, 441000000, true);
+	ch.contact = 1;
+	CHECK(codeplug_set_channel(1, &ch));
+	ch = make("P25 ops", 451500000, 451500000, true);
+	ch.rx_only = true;
+	ch.contact = 1;
+	CHECK(codeplug_set_channel(2, &ch) && codeplug_tag_write(2, ch.name, &tag, blk, sizeof(blk)));
+	CHECK(codeplug_set_zone(0, &z));
+	int len = zone_export_zone(0, sent, sizeof(sent), &included);
+	CHECK(len > 0 && included == 2);
+	fresh();
+	with_zones();
+	CHECK(zone_import_zone(sent, len, 77, imports, &res) == ZI_OK && res.contacts_added == 1);
+	CHECK(codeplug_zone(res.zone, &z) && codeplug_channel(z.channels[0], &ch) && codeplug_contact(ch.contact, &c));
+	CHECK(c.id == 501 && c.scope == (CONTACT_SCOPE_DMR | CONTACT_SCOPE_P25));
 }
 
 // P25 conventional (kind 2; p25-codeplug.md 2): NAC 2A0 both ways, selective
@@ -957,11 +1065,13 @@ int main(void)
 	test_default_names();
 	test_names_and_list();
 	test_band_and_room();
+	test_contact_choice();
 	test_virtual_zone();
 	test_lands_ahead();
 	test_export();
 	test_modes();
 #if CONFIG_ZONE_SHARE_MODES
+	test_shared_contact();
 	test_modes_p25_conv();
 	test_modes_nxdn_conv();
 #if CONFIG_NXDN
