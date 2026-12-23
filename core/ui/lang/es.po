@@ -4904,8 +4904,8 @@ msgstr "Restablecer: no disponible"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "¿Restablecer todos los ajustes de fábrica? Los canales se mantienen. No se puede deshacer."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
+msgstr "¿Ajustes de fábrica? Los canales quedan. No se puede deshacer."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"

@@ -4906,7 +4906,7 @@ msgstr "重置：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
 msgstr "恢复所有设置为出厂值？信道保留，且无法撤销。"
 
 #: core/ui/ui_menus.c

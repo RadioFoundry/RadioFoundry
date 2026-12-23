@@ -12,6 +12,7 @@
 //                            <screen>__light.png, <screen>__high_contrast.png and <screen>__night.png
 //   uiSim --sheets DIR [GEOM] contact sheets only: DIR/<geom>.png, every gallery screen at 2x under its name in one
 //                            palette PNG, at one display class or all of them (a quick layout audit)
+//   uiSim --asks             the questions that must never be cut, in every language built in (make uiSimLangs)
 //   uiSim --ellipsis [GEOM]  every text shortened with an ellipsis on the gallery screens and the settings pages
 //                            (lists scrolled to their end), at one display class or all of them
 //   uiSim --layout [GEOM]    the layout check (sim_layout_issues) on the gallery screens, the settings pages and
@@ -27,6 +28,7 @@
 #include <sys/stat.h>
 #include "sim/ui_sim.h"
 #include "ui/ui_app.h"
+#include "ui/i18n.h"
 #include "config.h"
 #include "ui/ui_screens.h"
 #include "ui/gfx.h"
@@ -422,6 +424,51 @@ static int run_layout(const char *only)
 	return problems != 0;
 }
 
+// A question whose end is what the user must know (a reset can't be undone): no display and no language built in may
+// cut it, even at its end
+static void asks_hook(const char *src, const char *out)
+{
+	ui_app_status_t st;
+	ui_app_status(&st);
+	size_t n = strlen(out);
+	if (strcmp(st.screen, "confirm") == 0 && n > 0 && (unsigned char)out[n - 1] == 0x80) {
+		layout_cut++;
+		audit_text(src, layout_cut_text, sizeof layout_cut_text, false);
+	}
+}
+
+static int run_asks(void)
+{
+	char err[256] = "", script[128] = "", code[3] = "";
+	int problems = 0, checked = 0;
+	for (size_t i = 0; i < sizeof gallery / sizeof gallery[0]; i++)
+		if (strcmp(gallery[i].name, "factory_reset") == 0)
+			snprintf(script, sizeof script, "%s", gallery[i].script);
+	for (uint8_t l = 0; l < lang_count(); l++) {
+		if (!lang_built(l))
+			continue;
+		snprintf(code, sizeof code, "%s", lang_code(l));
+		setenv("UI_LANG", code, 1);
+		for (int g = 0; g < sim_geom_count; g++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			layout_cut = 0;
+			sim_set_fit_hook(asks_hook);
+			bool ran = sim_run(script, err, sizeof err);
+			sim_set_fit_hook(NULL);
+			ui_app_status_t st;
+			ui_app_status(&st);
+			checked++;
+			if (ran && strcmp(st.screen, "confirm") == 0 && layout_cut == 0)
+				continue;
+			printf("FAIL %s %s factory_reset (%s): %s \"%s\"\n", code, sim_geoms[g].name, st.screen, err,
+			       layout_cut ? layout_cut_text : "");
+			problems++;
+		}
+	}
+	printf("# asks: %d screens checked, %d problems\n", checked, problems);
+	return problems != 0 || checked == 0;
+}
+
 static const char *audit_geom, *audit_screen;
 static char audit_seen[512][96];
 static int audit_seen_n, audit_total;
@@ -685,6 +732,8 @@ int main(int argc, char **argv)
 			return run_audit(v);
 		if (strcmp(a, "--layout") == 0)
 			return run_layout(v);
+		if (strcmp(a, "--asks") == 0)
+			return run_asks();
 		if (strcmp(a, "--geom") == 0 && v != NULL) {
 			g = sim_geom_find(v);
 			if (g == NULL) {
