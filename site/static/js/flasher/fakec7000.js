@@ -346,6 +346,7 @@ export class FakeC7000 {
 		this.ram = new Map();			// the console's view of RAM: words written since power-on
 		this.frames = [];			// every console frame received, as text
 		this.stubSpan = stubSpan;		// the RAM span RadioFoundry offers in STUB INFO (the DB25-D's DMR builds: 0x1D000, 0x12000)
+		this.wire = [];		// frames on their way to the host (send)
 		this.stubCfg = { board: 0, flags: 0 };	// what the universal stub was configured with (CONFIG, op 0x0D)
 		this.configs = [];
 		this.progmem = progmem;
@@ -450,9 +451,11 @@ export class FakeC7000 {
 		if (off > IAP_SILENT) return;
 		if (off > IAP_CLEAN) bytes = bytes.map((b) => (++this.iapGarbled % IAP_GARBLE_EVERY ? b : b ^ 0x5A));
 		this.wireFree = Math.max(now, this.wireFree || 0) + (bytes.length * 1000) / (11520 * this.speed);
-		const gen = this.gen;
+		// each timer delivers the oldest frame: on a busy computer two timers can run in the wrong order, a cable can't
+		this.wire.push([this.gen, bytes]);
 		setTimeout(() => {
-			if (!s.closed && this.gen === gen && this.state !== "off") s.buf = concat(s.buf, bytes);
+			const [gen, b] = this.wire.shift();
+			if (!s.closed && this.gen === gen && this.state !== "off") s.buf = concat(s.buf, b);
 		}, Math.max(0, this.wireFree - now));
 	}
 
