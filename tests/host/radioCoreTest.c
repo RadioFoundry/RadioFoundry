@@ -5291,6 +5291,52 @@ static void test_ui_dual(void)
 	CHECK(!sm.view.vfo && sm.view.zone_index == 0 && sm.view.zone_pos == 0);
 }
 
+// Both memories start at High. Save Low on B and switch to A before or after the write.
+// A's own Low setting must survive either way, including when set before the save.
+static void test_dual_power_completion(void)
+{
+	const ui_dual_ref_t pair[2] = { { false, 0, 0 }, { false, 0, 3 } };
+	for (int preset = 0; preset < 2; ++preset) {
+		for (int late = 0; late < 2; ++late) {
+			dmr_start(true);
+			chans[1] = chans[4];
+			chans[1].rx_hz = chans[1].tx_hz = 439500000;
+			if (preset) {
+				CHECK(ui_svc_dual(pair, 0));
+				req(RREQ_POWER, 1);
+				CHECK(sm.view.channel_number == 1 && sm.view.power == 0);
+			}
+			CHECK(ui_svc_dual(pair, 1));
+			req(RREQ_POWER, 1);
+			CHECK(sm.view.channel_number == 4 && sm.view.power == 0);
+			CHECK(ui_svc_save_channel());
+			if (!late) {
+				storage_job_poll();
+				run(100);
+			}
+			CHECK(ui_svc_dual(pair, 0));
+			if (!preset)
+				req(RREQ_POWER, 1);
+			if (late)
+				storage_job_poll();
+			run(100);
+			CHECK(chans[1].power == 2 && chans[4].power == 0);
+			for (int i = 0; i < 200 && sm.dual_at != 1; ++i)
+				run(5);
+			CHECK(sm.view.channel_number == 4 && sm.view.power == 0 && !sm.view.temporary);
+			req(RREQ_PTT, 1);
+			run(400);
+			CHECK(sm.view.state == RS_TX && sm.view.channel_number == 1 && sm.view.temporary);
+			CHECK(hw.tx_hz == 439500000 && hw.tx_power == 0);
+			req(RREQ_PTT, 0);
+			run(1000);
+			req(RREQ_CLEAR_TEMP, 0);
+			CHECK(sm.view.channel_number == 1 && sm.view.power == 2 && !sm.view.temporary);
+			CHECK(ui_svc_dual(NULL, 0));
+		}
+	}
+}
+
 // #2092: the FM monitor latch belongs to the VFO it was set on, not to VFO mode. Both VFOs read channel 0
 static void test_monitor_latch_other_vfo(void)
 {
@@ -15896,6 +15942,7 @@ int main(void)
 	test_ui_dual();
 	test_ui_dual_save();
 	test_dual_two_vfos();
+	test_dual_power_completion();
 	test_monitor_latch_other_vfo();
 #endif
 	test_ui_settings();
