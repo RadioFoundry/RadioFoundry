@@ -9,7 +9,7 @@
 *(.text.vPort* .text.xPort* .text.pxPort* .text.xQueue* .text.prvCopy* .text.prvIsQueue* .text.prvUnlockQueue)
 *(.text.xTask* .text.vTask* .text.uxTask* .text.ulTask* .text.prvAddCurrentTaskToDelayedList .text.prvIdleTask)
 *(.text.prvCheckTasksWaitingTermination .text.prvResetNextTaskUnblockTime .text.vList* .text.uxList*)
-*(.text.memcpy .text.memset .text.__udivmoddi4 .text.__aeabi_uldivmod .text.__aeabi_ldivmod)
+*(.text.memcpy .text.memset .text.__udivmoddi4 .text.udiv_digit .text.__aeabi_uldivmod .text.__aeabi_ldivmod)
 *libgcc.a:_aeabi_uldivmod.o(.text .text.*)
 *libgcc.a:_aeabi_ldivmod.o(.text .text.*)
 __text_hot_end = .;
