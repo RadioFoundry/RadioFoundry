@@ -12,12 +12,14 @@ import * as protect from "./protect.js";
 
 export class BfError extends Error {}
 
-export const ACK = 0x06, NAK = 0x15, CRC_REQ = 0x43, SOH = 0x01, STX = 0x02, EOT = 0x04;
+export const ACK = 0x06, CRC_REQ = 0x43, SOH = 0x01, STX = 0x02, EOT = 0x04, CAN = 0x18, START = 0x31, ABORT = 0x41;
 export const BLOCK = 1024;
 export const HEADER_BLOCK = 128;
 export const STEP_TIMEOUT = 2000;	// steps 1-6 and every 1 KB block
 export const ERASE_TIMEOUT = 30000;	// step 7: the radio erases the application area (up to about 15 s)
-export const RETRIES = 4;		// resends of a block the radio refuses (NAK) or doesn't answer
+export const RETRIES = 4;		// resends of a block the radio didn't take, while the loader still answers
+export const RUNS = 4;			// writes from the erase on, when the loader ended the transfer
+export const QUIET = 1000;		// ms of silence after which the loader no longer waits for the rest of a block
 
 // CRC-16/XMODEM: link.js's CRC-16 from an initial value of 0
 export const xmodem = (data) => crc16(data, 0);
@@ -64,7 +66,7 @@ export class BfLoader {
 	// id: the string the board's loader answers at step 3 (c7000.boards.<id>.bootloader_id); appMax as checkImage's
 	// appStart, protect: where the area the loader erases starts (a program flash offset) and the board's protected
 	// regions; a protected region in that area refuses every write
-	constructor(stream, { id, appMax, appStart = 0, protect = [], log = () => {}, stepTimeout = STEP_TIMEOUT, eraseTimeout = ERASE_TIMEOUT, retries = RETRIES, poll = 1000 } = {}) {
+	constructor(stream, { id, appMax, appStart = 0, protect = [], log = () => {}, stepTimeout = STEP_TIMEOUT, eraseTimeout = ERASE_TIMEOUT, retries = RETRIES, runs = RUNS, quiet = QUIET, poll = 1000 } = {}) {
 		this.s = stream;
 		this.id = new TextEncoder().encode(id || "");
 		this.appMax = appMax;
@@ -74,6 +76,8 @@ export class BfLoader {
 		this.stepTimeout = stepTimeout;
 		this.eraseTimeout = eraseTimeout;
 		this.retries = retries;
+		this.runs = runs;
+		this.quiet = quiet;
 		this.poll = poll;
 		// steps 1-3 done: the loader waits for step 4. It answers them once per power-on and then ignores step 1 until it
 		// is switched off (hardware-dm32.md 13.2), so this instance, not a new one, must go on to the write
@@ -81,11 +85,28 @@ export class BfLoader {
 		this.identity = null;
 	}
 
-	// What arrived, up to n bytes, once n are there or the time is up (serial_loader read_exact)
+	// What arrived, up to n bytes, once n are there or the time is up (serial_loader read_exact). It wakes on the data:
+	// the timers of a tab in the background run once a second, and the loader doesn't wait that long for a block
 	async readExact(n, timeout) {
 		const end = Date.now() + timeout;
-		while (this.s.buf.length < n && Date.now() < end) await sleep(2);
+		while (this.s.buf.length < n && Date.now() < end) await this.more(end - Date.now());
 		return this.s.take(n);
+	}
+
+	more(ms) { return this.s.arrived ? this.s.arrived(Math.max(1, ms)) : sleep(2); }
+
+	// Wait until the loader has been silent for `quiet` ms, and drop what came
+	async settle() {
+		const end = Date.now() + 5 * this.quiet;
+		let last = Date.now();
+		while (Date.now() - last < this.quiet && Date.now() < end) {
+			if (this.s.buf.length) {
+				this.s.clear();
+				last = Date.now();
+			}
+			await this.more(this.quiet - (Date.now() - last));
+		}
+		this.s.clear();
 	}
 
 	async exchange(step, send, want, { timeout = this.stepTimeout, what = "" } = {}) {
@@ -171,49 +192,79 @@ export class BfLoader {
 		if (signal?.aborted) throw new BfError("stopped");
 		if (!this.ready) await this.hello();
 		this.ready = false;
+		this.failed = null;	// the first block that ended a transfer: what the page reports if no later run completes
 		this.log(`   bootloader found (${text(this.id)})`);
 		await this.exchange(4, [0x45, 0, 0, 0, 0], [ACK]);
-		await this.exchange(5, [0x31], [CRC_REQ]);
-		await this.exchange(6, [SOH], [CRC_REQ]);
-		onPhase("erase");
-		const blk = headerBlock(name, raw.length);
-		const crc = xmodem(blk);
-		this.log("   step 7: header sent, the radio erases the application area (up to about 15 s) ...");
-		const t0 = Date.now();
-		await this.exchange(7, [0x00, 0xFF, ...blk, crc >> 8, crc & 0xFF], [ACK, CRC_REQ], { timeout: this.eraseTimeout, what: " (erase)" });
-		this.log(`   erased in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-		onPhase("write");
+		for (let run = 1; ; run++) {
+			try {
+				return await this.transfer(raw, { name, onPage, onPhase, signal, again: run > 1 });
+			} catch (e) {
+				if (!Number.isInteger(e.block) || run >= this.runs) throw e;
+				this.log(`   ${e.why}: starting the write again from the erase (${run} of ${this.runs - 1})`);
+				await this.settle();
+				await this.s.write(Uint8Array.of(ABORT));	// ends a transfer that is still open; the loader ignores it otherwise
+				await this.settle();
+			}
+		}
+	}
+
+	// Steps 5-9. again: the transfer before this one failed. The loader takes a new one from step 5, without a power
+	// cycle, unless the radio has restarted
+	async transfer(raw, { name, onPage, onPhase, signal, again }) {
+		if (signal?.aborted) throw new BfError("stopped");
 		const total = blocksNeeded(raw.length);
+		try {
+			await this.exchange(5, [START], [CRC_REQ]);
+			await this.exchange(6, [SOH], [CRC_REQ]);
+			onPhase("erase");
+			const blk = headerBlock(name, raw.length);
+			const crc = xmodem(blk);
+			this.log("   step 7: header sent, the radio erases the application area (up to about 15 s) ...");
+			const t0 = Date.now();
+			await this.exchange(7, [0x00, 0xFF, ...blk, crc >> 8, crc & 0xFF], [ACK, CRC_REQ], { timeout: this.eraseTimeout, what: " (erase)" });
+			this.log(`   erased in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+		} catch (e) {
+			throw again && e instanceof BfError ? this.lost(this.failed.n, `${this.failed.why}, then ${e.message}`) : e;
+		}
+		onPhase("write");
 		for (let i = 0; i < total; i++) {
 			if (signal?.aborted) throw new BfError("stopped");
 			await this.sendBlock((i + 1) & 0xFF, raw.subarray(i * BLOCK, (i + 1) * BLOCK));
 			onPage(i + 1, total);
 		}
 		await this.s.write(Uint8Array.of(EOT));
-		await this.readExact(1, 500);	// the radio may acknowledge before it restarts; not required
+		await this.readExact(1, 500);	// the radio may answer before it restarts; not required
 		this.log("   done");
 		return total;
 	}
 
+	// A block that ended the transfer. block: the page counts these per cable, since one that loses a block keeps losing
+	// them (iapui.js)
+	lost(n, why) {
+		this.failed ||= { n, why };
+		return Object.assign(new BfError(`step 8, block ${n}: ${why}. The application area is erased now: the radio won't start until an installation completes. Enter update mode again and repeat it`), { block: n, why: `block ${n}: ${why}` });
+	}
+
+	// One block. A damaged one is refused with 18, and the loader ends the transfer. A repeat of a block the loader has
+	// already ends the transfer too, without an answer. While the transfer is open the loader answers 43 to any byte,
+	// so no 43 to 02 means that it is over
 	async sendBlock(n, chunk) {
 		const frame = dataFrame(n, chunk);
 		let last = null;
 		for (let attempt = 0; attempt < 1 + this.retries; attempt++) {
-			if (attempt) this.log(`   block ${n}: ${last}, sending it again (${attempt} of ${this.retries})`);
+			if (attempt) {
+				this.log(`   block ${n}: ${last}, sending it again (${attempt} of ${this.retries})`);
+				await this.settle();	// the loader may still wait for the rest of the block
+			}
 			await this.s.write(Uint8Array.of(STX));
 			let got = await this.readExact(1, this.stepTimeout);
-			if (!(got.length === 1 && got[0] === CRC_REQ)) {
-				last = `answered ${hexs(got)} to 02 instead of 43`;
-				this.s.clear();
-				continue;
-			}
+			if (!(got.length === 1 && got[0] === CRC_REQ)) throw this.lost(n, `answered ${hexs(got)} to 02 instead of 43`);
 			await this.s.write(frame);
 			got = await this.readExact(1, this.stepTimeout);
 			if (got.length === 1 && got[0] === ACK) return;
-			last = got.length === 1 && got[0] === NAK ? "refused (NAK)" : `answered ${hexs(got)}`;
-			this.s.clear();
+			last = got[0] === CAN ? "refused (18)" : `answered ${hexs(got)}`;
+			if (got[0] === CAN) throw this.lost(n, last);
 		}
-		// block: the page counts these per cable, since one that loses a block keeps losing them (iapui.js)
-		throw Object.assign(new BfError(`step 8, block ${n}: ${last} after ${1 + this.retries} tries. The application area is erased now: the radio won't start until an installation completes. Enter update mode again and repeat it`), { block: n });
+		throw this.lost(n, `${last} after ${1 + this.retries} tries`);
 	}
 }
