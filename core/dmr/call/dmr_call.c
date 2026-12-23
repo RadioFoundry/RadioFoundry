@@ -764,8 +764,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 		return;
 	if (s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0) {
 		s.rx_presumed = false;
-		if (late)
-			emg_confirm();
+		emg_confirm();	// the embedded LC that agrees, or a header, which counts at once
 		return;
 	}
 	dmr_lc_unpack(lc, &l);

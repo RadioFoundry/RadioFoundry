@@ -4945,6 +4945,15 @@ static void test_pi_header_and_emergency(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_emergency_calls == 1);
 
+	// ... or at once when a header with the same LC follows (the talker keyed again)
+	run_ms(1000);
+	setup(&c);
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && !V()->caller.emergency);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->caller.emergency);
+
 	// One corrupted embedded LC with the option, the call's real LC after it: never an emergency
 	run_ms(1000);
 	setup(&c);
