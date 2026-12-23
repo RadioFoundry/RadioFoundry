@@ -729,9 +729,13 @@ which must leave within their time on the line plus `limits.sendCheck` (0.7 s + 
 sending side stopped takes about 1 KB and then nothing, and fails as `CableError("stalled")`: the connect step shows
 the cable fault, with Try Again ([gotchas](../spec/gotchas/16-input.md) 16.6). The pending write is aborted, never
 drained: a drain on such an adapter froze the browser. `knownRadioPort()` throws that fault when no other granted port
-answers. A cable that passes waits for the burst to leave before the port is closed and opened again with the 64 KB
-buffer, and `SerialStream.close()` waits for whatever was written (`outUntil`, at most 3 s): a port closed with data
-still going out stopped one adapter for good, until it was unplugged.
+answers. It takes a granted port without asking only when one radio of the kind looked for answers; with two, the
+browser's chooser opens. Two ports with the same chip UID are one radio, and two radios without a UID count as two. Once
+one has answered, the ports after it are checked all at once, for at most 2 s (`limits.others` and the grace for a
+frozen tab), so an idle or faulty cable can't hold up a radio that works. A radio on a port that takes longer is missed.
+A cable that passes waits for the burst to leave before the port is closed and opened again with the 64 KB buffer, and
+`SerialStream.close()` waits for whatever was written (`outUntil`, at most 3 s): a port closed with data still going out
+stopped one adapter for good, until it was unplugged.
 
 The boot ROM waits about 48 ms for the answer to its greeting (measured; the radio pages have the timing), and
 the greeting in and the answer out both cross the cable and the browser's read loop. When the load fails, the ROM says

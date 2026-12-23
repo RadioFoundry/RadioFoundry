@@ -4,7 +4,7 @@
 // report (support.js, docs/spec/support-info.md). Only reads: VERSION, INFO_CHIP, SUPPORT, HWOPT LIST, the image hash a step per
 // request, so the radio keeps receiving while it runs, then the crash record. Nothing is sent anywhere: the file stays on the computer.
 
-import { Link, SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, knownRadioPort, noDeviceChosen } from "./flasher/link.js";
+import { Link, SerialStream, serialSupported, RFOUNDRY_USB, CABLES, choosePort, knownRadioPort, noDeviceChosen } from "./flasher/link.js";
 import { toSerial, CLICK_WAIT_MS } from "./flasher/netmode.js";
 import { h, t, ROOT, download } from "./flasher/dom.js";
 import { supportReport } from "./support.js";
@@ -45,7 +45,7 @@ go?.addEventListener("click", async () => {
 		// still open in this click
 		await toSerial({ http: false, ms: CLICK_WAIT_MS });
 		const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
-		stream = known?.stream || await SerialStream.open(await serialApi().requestPort({ filters: [RFOUNDRY_USB, ...CABLES] }));
+		stream = known?.stream || await SerialStream.open(await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] }));
 		say(t("support.dl.reading"));
 		const data = await collect(new Link(stream));
 		const text = supportReport({ ...data, site: document.querySelector('meta[name="generator"]')?.content || "",
