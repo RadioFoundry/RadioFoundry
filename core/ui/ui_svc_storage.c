@@ -15,9 +15,6 @@
 #include <string.h>
 #include "board.h"
 #include "ui_svc.h"
-#if CONFIG_DUAL_WATCH
-#include "ui_nav.h"
-#endif
 #include "fmt.h"	// POS_FMT_*
 #include "i18n.h"
 #include "radio/radio.h"
