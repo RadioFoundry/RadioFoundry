@@ -403,8 +403,17 @@
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
 #endif
+// D-STAR DV voice and slow data (core/dstar, docs/spec/dstar.md)
+#ifndef CONFIG_DSTAR
+#define CONFIG_DSTAR			0
+#endif
 #ifndef CONFIG_AIR
-#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
+#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR)
+#endif
+// Derived: the framer hands a mode its received chunks whole (air_mode_t.rx_stream), for a mode whose sync does not
+// recur every frame and that cuts its own frames. On with the mode that needs it
+#ifndef CONFIG_AIR_STREAM
+#define CONFIG_AIR_STREAM		CONFIG_DSTAR
 #endif
 // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
 // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
@@ -423,11 +432,16 @@
 #define CONFIG_AIR_RX_ADAPT		0
 #endif
 #ifndef CONFIG_IMBE
-#define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF)
+#define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF || CONFIG_DSTAR)
+#endif
+// Derived: the full-rate codec itself behind that voice path, with the modes whose frames it codes. D-STAR alone
+// brings the path with the 2400 bit/s codec only
+#ifndef CONFIG_IMBE_FULL
+#define CONFIG_IMBE_FULL		(CONFIG_IMBE && (CONFIG_P25 || CONFIG_YSF))
 #endif
 // The 2400 bit/s MBE voice codec (core/mbe/mbe2400.h), compatible with D-STAR's voice frames; MBE is on with it too
 #ifndef CONFIG_MBE2400
-#define CONFIG_MBE2400			0
+#define CONFIG_MBE2400			CONFIG_DSTAR
 #endif
 #ifndef CONFIG_MBE
 #define CONFIG_MBE			(CONFIG_IMBE || CONFIG_MBE2400)
@@ -440,7 +454,7 @@
 // Derived: zone sharing carries channels of a kind and their systems (docs/spec/zone-share.md 4.2) in a build with a
 // mode's codec. Without it a share leaves channels of a kind out and refuses a record that has them
 #ifndef CONFIG_ZONE_SHARE_MODES
-#define CONFIG_ZONE_SHARE_MODES		(CONFIG_ZONE_SHARE && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DMR_TRUNK))
+#define CONFIG_ZONE_SHARE_MODES		(CONFIG_ZONE_SHARE && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR || CONFIG_DMR_TRUNK))
 #endif
 // The GPS status screen: the satellites (NMEA GSV / GSA) on a sky plot and signal bars, the fix's quality, the grid
 // locator (core/position/nmea_sky.c, core/ui/ui_gps.c). Needs GPS
@@ -585,13 +599,13 @@
 #error "CONFIG_NET_PPP needs CONFIG_HOSTLINK and CONFIG_DMR_IP_GATEWAY"
 #endif
 #if CONFIG_AIR_RAW && !CONFIG_AIR
-#error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-framed mode)"
+#error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN, CONFIG_YSF or CONFIG_DSTAR (an air-framed mode)"
 #endif
 #if CONFIG_AIR_RAW && !CONFIG_DEBUGLINK
 #error "CONFIG_AIR_RAW needs CONFIG_DEBUGLINK"
 #endif
 #if CONFIG_AIR_RX_ADAPT && !CONFIG_AIR
-#error "CONFIG_AIR_RX_ADAPT needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-framed mode)"
+#error "CONFIG_AIR_RX_ADAPT needs CONFIG_P25, CONFIG_NXDN, CONFIG_YSF or CONFIG_DSTAR (an air-framed mode)"
 #endif
 #if CONFIG_AIR_RX_ADAPT && !CONFIG_SUBTONE
 #error "CONFIG_AIR_RX_ADAPT needs CONFIG_SUBTONE (the standard tone and code lists, core/radio/tones.c)"
@@ -679,6 +693,9 @@
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_DSTAR && !CONFIG_DMR
+#error "CONFIG_DSTAR needs CONFIG_DMR (the board's digital mode and its voice path's memory)"
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"
