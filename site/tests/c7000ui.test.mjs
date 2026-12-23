@@ -1761,6 +1761,7 @@ test("the first chip written, the second one's answer lost: asked again with Try
 		await until(() => buttons(forwards).join(), () => buttons(forwards).includes("Try Again"));
 		assert.doesNotMatch(box.textContent, /radio is restarting|but the radio did not restart/, task);
 		assert.equal(calls.resets.length, 0);
+		assert.ok(buttons(forwards).includes(task === "install" ? "Continue" : "Finish"), "an install goes on to its done step");
 		lost = false;
 		state.c7.second = "complete";	// as the check behind Try Again finds it
 		forwards.at(-1).flat().find((b) => b?.textContent === "Try Again").click();
@@ -1840,4 +1841,22 @@ test("repairing a stopped installation: a kept slot no codec is taken from doesn
 	const box = c7ui.checkView();
 	await until(() => box.textContent, () => state.c7.analysis);
 	assert.ok(whole, "the program memory was read for its codec");
+});
+
+test("a verified write: one screen wake lock at a time, released at its end; incomplete firmware restored offers Install", async (t) => {
+	const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	let held = 0;
+	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { wakeLock: { request: async () => { held++; return { release: async () => { held--; } }; } } } });
+	t.after(() => (nav ? Object.defineProperty(globalThis, "navigator", nav) : delete globalThis.navigator));
+	const { state, forwards } = twoChipHost({ second: false });
+	state.task = "restore";
+	Object.assign(state.c7.stub, { committed: async () => false, mayBeIncomplete: () => true, restartFirmware: async () => { throw new Error("no complete firmware"); } });
+	const pm = new Uint8Array(fb.c7000.progmem_size).fill(0xFF).fill(0x11, fb.c7000.app_start + 0x1000, fb.c7000.app_start + 8192);
+	state.bundle = { meta: { radio: { name: TWO.name }, firmware_now: { kind: "stock" } },
+		parts: new Map([["c7000-progmem", { what: "c7000-progmem", file: "program-memory.bin", complete: true, addr: 0, data: pm }]]) };
+	const box = c7ui.restoreView();
+	forwards.at(-1).click();
+	await until(() => box.textContent, () => /Do Not Turn/.test(box.textContent) && buttons(forwards).includes("Install"));
+	assert.doesNotMatch(box.textContent, /could not check the firmware of receiver B|Turn the radio off and on/);
+	assert.equal(held, 0);
 });

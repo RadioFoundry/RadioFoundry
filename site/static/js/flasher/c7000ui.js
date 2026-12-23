@@ -157,7 +157,7 @@ async function busy(on) {
 	S().writing = !!on;
 	if (on) {
 		window.addEventListener("beforeunload", leaving);
-		try { wake = await navigator.wakeLock?.request("screen"); } catch (e) { /* not offered */ }
+		try { wake ||= await navigator.wakeLock?.request("screen"); } catch (e) { /* not offered */ }
 	} else {
 		window.removeEventListener("beforeunload", leaving);
 		try { await wake?.release(); } catch (e) { /* gone */ }
@@ -464,9 +464,9 @@ export async function dropC7() {
 // The loader can't be used again: its cable's reading stopped (the device lost), or, with ask, it no longer answers a
 // HELLO (the radio switched off or reset meanwhile). The session then drops it, so the next try starts at the connect
 // step: asking a dead loader again only fails after seven tries (Sentry OPENDIGITALRADIO-M)
-async function stale(c, { ask = false } = {}) {
+async function stale(c, { ask = false, retries = 0 } = {}) {
 	let dead = !c.stub || !!c.stream?.lost;
-	if (!dead && ask) dead = !(await c.stub.attach().catch(() => null));
+	if (!dead && ask) dead = !(await c.stub.attach({ retries }).catch(() => null));
 	if (dead) {
 		await dropC7();
 		c.dropped = true;	// the connect step says why it shows again
@@ -1191,8 +1191,10 @@ async function restartRadio() {
 	return true;
 }
 
-// After a verified write of the first chip whose restart was refused: whether the second one is the reason
+// After a verified write of the first chip whose restart was refused: whether the radio must stay as it is, because the
+// second one isn't confirmed or what was written is no complete firmware
 function secondUnconfirmed(c) {
+	if (otherChip() && c.stub?.mayBeIncomplete()) return true;
 	if (!otherChip() || c.second === "complete") return false;
 	c.second ||= "unknown";
 	return true;
@@ -1201,8 +1203,9 @@ function secondUnconfirmed(c) {
 // Try Again for a refused restart. A loader that is gone (the cable unplugged) is looked for again by the Restart task
 async function restartAgain(retry) {
 	const c = S().c7;
-	if (c.passing && otherChip()) await endPass();
-	if (!(await stale(c, { ask: true }))) return retry();
+	// a pass still on isn't a loader that is gone: the retry ends it, or says again that the cable didn't come back
+	if (c.passing && otherChip() && !(await endPass()) && !c.stream?.lost) return retry();
+	if (!(await stale(c, { ask: true, retries: 6 }))) return retry();
 	if (!S().radio.second_of) {
 		S().task = "restart";
 		S().step = ctx.stepsFor()[0] === "radio" ? 1 : 0;
@@ -1212,7 +1215,8 @@ async function restartAgain(retry) {
 
 // A restart refused (no complete firmware, or a state that can't be read): ask again, or install, which the loader
 // still running carries out. The install starts with this session's loader, so nothing is looked for again
-function refusedRestartActions(retry) {
+// go: the way on where the second chip could not be checked (the install's done step), or null: the visit ends
+function refusedRestartActions(retry, go = null) {
 	const install = button(t("flash.task.install"), () => {
 		S().task = "install";
 		S().step = ctx.stepsFor()[0] === "radio" ? 1 : 0;	// the radio is known: no other one can be picked by mistake
@@ -1220,7 +1224,8 @@ function refusedRestartActions(retry) {
 	}, { primary: true });
 	// only an installation changes a second chip that stopped part way
 	const again = button(t("flash.c7.connect.try_again"), () => { again.disabled = true; return restartAgain(retry); }, { quiet: true }), second = S().c7?.second;
-	return second === "stopped" ? [install] : second === "unknown" ? [again, button(t("flash.nav.finish"), () => ctx.reset(), { primary: true })] : [again, install];
+	return second === "stopped" ? [install] : second === "unknown" && !S().c7.stub?.mayBeIncomplete()
+		? [again, go ? button(t("flash.c7.connect.continue"), go, { primary: true }) : button(t("flash.nav.finish"), () => ctx.reset(), { primary: true })] : [again, install];
 }
 
 // after: what the task records before the step is drawn again (the backup task's finished screen). wrong: the radio is
@@ -1996,7 +2001,7 @@ function writeOne() {
 				await busy(false);
 				if (secondUnconfirmed(c)) {
 					fill(status, notice(t("flash.c7.write.verified"), "ok"), refusedNotice());
-					S().forward(refusedRestartActions(end));
+					S().forward(refusedRestartActions(end, () => ctx.next()));
 					return;
 				}
 				fill(status, notice(t("flash.stub.verified_no_restart"), "ok"));
@@ -2096,7 +2101,7 @@ export function doneView() {
 		diag.note(...crumbs.verify(p, good));
 		S().reportResult = good ? "problem" : "failed";
 		top.set({ led: "off", screen: "rfoundry" });
-		fill(status, 
+		fill(status,
 			h("dl", { class: "kv-list" }, h("dt", {}, t("flash.now.firmware")), h("dd", {}, p.git)),
 			notice(t(!good ? "flash.c7.done.no_codec" : wantCodec ? "flash.c7.done.ready" : "flash.c7.done.ready_fm"), good ? "ok" : "bad"), good ? null : ctx.helpLink(), good ? null : reportLine(),
 			// a backup taken from a radio that ran RadioFoundry holds that RadioFoundry build, not the original firmware
