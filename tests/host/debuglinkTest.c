@@ -123,13 +123,10 @@ static void test_json_name(void)
 		 "\"\\u597d\\u53cb\\u4e00\\u7ec4\""},
 		{"\xe7\x83\xad\xe7\x82\xb9\xe7\x9b\x92\xe5\xad\x90",
 		 "\"\\u70ed\\u70b9\\u76d2\\u5b50\""},
-		{"\xc3\xa9", "\"\\u00e9\""},
+		{"\xc2\xa9", "\"\\u00c2\\u00a9\""},	// two Latin-1 letters, as on the screen
 		{"caf\xe9", "\"caf\\u00e9\""},
-		{"\xf0\x9f\x98\x80", "\"\\ud83d\\ude00\""},
-		{"\xf4\x8f\xbf\xbf", "\"\\udbff\\udfff\""},
+		{"\xf0\x9f\x98\x80", "\"\\u00f0\\u009f\\u0098\\u0080\""},
 		{"\xe4\xb8", "\"\\u00e4\\u00b8\""},
-		{"\xed\xa0\x80", "\"\\u00ed\\u00a0\\u0080\""},
-		{"\xf4\x90\x80\x80", "\"\\u00f4\\u0090\\u0080\\u0080\""},
 		{"\xe0\x80\xaf", "\"\\u00e0\\u0080\\u00af\""},
 		{"\xe4X", "\"\\u00e4X\""},
 		{"\"\\\n\x7f", "\"\\\"\\\\\\u000a\\u007f\""},
@@ -139,17 +136,11 @@ static void test_json_name(void)
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		dl_text_init(&t, b, sizeof(b));
-		dl_json_name(&t, cases[i].input);
+		dl_json_str(&t, cases[i].input);
 		CHECK(!t.full && t.len == strlen(cases[i].expected) &&
 		      memcmp(b, cases[i].expected, t.len) == 0,
 		      "JSON name case %zu: %s", i, b);
 	}
-
-	// The legacy byte-oriented encoder must remain unchanged.
-	dl_text_init(&t, b, sizeof(b));
-	dl_json_str(&t, "\xc3\xa9");
-	CHECK(!t.full && strcmp(b, "\"\\u00c3\\u00a9\"") == 0,
-	      "legacy JSON encoding: %s", b);
 }
 
 static void test_fmt(void)

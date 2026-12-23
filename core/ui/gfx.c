@@ -4,6 +4,7 @@
 #include <string.h>
 #include "gfx.h"
 #include "cjk_font.h"
+#include "support/name_utf8.h"
 
 // Words for the alignment, but rounded up: gfx_init accepts a frame buffer of up to GFX_FB_BYTES, which need not be a
 // multiple of 4 (a board that holds only its safe area sizes it from the insets: 111 B rows x 310 with
@@ -573,16 +574,7 @@ size_t gfx_text_alt(const char *s, int level, char *out, size_t cap, bool *more)
 // the height of the 8x16 font, and sits at the bottom of the cell so it shares the Latin baseline.
 uint32_t gfx_utf8_next(const char *s, int *len)
 {
-	const uint8_t *b = (const uint8_t *)s;
-	if ((b[0] & 0xF0) == 0xE0 && (b[1] & 0xC0) == 0x80 && (b[2] & 0xC0) == 0x80) {
-		uint32_t cp = ((uint32_t)(b[0] & 0x0Fu) << 12) | ((uint32_t)(b[1] & 0x3Fu) << 6) | (uint32_t)(b[2] & 0x3Fu);
-		if (cp >= 0x800) {	// not an overlong form
-			*len = 3;
-			return cp;
-		}
-	}
-	*len = 1;			// ASCII, a glyph byte (0x80..0x88), or Latin-1 text
-	return b[0];
+	return name_utf8_next(s, len);
 }
 
 // How far a character moves the pen in a font: its Latin cell, or a CJK glyph's 16 (a missing one is a box as wide)
