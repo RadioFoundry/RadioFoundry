@@ -76,6 +76,10 @@ void hrc6000_attach(hrc_t *dev, const hrc_bus_t *bus);
 // chip is in DMR receive)
 bool hrc6000_rx_iq_swap(hrc_t *dev, bool swap, bool dmr);
 
+// What a board's design changes in DMR: tx_dev_low clears 4:0x01 bit 7, the sign of the transmitted deviation (the
+// default sets it), and adc_ctl is 4:0x26 (0xFD by default). After hrc6000_attach, before the power-on init
+void hrc6000_wiring(hrc_t *dev, bool tx_dev_low, uint8_t adc_ctl);
+
 // Power-on initialization, modem-hrc6000.md section 3 steps 1-14. The board has already taken PWD low and waited
 // 10 ms. Leaves the chip in its DMR layer 2 receive set-up; call a hrc6000_set_mode_*() next. The plain form uses the
 // 29.4912 MHz clock preset
@@ -117,6 +121,9 @@ bool hrc6000_tones_off(hrc_t *dev);
 // In FM mode the codec's line out carries only the chip's own FM receive audio, gated by 4:0x36 bit 1, so PCM (beeps,
 // prompts) plays silent there; in DMR mode it plays (modem-hrc6000.md 8). After hrc6000_set_mode_fm_rx()
 bool hrc6000_fm_rx_pcm(hrc_t *dev);
+// FM on a board whose FM audio, both ways, stays in the RF chip: the receiver and modulator idle, the chip in its DMR
+// mode so the codec still plays I2S PCM (beeps, prompts). Call it on leaving DMR, with the slot engine halted
+bool hrc6000_park(hrc_t *dev);
 // RX audio gain, -31..+31 dB (4:0x37 = 0x80 + 0x40 if positive + the low 5 bits of the gain, modem-hrc6000.md 2)
 bool hrc6000_set_rx_gain(hrc_t *dev, int8_t db);
 

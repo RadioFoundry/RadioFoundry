@@ -6,7 +6,7 @@
 // that reports "no calibration" with the safe values, so the board builds and receives without it. Without a valid
 // point tx() refuses.
 //
-// The conversion follows the block's field table; none of it has been checked on a radio yet (unverified).
+// The conversion follows the block's field table; none of it has been tested on a radio yet.
 #ifndef GD77_CAL_H
 #define GD77_CAL_H
 
@@ -33,6 +33,10 @@ typedef struct {
 	bool rx_valid;
 	// sq_valid: hz is inside the block's RX range, so sq_open comes from it
 	bool sq_valid;
+
+	// mod_valid: c6k_bias and c6k_offset come from the block. They also pull the radio's reference, so they apply
+	// to receive as well, at any frequency of the band
+	bool mod_valid;
 
 	// --- TX ---
 	uint8_t power_drive[GD77_CAL_POWER_LEVELS];	// DAC0 / 16 per board power level, interpolated over 5 MHz nodes
@@ -83,6 +87,7 @@ static inline void gd77_cal_safe(gd77_cal_point_t *out)
 		.valid = false,
 		.rx_valid = false,
 		.sq_valid = false,
+		.mod_valid = false,
 		.power_drive = { GD77_CAL_SAFE_DRIVE, GD77_CAL_SAFE_DRIVE },
 		.c6k_mod1 = 0,
 		.c6k_bias = 0,

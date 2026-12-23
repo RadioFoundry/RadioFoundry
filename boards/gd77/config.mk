@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # GD-77 feature defaults (config/features.mk lists them all). Bring-up state: the UI on
-# the 128x64 display, keys, power and FM receive. DMR: the HR_C6000 slot engine, the voice port (SPI1) and the PCM
+# the 128x64 display, keys, power and FM. DMR: the HR_C6000 slot engine, the voice port (SPI1) and the PCM
 # stream are wired; the codec is the radio's own, merged on the user's machine
 # Transmit, FM and DMR: off until the PA path and the calibration are confirmed on a radio. With y the bands allow it
 # and tx() keys only with a valid calibration point (docs/build-config.md, "Board build variables")

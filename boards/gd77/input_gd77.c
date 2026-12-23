@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 keys: a matrix of 4 columns (PTC0-PTC3, driven low one at a time) by 5 rows
 // (PTB19-PTB23, read with pull-ups, low = closed), and four direct inputs (PTB9, PTB1, PTA2, PTA1, low = pressed).
-// The key positions are in keys.h; the roles of the six navigation keys and the four direct keys are provisional
+// The key positions are in keys.h
 #include "gd77.h"
 #include "pins.h"
 #include "platform.h"
@@ -11,7 +11,7 @@
 static const struct {
 	uint8_t pin, key;
 } direct_keys[] = {
-	{ PIN_KEY_B1, KEY_SIDE_B1 }, { PIN_KEY_B9, KEY_SIDE_B9 }, { PIN_KEY_A2, KEY_TOP }, { PIN_KEY_A1, KEY_PTT },
+	{ PIN_KEY_B1, KEY_SIDE_UPPER }, { PIN_KEY_B9, KEY_SIDE_LOWER }, { PIN_KEY_A2, KEY_TOP }, { PIN_KEY_A1, KEY_PTT },
 };
 
 static uint32_t last_raw, stable, raw_keys;

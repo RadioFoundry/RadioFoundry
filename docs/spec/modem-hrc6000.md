@@ -92,7 +92,7 @@ Names are the manual's. Only the bits we rely on are listed.
 | Reg | Name | Bits / values used |
 |---|---|---|
 | 0x00 | reset (active low per module: DMR, PHY, codec, FM, vocoder IF, MSK, I2S, built-in codec) | 0xFF at init (all running) then 0x2A (partial reset, unexplained) |
-| 0x01 | H/W config | 0xF0 in DMR (two-point modulation TX, IF RX); 0xB0 then 0xF8 during init (unexplained). The same value is used on UHF and VHF. Bit 6 swaps the receive I and Q (the manual: the receive port's mapping to the RF port). With an IF input that inverts the received spectrum, so it must match the radio's mixers: inverted 4FSK flips every symbol, and since the voice and data sync patterns are complements, the chip then sees the odd voice burst as a data sync and tracks no call. A board whose first LO changes side between bands sets the bit per band (`hrc6000_rx_iq_swap()`); the default is set |
+| 0x01 | H/W config | 0xF0 in DMR (two-point modulation TX, IF RX); 0xB0 then 0xF8 during init (unexplained). The same value is used on UHF and VHF. Bit 6 swaps the receive I and Q (the manual: the receive port's mapping to the RF port). With an IF input that inverts the received spectrum, so it must match the radio's mixers: inverted 4FSK flips every symbol, and since the voice and data sync patterns are complements, the chip then sees the odd voice burst as a data sync and tracks no call. A board whose first LO changes side between bands sets the bit per band (`hrc6000_rx_iq_swap()`); the default is set. Bit 7 is the sign of the transmitted deviation. A board whose modulation path inverts clears it (`hrc6000_wiring()`): with the wrong sign every symbol is flipped and no receiver decodes the signal |
 | 0x02-0x05 | TX / RX I and Q offsets | 0 at init; 0x04 is rewritten in FM with the calibration "Mod2 offset". In two-point mode 0x04 is the MOD1 (reference crystal) offset and 0x02 the MOD2 (VCO) one (manual 4.7.2; the register table says MOD2 for both): 0x04 moves the FM carrier about 75 Hz a step, signed (bench 2026-10-12) |
 | 0x06 | vocoder select | 0x21 = vocoder over SPI under MCU control; 0x22 = "open music" (used only while flushing page 3); 0x20 = normal |
 | 0x07-0x09 | IF frequency H/M/L | 0x0B, 0xB8, 0x00 (450 kHz) |
@@ -106,7 +106,7 @@ Names are the manual's. Only the bits we rely on are listed.
 | 0x20 | LocalAccessPolicy | 2-bit fields: 00 impolite, 01 polite to all, 10 polite to own CC |
 | 0x21 | LocalAccessPolicy1 | bits 7-6 / 5-4 as 0x20; bit 1 clears the vocoder encode buffer (self-clearing); bit 0 clears the decode buffer. **0xA2 before a transmission** (polite to CC, clear encode buffer); 0x02 = impolite + clear |
 | 0x22 | EncodeStart / Stop / DecodeStart / Stop / I2S mode | **0x86 before a transmission** (start encode, I2S) |
-| 0x25 / 0x26 | DAC power / ADC control (manual: undocumented) | 0x0E / 0xFD in DMR and FM RX; 0x26 = 0xFE turns the FM receive path off during FM TX |
+| 0x25 / 0x26 | DAC power / ADC control (manual: undocumented) | 0x0E / 0xFD in DMR and FM RX (a board sets another DMR value for 0x26 with `hrc6000_wiring()`); 0x26 = 0xFE turns the FM receive path off during FM TX |
 | 0x34 | FM audio filters | 0x3C: compressor off, pre/de-emphasis on, 3 kHz filter |
 | 0x35 | FM TX deviation coefficient | section 8 |
 | 0x36 | FM audio feed-through | 0x02 on, 0x00 off (FM RX mute) |
@@ -478,7 +478,8 @@ only at a compare, the number fell out of step and resynced onto the wrong slot 
 | "locked" | stable, then the first slot whose number is not the wanted one; from then on receive one slot in two |
 | disagreements before resync | more than 3 (each disagreement also takes one agreement away) |
 
-Once locked, write 0x41=0x50 before our slot and 0x41=0x00 before the other. The CACH is then not refreshed in the
+Once locked, write 0x41=0x50 before our slot and 0x41=0x00 before the other. A board can keep the other slot open
+instead (`hrc_t.rx_open`, 0x41=0x40): the chip goes on receiving, and the driver still takes no call from that slot. The CACH is then not refreshed in the
 other slot, so the TC compare is only meaningful before the lock. The driver compares only when the slot that ended and the one before it were both
 received (gotchas 1.10): after a slot not received the TC read is junk (43% agreement on the bench), and those reads
 used to resync a good lock. Once locked, the number is kept by the toggle alone until the reception ends (5.5).
@@ -840,6 +841,10 @@ heard, so the first burst lands in the opposite slot.
 ## 8. FM mode on the HR_C6000
 
 The HR_C6000 does the FM modulation (two-point) and the audio paths in FM; the AT1846S does the RF.
+
+A board can also run FM in the AT1846S alone, with the microphone and the speaker switched to it. The HR_C6000 then has no
+part in FM: `hrc6000_park()` leaves it in DMR mode (0x10=0x6E) with the receiver idle (page 4 0x00=0x3F) and the FM audio
+off (0x36=0x00), so the codec still plays PCM for beeps and prompts.
 
 **FM TX**: 0x10=0x80, 0xE0=0xC9, 0xE4=0x20+FM mic gain, 0xC2=0x00, 0xE5=0x1A, 0x25=0x0E, 0x26=0xFE, 0x83=0xFF,
 0x87=0x00, 0x45 / 0x46 = FM calibration pair, 0x48=0x00, 0x04 = calibration Mod2 offset, 0x49=0xFF, 0x4A=0xFF, 0x35 =

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 RF data and pure rules (rf_gd77.h). Unverified on a radio.
+// GD-77 RF data and pure rules (rf_gd77.h). Untested on a radio.
 #include "rf_gd77.h"
 
 // --- AT1846S ---
@@ -66,6 +66,16 @@ static const at1846s_bw_row_t bw_rows[] = {
 	{ 1, 0x12, { 0xE0EB, 0xE0EB } },
 };
 
+// FM / DMR. 0x41 bits 6-0 (the FM voice gain) and 0x44 come from the calibration, 0x33 in DMR from the gain step
+static const at1846s_mode_row_t mode_rows[] = {
+	{ 0x33, { 0x44A5, 0x45F5 } },
+	{ 0x41, { 0x4400, 0x470F } },
+	{ 0x42, { 0x10F0, 0x1036 } },
+	{ 0x43, { 0x00A9, 0x00BB } },
+	{ 0x56, { 0x0B22, 0x0B02 } },
+	{ 0x5A, { 0x0492, 0x0ADD } },
+};
+
 // Exact frequencies that take another reg 0x05 value: multiples of 11.375 MHz, and one more
 static const at1846s_spur_t spurs[] = {
 	{ 136500000u, 0x8543 },
@@ -99,8 +109,25 @@ const at1846s_profile_t gd77_at1846s = {
 		[AT1846S_STATE_FM_TX] = { 0x40C6, 0x70C6 },
 		[AT1846S_STATE_DMR_TX] = { 0x40C6, 0x70C6 },
 	},
-	.no_mode_tables = true,
+	.mode = mode_rows,
+	.mode_len = sizeof(mode_rows) / sizeof(mode_rows[0]),
 };
+
+// --- DMR receive gain ---
+
+// Reg 0x33 per step, least gain first
+const uint16_t gd77_dmr_gain[GD77_GAIN_STEPS] = { 0x4555, 0x4585, 0x45B5, 0x45D5, 0x45F5 };
+
+uint8_t gd77_dmr_gain_next(uint8_t step, uint8_t rssi)
+{
+	switch (step) {
+	case 0: return rssi < 0x4B ? 2 : rssi < 0x5A ? 1 : 0;
+	case 1: return rssi < 0x42 ? 3 : rssi < 0x56 ? 2 : rssi < 0x6A ? 1 : 0;
+	case 2: return rssi < 0x3C ? 4 : rssi < 0x46 ? 3 : rssi < 0x57 ? 2 : 1;
+	case 3: return rssi < 0x31 ? 4 : rssi < 0x4A ? 3 : 2;
+	default: return rssi < 0x3D ? 4 : 2;
+	}
+}
 
 // --- RF path lines ---
 

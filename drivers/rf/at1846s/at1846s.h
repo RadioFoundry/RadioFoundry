@@ -44,7 +44,7 @@ typedef enum { AT1846S_TONE_NONE, AT1846S_TONE_CTCSS, AT1846S_TONE_DCS, AT1846S_
 #define AT1846S_STATE_COUNT	5
 
 // A radio's own register values for the chip, where its design differs from the defaults (hardware-dm1701.md 5.2-5.5):
-// the init list, the bandwidth table and reg 0x30 per state. Board data; the driver only walks it
+// the init list, the bandwidth and mode tables and reg 0x30 per state. Board data; the driver only walks it
 typedef struct {
 	uint8_t reg;		// page 0
 	uint16_t val;
@@ -58,12 +58,18 @@ typedef struct {
 } at1846s_bw_row_t;
 
 typedef struct {
+	uint8_t reg;		// page 0
+	uint16_t val[2];	// FM, DMR (at1846s_mode_t)
+} at1846s_mode_row_t;
+
+typedef struct {
 	const at1846s_step_t *init;	// after the soft reset and its 50 ms, in order
 	uint8_t init_len;
 	const at1846s_bw_row_t *bw;	// written in order on a bandwidth change, then reg 0x30 idle
 	uint8_t bw_len;
 	uint16_t ctrl[AT1846S_STATE_COUNT][2];	// reg 0x30 per at1846s_state_t, 12.5 / 25 kHz
-	bool no_mode_tables;		// set_mode writes nothing: the init and bandwidth values serve FM and DMR
+	const at1846s_mode_row_t *mode;	// written in order on a mode change; none: the other values serve FM and DMR
+	uint8_t mode_len;
 } at1846s_profile_t;
 
 // Reg 0x05, the synthesizer's mode (5.6): the normal word, or a special one where a clock harmonic falls on the

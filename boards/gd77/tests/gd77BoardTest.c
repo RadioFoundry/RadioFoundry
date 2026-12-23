@@ -51,11 +51,14 @@ static void pin_table(void)
 
 	// Nothing transmits or switches the RF path at start-up
 	CHECK(out_level(PIN_TX_EN, false));
-	CHECK(out_level(PIN_RF_SW1, false));
-	CHECK(out_level(PIN_RF_SW2, false));
-	CHECK(out_level(PIN_RF_SW3, false));
-	CHECK(out_level(PIN_RF_SW4, false));
+	CHECK(out_level(PIN_TX_UHF, false));
+	CHECK(out_level(PIN_TX_VHF, false));
+	CHECK(out_level(PIN_RX_UHF, false));
+	CHECK(out_level(PIN_RX_VHF, false));
 	CHECK(out_level(PIN_AUDIO_EN, false));
+	// The speaker and the microphone on the AT1846S (FM)
+	CHECK(out_level(PIN_SPK_SRC, true));
+	CHECK(out_level(PIN_MIC_SRC, false));
 
 	// Chip selects idle inactive; the data flash's is released (an input), never driven high (it is also XTAL0)
 	CHECK(out_level(PIN_LCD_CS, true));
@@ -64,7 +67,7 @@ static void pin_table(void)
 
 	// The HR_C6000 stays powered down until the radio code starts it; the LCD stays in reset
 	CHECK(out_level(PIN_C6K_PWD, true));
-	CHECK(out_level(PIN_C6K_E0, true));
+	CHECK(out_level(PIN_C6K_RST, true));
 	CHECK(out_level(PIN_LCD_RESET, false));
 
 	// Keys: every matrix line an input with its pull-up (columns are driven only while scanned)
@@ -120,10 +123,12 @@ static void keys(void)
 	CHECK(press(3, 1) == 1u << KEY_0);
 	CHECK(press(3, 2) == 1u << KEY_HASH);
 	// The navigation rows
-	CHECK(press(0, 3) == 1u << KEY_NAV_A);
-	CHECK(press(3, 3) == 1u << KEY_NAV_D);
-	CHECK(press(0, 4) == 1u << KEY_NAV_E);
-	CHECK(press(1, 4) == 1u << KEY_NAV_F);
+	CHECK(press(0, 3) == 1u << KEY_GREEN);
+	CHECK(press(1, 3) == 1u << KEY_UP);
+	CHECK(press(2, 3) == 1u << KEY_DOWN);
+	CHECK(press(3, 3) == 1u << KEY_RED);
+	CHECK(press(0, 4) == 1u << KEY_RIGHT);
+	CHECK(press(1, 4) == 1u << KEY_LEFT);
 	CHECK(press(2, 4) == 0);	// no key there
 	CHECK(press(3, 4) == 0);
 
@@ -139,10 +144,10 @@ static void keys(void)
 			seen[gd77_key_map[i]]++;
 		}
 	}
-	for (unsigned k = 0; k < KEY_SIDE_B1; k++) {
+	for (unsigned k = 0; k < KEY_SIDE_UPPER; k++) {
 		CHECK(seen[k] == 1);
 	}
-	for (unsigned k = KEY_SIDE_B1; k < KEY_COUNT; k++) {
+	for (unsigned k = KEY_SIDE_UPPER; k < KEY_COUNT; k++) {
 		CHECK(seen[k] == 0);	// the direct keys aren't in the matrix
 	}
 }

@@ -115,11 +115,19 @@ static void test_at1846s_profile(void)
 	CHECK(rf_last(0, 0x32) == 0x7564 && rf_last(0, 0x3A) == 0x44C3 && rf_last(1, 0x0F) == 0x3F84);
 	CHECK(rf_last(0, 0x30) == 0x7006);
 
-	// Mode: no tables of its own
-	int before = rf_n;
+	// The mode table
 	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_DMR));
+	CHECK(rf_last(0, 0x33) == gd77_dmr_gain[GD77_GAIN_START] && rf_last(0, 0x41) == 0x470F);
+	CHECK(rf_last(0, 0x42) == 0x1036 && rf_last(0, 0x43) == 0x00BB && rf_last(0, 0x56) == 0x0B02);
+	CHECK(rf_last(0, 0x5A) == 0x0ADD);
 	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_FM));
-	CHECK(rf_n == before);
+	CHECK(rf_last(0, 0x33) == 0x44A5 && rf_last(0, 0x41) == 0x4400 && rf_last(0, 0x42) == 0x10F0);
+	CHECK(rf_last(0, 0x43) == 0x00A9 && rf_last(0, 0x56) == 0x0B22 && rf_last(0, 0x5A) == 0x0492);
+	int before = rf_n;
+	CHECK(at1846s_set_mode(&dev, AT1846S_MODE_FM) && rf_n == before);	// already applied
+	// A bandwidth change makes the next mode change write its table again
+	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_12K5) && dev.mode < 0 && at1846s_set_mode(&dev, AT1846S_MODE_FM));
+	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_25K));
 
 	// Tune: idle, reg 0x05 by the rule, the words
 	at1846s_set_spurs(&dev, &gd77_at1846s_spurs);
@@ -144,6 +152,30 @@ static void test_at1846s_profile(void)
 	// Back to the driver's defaults
 	at1846s_set_profile(&dev, NULL);
 	CHECK(at1846s_ctrl_value(&dev, AT1846S_BW_12K5, AT1846S_STATE_IDLE) == 0x6006);
+}
+
+// The DMR gain step: settles for every RSSI (no step that calls for another in turn, forever), least gain on the
+// strongest signals, most on the weakest, and holds where it is across the hysteresis
+static void test_dmr_gain(void)
+{
+	for (unsigned start = 0; start < GD77_GAIN_STEPS; start++) {
+		for (unsigned rssi = 0; rssi < 256; rssi++) {
+			uint8_t s = (uint8_t)start;
+			for (int k = 0; k < 6; k++) {
+				s = gd77_dmr_gain_next(s, (uint8_t)rssi);
+				CHECK(s < GD77_GAIN_STEPS);
+			}
+			CHECK(gd77_dmr_gain_next(s, (uint8_t)rssi) == s);
+			CHECK(rssi >= 0x28 || s == 4);
+			CHECK(rssi < 0x6A || s == 0);
+		}
+	}
+	CHECK(gd77_dmr_gain_next(4, 0x3C) == 4 && gd77_dmr_gain_next(4, 0x3D) == 2);
+	CHECK(gd77_dmr_gain_next(2, 0x3C) == 3 && gd77_dmr_gain_next(2, 0x3B) == 4 && gd77_dmr_gain_next(2, 0x57) == 1);
+	CHECK(gd77_dmr_gain_next(1, 0x69) == 1 && gd77_dmr_gain_next(0, 0x59) == 1 && gd77_dmr_gain_next(0, 0x5A) == 0);
+	for (unsigned i = 1; i < GD77_GAIN_STEPS; i++) {
+		CHECK(gd77_dmr_gain[i] > gd77_dmr_gain[i - 1]);
+	}
 }
 
 static void test_bands(void)
@@ -269,6 +301,9 @@ static void test_c6k(void)
 	hrc_t dev;
 	hrc6000_attach(&dev, &c_bus);
 	CHECK(dev.mic_in == 0 && dev.mic_gain_base == 0x20);	// the driver's defaults
+	CHECK(!dev.tx_dev_low && !dev.rx_open && !dev.rx_iq_straight && dev.adc_ctl == 0xFD);
+	gd77_c6k_attach(&dev, &c_bus);
+	CHECK(dev.tx_dev_low && dev.rx_open && !dev.rx_iq_straight);
 	c_n = 0;
 	CHECK(hrc6000_power_on_init_clock(&dev, 7, &hrc6000_clock_12m288));
 	CHECK(c_last(4, 0xE4) == 0x27);
@@ -280,24 +315,31 @@ static void test_c6k(void)
 	CHECK(c_burst(1, 0x10) == 32 && c_burst(1, 0x30) == 16 && c_burst(1, 0x40) == 7 && c_burst(1, 0x51) == 5);
 	for (uint8_t i = 0; i < gd77_c6k_row_count; i++) {	// none of the registers the mode functions own
 		uint8_t g = gd77_c6k_rows[i].reg;
-		CHECK(g != 0x01 && g != 0x10 && g != 0x26 && g != 0x36 && g != 0x40 && g != 0x41 && g != 0x81 && g != 0xE0 &&
+		CHECK(g != 0x01 && g != 0x10 && g != 0x26 && g != 0x36 && g != 0x37 && g != 0x40 && g != 0x41 && g != 0x81 && g != 0xE0 &&
 		      g != 0xE4);
 	}
 
-	// The microphone on MIC_P wherever the chip turns it on
-	hrc6000_fm_tx_t fm = { .uhf = true, .wide = false, .tone = HRC6000_TONE_NONE, .mod2 = 0x80, .mod1 = 0x80,
-			       .ref_offset = 0, .mic_gain = 11 };
-	c_n = 0;
-	CHECK(hrc6000_set_mode_fm_tx(&dev, &fm));
-	CHECK(c_last(4, 0xE0) == 0x8B && c_last(4, 0xE4) == 0x4B);
-	c_n = 0;
-	CHECK(hrc6000_set_mode_fm_rx(&dev));
-	CHECK(c_last(4, 0xE0) == 0x89);		// receive: microphone off
+	// Every write of 0x01 has the deviation sign clear, in the power-on set-up too, and I and Q still swapped
+	for (int i = 0; i < c_n; i++) {
+		CHECK((c_log[i].cmd & 7u) != 4 || c_log[i].reg != 0x01 || (c_log[i].val & 0x80u) == 0);
+	}
+	CHECK(c_last(4, 0x01) == 0x70);
 
-	// PCM out: the DAC to the line out and LINEOUT2 (reads return 0 here, so both are written)
+	// DMR: the microphone on MIC_P, this radio's 0x01 and 0x26
 	c_n = 0;
-	CHECK(gd77_c6k_pcm_out(&dev, true));
-	CHECK(c_last(4, 0xE2) == 0x02 && c_last(4, 0xE0) == 0x08 && c_last(4, 0x22) == 0x06);
+	CHECK(dev.chip->dmr_enter(&dev, 0x80, 0x80, GD77_MIC_GAIN));
+	CHECK(c_last(4, 0x01) == 0x70 && c_last(4, 0x26) == 0x7D && c_last(4, 0x10) == 0x6E);
+	CHECK(c_last(4, 0xE0) == 0x8B && c_last(4, 0xE4) == 0x4B);
+
+	// FM: the chip parked in its DMR mode, its own FM audio off
+	c_n = 0;
+	CHECK(hrc6000_park(&dev));
+	CHECK(c_last(4, 0x10) == 0x6E && c_last(4, 0x00) == 0x3F && c_last(4, 0x36) == 0x00);
+
+	// PCM out: the DAC to both line outputs (reads return 0 here, so all are written)
+	c_n = 0;
+	CHECK(gd77_c6k_pcm_out(&dev));
+	CHECK(c_last(4, 0xE2) == 0x02 && c_last(4, 0xE0) == 0x18 && c_last(4, 0x22) == 0x06);
 }
 
 // The calibration's values (cal_gd77.h) in their register fields: the other bits of each register keep their value
@@ -306,7 +348,7 @@ static void test_cal_regs(void)
 	at1846s_t dev;
 	at1846s_attach(&dev, &rf_bus);
 	at1846s_set_profile(&dev, &gd77_at1846s);
-	CHECK(at1846s_init(&dev));
+	CHECK(at1846s_init(&dev) && at1846s_set_mode(&dev, AT1846S_MODE_FM));
 	CHECK(at1846s_write(&dev, 0, 0x0A, 0xFFFF));	// so the kept bits show
 	rf_n = 0;
 	at1846s_tx_cal_t a = {
@@ -314,7 +356,7 @@ static void test_cal_regs(void)
 	};
 	CHECK(at1846s_set_tx_cal(&dev, &a));
 	CHECK(rf_last(0, 0x0A) == (0x803F | (0x0A << 11) | (0x1A << 6)));	// bits 14:11 and 10:6
-	CHECK(rf_last(0, 0x41) == ((0x470F & 0xFF80) | 0x0C));		// bits 6:0 of the profile's 0x470F
+	CHECK(rf_last(0, 0x41) == (0x4400 | 0x0C));		// bits 6:0 of the FM table's 0x4400
 	CHECK(rf_last(0, 0x44) == 0x05FF);					// bits 11:8 of 0x06FF
 	CHECK(rf_last(0, 0x59) == ((0x2C0 << 6) | 0x15));			// deviation 15:6, tone deviation 5:0
 	CHECK(at1846s_set_rx_volume(&dev, 0x0E, 0x09));
@@ -322,7 +364,7 @@ static void test_cal_regs(void)
 	// A value wider than its field is cut to the field and touches nothing else
 	a.pa_drv = 0x1F; a.mic_pga = 0x3F; a.voice_gain = 0xFF; a.gain_tx = 0x1F; a.fm_dev = 0xFFFF; a.tone_dev = 0xFF;
 	CHECK(at1846s_set_tx_cal(&dev, &a));
-	CHECK(rf_last(0, 0x0A) == 0xFFFF && rf_last(0, 0x41) == 0x477F && rf_last(0, 0x44) == 0x0FE9);
+	CHECK(rf_last(0, 0x0A) == 0xFFFF && rf_last(0, 0x41) == 0x447F && rf_last(0, 0x44) == 0x0FE9);
 	CHECK(rf_last(0, 0x59) == 0xFFFF);
 	CHECK(at1846s_set_rx_volume(&dev, 0xFF, 0xFF) && rf_last(0, 0x44) == 0x0FFF);
 
@@ -349,6 +391,7 @@ int main(void)
 {
 	test_reg05();
 	test_at1846s_profile();
+	test_dmr_gain();
 	test_bands();
 	test_sequences();
 	test_ramp();

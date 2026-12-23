@@ -15,7 +15,7 @@
 // their register work (lock / unlock below), and every configuration port transaction masks to that level too
 // (bus_gd77.c), so a handler never lands inside one.
 //
-// Every pin role here is unverified.
+// Untested on a radio.
 #include <stddef.h>
 #include <string.h>
 #include "gd77.h"

@@ -65,7 +65,7 @@ bool gd77_c6k_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const uin
 uint32_t gd77_key_raw(void);
 
 // --- Power (power_gd77.c) ---
-uint16_t gd77_battery_raw(void);	// the last ADC reading of the battery candidate channel
+uint16_t gd77_battery_raw(void);	// the last ADC reading of the battery channel
 uint16_t gd77_adc_raw(uint8_t ch);	// the last reading of ADC_CH_BATTERY, _DP2 or _DP3; 0xFFFF = none yet
 // --- Display (display_gd77.c) ---
 bool gd77_backlight_pwm(void);		// the backlight runs on the FTM channel (GD77_BACKLIGHT_PWM)

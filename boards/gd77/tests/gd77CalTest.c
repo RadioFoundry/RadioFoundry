@@ -136,6 +136,7 @@ static void test_outside(void)
 	block(b, 4000, 4700, 4000, 4500);
 	CHECK(gd77_cal_check(b));
 	CHECK(!gd77_cal_convert(b, 446000000u, &p) && !p.valid && p.rx_valid && p.sq_valid);
+	CHECK(p.mod_valid && p.c6k_bias == 0x234 && p.c6k_offset == 0x7B);	// receive needs these at any frequency
 	CHECK(gd77_cal_drive(b, 446000000u, 0) == GD77_CAL_DRIVE_OUTSIDE);
 	// A VHF range other than 136-174
 	block(b, 1360, 1740, 1360, 1750);
@@ -147,7 +148,7 @@ static void test_outside(void)
 	// A two-point bias above its limit: no TX point
 	block(b, 4000, 4700, 4000, 4700);
 	b[0x08] = 0x01; b[0x09] = 0x04;
-	CHECK(!gd77_cal_convert(b, 446000000u, &p) && !p.valid && p.rx_valid);
+	CHECK(!gd77_cal_convert(b, 446000000u, &p) && !p.valid && p.rx_valid && !p.mod_valid);
 	b[0x08] = 0x00;
 	CHECK(gd77_cal_convert(b, 446000000u, &p) && p.valid && p.c6k_bias == 0x400);
 }
@@ -209,7 +210,7 @@ static void test_invalid(void)
 	gd77_cal_point_t p;
 	// No block, a blank block, one that fails the check: the safe values, nothing from the block
 	memset(&p, 0x55, sizeof p);
-	CHECK(!gd77_cal_convert(NULL, 446000000u, &p) && !p.valid && !p.rx_valid && !p.sq_valid);
+	CHECK(!gd77_cal_convert(NULL, 446000000u, &p) && !p.valid && !p.rx_valid && !p.sq_valid && !p.mod_valid);
 	CHECK(p.power_drive[0] == GD77_CAL_SAFE_DRIVE && p.power_drive[1] == GD77_CAL_SAFE_DRIVE);
 	CHECK(p.rx_volume == GD77_CAL_DEF_VOLUME && p.sq_reg[0][0] == GD77_CAL_DEF_SQ_48);
 	memset(b, 0xFF, sizeof b);

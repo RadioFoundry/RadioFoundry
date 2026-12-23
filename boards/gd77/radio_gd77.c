@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 radio: the AT1846S (I2C bus A) with the radio's own register profile, the HR_C6000 (SPI0) as the FM audio chain
-// and DMR modem, the RF path lines, DAC0 and the calibration.
+// GD-77 radio: the AT1846S (I2C bus A) with the radio's own register profile, the HR_C6000 (SPI0) as the DMR modem and
+// the codec for tones, the RF path lines, DAC0 and the calibration.
+//
+// FM is the AT1846S's alone, both ways: its receive audio goes to the speaker amplifier and the microphone to it, and
+// the HR_C6000 is parked (hrc6000_park). Two switches choose the chip: PTC5 the speaker's source, PTC6 the microphone's.
 //
 // Switch sequences (rf_gd77.h): receive is TX enable off, drive ramped down, TX path off, tune, the AT1846S to
 // receive, the band's RX path on, the receive DAC value. Transmit is the RX path off, tune, the AT1846S to transmit,
@@ -11,7 +14,7 @@
 //
 // Transmit is built only with CONFIG_GD77_TX=y (off by default, boards/gd77/config.mk), and even then tx() refuses
 // without a valid calibration point for the frequency (cal_gd77.h). Receive applies the point's AT1846S receive values
-// on every retune. Every pin role and value here is unverified on a radio, the RSSI scale too.
+// on every retune, and the two-point bias, which also pulls the reference. Untested on a radio, the RSSI scale too.
 #include <stddef.h>
 #include "gd77.h"
 #include "config.h"
@@ -32,18 +35,18 @@
 #define AT1846S_ADDR		0x71u	// 7-bit (0xE2 / 0xE3 on the wire)
 #define C6K_PWD_HIGH_MS		10u	// the power-down line's high pulse at start-up
 #define C6K_PWD_WAIT_MS		10u	// PWD low to the first configuration access (modem-hrc6000.md 1)
-#define FM_MIC_GAIN		7u	// 0..31
-#define DMR_MIC_GAIN		7u
+#define DMR_MIC_GAIN		GD77_MIC_GAIN
+#define GAIN_WINDOW_MS		120u	// two TDMA frames, so the strongest reading is one of the slot received
 #define C6K_MOD_FALLBACK	0x80u	// 4:0x45 / 4:0x46 when the power-on values can't be read
 
 _Static_assert(AT1846S_BW_12K5 == 0 && AT1846S_BW_25K == 1 && GD77_CAL_BWS == 2, "cal_gd77.h bandwidth index");
 
 // The RF path lines by gd77_rf_band_t index (rf_gd77.h)
 static const uint8_t rf_line[GD77_LINE_COUNT] = {
-	[GD77_LINE_TX_UHF] = PIN_RF_SW1,	// PTE2
-	[GD77_LINE_TX_VHF] = PIN_RF_SW2,	// PTE3
-	[GD77_LINE_RX_UHF] = PIN_RF_SW3,	// PTC15
-	[GD77_LINE_RX_VHF] = PIN_RF_SW4,	// PTC13
+	[GD77_LINE_TX_UHF] = PIN_TX_UHF,	// PTE2
+	[GD77_LINE_TX_VHF] = PIN_TX_VHF,	// PTE3
+	[GD77_LINE_RX_UHF] = PIN_RX_UHF,	// PTC15
+	[GD77_LINE_RX_VHF] = PIN_RX_VHF,	// PTC13
 };
 
 static struct {
@@ -59,6 +62,8 @@ static struct {
 	// HR_C6000 4:0x45 / 4:0x46 for every write of the pair. 4:0x45 has no calibration and keeps the value the chip
 	// has after power-on; 4:0x46 starts the same and takes the calibration's value at each transmission
 	uint8_t c6k_mod2, c6k_mod1;
+	uint8_t gain_step, gain_peak;	// DMR receive gain (gd77_dmr_gain), the strongest RSSI of this window
+	uint32_t gain_ms;		// the window's start
 	gd77_radio_diag_t diag;
 	radio_status_t last_status;	// returned without bus traffic while DMR transmits
 
@@ -346,8 +351,8 @@ static void rf_resync(void)
 // --- Speaker ---
 
 // The speaker serves two requests: the core's FM squelch (audio(), radio task) and PCM (beeps, DMR voice;
-// gd77_speaker_pcm(), audio or radio task). The amplifier is on for either; while PCM plays the FM feed-through
-// (4:0x36) is off and the codec's DAC drives the line out. A mutex keeps the two callers' writes apart
+// gd77_speaker_pcm(), audio or radio task). The amplifier is on for either; PCM comes from the HR_C6000's codec, FM
+// from the AT1846S. A mutex keeps the two callers' writes apart
 static bool audio_wanted, pcm_wanted;
 static SemaphoreHandle_t speaker_lock;
 
@@ -358,12 +363,13 @@ static void speaker_apply(void)
 		xSemaphoreTake(speaker_lock, portMAX_DELAY);
 	}
 	bool pcm = pcm_wanted;
-	bool fm = audio_wanted && !pcm;
-	count(hrc6000_fm_audio(&r.modem, fm));
+	bool analog = r.mode != RADIO_MODE_DMR;
 	if (pcm) {
-		count(gd77_c6k_pcm_out(&r.modem, r.mode == RADIO_MODE_DMR));
+		count(gd77_c6k_pcm_out(&r.modem));
 	}
-	k22f_pin_write(PIN_AUDIO_EN, fm || pcm);	// the speaker amplifier (PTB0)
+	k22f_pin_write(PIN_SPK_SRC, analog && !pcm);
+	k22f_pin_write(PIN_MIC_SRC, !analog);
+	k22f_pin_write(PIN_AUDIO_EN, pcm || (audio_wanted && analog));
 	if (locked) {
 		xSemaphoreGive(speaker_lock);
 	}
@@ -386,11 +392,10 @@ void gd77_speaker_pcm(bool on)
 
 // --- hal_radio_t ---
 
-// The HR_C6000 out of power-down: the control line high for 10 ms, then low; the other control line stays high
-// (which line is reset and which is power-down is unverified)
+// The HR_C6000 out of power-down: PWD high for 10 ms, then low; the reset line stays high (released)
 static void c6k_power_up(void)
 {
-	k22f_pin_write(PIN_C6K_E0, true);
+	k22f_pin_write(PIN_C6K_RST, true);
 	k22f_pin_write(PIN_C6K_PWD, true);
 	hal_delay_ms(C6K_PWD_HIGH_MS);
 	k22f_pin_write(PIN_C6K_PWD, false);
@@ -421,7 +426,7 @@ static void init(void)
 	while ((uint32_t)(hal_millis() - pwd_ms) < C6K_PWD_WAIT_MS) {
 		hal_delay_ms(1);
 	}
-	hrc6000_attach(&r.modem, &modem_bus);
+	gd77_c6k_attach(&r.modem, &modem_bus);
 	r.diag.c6k_ok = hrc6000_power_on_init_clock(&r.modem, DMR_MIC_GAIN, &hrc6000_clock_12m288) &&
 			gd77_c6k_board_init(&r.modem);
 	count(r.diag.c6k_ok);
@@ -434,9 +439,17 @@ static void init(void)
 
 	r.mode = RADIO_MODE_FM;
 	count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
-	count(hrc6000_set_mode_fm_rx(&r.modem));
+	count(hrc6000_park(&r.modem));
 	audio(false);
 	gd77_dmr_board_init(&r.modem);
+}
+
+// DMR receive gain back to its start, which the AT1846S mode table has written
+static void gain_reset(void)
+{
+	r.gain_step = GD77_GAIN_START;
+	r.gain_peak = 0;
+	r.gain_ms = hal_millis();
 }
 
 #if CONFIG_DMR
@@ -457,6 +470,7 @@ static void set_mode(radio_mode_t mode)
 	if (mode == RADIO_MODE_DMR) {
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_DMR));
 		if (prev != RADIO_MODE_DMR) {
+			gain_reset();
 			dmr_enter();
 		}
 	} else {
@@ -465,12 +479,11 @@ static void set_mode(radio_mode_t mode)
 			gd77_dmr_leave();
 			rf_resync();
 			r.tx_on = false;
+			count(hrc6000_park(&r.modem));
 		}
 		count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
-		if (!r.tx_on) {
-			count(hrc6000_set_mode_fm_rx(&r.modem));
-		}
 	}
+	speaker_apply();	// the speaker and microphone switches follow the mode
 	apply_rx_tone();
 #else
 	(void)mode;	// FM only in this build
@@ -485,7 +498,14 @@ static void apply_rx_cal(uint32_t hz, at1846s_bw_t bw)
 {
 	gd77_cal_point_t cal;
 	(void)gd77_cal_at(hz, &cal);
-	count(at1846s_set_rx_volume(&r.rf, cal.rx_dac_gain, cal.rx_volume));
+	if (r.mode == RADIO_MODE_DMR) {
+		count(at1846s_set_rx_volume(&r.rf, GD77_DMR_DAC_GAIN, GD77_DMR_VOLUME));
+	} else {
+		count(at1846s_set_rx_volume(&r.rf, cal.rx_dac_gain, cal.rx_volume));
+	}
+	if (cal.mod_valid) {
+		count(hrc6000_set_mod_bias(&r.modem, cal.c6k_bias, cal.c6k_offset));
+	}
 	count(at1846s_write(&r.rf, 0, 0x48, cal.sq_reg[bw][0]));
 	count(at1846s_write(&r.rf, 0, 0x60, cal.sq_reg[bw][1]));
 	count(at1846s_write(&r.rf, 0, 0x3F, cal.sq_reg[bw][2]));
@@ -513,6 +533,10 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 	at1846s_bw_t abw = rf_bw(bw);
 	count(at1846s_set_bandwidth(&r.rf, abw));
 	count(at1846s_set_mode(&r.rf, r.mode == RADIO_MODE_DMR ? AT1846S_MODE_DMR : AT1846S_MODE_FM));
+	if (r.mode == RADIO_MODE_DMR && !same) {
+		gain_reset();
+		count(at1846s_write(&r.rf, 0, 0x33, gd77_dmr_gain[r.gain_step]));
+	}
 	apply_rx_tone();
 	apply_rx_cal(hz, abw);
 	seq_t c = { .hz = hz, .band = gd77_rf_band(hz) };
@@ -527,9 +551,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 	r.rf_isr_dirty = false;
 	r.rf_rx_pending = false;
 
-	if (r.mode == RADIO_MODE_FM) {
-		count(hrc6000_set_mode_fm_rx(&r.modem));
-	} else if (!same) {
+	if (r.mode == RADIO_MODE_DMR && !same) {
 		// New channel: the receiver searches again. Back from our own transmission on the same channel the engine
 		// has already restarted it, or kept a repeater's timing
 		gd77_dmr_rx_restart();
@@ -540,14 +562,14 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *rx_tone)
 
 #if CONFIG_GD77_TX
 // The calibration's transmit values: the AT1846S gains, PA driver current and deviation (the tone deviation for the
-// tone being sent), then the HR_C6000 modulation amplitude, bias and offset (the same in FM and DMR)
+// tone being sent), then the HR_C6000 modulation amplitude. Its bias and offset are set with every receive (rx())
 static void apply_tx_cal(const gd77_cal_point_t *cal, at1846s_bw_t bw, at1846s_tone_t tone)
 {
 	bool dcs = tone == AT1846S_TONE_DCS || tone == AT1846S_TONE_DCS_INV;
 	at1846s_tx_cal_t a = {
 		.pa_drv = cal->pa_drv,
 		.mic_pga = cal->mic_pga,
-		.voice_gain = cal->voice_gain,
+		.voice_gain = r.mode == RADIO_MODE_DMR ? GD77_DMR_VOICE_GAIN : cal->voice_gain,
 		.gain_tx = cal->gain_tx,
 		.fm_dev = cal->fm_dev[bw],
 		.tone_dev = dcs ? cal->dcs_dev[bw] : cal->ctcss_dev[bw],
@@ -555,7 +577,7 @@ static void apply_tx_cal(const gd77_cal_point_t *cal, at1846s_bw_t bw, at1846s_t
 	count(at1846s_set_tx_cal(&r.rf, &a));
 	r.c6k_mod1 = cal->c6k_mod1;
 	count(hrc_set_mod_gain(&r.modem, r.c6k_mod2, r.c6k_mod1));
-	count(hrc6000_set_mod_bias(&r.modem, cal->c6k_bias, cal->c6k_offset));
+	count(hrc6000_set_mod_bias(&r.modem, cal->c6k_bias, cal->c6k_offset));	// the TX frequency's band may differ
 }
 
 // Transmit: refused unless the band allows it and the calibration has the frequency
@@ -589,17 +611,6 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 
 	uint16_t tone_value;
 	at1846s_tone_t tone = rf_tone(tx_tone, &tone_value);
-	hrc6000_fm_tx_t fm = {
-		.uhf = gd77_rf_band(hz).uhf,
-		.wide = bw == RADIO_BW_25K,
-		.tone = tone == AT1846S_TONE_NONE ? HRC6000_TONE_NONE
-			: tone == AT1846S_TONE_CTCSS ? HRC6000_TONE_CTCSS : HRC6000_TONE_DCS,
-		.mod2 = r.c6k_mod2,
-		.mod1 = cal.c6k_mod1,
-		.ref_offset = 0,	// replaced by the calibration's bias and offset below
-		.mic_gain = FM_MIC_GAIN,
-	};
-	count(hrc6000_set_mode_fm_tx(&r.modem, &fm));
 	at1846s_bw_t abw = rf_bw(bw);
 	count(at1846s_set_bandwidth(&r.rf, abw));
 	count(at1846s_set_mode(&r.rf, AT1846S_MODE_FM));
@@ -642,8 +653,26 @@ static void tx_off(void)
 	}
 	count(at1846s_set_tx_tone(&r.rf, AT1846S_TONE_NONE, 0));
 	count(at1846s_set_state(&r.rf, AT1846S_STATE_IDLE));
-	count(hrc6000_set_mode_fm_rx(&r.modem));
 	r.tx_on = false;
+}
+
+// The DMR receive gain from the strongest RSSI of each window. The other slot, or the pause between direct mode bursts,
+// reads low, so one reading alone would step the gain up and down with every slot
+static void gain_poll(uint8_t rssi)
+{
+	uint32_t now = hal_millis();
+	if (rssi > r.gain_peak) {
+		r.gain_peak = rssi;
+	}
+	if ((uint32_t)(now - r.gain_ms) < GAIN_WINDOW_MS) {
+		return;
+	}
+	uint8_t next = gd77_dmr_gain_next(r.gain_step, r.gain_peak);
+	r.gain_ms = now;
+	r.gain_peak = 0;
+	if (next != r.gain_step && at1846s_write(&r.rf, 0, 0x33, gd77_dmr_gain[next])) {
+		r.gain_step = next;
+	}
 }
 
 static void status(radio_status_t *st)
@@ -662,6 +691,9 @@ static void status(radio_status_t *st)
 		st->carrier = false;
 		st->tone_ok = type == AT1846S_TONE_NONE;
 		return;
+	}
+	if (r.mode == RADIO_MODE_DMR) {
+		gain_poll(rssi);
 	}
 	r.diag.rssi = rssi;
 	r.diag.noise = noise;

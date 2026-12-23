@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 calibration point for the radio code (cal_gd77.h) from the factory blocks (cal_blocks_gd77.h).
 // Pure conversion: no platform code, so the host tests run it on synthetic blocks.
-// Unverified on a radio.
+// Untested on a radio.
 #include <stddef.h>
 #include "cal_gd77.h"
 #include "cal_blocks_gd77.h"
@@ -174,7 +174,12 @@ bool gd77_cal_convert(const uint8_t *raw, uint32_t hz, gd77_cal_point_t *out)
 	nodes_t drive, mod;
 	uint16_t lo = cal_le16(&raw[4]), hi = cal_le16(&raw[6]);
 	uint16_t bias = cal_le16(field(raw, GD77_CAL_ID_40));
-	if (x < lo || x > hi || bias > GD77_CAL_BIAS_MAX || !make_nodes(lo, hi, true, &drive) ||
+	if (bias <= GD77_CAL_BIAS_MAX) {
+		out->mod_valid = true;
+		out->c6k_bias = bias;
+		out->c6k_offset = field(raw, GD77_CAL_ID_40)[2];
+	}
+	if (x < lo || x > hi || !out->mod_valid || !make_nodes(lo, hi, true, &drive) ||
 	    !make_nodes(lo, hi, false, &mod)) {
 		return false;
 	}
@@ -188,8 +193,6 @@ bool gd77_cal_convert(const uint8_t *raw, uint32_t hz, gd77_cal_point_t *out)
 	if (!node_value(&mod, x, field(raw, GD77_CAL_ID_01), 1, &p.c6k_mod1)) {
 		return false;
 	}
-	p.c6k_bias = bias;
-	p.c6k_offset = field(raw, GD77_CAL_ID_40)[2];
 
 	const uint8_t *f50 = field(raw, GD77_CAL_ID_50);
 	const uint8_t *f33 = field(raw, GD77_CAL_ID_33), *f34 = field(raw, GD77_CAL_ID_34);

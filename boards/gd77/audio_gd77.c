@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 PCM audio (hal_audio_t): I2S0 as a slave of the HR_C6000's codec, with one DMA ring each way.
-// Beeps and DMR voice use it; FM receive audio doesn't (the HR_C6000 passes it to the
-// line out itself).
+// Beeps and DMR voice use it; FM receive audio doesn't: it goes from the AT1846S to
+// the speaker amplifier.
 //
 // The codec drives a 512 kHz bit clock and an 8 kHz frame sync. platform/k22f/i2s.c runs the receiver on those clocks
 // and the transmitter in step with it; DMA channel 0 fills rx_ring and channel 1 drains tx_ring, 320 halfwords
@@ -10,7 +10,7 @@
 // receive frames into 160-sample blocks, speaker samples into both transmit slots) and wakes the audio task once a
 // microphone block is complete. The task runs the block callback, never the interrupt. One block of latency each way.
 //
-// Unverified: the pins, and which slot the codec fills with the microphone.
+// Untested on a radio, above all which slot the codec fills with the microphone.
 #include "gd77.h"
 #include "config.h"
 
@@ -22,7 +22,7 @@
 #include "task.h"
 
 #define AUDIO_TASK_PRIORITY	5	// above the radio task: a late block is an audible gap
-#define AUDIO_TASK_STACK	640	// words: the block callbacks (beeps, the DMR voice path)
+#define AUDIO_TASK_STACK	1280	// words: the vocoder in the block callback needs about 4 KB (vocoder_gd77.c)
 #define CLOCK_WAIT_MS		25u	// a half interrupt comes every 10 ms once the codec clocks run
 
 static int16_t rx_ring[GD77_I2S_RING_HALFWORDS] __attribute__((aligned(4)));

@@ -58,7 +58,7 @@ int main(void)
 	for (uint8_t d = ACT_DIGIT_0; d <= ACT_DIGIT_9; d++) {
 		CHECK(has_short(d));
 	}
-	CHECK(entry(GD77_KEY_UP)->repeat && entry(GD77_KEY_DOWN)->repeat);
+	CHECK(entry(KEY_UP)->repeat && entry(KEY_DOWN)->repeat);
 	CHECK(entry(KEY_STAR)->short_action == ACT_QUICK && entry(KEY_HASH)->short_action == ACT_CONTEXT);
 
 	// The top key: the reassignable role, held for emergency only where it is built

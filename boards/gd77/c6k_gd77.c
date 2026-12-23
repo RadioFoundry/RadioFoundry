@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 HR_C6000 board values (c6k_gd77.h). The shared power-on sequence leaves the chip in DMR layer 2 receive with
 // the values the HR_C6000 radios have in common; this radio then sets its own RF timing advances, signal levels,
-// auxiliary tables and codec defaults. Registers the mode functions own (0x01, 0x10, 0x26, 0x34-0x37, 0x40, 0x41,
-// 0x5F, 0x81, 0xE0, 0xE4) are left to them. Unverified on a radio.
+// auxiliary tables and codec defaults. FM runs in the AT1846S alone, so the chip is only ever in its DMR mode. Registers
+// the shared code owns (0x01, 0x10, 0x26, 0x36, 0x37, 0x40, 0x41, 0x5F, 0x81, 0xE0, 0xE4) are left to it. Untested on a radio.
 #include "c6k_gd77.h"
 
 // Page 1 auxiliary tables
@@ -34,6 +34,10 @@ const gd77_c6k_row_t gd77_c6k_rows[] = {
 	{ 4, 0x2F, 0x0B },	// I2S bit clock: 12.288 MHz / (2 x (0x0B + 1)) = 512 kHz
 	{ 4, 0x32, 0x02 },	// I2S frame sync: 12.288 MHz / (2 x (0x2FF + 1)) = 8 kHz
 	{ 4, 0x33, 0xFF },
+	{ 4, 0x34, 0xF0 },
+	{ 4, 0x35, 0x28 },
+	{ 4, 0x3E, 0x28 },
+	{ 4, 0x3F, 0x10 },
 	{ 4, 0x4B, 0x1B },
 	{ 4, 0x4C, 0x00 },
 	{ 4, 0xC2, 0x00 },	// codec AGC off
@@ -44,6 +48,13 @@ const gd77_c6k_row_t gd77_c6k_rows[] = {
 	{ 4, 0xE5, 0x1A },
 };
 const uint8_t gd77_c6k_row_count = sizeof(gd77_c6k_rows) / sizeof(gd77_c6k_rows[0]);
+
+void gd77_c6k_attach(hrc_t *dev, const hrc_bus_t *bus)
+{
+	hrc6000_attach(dev, bus);
+	hrc6000_wiring(dev, true, GD77_ADC_CTL);
+	dev->rx_open = true;
+}
 
 bool gd77_c6k_board_init(hrc_t *dev)
 {
@@ -60,17 +71,17 @@ bool gd77_c6k_board_init(hrc_t *dev)
 	return ok;
 }
 
-bool gd77_c6k_pcm_out(hrc_t *dev, bool dmr)
+bool gd77_c6k_pcm_out(hrc_t *dev)
 {
 	uint8_t v;
 	bool ok = hrc_read(dev, 4, 0xE2, &v);
 	if (ok && (v & 0x02u) == 0) {
 		ok = hrc_write(dev, 4, 0xE2, (uint8_t)(v | 0x02u));
 	}
-	if (ok && hrc_read(dev, 4, 0xE0, &v) && (v & 0x08u) == 0) {
-		ok = hrc_write(dev, 4, 0xE0, (uint8_t)(v | 0x08u));
+	if (ok && hrc_read(dev, 4, 0xE0, &v) && (v & 0x18u) != 0x18u) {
+		ok = hrc_write(dev, 4, 0xE0, (uint8_t)(v | 0x18u));
 	}
-	if (ok && dmr && hrc_read(dev, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
+	if (ok && hrc_read(dev, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
 		ok = hrc_write(dev, 4, 0x22, (uint8_t)(v | 0x06u));
 	}
 	return ok;

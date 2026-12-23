@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 start-up pin table: every pin the firmware uses, with its function and the
-// level it starts at. Chip selects idle inactive, the HR_C6000 stays powered down, and every output whose role is
-// still open starts inactive, so nothing keys up before the radio code chooses. The power hold is driven high before
+// level it starts at. Chip selects idle inactive, the HR_C6000 stays powered down, and the transmitter and receiver
+// paths are off, so nothing keys up before the radio code chooses. The power hold is driven high before
 // this table, on its own (board.c). Pure data: tests/gd77BoardTest.c checks it.
 #ifndef GD77_PIN_TABLE_H
 #define GD77_PIN_TABLE_H
@@ -35,17 +35,17 @@ static const k22f_pin_cfg_t gd77_pin_table[] = {
 	{ PIN_C6K_CS, GPIO_OUT_HIGH },
 	{ PIN_C6K_SCK, K22F_MUX(2) | K22F_DRIVE_HIGH }, { PIN_C6K_SOUT, K22F_MUX(2) | K22F_DRIVE_HIGH },
 	{ PIN_C6K_SIN, K22F_MUX(2) | K22F_DRIVE_HIGH },
-	{ PIN_C6K_E0, GPIO_OUT_HIGH }, { PIN_C6K_PWD, GPIO_OUT_HIGH },
+	{ PIN_C6K_RST, GPIO_OUT_HIGH }, { PIN_C6K_PWD, GPIO_OUT_HIGH },
 	{ PIN_C6K_RF_RX, GPIO_IN }, { PIN_C6K_RF_TX, GPIO_IN }, { PIN_C6K_SYS, GPIO_IN }, { PIN_C6K_SLOT, GPIO_IN },
 	// I2S0: the codec drives the clocks
 	{ PIN_I2S_TXD0, K22F_MUX(6) }, { PIN_I2S_RX_BCLK, K22F_MUX(6) }, { PIN_I2S_RXD0, K22F_MUX(6) },
 	{ PIN_I2S_RX_FS, K22F_MUX(6) },
-	// Open roles, inactive: no transmit enable, RF switches off, speaker amplifier off, indicators off
+	// No transmit enable, every RF path off, the speaker amplifier off, the speaker and microphone on the AT1846S
 	{ PIN_TX_EN, GPIO_OUT_LOW }, { PIN_AUDIO_EN, GPIO_OUT_LOW },
-	{ PIN_RF_SW1, GPIO_OUT_LOW }, { PIN_RF_SW2, GPIO_OUT_LOW }, { PIN_RF_SW3, GPIO_OUT_LOW },
-	{ PIN_RF_SW4, GPIO_OUT_LOW },
-	{ PIN_LED_A, GPIO_OUT_LOW }, { PIN_LED_B, GPIO_OUT_LOW },
-	{ PIN_IND_C5, GPIO_OUT_HIGH }, { PIN_IND_C6, GPIO_OUT_LOW },
+	{ PIN_TX_UHF, GPIO_OUT_LOW }, { PIN_TX_VHF, GPIO_OUT_LOW }, { PIN_RX_UHF, GPIO_OUT_LOW },
+	{ PIN_RX_VHF, GPIO_OUT_LOW },
+	{ PIN_LED_RED, GPIO_OUT_LOW }, { PIN_LED_GREEN, GPIO_OUT_LOW },
+	{ PIN_SPK_SRC, GPIO_OUT_HIGH }, { PIN_MIC_SRC, GPIO_OUT_LOW },
 };
 
 #define GD77_PIN_COUNT	(sizeof(gd77_pin_table) / sizeof(gd77_pin_table[0]))

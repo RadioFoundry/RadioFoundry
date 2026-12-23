@@ -2,8 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 RF facts as data and pure rules: the AT1846S register profile, the band split of
 // the RF path lines, the order of the transmit and receive switch sequences and the DAC0 ramp. No hardware access:
-// radio_gd77.c drives the pins and the chips from these, and tests/host/gd77RfTest.c checks them. Every value is
-// unverified until a radio is on the bench.
+// radio_gd77.c drives the pins and the chips from these, and tests/gd77RfTest.c checks them. Untested on a radio.
 #ifndef GD77_RF_H
 #define GD77_RF_H
 
@@ -16,6 +15,17 @@
 extern const at1846s_profile_t gd77_at1846s;
 // Reg 0x05: 0x8543 or 0x8643 on a few exact frequencies, the normal word everywhere else
 extern const at1846s_spur_cfg_t gd77_at1846s_spurs;
+
+// The DMR receive gain: one of these reg 0x33 values, least gain first, picked by the RSSI (reg 0x1B's high byte) with
+// hysteresis between steps
+#define GD77_GAIN_STEPS		5u
+#define GD77_GAIN_START		4u	// the most gain
+extern const uint16_t gd77_dmr_gain[GD77_GAIN_STEPS];
+uint8_t gd77_dmr_gain_next(uint8_t step, uint8_t rssi);
+// Reg 0x44's low byte in DMR (DAC gain and volume), whatever the FM calibration says
+#define GD77_DMR_DAC_GAIN	0x0Cu
+#define GD77_DMR_VOLUME		0x0Cu
+#define GD77_DMR_VOICE_GAIN	0x0Fu	// reg 0x41 bits 6:0 in DMR
 
 // --- RF path lines ---
 

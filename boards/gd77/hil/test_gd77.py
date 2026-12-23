@@ -3,7 +3,7 @@
 """GD-77 bring-up checks, radio only, never transmits. Everything is read from the
 debug link's board view section (board.* keys: pin levels, the clock plan, the reset cause, ADC readings, what the chip
 drivers found) and the diagnostics lines; nothing writes a pin or a chip register. The manual test asks a person to
-hold each key, to settle the key roles that are still open. A board's own test: skipped other_board on any other
+hold each key and checks that it is the one the key map says. A board's own test: skipped other_board on any other
 radio (tests/hil/hil_plugin.py)."""
 import time
 
@@ -64,15 +64,16 @@ def test_power_pins(gd77):
     """Running: the power hold (PTE26) driven high and the knob switch (PTA13) reading on."""
     b = board(gd77)
     assert bit(b, "e", 26) == 1, "power hold PTE26 low while running"
-    assert bit(b, "a", 13) == 1, "the knob switch on PTA13 reads off on a running radio: its role is the open item"
+    assert bit(b, "a", 13) == 1, "the knob switch on PTA13 reads off on a running radio"
 
 
 def test_nothing_keyed(gd77):
-    """The transmit enable candidate and the RF switch candidates stay low: receive only."""
+    """The transmit enable and both transmit paths stay low, and at most one receive path is on."""
     b = board(gd77)
-    for port, n, name in (("a", 17, "PTA17 TX enable"), ("e", 2, "PTE2"), ("e", 3, "PTE3"), ("c", 13, "PTC13"),
-                          ("c", 15, "PTC15")):
+    for port, n, name in (("a", 17, "PTA17 transmit enable"), ("e", 2, "PTE2 UHF transmit path"),
+                          ("e", 3, "PTE3 VHF transmit path")):
         assert bit(b, port, n) == 0, f"{name} is high"
+    assert bit(b, "c", 15) + bit(b, "c", 13) <= 1, "both receive paths (PTC15, PTC13) are on"
 
 
 def test_buses_and_chips(gd77):
@@ -81,7 +82,7 @@ def test_buses_and_chips(gd77):
         kind, state = b[f"board.bus.{name}"].split(":")
         assert state == "ok", f"bus {name} ({kind}): {state}"
     assert b["board.chip.at1846s"].startswith("ok:"), f"AT1846S on I2C bus A: {b['board.chip.at1846s']}"
-    assert b["board.chip.hrc6000"] == "ok", "HR_C6000 init: check the PTE0 / PTE1 order"
+    assert b["board.chip.hrc6000"] == "ok", "HR_C6000 init: reset PTE0, power-down PTE1"
     assert as_int(b["board.chip.nor_jedec"]) not in (0, 0xFFFFFF), "data flash JEDEC ID: chip select PTA19"
     assert b["board.chip.eeprom"] == "ok", "EEPROM at 0x50 on I2C bus A"
     if b["board.bus.i2c_a"].startswith("hw"):
@@ -89,7 +90,7 @@ def test_buses_and_chips(gd77):
 
 
 def test_adc_readings(gd77):
-    """The three analog inputs read inside the converter's range; the battery candidate isn't a dead channel."""
+    """The three analog inputs read inside the converter's range; the battery channel isn't dead."""
     deadline = time.monotonic() + 2.0
     while True:
         b = board(gd77)
@@ -98,7 +99,7 @@ def test_adc_readings(gd77):
             break
         time.sleep(0.3)     # the readings come with the battery poll
     assert all(0 <= x <= 4095 for x in raw), raw
-    assert 200 < raw[0] < 4000, f"battery candidate ADC0_DP1 reads {raw[0]}: another channel, or a divider"
+    assert 200 < raw[0] < 4000, f"battery channel ADC0_DP1 reads {raw[0]}: another channel, or a divider"
     print(f"    ADC0 DP1 {raw[0]}  DP2 {raw[1]}  DP3 {raw[2]}")
 
 
@@ -114,15 +115,15 @@ def test_keys_idle(gd77):
     assert as_int(board(gd77)["board.keys.raw"]) == 0, board(gd77)["board.keys.raw"]
 
 
-KEYS = ["green (menu)", "red (back)", "up arrow", "down arrow", "1", "5", "9", "0", "*", "#",
-        "side key 1 (upper)", "side key 2 (lower)", "the top key, if the radio has one"]
+# key: its raw bit, column x 5 + row (PTC0-PTC3 x PTB19-PTB23); direct keys from 20 (boards/gd77/keys.h)
+KEYS = {"green (menu)": 3, "red (back)": 18, "up arrow": 8, "down arrow": 13, "right arrow": 4, "left arrow": 9,
+        "1": 0, "5": 6, "9": 12, "0": 16, "*": 15, "#": 17,
+        "the side key right below PTT": 20, "the lowest side key": 21, "the top key": 22}
 
 
 @pytest.mark.manual
 def test_key_positions(gd77):
-    """Ask for each key in turn and print its raw bit (matrix: column x 5 + row; direct keys 20-23), to settle the
-    provisional navigation key names and the direct key roles. Asserts only that each press set one bit.
-    PTT isn't asked for: no test presses it. It is the direct key no other key showed up as."""
+    """Ask for each key in turn and check its raw bit against KEYS. PTT isn't asked for: no test presses it."""
     found = {}
     for name in KEYS:
         print(f"\n>>> Hold {name} until told to let go (up to 10 s; no press skips it)", flush=True)
@@ -138,4 +139,5 @@ def test_key_positions(gd77):
             found[name] = bits
     for name, bits in found.items():
         assert bits & (bits - 1) == 0, f"{name} set more than one bit (0x{bits:06x}): two keys, or a short"
-    assert len(set(found.values())) == len(found), f"two keys gave the same bit: {found}"
+    wrong = {name: f"0x{bits:06x}" for name, bits in found.items() if bits != 1 << KEYS[name]}
+    assert not wrong, f"not where boards/gd77/keys.h has them: {wrong}"

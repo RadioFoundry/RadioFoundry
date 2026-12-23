@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 diagnostics page: the raw readings the first radio session needs to settle the open pin roles: key bits, the battery channel, the chips' answers, the clock
+// GD-77 diagnostics page: the raw readings a first radio session needs: key bits, the battery channel, the chips' answers, the clock
 #include <stdio.h>
 #include "gd77.h"
 #include "dmr_gd77.h"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-77 pin map. Nothing here has been checked on a radio yet: every role is unverified,
-// and the ones marked "candidate" are the likeliest reading of a pin whose role is still open.
+// GD-77 pin map. Untested on a radio. Radios sold under other names with the same MCU
+// have other pin maps: this one is for the GD-77 and TYT MD-760 only.
 #ifndef GD77_PINS_H
 #define GD77_PINS_H
 
@@ -25,10 +25,10 @@
 #define PIN_KEY_ROW0		K22F_PIN(K22F_PORT_B, 19)	// PTB19..PTB23
 #define KEY_COLS		4
 #define KEY_ROWS		5
-#define PIN_KEY_B9		K22F_PIN(K22F_PORT_B, 9)		// side key candidate (with PTB1: the side key pair)
-#define PIN_KEY_B1		K22F_PIN(K22F_PORT_B, 1)		// side key candidate
-#define PIN_KEY_A2		K22F_PIN(K22F_PORT_A, 2)		// top key candidate
-#define PIN_KEY_A1		K22F_PIN(K22F_PORT_A, 1)		// PTT candidate (no internal pull)
+#define PIN_KEY_B9		K22F_PIN(K22F_PORT_B, 9)		// lower side key
+#define PIN_KEY_B1		K22F_PIN(K22F_PORT_B, 1)		// upper side key
+#define PIN_KEY_A2		K22F_PIN(K22F_PORT_A, 2)		// top key
+#define PIN_KEY_A1		K22F_PIN(K22F_PORT_A, 1)		// PTT (no internal pull)
 
 // Data flash: SPI NOR, bit-banged, mode 0
 #define PIN_NOR_CS		K22F_PIN(K22F_PORT_A, 19)	// low = selected; released to input (external pull-up) to deselect
@@ -48,9 +48,9 @@
 #define PIN_C6K_SCK		K22F_PIN(K22F_PORT_D, 1)		// SPI0 SCK, ALT2
 #define PIN_C6K_SOUT		K22F_PIN(K22F_PORT_D, 2)		// SPI0 SOUT, ALT2
 #define PIN_C6K_SIN		K22F_PIN(K22F_PORT_D, 3)		// SPI0 SIN, ALT2
-#define PIN_C6K_E0		K22F_PIN(K22F_PORT_E, 0)		// high at start-up; reset candidate (released high)
-#define PIN_C6K_PWD		K22F_PIN(K22F_PORT_E, 1)		// power-down candidate: high 10 ms, then low = running
-// HR_C6000 interrupt outputs (falling edge), roles by candidate
+#define PIN_C6K_RST		K22F_PIN(K22F_PORT_E, 0)		// high = released
+#define PIN_C6K_PWD		K22F_PIN(K22F_PORT_E, 1)		// power-down: high 10 ms at start-up, then low = running
+// HR_C6000 interrupt outputs (falling edge)
 #define PIN_C6K_RF_RX		K22F_PIN(K22F_PORT_C, 7)
 #define PIN_C6K_RF_TX		K22F_PIN(K22F_PORT_C, 16)
 #define PIN_C6K_SYS		K22F_PIN(K22F_PORT_C, 17)
@@ -66,22 +66,24 @@
 #define PIN_I2S_RXD0		K22F_PIN(K22F_PORT_A, 15)
 #define PIN_I2S_RX_FS		K22F_PIN(K22F_PORT_A, 16)
 
-// Outputs whose roles are open: all low (or inactive) at start-up so nothing keys up
-#define PIN_AUDIO_EN		K22F_PIN(K22F_PORT_B, 0)		// on while tones play: speaker amplifier candidate
-#define PIN_TX_EN		K22F_PIN(K22F_PORT_A, 17)	// set at TX start, cleared at RX: PA / TX enable candidate
-#define PIN_RF_SW1		K22F_PIN(K22F_PORT_E, 2)		// RF path switch candidates
-#define PIN_RF_SW2		K22F_PIN(K22F_PORT_E, 3)
-#define PIN_RF_SW3		K22F_PIN(K22F_PORT_C, 15)	// with PTC13: a switched pair
-#define PIN_RF_SW4		K22F_PIN(K22F_PORT_C, 13)
-#define PIN_LED_A		K22F_PIN(K22F_PORT_C, 14)	// LED candidates: blinked by indicator patterns
-#define PIN_LED_B		K22F_PIN(K22F_PORT_B, 18)
-#define PIN_IND_C5		K22F_PIN(K22F_PORT_C, 5)		// indicator pair candidate, active low
-#define PIN_IND_C6		K22F_PIN(K22F_PORT_C, 6)		// indicator pair candidate, active high
+// Transmitter and receiver paths, all active high and low at start-up so nothing keys up
+#define PIN_TX_EN		K22F_PIN(K22F_PORT_A, 17)	// transmit enable, both bands
+#define PIN_TX_UHF		K22F_PIN(K22F_PORT_E, 2)		// transmit path
+#define PIN_TX_VHF		K22F_PIN(K22F_PORT_E, 3)
+#define PIN_RX_UHF		K22F_PIN(K22F_PORT_C, 15)	// receive path
+#define PIN_RX_VHF		K22F_PIN(K22F_PORT_C, 13)
+// Audio
+#define PIN_AUDIO_EN		K22F_PIN(K22F_PORT_B, 0)		// speaker amplifier, high = on
+#define PIN_SPK_SRC		K22F_PIN(K22F_PORT_C, 5)		// the speaker's source: high = AT1846S (FM), low = HR_C6000
+#define PIN_MIC_SRC		K22F_PIN(K22F_PORT_C, 6)		// the microphone goes to: low = AT1846S (FM), high = HR_C6000
+// LEDs, high = on
+#define PIN_LED_RED		K22F_PIN(K22F_PORT_C, 14)	// transmit
+#define PIN_LED_GREEN		K22F_PIN(K22F_PORT_B, 18)	// receive
 
 // Analog (dedicated pins): ADC0 differential-pair inputs read single-ended
-#define ADC_CH_BATTERY		1u	// ADC0_DP1: battery candidate
+#define ADC_CH_BATTERY		1u	// ADC0_DP1: battery (scale not measured)
 #define ADC_CH_DP2		2u	// ADC0_DP2: role open
 #define ADC_CH_DP3		3u	// ADC0_DP3: role open (a level compared with thresholds)
-// DAC0_OUT: TX power drive candidate (ramped at TX start and stop); left at 0
+// DAC0_OUT: TX power drive, ramped at TX start and stop; 0 while receiving
 
 #endif

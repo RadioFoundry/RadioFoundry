@@ -47,6 +47,7 @@
 #define CTL_TX		0x80	// send in the next slot
 #define CTL_RX		0x50	// receive in the next slot
 #define CTL_NONE	0x00
+#define CTL_LISTEN	0x40	// receive in the next slot without taking a call in it (hrc_t.rx_open)
 #define CTL_SYNC_FAIL	0x20	// drop sync, search again
 #define CTL_CC_ANY	0x08	// CC_Match_Ctrl: deframe whatever the color code (5.4)
 
@@ -2482,7 +2483,7 @@ void hrc6000_dmr_isr_timeslot(hrc6000_dmr_t *e)
 			if (e->lock_ts > 0 && !e->dev->chip->tc_last_rx) {	// closing a slot would freeze the HR_C5000's TC
 				int8_t nts = e->phase_ts[ph ^ 1u];
 				if (nts != 0 && nts != e->lock_ts) {
-					ctl = CTL_NONE;
+					ctl = e->dev->rx_open ? CTL_LISTEN : CTL_NONE;
 				}
 			}
 			set_ctl(e, ctl);

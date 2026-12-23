@@ -360,12 +360,16 @@ bool at1846s_set_mode(at1846s_t *dev, at1846s_mode_t mode)
 	if (dev->mode == (int8_t)mode) {
 		return true;
 	}
-	if (dev->prof != NULL && dev->prof->no_mode_tables) {
-		dev->mode = (int8_t)mode;
-		return true;
+	bool ok = true;
+	if (dev->prof != NULL) {
+		for (uint32_t i = 0; i < dev->prof->mode_len; i++) {
+			ok &= at1846s_write(dev, 0, dev->prof->mode[i].reg, dev->prof->mode[i].val[mode]);
+		}
+	} else if (mode == AT1846S_MODE_DMR) {
+		ok = write_list(dev, dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]));
+	} else {
+		ok = write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]));
 	}
-	bool ok = mode == AT1846S_MODE_DMR ? write_list(dev, dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]))
-					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]));
 	dev->mode = ok ? (int8_t)mode : -1;
 	return ok;
 }

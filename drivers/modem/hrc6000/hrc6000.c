@@ -99,10 +99,16 @@ static bool set_mic_gain(hrc_t *dev, uint8_t gain)
 	return hrc_write(dev, 4, 0xE4, (uint8_t)(dev->mic_gain_base + gain));
 }
 
-// 4:0x01 with the board's receive I/Q order (bit 6, hrc6000_rx_iq_swap)
+// 4:0x01 with the board's receive I/Q order (bit 6, hrc6000_rx_iq_swap) and deviation sign (bit 7, hrc6000_wiring)
 static uint8_t hw_config(const hrc_t *dev, uint8_t v)
 {
-	return dev->rx_iq_straight ? (uint8_t)(v & ~0x40u) : v;
+	return (uint8_t)(v & ~((dev->rx_iq_straight ? 0x40u : 0u) | (dev->tx_dev_low ? 0x80u : 0u)));
+}
+
+void hrc6000_wiring(hrc_t *dev, bool tx_dev_low, uint8_t adc_ctl)
+{
+	dev->tx_dev_low = tx_dev_low;
+	dev->adc_ctl = adc_ctl;
 }
 
 bool hrc6000_rx_iq_swap(hrc_t *dev, bool swap, bool dmr)
@@ -156,7 +162,7 @@ static bool dmr_enter(hrc_t *dev, uint8_t mod2, uint8_t mod1, uint8_t mic_gain)
 	ok &= hrc_write(dev, 4, 0x10, dmr_mode(false));	// DMR, Tier II, layer 2
 	ok &= hrc_write(dev, 4, 0xE0, e0_mic(dev));		// codec under MCU control, mic on
 	ok &= hrc_set_mic_gain(dev, mic_gain);
-	ok &= hrc_write(dev, 4, 0x26, 0xFD);
+	ok &= hrc_write(dev, 4, 0x26, dev->adc_ctl);
 	ok &= hrc_write(dev, 4, 0x81, HRC_INT_MASK_DMR);
 	ok &= hrc_write(dev, 4, 0x83, 0xFF);		// clear interrupts
 	return ok;
@@ -305,6 +311,14 @@ bool hrc6000_tones_off(hrc_t *dev)
 bool hrc6000_fm_rx_pcm(hrc_t *dev)
 {
 	return hrc_write(dev, 4, 0x10, dmr_mode(false));
+}
+
+bool hrc6000_park(hrc_t *dev)
+{
+	bool ok = hrc_write(dev, 4, 0x10, dmr_mode(false));	// DMR mode: the codec plays I2S PCM (modem-hrc6000.md 8)
+	ok &= hrc_write(dev, 4, 0x00, 0x3F);
+	ok &= hrc_write(dev, 4, 0x36, 0x00);
+	return ok;
 }
 
 bool hrc6000_set_mode_fm_rx(hrc_t *dev)

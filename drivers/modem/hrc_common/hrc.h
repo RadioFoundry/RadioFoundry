@@ -89,8 +89,11 @@ struct hrc {
 	const hrc_bus_t *bus;
 	const hrc_chip_t *chip;
 	uint8_t mic_gain_base;	// HR_C6000 0xE4 = this + the mic gain: the LINEOUT gain and mic stages a board wants (0x20)
-	bool rx_iq_straight;	// HR_C6000: 4:0x01 bit 6 clear, receive I and Q not swapped (hrc6000_rx_iq_swap)
+	bool rx_iq_straight : 1;	// HR_C6000: 4:0x01 bit 6 clear, receive I and Q not swapped (hrc6000_rx_iq_swap)
+	bool tx_dev_low : 1;	// HR_C6000: 4:0x01 bit 7 clear, the other sign of the transmit deviation (hrc6000_wiring)
+	bool rx_open : 1;	// locked to a slot, 4:0x41 = 0x40 in the other one: received for the CACH, not closed
 	uint8_t mic_in;		// HR_C6000: the 4:0xE0 input bits the microphone is wired to, 0 = LINEIN1 (hrc6000_mic_input)
+	uint8_t adc_ctl;	// HR_C6000: 4:0x26 in DMR (0xFD)
 };
 
 // Bind a chip driver's description to a bus. Called by hrc6000_attach and hrc5000_attach, not by the boards

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 power hold (PTE26) and power knob switch (PTA13), battery on ADC0, LEDs. The
 // battery channel and its scale are unverified: the reading is the ADC pin voltage times a provisional divider, and the
-// board sets no low-battery thresholds until a radio has been measured. The LED pins are the likelier pair of two
+// board sets no low-battery thresholds until a radio has been measured.
 #include "gd77.h"
 #include "pins.h"
 #include "platform.h"
@@ -104,7 +104,7 @@ static bool switch_on(void)
 
 static void led(uint8_t which, bool on)
 {
-	k22f_pin_write(which == LED_RED ? PIN_LED_B : PIN_LED_A, on);
+	k22f_pin_write(which == LED_RED ? PIN_LED_RED : PIN_LED_GREEN, on);
 }
 
 const hal_power_t gd77_power = {

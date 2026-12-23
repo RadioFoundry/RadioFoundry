@@ -15,6 +15,9 @@ void hrc_attach(hrc_t *dev, const hrc_bus_t *bus, const hrc_chip_t *chip)
 	dev->chip = chip;
 	dev->mic_gain_base = 0x20u;
 	dev->rx_iq_straight = false;
+	dev->tx_dev_low = false;
+	dev->rx_open = false;
+	dev->adc_ctl = 0xFDu;
 	dev->mic_in = 0;
 }
 

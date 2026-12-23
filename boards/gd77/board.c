@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Radioddity GD-77 (TYT MD-760): board descriptor, clocks, start-up pin levels, key map.
-// Nothing here has run on a radio yet; transmit is refused unless built in (CONFIG_GD77_TX).
+// Untested on a radio; transmit is refused unless built in (CONFIG_GD77_TX).
 #include "board.h"
 #include "config.h"
 #include "gd77.h"
