@@ -150,7 +150,7 @@ Focus a row and press **OK**:
 | Zones | opens every zone, marked "In" where the channel is. **OK** puts the channel in a zone or takes it out, saved at once. A new channel shows the row once saved |
 | RX, TX, own ID | type the digits, **OK** keeps them, **Back** takes the last digit back. Digits outside the radio's bands are refused as you type. A new RX moves TX with it, so a repeater keeps its offset. If the new RX is in another band (UHF to VHF), or TX would land outside the band, TX is set to the new RX |
 | Name | opens text entry (below) |
-| TX contact, RX group list | opens the list of contacts or group lists; type letters to find one |
+| TX contact, RX group list | opens the list of contacts or group lists; type letters to find one. The contacts are the ones [for the channel's mode](09-dmr.md#contacts-for-one-mode) |
 
 <img src="../ux/screens/160x120i5/channel_power.png" width="200" alt="Picking the power level with the knob">
 
