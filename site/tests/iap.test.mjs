@@ -285,6 +285,13 @@ test("USMART: the version comes from its RAM copy, which carries the variant the
 	assert.ok(r.frames.every((f) => f.startsWith("read_addr(")), "reads only");
 });
 
+test("USMART: on an unknown build the version is found in RAM without the bytes in front of it", async () => {
+	const ram = new TextEncoder().encode("S\b\x03\x03 T\b\x03909E.DBB.EARSAB.019\0\0\0\0");
+	const u = new Usmart({ buf: new Uint8Array(0), clear() {} });
+	u.readText = async (a, n) => String.fromCharCode(...ram.subarray(a - 0x18000A00, a - 0x18000A00 + 4 * n));
+	assert.equal(await u.findVersion(radio.variant_pattern), "909E.DBB.EARSAB.019");
+});
+
 test("identify: the stock application's answer to the read-only probe is its version, never the loader's", async (t) => {
 	const { r } = await stockDb25d(t, { variant: "D64", faults: { consoleSilent: true } });
 	const um = await iapOn(r.stream).probe(1500);

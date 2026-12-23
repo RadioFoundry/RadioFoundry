@@ -1013,6 +1013,39 @@ static void testFollowHand(void)
 	CHECK(view(&f).state == P25_FOLLOW_OFF, "off");
 }
 
+// The channel's talk group and its RX group list are both followed, and so is a group patched with the talk group
+static void testFollowRxList(void)
+{
+	static const uint16_t groups[] = { 200, 300 };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	static const struct { uint16_t tg; bool followed; } want[] = {
+		{ 999, false }, { 100, true }, { 200, true }, { 300, true }, { 258, true },
+	};
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ngroups = 2,
+				 .groups = groups, .ncc = 1, .cc = cc };
+	static const uint8_t patch[P25_TSBK_BYTES] = { 0, 0x90, 1, 2, 0, 99, 0, 98, 0, 100 };	// 100 joins 258
+	uint8_t b[P25_TSBK_BYTES];
+
+	for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
+		ntunes = 0;
+		cc_alive = false;
+		p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+		retune(&f);
+		mk_net(b, WACN, SYSID);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		p25_follow_tsbk(&f, patch, NAC, now_ms);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL, "control channel held");
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, want[i].tg, 5555);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK((view(&f).state == P25_FOLLOW_VOICE) == want[i].followed, "group %u: state %u", want[i].tg,
+		      view(&f).state);
+		p25_follow_end(&f);
+	}
+}
+
 // Hold, a plan only, programmed identifiers and control channels by number, any system
 // ── The transmit side: registration, affiliation, voice requests ──
 static struct { uint32_t hz, at; uint8_t blk[P25_TSBK_BYTES]; } sends[64];
@@ -2841,6 +2874,7 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testFollowRxList();
 	testRegroup();
 	testFollowPhase2();
 	testFollowOptions();
