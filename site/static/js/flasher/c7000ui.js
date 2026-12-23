@@ -242,7 +242,7 @@ function chainSlots(left) {
 	};
 	const a = head(t("flash.second.part.first"), at === 0 ? kb(first.firmware) : !ch.first ? t("flash.second.part.first_written")
 		: t(ch.first.good === false ? "flash.second.part.first_bad" : "flash.second.part.first_done", { git: ch.first.git || "" }));
-	const b = head(t("flash.second.part.second"), at < 1 ? kb(first.firmware.second) : t(`flash.second.part.second_${ch.stage}`));
+	const b = head(t("flash.second.part.second"), at < 1 ? kb(first.firmware.second) : t(ch.stage === "done" && S().c7?.byHand ? "flash.c7.write.verified" : `flash.second.part.second_${ch.stage}`));
 	const el = h("div", { class: "chain-parts" },
 		ch.stage === "done" ? null : h("p", {}, t("flash.second.part.intro")),
 		a.el, at === 0 ? left : maps.a?.el,
@@ -1206,8 +1206,11 @@ async function restartAgain(retry) {
 	await busy(true);	// no other step may use the cable meanwhile
 	let gone;
 	try {
-		if (c.passing && otherChip()) await endPass();
-		gone = await stale(c, { ask: true, retries: 6 });
+		// one failed exit can be a poor cable on a radio that is still on: the same refusal again, with its way on. A second
+		// one in a row is a radio that was switched off
+		const stuck = c.passing && otherChip() && !(await endPass());
+		c.stuck = stuck ? (c.stuck || 0) + 1 : 0;
+		gone = !(c.stuck === 1 && !c.stream?.lost) && await stale(c, { ask: true, retries: 6 });
 	} finally {
 		await busy(false);
 	}

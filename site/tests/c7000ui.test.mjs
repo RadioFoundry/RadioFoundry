@@ -736,7 +736,7 @@ function twoChipHost({ second = true } = {}) {
 	const session = () => ({ log: { add() {}, el: new El("div") }, stream: null, decision: { mode: "keep" }, analysis: {}, stub: stub() });
 	state.c7 = session();
 	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, flashStarted: () => 0, flashFinished() {}, flashMark() {},
-		errorText: (e) => e.message, next() { calls.next++; }, render() { calls.render++; }, stepName: () => "write",
+		errorText: (e) => e.message, next() { calls.next++; }, render() { calls.render++; }, stepName: () => state.stepName || "write",
 		// as app.js toSecond()
 		toSecond() {
 			if (!state.firmware.second) return false;
@@ -1880,7 +1880,25 @@ test("the radio switched off after the cable was not given back: Try Again looks
 	r.faults.exitsLost = 100;
 	forwards.at(-1)[0].click();
 	await until(() => box.textContent, () => buttons(forwards).includes("Try Again"), 40000);
+	const n = forwards.length;
+	forwards.at(-1).flat().find((b) => b.textContent === "Try Again").click();
+	await until(() => box.textContent, () => forwards.length > n && buttons(forwards).includes("Try Again"), 60000);
+	assert.notEqual(state.task, "restart", "one more lost exit sequence doesn't drop a radio that is still on");
 	r.powerOff();
 	forwards.at(-1).flat().find((b) => b.textContent === "Try Again").click();
 	await until(() => state.task, () => state.task === "restart", 60000);
+});
+
+test("both chips written, the restart refused: no heading of the last step says that the receivers are restarting", async () => {
+	for (const byHand of [true, false]) {
+		const { state } = twoChipHost();
+		c7ui.writeView();
+		state.chain.stage = "done";
+		state.stepName = "done";
+		state.c7.byHand = byHand;
+		const box = c7ui.doneView();
+		state.c7 = null;	// the step is left: its check ends
+		assert.equal(/Both receivers are restarting/.test(box.textContent), !byHand);
+		assert.equal(/Turn the radio off and on again/.test(box.textContent), byHand);
+	}
 });
