@@ -196,7 +196,7 @@ until it goes. The radio's rules:
 | Ping | one every 5 s; nothing from the client for 15 s and it is dropped |
 | Status | `/status`'s JSON as a text frame, rendered every 250 ms and sent when it changed; after `status?changes` only when the zone or channel changed (below) |
 | GPS | after `gps`: the board GPS's fix, one text frame per GPS second (below) |
-| Screen | after `s1`: binary frames of the rows that changed, the first time every row (below). A row goes out when a redraw changed its 16-bit hash (`core/ui/gfx.c`) and only between UI frames, so the copy is never half drawn; rows that don't fit TCP's buffer wait for the next poll. A change that keeps the hash (about 1 in 65,536) is missed: the copy shows the old row until the row's hash changes or the page reconnects (the panel's periodic re-send, `gfx_refresh`, doesn't go to the copy) |
+| Screen | after `s1`: binary frames of the rows that changed, the first time every row (below). A row goes out when a redraw changed it and only between UI frames, so the copy is never half drawn; rows that don't fit TCP's buffer wait for the next poll |
 | Audio | 20 ms binary frames (`'A'`, a reserved 0, then 160 samples of 8 kHz PCM16 little-endian), while the client asked and the squelch is open; needs `CONFIG_NET_USRP` (the frames USRP reads, `usb-audio.md`); a frame that doesn't fit in TCP's buffer is dropped. Not while PPP carries the link: its 128 kbit/s doesn't fit a 115200 baud UART ([ppp.md](ppp.md) 6), so the hello says `audio:false` and `a1` is refused; keys, status and the screen work as on USB |
 
 The first frame is the hello:

@@ -414,73 +414,6 @@ static void sa_take(sa_shot_t *t)
 	t->fills = inset_fills;
 }
 
-// Rows are compared by a 16-bit hash, folded from 32 bits: a change to high nibbles alone is sent too. These two pixels
-// leave the low half of a blank 160-pixel row's FNV-1a as it was
-static void test_row_hash(void)
-{
-	static hal_display_t d;
-	d = disp;
-	d.width = 160; d.height = 120; d.bpp = 16;
-	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	CHECK(gfx_init(&d) && gfx_width() == 160 && gfx_bpp() == 16);
-	gfx_clear(0);
-	gfx_flush();
-	gfx_pixel(0, 5, 0x0060);
-	gfx_pixel(1, 5, 0x80E0);
-	flushes = flushed_rows = 0;
-	gfx_flush();
-	CHECK(flushes == 1 && flushed_rows == 1);
-}
-
-// The panel gets every row again over 4 s, a slice each 500 ms: an eighth of the rows, rounded up to whole bands of
-// GFX_SEND_ROWS (16), so 16 rows here and one send each
-static void test_refresh(void)
-{
-	static hal_display_t d;
-	d = disp;
-	d.width = 160; d.height = 120; d.bpp = 16;
-	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
-	CHECK(gfx_init(&d));
-	gfx_clear(0);
-	gfx_flush();
-	flushes = flushed_rows = 0;
-	uint32_t t = 100000, frames, frames2;
-	CHECK(gfx_frame_idle(&frames));
-	gfx_refresh(t);
-	CHECK(flushes == 1 && flushed_rows == 16);
-	CHECK(gfx_frame_idle(&frames2) && frames2 == frames);	// not counted as a frame
-	gfx_refresh(t + 499);
-	CHECK(flushes == 1);
-	for (int i = 1; i < 8; i++)
-		gfx_refresh(t += 500);
-	CHECK(flushes == 8 && flushed_rows == 120);
-	// A held buffer stays unsent; a row drawn but not flushed waits for the flush
-	flushes = flushed_rows = 0;
-	gfx_hold(t + 1000);
-	gfx_refresh(t += 500);
-	CHECK(flushes == 0);
-	gfx_hold(0);
-	gfx_pixel(0, 5, RGB565(255, 0, 0));
-	gfx_refresh(t += 500);
-	CHECK(flushes == 2 && flushed_rows == 15);
-#if CONFIG_NET_WEBCTL
-	gfx_flush();
-	gfx_rows_take(0, 119);
-	gfx_refresh(t += 500);
-	CHECK(gfx_row_next(0) < 0);	// the web control's copy isn't sent these
-#endif
-	// The buffer taken over (the stub entry's image): nothing re-sent until the next flush, which sends it all
-	gfx_flush();
-	gfx_invalidate();
-	flushes = flushed_rows = 0;
-	gfx_refresh(t += 500);
-	CHECK(flushes == 0 && !gfx_refreshing());
-	gfx_flush();
-	CHECK(flushed_rows == 120);
-	gfx_refresh(t += 500);
-	CHECK(flushes > 1);
-}
-
 static void test_safe_area(void)
 {
 	static hal_display_t sd;	// gfx keeps the pointer
@@ -1197,8 +1130,6 @@ int main(void)
 	disp.flush_indexed = d_flush_indexed;
 	CHECK(gfx_init(&disp) == (GFX_MAX_ROWS >= 320));
 
-	test_row_hash();
-	test_refresh();
 	test_indexed();
 	test_safe_area();
 	test_aa_text();

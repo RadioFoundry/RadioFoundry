@@ -248,7 +248,6 @@ static void ui_task(void *arg)
 		} else if (!have_fb) {
 			dirty = false;
 		}
-		gfx_refresh(now);
 		ui_app_status(&status);
 	}
 }

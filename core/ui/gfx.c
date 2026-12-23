@@ -20,12 +20,9 @@ static color_t margin, margin_sent;
 static int clip_x0, clip_y0, clip_x1, clip_y1;	// panel coordinates, x1, y1 exclusive
 // The viewport (the board's safe area): every drawing call takes coordinates relative to it
 static int ox, oy, vw, vh;
-static uint16_t row_hash[GFX_MAX_ROWS];	// of each row as last sent (hash_row)
+static uint32_t row_hash[GFX_MAX_ROWS];
 static bool all_dirty;
 static volatile uint32_t frames_begun, frames_done;
-static volatile bool refreshing;	// gfx_refresh is sending rows
-#define REFRESH_SLICES		8
-#define REFRESH_SLICE_MS	500u
 #if CONFIG_NET_WEBCTL
 static uint8_t row_new[(GFX_MAX_ROWS + 7u) / 8u];	// bit y: row y changed since the reader took it
 #endif
@@ -993,17 +990,13 @@ int gfx_pill(const font_t *f, int x, int y, int h, const char *s, color_t fg, co
 	return w;
 }
 
-// 32-bit FNV-1a folded to 16 bits, to keep the table small. A row that changes but keeps its hash (about 1 change in
-// 65,536) isn't sent by gfx_flush, and the same two contents collide every time: gfx_refresh puts it on the panel.
-// Folded, not cut to the low half: FNV-1a's bits only carry upward, so changes to the high nibbles alone (the left
-// pixel of a pair at 4 bpp) in two or more bytes would leave its bottom four bits equal and collide about 1 time in 4,000
-static uint16_t hash_row(int y)
+static uint32_t hash_row(int y)
 {
 	const uint8_t *p = (const uint8_t *)fb_words + y * stride;
-	uint32_t h = 2166136261u;
+	uint32_t h = 2166136261u;	// FNV-1a
 	for (int i = 0; i < stride; i++)
 		h = (h ^ p[i]) * 16777619u;
-	return (uint16_t)(h ^ (h >> 16));
+	return h;
 }
 
 static void (*rest_hook)(void);
@@ -1065,7 +1058,7 @@ void gfx_flush(void)
 	}
 	int band = -1;
 	for (int y = 0; y < height; y++) {
-		uint16_t h = hash_row(y);
+		uint32_t h = hash_row(y);
 		bool changed = all_dirty || h != row_hash[y];
 		row_hash[y] = h;
 #if CONFIG_NET_WEBCTL
@@ -1095,11 +1088,6 @@ bool gfx_frame_idle(uint32_t *frames)
 	uint32_t b = frames_begun;
 	*frames = b;
 	return b == frames_done;
-}
-
-bool gfx_refreshing(void)
-{
-	return refreshing;
 }
 
 #if CONFIG_NET_WEBCTL
@@ -1139,43 +1127,4 @@ void gfx_hold(uint32_t until_ms)
 bool gfx_held(uint32_t now_ms)
 {
 	return hold_until != 0 && (int32_t)(hold_until - now_ms) > 0;
-}
-
-void gfx_refresh(uint32_t now_ms)
-{
-	static uint32_t last;
-	static uint8_t slice;
-
-	// all_dirty: the buffer is about to be redrawn and sent whole, or holds something that isn't the screen (the stub
-	// entry's image, after gfx_invalidate), so its rows are not the ones last flushed
-	if (display == NULL || all_dirty || now_ms - last < REFRESH_SLICE_MS)
-		return;
-	// Not a frame (the count stays: nothing in the buffer changes), but the panel's bus is in use. Set before the hold
-	// is looked at: a task that takes the hold and then waits on gfx_refreshing is either seen here or sees the hold
-	refreshing = true;
-	if (gfx_held(now_ms)) {
-		refreshing = false;
-		return;
-	}
-	last = now_ms;
-	// Whole bands of GFX_SEND_ROWS (send), so no page is written in two slices; a short panel's last slices are empty
-	int rows = (height + REFRESH_SLICES - 1) / REFRESH_SLICES;
-	rows = (rows + GFX_SEND_ROWS - 1) / GFX_SEND_ROWS * GFX_SEND_ROWS;
-	int y = slice * rows;
-	int end = y + rows < height ? y + rows : height;
-	slice = (uint8_t)((slice + 1) % REFRESH_SLICES);
-	int band = -1;
-	for (; y < end; y++) {
-		// Only rows as last flushed: the buffer may hold something else (the stub entry loads its image there)
-		bool same = hash_row(y) == row_hash[y];
-		if (same && band < 0)
-			band = y;
-		if (!same && band >= 0) {
-			send(band, y);
-			band = -1;
-		}
-	}
-	if (band >= 0)
-		send(band, end);
-	refreshing = false;
 }
