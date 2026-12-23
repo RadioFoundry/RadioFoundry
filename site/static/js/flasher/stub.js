@@ -471,6 +471,11 @@ export class Stub {
 		}
 	}
 
+	// What stood where a header was wanted: a dead line and a damaged frame need different fixes
+	came(hdr) {
+		return hdr.length ? `${hdr.length + this.s.buf.length} bytes came: ${Array.from(hdr, (b) => b.toString(16).padStart(2, "0")).join(" ")}` : "nothing came";
+	}
+
 	async readExact(n, timeout) {
 		const until = Date.now() + timeout;
 		while (this.s.buf.length < n && Date.now() < until) await sleep(1);
@@ -919,7 +924,7 @@ export class Stub {
 			this.s.clear();
 			await this.s.write(frame);
 			const hdr = await this.readExact(6, timeout);
-			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) why = "no or malformed reply header";
+			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) why = `no or malformed reply header, ${this.came(hdr)}`;
 			else {
 				const n = (hdr[2] << 8) | hdr[3];
 				const body = await this.readExact(n, 500 + n * 0.2);
@@ -1095,7 +1100,7 @@ export class Stub {
 
 	async readFrame(timeout) {
 		const hdr = await this.readExact(6, timeout);
-		if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) throw new FrameError("no or malformed frame header");
+		if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) throw new FrameError(`no or malformed frame header, ${this.came(hdr)}`);
 		const n = (hdr[2] << 8) | hdr[3];
 		const body = await this.readExact(n, 500 + n * 0.2);
 		if (body.length !== n) throw new FrameError(`frame short (${body.length} of ${n} bytes)`);

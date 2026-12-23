@@ -1590,3 +1590,13 @@ test("committed on a board the boot ROM starts: two plain SPI reads (the first p
 	assert.deepEqual(reads[1], ["progmem", [0x03, 0, 0, 0], 8], "the flag's 8 bytes from address 0");
 	assert.equal(reads.length, 2);
 });
+
+test("a missing header says whether the line was dead or carried something else", async () => {
+	const s = { buf: new Uint8Array(0), clear() { this.buf = new Uint8Array(0); },
+		take(n) { const r = this.buf.slice(0, n); this.buf = this.buf.slice(n); return r; }, async write() {} };
+	const st = new Stub(s, { log: quiet });
+	await assert.rejects(st.readFrame(5), (e) => e instanceof FrameError && /no or malformed frame header, nothing came$/.test(e.message));
+	s.buf = new Uint8Array([0xA5, 0x5A, 1, 2, 3, 4, 5, 6]);
+	await assert.rejects(st.readFrame(5), /no or malformed frame header, 8 bytes came: a5 5a 01 02 03 04$/);
+	await assert.rejects(st.request(0x01, new Uint8Array(0), { retries: 0, timeout: 5 }), /\(no or malformed reply header, nothing came\)$/);
+});
