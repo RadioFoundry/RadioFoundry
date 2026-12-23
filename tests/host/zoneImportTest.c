@@ -558,7 +558,7 @@ static void test_contact_choice(void)
 		k.timeslot = 1;
 		CHECK(codeplug_set_contact(3, &k));
 		k.timeslot = 2;
-		k.scope = CONTACT_SCOPE_DMR;
+		k.scope = 0;
 		CHECK(codeplug_set_contact(2, &k));
 		if (wrong) {// every scope wrong, the timeslots as they were (a tool that knows no scope left them)
 			for (unsigned n = 0; n < 3; n++) {
