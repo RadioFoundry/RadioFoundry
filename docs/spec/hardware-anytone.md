@@ -274,18 +274,23 @@ of this table is what the handhelds still need.
 
 ### First IF by model (AT-D578UV)
 
-The PLUS and the other AT-D578UV models have different first IFs, on the GD32 and the AT32 builds alike. In MHz:
+The PLUS and the other AT-D578UV models have different first IFs, on the GD32 and the AT32 builds alike. In MHz
+(the last column: what a radio of that kind has shown):
 
-| Model | Transceiver | Side A | Side B |
-|---|---|---|---|
-| PLUS | QA4818N or WX4818N | 49.95 | 46.35 |
-| AT-D578UV, UVIII, PRO | QA4818N | 38.85 | 38.55 |
-| AT-D578UV, UVIII, PRO | WX4818N | 49.95 | 46.35 |
+| Model | Transceiver | Side A | Side B | Checked on a radio |
+|---|---|---|---|---|
+| PLUS | QA4818N, WX4818N LOs | 49.95 | 46.35 | AT32: receives; about 57 dB low at 38.85 / 38.55 |
+| PLUS | QA4818N, QA4818N LOs | 49.95 | 46.35 | (unverified) |
+| PLUS | WX4818N | 49.95 | 46.35 | AT32: receives |
+| AT-D578UV, UVIII, PRO | QA4818N, QA4818N LOs | 38.85 | 38.55 | GD32: receives |
+| AT-D578UV, UVIII, PRO | QA4818N, WX4818N LOs | 38.85 | 38.55 | (unverified) |
+| AT-D578UV, UVIII, PRO | WX4818N | 49.95 | 46.35 | (unverified) |
 
 A WX4818N on side B whose revision code (0x51) reads 3 takes 49.65. The LO chips' class changes only the spur bands
 ([rf-wx4818n.md](rf-wx4818n.md) section 8), not the IF.
 
-A PLUS's QA4818N transceivers also take other values:
+A PLUS's QA4818N transceivers also take other values. What each does is (unverified): on one AT32 PLUS (WX4818N
+LOs), four weather stations on side A read the same with either set. The GD32's are (unverified) on any radio:
 
 | Setting | PLUS | Other models |
 |---|---|---|
@@ -294,12 +299,13 @@ A PLUS's QA4818N transceivers also take other values:
 | 0x13, analog | GD32: 0x0396; AT32: 0x0396 below 400 MHz, 0x0376 from there | 0x0396 |
 | 0x13, digital | GD32: 0x0375; AT32: 0x0376 | 0x0375 |
 
-On every model, register 0x3A is 0xE0 when receiving 25 kHz FM and 0x40 otherwise.
+On every model, register 0x3A is 0xE0 when receiving 25 kHz FM and 0x40 otherwise, transmitting included (0xE0
+unverified: what it changes isn't known).
 
 The RF chips and the calibration don't tell the models apart. The update mode does: it answers with a name, which lies
 in the program flash below our image, where no install writes. `d578uv_model_find` reads the name at start-up
 (`boards/d578uv/rf_plan.h`). A name shorter than its 7 bytes ends in a NUL; one that fills them has the version straight
-after it (`578UV2AV100`). Read from flash on a GD32 PRO and an AT32 PLUS; not yet on the other two:
+after it (`578UV2AV100`). A name counts only at the start of a string, and names of both models count as none. Read from flash on a GD32 PRO and an AT32 PLUS; not yet on the other two:
 
 | Name | Model |
 |---|---|
@@ -308,8 +314,8 @@ after it (`578UV2AV100`). Read from flash on a GD32 PRO and an AT32 PLUS; not ye
 | `D578UV` | AT-D578UV, UVIII or PRO, GD32 |
 | `D578UVA` | AT-D578UV, UVIII or PRO, AT32 |
 
-With no name found, the IF goes by the RF chips: 49.95 / 46.35 with a WX4818N as the side's transceiver or LO, else
-38.85 / 38.55. The diagnostics' last line and the support info show the name and the IFs in use
+With no name found, a side goes by its RF chips. A QA4818N behind a WX4818N LO is set up as a PLUS, with the PLUS's IF and
+values; any other side as the other models, so a WX4818N transceiver has 49.95 / 46.35 and a QA4818N 38.85 / 38.55. The diagnostics' last line and the support info show the name and the IFs in use
 (`578UV2A IF 49.95/46.35`).
 
 ### WX4818N calibration block (D578UV PLUS)
