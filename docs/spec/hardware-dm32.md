@@ -746,6 +746,8 @@ session sets 7E=B03F (15 Hz) on both set-ups: those modes send continuously, and
 with it. 0x7E doesn't read back as written: bits 10:6 vary from read to read (B037 reads B7F7 or B337), so a session's end
 writes the DMR word again, not the one read before it.
 
+Any change to these registers needs the repeater runs in [dmr-bench.md](../testing/dmr-bench.md#5-hotspot-and-sfr).
+
 **AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
 73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
 clean for about 2 s after a receiver restart. The AFC then follows the tone in steps, which adds lines at every
