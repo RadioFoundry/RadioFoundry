@@ -336,7 +336,8 @@ switches, and every switch the build knew, so one newer than it is never taken a
 what the build knew comes from its `git_time` and the time each switch came into the tree (`switchsince.js`), and from
 every name in its `off=`, its `features=` and its release. What it has on is what it knew and `off=` doesn't name. A
 switch that `features=` would name and neither list has is one the board couldn't have then, so it counts as new. A new
-switch needs its entry in `switchsince.js` (a host test checks it). The page names a switch it leaves out when nothing
+switch needs its entry in `switchsince.js`: the time of the pull request's last update, never a later one (a host test
+fails on a missing entry and on a time in the future). The page names a switch it leaves out when nothing
 says whether the build has it (`planUpdate` `unsure`). Remove that table once no firmware from before the first release is
 left to update.
 
