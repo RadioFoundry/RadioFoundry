@@ -142,8 +142,8 @@ the PI header, or at the first voice burst if no PI header was read, or 240 ms a
   and a receiver counts the superframe on and decrypts with the wrong part of the keystream.
 - Our copy is up to 210 ms old when the same voice can come again (silence, a keystream that restarts at each
   superframe), so the echo rule (14.2) looks back 130 ms in such a call, not 250 ms.
-- The voice starts after the repeater has keyed, with no header heard while it sends. An HR_C7000 needs its
-  voice-access flag from the first listen slot on ([modem-hrc7000.md](../modem-hrc7000.md) 5.3), or about 1 s is lost.
+- The call's first burst A comes in the slot before our first burst. An HR_C7000 that misses it gives no voice for
+  0.8 s, so its driver opens that slot at the key-up ([modem-hrc7000.md](../modem-hrc7000.md) 5.3).
 
 Clear calls, calls heard from the middle and a repeat through a second transmitter (`tx_split`) are not held.
 

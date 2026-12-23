@@ -1332,7 +1332,6 @@ bool hrc7000_dmr_tx_begin(hrc7000_dmr_t *e, dmr_timing_t timing, int8_t ts, dmr_
 		e->tx_any = false;
 		e->tx_listen = false;
 		// A call heard before we key, its voice still to come: an SFR keys after an AES call's PI header (gotchas 14.17).
-		// Without the flag the chip reported none of the call's voice until we stopped sending
 		e->listen_voice = !e->cfg.repeater && e->voice_slots != 0u;
 		e->send_sync = DMR_SYNC_NONE;	// written with the first burst (a re-init may have put MS back)
 		e->tx_wait = 0;

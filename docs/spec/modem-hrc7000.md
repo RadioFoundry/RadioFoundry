@@ -744,13 +744,17 @@ about 1.3 s into a repeated over. Reports continue with the same stale RAM and c
 voice bursts are not repeated. The cause is
 not known; the driver drops the stale reports, and the SFR runner can rejoin the open call when fresh RAM returns.
 
-**The flag in the listen slots.** While sending, the driver writes TXRX = 0x8040 for the slots it listens to from a
-voice header or PI header on, also one heard before the transmission began, to the end of the transmission or a
-terminator with a good CRC. Without the flag the chip reported none of the call's voice (measured on air, about 1 s
-lost). A terminator with a bad CRC keeps it: a new caller's header can be reported as one while we send.
+**A call's first burst A must be heard.** In a trace of an SFR that missed it, the chip reported nothing up to the next
+burst A, then voice with no burst number and no voice RAM until it had a whole embedded LC, and numbered voice from the
+burst A after that: 0.8 s lost. So the listen slots are open from the key-up on:
 
-A burst A the chip reports by its sync restarts the count (`rx_burst`). Without that, a count that went
-wrong in a gap stays one burst off for the rest of the over: clear voice still plays, encrypted voice is noise.
+- `tx_listen` opens the slot before our first burst. The slot interrupts change over there, and no tick comes for it.
+- TXRX is 0x8040 in the listen slots from a voice header or PI header on, also one heard before the transmission began,
+  until a terminator with a good CRC. One with a bad CRC keeps it: a new caller's header can be reported as one while we
+  send.
+
+A burst A the chip reports by its sync restarts the count (`rx_burst`). Without that, a count that went wrong in a gap
+stays one burst off for the rest of the over: clear voice still plays, encrypted voice is noise.
 
 ### 5.4 The receive tap
 
@@ -784,15 +788,16 @@ bits.
 the soft values of the burst heard next start small and reach full size about
 halfway through it (measured, one repeater, both levels tried). The signs are right from the first symbol. The chip
 tells an outer symbol from an inner one at a fixed size of 16, so it reads the first outer symbols as inner ones: a bit
-error in most of them, enough to lose the first voice frame and a PI header. With `BOARD_RX_SETTLES` the driver
-slices those bursts again from RX 0x1C8 (`rx_settle`):
+error in most of them, enough to lose the first voice frame. With `BOARD_RX_SETTLES` the driver slices that frame
+again from RX 0x1C8 (`rx_settle`). Control bursts are left as the chip read them: an SFR hears a call's PI header
+before it keys (gotchas 14.17).
 
 | What | How |
 |---|---|
-| Which bursts | the one heard in the slot right after ours, also when our next slot was left empty: the first 36 symbols of a voice burst (its first frame), and all 98 of a 12-byte control burst with a bad CRC |
-| A symbol's two bits | the first is the sign, b6; the second is 1 for a size over 3 + k / 4 at symbol k, over 16 from symbol 52 on |
+| Which bursts | a voice burst heard in the slot right after ours, also when our next slot was left empty: its first 36 symbols (the first frame) |
+| A symbol's two bits | the first is the sign, b6; the second is 1 for a size over 3 + k / 4 at symbol k |
 | Not when settled | the sizes of the first 12 symbols add up to more than 96: 28 to 77 were recorded while the receiver settles, 118 to 221 at full size |
-| Checks | the sign of every symbol over size 2 must match the chip's payload (voice) or the first area, RX 0x48 (control), or the area holds another burst. All did in every burst recorded. A control burst must also decode as a BPTC, and the second area must have changed since the last control burst, as both areas can keep an old one. The burst keeps its bad CRC flag, and the receiver checks the checksum itself |
+| Checks | the sign of every symbol over size 2 must match the chip's payload, or the area holds another burst. All did in every burst recorded |
 
 The `soft` diagnostics line counts them as `r`. Both areas held the same burst in every recording made while sending,
 all on chip slot 1.

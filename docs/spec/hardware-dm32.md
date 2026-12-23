@@ -787,13 +787,15 @@ burst. Found on a board with the same chips (measured there); DMR TX off air sti
 **Settling after a burst of ours.** Each change of the FD6818 from transmit to receive starts its receiver again: the
 symbols it gives the modem grow to full size with a time constant of about 6 ms, at every level tried. A repeater
 hears the next slot's burst through that. The first voice frame lost about half its copies, 14 to 16 % of all frames
-repeated, and no PI header got through. With the FD6818 left in receive nothing was lost. The LNA, the PA, the drive
+repeated, and no PI header heard while keyed got through. With the FD6818 left in receive nothing was lost. The LNA, the PA, the drive
 DAC, the AFC, the IF filter, the DC filter and the AGC make no difference. Two parts recover it:
 
 - Back to receive goes straight to BFF1. Through the idle state the receiver starts to settle later, and the second voice
   frame has errors too.
-- The modem driver slices the first voice frame and a control burst again at a level that grows as the symbols do
+- The modem driver slices the first voice frame again at a level that grows as the symbols do
   (`BOARD_RX_SETTLES`, [modem-hrc7000.md](modem-hrc7000.md) 5.4).
+
+An SFR hears an encrypted call's PI header before it keys ([gotchas 14.17](gotchas/14-sfr.md)).
 
 Switching back earlier doesn't help: it cuts into our own burst, and the neighboring channel rises from -48 to -25 dB.
 
