@@ -710,6 +710,31 @@ static bool caller_target(ui_target_t *t)
 		return true;
 	}
 #endif
+#if CONFIG_CONTACT_SCOPE && (CONFIG_P25 || CONFIG_NXDN)
+	// A P25 or NXDN caller, while the call is heard: only to save it as a contact (ui_menus.c act_list)
+	uint32_t src = 0;
+	uint8_t scope = 0;
+#if CONFIG_P25
+	if (view->ch.mode == RADIO_MODE_P25 && (view->p25.flags & RADIO_P25_RX)) {
+		src = view->p25.src;
+		scope = CONTACT_SCOPE_P25;
+	}
+#endif
+#if CONFIG_NXDN
+	if (view->ch.mode == RADIO_MODE_NXDN && (view->nxdn.flags & RADIO_NXDN_RX)) {
+		src = view->nxdn.src;
+		scope = CONTACT_SCOPE_NXDN;
+	}
+#endif
+	if (src != 0) {
+		memset(t, 0, sizeof *t);
+		t->id = src;
+		t->scope = scope;
+		strcpy(t->name, RADIO_AIR_SRC_NAME(view));
+		t->saved = t->name[0] != 0;
+		return true;
+	}
+#endif
 	for (uint8_t i = 0; i < recent_n; i++) {
 		if (!recent[i].out && !ui_recent_ysf(&recent[i])) {
 			ui_recent_target(&recent[i], t);

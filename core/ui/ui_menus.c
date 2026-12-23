@@ -168,6 +168,12 @@ enum { A_TALK, A_PRIVATE, A_MESSAGE, A_CHECK, A_ALERT, A_POSITION, A_SAVE_CONTAC
 static uint8_t act_list(uint8_t *out)
 {
 	uint8_t n = 0;
+#if CONFIG_CONTACT_SCOPE
+	if (ui_target.scope != 0) {	// a P25 or NXDN caller: the other actions are DMR's
+		out[n++] = A_SAVE_CONTACT;
+		return n;
+	}
+#endif
 	if (ui_target.group) {
 		out[n++] = A_TALK;
 		out[n++] = A_MAKE_DEFAULT;
@@ -200,6 +206,8 @@ static bool act_target(uint16_t i, ui_target_t *t)
 	uint8_t l[12];
 	uint8_t n = act_list(l);
 	*t = ui_target;
+	if (t->scope != 0)
+		return false;	// PTT talks as the channel does
 	if (i < n && l[i] == A_PRIVATE)
 		return true;	// a person, privately
 	if (!t->group && t->heard_tg != 0) {
@@ -4111,6 +4119,7 @@ void ui_new_contact(const ui_target_t *t)
 	memset(&ct, 0, sizeof ct);
 	ct.id = t->id;
 	ct.type = t->group ? CONTACT_GROUP : CONTACT_PRIVATE;
+	ct.scope = t->scope;
 	sbuf_t b;
 	sb_init(&b, ct.name, sizeof ct.name);
 	if (t->name[0] != 0) {

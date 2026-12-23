@@ -1857,6 +1857,18 @@ static const flow_t flows_k[] = {
 	// The channel editor's list follows the channel edited, here made P25 on a radio in DMR
 	{ "S TX contact of a channel made P25", "p25 nxdn ctscope:2,2 ctscope:3,1 ok 5 ok down down ok down down down down down down",
 	  "ok", "screen=chpick shows=World hides=N.Amer count=31", 1, false },
+	{ "S a P25 caller's action: save", "dlmode:p25 p25rx:3101234,7", "ctx", "screen=actions count=1 focus=Save_as_contact",
+	  1, false },
+	{ "S a P25 caller's contact is for P25", "dlmode:p25 p25rx:3101234,7 ctx", "ok",
+	  "screen=contactedit shows=3101234 shows=Private shows=P25 hides=Timeslot", 1, false },
+	{ "S a P25 caller saved", "dlmode:p25 p25rx:3101234,7 ctx ok", "long:ok",
+	  "screen=actions shows=In_contacts writes=1 ctscope=2", 1, true },
+	{ "S an NXDN caller's contact is for NXDN", "dlmode:nxdn nxdnrx:1234,7 ctx", "ok long:ok", "writes=1 ctscope=4", 2,
+	  true },
+	{ "S a P25 caller in the contacts", "dlmode:p25 airname:Pat_P25 p25rx:3101234,7", "ctx",
+	  "screen=actions shows=In_contacts", 1, false },
+	{ "S after a P25 call: no caller", "dlmode:p25 p25rx:3101234,7 p25rxend", "ctx", "screen=home toast=No_calls_heard", 1,
+	  false },
 #else
 	{ "S only the modes this radio has", "ok 1 ok down down down", "ok up up ok", "focus=Mode shows=All", 4, false },
 	{ "S a system of a mode it hasn't", "ctsys:4,2,City ok 1 ok down down down", "ok down ok", "focus=Mode shows=DMR", 3,

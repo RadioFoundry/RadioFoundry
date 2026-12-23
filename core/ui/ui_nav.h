@@ -78,6 +78,7 @@ typedef struct {
 	bool group;		// a talkgroup (else a person)
 	uint32_t heard_tg;	// a person heard on this talkgroup (0 = privately / unknown)
 	bool saved;		// in the contacts
+	uint8_t scope;		// a P25 or NXDN caller: the mode (CONTACT_SCOPE_*) a contact made from it is for, else 0
 	char name[CODEPLUG_NAME_LEN + 1];
 } ui_target_t;
 
