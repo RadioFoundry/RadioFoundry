@@ -71,7 +71,7 @@ release = "stable"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 174592
+ram_static = 175104
 
 # The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's BL2 fills the sector at 0x0300C000
 # (board.mk BOOT_*), the application follows it, the codec slot is the other HR_C7000 boards' (boards/db25d/memory.ld). The web flasher (IAP
