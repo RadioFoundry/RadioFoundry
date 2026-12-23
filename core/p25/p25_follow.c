@@ -213,7 +213,7 @@ static void hunt_list(p25_follow_t *f, uint32_t now)
 {
 	f->hooks->next_list(f->ctx);
 	f->good = 0xFF;		// it was of the list before
-	if (!f->cfg->cc_list) {	// every list from the one the hunt began with has been tried
+	if (!f->cfg->cc_list) {	// back at the first list: a wait, then the lists from there
 		f->t_state = now;
 		hunt_wait(f);
 		return;
