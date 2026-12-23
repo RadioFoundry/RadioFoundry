@@ -50,8 +50,7 @@ static void putU16(uint8_t *p, uint16_t v)
 	p[1] = v & 0xFF;
 }
 
-// noinline: one copy in flash for its callers
-static __attribute__((noinline)) void putU32(uint8_t *p, uint32_t v)
+static void putU32(uint8_t *p, uint32_t v)
 {
 	putU16(p, v >> 16);
 	putU16(&p[2], v & 0xFFFF);
