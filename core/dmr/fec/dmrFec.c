@@ -560,44 +560,33 @@ int dmrFecRcInfoDecode(uint16_t info)
 	return ((info & 0x7FFu) == dmrFecRcInfo(command)) ? command : -1;
 }
 
-uint32_t dmrFecRcEncode(uint8_t command)
+// 11 bits as the embedded field of a single burst (B.2.2, table B.16): a row of the Hamming (16,11,4) code, the
+// (15,11,3) code's bits and an even parity bit, and below each of its bits a copy (odd 0, single burst BPTC) or the
+// complement (odd 1, reverse channel). Matrix index 2j is the row's bit j, 2j+1 the one below it; it goes out at Index x
+// 17 mod 32 (B.3)
+static uint32_t singleBurstField(uint16_t info, uint32_t odd)
 {
-	// Row: RC(10)-RC(0) and the Hamming (16,11,4) parity H(4)-H(0), the (15,11,3) code's four and an even parity
-	// bit over the row (table B.16). Column j holds the row's bit j and below it PC(15-j), its complement (odd
-	// column parity). Matrix index 2j is the row's bit j, 2j+1 its PC; it goes out at Index x 17 mod 32 (B.3)
-	uint16_t h15 = dmrFecHamming15113Encode(dmrFecRcInfo(command));
-	uint16_t row = (uint16_t)((h15 << 1) | (popcount32(h15) & 1));
-	uint32_t field = 0;
-
-	for (int j = 0; j < 16; j++)
-	{
-		uint32_t bit = (row >> (15 - j)) & 1u;
-
-		for (int i = 2 * j; i <= 2 * j + 1; i++)
-		{
-			uint32_t v = (i & 1) ? (bit ^ 1u) : bit;
-
-			field |= v << (31 - ((i * 17) % 32));
-		}
-	}
-	return field;
-}
-
-uint32_t dmrFecPrivacyField(uint8_t alg, uint8_t keyId)
-{
-	uint16_t info = (uint16_t)(((uint16_t)keyId << 3) | (alg & 0x07u));
 	uint16_t h15 = dmrFecHamming15113Encode(info);
 	uint16_t row = (uint16_t)((h15 << 1) | (popcount32(h15) & 1));
 	uint32_t field = 0;
 
-	for (int j = 0; j < 16; j++)
+	for (int i = 0; i < 32; i++)
 	{
-		uint32_t bit = (row >> (15 - j)) & 1u;
+		uint32_t bit = (row >> (15 - i / 2)) & 1u;
 
-		field |= bit << (31 - ((2 * j * 17) % 32));
-		field |= bit << (31 - (((2 * j + 1) * 17) % 32));
+		field |= (bit ^ (odd & (uint32_t)i)) << (31 - ((i * 17) % 32));
 	}
 	return field;
+}
+
+uint32_t dmrFecRcEncode(uint8_t command)
+{
+	return singleBurstField(dmrFecRcInfo(command), 1);
+}
+
+uint32_t dmrFecPrivacyField(uint8_t alg, uint8_t keyId)
+{
+	return singleBurstField((uint16_t)(((uint16_t)keyId << 3) | (alg & 0x07u)), 0);
 }
 
 bool dmrFecPrivacyFieldOfHeader(uint8_t kind, const uint8_t *payload, uint8_t len, uint8_t field[4])
