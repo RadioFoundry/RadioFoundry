@@ -12,7 +12,7 @@ which RadioFoundry already drives; the AT-D578UV has four QA4818N / WX4818N chip
 Each AT-D578UV slot holds a QA4818N or a WX4818N; the Artery builds probe every slot at start-up and drive each chip
 by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the result, `rf qa|wx|no` per chip 0-3). The
 probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
-transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25 and NXDN transmit), and VOX
+transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25, NXDN and YSF transmit), and VOX
 never keys. With a WX4818N as side B's LO (chip 3) the air band LO runs above the signal; with a QA4818N in slot 1
 it also stops that chip's tone generator.
 The broadcast FM receiver plays through the speaker gate side A uses, so side A's chips are switched off while it plays
@@ -134,7 +134,7 @@ confirm on the radio: the `CHAN_D` frame format in DMR mode and its timing again
 | --- | --- |
 | PC link | Native USB on the MCU, a CDC serial port (`/dev/ttyACM*`). The cable is a plain USB cable; the baud setting makes no difference |
 | MCU update mode, 868/878 | Hold PTT + PF3 (top key) at power-on; the red LED blinks |
-| MCU update mode, 578 | Hold MENU + EXIT at power-on (or while switching off); the status LED blinks. The radio stays in update mode until an update is written. The bootloader reads it |
+| MCU update mode, 578 | Hold MENU + EXIT at power-on (or while switching off); the status LED blinks. The radio stays in update mode until an update is written. The bootloader reads it. With the application erased (an install cut short) the bootloader starts nothing, shows nothing and doesn't come up on USB until the keys (measured on a GD32 radio), so the radio looks dead. On an AT32 radio the keys did nothing while the USB cable stayed connected. Recovery on both: remove the supply and the USB cable for 15 s, hold MENU + EXIT while the supply is connected, then, still holding them, press the power key if the radio is not in update mode already; the red LED blinks |
 | Vendor tool | CPS → Tool → Firmware and Icon Update ("QX_Firmware_Update"): opens a `.spi` file, shows model and version, 921600 baud, a "Duplex" option and a grayed-out "Encrypt" option |
 | Update files | Three per update: `.spi` (14 or 51 bytes, the file the user opens), `.CDI` (278 bytes for firmware, about 11 KB for icon sets), `.CDD` (the payload). The icon (graphics) update uses the same tool and file set |
 | Image sizes (.CDD) | D878UV 3.08n: 939,168 bytes. D878UVII 3.08n: 939,240. D578UV2 GD 2.08: 1,020,408. D578UV2 AT 2.08: 1,040,008. Icon sets: 3.7 MB (878), 2.1–7.3 MB (578) |

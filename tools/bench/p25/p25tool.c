@@ -12,7 +12,8 @@
 //
 // decode and disc --trunk also take trunking signaling and multi-block trunking packets, and print their blocks.
 // disc --slope-hz HZ: the samples are the derivative of the deviation (hal_baseband_t.rx_slope_hz), integrated with a
-// leak at about HZ.
+// leak at about HZ. disc --hp-hz HZ: the samples passed a first-order high-pass of that corner
+// (hal_baseband_t.rx_hp_hz), which receive undoes.
 // Dibit files: four symbols to a byte, the first in bits 7-6; 01 = +3, 00 = +1, 10 = -1, 11 = -3 (hal/hal_air.h).
 // --unpacked: one symbol a byte, in its low two bits.
 #include <math.h>
@@ -294,7 +295,7 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 		parse_hex(opt(o, "--voice"), fixed, sizeof fixed, "--voice");
 	if (seed_voice >= 0)
 		rng_seed((uint64_t)seed_voice);
-	// --voice-file: full-rate frames, 11 bytes each, in order (tests/data/voice); the last one repeats
+	// --voice-file: full-rate frames, 11 bytes each, in order (tests/data/voice); from its start again past its end
 	if (opt(o, "--voice-file")) {
 		vf = fopen(opt(o, "--voice-file"), "rb");
 		if (!vf)
@@ -356,7 +357,8 @@ static int cmd_gen(const char *out_path, const char *exp_path, const opts_t *o)
 			if (seed_voice >= 0)
 				for (int i = 0; i < P25_IMBE_BYTES; i++)
 					frame[i] = (uint8_t)rng();
-			else if (vf && fread(frame, 1, sizeof frame, vf) == sizeof frame)
+			else if (vf && (fread(frame, 1, sizeof frame, vf) == sizeof frame ||
+					(rewind(vf), fread(frame, 1, sizeof frame, vf) == sizeof frame)))
 				memcpy(fixed, frame, sizeof fixed);
 			else
 				memcpy(frame, fixed, sizeof frame);
@@ -1018,6 +1020,24 @@ static int cmd_disc(const char *in, const opts_t *o)
 	if (!air_softmodem_rx_open(&g_m, &p25_air_mode.profile, (uint32_t)rate, cpk16,
 				   (uint16_t)opt_double(o, "--slope-hz", 0), sm_out, NULL))
 		die("the soft modem takes 8 to 48 kHz", NULL);
+	if (!air_softmodem_rx_hp(&g_m, (uint16_t)opt_double(o, "--hp-hz", 0)))
+		die("the soft modem can't undo that high-pass (a slope tap, or a corner out of range)", NULL);
+	// --eq T0,T1,...[@AT]: the tap's receive equalizer (hal_baseband_t.rx_eq), Q14 at the capture's rate
+	if (opt(o, "--eq")) {
+		static int16_t eq[AIR_SOFTMODEM_EQ_MAX];
+		const char *e = opt(o, "--eq");
+		char *end;
+		uint8_t neq = 0, at = 0;
+
+		while (*e && *e != '@' && neq < AIR_SOFTMODEM_EQ_MAX) {
+			eq[neq++] = (int16_t)strtol(e, &end, 10);
+			e = *end == ',' ? end + 1 : end;
+		}
+		if (*e == '@')
+			at = (uint8_t)atoi(e + 1);
+		if (!air_softmodem_rx_eq(&g_m, eq, neq, at))
+			die("the soft modem refuses this --eq", NULL);
+	}
 	g_gain0 = g_m.gain;
 	{
 		size_t from = (size_t)(skip * rate);

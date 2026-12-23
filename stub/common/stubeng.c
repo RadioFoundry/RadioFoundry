@@ -4,6 +4,23 @@
 // The safety rules are listed in stubeng.h.
 #include <string.h>
 #include "stubeng.h"
+#include "../../boot/boot_gfx.h"
+#ifdef STUBENG_LZ4
+#include "cps/cps_lz4.h"
+#endif
+
+#ifdef __thumb__
+#define STUBENG_CODE_BIT	1u	// a Thumb call
+#else
+#define STUBENG_CODE_BIT	0u
+#endif
+// A target address as a pointer; a host build maps its own memory (tests/host/stubeng_target.c)
+#ifdef STUBENG_HOST
+#include "stubeng_target.h"
+#define STUBENG_TARGET_PTR(a)	stubeng_host_target((a), s->cfg.app_base)
+#else
+#define STUBENG_TARGET_PTR(a)	((void *)(uintptr_t)(a))
+#endif
 
 #define SUM_MAX		(STUBENG_MAX_PAYLOAD / 5u)	// SUMS records per reply
 #define READ_REC_HDR	7u				// crc32 u32, method u8, len u16
@@ -145,6 +162,21 @@ static uint32_t read32(const stubeng_t *s, uint32_t addr)
 static bool app_committed(const stubeng_t *s)
 {
 	return read32(s, s->cfg.app_base) != 0xFFFFFFFFu;
+}
+
+// DRAW: the BL2's screen at the app base (boot/boot_gfx.h). A radio without a BL2 has its
+// application's vectors there, and an erased one 0xFF, so the magic is the detection. The entry checks the stage's CRC
+// before it draws and answers with the reply's status. Read and called in place, not through the port: the stage is
+// in memory-mapped flash on every target
+_Static_assert(BOOT_GFX_OK == STUB_ST_OK && BOOT_GFX_BAD == STUB_ST_BADARG && BOOT_GFX_CRC == STUB_ST_REFUSED,
+	       "the screen's entry answers with the stub's status bytes");
+static uint8_t draw(const stubeng_t *s, const uint8_t *p, uint32_t n)
+{
+	const uint32_t a = s->cfg.app_base;
+	if (*(const volatile uint32_t *)STUBENG_TARGET_PTR(a + BOOT_GFX_OFFSET) != BOOT_GFX_MAGIC) {
+		return STUB_ST_REFUSED;
+	}
+	return ((boot_gfx_entry_t *)STUBENG_TARGET_PTR(a + BOOT_GFX_ENTRY + STUBENG_CODE_BIT))(p, n);
 }
 
 static void reply(stubeng_t *s, uint8_t status, uint32_t n)
@@ -324,8 +356,8 @@ static void op_sums(stubeng_t *s, const uint8_t *p, uint16_t len)
 	reply(s, STUB_ST_OK, count * 5u);
 }
 
-// One frame per block. Compression is not offered (USB full speed is fast enough): a compress request is answered
-// raw, which the record's method byte tells the host
+// One frame per block. A build with STUBENG_LZ4 sends a block LZ4-compressed when the host asks and it is smaller,
+// else raw; the record's method byte tells the host which
 static void op_read(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
 	int mem = mem_arg(p, len, 6);
@@ -354,11 +386,22 @@ static void op_read(stubeng_t *s, const uint8_t *p, uint16_t len)
 		put32(o, stubeng_crc32(0, o + READ_REC_HDR, STUBENG_BLOCK));
 		o[4] = blank ? STUB_METHOD_BLANK : STUB_METHOD_RAW;
 		uint16_t n = blank ? 0u : (uint16_t)STUBENG_BLOCK;
+#ifdef STUBENG_LZ4
+		// The encoder writes at most a block and returns the whole stream's length: used only when shorter
+		uint32_t z = blank || p[5] != STUB_METHOD_LZ4 ? STUBENG_BLOCK :
+			     cps_lz4_encode(o + READ_REC_HDR, STUBENG_BLOCK, (uint8_t *)s->words, 0, STUBENG_BLOCK);
+		if (z < STUBENG_BLOCK) {
+			memcpy(o + READ_REC_HDR, s->words, z);
+			o[4] = STUB_METHOD_LZ4;
+			n = (uint16_t)z;
+		}
+#endif
 		put16(o + 5, n);
 		reply(s, STUB_ST_OK, READ_REC_HDR + n);
 	}
 }
 
+#ifndef STUBENG_NO_NOR
 static void op_xerase(stubeng_t *s, const uint8_t *p, uint16_t len)
 {
 	if (s->port->xerase == NULL) {
@@ -455,6 +498,8 @@ static uint8_t op_sreg(stubeng_t *s, bool write, const uint8_t *p, uint16_t len)
 	reply(s, STUB_ST_OK, reg != 0 ? 5u + STUBENG_SREG_LEN : 1u);
 	return 0;
 }
+
+#endif
 
 // The sector as one byte (5-byte request) or, for a map past 256 sectors, two (big endian, 6 bytes); the magic follows
 static void op_erase(stubeng_t *s, const uint8_t *p, uint16_t len)
@@ -561,6 +606,7 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 	case STUB_OP_PROGRAM:
 		op_program(s, p, len);
 		break;
+#ifndef STUBENG_NO_NOR
 	case STUB_OP_XERASE:
 		op_xerase(s, p, len);
 		break;
@@ -576,6 +622,15 @@ static void dispatch(stubeng_t *s, uint8_t op, const uint8_t *p, uint16_t len)
 		}
 		break;
 	}
+#else
+	case STUB_OP_SREAD:	// as a build with no SPI flash configured; XERASE and XPROGRAM are BADOP, as with no callback
+	case STUB_OP_SWRITE:
+		status(s, STUB_ST_BADARG);
+		break;
+#endif
+	case STUB_OP_DRAW:
+		status(s, draw(s, p, len));
+		break;
 	case STUB_OP_RESET:
 		if (len != 4 || get32(p) != s->port->magic) {
 			status(s, STUB_ST_REFUSED);

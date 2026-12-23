@@ -66,6 +66,13 @@ adapter (`pid_network`), with their own descriptors. Switching drops the D+ pull
   (suspend): the link goes down at once, and comes back with the configuration after the cable is plugged in again.
 - macOS sometimes never activates the link after a cold boot in network mode: with the device configured and no frame
   from the host within 5 s, the radio re-enumerates once.
+- A switch either way, a link gone quiet and a frame the host hasn't taken for 3 s take the USB stack and the
+  controller down and start them again, off the bus for 500 ms, and again every 4 s (for about a minute) until the
+  host is heard (`usb_device_replug`). A soft disconnect isn't enough: a host that misses it keeps the old
+  personality's port, and the radio's stack stays configured, so neither side notices. The restart waits until the
+  host has had the radio configured for 3 s: macOS can miss an unplug that comes while it attaches its drivers. It can
+  still happen later, rarely: macOS then ignores the port until the cable is replugged or a program resets the port,
+  whatever the radio does. Frames and timers of the last connection don't carry over.
 - A host that never configures the network personality at all (seen on macOS 26, Apple Silicon, 2026-10-10: the
   device shows unmatched, no interfaces) would leave no serial port and no debug link to switch back. After a switch
   to network mode, at run time or by the power-on setting, the radio goes back to serial when the host hasn't
@@ -107,8 +114,8 @@ peripherals 13.x.y.z and talkgroups 225.x.y.z. Control station mode can replace 
   destination radio or a UDP port, else unconfirmed (`dmr-data.md` 11, 12). The packet stays at the head of the
   queue until the service is done with it (on air; confirmed: ACKed or failed after its tries); packets the host sends
   meanwhile queue behind it. Unconfirmed IP packets queued back to back for the same destination go in one transmission
-  (chaining, `dmr-data.md` 12.6.2); separate transmissions are spaced by the guard (12.6.3). Raw data is built here as an unconfirmed
-  SAP 10 packet for `dmrDataServiceSendBursts`. A service that can't take the packet (another one going, not a DMR
+  (chaining, `dmr-data.md` 12.6.2); separate transmissions are spaced by the guard (12.6.3). Raw data goes to the service as
+  raw short data (`dmrDataServiceSendShortData`: R_HEAD, SAP 10). A service that can't take the packet (another one going, not a DMR
   channel, receive only) is tried again on every tick for up to 2 s, then the packet is dropped, as is one still queued after 10 s; one it
   took and
   couldn't deliver counts as `net.air_failed`. The host's address follows the radio's DMR ID. Refusals are counted

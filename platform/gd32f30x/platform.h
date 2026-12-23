@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include "gd32f30x.h"
 #include "hal_system.h"
+#include "hal_fota.h"
 
 extern uint32_t SystemCoreClock;
 
@@ -26,17 +27,24 @@ bool gd32_clock_init(const gd32_clock_t *c);
 uint32_t gd32_apb1_hz(void);
 uint32_t gd32_apb2_hz(void);
 
+// PWM on timer tim (2..5, STM32 numbering) channel ch (1..4) at hz with steps duty steps (pwm.c); false if the timer,
+// channel or rate can't be had. The pin's output mode is the caller's. Duty 0..steps (steps: always high)
+bool gd32_pwm_init(uint8_t tim, uint8_t ch, uint32_t hz, uint16_t steps);
+void gd32_pwm_set(uint8_t tim, uint8_t ch, uint16_t duty);
+
 // System services for board.system (system.c): chip identity, memory reads, reboot
 extern const hal_system_t gd32_system;
+// The FOTA staging area in program flash (platform/cortexm/fota_iflash.c), with CONFIG_FOTA
+extern const hal_fota_t iflash_fota;
 
 // Runtime flash-stub entry (CONFIG_STUB_ENTRY, stub_entry.c; docs/spec/stub-gd32f30x.md 3). No RAM is spared for the
 // image: the core stages it in the frame buffer (hal_system_t.enter_stub_staged), and this copies it to the SRAM base
 // and jumps. The transmitter goes off first (board_rf_safe); the power latch, display and USB pins stay
 bool gd32_enter_stub_staged(const uint8_t *img, uint32_t len, uint32_t entry);
-// With CONFIG_WATCHDOG and the watchdog running: true only for an image whose header (stub/gd32f30x/gd32stub_header.h)
+// With the watchdog running: true only for an image whose header (stub/gd32f30x/gd32stub_header.h)
 // says the stub feeds it; without, any GD32F30x stub image
 bool gd32_stub_image_ok(const uint8_t *img, uint32_t len);
-// CONFIG_WATCHDOG (watchdog.c): the free watchdog can't be stopped, so before the stub entry it gets its longest
+// Watchdog (watchdog.c): the free watchdog can't be stopped, so before the stub entry it gets its longest
 // timeout (about 26 s) and a feed. The stub feeds it from then on
 void gd32_watchdog_stretch(void);
 
@@ -116,6 +124,15 @@ void gd32_uart_start_dma(gd32_usart_t *u, uint32_t baud, bool tx, uint8_t *ring,
 uint16_t gd32_uart_dma_pos(uint16_t len);
 void gd32_uart_dma_ack(void);
 int32_t gd32_uart_dma_error(gd32_usart_t *u, uint16_t len);
+
+// SPI master, 8-bit frames, MSB first, software chip select (spi.c). init returns the clock it set, the fastest
+// PCLK / 2^n at or below max_hz. gap: idle clocks after each frame (the controller has no frame gap, so the CPU waits
+// them out). xfer moves a byte at a time on the CPU, false on a stuck controller. xfer_dma moves a block by DMA while
+// the calling task sleeps, the same as xfer when the block is short, before the scheduler or with a gap set
+uint32_t gd32_spi_master_init(gd32_spi_t *s, bool cpol, bool cpha, uint32_t max_hz);
+void gd32_spi_gap(gd32_spi_t *s, uint32_t clocks);
+bool gd32_spi_xfer(gd32_spi_t *s, const uint8_t *tx, uint8_t *rx, uint32_t len);
+bool gd32_spi_xfer_dma(gd32_spi_t *s, const uint8_t *tx, uint8_t *rx, uint32_t len);
 
 // USB identity (a board's board_usb_ids): the pair every RadioFoundry radio enumerates with (platform/stm32f4 has the
 // reasons), so the host tools find this one too

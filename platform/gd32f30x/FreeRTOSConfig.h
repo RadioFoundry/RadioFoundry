@@ -20,7 +20,7 @@ extern uint32_t SystemCoreClock;
 #if CONFIG_CRASH_LOG
 #define configMINIMAL_STACK_SIZE		144	// the idle task: a configASSERT in the kernel captures on it (make stack-check)
 #else
-#define configMINIMAL_STACK_SIZE		128
+#define configMINIMAL_STACK_SIZE		136	// the idle task (make stack-check)
 #endif
 #ifndef configTOTAL_HEAP_SIZE
 #define configTOTAL_HEAP_SIZE			(24 * 1024)	// task stacks and queues: no audio task (the baseband does the voice)
@@ -35,7 +35,7 @@ extern uint32_t SystemCoreClock;
 #define configUSE_TASK_NOTIFICATIONS		1
 #define configSUPPORT_STATIC_ALLOCATION		0
 #define configSUPPORT_DYNAMIC_ALLOCATION	1
-#define configUSE_IDLE_HOOK			CONFIG_WATCHDOG	// the watchdog feed (core/app/watchdog.c)
+#define configUSE_IDLE_HOOK			1	// the watchdog feed (core/app/watchdog.c)
 #define configUSE_TICK_HOOK			1
 #define configCHECK_FOR_STACK_OVERFLOW		2
 #define configUSE_MALLOC_FAILED_HOOK		1

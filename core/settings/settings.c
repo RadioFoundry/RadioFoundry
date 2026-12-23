@@ -236,12 +236,31 @@ settings_load_t settings_init(void)
 			}
 		}
 		stats.load = whole ? SETTINGS_LOADED : SETTINGS_UPGRADED;
-		power_levels_check(&live);
 	}
+	uint8_t levels = live.power_levels;	// as loaded (settings_power_levels_loaded reads it from saved)
+	power_levels_check(&live);	// the defaults hold the board's count: nothing to do
 	storage_unlock();
 	saved = live;
-	dirty = false;
+	// The board's count goes into the next save: until then each start would read the record as of the old count
+	saved.power_levels = levels;
+	dirty = levels != live.power_levels;
 	return (settings_load_t)stats.load;
+}
+
+uint8_t settings_power_levels_loaded(void)
+{
+	storage_quick_lock();
+	uint8_t n = saved.power_levels;	// the stored record's until a save writes the board's
+	storage_quick_unlock();
+	return n;
+}
+
+void settings_power_levels_keep_loaded(void)
+{
+	storage_quick_lock();
+	live.power_levels = saved.power_levels;	// saves keep the old count, so the next start migrates again
+	dirty = memcmp(&live, &saved, sizeof(live)) != 0;
+	storage_quick_unlock();
 }
 
 // Before settings_init: the defaults
@@ -262,7 +281,8 @@ void settings_read(settings_t *out)
 	storage_quick_unlock();
 }
 
-uint32_t settings_read_field(size_t offset, size_t size)
+// noinline: LTO would copy it into its callers, which costs flash
+uint32_t __attribute__((noinline)) settings_read_field(size_t offset, size_t size)
 {
 	uint32_t v = 0;
 	if ((size != 1 && size != 2 && size != 4) || offset > sizeof(live) || size > sizeof(live) - offset) {
@@ -472,8 +492,11 @@ static void attach(uint32_t now_ms)
 
 void settings_poll(uint32_t now_ms)
 {
-	if (storage_claim_pending() && storage_claim()) {
-		attach(now_ms);
+	if (storage_claim_pending()) {
+		bool region = storage_region() == STORAGE_REGION_FOREIGN;	// not a range claim: the settings area is new
+		if (storage_claim() && region) {
+			attach(now_ms);
+		}
 	}
 	if (dirty && have_flash && !held && (now_ms - changed_ms) >= SETTINGS_SAVE_DELAY_MS) {
 		save_now();

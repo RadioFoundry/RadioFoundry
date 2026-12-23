@@ -187,10 +187,10 @@ def only_reads(frame_bytes):
 
 
 class DmripPort:
-    """A debug link port over the air. timeout: how long one datagram's answer is waited for before it is sent again;
-    tries: how often"""
+    """A debug link port over the air. timeout: how long one datagram's answer is waited for before it is sent again
+    (a reply's first chunk, behind its preambles at rate 1/2, comes about 4 s after the request); tries: how often"""
 
-    def __init__(self, spec, key, timeout=4.0, tries=4, sock=None):
+    def __init__(self, spec, key, timeout=8.0, tries=4, sock=None):
         self.radio_id, self.addr = parse_spec(spec)
         self.key = bytes(key)
         self.timeout, self.tries = timeout, tries
