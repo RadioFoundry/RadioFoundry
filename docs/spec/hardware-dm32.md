@@ -1253,10 +1253,10 @@ order. A continuous carrier (a BS outbound) decoded clean. The pull on the last 
   across both bands), but with the AFC on the AFC takes the offset back out within a call, and with the AFC off a
   carrier 1 kHz off pulls ±12.
 
-**P25 and NXDN receive, set-up B.** While a P25 or NXDN session is open the receiver takes these words over the DMR
+**P25 receive, set-up B.** While a P25 Phase 1 session is open the receiver takes these words over the DMR
 ones (`fd6818_set_air`), and the DMR ones return when it closes:
 
-| Register | DMR | P25, NXDN |
+| Register | DMR, NXDN, YSF, P25 Phase 2 | P25 Phase 1 |
 |---|---|---|
 | 0x43 (filter) | 0x3048 | 0x3028 |
 | 0x48 (AF level into the modem) | 0xB2FF | 0xB2F2 |
@@ -1266,13 +1266,14 @@ ones (`fd6818_set_air`), and the DMR ones return when it closes:
 
 They were found on radios with the newer section (user). Scanning P25 for half an hour beside a radio with the classic
 section, one with these words decoded 38 calls to its 42 and 7074 voice frames to its 7209. Not checked on a
-RadioFoundry test radio. A transmission keeps
+RadioFoundry test radio, and not measured in the other modes, which stay on the DMR words. A transmission keeps
 0x43 = 0x3048, and the session's word returns with receive.
 
 **Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
-and NXDN receive from, isn't measured. RadioFoundry takes it as flat: the inverse it applies on set-up A was measured
-there. `make BOARD=dm32 DM32_RF_B_COPY_EQ=1` applies that inverse to set-up B too, for comparing the two. One comparison
-on P25 voice (user, one radio, signal level not controlled): the flat copy did better on a weak signal.
+and NXDN receive from, isn't measured. RadioFoundry applies set-up A's inverse to it. `make BOARD=dm32 DM32_RF_B_COPY_EQ=0`
+takes it as flat, for comparing the two. One comparison on P25 voice (user, one radio, under a minute of voice for each
+setting and level, signal level not controlled) didn't settle it: the flat copy lost fewer frames on a weak signal and
+more on a strong one.
 
 | Signal | Clean frames, flat | Clean frames, inverse |
 |---|---:|---:|

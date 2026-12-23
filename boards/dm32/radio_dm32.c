@@ -135,9 +135,9 @@ static const pa_keyup_cfg_t keyup_cfg[2] = {
 #endif
 _Static_assert(DM32_DMR_AF_RX_GAIN >= 0 && DM32_DMR_AF_RX_GAIN <= 0xFF, "DM32_DMR_AF_RX_GAIN is RF_MODE bits 23:16 (0-255)");
 #define C7_AF_GAIN_A		((uint32_t)DM32_DMR_AF_RX_GAIN << 16)
-// 1: set-up B takes the classic section's receive copy inverse too, for comparing the two (hardware-dm32.md 8.10)
+// 0: set-up B takes its receive copy as flat, not with the classic section's inverse, for comparing (hardware-dm32.md 8.10)
 #ifndef DM32_RF_B_COPY_EQ
-#define DM32_RF_B_COPY_EQ	0
+#define DM32_RF_B_COPY_EQ	1
 #endif
 #define C7_AF_GAIN_INIT		(HRC7000_RF_MODE_DEFAULT & C7_RF_MODE_AF_GAIN)	// the start-up gain, put back for FM
 
@@ -432,19 +432,25 @@ static void dmr_tx_end(void);
 static const int16_t copy_eq[8] = { -711, 2291, -7732, 26366, -3784, 54, 342, -442 };
 const hal_baseband_t dm32_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 #if !DM32_RF_B_COPY_EQ
-// Set-up B's copy isn't measured: flat, not the classic section's inverse (hardware-dm32.md 8.10)
 static const hal_baseband_t copy_flat = HRC_BASEBAND(3200u, NULL, 0, 0);
 #endif
 #endif
 
 #if CONFIG_AIR
+// Set-up B's own session words are tried in P25 Phase 1 only (hardware-dm32.md 8.10): the other modes receive on the DMR
+// words there
+static bool own_rx(const air_profile_t *p)
+{
+	return !rf_b || p->shape == AIR_SHAPE_C4FM;
+}
+
 static fd6818_air_t air_rx;	// the open session's receive words, kept while the radio is out of DMR mode
 
 // P25 and NXDN share the board's digital mode with DMR. The session opens after the first tune and can span more tunes
 // (a trunked call, or the return to receive after transmitting)
 static void rx_profile(const air_profile_t *p)
 {
-	air_rx = p == NULL ? FD6818_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? FD6818_AIR_C4FM : FD6818_AIR_OTHER;
+	air_rx = p == NULL || !own_rx(p) ? FD6818_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? FD6818_AIR_C4FM : FD6818_AIR_OTHER;
 	if (mode == RADIO_MODE_DMR) {
 		fd6818_set_air(&fd, air_rx);
 		if (have_rx && !transmitting && fd.bw_reg != fd6818_dmr_bw(&fd)) {
