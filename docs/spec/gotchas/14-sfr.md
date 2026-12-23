@@ -150,5 +150,5 @@ Clear calls, calls heard from the middle and a repeat through a second transmitt
 
 **14.18 A receiver that settles after each of our bursts** costs a repeater about one voice frame in seven of every
 call. Clear voice hides it: the frames are concealed. Rule: check a repeater with the voice frames lost and an encrypted
-call, not only with audio that plays; such a board sets `BOARD_RX_SETTLES`
-([modem-hrc7000.md](../modem-hrc7000.md) 5.4).
+call, not only with audio that plays; such a board sets `BOARD_RX_SETTLES`,
+and `hrc7000_t.rx_settles` at start-up ([modem-hrc7000.md](../modem-hrc7000.md) 5.4).

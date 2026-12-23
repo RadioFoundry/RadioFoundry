@@ -792,13 +792,14 @@ nothing at all. 0x05, set once or per slot, changed nothing. While we send, the 
 soft values are 7-bit signed, a dibit's first bit in the sign (b6); a BS sync read that way matched in all 24 first
 bits.
 
-**A receiver that settles.** On a board whose RF chip needs part of a burst to settle after one of ours,
+**A receiver that settles.** With an RF chip that needs part of a burst to settle after one of ours,
 the soft values of the burst heard next start small and reach full size about
 halfway through it (measured, one repeater, both levels tried). The signs are right from the first symbol. The chip
 tells an outer symbol from an inner one at a fixed size of 16, so it reads the first outer symbols as inner ones: a bit
 error in most of them, enough to lose the first voice frame, and some in the start of the second. With
-`BOARD_RX_SETTLES` the driver slices the burst's first half again from RX 0x1C8 (`rx_settle`). Control bursts are left
-as the chip read them: an SFR hears a call's PI header before it keys (gotchas 14.17).
+`BOARD_RX_SETTLES` the driver slices the burst's first half again from RX 0x1C8 (`rx_settle`), once the board has set
+`hrc7000_t.rx_settles` for the RF section it found. Control bursts are left as the chip read them: an SFR hears a
+call's PI header before it keys (gotchas 14.17).
 
 | What | How |
 |---|---|

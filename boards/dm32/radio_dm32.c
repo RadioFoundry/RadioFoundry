@@ -544,6 +544,9 @@ static void rf_detect(void)
 	uint8_t i = fd6818_detect(&fd, &fd_bus.bus, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
 	rf_b = i == 1;
 	rf_unlocked = i == 2;
+#if RFOUNDRY_RX_SETTLES
+	modem.rx_settles = i == 0;	// measured on the default set-up's section only
+#endif
 	bands_rf_section(rf_b);
 	fd6818_set_state(&fd, FD6818_STATE_IDLE);
 	if (rf_b) {

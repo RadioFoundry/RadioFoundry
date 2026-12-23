@@ -810,6 +810,9 @@ DAC, the AFC, the IF filter, the DC filter and the AGC make no difference. Two p
 - The modem driver slices the burst's first half again at a level that grows as the symbols do
   (`BOARD_RX_SETTLES`, [modem-hrc7000.md](modem-hrc7000.md) 5.4).
 
+This was measured on set-up A's RF section, and the slicing runs only there. Set-up B switches straight back to receive
+too (8.10); how its receiver settles is not measured.
+
 An SFR hears an encrypted call's PI header before it keys ([gotchas 14.17](gotchas/14-sfr.md)).
 
 Switching back earlier doesn't help: it cuts into our own burst, and the neighboring channel rises from -48 to -25 dB.

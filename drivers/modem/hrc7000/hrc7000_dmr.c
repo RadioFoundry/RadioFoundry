@@ -799,7 +799,7 @@ TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uin
 #endif
 
 #if RFOUNDRY_RX_SETTLES
-// A burst heard right after one of ours on a board whose RF chip settles in it (BOARD_RX_SETTLES): the soft values grow
+// A burst heard right after one of ours with an RF chip that settles in it (hrc7000_t.rx_settles): the soft values grow
 // through its first half, and the chip slices a symbol's size at a fixed 16. That half is sliced again from the tap's
 // second area (modem-hrc7000.md 5.4) at a level that grows as they do
 #define SETTLE_SOFT	(C7_RX_RAM + 0x1C8u + 48u)	// past the middle field
@@ -810,7 +810,7 @@ TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 {
 	// The burst armed three ticks ago went out in the slot before the one reported. It is the last one armed if the
 	// slot since was left empty
-	if (!tx_ticking(e) || (e->tick - e->tx_prev_arm != 3u && e->tick - e->tx_last_arm != 3u)) {
+	if (!e->dev->rx_settles || !tx_ticking(e) || (e->tick - e->tx_prev_arm != 3u && e->tick - e->tx_last_arm != 3u)) {
 		return;
 	}
 	uint8_t half[(SETTLE_SYMBOLS + 3u) / 4u];

@@ -1672,21 +1672,24 @@ static void test_tx_listen_settle(void)
 		// What the second area holds. TAP_GAP: this burst, and the slot after our first burst was left empty
 		enum { TAP_THIS, TAP_OTHER, TAP_OTHER_END, TAP_SETTLED, TAP_HIGH, TAP_EMPTY, TAP_RESIDUE, TAP_GAP } tap;
 		bool again;
+		bool steady;		// dev.rx_settles left off
 	} cases[] = {
-		{ "right after ours", 4, TAP_THIS, true },
-		{ "after an empty slot of ours", 4, TAP_GAP, true },
-		{ "another burst in the second area", 4, TAP_OTHER, false },
-		{ "another burst from the second voice frame on", 4, TAP_OTHER_END, false },
-		{ "nothing in the second area", 4, TAP_EMPTY, false },
-		{ "only noise in the second area", 4, TAP_RESIDUE, false },
-		{ "settling from a higher level", 4, TAP_HIGH, true },
-		{ "settled", 4, TAP_SETTLED, false },
-		{ "before our first burst", 2, TAP_THIS, false },
-		{ "nothing being sent", 0, TAP_THIS, false },
+		{ "right after ours", 4, TAP_THIS, true, false },
+		{ "after an empty slot of ours", 4, TAP_GAP, true, false },
+		{ "another burst in the second area", 4, TAP_OTHER, false, false },
+		{ "another burst from the second voice frame on", 4, TAP_OTHER_END, false, false },
+		{ "nothing in the second area", 4, TAP_EMPTY, false, false },
+		{ "only noise in the second area", 4, TAP_RESIDUE, false, false },
+		{ "settling from a higher level", 4, TAP_HIGH, true, false },
+		{ "settled", 4, TAP_SETTLED, false, false },
+		{ "before our first burst", 2, TAP_THIS, false, false },
+		{ "nothing being sent", 0, TAP_THIS, false, false },
+		{ "an RF section not known to settle", 4, TAP_THIS, false, true },
 	};
 
 	for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
 		setup();
+		dev.rx_settles = !cases[c].steady;
 		hrc7000_dmr_run(&eng);
 		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
 		hrc7000_dmr_configure(&eng, &cfg);
@@ -1738,6 +1741,7 @@ static void test_tx_listen_settle(void)
 		tick(true);
 		count_kind(0xFF, NULL);
 	}
+	dev.rx_settles = false;
 }
 
 // A BS's outbound RC burst heard while we send (ETSI TS 102 361-1 6.4.2): no sync, so the chip reports nothing. The

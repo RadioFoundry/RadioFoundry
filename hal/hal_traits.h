@@ -61,7 +61,7 @@
 #endif
 
 // The RF chip's receiver settles through the first half of a burst heard right after one of ours: the DMR engine slices
-// its first symbols again (docs/spec/modem-hrc7000.md 5.4)
+// its first half again once the board sets hrc7000_t.rx_settles (docs/spec/modem-hrc7000.md 5.4)
 #ifndef RFOUNDRY_RX_SETTLES
 #define RFOUNDRY_RX_SETTLES	1
 #endif
