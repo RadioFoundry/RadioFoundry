@@ -367,6 +367,8 @@ test("channel form: the mode list offers the radio's kinds; picking one makes th
 	assert.equal(form.find((x) => x.key === "contact").show(work), true);
 	assert.equal(form.find((x) => x.key === "dmrId").show(work), true);
 	assert.equal(form.find((x) => x.key === "squelch").show(work), false, "FM's fields hidden");
+	// the talk permit is every digital mode's (radio-features.md 4.0)
+	for (const kind of [1, 2, 3, 4, 5, 103]) assert.equal(form.find((x) => x.key === "noBeep").show({ ...work, kind }), true, `no beeps, kind ${kind}`);
 	// back to FM: plain, TX as it was in the tag
 	f.set(work, "fm");
 	assert.equal(work.kind, 0);
