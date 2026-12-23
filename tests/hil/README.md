@@ -395,10 +395,9 @@ its entries, and the NXDN unit ID record the NXDN tests add where the codeplug h
   channel by frequency.
 - A bench board reachable over the bench line protocol (`--bench-api`), with the DMR test frequency inside its
   receive window.
-- For the TX tests: the radio has a DMR ID, a simplex VFO (a split VFO keeps its offset on a new frequency, so the
-  DMR tests skip on one), and may
-  transmit on `--fm-mhz` in its FM VFO; it runs on its lowest power, into an antenna or a dummy load at bench
-  distance.
+- For the TX tests: the radio has a DMR ID and may transmit on `--fm-mhz` in its FM VFO. A split VFO is fine: the
+  tests set the VFO to simplex and put the split back afterwards. The radio runs on its lowest power, into an antenna
+  or a dummy load at bench distance.
 - An antenna or attenuator so the bench transmitter at power 40 doesn't overload the radio.
 - For `test_fm`: the bench board's FM transmitter on `--fm-mhz` and `--vhf-fm-mhz`. A NOAA weather radio station
   audible at the bench (`--noaa-mhz`) runs the optional over-the-air versions.

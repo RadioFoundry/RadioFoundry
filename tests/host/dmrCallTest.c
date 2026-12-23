@@ -2234,6 +2234,36 @@ static bool data_next(dmr_tx_burst_t *out, void *ctx)
 	return true;
 }
 
+// A modem whose ticks are CACHs (cach_ticks) on another system's busy outbound: its CACHs are real, its bursts carry
+// another color code, so the repeater isn't ours, with or without digital monitor
+static void test_cach_ticks_other_cc(void)
+{
+	for (unsigned mon = 0; mon < 2; mon++) {
+		dmr_call_config_t c = base_cfg();
+		hal_dmr_modem_t m = sim_modem;
+
+		c.rmo = true;
+		c.listen.hear_all = c.listen.any_cc = c.listen.both_ts = mon != 0;
+		m.slot_verified = sim_slot_verified;
+		m.cach_ticks = true;
+		modem_under_test = &m;
+		setup(&c);
+		slot_ok = true;
+		sim.repeater = true;
+		sim.listen_other_cc = true;
+		run_ms(3000);
+		if (V()->repeater_up)
+			printf("cach ticks, other cc, monitor %u: up\n", mon);
+		CHECK(!V()->repeater_up);
+		sim.listen_other_cc = false;	// our own repeater's bursts: up
+		run_ms(200);
+		CHECK(V()->repeater_up);
+		sim.repeater = false;
+		slot_ok = false;
+	}
+	modem_under_test = &sim_modem;
+}
+
 // Digital monitor hears any color code, but only our repeater can admit voice or data
 static void test_rmo_monitor_wakeup(void)
 {
@@ -4944,6 +4974,15 @@ static void test_pi_header_and_emergency(void)
 	dmr_call_get_stats(&st);
 	CHECK(st.rx_emergency_calls == 1);
 
+	// ... or at once when a header with the same LC follows (the talker keyed again)
+	run_ms(1000);
+	setup(&c);
+	rx_call(lc, 1, false, 0, 1, false, &frame);
+	CHECK(V()->state == DMR_CALL_STATE_RX && !V()->caller.emergency);
+	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+	run_ms(60);
+	CHECK(V()->state == DMR_CALL_STATE_RX && V()->caller.emergency);
+
 	// One corrupted embedded LC with the option, the call's real LC after it: never an emergency
 	run_ms(1000);
 	setup(&c);
@@ -5883,6 +5922,7 @@ int main(void)
 	test_rmo_drop_under_over();
 	test_rmo_listen_gaps();
 	test_rmo_monitor_wakeup();
+	test_cach_ticks_other_cc();
 	test_rmo_data_after_listened_over();
 	test_rmo_polite_cc_over_data();
 	test_rmo_start_stalled();

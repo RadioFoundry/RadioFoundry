@@ -43,7 +43,7 @@ const SINCE = [
 	[1797345979, "YSF"],
 	[1797711094, "BT,BT_AUDIO,BT_HOSTLINK,BT01"],
 	[1797818391, "FOTA,FOTA_UNSIGNED"],
-	[1798156800, "LANG_PT"],
+	[1797986058, "LANG_PT"],
 ];
 
 // Whether the table (or START_SINCE) says when a switch came

@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { openPage, fixture } from "./flasherpage.mjs";
 import { FakeVersionRadio } from "../static/js/flasher/fake.js";
+import * as diag from "../static/js/diag.js";
 
 const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
 // the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
@@ -97,6 +98,19 @@ test("Detect Radio in the restart task: a radio its cards offer is taken, not ca
 	await p.press("Detect Radio", 300);
 	await p.until(/./);
 	assert.doesNotMatch(p.text(), /doesn't support/);
+});
+
+test("a radio that answers something else: the trail a report sends has the first bytes", async () => {
+	const p = await openPage("#update", { radio: { answer: () => new Uint8Array([0x15, 0x02, 0x31, 0x38]) } });
+	diag.reset();
+	await p.press("Connect", 300);
+	await p.until(/Something answered on this port, but not RadioFoundry/);
+	const lines = diag.trail(200).map((l) => diag.scrub(l)).filter((l) => / no answer \{/.test(l));
+	assert.equal(lines.length, 1);
+	const why = JSON.parse(lines[0].slice(lines[0].indexOf("{")));
+	assert.equal(why.kind, "other");
+	assert.match(why.first, /^0x15023138/);
+	assert.ok(why.received >= 4 && why.cause);
 });
 
 test("Detect Radio on a running radio the page has no install route for: said so, and the steps don't start", async () => {
@@ -390,6 +404,59 @@ test("a long list of features a preset lost is cut to a few, the rest behind a l
 	assert.doesNotMatch(p.text(), /\d more/);
 	await p.press("Edit Build", 300);
 	assert.match(p.text(), /Your current features\./);
+});
+
+test("Edit Build keeps its label and the changes, and Undo Changes is there only after a change", async () => {
+	const { p } = await updatePage({ gone: [] });
+	const buttons = () => [p.find("Edit Build").length, p.find("Undo Changes").length];
+	const back = () => p.press("Back", 300);
+	assert.deepEqual(buttons(), [1, 0]);
+	// opened and left without a change: the page is as it was
+	await p.press("Edit Build", 300);
+	await back();
+	assert.deepEqual(buttons(), [1, 0]);
+	assert.equal(p.find("Update").length, 1, "the update goes on without the build step");
+	assert.doesNotMatch(p.text(), /Custom/);
+	// a change stays, in the build line and when Edit Build is opened again
+	await p.press("Edit Build", 300);
+	await p.press("For amateur radio", 100);
+	await back();
+	assert.deepEqual(buttons(), [1, 1]);
+	assert.match(p.text(), /BuildAmateur/);
+	await p.press("Edit Build", 300);
+	await back();
+	assert.match(p.text(), /BuildAmateur/);
+	await p.press("Undo Changes", 300);
+	assert.deepEqual(buttons(), [1, 0]);
+	assert.match(p.text(), /BuildFull/);
+	assert.equal(p.find("Update").length, 1);
+	// a language picked there is a change too, and doesn't come back after Undo Changes
+	await p.press("Edit Build", 300);
+	const lang = p.root.all().find((e) => e.tagName === "SELECT");
+	lang.value = "es";
+	await lang.fire("change");
+	await back();
+	assert.deepEqual(buttons(), [1, 1]);
+	await p.press("Undo Changes", 300);
+	await p.press("Edit Build", 300);
+	await back();
+	assert.deepEqual(buttons(), [1, 0]);
+});
+
+test("Undo Changes after an edited build that left a language out: the radio's own build keeps the language", async () => {
+	const full = LEFT.radio.config.full, own = full.filter((n) => /^LANG_/.test(n));
+	assert.ok(own.length && own.some((n) => LEFT.radio.config.amateur.includes(n)), "a language in both presets");
+	// only the edited build is too big with its languages
+	const { p } = await updatePage({ gone: [], builds: true, tooBig: (on) => (on.length < full.length && own.some((n) => on.includes(n)) ? 30000 : 0) });
+	await p.press("Edit Build", 300);
+	await p.press("For amateur radio", 100);
+	await p.press("Build Firmware", 600);
+	assert.equal(allSent(p).length, 2, "asked again without the language");
+	await p.press("Back", 300);
+	await p.press("Undo Changes", 300);
+	await p.press("Update", 600);
+	assert.deepEqual(allSent(p)[2], [...full].sort());
+	assert.notEqual(p.step(), "Update", "built, and on to the next step");
 });
 
 test("Edit Build with a preset selected shows the presets alone, the features once Custom is picked", async () => {
