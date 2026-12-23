@@ -155,6 +155,8 @@ def _languages(meta, errors):
 				or not isinstance(name, str) or not name or entry.get("dir", "ltr") not in ("ltr", "rtl")):
 			errors.append('%s: languages[%d] needs a code ("es", "pt-BR"), a name and dir ltr or rtl' % (where, i))
 			continue
+		if not isinstance(entry.get("locale", ""), str):
+			errors.append("%s: languages[%d] locale: not a string" % (where, i))
 		if code not in first:
 			first[code] = i
 		elif code not in repeated:
@@ -193,9 +195,15 @@ def _catalogs(directory, errors):
 	base = read(default + ".json")
 	if base is None:
 		return
-	for key, text in base.items():
-		if not key.startswith("_") and not isinstance(text, str):
-			errors.append("site/i18n/%s.json %s: not a string" % (default, key))
+	sources = [(default + ".json", base)]
+	for code in codes:
+		name = code + ".overrides.json"
+		if os.path.isfile(os.path.join(directory, name)):
+			sources.append((name, read(name) or {}))	# its keys aren't in the default catalog
+	for name, texts in sources:
+		for key, text in texts.items():
+			if not key.startswith("_") and not isinstance(text, str):
+				errors.append("site/i18n/%s %s: not a string" % (name, key))
 
 	def translations():
 		for code in codes:
@@ -212,7 +220,7 @@ def check(directory=None):
 	a JSON object without duplicate keys. Language codes are unique and catalog texts are strings. A language other than
 	the default has only keys the default has (a plural form also where the default has that family: key.other), each
 	a string with the default's placeholders ({name}, {{...}}) and HTML tags. A plural form other than "other" may leave
-	{n} out ("one file")."""
+	{n} out ("one file"). <code>.overrides.json, when there is one, is an object with string texts too."""
 	out = []
 	loaded = _catalogs(directory, out)
 	if loaded is None:

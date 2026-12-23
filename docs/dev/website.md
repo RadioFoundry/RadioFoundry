@@ -274,12 +274,14 @@ translations.
 
 ### The check
 
-The site validator checks the following rules. A build treats catalog warnings as errors with `--strict`.
+Every build checks the catalogs against these rules before it uses them (`i18n.check()` in
+`site/rfoundrysite/i18n.py`). It warns about each problem, or with `--strict` lists them and stops. Without
+`--strict`, the build can still fail after the warning when a catalog is malformed.
 
-- Each catalog and `languages.json` must be a JSON object without duplicate keys.
+- `languages.json`, each catalog and each `<code>.overrides.json` must be a JSON object without duplicate keys.
 - All text values must be strings, including in the default catalog. The check ignores metadata keys starting with `_`.
 - The `languages` array in `languages.json` must include the default language. Each entry needs a unique code and a
-  nonempty name. The optional `dir` field accepts `ltr` or `rtl`.
+  nonempty name. The optional `dir` field accepts `ltr` or `rtl`, and the optional `locale` is a string.
 - A catalog other than English has only keys `en.json` has. A plural form counts when `en.json` has the family.
 - Each string keeps the English placeholders (`{name}`, `{{...}}`) and HTML tags. A plural form other than `other`
   may leave `{n}` out ("one file").

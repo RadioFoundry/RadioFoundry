@@ -6,6 +6,9 @@ Needs site/requirements.txt (tools/ci.sh runs it with the site build's Python).
 
     python3 site/tests/i18n_test.py
 """
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import re
@@ -14,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from rfoundrysite import build, i18n, repo  # noqa: E402
@@ -222,6 +226,49 @@ class Check(unittest.TestCase):
 					self.assertEqual(len(errors), 1)
 					self.assertIn(name + ".json", errors[0])
 					self.assertEqual(i18n.missing(tmp), [])
+
+	def test_overrides_and_locale(self):
+		meta = {"default": "en", "languages": [{"code": "en", "name": "English", "locale": "en-US"}, {"code": "es", "name": "Español"}]}
+		self.assertEqual(self.validate(meta, en={}, es={}, **{"es.overrides": {"_about": 1, "feature.FM.title": "FM"}}), ([], []))
+		for bad, problem in (([], "es.overrides.json: not an object"),
+				     ({"feature.FM.title": 7}, "es.overrides.json feature.FM.title: not a string")):
+			with self.subTest(overrides=bad):
+				errors, missing = self.validate(meta, en={}, es={}, **{"es.overrides": bad})
+				self.assertEqual(len(errors), 1)
+				self.assertIn(problem, errors[0])
+				self.assertEqual(missing, [])
+		for bad in (7, None):
+			with self.subTest(locale=bad):
+				errors, missing = self.validate({"default": "en", "languages": [{"code": "en", "name": "English", "locale": bad}]}, en={})
+				self.assertEqual(len(errors), 1)
+				self.assertIn("languages[0] locale", errors[0])
+
+	def test_strict_build_stops_at_a_catalog_problem(self):
+		def site(strict, extra):
+			with tempfile.TemporaryDirectory() as tmp:
+				return build.Site(os.path.join(tmp, "site"), "https://github.com/o/r", "main", strict=strict,
+						  log=lambda *a: None, i18n_dir=catalogs(tmp, extra))
+
+		self.assertEqual(site(True, {}).warnings, [])
+		for extra, problem in (([], "es.json: not an object"), ({"nav.radios": 7}, "es.json nav.radios: not a string"),
+				       ({"radio.description": "Una radio"}, "es.json radio.description: placeholders")):
+			with self.subTest(problem=problem), self.assertRaises(repo.SourceError) as e:
+				site(True, extra)
+			self.assertIn(problem, str(e.exception))
+		# without --strict, a catalog the site can be built with only warns
+		warnings = site(False, {"radio.description": "Una radio"}).warnings
+		self.assertEqual(len(warnings), 1)
+		self.assertIn("placeholders", warnings[0])
+
+	def test_strict_build_command(self):
+		spec = importlib.util.spec_from_file_location("site_build", repo.path("site", "build.py"))
+		command = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(command)
+		with tempfile.TemporaryDirectory() as tmp, mock.patch.object(i18n, "check", return_value=["es.json: not an object"]), \
+				contextlib.redirect_stderr(io.StringIO()) as err:
+			self.assertEqual(command.main(["--strict", "--out", os.path.join(tmp, "site")]), 1)
+			self.assertEqual(os.listdir(tmp), [])	# stopped before it wrote anything
+		self.assertIn("es.json: not an object", err.getvalue())
 
 
 class Plurals(unittest.TestCase):
