@@ -179,6 +179,11 @@ void wx4818n_gpio(wx4818n_t *c, uint8_t idx, bool on);
 void wx4818n_gpio_mask(wx4818n_t *c, uint16_t mask, uint16_t val);
 
 // ---- Jobs: a role's whole set-up in one call ----
+// The channel's receive and transmit bandwidth word (0x48). With the wide FM word a digital channel's receiver lets the
+// next channel through
+#define WX4818N_R48_NARROW	0x082Eu	// 12.5 kHz FM
+#define WX4818N_R48_WIDE	0x9826u	// 25 kHz FM
+#define WX4818N_R48_DIGITAL	0x09EEu
 // What differs between radios in them: the band table written before each path (0x53 steps), the channel's 0x48 by
 // bandwidth (then 0x49 = 0x704F, 0x43 = 0x1A40) and the analog microphone's level word (0x10)
 typedef struct {

@@ -624,7 +624,9 @@ static void test_gpio_status(void)
 // --- Jobs ---
 
 static const rfbus_regval_t job_band[] = { { 0x53, 0x773F }, { 0x43, 0x1A40 } };
-static const wx4818n_board_t job_board = { job_band, 2, 0x082E, 0x9826, 0x09EE, 0x25, NULL };
+static const wx4818n_board_t job_board = {
+	job_band, 2, WX4818N_R48_NARROW, WX4818N_R48_WIDE, WX4818N_R48_DIGITAL, 0x25, NULL
+};
 
 static void test_jobs(void)
 {

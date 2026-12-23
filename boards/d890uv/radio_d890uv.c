@@ -150,9 +150,6 @@ static const rfbus_regval_t trx_post[] = {
 };
 static const rfbus_regval_t trx_end[] = { { 0x19, 0x0381 }, { 0x59, 0x221C }, { 0x29, 0x1090 }, { 0x56, 0x0000 },
 					  { 0x3C, 0x00FC }, { 0x12, 0x20D8 }, { 0x13, 0x00EE } };
-#define R48_NARROW	0x082Eu
-#define R48_AIR		0x09EEu	// the digital transmit word: an air session's C4FM and NXDN peaks; FM keeps 0x082E
-#define R48_DIGITAL	0x9826u
 
 // The receive band tables: eight 0x53 words, then 0x42, 0x43 and 0x49, by band (300 MHz) and by whether the channel
 // is digital or narrow (sel)
@@ -801,7 +798,7 @@ static void fm_rx_words(wx4818n_t *c, bool wide)
 #if CONFIG_NET_USRP
 	host_level_set = h;
 #endif
-	rfbus_write(c->bus, 0x48, h ? R48_DIGITAL : R48_NARROW);
+	rfbus_write(c->bus, 0x48, h ? WX4818N_R48_WIDE : WX4818N_R48_NARROW);
 	wx4818n_enables(c, (wide ? R30_FM_WIDE : R30_FM_NARROW) & (h ? ~R30_FM_HOST_OFF : 0xFFFFu));
 	rfbus_write(c->bus, 0x44, h ? R44_RX : wide ? R44_FM_WIDE : R44_FM_NARROW);
 }
@@ -829,7 +826,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 	if (fm) {
 		fm_rx_words(c, wide);
 	} else {
-		rfbus_write(c->bus, 0x48, digital ? R48_DIGITAL : wide ? R48_AIR : R48_NARROW);
+		rfbus_write(c->bus, 0x48, digital || wide ? WX4818N_R48_DIGITAL : WX4818N_R48_NARROW);
 		wx4818n_enables(c, R30_SETUP);
 		rfbus_write(c->bus, 0x44, R44_RX);
 	}
@@ -1172,7 +1169,6 @@ uint32_t d890uv_burst_count(void)
 	return burst_count;
 }
 
-#define R48_DIGITAL_TX	0x09EEu
 #define R10_DMR_TX	0xA094u
 #define R11_DMR_TX	0x043Eu
 // The drive (0x31) for DMR: its low byte trims the outer deviation to the nominal 1944 Hz, per band (one step is about
@@ -1206,7 +1202,7 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 	wx4818n_path(c, true, true);
 	wx4818n_mode(c, true);
 	wx4818n_tune(c, trimmed(hz));
-	rfbus_write(c->bus, 0x48, R48_DIGITAL_TX);
+	rfbus_write(c->bus, 0x48, WX4818N_R48_DIGITAL);
 	band_tables(c, hz, true);
 	// The baseband's modulation comes in on the microphone input: 0x11's low bits are its level (a step is about
 	// 15 % of the deviation; 0x043E with the 0x31 drive sets the outer symbols). The digital receive words (0x10 0xA3E0,
@@ -1300,7 +1296,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	wx4818n_path(c, true, false);
 	wx4818n_mode(c, false);
 	wx4818n_tune(c, trimmed(hz) + (air ? AIR_TX_SHIFT_HZ : 0u));
-	rfbus_write(c->bus, 0x48, air ? R48_AIR : R48_NARROW);
+	// An air session's C4FM and NXDN peaks need the digital word; FM keeps the narrow one
+	rfbus_write(c->bus, 0x48, air ? WX4818N_R48_DIGITAL : WX4818N_R48_NARROW);
 	band_tables(c, hz, false);
 	wx4818n_compander(c, wide && !air, true);
 	rfbus_write(c->bus, 0x10, air ? WX4818N_R10_LINE : wide ? R10_MIC_WIDE : R10_MIC_NARROW);
