@@ -21,6 +21,10 @@
 typedef struct {
 	uint16_t attack_ms;	// a signal this long before the relay keys: no key-up on a noise burst
 	uint16_t hang_ms;	// keyed on after the source ends, so a flutter doesn't drop the transmitter
+	// A signal at the squelch's edge comes and goes, and would key the transmitter each time. It is taken after a longer
+	// time, and held over longer dips once it is relayed. 0: as attack_ms and hang_ms
+	uint16_t attack_weak_ms;
+	uint16_t hang_weak_ms;
 	uint16_t settle_ms;	// after a key-up or an unkey: the receivers retune, their readings don't count
 	uint16_t guard_ms;	// after a relay: its transmit channel isn't taken (the far repeater's hang time)
 	uint16_t clear_ms;	// quiet this long ends a channel's lock-out
@@ -54,6 +58,7 @@ typedef struct {
 	uint8_t src;			// the channel relayed, 0 or 1
 	xband_end_t last_end;
 	uint32_t key_ms, lost_ms, settle_from;
+	uint32_t strong_ms;	// relaying: when the source was last strong
 	bool settling;
 	struct {
 		uint32_t since;		// heard (or, locked, quiet) since
@@ -66,8 +71,11 @@ typedef struct {
 
 // Listening from now on. False, and nothing on: a set-up with no time-out
 bool xband_start(xband_t *x, const xband_cfg_t *cfg, uint32_t now);
-// Every poll. heard: a signal the channel's own squelch and tone let through. While keyed only heard[src] is read
-xband_act_t xband_step(xband_t *x, const bool heard[2], uint32_t now);
+// Every poll. heard: a signal the channel's own squelch and tone let through; strong: and well over that squelch. While
+// keyed only src's are read
+xband_act_t xband_step(xband_t *x, const bool heard[2], const bool strong[2], uint32_t now);
+// The radio sent something else on channel dst (its ID) and stopped now: dst isn't taken for guard_ms, as after a relay
+void xband_sent(xband_t *x, uint8_t dst, uint32_t now);
 // The answer to XBAND_KEY when the radio did not key: that channel is locked out until it is quiet
 void xband_refused(xband_t *x, uint32_t now);
 // Off. XBAND_UNKEY when it was keyed

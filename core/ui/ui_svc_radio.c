@@ -392,6 +392,25 @@ uint8_t ui_svc_receivers(void)
 	return board.rx2 != NULL ? 2 : 1;
 }
 
+bool ui_svc_xband_can(void)
+{
+	return CONFIG_CROSSBAND && board.rx2 != NULL && board.rx2->relay != NULL;
+}
+
+void ui_svc_xband(uint8_t mode)
+{
+	radio_req_xband(mode);
+}
+
+bool ui_svc_xband_id_ok(void)
+{
+#if CONFIG_CROSSBAND
+	return radio_xband_id_ok();
+#else
+	return false;
+#endif
+}
+
 // Each pane's own receiver: the main one on the selected pane, the second on the other. False while the second
 // receiver doesn't have its channel (down, or not yet): the screens then show the main receiver alone. The main
 // receiver's state comes from the UI task's own copy of the view (v), not a fresh one: a second copy here is 700 bytes
@@ -599,7 +618,7 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.sfr_rx = (uint8_t)(v16 > 2 ? 0 : v16);
 		break;
 #endif
-#if CONFIG_SFR
+#if CONFIG_SFR || CONFIG_CROSSBAND
 	case UI_SET_SFR_CWID:		// off, 5, 10, 15 or 30 min (radio_cwid.h)
 		rs.sfr_cwid = (uint8_t)(v16 >= RADIO_CWID_CODES ? 0 : v16);
 		break;

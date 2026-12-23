@@ -49,6 +49,7 @@ static struct {
 	int rx_calls;
 	int tx_calls;
 	uint32_t tx_hz;
+	subtone_t tx_tone;
 	int tx_off_calls;
 	bool audio;
 	bool led[3];
@@ -115,7 +116,7 @@ static bool r_tx(uint32_t hz, radio_bw_t bw, uint8_t p, const subtone_t *t)
 {
 	(void)bw;
 	(void)p;
-	(void)t;
+	hw.tx_tone = *t;
 	hw.tx_calls++;
 	hw.tx_hz = hz;
 	return true;
@@ -3583,6 +3584,300 @@ static void test_dual_rx2_talk(void)
 	CHECK(!sm.view.rx2 && !r2.on);
 	board.rx2 = NULL;
 }
+
+#if CONFIG_CROSSBAND
+// Crossband repeat (core/radio/xband.c, radio_sm.c): dual watch on two bands, each channel's calls sent on the other
+static int relays_on, relay_bad;
+static bool relay_now;
+static bool r2_relay(bool on)
+{
+	relay_bad += on && hw.tx_calls != hw.tx_off_calls;	// asked for before keying, never during
+	relays_on += on;
+	relay_now = on;
+	return true;
+}
+static const hal_rx2_t fake_relay = { .tune = r2_tune, .stop = r2_stop, .status = r2_status, .audio = r2_audio,
+				      .relay = r2_relay };
+static void set_tot_10(radio_settings_t *s) { s->tot_s = 10; }
+
+static void xband_begin(uint32_t far_hz)
+{
+	start();
+	add(8, "Far", far_hz, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Far zone");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	memset(&r2, 0, sizeof(r2));
+	r2.up = true;
+	board.rx2 = &fake_relay;
+	relay_now = false;
+	const radio_dual_ref_t home = { false, 0, 0 }, far = { false, 1, 0 };
+	dual(home, far, 0);
+	CHECK(sm.view.rx2 && on_ref(home) && r2.t.rx_hz == far_hz);
+}
+
+static void set_cwid_10(radio_settings_t *s) { s->sfr_cwid = 2; }
+// Runs until a callsign has been keyed or ms passed: true and the frequency it went out on. down: ms the tone was on
+static bool xband_wait_id(uint32_t ms, uint32_t *hz, int *down)
+{
+	uint16_t n = sm.view.xband_ids;
+	*down = 0;
+	for (uint32_t t = 0; t < ms && sm.view.xband_ids == n; t += 5) {
+		run(5);
+		if (sm.view.xband_id) {
+			*hz = hw.tx_hz;
+			*down += hw.key_down ? 5 : 0;
+			CHECK(sm.view.state == RS_TX && !relay_now);
+		}
+	}
+	return sm.view.xband_ids != n;
+}
+
+static void test_xband(void)
+{
+	const radio_dual_ref_t home = { false, 0, 0 }, far = { false, 1, 0 };
+
+	// Off until asked for
+	xband_begin(445900000);
+	r2.active = true;
+	run(2000);
+	CHECK(hw.tx_calls == 0 && !sm.view.xband_on);
+	r2.active = false;
+	run(200);
+	req(RREQ_XBAND, 1);
+	run(1000);
+	CHECK(sm.view.xband_on && sm.view.xband == XBAND_IDLE && hw.tx_calls == 0);
+
+	// The other channel's call goes out on the selected one, and ends a hang after it
+	r2.active = true;
+	run(100);
+	CHECK(hw.tx_calls == 0);		// a burst that short keys nothing
+	run(200);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && hw.tx_hz == 146520000 && relay_now && relay_bad == 0);
+	CHECK(sm.view.xband == XBAND_RELAY && sm.view.xband_src == 1 && r2.on && r2.t.rx_hz == 445900000);
+	run(3000);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	r2.active = false;
+	run(200);
+	CHECK(sm.view.state == RS_TX);		// the hang rides a flutter out
+	r2.active = true;
+	run(300);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
+	r2.active = false;
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == hw.tx_off_calls && !relay_now && !sm.ptt);
+	CHECK(sm.view.xband_end == XBAND_END_SOURCE && sm.view.xband_count == 1);
+
+	// The selected channel's call: not within the guard after a relay onto it, then the two swap and it goes out on the
+	// other one
+	signal_on(0, 146520000, 10, no_tone);
+	run(800);
+	CHECK(hw.tx_calls == 1 && on_ref(home));
+	for (int i = 0; i < 300 && sm.view.state != RS_TX; i++) {
+		run(5);
+	}
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 2 && hw.tx_hz == 445900000 && on_ref(far) && sm.view.dual_sel == 1);
+	CHECK(r2.t.rx_hz == 146520000 && relay_now && relay_bad == 0);
+	r2.active = true;	// the second receiver hears it now
+	run(2000);
+	CHECK(sm.view.state == RS_TX && hw.tx_calls == 2);
+	r2.active = false;
+	signal_on(0, 146520000, 90, no_tone);
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == hw.tx_off_calls && !relay_now);
+
+	// The operator's PTT ends a relay at once and keys with the microphone; the relay comes back after it
+	run(2000);
+	r2.active = true;
+	run(400);
+	CHECK(sm.view.state == RS_TX && relay_now && hw.tx_calls == 3);
+	req(RREQ_PTT, 0);		// a stray release is not the relay's
+	CHECK(sm.view.state == RS_TX && relay_now);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && !relay_now && hw.tx_calls == 4 && hw.tx_off_calls == 3);
+	run(1000);
+	CHECK(!relay_now && hw.tx_calls == 4);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(relay_now && hw.tx_calls == 5);
+
+	// Switched off in a relay: off the air at once
+	req(RREQ_XBAND, 0);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == hw.tx_off_calls && !relay_now && !sm.view.xband_on);
+	run(3000);
+	CHECK(hw.tx_calls == 5);
+
+	// The watch stopped: off, and not back with the next one
+	r2.active = false;
+	req(RREQ_XBAND, 1);
+	run(500);
+	dual_stop();
+	run(500);
+	CHECK(sm.view.xband == XBAND_OFF && !sm.view.xband_on);
+	req(RREQ_XBAND, 1);
+	CHECK(!sm.view.xband_on);		// only in a watch
+	dual(home, far, 0);
+	r2.active = true;
+	run(1500);
+	CHECK(sm.view.xband == XBAND_OFF && hw.tx_calls == 5);
+	r2.active = false;
+	run(200);
+	req(RREQ_XBAND, 1);
+	run(500);
+	CHECK(sm.view.xband == XBAND_IDLE);
+	// The second receiver gone in a relay: off the air
+	r2.active = true;
+	run(500);
+	CHECK(sm.view.state == RS_TX && relay_now);
+	r2.up = false;
+	run(60);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == hw.tx_off_calls && !relay_now);
+	CHECK(relay_bad == 0);
+
+	// A carrier that never ends: the channel's time-out, then silence until it has been quiet
+	xband_begin(445900000);
+	settings(set_tot_10);
+	req(RREQ_XBAND, 1);
+	run(500);
+	r2.active = true;
+	run(1000);
+	CHECK(sm.view.state == RS_TX);
+	run(10000);
+	CHECK(sm.view.state != RS_TX && hw.tx_calls == 1 && hw.tx_off_calls == 1 && sm.view.xband_end == XBAND_END_TIMEOUT);
+	run(20000);
+	CHECK(hw.tx_calls == 1);
+	r2.active = false;
+	run(2500);
+	r2.active = true;
+	run(500);
+	CHECK(hw.tx_calls == 2);
+	req(RREQ_XBAND, 0);
+
+	// Refused by the transmit checks (receive only): not keyed, and not tried again while the carrier lasts
+	xband_begin(445900000);
+	chans[1].rx_only = true;
+	req(RREQ_ZONE_POS, 0);
+	dual(home, far, 0);
+	req(RREQ_XBAND, 1);
+	r2.active = true;
+	run(5000);
+	CHECK(hw.tx_calls == 0 && sm.view.state != RS_TX && !sm.ptt && !relay_now && sm.view.xband_end == XBAND_END_REFUSED);
+
+	// Tones only: a channel with no RX tone is not relayed, one with it is, and the selected channel's TX tone goes out
+	xband_begin(445900000);
+	req(RREQ_XBAND, RADIO_XBAND_TONES);
+	r2.active = true;
+	run(3000);
+	CHECK(hw.tx_calls == 0 && sm.view.xband == XBAND_IDLE && sm.view.xband_on == RADIO_XBAND_TONES);
+	r2.active = false;
+	chans[8].rx_tone = (subtone_t){ TONE_CTCSS, 1000 };
+	chans[1].tx_tone = (subtone_t){ TONE_CTCSS, 885 };
+	dual_stop();
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	dual(home, far, 0);
+	req(RREQ_XBAND, RADIO_XBAND_TONES);
+	run(500);
+	r2.active = true;
+	run(500);
+	CHECK(hw.tx_calls == 1 && sm.view.state == RS_TX && r2.t.rx_tone.value == 1000 && hw.tx_tone.value == 885);
+	req(RREQ_XBAND, RADIO_XBAND_MODES);	// not a mode: off
+	CHECK(!sm.view.xband_on && sm.view.state != RS_TX);
+
+	// The callsign ID: off by default, then on each channel the relay sent on, once it is quiet
+	uint32_t hz = 0;
+	int down;
+	xband_begin(445900000);
+	req(RREQ_XBAND, RADIO_XBAND_ON);
+	r2.active = true;
+	run(3000);
+	r2.active = false;
+	CHECK(!xband_wait_id(700000, &hz, &down) && hw.tx_calls == 1);
+	xband_begin(445900000);
+	settings(set_cwid_10);
+	req(RREQ_XBAND, RADIO_XBAND_ON);
+	CHECK(!xband_wait_id(700000, &hz, &down));	// nothing sent: nothing to identify
+	r2.active = true;
+	run(3000);
+	CHECK(hw.tx_calls == 1 && !sm.view.xband_id);
+	r2.active = false;
+	run(1500);
+	CHECK(!sm.view.xband_id);
+	CHECK(xband_wait_id(10000, &hz, &down) && hz == 146520000 && hw.tx_calls == 2 && hw.tx_off_calls == 2);
+	// --.- ----- - . ... - : 10 dashes, 6 dots, at 20 WPM 60 ms a dot
+	CHECK(down >= 36 * 60 - 60 && down <= 36 * 60 + 60);
+	CHECK(sm.view.state == RS_IDLE && sm.view.xband == XBAND_IDLE && on_ref(home));
+	// More talk within the interval: not again until it has passed, and then without new talk
+	r2.active = true;
+	run(3000);
+	r2.active = false;
+	CHECK(!xband_wait_id(580000, &hz, &down));
+	CHECK(xband_wait_id(30000, &hz, &down) && hz == 146520000);
+	CHECK(!xband_wait_id(700000, &hz, &down));
+	// The other way too: each channel has its own, and never over a signal
+	signal_on(0, 146520000, 10, no_tone);
+	for (int i = 0; i < 300 && sm.view.state != RS_TX; i++) {
+		run(5);
+	}
+	CHECK(hw.tx_hz == 445900000 && relay_now);
+	r2.active = true;
+	run(2000);
+	r2.active = false;
+	signal_on(0, 146520000, 90, no_tone);
+	run(1000);
+	signal_on(0, 445900000, 10, no_tone);
+	req(RREQ_PTT, 1);			// (the operator talks meanwhile: no ID then either)
+	CHECK(!xband_wait_id(5000, &hz, &down));
+	req(RREQ_PTT, 0);
+	signal_on(0, 445900000, 90, no_tone);
+	CHECK(xband_wait_id(10000, &hz, &down) && hz == 445900000);
+	// The operator's PTT cuts one, and switching crossband off does
+	req(RREQ_XBAND, RADIO_XBAND_OFF);
+	req(RREQ_XBAND, RADIO_XBAND_ON);
+	run(3000);
+	r2.active = true;
+	run(2000);
+	r2.active = false;
+	int cut = sm.view.xband_ids;
+	for (int i = 0; i < 2000 && !sm.view.xband_id; i++) {
+		run(5);
+	}
+	CHECK(sm.view.xband_id);
+	run(700);
+	int calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(!sm.view.xband_id && sm.view.state == RS_TX && hw.tx_calls == calls + 1 && hw.tone_hz == 0 && sm.view.xband_ids == cut);
+	req(RREQ_PTT, 0);
+	req(RREQ_XBAND, RADIO_XBAND_OFF);
+	req(RREQ_XBAND, RADIO_XBAND_ON);
+	run(3000);
+	r2.active = true;
+	run(2000);
+	r2.active = false;
+	for (int i = 0; i < 2000 && !sm.view.xband_id; i++) {
+		run(5);
+	}
+	CHECK(sm.view.xband_id);
+	req(RREQ_XBAND, RADIO_XBAND_OFF);
+	CHECK(!sm.view.xband_id && sm.view.state != RS_TX && hw.tx_calls == hw.tx_off_calls);
+
+	// Both channels on one band: never
+	xband_begin(146940000);
+	req(RREQ_XBAND, 1);
+	r2.active = true;
+	run(5000);
+	CHECK(hw.tx_calls == 0 && sm.view.xband == XBAND_OFF);
+
+	// A radio whose second receiver can't relay
+	xband_begin(445900000);
+	board.rx2 = &fake_rx2;
+	req(RREQ_XBAND, 1);
+	CHECK(!sm.view.xband_on);
+	board.rx2 = NULL;
+}
+#endif
 #else
 // Without it: the debug link's dual watch in the current zone, which PTT ends as any scan; radio_req_dual does nothing
 static void test_dual_watch(void)
@@ -6146,6 +6441,9 @@ int main(void)
 	test_dual_rx2();
 	test_dual_rx2_sense();
 	test_dual_rx2_talk();
+#if CONFIG_CROSSBAND
+	test_xband();
+#endif
 #endif
 	test_tot_and_beeps();
 	test_beep_follows_volume();

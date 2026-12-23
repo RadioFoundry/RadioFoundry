@@ -5227,6 +5227,10 @@ static bool rx2_engage(radio_sm_t *sm, uint32_t now_ms)
 		scan_tuned(&sm->scan, now_ms);
 	}
 	sm->dual_at = sm->dual_sel;
+#if CONFIG_CROSSBAND
+	sm->rx2_hz = t.rx_hz;
+	sm->rx2_toned = t.rx_tone.type != TONE_NONE;
+#endif
 	sm->rx2_on = true;
 	sm->rx2_look = false;
 	sm->rx2_relook = true;
@@ -5313,6 +5317,10 @@ static bool rx2_service(radio_sm_t *sm, uint32_t now_ms)
 		sm->rx2_refresh_ms = now_ms;
 		if (rx2_settings(sm, (uint8_t)!sm->dual_sel, &t)) {
 			board.rx2->tune(&t);	// a codeplug edit or a squelch change; the same settings again send nothing
+#if CONFIG_CROSSBAND
+			sm->rx2_hz = t.rx_hz;
+			sm->rx2_toned = t.rx_tone.type != TONE_NONE;
+#endif
 		}
 	}
 	if (st.sense) {
@@ -8766,7 +8774,7 @@ static void clamp_settings(radio_settings_t *s)
 	} else if (s->sfr_rx == 2 && !CONFIG_SFR) {
 		s->sfr_rx = 1;
 	}
-	if (s->sfr_cwid > 4 || !CONFIG_SFR) {
+	if (s->sfr_cwid > 4 || !(CONFIG_SFR || CONFIG_CROSSBAND)) {
 		s->sfr_cwid = 0;
 	}
 }
@@ -9775,8 +9783,308 @@ static void vfo_step_size_request(radio_sm_t *sm, const radio_req_t *req, uint32
 	}
 }
 
+#if CONFIG_CROSSBAND
+// --- Crossband repeat (xband.h decides) ---
+// It needs dual watch with both receivers on, one channel on each side of 300 MHz, both FM. A relay is a PTT on the
+// selected channel, with all of its checks and its time-out, fed by the second receiver (hal_rx2_t.relay). What the
+// selected channel hears is relayed after the two swap: the selection moves to the channel that transmits, and stays.
+// The operator's PTT comes first and talks with the microphone
+
+#define XBAND_SPLIT_HZ		300000000u
+#define XBAND_ATTACK_MS		150u
+#define XBAND_HANG_MS		300u
+#define XBAND_ATTACK_WEAK_MS	1000u
+#define XBAND_HANG_WEAK_MS	1200u
+#define XBAND_STRONG_DB		8	// this far under the noise reading that opens the squelch
+#define XBAND_ID_LEAD_MS	500u	// a silent carrier before the callsign, and after it
+#define XBAND_ID_TAIL_MS	200u
+#define XBAND_SETTLE_MS		300u
+#define XBAND_GUARD_MS		1500u
+#define XBAND_CLEAR_MS		2000u
+#define XBAND_TOT_S		180u	// the longest relay when the channel's time-out is longer or off
+
+static void xband_publish(radio_sm_t *sm)
+{
+	if (sm->view.xband != sm->xb.state || sm->view.xband_on != sm->xb_on || sm->view.xband_src != sm->xb.src ||
+	    sm->view.xband_end != sm->xb.last_end) {
+		sm->view.xband = (uint8_t)sm->xb.state;
+		sm->view.xband_on = sm->xb_on;
+		sm->view.xband_src = sm->xb.src;
+		sm->view.xband_end = (uint8_t)sm->xb.last_end;
+		changed(sm);
+	}
+}
+
+static void xband_id_tone(radio_sm_t *sm, bool down)
+{
+	sm->xb_id_key = down;
+	if (board.radio->tx_tone_key == NULL || !board.radio->tx_tone_key(down)) {
+		board.radio->tx_tone(down ? sm->xb_id_hz : 0);
+	}
+}
+
+// The relay lets go of PTT. now: off the air at once, no sub-audio tail (the operator keys next, or it was stopped)
+static void xband_unkey(radio_sm_t *sm, bool now, uint32_t now_ms)
+{
+	if (!sm->xb_keyed) {
+		return;
+	}
+	sm->xb_keyed = false;
+	ptt_release(sm, false, now_ms);
+	if (now && sm->view.state == RS_TX) {
+		fm_tx_end(sm, false, now_ms);
+	}
+	board.rx2->relay(false);
+}
+
+// --- The callsign ID: Morse on each channel the relay transmitted on, 2 s after the last call, then every interval
+// (Settings: radio_settings_t.sfr_cwid, the SFR repeater's too), off by default. Keyed as the relay is, by the core's
+// checks, at the channel's power and with its tone ---
+enum { XB_ID_OFF, XB_ID_KEYING, XB_ID_TAIL };
+
+static void xband_id_end(radio_sm_t *sm, bool sent, uint32_t now_ms)
+{
+	if (sm->xb_id == XB_ID_OFF) {
+		return;
+	}
+	sm->xb_id = XB_ID_OFF;
+	sm->view.xband_id = false;
+	board.radio->tx_tone(0);
+	fm_tx_end(sm, false, now_ms);
+	xband_sent(&sm->xb, sm->dual_sel, now_ms);
+	if (sent) {
+		sm->view.xband_ids++;
+	}
+	changed(sm);
+}
+
+static void xband_id_start(radio_sm_t *sm, uint8_t side, uint32_t now_ms)
+{
+	char text[RADIO_CWID_CALL_MAX + 1u];
+	uint8_t n = radio_cwid_callsign(sm->radio_name, text, sizeof(text));
+	settings_t *st = &st_copy;
+
+	radio_cwid_sent(&sm->xb_cwid[side], now_ms);
+	if (n == 0 || board.radio->tx_tone == NULL) {
+		return;		// the menu refuses it without a callsign; the name went since
+	}
+	if (side != sm->dual_sel) {
+		const radio_dual_ref_t ref[2] = { sm->dual[0], sm->dual[1] };
+		dual_start(sm, ref, side, now_ms);
+		if (!sm->rx2_on || side != sm->dual_sel) {
+			return;
+		}
+	}
+	if (tx_check(sm) != TXDENY_NONE) {
+		return;
+	}
+	settings_read(st);
+	uint8_t wpm = st->cw_wpm >= MORSE_WPM_MIN && st->cw_wpm <= MORSE_WPM_MAX ? st->cw_wpm : MORSE_WPM_DEFAULT;
+	sm->xb_id_hz = st->cw_tone_hz >= 300 && st->cw_tone_hz <= 2500 ? st->cw_tone_hz : MORSE_TONE_HZ_DEFAULT;
+	const channel_t *ch = &sm->view.ch;
+	end_reception(sm, now_ms);
+	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &ch->tx_tone)) {
+		return;
+	}
+	sm->xb_id = XB_ID_KEYING;
+	sm->xb_id_key = false;
+	sm->view.state = RS_TX;
+	sm->view.tx_auto = true;
+	sm->view.xband_id = true;
+	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+	sm->view.tx_elapsed_ms = 0;
+	sm->tx_start_ms = now_ms;
+	outputs(sm);
+	if (!board.radio->tx_tone(sm->xb_id_hz)) {
+		xband_id_end(sm, false, now_ms);
+		return;
+	}
+	xband_id_tone(sm, false);
+	morse_start(&sm->xb_morse, text, n, wpm, now_ms + XBAND_ID_LEAD_MS);
+	changed(sm);
+}
+
+// Every RADIO_TICK_MS
+static void xband_id_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->xb_id == XB_ID_OFF) {
+		return;
+	}
+	if (sm->view.state != RS_TX || !sm->xb_on) {	// something else took the transmitter off, or crossband went off
+		xband_id_end(sm, false, now_ms);
+	} else if (sm->xb_id == XB_ID_TAIL) {
+		if (now_ms - sm->xb_id_ms >= XBAND_ID_TAIL_MS) {
+			xband_id_end(sm, true, now_ms);
+		}
+	} else {
+		bool key = morse_poll(&sm->xb_morse, now_ms);
+		if (key != sm->xb_id_key) {
+			xband_id_tone(sm, key);
+		}
+		if (sm->xb_morse.done) {
+			sm->xb_id = XB_ID_TAIL;
+			sm->xb_id_ms = now_ms;
+		}
+	}
+}
+
+// Idle: the ID where it is due. Never over a signal on either channel
+static bool xband_id_service(radio_sm_t *sm, const bool heard[2], uint32_t now_ms)
+{
+	bool busy = xband_keyed(&sm->xb);
+	uint32_t interval = radio_cwid_interval_ms(sm->set.sfr_cwid);
+
+	if (busy) {
+		(void)radio_cwid_due(&sm->xb_cwid[sm->xb.src ^ 1u], interval, true, now_ms);
+		sm->xb_cwid[sm->xb.src].last_busy_ms = now_ms;	// the other one waits for the end of the talk too
+		return false;
+	}
+	for (uint8_t i = 0; i < 2; i++) {
+		if (heard[0] || heard[1] || sm->view.state != RS_IDLE) {
+			sm->xb_cwid[i].last_busy_ms = now_ms;
+		} else if (radio_cwid_due(&sm->xb_cwid[i], interval, false, now_ms)) {
+			xband_id_start(sm, i, now_ms);
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool xband_can(const radio_sm_t *sm, const rx2_status_t *st)
+{
+	return dual_running(sm) && sm->rx2_on && st->up && st->tuned && !st->sense && !sm->hotspot &&
+	       sm->view.ch.mode == RADIO_MODE_FM && !sm->view.monitor && !sm->view.am && !sm->view.bcast &&
+	       sm->dual_at == sm->dual_sel && (sm->view.ch.rx_hz < XBAND_SPLIT_HZ) != (sm->rx2_hz < XBAND_SPLIT_HZ) &&
+	       (sm->view.ch.tx_hz < XBAND_SPLIT_HZ) == (sm->view.ch.rx_hz < XBAND_SPLIT_HZ);
+}
+
+static bool xband_key(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (sm->xb.src == sm->dual_sel) {
+		const radio_dual_ref_t ref[2] = { sm->dual[0], sm->dual[1] };
+		dual_start(sm, ref, (uint8_t)!sm->dual_sel, now_ms);
+		if (!sm->rx2_on || sm->xb.src == sm->dual_sel) {
+			return false;
+		}
+	}
+	if (!board.rx2->relay(true)) {
+		return false;
+	}
+	ptt_down(sm, now_ms);
+	sm->xb_keyed = sm->ptt;
+	if (sm->view.state != RS_TX) {
+		xband_unkey(sm, true, now_ms);
+		board.rx2->relay(false);
+		return false;
+	}
+	sm->view.xband_count++;
+	return true;
+}
+
+static void xband_request(radio_sm_t *sm, int32_t arg, uint32_t now_ms);
+
+// Every poll, after the receivers' states are in
+static void xband_service(radio_sm_t *sm, uint32_t now_ms)
+{
+	rx2_status_t st;
+	bool heard[2];
+
+	if (!sm->xb_on || sm->xb_id != XB_ID_OFF) {
+		return;
+	}
+	if (!sm->xb_keyed) {
+		if (sm->ptt) {
+			(void)xband_stop(&sm->xb);	// the operator talks: listening starts over when they end
+			xband_publish(sm);
+			return;
+		}
+		if (sm->view.state == RS_TX) {
+			return;		// a sub-audio tail, or the radio's own transmission
+		}
+	}
+	if (!dual_running(sm)) {
+		xband_request(sm, RADIO_XBAND_OFF, now_ms);	// the watch ended: not back by itself with the next one
+		return;
+	}
+	board.rx2->status(&st);
+	if (!xband_can(sm, &st)) {
+		(void)xband_stop(&sm->xb);
+		xband_unkey(sm, true, now_ms);
+		xband_publish(sm);
+		return;
+	}
+	if (sm->xb.state == XBAND_OFF) {
+		uint32_t tot = sm->view.tot_s != 0 && sm->view.tot_s < XBAND_TOT_S ? sm->view.tot_s : XBAND_TOT_S;
+		const xband_cfg_t cfg = {
+			.attack_ms = XBAND_ATTACK_MS, .hang_ms = XBAND_HANG_MS, .settle_ms = XBAND_SETTLE_MS,
+			.attack_weak_ms = XBAND_ATTACK_WEAK_MS, .hang_weak_ms = XBAND_HANG_WEAK_MS, .guard_ms = XBAND_GUARD_MS, .clear_ms = XBAND_CLEAR_MS, .tot_ms = tot * 1000u,
+		};
+		(void)xband_start(&sm->xb, &cfg, now_ms);
+	}
+	if (sm->xb_keyed && sm->view.state != RS_TX) {	// something else ended the transmission
+		xband_unkey(sm, true, now_ms);
+		xband_refused(&sm->xb, now_ms);
+		xband_publish(sm);
+		return;
+	}
+	bool any = sm->xb_on != RADIO_XBAND_TONES;
+	heard[sm->dual_sel] = sm->view.state == RS_RX && (any || sm->view.ch.rx_tone.type != TONE_NONE);
+	heard[!sm->dual_sel] = st.active && (any || sm->rx2_toned);
+	int strong_below = (int)radio_squelch_open_below(sm->view.squelch) - XBAND_STRONG_DB;
+	bool strong[2];
+	strong[sm->dual_sel] = sm->view.noise < strong_below;
+	strong[!sm->dual_sel] = st.noise < strong_below;
+	if (xband_id_service(sm, heard, now_ms)) {
+		xband_publish(sm);
+		return;
+	}
+	switch (xband_step(&sm->xb, heard, strong, now_ms)) {
+	case XBAND_KEY:
+		if (!xband_key(sm, now_ms)) {
+			xband_refused(&sm->xb, now_ms);
+		}
+		break;
+	case XBAND_UNKEY:
+		xband_unkey(sm, false, now_ms);
+		break;
+	default:
+		break;
+	}
+	xband_publish(sm);
+}
+
+static void xband_request(radio_sm_t *sm, int32_t arg, uint32_t now_ms)
+{
+	uint8_t on = arg > 0 && arg < RADIO_XBAND_MODES && board.rx2 != NULL && board.rx2->relay != NULL && dual_running(sm) ?
+			     (uint8_t)arg : RADIO_XBAND_OFF;
+	if (on == RADIO_XBAND_OFF) {
+		xband_id_end(sm, false, now_ms);
+		(void)xband_stop(&sm->xb);
+		xband_unkey(sm, true, now_ms);
+	} else if (!sm->xb_on) {
+		sm->view.xband_count = 0;
+		sm->view.xband_ids = 0;
+		memset(sm->xb_cwid, 0, sizeof(sm->xb_cwid));
+	}
+	sm->xb_on = on;
+	xband_publish(sm);
+}
+#endif
+
 static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+#if CONFIG_CROSSBAND
+	if (sm->xb_id != XB_ID_OFF && req->arg != 0) {
+		xband_id_end(sm, false, now_ms);	// the operator talks: they say who they are
+	}
+	if (sm->xb_keyed) {
+		if (req->arg == 0) {
+			return;		// not a PTT the operator holds
+		}
+		(void)xband_stop(&sm->xb);
+		xband_unkey(sm, true, now_ms);
+	}
+#endif
 #if CONFIG_SATELLITE_TLE && CONFIG_FM_TX_TONES
 	if (sm->satellite_arm_active) {
 		return;	// Keep the operator-requested arm burst at its full duration
@@ -10452,6 +10760,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 		break;
 	case RREQ_DMR_TS: dmr_set_timeslot(sm, req->arg, busy); break;
 	case RREQ_DMR_CC: dmr_cc_request(sm, req, busy); break;
+#if CONFIG_CROSSBAND
+	case RREQ_XBAND: xband_request(sm, req->arg, now_ms); break;
+#endif
 #if CONFIG_SFR
 	case RREQ_VFO_SFR: vfo_sfr_request(sm, req, busy, now_ms); break;
 #endif
@@ -11131,6 +11442,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #endif
+#if CONFIG_CROSSBAND
+	xband_service(sm, now_ms);
+#endif
 #if CONFIG_VOX
 	vox_poll(sm, now_ms);
 	if (vox_enabled(sm) != sm->view.vox_on) {
@@ -11385,6 +11699,9 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #if RADIO_SM_CW
 	cw_service(sm, now_ms);
 #endif
+#if CONFIG_CROSSBAND
+	xband_id_tick(sm, now_ms);
+#endif
 #if CONFIG_DMR
 	if (sm->dmr_running) {
 		dmr_call_poll(now_ms);
@@ -11439,3 +11756,19 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	satellite_apply_pending(sm, now_ms);
 #endif
 }
+
+#if CONFIG_CROSSBAND
+bool radio_xband_id_ok(void)
+{
+	char text[RADIO_CWID_CALL_MAX + 1u];
+	codeplug_dmr_settings_t gs;
+	static settings_t st;	// too large for a task's stack; the UI task alone asks
+
+	settings_read(&st);
+	codeplug_dmr_settings(&gs);
+	char name[CODEPLUG_RADIO_NAME_LEN + 1];
+	memset(name, 0, sizeof(name));
+	memcpy(name, st.radio_name[0] != '\0' ? st.radio_name : gs.radio_name, CODEPLUG_RADIO_NAME_LEN);
+	return radio_cwid_callsign(name, text, sizeof(text)) != 0;
+}
+#endif

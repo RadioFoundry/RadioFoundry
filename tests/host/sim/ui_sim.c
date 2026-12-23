@@ -775,14 +775,20 @@ bool ui_svc_codeplug_answer(uint8_t answer)
 // The settings past the stub's RAM table (UI_SET_RAM_COUNT): the firmware keeps them in the codeplug
 // (ui_svc_storage.c); here they are plain values
 static int32_t sim_late[UI_SET_COUNT - UI_SET_RAM_COUNT];
+// The radio core's own: setting it only says yes, and the value counts once ui_svc_apply hands it over, as on the radio
+static int32_t sim_cwid;
 
 int32_t ui_svc_setting_get(uint8_t id)
 {
+	if (id == UI_SET_SFR_CWID)
+		return sim_cwid;
 	return id >= UI_SET_RAM_COUNT && id < UI_SET_COUNT ? sim_late[id - UI_SET_RAM_COUNT] : ui_svc_ram_get(id);
 }
 
 bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
+	if (id == UI_SET_SFR_CWID)
+		return true;
 	if (id < UI_SET_RAM_COUNT || id >= UI_SET_COUNT)
 		return ui_svc_ram_set(id, value);
 	if (id == UI_SET_SIG_STEP) {	// a whole step: the firmware writes one record, here its two settings
@@ -2221,6 +2227,8 @@ void ui_svc_ptt_block(bool blocked) { ptt_blocked = blocked; }
 void ui_svc_volume_hold(bool hold) { vol_held = hold; }
 void ui_svc_apply(uint8_t id, int32_t value)
 {
+	if (id == UI_SET_SFR_CWID)
+		sim_cwid = value;
 	if (id == UI_SET_LONG_PRESS_MS)
 		sim_rec.long_press_ms = (uint32_t)value;
 	else if (id == UI_SET_TOT_S)
@@ -2336,6 +2344,15 @@ static void sim_tune(int pane)
 static uint8_t sim_receivers = 1;
 static ui_dual_rx_t sim_drx[2];
 uint8_t ui_svc_receivers(void) { return sim_receivers; }
+// ... and one that can repeat between them (crossband)
+bool ui_svc_xband_can(void) { return sim_receivers > 1; }
+static bool sim_no_call;
+bool ui_svc_xband_id_ok(void) { return !sim_no_call; }
+void ui_svc_xband(uint8_t mode)
+{
+	view.xband_on = mode;
+	changed();
+}
 bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 {
 	(void)v;
@@ -3075,6 +3092,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	vfo_bw = RADIO_BW_25K;
 	vfo_rx_hz = vfo_tx_hz = 146520000;
 	sim_receivers = 1;
+	view.xband_on = 0;
+	sim_no_call = false;
+	sim_cwid = 0;
 	memset(sim_drx, 0, sizeof sim_drx);
 	vfo_rx_tone = vfo_tx_tone = (subtone_t){ TONE_NONE, 0 };
 	vfo_talk = 0;
@@ -3404,6 +3424,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "scanning") == 0) snprintf(got, sizeof got, "%u", view.scan != 0 && view.scan != 3);
 #if CONFIG_DUAL_WATCH
 	else if (strcmp(key, "dual") == 0) snprintf(got, sizeof got, "%u", ui_st.dual.on && view.scan == 3);
+	else if (strcmp(key, "xband") == 0) snprintf(got, sizeof got, "%u", view.xband_on);
 	else if (strcmp(key, "azone") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].zone);
 	else if (strcmp(key, "apos") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].pos + 1u);
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
@@ -3694,6 +3715,10 @@ static bool run_token(char *t, char *err, size_t len)
 		} else {
 			advance(300);
 		}
+		return true;
+	}
+	if (strcmp(t, "nocall") == 0) {	// the radio name holds no callsign
+		sim_no_call = true;
 		return true;
 	}
 	if (strcmp(t, "receivers") == 0 && arg != NULL) {

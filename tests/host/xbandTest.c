@@ -30,7 +30,7 @@ static xband_act_t run(bool a, bool b, uint32_t ms, uint32_t *took)
 
 	for (uint32_t t = 0; t < ms; t += POLL) {
 		now += POLL;
-		xband_act_t act = xband_step(&x, h, now);
+		xband_act_t act = xband_step(&x, h, h, now);
 		if (act != XBAND_NONE) {
 			if (took != NULL) {
 				*took = t + POLL;
@@ -104,7 +104,7 @@ static void test_both_at_once(void)
 	run(true, true, 2 * POLL, NULL);
 	now += 500;
 	const bool both[2] = { true, true };
-	CHECK(xband_step(&x, both, now) == XBAND_KEY && x.src == 1);
+	CHECK(xband_step(&x, both, both, now) == XBAND_KEY && x.src == 1);
 }
 
 static void test_a_stuck_carrier_times_out_and_stays_locked(void)
@@ -156,7 +156,7 @@ static void test_a_far_repeaters_hang_time_is_not_relayed(void)
 			up_until = now + cfg.guard_ms - 100;
 		}
 		const bool h[2] = { t > 500 && t < 3000, now < up_until };
-		keys += xband_step(&x, h, now) == XBAND_KEY;
+		keys += xband_step(&x, h, h, now) == XBAND_KEY;
 	}
 	CHECK(keys == 1);
 }
@@ -218,7 +218,7 @@ static void test_random(void)
 					h[c] = !h[c];
 				}
 			}
-			xband_act_t a = xband_step(&x, h, now);
+			xband_act_t a = xband_step(&x, h, h, now);
 			CHECK(a != XBAND_KEY || !keyed);
 			CHECK(a != XBAND_UNKEY || keyed);
 			if (a == XBAND_KEY) {
@@ -236,8 +236,65 @@ static void test_random(void)
 	}
 }
 
+// A signal at the squelch's edge, as a walk away from the radio gave: heard for half a second, gone for one, never strong
+static void test_weak(void)
+{
+	xband_cfg_t c = { .attack_ms = 150, .hang_ms = 300, .settle_ms = 100, .guard_ms = 1500, .clear_ms = 2000,
+			  .tot_ms = 60000, .attack_weak_ms = 1000, .hang_weak_ms = 1200 };
+	const bool none[2] = { false, false }, a[2] = { true, false };
+	uint32_t t = 5000;
+	int keys = 0, unkeys = 0;
+
+	CHECK(xband_start(&x, &c, t));
+	for (int i = 0; i < 20 * 60; i++, t += 25) {	// 30 s of it: nothing keyed
+		keys += xband_step(&x, i % 60 < 20 ? a : none, none, t) == XBAND_KEY;
+	}
+	CHECK(keys == 0);
+	// Weak but steady: taken after a second, and dips of a second don't drop it
+	uint32_t from = t;
+	while (xband_step(&x, a, none, t) != XBAND_KEY && t - from < 5000) {
+		t += 25;
+	}
+	CHECK(t - from >= 1000 && t - from <= 1050);
+	for (int i = 0; i < 10 * 80; i++, t += 25) {	// 1 s heard, 1 s gone, for 20 s
+		unkeys += xband_step(&x, i % 80 < 40 ? a : none, none, t) == XBAND_UNKEY;
+	}
+	CHECK(unkeys == 0 && xband_keyed(&x));
+	from = t;
+	while (xband_step(&x, none, none, t) != XBAND_UNKEY && t - from < 5000) {
+		t += 25;
+	}
+	CHECK(t - from <= 1250);
+	// A strong one that ends: off after the short time, as before
+	t += 5000;
+	(void)xband_step(&x, none, none, t);
+	from = t;
+	while (xband_step(&x, a, a, t) != XBAND_KEY && t - from < 5000) {
+		t += 25;
+	}
+	CHECK(t - from <= 200);
+	for (int i = 0; i < 100; i++, t += 25) {
+		(void)xband_step(&x, a, a, t);
+	}
+	from = t;
+	while (xband_step(&x, none, none, t) != XBAND_UNKEY && t - from < 5000) {
+		t += 25;
+	}
+	CHECK(t - from >= 300 && t - from <= 350);
+	// Something else sent on a channel: it isn't taken at once
+	t += 5000;
+	(void)xband_step(&x, none, none, t);
+	xband_sent(&x, 0, t);
+	from = t;
+	while (xband_step(&x, a, a, t) != XBAND_KEY && t - from < 5000) {
+		t += 25;
+	}
+	CHECK(t - from >= 1500 && t - from < 2000);
+}
+
 int main(void)
 {
+	test_weak();
 	test_relay_each_way();
 	test_a_noise_burst_does_not_key();
 	test_a_flutter_stays_keyed();
