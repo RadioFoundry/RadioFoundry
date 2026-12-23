@@ -428,7 +428,7 @@ int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const ui
 
 // --- IP packets (dmrDataServiceSendIP): compressed headers, confirmed delivery ---
 
-static void rxResult(dmrDataRxResult_t result, bool block);
+static void rxResult(dmrDataRxResult_t result);
 
 enum { IPX_IDLE, IPX_QUEUED, IPX_SENDING, IPX_WAITING };
 
@@ -2215,7 +2215,7 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	// Confirmed data to us whose last blocks never came (lost bursts): what is missing is asked for
 	if (dmrDataRxConfirmedActive() && ((now - lastBlockWindow) > CNF_RX_STALL_MS))
 	{
-		rxResult(dmrDataRxConfirmedEnd(), false);
+		rxResult(dmrDataRxConfirmedEnd());
 	}
 
 	if (txPending && !txRunning)
@@ -2338,7 +2338,7 @@ static void handlePacket(const dmrDataPacket_t *packet);
 
 // What the receiver made of a confirmed packet: a selective ACK for bad or lost blocks, a NACK for a CRC-32 failure
 // with good blocks (TS 102 361-3 5.4.2.2), when it is to us and asks for a response
-static void rxResult(dmrDataRxResult_t result, bool block)
+static void rxResult(dmrDataRxResult_t result)
 {
 	const dmrDataPacket_t *p = &dmrDataRxPacket;
 
@@ -2349,7 +2349,7 @@ static void rxResult(dmrDataRxResult_t result, bool block)
 	}
 	if ((result != DMR_DATA_RX_RETRY) && (result != DMR_DATA_RX_NACK))
 	{
-		stats.rxCrcErrors += (block && (result == DMR_DATA_RX_ERROR)) ? 1 : 0;
+		stats.rxCrcErrors += (result == DMR_DATA_RX_ERROR) ? 1 : 0;
 		return;
 	}
 	stats.rxCrcErrors++;
@@ -2843,7 +2843,7 @@ void dmrDataServiceRxBurst(const dmrBurst_t *burst, uint32_t nowMs)
 			break;
 		case DMR_DATA_RX_RETRY:
 		case DMR_DATA_RX_NACK:
-			rxResult(r, block);
+			rxResult(r);
 			break;
 		default:
 			break;
