@@ -121,6 +121,10 @@ void d578uv_rx_raw(uint16_t *rssi, uint16_t *noise, bool *signal);
 #ifndef D578UV_RF_WX
 #define D578UV_RF_WX		0
 #endif
+// The radio's processor is the AT32F43x (the d578uva board.mk), whatever RF drivers are built
+#ifndef D578UV_AT32
+#define D578UV_AT32		0
+#endif
 #if D578UV_RF_WX
 #define D578UV_CHIP_NONE	0u	// nothing answered
 #define D578UV_CHIP_QA		1u

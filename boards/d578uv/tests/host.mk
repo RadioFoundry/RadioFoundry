@@ -20,10 +20,10 @@ d578uvFrontIoTest: $(HERE)d578uvFrontIoTest.c $(HERE)../front_io.h
 run-boards:: d578uvFrontIoTest
 	./d578uvFrontIoTest
 
-# The frequency plans outside the RF chips (rf_plan.h)
+# The frequency plans outside the RF chips (rf_plan.h) and the model line (model_line.h)
 TESTS   += d578uvRfPlanTest
-d578uvRfPlanTest: $(HERE)d578uvRfPlanTest.c $(HERE)../rf_plan.h
-	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
+d578uvRfPlanTest: $(HERE)d578uvRfPlanTest.c $(HERE)../rf_plan.h $(HERE)../model_line.h $(CORE)/ui/fmt.c
+	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/hal -Wshadow -DCONFIG_LANG_ES=0 -DCONFIG_LANG_IT=0 -DCONFIG_LANG_FR=0 -DCONFIG_LANG_ZH=0 -o $@ $(filter %.c,$^)
 
 run-boards:: d578uvRfPlanTest
 	./d578uvRfPlanTest

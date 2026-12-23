@@ -9,6 +9,7 @@
 // tests read on every radio (tests/hil/test_health.py)
 #include <stddef.h>
 #include "d578uv.h"
+#include "model_line.h"
 #include "pins.h"
 #include "mcu_io.h"
 #include "config.h"
@@ -346,7 +347,7 @@ bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len)
 	}
 	case DIAG_MODEL: {
 		// The model by the update mode's name and each side's first IF in MHz
-		char m[24];
+		char m[D578UV_MODEL_LINE_MAX];
 		d578uv_model_line(m, sizeof(m));
 		put(&o, "model ");
 		put(&o, m);

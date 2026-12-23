@@ -1482,6 +1482,17 @@ static const superhet_spur_t wx_spur_b = { 417090000u, 417200000u };
 
 // ---- Each slot's jobs by its chip's class: one switch per job, direct QA4818N calls without D578UV_RF_WX ----
 
+// The model a side is set up for (rf_plan.h side_model)
+static d578uv_model_t trx_model(uint8_t trx)
+{
+#if D578UV_RF_WX
+	return side_model(model, IS_WX(trx), IS_WX(trx + 2u));
+#else
+	(void)trx;
+	return side_model(model, false, false);
+#endif
+}
+
 // A side's IF (trx: 0 side A, 1 side B; rx_if_hz) and the band where its usual LO side lands on a spur (NULL: none).
 // The spur bands are the WX4818N LO's
 static uint32_t side_if_hz(uint8_t trx, const superhet_spur_t **spur)
@@ -1489,14 +1500,14 @@ static uint32_t side_if_hz(uint8_t trx, const superhet_spur_t **spur)
 	*spur = NULL;
 #if D578UV_RF_WX
 	bool wx_lo = IS_WX(trx + 2u);
-	uint32_t hz = rx_if_hz(model, trx, IS_WX(trx), wx_lo, wx_rev_b == 3u);
+	uint32_t hz = rx_if_hz(trx_model(trx), trx, IS_WX(trx), wx_rev_b == 3u);
 	if (wx_lo) {
 		*spur = hz == IF_A_HIGH_HZ ? &wx_spur_a : hz == IF_B_REV3_HZ ? &wx_spur_b_rev3 :
 			hz == IF_B_HIGH_HZ ? &wx_spur_b : NULL;
 	}
 	return hz;
 #else
-	return rx_if_hz(model, trx, false, false, false);
+	return rx_if_hz(trx_model(trx), trx, false, false);
 #endif
 }
 
@@ -1518,11 +1529,10 @@ static void lo_run(uint8_t i, qa4818_t *qa, uint8_t subband, uint32_t hz)
 	qa4818_lo_run(qa, subband, hz);
 }
 
-// A QA4818N transceiver's values for this model, at the channel's frequency (qa_set). The Artery build is the one
-// with D578UV_RF_WX
+// A QA4818N transceiver's values for this model, at the channel's frequency (qa_set)
 static void qa_model_set(qa4818_t *c, uint8_t trx, uint32_t hz)
 {
-	d578uv_qa_set_t s = qa_set(model, trx, hz, D578UV_RF_WX);
+	d578uv_qa_set_t s = qa_set(trx_model(trx), trx, hz, D578UV_AT32);
 	qa4818_if_set(c, s.if_subband, s.r13, s.r13_digital);
 }
 
@@ -2392,10 +2402,10 @@ static void init(void)
 		qa4818_init_lo(c3);
 	}
 	if (IS_QA(1)) {
-		qa4818_init_trx(c1, GPIO_B_INIT, qa_set(model, 1, 0, D578UV_RF_WX).r49);
+		qa4818_init_trx(c1, GPIO_B_INIT, qa_set(trx_model(1), 1, 0, D578UV_AT32).r49);
 	}
 	if (IS_QA(0)) {
-		qa4818_init_trx(&chip_if, GPIO_A_INIT, qa_set(model, 0, 0, D578UV_RF_WX).r49);
+		qa4818_init_trx(&chip_if, GPIO_A_INIT, qa_set(trx_model(0), 0, 0, D578UV_AT32).r49);
 	}
 #if D578UV_RF_WX
 	wx_init();

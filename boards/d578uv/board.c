@@ -4,6 +4,7 @@
 #include "board.h"
 #include "config.h"
 #include "d578uv.h"
+#include "model_line.h"
 #include "pins.h"
 #include "mcu_io.h"
 #include "hal_time.h"
@@ -118,29 +119,14 @@ static const char *const side_key_names[] = { "P3", "P4", "P5", "P6", "PUSH" };
 
 void d578uv_model_line(char *buf, uint8_t len)
 {
-	sbuf_t b;
-	sb_init(&b, buf, len);
-	const char *name = d578uv_model_name();
-	sb_str(&b, name[0] != '\0' ? name : "?");
-	sb_str(&b, " IF ");
-	for (uint8_t side = 0; side < 2u; side++) {
-		uint32_t khz10 = d578uv_if_hz(side) / 10000u;
-		sb_u32(&b, khz10 / 100u, 1);
-		sb_chr(&b, '.');
-		sb_u32(&b, khz10 % 100u, 2);
-		sb_str(&b, side == 0 ? "/" : "");
-	}
+	d578uv_model_text(buf, len, d578uv_model_name(), d578uv_if_hz(0), d578uv_if_hz(1));
 }
 
+// The RF chips, then the model (support-info.md 2's order)
 static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 {
-	if (i == 0) {
-		*role = BOARD_HW_BOARD;
-		d578uv_model_line(buf, len);
-		return true;
-	}
 #if D578UV_RF_WX
-	if (i == 1u) {
+	if (i == 0) {
 		// The class each RF chip slot's probe found, chips 0 to 3 (the diagnostics' rf line)
 		sbuf_t b;
 		sb_init(&b, buf, len);
@@ -153,6 +139,11 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 		return true;
 	}
 #endif
+	if (i == D578UV_RF_WX) {
+		*role = BOARD_HW_BOARD;
+		d578uv_model_line(buf, len);
+		return true;
+	}
 	return false;
 }
 
