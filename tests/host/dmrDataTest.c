@@ -1710,6 +1710,27 @@ static void testPrivacy(void)
 	CHECK(dmrDataRxBurst(&retry[0]) == DMR_DATA_RX_NONE && dmrDataRxBurst(&retry[1]) == DMR_DATA_RX_NONE);
 	CHECK(dmrDataRxBurst(&retry[2]) == DMR_DATA_RX_PACKET);
 	CHECK(dmrDataRxPacket.decrypted && memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
+	// Every block of the first try lost, then the whole packet again with its privacy header lost, bad or good: the
+	// first try's counts
+	for (int second = 0; second < 3; second++)
+	{
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 2, true, 0, 0, b,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(feed(b, 2) == DMR_DATA_RX_NONE);
+		CHECK(dmrDataRxConfirmedEnd() != DMR_DATA_RX_PACKET);
+		dmrDataRxReset();
+		CHECK(dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 2, false, 0x7F, 0, b,
+									DMR_DATA_MAX_BURSTS) == n);
+		b[1].payload[5] ^= (second == 1) ? 1 : 0;
+		dmrDataRxResult_t last = DMR_DATA_RX_NONE;
+		for (int i = 0; i < n; i++)
+		{
+			if ((i != 1) || (second != 0)) last = dmrDataRxBurst(&b[i]);
+		}
+		if (last == DMR_DATA_RX_NONE) last = dmrDataRxConfirmedEnd();
+		CHECK(last == DMR_DATA_RX_PACKET && dmrDataRxPacket.length == sizeof(big) && dmrDataRxPacket.decrypted &&
+		      memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
+	}
 
 	// What may go out: responses and CSBKs always; UDT can't carry the header; nothing with data under a blocking scheme
 	dmrBurst_t r[2], u[8];

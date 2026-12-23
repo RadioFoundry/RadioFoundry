@@ -1492,7 +1492,12 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 					(cnf.ns == p->sendSeq) && (cnf.padOctets == p->padOctets);
 	bool retry = match && (cnf.good != 0);// with no good block held every block is sent again: as a first try
 
-	if (!retry)
+	if (match && !retry && cnf.privacy.present && (p->blocksToFollow == (cnf.total + 1)))
+	{
+		cnf.filled = 0;// the first try's privacy header is kept: this transmission's may be lost
+		cnf.failures = 0;
+	}
+	else if (!retry)
 	{
 		// A first try, or a whole packet sent again (F clear without one held): its blocks come in order
 		cnf.src = p->src;
@@ -1826,10 +1831,11 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 			{
 				bool crcOk = checkCRC16(burst->payload, 0xCC);
 				dmrDataPrivacyHeader_t ph;
+				bool known = cnf.retry || cnf.privacy.present;// a confirmed packet's, from an earlier try
 
-				// A selective retry's second header says what the first try's did (kept): a bad CRC there costs
-				// nothing, while dropping it would drop the blocks held from the first try
-				if (!crcOk && !((p->dpf == DMR_DPF_CONFIRMED) && cnf.retry))
+				// A second header sent again says what the first try's did (kept): a bad CRC there costs nothing,
+				// while dropping it would drop the blocks held from the first try
+				if (!crcOk && !((p->dpf == DMR_DPF_CONFIRMED) && known))
 				{
 					rxCollecting = false;
 					cnf.held = false;
@@ -1842,7 +1848,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				}
 				if (p->dpf == DMR_DPF_CONFIRMED)
 				{
-					if (!cnf.retry)
+					if (!cnf.retry && crcOk)
 					{
 						cnf.privacy = ph;
 					}
@@ -1851,7 +1857,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				{
 					p->privacy = ph;
 				}
-				if ((p->dpf == DMR_DPF_CONFIRMED) && !cnf.retry && (cnf.total > 0))
+				if ((p->dpf == DMR_DPF_CONFIRMED) && !known && (cnf.total > 0))
 				{
 					cnf.total--;// the second header is one of the blocks to follow
 				}
