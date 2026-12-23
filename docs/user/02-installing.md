@@ -4,8 +4,9 @@
 
 The recommended way to install RadioFoundry, update it, back up a radio and restore it is the **web installer** on the
 project's web site, [radiofoundry.org](https://radiofoundry.org/flash/index.html). It runs in a Chromium-based browser
-(Chrome, Edge) and needs nothing installed. The files you load into it never leave your computer. Nothing here changes
-the radio's calibration.
+(Chrome, Edge) and needs nothing installed. Firefox 151 or later on a computer also works for radios that update over
+a programming cable. The files you load into it never leave your computer. Nothing here changes the radio's
+calibration.
 
 The command line tool **rfoundry** does the same from a terminal. It is the advanced option: use it for scripts, for a
 browser that can't talk to a radio, or for a local build ([Advanced: rfoundry](#advanced-rfoundry-on-the-command-line)).
@@ -19,7 +20,7 @@ firmware and has a migration chapter is covered in [Moving from the stock firmwa
 | Item | Where it comes from |
 |---|---|
 | A computer with Windows, macOS or Linux, or an Android phone or tablet | Android: Chrome, and a USB OTG adapter for the cable ([FAQ](21-faq.md)) |
-| A Chromium-based browser | For the web installer |
+| A Chromium-based browser, or Firefox 151 or later on a computer for a radio that updates over a programming cable | For the web installer |
 | Your radio's stock firmware file | The manufacturer's file, in a version the installer recognizes. Your radio's "Installing" section names it and where to find it |
 | The radio's USB or programming cable | The cable that came with the radio |
 

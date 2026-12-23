@@ -2,7 +2,7 @@
 
 # 安装
 
-在电台上安装 RadioFoundry、更新、备份与恢复，推荐使用项目网站 [radiofoundry.org](https://radiofoundry.org/flash/index.html) 上的**网页安装器**。它运行在基于 Chromium 的浏览器（Chrome、Edge）中，无需安装任何东西。你载入其中的文件不会离开你的电脑。这里的任何操作都不会改动电台的校准。
+在电台上安装 RadioFoundry、更新、备份与恢复，推荐使用项目网站 [radiofoundry.org](https://radiofoundry.org/flash/index.html) 上的**网页安装器**。它运行在基于 Chromium 的浏览器（Chrome、Edge）中，无需安装任何东西。对于通过写频线更新的电台，也可以使用电脑上的 Firefox 151 或更高版本。你载入其中的文件不会离开你的电脑。这里的任何操作都不会改动电台的校准。
 
 命令行工具 **rfoundry** 可在终端中完成同样的工作。它是进阶选项：用于脚本、无法与电台通信的浏览器，或本地构建（[进阶：命令行 rfoundry](#advanced-rfoundry-on-the-command-line)）。
 
@@ -13,7 +13,7 @@
 | 项目 | 来源 |
 |---|---|
 | 一台装有 Windows、macOS 或 Linux 的电脑，或一台 Android 手机 / 平板 | Android：Chrome，以及用于线缆的 USB OTG 转接头（[常见问题](21-faq.md)） |
-| 一个基于 Chromium 的浏览器 | 用于网页安装器 |
+| 一个基于 Chromium 的浏览器；对于通过写频线更新的电台，也可以使用电脑上的 Firefox 151 或更高版本 | 用于网页安装器 |
 | 你的电台的原厂固件文件 | 厂商提供的文件，版本需被安装器识别。你的电台的“安装”一节会说明文件名和获取位置 |
 | 电台的 USB 线或编程线 | 随电台附带的线缆 |
 

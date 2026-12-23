@@ -993,7 +993,6 @@ function startView() {
 	// one banner: both APIs missing (Safari), or the one that is (Firefox: no WebUSB)
 	const usb = S.sim || usbSupported(), serial = S.sim || serialSupported();
 	const support = supportNotices({ usb, serial }).map(([key, level]) => notice(t(key), level));
-	if (support.length) support.push(notice(t("flash.kit.start"), "info"));
 	const choice = (task, icon) => h("button", { class: "choice", type: "button", onclick: () => { S.task = task; S.step = 0; render(); } },
 		h("strong", {}, `${icon} ${t(`flash.task.${task}`)}`), h("span", { class: "small muted" }, t(`flash.task.${task}.text`)));
 	return h("div", { class: "flasher" },

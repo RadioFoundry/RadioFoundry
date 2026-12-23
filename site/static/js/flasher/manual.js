@@ -31,12 +31,13 @@ export function missingApi(radio, task, step, { usb, serial, stub = false }) {
 	return null;
 }
 
-// The start page's banner, as [i18n key, notice level] pairs: nothing with both APIs, one line with neither. Without
-// WebUSB alone (Firefox has Web Serial) radios on a programming cable still install here, so it is a warning, not a
-// stop: only the radios that install over USB (DFU) need another browser
+// The start page's banner, as [i18n key, notice level] pairs: nothing with both APIs, else what is missing and the kit
+// that stands in for it. Without WebUSB alone (Firefox has Web Serial) radios on a programming cable still install
+// here, so it is a warning, not a stop, and the kit is only for the radios that install over USB (DFU)
 export function supportNotices({ usb, serial }) {
-	if (!usb && !serial) return [["flash.support.none", "bad"]];
-	return [!usb && ["flash.support.usb", "warn"], !serial && ["flash.support.serial", "bad"]].filter(Boolean);
+	if (usb && serial) return [];
+	if (serial) return [["flash.support.usb", "warn"], ["flash.kit.start_usb", "info"]];
+	return [[usb ? "flash.support.serial" : "flash.support.none", "bad"], ["flash.kit.start", "info"]];
 }
 
 // The image's file name without .bin: the manifest's, else rfoundry_<board> (a local build's manifest says "local")
