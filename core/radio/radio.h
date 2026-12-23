@@ -917,7 +917,8 @@ void radio_req_power_off_cancel(void);
 uint8_t radio_backlight_pct(uint8_t brightness, uint32_t idle_ms);
 // The radio does something the user would want to see, so the backlight comes on: a transmission they keyed, a
 // refused PTT, a call that plays (DMR) or an open squelch (FM). Not the radio's own traffic: ARS, ACKs, location
-// answers, roaming probes, APRS beacons, data or calls it receives but doesn't play, a broadcast program, a hotspot.
+// answers, roaming probes, APRS beacons, muted APRS audio, data or calls it receives but doesn't play, a broadcast
+// program, a hotspot.
 // What reaches the user as a message, a call alert or an emergency wakes it through the UI (its banner)
 bool radio_view_wakes(const radio_view_t *v);
 #if CONFIG_HOTSPOT

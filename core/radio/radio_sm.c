@@ -447,6 +447,14 @@ static uint8_t channel_power(const channel_t *ch)
 	return ch->power;
 }
 
+#if CONFIG_APRS_RX
+// APRS > Mute APRS audio: on the APRS frequency (FM) no signal is heard, unless Monitor holds the squelch open
+static bool aprs_muted(const radio_view_t *v)
+{
+	return !v->monitor && v->ch.mode == RADIO_MODE_FM && v->ch.rx_hz == aprs_mute_hz();
+}
+#endif
+
 bool radio_view_wakes(const radio_view_t *v)
 {
 	if (v->hotspot) {
@@ -479,6 +487,11 @@ bool radio_view_wakes(const radio_view_t *v)
 #if CONFIG_YSF
 		if (v->ch.mode == RADIO_MODE_YSF) {
 			return (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
+		}
+#endif
+#if CONFIG_APRS_RX
+		if (aprs_muted(v)) {
+			return false;
 		}
 #endif
 		return true;		// FM: the squelch opened, something plays
@@ -910,7 +923,7 @@ static void outputs(radio_sm_t *sm)
 	// (the squelch held open) still plays it, to listen on purpose. A board with speaker_mute keeps the receive audio
 	// path open for its decoder; otherwise the path closes. The board's mute follows the frequency, not the squelch, so
 	// the amplifier never opens for a moment when the squelch closes, before audio(false)
-	bool on_aprs = !sm->view.monitor && fm && sm->view.ch.rx_hz == aprs_mute_hz();
+	bool on_aprs = fm && aprs_muted(&sm->view);
 	muted = spk && on_aprs;
 	if (board.radio->speaker_mute != NULL) {
 		if (sm->speaker_mute_out != (int8_t)on_aprs) {
