@@ -143,15 +143,23 @@ fecTest: fecTest.c $(FEC) $(wildcard $(CORE)/fec/*.h)
 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_DSTAR=1 -o $@ fecTest.c $(FEC)
 
 # D-STAR DV (core/dstar, docs/spec/dstar.md): the header coding against tools/dstar_ref.py's vectors, the soft
-# Viterbi decoder, slow data, whole transmissions through the deframer
-TESTS   += dstarTest
+# Viterbi decoder, slow data, whole transmissions through the deframer; then the engine on the air interface: two
+# engines back to back, and one transmission through the soft modem's transmitter and receiver
+TESTS   += dstarTest dstarEngineTest
 DSTARFR := $(CORE)/dstar/dstar_fec.c $(CORE)/dstar/dstar_frame.c $(CORE)/fec/conv.c $(CORE)/fec/crc16.c
+DSTAREN := $(DSTARFR) $(CORE)/dstar/dstar_engine.c $(CORE)/air/air_voice.c $(CORE)/air/air_session.c \
+	   $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c
+
 dstarTest: dstarTest.c $(DSTARFR) $(wildcard $(CORE)/dstar/*.h) $(CORE)/fec/conv.h ../vectors/dstar.txt
 	$(CC) $(CFLAGS) -I. -Wshadow -DCONFIG_DSTAR=1 -o $@ dstarTest.c $(DSTARFR)
 
+dstarEngineTest: dstarEngineTest.c $(DSTAREN) $(wildcard $(CORE)/dstar/*.h $(CORE)/air/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DSTAR=1 -o $@ dstarEngineTest.c $(DSTAREN) -lm
+
 run: run-dstar
-run-dstar: dstarTest
+run-dstar: dstarTest dstarEngineTest
 	./dstarTest
+	./dstarEngineTest
 ifneq ($(PYTHON),)
 	$(PYTHON) -B $(ROOT)/tools/dstar_ref.py --self-test
 	@$(PYTHON) -B $(ROOT)/tools/dstar_ref.py vectors | cmp -s - ../vectors/dstar.txt || \
