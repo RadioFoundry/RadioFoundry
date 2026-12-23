@@ -2006,26 +2006,28 @@ static bool rank_one(uint16_t index, const contact_t *c, void *ctx)
 	return f->best < top;
 }
 
-static uint16_t rank_find(rank_t *f)
+// False when the contacts couldn't be read to the end of the search
+static bool rank_find(rank_t *f)
 {
-	if (f->id != 0 && f->id <= 0xFFFFFFu) {
-		systems_read();
-		contacts_scan(rank_one, f);
+	if (f->id == 0 || f->id > 0xFFFFFFu) {
+		return true;
 	}
-	return f->index;
+	systems_read();
+	return contacts_scan(rank_one, f);
 }
 
 uint16_t codeplug_contact_find_target(uint32_t id, bool group, contact_t *out)
 {
 	rank_t f = { .id = id, .group = group, .out = out };
-	return rank_find(&f);
+	return rank_find(&f) ? f.index : 0;	// half a search may have missed the one with an override
 }
 
 #if CONFIG_CONTACT_SCOPE
 bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out)
 {
 	rank_t f = { .id = id, .group = group, .out = out, .mode = mode, .system = system };
-	return rank_find(&f) != 0;
+	rank_find(&f);
+	return f.index != 0;
 }
 #endif
 

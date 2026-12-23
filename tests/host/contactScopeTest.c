@@ -298,6 +298,22 @@ static void test_call_side(void)
 	}
 }
 
+// A search for a call's target that can't read every record it needs has no answer: the first match alone may not be the one
+static void test_target_unread(void)
+{
+	contact_t c;
+	fresh();
+	put(1, "First", 91, CONTACT_GROUP, 0, 0);
+	put(900, "Override", 91, CONTACT_GROUP, 2, 0);
+	put(901, "Other", 92, CONTACT_GROUP, 1, 0);
+	sim_flash_bad_read(FL + 0x87620u + 24u * 499u, 24);
+	CHECK(codeplug_contact_find_target(91, true, &c) == 0 && codeplug_contact_find_target(91, true, NULL) == 0);
+	sim_flash_bad_read(FL + 0x87620u + 24u * 999u, 24);
+	CHECK(codeplug_contact_find_target(91, true, &c) == 900 && c.timeslot == 2);	// found before the bad one: enough
+	sim_flash_bad_read(0, 0);
+	CHECK(codeplug_contact_find_target(91, true, &c) == 900);
+}
+
 // The mode a channel's contacts are for, and its system
 static void test_channel(void)
 {
@@ -322,6 +338,7 @@ int main(void)
 	test_system_gone();
 	test_systems_changed();
 	test_call_side();
+	test_target_unread();
 	test_channel();
 	sim_flash_free();
 	printf("# contactScopeTest %s (%d checks, %d failures)\n", failures ? "FAILED" : "PASSED", checks, failures);

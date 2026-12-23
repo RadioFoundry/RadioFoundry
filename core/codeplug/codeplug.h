@@ -265,7 +265,8 @@ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out);
 // The same, its index (0: none, or a contact record that couldn't be read); out may be NULL
 uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out);
 // Both ignore the scope, and so does this one, for a call to a typed or picked number: of several contacts with this ID
-// the first with a timeslot override, else the first. Its index, 0 for none; out may be NULL
+// the first with a timeslot override, else the first. Its index, 0 for none or when a contact record couldn't be read (a
+// match with an override may have been missed; out is then undefined); out may be NULL
 uint16_t codeplug_contact_find_target(uint32_t id, bool group, contact_t *out);
 // The lookup by scope, for names on the screens: codeplug_contact_find_name (codeplug/contact_scope.h)
 

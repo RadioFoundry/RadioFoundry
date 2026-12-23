@@ -915,8 +915,13 @@ bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t s
 	*out = c;
 	return true;
 }
+static bool contacts_unread;	// a record can't be read: half a search leaves a contact in out, and returns 0
 uint16_t codeplug_contact_find_target(uint32_t id, bool group, contact_t *out)
 {
+	if (contacts_unread) {
+		*out = added_contact;
+		return 0;
+	}
 	if (added_contact.id != 0 && added_contact.id == id && (added_contact.type != CONTACT_PRIVATE) == group) {
 		*out = added_contact;
 		return 4;
@@ -4061,6 +4066,13 @@ static void test_dmr_voice_features(void)
 	req(RREQ_DMR_TARGET, 3200);
 	run(20);
 	CHECK(d->target_manual && d->target_id == 3200 && d->ts == 2 && d->target_name[0] == '\0');
+	// The contacts can't be read: the call still goes to the number, on the channel's slot
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	contacts_unread = true;
+	req(RREQ_DMR_TARGET, 3200);
+	run(20);
+	CHECK(d->target_manual && d->target_id == 3200 && !d->target_private && d->ts == 1);
+	contacts_unread = false;
 	// A name is a system's: the answer for one channel's system isn't shown on another's
 	added_contact.scope = CONTACT_SCOPE_SYSTEM + 5;
 	cp_serial++;
