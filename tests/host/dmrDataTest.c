@@ -702,6 +702,16 @@ static void testMixedBlockRates(void)
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_ERROR);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
+		// The same with one block: at the second time, whether flagged or not
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_3_4, 6 + cleared, true, 0, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		CHECK(feed(bursts, n - 1) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 4, DMR_TYPE_RATE_1_2, 6 + cleared, false, 1, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		bursts[1].flags = cleared ? DMR_BURST_FLAG_RX_CRC_ERROR : 0;
+		CHECK(n == 2 && feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_ERROR);
+		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
 	}
 	dmrDataSetClearedBitsRepair(false);
 }

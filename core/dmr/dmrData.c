@@ -1472,7 +1472,9 @@ static struct
 	uint32_t src, dst;
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
-	uint8_t ignored;					// and good ones at a rate that isn't the packet's
+	bool ignored;						// and some at a rate that isn't the packet's
+	uint8_t ignoredGood;				// the good ones of those
+	uint8_t strays;						// transmissions in a row with only such blocks
 	uint8_t failures;					// CRC-32 failures of the held packet so far
 	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
@@ -1502,13 +1504,15 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 		cnf.good = 0;
 		cnf.filled = 0;
 		cnf.failures = 0;
+		cnf.strays = 0;
 		memset(&cnf.privacy, 0, sizeof(cnf.privacy));
 	}
 	cnf.held = true;
 	cnf.retry = retry;
 	cnf.unmatched = !p->firstTry && !retry;
 	cnf.arrived = 0;
-	cnf.ignored = 0;
+	cnf.ignored = false;
+	cnf.ignoredGood = 0;
 }
 
 // The blocks so far: the CRC-32 decides once every place holds a block (our CRC-9 isn't trusted over it); a failure
@@ -1549,11 +1553,11 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
-	if (cnf.ignored && ((cnf.good == 0) ||
-			((cnf.arrived == 0) && ((cnf.ignored > 1) || ((cnf.good & (cnf.good - 1)) == 0)))))
+	cnf.strays = (cnf.ignored && (cnf.arrived == 0)) ? (cnf.strays + 1) : 0;
+	if ((cnf.ignoredGood && (cnf.good == 0)) || (cnf.strays && (cnf.ignoredGood > 1)) || (cnf.strays > 1))
 	{
-		// Good blocks only at another rate: the packet is too long for us, the one good block held was noise, or the
-		// sender has moved on to another packet
+		// Blocks only at another rate: the packet is too long for us, a good block held was noise, or the sender has
+		// moved on to another packet
 		cnf.held = false;
 		return DMR_DATA_RX_ERROR;
 	}
@@ -1592,7 +1596,8 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	// asked for
 	if ((cnf.good && (burst->dataType != cnf.dataType)) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET))
 	{
-		cnf.ignored += ok ? 1 : 0;
+		cnf.ignored = true;
+		cnf.ignoredGood += ok ? 1 : 0;
 		return DMR_DATA_RX_NONE;
 	}
 	if (burst->dataType != cnf.dataType)
