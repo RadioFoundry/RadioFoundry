@@ -155,7 +155,7 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 
 The codec needs the merged image (`_codec.bin`). `diag` DMR counters, `tests/hil` DMR receive cases from the bench HAT.
 
-Without the bench, a second RadioFoundry radio is the transmitter: `tests/hil/test_dmr_voice_peer.py` with `--allow-rf --peer-port`, which puts both radios in the DMR VFO on the same simplex frequency. Done on the RT3S GPS with a DM-1701 a meter away, stock antennas, lowest power: 162 of 162 frames, 0 lost, the call played.
+Without the bench, a second RadioFoundry radio is the transmitter: `tests/hil/test_dmr_voice_peer.py` with `--allow-rf --peer-port`, which puts both radios in the DMR VFO on the same simplex frequency. Done on the RT3S GPS with a DM-1701 a meter away, both with their own antennas, lowest power: 162 of 162 frames, 0 lost, the call played.
 
 ## 8. DMR transmit (dummy load, then a hotspot or repeater)
 
