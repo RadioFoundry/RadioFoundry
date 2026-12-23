@@ -534,7 +534,7 @@
  "flash.log.reports_kept": "Attached files and your email address are deleted within 90 days.",
  "flash.start.privacy": "Firmware comes from this site. Your stock firmware file, backups and radio data stay on your computer. An automatic error report names the stock firmware file (its name, size and checksum), never its contents. Reporting (the flash log) includes your browser's language setting.",
  "flash.support.none": "This browser cannot communicate with radios. Use Chrome or Edge on a computer, or Chrome on Android.",
- "flash.support.usb": "Radios without a USB bootloader install as usual in this browser. Writing firmware through a USB bootloader needs WebUSB, which this browser doesn't have. For that, use Chrome or Edge on a computer, or Chrome on Android.",
+ "flash.support.usb": "Radios without a USB bootloader install and update as usual in this browser. Writing firmware through a USB bootloader needs WebUSB, which this browser doesn't have. For that, use Chrome or Edge on a computer, or Chrome on Android.",
  "flash.support.serial": "This browser cannot communicate with a radio running RadioFoundry. Use Chrome or Edge on a computer, or Chrome on Android.",
  "flash.kit.start": "You can still choose and build your firmware here. Where the install needs the radio, the page then offers a kit instead: everything to install it from the command line on this computer, with the commands filled in.",
  "flash.kit.start_usb": "To install a radio that has a USB bootloader, you can still choose and build the firmware here. This page then offers a kit with everything needed to install it from the command line on this computer, with the commands filled in.",
