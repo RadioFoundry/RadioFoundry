@@ -24,7 +24,7 @@ import { variantCode, verdict, writable, groups } from "./variant.js";
 import * as diag from "../diag.js";
 import { CodecError } from "./c7000.js";
 import { errorNotice, reportLine } from "../report.js";
-import { radioPicture, holdKeys } from "./radiotop.js";
+import { radioPicture, holdKeys, offKey } from "./radiotop.js";
 import { confirmNoCodec } from "./nocodec.js";
 import { acceptVariant, identifyLink } from "./variantdialogs.js";
 import { stampedImage } from "./stamp.js";
@@ -258,7 +258,7 @@ export function makeStockRoutes(host) {
 	const offHint = () => {
 		const { via, board } = S().radio.flash;
 		const latch = C().boards[via || board]?.stub_board?.latch ?? NO_PIN;
-		return latch === NO_PIN ? null : h("p", { class: "small muted" }, t("flash.restart.battery"));
+		return latch === NO_PIN ? null : h("p", { class: "small muted" }, t(offKey(S().radio)));
 	};
 
 	// update mode steps beside the radio's picture, the keys to hold marked on it (radiotop.js; app.js does the same)

@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { crc32, equal, sha256, sleep } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { Stub, clockLimits, clockMhz, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
+import { Stub, clockLimits, clockGrain, clockMhz, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
@@ -231,6 +231,44 @@ test("GD-88 receiver B with requests held up by the computer: the right cable ra
 	assert.equal(new DataView(r.configs.at(-1).slice().buffer).getUint32(0), 36e6);
 	assert.ok(await main.passExit());
 	assert.equal(r.stream.baud, 115200);
+});
+
+// Firefox steps its clock coarsely when set to resist fingerprinting
+test("the radio's clock, measured with a coarse computer clock", async (t) => {
+	const now = performance.now.bind(performance);
+	t.after(() => { delete performance.now; });
+	assert.equal(clockGrain(), 1, "an ordinary clock");
+	for (const [step, mhz] of [[16.67, 36], [100, 36], [100, 24]]) {
+		// each step's end moves about within the step, as Firefox does it
+		const edge = (k) => ((k * 7919) % 97) / 97;
+		performance.now = () => { const k = Math.floor(now() / step); return step * (k + (now() / step - k >= edge(k) ? 1 : 0)); };
+		const s = new Stub({ clear() {} }, { log: quiet });
+		s.peek = async () => { await sleep(1); const v = (-Math.floor(now() * mhz * 1000)) >>> 0; await sleep(2); return new Uint8Array(Uint32Array.of(v).buffer); };
+		assert.equal(await s.timerHz(), mhz * 1e6, `${step} ms steps`);
+	}
+});
+
+test("a request whose header arrived damaged is sent again, never taken for a refusal", async (t) => {
+	const { r } = await radio("rfoundry");
+	t.after(() => r.stop());
+	const s = await mainStub(r), write = r.stream.write.bind(r.stream), lines = [];
+	s.log = (l) => lines.push(l);
+	const answer = (status) => r.reply(status, new Uint8Array(0));
+	let hurt = [];
+	r.stream.write = async (d) => (hurt.length ? answer(hurt.shift()) : write(d));
+	const sector = new Uint8Array(4096).fill(0x33);
+	hurt = [0x0E, 0x0B];
+	assert.equal((await s.peek(s.v6.run, 4)).length, 4);
+	assert.match(lines.join(), /damaged request header, again \(1 of/);
+	assert.match(lines.join(), /did not know the request, again \(2 of/);
+	hurt = [0x0E, 0x0B];		// the streamed read, whose request goes out on its own
+	assert.equal((await s.dump("progmem", 0xC000, 0xD000)).length, 4096);
+	hurt = [0x0E];
+	await s.request(0x0E, new Uint8Array([...new Uint8Array(4), 1, 0, 0, 0, 0xD0, 0, ...sector])).catch((e) => assert.equal(e.status, 0x0F));	// got through
+	hurt = Array(20).fill(0x0B);	// within the limit only: a loader that keeps refusing is a refusal
+	await assert.rejects(s.peek(0, 4), (e) => e.status === 0x0B && hurt.length === 20 - 1 - s.retries);
+	hurt = Array(20).fill(0x0E);
+	await assert.rejects(s.peek(0, 4), (e) => e.transport === true && hurt.length === 20 - 1 - s.retries);
 });
 
 test("a clock that can't be measured is an error, never a guess", async (t) => {

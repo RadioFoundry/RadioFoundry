@@ -24,7 +24,7 @@ import { nandSize } from "./nandparts.js";
 import { openVendorFile, describe as describeVendorFile, analysisCandidate, whyNot } from "./vendorfile.js";
 import { pickProblem } from "./explain.js";
 import { upgradeSlot } from "./c7000v1.js";
-import { radioTop, hasNoScreen } from "./radiotop.js";
+import { radioTop, hasNoScreen, offKey } from "./radiotop.js";
 import { putBlob, getBlob } from "./codecsave.js";
 import { makeBundle, describeFirmware, bundleName } from "./backup.js";
 import { register } from "./backends.js";
@@ -291,6 +291,15 @@ async function backToFirst(c, stub, board) {
 	return main;
 }
 const runsOn = async (stub, board) => (await stub.listensOn()) === C().boards[board].stub_board.uart;
+// Nothing answered on a radio with two SoCs: the first one's stub may still pass the cable, to a second one that is in its
+// BL2 (a load that broke off, or one that still greets, which would pass for the first's boot ROM). The exit sequence ends
+// that. True when the first one's stub answers
+async function endLeftPass(stub) {
+	if (!bridged() && !flash().second) return false;
+	if (!(await stub.passExit().catch(() => false))) return false;
+	session().log.add("the first chip's loader still passed the cable to the second one: it has the cable back");
+	return true;
+}
 const secondLeft = async (stub) => {
 	const board = bridged() ? null : flash().second?.board;
 	return board && (await runsOn(stub, board)) ? board : null;
@@ -566,6 +575,11 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			}
 			const link = new Link(c.stream, { timeout: 1200 });
 			const p = await probe(link);
+			if (!p && await endLeftPass(stub)) {
+				if (bridged()) return await passThrough(stub);
+				c.how = "attach";
+				return ready(t("flash.c7.connect.found_stub"), stub);
+			}
 			if (p) {
 				c.rfoundry = p;
 				if (!answersAs().includes(p.board))
@@ -812,6 +826,11 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			h("p", {}, t(noScreen() ? "flash.c7.connect.no_keys_dark" : hasLed() ? "flash.c7.connect.no_keys" : "flash.c7.connect.no_keys_noled")), simPower(), h("p", { class: "small" }, clock), hints, slowNote());
 		act(button(t("flash.c7.connect.cancel"), () => { ac.abort(); clearInterval(tick); cableStep(); }, { quiet: true }));
 		const stub = mkStub();
+		// a pass still on ends first: the second SoC's BL2 behind it greets as the first's boot ROM does
+		if (flash().second) {
+			await stub.bridgeExit().catch(() => {});
+			if (gone() || ac.signal.aborted) return clearInterval(tick);
+		}
 		// the radio restarted during the load: the page answers the new greeting and loads again, with this step and its
 		// instruction to switch the radio on still on screen
 		let firstRestart = 0;
@@ -884,7 +903,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		return h("div", { class: "notice info" }, h("p", {}, h("b", {}, t("flash.c7.connect.hints_title"))),
 			h("ul", {}, cable ? h("li", {}, h("b", {}, cable)) : null,
 				h("li", {}, t("flash.c7.connect.hint_order")), h("li", {}, t("flash.c7.connect.hint_plug")),
-				h("li", {}, t("flash.c7.connect.hint_battery")), ch340 ? h("li", {}, t("flash.c7.connect.hint_ch340")) : null));
+				S().radio.kind === "mobile" ? null : h("li", {}, t("flash.c7.connect.hint_battery")), ch340 ? h("li", {}, t("flash.c7.connect.hint_ch340")) : null));
 	};
 
 	// answered: an answer sent ahead (waitForRom repeat) reached the boot ROM already; bridge: the second SoC's BL2,
@@ -924,7 +943,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 
 	// The radio was reset out of loader mode: the visit ends here, not at the task's connect step again
 	const restarted = () => {
-		show({ led: "off", screen: c.rfoundry ? "rfoundry" : "any", knob: "cycle" }, notice(t("flash.c7.restart.done"), "ok"), h("p", {}, t(noScreen() ? "flash.c7.restart.wait_noscreen" : "flash.c7.restart.wait")));
+		show({ led: "off", screen: c.rfoundry ? "rfoundry" : "any", knob: "cycle" }, notice(t("flash.c7.restart.done"), "ok"), h("p", {}, t(noScreen() ? "flash.c7.restart.wait_noscreen" : "flash.c7.restart.wait"), " ", t(offKey(S().radio))));
 		act(button(t("flash.nav.finish"), () => ctx.reset(), { primary: true }));
 	};
 	// the actions go first: a second click, or Continue, would reach a radio that is already restarting.
@@ -1809,7 +1828,7 @@ export function doneView() {
 	// switches it off: the page says so and waits for RadioFoundry, not for a restart that doesn't come
 	const cycles = viaIap() && flash().update_mode === "iap";
 	const waiting = (ask = cycles && !tries) => h("div", {}, h("p", { class: "muted c7-big" }, spinner(), " ", t(ask ? "flash.c7.done.power_cycle" : "flash.c7.done.restarting")),
-		ask ? h("p", { class: "small muted" }, t("flash.restart.battery")) : null);
+		ask ? h("p", { class: "small muted" }, t(offKey(S().radio))) : null);
 	let tries = 0;
 	const status = h("div", {}, waiting());
 	const quiet = h("p", { class: "small muted" }, t("report.something_wrong"), " ", reportButton());
@@ -1872,7 +1891,7 @@ export function doneView() {
 		if (!p) {
 			diag.note("verify: no answer", { tries });
 			top.set({ led: "off", screen: "rfoundry", knob: "cycle" });
-			fill(status, notice(t(asked && !heard ? "flash.err.disconnected" : noAnswer()), tries > 1 ? "bad" : ""),
+			fill(status, notice(asked && !heard ? t("flash.err.disconnected") : `${t(noAnswer())} ${t(offKey(S().radio))}`, tries > 1 ? "bad" : ""),
 				S().fakeC7 && !S().fakeC7.iap ? h("div", { class: "actions" }, button(t("flash.sim.c7_off"), () => S().fakeC7.powerOff()),
 					button(t("flash.sim.c7_on"), () => S().fakeC7.powerOn())) : null,
 				tries > 1 ? ctx.helpLink() : null, tries > 1 ? reportLine() : null);

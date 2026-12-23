@@ -508,16 +508,19 @@ test("update mode: Install without a codec asks once more; Go Back returns to th
 	await sleep(300);
 });
 
-// A hardware variant in development: the sentence every radio shares, under the name of the radio picked, then what
-// the board lists for that variant
 // After an installation that stopped, the page's loader still holds the power of a radio with a power latch, and its
-// switch does nothing: each step that says to turn the radio off also says to take the battery out, on those radios only
-test("update mode steps and the silent radio: the battery hint on every radio whose loader holds the power", () => {
-	const hint = JSON.parse(strings)["flash.restart.battery"];
+// switch does nothing: each step that says to turn the radio off also says to take the battery out, or to disconnect a mobile radio's power
+// cable, on those radios only
+test("update mode steps and the silent radio: how to cut the power on every radio whose loader holds the power", () => {
+	const { "flash.restart.battery": hint, "flash.restart.supply": supply } = JSON.parse(strings);
 	const all = json("radios.json").radios.filter((r) => C.boards[r.flash?.board]);
 	const holds = (r) => C.boards[r.flash.board].stub_board.latch !== 255;
-	assert.ok(all.some(holds) && all.some((r) => !holds(r)));
-	const said = (r, el) => assert.equal(el.textContent.split(hint).length - 1, holds(r) ? 1 : 0, r.id);
+	const mobile = (r) => r.kind === "mobile";
+	assert.ok(all.some((r) => holds(r) && !mobile(r)) && all.some((r) => holds(r) && mobile(r)) && all.some((r) => !holds(r)));
+	const said = (r, el) => {
+		const [battery, cable] = [hint, supply].map((x) => el.textContent.split(x).length - 1);
+		assert.deepEqual([battery, cable], [holds(r) && !mobile(r) ? 1 : 0, holds(r) && mobile(r) ? 1 : 0], r.id);
+	};
 	for (const r of all) {
 		let shown = null;
 		route(r).routes.nothing({ show: (state, ...parts) => { shown = h("div", {}, ...parts); }, act() {}, onAgain() {}, onPowerOn() {} });
@@ -542,6 +545,8 @@ test("update mode steps and the silent radio: the battery hint on every radio wh
 	assert.ok(shown.textContent.includes(hint));
 });
 
+// A hardware variant in development: the sentence every radio shares, under the name of the radio picked, then what
+// the board lists for that variant
 test("variantWarning: the catalog's sentence names the radio picked, then the variant's notice", () => {
 	const en = JSON.parse(strings);
 	const vd = { kind: "dev", code: "X1", variant: { name: "Example hardware", level: "testing", notice: "FM works." } };

@@ -814,6 +814,7 @@ export class FakeC7000 {
 	// The stub starts: a universal one drives the LED pins its parameter block names (0xA8, 0xAC) from its first
 	// instruction, before CONFIG; ledPins keeps every pin a stub drove as an LED since this radio was made
 	startStub(event) {
+		this.stubCfg = { board: 0, flags: 0 };	// no CONFIG yet
 		this.state = "stub";
 		this.led = "slow";
 		this.events.push(event);

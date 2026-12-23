@@ -140,22 +140,37 @@ export function wholeRate(hz, nominal) {
 //   step by 1 ms
 // - agreement: the delay from s to the reading is the same within CLOCK_JITTER for CLOCK_AGREE of the samples at one whole
 //   MHz only. A request sent late (a busy computer) shows up as a sample that doesn't agree
+//   (not with a clock that steps by more than CLOCK_GRAIN)
+// grain (ms): the step of this computer's clock. Firefox makes it coarse when set to resist fingerprinting
 const CLOCK_SPAN = 300, CLOCK_SAMPLES = 8, CLOCK_JITTER = 1.5, CLOCK_AGREE = 0.75, CLOCK_SLACK = 0.001, CLOCK_GRAIN = 1, CLOCK_MAX = 400;
-export const clockLimits = { most: 10000, pause: 30 };	// ms: the measurement gives up; between samples
-export function clockMhz(at) {
+// ms: the measurement gives up (plus perGrain times the clock's step, when that is over CLOCK_GRAIN); between samples
+export const clockLimits = { most: 10000, perGrain: 300, pause: 30 };
+// The step of now() (performance.now), CLOCK_GRAIN at least: the longest of three, twice that for a coarse clock, whose
+// steps may also come at irregular times
+export function clockGrain(now = () => performance.now()) {
+	let most = 0;
+	for (let k = 0, last = now(); k < 3; k++) {
+		let t = now();
+		while (t === last) t = now();
+		if (k) most = Math.max(most, t - last);	// the first one began before this
+		last = t;
+	}
+	return most > CLOCK_GRAIN ? 2 * most : CLOCK_GRAIN;
+}
+export function clockMhz(at, grain = CLOCK_GRAIN) {
 	const n = at.length;
 	if (n < CLOCK_SAMPLES || at[n - 1].s - at[0].s < CLOCK_SPAN) return null;
 	const ticks = at.map((x) => ((at[0].v - x.v) >>> 0) / 1000);	// ms at 1 MHz
 	let lo = 1, hi = CLOCK_MAX;
 	for (let j = 1; j < n; j++) for (let i = 0; i < j; i++) {
 		const d = ticks[j] - ticks[i];
-		const most = at[j].r - at[i].s + CLOCK_GRAIN, least = at[j].s - at[i].r - CLOCK_GRAIN;
+		const most = at[j].r - at[i].s + grain, least = at[j].s - at[i].r - grain;
 		lo = Math.max(lo, d / most);
 		if (least > 0) hi = Math.min(hi, d / least);
 	}
 	const left = [];
 	for (let m = Math.ceil(lo * (1 - CLOCK_SLACK)); m <= hi * (1 + CLOCK_SLACK); m++) left.push(m);
-	if (left.length < 2) return left[0] ?? null;
+	if (left.length < 2 || grain > CLOCK_GRAIN) return left.length === 1 ? left[0] : null;
 	const agree = left.filter((m) => {
 		const late = at.map((x, i) => x.s - ticks[i] / m).sort((a, b) => a - b);
 		const k = Math.ceil(n * CLOCK_AGREE) - 1;
@@ -345,8 +360,8 @@ export class Stub {
 	}
 
 	// One op 09 request of `count` sectors of memory m from sa, streamed: yields each record {crc, method, data} (method 1
-	// LZ4, 0 raw, 2 blank). A status the stub refuses with throws StubError, a NAND ECC failure EccError (with ecc), any
-	// other fault FrameError; the rest of the stream must then be drained. readSectors and linkBlocks read through it
+	// LZ4, 0 raw, 2 blank). A NAND ECC failure throws EccError (with ecc), any other
+	// fault or status FrameError (a request whose header came damaged is refused too); the rest of the stream must then be drained. readSectors and linkBlocks read through it
 	// (stubtool.py sectors)
 	async *sectors(m, sa, count, compress, ecc = null) {
 		this.s.clear();
@@ -355,7 +370,6 @@ export class Stub {
 		for (let i = 0; i < count; i++) {
 			const [status, r] = await this.readFrame(i === 0 ? 3000 : 1500);
 			if (status !== OK) {
-				if (status === BADOP || status === TOOLONG) throw new StubError(`stub op 0x09 refused: status 0x${status.toString(16)}`);
 				if (status === ECC && ecc) throw new EccError(`0x${(sa + i * SECTOR).toString(16)}: the NAND's ECC fails`);
 				throw new FrameError(`stub op 0x09: status 0x${status.toString(16)}`);
 			}
@@ -902,6 +916,12 @@ export class Stub {
 				else if (sum8(body) !== hdr[4]) why = "reply checksum";
 				else if (hdr[1] === OK) return body;
 				else if (hdr[1] === BADSUM) why = "the radio saw a bad request checksum";
+				else if (hdr[1] === TOOLONG) {
+					// no request here is too long: its length came damaged (no checksum covers the header). The loader answered at
+					// the header, so the rest of the frame is still on its way
+					why = "the radio saw a damaged request header";
+					await sleep((frame.length * 10 * 1000) / (this.s.baud || 115200));
+				} else if (hdr[1] === BADOP && attempt < retries) why = "the radio did not know the request";	// the op may have come damaged
 				else throw Object.assign(new StubError(`stub op 0x${op.toString(16)} refused: status 0x${hdr[1].toString(16)}`), { status: hdr[1] });
 			}
 			this.retried++;
@@ -1392,16 +1412,17 @@ export class Stub {
 	// The APB clock, from timer 2 (clockMhz): sampled until it is certain, normally about 0.4 s. Throws when it can't be
 	// measured: a UART rate from a wrong clock damages what goes through it
 	async timerHz() {
-		const at = [];
+		const at = [], grain = clockGrain(), coarse = grain > CLOCK_GRAIN;
+		const most = clockLimits.most + (coarse ? clockLimits.perGrain * grain : 0);
 		for (;;) {
 			const s = performance.now();
 			const v = u32le(await this.peek(TIMER2_VALUE, 4), 0);
 			at.push({ s, r: performance.now(), v });
-			const mhz = clockMhz(at);
+			const mhz = clockMhz(at, grain);
 			if (mhz) return mhz * 1e6;
-			if (performance.now() - at[0].s > clockLimits.most)
+			if (performance.now() - at[0].s > most)
 				throw new StubError("the radio's clock could not be measured, because this computer or the cable responds too irregularly. Close other programs and browser tabs, then try again");
-			await sleep(clockLimits.pause);
+			await sleep(coarse ? Math.max(clockLimits.pause, 2 * grain) : clockLimits.pause);
 		}
 	}
 

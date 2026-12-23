@@ -87,8 +87,9 @@ test("update mode install done: the page keeps asking for the off and on until i
 	const cable = (answer) => ({ buf: new Uint8Array(0), received: 0, lineErrors: 0, sent: 0, answer,
 		clear() { this.buf = new Uint8Array(0); }, take(n) { const out = this.buf.slice(0, n); this.buf = this.buf.slice(n); return out; }, async close() {},
 		async write(d) { this.sent++; const b = this.answer?.(d); if (b) { this.buf = b; this.received += b.length; } } });
+	const r = json("radios.json").radios.find((x) => x.flash.update_mode === "iap");
+	const what_off = r.kind === "mobile" ? /disconnect the radio's power cable for a few seconds/ : /take the battery out for a few seconds/;
 	const run = (stream) => {
-		const r = json("radios.json").radios.find((x) => x.flash.update_mode === "iap");
 		const state = { radio: r, task: "install", fakeC7: { iap: {}, stream }, forwards: [], data: { fb } };
 		state.forward = (b) => state.forwards.push(b);
 		c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {} });
@@ -99,7 +100,7 @@ test("update mode install done: the page keeps asking for the off and on until i
 	};
 	const asks = ({ box, buttons }, what) => {
 		assert.match(box.textContent, /Turn the radio off and on again/, what);
-		assert.match(box.textContent, /take the battery out for a few seconds/, what);
+		assert.match(box.textContent, what_off, what);
 		assert.doesNotMatch(box.textContent, /has restarted/, what);
 		assert.deepEqual(buttons(), [], what);
 	};
@@ -1230,4 +1231,135 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	const leave = src.slice(src.indexOf("function leaveLoaderButton"), src.indexOf("export function restartView"));
 	assert.match(leave, /if \(!wrong\) box\.append\(\.\.\.refusedRestartActions/);
 	assert.equal((src.match(/await c\.stub\.restartFirmware\(C\(\)\.app_start\)/g) || []).length, 2, "install and restore end through the checked restart");
+});
+
+// ---- a radio with two SoCs: which one a loader runs on, and a pass left on
+
+const TWO = json("radios.json").radios.find((r) => r.flash.backend === "c7000-stub" && r.flash.second);
+const FIRST = TWO.flash.board, SECOND = TWO.flash.second.board, BOARDS = fb.c7000.boards;
+const secondCard = { ...TWO, id: SECOND, second_of: TWO.id, flash: { ...TWO.flash.second, via: FIRST } };
+const ANSWER = new Uint8Array([0x02, 0x14, 0x00, 0x03]);
+
+// The first SoC's loader has passed the cable. at: what the second one is in, "greeting" (its BL2 offers), "answered" (it
+// took the answer, then the load broke off) or "loader" (running, without its settings). left: the pass still on.
+// complete: the second SoC has firmware
+async function twoChips(t, { at, left = false, complete = true, card = TWO, task = "install" }) {
+	globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+	const sim = await c7000Simulation(fb.c7000, FIRST, 7000, TWO);
+	const progmem = sim.progmem.slice(), app = fb.c7000.app_start;
+	progmem.set(new TextEncoder().encode("RadioFoundry"), app + 0x1000);
+	const r = new FakeC7000({ progmem, dataSize: 0x200000, speed: 200, romWindow: 400, bootTime: 200, rx2: { progmem: progmem.slice() }, board: fb.boards[FIRST].debuglink_names[0], clock: 36e6 });
+	r.stubEntry = true;
+	t.after(() => { r.powerOff(); r.stop(); });
+	r.powerOn();
+	await sleep(800);
+	const log = () => {}, main = new Stub(r.stream, { log });
+	await main.enterFromRFoundry(c7ui.stubFor(fb.c7000, FIRST, stubImage.image));
+	await main.configure(BOARDS[FIRST].stub_board, c7ui.ledFor(fb.c7000, FIRST));
+	await main.passTo(BOARDS[SECOND].stub_board.bridge);
+	const s = new Stub(r.stream, { log });
+	await s.waitForRom(3000);
+	if (at === "answered") await r.stream.write(ANSWER);
+	if (at === "loader") await s.loadThroughRom(c7ui.stubFor(fb.c7000, SECOND, stubImage.image), stubImage.load);
+	r.progmem.fill(complete ? 0x5A : 0xFF, app, app + 0x1000);
+	await sleep(50);
+	if (!left) assert.ok(await main.passExit());
+	r.events.length = 0;
+	r.configs.length = 0;
+	const forwards = [], went = [];
+	const state = { radio: card, task, forward: (b) => forwards.push(b), data: { fb, radios: [TWO] }, board: fb.boards[card.flash.board], fakeC7: r };
+	state.c7 = { log: { add() {}, el: new El("div") }, stream: r.stream, main: left ? null : main };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, stubJson: async () => json("c7000-stub.json"), reset() {}, render() {}, errorText: (e) => e.message,
+		next: () => went.push(1) });
+	return { r, state, forwards, went, main };
+}
+const until = async (what, f, ms = 15000) => {
+	for (const end = Date.now() + ms; !f(); await sleep(20)) if (Date.now() > end) assert.fail(`never: ${what()}`);
+};
+
+test("the second SoC's load broke off after it took the answer: the connect step loads it at the next try", async (t) => {
+	const { r, state, went } = await twoChips(t, { at: "answered", card: secondCard });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => went.length);
+	assert.equal(state.c7.stub.configured.id, BOARDS[SECOND].stub_board.id);
+	assert.equal(await state.c7.stub.listensOn(), BOARDS[SECOND].stub_board.uart);
+	assert.ok(!r.events.includes("BL2 (second SoC)"), "no new greeting was needed");
+});
+
+test("a loader on the other SoC than the firmware is for: said so, nothing configured or written", async (t) => {
+	const { r, state, went, forwards } = await twoChips(t, { at: "answered", card: secondCard });
+	const listensOn = Stub.prototype.listensOn;
+	t.after(() => { Stub.prototype.listensOn = listensOn; });
+	Stub.prototype.listensOn = async () => 0;	// the first SoC's loader answers
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => /runs on the radio's other chip/.test(box.textContent));
+	assert.equal(r.configs.length, 0);
+	assert.equal(r.writes, 0);
+	assert.equal(state.c7.stub, null);
+	assert.equal(went.length, 0);
+	assert.equal(forwards.at(-1).textContent, "Try Again");
+});
+
+for (const at of ["answered", "greeting"]) test(`a pass left on with the second SoC's bootloader behind it (${at}): the first SoC's loader has the cable back`, async (t) => {
+	const { r, state, forwards } = await twoChips(t, { at, left: true });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => Array.isArray(forwards.at(-1)));
+	assert.deepEqual(forwards.at(-1).map((b) => b.textContent), ["Restart Radio", "Continue"]);
+	assert.ok(r.events.includes("pass exit") && !r.passUp);
+	assert.equal(await state.c7.stub.listensOn(), 0);
+	assert.equal(state.c7.stub.configured.id, BOARDS[FIRST].stub_board.id);
+	assert.equal(r.loaded.length, r.passSaved[0].length, "no loader went to the second SoC");
+});
+
+test("the exit sequence goes out before the page listens for the boot ROM, on a radio with two SoCs", async (t) => {
+	const { r, forwards } = await twoChips(t, { at: "greeting" });
+	r.powerOff();
+	const sent = [], write = r.stream.write.bind(r.stream);
+	r.stream.write = (d) => { sent.push([...d].join()); return write(d); };
+	const box = c7ui.connectView();
+	const button = (label) => [forwards.at(-1)].flat().find((b) => b?.textContent === label);
+	await until(() => box.textContent, () => button("Recover at Power-On") || button("Radio Is Off"), 30000);
+	button("Recover at Power-On")?.click();
+	await until(() => box.textContent, () => button("Radio Is Off"));
+	sent.length = 0;
+	button("Radio Is Off").click();
+	await until(() => sent.join(" "), () => sent.includes([...ANSWER].join()));
+	assert.equal(sent[0], "126,231,129,24");
+	button("Cancel").click();
+});
+
+test("restart task: the second SoC has no complete firmware, so nothing is restarted", async (t) => {
+	const { r, forwards } = await twoChips(t, { at: "loader", left: true, complete: false, task: "restart" });
+	const box = c7ui.restartView();
+	await until(() => box.textContent, () => /Do Not Turn/.test(box.textContent));
+	await sleep(500);
+	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
+	assert.ok(forwards.at(-1));
+});
+
+test("a second SoC's loader without its settings: the radio is named by the UART the loader listens on", async (t) => {
+	const { r } = await twoChips(t, { at: "loader", left: true });
+	const found = await c7ui.leftRunning(r.stream, [TWO], BOARDS);
+	assert.equal(found.card, TWO);
+	assert.equal(found.board, FIRST);
+});
+
+test("Start over while the connect step waits: the wait that fails later goes no further", async (t) => {
+	const { r, state, main } = await twoChips(t, { at: "greeting" });
+	await main.resetChip();
+	await until(() => r.state, () => r.state === "firmware");
+	r.stubEntry = false;		// no hand-over: the page restarts the radio and waits for its boot ROM
+	const late = [], heard = (e) => late.push(e);
+	process.on("unhandledRejection", heard);
+	t.after(() => process.off("unhandledRejection", heard));
+	const waitForRom = Stub.prototype.waitForRom;
+	t.after(() => { Stub.prototype.waitForRom = waitForRom; });
+	let end = null;
+	Stub.prototype.waitForRom = () => new Promise((_, no) => { end = () => no(new Error("the radio's boot ROM did not answer")); });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => end);
+	Object.assign(state, { radio: null, c7: null, forward: () => late.push("a button of the left step") });
+	end();
+	await sleep(100);
+	assert.deepEqual(late, []);
 });

@@ -756,11 +756,17 @@ page has answered.
 
 A page closed or reloaded while the second SoC was in its loader leaves both SoCs in a loader, with the first one
 passing the cable. What answers then is the second SoC's loader. The Update page asks for a loader when RadioFoundry
-is silent (`leftRunning`; the board id in its HELLO names the radio), and the connect step of an install compares the
-id with the radio's second SoC. Both then go back to the first SoC (`backToFirst`): the second SoC is restarted if its
+is silent (`leftRunning`), and names the radio by the UART in the loader's settings block (`listensOn`: a second SoC's
+loader listens on the UART to the first), else by the board id in its HELLO. The connect step of an install compares
+that UART with the second SoC's, and checks it again before it configures a loader. Both then go back to the first SoC (`backToFirst`): the second SoC is restarted if its
 firmware is complete, the exit sequence ends the pass-through, and the first SoC's loader answers again. The user can
 restart the radio or continue the installation. A second SoC without complete firmware stays in its loader, only
 Continue is offered, and the installation reaches it again after the first SoC.
+
+If the page was left earlier, the second SoC is in its BL2 and no loader answers, but the first SoC still passes the
+cable. When nothing answers, the connect step sends the exit sequence (`endLeftPass`), and the first SoC's loader
+answers again. The sequence also goes out before the page listens for the boot ROM, because the second SoC's BL2 greets
+in the same way.
 
 A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
 listening.
@@ -808,7 +814,7 @@ answers show it is off.
 | Measure (`tune`) | Only on evidence: a garbled reply (8 bytes or more that match nothing, fewer being line noise, or a page that doesn't add up to its checksum), or a write run that failed. A cable that reads the loader whole stays at 115200 and pays nothing. A read of one NAND page counts when its version string is exact and its page adds up to the loader's `ChecksumR`; each takes over a second, since the loader is busy that long after a page. Reads go from 115200 outward in 4 % steps (88 % to 112 %) until a run of whole reads has a failed rate on each side. The run's ends are read again (a rate at the edge of the loader's passes only now and then), each edge is halved to 2 %, and the middle must read whole, else that run is dropped and the sweep goes on. The cable runs at the middle. About 10-15 s, with "Finding the radio's connection speed" on the page. Where the loader answered but no rate read whole, the probe stops measuring and the write goes on at 115200; where nothing answered at any rate, a later probe may measure again |
 | Switch | Each `Iap` call (probe, `whose`, write) runs at the measured rate and puts the cable back at 115200 when it ends, so the console, the stub and RadioFoundry are met at their own rate |
 | Wait for update mode | A probe that finds nothing asks at another rate every third time, for a loader too far off to answer at 115200 or at the rate measured before. A version string that arrived whole is enough to go on, even if no page reads whole; a radio with two receivers also needs the page sums, which tell its loaders apart |
-| A radio that stays on | On a radio with a power latch (`hold_power` in `board.toml`) the page's loader holds the power, so the switch does nothing after an installation that stopped. The update mode steps and the message that nothing answered then also say to take the battery out |
+| A radio that stays on | On a radio with a power latch (`hold_power` in `board.toml`) the page's loader holds the power, so the switch does nothing after an installation that stopped. The update mode steps and the message that nothing answered then also say to take the battery out, or on a mobile radio to disconnect the power cable (`offKey`) |
 | After the write (`iap`) | The last step asks the user to turn the radio off and on, and asks until it hears the radio. The page's own request sent back by the cable doesn't count, and a cable that was unplugged is opened again when it returns. Only a radio that was heard but doesn't answer gets the message that it has restarted |
 | The wait ends without it | The page says what the cable carried meanwhile: only its own byte back (the Baofeng updater's step 1; also said during the wait once it has lasted 20 s), something else, or nothing at all, not even a line error |
 | The write starts again by itself | The page says so, with the attempt's number. Each attempt that ended at a block counts toward the advice to use another cable (from two in a row on one cable) |

@@ -82,6 +82,12 @@ or because three quarters of the requests took the same time to reach the radio 
 Two readings alone are not enough: a request held up 17 ms by a busy computer read 36 MHz as 34, and the reply can wait
 up to the cable's latency timer (16 ms on an FTDI), which read 84 MHz as about 80. After 10 s without an answer both
 hosts stop with an error rather than guess. The clock is measured again for every PASS.
+A browser may step its clock coarsely (Firefox, when set to resist fingerprinting). `clockGrain` finds the step, and the
+page then measures for longer.
+
+The checksum covers the payload, not the header. A length or op damaged on the way comes back as "too long" or "unknown
+op", so both hosts send such a request again, within the limit for damaged frames. A stub that still answers "unknown
+op" has refused it.
 
 The latency timer is most of each request's round trip at 115200: a 64-byte debug link ping took 32 ms at 16 ms and
 17 ms at 1 ms. `stubtool.py` and `f4stub.py` set it to 1 ms on Linux (pyserial's low latency mode); on macOS and
