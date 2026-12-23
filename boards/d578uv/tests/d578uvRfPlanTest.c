@@ -183,8 +183,8 @@ static void test_model(void)
 	CHECK(find(after, sizeof(after), name) == D578UV_MODEL_PLUS && !strcmp(name, "D578UV2"));
 	// Names of both models, either order: none; two of one model: the first
 	static const char both[] = "D578UV\0D578UV2\0", both_r[] = "\000578UV2AV100\0D578UVA\0", same[] = "D578UV2\000578UV2A\0";
-	CHECK(find(both, sizeof(both), name) == D578UV_MODEL_UNKNOWN && name[0] == '\0');
-	CHECK(find(both_r, sizeof(both_r), name) == D578UV_MODEL_UNKNOWN && name[0] == '\0');
+	CHECK(find(both, sizeof(both), name) == D578UV_MODEL_UNKNOWN && !strcmp(name, "??"));
+	CHECK(find(both_r, sizeof(both_r), name) == D578UV_MODEL_UNKNOWN && !strcmp(name, "??"));
 	CHECK(find(same, sizeof(same), name) == D578UV_MODEL_PLUS && !strcmp(name, "D578UV2"));
 	// A longer word first, then the name
 	CHECK(find("D578UVX\0D578UV2\0", 17, name) == D578UV_MODEL_PLUS);

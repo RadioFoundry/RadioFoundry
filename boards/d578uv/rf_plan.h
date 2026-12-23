@@ -17,7 +17,7 @@ typedef enum { D578UV_MODEL_UNKNOWN, D578UV_MODEL_STANDARD, D578UV_MODEL_PLUS } 
 #define D578UV_NAME_MAX		8u	// the longest name and its NUL
 
 // The model named in n bytes at p, the name to name[]. A name starts a string: after any printable character it is part
-// of other text ("AT-D578UV"), which names no model. "" and UNKNOWN with none found, or with names of both models
+// of other text ("AT-D578UV"), which names no model. UNKNOWN with "" when none is found, with "??" for names of both models
 static inline d578uv_model_t d578uv_model_find(const uint8_t *p, uint32_t n, char name[D578UV_NAME_MAX])
 {
 	d578uv_model_t found = D578UV_MODEL_UNKNOWN;
@@ -42,7 +42,8 @@ static inline d578uv_model_t d578uv_model_find(const uint8_t *p, uint32_t n, cha
 		d578uv_model_t m = plus ? D578UV_MODEL_PLUS : D578UV_MODEL_STANDARD;
 		if (found != D578UV_MODEL_UNKNOWN) {
 			if (m != found) {
-				name[0] = '\0';
+				name[0] = name[1] = '?';
+				name[2] = '\0';
 				return D578UV_MODEL_UNKNOWN;
 			}
 			continue;

@@ -306,8 +306,8 @@ On every model, register 0x3A is 0xE0 when receiving 25 kHz FM and 0x40 otherwis
 The RF chips and the calibration don't tell the models apart. The update mode does: it answers with a name, which lies
 in the program flash below our image, where no install writes. `d578uv_model_find` reads the name at start-up
 (`boards/d578uv/rf_plan.h`). A name shorter than its 7 bytes ends in a NUL; one that fills them has the version straight
-after it (`578UV2AV100`). A name counts only at the start of a string, and names of both models count as none. All but
-`D578UV2` have been found on a radio:
+after it (`578UV2AV100`). A name counts only at the start of a string, and names of both models count as none (shown as
+`??`, and no name as `?`). All but `D578UV2` have been found on a radio:
 
 | Name | Model |
 |---|---|
