@@ -108,7 +108,9 @@ static struct {
 	uint16_t f_info;	// burst F's info bits, of the last header sent: a call's algorithm and key ID, 0 none
 	bool f_due;		// ... to send before its voice starts
 	bool f_wait;		// ... sent at f_ms, not answered yet
+	bool f_owed;		// ... its answer is late: the next frame answer is it
 	bool f_held;		// the chip may hold a field other than 0
+	bool f_was;		// ... before the one sent last: a refused field changes nothing
 	uint32_t f_ms;
 	uint32_t done_ms;	// TX_DRAIN: report TX_DONE by then if the chip stays silent
 	bool drain_heard;	// ... a packet came since the drain began
@@ -698,6 +700,18 @@ static bool f_out(void)
 	return s.f_wait && s.tx != TX_IDLE;
 }
 
+// The answer to burst F's field, also one that comes after its voice started: taken for the voice start's, a refusal
+// would end the call. False: nothing was owed, so the answer is a frame's
+static bool f_answered(bool ok)
+{
+	if (s.tx == TX_IDLE || (!s.f_wait && !s.f_owed))
+		return false;
+	s.f_wait = false;
+	s.f_owed = false;
+	s.f_held = ok ? s.f_info != 0 : s.f_was;
+	return true;
+}
+
 // Burst F's field, before the call's voice starts. No burst of its own: no slot is counted for it, and the call goes on
 // when the chip refuses it
 static bool send_burst_f(void)
@@ -710,8 +724,10 @@ static bool send_burst_f(void)
 	sct_pkt_add_frame(&p, SCT_PROP_BURST_F, d, sizeof(d));
 	if (!send(&p))
 		return false;
+	s.f_was = s.f_held;
 	s.f_held = s.f_held || s.f_info != 0;
 	s.f_wait = true;
+	s.f_owed = false;
 	s.f_ms = s.now;
 	return true;
 }
@@ -721,12 +737,13 @@ static void tx_pump(void)
 {
 	if (s.tx_sent == 0 && (int32_t)(s.now - s.mode_ms) < (int32_t)s.port->tx_first_ms)
 		return;	// the chip's transmitter settles after WORK_MODE TX (sct_dmr_port_t.tx_first_ms)
+	// Burst F's field as soon as the headers are through, not in the voice's slot: its answer then holds nothing up
+	if (s.f_due && s.q_count != 0 && s.q[s.q_head].kind == DMR_BURST_VOICE && !s.mode_wait && !f_out() && !s.waiting)
+		(void)send_burst_f();
 	while (s.q_count != 0 && !s.mode_wait && !f_out() && !s.waiting && (!s.paced || (int32_t)(s.now - s.next_ms) >= 0)) {
 		const dmr_tx_burst_t *b = &s.q[s.q_head];
 
 		if (b->kind == DMR_BURST_VOICE) {
-			if (s.f_due && send_burst_f())
-				return;
 			// The LC for the embedded signaling goes with the call's first voice burst, and again at a burst A
 			// after a new one. Every other voice burst is the chip's: take it in its slot
 			bool first = !s.voice_on;
@@ -869,8 +886,10 @@ static void tx_step(void)
 		s.st.tx_timeouts++;
 		frame_slot();
 	}
-	if (s.f_wait && (int32_t)(s.now - s.f_ms) >= SCT_DMR_F_WAIT_MS)
+	if (s.f_wait && (int32_t)(s.now - s.f_ms) >= SCT_DMR_F_WAIT_MS) {
 		s.f_wait = false;
+		s.f_owed = true;
+	}
 	tx_pump();
 	if (last_burst_over()) {
 		s.st.tx_early++;
@@ -1216,10 +1235,8 @@ static void frame_refused(uint8_t code)
 {
 	s.st.naks++;
 	s.st.last_nak = code;
-	if (f_out()) {
-		s.f_wait = false;
+	if (f_answered(false))
 		return;
-	}
 	s.waiting = false;	// the next one may go
 	if (s.voice_start)
 		tx_reject();
@@ -1242,12 +1259,10 @@ static void x_rx_lock_slot(int8_t ts);
 static void rx_ack(uint8_t id, uint8_t code)
 {
 	if (id == SCT_F_DATA_FRAME) {
-		if (code == SCT_ACK_OK && f_out()) {
-			s.f_wait = false;
-			s.f_held = s.f_info != 0;
-		} else if (code == SCT_ACK_OK)
-			frame_taken();
-		else
+		if (code == SCT_ACK_OK) {
+			if (!f_answered(true))
+				frame_taken();
+		} else
 			frame_refused(code);
 		return;
 	}
@@ -1295,6 +1310,8 @@ static void rx_status(uint8_t code)
 		s.resync_ms = s.now;
 		if (s.waiting || f_out()) {
 			s.st.tx_timeouts++;
+			if (s.waiting)
+				s.f_owed = false;	// the frame out is lost too
 			frame_refused(code);
 			break;
 		}
@@ -2586,6 +2603,7 @@ static bool x_tx_begin(dmr_timing_t timing, int8_t ts, dmr_access_t access)
 	s.f_info = 0;
 	s.f_due = s.f_held;
 	s.f_wait = false;
+	s.f_owed = false;
 	vf_clear();
 	vf_route();
 	return true;

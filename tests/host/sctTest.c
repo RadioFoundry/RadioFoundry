@@ -2076,85 +2076,122 @@ static void test_dmr_data_tx(void)
 	CHECK(count_ev(DMR_EV_TX_DONE) == 1);
 }
 
-// An over's voice start: the LC header, the PI header if any, then a voice burst, due at *t + 60. Returns the packets
-// sent for the voice burst from the first one
-static int voice_start_at(uint32_t *t, const dmr_tx_burst_t *pi)
+// A call up to its voice: the LC header, the PI header if any, each answered, then a voice burst queued, due at *t + 60.
+// Returns where the packets after the last header start
+static int voice_queued(uint32_t *t, const dmr_tx_burst_t *pi)
 {
 	dmr_tx_burst_t b = burst(DMR_BURST_VOICE_LC_HEADER, 0, 12);
 
+	*t += 1000;
 	sct_dmr_poll(*t);
 	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
 	CHECK(m->tx_queue(&b));
 	CHECK(pi == NULL || m->tx_queue(pi));
 	b = burst(DMR_BURST_VOICE, 0, 27);
 	CHECK(m->tx_queue(&b));
-	frame_ok(*t + 10);
 	if (pi != NULL) {
+		frame_ok(*t + 10);
 		*t += 60;
 		sct_dmr_poll(*t);
-		frame_ok(*t + 10);
 	}
 	int first = nsent;
 
-	sct_dmr_poll(*t + 60);
+	frame_ok(*t + 10);
 	return first;
 }
 
-// Voice burst F's embedded field: after a PI header its info bits go to the chip before the frame that starts the voice,
-// as a packet with no slot of its own. A chip that refuses it or stays silent still sends the call
+static bool is_burst_f(int i, uint8_t info)
+{
+	uint8_t n;
+	const uint8_t *d = sent_field(i, SCT_F_DATA_FRAME, &n);
+
+	return d != NULL && n == 4 && d[0] == SCT_PROP_BURST_F && d[1] == 2 && d[2] == 0x00 && d[3] == info;
+}
+
+// The voice starts in its slot, 60 ms after the last header, as the packet after n others from first on
+static void check_voice_start(uint32_t t, int first, int n)
+{
+	sct_dmr_poll(t + 59);
+	CHECK(nsent == first + n);
+	sct_dmr_poll(t + 60);
+	const uint8_t *d = sent_field(nsent - 1, SCT_F_DATA_FRAME, NULL);
+
+	CHECK(nsent == first + n + 1 && d != NULL && d[0] == SCT_PROP_VOICE_LC);
+}
+
+// Voice burst F's embedded field: after a PI header its info bits go to the chip once the header is answered, as a packet
+// with no slot of its own. A chip that refuses it, stays silent or answers late still sends the call
 static void test_dmr_burst_f(void)
 {
 	static const uint8_t refused[] = { 0x43, SCT_ACK_FIELD_ERROR };
-	const uint8_t *d;
+	const uint8_t key1 = 0x0D;	// key ID 1 << 3 | 5
+	dmr_tx_burst_t pi = burst(DMR_BURST_PI_HEADER, 0, 12), v = burst(DMR_BURST_VOICE, 0, 27);
 	uint32_t t = 9000;
-	uint8_t n;
-
-	dmr_tx_burst_t pi = burst(DMR_BURST_PI_HEADER, 0, 12);
 
 	pi.payload[0] = 0x25;
 	pi.payload[1] = 0x10;
 	pi.payload[2] = 1;
 	start();
-	int i = voice_start_at(&t, &pi);
-	CHECK(nsent == i + 1);
-	d = sent_field(i, SCT_F_DATA_FRAME, &n);
-	CHECK(d != NULL && n == 4 && d[0] == SCT_PROP_BURST_F && d[1] == 2 && d[2] == 0x00 && d[3] == 0x0D);	// 1 << 3 | 5
+	int i = voice_queued(&t, &pi);
+	CHECK(nsent == i + 1 && is_burst_f(i, key1));
 	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 2);
-	frame_ok(t + 62);
+	frame_ok(t + 12);
 	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 2);	// no burst: no slot
-	sct_dmr_poll(t + 63);
-	d = sent_field(nsent - 1, SCT_F_DATA_FRAME, NULL);
-	CHECK(nsent == i + 2 && d != NULL && d[0] == SCT_PROP_VOICE_LC);
+	check_voice_start(t, i, 1);
 	frame_ok(t + 70);
 	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == 3);
 	m->tx_abort();
 
 	// The next call without a PI header clears it on the chip, and the one after sends nothing more
-	t += 1000;
-	i = voice_start_at(&t, NULL);
-	d = sent_field(i, SCT_F_DATA_FRAME, NULL);
-	CHECK(nsent == i + 1 && d != NULL && d[0] == SCT_PROP_BURST_F && d[2] == 0 && d[3] == 0);
-	frame_ok(t + 62);
+	i = voice_queued(&t, NULL);
+	CHECK(nsent == i + 1 && is_burst_f(i, 0));
+	frame_ok(t + 12);
+	check_voice_start(t, i, 1);
 	m->tx_abort();
-	t += 1000;
-	i = voice_start_at(&t, NULL);
-	d = sent_field(i, SCT_F_DATA_FRAME, NULL);
-	CHECK(nsent == i + 1 && d != NULL && d[0] == SCT_PROP_VOICE_LC);
+	i = voice_queued(&t, NULL);
+	check_voice_start(t, i, 0);
 	m->tx_abort();
 
-	// Refused, then unanswered: the voice starts, no TX_REJECTED
-	for (int k = 0; k < 2; k++) {
-		t += 1000;
-		i = voice_start_at(&t, &pi);
-		CHECK(nsent == i + 1);
-		if (k == 0)
-			chip_packet(refused, 2, SCT_TYPE_DMR, t + 62);
-		sct_dmr_poll(t + 60 + (k == 0 ? 3 : SCT_DMR_F_WAIT_MS));
-		d = sent_field(nsent - 1, SCT_F_DATA_FRAME, NULL);
-		CHECK(nsent == i + 2 && d != NULL && d[0] == SCT_PROP_VOICE_LC);
-		CHECK(count_ev(DMR_EV_TX_REJECTED) == 0 && m->is_transmitting());
-		m->tx_abort();
-	}
+	// Refused: the chip still has what it had, so the clear call after it has nothing to clear
+	i = voice_queued(&t, &pi);
+	chip_packet(refused, 2, SCT_TYPE_DMR, t + 12);
+	check_voice_start(t, i, 1);
+	CHECK(count_ev(DMR_EV_TX_REJECTED) == 0 && m->is_transmitting());
+	m->tx_abort();
+	i = voice_queued(&t, NULL);
+	check_voice_start(t, i, 0);
+	m->tx_abort();
+
+	// Refused only once the voice has started: the refusal is the field's, not the voice start's
+	i = voice_queued(&t, &pi);
+	check_voice_start(t, i, 1);
+	int slots = count_ev(DMR_EV_TX_SLOT_STARTED);
+
+	chip_packet(refused, 2, SCT_TYPE_DMR, t + 62);
+	CHECK(count_ev(DMR_EV_TX_REJECTED) == 0 && m->is_transmitting());
+	frame_ok(t + 64);
+	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == slots + 1);
+	m->tx_abort();
+	i = voice_queued(&t, NULL);
+	check_voice_start(t, i, 0);
+	m->tx_abort();
+
+	// Accepted late, then the voice start refused: that one still ends the call
+	i = voice_queued(&t, &pi);
+	check_voice_start(t, i, 1);
+	frame_ok(t + 62);
+	CHECK(count_ev(DMR_EV_TX_SLOT_STARTED) == slots + 4 && m->is_transmitting());
+	chip_packet(refused, 2, SCT_TYPE_DMR, t + 64);
+	CHECK(count_ev(DMR_EV_TX_REJECTED) == 1 && !m->is_transmitting());
+
+	// The chip holds the key: a transmission that starts with voice, no header, clears it too
+	t += 1000;
+	sct_dmr_poll(t);
+	CHECK(tx_begin_answered(DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
+	i = nsent;
+	CHECK(m->tx_queue(&v));
+	CHECK(nsent == i + 1 && is_burst_f(i, 0));
+	m->tx_abort();
 }
 
 // A PI header goes as its 10 information octets, as a CSBK does: the chip adds the CRC and refuses 9 (NAK 06)
