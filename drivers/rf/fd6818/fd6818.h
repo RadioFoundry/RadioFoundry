@@ -56,6 +56,9 @@ typedef struct {
 	const fd6818_regval_t *burst_tx;
 	uint16_t burst_tx_n;
 	uint16_t bw_fm_25k, bw_fm_12k5, bw_dmr;	// 0x43 values
+	// 0x7E (the DC filters) in our own DMR bursts and in receive, switched with each burst; dc_burst 0: the DMR table's
+	// word stays. A P25 or NXDN session keeps dc_rx
+	uint16_t dc_burst, dc_rx;
 	uint32_t park_10hz;			// where post_init leaves the synthesizer, 0 if it doesn't tune
 	// fd6818_rx_sleep's 0x37 words: asleep in FM, asleep in DMR, awake. 0 = the default's (0x1D11, 0x1D00, then
 	// 0x1F1F and 0x1F0F)
@@ -95,7 +98,8 @@ typedef struct {
 } fd6818_agc_t;
 
 // What the modem receives in DMR mode: DMR, or a P25 or NXDN session on the same set-up
-typedef enum { FD6818_AIR_OFF, FD6818_AIR_C4FM, FD6818_AIR_OTHER } fd6818_air_t;
+// FD6818_AIR_PLAIN: a session on the DMR table's own words
+typedef enum { FD6818_AIR_OFF, FD6818_AIR_PLAIN, FD6818_AIR_C4FM, FD6818_AIR_OTHER } fd6818_air_t;
 #define FD6818_AIR_WORDS	5u
 
 typedef struct {

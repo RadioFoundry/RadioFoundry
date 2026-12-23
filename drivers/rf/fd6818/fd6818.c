@@ -366,8 +366,12 @@ void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
 {
 #if CONFIG_AIR
 	const fd6818_variant_t *v = dev->variant;
-	bool on = air != FD6818_AIR_OFF, was = dev->air != FD6818_AIR_OFF;
+	bool on = air > FD6818_AIR_PLAIN, was = dev->air > FD6818_AIR_PLAIN;
+	bool opens = air != FD6818_AIR_OFF && dev->air == FD6818_AIR_OFF;
 	dev->air = (uint8_t)air;
+	if (opens && v->dc_burst != 0u) {	// the last DMR burst can still be on air: its end no longer writes it (burst_dc)
+		fd6818_write(dev, FD6818_REG_DC_FILTER, v->dc_rx);
+	}
 	if (on == was) {
 		return;
 	}
@@ -698,10 +702,26 @@ void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t mode)
 	}
 }
 
+// The variant's 0x7E for the burst's direction. P25 and NXDN are sent through the same switch and keep dc_rx, which their
+// transmit path was measured with
+static void burst_dc(fd6818_t *dev, bool tx)
+{
+	const fd6818_variant_t *v = dev->variant;
+#if CONFIG_AIR
+	if (dev->air != FD6818_AIR_OFF) {
+		return;
+	}
+#endif
+	if (v->dc_burst != 0u) {
+		fd6818_write(dev, FD6818_REG_DC_FILTER, tx ? v->dc_burst : v->dc_rx);
+	}
+}
+
 void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw)
 {
 	const fd6818_variant_t *v = dev->variant;
 	if (tx ? v->burst_tx != NULL : v->burst_rx != NULL) {
+		burst_dc(dev, tx);
 		write_table(dev, tx ? v->burst_tx : v->burst_rx, tx ? v->burst_tx_n : v->burst_rx_n);
 		return;
 	}

@@ -450,7 +450,8 @@ static fd6818_air_t air_rx;	// the open session's receive words, kept while the 
 // (a trunked call, or the return to receive after transmitting)
 static void rx_profile(const air_profile_t *p)
 {
-	air_rx = p == NULL || !own_rx(p) ? FD6818_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? FD6818_AIR_C4FM : FD6818_AIR_OTHER;
+	air_rx = p == NULL ? FD6818_AIR_OFF : !own_rx(p) ? FD6818_AIR_PLAIN :
+		p->shape == AIR_SHAPE_C4FM ? FD6818_AIR_C4FM : FD6818_AIR_OTHER;
 	if (mode == RADIO_MODE_DMR) {
 		fd6818_set_air(&fd, air_rx);
 		if (have_rx && !transmitting && fd.bw_reg != fd6818_dmr_bw(&fd)) {
