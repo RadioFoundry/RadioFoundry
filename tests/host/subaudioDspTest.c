@@ -129,6 +129,32 @@ static void test_ctcss_level(void)
 	CHECK(run_tone(&d, 100.0, 16, 2, 3.0, &t) >= 0);
 }
 
+// A scan's probe waits for the first match: it comes with the second window whatever the converter's middle and a
+// retune's offset (decaying within a few ms) are at the start; a weak tone, one window more after such an offset
+static void test_ctcss_start_offset(void)
+{
+	static const double amp[] = { 30, 150, 600, 1200 };
+	for (unsigned i = 0; i < TONES_CTCSS_COUNT; i++) {
+		for (unsigned k = 0; k < 4; k++) {
+			for (int sign = -1; sign <= 1; sign++) {
+				subaudio_rx_t d;
+				subaudio_rx_init(&d, FS, 0);
+				subaudio_rx_set(&d, SUBAUDIO_CTCSS, tones_ctcss[i], false);
+				double first = -1;
+				for (unsigned n = 0; n < FS && first < 0; n++) {
+					double s = (double)n / FS;
+					subaudio_rx_feed(&d, counts(amp[k] * sin(2 * PI * tones_ctcss[i] / 10.0 * s + i) +
+								    sign * 800.0 * exp(-s / 0.005) + amp[k] / 4 * noise()));
+					if (subaudio_rx_match(&d)) {
+						first = s;
+					}
+				}
+				CHECK(first >= 0 && first < (amp[k] < 100 ? 0.45 : 0.35));
+			}
+		}
+	}
+}
+
 // The tone ends: the detector closes within 0.6 s and opens again with the next one
 static void test_ctcss_drop_and_phase_reversal(void)
 {
@@ -544,6 +570,7 @@ int main(void)
 	test_ctcss_offset();
 	test_ctcss_noise_only();
 	test_ctcss_level();
+	test_ctcss_start_offset();
 	test_ctcss_drop_and_phase_reversal();
 	test_ctcss_fade();
 	test_dcs_codes();

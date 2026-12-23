@@ -1535,11 +1535,6 @@ msgid "That is B: pick another"
 msgstr "这是 B：请另选"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{本区域仅一个信道|区域仅一个信道}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{此处无其他信道：在 A|另一信道在 A}"
@@ -1548,6 +1543,11 @@ msgstr "{此处无其他信道：在 A|另一信道在 A}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{此处无其他信道：在 B|另一信道在 B}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{本区域仅一个信道|区域仅一个信道}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -4090,6 +4090,11 @@ msgid "Degrees"
 msgstr "度"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "度分"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
 msgid "Deg min sec"
 msgstr "度分秒"
@@ -4901,7 +4906,7 @@ msgstr "重置：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
 msgstr "恢复所有设置为出厂值？信道保留，且无法撤销。"
 
 #: core/ui/ui_menus.c
@@ -5006,8 +5011,8 @@ msgstr "保留旧电台频率：请重新编辑"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "其他固件的电台频率？新建会清除联系人、呼号和 ID。请先备份。"
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "请先备份。新建会清除联系人、呼号和 ID。"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5023,6 +5028,16 @@ msgstr "纬度"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "经度"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "海拔"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "-500 至 9999 m"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
@@ -5163,6 +5178,21 @@ msgstr "↑ 后"
 msgctxt "SATELLITE_LABEL_SET"
 msgid "↓ in"
 msgstr "↓ 后"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "无频率"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "扫描开启"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "热点开启"
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"

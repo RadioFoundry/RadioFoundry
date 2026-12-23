@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { openPage, fixture } from "./flasherpage.mjs";
 import { FakeVersionRadio } from "../static/js/flasher/fake.js";
+import * as diag from "../static/js/diag.js";
 
 const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
 // the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
@@ -59,6 +60,15 @@ test("practice mode: Detect Radio connects nothing on a radio the practice run h
 	}
 });
 
+test("a preset whose VERSION reply has no off= updates as that preset, without the build step", async () => {
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { preset: "amateur", off: null }) });
+	await p.press("Connect", 300);
+	await p.until(/Amateur/);
+	assert.doesNotMatch(p.text(), /Not known|check the features/);
+	await p.press("Update", 300);
+	assert.deepEqual(builtFor(p), [OWN.id]);
+});
+
 test("a running radio of each board a card covers is recognized by Update > Connect and Detect Radio, and its board is built", async () => {
 	for (const b of COVERED) {
 		const radio = new FakeVersionRadio(b.name);
@@ -88,6 +98,19 @@ test("Detect Radio in the restart task: a radio its cards offer is taken, not ca
 	await p.press("Detect Radio", 300);
 	await p.until(/./);
 	assert.doesNotMatch(p.text(), /doesn't support/);
+});
+
+test("a radio that answers something else: the trail a report sends has the first bytes", async () => {
+	const p = await openPage("#update", { radio: { answer: () => new Uint8Array([0x15, 0x02, 0x31, 0x38]) } });
+	diag.reset();
+	await p.press("Connect", 300);
+	await p.until(/Something answered on this port, but not RadioFoundry/);
+	const lines = diag.trail(200).map((l) => diag.scrub(l)).filter((l) => / no answer \{/.test(l));
+	assert.equal(lines.length, 1);
+	const why = JSON.parse(lines[0].slice(lines[0].indexOf("{")));
+	assert.equal(why.kind, "other");
+	assert.match(why.first, /^0x15023138/);
+	assert.ok(why.received >= 4 && why.cause);
 });
 
 test("Detect Radio on a running radio the page has no install route for: said so, and the steps don't start", async () => {
@@ -200,36 +223,42 @@ test("a version link to an older version: the build leaves out the features that
 	assert.equal(p.step(), "Connect");
 });
 
-test("an update too big for the radio: asked again without the language packs the radio doesn't start in, and says so", async () => {
-	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
+// The build service's answers for a build of radio r that worked: the request's, its manifest and its image
+const built = (r) => {
 	const board = FB.boards[r.flash.board], size = 64;
 	const sha = createHash("sha256").update(new Uint8Array(size)).digest("hex");
+	return (url) => (/\/builds$/.test(url) ? { id: "b1", status: "done", manifest: "/v1/builds/b1/manifest.json", image: "/v1/builds/b1/image.bin" }
+		: url.endsWith("/manifest.json") ? { format: FB.manifest_format, board: board.id, version: "main-02733b34-custom-1", git: "02733b34",
+			image: { file: "x.bin", size, sha256: sha }, ranges: [{ addr: "0x" + board.app_base.toString(16), size }],
+			codec: { included: false, profile: board.codec.id }, features: "DMR" }
+			: url.endsWith("/image.bin") ? { size } : undefined);
+};
+
+test("an update too big for the radio: asked again without the language packs the radio doesn't start in, and says so", async () => {
+	const r = RADIOS.find((x) => !x.variants?.length && !x.flash.second && x.flash.backend !== "none" && x.config.full.includes("LANG_ES"));
+	const board = FB.boards[r.flash.board];
 	// the service: too big while a language pack is in, built without one
 	const asked = [];
 	const service = (url, init) => {
 		if (/\/builds$/.test(url)) {
 			const features = JSON.parse(init.body).features;
 			asked.push(features);
-			return features.some((f) => /^LANG_[A-Z]+$/.test(f)) ? { id: "big", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" }
-				: { id: "b1", status: "done", manifest: "/v1/builds/b1/manifest.json", image: "/v1/builds/b1/image.bin" };
+			if (features.some((f) => /^LANG_[A-Z]+$/.test(f))) return { id: "big", status: "failed", error: "too big: FLASH overflowed by 8796 bytes" };
 		}
-		return url.endsWith("/manifest.json") ? { format: FB.manifest_format, board: board.id, version: "main-02733b34-custom-1", git: "02733b34",
-			image: { file: "x.bin", size, sha256: sha }, ranges: [{ addr: "0x" + board.app_base.toString(16), size }],
-			codec: { included: false, profile: board.codec.id }, features: "DMR" }
-			: url.endsWith("/image.bin") ? { size } : undefined;
+		return built(r)(url);
 	};
 	// ?version= (empty) drops a version link an earlier page kept for the session
 	const p = await openPage("#update", { radio: new FakeVersionRadio(board.debuglink_names[0]), service, search: "?version=" });
 	await p.press("Connect", 300);
 	await p.until(new RegExp(r.name));
 	await p.press("Update", 300);
-	await p.until(/leaves out these radio languages/);
+	await p.until(/exceeds this radio's memory/);
 	// the radio starts in English: Spanish goes, the rest stays, and the update's plan (redrawn) keeps it out
 	await new Promise((ok) => setTimeout(ok, 300));
 	assert.equal(asked.length, 2);
 	assert.ok(asked[0].includes("LANG_ES") && !asked[1].includes("LANG_ES"));
 	assert.deepEqual(asked[0].filter((f) => f !== "LANG_ES"), asked[1]);
-	assert.match(p.text(), /To fit the radio's memory, this build leaves out these radio languages: Spanish\./);
+	assert.match(p.text(), /“Full” exceeds this radio's memory in the new version, so this update leaves out Spanish\./);
 	assert.doesNotMatch(p.text(), /doesn't fit/);
 	// the page stays to say so, then goes on with the image it has
 	await p.press("Update", 300);
@@ -290,5 +319,207 @@ test("a board's own notice shows on its own for every radio that has one, suppor
 		await p.press(r.name, 100);
 		assert.deepEqual(shown(p, "board-notice"), [r.flash.notice], r.id);
 		for (const pre of shown(p, "prerelease")) assert.ok(!pre.includes(r.flash.notice), `${r.id}: not inside the pre-release notice`);
+	}
+});
+
+// A radio whose build is from before some features left its presets: the build service's record of it has them.
+// off: six features nothing else in the build needs, taken out of the radio's presets
+const LEFT = (() => {
+	const radio = RADIOS.find((r) => r.flash.backend !== "anytone-update" && r.config.full.length && !r.variant_boards?.length && !r.variant_of);
+	const feats = fixture("features.json").features, full = radio.config.full;
+	const needed = new Set(feats.flatMap((f) => [...(f.needs?.all || []), ...(f.needs?.any || [])]));
+	const off = feats.map((f) => f.name).filter((n) => full.includes(n) && !needed.has(n) && !radio.required.includes(n) && !["FM", "DMR"].includes(n) && !/^LANG_/.test(n)).slice(0, 6);
+	assert.equal(off.length, 6);
+	return { radio, off };
+})();
+// gone: the ones that left; the record: the presets' features now, with extra and without lacks.
+// tooBig(features): bytes a build of them is over the radio's flash, or 0; builds: the service makes the others
+const updatePage = async ({ gone, extra = [], lacks = [], preset = "full", tooBig = () => 0, builds = false }) => {
+	const now = LEFT.radio.config.full.filter((n) => !gone.includes(n)).sort();
+	const radio = new FakeVersionRadio(FB.boards[LEFT.radio.flash.board].debuglink_names[0], { preset });
+	const features = [...now.filter((n) => !lacks.includes(n)), ...extra];
+	const radios = (d) => ({ ...d, radios: d.radios.map((r) => (r.id !== LEFT.radio.id ? r
+		: { ...r, config: Object.fromEntries(Object.entries(r.config).map(([id, on]) => [id, on.filter((n) => !gone.includes(n))])) })) });
+	const p = await openPage("#update", { radio, radios, service: (url, init) => {
+		if (url.includes("builds/match")) return { features, from_update: false };
+		const over = init.method === "POST" && url.endsWith("/builds") ? tooBig(JSON.parse(init.body).features) : 0;
+		return over ? { id: "b", status: "failed", error: `too big: FLASH overflowed by ${over} bytes` } : builds ? built(LEFT.radio)(url) : undefined;
+	} });
+	await p.press("Connect", 300);
+	await p.until(new RegExp(LEFT.radio.name));
+	return { p, now };
+};
+const allSent = (p) => p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((x) => JSON.parse(x).features);
+const sentFeatures = (p) => allSent(p)[0];
+
+// features= as a radio running the build sent it: a custom build with P25 off (P25 trunking and Phase 2 go with it), from
+// before YSF, its off= too long for the reply. The names features= can carry are the site build's own (repo.py)
+const NO_P25 = { preset: "custom", off: null, time: 1797290309, features: "NXDN,NXDN_SCRAMBLER,FM,SUBTONE,DMR,DMR_PRIVACY,DMR_TALKER_ALIAS,"
+	+ "DMR_GPS,GPS,SATELLITE_TLE,APRS,APRS_AFSK,APRS_DMR,APRS_RX,APRS_IGATE,DMR_DATA_CORE,DMR_SMS,DMR_ARS,DMR_LRRP,DMR_SIGNALING,"
+	+ "DMR_ROAMING,DMR_AES,DMR_TRUNK,DMR_TRUNK_TX,SFR,HOTSPOT,HOTSPOT_SPLIT,USB_NETWORK,DMR_IP_GATEWAY,DMR_UDP_COMPRESS,NET_TCP,"
+	+ "NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,NET_USRP,MDNS,TFTP,TFTP_IDDB,IDDB_COMPACT,SNMP,VFO,VFO_FM,"
+	+ "VFO_DMR,DIAG,UI_SETTINGS,CHANNEL_LIST,KEY_ASSIGN,CRASH_LOG,SUPPORT_INFO,SCAN,BEEP,FM_TX_TONES,DTMF,VOX,BATTERY_SAVE,CPS_FAST,"
+	+ "USB,DEBUGLINK,HOSTLINK" };
+
+test("a custom build without off= is Not known, and Edit Build starts with the features the radio lacks off", async () => {
+	// a radio whose Full names nothing else at that age: the reply is one it could send
+	const says = [...NO_P25.features.split(","), "P25", "P25_TRUNK", "YSF"], rep = fixture("features.json").reported;
+	const radio = RADIOS.find((r) => r.config?.full.includes("P25_PHASE2") && r.config.full.every((n) => says.includes(n) || !rep.includes(n)));
+	const full = radio.config.full, name = FB.boards[radio.flash.board].debuglink_names[0];
+	const build = async (features) => {
+		const p = await openPage("#update", { radio: new FakeVersionRadio(name, { ...NO_P25, features }) });
+		await p.press("Connect", 300);
+		await p.until(/Not known/);
+		assert.match(p.text(), /can read only part of your radio's custom build/);
+		await p.press("Next", 300);
+		await p.press("Build Firmware", 300);
+		return p.calls.map((c) => c.match(/POST \S+\/builds (\{.*)/)?.[1]).filter(Boolean).map((b) => JSON.parse(b)).at(-1).features;
+	};
+	const off = (on) => full.filter((n) => !on.includes(n)).sort();
+	assert.deepEqual(off(await build(NO_P25.features)), ["P25", "P25_PHASE2", "P25_TRUNK"], "what the radio lacks, and nothing newer");
+	const noNxdn = NO_P25.features.replace("NXDN,NXDN_SCRAMBLER,", "P25,P25_TRUNK,");
+	assert.deepEqual(off(await build(noNxdn)), ["NXDN", "NXDN_SCRAMBLER"]);
+});
+
+test("an update of a preset that lost a feature says so in one line, and Edit Build keeps the feature", async () => {
+	const gone = [LEFT.off[0]];
+	let { p, now } = await updatePage({ gone, extra: gone });
+	assert.match(p.text(), /is now optional and is no longer included in your selected build preset, “Full”\. To keep this feature, select Edit Build\./);
+	assert.equal(p.find("Edit Build").length, 1, "the link in the line, no button beside it");
+	await p.press("Update", 300);
+	assert.deepEqual(sentFeatures(p), now);
+
+	({ p, now } = await updatePage({ gone, extra: gone }));
+	await p.press("Edit Build", 300);
+	assert.match(p.text(), /Your current features, including /);
+	assert.deepEqual(p.find("Your current features").map((x) => x.attrs["aria-checked"]), ["true"]);
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(sentFeatures(p), [...now, ...gone].sort());
+});
+
+test("a long list of features a preset lost is cut to a few, the rest behind a link", async () => {
+	const { p } = await updatePage({ gone: LEFT.off, extra: LEFT.off });
+	assert.match(p.text(), /These features are now optional and are no longer included in your selected build preset, “Full”: .*3 more\. To keep any of them, select Edit Build\./);
+	await p.press("3 more");
+	assert.doesNotMatch(p.text(), /\d more/);
+	await p.press("Edit Build", 300);
+	assert.match(p.text(), /Your current features\./);
+});
+
+test("Edit Build keeps its label and the changes, and Undo Changes is there only after a change", async () => {
+	const { p } = await updatePage({ gone: [] });
+	const buttons = () => [p.find("Edit Build").length, p.find("Undo Changes").length];
+	const back = () => p.press("Back", 300);
+	assert.deepEqual(buttons(), [1, 0]);
+	// opened and left without a change: the page is as it was
+	await p.press("Edit Build", 300);
+	await back();
+	assert.deepEqual(buttons(), [1, 0]);
+	assert.equal(p.find("Update").length, 1, "the update goes on without the build step");
+	assert.doesNotMatch(p.text(), /Custom/);
+	// a change stays, in the build line and when Edit Build is opened again
+	await p.press("Edit Build", 300);
+	await p.press("For amateur radio", 100);
+	await back();
+	assert.deepEqual(buttons(), [1, 1]);
+	assert.match(p.text(), /BuildAmateur/);
+	await p.press("Edit Build", 300);
+	await back();
+	assert.match(p.text(), /BuildAmateur/);
+	await p.press("Undo Changes", 300);
+	assert.deepEqual(buttons(), [1, 0]);
+	assert.match(p.text(), /BuildFull/);
+	assert.equal(p.find("Update").length, 1);
+	// a language picked there is a change too, and doesn't come back after Undo Changes
+	await p.press("Edit Build", 300);
+	const lang = p.root.all().find((e) => e.tagName === "SELECT");
+	lang.value = "es";
+	await lang.fire("change");
+	await back();
+	assert.deepEqual(buttons(), [1, 1]);
+	await p.press("Undo Changes", 300);
+	await p.press("Edit Build", 300);
+	await back();
+	assert.deepEqual(buttons(), [1, 0]);
+});
+
+test("Undo Changes after an edited build that left a language out: the radio's own build keeps the language", async () => {
+	const full = LEFT.radio.config.full, own = full.filter((n) => /^LANG_/.test(n));
+	assert.ok(own.length && own.some((n) => LEFT.radio.config.amateur.includes(n)), "a language in both presets");
+	// only the edited build is too big with its languages
+	const { p } = await updatePage({ gone: [], builds: true, tooBig: (on) => (on.length < full.length && own.some((n) => on.includes(n)) ? 30000 : 0) });
+	await p.press("Edit Build", 300);
+	await p.press("For amateur radio", 100);
+	await p.press("Build Firmware", 600);
+	assert.equal(allSent(p).length, 2, "asked again without the language");
+	await p.press("Back", 300);
+	await p.press("Undo Changes", 300);
+	await p.press("Update", 600);
+	assert.deepEqual(allSent(p)[2], [...full].sort());
+	assert.notEqual(p.step(), "Update", "built, and on to the next step");
+});
+
+test("Edit Build with a preset selected shows the presets alone, the features once Custom is picked", async () => {
+	const { p } = await updatePage({ gone: [] });
+	assert.doesNotMatch(p.text(), /now optional/);
+	await p.press("Edit Build", 300);
+	assert.doesNotMatch(p.text(), /All Features/);
+	await p.press("Select each feature individually");
+	assert.match(p.text(), /All Features/);
+	await p.press("The standard set of features");
+	assert.doesNotMatch(p.text(), /All Features/);
+});
+
+test("an update of a custom build asks nothing: its features stay, and the new ones Full includes come with them", async () => {
+	const [kept, fresh] = LEFT.off;	// fresh: newer than the build, so in neither its record nor its off=
+	const { p, now } = await updatePage({ gone: [kept], extra: [kept], lacks: [fresh], preset: "custom" });
+	assert.doesNotMatch(p.text(), /now optional|New features/);
+	await p.press("Update", 300);
+	assert.deepEqual(sentFeatures(p), [...now, kept].sort());
+});
+
+// Still too big without the languages nobody uses: nothing is installed, and the user chooses what goes
+const overEdit = (p, kb) => {
+	assert.equal(p.step(), "Build");
+	assert.match(p.text(), new RegExp(`Edit BuildThis build exceeds the radio's memory by ${kb} KB\\. Turn off some features or select a preset\\.`));
+	assert.match(p.text(), /Your current features\./);
+	assert.match(p.text(), /All Features/);
+};
+
+test("a custom build too big for the radio opens in Edit Build with its own features, and says how much is over", async () => {
+	const kept = LEFT.off[0], tooBig = (on) => (on.includes(kept) ? 9000 : 0);
+	const { p } = await updatePage({ gone: [kept], extra: [kept], lacks: [LEFT.off[1]], preset: "custom", tooBig });
+	await p.press("Update", 600);
+	overEdit(p, 9);
+	const before = allSent(p).length, own = allSent(p)[before - 1];
+	await p.press("Build Firmware", 300);
+	assert.deepEqual(allSent(p)[before], own, "the user's own features, not Full's");
+	overEdit(p, 9);
+	// Full instead: built, nothing over
+	await p.press("The standard set of features");
+	assert.doesNotMatch(p.text(), /exceeds the radio's memory/);
+});
+
+test("a preset with a language too big for the radio: only the languages nobody uses go by themselves", async () => {
+	const pack = "LANG_IT", own = LEFT.radio.config.full.filter((n) => /^LANG_/.test(n));
+	assert.ok(own.length, "a radio with a language in Full");
+	const first = [...LEFT.radio.config.full, pack].sort(), less = first.filter((n) => !own.includes(n));
+	for (const fits of [true, false]) {
+		const { p } = await updatePage({ gone: [], extra: [pack], preset: "custom", builds: true,
+			tooBig: (on) => (own.some((n) => on.includes(n)) ? 30000 : fits ? 0 : 18132) });
+		assert.match(p.text(), /Full \(Italian\)/);
+		await p.press("Update", 600);
+		assert.deepEqual(allSent(p), [first, less]);
+		if (fits) {
+			assert.match(p.text(), /“Full \(Italian\)” exceeds this radio's memory in the new version, so this update leaves out Spanish\./);
+			await p.press("Update", 300);
+			assert.notEqual(p.step(), "Update");
+			assert.equal(allSent(p).length, 2, "read, then on with the image it has");
+		} else {
+			overEdit(p, 18);
+			assert.match(p.text(), /this build leaves out these radio languages: Spanish\./);
+			await p.press("Build Firmware", 300);
+			assert.deepEqual(allSent(p)[2], less, "Italian stays until the user turns it off");
+		}
 	}
 });

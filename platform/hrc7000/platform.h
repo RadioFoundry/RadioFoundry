@@ -271,10 +271,15 @@ typedef struct {
 	uint16_t rpt;
 	uint32_t period;
 } hrc_backlight_t;
+#define HRC_BACKLIGHT_PERIOD	200u
 // 0 off, 100 fully on, otherwise PWM duty in percent
 void hrc_backlight_pwm(const hrc_backlight_t *bl, uint8_t percent);
+void hrc_backlight_pwm_raw(const hrc_backlight_t *bl, uint16_t value);
+uint16_t hrc_backlight_pwm_raw_get(const hrc_backlight_t *bl);
 // PTA15 / PWM0 with the default settings
 void hrc_backlight(uint8_t percent);
+void hrc_backlight_raw(uint16_t value);
+uint16_t hrc_backlight_raw_get(void);
 
 // The i8080 LCD controller (lcdc.c). The board hands it the bus pins first. Start once, then bursts of commands and
 // data; drain before the pins go to another user

@@ -72,6 +72,7 @@ The backlight also comes on for what needs you:
 | A message, call alert, private call or emergency | The radio's own data: ARS registration, ACKs, location answers |
 | Your own transmission, or a refused PTT | Timed beacons (APRS), roaming probes, hotspot traffic |
 | | Broadcast FM that keeps playing |
+| | Signals on the APRS frequency with **Mute APRS audio** on |
 
 ## Battery saver
 

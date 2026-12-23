@@ -31,6 +31,7 @@
 #include "audio/sample_tap/tap_lend.h"
 #if CONFIG_AIR
 #include "air/air_tap.h"
+#include "modem/sct/sct_dmr.h"
 #endif
 
 // 1024 readings: the DMA's buffer and the ring of samples, 512 each (sample_tap.h); the ring holds 32 ms at 16 kHz, 53 ms
@@ -129,7 +130,9 @@ static const int16_t dec[DEC_TAPS] = {
 };
 #define RING_N			TX_RING_N	// a power of two
 #define PIPE_US			40000u	// a taken block's way to the air (the chip's next frame, its filter and DAC)
-#define STALL_US		200000u	// no requests this long: the path failed (a chip restart, a session that stopped)
+// No requests this long: the path failed (a chip restart, a session that stopped). The driver starts a stalled feed again
+// every SCT_DMR_SPK_STALL_MS, so the time covers several tries: a short gap doesn't end the transmission
+#define STALL_US		(6u * SCT_DMR_SPK_STALL_MS * 1000u)
 #define START_US		1000000u	// ... before the first: the baseband's session still starting
 
 #define ring			ring_mem.tx.ring

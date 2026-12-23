@@ -103,7 +103,7 @@ def detour_tx_freqs(link, payload, check_tx=True):
         if cmd == RADIO and item[:1] == bytes([OP_SETTING]) and item[1:2] == bytes([SETTING_TX_INHIBIT]):
             raise RuntimeError("TX refused: a detour must not change TX inhibit in a HIL run")
         if cmd == RADIO and item[:1] == bytes([OP_VFO_SET]) and len(item) >= 5:
-            hz = int.from_bytes(item[1:5], "little")
+            hz = int.from_bytes(item[5:9] if len(item) >= 9 else item[1:5], "little")      # TX, given or = RX
         elif cmd == RADIO and item[:1] and item[0] in DETOUR_RETUNES:
             hz = -1
         elif check_tx and keys_tx(cmd, item) is not None:
@@ -858,7 +858,7 @@ class Radio:
     # ── radio state: every test leaves the radio as it found it ──
     def snapshot(self):
         v = self.view(["core", "dmr"])
-        return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "power", "temp", "squelch",
+        return {k: v.get(k) for k in ("vfo", "zone_index", "zone_pos", "rx_hz", "tx_hz", "power", "temp", "squelch",
                                       "monitor", "channel_number", "hotspot", "mode", "dmr.cc", "dmr.ts",
                                       "dmr.target_id", "dmr.target_private")}
 
@@ -916,9 +916,11 @@ class Radio:
         v = self.view(list(secs))
         if v.get("vfo") != "1":
             v = self._req_until(lambda: L.vfo(True), lambda x: x.get("vfo") == "1", "VFO on", sections=secs)
-        if v.get("rx_hz") != snap["rx_hz"]:
-            v = self._req_until(lambda: L.vfo_set(int(snap["rx_hz"])), lambda x: x.get("rx_hz") == snap["rx_hz"],
-                                "VFO frequency restored", sections=secs)
+        want = (snap["rx_hz"], snap.get("tx_hz"))
+        if (v.get("rx_hz"), v.get("tx_hz")) != want:
+            v = self._req_until(lambda: L.vfo_set(int(want[0]), None if want[1] is None else int(want[1])),
+                                lambda x: (x.get("rx_hz"), x.get("tx_hz")) == want, "VFO frequency restored",
+                                sections=secs)
         if snap.get("mode") and v.get("mode") != snap["mode"]:
             v = self._req_until(lambda: L.dmr_fields(mode=snap["mode"]), lambda x: x.get("mode") == snap["mode"],
                                 "VFO mode restored", sections=secs)
@@ -997,6 +999,7 @@ class Radio:
         if self.core().get("vfo") != "1":
             self._req_until(lambda: self.link.vfo(True), lambda v: v.get("vfo") == "1", "VFO on")
         hz = int(self.core()["rx_hz"])
+        tx = self.core().get("tx_hz")
         mode = self.core().get("mode")
         if mode != "fm":
             self._req_until(lambda: self.link.dmr_fields(mode="fm"), lambda v: v.get("mode") == "fm", "FM VFO")
@@ -1022,8 +1025,10 @@ class Radio:
             if any(current.get(key, "none:0") != tones[which]
                    for which, key in ((1, "ch.tx_tone"), (2, "ch.rx_tone"))):
                 set_tones(tones)
-            if self.core().get("rx_hz") != str(hz):
-                self._req_until(lambda: self.link.vfo_set(hz), lambda v: v.get("rx_hz") == str(hz), "VFO frequency back")
+            want = (str(hz), tx)
+            if (self.core().get("rx_hz"), self.core().get("tx_hz")) != want:
+                self._req_until(lambda: self.link.vfo_set(hz, None if tx is None else int(tx)),
+                                lambda v: (v.get("rx_hz"), v.get("tx_hz")) == want, "VFO frequency back")
             if self.core().get("mode") != mode:
                 self._req_until(lambda: self.link.dmr_fields(mode=mode), lambda v: v.get("mode") == mode, "VFO mode back")
 
@@ -1062,9 +1067,10 @@ class Radio:
             self._req_until(lambda: L.dmr_target(s["target"], private=s["private"]),
                             lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
                             "the VFO's talk target back", sections=("dmr",))
-        if v.get("rx_hz") != str(s["rx_hz"]):
-            self._req_until(lambda: L.vfo_set(s["rx_hz"]), lambda x: x.get("rx_hz") == str(s["rx_hz"]),
-                            "the VFO's frequency back")
+        want = (str(s["rx_hz"]), str(s["rx_hz"] if s["tx_hz"] is None else s["tx_hz"]))
+        if (v.get("rx_hz"), v.get("tx_hz")) != want:
+            self._req_until(lambda: L.vfo_set(s["rx_hz"], s["tx_hz"]),
+                            lambda x: (x.get("rx_hz"), x.get("tx_hz")) == want, "the VFO's frequency back")
         if s["mode"] and s["mode"] != "dmr":
             self._req_until(lambda: L.dmr_fields(mode=s["mode"]), lambda x: x.get("mode") == s["mode"],
                             "the VFO's mode back")
@@ -1104,13 +1110,14 @@ class Radio:
             v = self._req_until(lambda: L.vfo(True), lambda x: x.get("vfo") == "1", "VFO on",
                                 sections=("core", "dmr", "channel"))
         if self._kept() is None:
-            self._kept({"rx_hz": int(v["rx_hz"]), "mode": v.get("mode"), "cc": as_int(v.get("ch.color_code")),
+            self._kept({"rx_hz": int(v["rx_hz"]), "tx_hz": as_int(v.get("tx_hz")), "mode": v.get("mode"),
+                        "cc": as_int(v.get("ch.color_code")),
                         "ts": as_int(v.get("ch.timeslot")), "power": as_int(v.get("power")),
                         "target": as_int(v.get("dmr.target_id")) if v.get("mode") == "dmr" else None,
                         "private": v.get("dmr.target_private") == "1"})
-        if v.get("rx_hz") != str(hz):
-            v = self._req_until(lambda: L.vfo_set(hz), lambda x: x.get("rx_hz") == str(hz), f"the VFO on {hz / 1e6} MHz",
-                                sections=("core", "dmr"))
+        if (v.get("rx_hz"), v.get("tx_hz")) != (str(hz), str(hz)):      # simplex, whatever split the VFO had
+            v = self._req_until(lambda: L.vfo_set(hz), lambda x: (x.get("rx_hz"), x.get("tx_hz")) == (str(hz), str(hz)),
+                                f"the VFO on {hz / 1e6} MHz, simplex", sections=("core", "dmr"))
         if (v.get("mode"), v.get("dmr.cc"), v.get("dmr.ts")) != ("dmr", str(cc), str(ts)):
             v = self._req_until(lambda: L.dmr_fields(mode="dmr", cc=cc, ts=ts),
                                 lambda x: (x.get("mode"), x.get("dmr.cc"), x.get("dmr.ts")) == ("dmr", str(cc), str(ts)),
@@ -1124,10 +1131,6 @@ class Radio:
             v = self._req_until(lambda: L.dmr_target(tg, private=private),
                                 lambda x: (x.get("dmr.target_id"), x.get("dmr.target_private")) == want,
                                 f"talk target {'private ' if private else 'TG '}{tg}", sections=("core", "dmr"))
-        if v.get("tx_hz") != v.get("rx_hz"):
-            # A split VFO keeps its offset on a new frequency, and the debug link has no op to make it simplex
-            skip("state", f"{note}the VFO is split (TX {as_int(v.get('tx_hz'), 0) / 1e6} MHz): set its TX frequency to "
-                          "simplex on the radio for the DMR tests")
         if v is not first or v.get("dmr.active") != "1":   # a change restarts the call stack: on air once it runs
             self.wait_for(lambda x: x.get("dmr.active") == "1" and x.get("dmr.state") == "idle", 3.0, sections=("dmr",),
                           what="the DMR call stack running on the VFO")

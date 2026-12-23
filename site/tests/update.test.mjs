@@ -7,9 +7,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { DROP_OK, START_KEEP, currentBuild, planUpdate, releaseOf, sameVariant } from "../static/js/flasher/update.js";
+import { PRESET_SINCE, START_KEEP, addedPacks, currentBuild, dropPresetPacks, planUpdate, releaseOf, sameVariant } from "../static/js/flasher/update.js";
 import { Selection } from "../static/js/flasher/select.js";
-import { START_SINCE } from "../static/js/flasher/langsuggest.js";
+import { START_SINCE, startKnownAt } from "../static/js/flasher/langsuggest.js";
+import { hasTime, knownAt } from "../static/js/flasher/switchsince.js";
 import { readFileSync } from "node:fs";
 
 // A radio with five switches: B needs A; NEW came in the second release
@@ -32,12 +33,12 @@ test("the release a build came from: its commit's, else the newest one before it
 	assert.deepEqual(releaseOf(probe({ git: "cccc333", git_time: "500" }), RELEASES), []);
 });
 
-test("a preset build updates to the same preset; its new features are only said", () => {
+test("a preset build updates to the same preset; its new features come with it", () => {
 	const cur = currentBuild(probe({ git: "aaaa111", preset: "full", off: "D" }), RADIO, RELEASES, REPORTED);
 	assert.equal(cur.kind, "preset");
 	const s = sel();
 	const plan = planUpdate(cur, s);
-	assert.deepEqual(plan, { preset: "full", added: ["NEW"], needed: [], dropped: [], ask: [], ready: true, startAsk: [] });
+	assert.deepEqual(plan, { preset: "full", added: ["NEW"], needed: [], dropped: [], ready: true, startAsk: [], optional: [], unsure: [] });
 	assert.deepEqual([...s.on].sort(), ["A", "B", "C", "NEW"]);
 	// the amateur preset gained nothing
 	const am = planUpdate(currentBuild(probe({ git: "aaaa111", preset: "amateur", off: "B,D,NEW" }), RADIO, RELEASES, REPORTED), s);
@@ -49,27 +50,38 @@ test("a preset build updates to the same preset; its new features are only said"
 const WITH_OFF = RELEASES.map((e) => ({ ...e, off: ["A", "B", "C", "D", ...(e.version === "v26.10" ? ["NEW"] : [])]
 	.filter((n) => !e.features.split(",").includes(n)).join(",") }));
 
-test("a custom build keeps its switches and must decide the features added since", () => {
+test("a custom build keeps its switches; the features added since follow Full, with nothing to decide", () => {
 	const cur = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "C" }), RADIO, WITH_OFF, REPORTED);
 	assert.equal(cur.kind, "custom");
-	const s = sel();
-	let plan = planUpdate(cur, s);
-	assert.deepEqual(plan.ask, ["NEW"]);
-	assert.equal(plan.ready, false);
-	assert.deepEqual([...s.on].sort(), ["A", "B", "D"]);	// D was on: it isn't in off
-	plan = planUpdate(cur, s, { NEW: true });
-	assert.equal(plan.ready, true);
-	assert.deepEqual([...s.on].sort(), ["A", "B", "D", "NEW"]);
-	plan = planUpdate(cur, s, { NEW: false });
-	assert.deepEqual([...s.on].sort(), ["A", "B", "D"]);
+	const s = sel(), plan = planUpdate(cur, s);
+	assert.deepEqual([plan.preset, plan.added, plan.ready], [null, ["NEW"], true]);
+	assert.deepEqual([...s.on].sort(), ["A", "B", "D", "NEW"]);	// D was on: it isn't in off
+	// NEW left out of Full: off in the custom build too
+	const radio = { ...RADIO, config: { full: ["A", "B", "C"], amateur: ["A", "C"] } };
+	const s2 = new Selection(radio, FEATURES, [{ id: "full" }, { id: "amateur" }]);
+	assert.deepEqual(planUpdate(currentBuild(probe({ git: "aaaa111", preset: "custom", off: "C" }), radio, WITH_OFF, REPORTED), s2).added, []);
+	assert.deepEqual([...s2.on].sort(), ["A", "B", "D"]);
 });
 
-test("a start-language switch added since is not asked about: off, the radio keeps its language", () => {
+test("a new feature never turns on one a custom build has off", () => {
+	// M needs N, both new; P, new too, needs Y, which the build has off
+	const F = (name, all = []) => ({ name, needs: { all, any: [] } });
+	const radio = { ...RADIO, config: { full: ["M", "N", "P", "Y", "Z"] } };
+	const rels = [{ board: "r1", version: "v1", git: "aaaa111", git_time: 1, variant: "full", features: "Y,Z", off: "" }];
+	const cur = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "Y" }), radio, rels, ["Y", "Z"]);
+	assert.equal(cur.kind, "custom");
+	for (const feats of [[F("M", ["N"]), F("N"), F("P", ["Y"]), F("Y"), F("Z")], [F("N"), F("M", ["N"]), F("Y"), F("P", ["Y"]), F("Z")]]) {
+		const s = new Selection(radio, feats, [{ id: "full" }]), plan = planUpdate(cur, s);
+		assert.deepEqual([...s.on].sort(), ["M", "N", "Z"]);
+		assert.deepEqual([[...plan.added].sort(), plan.needed], [["M", "N"], []]);
+	}
+});
+
+test("a start-language switch added since is off: the radio keeps its language", () => {
 	const feats = [...FEATURES, { name: "LANG_DEFAULT_ES", needs: { all: [], any: [] } }];
 	const cur = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "C" }), RADIO, WITH_OFF, REPORTED);
 	const s = new Selection(RADIO, feats, [{ id: "full" }, { id: "amateur" }]);
-	const plan = planUpdate(cur, s);
-	assert.deepEqual(plan.ask, ["NEW"]);
+	planUpdate(cur, s);
 	assert.ok(!s.on.has("LANG_DEFAULT_ES"));
 });
 
@@ -115,9 +127,8 @@ test("with releases, a start switch newer than the release but not the build is 
 	const custom = currentBuild(probe({ git: "eeee555", git_time: "1794900000", preset: "custom", off: `C,${knew}` }), RADIO, WITH_OFF, REPORTED);
 	assert.equal(custom.kind, "custom");
 	let sel = s();
-	const plan = planUpdate(custom, sel);
+	planUpdate(custom, sel);
 	assert.ok(sel.on.has("LANG_DEFAULT_FR") && sel.on.has("LANG_FR"));
-	assert.deepEqual(plan.ask, []);
 	// equal to Full, starting in French
 	const full = currentBuild(probe({ git: "eeee555", git_time: "1794900000", preset: "custom", off: `D,${knew}` }), RADIO, WITH_OFF, REPORTED);
 	assert.equal(full.preset, "full");
@@ -139,21 +150,45 @@ test("every start-language switch in config/features.mk has its START_SINCE", ()
 	assert.deepEqual(names.filter((n) => START_SINCE[n] === undefined), []);
 });
 
-test("from a release without off lists, a switch on in no variant is asked about too", () => {
-	const cur = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "C" }, "A,B"), RADIO, RELEASES, REPORTED);
-	assert.deepEqual(planUpdate(cur, sel()).ask, ["D", "NEW"]);
-	// one features= names is known
-	const named = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "C" }, "A,B,D"), RADIO, RELEASES, REPORTED);
-	assert.deepEqual(planUpdate(named, sel()).ask, ["NEW"]);
+// A switch's time is never later than its merge: a build made between the two would read as older than the switch. The
+// merge isn't known before it happens, but it is never before this check runs, so a time in the future is always wrong
+test("no switch's time in switchsince.js or START_SINCE lies in the future", () => {
+	const mk = readFileSync(new URL("../../config/features.mk", import.meta.url), "utf8");
+	const names = [...new Set([...mk.matchAll(/^CONFIG_([A-Z0-9_]+)\s*[?:]?=/gm)].map((m) => m[1]))].filter(hasTime);
+	assert.ok(names.length > 100);
+	const now = knownAt(names, Math.floor(Date.now() / 1000));
+	assert.deepEqual(names.filter((n) => !now.has(n)), []);
 });
 
-test("an off= name that is no longer a switch (folded in, always on now) is passed over, not asked or built", () => {
+// A switch without its time reads as newer than every build, so an update could turn it on, or leave it out, against the user
+test("every feature switch in config/features.mk has its time in switchsince.js", () => {
+	const mk = readFileSync(new URL("../../config/features.mk", import.meta.url), "utf8");
+	const names = [...new Set([...mk.matchAll(/^CONFIG_([A-Z0-9_]+)\s*[?:]?=/gm)].map((m) => m[1]))];
+	// the ones make derives from others aren't features, so off= never names them
+	const dir = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
+	const matrix = JSON.parse(readFileSync(`${dir}/features.json`, "utf8")).features.map((f) => f.name);
+	const asked = names.filter((n) => matrix.includes(n));
+	assert.ok(asked.length > 100);
+	assert.deepEqual(asked.filter((n) => !hasTime(n)), []);
+});
+
+test("from a release without off lists, a switch on in no variant reads as new, unless features= names it", () => {
+	const on = (features) => {
+		const s = sel();
+		planUpdate(currentBuild(probe({ git: "aaaa111", preset: "custom", off: "C" }, features), RADIO, RELEASES, REPORTED), s);
+		return [...s.on].sort();
+	};
+	assert.deepEqual(on("A,B"), ["A", "B", "NEW"]);
+	assert.deepEqual(on("A,B,D"), ["A", "B", "D", "NEW"]);
+});
+
+test("an off= name that is no longer a switch (folded in, always on now) is passed over, not built", () => {
 	for (const preset of ["full", "custom"]) {
 		const cur = currentBuild(probe({ git: "aaaa111", preset, off: preset === "full" ? "D,GONE" : "C,GONE" }), RADIO, WITH_OFF, REPORTED);
 		const s = sel();
-		const plan = planUpdate(cur, s, { NEW: true });
+		const plan = planUpdate(cur, s);
 		assert.equal(plan.ready, true);
-		assert.ok(![...plan.ask, ...plan.added, ...plan.needed, ...plan.dropped].includes("GONE"));
+		assert.ok(![...plan.added, ...plan.needed, ...plan.dropped].includes("GONE"));
 		assert.ok(!s.on.has("GONE"));
 	}
 });
@@ -163,10 +198,10 @@ test("a build the service called custom that equals a variant is that variant", 
 	assert.deepEqual([cur.kind, cur.preset], ["preset", "amateur"]);
 });
 
-test("a custom build from before every release asks nothing (nothing is known to be new)", () => {
+test("a custom build from before every release adds nothing (nothing is known to be new)", () => {
 	const cur = currentBuild(probe({ git: "dead000", git_time: "10", preset: "custom", off: "C" }), RADIO, RELEASES, REPORTED);
 	const plan = planUpdate(cur, sel());
-	assert.deepEqual([plan.ask, plan.ready], [[], true]);
+	assert.deepEqual([plan.added, plan.ready], [[], true]);
 });
 
 test("older firmware: a features= list that fits one variant is that preset, else unknown with the closest", () => {
@@ -176,7 +211,7 @@ test("older firmware: a features= list that fits one variant is that preset, els
 	const odd = old("A,B");
 	assert.deepEqual([odd.kind, odd.guess], ["unknown", "full"]);
 	const s = sel();
-	assert.deepEqual(planUpdate(odd, s), { preset: null, added: [], needed: [], dropped: [], ask: [], ready: true, startAsk: [] });
+	assert.deepEqual(planUpdate(odd, s), { preset: null, added: [], needed: [], dropped: [], ready: true, startAsk: [], optional: [], unsure: [] });
 	assert.equal(s.matches(), "full");
 	// a derived name features= carries (DMR_DATA_CORE) is no switch: it doesn't count against a variant
 	assert.deepEqual([old("A,B,C,DMR_DATA_CORE").kind, old("A,B,C,DMR_DATA_CORE").preset], ["preset", "full"]);
@@ -205,8 +240,7 @@ test("a custom build's update leaves off a switch whose needs the radio can't ha
 	const s = new Selection(radio, feats, [{ id: "full" }, { id: "amateur" }]);
 	assert.equal(s.supported("REQ"), false);
 	const cur = currentBuild(probe({ git: "bbbb222", preset: "custom", off: "B,D" }), radio, RELEASES, REPORTED);
-	const plan = planUpdate(cur, s);
-	assert.deepEqual(plan.ask, []);
+	planUpdate(cur, s);
 	assert.equal(s.on.has("REQ"), false);
 	s.set("REQ", true);
 	assert.equal(s.on.has("REQ"), false);
@@ -221,15 +255,15 @@ test("a switch that needs any of several is offered while one of them is", () =>
 });
 
 test("a custom build's update turns on a new switch that a feature it keeps now needs", () => {
-	// since the radio's build, X needs the new switch Y: Y comes on with X, said and not asked (no would drop X)
+	// since the radio's build, X needs the new switch Y: Y comes on with X, in Full or not
 	const F = (name, all = []) => ({ name, needs: { all, any: [] } });
 	const radio = { ...RADIO, config: { full: ["X", "Y", "Z"] } };
 	const rels = [{ board: "r1", version: "v1", git: "aaaa111", git_time: 1, variant: "full", features: "X,Z" }];
 	const cur = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "Z" }), radio, rels, ["X", "Y", "Z"]);
 	assert.equal(cur.kind, "custom");
-	for (const decided of [{}, { Y: false }]) {
-		const s = new Selection(radio, [F("X", ["Y"]), F("Y"), F("Z")], [{ id: "full" }]);
-		assert.deepEqual(planUpdate(cur, s, decided), { preset: null, added: ["Y"], needed: [], dropped: [], ask: [], ready: true, startAsk: [] });
+	for (const full of [["X", "Y", "Z"], ["X", "Z"]]) {
+		const s = new Selection({ ...radio, config: { full } }, [F("X", ["Y"]), F("Y"), F("Z")], [{ id: "full" }]);
+		assert.deepEqual(planUpdate(cur, s), { preset: null, added: ["Y"], needed: [], dropped: [], ready: true, startAsk: [], optional: [], unsure: [] });
 		assert.deepEqual([...s.on].sort(), ["X", "Y"]);
 	}
 });
@@ -240,23 +274,21 @@ test("a custom build's update turns on a switch the build had off when a feature
 	const rels = [{ board: "r1", version: "v1", git: "aaaa111", git_time: 1, variant: "full", features: "W,X,Z" }];
 	const cur = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "W,Z" }), radio, rels, ["W", "X", "Z"]);
 	const s = new Selection(radio, [F("W"), F("X", ["W"]), F("Z")], [{ id: "full" }]);
-	assert.deepEqual(planUpdate(cur, s), { preset: null, added: [], needed: ["W"], dropped: [], ask: [], ready: true, startAsk: [] });
+	assert.deepEqual(planUpdate(cur, s), { preset: null, added: [], needed: ["W"], dropped: [], ready: true, startAsk: [], optional: [], unsure: [] });
 	assert.deepEqual([...s.on].sort(), ["W", "X"]);
 });
 
-test("a custom build's feature this release can't build on the radio is dropped once the user agrees", () => {
-	// since the radio's build, X needs U, which the radio can't have: X goes, said with what blocks it
+test("a custom build's feature this release can't build on the radio is dropped and said", () => {
+	// since the radio's build, X needs U, which the radio can't have: X goes, with what blocks it
 	const F = (name, all = []) => ({ name, needs: { all, any: [] } });
 	const radio = { ...RADIO, unsupported: ["U"], config: { full: ["X", "Z"] } };
 	const rels = [{ board: "r1", version: "v1", git: "aaaa111", git_time: 1, variant: "full", features: "X,Z", off: "" }];
 	const cur = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "Z" }), radio, rels, ["X", "Z"]);
 	const s = new Selection(radio, [F("U"), F("X", ["U"]), F("Z")], [{ id: "full" }]);
-	let plan = planUpdate(cur, s);
+	const plan = planUpdate(cur, s);
 	assert.deepEqual(plan.dropped, [{ name: "X", blockers: ["U"] }]);
-	assert.equal(plan.ready, false);
-	assert.deepEqual([...s.on], []);
-	plan = planUpdate(cur, s, { [DROP_OK]: true });
 	assert.equal(plan.ready, true);
+	assert.deepEqual([...s.on], []);
 	// a switch the radio never could have (off= leaves it out) isn't one the build had on
 	assert.ok(!plan.dropped.some((d) => d.name === "U"));
 });
@@ -279,23 +311,6 @@ test("a need already found unbuildable stays unbuildable on another path", () =>
 	assert.deepEqual([...s.on], []);
 });
 
-test("a new feature answered On keeps a new one it needs on, whatever the order they're asked in", () => {
-	const F = (name, all = []) => ({ name, needs: { all, any: [] } });
-	const radio = { ...RADIO, config: { full: ["M", "N", "Y", "Z"] } };
-	const rels = [{ board: "r1", version: "v1", git: "aaaa111", git_time: 1, variant: "full", features: "Y,Z", off: "" }];
-	const cur = currentBuild(probe({ git: "aaaa111", preset: "custom", off: "Y" }), radio, rels, ["Y", "Z"]);
-	assert.equal(cur.kind, "custom");
-	for (const feats of [[F("M", ["N"]), F("N"), F("Y"), F("Z")], [F("N"), F("M", ["N"]), F("Y"), F("Z")]]) {
-		for (const decided of [{ M: true, N: false }, { M: true }]) {
-			const s = new Selection(radio, feats, [{ id: "full" }]);
-			const plan = planUpdate(cur, s, decided);
-			assert.deepEqual([...s.on].sort(), ["M", "N", "Z"]);
-			assert.deepEqual(plan.needed, ["N"]);
-			assert.equal(plan.ready, true);
-		}
-	}
-});
-
 // The build service's record of a radio's build (GET /v1/builds/match) and VERSION start=: a variant stays that
 // variant, and the start language stays as the radio has it
 const LANGS = ["ES", "FR"].flatMap((c) => [{ name: `LANG_${c}`, needs: { all: [], any: [] } },
@@ -305,16 +320,17 @@ const LRADIO = { ...RADIO, config: { full: ["A", "B", "C", "NEW", "LANG_ES"], am
 const lsel = () => new Selection(LRADIO, LFEATS, [{ id: "full" }, { id: "amateur" }]);
 const svc = (off, version = {}) => probe({ git: "dddd444", git_time: "1794900000", preset: "custom", off, ...version });
 
-test("a variant is a variant whatever its start language", () => {
+test("a variant is a variant whatever its languages", () => {
 	const full = ["A", "B", "C", "LANG_ES"];
 	assert.ok(sameVariant(full, full));
 	assert.ok(sameVariant([...full, "LANG_DEFAULT_ES"], full));
 	assert.ok(sameVariant([...full, "LANG_FR", "LANG_DEFAULT_FR"], full));
-	assert.ok(!sameVariant([...full, "LANG_FR"], full));
+	assert.ok(sameVariant([...full, "LANG_FR"], full));
+	assert.ok(sameVariant(["A", "B", "C"], full));
 	assert.ok(!sameVariant(["A", "B", "LANG_ES"], full));
 });
 
-test("a Full build from the service updates as Full, its new features said, nothing outside Full turned on", () => {
+test("a Full build from the service updates as Full with its new features, nothing outside Full turned on", () => {
 	// built before NEW and the French pack existed: neither in off=, neither in the record
 	const cur = currentBuild(svc("D,LANG_DEFAULT_ES"), LRADIO, [], REPORTED, { features: ["A", "B", "C", "LANG_ES"], from_update: false });
 	assert.deepEqual([cur.kind, cur.preset], ["preset", "full"]);
@@ -364,13 +380,238 @@ test("a Full build an Update turned French by mistake: Full again, the user pick
 	assert.equal(told.startAsk, undefined);
 });
 
-test("a custom service build keeps its switches and asks about the ones newer than it", () => {
-	// Full without C, built before NEW
+test("a custom service build keeps its switches and takes the new ones Full includes", () => {
+	// Full without C, built before NEW and the French pack, which Full leaves out
 	const cur = currentBuild(svc("C,D,LANG_DEFAULT_ES"), LRADIO, [], REPORTED, { features: ["A", "B", "LANG_ES"], from_update: false });
 	assert.equal(cur.kind, "custom");
-	const s = lsel();
-	const plan = planUpdate(cur, s);
-	assert.deepEqual([plan.ask, plan.ready], [["NEW", "LANG_FR"], false]);	// the French pack is new to it too
-	assert.deepEqual([...s.on].sort(), ["A", "B", "LANG_ES"]);
-	assert.ok(!s.on.has("LANG_DEFAULT_FR") && !s.on.has("LANG_FR"));
+	const s = lsel(), plan = planUpdate(cur, s);
+	assert.deepEqual([plan.added, plan.ready], [["NEW"], true]);
+	assert.deepEqual([...s.on].sort(), ["A", "B", "LANG_ES", "NEW"]);
+});
+
+// A feature that leaves a variant's defaults: the update of a radio that has it says so, whatever the radio reports
+const OPT = ["A", "B", "C", "SPLIT", "PART", "EXTRA"].map((name) => ({ name,
+	needs: { all: name === "PART" ? ["SPLIT"] : name === "SPLIT" ? ["A"] : [], any: [] } }));
+const NOW = { ...RADIO, config: { full: ["A", "B", "C"], amateur: ["A", "C"] } };	// Full had SPLIT and PART
+const osel = (radio = NOW) => new Selection(radio, OPT, [{ id: "full" }, { id: "amateur" }]);
+const rec = (...features) => ({ features, from_update: false });
+const before = String(PRESET_SINCE - 1), since = String(PRESET_SINCE);
+
+test("a preset's feature that left the variant is optional: off, its parts with it", () => {
+	const cur = currentBuild(probe({ git: "x", preset: "full", off: "EXTRA", start: "en" }), NOW, [], [], rec("A", "B", "C", "SPLIT", "PART"));
+	const s = osel(), plan = planUpdate(cur, s);
+	assert.deepEqual([plan.preset, plan.ready, plan.optional], ["full", true, [{ name: "SPLIT", parts: ["PART"] }]]);
+	assert.deepEqual([...s.on].sort(), ["A", "B", "C"]);
+});
+
+test("without the service's record, features= or the release says what a preset has", () => {
+	const v = { git: "aaaa111", preset: "full", off: "EXTRA" };
+	const names = (cur) => planUpdate(cur, osel()).optional.map((o) => o.name);
+	assert.deepEqual(names(currentBuild(probe(v, "A,B,C,SPLIT"), NOW, [], [])), ["SPLIT"]);
+	assert.deepEqual(names(currentBuild(probe(v), NOW, [rel("v1", "aaaa111", 1, "full", ["A", "B", "C", "SPLIT"])], [])), ["SPLIT"]);
+	// neither: a switch off= doesn't name may be newer than the build, so nothing is claimed
+	assert.deepEqual(names(currentBuild(probe(v), NOW, [], [])), []);
+	// a record of another build at that commit is not this radio's
+	assert.deepEqual(names(currentBuild(probe(v, "A,B,C,SPLIT"), NOW, [], [], rec("A", "C"))), ["SPLIT"]);
+});
+
+test("a feature the radio can no longer have isn't offered", () => {
+	const radio = { ...NOW, unsupported: ["SPLIT"] };
+	const cur = currentBuild(probe({ git: "x", preset: "full", off: "" }, "A,B,C,SPLIT"), radio, [], []);
+	assert.deepEqual(planUpdate(cur, osel(radio)).optional, []);
+});
+
+test("Full from before the service named it, less a feature that left Full since, is still Full", () => {
+	const old = (git_time, ...on) => currentBuild(probe({ git: "x", git_time, preset: "custom", start: "en",
+		off: OPT.map((f) => f.name).filter((n) => !on.includes(n)).join(",") }), NOW, [], [], rec(...on));
+	const cur = old(before, "A", "B", "C", "SPLIT", "PART");
+	assert.deepEqual([cur.kind, cur.preset], ["preset", "full"]);
+	assert.deepEqual(planUpdate(cur, osel()).optional.map((o) => o.name), ["SPLIT"]);
+	assert.equal(old(before, "A", "C", "SPLIT").preset, "amateur");
+	assert.equal(old(before, "B", "C", "SPLIT").kind, "custom");	// lacks A: the user's own
+	assert.equal(old(since, "A", "B", "C", "SPLIT").kind, "custom");	// the service would have said full
+});
+
+test("a custom build keeps a feature that left Full, with nothing to decide", () => {
+	const cur = currentBuild(probe({ git: "x", git_time: since, preset: "custom", off: "B,EXTRA", start: "en" }), NOW, [], [], rec("A", "C", "SPLIT", "PART"));
+	const s = osel(), plan = planUpdate(cur, s);
+	assert.deepEqual([plan.preset, plan.ready, plan.optional], [null, true, []]);
+	assert.deepEqual([...s.on].sort(), ["A", "C", "PART", "SPLIT"]);
+});
+
+// Real switch names, so switchsince.js knows when each came: RADIO's Full has lost SPLIT-like ones (SNMP, NET_RIGCTL)
+// since, a test switch is on by default nowhere, and VOLUME_BAR is a switch no more
+const RFEATS = ["FM", "DMR", "SNMP", "NET_RIGCTL", "VIBRATE", "YSF", "LANG_ES", "LANG_ZH", "LANG_DEFAULT_ES", "LANG_DEFAULT_ZH"]
+	.map((name) => ({ name, group: "Radio", needs: { all: name.startsWith("LANG_DEFAULT_") ? [`LANG_${name.slice(13)}`] : [], any: [] } }))
+	.concat({ name: "VOICE_CAPTURE", group: "Bench", needs: { all: [], any: [] } });
+const RRADIO = { ...RADIO, config: { full: ["FM", "DMR", "YSF", "LANG_ES"], amateur: ["FM", "YSF", "LANG_ES"] } };
+const rsel = () => new Selection(RRADIO, RFEATS, [{ id: "full" }, { id: "amateur" }]);
+const running = (version, match = null) => currentBuild(probe({ git: "abc", ...version }), RRADIO, [], [], match, RFEATS);
+const BEFORE = String(PRESET_SINCE - 1), AFTER = "1796162982";	// VOICE_CAPTURE is in both, YSF in neither
+const record = (...features) => ({ features, from_update: false });
+
+test("a reply without off= (too long for it) still names the preset and the start language", () => {
+	const cur = running({ git_time: AFTER, preset: "amateur", start: "es" });
+	assert.deepEqual([cur.kind, cur.preset, cur.start], ["preset", "amateur", ["LANG_DEFAULT_ES"]]);
+	const s = rsel(), plan = planUpdate(cur, s);
+	assert.deepEqual([plan.preset, plan.added, plan.ready], ["amateur", ["YSF"], true]);
+	assert.deepEqual([...s.on].sort(), ["FM", "LANG_DEFAULT_ES", "LANG_ES", "YSF"]);
+	// a custom one can't be told from features= alone, but its start language stays
+	const custom = running({ git_time: AFTER, preset: "custom", start: "es" });
+	assert.deepEqual([custom.kind, custom.start], ["unknown", ["LANG_DEFAULT_ES"]]);
+	planUpdate(custom, s);
+	assert.ok(s.on.has("LANG_DEFAULT_ES"));
+});
+
+test("a custom build whose off= didn't fit is never taken for a preset, however well features= fits one", () => {
+	const version = { git: "aaaa111", git_time: "1000", preset: "custom" };
+	for (const rels of [RELEASES, []]) {
+		const cur = currentBuild(probe(version, "A,C"), RADIO, rels, REPORTED);
+		assert.deepEqual([cur.kind, cur.guess, cur.preset], ["unknown", "amateur", undefined]);
+	}
+	// firmware from before preset= says nothing of the kind
+	assert.equal(currentBuild(probe({ git: "aaaa111" }, "A,C"), RADIO, RELEASES, REPORTED).preset, "amateur");
+});
+
+test("a custom build without off= starts from the closest variant with what features= says it has and lacks", () => {
+	const feats = ["FM", "P25", "P25_PHASE2", "SNMP", "NET_WEBCTL", "FONT_AA", "BENCH_DIAG"].map((name) => ({ name, group: name === "BENCH_DIAG" ? "Bench" : "Radio",
+		needs: { all: name === "P25_PHASE2" ? ["P25"] : [], any: [] } }));
+	const radio = { ...RRADIO, unsupported: [], config: { full: ["FM", "P25", "P25_PHASE2", "NET_WEBCTL", "FONT_AA"] } };
+	const run = (git_time, features, preset = "custom") => {
+		const cur = currentBuild(probe({ git: "abc", git_time, ...(preset ? { preset } : {}) }, features), radio, [],
+			["FM", "P25", "SNMP", "NET_WEBCTL", "BENCH_DIAG"], null, feats);
+		const s = new Selection(radio, feats, [{ id: "full" }]);
+		planUpdate(cur, s);
+		return [cur.kind, [...s.on].sort().join()];
+	};
+	assert.deepEqual(run("1797206400", "FM,NET_WEBCTL"), ["unknown", "FM,FONT_AA,NET_WEBCTL"], "P25 stays off, and what needs it");
+	assert.deepEqual(run("1797206400", "FM,P25,SNMP,BENCH_DIAG"), ["unknown", "FM,FONT_AA,P25,P25_PHASE2,SNMP"], "an extra feature stays on, a test switch doesn't");
+	assert.deepEqual(run("1796000000", "FM,P25"), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "a build that couldn't name it yet");
+	assert.deepEqual(run("1794890000", "FM"), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "a feature newer than the build");
+	assert.deepEqual(run("1797206400", ""), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "no features= at all");
+	assert.deepEqual(run("1797206400", "FM,NET_WEBCTL", null), ["unknown", "FM,FONT_AA,NET_WEBCTL,P25,P25_PHASE2"], "only a build that says custom");
+});
+
+test("a feature the board couldn't have when a custom build was made follows Full, not the build", () => {
+	// NET_USRP, NET_PPP: neither in off= (the board couldn't have them then) nor in features=, which names them
+	const feats = ["FM", "SNMP", "NET_USRP", "NET_PPP", "FONT_AA"].map((name) => ({ name, group: "Radio", needs: { all: [], any: [] } }));
+	const radio = { ...RRADIO, unsupported: [], config: { full: ["FM", "SNMP", "NET_PPP", "FONT_AA"] } };
+	const run = (features) => {
+		const cur = currentBuild(probe({ git: "abc", git_time: "1795831962", preset: "custom", off: "SNMP", start: "en" }, features), radio, [],
+			["FM", "SNMP", "NET_USRP", "NET_PPP"], null, feats);
+		const s = new Selection(radio, feats, [{ id: "full" }]), plan = planUpdate(cur, s);
+		return [cur.kind, [...s.on].sort().join(), plan.added.join()];
+	};
+	assert.deepEqual(run("FM"), ["custom", "FM,FONT_AA,NET_PPP", "NET_PPP"]);
+	assert.deepEqual(run("FM,NET_USRP"), ["custom", "FM,FONT_AA,NET_PPP,NET_USRP", "NET_PPP"], "the radio has it: it stays");
+	assert.deepEqual(run(""), ["custom", "FM,FONT_AA,NET_PPP,NET_USRP", ""], "a reply without features= says nothing");
+});
+
+test("a switch the table doesn't have yet: what the radio or its release says decides, else the page says it can't tell", () => {
+	const feats = [...RFEATS, ...["LATER", "LATER_FULL"].map((name) => ({ name, group: "Radio", needs: { all: [], any: [] } }))];
+	const radio = { ...RRADIO, config: { full: [...RRADIO.config.full, "LATER_FULL"] } };
+	const off = "DMR,SNMP,NET_RIGCTL,VIBRATE,VOICE_CAPTURE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	const run = (more, features = "", rels = []) => {
+		const cur = currentBuild(probe({ git: "abc", git_time: AFTER, preset: "custom", off: off + more, start: "en" }, features), radio, rels, [], null, feats);
+		const s = new Selection(radio, feats, [{ id: "full" }]), plan = planUpdate(cur, s);
+		return [["LATER", "LATER_FULL"].filter((n) => s.on.has(n)), plan.unsure];
+	};
+	assert.deepEqual(run(",LATER,LATER_FULL"), [[], []], "off stays off");
+	assert.deepEqual(run(",LATER_FULL", "LATER"), [["LATER"], []], "on stays on");
+	assert.deepEqual(run(""), [["LATER_FULL"], ["LATER"]]);
+	const same = { board: "r1", version: "v1", git: "abc", git_time: Number(AFTER), variant: "full", features: "FM,DMR,LATER_FULL" };
+	assert.deepEqual(run("", "", [{ ...same, off: "LATER" }]), [["LATER", "LATER_FULL"], []], "its release knew both, off= names neither");
+	assert.deepEqual(run("", "", [{ ...same, off: "" }]), [["LATER_FULL"], []], "newer than its release");
+});
+
+test("a preset from before the service named it, with switches since retired or dropped from it, is that preset", () => {
+	const on = ["FM", "DMR", "SNMP", "NET_RIGCTL", "VOLUME_BAR", "LANG_ES"], off = "VIBRATE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	for (const match of [record(...on), null]) {
+		const cur = running({ git_time: BEFORE, preset: "custom", off: `${off},VOICE_CAPTURE` }, match);
+		assert.deepEqual([cur.kind, cur.preset], ["preset", "full"]);
+		const s = rsel();
+		assert.ok(planUpdate(cur, s).ready);
+		assert.equal(s.matches(), "full");
+	}
+	// amateur leaves DMR out
+	assert.equal(running({ git_time: BEFORE, preset: "custom", off: `${off},DMR,VOICE_CAPTURE` }).preset, "amateur");
+	// lacks FM: the user's own. So is one with more, made since the service names the presets
+	assert.equal(running({ git_time: BEFORE, preset: "custom", off: `${off},FM` }, record(...on.slice(1))).kind, "custom");
+	assert.equal(running({ git_time: AFTER, preset: "custom", off, start: "en" }, record(...on)).kind, "custom");
+});
+
+test("test switches don't make a build custom, and an update turns on no new one", () => {
+	const off = "SNMP,NET_RIGCTL,VIBRATE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	const cur = running({ git_time: AFTER, preset: "custom", off, start: "en" }, record("FM", "DMR", "VOICE_CAPTURE", "LANG_ES"));
+	assert.deepEqual([cur.kind, cur.preset], ["preset", "full"]);
+	const s = rsel();
+	planUpdate(cur, s);
+	assert.equal(s.matches(), "full");
+	// a custom build from before VOICE_CAPTURE: not turned on, with a build time or without one
+	for (const git_time of ["1794400000", undefined]) {
+		const own = running({ git_time, preset: "custom", off: "DMR,FM,SNMP,NET_RIGCTL,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH" });
+		assert.equal(own.kind, "custom");
+		planUpdate(own, s);
+		assert.ok(!s.on.has("VOICE_CAPTURE"));
+	}
+});
+
+test("a feature the radio can't have now doesn't make a build custom", () => {
+	const off = "SNMP,NET_RIGCTL,VOICE_CAPTURE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	const build = (radio) => currentBuild(probe({ git: "abc", git_time: AFTER, preset: "custom", off, start: "en" }), radio, [], [],
+		record("FM", "DMR", "VIBRATE", "LANG_ES"), RFEATS);
+	assert.equal(build(RRADIO).kind, "custom");
+	for (const key of ["unsupported", "not_written", "unconfirmed"])
+		assert.equal(build({ ...RRADIO, [key]: ["VIBRATE"] }).preset, "full");
+});
+
+test("a preset with other languages is that preset, and its update keeps them", () => {
+	const off = "SNMP,NET_RIGCTL,VIBRATE,VOICE_CAPTURE,LANG_ES,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	const cur = running({ git_time: AFTER, preset: "custom", off, start: "en" }, record("FM", "DMR", "LANG_ZH"));
+	assert.deepEqual([cur.kind, cur.preset, cur.packs], ["preset", "full", { LANG_ES: false, LANG_ZH: true }]);
+	const s = rsel();
+	assert.equal(planUpdate(cur, s).preset, "full");
+	assert.deepEqual([...s.on].sort(), ["DMR", "FM", "LANG_ZH", "YSF"]);
+});
+
+test("without the service's record, the build's time says which switches are new to it", () => {
+	const cur = running({ git_time: AFTER, preset: "custom", off: "DMR,SNMP,NET_RIGCTL,VOICE_CAPTURE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH", start: "en" });
+	assert.equal(cur.kind, "custom");
+	const s = rsel(), plan = planUpdate(cur, s);
+	assert.deepEqual([plan.added, plan.ready], [["YSF"], true]);
+	assert.deepEqual([...s.on].sort(), ["FM", "LANG_ES", "VIBRATE", "YSF"]);
+});
+
+test("without a record or start=, a start language is asked about, never taken as the radio's", () => {
+	// off= doesn't name Chinese: on, or the radio couldn't have it then
+	const cur = running({ git_time: BEFORE, preset: "custom", off: "VIBRATE,VOICE_CAPTURE,LANG_DEFAULT_ES" });
+	assert.deepEqual([cur.preset, cur.startAsk], ["full", ["LANG_DEFAULT_ZH"]]);
+	const s = rsel();
+	assert.equal(planUpdate(cur, s).ready, false);
+	planUpdate(cur, s, { [START_KEEP]: false });
+	assert.equal(s.matches(), "full");
+});
+
+test("what a build knew by its time: every switch in the tree then, the start languages too", () => {
+	const names = ["FM", "YSF", "P25", "LANG_DEFAULT_ZH", "LATER"];
+	assert.deepEqual([...knownAt(names, AFTER)], ["FM", "P25", "LANG_DEFAULT_ZH"]);
+	assert.ok(startKnownAt("LANG_DEFAULT_ZH", AFTER));
+	assert.equal(knownAt(names, undefined), null);
+});
+
+// Too big for the radio
+const BFEATS = ["FM", "LANG_ES", "LANG_IT", "LANG_DEFAULT_ES"]
+	.map((name) => ({ name, group: "Radio", needs: { all: name.startsWith("LANG_DEFAULT_") ? [`LANG_${name.slice(13)}`] : [], any: [] } }));
+const BRADIO = { ...RADIO, config: { full: ["FM", "LANG_ES"] } };
+const bsel = (...on) => {
+	const s = new Selection(BRADIO, BFEATS, [{ id: "full" }]);
+	s.useVariant("full");
+	for (const n of on) s.set(n, true);
+	return s;
+};
+
+test("a preset too big for the radio gives up its own languages before the ones the user added or starts in", () => {
+	assert.deepEqual(dropPresetPacks(bsel("LANG_IT"), "full"), ["LANG_ES"]);
+	assert.deepEqual(dropPresetPacks(bsel("LANG_DEFAULT_ES", "LANG_IT"), "full"), []);
+	assert.deepEqual(addedPacks(bsel("LANG_IT"), "full"), ["LANG_IT"]);
 });

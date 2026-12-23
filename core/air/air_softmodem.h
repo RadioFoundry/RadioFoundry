@@ -163,7 +163,6 @@ typedef struct {
 	uint8_t line_at;
 	uint8_t line_n;				// valid samples in it (saturates)
 	uint8_t phase;				// line_at modulo SPS: the sample phase, steps' index
-	bool fitted;				// the sample before this one was fitted: last_q is its error
 	// The sync search's gate: per sample phase, one bit per symbol back (bit 0 the newest): that sample was above
 	// the one a symbol before it. A pattern is fitted only where the large steps of its last 17 symbols are all
 	// there but one
@@ -182,7 +181,7 @@ typedef struct {
 	const int16_t *eq;
 	int16_t eq_in[AIR_SOFTMODEM_EQ_MAX];
 	// The sync search: the best fit so far of the peak being climbed
-	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
+	uint16_t cand_q, cand_prev_q;		// fit errors (0xFFFF none): the candidate's, the sample's before it
 	int16_t cand_lvl, cand_off;		// x 256
 	uint8_t cand_sync;
 	uint8_t hold;				// samples before a new candidate may start (the far side of a peak)

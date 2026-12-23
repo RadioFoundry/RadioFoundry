@@ -85,10 +85,12 @@ MODELS = {b.id: Model(b.id, b.model, b.loader_id.encode("ascii"), b.loader_keys,
                       b.flash_end, b.codec_slot[0] if b.codec_slot else None, b.rom_base, b.protect)
           for b in rfoundryboards.BOARDS.values() if b.loader_id}
 
-ACK, NAK, CRC_REQ, SOH, STX, EOT = 0x06, 0x15, 0x43, 0x01, 0x02, 0x04
+ACK, CRC_REQ, SOH, STX, EOT, CAN, START, ABORT = 0x06, 0x43, 0x01, 0x02, 0x04, 0x18, 0x31, 0x41
 STEP_TIMEOUT = 2.0                      # steps 1-6 and every 1 KB block
 ERASE_TIMEOUT = 30.0                    # step 7: the radio erases the application area (up to about 15 s)
-RETRIES = 4                             # resends of a block the radio refuses (NAK) or doesn't answer
+RETRIES = 4                             # resends of a block the radio didn't take, while the loader still answers
+RUNS = 4                                # writes from the erase on, when the loader ended the transfer
+QUIET = 1.0                             # silence after which the loader no longer waits for the rest of a block
 OPEN_SETTLE = 0.5                       # after opening the port, before step 1 (SerialPort)
 STRAY_MAX = 8                           # bytes read past at step 1 before 0x52 is sent again
 STRAY_WAIT = 0.3                        # for each further byte after a stray one
@@ -113,6 +115,14 @@ def update_mode_hint(model=None):
 
 class FlashError(Exception):
     pass
+
+
+class TransferLost(FlashError):
+    """A block that ended the transfer. The loader takes a new one without a power cycle."""
+    def __init__(self, block, why):
+        super().__init__("step 8, block %d: %s. The application area is erased now: the radio won't start until a "
+                         "flash completes. Enter update mode again and rerun" % (block, why))
+        self.block, self.why = block, why
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -215,7 +225,7 @@ class Flasher:
     its own short timeout, and reset_input_buffer()."""
 
     def __init__(self, port, log=print, progress=None, step_timeout=STEP_TIMEOUT, erase_timeout=ERASE_TIMEOUT,
-                 retries=RETRIES, model=None):	# model None: probe() only
+                 retries=RETRIES, runs=RUNS, quiet=QUIET, model=None):	# model None: probe() only
         self.model = model
         self.port = port
         self.log = log
@@ -223,6 +233,8 @@ class Flasher:
         self.step_timeout = step_timeout
         self.erase_timeout = erase_timeout
         self.retries = retries
+        self.runs = runs
+        self.quiet = quiet
 
     def read_exact(self, n, timeout):
         end = time.monotonic() + timeout
@@ -278,8 +290,6 @@ class Flasher:
         self.exchange(2, bytes([0x4D, 0, 0, 0, 1]), bytes([0x4D, 0x01, 0x09]))
         self.exchange(3, bytes([ACK]), self.model.magic, what=" (model)")
         self.exchange(4, bytes([0x45, 0, 0, 0, 0]), bytes([ACK]))
-        self.exchange(5, bytes([0x31]), bytes([CRC_REQ]))
-        self.exchange(6, bytes([SOH]), bytes([CRC_REQ]))
 
     def probe(self):
         """Steps 1-3 only, the loader's identification (13.2): (step 2 answer, step 3 answer) as received, whatever
@@ -308,40 +318,74 @@ class Flasher:
                       timeout=self.erase_timeout, what=" (erase)")
         self.log("   erased in %.1f s" % (time.monotonic() - t0))
 
+    def settle(self):
+        """Wait until the loader has been silent for `quiet` seconds, and drop what came."""
+        end = time.monotonic() + 5 * self.quiet
+        last = time.monotonic()
+        while time.monotonic() - last < self.quiet and time.monotonic() < end:
+            if self.port.read(64):
+                last = time.monotonic()
+        self.port.reset_input_buffer()
+
     def send_block(self, n, chunk):
+        """One block. A damaged one is refused with 18, and the loader ends the transfer. A repeat of a block the loader
+        has already ends the transfer too, without an answer. While the transfer is open the loader answers 43 to any
+        byte, so no 43 to 02 means that it is over."""
         frame = data_frame(n, chunk)
         last = None
         for attempt in range(1 + self.retries):
             if attempt:
                 self.log("   block %d: %s, sending it again (%d of %d)" % (n, last, attempt, self.retries))
+                self.settle()       # the loader may still wait for the rest of the block
             self.port.write(bytes([STX]))
             got = self.read_exact(1, self.step_timeout)
             if got != bytes([CRC_REQ]):
-                last = "answered %s to 02 instead of 43" % hexs(got)
-                self.port.reset_input_buffer()
-                continue
+                raise TransferLost(n, "answered %s to 02 instead of 43" % hexs(got))
             self.port.write(frame)
             got = self.read_exact(1, self.step_timeout)
             if got == bytes([ACK]):
                 return
-            last = "refused (NAK)" if got == bytes([NAK]) else "answered %s" % hexs(got)
-            self.port.reset_input_buffer()
-        raise FlashError("step 8, block %d: %s after %d tries. The application area is erased now: the radio "
-                         "won't start until a flash completes. Enter update mode again and rerun" % (n, last,
-                                                                                                   1 + self.retries))
+            last = "refused (18)" if got == bytes([CAN]) else "answered %s" % hexs(got)
+            if got == bytes([CAN]):
+                raise TransferLost(n, last)
+        raise TransferLost(n, "%s after %d tries" % (last, 1 + self.retries))
 
-    def flash(self, raw, name="firmware.bin"):
+    def transfer(self, raw, name):
+        """Steps 5-9."""
         total = blocks_needed(len(raw))
-        self.model.check_erase()		# before the radio is even asked: step 7 erases everything
-        self.handshake()
-        self.log("   bootloader found (%s)" % self.model.tag)
+        self.exchange(5, bytes([START]), bytes([CRC_REQ]))
+        self.exchange(6, bytes([SOH]), bytes([CRC_REQ]))
         self.send_header(name, len(raw))
         for i in range(total):
             self.send_block((i + 1) & 0xFF, raw[i * BLOCK:(i + 1) * BLOCK])
             if self.progress:
                 self.progress(i + 1, total)
         self.port.write(bytes([EOT]))
-        self.read_exact(1, 0.5)     # the radio may acknowledge before it restarts; not required
+        self.read_exact(1, 0.5)     # the radio may answer before it restarts; not required
+
+    def flash(self, raw, name="firmware.bin"):
+        self.model.check_erase()		# before the radio is even asked: step 7 erases everything
+        self.handshake()
+        self.log("   bootloader found (%s)" % self.model.tag)
+        first = None
+        for run in range(1, self.runs + 1):
+            try:
+                self.transfer(raw, name)
+                break
+            except TransferLost as e:
+                first = first or e
+                if run == self.runs:
+                    raise
+                self.log("   block %d: %s: starting the write again from the erase (%d of %d)"
+                         % (e.block, e.why, run, self.runs - 1))
+            except FlashError as e:     # the radio restarted, or an answer of the new transfer got lost
+                if not first:
+                    raise
+                if run == self.runs:
+                    raise TransferLost(first.block, "%s, then %s" % (first.why, e))
+            self.settle()
+            self.port.write(bytes([ABORT]))     # ends a transfer that is still open; the loader ignores it otherwise
+            self.settle()
         self.log("   done: the radio restarts")
 
 
@@ -417,8 +461,11 @@ class SerialPort:
 class FakeBootloader:
     """The radio side of 13.2 as a serial port object. Checks every step, the header CRC, each block's number (with
     the 0xFF -> 0x00 wrap), complement and CRC, and keeps what was written. Faults: `corrupt` = block numbers whose
-    first transfer arrives damaged (the radio NAKs), `silent` = never answers, `bad_step2` = a wrong model answer,
-    `erase_reads` = empty reads before the erase answer, `model` = the step 3 answer."""
+    first transfer arrives damaged, `silent` = never answers, `bad_step2` = a wrong model answer,
+    `erase_reads` = empty reads before the erase answer, `model` = the step 3 answer. A damaged block (18 18), a block
+    number other than the next (no answer) and 41 end the transfer; the loader then waits for a new one (31)."""
+
+    MENU = 11
 
     def __init__(self, model, corrupt=(), silent=False, bad_step2=False, erase_reads=5):
         self.magic = model.magic
@@ -433,7 +480,8 @@ class FakeBootloader:
         self.expect_n = 1
         self.blocks = []
         self.header = None
-        self.naks = 0
+        self.refused = 0
+        self.restarts = 0       # transfers started after one that failed
         self.done = False
         self.errors = []
 
@@ -488,24 +536,31 @@ class FakeBootloader:
             blk = frame[2:2 + HEADER_BLOCK]
             if frame[:2] != b"\x00\xFF" or struct.unpack(">H", frame[-2:])[0] != crc16_xmodem(blk):
                 self.errors.append("header block")
-                self.out.append(NAK)
-                return True
+                return self.end(bytes([CAN, CAN]))
             name, rest = blk.split(b"\0", 1)
             self.header = (name.decode("ascii"), int(rest.split(b"\0")[0]))
+            self.blocks, self.expect_n = [], 1
             self.delay = self.erase_reads
             self.out += bytes([ACK, CRC_REQ])
             self.state = 8
             return True
-        if s == 8:              # waiting for STX or EOT
-            c = ib[0]
-            del ib[0]
-            if c == STX:
+        if s == self.MENU:      # no transfer open: only a new one's start is taken
+            c = ib.pop(0)
+            if c == START:
                 self.out.append(CRC_REQ)
+                self.state = 6
+                self.restarts += 1
+            return True
+        if s == 8:              # a transfer is open: 43 to any byte, then what the byte says
+            c = ib.pop(0)
+            self.out.append(CRC_REQ)
+            if c == STX:
                 self.state = 9
             elif c == EOT:
-                self.out.append(ACK)
                 self.done = True
                 self.state = 10
+            elif c == ABORT:
+                return self.end(bytes([CAN, CAN]))
             else:
                 self.errors.append("expected 02 or 04, got %02X" % c)
             return True
@@ -519,21 +574,26 @@ class FakeBootloader:
                 self.corrupt.discard(n)
                 frame[10] ^= 0x40           # line noise on the first transfer
             data = bytes(frame[2:2 + BLOCK])
-            ok = (frame[1] == 0xFF - n and struct.unpack(">H", bytes(frame[-2:]))[0] == crc16_xmodem(data))
-            if ok and n != (self.expect_n & 0xFF):
-                self.errors.append("block number %d, expected %d" % (n, self.expect_n & 0xFF))
-                ok = False
-            if ok:
-                self.blocks.append(data)
-                self.expect_n += 1
-                self.out.append(ACK)
-            else:
-                self.naks += 1
-                self.out.append(NAK)
             self.state = 8
+            if frame[1] != 0xFF - n:
+                return True                 # dropped without an answer
+            if n != (self.expect_n & 0xFF):
+                return self.end(b"")
+            if struct.unpack(">H", bytes(frame[-2:]))[0] != crc16_xmodem(data):
+                self.refused += 1
+                return self.end(bytes([CAN, CAN]))
+            self.blocks.append(data)
+            self.expect_n += 1
+            self.out.append(ACK)
             return True
         ib.clear()
         return False
+
+    def end(self, answer):
+        """The transfer is over: back to waiting for a new one."""
+        self.out += answer
+        self.state = self.MENU
+        return True
 
     def image(self):
         return b"".join(self.blocks)[:self.header[1]] if self.header else b""
@@ -592,7 +652,7 @@ def self_test():
 
     fake = FB(corrupt={3, 255, 0})
     seen = []
-    F(fake, log=quiet, progress=lambda d, t: seen.append(d), step_timeout=0.2).flash(raw, "rfoundry.bin")
+    F(fake, log=quiet, progress=lambda d, t: seen.append(d), step_timeout=0.2, quiet=0.02).flash(raw, "rfoundry.bin")
     check(not fake.errors, "bootloader saw errors: %s" % fake.errors)
     fake18 = FB(model=m18)
     F(fake18, log=quiet, step_timeout=0.2, model=m18).flash(raw[:5000], "rfoundry18.bin")
@@ -605,16 +665,17 @@ def self_test():
     check(m18.keys in update_mode_hint(m18) and M0.sign[1:] in update_mode_hint(M0), "update mode hints per radio")
     check(fake.header == ("rfoundry.bin", len(raw)), "header name and size %r" % (fake.header,))
     check(fake.image() == raw, "image written byte for byte (block numbers 1..255, 0, 1..)")
-    check(len(fake.blocks) == 301 and fake.naks == 3, "three damaged blocks NAKed and resent (%d NAKs)" % fake.naks)
+    check(len(fake.blocks) == 301 and fake.refused == fake.restarts == 3,
+          "three damaged blocks, each followed by a new write (%d, %d)" % (fake.refused, fake.restarts))
     check(fake.done and seen[-1] == 301, "EOT sent, progress to the end")
 
     fake_always = FB()
     fake_always.corrupt = type("Always", (set,), {"discard": lambda self, x: None})({2})
     try:
-        F(fake_always, log=quiet, step_timeout=0.2, retries=2).flash(raw[:4096])
+        F(fake_always, log=quiet, step_timeout=0.2, quiet=0.02, runs=3).flash(raw[:4096])
         check(False, "a block refused every time stops the flash")
     except FlashError as e:
-        check("block 2" in str(e) and "3 tries" in str(e), "message names the block: %s" % e)
+        check("block 2" in str(e) and fake_always.refused == 3, "message names the block: %s" % e)
 
     for fk, want in ((FB(silent=True), "update mode"), (FB(bad_step2=True), "step 2")):
         try:

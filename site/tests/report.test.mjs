@@ -42,6 +42,7 @@ class El {
 	close() { for (const f of this.listeners.close || []) f(); }
 	focus() {}
 	remove() {}
+	replaceWith(x) { this.replacedBy = x; }
 	click() {}
 }
 const strings = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
@@ -176,6 +177,7 @@ test("Report a Problem: what is sent, the files checked by default, both fields 
 	diag.reset();
 	diag.note("file picked", { name: "stock.bin", size: 3 });
 	diag.note("write plan merge: erase 3,4; write 3:app; keep -; 9 blocks");
+	diag.setCrash(["radio crash record: fault in audio at 0x00012345"]);
 	const attachments = () => [
 		{ name: "stock.bin", kind: "stock", size: 3, checked: true, label: "The stock firmware file: stock.bin", data: () => new Uint8Array([1, 2, 3]) },
 		{ name: "internal-flash.bin", kind: "readout", size: 2048, checked: true, label: "The firmware read from the radio", data: () => new Uint8Array(2048) },
@@ -214,6 +216,7 @@ test("Report a Problem: what is sent, the files checked by default, both fields 
 	assert.deepEqual(body.adapter, META.adapter);
 	assert.deepEqual(body.decisions, META.decisions);
 	assert.ok(body.trail.some((l) => l.includes("write plan merge")), "the trail");
+	assert.equal(body.trail.at(-1), "radio crash record: fault in audio at 0x00012345");
 	assert.deepEqual(posts.slice(1).map((c) => c.url.searchParams.get("kind")), ["stock", "readout"]);
 	const after = d.textContent;
 	assert.ok(after.includes("Report sent: R7K2. Quote it if you write to us."));
@@ -343,4 +346,159 @@ test("the report line under a failure links Discord, the community group and the
 	globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
 	await bare.initReporting({ tool: "flasher", context: () => ({}) });
 	assert.ok(!bare.reportLine().textContent.includes(en["report.help_lead"]));
+});
+
+// The editor's Report a Problem posts the report as the installer's does. A codeplug has no kind that is sent, so it
+// goes only in the downloaded zip, and the dialog says so
+test("the editor's report goes to the backend without the codeplug; the dialog says how to share one", async () => {
+	const ed = await import("../static/js/report.js?editor-backend");
+	const be = backend();
+	globalThis.fetch = be.fetchFn;
+	diag.reset();
+	diag.error("read", new Error("The radio did not answer through the programming cable."));
+	const files = () => [{ name: "codeplug-edited.bin", label: en["report.attach_codeplug"], checked: true, data: () => new Uint8Array(8) }];
+	const meta = () => ({ tool: "editor", board: "board-a", task: "codeplug", step: "read", result: "failed", error: "read: no answer" });
+	await ed.initReporting({ tool: "editor", context: () => ({}), attachments: files, backend: { api: "https://api.radiofoundry.org/v1/", meta, lead: "report.text_backend_editor" } });
+	const d = ed.reportDialog();
+	const text = clean(d, "editor, backend");
+	assert.ok(text.includes(en["report.text_backend_editor"]));
+	assert.ok(text.includes(en["report.attach_note_download"]));
+	await press(find(d, (e) => e.tagName === "BUTTON" && e.textContent === en["report.send"])[0]);
+	const posts = be.calls.filter((c) => c.url.pathname.startsWith("/v1/reports"));
+	assert.equal(posts.length, 1, "the report only, no codeplug");
+	const body = JSON.parse(posts[0].init.body);
+	assert.deepEqual([body.tool, body.board, body.task, body.step], ["editor", "board-a", "codeplug", "read"]);
+	assert.ok(body.trail.some((l) => l.includes("read: ")), "the trail");
+	assert.ok(d.textContent.includes("Report sent: R7K2."));
+});
+
+// A stand-in for the Sentry browser bundle: event ids in order, the ingest's answers given by the test
+function fakeSentry() {
+	const S = { hooks: {}, n: 0, onFlush: null };
+	Object.assign(S, {
+		init() {}, setTag() {},
+		getClient: () => ({ on: (ev, f) => { S.hooks[ev] = f; } }),
+		captureException: () => `e${++S.n}aaaaaaaaaaaaaa`,
+		captureMessage: () => `m${++S.n}aaaaaaaaaaaaaa`,
+		withScope: (fn) => fn({ addAttachment() {}, setTag() {}, setContext() {} }),
+		flush: async () => { S.onFlush?.(); return true; },
+		answer: (id, statusCode) => S.hooks.afterSendEvent({ event_id: id }, statusCode ? { statusCode } : {}),
+	});
+	return S;
+}
+
+// "Reported" only once the error tracker took the event: the SDK can drop an event in the browser, and nothing
+// answers, and the user must not be told the error was reported (#1955: a reference that reached no one)
+test("an error says it was reported only after the error tracker took it; otherwise the report line stays", async () => {
+	const S = fakeSentry();
+	const saved = { Sentry: globalThis.Sentry, location: globalThis.location, head: document.head };
+	const store = new Map(), storage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+	Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
+	globalThis.Sentry = S;
+	globalThis.location = { search: "", hostname: "test", hash: "" };
+	document.head = { append: (el) => el.onload?.() };
+	globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ reports: { sentry_dsn: "https://k@example.org/1" } }) });
+	try {
+		const r = await import("../static/js/report.js?sentry");
+		await r.initReporting({ tool: "editor", context: () => ({}) });
+		const reported = (id) => en["report.reported"].replace("{id}", id);
+
+		// taken: the report line first, then the reported box in its place
+		const ok = diag.error("read", new Error("no answer"));
+		const line = r.reportedLine(ok);
+		assert.ok(line.textContent.includes(en["report.lead"]) && !line.textContent.includes(reported("e1aaaaaa")));
+		S.answer(ok.eventId, 200);
+		assert.ok(line.replacedBy?.textContent.includes(reported("e1aaaaaa")), "reported once taken");
+		assert.ok(r.reportedLine(ok).textContent.includes(reported("e1aaaaaa")), "shown again: reported right away");
+
+		// dropped in the browser (no answer) or refused (429): never "reported"
+		const held = diag.error("read", new Error("held back"));
+		const heldLine = r.reportedLine(held);
+		assert.equal(heldLine.replacedBy, undefined);
+		assert.ok(!r.reportedLine(held).textContent.includes(reported("e2aaaaaa")));
+		const refused = diag.error("read", new Error("refused"));
+		const refusedLine = r.reportedLine(refused);
+		S.answer(refused.eventId, 429);
+		assert.equal(refusedLine.replacedBy, undefined);
+
+		// once per page visit: the same failure again keeps the delivered reference, whatever its numbers; an event that
+		// was refused is not counted as sent
+		const events = S.n;
+		assert.equal(diag.error("read", new Error("no answer")).eventId, ok.eventId);
+		assert.equal(S.n, events, "nothing sent for the repeat");
+		const at = (a) => diag.error("write", new Error(`stopped at ${a}: no answer after 5 tries`)).eventId;
+		assert.equal(at("0x0001F570"), at("0x0002554C"));
+		assert.equal(S.n, events + 1);
+		assert.notEqual(diag.error("read", new Error("refused")).eventId, refused.eventId, "refused before: sent now");
+
+		// no more than five in a page visit; the line under the error still offers the report. Another visit starts again
+		const full = S.n, sixth = diag.error("read", new Error("a sixth one"));
+		assert.equal(full, 5);
+		assert.ok(sixth.eventId === undefined && S.n === full);
+		assert.ok(r.reportedLine(sixth).textContent.includes(en["report.lead"]));
+		assert.equal(diag.error("read", new Error("no answer")).eventId, ok.eventId, "a repeat keeps its reference");
+		const again = async (tag) => {
+			const m = await import(`../static/js/report.js?${tag}`), hooks = { ...S.hooks };
+			await m.initReporting({ tool: "editor", context: () => ({}) });
+			S.hooks = hooks;	// the answers below are for the first visit
+			return diag.error("read", new Error("no answer")).eventId;
+		};
+		assert.equal(await again("visit1b"), ok.eventId);
+		assert.notEqual(diag.error("write", new Error("no answer")).eventId, ok.eventId, "another step is another error");
+
+		// a failure the flash log takes is not sent as well; one of the script itself is, for its stack
+		const n = S.n;
+		const cable = new Error("the connection was lost"), bug = new TypeError("x is null");
+		diag.inFlashLog(cable);
+		diag.inFlashLog(bug);
+		const rec = diag.error("install/write", cable);
+		assert.ok(rec.logged && !rec.eventId && S.n === n);
+		assert.ok(r.reportedLine(rec).textContent.includes(en["report.lead"]), "the report line, no reference");
+		assert.ok(diag.error("install/write", bug).eventId && S.n === n + 1);
+
+		// a radio that couldn't be connected and a wrong file are not sent; the report line is still there
+		const { TransportError } = await import("../static/js/codeplug/transport.js");
+		const { FileError } = await import("../static/js/editor/files.js");
+		const { CableError } = await import("../static/js/flasher/link.js");
+		const { keyedError } = await import("../static/js/flasher/dom.js");
+		const dom = (name, message) => Object.assign(new Error(message), { name });
+		const count = S.n;
+		for (const e of [dom("NetworkError", "Failed to open serial port."), dom("NetworkError", "The device has been lost."),
+			dom("SecurityError", "Failed to execute 'open' on 'USBDevice': Access denied."), new TransportError("no_answer_cable"), new TransportError("not_rfoundry"),
+			new CableError("stalled", "the cable took nothing"), keyedError("flash.err.no_serial"), new FileError("unknown_file")]) {
+			const x = diag.error("connect", e);
+			assert.equal(x.eventId, undefined, e.message);
+			assert.ok(r.reportedLine(x).textContent.includes(en["report.lead"]));
+		}
+		assert.equal(S.n, count);
+		// a port the page itself left open, and a failure past the connection, are
+		assert.ok(diag.error("connect", dom("InvalidStateError", "The port is already open.")).eventId);
+		assert.ok(diag.error("write codeplug", new TransportError("verify_failed")).eventId);
+		assert.equal(S.n, count + 2);
+
+		// once a day from this browser: another page visit the same day keeps the delivered reference; one not
+		// delivered, another day or another version of the site sends again
+		assert.equal(await again("visit2"), ok.eventId);
+		assert.ok(diag.error("write codeplug", new TransportError("verify_failed")).eventId.startsWith(`e${S.n}a`), "never delivered: sent now");
+		const kept = JSON.parse(store.get("rfoundry-errors-sent"));
+		store.set("rfoundry-errors-sent", JSON.stringify({ ...kept, for: "2000-01-01 " }));
+		assert.notEqual(await again("visit3"), ok.eventId, "another day");
+		store.set("rfoundry-errors-sent", "{broken");
+		assert.ok(await again("visit4"), "storage that can't be read: sent");
+
+		// Report a Problem without a backend: "sent" only when the ingest took it
+		const send = async () => {
+			const d = r.reportDialog();
+			await press(find(d, (e) => e.tagName === "BUTTON" && e.textContent === en["report.send"])[0]);
+			return d.textContent;
+		};
+		S.onFlush = null;
+		assert.ok((await send()).includes(en["report.send_failed"]), "no answer: not sent");
+		S.onFlush = () => S.answer(`m${S.n}aaaaaaaaaaaaaa`, 200);
+		assert.ok((await send()).includes(en["report.sent"].replace("{id}", `m${S.n}aaaaaa`.slice(0, 8))), "taken: sent with its reference");
+	} finally {
+		Object.assign(globalThis, { Sentry: saved.Sentry, location: saved.location });
+		document.head = saved.head;
+		storage ? Object.defineProperty(globalThis, "localStorage", storage) : delete globalThis.localStorage;
+	}
 });

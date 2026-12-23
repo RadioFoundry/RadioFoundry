@@ -36,7 +36,11 @@ static uint32_t target_id;
 static bool target_private;
 static uint32_t cfg_serial;
 static bool tone_due;
-static uint32_t last_call_src, last_call_at;	// the last emergency call reported (src, its start)
+#define RECENT_SOURCES 8
+static struct {
+	uint32_t src, at_ms;
+} recent[RECENT_SOURCES];
+static uint8_t recent_count;
 static dmr_emergency_stats_t stats;
 
 // Shared with the API (under the lock)
@@ -93,6 +97,7 @@ void dmr_emergency_init(const dmr_emergency_settings_t *s)
 	shown_state = state;
 	hot_mic = false;
 	tone_due = false;
+	recent_count = 0;
 	cfg_serial++;
 	lock();
 	memset(&mbox, 0, sizeof(mbox));
@@ -248,22 +253,32 @@ void dmr_emergency_heard(uint8_t kind, uint32_t src, uint32_t dst, bool group, u
 	if (kind != DMR_EMERGENCY_ALERT_ALARM && kind != DMR_EMERGENCY_ALERT_CALL) {
 		return;
 	}
-	// The same call reported again (the radio core publishes every change of a call)
-	if (kind == DMR_EMERGENCY_ALERT_CALL && src == last_call_src && now_ms == last_call_at) {
-		return;
+	unsigned i, oldest = 0;
+	for (i = 0; i < recent_count; i++) {
+		if (recent[i].src == src) {
+			break;
+		}
+		if (now_ms - recent[i].at_ms > now_ms - recent[oldest].at_ms) {
+			oldest = i;
+		}
 	}
-	if (kind == DMR_EMERGENCY_ALERT_CALL) {
-		last_call_src = src;
-		last_call_at = now_ms;
+	bool same = i < recent_count && now_ms - recent[i].at_ms < DMR_EMERGENCY_REALERT_MS;
+	// shortcut: more than eight active sources can evict a live entry, grow if that overlap is common
+	if (i == RECENT_SOURCES) {
+		i = oldest;
+	} else if (i == recent_count) {
+		recent_count++;
 	}
+	recent[i].src = src;
+	recent[i].at_ms = now_ms;
+
 	lock();
-	// The same radio's emergency again within DMR_EMERGENCY_REALERT_MS of the last (an alarm repeated, the call that
-	// follows it, the next over): no new alert, dismissed or not; its activity keeps the window open
-	bool same = alert.kind != DMR_EMERGENCY_ALERT_NONE && alert.src == src && (now_ms - alert.at_ms) < DMR_EMERGENCY_REALERT_MS;
 	if (same) {
-		alert.at_ms = now_ms;
-		if (kind == DMR_EMERGENCY_ALERT_CALL) {
-			alert.kind = kind;	// the voice is what the user hears now
+		if (alert.src == src) {
+			alert.at_ms = now_ms;
+			if (kind == DMR_EMERGENCY_ALERT_CALL) {
+				alert.kind = kind;	// the voice is what the user hears now
+			}
 		}
 		unlock();
 		return;

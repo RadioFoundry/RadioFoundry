@@ -120,18 +120,24 @@ static const flow_t flows[] = {
 	  "screen=satellite-tle-text hides=A_", 19, false },
 #endif
 	{ "menu entry keeps an available first row", "", "ok", "screen=hub focus=Contacts", 1, false },
+#if CONFIG_GPS
 	{ "menu disabled row still explains why", "ok 7 5", "up ok", "focus=Send_position toast=No_GPS_on_this_radio", 2, false },
+#else
+	{ "Location omits the receiver rows", "ok 7 5", "up", "focus=Send_in_DMR_calls", 1, false },
+#endif
 	{ "menu return preserves focus", "ok 7 down down ok", "back", "screen=settings focus=Talk_&_listen", 1, false },
 	{ "menu entry skips unavailable GPS", "", "ok 7 5", "screen=group focus=Answer_GPS_requests", 3, false },
 	// The status strip's GPS icon (ui.md 3), a dish: none without a GPS, hollow with the setting off, solid while
 	// searching, with waves on a fix; the setting off hollows it within a second. Without a GPS the setting reads
 	// Off, whatever is stored (#349)
 	{ "GPS icon: none without a GPS", "", "", "gps=0", 0, false },
+#if CONFIG_GPS
 	{ "GPS setting reads Off without a GPS", "gps:none", "ok 7 5", "screen=group hides=On", 3, false },
 	{ "GPS icon: off", "gps:off", "", "gps=1 screen=home", 0, false },
 	{ "GPS icon: searching", "gps:search", "", "gps=2 screen=home", 0, false },
 	{ "GPS icon: fix", "gps:fix", "", "gps=3 screen=home", 0, false },
 	{ "GPS icon: setting off hollows it", "gps:fix ok 7 5", "ok wait:1100", "gps=1 focus=GPS", 1, false },
+#endif
 	{ "1 next channel", "", "up", "pos=4", 1, false },
 	{ "1 channel 12 by number", "", "1 2 ok", "pos=12 screen=home", 3, false },
 	// A P25 channel (the debug link's mode): named P25 in the strip; FM's tiles say why they are off
@@ -503,6 +509,10 @@ static const flow_t flows[] = {
 	// Back clears the selected channel's changes first, then asks
 	{ "11 dual watch: Back undoes changes first", "quick 7 ctx 3 5 ok quick 2 back", "back", "dual=1 temporary=0 toast=Changes_undone",
 	  1, false },
+	// A save acts on the selected channel, given also while the receiver is on it: it may move before the save (#1843)
+	{ "11 dual watch: a save's channel, receiver on A", "quick 7 ctx 3 5 ok", "tune:a wait:100", "dual=1 sel=A savepos=3", 0, false },
+	{ "11 dual watch: a save's channel, receiver on B", "quick 7 ctx 3 5 ok", "tune:b wait:100", "dual=1 sel=A savepos=3", 0, false },
+	{ "11 dual watch: a save's channel after it stops", "quick 7 ctx 3 5 ok", "quick 7 wait:100", "dual=0 savepos=0", 2, false },
 	{ "11 dual watch: quick 7 stops it", "quick 7 ctx 3 5 ok", "quick 7", "dual=0 pos=3", 2, false },
 	{ "11 dual watch: a quick setting keeps it on", "down quick 7 ctx 3 5 ok", "quick 8 back", "dual=1 sel=A", 3, false },
 	{ "11 dual watch, two receivers: a call on each", "receivers:2 quick 7 ctx 3 5 ok",
@@ -910,7 +920,13 @@ static const flow_t flows[] = {
 	{ "12 446.000 in the VFO", "ok 4 up ok", "4 4 6 0 0 0 ok", "freq=446000000", 7, false },
 	{ "13 lock", "", "long:quick", "locked=1", 1, false },
 	{ "13 unlock", "long:quick", "long:quick", "locked=0", 1, false },
+#if CONFIG_GPS_SKY
 	{ "14 GPS details", "", "ok 6 2", "screen=gps", 3, false },
+#elif CONFIG_GPS
+	{ "14 GPS details without sky view", "", "ok 6 2", "screen=info", 3, false },
+#else
+	{ "14 absent GPS keeps its tool number free", "", "ok 6 2", "screen=tools toast=No_item_with_that_number", 3, false },
+#endif
 	{ "15 hotspot page", "", "ok 6 3", "screen=info", 4, false },
 #if CONFIG_SFR && CONFIG_VFO
 	// Tools > Single-freq repeater in the VFO sets its role (docs/spec/sfr.md 4): SELECT steps Role and Inbound slot
@@ -1323,10 +1339,16 @@ static const flow_t flows[] = {
 	{ "A send via DMR", "", "ok 6 8 8", "aprs_via=1", 4, false },
 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
 	// Answer GPS requests (no GPS here: the rows above are dimmed); the position rows follow it
+#if CONFIG_GPS
 	{ "L position source", "ok 7 5 down", "ok", "pos_source=1 shows=GPS", 1, false },
 	{ "L position source wraps to auto", "ok 7 5 down ok ok ok", "ok", "pos_source=0 shows=Auto", 1, false },
+#else
+	{ "L skip GPS for computer", "ok 7 5 down", "ok", "pos_source=2 shows=Computer", 1, false },
+	{ "L fixed keeps its stored number", "ok 7 5 down ok", "ok", "pos_source=3 shows=Fixed", 1, false },
+	{ "L wrap after fixed", "ok 7 5 down ok ok", "ok", "pos_source=0 shows=Auto", 1, false },
+#endif
 	{ "L position in DMR calls", "ok 7 5 down down down", "ok", "pos_dmrgps=1 focus=Send_in_DMR_calls", 1, false },
-#if CONFIG_SATELLITE_TLE
+#if CONFIG_GPS && CONFIG_SATELLITE_TLE
 	{ "L save GPS without a fix", "ok 7 5 down down down down", "ok", "toast=No_current_GPS_fix focus=Save_GPS_position", 1, false },
 #endif
 	{ "L fixed position page", "ok 7 5 down down", "ok", "screen=fixed-pos", 1, false },
@@ -1342,12 +1364,30 @@ static const flow_t flows[] = {
 	{ "L latitude after a refused digit", "ok 7 5 down down ok", "1 9 5 ok", "pos_lat=900000000", 4, false },
 	{ "L latitude BACK takes a digit back", "ok 7 5 down down ok", "1 3 9 back 3 ok", "pos_lat=330000000", 6, false },
 	{ "L latitude BACK leaves unchanged", "ok 7 5 down down ok", "1 1 back back", "pos_lat=0 screen=fixed-pos", 4, false },
+	// The fixed position's altitude: satellite passes need it
+	{ "L no altitude yet", "ok 7 5 down down ok", "down down", "pos_alt=-2147483648 focus=Altitude shows=Not_set", 2, false },
+	{ "L fixed altitude", "ok 7 5 down down ok", "down down ok 1 2 0 ok", "pos_alt=120 shows=120_m screen=fixed-pos", 7, false },
+	{ "L altitude below sea level", "ok 7 5 down down ok", "down down ok 4 up ok", "pos_alt=-4", 6, false },
+	{ "L altitude 0 m is a value", "ok 7 5 down down ok", "down down ok 0 ok", "pos_alt=0 shows=0_m", 5, false },
+	{ "L altitude OK without typing stays unset", "ok 7 5 down down ok", "down down ok ok",
+	  "pos_alt=-2147483648 shows=Not_set", 4, false },
+	{ "L altitude cleared", "ok 7 5 down down ok", "down down ok 4 up ok ok 7 back ok",
+	  "pos_alt=-2147483648 shows=Not_set", 11, false },
+	{ "L altitude cleared, then left", "ok 7 5 down down ok", "down down ok 4 ok ok 7 back back", "pos_alt=4", 10, false },
+	{ "L altitude typed again after BACK", "ok 7 5 down down ok", "down down ok 4 ok ok 7 back 9 ok", "pos_alt=9", 11,
+	  false },
+	{ "L altitude at the lower limit", "ok 7 5 down down ok", "down down ok down 5 0 0 ok", "pos_alt=-500", 8, false },
+	{ "L altitude past the lower limit", "ok 7 5 down down ok", "down down ok down 6 0 0 ok", "pos_alt=-60", 8, false },
+	{ "L altitude too high to go below sea level", "ok 7 5 down down ok", "down down ok 6 0 0 down ok", "pos_alt=600",
+	  8, false },
+#if CONFIG_GPS_SKY
 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },
 	{ "G GPS signal page", "ok 6 2", "3", "shows=9_of_14_in_the_fix", 1, false },
 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
+#endif
 	{ "A KISS on USB", "ok 6 8", "up up up up ok", "aprs_kiss=1", 5, false },
 	// SSID: the last row (set once); OK steps up and wraps, a long OK steps back
 	{ "A SSID shows the default", "ok 6 8", "up", "focus=SSID shows=7 aprs_ssid=7", 1, false },
@@ -1451,6 +1491,8 @@ static const flow_t flows[] = {
 	  5, true },
 	{ "23 the menu stays: the digit again moves it on", "ok 4 ctx ctx 2", "2 2", "pos=6 writes=3 toast=Position_6_of_16",
 	  2, true },
+	{ "23 dual watch: a save's channel after it moved, receiver on the other", "quick 7 ctx 3 5 ok tune:b wait:100",
+	  "ok 4 ctx ctx 2 wait:100", "dual=1 sel=A savepos=4", 5, true },
 	{ "23 back on the list, on the moved channel", "ok 4 ctx ctx 2", "back", "screen=zone focus=04_COUNTY_DMR", 1,
 	  true },
 	{ "23 move up", "ok 4 ctx", "ctx 1", "pos=2 writes=1 toast=Position_2_of_16", 2, true },
@@ -1860,6 +1902,8 @@ static const flow_t flows_p[] = {
 	{ "P call back on P2", CALLER, "ctx ptt", "txid=91", 2, false },
 	{ "P radio check last caller", CALLER, "ctx down down down ok", "checks=1", 5, false },
 	{ "P one-shot talk group on P4", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
+	{ "P a call with a talker alias keeps the signal meter", "", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA",
+	  "shows=dBm shows=TG_91", 0, false },
 };
 // Side keys only (no QUICK, no Back): no key can unlock, so auto lock never locks; a side key set to key lock still
 // locks and unlocks
@@ -1913,6 +1957,7 @@ static const flow_t ysf_dual_flows[] = {
 // the next channel, not the last B, not the last A. Each setup checks where it leaves the radio
 #define TRUNKED_B_PICKED	"chkind:5,p25tr quick 7 ctx 1 expect:sel=B ok 5 5 ctx wait:1000 expect:dual=0 expect:pos=5 " \
 	"ok 5 up up up ctx wait:1000 expect:dual=0 expect:pos=2 expect:screen=home "
+#define FIRST_OF_1_TRUNKED	"chkind:17,p25tr "
 #define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
 static const flow_t trunked_dual_flows[] = {
 	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
@@ -1930,6 +1975,17 @@ static const flow_t trunked_dual_flows[] = {
 	{ "11 dual watch: on the last B, the last A trunked",
 	  "chkind:5,p25tr quick 7 expect:bpos=4 dlpos:5 wait:1000 expect:dual=0 dlpos:4 wait:1000 expect:dual=0 expect:pos=4",
 	  "quick 7", "dual=1 sel=A apos=4 bpos=6", 2, false },
+	// While it runs: Up / Down and the zone keys go past them, or the selected channel could never get by
+	{ "11 dual watch: Up past a trunked channel", "chkind:5,p25tr quick 7 expect:bpos=4", "up", "dual=1 sel=A apos=6 bpos=4",
+	  1, false },
+	{ "11 dual watch: next zone, its first channel trunked", FIRST_OF_1_TRUNKED "quick 7", "zone+",
+	  "dual=1 sel=A azone=1 apos=2", 1, false },
+	{ "11 dual watch: Zones list, the zone's first channel trunked", FIRST_OF_1_TRUNKED "quick 7", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=1 apos=2", 4, false },
+	{ "11 dual watch: next zone, only a trunked channel", FIRST_OF_1_TRUNKED "zonesize:1,1 quick 7", "zone+",
+	  "dual=1 sel=A azone=2 apos=1", 1, false },
+	{ "11 dual watch: Zones list, only a trunked channel", FIRST_OF_1_TRUNKED "zonesize:1,1 quick 7",
+	  "ok 4 down ok wait:1000", "dual=1 sel=A azone=0 apos=3 toast=Can't_watch_that_channel", 4, false },
 };
 #endif
 

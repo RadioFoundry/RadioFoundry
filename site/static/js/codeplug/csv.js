@@ -62,6 +62,43 @@ function sniff(text) {
 	return ",";
 }
 
+// Whether text GBK reads is Chinese: at least half of its two-byte characters are punctuation or GB2312's first level,
+// the common ones (lead byte 0xA1-0xA9 or 0xB0-0xD7, second byte from 0xA1). Two accented small letters in a row
+// ("Estação") and one before a plain letter ("Zürich") read as rare characters. Two accented capitals ("ESTAÇÃO") read
+// as a common one, so a character that could be those, alone in a word of plain letters, isn't counted as common
+function isChinese(bytes) {
+	const letter = (b) => (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A);
+	const capital = (b) => b >= 0xC0 && b <= 0xDF && b !== 0xD7;	// or ß, which has no capital
+	let common = 0, all = 0;
+	for (let i = 0; i + 1 < bytes.length; i++) {
+		const lead = bytes[i];
+		if (lead <= 0x80) continue;
+		const before = bytes[i - 1] ?? 0, next = bytes[++i], after = bytes[i + 1] ?? 0;
+		all++;
+		if (capital(lead) && capital(next) && before < 0x80 && after < 0x80 && (letter(before) || letter(after))) continue;
+		if (((lead >= 0xA1 && lead <= 0xA9) || (lead >= 0xB0 && lead <= 0xD7)) && next >= 0xA1) common++;
+	}
+	return common * 2 >= all;
+}
+
+// A CSV file's text. UTF-8 when most of what isn't ASCII is valid UTF-8 (a program can cut a long name in the middle
+// of a character); else what a spreadsheet saves in the system's code page: GBK (Chinese) or Windows-1252 (Western)
+export function decodeText(bytes) {
+	const text = new TextDecoder("utf-8").decode(bytes);
+	const bad = text.split("\uFFFD").length - 1;
+	if (bad === 0) return text;
+	let good = 0;
+	for (const c of text) if (c > "\x7F" && c !== "\uFFFD") good++;
+	if (good > 2 * bad) return text;
+	try {
+		const gbk = new TextDecoder("gbk", { fatal: true }).decode(bytes);
+		if (isChinese(bytes)) return gbk;
+	} catch { /* not GBK */ }
+	// Windows-1252 text hardly ever holds valid UTF-8 characters
+	if (good >= bad) return text;
+	return new TextDecoder("windows-1252").decode(bytes);
+}
+
 export function stringify(rows) {
 	const cell = (v) => {
 		const s = v == null ? "" : String(v);
@@ -146,6 +183,9 @@ const asWord = (words, dflt, lo, hi) => (s) => {
 const POWER = { ...POWER_NAMES };
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
+// The words a CPS writes under Channel Type. Read only: in MODES they would become a channel's mode and go into exports
+const CPS_MODES = new Map([["analog", "fm"], ["digital", "dmr"]]);
+const asMode = (s) => CPS_MODES.get(s.trim().toLowerCase()) ?? asWord(MODES, "fm")(s);
 const TYPES = Object.fromEntries(CALL_TYPES.map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
 
 // --- References by name ---
@@ -294,7 +334,7 @@ export const TABLES = {
 		columns: [
 			NUMBER(LIMITS.channels),
 			c("Name", "name", asName(LIMITS.name), undefined, ["Channel Name", "Channel"]),
-			c("Mode", "mode", asWord(MODES, "fm"), (r) => MODES[r.mode], ["Channel Mode", "Channel Type", "Type"]),
+			c("Mode", "mode", asMode, (r) => MODES[r.mode], ["Channel Mode", "Channel Type", "Type"]),
 			c("RX Frequency (MHz)", "rxHz", asFreq(), (r) => mhz(r.rxHz), ["RX Frequency", "RX Freq", "Receive Frequency", "RX"]),
 			c("TX Frequency (MHz)", "txHz", asFreq(), (r) => mhz(r.txHz), ["TX Frequency", "TX Freq", "Transmit Frequency", "TX"]),
 			c("Power", "power", asWord(POWER, 0, 0, 10), (r) => powerText(r.power), ["TX Power"]),
@@ -336,7 +376,7 @@ export const TABLES = {
 		],
 		create: () => newChannel(),
 		required: ["name", "rxHz"],
-		// a Mode the file gives that is neither FM nor DMR skips a new row, rather than making it an FM channel
+		// a Mode the file gives that can't be read as FM or DMR skips a new row, rather than making it an FM channel
 		strict: ["mode"],
 		// A new channel the file gave no TX frequency transmits where it listens, never on the blank channel's default.
 		// With a TX cell that can't be read it is receive only, as a CHIRP row without a usable transmit frequency is

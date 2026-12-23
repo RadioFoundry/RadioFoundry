@@ -173,11 +173,29 @@ static void satellite_frequency_rows(int *y, char *value, size_t value_len, cons
 	row(y, "TX", value, ui_col.fg);
 }
 
+// Why tracking the selected satellite could not start, or NULL.
+static const char *satellite_refusal(const radio_satellite_tracking_view_t *satellite)
+{
+	if (satellite->tracking || satellite->index != selected)
+		return NULL;
+	switch (satellite->status) {
+	case SATELLITE_TRACKING_NO_FREQUENCIES:
+		return TR(SATELLITE_STATE_NO_FREQUENCIES, "No frequencies");
+	case SATELLITE_TRACKING_SCAN_ON:
+		return TR(SATELLITE_STATE_SCAN_ON, "Scan on");
+	case SATELLITE_TRACKING_HOTSPOT_ON:
+		return TR(SATELLITE_STATE_HOTSPOT_ON, "Hotspot on");
+	default:
+		return NULL;
+	}
+}
+
 static void satellite_small_status_row(int *y, const radio_satellite_tracking_view_t *satellite,
 				       bool selected_tracking)
 {
 	char status_fit[40];
-	const char *status = !satellite->tracking ? TR(VALUE_OFF, "Off") :
+	const char *refusal = satellite_refusal(satellite);
+	const char *status = refusal != NULL ? refusal : !satellite->tracking ? TR(VALUE_OFF, "Off") :
 		!selected_tracking ? TR(OTHER_SATELLITE_2, "Other satellite") :
 		satellite->status == SATELLITE_TRACKING_VISIBLE ? TR(VISIBLE_2, "Visible") :
 		satellite->status == SATELLITE_TRACKING_BELOW_HORIZON ? TR(BELOW_HORIZON_2, "Below horizon") :
@@ -185,7 +203,7 @@ static void satellite_small_status_row(int *y, const radio_satellite_tracking_vi
 	gfx_text_fit(ui_layout.small, status, gfx_width() - ui_layout.small->w,
 		     status_fit, sizeof(status_fit));
 	color_t status_color = selected_tracking && satellite->status == SATELLITE_TRACKING_VISIBLE ?
-		ui_col.rx : satellite->tracking ? ui_col.warn : ui_col.dim;
+		ui_col.rx : satellite->tracking || refusal != NULL ? ui_col.warn : ui_col.dim;
 	gfx_text(ui_layout.small, 0, *y, status_fit, status_color);
 	*y += ui_layout.row_h;
 }
@@ -658,7 +676,10 @@ static void satellite_draw(void)
 			}
 			draw_path(y, &satellite, &path);
 		} else {
-			row(&y, TR(TRACKING_4, "Tracking"), satellite.tracking.tracking ? TR(OTHER_SATELLITE_2, "Other satellite") : TR(VALUE_OFF, "Off"), ui_col.dim);
+			const char *refusal = satellite_refusal(&satellite.tracking);
+			row(&y, TR(TRACKING_4, "Tracking"), refusal != NULL ? refusal :
+			    satellite.tracking.tracking ? TR(OTHER_SATELLITE_2, "Other satellite") : TR(VALUE_OFF, "Off"),
+			    refusal != NULL ? ui_col.warn : ui_col.dim);
 		}
 	}
 	bool arm_active = have_record && (pass_record.flags & SATELLITE_RECORD_NEEDS_ARM) && satellite.tracking.tracking &&

@@ -1018,6 +1018,7 @@ class Radio:
         self.flag_plan = None           # (entry, the boot ROM flag sector) an install planned, kept across its reruns
         self.reopen = reopen            # opens the port again after a fresh enumeration (reconnect), or None
         self.link_checked = False       # check_link passed in this session
+        self.own_usb = False            # the port is the radio's own USB, no cable (F4Radio)
 
     def set_timeout(self, t):
         """Only when it changes: on macOS pyserial re-applies the terminal settings on every timeout assignment, which
@@ -1902,10 +1903,13 @@ class Radio:
         self.check_write_range(mem, APP_START, end, app=True)
         self.check_id(mem)
         # The application alone over a BL2 leaves the radio in its update loader (white screen, red LED). The
-        # board says whether it has one: the flash can't, an install that stopped leaves the start sector blank
-        stage = (self.profile or {}).get("bl2")
+        # board says whether it has one: the flash can't, an install that stopped leaves the start sector blank, and a
+        # radio without a BL2 can hold the same first word. Only an unknown radio falls back to the flash word
+        profile = self.profile or GENERIC
+        stage = profile.get("bl2")
         head = stage[1] if stage else STAGE_MAGIC
-        if not replace_stage and image[:len(head)] != head and (stage or self.read_flash(mem, APP_START, 4) == STAGE_MAGIC):
+        if (not replace_stage and image[:len(head)] != head
+                and (stage or (not profile.get("id") and self.read_flash(mem, APP_START, 4) == STAGE_MAGIC))):
             raise Refusal("this radio starts with RadioFoundry's BL2 at 0x%X and the image does not: write the "
                             "install image (rfoundry_<board>_install.bin), not the application alone" % APP_START)
         todo = self.verify(mem, padded, APP_START)
@@ -2175,8 +2179,8 @@ class Radio:
         """Before an install's first erase: full-size frames to the radio (op 0E with a flag no stub takes, refused with
         BADOP once its checksum checked out: nothing is written) and streamed reads back, each checked by CRC, until
         LINK_CHECK_BYTES have moved or LINK_CHECK_S have passed. A damaged frame, a CRC that doesn't match or more than
-        LINK_CHECK_LOST lost replies raise LinkError, with the radio as it was. At a raised rate the check runs once
-        more at the home rate first."""
+        LINK_CHECK_LOST lost replies (damaged frames too on the radio's own USB port) raise LinkError, with the radio as
+        it was. At a raised rate the check runs once more at the home rate first."""
         try:
             self._check_link()
         except (LinkError, LinkLost) as e:      # a rerun on a radio that may be incomplete: as tolerant as the first
@@ -2193,7 +2197,7 @@ class Radio:
         def bad(why, damaged):
             nonlocal lost
             self.retried += 1
-            if damaged or lost >= LINK_CHECK_LOST:
+            if (damaged and not self.own_usb) or lost >= LINK_CHECK_LOST:
                 try:
                     self.drain(0.3)     # the rest of a streamed read (3 s at 115200 baud), or it hides the next replies
                 except (DumpError, OSError):
@@ -2201,8 +2205,10 @@ class Radio:
                 why = "the cable or USB link to the radio is unreliable (%s, after %d KB)" % (why, moved // 1024)
                 if self.may_be_incomplete():        # keep_installing says what that means: never "nothing was erased"
                     raise LinkLost(why)
-                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s, or try another "
-                              "USB port. Then run the same command again" % (why, CABLE_ADVICE))
+                advice = "Turn the radio off and on, or use another USB port" if self.own_usb else \
+                    CABLE_ADVICE + ", or try another USB port"
+                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s. Then run the "
+                              "same command again" % (why, advice))
                 e.why = why
                 raise e
             lost += 1
@@ -2226,7 +2232,8 @@ class Radio:
                     moved += k
             except FrameError as e:
                 bad(str(e), "no or malformed" not in str(e))
-        self.log("link check: %d KB both ways in %.1f s, every frame intact" % (moved // 1024, time.monotonic() - t0))
+        self.log("link check: %d KB both ways in %.1f s, %s" % (moved // 1024, time.monotonic() - t0,
+                                                                "one frame sent again" if lost else "every frame intact"))
 
     def reconnect(self):
         """After an install stopped mid-write: the stub still runs from RAM. Let it finish what it was doing, drop what
@@ -3967,6 +3974,20 @@ def self_test():
             radio.images["progmem"] = bytes(pm)
             nw, nk = r.write_image(bytes(pm[APP_START:APP_START + 4 * SECTOR]))
             check(nk == 4, "an install image over a BL2 is written")
+        else:                           # another image can start with the same word as a BL2
+            pm = bytearray(radio.images["progmem"])
+            pm[APP_START:APP_START + 4] = STAGE_MAGIC
+            radio.images["progmem"] = bytes(pm)
+            if b:
+                nw, nk = r.write_image(app4)
+                check(nw >= 1, "the %s has no BL2, so the application is written over that word" % b.id)
+            else:
+                before = len(radio.writes)
+                try:
+                    r.write_image(app4)
+                    check(False, "an unknown radio keeps the BL2 guard")
+                except Refusal as e:
+                    check(len(radio.writes) == before and "install image" in str(e), "unknown radio guard: %s" % e)
         check(r.mem_size("progmem") == prof["progmem"], "the %s's program flash is %d KB" % (prof["name"], prof["progmem"] >> 10))
         if prof["nand"]:
             check(r.mem_size("nand") == MEM["nand"][3], "an SPI NAND the driver's table doesn't know: the largest size")
