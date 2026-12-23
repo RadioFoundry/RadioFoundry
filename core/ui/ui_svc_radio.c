@@ -176,6 +176,18 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 	return true;
 }
 
+#if CONFIG_DSTAR
+void ui_svc_dstar_heard(radio_dstar_heard_t *out)
+{
+	radio_dstar_heard(out);
+}
+
+void ui_svc_dstar_sends(radio_dstar_sends_t *out)
+{
+	radio_dstar_sends(out);
+}
+#endif
+
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out)
 {
 	radio_ysf_wx(out);

@@ -32,6 +32,19 @@ static unsigned resets, voice_resets, ur_calls;
 static uint8_t ur_mode;
 static char ur_ref[16];
 
+static radio_dstar_heard_t fake_heard;
+static radio_dstar_sends_t fake_sends;
+
+void radio_dstar_heard(radio_dstar_heard_t *out)
+{
+	*out = fake_heard;
+}
+
+void radio_dstar_sends(radio_dstar_sends_t *out)
+{
+	*out = fake_sends;
+}
+
 void radio_dstar_stats(radio_dstar_stats_t *out)
 {
 	*out = fake_stats;
@@ -109,18 +122,18 @@ int main(void)
 	d->tx = 3;
 	d->fit = 0xFFFF;
 	view.tx_deny = TXDENY_NO_CALLSIGN;
-	strcpy(d->my, "AB1CDE F");
-	strcpy(d->suffix, "5100");
-	strcpy(d->ur, "CQCQCQ");
-	strcpy(d->rpt1, "XX1XXX B");
-	strcpy(d->rpt2, "XX1XXX G");
-	strcpy(d->msg, "Twenty characters ok");
+	strcpy(fake_heard.my, "AB1CDE F");
+	strcpy(fake_heard.suffix, "5100");
+	strcpy(fake_heard.ur, "CQCQCQ");
+	strcpy(fake_heard.rpt1, "XX1XXX B");
+	strcpy(fake_heard.rpt2, "XX1XXX G");
+	strcpy(fake_heard.msg, "Twenty characters ok");
 	d->repeater = d->own = d->tx_repeater = true;
-	strcpy(d->tx_my, "AB1CDE F");
-	strcpy(d->tx_suffix, "5100");
-	strcpy(d->tx_ur, "       E");
-	strcpy(d->tx_rpt1, "XX1XXX B");
-	strcpy(d->tx_rpt2, "XX1XXX G");
+	strcpy(fake_sends.my, "AB1CDE F");
+	strcpy(fake_sends.suffix, "5100");
+	strcpy(fake_sends.ur, "       E");
+	strcpy(fake_sends.rpt1, "XX1XXX B");
+	strcpy(fake_sends.rpt2, "XX1XXX G");
 	d->ur_mode = RDSTAR_UR_ECHO;
 	memset(&fake_stats, 0xFF, sizeof fake_stats);
 	fake_stats.polarity = -1;

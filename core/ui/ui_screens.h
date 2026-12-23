@@ -240,8 +240,9 @@ void ui_draw_bottom(const ui_state_t *s, const char *hint);
 void ui_draw_banner(const ui_state_t *s);
 
 #if CONFIG_DSTAR
-// What UR is, for Home's talk line and D-STAR's Send to row (ui_dstar.c): longer adds "once" / "for now"
-void ui_dstar_ur_text(const radio_dstar_view_t *d, sbuf_t *b, bool longer);
+// What UR is, for Home's talk line and D-STAR's Send to row (ui_dstar.c): ur is what PTT sends
+// (radio_dstar_sends_t.ur), longer adds "once" / "for now"
+void ui_dstar_ur_text(const radio_dstar_view_t *d, const char *ur, sbuf_t *b, bool longer);
 #endif
 
 // One row of a list screen

@@ -444,17 +444,19 @@ reused, so a board with such a panel keeps `CONFIG_LANG_ZH` unsupported until a 
 ### 2.6 D-STAR
 
 On a D-STAR channel (`RADIO_MODE_DSTAR`; `CONFIG_DSTAR`, [dstar.md](dstar.md) 5) Home shows D-STAR's talk target, UR
-([dstar.md](dstar.md) 6), and receiving and sending have a call screen of their own. Code: `ui_screens.c` (Home, the
-call screen), `ui_dstar.c` (the page), `ui_menus.c` (My radio, the channel editor); the data is the radio view's
-`radio_dstar_view_t`. The mode word is `DV`, the kind's short name ([dstar-codeplug.md](dstar-codeplug.md)).
+([dstar.md](dstar.md) 6); receiving and sending stay on Home, as the other air modes do (`air_call`,
+`air_call_line`). Code: `ui_screens.c` (Home), `ui_dstar.c` (the page), `ui_menus.c` (My radio, the channel editor); the data is the radio view's
+`radio_dstar_view_t` (flags and modes) and, for the callsigns and the message, `ui_svc_dstar_heard` and
+`ui_svc_dstar_sends`, fetched once where they are drawn (the view carries no text; its `heard_gen` and `tx_gen` move
+when the text changes). The mode word is `DV`, the kind's short name ([dstar-codeplug.md](dstar-codeplug.md)).
 
 | Where | What |
 |---|---|
 | Home, talk line | UR: the channel's (`CQCQCQ`), a callsign picked for now (`M0XYZ for now`) or a gateway command for one transmission (`Echo test once`, `Link REF030 C once`), the last two in the warn color; too wide, UR alone. `No callsign` with no MY set (`RADIO_DSTAR_NO_CALL`), `RX only` |
 | Home, chips | Power, then the route: `Direct`, or `via` and RPT1 |
 | Home, activity | The last caller with their suffix and how long ago (`M0XYZ/5100 12s ago`), on the second line their message in quotes, else `UR` and where the transmission went; `No calls heard yet`; `No memory for voice` where the voice codec has no memory (`RADIO_DSTAR_NO_VOICE`) |
-| Call screen, receiving | The caller's callsign large (`Receiving` until a header is in), `/suffix UR ...` (and `late` for a header from the slow data), RPT1 > RPT2 when through a repeater, the message (two lines where they fit), `Data: not played` for a data transmission, the signal meter; hint `# D-STAR` |
-| Call screen, sending | `TALKING`, UR, the route, MY and its suffix, the time and the time-out |
+| Home, receiving | The activity line names the caller with their suffix and UR (`M0XYZ/5100 > CQCQCQ`, and `late` for a header from the slow data); `Receiving` until a header is in; `Data: not played` for a data transmission. Where the activity has two rows the caller's message is under the callsign, in quotes, else the signal meter is above the line |
+| Home, sending | As any mode: `TALKING`, the time and the time-out; the talk line has UR and the chips the route |
 | The D-STAR page (`dstar`) | `CONTEXT` on Home and the talk target key (long `CONTEXT`) on a D-STAR channel; Find "D-STAR". Numbered rows: 1 Send to (UR now; `SELECT` goes back to the channel's), 2 Call CQ, 3 Call last caller (their callsign as UR, for now), 4 Echo test, 5 Link reflector (typed, `REF030C`: the name and the module letter; needs `CONFIG_CHANNEL_EDIT` for the text entry), 6 Unlink, 7 Gateway info. Each calls `radio_req_dstar_ur` and sends the user Home with a toast, so the talk line confirms what PTT does. Body: the last transmission heard and its message. Off a D-STAR channel the rows are dimmed and say `D-STAR channels only` |
 | Lifetimes | As a DMR talk target's (P7): the channel's UR; for now (CQ, the caller) until the channel changes or `BACK` on Home (`radio_req_clear_temporary`, "Changes undone"); one transmission (link, unlink, echo, information), then back. Nothing here writes the codeplug |
 | Settings > My radio | Three rows with `CONFIG_DSTAR`: D-STAR callsign (MY, 8 characters), D-STAR suffix (4) and D-STAR message (20, sent in the slow data). `SELECT` opens text entry; keeping the text writes the codeplug's D-STAR record ([dstar-codeplug.md](dstar-codeplug.md) 3) through the UI's storage job (`ui_svc_name_set`, `UI_NAME_DSTAR_*`), the other two fields kept. The radio core takes the change by itself. `None` for the callsign: PTT refused |

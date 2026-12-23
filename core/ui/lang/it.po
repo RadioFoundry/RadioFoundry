@@ -6093,6 +6093,16 @@ msgid "MON: digital monitor"
 msgstr "MON: monitor digitale"
 
 #: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_DATA"
+msgid "Data: not played"
+msgstr "Dati: non riprodotti"
+
+#: core/ui/ui_screens.c
+msgctxt "STATE_RECEIVING"
+msgid "Receiving"
+msgstr "Ricezione"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_WHY_NOT_DN"
 msgid "Not DN voice: not played"
 msgstr "Non è voce DN: non riprodotta"
@@ -6101,21 +6111,6 @@ msgstr "Non è voce DN: non riprodotta"
 msgctxt "CALL_WHY_OTHER_DGID"
 msgid "Other DG-ID: not played"
 msgstr "Altro DG-ID: non riprodotto"
-
-#: core/ui/ui_screens.c
-msgctxt "STATE_RECEIVING"
-msgid "Receiving"
-msgstr "Ricezione"
-
-#: core/ui/ui_screens.c
-msgctxt "DSTAR_WHY_DATA"
-msgid "Data: not played"
-msgstr "Dati: non riprodotti"
-
-#: core/ui/ui_screens.c
-msgctxt "DSTAR_HINT_PAGE"
-msgid "# D-STAR"
-msgstr "# D-STAR"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"

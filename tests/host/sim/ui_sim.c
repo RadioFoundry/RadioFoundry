@@ -2029,6 +2029,12 @@ bool ui_svc_name_set(uint8_t which, const char *text)
 // codec); the station is My radio's (sim_names), UR's choices as the radio core keeps them (for now, one
 // transmission), and a transmission heard ("dstarrx", until "dstarend")
 static bool sim_dstar_rpt, sim_no_dstar_call, sim_dstar_no_voice;
+// The text the radio view does not carry (radio_dstar_heard, radio_dstar_sends), as the UI services hand it out
+static radio_dstar_heard_t sim_heard;
+static radio_dstar_sends_t sim_sends;
+
+void ui_svc_dstar_heard(radio_dstar_heard_t *out) { *out = sim_heard; }
+void ui_svc_dstar_sends(radio_dstar_sends_t *out) { *out = sim_sends; }
 
 // What PTT sends and the flags that don't depend on what is heard, for a channel in D-STAR
 static void sim_dstar_view(void)
@@ -2039,23 +2045,29 @@ static void sim_dstar_view(void)
 
 	if (view.ch.mode != RADIO_MODE_DSTAR)
 		return;
-	snprintf(d->tx_my, sizeof d->tx_my, "%.8s", my);
-	snprintf(d->tx_suffix, sizeof d->tx_suffix, "%.4s", sim_names[UI_NAME_DSTAR_SUFFIX]);
+	snprintf(sim_sends.my, sizeof sim_sends.my, "%.8s", my);
+	snprintf(sim_sends.suffix, sizeof sim_sends.suffix, "%.4s", sim_names[UI_NAME_DSTAR_SUFFIX]);
 	d->flags = (uint8_t)((d->flags & (RADIO_DSTAR_HEARD | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_LATE |
 					  RADIO_DSTAR_DATA)) | RADIO_DSTAR_ON | (my[0] == '\0' ? RADIO_DSTAR_NO_CALL : 0) |
 			     (sim_dstar_no_voice ? RADIO_DSTAR_NO_VOICE : 0));
 	d->tx_repeater = sim_dstar_rpt;
-	strcpy(d->tx_rpt1, sim_dstar_rpt ? "Q1RPT  B" : "DIRECT");
-	strcpy(d->tx_rpt2, sim_dstar_rpt ? "Q1RPT  G" : "DIRECT");
+	strcpy(sim_sends.rpt1, sim_dstar_rpt ? "Q1RPT  B" : "DIRECT");
+	strcpy(sim_sends.rpt2, sim_dstar_rpt ? "Q1RPT  G" : "DIRECT");
 	if (d->ur_mode == RDSTAR_UR_CHANNEL)
-		strcpy(d->tx_ur, "CQCQCQ");
+		strcpy(sim_sends.ur, "CQCQCQ");
+	d->tx_gen++;
 }
 
 // A channel taken, or its changes for now dropped: a stored D-STAR channel runs in D-STAR where the radio does, and
 // nothing is heard yet
 static void sim_dstar_channel(void)
 {
+	uint8_t heard_gen = view.dstar.heard_gen, tx_gen = view.dstar.tx_gen;
+
 	memset(&view.dstar, 0, sizeof view.dstar);
+	memset(&sim_heard, 0, sizeof sim_heard);
+	view.dstar.heard_gen = (uint8_t)(heard_gen + 1u);
+	view.dstar.tx_gen = tx_gen;
 	if (dstar_radio && view.ch.kind == CODEPLUG_KIND_DSTAR) {
 		view.ch.mode = RADIO_MODE_DSTAR;
 		view.dmr.active = false;
@@ -2067,11 +2079,11 @@ void radio_req_dstar_ur(uint8_t mode, const char *ref)
 {
 	radio_dstar_view_t *d = &view.dstar;
 
-	if (view.ch.mode != RADIO_MODE_DSTAR || (mode == RDSTAR_UR_REPLY && d->my[0] == '\0'))
+	if (view.ch.mode != RADIO_MODE_DSTAR || (mode == RDSTAR_UR_REPLY && sim_heard.my[0] == '\0'))
 		return;
 	d->ur_mode = mode;
 	switch (mode) {
-	case RDSTAR_UR_REPLY: snprintf(d->tx_ur, sizeof d->tx_ur, "%s", d->my); break;
+	case RDSTAR_UR_REPLY: snprintf(sim_sends.ur, sizeof sim_sends.ur, "%s", sim_heard.my); break;
 	case RDSTAR_UR_LINK: {
 		// "REF030C": the reflector in the first six places, its module in the seventh, then the L
 		char r[8] = "       ";
@@ -2081,14 +2093,15 @@ void radio_req_dstar_ur(uint8_t mode, const char *ref)
 			memcpy(r, ref, n - 1u);
 			r[6] = ref[n - 1u];
 		}
-		snprintf(d->tx_ur, sizeof d->tx_ur, "%.7sL", r);
+		snprintf(sim_sends.ur, sizeof sim_sends.ur, "%.7sL", r);
 		break;
 	}
-	case RDSTAR_UR_UNLINK: strcpy(d->tx_ur, "       U"); break;
-	case RDSTAR_UR_ECHO: strcpy(d->tx_ur, "       E"); break;
-	case RDSTAR_UR_INFO: strcpy(d->tx_ur, "       I"); break;
-	default: strcpy(d->tx_ur, "CQCQCQ"); break;
+	case RDSTAR_UR_UNLINK: strcpy(sim_sends.ur, "       U"); break;
+	case RDSTAR_UR_ECHO: strcpy(sim_sends.ur, "       E"); break;
+	case RDSTAR_UR_INFO: strcpy(sim_sends.ur, "       I"); break;
+	default: strcpy(sim_sends.ur, "CQCQCQ"); break;
 	}
+	d->tx_gen++;
 	view.temporary = mode != RDSTAR_UR_CHANNEL || view.temp != 0;	// as the radio core: BACK on Home drops it
 	changed();
 }
@@ -2127,13 +2140,14 @@ static void sim_dstar_rx(char *arg)
 				*p = ' ';
 		}
 	}
-	snprintf(d->my, sizeof d->my, "%s", f[0] != NULL ? f[0] : "");
-	snprintf(d->suffix, sizeof d->suffix, "%s", f[1] != NULL ? f[1] : "");
-	snprintf(d->ur, sizeof d->ur, "%s", f[2] != NULL ? f[2] : "CQCQCQ");
-	snprintf(d->msg, sizeof d->msg, "%s", f[3] != NULL ? f[3] : "");
-	strcpy(d->rpt1, d->tx_rpt1);
-	strcpy(d->rpt2, d->tx_rpt2);
+	snprintf(sim_heard.my, sizeof sim_heard.my, "%s", f[0] != NULL ? f[0] : "");
+	snprintf(sim_heard.suffix, sizeof sim_heard.suffix, "%s", f[1] != NULL ? f[1] : "");
+	snprintf(sim_heard.ur, sizeof sim_heard.ur, "%s", f[2] != NULL ? f[2] : "CQCQCQ");
+	snprintf(sim_heard.msg, sizeof sim_heard.msg, "%s", f[3] != NULL ? f[3] : "");
+	strcpy(sim_heard.rpt1, sim_sends.rpt1);
+	strcpy(sim_heard.rpt2, sim_sends.rpt2);
 	d->repeater = d->tx_repeater;
+	d->heard_gen++;
 	d->flags |= RADIO_DSTAR_HEARD | RADIO_DSTAR_RX | (sim_dstar_no_voice ? 0 : RADIO_DSTAR_PLAYED);
 	view.state = RS_RX;
 	view.rssi_dbm = -83;

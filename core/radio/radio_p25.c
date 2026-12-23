@@ -161,7 +161,7 @@ static union {
 	radio_air_vw_mem_t vw;
 #endif
 #if CONFIG_DSTAR
-	dstar_engine_t dstar;
+	radio_dstar_run_t dstar;
 #endif
 #if RADIO_AIR_DV_OWN
 	radio_air_dv_mem_t dv;

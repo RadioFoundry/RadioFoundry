@@ -1263,7 +1263,8 @@ operation byte and its arguments; the reply is the status alone.
 The radio core takes the request on a D-STAR channel only, and a text that names no reflector and module changes
 nothing: read `dstar.tx_ur` and `dstar.ur_mode` in the `dstar` view section (53) for what PTT now sends. A choice for
 one transmission goes back to the one before it once that transmission has been sent; RADIO op 12 (clear temporary)
-drops every choice. MY, its suffix and the message are the codeplug's D-STAR record
+drops every choice. On a stored channel put in D-STAR for now (DMR_FIELDS) clear temporary also undoes the mode: the
+engine stops, `dstar.tx_*` are empty and a UR is not taken until the mode is D-STAR again. The VFO keeps its mode. MY, its suffix and the message are the codeplug's D-STAR record
 ([dstar-codeplug.md](dstar-codeplug.md) 3), which CPKV (3.27) writes under key `0x0A00` + 6 (the kind's radio-wide record): the radio takes a
 change by itself. RESET_COUNTERS zeroes the D-STAR counters.
 

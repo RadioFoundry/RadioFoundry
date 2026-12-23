@@ -315,15 +315,26 @@ routing or station during a transmission takes effect at the next one.
 
 ### 5.6 The view and the counters
 
-`radio_view_t.dstar` (`radio_dstar_view_t`) is what the UI and the debug link read:
+`radio_view_t.dstar` (`radio_dstar_view_t`) is the live state. Every task that follows the radio keeps a copy of the
+radio view, so the view carries no text:
 
 | Field | Meaning |
 |---|---|
-| `flags` | `RADIO_DSTAR_ON` the engine runs; `RX` a transmission is being received; `PLAYED` its voice plays; `LATE` its header came from the slow data; `DATA` it is data; `HEARD` a header was heard since the engine began; `NO_CALL` no MY; `NO_VOICE` no memory for the codec |
+| `flags` | `RADIO_DSTAR_ON` the engine runs; `RX` a transmission is being received; `PLAYED` its voice plays; `LATE` its header came from the slow data; `DATA` it is data; `HEARD` a header was heard since the engine began; `NO_CALL` the engine runs and no MY is set; `NO_VOICE` no memory for the codec |
 | `tx` | The engine's transmit state (`air_tx_state_t`) |
 | `fit` | The provider's fit for D-STAR, 0 for none |
-| `my`, `suffix`, `ur`, `rpt1`, `rpt2`, `msg`, `repeater`, `own` | The transmission heard now, or the last one. A new transmission clears them |
-| `tx_my`, `tx_suffix`, `tx_ur`, `tx_rpt1`, `tx_rpt2`, `ur_mode`, `tx_repeater` | What PTT sends, also while the engine does not run |
+| `heard_gen`, `tx_gen` | Move when the text below changed, so a reader's copy of the view changes with it |
+| `repeater`, `own` | The transmission heard: sent via a repeater; the radio's own coming back |
+| `ur_mode`, `tx_repeater` | What PTT sends: where UR comes from (6), and whether flag 1 says via a repeater |
+
+The text is fetched by the reader, any task:
+
+| Call | Gives | Stored |
+|---|---|---|
+| `radio_dstar_heard` | `my`, `suffix`, `ur`, `rpt1`, `rpt2`, `msg` of the transmission heard now, or the last one. A new transmission clears them | One copy in the radio core, kept after the engine ends |
+| `radio_dstar_sends` | `my`, `suffix`, `ur`, `rpt1`, `rpt2` as the next PTT sends them | Nowhere: built from the station and the channel's routing, which are loaded into the engine's lent block when the engine begins (`radio_dstar_run_t`). All blank while the engine does not run |
+
+The debug link's `dstar` section prints both under the same keys as the view's (`dstar.my`, `dstar.tx_ur`).
 
 `radio_dstar_stats` adds the counters: the air counters every air mode keeps (`radio_air_counts_t`), the deframer's
 (3.4), `gaps`, `begins`, `begin_fails`, the polarity found last and the last header's corrected bits.
@@ -366,7 +377,7 @@ channel only. Nothing here writes the codeplug.
 
 | Lifetime | Rule |
 |---|---|
-| For now | Until another channel is taken (of any mode, the VFO too; dual watch's looks don't count), or `radio_req_clear_temporary` (`BACK` on Home). The radio view's `temporary` is set while it holds |
+| For now | Until another channel is taken (of any mode, the VFO too; dual watch's looks don't count), or `radio_req_clear_temporary` (`BACK` on Home). The radio view's `temporary` is set while it holds. On a stored channel whose mode was changed to D-STAR for now, `radio_req_clear_temporary` undoes the mode too, so D-STAR stops |
 | One transmission | The next transmission that keys sends it. When that transmission is cleared, UR is the choice for now again, else the channel's. A refused PTT keeps the command |
 
 A request the radio core can't take (not on a D-STAR channel, no caller to reply to, text that is not a name and a

@@ -2258,7 +2258,7 @@ void ui_menus_text(char *target, uint8_t max, void (*done)(void))
 	text_done = done;
 }
 #endif
-#if UI_BT
+#if UI_BT || (CONFIG_DSTAR && CONFIG_CHANNEL_EDIT)
 void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void))
 {
 	str_copy(text_name_buf, sizeof text_name_buf, start);
@@ -3562,16 +3562,15 @@ static bool discard_kind;	// ... or before a save that takes a stored channel's 
 static bool ced_drop_ok;	// the answer was yes
 
 #if CONFIG_DSTAR
-// A D-STAR routing row's text entry: the callsign typed goes into the block as on air; no UR calls CQ
-static char ced_dstar_typed[DSTAR_CALL_LEN + 1];
-static uint8_t ced_dstar_row;
-
+// A D-STAR routing row's text entry, typed in the name entry's buffer (text_name_buf): the callsign goes into the
+// block as on air; no UR calls CQ. The row is the editor's focused one
 static void ced_dstar_kept(void)
 {
-	char *f = ced_dstar_field(ced_dstar_row);
+	uint8_t row = ced_rows[ui_frame()->focus];
+	char *f = ced_dstar_field(row);
 
-	dstar_field_set(f, DSTAR_CALL_LEN, ced_dstar_typed);
-	if (ced_dstar_row == CE_DSTAR_UR && memcmp(f, "        ", DSTAR_CALL_LEN) == 0)
+	dstar_field_set(f, DSTAR_CALL_LEN, text_name_buf);
+	if (row == CE_DSTAR_UR && memcmp(f, "        ", DSTAR_CALL_LEN) == 0)
 		memcpy(f, DSTAR_CP_UR_CQ, DSTAR_CALL_LEN);
 }
 #endif
@@ -4067,9 +4066,8 @@ static void chinfo_select(uint16_t i, bool hold)
 	case CE_DSTAR_UR:
 	case CE_DSTAR_RPT1:
 	case CE_DSTAR_RPT2:
-		ced_dstar_row = r;
-		ced_dstar_text(r, ced_dstar_typed);
-		ui_text_open(ced_dstar_typed, DSTAR_CALL_LEN);
+		ced_dstar_text(r, text_name_buf);
+		ui_text_open(text_name_buf, DSTAR_CALL_LEN);
 		text_done = ced_dstar_kept;
 		break;
 	case CE_DSTAR_VIA: ced_air.dstar.flags ^= DSTAR_CP_VIA_RPT; break;

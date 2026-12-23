@@ -18,6 +18,8 @@ void debuglink_view_dstar(bool counters, const radio_view_t *v, dl_text_t *t)
 	static const char *const ur_modes[] = { "channel", "cq", "reply", "link", "unlink", "echo", "info" };
 	const radio_dstar_view_t *d = &v->dstar;
 	radio_dstar_stats_t c;
+	radio_dstar_heard_t h;
+	radio_dstar_sends_t x;
 
 	radio_dstar_stats(&c);
 	if (counters) {
@@ -54,12 +56,14 @@ void debuglink_view_dstar(bool counters, const radio_view_t *v, dl_text_t *t)
 		(d->flags & RADIO_DSTAR_DATA) != 0, (d->flags & RADIO_DSTAR_HEARD) != 0,
 		(d->flags & RADIO_DSTAR_NO_VOICE) != 0, d->tx, v->tx_deny, d->fit);
 	// The transmission heard now, or the last one. The fields keep their inner and leading spaces
-	dl_text(t, "dstar.my=%s\ndstar.suffix=%s\ndstar.ur=%s\ndstar.rpt1=%s\ndstar.rpt2=%s\n", d->my, d->suffix, d->ur,
-		d->rpt1, d->rpt2);
-	dl_text(t, "dstar.msg=%s\ndstar.repeater=%u\ndstar.own=%u\n", d->msg, d->repeater, d->own);
+	radio_dstar_heard(&h);
+	dl_text(t, "dstar.my=%s\ndstar.suffix=%s\ndstar.ur=%s\ndstar.rpt1=%s\ndstar.rpt2=%s\n", h.my, h.suffix, h.ur,
+		h.rpt1, h.rpt2);
+	dl_text(t, "dstar.msg=%s\ndstar.repeater=%u\ndstar.own=%u\n", h.msg, d->repeater, d->own);
 	// What PTT sends
-	dl_text(t, "dstar.tx_my=%s\ndstar.tx_suffix=%s\ndstar.tx_ur=%s\ndstar.tx_rpt1=%s\ndstar.tx_rpt2=%s\n", d->tx_my,
-		d->tx_suffix, d->tx_ur, d->tx_rpt1, d->tx_rpt2);
+	radio_dstar_sends(&x);
+	dl_text(t, "dstar.tx_my=%s\ndstar.tx_suffix=%s\ndstar.tx_ur=%s\ndstar.tx_rpt1=%s\ndstar.tx_rpt2=%s\n", x.my,
+		x.suffix, x.ur, x.rpt1, x.rpt2);
 	dl_text(t, "dstar.ur_mode=%s\ndstar.tx_repeater=%u\n",
 		d->ur_mode < sizeof(ur_modes) / sizeof(ur_modes[0]) ? ur_modes[d->ur_mode] : "?", d->tx_repeater);
 	dl_text(t, "dstar.begins=%u\ndstar.begin_fails=%u\ndstar.rx_calls=%u\ndstar.tx_calls=%u\ndstar.tx_filler=%u\n",

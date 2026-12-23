@@ -12,6 +12,7 @@
 #include "dstar/dstar_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "imbe/imbeVoice.h"
+#include "fec/crc16.h"
 #include "radio/radio_imbe.h"
 #if !CONFIG_IMBE
 // D-STAR's voice is the MCU's codec on the PCM voice path (features.mk turns CONFIG_IMBE on with D-STAR where the board
@@ -26,27 +27,30 @@ _Static_assert(RADIO_DSTAR_CALL == DSTAR_CALL_LEN && RADIO_DSTAR_SUFFIX == DSTAR
 
 #define VOICE_PRIME	4u	// frames queued before a transmission plays: they come a chunk of symbols at a time
 
-static dstar_engine_t *eng;		// while running
+static radio_dstar_run_t *run;		// while running: the engine and its counters' bases, in the engines' block
+#define eng	(&run->e)
 static bool voice;			// the voice path runs (its memory was there)
 static radio_dstar_stats_t stats;
-static radio_air_counts_t air_base;	// the engine's and the session's counters already counted
-static uint32_t rx_base[9], gaps_base;	// the same for the deframer's
-// What PTT sends: the station (the codeplug's D-STAR record) and the channel's routing, loaded at begin and apply
-static dstar_station_t station;
-static dstar_chan_t chan;
+// The last transmission heard, as shown (radio_dstar_heard): one copy here, not one in every copy of the radio view.
+// It outlives the engine, which starts over at every retune and dual watch hop
+static radio_dstar_heard_t heard;
+static uint8_t heard_gen, tx_gen;
+static uint16_t tx_sum;			// a check of what PTT sends, as last announced by tx_gen
+// What PTT sends, the station (the codeplug's D-STAR record) and the channel's routing, is loaded at begin and apply
+// into the engine's block (run->station, run->chan): nothing of it is kept while D-STAR does not run
 // UR chosen on the radio: for now (until the channel changes) and for one transmission (a gateway command). An empty
 // one (first byte 0) is not set
 static char ur_temp[RADIO_DSTAR_CALL], ur_once[RADIO_DSTAR_CALL];
 static uint8_t ur_temp_mode, ur_once_mode;
 static uint16_t ur_chan;		// the channel they were chosen on (0: the VFO)
 static bool once_sent;			// the one-transmission UR went out: dropped when the transmission is cleared
-static char last_my[RADIO_DSTAR_CALL];	// the last caller, for RDSTAR_UR_REPLY (first byte 0: none)
 
 void radio_dstar_init(void)
 {
-	eng = NULL;
+	run = NULL;
 	voice = false;
-	ur_temp[0] = ur_once[0] = last_my[0] = 0;
+	ur_temp[0] = ur_once[0] = 0;
+	memset(&heard, 0, sizeof heard);
 }
 
 uint32_t radio_dstar_fit(void)
@@ -98,7 +102,7 @@ static void text(char *out, const char *f, size_t n)
 }
 
 // The UR in force: the one-transmission command, else the for-now choice, else the channel's
-static const char *ur_now(uint8_t *mode)
+static const char *ur_now(const radio_dstar_run_t *r, uint8_t *mode)
 {
 	if (ur_once[0] != 0) {
 		*mode = ur_once_mode;
@@ -109,7 +113,7 @@ static const char *ur_now(uint8_t *mode)
 		return ur_temp;
 	}
 	*mode = RDSTAR_UR_CHANNEL;
-	return chan.ur;
+	return r != NULL ? r->chan.ur : DSTAR_CP_UR_CQ;
 }
 
 // RPT1 and RPT2 left blank on a direct channel go out as "DIRECT", what other radios send and show for a simplex
@@ -130,7 +134,9 @@ static void rpt_field(char *dst, const char *src)
 	memcpy(dst, src, RADIO_DSTAR_CALL);
 	while (n > 0 && (dst[n - 1] == ' ' || dst[n - 1] == '\0'))
 		n--;
-	m = dst[n - 1];
+	// n is checked before dst[n - 1] is read: radio_dstar_sends runs this from another task, where the block can
+	// change between the blank test and the copy
+	m = n >= 3 ? dst[n - 1] : '\0';
 	if (n >= 3 && n < RADIO_DSTAR_CALL && dst[n - 2] == ' ' && m >= 'A' && m <= 'Z') {
 		memset(&dst[n - 1], ' ', RADIO_DSTAR_CALL - (n - 1));
 		dst[RADIO_DSTAR_CALL - 1] = m;
@@ -141,41 +147,47 @@ static void rpt_field(char *dst, const char *src)
 // repeater's and gateway's callsigns but left "via a repeater" off otherwise sends a header that calls itself direct
 // while naming a repeater, which a repeater or gateway may not route. A channel left blank, or with RPT1 written as
 // "DIRECT", stays direct
-static bool via_repeater(void)
+static bool via_repeater(const dstar_chan_t *c)
 {
-	if ((chan.flags & DSTAR_CP_VIA_RPT) != 0)
+	if ((c->flags & DSTAR_CP_VIA_RPT) != 0)
 		return true;
-	return !blank(chan.rpt1, RADIO_DSTAR_CALL) && memcmp(chan.rpt1, "DIRECT  ", RADIO_DSTAR_CALL) != 0;
+	return !blank(c->rpt1, RADIO_DSTAR_CALL) && memcmp(c->rpt1, "DIRECT  ", RADIO_DSTAR_CALL) != 0;
 }
 
-// The engine's configuration from the station, the channel and the UR in force
+// The engine's configuration from the station, the channel and the UR in force. Not running: nothing is loaded, and
+// nothing can be sent (all blank, PTT inhibited). Any task (radio_dstar_sends): r is read once, and its block stays
+// mapped when the engine ends
 static void config(dstar_engine_cfg_t *c)
 {
+	const radio_dstar_run_t *r = run;
 	uint8_t mode;
-	const char *ur = ur_now(&mode);
+	const char *ur = ur_now(r, &mode);
 
 	memset(c, 0, sizeof *c);
-	c->tx.flag[0] = via_repeater() ? DSTAR_FLAG1_REPEATER : 0u;
-	rpt_field(c->tx.rpt2, chan.rpt2);
-	rpt_field(c->tx.rpt1, chan.rpt1);
+	c->tx_inhibit = true;
+	if (r == NULL)
+		return;
+	c->tx.flag[0] = via_repeater(&r->chan) ? DSTAR_FLAG1_REPEATER : 0u;
+	rpt_field(c->tx.rpt2, r->chan.rpt2);
+	rpt_field(c->tx.rpt1, r->chan.rpt1);
 	memcpy(c->tx.ur, ur, RADIO_DSTAR_CALL);
-	memcpy(c->tx.my, station.my, RADIO_DSTAR_CALL);
-	memcpy(c->tx.suffix, station.suffix, RADIO_DSTAR_SUFFIX);
-	memcpy(c->msg, station.msg, RADIO_DSTAR_MSG);
-	c->has_msg = !blank(station.msg, RADIO_DSTAR_MSG);
+	memcpy(c->tx.my, r->station.my, RADIO_DSTAR_CALL);
+	memcpy(c->tx.suffix, r->station.suffix, RADIO_DSTAR_SUFFIX);
+	memcpy(c->msg, r->station.msg, RADIO_DSTAR_MSG);
+	c->has_msg = !blank(r->station.msg, RADIO_DSTAR_MSG);
 	// Only the callsign set for D-STAR: a radio name is a label, and a callsign guessed from it would go on air
 	// unasked
-	c->tx_inhibit = blank(station.my, RADIO_DSTAR_CALL);
+	c->tx_inhibit = blank(r->station.my, RADIO_DSTAR_CALL);
 }
 
 // Channel ch at number (0: the VFO): a live stored D-STAR channel's tag gives the routing, else CQCQCQ direct
 static void load(const channel_t *ch, uint16_t number)
 {
-	(void)dstar_station_load(&station);
-	if (number == 0 || !dstar_chan_load(number, ch, &chan))
-		dstar_chan_decode(NULL, 0, &chan);
-	if (blank(chan.ur, RADIO_DSTAR_CALL))
-		memcpy(chan.ur, DSTAR_CP_UR_CQ, RADIO_DSTAR_CALL);
+	(void)dstar_station_load(&run->station);
+	if (number == 0 || !dstar_chan_load(number, ch, &run->chan))
+		dstar_chan_decode(NULL, 0, &run->chan);
+	if (blank(run->chan.ur, RADIO_DSTAR_CALL))
+		memcpy(run->chan.ur, DSTAR_CP_UR_CQ, RADIO_DSTAR_CALL);
 }
 
 // ── Voice ──
@@ -190,7 +202,7 @@ static void *voice_mem(void)
 
 #if RADIO_AIR_DV_OWN
 	if (m == NULL) {
-		radio_air_dv_mem_t *b = radio_air_engine_get(sizeof(radio_air_dv_mem_t));
+		radio_air_dv_mem_t *b = radio_air_engine_get(sizeof(radio_air_dv_mem_t));	// the block run is in
 
 		if (b == NULL)
 			return NULL;
@@ -247,14 +259,14 @@ bool radio_dstar_begin(const channel_t *ch, uint16_t number)
 
 	radio_dstar_end();
 	stats.begins++;
-	load(ch, number);
-	config(&cfg);
-	eng = radio_air_engine_get(sizeof(dstar_engine_t));
-	if (eng == NULL || board.air == NULL || dstar_engine_fit(board.air) == 0) {
-		eng = NULL;
+	run = radio_air_engine_get(sizeof(radio_dstar_run_t));
+	if (run == NULL || board.air == NULL || dstar_engine_fit(board.air) == 0) {
+		run = NULL;
 		stats.begin_fails++;
 		return false;
 	}
+	load(ch, number);
+	config(&cfg);
 	vm = voice_mem();
 	voice = vm != NULL;
 	if (voice) {
@@ -265,20 +277,20 @@ bool radio_dstar_begin(const channel_t *ch, uint16_t number)
 		if (voice)
 			imbeVoiceEnd();
 		voice = false;
-		eng = NULL;
+		run = NULL;
 		stats.begin_fails++;
 		return false;
 	}
-	memset(&air_base, 0, sizeof air_base);
-	memset(rx_base, 0, sizeof rx_base);
-	gaps_base = 0;
+	memset(&run->air_base, 0, sizeof run->air_base);
+	memset(run->rx_base, 0, sizeof run->rx_base);
+	run->gaps_base = 0;
 	once_sent = false;
 	return true;
 }
 
 void radio_dstar_end(void)
 {
-	if (eng == NULL)
+	if (run == NULL)
 		return;
 	dstar_engine_end(eng);	// the provider calls nothing after its close
 	if (voice) {
@@ -286,17 +298,17 @@ void radio_dstar_end(void)
 		imbeVoiceEnd();
 	}
 	voice = false;
-	eng = NULL;
+	run = NULL;
 }
 
 bool radio_dstar_running(void)
 {
-	return eng != NULL;
+	return run != NULL;
 }
 
 void radio_dstar_retuned(void)
 {
-	if (eng != NULL)
+	if (run != NULL)
 		dstar_engine_retuned(eng);
 }
 
@@ -304,11 +316,9 @@ void radio_dstar_apply(const channel_t *ch, uint16_t number)
 {
 	dstar_engine_cfg_t cfg;
 
-	if (eng != NULL && dstar_engine_tx_state(eng) != AIR_TX_IDLE)
+	if (run == NULL || dstar_engine_tx_state(eng) != AIR_TX_IDLE)
 		return;
 	load(ch, number);
-	if (eng == NULL)
-		return;
 	config(&cfg);
 	dstar_engine_set(eng, &cfg);
 }
@@ -318,8 +328,8 @@ static void count(const dstar_engine_view_t *ev)
 	const dstar_rx_t *r = &eng->rx;
 	unsigned i = 0;
 
-	radio_air_count(&stats.air, &air_base, ev->rx_calls, ev->tx_calls, ev->tx_filler, &eng->av.session.stats);
-#define COUNT(f)	do { uint32_t now = r->f; stats.f += now - rx_base[i]; rx_base[i++] = now; } while (0)
+	radio_air_count(&stats.air, &run->air_base, ev->rx_calls, ev->tx_calls, ev->tx_filler, &eng->av.session.stats);
+#define COUNT(f)	do { uint32_t now = r->f; stats.f += now - run->rx_base[i]; run->rx_base[i++] = now; } while (0)
 	COUNT(headers);
 	COUNT(headers_bad);
 	COUNT(slow_headers);
@@ -330,8 +340,8 @@ static void count(const dstar_engine_view_t *ev)
 	COUNT(ends);
 	COUNT(losts);
 #undef COUNT
-	stats.gaps += eng->gaps - gaps_base;
-	gaps_base = eng->gaps;
+	stats.gaps += eng->gaps - run->gaps_base;
+	run->gaps_base = eng->gaps;
 	stats.polarity = r->polarity;
 	stats.hdr_corrected = r->last_corrected;
 }
@@ -341,10 +351,11 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 	radio_dstar_view_t n = *v;	// the last transmission heard stays
 	dstar_engine_cfg_t cfg;
 	uint8_t mode;
+	uint16_t sum;
 
 	n.flags &= RADIO_DSTAR_HEARD | RADIO_DSTAR_LATE | RADIO_DSTAR_DATA;
 	n.tx = AIR_TX_IDLE;
-	if (eng != NULL) {
+	if (run != NULL) {
 		dstar_engine_view_t ev;
 
 		if (voice)
@@ -355,13 +366,15 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 		if (!voice)
 			n.flags |= RADIO_DSTAR_NO_VOICE;
 		if (ev.rx_active) {
+			radio_dstar_heard_t h = heard;
+
 			n.flags |= RADIO_DSTAR_RX;
 			if (ev.rx_played && voice)
 				n.flags |= RADIO_DSTAR_PLAYED;
 			if (!(v->flags & RADIO_DSTAR_RX)) {
 				// A new one: the last one's fields go
 				n.flags &= (uint8_t)~(RADIO_DSTAR_HEARD | RADIO_DSTAR_LATE | RADIO_DSTAR_DATA);
-				n.my[0] = n.suffix[0] = n.ur[0] = n.rpt1[0] = n.rpt2[0] = n.msg[0] = '\0';
+				memset(&h, 0, sizeof h);
 				n.repeater = false;
 			}
 			if (ev.rx.has_header) {
@@ -369,44 +382,65 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 				n.flags = ev.rx.from_slow ? n.flags | RADIO_DSTAR_LATE : n.flags & (uint8_t)~RADIO_DSTAR_LATE;
 				if (ev.rx.h.flag[0] & DSTAR_FLAG1_DATA)
 					n.flags |= RADIO_DSTAR_DATA;
-				text(n.my, ev.rx.h.my, RADIO_DSTAR_CALL);
-				text(n.suffix, ev.rx.h.suffix, RADIO_DSTAR_SUFFIX);
-				text(n.ur, ev.rx.h.ur, RADIO_DSTAR_CALL);
-				text(n.rpt1, ev.rx.h.rpt1, RADIO_DSTAR_CALL);
-				text(n.rpt2, ev.rx.h.rpt2, RADIO_DSTAR_CALL);
+				text(h.my, ev.rx.h.my, RADIO_DSTAR_CALL);
+				text(h.suffix, ev.rx.h.suffix, RADIO_DSTAR_SUFFIX);
+				text(h.ur, ev.rx.h.ur, RADIO_DSTAR_CALL);
+				text(h.rpt1, ev.rx.h.rpt1, RADIO_DSTAR_CALL);
+				text(h.rpt2, ev.rx.h.rpt2, RADIO_DSTAR_CALL);
 				n.repeater = (ev.rx.h.flag[0] & DSTAR_FLAG1_REPEATER) != 0;
-				if (!blank(ev.rx.h.my, RADIO_DSTAR_CALL)) {
-					// Through the callsign filter: what came off the air is not sent back as it came
-					char my[RADIO_DSTAR_CALL + 1];
-
-					memcpy(my, ev.rx.h.my, RADIO_DSTAR_CALL);
-					my[RADIO_DSTAR_CALL] = '\0';
-					dstar_field_set(last_my, RADIO_DSTAR_CALL, my);
-					if (blank(last_my, RADIO_DSTAR_CALL))
-						last_my[0] = 0;
-				}
 			}
 			if (ev.rx.has_msg)
-				text(n.msg, ev.rx.msg, RADIO_DSTAR_MSG);
+				text(h.msg, ev.rx.msg, RADIO_DSTAR_MSG);
+			if (memcmp(&h, &heard, sizeof h) != 0) {
+				heard = h;
+				heard_gen++;
+			}
 		}
 		n.tx = ev.tx;
 	}
 	config(&cfg);
-	if (cfg.tx_inhibit)
+	if (run != NULL && cfg.tx_inhibit)
 		n.flags |= RADIO_DSTAR_NO_CALL;
-	text(n.tx_my, cfg.tx.my, RADIO_DSTAR_CALL);
-	text(n.tx_suffix, cfg.tx.suffix, RADIO_DSTAR_SUFFIX);
-	text(n.tx_ur, cfg.tx.ur, RADIO_DSTAR_CALL);
-	text(n.tx_rpt1, cfg.tx.rpt1, RADIO_DSTAR_CALL);
-	text(n.tx_rpt2, cfg.tx.rpt2, RADIO_DSTAR_CALL);
-	(void)ur_now(&mode);
+	// What PTT sends is fetched (radio_dstar_sends): tx_gen says when it changed
+	sum = fec_crc_x25((const uint8_t *)&cfg.tx, sizeof cfg.tx);
+	if (sum != tx_sum) {
+		tx_sum = sum;
+		tx_gen++;
+	}
+	(void)ur_now(run, &mode);
 	n.ur_mode = mode;
 	n.tx_repeater = (cfg.tx.flag[0] & DSTAR_FLAG1_REPEATER) != 0;
-	n.own = n.my[0] != '\0' && strcmp(n.my, n.tx_my) == 0;
+	// Ours coming back: the caller's MY is the one we send
+	n.own = false;
+	if (heard.my[0] != '\0') {
+		char my[RADIO_DSTAR_CALL + 1];
+
+		text(my, cfg.tx.my, RADIO_DSTAR_CALL);
+		n.own = strcmp(heard.my, my) == 0;
+	}
+	n.heard_gen = heard_gen;
+	n.tx_gen = tx_gen;
 	n.fit = (uint16_t)radio_dstar_fit();
 	bool changed = memcmp(&n, v, sizeof n) != 0;
 	*v = n;
 	return changed;
+}
+
+void radio_dstar_heard(radio_dstar_heard_t *out)
+{
+	*out = heard;
+}
+
+void radio_dstar_sends(radio_dstar_sends_t *out)
+{
+	dstar_engine_cfg_t cfg;
+
+	config(&cfg);
+	text(out->my, cfg.tx.my, RADIO_DSTAR_CALL);
+	text(out->suffix, cfg.tx.suffix, RADIO_DSTAR_SUFFIX);
+	text(out->ur, cfg.tx.ur, RADIO_DSTAR_CALL);
+	text(out->rpt1, cfg.tx.rpt1, RADIO_DSTAR_CALL);
+	text(out->rpt2, cfg.tx.rpt2, RADIO_DSTAR_CALL);
 }
 
 // ── UR chosen on the radio ──
@@ -476,7 +510,7 @@ static void ur_changed(void)
 {
 	dstar_engine_cfg_t cfg;
 
-	if (eng == NULL || dstar_engine_tx_state(eng) != AIR_TX_IDLE)
+	if (run == NULL || dstar_engine_tx_state(eng) != AIR_TX_IDLE)
 		return;
 	config(&cfg);
 	dstar_engine_set(eng, &cfg);
@@ -495,9 +529,11 @@ bool radio_dstar_ur(uint8_t mode, const char *in)
 		ur_temp_mode = mode;
 		break;
 	case RDSTAR_UR_REPLY:
-		if (last_my[0] == 0 || last_my[0] == ' ')
+		// Through the callsign filter: what came off the air is not sent back as it came
+		dstar_field_set(once, RADIO_DSTAR_CALL, heard.my);
+		if (blank(once, RADIO_DSTAR_CALL))
 			return false;
-		memcpy(ur_temp, last_my, RADIO_DSTAR_CALL);
+		memcpy(ur_temp, once, RADIO_DSTAR_CALL);
 		ur_temp_mode = mode;
 		break;
 	case RDSTAR_UR_LINK:
@@ -535,13 +571,13 @@ bool radio_dstar_clear_temporary(void)
 
 static bool dstar_no_tx(void)
 {
-	return eng != NULL && (eng->av.session.fit & AIR_FIT_TX) == 0;
+	return run != NULL && (eng->av.session.fit & AIR_FIT_TX) == 0;
 }
 
 static bool dstar_tx_prepare(void)
 {
 	// Without the codec there is nothing to say: refused (the view says why)
-	if (eng == NULL || !voice || !dstar_engine_tx_prepare(eng))
+	if (run == NULL || !voice || !dstar_engine_tx_prepare(eng))
 		return false;
 	once_sent = ur_once[0] != 0;
 	radio_imbe_tx(true, 0);
@@ -551,13 +587,13 @@ static bool dstar_tx_prepare(void)
 
 static bool dstar_tx_go(void)
 {
-	return eng != NULL && dstar_engine_tx_go(eng);
+	return run != NULL && dstar_engine_tx_go(eng);
 }
 
 // The engine sends the frames it holds, then the end pattern
 static void dstar_tx_stop(void)
 {
-	if (eng != NULL) {
+	if (run != NULL) {
 		radio_imbe_tx(false, 0);
 		dstar_engine_tx_stop(eng);
 	}
@@ -565,7 +601,7 @@ static void dstar_tx_stop(void)
 
 static void dstar_tx_abort(void)
 {
-	if (eng != NULL) {
+	if (run != NULL) {
 		radio_imbe_tx(false, 0);
 		dstar_engine_tx_abort(eng);
 	}
@@ -573,12 +609,12 @@ static void dstar_tx_abort(void)
 
 static uint8_t dstar_tx_state(void)
 {
-	return eng != NULL ? (uint8_t)dstar_engine_tx_state(eng) : (uint8_t)AIR_TX_IDLE;
+	return run != NULL ? (uint8_t)dstar_engine_tx_state(eng) : (uint8_t)AIR_TX_IDLE;
 }
 
 static void dstar_tx_clear(void)
 {
-	if (eng == NULL)
+	if (run == NULL)
 		return;
 	radio_imbe_tx(false, 0);
 	dstar_engine_tx_clear(eng);
@@ -593,7 +629,7 @@ static void dstar_tx_clear(void)
 
 static bool dstar_tx_failed(void)
 {
-	return eng != NULL && dstar_engine_tx_failed(eng);
+	return run != NULL && dstar_engine_tx_failed(eng);
 }
 
 const radio_air_ops_t radio_dstar_air = {

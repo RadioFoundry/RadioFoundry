@@ -63,12 +63,25 @@ typedef struct {
 // board with no vocoder to lend (its modem codes the DMR voice and carries the PCM, RFOUNDRY_NO_PCM) has the path's
 // memory after the D-STAR engine in this block instead
 #define RADIO_AIR_DV_OWN	(CONFIG_DSTAR && CONFIG_IMBE && RFOUNDRY_NO_PCM)
-#if RADIO_AIR_DV_OWN
+#if CONFIG_DSTAR
 #include "dstar/dstar_engine.h"
+#include "dstar/dstar_codeplug.h"
+// What D-STAR keeps while its engine runs, in the engine's block: the engine, the counters already counted
+// (radio_air_count: they restart with each engine), and what PTT sends as loaded from the codeplug at the begin (the
+// station and the channel's routing)
+typedef struct {
+	dstar_engine_t e;
+	radio_air_counts_t air_base;
+	uint32_t rx_base[9], gaps_base;
+	dstar_station_t station;
+	dstar_chan_t chan;
+} radio_dstar_run_t;
+#endif
+#if RADIO_AIR_DV_OWN
 #include "imbe/imbeVoice.h"
 #include "hal_dmr_modem.h"
 typedef struct {
-	dstar_engine_t eng;
+	radio_dstar_run_t eng;
 	imbe_voice_mem_t voice __attribute__((aligned(8)));
 	int16_t pcm[HAL_DMR_PCM_WORDS];	// the modem's PCM stream's block (radio_imbe.h)
 } radio_air_dv_mem_t;

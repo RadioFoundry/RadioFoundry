@@ -64,6 +64,12 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_YSF		(1u << 25)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
 #define UI_FEAT_DSTAR		(1u << 26)	// D-STAR on this board (CONFIG_DSTAR, radio_dstar_fits): the same
 uint32_t ui_svc_features(void);
+#if CONFIG_DSTAR
+// D-STAR's text, which the radio view does not carry (radio_dstar.h): the transmission heard, and what PTT sends.
+// Fetched where it is drawn, once per draw; the view's heard_gen and tx_gen move when either changes
+void ui_svc_dstar_heard(radio_dstar_heard_t *out);
+void ui_svc_dstar_sends(radio_dstar_sends_t *out);
+#endif
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
 uint32_t ui_svc_feat_voice(void);

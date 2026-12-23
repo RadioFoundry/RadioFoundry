@@ -1256,8 +1256,9 @@ static const flow_t flows[] = {
 	  "screen=home shows=Link_REF030_C", 19, false },
 	{ "D Back on Home: the channel's UR again", "dstarch ctx 4", "back", "screen=home shows=CQCQCQ hides=Echo_test", 1,
 	  false },
-	{ "D caller and message shown while receiving", "dstarch", "dstarrx:M0XYZ,5100,CQCQCQ,Hello_there",
-	  "screen=home shows=M0XYZ shows=Hello_there shows=/5100", 0, false },
+	// The message is under the caller where Home's activity has two rows
+	{ "D caller shown while receiving", "dstarch", "dstarrx:M0XYZ,5100,CQCQCQ,Hello_there",
+	  "screen=home shows=M0XYZ/5100", 0, false },
 	// The last caller's line is on Home where the panel has the rows for it, so only the talk line is checked here
 	{ "D Home again after the transmission", "dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello_there", "dstarend",
 	  "screen=home shows=CQCQCQ hides=Hello_there_late", 0, false },
@@ -1265,7 +1266,7 @@ static const flow_t flows[] = {
 	  "screen=home shows=M0XYZ_for_now", 2, false },
 	{ "D nobody heard: no caller to call", "dstarch", "ctx 3", "screen=dstar toast=No_calls_heard", 2, false },
 	{ "D through a repeater", "dstarch:rpt", "", "screen=home shows=via_Q1RPT", 0, false },
-	{ "D transmitting", "dstarch:rpt", "pttdown", "screen=home shows=TALKING shows=CQCQCQ shows=Q1ABC", 1, false },
+	{ "D transmitting", "dstarch:rpt", "pttdown", "screen=home shows=TALKING shows=CQCQCQ shows=Q1RPT", 1, false },
 	{ "D no callsign: Home says so", "dstarch:nocall", "", "screen=home shows=No_callsign", 0, false },
 	{ "D no callsign: PTT says where to set one", "dstarch:nocall", "pttdown",
 	  "screen=home shows=NO_TX shows=No_callsign_set shows=My_radio hides=TALKING tx=0", 1, false },
@@ -1279,9 +1280,9 @@ static const flow_t flows[] = {
 	  "screen=dmr-id focus=D-STAR_callsign shows=None", 6, false },
 	{ "S D-STAR callsign typed and saved", "dstarch:nocall ok 7 0 ok down down down down down down",
 	  "ok 6 long:0 2 wait:1200 2 2 wait:1200 9 9 9 9 ok", "screen=dmr-id toast=Saved writes=1 shows=M0ABZ", 12, true },
-	{ "S the typed callsign is what PTT sends",
+	{ "S with a callsign typed PTT transmits",
 	  "dstarch:nocall ok 7 0 ok down down down down down down ok 6 long:0 2 wait:1200 2 2 wait:1200 9 9 9 9 ok long:back",
-	  "pttdown", "screen=home shows=TALKING shows=M0ABZ", 1, true },
+	  "pttdown", "screen=home shows=TALKING hides=No_callsign tx=1", 1, true },
 	{ "S D-STAR message takes 20 characters", "dstarch ok 7 0 ok up",
 	  "ok long:1 long:2 long:3 long:4 long:5 long:6 long:7 long:8 long:9 long:0 long:1 long:2 long:3 long:4 long:5 "
 	  "long:6 long:7 long:8 long:9 long:0 long:1 ok", "screen=dmr-id focus=D-STAR_message shows=12345678901234567890",

@@ -6095,6 +6095,16 @@ msgid "MON: digital monitor"
 msgstr "MON：数字监听"
 
 #: core/ui/ui_screens.c
+msgctxt "DSTAR_WHY_DATA"
+msgid "Data: not played"
+msgstr "数据：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "STATE_RECEIVING"
+msgid "Receiving"
+msgstr "接收中"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_WHY_NOT_DN"
 msgid "Not DN voice: not played"
 msgstr "非 DN 语音：不播放"
@@ -6103,21 +6113,6 @@ msgstr "非 DN 语音：不播放"
 msgctxt "CALL_WHY_OTHER_DGID"
 msgid "Other DG-ID: not played"
 msgstr "其他 DG-ID：不播放"
-
-#: core/ui/ui_screens.c
-msgctxt "STATE_RECEIVING"
-msgid "Receiving"
-msgstr "接收中"
-
-#: core/ui/ui_screens.c
-msgctxt "DSTAR_WHY_DATA"
-msgid "Data: not played"
-msgstr "数据：不播放"
-
-#: core/ui/ui_screens.c
-msgctxt "DSTAR_HINT_PAGE"
-msgid "# D-STAR"
-msgstr "# D-STAR"
 
 #: core/ui/ui_screens.c
 msgctxt "ACTIVITY_STATE_SQUELCH_OPEN"

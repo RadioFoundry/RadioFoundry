@@ -223,6 +223,7 @@ def test_dstar_ur(radio):
         return radio.wait_for(lambda x: x.get("dstar.tx_ur") == ur and x.get("dstar.ur_mode") == mode, 2.0,
                               sections=("dstar",), what=what)
 
+    mode0 = radio.core().get("mode")
     with dstar_for_now(radio) as v0:
         L.dstar_ur("channel")
         own = radio.wait_for(lambda x: x.get("dstar.ur_mode") == "channel", 2.0, sections=("dstar",),
@@ -244,8 +245,23 @@ def test_dstar_ur(radio):
         v = radio.view(["dstar"])
         assert v.get("dstar.tx_ur") == " " * 7 + "I" and v.get("dstar.ur_mode") == "info", \
             f"a link text that names nothing changed UR to {v.get('dstar.tx_ur')!r} ({v.get('dstar.ur_mode')})"
-        # BACK on Home drops every choice
+        # BACK on Home drops every choice. On a stored channel held in D-STAR for now that includes the mode: the
+        # engine stops, what PTT sends is blank and a UR is not taken until the mode is D-STAR again. The VFO's mode
+        # is its own and stays
         L.clear_temporary()
+        v = radio.wait_for(lambda x: x.get("dstar.ur_mode") == "channel", 2.0, sections=("core", "dstar"),
+                           what="the UR choice dropped by clear temporary")
+        if v0.get("vfo") != "1" and mode0 != "dstar":
+            radio.wait_for(lambda x: x.get("mode") == mode0 and x.get("dstar.on") == "0", 3.0,
+                           sections=("core", "dstar"), what=f"mode {mode0} back after clear temporary")
+            L.dstar_ur("echo")
+            time.sleep(0.5)
+            v = radio.view(["dstar"])
+            assert v.get("dstar.ur_mode") == "channel" and not v.get("dstar.tx_ur"), \
+                f"a UR was taken off D-STAR: {v.get('dstar.tx_ur')!r} ({v.get('dstar.ur_mode')})"
+            L.dmr_fields(mode="dstar")
+            radio.wait_for(lambda x: x.get("mode") == "dstar" and x.get("dstar.on") == "1", 3.0,
+                           sections=("core", "dstar"), what="D-STAR running on the channel again")
         want(own, "channel", "the channel's UR after clear temporary")
         L.dstar_ur("echo")
         want(" " * 7 + "E", "echo", "echo again")

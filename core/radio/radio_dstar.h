@@ -43,24 +43,34 @@ typedef enum {
 #define RADIO_DSTAR_HEARD	0x40u	// a header was heard since the engine began: my .. rpt2 hold it
 #define RADIO_DSTAR_NO_VOICE	0x80u	// no memory for the voice codec: headers and messages only, PTT refused
 
-// The radio view's part (radio_view_t.dstar). Strings are NUL terminated with their trailing spaces removed, bytes
-// outside printable ASCII shown as '?'
+// The radio view's part (radio_view_t.dstar): the live state only. The text heard and what PTT sends are not carried
+// in every copy of the radio view: a reader fetches them (radio_dstar_heard, radio_dstar_sends) when heard_gen or
+// tx_gen moved
 typedef struct {
 	uint8_t flags;		// RADIO_DSTAR_*
 	uint8_t tx;		// air_tx_state_t of the engine
 	uint16_t fit;		// what the board's provider gives D-STAR (AIR_FIT_*), 0: nothing
-	// The transmission heard now, or the last one
+	uint8_t heard_gen;	// moves when radio_dstar_heard() has something new
+	uint8_t tx_gen;		// moves when radio_dstar_sends() has
+	uint8_t ur_mode;	// radio_dstar_ur_t of the UR PTT sends
+	bool repeater;		// the transmission heard: its flag 1 said via a repeater
+	bool own;		// ... it is our own coming back (a gateway's echo): MY is ours
+	bool tx_repeater;	// PTT sends flag 1 saying via a repeater
+} radio_dstar_view_t;
+
+// The transmission heard now, or the last one (RADIO_DSTAR_HEARD). Strings are NUL terminated with their trailing
+// spaces removed, bytes outside printable ASCII shown as '?'
+typedef struct {
 	char my[RADIO_DSTAR_CALL + 1], suffix[RADIO_DSTAR_SUFFIX + 1];
 	char ur[RADIO_DSTAR_CALL + 1], rpt1[RADIO_DSTAR_CALL + 1], rpt2[RADIO_DSTAR_CALL + 1];
 	char msg[RADIO_DSTAR_MSG + 1];
-	bool repeater;		// its flag 1 said via a repeater
-	bool own;		// it is our own coming back (a gateway's echo): MY is ours
-	// What PTT sends
-	char tx_my[RADIO_DSTAR_CALL + 1], tx_suffix[RADIO_DSTAR_SUFFIX + 1];
-	char tx_ur[RADIO_DSTAR_CALL + 1], tx_rpt1[RADIO_DSTAR_CALL + 1], tx_rpt2[RADIO_DSTAR_CALL + 1];
-	uint8_t ur_mode;	// radio_dstar_ur_t of tx_ur
-	bool tx_repeater;	// flag 1 says via a repeater
-} radio_dstar_view_t;
+} radio_dstar_heard_t;
+
+// What PTT sends on the channel in use: the station, the channel's routing and the UR in force, the same way
+typedef struct {
+	char my[RADIO_DSTAR_CALL + 1], suffix[RADIO_DSTAR_SUFFIX + 1];
+	char ur[RADIO_DSTAR_CALL + 1], rpt1[RADIO_DSTAR_CALL + 1], rpt2[RADIO_DSTAR_CALL + 1];
+} radio_dstar_sends_t;
 
 // Counters for the debug link
 typedef struct {
@@ -102,6 +112,9 @@ bool radio_dstar_poll(radio_dstar_view_t *v);
 bool radio_dstar_ur(uint8_t mode, const char *text);
 // The UR chosen for now dropped (BACK on Home, radio_req_clear_temporary). True when there was one
 bool radio_dstar_clear_temporary(void);
+// Any task: copies of the radio task's, as the view's heard_gen and tx_gen announce them
+void radio_dstar_heard(radio_dstar_heard_t *out);
+void radio_dstar_sends(radio_dstar_sends_t *out);
 void radio_dstar_stats(radio_dstar_stats_t *out);
 void radio_dstar_reset_stats(void);
 #endif
