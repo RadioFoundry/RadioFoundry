@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// DM-1801 Pro power latch and key, battery on ADC channel C, status LEDs (docs/spec/hardware-dm1801pro.md 3, 9.2, 9.4).
-// The battery scale is measured on one radio (103 counts per volt, hardware-dm1801pro.md 9.2). The power key's polarity
-// is provisional: the level it has at start-up counts as "on".
+// DM-1801 Pro power latch and switch, battery on ADC channel C, status LEDs
+// (docs/spec/hardware-dm1801pro.md 3, 9.2, 9.4).
+// The battery scale is measured on one radio (103 counts per volt, hardware-dm1801pro.md 9.2). The volume knob's
+// switch level isn't recorded: the level it has at start-up counts as "on", so a knob already off by then is missed.
 #include "dm1801pro.h"
 #include "pins.h"
 #include "platform.h"
@@ -14,11 +15,9 @@
 #define BAT_FULL_MV		8200u
 #define BAT_EMPTY_MV		6400u
 #define BAT_COUNTS_PER_V	103u	// ADC channel 2: 856 counts with 8.306 V across the pack, radio on (2026-10-16)
-#define SWITCH_SAMPLES		3
 
 static battery_avg_t bat;
 static bool on_level;
-static uint8_t off_count;
 
 static TimerHandle_t vibe_timer;
 
@@ -48,7 +47,6 @@ static void init(void)
 	hrc_pin_in(PIN_POWER_KEY);
 	on_level = hrc_pin_read(PIN_POWER_KEY);
 	bat.valid = false;
-	off_count = 0;
 }
 
 static void latch(bool on)
@@ -81,17 +79,10 @@ static int8_t volume(void)
 	return -1;
 }
 
-// The key's level changed from its start-up level for three readings in a row
-static bool switch_on(void)
+// The knob's level is no longer the one it had at start-up
+static bool switch_off(void)
 {
-	if (hrc_pin_read(PIN_POWER_KEY) != on_level) {
-		if (off_count < SWITCH_SAMPLES) {
-			off_count++;
-		}
-	} else {
-		off_count = 0;
-	}
-	return off_count < SWITCH_SAMPLES;
+	return hrc_pin_read(PIN_POWER_KEY) != on_level;
 }
 
 static void led(uint8_t which, bool on)
@@ -105,7 +96,7 @@ const hal_power_t dm1801pro_power = {
 	.battery_mv = battery_mv,
 	.battery_pct = battery_pct,
 	.volume = volume,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 	.mic_level = HRC_MIC_LEVEL,	// the mic PCM; no analog level tap on this radio
 	.vibrate = vibrate,
