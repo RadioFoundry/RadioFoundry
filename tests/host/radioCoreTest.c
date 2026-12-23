@@ -9500,6 +9500,8 @@ static void site_chunk(uint8_t *syms)
 
 // The codec's side (p25_codeplug.c, tested in p25CodeplugTest): channel 3's system
 static p25_trunk_cfg_t stored_trunk;
+static uint16_t test_rx_groups[CODEPLUG_LIST_LEN];
+static uint8_t test_rx_group_count;
 static int trunk_loads;
 static bool trunk_load_fails;
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
@@ -9510,6 +9512,14 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	trunk_loads++;
 	*out = stored_trunk;
 	return true;
+}
+
+uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
+{
+	(void)ch;
+	uint8_t n = test_rx_group_count < cap ? test_rx_group_count : cap;
+	memcpy(groups, test_rx_groups, n * sizeof groups[0]);
+	return n;
 }
 
 static void p25t_view_text(char *buf, size_t cap)
@@ -9532,6 +9542,7 @@ static void test_p25_trunk(void)
 	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
+	test_rx_group_count = 0;
 	memset(&stored_trunk, 0, sizeof stored_trunk);
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
@@ -9597,6 +9608,30 @@ static void test_p25_trunk(void)
 	run(1500);
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
 
+	// A group in the channel's RX group list is followed. The list stays for the calls to the talk group below
+	test_rx_groups[0] = 202;
+	test_rx_group_count = 1;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+	far_begin(TS_NAC, 1001, false, 202);
+	site.grant_tg = 202;
+	site.grant_ch = 0x100A;
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(800);
+	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 202);
+	p25_engine_tx_stop(&far_eng);
+	site.grant_tg = 0;
+	run(P25_FOLLOW_HANG_LOST_MS + 1000);
+	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+	test_rx_group_count = 0;
 	// A grant for our talk group: the receiver goes to the voice channel, the call plays, then back
 	radio_p25_reset_stats();
 	imbeVoiceResetStats();

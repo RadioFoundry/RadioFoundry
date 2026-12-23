@@ -633,7 +633,15 @@ test("backup: after Restart Radio the task ends on a finished screen, not at the
 	assert.match(c7ui.backupView().textContent, /Connect Your/);
 	state.radio = radio;
 	c7ui.backupView();
+	// a cable still open is closed first, or the next task finds its port already open
+	let closed = 0;
+	const fake = state.fakeC7;
+	delete state.fakeC7;
+	state.c7.stream = { close: async () => { closed++; } };
 	forwards.at(-1)[0].click();
+	await sleep(20);
+	state.fakeC7 = fake;
+	assert.equal(closed, 1);
 	assert.equal(state.task, "install");
 	assert.equal(state.step, 0);
 	assert.equal(state.c7, null, "the install starts with a new session: its check step reads the radio itself");
@@ -895,6 +903,127 @@ test("connect step: a radio that is heard and hears nothing is said as a cable t
 	assert.match(box.textContent, /hold the radio's PTT line/);
 	assert.equal(state.c7.stream, null, "the session forgot the cable");
 	assert.equal([forwards.at(-1)].flat().filter(Boolean).at(-1).textContent, "Try Again");
+});
+
+// Field: the wait for the boot ROM started on a session a cable fault had left without a cable, failed on the missing
+// one, and the install went on without it
+test("connect step: with the cable dropped, the boot ROM wait asks for the cable again", async () => {
+	const stream = { buf: new Uint8Array(0), clear() {}, take() { return new Uint8Array(0); }, async write() {}, async close() {} };
+	const forwards = [];
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message });
+	deadCable(state, stream);
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	const button = (label) => [forwards.at(-1)].flat().find((x) => x?.textContent === label);
+	for (let i = 0; i < 500 && !button("Radio Is Off"); i++) await sleep(20);
+	state.c7.stream = null;
+	button("Radio Is Off").click();
+	await sleep(20);
+	assert.ok(button("Choose Cable"), "the cable step again");
+	assert.match(box.textContent, /stopped answering on the cable/);
+});
+
+// Field (#1802): a radio switched off greeted on power it drew through a CH340 cable and restarted at the first block.
+// The page said the radio responded, with nothing left on screen telling the user to switch it on
+test("connect step: a radio that restarts at the first block leaves the instruction to switch it on on screen and listens on", async () => {
+	const sent = [];
+	const stream = { buf: new Uint8Array(0), received: 0, lineErrors: 0, clear() { this.buf = new Uint8Array(0); },
+		take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+		async write(b) { sent.push(b); }, async close() {} };
+	const say = (...b) => { stream.buf = Uint8Array.of(...stream.buf, ...b); stream.received += b.length; };
+	const forwards = [];
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message,
+		stubJson: async () => json("c7000-stub.json") });
+	deadCable(state, stream);
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	const press = async (label) => {
+		for (let i = 0; i < 500; i++) {
+			const b = [forwards.at(-1)].flat().find((x) => x?.textContent === label);
+			if (b) return b.click();
+			await sleep(20);
+		}
+		assert.fail(`no ${label} button: ${box.textContent.slice(0, 200)}`);
+	};
+	await press("Radio Is Off");
+	const answer = (b) => b.length === 4 && b[0] === 0x02 && b[1] === 0x14;
+	for (let i = 0; i < 200 && !sent.some(answer); i++) await sleep(10);
+	const block = (b) => b.length > 64 && b[0] === 0x02 && b[1] === 0x18;
+	say(0x02, 0x24, 0x00, 0x03);
+	for (let round = 0; round < 3; round++) {
+		const from = sent.length;
+		for (let i = 0; i < 300 && !sent.slice(from).some(block); i++) await sleep(10);
+		assert.ok(sent.slice(from).some(block), `block 0 sent (round ${round})`);
+		assert.match(box.textContent, /Turn the radio on/, "the instruction stays until the ROM takes a block");
+		assert.doesNotMatch(box.textContent, /The radio responded/);
+		// the ROM starts again instead of acknowledging; the page answers that greeting and loads again
+		say(0x02, 0x24, 0x00, 0x03);
+		for (let i = 0; i < 200 && !/restarted before this page could prepare/.test(box.textContent); i++) await sleep(10);
+		assert.match(box.textContent, /restarted before this page could prepare/);
+		assert.match(box.textContent, /Turn the radio on/);
+	}
+	assert.doesNotMatch(box.textContent, /Preparing the radio failed/);
+	[forwards.at(-1)].flat().find((x) => x?.textContent === "Cancel")?.click();
+});
+
+// A radio that restarts at every load (switched on, or on cable power for good) ends in a message that names the
+// restarts, with Try Again, instead of listening on
+test("connect step: a radio that keeps restarting at the first block ends in a message that says so", async (t) => {
+	const was = c7ui.connectLimits.restartWait;
+	c7ui.connectLimits.restartWait = 600;
+	t.after(() => { c7ui.connectLimits.restartWait = was; });
+	const sent = [];
+	const stream = { buf: new Uint8Array(0), received: 0, lineErrors: 0, clear() { this.buf = new Uint8Array(0); },
+		take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+		async write(b) { sent.push(b); if (b.length > 64 && b[1] === 0x18) setTimeout(() => say(0x02, 0x24, 0x00, 0x03), 5); }, async close() {} };
+	const say = (...b) => { stream.buf = Uint8Array.of(...stream.buf, ...b); stream.received += b.length; };
+	const forwards = [];
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message,
+		stubJson: async () => json("c7000-stub.json") });
+	deadCable(state, stream);
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	for (let i = 0; i < 500 && ![forwards.at(-1)].flat().some((x) => x?.textContent === "Radio Is Off"); i++) await sleep(20);
+	[forwards.at(-1)].flat().find((x) => x?.textContent === "Radio Is Off").click();
+	for (let i = 0; i < 200 && !sent.some((b) => b.length === 4 && b[1] === 0x14); i++) await sleep(10);
+	say(0x02, 0x24, 0x00, 0x03);
+	for (let i = 0; i < 400 && !/restarted every time/.test(box.textContent); i++) await sleep(10);
+	assert.match(box.textContent, /restarted every time this page began to prepare the radio/);
+	assert.ok(sent.filter((b) => b.length > 64 && b[1] === 0x18).length >= 2, "loaded again after a restart");
+	assert.ok([forwards.at(-1)].flat().some((x) => x?.textContent === "Try Again"));
+});
+
+test("connect step: a radio that restarts once and then only greets and gives up ends in the same message", async (t) => {
+	const was = c7ui.connectLimits.restartWait;
+	c7ui.connectLimits.restartWait = 600;
+	t.after(() => { c7ui.connectLimits.restartWait = was; });
+	const sent = [];
+	let loads = 0, timer = null;
+	t.after(() => clearInterval(timer));
+	const stream = { buf: new Uint8Array(0), received: 0, lineErrors: 0, clear() { this.buf = new Uint8Array(0); },
+		take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+		async write(b) { sent.push(b); if (b.length > 64 && b[1] === 0x18 && !loads++) { cycle(); timer = setInterval(cycle, 250); } }, async close() {} };
+	const say = (...b) => { stream.buf = Uint8Array.of(...stream.buf, ...b); stream.received += b.length; };
+	// no answer is taken after the first restart: the greeting, and the sign-off 48 ms later
+	const cycle = () => { say(0x02, 0x24, 0x00, 0x03); setTimeout(() => say(0x00, 0x10, 0x00, 0x03), 48); };
+	const forwards = [];
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message,
+		stubJson: async () => json("c7000-stub.json") });
+	deadCable(state, stream);
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	for (let i = 0; i < 500 && ![forwards.at(-1)].flat().some((x) => x?.textContent === "Radio Is Off"); i++) await sleep(20);
+	[forwards.at(-1)].flat().find((x) => x?.textContent === "Radio Is Off").click();
+	for (let i = 0; i < 200 && !sent.some((b) => b.length === 4 && b[1] === 0x14); i++) await sleep(10);
+	say(0x02, 0x24, 0x00, 0x03);
+	for (let i = 0; i < 400 && !/restarted every time/.test(box.textContent); i++) await sleep(10);
+	assert.match(box.textContent, /restarted every time this page began to prepare the radio/);
+	assert.doesNotMatch(box.textContent, /Cable Problem Detected/);
+	assert.ok([forwards.at(-1)].flat().some((x) => x?.textContent === "Try Again"));
 });
 
 // Field: a PL2303 adapter in a bad state read the line at another rate; the page listened on for its full 3 minutes

@@ -154,4 +154,6 @@ channel's own fallback, else the system's; kind bit 4: no fallback on this chann
 | 0 | 1 | Bit 0: follow every group of the system; clear: the talk group and the RX group list only. Bits 1-7: 0 |
 
 The talk group is the record's contact, the groups followed its RX group list (group IDs 1-65535). Following every
-group is the channel's choice, so one system can have a channel that follows all and others that follow a few.
+group is the channel's choice, so one system can have a channel that follows all and others that follow a few. In the
+list, the all-call contact is group 65535, and private contacts are skipped. The list is read only with `CONFIG_DMR`;
+without it the channel follows its talk group alone.

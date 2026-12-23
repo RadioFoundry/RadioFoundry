@@ -53,9 +53,10 @@ To put one codeplug into several radios, write it to each in turn. Before each w
 connected. A radio swapped on the programming cable is read again before anything is written, so the write is
 compared with that radio's codeplug, not the last one's.
 
-The write dialog offers **Keep this radio's name, DMR ID and boot text** when the radio's differ from the file's. With
-it on, each radio keeps its own and gets everything else from the file. The editor remembers the choice for the next
-radio.
+The write dialog offers **Keep this radio's name, IDs and boot text** when the radio's differ from the file's. With it
+on, each radio keeps its own and gets everything else from the file. The IDs are the DMR ID and the radio's P25 and NXDN
+unit IDs. A radio without a unit ID of its own stays without one. An ID set on a channel or a system comes from the
+file. The editor remembers the choice for the next radio.
 
 The first write to a radio that came straight from its original firmware may ask to **Prepare Radio**. The original
 firmware's data is still in the area where RadioFoundry keeps its settings, and until that area is erased the radio
@@ -217,9 +218,12 @@ transmit.
 **Sites** and **Channel plan** (per identifier: base frequency, spacing, TX offset, bandwidth) are optional. Without a
 plan entry the radio uses the plan the control channel sends.
 
-**P25 trunked channel:** pick the **System** and the talk group (**TX contact**). **Follow every group of the system**
-follows calls to every talk group, not just the channel's. **Fallback channel** is kept in the codeplug; the radio
-doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of its own.
+**P25 trunked channel:** pick the **System** and the talk group (**TX contact**). To hear more talk groups on the same
+channel, put them in an **RX group list** and select the list on the channel. The TX contact is heard too, so replies
+to it are followed. **Follow every group of the system**
+follows calls to every talk group, not just the channel's and those in the list. **Fallback channel** is kept in the
+codeplug; the radio doesn't use it yet and keeps hunting for a control channel. A trunked channel has no frequencies of
+its own.
 
 ### YSF
 
@@ -347,6 +351,7 @@ TFTP (USB network mode) and other CPS programs use the older format.
 | RX group lists | The talkgroups each channel listens to |
 | Trunked systems (up to 8) | Every field of the **Systems** tab, and which channels are trunked |
 | DMR ID database | Names for DMR IDs that aren't contacts, shown on the receive screen |
+| Key assignments | What the programmable keys do, as set in **Settings > Keys** ([Settings](17-settings.md)). Quick keys set by software for another firmware are ignored |
 | VFO A | Frequency and settings of the VFO, read after the next restart |
 | Boot text | The two lines on the boot screen |
 
@@ -359,8 +364,9 @@ codeplug, so the next read shows them.
 The codeplug can't set these yet:
 
 - Privacy keys ([DMR](09-dmr.md#privacy)).
-- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The codeplug's
-  quick key assignments are ignored.
+- RadioFoundry's own settings ([Settings](17-settings.md)): they are kept separately from the codeplug. The signaling
+  tones and the key assignments are the exceptions. The Codeplug Editor has no fields for the key assignments yet, but
+  writing a codeplug that was read from a radio also restores the assignments in it.
 - Emergency and text message format.
 - SFR settings, in qdmr. The Codeplug Editor sets them on each channel.
 
