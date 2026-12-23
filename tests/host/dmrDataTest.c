@@ -943,6 +943,31 @@ static void testConfirmedTx(void)
 		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
 		b[4].payload[7] ^= 0x40;
 		CHECK(feed(b, n) == DMR_DATA_RX_NACK);
+		// A block the modem reports as failed, its serial number (another block's) and data wrong: it takes no good
+		// block's place, and it alone is asked for
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 1, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		b[4].payload[0] = 1 << 1;// block 3 as block 1
+		b[4].payload[7] ^= 0x40;
+		b[4].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+		CHECK(feed(b, n) == DMR_DATA_RX_RETRY);
+		dmrDataRxRetryFlags(flags);
+		CHECK(flags[0] == 0xF7 && flags[1] == 0xFF);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 1, false, 1ULL << 3, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		CHECK(feed(b, n) == DMR_DATA_RX_PACKET && memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
+		// Some chips report a good last block as failed, in the retry too: the CRC-32 decides
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 2, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		b[n - 1].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+		int blocks = n - 1;
+		n = dropBurst(b, n, 3);
+		CHECK(feed(b, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 100, 10005, big, sizeof(big), DMR_TYPE_RATE_3_4, 2, false,
+					  (1ULL << 2) | (1ULL << (blocks - 1)), 0, b, DMR_DATA_MAX_BURSTS);
+		for (int i = 1; i < n; i++) { b[i].payload[0] &= 0xFE; b[i].payload[1] = 0; }
+		b[n - 1].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+		CHECK(feed(b, n) == DMR_DATA_RX_PACKET && memcmp(dmrDataRxPacket.data, big, sizeof(big)) == 0);
 		dmrDataSetClearedBitsRepair(false);
 		dmrDataRxReset();
 	}
