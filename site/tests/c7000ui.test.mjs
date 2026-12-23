@@ -582,7 +582,7 @@ test("connect step: a loader already running offers Restart Radio next to Contin
 	const r = await loaderRunning(t, state);
 	const box = c7ui.connectView();
 	box.isConnected = true;
-	for (let i = 0; i < 300 && !(Array.isArray(forwards.at(-1)) && forwards.at(-1).length === 2); i++) await sleep(20);
+	for (let i = 0; i < 300 && !(buttons(forwards).includes("Continue") && forwards.at(-1).length === 2); i++) await sleep(20);
 	const [restart, cont] = forwards.at(-1);
 	assert.equal(restart.textContent, "Restart Radio");
 	assert.equal(cont.textContent, "Continue");
@@ -605,11 +605,11 @@ test("connect step: Restart Radio whose state read fails offers Try Again and In
 	const r = await loaderRunning(t, state);
 	const box = c7ui.connectView();
 	box.isConnected = true;
-	for (let i = 0; i < 300 && !(Array.isArray(forwards.at(-1)) && forwards.at(-1).length === 2); i++) await sleep(20);
+	for (let i = 0; i < 300 && !(buttons(forwards).includes("Continue") && forwards.at(-1).length === 2); i++) await sleep(20);
 	const [restart] = forwards.at(-1);
 	state.c7.stub.spi = async () => { throw new Error("no clean reply"); };	// a loader nothing erased through
 	restart.click();
-	for (let i = 0; i < 100 && !Array.isArray(forwards.at(-1)); i++) await sleep(20);
+	for (let i = 0; i < 100 && !buttons(forwards).includes("Continue"); i++) await sleep(20);
 	assert.deepEqual(forwards.at(-1).map((b) => b.textContent), ["Try Again", "Install"], "the click is no wrong-radio flag");
 	assert.match(box.textContent, /can always be connected again/);
 	assert.doesNotMatch(box.textContent, /Do Not Turn/, "no erase of ours: not 'no complete firmware'");
@@ -809,6 +809,8 @@ test("a radio with a second chip: the second chip's backup follows the radio chi
 
 test("a radio with a second chip and no image for it: the radio's chip alone, as on any radio", async () => {
 	const { state, forwards, calls } = twoChipHost({ second: false });
+	state.c7.stream = { close() {} };
+	Object.assign(state.c7.stub, { committed: async () => true, passTo: async () => {}, secondRuns: async () => true, passExit: async () => true });
 	const box = c7ui.writeView();
 	assert.doesNotMatch(box.textContent, /Receiver B/);
 	assert.equal(state.chain, null);
@@ -1212,10 +1214,12 @@ test("restore: a verified restore whose restart read fails is done, restarted by
 test("loader mode: a restart waits for a committed application, fails closed, and a refusal has a way on", () => {
 	const src = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.doesNotMatch(src, /stub\.touched = true/, "a loader found running is not assumed to hold a stopped install");
-	const fn = src.slice(src.indexOf("async function restartRadio()"), src.indexOf("async function restartRadio()") + 500);
-	assert.match(fn, /await st\.restartFirmware\(C\(\)\.app_start\)/, "the one way out of the loader (Stub.restartFirmware)");
-	assert.doesNotMatch(fn, /resetChip\(\)/, "no reset around the gate");
-	assert.match(fn, /if \(!st\.resetSent\) return false;/, "refused, or a state that can't be read: nothing sent, not restarted");
+	assert.doesNotMatch(src, /resetChip\(\)/, "no reset around the gate");
+	const all = src.slice(src.indexOf("async function restartAll()"), src.indexOf("const runsOn = "));
+	const back = src.slice(src.indexOf("async function backToFirst("), src.indexOf("const otherChip = "));
+	const calls = (x) => (x.match(/\.restartFirmware\(/g) || []).length;
+	assert.equal(calls(src), calls(all) + calls(back), "every restart goes through restartAll, or starts a second chip read as complete");
+	assert.match(src, /async function restartRadio\(\) \{[\s\S]{0,60}try \{\s+await restartAll\(\);\s+\} catch \(e\) \{\s+return false;/);
 	assert.match(src, /const noFirmware = c\.stub\?\.mayBeIncomplete\(\) \?/, "the failed install's notice from the one fact");
 	assert.doesNotMatch(src, /attachState|readState/, "the write path reads the state once (writeProgram)");
 	assert.doesNotMatch(src, /button\([^;]*?, restartNow[,)]/, "no handler gets the click event as an argument");
@@ -1231,7 +1235,7 @@ test("loader mode: a restart waits for a committed application, fails closed, an
 	assert.match(acts, /flash\.task\.install/);
 	const leave = src.slice(src.indexOf("function leaveLoaderButton"), src.indexOf("export function restartView"));
 	assert.match(leave, /if \(!wrong\) box\.append\(\.\.\.refusedRestartActions/);
-	assert.equal((src.match(/await c\.stub\.restartFirmware\(C\(\)\.app_start\)/g) || []).length, 2, "install and restore end through the checked restart");
+	assert.equal((src.match(/await restartAll\(\);\t\/\/ read from the radio first/g) || []).length, 2, "install and restore end through the checked restart");
 });
 
 // ---- a radio with two SoCs: which one a loader runs on, and a pass left on
@@ -1271,9 +1275,10 @@ async function twoChips(t, { at, left = false, complete = true, card = TWO, task
 	const state = { radio: card, task, forward: (b) => forwards.push(b), data: { fb, radios: [TWO] }, board: fb.boards[card.flash.board], fakeC7: r };
 	state.c7 = { log: { add() {}, el: new El("div") }, stream: r.stream, main: left ? null : main };
 	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, stubJson: async () => json("c7000-stub.json"), reset() {}, render() {}, errorText: (e) => e.message,
-		next: () => went.push(1) });
+		next: () => went.push(1), stepsFor: () => ["radio", "build"] });
 	return { r, state, forwards, went, main };
 }
+const buttons = (forwards) => [forwards.at(-1)].flat().filter(Boolean).map((b) => b.textContent);
 const until = async (what, f, ms = 15000) => {
 	for (const end = Date.now() + ms; !f(); await sleep(20)) if (Date.now() > end) assert.fail(`never: ${what()}`);
 };
@@ -1305,16 +1310,14 @@ for (const [at, lost] of [["answered", 0], ["greeting", 0], ["answered", 2]]) te
 	const { r, state, forwards } = await twoChips(t, { at, left: true });
 	r.faults.exitsLost = lost;
 	const box = c7ui.connectView();
-	await until(() => box.textContent, () => Array.isArray(forwards.at(-1)));
-	assert.deepEqual(forwards.at(-1).map((b) => b.textContent), ["Restart Radio", "Continue"]);
+	await until(() => box.textContent, () => buttons(forwards).includes("Continue"), 40000);
+	assert.deepEqual(buttons(forwards), ["Continue"]);
 	assert.ok(r.events.includes("pass exit") && !r.passUp);
 	assert.equal(await state.c7.stub.listensOn(), CABLE_UARTS[1]);
 	assert.equal(state.c7.stub.configured.id, BOARDS[FIRST].stub_board.id);
 	assert.equal(r.loaded.length, r.passSaved[0].length, "no loader went to the second SoC");
-	// only the first SoC restarts: the second one waits in its BL2 until the radio is switched off
-	[forwards.at(-1)].flat()[0].click();
-	await until(() => box.textContent, () => /restarted into normal mode/.test(box.textContent));
-	assert.match(box.textContent, /Receiver B did not restart\. Turn the radio off and on again/);
+	assert.match(box.textContent, /could not check the firmware of receiver B/);
+	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
 });
 
 test("the exit sequence goes out before the page listens for the boot ROM, on a radio with two SoCs", async (t) => {
@@ -1383,7 +1386,7 @@ test("the second SoC's loader left running, in the second part of an install: no
 test("a loader left running: the page doesn't say it continues while it waits for the user", async (t) => {
 	const { forwards } = await twoChips(t, { at: "greeting" });
 	const box = c7ui.connectView();
-	await until(() => box.textContent, () => Array.isArray(forwards.at(-1)));
+	await until(() => box.textContent, () => buttons(forwards).includes("Continue"));
 	assert.match(box.textContent, /The radio's screen is dark\./);
 	assert.doesNotMatch(box.textContent, /Continuing/);
 });
@@ -1393,7 +1396,7 @@ test("the backup before an install is called the original firmware's only copy w
 		const { r, state, forwards } = await twoChips(t, { at: "greeting" });
 		prepare(r.progmem, fb.c7000.boards[FIRST].slot[0]);
 		const box = c7ui.connectView();
-		await until(() => box.textContent, () => Array.isArray(forwards.at(-1)));
+		await until(() => box.textContent, () => buttons(forwards).includes("Continue"));
 		const text = c7ui.checkView().textContent;
 		state.c7.stopSizing = true;
 		return text;
@@ -1494,7 +1497,6 @@ test("the second SoC's write stopped by a damaged link check: Try Again goes on 
 	assert.ok(r.writes > 0);
 });
 
-const buttons = (forwards) => [forwards.at(-1)].flat().filter(Boolean).map((b) => b.textContent);
 
 test("the page left twice with the second SoC's install stopped part way: asked through the first one's loader, no restart", async (t) => {
 	const { r, state, forwards } = await twoChips(t, { at: "loader", complete: false });	// the pass already ended
@@ -1504,7 +1506,7 @@ test("the page left twice with the second SoC's install stopped part way: asked 
 	assert.match(box.textContent, /no complete firmware/);
 	assert.ok(!r.passUp && !r.events.some((e) => /^reset/.test(e)), r.events.join());
 	state.c7 = null;
-	assert.deepEqual(await c7ui.adoptLeft(r.stream, {}), { committed: false }, "Update says the same");
+	assert.deepEqual(await c7ui.adoptLeft(r.stream, {}), { committed: false, unknown: false }, "Update says the same");
 });
 
 test("the second SoC's loader left with complete firmware, the pass ended: restarted before the first one's restart is offered", async (t) => {
@@ -1515,14 +1517,90 @@ test("the second SoC's loader left with complete firmware, the pass ended: resta
 	assert.doesNotMatch(box.textContent, /did not restart/);
 });
 
-test("the second SoC's BL2 greets behind a pass that ended: Restart Radio says to turn the radio off and on", async (t) => {
-	const { r, forwards } = await twoChips(t, { at: "greeting" });
+for (const at of ["greeting", "answered"]) test(`the second SoC waits in its BL2 behind a pass that ended (${at}): not confirmed, so no restart, here or on the Update page`, async (t) => {
+	const { r, state, forwards } = await twoChips(t, { at });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Continue"));
+	assert.deepEqual(buttons(forwards), ["Continue"]);
+	assert.match(box.textContent, /could not check the firmware of receiver B.*Turn the radio off and on/);
+	assert.ok(!r.passUp && !r.events.some((e) => /^reset/.test(e)), r.events.join());
+	state.c7 = null;
+	assert.deepEqual(await c7ui.adoptLeft(r.stream, {}), { committed: false, unknown: true });
+	await assert.rejects(c7ui.restartLeft(), /not confirmed/);
+	assert.ok(!r.events.some((e) => /^reset/.test(e)));
+});
+
+// both chips run or hold complete firmware: the second one answers HELLO_REQ
+const bothComplete = async (t, o = {}) => {
+	const h = await twoChips(t, { at: "loader", ...o });
+	h.r.secondIn = null;	// RadioFoundry runs on it
+	return h;
+};
+
+test("the second SoC's RadioFoundry answers: Restart Radio restarts the first one alone", async (t) => {
+	const { r, forwards } = await bothComplete(t);
 	const box = c7ui.connectView();
 	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
-	assert.ok(!r.passUp);
+	assert.ok(!r.events.some((e) => /^reset/.test(e)), "nothing restarts by itself");
 	forwards.at(-1)[0].click();
 	await until(() => box.textContent, () => /restarted into normal mode/.test(box.textContent));
-	assert.match(box.textContent, /Receiver B did not restart/);
+	assert.deepEqual(r.events.filter((e) => /^reset/.test(e)), ["reset"]);
+});
+
+test("the first PASS request damaged, unknown to the loader or lost: asked again, never taken for a complete second SoC", async (t) => {
+	for (const status of [0x0A, 0x0B, null]) {
+		const { r, state, forwards } = await twoChips(t, { at: "loader", complete: false });
+		r.faults.passStatus = [status];
+		const box = c7ui.connectView();
+		await until(() => box.textContent, () => buttons(forwards).includes("Continue"));
+		assert.deepEqual(buttons(forwards), ["Continue"], `status ${status}`);
+		assert.equal(state.c7.second, "stopped");
+		assert.match(box.textContent, /no complete firmware/);
+	}
+});
+
+test("the first HELLO's reply lost, the second SoC incomplete behind a pass that ended: still asked", async (t) => {
+	const { r, state, forwards } = await twoChips(t, { at: "loader", complete: false });
+	r.faults.lostHellos = [true];
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Continue"));
+	assert.deepEqual(buttons(forwards), ["Continue"]);
+	assert.equal(state.c7.second, "stopped");
+});
+
+test("Start over while the second SoC is asked: the cable comes back, nothing restarts", async (t) => {
+	const { r, state } = await bothComplete(t);
+	r.progmem.fill(0xFF, fb.c7000.app_start, fb.c7000.app_start + 0x1000);	// the first SoC's own install stopped
+	const adopted = c7ui.adoptLeft(r.stream, {});
+	assert.deepEqual(await adopted, { committed: false, unknown: false }, "the first one is read first");
+	r.progmem.fill(0x5A, fb.c7000.app_start, fb.c7000.app_start + 0x1000);
+	const secondRuns = Stub.prototype.secondRuns;
+	t.after(() => { Stub.prototype.secondRuns = secondRuns; });
+	let asked = null;
+	Stub.prototype.secondRuns = () => new Promise((yes) => { asked = () => yes(false); });
+	const again = c7ui.adoptLeft(r.stream, {}).then(() => "went on", (e) => e.message);
+	await until(() => r.events.join(), () => asked && r.passUp);
+	const left = c7ui.dropC7();
+	asked();
+	await left;
+	assert.match(await again, /cable was closed/);
+	assert.ok(!r.passUp && !r.events.some((e) => /^reset/.test(e)), r.events.join());
+	assert.equal(state.c7.second, null);
+});
+
+test("an old answer isn't kept: the second SoC stopped, then the session dropped and connected again with both complete", async (t) => {
+	const { r, state } = await twoChips(t, { at: "loader", complete: false });
+	assert.equal((await c7ui.adoptLeft(r.stream, {})).committed, false);
+	assert.equal(state.c7.second, "stopped");
+	await c7ui.dropC7();
+	r.secondIn = null;
+	assert.deepEqual(await c7ui.adoptLeft(r.stream, {}), { committed: true, unknown: false });
+});
+
+test("the cable not given back: the text says to leave the radio on", async (t) => {
+	const { r } = await bothComplete(t);
+	r.faults.exitsLost = 100;
+	await assert.rejects(c7ui.adoptLeft(r.stream, {}), /Leave the radio on, check the cable/);
 });
 
 test("Restart Radio after a backup: refused while the second SoC has no complete firmware", async (t) => {
@@ -1551,29 +1629,83 @@ test("Restart Radio after a backup: refused while the second SoC has no complete
 	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
 });
 
-test("one HELLO reply lost is no pass left on: nothing is said about the second SoC", async (t) => {
-	const { r, forwards } = await twoChips(t, { at: "answered" });
+test("one HELLO reply lost: the radio is named, and Restart Radio is offered once both chips are checked", async (t) => {
+	const { r, forwards } = await bothComplete(t);
 	r.faults.lostHellos = [true];
 	assert.equal((await c7ui.leftRunning(r.stream, [TWO], BOARDS)).card, TWO);
-	assert.ok(!r.stream.secondWaits);
 	r.faults.lostHellos = [true];
 	const box = c7ui.connectView();
 	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
-	assert.ok(!r.stream.secondWaits);
+	assert.doesNotMatch(box.textContent, /receiver B/i);
 });
 
-test("the second SoC can't be asked: no restart is offered; a loader without PASS restarts as before", async (t) => {
-	const { r, forwards } = await twoChips(t, { at: "loader", complete: false });
-	const passTo = Stub.prototype.passTo;
-	t.after(() => { Stub.prototype.passTo = passTo; });
-	Stub.prototype.passTo = async () => { throw new Error("no answer"); };
-	const box = c7ui.connectView();
-	await until(() => box.textContent, () => /no answer/.test(box.textContent));
-	assert.ok(!buttons(forwards).includes("Restart Radio"), buttons(forwards).join());
-	assert.ok(!r.events.some((e) => /^reset/.test(e)));
-	Stub.prototype.passTo = passTo;
-	const old = await twoChips(t, { at: "answered" });
-	old.r.stubPass = false;
-	const again = c7ui.connectView();
-	await until(() => again.textContent, () => buttons(old.forwards).includes("Restart Radio"));
+test("Install after a refused restart keeps the radio", async (t) => {
+	const { state, forwards } = await twoChips(t, { at: "loader", complete: false, task: "restart" });
+	const box = c7ui.restartView();
+	await until(() => box.textContent, () => /Do Not Turn/.test(box.textContent));
+	const install = [forwards.at(-1)].flat().find((b) => b?.textContent === "Install");
+	install.click();
+	assert.equal(state.step, 1);
+	assert.equal(state.radio, TWO);
+});
+
+test("a receiver whose installation stopped part way: a backup that can't be read doesn't stop the repair, and says what isn't saved", async (t) => {
+	const made = URL.createObjectURL;
+	URL.createObjectURL = () => "blob:test";
+	t.after(() => { URL.createObjectURL = made; });
+	globalThis.location ??= { origin: "http://localhost" };
+	for (const [incomplete, cal] of [[true, true], [true, false], [false, true]]) {
+		const { state, session } = twoChipHost();
+		c7ui.writeView();
+		state.chain.stage = "check";
+		state.chain.want = { progmem: true, cal: true, q128: false };
+		state.radio = { ...twoChip, id: twoChip.flash.second.board, second_of: twoChip.id, flash: { ...twoChip.flash.second, via: twoChip.flash.board } };
+		state.c7 = { ...session(), analysis: null, decision: null, replaced: true };
+		state.c7want = null;
+		state.data.site = { git: "t" };
+		const reads = [];
+		Object.assign(state.c7.stub, { sums: async () => ({}), committed: async () => !incomplete, drain: async () => true,
+			dump: async (mem, a, b) => {
+				reads.push([mem, a, b]);
+				if (b - a > 0x100000) throw new Error("no clean read after 7 tries");
+				if (b - a === 0x1000 && !cal) throw new Error("no calibration read");
+				return new Uint8Array(b - a).fill(0xA5);
+			} });
+		const box = c7ui.checkView();
+		const said = incomplete ? /not saved\. An earlier installation stopped part way/ : /Reading stopped: no clean read/;
+		await until(() => box.textContent, () => said.test(box.textContent) && !state.c7.reading);
+		assert.equal(/Reading stopped/.test(box.textContent), !incomplete, "the backup of complete firmware still stops the step");
+		if (!incomplete) continue;
+		assert.ok(state.c7.analysis, "on to the codec");
+		assert.ok(reads.some(([, a, b]) => b - a === 0x1000), "the calibration is read by itself");
+		assert.equal(/does not change the calibration on the radio/.test(box.textContent), !cal);
+	}
+});
+
+test("original firmware is never taken for a stopped installation: its backup still has to work", async () => {
+	const { state, session } = twoChipHost();
+	state.chain = null;
+	state.c7 = { ...session(), analysis: null, decision: null, replaced: false };
+	Object.assign(state.c7.stub, { sums: async () => ({}), committed: async () => false, drain: async () => true, dump: async () => { throw new Error("no clean read"); } });
+	const forwards = [];
+	state.forward = (b) => forwards.push(b);
+	const box = c7ui.checkView();
+	[forwards.at(-1)].flat()[0].click();
+	await until(() => box.textContent, () => /Reading stopped/.test(box.textContent));
+});
+
+test("receiver B silent behind RadioFoundry: its original firmware is never assumed, and not offered once this page wrote to it", async (t) => {
+	for (const ours of [false, true]) {
+		const { r, state, main } = await twoChips(t, { at: "greeting", card: secondCard });
+		await main.resetChip();
+		await until(() => r.state, () => r.state === "firmware");
+		r.rx2.stock = true;		// it answers nothing
+		r.secondIn = null;
+		state.c7.main = null;
+		state.secondOurs = ours;
+		const box = c7ui.connectView();
+		await until(() => box.textContent, () => (ours ? /did not answer through receiver A/ : /never been installed on receiver B/).test(box.textContent), 40000);
+		assert.doesNotMatch(box.textContent, /most likely/);
+		if (ours) assert.doesNotMatch(box.textContent, /original firmware|Factory Update Mode/);
+	}
 });

@@ -773,14 +773,30 @@ again after the first SoC.
 If the page was left earlier, the second SoC is in its BL2 and no loader answers, but the first SoC still passes the
 cable. When nothing answers, the connect step sends the exit sequence (`endLeftPass`), and the first SoC's loader
 answers again. The sequence also goes out before the page listens for the boot ROM, because the second SoC's BL2 greets
-in the same way. The second SoC stays in its BL2 until the radio is switched off, so Restart Radio restarts the first
-one only, and the page then asks for the radio to be turned off and on (`secondWaits`).
+in the same way.
 
-The first SoC's loader can also answer directly while the second SoC is still in a loader, because an earlier visit ended
-the pass-through. The page therefore asks the second SoC through a short pass before it offers a restart (`askSecond`).
-This pass sends only a HELLO, so a second SoC that runs its firmware goes on with it. If the second SoC can't be asked,
-the step ends with the error and Try Again. While the second SoC has no complete firmware, `restartRadio` refuses every
-restart, also the one after a backup.
+**One rule for a restart.** On a radio with two SoCs, the page restarts the first one, or offers it, only after both hold
+complete firmware by an answer in this connection (`restartAll`, the only restart out of a loader besides the one of a
+second SoC that `backToFirst` just read as complete). The first SoC's flash is read (`committed`). The second SoC is asked
+through a short pass (`askSecond`), and the answer is kept in `c.second` until the cable is dropped or searched again:
+
+| `c.second` | Answer | Restart |
+|---|---|---|
+| `complete` | its RadioFoundry answers `HELLO_REQ` ([rx2-link.md](../spec/rx2-link.md) 2), or its loader read complete firmware and restarted it | yes |
+| `stopped` | its loader read no complete firmware | no: only the installation goes on |
+| `unknown` | anything else: silence, other firmware, its BL2 greets, a damaged or lost reply | no: the page asks for the radio to be turned off and on |
+
+Leaving a step (`dropC7`) ends a pass and restarts nothing.
+
+**Repairing a stopped installation.** The check step doesn't let a failed backup stop the repair of firmware that is
+already incomplete. If the codec is known from the codec slot or from this browser, the program memory is not read. If the
+codec isn't known, the read is tried, and the step goes on when it fails. The factory calibration is read by itself, and
+the step says so when that fails. The page never takes a second SoC for one with its original firmware after it wrote to it
+or found RadioFoundry on it (`S.secondOurs`).
+
+**Reads on a line that stalls.** A streamed read can go silent in mid-frame for over a second and then go on. After a
+damaged frame, `readSectors` waits until the line has been quiet for `limits.quiet`, then asks for one sector at a time
+until one comes through.
 
 A radio that gives up after a restart isn't taken for a cable fault, since it took an answer before. The page keeps
 listening.

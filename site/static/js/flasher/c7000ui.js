@@ -254,76 +254,122 @@ function chainSlots(left) {
 	return el;
 }
 
-// The first SoC's stub takes the cable back from the second (PASS ends), once: restart, when the page is done with the
-// second SoC (the first restarts too); else the first SoC's stub stays, and a retry passes the cable again. False when
-// it didn't answer
-async function endPass({ restart = true } = {}) {
+// The first SoC's stub takes the cable back from the second (PASS ends). Nothing restarts: restartAll does that. False
+// when it didn't answer
+async function endPass() {
 	const c = S().c7;
 	if (!c?.passing) return true;
 	c.passing = false;
 	const main = c.main || new Stub(c.stream, { log: (l) => c.log.add(l) });
 	try {
-		if (!(await main.passExit())) {
-			c.passing = true;	// it may still be on: whoever asks next ends it first
-			return false;
-		}
-		if (restart) {
-			await main.resetChip();
-			c.main = null;
-		}
-		return true;
+		if (await main.passExit()) return true;
+		c.passing = true;	// it may still be on: whoever asks next ends it first
+		return false;
 	} catch (e) {
 		return false;	// the cable is gone
 	}
 }
 
+const NO_CABLE_BACK = "the first chip's loader did not take the cable back. Leave the radio on, check the cable, then try again";
+
 // The page was left while the second SoC (board: its id) was in its loader: stub is the second's, and the first's still
-// passes the cable. The first's stub takes the cable back and is resolved. A second SoC with complete firmware is started
-// first, since nothing reaches it afterwards; one without stays in its loader (c.secondStopped), where the install of
-// both finds it (passThrough)
-async function backToFirst(c, stub, board) {
+// passes the cable. The first's stub (main, when the page has it) takes the cable back and is resolved. A second SoC with
+// complete firmware is started first, since nothing reaches it afterwards; one without stays in its loader, where the
+// install of both finds it (passThrough)
+async function backToFirst(c, stub, board, main = mkStub()) {
+	c.second = "unknown";
 	c.passing = true;
 	await stub.passRate();	// a fresh stream starts at 115200: back to the UARTs' rate
 	stub.romEntry = romEntry(C(), board);
-	c.secondStopped = !(await stub.committed(C().app_start));
-	if (!c.secondStopped) await stub.restartFirmware(C().app_start);
-	c.log.add(`the second chip was still in its loader${c.secondStopped ? ", without complete firmware" : ": restarted"}`);
-	const ended = await endPass({ restart: false });
-	const main = mkStub();
-	if (!ended || !(await main.attach({ retries: main.retries }))) throw new StubError("the first chip's loader did not take the cable back: turn the radio off and on");
+	const complete = await stub.committed(C().app_start);
+	if (complete) await stub.restartFirmware(C().app_start);
+	c.log.add(`the second chip was still in its loader${complete ? ": restarted" : ", without complete firmware"}`);
+	if (!(await endPass()) || !(await main.attach({ retries: main.retries }))) throw new StubError(NO_CABLE_BACK);
+	c.second = complete ? "complete" : "stopped";
+	S().secondOurs = true;
 	return main;
 }
-// The first SoC's loader (main) answers directly: an earlier visit may have ended the pass with the second SoC still in a
-// loader, which nothing on the first one tells. A short pass asks it, and leaves a second SoC that runs its firmware
-// alone. Resolves the first SoC's loader; c.secondStopped, or the stream's secondWaits for a BL2 that greets
+
+// A restart of the first SoC needs to know the second one: which board that is, or null (one chip, or the page works on
+// the second one itself)
+const otherChip = () => (bridged() ? null : flash().second?.board || null);
+
+// What the second SoC holds, asked through a short pass of the first one's loader (main), into c.second: "complete" (its
+// RadioFoundry answers, or its loader read complete firmware and restarted it), "stopped" (its loader read none), or
+// "unknown": anything else, silence and a damaged or lost answer included. c.second is good for this connection only
 async function askSecond(c, main) {
-	const board = bridged() ? null : flash().second?.board, bridge = board && C().boards[board].stub_board?.bridge;
-	if (!bridge) return main;
+	const board = otherChip(), bridge = C().boards[board].stub_board.bridge;
+	const here = () => { if (!c.stream) throw new StubError("the cable was closed"); };
+	c.second = "unknown";
+	c.main = main;		// ends the pass, also when the user leaves meanwhile (dropC7)
 	try {
-		await main.passTo(bridge, { ask: true });
-	} catch (e) {
-		if (e.older) return main;	// a loader without PASS
-		if (!main.passing) throw e;	// the second one's state is unknown: no restart is offered
+		for (let k = 0; k < 2 && c.second === "unknown"; k++) {
+			here();
+			c.passing = true;
+			try {
+				await main.passTo(bridge, { ask: true });
+				here();
+				const runs = await main.secondRuns(BRIDGE_LISTEN_MS);
+				if (runs) {
+					c.second = "complete";
+					S().secondOurs = true;
+				}
+				else if (runs === null) k = 2;		// its BL2 waits for a loader: asking again changes nothing
+				else {
+					here();
+					const stub = mkStub();
+					if (await stub.attach({ retries: 1 }) && await runsOn(stub, board)) return await backToFirst(c, stub, board, main);
+				}
+			} catch (e) {
+				here();
+				c.log.add(`the second chip was not checked: ${e.message}`);
+			}
+			here();
+			if (!(await endPass())) throw new StubError(NO_CABLE_BACK);
+		}
+	} finally {
+		c.main = null;
 	}
-	c.passing = true;
-	await sleep(BRIDGE_LISTEN_MS);
-	const greets = main.greeted(), stub = mkStub();
-	if (!greets && await stub.attach({ retries: 1 }) && await runsOn(stub, board)) return backToFirst(c, stub, board);
-	if (greets) c.stream.secondWaits = true;
-	if (!(await endPass({ restart: false }))) throw new StubError("the first chip's loader did not take the cable back: turn the radio off and on");
 	return main;
+}
+
+// The page's one way to restart a radio out of its loader. The loader (c.stub) reads its own SoC's firmware first; on the
+// first SoC of two, the second one's must be confirmed in this connection as well. Throws without a restart otherwise
+// (c.stub.resetSent stays false). The second SoC's loader: the first one takes the cable back and restarts after it
+async function restartAll() {
+	const c = S().c7;
+	c.stub.resetSent = false;
+	if (otherChip() && c.second !== "complete" && await c.stub.committed(C().app_start)) {
+		c.stub = await askSecond(c, c.stub);
+		c.stub.resetSent = false;
+		if (c.second !== "complete") throw new StubError("the second chip's firmware is not confirmed, so the radio was not restarted");
+	}
+	const main = c.main, via = bridged() && flash().via;
+	try {
+		await c.stub.restartFirmware(C().app_start);
+	} catch (e) {
+		if (!c.stub.resetSent) throw e;
+		/* the reset itself may not come back: the radio may be gone already */
+	}
+	if (!c.passing) return;
+	try {
+		const first = main || mkStub();
+		if (!(await endPass())) throw new StubError(NO_CABLE_BACK);
+		first.romEntry = romEntry(C(), via);
+		await first.restartFirmware(C().app_start);
+		c.main = null;
+	} catch (e) {
+		c.log.add(`the main chip was not restarted: ${e.message}`);
+	}
 }
 const runsOn = async (stub, board) => (await stub.listensOn()) === C().boards[board].stub_board.uart;
-// Nothing answered on a radio with two SoCs: the first one's stub may still pass the cable, to a second one that is in its
-// BL2 (a load that broke off, or one that still greets, which would pass for the first's boot ROM). The exit sequence ends
-// that. True when the first one's stub answers. The second one stays where it is, whatever the first one does then, until
-// the radio is switched off (the stream's secondWaits: restarted() says so)
+// Nothing answered on a radio with two SoCs: a reply was lost, or the first one's stub still passes the cable, to a second
+// one that is in its BL2 (a load that broke off, or one that still greets, which would pass for the first's boot ROM).
+// The exit sequence ends that. True when a loader answers
 async function endLeftPass(stub) {
 	if (!bridged() && !flash().second) return false;
-	// one lost reply is no pass left on
-	if (await stub.attach({ retries: 2 }) && [0, null, ...CABLE_UARTS].includes(await stub.listensOn())) return true;
+	if (await stub.attach({ retries: 2 })) return true;
 	if (!(await stub.passExit({ wait: 500 }).catch(() => false))) return false;
-	stub.s.secondWaits = true;
 	session().log.add("the first chip's loader still passed the cable to the second one: it has the cable back");
 	return true;
 }
@@ -349,7 +395,6 @@ export async function leftRunning(stream, radios, boards) {
 	if (!(await stub.attach({ retries: 1 }))) {
 		// silent: the first SoC's loader may still pass the cable to a second one that says nothing (endLeftPass)
 		if (!(await stub.passExit({ wait: 500 }).catch(() => false))) return null;
-		stream.secondWaits = true;
 	}
 	const uart = await stub.listensOn(), ids = Object.keys(boards);
 	const at = (uart && ids.find((id) => boards[id].stub_board?.bridge && boards[id].stub_board.uart === uart))
@@ -361,30 +406,32 @@ export async function leftRunning(stream, radios, boards) {
 	return { card: null };
 }
 
-// The page takes that loader over, once the radio is selected: whether the radio's firmware is complete, on both SoCs
+// The page takes that loader over, once the radio is selected: whether the radio's firmware is complete, on both SoCs.
+// unknown: the first one's is, and the second one didn't say
 export async function adoptLeft(stream, portInfo) {
 	adoptCable(stream, portInfo, null);
 	const c = session();
+	c.second = null;
 	let stub = mkStub();
-	if (!(await stub.attach())) throw keyedError("flash.c7.write.lost");
+	if (!(await stub.attach({ retries: 2 }))) throw keyedError("flash.c7.write.lost");
 	const board = await secondLeft(stub);
-	stub = await (board ? backToFirst(c, stub, board) : askSecond(c, stub));
+	if (board) stub = await backToFirst(c, stub, board);
 	stub.romEntry = romEntry(C(), boardId());
-	return { committed: (await stub.committed(C().app_start)) && !c.secondStopped };
+	const first = await stub.committed(C().app_start);
+	if (first && otherChip() && !c.second) stub = await askSecond(c, stub);
+	const second = otherChip() ? c.second : "complete";
+	return { committed: first && second === "complete", unknown: first && second === "unknown" };
 }
 
-// Restart Radio from there: refused (an error) unless the firmware is complete. What to say about the second SoC, or null
+// Restart Radio from there: refused (an error) unless the firmware is complete
 export async function restartLeft() {
 	const c = session(), stub = c.stream && mkStub();
-	if (!stub || !(await stub.attach())) throw keyedError("flash.c7.write.lost");
+	if (!stub || !(await stub.attach({ retries: 2 }))) throw keyedError("flash.c7.write.lost");
 	stub.romEntry = romEntry(C(), boardId());
-	await stub.restartFirmware(C().app_start);
-	const waits = secondWaitsText();
+	c.stub = stub;
+	await restartAll();
 	await dropC7();
-	return waits;
 }
-// After a restart of the first SoC alone, with the second one still in its BL2 (endLeftPass)
-const secondWaitsText = () => (S().c7?.stream?.secondWaits && (bridged() || flash().second) ? `${t("flash.second.waits")} ${t(offKey(S().radio))}` : null);
 
 // The session forgets its cable and loader before the port closes, so a view drawn meanwhile already sees none
 export async function dropC7() {
@@ -393,6 +440,7 @@ export async function dropC7() {
 	// started before the session lets go: it takes the loader and the cable now, and ends before the port closes
 	const ending = c.stream ? endPass() : null;
 	c.stub = null;
+	c.second = null;
 	const stream = c.stream;
 	if (!stream) return;
 	c.stream = null;
@@ -601,31 +649,30 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			clearTimeout(watchdog);
 		}
 	};
+	// a loader answers: which SoC's it is, and the way on through it
+	const fromLoader = async (stub) => {
+		const second = await secondLeft(stub);
+		if (second) stub = await backToFirst(c, stub, second);
+		// a second chip's: the stub that answers is the first chip's (left by an earlier visit), unless it is the
+		// second chip's own, reached through a pass that is still on
+		if (bridged() && !(await runsOn(stub, boardId()))) return passThrough(stub);
+		if (bridged()) {
+			c.passing = true;
+			await stub.passRate();	// a fresh stream starts at 115200: back to the UARTs' rate
+		}
+		c.how = "attach";	// whether its flash is complete is read from the radio (committed), not assumed
+		return ready(t("flash.c7.connect.found_stub"), stub);
+	};
 	const findOnce = async () => {
+		c.second = null;	// a new search: what the second chip held before may be old
 		// the first chip's stub from its write a moment ago (an install of both): no restart of the first chip in between
 		if (bridged() && c.main && !c.passing) return passThrough(c.main);
 		try {
-			let stub = mkStub();
-			if (await stub.attach()) {
-				const second = await secondLeft(stub);
-				stub = await (second ? backToFirst(c, stub, second) : askSecond(c, stub));
-				// a second chip's: the stub that answers is the first chip's (left by an earlier visit), unless it is the
-				// second chip's own, reached through a pass that is still on
-				if (bridged() && !(await runsOn(stub, boardId()))) return await passThrough(stub);
-				if (bridged()) {
-					c.passing = true;
-					await stub.passRate();	// a fresh stream starts at 115200: back to the UARTs' rate
-				}
-				c.how = "attach";	// whether its flash is complete is read from the radio (committed), not assumed
-				return ready(t("flash.c7.connect.found_stub"), stub);
-			}
+			const stub = mkStub();
+			if (await stub.attach()) return await fromLoader(stub);
 			const link = new Link(c.stream, { timeout: 1200 });
 			const p = await probe(link);
-			if (!p && await endLeftPass(stub)) {
-				if (bridged()) return await passThrough(stub);
-				c.how = "attach";
-				return ready(t("flash.c7.connect.found_stub"), stub);
-			}
+			if (!p && await endLeftPass(stub)) return await fromLoader(stub);
 			if (p) {
 				c.rfoundry = p;
 				if (!answersAs().includes(p.board))
@@ -649,10 +696,12 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 
 	// The second SoC behind RadioFoundry on the first: a second SoC that does not answer the first may still run its original
 	// firmware, which has no bridge end; its first installation goes through the loader's update mode (IAP_B)
+	// secondOurs: this page wrote to it, or found RadioFoundry on it, whole or in part. Never the original firmware then
+	const secondIap = () => (S().secondOurs ? null : toIap);
 	const secondState = async (link) => {
 		const flags = await Stub.secondState(link);
 		c.secondUp = flags !== null && !!(flags & RX2_F.up);	// it answers the first: it runs RadioFoundry, nothing to back up
-		if (flags === null || !(flags & RX2_F.present) || (flags & RX2_F.up) || !toIap) return throughFirst();
+		if (flags === null || !(flags & RX2_F.present) || (flags & RX2_F.up) || !secondIap()) return throughFirst();
 		// what answered is the first chip, not the one being installed (as throughFirst)
 		c.via = c.rfoundry;
 		c.rfoundry = null;
@@ -664,7 +713,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 
 	// RadioFoundry does not answer on the cable: the second SoC is reached only through it, or through the update mode
 	const noFirst = () => {
-		if (!toIap) return cableStep(t("flash.second.bridge.need_rfoundry"));
+		if (!secondIap()) return cableStep(t("flash.second.bridge.need_rfoundry"));
 		show({ led: "off", screen: "any" }, notice(t("flash.second.bridge.need_rfoundry"), "info"), h("p", {}, t("flash.second.bridge.need_rfoundry_iap")));
 		act(button(t("flash.iap.none.again"), () => find(), { primary: true }), button(t("flash.iap.none.update_mode"), toIap, { quiet: true }));
 	};
@@ -717,12 +766,12 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			}
 		} catch (e) {
 			c.passing ||= main.passing;	// PASS may have started with its reply lost
-			await endPass({ restart: false });
+			await endPass();
 			c.main = null;		// Try Again finds out what answers, and ends a pass still on
 			show({ led: "off", screen: "rfoundry" }, notice(t("flash.second.bridge.failed", { error: ctx.errorText(e) }), "bad"),
-				toIap ? h("p", {}, t("flash.second.bridge.failed_iap")) : null);
+				secondIap() ? h("p", {}, t("flash.second.bridge.failed_iap")) : null);
 			return act(button(t("flash.c7.connect.try_again"), () => find(), { primary: true }),
-				toIap && button(t("flash.iap.none.update_mode"), toIap, { quiet: true }));
+				secondIap() && button(t("flash.iap.none.update_mode"), toIap, { quiet: true }));
 		}
 		await load(stub, { bridge: true, answered });
 	};
@@ -983,7 +1032,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			if (e?.code === "rom-restarted" && held && onRestart && !gone()) return onRestart();
 			if (held) draw();
 			if (!bridge) return failed(() => romFailed(null, errorNotice(t("flash.c7.connect.load_failed", { error: ctx.errorText(e) }))));
-			await endPass({ restart: false });
+			await endPass();
 			// Try Again reaches the second SoC through the first one's loader: no need to switch the radio off, as for a boot ROM
 			const why = /not acknowledged/.test(e?.message) ? `${t("flash.second.bridge.no_ack")} (${e.message})` : ctx.errorText(e);
 			show({ led: "off", screen: "off" }, errorNotice(t("flash.c7.connect.load_failed", { error: why })));
@@ -994,7 +1043,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	// The radio was reset out of loader mode: the visit ends here, not at the task's connect step again
 	const restarted = () => {
 		show({ led: "off", screen: c.rfoundry ? "rfoundry" : "any", knob: "cycle" }, notice(t("flash.c7.restart.done"), "ok"),
-			c.waits ? notice(c.waits, "action") : h("p", {}, t(noScreen() ? "flash.c7.restart.wait_noscreen" : "flash.c7.restart.wait"), " ", t(offKey(S().radio))));
+			h("p", {}, t(noScreen() ? "flash.c7.restart.wait_noscreen" : "flash.c7.restart.wait"), " ", t(offKey(S().radio))));
 		act(button(t("flash.nav.finish"), () => ctx.reset(), { primary: true }));
 	};
 	// the actions go first: a second click, or Continue, would reach a radio that is already restarting.
@@ -1019,7 +1068,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			const led = boardLed();
 			// a radio with two chips: the loader must run on the one whose firmware goes in, or nothing is configured or written
 			if (bridged() ? !(await runsOn(st, boardId())) : await secondLeft(st))
-				throw new StubError("the loader that answers runs on the radio's other chip: nothing was written. Turn the radio off and on, then try again");
+				throw new StubError("the loader that answers runs on the radio's other chip: nothing was written. Leave the radio on, then try again");
 			// the radio's profile, checked before any write, and its protected regions, which every write checks
 			await st.configure({ ...C().boards[boardId()].stub_board, protect: C().boards[boardId()].protect || [],
 				rom_entry: romEntry(C(), boardId()) }, led);
@@ -1028,6 +1077,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			// an SPI NAND is read up to its own size, by its ID, not the largest part MEM allows for
 			if (MEM[dataMem()].nand) st.size[dataMem()] = nandSize(c.jedec[dataMem()], MEM[dataMem()].size, ctx.fb().nand_parts);
 			c.replaced = !c.rfoundry && await originalReplaced(st);
+			if (bridged() && c.replaced) S().secondOurs = true;
 			// RadioFoundry named the radio already; otherwise the bootloader's ID string does (48 KB, a few seconds). A radio
 			// whose loader has no ID string is the one the page was told
 			c.model = c.rfoundry || !C().boards[boardId()].bootloader_id ? boardId()
@@ -1052,8 +1102,14 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 				return restartNow();
 			}
 			if (asks) {
-				if (c.secondStopped) {
-					body.append(notice(t("flash.f4.left_incomplete"), "action"));
+				const wait = otherChip() ? h("p", { class: "muted" }, t("flash.c7.connect.checking")) : null;
+				if (wait) body.append(wait);
+				const first = !otherChip() || await st.committed(C().app_start);
+				if (otherChip() && first && !c.second) c.stub = await askSecond(c, st);
+				wait?.remove();
+				if (gone()) return;
+				if (otherChip() && !(first && c.second === "complete")) {
+					body.append(notice(t(first && c.second === "unknown" ? "flash.second.unknown" : "flash.f4.left_incomplete"), "action"));
 					return act(button(t("flash.c7.connect.continue"), () => onReady(), { primary: true }));
 				}
 				return act(button(t("flash.c7.connect.restart"), () => restartNow(), { quiet: true }),
@@ -1062,7 +1118,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			await sleep(S().fakeC7 ? 400 : 1500);
 			onReady();
 		} catch (e) {
-			await endPass({ restart: false });
+			await endPass();
 			c.stub = null;	// not checked: no later step may use it
 			show({ led: "wait", screen }, errorNotice(ctx.errorText(e)));
 			act(button(t("flash.c7.connect.try_again"), () => find(), { primary: true }));
@@ -1098,26 +1154,24 @@ function stoppedNotice() {
 	return S().c7?.stub?.mayBeIncomplete() ? noFirmwareNotice() : retryHelp();
 }
 
-// A restart refused: for a second chip without complete firmware, the way on is the installation
+// A restart refused: why, where the second chip is the reason
 function refusedNotice() {
-	return S().c7?.secondStopped ? noFirmwareNotice("flash.second.stopped") : stoppedNotice();
+	const second = S().c7?.second;
+	if (second === "stopped") return noFirmwareNotice("flash.second.stopped");
+	return second === "unknown" && !S().c7.stub?.mayBeIncomplete() ? notice(t("flash.second.unknown"), "action") : stoppedNotice();
 }
 
 // Leave loader mode: the chip restarts into whatever firmware is in flash. The session forgets its loader and cable.
 // Never a radio whose application's start sector reads blank (an install stopped part way), nor one whose state can't
 // be read (fails closed), nor one whose second chip has no complete firmware: false then, nothing sent
 async function restartRadio() {
-	if (S().c7.secondStopped) return false;
-	const st = S().c7.stub;
-	if (st) {
+	if (S().c7.stub) {
 		try {
-			await st.restartFirmware(C().app_start);	// the one way out of the loader: refused unless committed
+			await restartAll();
 		} catch (e) {
-			if (!st.resetSent) return false;	// refused, or the state could not be read: nothing sent
-			/* the reset itself may not come back: the radio may be gone already */
+			return false;	// refused, or the state could not be read: nothing sent
 		}
 	}
-	S().c7.waits = secondWaitsText();
 	await dropC7();
 	return true;
 }
@@ -1127,11 +1181,12 @@ async function restartRadio() {
 function refusedRestartActions(retry) {
 	const install = button(t("flash.task.install"), () => {
 		S().task = "install";
-		S().step = 0;
+		S().step = ctx.stepsFor()[0] === "radio" ? 1 : 0;	// the radio is known: no other one can be picked by mistake
 		ctx.render();
 	}, { primary: true });
 	// only an installation changes a second chip that stopped part way
-	return S().c7?.secondStopped ? [install] : [button(t("flash.c7.connect.try_again"), () => retry(), { quiet: true }), install];
+	const again = button(t("flash.c7.connect.try_again"), () => retry(), { quiet: true }), second = S().c7?.second;
+	return second === "stopped" ? [install] : second === "unknown" ? [again, button(t("flash.nav.finish"), () => ctx.reset(), { primary: true })] : [again, install];
 }
 
 // after: what the task records before the step is drawn again (the backup task's finished screen). wrong: the radio is
@@ -1169,6 +1224,13 @@ export function connectView() {
 // parts it gives; c.calFound: whether a copy is the calibration. A data flash radio's is the page the stock codeplug area
 // names (c.calArea keeps that area for a backup without the whole data memory); a NAND radio's are the two sectors its
 // profile names, each a copy when it starts with the profile's magic.
+// Whether an install gets its codec without the program memory: from the radio's codec slot, or one this browser kept
+async function codecKnown(slot) {
+	if (await c7.parseSlot(C(), boardId(), slot)) return true;
+	for (const id of [boardId(), ...c7.codecDonors(C(), boardId())]) if (await getBlob(store("slot", id))) return true;
+	return false;
+}
+
 async function readCalibration(c, prog) {
 	const progress = (d, n) => prog.set(d, n, t("flash.c7.check.cal"));
 	const lay = calLayout();
@@ -1389,6 +1451,13 @@ export function checkView() {
 			await quiet(c);
 			const st = c.stub;
 			let t0 = performance.now();
+			// firmware that an installation left incomplete is no backup worth stopping a repair for: it is read only when the
+			// codec is known from nowhere else, and a read that fails doesn't end the step. Never the original firmware
+			const half = want.progmem && !skipFirmware && !original && !(await st.committed(C().app_start));
+			if (half) {
+				c.slot = await st.dump("progmem", lay.slot[0], lay.slot[1], { signal: left.signal, onRetry: retrying, progress: bar(t("flash.c7.check.slot")) });
+				skipFirmware = await codecKnown(c.slot);
+			}
 			if (want.progmem && !skipFirmware) {
 				say("progmem", "run", t("flash.c7.check.reading"));
 				reading = canSkip ? new AbortController() : null;
@@ -1400,10 +1469,10 @@ export function checkView() {
 						c.rate = s.wire / Math.max(0.5, (performance.now() - t0) / 1000);
 					} });
 				} catch (e) {
-					if (!reading?.signal.aborted || left.signal.aborted) throw e;
-					skipFirmware = true;	// stopped by the user: on to the stock file
-					c.skippedFirmware = true;
-					diag.note("firmware read stopped for the stock file");
+					if (left.signal.aborted || !(half || reading?.signal.aborted)) throw e;
+					skipFirmware = true;	// stopped by the user, or incomplete and unreadable: on to the stock file
+					if (reading?.signal.aborted) c.skippedFirmware = true;
+					diag.note(reading?.signal.aborted ? "firmware read stopped for the stock file" : "incomplete firmware not read");
 					c.progmem = null;
 					await st.drain();
 				} finally {
@@ -1417,8 +1486,8 @@ export function checkView() {
 				say("progmem", "ok", t("flash.c7.check.progmem_done", { sha: (await sha256(c.progmem)).slice(0, 12) }));
 			} else {
 				say("progmem", "run", t("flash.c7.check.reading_slot"));
-				c.slot = await st.dump("progmem", lay.slot[0], lay.slot[1], { signal: left.signal, onRetry: retrying, progress: bar(t("flash.c7.check.slot")) });
-				say("progmem", "skip", t(skipFirmware ? "flash.c7.check.progmem_stock" : "flash.c7.check.progmem_skipped"));
+				c.slot = (half && c.slot) || await st.dump("progmem", lay.slot[0], lay.slot[1], { signal: left.signal, onRetry: retrying, progress: bar(t("flash.c7.check.slot")) });
+				say("progmem", "skip", t(half ? "flash.c7.check.progmem_incomplete" : skipFirmware ? "flash.c7.check.progmem_stock" : "flash.c7.check.progmem_skipped"));
 			}
 			if (want.q128) {
 				say("q128", "run", t("flash.c7.check.reading"));
@@ -1427,10 +1496,19 @@ export function checkView() {
 				c.nandEcc = st.ecc;
 				say("q128", "ok", t("flash.c7.check.q128_done", { sha: (await sha256(c.q128)).slice(0, 12) }));
 			} else say("q128", "skip", t("flash.c7.check.q128_skipped"));
-			if (want.cal || want.q128) {
+			// the program memory holds a copy of the calibration: without it the calibration is read by itself
+			let calFailed = null;
+			if (want.cal || want.q128 || (half && !c.progmem && hasCal())) {
 				say("cal", "run", t("flash.c7.check.reading"));
-				await readCalibration(c, prog);
-				say("cal", c.calFound ? "ok" : "bad", !c.calFound ? t("flash.c7.check.cal_missing")
+				try {
+					await readCalibration(c, prog);
+				} catch (e) {
+					if (!half || left.signal.aborted) throw e;
+					calFailed = e;
+					c.log.add(`the calibration was not read: ${e.message}`);
+				}
+				if (calFailed) say("cal", "bad", t("flash.c7.check.cal_failed"));
+				else say("cal", c.calFound ? "ok" : "bad", !c.calFound ? t("flash.c7.check.cal_missing")
 					: c.calMissing ? t("flash.c7.check.cal_one_copy", { where: t(`flash.c7.cal_where_${c.calMissing}`) }) : t("flash.c7.check.cal_done"));
 			} else say("cal", "skip", t("flash.c7.check.q128_skipped"));
 			prog.set(1, 1, t("flash.c7.check.done"));
@@ -1455,7 +1533,7 @@ export function checkView() {
 				if (c.analysis.codec) await putBlob(store("slot"), c7.slotBytes(C(), boardId(), c.analysis.codec));
 				await saveBundle();
 				say("saved", "ok", t(kept ? "flash.c7.check.saved_both" : "flash.c7.check.saved_download", { name: c.backupName }));
-			} else if (c.q128 || (c.analysis.notRead && c.calCopies)) {
+			} else if (c.q128 || ((c.analysis.notRead || half) && c.calCopies?.length)) {
 				// what was read is saved even without the program memory: the data memory chosen, or the calibration
 				await saveBundle();
 				say("saved", "ok", t("flash.c7.check.saved_as", { name: c.backupName }));
@@ -1863,7 +1941,7 @@ function writeOne() {
 			return chainToSecond(c);
 		}
 		try {
-			await c.stub.restartFirmware(C().app_start);	// read from the radio first: never a restart without firmware
+			await restartAll();	// read from the radio first: never a restart without firmware
 		} catch (e) {
 			if (!c.stub.resetSent) {
 				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
@@ -1873,8 +1951,6 @@ function writeOne() {
 				return;
 			}
 		}
-		// the second SoC: the first's stub takes the cable back and restarts too
-		if (c.passing && !(await endPass())) c.log.add("the main chip's loader did not take the cable back: switch the radio off and on");
 		c.resetAt = Date.now();
 		await busy(false);
 		ctx.next();
@@ -2131,7 +2207,7 @@ function backupDoneView() {
 		ctx.render();
 	};
 	out.append(panel(t("flash.backup.task_title", { name: S().radio.name }),
-		notice(t("flash.c7.backup.done", { name: c.backupName }), "ok"), notice(c.waits || t("flash.c7.backup.restarted"), c.waits ? "action" : "info"),
+		notice(t("flash.c7.backup.done", { name: c.backupName }), "ok"), notice(t("flash.c7.backup.restarted"), "info"),
 		h("p", {}, t("flash.c7.backup.next"))));
 	const rfoundry = c.rfoundry || c.analysis?.firmware === "rfoundry";
 	S().forward([button(t("flash.task.install"), go("install"), { quiet: true }), rfoundry ? button(t("flash.task.update"), go("update"), { quiet: true }) : null,
@@ -2306,7 +2382,7 @@ export function restoreView() {
 		await sleep(1200);
 		let restarted = true;
 		try {
-			await c.stub.restartFirmware(C().app_start);	// read from the radio first: never a restart without firmware
+			await restartAll();	// read from the radio first: never a restart without firmware
 		} catch (e) {
 			if (!c.stub.resetSent) {
 				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);

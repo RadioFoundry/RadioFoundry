@@ -179,7 +179,7 @@ export function clockMhz(at, grain = CLOCK_GRAIN) {
 	return agree.length === 1 ? agree[0] : null;
 }
 // The rx2 link's STUB frame (docs/spec/rx2-link.md 2): the second SoC's RadioFoundry starts its BL2
-export const RX2_STUB = 0x05, RX2_STUB_MAGIC = 0x53545542;
+export const RX2_HELLO_REQ = 0x01, RX2_HELLO = 0x81, RX2_STUB = 0x05, RX2_STUB_MAGIC = 0x53545542;
 export function rx2Frame(type, seq, payload) {
 	const body = concat(new Uint8Array([payload.length, type, seq]), payload);
 	const c = crc16(body);
@@ -220,7 +220,9 @@ const BURST_GAP = 15, GROUP_QUIET = 300, GARBLED_MIN = 2, GARBLED_APART = [25, 3
 // count, and the ROM's 48 ms must be covered however late the greeting shows here (hardware-dm32.md 13.3)
 export const ROM_REPEAT = 30, ROM_REPEAT_AFTER = 150;
 // How long a wait for a quiet line lasts at most, in ms (Stub.drain)
-export const limits = { drain: 8000 };
+// quiet: how long the line must be silent after a damaged frame before a read asks again, by the tries in a row that
+// failed. A stream can stall for over a second and go on; bytes that come late would pass for the next answer
+export const limits = { drain: 8000, quiet: [1500, 3000] };
 // memory: SSI base, the GPIO chip select (the data flash's is PTA18), size. A radio's data memory is either the SPI NOR
 // flash (q128) or an SPI NAND on the same bus and chip select (nand): the universal stub reads the NAND's 2 KB pages
 // without their spare bytes, two to a 4 KB sector, when a read or checksum request carries NAND_FLAG and the stub was
@@ -630,8 +632,24 @@ export class Stub {
 		return false;
 	}
 
-	// Whether a boot ROM's greeting, or a BL2's, is among what came in
-	greeted() { return find(this.s.buf, ROM_HELLO) >= 0; }
+	// After passTo({ask}): whether RadioFoundry runs on the second SoC, which answers HELLO_REQ with HELLO
+	// (docs/spec/rx2-link.md 2): true, null when a BL2 greets instead, or false. Silence says nothing about it
+	async secondRuns(ms) {
+		for (let k = 0; k < 2; k++) {
+			await this.s.write(rx2Frame(RX2_HELLO_REQ, 0, new Uint8Array(0)));
+			let got = [];
+			for (const until = Date.now() + ms / 2; Date.now() < until;) {
+				got = got.concat([...await this.readExact(1, 20)]);
+				if (find(new Uint8Array(got), ROM_HELLO) >= 0) return null;
+				for (let i = 0; i + 7 <= got.length; i++) {
+					const end = i + 7 + got[i + 2];
+					if (got[i] !== 0xA5 || got[i + 1] !== 0x5A || got[i + 3] !== RX2_HELLO || got.length < end) continue;
+					if (rx2Frame(RX2_HELLO, got[i + 4], new Uint8Array(got.slice(i + 5, end - 2))).every((b, j) => b === got[i + j])) return true;
+				}
+			}
+		}
+		return false;
+	}
 
 	// The UART this loader listens on, from the settings block in its RAM: which of a radio's two SoCs it runs on
 	// (univForBoard names the second one's). 0: any of them; null: an older loader, or a block that can't be read
@@ -784,7 +802,7 @@ export class Stub {
 			await this.request(OP_PASS, concat(be32(bridge.uart), be32(PASS_IDLE_MS), be32(PASS_GUARD_MS)), { retries: 0 });
 		} catch (e) {
 			if (e.status) this.passing = false;
-			throw e.status ? Object.assign(new StubError("the loader on the radio's main chip is older and cannot reach the second one: reload the page"), { older: true }) : e;
+			throw e.status ? new StubError("the loader on the radio's main chip is older and cannot reach the second one: reload the page") : e;
 		}
 		this.log("the loader passes the cable to the second chip");
 		await this.passRate(hz);
@@ -925,14 +943,19 @@ export class Stub {
 		const frame = concat(new Uint8Array([0x02, op, payload.length >> 8, payload.length & 0xFF, sum8(payload), 0x03]), payload);
 		let why = "";
 		for (let attempt = 0; attempt <= retries; attempt++) {
+			let late = false;	// a reply came in part: the rest may still come
 			this.s.clear();
 			await this.s.write(frame);
 			const hdr = await this.readExact(6, timeout);
-			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) why = `no or malformed reply header, ${this.came(hdr)}`;
+			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) {
+				why = `no or malformed reply header, ${this.came(hdr)}`;
+				late = hdr.length > 0;
+			}
 			else {
 				const n = (hdr[2] << 8) | hdr[3];
 				const body = await this.readExact(n, 500 + n * 0.2);
-				if (body.length !== n) why = `reply short (${body.length} of ${n} bytes)`;
+				late = body.length !== n;
+				if (late) why = `reply short (${body.length} of ${n} bytes)`;
 				else if (sum8(body) !== hdr[4]) why = "reply checksum";
 				else if (hdr[1] === OK) return body;
 				else if (hdr[1] === BADSUM) why = "the radio saw a bad request checksum";
@@ -947,7 +970,7 @@ export class Stub {
 			this.retried++;
 			if (attempt < retries) {
 				this.log(`op 0x${op.toString(16)}: ${why}, again (${attempt + 1} of ${retries})`);
-				await sleep(20);
+				await (late ? this.drain(150 * (attempt + 1)) : sleep(20));
 			}
 		}
 		throw Object.assign(new StubError(`op 0x${op.toString(16)}: no clean reply after ${retries + 1} tries (${why})`), { transport: true });
@@ -1147,7 +1170,7 @@ export class Stub {
 		let sa = from, fails = 0, want = compress;
 		while (sa < to) {
 			if (signal?.aborted) throw new StubError("stopped");
-			const count = Math.min(PACK, (to - sa) / SECTOR);
+			const count = fails ? 1 : Math.min(PACK, (to - sa) / SECTOR);	// one at a time after a damaged frame: less left over
 			try {
 				for await (const { crc, method, data } of this.sectors(m, sa, count, want, ecc)) {
 					const sec = unpack(crc, method, data);
@@ -1180,7 +1203,7 @@ export class Stub {
 				this.log(`0x${sa.toString(16)}: ${e.message}, resuming here (${fails} of ${this.retries})`);
 				// the first retry is routine; from the second the user is told, and the next good sector clears it (progress)
 				if (fails >= 2) onRetry(fails, this.retries, sa);
-				await this.drain();
+				await this.drain(limits.quiet[Math.min(fails, limits.quiet.length) - 1]);
 				want = compress && fails < 2;
 			}
 		}

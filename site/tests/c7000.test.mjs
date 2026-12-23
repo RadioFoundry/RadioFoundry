@@ -1600,3 +1600,14 @@ test("a missing header says whether the line was dead or carried something else"
 	await assert.rejects(st.readFrame(5), /no or malformed frame header, 8 bytes came: a5 5a 01 02 03 04$/);
 	await assert.rejects(st.request(0x01, new Uint8Array(0), { retries: 0, timeout: 5 }), /\(no or malformed reply header, nothing came\)$/);
 });
+
+test("a read whose line goes silent in mid-frame: the late rest never passes for the next answer", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const lines = [], s = await mainStub(r);
+	s.log = (l) => lines.push(l);
+	r.faults.stall = [2600];	// longer than a frame's time limit and the pause that once counted as quiet
+	const got = await s.dump("progmem", 0x1000, 0x9000);
+	assert.ok(equal(got, r.progmem.subarray(0x1000, 0x9000)));
+	assert.equal(lines.filter((l) => /resuming here/.test(l)).length, 1, lines.join("\n"));
+});

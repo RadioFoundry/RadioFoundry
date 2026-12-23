@@ -1336,6 +1336,8 @@
  "flash.c7.check.progmem_done": "salvata e verificata",
  "flash.c7.check.progmem_skipped": "non necessaria (è stato letto solo il codec)",
  "flash.c7.check.progmem_stock": "non letta (il codec viene dal tuo file firmware originale)",
+ "flash.c7.check.progmem_incomplete": "non salvata. Un'installazione precedente si è fermata a metà, quindi il firmware della radio è incompleto e non vale la pena conservarlo.",
+ "flash.c7.check.cal_failed": "non è stato possibile leggerla, quindi questo backup non la contiene. L'installazione non modifica la calibrazione della radio.",
  "flash.c7.check.q128_done": "salvati e verificati",
  "flash.c7.check.q128_skipped": "non letti",
  "flash.c7.check.done": "Completato",
@@ -1423,7 +1425,7 @@
  "flash.second.bridge.no_ack": "Il ricevitore B ha smesso di ricevere l'aggiornamento, di solito per un collegamento del cavo allentato. Spingi a fondo lo spinotto nel jack e collega il cavo direttamente al computer anziché a un hub. Poi scegli Riprova.",
  "flash.second.bridge.failed_iap": "Se il ricevitore B esegue ancora il firmware originale, non può rispondere attraverso il ricevitore A. Per installare RadioFoundry sul ricevitore B la prima volta, scegli Usa modalità aggiornamento di fabbrica.",
  "flash.second.bridge.second_down": "Il ricevitore A esegue RadioFoundry, ma il ricevitore B non gli risponde.",
- "flash.second.bridge.second_down_iap": "Molto probabilmente il ricevitore B esegue ancora il firmware originale. Per installarvi RadioFoundry la prima volta, scegli Usa modalità aggiornamento di fabbrica, che usa lo stesso cavo. Gli aggiornamenti successivi passano attraverso il ricevitore A.",
+ "flash.second.bridge.second_down_iap": "Se RadioFoundry non è mai stato installato sul ricevitore B, scegli Usa modalità aggiornamento di fabbrica, che usa lo stesso cavo. Se un'installazione sul ricevitore B si è fermata a metà, scegli Prova attraverso il ricevitore A.",
  "flash.second.bridge.try_anyway": "Prova attraverso il ricevitore A",
  "flash.second.bridge.need_rfoundry_iap": "Se il ricevitore B esegue ancora il firmware originale, scegli Usa modalità aggiornamento di fabbrica per installarlo.",
  "flash.second.done.second_up": "Il ricevitore B esegue RadioFoundry ed è collegato al ricevitore A.",
@@ -2695,6 +2697,6 @@
  "flash.second.part.intro": "Questa radio si installa in due parti. Prima si esegue il backup del ricevitore A e lo si programma. Poi il backup e la programmazione del ricevitore B partono automaticamente.",
  "flash.second.part.first": "Ricevitore A",
  "flash.second.stopped": "Al momento il ricevitore B non ha un firmware completo. Il caricatore dell'installazione è ancora in esecuzione sulla radio e la mantiene alimentata. Lascia la radio accesa e collegata e scegli Installa per completare l'installazione.",
- "flash.second.waits": "Il ricevitore B non è stato riavviato. Spegni e riaccendi la radio per avviare entrambi i ricevitori. Se poi il ricevitore B non funziona, installa di nuovo RadioFoundry.",
+ "flash.second.unknown": "Questa pagina non ha potuto controllare il firmware del ricevitore B, quindi non può riavviare la radio. Spegni e riaccendi la radio per avviare entrambi i ricevitori. Se poi il ricevitore B non funziona, installa di nuovo RadioFoundry.",
  "flash.second.done.lead": "Ora questa pagina verifica che RadioFoundry sia in funzione su entrambi i ricevitori."
 }

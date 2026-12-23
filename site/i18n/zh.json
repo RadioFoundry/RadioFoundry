@@ -1336,6 +1336,8 @@
  "flash.c7.check.progmem_done": "已保存并校验",
  "flash.c7.check.progmem_skipped": "无需读取（只读取了编解码器）",
  "flash.c7.check.progmem_stock": "未读取（编解码器来自您的原始固件文件）",
+ "flash.c7.check.progmem_incomplete": "未保存。之前的安装中途停止，电台上的固件不完整，没有保留价值。",
+ "flash.c7.check.cal_failed": "无法读取，因此此备份中没有副本。安装不会更改电台上的校准数据。",
  "flash.c7.check.q128_done": "已保存并校验",
  "flash.c7.check.q128_skipped": "未读取",
  "flash.c7.check.done": "完成",
@@ -1423,7 +1425,7 @@
  "flash.second.bridge.no_ack": "接收机 B 停止接收更新，通常是因为线缆接触不良。请将插头完全插入插孔，并将线缆直接插到电脑上，不要通过集线器。然后选择“重试”。",
  "flash.second.bridge.failed_iap": "如果接收机 B 仍运行原始固件，接收机 B 无法通过接收机 A 应答。首次在接收机 B 上安装 RadioFoundry 时，请选择“使用工厂更新模式”。",
  "flash.second.bridge.second_down": "接收机 A 运行着 RadioFoundry，但接收机 B 没有响应接收机 A。",
- "flash.second.bridge.second_down_iap": "接收机 B 很可能仍在运行原始固件。首次在其上安装 RadioFoundry 时，请选择“使用工厂更新模式”，它使用同一根线缆。之后的更新会通过接收机 A 进行。",
+ "flash.second.bridge.second_down_iap": "如果接收机 B 从未安装过 RadioFoundry，请选择“使用工厂更新模式”，它使用同一根线缆。如果接收机 B 的安装曾中途停止，请选择“尝试通过接收机 A”。",
  "flash.second.bridge.try_anyway": "尝试通过接收机 A",
  "flash.second.bridge.need_rfoundry_iap": "如果接收机 B 仍运行原始固件，请选择“使用工厂更新模式”来安装它。",
  "flash.second.done.second_up": "接收机 B 正在运行 RadioFoundry，并已连接到接收机 A。",
@@ -2695,6 +2697,6 @@
  "flash.second.part.intro": "此电台分两部分安装。先备份并编程接收机 A，然后自动开始备份并编程接收机 B。",
  "flash.second.part.first": "接收机 A",
  "flash.second.stopped": "接收机 B 目前没有完整的固件。安装程序的加载器仍在电台上运行，并保持电台供电。请保持电台开机并连接，然后选择“安装”以完成安装。",
- "flash.second.waits": "接收机 B 未重新启动。请关闭电台再开机，以启动两个接收机。如果之后接收机 B 无法工作，请重新安装 RadioFoundry。",
+ "flash.second.unknown": "此页面无法检查接收机 B 的固件，因此无法重新启动电台。请关闭电台再开机，以启动两个接收机。如果之后接收机 B 无法工作，请重新安装 RadioFoundry。",
  "flash.second.done.lead": "接下来，本页面会确认两个接收机上的 RadioFoundry 都在运行。"
 }

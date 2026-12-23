@@ -52,7 +52,7 @@ import { concat, crc32, le32, sha256, sleep, u32le } from "./bytes.js";
 import { frame, parseFrames } from "./link.js";
 import { ACK, CAN, CRC_REQ, STX, EOT, START, ABORT, BLOCK, HEADER_BLOCK, xmodem } from "./bfloader.js";
 import { encodeBlock } from "./lz4.js";
-import { BRIDGE_EXIT, OP_PASS, RX2_STUB, RX2_STUB_MAGIC, rx2Frame, CRASH_BOOT_SOFT, CRASH_SOFT_MARK, STUB_MAGIC, SSI_PROG, SYS_SOFT_RSTN, TIMER2_VALUE, WDT_EN, ROM_FLAG, hasRomFlag, UCFG_UART, CABLE_UARTS } from "./stub.js";
+import { BRIDGE_EXIT, OP_PASS, RX2_HELLO, RX2_HELLO_REQ, RX2_STUB, RX2_STUB_MAGIC, rx2Frame, CRASH_BOOT_SOFT, CRASH_SOFT_MARK, STUB_MAGIC, SSI_PROG, SYS_SOFT_RSTN, TIMER2_VALUE, WDT_EN, ROM_FLAG, hasRomFlag, UCFG_UART, CABLE_UARTS } from "./stub.js";
 import { HIJACK, STUB_WINDOW, BUILDS, FLASH_BASE, buildTail, seriesOf } from "./usmart.js";
 import { rng, randomBytes } from "./fake.js";
 import { sigBytes } from "./c7000.js";
@@ -386,11 +386,13 @@ export class FakeC7000 {
 		// deafCable: nothing the host writes reaches the radio, while the radio is heard (a cable that holds the line);
 		// badWrite: how many of the next WRITEs (op 0x0E) leave a bit wrong in their sector; writeStatus: the status every
 		// WRITE answers instead (0x0F write protected, 0x0C flash busy too long), 0 = none; probeDamage: how many of the
-		// link check's frames (op 0x0E, flag 0x80) arrive damaged (the stub answers BADSUM); lostHellos: which of the next HELLOs get no answer (true, false, ...)
+		// link check's frames (op 0x0E, flag 0x80) arrive damaged (the stub answers BADSUM); lostHellos: which of the next HELLOs get no answer (true, false, ...);
+		// passStatus: what the next PASS requests get instead of a pass: a status, or null for no answer;
+		// stall: for how long (ms) the line goes silent in the middle of each next frame over 1000 bytes
 		this.iapLost = 0;
 		this.iapGarbled = 0;
 		this.faults = { iapRate: 0, flip: 0, misplace: [], silentAfterReset: false, romEcho: false, romNak: false, romAckHigh: false, slowCable: 0, deafCable: false, badWrite: 0,
-			writeStatus: 0, nandEcc: [], iapBlankCal: false, probeDamage: 0, lostHellos: [], ...faults };
+			writeStatus: 0, nandEcc: [], iapBlankCal: false, probeDamage: 0, lostHellos: [], passStatus: [], stall: [], ...faults };
 		this.rand = rng(11);
 		this.state = "off";		// off | rom | booting | firmware | stub | bfloader
 		this.inb = new Uint8Array(0);
@@ -450,6 +452,12 @@ export class FakeC7000 {
 		const off = this.iapOff();
 		if (off > IAP_SILENT) return;
 		if (off > IAP_CLEAN) bytes = bytes.map((b) => (++this.iapGarbled % IAP_GARBLE_EVERY ? b : b ^ 0x5A));
+		if (bytes.length > 1000 && this.faults.stall.length) {	// the first half, then nothing for that long, then the rest
+			const ms = this.faults.stall.shift(), half = bytes.length >> 1;
+			this.send(bytes.slice(0, half));
+			this.wireFree += ms;
+			return this.send(bytes.slice(half));
+		}
 		this.wireFree = Math.max(now, this.wireFree || 0) + (bytes.length * 1000) / (11520 * this.speed);
 		// each timer delivers the oldest frame: on a busy computer two timers can run in the wrong order, a cable can't
 		this.wire.push([this.gen, bytes]);
@@ -722,7 +730,12 @@ export class FakeC7000 {
 	// The second SoC's RadioFoundry behind the first SoC's PASS: the rx2 STUB frame starts its BL2. Nothing gets
 	// through with the UART's pins not routed, or to a second SoC without RadioFoundry
 	passed() {
-		const ib = this.inb, want = rx2Frame(RX2_STUB, 0, le32(RX2_STUB_MAGIC));
+		const ib = this.inb, want = rx2Frame(RX2_STUB, 0, le32(RX2_STUB_MAGIC)), hello = rx2Frame(RX2_HELLO_REQ, 0, new Uint8Array(0));
+		if (hello.every((b, i) => b === ib[i])) {	// RadioFoundry on the second SoC answers
+			this.inb = ib.slice(hello.length);
+			if (!this.rx2.stock) this.send(rx2Frame(RX2_HELLO, 0, new Uint8Array([1, 0x03, 0x41])));
+			return 1;
+		}
 		const at = ib.findIndex((b, i) => b === 0xA5 && ib[i + 1] === 0x5A);
 		if (at < 0 || ib.length < at + want.length) return 0;
 		const f = ib.slice(at, at + want.length);
@@ -1085,6 +1098,11 @@ export class FakeC7000 {
 			this.reply(OK, new Uint8Array(0));
 		} else if (op === OP_PASS && univ && this.stubPass && this.rx2 && !this.passUp) {
 			if (p.length !== 12) return this.reply(0x0B, new Uint8Array(0)), 1;
+			if (this.faults.passStatus.length) {
+				const st = this.faults.passStatus.shift();
+				if (st !== null) this.reply(st, new Uint8Array(0));
+				return 1;
+			}
 			this.reply(OK, new Uint8Array(0));
 			this.passUp = true;
 			this.passSaved = [this.loaded, this.stubCfg];

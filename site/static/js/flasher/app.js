@@ -557,9 +557,8 @@ function leftNotice(status, onRestarted) {
 	const L = S.now.left;
 	const restart = !L.committed ? null : button(t("flash.c7.connect.restart"), async () => {
 		restart.disabled = true;
-		let waits = null;
 		try {
-			if (L.restart) waits = await L.restart();	// on a programming cable
+			if (L.restart) await L.restart();	// on a programming cable
 			else {
 				const stub = await leftLoader(await connectSerial());
 				if (!stub) throw new Error(t("flash.c7.write.lost"));
@@ -567,14 +566,14 @@ function leftNotice(status, onRestarted) {
 				await dropSerial();
 			}
 			onRestarted();
-			status.replaceChildren(...[notice(t("flash.f4.guard_restarted"), "ok"), waits && notice(waits, "action")].filter(Boolean));
+			status.replaceChildren(notice(t("flash.f4.guard_restarted"), "ok"));
 		} catch (e) {
 			restart.disabled = false;
 			status.replaceChildren(errorNotice(errorText(e)));
 		}
 	}, { quiet: true });
 	return h("div", {}, h("div", { class: `notice ${L.committed ? "info" : "action"}` }, h("p", {}, h("b", {}, t("flash.f4.left_title"))),
-		h("p", {}, t(L.committed ? "flash.f4.left_text" : "flash.f4.left_incomplete")),
+		h("p", {}, t(L.committed ? "flash.f4.left_text" : L.unknown ? "flash.second.unknown" : "flash.f4.left_incomplete")),
 		L.restart || stubRoute() ? null : h("p", {}, t("flash.f4.left_no_codec"))), restart ? h("p", {}, restart) : null);
 }
 
@@ -1412,6 +1411,7 @@ function selectRadio(r, look = null) {
 	if (S.radio && (S.card || S.radio).id !== r.id) {
 		backend().release?.();	// takes the session with it: a new one can start before the old cable is closed
 		S.c7 = null;
+		S.secondOurs = false;
 		// another radio's backup is not this one's: its install backs up again and brings back no channels of the other
 		S.backupDone = false;
 		S.backupParts = [];

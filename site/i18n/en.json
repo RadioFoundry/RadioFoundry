@@ -1336,6 +1336,8 @@
  "flash.c7.check.progmem_done": "saved and verified",
  "flash.c7.check.progmem_skipped": "not required (only the codec was read)",
  "flash.c7.check.progmem_stock": "not read (the codec comes from your stock firmware file)",
+ "flash.c7.check.progmem_incomplete": "not saved. An earlier installation stopped part way, so the firmware on the radio is incomplete and not worth keeping.",
+ "flash.c7.check.cal_failed": "could not be read, so this backup has no copy. The installation does not change the calibration on the radio.",
  "flash.c7.check.q128_done": "saved and verified",
  "flash.c7.check.q128_skipped": "not read",
  "flash.c7.check.done": "Complete",
@@ -1423,7 +1425,7 @@
  "flash.second.bridge.no_ack": "Receiver B stopped receiving the update, usually because of a loose cable connection. Push the plug fully into the jack and plug the cable directly into the computer rather than a hub. Then select Try Again.",
  "flash.second.bridge.failed_iap": "If receiver B still runs the original firmware, receiver B cannot answer through receiver A. To install RadioFoundry on receiver B the first time, select Use Factory Update Mode.",
  "flash.second.bridge.second_down": "Receiver A runs RadioFoundry, but receiver B does not respond to receiver A.",
- "flash.second.bridge.second_down_iap": "Receiver B most likely still runs the original firmware. To install RadioFoundry on receiver B the first time, select Use Factory Update Mode, which uses the same cable. Later updates go through receiver A.",
+ "flash.second.bridge.second_down_iap": "If RadioFoundry has never been installed on receiver B, select Use Factory Update Mode, which uses the same cable. If an installation on receiver B stopped part way, select Try Through Receiver A.",
  "flash.second.bridge.try_anyway": "Try Through Receiver A",
  "flash.second.bridge.need_rfoundry_iap": "If receiver B still runs the original firmware, select Use Factory Update Mode to install RadioFoundry.",
  "flash.second.done.second_up": "Receiver B is running RadioFoundry and connected to receiver A.",
@@ -2695,6 +2697,6 @@
  "flash.second.part.intro": "This radio installs in two parts. Receiver A is backed up and programmed first. Receiver B's backup and programming then start automatically.",
  "flash.second.part.first": "Receiver A",
  "flash.second.stopped": "Receiver B has no complete firmware right now. The installer's loader still runs on the radio and keeps the radio powered. Leave the radio on and connected, and select Install to finish the installation.",
- "flash.second.waits": "Receiver B did not restart. Turn the radio off and on again to start both receivers. If receiver B does not work afterwards, install RadioFoundry again.",
+ "flash.second.unknown": "This page could not check the firmware of receiver B, so this page cannot restart the radio. Turn the radio off and on to start both receivers. If receiver B does not work afterwards, install RadioFoundry again.",
  "flash.second.done.lead": "Next, this page confirms that RadioFoundry is running on both receivers."
 }
