@@ -1961,9 +1961,11 @@ settingsTest: settingsTest.c $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/set
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_RADIO_DETOUR=1 -o $@ settingsTest.c $(STORE)
 
 run: run-settings
-run-settings: settingsTest spiNorTest spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest nandStoreTest
+run-settings: settingsTest spiNorTest dataFlashStm32Test dataFlashHrc7000Test spiNandTest spiNandLutTest spiNandBbtTest nandSectorsTest nandBlocksTest nandStoreTest
 	./settingsTest
 	./spiNorTest
+	./dataFlashStm32Test
+	./dataFlashHrc7000Test
 	./spiNandTest
 	./spiNandLutTest
 	./spiNandBbtTest
@@ -2013,6 +2015,23 @@ spiNorTest: spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c $(ROOT)/drivers
             $(ROOT)/drivers/bus/spi_bus.h $(STORE) $(wildcard $(CORE)/storage/*.h $(CORE)/settings/*.h)
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c \
 		$(CORE)/storage/storage.c $(CORE)/settings/settings.c
+
+# The same model under each platform's data flash file, as a radio starts: settings, codeplug and factory calibration on
+# parts of every maker, and nothing written to a chip that isn't accepted
+TESTS   += dataFlashStm32Test dataFlashHrc7000Test
+DATA_FLASH := dataFlashTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.c $(CORE)/storage/storage.c $(CORE)/settings/settings.c
+DATA_FLASH_DEPS := spiNorTest.c $(ROOT)/drivers/flash/spi_nor/spi_nor.h $(ROOT)/drivers/flash/flash_parts.h \
+                   $(wildcard stubs/data_flash/*.h $(CORE)/storage/*.h $(CORE)/settings/*.h)
+
+dataFlashStm32Test: $(DATA_FLASH) $(ROOT)/platform/stm32f4/spi_flash/spi_flash.c \
+                    $(ROOT)/boards/uv380_family/calibration_uvf.c $(DATA_FLASH_DEPS)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Istubs/data_flash -I$(ROOT)/platform/stm32f4 -I$(ROOT)/boards/uv380_family -I. \
+		-Wshadow -o $@ $(filter-out spiNorTest.c,$(filter %.c,$^))
+
+dataFlashHrc7000Test: $(DATA_FLASH) $(ROOT)/platform/hrc7000/flash_spi0.c \
+                      $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(DATA_FLASH_DEPS)
+	$(CC) $(CFLAGS) -DTEST_HRC7000=1 -I$(ROOT)/hal -Istubs/data_flash -include stubs/data_flash/platform.h -I. \
+		-Wshadow -o $@ $(filter-out spiNorTest.c,$(filter %.c,$^))
 
 # The SPI NAND driver against a model of the chip at the bus: ID, page reads through the cache, ECC status, bad-block
 # marks, a chip that stays busy or doesn't answer; program loads, internal data moves, erase, the block lock, the write
