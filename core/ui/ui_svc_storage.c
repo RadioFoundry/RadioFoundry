@@ -1577,8 +1577,8 @@ bool ui_svc_zone_pending(void)
 
 #if CONFIG_DMR
 // The stored contact with this ID and kind becomes the channel's talk target, whatever its scope: the one a call to the
-// number takes its timeslot from (dmr_target_request). Searching the contacts reads up
-// to 1024 records, so it is part of the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
+// number takes its timeslot from (dmr_target_request). Searching the contacts reads up to 1024 records, so it is part of
+// the job too. Until it is done the target is a temporary one (ui_svc_talk_to)
 static void save_target_job(void *ctx)
 {
 	(void)ctx;

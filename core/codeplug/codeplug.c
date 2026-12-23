@@ -1699,7 +1699,8 @@ static void systems_read(void)
 	storage_unlock();
 }
 
-// After systems_read(): the modes of a scope value, 0 when it is no scope: 0x00, 0xFF, a reserved value or a system that doesn't exist
+// After systems_read(): the modes of a scope value, 0 when it is no scope: 0x00, 0xFF, a reserved value or a system that
+// doesn't exist
 static uint8_t scope_modes(uint8_t scope)
 {
 	if (scope <= CONTACT_SCOPE_ALL) {
@@ -1777,7 +1778,6 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 	systems_read();
 	return contact_read(index, out);
 }
-
 
 static __attribute__((noinline)) bool contacts_scan(codeplug_contact_fn fn, void *ctx)
 {
