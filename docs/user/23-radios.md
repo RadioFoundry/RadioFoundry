@@ -359,7 +359,7 @@ hear the radio.
 
 ### MD-380 power switch
 
-As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it turn off through the battery line. Whether auto
+The power switch is on the volume knob. RadioFoundry detects that the knob is off from the battery voltage. Whether auto
 power off can cut the power while the knob is still on hasn't been checked.
 
 ### MD-380 display

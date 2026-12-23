@@ -19,6 +19,12 @@
 // critical)
 #define PWRSW_OFF_MV		5500
 
+// That knob's level now, from the battery reading in mV
+static inline bool pwrsw_battery_off(uint32_t battery_mv)
+{
+	return battery_mv < PWRSW_OFF_MV;
+}
+
 typedef struct {
 	uint8_t polls;		// at off, or pressed, this many polls in a row
 	bool released;		// the button was seen up since start-up

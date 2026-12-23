@@ -157,7 +157,7 @@ static int8_t volume(void)
 // The volume knob switch cuts the battery sense line (spec 10.4)
 static bool switch_off(void)
 {
-	return settled() && battery_now_mv() < PWRSW_OFF_MV;
+	return settled() && pwrsw_battery_off(battery_now_mv());
 }
 
 static void led(uint8_t which, bool on)

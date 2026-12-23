@@ -45,11 +45,13 @@ void power_latch_drop(void)
 void power_latch_off(bool knob)
 {
 	power_latch_drop();
-	for (;;) {
-		hal_delay_ms(POWER_OFF_STAY_MS);
-		// Off and still running: external power holds the supply, so restart into the charging screen. On again: the
-		// knob holds it, so start again (else the radio stays up, dark, for good)
-		if (board.power->switch_off() ? RFOUNDRY_CHARGE && board.power->switch_at_start : knob) {
+	hal_delay_ms(POWER_OFF_STAY_MS);
+	// Off and still running: external power holds the supply, so restart into the charging screen. On again, for as
+	// long as the rule asks: the knob holds it, so start again (else the radio stays up, dark, for good)
+	for (uint8_t on = 0;; hal_delay_ms(PWRSW_POLL_MS)) {
+		const bool off = board.power->switch_off();
+		on = off ? 0 : (uint8_t)(on + (on < PWRSW_KNOB_POLLS));
+		if (off ? RFOUNDRY_CHARGE && board.power->switch_at_start : knob && on >= PWRSW_KNOB_POLLS) {
 			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_POWER_OFF);
 		}
 	}

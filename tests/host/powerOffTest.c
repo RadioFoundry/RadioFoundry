@@ -158,6 +158,15 @@ static void test_latch_off(void)
 	reset(50, 0);
 	external = true;
 	CHECK(latch_off(true) == LEFT_END && !locked);
+	// A contact that bounces while external power holds the supply: one reading at on doesn't restart the radio
+	reset(50, 0);
+	external = true;
+	bounce_until = 10000;
+	CHECK(latch_off(true) == LEFT_END);
+	// A critical battery, the knob on: the supply stays held, and the radio doesn't start again
+	reset(0, 0);
+	external = true;
+	CHECK(latch_off(false) == LEFT_END);
 }
 
 int main(void)

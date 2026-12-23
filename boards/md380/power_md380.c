@@ -194,7 +194,7 @@ static uint8_t battery_pct(void)
 static int8_t volume(void)
 {
 	static const volume_pot_cal_t cal = { MD380_VOL_MIN, MD380_VOL_MID, MD380_VOL_MAX, 8 };
-	if (settled() && battery_now_mv() >= PWRSW_OFF_MV) {
+	if (settled() && !pwrsw_battery_off(battery_now_mv())) {
 		vol_pct = volume_pot_percent(&vol_pot, &cal, adc_read(CH_VOLUME));
 		md380_speaker_knob_mute(vol_pct == 0);
 	}
@@ -204,7 +204,7 @@ static int8_t volume(void)
 // The volume knob switch breaks the battery sense line while the latch holds the supply (hardware-md380.md 10.1)
 static bool switch_off(void)
 {
-	return settled() && battery_now_mv() < PWRSW_OFF_MV;
+	return settled() && pwrsw_battery_off(battery_now_mv());
 }
 
 static void led(uint8_t which, bool on)

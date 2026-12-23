@@ -64,10 +64,11 @@
 #define POWER_OFF_DEREG_MS	3000	// at most this long for the ARS deregistration (gotcha 7.4)
 
 // knob: the user switched off (or the battery is flat), so the supply is going away whatever happens; otherwise this
-// is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so
-static void power_off(bool knob)
+// is the UI's auto power off, and the knob may still hold the supply: then the radio carries on and says so.
+// switched: the knob itself, by the debounced rule (a sagging pack can read as off on a radio that senses the knob
+// through the battery line)
+static void power_off(bool knob, bool switched)
 {
-	const bool switched = knob && !RFOUNDRY_POWER_BUTTON && board.power->switch_off();	// not a critical battery
 	vTaskPrioritySet(NULL, START_TASK_PRIORITY);	// the last save before anything else
 	radio_req_ptt(false);		// stop any transmission first
 	radio_req_power_off();		// then what has to go out before the supply drops (ARS deregistration)
@@ -78,7 +79,7 @@ static void power_off(bool knob)
 	settings_flush();		// unsaved changes (the debounce hadn't run out yet)
 	board.display->set_backlight(0);
 	if (knob) {
-		power_latch_off(switched);
+		power_latch_off(switched && !RFOUNDRY_POWER_BUTTON);
 	}
 	power_latch_drop();
 	hal_delay_ms(POWER_OFF_STAY_MS);
@@ -197,10 +198,11 @@ static void startup_task(void *arg)
 		}
 #endif
 		accept_sync();
-		if (power_switched_off() || radio_power_off_wanted()) {
-			power_off(true);	// the knob, or the radio core after a long critical battery (battery_off_s)
+		const bool switched = power_switched_off();
+		if (switched || radio_power_off_wanted()) {
+			power_off(true, switched);	// the knob, or the radio core after a long critical battery (battery_off_s)
 		} else if (ui_app_power_off_due()) {
-			power_off(false);	// Settings > Power saving > Auto power off
+			power_off(false, false);	// Settings > Power saving > Auto power off
 		}
 	}
 }

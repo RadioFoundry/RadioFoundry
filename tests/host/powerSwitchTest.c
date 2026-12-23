@@ -71,9 +71,19 @@ static void test_times(void)
 	CHECK(feed(&button, BUTTON, true, 100 / PWRSW_POLL_MS));
 }
 
+// A knob sensed through the battery line: a flat pack still reads on, the broken line off
+static void test_battery_line(void)
+{
+	CHECK(!pwrsw_battery_off(6000));
+	CHECK(!pwrsw_battery_off(PWRSW_OFF_MV));
+	CHECK(pwrsw_battery_off(PWRSW_OFF_MV - 1));
+	CHECK(pwrsw_battery_off(0));
+}
+
 int main(void)
 {
 	test_knob();
+	test_battery_line();
 	test_knob_off_from_the_start();
 	test_button();
 	test_times();
