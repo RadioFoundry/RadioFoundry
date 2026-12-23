@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # The DB25-D PRO's registry entry (tools/boards.py, docs/dev/adding-a-radio.md): everything the tools, CI, the docs and
-# the web site know about this radio. Build facts stay in board.mk and config.mk, the memory layout in boards/db25d/fm_only.ld and
+# the web site know about this radio. Build facts stay in board.mk and config.mk, the memory layout in
 # boards/db25d/memory.ld.
 
 id = "db25d"
@@ -68,6 +68,10 @@ summary = """\
 FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings \
 storage work on the radio. The older FD6818 batches run the same image, untested on a radio. Open: the Retevis RT73."""
 release = "stable"
+
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 174592
 
 # The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's BL2 fills the sector at 0x0300C000
 # (board.mk BOOT_*), the application follows it, the codec slot is the other HR_C7000 boards' (boards/db25d/memory.ld). The web flasher (IAP

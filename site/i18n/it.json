@@ -349,6 +349,7 @@
  "screen.home_reply": "Home, risposta al chiamante",
  "screen.home_temporary": "Home, destinazione temporanea",
  "screen.home_vfo_entry": "VFO, digitazione di una frequenza",
+ "screen.home_vfo_entry_large_text": "VFO, digitazione di una frequenza, testo grande",
  "screen.home_vfo_dmr": "VFO, digitale (DMR)",
  "screen.home_copy_to_vfo": "Copia su VFO",
  "screen.home_vfo": "VFO",

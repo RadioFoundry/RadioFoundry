@@ -1454,6 +1454,16 @@ run-taskStack: taskStackTest
 	./taskStackTest
 .PHONY: run-taskStack
 
+# The RTOS heap's size (core/app/rtos_heap.h): every order of taking and freeing the blocks fits
+TESTS   += rtosHeapTest
+rtosHeapTest: rtosHeapTest.c $(CORE)/app/rtos_heap.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ rtosHeapTest.c
+
+run: run-rtosHeap
+run-rtosHeap: rtosHeapTest
+	./rtosHeapTest
+.PHONY: run-rtosHeap
+
 # The temperature sensors' framework: curves, the board's sensors read (core/app/temp.c, hal_temp.h)
 TEMPT   := tempTest.c $(CORE)/app/temp.c
 TESTS   += tempTest
@@ -1679,7 +1689,7 @@ HRC7    := $(ROOT)/drivers/modem/hrc7000
 TESTS   += fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest plugPttTest hrc7000DmrTest baofengCalTest chswitchTest
 
 fd6818Test: fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(ROOT)/drivers/rf/fd6818/fd6818.h $(SUBAUDIO)
-	$(CC) $(CFLAGS) -Wshadow -o $@ fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(SUBAUDIO)
+	$(CC) $(CFLAGS) -DCONFIG_P25=1 -Wshadow -o $@ fd6818Test.c $(ROOT)/drivers/rf/fd6818/fd6818.c $(RFBUS) $(ROOT)/drivers/rf/fd6818/fd6818_setup_b.c $(SUBAUDIO)
 
 st7567Test: st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c $(ROOT)/drivers/display/st7567/st7567.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ st7567Test.c $(ROOT)/drivers/display/st7567/st7567.c
@@ -1712,9 +1722,13 @@ hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
 
 # The HR_C7000 as an air interface provider and receive tap (drivers/modem/hrc7000/hrc7000_air.c) on a simulated
 # chip (the soft modem is the test's own stand-in: airSoftmodemTest covers the real one)
-TESTS   += hrc7000AirTest
-hrc7000AirTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
+TESTS   += hrc7000AirTest hrc7000AirPcmTest
+# The shaped transmit of 10.3 (BOARD_AIR_PCM_TX) off, then on with the real pulse filter
+hrc7000AirTest: CFLAGS += -DRFOUNDRY_AIR_PCM_TX=0
+hrc7000AirPcmTest: CFLAGS += -DRFOUNDRY_AIR_PCM_TX=1
+hrc7000AirPcmTest: $(CORE)/air/air_softmodem_tx.c
+hrc7000AirTest hrc7000AirPcmTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ $(filter %/air_softmodem_tx.c,$^) hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
 		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c
 
 # The HR_C7000 BS outbound (drivers/modem/hrc7000/hrc7000_bs.c, split duplex TX half), and the slot engine's suite again
@@ -1757,7 +1771,7 @@ baofengCalTest: baofengCalTest.c $(ROOT)/drivers/cal/baofeng/baofeng_cal.c $(ROO
 
 run: run-drivers
 run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPttTest chswitchTest plugPttTest hrc7000DmrTest hrc7000AirTest baofengCalTest rda5807mTest \
-             lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test
+             lis3dhTest hrc7000BsTest hrc7000DmrTestSplit ktamfmTest ili9341Test hrc7000AirPcmTest
 	./ili9341Test
 	./hrc7000BsTest
 	./ktamfmTest
@@ -1774,6 +1788,7 @@ run-drivers: fd6818Test st7567Test st7735Test st7789Test keymatrixTest sharedPtt
 	./plugPttTest
 	./hrc7000DmrTest
 	./hrc7000AirTest
+	./hrc7000AirPcmTest
 	./baofengCalTest
 	python3 -I $(ROOT)/tools/hrc7000_codec.py --self-test
 .PHONY: run-drivers
@@ -1872,6 +1887,12 @@ TESTS   += timeFoldTest
 timeFoldTest: timeFoldTest.c $(ROOT)/platform/cortexm/time_fold.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ timeFoldTest.c
 
+# The HR_C7000's small text search (platform/hrc7000/strstr.c) against the computer's own
+TESTS   += hrc7000StrstrTest
+
+hrc7000StrstrTest: hrc7000StrstrTest.c $(ROOT)/platform/hrc7000/strstr.c
+	$(CC) $(CFLAGS) -Wshadow -o $@ hrc7000StrstrTest.c
+
 # The HR_C7000 codec slot (platform/hrc7000/codec_slot.h): versions 1 and 2, the move, the refusals, and the slot
 # tools/hrc7000_codec.py writes (docs/spec/codec-placement.md)
 TESTS   += hrc7000CodecSlotTest
@@ -1881,7 +1902,8 @@ hrc7000CodecSlotTest: hrc7000CodecSlotTest.c $(ROOT)/platform/hrc7000/codec_slot
 
 run: run-platform
 run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest rfbusI2cTest hrc7000ClockTest hrc7000UartFormatTest hrc7000CodecSlotTest \
-		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest timeFoldTest div64Test rfbus3wTest
+		hrc7000IrqStallTest hrc7000UartIdleTest hrc7000UartBatchTest hrc7000RfburstTest hrc7000StrstrTest timeFoldTest \
+		div64Test rfbus3wTest
 	./bk4819Test
 	./at1141Test
 	./fd6818shTest
@@ -1894,6 +1916,7 @@ run-platform: bk4819Test at1141Test fd6818shTest superhetTest superhetChipsTest 
 	./hrc7000UartBatchTest
 	./hrc7000IrqStallTest
 	./hrc7000RfburstTest
+	./hrc7000StrstrTest
 	./timeFoldTest
 	./div64Test
 	./rfbus3wTest
