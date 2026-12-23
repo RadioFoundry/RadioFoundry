@@ -52,7 +52,7 @@ import { concat, crc32, le32, sha256, sleep, u32le } from "./bytes.js";
 import { frame, parseFrames } from "./link.js";
 import { ACK, CAN, CRC_REQ, STX, EOT, START, ABORT, BLOCK, HEADER_BLOCK, xmodem } from "./bfloader.js";
 import { encodeBlock } from "./lz4.js";
-import { BRIDGE_EXIT, OP_PASS, RX2_STUB, RX2_STUB_MAGIC, rx2Frame, CRASH_BOOT_SOFT, CRASH_SOFT_MARK, STUB_MAGIC, SSI_PROG, SYS_SOFT_RSTN, TIMER2_VALUE, WDT_EN, ROM_FLAG, hasRomFlag } from "./stub.js";
+import { BRIDGE_EXIT, OP_PASS, RX2_STUB, RX2_STUB_MAGIC, rx2Frame, CRASH_BOOT_SOFT, CRASH_SOFT_MARK, STUB_MAGIC, SSI_PROG, SYS_SOFT_RSTN, TIMER2_VALUE, WDT_EN, ROM_FLAG, hasRomFlag, UCFG_UART, CABLE_UART } from "./stub.js";
 import { HIJACK, STUB_WINDOW, BUILDS, FLASH_BASE, buildTail, seriesOf } from "./usmart.js";
 import { rng, randomBytes } from "./fake.js";
 import { sigBytes } from "./c7000.js";
@@ -752,7 +752,8 @@ export class FakeC7000 {
 		this.state = "stub";
 		this.led = "slow";
 		this.inb = new Uint8Array(0);
-		this.reply(OK, new Uint8Array([1]));
+		if (this.faults.exitReplyLost > 0) this.faults.exitReplyLost--;
+		else this.reply(OK, new Uint8Array([1]));
 	}
 
 	// The original firmware's debug console: "@AT", a filler byte, the text, CR LF. The reply, then the application's
@@ -1053,6 +1054,7 @@ export class FakeC7000 {
 			if (p.length !== 16) return this.reply(0x0B, new Uint8Array(0)), 1;
 			this.configs.push(p);
 			this.stubCfg = { board: p[12], flags: p[13] };
+			if (p[14] === 3 && !u32le(this.loaded, UCFG_UART)) this.loaded.set(le32(CABLE_UART), UCFG_UART);	// the UART it came in on
 			this.ledPins.add(p[10]).add(p[11]);
 			this.reply(OK, new Uint8Array(0));
 		} else if (op === 0x01) this.reply(OK, concat(new TextEncoder().encode("C7STUB"), new Uint8Array([1, 0x04, 0x08]), le32(0x10000)));

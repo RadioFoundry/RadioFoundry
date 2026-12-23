@@ -540,7 +540,7 @@ test("beta notice: once per session and again after 12 hours; storage that throw
 // ---- leaving loader mode (#352, #353), against the simulated radio
 
 const { FakeC7000, c7000Simulation } = await import("../static/js/flasher/fakec7000.js");
-const { Stub, stubImages } = await import("../static/js/flasher/stub.js");
+const { Stub, stubImages, CABLE_UART } = await import("../static/js/flasher/stub.js");
 const stubImage = stubImages(json("c7000-stub.json"));
 
 // A radio whose loader runs already, as after a backup interrupted by a cable pull or a closed tab
@@ -1308,7 +1308,7 @@ for (const [at, lost] of [["answered", 0], ["greeting", 0], ["answered", 2]]) te
 	await until(() => box.textContent, () => Array.isArray(forwards.at(-1)));
 	assert.deepEqual(forwards.at(-1).map((b) => b.textContent), ["Restart Radio", "Continue"]);
 	assert.ok(r.events.includes("pass exit") && !r.passUp);
-	assert.equal(await state.c7.stub.listensOn(), 0);
+	assert.equal(await state.c7.stub.listensOn(), CABLE_UART);
 	assert.equal(state.c7.stub.configured.id, BOARDS[FIRST].stub_board.id);
 	assert.equal(r.loaded.length, r.passSaved[0].length, "no loader went to the second SoC");
 	// only the first SoC restarts: the second one waits in its BL2 until the radio is switched off
@@ -1446,8 +1446,9 @@ test("a pass left on with nothing behind it that answers: the radio is named all
 test("the second SoC's loader answers while the exit sequence is lost: never taken for the first SoC's", async (t) => {
 	const { r, main } = await twoChips(t, { at: "loader", left: true });
 	r.faults.exitsLost = 2;
+	r.faults.exitReplyLost = 1;	// the first SoC's loader is told by the UART it holds
 	assert.equal(await main.passExit(), true);
-	assert.equal(await main.listensOn(), 0);
+	assert.equal(await main.listensOn(), CABLE_UART);
 	assert.ok(!r.passUp);
 });
 
