@@ -49,7 +49,7 @@ enum {
 };
 
 // DL_CMD_DSTAR operations (first payload byte; docs/spec/debuglink.md 3.34)
-#define DL_DSTAR_OP_UR		0u	// mode u8 (radio_dstar_ur_t), for a link the reflector and module as text -> none
+#define DL_DSTAR_OP_UR		0u	// mode u8 (radio_dstar_ur_t), for a link or a routing field its text -> none
 
 // DL_CMD_BT operations (first payload byte; docs/spec/debuglink.md 3.32)
 #define DL_BT_OP_AT		0u	// the line's text, no CR LF -> none (busy: one still waits). Over the cable only

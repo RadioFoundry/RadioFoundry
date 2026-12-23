@@ -64,8 +64,9 @@ void debuglink_view_dstar(bool counters, const radio_view_t *v, dl_text_t *t)
 	radio_dstar_sends(&x);
 	dl_text(t, "dstar.tx_my=%s\ndstar.tx_suffix=%s\ndstar.tx_ur=%s\ndstar.tx_rpt1=%s\ndstar.tx_rpt2=%s\n", x.my,
 		x.suffix, x.ur, x.rpt1, x.rpt2);
-	dl_text(t, "dstar.ur_mode=%s\ndstar.tx_repeater=%u\n",
-		d->ur_mode < sizeof(ur_modes) / sizeof(ur_modes[0]) ? ur_modes[d->ur_mode] : "?", d->tx_repeater);
+	dl_text(t, "dstar.ur_mode=%s\ndstar.tx_repeater=%u\ndstar.route_temp=%u\n",
+		d->ur_mode < sizeof(ur_modes) / sizeof(ur_modes[0]) ? ur_modes[d->ur_mode] : "?", d->tx_repeater,
+		d->route_temp);
 	dl_text(t, "dstar.begins=%u\ndstar.begin_fails=%u\ndstar.rx_calls=%u\ndstar.tx_calls=%u\ndstar.tx_filler=%u\n",
 		(unsigned)c.begins, (unsigned)c.begin_fails, (unsigned)c.air.rx_calls, (unsigned)c.air.tx_calls,
 		(unsigned)c.air.tx_filler);
@@ -81,7 +82,7 @@ size_t debuglink_cmd_dstar(const uint8_t *req, uint16_t len, uint8_t *out)
 	char ref[RADIO_DSTAR_CALL + 1] = { 0 };
 
 	out[0] = DL_ST_BAD_ARG;
-	if (len >= 2 && len <= 2u + RADIO_DSTAR_CALL && req[0] == DL_DSTAR_OP_UR && req[1] <= RDSTAR_UR_INFO) {
+	if (len >= 2 && len <= 2u + RADIO_DSTAR_CALL && req[0] == DL_DSTAR_OP_UR && req[1] <= RDSTAR_RPT2) {
 		memcpy(ref, &req[2], len - 2u);
 		radio_req_dstar_ur(req[1], ref);
 		out[0] = DL_ST_OK;

@@ -176,8 +176,9 @@ int main(void)
 		static const uint8_t link[] = { DL_DSTAR_OP_UR, RDSTAR_UR_LINK, 'R', 'E', 'F', '1', 'C' };
 		static const uint8_t full[] = { DL_DSTAR_OP_UR, RDSTAR_UR_LINK, 'R', 'E', 'F', '0', '3', '0', 'C', 'L' };
 		static const uint8_t over[] = { DL_DSTAR_OP_UR, RDSTAR_UR_LINK, 'R', 'E', 'F', '0', '3', '0', 'C', 'L', 'X' };
-		static const uint8_t mode[] = { DL_DSTAR_OP_UR, RDSTAR_UR_INFO + 1 };
+		static const uint8_t mode[] = { DL_DSTAR_OP_UR, RDSTAR_RPT2 + 1 };
 		static const uint8_t op[] = { DL_DSTAR_OP_UR + 1, RDSTAR_UR_CQ };
+		static const uint8_t rpt[] = { DL_DSTAR_OP_UR, RDSTAR_RPT1, 'Q', '1', 'R', 'P', ' ', ' ', ' ', 'B' };
 
 		CHECK(cmd(cq, sizeof cq) == DL_ST_OK && ur_calls == 1 && ur_mode == RDSTAR_UR_CQ && ur_ref[0] == '\0',
 		      "UR CQ");
@@ -188,6 +189,8 @@ int main(void)
 		CHECK(cmd(over, sizeof over) == DL_ST_BAD_ARG && cmd(mode, sizeof mode) == DL_ST_BAD_ARG &&
 		      cmd(op, sizeof op) == DL_ST_BAD_ARG && cmd(cq, 1) == DL_ST_BAD_ARG && cmd(cq, 0) == DL_ST_BAD_ARG &&
 		      ur_calls == 3, "refused: a longer text, an unknown mode, an unknown operation, a short request");
+		CHECK(cmd(rpt, sizeof rpt) == DL_ST_OK && ur_calls == 4 && ur_mode == RDSTAR_RPT1 &&
+		      strcmp(ur_ref, "Q1RP   B") == 0, "RPT1 for now, its spaces kept: %s", ur_ref);
 	}
 
 	debuglink_dstar_reset();

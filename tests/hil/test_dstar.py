@@ -15,8 +15,10 @@ with the engine stopped. Nothing is sent.
 test_dstar_ur: on a channel in D-STAR for now, UR set through the D-STAR command shows in what PTT sends
 (`dstar.tx_ur`, `dstar.ur_mode`): CQ; a link as typed in several ways, a short reflector number filled out
 (`REF1C` sends `REF001CL`); unlink, echo and information as one letter in the eighth place; a text that names no
-reflector changes nothing; reply sends the last caller when one was heard; clear temporary and `channel` bring the
-channel's own UR back. Nothing is sent.
+reflector changes nothing; RPT1 and RPT2 set for now show as what PTT sends (`dstar.tx_rpt1`, `dstar.tx_rpt2`,
+`dstar.tx_repeater`, `dstar.route_temp`); reply sends the last caller when one was heard; clear temporary brings the
+channel's own UR and routing back (and, on a stored channel held in D-STAR for now, the channel's own mode: the test
+enters D-STAR again), `channel` the channel's own UR. Nothing is sent.
 
 test_dstar_station (opt-in: --allow-codeplug-write --callsign CALL): MY (--callsign), a suffix and a message written
 to the codeplug's D-STAR record (the CPKV command) show as what PTT sends, without a restart; the record is put back
@@ -74,7 +76,7 @@ FSK4_HEX_MAX = 8192         # symbols the bench takes in the request itself (fsk
 STATION_SUFFIX = "HIL"
 STATION_MSG = "RadioFoundry HIL"
 VIEW_KEYS = ("on", "rx", "played", "late", "no_call", "data", "heard", "no_voice", "tx", "deny", "fit", "my", "suffix",
-             "ur", "rpt1", "rpt2", "msg", "repeater", "own", "tx_my", "tx_suffix", "tx_ur", "tx_rpt1", "tx_rpt2",
+             "ur", "rpt1", "rpt2", "msg", "repeater", "own", "tx_my", "tx_suffix", "tx_ur", "tx_rpt1", "tx_rpt2", "route_temp",
              "ur_mode", "tx_repeater", "begins", "begin_fails", "rx_calls", "tx_calls", "tx_filler", "rx_chunks",
              "tx_underruns", "tx_syms", "tx_failed")
 RX_VIEW_KEYS = ("headers", "headers_bad", "slow_headers", "frames", "syncs", "sync_misses", "late_entries", "ends",
@@ -228,6 +230,7 @@ def test_dstar_ur(radio):
         L.dstar_ur("channel")
         own = radio.wait_for(lambda x: x.get("dstar.ur_mode") == "channel", 2.0, sections=("dstar",),
                              what="the channel's own UR").get("dstar.tx_ur")
+        rpt1_own = radio.view(["dstar"]).get("dstar.tx_rpt1")
         L.dstar_ur("cq")
         want("CQCQCQ", "cq", "UR CQCQCQ for now")
         # A link: the name padded to six, the module seventh, L eighth; a short number filled out with zeros
@@ -245,6 +248,19 @@ def test_dstar_ur(radio):
         v = radio.view(["dstar"])
         assert v.get("dstar.tx_ur") == " " * 7 + "I" and v.get("dstar.ur_mode") == "info", \
             f"a link text that names nothing changed UR to {v.get('dstar.tx_ur')!r} ({v.get('dstar.ur_mode')})"
+        # RPT1 and RPT2 for now in place of the channel's: the module letter goes to the eighth place, flag 1 follows
+        # RPT1; "DIRECT" is direct again, still for now. The UR chosen stays
+        L.dstar_route("Q1RP B", "Q1RP G")
+        v = radio.wait_for(lambda x: x.get("dstar.route_temp") == "1" and x.get("dstar.tx_rpt2") == "Q1RP   G", 2.0,
+                           sections=("dstar",), what="RPT1 and RPT2 for now")
+        assert v.get("dstar.tx_rpt1") == "Q1RP   B" and v.get("dstar.tx_repeater") == "1" and \
+            v.get("dstar.ur_mode") == "info", v
+        L.dstar_route("")
+        v = radio.wait_for(lambda x: x.get("dstar.tx_rpt1") == "DIRECT" and x.get("dstar.tx_rpt2") == "DIRECT", 2.0,
+                           sections=("dstar",), what="direct for now")
+        assert v.get("dstar.tx_repeater") == "0" and v.get("dstar.route_temp") == "1", v
+        L.dstar_route("Q1RP B", "Q1RP G")
+        radio.wait_for(lambda x: x.get("dstar.tx_repeater") == "1", 2.0, sections=("dstar",), what="the route again")
         # BACK on Home drops every choice. On a stored channel held in D-STAR for now that includes the mode: the
         # engine stops, what PTT sends is blank and a UR is not taken until the mode is D-STAR again. The VFO's mode
         # is its own and stays
@@ -262,7 +278,9 @@ def test_dstar_ur(radio):
             L.dmr_fields(mode="dstar")
             radio.wait_for(lambda x: x.get("mode") == "dstar" and x.get("dstar.on") == "1", 3.0,
                            sections=("core", "dstar"), what="D-STAR running on the channel again")
-        want(own, "channel", "the channel's UR after clear temporary")
+        v = want(own, "channel", "the channel's UR after clear temporary")
+        assert v.get("dstar.route_temp") == "0" and v.get("dstar.tx_rpt1") == rpt1_own, \
+            f"clear temporary left RPT1 {v.get('dstar.tx_rpt1')!r} (route_temp {v.get('dstar.route_temp')})"
         L.dstar_ur("echo")
         want(" " * 7 + "E", "echo", "echo again")
         L.dstar_ur("channel")
@@ -470,6 +488,14 @@ def test_dstar_tx_off_air(radio, sdr_bench, pytestconfig, ur):
         radio.lowest_power()
         L.dstar_ur(ur)
         want_ur = "CQCQCQ" if ur == "cq" else " " * 7 + "E"
+        if ur == "echo":
+            # A gateway's command goes through a repeater: routing for now, named after the radio's own MY (the
+            # only callsign this run may put on air), modules B and G
+            my = v0.get("dstar.tx_my")[:7]
+            L.dstar_route(f"{my:<7}B", f"{my:<7}G")
+            radio.wait_for(lambda x: x.get("dstar.tx_rpt1") == f"{my:<7}B" and x.get("dstar.tx_rpt2") == f"{my:<7}G"
+                           and x.get("dstar.tx_repeater") == "1" and x.get("dstar.route_temp") == "1", 2.0,
+                           sections=SECTIONS, what="RPT1 and RPT2 for now, via a repeater")
         v0 = radio.wait_for(lambda x: x.get("dstar.tx_ur") == want_ur and x.get("dstar.ur_mode") == ur, 2.0,
                             sections=SECTIONS, what=f"UR {want_ur!r} as what PTT sends")
         raw = L.dstar_station_raw()

@@ -27,6 +27,8 @@
     rfoundry_debug.py dstar view                     the D-STAR view sections (CONFIG_DSTAR; debuglink.md 3.34)
     rfoundry_debug.py dstar ur channel|cq|reply|unlink|echo|info | link REFLECTOR+MODULE
                                                 UR for now, or for one transmission (link, unlink, echo, info)
+    rfoundry_debug.py dstar rpt "RPT1" ["RPT2"] | direct
+                                                RPT1 and RPT2 for now in place of the channel's ("W1ABC B" "W1ABC G")
     rfoundry_debug.py dstar station [my=CALL] [suffix=TEXT] [msg=TEXT] | clear
                                                 the codeplug's D-STAR record: MY, its suffix, the message
     rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
@@ -139,7 +141,7 @@ BT_OP_AT, BT_OP_LINES = range(2)
 FOTA = 0x2B                         # FOTA updates: transfer, verify, install (CONFIG_FOTA; docs/spec/debuglink.md 3.33)
 DSTAR = 0x2C                        # D-STAR: UR for now or one transmission (CONFIG_DSTAR; docs/spec/debuglink.md 3.34)
 DSTAR_OP_UR = 0
-DSTAR_UR = {"channel": 0, "cq": 1, "reply": 2, "link": 3, "unlink": 4, "echo": 5, "info": 6}   # radio_dstar_ur_t
+DSTAR_UR = {"channel": 0, "cq": 1, "reply": 2, "link": 3, "unlink": 4, "echo": 5, "info": 6, "rpt1": 7, "rpt2": 8}   # radio_dstar_ur_t
 DSTAR_STATION = {"my": (0, 8), "suffix": (8, 4), "msg": (12, 20)}     # the D-STAR record's fields: offset, length
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
@@ -1180,6 +1182,15 @@ class DebugLink:
         if len(ref) > 8:
             raise ValueError("dstar_ur: a reflector and module are 8 characters at most")
         self.request(DSTAR, bytes([DSTAR_OP_UR, DSTAR_UR[mode]]) + ref)
+
+    def dstar_route(self, rpt1, rpt2=""):
+        """RPT1 and RPT2 for now in place of the channel's (a repeater's callsign and module as typed, "W1ABC B";
+        "" or "DIRECT": direct), until the channel changes or clear_temporary. The dstar view's tx_rpt1, tx_rpt2,
+        tx_repeater and route_temp show what the radio took"""
+        for mode, text in (("rpt1", rpt1), ("rpt2", rpt2)):
+            if len(text.encode("ascii")) > 8:
+                raise ValueError("dstar_route: a routing field is 8 characters at most")
+            self.dstar_ur(mode, text or "DIRECT")
 
     def dstar_station_raw(self):
         """The codeplug's D-STAR record as stored (MY 8, suffix 4, message 20 bytes), None when there is none"""
@@ -3201,9 +3212,18 @@ def cmd_dstar(link, a):
         for k, v in link.dstar().items():
             if k.startswith("dstar."):
                 print(f"{k}={v}")
+    elif a.op == "rpt":
+        if len(args) not in (1, 2):
+            print("dstar rpt: RPT1 [RPT2] (\"W1ABC B\" \"W1ABC G\"), or direct", file=sys.stderr)
+            return 2
+        link.dstar_route("" if args[0].lower() == "direct" else args[0], args[1] if len(args) > 1 else "")
+        v = link.view(["dstar"])
+        for k in ("tx_rpt1", "tx_rpt2", "tx_repeater", "route_temp"):
+            print(f"dstar.{k}={v.get('dstar.' + k)}")
     elif a.op == "ur":
-        if not args or args[0] not in DSTAR_UR or len(args) != (2 if args[0] == "link" else 1):
-            print(f"dstar ur: {'|'.join(k for k in DSTAR_UR if k != 'link')} or link REFLECTOR+MODULE (REF030C)",
+        if not args or args[0] not in ("channel", "cq", "reply", "link", "unlink", "echo", "info") or \
+                len(args) != (2 if args[0] == "link" else 1):
+            print("dstar ur: channel|cq|reply|unlink|echo|info or link REFLECTOR+MODULE (REF030C)",
                   file=sys.stderr)
             return 2
         link.dstar_ur(args[0], args[1] if len(args) > 1 else "")
@@ -3844,7 +3864,7 @@ def main(argv=None):
     p.add_argument("--seconds", type=float, required=True)
     p = sub.add_parser("dstar", help="D-STAR: the view, UR for now or one transmission, the station "
                        "(docs/spec/debuglink.md 3.34)")
-    p.add_argument("op", choices=["view", "ur", "station"])
+    p.add_argument("op", choices=["view", "ur", "rpt", "station"])
     p.add_argument("args", nargs="*", help="ur: channel|cq|reply|unlink|echo|info, or link REFLECTOR+MODULE; "
                    "station: [my=CALL] [suffix=TEXT] [msg=TEXT], or clear")
     p = sub.add_parser("aprs", help="APRS: send now, status, message, test call, settings, NMEA (docs/spec/aprs.md)")

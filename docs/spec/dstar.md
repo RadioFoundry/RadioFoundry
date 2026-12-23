@@ -325,7 +325,7 @@ radio view, so the view carries no text:
 | `fit` | The provider's fit for D-STAR, 0 for none |
 | `heard_gen`, `tx_gen` | Move when the text below changed, so a reader's copy of the view changes with it |
 | `repeater`, `own` | The transmission heard: sent via a repeater; the radio's own coming back |
-| `ur_mode`, `tx_repeater` | What PTT sends: where UR comes from (6), and whether flag 1 says via a repeater |
+| `ur_mode`, `tx_repeater`, `route_temp` | What PTT sends: where UR comes from (6), whether flag 1 says via a repeater, and whether RPT1 and RPT2 are a choice for now (6) |
 
 The text is fetched by the reader, any task:
 
@@ -374,6 +374,13 @@ channel only. Nothing here writes the codeplug.
 | `RDSTAR_UR_UNLINK` | Seven spaces and `U` | One transmission |
 | `RDSTAR_UR_ECHO` | Seven spaces and `E` | One transmission |
 | `RDSTAR_UR_INFO` | Seven spaces and `I` | One transmission |
+
+Two more modes of the same request are not a UR. `RDSTAR_RPT1` and `RDSTAR_RPT2` replace the channel's RPT1 and RPT2
+for now with the text given (the debug link's way to route a transmission through a repeater or a hotspot on a
+channel without stored routing; no screen sends them). The text is a field as typed, set as the channel editor sets
+one (5.2: the module letter moved to the eighth place). RPT1 `DIRECT` or blank is direct; flag 1 follows RPT1 alone.
+The first of the two starts from the channel's own fields, so one can be changed without the other. The view's
+`route_temp` is set while they hold, and they last as a UR for now does. `RDSTAR_UR_CHANNEL` leaves them.
 
 | Lifetime | Rule |
 |---|---|

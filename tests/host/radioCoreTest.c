@@ -5031,19 +5031,17 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 }
 #endif
 #if CONFIG_DSTAR
-// As radio_task.c packs it: the reflector's characters in the request's two words
+// As radio_task.c packs it: the text's characters in the request's two words, seven bits each
 void radio_req_dstar_ur(uint8_t mode, const char *ref)
 {
-	uint8_t r[7] = { 0 };
+	uint64_t bits = 0;
 	unsigned n = 0;
 
-	// Seven characters travel: a name and its module typed with spaces between ("REF030 C") go without them
-	for (unsigned i = 0; ref != NULL && n < sizeof r && ref[i] != '\0'; i++) {
-		if (ref[i] != ' ')
-			r[n++] = (uint8_t)ref[i];
+	for (unsigned i = 0; ref != NULL && ref[i] != '\0' && n < (mode >= RDSTAR_RPT1 ? 8u : 7u); i++) {
+		if (ref[i] != ' ' || mode >= RDSTAR_RPT1)
+			bits |= (uint64_t)((uint8_t)ref[i] & 0x7Fu) << (7u * n++);
 	}
-	req2(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)r[0] << 8 | (uint32_t)r[1] << 16 | (uint32_t)r[2] << 24),
-	     r[3] | (uint32_t)r[4] << 8 | (uint32_t)r[5] << 16 | (uint32_t)r[6] << 24);
+	req2(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)(bits & 0xFFFFFFu) << 8), (uint32_t)(bits >> 24));
 }
 #endif
 // Not under test here: debuglink_view_radio.c, linked for the volume operation, refers to them
@@ -13360,6 +13358,18 @@ static void test_dstar(void)
 	req(RREQ_ZONE_POS, 2);
 	run(200);
 	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !v->tx_repeater);
+	CHECK(!sm.view.temporary);	// nothing for now is left on the new channel
+	// The routing for now on this simplex channel is what goes on air, with flag 1; BACK on Home: the channel's
+	radio_req_dstar_ur(RDSTAR_RPT1, "Q1RP B");
+	radio_req_dstar_ur(RDSTAR_RPT2, "Q1RP G");
+	CHECK(v->route_temp && v->tx_repeater && sm.view.temporary);
+	dstar_over(600);
+	CHECK(dfield(dfar_heard.call.h.rpt1, "Q1RP   B") && dfield(dfar_heard.call.h.rpt2, "Q1RP   G") &&
+	      dfar_heard.call.h.flag[0] == DSTAR_FLAG1_REPEATER && dfield(dfar_heard.call.h.ur, "CQCQCQ"));
+	CHECK(v->route_temp);	// stays for the next one
+	radio_req_clear_temporary();
+	run(100);
+	CHECK(!v->route_temp && !v->tx_repeater && strcmp(dsends()->rpt1, "DIRECT") == 0 && !sm.view.temporary);
 	// Not on a D-STAR channel: refused
 	req(RREQ_ZONE_POS, 0);
 	run(100);
@@ -13389,9 +13399,35 @@ static void test_dstar(void)
 		CHECK(radio_dstar_running() && strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL);
 		radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
 		CHECK(memcmp(dsends()->ur, "       E", 9) == 0 && v->ur_mode == RDSTAR_UR_ECHO);
+		// The routing for now (a channel with none of its own): the module letter goes to the eighth place, flag 1
+		// follows RPT1, RPT2 alone keeps RPT1; the UR chosen stays
+		CHECK(!v->route_temp && !v->tx_repeater && strcmp(dsends()->rpt1, "DIRECT") == 0);
+		radio_req_dstar_ur(RDSTAR_RPT1, "q1rp b");
+		CHECK(v->route_temp && v->tx_repeater && strcmp(dsends()->rpt1, "Q1RP   B") == 0 &&
+		      strcmp(dsends()->rpt2, "DIRECT") == 0 && v->ur_mode == RDSTAR_UR_ECHO);
+		radio_req_dstar_ur(RDSTAR_RPT2, "Q1RPXX G");
+		CHECK(strcmp(dsends()->rpt1, "Q1RP   B") == 0 && strcmp(dsends()->rpt2, "Q1RPXX G") == 0 && sm.view.temporary);
+		radio_req_dstar_ur(RDSTAR_RPT1, "DIRECT");
+		CHECK(v->route_temp && !v->tx_repeater && strcmp(dsends()->rpt1, "DIRECT") == 0);
+		radio_req_dstar_ur(RDSTAR_RPT1, "Q1RP   B");
 		radio_req_clear_temporary();
 		run(200);
-		CHECK(sm.view.ch.mode == mode0 && !radio_dstar_running());
+		CHECK(sm.view.ch.mode == mode0 && !radio_dstar_running() && !v->route_temp);
+		// Off D-STAR: refused; D-STAR again: the channel's own
+		radio_req_dstar_ur(RDSTAR_RPT1, "Q1RP   B");
+		CHECK(!v->route_temp);
+		req(RREQ_MODE, RADIO_MODE_DSTAR);
+		run(200);
+		CHECK(!v->route_temp && !v->tx_repeater && strcmp(dsends()->rpt1, "DIRECT") == 0);
+		// Another channel drops it
+		radio_req_dstar_ur(RDSTAR_RPT1, "Q1RP   B");
+		CHECK(v->route_temp);
+		req(RREQ_ZONE_POS, 2);
+		run(200);
+		CHECK(!v->route_temp);
+		CHECK(!sm.view.temporary);
+		req(RREQ_ZONE_POS, 0);
+		run(100);
 	}
 
 	// Our own transmission coming back (a gateway's echo): marked as ours

@@ -831,19 +831,20 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
 #endif
 #if CONFIG_DSTAR
-// The reflector's seven characters ride in the request itself: three beside the mode, four in the second word
+// The text rides in the request itself: eight characters of seven bits beside the mode
 void radio_req_dstar_ur(uint8_t mode, const char *ref)
 {
-	uint8_t r[7] = { 0 };
+	uint64_t bits = 0;
 	unsigned n = 0;
 
-	// Seven characters travel: a name and its module typed with spaces between ("REF030 C") go without them
-	for (unsigned i = 0; ref != NULL && n < sizeof r && ref[i] != '\0'; i++) {
-		if (ref[i] != ' ')
-			r[n++] = (uint8_t)ref[i];
+	// A reflector's name and module typed with spaces between ("REF030 C") go without them, seven characters (a
+	// closing L is put on by the radio core); a routing field goes as typed, its spaces count
+	for (unsigned i = 0; ref != NULL && ref[i] != '\0' && n < (mode >= RDSTAR_RPT1 ? 8u : 7u); i++) {
+		if (ref[i] != ' ' || mode >= RDSTAR_RPT1)
+			bits |= (uint64_t)((uint8_t)ref[i] & 0x7Fu) << (7u * n++);
 	}
-	post_pair(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)r[0] << 8 | (uint32_t)r[1] << 16 | (uint32_t)r[2] << 24),
-		  r[3] | (uint32_t)r[4] << 8 | (uint32_t)r[5] << 16 | (uint32_t)r[6] << 24, pdMS_TO_TICKS(20));
+	post_pair(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)(bits & 0xFFFFFFu) << 8), (uint32_t)(bits >> 24),
+		  pdMS_TO_TICKS(20));
 }
 #endif
 #if CONFIG_RADIO_DETOUR

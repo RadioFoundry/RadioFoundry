@@ -42,6 +42,9 @@ static uint16_t tx_sum;			// a check of what PTT sends, as last announced by tx_
 // one (first byte 0) is not set
 static char ur_temp[RADIO_DSTAR_CALL], ur_once[RADIO_DSTAR_CALL];
 static uint8_t ur_temp_mode, ur_once_mode;
+// The routing for now (RDSTAR_RPT1, RDSTAR_RPT2), kept here as the URs are: the engine's block is loaded again at
+// every begin. rpt_temp[0][0] == 0: none
+static char rpt_temp[2][RADIO_DSTAR_CALL];
 static uint16_t ur_chan;		// the channel they were chosen on (0: the VFO)
 static bool once_sent;			// the one-transmission UR went out: dropped when the transmission is cleared
 
@@ -75,7 +78,7 @@ bool radio_dstar_take(channel_t *ch)
 void radio_dstar_channel(uint16_t number)
 {
 	if (number != ur_chan) {
-		ur_temp[0] = ur_once[0] = 0;
+		ur_temp[0] = ur_once[0] = rpt_temp[0][0] = 0;
 		ur_chan = number;
 	}
 }
@@ -147,11 +150,11 @@ static void rpt_field(char *dst, const char *src)
 // repeater's and gateway's callsigns but left "via a repeater" off otherwise sends a header that calls itself direct
 // while naming a repeater, which a repeater or gateway may not route. A channel left blank, or with RPT1 written as
 // "DIRECT", stays direct
-static bool via_repeater(const dstar_chan_t *c)
+static bool via_repeater(uint8_t flags, const char *rpt1)
 {
-	if ((c->flags & DSTAR_CP_VIA_RPT) != 0)
+	if ((flags & DSTAR_CP_VIA_RPT) != 0)
 		return true;
-	return !blank(c->rpt1, RADIO_DSTAR_CALL) && memcmp(c->rpt1, "DIRECT  ", RADIO_DSTAR_CALL) != 0;
+	return !blank(rpt1, RADIO_DSTAR_CALL) && memcmp(rpt1, "DIRECT  ", RADIO_DSTAR_CALL) != 0;
 }
 
 // The engine's configuration from the station, the channel and the UR in force. Not running: nothing is loaded, and
@@ -167,9 +170,15 @@ static void config(dstar_engine_cfg_t *c)
 	c->tx_inhibit = true;
 	if (r == NULL)
 		return;
-	c->tx.flag[0] = via_repeater(&r->chan) ? DSTAR_FLAG1_REPEATER : 0u;
-	rpt_field(c->tx.rpt2, r->chan.rpt2);
-	rpt_field(c->tx.rpt1, r->chan.rpt1);
+	if (rpt_temp[0][0] != 0) {
+		c->tx.flag[0] = via_repeater(0, rpt_temp[0]) ? DSTAR_FLAG1_REPEATER : 0u;
+		rpt_field(c->tx.rpt2, rpt_temp[1]);
+		rpt_field(c->tx.rpt1, rpt_temp[0]);
+	} else {
+		c->tx.flag[0] = via_repeater(r->chan.flags, r->chan.rpt1) ? DSTAR_FLAG1_REPEATER : 0u;
+		rpt_field(c->tx.rpt2, r->chan.rpt2);
+		rpt_field(c->tx.rpt1, r->chan.rpt1);
+	}
 	memcpy(c->tx.ur, ur, RADIO_DSTAR_CALL);
 	memcpy(c->tx.my, r->station.my, RADIO_DSTAR_CALL);
 	memcpy(c->tx.suffix, r->station.suffix, RADIO_DSTAR_SUFFIX);
@@ -410,6 +419,7 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 	(void)ur_now(run, &mode);
 	n.ur_mode = mode;
 	n.tx_repeater = (cfg.tx.flag[0] & DSTAR_FLAG1_REPEATER) != 0;
+	n.route_temp = rpt_temp[0][0] != 0;
 	// Ours coming back: the caller's MY is the one we send
 	n.own = false;
 	if (heard.my[0] != '\0') {
@@ -550,6 +560,18 @@ bool radio_dstar_ur(uint8_t mode, const char *in)
 		ur_once[RADIO_DSTAR_CALL - 1] = mode == RDSTAR_UR_UNLINK ? 'U' : mode == RDSTAR_UR_ECHO ? 'E' : 'I';
 		ur_once_mode = mode;
 		break;
+	case RDSTAR_RPT1:
+	case RDSTAR_RPT2:
+		// The other field starts as the channel's, so one alone can be changed
+		if (run == NULL)
+			return false;
+		if (rpt_temp[0][0] == 0) {
+			memcpy(rpt_temp[0], run->chan.rpt1, RADIO_DSTAR_CALL);
+			memcpy(rpt_temp[1], run->chan.rpt2, RADIO_DSTAR_CALL);
+		}
+		dstar_field_set(rpt_temp[mode - RDSTAR_RPT1], RADIO_DSTAR_CALL, in);
+		ur_changed();
+		return true;
 	default:
 		return false;
 	}
@@ -560,9 +582,9 @@ bool radio_dstar_ur(uint8_t mode, const char *in)
 
 bool radio_dstar_clear_temporary(void)
 {
-	if (ur_temp[0] == 0 && ur_once[0] == 0)
+	if (ur_temp[0] == 0 && ur_once[0] == 0 && rpt_temp[0][0] == 0)
 		return false;
-	ur_temp[0] = ur_once[0] = 0;
+	ur_temp[0] = ur_once[0] = rpt_temp[0][0] = 0;
 	ur_changed();
 	return true;
 }

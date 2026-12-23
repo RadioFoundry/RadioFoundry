@@ -596,7 +596,8 @@ static void set_temporary(radio_sm_t *sm)
 #if CONFIG_DSTAR
 	// UR chosen for now on a D-STAR channel is a change for now too (BACK on Home drops it)
 	sm->view.temporary = sm->view.temporary ||
-		(sm->view.ch.mode == RADIO_MODE_DSTAR && sm->view.dstar.ur_mode != RDSTAR_UR_CHANNEL);
+		(sm->view.ch.mode == RADIO_MODE_DSTAR &&
+		 (sm->view.dstar.ur_mode != RDSTAR_UR_CHANNEL || sm->view.dstar.route_temp));
 #endif
 	// A duplex channel of its own frequencies: not the VFO (its offset is its own setting), a trunked channel (the
 	// system says where: DMR Tier III or P25)
@@ -1438,10 +1439,13 @@ static void ysf_channel(const radio_sm_t *sm)
 #if !CONFIG_YSF
 static bool dual_running(const radio_sm_t *sm);
 #endif
-static void dstar_channel(const radio_sm_t *sm)
+static void dstar_channel(radio_sm_t *sm)
 {
-	if (!dual_running(sm))
+	if (!dual_running(sm)) {
 		radio_dstar_channel(sm->view.vfo ? 0u : sm->view.channel_number);
+		// In the view before the channel loads: what is dropped no longer counts as a change for now
+		radio_dstar_poll(&sm->view.dstar);
+	}
 }
 #endif
 
@@ -10380,13 +10384,17 @@ static void nxdn_set_request(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_DSTAR
-// UR for the next transmission or for now (radio_req_dstar_ur): on a D-STAR channel only. The reflector's characters
-// ride in the request's two words
+// UR for the next transmission or for now, or the routing for now (radio_req_dstar_ur): on a D-STAR channel only. The
+// text's eight characters ride in the request's two words, seven bits each
 static void dstar_ur_request(radio_sm_t *sm, const radio_req_t *req)
 {
-	uint32_t a = (uint32_t)req->arg, b = req->arg2;
-	char ref[8] = { (char)(a >> 8), (char)(a >> 16), (char)(a >> 24), (char)b, (char)(b >> 8), (char)(b >> 16),
-			(char)(b >> 24), '\0' };
+	uint32_t a = (uint32_t)req->arg;
+	uint64_t bits = a >> 8 | (uint64_t)req->arg2 << 24;
+	char ref[RADIO_DSTAR_CALL + 1];
+
+	for (unsigned i = 0; i < RADIO_DSTAR_CALL; i++)
+		ref[i] = (char)(bits >> (7u * i) & 0x7Fu);
+	ref[RADIO_DSTAR_CALL] = '\0';
 
 	if (sm->view.ch.mode != RADIO_MODE_DSTAR || !radio_dstar_ur((uint8_t)a, ref)) {
 		beep(sm, BEEP_TX_DENY);

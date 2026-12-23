@@ -31,6 +31,10 @@ typedef enum {
 	RDSTAR_UR_UNLINK,	// one transmission: unlink
 	RDSTAR_UR_ECHO,		// one transmission: the gateway's echo test
 	RDSTAR_UR_INFO,		// one transmission: the gateway's link information
+	// Not a UR: the channel's routing replaced for now (a bench or a test without a stored channel). The text is
+	// the field as typed; RPT1 blank or "DIRECT" is direct. Dropped as a UR for now is
+	RDSTAR_RPT1,
+	RDSTAR_RPT2,
 } radio_dstar_ur_t;
 
 // view flags
@@ -56,6 +60,7 @@ typedef struct {
 	bool repeater;		// the transmission heard: its flag 1 said via a repeater
 	bool own;		// ... it is our own coming back (a gateway's echo): MY is ours
 	bool tx_repeater;	// PTT sends flag 1 saying via a repeater
+	bool route_temp;	// ... with RPT1 and RPT2 chosen for now (RDSTAR_RPT1), not the channel's
 } radio_dstar_view_t;
 
 // The transmission heard now, or the last one (RADIO_DSTAR_HEARD). Strings are NUL terminated with their trailing
