@@ -155,7 +155,7 @@ python3 tools/rfoundry_snmp.py get 12.0.39.21 sysName.0
 python3 tools/tftp_client.py ...                     # tftp.md
 ```
 
-`sudo kill $(cat /var/run/ppp7.pid)` hangs up (LCP Terminate); the radio goes back to the serial protocols.
+`sudo tools/rfoundry_ppp.sh --stop` hangs up (LCP Terminate); the radio goes back to the serial protocols.
 
 ## 6. Throughput at 115200 baud
 
@@ -170,6 +170,11 @@ escape for each `0x7E` / `0x7D` (0.8% of random data; with the default ACCM ever
 | HTTP screenshot (BMP, at the panel's depth) | 1 KB (128 x 64, 1 bpp), 10 KB (160 x 128, 4 bpp), 38 KB (240 x 320, 4 bpp) | about 0.1 s, 1 s, 4 s |
 | Web control screen (rows as runs, 5.1) | about 2 KB (160 x 128, 4 bpp) and 5 KB (240 x 320) the first time; a redraw sends only the rows it changed, often under 200 B | about 0.2 s, 0.5 s |
 | Web control receive audio (8 kHz PCM16) | 16 KB/s | doesn't fit: not offered over PPP ([tcp-services.md](tcp-services.md) 5.1) |
+| USRP voice, IMA ADPCM ([usrp-adpcm.md](usrp-adpcm.md)) | about 152 B a 20 ms frame | 13 ms of each 20 ms on the line, one direction at a time |
+
+On Linux the host's queue on the link is a plain FIFO (`tools/rfoundry_ppp.sh` sets `pfifo limit 16`). The default,
+`fq_codel`, drops a packet that waited more than 5 ms, which at 115200 baud is any packet queued behind a USRP frame:
+it dropped 14 of 151 voice frames from a host whose timer sent two frames together now and then.
 
 On a board whose UART sends by polling, the host link task is busy for the length of each frame it sends (51 ms for
 a full one). The board's receive ring must hold one full frame while that happens.

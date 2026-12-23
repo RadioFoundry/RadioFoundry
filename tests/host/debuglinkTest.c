@@ -524,6 +524,8 @@ static void test_chip(void)
 	c.optcr = 0x0FFF55EDu;
 	CHECK(dl_reboot_check(HAL_REBOOT_ROM_DFU, 0x12345678u, &c, false) == DL_REBOOT_RDP, "RDP 1 refused");
 	CHECK(dl_reboot_check(HAL_REBOOT_NORMAL, 0x12345678u, &c, false) == DL_REBOOT_OK, "RDP 1: normal reset fine");
+	CHECK(dl_reboot_check(HAL_REBOOT_LOADER, 0x12345678u, &c, false) == DL_REBOOT_OK, "RDP 1: the loader fine");
+	CHECK(dl_reboot_check(HAL_REBOOT_LOADER, 0x12345678u, &c, true) == DL_REBOOT_TX, "the loader: not in TX");
 	c.optcr = 0x0FFFCCEDu;
 	CHECK(dl_reboot_check(HAL_REBOOT_ROM_DFU, 0x12345678u, &c, false) == DL_REBOOT_RDP, "RDP 2 refused");
 	// A chip without option bytes (HR_C7000): the UID token works, there is no ROM path to offer

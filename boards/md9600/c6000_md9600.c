@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // MD-9600 HR_C6000: power-up, the DMR receive path, the PCM audio stream and the speaker routing
 // (docs/spec/hardware-md9600.md 4, 6). The chip and its glue are the shared STM32 code: the configuration and voice
-// ports (platform/stm32f4/hrc/hrc_bus.c; MOSI is PE5 and MISO PE4 here, the voice port SPI1), the slot engine and its
+// ports (platform/cortexm/hrc/hrc_bus.c; MOSI is PE5 and MISO PE4 here, the voice port SPI1), the slot engine and its
 // three interrupt lines (dmr_glue.c, PC0-PC2), the I2S3 PCM stream (i2s_pcm.c) and the codec host (vocoder.c).
 //
 // Unlike on radios with an HR_C6000 in the FM path, the chip is not in the FM receive path: FM audio comes from the IF chip, and 4:0x36 (the FM
@@ -31,7 +31,7 @@
 #include "modem/hrc_common/hrc6000_dmr.h"
 #include "hrc/hrc_bus.h"
 #include "hrc/dmr_glue.h"
-#include "hrc/i2s_pcm.h"
+#include "hrc/hrc_pcm.h"
 #include "speaker_md9600.h"
 #if MD9600_FM_RX_TAP
 #include <string.h>
@@ -45,7 +45,7 @@
 #include "semphr.h"
 
 #define C6000_PWD_WAIT_MS	12	// at least 10 ms after PWD low before the first access (as the other HR_C6000 radios)
-#define DMR_MIC_GAIN		7	// the other HR_C6000 radios' value (unverified here)
+#define DMR_MIC_GAIN		7	// at Mic gain step 5, the other HR_C6000 radios' value (unverified here)
 #define RX_GAIN_DB		2	// 4:0x37 = 0xC2 (unverified)
 #define SAFE_GAIN		0x80u	// modulation gain without a calibration value
 #define VOICE_SPI_PINS		(GPIO_PIN_3 | GPIO_PIN_4 | GPIO_PIN_5)	// PB3 SCK, PB4 MISO, PB5 MOSI (AF5)
@@ -61,11 +61,11 @@
 #define CAL_FM_I_VHF		0x179u
 #define CAL_FM_Q_UHF		0x180u
 #define CAL_FM_Q_VHF		0x189u
-#define FM_MIC_GAIN		7	// the other HR_C6000 radios' value (unverified here)
+#define FM_MIC_GAIN		7	// at Mic gain step 5, the other HR_C6000 radios' value (unverified here)
 
 // The configuration port on PE2-PE5 and the voice port on SPI1 (PB3-PB5, chip select PD7): mode 2 at PCLK2 / 16 =
 // 4.5 MHz, the other HR_C6000 radios' rate (unverified on this radio)
-static const stm32_hrc_bus_cfg_t modem_cfg = {
+static const hrc_ports_cfg_t modem_cfg = {
 	.port = GPIOE,
 	.cs = PIN_MASK(PIN_C6000_CS), .clk = PIN_MASK(PIN_C6000_CLK), .mosi = PIN_MASK(PIN_C6000_MOSI),
 	.miso = PIN_MASK(PIN_C6000_MISO),
@@ -76,6 +76,7 @@ static hrc_bus_t modem_bus;
 static hrc_t modem;
 static md9600_c6000_diag_t diag;
 static uint32_t tuned_hz;
+static volatile int8_t mic_offset_db;	// md9600_c6000_mic_gain: taken at the next FM TX start, DMR entry or DMR TX start
 
 static void count(bool ok)
 {
@@ -123,22 +124,6 @@ static void ref_offset(uint32_t hz)
 static bool fm_wanted, pcm_wanted, band_vhf, warm_wanted;
 static SemaphoreHandle_t speaker_lock;
 
-// The codec DAC to the line out (4:0xE2 bit 1); in DMR also the codec under MCU control (4:0xE0 = 0xC9) with the I2S
-// mode bits of 4:0x22 kept set (the HR_C6000's PCM playback set-up on the other radios)
-static void codec_out(void)
-{
-	uint8_t v;
-	if (hrc_read(&modem, 4, 0xE2, &v) && (v & 0x02u) == 0) {
-		count(hrc_write(&modem, 4, 0xE2, (uint8_t)(v | 0x02u)));
-	}
-	if (diag.dmr) {
-		count(hrc_write(&modem, 4, 0xE0, 0xC9));
-		if (hrc_read(&modem, 4, 0x22, &v) && (v & 0x06u) != 0x06u) {
-			count(hrc_write(&modem, 4, 0x22, (uint8_t)(v | 0x06u)));
-		}
-	}
-}
-
 static void speaker_apply(void)
 {
 	bool locked = speaker_lock != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING;
@@ -150,7 +135,7 @@ static void speaker_apply(void)
 		PIN_WRITE(PIN_AF_MUTE, true);	// mute first, then switch
 	}
 	if (s.codec_out && diag.up) {
-		codec_out();
+		count(hrc6000_pcm_out(&modem, diag.dmr));
 	}
 	PIN_WRITE(PIN_AF_BAND, s.af_vhf);
 	PIN_WRITE(PIN_FM_MUTE, s.fm_pass);
@@ -208,7 +193,7 @@ void md9600_c6000_fm_tx(uint32_t hz, bool wide)
 		.mod2 = cal_gain(CAL_FM_I_UHF, CAL_FM_I_VHF, hz),
 		.mod1 = cal_gain(CAL_FM_Q_UHF, CAL_FM_Q_VHF, hz),
 		.ref_offset = off,
-		.mic_gain = FM_MIC_GAIN,
+		.mic_gain = hrc6000_mic_gain(FM_MIC_GAIN, mic_offset_db),
 	};
 	fm_tx = true;
 #if MD9600_TX_SIG
@@ -264,8 +249,9 @@ bool md9600_c6000_afsk_tone(uint16_t hz)
 
 #if MD9600_FM_TX_INJECT
 // Host audio on PC8 in place of the microphone (hal_audio_tap_t.fm_tx_inject): full scale to the whole PWM range. At
-// the FM mic gain, linear to about 950 Hz peak deviation for half scale at 1 kHz, the limiter near 1.4 kHz peak (UHF,
-// 12.5 kHz; bench 2026-11-05, hardware-md9600.md 19.9). The mic gain register isn't monotonic, so it stays
+// FM_MIC_GAIN, linear to about 950 Hz peak deviation for half scale at 1 kHz, the limiter near 1.4 kHz peak (UHF,
+// 12.5 kHz; bench 2026-11-05, hardware-md9600.md 19.9). The injection sets FM_MIC_GAIN for the over, so the user's
+// Mic gain doesn't move the host's level
 #define INJECT_AMP		127
 #define INJECT_NOMINAL_PEAK	26000	// about 1.5 kHz peak deviation at 1 kHz
 static bool injecting;
@@ -277,9 +263,9 @@ static void inject_stop(void)
 	}
 	injecting = false;
 	md9600_pwm_audio(NULL, 0);
-	uint8_t e0;
-	if (fm_tx && hrc_read(&modem, 4, 0xE0, &e0)) {
-		count(hrc_write(&modem, 4, 0xE0, (uint8_t)((e0 | 0x40u) & ~0x06u)));	// the microphone again
+	if (fm_tx) {
+		count(hrc6000_codec_input(&modem, 0));	// the microphone again
+		count(hrc_set_mic_gain(&modem, hrc6000_mic_gain(FM_MIC_GAIN, mic_offset_db)));	// at the user's level
 	}
 }
 
@@ -292,13 +278,9 @@ static bool fm_tx_inject(audio_tap_pull_t pull, audio_tap_mode_t mode)
 	if (!fm_tx || mode != AUDIO_TAP_VOICE) {
 		return false;	// no flat path: the PWM goes through the codec's voice filter
 	}
-	uint8_t e0;
-	if (!hrc_read(&modem, 4, 0xE0, &e0)) {
-		count(false);
-		return false;
-	}
 	md9600_pwm_audio(pull, INJECT_AMP);
-	count(hrc_write(&modem, 4, 0xE0, (uint8_t)((e0 & ~0x40u) | 0x06u)));	// MIC_P / MIC_N in, LINEIN1 out
+	count(hrc6000_codec_input(&modem, HRC6000_E0_MIC_P | HRC6000_E0_MIC_N));
+	count(hrc_set_mic_gain(&modem, FM_MIC_GAIN));
 	injecting = true;
 	return true;
 }
@@ -307,6 +289,13 @@ static void inject_stop(void)
 {
 }
 #endif
+
+void md9600_c6000_mic(bool on)
+{
+	if (fm_tx) {
+		count(hrc_mic(&modem, on));
+	}
+}
 
 void md9600_c6000_fm_tx_end(void)
 {
@@ -409,7 +398,13 @@ static bool rf_switch(bool tx)
 #endif
 }
 
-static const stm32_hrc_dmr_board_t dmr_board = {
+#if CONFIG_AIR
+// The FM copy: flat to about 3.15 kHz, and to 3.4 kHz with this measured inverse
+static const int16_t copy_eq[8] = { -603, 2233, -8301, 27283, -6570, 3729, -2076, 689 };
+const hal_baseband_t md9600_copy = HRC_GLUE_BASEBAND(3400u, copy_eq, 8, 3);
+#endif
+
+static const hrc_glue_dmr_board_t dmr_board = {
 	.int_port = GPIOC,
 	.rf_switch = rf_switch,
 #if CONFIG_MD9600_DMR_TX
@@ -421,11 +416,26 @@ static const stm32_hrc_dmr_board_t dmr_board = {
 #endif
 #if CONFIG_AIR
 	// the chip demodulates the IF itself, so its FM copy is the discriminator (hardware-md9600.md 19.11)
-	.air_tap = true,
+	.air_tap = &md9600_copy,
 #endif
 };
 
 // --- radio hooks (radio_md9600.c) ---
+
+void md9600_c6000_mic_gain(int8_t db)
+{
+	mic_offset_db = db;
+}
+
+#if CONFIG_MD9600_DMR_TX
+void md9600_c6000_dmr_tx(void)
+{
+	if (!diag.up || !diag.dmr) {
+		return;
+	}
+	count(hrc_set_mic_gain(&modem, hrc6000_mic_gain(DMR_MIC_GAIN, mic_offset_db)));
+}
+#endif
 
 void md9600_c6000_init(void)
 {
@@ -433,16 +443,16 @@ void md9600_c6000_init(void)
 		speaker_lock = xSemaphoreCreateMutex();
 	}
 	stm32_pin_af(GPIOB, VOICE_SPI_PINS, GPIO_AF5_SPI1, false, GPIO_NOPULL);
-	stm32_hrc_bus_init(&modem_cfg, &modem_bus);
+	hrc_ports_init(&modem_cfg, &modem_bus);
 	PIN_WRITE(PIN_C6000_PWD, false);
 	hal_delay_ms(C6000_PWD_WAIT_MS);
 	hrc6000_attach(&modem, &modem_bus);
-	count(hrc6000_power_on_init(&modem, DMR_MIC_GAIN));
+	count(hrc6000_power_on_init(&modem, hrc6000_mic_gain(DMR_MIC_GAIN, mic_offset_db)));
 	fm_rx_setup();
 	count(hrc6000_set_rx_gain(&modem, RX_GAIN_DB));
 	count(hrc6000_tones_off(&modem));	// with the init's 0x80 the chip never syncs on DMR (hardware-md9600.md 4.2)
 	diag.up = hrc_read(&modem, 4, 0x10, &diag.r10);
-	stm32_hrc_dmr_init(&modem, &dmr_board);
+	hrc_glue_dmr_init(&modem, &dmr_board);
 	speaker_apply();
 }
 
@@ -470,13 +480,13 @@ void md9600_c6000_mode(bool dmr, uint32_t hz)
 #if CONFIG_DMR
 		count(hrc6000_rx_iq_swap(&modem, iq_swap(hz), false));
 		count(hrc6000_dmr_enter(&modem, cal_gain(CAL_DMR_I_UHF, CAL_DMR_I_VHF, hz),
-					cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz), DMR_MIC_GAIN));
+					cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz), hrc6000_mic_gain(DMR_MIC_GAIN, mic_offset_db)));
 #endif
 		ref_offset(hz);
 		tuned_hz = hz;
-		stm32_hrc_dmr_enter();
+		hrc_glue_dmr_enter();
 	} else {
-		stm32_hrc_dmr_leave();
+		hrc_glue_dmr_leave();
 		count(hrc6000_set_mode_fm_rx(&modem));
 		count(hrc6000_fm_audio(&modem, false));
 		count(hrc6000_fm_rx_pcm(&modem));
@@ -503,7 +513,7 @@ void md9600_c6000_retune(uint32_t hz)
 		// New channel: its modulation pair, and the receiver searches again
 		count(hrc_set_mod_gain(&modem, cal_gain(CAL_DMR_I_UHF, CAL_DMR_I_VHF, hz),
 				       cal_gain(CAL_DMR_Q_UHF, CAL_DMR_Q_VHF, hz)));
-		stm32_hrc_dmr_rx_restart();
+		hrc_glue_dmr_rx_restart();
 	}
 	tuned_hz = hz;
 }
@@ -518,14 +528,14 @@ void md9600_c6000_diag(md9600_c6000_diag_t *d)
 #if CONFIG_DMR
 // Clock idle high, as on the other HR_C6000 radios (unverified here)
 // The prompt FIFO: speaker PCM while the FM copy holds the chip (NXDN)
-static const stm32_i2s_pcm_cfg_t i2s_cfg = { .ckpol = true, .prompt_fifo = true };
+static const hrc_pcm_cfg_t i2s_cfg = { .ckpol = true, .prompt_fifo = true };
 
 #if MD9600_FM_RX_TAP
 static bool audio_start(audio_block_cb_t cb, void *ctx)
 {
 	stream_cb = cb;
 	stream_ctx = ctx;
-	if (!stm32_i2s_pcm_start(&i2s_cfg, stream_block, NULL)) {
+	if (!hrc_pcm_start(&i2s_cfg, stream_block, NULL)) {
 		return false;
 	}
 	stream_on = true;
@@ -535,25 +545,25 @@ static bool audio_start(audio_block_cb_t cb, void *ctx)
 
 static void audio_stop(void)
 {
-	stm32_i2s_pcm_stop();
+	hrc_pcm_stop();
 	stream_on = false;
 	fm_tap_update();
 }
 #else
 static bool audio_start(audio_block_cb_t cb, void *ctx)
 {
-	return stm32_i2s_pcm_start(&i2s_cfg, cb, ctx);
+	return hrc_pcm_start(&i2s_cfg, cb, ctx);
 }
 
 static void audio_stop(void)
 {
-	stm32_i2s_pcm_stop();
+	hrc_pcm_stop();
 }
 #endif
 
 static void speaker_pcm(bool on)
 {
-	stm32_i2s_pcm_speaker(on);
+	hrc_pcm_speaker(on);
 	if (on == pcm_wanted) {
 		return;
 	}
@@ -576,7 +586,7 @@ static void speaker_warm(bool on)
 // a supply: the amplifier stays up for 30 s after the last key, PTT, reception or beep, so those play at once
 const hal_audio_t md9600_audio = { .start = audio_start, .stop = audio_stop, .speaker_pcm = speaker_pcm,
 				   .speaker_lead_ms = 80, .speaker_warm = speaker_warm, .speaker_hang_s = 30,
-				   .stream_stats = stm32_i2s_pcm_stream_stats };
+				   .stream_stats = hrc_pcm_stream_stats };
 #endif
 
 #if CONFIG_DMR && (CONFIG_AUDIO_PROBE || MD9600_FM_RX_TAP)

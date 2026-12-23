@@ -52,9 +52,9 @@ const app = (n, seed = 1) => {
 	for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) >>> 0; a[i] = x >>> 24; }
 	return a;
 };
-const loaderOn = (s, opts = {}) => new BfLoader(s, { id: fx.id, appMax: APP_MAX, stepTimeout: 200, poll: 50, ...opts });
+const loaderOn = (s, opts = {}) => new BfLoader(s, { id: fx.id, appMax: APP_MAX, stepTimeout: 200, poll: 50, quiet: 40, ...opts });
 
-test("Baofeng updater: the host sends exactly the bytes serial_loader.py's Flasher sends, NAKed blocks included", async () => {
+test("Baofeng updater: the host sends exactly the bytes serial_loader.py's Flasher sends, the writes after a damaged block included", async () => {
 	const raw = bin("bfloader_image.bin");
 	const { s, fake } = bench({ corrupt: fx.corrupt, eraseMs: 30 });
 	const l = loaderOn(s);
@@ -64,11 +64,12 @@ test("Baofeng updater: the host sends exactly the bytes serial_loader.py's Flash
 	assert.equal(await l.write(raw, { name: fx.name, onPage: (i, n) => pages.push([i, n]), onPhase: (p) => phases.push(p) }), fx.blocks);
 	assert.ok(equal(concat(...s.sent), bin("bfloader_host.bin")), "byte for byte the Python tool's stream");
 	assert.deepEqual(fake.errors, []);
-	assert.equal(fake.naks, fx.naks);
+	assert.equal(fake.refused, fx.refused);
+	assert.equal(fake.restarts, fx.refused, "each damaged block: a new write, no power cycle");
 	assert.deepEqual(fake.header, fx.header);
 	assert.ok(equal(fake.image(), raw));
 	assert.ok(fake.done);
-	assert.deepEqual(phases, ["erase", "write"]);
+	assert.deepEqual(phases, Array(1 + fx.refused).fill(["erase", "write"]).flat());
 	assert.deepEqual(pages.at(-1), [fx.blocks, fx.blocks]);
 });
 
@@ -93,15 +94,74 @@ test("Baofeng updater: a block refused every time stops the write and names it; 
 	fake.corrupt = new Set([2]);
 	fake.corrupt.delete = () => true;	// damaged on every transfer
 	const img = app(4096);
-	await assert.rejects(loaderOn(s, { retries: 2 }).write(img), (e) => {
+	await assert.rejects(loaderOn(s, { runs: 3 }).write(img), (e) => {
 		assert.ok(e instanceof BfError);
-		assert.match(e.message, /block 2: refused \(NAK\) after 3 tries/);
+		assert.match(e.message, /block 2: refused \(18\)/);
 		assert.match(e.message, /erased/);
+		assert.equal(e.block, 2);
 		return true;
 	});
+	assert.equal(fake.refused, 3);
 	const quiet = bench();
 	await assert.rejects(loaderOn(quiet.s).write(new Uint8Array(4096).fill(0xFF)), /blank/);
 	assert.equal(quiet.s.sent.length, 0);
+});
+
+// A cable that pauses: the frame of block `at` arrives up to byte `cut`, the rest `ms` later
+const pausing = (at, cut, ms) => (s, fake) => {
+	let frames = 0;
+	s.write = async (b) => {
+		if (b.length < 1000 || ++frames !== at) return void fake.feed(b);
+		fake.feed(b.subarray(0, cut));
+		setTimeout(() => fake.feed(b.subarray(cut)), ms);
+	};
+};
+
+test("Baofeng updater: a pause inside a block, and an answer that got lost, end in a whole image", async () => {
+	const img = app(8 * 1024).map((b) => (b === 0x04 ? 0x05 : b));
+	const cases = [
+		["the rest of the block holds no command", img.map((b) => (b < 0x70 ? b + 0x80 : b)), pausing(3, 500, 60), 0],
+		["the rest of the block ends the transfer", img.map((b) => (b < 0x70 ? 0x41 : b)), pausing(3, 500, 60), 1],
+		["the loader wrote a block, but its answer got lost", img, (s, fake) => {
+			const feed = fake.feed.bind(fake);
+			fake.feed = (b) => { feed(b); if (b.length > 1000 && fake.blocks.length === 4 && !fake.restarts) s.clear(); };
+		}, 1],
+	];
+	for (const [what, data, fault, restarts] of cases) {
+		const { s, fake } = bench({ restMs: 20 });
+		fault(s, fake);
+		assert.equal(await loaderOn(s, { quiet: 100 }).write(data), 8, what);
+		assert.ok(equal(fake.image(), data), what);
+		assert.equal(fake.restarts, restarts, what);
+	}
+});
+
+test("Baofeng updater: a radio that restarted during the write is reported, never taken as written", async () => {
+	const img = app(8 * 1024).map((b) => (b < 0x70 ? 0x80 + b : b));
+	img[3 * 1024 - 20] = 0x04;		// in the rest of block 3: the loader takes it as the end of the transfer
+	const { s, fake } = bench({ restMs: 20 });
+	pausing(3, 500, 60)(s, fake);
+	await assert.rejects(loaderOn(s, { quiet: 100, runs: 2 }).write(img), (e) => e.block === 3 && /Enter update mode again/.test(e.message));
+	assert.ok(fake.done && fake.blocks.length === 2);
+});
+
+test("Baofeng updater: in a background tab, whose timers run once a second, each block still goes out at once", async (t) => {
+	const { s, fake } = bench({ restMs: 300 });
+	const waiting = new Set();
+	const real = globalThis.setTimeout;
+	s.arrived = (ms) => new Promise((ok) => {
+		const done = () => { waiting.delete(done); ok(); };
+		waiting.add(done);
+		real(done, Math.max(1000, ms));
+	});
+	const send = fake.send;
+	fake.send = (b, ms = 0) => real(() => { send(b); for (const w of [...waiting]) w(); }, ms);
+	globalThis.setTimeout = (fn, ms, ...a) => real(fn, Math.max(1000, ms || 0), ...a);
+	t.after(() => { globalThis.setTimeout = real; });
+	const img = app(40 * 1024), t0 = Date.now();
+	assert.equal(await loaderOn(s, { stepTimeout: 2000 }).write(img), 40);
+	assert.ok(equal(fake.image(), img) && fake.restarts === 0);
+	assert.ok(Date.now() - t0 < 2000, "no block waits for a timer");
 });
 
 test("Baofeng updater: silence, a wrong step 2 answer, another radio's loader and a slow erase each stop the write", async () => {
@@ -254,8 +314,9 @@ test("the connect step always sends ahead and offers the factory update mode to 
 	assert.equal(connects.filter((x) => /onUpdateMode/.test(x)).length, 2, "install and restore pass the factory way in");
 	assert.equal(connects.filter((x) => !/onUpdateMode|restart:/.test(x)).length, 1, "only the backup goes without: nothing can be read in update mode");
 	assert.equal(connects.filter((x) => /restart:/.test(x)).length, 1, "and the restart task, which only leaves the loader");
-	// every wait for the boot ROM sends the answer ahead
-	const waits = [...src.matchAll(/waitForRom\(([^)]*)\)/g)].map((m) => m[1]);
+	// every wait for the boot ROM sends the answer ahead. Not the bridge's: a second SoC's BL2 is RadioFoundry's,
+	// reached through the first SoC with no power cycle
+	const waits = [...src.matchAll(/waitForRom\(([^\n]*?)\);/g)].map((m) => m[1]).filter((w) => !/BRIDGE_(ROM_WAIT|LISTEN_MS)/.test(w));
 	assert.ok(waits.length >= 2 && waits.every((w) => /repeat: ROM_REPEAT/.test(w)), waits.join(" | "));
 	const failed = src.slice(src.indexOf("const romFailed"), src.indexOf("const factoryWay"));
 	assert.match(failed, /factoryWay\(\)/);

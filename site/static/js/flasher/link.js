@@ -22,7 +22,8 @@ export const CABLES = CABLE_FILTERS;
 // it for the serial port (netmode.js)
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
-export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, REBOOT: 0x0D, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+const VERSION_BUILD = 1;	// VERSION's request byte: start=, preset= and off= alone (debuglink.md 3.1)
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -61,6 +62,18 @@ export function browserErrorKey(e) {
 	case "NotSupportedError": return /serial device this page/i.test(raw) ? "flash.err.usb_chip" : null;
 	default: return null;
 	}
+}
+
+// No connection to a radio, for a reason on the user's side: no port, driver or permission, the wrong port, a radio that
+// is off or runs something else, a cable that fails or was pulled out, a browser without the API. Not the port this page
+// left open itself (InvalidStateError), which is a fault of the page
+const CONNECT_KEYS = new Set(["no_device", "disconnected", "usb_busy", "port_busy", "gesture", "not_allowed", "connection_lost", "usb_chip", "no_answer",
+	"not_rfoundry", "openfw", "rfoundry_nodebug", "no_serial", "no_usb", "normal_mode", "not_in_bootloader"].map((k) => `flash.err.${k}`).concat("flash.origbackup.unknown_device"));
+const CONNECT_CODES = new Set(["no_serial", "no_answer", "no_answer_cable", "not_rfoundry", "openfw"]);	// transport.js TransportError
+export function connectFailure(e) {
+	if (e instanceof CableError) return true;
+	if (e?.name === "TransportError") return CONNECT_CODES.has(e.code);
+	return CONNECT_KEYS.has(typeof e?.key === "string" ? e.key : browserErrorKey(e));
 }
 
 // Web Serial, or WebUSB standing in for it where Web Serial reaches no USB device (usbserial.js)
@@ -133,6 +146,7 @@ const SEND_CHECK_BYTES = 8192, SEND_CHECK_CHUNK = 256;
 // going out took no data at all from then on, through every later open, until it was unplugged (that is how a cable
 // "got stuck" after the boot ROM wait, which keeps answers going out). No drain call does this: see sendsData
 const OUT_SETTLE = 150, OUT_WAIT_MAX = 3000;
+const PACE_CHUNK = 128;	// bytes per paced write: a burst at the cable's own rate stays in the radio's FIFOs
 // ms the bytes take on the line at baudRate (8N1: 10 bits a byte)
 const lineMs = (bytes, baudRate) => Math.ceil((bytes * 10 * 1000) / (baudRate || 115200));
 const LATE_GRACE = 500;
@@ -150,6 +164,8 @@ async function within(p, ms) {
 	}
 }
 
+const closing = new Map();	// port -> the close under way (SerialStream.close): an open waits for it
+
 export class SerialStream {
 	constructor(port) {
 		this.port = port;
@@ -157,6 +173,8 @@ export class SerialStream {
 		this.closed = false;
 		this.lost = false;	// the pump ended without close(): the device is gone
 		this.fault = null;	// a CableError that ended the writing: every later write fails with it at once
+		this.passHome = null;	// the rate to go back to when a stub's pass-through ends (stub.js passRate)
+		this.pace = 0;	// bit/s the writes stay under while a stub passes the cable through (stub.js passRate); 0: none
 		this.lineErrors = 0;	// framing, parity and overrun errors and breaks since the port opened
 		// what came in since the port opened, for a report when nothing answered as expected (silence())
 		this.received = 0;
@@ -185,6 +203,7 @@ export class SerialStream {
 			throw new CableError("stalled", `the port did not open within ${Math.round(limits.open / 1000)} s`);
 		});
 		const openFresh = async (opts) => {
+			if (closing.has(port)) await within(closing.get(port), limits.open);
 			try {
 				await opening(port.open(opts));
 			} catch (e) {
@@ -230,6 +249,7 @@ export class SerialStream {
 					if (value.length) glitches = 0;
 					this.buf = concat(this.buf, value);
 					this.received += value.length;
+					this.wake();
 					if (this.first.length < 16) this.first = concat(this.first, value.subarray(0, 16 - this.first.length));
 				}
 			} catch (e) {
@@ -255,7 +275,20 @@ export class SerialStream {
 	// the adapter never takes (its driver hung, its USB endpoint stalled) ends as a cable fault after limits.write
 	// and its time on the line, instead of holding the page for good; what is still queued is dropped, and the
 	// stream takes no more writes: the cable is opened afresh
+	// While a stub passes the cable through (pace), in PACE_CHUNK pieces no faster than pace: some cable drivers keep
+	// 115200 when asked for the radio UARTs' 112500, and a long frame 2.3 % fast overflows their FIFOs
 	async write(data) {
+		if (!this.pace || data.length <= PACE_CHUNK) return this.writeNow(data);
+		let due = Date.now();
+		for (let i = 0; i < data.length; i += PACE_CHUNK) {
+			if (due > Date.now()) await sleep(due - Date.now());
+			const part = data.subarray(i, i + PACE_CHUNK);
+			await this.writeNow(part);
+			due = Math.max(due, Date.now()) + (part.length * 10 * 1000) / this.pace;	// never a catch-up burst
+		}
+	}
+
+	async writeNow(data) {
 		if (this.fault) throw this.fault;
 		if (!this.port.writable) throw new DOMException("The device has been lost.", "NetworkError");
 		const w = this.port.writable.getWriter();
@@ -275,6 +308,20 @@ export class SerialStream {
 
 	clear() { this.buf = new Uint8Array(0); }
 
+	// Resolves when bytes arrive or after ms, whichever is first: a protocol that waits for a one-byte answer per
+	// frame (anytone.js) waits for the data, not for a timer's 4 ms clamp
+	arrived(ms) {
+		return new Promise((ok) => {
+			const done = () => { clearTimeout(timer); this.waiters = (this.waiters || []).filter((w) => w !== done); ok(); };
+			const timer = setTimeout(done, ms);
+			(this.waiters ||= []).push(done);
+		});
+	}
+
+	wake() {
+		for (const w of this.waiters || []) w();
+	}
+
 	take(n) {
 		const out = this.buf.slice(0, n);
 		this.buf = this.buf.slice(n);
@@ -285,7 +332,13 @@ export class SerialStream {
 	// still locked, and a port left open fails the next connection with "The port is already open"
 	// What was written leaves first (OUT_SETTLE): a port closed with data going out can stop a cable for good. Not after
 	// a stalled write: nothing leaves then
-	async close() {
+	close() {
+		const done = this.closeNow().finally(() => { if (closing.get(this.port) === done) closing.delete(this.port); });
+		closing.set(this.port, done);
+		return done;
+	}
+
+	async closeNow() {
 		this.closed = true;
 		const wait = Math.min(this.outUntil + OUT_SETTLE - Date.now(), OUT_WAIT_MAX);
 		if (!this.fault && wait > 0) await sleep(wait);
@@ -293,6 +346,29 @@ export class SerialStream {
 		// a pump that never ends (a browser that doesn't settle the read) must not hang the page's close
 		await Promise.race([this.pumping, sleep(2000)]);
 		try { await this.port.close(); } catch (e) { note("serial port did not close", String(e?.message || e)); }
+	}
+
+	// Another line rate on the same port (a stub's pass-through, stub.js passTo): Web Serial sets the rate only when a
+	// port opens, so what was written leaves first, the pump lets go, and the port opens again at the new rate with
+	// what was already read kept
+	async setBaud(baudRate) {
+		const wait = Math.min(this.outUntil + OUT_SETTLE - Date.now(), OUT_WAIT_MAX);
+		if (wait > 0) await sleep(wait);
+		this.closed = true;
+		try { await this.reader?.cancel(); } catch (e) { /* gone */ }
+		await Promise.race([this.pumping, sleep(2000)]);
+		try {
+			await this.port.close();
+			await this.port.open({ baudRate, bufferSize: 65536 });
+		} catch (e) {
+			// no pump and no port: every later step fails with this at once, as a cable fault, not a silent radio
+			this.lost = true;
+			this.fault = new CableError("dropped", `the port did not open again at ${baudRate} baud (${e?.message || e})`);
+			throw this.fault;
+		}
+		this.closed = false;
+		this.baud = baudRate;
+		this.pumping = this.pump();
 	}
 }
 
@@ -367,7 +443,11 @@ export class Link {
 	}
 
 	async version() {
-		return parseKv(new TextDecoder().decode(await this.request(CMD.VERSION)));
+		const ask = async (...part) => parseKv(new TextDecoder().decode(await this.request(CMD.VERSION, new Uint8Array(part))));
+		const v = await ask();
+		// off= too long for the reply: the build's keys alone. Firmware from before that request sends the first reply again
+		if (v.preset === undefined || v.off !== undefined) return v;
+		return { ...v, ...await ask(VERSION_BUILD).catch(() => ({})) };
 	}
 
 	// HWOPT LIST (debuglink.md 3.25): [{name, value (-1: none stored), restart, choices, state}]; state ok, ask,
@@ -427,34 +507,40 @@ export class Link {
 	// STORAGE INFO (debuglink.md 3.13): whether the settings and journal region is ours, or still holds another
 	// firmware's data ("foreign": the radio then refuses every settings save and codeplug write). "none": the region
 	// didn't start (unusable flash). "nomap": the radio has no such region (a memory chip too small for the board's flash
-	// map: nothing is stored, no codeplug is there and every write is refused). null from a build without the command
+	// map: nothing is stored, no codeplug is there and every write is refused). rangeForeign: the ID database's range
+	// holds data RadioFoundry didn't write, so the radio offers less room for the database until a claim (false from a
+	// build that doesn't send the flags byte). null from a build without the command
 	async storageInfo() {
 		let r;
 		try {
 			r = await this.request(CMD.STORAGE, new Uint8Array([0]));
 		} catch (e) {
-			if (e instanceof LinkError && e.status === DL_UNAVAILABLE) return { region: "nomap", pending: false, settings: null, journal: null, calibration: null };
+			if (e instanceof LinkError && e.status === DL_UNAVAILABLE) return { region: "nomap", pending: false, rangeForeign: false, settings: null, journal: null, calibration: null };
 			if (e instanceof LinkError && !/no answer/.test(e.message)) return null;
 			throw e;
 		}
 		if (r.length < 2) return null;
 		const region = ["none", "ours", "foreign"][r[0]] || String(r[0]);
 		const range = (o) => (r.length >= o + 8 ? { addr: u32le(r, o), size: u32le(r, o + 4) } : null);
-		return { region, pending: !!r[1], settings: range(2), journal: range(10), calibration: range(18) };
+		return { region, pending: !!r[1], rangeForeign: r.length > 26 && !!(r[26] & 1), settings: range(2), journal: range(10), calibration: range(18) };
 	}
 
-	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), then the poll sees it
-	// ours. The token is the chip UID's low word, so only a client that read INFO_CHIP can ask. True once it is ours
+	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), or, with the region ours,
+	// the foreign blocks of its ID database range; then the poll sees it ours. The token is the chip UID's low word, so
+	// only a client that read INFO_CHIP can ask. True once it is ours; false when the claim ended without that
 	async storageClaim({ timeout = 20000 } = {}) {
 		const chip = await this.chip();
 		if (!chip) throw new LinkError("no chip info");
+		const before = await this.storageInfo();
+		const range = before?.region === "ours";
 		await this.request(CMD.STORAGE, concat(new Uint8Array([2]), le32(chip.token)));
-		note("storage claim sent");
+		note(range ? "storage range claim sent" : "storage claim sent");
 		const until = Date.now() + timeout;
 		while (Date.now() < until) {
 			await sleep(500);
 			const i = await this.storageInfo().catch(() => null);
-			if (i?.region === "ours") return true;
+			if (!range && i?.region === "ours") return true;
+			if (range && i && !i.pending) return !i.rangeForeign;
 		}
 		return false;
 	}
@@ -586,12 +672,38 @@ export async function grantedPorts(filters) {
 	});
 }
 
+// The granted ports that can be the one at `last` ({port, info}) after its device went away: that port itself first, then
+// the others with its USB IDs (a second cable of the same kind looks the same, so the caller checks what answers)
+export async function returnedPorts(filters, { port = null, info = {} }) {
+	const same = (await grantedPorts(filters)).filter((p) => {
+		const i = p.getInfo();
+		return i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId;
+	});
+	return same.sort((a, b) => (b === port) - (a === port));
+}
+
+// The chooser came too late for its click (choosePort): the next click goes straight to it, or the same checks would
+// spend that click too
+let straightToChooser = false;
+export async function choosePort(options) {
+	try {
+		return await serialApi().requestPort(options);
+	} catch (e) {
+		if (browserErrorKey(e) === "flash.err.gesture") straightToChooser = true;
+		throw e;
+	}
+}
+
 // A granted port (grantedPorts) whose radio answers, so the page needs no chooser: want(probe) says whether it's the
 // radio expected. {stream, port, probe}, or null (none answered, the page shows the chooser). The probe is short: the
 // chooser opens only within a few seconds of the click that asked for it
 // A cable that fails its send check (SerialStream.open) is the answer when no other port is: its CableError is thrown,
 // so the page says what to do instead of opening it once more
 export async function knownRadioPort(filters, want = () => true) {
+	if (straightToChooser) {
+		straightToChooser = false;
+		return null;
+	}
 	let stuck = null;
 	for (const port of await grantedPorts(filters)) {
 		let stream;

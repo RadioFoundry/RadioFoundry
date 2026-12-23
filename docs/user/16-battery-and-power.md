@@ -15,6 +15,13 @@ battery warning level and below. The level is set in **Settings > Power saving >
 The radio reads the battery once a second. It doesn't read it while transmitting or for 3 s after, because the
 voltage sags under transmit.
 
+## Charging
+
+On a radio with a built-in charger that reports its state, a lightning bolt cuts through the battery icon while the
+charger charges the battery. The icon and the percentage still show the level. The bolt goes away once the charger
+reports the battery full or the cable comes out. The [Feature matrix](../feature-matrix.md) lists which radios report
+charging.
+
 ## Low and critical battery
 
 At the low battery warning level the radio shows the banner "Battery 15%: charge soon" (with the actual percentage)
@@ -33,12 +40,13 @@ the threshold. A radio without voltage thresholds has the percentage warning onl
 
 ## Transmit power
 
-Each radio has its own set of power levels. Each channel's power comes from the codeplug. A channel without one uses
-the radio's default level.
+Each radio has its own set of power levels. Each channel's power comes from the codeplug. A channel without one
+("Radio's" in the channel editor) uses **Settings > Talk & listen > Default power**, which starts at the radio's default
+level.
 
 | Way to change it | Levels |
 |---|---|
-| **\***, **1** | Three steps: the radio's lowest level, its default, its highest |
+| **\***, **1** | Three steps: the radio's lowest level, its default (or the second level when the default is lowest or highest), its highest |
 | **Power level** key on Home | All of the radio's levels, one per press (radios with that key only) |
 
 Both changes are temporary. Hold **OK** to save the level to the channel.
@@ -68,8 +76,8 @@ The backlight also comes on for what needs you:
 ## Battery saver
 
 **Settings > Power saving > Battery saver** puts the receiver to sleep on an idle FM channel. After 10 s without activity the
-receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully. It is off
-by default.
+receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully, also on a
+channel with a receive tone, where the radio stays awake while it checks the tone. It is off by default.
 
 These stop the battery saver:
 

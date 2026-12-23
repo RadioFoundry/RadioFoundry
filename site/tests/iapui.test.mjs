@@ -33,12 +33,13 @@ class El {
 	get textContent() { return this.children.map((c) => (c instanceof El ? c.textContent : c.text)).join(""); }
 	set textContent(v) { this.children = [{ text: String(v) }]; }
 	get firstChild() { return this.children[0]; }
+	get childNodes() { return this.children; }
 }
 const strings = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
 globalThis.Node = El;
 globalThis.document = { createElement: (t) => new El(t), body: new El("body"), getElementById: (id) => (id === "i18n" ? { textContent: strings } : null) };
 
-const { makeStockRoutes } = await import("../static/js/flasher/iapui.js");
+const { makeStockRoutes, variantWarning } = await import("../static/js/flasher/iapui.js");
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -69,12 +70,13 @@ function route(r = radio, host = {}) {
 				calls.found = () => { l.ready = true; resolve({ id: "x" }); };
 				signal.addEventListener("abort", () => { calls.aborted = true; reject(new Error("stopped")); });
 			}),
-			write: async () => { calls.write++; l.ready = false; },
+			write: async () => { calls.write++; await host.onWrite?.(l); l.ready = false; },
 		};
 		return l;
 	};
 	const ctx = { flashStarted: () => 0, flashFinished() {}, flashMark() {}, errorText: (e) => e.message, helpLink: () => null, next() {},
-		render() { state.rendered = (state.rendered || 0) + 1; } };
+		render() { state.rendered = (state.rendered || 0) + 1; },
+		back(n = 1) { state.step -= n; this.render(); } };	// as c7000ui.js gives it (chainBack, no second chip here)
 	const routes = makeStockRoutes({ S, ctx, C: () => C, boardId: () => r.flash.board, session: () => state.c7, busy: async () => {},
 		loader, fill: (el, ...p) => el.replaceChildren(...p.flat().filter(Boolean)), stubImage: async () => new Uint8Array(64), ...host });
 	return { state, forwards, calls, routes };
@@ -114,6 +116,29 @@ test("factory update mode: leaving the step while the page listens stops the lis
 	r2.state.c7 = { log: { add() {}, el: new El("div") } };
 	await sleep(400);
 	assert.ok(r2.calls.aborted && r2.calls.write === 0);
+});
+
+test("factory update mode: a session without its cable, or with a lost or faulty one, opens it again before it listens", async () => {
+	for (const stream of [null, { lost: true }, { lost: false, fault: new Error("stalled") }]) {
+		let opened = 0, refuse = true;
+		const r = route(radio, { reopen: async () => {
+			opened++;
+			if (refuse) throw Object.assign(new Error("no port selected"), { name: "NotFoundError" });
+			return (r.state.c7.stream = { lost: false });
+		} });
+		r.state.c7.stream = stream;
+		const box = r.routes.iapRestoreView(backup(), null, () => {});
+		box.isConnected = true;
+		r.forwards.at(-1).click();
+		await sleep(10);
+		assert.deepEqual([opened, r.calls.made], [1, 0], "no cable chosen: nothing listens");
+		refuse = false;
+		r.forwards.at(-1).click();	// Try Again
+		await sleep(10);
+		assert.deepEqual([opened, r.calls.made, r.calls.listen], [2, 1, 1], "listens on the cable just opened");
+		box.isConnected = false;
+		await sleep(300);
+	}
 });
 
 test("factory update mode: on the page, Cancel stops the listening and offers the step again", async () => {
@@ -158,6 +183,28 @@ test("factory update mode: a loader that identified itself is kept for the next 
 	await sleep(300);
 });
 
+test("factory update mode: while the loader's rate is measured the status says so, then shows what it showed before", async () => {
+	const seen = [];
+	const { forwards, calls, routes } = route(radio, {
+		onWrite: async (l) => {
+			const text = () => box.textContent;
+			const before = text();
+			l.onTune(true);
+			seen.push(text().includes("Finding the radio's connection speed"));
+			l.onTune(false);
+			seen.push(text() === before);
+		},
+	});
+	const box = routes.iapRestoreView(backup(), null, () => {});
+	box.isConnected = true;
+	forwards.at(-1).click();
+	await sleep(10);
+	calls.found();
+	await sleep(1500);
+	assert.equal(calls.write, 1);
+	assert.deepEqual(seen, [true, true]);
+});
+
 test("factory update mode: a second data step failure in a row on one cable says the cable loses data", async () => {
 	const { state, forwards, calls, routes } = route();
 	const fault = { e: null };
@@ -197,11 +244,12 @@ const { FakeC7000, c7000Simulation } = await import("../static/js/flasher/fakec7
 const { BUILDS, FLASH_BASE } = await import("../static/js/flasher/usmart.js");
 const { stubImages } = await import("../static/js/flasher/stub.js");
 
-// The radio on its stock firmware with this variant code; what the route shows and offers
-async function stockRoute(t, { variant, radioData = stockRadio, faults = {} } = {}) {
-	const sim = await c7000Simulation(C, stockRadio.id, 7000, stockRadio);
+// The radio (sim: the radio simulated, the one with variants by default) on its stock firmware with this variant code;
+// what the route shows and offers
+async function stockRoute(t, { variant, sim: simRadio = stockRadio, radioData = simRadio, faults = {} } = {}) {
+	const sim = await c7000Simulation(C, simRadio.id, 7000, simRadio);
 	const r = new FakeC7000({ progmem: sim.progmem.slice(), dataSize: 0x200000, speed: 200, romWindow: 50, bootTime: 50,
-		usmart: stockRadio.flash.stock_versions[0].slice(-3), variant, faults });
+		usmart: simRadio.flash.stock_versions[0].slice(-3), variant, faults });
 	t.after(() => r.stop());
 	r.powerOn();
 	await sleep(300);
@@ -276,7 +324,7 @@ test("stock console: a build without a proven stub load offers the try, then the
 	const { r, rt, seen, parts } = await stockRoute(t, { variant: "DBB" });
 	olderBuild(r);
 	await rt.routes.stockFound(parts);
-	assert.match(seen.shown.textContent, /has not made a backup through this version/);
+	assert.match(seen.shown.textContent, /hasn't backed up a radio on this version/);
 	assert.match(seen.shown.textContent, /Try the backup anyway/);
 	assert.match(seen.shown.textContent, /Update the original firmware first/);
 	assert.match(seen.shown.textContent, /Install without a backup/);
@@ -294,7 +342,7 @@ test("stock console: the try on an untried build loads the stub and marks the se
 	await rt.routes.stockFound(parts);
 	seen.acts.find((b) => label(b) === "Try Backup Anyway").click();
 	await sleep(50);
-	assert.match(seen.shown.textContent, /new to the radio programming utility/);
+	assert.match(seen.shown.textContent, /is new to this page/);
 	seen.acts.find((b) => label(b) === "Switch to Update Mode").click();
 	for (let i = 0; i < 400 && !loaded; i++) await sleep(50);
 	assert.equal(loaded, 1);
@@ -310,8 +358,8 @@ test("stock console: the try stops before any write when the command table isn't
 	seen.acts.find((b) => label(b) === "Try Backup Anyway").click();
 	await sleep(50);
 	seen.acts.find((b) => label(b) === "Switch to Update Mode").click();
-	for (let i = 0; i < 200 && !/which was expected/.test(seen.shown.textContent); i++) await sleep(50);
-	assert.match(seen.shown.textContent, /which was expected/);
+	for (let i = 0; i < 200 && !/as expected on this version/.test(seen.shown.textContent); i++) await sleep(50);
+	assert.match(seen.shown.textContent, /as expected on this version/);
 	assert.match(seen.shown.textContent, /command table/);
 	assert.ok(!seen.acts.map(label).includes("Try Backup Anyway"), "no second try offered");
 	assert.ok(r.frames.every((f) => f.startsWith("read_addr(")), "nothing written, RAM included");
@@ -326,6 +374,22 @@ test("stock console: a build the page doesn't know still names its version, foun
 	assert.match(seen.shown.textContent, /in development/i);
 	assert.deepEqual(seen.acts.map(label), ["Try Backup Anyway", "Install Without Backup", "Search Again"]);
 	assert.ok(!r.events.includes("identify"), "the console was not silenced by an identify");
+});
+
+test("stock console: a build of a series whose console route is untraced offers no try, only update mode", { timeout: 30000 }, async (t) => {
+	const untraced = BUILDS.find((b) => b.traced === false);
+	const radioData = json("radios.json").radios.find((r) => r.flash.stock_console && r.flash.stock_versions.some((v) => v.endsWith(`.${untraced.name}`) && v.startsWith(untraced.series)));
+	assert.ok(radioData, "a radio whose stock build is untraced");
+	const { r, rt, seen, parts } = await stockRoute(t, { sim: radioData });
+	await rt.routes.stockFound(parts);
+	assert.match(seen.shown.textContent, new RegExp(`${untraced.series.replaceAll(".", "\\.")}\\.${untraced.name}`), "the build is named");
+	assert.doesNotMatch(seen.shown.textContent, /Try the backup anyway|Update the original firmware first/);
+	assert.deepEqual(seen.acts.map(label), ["Install Without Backup", "Search Again"]);
+	// a build it doesn't know, on the same radio: no guess either
+	for (const b of BUILDS) r.progmem.fill(0x20, b.at - FLASH_BASE - 16, b.at - FLASH_BASE + 32);
+	await rt.routes.stockFound(parts);
+	assert.deepEqual(seen.acts.map(label), ["Install Without Backup", "Search Again"]);
+	assert.ok(r.frames.every((f) => f.startsWith("read_addr(")), "nothing written, RAM included");
 });
 
 test("identify only: the console is silent but the identify names the variant; no backup, two ways on", async (t) => {
@@ -394,9 +458,9 @@ test("update mode: an install without a codec says why there is none and how to 
 	};
 	const none = text({ mode: "none" });
 	assert.match(none, /will not include the DMR voice codec/i);
-	assert.match(none, /no supported stock firmware file was selected/);
-	assert.match(none, /Analog FM will work/);
-	assert.match(none, /go back and select a supported manufacturer firmware file/);
+	assert.match(none, /no supported manufacturer.s firmware file was selected/);
+	assert.match(none, /FM will work, but DMR voice will not/);
+	assert.match(none, /go back and select a supported manufacturer.s firmware file/);
 	assert.doesNotMatch(none, /no way back/i, "a way back exists: it needs the stock file");
 	assert.doesNotMatch(text({ mode: "keep" }), /will not include the DMR voice codec/i);
 });
@@ -426,4 +490,15 @@ test("update mode: Install without a codec asks once more; Go Back returns to th
 	assert.equal(calls.listen, 1);
 	box.isConnected = false;
 	await sleep(300);
+});
+
+// A hardware variant in development: the sentence every radio shares, under the name of the radio picked, then what
+// the board lists for that variant
+test("variantWarning: the catalog's sentence names the radio picked, then the variant's notice", () => {
+	const en = JSON.parse(strings);
+	const vd = { kind: "dev", code: "X1", variant: { name: "Example hardware", level: "testing", notice: "FM works." } };
+	const text = variantWarning(vd, "Example XR-1").textContent;
+	const lead = en["flash.variant.dev_text"].replace("{radio}", "Example XR-1").replace("{variant}", "X1 (Example hardware)");
+	assert.equal(text, `${lead} FM works.`);
+	assert.equal(variantWarning({ ...vd, kind: "ok" }, "Example XR-1"), null);
 });

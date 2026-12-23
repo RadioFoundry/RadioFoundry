@@ -548,6 +548,35 @@ static void hex(const char *h, uint8_t *out)
 	}
 }
 
+static void testResponseRate34Rejected(void)
+{
+	dmrBurst_t bursts[2] = {
+		{ .dataType = DMR_TYPE_DATA_HEADER, .length = 12 },
+		{ .dataType = DMR_TYPE_RATE_3_4, .length = 18 }
+	};
+
+	hex("01400102030405060180cf25", bursts[0].payload);
+	hex("ffffffffffffffffffffffffffff4354ba48", bursts[1].payload);
+	CHECK(feed(bursts, 2) == DMR_DATA_RX_ERROR);
+}
+
+static void testMixedBlockRatesRejected(void)
+{
+	uint8_t data[20] = { 0 };
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 1, 2, data, sizeof(data),
+								DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+
+	bursts[n - 1].dataType = DMR_TYPE_RATE_3_4;
+	CHECK(feed(bursts, n) == DMR_DATA_RX_ERROR);
+
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, sizeof(data), DMR_TYPE_RATE_1_2, 0, true, 0, 0, bursts,
+								DMR_DATA_MAX_BURSTS);
+	bursts[n - 1].dataType = DMR_TYPE_RATE_3_4;
+	bursts[n - 1].length = 18;
+	CHECK(feed(bursts, n) == DMR_DATA_RX_ERROR);
+}
+
 // Compressed UDP/IPv4 headers (SAP 3) on transmit, read back by the receive decoder. The vectors here and in
 // testCRC9 / testConfirmedTx come from tests/host/dmr_ip_vectors.py, written from TS 102 361-1 B.3.8-B.3.10, 9.2.1
 // and TS 102 361-3 7.2 apart from this code (polynomial division, not the shift register used here)
@@ -1221,6 +1250,66 @@ static void testFuzz(void)
 	printf("# dmr data fuzz: %ld packets reassembled from mutated bursts\n", packets);
 }
 
+// ETSI text with a response requested through a modem that cleared each block's CRC-9 bits (octet 0 bit 0, octet 1):
+// the receiver solves them from the CRC-32 up to 3 blocks; 4 blocks, or a bit broken elsewhere, stay a CRC error
+static void testClearedBits(void)
+{
+	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	const char *texts[] = { "Hi", "RadioFoundry ET", "RadioFoundry ETSI 1234" };	// 1, 2, 3 blocks
+
+	// Only for a modem that clears them (hal_dmr_modem_t.clears_crc9)
+	int n = dmrDataBuildEtsiText(false, 100, 10005, texts[1], true, 0, b, DMR_DATA_MAX_BURSTS);
+	for (int i = 1; i < n; i++)
+	{
+		b[i].payload[0] &= 0xFE;
+		b[i].payload[1] = 0;
+	}
+	CHECK(feed(b, n) == DMR_DATA_RX_ERROR);
+	dmrDataSetClearedBitsRepair(true);
+
+	for (unsigned t = 0; t < 3; t++)
+	{
+		int n = dmrDataBuildEtsiText(false, 100, 10005, texts[t], true, 0, b, DMR_DATA_MAX_BURSTS);
+		CHECK(n == 2 + (int)t);
+		for (int i = 1; i < n; i++)
+		{
+			b[i].payload[0] &= 0xFE;
+			b[i].payload[1] = 0;
+		}
+		CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.length == (int)strlen(texts[t]) &&
+		      memcmp(dmrDataRxPacket.data, texts[t], strlen(texts[t])) == 0);
+	}
+
+	// More blocks: 9 unknowns each, more than the 32 equations
+	const char *longer = "RadioFoundry ETSI text that needs four blocks";
+	n = dmrDataBuildEtsiText(false, 100, 10005, longer, true, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(n >= 5);
+	for (int i = 1; i < n; i++)
+	{
+		b[i].payload[0] &= 0xFE;
+		b[i].payload[1] = 0;
+	}
+	CHECK(feed(b, n) == DMR_DATA_RX_ERROR);
+
+	// The bits cleared and one more broken elsewhere: the spare equations catch it
+	n = dmrDataBuildEtsiText(false, 100, 10005, texts[1], true, 0, b, DMR_DATA_MAX_BURSTS);
+	for (int i = 1; i < n; i++)
+	{
+		b[i].payload[0] &= 0xFE;
+		b[i].payload[1] = 0;
+	}
+	b[2].payload[5] ^= 0x04;
+	CHECK(feed(b, n) == DMR_DATA_RX_ERROR);
+
+	// Without A the repair isn't tried
+	n = dmrDataBuildEtsiText(false, 100, 10005, texts[1], false, 0, b, DMR_DATA_MAX_BURSTS);
+	for (int i = 1; i < n; i++)
+	{
+		b[i].payload[1] = 0;
+	}
+	CHECK(feed(b, n) == DMR_DATA_RX_ERROR);
+	dmrDataSetClearedBitsRepair(false);
+}
 
 // Data privacy (dmr-data.md 13): a two-octet repeating keystream as the static schemes use, so the layer is tested
 // without a scheme's code
@@ -1378,6 +1467,54 @@ static void testPrivacy(void)
 	CHECK(dmrDataPrivacyAllows(b, n) && dmrDataPrivacyAllows(u, nu));
 }
 
+// The radio's text as it is sent: Latin-1, the font's glyph bytes and, with a CJK catalog, its UTF-8 (a translated
+// canned reply) become their characters, not one character a byte
+static void testTextEncodings(void)
+{
+	uint8_t u[16];
+	bool whole;
+	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	int n;
+#if CONFIG_LANG_ZH
+	const char *text = "A\xe9\x80\xe4\xbd\xa0";	// A, e acute, the ellipsis glyph, U+4F60
+	CHECK(dmrDataTextToUtf16(text, u, 8, false, &whole) == 4 && whole);
+	static const uint8_t be[] = { 0x00, 0x41, 0x00, 0xE9, 0x20, 0x26, 0x4F, 0x60 };
+	CHECK(memcmp(u, be, sizeof be) == 0);
+	CHECK(dmrDataTextToUtf16(text, u, 3, true, &whole) == 3 && !whole);
+	CHECK(u[4] == 0x26 && u[5] == 0x20);	// little endian
+
+	uint8_t l4[DMR_ETSI_TEXT_UDP_MAX];
+	CHECK(dmrDataIPTextUDP("\xe4\xbd\xa0\xe5\xa5\xbd", l4) == 8 + 4);
+	CHECK(l4[8] == 0x4F && l4[9] == 0x60 && l4[10] == 0x59 && l4[11] == 0x7D);
+
+	n = dmrDataBuildTMS(false, 235, 9997008, "\xe4\xbd\xa0!", 1, false, DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(b, n) == DMR_DATA_RX_PACKET);
+	dmrDataUDP_t udp;
+	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && udp.length == 6 + 4);
+	CHECK(udp.payload[6] == 0x60 && udp.payload[7] == 0x4F && udp.payload[8] == '!' && udp.payload[9] == 0);
+
+	n = dmrDataBuildEtsiText(false, 100, 10005, "OK \xe4\xbd\xa0", false, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_UTF16BE);
+	static const uint8_t ok[] = { 0x00, 'O', 0x00, 'K', 0x00, ' ', 0x4F, 0x60 };
+	CHECK(dmrDataRxPacket.length == 8 && memcmp(dmrDataRxPacket.data, ok, 8) == 0);
+#else
+	// Without one, the same bytes are Latin-1 characters, as the UI draws them
+	CHECK(dmrDataTextToUtf16("\xe4\xbd\xa0", u, 8, false, &whole) == 3 && whole);
+	static const uint8_t l1[] = { 0x00, 0xE4, 0x00, 0xBD, 0x00, 0xA0 };
+	CHECK(memcmp(u, l1, sizeof l1) == 0);
+	CHECK(dmrDataTextToUtf16("\x80\x82", u, 8, true, &whole) == 2 && u[0] == 0x26 && u[1] == 0x20 &&
+	      u[2] == 0x92 && u[3] == 0x21);
+#endif
+
+	// Short data: Latin-1 while every character has a byte there (the degree glyph is U+00B0), else UTF-16BE
+	n = dmrDataBuildEtsiText(false, 100, 10005, "25\x83 \xe9", false, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_ISO8859_1);
+	CHECK(dmrDataRxPacket.length == 5 && memcmp(dmrDataRxPacket.data, "25\xb0 \xe9", 5) == 0);
+	n = dmrDataBuildEtsiText(false, 100, 10005, "to \x82", false, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_UTF16BE);
+	CHECK(dmrDataRxPacket.length == 8 && dmrDataRxPacket.data[6] == 0x21 && dmrDataRxPacket.data[7] == 0x92);
+}
+
 int main(void)
 {
 	testCRC32();
@@ -1397,6 +1534,8 @@ int main(void)
 	testCSBKAnswers();
 	testRadioCheckForms();
 	testConfirmedRx();
+	testResponseRate34Rejected();
+	testMixedBlockRatesRejected();
 	testSap3();
 	testIpAddresses();
 	testCRC9();
@@ -1407,6 +1546,8 @@ int main(void)
 	testShortPayloads();
 	testPrivacy();
 	testFuzz();
+	testClearedBits();
+	testTextEncodings();
 
 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;

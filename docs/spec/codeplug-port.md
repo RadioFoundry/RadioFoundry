@@ -39,7 +39,7 @@ The tool prints how many contacts it changed and, after the final decode, how ma
 A vendor CPS (TYT's in particular) heard only the talkgroups in a channel's RX group list, so codeplugs grew one list per
 channel holding just that channel's TX contact. RadioFoundry always hears the talk target ([dmr-voice.md](dmr-voice.md) 1), so
 on RadioFoundry such a list does nothing. It costs the channel's TX contact: qdmr's open-firmware encoder writes a channel's
-TX contact or its group list, never both (T), and a channel without a contact talks to TG 9.
+TX contact or its group list, never both (T), and a channel with neither talks to TG 9.
 
 | Rule | |
 |---|---|

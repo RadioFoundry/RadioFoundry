@@ -69,14 +69,20 @@ typedef struct {
 	// Optional: speaker audio other than silence is still queued or playing (a beep's tail in the driver's buffers).
 	// NULL: none is held past the block callback
 	bool (*spk_pending)(void);
-	// Optional: the speaker audio queued now is thrown away (the DMR engine is on air and the audio path is gated).
+	// Optional: the speaker audio queued now is thrown away (the radio is on air and the audio path is gated).
 	// A sound that must be heard whole waits until this is false. NULL: never. Set only where the path drops all
-	// speaker audio for the whole of a DMR transmission: the DMR mic gate lifts on such a board (radio_sm.c)
+	// speaker audio for the whole of every DMR and air (P25, NXDN, YSF) transmission. The voice paths' mic gates lift
+	// once this has been true for the mic's echo delay within a transmission, asked from the audio task every mic block
+	// (radio_sm.c)
 	bool (*speaker_blocked)(void);
 	// Optional: a second output to the speaker for while the stream's can't be heard. NULL: none
 	const hal_spk_aux_t *spk_aux;
 	// Optional: the stream's timing (debug link view audio.*). NULL: not counted
 	void (*stream_stats)(audio_stream_stats_t *out);
+	// The stream's first block comes tens of milliseconds after start (a modem chip set up over its host link): a voice
+	// path that starts it only for a call keeps it running for the whole session instead, so a transmission's first
+	// frames are encoded in time
+	bool slow_start;
 } hal_audio_t;
 
 #endif

@@ -70,6 +70,9 @@ def test_emergency_alarm_rx(radio, sdr_bench, pytestconfig, em_settings):
     """An emergency alarm CSBK (opcode 0x27, Motorola FID, octet 2 0 = to a group) to the channel's talkgroup: one
     alert of kind alarm from the bench; nothing is sent back."""
     freq, cc, own, tg, feats = _emergency_setup(radio, pytestconfig)
+    # Its own source: an emergency from the same ID within the re-alert window (test_emergency_call sends one just
+    # before in a full run) raises no new alert, dismissed or not
+    src = BENCH_SRC + 8
     radio.link.emergency("dismiss")
     # A source of its own: an emergency from a source active in the last 30 s adds no alert, dismissed or not
     # (dmr-emergency.md, DMR_EMERGENCY_REALERT_MS), and an earlier test's emergency call may come from the bench's
@@ -109,6 +112,34 @@ def test_emergency_call_rx(radio, sdr_bench, pytestconfig, em_settings):
     assert xa["em.alert"] == 1 and xa["em.alert_kind"] == "call" and xa["em.alert_src"] == src, xa
     last = radio.view(["dmr_call"])
     assert last.get("last.emergency", last.get("call.emergency")) == "1", last
+
+
+@pytest.mark.feature("dmr_emergency")
+@pytest.mark.rf
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_emergency_alarm_repeat_after_other_call(radio, sdr_bench, pytestconfig, em_settings):
+    """A's repeat within 30 s must not raise a third alert after B's emergency voice call."""
+    freq, cc, own, tg, feats = _emergency_setup(radio, pytestconfig)
+    radio.link.emergency("dismiss")
+    radio.wait_for(lambda x: x.get("em.alert") == "0", sections=("dmr_ext",), what="emergency banner dismissed")
+    src_a, src_b = BENCH_SRC + 8, BENCH_SRC + 9
+    before = _ext(radio)
+    with sdr_bench.lease():
+        sdr_bench.csbk(freq, cc, tg, opcode=CSBK_EMERGENCY_ALARM, fid=FID_MOTOROLA, src=src_a)
+        radio.wait_for(lambda x: x.get("em.alert_src") == str(src_a) and x.get("em.alert_pending") == "1",
+                       sections=("dmr_ext",), what="A's emergency alarm alerted")
+        sdr_bench.voice_call(freq, cc, tg, src=src_b, emergency=True)
+        radio.wait_for(lambda x: x.get("em.alert_src") == str(src_b) and x.get("em.alert_pending") == "2",
+                       sections=("dmr_ext",), what="B's emergency call alerted")
+        tones = _ext(radio)["em.tones"]
+        received = _ext(radio)["data.emergency_alarms_received"]
+        sdr_bench.csbk(freq, cc, tg, opcode=CSBK_EMERGENCY_ALARM, fid=FID_MOTOROLA, src=src_a)
+    radio.wait_for(lambda x: int(x["data.emergency_alarms_received"]) > received,
+                   sections=("dmr_ext",), what="A's repeat received")
+    after = _ext(radio)
+    assert after["em.alerts"] - before["em.alerts"] == 2, after
+    assert after["em.alert_pending"] == 2 and after["em.alert_src"] == src_b and after["em.tones"] == tones, after
 
 
 @pytest.mark.feature("dmr_emergency")
