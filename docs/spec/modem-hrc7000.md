@@ -349,8 +349,8 @@ late-entry interrupt (`current_rx_slot`, b19) and attaches it only to a voice bu
 pending LC can cross slots even when the voice burst filter works: an unselected slot's late-entry interrupt sets it,
 its deframe is dropped, and the next selected voice burst takes the wrong caller (#495, host reproduction). Separate
 pending buffers also preserve both LCs when both reports arrive before voice. A slot's pending LC is discarded by any
-non-voice burst on that slot (LC header, terminator, CSBK, MBC, data header, PI header, idle; one with a bad CRC
-too, except a PI header), by a filtered burst, and when the slot's voice ages out (390 ms without a voice burst), so a call that fades
+non-voice burst on that slot (LC header, terminator, CSBK, MBC, data header, PI header, idle; a header with a bad CRC
+too), by a filtered burst, and when the slot's voice ages out (390 ms without a voice burst), so a call that fades
 before a voice burst takes its LC doesn't name the next headerless caller. Receiver resets and a slot filter change
 discard both. A failed late-entry checksum invalidates only the reporting slot's pending LC.
 
@@ -750,8 +750,8 @@ burst A after that: 0.8 s lost. So the listen slots are open from the key-up on:
 
 - `tx_listen` opens the slot before our first burst. The slot interrupts change over there, and no tick comes for it.
 - TXRX is 0x8040 in the listen slots from a voice header or PI header on, also one heard before the transmission began,
-  until its terminator. A PI header counts by its own CRC, not the chip's flag, and a bad one changes
-  nothing: a voice burst can be misread as one while we send.
+  until its terminator. A PI header counts by its own CRC, not the chip's flag, and a bad one doesn't
+  touch the voice count: a voice burst can be misread as one while we send.
 
 A burst A the chip reports by its sync restarts the count (`rx_burst`). Without that, a count that went wrong in a gap
 stays one burst off for the rest of the over: clear voice still plays, encrypted voice is noise.

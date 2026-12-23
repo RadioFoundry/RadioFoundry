@@ -905,7 +905,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 	// says nothing about it: it goes up and the caller checks the MBC
 	bool header = s.kind != DMR_BURST_VOICE && s.kind != DMR_BURST_RATE_12_DATA && s.kind != DMR_BURST_RATE_34_DATA &&
 		      s.kind != DMR_BURST_RATE_1_DATA && s.kind != DMR_BURST_MBC_CONT;
-	if (header && (s.crc_ok || s.kind != DMR_BURST_PI_HEADER)) {
+	if (header) {
 		emb_drop(e, s.chip_slot);	// no voice call in progress on this slot, even with a bad CRC
 	}
 	// Every burst goes up, a bad CRC flagged (dmr-modem.md 2.2): the receivers check what they take, and a channel set to

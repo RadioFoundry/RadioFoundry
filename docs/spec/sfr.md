@@ -99,7 +99,8 @@ The runner assumes these of `hal_dmr_modem_t`; they are the open work for each r
 3. `dmr_tx_burst_t.sync_override`: the outbound sync (MS, BS, or TS1 / TS2 direct mode sync) on every burst.
 4. `DMR_BURST_IDLE` with the payload given (the ETSI idle message) and no CRC of its own (gotchas 14.4); data bursts
    with `host_crc` sent as they are; `DMR_BURST_EMPTY`: nothing sent in that slot (received with `tx_listen`).
-5. `DMR_EV_TX_SLOT_STARTED` once per burst taken from its queue, `DMR_EV_TX_DONE` after `tx_end` has drained it.
+5. `DMR_EV_TX_SLOT_STARTED` once per burst taken from its queue, `DMR_EV_TX_DONE` after `tx_end` has drained it, or when
+   it ran dry. `is_transmitting` is false by then: the runner takes the event as an earlier transmission's otherwise.
 6. An SFR channel never switches to repeater (RMO) mode on BS sync (gotchas 14.7).
 7. Optional, `tx_split(on)`: a radio with a second transmitter on another SoC sends the repeat there, while this modem
    only receives. The runner turns it on when it starts and off when it stops (`sfr.split` in the view); without it

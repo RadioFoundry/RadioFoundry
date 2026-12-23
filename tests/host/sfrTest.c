@@ -876,6 +876,56 @@ static void testPrivacyHold(void)
 	privacyCase("a clear one in the hang", false, true, "HHHabcdefT", "HHHabcdefT");
 }
 
+// A burst lost near the end of a held call keeps its slot with the network's next stream queued behind the call
+static void testHeldEndThenNet(void)
+{
+	static const char HEARD[] = "CCCCHPabc.efT", WANT[] = ".....CCCCHPabc-efT";
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_HOTSPOT, SFR_FRAMING_AUTO, 0);
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint8_t lc[9];
+	char got[24] = "";
+
+	memcpy(lc, LC1, 9);
+	lc[2] = 0x40;
+	sfrEngineInit(&e, &cfg);
+	for (uint32_t n = 0, now = 1000; WANT[n] != 0; n++, now += 60)
+	{
+		char c = (n < strlen(HEARD)) ? HEARD[n] : '.';
+
+		if (c != '.')
+		{
+			b = ((c >= 'a') && (c <= 'f')) ? voice((uint8_t)(c - 'a'), (uint8_t)n) :
+				data((c == 'C') ? DMR_TYPE_CSBK : (c == 'H') ? DMR_TYPE_VOICE_LC_HEADER : (c == 'P') ? DMR_TYPE_PI_HEADER : DMR_TYPE_TERMINATOR_LC,
+				     ((c == 'P') || (c == 'C')) ? NULL : lc);
+			sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+		}
+		if (c == 'T')
+		{
+			b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+			b.flags |= SFR_BURST_FLAG_NET;
+			for (int k = 0; k < 3; k++)
+			{
+				CHECK(sfrEngineNetBurst(&e, &b, NULL, now) == 0, "network header %d", k);
+			}
+		}
+		switch (sfrEngineOutboundSlot(&e, now + 30, &out))
+		{
+			case SFR_TX_BURST:
+				got[n] = (out.kind == SFR_BURST_VOICE) ? (char)('a' + out.type) : (out.type == DMR_TYPE_VOICE_LC_HEADER) ? 'H' :
+					(out.type == DMR_TYPE_PI_HEADER) ? 'P' : (out.type == DMR_TYPE_CSBK) ? 'C' : 'T';
+				break;
+			case SFR_TX_IDLE:
+				got[n] = '-';
+				break;
+			default:
+				got[n] = '.';
+				break;
+		}
+	}
+	CHECK(strcmp(got, WANT) == 0, "sent %s, not %s", got, WANT);
+}
+
 // What the queue still has of a call goes out with that call's LC when the next one is heard
 static void testTailLc(void)
 {
@@ -950,6 +1000,7 @@ int main(void)
 	testDataHold();
 	testPrivacyHold();
 	testTailLc();
+	testHeldEndThenNet();
 	testLcGuess();
 	testRaw();
 	testCrc();

@@ -550,7 +550,8 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		// A lost burst leaves the queue shorter. One with a wrong number doesn't, and would add to the call's delay
 		if ((b->flags & SFR_BURST_FLAG_LATE) != 0)
 		{
-			if ((b->kind == SFR_BURST_VOICE) && (e->count <= e->txDepth) && (e->txSkipped < ((b->type + 6 - e->txNext) % 6)))
+			if ((b->kind == SFR_BURST_VOICE) && ((e->count <= e->txDepth) || e->rfTermQueued) &&
+			    (e->txSkipped < ((b->type + 6 - e->txNext) % 6)))
 			{
 				e->txSkipped++;
 				return SFR_TX_IDLE;
