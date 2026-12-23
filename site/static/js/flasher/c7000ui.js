@@ -2581,7 +2581,7 @@ register({
 	// through update mode nothing is read or backed up: the check step only chooses the codec
 	stepLabel: (step, task) => (task !== "backup" && step === "done" ? "c7_done" : step === "check" && S().c7 && viaIap() ? "codec" : step),
 	// the second chip's install follows the first's in the same step: no Back into the first chip's steps from there
-	noBack: (step) => pastFirst() || (step === "write" && halfInstalled()),
+	noBack: (step) => (step === "write" && halfInstalled()) || (step === "done" && pastFirst()),
 	halfInstalled: () => halfInstalled(),
 	views: { restart: restartView, connect: connectView, check: checkView, write: writeView, done: doneView, backup: backupView, restore: restoreView },
 	recovery: { first: "fix", stock: "restore", reach: "flash.help.c7_reach", stockText: "flash.help.fix.stock_c7",

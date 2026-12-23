@@ -213,7 +213,11 @@ function versionBanner() {
 	const ok = validRef(VERSION_REF);
 	return h("div", { class: `notice ${ok ? "warn" : "bad"} version-banner` },
 		h("p", {}, ok ? [h("b", {}, t("flash.version.title", { ref: versionShort() })), " ", t("flash.version.text")] : t("flash.version.bad", { ref: VERSION_REF })),
-		h("p", {}, h("a", { href: "#", onclick: (e) => { e.preventDefault(); dropVersion(); } }, t("flash.version.use_release"))));
+		h("p", {}, h("a", { href: "#", onclick: (e) => {
+			e.preventDefault();
+			// another version ends an installation under way, so it asks as Start Over does
+			return working() ? startOver(() => dropVersion(false)) : dropVersion();
+		} }, t("flash.version.use_release"))));
 }
 
 async function api(method, path, body) {
@@ -907,14 +911,18 @@ async function whileWriting(run) {
 const noBack = () => !!S.radio && !!backend().noBack?.(stepsFor()[S.step]);
 // one chip of two installed, the other one not yet
 const halfInstalled = () => !!S.radio && stepsFor()[S.step] === "write" && !!backend().halfInstalled?.();
-const startOver = async () => {
-	const working = () => transferring() || halfInstalled();
-	if (!working()) return reset();
-	if (!(await confirmStartOver())) return;
-	if (!working()) return reset();		// ended behind the question
+const working = () => transferring() || halfInstalled();
+// also: what else a yes does, once nothing runs any more
+const startOver = async (also = () => {}) => {
+	if (working() && !(await confirmStartOver())) return;
+	if (!working()) {	// or ended behind the question
+		also();
+		return reset();
+	}
 	// The stopped work still runs its own error handling: a new load of the page, so none of it meets the next session.
 	// A link's #radio or #update would open a step instead of the start
 	await letGo().catch(() => {});
+	also();
 	if (!S.sim) history.replaceState(null, "", location.pathname + location.search);
 	location.reload();
 };
@@ -977,7 +985,7 @@ function render() {
 		h("div", { class: "nav-back" },
 			// not out of a step the backend can't leave half way (a second chip's install after the first's)
 			S.navBack,
-			h("button", { class: "btn btn-quiet", type: "button", onclick: startOver }, t("flash.start_over")),
+			h("button", { class: "btn btn-quiet", type: "button", onclick: () => startOver() }, t("flash.start_over")),
 			// on every step: a page stuck waiting on the radio shows no error, so no error's report button either
 			// (#446). The done step has its own; the stylesheet hides this one while the step shows another
 			step === "done" ? null : h("span", { class: "nav-report" }, reportButton())),

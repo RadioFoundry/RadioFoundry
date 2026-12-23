@@ -2091,6 +2091,7 @@ test("between two receivers written in update mode: Start Over asks and Back is 
 	for (const stage of ["connect", "check"]) {
 		state.chain = { stage };
 		assert.ok(b.halfInstalled() && b.noBack("write"), stage);
+		assert.ok(b.noBack("done") && !b.noBack("symptom"), "Troubleshooting can be left");
 	}
 	state.chain = { stage: "write" };
 	assert.ok(!b.halfInstalled());

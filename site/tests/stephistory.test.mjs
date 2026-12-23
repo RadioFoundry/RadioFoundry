@@ -141,3 +141,10 @@ test("between two receivers written in update mode, Start Over asks", () => {
 	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.match(c7, /const halfInstalled = \(\) => pastFirst\(\) \|\| !!S\(\)\.c7\?\.oneWritten/);
 });
+
+test("the version banner's way to the release asks as Start Over does while an installation is under way", () => {
+	const app = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
+	assert.match(app, /return working\(\) \? startOver\(\(\) => dropVersion\(false\)\) : dropVersion\(\);/);
+	assert.match(app, /if \(working\(\) && !\(await confirmStartOver\(\)\)\) return;/);
+	assert.match(app, /await letGo\(\)[^\n]*\n\s+also\(\);[\s\S]{0,160}location\.reload\(\);/);
+});
