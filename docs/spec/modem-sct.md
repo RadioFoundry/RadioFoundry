@@ -364,13 +364,12 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   plays only from its header.
 - After a data header with A set (response requested), the chip reports every data block as a confirmed one: it clears
   the 9 bits it takes for the serial number's CRC-9 (octet 0 bit 0 and octet 1) and keeps the rest. In a confirmed
-  packet the stack lets the CRC-32 decide and places every block by its serial number (kept): a lost block alone is
-  asked for again, and a selective retry fills the gap. Every block in and the CRC-32 wrong, the receiver asks for the
-  whole packet. In a defined short data packet with a response requested (an ETSI text message asking for an ACK)
-  those bits are user data instead, so its CRC-32 fails. The same message without A decodes. No setting in the Packet
-  Interface document changes this. The stack recovers the bits of a rate 1/2 packet of up to 3 blocks (`dmr-data.md`
-  5.2); a longer one is lost. Some chips also fail such a packet's last block (PROP bit 6): outside base station sync
-  without a CACH, the engine passes a failed data block to the stack, which checks the packet's own CRC-32.
+  packet PROP bit 6 then says whether a block is good, and the serial number (kept) places it (`dmr-data.md` 12.3). In
+  a defined short data packet with a response requested (an ETSI text message asking for an ACK) those bits are user
+  data instead, so its CRC-32 fails. The same message without A decodes. No setting in the Packet Interface document
+  changes this. The stack recovers the bits of a rate 1/2 packet of up to 3 blocks (`dmr-data.md` 5.2); a longer one
+  is lost. Some chips also fail such a packet's last block (PROP bit 6): outside base station sync without a CACH, the
+  engine passes a failed data block to the stack, which checks the packet's own CRC-32.
 - A repeater's outbound brings both slots' frames in turn, idle bursts too when DMR_CALL_OPTION byte 3 reports
   every idle frame (the stack takes a repeater as up only for a moment after its last burst). Each frame goes to
   the stack in its own slot, and each slot's call has its own voice bursts, from its own header or LC to its own
