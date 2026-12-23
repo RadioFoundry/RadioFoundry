@@ -1134,7 +1134,7 @@ can't open it. The device name comes from `[flash.dfu] product` in the board's `
 
 Firefox has Web Serial (from version 151, on a computer) but no WebUSB: radios without a USB bootloader install as in
 Chrome, after the user accepts the site permission add-on Firefox generates for the page. The start page warns
-(`flash.support.usb`, a warning, not an error) that installing or restoring through a USB bootloader (DFU) needs another
-browser. Safari has neither. Without the API a step needs, the browser can still choose and build the firmware, and that
-step offers the [manual install kit](#the-manual-install-kit). The banner comes from `supportNotices` in `manual.js`;
-each step checks its own API with `missingApi`.
+(`flash.support.usb`, a warning, not an error) that writing firmware through a USB bootloader (DFU) needs another
+browser. Safari has neither. Without the API a step needs, the browser can still choose and build the firmware, and an
+installation step offers the [manual install kit](#the-manual-install-kit). The banner comes from `supportNotices` in
+`manual.js`; each step checks its own API with `missingApi`.

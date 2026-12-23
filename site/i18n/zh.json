@@ -534,7 +534,7 @@
  "flash.log.reports_kept": "附件文件和您的电子邮件地址会在 90 天内删除。",
  "flash.start.privacy": "固件来自本站。您的原始固件文件、备份和电台数据都留在您的电脑上。自动错误报告只包含原始固件文件的名称、大小和校验和，绝不包含其内容。上报（闪存日志）包含浏览器的语言设置。",
  "flash.support.none": "此浏览器无法与电台通信。请使用电脑上的 Chrome 或 Edge，或 Android 上的 Chrome。",
- "flash.support.usb": "没有 USB 引导程序的电台可在此浏览器中照常安装。通过 USB 引导程序安装或恢复固件需要 WebUSB，而此浏览器不支持。这种情况下，请使用电脑上的 Chrome 或 Edge，或 Android 上的 Chrome。",
+ "flash.support.usb": "没有 USB 引导程序的电台可在此浏览器中照常安装。通过 USB 引导程序写入固件需要 WebUSB，而此浏览器不支持。这种情况下，请使用电脑上的 Chrome 或 Edge，或 Android 上的 Chrome。",
  "flash.support.serial": "此浏览器无法与运行 RadioFoundry 的电台通信。请使用电脑上的 Chrome 或 Edge，或 Android 上的 Chrome。",
  "flash.kit.start": "您仍可在此选择和构建固件。当安装需要电台时，页面会改为提供安装包：在这台电脑上从命令行安装所需的一切，命令已填好。",
  "flash.kit.start_usb": "要安装带有 USB 引导程序的电台，您仍可在此选择和构建固件。随后本页面会提供安装包，其中包含在这台电脑上从命令行安装所需的一切，命令已填好。",

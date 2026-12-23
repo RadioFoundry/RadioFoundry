@@ -131,7 +131,7 @@ export function kitReadme(o) {
 	add(`RadioFoundry for the ${name}: manual install kit`, "",
 		`Made ${o.date} by ${o.site}flash/ (RadioFoundry ${o.git || "?"}).`,
 		"This kit installs RadioFoundry from the command line with rfoundry, the tool the web installer is built on.",
-		"Use it where the web installer can't: a browser without WebUSB or Web Serial (Safari, Firefox), or an install",
+		"Use it where the web installer can't: a browser without WebUSB (Firefox, Safari) or Web Serial (Safari), or an install",
 		"that keeps failing.", "",
 		"WHAT'S INSIDE", "",
 		`  ${img.padEnd(40)} the firmware you chose (${[m.version, m.variant].filter(Boolean).join(", ") || "RadioFoundry"})`,
