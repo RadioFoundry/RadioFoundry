@@ -7,8 +7,13 @@
 #include "platform.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "task.h"
 
 #define RX_SIZE		512u	// power of two: several link frames (at most 103 bytes each)
+
+#define UART_LSR	0x14u
+#define LSR_TEMT	0x40u	// the TX FIFO and the shift register are empty
+#define BAUD_WAIT_MS	100u	// a full FIFO takes 17 ms at 9600
 
 static uint32_t link_base;
 static uint8_t rx_buf[RX_SIZE];
@@ -52,6 +57,20 @@ void hrc_link_uart_init(uint32_t base, uint8_t irq, uint32_t baud)
 	hrc_irq_register(irq, link_isr);
 	hrc_uart_rx_irq(base, true);
 	hrc_irq_enable(irq, true);
+}
+
+void hrc_link_uart_baud(uint32_t baud)
+{
+	for (uint32_t n = 0; n < BAUD_WAIT_MS && (REG32(link_base + UART_LSR) & LSR_TEMT) == 0; n++) {
+		vTaskDelay(pdMS_TO_TICKS(1));
+	}
+	hrc_uart_setup(link_base, baud);
+	hrc_uart_rx_irq(link_base, true);	// the set-up turned it off
+}
+
+void hrc_link_uart_stop(void)
+{
+	hrc_uart_rx_irq(link_base, false);
 }
 
 size_t hrc_link_uart_read(uint8_t *buf, size_t max)

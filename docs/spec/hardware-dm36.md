@@ -39,6 +39,21 @@ The keypad shares pins with the display. The two side keys have their own active
 
 Firmware drives PTB16 low during board initialization to disable the fitted module. The board uses the programming cable for host traffic.
 
+### 6.1 Bluetooth module
+
+| Item | Value |
+|---|---|
+| Module | Answers `AT+VER?` with `+VER:ET25_BFDZ_V1004` on the owner's handset |
+| UART | UART3, 115200 8N1: PTA13 from the module, PTA14 to it. IO_DIPLEX0 bits 16:13 are 0 for the UART and all 1 for GPIO |
+| Supply | PTB16, high = on. `+READY` comes about 0.3 s later |
+
+The wiring and the answers were measured on one handset. RadioFoundry has no driver for the module yet, so it stays off.
+The debug link's tunnel ([debuglink.md](debuglink.md) 3.32) switches it on and joins its UART to the programming cable;
+the module is off again when the tunnel ends.
+
+PTB16 low stops the module's own firmware, but it is not a full power cut: the module can keep running from another path.
+Only the radio's power switch removes the power for certain.
+
 ## 7. Display
 
 The shared ST7789-class display driver drives the 240 × 320 panel over the i8080 bus. Verify the visible edges and backlight on the handset. [Panel reset and initialization](display-st7789.md#reset-and-initialization)

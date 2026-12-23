@@ -424,7 +424,7 @@ bool hrc_uart_poll_tx(uint32_t base, uint8_t c);	// false: the TX FIFO is full
 // for 20 ticks (or the spin limit) counts a stall and ends the write; returns the bytes written
 size_t hrc_uart_write(uint32_t base, const uint8_t *buf, size_t len, volatile uint32_t *stalls);
 
-// A link to another SoC on a UART (link_uart.c), on a board with two SoCs. Receive by
+// A link to another SoC or a module on a UART (link_uart.c). Receive by
 // interrupt into a ring, transmit by polling the TX FIFO; one writer at a time (the caller serializes). The board muxes
 // the pins first. read takes what has come (never waits); wait blocks the calling task until a byte is there or
 // timeout_ms passes (true: bytes waiting)
@@ -435,6 +435,9 @@ typedef struct {
 	uint32_t tx_stalls;	// writes cut short: the TX FIFO stayed full
 } hrc_link_uart_stats_t;
 void hrc_link_uart_init(uint32_t base, uint8_t irq, uint32_t baud);
+// Another rate, once what was written has gone out (100 ms at most); a task calls. stop: receive interrupt off
+void hrc_link_uart_baud(uint32_t baud);
+void hrc_link_uart_stop(void);
 size_t hrc_link_uart_read(uint8_t *buf, size_t max);
 bool hrc_link_uart_wait(uint32_t timeout_ms);
 size_t hrc_link_uart_write(const uint8_t *buf, size_t len);

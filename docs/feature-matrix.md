@@ -90,10 +90,11 @@ is `tools/bringup.py list --radio <id>`.
 | `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | fail | fail | partial, needs re-run | not recorded |
 | `signaling_tones` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `vibrate` | off | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | off | ✕ | ✕ | not written |
-| `bt_ptt` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | pass, needs re-run | ✕ | off |
+| `bt_ptt` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | pass, needs re-run | ✕ | not written |
 | `bt_audio` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | not written | ✕ | not written |
 | `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | ✕ | not written |
-| `bt01` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | ✕ | off |
+| `bt_tunnel` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | not written | not written | ✕ | not recorded |
+| `bt01` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | ✕ | not written |
 | `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial | ✕ | ✕ |
 | `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
@@ -291,12 +292,13 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `REF_TRIM` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SPEAKER_SELECT` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ? | ✕ | ✕ | … |
-| `BT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | ? |
+| `BT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | … |
 | `BT_AUDIO` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | … | ✕ | … |
 | `BT_HOSTLINK` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ○ | ✕ | … |
+| `BT_TUNNEL` | … | ✕ | ✕ | … | ✕ | ✕ | … | … | … | ✕ | ● |
 | `FOTA` | … | … | … | … | … | … | … | … | ○ | … | … |
 | `FOTA_UNSIGNED` | … | … | … | … | … | … | … | … | ○ | … | … |
-| `BT01` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | ? |
+| `BT01` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | … |
 | `GPS` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ | ✕ |
 | `STUB_ENTRY` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `NAND_STORAGE` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ● | ● | ✕ | ✕ |
@@ -375,6 +377,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Bluetooth: pairing, the paired list, and PTT and keys of a PTT button, speaker mic or headset (Settings > Connections > Bluetooth) | `BT` | — | — | Needs a Bluetooth module on a UART ([bluetooth](spec/bluetooth.md)) |
 | Bluetooth audio: received audio to a headset, its microphone on PTT | `BT_AUDIO` | — | — | Needs `BT` and an audio path the board can switch to the module |
 | Bluetooth host link: the debug link, CPS, KISS TNC and PPP over the module's serial link | `BT_HOSTLINK` | — | — | Needs `BT` and the host link. Off by default: anyone paired gets the host link |
+| Bluetooth module tunnel: the debug link joins the cable to the module's UART, for bring-up or the module's firmware update | `BT_TUNNEL` | — | — | Needs the debug link and a board that gives the module's UART (`board.mk` `BOARD_BT_UART`). Works without `BT` |
 | BT01 speaker microphone: its link, PTT, keys and screen | `BT01` | — | — | Needs `BT` |
 | GPS receiver: the module driver and its NMEA input (Settings > Location > GPS) | `GPS` | 9,568 | 9,556 | Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set ([position](spec/position.md)). The DM-1701 has none from the factory but listens for an owner-fitted one |
 

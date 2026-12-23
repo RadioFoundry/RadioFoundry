@@ -13,6 +13,9 @@
 #if CONFIG_BCAST_FM
 #include "bcast/rda5807m/rda5807m_hal.h"
 #endif
+#if CONFIG_BT_TUNNEL
+#include "dm36_bt_uart.h"
+#endif
 #if CONFIG_NET_PPP
 #include "hostlink/hostlink_ppp.h"
 #endif
@@ -55,6 +58,9 @@ const hal_flash_map_t board_flash_map = {
 const board_t board = {
 	.name = "Baofeng DM-36",
 #include "../dm32/board_fields.h"
+#if CONFIG_BT_TUNNEL
+	.bt_uart = &dm36_bt_uart,
+#endif
 #if CONFIG_AIR
 	.baseband = &hrc_baseband,
 #endif

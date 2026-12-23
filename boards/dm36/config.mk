@@ -11,5 +11,7 @@ BOARD_UNSUPPORTED += DMR_CONTROL_STATION # control station mode is the USB netwo
 BOARD_UNSUPPORTED += NAND_STORAGE # 16 MiB SPI NOR data flash
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# one speaker, in the radio
 BOARD_NOT_WRITTEN += VOX # the board has no microphone level hook
+BOARD_NOT_WRITTEN += BT # the module has no port for drivers/bluetooth yet, only the debug link's tunnel
+BOARD_NOT_WRITTEN += BT01 # needs BT (above)
 BOARD_NOT_WRITTEN += BT_HOSTLINK # no Bluetooth serial link is given as the host link's second port
 BOARD_NOT_WRITTEN += BT_AUDIO # no hands-free audio path is switched to a Bluetooth module
