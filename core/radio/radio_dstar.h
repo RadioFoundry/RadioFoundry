@@ -8,7 +8,7 @@
 //
 // A stored D-STAR channel has its own routing (docs/spec/dstar-codeplug.md); the VFO and a channel whose mode was
 // changed to D-STAR for now send CQCQCQ direct. MY, its suffix and the message are the codeplug's D-STAR record; with
-// no MY there, the radio's callsign (the radio name) goes out, and with none PTT is refused.
+// no MY there PTT is refused (the radio name is a label, never sent in its place).
 #ifndef RADIO_DSTAR_H
 #define RADIO_DSTAR_H
 

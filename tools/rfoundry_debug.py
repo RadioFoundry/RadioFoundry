@@ -15,7 +15,8 @@
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
     rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ [TX_MHZ], power lowest|LEVEL|+1, copy-vfo, ...
-    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf the channel's mode for now (the VFO's own in the VFO)
+    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf|dstar
+                                                the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
     rfoundry_debug.py radio nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N]
@@ -23,6 +24,11 @@
                                                 the NXDN settings (CONFIG_NXDN; RAM only, view section nxdn)
     rfoundry_debug.py radio ysf [dgid=N] [tx_dgid=N] [rx_dgid=N] [vw=on|off] [eq=on|off] [tone=on|off]
                                 [dcs=on|off]    the YSF DG-IDs and voice sent, VW or DN (CONFIG_YSF; RAM only, view section ysf)
+    rfoundry_debug.py dstar view                     the D-STAR view sections (CONFIG_DSTAR; debuglink.md 3.34)
+    rfoundry_debug.py dstar ur channel|cq|reply|unlink|echo|info | link REFLECTOR+MODULE
+                                                UR for now, or for one transmission (link, unlink, echo, info)
+    rfoundry_debug.py dstar station [my=CALL] [suffix=TEXT] [msg=TEXT] | clear
+                                                the codeplug's D-STAR record: MY, its suffix, the message
     rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
     rfoundry_debug.py log [--follow]                 the firmware's dlog() ring
     rfoundry_debug.py chip                           chip ID, flash size, UID, option bytes (RDP, write protection)
@@ -131,6 +137,10 @@ SUPPORT_OP_INFO, SUPPORT_OP_HASH = range(2)
 BT = 0x2A                           # the Bluetooth module's bring-up (CONFIG_BT_HOSTLINK; docs/spec/debuglink.md 3.32)
 BT_OP_AT, BT_OP_LINES = range(2)
 FOTA = 0x2B                         # FOTA updates: transfer, verify, install (CONFIG_FOTA; docs/spec/debuglink.md 3.33)
+DSTAR = 0x2C                        # D-STAR: UR for now or one transmission (CONFIG_DSTAR; docs/spec/debuglink.md 3.34)
+DSTAR_OP_UR = 0
+DSTAR_UR = {"channel": 0, "cq": 1, "reply": 2, "link": 3, "unlink": 4, "echo": 5, "info": 6}   # radio_dstar_ur_t
+DSTAR_STATION = {"my": (0, 8), "suffix": (8, 4), "msg": (12, 20)}     # the D-STAR record's fields: offset, length
 AIR_OPEN_SOFT = 0x01
 AIR_TX_LAST = 0x01
 AIR_FIT = {0x1: "rx", 0x2: "tx", 0x4: "soft", 0x8: "shape_approx", 0x10: "dev_approx", 0x20: "rate_doubled",
@@ -187,6 +197,8 @@ CPKV_GET, CPKV_SET, CPKV_REMOVE = 1, 2, 3
 # Codeplug settings-area keys of the mode records (docs/spec/channel-modes.md): system n, a system entry, system n's
 # secret, channel c's tag (+ c - 1); a system record's flags; a tag's flags; the Tier III kind and system type
 CPKV_SYSTEM, CPKV_SYS_CHAN, CPKV_SYS_KEY, CPKV_CH_TAG = 0x0100, 0x0200, 0x0300, 0x0400
+CPKV_MODE_SET = 0x0A00              # a kind's radio-wide record (+ the kind)
+KIND_DSTAR = 6                      # the D-STAR channel kind (core/codeplug/codeplug_modes.h)
 SYS_NEEDS_KEY, SYS_TX = 0x01, 0x02
 TAG_TX, TAG_BASE_OWN, TAG_FALLBACK = 0x01, 0x02, 0x04
 KIND_DMR_TRUNK = SYSTYPE_DMR_TRUNK = 1
@@ -260,7 +272,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
                  "ysf_rooms", "bt", "fota", "aprs_rx", "dmr_modem", "p25_p2", "radio_set",
-                 "net_tcp", "board_more"]
+                 "net_tcp", "board_more", "dstar", "dstar_rx"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -288,7 +300,7 @@ OP_NXDN = 43
 OP_DMR_FOCUS = 44
 OP_YSF = 45
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
-CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4}
+CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "dstar": 5}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
 SFR_ROLES = {"off": 0, "user": 1, "user-erdm": 2, "rpt": 3, "rpt-erdm": 4}
 OP_PA_SWEEP = 39
@@ -1156,6 +1168,46 @@ class DebugLink:
     def cpkv_remove(self, key):
         self.request(CPKV, struct.pack("<BH", CPKV_REMOVE, key))
 
+    def dstar(self):
+        """The dstar and dstar_rx view sections as one dict (dstar.built=0 on a build without D-STAR)"""
+        return self.view(["dstar", "dstar_rx"])
+
+    def dstar_ur(self, mode, ref=""):
+        """UR for now (channel, cq, reply) or for one transmission (link, unlink, echo, info; DSTAR_UR names). ref:
+        the reflector and module for link, as typed (REF030C, ref30c, REF030CL). The dstar view's tx_ur and ur_mode
+        show what the radio took: a text that names no reflector and module changes nothing"""
+        ref = ref.encode("ascii")
+        if len(ref) > 8:
+            raise ValueError("dstar_ur: a reflector and module are 8 characters at most")
+        self.request(DSTAR, bytes([DSTAR_OP_UR, DSTAR_UR[mode]]) + ref)
+
+    def dstar_station_raw(self):
+        """The codeplug's D-STAR record as stored (MY 8, suffix 4, message 20 bytes), None when there is none"""
+        return self.cpkv_get(CPKV_MODE_SET + KIND_DSTAR)
+
+    def dstar_station_put(self, raw):
+        """Put back what dstar_station_raw gave: the record's bytes, or None to remove it"""
+        if raw is None:
+            if self.dstar_station_raw() is not None:
+                self.cpkv_remove(CPKV_MODE_SET + KIND_DSTAR)
+        else:
+            self.cpkv_set(CPKV_MODE_SET + KIND_DSTAR, raw)
+
+    def dstar_station(self, my=None, suffix=None, msg=None):
+        """Set fields of the codeplug's D-STAR record (None: left as stored): MY and its suffix upper-cased, each
+        field space padded as on air. The radio takes the change by itself. Returns the record written"""
+        rec = bytearray((self.dstar_station_raw() or b"").ljust(32, b" ")[:32])
+        for name, text in (("my", my), ("suffix", suffix), ("msg", msg)):
+            if text is None:
+                continue
+            at, n = DSTAR_STATION[name]
+            text = text if name == "msg" else text.upper()
+            if len(text) > n or not all(0x20 <= ord(c) < 0x7F for c in text):
+                raise ValueError(f"dstar_station: {name} is {n} printable ASCII characters at most")
+            rec[at:at + n] = text.encode("ascii").ljust(n, b" ")
+        self.cpkv_set(CPKV_MODE_SET + KIND_DSTAR, bytes(rec))
+        return bytes(rec)
+
     @staticmethod
     def name_check(name):
         """A channel's name check (docs/spec/channel-modes.md 3): FNV-1a 32 of the 16-byte NUL-padded name, folded"""
@@ -1611,7 +1663,7 @@ class DebugLink:
         self.radio(OP_VOLUME, bytes([VOLUME_KNOB if step == "knob" else int(step)]))
 
     def dmr_fields(self, mode=None, cc=None, ts=None):
-        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
+        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf" / "dstar"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
         are temporary changes, in the VFO the VFO's own settings (RADIO op 31). A mode the build lacks raises
         DebugLinkError "unavailable"."""
         m = 0xFF if mode is None else CHANNEL_MODES[mode]
@@ -2432,7 +2484,7 @@ def cmd_radio(link, a):
         link.vibrate(args[0] if args else "message")
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
-    elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf (the VFO's own in the VFO, else temporary)
+    elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf|dstar (the VFO's own in the VFO, else temporary)
         if not args or args[0] not in CHANNEL_MODES:
             raise SystemExit("mode " + "|".join(CHANNEL_MODES))
         link.dmr_fields(mode=args[0])
@@ -3143,6 +3195,39 @@ def cmd_watchdog(link, a):
                 print(f"{k}={v}")
 
 
+def cmd_dstar(link, a):
+    args = a.args
+    if a.op == "view":
+        for k, v in link.dstar().items():
+            if k.startswith("dstar."):
+                print(f"{k}={v}")
+    elif a.op == "ur":
+        if not args or args[0] not in DSTAR_UR or len(args) != (2 if args[0] == "link" else 1):
+            print(f"dstar ur: {'|'.join(k for k in DSTAR_UR if k != 'link')} or link REFLECTOR+MODULE (REF030C)",
+                  file=sys.stderr)
+            return 2
+        link.dstar_ur(args[0], args[1] if len(args) > 1 else "")
+        v = link.view(["dstar"])
+        print(f"dstar.tx_ur={v.get('dstar.tx_ur')}\ndstar.ur_mode={v.get('dstar.ur_mode')}")
+    elif a.op == "station":
+        if args == ["clear"]:
+            link.dstar_station_put(None)
+            return 0
+        kw = {}
+        for x in args:
+            k, eq, val = x.partition("=")
+            if not eq or k not in DSTAR_STATION:
+                print("dstar station: [my=CALL] [suffix=TEXT] [msg=TEXT], or clear", file=sys.stderr)
+                return 2
+            kw[k] = val
+        if kw:
+            link.dstar_station(**kw)
+        raw = link.dstar_station_raw()
+        for k, (at, n) in DSTAR_STATION.items():
+            print(f"{k}={(raw or b'')[at:at + n].decode('ascii', 'replace').rstrip()}")
+    return 0
+
+
 def cmd_bt(link, a):
     if a.op == "at":
         if not a.line:
@@ -3673,6 +3758,15 @@ def self_test():
     items = detour_steps(["radio freq 461.0875", "wait 500", "ptt 2"])
     check(items == [(RADIO, bytes([5]) + struct.pack("<I", 461087500)), (0, 500), (PTT, struct.pack("<BH", 1, 2300)),
                     (0, 2000), (PTT, struct.pack("<BH", 0, 0))], "detour steps: frequency, wait, PTT for 2 s")
+    # D-STAR: UR's frame, and the station as a patch of the codeplug's record (absent: made from blanks)
+    f = _FakeLink([b"\x00"])
+    DebugLink(s=f).dstar_ur("link", "REF1C")
+    check(f.sent == [frame(DSTAR, 1, bytes([DSTAR_OP_UR, 3]) + b"REF1C")], "dstar ur link frame")
+    f = _FakeLink([b"\x04", b"\x00"])
+    rec = DebugLink(s=f).dstar_station(my="n0call", msg="Hi")
+    check(rec == b"N0CALL  " + b"    " + b"Hi".ljust(20) and
+          f.sent[1] == frame(CPKV, 2, struct.pack("<BHH", CPKV_SET, CPKV_MODE_SET + KIND_DSTAR, 0) + rec),
+          "dstar station: the record written")
     # Air settings steps: built from the step alone, the view unread
     check(detour_steps(["radio ysf dgid=5"]) == [(RADIO, bytes([OP_YSF, 5, 5]))], "detour steps: ysf dgid")
     check(detour_steps(["radio ysf tx_dgid=7 vw=on"]) == [(RADIO, bytes([OP_YSF, 7, 0, 0xFF, 1]))],
@@ -3748,6 +3842,11 @@ def main(argv=None):
     sub.add_parser("wake")
     p = sub.add_parser("ptt")
     p.add_argument("--seconds", type=float, required=True)
+    p = sub.add_parser("dstar", help="D-STAR: the view, UR for now or one transmission, the station "
+                       "(docs/spec/debuglink.md 3.34)")
+    p.add_argument("op", choices=["view", "ur", "station"])
+    p.add_argument("args", nargs="*", help="ur: channel|cq|reply|unlink|echo|info, or link REFLECTOR+MODULE; "
+                   "station: [my=CALL] [suffix=TEXT] [msg=TEXT], or clear")
     p = sub.add_parser("aprs", help="APRS: send now, status, message, test call, settings, NMEA (docs/spec/aprs.md)")
     p.add_argument("op", choices=["send", "status", "msg", "call", "set", "nmea"])
     p.add_argument("args", nargs="*", help="status: TEXT; msg: CALL TEXT; call: [CALLSIGN]; set: FIELD VALUE "
@@ -3975,6 +4074,8 @@ def main(argv=None):
                 return cmd_bt(link, a)
             elif a.cmd == "support":
                 return cmd_support(link, a)
+            elif a.cmd == "dstar":
+                return cmd_dstar(link, a)
             elif a.cmd == "air":
                 return cmd_air(link, a)
             elif a.cmd == "storage":

@@ -45,7 +45,11 @@ enum {
 	DL_CMD_LINK_HOLD	= 0x29,	// hold the host port for this client, or let go (docs/spec/debuglink.md 3.31)
 	DL_CMD_BT		= 0x2A,	// the Bluetooth module's bring-up: AT line, raw log (CONFIG_BT_HOSTLINK; debuglink_bt.c, 3.32)
 	DL_CMD_FOTA		= 0x2B,	// FOTA updates: transfer, verify, install (CONFIG_FOTA; debuglink_fota.c, 3.33, fota.md 7)
+	DL_CMD_DSTAR		= 0x2C,	// D-STAR: UR for now or for one transmission (CONFIG_DSTAR; debuglink_view_dstar.c, 3.34)
 };
+
+// DL_CMD_DSTAR operations (first payload byte; docs/spec/debuglink.md 3.34)
+#define DL_DSTAR_OP_UR		0u	// mode u8 (radio_dstar_ur_t), for a link the reflector and module as text -> none
 
 // DL_CMD_BT operations (first payload byte; docs/spec/debuglink.md 3.32)
 #define DL_BT_OP_AT		0u	// the line's text, no CR LF -> none (busy: one still waits). Over the cable only

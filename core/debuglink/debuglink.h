@@ -76,7 +76,9 @@ void debuglink_start(void);
 	X(P25_P2, 49, "p25_p2")	/* the P25 Phase 2 slot receiver's counters (in DL_VIEW_P25_TRUNK until view version 9) */ \
 	X(RADIO_SET, 50, "radio_set")	/* the radio settings (in DL_VIEW_FEATURES until view version 9) */ \
 	X(NET_TCP, 51, "net_tcp")	/* the TCP and network link counters (in DL_VIEW_NET until view version 9) */ \
-	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */
+	X(BOARD_MORE, 52, "board_more")	/* the board's own keys past the first DL_BOARD_LINES (in DL_VIEW_BOARD until view version 9) */ \
+	X(DSTAR, 53, "dstar")		/* D-STAR on the channel: heard, what PTT sends, the provider's fit, engine counters (debuglink_view_dstar.c) */ \
+	X(DSTAR_RX, 54, "dstar_rx")	/* ... its deframer's and voice path's counters (the same file) */
 
 typedef enum {
 #define DL_VIEW_ID(id, n, name)	DL_VIEW_##id = (n),
@@ -127,6 +129,13 @@ void debuglink_view_ysf(const radio_view_t *v, dl_text_t *t);
 void debuglink_view_ysf_rx(dl_text_t *t);
 void debuglink_view_ysf_rooms(dl_text_t *t);
 void debuglink_ysf_reset(void);
+#if CONFIG_DSTAR
+// D-STAR (debuglink_view_dstar.c): the dstar section, with counters the dstar_rx one; DL_CMD_DSTAR; the counter reset.
+// Without CONFIG_DSTAR the sections say "dstar.built=0" and the command is unknown
+void debuglink_view_dstar(bool counters, const radio_view_t *v, dl_text_t *t);
+size_t debuglink_cmd_dstar(const uint8_t *req, uint16_t len, uint8_t *out);
+void debuglink_dstar_reset(void);
+#endif
 void debuglink_view_keys(dl_text_t *t);
 // RADIO operations (DL_CMD_RADIO, first payload byte; docs/spec/debuglink.md 3.6): 1-19, 25, 27, 28 in debuglink.c,
 // the rest in debuglink_view_radio.c

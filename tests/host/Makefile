@@ -1502,6 +1502,18 @@ run-taskStack: taskStackTest
 	./taskStackTest
 .PHONY: run-taskStack
 
+# D-STAR on the debug link: the dstar and dstar_rx view sections, DL_CMD_DSTAR, the counter reset
+# (core/debuglink/debuglink_view_dstar.c; the radio core and the voice path are faked)
+DLDSTAR := debuglinkDstarTest.c $(CORE)/debuglink/debuglink_view_dstar.c $(CORE)/debuglink/dl_fmt.c
+TESTS   += debuglinkDstarTest
+debuglinkDstarTest: $(DLDSTAR) $(wildcard $(CORE)/debuglink/*.h) $(CORE)/radio/radio_dstar.h $(CORE)/imbe/imbeVoice.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_DSTAR=1 -o $@ $(DLDSTAR)
+
+run: run-debuglinkDstar
+run-debuglinkDstar: debuglinkDstarTest
+	./debuglinkDstarTest
+.PHONY: run-debuglinkDstar
+
 # The temperature sensors' framework: curves, the board's sensors read (core/app/temp.c, hal_temp.h)
 TEMPT   := tempTest.c $(CORE)/app/temp.c
 TESTS   += tempTest

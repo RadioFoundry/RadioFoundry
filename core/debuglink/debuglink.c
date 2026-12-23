@@ -121,6 +121,13 @@ static const char *state_name(uint8_t s)
 	}
 }
 
+// The summary's mode name for D-STAR, ahead of the other modes' names
+#if CONFIG_DSTAR
+#define DSTAR_NAME(mode)	(mode) == RADIO_MODE_DSTAR ? "DSTAR" :
+#else
+#define DSTAR_NAME(mode)
+#endif
+
 static bool summary_line(uint8_t i, char *buf, uint8_t len)
 {
 	const radio_view_t *v = &hostlink_view;
@@ -128,7 +135,7 @@ static bool summary_line(uint8_t i, char *buf, uint8_t len)
 	switch (i) {
 	case 0:
 		dl_fmt(buf, len, "radio %s %s ch %u '%s' %u.%05u %s%s",
-		       v->ch.mode == RADIO_MODE_YSF ? "YSF" : v->ch.mode == RADIO_MODE_NXDN ? "NXDN" : v->ch.mode == RADIO_MODE_P25 ? "P25" : v->ch.mode == RADIO_MODE_DMR ? "DMR" : "FM", v->vfo ? "VFO" : "MEM", v->channel_number, v->ch.name, (unsigned)(v->ch.rx_hz / 1000000u),
+		       DSTAR_NAME(v->ch.mode) v->ch.mode == RADIO_MODE_YSF ? "YSF" : v->ch.mode == RADIO_MODE_NXDN ? "NXDN" : v->ch.mode == RADIO_MODE_P25 ? "P25" : v->ch.mode == RADIO_MODE_DMR ? "DMR" : "FM", v->vfo ? "VFO" : "MEM", v->channel_number, v->ch.name, (unsigned)(v->ch.rx_hz / 1000000u),
 		       (unsigned)((v->ch.rx_hz % 1000000u) / 10u), state_name((uint8_t)v->state),
 		       v->hotspot ? " HOTSPOT" : "");
 		return true;
@@ -209,6 +216,9 @@ static size_t cmd_reset(uint8_t *out)
 	debuglink_p25_reset();
 	debuglink_nxdn_reset();
 	debuglink_ysf_reset();
+#if CONFIG_DSTAR
+	debuglink_dstar_reset();
+#endif
 	uint32_t now = hal_millis();
 	dlog("debuglink: counters reset");
 	out[0] = DL_ST_OK;
@@ -1011,6 +1021,10 @@ static size_t serve(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out,
 #if CONFIG_FOTA
 	case DL_CMD_FOTA:
 		return debuglink_cmd_fota(req, len, out, cap);
+#endif
+#if CONFIG_DSTAR
+	case DL_CMD_DSTAR:
+		return debuglink_cmd_dstar(req, len, out);
 #endif
 	case DL_CMD_CODEPLUG:
 #if CONFIG_CPS_FAST
