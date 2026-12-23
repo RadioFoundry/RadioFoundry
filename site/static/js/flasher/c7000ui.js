@@ -517,8 +517,10 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		act(onAnyway ? button(t("flash.cable.anyway"), onAnyway, { quiet: true }) : null,
 			button(t("flash.c7.connect.try_again"), async () => { await dropC7(); start(false); }, { primary: true }));
 	};
-	// A step failed: a cable fault is said as one, anything else as the step says it
+	// A step failed: a cable fault is said as one, anything else as the step says it. Nothing once the user left the panel:
+	// Start over cleared the radio the next step would read
 	const failed = (otherwise) => {
+		if (gone()) return;
 		const trouble = cableTrouble();
 		return trouble ? cableFaulty(trouble) : otherwise();
 	};
