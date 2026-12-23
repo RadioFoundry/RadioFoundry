@@ -333,6 +333,7 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		e->rfHold = !e->noDataHold && !isVoiceCallBurst(b);
 		e->rfPiHold = false;
 		e->rfHeld = false;
+		e->rfTail = e->count;
 	}
 
 	// An encrypted call is held until its PI header, which is sent once: heard while the repeater sends, it often had
@@ -345,7 +346,7 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	{
 		if (!e->rfHold)
 		{
-			e->count = 0;// what is left of a call before it: a terminator sent now would be this call's
+			e->rfTail = e->count;
 		}
 		e->rfPiHold = true;
 		e->rfHeld = true;
@@ -482,6 +483,7 @@ void sfrEngineFlush(sfrEngine_t *e)
 {
 	e->head = 0;
 	e->count = 0;
+	e->rfTail = 0;
 }
 
 bool sfrEngineEndHang(sfrEngine_t *e)
@@ -556,13 +558,23 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 			e->txSkipped = 0;
 		}
 
+		bool tail = (origin == 0) && (e->rfTail != 0);// a call's before the one being heard
+
+		if (tail)
+		{
+			e->rfTail--;
+		}
+
 		memcpy(out, b, sizeof(sfrBurst_t));
 		e->head = (e->head + 1) % SFR_QUEUE_SIZE;
 		e->count--;
 
 		if (out->kind == SFR_BURST_VOICE)
 		{
-			memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			if (!tail)
+			{
+				memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			}
 			e->txLcOrigin = origin;
 			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
 		}
@@ -577,9 +589,8 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 			e->hangVoice = false;
 		}
 
-		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time. An RF
-		// burst behind it is the next call's
-		if ((origin == 0) && !queueHas(e, 0) && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))
+		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time
+		if ((origin == 0) && !tail && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))
 		{
 			e->rfCall = false;
 			e->rfBusy = false;
