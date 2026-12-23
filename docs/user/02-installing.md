@@ -172,7 +172,8 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
    Commercial or Custom). The update installs the same build of the new release.
    - If a feature is no longer included in your preset, the installer names the feature. To keep it, select
      **Edit Build**, then **Build Firmware**: your current features are already selected.
-   - To change to another preset or choose features yourself, select **Edit Build**.
+   - To change to another preset or choose features yourself, select **Edit Build**. To return to the radio's own
+     build, go back to the first step and select **Undo Changes**.
    - If the build exceeds the radio's memory in the new version, the installer leaves out languages that you didn't add
      and that the radio doesn't start in, and names them. Select **Update** again to continue, or **Edit Build** to make a
      different choice.
@@ -375,6 +376,9 @@ Developers build with `make BOARD=<board>` and flash the result with
 build/<board>/rfoundry_<board>_codec.bin` flashes it with no `--board`, and `--stock` is needed only for the
 bootloader key. See [building](../dev/building.md).
 
+If the build also writes `rfoundry_<board>_install.bin`, flash that file instead of `rfoundry_<board>.bin`. The install
+file includes the bootloader that starts RadioFoundry, and the radio would not start without it.
+
 ## No codec ("No codec: voice off")
 
 DMR calls show on the screen but there's no audio: the radio has no usable codec. Run the installer again and give it
@@ -415,6 +419,9 @@ when the page seems stuck with no error, before reloading: a reload loses its lo
 and its last steps. You can add a message, an email address for a reply and the files it lists (the stock firmware
 file, a backup, the firmware read from the radio). A backup holds your channels, contacts and the radio's calibration:
 uncheck it to leave it out. Attached files and your email address are deleted within 90 days.
+
+The report also says where the radio's firmware last crashed, if it did. Leave the radio on after a crash, because the
+record is lost when the radio is switched off.
 
 **A radio left in update mode:** a backup or install interrupted by a cable pull, or a page closed in the middle, can leave
 a radio in its loader (update mode), where the power switch may do nothing. Choose **Radio Stuck in Update Mode** on the

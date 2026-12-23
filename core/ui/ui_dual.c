@@ -676,8 +676,22 @@ static bool set_pane(uint8_t pane, const ui_dual_ref_t *r)
 	return true;
 }
 
-// Up / Down and the knob on Home: the selected channel moves through its zone (the other channel is skipped), or the
-// VFO steps its frequency
+// Nowhere for the selected channel to go in zone zi: its channels are the other pane's, or none the radio can watch
+static void toast_none_here(uint16_t zi)
+{
+	const ui_dual_t *d = dual();
+	if (ref[!d->sel].vfo || ref[!d->sel].zone != zi)
+		ui_toast(TR(DUAL_TOAST_CANT_WATCH_CHANNEL, TEXT_ALT_OPEN "Can't watch that channel: pick another"
+			    TEXT_ALT_NEXT "Can't watch that channel" TEXT_ALT_CLOSE));
+	else
+		ui_toast(d->sel ? TR(DUAL_TOAST_A_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: A has it"
+				     TEXT_ALT_NEXT "A has the other channel" TEXT_ALT_CLOSE) :
+				  TR(DUAL_TOAST_B_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: B has it"
+				     TEXT_ALT_NEXT "B has the other channel" TEXT_ALT_CLOSE));
+}
+
+// Up / Down and the knob on Home: the selected channel moves through its zone (the other channel and those that can't be
+// watched are skipped), or the VFO steps its frequency
 static void step_selected(int dir)
 {
 	ui_dual_t *d = dual();
@@ -699,14 +713,11 @@ static void step_selected(int dir)
 	ui_dual_ref_t next = *r;
 	for (uint16_t n = 0; n < z->count; n++) {
 		next.pos = (uint16_t)((next.pos + z->count + dir) % z->count);
-		if (!ref_same(&next, &ref[!d->sel]))
+		if (ref_same(&next, r) || (!ref_same(&next, &ref[!d->sel]) && can_watch(&next)))
 			break;
 	}
-	if (ref_same(&next, r)) {	// the zone's only other channel is the other pane's
-		ui_toast(d->sel ? TR(DUAL_TOAST_A_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: A has it"
-				     TEXT_ALT_NEXT "A has the other channel" TEXT_ALT_CLOSE) :
-				  TR(DUAL_TOAST_B_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: B has it"
-				     TEXT_ALT_NEXT "B has the other channel" TEXT_ALT_CLOSE));
+	if (ref_same(&next, r)) {
+		toast_none_here(r->zone);
 		return;
 	}
 	ui_dual_ref_t old = *r;
@@ -778,7 +789,8 @@ void ui_dual_ab_key(void)
 			TEXT_ALT_NEXT "Dual watch is off" TEXT_ALT_CLOSE));
 }
 
-// The selected channel to zone zi, on its first channel that isn't the other one. False: the zone has no such channel
+// The selected channel to zone zi, on its first channel that isn't the other one and can be watched. False: the zone has
+// no such channel
 static bool zone_enter_first(uint16_t zi)
 {
 	ui_dual_t *d = dual();
@@ -786,7 +798,7 @@ static bool zone_enter_first(uint16_t zi)
 	if (!codeplug_zone(zi, z))
 		return false;
 	ui_dual_ref_t r = { false, zi, 0 };
-	while (r.pos < z->count && ref_same(&r, &ref[!d->sel]))
+	while (r.pos < z->count && (ref_same(&r, &ref[!d->sel]) || !can_watch(&r)))
 		r.pos++;
 	if (r.pos >= z->count)
 		return false;
@@ -823,10 +835,7 @@ bool ui_dual_zone_pick(uint16_t zi)
 	if (!codeplug_zone(zi, z) || z->count == 0)
 		ui_toast(TR(ZONE_EMPTY_NO_CHANNELS, "Empty zone"));
 	else
-		ui_toast(d->sel ? TR(DUAL_TOAST_A_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: A has it"
-				     TEXT_ALT_NEXT "A has the other channel" TEXT_ALT_CLOSE) :
-				  TR(DUAL_TOAST_B_HAS_OTHER_CHANNEL, TEXT_ALT_OPEN "No other channel here: B has it"
-				     TEXT_ALT_NEXT "B has the other channel" TEXT_ALT_CLOSE));
+		toast_none_here(zi);
 	return true;
 }
 

@@ -968,6 +968,37 @@ test("connect step: a radio that restarts at the first block leaves the instruct
 	[forwards.at(-1)].flat().find((x) => x?.textContent === "Cancel")?.click();
 });
 
+// The listening step keeps its Cancel until the ROM takes a block: a click on it during the load ends the load too
+test("connect step: Cancel while the first block is on its way stays cancelled when the ROM acknowledges it", async () => {
+	const sent = [];
+	const stream = { buf: new Uint8Array(0), received: 0, lineErrors: 0, clear() { this.buf = new Uint8Array(0); },
+		take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+		async write(b) { sent.push(b); }, async close() {} };
+	const say = (...b) => { stream.buf = Uint8Array.of(...stream.buf, ...b); stream.received += b.length; };
+	const forwards = [];
+	const state = { radio, task: "backup", forward: (b) => forwards.push(b), data: { fb }, board: fb.boards[radio.flash.board] };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, reset() {}, render() {}, errorText: (e) => e.message,
+		stubJson: async () => json("c7000-stub.json") });
+	deadCable(state, stream);
+	const box = c7ui.connectView();
+	box.isConnected = true;
+	const shown = (label) => [forwards.at(-1)].flat().find((x) => x?.textContent === label);
+	for (let i = 0; i < 500 && !shown("Radio Is Off"); i++) await sleep(20);
+	shown("Radio Is Off").click();
+	for (let i = 0; i < 200 && !sent.some((b) => b.length === 4 && b[1] === 0x14); i++) await sleep(10);
+	const blocks = () => sent.filter((b) => b.length > 64 && b[1] === 0x18).length;
+	say(0x02, 0x24, 0x00, 0x03);
+	for (let i = 0; i < 300 && !blocks(); i++) await sleep(10);
+	assert.equal(blocks(), 1);
+	shown("Cancel").click();
+	const cable = box.textContent;
+	assert.doesNotMatch(cable, /Turn the radio on/);
+	say(0x02, 0x05, 0x00, 0x03);
+	await sleep(200);
+	assert.equal(box.textContent, cable, "the cable step stays");
+	assert.equal(blocks(), 1, "no block after the click");
+});
+
 // A radio that restarts at every load (switched on, or on cable power for good) ends in a message that names the
 // restarts, with Try Again, instead of listening on
 test("connect step: a radio that keeps restarting at the first block ends in a message that says so", async (t) => {
