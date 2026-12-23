@@ -9,6 +9,8 @@
 #include "task.h"
 #include "timers.h"
 
+_Static_assert(RTOS_HEAP_NEED_COUNT <= RTOS_HEAP_COUNT_MAX, "RTOS_HEAP_SIZE is checked for fewer blocks");
+
 void rtos_task_create(TaskFunction_t fn, const char *name, configSTACK_DEPTH_TYPE words, void *arg, UBaseType_t prio,
 		      StackType_t *stack, StaticTask_t *tcb, TaskHandle_t *handle)
 {

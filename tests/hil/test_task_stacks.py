@@ -6,10 +6,10 @@ The firmware reports each FreeRTOS task's least free stack since it started (the
 the radio has done a little work (every view section read, a screenshot), every task must still have at least
 MIN_FREE bytes free (64; `RFOUNDRY_HIL_STACK_MIN_FREE` overrides it) and none may be missing from the table
 (`tasks.untracked=0`). Once anything came from the RTOS heap, its least free since start must be at least
-HEAP_MIN_FREE (1; `RFOUNDRY_HIL_HEAP_MIN_FREE`); on most platforms it reports 0 free and 0 least until then. The idle, timer, start, radio, input, UI and host tasks must be there. Radio only, nothing
-transmitted; skipped on firmware without the section or built with `CONFIG_TASK_STACKS=n`. A task near the limit here
-but passing `make stack-check` points at the check's table (docs/dev/stack-check.md); a task failing both needs a
-larger stack.
+HEAP_MIN_FREE (0; `RFOUNDRY_HIL_HEAP_MIN_FREE`); on most platforms it reports 0 free and 0 least until then. The idle,
+timer, start, radio, input, UI and host tasks must be there. Radio only, nothing transmitted; skipped on
+firmware without the section or built with `CONFIG_TASK_STACKS=n`. A task near the limit here but passing
+`make stack-check` points at the check's table (docs/dev/stack-check.md); a task failing both needs a larger stack.
 """
 import os
 
@@ -19,9 +19,9 @@ from rfoundry_hil import as_int, skip
 
 MIN_FREE = int(os.environ.get("RFOUNDRY_HIL_STACK_MIN_FREE", "64"))
 # The RTOS heap holds only the buffers features take while they run (core/app/rtos_heap.h), sized for all of them at
-# once with 24 bytes over, and reports 0 free and 0 least until its first allocation. After one, a least of 0 means a
-# buffer took more than its entry there (an allocation that fails leaves a crash record). A bench may ask for a margin
-HEAP_MIN_FREE = int(os.environ.get("RFOUNDRY_HIL_HEAP_MIN_FREE", "1"))
+# once: a least of 0 is allowed, since heap_4 gives a block a remainder too small for one of its own. An allocation that
+# fails leaves a crash record. A bench may ask for a margin
+HEAP_MIN_FREE = int(os.environ.get("RFOUNDRY_HIL_HEAP_MIN_FREE", "0"))
 # Created on every radio: the kernel's idle task, the core's five (the board's audio, dmr, usb, gps vary, and the
 # kernel's timer task, Tmr_Svc, runs only on a platform with software timers: configUSE_TIMERS)
 EXPECTED = ("IDLE", "start", "radio", "input", "ui", "host")

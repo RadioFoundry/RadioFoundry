@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The RTOS heap's size. Task stacks and kernel objects have memory of their own (app/rtos_static.h); the heap holds
 // only buffers a feature takes while it runs and gives back (pvPortMalloc). Each one's size is below, checked against
-// its type where it is allocated; the platform's FreeRTOSConfig.h, which includes this, adds its own to RTOS_HEAP_CORE
-// and sizes the heap with RTOS_HEAP_SIZE. Only macros: FreeRTOSConfig.h reads it before any FreeRTOS type exists
+// its type where it is allocated; the platform's FreeRTOSConfig.h, which includes this, adds its own to RTOS_HEAP_CORE,
+// counts them all in RTOS_HEAP_NEED_COUNT and sizes the heap with RTOS_HEAP_SIZE. Only macros: FreeRTOSConfig.h reads it before any FreeRTOS type exists
 #ifndef RTOS_HEAP_H
 #define RTOS_HEAP_H
 

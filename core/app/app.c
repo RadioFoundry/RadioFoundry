@@ -3,8 +3,7 @@
 // The application: the start-up task brings up the board and starts the core tasks, then stays on as housekeeping
 // (power switch watch).
 //
-// Tasks (FreeRTOS, configMAX_PRIORITIES 7, heap 28 KB on the STM32F405 radios, shared by stacks and queues; stack sizes in
-// words):
+// Tasks (FreeRTOS, configMAX_PRIORITIES 7, stacks and queues are statics, app/rtos_static.h; stack sizes in words):
 //   timer service   6   256   FreeRTOS
 //   start / house   5,1 512   this file: start-up at 5, then at 1 a power switch poll, the settings saves and the
 //                             UI's codeplug writes (storage_job_poll; sleeps nearly always)

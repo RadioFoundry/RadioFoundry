@@ -46,7 +46,7 @@ void hrc_fm_rx_attach(hrc7000_t *m)
 
 static bool start(void)
 {
-	if (modem == NULL) {
+	if (!CONFIG_DMR || modem == NULL) {	// only the DMR glue feeds the ring, and the heap has no room for it without
 		return false;
 	}
 	ring = pvPortMalloc(RING * sizeof(int16_t));

@@ -22,7 +22,7 @@
 #endif
 // Task stacks and kernel objects are statics (app/rtos_static.h). The heap holds the buffers made on demand: the
 // core's, the DMR soft combiner (dmr_glue.c) while DMR runs and the FM receive ring (fm_rx_audio.c) while APRS
-// listens, which only the DMR glue's FM copy feeds (hrc_afsk.c rx_start)
+// listens, which only the DMR glue's FM copy feeds (fm_rx_audio.c start)
 #define HRC_HEAP_FM_RX				2048u	// fm_rx_audio.c: RING samples
 #define RTOS_HEAP_PLATFORM_DMR			(CONFIG_DMR ? RTOS_HEAP_BLOCK(RTOS_HEAP_DMR_SOFT) : 0u)
 #define RTOS_HEAP_PLATFORM_FM			(CONFIG_APRS_RX && CONFIG_DMR ? RTOS_HEAP_BLOCK(HRC_HEAP_FM_RX) : 0u)

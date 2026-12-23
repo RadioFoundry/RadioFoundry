@@ -25,9 +25,10 @@ extern uint32_t SystemCoreClock;
 // The heap (heap_5) is the rest of the CCM, from the linker (ccm.c, common.ld): this is the least it may be, the
 // core's buffers made on demand and the DMR soft combiner (hrc/dmr_glue.c) while DMR runs
 #define RTOS_HEAP_PLATFORM			(CONFIG_DMR ? RTOS_HEAP_BLOCK(RTOS_HEAP_DMR_SOFT) : 0u)
+#define RTOS_HEAP_NEED_COUNT			(RTOS_HEAP_CORE_COUNT + (CONFIG_DMR ? 1u : 0u))
 #define configTOTAL_HEAP_SIZE			RTOS_HEAP_SIZE(RTOS_HEAP_CORE + RTOS_HEAP_PLATFORM,	\
 							       RTOS_HEAP_MAX(RTOS_HEAP_CORE_LARGEST, RTOS_HEAP_PLATFORM),	\
-							       RTOS_HEAP_CORE_COUNT + (CONFIG_DMR ? 1u : 0u))
+							       RTOS_HEAP_NEED_COUNT)
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1

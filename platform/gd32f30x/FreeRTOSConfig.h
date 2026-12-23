@@ -21,7 +21,8 @@ extern uint32_t SystemCoreClock;
 #define configMINIMAL_STACK_SIZE		136	// the idle task (make stack-check)
 #endif
 // Task stacks and kernel objects are statics (app/rtos_static.h); the heap holds the core's buffers made on demand
-#define configTOTAL_HEAP_SIZE			RTOS_HEAP_SIZE(RTOS_HEAP_CORE, RTOS_HEAP_CORE_LARGEST, RTOS_HEAP_CORE_COUNT)
+#define RTOS_HEAP_NEED_COUNT			RTOS_HEAP_CORE_COUNT
+#define configTOTAL_HEAP_SIZE			RTOS_HEAP_SIZE(RTOS_HEAP_CORE, RTOS_HEAP_CORE_LARGEST, RTOS_HEAP_NEED_COUNT)
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1
