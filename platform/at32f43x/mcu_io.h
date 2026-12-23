@@ -95,6 +95,7 @@ static inline void mcu_exti_disable(uint32_t lines) { EXINT_INTEN &= ~lines; }
 #define MCU_TIM_CCMR2_OC4PE	(1u << 11)
 #define MCU_TIM_CCER_CC4E	(1u << 12)
 #define MCU_TIM_DIER_UIE	(1u << 0)
+#define MCU_TIM_DIER_OVF_DMA	(1u << 8)	// a DMA request each overflow
 #define MCU_TIM_EGR_UG		(1u << 0)
 #define MCU_TIM2_IRQn		TMR2_GLOBAL_IRQn
 #define MCU_TIM2_HANDLER	TMR2_GLOBAL_IRQHandler
@@ -132,6 +133,14 @@ static inline void mcu_adc_stream_start(uint8_t ch, uint32_t hz, uint16_t *buf, 
 static inline void mcu_adc_stream_stop(void) { at32_adc_stream_stop(); }
 static inline uint16_t mcu_adc_stream_pos(uint16_t len) { return (uint16_t)(len - at32_adc_stream_left()); }
 static inline void mcu_adc_stream_ack(void) { at32_adc_stream_ack(); }
+// The word stream (out_stream.c): each overflow of TMR6 with its DMA request on (MCU_TIM_DIER_OVF_DMA) moves the next of
+// len words of buf, circular, to reg. No interrupt
+static inline void mcu_word_stream_start(volatile uint32_t *reg, const uint32_t *buf, uint16_t len)
+{
+	at32_out_stream_start(reg, buf, len);
+}
+static inline void mcu_word_stream_stop(void) { at32_out_stream_stop(); }
+static inline uint16_t mcu_word_stream_left(void) { return at32_out_stream_left(); }	// until it wraps
 #define MCU_ADC_STREAM_IRQn	DMA1_Channel2_IRQn
 #define MCU_ADC_STREAM_HANDLER	DMA1_Channel2_IRQHandler
 

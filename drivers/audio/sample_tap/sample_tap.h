@@ -175,6 +175,11 @@ bool sample_tap_tx_play(const sample_tap_out_t *out, uint32_t hz, int32_t (*next
 // The same without a ring, so like the tones it plays while the receive side runs (CONFIG_NET_USRP). False while the
 // transmit side runs
 bool sample_tap_tx_source(const sample_tap_out_t *out, uint32_t hz, int32_t (*next)(void));
+// A reader in the receive side's own interrupt (crossband repeat): hook, NULL for none, runs after each half of the DMA's
+// buffer went into the ring and takes the samples with sample_tap_rx_next. Not together with a task's
+// sample_tap_rx_read. Set it before the start; the stop clears it
+void sample_tap_rx_hook(void (*hook)(void));
+bool sample_tap_rx_next(int16_t *s);
 // The clock stopped, the output at its center, the ring forgotten. Plain register writes: safe from any context,
 // and nothing when the tap isn't transmitting (the receive side keeps running)
 void sample_tap_tx_stop(void);
