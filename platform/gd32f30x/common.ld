@@ -72,6 +72,16 @@ SECTIONS
 		__bss_start__ = _sbss;
 		*(SORT_BY_ALIGNMENT(.bss*)) *(COMMON)
 		. = ALIGN(4);
+	} >RAM
+
+	/* The task stacks and kernel objects (platform.mk RFOUNDRY_RTOS_RAM_SECTION), zeroed with .bss: last, clear of the
+	 * bytes the stub entry copies the flash stub over */
+	.rtos_ram (NOLOAD) :
+	{
+		. = ALIGN(8);
+		__rtos_ram_start = .;
+		*(SORT_BY_ALIGNMENT(.rtos_ram*))
+		. = ALIGN(4);
 		_ebss = .;
 		__bss_end__ = _ebss;
 	} >RAM
@@ -93,6 +103,9 @@ SECTIONS
 	/DISCARD/ : { libc.a(*) libm.a(*) libgcc.a(*) }
 	.ARM.attributes 0 : { *(.ARM.attributes) }
 
+	/* stub_entry.c refuses to enter the stub from a stack inside the copy, and such a radio can't be updated from the
+	 * running firmware: the largest image (the stub header's IMAGE_MAX, 8 KB) and its STACK_MARGIN */
+	ASSERT(__rtos_ram_start >= ORIGIN(RAM) + 8K + 256, "a task stack is where the flash stub is copied (stub_entry.c)")
 	ASSERT(ORIGIN(KEPT) == ORIGIN(RAM) + LENGTH(RAM), "KEPT must follow RAM: the main stack starts below it")
 	INCLUDE fota_checks.ld
 	ASSERT(__text_hot_end <= __zw_flash_end, "hot code past the flash that runs without wait states")

@@ -30,6 +30,9 @@ endif
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
 # The link's code generation (LTO) puts every function in its own section too, or text_hot.ld can't place the hot ones
 LTO_LD_EXTRA := -ffunction-sections
+# The task stacks and kernel objects (core/app/rtos_static.h) in a section of their own: common.ld keeps it above the
+# flash stub's copy
+MCU_DEFS += -DRFOUNDRY_RTOS_RAM_SECTION='".rtos_ram"'
 LDSCRIPT ?= boards/$(BOARD)/memory.ld
 
 # The USB device stack, built only with CONFIG_USB. The USBD core is the STM32F103's (stm32f1xx.h here says where)

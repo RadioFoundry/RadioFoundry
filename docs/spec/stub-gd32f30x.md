@@ -71,7 +71,8 @@ These radios have no 8 KB of RAM to spare. A platform that sets `hal_system_t.en
 `platform/gd32f30x/stub_entry.c`:
 
 1. Check the image fits 8 KB, the entry lies in it, the source lies above the run address (a forward word copy is then
-   safe) and the calling task's stack lies above the copy.
+   safe) and the calling task's stack lies above the copy. The linker script puts every task stack above it and fails
+   the link otherwise (`common.ld`, `.rtos_ram`).
 2. Check the image header (3.4).
 3. `board_rf_safe()`, then stretch the watchdog (3.3).
 4. Mask interrupts, stop SysTick, disable and clear every NVIC source, stop every DMA channel.

@@ -26,6 +26,9 @@ else
 $(error boards/$(BOARD)/board.mk: MCU must name a supported part (at32f435, at32f437), not "$(MCU)")
 endif
 $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address, is missing))
+# The task stacks and kernel objects (core/app/rtos_static.h) in a section of their own: common.ld keeps it above the
+# flash stub's copy
+MCU_DEFS += -DRFOUNDRY_RTOS_RAM_SECTION='".rtos_ram"'
 LDSCRIPT ?= boards/$(BOARD)/memory.ld
 
 # The USB device stack, built only with CONFIG_USB. TinyUSB reads at32f435_437.h (here) for the core's interrupts
