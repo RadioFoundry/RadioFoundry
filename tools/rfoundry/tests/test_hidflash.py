@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """The SGL update file and the USB HID bootloader client (updatefile.py, hidboot.py, rfoundry flash on a board of the
-usb-hid-sgl family), with a synthetic donor file and a model loader. No radio, no vendor data."""
+usb-hid-sgl family), with a synthetic donor file and a model loader. No radio, no manufacturer's data."""
 import io
 import contextlib
 import os
@@ -21,7 +21,7 @@ BOARD = OB.by(family="usb-hid-sgl")[0].id
 
 
 def make_update_file(plain, total=0x78801 + 0x400, tag=b"DV01test"):
-    """A valid update file around `plain` (the flat image) with the header fields a vendor's file has."""
+    """A valid update file around `plain` (the flat image) with the header fields a real file has."""
     rng = random.Random(5)
     seed = [rng.getrandbits(8) for _ in range(16)]
     k = U._forward(seed, U.PERIOD)

@@ -2584,7 +2584,7 @@
  "flash.hid.done.check_screen": "显示 RadioFoundry 启动画面，随后显示主屏幕。",
  "flash.hid.done.check_voice": "DMR 语音：能听到 DMR 信道上的通话。",
  "flash.hid.done.no_voice": "FM：能听到 FM 信道上的发射。此安装中 DMR 语音不可用。",
- "flash.hid.done.no_link": "安装后，电台编程工具不会查询 GD-77。请在电台上检查以上各项。",
+ "flash.hid.done.no_link": "安装后，此页面不会检查电台。请在电台上检查以上各项。",
  "flash.hid.done.report": "此安装方式尚未在电台上试过。无论成功与否，请在项目的问题跟踪器中报告结果。",
  "flash.hid.done.not_starting": "如果电台无法启动，请将其切换到更新模式并重新安装，或使用同一更新文件恢复原始固件。更新模式永远不会被覆盖。",
  "flash.hid.err.not_sgl": "这不是 GD-77 更新文件。请选择扩展名为 .sgl 的原始固件更新文件。",

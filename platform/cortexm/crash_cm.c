@@ -7,7 +7,8 @@
 // A platform that uses this file:
 // - adds platform/cortexm to PLATFORM_DIRS (platform.mk); every .c here is built
 // - supplies hal_crash_reset_flags from its reset flags register
-// - has its image start in flash at 0x08000000 or above, or names its flash's base (CRASH_CM_CODE_BASE, platform.h), and its linker script defines _etext (the end of the code)
+// - has its image start in flash at 0x08000000 or above, or names its flash's base (CRASH_CM_CODE_BASE, platform.h),
+//   and its linker script defines _etext (the end of the code)
 // - either reserves the .kept section at the top of the image's SRAM (KEPT_BYTES, the platform's common.ld) for the
 //   store below, or defines CRASH_CM_OWN_STORE in platform.h and supplies hal_crash_store, hal_crash_boot and
 //   hal_crash_ram_addr itself (a backup SRAM, a second RAM block)

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-# NXP Kinetis K22F (Cortex-M4F): arm-none-eabi GCC, hard float, CMSIS core headers, FreeRTOS CM4F port. No vendor SDK:
+# NXP Kinetis K22F (Cortex-M4F): arm-none-eabi GCC, hard float, CMSIS core headers, FreeRTOS CM4F port. No manufacturer SDK:
 # the registers are in k22f.h, start-up and vector table in startup.c. USB on TinyUSB's driver for the full-speed
 # controller (usb.c)
 ARM_GCC_DIR ?= $(firstword $(wildcard $(HOME)/opt/arm-gnu-toolchain-*-arm-none-eabi/bin/) /usr/bin/)

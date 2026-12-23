@@ -14,7 +14,7 @@ static const uint8_t dev_desc[18] = {
 	0xEF, 0x02, 0x01,	// miscellaneous class, common subclass, interface association
 	STUBCDC_EP0_SIZE,
 	0xC9, 0x1F, 0x94, 0x00,	// VID 0x1FC9, PID 0x0094: RadioFoundry's serial-port identity (boards/*/usb_*.c)
-	0x00, 0x7F,		// bcdDevice 0x7F00: not an RadioFoundry firmware version
+	0x00, 0x7F,		// bcdDevice 0x7F00: not a RadioFoundry firmware version
 	1, 2, 3, 1,		// iManufacturer, iProduct, iSerialNumber, one configuration
 };
 

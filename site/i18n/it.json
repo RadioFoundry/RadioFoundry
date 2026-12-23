@@ -2584,7 +2584,7 @@
  "flash.hid.done.check_screen": "Compare la schermata di avvio di RadioFoundry, seguita dalla schermata principale.",
  "flash.hid.done.check_voice": "Voce DMR: una chiamata su un canale DMR si sente.",
  "flash.hid.done.no_voice": "FM: una trasmissione su un canale FM si sente. La voce DMR non è disponibile in questa installazione.",
- "flash.hid.done.no_link": "Dopo l'installazione l'utility di programmazione non interroga il GD-77. Controlla sulla radio i punti qui sopra.",
+ "flash.hid.done.no_link": "Questa pagina non controlla la radio dopo l'installazione. Controlla sulla radio i punti qui sopra.",
  "flash.hid.done.report": "Questa modalità di installazione non è ancora stata provata su una radio. Segnala il risultato, riuscito o no, nel tracker del progetto.",
  "flash.hid.done.not_starting": "Se la radio non parte, mettila in modalità aggiornamento e installa di nuovo, oppure ripristina il firmware originale con lo stesso file di aggiornamento. La modalità aggiornamento non viene mai sovrascritta.",
  "flash.hid.err.not_sgl": "Questo non è un file di aggiornamento del GD-77. Scegli un file di aggiornamento del firmware originale con estensione .sgl.",

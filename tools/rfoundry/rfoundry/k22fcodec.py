@@ -1,24 +1,22 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""K22F: place a radio's own AMBE+2 codec where RadioFoundry wants it, from a stock firmware that spreads it over several parts
-(platform/cortexm/codec_desc.h).
+"""K22F: place a radio's own AMBE+2 codec where RadioFoundry wants it, from an update file that spreads it over several
+parts (platform/cortexm/codec_desc.h).
 
-The codec sits in three parts of the radio's stock firmware: a low block (0x4400, the fixed-point helpers), a main block
-(about 69 KB, with a 13 KB stretch of the stock firmware's own code inside it) and a table window (about 78 KB, with two
-small code islands) near the top of the stock image. RadioFoundry needs the low block's place and a contiguous region for its own
-code, so the merge:
+The codec sits in three parts of the image: a low block at 0x4400, a main block (about 69 KB) and a table window (about
+78 KB) near the top. RadioFoundry needs the low block's place and a contiguous region for its own code, so the merge:
 
   * moves the main block to CODE_BASE and the low block after it,
-  * leaves the table window at its stock address (the code reaches its tables through absolute addresses),
+  * leaves the table window at its own address (the code reaches its tables through absolute addresses),
   * rewrites the 3 to 6 words that hold a code address (a spec lists them) and the 171 branches that cross between the
     parts (the spec lists those too: each is re-encoded for the new distance),
   * writes a descriptor at DESC_ADDR (platform/cortexm/codec_desc.h) that names the code region and the table window with
     their CRC-32.
 
-The spec for each supported stock build is codec_packs/<board>/<profile>.json (format rfoundry-codec-pack/1): addresses,
+The spec for each supported build is codec_packs/<board>/<profile>.json (format rfoundry-codec-pack/1): addresses,
 lengths and hashes, never codec bytes, and under "placed" the codec as the merge places it (the descriptor's tag, the
 code region's length and CRC-32, the table window's CRC-32 after the rewrites), which the board's vocoder pins too. The
-input is the stock firmware as a flat flash image (flash address = file offset + FLASH_BASE). Nothing here is part of a
+input is the user's file as a flat flash image (flash address = file offset + FLASH_BASE). Nothing here is part of a
 release; the bytes come from the user's own file and go to the user's radio.
 """
 import glob

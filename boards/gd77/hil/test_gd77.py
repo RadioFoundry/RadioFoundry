@@ -68,7 +68,7 @@ def test_power_pins(gd77):
 
 
 def test_nothing_keyed(gd77):
-    """The transmit enable candidate and the RF switch candidates stay low: receive only (spec 5.4)."""
+    """The transmit enable candidate and the RF switch candidates stay low: receive only."""
     b = board(gd77)
     for port, n, name in (("a", 17, "PTA17 TX enable"), ("e", 2, "PTE2"), ("e", 3, "PTE3"), ("c", 13, "PTC13"),
                           ("c", 15, "PTC15")):
@@ -81,7 +81,7 @@ def test_buses_and_chips(gd77):
         kind, state = b[f"board.bus.{name}"].split(":")
         assert state == "ok", f"bus {name} ({kind}): {state}"
     assert b["board.chip.at1846s"].startswith("ok:"), f"AT1846S on I2C bus A: {b['board.chip.at1846s']}"
-    assert b["board.chip.hrc6000"] == "ok", "HR_C6000 init: check the PTE0 / PTE1 order (spec 11)"
+    assert b["board.chip.hrc6000"] == "ok", "HR_C6000 init: check the PTE0 / PTE1 order"
     assert as_int(b["board.chip.nor_jedec"]) not in (0, 0xFFFFFF), "data flash JEDEC ID: chip select PTA19"
     assert b["board.chip.eeprom"] == "ok", "EEPROM at 0x50 on I2C bus A"
     if b["board.bus.i2c_a"].startswith("hw"):
@@ -121,7 +121,7 @@ KEYS = ["green (menu)", "red (back)", "up arrow", "down arrow", "1", "5", "9", "
 @pytest.mark.manual
 def test_key_positions(gd77):
     """Ask for each key in turn and print its raw bit (matrix: column x 5 + row; direct keys 20-23), to settle the
-    provisional navigation key names and the direct key roles (spec 9.1). Asserts only that each press set one bit.
+    provisional navigation key names and the direct key roles. Asserts only that each press set one bit.
     PTT isn't asked for: no test presses it. It is the direct key no other key showed up as."""
     found = {}
     for name in KEYS:

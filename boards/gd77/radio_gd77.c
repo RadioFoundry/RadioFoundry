@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 radio: the AT1846S (I2C bus A) with the radio's own register profile, the HR_C6000 (SPI0) as the FM audio chain
-// and DMR modem, the RF path lines, DAC0 and the calibration. The structure
-// of boards/dm1701/radio_dm1701.c with this radio's wiring.
+// and DMR modem, the RF path lines, DAC0 and the calibration.
 //
 // Switch sequences (rf_gd77.h): receive is TX enable off, drive ramped down, TX path off, tune, the AT1846S to
 // receive, the band's RX path on, the receive DAC value. Transmit is the RX path off, tune, the AT1846S to transmit,
@@ -12,8 +11,7 @@
 //
 // Transmit is built only with CONFIG_GD77_TX=y (off by default, boards/gd77/config.mk), and even then tx() refuses
 // without a valid calibration point for the frequency (cal_gd77.h). Receive applies the point's AT1846S receive values
-// on every retune. Every pin role and value here is unverified on a radio. The RSSI scale is
-// boards/dm1701/radio_dm1701.c's.
+// on every retune. Every pin role and value here is unverified on a radio, the RSSI scale too.
 #include <stddef.h>
 #include "gd77.h"
 #include "config.h"

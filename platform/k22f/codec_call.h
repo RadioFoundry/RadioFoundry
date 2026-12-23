@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Call a function of a stock codec image that sits at a fixed address (docs/spec/gotchas.md 4.1, 4.4).
+// Call a function of a codec image that sits at a fixed address (docs/spec/gotchas.md 4.1, 4.4).
 #ifndef PLATFORM_K22F_CODEC_CALL_H
 #define PLATFORM_K22F_CODEC_CALL_H
 

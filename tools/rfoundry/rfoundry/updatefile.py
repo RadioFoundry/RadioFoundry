@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""The SGL update file (.sgl) a vendor loader takes over USB HID (hidboot.py): read one into the flat flash image, and
+"""The SGL update file (.sgl) the radio's own loader takes over USB HID (hidboot.py): read one into the flat flash image, and
 write an image into a copy of a file the user already has.
 
 An update file is a 1 KB header, then the flash image and one zero byte, byte-scrambled. The header names the

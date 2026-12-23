@@ -12,8 +12,6 @@ enum {
 	CMD_FAST_READ		= 0x0B,
 	CMD_PAGE_PROGRAM	= 0x02,
 	CMD_SECTOR_ERASE	= 0x20,
-	CMD_BLOCK_ERASE		= 0xD8,
-	CMD_CHIP_ERASE		= 0xC7,
 	CMD_WRITE_ENABLE	= 0x06,
 	CMD_STATUS1		= 0x05,
 	CMD_STATUS2		= 0x35,
@@ -31,12 +29,9 @@ enum {
 #define STATUS1_PROTECT	0x7Cu	// BP0-BP2, TB, SEC (W25Q; BP0-BP4 on GD25Q / PY25Q)
 #define STATUS2_CMP	0x40u	// complement protect: with BP clear, the whole chip is protected
 
-// Busy limits in 1 ms polls (datasheet maximums: page program 3 ms, 4 KB erase 400 ms, 64 KB erase 2 s, chip erase
-// 200 s on a 16 MB part)
+// Busy limits in 1 ms polls (datasheet maximums: page program 3 ms, 4 KB erase 400 ms)
 #define PROGRAM_POLLS	20u
 #define ERASE_POLLS	1000u
-#define BLOCK_POLLS	4000u
-#define CHIP_POLLS	250000u
 
 static void addr_bytes(uint8_t *p, uint8_t cmd, uint32_t addr)
 {
@@ -205,17 +200,4 @@ bool spi_nor_erase_sector(const spi_nor_t *nor, uint32_t addr)
 	uint8_t hdr[4];
 	addr_bytes(hdr, CMD_SECTOR_ERASE, addr & ~(SPI_NOR_SECTOR_SIZE - 1u));
 	return write_enable(nor) && command(nor, hdr, sizeof(hdr), NULL, NULL, 0) && wait_ready(nor, ERASE_POLLS);
-}
-
-bool spi_nor_erase_block(const spi_nor_t *nor, uint32_t addr)
-{
-	uint8_t hdr[4];
-	addr_bytes(hdr, CMD_BLOCK_ERASE, addr & ~(SPI_NOR_BLOCK_SIZE - 1u));
-	return write_enable(nor) && command(nor, hdr, sizeof(hdr), NULL, NULL, 0) && wait_ready(nor, BLOCK_POLLS);
-}
-
-bool spi_nor_erase_chip(const spi_nor_t *nor)
-{
-	static const uint8_t cmd = CMD_CHIP_ERASE;
-	return write_enable(nor) && command(nor, &cmd, 1, NULL, NULL, 0) && wait_ready(nor, CHIP_POLLS);
 }

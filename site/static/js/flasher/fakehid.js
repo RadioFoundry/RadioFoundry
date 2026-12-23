@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// A simulated radio in a vendor loader's USB HID update mode, for the tests and the page's practice mode (#sim=<board>
+// A simulated radio in its loader's USB HID update mode, for the tests and the page's practice mode (#sim=<board>
 // on a board of the sgl-hid backend): the loader (a port of
 // hidboot.FakeBootloader), a WebHID model to reach it through, and a synthetic stock update file with a made-up codec in
-// the shape of a real build (a port of the rfoundry tests' synthetic image and update file). No vendor data. Also such
+// the shape of a real build (a port of the rfoundry tests' synthetic image and update file). No manufacturer's data. Also such
 // a radio running RadioFoundry with stub entry: its debug link, the hand-over and the K22F stub's protocol and interlock as stub/f4stub.py's FakeF4 has them.
 
 import { UpdateFile, forward, PERIOD, BODY_AT, INFO_LEN, REPORT, parse } from "./hidboot.js";
@@ -153,7 +153,7 @@ export async function synthetic(seed = 77) {
 	return { image: img, spec };
 }
 
-// A valid update file around `plain` (the flat image), with the header fields a vendor's file has, for radio model
+// A valid update file around `plain` (the flat image), with the header fields a real file has, for radio model
 export function makeUpdateFile(plain, { total = 0x78801 + 0x400, tag = "DV01test", seed = 5, model = "XR-100" } = {}) {
 	const k = forward(randomBytes(rng(seed), 16), PERIOD);
 	const pad = 3, infoAt = 0x100, k0 = 0x5A, k1 = 0xA5;
@@ -209,7 +209,7 @@ const OK = 0x05, BADSUM = 0x0A, BADOP = 0x0B, BADARG = 0x0D, REFUSED = 0x0F, NOC
 // The boards on the K22F target
 export const k22Boards = (fb) => Object.keys(fb.f4stub.boards).filter((id) => fb.f4stub.boards[id].target === "k22f");
 
-// The radio: its loader below the application base, an RadioFoundry already installed, a codec in its area, radio data in the
+// The radio: its loader below the application base, a RadioFoundry image already installed, a codec in its area, radio data in the
 // last sector, the SPI flash's first megabyte the radio's own. fb: flash-boards.json; board: one of its
 // f4stub.boards on the K22F target (the first by default).
 //   codecId    what the debug link reports as the codec (the board's id by default)

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Radioddity GD-77 / TYT MD-760: NXP MK22FN512 (Kinetis K22F, Cortex-M4F) + HR_C6000 + AT1846S + 128x64 monochrome
-# UC1701 / ST7567-class LCD on a bit-banged serial bus. Bring-up: the image is the raw
-# application for flash 0x4000, and with the radio's stock firmware in codecs/ the image with the codec merged in
-# (tools/k22f_codec.py); the radio's update path needs a packaging step this repository doesn't have yet (10)
+# UC1701 / ST7567-class LCD on a bit-banged serial bus. The image is the raw application for
+# flash 0x4000, and with the codec's source file in codecs/ the image with the codec merged in (tools/k22f_codec.py).
+# `rfoundry` and the web flasher put it into the radio's update file format
 PLATFORM   := k22f
 # The image starts behind the radio's 16 KB bootloader (memory.ld)
 APP_BASE   := 0x00004000

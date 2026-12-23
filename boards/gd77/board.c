@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Radioddity GD-77 (TYT MD-760): board descriptor, clocks, start-up pin levels, key map.
-// Bring-up state: display, keys, power, FM receive; transmit refused, DMR, USB and storage not wired yet (12).
+// Nothing here has run on a radio yet; transmit is refused unless built in (CONFIG_GD77_TX).
 #include "board.h"
 #include "config.h"
 #include "gd77.h"
@@ -23,7 +23,7 @@ static const band_t bands[] = {
 	{ 400000000, 470000000, CONFIG_GD77_TX != 0 },
 };
 
-static const char *const power_names[] = { "L", "H" };
+static const char *const power_names[] = { "1W", "5W" };
 
 const board_t board = {
 	.name = "GD-77",

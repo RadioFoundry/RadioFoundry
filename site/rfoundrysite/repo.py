@@ -372,9 +372,9 @@ def flash_boards():
 
 
 def sgl_hid_flash():
-	"""What the web flasher needs for the radios it installs through a vendor loader's USB HID update mode (backend
+	"""What the web flasher needs for the radios it installs through their own loader's USB HID update mode (backend
 	"sgl-hid"): the update file and loader constants (updatefile.py, hidboot.py), the codec placement constants and the
-	spec of each supported stock build (k22fcodec.py: addresses, lengths, hashes, never codec bytes), and the codec as
+	spec of each supported codec build (k22fcodec.py: addresses, lengths, hashes, never codec bytes), and the codec as
 	the merge places it (each pack's "placed": the descriptor tag, the code region's length and both CRC-32s)."""
 	sys.path.insert(0, path("tools", "rfoundry"))
 	try:

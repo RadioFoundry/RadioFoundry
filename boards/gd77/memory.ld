@@ -5,10 +5,9 @@
  *
  * Program flash: the bootloader owns 0x00000..0x03FFF and is never written. The application starts at 0x04000
  * (__app_start, board.mk APP_BASE) with its vector table first. The last 2 KB sector, 0x7F800..0x7FFFF, holds radio
- * data that must survive and is never written. The application ends at 0x55D00: above it the flash is the stock
- * AMBE+2 codec's, which the merge on the user's machine writes: its code at
- * 0x55D00..0x67C57, its table window somewhere in 0x67C58..0x7B5F7 (it depends on the stock build) and a descriptor
- * at 0x7B700. The application never links past 0x55D00.
+ * data that must survive and is never written. The application ends at 0x55D00: above it the flash is the AMBE+2
+ * codec's, which the merge on the user's machine writes: its code at 0x55D00..0x67C57, its table window somewhere in
+ * 0x67C58..0x7B5F7 (it depends on the codec build) and a descriptor at 0x7B700. The application never links past 0x55D00.
  *
  * The main stack starts at 0x2000FEF0: the top 272 bytes of SRAM stay unused, a margin for anything the bootloader
  * keeps there (unverified).

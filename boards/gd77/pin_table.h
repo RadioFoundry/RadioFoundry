@@ -3,7 +3,7 @@
 // GD-77 start-up pin table: every pin the firmware uses, with its function and the
 // level it starts at. Chip selects idle inactive, the HR_C6000 stays powered down, and every output whose role is
 // still open starts inactive, so nothing keys up before the radio code chooses. The power hold is driven high before
-// this table, on its own (board.c). Pure data: tests/host/gd77PinsTest.c checks it.
+// this table, on its own (board.c). Pure data: tests/gd77BoardTest.c checks it.
 #ifndef GD77_PIN_TABLE_H
 #define GD77_PIN_TABLE_H
 

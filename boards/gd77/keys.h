@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 keys: the physical key bits input_gd77.c reports and the matrix positions.
 // The digits and * # are placed by the keypad's layout; the six other matrix keys and the four direct keys have
-// provisional names until a radio shows which is which. Pure data: tests/host/gd77KeysTest.c checks the decode. The
+// provisional names until a radio shows which is which. Pure data: tests/gd77BoardTest.c checks the decode. The
 // tables are marked unused for the board files that only need the key bits
 #ifndef GD77_KEYS_H
 #define GD77_KEYS_H

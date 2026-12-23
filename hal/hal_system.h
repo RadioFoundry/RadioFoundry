@@ -9,9 +9,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Which chip the fields describe. The STM32F4 and the K22F have the ID, flash size and option byte
-// registers; the others fill in
-// the UID (and the GD32F30x, AT32F43x and STM32U5 their flash size) and leave the rest 0
+// Which chip the fields describe. The STM32F4 and the K22F have the ID, flash size and option byte registers;
+// the others fill in the UID (and the GD32F30x, AT32F43x and STM32U5 their flash size) and leave the rest 0
 enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1, HAL_CHIP_GD32F30X = 2, HAL_CHIP_AT32F43X = 3, HAL_CHIP_STM32U5 = 4,
        HAL_CHIP_K22F = 5 };
 

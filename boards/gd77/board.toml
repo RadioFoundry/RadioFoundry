@@ -11,7 +11,7 @@ also = ["TYT MD-760"]
 kind = "handheld"
 # where the radio appears in the site's lists (the lowest: the home page's radio)
 order = 23
-# the sixth character of the APRS tocall, APRDFG (docs/spec/aprs.md 4.2): one per radio, never reused
+# the sixth character of the APRS tocall, APRDF4 (docs/spec/aprs.md 4.2): one per radio, never reused
 aprs_tocall = "4"
 
 [docs]
@@ -28,8 +28,8 @@ clock = { rtc = "unknown", note = "the MK22FN512 has an RTC; whether the board f
 [status]
 level = "bring-up"
 summary = """\
-Bring-up: the UI on the 128x64 display, keys, power and FM receive; DMR carries data and signaling but no voice yet. \
-Open: transmit, the codec and a first run of the update path on a radio."""
+Built and host tested; nothing has run on a radio yet. The UI on the 128x64 display, keys, power, FM receive and \
+DMR data and signaling are written. Open: a first run on a radio, transmit and DMR voice."""
 release = "testing"
 
 [flash]

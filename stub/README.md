@@ -206,8 +206,8 @@ written, never a reset part way through. `--rfoundry-enter` prints the version i
 
 | File | What |
 |---|---|
-| `common/` | what every stub target shares: the protocol engine (`stubeng.h` documents the port a target supplies: framing, ops, safety rules, SUMS and READ; host tested), the runtime and main loop (`stubrt`), the CDC-ACM device's descriptors and requests (`stubcdc`), the SPI NOR commands (`stubnor`) |
-| `stm32f4/` | the STM32F4 target: entry, USB, flash controller, SPI flash, the board record check, linker script and Makefile: `make -C stub/stm32f4` writes `build/stub-stm32f4/f4stub.bin` (8,184 bytes, at most 8 KB, built with `-flto`) |
+| `common/` | the protocol engine every stub target shares (`stubeng.h` documents the port a target supplies: framing, ops, safety rules, SUMS and READ; host tested), and parts only `k22f/` is built with so far: the runtime and main loop (`stubrt`), the CDC-ACM device's descriptors and requests (`stubcdc`), the SPI NOR commands (`stubnor`) |
+| `stm32f4/` | the STM32F4 target: entry, USB, flash controller, SPI flash, the board record check, linker script and Makefile: `make -C stub/stm32f4` writes `build/stub-stm32f4/f4stub.bin` (8,072 bytes, at most 8 KB, built with `-flto`) |
 | `f4stub.py` | its host side, with the stub build embedded (checked by SHA-256; `--embed` puts a new build in, and CI fails while a fresh build differs); `stubtool.py` hands every board with an `f4stub` `[flash.stub]` to it (`--rfoundry-enter`, or `--attach --board md380`); the board profiles come from the board registry (`board.toml` `[flash.stub]` and `pins.h`, [board-registry.md](../docs/dev/board-registry.md)); `--self-test` runs without a radio |
 
 Status (2026-10-25): built and host tested (`tests/host`: the protocol engine with the board record and the security

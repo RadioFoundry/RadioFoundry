@@ -494,7 +494,7 @@ never committed.
 
 | Item | Size |
 |---|---|
-| Stub image | 8,184 bytes (limit 8 KB, RadioFoundry's staging buffer, asserted by `f4stub.ld`). Built with link-time optimization (`-flto`): without it, protocol 5 is about 8,500 bytes |
+| Stub image | 8,072 bytes (limit 8 KB, RadioFoundry's staging buffer, asserted by `f4stub.ld`). Built with link-time optimization (`-flto`): without it, protocol 5 is about 8,500 bytes |
 | Stub RAM after the jump | 28.6 KB of SRAM (image, engine buffers, 8 KB receive ring), then the stack: at least 4 KB is left for it (asserted by `f4stub.ld`); the deepest call chain needs under 1 KB (`-fstack-usage`) |
 | RadioFoundry with `CONFIG_STUB_ENTRY=y`, HR_C6000 board | the STUB state machine, the entry and the banner text, all in sectors 3-9 (720 KB); +8 KB of SRAM (the staging buffer): RAM 95.4 % used, the default build |
 | RadioFoundry with `CONFIG_STUB_ENTRY=y`, HR_C5000 board | the same code, in an application area of 848 KB (the default image is 465,912 bytes). The switch fits with no other switch off |
@@ -588,12 +588,14 @@ The engine checks the application base `configure` returns: a sector start, not 
 engine keeps 2 x 4 KB frame buffers and a 4 KB word buffer (`stubeng_t`, about 12.3 KB of RAM) and needs no heap. It
 calls nothing but the port, `memcpy`, `memmove`, `memset` and `memcmp`.
 
-Besides the engine, `stub/common` holds what both targets share: `stubrt` (memory functions, cycle counter timing
+Besides the engine, `stub/common` holds parts that aren't tied to a chip. Only the K22F stub is built with them so far;
+the STM32F4, GD32F30x and AT32F43x stubs keep their own copies until they are moved over and tested on a radio:
+`stubrt` (memory functions, cycle counter timing
 that also calls the target's `stub_feed` at every read of the time,
 the hex serial number, the receive loop with the 200 ms idle rule, the reset after the reply), `stubcdc` (the CDC-ACM
 descriptors, control requests and receive ring; the target gives EP0 send, stall, address, endpoint setup and halt)
-and `stubnor` (the SPI NOR commands; the target gives chip select and a byte exchange). Both stubs are built with link
-time optimization to stay under 8 KB.
+and `stubnor` (the SPI NOR commands; the target gives chip select and a byte exchange). All of these stubs are
+built with link time optimization to stay under 8 KB.
 
 A new target needs: the port, a receive loop that feeds bytes with `stubeng_feed` and calls `stubeng_idle` after
 200 ms of silence, its board record layout and check (host tested, as `f4stub_board.c`), its host-side profiles, and

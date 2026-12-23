@@ -67,8 +67,8 @@ FAMILIES = {
     # combination, speaking its own file format (tools/serial_loader.py)
     "serial-iap": {"link": "serial-cable", "needs": (), "web": "c7000-stub", "update_mode": "iap"},	# a vendor IAP
     # loader on the cable, through the RAM stub
-    "usb-hid-sgl": {"link": "usb", "needs": (), "web": "sgl-hid", "update_mode": None},	# a vendor loader's USB HID
-    # update mode, taking the image inside a stock update file (.sgl) as its envelope (rfoundry hidboot.py, updatefile.py)
+    "usb-hid-sgl": {"link": "usb", "needs": (), "web": "sgl-hid", "update_mode": None},	# the radio's own USB HID
+    # update mode, taking the image inside a copy of the radio's update file (.sgl) as its envelope (rfoundry hidboot.py, updatefile.py)
     "anytone-update": {"link": "usb", "needs": (), "web": "anytone-update", "update_mode": "anytone"},	# the vendor
     # update mode on the radio's own USB serial port, which writes the image itself
     # (tools/rfoundry/rfoundry/anytone.py)

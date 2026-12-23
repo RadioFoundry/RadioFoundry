@@ -162,8 +162,8 @@ A forum thread reports a 2023+ HD1 v2 on the HR_C7000, but posters contradict ea
   DM-32UV platform and has never itself been sold as a plain "DM-1801" (user;
   [Baofeng DM-1801 Pro](#baofeng-dm-1801-pro)). The RD-5R is the DM-5R Tier II in a new case (unverified).
 - **RadioFoundry:** reuses `drivers/modem/hrc6000`, `drivers/rf/at1846s`, `drivers/flash/spi_nor` and the 128x64 display
-  class. New: a `platform/mk22` (Kinetis start-up, clocks, SPI, I2C, USB device for TinyUSB), a UC1701 display driver,
-  an I2C EEPROM driver for settings, and an .sgl image tool. The 512 KB of internal flash is half the STM32 radios'
+  class. Added for it: `platform/k22f` (start-up, clocks, SPI, I2C, USB device), the ST7567 / UC1701 display driver,
+  `drivers/flash/i2c_eeprom` for the calibration, and the .sgl update file in `rfoundry`. The 512 KB of internal flash is half the STM32 radios'
   1 MB, so check RadioFoundry's image size with codec early. The HD1 v1 is the same platform with a color display and a serial
   bootloader.
 
@@ -373,7 +373,7 @@ different architecture from anything in RadioFoundry. The Retevis C62 and Quansh
 | `drivers/modem/hrc5000` (with `hrc_common`) | yes (`hrc5000_attach`) | MD-380 |
 | `drivers/rf/sky72310` (+ receive chain) | yes (MD-380 board glue) | MD-380, MD-9600 (older boards), CS7000 |
 | UC1701 / ST7567 mono display driver | yes (`drivers/display/st7567`) | DM-1801 Pro, GD-77 family (UC1701), MD-9600 (ST7567) |
-| I2C EEPROM | **new** | GD-77 family |
+| `drivers/flash/i2c_eeprom` | yes (untested on a radio) | GD-77 family |
 | GPS NMEA reader on a UART | yes (`drivers/gps/nmea_line`; the UART in the board) | MD-UV380G, MD-9600G, MD-380G, DM-32UV, GD-88, DB25-D, DB40-D |
 | BK4819 transceiver | yes | DB25-D PRO (two per radio), GD-88 (some units) |
 | SPI NAND + storage adapter | **new** | DB25-D, DB40-D (Kioxia TC58CVG1S3, bad-block handling) |

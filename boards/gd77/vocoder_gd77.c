@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // GD-77 vocoder: the radio's own AMBE+2 codec, run in place from flash. The codec is the
-// one the other HR_C6000 boards carry and runs through the same calls; the audio goes over I2S and the C6000 only frames the voice.
+// one the other HR_C6000 boards carry and runs through the same calls; the audio goes over I2S and the C6000 only
+// frames the voice.
 //
 // The merge on the user's machine (tools/rfoundry/rfoundry/k22fcodec.py) writes the codec's code at CODE_BASE, its table
 // window at the build's own address, and the descriptor at 0x7B700 (platform/cortexm/codec_desc.h). The code reaches its
@@ -24,7 +25,7 @@
 #define CODEC_FLASH_LO		CODEC_CODE
 #define CODEC_FLASH_HI		CODEC_DESC_ADDR
 
-// Entry points (offsets from the code start): the same for every stock build
+// Entry points (offsets from the code start): the same in every supported build
 #define CODEC_ENCODE		(base + 0x130u)
 #define CODEC_DECODE		(base + 0x5D8u)
 #define CODEC_ENC_INIT		(base + 0x284u)	// (E, 1, 1)
@@ -33,17 +34,16 @@
 #define CODEC_ENC_PARAMS	(base + 0x848u)	// (E, 10 parameters)
 #define CODEC_ENC_SET		(base + 0x1C0u)	// (E, a, b)
 #define CODEC_DEC_SET		(base + 0x688u)	// (D, a, b)
-// Not used: encode ECC +0x4E8 and FEC decode +0xB54. The air frame FEC is ours (core/dmr/ambe) and matches stock's.
+// Not used: encode ECC +0x4E8 and FEC decode +0xB54. The air frame FEC is core/dmr/ambe's.
 
-// State sizes found by running the stock code with each block ending at a fault boundary: the codec touches
-// D[0, 0x7EC), E[0, 0x16E0), its tables, its arguments and the stack, nothing else
+// State sizes: the codec touches D[0, 0x7EC), E[0, 0x16E0), its tables, its arguments and the stack, nothing else
 #define DEC_STATE_BYTES		0x7ECu
 #define ENC_STATE_BYTES		0x16E0u
 #define FEC_STATE_BYTES		0x44u
 
 #define HALF			(VOCODER_FRAME_SAMPLES / 2)
 
-// One supported stock build as the merge places it (each pack's "placed" in tools/rfoundry/rfoundry/codec_packs/gd77/,
+// One supported codec build as the merge places it (each pack's "placed" in tools/rfoundry/rfoundry/codec_packs/gd77/,
 // tools/rfoundry/rfoundry/k22fcodec.py): the descriptor's tag, the code region's length and CRC-32 (IEEE 802.3) after
 // the rewrites, and the table window with its CRC. The descriptor must carry exactly these
 typedef struct {
@@ -102,20 +102,20 @@ static bool present(void)
 	return presence == 1;
 }
 
-// The stock firmware's own init sequence (the same on the other HR_C6000 boards), on our state blocks
+// The codec's init sequence (the same on the other HR_C6000 boards), on our state blocks
 static void reset(void)
 {
 	if (!present()) {
 		return;
 	}
 	const uint32_t D = (uint32_t)dec_state, E = (uint32_t)enc_state;
-	memset(dec_state, 0, sizeof dec_state);	// stock keeps these in .bss: zero before init
+	memset(dec_state, 0, sizeof dec_state);	// the states must be zero before init
 	memset(enc_state, 0, sizeof enc_state);
 	memset(fec_state, 0, sizeof fec_state);
 	memset(bitbuf, 0, sizeof bitbuf);
 
 	call(CODEC_ENC_INIT, 3, E, 1, 1, 0, 0, 0, 0, 0);
-	call(CODEC_FEC_INIT, 2, (uint32_t)fec_state, 1, 0, 0, 0, 0, 0, 0);	// stock: the encoder side's FEC state
+	call(CODEC_FEC_INIT, 2, (uint32_t)fec_state, 1, 0, 0, 0, 0, 0, 0);	// the encoder side's FEC state
 	call(CODEC_DEC_INIT, 2, D, 1, 0, 0, 0, 0, 0, 0);
 	{
 		const uint32_t args[CODEC_CALL_MAX_ARGS] = {
@@ -125,15 +125,14 @@ static void reset(void)
 	}
 	call(CODEC_ENC_SET, 3, E, 128, (uint32_t)-20, 0, 0, 0, 0, 0);
 	call(CODEC_DEC_SET, 3, D, 128, (uint32_t)-20, 0, 0, 0, 0, 0);
-	// Last, as stock: one decode of an all-zero frame with flags 8
+	// Last: one decode of an all-zero frame with flags 8
 	call(CODEC_DECODE, 7, (uint32_t)pcmbuf, HALF, (uint32_t)bitbuf, 0, 8, 0, D, 0);
 	enc_first = true;
 	ready = true;
 }
 
-// Two calls per 20 ms frame, 80 samples each, half index 0 then 1. Flags 0x1840 on the first call after reset (stock
-// uses its init value 0x1840 for the first call of a transmission), 0x800 after that. The 49 parameter bits come back one
-// per halfword.
+// Two calls per 20 ms frame, 80 samples each, half index 0 then 1. Flags 0x1840 on the first call after
+// reset, 0x800 after that. The 49 parameter bits come back one per halfword.
 static void encode(const int16_t pcm[VOCODER_FRAME_SAMPLES], uint8_t bits[VOCODER_BITS])
 {
 	if (!present()) {
@@ -154,7 +153,7 @@ static void encode(const int16_t pcm[VOCODER_FRAME_SAMPLES], uint8_t bits[VOCODE
 	}
 }
 
-// Two calls per frame on the same bit buffer (the codec rewrites it during the first call, as with stock). The flags
+// Two calls per frame on the same bit buffer (the codec rewrites it during the first call). The flags
 // word is the codec's frame quality input: 0 for a good frame; the caller conceals bad frames
 // (core/dmr/ambe/ambeVoice.c) and this always passes 0.
 static void decode(const uint8_t bits[VOCODER_BITS], int16_t pcm[VOCODER_FRAME_SAMPLES])

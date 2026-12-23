@@ -15,7 +15,7 @@ stub and the entry code is unverified.
 |---|---|
 | RadioFoundry side: staging buffer, quiesce, USB park, copy, jump | `platform/k22f/stub_entry.c`, `stub_handoff.h`; `hal_system_t.stub_region / enter_stub / stub_run_addr` in `platform/k22f/system.c` |
 | The stub | `stub/k22f/` (`make -C stub/k22f` writes `build/stub-k22f/k22stub.bin`) |
-| Shared with the STM32F4 stub | `stub/common/`: `stubeng` (protocol engine), `stubrt` (runtime, main loop, reset), `stubcdc` (CDC-ACM descriptors and control requests), `stubnor` (SPI NOR commands) |
+| Shared parts | `stub/common/`: `stubeng` (protocol engine, the same in every stub built on it) and, used only by this stub so far, `stubrt` (runtime, main loop, reset), `stubcdc` (CDC-ACM descriptors and control requests), `stubnor` (SPI NOR commands) |
 | The K22F target's facts and board record check (portable) | `stub/k22f/k22stub.h`, `k22stub_board.c`; host test `tests/host/k22stubTest.c` |
 | Host tool and the board profile | `stub/f4stub.py` (`BOARDS`, target `k22f`); called by `stub/stubtool.py`; `tests/host/k22stub_wire_check.py` runs it against the real engine and checks each board's profile against that board's sources |
 | Switch | `CONFIG_STUB_ENTRY` (on by default; which radios have it: [feature-matrix.md](../feature-matrix.md)) |
