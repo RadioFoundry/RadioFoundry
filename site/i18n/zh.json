@@ -2477,6 +2477,7 @@
  "editor.radio_err.no_serial": "此浏览器无法访问电台。请使用基于 Chromium 的浏览器，例如 Chrome、Edge 或 Opera。",
  "editor.radio_err.no_answer": "电台没有应答。请确认它已开机并运行 RadioFoundry，且选择了正确的端口。",
  "editor.radio_err.no_answer_cable": "电台未通过编程线应答。请将插头完全插入附件插孔，打开电台，并确认它运行 RadioFoundry 且已选择线缆的端口。",
+ "editor.radio_err.cable_stalled": "线缆不再接收电脑发来的数据。它的 USB 适配器或适配器驱动程序已停止响应。请从电脑上拔下线缆，等待几秒后重新插上，然后重试。如果问题再次出现，请换用另一根线缆。",
  "editor.radio_err.not_rfoundry": "此端口上有设备应答，但不是 RadioFoundry。电台频率编辑器读取运行 RadioFoundry 的电台：如果电台仍运行原始固件，请先用安装器安装 RadioFoundry。否则请选择电台的端口。",
  "editor.radio_err.openfw": "此电台运行其他开源固件，或运行不带调试链路的 RadioFoundry 构建。电台频率编辑器读取带调试链路运行 RadioFoundry 的电台。请用安装器安装，并将“其他开源固件”选为当前固件。",
  "editor.radio_err.unknown_radio": "电台报告自己是 {board}，电台频率编辑器不认识。",
