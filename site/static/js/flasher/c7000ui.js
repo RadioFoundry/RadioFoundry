@@ -262,7 +262,10 @@ async function endPass() {
 	c.passing = false;
 	const main = c.main || new Stub(c.stream, { log: (l) => c.log.add(l) });
 	try {
-		if (await main.passExit()) return true;
+		if (await main.passExit()) {
+			c.stuck = 0;
+			return true;
+		}
 		c.passing = true;	// it may still be on: whoever asks next ends it first
 		return false;
 	} catch (e) {
@@ -449,6 +452,7 @@ export async function dropC7() {
 	// started before the session lets go: it takes the loader and the cable now, and ends before the port closes
 	const ending = c.stream ? endPass() : null;
 	c.stub = null;
+	c.stuck = 0;
 	c.second = null;
 	const stream = c.stream;
 	if (!stream) return;
@@ -519,6 +523,7 @@ const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
 // granted port it can be, and Stub.reconnect keeps the one where this radio's loader answers. Throws until it is back
 async function reopenCable(c) {
 	c.second = null;	// another connection: the second chip is asked again
+	c.stuck = 0;
 	if (S().fakeC7) return (c.stream = S().fakeC7.stream);
 	c.cablePort ??= c.stream?.port;		// the radio's own, not another one a try opened
 	const ports = await returnedPorts(CABLES, { port: c.cablePort, info: c.portInfo || {} });
@@ -1209,7 +1214,7 @@ async function restartAgain(retry) {
 		// one failed exit can be a poor cable on a radio that is still on: the same refusal again, with its way on. A second
 		// one in a row is a radio that was switched off
 		const stuck = c.passing && otherChip() && !(await endPass());
-		c.stuck = stuck ? (c.stuck || 0) + 1 : 0;
+		c.stuck = stuck ? (c.stuck || 0) + 1 : 0;	// in this connection, since the cable last came back (endPass)
 		gone = !(c.stuck === 1 && !c.stream?.lost) && await stale(c, { ask: true, retries: 6 });
 	} finally {
 		await busy(false);

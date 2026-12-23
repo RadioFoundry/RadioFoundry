@@ -1902,3 +1902,31 @@ test("both chips written, the restart refused: no heading of the last step says 
 		assert.equal(/Turn the radio off and on again/.test(box.textContent), byHand);
 	}
 });
+
+test("lost exit sequences are counted within a connection, and only until the cable comes back", async (t) => {
+	const { r, state, forwards } = await bothComplete(t);
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
+	const c = state.c7;
+	c.stuck = 1;
+	await c.stub.reopen();
+	assert.equal(c.stuck, 0, "the cable went away and came back");
+	c.stuck = 1;
+	c.second = null;
+	forwards.at(-1)[0].click();	// the check of the second SoC ends its pass
+	await until(() => box.textContent, () => /restarted into normal mode/.test(box.textContent), 40000);
+	assert.equal(c.stuck, 0);
+	const again = await bothComplete(t);
+	const d = again.state.c7;
+	Object.assign(d, { stuck: 1, second: null });
+	const passExit = Stub.prototype.passExit;
+	t.after(() => { Stub.prototype.passExit = passExit; });
+	let after = null;
+	Stub.prototype.passExit = async function (...a) { const ok = await passExit.apply(this, a); setTimeout(() => { after ??= d.stuck; }); return ok; };
+	await c7ui.adoptLeft(again.r.stream, {});
+	await sleep(20);
+	assert.equal(after, 0, "an exit that worked");
+	d.stuck = 1;
+	await c7ui.dropC7();
+	assert.equal(d.stuck, 0, "the session dropped");
+});
