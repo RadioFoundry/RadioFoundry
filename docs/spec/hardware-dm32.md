@@ -1242,7 +1242,13 @@ RadioFoundry test radio. The 0x7E word is for transmit, and set-up A takes it to
 
 **Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
 and NXDN receive from, isn't measured. RadioFoundry takes it as flat: the inverse it applies on set-up A was measured
-there. `make BOARD=dm32 DM32_RF_B_COPY_EQ=1` applies that inverse to set-up B too, for comparing the two.
+there. `make BOARD=dm32 DM32_RF_B_COPY_EQ=1` applies that inverse to set-up B too, for comparing the two. One comparison
+on P25 voice (user, one radio, signal level not controlled): the flat copy did better on a weak signal.
+
+| Signal | Clean frames, flat | Clean frames, inverse |
+|---|---:|---:|
+| Strong | 99.14 % | 100 % |
+| Weak | 94.95 % (3.91 bit errors a frame) | 89.32 % (5.94) |
 
 The data flash can't tell the sections apart: a Puya part (JEDEC 852018) is fitted with both. One radio has a Boya part
 (JEDEC 684018; section 10), which works like the others.
