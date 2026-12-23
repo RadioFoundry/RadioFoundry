@@ -375,8 +375,16 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 				text(n.rpt1, ev.rx.h.rpt1, RADIO_DSTAR_CALL);
 				text(n.rpt2, ev.rx.h.rpt2, RADIO_DSTAR_CALL);
 				n.repeater = (ev.rx.h.flag[0] & DSTAR_FLAG1_REPEATER) != 0;
-				if (!blank(ev.rx.h.my, RADIO_DSTAR_CALL))
-					memcpy(last_my, ev.rx.h.my, RADIO_DSTAR_CALL);
+				if (!blank(ev.rx.h.my, RADIO_DSTAR_CALL)) {
+					// Through the callsign filter: what came off the air is not sent back as it came
+					char my[RADIO_DSTAR_CALL + 1];
+
+					memcpy(my, ev.rx.h.my, RADIO_DSTAR_CALL);
+					my[RADIO_DSTAR_CALL] = '\0';
+					dstar_field_set(last_my, RADIO_DSTAR_CALL, my);
+					if (blank(last_my, RADIO_DSTAR_CALL))
+						last_my[0] = 0;
+				}
 			}
 			if (ev.rx.has_msg)
 				text(n.msg, ev.rx.msg, RADIO_DSTAR_MSG);
@@ -487,7 +495,7 @@ bool radio_dstar_ur(uint8_t mode, const char *in)
 		ur_temp_mode = mode;
 		break;
 	case RDSTAR_UR_REPLY:
-		if (last_my[0] == 0)
+		if (last_my[0] == 0 || last_my[0] == ' ')
 			return false;
 		memcpy(ur_temp, last_my, RADIO_DSTAR_CALL);
 		ur_temp_mode = mode;

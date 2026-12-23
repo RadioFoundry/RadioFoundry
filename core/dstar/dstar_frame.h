@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// D-STAR DV framing (docs/spec/dstar-modem.md 3, JARL D-STAR standard 4.1 and chapter 6): the radio header's fields,
+// D-STAR DV framing (docs/spec/dstar.md 3, JARL D-STAR standard 4.1 and chapter 6): the radio header's fields,
 // the transmit bit stream (preamble, frame sync, coded header, 20 ms voice frames of 72 voice and 24 data bits with
 // the resync pattern every 21st frame, the end pattern), the slow data in the data frames (the 20-character message
 // and the header repeated, both ways) and the receive deframer that takes the demodulator's soft bits back to

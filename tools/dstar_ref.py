@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""D-STAR DV reference (docs/spec/dstar-modem.md 3), written apart from core/dstar to check it.
+"""D-STAR DV reference (docs/spec/dstar.md 3), written apart from core/dstar to check it.
 
 Worked from the JARL D-STAR standard (STD 6.0, English edition, chapter 4.1, chapter 6 and appendices 1-2, and the
 older English translation's appendix figures) and nothing else. It is deliberately written another way than the C:

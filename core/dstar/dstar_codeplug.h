@@ -26,7 +26,7 @@ typedef struct {
 // The kind's radio-wide record (3): MY, its suffix, the slow data message
 #define DSTAR_CP_STATION_LEN	(DSTAR_CALL_LEN + DSTAR_SUFFIX_LEN + DSTAR_MSG_LEN)
 typedef struct {
-	char my[DSTAR_CALL_LEN];	// all spaces: the radio core sends the DMR callsign
+	char my[DSTAR_CALL_LEN];	// all spaces: none set, the radio core refuses PTT
 	char suffix[DSTAR_SUFFIX_LEN];
 	char msg[DSTAR_MSG_LEN];	// all spaces: no message
 } dstar_station_t;

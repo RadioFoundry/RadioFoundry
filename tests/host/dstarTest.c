@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 /*
- * Host tests for D-STAR DV framing (core/dstar/dstar_fec.c, dstar_frame.c; docs/spec/dstar-modem.md 3): the header
+ * Host tests for D-STAR DV framing (core/dstar/dstar_fec.c, dstar_frame.c; docs/spec/dstar.md 3): the header
  * CRC, coding, interleaving and scrambling against the vectors of tools/dstar_ref.py (an independent reference written
  * from the JARL standard, tests/vectors/dstar.txt), the soft Viterbi decoder against bit errors and erasures, the
  * slow data both ways, and whole transmissions from the transmitter's bit stream into the receive deframer: header,

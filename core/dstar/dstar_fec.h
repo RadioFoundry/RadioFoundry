@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// D-STAR DV coding (docs/spec/dstar-modem.md 3, from the JARL D-STAR standard, appendices 1 and 2): the radio
+// D-STAR DV coding (docs/spec/dstar.md 3, from the JARL D-STAR standard, appendices 1 and 2): the radio
 // header's CRC, its rate 1/2 K=3 convolutional code (on core/fec/conv.c, the code every mode shares), the 24-row
 // interleaver and the x^7 + x^4 + 1 scrambler, and the scrambling of the 24-bit data frames. No RTOS, no board,
 // integer only.
@@ -37,7 +37,7 @@ static inline void dstar_bit_put(uint8_t *buf, uint32_t i, bool v)
 // The header's CRC-CCITT over its first 39 bytes. The standard names the polynomial (x^16 + x^12 + x^5 + 1) and its
 // bit-reversed form 0x8408 but not the preset or the final inversion; it is the ISO 3309 / X.25 FCS (preset 0xFFFF,
 // complemented: fec_crc_x25, the one APRS's AX.25 frames use), the CRC-CCITT the standard's data packets pair with
-// their ISO 3309 CRC-32. dstar-modem.md 3.1 says what settles it on air. The FCS goes low byte first, like every other
+// their ISO 3309 CRC-32. dstar.md 3.1 says what settles it on air. The FCS goes low byte first, like every other
 // field, least significant bit first
 void dstar_header_crc_set(uint8_t hdr[DSTAR_HEADER_BYTES]);
 bool dstar_header_crc_ok(const uint8_t hdr[DSTAR_HEADER_BYTES]);

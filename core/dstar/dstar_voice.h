@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// D-STAR's voice frame seen from the DV layer (docs/spec/dstar-modem.md 4): 20 ms of 8 kHz speech is one 72-bit frame
+// D-STAR's voice frame seen from the DV layer (docs/spec/dstar.md 4): 20 ms of 8 kHz speech is one 72-bit frame
 // (3600 bit/s with its FEC, JARL D-STAR standard 4.1.2 b). The framing (dstar_frame.h) never looks inside a frame; the
 // radio core codes them with the 2400 bit/s MBE codec (core/mbe/mbe2400.h, docs/spec/mbe-2400.md). Nine bytes, air
 // order: the frame's bits as the standard sends them, byte 0 first, each byte least significant bit first.

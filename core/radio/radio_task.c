@@ -835,9 +835,13 @@ void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
 void radio_req_dstar_ur(uint8_t mode, const char *ref)
 {
 	uint8_t r[7] = { 0 };
+	unsigned n = 0;
 
-	for (unsigned i = 0; ref != NULL && i < sizeof r && ref[i] != '\0'; i++)
-		r[i] = (uint8_t)ref[i];
+	// Seven characters travel: a name and its module typed with spaces between ("REF030 C") go without them
+	for (unsigned i = 0; ref != NULL && n < sizeof r && ref[i] != '\0'; i++) {
+		if (ref[i] != ' ')
+			r[n++] = (uint8_t)ref[i];
+	}
 	post_pair(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)r[0] << 8 | (uint32_t)r[1] << 16 | (uint32_t)r[2] << 24),
 		  r[3] | (uint32_t)r[4] << 8 | (uint32_t)r[5] << 16 | (uint32_t)r[6] << 24, pdMS_TO_TICKS(20));
 }

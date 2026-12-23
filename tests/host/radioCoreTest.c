@@ -5035,9 +5035,13 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 void radio_req_dstar_ur(uint8_t mode, const char *ref)
 {
 	uint8_t r[7] = { 0 };
+	unsigned n = 0;
 
-	for (unsigned i = 0; ref != NULL && i < sizeof r && ref[i] != '\0'; i++)
-		r[i] = (uint8_t)ref[i];
+	// Seven characters travel: a name and its module typed with spaces between ("REF030 C") go without them
+	for (unsigned i = 0; ref != NULL && n < sizeof r && ref[i] != '\0'; i++) {
+		if (ref[i] != ' ')
+			r[n++] = (uint8_t)ref[i];
+	}
 	req2(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)r[0] << 8 | (uint32_t)r[1] << 16 | (uint32_t)r[2] << 24),
 	     r[3] | (uint32_t)r[4] << 8 | (uint32_t)r[5] << 16 | (uint32_t)r[6] << 24);
 }
@@ -13319,6 +13323,12 @@ static void test_dstar(void)
 	      dfield(dfar_heard.call.h.rpt2, "Q1RP   G") && dfar_heard.call.h.flag[0] == DSTAR_FLAG1_REPEATER);
 	run(100);
 	CHECK(strcmp(v->tx_ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
+	// Typed at full length with a space before the module, and with the closing L
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "REF030 C");
+	CHECK(strcmp(v->tx_ur, "REF030CL") == 0);
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "XRF757AL");
+	CHECK(strcmp(v->tx_ur, "XRF757AL") == 0);
+	radio_req_dstar_ur(RDSTAR_UR_CHANNEL, NULL);
 	// The gateway's one-letter commands sit in the eighth place
 	radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
 	CHECK(memcmp(v->tx_ur, "       E", 9) == 0);
