@@ -1370,6 +1370,22 @@ static const flow_t flows[] = {
 	{ "L latitude after a refused digit", "ok 7 5 down down ok", "1 9 5 ok", "pos_lat=900000000", 4, false },
 	{ "L latitude BACK takes a digit back", "ok 7 5 down down ok", "1 3 9 back 3 ok", "pos_lat=330000000", 6, false },
 	{ "L latitude BACK leaves unchanged", "ok 7 5 down down ok", "1 1 back back", "pos_lat=0 screen=fixed-pos", 4, false },
+	// The fixed position's altitude: satellite passes need it
+	{ "L no altitude yet", "ok 7 5 down down ok", "down down", "pos_alt=-2147483648 focus=Altitude shows=Not_set", 2, false },
+	{ "L fixed altitude", "ok 7 5 down down ok", "down down ok 1 2 0 ok", "pos_alt=120 shows=120_m screen=fixed-pos", 7, false },
+	{ "L altitude below sea level", "ok 7 5 down down ok", "down down ok 4 up ok", "pos_alt=-4", 6, false },
+	{ "L altitude 0 m is a value", "ok 7 5 down down ok", "down down ok 0 ok", "pos_alt=0 shows=0_m", 5, false },
+	{ "L altitude OK without typing stays unset", "ok 7 5 down down ok", "down down ok ok",
+	  "pos_alt=-2147483648 shows=Not_set", 4, false },
+	{ "L altitude cleared", "ok 7 5 down down ok", "down down ok 4 up ok ok 7 back ok",
+	  "pos_alt=-2147483648 shows=Not_set", 11, false },
+	{ "L altitude cleared, then left", "ok 7 5 down down ok", "down down ok 4 ok ok 7 back back", "pos_alt=4", 10, false },
+	{ "L altitude typed again after BACK", "ok 7 5 down down ok", "down down ok 4 ok ok 7 back 9 ok", "pos_alt=9", 11,
+	  false },
+	{ "L altitude at the lower limit", "ok 7 5 down down ok", "down down ok down 5 0 0 ok", "pos_alt=-500", 8, false },
+	{ "L altitude past the lower limit", "ok 7 5 down down ok", "down down ok down 6 0 0 ok", "pos_alt=-60", 8, false },
+	{ "L altitude too high to go below sea level", "ok 7 5 down down ok", "down down ok 6 0 0 down ok", "pos_alt=600",
+	  8, false },
 #if CONFIG_GPS_SKY
 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },

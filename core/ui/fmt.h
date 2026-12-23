@@ -44,6 +44,14 @@ void sb_age_long(sbuf_t *b, uint32_t ms);	// "14m ago", no alternates (for wrapp
 void sb_degrees(sbuf_t *b, int32_t e7);
 // A latitude or longitude with 6 decimals (0.1 m) and its hemisphere: "33.990512 N"
 void sb_coord(sbuf_t *b, int32_t e7, char pos, char neg);
+// Degrees, minutes and seconds to a tenth: 42 21'36.4"N
+void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg);
+// Degrees and minutes to 4 decimals (0.2 m): 33 02.4720'S
+void sb_ddm(sbuf_t *b, int32_t e7, char pos, char neg);
+// Settings > Location > Position format (settings_t.pos_format), for one latitude or longitude. Grid names a square,
+// not a coordinate: it shows degrees
+enum { POS_FMT_DEGREES, POS_FMT_DMS, POS_FMT_GRID, POS_FMT_DDM, POS_FMT_COUNT };
+void sb_position(sbuf_t *b, int32_t e7, char pos, char neg, uint8_t format);
 // The nearest of the 8 compass points to a bearing in degrees: "NE"
 void sb_compass(sbuf_t *b, uint16_t bearing);
 // A distance and a compass point: "850 m NE", "12.3 km S", "240 km W"
