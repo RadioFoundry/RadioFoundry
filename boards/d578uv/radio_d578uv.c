@@ -87,9 +87,6 @@
 #endif
 
 #define UHF_FROM_HZ		D578UV_UHF_FROM_HZ
-// Chip 0 / 1 register 0x49: 0x26AC on the PRO, 0x29AA on some 578UV units (5). No pin tells the models apart, so
-// the PRO value is used
-#define R49			0x26ACu
 // Chip GPIO (0x25) at init: chip 0, chip 1
 #define GPIO_A_INIT		0x0001u
 #define GPIO_B_INIT		(0x0033u | GPIO_B_RX_TAP)
@@ -160,9 +157,10 @@
 // Without calibration: the receive gain code (no default known, INF)
 #define GAIN_DEFAULT		0x50u
 
-// The model by the update mode's name (rf_plan.h), read once in init()
-#define UPDATE_MODE_BASE	0x08000000u
-#define UPDATE_MODE_SIZE	0x6000u
+// The model by the update mode's name (rf_plan.h), read once in init(). The update mode takes the program flash from its
+// start to our image (board.mk APP_BASE)
+#define MCU_FLASH_START		0x08000000u
+extern const uint8_t __app_base[];
 static d578uv_model_t model;
 static char model_name[D578UV_NAME_MAX];
 
@@ -1520,6 +1518,14 @@ static void lo_run(uint8_t i, qa4818_t *qa, uint8_t subband, uint32_t hz)
 	qa4818_lo_run(qa, subband, hz);
 }
 
+// A QA4818N transceiver's values for this model, at the channel's frequency (qa_set). The Artery build is the one
+// with D578UV_RF_WX
+static void qa_model_set(qa4818_t *c, uint8_t trx, uint32_t hz)
+{
+	d578uv_qa_set_t s = qa_set(model, trx, hz, D578UV_RF_WX);
+	qa4818_if_set(c, s.if_subband, s.r13, s.r13_digital);
+}
+
 // A side's receive set-up (trx: 0 side A, 1 side B; its LO is trx + 2): the LO by the plan, then the transceiver.
 // Returns whether the IF spectrum is reversed (the DMR polarity, a beep's AF word)
 static bool side_rx(uint8_t trx, qa4818_t *qa_trx, qa4818_t *qa_lo, uint32_t hz, const superhet_rx_t *job)
@@ -1537,6 +1543,7 @@ static bool side_rx(uint8_t trx, qa4818_t *qa_trx, qa4818_t *qa_lo, uint32_t hz,
 		return r.inverted;
 	}
 #endif
+	qa_model_set(qa_trx, trx, hz);
 	qa4818_rx_run(qa_trx, &r);
 	return r.inverted;
 }
@@ -1556,6 +1563,7 @@ static void a_tx_run(const superhet_tx_t *t)
 		return;
 	}
 #endif
+	qa_model_set(&chip_if, 0, t->hz);
 	qa4818_tx_run(&chip_if, t);
 }
 
@@ -2350,7 +2358,7 @@ static void init(void)
 	sr_shift(sr);
 
 	d578uv_bus_init();
-	model = d578uv_model_find((const uint8_t *)UPDATE_MODE_BASE, UPDATE_MODE_SIZE, model_name);
+	model = d578uv_model_find((const uint8_t *)MCU_FLASH_START, (uint32_t)(uintptr_t)__app_base - MCU_FLASH_START, model_name);
 
 	// Chips in this order: the two LOs, then side B's and side A's transceivers. Side B stays off until the core
 	// tunes it (chip 3 kept only with CONFIG_DUAL_WATCH or CONFIG_AM_RX)
@@ -2384,10 +2392,10 @@ static void init(void)
 		qa4818_init_lo(c3);
 	}
 	if (IS_QA(1)) {
-		qa4818_init_trx(c1, GPIO_B_INIT, R49);
+		qa4818_init_trx(c1, GPIO_B_INIT, qa_set(model, 1, 0, D578UV_RF_WX).r49);
 	}
 	if (IS_QA(0)) {
-		qa4818_init_trx(&chip_if, GPIO_A_INIT, R49);
+		qa4818_init_trx(&chip_if, GPIO_A_INIT, qa_set(model, 0, 0, D578UV_RF_WX).r49);
 	}
 #if D578UV_RF_WX
 	wx_init();

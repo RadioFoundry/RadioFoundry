@@ -285,9 +285,20 @@ The PLUS and the other AT-D578UV models have different first IFs, on the GD32 an
 A WX4818N on side B whose revision code (0x51) reads 3 takes 49.65. The LO chips' class changes only the spur bands
 ([rf-wx4818n.md](rf-wx4818n.md) section 8), not the IF.
 
+A PLUS's QA4818N transceivers also take other values:
+
+| Setting | PLUS | Other models |
+|---|---|---|
+| VCO sub-band for the IF, side A / side B | 6 / 7 | 7 / 7 |
+| 0x49 | 0x29AA | 0x26AC |
+| 0x13, analog | GD32: 0x0396; AT32: 0x0396 below 400 MHz, 0x0376 from there | 0x0396 |
+| 0x13, digital | GD32: 0x0375; AT32: 0x0376 | 0x0375 |
+
+On every model, register 0x3A is 0xE0 when receiving 25 kHz FM and 0x40 otherwise.
+
 The RF chips and the calibration don't tell the models apart. The update mode does: it answers with a name, which lies
-in its own flash (0x08000000 to 0x08005FFF), where no install writes. `d578uv_model_find` reads the name at start-up
-(`boards/d578uv/rf_plan.h`):
+in the program flash below our image, where no install writes. `d578uv_model_find` reads the name at start-up
+(`boards/d578uv/rf_plan.h`). The name's place there is confirmed on a GD32 PRO only:
 
 | Name | Model |
 |---|---|

@@ -60,6 +60,28 @@ static inline uint32_t rx_if_hz(d578uv_model_t model, uint8_t side, bool trx_wx,
 	return !high ? IF_B_HZ : trx_wx && rev3 ? IF_B_REV3_HZ : IF_B_HIGH_HZ;
 }
 
+// --- A QA4818N transceiver's values by model, for the channel at hz: 0x49, the VCO sub-band the side receives its IF
+// in, and 0x13 on an analog and a digital channel. The PLUS's side A IF lies in sub-band 6. The PLUS with the AT32
+// (at32) has its own 0x13. With no model name found the standard models' values stay ---
+typedef struct {
+	uint16_t r49, r13, r13_digital;
+	uint8_t if_subband;
+} d578uv_qa_set_t;
+
+static inline d578uv_qa_set_t qa_set(d578uv_model_t model, uint8_t side, uint32_t hz, bool at32)
+{
+	d578uv_qa_set_t s = { 0x26AC, 0x0396, 0x0375, 7 };
+	if (model == D578UV_MODEL_PLUS) {
+		s.r49 = 0x29AA;
+		s.if_subband = side == 0 ? 6 : 7;
+		if (at32) {
+			s.r13 = hz >= 400000000u ? 0x0376 : 0x0396;
+			s.r13_digital = 0x0376;
+		}
+	}
+	return s;
+}
+
 // --- Air band: chip 3's LO for the KTMicro receiver's 29.25 MHz IF ---
 // The radio's "AM Offset" menu setting puts the LO 29.25 MHz below the signal (its default) or above it. Below keeps
 // the LO (78.75-107.75 MHz for 108-137 MHz) clear of the air band itself. The VCO sub-band by the LO: 3 at or above 140

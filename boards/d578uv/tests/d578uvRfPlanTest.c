@@ -199,8 +199,26 @@ static void test_if(void)
 	CHECK(rx_if_hz(D578UV_MODEL_PLUS, 1, false, true, true) == 46350000u);
 }
 
+static void test_qa_set(void)
+{
+	static const d578uv_model_t others[] = { D578UV_MODEL_UNKNOWN, D578UV_MODEL_STANDARD };
+	for (unsigned i = 0; i < 4u; i++) {
+		d578uv_qa_set_t s = qa_set(others[i & 1u], (uint8_t)(i >> 1), 446000000u, i & 1u);
+		CHECK(s.r49 == 0x26AC && s.r13 == 0x0396 && s.r13_digital == 0x0375 && s.if_subband == 7);
+	}
+	d578uv_qa_set_t a = qa_set(D578UV_MODEL_PLUS, 0, 446000000u, false), b = qa_set(D578UV_MODEL_PLUS, 1, 446000000u, false);
+	CHECK(a.r49 == 0x29AA && a.r13 == 0x0396 && a.r13_digital == 0x0375 && a.if_subband == 6);
+	CHECK(b.r49 == 0x29AA && b.if_subband == 7);
+	// The AT32's 0x13, split at 400 MHz on an analog channel
+	a = qa_set(D578UV_MODEL_PLUS, 0, 399999999u, true);
+	b = qa_set(D578UV_MODEL_PLUS, 1, 400000000u, true);
+	CHECK(a.r13 == 0x0396 && a.r13_digital == 0x0376 && a.if_subband == 6);
+	CHECK(b.r13 == 0x0376 && b.r13_digital == 0x0376 && b.if_subband == 7);
+}
+
 int main(void)
 {
+	test_qa_set();
 	test_model();
 	test_if();
 	test_pa_220();

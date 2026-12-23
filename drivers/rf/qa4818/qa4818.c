@@ -178,6 +178,7 @@ void qa4818_attach(qa4818_t *c, rfbus_t *bus, bool lo)
 	c->gpio = 0;
 	c->page = 0;
 	c->r49 = 0;
+	qa4818_if_set(c, QA4818_SUBBAND_IF, QA4818_R13_ANALOG, QA4818_R13_DIGITAL);
 }
 
 static void set_subband(qa4818_t *c, uint8_t idx)
@@ -236,13 +237,21 @@ void qa4818_init_lo(qa4818_t *c)
 	wr(c, 0x28, 0x0022);
 }
 
+void qa4818_if_set(qa4818_t *c, uint8_t if_subband, uint16_t r13, uint16_t r13_digital)
+{
+	c->if_subband = if_subband;
+	c->r13 = r13;
+	c->r13_digital = r13_digital;
+}
+
 // Mixer and IF filter constants (0x10-0x13) and 0x49, written at init and at every FM set-up
 static void if_constants(qa4818_t *c, uint16_t r49)
 {
 	static const rfbus_regval_t t[] = {
-		{ 0x10, 0x0038 }, { 0x11, 0x031A }, { 0x11, 0x025A }, { 0x12, 0x035B }, { 0x13, 0x0396 },
+		{ 0x10, 0x0038 }, { 0x11, 0x031A }, { 0x11, 0x025A }, { 0x12, 0x035B },
 	};
 	rfbus_write_table(c->bus, t, sizeof(t) / sizeof(t[0]));
+	wr(c, 0x13, c->r13);
 	wr(c, 0x49, r49);
 }
 
@@ -432,7 +441,7 @@ void qa4818_path(qa4818_t *c, bool tx, bool digital, bool wide, uint16_t r49)
 {
 	if_constants(c, r49);
 	if (digital)
-		wr(c, 0x13, 0x0375);	// the digital path's IF value
+		wr(c, 0x13, c->r13_digital);	// the digital path's IF value
 	path_page1(c, tx, digital);
 	wr(c, 0x44, digital ? 0x53EC : 0x43EC);
 	wr(c, 0x4B, 0x7EB7);
@@ -458,14 +467,15 @@ static void audio_plain(qa4818_t *c)
 
 // 0x3A and 0x43 for an analog or a digital channel (0x43 is not the FM bandwidth: the same for 12.5 and 25 kHz). A
 // digital channel widens 0x43 bits 11:9, in the BK4819 map the weak-signal channel filter (4.5 kHz, 1.7 kHz for
-// analog; inferred), which 4FSK's +-1944 Hz outer deviation needs
-static void channel_mode(qa4818_t *c, bool digital)
+// analog; inferred), which 4FSK's +-1944 Hz outer deviation needs. rx_wide: a 25 kHz FM channel's receive value.
+// The transmit side keeps 0x40 there: its levels were measured with it
+static void channel_mode(qa4818_t *c, bool digital, bool rx_wide)
 {
-	wr(c, 0x3A, 0x0040);
+	wr(c, 0x3A, rx_wide && !digital ? 0x00E0 : 0x0040);
 	wr(c, 0x43, digital ? 0x6E09 : 0x6009);
 }
 
-void qa4818_rx_setup(qa4818_t *c, bool digital)
+void qa4818_rx_setup(qa4818_t *c, bool digital, bool wide)
 {
 	if (digital) {
 		// 0x18 and page 1 0x17 as the digital TX sets them, on every digital receive too: after an FM
@@ -481,7 +491,7 @@ void qa4818_rx_setup(qa4818_t *c, bool digital)
 		// 0x23 low bits: 2 + 5 for an analog channel, from a user setting at its default (inferred)
 		wr(c, 0x23, 0x8F87);
 	}
-	channel_mode(c, digital);
+	channel_mode(c, digital, wide);
 	page(c, 1);
 	wr(c, 0x16, 0x04EE);
 	wr(c, 0x18, 0x0A18);
@@ -553,7 +563,7 @@ void qa4818_fm_tx(qa4818_t *c, uint32_t hz)
 		{ QA4818_REG_PAGE, 0 },
 	};
 	rfbus_write_table(c->bus, t, sizeof(t) / sizeof(t[0]));
-	channel_mode(c, false);
+	channel_mode(c, false, false);
 	qa4818_out(c, hz < MHZ(200) ? QA4818_OUT_TX_VHF : QA4818_OUT_TX_UHF);
 }
 
@@ -697,9 +707,9 @@ _Static_assert((int)QA4818_TONE_DCS_INV == (int)SUPERHET_TONE_DCS_INV && (int)QA
 
 void qa4818_rx_run(qa4818_t *c, const superhet_rx_t *r)
 {
-	qa4818_tune(c, QA4818_SUBBAND_IF, r->if_hz);
+	qa4818_tune(c, c->if_subband, r->if_hz);
 	qa4818_path(c, false, r->digital, r->wide, c->r49);
-	qa4818_rx_setup(c, r->digital);
+	qa4818_rx_setup(c, r->digital, r->wide);
 	qa4818_tone_gen(c, false);	// no tone left on from a transmission or a beep
 	qa4818_rx_tone(c, r->digital ? QA4818_TONE_NONE : (qa4818_tone_t)r->tone, r->tone_value);
 	qa4818_gain(c, r->gain);
