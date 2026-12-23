@@ -29,7 +29,7 @@ rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
 run-boards:: rxExtBandsTest
 	./rxExtBandsTest
 
-# DAC C, the modem's AF ADC bias, by mode and RF section (hardware-dm32.md 8.10)
+# DAC C, the modem's AF ADC bias, by mode, RF section and band (hardware-dm32.md 8.10)
 TESTS   += afBiasTest
 afBiasTest: $(HERE)afBiasTest.c $(HERE)../af_bias.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $<
