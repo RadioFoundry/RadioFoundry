@@ -81,7 +81,7 @@ command there.
 | `make BOARD=<b> clean` | Removes `build/<b>` |
 | `make BOARD=<b> BUILD=dir` | Builds into another directory (ci.sh does this for each configuration) |
 | `make ... OPT=-O0` | Changes the optimization level (default `-Os`) |
-| `make ... LTO=1 [LTO_3P=1]` | Link time optimization, third-party code too with `LTO_3P` (a board's `config.mk` or `board.mk` turns it on; [build-config.md](../build-config.md#board-values-and-variables)) |
+| `make ... LTO=1 [LTO_3P=1]` | Link time optimization, third-party code too with `LTO_3P` (the platform's `config.mk` sets the defaults, and `LTO=0` or `LTO_3P=0` turns one off; [build-config.md](../build-config.md#board-values-and-variables)) |
 
 Every `*.c` and `*.S` file in the directories a build lists is compiled, so a new file needs no Makefile change. The
 directories are the core's (some only with their switch), the platform's (`platform/<p>/platform.mk`) and the

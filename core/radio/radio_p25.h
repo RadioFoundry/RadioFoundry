@@ -121,6 +121,7 @@ typedef struct {
 	uint8_t seq;		// odd while it is written
 	bool on;		// a trunked channel runs
 	bool tx;		// ... with the transmit side on
+	uint8_t cc_list;	// the control channel list v.cc is in: its first entry's number, 0 the first list
 	uint32_t retunes, untuned, skips, bursts, burst_refused;	// radio_p25_stats_t's trunk_*
 	p25_follow_view_t v;
 } radio_p25_trunk_view_t;

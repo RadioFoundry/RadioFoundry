@@ -112,6 +112,20 @@ Windows 没有适用于通过 USB 刷写的电台 USB 引导程序的驱动，�
 
 使用相同 USB ID 的厂商工具（厂商升级工具或 CPS）需要装回它们自己的驱动。请在设备管理器中卸载该设备，勾选**删除此设备的驱动程序软件**，然后重新插入。
 
+## Windows：FTDI 编程线的延迟计时器
+
+带 FTDI 芯片的编程线会把收到的字节保留一段时间（即延迟计时器，默认 16 毫秒），然后才传给电脑。电脑通过编程线访问电台时，每次应答都可能多出这段等待。在 Windows 上，浏览器无法更改这个计时器。你可以在设备管理器中更改，每条编程线只需一次：
+
+1. 插上编程线，打开**设备管理器**。
+2. 在**端口（COM 和 LPT）**下，右键点击编程线的端口（**USB Serial Port (COMn)**），选择**属性**。
+3. 在 **Port Settings** 选项卡中点击 **Advanced...**。
+4. 把 **Latency Timer (msec)** 设为 **1**，在两个窗口中都点击**确定**。
+5. 拔下编程线，再重新插上。
+
+在一台电台上，用 `tools/cps_client.py` 读取电台频率随后只需 27 秒，而不是 66 秒。
+
+FTDI 的驱动说明不建议使用 1，因为它与一个 USB 帧的长度相同。如果设为 1 后传输失败，请改为 2，或改回 16。这些步骤只适用于带 FTDI 芯片的编程线。在 Linux 上，RadioFoundry 的工具会自行设置该计时器。
+
 ## 用安装包从命令行安装
 
 网页安装器无法安装时，会提供**手动安装包**：一个 zip，包含在这台电脑的终端中用 rfoundry 安装你所选固件所需的一切。照常选择和构建固件；安装包会取用该固件。
@@ -185,6 +199,8 @@ rfoundry flash --release latest
 
 开发者用 `make BOARD=<board>` 构建，并用
 `rfoundry flash build/<board>/rfoundry_<board>.bin --board <board>` 刷写（编解码器选择相同）。把原厂文件放进 `codecs/` 后，构建还会生成 `rfoundry_<board>_codec.bin`，其中带有编解码器：`rfoundry flash build/<board>/rfoundry_<board>_codec.bin` 可在不带 `--board` 的情况下刷写，只有引导程序密钥还需要 `--stock`。见[构建](../dev/building.md)。
+
+如果构建还生成了 `rfoundry_<board>_install.bin`，请刷写该文件，而不是 `rfoundry_<board>.bin`。安装文件包含启动 RadioFoundry 的引导程序，缺少引导程序时电台无法启动。
 
 ## 没有编解码器（“无编解码器：语音关闭”）
 

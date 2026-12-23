@@ -252,8 +252,7 @@ export class Usmart {
 			if (!m) continue;
 			const end = text.indexOf("\0", m.index);
 			if (end < 0) continue;
-			const start = Math.max(text.lastIndexOf("\0", m.index) + 1, 0);
-			return text.slice(start, end);
+			return text.slice(m.index, end);	// what stands before it in RAM is no text, and need not end in a 0
 		}
 		return null;
 	}

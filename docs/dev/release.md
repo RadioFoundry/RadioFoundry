@@ -88,7 +88,14 @@ release can never contain the codec, even by accident.
 `--sign-key KEY.pem` (with `--sign-slot N`, 0 the release key, 1 the spare, and `--sign-downgrade` for a rollback
 release) also writes the image's `.rfsig`, adds the file to `SHA256SUMS` and names it in the manifest (`fota_sig`:
 file and slot). Only an image built with `CONFIG_FOTA` has the app header a signature names; any other is refused.
-With a BL2, the signature covers the application past it, the image a FOTA push sends.
+With a BL2, the signature covers the application past it, the image a FOTA push sends. The key must be the one the
+slot holds in `core/fota/fota_keys.c`, since a radio takes no other. A release that changes the key is signed with the
+key the radios in use hold: pass `--sign-old-key` and that key's slot. The image must be a clean build of the commit:
+a dirty tree's build carries the time it was built, and a radio that runs it refuses releases of earlier commits.
+
+Signed or not, an image built with `CONFIG_FOTA` is refused when it takes unsigned updates (`CONFIG_FOTA_UNSIGNED`) or
+holds another key list than `core/fota/fota_keys.c` (`make FOTA_KEYS=`): a radio that installs one would then take
+updates that the project never signed.
 
 The manifest (`format` `rfoundry-release/1`, written and checked by `tools/rfoundry/rfoundry/manifest.py`):
 

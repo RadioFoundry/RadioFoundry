@@ -107,6 +107,12 @@ control channel, follow the grant (p25t.follows) to the voice channel's frequenc
 be back on the control channel while the site still plays. The edit is taken back afterwards. Skipped as
 test_p25_trunk_tx is, and where the bench board has no p25 site mode.
 
+test_p25_trunk_phase2_load (opt-in: --allow-rf --allow-service-stop --allow-codeplug-write --p25-site-mhz MHz; the bench
+transmits, the radio only receives): one Phase 2 call of P2_LOAD_S from the site of --p25-site-mhz, its speech
+repeated to fill it. The radio must not restart, its idle task must run at least every P2_LOAD_GAP_MS (watchdog.max_gap_ms), the receive path
+must take less than P2_LOAD_MAX of the time (airp.rx_work_us over airp.rx_span_us), and the decoded speech must peak at
+MIX_PEAK_MIN or more. Skipped where the build doesn't follow Phase 2 calls and where the bench sends no speech.
+
 Skipped without CONFIG_P25, on a channel in a listen-only band, and in hotspot mode."""
 import json
 import os
@@ -118,7 +124,7 @@ import zlib
 
 import pytest
 
-from rfoundry_hil import as_int, scan_until_held, skip, speech_file
+from rfoundry_hil import DebugLinkError, as_int, scan_until_held, skip, speech_file
 from hil_config import rig
 
 # Receive work over the signal it covered, P25 running with nothing on the channel. The soft demodulator runs on
@@ -1295,11 +1301,90 @@ def test_p25_trunk_rx(radio, sdr_bench, pytestconfig):
 SITE_CARRIERS = ("cc", "fdma", "tdma", "tdma")
 # Hz above --p25-site-mhz: 50 kHz wide (one bench mix), the control channel 37.5 kHz from the TDMA carriers
 SITE_OFFSETS = (0, 12500, 37500, 50000)
+P2_LOAD_S = 40.0            # test_p25_trunk_phase2_load: the call,
+P2_LOAD_GAP_MS = 1000       # ... the longest wait of the idle task (the watchdog restarts at 3750)
+P2_LOAD_MAX = 0.6           # ... and the receive path's share of the time, the vocoder's slices of it included
 MIX_ROUNDS = 3          # a Phase 2 call then a Phase 1 call, three times (both TDMA carriers, both slots)
 MIX_GAP_S = 3.0         # from one call's end to the next call's grant
 MIX_HANG_S = 0.7        # each call holds its channel this long after its speech
 MIX_PEAK_MIN = 1000     # decoded speech peaks at thousands; silence or a gain-0 frame stays under 10
 MIX_HEARD_DB = 6.0      # the microphone: a call's loud 10 % of 100 ms windows over the room before the first grant
+
+
+@pytest.mark.hil_channels("dmr")
+@pytest.mark.feature("p25_trunk")
+@pytest.mark.feature("p25_phase2")
+@pytest.mark.rf
+@pytest.mark.codeplug_write
+@pytest.mark.bench_service
+def test_p25_trunk_phase2_load(radio, sdr_bench, pytestconfig):
+    """One Phase 2 call of P2_LOAD_S with the screen drawing: the receiver and the vocoder leave the processor time for
+    the rest. The idle task runs at least every P2_LOAD_GAP_MS, the receive path takes under P2_LOAD_MAX of the time, and
+    the radio doesn't restart (a watchdog restart came within seconds of such a call's start, #1999)"""
+    sdr_bench.need_tx_mode("p25")
+    freqs = [round(rig(pytestconfig, "p25-site-mhz") * 1e6) + d for d in SITE_OFFSETS]
+    if "P25_TRUNK" not in radio.features():
+        skip("not_built", "built without CONFIG_P25_TRUNK")
+    p25_ready(radio)
+    with open(speech_file(pytestconfig, "--ambe", 9, long=True), "rb") as f:
+        ambe = f.read()
+    ambe = (ambe * (int(P2_LOAD_S / 0.02) // (len(ambe) // 9) + 1))[:9 * int(P2_LOAD_S / 0.02)]
+    plan = site_plan(freqs[0], freqs[0], freqs[1])
+    number, sysn, entry = trunk_slot(radio)
+    sections = ["core", "link", "p25_trunk", "air", "watchdog", "dmr_stats"]
+    with radio.hil_edit(lambda img: make_p25_trunk(img, number, plan, freqs[0], freqs[0], tx=False, iden=False,
+                                                   sysn=sysn, entry=entry)):
+        v = radio.wait_for(lambda x: x.get("ch.kind") == str(KIND_P25_TRUNK) and x.get("p25t.on") == "1", 6.0,
+                           sections=("core", "channel", "p25", "p25_trunk"), what="the trunked channel running")
+        if v.get("p25t.tdma_rx") != "1":
+            skip("not_built", "the build doesn't follow Phase 2 calls")
+        tg = as_int(v.get("p25.run.tx_dst")) or 0
+        if not tg:
+            skip("state", "the channel has no talk group to grant")
+        call = {"freq": freqs[2] / 1e6, "tg": tg, "slot": 0, "ambe_hex": ambe.hex(),
+                "src": RX_SRC, "start_s": 3.0, "s": P2_LOAD_S}
+        seconds = P2_LOAD_S + 5.0
+        for f in freqs:
+            sdr_bench._tx_check(f / 1e6)
+        radio.link.watchdog_clear_gap()
+        up, seen, lost = as_int(radio.view(["link"])["uptime_ms"]), [], None
+        with sdr_bench.lease():
+            for f in freqs:
+                sdr_bench._api_claim(f / 1e6)
+            tx = sdr_bench.tx_start("p25", freqs[1] / 1e6, None, max_s=seconds + 1, seconds=seconds,
+                                    nac=int(SITE_NAC, 16), wacn=int(SITE_WACN, 16), sysid=int(SITE_SYSID, 16),
+                                    calls=[call], carriers=[{"freq": f / 1e6, "chan": c}
+                                                            for f, c in zip(freqs, SITE_CARRIERS)])
+            t0 = time.monotonic()
+            try:
+                while time.monotonic() < t0 + seconds - 2.0:
+                    try:
+                        x = radio.view(sections)
+                    except (DebugLinkError, OSError) as e:      # a restart takes the USB port away
+                        lost = e
+                        break
+                    assert as_int(x["uptime_ms"]) >= up, "the radio restarted during the call"
+                    up = as_int(x["uptime_ms"])
+                    if x.get("p25t.state") == P25T_VOICE:
+                        seen.append(x)
+                    time.sleep(0.25)
+            finally:
+                done = tx.wait(seconds + 20)
+        if lost:
+            radio.reconnect(what="the link lost during the call")      # the codeplug edit is taken back over it
+            pytest.fail(f"the radio restarted, or its link was lost, during the call ({lost})")
+    if not sum(c.get("ambe_frames", 0) for c in (done or {}).get("carriers", [])):
+        skip("bench", "the bench transmitter sent no speech")
+    assert len(seen) > P2_LOAD_S, f"the call was not followed ({len(seen)} readings on its channel)"
+    gap = max(as_int(x["watchdog.max_gap_ms"]) for x in seen)
+    work, span = as_int(seen[-1].get("airp.rx_work_us")), as_int(seen[-1].get("airp.rx_span_us"))
+    peak = max(as_int(x.get("voice.rx_peak")) or 0 for x in seen)
+    print(f"\nPhase 2 call of {P2_LOAD_S:.0f} s: longest idle gap {gap} ms, receive {work} of {span} us, "
+          f"decoded peak {peak}")
+    assert peak >= MIX_PEAK_MIN, f"decoded to peak {peak}: the vocoder had no speech to decode"
+    assert gap < P2_LOAD_GAP_MS, f"the idle task waited {gap} ms"
+    if span:
+        assert work < P2_LOAD_MAX * span, f"the receive path took {100 * work / span:.0f} % of the time"
 
 
 @pytest.mark.hil_channels("dmr")
