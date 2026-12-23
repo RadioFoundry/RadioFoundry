@@ -76,6 +76,14 @@ Images in `build/dstar-test/` (see `SHA256SUMS` there): db25d at `9b1daad7a`, `5
 
 0. **Owner's first item on resume: dual watch and large text.** The UI rework moved D-STAR's call lines onto
    `air_call` / `air_call_line`, so both must be verified and covered by tests.
+   - **Owner's direction (2026-12-23):** dual watch and large text handle D-STAR the way they handle DMR, P25,
+     NXDN and YSF, by the same method as far as possible: the same call-line helpers, the same fields and the same
+     layout rules, with D-STAR feeding them. No D-STAR-only layout or drawing path. Read how each of those modes is
+     drawn in dual watch and in large text first, and trace every reader before changing a shared helper.
+     Diagnostic detail that D-STAR shows and the other modes do not may be dropped where it is not needed for the
+     radio to work (for example RPT1/RPT2 or the own-echo mark on these two views); the caller and what PTT will
+     send stay. The D-STAR page keeps RPT1/RPT2 and the message, as the owner decided earlier. List in the commit
+     what was dropped and where.
    - Dual watch (`core/ui/ui_dual*`): a D-STAR channel on either side, receiving and sending: caller and suffix,
      message, own echo, the for-now UR and route. Check the reads of the 10-byte view plus `radio_dstar_heard()`
      from the dual-watch status copy (`heard_gen` / `tx_gen` redraw), and that the other side's mode is not
