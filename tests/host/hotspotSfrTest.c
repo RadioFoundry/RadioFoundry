@@ -898,7 +898,7 @@ static void check_burst_f(unsigned from, const uint8_t field[4])
 	CHECK(n >= 2);
 }
 
-static void rx_call(const uint8_t *pi)
+static void rx_call_end(const uint8_t *pi, bool terminator)
 {
 	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
 	rx_then_wait();
@@ -914,9 +914,13 @@ static void rx_call(const uint8_t *pi)
 		rx_voice((uint8_t)(k % 6), (uint8_t)(0x10 * (k / 6) + k), LC1, 1);
 		rx_then_wait();
 	}
-	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
-	rx_then_wait();
+	if (terminator) {
+		rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+		rx_then_wait();
+	}
 }
+
+static void rx_call(const uint8_t *pi) { rx_call_end(pi, true); }
 
 // An AES-256 call repeated: the PI header goes out as heard, and voice burst F names its key, which lets a radio that
 // missed the header join. The clear call after it, in the same transmission's hang, names none
@@ -941,6 +945,25 @@ static void test_encrypted_call(void)
 	CHECK(sim.tx_begins == 1);	// one transmission
 	check_burst_f(from, null_f);
 	slots(60);
+
+	// The clear call's header missed: repeated from its embedded LC, it doesn't carry the AES call's key either. The
+	// AES call ends with its terminator, then without one
+	for (int lost = 0; lost < 2; lost++) {
+		rx_call_end(pi, lost == 0);
+		slots(lost ? 20 : 6);
+		from = sim.air_count;
+		unsigned begins = sim.tx_begins;
+
+		for (int k = 0; k < 18; k++) {
+			rx_voice((uint8_t)(k % 6), (uint8_t)(0x20 + k), LC1, 1);
+			rx_then_wait();
+		}
+		rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+		slots(6);
+		CHECK(sim.tx_begins == begins);	// still the same transmission
+		check_burst_f(from, null_f);
+		slots(60);
+	}
 }
 
 int main(void)

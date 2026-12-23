@@ -699,7 +699,7 @@ Common: 0x21=0xA2 (polite to own CC, clear the encode buffer), 0x22=0x86 (start 
 
 Voice burst F's embedded field is TX RAM 0x29-0x2C, and the first bit sent is 0x29 bit 7. Register 0x4C bit 0 stays 0
 (the field from the CPU), so the chip sends what the RAM holds. Write zeros, a null embedded message, before the start,
-the algorithm and key ID with a PI header, and zeros again with a voice LC header.
+the algorithm and key ID with a PI header, and zeros again with a voice LC header or a terminator.
 
 - **Direct mode**: from idle, with the modem interrupts masked: 0x21, 0x22 as above, unmask, then **0x40=0xE3** (active
   timing). The timeslot interrupts start on the chip's own timing; the next one starts the burst sequence.

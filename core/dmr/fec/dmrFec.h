@@ -92,8 +92,9 @@ int dmrFecRcDecode(uint32_t field, uint8_t *command);
 uint32_t dmrFecPrivacyField(uint8_t alg, uint8_t keyId);
 // Its 11 info bits back from a field as encoded (no error correction), for a chip that does the encoding
 uint16_t dmrFecPrivacyFieldInfo(uint32_t field);
-// Voice burst F's field for the voice that follows a header we send (its data type and info bytes): a PI header's
-// algorithm and key ID, zeros (a null message) after a voice LC header or a PI header of another FID. False: the burst changes nothing
+// Voice burst F's field for the voice that follows a burst we send (its data type and info bytes): a PI header's
+// algorithm and key ID, zeros (a null message) after a voice LC header, a terminator (a repeated call can lack its
+// header) or a PI header of another FID. False: the burst changes nothing
 bool dmrFecPrivacyFieldOfHeader(uint8_t kind, const uint8_t *payload, uint8_t len, uint8_t field[4]);
 // An outbound RC burst's 48-bit embedded field (6.4.2, 9.3.2, 9.3.3), in place of the sync or an embedded LC
 // fragment: the EMB with PI 1 and LCSS 00 (a single fragment) around the 32 RC bits. 6 bytes, MSB first: EMB 8 bits,

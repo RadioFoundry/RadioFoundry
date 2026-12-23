@@ -396,6 +396,8 @@ static void testReverseChannel(void)
 	CHECK(dmrFecPrivacyFieldOfHeader(0, pi, 12, f) && memcmp(f, onAirF, 4) == 0, "burst F field of a PI header");
 	CHECK(!dmrFecPrivacyFieldOfHeader(3, pi, 12, f) && memcmp(f, onAirF, 4) == 0, "burst F field: a CSBK leaves it");
 	CHECK(dmrFecPrivacyFieldOfHeader(1, pi, 12, f) && memcmp(f, nullF, 4) == 0, "burst F field: none after an LC header");
+	memcpy(f, onAirF, 4);
+	CHECK(dmrFecPrivacyFieldOfHeader(2, pi, 12, f) && memcmp(f, nullF, 4) == 0, "burst F field: none after a terminator");
 	// A PI header we can't read a key from: none, not the last call's
 	memcpy(f, onAirF, 4);
 	CHECK(dmrFecPrivacyFieldOfHeader(0, pi, 2, f) && memcmp(f, nullF, 4) == 0, "burst F field: a short PI header");

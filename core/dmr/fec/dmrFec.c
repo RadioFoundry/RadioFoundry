@@ -604,7 +604,7 @@ bool dmrFecPrivacyFieldOfHeader(uint8_t kind, const uint8_t *payload, uint8_t le
 {
 	uint32_t f = 0;
 
-	if (kind != 0 && kind != 1)	// a PI header names the call's key, a voice LC header starts a call without one
+	if (kind > 2)	// a PI header names the call's key, a voice LC header or terminator ends the last call's
 		return false;
 	if (kind == 0 && len >= 3 && payload[1] == 0x10)
 		f = dmrFecPrivacyField(payload[0], payload[2]);
