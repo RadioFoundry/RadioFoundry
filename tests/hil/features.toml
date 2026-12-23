@@ -218,6 +218,10 @@ spec = "docs/spec/ui.md"
 switch = "ZONE_EDIT"
 spec = "docs/spec/ui.md"
 
+[feature.contact_scope]
+switch = "CONTACT_SCOPE"
+spec = "docs/spec/codeplug-native.md"
+
 [feature.contact_edit]
 switch = "CONTACT_EDIT"
 spec = "docs/spec/ui.md"

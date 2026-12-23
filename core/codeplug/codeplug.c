@@ -1963,7 +1963,7 @@ typedef struct {
 	uint16_t index;
 	bool group;
 	uint8_t best;		// the rank of the one found, 0 none yet
-	uint8_t mode;		// 0: a call's target, by its timeslot override
+	uint8_t mode;		// 0: a call's target, by its timeslot override (always without CONFIG_CONTACT_SCOPE)
 	uint8_t system;
 } rank_t;
 
@@ -1974,7 +1974,7 @@ static bool rank_one(uint16_t index, const contact_t *c, void *ctx)
 		return true;
 	}
 	uint8_t rank, top;
-	if (f->mode == 0) {
+	if (!CONFIG_CONTACT_SCOPE || f->mode == 0) {
 		rank = c->timeslot != 0 ? 2 : 1;
 		top = 2;
 	} else {
@@ -2005,11 +2005,13 @@ uint16_t codeplug_contact_find_target(uint32_t id, bool group, contact_t *out)
 	return rank_find(&f);
 }
 
+#if CONFIG_CONTACT_SCOPE
 bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out)
 {
 	rank_t f = { .id = id, .group = group, .out = out, .mode = mode, .system = system };
 	return rank_find(&f) != 0;
 }
+#endif
 
 // A stored hang time in ms. A byte above 131 is more than the field holds: the longest time, not what is left of it
 static uint16_t hang_ms(uint8_t v)

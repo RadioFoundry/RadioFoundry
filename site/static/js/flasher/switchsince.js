@@ -44,6 +44,7 @@ const SINCE = [
 	[1797711094, "BT,BT_AUDIO,BT_HOSTLINK,BT01"],
 	[1797818391, "FOTA,FOTA_UNSIGNED"],
 	[1797986058, "LANG_PT"],
+	[1798046296, "CONTACT_SCOPE"],
 ];
 
 // Whether the table (or START_SINCE) says when a switch came

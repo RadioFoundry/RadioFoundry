@@ -3,7 +3,7 @@
 // A contact's scope (contact_t.scope, docs/spec/codeplug-native.md 2.1): the modes it is for, or one system. It chooses
 // the name shown for an ID and filters lists. It never changes who a call goes to, its timeslot or what the radio opens
 // for: a call or a channel takes its contact by index, codeplug_contact_find_index or codeplug_contact_find_target.
-// The record's two bytes are read, checked and written in codeplug.c only
+// The record's two bytes are read, checked and written in codeplug.c only, in every build with DMR
 #ifndef RFOUNDRY_CONTACT_SCOPE_H
 #define RFOUNDRY_CONTACT_SCOPE_H
 
@@ -24,7 +24,17 @@
 // A contact's name for the screens: the contact for this system (CODEPLUG_SYSTEM_NONE: none), else for this mode (one
 // CONTACT_SCOPE_* bit), else for every mode; the lowest slot of equal ones. Reads up to every contact record: cache the
 // answer. out is written only when one is found
+// Without CONFIG_CONTACT_SCOPE the first contact with the number, whatever its scope
+#if CONFIG_CONTACT_SCOPE
 bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out);
+#else
+static inline bool codeplug_contact_find_name(uint32_t id, bool group, uint8_t mode, uint8_t system, contact_t *out)
+{
+	(void)mode;
+	(void)system;
+	return codeplug_contact_find(id, group, out);
+}
+#endif
 
 // The modes a scope is for, a system scope its system's: CONTACT_SCOPE_ALL without a scope that counts
 uint8_t codeplug_scope_modes(uint8_t scope);
