@@ -323,7 +323,7 @@ def test_provider_parser_fuzz():
     check(True, "provider parser mutation loop completed without unexpected exceptions")
 
 
-def test_alpha5_catalog_ids():
+def test_so131_catalog_ids():
     valid = {"00001": 1, "99999": 99999, "A0000": 100000, "A1101": 101101, "A1102": 101102, "H9999": 179999,
              "J0000": 180000, "N9999": 229999, "P0000": 230000, "Z9999": 339999}
     check(all(tle.decode_catalog_id(text) == value for text, value in valid.items()),
@@ -359,7 +359,7 @@ def test_alpha5_catalog_ids():
         check(False, "lines naming different objects rejected")
     except tle.SatelliteTleError:
         check(True, "lines naming different objects rejected")
-    # SO-131 as published, in a provider response next to a five-digit object
+    # SO-131 (UNNE-1B, NORAD 101101) as Space-Track distributes it, next to a five-digit object
     so131 = ("SO-131\n1 A1101U 26227CP  26356.17426110  .00005160  00000-0  24274-3 0  9990\n"
              "2 A1101  97.4344  64.4063 0000424   9.6168 350.5075 15.19998214 12365\n")
     iss = make_record(25544)
@@ -589,7 +589,7 @@ def main():
     test_tle_validation()
     test_provider_selection()
     test_provider_parser_fuzz()
-    test_alpha5_catalog_ids()
+    test_so131_catalog_ids()
     test_bundle_round_trip()
     test_install_transaction()
     test_protocol_versions()

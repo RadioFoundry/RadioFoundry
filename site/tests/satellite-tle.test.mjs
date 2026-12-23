@@ -254,7 +254,8 @@ test("accepts bulletin satellites with manually supplied frequency profiles", ()
 		now, profiles: [{ ...profile, tx_hz: 1000000000 }],
 	}), /enter valid RX/);
 });
-// SO-131 (NORAD 101101) as Space-Track and CelesTrak publish it, in the Alpha-5 form.
+
+// SO-131 (UNNE-1B, NORAD 101101) as Space-Track distributes it, in the Alpha-5 form.
 const SO_131 = `SO-131\n1 A1101U 26227CP  26356.17426110  .00005160  00000-0  24274-3 0  9990\n2 A1101  97.4344  64.4063 0000424   9.6168 350.5075 15.19998214 12365\n`;
 
 test("decodes five-digit and Alpha-5 catalog IDs", () => {
