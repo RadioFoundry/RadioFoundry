@@ -23,6 +23,7 @@ needs only Python 3 and pyserial.
 """
 import argparse
 import base64
+import contextlib
 import hashlib
 import io
 import os
@@ -30,6 +31,7 @@ import random
 import re
 import sys
 import time
+import types
 import zlib
 
 # the board registry (tools/boards.py generates it): the boards with a stub profile, their pins and memories
@@ -1189,7 +1191,18 @@ class Radio:
         self.attach(left_pass=board is None or bool(second_soc(board)))
         if board is not None:
             self.check_left_board(board)
+        else:
+            self.refuse_second()
         self.configure(board)
+
+    def refuse_second(self):
+        """No --board: a stub on a radio's second SoC is reached through a pass the main SoC's still has on. It names no
+        board before CONFIG, and what goes in is most likely the main SoC's"""
+        uart = self.stub_uart()
+        for b in C7_BOARDS.values():
+            if b.get("bridge") and uart == b["uart"]:
+                raise Refusal("the loader left running on this port is on a radio's second SoC (%s): pass --board. Nothing "
+                              "was sent" % b["name"])
 
     def attach(self, left_pass=False):
         """Talk to a stub that is already running (a previous run left the radio on): no ROM load, no power cycle.
@@ -3363,6 +3376,7 @@ class FakePass:
         self.pokes, self.pass_args, self.wire = [], None, []
         self.passing = self.b_up = False    # A passes the cable; B's RadioFoundry took STUB
         self.exits = self.resets = 0
+        self.board = bytes(2)               # the board id and flags of its CONFIG
         self.exits_lost = 0                 # exit sequences the cable loses
 
     def flush(self):
@@ -3404,7 +3418,9 @@ class FakePass:
             del self.inb[:n]
             st, body = OK, b""
             if op == 0x01:
-                body = b"C7STUB" + bytes([8, 0x04, 0x08]) + bytes(34)
+                body = b"C7STUB" + bytes([8, 0x04, 0x08]) + bytes(8) + self.board + bytes(24)
+            elif op == 0x0D:
+                self.board = p[12:14]
             elif op == 0x02:
                 addr = int.from_bytes(p[:4], "big")
                 v = -int(time.monotonic() * self.t_hz) & 0xFFFFFFFF if addr == TIMER2_VALUE else self.mem.get(addr, 0)
@@ -4277,6 +4293,44 @@ def self_test():
     r = Radio(fp, log=quiet)
     r.attach(left_pass=True)
     check(not fp.passing, "--attach ends a pass left on")
+
+    def left_run(fp, *args, on=True):           # the command line, on: a pass left on. (error, what it printed)
+        said, keep, had = io.StringIO(), globals()["open_port"], sys.modules.get("serial")
+        fp.passing = fp.b_up = on
+        fp.close = lambda: None
+        try:
+            globals()["open_port"] = lambda *_: fp
+            sys.modules["serial"] = types.SimpleNamespace(SerialException=OSError)
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                main(["cable", "--probe", *args], raise_errors=True)
+        except (DumpError, OSError) as e:
+            return e, said.getvalue()
+        finally:
+            globals()["open_port"] = keep
+            if had is None:
+                del sys.modules["serial"]
+            else:
+                sys.modules["serial"] = had
+        return None, said.getvalue()
+
+    def left_b(running):
+        fp = FakePass(FakeRadio(images), b_in_stub=running)
+        if running:
+            fp.b.loaded += pb
+            fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+        return fp
+
+    for args in ([], ["--attach"]):             # no --board: B's stub without CONFIG names none, and gets nothing
+        fp = left_b(True)
+        e, _ = left_run(fp, *args)
+        check(isinstance(e, Refusal) and "second SoC" in str(e) and not fp.b.configs, "no --board, B's stub left: refused (%s)" % e)
+    fp = left_b(False)                          # B silent: A's stub, found once the pass ended, isn't left waiting for a power-on
+    e, said = left_run(fp)
+    check(isinstance(e, Refusal) and "--board" in str(e) and "radio OFF" not in said, "no --board, A's stub found: asks for it (%s)" % e)
+    fp = left_b(True)
+    fp.exits_lost = 99
+    e, said = left_run(fp, "--board", "gd88b", "--attach", on=False)
+    check(fp.passing and "could not end PASS" in said and "is back on" not in said, "a pass that didn't end isn't called ended (%s)" % said.strip()[-120:])
     check(second_soc("gd88") == "gd88b" and second_soc("gd88b") is None and second_soc(None) is None, "second_soc")
     # A request whose header came damaged (no checksum covers it): too long or unknown to the stub, sent again
     fr = FakeRadio(images)
@@ -5497,9 +5551,10 @@ def main(argv=None, raise_errors=False):
                                  board=a.board, force=a.force, version=a.dl_version)
         elif a.attach or (second_soc(a.board) and radio.end_left_pass()):
             radio.attach_for(a.board)
+        elif a.board is None and radio.end_left_pass():     # it may have a second SoC: no greeting from that one is answered
+            radio.check_left_board(None)        # a loader that doesn't name its radio: --board is needed
+            radio.attach_for(None)
         else:
-            if a.board is None:                 # it may have a second SoC: no greeting from that one is answered
-                radio.end_left_pass()
             load = LOAD_ADDR if a.load_base is None else a.load_base
             if stub is None and a.legacy_stub:
                 if load == LOAD_ADDR:
@@ -5671,7 +5726,8 @@ def main(argv=None, raise_errors=False):
     finally:
         if pass_on and radio is not None:
             try:
-                radio.pass_exit()
+                if not radio.pass_exit():
+                    raise DumpError("the main SoC's stub does not answer")
                 print("the cable is back on the main SoC's stub (--attach --board %s reaches it)" % C7_BOARDS[a.board]["part_of"])
             except (OSError, DumpError) as e:
                 print("stubtool: could not end PASS (%s): power-cycle the radio" % e, file=sys.stderr)
