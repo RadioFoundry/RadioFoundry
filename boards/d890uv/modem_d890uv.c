@@ -239,6 +239,7 @@ static const sct_field_t start_fields[] = {
 };
 static const sct_dmr_port_t port = {
 	.send = port_send,
+	.udt_crc_zeroed = true,
 	.tx_aux = sct3288_tx_aux,
 	.tx_aux_ok = sct3288_tx_aux_ok,
 	.call_option = { 0x01, 0x40, 0x42, 0x4F, 0x08 },	// bytes 2-3: every header repeat reported (the voice count starts from the last)

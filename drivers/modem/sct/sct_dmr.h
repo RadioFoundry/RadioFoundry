@@ -155,6 +155,9 @@ typedef struct {
 	// this long (a call heard keeps the chip reporting, so none in a call). On a byte-wide link the answer shows a
 	// slipped word framing (sct_link.c), so it is set right before the next transmission needs it. 0: none
 	uint16_t probe_ms;
+	// The chip checks a UDT's own CRC, fails the last block when it is wrong and zeroes it: the engine rebuilds it
+	// (modem-sct.md 6). Only for a chip seen to do both; false: the blocks go up as they came
+	bool udt_crc_zeroed;
 } sct_dmr_port_t;
 
 typedef struct {

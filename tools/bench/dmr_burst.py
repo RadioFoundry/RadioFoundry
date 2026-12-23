@@ -184,11 +184,12 @@ def crc_ccitt(data):
     return ~crc & 0xFFFF
 
 
-def udt_bursts(dst, src, data, cc, group=False, a=None, crc_xor=0, damaged=()):
+def udt_bursts(dst, src, data, cc, group=False, a=None, crc_xor=0, damaged=(), lost=()):
     """A Tier III short data message from the control channel (TS 102 361-4 6.6.4; 361-1 8.2.1.8, 8.2.2.5) as ISO 8-bit
     text: the header (C_UDTHD), then 1 to 4 rate 1/2 blocks, the last ending with the CRC-CCITT of them all. a: a
     response is asked for (default: of a single radio). crc_xor: a wrong CRC in blocks that are coded correctly;
-    damaged: the blocks (0 the first) sent with more bit errors than their code corrects."""
+    damaged: the blocks (0 the first) sent with more bit errors than their code corrects; lost: the blocks sent as a
+    burst with no sync, slot type or data in it."""
     blocks = (len(data) + 2 + 11) // 12
     if not 1 <= blocks <= 4:
         raise ValueError(f"{len(data)} octets: a message holds 1 to 46")
@@ -203,6 +204,8 @@ def udt_bursts(dst, src, data, cc, group=False, a=None, crc_xor=0, damaged=()):
         b = burst(body[12 * i:12 * i + 12], DT_RATE_12, cc)
         if i in damaged:    # every other bit of the first 96 of the 196: the slot type and the sync stay
             b = bytes(x ^ 0x55 for x in b[:12]) + b[12:]
+        if i in lost:
+            b = bytes([0x5F]) * 33      # the outer symbols in turn: keyed, and nothing to decode
         out.append(b)
     return out
 

@@ -1037,8 +1037,9 @@ static void slot_tick(int8_t ts, bool frame)
 }
 
 // A UDT (Tier III short data): a data header, then up to 4 rate 1/2 blocks in the next frames of its slot, the last one
-// ending with the CRC of them all. The chip hands that CRC over as zeros, so it is rebuilt as a CSBK's is, inverted
-// when a block failed. A CRC the chip left in place stays
+// ending with the CRC of them all. A chip that hands that CRC over as zeros (udt_crc_zeroed) has it rebuilt as a CSBK's
+// is, inverted when a block failed. A CRC the chip left in place stays: it counts the blocks it decodes, so after a
+// missed one it neither checks nor zeroes the last
 static void udt_crc(uint8_t slot, dmr_burst_t *b)
 {
 	if (b->kind == DMR_BURST_DATA_HEADER) {
@@ -1053,7 +1054,7 @@ static void udt_crc(uint8_t slot, dmr_burst_t *b)
 		s.udt[slot].left = 0;
 		return;
 	}
-	if (s.udt[slot].left == 0)
+	if (s.udt[slot].left == 0 || !s.port->udt_crc_zeroed)
 		return;
 	bool last = --s.udt[slot].left == 0;
 

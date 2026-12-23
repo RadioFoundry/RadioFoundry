@@ -95,12 +95,13 @@ Pass criteria:
   control channels send every CSBK: the radio's receiver must pass them up, and the engine takes each repeat
   (t3.crc_taken >= BAD_CRC_PDUS - 2, the air may lose a few) and drops each first copy (t3.crc_bad grows).
 - test_t3_sdata_rx (the SDR bench, --allow-rf; no site): short data to the radio, on a system staged on --dmr-freq,
-  listen only. In each key-up the bench sends C_ALOHAs until the radio camps, then the message under test twice, as a site
-  repeats it. Messages of 1 to 4 blocks to the radio and to a talkgroup it listens to, and one
-  whose own CRC is 0, are stored whole and once (t3_msg t3.sd_count +1, t3.sd_data the octets sent, t3.crc_bad
-  unchanged). A good message follows each bad one and only that is stored (t3.sd_count +1): a message with a wrong CRC in blocks that are coded
-  correctly, also counted (t3.crc_bad grows: it was heard), and ones with a block its code can't correct, the last, the
-  only and a middle one. Every case is sent and printed before the test fails.
+  listen only. In each key-up the bench sends C_ALOHAs until the radio camps, then the message under test twice, as a
+  site repeats it. Messages of 1 to 4 blocks to the radio and to a talkgroup it listens to, and one whose own CRC is
+  0, are stored whole and once (t3_msg t3.sd_count +1, t3.sd_data the octets sent, t3.crc_bad unchanged). A good
+  message follows each bad one and only that is stored (t3.sd_count +1): a message with a wrong CRC in blocks that are
+  coded correctly, also counted (t3.crc_bad grows: it was heard), and ones with a block its code can't correct, the
+  last, the only and a middle one, or with a middle block missing. Every case is sent and printed before the test
+  fails.
 
 The cp tests write codeplug records over the debug link, so they also need --allow-codeplug-write. They leave the
 codeplug as they found it: they refuse a slot, channel record or tag already there, and remove what they wrote after. On a failure every test prints the last t3 view.
@@ -462,6 +463,7 @@ SDATA_CASES = (
     ("only block damaged", b"one block.", False, {"damaged": (0,)}),
     ("last block damaged", b"two blocks of text", False, {"damaged": (1,)}),
     ("middle block damaged", b"three whole blocks of text to it..", False, {"damaged": (1,)}),
+    ("middle block lost", b"three whole blocks of text to it..", False, {"lost": (1,)}),
 )
 
 

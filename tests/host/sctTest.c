@@ -2790,8 +2790,10 @@ static void test_dmr_rx_udt_crc(void)
 	uint8_t hdr[10] = { 0x40, 0x04, 0x12, 0xD6, 0x87, 0x01, 0xE2, 0x40, 0x40, 0x1A };	// a reply asked for, 1 block
 	static const uint8_t text[12] = { 'd', 'o', 'w', 'n', ' ', '7', 0xFF, 0xFF, 0xFF, 0xFF, 0, 0 };
 	uint8_t got[4][12];
+	sct_dmr_port_t p = port;
 
-	sct_dmr_init(&port);
+	p.udt_crc_zeroed = true;
+	sct_dmr_init(&p);
 	nsent = nev = 0;
 	fake_now = 0;
 	CHECK(m->start(&c, on_event, NULL));
@@ -2845,6 +2847,13 @@ static void test_dmr_rx_udt_crc(void)
 		}
 		CHECK(udt_ok(got, 4) == (bad < 0));
 	}
+	// The middle block of three missed: the chip leaves the CRC in place, and the last block goes up as it came
+	hdr[8] = 0x02;
+	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+	UDT_BLOCK(0, 0, blk[0], got[0]);
+	t += 60;
+	UDT_BLOCK(0, 0, kept, got[1]);
+	CHECK(memcmp(got[0], blk[0], 12) == 0 && memcmp(got[1], kept, 12) == 0);
 	// A block missing, or another frame in between: no CRC is made up
 	hdr[8] = 0x01;
 	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
@@ -2857,6 +2866,12 @@ static void test_dmr_rx_udt_crc(void)
 	CHECK(memcmp(got[0], text, 12) == 0);
 	// A block of any other data packet stays as it came
 	hdr[0] = 0x42;
+	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
+	UDT_BLOCK(0, 0, text, got[0]);
+	CHECK(memcmp(got[0], text, 12) == 0);
+	// A chip not known to check the CRC it zeroes: nothing is rebuilt
+	hdr[0] = 0x40;
+	p.udt_crc_zeroed = false;
 	udt_send(0, DMR_BURST_DATA_HEADER, 0, hdr, 10, t += 30);
 	UDT_BLOCK(0, 0, text, got[0]);
 	CHECK(memcmp(got[0], text, 12) == 0);
