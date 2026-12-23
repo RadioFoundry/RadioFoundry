@@ -116,8 +116,8 @@ Formats (10 octets before the CRC; octets 4-6 and 7-9 are 24-bit radio IDs):
 - Both are answered for FID 0x00 and 0x10, with the request's FID. A radio check answer is the request echoed with
   octet 3 bit 7 flipped, in either form.
 - Call alert and radio check replies share a queue. Two replies can wait in arrival order while a third is already
-  staged for TX. If the queue is full, a new reply is dropped. Staged replies still wait for a clear channel and
-  keep the 3 s TX timeout.
+  staged for TX. If the queue is full, a new reply is dropped. A request heard again before its reply went out gets
+  one reply. A reply not on air 3 s after its request is dropped.
 - The FID 0x10 form matches a commercial portable on air: the request and the answer both carry the checker in
   octets 4-6 and the checked radio in 7-9, and octet 3 is 0x00 in the request and 0x80 in the answer.
 - Our radio check goes in the FID 0x10 form, or in the ETSI form (FID 0x00) with the setting
@@ -138,9 +138,8 @@ Formats (10 octets before the CRC; octets 4-6 and 7-9 are 24-bit radio IDs):
   in the FID 0x10 form until both radios are updated. The ETSI form is unaffected.
 - Ours (`dmr_signal_call_alert`, `dmr_signal_radio_check`): up to 3 tries, each waiting 1.5 s after the CSBK has
   gone for the answer; events `CALL_ALERT_ACKED` / `RADIO_CHECK_OK` or `..._FAILED`. One call alert or radio check
-  at a time. On RX-only, a sent request still waits for its answer until the deadline. If it gets no answer, it
-  fails at that deadline instead of queuing a retry. A retry already queued when TX is disabled fails on the next
-  service tick.
+  at a time. A new request fails at once while TX is not allowed. TX can also be off for a moment only (a roaming
+  search, a voice call on a trunked system), so a retry that is due then waits for it, 10 s at most.
 - A new conventional request of the same kind to the same radio stays queued until 4.5 s after the last transmission
   of the earlier request. The holdoff does not delay retries of that request. The service keeps four recent
   peer-and-kind pairs and waits for one to expire if all are still live. These CSBKs have no request ID, so the window
@@ -627,8 +626,8 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   at a number from the clock, so a receiver still holding our number from before a restart doesn't take the first
   packet as a duplicate (a strict receiver's out of sequence NACK resynchronizes either way). When the modem starts
   a confirmed transmission, the next new packet to that radio takes N(S) + 1 (mod 8), even if no ACK comes.
-  Automatic retries keep the packet's N(S) (TS 102 361-1 9.3.24). After a packet ends, its N(S) is not used for a new
-  packet to that radio for `DMR_IPC_RESPONSE_MS` (3 s), the lifetime of its response window, so a delayed response
+  Automatic retries keep the packet's N(S) (TS 102 361-1 9.3.24). After a packet that went on air ends, its N(S) is not
+  used for a new packet to that radio for `DMR_IPC_RESPONSE_MS` (3 s), the lifetime of its response window, so a delayed response
   to the earlier packet expires before the 3-bit number wraps back to it (TS 102 361-3 5.4.2.1).
 - The gateway's packets and zone sharing's go through one TX queue (12.6). A confirmed packet is always alone in its
   transmission and the next waits for its end; unconfirmed packets to the same destination share one (12.6.2).
@@ -654,6 +653,7 @@ service drops a packet it has not handed off when that time expires. Each confir
   NACK: senders restart their numbers).
 - The shared eight-entry table reuses entries without receive history or with expired history first. If all eight
   hold recent receive history, a new peer replaces an entry in round-robin order, so a later retry can be passed on again.
+  The radio our own confirmed packet is going to keeps its entry until the packet ends.
 
 ### 12.4 Which packets (the settings `ipConfirmed`, `ipConfirmedRule`, `ipConfirmedTries`)
 
