@@ -1046,7 +1046,7 @@ table gives the defaults. A build without emergency calls puts **Monitor** on **
   another make that joins an AES call after the start cannot decrypt the call.
 - From a hotspot, a DMR call already in progress when the radio starts listening is often missed: the DMR chip needs
   the start of the call.
-- Built in and not yet checked on a radio: GPS, APRS, text messages, scan, dual watch, VOX, DTMF, emergency calls,
+- Built in and not yet checked on a radio: APRS receive, text messages, scan, dual watch, VOX, DTMF, emergency calls,
   roaming, P25 trunking, zone sharing and the USB network.
 - Bluetooth ([Bluetooth](17-settings.md#bluetooth)): pairing works on the radio (the **Bluetooth Pairing** question and
   the device screen). A PTT button, a

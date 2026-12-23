@@ -86,7 +86,7 @@ The revision code also selects the IF on some boards (section 8), so `wx4818n_in
 | 0x20-0x23, 0x1C-0x1F | receive equalizer, analog only (`wx4818n_path`) |
 | 0x2A | audio mode: 0x1081 analog, 0x108C digital |
 | 0x19 | mode bits: 0x03A1 analog, 0x0385 digital |
-| 0x48, 0x49, 0x43 | channel words, in receive and transmit; 0x48 is 0x082E on narrow FM, 0x9826 on wide FM and 0x09EE on a digital channel (`WX4818N_R48_*`): the bandwidth. Measured on a direct-conversion receiver: a carrier 6.25 kHz off a digital channel reads 24 dB lower with 0x09EE than with 0x9826, and with 0x9826 a strong signal 12.5 kHz off stops a DMR call. The wide FM value is unverified on a radio |
+| 0x48, 0x49, 0x43 | channel words, in receive and transmit; 0x48 is 0x082E on narrow FM, 0x9826 on wide FM and 0x09EE on a digital channel (`WX4818N_R48_*`): the bandwidth. In FM transmit 0x9826 doubles the deviation of all that is sent, the sub-audio too (a 1750 Hz tone 1.5 and 3.0 kHz, CTCSS 396 and 793 Hz), so the sub-audio level keeps its narrow word on both. Measured on a direct-conversion receiver: a carrier 6.25 kHz off a digital channel reads 24 dB lower with 0x09EE than with 0x9826, and with 0x9826 a strong signal 12.5 kHz off stops a DMR call. The wide FM value is unverified in receive |
 | 0x49 | squelch threshold, the gain code the board compares the RSSI with |
 | 0x29 | demodulator polarity for digital: 0x1090 normal, 0x10B0 where the IF spectrum is reversed (a superhet's LO above the signal, section 8). A direct-conversion receiver always takes 0x1090. Analog uses 0x1090 |
 | 0x1A, 0x1B | compander (`wx4818n_compander`) |
@@ -198,6 +198,5 @@ it (79-108 MHz) is untested on this class.
 |---|---|
 | Upper bits of 0x56 | other values with high bits set were seen in use; their meaning is unknown |
 | 0x0E bits 1-5, 0x01 bits 7:0 | unknown |
-| Transmit bandwidth | no register found; 0x48 differs by bandwidth in receive |
 | Noise scale | measured in FM on one radio at 155.1 and 440 MHz from -150 dBm; in DMR, P25 and NXDN the reading is raw and its curve not measured. The RSSI slope (quarter-dB steps) is measured on both bands; the offset depends on the board's front end, so a board adds its own correction by frequency (`drivers/rf/rssi_cal`) |
 | Microphone level table | five levels seen; a sixth may exist |

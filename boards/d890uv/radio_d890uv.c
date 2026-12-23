@@ -1309,7 +1309,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	};
 	uint16_t drive, lvl;
 
-	wx4818n_tx_words(words, hz, tone != WX4818N_TONE_CTCSS, wide && !air, &drive, &lvl);
+	// The narrow channel's sub-audio level on both widths: the wide 0x48 word doubles it with the voice (396 Hz of
+	// CTCSS at 12.5 kHz, 793 at 25)
+	wx4818n_tx_words(words, hz, tone != WX4818N_TONE_CTCSS, false, &drive, &lvl);
 	d890uv_rf_safe();
 	wx4818n_run(c, WX4818N_RUN_OFF);
 	tx_lines(c, uhf);
@@ -1319,8 +1321,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	wx4818n_path(c, true, false);
 	wx4818n_mode(c, false);
 	wx4818n_tune(c, trimmed(hz) + (air ? AIR_TX_SHIFT_HZ : 0u));
-	// An air session's C4FM and NXDN peaks need the digital word; FM keeps the narrow one
-	rfbus_write(c->bus, 0x48, air ? WX4818N_R48_DIGITAL : WX4818N_R48_NARROW);
+	// An air session's C4FM and NXDN peaks need the digital word. FM's wide word doubles all it sends, the tones and
+	// the sub-audio too
+	rfbus_write(c->bus, 0x48, air ? WX4818N_R48_DIGITAL : wide ? WX4818N_R48_WIDE : WX4818N_R48_NARROW);
 	band_tables(c, hz, false);
 	wx4818n_compander(c, wide && !air, true);
 	rfbus_write(c->bus, 0x10, air ? WX4818N_R10_LINE : wide ? R10_MIC_WIDE : R10_MIC_NARROW);
@@ -1461,11 +1464,12 @@ bool d890uv_line_in(bool on)
 	return true;
 }
 
-// APRS's tones: one coarse drive step up while PB9 is in (AFSK_AMP_NOMINAL is measured with it)
+// APRS's tones: one coarse drive step up while PB9 is in (AFSK_AMP_NOMINAL is measured with it), on a 12.5 kHz channel:
+// at 25 kHz the wide 0x48 word gives as much
 #define LINE_BOOST_STEP	0x0100u
 void d890uv_line_boost(bool on)
 {
-	if (keyed && tx_line && tx_drive != 0) {
+	if (keyed && tx_line && tx_drive != 0 && !tx_wide) {
 		wx4818n_tx_drive(&wx[0], on ? (uint16_t)(tx_drive + LINE_BOOST_STEP) : tx_drive, tx_lvl);
 	}
 }
