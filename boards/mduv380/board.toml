@@ -49,13 +49,11 @@ values = [
 	{ id = "10w", title = "10 W", text = "MD-UV390 Plus 10 W", board_name = "MD-UV380 10W", stock_pattern = "10W .*" },
 ]
 
-# The Chinese image beside Spanish: the 160 px class moves its words up to 8x16 while a wide language is in use, and
-# the 720 KB region has room for both once satellite tracking, NXDN and SNMP are left out, beside YSF (boards/mduv380/config.mk,
-# docs/spec/ui.md 2.5). ci's maximal build skips both
-# switches; this extra builds them
+# This extra builds Chinese beside Spanish. To fit the 720 KB app region, it uses LTO for third-party code and
+# leaves out satellite tracking, the GPS sky view, NXDN and SNMP.
 [ci]
 extra = [
-	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n"] },
+	{ name = "chinese", make = ["CONFIG_LANG_ZH=y", "CONFIG_LANG_DEFAULT_ZH=y", "CONFIG_SATELLITE_TLE=n", "CONFIG_GPS_SKY=n", "CONFIG_NXDN=n", "CONFIG_SNMP=n", "LTO_3P=1"] },
 ]
 
 [flash]
