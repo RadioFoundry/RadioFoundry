@@ -107,14 +107,14 @@ rule, and that the load lies in IRAM, before it sends the image (`check_univ_loa
 | Boot ROM, power-on (all three radios) | 0x10000 (28 blocks of 256 B) | Nothing: the ROM uses no RAM (registers only) | All IRAM is free |
 | DB25-D BL2, power-on | 0x10000 | The BL2 (accepts blocks below 0x4E000) | It is never returned to |
 | GD-88 A or B BL2 | 0x10000 | As the DB25-D's | As the DB25-D's |
-| Running RadioFoundry, DM-32UV, DM-1801 Pro | 0x17000 (span 96 KB) | RadioFoundry, about to be dropped | RadioFoundry is not returned to; the reset restarts it |
-| Running RadioFoundry, DB25-D without DMR | 0x30000 (span 128 KB) | RadioFoundry | Loaded at the run address, no copy |
-| Running RadioFoundry, DB25-D with DMR | 0x1D000 (span 72 KB, codec window) | RadioFoundry | The copy goes up to 0x30000, which does not overlap the source |
+| Running RadioFoundry, DM-32UV, DM-1801 Pro | 0x44000 (span 80 KB, codec window) | RadioFoundry, about to be dropped | RadioFoundry is not returned to; the reset restarts it |
+| Running RadioFoundry, DB25-D with or without DMR | 0x45000 (span 76 KB, codec window) | RadioFoundry | The copy goes down to 0x30000, which does not overlap the source |
 | Stock DB25-D 018, console | 0x54000 (window 0x54000-0x58000) | Stock: data and .bss to 0x525E0, interrupt stack to 0x535E0, heap to 0x53DE0 | The window is above the heap; the copy target was stock .bss, unused once the stub has masked interrupts |
 | Stock DB25-D 020, console | 0x54000 (same window) | Stock: data and .bss to 0x4F150, interrupt stack to 0x50150, heap to 0x50950 | As for 018 |
 
-Why 0x30000: it is the one address every route can reach without moving anything still in use. Running RadioFoundry
-spans start at 0x17000, 0x1D000 or 0x30000 and all cover 0x30000-0x37978. The ROM and the BL2 leave all IRAM free. A
+Why 0x30000: it is the one address every route can reach without moving anything still in use. RadioFoundry's
+spans start at 0x44000 or 0x45000, above 0x30000-0x37DD0: the copy there overwrites RadioFoundry's own RAM, which is not
+used again after the jump. The ROM and the BL2 leave all IRAM free. A
 DB25-D on its factory firmware keeps nothing the stub needs once interrupts are off, and the only part of the stub that
 must sit in free RAM while the factory firmware still runs is the 7,004-byte image, which fits the 16 KB above 018's
 heap. Placing .bss and stack at the run address and not after the load address means no route has to assume free RAM
