@@ -134,13 +134,18 @@ old default of 1 and played every DMR call silent (bench speech: peak 6 with 1, 
 **14.17 The repeater keys after a PI header, not before.** A repeater that keys 90 ms after the first voice LC header
 hears the PI header while it sends, and the info bytes can come out wrong (14.1). The key ID and MI are nowhere else in
 the repeater, so the repeat had no PI header, burst F named no key, and a receiver hearing only the repeat had to join
-as a late entry. On an HR_C7000 the call also lost its first 0.7-0.8 s of voice after such a PI header
-([modem-hrc7000.md](../modem-hrc7000.md) 5.3). Rule: a voice LC header with the privacy bit in its service options is
-held, and the repeater keys at the PI header, or at the first voice burst if no PI header was read, or 360 ms after the
-header if neither came (`SFR_PI_HOLD_MS`). A repeater in its hang time stops sending for it. The call then goes out
-later than 90 ms, so a lost burst must keep its slot: bursts waiting in the queue would close up, and a receiver counts
-the superframe on and decrypts with the wrong part of the keystream. Clear calls and calls heard from the middle are
-not held.
+as a late entry. Rule: a voice LC header with the privacy bit in its service options is held, and the repeater keys at
+the PI header, or at the first voice burst if no PI header was read, or 240 ms after the last header if neither came
+(`SFR_PI_HOLD_MS`), 1 s after the first at most. A repeater in its hang time stops sending for it. Three things follow:
+
+- The call goes out later than 90 ms, so a lost burst must keep its slot. Bursts waiting in the queue would close up,
+  and a receiver counts the superframe on and decrypts with the wrong part of the keystream.
+- Our copy is up to 210 ms old when the same voice can come again (silence, a keystream that restarts at each
+  superframe), so the echo rule (14.2) leaves a voice burst that comes in its turn alone.
+- The voice starts after the repeater has keyed, with no header heard while it sends. An HR_C7000 needs its
+  voice-access flag from the first listen slot on ([modem-hrc7000.md](../modem-hrc7000.md) 5.3), or about 1 s is lost.
+
+Clear calls, calls heard from the middle and a repeat through a second transmitter (`tx_split`) are not held.
 
 **14.18 A receiver that settles after each of our bursts** costs a repeater about one voice frame in seven of every
 call. Clear voice hides it: the frames are concealed. Rule: check a repeater with the voice frames lost and an encrypted

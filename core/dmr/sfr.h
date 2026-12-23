@@ -52,7 +52,8 @@ typedef enum
 #define SFR_QUEUE_SIZE				16			// bursts waiting for the outbound slot (repeats and network)
 #define SFR_REPEAT_DELAY_MS			90			// the HR-C6000 can't repeat in the next slot: the one after, 90 ms later
 #define SFR_DATA_HOLD_GAP_MS		130U		// a held data call (sfrEngine_t.rfHold) is over after this long without a burst
-#define SFR_PI_HOLD_MS				360U		// a voice header waits this long at most for the PI header (sfrEngine_t.rfPiHold)
+#define SFR_PI_HOLD_MS				240U		// a held voice call (sfrEngine_t.rfPiHold) starts this long after its last header
+#define SFR_PI_HOLD_MAX_MS			1000U		// or after its first one: senders repeat it for up to 600 ms
 
 // Channel codeplug encoding (the CPS doesn't know these; set on the radio, Channel details):
 //   flag 1 (offset 0x26) bit 0x02: SFR set for this channel (the other two bytes are only read with it)
@@ -210,7 +211,11 @@ typedef struct
 	bool        rfHold;			// a data call (CSBK, data header, blocks) being heard: not sent until it's over, so it's
 								// heard with the repeater not keyed (its receiver reports bit errors while it sends)
 	bool        rfPiHold;		// an encrypted call's voice header heard, its PI header not yet: nothing sent until then
-	bool        rfLate;			// such a call goes out later than 90 ms: a burst lost in it keeps its slot (txSkipped)
+	bool        rfHeld;			// the call was held so: it goes out later than 90 ms
+	bool        rfSpoke;		// voice heard since the call's last voice header
+	bool        rfClean;		// set by the glue: heard as well while the repeater sends (no rfPiHold)
+	uint8_t     rfTail;			// bursts of the calls before it still in the queue: sent first
+	uint32_t    rfHoldMs;		// start of rfPiHold
 	bool        noDataHold;		// set by the glue: data calls repeated as they're heard, 90 ms later (no rfHold)
 
 	// The network stream (hotspot)
@@ -224,8 +229,9 @@ typedef struct
 	uint32_t    lastTrafficMs;	// start of the current hang: the last queued traffic burst sent
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
-	uint8_t     txNext;			// rfLate: the call's next voice burst (0-5)
-	uint8_t     txSkipped;		// rfLate: slots left empty since its last burst
+	bool        txLate;			// the call being sent was held: a burst lost in it keeps its slot
+	uint8_t     txNext;			// txLate: its next voice burst (0-5)
+	uint8_t     txSkipped;		// txLate: slots left empty since its last burst
 	bool        hangVoice;		// the last traffic was voice with a known LC: repeat its terminator through the hang
 } sfrEngine_t;
 
@@ -238,12 +244,20 @@ void          sfrEngineFlush(sfrEngine_t *e);// drop everything queued, the call
 // Keyed only for the hang time (nothing queued, no call, no network stream): unkeyed now, true if it was. A data call
 // starting on the inbound slot is heard better with the repeater not sending
 bool          sfrEngineEndHang(sfrEngine_t *e);
+// A voice burst of a held call in its turn: the caller's, though our late copy of the same one can be 150 ms old
+bool          sfrEngineRfInTurn(const sfrEngine_t *e, const sfrBurst_t *b, uint32_t nowMs);
 sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *out);
 uint8_t       sfrEngineSpace(const sfrEngine_t *e);
 
 static inline bool sfrEngineRfBusy(const sfrEngine_t *e)
 {
 	return e->rfBusy;
+}
+
+// A call is being heard with the repeater not sending
+static inline bool sfrEngineHolding(const sfrEngine_t *e)
+{
+	return (e->rfHold || e->rfPiHold) && (e->rfTail == 0);
 }
 
 // Keyed for the hang time only

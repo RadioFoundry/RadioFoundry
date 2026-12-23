@@ -49,11 +49,6 @@ static inline uint8_t hrc_voice_seq_by_count(bool timing, uint32_t tick, const h
 	if (last_no && sum == s->sum) {
 		return HRC_VOICE_SEQ_STALE;
 	}
-	// A burst A the modem found by its sync: a count started or run on wrongly (A's sync missed, a gap) ends here. A
-	// number left over from an A comes right after it
-	if (*index == 0u && s->last != 0u && s->last != HRC_VOICE_INDEX_UNKNOWN) {
-		return s->next != 0u ? HRC_VOICE_SEQ_JUMP : 0u;
-	}
 	// A fresh payload one frame after F can still carry F's status when the modem misses A's sync.
 	bool wrap = s->last == 5u && gap == 2u && sum != s->sum;
 	// Count across A only on that next frame, never extrapolate it across a gap.

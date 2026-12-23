@@ -286,12 +286,10 @@ void sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg)
 	sfrDedupReset(&e->rfDedup);
 }
 
-static void piHoldEnd(sfrEngine_t *e)
+bool sfrEngineRfInTurn(const sfrEngine_t *e, const sfrBurst_t *b, uint32_t nowMs)
 {
-	e->rfPiHold = false;
-	e->rfLate = true;
-	e->txNext = 0;
-	e->txSkipped = 0;
+	return e->rfCall && e->rfHeld && (b->kind == SFR_BURST_VOICE) && (e->rfDedup.lastSeq >= 0) &&
+			(b->type == (((uint32_t)e->rfDedup.lastSeq + ((nowMs - e->rfDedup.lastMs + 30) / 60)) % 6));
 }
 
 // A burst heard on the inbound slot (repeater roles). cc: its color code, sync: its sync type (sfrSync_t)
@@ -339,10 +337,35 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		// A data call (CSBK, data header) is held until it's over: heard while the repeater sends, its bursts came
 		// out with bit errors (on-air test 17: every CSBK and data header heard keyed failed its CRC)
 		e->rfHold = !e->noDataHold && !isVoiceCallBurst(b);
-		// An encrypted call is held until its PI header, which is sent once: heard while the repeater sends, it often had
-		// bit errors, and an HR_C7000 then lost the call's first 0.8 s (gotchas 14.17)
-		e->rfPiHold = header && ((b->payload[2] & DMR_SVC_PRIVACY) != 0);
-		e->rfLate = false;
+		e->rfPiHold = false;
+		e->rfHeld = false;
+		e->rfSpoke = false;
+		e->rfTail = e->count;
+	}
+
+	// An encrypted call is held until its PI header, which is sent once: heard while the repeater sends, it often had
+	// bit errors, and an HR_C7000 then lost the call's first 0.8 s (gotchas 14.17). Also after a CSBK, or keyed again
+	// after a terminator that was missed
+	bool again = e->rfSpoke && ((nowMs - e->rfLastMs) > 90);
+	bool holdStart = header && ((b->payload[2] & DMR_SVC_PRIVACY) != 0) && !e->rfClean && (newCall || e->rfHold || again);
+
+	if (holdStart)
+	{
+		if (again)
+		{
+			e->rfTail = e->count;
+		}
+		e->rfPiHold = true;
+		e->rfHeld = true;
+		e->rfHoldMs = nowMs;
+	}
+	if (e->rfTail == 0)
+	{
+		e->txLate = e->rfHeld;
+	}
+	if (header || (b->kind == SFR_BURST_VOICE))
+	{
+		e->rfSpoke = !header;
 	}
 
 	if (isVoiceCallBurst(b))
@@ -373,13 +396,13 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		sfrDedupReset(&e->rfDedup);
 	}
 
-	if (e->rfPiHold && !newCall)
+	if (e->rfPiHold && !holdStart)
 	{
 		if (header)
 		{
 			return SFR_RX_REPEATED;// one header goes out: the others would only add to the delay
 		}
-		piHoldEnd(e);// the PI header, or the voice of a call that has none or whose PI header wasn't read
+		e->rfPiHold = false;// the PI header, or the voice of a call that has none or whose PI header wasn't read
 	}
 
 	if (!queuePush(e, b))
@@ -476,6 +499,8 @@ void sfrEngineFlush(sfrEngine_t *e)
 {
 	e->head = 0;
 	e->count = 0;
+	e->rfTail = 0;
+	e->txLate = e->rfHeld;
 }
 
 bool sfrEngineEndHang(sfrEngine_t *e)
@@ -511,12 +536,12 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		e->rfHold = false;
 	}
 
-	if (e->rfPiHold && (!e->rfCall || ((nowMs - e->rfStartMs) > SFR_PI_HOLD_MS)))
+	if (e->rfPiHold && (((nowMs - e->rfLastMs) > SFR_PI_HOLD_MS) || ((nowMs - e->rfHoldMs) > SFR_PI_HOLD_MAX_MS)))
 	{
-		piHoldEnd(e);
+		e->rfPiHold = false;
 	}
 
-	if (e->rfHold || e->rfPiHold)
+	if (sfrEngineHolding(e))
 	{
 		if (e->keyed)
 		{
@@ -539,15 +564,22 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
 
 		// Bursts wait in the queue: one lost before this one would close up, and the receivers count the superframe on
-		if (e->rfLate && (origin == 0) && (b->kind == SFR_BURST_VOICE))
+		if (e->txLate && (origin == 0))
 		{
-			if (e->txSkipped < ((b->type + 6 - e->txNext) % 6))
+			if ((b->kind == SFR_BURST_VOICE) && (e->txSkipped < ((b->type + 6 - e->txNext) % 6)))
 			{
 				e->txSkipped++;
 				return SFR_TX_IDLE;
 			}
-			e->txNext = (b->type + 1) % 6;
+			e->txNext = (b->kind == SFR_BURST_VOICE) ? (b->type + 1) % 6 : 0;
 			e->txSkipped = 0;
+		}
+
+		bool tail = (origin == 0) && (e->rfTail != 0);// a call's before the one being heard
+
+		if (tail && (--e->rfTail == 0))
+		{
+			e->txLate = e->rfHeld;
 		}
 
 		memcpy(out, b, sizeof(sfrBurst_t));
@@ -556,7 +588,10 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 
 		if (out->kind == SFR_BURST_VOICE)
 		{
-			memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			if (!tail)
+			{
+				memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+			}
 			e->txLcOrigin = origin;
 			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
 		}
@@ -572,7 +607,7 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		}
 
 		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time
-		if ((origin == 0) && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))
+		if ((origin == 0) && !tail && (out->kind == SFR_BURST_DATA) && (out->type == DMR_TYPE_TERMINATOR_LC))
 		{
 			e->rfCall = false;
 			e->rfBusy = false;

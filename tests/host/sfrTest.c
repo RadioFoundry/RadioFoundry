@@ -826,15 +826,15 @@ static void privacyCase(const char *what, bool privacy, bool hang, const char *t
 		if (c != '.')
 		{
 			b = (v != NULL) ? voice((uint8_t)(v - VOICE), (uint8_t)n) :
-				data((c == 'H') ? DMR_TYPE_VOICE_LC_HEADER : (c == 'P') ? DMR_TYPE_PI_HEADER : DMR_TYPE_TERMINATOR_LC,
-				     (c == 'P') ? NULL : lc);
+				data((c == 'H') ? DMR_TYPE_VOICE_LC_HEADER : (c == 'P') ? DMR_TYPE_PI_HEADER : (c == 'C') ? DMR_TYPE_CSBK :
+				     DMR_TYPE_TERMINATOR_LC, (c == 'P' || c == 'C') ? NULL : lc);
 			CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now) == SFR_RX_REPEATED, "%s: burst %u", what, (unsigned)n);
 		}
 		switch (sfrEngineOutboundSlot(&e, now + 30, &out))
 		{
 			case SFR_TX_BURST:
 				got[n] = (out.kind == SFR_BURST_VOICE) ? VOICE[out.type] : (out.type == DMR_TYPE_VOICE_LC_HEADER) ? 'H' :
-					(out.type == DMR_TYPE_PI_HEADER) ? 'P' : 'T';
+					(out.type == DMR_TYPE_PI_HEADER) ? 'P' : (out.type == DMR_TYPE_CSBK) ? 'C' : 'T';
 				break;
 			case SFR_TX_IDLE:
 				got[n] = '-';
@@ -862,8 +862,13 @@ static void testPrivacyHold(void)
 	privacyCase("the last burst but one lost", true, false, "HHHPabcdefabc.eT", "...HPabcdefabc-eT");
 	privacyCase("a second header only", true, false, ".HHPabcdefT", "...HPabcdefT");
 	privacyCase("first heard at the PI header", true, false, "PabcdefT", "PabcdefT");
-	privacyCase("headers only", true, false, "HHHHHHHHHabcT", "......HHHabcT");
-	privacyCase("one header, then nothing", true, false, "H", "......HTT");
+	privacyCase("headers only", true, false, "HHHHHHHHHabcT", ".........HabcT");
+	privacyCase("one header, then nothing", true, false, "H", "....H-T");
+	privacyCase("eight headers", true, false, "HHHHHHHHPabcdefT", "........HPabcdefT");
+	privacyCase("headers without end", true, false, "HHHHHHHHHHHHHHHHHHHH", ".................HHH");
+	privacyCase("a CSBK first", true, false, "CHHPabcdefT", "...CHPabcdefT");
+	privacyCase("again, the terminator lost", true, false, "HPabcdef...HHPabcT", ".HPabcdef--E.HPabcT");
+	privacyCase("again, before the tail is out", true, false, "HPabcdefTHHPabcT", ".HPabcdefTEHPabcTT");
 	privacyCase("in the hang of a call", true, true, "HHHPabcdefT", "E..HPabcdefT");
 	privacyCase("a clear one in the hang", false, true, "HHHabcdefT", "HHHabcdefT");
 }

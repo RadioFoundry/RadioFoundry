@@ -988,6 +988,48 @@ static void test_encrypted_call(void)
 	}
 }
 
+// An encrypted call held through a long header run, the beacon due meanwhile: nothing is sent before the PI header. Its
+// silence is the same voice in each superframe (basic privacy), and our copy goes out late enough to look like an echo
+static void test_held_call(void)
+{
+	hotspot_sfr_view_t v;
+	uint8_t pi[12] = { 0x25, 0x10, 1, 0x12, 0x34, 0x56, 0x78, 0x00, 0x00, 0x09 }, lc[9];
+
+	dmr_crc16_append(pi, DMR_CRC_MASK_PI);
+	memcpy(lc, LC1, 9);
+	lc[2] = DMR_SVC_PRIVACY;
+	reset_world();
+	hotspot_sfr_set_beacon(10, 2);
+	host(MMDVM_GET_VERSION, NULL, 0);
+	configure(false, 1);
+	set_freq(438500000, 438500000);
+	slots(325);	// the beacon is due in test_beacon's slots 320 to 340
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.tx_beacons == 0);
+	for (int h = 0; h < 8; h++) {
+		rx_lc(DMR_BURST_VOICE_LC_HEADER, lc, 1, DMR_SYNC_TS1);
+		rx_then_wait();
+	}
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.tx_beacons == 0 && v.stats.tx_starts == 0);
+	dmr_burst_t b = { .kind = DMR_BURST_PI_HEADER, .sync = DMR_SYNC_TS1, .cc = 1, .ts = 1, .crc_ok = true,
+			  .in_step = true, .len = 12, .rssi_dbm = -80 };
+
+	memcpy(b.payload, pi, 12);
+	sim_rx(&b);
+	rx_then_wait();
+	for (int k = 0; k < 24; k++) {
+		rx_voice((uint8_t)(k % 6), 0x20, lc, 1);
+		rx_then_wait();
+	}
+	rx_lc(DMR_BURST_TERMINATOR_LC, lc, 1, DMR_SYNC_TS1);
+	slots(12);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_echo == 0 && v.stats.tx_starts == 1);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 24);
+	hotspot_sfr_set_beacon(0, 2);
+}
+
 int main(void)
 {
 	test_trigger();
@@ -1003,6 +1045,7 @@ int main(void)
 	test_echo_and_late_entry();
 	test_vendor();
 	test_beacon();
+	test_held_call();
 	printf("# " SUITE ": %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;
 }

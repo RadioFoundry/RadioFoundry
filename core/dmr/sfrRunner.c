@@ -237,8 +237,8 @@ static bool has_placeholder(const sfrRunner_t *r)
 // goes out 90 ms after the inbound burst (gotchas 14.3) instead of behind them
 static void fill_gaps(sfrRunner_t *r, uint32_t now_ms)
 {
-	// Not in a call that goes out later (rfLate): its placeholders are the slots of lost bursts
-	while ((r->modem->tx_fill != NULL) && !r->eng.rfLate && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0) && has_placeholder(r)) {
+	// Not in a call that was held (txLate): its placeholders are the slots of lost bursts
+	while ((r->modem->tx_fill != NULL) && !r->eng.txLate && (r->state == SFR_RUN_KEYED) && (r->eng.count > 0) && has_placeholder(r)) {
 		sfrBurst_t b;
 		dmr_tx_burst_t t;
 
@@ -297,7 +297,7 @@ static void try_key(sfrRunner_t *r, uint32_t now_ms)
 		sfrTxAction_t a = sfrEngineOutboundSlot(&r->eng, now_ms, &r->pending_burst);
 
 		if ((a != SFR_TX_BURST) && (a != SFR_TX_IDLE)) {
-			if ((r->beacon_ms == 0U) || !due(now_ms, r->beacon_next) || r->eng.rfHold) {
+			if ((r->beacon_ms == 0U) || !due(now_ms, r->beacon_next) || sfrEngineHolding(&r->eng)) {
 				return;
 			}
 			// Nothing to repeat and the beacon is due: idle bursts for its duration
@@ -495,8 +495,9 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 	bool lc_copy = r->eng.rfCall && (s.kind == SFR_BURST_DATA) &&
 		       ((s.type == DMR_TYPE_VOICE_LC_HEADER) || (s.type == DMR_TYPE_TERMINATOR_LC));
 	// The echo is the sending chip's (gotchas 14.2): with a second transmitter (tx_split) the receiving one sends nothing,
-	// and its repeat runs late enough that a call of silence matched its own copy from the superframe before
-	if (!lc_copy && !split_now(r) && is_echo(r, &s, now_ms)) {
+	// and its repeat runs late enough that a call of silence matched its own copy from the superframe before. So does a held call's, in its turn
+	r->eng.rfClean = split_now(r);
+	if (!lc_copy && !r->eng.rfClean && !sfrEngineRfInTurn(&r->eng, &s, now_ms) && is_echo(r, &s, now_ms)) {
 		r->stats.rx_echo++;
 		return;
 	}
@@ -625,7 +626,7 @@ uint8_t sfrRunnerSpace(const sfrRunner_t *r)
 bool sfrRunnerTransmitting(const sfrRunner_t *r)
 {
 	return (r->state == SFR_RUN_KEYED) || (r->state == SFR_RUN_ENDING) || r->pending ||
-	       ((r->state == SFR_RUN_IDLE) && (r->eng.count > 0) && !r->eng.rfHold);
+	       ((r->state == SFR_RUN_IDLE) && (r->eng.count > 0) && !sfrEngineHolding(&r->eng));
 }
 
 bool sfrRunnerInboundBusy(const sfrRunner_t *r)
