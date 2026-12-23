@@ -1858,8 +1858,11 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				}
 				if ((p->dataType != 0) && (burst->dataType != p->dataType))
 				{
+					if (p->dpf == DMR_DPF_CONFIRMED)
+					{
+						return DMR_DATA_RX_NONE;// noise read as a block: what is missing is asked for
+					}
 					rxCollecting = false;
-					cnf.held = false;
 					return DMR_DATA_RX_ERROR;
 				}
 				p->dataType = burst->dataType;

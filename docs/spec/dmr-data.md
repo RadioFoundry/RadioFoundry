@@ -631,6 +631,8 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
   flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP and N(S)).
   Every block good and the CRC-32 wrong: a NACK (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before
   the header's count (lost bursts): the selective ACK 300 ms after the last one.
+- A block at another rate than the packet's is noise read as a block (common right after a transmission ends) and is
+  ignored: it doesn't end the packet.
 - A selective retry for a packet we don't hold (another packet came between): a NACK, so the sender sends it whole.
 - The packet again with the N(S) and the data (a 16-bit fold of its CRC-32) we ACKed last from that radio, within
   20 s of the last copy: ACKed, not passed on (`ip.rx_duplicates`). The standard keys on N(S) alone; BrandMeister

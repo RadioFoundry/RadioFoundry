@@ -560,7 +560,7 @@ static void testResponseRate34Rejected(void)
 	CHECK(feed(bursts, 2) == DMR_DATA_RX_ERROR);
 }
 
-static void testMixedBlockRatesRejected(void)
+static void testMixedBlockRates(void)
 {
 	uint8_t data[20] = { 0 };
 	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
@@ -572,9 +572,16 @@ static void testMixedBlockRatesRejected(void)
 
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, sizeof(data), DMR_TYPE_RATE_1_2, 0, true, 0, 0, bursts,
 								DMR_DATA_MAX_BURSTS);
-	bursts[n - 1].dataType = DMR_TYPE_RATE_3_4;
-	bursts[n - 1].length = 18;
-	CHECK(feed(bursts, n) == DMR_DATA_RX_ERROR);
+	// Confirmed: a block of another rate is noise. The packet goes on without it, and a block it stood for is asked for
+	dmrBurst_t noise = { .dataType = DMR_TYPE_RATE_3_4, .length = 18, .flags = DMR_BURST_FLAG_RX_CRC_ERROR };
+	uint8_t flags[8];
+	CHECK(n == 4 && feed(bursts, 2) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) == DMR_DATA_RX_NONE);
+	CHECK(dmrDataRxBurst(&bursts[2]) == DMR_DATA_RX_NONE && dmrDataRxBurst(&bursts[3]) == DMR_DATA_RX_PACKET);
+	CHECK(feed(bursts, 2) == DMR_DATA_RX_NONE && dmrDataRxBurst(&bursts[3]) == DMR_DATA_RX_NONE);
+	CHECK(dmrDataRxBurst(&noise) == DMR_DATA_RX_NONE && dmrDataRxConfirmedActive());
+	CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+	dmrDataRxRetryFlags(flags);
+	CHECK((flags[0] & 0x07) == 0x05);
 }
 
 // Compressed UDP/IPv4 headers (SAP 3) on transmit, read back by the receive decoder. The vectors here and in
@@ -1620,7 +1627,7 @@ int main(void)
 	testRadioCheckForms();
 	testConfirmedRx();
 	testResponseRate34Rejected();
-	testMixedBlockRatesRejected();
+	testMixedBlockRates();
 	testSap3();
 	testIpAddresses();
 	testCRC9();
