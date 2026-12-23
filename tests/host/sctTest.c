@@ -2766,6 +2766,85 @@ static void test_dmr_rx_mbc_cont(void)
 	CHECK(ev_bursts[0].payload[10] == (crc >> 8) && ev_bursts[0].payload[11] == (crc & 0xFF));
 }
 
+// A chip locked to noise or a wrong sync reports slots it never verifies, random color codes and failed frames, with
+// the board's carrier steady: only a restart gets it out, so those reports don't put the re-arm off. What a healthy
+// channel reports does, and in direct mode any report does (a sender with BS sync has no CACH to verify)
+static void test_dmr_carrier_false_lock(void)
+{
+	static const struct {
+		const char *name;
+		bool repeater;
+		uint8_t slot;		// DMR_SLOT_FOUND each time, 0 none
+		uint8_t cc;		// the color code reported, 0xFF: 13 others and ours in turn, 0xFE none
+		uint8_t frame;		// a CSBK's flags, 0xFF none
+		bool restarts;
+	} c[] = {
+		{ "unverified slots", true, SCT_SLOT_BS, 0xFE, 0xFF, true },
+		{ "unverified slots, random color codes", true, SCT_SLOT_BS, 0xFF, 0xFF, true },
+		{ "failed frames after our color code", true, SCT_SLOT_BS, 0xFF, SCT_PROP_BAD, true },
+		{ "our color code", true, SCT_SLOT_BS, 2, 0xFF, false },
+		{ "good frames", true, 0, 0xFE, 0, false },
+		{ "verified slots", true, SCT_SLOT_BS | SCT_SLOT_VERIFIED, 0xFE, 0xFF, false },
+		{ "direct mode, BS sync", false, SCT_SLOT_BS, 0xFE, 0xFF, false },
+	};
+
+	for (unsigned i = 0; i < sizeof(c) / sizeof(c[0]); i++) {
+		dmr_config_t cfg = { .own_id = 1234567, .cc = 2, .access = DMR_ACCESS_IMPOLITE, .repeater = c[i].repeater };
+		sct_dmr_stats_t st;
+		unsigned k = 0;
+
+		sct_dmr_init(&port);
+		nsent = nev = 0;
+		fake_now = 0;
+		CHECK(m->start(&cfg, on_event, NULL));
+		answer_start(10);
+		m->set_cc_filter(2);
+		sct_dmr_poll(1000);
+		sct_dmr_carrier(2);
+		for (uint32_t t = 1005; t < 21000; t += 5) {
+			if (t % 60 == 0) {
+				uint8_t b[24] = { 0 };
+				uint8_t n = 0;
+
+				if (c[i].cc != 0xFE) {
+					uint8_t cc = c[i].cc == 0xFF ? (uint8_t)(2 + k % 14) : c[i].cc;
+
+					b[n++] = SCT_F_DMR_SLOT_TYPE;
+					b[n++] = (uint8_t)(cc << 4 | DMR_BURST_CSBK);
+				}
+				if (c[i].slot != 0) {
+					b[n++] = SCT_F_DMR_SLOT_FOUND;
+					b[n++] = c[i].slot;
+				}
+				if (c[i].frame != 0xFF) {
+					b[n++] = 0x43;
+					b[n++] = (uint8_t)(DMR_BURST_CSBK | c[i].frame);
+					b[n++] = 10;
+					n = (uint8_t)(n + 10);
+				}
+				nsent = nev = 0;
+				if (c[i].name[0] == 'g' && k == 0) {	// good frames: their color code came once
+					uint8_t cc[2] = { SCT_F_DMR_CC, 2 };
+
+					chip_packet(cc, 2, 0x30, t);
+				}
+				chip_packet(b, n, 0x30, t);
+				k++;
+			}
+			nsent = 0;
+			sct_dmr_carrier(2);
+			sct_dmr_poll(t);
+		}
+		sct_dmr_get_stats(&st);
+		// About every SCT_DMR_CR_REARM_MS, not faster
+		bool ok = c[i].restarts ? st.carrier_rearms >= 7 && st.carrier_rearms <= 10 : st.carrier_rearms == 0;
+
+		if (!ok)
+			printf("%s: %u restarts in 20 s\n", c[i].name, (unsigned)st.carrier_rearms);
+		CHECK(ok);
+	}
+}
+
 // A UDT's last block comes with its CRC zeroed: rebuilt over all its blocks, so the stack's check passes. Both slots at
 // once, a failed or missing block, a CRC the chip left in place and blocks of other packets
 static void udt_send(uint8_t slot2, uint8_t kind, uint8_t flag, const uint8_t *d, uint8_t n, uint32_t t)
@@ -6371,6 +6450,7 @@ int main(void)
 	test_dmr_rx();
 	test_dmr_rx_mbc_cont();
 	test_dmr_rx_udt_crc();
+	test_dmr_carrier_false_lock();
 	test_dmr_rx_bad_crc();
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();

@@ -171,7 +171,8 @@ static struct {
 	bool cr_blind;		// that ready went out with no carrier seen since
 	bool cr_late;		// a carrier came up SCT_DMR_CR_LATE_MS or more after it: lost, then ready
 	uint32_t cr_due;
-	uint32_t cr_heard;	// the chip last reported a sync, a slot or a frame, or CARRIER_READY last said ready
+	uint32_t cr_heard;	// the chip last reported something that proves reception (cr_proof), or CARRIER_READY last said ready
+	bool cr_cc_ours;	// the last color code reported was ours
 
 	uint8_t option[5];	// DMR_CALL_OPTION: the port's, unless a bench poke changed a byte
 	bool entered;		// the port's enter ran and its leave hasn't since (chip_enter)
@@ -1240,6 +1241,27 @@ static void rx_voice_step(void)
 	}
 }
 
+// Something heard, for the re-arm (SCT_DMR_CR_REARM_MS). On a repeater channel only what a chip locked to noise or to
+// a wrong sync doesn't also report: its unverified slots, failed frames and random color codes put the re-arm off for
+// good, and the radio stayed deaf on a good signal
+static void cr_proof(bool sure)
+{
+	if (sure || !s.cfg.repeater)
+		s.cr_heard = s.now;
+}
+
+// A color code reported (rx_cc). One in 16 random ones is ours, so only two in a row are proof
+static void rx_cc_heard(void)
+{
+	bool ours = cc_heard(s.rx_cc);
+
+	if (ours) {
+		s.cr_decoded = s.now;
+		cr_proof(s.cr_cc_ours);
+	}
+	s.cr_cc_ours = ours;
+}
+
 static void rx_slot_found(uint8_t v)
 {
 	s.st.last_slot_found = v;
@@ -1840,24 +1862,25 @@ static void packet(const uint8_t *pkt, uint16_t len, uint32_t now_ms)
 		switch (id) {
 		case SCT_F_DMR_CC:
 			s.rx_cc = d[0] & 0x0F;
-			if (cc_heard(s.rx_cc))
-				s.cr_heard = s.cr_decoded = now_ms;
+			rx_cc_heard();
 			break;
 		case SCT_F_DMR_SLOT_TYPE:
 			s.rx_cc = d[0] >> 4;
-			if (cc_heard(s.rx_cc))
-				s.cr_heard = s.cr_decoded = now_ms;
+			rx_cc_heard();
 			break;
 		case SCT_F_DMR_SLOT_FOUND:
-			s.cr_heard = s.cr_decoded = now_ms;
+			s.cr_decoded = now_ms;
+			cr_proof((d[0] & SCT_SLOT_VERIFIED) != 0);
 			rx_slot_found(d[0]);
 			break;
 		case SCT_F_NEW_EVENT:
 			rx_event(d[0]);
 			break;
 		case SCT_F_DATA_FRAME:
-			if (cc_heard(s.rx_cc))
-				s.cr_heard = s.cr_decoded = now_ms;
+			if (cc_heard(s.rx_cc)) {
+				s.cr_decoded = now_ms;
+				cr_proof((d[0] & SCT_PROP_BAD) == 0);
+			}
 			if (s.tx == TX_IDLE)
 				rx_frame(d, n);
 			break;
