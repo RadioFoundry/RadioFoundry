@@ -1938,7 +1938,7 @@ export function writeView() {
 		S().chain = null;
 		return routes.iapBothView();
 	}
-	if (S().c7) S().c7.oneWritten = false;	// this installation has one part
+	if (S().c7 && S().firmware && !S().firmware.second) S().c7.oneWritten = false;	// this installation has one part
 	const view = inChain("connect") ? connectView() : inChain("check") ? checkView() : writeOne();
 	return view;
 }

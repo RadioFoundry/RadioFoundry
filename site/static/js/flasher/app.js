@@ -903,6 +903,8 @@ async function whileWriting(run) {
 		if (back) back.disabled = held;
 	}
 }
+// a step the backend can't leave half way (a second chip's install after the first's)
+const noBack = () => !!S.radio && !!backend().noBack?.(stepsFor()[S.step]);
 // one chip of two installed, the other one not yet
 const halfInstalled = () => !!S.radio && stepsFor()[S.step] === "write" && !!backend().halfInstalled?.();
 const startOver = async () => {
@@ -917,7 +919,7 @@ const startOver = async () => {
 	location.reload();
 };
 const trail = stepHistory(window, {
-	busy: () => transferring() || halfInstalled(),
+	busy: () => transferring() || noBack(),	// refused where the page shows no Back either
 	show: (place) => {
 		if (!place) return reset();
 		const [task, step] = place.split("/");
@@ -970,7 +972,7 @@ function render() {
 	// no page-wide "stay on this page": each progress bar shows it while its transfer runs (dom.js progressBar), so it
 	// appears once, and only when a transfer is under way
 	app.append(view());
-	S.navBack = S.step > 0 && !(S.radio && backend().noBack?.(step)) ? button("← " + t("flash.back"), () => { S.step--; render(); }) : null;
+	S.navBack = S.step > 0 && !noBack() ? button("← " + t("flash.back"), () => { S.step--; render(); }) : null;
 	app.append(h("div", { class: "nav-bar" },
 		h("div", { class: "nav-back" },
 			// not out of a step the backend can't leave half way (a second chip's install after the first's)
