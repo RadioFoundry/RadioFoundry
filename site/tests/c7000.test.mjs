@@ -34,8 +34,8 @@ test("the GD-88's stub images are patched as stubtool patches them: LEDs, UART, 
 		assert.ok(C.boards[id].stub_board.pair, `${id}: a SoC of a radio with two`);
 		assert.ok(equal(stubFor(C, id, stubs.image), bin(`c7000_stub_${id}.bin`)), id);
 	}
-	assert.deepEqual(ledFor(C, "gd88"), { red: 255, green: 255 });
-	assert.deepEqual(ledFor(C, "gd88b"), { red: 16, green: 49 });
+	assert.deepEqual(ledFor(C, "gd88"), { red: 255, green: 255, look: "yellow" });
+	assert.deepEqual(ledFor(C, "gd88b"), { red: 16, green: 49, look: "yellow" });
 	assert.equal(C.boards.gd88b.stub_board.uart, 0x14090000);
 	assert.deepEqual(C.boards.gd88b.stub_board.bridge, { uart: 0x14090000, mux: [0x11000034, 0x6000] });
 	for (const id of ["dm32", "dm1801pro", "db25d"]) assert.ok(!C.boards[id].stub_board.pair, id);
