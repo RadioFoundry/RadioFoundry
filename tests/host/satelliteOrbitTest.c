@@ -383,6 +383,13 @@ static void test_alpha5_catalog_ids(void)
 			CHECK(!satellite_orbit_init(&orbit, &record));
 		}
 	}
+	// Without its own check, I would decode like J (180000) and O like P (230000).
+	satellite_record_t alias = record_with_id_columns("I0000", "I0000", 180000u);
+	CHECK(!satellite_orbit_init(&orbit, &alias));
+	alias = record_with_id_columns("O0000", "O0000", 230000u);
+	CHECK(!satellite_orbit_init(&orbit, &alias));
+	alias = record_with_id_columns("I9999", "I9999", 189999u);
+	CHECK(!satellite_orbit_init(&orbit, &alias));
 	// "00000" decodes to the 0 that means invalid, and an ID above the Alpha-5 range has no text that matches it.
 	satellite_record_t record = record_with_id_columns("00000", "00000", 0u);
 	CHECK(!satellite_orbit_init(&orbit, &record));

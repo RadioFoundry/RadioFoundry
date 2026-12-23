@@ -32,6 +32,10 @@
 #if SAT_MAX_DATA > (SAT_ENTRY_OFFSET_MASK + 1u)
 #error "Satellite store offsets exceed the compact entry format"
 #endif
+#if SAT_ENTRY_ID_MASK < 339999u || ((SAT_ENTRY_OFFSET_MASK << SAT_ENTRY_OFFSET_SHIFT) & \
+	(SAT_ENTRY_ID_MASK | SAT_ENTRY_NEEDS_ARM)) != 0u
+#error "Satellite store entry fields overlap or cannot hold the highest Alpha-5 catalog ID"
+#endif
 typedef struct {
 	uint32_t catalog_offset;
 	uint32_t epoch;
