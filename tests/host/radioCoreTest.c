@@ -8411,6 +8411,12 @@ static void permit_air(bool (*gate)(bool tx_start))
 		CHECK(gate != NULL && gate(true));
 		run(75);
 		CHECK(gate != NULL && gate(false));
+		run(40);	// the voice path's own first block came a little after the key-up
+		CHECK(gate != NULL && !gate(false));
+		// The converter's first samples only now (a modem that starts it late): the mute holds from them
+		CHECK(gate != NULL && gate(true));
+		run(75);
+		CHECK(gate != NULL && gate(false));
 		run(5);
 		CHECK(gate != NULL && !gate(false));
 		req(RREQ_PTT, 0);

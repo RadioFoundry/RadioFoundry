@@ -1742,7 +1742,8 @@ static bool tx_held(const radio_sm_t *sm)
 	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
-// When the mic path was last switched on (the transmitter keyed or, in the digital modes, armed), for mic_gate
+// When the mic path was last switched on (the transmitter keyed or, in the digital modes, armed) or gave its first
+// samples, whichever came last, for mic_gate
 static volatile uint32_t mic_on_ms;
 
 static void mic_keyed(void)
@@ -9467,6 +9468,9 @@ static bool mic_gate(bool tx_start)
 		return false;
 	}
 #endif
+	if (tx_start) {
+		mic_keyed();	// a modem that starts the converter late: the path settles from its first samples
+	}
 	if (hal_millis() - mic_on_ms < board.radio->mic_settle_ms) {
 		return true;
 	}

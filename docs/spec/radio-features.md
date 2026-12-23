@@ -373,8 +373,8 @@ mode treats them the same way:
   the start of each call. Zeros from a converter that isn't running yet are passed over, so its jump to the rest
   level isn't heard either. A converter that starts in a block's last 10 ms gives its level in the next block. The level is followed with a corner near 20 Hz, and four times as fast while the mic is
   muted.
-- The mic goes to the encoder as silence while its path settles, `hal_radio_t.mic_settle_ms` from the key-up, whether
-  or not a tone played. It is for a board whose key-up switches the mic's path. Speech in that time is lost. It is 0 on
+- The mic goes to the encoder as silence while its path settles, `hal_radio_t.mic_settle_ms` from the key-up or from
+  the first samples, whichever comes last, whether or not a tone played. It is for a board whose key-up switches the mic's path. Speech in that time is lost. It is 0 on
   other boards, which lose nothing.
 - It is silent too while it can still hear a beep (4).
 - The gain and its limiter come last.
