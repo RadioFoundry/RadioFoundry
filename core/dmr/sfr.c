@@ -722,48 +722,23 @@ bool sfrUplinkLost(sfrUplink_t *u, uint32_t nowMs)
 	return false;
 }
 
-// GF(256) multiply, primitive polynomial 0x11D (ETSI TS 102 361-1 B.3.6)
-static uint8_t gfMul(uint8_t a, uint8_t b)
-{
-	uint8_t p = 0;
-
-	while (b != 0)
-	{
-		if (b & 1)
-		{
-			p ^= a;
-		}
-		a = (uint8_t)((a << 1) ^ ((a & 0x80) ? 0x1D : 0x00));
-		b >>= 1;
-	}
-
-	return p;
-}
-
-// RS(12,9): generator x^3 + 14x^2 + 56x + 64, the parity stored highest first and masked
+// RS(12,9), the parity masked, or without its mask
 static bool rs129Ok(const uint8_t *info, uint8_t mask)
 {
-	static const uint8_t POLY[3] = { 64, 56, 14 };
-	uint8_t parity[3] = { 0, 0, 0 };
+	uint8_t p[3];
 
-	for (int i = 0; i < 9; i++)
-	{
-		uint8_t t = info[i] ^ parity[2];
+	dmr_rs129_parity(info, p);
+	uint8_t d = info[9] ^ p[0];
 
-		parity[2] = parity[1] ^ gfMul(POLY[2], t);
-		parity[1] = parity[0] ^ gfMul(POLY[1], t);
-		parity[0] = gfMul(POLY[0], t);
-	}
-
-	return ((info[9] ^ mask) == parity[2]) && ((info[10] ^ mask) == parity[1]) && ((info[11] ^ mask) == parity[0]);
+	return ((d == 0) || (d == mask)) && ((info[10] ^ p[1]) == d) && ((info[11] ^ p[2]) == d);
 }
 
-// CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), masked, stored MSB first
+// CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), stored MSB first, masked or without its mask
 static bool crc16Ok(const uint8_t *info, uint8_t mask)
 {
-	uint16_t crc = (uint16_t)(fec_crc_ccitt(info, 10) ^ ((mask << 8) | mask));
+	uint16_t d = (uint16_t)(fec_crc_ccitt(info, 10) ^ ((info[10] << 8) | info[11]));
 
-	return (info[10] == (crc >> 8)) && (info[11] == (crc & 0xFF));
+	return (d == 0) || (d == mask * 0x101);
 }
 
 // The checksum masked as on air, or without its mask (in case the HR-C6000 takes it off in its RX RAM)
@@ -772,17 +747,17 @@ bool sfrDataBurstCrcOk(uint8_t dataType, const uint8_t *info)
 	switch (dataType)
 	{
 		case DMR_TYPE_VOICE_LC_HEADER:
-			return rs129Ok(info, 0x96) || rs129Ok(info, 0x00);
+			return rs129Ok(info, 0x96);
 		case DMR_TYPE_TERMINATOR_LC:
-			return rs129Ok(info, 0x99) || rs129Ok(info, 0x00);
+			return rs129Ok(info, 0x99);
 		case DMR_TYPE_PI_HEADER:
-			return crc16Ok(info, 0x69) || crc16Ok(info, 0x00);
+			return crc16Ok(info, 0x69);
 		case DMR_TYPE_CSBK:
-			return crc16Ok(info, 0xA5) || crc16Ok(info, 0x00);
+			return crc16Ok(info, 0xA5);
 		case DMR_TYPE_MBC_HEADER:
-			return crc16Ok(info, 0xAA) || crc16Ok(info, 0x00);
+			return crc16Ok(info, 0xAA);
 		case DMR_TYPE_DATA_HEADER:
-			return crc16Ok(info, 0xCC) || crc16Ok(info, 0x00);
+			return crc16Ok(info, 0xCC);
 		default:
 			return true;
 	}
