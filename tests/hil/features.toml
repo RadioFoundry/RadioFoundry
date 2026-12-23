@@ -275,6 +275,12 @@ hardware = "a Bluetooth module with a serial data link"
 spec = "docs/spec/bluetooth.md"
 source = ["drivers/bluetooth/bt_stream.h", "drivers/bluetooth/bt_dev.c", "core/hostlink/hostlink.c"]
 
+[feature.bt_tunnel]
+switch = "BT_TUNNEL"
+hardware = "a Bluetooth module whose UART the board gives (board.bt_uart)"
+spec = "docs/spec/debuglink.md"
+source = ["core/hostlink/bt_tunnel.h", "core/hostlink/bt_tunnel.c", "core/debuglink/debuglink_bt.c"]
+
 [feature.bt01]
 switch = "BT01"
 hardware = "a Bluetooth module (the BT01 speaker microphone pairs with it)"

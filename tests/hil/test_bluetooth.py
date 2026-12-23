@@ -6,11 +6,16 @@ docs/spec/radio-features.md 3.8).
 test_bt_idle runs unattended: a radio with the module has it answer the start-up probe, no PTT is held at rest and few
 bytes are dropped. A radio without one shows it absent and nothing held. test_bt_keys needs a person at the radio
 (--manual) with a Bluetooth hand mic paired: it asks for each of the mic's keys and prints the code the module sends.
-It never asks for PTT: that would transmit."""
+It never asks for PTT: that would transmit.
+
+test_bt_tunnel runs unattended on a radio whose board gives the module's UART (CONFIG_BT_TUNNEL; docs/spec/debuglink.md
+3.32): the module answers through the tunnel, and the debug link works again after it."""
+import re
 import time
 
 import pytest
 
+import rfoundry_debug
 from rfoundry_hil import as_int, skip
 
 PRESSES = 4          # the module's key codes: 01-04
@@ -59,3 +64,25 @@ def test_bt_keys(radio):
         print(f"    code {m['key']:02d}")
         assert m["ptt"] == 0, m
     assert all(1 <= c <= 4 for c in codes), codes
+
+
+@pytest.mark.feature("bt_tunnel")
+def test_bt_tunnel(radio):
+    radio.ensure_awake()
+    try:
+        tunnel = radio.link.bt_tunnel()
+    except rfoundry_debug.DebugLinkError as e:
+        if e.status == rfoundry_debug.ST_UNAVAILABLE:
+            skip("no_hw", "no Bluetooth module's UART on this radio, or firmware without CONFIG_BT_TUNNEL")
+        raise
+    with tunnel as t:
+        t.recv(1.0)                                         # the module starts with the tunnel
+        for _ in range(5):
+            t.send(b"AT+VER?\r\n")
+            answer = t.recv(0.5)
+            if re.search(rb"[\r\n]\+VER", answer):
+                break
+        else:
+            pytest.fail(f"the module didn't answer AT+VER?: {answer!r}")
+    print(f"    {answer!r}")
+    radio.link.ping()
