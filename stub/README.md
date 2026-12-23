@@ -37,6 +37,9 @@ turns it off just before the soft reset, after it writes RadioFoundry's restart-
 embedded with `python3 stub/embed_stub.py stub/stubtool.py UNIV stub_univ.bin`, and the site serves the image from
 `stubtool.py`, never a copy.
 
+CI can't compare this image with its source, as it does for the Cortex-M stubs. Whenever the source changes, rebuild it with
+the compiler `platform/hrc7000/platform.toml` pins and check that the SHA-256 equals `STUB_UNIV_SHA256` in `stubtool.py`.
+
 HELLO v6 also reports the RAM footprint (run address, image length, end of .bss, stack bounds) and the deepest stack use
 so far, measured from a painted stack. `stubtool` prints it as `stub RAM:`.
 

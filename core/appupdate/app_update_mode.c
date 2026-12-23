@@ -8,6 +8,8 @@
 #include <stddef.h>
 #include "board.h"
 #include "hal_time.h"
+#include "app/power_off.h"
+#include "radio/power_switch.h"
 #include "app_update.h"
 #include "app_update_mode.h"
 #include "ui/ui.h"
@@ -50,15 +52,6 @@ static void draw(app_update_status_t status)
 	ui_boot_message(TR(UPDMODE_TITLE, "Update mode"), line);
 }
 
-static void power_off(void)
-{
-	board.display->set_backlight(0);
-	board.power->latch(false);
-	for (;;) {
-		hal_delay_ms(100);	// the supply goes away
-	}
-}
-
 void app_update_mode(void)
 {
 	const hal_app_update_t *t = board.app_update;
@@ -69,6 +62,7 @@ void app_update_mode(void)
 	app_update_init(&engine, t, send);
 	app_update_status_t shown = (staging && port) ? APP_UPDATE_WAITING : APP_UPDATE_FAILED;
 	draw(shown);
+	uint32_t polled_ms = hal_millis();
 	for (;;) {
 		if (port && board.host_port->wait_rx(POLL_MS)) {
 			size_t n;
@@ -83,8 +77,12 @@ void app_update_mode(void)
 			shown = engine.status;
 			draw(shown);
 		}
-		if (!board.power->switch_on()) {
-			power_off();
+		if ((uint32_t)(hal_millis() - polled_ms) >= PWRSW_POLL_MS) {	// received data ends the wait early
+			polled_ms = hal_millis();
+			if (power_switched_off()) {
+				board.display->set_backlight(0);
+				power_latch_off(true);
+			}
 		}
 	}
 }

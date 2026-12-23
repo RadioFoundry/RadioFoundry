@@ -3,8 +3,7 @@
 // AnyTone AT-D890UV power hold, power key, battery and volume knob.
 //
 // PC3 holds the supply on; the radio's bootloader leaves it high, and dropping it turns the radio off. The volume knob's
-// power switch is PA0: low while on, high once the knob is turned off. If the radio stays up anyway after the hold
-// drops, the knob turned on again for a second restarts it. The battery (two Li-ion cells) is read on
+// power switch is PA0: low while on, high once the knob is turned off. The battery (two Li-ion cells) is read on
 // PC1: mV = counts x 13200 / 4096, plus the factory calibration's offset (radio_d890uv.c). The volume knob is a pot on
 // PC2. The LEDs (PE3-PE5) are the radio file's, which knows what the path pins and the LEDs share.
 #include "d890uv.h"
@@ -13,13 +12,7 @@
 #include "config.h"
 #include "hal_time.h"
 #include "power/battery/battery.h"
-#include "app/watchdog.h"
-#include "FreeRTOS.h"
-#include "task.h"
 
-#define OFF_POLL_US		10000u
-#define OFF_WAKE_POLLS		100u	// the knob on again this many polls (1 s) restarts a radio that stayed on
-#define SWITCH_SAMPLES		3u	// readings in a row with the knob off before believing it
 #define BATTERY_SAMPLES		4u
 // The charge estimate's ends: 3.2 V and 4.1 V a cell (no discharge curve measured yet)
 #define BATTERY_EMPTY_MV	6400u
@@ -28,7 +21,6 @@
 #define VOL_MIN			0x78u
 #define VOL_MAX			0xF60u
 
-static uint8_t off_count;
 static battery_avg_t battery;
 static int16_t battery_offset_mv;
 
@@ -46,31 +38,14 @@ void d890uv_battery_offset(int16_t mv)
 	battery_offset_mv = mv;
 }
 
-// The transmitter off, LEDs and backlight off, then the hold released. A radio still running waits for
-// the knob to be off, then on for a second, and restarts. The scheduler stays held, so no task drives the chips
+// LEDs and backlight off, then the hold released. A radio still running is the core's to restart (core/app/power_off.c)
 static void latch(bool on)
 {
-	if (on) {
-		mcu_pin_write(PIN_POWER_HOLD, true);
-		return;
+	if (!on) {
+		d890uv_leds_off();
+		d890uv_backlight(0);
 	}
-	vTaskSuspendAll();
-	board_rf_safe();
-	d890uv_leds_off();
-	d890uv_backlight(0);
-	mcu_pin_write(PIN_POWER_HOLD, false);
-	bool released = false;
-	uint32_t polls = 0;
-	for (;;) {
-		watchdog_kick(hal_millis());	// the idle task never runs here: the hang check counts from this feed
-		hal_delay_us(OFF_POLL_US);
-		if (mcu_pin_read(PIN_POWER_SWITCH)) {
-			released = true;
-			polls = 0;
-		} else if (released && ++polls >= OFF_WAKE_POLLS) {
-			NVIC_SystemReset();
-		}
-	}
+	mcu_pin_write(PIN_POWER_HOLD, on);
 }
 
 static uint32_t battery_read_mv(void)
@@ -105,17 +80,10 @@ static int8_t volume(void)
 	return (int8_t)((v - VOL_MIN) * 100u / (VOL_MAX - VOL_MIN));
 }
 
-// PA0 high = the knob off; a few readings in a row before believing it
-static bool switch_on(void)
+// PA0 high = the knob off. The level now; the core's rule debounces it (radio/power_switch.h)
+static bool switch_off(void)
 {
-	if (mcu_pin_read(PIN_POWER_SWITCH)) {
-		if (off_count < SWITCH_SAMPLES) {
-			off_count++;
-		}
-	} else {
-		off_count = 0;
-	}
-	return off_count < SWITCH_SAMPLES;
+	return mcu_pin_read(PIN_POWER_SWITCH);
 }
 
 const hal_power_t d890uv_power = {
@@ -124,6 +92,6 @@ const hal_power_t d890uv_power = {
 	.battery_mv = battery_mv,
 	.battery_pct = battery_pct,
 	.volume = volume,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = d890uv_led,
 };

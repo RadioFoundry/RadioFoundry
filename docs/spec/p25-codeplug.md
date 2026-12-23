@@ -125,6 +125,7 @@ in the system (0-254). Body: RFSS (1), site (1), 0xFF = not known. Both are for 
 ### 3.2 Control channels
 
 Entries of class 0, flag bit 0 set, group = the site's. Entry order is the hunt order: the first is the primary.
+The radio tries them all, 16 at a time ([p25-trunking.md](p25-trunking.md) 4).
 Body: the channel number (2: identifier in bits 15-12, channel in bits 11-0; 0 = given by frequency only), RX Hz (4),
 TX Hz (4: the inbound frequency where the radio sends its requests; 0 = from the channel number and the identifier's
 transmit offset).
@@ -154,4 +155,6 @@ channel's own fallback, else the system's; kind bit 4: no fallback on this chann
 | 0 | 1 | Bit 0: follow every group of the system; clear: the talk group and the RX group list only. Bits 1-7: 0 |
 
 The talk group is the record's contact, the groups followed its RX group list (group IDs 1-65535). Following every
-group is the channel's choice, so one system can have a channel that follows all and others that follow a few.
+group is the channel's choice, so one system can have a channel that follows all and others that follow a few. In the
+list, the all-call contact is group 65535, and private contacts are skipped. The list is read only with `CONFIG_DMR`;
+without it the channel follows its talk group alone.

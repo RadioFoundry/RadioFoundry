@@ -161,7 +161,9 @@ static struct {
 
 	// repeater outbound
 	uint32_t rpt_last_ms;
+	uint32_t rpt_other_ms;	// another system's outbound: a burst with base station sync and another color code
 	bool rpt_seen;
+	bool rpt_other;		// ... heard since our repeater's last burst (rpt_other_ms)
 	dmr_config_t mc;	// what the modem was last configured with (mc_ok)
 	bool mc_ok;
 	uint32_t tick_seen;
@@ -762,8 +764,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
 		return;
 	if (s.rx != RXC_NONE && memcmp(lc, s.call_lc, DMR_LC_BYTES) == 0) {
 		s.rx_presumed = false;
-		if (late)
-			emg_confirm();
+		emg_confirm();	// the embedded LC that agrees, or a header, which counts at once
 		return;
 	}
 	dmr_lc_unpack(lc, &l);
@@ -1385,6 +1386,10 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	}
 	s.last_any_ms = now;
 	s.any_seen = true;
+	if (b->sync == DMR_SYNC_BS && cc_known(b))
+		s.rpt_other = !own_bs;
+	if (s.rpt_other)
+		s.rpt_other_ms = now;
 
 	if (cc_other(b)) {
 		stats.rx_cc_dropped++;
@@ -2621,7 +2626,7 @@ void dmr_call_configure(const dmr_call_config_t *cfg)
 			s.tx = s.ptt ? TX_DENIED : TX_NONE;
 		rx_end(s.now);
 		dmr_call_moved();
-		s.rpt_seen = s.rpt_bursts = false;
+		s.rpt_seen = s.rpt_bursts = s.rpt_other = false;
 		s.rpt_data_seen = false;
 		s.dmo_own_data_seen = false;
 	}
@@ -2848,8 +2853,11 @@ void dmr_call_poll(uint32_t now_ms)
 			// gives too: on a duplex channel with nothing on its output, a repeater no burst had ever shown came up
 			// from them 7 to 19 s after the channel was selected, and a key-up then skipped its wake-up (issue 721)
 			// A modem whose ticks are CACHs heard (cach_ticks) reports no idle bursts: there they are the repeater's
-			// only sign, and noise doesn't give them
-			if (s.cfg.rmo && tick_alt > 3 && (MODEM_CACH_TICKS || repeater_up(now_ms)) && !tx_waiting() &&
+			// only sign, and noise doesn't give them. A CACH has no color code, so not while another system's
+			// outbound is what was last heard: with the CACHs alone it counted as ours (issue 2004)
+			bool other = s.rpt_other && !elapsed(now_ms, s.rpt_other_ms, true, DMR_CALL_REPEATER_HOLD_MS);
+
+			if (s.cfg.rmo && tick_alt > 3 && (MODEM_CACH_TICKS || repeater_up(now_ms)) && !tx_waiting() && !other &&
 			    !(s.rpt_bursts && !MODEM_CACH_TICKS && (!transmitting() || s.tx_listening))) {
 				s.rpt_last_ms = now_ms;
 				s.rpt_seen = true;

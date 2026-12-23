@@ -26,16 +26,16 @@
 #if CONFIG_DMR
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
-// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare. With YSF the check finds a
+// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1656 bytes at worst (make
+// stack-check, the AT32 build). With the overhead and margin, 500 words, 8 bytes to spare. With YSF the check finds a
 // deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
-// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1788 bytes at worst with VW. This board plays
-// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 534 words, 12 bytes to
+// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1820 bytes at worst with VW. This board plays
+// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 542 words, 12 bytes to
 // spare
 #if CONFIG_YSF
-#define MODEM_TASK_STACK	534
+#define MODEM_TASK_STACK	542
 #elif CONFIG_AIR
-#define MODEM_TASK_STACK	478
+#define MODEM_TASK_STACK	500
 #else
 #define MODEM_TASK_STACK	352
 #endif

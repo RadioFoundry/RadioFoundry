@@ -31,7 +31,7 @@ change when one fails.
 
 | Step | Expect | If not |
 |---|---|---|
-| Switch on | The radio stays on after the power key is released | Wrong polarity of the power key (`PIN_POWER_KEY`, `power_dm1801pro.c`: the level at start-up counts as "on"); wrong latch pin |
+| Switch on | The radio stays on with the volume knob on, and the diagnostics page's `sw` changes when the knob is turned off | Wrong polarity of the knob's switch (`PIN_POWER_KEY`, `power_dm1801pro.c`: the level at start-up counts as "on"); wrong latch pin |
 | Backlight | Comes on | `PIN_LCD_BACKLIGHT` |
 | Picture | The Home screen, upright and readable | Blank: the controller's init (`display_dm1801pro.c`, `st7567.c`); mirrored: `seg_reverse` / `com_reverse`; faint or black: `contrast`, `regulator`, `bias`; shifted: `col_offset` (4) |
 | IO mux | The display and the flash both work | `io_init` in `board.c`: PTC2-PTC8 must be GPIOs, SPI0's pins on the peripheral |
