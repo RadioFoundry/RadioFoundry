@@ -1405,11 +1405,10 @@ static const rfbus_regval_t wx_lo_post[] = {
 	{ 0x59, 0x221C }, { 0x29, 0x1090 }, { 0x66, 0xAA84 }, { 0x56, 0x0000 },
 };
 static const rfbus_regval_t wx_band[] = { WX_BAND_53 };
-// A channel's 0x48, then 0x49 = 0x704F and 0x43 = 0x1A40: 0x48 by the analog channel's bandwidth (inferred: the
-// value follows the channel's bandwidth setting), one value digital
+// A channel's 0x48 (inferred: the receive bandwidth), then 0x49 = 0x704F and 0x43 = 0x1A40
 #define WX_48_NARROW		0x082Eu
-#define WX_48_WIDE		0x09EEu
-#define WX_48_DIGITAL		0x9826u
+#define WX_48_WIDE		0x9826u
+#define WX_48_DIGITAL		0x09EEu
 
 #define WX_INIT_HZ		435125000u
 
