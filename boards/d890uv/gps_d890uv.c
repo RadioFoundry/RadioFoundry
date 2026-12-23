@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // AnyTone AT-D890UV GPS: the CASIC module on USART2 (PA2 TX, PA3 RX), 9600 8N1, through the platform's GPS driver
-// (gps_uart/). Its supply switch is not known yet: the module is taken as powered with the radio. A CASIC module is
-// known by its first $xxTXT sentence and gets the set-up below; any other module's output is parsed as is
+// (gps_uart/). The module's supply is RF chip 1's output 6 (d890uv_gps_power, radio_d890uv.c). A CASIC module is known
+// by its first $xxTXT sentence and gets the set-up below; any other module's output is parsed as is
 #include "config.h"
 #include "d890uv.h"
 #include "pins.h"
@@ -24,8 +24,9 @@ static const mcu_gps_cfg_t gps = {
 	.uart = MCU_USART2, .irq = MCU_USART2_IRQn,
 	.rx_port = PORT_OF(PIN_GPS_RX), .rx_pin = MASK_OF(PIN_GPS_RX),
 	.baud = 9600,
+	// The supply waits for the radio's set-up of the RF chips, and the module answers a second or two after it
 	.listen_ms = 8000,
-	.power = NULL,
+	.power = d890uv_gps_power,
 	.tx_port = PORT_OF(PIN_GPS_TX), .tx_pin = MASK_OF(PIN_GPS_TX),
 	.setup_n = sizeof setup / sizeof setup[0], .setup = setup,
 };

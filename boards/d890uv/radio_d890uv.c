@@ -687,6 +687,23 @@ _Static_assert(TONE_NONE == (int)WX4818N_TONE_NONE && TONE_CTCSS == (int)WX4818N
 // 6 and 7 low at UHF, the other way round at VHF; line 3 goes high at UHF at the key-up
 #define R52(line, on)	(uint16_t)(((on) ? 1u : 0u) | (line) << 12 | 0x40u)
 
+#if CONFIG_GPS
+// The GPS module's supply: chip 1's output 6, high = on. The GPS task may ask before the chips are set up: init()
+// writes what was asked last
+#define R52_GPS		6u
+static bool gps_power, gps_line_ready;	// under the bus lock
+
+void d890uv_gps_power(bool on)
+{
+	d890uv_bus_lock();
+	gps_power = on;
+	if (gps_line_ready) {
+		rfbus_write(wx[1].bus, 0x52, R52(R52_GPS, on));
+	}
+	d890uv_bus_unlock();
+}
+#endif
+
 static void init(void)
 {
 	mcu_pin_out(PIN_PA_ENABLE, false, false);
@@ -736,6 +753,12 @@ static void init(void)
 	// power-on, chip 1's, which stays off)
 	if (chip_ok[1]) {
 		rfbus_write(wx[1].bus, 0x52, R52(0u, false));
+#if CONFIG_GPS
+		d890uv_bus_lock();
+		gps_line_ready = true;
+		d890uv_gps_power(gps_power);
+		d890uv_bus_unlock();
+#endif
 	}
 }
 

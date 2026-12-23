@@ -218,6 +218,7 @@ extern const hal_bcast_t d890uv_bcast;
 
 #if CONFIG_GPS
 void d890uv_gps_init(void);
+void d890uv_gps_power(bool on);	// the module's supply (radio_d890uv.c)
 #endif
 
 #endif
