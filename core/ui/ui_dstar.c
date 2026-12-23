@@ -150,6 +150,15 @@ static const char *ds_body(void)
 		sb_chr(&b, '/');
 		sb_str(&b, h.suffix);
 	}
+	if (ui_view()->dstar.repeater) {
+		// How the transmission came: the repeater heard and where it sent it on. Before the message, which Home
+		// shows too: a short panel cuts the body's end
+		sb_chr(&b, ' ');
+		sb_str(&b, TR(DSTAR_CHIP_VIA, "via "));
+		sb_str(&b, h.rpt1);
+		sb_str(&b, " > ");
+		sb_str(&b, h.rpt2);
+	}
 	if (h.msg[0] != '\0') {
 		sb_str(&b, " \"");
 		sb_str(&b, h.msg);

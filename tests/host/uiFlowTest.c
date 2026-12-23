@@ -2487,6 +2487,46 @@ static void station_checks(void)
 	}
 }
 
+#if CONFIG_DSTAR
+// D-STAR's text heard, at every display class: the caller's message under the callsign while receiving where Home's
+// activity has a second row (printed per panel, and required on the tall ones), and on the D-STAR page the message
+// and RPT1 and RPT2 of a transmission that came through a repeater (the body wraps, so words are checked); a direct
+// one names none
+static void dstar_heard_checks(void)
+{
+	static const char *const tall[] = { "240x320", "320x240", "160x128" };
+	char err[300];
+
+	for (int g = 0; g < sim_geom_count; g++) {
+		bool need = false, msg;
+
+		for (size_t i = 0; i < sizeof tall / sizeof tall[0]; i++)
+			need = need || strcmp(sim_geoms[g].name, tall[i]) == 0;
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		msg = sim_run("dstarch:rpt dstarrx:M0XYZ,5100,CQCQCQ,Hello_there expect:screen=home expect:shows=M0XYZ/5100 "
+			      "expect:shows=\"Hello_there\"", err, sizeof err);
+		if (need && !msg) {
+			printf("FAIL D-STAR message while receiving [%s]: %s\n", sim_geoms[g].name, err);
+			fails++;
+		}
+		printf("# D-STAR message while receiving [%s]: %s\n", sim_geoms[g].name, msg ? "shown" : "one row");
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (!sim_run("dstarch:rpt dstarrx:M0XYZ,5100,CQCQCQ,Hello_there dstarend ctx expect:screen=dstar "
+			     "expect:shows=M0XYZ/5100 expect:shows=Q1RPT__B expect:shows=Q1RPT__G",
+			     err, sizeof err)) {
+			printf("FAIL D-STAR page, heard through a repeater [%s]: %s\n", sim_geoms[g].name, err);
+			fails++;
+		}
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (!sim_run("dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello_there dstarend ctx expect:screen=dstar "
+			     "expect:shows=M0XYZ/5100 expect:shows=\"Hello expect:shows=there\" expect:hides=via", err, sizeof err)) {
+			printf("FAIL D-STAR page, heard direct [%s]: %s\n", sim_geoms[g].name, err);
+			fails++;
+		}
+	}
+}
+#endif
+
 // A radio without a battery (CAP_NO_BATTERY), at every display class: no percentage in the status strip, no battery
 // warning, and no Battery saver or Low battery warning in the lists. With a
 // battery they are all there
@@ -2961,6 +3001,9 @@ int main(void)
 #endif
 	heard_checks();
 	station_checks();
+#if CONFIG_DSTAR
+	dstar_heard_checks();
+#endif
 	vfo_split_dmr_checks();
 	fm_duplex_home_checks();
 	no_battery_checks();
