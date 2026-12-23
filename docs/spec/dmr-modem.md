@@ -569,5 +569,6 @@ it to become false; forced stops may discard those bursts.
 - The HR_C7000 facts come from the chip's manual and the port. What has been seen on air is in the "Checked on each radio" records of [feature-matrix.md](../feature-matrix.md#checked-on-each-radio).
 - RF TX interrupt lead on the HR_C6000 has not been measured.
 - Whether the C7000 has the double voice report and the stale LC behavior (assumed, as it derives from the C6000).
-- AES-256's burst F field is measured on air from the HR_C6000 and the HR_C7000 only. On the HR_C5000 the TX RAM address
-  is assumed to be the HR_C6000's: its manual doesn't give one.
+- AES-256's burst F field is measured on air from the HR_C6000, the HR_C7000 and one SCT modem
+  ([modem-sct.md](modem-sct.md) 5). On the HR_C5000 the TX RAM address is assumed to be the HR_C6000's: its manual
+  doesn't give one.
