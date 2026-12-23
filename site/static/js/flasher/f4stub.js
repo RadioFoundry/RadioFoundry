@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The Cortex-M flash stubs over WebSerial (the STM32F4 stub, docs/spec/stub-stm32f4.md, the GD32F30x stub,
-// stub-gd32f30x.md, and the AT32F43x stub, stub-at32f43x.md; one protocol engine, stub/common): updating a radio that already runs RadioFoundry without its
+// stub-gd32f30x.md, the AT32F43x stub, stub-at32f43x.md, and the K22F stub, stub-k22f.md; one protocol engine, stub/common): updating a radio that already runs RadioFoundry without its
 // bootloader, ported from stub/f4stub.py (its protocol, its write order, its checks). A running RadioFoundry built with
 // CONFIG_STUB_ENTRY=y takes the stub over its debug link and jumps to it; the stub then reads and writes the internal
 // flash from the application base up (and on the STM32F4 the SPI flash). The bootloader's sectors are never written, so
@@ -27,6 +27,7 @@ export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it (the STM32F4 stub)
 export const GD32_MAGIC = 0x47445342, GD32_SECTOR = 0x1000, GD32_SECTORS = 768;	// 'GDSB'; the GD32F30x stub's 4 KB sectors, up to 3 MB
 export const AT32_MAGIC = 0x41545342, AT32_SECTOR = 0x1000, AT32_SECTORS = 1008;	// 'ATSB'; the AT32F43x stub's 4 KB sectors, up to 4032 KB
+export const K22_MAGIC = 0x4B325342, K22_SECTOR = 0x1000, K22_SECTORS = 128, K22_RUN = 0x1FFF0000;	// 'K2SB'; the K22F stub's 4 KB sectors, flash from 0
 export const MEM_INTERNAL = 0, MEM_SPI = 1;
 export const OP = { HELLO: 0x01, PEEK: 0x02, SUMS: 0x07, READ: 0x09, RESET: 0x0D, ERASE: 0x10, PROGRAM: 0x11, XERASE: 0x12, XPROGRAM: 0x13, CONFIG: 0x14, SREAD: 0x15, DRAW: 0x17 };
 export const BADARG = 0x0D, REFUSED = 0x0F, NOCONFIG = 0x11;
@@ -110,13 +111,21 @@ export function at32Sectors(flashKb = 1024) {
 	return out;
 }
 
+// [{index, addr, size}] the K22F stub's engine sees: 4 KB sectors from address 0 (the stub erases the two 2 KB physical
+// sectors each holds)
+export function k22Sectors(flashKb = 512) {
+	return Array.from({ length: Math.min(flashKb * 1024 / K22_SECTOR, K22_SECTORS) }, (_, i) => ({ index: i, addr: i * K22_SECTOR, size: K22_SECTOR }));
+}
+
 // The targets (stub/f4stub.py TARGETS): HELLO's name, the ERASE / RESET magic, the header's magic and the first header
 // version that may feed the watchdog, the first protocol with CONFIG, the flash map, the watchdog the stub feeds, the
-// program unit (PROGRAM's alignment and length in bytes, and what the install's commit writes)
+// program unit (PROGRAM's alignment and length in bytes, and what the install's commit writes), where the program flash
+// starts, and where RadioFoundry runs the image (an application's stack pointer is above it)
 export const TARGETS = {
-	stm32f4: { key: "stm32f4", label: "STM32F4", hello: "F4STUB", magic: F4_MAGIC, hdrMagic: 0x48533446, hdrMinVersion: 3, configVersion: CONFIG_VERSION, sectors: f405Sectors, watchdog: "IWDG", unit: 4 },
-	gd32f30x: { key: "gd32f30x", label: "GD32F30x", hello: "GDSTUB", magic: GD32_MAGIC, hdrMagic: 0x48534447, hdrMinVersion: 1, configVersion: 1, sectors: gd32Sectors, watchdog: "FWDGT", unit: 4 },
-	at32f43x: { key: "at32f43x", label: "AT32F43x", hello: "ATSTUB", magic: AT32_MAGIC, hdrMagic: 0x48535441, hdrMinVersion: 1, configVersion: 1, sectors: at32Sectors, watchdog: "WDT", unit: 4 },
+	stm32f4: { key: "stm32f4", label: "STM32F4", hello: "F4STUB", magic: F4_MAGIC, hdrMagic: 0x48533446, hdrMinVersion: 3, configVersion: CONFIG_VERSION, sectors: f405Sectors, watchdog: "IWDG", unit: 4, base: FLASH_BASE, run: STUB_RUN },
+	gd32f30x: { key: "gd32f30x", label: "GD32F30x", hello: "GDSTUB", magic: GD32_MAGIC, hdrMagic: 0x48534447, hdrMinVersion: 1, configVersion: 1, sectors: gd32Sectors, watchdog: "FWDGT", unit: 4, base: FLASH_BASE, run: STUB_RUN },
+	at32f43x: { key: "at32f43x", label: "AT32F43x", hello: "ATSTUB", magic: AT32_MAGIC, hdrMagic: 0x48535441, hdrMinVersion: 1, configVersion: 1, sectors: at32Sectors, watchdog: "WDT", unit: 4, base: FLASH_BASE, run: STUB_RUN },
+	k22f: { key: "k22f", label: "K22F", hello: "K2STUB", magic: K22_MAGIC, hdrMagic: 0x4853324B, hdrMinVersion: 1, configVersion: 1, sectors: k22Sectors, watchdog: "WDOG", unit: 8, base: 0, run: K22_RUN },
 };
 
 // Whether the chip's flash size register (the loader's HELLO, the debug link's INFO_CHIP: the same register) reads less
@@ -399,7 +408,7 @@ export class F4Stub extends Stub {
 	// checked by CRC. Resolves the bytes they took on the cable
 	async linkBlocks(count) {
 		let moved = 0;
-		for await (const { wire } of this.streamBlocks(FLASH_BASE, Math.min(count, (this.appBase - FLASH_BASE) / BLOCK))) moved += wire;
+		for await (const { wire } of this.streamBlocks(this.t.base, Math.min(count, (this.appBase - this.t.base) / BLOCK))) moved += wire;
 		return moved;
 	}
 
@@ -532,7 +541,7 @@ export class F4Stub extends Stub {
 	async erase(sector) {
 		this.needConfigured();
 		const sec = this.sectors().find((s) => s.index === sector);
-		if (sec) this.guard("progmem", sec.addr - FLASH_BASE, sec.addr + sec.size - FLASH_BASE, "erase");
+		if (sec) this.guard("progmem", sec.addr - this.t.base, sec.addr + sec.size - this.t.base, "erase");
 		// One byte up to sector 255, two (big endian) past it: a stub that reports a map that large takes them
 		const num = sector < 256 ? new Uint8Array([sector]) : new Uint8Array([sector >> 8, sector & 0xFF]);
 		return this.request(OP.ERASE, concat(num, be32(this.t.magic)), { retries: 0, timeout: ERASE_TIMEOUT });
@@ -544,7 +553,7 @@ export class F4Stub extends Stub {
 		this.needConfigured();
 		const u = this.t.unit;
 		if (addr % u || data.length % u) throw new StubError(`program ${hex8(addr)}+${data.length}: whole ${u}-byte units only`);
-		this.guard("progmem", addr - FLASH_BASE, addr + data.length - FLASH_BASE);
+		this.guard("progmem", addr - this.t.base, addr + data.length - this.t.base);
 		for (const [a, piece] of blocksToProgram(addr, data)) {
 			await this.request(OP.PROGRAM, concat(be32(a), piece), { retries: 0, timeout: 2000 });
 			await this.advance(piece.length);
@@ -574,8 +583,8 @@ export class F4Stub extends Stub {
 		if (!this.info.flashKb || (this.t.key === "stm32f4" && this.info.flashKb > 1024)) throw refusal(`the chip reports ${this.info.flashKb} KB of flash; the STM32F405 radios have 1024`);
 		if (registerShort(this.info.flashKb, owned)) throw refusal(`the chip's flash size register reads ${this.info.flashKb} KB, less than the flash the firmware owns, so the loader cannot write it: install in update mode instead`);
 		const secs = this.sectors();
-		const top = secs.length ? secs[secs.length - 1].addr + secs[secs.length - 1].size : FLASH_BASE;
-		const need = Math.max(FLASH_BASE + 1, ...owned.map(([, hi]) => hi));	// not the codec: the loader never writes it
+		const top = secs.length ? secs[secs.length - 1].addr + secs[secs.length - 1].size : this.t.base;
+		const need = Math.max(this.t.base + 1, ...owned.map(([, hi]) => hi));	// not the codec: the loader never writes it
 		if (top < need) throw refusal(`the chip reports ${this.info.flashKb} KB of flash; this radio's firmware runs to ${hex8(need)}`);
 	}
 
@@ -601,13 +610,13 @@ export class F4Stub extends Stub {
 		}
 		if (!segs.length || segs[0][0] !== base || segs[0][1].length < 8) throw refusal(`the image must start at ${hex8(base)} with the vector table`);
 		const sp = (segs[0][1][0] | (segs[0][1][1] << 8) | (segs[0][1][2] << 16) | (segs[0][1][3] << 24)) >>> 0;
-		if (sp < 0x20000000 || sp >= this.board.ram_end) throw refusal(`the image's first word ${hex8(sp)} is not a RAM stack pointer: the bootloader would not start it`);
+		if (sp < this.t.run || sp >= this.board.ram_end) throw refusal(`the image's first word ${hex8(sp)} is not a RAM stack pointer: the bootloader would not start it`);
 		const sectors = [], changed = [];
 		for (const sec of this.sectors()) {
 			const end = sec.addr + sec.size;
 			const parts = owned.filter(([lo, hi]) => lo < end && hi > sec.addr).map(([lo, hi]) => [Math.max(lo, sec.addr), Math.min(hi, end)]);
 			if (!parts.length) continue;
-			const whole = parts.length === 1 && parts[0][0] === sec.addr && parts[0][1] === end;
+			const whole = parts.reduce((n, [lo, hi]) => n + hi - lo, 0) === sec.size;	// by one range, or by the image and the codec together
 			const buf = whole ? new Uint8Array(sec.size).fill(0xFF) : await this.readFlash(sec.addr, sec.size);
 			const kept = whole ? null : buf.slice();
 			for (const [lo, hi] of parts) buf.fill(0xFF, lo - sec.addr, hi - sec.addr);
@@ -618,22 +627,23 @@ export class F4Stub extends Stub {
 			sectors.push({ ...sec, data: buf, kept, parts });
 			if ((await this.diff(buf, sec.addr)).length) changed.push(sec.index);
 		}
-		if (codec && !owned.includes(codec)) await this.guardCodec(codec, sectors.filter((x) => changed.includes(x.index)));
+		if (codec && !owned.includes(codec)) await this.guardCodec(codec, sectors.filter((x) => changed.includes(x.index)), owned);
 		return { sectors, changed };
 	}
 
 	// Refuse a plain image that would erase a sector holding the radio's codec (f4stub.py guard_codec). The descriptor at
 	// the end of the codec flash says where every codec window is (docs/spec/codec-placement.md); a codec placed by an
 	// earlier release can lie in what is now the application's flash. Moving it takes the build merged with the codec
-	// (withCodec), made from a copy read back from the radio first
-	async guardCodec(codec, changed) {
-		const blk = await this.readFlash(codec[1] - BLOCK, BLOCK);
-		const at = BLOCK - DESC_LEN, w = (i) => u32le(blk, at + 4 * i);
+	// (withCodec), made from a copy read back from the radio first. A window's bytes outside owned (the flash the firmware
+	// owns) are read back and written again, so they don't count
+	async guardCodec(codec, changed, owned) {
+		const desc = (this.board?.codec_image_end ?? codec[1]) - DESC_LEN, at = desc % BLOCK;
+		const blk = await this.readFlash(desc - at, BLOCK), w = (i) => u32le(blk, at + 4 * i);
 		if (w(0) !== DESC_MAGIC || w(1) !== 1 || w(6) < 1 || w(6) > 5) return;
 		const wins = [[w(3), w(4)], ...Array.from({ length: w(6) }, (_, i) => [w(7 + 3 * i), w(8 + 3 * i)])];
-		const hit = changed.filter((sec) => wins.some(([a, n]) => a < sec.addr + sec.size && a + n > sec.addr)).map((sec) => sec.index);
+		const hit = changed.filter((sec) => wins.some(([a, n]) => owned.some(([lo, hi]) => Math.max(a, sec.addr, lo) < Math.min(a + n, sec.addr + sec.size, hi)))).map((sec) => sec.index);
 		// codecGuard: nothing was erased, so the page restarts the radio out of the loader into its firmware as it was
-		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(codec[1] - DESC_LEN)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
+		if (hit.length) throw refusal(`sector(s) ${hit.join(", ")} hold the radio's codec (its descriptor at ${hex8(desc)} says so), which this build would erase: nothing was written. Install with the codec read back from the radio or taken from the stock file, which moves it`, { codecGuard: true });
 	}
 
 	// After a request without a clean reply: the stub answers again, its late bytes gone, before anything else is sent.
@@ -721,7 +731,7 @@ export class F4Stub extends Stub {
 		if (this.touched) p = this.keptBack(p, keptFrom);
 		for (const i of p.changed) {	// before the first erase
 			const sec = p.sectors.find((x) => x.index === i);
-			this.guard("progmem", sec.addr - FLASH_BASE, sec.addr + sec.size - FLASH_BASE, "erase");
+			this.guard("progmem", sec.addr - this.t.base, sec.addr + sec.size - this.t.base, "erase");
 		}
 		for (const i of p.changed) {
 			const sec = p.sectors.find((x) => x.index === i);

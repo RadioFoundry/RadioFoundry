@@ -9,6 +9,7 @@
 
 enum {
 	CMD_READ		= 0x03,
+	CMD_FAST_READ		= 0x0B,
 	CMD_PAGE_PROGRAM	= 0x02,
 	CMD_SECTOR_ERASE	= 0x20,
 	CMD_WRITE_ENABLE	= 0x06,
@@ -150,12 +151,13 @@ bool spi_nor_probe(spi_nor_t *nor)
 
 bool spi_nor_read(const spi_nor_t *nor, uint32_t addr, void *buf, uint32_t len)
 {
-	uint8_t hdr[4];
+	uint8_t hdr[5];
 	if (len == 0) {
 		return true;
 	}
-	addr_bytes(hdr, CMD_READ, addr);
-	return command(nor, hdr, sizeof(hdr), NULL, buf, len);
+	addr_bytes(hdr, nor->fast_read ? CMD_FAST_READ : CMD_READ, addr);
+	hdr[4] = 0xFF;	// the fast read's dummy byte
+	return command(nor, hdr, nor->fast_read ? 5u : 4u, NULL, buf, len);
 }
 
 bool spi_nor_read_security(const spi_nor_t *nor, uint32_t addr, void *buf, uint32_t len)

@@ -23,6 +23,7 @@ and the release images never contain it. Each radio uses the codec from its own 
    | DB25-D PRO | Radioddity `DB25-D PRO 909E.Dx.EARSAB.018_2025-01-21.bin` | `341536cbac0c1b2471f8198ebc456946e5fe026d96d153df14d6aa5566304f8b` |
    | DB25-D PRO | Radioddity `DB25-D PRO 909E.Dx.EARSAB.018_2024-09-23.bin` | `f2a4b214720b971b58cdadcc53d44695e1462b75296afc41f2a0b53a704d36b4` |
    | DB25-D PRO | the 2024-05-09 build, `909E.D6x.EARSAB.018` | `9e199f54cd6545d153d39542ca5be3ac1076ee215eb93ca630a83cbdbbff4606` |
+   | GD-77 | firmware V3.2.1, V3.2.2, V4.2.8, V4.3.3, V4.3.6, V4.3.9 or V6.0.1 as a flat flash image from address 0x4000 (not the update file itself) | recognized by the hashes of the codec's parts |
    | GD-88 A (`gd88`) | Radioddity GD-88 A image `B49E.D64.EHRSAB.007` (2022-10-27) | `6b907bd067fc50893427f73159b3815cde37e407a738ab652df8fefef344e238` |
    | GD-88 A (`gd88`) | Radioddity GD-88 A image `B49E.D64.EOPSAB.013` (2023-03-27) | `10e9533cef29797f0c3610565f61d61aaea641d5112d928c714655ce77e6b220` |
    | GD-88 A (`gd88`) | Radioddity GD-88 A image `B49E.D64.EOPSAB.017` (2024-05-10) | `3b2ac6666ff0798c9c0f43f3963fe56c5483ac3347561c7fada0a4d24502dbcc` |

@@ -20,6 +20,7 @@ and what has been checked on it.
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
+| [Radioddity GD-77](#radioddity-gd-77) | TYT MD-760 | Testers have run builds with their own changes on GD-77s; the current build has not run on a radio. The UI on the 128x64 display, keys, power, FM and DMR are written. Transmit is off until it is measured on a radio. |
 <!-- end generated -->
 
 [Planned radios](#planned-radios) lists the radios that aren't built yet.
@@ -1151,6 +1152,45 @@ Beeps don't follow the volume knob. They play at the level set in **Settings > S
 position except all the way down, which silences them too. Tone volume 1 is quiet, about as loud as volume 6 of 16 on
 the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps off.
 
+## Radioddity GD-77
+
+Covers the Radioddity GD-77 and the TYT MD-760, handhelds for 136-174 and 400-470 MHz with a keypad, direction keys and
+a 128 x 64 monochrome screen. **In development:** the screens, the keys, power, FM and DMR are written, but this
+version has not been tried on a radio. Transmit is turned off in the standard build.
+
+> **Warning:** Do not install this firmware on a Baofeng DM-1801, DM-860 or RD-5R, or on a GD-77S. They look related and
+> contain similar chips, but the DM-1801 and DM-860 are wired differently, and the wiring of the others has not been
+> checked. The radio may not turn on, and a transmitter stage may switch on by itself.
+
+### Installing on the GD-77
+
+RadioFoundry installs through the radio's own update mode, which stays on the radio. Follow
+[Installing](02-installing.md) with these values. The installer accepts update files for the GD-77 and MD-760 only. This
+installation has not been tried on a radio yet.
+
+| Item | GD-77 |
+|---|---|
+| Manufacturer's file | One of the radio's own update files (`.sgl`) from the manufacturer's download. The installer writes RadioFoundry into a copy of the file and takes the voice codec from it |
+| Update mode | Turn the radio off, connect the USB cable, hold both side keys below **PTT** and turn the radio on |
+| Command line | `rfoundry flash IMAGE --board gd77 --stock FILE.sgl` |
+| Board name | `gd77` |
+
+### GD-77 keys
+
+The keys have the same jobs as on the DM-1801 Pro: the green key is **OK**, the red key is **Back**, and the arrows move
+the focus. The key positions haven't been checked on a radio, so a key may do another key's job.
+
+The programming cable disconnects the built-in microphone. Unplug the cable before you test voice.
+
+### What the GD-77 lacks today
+
+- Transmit, FM or DMR. The standard build leaves transmit off until it has been measured on a radio.
+- Codeplug storage on radios with a 1 MB data flash, because the radio's own data fills it. Settings are saved in a free
+  part of another memory. If that part already holds other data, RadioFoundry leaves the data alone and does not save settings.
+- The hotspot, roaming, APRS, VOX and other features that the standard build leaves out to save flash. The
+  [feature matrix](../feature-matrix.md) lists them all.
+- The installation, the keys, FM and DMR receive and the battery reading haven't been checked on a radio.
+
 ## Baofeng DM-36
 
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
@@ -1168,7 +1208,6 @@ models it covers.
 | Radio | Status |
 |---|---|
 | AnyTone AT-D878UV, AT-D878UV Plus, AT-D878UVII Plus, AT-D868UV v2b (96 KB RAM) | In progress ([#391](https://github.com/radiofoundry/radiofoundry/pull/391)). FM, DMR, GPS, APRS, display, keys, settings, codeplug, USB programming and beeps work on the AT-D878UV; AT-D868UV v2b is untested. Open: Bluetooth. |
-| Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 (2018-2021) / DM-860, RD-5R | In progress ([#181](https://github.com/radiofoundry/radiofoundry/pull/181)). 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (the DM-1801 v2 / DR-1801UV and the DM-1801 Pro are different hardware). |
 | AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | In progress ([#2009](https://github.com/radiofoundry/radiofoundry/pull/2009)). Partly tested on a radio. DA-7X2 (#639) and Maverick (#871) are the same radio. |
 | AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | In progress ([#2129](https://github.com/radiofoundry/radiofoundry/pull/2129)). Partly tested on a radio. GD-168 (#743) is the same radio. |
 | TYT MD-2017 / Retevis RT82 | In progress ([#297](https://github.com/radiofoundry/radiofoundry/pull/297)). Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air. |

@@ -12,6 +12,7 @@ the board gives the addresses in its `hal_flash_map_t` (`board.flash->map`) and 
 | 1, 2, 3 | Areas, settings records, fields and the append-only rule |
 | 4, 5 | The sector journal, the foreign region guard |
 | 6 | Testing |
+| 7 | Settings in another memory |
 
 ## 1. Areas
 
@@ -38,6 +39,9 @@ size: when the probed chip is smaller than the map's highest area (`hal_flash_ma
 map for a smaller part if it has one and the chip holds it (`hal_flash_map_for`), else no map, and an address past the
 chip fails rather than wrapping to a lower one. A map without a native area makes the factory reset skip that step. The boards are in
 [feature-matrix.md](../feature-matrix.md).
+
+A board with a 1 MB flash uses the same layout moved up by 1 MB, above the radio's own data, with no calibration window and a
+native and staging area only on 4 MB parts (the board's hardware page, [feature-matrix.md](../feature-matrix.md)).
 
 The core works in 4 KB erase units (`STORAGE_SECTOR`). A board whose flash erases in other units gets no writes. A
 NAND board puts `drivers/flash/nand_sectors` in between, which gives NOR behavior in 4 KB sectors
@@ -365,7 +369,27 @@ storage lock: the driver keeps the range to itself until the claim ends.
 | `tests/hil/test_cps.py` `test_settings_saved` | on the radio: a channel change is saved within 2 s (the debug link's `storage` view section, `debuglink.md` 3.7) |
 | `settingsTest.c` `test_foreign` | another firmware's bytes in the ring / J0 / J1: foreign, no flash operation at all, writes refused, RAM defaults, the read window's limits; claim erases and saves; junk beside our record, our J0 header beside junk, a cut inside a journal rewrite after the mark, a cut inside the first mark: ours |
 | `settingsTest.c` `test_range_claim` | a flash with a foreign range: the region ours and writable, `storage.range_foreign`; the claim calls `board.flash_range` once, pending until it ends, and leaves the settings as they were |
+| the board's own storage test (`boards/<radio>/tests/`) | the settings in another memory (7): the write guard, foreign bytes anywhere in the ring (no write at all), page wear, power lost in every page write of a save with the page left old, half written or garbage, a memory that refuses writes for a while |
 | `site/tests/flasher.test.mjs`, `codeplug.test.mjs` | the web tools: a foreign range read from INFO's flags byte and claimed after the region, none from a build without the byte |
 | `cpsTest.c` `test_foreign` | a foreign region: reads answered, `X 1` and codeplug edits refused, flash unchanged; after a claim, CPS writes work |
 | `tests/hil/test_cps.py` `test_storage_region` | on the radio: the region state matches the view, reads inside the window work and outside it are refused (skips with instructions when foreign) |
 | `tests/hil/test_cps.py` `test_settings_survive_restart` | opt-in `--allow-reboot`: the channel position survives a restart |
+
+## 7. Settings in another memory
+
+A board whose data flash may be too small for a flash map can name another memory for the settings ring alone:
+`board_t.settings_flash` (`hal_settings_flash_t`), built where `board.mk` says `BOARD_SETTINGS_FLASH := y`. The core uses it
+only when the data flash has no map or no size. The records, the pages and the save order are those of section 2; everything
+else that needs the data flash (codeplug writes, the journal) stays off.
+
+| Item | Rule |
+|---|---|
+| Erase unit | the memory's own `erase_size`, a multiple of 256 bytes; at least 4 units, so a save always finds one that holds nothing in force |
+| Guard | as in section 5, on the ring alone: bytes that are neither erased nor ours, with no valid record of ours in the ring, mean no write at all. This region can't be claimed (`settings.load=foreign`) |
+| `attach` | the core hands over its 4 KB sector buffer, which nothing else uses without a flash map, for the driver to keep |
+| Debug link | `settings.*` as always; `storage.region` is the data flash's (`none`) |
+
+`drivers/flash/eeprom_flash` gives a window of an I2C EEPROM these semantics. It reads the window once at start-up (about
+0.4 s for 4 KB at 100 kHz) and serves reads from that copy. It reads back each page it writes, and an erase skips the pages
+that are blank already. With a 4 KB window of 64-byte pages and 1 KB units, a save is two records and the ring holds 8 saves.
+The busiest page is written 3 times in 8 saves: a part rated for 100,000 writes takes about 260,000 saves.

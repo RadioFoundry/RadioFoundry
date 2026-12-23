@@ -1514,6 +1514,34 @@ static void test_tc_locked_one_in_two(void)
 	CHECK(wrong == 0);
 }
 
+// A board that keeps the receiver open in the other slot (hrc_t.rx_open): 0x41 = 0x40 there and never 0x00, so the
+// TC stays fresh and a slot number locked the wrong way round corrects itself
+static void test_tc_locked_open(void)
+{
+	fresh_engine();
+	pending_burst = false;
+	eng.dev->rx_open = true;
+	dmr_config_t cfg = { .own_id = 9990001, .cc = 1, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+	hrc6000_dmr_configure(&eng, &cfg);
+	hrc6000_dmr_rx_lock_slot(&eng, 2);
+	uint32_t t = 7000000;
+	int closed = 0, open = 0, right = 0;
+	for (int k = 0; k < 400; k++) {
+		uint32_t next = eng.tick + 1 + (k >= 200 ? 1u : 0u);	// from the 200th, the slots the other way round
+		rd[4][0x52] = (next & 1) ? 0x04 : 0x00;
+		log_reset();
+		ts_at(t);
+		t += 30000;
+		closed += last_write(4, 0x41) == 0x00;
+		open += last_write(4, 0x41) == 0x40;
+		right += k >= 380 && eng.phase_ts[0] == 1 && eng.phase_ts[1] == 2;
+	}
+	CHECK(closed == 0);
+	CHECK(open > 0);
+	CHECK(right > 0);
+	eng.dev->rx_open = false;
+}
+
 // An HR_C5000-type chip (bs_by_mode) hears BS sync only with ISRepeater set in 0x10, MS sync only without. On a
 // direct channel a simplex hotspot's call (BS sync, one burst every 60 ms, no CACH) was never heard: 0x10 held the
 // direct mode, no timeslot interrupt came and the call stack saw nothing (SDR bench, issue 736). The
@@ -3172,6 +3200,7 @@ int main(void)
 	test_tx_aligned_listen_holds_timing();
 	test_tx_aligned_deaf();
 	test_tc_locked_one_in_two();
+	test_tc_locked_open();
 	test_rx_bs_direct_call();
 	test_rx_bs_direct_hunt();
 	test_rx_bs_direct_hunt_carrier();

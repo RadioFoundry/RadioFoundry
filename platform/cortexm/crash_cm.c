@@ -7,7 +7,8 @@
 // A platform that uses this file:
 // - adds platform/cortexm to PLATFORM_DIRS (platform.mk); every .c here is built
 // - supplies hal_crash_reset_flags from its reset flags register
-// - has its image start in flash at 0x08000000 or above, and its linker script defines _etext (the end of the code)
+// - has its image start in flash at 0x08000000 or above, or names its flash's base (CRASH_CM_CODE_BASE, platform.h),
+//   and its linker script defines _etext (the end of the code)
 // - either reserves the .kept section at the top of the image's SRAM (KEPT_BYTES, the platform's common.ld) for the
 //   store below, or defines CRASH_CM_OWN_STORE in platform.h and supplies hal_crash_store, hal_crash_boot and
 //   hal_crash_ram_addr itself (a backup SRAM, a second RAM block)
@@ -28,7 +29,9 @@
 #define STR(x)			STR_(x)
 #define FRAME_FPU_BIT		0x10u		// EXC_RETURN bit 4 clear: the frame has the FPU registers too
 #define XPSR_ALIGN_BIT		0x200u		// stacked xPSR bit 9: the CPU padded the frame by a word
-#define FLASH_BASE_ADDR		0x08000000u	// the code's lowest address on every part here
+#ifndef CRASH_CM_CODE_BASE
+#define CRASH_CM_CODE_BASE	0x08000000u	// the code's lowest address
+#endif
 #define SRAM_BASE_ADDR		0x20000000u
 
 // What the kernel port's PendSV handler saved below the CPU's frame, low to high, in words: the M33 port puts PSPLIM
@@ -88,7 +91,7 @@ uint8_t hal_crash_arch(void)
 // sizes differ, so the linker's end of .text is the bound that never reads past the chip
 bool hal_crash_code_addr(uint32_t a)
 {
-	return a >= FLASH_BASE_ADDR && a < (uint32_t)(uintptr_t)_etext;
+	return a - CRASH_CM_CODE_BASE < (uint32_t)(uintptr_t)_etext - CRASH_CM_CODE_BASE;
 }
 
 // The instruction before pc ends a kernel wait (cm_yield.h)

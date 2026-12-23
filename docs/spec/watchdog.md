@@ -43,6 +43,7 @@ the call returns at once and the idle loop spins.
 |---|---|---|---|
 | STM32F4 | IWDG on the LSI RC oscillator, prescaler 64, reload 2500 | 5 s at the typical 32 kHz; 3.4 s at the data sheet's fastest LSI (47 kHz), 9.4 s at its slowest (17 kHz) | right after `stm32_sysboot_check()` |
 | HR_C7000 | the SoC watchdog at 0x14010000 (`WDT_BASE`, `platform/hrc7000/platform.h`) | 4 s (the 24 MHz crystal, measured; 2.1) | right after `hrc_clock_init()`, which turns off whatever the loader left |
+| K22F | WDOG on the 1 kHz LPO, prescaler 1, timeout value 5000 (`platform/k22f/watchdog.c`) | 5 s; the LPO is 1 kHz typical | first in `main()`, after `board_rf_safe()`; `startup.c` turns it off right after reset |
 
 ### 2.1 The HR_C7000 counter
 
@@ -67,6 +68,10 @@ take time, and a watchdog build of RadioFoundry refuses to enter a stub that doe
 | ROM DFU entry (REBOOT mode 1, STM32 boards) | not offered | the request resets first; `stm32_sysboot_check()` jumps to the ROM before `main()` starts the IWDG |
 | Runtime stub entry (STUB ENTER, [debuglink.md](debuglink.md) 3.18) | `hrc_watchdog_stretch()` gives it 32 s and a feed, and the stub feeds it from its start-up on (3.2) | the IWDG can't be stopped: ENTER is refused for a stub whose image header doesn't say it feeds; `stm32_watchdog_stretch()` sets the longest timeout (about 32 s, at least 22 s) for the jump, and the stub feeds it from its first instruction on (3.1) |
 | Power off | the supply goes; until it does the idle task feeds as usual (a knob that keeps the radio on leaves it running normally) | the same |
+
+**The K22F.** Its watchdog can be stopped: a reboot is a system reset, and the stub entry stops the watchdog before
+the jump (`hal_watchdog_stop()`), so the stub needs no feed. The start-up code turns the watchdog off after every reset
+and `main()` starts it again.
 
 **The HR_C7000 restart.** A soft reset (`SYS_SOFT_RSTN`) turns the watchdog off, and a watchdog reset keeps its enable
 and both loads, the counter starting again from the load (measured on an HR_C7000 radio). The restart used
@@ -159,6 +164,7 @@ FreeRTOS call after the scheduler starts lets the idle task run and needs nothin
 - The HR_C7000 counter's clock and load units (2.1): until measured, the real timeout is somewhere between 4 s and
   much longer.
 - The STM32 LSI on these radios (the IWDG's timeout scales with it).
+- The K22F watchdog on a radio.
 - The longest legitimate idle gap on each radio, in particular the start-up of a SPI NAND board with a full codeplug.
 - A whole STM32 stub write on a watchdog build, and the refusal of a stub without the header (version 2), on the
   radio.

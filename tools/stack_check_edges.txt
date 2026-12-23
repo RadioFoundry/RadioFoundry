@@ -21,6 +21,8 @@ task prvIdleTask configMINIMAL_STACK_SIZE
 # measured (docs/spec/codec-md380.md), plus the veneer's 20 bytes of registers, up to 8 stack arguments
 # and 4 for alignment (platform/cortexm/hrc/codec_call.c, assembly)
 lib stm32_codec_call 4104
+# K22F: the same codec library and an identical veneer (platform/k22f/codec_call.c)
+lib k22f_codec_call 4104
 # HR_C7000: the same codec library on C-SKY, called by address (platform/hrc7000/vocoder.c). Not measured on this core:
 # the STM32 figure, rounded up
 extern hrc_codec 4096
@@ -33,6 +35,10 @@ call enter_stub @flash_stub
 # A board's second SoC enters its BL2 the same way for an update through the main one (RX2_STUB)
 extern boot_stage 0
 call enter_stage @boot_stage
+
+# A board whose EEPROM glue wraps I2C bus A's locked calls in an i2c_bus_t of its own (boards/gd77/eeprom_gd77.c): the
+# bus calls look like a cycle through i2c_bus_t. Bus A itself is the software master: there is no recursion
+recursion i2c_a_write i2c_a_write_read ee_bus_write ee_bus_write_read
 
 # The C library, where its worst path needs arguments RadioFoundry never passes. Each cuts that function out of the disassembly
 # walk: check the reason still holds when adding a call.

@@ -30,6 +30,17 @@ typedef struct {
 	uint8_t voice_dev;	// 4:0x35, the board's measured voice deviation coefficient; 0: the band's (hrc6000_fm_deviation)
 } hrc6000_fm_tx_t;
 
+// The PLL and clock dividers for the clock the board feeds XTALI (modem-hrc6000.md 1.2). Both presets are the
+// manual's table 4.1 rows: the PLL makes 49.152 MHz, then Sys_clk 9.8304 MHz, the codec 12.288 MHz, CLKOUT 24.576 MHz
+typedef struct {
+	uint8_t pll_m;		// 4:0x0B
+	uint8_t pll_n;		// 4:0x0C (PLLN and the output divider)
+	uint8_t sys_div;	// 4:0xB9
+	uint8_t codec_div;	// 4:0xBA
+	uint8_t clkout_div;	// 4:0xBB
+} hrc6000_clock_t;
+extern const hrc6000_clock_t hrc6000_clock_29m4912;	// a 29.4912 MHz reference (hardware-dm1701.md)
+extern const hrc6000_clock_t hrc6000_clock_12m288;	// a 12.288 MHz reference
 // Microphone gain, 4:0xE4 = 0x20 + gain (modem-hrc6000.md 2): bits 5-4 = 10 put the BL2 at -12 dB and the
 // gain goes in bits 3-0, the second stage, 3 dB a step (hrc6000-registers.md 3.20). A gain above 15 would set bit 4,
 // which leaves the BL2 at -12 dB and starts the steps again, so the driver clamps there
@@ -65,9 +76,15 @@ void hrc6000_attach(hrc_t *dev, const hrc_bus_t *bus);
 // chip is in DMR receive)
 bool hrc6000_rx_iq_swap(hrc_t *dev, bool swap, bool dmr);
 
+// What a board's design changes in DMR: tx_dev_low clears 4:0x01 bit 7, the sign of the transmitted deviation (the
+// default sets it), and adc_ctl is 4:0x26 (0xFD by default). After hrc6000_attach, before the power-on init
+void hrc6000_wiring(hrc_t *dev, bool tx_dev_low, uint8_t adc_ctl);
+
 // Power-on initialization, modem-hrc6000.md section 3 steps 1-14. The board has already taken PWD low and waited
-// 10 ms. Leaves the chip in its DMR layer 2 receive set-up; call a hrc6000_set_mode_*() next
+// 10 ms. Leaves the chip in its DMR layer 2 receive set-up; call a hrc6000_set_mode_*() next. The plain form uses the
+// 29.4912 MHz clock preset
 bool hrc6000_power_on_init(hrc_t *dev, uint8_t dmr_mic_gain);
+bool hrc6000_power_on_init_clock(hrc_t *dev, uint8_t dmr_mic_gain, const hrc6000_clock_t *clk);
 // The 4:0xE0 input bits the board's microphone is wired to (HRC6000_E0_*), before hrc6000_power_on_init. Without a
 // call, LINEIN1
 #define HRC6000_E0_LINEIN1	0x40u
@@ -93,6 +110,10 @@ bool hrc6000_set_mode_fm_tx(hrc_t *dev, const hrc6000_fm_tx_t *cfg);
 bool hrc6000_fm_audio(hrc_t *dev, bool on);
 // Reference oscillator offset (hardware-dm1701.md 12.4). fm_tx: the FM TX form (0x48 = 0)
 bool hrc6000_set_ref_offset(hrc_t *dev, int8_t offset, bool fm_tx);
+// Two-point modulation bias and DC offset where a radio's calibration holds them as such: 4:0x47 = the
+// bias's low byte, 4:0x48 = the bits above it, 4:0x04 = the offset. The other form of the same registers is
+// hrc6000_set_ref_offset()
+bool hrc6000_set_mod_bias(hrc_t *dev, uint16_t bias, uint8_t offset);
 // 4:0xA1 = 0x00 (modem-hrc6000.md 8). The power-on init leaves 0x80, whose bit 7 the manual marks reserved, must be 0.
 // The other boards receive DMR with it; on a board that feeds the chip a 450 kHz IF it stops every DMR sync
 bool hrc6000_tones_off(hrc_t *dev);
@@ -100,6 +121,9 @@ bool hrc6000_tones_off(hrc_t *dev);
 // In FM mode the codec's line out carries only the chip's own FM receive audio, gated by 4:0x36 bit 1, so PCM (beeps,
 // prompts) plays silent there; in DMR mode it plays (modem-hrc6000.md 8). After hrc6000_set_mode_fm_rx()
 bool hrc6000_fm_rx_pcm(hrc_t *dev);
+// FM on a board whose FM audio, both ways, stays in the RF chip: the receiver and modulator idle, the chip in its DMR
+// mode so the codec still plays I2S PCM (beeps, prompts). Call it on leaving DMR, with the slot engine halted
+bool hrc6000_park(hrc_t *dev);
 // RX audio gain, -31..+31 dB (4:0x37 = 0x80 + 0x40 if positive + the low 5 bits of the gain, modem-hrc6000.md 2)
 bool hrc6000_set_rx_gain(hrc_t *dev, int8_t db);
 

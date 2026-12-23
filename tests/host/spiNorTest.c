@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // drivers/flash/spi_nor against a model of a W25Q / GD25Q class chip at the SPI bus (the command set of the Winbond
-// W25Q128JV and GigaDevice GD25Q128 data sheets: 03 read, 02 page program, 20 sector erase, 06 write enable,
-// 05 / 35 / 15 status, 9F JEDEC ID, 48 security register read, 4B unique ID). The model keeps what the driver must get right:
+// W25Q128JV and GigaDevice GD25Q128 data sheets: 03 read, 0B fast read, 02 page program, 20 sector erase, 06 write
+// enable, 05 / 35 / 15 status, 9F JEDEC ID, 48 security register read, 4B unique ID). The model keeps what the driver must get right:
 // erase sets a 4 KB sector to 0xFF, programming only clears bits, a page program that runs past the end of its
 // 256-byte page wraps to the start of the same page, program and erase need the write enable latch (and clear it),
 // the chip stays busy for a while after each, addresses wrap at the chip's size (3-byte addresses reach 16 MB). It
@@ -232,6 +232,7 @@ static uint8_t chip_byte(uint8_t in)
 	case 0x4B:
 		return p >= 5 && p < 5 + sizeof(chip.uid) ? chip.uid[p - 5] : 0xFF;	// four dummy bytes, then the ID
 	case 0x03:
+	case 0x0B:
 	case 0x02:
 	case 0x20:
 	case 0x48:
@@ -240,6 +241,12 @@ static uint8_t chip_byte(uint8_t in)
 			return 0xFF;
 		}
 		if (chip.cmd == 0x03) {
+			return chip.busy != 0 ? 0xFF : chip.mem[chip.addr++ % chip.size];
+		}
+		if (chip.cmd == 0x0B) {
+			if (p == 4) {
+				return 0x5A;	// the dummy byte: data a driver that skips it would take as the first byte
+			}
 			return chip.busy != 0 ? 0xFF : chip.mem[chip.addr++ % chip.size];
 		}
 		if (chip.cmd == 0x48) {
@@ -712,12 +719,30 @@ static void test_store_cuts(void)
 	CHECK(chip.violations == 0 && chip.page_overruns == 0);
 }
 
+// Fast read (0x0B, one dummy byte)
+static void test_fast_read(void)
+{
+	spi_nor_t nor = { .bus = &bus, .fast_read = true };
+	uint8_t b[300], r[300];
+
+	chip_create(2u << 20, 0xEF, 0x40, 0x15);
+	CHECK(spi_nor_probe(&nor) && nor.size == (2u << 20) && nor.fast_read);
+	for (unsigned i = 0; i < sizeof(b); i++) {
+		b[i] = (uint8_t)(i * 13u + 1u);
+	}
+	CHECK(spi_nor_program(&nor, 0x1230F0, b, sizeof(b)));
+	memset(r, 0, sizeof(r));
+	CHECK(spi_nor_read(&nor, 0x1230F0, r, sizeof(r)) && memcmp(r, b, sizeof(r)) == 0);
+	CHECK(spi_nor_read(&nor, 0x1230F5, r, 1) && r[0] == b[5]);
+	CHECK(chip.violations == 0 && chip.page_overruns == 0);
+}
+
 // Over every test: only the commands the driver is meant to send. None may erase (0x44) or program (0x42) a security
 // register, write status register 3 (0x11) or erase more than a sector. Status registers 1 and 2 (0x01, 0x31) only
 // after 0x50, volatile, so the security register lock bits can't be set (checked per write). 0x4B reads the unique ID
 static void test_commands_sent(void)
 {
-	static const uint8_t allowed[] = { 0x03, 0x02, 0x20, 0x06, 0x05, 0x35, 0x15, 0x9F, 0x48, 0x4B, 0x50, 0x01, 0x31 };
+	static const uint8_t allowed[] = { 0x03, 0x0B, 0x02, 0x20, 0x06, 0x05, 0x35, 0x15, 0x9F, 0x48, 0x4B, 0x50, 0x01, 0x31 };
 	for (unsigned c = 0; c < 256; c++) {
 		bool ok = false;
 		for (unsigned i = 0; i < sizeof allowed; i++) {
@@ -739,6 +764,7 @@ int main(void)
 	test_probe();
 	test_unprotect();
 	test_read_program_erase();
+	test_fast_read();
 	test_store_16mb();
 	test_store_small_part();
 	test_store_cuts();

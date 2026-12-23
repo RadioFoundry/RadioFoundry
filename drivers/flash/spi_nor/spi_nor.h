@@ -15,6 +15,7 @@ typedef struct {
 	uint8_t protect;	// block protection found at probe: SR1 bits 2-6, bit 7 SR2 CMP, bit 0 cleared; 0 = none
 	uint16_t device;	// memory type << 8 | capacity code
 	uint32_t size;		// bytes, from the capacity code (0 if unknown)
+	bool fast_read;		// read with 0x0B (one dummy byte) instead of 0x03; set by the board before use
 } spi_nor_t;
 
 #define SPI_NOR_PAGE_SIZE	256u

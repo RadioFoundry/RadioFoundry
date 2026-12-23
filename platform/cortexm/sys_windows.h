@@ -21,6 +21,21 @@
 
 extern uint32_t __ram_end[];	// the end of the platform's RAM region (its common.ld)
 
+// The System Control Space's two windows, for a platform that lists its own memories first
+static inline bool cortexm_scs_window(unsigned i, hal_mem_window_t *w)
+{
+	switch (i) {
+	case 0:
+		*w = (hal_mem_window_t){ CORTEXM_NVIC_LO, CORTEXM_NVIC_HI, true };
+		return true;
+	case 1:
+		*w = (hal_mem_window_t){ CORTEXM_SCB_LO, CORTEXM_SCB_HI, true };
+		return true;
+	default:
+		return false;
+	}
+}
+
 static inline bool cortexm_mem_window(unsigned i, hal_mem_window_t *w, uint32_t flash_kb)
 {
 	switch (i) {
@@ -30,14 +45,8 @@ static inline bool cortexm_mem_window(unsigned i, hal_mem_window_t *w, uint32_t 
 	case 1:
 		*w = (hal_mem_window_t){ CORTEXM_SRAM_BASE, (uint32_t)(uintptr_t)__ram_end - 1u, false };
 		return true;
-	case 2:
-		*w = (hal_mem_window_t){ CORTEXM_NVIC_LO, CORTEXM_NVIC_HI, true };
-		return true;
-	case 3:
-		*w = (hal_mem_window_t){ CORTEXM_SCB_LO, CORTEXM_SCB_HI, true };
-		return true;
 	default:
-		return false;
+		return cortexm_scs_window(i - 2u, w);
 	}
 }
 

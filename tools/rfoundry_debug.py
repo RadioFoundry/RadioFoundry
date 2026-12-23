@@ -2666,7 +2666,8 @@ def cmd_data(link, a):
     return 0
 
 
-CHIP_STM32F4, CHIP_HRC7000, CHIP_GD32F30X, CHIP_AT32F43X, CHIP_STM32U5 = 0, 1, 2, 3, 4   # INFO_CHIP's family byte (debuglink.md 3.9)
+# INFO_CHIP's family byte (debuglink.md 3.9)
+CHIP_STM32F4, CHIP_HRC7000, CHIP_GD32F30X, CHIP_AT32F43X, CHIP_STM32U5, CHIP_K22F = 0, 1, 2, 3, 4, 5
 
 
 def decode_chip(r):
@@ -2744,10 +2745,10 @@ def dump_path_ok(path):
 def print_chip(c):
     if c["family"] != CHIP_STM32F4:
         name = {CHIP_HRC7000: "HR_C7000", CHIP_GD32F30X: "GD32F30x", CHIP_AT32F43X: "AT32F43x",
-                CHIP_STM32U5: "STM32U5"}.get(
+                CHIP_STM32U5: "STM32U5", CHIP_K22F: "MK22FN"}.get(
             c["family"], f"family {c['family']}")
         print(f"chip     {name} (no ID or option byte registers)")
-        if c["family"] in (CHIP_GD32F30X, CHIP_AT32F43X, CHIP_STM32U5):
+        if c["family"] in (CHIP_GD32F30X, CHIP_AT32F43X, CHIP_STM32U5, CHIP_K22F):
             print(f"flash    {c['flash_kb']} KB")
             print(f"uid      {c['uid'][2]:08X}{c['uid'][1]:08X}{c['uid'][0]:08X} (token 0x{c['token']:08X})")
             return

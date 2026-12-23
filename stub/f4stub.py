@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """f4stub: the host side of the Cortex-M flash stubs that share the protocol engine (stub/common): the STM32F4 stub
-(stub/stm32f4, docs/spec/stub-stm32f4.md), the GD32F30x stub (stub/gd32f30x, docs/spec/stub-gd32f30x.md) and the
-AT32F43x stub (stub/at32f43x, docs/spec/stub-at32f43x.md).
+(stub/stm32f4, docs/spec/stub-stm32f4.md), the GD32F30x stub (stub/gd32f30x, docs/spec/stub-gd32f30x.md), the
+AT32F43x stub (stub/at32f43x, docs/spec/stub-at32f43x.md) and the K22F stub (stub/k22f, docs/spec/stub-k22f.md).
 
 A stub (built with `make -C stub/<target>`) is loaded by a running RadioFoundry built with CONFIG_STUB_ENTRY=y
 through the debug link's STUB command, over the radio's USB serial port. It then answers on the same port (or, if it
@@ -22,6 +22,7 @@ had to enumerate again, on a port with the same serial number). stubtool.py hand
     f4stub.py --embed build/stub-stm32f4/f4stub.bin                       put a new stub build into this file
     f4stub.py --embed build/stub-gd32f30x/gd32stub.bin                    (each target's image has its own place)
     f4stub.py --embed build/stub-at32f43x/at32stub.bin
+    f4stub.py --embed build/stub-k22f/k22stub.bin
     f4stub.py --check-embedded build/stub-stm32f4/f4stub.bin              exit 1 when the build differs from it
 
 The tool sends the stubs embedded below (checked by their SHA-256), so the host tools and the web flasher send the same
@@ -328,6 +329,96 @@ ATSTUB_B64 = (
     "L/y/6Pzqp55bWrUCoU/oP5XVCP03m3gVIQ=="
 )
 # --- ATSTUB end
+# --- K22STUB begin (f4stub.py --embed rewrites everything up to the end marker)
+K22STUB_SHA256 = "773d2f1702ec5d2dc2cd279cc4bd64b1e44c5e0ec40de76884e4ba95e57830d0"
+K22STUB_B64 = (
+    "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"
+)
+# --- K22STUB end
 MAGIC = 0x46345342                     # 'F4SB': the STM32F4 stub's ERASE and RESET (stub/stm32f4/f4stub.h)
 OP_HELLO, OP_PEEK, OP_SUMS, OP_READ, OP_RESET, OP_ERASE, OP_PROGRAM = 0x01, 0x02, 0x07, 0x09, 0x0D, 0x10, 0x11
 OP_XERASE, OP_XPROGRAM, OP_CONFIG = 0x12, 0x13, 0x14
@@ -358,7 +449,8 @@ REC_LEN, REC_LAYOUT = 24, 1            # the board record (stub/stm32f4/f4stub.h
 BLOCK = 4096
 FLASH_BASE = 0x08000000
 UID_ADDR = 0x1FFF7A10                  # the chip's 96-bit unique ID: names this radio's sector copies
-UID_ADDRS = {"stm32f4": UID_ADDR, "gd32f30x": 0x1FFFF7E8, "at32f43x": 0x1FFFF7E8}   # each target's (its stub may PEEK it)
+UID_ADDRS = {"stm32f4": UID_ADDR, "gd32f30x": 0x1FFFF7E8, "at32f43x": 0x1FFFF7E8,
+             "k22f": 0x40048058}   # each target's (its stub may PEEK it)
 APP_BASE = 0x0800C000                  # sector 3: the bootloader starts the application here; 0-2 are never written
 SUM_MAX = 800                          # SUMS records per request (the stub allows 820)
 READ_PACK = 16                         # blocks per READ request
@@ -404,20 +496,30 @@ def at32_sectors(flash_kb=1024):
     return [(i, FLASH_BASE + i * AT32_SECTOR, AT32_SECTOR) for i in range(n)]
 
 
+K22_SECTOR, K22_SECTORS = 0x1000, 128  # stub/k22f/k22stub.h: 4 KB logical sectors, up to 512 KB
+
+
+def k22_sectors(flash_kb=512):
+    """[(index, addr, size)] the K22F stub's engine sees: 4 KB sectors from address 0; the stub erases the two 2 KB
+    physical sectors each holds (docs/spec/stub-k22f.md 2)."""
+    return [(i, i * K22_SECTOR, K22_SECTOR) for i in range(min(flash_kb * 1024 // K22_SECTOR, K22_SECTORS))]
+
+
 class Target:
     """A stub target: its image (embedded in this file as <var>_B64), the header that names it, its HELLO name and op
     magic, the protocol versions, the flash map its engine sees, the board record CONFIG takes, and where RadioFoundry
     runs the image (run, the link address; ram, what the stub may use from there, its stack top included), and its
-    program unit (unit: PROGRAM's alignment and length in bytes, which is also what the install's commit writes)."""
+    program unit (unit: PROGRAM's alignment and length in bytes, which is also what the install's commit writes), and
+    where its program flash starts (base)."""
 
     def __init__(self, key, label, hello, magic, hdr_magic, hdr_min_version, version, config_version, rec_len, run, ram,
-                 sectors, var, watchdog, unit=4):
+                 sectors, var, watchdog, unit=4, base=FLASH_BASE):
         self.key, self.label, self.hello, self.magic = key, label, hello, magic
         self.hdr_magic, self.hdr_min_version, self.version, self.config_version = (hdr_magic, hdr_min_version, version,
                                                                                     config_version)
         self.rec_len, self.run, self.ram, self.sectors, self.var, self.watchdog = (rec_len, run, ram, sectors, var,
                                                                                     watchdog)
-        self.unit = unit
+        self.unit, self.base = unit, base
 
     @property
     def stub_dir(self):
@@ -434,12 +536,25 @@ TARGETS = {
                        gd32_sectors, "GDSTUB", "FWDGT"),
     "at32f43x": Target("at32f43x", "AT32F43x", b"ATSTUB", 0x41545342, 0x48535441, 1, 1, 1, 8, 0x20000000, 32 * 1024,
                        at32_sectors, "ATSTUB", "WDT"),
+    "k22f": Target("k22f", "K22F", b"K2STUB", 0x4B325342, 0x4853324B, 1, 1, 1, 24, 0x1FFF0000, 64 * 1024,
+                   k22_sectors, "K22STUB", "WDOG", unit=8, base=0),
 }
 
 
 def board_target(b):
     """The target of a registry board: the one its platform builds (platform.toml stubs), None if none."""
     return next((k for k, t in TARGETS.items() if t.stub_dir in b.platform_stubs), None)
+
+
+def protected(b):
+    """A registry board's protected regions, with the write floor of an SPI NOR on GPIO pins ([flash.stub] spi_gpio floor,
+    which the stub checks too) as one more"""
+    n = b.stub.get("spi_gpio")
+    return b.protect + ([floor_region(n["floor"])] if n and n["floor"] else [])
+
+
+def floor_region(floor):
+    return {"mem": "data", "start": 0, "end": floor, "what": "the radio's own data"}
 
 
 # Flash the firmware owns on each radio: the application region of its linker script (the board registry,
@@ -455,10 +570,11 @@ def board_target(b):
 # STM32F4 the crystal ("hse") and the SPI flash ("spi"): SPI block, mode, the fastest clock, SCK / MISO / MOSI and their
 # alternate function, the chip select, and other chip selects on that bus to hold high ("idle").
 BOARDS = {b.id: {"name": b.name, "names": tuple(b.debuglink_names), "owned": [(b.stub["boot_end"], b.app_region[1])],
-                 "codec": (b.app_region[1], b.flash_end) if b.app_region[1] < b.flash_end else None, "id": b.stub["id"], "target": board_target(b),
+                 "codec": b.codec_slot if b.stub.get("codec_image_end") else (b.app_region[1], b.flash_end) if b.app_region[1] < b.flash_end else None, "id": b.stub["id"], "target": board_target(b),
                  "hse": b.stub.get("hse"), "boot_end": b.stub["boot_end"], "ram_end": b.stub.get("ram_end") or 0x20020000, "spi": b.stub.get("spi"),
-                 "spi_nand": b.stub.get("spi_nand"),
-                 "protect": b.protect, "bl2": b.bl2}
+                 "spi_nand": b.stub.get("spi_nand"), "spi_gpio": b.stub.get("spi_gpio"),
+                 "app_end": b.stub.get("app_end"), "codec_image_end": b.stub.get("codec_image_end"),
+                 "protect": protected(b), "bl2": b.bl2}
           for b in rfoundryboards.BOARDS.values() if b.stub and b.stub["tool"] == "f4stub"}
 
 
@@ -510,9 +626,30 @@ def pin_byte(name):
     return (ord(name[1]) - ord("A")) << 4 | int(name[2:])
 
 
+def k22_pin_byte(name):
+    """'PTE5' -> 0x85 (port * 32 + pin, platform/k22f/k22f_pin.h), None -> 0xFF"""
+    if name is None:
+        return 0xFF
+    if len(name) < 4 or name[:2] != "PT" or not "A" <= name[2] <= "E" or not 0 <= int(name[3:]) <= 31:
+        raise ValueError("pin %r" % name)
+    return (ord(name[2]) - ord("A")) * 32 + int(name[3:])
+
+
+def k22_record(b):
+    """The K22F stub's 24-byte board record (stub/k22f/k22stub.h): the writable flash, and the SPI NOR on GPIO pins with
+    its chip select's idle state and its write floor. The writable end is rounded down to the stub's 4 KB sectors, so the
+    board's kept sector stays out of reach"""
+    n = b.get("spi_gpio")
+    rec = bytes([b["id"], 1, 1 if n else 0, 1 if n and n["cs_released"] else 0]) + b["boot_end"].to_bytes(4, "big")
+    rec += (b["app_end"] // K22_SECTOR * K22_SECTOR).to_bytes(4, "big") + (n["floor"] if n else 0).to_bytes(4, "big")
+    return rec + bytes([k22_pin_byte(n and n[k]) for k in ("sck", "mosi", "miso", "cs")]) + bytes(4)
+
+
 def record(b):
     """The board record the stub's CONFIG takes, from a profile's fields (BOARDS): the GD32F30x and AT32F43x stubs'
     8 bytes (stub/gd32f30x/gd32stub.h, stub/at32f43x/at32stub.h: board id, layout, 0, the bootloader's end), 16 with an SPI NAND, or the STM32F4 stub's 24 (stub/stm32f4/f4stub.h)"""
+    if b.get("target") == "k22f":
+        return k22_record(b)
     if b.get("target", "stm32f4") != "stm32f4":
         nand = b.get("spi_nand")
         rec = bytes([b["id"], 2 if nand else 1, 0, 0]) + b["boot_end"].to_bytes(4, "big")
@@ -733,11 +870,12 @@ def load_segments(path, board_id, data=None):
     codec = BOARDS[board_id]["codec"]
     if codec is None or base + len(data) <= codec[0]:
         return [(base, data)]
-    if base + len(data) != codec[1]:
+    end = BOARDS[board_id].get("codec_image_end") or codec[1]   # a K22F image ends at the codec's descriptor
+    if base + len(data) != end:
         raise F4Error("%s runs to 0x%08X: a build merged with the codec runs to 0x%08X, a plain build ends before "
-                      "0x%08X" % (path, base + len(data), codec[1], codec[0]))
+                      "0x%08X" % (path, base + len(data), end, codec[0]))
     cut = codec[0] - base
-    return [(base, data[:cut].rstrip(b"\xff")), (codec[0], data[cut:])]
+    return [(base, data[:cut].rstrip(b"\xff")), (codec[0], data[cut:] + b"\xff" * (codec[1] - end))]
 
 
 def check_bl2(board_id, segments, replace=False):
@@ -983,7 +1121,7 @@ class F4Radio(stubtool.Radio):
     def link_blocks(self, count):
         """check_link's read: blocks of the bootloader (never erased, so full blocks on a rerun too), streamed and
         checked by CRC. Yields the bytes each took on the cable."""
-        for _, wire in self.blocks(FLASH_BASE, min(count, (self.commit_addr() - FLASH_BASE) // BLOCK), wire=True):
+        for _, wire in self.blocks(self.t.base, min(count, (self.commit_addr() - self.t.base) // BLOCK), wire=True):
             yield wire
 
     def check_left_board(self, board):
@@ -1051,7 +1189,7 @@ class F4Radio(stubtool.Radio):
     def erase(self, sector):
         sec = {i: (a, n) for i, a, n in self.sectors()}
         if sector in sec:
-            self.guard("progmem", sec[sector][0] - FLASH_BASE, sum(sec[sector]) - FLASH_BASE, "erase")
+            self.guard("progmem", sec[sector][0] - self.t.base, sum(sec[sector]) - self.t.base, "erase")
         # One byte up to sector 255, two (big endian) past it: a stub that reports a map that large takes them
         num = bytes([sector]) if sector < 256 else sector.to_bytes(2, "big")
         self.request(OP_ERASE, num + self.t.magic.to_bytes(4, "big"), retries=0, timeout=ERASE_TIMEOUT)
@@ -1062,7 +1200,7 @@ class F4Radio(stubtool.Radio):
         u = self.t.unit
         if addr % u or len(data) % u:
             raise F4Error("program 0x%08X+%d: whole %d-byte units only" % (addr, len(data), u))
-        self.guard("progmem", addr - FLASH_BASE, addr + len(data) - FLASH_BASE)
+        self.guard("progmem", addr - self.t.base, addr + len(data) - self.t.base)
         for a, piece in blocks_to_program(addr, data):
             self.request(OP_PROGRAM, a.to_bytes(4, "big") + piece, retries=0, timeout=2.0)
             self.advance(len(piece))
@@ -1123,14 +1261,14 @@ class F4Radio(stubtool.Radio):
         if not segments or segments[0][0] != base or len(segments[0][1]) < 8:
             raise F4Refusal("the image must start at 0x%08X with the vector table" % base)
         sp = int.from_bytes(segments[0][1][:4], "little")
-        if not 0x20000000 <= sp < BOARDS[board_id]["ram_end"]:
+        if not self.t.run <= sp < BOARDS[board_id]["ram_end"]:
             raise F4Refusal("the image's first word 0x%08X is not a RAM stack pointer: the bootloader would not start it" % sp)
         new, changed, kept = {}, [], {}
         for idx, saddr, size in self.sectors():
             parts = [(max(lo, saddr), min(hi, saddr + size)) for lo, hi in owned if lo < saddr + size and hi > saddr]
             if not parts:
                 continue
-            whole = parts == [(saddr, saddr + size)]
+            whole = sum(hi - lo for lo, hi in parts) == size     # by one range, or by the image and the codec together
             buf = bytearray(b"\xff" * size) if whole else bytearray(self.read_flash(saddr, size))
             if not whole:
                 if self.may_be_incomplete() and backup_dir:
@@ -1147,7 +1285,7 @@ class F4Radio(stubtool.Radio):
             if any(zlib.crc32(buf[i * BLOCK:(i + 1) * BLOCK]) != crc for i, (crc, _) in enumerate(have)):
                 changed.append(idx)
         if codec and codec not in owned:
-            self.guard_codec(codec, [i for i in changed if i in new], {i: (a, s) for i, a, s in self.sectors()})
+            self.guard_codec(codec, [i for i in changed if i in new], {i: (a, s) for i, a, s in self.sectors()}, owned)
         return new, changed, kept
 
     def uid(self):
@@ -1252,17 +1390,19 @@ class F4Radio(stubtool.Radio):
         self.log("sector %d's current content saved to %s (it holds codec bytes)" % (idx, path))
         return path
 
-    def guard_codec(self, codec, changed, sec):
+    def guard_codec(self, codec, changed, sec, owned):
         """Refuse a plain image that would erase a sector holding the radio's codec, before any erase. The codec's
         descriptor at the end of the codec flash says where every window is (docs/spec/codec-placement.md); a codec
         placed by an earlier release can lie in what is now the application's flash. Moving it takes a build merged
-        with the codec, which rfoundry and the web flasher make from a copy read back from the radio first."""
-        at = codec[1] - DESC_LEN
-        w = struct.unpack_from("<%dI" % (DESC_LEN // 4), self.read_flash(codec[1] - BLOCK, BLOCK), BLOCK - DESC_LEN)
+        with the codec, which rfoundry and the web flasher make from a copy read back from the radio first. A window's bytes
+        outside owned (the flash the firmware owns) are read back and written again, so they don't count."""
+        at = (BOARDS[self.board].get("codec_image_end") or codec[1]) - DESC_LEN
+        w = struct.unpack_from("<%dI" % (DESC_LEN // 4), self.read_flash(at // BLOCK * BLOCK, BLOCK), at % BLOCK)
         if w[0] != DESC_MAGIC or w[1] != 1 or not 0 < w[6] <= 5:
             return
         wins = [(w[3], w[4])] + [(w[7 + 3 * i], w[8 + 3 * i]) for i in range(w[6])]
-        hit = sorted({i for i in changed for a, n in wins if a < sum(sec[i]) and a + n > sec[i][0]})
+        hit = sorted({i for i in changed for a, n in wins for lo, hi in owned
+                      if max(a, sec[i][0], lo) < min(a + n, sum(sec[i]), hi)})
         if hit:
             raise CodecGuardError("sector(s) %s hold the radio's codec (its descriptor at 0x%08X says so), which this build "
                           "would erase: nothing was written. Install with rfoundry flash or the web flasher, which read "
@@ -1332,7 +1472,7 @@ class F4Radio(stubtool.Radio):
             return new, [i for i in new if self.differs(sec[i][0], new[i])], kept, saved
         new, changed, kept = self.plan(board_id, part, backup_dir, kept_files)
         for idx in changed:			# refused before the first erase, not halfway through
-            self.guard("progmem", sec[idx][0] - FLASH_BASE, sum(sec[idx]) - FLASH_BASE, "erase")
+            self.guard("progmem", sec[idx][0] - self.t.base, sum(sec[idx]) - self.t.base, "erase")
         saved = {}
         for idx in changed:
             if idx in kept:			# bytes that are not ours: a copy first
@@ -1464,8 +1604,10 @@ class F4Radio(stubtool.Radio):
         sums = self.sums(addr, len(data) // BLOCK)
         return any(zlib.crc32(data[i * BLOCK:(i + 1) * BLOCK]) != crc for i, (crc, _) in enumerate(sums))
 
-    def verify_file(self, data, start=FLASH_BASE, mem=MEM_INTERNAL):
-        """Block addresses where the flash differs from data (a whole number of 4 KB blocks from start)."""
+    def verify_file(self, data, start=None, mem=MEM_INTERNAL):
+        """Block addresses where the flash differs from data (a whole number of 4 KB blocks from start, by default
+        the program flash's first address)."""
+        start = self.t.base if start is None else start
         sums = []
         for off in range(0, len(data) // BLOCK, 256):         # 1 MB per request: a slow SPI flash stays in its time-out
             sums += self.sums(start + off * BLOCK, min(256, len(data) // BLOCK - off), mem)
@@ -1597,7 +1739,9 @@ class F4Radio(stubtool.Radio):
                           % (", ".join(map(str, bad)), path))
         return todo
 
-    def dump(self, path, start=FLASH_BASE, end=None, progress=None, mem=MEM_INTERNAL):
+    def dump(self, path, start=None, end=None, progress=None, mem=MEM_INTERNAL):
+        if start is None:
+            start = self.t.base if mem == MEM_INTERNAL else 0
         if end is None:
             end = start + (self.spi_size if mem == MEM_SPI else self.flash_kb * 1024)
         if inside_git_tree(path):
@@ -1841,7 +1985,7 @@ def run(a, port, reopen, log=print):
     if a.progmem:
         lo, hi = stubtool.parse_range(a.progmem_range, radio.flash_kb * 1024)
         t0 = time.monotonic()
-        radio.dump(a.progmem, FLASH_BASE + lo // BLOCK * BLOCK, FLASH_BASE + (hi + BLOCK - 1) // BLOCK * BLOCK)
+        radio.dump(a.progmem, radio.t.base + lo // BLOCK * BLOCK, radio.t.base + (hi + BLOCK - 1) // BLOCK * BLOCK)
         log("%s: internal flash 0x%X..0x%X in %.0f s; sha256 %s" % (a.progmem, lo, hi, time.monotonic() - t0,
                                                                     stubtool.fingerprint(a.progmem)))
     if getattr(a, "nand", None) or getattr(a, "verify_nand", None):
@@ -1957,7 +2101,7 @@ class FakeF4:
         self.sr2 = 0x02
         self.sreg_writes = []
         self.crc_flips = 0
-        self.gfx_at = APP_BASE - FLASH_BASE  # where DRAW looks for a BL2 (the board's application base)
+        self.gfx_at = APP_BASE - self.t.base  # where DRAW looks for a BL2 (the board's application base)
         self.draws = []                     # the command bytes of every DRAW drawn
 
     def reset_input_buffer(self):
@@ -2002,10 +2146,10 @@ class FakeF4:
         """(buffer, offset) for a SUMS / READ request's memory byte"""
         if len(p) > base_len and p[base_len] == MEM_SPI:
             return self.spi, addr
-        return self.flash, addr - FLASH_BASE
+        return self.flash, addr - self.t.base
 
     def w(self, addr):
-        o = addr - FLASH_BASE
+        o = addr - self.t.base
         return int.from_bytes(self.flash[o:o + 4], "little")
 
     def app_base(self, rec=None):
@@ -2015,17 +2159,23 @@ class FakeF4:
         at = 8 if self.t.key == "stm32f4" else 4
         return int.from_bytes(rec[at:at + 4], "big") if rec else 0
 
+    def limits(self):
+        """(the end of the writable flash, the external flash's write floor): in the K22F stub's record, else none"""
+        if self.t.key == "k22f" and self.record:
+            return int.from_bytes(self.record[8:12], "big"), int.from_bytes(self.record[12:16], "big")
+        return self.t.base + self.flash_kb * 1024, 0
+
     def commit(self):
         """(index, addr, size) of the commit sector, the one holding the application base"""
         return sector_of(self.t.sectors(self.flash_kb), self.app_base())
 
     def base_ok(self, base):
-        """CONFIG's application base rule: the STM32F4 stub takes only sector 3; the GD32F30x and AT32F43x stubs any
-        sector start from their MIN_APP_BASE (0x08001000) inside the map"""
+        """CONFIG's application base rule: the STM32F4 stub takes only sector 3; the other stubs any sector start from
+        their MIN_APP_BASE (the second 4 KB sector) inside the map"""
         if self.t.key == "stm32f4":
             return base == APP_BASE
         s = sector_of(self.t.sectors(self.flash_kb), base)
-        return s is not None and base >= 0x08001000
+        return s is not None and base >= self.t.base + 0x1000
 
     def handle(self, op, p):
         self.seen[op] = self.seen.get(op, 0) + 1
@@ -2053,9 +2203,9 @@ class FakeF4:
         elif op == OP_CONFIG and self.version >= self.t.config_version:
             self.configs += 1
             # The GD32F30x stub also takes layout 2: layout 1 and an SPI NAND (8 more bytes)
-            nand = self.t.key != "stm32f4" and len(p) == self.t.rec_len + 8 and p[1:2] == b"\x02"
+            nand = self.t.key not in ("stm32f4", "k22f") and len(p) == self.t.rec_len + 8 and p[1:2] == b"\x02"
             ok = ((len(p) == self.t.rec_len and p[1] == REC_LAYOUT) or nand) and p[0] != 0 \
-                and self.base_ok(self.app_base(p)) and (self.t.key == "stm32f4" or p[2:4] == b"\0\0")
+                and self.base_ok(self.app_base(p)) and (self.t.key in ("stm32f4", "k22f") or p[2:4] == b"\0\0")
             self.record = bytes(p) if ok else b""
             self.frame(OK if ok else BADARG)
         elif op == OP_SUMS:
@@ -2075,7 +2225,7 @@ class FakeF4:
                 blk = bytes(mem[o:o + BLOCK])
                 blank = blk == b"\xff" * BLOCK
                 data, method = (b"", 2) if blank else (blk, 0)
-                if not blank and p[5] == 1 and self.t.key != "stm32f4":   # the NAND stubs' LZ4 (STUBENG_LZ4)
+                if not blank and p[5] == 1 and self.t.key not in ("stm32f4", "k22f"):   # the NAND stubs' LZ4 (STUBENG_LZ4)
                     z = stubtool.lz4_encode(blk)
                     if len(z) < BLOCK:
                         data, method = z, 1
@@ -2088,16 +2238,16 @@ class FakeF4:
             a, n = int.from_bytes(p[:4], "big"), int.from_bytes(p[4:6], "big")
             if a == UID_ADDRS[self.t.key]:
                 return self.frame(OK, self.uid[:n])
-            self.frame(OK, bytes(self.flash[a - FLASH_BASE:a - FLASH_BASE + n]))
+            self.frame(OK, bytes(self.flash[a - self.t.base:a - self.t.base + n]))
         elif op == OP_ERASE:
             s = p[0]
             c, base = self.commit()[0], self.app_base()
             sec = self.t.sectors(self.flash_kb)
             if (int.from_bytes(p[1:5], "big") != self.t.magic or s < c or s >= len(sec)
-                    or (s != c and self.w(base) != 0xFFFFFFFF)):
+                    or sec[s][1] >= self.limits()[0] or (s != c and self.w(base) != 0xFFFFFFFF)):
                 return self.frame(REFUSED)
             _, a, size = sec[s]
-            self.flash[a - FLASH_BASE:a - FLASH_BASE + size] = b"\xff" * size
+            self.flash[a - self.t.base:a - self.t.base + size] = b"\xff" * size
             self.erased.append(s)
             self.frame(OK)
         elif op == OP_PROGRAM:
@@ -2106,9 +2256,9 @@ class FakeF4:
                 return self.frame(BADARG)	# the engine's prog_unit
             _, ca, cn = self.commit()
             base = self.app_base()
-            if a < base or (a + len(data) > ca + cn and self.w(base) != 0xFFFFFFFF):
+            if a < base or a + len(data) > self.limits()[0] or (a + len(data) > ca + cn and self.w(base) != 0xFFFFFFFF):
                 return self.frame(REFUSED)
-            o = a - FLASH_BASE
+            o = a - self.t.base
             if self.flash[o:o + len(data)] != b"\xff" * len(data):
                 return self.frame(REFUSED)
             self.flash[o:o + len(data)] = data
@@ -2116,14 +2266,14 @@ class FakeF4:
             self.frame(OK)
         elif op == OP_XERASE:
             a = int.from_bytes(p[:4], "big")
-            if int.from_bytes(p[4:8], "big") != self.t.magic:
+            if int.from_bytes(p[4:8], "big") != self.t.magic or a < self.limits()[1]:
                 return self.frame(REFUSED)
             self.spi[a:a + BLOCK] = b"\xff" * BLOCK
             self.spi_erases = getattr(self, "spi_erases", 0) + 1
             self.frame(OK)
         elif op == OP_XPROGRAM:
             a, data = int.from_bytes(p[:4], "big"), p[4:]
-            if self.spi[a:a + len(data)] != b"\xff" * len(data):
+            if a < self.limits()[1] or self.spi[a:a + len(data)] != b"\xff" * len(data):
                 return self.frame(REFUSED)
             self.spi[a:a + len(data)] = data
             self.frame(OK)
@@ -2161,6 +2311,149 @@ class FakeF4:
         else:
             self.probes += op == 0x0E
             self.frame(BADOP)
+
+
+def k22_test_board():
+    """A K22F test profile (self_test_k22f, tests/host/k22stub_wire_check.py, site/tests/fixtures.py), id 0xFE: a 512 KB
+    part with the codec area at 0x55D00-0x7B800, the last 2 KB kept and an SPI NOR on GPIO pins with a 1 MB floor"""
+    return {"name": "K22 test board", "names": ("K22 test board",), "owned": [(0x4000, 0x55D00)],
+            "codec": (0x55D00, 0x7B800), "codec_image_end": 0x7B780, "app_end": 0x7F800, "id": 0xFE, "target": "k22f",
+            "boot_end": 0x4000, "ram_end": 0x20010000,
+            "spi_gpio": {"sck": "PTE5", "mosi": "PTE4", "miso": "PTE6", "cs": "PTA19", "cs_released": True,
+                         "floor": 0x100000}, "protect": [floor_region(0x100000)]}
+
+
+K22_TEST_BOARD = "k22test"
+
+
+def self_test_k22f(check, quiet, tmp):
+    """The K22F target: an image and a codec that share a sector, a kept sector above them, 8-byte program units and an
+    SPI flash with a write floor"""
+    tb, base = K22_TEST_BOARD, 0x4000
+    loader = bytes((i * 7 + 1) & 0xFF for i in range(base))
+    last = bytes((i * 3 + 5) & 0xFF for i in range(0x1000))
+
+    def app(n, seed):
+        d = bytearray((i * seed + (i >> 9)) & 0xFF for i in range(n))
+        d[:4] = (0x2000FEF0).to_bytes(4, "little")
+        return bytes(d)
+
+    def fresh(seed=5, **kw):
+        f = bytearray((i * seed + 3) & 0xFF for i in range(0x80000))
+        f[:base], f[-0x1000:] = loader, last
+        fake = FakeF4(f, flash_kb=512, target="k22f", **kw)
+        r = F4Radio(fake, log=quiet)
+        r.hello()
+        return f, fake, r
+
+    def refused(what, job, err=F4Error):
+        try:
+            job()
+            check(False, "k22f: refused: " + what)
+        except err as e:
+            return e
+
+    BOARDS[tb] = k22_test_board()
+    try:
+        rec = config_record(tb)
+        check(rec.hex() == "fe010101" "00004000" "0007f000" "00100000" "85848613" "00000000", "k22f: record %s" % rec.hex())
+        check(board_for("K22 test board") == tb, "k22f: found by the debug link's name")
+
+        # A plain build: sectors 4 (the commit sector, first) to 85, whose upper part is the codec's and is kept
+        f, fake, r = fresh()
+        check(r.target == "k22f" and r.flash_kb == 512, "k22f: named by its HELLO")
+        refused("no write before the board record", lambda: r.write_image(tb, [(base, app(5000, 3))], backup_dir=tmp))
+        check(fake.erased == [], "k22f: nothing erased without a record")
+        r.configure(tb)
+        img = app(300000, 3)
+        r.write_image(tb, [(base, img)], backup_dir=tmp)
+        fl = fake.flash
+        check(fake.erased[0] == 4 and sorted(fake.erased) == list(range(4, 86)), "k22f: sector 4 first, then 5-85 %s" % fake.erased)
+        check(bytes(fl[:base]) == loader and bytes(fl[0x55D00:]) == bytes(f[0x55D00:]), "k22f: loader, codec and last sector kept")
+        check(bytes(fl[base:0x55D00]) == img.ljust(0x55D00 - base, b"\xff"), "k22f: application in place, old tail erased")
+        saved = os.path.join(tmp, r.backup_stem(tb, 85, 0x55000) + ".bin")
+        check(any(n.startswith(os.path.basename(saved)[:-4]) for n in os.listdir(tmp)), "k22f: the shared sector saved first")
+        fake.erased = []
+        nw, _ = r.write_image(tb, [(base, img)], backup_dir=tmp)
+        check(nw == 0 and fake.erased == [], "k22f: the same image again writes nothing")
+        img2 = img[:100000] + app(1000, 9) + img[101000:]
+        r.write_image(tb, [(base, img2)], backup_dir=tmp)
+        check(sorted(fake.erased) == [4, 28] and bytes(fake.flash[base:base + len(img2)]) == img2,
+              "k22f: only the changed sector and the commit sector %s" % fake.erased)
+
+        # A build merged with the codec ends with the codec's descriptor, below the end of the codec's area
+        merged = bytearray(b"\xff" * (0x7B780 - base))
+        merged[:len(img)] = img
+        merged[0x55D00 - base:0x55D00 - base + 0x11F58] = app(0x11F58, 13)
+        desc = struct.pack("<10I", DESC_MAGIC, 1, 1, 0x55D00, 0x11F58, 0, 1, 0x68000, 0x1000, 0).ljust(0x80, b"\0")
+        merged[0x7B700 - base:] = desc
+        mp = os.path.join(tmp, "k22_codec.bin")
+        open(mp, "wb").write(merged)
+        segs = load_segments(mp, tb)
+        check([(a, len(d)) for a, d in segs] == [(base, len(img)), (0x55D00, 0x7B800 - 0x55D00)], "k22f: merged image split in two")
+        fake.erased = []
+        r.write_image(tb, segs, backup_dir=tmp)
+        check(max(fake.erased) == 123 and bytes(fake.flash[base:0x7B780]) == bytes(merged), "k22f: merged image in place")
+        check(bytes(fake.flash[0x7B780:]) == b"\xff" * 0x80 + bytes(f[0x7B800:]), "k22f: above the codec's area untouched")
+        full = app(0x55D00 - base, 11)
+        r.write_image(tb, [(base, full)], backup_dir=tmp)
+        check(bytes(fake.flash[base:0x7B780]) == full + bytes(merged[0x55D00 - base:]),
+              "k22f: a plain image beside the codec keeps the codec's part of the shared sector")
+        open(mp, "wb").write(merged[:-0x800])
+        refused("an image ending inside the codec's area", lambda: load_segments(mp, tb))
+        fake.erased = []
+        for bad, what in (([(base, bytes(64))], "no stack pointer"), ([(0x2000, app(64, 3))], "the loader"),
+                          ([(base, app(0x52000, 3))], "into the codec's area")):
+            refused(what, lambda: r.write_image(tb, bad, backup_dir=tmp))
+        check(fake.erased == [], "k22f: refused before anything was erased")
+        erase = lambda addr: r.request(OP_ERASE, bytes([addr // 0x1000]) + r.t.magic.to_bytes(4, "big"), retries=0)
+        refused("the stub erases the kept sector", lambda: erase(0x7F000), stubtool.DumpError)
+
+        # Cut short: the first unit still erased, so the loader finds no application; the next run finishes it
+        f, fake, r = fresh(seed=7, fail_after=10)
+        r.configure(tb)
+        refused("an interrupted write", lambda: r.write_image(tb, [(base, img)], backup_dir=tmp), UncommittedError)
+        check(fake.w(base) == 0xFFFFFFFF and bytes(fake.flash[:base]) == loader, "k22f: interrupted: not committed")
+        fake.fail_after = None
+        r.write_image(tb, [(base, img)], backup_dir=tmp)
+        check(bytes(fake.flash[base:base + len(img)]) == img and bytes(fake.flash[0x55D00:]) == bytes(f[0x55D00:]),
+              "k22f: the second run completes the install and keeps the codec's bytes")
+
+        # The SPI flash: the first megabyte is the radio's own
+        spi = bytes((i * 13 + (i >> 12)) & 0xFF for i in range(0x200000))
+        f, fake, r = fresh(spi=bytearray(spi))
+        r.configure(tb)
+        path = os.path.join(tmp, "k22_spi.bin")
+        r.dump(path, 0, mem=MEM_SPI)
+        check(open(path, "rb").read() == spi, "k22f: SPI flash dump")
+        new = bytearray(spi)
+        new[0x3000:0x3010] = bytes(16)
+        check(r.spi_write(bytes(new), 0)[0] == 0 and bytes(fake.spi) == spi, "k22f: SPI: the radio's own data left as it is")
+        refused("an SPI erase below the floor", lambda: r.spi_erase(0x3000))
+        upper = bytearray(spi[0x100000:])
+        upper[0x11000:0x11020] = bytes(32)
+        nw, nk = r.spi_write(bytes(upper), 0x100000)
+        check((nw, nk) == (1, 255) and bytes(fake.spi[0x100000:]) == bytes(upper), "k22f: SPI: one sector above the floor")
+        refused("the stub erases below the floor", lambda: r.request(
+            OP_XERASE, (0xF000).to_bytes(4, "big") + r.t.magic.to_bytes(4, "big"), retries=0), stubtool.DumpError)
+
+        # Entered from a running RadioFoundry: each target's image only on its own span
+        image = stub_image("k22f")
+        run = TARGETS["k22f"].run
+        check(stub_stack_top(image) == run + 0x10000, "k22f: the embedded stub's stack top is SRAM_L's end")
+        for img_, span, target, ok in ((image, run, "k22f", True), (stub_image(), run, "k22f", False),
+                                       (image, 0x20000000, "k22f", False), (image, 0x20000000, "stm32f4", False)):
+            rfoundry = stubtool.FakeRFoundry((span, 8192))
+            r = F4Radio(rfoundry, log=quiet, target=target)
+            r.attach = r.configure = lambda *a: None
+            try:
+                r.rfoundry_enter(img_, span, board=tb)
+            except stubtool.DumpError:
+                pass
+            check(rfoundry.entered == ok and (ok or rfoundry.total is None),
+                  "k22f: %s span 0x%X %s" % (target, span, "entered" if ok else "refused before BEGIN"))
+    finally:
+        BOARDS.pop(tb, None)
 
 
 def self_test():
@@ -2230,6 +2523,8 @@ def self_test():
     import tempfile
     tmpdir = tempfile.TemporaryDirectory(prefix="rfoundry-f4stub-")
     tmp = tmpdir.name
+
+    self_test_k22f(check, quiet, tmp)
 
     # DM-1701: the application in sectors 3-9; codec sectors 10 and 11 and the bootloader never touched
     f = stock(5)

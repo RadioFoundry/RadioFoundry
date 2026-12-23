@@ -308,12 +308,13 @@ static bool blank(uint32_t addr, uint32_t len)
 // task's stack)
 static uint8_t region_slot[STORAGE_SLOT_SIZE];
 
-static void mark(const hal_flash_map_t *m)
+static void mark(const hal_flash_t *f)
 {
+	const hal_flash_map_t *m = f->map;
 	uint8_t *r = region_slot;
 	for (uint32_t a = m->settings_addr; a + STORAGE_SLOT_SIZE <= m->settings_addr + m->settings_size;
 	     a += STORAGE_SLOT_SIZE) {
-		if (!rd(a, r, STORAGE_SLOT_SIZE) || storage_slot_check(r) != STORAGE_SLOT_FREE) {
+		if (!f->read(a, r, STORAGE_SLOT_SIZE) || storage_slot_check(r) != STORAGE_SLOT_FREE) {
 			continue;
 		}
 		memset(r, 0xFF, STORAGE_SLOT_SIZE);
@@ -323,26 +324,36 @@ static void mark(const hal_flash_map_t *m)
 		r[10] = r[11] = 0;		// no payload
 		put32(&r[STORAGE_SLOT_HDR], storage_crc32(0, r, STORAGE_SLOT_HDR));
 		static const uint8_t commit[4] = { 0, 0, 0, 0 };
-		if (wr(a, r, STORAGE_SLOT_HDR + 4u)) {
-			wr(a + STORAGE_SLOT_COMMIT, commit, sizeof(commit));
+		if (!f->write(a, r, STORAGE_SLOT_HDR + 4u) ||
+		    !f->write(a + STORAGE_SLOT_COMMIT, commit, sizeof(commit))) {
+			stats.errors++;
 		}
 		return;
 	}
 }
 
+// The slots of the settings ring that are neither free nor ours; *ours: one valid record of ours is there
+static uint16_t scan_ring(const hal_flash_t *f, bool *ours)
+{
+	const hal_flash_map_t *m = f->map;
+	uint8_t *r = region_slot;
+	uint16_t other = 0;
+
+	*ours = false;
+	for (uint32_t a = m->settings_addr; a + STORAGE_SLOT_SIZE <= m->settings_addr + m->settings_size;
+	     a += STORAGE_SLOT_SIZE) {
+		storage_slot_t s = f->read(a, r, STORAGE_SLOT_SIZE) ? storage_slot_check(r) : STORAGE_SLOT_OTHER;
+		*ours = *ours || s == STORAGE_SLOT_VALID;
+		other = (uint16_t)(other + (s == STORAGE_SLOT_OTHER));
+	}
+	return other;
+}
+
 // Classify the settings ring and the journal (storage.h "Foreign region guard")
 static storage_region_t scan_region(const hal_flash_map_t *m)
 {
-	uint8_t *r = region_slot;
-	bool ours = false;			// one valid record of ours somewhere
-	uint16_t other = 0;
-
-	for (uint32_t a = m->settings_addr; a + STORAGE_SLOT_SIZE <= m->settings_addr + m->settings_size;
-	     a += STORAGE_SLOT_SIZE) {
-		storage_slot_t s = rd(a, r, STORAGE_SLOT_SIZE) ? storage_slot_check(r) : STORAGE_SLOT_OTHER;
-		ours = ours || s == STORAGE_SLOT_VALID;
-		other = (uint16_t)(other + (s == STORAGE_SLOT_OTHER));
-	}
+	bool ours;
+	uint16_t other = scan_ring(board.flash, &ours);
 	// J0: erased, or our header (a torn one counts as ours-looking), and nothing after the done byte
 	uint8_t h[P_DATA];
 	bool j0_blank = blank(m->journal_addr, STORAGE_SECTOR);
@@ -372,10 +383,49 @@ static storage_region_t scan_region(const hal_flash_map_t *m)
 		return STORAGE_REGION_FOREIGN;
 	}
 	if (!ours) {
-		mark(m);
+		mark(board.flash);
 	}
 	return STORAGE_REGION_OURS;
 }
+
+#if RFOUNDRY_SETTINGS_FLASH
+static storage_region_t settings_region;
+
+static bool own_settings_flash(void)
+{
+	return board.settings_flash != NULL && (storage_map() == NULL || board.flash->size == 0);
+}
+
+const hal_flash_t *storage_settings_flash(void)
+{
+	return own_settings_flash() ? board.settings_flash->flash : board.flash;
+}
+
+storage_region_t storage_settings_region(void)
+{
+	return own_settings_flash() ? settings_region : region;
+}
+
+// The settings ring alone, in the board's other memory: ours or blank, else nothing is ever written there
+static void settings_flash_init(void)
+{
+	settings_region = STORAGE_REGION_NONE;
+	if (!own_settings_flash() || buffer_taken) {
+		return;
+	}
+	storage_lock();
+	if (board.settings_flash->attach(buffer, sizeof(buffer))) {
+		buffer_taken = true;	// for good: without a flash map nothing else works on a sector
+		bool ours;
+		stats.foreign_slots = scan_ring(board.settings_flash->flash, &ours);
+		settings_region = stats.foreign_slots != 0 && !ours ? STORAGE_REGION_FOREIGN : STORAGE_REGION_OURS;
+		if (settings_region == STORAGE_REGION_OURS && !ours) {
+			mark(board.settings_flash->flash);
+		}
+	}
+	storage_unlock();
+}
+#endif
 
 bool storage_init(void)
 {
@@ -384,6 +434,9 @@ bool storage_init(void)
 	ready = false;
 	region = STORAGE_REGION_NONE;
 	claim_pending = false;
+#if RFOUNDRY_SETTINGS_FLASH
+	settings_flash_init();
+#endif
 	if (m == NULL || board.flash->size == 0 || board.flash->erase_size != STORAGE_SECTOR ||
 	    board.flash->write == NULL || board.flash->erase == NULL) {
 		return false;
@@ -454,7 +507,7 @@ bool storage_claim(void)
 		if (ok) {
 			region = STORAGE_REGION_OURS;
 			stats.foreign_slots = 0;
-			mark(m);
+			mark(board.flash);
 		}
 	}
 	claim_pending = false;

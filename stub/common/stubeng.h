@@ -36,7 +36,9 @@
 //
 // Build switches, for a target short of room: STUBENG_NO_NOR leaves out XERASE, XPROGRAM, SREAD and SWRITE (a target
 // with an SPI NAND and no SPI NOR flash; it answers them as a target with no SPI flash), STUBENG_LZ4 adds READ's LZ4
-// compression (the firmware's encoder, core/cps/cps_lz4.c, which the target builds with the engine)
+// compression (the firmware's encoder, core/cps/cps_lz4.c, which the target builds with the engine), STUBENG_NO_SREG
+// leaves out SREAD and SWRITE alone, STUBENG_LIMITS adds an end to the writable internal flash and a write floor to the
+// SPI flash (a radio that keeps its own data there), both from the board record
 #ifndef STUBENG_H
 #define STUBENG_H
 
@@ -117,6 +119,10 @@ typedef struct {
 // What the target's configure gives back to the engine
 typedef struct {
 	uint32_t app_base;		// first writable internal flash address, a sector start (the engine checks it)
+#ifdef STUBENG_LIMITS
+	uint32_t app_end;		// first address above the writable internal flash, a sector start; 0: the flash's end
+	uint32_t xfloor;		// SPI flash below this is never erased or programmed (0: none of it is protected)
+#endif
 	uint32_t xsize;			// SPI flash bytes (0: none, or none answered)
 	uint8_t xid[3];			// its JEDEC ID
 } stubeng_config_t;

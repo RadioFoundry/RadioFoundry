@@ -5100,8 +5100,9 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--end", type=lambda s: int(s, 0), help="old form: end (exclusive)")
     ap.add_argument("--verify-progmem", metavar="FILE", help="compare the program flash with FILE by CRC (no data transfer)")
     ap.add_argument("--verify-q128", metavar="FILE", help="compare the data flash with FILE by CRC")
-    ap.add_argument("--write-q128", metavar="FILE", help="STM32 radios: write FILE into the SPI flash from --q128-range's "
-                    "start (default 0), changed 4 KB sectors only, each verified by CRC")
+    ap.add_argument("--write-q128", metavar="FILE", help="STM32F4 and K22F radios: write FILE into the SPI flash from "
+                    "--q128-range's start (default 0), changed 4 KB sectors only, each verified by CRC (a board's "
+                    "own data below its write floor is never written)")
     ap.add_argument("--secreg", metavar="FILE", help="STM32 radios: read the SPI flash's three 256-byte security registers "
                     "(the DM-1701 family's factory calibration and flags) into FILE (768 bytes), and print their lock bits")
     ap.add_argument("--write-secreg", metavar="FILE", help="STM32 radios: write FILE (768 bytes, registers 1-3) into the "
@@ -5252,7 +5253,8 @@ def main(argv=None, raise_errors=False):
             if why:
                 print("warning: %s; writing it anyway (--force)" % why)
         if a.write_q128:
-            raise DumpError("--write-q128 is for the STM32 radios (DM-1701, MD-380)")
+            raise DumpError("--write-q128 is for the STM32F4 and K22F radios (%s)" % ", ".join(
+                k for k, b in f4stub.BOARDS.items() if b["spi"] or b["spi_gpio"]))
         if a.secreg or a.write_secreg:
             raise DumpError("--secreg and --write-secreg are for the STM32 radios (DM-1701, MD-380); the HR_C7000 stub has "
                             "no security register ops")

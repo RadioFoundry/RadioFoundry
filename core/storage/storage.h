@@ -41,6 +41,15 @@ typedef enum {
 	STORAGE_REGION_FOREIGN,		// someone else's data: hands off
 } storage_region_t;
 storage_region_t storage_region(void);
+// Where the settings ring is (docs/spec/settings-store.md 7): the data flash, or the board's other memory for the
+// settings when the data flash has no map. The region is that ring's; one that is foreign there can't be claimed
+#if RFOUNDRY_SETTINGS_FLASH
+const hal_flash_t *storage_settings_flash(void);
+storage_region_t storage_settings_region(void);
+#else
+static inline const hal_flash_t *storage_settings_flash(void) { return board.flash; }
+static inline storage_region_t storage_settings_region(void) { return storage_region(); }
+#endif
 // The region is ours, but the flash keeps a range of its own unmounted because it holds foreign data (a NAND ID
 // database range, board.flash_range): the claim below takes that range instead
 bool storage_range_foreign(void);

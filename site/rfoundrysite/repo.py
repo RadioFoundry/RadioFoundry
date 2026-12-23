@@ -364,10 +364,38 @@ def flash_boards():
 	out["codec_maps"] = codecmap.load_maps()
 	out["c7000"] = c7000_flash()
 	out["f4stub"] = f4_flash()
+	out["hid"] = sgl_hid_flash()
 	# the SPI NAND parts the firmware driver knows by ID, [maker, device, blocks of 128 KB]: every loader sizes a NAND
 	# by them (nandparts.js)
 	out["nand_parts"] = [list(p) for p in _tool("stub", "f4stub.py").rfoundryboards.NAND_PARTS]
 	return out
+
+
+def sgl_hid_flash():
+	"""What the web flasher needs for the radios it installs through their own loader's USB HID update mode (backend
+	"sgl-hid"): the update file and loader constants (updatefile.py, hidboot.py), the codec placement constants and the
+	spec of each supported codec build (k22fcodec.py: addresses, lengths, hashes, never codec bytes), and the codec as
+	the merge places it (each pack's "placed": the descriptor tag, the code region's length and both CRC-32s)."""
+	sys.path.insert(0, path("tools", "rfoundry"))
+	try:
+		from rfoundry import boards as ob, hidboot as gb, k22fcodec as gc, updatefile as uf
+	finally:
+		sys.path.pop(0)
+	specs, placed = {}, {}
+	for name, s in gc.load_specs().items():
+		placed[name] = dict(s["placed"])
+		specs[name] = {"profile": s["profile"], "stock": s["stock"], "entries": s["entries"],
+			       "words": [list(w) for w in s["words"]], "branches": [list(b) for b in s["branches"]],
+			       **{p: dict(s[p]) for p in ("main", "low", "tab")}}
+	hid = [b for b in ob.BOARDS.values() if b.family == "usb-hid-sgl"]
+	return {"boards": sorted(b.id for b in hid), "models": {b.id: b.update_model for b in hid},
+		"flash_base": gc.FLASH_BASE, "code_base": gc.CODE_BASE, "desc_addr": gc.DESC_ADDR, "desc_len": gc.DESC_LEN,
+		"desc_magic": gc.DESC_MAGIC, "desc_version": gc.DESC_VERSION, "table_lo": gc.TABLE_LO, "table_hi": gc.TABLE_HI,
+		"placed": placed, "specs": specs,
+		"update": {"period": uf.PERIOD, "info_len": uf.INFO_LEN, "body_at": uf.BODY_AT,
+			   "flash_base": uf.FLASH_BASE, "flash_end": uf.FLASH_END, "layout": list(uf.LAYOUT)},
+		"loader": {"vid": gb.VID, "pid": gb.PID, "report": gb.REPORT, "step_timeout_ms": int(gb.STEP_TIMEOUT * 1000),
+			   "erase_timeout_ms": int(gb.ERASE_TIMEOUT * 1000)}}
 
 
 def _tool(*parts):
@@ -462,6 +490,8 @@ def f4_flash():
 				 "owned": [list(r) for r in b["owned"]], "codec": list(b["codec"]) if b["codec"] else None,
 				 "name": b["name"], "stub_id": b["id"], "record": f4.config_record(bid).hex(), "ram_end": b["ram_end"],
 				 "v2_wiring": b["target"] == "stm32f4" and f4.config_record(bid)[1:] == v2, "protect": b["protect"],
+				 # where an image merged with the codec ends, below the end of the codec's area (null: at it)
+				 "codec_image_end": b["codec_image_end"],
 				 # an SPI NAND the stub reads: its largest size and wiring (the chip's own size: nand_parts)
 				 "spi_nand": b["spi_nand"]}
 			   for bid, b in f4.BOARDS.items()}}
@@ -519,6 +549,8 @@ def can_flash(fl, flash):
 		return bool(board.get("key_sha256"))
 	if fl["backend"] == "c7000-stub":
 		return fl["board"] in flash["c7000"]["boards"]
+	if fl["backend"] == "sgl-hid":
+		return fl["board"] in flash["hid"]["boards"]
 	if fl["backend"] == "anytone-update":
 		return bool(board.get("anytone_models"))
 	return False

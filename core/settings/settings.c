@@ -17,7 +17,12 @@
 #include "storage/storage.h"
 
 #define SLOT_SIZE	STORAGE_SLOT_SIZE	// the record format is storage.h's (the foreign region guard knows it)
-#define SLOTS		(STORAGE_SECTOR / SLOT_SIZE)
+#if RFOUNDRY_SETTINGS_FLASH
+#define UNIT		(storage_settings_flash()->erase_size)
+#else
+#define UNIT		STORAGE_SECTOR		// storage_init takes no other
+#endif
+#define SLOTS		(UNIT / SLOT_SIZE)
 #define HDR		STORAGE_SLOT_HDR
 #define COMMIT		STORAGE_SLOT_COMMIT
 #define PAYLOAD_MAX	STORAGE_SLOT_PAYLOAD_MAX
@@ -108,9 +113,14 @@ static uint32_t get32(const uint8_t *p)
 	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+static const hal_flash_map_t *settings_map(void)
+{
+	return storage_settings_flash() != NULL ? storage_settings_flash()->map : NULL;
+}
+
 static uint32_t slot_addr(uint16_t sector, uint16_t slot)
 {
-	return storage_map()->settings_addr + (uint32_t)sector * STORAGE_SECTOR + (uint32_t)slot * SLOT_SIZE;
+	return storage_settings_flash()->map->settings_addr + (uint32_t)sector * UNIT + (uint32_t)slot * SLOT_SIZE;
 }
 
 typedef enum { SLOT_FREE, SLOT_VALID, SLOT_BAD } slot_state_t;
@@ -118,7 +128,7 @@ typedef enum { SLOT_FREE, SLOT_VALID, SLOT_BAD } slot_state_t;
 // Read a slot; for a valid one, its sequence number and payload (r holds the whole slot)
 static slot_state_t read_slot(uint16_t sector, uint16_t slot, uint8_t *r)
 {
-	if (!board.flash->read(slot_addr(sector, slot), r, SLOT_SIZE)) {
+	if (!storage_settings_flash()->read(slot_addr(sector, slot), r, SLOT_SIZE)) {
 		return SLOT_BAD;
 	}
 	switch (storage_slot_check(r)) {
@@ -147,7 +157,7 @@ static uint16_t rec_layout(const uint8_t *r) { return (uint16_t)((r[8] | (r[9] <
 
 settings_load_t settings_init(void)
 {
-	const hal_flash_map_t *m = storage_map();
+	const hal_flash_map_t *m = settings_map();
 	uint8_t *r = slot_buf;
 
 	memset(&stats, 0, sizeof(stats));
@@ -155,13 +165,13 @@ settings_load_t settings_init(void)
 	inited = true;
 	have_newest = false;
 	valid_mask = 0;
-	have_flash = storage_ready() && m != NULL && m->settings_size >= 2u * STORAGE_SECTOR;
+	have_flash = storage_settings_region() == STORAGE_REGION_OURS && m != NULL && m->settings_size >= 2u * UNIT;
 	if (!have_flash) {
 		saved = live;
-		stats.load = storage_region() == STORAGE_REGION_FOREIGN ? SETTINGS_FOREIGN : SETTINGS_RAM;
+		stats.load = storage_settings_region() == STORAGE_REGION_FOREIGN ? SETTINGS_FOREIGN : SETTINGS_RAM;
 		return (settings_load_t)stats.load;
 	}
-	sectors = (uint16_t)(m->settings_size / STORAGE_SECTOR);
+	sectors = (uint16_t)(m->settings_size / UNIT);
 	if (sectors > SECTORS_MAX) {
 		sectors = SECTORS_MAX;	// the masks' width; a larger area leaves the rest unused
 	}
@@ -387,7 +397,7 @@ static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 		}
 		uint32_t a = slot_addr(sec, sl);
 		if (erase) {
-			if (!board.flash->erase(slot_addr(sec, 0))) {
+			if (!storage_settings_flash()->erase(slot_addr(sec, 0))) {
 				return false;
 			}
 			stats.erases++;
@@ -395,7 +405,8 @@ static bool put_record(uint16_t page, const uint8_t *payload, uint16_t n)
 		// The record, then the commit word: a cut in between leaves an unfinished slot, which load skips
 		static const uint8_t commit[4] = { 0, 0, 0, 0 };
 		uint8_t *back = slot_buf;
-		bool written = board.flash->write(a, r, HDR + n + 4u) && board.flash->write(a + COMMIT, commit, 4) &&
+		const hal_flash_t *f = storage_settings_flash();
+		bool written = f->write(a, r, HDR + n + 4u) && f->write(a + COMMIT, commit, 4) &&
 			       read_slot(sec, sl, back) == SLOT_VALID && get32(&back[4]) == seq;
 		// Whatever happened, this slot is used now: the next attempt (or record) goes past it
 		stats.sector = sec;
@@ -461,13 +472,13 @@ static bool save_now(void)
 // After a claim (storage.h): the settings area is ours and blank now; what the radio runs with is saved there
 static void attach(uint32_t now_ms)
 {
-	const hal_flash_map_t *m = storage_map();
-	if (!storage_ready() || m == NULL || m->settings_size < 2u * STORAGE_SECTOR) {
+	const hal_flash_map_t *m = settings_map();
+	if (storage_settings_region() != STORAGE_REGION_OURS || m == NULL || m->settings_size < 2u * UNIT) {
 		return;
 	}
 	storage_quick_lock();
 	ensure();
-	sectors = (uint16_t)(m->settings_size / STORAGE_SECTOR);
+	sectors = (uint16_t)(m->settings_size / UNIT);
 	if (sectors > SECTORS_MAX) {
 		sectors = SECTORS_MAX;
 	}

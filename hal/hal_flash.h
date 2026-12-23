@@ -112,4 +112,14 @@ typedef struct {
 	bool (*claim)(void);
 } hal_flash_range_t;
 
+// Another memory for the settings ring alone, used when the data flash has no map (board_t.settings_flash): its own
+// hal_flash_t, whose map names only the settings area. Its erase unit holds whole 256-byte slots and may be smaller
+// than the data flash's
+typedef struct {
+	const hal_flash_t *flash;
+	// Before the first read, once: memory the driver keeps (the sector buffer nothing else needs then). False: the
+	// memory doesn't answer, and the settings run from RAM
+	bool (*attach)(void *mem, uint32_t len);
+} hal_settings_flash_t;
+
 #endif

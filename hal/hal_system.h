@@ -9,15 +9,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Which chip the fields describe. Only the STM32F4 has the ID, flash size and option byte registers; the others fill in
-// the UID (and the GD32F30x, AT32F43x and STM32U5 their flash size) and leave the rest 0
-enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1, HAL_CHIP_GD32F30X = 2, HAL_CHIP_AT32F43X = 3, HAL_CHIP_STM32U5 = 4 };
+// Which chip the fields describe. The STM32F4 and the K22F have the ID, flash size and option byte registers;
+// the others fill in the UID (and the GD32F30x, AT32F43x and STM32U5 their flash size) and leave the rest 0
+enum { HAL_CHIP_STM32F4 = 0, HAL_CHIP_HRC7000 = 1, HAL_CHIP_GD32F30X = 2, HAL_CHIP_AT32F43X = 3, HAL_CHIP_STM32U5 = 4,
+       HAL_CHIP_K22F = 5 };
 
 typedef struct {
-	uint32_t idcode;	// DBGMCU IDCODE (may read 0 without a debugger on some STM32F40x revisions)
+	uint32_t idcode;	// K22F: SIM_SDID. STM32: DBGMCU IDCODE (may read 0 without a debugger on some STM32F40x revisions)
 	uint16_t flash_kb;	// flash size register
 	uint32_t uid[3];	// 96-bit unique ID, uid[0] = the lowest word
-	uint32_t optcr;		// FLASH_OPTCR: RDP byte, nWRP bits, BOR level, user bits
+	uint32_t optcr;		// K22F: FTFA_FSEC | FTFA_FOPT << 8. STM32: FLASH_OPTCR: RDP byte, nWRP bits, BOR level, user bits
 	uint8_t family;		// HAL_CHIP_*
 } hal_chip_t;
 

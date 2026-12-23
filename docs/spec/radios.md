@@ -39,7 +39,8 @@ on the radio`, any of the three. The README marks each ◐ until the board merge
 | TYT MD-UV380 / MD-UV390, Retevis RT3S | STM32F405VG | HR_C6000 | AT1846S | 160x128 color, HX8302A (unverified) | 25Q128FV, 16 MB (unverified) | optional, JS-H210 (unverified) | USB DFU on the MCU, XOR-keyed images | Supported ([mduv380-bringup.md](../testing/mduv380-bringup.md)) |
 | TYT MD-9600, Retevis RT90 (mobile) | STM32F405VG | HR_C6000 | 2x SKY72310 (V1-V3), "PLL1590" (V4), LMX2571 (V4A/V5, unverified) PLLs; AK2365A IF x2 on V1-V4 | 128x64 mono, ST7567 | 25Q128FV, 16 MB | optional, JS-M710 (unverified) | USB DFU on the MCU | Supported ([hardware-md9600.md](hardware-md9600.md)) |
 | TYT MD-380 / MD-390, Retevis RT3 | STM32F405VGT6 (unverified) | HR_C5000 (unverified) | SKY72310 PLL + GT3136 receiver (unverified) | 160x128 color, HX8302A (unverified, controller ?) | W25Q128FV 16 MB; some early VHF 1 MB (unverified) | optional "G" models (unverified, module ?) | USB DFU, encrypted images (unverified) | Supported ([md380-bringup.md](../testing/md380-bringup.md)) |
-| Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 (2018-2021) / DM-860, RD-5R | NXP MK22FN512 | HR_C6000 | AT1846S | 128x64 mono, UC1701 | 25Q80BV 1 MB + AT24C512 64 KB EEPROM (unverified) | none | USB HID bootloader, .sgl files (unverified) | In progress, #181, builds, host tests, on the radio. 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (the DM-1801 v2 / DR-1801UV and the DM-1801 Pro are different hardware) |
+| Radioddity GD-77, TYT MD-760 | NXP MK22FN512 | HR_C6000 | AT1846S | 128x64 mono, UC1701 | 25Q80BV 1 MB + AT24C512 64 KB EEPROM (unverified) | none | USB HID bootloader, .sgl files (unverified) | Bring-up |
+| Radioddity GD-77S / TYT MD-750, Baofeng DM-1801 (2018-2021) / DM-860, RD-5R | NXP MK22FN512 (unverified) | HR_C6000 (unverified) | AT1846S (unverified) | 128x64 mono; none on the GD-77S (unverified) | ? | none | USB HID bootloader, .sgl files (unverified) | Not planned |
 | Radioddity GD-88 | two HR_C7000 class SoCs, A and B | HR_C7000 on each SoC | an RF pair on each SoC, parts vary by unit: main BK4819 or FD6818, LO BK4819, FD6818, WX4818N or AT1141 | 320x240 color, 8080 bus, four init variants | SPI NAND on each SoC; 2 MB program flash each | yes, on SoC A, module ? | IAP loader over the K-plug cable | Bring-up |
 | Baofeng DM-32UV | HR_C7000 SoC, C-SKY CK803S core (unverified) | HR_C7000 (unverified) | FD6818 (unverified) | 240x320 color, ST7789 class | 16 MB data flash (unverified); program flash size ? | yes, ATGM336H | Baofeng bootloader over UART cable (unverified) | Supported ([dm32-bringup.md](../testing/dm32-bringup.md)) |
 | Baofeng DM-36 | HR_C7000 SoC (photo) | HR_C7000 | FD6818B (photo) | 2.0" 240x320 color, ST7789 class | 16 MB data flash | no | Boot ROM serial stub over the cable | Bring-up ([hardware-dm36.md](hardware-dm36.md)) |
@@ -161,9 +162,14 @@ A forum thread reports a 2023+ HD1 v2 on the HR_C7000, but posters contradict ea
   ([Baofeng DM-1801 v2 / DR-1801UV](#baofeng-dm-1801-v2--dr-1801uv)). The unrelated DM-1801 Pro (Sept 2026) is the
   DM-32UV platform and has never itself been sold as a plain "DM-1801" (user;
   [Baofeng DM-1801 Pro](#baofeng-dm-1801-pro)). The RD-5R is the DM-5R Tier II in a new case (unverified).
+- **One image does not serve the family.** The DM-1801 has the same MCU and radio chips but not the same wiring: it
+  puts the data flash, the power knob and other lines on other pins. On it the GD-77's image can hold the radio off or
+  switch a transmitter stage on. The wiring of the RD-5R and the GD-77S is not checked. The GD-77
+  build is for the GD-77 and the MD-760 only, and the installers refuse an update file that names any other model. Each
+  of the others needs its own board, with its pins measured first.
 - **RadioFoundry:** reuses `drivers/modem/hrc6000`, `drivers/rf/at1846s`, `drivers/flash/spi_nor` and the 128x64 display
-  class. New: a `platform/mk22` (Kinetis start-up, clocks, SPI, I2C, USB device for TinyUSB), a UC1701 display driver,
-  an I2C EEPROM driver for settings, and an .sgl image tool. The 512 KB of internal flash is half the STM32 radios'
+  class. Added for it: `platform/k22f` (start-up, clocks, SPI, I2C, USB device), the ST7567 / UC1701 display driver,
+  `drivers/flash/i2c_eeprom` for the calibration, and the .sgl update file in `rfoundry`. The 512 KB of internal flash is half the STM32 radios'
   1 MB, so check RadioFoundry's image size with codec early. The HD1 v1 is the same platform with a color display and a serial
   bootloader.
 
@@ -369,11 +375,11 @@ different architecture from anything in RadioFoundry. The Retevis C62 and Quansh
 | `drivers/rf/fd6818` | yes | DM-32UV, DB25-D (older batches), GD-88 (some units) |
 | `drivers/display/st7735` | yes | 160x128 color radios (HX8302A compatibility per radio ?) |
 | `drivers/display/st7789` | yes | DM-32UV |
-| `platform/mk22` | **new** | GD-77 family, HD1 |
+| `platform/k22f` | started (GD-77 bring-up) | GD-77 family, HD1 |
 | `drivers/modem/hrc5000` (with `hrc_common`) | yes (`hrc5000_attach`) | MD-380 |
 | `drivers/rf/sky72310` (+ receive chain) | yes (MD-380 board glue) | MD-380, MD-9600 (older boards), CS7000 |
-| UC1701 / ST7567 mono display driver | **new** | GD-77 family (UC1701), MD-9600 (ST7567). Both are 128x64-class page-addressed controllers, so one driver may cover both |
-| I2C EEPROM | **new** | GD-77 family |
+| UC1701 / ST7567 mono display driver | yes (`drivers/display/st7567`) | DM-1801 Pro, GD-77 family (UC1701), MD-9600 (ST7567) |
+| `drivers/flash/i2c_eeprom` | yes (untested on a radio) | GD-77 family |
 | GPS NMEA reader on a UART | yes (`drivers/gps/nmea_line`; the UART in the board) | MD-UV380G, MD-9600G, MD-380G, DM-32UV, GD-88, DB25-D, DB40-D |
 | BK4819 transceiver | yes | DB25-D PRO (two per radio), GD-88 (some units) |
 | SPI NAND + storage adapter | **new** | DB25-D, DB40-D (Kioxia TC58CVG1S3, bad-block handling) |
@@ -387,7 +393,8 @@ By effort, then by how many radios a port unlocks and how popular they are:
 
 1. **TYT MD-UV380 / MD-UV390 / RT3S.** It's a board variant of the DM-1701, very popular, and needs no new chip
    drivers. Effort: days.
-2. **Radioddity GD-77 family** (GD-77, MD-760, DM-1801 v1, RD-5R, GD-77S, then HD1 v1). It has the largest user base
+2. **Radioddity GD-77 family** (GD-77 and MD-760; the DM-1801 v1, RD-5R, GD-77S and HD1 v1 each need a board of their
+   own). It has the largest user base
    of any open-firmware DMR radio. It reuses the HR_C6000 and AT1846S drivers and the existing 128x64 UI class, but
    needs a new MK22 platform and a mono display driver, and has a tight 512 KB of flash. Effort: weeks.
 3. **TYT MD-9600 / RT90.** STM32 + HR_C6000 again. New are the SKY72310 driver, the ST7567 display (shared work with

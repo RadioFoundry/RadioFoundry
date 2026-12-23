@@ -43,6 +43,8 @@ import { FakeRadio, FakeVersionRadio, simulation, randomBytes, rng } from "./fak
 import { t, tOr, num, LANG, ROOT, HOME, API, h, tNodes, download, filePicker, progressBar, stopBars, logBox, notice, button, spinner, panel, localTime, partNames, barsRunning, keyedError } from "./dom.js";
 import { stepHistory } from "./stephistory.js";
 import * as c7ui from "./c7000ui.js";
+import * as hidui from "./hidui.js";
+import { hidSimulation, FakeHidRFoundry } from "./fakehid.js";
 import * as atui from "./anytoneui.js";
 import { variantWarning, variantVerdict } from "./iapui.js";
 import { groups as variantGroups, recordFor, cardForName, variantForBoard } from "./variant.js";
@@ -1840,6 +1842,7 @@ async function ensureFirmware() {
 			img.set(APP_ENTRY, fs.size);
 			img.set(new TextEncoder().encode("RadioFoundry"), fs.size + 0x100);
 		}
+		if (hidui.isHid(S.radio, fb())) img.set([0xF0, 0xFE, 0x00, 0x20], 0);	// the K22F's RAM ends at 0x20010000
 		S.firmware = { manifest: await forDevBuild(S.board, img), image: img, source: t("flash.sim.image_name"), second: null };
 		// a second chip (flash.second): its own made-up image, installed after the radio's
 		const second = S.radio?.flash.second && fb().boards[S.radio.flash.second.board];
@@ -3696,17 +3699,20 @@ function fixChooser(st, go) {
 	const rec = backend().recovery;
 	const files = S.board?.codec?.sources?.join(", ") || "";
 	const opts = {
-		again: [t("flash.help.fix.again"), t("flash.help.fix.again_text")],
+		again: [t("flash.help.fix.again"), t(rec.againText || "flash.help.fix.again_text")],
 		codec: [t("flash.help.fix.codec"), t("flash.help.fix.codec_text", { files })],
 		backup: [t("flash.help.fix.backup"), t(st.symptom === "channels" ? "flash.help.fix.backup_channels" : "flash.help.fix.backup_text")],
 		stock: [t("flash.help.fix.stock"), t(rec.stockText, { files })],
 	};
-	// a backend's own ways back (the DB25-D's update mode) come after the reinstall
+	// a backend's own ways back (the DB25-D's update mode) come after the reinstall. A backend may offer only some of the
+	// shared ones (choices) and stand its own in for others (alias: the GD-77 puts its original update file back)
 	const extra = rec.extra?.(S.radio, fb()) || [];
 	for (const x of extra) opts[x.id] = [t(x.title), t(x.text)];
-	let order = { novoice: ["codec", "backup", "stock"], channels: ["backup"], revert: ["backup", "stock"],
+	const offered = new Set([...(rec.choices || ["again", "codec", "backup", "stock"]), ...extra.map((x) => x.id)]);
+	const wanted = ({ novoice: ["codec", "backup", "stock"], channels: ["backup"], revert: ["backup", "stock"],
 		iap: ["updatemode", "backup"] }[st.symptom]
-		|| ["again", ...extra.map((x) => x.id), "backup", "stock"];
+		|| ["again", ...extra.map((x) => x.id), "backup", "stock"]).map((id) => rec.alias?.[id] || id).filter((id) => offered.has(id));
+	let order = wanted.length ? [...new Set(wanted)] : ["again", ...extra.map((x) => x.id)].filter((id) => offered.has(id));
 	// a radio the page can't back up has no backup to go back to (board.toml [flash] backup, both "none")
 	const noBackups = S.radio?.backup?.stock === "none" && S.radio?.backup?.rfoundry === "none";
 	if (noBackups && order.some((id) => id !== "backup")) order = order.filter((id) => id !== "backup");
@@ -3835,6 +3841,7 @@ async function main() {
 		toSecond, stepName: () => stepsFor()[S.step], stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
 	c7ui.init(backendCtx);
 	atui.init(backendCtx);
+	hidui.init(backendCtx);
 	// #sim=<board>[-stock|-romfail|-slowcable|-deafcable|-openfw|-openfw-nocodec|-left][-bstock]: that board, running RadioFoundry, its stock firmware or another
 	// open firmware (a board the page backs up from one: openfw.js; -nocodec: one without the codec, for the stock-file
 	// fallback); -romfail: an HR_C7000 radio on stock firmware whose boot ROM refuses the load, for the factory update
@@ -3849,7 +3856,13 @@ async function main() {
 	const simOpen = !!simAsk?.[2]?.startsWith("-openfw") && openfw.supported(S.data.fb.boards[simRadio?.flash.board]);
 	const simLeft = simAsk?.[2] === "-left";
 	const simStock = !!simAsk && (!simAsk[1] || (!!simAsk[2] && !simOpen && !simLeft));
-	if (simRadio && c7ui.isC7000(simRadio, S.data.fb)) {
+	if (simRadio && hidui.isHid(simRadio, S.data.fb)) {
+		// in its update mode, with a made-up update file whose codec the page knows (fakehid.js); without -stock it also
+		// runs RadioFoundry with stub entry, for the cable route
+		const sim = await hidSimulation(S.data.fb.hid, S.data.fb.hid.models[simRadio.flash.board]);
+		S.sim = { fb: { ...S.data.fb, hid: sim.hid }, radio: simRadio.id, hidDonor: sim.donor,
+			hidRFoundry: simStock ? null : new FakeHidRFoundry(S.data.fb, { board: simRadio.flash.board }) };
+	} else if (simRadio && c7ui.isC7000(simRadio, S.data.fb)) {
 		// on its cable: stock firmware (a stock console answers if the board has one), or RadioFoundry with the stub hand-over
 		const board = simRadio.id;
 		const sim = await c7000Simulation(S.data.fb.c7000, board, 7000, simRadio);
