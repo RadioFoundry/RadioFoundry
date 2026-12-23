@@ -139,7 +139,7 @@ codeplug_kv_state_t codeplug_kv_check(const uint8_t *sector)
 												 CODEPLUG_KV_BAD;
 }
 
-// noinline: one copy in flash for its many callers
+// noinline: LTO would copy it into its callers, which costs flash
 __attribute__((noinline)) void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
 	memset(c, 0, sizeof(*c));

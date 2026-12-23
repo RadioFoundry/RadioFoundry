@@ -325,7 +325,7 @@ static void respond_enc(int c, int code, const char *type, uint8_t src, const vo
 	}
 }
 
-// noinline: one copy in flash for its callers
+// noinline: LTO would copy it into its callers, which costs flash
 static __attribute__((noinline)) void respond(int c, int code, const char *type, uint8_t src, const void *body, uint32_t len)
 {
 	respond_enc(c, code, type, src, body, len, false);

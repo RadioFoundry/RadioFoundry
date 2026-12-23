@@ -42,7 +42,7 @@ void aprs_cfg_default(aprs_cfg_t *c)
 	c->rx_on = c->messaging;
 }
 
-// noinline: one copy in flash for its two callers
+// noinline: LTO would copy it into its callers, which costs flash
 static __attribute__((noinline)) void cfg_from_settings(const settings_t *s, aprs_cfg_t *c)
 {
 	aprs_cfg_default(c);
