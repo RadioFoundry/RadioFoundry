@@ -386,9 +386,8 @@ either file.
 
 ## 14. Unknowns that need a radio
 
-The 19.26 images settled what the vendor software does. The first radio, a Retevis RT3S GPS (build a4b7d594,
-[the record](../testing/results/mduv380/)), settled rows 1, 2, 4, 5, 7 and 8 over the debug link; the rows
-that need the bench or a meter are still open.
+The first radio, a Retevis RT3S GPS (build a4b7d594, [the record](../testing/results/mduv380/)), settled rows 1, 2, 4,
+5, 7 and 8 over the debug link; the rows that need the bench or a meter are still open.
 
 | # | Unknown | State | How to settle it |
 |---|---|---|---|
