@@ -51,7 +51,8 @@ dibit's high bit).
 
 The LICH (4.5.1, figure 4.5-7): seven bits (RF channel type 2, functional channel 2, steal option 2, direction 1) and
 even parity over the first four, each bit sent as an outer symbol (0 as `01`, 1 as `11`). A conventional voice
-channel's frames are RDCH (`10`).
+channel's frames are RDCH (`10`); a trunked system's voice channel sends RTCH (`01`) with the same functional
+channels, so receive takes both.
 
 | Functional channel (USC) | Meaning |
 |---|---|
@@ -106,7 +107,7 @@ A 10-symbol pattern turns up in noise and in payload, so the head hook decides w
 
 | Case | Result |
 |---|---|
-| LICH parity holds, RDCH, not UDCH, at most one LICH symbol inner | the frame is taken; the SACCH is decoded |
+| LICH parity holds, RDCH or RTCH, not UDCH, at most one LICH symbol inner | the frame is taken; the SACCH is decoded |
 | SACCH CRC holds and its RAN is not ours (unless ours is 0) | refused, counted (`ran_rejects`): another system on the channel |
 | LICH lost inside a call's superframes | up to two frames in a row are placed by the call's order |
 | Five frames without a sync (N7) | the signal is lost |

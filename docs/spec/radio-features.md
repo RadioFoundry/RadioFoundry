@@ -876,6 +876,7 @@ Emergency sends only its long press, so it must act on the first event.
 | `RS_TX`, `tx_auto` 1 | no | the radio's own: a data list (ARS, ACK, LRRP answer, IP), a roaming probe, an APRS beacon |
 | `RS_TX_DENIED` | yes | PTT held: the screen says why |
 | `RS_RX`, FM | yes | the squelch opened: something plays |
+| `RS_RX`, FM, on the APRS frequency with APRS audio muted | no | nothing to hear (Monitor open: yes) |
 | `RS_RX`, DMR, `dmr.state` `RDMR_RX` | yes | a call that plays |
 | `RS_RX`, DMR, otherwise | no | data heard (ARS ACK, others' CSBKs), a call not played (other talkgroup, encrypted) |
 | `RS_RX`, `bcast` | no | a broadcast program plays continuously |

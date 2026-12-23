@@ -1533,11 +1533,6 @@ msgid "That is B: pick another"
 msgstr "Quello è B: scegline un altro"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Un solo canale in questa zona|Un canale in zona}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{Nessun altro canale: A lo ha|A ha l'altro canale}"
@@ -1546,6 +1541,11 @@ msgstr "{Nessun altro canale: A lo ha|A ha l'altro canale}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{Nessun altro canale: B lo ha|B ha l'altro canale}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Un solo canale in questa zona|Un canale in zona}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -4904,8 +4904,8 @@ msgstr "Ripristino: non in questa build"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "Ripristinare tutte le impostazioni di fabbrica? I canali restano. Non si annulla."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
+msgstr "Impostazioni di fabbrica? I canali restano. Non si annulla."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"
@@ -5009,8 +5009,8 @@ msgstr "Codeplug precedente in uso: rifai la modifica"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "Codeplug di un altro firmware? Crea nuovo cancella contatti, nominativo e ID DMR. Fai prima una copia."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "Fai prima una copia. Crea nuovo cancella contatti e ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5026,6 +5026,16 @@ msgstr "Latitudine"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "Longitudine"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "Altitudine"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "Da -500 a 9999 m"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
@@ -5166,6 +5176,21 @@ msgstr "↑ tra"
 msgctxt "SATELLITE_LABEL_SET"
 msgid "↓ in"
 msgstr "↓ tra"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Nessuna frequenza"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Scansione attiva"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot attivo"
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"

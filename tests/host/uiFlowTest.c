@@ -1364,6 +1364,22 @@ static const flow_t flows[] = {
 	{ "L latitude after a refused digit", "ok 7 5 down down ok", "1 9 5 ok", "pos_lat=900000000", 4, false },
 	{ "L latitude BACK takes a digit back", "ok 7 5 down down ok", "1 3 9 back 3 ok", "pos_lat=330000000", 6, false },
 	{ "L latitude BACK leaves unchanged", "ok 7 5 down down ok", "1 1 back back", "pos_lat=0 screen=fixed-pos", 4, false },
+	// The fixed position's altitude: satellite passes need it
+	{ "L no altitude yet", "ok 7 5 down down ok", "down down", "pos_alt=-2147483648 focus=Altitude shows=Not_set", 2, false },
+	{ "L fixed altitude", "ok 7 5 down down ok", "down down ok 1 2 0 ok", "pos_alt=120 shows=120_m screen=fixed-pos", 7, false },
+	{ "L altitude below sea level", "ok 7 5 down down ok", "down down ok 4 up ok", "pos_alt=-4", 6, false },
+	{ "L altitude 0 m is a value", "ok 7 5 down down ok", "down down ok 0 ok", "pos_alt=0 shows=0_m", 5, false },
+	{ "L altitude OK without typing stays unset", "ok 7 5 down down ok", "down down ok ok",
+	  "pos_alt=-2147483648 shows=Not_set", 4, false },
+	{ "L altitude cleared", "ok 7 5 down down ok", "down down ok 4 up ok ok 7 back ok",
+	  "pos_alt=-2147483648 shows=Not_set", 11, false },
+	{ "L altitude cleared, then left", "ok 7 5 down down ok", "down down ok 4 ok ok 7 back back", "pos_alt=4", 10, false },
+	{ "L altitude typed again after BACK", "ok 7 5 down down ok", "down down ok 4 ok ok 7 back 9 ok", "pos_alt=9", 11,
+	  false },
+	{ "L altitude at the lower limit", "ok 7 5 down down ok", "down down ok down 5 0 0 ok", "pos_alt=-500", 8, false },
+	{ "L altitude past the lower limit", "ok 7 5 down down ok", "down down ok down 6 0 0 ok", "pos_alt=-60", 8, false },
+	{ "L altitude too high to go below sea level", "ok 7 5 down down ok", "down down ok 6 0 0 down ok", "pos_alt=600",
+	  8, false },
 #if CONFIG_GPS_SKY
 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
@@ -1475,6 +1491,8 @@ static const flow_t flows[] = {
 	  5, true },
 	{ "23 the menu stays: the digit again moves it on", "ok 4 ctx ctx 2", "2 2", "pos=6 writes=3 toast=Position_6_of_16",
 	  2, true },
+	{ "23 dual watch: a save's channel after it moved, receiver on the other", "quick 7 ctx 3 5 ok tune:b wait:100",
+	  "ok 4 ctx ctx 2 wait:100", "dual=1 sel=A savepos=4", 5, true },
 	{ "23 back on the list, on the moved channel", "ok 4 ctx ctx 2", "back", "screen=zone focus=04_COUNTY_DMR", 1,
 	  true },
 	{ "23 move up", "ok 4 ctx", "ctx 1", "pos=2 writes=1 toast=Position_2_of_16", 2, true },
@@ -1884,6 +1902,8 @@ static const flow_t flows_p[] = {
 	{ "P call back on P2", CALLER, "ctx ptt", "txid=91", 2, false },
 	{ "P radio check last caller", CALLER, "ctx down down down ok", "checks=1", 5, false },
 	{ "P one-shot talk group on P4", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
+	{ "P a call with a talker alias keeps the signal meter", "", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA",
+	  "shows=dBm shows=TG_91", 0, false },
 };
 // Side keys only (no QUICK, no Back): no key can unlock, so auto lock never locks; a side key set to key lock still
 // locks and unlocks
@@ -1937,6 +1957,7 @@ static const flow_t ysf_dual_flows[] = {
 // the next channel, not the last B, not the last A. Each setup checks where it leaves the radio
 #define TRUNKED_B_PICKED	"chkind:5,p25tr quick 7 ctx 1 expect:sel=B ok 5 5 ctx wait:1000 expect:dual=0 expect:pos=5 " \
 	"ok 5 up up up ctx wait:1000 expect:dual=0 expect:pos=2 expect:screen=home "
+#define FIRST_OF_1_TRUNKED	"chkind:17,p25tr "
 #define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
 static const flow_t trunked_dual_flows[] = {
 	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
@@ -1954,6 +1975,17 @@ static const flow_t trunked_dual_flows[] = {
 	{ "11 dual watch: on the last B, the last A trunked",
 	  "chkind:5,p25tr quick 7 expect:bpos=4 dlpos:5 wait:1000 expect:dual=0 dlpos:4 wait:1000 expect:dual=0 expect:pos=4",
 	  "quick 7", "dual=1 sel=A apos=4 bpos=6", 2, false },
+	// While it runs: Up / Down and the zone keys go past them, or the selected channel could never get by
+	{ "11 dual watch: Up past a trunked channel", "chkind:5,p25tr quick 7 expect:bpos=4", "up", "dual=1 sel=A apos=6 bpos=4",
+	  1, false },
+	{ "11 dual watch: next zone, its first channel trunked", FIRST_OF_1_TRUNKED "quick 7", "zone+",
+	  "dual=1 sel=A azone=1 apos=2", 1, false },
+	{ "11 dual watch: Zones list, the zone's first channel trunked", FIRST_OF_1_TRUNKED "quick 7", "ok 4 down ok wait:1000",
+	  "dual=1 sel=A azone=1 apos=2", 4, false },
+	{ "11 dual watch: next zone, only a trunked channel", FIRST_OF_1_TRUNKED "zonesize:1,1 quick 7", "zone+",
+	  "dual=1 sel=A azone=2 apos=1", 1, false },
+	{ "11 dual watch: Zones list, only a trunked channel", FIRST_OF_1_TRUNKED "zonesize:1,1 quick 7",
+	  "ok 4 down ok wait:1000", "dual=1 sel=A azone=0 apos=3 toast=Can't_watch_that_channel", 4, false },
 };
 #endif
 

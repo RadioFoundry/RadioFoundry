@@ -12,9 +12,10 @@ The site build and the Makefiles expect Unix tools (`make`, `sed`, `sh`) and `py
 
 ```
 . tools/winbin/env.ps1
-py -3 -m pip install -r site/requirements.txt
-py -3 site/build.py --serve
+python3 -m pip install -r site/requirements.txt
+python3 site/build.py --serve
 ```
 
 `env.ps1` puts this directory (python3/python shims), the Unix tools of the Git on `PATH` (its `usr\bin`), and make on
-`PATH` for the session, and sets `RFOUNDRY_PYTHON` to the newest Python 3 (`py -3`).
+`PATH` for the session, and sets `RFOUNDRY_PYTHON` to the Python 3 it finds (`py -3`, else `python3` or `python`), which
+the shims run. A Python from the Microsoft Store works too.

@@ -210,13 +210,10 @@ static void bl_init(void)
 	TIM1->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
 }
 
-// The brightness, or fully on during TX or open receive audio (uvf_backlight_rx). Interrupts off: called from the
-// backlight's task, the radio's tx and the radio task's rx_open, where the pin is steady before the PA or receive audio
-// comes on. The compare is preloaded, so a new duty starts at the next cycle.
-static void bl_apply_cmp(uint16_t cmp)
+// The PWM at a compare value, or the pin steady at 0 and at the full period. Interrupts off. The compare is preloaded,
+// so a new duty starts at the next cycle
+static void bl_drive(uint16_t cmp)
 {
-	uint32_t primask = __get_PRIMASK();
-	__disable_irq();
 	if (ready) {
 		TIM1->CCR1 = cmp;
 	}
@@ -230,12 +227,17 @@ static void bl_apply_cmp(uint16_t cmp)
 			bl_dma_start();
 		}
 	}
-	__set_PRIMASK(primask);
 }
 
+// The brightness, or fully on during TX or open receive audio (uvf_backlight_rx). Called from the backlight's task, the
+// radio's tx and the radio task's rx_open, where the pin is steady before the PA or receive audio comes on. Interrupts
+// off before bl_tx and bl_rx_open are read: a key-up between the two would leave the PWM on for the transmission
 static void bl_apply(void)
 {
-	bl_apply_cmp(uvf_bl_compare(bl_percent, bl_tx || bl_rx_open));
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
+	bl_drive(uvf_bl_compare(bl_percent, bl_tx || bl_rx_open));
+	__set_PRIMASK(primask);
 }
 
 // 0 = off, 100 or more = fully on, otherwise PWM duty in percent
@@ -251,7 +253,10 @@ static void set_backlight_raw(uint16_t value)
 	if (!ready) {
 		return;
 	}
-	bl_apply_cmp(value > UVF_BL_PERIOD ? UVF_BL_PERIOD : value);
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
+	bl_drive(value > UVF_BL_PERIOD ? UVF_BL_PERIOD : value);
+	__set_PRIMASK(primask);
 }
 
 static uint16_t backlight_raw(void)
