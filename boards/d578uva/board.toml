@@ -59,6 +59,12 @@ points = [
 ]
 ack = "I understand that this is beta firmware for AT32 radios, and that my radio may not receive or transmit with RadioFoundry."
 
+# Crossband repeat is off by default for its RAM: built so it keeps linking and its tasks keep fitting
+[ci]
+extra = [
+	{ name = "crossband", make = ["CONFIG_CROSSBAND=y"] },
+]
+
 [status]
 level = "bring-up"
 summary = """\
