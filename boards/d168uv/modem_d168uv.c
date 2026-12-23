@@ -35,7 +35,7 @@
 #endif
 #define MODEM_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
 #if CONFIG_AIR
-#define AIR_TASK_STACK		690	// words: 2,416 bytes deep (make stack-check: NXDN with P25 off), the overhead and margin
+#define AIR_TASK_STACK		696	// words: 2,432 bytes deep (make stack-check: YSF voice), the overhead and margin
 #define AIR_TASK_PRIORITY	MODEM_TASK_PRIORITY
 #endif
 #if CONFIG_IMBE
