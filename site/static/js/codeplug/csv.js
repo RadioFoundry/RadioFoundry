@@ -62,26 +62,38 @@ function sniff(text) {
 	return ",";
 }
 
-// A CSV file's text. UTF-8 when it is valid UTF-8; else what a spreadsheet saves in the system's code page: GBK
-// (Chinese) or Windows-1252 (Western). A GB2312 character is two bytes of 0x80 and up, so in Chinese text such bytes
-// come in even runs; an accented Latin letter usually stands alone among ASCII
+// Whether text GBK reads is Chinese: at least half of its two-byte characters are punctuation or GB2312's first level,
+// the common ones (lead byte 0xA1-0xA9 or 0xB0-0xD7, second byte from 0xA1). Two accented small letters in a row
+// ("Estação") and one before a plain letter ("Zürich") read as rare characters. Two accented capitals ("ESTAÇÃO") read
+// as a common one, so a character that could be those, alone in a word of plain letters, isn't counted as common
+function isChinese(bytes) {
+	const letter = (b) => (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A);
+	const capital = (b) => b >= 0xC0 && b <= 0xDF && b !== 0xD7;	// or ß, which has no capital
+	let common = 0, all = 0;
+	for (let i = 0; i + 1 < bytes.length; i++) {
+		const lead = bytes[i];
+		if (lead <= 0x80) continue;
+		const before = bytes[i - 1] ?? 0, next = bytes[++i], after = bytes[i + 1] ?? 0;
+		all++;
+		if (capital(lead) && capital(next) && before < 0x80 && after < 0x80 && (letter(before) || letter(after))) continue;
+		if (((lead >= 0xA1 && lead <= 0xA9) || (lead >= 0xB0 && lead <= 0xD7)) && next >= 0xA1) common++;
+	}
+	return common * 2 >= all;
+}
+
+// A CSV file's text. UTF-8 when most of what isn't ASCII is valid UTF-8 (a program can cut a long name in the middle
+// of a character); else what a spreadsheet saves in the system's code page: GBK (Chinese) or Windows-1252 (Western)
 export function decodeText(bytes) {
+	const text = new TextDecoder("utf-8").decode(bytes);
+	const bad = text.split("\uFFFD").length - 1;
+	if (bad === 0) return text;
+	let good = 0;
+	for (const c of text) if (c > "\x7F" && c !== "\uFFFD") good++;
+	if (good > 4 * bad) return text;
 	try {
-		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-	} catch { /* not UTF-8 */ }
-	let run = 0, paired = true;
-	for (const b of bytes) {
-		if (b >= 0x80) run++;
-		else {
-			if (run % 2) paired = false;
-			run = 0;
-		}
-	}
-	if (paired && run % 2 === 0) {
-		try {
-			return new TextDecoder("gbk", { fatal: true }).decode(bytes);
-		} catch { /* not GBK either */ }
-	}
+		const gbk = new TextDecoder("gbk", { fatal: true }).decode(bytes);
+		if (isChinese(bytes)) return gbk;
+	} catch { /* not GBK */ }
 	return new TextDecoder("windows-1252").decode(bytes);
 }
 
