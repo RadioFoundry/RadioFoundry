@@ -980,23 +980,38 @@ A dual band handheld for 136-174 and 400-480 MHz with a 160 × 128 color screen,
 as the Radioddity GD-168 and the Radtel RT-7D. The PRO models (AT-D168UV PRO, GD-168 PRO) are the same radio and
 differ only in GPS.
 
-**Not ready to install.** RadioFoundry for this radio is in bring-up. The screen, keys, knob, LEDs, USB debug link and
-settings storage run on the radio. FM receive, FM transmit with its tones (DTMF, the 1750 Hz burst, CTCSS/DCS), DMR
-voice and data, P25 receive and transmit, NXDN receive and transmit at 4800 and 9600 bit/s, and APRS receive and
-transmit are checked against the SDR bench. The microphone's audio is not checked yet. There is no release image.
+RadioFoundry for this radio is in bring-up, and there is no release image yet. The screen, keys, knob, LEDs, USB debug
+link and settings storage run on the radio. FM receive, FM transmit with its tones (DTMF, the 1750 Hz burst,
+CTCSS/DCS), DMR voice and data, P25 receive and transmit, NXDN receive and transmit at 4800 and 9600 bit/s, YSF, APRS
+receive and transmit, and the hotspot are checked against the SDR bench. The microphone level is set for normal speech
+in every mode. The speaker's levels across the modes are not checked yet.
 
 ### What the AT-D168UV lacks
 
 | Feature | Why |
 |---|---|
-| Hotspot, single frequency repeating, DMR privacy | Not written: the DMR chip keeps the voice frames and plays them itself. |
+| Single frequency repeating | Not written: the DMR chip keeps the voice frames and plays them itself. |
+| Hotspot on two frequencies | Not written: the DMR chip doesn't yet send the continuous output a repeater needs. The hotspot works on one frequency. |
+| VOX | Not written: the microphone reaches only the DMR chip, which reports no level to start a transmission from. |
+| USRP audio link | Not written: the radio's receive audio is filtered before the processor can take it. |
 | Air band AM | The radio has no AM receiver: its two-wire bus holds only the broadcast FM chip and an accelerometer, and the RF chip demodulates FM. |
 | Bluetooth, vibration | The radio has neither. |
 
 Broadcast FM receive (65-108 MHz) plays on the radio's own FM receiver chip.
 
-RadioFoundry keeps the radio's update mode: turn the radio off, hold PF1 and PF2 and turn the radio on, then release
-the keys when the LED blinks red. The update tool can then reinstall RadioFoundry or put the original firmware back.
+### Installing on the AT-D168UV
+
+RadioFoundry installs through the radio's own update mode, which it keeps. Turn the radio off, hold PF1 and PF2 and
+turn the radio on, then release the keys when the LED blinks red. Then connect the USB cable.
+
+| Task | Web installer | rfoundry |
+|---|---|---|
+| Check the radio, write nothing | **Connect**: the page asks the radio its model | `rfoundry detect --board d168uv` |
+| Install | **Install**, **Connect**, **Install** | `rfoundry flash IMAGE --board d168uv` |
+| Back to the original firmware | **Help**, restore, pick the original firmware's `.CDD`, `.CDI` and `.spi` | `rfoundry restore-stock FW.CDD --board d168uv` |
+
+Any of the manufacturer's firmware versions for this radio puts it back, from AnyTone or Radioddity, because the
+installer checks the model the files name, not the version.
 
 ## Retevis RT10
 
