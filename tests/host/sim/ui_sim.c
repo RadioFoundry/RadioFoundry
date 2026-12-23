@@ -4544,6 +4544,12 @@ static bool run_token(char *t, char *err, size_t len)
 		while (++a <= b);
 		return true;
 	}
+	if (strcmp(t, "chsys") == 0 && arg != NULL) {	// chsys:<system>: the channel on view is on this system (DMR)
+		view.ch.kind = CODEPLUG_KIND_DMR_AES;
+		view.ch.system = (uint8_t)atoi(arg);
+		changed();
+		return true;
+	}
 	if (strcmp(t, "ctsys") == 0) {		// ctsys:<system>,<modes>,<name>
 		unsigned n = 0, modes = 0;
 		char name[CODEPLUG_NAME_LEN + 1] = "";

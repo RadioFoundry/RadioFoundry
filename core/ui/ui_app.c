@@ -791,6 +791,11 @@ static void banner(uint8_t kind, bool warn, uint32_t id, const char *title, cons
 	b->kind = kind;
 	b->warn = warn;
 	b->id = id;
+#if CONFIG_DUAL_WATCH
+	b->system = codeplug_channel_system(&(radio_view != NULL ? radio_view : view)->ch);	// where it was heard
+#else
+	b->system = codeplug_channel_system(&view->ch);
+#endif
 	b->hold = kind == UI_BANNER_ZONE_OFFER;	// the offer is the user's to answer, not to miss
 	b->until_ms = now + BANNER_MS;
 	strncpy(b->title, title, sizeof b->title - 1);
@@ -1006,7 +1011,7 @@ static void banner_open(void)
 	ui_target_t t;
 	memset(&t, 0, sizeof t);
 	t.id = b->id;
-	t.saved = ui_contact_name(b->id, false, CODEPLUG_SYSTEM_NONE, t.name);
+	t.saved = ui_contact_name(b->id, false, b->system, t.name);
 	uint8_t kind = b->kind;
 	uint16_t msg = b->msg;
 	b->kind = UI_BANNER_NONE;

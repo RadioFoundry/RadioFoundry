@@ -31,6 +31,11 @@
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
 extern radio_view_t ui_svc_view;
+#if CONFIG_DMR
+// The system of the channel the radio is on now, for the name of a station just heard (codeplug_channel_system). Takes
+// ui_svc_view
+uint8_t ui_svc_channel_system(void);
+#endif
 
 // --- What is available (screens gray out what isn't, and say why on SELECT) ---
 #define UI_FEAT_TALK_TARGET	(1u << 0)	// ui_svc_talk_to / ui_svc_focus_target (dmr-voice)

@@ -4738,10 +4738,16 @@ static void test_dmr_emergency(void)
 	dmr_emergency_get_stats(&s1);
 	CHECK(s1.alerts == s0.alerts + 1 && s1.tones == s0.tones + 1);
 	n_ev = 0;
+	channel_t plain = sm.view.ch;	// Joe is a contact for the channel's system only
+	contacts_scope = CONTACT_SCOPE_SYSTEM + 5;
+	sm.view.ch.kind = CODEPLUG_KIND_DMR_TRUNK;
+	sm.view.ch.system = 5;
 	ui_svc_poll();		// the UI's pass: the alert as UI_EV_EMERGENCY, once
 	ui_svc_poll();
 	CHECK(n_ev == 1 && last_ev.kind == UI_EV_EMERGENCY && last_ev.id == 9991234 && !last_ev.ok &&
 	      strcmp(last_ev.name, "Joe") == 0);
+	contacts_scope = 0;
+	sm.view.ch = plain;
 	dmr_emergency_dismiss();
 	run(20);
 	CHECK(!dmr_emergency_alert(&a));
@@ -4759,8 +4765,12 @@ static void test_dmr_emergency(void)
 		run(20);
 		CHECK(sms_inbox_count() == before + 1);
 		n_ev = 0;
+		sm.view.ch.kind = CODEPLUG_KIND_DMR_TRUNK;
+		sm.view.ch.system = 5;
 		ui_svc_poll();
 		CHECK(n_ev == 1 && last_ev.kind == UI_EV_MESSAGE && last_ev.id == 9991234);
+		CHECK(find_system == CODEPLUG_SYSTEM_NONE);	// the inbox keeps no system: named the same here as there
+		sm.view.ch = plain;
 		sms_inbox_mark_read(0);
 		ui_svc_poll();
 		CHECK(sms_inbox_delete(0));
@@ -7288,6 +7298,15 @@ static void test_vfo_dmr_data(void)
 	csbk_rx(DMR_CSBKO_CALL_ALERT, 9996543, 9999876, 1);
 	run(1000);
 	CHECK(air_count(n0, DMR_BURST_CSBK, DMR_CSBKO_CALL_ALERT_ACK) == 1);
+	// ... and shown with the name the channel's system gives the caller
+	channel_t plain = sm.view.ch;
+	added_contact = (contact_t){ "Sys Ann", 9999876, CONTACT_PRIVATE, 0, CONTACT_SCOPE_SYSTEM + 5 };
+	sm.view.ch.kind = CODEPLUG_KIND_DMR_TRUNK;
+	sm.view.ch.system = 5;
+	ui_svc_poll();
+	CHECK(last_ev.kind == UI_EV_CALL_ALERT && last_ev.id == 9999876 && strcmp(last_ev.name, "Sys Ann") == 0);
+	memset(&added_contact, 0, sizeof(added_contact));
+	sm.view.ch = plain;
 	// ... and our own call alert goes out
 	n0 = sim.air_count;
 	CHECK(dmr_signal_call_alert(9991234));

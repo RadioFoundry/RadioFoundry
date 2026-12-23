@@ -1171,6 +1171,11 @@ static const flow_t flows[] = {
 	{ "S call alert tone, message tone off", "ok 7 1 down down down down down down down down down down ok long:back",
 	  "alert:91", "set4=0 beep=4", 0, false },
 	{ "S vibrate on a private call", "", "privcall:91", "vibes=1 vibe=1", 0, false },
+	// The actions a banner opens have the name of the system it came on, the channel changed since or not
+	{ "S a banner's caller by the channel's system", "ctsys:4,1,City ctsys:5,1,Town ctscope:21,0x44 chsys:4 privcall:9991234,Heard chsys:5",
+	  "ctx", "screen=actions shows=Q1ABC_Joe", 1, false },
+	{ "S a banner's caller, a contact of another system", "ctsys:4,1,City ctsys:5,1,Town ctscope:21,0x44 chsys:5 privcall:9991234,Heard chsys:4",
+	  "ctx", "screen=actions hides=Q1ABC_Joe", 1, false },
 	{ "S vibrate on an emergency", "", "emergency:91", "vibes=1 vibe=2", 0, false },
 	{ "S vibrate off", "ok 7 1 down down down down down down down down down down down ok long:back", "msg:9991234,Hi", "vibes=0 beep=2", 0,
 	  false },

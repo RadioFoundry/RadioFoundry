@@ -23,6 +23,7 @@
 #include "storage/storage.h"
 #include "crash/crash.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/contact_scope.h"
 #include "codeplug/codeplug_kv.h"
 #include "radio/radio_keys.h"
 #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
@@ -105,6 +106,14 @@ static uint8_t ui_flag(uint8_t id)
 }
 
 radio_view_t ui_svc_view;	// ui_svc.h
+
+#if CONFIG_DMR
+uint8_t ui_svc_channel_system(void)
+{
+	radio_get_view(&ui_svc_view);
+	return codeplug_channel_system(&ui_svc_view.ch);
+}
+#endif
 
 #if CONFIG_DMR_PRIVACY
 // Privacy key slot 1 (settings-store.md 3.1), typed in on the radio. While privacy is on, the radio core holds the

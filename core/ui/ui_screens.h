@@ -39,6 +39,7 @@ typedef struct {
 	bool warn;		// a failure: amber
 	bool hold;		// stays until opened, hidden with BACK or what it is about is gone (until_ms unused)
 	uint8_t name_at;	// where the station's name starts in title (0: none): a title too long breaks there
+	uint8_t system;		// the channel's system when it came (codeplug_channel_system): names the station when opened
 	uint32_t until_ms;
 	uint32_t id;		// the station it is about (0 = none)
 	uint16_t msg;		// UI_BANNER_MESSAGE: the message's inbox ID (sms_inbox_find)

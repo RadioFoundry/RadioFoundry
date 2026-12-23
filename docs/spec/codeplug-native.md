@@ -165,9 +165,14 @@ system's mode when it is deleted. A system key removed without that leaves its c
 | 7 | The number |
 
 `codeplug_contact_find_name()` finds 2 to 4 in one pass over the table. Among equal ones the lowest slot wins. A contact
-for another mode or system never matches. A cached answer is kept with the mode and system it was looked up for. Text
-messages, emergency alerts and zone shares are looked up as DMR with no system. A build without `CONFIG_CONTACT_SCOPE`
-takes the first contact with the number instead of 2 to 4; it reads, keeps and writes the two bytes as above.
+for another mode or system never matches. A cached answer is kept with the mode and system it was looked up for.
+
+An emergency alert, a call alert, the result of something sent (a call alert, a radio check, a message) and the station
+a banner opens are looked up as DMR, with the system of the channel the radio was on when they came. A stored text
+message and a zone share have no system on record, so they are looked up as DMR with none.
+
+A build without `CONFIG_CONTACT_SCOPE` takes the first contact with the number instead of 2 to 4; it reads, keeps and
+writes the two bytes as above.
 
 **The scope never changes a call.** It chooses names and filters lists. It has no effect on who a call goes to, its
 timeslot, or the calls the radio opens for. Channels, RX group lists and pickers use the contact's index, and
