@@ -108,18 +108,29 @@ static void codec_enc_init(void)
 #endif
 }
 
-// out holds IMBE_BYTES. True: the encoder made its silence frame
-static bool codec_enc(const int16_t *pcm, uint8_t *out)
+// out holds IMBE_BYTES
+static void codec_enc(const int16_t *pcm, uint8_t *out)
 {
 #if CONFIG_MBE2400
 	if (half) {
 		mbe2400_enc_frame(&enc24, pcm, out);
-		return memcmp(out, mbe2400_silence, MBE2400_BYTES) == 0;
+		return;
 	}
 #endif
 #if CONFIG_IMBE_FULL
 	imbe_enc_frame(&enc, pcm, out);
-	return memcmp(out, imbe_silence, IMBE_BYTES) == 0;
+#endif
+}
+
+// Whether a frame the encoder made is its silence frame
+static bool codec_quiet(const uint8_t *f)
+{
+#if CONFIG_MBE2400
+	if (half)
+		return memcmp(f, mbe2400_silence, MBE2400_BYTES) == 0;
+#endif
+#if CONFIG_IMBE_FULL
+	return memcmp(f, imbe_silence, IMBE_BYTES) == 0;
 #else
 	return false;
 #endif
@@ -316,7 +327,7 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		uint8_t drop[IMBE_BYTES];
 
 		cb_skip--;
-		(void)codec_enc(scaled, drop);
+		codec_enc(scaled, drop);
 		stats.tx_encoded++;
 		stats.tx_skipped++;
 		return;
@@ -325,16 +336,16 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		// The engine is not taking frames (not started yet, or ending): the encoder still runs, to keep its history
 		uint8_t drop[IMBE_BYTES];
 
-		(void)codec_enc(scaled, drop);
+		codec_enc(scaled, drop);
 		stats.tx_encoded++;
 		stats.tx_dropped++;
 		return;
 	}
 	imbe_voice_tx_entry_t *e = &mem->tq[h & (IMBE_VOICE_TX_QUEUE - 1)];
 	e->gen = g;
-	bool quiet = codec_enc(scaled, e->imbe);
+	codec_enc(scaled, e->imbe);
 	stats.tx_encoded++;
-	if (quiet) {
+	if (codec_quiet(e->imbe)) {
 		stats.tx_silent++;
 	}
 	STORE(tx_head, (uint8_t)(h + 1));

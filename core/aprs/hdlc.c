@@ -70,7 +70,7 @@ static bool put_byte(hdlc_enc_t *e, uint8_t b)
 
 bool hdlc_enc_frame(hdlc_enc_t *e, const uint8_t *frame, size_t n)
 {
-	uint16_t fcs = fec_crc_x25(frame, (uint16_t)n);
+	uint16_t fcs = fec_crc_x25(frame, n);
 	e->ones = 0;
 	for (size_t i = 0; i < n; i++) {
 		if (!put_byte(e, frame[i])) {
@@ -133,7 +133,7 @@ size_t hdlc_dec_bit(hdlc_dec_t *d, bool mark)
 			if ((n & 7u) == 0 && n / 8u >= HDLC_FRAME_MIN) {
 				size_t len = n / 8u;
 				uint16_t fcs = (uint16_t)(d->buf[len - 2u] | (d->buf[len - 1u] << 8));
-				if (fec_crc_x25(d->buf, (uint16_t)(len - 2u)) == fcs) {
+				if (fec_crc_x25(d->buf, len - 2u) == fcs) {
 					d->frames++;
 					out = len - 2u;
 				} else {

@@ -17,13 +17,13 @@ uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len)
 	return (uint16_t)~r;
 }
 
-uint16_t fec_crc_x25(const uint8_t *p, uint16_t len)
+uint16_t fec_crc_x25(const uint8_t *p, size_t len)
 {
 	uint16_t r = 0xFFFFu;
 
 	while (len--) {
 		r ^= *p++;
-		for (uint8_t b = 0; b < 8; b++)
+		for (int b = 0; b < 8; b++)
 			r = (r & 1u) ? (uint16_t)((r >> 1) ^ 0x8408u) : (uint16_t)(r >> 1);
 	}
 	return (uint16_t)~r;

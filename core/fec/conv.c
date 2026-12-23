@@ -71,6 +71,7 @@ void fec_conv_soft_from_bits(const uint8_t *bits, uint16_t n, int8_t *soft)
 		soft[i] = bit_get(bits, i) ? 1 : -1;
 }
 
+#if CONFIG_DSTAR
 // A step's survivor decisions, one bit per state, at bit i x states of dec: a nibble for 4 states, whole bytes (low
 // first) for 8 or 16. Packed so that D-STAR's 330-step header takes 165 bytes of a receiving task's stack, not 660
 static void dec_put(uint8_t *dec, uint16_t i, unsigned states, uint16_t d)
@@ -94,6 +95,11 @@ static uint16_t dec_get(const uint8_t *dec, uint16_t i, unsigned states)
 	dec += (uint32_t)i * (states >> 3);
 	return (uint16_t)(states == 16 ? dec[0] | dec[1] << 8 : dec[0]);
 }
+#else
+// K = 5 only: a step's decisions are a word of the caller's, as they were before the shorter codes came
+#define dec_put(dec, i, states, d)	(((uint16_t *)(void *)(dec))[i] = (d))
+#define dec_get(dec, i, states)		(((const uint16_t *)(const void *)(dec))[i])
+#endif
 
 static int8_t soft_at(const void *ctx, uint16_t i)
 {
