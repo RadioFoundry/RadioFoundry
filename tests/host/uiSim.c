@@ -424,14 +424,19 @@ static int run_layout(const char *only)
 	return problems != 0;
 }
 
-// A question whose end is what the user must know (a reset can't be undone): no display and no language built in may
-// cut it, even at its end
+// Questions the user must read whole (a reset can't be undone, back up first): no display and no language built in may
+// cut them, even at their end. The gallery page that opens each, and its screen
+static const struct { const char *page, *screen; } asks[] = {
+	{ "factory_reset", "confirm" }, { "codeplug_foreign", "codeplug-foreign" },
+};
+static const char *asks_screen;
+
 static void asks_hook(const char *src, const char *out)
 {
 	ui_app_status_t st;
 	ui_app_status(&st);
 	size_t n = strlen(out);
-	if (strcmp(st.screen, "confirm") == 0 && n > 0 && (unsigned char)out[n - 1] == 0x80) {
+	if (strcmp(st.screen, asks_screen) == 0 && n > 0 && (unsigned char)out[n - 1] == 0x80) {
 		layout_cut++;
 		audit_text(src, layout_cut_text, sizeof layout_cut_text, false);
 	}
@@ -439,30 +444,34 @@ static void asks_hook(const char *src, const char *out)
 
 static int run_asks(void)
 {
-	char err[256] = "", script[128] = "", code[3] = "";
+	char err[256] = "", code[3] = "";
 	int problems = 0, checked = 0;
-	for (size_t i = 0; i < sizeof gallery / sizeof gallery[0]; i++)
-		if (strcmp(gallery[i].name, "factory_reset") == 0)
-			snprintf(script, sizeof script, "%s", gallery[i].script);
-	for (uint8_t l = 0; l < lang_count(); l++) {
-		if (!lang_built(l))
-			continue;
-		snprintf(code, sizeof code, "%s", lang_code(l));
-		setenv("UI_LANG", code, 1);
-		for (int g = 0; g < sim_geom_count; g++) {
-			sim_reset(&sim_geoms[g], SIM_MAP_K);
-			layout_cut = 0;
-			sim_set_fit_hook(asks_hook);
-			bool ran = sim_run(script, err, sizeof err);
-			sim_set_fit_hook(NULL);
-			ui_app_status_t st;
-			ui_app_status(&st);
-			checked++;
-			if (ran && strcmp(st.screen, "confirm") == 0 && layout_cut == 0)
+	for (size_t a = 0; a < sizeof asks / sizeof asks[0]; a++) {
+		const char *script = NULL;
+		for (size_t i = 0; i < sizeof gallery / sizeof gallery[0]; i++)
+			if (strcmp(gallery[i].name, asks[a].page) == 0)
+				script = gallery[i].script;
+		asks_screen = asks[a].screen;
+		for (uint8_t l = 0; l < lang_count(); l++) {
+			if (!lang_built(l))
 				continue;
-			printf("FAIL %s %s factory_reset (%s): %s \"%s\"\n", code, sim_geoms[g].name, st.screen, err,
-			       layout_cut ? layout_cut_text : "");
-			problems++;
+			snprintf(code, sizeof code, "%s", lang_code(l));
+			setenv("UI_LANG", code, 1);
+			for (int g = 0; g < sim_geom_count; g++) {
+				sim_reset(&sim_geoms[g], SIM_MAP_K);
+				layout_cut = 0;
+				sim_set_fit_hook(asks_hook);
+				bool ran = script != NULL && sim_run(script, err, sizeof err);
+				sim_set_fit_hook(NULL);
+				ui_app_status_t st;
+				ui_app_status(&st);
+				checked++;
+				if (ran && strcmp(st.screen, asks_screen) == 0 && layout_cut == 0)
+					continue;
+				printf("FAIL %s %s %s (%s): %s \"%s\"\n", code, sim_geoms[g].name, asks[a].page, st.screen,
+				       err, layout_cut ? layout_cut_text : "");
+				problems++;
+			}
 		}
 	}
 	printf("# asks: %d screens checked, %d problems\n", checked, problems);

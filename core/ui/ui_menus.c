@@ -8533,8 +8533,7 @@ static void cpf_select(uint16_t i, bool hold)
 
 static const char *cpf_body(void)
 {
-	return TR(CPLUG_ASK_OTHER_FIRMWARE,
-		"Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first.");
+	return TR(CPLUG_ASK_OTHER_FIRMWARE, "Back up first. Start new erases contacts, callsign and DMR ID.");
 }
 
 static const ui_scr_def_t cpf_screen = {

@@ -5011,8 +5011,8 @@ msgstr "保留旧电台频率：请重新编辑"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "其他固件的电台频率？新建会清除联系人、呼号和 ID。请先备份。"
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "请先备份。新建会清除联系人、呼号和 ID。"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"

@@ -5009,8 +5009,8 @@ msgstr "Ancien codeplug : refaire"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "Codeplug d'un autre firmware ? Nouveau efface contacts, indicatif et ID DMR. Sauvegardez d'abord."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "Sauvegardez d'abord. Nouveau efface contacts et ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
