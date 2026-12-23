@@ -154,7 +154,7 @@ export async function synthetic(seed = 77) {
 }
 
 // A valid update file around `plain` (the flat image), with the header fields a real file has, for radio model
-export function makeUpdateFile(plain, { total = 0x78801 + 0x400, tag = "DV01test", seed = 5, model = "XR-100" } = {}) {
+export function makeUpdateFile(plain, { total = 0x78801 + 0x400, tag = "DV01test", seed = 5, model = "XR-100", patch = null } = {}) {
 	const k = forward(randomBytes(rng(seed), 16), PERIOD);
 	const pad = 3, infoAt = 0x100, k0 = 0x5A, k1 = 0xA5;
 	const bodyAt = BODY_AT + pad;
@@ -177,6 +177,7 @@ export function makeUpdateFile(plain, { total = 0x78801 + 0x400, tag = "DV01test
 	info[92] = 0xF4;
 	dv.setUint16(93, 0x20, true);
 	info.set(bytesOf(tag).subarray(0, 8), 95);
+	patch?.(info, dv);	// a test's change to the header
 	const out = new Uint8Array(total);
 	out.set(bytesOf("SGL!"));
 	const h = [...bytesOf("ENCV001"), pad, infoAt & 255, infoAt >> 8, k0, k1];

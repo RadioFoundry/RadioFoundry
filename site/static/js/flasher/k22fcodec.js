@@ -144,6 +144,7 @@ export function merge(G, app, packed, tag) {
 export async function readDonor(G, data, model) {
 	const file = new UpdateFile(data);
 	if (file.modelName !== model) throw new PackError("other_radio", file.modelName || "?");
+	file.checkLayout();
 	const flat = unpack(file);
 	return { file, flat, spec: await findSpec(G, flat) };
 }

@@ -66,6 +66,7 @@ async function busy(on) {
 function message(e) {
 	const key = {
 		not_sgl: "flash.hid.err.not_sgl", version: "flash.hid.err.not_sgl", damaged: "flash.hid.err.damaged",
+		layout: "flash.hid.err.damaged",
 		sum: "flash.hid.err.damaged", not_donor: "flash.hid.err.damaged", other_radio: "flash.hid.err.other_radio", too_large: "flash.hid.err.too_large",
 		tail: "flash.hid.err.too_large", app_too_large: "flash.hid.err.app_too_large", window: "flash.hid.err.unsupported",
 		refused: "flash.hid.err.refused", no_update_mode: "flash.hid.err.no_update_mode", no_answer: "flash.hid.err.no_answer",

@@ -87,6 +87,7 @@ class Updater:
 
     def flash(self, u, body=None, progress=lambda done, total: None):
         """Send the update file u (updatefile.UpdateFile) to the radio. body: the scrambled body to send (default u.body)."""
+        u.check_layout()	# before the first report
         body = u.body if body is None else body
         for _ in range(5):
             r = self.xfer(b"DOWNLOAD")

@@ -29,7 +29,8 @@ const noSleep = { sleep: async () => {} };
 test("the backend's data in the flasher tables matches hidboot.js", () => {
 	assert.ok(G.boards.length > 0);
 	for (const b of G.boards) assert.equal(FB.boards[b].family, "usb-hid-sgl", b);
-	assert.deepEqual(G.update, { period: g.PERIOD, info_len: g.INFO_LEN, body_at: g.BODY_AT, flash_base: g.FLASH_BASE });
+	assert.deepEqual(G.update, { period: g.PERIOD, info_len: g.INFO_LEN, body_at: g.BODY_AT, flash_base: g.FLASH_BASE,
+		flash_end: g.FLASH_END, layout: g.LAYOUT });
 	assert.deepEqual(G.loader, { vid: g.VID, pid: g.PID, report: g.REPORT, step_timeout_ms: g.STEP_TIMEOUT, erase_timeout_ms: g.ERASE_TIMEOUT });
 	assert.equal(G.flash_base, g.FLASH_BASE);
 	// every supported build: 171 branches, and the code region the layout gives is the length its pack pins
@@ -152,6 +153,29 @@ test("an update file for another radio model is refused", async () => {
 test("a data block is a 4-byte address, a 2-byte length and 32 bytes", () => {
 	const u = new g.UpdateFile(bin("hid_donor.sgl"));
 	assert.deepEqual([u.addrWidth, u.lenWidth, u.blockSize], [4, 2, 32]);
+});
+
+test("another block format or a file reaching the last sector is refused before anything is sent", async () => {
+	const plain = new Uint8Array(1000).fill(0x71);
+	const head = g.BODY_AT + 3;	// makeUpdateFile's header and pad
+	const last = g.FLASH_END - g.FLASH_BASE;
+	const info = (at, v) => ({ patch: (i) => { i[at] = v; } });
+	const bad = {
+		"address width 3": info(92, 0xF3), "length width 1": info(92, 0xEC), "length width 3": info(92, 0xFC),
+		"block size 16": info(93, 16), "block size 0": info(93, 0), "block size 64": info(93, 64),
+		"start past the end": { patch: (i, dv) => dv.setUint32(2, 0x80000, true) },
+		"length past the body": { patch: (i, dv) => dv.setUint32(6, 0x78900, true) },
+		"last sector": { total: head + last + 1 },
+	};
+	for (const [name, opts] of Object.entries(bad)) {
+		const data = makeUpdateFile(plain, opts);
+		const sent = [];
+		const link = { write: async (r) => { sent.push(r); }, read: async () => null };
+		await assert.rejects(new g.Updater(link, noSleep).flash(new g.UpdateFile(data)), (e) => e.code === "layout", name);
+		assert.equal(sent.length, 0, name);
+		await assert.rejects(gc.readDonor(GS, data, MODEL), (e) => e.code === "layout", name);
+	}
+	new g.UpdateFile(makeUpdateFile(plain, { total: head + last })).checkLayout();
 });
 
 test("refusals: an image too large, an unsupported stock build", async () => {

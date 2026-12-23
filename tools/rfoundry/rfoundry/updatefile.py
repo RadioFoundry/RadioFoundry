@@ -18,6 +18,8 @@ KEY = b"SGL!"
 INFO_LEN = 103
 BODY_AT = 0x400
 FLASH_BASE = 0x4000
+FLASH_END = 0x7F800		# the last sector of the flash above this holds data of the radio
+LAYOUT = (4, 2, 32)		# address width, length width and block size, in bytes: what the radio's loader takes
 
 
 class UpdateFileError(Exception):
@@ -69,6 +71,19 @@ class UpdateFile:
         """Bytes of flash image this file holds; the last 32 body bytes are zero (they show the stream), so an image
         longer than room - 32 must end in zeros."""
         return self.length - 1 - self.start
+
+    def check_layout(self):
+        """Refuse a file the loader can't take, or that would write past the application's flash. Before anything is
+        sent: the loader erases first, and a wrong block format would only show afterwards."""
+        got = (self.addr_width, self.len_width, self.block_size)
+        if got != LAYOUT:
+            raise UpdateFileError("the file's block format is %d/%d/%d bytes (address, length, data), not %d/%d/%d"
+                                  % (got + LAYOUT))
+        if not self.start < self.length <= len(self.body):
+            raise UpdateFileError("the file's address range does not match its contents")
+        if FLASH_BASE + self.length > FLASH_END:
+            raise UpdateFileError("the file ends at 0x%X, inside the flash that holds data of the radio (from 0x%X)"
+                                  % (FLASH_BASE + self.length, FLASH_END))
 
     def label(self):
         t = lambda b: bytes(c for c in b if 32 <= c < 127).decode()

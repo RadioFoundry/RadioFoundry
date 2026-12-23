@@ -392,7 +392,8 @@ def sgl_hid_flash():
 		"flash_base": gc.FLASH_BASE, "code_base": gc.CODE_BASE, "desc_addr": gc.DESC_ADDR, "desc_len": gc.DESC_LEN,
 		"desc_magic": gc.DESC_MAGIC, "desc_version": gc.DESC_VERSION, "table_lo": gc.TABLE_LO, "table_hi": gc.TABLE_HI,
 		"placed": placed, "specs": specs,
-		"update": {"period": uf.PERIOD, "info_len": uf.INFO_LEN, "body_at": uf.BODY_AT, "flash_base": uf.FLASH_BASE},
+		"update": {"period": uf.PERIOD, "info_len": uf.INFO_LEN, "body_at": uf.BODY_AT,
+			   "flash_base": uf.FLASH_BASE, "flash_end": uf.FLASH_END, "layout": list(uf.LAYOUT)},
 		"loader": {"vid": gb.VID, "pid": gb.PID, "report": gb.REPORT, "step_timeout_ms": int(gb.STEP_TIMEOUT * 1000),
 			   "erase_timeout_ms": int(gb.ERASE_TIMEOUT * 1000)}}
 

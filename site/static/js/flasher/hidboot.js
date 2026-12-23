@@ -16,6 +16,8 @@ export const PERIOD = 32767;
 export const INFO_LEN = 103;
 export const BODY_AT = 0x400;
 export const FLASH_BASE = 0x4000;		// flat image offset 0 is this flash address
+export const FLASH_END = 0x7F800;		// the last sector of the flash above this holds data of the radio
+export const LAYOUT = [4, 2, 32];		// bytes of address, length and data in a block the loader takes
 export const VID = 0x15A2, PID = 0x0073;
 export const REPORT = 42;			// report id + 41 data bytes
 export const STEP_TIMEOUT = 2000;		// ms
@@ -88,6 +90,21 @@ export class UpdateFile {
 	// Bytes of flash image this file holds; the last 32 body bytes are zero (they show the stream), so an image longer
 	// than room - 32 must end in zeros
 	get room() { return this.length - 1 - this.start; }
+
+	// Refuse a file the loader can't take, or that would write past the application's flash. Before anything is
+	// sent: the loader erases first, and a wrong block format would only show afterwards
+	checkLayout() {
+		const got = [this.addrWidth, this.lenWidth, this.blockSize];
+		if (got.some((x, i) => x !== LAYOUT[i]))
+			throw new UpdateFileError("layout", `the file's block format is ${got.join("/")} bytes (address, length, data), `
+				+ `not ${LAYOUT.join("/")}`);
+		if (!(this.start < this.length && this.length <= this.body.length))
+			throw new UpdateFileError("layout", "the file's address range does not match its contents");
+		const end = FLASH_BASE + this.length;
+		if (end > FLASH_END)
+			throw new UpdateFileError("layout", `the file ends at 0x${end.toString(16).toUpperCase()}, inside the flash that holds `
+				+ `data of the radio (from 0x${FLASH_END.toString(16).toUpperCase()})`);
+	}
 
 	label() {
 		return `${printable(this.company)} ${printable(this.model)} ${printable(this.version)}`;
@@ -196,6 +213,7 @@ export class Updater {
 	// Send the update file u (UpdateFile) to the radio. body: the scrambled body to send (default u.body).
 	// progress(done, total) after every block.
 	async flash(u, { body = u.body, progress = () => {} } = {}) {
+		u.checkLayout();	// before the first report
 		let ready = false;
 		for (let i = 0; i < 5 && !ready; i++) {
 			const r = await this.xfer(bytesOf("DOWNLOAD"));
