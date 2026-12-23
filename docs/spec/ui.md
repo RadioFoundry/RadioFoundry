@@ -457,11 +457,15 @@ changes a call ([codeplug-native.md](codeplug-native.md) 2.1).
 
 | List | Follows | Always there |
 |---|---|---|
-| Contacts | the channel in use, also when a scan or the knob changes its mode under the list | New contact |
-| Find | the channel in use, when a key is typed and when its mode changes; the first row is then focused again. The number's own rows go by the listed contacts: "Create contact 3100" shows when only a contact for another mode has the number | |
-| Talk to | the channel in use, when it opens. Only the RX group list's rows are filtered | the channel's own contact |
+| Contacts | the channel in use | New contact |
+| Find | the channel in use. The number's own rows go by the listed contacts: "Create contact 3100" shows when only a contact for another mode has the number | |
+| Talk to | the channel in use. Only the RX group list's rows are filtered | the channel's own contact |
 | TX contact (`chpick`) | the channel being edited | None, and the contact the channel has |
 | Share To, the crash report's Send To | nothing: every contact | |
+
+An open list keeps the mode it was opened with (`ui_frame_t.modes`): a scan or the channel knob never moves a row, the
+focus or the target PTT calls. The channel's mode is read again when the user opens the list, types in it or switches Show
+all contacts. Coming back to a list from the actions, and a codeplug change, keep its mode.
 
 Messages has no list of contacts of its own. A message to a contact starts in Contacts or Find.
 
@@ -471,9 +475,10 @@ Messages has no list of contacts of its own. A message to a contact starts in Co
   row still takes the best match, and it shows only when a contact it would add matches. A filter that matches only
   contacts for other modes therefore shows this row, not an empty list. In Find it follows the contacts, in Talk to the
   targets.
-- OK flips it. The choice holds for all these lists until the radio is back on Home. It isn't stored: a filter left off
+- OK switches it. Switched off, the focus stays on the row. Switched on, the focus stays where it is, so with keys typed
+  a contact is focused then. The choice holds for all these lists until the radio is back on Home. It isn't stored: a filter left off
   for good would look as if the scopes didn't work.
-- `ui_contacts_begin` takes the channel before a pass over the contacts and works out which systems are of its mode, once.
+- `ui_contacts_begin` takes the channel before a pass over the contacts and works out which systems are of the list's mode, once.
   `ui_contact_listed` answers for each contact without reading flash.
 
 ## 3. Key meanings

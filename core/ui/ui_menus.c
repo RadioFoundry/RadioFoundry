@@ -8573,6 +8573,7 @@ static void picker_select(uint16_t i, bool hold)
 #if CONFIG_CONTACT_SCOPE
 	if (i == n_picks && pick_other) {
 		ui_contacts_all = !pick_all;
+		ui_frame()->modes = 0;
 		picker_enter();
 		ui_frame()->focus = n_picks;	// still on this row
 		return;

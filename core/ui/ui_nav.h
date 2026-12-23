@@ -68,6 +68,7 @@ typedef enum {
 
 typedef struct {
 	uint8_t scr;
+	uint8_t modes;		// a contact list: the modes (CONTACT_SCOPE_*) it was opened for, 0: read the channel's (ui.md 2.6)
 	uint16_t focus, top;
 	uint16_t arg;		// zone index, settings group, message index, info page
 } ui_frame_t;
@@ -228,7 +229,8 @@ uint16_t ui_filter_raw(uint16_t i);
 #define UI_RAW_SHOW_ALL	0xFFFFu		// that row's raw row in a filtered list
 extern bool ui_contacts_all;		// every contact shows: the user's choice, until the radio is back on Home
 extern bool ui_contacts_other;		// the list being built met one for another mode
-// Before a pass over the contacts: the list is for this channel's mode (FM and the rest: every contact)
+// Before a pass over the contacts: a list just opened, typed in or switched is for this channel's mode (FM and the rest:
+// every contact). Any other pass keeps the mode it has, so nothing moves under the focus when the channel changes
 void ui_contacts_begin(const channel_t *ch);
 // Whether a contact with this scope is in that list. match: it matches what is typed, so the list says it's there
 bool ui_contact_listed(uint8_t scope, bool match);
@@ -256,8 +258,8 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 uint8_t ui_t9_key(char c);
 // Does any word of text start with the keys typed (digits '0'..'9')? Digits in the text match themselves
 bool ui_t9_match(const char *text, const char *keys);
-// Find: rerun the search for ui_st query; the screen's rows
-void ui_find_run(void);
+// Find: rerun the search for ui_st query; the screen's rows. Returns the row Show all contacts, 0 when it isn't there
+uint16_t ui_find_run(void);
 void ui_find_set(const char *q);
 const char *ui_find_query(void);
 

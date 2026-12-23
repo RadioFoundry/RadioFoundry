@@ -187,15 +187,16 @@ static bool contact_match(uint16_t index, const contact_t *c, void *ctx)
 }
 #endif
 
-void ui_find_run(void)
+uint16_t ui_find_run(void)
 {
+	uint16_t show_all = 0;
 	char rec_name[CODEPLUG_NAME_LEN + 1];
 	const radio_view_t *v = ui_view();
 	size_t len = strlen(query);
 	uint32_t num = query_number();
 	n_results = 0;
 	if (len == 0)
-		return;
+		return 0;
 
 	bool have_zone = codeplug_zone(v->zone_index, &zone);
 	// 1. Channel by position in the zone
@@ -224,8 +225,10 @@ void ui_find_run(void)
 #endif
 	codeplug_contacts_each(contact_match, &cs);
 #if CONFIG_CONTACT_SCOPE
-	if (ui_contacts_other)
+	if (ui_contacts_other) {
+		show_all = n_results;
 		add(FR_SHOW_ALL, 0);
+	}
 #endif
 	bool known = cs.known;
 	priv_index = cs.priv;
@@ -274,6 +277,7 @@ void ui_find_run(void)
 	if (v->t3.on)
 		add(FR_PHONE, 0);
 #endif
+	return show_all;
 }
 
 void ui_find_set(const char *q)
@@ -282,6 +286,7 @@ void ui_find_set(const char *q)
 		strncpy(query, q, FIND_KEYS);
 		query[FIND_KEYS] = 0;
 	}
+	ui_frame()->modes = 0;
 	ui_find_run();
 	ui_frame()->focus = 0;
 	ui_frame()->top = 0;

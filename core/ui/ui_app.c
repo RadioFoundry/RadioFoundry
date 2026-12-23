@@ -197,6 +197,7 @@ void ui_push(uint8_t scr, uint16_t arg)
 	sp++;
 	stack[sp].scr = scr;
 	stack[sp].arg = arg;
+	stack[sp].modes = 0;
 	stack[sp].focus = 0;
 	stack[sp].top = 0;
 	ui_st.toast = NULL;
@@ -391,6 +392,7 @@ static void filter_type(char key)
 		filter_keys[n] = key;
 		filter_keys[n + 1] = 0;
 	}
+	stack[sp].modes = 0;
 	ui_filter_rebuild();
 	stack[sp].focus = 0;
 	stack[sp].top = 0;
@@ -420,7 +422,9 @@ static uint8_t channel_modes(const channel_t *ch)
 void ui_contacts_begin(const channel_t *ch)
 {
 	ui_contacts_other = false;
-	list_modes = channel_modes(ch);
+	if (stack[sp].modes == 0)
+		stack[sp].modes = channel_modes(ch);
+	list_modes = stack[sp].modes;
 	memset(list_systems, 0, sizeof list_systems);
 	for (uint8_t i = 0; i < CONTACT_SCOPE_SYSTEMS; i++) {
 		if (codeplug_scope_modes((uint8_t)(CONTACT_SCOPE_SYSTEM + i)) & list_modes)
@@ -447,13 +451,18 @@ void ui_show_all_flip(void)
 {
 	ui_frame_t *f = &stack[sp];
 	ui_contacts_all = !ui_contacts_all;
-	if (f->scr == SCR_FIND)
-		ui_find_run();
-	else
+	f->modes = 0;
+	if (f->scr == SCR_FIND) {
+		uint16_t row = ui_find_run();
+		if (!ui_contacts_all)
+			f->focus = row;	// still on this row; switched on, a contact takes its place
+	} else {
 		ui_filter_rebuild();
-	uint16_t n = ui_scr[f->scr]->count();
-	if (f->focus >= n)
-		f->focus = n > 0 ? (uint16_t)(n - 1u) : 0;
+		if (f->focus >= filter_n)
+			f->focus = (uint16_t)(filter_n - 1u);	// this row, the last under typed keys
+	}
+	if (!ui_contacts_other)
+		f->focus = 0;	// the channel's mode is another one now, and this list has them all
 	update_focus_target();
 	dirty = true;
 }
@@ -3056,24 +3065,6 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 	if (ui_st.entry && (now - entry_last >= ENTRY_TIMEOUT_MS || !view->vfo))
 		entry_cancel();
-#if CONFIG_CONTACT_SCOPE
-	// Contacts and Find follow the channel's mode when a scan or the knob changes it under the list
-	static uint8_t modes_seen;
-	uint8_t modes = channel_modes(&view->ch);
-	if (modes != modes_seen) {
-		modes_seen = modes;
-		if (stack[sp].scr == SCR_CONTACTS) {
-			ui_filter_rebuild();
-			if (stack[sp].focus >= ui_filter_count())
-				stack[sp].focus = 0;
-			update_focus_target();
-			dirty = true;
-		} else if (stack[sp].scr == SCR_FIND) {
-			ui_find_run();
-			dirty = true;
-		}
-	}
-#endif
 	uint16_t unread = ui_svc_msg_unread();
 	unread += aprs_unread();
 	if (unread != ui_st.unread) {
