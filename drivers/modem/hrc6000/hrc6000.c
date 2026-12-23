@@ -315,7 +315,7 @@ bool hrc6000_fm_rx_pcm(hrc_t *dev)
 
 bool hrc6000_park(hrc_t *dev)
 {
-	bool ok = hrc_write(dev, 4, 0x10, dmr_mode(false));	// DMR mode: the codec plays I2S PCM (modem-hrc6000.md 8)
+	bool ok = hrc_write(dev, 4, 0x10, dmr_mode(false));	// the codec plays I2S PCM (modem-hrc6000.md 8)
 	ok &= hrc_write(dev, 4, 0x00, 0x3F);
 	ok &= hrc_write(dev, 4, 0x36, 0x00);
 	return ok;

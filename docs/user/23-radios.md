@@ -1159,8 +1159,8 @@ a 128 x 64 monochrome screen. **In development:** the screens, the keys, power, 
 version has not been tried on a radio. Transmit is turned off in the standard build.
 
 > **Warning:** Do not install this firmware on a Baofeng DM-1801, DM-860 or RD-5R, or on a GD-77S. They look related and
-> contain similar chips, but they are wired differently. The radio may not turn on, and a transmitter stage may switch on
-> by itself.
+> contain similar chips, but the DM-1801 and DM-860 are wired differently, and the wiring of the others has not been
+> checked. The radio may not turn on, and a transmitter stage may switch on by itself.
 
 ### Installing on the GD-77
 

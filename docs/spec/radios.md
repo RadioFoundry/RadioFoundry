@@ -162,10 +162,11 @@ A forum thread reports a 2023+ HD1 v2 on the HR_C7000, but posters contradict ea
   ([Baofeng DM-1801 v2 / DR-1801UV](#baofeng-dm-1801-v2--dr-1801uv)). The unrelated DM-1801 Pro (Sept 2026) is the
   DM-32UV platform and has never itself been sold as a plain "DM-1801" (user;
   [Baofeng DM-1801 Pro](#baofeng-dm-1801-pro)). The RD-5R is the DM-5R Tier II in a new case (unverified).
-- **One image does not serve the family.** The radios share the MCU and the radio chips, not the wiring: the DM-1801
+- **One image does not serve the family.** The DM-1801 has the same MCU and radio chips but not the same wiring: it
   puts the data flash, the power knob and other lines on other pins. On it the GD-77's image can hold the radio off or
-  switch a transmitter stage on. The GD-77 build is for the GD-77 and the MD-760 only, and the installers refuse an
-  update file that names any other model. Each of the others needs its own board, with its pins measured first.
+  switch a transmitter stage on. The wiring of the RD-5R and the GD-77S is not checked. The GD-77
+  build is for the GD-77 and the MD-760 only, and the installers refuse an update file that names any other model. Each
+  of the others needs its own board, with its pins measured first.
 - **RadioFoundry:** reuses `drivers/modem/hrc6000`, `drivers/rf/at1846s`, `drivers/flash/spi_nor` and the 128x64 display
   class. Added for it: `platform/k22f` (start-up, clocks, SPI, I2C, USB device), the ST7567 / UC1701 display driver,
   `drivers/flash/i2c_eeprom` for the calibration, and the .sgl update file in `rfoundry`. The 512 KB of internal flash is half the STM32 radios'

@@ -11,7 +11,8 @@
 static const struct {
 	uint8_t pin, key;
 } direct_keys[] = {
-	{ PIN_KEY_B1, KEY_SIDE_UPPER }, { PIN_KEY_B9, KEY_SIDE_LOWER }, { PIN_KEY_A2, KEY_TOP }, { PIN_KEY_A1, KEY_PTT },
+	{ PIN_KEY_B1, KEY_SIDE_UPPER }, { PIN_KEY_B9, KEY_SIDE_LOWER },
+	{ PIN_KEY_A2, KEY_TOP }, { PIN_KEY_A1, KEY_PTT },
 };
 
 static uint32_t last_raw, stable, raw_keys;

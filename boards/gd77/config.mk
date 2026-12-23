@@ -4,7 +4,7 @@
 # the 128x64 display, keys, power and FM. DMR: the HR_C6000 slot engine, the voice port (SPI1) and the PCM
 # stream are wired; the codec is the radio's own, merged on the user's machine
 # Transmit, FM and DMR: off until the PA path and the calibration are confirmed on a radio. With y the bands allow it
-# and tx() keys only with a valid calibration point (docs/build-config.md, "Board build variables")
+# and tx() keys only with a valid calibration point. Built in with make CONFIG_GD77_TX=y
 CONFIG_GD77_TX ?= n
 MCU_DEFS += -DCONFIG_GD77_TX=$(if $(filter y,$(CONFIG_GD77_TX)),1,0)
 # USB serial (CDC-ACM) with the host link, the debug link and the open-firmware CPS

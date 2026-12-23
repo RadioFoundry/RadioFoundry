@@ -47,8 +47,8 @@ bool k22f_usb_trim_error(void)
 	return (USB0_CLK_RECOVER_INT_STATUS & USB_CLK_RECOVER_OVF_ERROR) != 0;
 }
 
-// Tokens finished before a bus reset belong to the old session. Handled after it, one flips TinyUSB's even / odd turn of
-// an endpoint that the reset put back to even, and the endpoint then sends nothing until the next reset. So they are
+// Tokens finished before a bus reset belong to the old session. Handled after it, one flips TinyUSB's even / odd turn
+// of an endpoint that the reset put back to even, and the endpoint then sends nothing until the next reset. So they are
 // dropped first (the status FIFO holds 4)
 static void drop_stale_tokens(void)
 {

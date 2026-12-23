@@ -49,7 +49,7 @@
 #define PIN_C6K_SOUT		K22F_PIN(K22F_PORT_D, 2)		// SPI0 SOUT, ALT2
 #define PIN_C6K_SIN		K22F_PIN(K22F_PORT_D, 3)		// SPI0 SIN, ALT2
 #define PIN_C6K_RST		K22F_PIN(K22F_PORT_E, 0)		// high = released
-#define PIN_C6K_PWD		K22F_PIN(K22F_PORT_E, 1)		// power-down: high 10 ms at start-up, then low = running
+#define PIN_C6K_PWD		K22F_PIN(K22F_PORT_E, 1)		// power-down: high 10 ms at start-up, then low
 // HR_C6000 interrupt outputs (falling edge)
 #define PIN_C6K_RF_RX		K22F_PIN(K22F_PORT_C, 7)
 #define PIN_C6K_RF_TX		K22F_PIN(K22F_PORT_C, 16)
@@ -74,8 +74,8 @@
 #define PIN_RX_VHF		K22F_PIN(K22F_PORT_C, 13)
 // Audio
 #define PIN_AUDIO_EN		K22F_PIN(K22F_PORT_B, 0)		// speaker amplifier, high = on
-#define PIN_SPK_SRC		K22F_PIN(K22F_PORT_C, 5)		// the speaker's source: high = AT1846S (FM), low = HR_C6000
-#define PIN_MIC_SRC		K22F_PIN(K22F_PORT_C, 6)		// the microphone goes to: low = AT1846S (FM), high = HR_C6000
+#define PIN_SPK_SRC		K22F_PIN(K22F_PORT_C, 5)		// speaker from: high = AT1846S (FM), low = HR_C6000
+#define PIN_MIC_SRC		K22F_PIN(K22F_PORT_C, 6)		// microphone to: low = AT1846S (FM), high = HR_C6000
 // LEDs, high = on
 #define PIN_LED_RED		K22F_PIN(K22F_PORT_C, 14)	// transmit
 #define PIN_LED_GREEN		K22F_PIN(K22F_PORT_B, 18)	// receive

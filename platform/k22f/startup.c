@@ -4,6 +4,7 @@
 // starts the application at its vector table; nothing here assumes what it left set, so the reset entry sets the stack,
 // switches the watchdog off, points VTOR at this table, turns the FPU on and lays out RAM before main()
 #include "platform.h"
+#include "board.h"
 
 extern uint32_t _estack[];			// the linker script: top of the main stack
 extern uint32_t _sidata[], _sdata[], _edata[];	// .data: load address, run span
@@ -15,9 +16,11 @@ void __libc_init_array(void);
 void Reset_Handler(void);
 void reset_c(void) __attribute__((noreturn, used));
 
+// An interrupt nothing handles: the transmitter off (docs/spec/crash-log.md 8), then the watchdog restarts the radio
 void Default_Handler(void)
 {
 	__disable_irq();
+	board_rf_safe();
 	for (;;) {
 	}
 }

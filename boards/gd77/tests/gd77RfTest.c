@@ -315,8 +315,8 @@ static void test_c6k(void)
 	CHECK(c_burst(1, 0x10) == 32 && c_burst(1, 0x30) == 16 && c_burst(1, 0x40) == 7 && c_burst(1, 0x51) == 5);
 	for (uint8_t i = 0; i < gd77_c6k_row_count; i++) {	// none of the registers the mode functions own
 		uint8_t g = gd77_c6k_rows[i].reg;
-		CHECK(g != 0x01 && g != 0x10 && g != 0x26 && g != 0x36 && g != 0x37 && g != 0x40 && g != 0x41 && g != 0x81 && g != 0xE0 &&
-		      g != 0xE4);
+		CHECK(g != 0x01 && g != 0x10 && g != 0x26 && g != 0x36 && g != 0x37 && g != 0x40 && g != 0x41 &&
+		      g != 0x81 && g != 0xE0 && g != 0xE4);
 	}
 
 	// Every write of 0x01 has the deviation sign clear, in the power-on set-up too, and I and Q still swapped

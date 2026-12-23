@@ -451,7 +451,7 @@ The GD32F30x takes the STM32F4's paths: `cm_fault` (`platform/cortexm/crash_cm.c
 `system.c`, first thing in `main()`; it has no stub entry or ROM DFU entry yet.
 
 The K22F follows the STM32F4 column: `cm_fault` first, the crash capture, the hooks without the crash log,
-`k22f_reset` (every software reset), `k22f_enter_stub`, and first thing in `main()`. Its `board_rf_safe` drives TX
+`k22f_reset` (every software reset), `k22f_enter_stub`, an interrupt without a handler, and first thing in `main()`. Its `board_rf_safe` drives TX
 enable and both TX path lines low and DAC0 to 0 (DAC0 only once its clock runs).
 
 Every reboot request (the debug link's REBOOT, the CPS's reset, the storage UI) goes through `board.system->reboot`, so

@@ -4,7 +4,8 @@
 // the codec for tones, the RF path lines, DAC0 and the calibration.
 //
 // FM is the AT1846S's alone, both ways: its receive audio goes to the speaker amplifier and the microphone to it, and
-// the HR_C6000 is parked (hrc6000_park). Two switches choose the chip: PTC5 the speaker's source, PTC6 the microphone's.
+// the HR_C6000 is parked (hrc6000_park). Two switches choose the chip: PTC5 the speaker's source, PTC6 the
+// microphone's.
 //
 // Switch sequences (rf_gd77.h): receive is TX enable off, drive ramped down, TX path off, tune, the AT1846S to
 // receive, the band's RX path on, the receive DAC value. Transmit is the RX path off, tune, the AT1846S to transmit,
@@ -503,9 +504,7 @@ static void apply_rx_cal(uint32_t hz, at1846s_bw_t bw)
 	} else {
 		count(at1846s_set_rx_volume(&r.rf, cal.rx_dac_gain, cal.rx_volume));
 	}
-	if (cal.mod_valid) {
-		count(hrc6000_set_mod_bias(&r.modem, cal.c6k_bias, cal.c6k_offset));
-	}
+	count(hrc6000_set_mod_bias(&r.modem, cal.c6k_bias, cal.c6k_offset));
 	count(at1846s_write(&r.rf, 0, 0x48, cal.sq_reg[bw][0]));
 	count(at1846s_write(&r.rf, 0, 0x60, cal.sq_reg[bw][1]));
 	count(at1846s_write(&r.rf, 0, 0x3F, cal.sq_reg[bw][2]));

@@ -844,7 +844,8 @@ The HR_C6000 does the FM modulation (two-point) and the audio paths in FM; the A
 
 A board can also run FM in the AT1846S alone, with the microphone and the speaker switched to it. The HR_C6000 then has no
 part in FM: `hrc6000_park()` leaves it in DMR mode (0x10=0x6E) with the receiver idle (page 4 0x00=0x3F) and the FM audio
-off (0x36=0x00), so the codec still plays PCM for beeps and prompts.
+off (0x36=0x00), so the codec still plays PCM for beeps and prompts. 0x3F keeps the DMR and PHY bits as 0x2A has them
+and only releases more modules, so DMR entry leaves 0x00 alone.
 
 **FM TX**: 0x10=0x80, 0xE0=0xC9, 0xE4=0x20+FM mic gain, 0xC2=0x00, 0xE5=0x1A, 0x25=0x0E, 0x26=0xFE, 0x83=0xFF,
 0x87=0x00, 0x45 / 0x46 = FM calibration pair, 0x48=0x00, 0x04 = calibration Mod2 offset, 0x49=0xFF, 0x4A=0xFF, 0x35 =

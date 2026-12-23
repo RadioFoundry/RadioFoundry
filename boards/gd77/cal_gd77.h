@@ -35,7 +35,7 @@ typedef struct {
 	bool sq_valid;
 
 	// mod_valid: c6k_bias and c6k_offset come from the block. They also pull the radio's reference, so they apply
-	// to receive as well, at any frequency of the band
+	// to receive as well, at any frequency of the band. False: the values the chip's set-up leaves
 	bool mod_valid;
 
 	// --- TX ---
@@ -76,6 +76,8 @@ uint8_t gd77_cal_drive(const uint8_t *raw, uint32_t hz, uint8_t level);
 #define GD77_CAL_DEF_TONE_DEV	0x0Bu
 #define GD77_CAL_DEF_DAC_GAIN	0xDu
 #define GD77_CAL_DEF_VOLUME	0xCu
+#define GD77_CAL_DEF_BIAS	0x21u	// the bias and offset of the HR_C6000's power-on set-up (hrc6000.c)
+#define GD77_CAL_DEF_OFFSET	0u
 #define GD77_CAL_DEF_SQ_48	0x213Fu
 #define GD77_CAL_DEF_SQ_60	0x1930u
 #define GD77_CAL_DEF_SQ_3F	0x29D0u
@@ -90,8 +92,8 @@ static inline void gd77_cal_safe(gd77_cal_point_t *out)
 		.mod_valid = false,
 		.power_drive = { GD77_CAL_SAFE_DRIVE, GD77_CAL_SAFE_DRIVE },
 		.c6k_mod1 = 0,
-		.c6k_bias = 0,
-		.c6k_offset = 0,
+		.c6k_bias = GD77_CAL_DEF_BIAS,
+		.c6k_offset = GD77_CAL_DEF_OFFSET,
 		.pa_drv = GD77_CAL_DEF_PA_DRV,
 		.mic_pga = GD77_CAL_DEF_MIC_PGA,
 		.voice_gain = GD77_CAL_DEF_VOICE_GAIN,

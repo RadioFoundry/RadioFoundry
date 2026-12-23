@@ -38,6 +38,19 @@ gd77RfTest: $(HERE)gd77RfTest.c $(GD77)/rf_gd77.c $(GD77)/c6k_gd77.c $(ROOT)/dri
             $(ROOT)/drivers/modem/hrc_common/hrc.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/hal -Wshadow -o $@ $(filter %.c,$^)
 
+# The radio and power files themselves with fake pins, buses and calibration (fake/ stands in for the platform and
+# FreeRTOS): the audio switches, the bias in receive, the LEDs and the transmitter, in the standard build and with
+# transmit built in
+TESTS   += gd77RadioTest gd77RadioTxTest
+GD77_RADIO_SRC := $(HERE)gd77RadioTest.c $(GD77)/radio_gd77.c $(GD77)/power_gd77.c $(GD77)/rf_gd77.c $(GD77)/c6k_gd77.c \
+                  $(ROOT)/drivers/rf/at1846s/at1846s.c $(ROOT)/drivers/rf/subaudio/subaudio.c \
+                  $(ROOT)/drivers/modem/hrc6000/hrc6000.c $(ROOT)/drivers/modem/hrc_common/hrc.c
+GD77_RADIO_DEP := $(wildcard $(HERE)fake/*.h $(GD77)/*.h) $(GD77_K22F)/k22f_pin.h $(CORE)/config.h
+gd77RadioTest: $(GD77_RADIO_SRC) $(GD77_RADIO_DEP)
+	$(CC) $(CFLAGS) -I$(dir $<)fake -I$(dir $<).. -I$(GD77_K22F) -I$(ROOT)/hal -Wshadow -DCONFIG_GD77_TX=0 -o $@ $(filter %.c,$^)
+gd77RadioTxTest: $(GD77_RADIO_SRC) $(GD77_RADIO_DEP)
+	$(CC) $(CFLAGS) -I$(dir $<)fake -I$(dir $<).. -I$(GD77_K22F) -I$(ROOT)/hal -Wshadow -DCONFIG_GD77_TX=1 -o $@ $(filter %.c,$^)
+
 # Storage and calibration: the board's NOR map and write guard with core/storage and
 # core/settings on it under power cuts, the logical space split, the calibration blocks (drivers/cal/cal_block and this
 # board's layout) and the calibration point: node layouts, interpolation, every destination value and its fallback, the
@@ -53,7 +66,7 @@ gd77CalTest: $(HERE)gd77CalTest.c $(GD77)/cal_gd77.c $(GD77)/cal_blocks_gd77.c $
 	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
 
 run-boards:: k22fPlatformTest k22fSystemTest gd77BoardTest gd77KeymapTest gd77KeymapEmTest gd77PcmTest gd77RfTest \
-             gd77StorageTest gd77CalTest
+             gd77StorageTest gd77CalTest gd77RadioTest gd77RadioTxTest
 	./k22fPlatformTest
 	./k22fSystemTest
 	./gd77BoardTest
@@ -63,3 +76,5 @@ run-boards:: k22fPlatformTest k22fSystemTest gd77BoardTest gd77KeymapTest gd77Ke
 	./gd77RfTest
 	./gd77StorageTest
 	./gd77CalTest
+	./gd77RadioTest
+	./gd77RadioTxTest
