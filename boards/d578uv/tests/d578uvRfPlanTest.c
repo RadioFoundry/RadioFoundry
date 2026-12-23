@@ -159,6 +159,14 @@ static void test_model(void)
 	CHECK(find(std_a, sizeof(std_a), name) == D578UV_MODEL_STANDARD && !strcmp(name, "D578UVA"));
 	CHECK(find(plus, sizeof(plus), name) == D578UV_MODEL_PLUS && !strcmp(name, "D578UV2"));
 	CHECK(find(plus_a, sizeof(plus_a), name) == D578UV_MODEL_PLUS && !strcmp(name, "578UV2A"));
+	// The name run straight into its version, as an AT32 PLUS's update mode has it (read on one radio)
+	static const char plus_av[] = "END\000578UV2AV100\0NEWEROM", std_av[] = "END\000578UVAV100\0";
+	CHECK(find(plus_av, sizeof(plus_av), name) == D578UV_MODEL_PLUS && !strcmp(name, "578UV2A"));
+	CHECK(find(std_av, sizeof(std_av), name) == D578UV_MODEL_STANDARD && !strcmp(name, "578UVA"));
+	static const char std_dav[] = "END\0D578UVAV100\0";	// the standard AT32 models' name (the update mode answers D578UVA)
+	CHECK(find(std_dav, sizeof(std_dav), name) == D578UV_MODEL_STANDARD && !strcmp(name, "D578UVA"));
+	CHECK(find("D578UVV", 7, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("D578UVVX\0", 9, name) == D578UV_MODEL_UNKNOWN);
 	// None: erased flash, a longer word, a name cut off by the end
 	static const uint8_t erased[16] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 	CHECK(d578uv_model_find(erased, sizeof(erased), name) == D578UV_MODEL_UNKNOWN && name[0] == '\0');

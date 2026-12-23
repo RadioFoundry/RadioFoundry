@@ -28,7 +28,9 @@ static inline d578uv_model_t d578uv_model_find(const uint8_t *p, uint32_t n, cha
 		bool plus = p[end] == '2';
 		end += plus ? 1u : 0u;
 		end += end < n && p[end] == 'A' ? 1u : 0u;
-		if (end >= n || p[end] != '\0') {
+		// The name ends in a NUL, or runs straight into its version ("578UV2AV100" on an AT32 PLUS)
+		bool version = end + 1u < n && p[end] == 'V' && p[end + 1u] >= '0' && p[end + 1u] <= '9';
+		if (end >= n || (p[end] != '\0' && !version)) {
 			continue;	// a longer word: not the name
 		}
 		uint32_t from = i > 0 && p[i - 1u] == 'D' ? i - 1u : i, k = 0;
