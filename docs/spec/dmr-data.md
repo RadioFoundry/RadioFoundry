@@ -623,10 +623,22 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
 - Each block's CRC-9 is checked; a good one is placed by its serial number. A bad one is kept in arrival order on a
   first try (the CRC-32 may still pass: then it is counted in `ip.rx_crc9_mismatch`, a sign our CRC-9 disagrees with
   the sender's) and dropped in a selective retry (its serial number can't be trusted).
+- A modem that clears the CRC-9 bits (`hal_dmr_modem_t.clears_crc9`) flags a block that failed its FEC instead,
+  but it flags good blocks too. A flagged block is placed by its serial number, never over a good one, and stays until
+  the next one for its place. The CRC-32 decides once every place is filled. A selective ACK asks for the missing blocks
+  and the flagged ones. The third time the CRC-32 fails, a NACK: a block taken for good may be the bad one.
+  A retry that brought no block doesn't count. A retry's block with a serial number outside the packet is noise and is
+  ignored.
 - The CRC-32 decides once every block has a place. A failure with blocks bad or missing: a selective ACK with their
-  flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP and N(S)).
-  Every block good and the CRC-32 wrong: a NACK (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before
-  the header's count (lost bursts): the selective ACK 300 ms after the last one.
+  flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP, N(S) and pad
+  octets). With no good block held, that retry is received as a first try. A privacy header (13) from an earlier try is
+  kept, so the one in a retry can be lost or bad. Every block good and the CRC-32 wrong: a NACK (class 1 type 1,
+  `ip.rx_nacks_sent`). Blocks that stop coming before the header's count (lost bursts): the selective ACK 300 ms after
+  the last one.
+- A block at another rate than the packet's good blocks is noise read as a block (common right after a transmission
+  ends) and is ignored: it doesn't end the packet. A transmission with such blocks and no good one at the held rate: a
+  NACK and the held blocks are dropped (one of them was noise, or this is another packet with the same N(S)). A packet
+  too long for us at its rate is dropped without an answer.
 - A selective retry for a packet we don't hold (another packet came between): a NACK, so the sender sends it whole.
 - The packet again with the N(S) and the data (a 16-bit fold of its CRC-32) we ACKed last from that radio, within
   20 s of the last copy: ACKed, not passed on (`ip.rx_duplicates`). The standard keys on N(S) alone; BrandMeister

@@ -113,6 +113,6 @@ The low and critical battery levels also limit transmitting. See [Battery and po
 ## Large text
 
 **Settings > Display > Large text** shows only the status line, the channel name and the talk target, each as large as
-it fits. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
+it fits. While you type a VFO frequency, the large frequency shows the digits typed so far. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">
