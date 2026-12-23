@@ -92,7 +92,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "non défini"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "Désactivé"
@@ -116,6 +116,16 @@ msgstr "OK Menu Main.OK Rap."
 msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
 msgstr "Non enregistré"
+
+#: core/ui/ui_app.c
+msgctxt "CONTACT_ROW_SHOW_ALL"
+msgid "Show all contacts"
+msgstr "Voir tous les contacts"
+
+#: core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "VALUE_ON"
+msgid "On"
+msgstr "Activé"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ALL_CALL"
@@ -1011,11 +1021,6 @@ msgstr "Couper son APRS"
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA sur USB"
-
-#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "VALUE_ON"
-msgid "On"
-msgstr "Activé"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_VALUE_AS_CHANNEL"

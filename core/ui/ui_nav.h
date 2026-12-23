@@ -221,6 +221,20 @@ bool ui_dual_vfo_key(void);			// the VFO key: the selected channel to / from the
 // Filtered lists: row i -> raw index; the filter text
 uint16_t ui_filter_count(void);
 uint16_t ui_filter_raw(uint16_t i);
+#if CONFIG_CONTACT_SCOPE
+// Contact lists by mode (ui.md 2.6): Contacts, Find, Talk to and the channel editor's TX contact list leave out the
+// contacts that aren't for the channel's mode, and then have a row that shows them
+#define UI_RAW_SHOW_ALL	0xFFFFu		// that row's raw row in a filtered list
+extern bool ui_contacts_all;		// every contact shows: the user's choice, until the radio is back on Home
+extern bool ui_contacts_other;		// the list being built met one for another mode
+// Before a pass over the contacts: the list is for this channel's mode (FM and the rest: every contact)
+void ui_contacts_begin(const channel_t *ch);
+// Whether a contact with this scope is in that list. match: it matches what is typed, so the list says it's there
+bool ui_contact_listed(uint8_t scope, bool match);
+// The row "Show all contacts", and OK on it in a filtered list or Find
+void ui_show_all_item(ui_item_t *it, bool on);
+void ui_show_all_flip(void);
+#endif
 const char *ui_filter_text(void);
 void ui_filter_reset(void);
 void ui_filter_rebuild(void);

@@ -190,6 +190,10 @@ void ui_push(uint8_t scr, uint16_t arg)
 		left(UI_STACK_MAX - 1);
 		sp = UI_STACK_MAX - 2;	// never deeper than the stack: the oldest levels stay, the newest is replaced
 	}
+#if CONFIG_CONTACT_SCOPE
+	if (sp == 0)
+		ui_contacts_all = false;
+#endif
 	sp++;
 	stack[sp].scr = scr;
 	stack[sp].arg = arg;
@@ -293,7 +297,7 @@ uint16_t ui_filter_raw(uint16_t i)
 	uint16_t n = f->raw_count();
 	uint16_t raw = WALK_RAW;
 	char label[40];
-	while (WALK_I != i) {	// never below UI_FILTER_MAX - 2, one under where the cursor started
+	while (WALK_I != i) {	// never below UI_FILTER_MAX - 2, a row or two under where the cursor started
 		bool up = i > WALK_I;
 		do {
 			if (up ? raw + 1u >= n : raw == 0)
@@ -328,18 +332,47 @@ static void __attribute__((noinline)) filter_rows(const ui_filter_def_t *f)
 	}
 }
 
+#if CONFIG_CONTACT_SCOPE
+// Show all contacts, where the pass left some out: the last row under typed keys, so OK takes a match first, else the
+// second, in reach at the top of a long list
+static void filter_show_all(void)
+{
+	uint16_t at = filter_n > 0 ? 1 : 0, kept = filter_n;
+	if (filter_keys[0] != 0) {
+		if (filter_n == UI_FILTER_MAX)
+			filter_n--;
+		at = kept = filter_n;
+	} else if (filter_n >= UI_FILTER_MAX) {
+		kept = UI_FILTER_MAX - 3u;	// the last two slots become the cursor, or are it already
+	}
+	memmove(&filter_idx[at + 1u], &filter_idx[at], (size_t)(kept - at) * sizeof filter_idx[0]);
+	filter_idx[at] = UI_RAW_SHOW_ALL;
+	filter_n++;
+}
+#endif
+
 void ui_filter_rebuild(void)
 {
 	const ui_filter_def_t *f = ui_scr[stack[sp].scr]->filter;
 	filter_n = 0;
 	if (f == NULL)
 		return;
+#if CONFIG_CONTACT_SCOPE
+	ui_contacts_other = false;
+#endif
 	if (f->raw_each != NULL)
 		f->raw_each(filter_row, NULL, filter_keys[0] != 0);
 	else
 		filter_rows(f);
+	uint16_t last = UI_FILTER_MAX - 1u;	// the row whose raw row is in the last slot, WALK_RAW
+#if CONFIG_CONTACT_SCOPE
+	if (ui_contacts_other) {
+		filter_show_all();
+		last++;
+	}
+#endif
 	if (filter_n > UI_FILTER_MAX)
-		WALK_I = UI_FILTER_MAX - 1u;	// the cursor starts on that row, its raw row already in WALK_RAW
+		WALK_I = last;	// the cursor starts there
 }
 
 void ui_filter_reset(void)
@@ -364,6 +397,67 @@ static void filter_type(char key)
 	update_focus_target();
 	dirty = true;
 }
+
+#if CONFIG_CONTACT_SCOPE
+// --- contact lists by mode (ui.md 2.6) ---
+
+bool ui_contacts_all, ui_contacts_other;
+
+// What the list on screen is for, kept from its pass: the modes, and a bit for each system of one of them. Asking
+// codeplug_scope_modes for each contact would put its walk of the settings area below the contact scan, too deep for
+// this task's stack
+static uint8_t list_modes;
+static uint8_t list_systems[CONTACT_SCOPE_SYSTEMS / 8u];
+
+// The modes (CONTACT_SCOPE_*) whose contacts a channel uses, CONTACT_SCOPE_ALL for FM and the rest
+static uint8_t channel_modes(const channel_t *ch)
+{
+	// The view's channel has its mode in mode, a stored one in kind
+	return ch->mode == RADIO_MODE_P25 ? CONTACT_SCOPE_P25 : ch->mode == RADIO_MODE_NXDN ? CONTACT_SCOPE_NXDN :
+		codeplug_kind_modes(ch->kind, ch->mode == RADIO_MODE_DMR);
+}
+
+void ui_contacts_begin(const channel_t *ch)
+{
+	ui_contacts_other = false;
+	list_modes = channel_modes(ch);
+	memset(list_systems, 0, sizeof list_systems);
+	for (uint8_t i = 0; i < CONTACT_SCOPE_SYSTEMS; i++) {
+		if (codeplug_scope_modes((uint8_t)(CONTACT_SCOPE_SYSTEM + i)) & list_modes)
+			list_systems[i / 8u] |= (uint8_t)(1u << (i % 8u));
+	}
+}
+
+bool ui_contact_listed(uint8_t scope, bool match)
+{
+	uint8_t i = (uint8_t)(scope - CONTACT_SCOPE_SYSTEM);
+	if (scope == 0 || (scope <= CONTACT_SCOPE_ALL ? scope & list_modes : (list_systems[i / 8u] >> (i % 8u)) & 1u))
+		return true;
+	ui_contacts_other |= match;
+	return ui_contacts_all;
+}
+
+void ui_show_all_item(ui_item_t *it, bool on)
+{
+	str_copy(it->label, sizeof it->label, TR(CONTACT_ROW_SHOW_ALL, "Show all contacts"));
+	str_copy(it->value, sizeof it->value, on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+}
+
+void ui_show_all_flip(void)
+{
+	ui_frame_t *f = &stack[sp];
+	ui_contacts_all = !ui_contacts_all;
+	if (f->scr == SCR_FIND)
+		ui_find_run();
+	else
+		ui_filter_rebuild();
+	uint16_t n = ui_scr[f->scr]->count();
+	if (f->focus >= n)
+		f->focus = n > 0 ? (uint16_t)(n - 1u) : 0;
+	update_focus_target();
+	dirty = true;
+}
+#endif
 
 // --- Recent: every call heard and made, newest first ---
 
@@ -2932,6 +3026,21 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 #endif
 	if (ui_st.entry && (now - entry_last >= ENTRY_TIMEOUT_MS || !view->vfo))
 		entry_cancel();
+#if CONFIG_CONTACT_SCOPE
+	// Contacts follows the channel's mode when a scan or the knob changes it under the list
+	static uint8_t modes_seen;
+	uint8_t modes = channel_modes(&view->ch);
+	if (modes != modes_seen) {
+		modes_seen = modes;
+		if (stack[sp].scr == SCR_CONTACTS) {
+			ui_filter_rebuild();
+			if (stack[sp].focus >= ui_filter_count())
+				stack[sp].focus = 0;
+			update_focus_target();
+			dirty = true;
+		}
+	}
+#endif
 	uint16_t unread = ui_svc_msg_unread();
 	unread += aprs_unread();
 	if (unread != ui_st.unread) {

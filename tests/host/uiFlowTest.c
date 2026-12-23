@@ -1452,6 +1452,10 @@ static const flow_t flows[] = {
 	  false },
 	{ "C crash: send needs a target", "crash:on ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "1", "crash_sends=0 toast=Pick_Send_to",
 	  1, false },
+#if CONFIG_CONTACT_SCOPE
+	{ "C crash: Send to has the contacts of every mode", "ctscope:1,2 crash:on ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "2",
+	  "focus=USA hides=Show_all_contacts", 1, false },
+#endif
 	{ "C crash: Send to picks a contact", "crash:on ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "2 ok", "screen=crash shows=USA", 2,
 	  false },
 	{ "C crash: send from the menu", "crash:on ok 7 up ok down down down " ADV_BELOW_DIAG "down ok 2 ok", "1", "crash_sends=1", 1, false },
@@ -1754,6 +1758,81 @@ static const flow_t flows_k[] = {
 	{ "C Select contact opens Contacts", "tt up", "ok", "screen=contacts", 1, false },
 	{ "C a contact picked from there", "tt up ok", "9 6 7 5 3 ok", "screen=home talk=91 toast=Talking_to", 6, false },
 	// An untyped list goes past the filter's 128 kept rows to its end (693 contacts, with gaps), and back up
+#if CONFIG_CONTACT_SCOPE
+	// Contact lists by mode (ui.md 2.6). Scope 1 is DMR, 2 P25, 4 NXDN, 0x40 + n system n. Channel 3 is DMR; Down on
+	// Home is an FM channel. Contact 1 is USA (channel 3's own), 2 World, 5 / 11 / 12 TAC 310 / 311 / 312, 21 Q1ABC Joe
+	{ "S Contacts leaves out another mode's", "ctscope:1-2,2", "ok 1",
+	  "count=30 focus=New_contact shows=Show_all_contacts hides=USA hides=World", 2, false },
+	{ "S the row is the second", "ctscope:1-2,2 ok 1", "down", "focus=Show_all_contacts shows=Off", 1, false },
+	{ "S nothing left out, no row", "ctscope:1,1 ctscope:2,3 ctscope:3,7", "ok 1",
+	  "count=31 shows=USA hides=Show_all_contacts", 2, false },
+	{ "S every contact on an FM channel", "ctscope:1,1 ctscope:2,2 ctscope:3,4 down", "ok 1",
+	  "count=31 hides=Show_all_contacts", 2, false },
+	{ "S show all", "ctscope:1-2,2 ok 1 down", "ok", "count=32 focus=Show_all_contacts shows=On shows=USA", 1, false },
+	{ "S show all, off again", "ctscope:1-2,2 ok 1 down ok", "ok",
+	  "count=30 focus=Show_all_contacts shows=Off hides=USA", 1, false },
+	{ "S show all lasts under Contacts", "ctscope:1-2,2 ok 1 down ok down ctx", "back", "screen=contacts count=32", 1,
+	  false },
+	{ "S show all is off after Home", "ctscope:1-2,2 ok 1 down ok long:back", "ok 1", "count=30 hides=USA", 2, false },
+	{ "S typed, the only match left out: the row says so", "ctscope:2,2 ok 1", "9 6 7 5 3",
+	  "count=1 focus=Show_all_contacts hides=World", 5, false },
+	{ "S typed, show all, OK: a contact with a wrong scope is called", "ctscope:2,2 ok 1 9 6 7 5 3", "ok ok",
+	  "screen=home talk=91", 2, false },
+	{ "S typed, a match comes before the row", "ctscope:5,2 ok 1", "8 2 2", "count=3 focus=TAC_311", 3, false },
+	{ "S typed, the row is the last", "ctscope:5,2 ok 1 8 2 2", "up", "focus=Show_all_contacts", 1, false },
+	{ "S typed, the ones left out don't match: no row", "ctscope:2,2 ok 1", "8 2 2",
+	  "count=3 hides=Show_all_contacts", 3, false },
+	{ "S typed, 128 matches: the row takes the last's place", "contacts:full ctscope:31-40,2 ok 1", "5 6",
+	  "count=128", 2, false },
+	{ "S and is there", "contacts:full ctscope:31-40,2 ok 1 5 6", "up", "focus=Show_all_contacts", 1, false },
+	{ "S a system's contact is of its mode", "ctsys:4,2,City ctscope:2,0x44", "ok 1", "count=31 hides=World", 2, false },
+	{ "S a DMR system's contact on DMR", "ctsys:4,1,City ctscope:2,0x44", "ok 1", "count=31 shows=World", 2, false },
+	{ "S a long list with some left out to its end", "contacts:full ctscope:1021-1024,2 ok 1", "up", "focus=Long_1019",
+	  1, false },
+	{ "S Find leaves it out and says so", "ctscope:2,2", "9 6 7 5 3", "screen=find hides=World shows=Show_all_contacts", 5,
+	  false },
+	{ "S Find, show all", "ctscope:2,2 9 6 7 5 3", "ok", "screen=find focus=TG_91_World", 1, false },
+	{ "S Find, show all, called", "ctscope:2,2 9 6 7 5 3 ok", "ok", "screen=home talk=91", 1, false },
+	{ "S Find, nothing left out", "ctscope:2,1", "9 6 7 5 3", "screen=find focus=TG_91_World hides=Show_all_contacts", 5,
+	  false },
+	{ "S Find on an FM channel", "ctscope:2,2 down", "9 6 7 5 3", "shows=World hides=Show_all_contacts", 5, false },
+	{ "S Find: another mode's number isn't this one's name", "ctscope:21,2", "9 9 9 1 2 3 4 up up",
+	  "focus=Private_call_9991234 hides=Joe", 9, false },
+	{ "S Talk to leaves it out", "ctscope:2,2", "tt", "screen=picker hides=World shows=N.Amer shows=Show_all_contacts", 1,
+	  false },
+	{ "S Talk to keeps the channel's own contact", "ctscope:1,2", "tt", "shows=USA hides=Show_all_contacts", 1, false },
+	{ "S Talk to, show all", "ctscope:2,2 tt up up up", "ok", "screen=picker focus=Show_all_contacts shows=On", 1, false },
+	{ "S Talk to, show all: it is there", "ctscope:2,2 tt up up up ok", "up up up up", "focus=TG_91_World", 4, false },
+	{ "S Talk to, off again", "ctscope:2,2 tt up up up ok", "ok", "focus=Show_all_contacts shows=Off", 1, false },
+	{ "S Talk to: Type a number is still Find", "ctscope:2,2 tt", "up up ok", "screen=find", 3, false },
+	{ "S Talk to: Select contact is still Contacts", "ctscope:2,2 tt", "up ok", "screen=contacts hides=World", 2, false },
+	{ "S Talk to, nothing left out", "", "tt up up", "focus=Type_a_number hides=Show_all_contacts", 3, false },
+#if CONFIG_CONTACT_EDIT
+	{ "S TX contact leaves it out", "ctscope:2,2 ok 5 ok down down down down down down down down down", "ok",
+	  "screen=chpick hides=World shows=Show_all_contacts count=31", 1, false },
+	{ "S TX contact, show all", "ctscope:2,2 ok 5 ok down down down down down down down down down ok", "up ok",
+	  "screen=chpick shows=World count=32", 2, false },
+	{ "S TX contact, one picked with show all", "ctscope:2,2 ok 5 ok down down down down down down down down down ok up ok",
+	  "9 6 7 5 3 ok", "screen=channel focus=TX_contact shows=World", 6, false },
+	{ "S TX contact: the channel's own always shows",
+	  "ctscope:1,2 ok 5 ok down down down down down down down down down", "ok",
+	  "screen=chpick focus=USA hides=Show_all_contacts count=31", 1, false },
+#if CONFIG_P25 && CONFIG_NXDN
+	{ "S Contacts on P25", "dlmode:p25 ctscope:1,1 ctscope:2,2", "ok 1", "count=31 hides=USA shows=World", 2, false },
+	{ "S Contacts on NXDN", "dlmode:nxdn ctscope:1-2,2 ctscope:3,4", "ok 1", "count=30 hides=World shows=N.Amer", 2,
+	  false },
+	{ "S Contacts follows a channel change under it", "ctscope:1-2,2 ok 1", "dlmode:p25 wait:200",
+	  "count=31 shows=World hides=Show_all_contacts", 0, false },
+	// The channel editor's list follows the channel edited, here made P25 on a radio in DMR
+	{ "S TX contact of a channel made P25", "p25 nxdn ctscope:2,2 ctscope:3,1 ok 5 ok down down ok down down down down down down",
+	  "ok", "screen=chpick shows=World hides=N.Amer count=31", 1, false },
+#endif
+#endif
+#if CONFIG_ZONE_EDIT && CONFIG_ZONE_SHARE
+	{ "S Share To has every contact", "ctscope:2,2 ok 4 ctx ctx 5", "9 6 7 5 3", "shows=World hides=Show_all_contacts", 5,
+	  false },
+#endif
+#endif
 	{ "C a long list reaches its end", "contacts:full ok 1", "up", "screen=contacts focus=Long_1024", 1, false },
 	{ "C a long list steps back past a gap", "contacts:full ok 1 up", "up", "focus=Long_1022", 1, false },
 	{ "C a long list wraps through its top", "contacts:full ok 1 up", "down up", "focus=Long_1024", 2, false },
@@ -2851,6 +2930,47 @@ static int check_satellite_path_endpoint_colors(void)
 }
 #endif
 
+#if CONFIG_CONTACT_SCOPE
+// Contacts with one left out and the Show all contacts row, at each length around the 128 rows the filter keeps: Down
+// through every row and round to the first, then Up through them all, shows the same rows in the same order
+static void scoped_list_checks(void)
+{
+	static char down[400][40];
+	char err[120], script[80];
+	for (unsigned last = 170; last <= 190; last++) {
+		sim_reset(sim_geom_find("160x120i5"), SIM_MAP_K);
+		snprintf(script, sizeof script, "contacts:%u ctscope:31,2 ctscope:160,2 ok 1", last);
+		if (!sim_run(script, err, sizeof err)) {
+			printf("FAIL scoped list %u: %s\n", last, err);
+			fails++;
+			return;
+		}
+		// New contact, Show all, the 30 built-in ones, then the numbers up to last but every third and the two left out
+		unsigned want = 2u + 30u, n = 0;
+		for (unsigned i = 31; i <= last; i++)
+			want += i % 3u != 0 && i != 31 && i != 160;
+		bool ok = true;
+		do {
+			snprintf(down[n++], sizeof down[0], "%s", ui_app_focus_label());
+			sim_run("down", err, sizeof err);
+		} while (n < 400u && strcmp(ui_app_focus_label(), down[0]) != 0);
+		snprintf(script, sizeof script, "Long %u", last % 3u == 0 ? last - 1u : last);
+		ok = n == want && strcmp(down[1], "Show all contacts") == 0 && strcmp(down[2], "USA") == 0 &&
+			strcmp(down[n - 1u], script) == 0;
+		for (unsigned i = n; ok && i-- > 0;) {
+			sim_run("up", err, sizeof err);
+			ok = strcmp(ui_app_focus_label(), down[i]) == 0;
+			if (!ok)
+				printf("# Up to row %u: %s, Down had %s\n", i, ui_app_focus_label(), down[i]);
+		}
+		if (!ok) {
+			printf("FAIL scoped list to contact %u: %u rows, %u expected, the last %s\n", last, n, want, down[n - 1u]);
+			fails++;
+		}
+	}
+}
+#endif
+
 int main(void)
 {
 	if (check_name_is_id() != 0)
@@ -2895,6 +3015,9 @@ int main(void)
 		run_flow(&flows_k[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K DM-1701");
 	for (size_t i = 0; i < sizeof flows_p / sizeof flows_p[0]; i++)
 		run_flow(&flows_p[i], sim_geom_find("128x64"), SIM_MAP_P, "P MD-9600 panel");
+#if CONFIG_CONTACT_SCOPE
+	scoped_list_checks();
+#endif
 	const sim_geom_t *gf = sim_geom_find("160x128");
 	for (size_t i = 0; i < sizeof flows_f / sizeof flows_f[0]; i++)
 		run_flow(&flows_f[i], gf, SIM_MAP_F, "F few keys");

@@ -569,37 +569,61 @@ static void contact_label(const contact_t *c, char *buf, uint8_t len, bool with_
 	}
 }
 
-static bool contacts_raw_label(uint16_t raw, char *buf, uint8_t len)
+// by_mode: false too for a contact the list on screen leaves out (ui_contact_listed)
+static bool contacts_label(uint16_t raw, char *buf, uint8_t len, bool by_mode)
 {
 	contact_t c;
 	if (!codeplug_contact((uint16_t)(raw + 1u), &c))
 		return false;
+#if CONFIG_CONTACT_SCOPE
+	if (by_mode && !ui_contact_listed(c.scope, false))
+		return false;
+#else
+	(void)by_mode;
+#endif
 	contact_label(&c, buf, len, true);
 	return true;
 }
+
+#if CONFIG_ZONE_SHARE || CONFIG_CRASH_REPORT
+static bool contacts_raw_label(uint16_t raw, char *buf, uint8_t len) { return contacts_label(raw, buf, len, false); }
+#endif
 
 // Every contact as raw rows from first on (raw_each): one pass of block reads (codeplug_contacts_each)
 typedef struct {
 	ui_raw_fn fn;
 	void *ctx;
 	uint16_t first;
+	uint16_t keep;		// this contact is listed whatever its scope (0: none)
 	bool with_id, stopped;
+	const channel_t *by;	// only the contacts for this channel's mode (NULL: every contact)
 } ct_rows_t;
 
 static bool ct_row(uint16_t index, const contact_t *c, void *p)
 {
 	ct_rows_t *r = p;
 	char label[40];
-	if (c != NULL)
+	if (c != NULL) {
 		contact_label(c, label, sizeof label, r->with_id);
+#if CONFIG_CONTACT_SCOPE
+		if (r->by != NULL && c->scope != 0 && index != r->keep &&
+		    !ui_contact_listed(c->scope, ui_t9_match(label, ui_filter_text())))
+			c = NULL;
+#endif
+	}
 	r->stopped = !r->fn((uint16_t)(r->first + index - 1u), c != NULL ? label : NULL, r->ctx);
 	return !r->stopped;
 }
 
 // false: fn stopped the pass. with_id: the label is the name and the ID (contacts_raw_label), else the name
-static bool contacts_rows(uint16_t first, ui_raw_fn fn, void *ctx, bool with_id)
+// by, keep: ct_rows_t's
+static bool contacts_rows(uint16_t first, ui_raw_fn fn, void *ctx, bool with_id, const channel_t *by, uint16_t keep)
 {
-	ct_rows_t r = { .fn = fn, .ctx = ctx, .first = first, .with_id = with_id };
+	ct_rows_t r = { .fn = fn, .ctx = ctx, .first = first, .keep = keep, .with_id = with_id, .by = by };
+#if CONFIG_CONTACT_SCOPE
+	if (by != NULL)
+		ui_contacts_begin(by);
+#endif
 	codeplug_contacts_each(ct_row, &r);
 	return !r.stopped;
 }
@@ -672,7 +696,7 @@ static bool contacts_list_raw_label(uint16_t raw, char *buf, uint8_t len)
 		return true;
 	}
 #endif
-	return contacts_raw_label((uint16_t)(raw - CONTACTS_NEW), buf, len);
+	return contacts_label((uint16_t)(raw - CONTACTS_NEW), buf, len, true);
 }
 
 static void contacts_list_raw_each(ui_raw_fn fn, void *ctx, bool labels)
@@ -682,7 +706,7 @@ static void contacts_list_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 	if (!fn(0, TR(CONTACT_ROW_NEW, "New contact"), ctx))
 		return;
 #endif
-	contacts_rows(CONTACTS_NEW, fn, ctx, true);
+	contacts_rows(CONTACTS_NEW, fn, ctx, true, &ui_view()->ch, 0);
 }
 
 static bool contacts_list_target(uint16_t i, ui_target_t *t)
@@ -697,6 +721,10 @@ static void contacts_list_item(uint16_t i, ui_item_t *it)
 	ui_target_t t;
 	if (contacts_is_new(i))
 		str_copy(it->label, sizeof it->label, TR(CONTACT_ROW_NEW, "New contact"));
+#if CONFIG_CONTACT_SCOPE
+	else if (ui_filter_raw(i) == UI_RAW_SHOW_ALL)
+		ui_show_all_item(it, ui_contacts_all);
+#endif
 	else if (contacts_list_target(i, &t))
 		contact_row(&t, it);
 }
@@ -709,6 +737,12 @@ static void contacts_select(uint16_t i, bool hold)
 		memset(&t, 0, sizeof t);
 		t.group = true;		// the editor starts empty, on a talkgroup
 		ui_new_contact(&t);
+		return;
+	}
+#endif
+#if CONFIG_CONTACT_SCOPE
+	if (ui_filter_raw(i) == UI_RAW_SHOW_ALL) {
+		ui_show_all_flip();
 		return;
 	}
 #endif
@@ -1804,7 +1838,7 @@ static bool share_raw_label(uint16_t raw, char *buf, uint8_t len)
 static void share_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 {
 	(void)labels;
-	if (!contacts_rows(0, fn, ctx, true))
+	if (!contacts_rows(0, fn, ctx, true, NULL, 0))
 		return;
 	char label[40];
 	for (uint16_t raw = SHARE_TYPED; raw < share_raw_count(); raw++) {
@@ -4716,6 +4750,11 @@ static uint16_t chpick_raw_count(void)
 
 static contact_t chpick_c;	// the contact chpick_raw_label read last, for the row's value
 
+static uint16_t chpick_current(void)
+{
+	return ui_frame()->arg == 0 ? ced_ch.contact : ced_ch.listen_list;
+}
+
 static bool chpick_raw_label(uint16_t raw, char *buf, uint8_t len)
 {
 	static listen_list_t l;
@@ -4723,6 +4762,12 @@ static bool chpick_raw_label(uint16_t raw, char *buf, uint8_t len)
 	if (raw != 0) {
 		if (ui_frame()->arg == 0 ? !codeplug_contact(raw, &chpick_c) : !codeplug_listen_list(raw, &l))
 			return false;
+#if CONFIG_CONTACT_SCOPE
+		// The contacts for the mode of the channel edited, and the one it has
+		if (ui_frame()->arg == 0 && raw != ced_ch.contact &&
+		    !ui_contact_listed(chpick_c.scope, false))
+			return false;
+#endif
 		name = ui_frame()->arg == 0 ? chpick_c.name : l.name;
 	}
 	sbuf_t b;
@@ -4736,7 +4781,7 @@ static void chpick_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 	(void)labels;
 	if (ui_frame()->arg == 0) {
 		if (fn(0, TR(VALUE_NONE, "None"), ctx))
-			contacts_rows(1, fn, ctx, false);	// raw = contact number
+			contacts_rows(1, fn, ctx, false, &ced_ch, ced_ch.contact);	// raw = contact number
 		return;
 	}
 	char label[40];
@@ -4744,11 +4789,6 @@ static void chpick_raw_each(ui_raw_fn fn, void *ctx, bool labels)
 		if (!fn(raw, chpick_raw_label(raw, label, sizeof label) ? label : NULL, ctx))
 			return;
 	}
-}
-
-static uint16_t chpick_current(void)
-{
-	return ui_frame()->arg == 0 ? ced_ch.contact : ced_ch.listen_list;
 }
 
 static void chpick_enter(void)
@@ -4761,6 +4801,12 @@ static void chpick_enter(void)
 static void chpick_item(uint16_t i, ui_item_t *it)
 {
 	uint16_t raw = ui_filter_raw(i);
+#if CONFIG_CONTACT_SCOPE
+	if (raw == UI_RAW_SHOW_ALL) {
+		ui_show_all_item(it, ui_contacts_all);
+		return;
+	}
+#endif
 	if (chpick_raw_label(raw, it->label, sizeof it->label) && raw != 0 && ui_frame()->arg == 0) {
 		sbuf_t b;
 		sb_init(&b, it->value, sizeof it->value);
@@ -4775,6 +4821,12 @@ static void chpick_select(uint16_t i, bool hold)
 {
 	(void)hold;
 	uint16_t raw = ui_filter_raw(i);
+#if CONFIG_CONTACT_SCOPE
+	if (raw == UI_RAW_SHOW_ALL) {
+		ui_show_all_flip();
+		return;
+	}
+#endif
 	if (ui_frame()->arg == 0)
 		ced_ch.contact = raw;
 	else
@@ -6565,7 +6617,7 @@ static void crash_to_select(uint16_t i, bool hold)
 	ui_toast(msg);
 }
 
-static void crash_to_raw_each(ui_raw_fn fn, void *ctx, bool labels) { (void)labels; contacts_rows(0, fn, ctx, true); }
+static void crash_to_raw_each(ui_raw_fn fn, void *ctx, bool labels) { (void)labels; contacts_rows(0, fn, ctx, true, NULL, 0); }
 
 static const ui_scr_def_t crash_to_screen = {
 	.name = "crash_to", .flags = SF_LIST | SF_FILTER, .prefix = TRN(CRASH_TITLE_SEND_TO, "Send To"),
@@ -8256,6 +8308,12 @@ typedef struct {
 } pick_t;
 static pick_t picks[PICK_MAX];
 static uint8_t n_picks;
+#if CONFIG_CONTACT_SCOPE
+static bool pick_other, pick_all;	// the RX group list has contacts for other modes, and they are in picks
+#define PICK_SHOW_ALL	(pick_other ? 1u : 0u)	// the row after the targets that shows them
+#else
+#define PICK_SHOW_ALL	0u
+#endif
 
 #if CONFIG_DMR
 static void pick_add(const ui_target_t *t, tr_id_t tag)
@@ -8314,9 +8372,16 @@ static void picker_enter(void)
 	}
 	// The channel's listen list
 	listen_list_t l;
+#if CONFIG_CONTACT_SCOPE
+	ui_contacts_begin(&v->ch);
+#endif
 	if (v->ch.listen_list && codeplug_listen_list(v->ch.listen_list, &l)) {
 		for (uint8_t i = 0; i < l.count; i++) {
 			if (codeplug_contact(l.contacts[i], &c)) {
+#if CONFIG_CONTACT_SCOPE
+				if (!ui_contact_listed(c.scope, l.contacts[i] != def))
+					continue;
+#endif
 				memset(&t, 0, sizeof t);
 				t.id = c.id;
 				t.group = c.type != CONTACT_PRIVATE;
@@ -8325,6 +8390,10 @@ static void picker_enter(void)
 			}
 		}
 	}
+#if CONFIG_CONTACT_SCOPE
+	pick_other = ui_contacts_other;
+	pick_all = ui_contacts_all;
+#endif
 	// Recent talkgroups
 	for (uint8_t i = 0; i < ui_recent_count(); i++) {
 		const ui_recent_t *r = ui_recent_get(i);
@@ -8344,12 +8413,18 @@ static void picker_enter(void)
 // After the targets: Type a number..., then Select contact... (every contact, as Contacts lists them)
 #define PICK_CONTACTS	(CONFIG_DMR ? 1u : 0u)
 
-static uint16_t picker_count(void) { return (uint16_t)(n_picks + 1u + PICK_CONTACTS); }
+static uint16_t picker_count(void) { return (uint16_t)(n_picks + PICK_SHOW_ALL + 1u + PICK_CONTACTS); }
 
 static void picker_item(uint16_t i, ui_item_t *it)
 {
+#if CONFIG_CONTACT_SCOPE
+	if (i == n_picks && pick_other) {
+		ui_show_all_item(it, pick_all);
+		return;
+	}
+#endif
 	if (i >= n_picks) {
-		str_copy(it->label, sizeof it->label, i == n_picks ? TR(PICKER_ROW_TYPE_NUMBER, "Type a number...") :
+		str_copy(it->label, sizeof it->label, i == n_picks + PICK_SHOW_ALL ? TR(PICKER_ROW_TYPE_NUMBER, "Type a number...") :
 			TR(PICKER_ROW_SELECT_CONTACT, "Select contact..."));
 		return;
 	}
@@ -8371,11 +8446,19 @@ static bool picker_target(uint16_t i, ui_target_t *t)
 
 static void picker_select(uint16_t i, bool hold)
 {
-	if (i > n_picks) {
+	if (i > n_picks + PICK_SHOW_ALL) {
 		ui_push(SCR_CONTACTS, 0);	// PTT, OK, hold OK and # work there as here
 		return;
 	}
-	if (i == n_picks) {
+#if CONFIG_CONTACT_SCOPE
+	if (i == n_picks && pick_other) {
+		ui_contacts_all = !pick_all;
+		picker_enter();
+		ui_frame()->focus = n_picks;	// still on this row
+		return;
+	}
+#endif
+	if (i == n_picks + PICK_SHOW_ALL) {
 		ui_push(SCR_FIND, 0);	// digits then OK / PTT: talk to the number typed
 		ui_find_set("");
 		return;

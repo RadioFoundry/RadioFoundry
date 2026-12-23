@@ -19,13 +19,14 @@
 #include "font.h"
 #include "i18n.h"
 #include "codeplug/codeplug.h"
+#include "codeplug/contact_scope.h"
 #include "config.h"
 #if CONFIG_DMR_TRUNK_GW
 #include "dmr/trunk/t3_pdu.h"
 #endif
 
 #define FIND_KEYS	12
-#define FIND_MAX	16
+#define FIND_MAX	(CONFIG_CONTACT_SCOPE ? 17 : 16)	// a row more for Show all contacts
 
 // Places Find opens by name or synonym; the Tools pages hold settings of their own that aren't in Settings. The
 // synonyms are English search words, not shown
@@ -49,7 +50,8 @@ static const struct {
 };
 #define PLACES_N	((uint8_t)(sizeof places / sizeof places[0]))
 
-typedef enum { FR_CHANNEL, FR_ZONE, FR_CONTACT, FR_TG, FR_PRIVATE, FR_SETTING, FR_PLACE, FR_FREQ, FR_NEW_CONTACT, FR_PHONE }
+typedef enum { FR_CHANNEL, FR_ZONE, FR_CONTACT, FR_TG, FR_PRIVATE, FR_SETTING, FR_PLACE, FR_FREQ, FR_NEW_CONTACT, FR_PHONE,
+	FR_SHOW_ALL }
 	find_kind_t;
 
 typedef struct {
@@ -165,12 +167,17 @@ static bool contact_match(uint16_t index, const contact_t *c, void *ctx)
 	contact_scan_t *cs = ctx;
 	if (c == NULL)
 		return true;
+	bool match = ui_t9_match(c->name, query) || (cs->len >= 3 && id_prefix(c->id, query));
+#if CONFIG_CONTACT_SCOPE
+	if (!ui_contact_listed(c->scope, match))
+		return true;
+#endif
 	if (c->id == cs->num) {
 		cs->known = true;
 		if (c->type == CONTACT_PRIVATE && cs->priv == 0)
 			cs->priv = index;
 	}
-	if (cs->found < 6 && (ui_t9_match(c->name, query) || (cs->len >= 3 && id_prefix(c->id, query)))) {
+	if (cs->found < 6 && match) {
 		add(FR_CONTACT, index);
 		cs->found++;
 	}
@@ -212,7 +219,14 @@ void ui_find_run(void)
 	// Contacts and talkgroups: by name, or by ID for 3 digits and more. One scan, many records per flash read
 	// (codeplug_contacts_each): read one at a time, 1024 slots kept the UI and the idle task busy for 0.7 s a key
 	contact_scan_t cs = { .num = num, .len = len, .number = num >= 1 && num <= 0xFFFFFEu };
+#if CONFIG_CONTACT_SCOPE
+	ui_contacts_begin(&v->ch);
+#endif
 	codeplug_contacts_each(contact_match, &cs);
+#if CONFIG_CONTACT_SCOPE
+	if (ui_contacts_other)
+		add(FR_SHOW_ALL, 0);
+#endif
 	bool known = cs.known;
 	priv_index = cs.priv;
 #endif
@@ -393,6 +407,11 @@ static void find_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, TR(FIND_ROW_CREATE_CONTACT, "Create contact "));
 		sb_u32(&b, r->ref, 1);
 		break;
+#if CONFIG_CONTACT_SCOPE
+	case FR_SHOW_ALL:
+		ui_show_all_item(it, ui_contacts_all);
+		break;
+#endif
 	case FR_PHONE:
 		sb_str(&b, TR(TRUNK_ROW_PHONE_CALL, "Phone call "));
 		sb_str(&b, query);
@@ -448,6 +467,11 @@ static void find_select(uint16_t i, bool hold)
 		t.id = r->ref;
 		t.group = r->ref < 1000000u;
 		ui_new_contact(&t);
+		break;
+#endif
+#if CONFIG_CONTACT_SCOPE
+	case FR_SHOW_ALL:
+		ui_show_all_flip();
 		break;
 #endif
 	case FR_CONTACT:
