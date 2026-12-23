@@ -32,6 +32,7 @@ applies it over the channel's timeslot on every call to that contact. A contact 
 encodes as *override TS1* (T): 26 of 26 contacts, so every call went out on TS1 and a TS2 channel on a duplex hotspot
 used the wrong slot (issue 93). `clear_ts_overrides` gives every contact without the extension
 `openGD77: {timeSlotOverride: None}` before the encoder runs. A contact that has the extension is left as written.
+qdmr knows no contact scope ([codeplug-native.md](codeplug-native.md) 2.1), so a ported contact is for every mode.
 The tool prints how many contacts it changed and, after the final decode, how many contacts still carry an override.
 
 ## 2. RX group list clean-up

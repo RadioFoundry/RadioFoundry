@@ -117,7 +117,7 @@ static void populate(void)
 	codeplug_set_radio_name("Q0SIM");
 #if CONFIG_DMR
 	codeplug_set_dmr_id(9990001);
-	contact_t ct = { "TG 91", 91, CONTACT_GROUP, 0 };
+	contact_t ct = { "TG 91", 91, CONTACT_GROUP, 0, 0 };
 	codeplug_set_contact(1, &ct);
 #endif
 	for (unsigned i = 0; i < 20; i++) {

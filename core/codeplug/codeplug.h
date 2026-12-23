@@ -229,6 +229,7 @@ typedef struct {
 	uint32_t id;		// talkgroup or DMR ID (24 bits)
 	uint8_t type;		// contact_type_t
 	uint8_t timeslot;	// 1 or 2 overrides the channel's, 0 = the channel's
+	uint8_t scope;		// CONTACT_SCOPE_* (contact_scope.h), 0 = every mode: chooses names and filters lists, never changes a call
 } contact_t;
 
 typedef struct {
@@ -263,6 +264,10 @@ bool codeplug_delete_listen_list(uint16_t index);
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out);
 // The same, its index (0: none, or a contact record that couldn't be read); out may be NULL
 uint16_t codeplug_contact_find_index(uint32_t id, bool group, contact_t *out);
+// Both ignore the scope, and so does this one, for a call to a typed or picked number: of several contacts with this ID
+// the first with a timeslot override, else the first. Its index, 0 for none; out may be NULL
+uint16_t codeplug_contact_find_target(uint32_t id, bool group, contact_t *out);
+// The lookup by scope, for names on the screens: codeplug_contact_find_name (codeplug/contact_scope.h)
 
 // General DMR settings (open-firmware general settings, docs/spec/open-firmware-cps.md 7.3.2)
 typedef struct {

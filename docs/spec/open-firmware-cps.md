@@ -504,8 +504,8 @@ Channels" zone after the real ones.
 | 0x00 | 16 | Name, 0xFF padded. 0xFF in the first byte means empty |
 | 0x10 | 4 | Talkgroup or ID: 8 BCD digits stored big endian (as the DMR ID in 7.3.2) |
 | 0x14 | 1 | Call type: 0 group, 1 private, 2 all call. 0xFF means empty |
-| 0x15 | 1 | Call receive tone (vendor) |
-| 0x16 | 1 | Ring style (vendor) |
+| 0x15 | 1 | Call receive tone (vendor). Ours: the contact's scope, counted only with its check ([codeplug-native.md](codeplug-native.md) 2.1) |
+| 0x16 | 1 | Ring style (vendor). Ours: the scope's check |
 | 0x17 | 1 | Timeslot override: bit 0 set = no override; otherwise bit 1 is the timeslot minus 1. 0xFF = no override |
 
 #### 7.3.6 RX group lists (TG lists)

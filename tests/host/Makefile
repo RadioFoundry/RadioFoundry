@@ -2135,6 +2135,17 @@ run-cpedit: codeplugEditTest codeplugPowerMigrateTest
 	./codeplugPowerMigrateTest
 .PHONY: run-cpedit
 
+# A contact's scope: the shared vectors, the name lookup's order, the searches for a call blind to it
+TESTS   += contactScopeTest
+
+contactScopeTest: contactScopeTest.c $(CPEDIT) $(wildcard $(CORE)/codeplug/*.h $(CORE)/storage/*.h sim/sim_flash.h) ../vectors/contact-scope.txt
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ contactScopeTest.c $(CPEDIT)
+
+run: run-ctscope
+run-ctscope: contactScopeTest
+	./contactScopeTest
+.PHONY: run-ctscope
+
 # The codeplug settings area: keyed values, unknown keys kept, invalid and newer areas, power cuts during a write
 TESTS   += codeplugKvTest btServiceTest btServiceTestHostLink
 

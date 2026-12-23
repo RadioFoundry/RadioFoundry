@@ -27,7 +27,7 @@ plan for a native format. Nothing in section 4 is built yet.
 |---|---|---|
 | channel 1..1024 (`channel_t`) | `codeplug_channel` | `codeplug_set_channel`, `codeplug_delete_channel`, `codeplug_free_channel` |
 | zone 0..67 (`zone_t`, up to 80 channels) | `codeplug_zone`, `codeplug_zone_count`, `codeplug_zones_stored` | `codeplug_set_zone`, `codeplug_delete_zone` |
-| contact 1..1024 (`contact_t`) | `codeplug_contact`, `codeplug_contact_find` | `codeplug_set_contact`, `codeplug_delete_contact` |
+| contact 1..1024 (`contact_t`) | `codeplug_contact`, `codeplug_contact_find`, `codeplug_contact_find_name` (2.1) | `codeplug_set_contact`, `codeplug_delete_contact` |
 | RX group list 1..76 (`listen_list_t`) | `codeplug_listen_list` | `codeplug_set_listen_list`, `codeplug_delete_listen_list` |
 | radio name, own DMR ID, hang times | `codeplug_radio_name`, `codeplug_dmr_id`, `codeplug_dmr_settings` | `codeplug_set_radio_name`, `codeplug_set_dmr_id` |
 
@@ -95,6 +95,94 @@ Rules:
 
 `codeplug_openfw_decode()` and `codeplug_openfw_encode()` expose the 56-byte channel record conversion for the CPS
 shim's VFO handling (`cps-protocol.md` 2.3).
+
+### 2.1 Contact scope
+
+A contact can be for some modes or for one system, so the same number can have another name on each. The scope is two
+bytes of the 24-byte open-firmware contact record ([open-firmware-cps.md](open-firmware-cps.md) 7.3.5).
+`core/codeplug/contact_scope.h` is the interface; `core/codeplug/codeplug.c` alone reads and writes the bytes.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x15 | 1 | Scope |
+| 0x16 | 1 | Check |
+
+The scope and its check apply to call types (0x14) 0 to 2 only: group, private and all call. A record of another call
+type isn't a contact to this reader, and may use the two bytes for something else.
+
+| Scope | Meaning |
+|---|---|
+| 0x00 | No scope |
+| 0x01-0x07 | Modes: bit 0 DMR, bit 1 P25, bit 2 NXDN. 0x07 means the same as no scope, and a writer stores no scope for it |
+| 0x08-0x3F | Reserved for more modes |
+| 0x40-0xF7 | System n = value - 0x40, 0 to 183 ([channel-modes.md](channel-modes.md) 7) |
+| 0xF8-0xFE | Reserved |
+| 0xFF | No scope (an erased record) |
+
+A system scope implies the system's own mode:
+
+| System type ([channel-modes.md](channel-modes.md) 4) | Mode |
+|---|---|
+| 1, 5 | DMR |
+| 3 | P25 |
+| 4 | NXDN |
+| Any other but 0 and 0xFF | Not known: treated as every mode |
+
+A system with a number above 183 can't have contacts of its own.
+
+**Check.** The low byte of `storage_crc32(0, ...)` (the CRC-32 of zlib) over 6 bytes as stored: the ID (0x10-0x13), the
+call type (0x14) and the scope (0x15). It ties the scope to its contact: a tool that rebuilds the contact list can leave
+the two bytes in the old slot, beside another contact. About 1 in 256 of those passes by chance.
+
+**Reading.** A contact has no scope, so it is for every mode, when the scope byte is 0x00, 0xFF or reserved, the check
+doesn't match, or the system doesn't exist: no record at its key, one shorter than a system's header, or one of type 0 or
+0xFF. A reader never hides or refuses a contact because of these bytes. It reports a timeslot override whatever the scope.
+What the systems are is read in one walk of the settings area, when a contact with a system scope is first met after a
+change, and kept in 92 bytes of RAM.
+
+**Writing.** `codeplug_set_contact()` compares the contact with the record it replaces:
+
+| Change | The two bytes |
+|---|---|
+| Name or timeslot only (the ID and call type as stored, the scope as read) | Kept as they are, a pair that doesn't count too: a system that comes back has its contacts again |
+| Another ID, call type or scope, or a new contact | The scope and a new check; 0x00, 0x00 when it is none, 0x07, reserved or a system that doesn't exist |
+
+A contact whose scope lacks DMR has no timeslot override, and the writer stores none. A contact added by a shared zone gets
+the modes of the channels that use it ([zone-share.md](zone-share.md) 5). Moving a contact moves the whole record. The
+radio has no menu that deletes or renumbers a system; whoever does rewrites the scope and check of its contacts, to the
+system's mode when it is deleted. A system key removed without that leaves its contacts for every mode.
+
+**The name shown for a call.** The first of these that has a name:
+
+| | Source |
+|---|---|
+| 1 | The channel's own contact, then its RX group list, whatever their scope |
+| 2 | A contact for the channel's system |
+| 3 | A contact for the mode |
+| 4 | A contact for every mode |
+| 5 | A name sent over the air |
+| 6 | The ID database, for DMR private calls |
+| 7 | The number |
+
+`codeplug_contact_find_name()` finds 2 to 4 in one pass over the table. Among equal ones the lowest slot wins. A contact
+for another mode or system never matches. A cached answer is kept with the mode and system it was looked up for. Text
+messages, emergency alerts and zone shares are looked up as DMR with no system.
+
+**The scope never changes a call.** It chooses names and filters lists. It has no effect on who a call goes to, its
+timeslot, or the calls the radio opens for. Channels, RX group lists and pickers use the contact's index, and
+`codeplug_contact()` returns the contact whatever its scope. The searches by number that lead to a call or a channel ignore
+the scope:
+
+| Place | Rule |
+|---|---|
+| Saving a P25 or NXDN channel from the VFO or a mode chosen for now (`codeplug_contact_find_index`) | Number and call type; the first |
+| A typed or picked DMR target, and saving it to the channel (`codeplug_contact_find_target`) | Number and call type; of several, the first with a timeslot override, else the first |
+| Importing a shared zone (`zone_import.c`) | Number and call type, then the same timeslot. The scope only decides between contacts equal in all three |
+
+The worst a wrong scope can do is show another contact's name for the same number, or the number alone, and leave a contact
+out of a filtered list.
+
+`tests/vectors/contact-scope.txt` holds test vectors for the firmware and the Codeplug Editor.
 
 ## 3. The native channel record (plan)
 
