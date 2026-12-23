@@ -158,8 +158,8 @@ one lock).
 | State | What it does | Leaves |
 |---|---|---|
 | HUNT | tunes the control channel candidates in turn: the programmed ones (`cfg.cc`, first the primary), then the ones learned off air (adjacent sites, secondary channels of this system), from the last one that answered | a candidate decodes and is the system: CONTROL |
-| CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 1 s, or the network status names another system: HUNT |
-| VOICE | the conventional call layer plays the call | a terminator, no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
+| CONTROL | reads every block; learns identifiers and control channels; follows grants it wants | a grant followed: VOICE. Nothing decoded for 3 s, or the network status names another system: HUNT |
+| VOICE | the conventional call layer plays the call | the call's end (below), no voice for 1 s, the longest call, another call on the channel, an encrypted call skipped: CONTROL |
 
 Hunting:
 
@@ -200,8 +200,8 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 | Its identifier unknown | not followed (view: refused NO_IDEN); followed once the identifier arrives |
 | A TDMA identifier other than single-slot full rate, and `cfg.phase2` off | not followed (view: refused TDMA; home: "Phase 2 call skipped"). With `cfg.phase2` (the radio receives Phase 2, [p25-phase2.md](p25-phase2.md) 7.2) a two-slot grant is followed and `view.slot` gives the slot |
 | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
-| A call left on its terminator | its updates are not followed for 1.5 s; a new grant is |
-| `hold_ms` after a followed group call | only that group is followed |
+| A unit call, or a call followed under `P25_FOLLOW_ALL_GROUPS` with `hold_ms` 0, left on its terminator | its updates are not followed for 1.5 s; a new grant is |
+| `hold_ms` after a followed group call's last voice (after a fade, from the return to the control channel) | only that group is followed |
 | Otherwise | `tune(hz, GROUP or UNIT, group or target)`, state VOICE |
 
 On the voice channel the follower watches the call layer's fields (`rx_call`): a group call to another group sends
@@ -209,11 +209,25 @@ it back (the channel was given to another call), an ALGID other than clear marks
 `P25_FOLLOW_SKIP_ENC`, sends it back and skips that call's grants and updates as above. The engine never plays
 encrypted voice in any case.
 
-Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 1 s, backoff 2 s to 30 s, rejoin 1.5 s,
-voice lost 1 s (`cfg.voice_lost_ms`), longest call 120 s (`cfg.call_max_ms`).
+A terminator ends an over, not the call. A site keeps a group's channel for the reply and sends terminators (Phase 2:
+MAC_END_PTT, MAC_HANGTIME) while it does, and it can send them ahead of a call's first voice too:
+
+| On the voice channel | Result |
+|---|---|
+| A terminator before any voice | stay while they come, for up to 2.5 s after the grant, then 1 s more for voice |
+| A terminator after voice, one group or a list followed | stay while they come, for up to 2.5 s after the last voice or `hold_ms` if that is longer, then 400 ms more. With `P25_FOLLOW_ALL_GROUPS`, up to `hold_ms`: the other groups wait that long anyway. A reply on the channel is heard from its start, and the longest call counts from it |
+| Terminators stop and no voice comes | back after 400 ms (1 s if no voice was heard yet). The next update is followed |
+| Terminators go on past either limit: the site holds the channel for nobody | back; its updates are not followed for 1.5 s, then for a look: voice there (a late reply) is stayed on, a terminator ends the look and the next is 1.5 s later. A look without voice starts no `hold_ms`. A new grant, or an update more than 5 s after the last look, is followed as any |
+| The channel released: a TDULC with link control `0x4F` (TIA-102.AABF 7.3.8), or MAC_IDLE in the slot | back at once if voice was heard. The next update is a new call's and is followed |
+| A terminator after voice in a unit call, or with `P25_FOLLOW_ALL_GROUPS` and `hold_ms` 0 (others may be talking) | back at once |
+| PTT | back at once, to ask for a channel |
+
+Timers (`p25_follow.h`): dwell 600 ms, identity 4 s, control channel lost 3 s (a weak control channel can lose every
+block for a second or more, and a hunt costs more than the wait), backoff 2 s to 30 s, rejoin 1.5 s, voice lost 1 s
+(`cfg.voice_lost_ms`), hang 2.5 s and its loss 400 ms, longest call 120 s (`cfg.call_max_ms`).
 
 **A bad CRC.** A TSDU block whose CRC fails is dropped and counted. With `P25_FOLLOW_BAD_CRC` (the channel's Accept
-invalid CRC) it is taken when the same 12 octets failed among the last four failures (`core/fec/rx_seen.h`): a system
+invalid CRC) it is taken when the same 12 octets are among the last 12 different ones that failed (`core/fec/rx_seen.h`): a system
 whose control channel fails the check repeats its blocks, and a block damaged on the air rarely decodes the same twice.
 While the last block taken failed (`view.unverified`) the transmit side waits: nothing is sent, and
 `p25_follow_can_talk` says `P25_TALK_OFF`. The next block that passes ends that. A packet header is not taken that way.
@@ -341,7 +355,10 @@ grants and updates repeat.
 PTT on a blocked system says "RX-only system: no TX". The debug link's `p25_trunk` section has the follower's
 view and the retune counters ([debuglink.md](debuglink.md) 3.7).
 
-Not used yet: the fallback channel, an RX group list (`groups`), the system's `roam_dbm`.
+`groups` is the channel's RX group list ([p25-codeplug.md](p25-codeplug.md) 4), followed beside `talk_group`. Its copy
+takes 64 bytes in the radio task's P25 memory, with `CONFIG_DMR`.
+
+Not used yet: the fallback channel, the system's `roam_dbm`.
 
 Memory: the transmit side adds 120 bytes to the follower (lent with it) and 28 bytes to the radio task's copy of the
 view, plus the radio core's request state (`p25_trunk_t`: the burst in hand, 12 bytes, and a few flags).

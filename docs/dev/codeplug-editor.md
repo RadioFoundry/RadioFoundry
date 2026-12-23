@@ -80,7 +80,8 @@ The radio's bytes a write compares with (`S.conn.image`) belong to one radio. A 
 radio on it is swapped, so before every read and write the page asks `who(radios)`: the board again and the chip UID
 (INFO_CHIP). A different UID, or none, drops the image and the write reads the radio first. `keepIdentity(want, have)`
 copies the radio's name, DMR ID and boot text (`IDENTITY`) into the image it writes, for one codeplug written to
-several radios.
+several radios. `keepUnitIds` does the same for the radio-wide P25 and NXDN unit IDs, which are records of the settings
+area: a radio without one gets none, so no radio takes over another's ID.
 
 A browser can't reach the radio's UDP port or its http server (see USB network mode above), so for a radio in USB
 network mode the editor saves `codeplug.bin` for `tftp put` instead.

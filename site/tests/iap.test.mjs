@@ -53,9 +53,10 @@ test("the DB25-D's data in the flasher tables", () => {
 	// any number of builds: each with its own tag, and the 020 build among them
 	assert.ok(ps.length > 0);
 	assert.equal(new Set(ps.map((p) => p.tag)).size, ps.length);
-	// the 018 builds come as vendor files; 020 has no vendor file, only a program flash read of the radio
-	assert.ok(ps.filter((p) => p.tag !== 20).every((p) => p.stock_header === 0 && p.stock_file));
-	assert.equal(ps.find((p) => p.tag === 20).stock_file, null);
+	// the 018 builds come as vendor files; 019 and 020 have no vendor file, only a program flash read of the radio
+	const readOnly = [19, 20];
+	assert.ok(ps.filter((p) => !readOnly.includes(p.tag)).every((p) => p.stock_header === 0 && p.stock_file));
+	for (const tag of readOnly) assert.equal(ps.find((p) => p.tag === tag).stock_file, null);
 	assert.equal(C.boards.dm32.data_flash, true);
 });
 
@@ -282,6 +283,13 @@ test("USMART: the version comes from its RAM copy, which carries the variant the
 	assert.equal(stockVersion(r.progmem), "909E.D6x.EARSAB.018", "the program flash holds the placeholder");
 	assert.equal(await u.version(b), "909E.D6T.EARSAB.018");
 	assert.ok(r.frames.every((f) => f.startsWith("read_addr(")), "reads only");
+});
+
+test("USMART: on an unknown build the version is found in RAM without the bytes in front of it", async () => {
+	const ram = new TextEncoder().encode("S\b\x03\x03 T\b\x03909E.DBB.EARSAB.019\0\0\0\0");
+	const u = new Usmart({ buf: new Uint8Array(0), clear() {} });
+	u.readText = async (a, n) => String.fromCharCode(...ram.subarray(a - 0x18000A00, a - 0x18000A00 + 4 * n));
+	assert.equal(await u.findVersion(radio.variant_pattern), "909E.DBB.EARSAB.019");
 });
 
 test("identify: the stock application's answer to the read-only probe is its version, never the loader's", async (t) => {
