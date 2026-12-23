@@ -264,6 +264,17 @@ make BOARD=dm1701 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONFI
 
 Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
 
+### DM-1701 D-STAR
+
+D-STAR ([D-STAR channels](07-channels-zones-vfo.md#d-star)) is off in every standard image. On this radio the app
+region has no room for D-STAR beside the default features, so a build with D-STAR leaves YSF out:
+
+```
+make BOARD=dm1701 CONFIG_DSTAR=y CONFIG_YSF=n
+```
+
+D-STAR has not been tested on air on this radio.
+
 ### What the DM-1701 lacks
 
 - No GPS from the factory. LRRP location requests get "no fix". APRS positions come from a computer or a fixed
@@ -457,6 +468,17 @@ make BOARD=mduv380 CONFIG_SNMP=y CONFIG_NET_RIGCTL=y CONFIG_HOTSPOT_SPLIT=y CONF
 ```
 
 Everything else in the default image stays, including YSF, P25, NXDN and the IP gateway's other services.
+
+### MD-UV380 D-STAR
+
+D-STAR ([D-STAR channels](07-channels-zones-vfo.md#d-star)) is off in every standard image. On this radio the app
+region has no room for D-STAR beside the default features, so a build with D-STAR leaves YSF out:
+
+```
+make BOARD=mduv380 CONFIG_DSTAR=y CONFIG_YSF=n
+```
+
+D-STAR has not been tested on air on this radio.
 
 ### What the MD-UV380 lacks
 
