@@ -359,6 +359,9 @@ Developers build with `make BOARD=<board>` and flash the result with
 build/<board>/rfoundry_<board>_codec.bin` flashes it with no `--board`, and `--stock` is needed only for the
 bootloader key. See [building](../dev/building.md).
 
+If the build also writes `rfoundry_<board>_install.bin`, flash that file instead of `rfoundry_<board>.bin`. The install
+file includes the bootloader that starts RadioFoundry, and the radio would not start without it.
+
 ## No codec ("No codec: voice off")
 
 DMR calls show on the screen but there's no audio: the radio has no usable codec. Run the installer again and give it

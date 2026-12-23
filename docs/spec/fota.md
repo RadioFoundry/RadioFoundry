@@ -45,10 +45,11 @@ A board opts in with `board.mk`:
 | `BOOT_SHARED_SRC` | optional: drivers the hooks share with the application, built into both |
 | `BOARD_FOTA_IMAGE` | `y`: the image stages in the board's external flash (`board_fota_image`, section 3; SPI NAND through `drivers/flash/nand_fota`); the area holds pages 0-3 only |
 
-With `CONFIG_FOTA` on, the stage takes the first `BOOT_SIZE` bytes at `APP_BASE` and the application starts after it.
-The build writes `rfoundry_<board>_install.bin` (the stage, then the application) for the first install by cable,
-and `rfoundry_<board>.bin`, the application alone, which is what FOTA sends. With the switch off nothing changes: no
-stage, the same image as before. A board without `BOARD_FOTA_AREA` lists `FOTA` as not written.
+On a board with `BOOT_STAGE`, `CONFIG_FOTA` on or off, the stage takes the first `BOOT_SIZE` bytes at `APP_BASE` and the
+application starts after it. The build writes `rfoundry_<board>_install.bin` (the stage, then the application) for the
+first install by cable, and `rfoundry_<board>.bin`, the application alone, which is what FOTA sends. The cable installers
+refuse the application alone: its vector table gives the address it was linked for (`check_bl2` in
+`tools/rfoundry/rfoundry/manifest.py`). A board without `BOARD_FOTA_AREA` lists `FOTA` as not written.
 
 ## 2. App header
 
