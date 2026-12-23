@@ -22,7 +22,7 @@ change when one fails.
 
 ## Status
 
-Runs on radios (community testers). First recorded run: a Retevis RT3S GPS, build a4b7d594
+Runs on radios (community testers). First recorded run: by a community tester on a Retevis RT3S GPS, build a4b7d594
 ([the record](results/mduv380/)), with the radio-only tests of stages 1-4 below:
 
 | Result | Tests | Why |
