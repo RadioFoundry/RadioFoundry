@@ -4329,7 +4329,7 @@ static void test_dmr_voice_features(void)
 // ---- DMR emergency in the radio core (docs/spec/dmr-emergency.md): the hot mic keys a call with the emergency service
 // option to the target, PTT takes it over, cancel ends the option; a heard emergency call raises one alert ----
 
-static void hear_emergency_call(uint32_t dst, uint32_t src)
+static void hear_emergency_over(uint32_t dst, uint32_t src, int superframes)
 {
 	uint8_t lc[9];
 	dmr_lc_t l = { .flco = DMR_FLCO_GROUP_VOICE, .svc = DMR_SVC_EMERGENCY, .dst = dst, .src = src };
@@ -4338,13 +4338,15 @@ static void hear_emergency_call(uint32_t dst, uint32_t src)
 		burst_lc(lc, 2, false);
 		run(60);
 	}
-	for (int i = 0; i < 6; i++) {
-		burst_voice((uint8_t)i, 2, i == 5 ? lc : NULL);
+	for (int i = 0; i < 6 * superframes; i++) {
+		burst_voice((uint8_t)(i % 6), 2, i % 6 == 5 ? lc : NULL);
 		run(60);
 	}
 	burst_lc(lc, 2, true);
 	run(100);
 }
+
+static void hear_emergency_call(uint32_t dst, uint32_t src) { hear_emergency_over(dst, src, 1); }
 
 static ui_event_t last_ev;	// the UI glue fakes below (ui_notify)
 static int n_ev;
@@ -4652,6 +4654,12 @@ static void test_dmr_emergency(void)
 	hear_emergency_call(201, 9991234);	// the next over: the same alert
 	dmr_emergency_get_stats(&s1);
 	CHECK(s1.alerts == s0.alerts + 1 && s1.alerts_call == s0.alerts_call + 1 && s1.tones == s0.tones + 1);
+	// An over longer than the re-alert window, then the next one 5 s after it ended: still the same alert
+	hear_emergency_over(201, 9991234, DMR_EMERGENCY_REALERT_MS / 360 + 3);
+	run(5000);
+	hear_emergency_call(201, 9991234);
+	dmr_emergency_get_stats(&s1);
+	CHECK(s1.alerts == s0.alerts + 1 && s1.tones == s0.tones + 1);
 	n_ev = 0;
 	ui_svc_poll();		// the UI's pass: the alert as UI_EV_EMERGENCY, once
 	ui_svc_poll();

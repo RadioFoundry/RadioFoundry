@@ -2643,6 +2643,17 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 {
 	const dmr_call_view_t *cv = dmr_call_view();
 	radio_dmr_view_t *d = &sm->view.dmr;
+#if CONFIG_DMR_EMERGENCY
+	bool emergency = cv->caller.emergency;
+#if CONFIG_DMR_TRUNK
+	// Trunked: the grant's Emergency flag too (table 7.11), should a site's voice LC lose its option bit
+	emergency |= sm->t3_on && t3m.state == T3_FOLLOW && t3m.call.emergency && !t3m.call.ours;
+#endif
+	// Every poll of the call, not only when its view changes: the re-alert window runs from the call's end
+	if (cv->phase == DMR_CALL_PHASE_RX_VOICE && emergency) {
+		dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, cv->caller.src, cv->caller.dst, cv->caller.group, now_ms);
+	}
+#endif
 	if (cv->serial == sm->dmr_serial) {
 		return;
 	}
@@ -2671,16 +2682,6 @@ static void dmr_publish(radio_sm_t *sm, uint32_t now_ms)
 	d->reply_active = cv->reply_active;
 	d->reply_s = cv->reply_s;
 	d->one_shot = sm->one_shot;
-#if CONFIG_DMR_EMERGENCY
-	bool emergency = cv->caller.emergency;
-#if CONFIG_DMR_TRUNK
-	// Trunked: the grant's Emergency flag too (table 7.11), should a site's voice LC lose its option bit
-	emergency |= sm->t3_on && t3m.state == T3_FOLLOW && t3m.call.emergency && !t3m.call.ours;
-#endif
-	if (d->state == RDMR_RX && emergency) {
-		dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, cv->caller.src, cv->caller.dst, cv->caller.group, cv->call_start_ms);
-	}
-#endif
 	if (d->state != RDMR_IDLE) {
 		copy_call(sm, &cv->caller, &d->call, now_ms);
 		d->late_entry = cv->caller.late_entry;
