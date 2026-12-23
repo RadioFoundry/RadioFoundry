@@ -247,6 +247,23 @@ Only the bootloader needs this. The radio's serial port, once it runs RadioFound
 Vendor tools that use the same USB ID (the manufacturer's upgrade tool or CPS) need their own driver back. In Device
 Manager, uninstall the device with **Delete the driver software for this device** checked, then replug.
 
+## Windows: the latency timer of an FTDI cable
+
+A programming cable with an FTDI chip holds the bytes it receives for its latency timer, 16 ms by default, before it
+passes them to the computer. When the computer reaches the radio through the cable, that wait can come with every answer.
+A browser can't change the timer on Windows. You can, once for each cable, in Device Manager:
+
+1. Plug in the cable and open **Device Manager**.
+2. Under **Ports (COM & LPT)**, right-click the cable's port (**USB Serial Port (COMn)**) and choose **Properties**.
+3. On the **Port Settings** tab, click **Advanced...**.
+4. Set **Latency Timer (msec)** to **1** and click **OK** in both windows.
+5. Unplug the cable and plug it in again.
+
+On one radio, reading the codeplug with `tools/cps_client.py` then took 27 seconds instead of 66.
+
+FTDI's driver notes advise against 1, because a USB frame is as long. If transfers fail with 1, set the timer to 2, or
+back to 16. These steps are for cables with an FTDI chip only. On Linux, RadioFoundry's tools set the timer themselves.
+
 ## Install from the command line with a kit
 
 When the web installer can't install, it offers a **manual install kit**: a zip with everything to install the firmware

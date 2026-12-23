@@ -5030,6 +5030,16 @@ msgid "Longitude"
 msgstr "经度"
 
 #: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "海拔"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "-500 至 9999 m"
+
+#: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "北南 90，东西 180"
