@@ -161,6 +161,18 @@ bool ui_svc_vfo_sfr(uint8_t a)
 #endif
 }
 
+#if CONFIG_DSTAR
+void ui_svc_dstar_heard(radio_dstar_heard_t *out)
+{
+	radio_dstar_heard(out);
+}
+
+void ui_svc_dstar_sends(radio_dstar_sends_t *out)
+{
+	radio_dstar_sends(out);
+}
+#endif
+
 #if CONFIG_YSF
 void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
 {
@@ -175,18 +187,6 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 	radio_req_ysf_wx(cmd, arg, text);
 	return true;
 }
-
-#if CONFIG_DSTAR
-void ui_svc_dstar_heard(radio_dstar_heard_t *out)
-{
-	radio_dstar_heard(out);
-}
-
-void ui_svc_dstar_sends(radio_dstar_sends_t *out)
-{
-	radio_dstar_sends(out);
-}
-#endif
 
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out)
 {
