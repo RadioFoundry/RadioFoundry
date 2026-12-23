@@ -836,6 +836,7 @@ RX2_TOKEN = 0x47445242                  # 'BRDG'
 BRIDGE_LISTEN = 0.5                   # s: B's BL2 greets more often than this; a stub is silent
 BRIDGE_EXIT = bytes([0x7E, 0xE7, 0x81, 0x18])   # ends A's bridge, or A's stub's PASS: a burst of its own (rx2-link.md 4.1)
 BRIDGE_QUIET = 0.02                     # quiet on the cable before and after it (the spec asks for 2 ms or more)
+PASS_EXIT_TRIES = 3                     # how often it goes out to end PASS: it, or its reply, can be lost
 OP_PASS = 0x0F                          # protocol 8: the stub passes the cable through to another UART
 PASS_IDLE_MS = 0                        # no time-out: only the exit sequence ends PASS
 PASS_GUARD_MS = 10                      # quiet around the exit sequence the stub looks for (BRIDGE_QUIET is more)
@@ -1184,14 +1185,18 @@ class Radio:
 
     def attach_for(self, board):
         """--attach: the stub that runs, taken only when it serves `board` (None: whichever it serves), then configured"""
-        self.attach()                       # whether the flash is complete is read from the radio (write_image)
+        # whether the flash is complete is read from the radio (write_image)
+        self.attach(left_pass=board is None or bool(second_soc(board)))
         if board is not None:
             self.check_left_board(board)
         self.configure(board)
 
-    def attach(self):
-        """Talk to a stub that is already running (a previous run left the radio on): no ROM load, no power cycle."""
+    def attach(self, left_pass=False):
+        """Talk to a stub that is already running (a previous run left the radio on): no ROM load, no power cycle.
+        left_pass: the radio may have a second SoC, and its main SoC's stub may still pass the cable to it."""
         info = self.find_rate()
+        if info is None and left_pass and self.end_left_pass():
+            info = self.hello(retries=2)
         if info is None:
             raise DumpError("no stub answers: name the radio with --board <id>, or switch it off and on and run without --attach")
         self.log("attached to stub v%d (max payload %d, SSI burst %d / %d bytes)"
@@ -1753,14 +1758,18 @@ class Radio:
 
     def end_left_pass(self):
         """The main SoC's stub may still pass the cable from a run that broke off, and the second SoC's BL2 then offers
-        what the main SoC's boot ROM offers at power-on. The exit sequence ends that: True when a stub answers now"""
-        self.exit_burst()
-        self.drain(0.3)
-        try:
-            self.hello(retries=1)
-        except DumpError:
-            return False
-        return True
+        what the main SoC's boot ROM offers at power-on. The exit sequence ends that: True when the main SoC's stub
+        answers now. The pass has no time limit and the sequence can be lost, so it goes out a few times"""
+        for _ in range(PASS_EXIT_TRIES):
+            self.exit_burst()
+            try:
+                self.drain(0.3)
+                self.hello()
+                if not self.stub_uart():        # the second SoC's stub may answer through a pass still on
+                    return True
+            except DumpError:
+                pass
+        return False
 
     def check_second(self, board):
         """The stub that answers must run on the second SoC: its settings block names the UART it listens on"""
@@ -1780,7 +1789,7 @@ class Radio:
         buf, end = b"", time.monotonic() + 1.5
         while want not in buf and time.monotonic() < end:
             buf = (buf + self.read_exact(1, 0.05))[-256:]
-        if want not in buf:
+        if want not in buf and not self.end_left_pass():
             self.log("the main SoC's stub did not confirm the end of PASS")
             return False
         self.hello(retries=2)
@@ -3354,6 +3363,7 @@ class FakePass:
         self.pokes, self.pass_args, self.wire = [], None, []
         self.passing = self.b_up = False    # A passes the cable; B's RadioFoundry took STUB
         self.exits = self.resets = 0
+        self.exits_lost = 0                 # exit sequences the cable loses
 
     def flush(self):
         pass
@@ -3374,7 +3384,9 @@ class FakePass:
         data = bytes(data)
         self.wire.append((time.monotonic(), data))
         if self.passing:
-            if data == BRIDGE_EXIT:
+            if data == BRIDGE_EXIT and self.exits_lost:
+                self.exits_lost -= 1
+            elif data == BRIDGE_EXIT:
                 self.passing, self.exits = False, self.exits + 1
                 self.out += FakeRadio.frame(self, OK, b"\x01")
             elif not self.b_up and data[:2] == b"\xA5\x5A":
@@ -4250,6 +4262,21 @@ def self_test():
     fp.passing = fp.b_up = True
     check(Radio(fp, log=quiet).end_left_pass() and not fp.passing and not fp.b.loaded,
           "B's greeting behind a left pass gets no stub")
+    for lost, ok in ((2, True), (9, False)):    # the sequence itself lost on the cable: sent again, not for ever
+        for running in (False, True):           # B silent, or its stub answering through the pass
+            fp = FakePass(FakeRadio(images), b_in_stub=running)
+            if running:
+                fp.b.loaded += pb
+                fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+            fp.passing = fp.b_up = True
+            fp.exits_lost = lost
+            check(Radio(fp, log=quiet).end_left_pass() is ok and fp.passing is not ok, "%d exit sequences lost" % lost)
+    fp = FakePass(FakeRadio(images))
+    fp.passing = fp.b_up = True
+    fp.exits_lost = 1
+    r = Radio(fp, log=quiet)
+    r.attach(left_pass=True)
+    check(not fp.passing, "--attach ends a pass left on")
     check(second_soc("gd88") == "gd88b" and second_soc("gd88b") is None and second_soc(None) is None, "second_soc")
     # A request whose header came damaged (no checksum covers it): too long or unknown to the stub, sent again
     fr = FakeRadio(images)
@@ -5458,14 +5485,14 @@ def main(argv=None, raise_errors=False):
         elif bridged:
             # the main SoC's stub: still up (--attach), else from RadioFoundry there; then PASS to the second
             main = C7_BOARDS[a.board]["part_of"]
-            if a.attach:
+            if a.attach or radio.end_left_pass():
                 radio.attach_for(main)
             else:
                 radio.rfoundry_enter(open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else None, board=main, force=a.force)
             pass_on = True
             radio.pass_start(a.board, min(a.wait, 70), stub, LOAD_ADDR if a.load_base is None else a.load_base)
             radio.configure(a.board)
-        elif a.rfoundry_enter:
+        elif a.rfoundry_enter and not (second_soc(a.board) and radio.end_left_pass()):
             radio.rfoundry_enter(open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else ("legacy" if a.legacy_stub else None),
                                  board=a.board, force=a.force, version=a.dl_version)
         elif a.attach or (second_soc(a.board) and radio.end_left_pass()):

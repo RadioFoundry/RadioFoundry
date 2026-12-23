@@ -585,6 +585,7 @@ export class FakeC7000 {
 			this.exitPending = null;
 		}
 		if ((this.bridgeUp || this.passUp) && gap >= 2 && data.length === BRIDGE_EXIT.length && BRIDGE_EXIT.every((b, i) => data[i] === b)) {
+			if (this.faults.exitsLost > 0) return void this.faults.exitsLost--;	// the cable lost it
 			this.exitPending = setTimeout(() => {
 				this.exitPending = null;
 				if (this.passUp) this.endPass();

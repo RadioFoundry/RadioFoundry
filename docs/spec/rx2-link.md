@@ -223,3 +223,6 @@ RadioFoundry plays no part, so this route works whatever runs on A, as long as t
 5. The host loads B's stub, writes B's image and restarts B (`--boot reset`), as in steps 4 and 5 of the bridge.
 6. It sends the exit sequence (4.1). A's stub sends what B still had, replies `05` with why = 1, and answers requests
    again with the configuration it had before PASS. The host then restarts A.
+   PASS has no time limit, so A passes the cable until the sequence arrives, and the cable can lose the sequence or the
+   reply. A host that hears no `05` asks for A's stub with `HELLO`, checks the UART it listens on (B's stub may answer
+   instead), and sends the sequence again, three times in all. A host that finds nothing on the cable does the same.

@@ -263,7 +263,10 @@ async function endPass({ restart = true } = {}) {
 	c.passing = false;
 	const main = c.main || new Stub(c.stream, { log: (l) => c.log.add(l) });
 	try {
-		if (!(await main.passExit())) return false;
+		if (!(await main.passExit())) {
+			c.passing = true;	// it may still be on: whoever asks next ends it first
+			return false;
+		}
 		if (restart) {
 			await main.resetChip();
 			c.main = null;
@@ -296,7 +299,7 @@ const runsOn = async (stub, board) => (await stub.listensOn()) === C().boards[bo
 // that. True when the first one's stub answers
 async function endLeftPass(stub) {
 	if (!bridged() && !flash().second) return false;
-	if (!(await stub.passExit().catch(() => false))) return false;
+	if (!(await stub.passExit({ wait: 500 }).catch(() => false))) return false;
 	session().log.add("the first chip's loader still passed the cable to the second one: it has the cable back");
 	return true;
 }
@@ -318,7 +321,8 @@ async function originalReplaced(st) {
 // {card: null} when the loader doesn't say, or null when none answers. Nothing is written
 export async function leftRunning(stream, radios, boards) {
 	const stub = new Stub(stream);
-	if (!(await stub.attach())) return null;
+	// silent: the first SoC's loader may still pass the cable to a second one that says nothing
+	if (!(await stub.attach()) && !(await stub.passExit({ wait: 500 }).catch(() => false))) return null;
 	const uart = await stub.listensOn(), ids = Object.keys(boards);
 	const at = (uart && ids.find((id) => boards[id].stub_board?.bridge && boards[id].stub_board.uart === uart))
 		|| (stub.v6?.board ? ids.find((id) => boards[id].stub_board?.id === stub.v6.board) : null);
@@ -361,6 +365,8 @@ export async function dropC7() {
 	if (!stream) return;
 	c.stream = null;
 	await ending;
+	c.main = null;		// a loader object on the cable let go of
+	c.passing = false;
 	c.stopSizing = true;
 	c.size = null;	// the next connection may be another radio
 	if (!S().fakeC7) try { await stream.close(); } catch (e) { /* gone */ }
@@ -678,7 +684,9 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 				else await stub.waitForRom(S().fakeC7 ? 3000 : BRIDGE_ROM_WAIT);
 			}
 		} catch (e) {
+			c.passing ||= main.passing;	// PASS may have started with its reply lost
 			await endPass({ restart: false });
+			c.main = null;		// Try Again finds out what answers, and ends a pass still on
 			show({ led: "off", screen: "rfoundry" }, notice(t("flash.second.bridge.failed", { error: ctx.errorText(e) }), "bad"),
 				toIap ? h("p", {}, t("flash.second.bridge.failed_iap")) : null);
 			return act(button(t("flash.c7.connect.try_again"), () => find(), { primary: true }),

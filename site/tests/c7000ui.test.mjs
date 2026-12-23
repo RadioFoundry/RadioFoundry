@@ -1300,8 +1300,9 @@ test("a loader on the other SoC than the firmware is for: said so, nothing confi
 	assert.equal(forwards.at(-1).textContent, "Try Again");
 });
 
-for (const at of ["answered", "greeting"]) test(`a pass left on with the second SoC's bootloader behind it (${at}): the first SoC's loader has the cable back`, async (t) => {
+for (const [at, lost] of [["answered", 0], ["greeting", 0], ["answered", 2]]) test(`a pass left on with the second SoC's bootloader behind it (${at}, exit sequences lost: ${lost}): the first SoC's loader has the cable back`, async (t) => {
 	const { r, state, forwards } = await twoChips(t, { at, left: true });
+	r.faults.exitsLost = lost;
 	const box = c7ui.connectView();
 	await until(() => box.textContent, () => Array.isArray(forwards.at(-1)));
 	assert.deepEqual(forwards.at(-1).map((b) => b.textContent), ["Restart Radio", "Continue"]);
@@ -1402,4 +1403,42 @@ test("the backup before an install is called the original firmware's only copy w
 		assert.doesNotMatch(text, /only copy|Contains the original firmware/, what);
 		assert.match(text, /this backup cannot restore it/, what);
 	}
+});
+
+test("the cable cut while the second SoC's loader goes in, so the exit sequence is lost too: Try Again ends the pass and goes on", async (t) => {
+	const { r, state, went, forwards } = await twoChips(t, { at: "greeting", card: secondCard });
+	const write = r.stream.write;
+	let cut = false;
+	r.stream.write = async (d) => {
+		if (cut) return;
+		await write.call(r.stream, d);
+		if ([...d].join() === [...ANSWER].join()) cut = true;	// B took the answer, then nothing gets through
+	};
+	const box = c7ui.connectView();
+	const again = () => [forwards.at(-1)].flat().find((b) => b?.textContent === "Try Again");
+	await until(() => box.textContent, again, 60000);
+	assert.ok(r.passUp, "the first SoC still passes the cable");
+	r.stream.write = write;
+	r.faults.exitsLost = 1;
+	again().click();
+	await until(() => box.textContent, () => went.length, 30000);
+	assert.equal(await state.c7.stub.listensOn(), BOARDS[SECOND].stub_board.uart);
+});
+
+test("a pass left on with nothing behind it that answers: the radio is named all the same (Update, Detect Radio)", async (t) => {
+	for (const lost of [0, 2]) {
+		const { r } = await twoChips(t, { at: "answered", left: true });
+		r.faults.exitsLost = lost;
+		const found = await c7ui.leftRunning(r.stream, [TWO], BOARDS);
+		assert.equal(found?.board, FIRST, `${lost} exit sequences lost`);
+		assert.ok(!r.passUp);
+	}
+});
+
+test("the second SoC's loader answers while the exit sequence is lost: never taken for the first SoC's", async (t) => {
+	const { r, main } = await twoChips(t, { at: "loader", left: true });
+	r.faults.exitsLost = 2;
+	assert.equal(await main.passExit(), true);
+	assert.equal(await main.listensOn(), 0);
+	assert.ok(!r.passUp);
 });

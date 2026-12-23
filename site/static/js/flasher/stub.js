@@ -117,7 +117,7 @@ export const STUB_MAGIC = 0x42533743, DL_STUB = 0x1A;
 export const DL_RX2 = 0x1E, RX2_F = { present: 1, up: 2, bridge: 4, restart: 8, forward: 16 };
 // The end of a pass-through: these 4 bytes alone, with quiet on the cable before and after (docs/spec/rx2-link.md 4.1;
 // the spec asks for 2 ms or more)
-export const BRIDGE_EXIT = [0x7E, 0xE7, 0x81, 0x18], BRIDGE_QUIET_MS = 20;
+export const BRIDGE_EXIT = [0x7E, 0xE7, 0x81, 0x18], BRIDGE_QUIET_MS = 20, PASS_EXIT_TRIES = 3;
 // PASS (op 0x0F, stub protocol 8): the stub on the first SoC passes the cable through to its UART to the second, until
 // the same exit sequence (stub/README.md). PASS_IDLE_MS 0: nothing else ends it, however long the page waits
 export const OP_PASS = 0x0F, PASS_IDLE_MS = 0, PASS_GUARD_MS = 10;
@@ -796,27 +796,36 @@ export class Stub {
 	}
 
 	// Give the cable back to the first SoC's stub (passTo): the exit sequence alone, then its 05 + 1 and a HELLO. The
-	// profile it was configured with stays (configured is the caller's to restore). True when it answered
-	async passExit() {
+	// profile it was configured with stays (configured is the caller's to restore). True when it answered.
+	// The pass never ends by itself, and the sequence or its reply can be lost on the cable: after a silent try the first
+	// SoC's stub is asked for, by HELLO and the UART it listens on (the second SoC's stub may answer too), then the
+	// sequence goes out again. wait: how long the first try listens for the 05
+	async passExit({ wait = 1500 } = {}) {
 		this.passing = false;
 		this.s.pace = 0;
-		await this.bridgeExit();
-		if (this.s.passHome) {	// the first SoC's stub at home takes the cable's own rate, as before PASS
-			const home = this.s.passHome;
-			this.s.passHome = null;
-			await this.s.setBaud(home);
-		}
 		const want = [0x02, OK, 0x00, 0x01, 0x01, 0x03, 0x01];
-		const until = Date.now() + 1500;
-		let buf = [];
-		while (Date.now() < until) {
-			const b = await this.readExact(1, 50);
-			if (!b.length) continue;
-			buf = buf.concat([...b]).slice(-want.length);
-			if (buf.length === want.length && buf.every((x, i) => x === want[i])) {
-				await this.hello({ retries: 2 });
-				return true;
+		for (let k = 0; k < PASS_EXIT_TRIES; k++) {
+			await this.bridgeExit();
+			if (this.s.passHome) {	// the first SoC's stub at home takes the cable's own rate, as before PASS
+				const home = this.s.passHome;
+				this.s.passHome = null;
+				await this.s.setBaud(home);
 			}
+			const until = Date.now() + (k ? Math.min(wait, 500) : wait);
+			let buf = [];
+			while (Date.now() < until) {
+				const b = await this.readExact(1, 50);
+				if (!b.length) continue;
+				buf = buf.concat([...b]).slice(-want.length);
+				if (buf.length === want.length && buf.every((x, i) => x === want[i])) {
+					await this.hello({ retries: 2 });
+					return true;
+				}
+			}
+			try {
+				await this.hello();
+				if (!(await this.listensOn())) return true;
+			} catch (e) { /* nothing answers: the sequence again */ }
 		}
 		return false;
 	}
