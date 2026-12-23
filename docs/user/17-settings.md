@@ -287,8 +287,8 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
 
 ## Factory reset
 
-**Settings > Advanced > Factory reset** asks "Reset all settings to factory defaults? Channels stay. This can't be
-undone." The focus starts on "No, keep settings". Focus "Yes, reset" and press **OK**.
+**Settings > Advanced > Factory reset** asks "Restore factory defaults? Channels stay. This can't be undone." The
+focus starts on "No, keep settings". Focus "Yes, reset" and press **OK**.
 
 <img src="../ux/screens/160x120i5/factory_reset.png" width="200" alt="Factory reset confirmation">
 

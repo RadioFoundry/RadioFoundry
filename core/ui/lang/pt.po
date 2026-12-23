@@ -1533,11 +1533,6 @@ msgid "That is B: pick another"
 msgstr "Esse é o B: escolha outro"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Só um canal nesta zona|Um canal na zona}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{Nenhum outro canal aqui: está no A|O A tem o outro canal}"
@@ -1546,6 +1541,11 @@ msgstr "{Nenhum outro canal aqui: está no A|O A tem o outro canal}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{Nenhum outro canal aqui: está no B|O B tem o outro canal}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Só um canal nesta zona|Um canal na zona}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -1920,7 +1920,7 @@ msgstr "Sem GPS, ou desligado"
 #: core/ui/ui_gps.c
 msgctxt "GPS_FIX_SETTINGS_LOCATION"
 msgid "Settings > Location"
-msgstr "Ajustes > Local"
+msgstr "Ajustes > Localização"
 
 #: core/ui/ui_gps.c
 msgctxt "GPS_HINT"
@@ -3215,7 +3215,7 @@ msgstr "Repetidora (estilo ERDM)"
 #: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_GPS_OR_OFF"
 msgid "No GPS, or it is off (Settings > Location)"
-msgstr "Sem GPS, ou desligado (Ajustes > Local)"
+msgstr "Sem GPS, ou desligado (Ajustes > Localização)"
 
 #: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_FIX_GO_OUTSIDE"
@@ -3445,12 +3445,12 @@ msgstr "Nome do rádio"
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_BOOT_1"
 msgid "Boot 1"
-msgstr "Abertura 1"
+msgstr "Abert. 1"
 
 #: core/ui/ui_menus.c
 msgctxt "MYID_LABEL_BOOT_2"
 msgid "Boot 2"
-msgstr "Abertura 2"
+msgstr "Abert. 2"
 
 #: core/ui/ui_menus.c
 msgctxt "BODY_SAVED_IN_CODEPLUG"
@@ -3740,7 +3740,7 @@ msgstr "Roaming agora"
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_LOCK_TO_SITE"
 msgid "Lock to this site"
-msgstr "Prender a este site"
+msgstr "Prender neste site"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_SITE_SURVEY"
@@ -3750,7 +3750,7 @@ msgstr "Varrer sites"
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_BEACON_INTERVAL"
 msgid "Beacon interval"
-msgstr "Intervalo do beacon"
+msgstr "Intervalo beacon"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_LABEL_BEACON_LENGTH"
@@ -4260,7 +4260,7 @@ msgstr "Tom de permissão"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_CALL_END_TONE"
 msgid "Call end tone"
-msgstr "Tom de fim de chamada"
+msgstr "Tom fim de chamada"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_TOT_WARNING_TONE"
@@ -4375,7 +4375,7 @@ msgstr "Cor de destaque"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_FILLED_STATUS_BAR"
 msgid "Filled status bar"
-msgstr "Barra de status cheia"
+msgstr "Barra status cheia"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LARGE_TEXT"
@@ -4390,7 +4390,7 @@ msgstr "Linha de ajuda"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
 msgid "Language"
-msgstr "Idioma/Language"
+msgstr "Idioma/Lang."
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
@@ -4450,7 +4450,7 @@ msgstr "Ver talker alias"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DUAL_TALK_BACK"
 msgid "Dual watch talk back"
-msgstr "Resposta escuta dupla"
+msgstr "Resp. escuta dupla"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DUAL_DELAY"
@@ -4505,7 +4505,7 @@ msgstr "Enviar posição"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ANSWER_GPS_REQUESTS"
 msgid "Answer GPS requests"
-msgstr "Responder pedidos GPS"
+msgstr "Responder pedido GPS"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_POSITION_SOURCE"
@@ -4540,7 +4540,7 @@ msgstr "Hotspot permitido"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ANSWER_RADIO_CHECKS"
 msgid "Answer radio checks"
-msgstr "Responder radio check"
+msgstr "Resp. radio check"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ANSWER_CALL_ALERTS"
@@ -4904,8 +4904,8 @@ msgstr "Restaurar: não incluso"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "Restaurar todos os ajustes de fábrica? Os canais ficam. Não dá para desfazer."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
+msgstr "Restaurar os ajustes de fábrica? Canais ficam. Não dá para desfazer."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"
@@ -5009,8 +5009,8 @@ msgstr "Codeplug antigo mantido: edite de novo"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "Codeplug de outro firmware? Criar novo apaga contatos, indicativo e ID DMR. Faça backup antes."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "Faça backup antes. Criar novo apaga contatos e ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5176,6 +5176,21 @@ msgstr "↑ em"
 msgctxt "SATELLITE_LABEL_SET"
 msgid "↓ in"
 msgstr "↓ em"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Sem frequências"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Varredura ligada"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot ligado"
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
@@ -6115,7 +6130,7 @@ msgstr "EMERGÊNCIA"
 #: core/ui/ui_screens.c
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
-msgstr "OK confirma  Voltar oculta"
+msgstr "OK aceita  Voltar oculta"
 
 #: core/ui/ui_screens.c
 msgctxt "VOL_LABEL_SHORT"
