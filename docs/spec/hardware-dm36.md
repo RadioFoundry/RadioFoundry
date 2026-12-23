@@ -47,7 +47,7 @@ Firmware drives PTB16 low during board initialization to disable the fitted modu
 | UART | UART3, 115200 8N1: PTA13 from the module, PTA14 to it. IO_DIPLEX0 bits 16:13 are 0 for the UART and all 1 for GPIO |
 | Supply | PTB16, high = on. `+READY` comes about 0.3 s later |
 
-The wiring and the answers were measured on one handset. RadioFoundry has no driver for the module yet, so it stays off.
+The wiring and the answers were confirmed on one handset. RadioFoundry has no driver for the module yet, so it stays off.
 The debug link's tunnel ([debuglink.md](debuglink.md) 3.32) switches it on and joins its UART to the programming cable;
 the module is off again when the tunnel ends.
 
