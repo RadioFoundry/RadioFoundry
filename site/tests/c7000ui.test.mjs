@@ -1493,3 +1493,87 @@ test("the second SoC's write stopped by a damaged link check: Try Again goes on 
 	assert.deepEqual(r.faults.lostHellos, []);
 	assert.ok(r.writes > 0);
 });
+
+const buttons = (forwards) => [forwards.at(-1)].flat().filter(Boolean).map((b) => b.textContent);
+
+test("the page left twice with the second SoC's install stopped part way: asked through the first one's loader, no restart", async (t) => {
+	const { r, state, forwards } = await twoChips(t, { at: "loader", complete: false });	// the pass already ended
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Continue"));
+	assert.deepEqual(buttons(forwards), ["Continue"]);
+	assert.match(box.textContent, /no complete firmware/);
+	assert.ok(!r.passUp && !r.events.some((e) => /^reset/.test(e)), r.events.join());
+	state.c7 = null;
+	assert.deepEqual(await c7ui.adoptLeft(r.stream, {}), { committed: false }, "Update says the same");
+});
+
+test("the second SoC's loader left with complete firmware, the pass ended: restarted before the first one's restart is offered", async (t) => {
+	const { r, forwards } = await twoChips(t, { at: "loader" });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
+	assert.ok(r.events.includes("reset (second SoC)") && !r.passUp, r.events.join());
+	assert.doesNotMatch(box.textContent, /did not restart/);
+});
+
+test("the second SoC's BL2 greets behind a pass that ended: Restart Radio says to turn the radio off and on", async (t) => {
+	const { r, forwards } = await twoChips(t, { at: "greeting" });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
+	assert.ok(!r.passUp);
+	forwards.at(-1)[0].click();
+	await until(() => box.textContent, () => /restarted into normal mode/.test(box.textContent));
+	assert.match(box.textContent, /Receiver B did not restart/);
+});
+
+test("Restart Radio after a backup: refused while the second SoC has no complete firmware", async (t) => {
+	const { r, state, forwards } = await twoChips(t, { at: "loader", left: true, complete: false, task: "backup" });
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Continue"));
+	state.data.site = { git: "t" };
+	globalThis.location ??= { origin: "http://localhost" };
+	c7ui.init({ S: state, fb: () => fb, helpLink: () => null, stubJson: async () => json("c7000-stub.json"), reset() {}, render() {}, errorText: (e) => e.message,
+		next() {}, flashStarted: () => 0, flashFinished() {}, flashMark() {}, noteReadout: async () => {}, analysisOffer: () => null });
+	const made = URL.createObjectURL;
+	URL.createObjectURL = () => "blob:test";
+	t.after(() => { URL.createObjectURL = made; });
+	state.c7.stub.dump = async (mem, a, b) => new Uint8Array(b - a).fill(0xA5);	// the reads aren't tested here
+	state.c7.stub.sums = async () => ({});
+	const view = c7ui.backupView();
+	forwards.at(-1).click();
+	await until(() => view.textContent, () => buttons(forwards).some((b) => /Restart/.test(b)));
+	const leave = forwards.at(-1);
+	let instead = null;
+	leave.replaceWith = (el) => { instead = el; };
+	leave.click();
+	await until(() => view.textContent, () => instead);
+	assert.match(instead.textContent, /Do Not Turn.*Receiver B has no complete firmware.*select Install/);
+	assert.doesNotMatch(instead.textContent, /Try Again/);
+	assert.ok(!r.events.some((e) => /^reset/.test(e)), r.events.join());
+});
+
+test("one HELLO reply lost is no pass left on: nothing is said about the second SoC", async (t) => {
+	const { r, forwards } = await twoChips(t, { at: "answered" });
+	r.faults.lostHellos = [true];
+	assert.equal((await c7ui.leftRunning(r.stream, [TWO], BOARDS)).card, TWO);
+	assert.ok(!r.stream.secondWaits);
+	r.faults.lostHellos = [true];
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => buttons(forwards).includes("Restart Radio"));
+	assert.ok(!r.stream.secondWaits);
+});
+
+test("the second SoC can't be asked: no restart is offered; a loader without PASS restarts as before", async (t) => {
+	const { r, forwards } = await twoChips(t, { at: "loader", complete: false });
+	const passTo = Stub.prototype.passTo;
+	t.after(() => { Stub.prototype.passTo = passTo; });
+	Stub.prototype.passTo = async () => { throw new Error("no answer"); };
+	const box = c7ui.connectView();
+	await until(() => box.textContent, () => /no answer/.test(box.textContent));
+	assert.ok(!buttons(forwards).includes("Restart Radio"), buttons(forwards).join());
+	assert.ok(!r.events.some((e) => /^reset/.test(e)));
+	Stub.prototype.passTo = passTo;
+	const old = await twoChips(t, { at: "answered" });
+	old.r.stubPass = false;
+	const again = c7ui.connectView();
+	await until(() => again.textContent, () => buttons(old.forwards).includes("Restart Radio"));
+});

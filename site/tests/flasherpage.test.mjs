@@ -608,7 +608,7 @@ test("Update with the second chip's loader left before it got its settings: stil
 	assert.ok(r.events.includes("pass exit"));
 });
 
-test("Detect Radio on a programming cable with the page's loader left running: the radio is named, and the connect step goes on", async (t) => {
+for (const other of [false, true]) test(`Detect Radio on a programming cable with the page's loader left running${other ? ", after another radio was picked" : ""}: the radio is named, and the connect step goes on`, async (t) => {
 	const { r } = await leftInSecond(t, `#sim=${TWO.id}`, { complete: false });
 	// the simulated radio on a real port of the page's: what it sends goes there, not to its own stream
 	let to = null;
@@ -618,6 +618,10 @@ test("Detect Radio on a programming cable with the page's loader left running: t
 		answer(b) { r.stream.write(b); return new Uint8Array(0); } };
 	const p = await openPage("", { radio });
 	await p.press("Back Up");	// the backup's steps go from the radio straight to the cable
+	if (other) {
+		await p.press(C7.name);
+		await p.press("Back", 300);
+	}
 	await p.press("Detect Radio", 1500);
 	await p.until(/no complete firmware/, 15000);
 	assert.match(p.text(), new RegExp(TWO.name));

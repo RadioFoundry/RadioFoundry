@@ -2694,6 +2694,7 @@
  "editor.sig.empty": "无步骤:使用标准声音",
  "flash.second.part.intro": "此电台分两部分安装。先备份并编程接收机 A，然后自动开始备份并编程接收机 B。",
  "flash.second.part.first": "接收机 A",
+ "flash.second.stopped": "接收机 B 目前没有完整的固件。安装程序的加载器仍在电台上运行，并保持电台供电。请保持电台开机并连接，然后选择“安装”以完成安装。",
  "flash.second.waits": "接收机 B 未重新启动。请关闭电台再开机，以启动两个接收机。如果之后接收机 B 无法工作，请重新安装 RadioFoundry。",
  "flash.second.done.lead": "接下来，本页面会确认两个接收机上的 RadioFoundry 都在运行。"
 }

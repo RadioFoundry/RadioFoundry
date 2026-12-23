@@ -1410,7 +1410,8 @@ function selectRadio(r, look = null) {
 	S.look = look;
 	// S.radio is a variant board's record once its variant is known: the card says whether this is another radio
 	if (S.radio && (S.card || S.radio).id !== r.id) {
-		Promise.resolve(backend().release?.()).then(() => { S.c7 = null; });
+		backend().release?.();	// takes the session with it: a new one can start before the old cable is closed
+		S.c7 = null;
 		// another radio's backup is not this one's: its install backs up again and brings back no channels of the other
 		S.backupDone = false;
 		S.backupParts = [];

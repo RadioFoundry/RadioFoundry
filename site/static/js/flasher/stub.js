@@ -630,6 +630,9 @@ export class Stub {
 		return false;
 	}
 
+	// Whether a boot ROM's greeting, or a BL2's, is among what came in
+	greeted() { return find(this.s.buf, ROM_HELLO) >= 0; }
+
 	// The UART this loader listens on, from the settings block in its RAM: which of a radio's two SoCs it runs on
 	// (univForBoard names the second one's). 0: any of them; null: an older loader, or a block that can't be read
 	async listensOn() {
@@ -763,8 +766,9 @@ export class Stub {
 	// The second SoC through this stub, running on the first (docs/spec/rx2-link.md 4.2): the first SoC's UART to it gets
 	// its pins (bridge.mux: address, bits to set), the stub passes the cable through (PASS), and the rx2 STUB frame sends
 	// the second SoC's RadioFoundry to its BL2, which then offers the boot ROM's handshake (waitForRom). A
-	// second SoC still in a stub from an earlier run is silent instead. Throws when the stub has no PASS
-	async passTo(bridge) {
+	// second SoC still in a stub from an earlier run is silent instead. Throws when the stub has no PASS. ask: the pass
+	// alone, so a second SoC that runs its firmware goes on with it
+	async passTo(bridge, { ask = false } = {}) {
 		const [addr, bits] = bridge.mux;
 		// measured for every pass, never kept from the last one: a try after a wrong rate must not repeat it
 		const hz = this.s.setBaud ? await this.timerHz() : 0;
@@ -780,11 +784,11 @@ export class Stub {
 			await this.request(OP_PASS, concat(be32(bridge.uart), be32(PASS_IDLE_MS), be32(PASS_GUARD_MS)), { retries: 0 });
 		} catch (e) {
 			if (e.status) this.passing = false;
-			throw e.status ? new StubError("the loader on the radio's main chip is older and cannot reach the second one: reload the page") : e;
+			throw e.status ? Object.assign(new StubError("the loader on the radio's main chip is older and cannot reach the second one: reload the page"), { older: true }) : e;
 		}
 		this.log("the loader passes the cable to the second chip");
 		await this.passRate(hz);
-		await this.s.write(rx2Frame(RX2_STUB, 0, le32(RX2_STUB_MAGIC)));
+		if (!ask) await this.s.write(rx2Frame(RX2_STUB, 0, le32(RX2_STUB_MAGIC)));
 	}
 
 	// The cable at the UARTs' rate while the first SoC's stub passes (docs/spec/rx2-link.md 4.2 step 3): hz, the stub's

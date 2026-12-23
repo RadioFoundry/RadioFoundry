@@ -743,8 +743,8 @@ export class FakeC7000 {
 	// The exit sequence during PASS: the first SoC's stub has the cable again
 	endPass() {
 		this.passUp = false;
-		// the second SoC keeps what it was in: its stub, or its BL2 waiting for blocks once it took an answer
-		this.secondIn = ["stub", "romload"].includes(this.state) ? [this.state, this.loaded, this.stubCfg] : null;
+		// the second SoC keeps what it was in: its stub, or its BL2, which greets again or waits for blocks once it took an answer
+		this.secondIn = ["stub", "romload", "rom"].includes(this.state) ? [this.state, this.loaded, this.stubCfg] : null;
 		this.events.push("pass exit");
 		if (this.state === "off") return;
 		this.swapSecond(false);
@@ -1092,6 +1092,12 @@ export class FakeC7000 {
 			this.events.push("pass");
 			this.state = "passed";
 			if (this.secondIn) [this.state, this.loaded, this.stubCfg] = this.secondIn;
+			const greet = () => {	// the BL2 greets again and again
+				if (!this.passUp || this.state !== "rom") return;
+				this.send(new Uint8Array([0x02, 0x24, 0x00, 0x03]));
+				setTimeout(greet, 300);
+			};
+			greet();
 		} else if (op === 0x05) {
 			const m = mem(u32be(p, 0), p[4], p[5]);
 			const txn = (p[6] << 8) | p[7], rxn = (p[8] << 8) | p[9], tx = p.subarray(10, 10 + txn);

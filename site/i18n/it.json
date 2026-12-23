@@ -2694,6 +2694,7 @@
  "editor.sig.empty": "Nessun passo: il suono standard",
  "flash.second.part.intro": "Questa radio si installa in due parti. Prima si esegue il backup del ricevitore A e lo si programma. Poi il backup e la programmazione del ricevitore B partono automaticamente.",
  "flash.second.part.first": "Ricevitore A",
+ "flash.second.stopped": "Al momento il ricevitore B non ha un firmware completo. Il caricatore dell'installazione è ancora in esecuzione sulla radio e la mantiene alimentata. Lascia la radio accesa e collegata e scegli Installa per completare l'installazione.",
  "flash.second.waits": "Il ricevitore B non è stato riavviato. Spegni e riaccendi la radio per avviare entrambi i ricevitori. Se poi il ricevitore B non funziona, installa di nuovo RadioFoundry.",
  "flash.second.done.lead": "Ora questa pagina verifica che RadioFoundry sia in funzione su entrambi i ricevitori."
 }
