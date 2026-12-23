@@ -1243,7 +1243,7 @@ operation first, and the reply payload is its reply, status first: the operation
 | INSTALL | Refused with status 0x16 while the battery is low or critical ([fota.md](fota.md) 5). The token and the gate are REBOOT's (3.11): refused while transmitting or with a wrong token, with REBOOT's reason. Accepted: the reply goes out, then the radio restarts into the BL2 |
 | Over the air (section 7) | Refused (status 7), as every flash write is (7.3). A FOTA carrier on the DMR IP port is planned separately |
 
-`tools/fota/fota_push.py` is the host side ([fota.md](fota.md) 9). The `fota` view section (43) shows the record and the
+`tools/fota/fota_push.py` is the host side ([fota.md](fota.md) 9). The `fota` view section (46) shows the record and the
 transfer.
 
 ## 4. Safety
