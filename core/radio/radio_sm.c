@@ -7708,6 +7708,13 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	// A retune while the test list is up must never turn test PTT into a voice call or a trunking request.
+	if (radio_p25_pattern() && (sm->view.ch.mode != RADIO_MODE_P25 || radio_p25_trunked())) {
+		deny(sm, TXDENY_MODE);
+		return;
+	}
+#endif
 	bool was_rx = sm->view.state == RS_RX;
 	uint8_t reason = tx_check(sm);	// before the reception ends: busy channel lockout asks if the squelch is open
 	end_reception(sm, now_ms);

@@ -8596,6 +8596,61 @@ static void test_p25_begin_retry(void)
 	air_nofit = false;
 }
 
+#if CONFIG_BENCH_DIAG
+static void test_p25_patterns(void)
+{
+	static char buf[4096];
+	radio_p25_stats_t st;
+
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	far_begin(P25_NAC_DEFAULT, 1001, false, 1);
+	run(100);
+	ui_svc_p25_pattern(P25_PATTERN_1011);
+	p25_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25.pattern=1\n") != NULL && !hw.keyed);
+	sm.set.tx_inhibit = true;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_INHIBIT && !hw.keyed);
+	req(RREQ_PTT, 0);
+	sm.set.tx_inhibit = false;
+	for (uint8_t id = 1; id < P25_PATTERN_COUNT; id++) {
+		p25_pattern_t p = { .id = id };
+		uint8_t block[P25_UNIT_BYTES_MAX];
+
+		ui_svc_p25_pattern(id);
+		req(RREQ_PTT, 1);
+		CHECK(hw.keyed && fair[0].on);
+		ui_svc_p25_pattern(P25_PATTERN_OFF);	// a change after key-up affects only the next over
+		uint32_t first = fair[0].sent;
+		for (int i = 0; i < 18; i++) {
+			unsigned at = (fair[0].sent - first) % P25_LDU_SYMS;
+
+			if (!at)
+				p25_pattern_next(&p, block);
+			CHECK(fair[0].qn && fair[0].q[0].nsyms == AIR_CHUNK);
+			CHECK(!memcmp(fair[0].q[0].syms, block + at / 4, AIR_CHUNK / 4));
+			run(30);
+		}
+		req(RREQ_PTT, 0);
+		run(300);
+		CHECK(!hw.keyed && !fair[0].on && sm.view.p25.tx == AIR_TX_IDLE && !fair[0].underruns);
+	}
+	radio_p25_stats(&st);
+	CHECK(st.tx_calls == 0 && st.tx_filler == 0);
+	// The next press with the test screen closed starts a normal voice call.
+	req(RREQ_PTT, 1);
+	uint16_t nac;
+	uint8_t duid;
+	CHECK(p25_nid_get(fair[0].q[0].syms, &nac, &duid) == 0 && duid == P25_DUID_HDU);
+	req(RREQ_PTT, 0);
+	run(500);
+	far_stop();
+}
+#endif
+
 static void test_p25_tx(void)
 {
 	radio_p25_stats_t st;
@@ -10756,6 +10811,9 @@ static void test_p25(void)
 #if CONFIG_DUAL_WATCH
 	test_p25_dual();
 #endif
+#endif
+#if CONFIG_BENCH_DIAG
+	test_p25_patterns();
 #endif
 	test_p25_tx();
 #if CONFIG_IMBE

@@ -172,6 +172,19 @@ static const radio_p25_settings_t defaults = {
 	.rx_nac = P25_NAC_DEFAULT, .tx_nac = P25_NAC_DEFAULT, .rx_tgid = 0, .talkaround = RADIO_P25_TA_AUTO,
 	.unit_call = false, .tx_dst = 1, .unit_id = 0,
 };
+#if CONFIG_BENCH_DIAG
+static uint8_t test_pattern;	// UI writes one byte, radio task reads it at key-up
+
+void radio_p25_set_pattern(uint8_t id)
+{
+	__atomic_store_n(&test_pattern, id < P25_PATTERN_COUNT ? id : P25_PATTERN_OFF, __ATOMIC_RELAXED);
+}
+
+uint8_t radio_p25_pattern(void)
+{
+	return __atomic_load_n(&test_pattern, __ATOMIC_RELAXED);
+}
+#endif
 static radio_p25_settings_t set;
 static p25_mem_t *mem;			// while running
 
@@ -284,6 +297,9 @@ bool radio_p25_modem_pcm(void)
 
 void radio_p25_init(const hal_audio_t *audio)
 {
+#if CONFIG_BENCH_DIAG
+	radio_p25_set_pattern(P25_PATTERN_OFF);
+#endif
 	set = defaults;
 	mem = NULL;
 	conv_blocked_hz = 0;
@@ -1362,6 +1378,12 @@ bool radio_p25_tx_prepare(void)
 		}
 		trunk_tx_nac(mem);
 	}
+#endif
+#if CONFIG_BENCH_DIAG
+	uint8_t pattern = radio_p25_pattern();
+
+	if (pattern)
+		return p25_engine_tx_pattern(&mem->eng, pattern);
 #endif
 	if (!p25_engine_tx_prepare(&mem->eng)) {
 		return false;

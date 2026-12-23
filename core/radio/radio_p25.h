@@ -190,6 +190,11 @@ void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
 bool radio_p25_poll(radio_p25_view_t *v);
 
 // Transmit, as p25_engine.h
+#if CONFIG_BENCH_DIAG
+// The UI's focused test pattern, sampled at PTT. Zero on every other screen.
+void radio_p25_set_pattern(uint8_t id);
+uint8_t radio_p25_pattern(void);
+#endif
 bool radio_p25_tx_prepare(void);
 bool radio_p25_tx_go(void);
 void radio_p25_tx_stop(void);
