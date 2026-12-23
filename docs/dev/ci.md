@@ -61,15 +61,14 @@ application region, also put in the job summary on GitHub) and fails when the ap
 images and logs are workflow artifacts (`firmware-arm`, `firmware-csky`), as are the unit test logs with the screen gallery
 (`host-logs`) and the coverage report (`coverage-report`).
 
-This applies to every run, `--quick` included. `tools/ci.sh` puts ccache in front of the compiles of the firmware step
-when version 4.10 or later is installed (`RFOUNDRY_CI_CCACHE=0` turns it off; an older one stays off, because it
-doesn't cache the `-fcallgraph-info` output the stack check reads), and prints `ci: ccache on` or `ci: ccache off
-(<why>)` and, at the end, the hits and misses of the run. A hit replays the stored object and its warnings, so the
-zero-warning gate sees what a compile shows. The matrix builds at `-g0` for this reason: `-g3` puts every `-DCONFIG_*`
-into the preprocessed text, so no two configurations would share an object. A workflow doesn't have to install it, and
-no cache is restored between jobs: with `$CI` set, ci.sh keeps the cache in `build/ci/ccache`, empty at the start of
-the job, so hits come only from earlier configurations of the same run. See [Compiler
-cache](building.md#compiler-cache).
+`tools/ci.sh` puts ccache in front of the compiles of the firmware step when version 4.10 or later is installed,
+`--quick` runs included (`RFOUNDRY_CI_CCACHE=0` turns it off; an older one stays off, because it doesn't cache the
+`-fcallgraph-info` output the stack check reads), and prints `ci: ccache on` or `ci: ccache off (<why>)` and, at the
+end, the hits and misses of the run. A hit replays the stored object and its warnings, so the zero-warning gate sees
+what a compile shows. The matrix builds at `-g0` for this reason: `-g3` puts every `-DCONFIG_*` into the preprocessed
+text, so no two configurations would share an object. A workflow doesn't have to install it, and no cache is restored
+between jobs: with `$CI` set, ci.sh keeps the cache in `build/ci/ccache`, empty at the start of the job, so hits come
+only from earlier configurations of the same run. See [Compiler cache](building.md#compiler-cache).
 
 `reuse lint` is part of the `checks` job only when the repository variable `RFOUNDRY_CI_REUSE` is `true`. The tree
 passes it; with the variable set, a pull request that adds a file without an SPDX header (or a `REUSE.toml` entry)
