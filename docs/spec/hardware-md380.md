@@ -371,6 +371,11 @@ from the on-air table above; if the port stays, the same bytes stay lost bursts.
 counts receptions, bursts and lost reads by cause. The chip's voice class reports are ignored, and its 25 ms report
 delay doesn't count as out of step.
 
+The chip reports no late entry for a call whose embedded LC fails its checksum. Reading the port and the tap with
+no report doesn't help: for a call the chip hasn't joined, the port changes on about a third of the bursts and holds a
+frame that checks on about a sixth. So a call whose embedded LCs all fail plays only when its header was heard, also
+with Accept invalid CRC on the channel ([dmr-voice.md](dmr-voice.md) 1).
+
 So on this chip an empty `drx` trace shows only that no read was taken. It doesn't show that the chip went quiet.
 
 A reception lost mid-call costs more than its gap (`drx` and log times of a bench run, two gaps alike;
@@ -1122,8 +1127,8 @@ clamped to the first and last point outside them. Power and tuning bytes go to t
 ### 12.1 Device and bus
 
 Winbond W25Q128FV, 16 MB, on SPI1 (PB3-PB5, AF5) with chip select PD7, mode 0, 4.5 MHz (unverified). Some
-early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). RadioFoundry accepts a part of any family in the
-shared table ([flash-parts.md](flash-parts.md)) and probes the size.
+early VHF radios have a 1 MB part, a W25Q80 (JEDEC EF 40 14). RadioFoundry accepts any part with a known
+capacity code ([flash-parts.md](flash-parts.md)), which gives the size.
 
 ### 12.2 Map
 

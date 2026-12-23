@@ -48,8 +48,10 @@ line ("No calls heard yet") is centered in the region. While a hardware option i
 the board asks for, or one waiting for a restart) the idle region says so first, in the warning color ("Set: Board
 revision", or "Restart to apply"), with "Transmit waits for it" under it where there is a second line, and the hint
 row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio off and on". PTT then shows the same
-reason (`TXDENY_HWOPT`). Text that doesn't fit is shortened (an alternate, the name
-dropped, then an ellipsis), never drawn in a smaller font.
+reason (`TXDENY_HWOPT`). While receiving, the region's signal line is the meter (ten segments, -120 to -60 dBm) with
+the reading right-aligned in a field as wide as "-120 dBm", whatever its digits, so the meter keeps its length when
+the reading passes from -99 to -100; the DMR call screen's signal line is the same. Text that doesn't fit is
+shortened (an alternate, the name dropped, then an ellipsis), never drawn in a smaller font.
 
 A page title is in Title Case: every word capitalized except a, an, the, and, or, to, of, in, on, for and by
 inside the title; acronyms and units as written ("Unsaved Changes", "RX Group List", "Single-Freq Repeater", "Send To").
@@ -780,7 +782,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   pill left a line of the strip's color under it) against the bezel, its corners rounded by two pixels. Left of the
   pill's middle the strip is the screen's background, so no strip color shows beside its left end. On the right a
   one-pixel black edge follows the curve: the pill colors are close in lightness to the strip colors, so hue alone
-  would not separate them. Warnings on the strip (SCAN, MON, ROAM, unread messages, the lock, a low battery) keep
+  would not separate them. The strip's unlit signal bars are gray (dark red in night). High contrast has no gray, so it
+  draws only the lit bars, over a one-pixel line in the strip's text color that stays when there is no signal.
+  Warnings on the strip (SCAN, MON, ROAM, unread messages, the lock, a low battery) keep
   a color: a dark shade picked per strip color, dark amber where it reads and dark blue on red, orange and pink, at
   least 5:1 on its strip after RGB565 rounding. The shades are light so black
   text reads on them (at least 7.5:1 after RGB565 rounding); the red is lighter and pinker than TX's red, and there is

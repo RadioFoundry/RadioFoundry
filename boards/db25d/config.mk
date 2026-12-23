@@ -19,7 +19,7 @@ CONFIG_HOTSPOT_SPLIT ?= n
 # every slot on the per-burst retune, with the RF TX interrupt's lead and the TX off timed for it (hardware-db25d.md
 # 4.5), checked on the SDR bench
 # With DMR: the platform's linker script with the codec window at the top of SRAM and the modem SRAM table window
-# (memory.ld), its codec host (the profile ids are db25d-2501, db25d-2409, db25d-2405, db25d-2307, db25d-020; hardware-db25d.md 8),
+# (memory.ld), its codec host (the profile ids are db25d-2501, db25d-2409, db25d-2405, db25d-2307, db25d-020, db25d-019; hardware-db25d.md 8),
 # the core's CPU state in .ram_lo and the runtime stub's load span inside the codec window (0x45000..0x58000; the
 # universal stub copies itself to its run address). Without DMR: no codec window, the CPU state in .bss, and the stub
 # in the 128 KB above it (fm_only.ld). Bench knobs (dmr_db25d.c, radio_db25d.c): DB25D_DMR_RF_MODE (the modem's RF_MODE word), DB25D_DMR_AF_GAIN
@@ -46,6 +46,8 @@ MCU_DEFS += -DHRC_STUB_BASE=0x00030000u -DHRC_STUB_SIZE=0x00020000u
 endif
 # ci's maximal configuration (CONFIG_DMR on) builds the DMR transmitter too
 MAXIMAL_VARS := DB25D_DMR_TX=1
+# Left out of it: Portuguese (about 20 KB), which doesn't fit beside every other feature
+MAXIMAL_SKIP := LANG_PT LANG_DEFAULT_PT
 # Bench sweep of the reference trim: make BOARD=db25d DB25D_TX_CENTER=116 replaces the page's TX center byte (the bias the C7000
 # modem drives into the TCXO, hardware-db25d.md 4.6). Unset: the page's value
 DB25D_TX_CENTER ?=
