@@ -796,15 +796,16 @@ bits.
 the soft values of the burst heard next start small and reach full size about
 halfway through it (measured, one repeater, both levels tried). The signs are right from the first symbol. The chip
 tells an outer symbol from an inner one at a fixed size of 16, so it reads the first outer symbols as inner ones: a bit
-error in most of them, enough to lose the first voice frame. With `BOARD_RX_SETTLES` the driver slices that frame
-again from RX 0x1C8 (`rx_settle`). Control bursts are left as the chip read them: an SFR hears a call's PI header
-before it keys (gotchas 14.17).
+error in most of them, enough to lose the first voice frame, and some in the start of the second. With
+`BOARD_RX_SETTLES` the driver slices the burst's first half again from RX 0x1C8 (`rx_settle`). Control bursts are left
+as the chip read them: an SFR hears a call's PI header before it keys (gotchas 14.17).
 
 | What | How |
 |---|---|
-| Which bursts | a voice burst heard in the slot right after ours, also when our next slot was left empty: its first 36 symbols (the first frame) |
-| A symbol's two bits | the first is the sign, b6; the second is 1 for a size over 3 + k / 4 at symbol k |
+| Which bursts | a voice burst heard in the slot right after ours, also when our next slot was left empty: its 54 symbols before the middle field (the first voice frame and half the second) |
+| A symbol's two bits | the first is the sign, b6; the second is 1 for a size over 3 + 3k / 16 at symbol k |
 | Not when settled | the sizes of the first 12 symbols add up to more than 96: 28 to 77 were recorded while the receiver settles, 118 to 221 at full size |
+| Not when empty | the sizes of all 54 add up to less than 128: over 300 in every burst recorded |
 | Checks | the sign of every symbol over size 2 must match the chip's payload, or the area holds another burst. All did in every burst recorded |
 
 The `soft` diagnostics line counts them as `r`. Both areas held the same burst in every recording made while sending,

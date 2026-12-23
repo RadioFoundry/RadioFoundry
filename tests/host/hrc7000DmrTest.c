@@ -1635,12 +1635,13 @@ static void test_tx_sync_and_listen(void)
 // A burst heard right after one of ours, on a board whose receiver settles in it (BOARD_RX_SETTLES, modem-hrc7000.md
 // 5.4): the level rises through the burst, so the chip slices the outer symbols of its first half as inner ones. The
 // tap's second area holds the soft values: from ofs, n symbols of burst
-#define SETTLE_LOW	5	// the first outer symbol's size
+#define SETTLE_SYMS	54	// those before the middle field
+#define SETTLE_LOW	4	// the first outer symbol's size: one over the level all the way, the inner ones at it
 #define SETTLE_HIGH	11	// the first 12 symbols near the most that was recorded
 #define SETTLED		18
 static int settle_outer(int k, int first)
 {
-	return first + k / 4 < SETTLED ? first + k / 4 : SETTLED;
+	return first + 3 * k / 16 < SETTLED ? first + 3 * k / 16 : SETTLED;
 }
 
 // Both areas hold the burst, the first with six bits a value
@@ -1648,7 +1649,7 @@ static void settle_soft(const uint8_t *burst, unsigned ofs, int n, int first)
 {
 	for (int k = 0; k < n; k++) {
 		int bit = k < 49 || n < 98 ? 2 * k : 2 * k + 68, outer = settle_outer(k, first);
-		int dibit = (burst[bit >> 3] >> (6 - (bit & 7))) & 3, size = (dibit & 1) ? outer : k < 4 && first == SETTLE_LOW ? 0 : outer / 3;
+		int dibit = (burst[bit >> 3] >> (6 - (bit & 7))) & 3, size = (dibit & 1) ? outer : first != SETTLE_LOW ? outer / 3 : k < 4 ? 0 : outer - 1;
 		uint8_t v = (uint8_t)((dibit & 2) ? 0x40 | (-size & 0x3F) : size);
 		buf[C7_RX_RAM + 0x1C8 + ofs + 2 * (unsigned)k] = v;
 		buf[C7_RX_RAM + 0x48 + ofs + 2 * (unsigned)k] = v & 0x3F;
@@ -1669,13 +1670,15 @@ static void test_tx_listen_settle(void)
 		const char *what;
 		int ticks;		// since our transmission began: our first burst is on air from tick 1 to 2; 0 not sending
 		// What the second area holds. TAP_GAP: this burst, and the slot after our first burst was left empty
-		enum { TAP_THIS, TAP_OTHER, TAP_SETTLED, TAP_HIGH, TAP_EMPTY, TAP_GAP } tap;
+		enum { TAP_THIS, TAP_OTHER, TAP_OTHER_END, TAP_SETTLED, TAP_HIGH, TAP_EMPTY, TAP_RESIDUE, TAP_GAP } tap;
 		bool again;
 	} cases[] = {
 		{ "right after ours", 4, TAP_THIS, true },
 		{ "after an empty slot of ours", 4, TAP_GAP, true },
 		{ "another burst in the second area", 4, TAP_OTHER, false },
+		{ "another burst from the second voice frame on", 4, TAP_OTHER_END, false },
 		{ "nothing in the second area", 4, TAP_EMPTY, false },
+		{ "only noise in the second area", 4, TAP_RESIDUE, false },
 		{ "settling from a higher level", 4, TAP_HIGH, true },
 		{ "settled", 4, TAP_SETTLED, false },
 		{ "before our first burst", 2, TAP_THIS, false },
@@ -1708,14 +1711,20 @@ static void test_tx_listen_settle(void)
 		int first = cases[c].tap == TAP_SETTLED ? SETTLED : cases[c].tap == TAP_HIGH ? SETTLE_HIGH : SETTLE_LOW;
 		memcpy(air, good, 27);
 		memcpy(chip, good, 27);
-		settle_chip(chip, 36, first);
+		settle_chip(chip, SETTLE_SYMS, first);
 		memcpy(&buf[C7_VOICE_RAM], chip, 27);
 		for (int i = 0; i < 9 && cases[c].tap == TAP_OTHER; i++) {
 			air[i] ^= 0x88u;
 		}
-		settle_soft(air, 48, 36, first);
+		if (cases[c].tap == TAP_OTHER_END) {
+			air[9] ^= 0x88u;
+		}
+		settle_soft(air, 48, SETTLE_SYMS, first);
 		if (cases[c].tap == TAP_EMPTY) {
 			memset(&buf[C7_RX_RAM + 0x1C8], 0, 264);
+		}
+		if (cases[c].tap == TAP_RESIDUE) {
+			memset(&buf[C7_RX_RAM + 0x1C8], 2, 264);	// too small to check a sign
 		}
 		dmr_burst_t b;
 		deframe(rti(1, 0, 1, 2, 1, 0));

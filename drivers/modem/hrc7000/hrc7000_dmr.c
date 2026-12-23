@@ -800,12 +800,12 @@ TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uin
 
 #if RFOUNDRY_RX_SETTLES
 // A burst heard right after one of ours on a board whose RF chip settles in it (BOARD_RX_SETTLES): the soft values grow
-// through its first half, and the chip slices a symbol's size at a fixed 16. The first voice frame is sliced again from
-// the tap's second area (modem-hrc7000.md 5.4) at a level that grows as they do
+// through its first half, and the chip slices a symbol's size at a fixed 16. That half is sliced again from the tap's
+// second area (modem-hrc7000.md 5.4) at a level that grows as they do
 #define SETTLE_SOFT	(C7_RX_RAM + 0x1C8u + 48u)	// past the middle field
-#define SETTLE_SYMBOLS	36u	// the first voice frame's
+#define SETTLE_SYMBOLS	54u	// up to the middle field: the first voice frame and half the second
 #define SETTLE_FULL	96u	// the first 12 symbols' sizes together: 28-77 while it settles, 118-221 at full size
-#define SETTLE_EMPTY	64u	// all of them in an area without a burst
+#define SETTLE_EMPTY	128u	// all of them in an area without a burst
 TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 {
 	// The burst armed three ticks ago went out in the slot before the one reported. It is the last one armed if the
@@ -813,7 +813,8 @@ TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 	if (!tx_ticking(e) || (e->tick - e->tx_prev_arm != 3u && e->tick - e->tx_last_arm != 3u)) {
 		return;
 	}
-	uint8_t frame[SETTLE_SYMBOLS / 4u] = { 0 };
+	uint8_t half[(SETTLE_SYMBOLS + 3u) / 4u];
+	memcpy(half, voice, sizeof half);
 	const volatile uint8_t *soft = &e->dev->buf[SETTLE_SOFT];
 	uint32_t sum = 0;
 	for (uint32_t k = 0; k < SETTLE_SYMBOLS; k++, soft += 2) {
@@ -826,7 +827,7 @@ TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 		if (k == 11u && sum > SETTLE_FULL) {
 			return;		// settled already: the chip's level is the right one
 		}
-		frame[k >> 2] |= (uint8_t)((sign | (size > 3u + k / 4u)) << sh);
+		half[k >> 2] = (uint8_t)((half[k >> 2] & ~(3u << sh)) | (sign | (size > 3u + 3u * k / 16u)) << sh);
 		// The area holds this burst if the signs are those of the chip's voice
 		if (size > 2u && (((uint32_t)voice[k >> 2] >> sh ^ sign) & 2u) != 0u) {
 			return;
@@ -835,7 +836,7 @@ TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 	if (sum < SETTLE_EMPTY) {
 		return;
 	}
-	memcpy(voice, frame, sizeof frame);
+	memcpy(voice, half, sizeof half);
 	e->st.rx_settle++;
 }
 #endif
