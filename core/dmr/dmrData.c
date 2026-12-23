@@ -1471,6 +1471,7 @@ static struct
 	uint32_t src, dst;
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
+	bool ignored;						// and some at a rate that isn't the packet's
 	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
 	dmrDataPrivacyHeader_t privacy;		// the first try's privacy header (a retry's says the same)
@@ -1504,6 +1505,7 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 	cnf.retry = retry;
 	cnf.unmatched = !p->firstTry && !retry;
 	cnf.arrived = 0;
+	cnf.ignored = false;
 }
 
 // The blocks so far: the CRC-32 decides once every place holds a block (our CRC-9 isn't trusted over it); a failure
@@ -1520,7 +1522,7 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 
 		if (dmrDataCRC32(p->data, bytes - 4) == rxCrc)
 		{
-			if (cnf.good != cnfAll())
+			if ((cnf.good != cnfAll()) && !clearedBitsOn)
 			{
 				crc9Mismatches++;
 			}
@@ -1533,16 +1535,17 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 			rxDecrypt(p);
 			return DMR_DATA_RX_PACKET;
 		}
-		// Still wrong after a retry on a modem that flags good blocks: a block it took for good may be the bad one
-		if ((cnf.good == cnfAll()) || (clearedBitsOn && cnf.retry && cnf.arrived))
+		// Still wrong with all of a retry's blocks in, on a modem that flags good blocks: one it took for good may be bad
+		if ((cnf.good == cnfAll()) || (clearedBitsOn && cnf.retry && (rxBlocksReceived >= p->blocksToFollow)))
 		{
 			cnf.held = false;
 			return DMR_DATA_RX_NACK;
 		}
 	}
-	if (cnf.unmatched)
+	if (cnf.unmatched || (cnf.ignored && (cnf.arrived == 0)))
 	{
-		// Its serial numbers needn't be ours to place: a NACK has the sender send the whole packet again
+		// Its serial numbers needn't be ours to place, or the rate held is noise's: a NACK has the sender send the whole
+		// packet again
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
@@ -1557,35 +1560,32 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 {
 	int dataLen = burst->length - 2;
 
-	if (cnf.good && (burst->dataType != cnf.dataType))
-	{
-		return DMR_DATA_RX_NONE;// noise read as a block: what is missing is asked for
-	}
 	if ((dataLen <= 0) || (dataLen != dmrDataConfirmedBlockData(burst->dataType)) || (cnf.total == 0) ||
-			(cnf.total > DMR_CONFIRMED_MAX_BLOCKS) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET))
+			(cnf.total > DMR_CONFIRMED_MAX_BLOCKS))
 	{
 		rxCollecting = false;
 		cnf.held = false;
 		return DMR_DATA_RX_ERROR;
 	}
+	// Another rate than the good blocks', or one the packet can't have: noise read as a block. What is missing is
+	// asked for
+	if ((cnf.good && (burst->dataType != cnf.dataType)) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET))
+	{
+		cnf.ignored = true;
+		return DMR_DATA_RX_NONE;
+	}
+	if (burst->dataType != cnf.dataType)
+	{
+		cnf.filled = 0;// only bad blocks, at another rate
+	}
+	cnf.dataType = burst->dataType;
+	p->dataType = burst->dataType;
 
 	uint8_t serial = burst->payload[0] >> 1;
 	uint16_t rxCrc9 = ((burst->payload[0] & 1) << 8) | burst->payload[1];
 	// A modem that clears the CRC-9 (clearedBitsOn) keeps the serial number and flags a block that failed its FEC
 	bool ok = clearedBitsOn ? ((burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0) :
 			((dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9);
-	// Only bad blocks so far, at another rate: the first good one tells which rate is the packet's
-	if (cnf.filled && (burst->dataType != cnf.dataType))
-	{
-		if (!ok)
-		{
-			return DMR_DATA_RX_NONE;
-		}
-		cnf.filled = 0;
-	}
-	cnf.dataType = burst->dataType;
-	p->dataType = burst->dataType;
-
 	// A bad block can't be trusted for its serial number either: in a first try (blocks in order) it goes where it
 	// arrived, in a selective retry it is dropped. That modem flags good blocks too, so a flagged one goes to its
 	// serial number, where the next one for it replaces it, and the CRC-32 decides

@@ -148,7 +148,8 @@ typedef enum
 	// Confirmed data, the header's fields in dmrDataRxPacket:
 	DMR_DATA_RX_RETRY,							// blocks are missing or bad: a selective ACK asks for
 												// them (dmrDataRxRetryFlags); the packet is held for the retry
-	DMR_DATA_RX_NACK							// every block arrived good but the CRC-32 failed: a NACK
+	DMR_DATA_RX_NACK							// the CRC-32 failed with every block good, or a retry didn't help:
+												// a NACK, the packet isn't held
 } dmrDataRxResult_t;
 
 extern dmrDataPacket_t dmrDataRxPacket;

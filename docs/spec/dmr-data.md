@@ -626,13 +626,14 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
 - A modem that clears the CRC-9 bits (`hal_dmr_modem_t.clears_crc9`) flags a block that failed its FEC instead,
   but it flags good blocks too. A flagged block is placed by its serial number, never over a good one, and stays until
   the next one for its place. The CRC-32 decides once every place is filled. A selective ACK asks for the missing blocks
-  and the flagged ones. If the CRC-32 still fails after the retry, a NACK: a block taken for good may be the bad one.
+  and the flagged ones. If the CRC-32 still fails with all of a retry's blocks in, a NACK: a block taken for good may be the bad one.
 - The CRC-32 decides once every block has a place. A failure with blocks bad or missing: a selective ACK with their
   flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP and N(S)).
   Every block good and the CRC-32 wrong: a NACK (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before
   the header's count (lost bursts): the selective ACK 300 ms after the last one.
 - A block at another rate than the packet's good blocks is noise read as a block (common right after a transmission
-  ends) and is ignored: it doesn't end the packet, first try or retry.
+  ends) and is ignored: it doesn't end the packet, first try or retry. A transmission with no block at the held rate:
+  a NACK (the held rate was noise's).
 - A selective retry for a packet we don't hold (another packet came between): a NACK, so the sender sends it whole.
 - The packet again with the N(S) and the data (a 16-bit fold of its CRC-32) we ACKed last from that radio, within
   20 s of the last copy: ACKed, not passed on (`ip.rx_duplicates`). The standard keys on N(S) alone; BrandMeister

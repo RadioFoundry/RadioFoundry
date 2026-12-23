@@ -599,6 +599,40 @@ static void testMixedBlockRates(void)
 		dmrDataRxRetryFlags(flags);
 		CHECK((flags[0] & 0x07) == 0x06);
 	}
+	// Noise first, at a rate the packet is too long for: the packet still completes once its last block is in
+	uint8_t longer[500];
+	dmrBurst_t big1 = { .dataType = DMR_TYPE_RATE_1, .length = 24, .flags = DMR_BURST_FLAG_RX_CRC_ERROR, .payload = { 0, 1 } };
+	for (unsigned i = 0; i < sizeof(longer); i++) { longer[i] = (uint8_t)(i * 7); }
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, sizeof(longer), DMR_TYPE_RATE_3_4, 3, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&big1) == DMR_DATA_RX_NONE);
+	for (int i = 1; i < n; i++) { CHECK(dmrDataRxBurst(&bursts[i]) == ((i == n - 1) ? DMR_DATA_RX_PACKET : DMR_DATA_RX_NONE)); }
+	// Noise taken for good: the packet's own blocks are ignored, then a NACK, and the whole packet again completes
+	big1.flags = 0;
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, sizeof(data), DMR_TYPE_RATE_1_2, 4, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&big1) == DMR_DATA_RX_NONE);
+	for (int i = 1; i < n; i++) { CHECK(dmrDataRxBurst(&bursts[i]) == DMR_DATA_RX_NONE); }
+	CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, sizeof(data), DMR_TYPE_RATE_1_2, 4, false, 7, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
+	CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
+	// Flagged noise first, then a one-block packet whose good block is flagged too: the retry completes
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, 4, DMR_TYPE_RATE_1_2, 5, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
+	bursts[1].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+	CHECK(n == 2 && feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) == DMR_DATA_RX_RETRY);
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, 4, DMR_TYPE_RATE_1_2, 5, false, 1, 0, bursts, DMR_DATA_MAX_BURSTS);
+	bursts[1].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+	CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
+	// Two blocks bad, and one of the two lost in the retry: that one alone is asked for, not the whole packet
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 6, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
+	bursts[3].payload[7] ^= 0x40;
+	bursts[6].payload[7] ^= 0x40;
+	bursts[3].flags = bursts[6].flags = DMR_BURST_FLAG_RX_CRC_ERROR;
+	CHECK(feed(bursts, n) == DMR_DATA_RX_RETRY);
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 6, false, (1ULL << 2) | (1ULL << 5), 0, bursts,
+								DMR_DATA_MAX_BURSTS);
+	CHECK(n == 3 && feed(bursts, 2) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
+	dmrDataRxRetryFlags(flags);
+	CHECK(flags[0] == 0xDF);
 	dmrDataSetClearedBitsRepair(false);
 }
 
