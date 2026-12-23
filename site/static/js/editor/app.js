@@ -22,7 +22,7 @@ import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
 import { syncModes, unitIds, unitIdsSent, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
-import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
+import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, areaUnreadable, dropUnreadable, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
 import * as diag from "../diag.js";
@@ -652,26 +652,32 @@ function saveFile(kind) {
 	if (errors.length) return say(t("editor.err.fix_first", { n: errors.length }), "bad");
 	const img = encode(S.model);
 	// keys (channel-modes.md 8) go into a file only when the user turns them on for this export
-	const n = countSecrets(img.bytes);
-	if (!n) return saveImage(kind, img);
+	const n = countSecrets(img.bytes), unread = areaUnreadable(img.bytes);
+	if (!n && !unread) {
+		withoutSecrets(img.bytes);	// one left behind the area's entries isn't counted
+		return saveImage(kind, img);
+	}
 	const box = h("input", { type: "checkbox", id: "keep-secrets" });
-	dialog(t("editor.secrets.title"), [h("p", {}, t("editor.secrets.text", { n })),
+	dialog(t("editor.secrets.title"), [h("p", {}, unread ? t("editor.secrets.unreadable") : t("editor.secrets.text", { n })),
 		h("div", { class: "form-row form-check" }, h("label", { for: "keep-secrets" }, t("editor.secrets.include")), box)],
 	t("editor.save"), (close) => {
 		close();
-		if (!box.checked) withoutSecrets(img.bytes);
-		saveImage(kind, img);
+		withoutSecrets(img.bytes, box.checked);
+		if (!box.checked) dropUnreadable(img.bytes);
+		saveImage(kind, img, box.checked);
 	});
 }
 
-function saveImage(kind, img) {
+// whole: false when the file leaves out keys. They are then still only here, so unsaved changes stay unsaved
+function saveImage(kind, img, whole = true) {
 	if (kind === "tftp") {
 		download("codeplug.bin", tftpBytes(img, iddbEnd(S.conn?.radio)));
 		say(t("editor.saved_tftp"), "info");
 		return;
 	}
 	download(`${datedName(S.fileName)}.bin`, saveBytes(img));
-	S.dirty = false;
+	if (whole) S.dirty = false;
+	else if (S.dirty) say(t("editor.saved_without_keys"), "info");
 	refresh();
 	draftSoon();
 }
@@ -1338,6 +1344,7 @@ function reportContext() {
 function reportCodeplug(image) {
 	const copy = image.clone();
 	withoutSecrets(copy.bytes);
+	dropUnreadable(copy.bytes);
 	return saveBytes(copy);
 }
 

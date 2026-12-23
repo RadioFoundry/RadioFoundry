@@ -331,6 +331,12 @@ System secrets (7.4) and traffic keys (5.4) are **secrets**.
 - The Codeplug Editor shows a secret only as set or not set until the user asks to see it, and leaves secrets out of
   a file export unless the user turns secrets on for that export and confirms it. Codeplug attachments in diagnostic
   reports omit secrets.
+- A settings area that the editor can't read (damaged, a later version's, or other firmware's data) may hold secrets
+  it can't count. An export without secrets and a report leave out the whole area.
+- The settings ring and the sector journal in a flash dump ([settings-store.md](settings-store.md) 1) can hold privacy
+  keys and a copy of the settings area. When the editor opens a file, it blanks both where they are in the flash of a
+  radio whose codeplug starts at address 0. It doesn't look for them elsewhere: the dump of a radio with its codeplug at
+  another address may still hold them.
 - Zone and channel sharing carries a system's secrets only at the system's "whole system with key" level, and only
   when the sender turns keys on for that share ([zone-share.md](zone-share.md)).
 - A firmware reads them only for the mode module that uses them; the debug link never shows one.
