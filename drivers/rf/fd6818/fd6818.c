@@ -53,9 +53,10 @@ static const regval_t fm_table[] = {
 #endif
 _Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
 
-// 0x7E in DMR, bits 5:3 the TX DC filter at 120 Hz (100): at 15 Hz (111) every burst's key-up step was still settling
-// 4-7 ms in and flipped bits of its first voice frame; bypassed (000) the modem's DC went on air (hardware-dm32.md 8.2)
-#define DMR_7E		0xB027u
+// 0x7E in DMR, bits 5:3 the TX DC filter at 30 Hz (110): at 15 Hz (111) every burst's key-up step was still settling
+// 4-7 ms in and flipped bits of its first voice frame; bypassed (000) the modem's DC went on air; at 60 and 120
+// Hz a repeater lost symbols early in the burst it heard after each of ours (hardware-dm32.md 8.2)
+#define DMR_7E		0xB037u
 
 static const regval_t dmr_table[] = {
 	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x73, AFC_ON },
@@ -348,6 +349,19 @@ void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg)
 	fd6818_write(dev, FD6818_REG_BANDWIDTH, bw_reg);
 }
 
+#if CONFIG_AIR
+// A register's word in the variant's DMR table, none = where the table doesn't write it
+static uint16_t dmr_word(const fd6818_variant_t *v, uint8_t reg, uint16_t none)
+{
+	for (uint16_t i = 0; i < v->dmr_n; i++) {
+		if (v->dmr[i].reg == reg) {
+			none = v->dmr[i].val;
+		}
+	}
+	return none;
+}
+#endif
+
 void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
 {
 #if CONFIG_AIR
@@ -361,7 +375,11 @@ void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
 		if (on) {
 			dev->air_saved[i] = fd6818_read(dev, v->air[i].reg);
 		}
-		fd6818_write(dev, v->air[i].reg, on ? v->air[i].val : dev->air_saved[i]);
+		uint16_t back = dev->air_saved[i];
+		if (v->air[i].reg == FD6818_REG_DC_FILTER) {
+			back = dmr_word(v, FD6818_REG_DC_FILTER, back);	// it doesn't read back as written
+		}
+		fd6818_write(dev, v->air[i].reg, on ? v->air[i].val : back);
 	}
 #else
 	(void)dev;

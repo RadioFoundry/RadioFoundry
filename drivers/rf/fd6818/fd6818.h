@@ -136,6 +136,7 @@ typedef struct {
 #define FD6818_REG_BANDWIDTH	0x43
 #define FD6818_REG_AF		0x47	// AF output: 0x6042 = muted in FM, FD6818_AF_FM / FD6818_AF_AM below
 #define FD6818_REG_VOLUME	0x48
+#define FD6818_REG_DC_FILTER	0x7E	// the DC filters; bits 10:6 don't read back as written (hardware-dm32.md 8.2)
 #define FD6818_REG_AM_4A	0x4A	// FD6818_AM_4A in AM, else the variant's init word (if any); meaning not known
 #define FD6818_REG_AFC		0x73
 #define FD6818_AFC_OFF		0x0010u	// 0x73 bit 4: the AFC off

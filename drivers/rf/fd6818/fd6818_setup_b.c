@@ -41,9 +41,9 @@ static const fd6818_regval_t dmr_table[] = {
 	{ 0x47, 0x0140 }, { 0x48, 0xB2F5 }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 };
 
-// 0x7E in DMR on the two variants below: the TX DC filter at 120 Hz (bits 5:3 = 100), as on the default set-up, where
+// 0x7E in DMR on the two variants below: the TX DC filter at 30 Hz (bits 5:3 = 110), as on the default set-up, where
 // 15 Hz (B03F) flipped bits in every burst's first voice frame (hardware-dm32.md 8.2). Not measured on set-up B
-#define DMR_7E		0xB027u
+#define DMR_7E		0xB037u
 
 // The second variant's DMR words (hardware-dm32.md 8.10): on an RF section where the table above gave the modem no DMR
 // signal (no sync ticks), 0x47 = 6943 and 0x48 = B2FD sync.
