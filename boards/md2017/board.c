@@ -75,9 +75,8 @@ static const band_t bands[] = {
 static const char *const power_names[] = { "250mW", "500mW", "1W", "2.5W", "5W" };
 
 // docs/ux/information-architecture.md 7.1. MENU and the ring's center select, BACK goes back, the ring's directions
-// are the arrow keys (no channel knob: the arrows step the channel). The side keys top to bottom are SK1, SK2 and SK3
-//; P1 and P2 the programmable front keys; the orange top key is the emergency key, held, where
-// that is built
+// are the arrow keys (no channel knob: the arrows step the channel). The side keys top to bottom are SK1, SK2 and SK3,
+// P1 and P2 the programmable front keys. The orange top key is the emergency key, held, where that is built
 #if CONFIG_DMR_EMERGENCY
 #define TOP_LONG	ACT_EMERGENCY
 #else

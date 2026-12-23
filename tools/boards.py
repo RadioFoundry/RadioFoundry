@@ -1473,7 +1473,7 @@ def check(root=ROOT):
             if not re.fullmatch(r"[0-9A-F]{6}", j):
                 bad("hil.flash_jedec %r is not six hex digits (maker, type, capacity)" % j)
             elif (int(j[0:2], 16), int(j[2:4], 16)) not in nor:
-                bad("hil.flash_jedec %s: its family isn't in drivers/flash/flash_parts.h, so the radio refuses it" % j)
+                bad("hil.flash_jedec %s: its family isn't in drivers/flash/flash_parts.h: add it there" % j)
         if b.family["update_mode"] and not d["flash"]["bootloader"]["steps"]:
             bad("flash.bootloader.steps is empty: the web flasher walks the user into the %s update mode with them"
                 % b.family["update_mode"])
