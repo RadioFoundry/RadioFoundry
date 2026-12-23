@@ -53,9 +53,10 @@ To put one codeplug into several radios, write it to each in turn. Before each w
 connected. A radio swapped on the programming cable is read again before anything is written, so the write is
 compared with that radio's codeplug, not the last one's.
 
-The write dialog offers **Keep this radio's name, DMR ID and boot text** when the radio's differ from the file's. With
-it on, each radio keeps its own and gets everything else from the file. The editor remembers the choice for the next
-radio.
+The write dialog offers **Keep this radio's name, IDs and boot text** when the radio's differ from the file's. With it
+on, each radio keeps its own and gets everything else from the file. The IDs are the DMR ID and the radio's P25 and NXDN
+unit IDs. A radio without a unit ID of its own stays without one. An ID set on a channel or a system comes from the
+file. The editor remembers the choice for the next radio.
 
 The first write to a radio that came straight from its original firmware may ask to **Prepare Radio**. The original
 firmware's data is still in the area where RadioFoundry keeps its settings, and until that area is erased the radio
