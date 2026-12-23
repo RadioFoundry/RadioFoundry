@@ -272,7 +272,8 @@ typedef struct {
 	// Optional (NULL: not kept): lost modem interrupts found and recovered from since start
 	void (*health)(dmr_modem_health_t *h);
 	// The modem clears octet 0 bit 0 and octet 1 of each block after a data header with A set (it takes them for a
-	// confirmed block's CRC-9): the data stack may then solve them from the CRC-32 (dmrDataSetClearedBitsRepair)
+	// confirmed block's CRC-9): the data stack may then solve them from the CRC-32 (dmrDataSetClearedBitsRepair).
+	// Such a driver reports a data block that failed its FEC with crc_ok false: nothing else tells a bad block
 	bool clears_crc9;
 	// Its DMR_EV_SLOT_TICKs are CACHs heard (a repeater's idle outbound gives it no frames), never slot numbers kept
 	// running on the timing it last had: they keep a repeater up even where its bursts are reported too

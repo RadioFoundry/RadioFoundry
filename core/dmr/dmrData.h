@@ -146,7 +146,7 @@ typedef enum
 	DMR_DATA_RX_CSBK,							// a non preamble CSBK is in the burst passed in
 	DMR_DATA_RX_ERROR,							// header or packet CRC failed, reassembly reset
 	// Confirmed data, the header's fields in dmrDataRxPacket:
-	DMR_DATA_RX_RETRY,							// blocks are missing or failed their CRC-9: a selective ACK asks for
+	DMR_DATA_RX_RETRY,							// blocks are missing or bad: a selective ACK asks for
 												// them (dmrDataRxRetryFlags); the packet is held for the retry
 	DMR_DATA_RX_NACK							// every block arrived good but the CRC-32 failed: a NACK
 } dmrDataRxResult_t;

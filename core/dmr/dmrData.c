@@ -1471,7 +1471,7 @@ static struct
 	uint32_t src, dst;
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
-	uint64_t good;						// blocks received with a good CRC-9
+	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
 	dmrDataPrivacyHeader_t privacy;		// the first try's privacy header (a retry's says the same)
 } cnf;
@@ -1533,7 +1533,8 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 			rxDecrypt(p);
 			return DMR_DATA_RX_PACKET;
 		}
-		if (cnf.good == cnfAll())
+		// Still wrong after a retry on a modem that flags good blocks: a block it took for good may be the bad one
+		if ((cnf.good == cnfAll()) || (clearedBitsOn && cnf.retry && cnf.arrived))
 		{
 			cnf.held = false;
 			return DMR_DATA_RX_NACK;
@@ -1556,25 +1557,38 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 {
 	int dataLen = burst->length - 2;
 
+	if (cnf.good && (burst->dataType != cnf.dataType))
+	{
+		return DMR_DATA_RX_NONE;// noise read as a block: what is missing is asked for
+	}
 	if ((dataLen <= 0) || (dataLen != dmrDataConfirmedBlockData(burst->dataType)) || (cnf.total == 0) ||
-			(cnf.total > DMR_CONFIRMED_MAX_BLOCKS) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET) ||
-			(cnf.filled && (burst->dataType != cnf.dataType)))
+			(cnf.total > DMR_CONFIRMED_MAX_BLOCKS) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET))
 	{
 		rxCollecting = false;
 		cnf.held = false;
 		return DMR_DATA_RX_ERROR;
 	}
-	cnf.dataType = burst->dataType;
-	p->dataType = burst->dataType;
 
 	uint8_t serial = burst->payload[0] >> 1;
 	uint16_t rxCrc9 = ((burst->payload[0] & 1) << 8) | burst->payload[1];
 	// A modem that clears the CRC-9 (clearedBitsOn) keeps the serial number and flags a block that failed its FEC
 	bool ok = clearedBitsOn ? ((burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0) :
 			((dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9);
+	// Only bad blocks so far, at another rate: the first good one tells which rate is the packet's
+	if (cnf.filled && (burst->dataType != cnf.dataType))
+	{
+		if (!ok)
+		{
+			return DMR_DATA_RX_NONE;
+		}
+		cnf.filled = 0;
+	}
+	cnf.dataType = burst->dataType;
+	p->dataType = burst->dataType;
+
 	// A bad block can't be trusted for its serial number either: in a first try (blocks in order) it goes where it
-	// arrived, in a selective retry it is dropped. That modem flags good blocks too, so a flagged one stays at its
-	// serial number until a good one comes for it, and the CRC-32 decides
+	// arrived, in a selective retry it is dropped. That modem flags good blocks too, so a flagged one goes to its
+	// serial number, where the next one for it replaces it, and the CRC-32 decides
 	int place = (ok || clearedBitsOn) ? serial : (cnf.retry ? -1 : cnf.arrived);
 
 	cnf.arrived++;
@@ -1856,12 +1870,12 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 				{
 					return DMR_DATA_RX_NONE;
 				}
+				if (p->dpf == DMR_DPF_CONFIRMED)
+				{
+					return confirmedBlock(p, burst);
+				}
 				if ((p->dataType != 0) && (burst->dataType != p->dataType))
 				{
-					if (p->dpf == DMR_DPF_CONFIRMED)
-					{
-						return DMR_DATA_RX_NONE;// noise read as a block: what is missing is asked for
-					}
 					rxCollecting = false;
 					return DMR_DATA_RX_ERROR;
 				}
@@ -1872,14 +1886,8 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 					rxCollecting = false;
 					return DMR_DATA_RX_ERROR;
 				}
-				if (p->dpf == DMR_DPF_CONFIRMED)
-				{
-					return confirmedBlock(p, burst);
-				}
 
-				// Confirmed blocks start with the 7 bit serial number and the CRC-9
-				int skip = (p->dpf == DMR_DPF_CONFIRMED) ? 2 : 0;
-				int len = burst->length - skip;
+				int len = burst->length;
 
 				if ((len <= 0) || ((rxBytes + len) > DMR_DATA_MAX_PACKET))
 				{
@@ -1887,7 +1895,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 					return DMR_DATA_RX_ERROR;
 				}
 
-				memcpy(&p->data[rxBytes], &burst->payload[skip], len);
+				memcpy(&p->data[rxBytes], burst->payload, len);
 				rxBytes += len;
 				p->dataType = burst->dataType;
 
