@@ -14,10 +14,10 @@ static uint8_t cfg_byte(const hrc_ports_cfg_t *c, uint8_t out)
 	for (int i = 0; i < 8; i++) {
 		hrc_port_pin_set(c->port, c->mosi, (out & 0x80u) != 0);
 		out = (uint8_t)(out << 1);
-		hrc_port_pin_set(c->port, c->clk, false);
+		hrc_port_pin_set(c->clk_port, c->clk, false);
 		hrc_port_bus_delay();
 		in = (uint8_t)((in << 1) | (hrc_port_pin_get(c->port, c->miso) ? 1u : 0u));
-		hrc_port_pin_set(c->port, c->clk, true);
+		hrc_port_pin_set(c->clk_port, c->clk, true);
 		hrc_port_bus_delay();
 	}
 	return in;
@@ -29,7 +29,7 @@ static bool cfg_transfer(void *ctx, const uint8_t *hdr, uint8_t hdr_len, const u
 {
 	const hrc_ports_cfg_t *c = ctx;
 	UBaseType_t mask = portSET_INTERRUPT_MASK_FROM_ISR();
-	hrc_port_pin_set(c->port, c->clk, true);
+	hrc_port_pin_set(c->clk_port, c->clk, true);
 	hrc_port_pin_set(c->port, c->cs, false);
 	hrc_port_bus_delay();
 	for (uint8_t i = 0; i < hdr_len; i++) {

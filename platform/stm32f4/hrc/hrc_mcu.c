@@ -34,7 +34,7 @@ void hrc_port_int_init(hrc_gpio_t *port)
 void hrc_port_bus_init(const struct hrc_ports_cfg *cfg)
 {
 	stm32_pin_out(cfg->port, cfg->cs, true, false);
-	stm32_pin_out(cfg->port, cfg->clk, true, false);
+	stm32_pin_out(cfg->clk_port, cfg->clk, true, false);
 	stm32_pin_out(cfg->port, cfg->mosi, false, false);
 	stm32_pin_in(cfg->port, cfg->miso, GPIO_PULLUP);
 	stm32_pin_out(cfg->voice_cs_port, cfg->voice_cs, true, false);

@@ -20,6 +20,7 @@ and what has been checked on it.
 | [AnyTone AT-D578UV](#anytone-at-d578uv) | AnyTone AT-D578UV PRO, AnyTone AT-D578UV PLUS | FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS and the flash stub work on the GD32F303 radios. Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build. |
 | [Retevis RT10](#retevis-rt10) |  | Boots from the boot ROM with the host link, stub entry, the watchdog and the crash log. FM receive with CTCSS/DCS decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio. |
 | [Baofeng DM-36](#baofeng-dm-36) | DM36UV, DM36PRO, DM36 PLUS, DM36Ultra, MD36UV, AT36D, GT36D | Boot and debug link verified over the programming cable. Two-way FM and DMR voice checks are pending on this build. |
+| [TYT MD-2017](#tyt-md-2017) | Retevis RT82 | Built on the UV380 family code with the MD-2017's own pins, keys, navigation ring and second AT1846S. FM and DMR voice work both ways on a radio. P25 and NXDN transmit. The second receiver stays off. Open: P25 and NXDN receive and the power levels. |
 <!-- end generated -->
 
 [Planned radios](#planned-radios) lists the radios that aren't built yet.
@@ -28,23 +29,23 @@ and what has been checked on it.
 
 The manual names keys by the job they do. Each radio puts those jobs on its own keys:
 
-| Name in this manual | Job (press / hold) | DM-1701 | MD-380 | MD-UV380 | DM-32UV | DB25-D PRO | DM-1801 Pro |
-|---|---|---|---|---|---|---|---|
-| **OK** | Open or choose / save, make permanent | Green Menu key | Green Menu key | Green Menu key | Green Menu / OK key | Menu / OK key, or push the knob | Menu key |
-| **Back** | Back one level / Home | Red Back key | Red Back key | Red Back key | Red Back key | B/E key | Back key |
-| **Up**, **Down** | Move the focus / repeat | Arrow keys | Arrow keys | Arrow keys | Up and Down keys | None: turn the knob | Up and Down keys |
-| **\*** | Quick settings / lock or unlock the keys | **\*** | **\*** | **\*** | **\*** | P1 | **\*** |
-| **#** | Actions / Recent | **#** | **#** | **#** | **#** | P2 | **#** |
-| **0** to **9** | Number keys | Number keys | Number keys | Number keys | Number keys | None | Number keys |
-| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
-| **Talk target** | Talk target picker | Hold **#** | Hold **#** | Hold **#** | Hold **#** | Hold **P2** | Hold **#** |
-| **A/B** | Dual watch: the other channel / dual watch on or off | SK2 | SK2 | SK2 | SK2 | TONE/T.SEL | A/B key, SK2 |
-| **Power level** | Next power level / emergency (held 1.5 s) | SK3 | None | None | None | None | None |
-| **Previous zone**, **Next zone** | Step the zone on Home | P1, P2 | None | None | P1, P2 | None | Left, Right |
-| **VFO** | Between the channel and the VFO / copy the channel to the VFO | None | None | None | None | None | VFO/MR key |
-| **Volume** | Open the volume editor. Radios without a volume knob only | None: the knob | None: the knob | None: the knob | None: the knob | VOL/SQL | None: the knob |
-| **PTT** | Transmit | PTT | PTT | PTT | PTT | PTT on the microphone | PTT |
-| Channel knob | One step per click | Channel knob | Channel switch (16 positions) | Channel knob | Channel knob | Front knob | None: Up and Down |
+| Name in this manual | Job (press / hold) | DM-1701 | MD-380 | MD-UV380 | MD-2017 | DM-32UV | DB25-D PRO | DM-1801 Pro |
+|---|---|---|---|---|---|---|---|---|
+| **OK** | Open or choose / save, make permanent | Green Menu key | Green Menu key | Green Menu key | MENU key, or press the ring | Green Menu / OK key | Menu / OK key, or push the knob | Menu key |
+| **Back** | Back one level / Home | Red Back key | Red Back key | Red Back key | BACK key | Red Back key | B/E key | Back key |
+| **Up**, **Down** | Move the focus / repeat | Arrow keys | Arrow keys | Arrow keys | Ring up and down | Up and Down keys | None: turn the knob | Up and Down keys |
+| **\*** | Quick settings / lock or unlock the keys | **\*** | **\*** | **\*** | **\*** | **\*** | P1 | **\*** |
+| **#** | Actions / Recent | **#** | **#** | **#** | **#** | **#** | P2 | **#** |
+| **0** to **9** | Number keys | Number keys | Number keys | Number keys | Number keys | Number keys | None | Number keys |
+| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off | SK1 | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
+| **Talk target** | Talk target picker | Hold **#** | Hold **#** | Hold **#** | Hold **#** | Hold **#** | Hold **P2** | Hold **#** |
+| **A/B** | Dual watch: the other channel / dual watch on or off | SK2 | SK2 | SK2 | SK2 | SK2 | TONE/T.SEL | A/B key, SK2 |
+| **Power level** | Next power level / emergency (held 1.5 s) | SK3 | None | None | SK3; emergency: hold the orange top key | None | None | None |
+| **Previous zone**, **Next zone** | Step the zone on Home | P1, P2 | None | None | P1, P2 | P1, P2 | None | Left, Right |
+| **VFO** | Between the channel and the VFO / copy the channel to the VFO | None | None | None | None | None | None | VFO/MR key |
+| **Volume** | Open the volume editor. Radios without a volume knob only | None: the knob | None: the knob | None: the knob | None: the knob | None: the knob | VOL/SQL | None: the knob |
+| **PTT** | Transmit | PTT | PTT | PTT | PTT | PTT | PTT on the microphone | PTT |
+| Channel knob | One step per click | Channel knob | Channel switch (16 positions) | Channel knob | None: the ring | Channel knob | Front knob | None: Up and Down |
 
 These are the defaults. **Settings > Keys** can give other jobs to every key the menus don't need
 ([Settings](17-settings.md#keys-key-8)):
@@ -54,6 +55,7 @@ These are the defaults. **Settings > Keys** can give other jobs to every key the
 | DM-1701 | SK1, SK2, SK3, P1, P2 |
 | MD-380 | SK1, SK2 |
 | MD-UV380 | SK1, SK2 |
+| MD-2017 | SK1, SK2, SK3, P1, P2, the orange top key |
 | DM-32UV | SK1, SK2, and P1, P2 on Home |
 | DB25-D PRO | P3, TONE/T.SEL, and the microphone's P4, P5, P6 and P7 |
 | DM-1801 Pro | SK1, SK2, SOS, A/B, VFO/MR |
@@ -77,7 +79,7 @@ On a radio without a key for a job, the menus reach it:
 
 ## Dual watch on each radio
 
-[Dual watch](12-scan.md#dual-watch) listens on two channels, A and B. Every radio built today has one receiver, so
+[Dual watch](12-scan.md#dual-watch) listens on two channels, A and B. Every radio built today uses one receiver, so
 on every radio it is pseudo dual watch: the radio alternates between A and B. A call on one channel can be missed
 while the radio is on the other. A radio with two receivers would hear both and show a call on each at once. The UI is ready for that (`ui_svc_receivers()` above 1), but no radio reports two receivers
 yet, and the core doesn't use them.
@@ -87,6 +89,7 @@ yet, and the core doesn't use them.
 | DM-1701 | Pseudo, one receiver. The core's alternation between two channels of one zone is checked on air; the new dual watch (any zone, the VFO, the screens) is not yet | **\***, **7**, or hold **SK2** | **SK2** (a press), **#**, **1** |
 | MD-380 | Pseudo, one receiver. Not checked on air | **\***, **7**, or hold **SK2** | **SK2** (a press), **#**, **1** |
 | MD-UV380 | Pseudo, one receiver (one AT1846S for both bands). Not checked on air | **\***, **7**, or hold **SK2** | **SK2** (a press), **#**, **1** |
+| MD-2017 | Pseudo for now: the radio has a second receiver, which RadioFoundry keeps off. Not checked on air | **\***, **7**, or hold **SK2** | **SK2** (a press), **#**, **1** |
 | DM-32UV | Pseudo, one receiver. Not checked on air (scan isn't checked on this radio yet) | **\***, **7**, or hold **SK2** | **SK2** (a press), **#**, **1** |
 | DB25-D PRO | Pseudo, one receiver. Not checked on air. Its second BK4819 chip is a local oscillator for the receive chain, not a second receiver | Hold the **TONE/T.SEL** key | A press of **TONE/T.SEL** |
 | DM-1801 Pro | Pseudo, one receiver. Not checked on air | Hold the **A/B** key, **\***, **7**, or hold **SK2** | The **A/B** key or **SK2** (a press), **#**, **1** |
@@ -98,6 +101,8 @@ On both it and the DM-32UV, **Left** / **Right** step the zone in dual watch too
 
 A and B can be any channel of any zone, or the VFO ([how the core does it](../spec/radio-features.md#21-dual-watch)).
 Nothing about this dual watch has been checked on the air on any radio.
+
+The MD-2017 has a second receiver, which RadioFoundry keeps off for now.
 
 The AnyTone AT-D578UV has two receivers. When the other channel is FM, its second receiver stays on it, so dual watch
 hears both channels at once instead of in turn. When it is DMR, the second receiver watches it for a signal, and
@@ -132,6 +137,7 @@ of 16 (0 is mute), and `rfoundry_debug.py volume knob` gives the knob back (over
 | DM-1701 | Yes. The radio reads the knob and sets the audio gain itself, so the PC's level replaces the knob's until you send `knob` or restart the radio. It is not saved |
 | MD-380 | No. The knob works on the audio path directly; the radio answers "not supported" |
 | MD-UV380 | Yes, as on the DM-1701 (the same audio path). Not checked on a radio |
+| MD-2017 | Yes, as on the DM-1701. Not checked on a radio |
 | DM-32UV | No. The knob works on the audio amplifier directly; the radio answers "not supported" |
 | DB25-D PRO | Yes. There is no knob: the level is the radio's own volume setting, so the PC changes that setting and it is saved, as if you had set it on the radio. `knob` puts it back to the default (step 8) |
 
@@ -144,6 +150,7 @@ port and addresses its driver knows.
 |---|---|---|
 | DM-1701 | USB | Radio type 8 (10 on the other screen variant). qdmr's driver for the UV380 family |
 | MD-380 | USB | Radio type 7 |
+| MD-2017 | USB | Radio type 9. Not tried |
 | DM-32UV | Programming cable (no USB) | Can't program it directly. RadioFoundry keeps the codeplug 7 MB into the radio's data flash, so the addresses qdmr's driver uses land in the stock area, where RadioFoundry refuses writes. Edit the codeplug in qdmr, save it as YAML, and write it with `dm32_migrate.py restore --yaml FILE` ([Moving from stock DM-32UV firmware](19-moving-from-stock-dm32.md)), which adds the offset. The radio reports radio type 6 (MD-UV380) for now |
 | DB25-D PRO | Programming cable, K1 jack ([below](#programming-the-db25-d-pro-over-the-cable)) | Reports type 6. The codeplug sits at the DM-1701's addresses, so qdmr's MD-UV380 driver should work. Not tried |
 | DM-1801 Pro | Programming cable | Not listed |
@@ -467,6 +474,64 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
   FM and DMR voice on air are not yet: treat those as untested.
+
+## TYT MD-2017
+
+Covers the TYT MD-2017 and the Retevis RT82, with or without GPS. **In bring-up: FM and DMR voice work both ways on a
+radio; the rest is not checked.** It is the DM-1701's board design with a second receiver, a navigation ring instead of
+a channel knob, and more keys.
+
+### Installing on the MD-2017
+
+Follow [Installing](02-installing.md) with these values.
+
+| Item | MD-2017 |
+|---|---|
+| Stock firmware file | Any supported TYT or Retevis file. It gives the bootloader key and the voice codec |
+| Bootloader keys | Hold **PTT** and the orange top key while you turn the radio on (TYT's instructions; not checked) |
+| Bootloader USB device (Zadig) | "Digital Radio in USB mode" (0483:DF11), [driver steps](02-installing.md#windows-the-bootloader-driver) (assumed the same as the DM-1701's) |
+| Board name | `md2017` |
+
+### MD-2017 keys
+
+| Key | Role |
+|---|---|
+| MENU key, or a press on the ring | **OK** |
+| BACK key | **Back** |
+| Ring up and down | **Up**, **Down** |
+| Ring left and right | Left and right in the menus and editors |
+| SK1 (upper side key) | **Monitor** |
+| SK2 (middle side key) | **A/B** |
+| SK3 (lower side key) | **Power level** |
+| P1, P2 | **Previous zone**, **Next zone** |
+| Orange top key | Emergency, held, where the image has it; a press does nothing until you give it a job |
+| **PTT** | **PTT** |
+
+The side key order is not checked on a radio.
+
+### MD-2017 power levels
+
+Five levels as on the DM-1701: 250 mW, 500 mW, 1 W, 2.5 W and 5 W, not checked on a power meter. A channel without a power in the codeplug uses 1 W. The radio refuses to
+transmit without a valid factory calibration.
+
+### MD-2017 battery
+
+A 2-cell Li-ion pack, with the DM-1701's percentage curve, thresholds and voltage scale, unchecked on this radio.
+
+### MD-2017 power switch
+
+As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it turn off through the battery line.
+
+### MD-2017 display
+
+A 160 x 128 color screen, every row visible.
+
+### What the MD-2017 lacks
+
+- No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
+- The second receiver is off: dual watch alternates as on the other radios.
+- GPS only on the GPS models.
+- FM and DMR voice work both ways, and P25 and NXDN transmit. Treat every other function as untested.
 
 ## Baofeng DM-32UV
 
@@ -1171,7 +1236,6 @@ models it covers.
 | Radioddity GD-77 / GD-77S, TYT MD-760, Baofeng DM-1801 (2018-2021) / DM-860, RD-5R | In progress ([#181](https://github.com/radiofoundry/radiofoundry/pull/181)). 128x64 UI, keys, power, FM receive and DMR data work. Open: transmit, codec and update path on a radio (the DM-1801 v2 / DR-1801UV and the DM-1801 Pro are different hardware). |
 | AnyTone AT-D890UV, BTECH DA-7X2 / DA-7X2 PRO, BridgeCom Maverick / Maverick Pro | In progress ([#2009](https://github.com/radiofoundry/radiofoundry/pull/2009)). Partly tested on a radio. DA-7X2 (#639) and Maverick (#871) are the same radio. |
 | AnyTone AT-D168UV / AT-D168UV PRO, Radioddity GD-168 / GD-168 PRO | In progress ([#2129](https://github.com/radiofoundry/radiofoundry/pull/2129)). Partly tested on a radio. GD-168 (#743) is the same radio. |
-| TYT MD-2017 / Retevis RT82 | In progress ([#297](https://github.com/radiofoundry/radiofoundry/pull/297)). Builds on the UV380 family with the MD-2017's pins, keys, navigation ring and second AT1846S; second receiver rests. Open: every function on air. |
 | Radioddity DB40-D, Kydera CDR-700UV (mobile) | Planned. Hardware needed. Dual HR_C7000-class SoCs (A and B); follows the GD-88 port. |
 | AnyTone AT-D868UV (64 KB RAM) | Planned. Follows the AT-D878UV port; needs a build that fits 64 KB RAM. |
 | BTECH DMR-6X2 / DMR-6X2 PRO, Alinco DJ-MD5, Radioddity GD-AT10G | Planned. Follows the AT-D878UV port. |

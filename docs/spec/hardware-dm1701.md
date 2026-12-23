@@ -363,7 +363,7 @@ generate false PTT events when their bias is removed, so keep PA13 high during r
 
 | Item | Value |
 |---|---|
-| Count | one AT1846S covers both bands on the DM-1701 / RT84 / MD-UV380 (the MD-2017 has two, see 17) |
+| Count | one AT1846S covers both bands on the DM-1701 / RT84 / MD-UV380 (the MD-2017 has two) |
 | Bus | I2C3 hardware (PA8 SCL, PC9 SDA), 400 kHz, fast mode duty 2 |
 | 7-bit address | 0x2E (the datasheet address with SEN high; 0x71 if SEN were low). Shifted 8-bit form 0x5C |
 | Write | address+W, register, data high byte, data low byte |
@@ -1858,27 +1858,28 @@ USB gotchas found on the DM-1701:
 
 ## 17. Variants
 
-Build variants: DM1701, RT84, MDUV380, MDUV380_10W_PLUS. The MD-2017 is not built: its pins are not defined.
+Build variants: DM1701, RT84, MDUV380, MDUV380_10W_PLUS, MD2017. The MD-2017 has its own pins, keys and second
+AT1846S (`boards/md2017`, `UVF_PINS_MD2017` in `boards/uv380_family/pins.h`).
 
-| Aspect | DM-1701 | RT84 | MD-UV380 / UV390 5 W | MD-UV380 / UV390 10 W | MD-2017 (partial code only) |
-|---|---|---|---|---|---|
-| Visible LCD rows | 120 (8-row offset) | 128 | 128 | 128 | 128 |
-| LCD type source | sec. reg 3 byte 0x1D, DM-1701 table (9.2) | as DM-1701 (unverified) | sec. reg 3 byte 0x1D, MD-UV380 table, always RGB | as MD-UV380 | fixed: type 3, RGB |
-| Keypad matrix | 10.1 DM-1701 table | same as DM-1701 | 10.1 MD-UV380 table | as MD-UV380 | different (P1/P2 on row 1, up/down on row 2) |
-| Side keys on row 2 | D5 top orange, D6 side 2, D7 side 1 | same | D7 side 1, D6 side 2, no orange | same | D5 trackball press, D7 side 2, extra orange button on its own GPIO (active low) |
-| Navigation | rotary encoder | rotary encoder | rotary encoder | rotary encoder | trackball (4 direction pulse inputs) |
-| PA band select / backlight | PC6 / PD8 | PC6 / PD8 | PC6 / PD8 | **PD8 / PC6 (swapped)** | as MD-UV380 (unverified) |
-| Battery ADC divisor | 37.5 | 37.5 | 40.3 | 40.3 | 37.5 (unverified) |
-| Volume pot range | 29..2075, break 318 | as DM-1701 | 22..2070 / 309 (RT3S 23..2020 / 317) | 19..2054 / 308 | 32..2048 / 321 |
-| Max power | 5 W | 5 W | 5 W (a 10 W radio can be forced by setting) | 10 W | |
-| Power fractions | 7, 12.1 DM-1701 rows | same | 5 W rows | 10 W rows | |
-| AT1846S count | 1 | 1 | 1 | 1 | 2 (two independent receivers) |
-| DFU key | DM-1701 key | DM-1701 key (unverified) | MD-UV380 key | MD-UV380 key | MD-UV380 key |
-| 10 W identification | n/a | n/a | none: the label ([hardware-mduv380.md](hardware-mduv380.md) 13) | | |
-| Soft volume (volume shown on screen) | yes | yes | yes | yes | no |
+| Aspect | DM-1701 | RT84 | MD-UV380 / UV390 5 W | MD-UV380 / UV390 10 W |
+|---|---|---|---|---|
+| Visible LCD rows | 120 (8-row offset) | 128 | 128 | 128 |
+| LCD type source | sec. reg 3 byte 0x1D, DM-1701 table (9.2) | as DM-1701 (unverified) | sec. reg 3 byte 0x1D, MD-UV380 table, always RGB | as MD-UV380 |
+| Keypad matrix | 10.1 DM-1701 table | same as DM-1701 | 10.1 MD-UV380 table | as MD-UV380 |
+| Side keys on row 2 | D5 top orange, D6 side 2, D7 side 1 | same | D7 side 1, D6 side 2, no orange | same |
+| Navigation | rotary encoder | rotary encoder | rotary encoder | rotary encoder |
+| PA band select / backlight | PC6 / PD8 | PC6 / PD8 | PC6 / PD8 | **PD8 / PC6 (swapped)** |
+| Battery ADC divisor | 37.5 | 37.5 | 40.3 | 40.3 |
+| Volume pot range | 29..2075, break 318 | as DM-1701 | 22..2070 / 309 (RT3S 23..2020 / 317) | 19..2054 / 308 |
+| Max power | 5 W | 5 W | 5 W (a 10 W radio can be forced by setting) | 10 W |
+| Power fractions | 7, 12.1 DM-1701 rows | same | 5 W rows | 10 W rows |
+| AT1846S count | 1 | 1 | 1 | 1 |
+| DFU key | DM-1701 key | DM-1701 key (unverified) | MD-UV380 key | MD-UV380 key |
+| 10 W identification | n/a | n/a | none: the label ([hardware-mduv380.md](hardware-mduv380.md) 13) | |
+| Soft volume (volume shown on screen) | yes | yes | yes | yes |
 
-Everything else (MCU pins for RF, HR_C6000, AT1846S, SPI flash, USB, clocks, flash layout, codec address) is the same
-across the family.
+Everything else (MCU pins for RF, HR_C6000, AT1846S, SPI flash, USB, clocks, flash layout, codec address) is the same on
+these radios.
 
 ---
 

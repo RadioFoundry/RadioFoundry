@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The HR_C6000's two MCU ports on the Cortex-M radios with one: the configuration port bit-banged on four GPIO lines of
-// one port, and the voice port on an SPI peripheral with its own chip select (docs/spec/modem-hrc6000.md 1, 1.1).
+// The HR_C6000's two MCU ports on the Cortex-M radios with one: the configuration port bit-banged on four GPIO lines
+// (the clock can be on a port of its own), and the voice port on an SPI peripheral with its own chip select
+// (docs/spec/modem-hrc6000.md 1, 1.1).
 // hrc_bus.c gives the hrc_bus_t the chip driver runs on, over the platform's lines and SPI (hrc_port.h). Both transfers
 // mask interrupts up to the RTOS syscall level, where the chip's own interrupts run, so a modem ISR never lands inside
 // one: safe from tasks and those ISRs.
@@ -14,8 +15,9 @@
 #include "modem/hrc_common/hrc.h"
 
 typedef struct hrc_ports_cfg {
-	hrc_gpio_t *port;	// the configuration port's four lines
-	uint16_t cs, clk, mosi, miso;	// pin masks on port (MOSI: MCU to chip)
+	hrc_gpio_t *port;	// the configuration port's select and data lines
+	hrc_gpio_t *clk_port;	// its clock's: port again on most radios
+	uint16_t cs, clk, mosi, miso;	// pin masks (MOSI: MCU to chip)
 	hrc_spi_t *voice_spi;	// voice port: SPI master, clock idle high, data on the first edge
 	uint8_t voice_br;	// its clock: the SPI's kernel clock / 2^(br + 1)
 	hrc_gpio_t *voice_cs_port;

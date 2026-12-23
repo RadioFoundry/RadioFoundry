@@ -66,7 +66,7 @@
 // The configuration port on PE2-PE5 and the voice port on SPI1 (PB3-PB5, chip select PD7): mode 2 at PCLK2 / 16 =
 // 4.5 MHz, the other HR_C6000 radios' rate (unverified on this radio)
 static const hrc_ports_cfg_t modem_cfg = {
-	.port = GPIOE,
+	.port = GPIOE, .clk_port = GPIOE,
 	.cs = PIN_MASK(PIN_C6000_CS), .clk = PIN_MASK(PIN_C6000_CLK), .mosi = PIN_MASK(PIN_C6000_MOSI),
 	.miso = PIN_MASK(PIN_C6000_MISO),
 	.voice_spi = SPI1, .voice_br = 3,
