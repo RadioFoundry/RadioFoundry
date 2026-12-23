@@ -528,10 +528,11 @@ test("a preset with a language too big for the radio: only the languages nobody 
 });
 
 // A radio with a second chip, its page left while the second one was in its loader: the first chip's loader passes the
-// cable, so what answers is the second chip's. complete: the second chip has firmware (else an install stopped part way)
+// cable, so what answers is the second chip's. state: "loader"; "unconfigured", left before the loader got its settings;
+// "answered", its bootloader took the page's answer and the load broke off. complete: the second chip has firmware (else an install stopped part way)
 const UPDATE_TILE = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"))["flash.task.update.text"];
 const TWO = RADIOS.find((r) => r.flash.backend === "c7000-stub" && r.flash.second);
-async function leftInSecond(t, hash, { complete = true } = {}) {
+async function leftInSecond(t, hash, { complete = true, state = "loader" } = {}) {
 	let r = null;
 	const powerOn = FakeC7000.prototype.powerOn;
 	FakeC7000.prototype.powerOn = function () { r = this; return powerOn.call(this); };
@@ -551,8 +552,11 @@ async function leftInSecond(t, hash, { complete = true } = {}) {
 	await main.passTo(C.boards[second].stub_board.bridge);
 	const s = new Stub(r.stream, { log });
 	await s.waitForRom(3000);
-	await s.loadThroughRom(stubFor(C, second, image), load);
-	await s.configure(C.boards[second].stub_board, ledFor(C, second));
+	if (state === "answered") await r.stream.write(new Uint8Array([0x02, 0x14, 0x00, 0x03]));	// its load broke off right after
+	else {
+		await s.loadThroughRom(stubFor(C, second, image), load);
+		if (state === "loader") await s.configure(C.boards[second].stub_board, ledFor(C, second));
+	}
 	if (complete) r.progmem.fill(0x5A, C.app_start, C.app_start + 0x1000);
 	else r.progmem.fill(0xFF, C.app_start, C.app_start + 0x1000);
 	r.events.length = 0;
@@ -593,4 +597,13 @@ test("Install after the page was left with the second chip in its loader: the fi
 	assert.equal(r.stubCfg.board, C.boards[first].stub_board.id);
 	assert.equal(p.find("Restart Radio").length, 0);
 	assert.ok(p.find("Continue").length);
+});
+
+test("Update with the second chip's loader left before it got its settings: still named, by the UART it listens on", async (t) => {
+	const { p, r } = await leftInSecond(t, `#sim=${TWO.id}`, { state: "unconfigured" });
+	await p.press(UPDATE_TILE);
+	await p.press("Connect", 1500);
+	await p.until(/loader is still running/, 15000);
+	assert.match(p.text(), new RegExp(TWO.name));
+	assert.ok(r.events.includes("pass exit"));
 });

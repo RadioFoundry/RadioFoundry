@@ -141,7 +141,8 @@ requests don't overflow A's FIFO), sends B to its BL2 and loads the stub into B.
 the same rate. A B image from before that sends 5 % fast, and the tool takes its acks with bit 7 set. When the tool is
 done with B, after `--boot reset` or on an error, it sends the exit sequence `7E E7 81 18` alone with quiet before and
 after ([rx2-link.md](../docs/spec/rx2-link.md) 4.1). A's stub then answers again, and the tool restarts A. `--attach`
-takes a B still in a stub from an earlier run.
+takes a B still in a stub from an earlier run. A load into B that broke off goes on at the next run without a new
+greeting, and nothing is configured or written until the stub's settings show that it runs on B.
 
 `--via-bridge` takes the older route, for work on B's firmware: RadioFoundry on A bridges the cable (`DL_CMD_RX2`), and
 A restarts by itself after the exit sequence. That route takes no `--rfoundry-enter` and no `--baud`.

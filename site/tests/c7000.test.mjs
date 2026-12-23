@@ -249,6 +249,32 @@ test("a clock that can't be measured is an error, never a guess", async (t) => {
 	assert.equal(s.configured, null, "nothing configured from a guess");
 });
 
+test("GD-88 receiver B: a load that broke off after B took the answer goes in at the next try, without a greeting", async (t) => {
+	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88", clock: 36e6 });
+	t.after(() => r.stop());
+	const main = await mainStub(r);
+	const bridge = C.boards.gd88b.stub_board.bridge, image = stubFor(C, "gd88b", stubs.image);
+	assert.equal(await main.listensOn(), 0, "the first SoC's loader");
+	await main.passTo(bridge);
+	let s = new Stub(r.stream, { log: quiet });
+	assert.equal(await s.tookAnswer(image, stubs.load), false, "B's BL2 before the answer: no block is taken");
+	await main.passExit();
+	await main.passTo(bridge);
+	await s.waitForRom(3000);
+	await r.stream.write(new Uint8Array([0x02, 0x14, 0x00, 0x03]));	// the answer, then nothing more
+	await sleep(50);
+	assert.equal(r.state, "romload");
+	assert.ok(await main.passExit());
+	await main.passTo(bridge);
+	s = new Stub(r.stream, { log: quiet });
+	await assert.rejects(s.waitForRom(500), /did not answer/, "it greets no more");
+	assert.equal(await s.attach(), null);
+	assert.equal(await s.tookAnswer(image, stubs.load), true);
+	await s.loadThroughRom(image, stubs.load, () => {}, { answered: true });
+	assert.ok(equal(r.loaded.subarray(0, image.length), image), "the whole loader, block 0 once");
+	assert.equal(await s.listensOn(), C.boards.gd88b.stub_board.uart, "it runs on B");
+});
+
 test("PASS ends on the exit sequence alone, with quiet around it", async (t) => {
 	const { r } = await radio("rfoundry", { rx2: true, board: "GD-88" });
 	t.after(() => r.stop());

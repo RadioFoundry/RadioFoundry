@@ -1211,10 +1211,11 @@ class Radio:
                 continue
         return info
 
-    def start(self, wait=120, stub=None, load=LOAD_ADDR, slow=False, board=None):
+    def start(self, wait=120, stub=None, load=LOAD_ADDR, slow=False, board=None, taken=False):
         """Boot a stub through the serial boot ROM at power-on, written to and started at load (the DB25-D's first
         stage answers the same way). Default: the universal stub at 0x10000, which copies itself to its run address;
-        a position-dependent stub (--legacy-stub, --stub FILE) must be linked for `load` (--load-base)."""
+        a position-dependent stub (--legacy-stub, --stub FILE) must be linked for `load` (--load-base). taken: the
+        answer was taken already (took_answer), so no greeting comes."""
         stub = univ_for_board(stub_univ_image(), C7_BOARDS.get(board)) if stub is None else stub
         if univ_layout(stub):
             check_univ_load(stub, load)
@@ -1224,7 +1225,7 @@ class Radio:
         stub += b"\xFF" * (-len(stub) % BLOCK)
         self.stub_base = load
         self.slow = slow
-        answered = self.wait_for_radio(wait, slow)
+        answered = taken or self.wait_for_radio(wait, slow)
         if not answered:
             self.port.write(ROM_REPLY)
         # the ROM's reply to it isn't needed; an echo shows the cable loops back. After --slow-cable the NAKs of the answers
@@ -1701,12 +1702,39 @@ class Radio:
         if not heard:
             try:
                 self.hello(retries=2)           # a lost reply would leave start() waiting for a greeting that never comes
-                self.log("the second SoC's stub from an earlier run answers: using it")
-                return True
             except DumpError:
                 pass
+            else:
+                self.check_second(board)
+                self.log("the second SoC's stub from an earlier run answers: using it")
+                return True
+            stub = univ_for_board(stub_univ_image(), C7_BOARDS[board]) if stub is None else stub
+            if self.took_answer(stub, load):
+                self.log("the second SoC's BL2 still waits for the stub from an earlier run")
+                self.start(wait, stub, load, board=board, taken=True)
+                self.check_second(board)
+                return False
         self.start(wait, stub, load, board=board)
+        self.check_second(board)
         return False
+
+    def took_answer(self, stub, load):
+        """Whether the second SoC's BL2 took the answer in an earlier run whose load then broke off: it waits for blocks
+        and greets no more, and acknowledges block 0 of the stub. A block only goes to RAM."""
+        frame = rom_cmd(0x18, load.to_bytes(4, "big") + b"\x00\x00\x00\x40" + stub[:BLOCK])
+        for _ in range(2):
+            self.flush_input()
+            self.send(frame)
+            if self.rom_ack(frame, 0.5)[0]:
+                return True
+        return False
+
+    def check_second(self, board):
+        """The stub that answers must run on the second SoC: its settings block names the UART it listens on"""
+        block = self.peek(self.v6["run"] + 0x80, UCFG_UART - 0x80 + 4) if self.v6 else b""
+        if block[:4] != b"UCFG" or int.from_bytes(block[UCFG_UART - 0x80:], "little") != C7_BOARDS[board]["uart"]:
+            raise DumpError("the stub that answers does not run on the radio's second SoC: nothing was written. Switch the "
+                            "radio off and on, then try again")
 
     def pass_exit(self):
         """Give the cable back to the main SoC's stub (stub/PROTOCOL.md, pass-through): the exit sequence alone, quiet
@@ -3283,7 +3311,8 @@ class FakePass:
     the rx2 STUB frame sends B's RadioFoundry to its BL2 (FakeRadio's boot ROM). The exit sequence ends PASS:
     A answers 05 + 1 and its own requests again. A has no version for older stubs to test: PASS refused is status 0B."""
 
-    def __init__(self, b, has_pass=True, b_in_stub=False, t_hz=36e6):
+    def __init__(self, b, has_pass=True, b_in_stub=False, t_hz=36e6, b_took=False):
+        self.b_took = b_took                # B's BL2 took the answer in an earlier run: it greets no more
         self.t_hz = t_hz                    # the APB clock, which timer 2 counts
         self.b = b                          # SoC B: a FakeRadio, silent until it gets STUB
         self.b.out.clear()
@@ -3321,7 +3350,7 @@ class FakePass:
             elif not self.b_up and data[:2] == b"\xA5\x5A":
                 assert data == rx2_frame(RX2_STUB, data[4], RX2_STUB_MAGIC.to_bytes(4, "little")), data.hex()
                 self.b_up = True
-                if not self.b.running:
+                if not self.b.running and not self.b_took:
                     self.b.out += b"\x02\x24\x00\x03" * 2       # the BL2 greets again and again
             else:
                 self.b.write(data)
@@ -4155,14 +4184,40 @@ def self_test():
         check(late <= {mhz, None}, "clock %d MHz: every request late by another amount (%s)" % (mhz, late))
     check(clock_mhz(clock_samples(36, 3, lambda i: 0.001, lambda i: 0.003)) is None, "clock: too few samples")
     fp = FakePass(FakeRadio(images), b_in_stub=True)
+    fp.b.loaded += pb
     fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     r = Radio(fp, log=quiet)
-    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is True and not fp.b.loaded, "PASS: B's stub from an earlier run is used")
+    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is True and fp.b.loaded == pb, "PASS: B's stub from an earlier run is used")
     fp = FakePass(FakeRadio(images, silent={1}), b_in_stub=True)    # the first HELLO's reply lost on the way
+    fp.b.loaded += pb
     fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     r = Radio(fp, log=quiet)
-    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is True and not fp.b.loaded,
+    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is True and fp.b.loaded == pb,
           "PASS: B's stub from an earlier run is used when its first HELLO reply is lost")
+    # A stub that answers but listens on another UART (the main SoC's): refused, nothing configured
+    fp = FakePass(FakeRadio(images), b_in_stub=True)
+    fp.b.loaded += univ_for_board(univ, C7_BOARDS["gd88"])
+    fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+    try:
+        Radio(fp, log=quiet).pass_start("gd88b", 2, None, LOAD_ADDR)
+        check(False, "PASS: another SoC's stub is refused")
+    except DumpError as e:
+        check("second SoC" in str(e) and not fp.b.configs, "PASS: another SoC's stub is refused (%s)" % e)
+    # B's BL2 took the answer in an earlier run whose load broke off: no greeting, the blocks go in at once
+    b = FakeRadio(images, stub_len=(len(univ) + BLOCK - 1) // BLOCK * BLOCK)
+    b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+    step, first = b.step, []
+
+    def step_again():                           # block 0 comes twice: a write to the same RAM
+        if not b.running and len(b.loaded) == BLOCK and b.inb[:2] == b"\x02\x18" and not first:
+            first.append(1)
+            b.loaded.clear()
+        return step()
+    b.step = step_again
+    fp = FakePass(b, b_took=True)
+    r, t0 = Radio(fp, log=quiet), time.monotonic()
+    check(r.pass_start("gd88b", 20, None, LOAD_ADDR) is False and b.running and bytes(b.loaded[:len(pb)]) == pb
+          and time.monotonic() - t0 < 10, "PASS: B's BL2 that took the answer before gets the blocks without a greeting")
     fp = FakePass(FakeRadio(images), has_pass=False)
     r = Radio(fp, log=quiet)
     try:

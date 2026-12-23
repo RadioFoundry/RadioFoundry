@@ -290,18 +290,21 @@ async function backToFirst(c, stub, board) {
 	if (!ended || !(await main.attach())) throw new StubError("the first chip's loader did not take the cable back: turn the radio off and on");
 	return main;
 }
-const secondLeft = (stub) => {
+const runsOn = async (stub, board) => (await stub.listensOn()) === C().boards[board].stub_board.uart;
+const secondLeft = async (stub) => {
 	const board = bridged() ? null : flash().second?.board;
-	return board && stub.v6?.board === C().boards[board].stub_board.id ? board : null;
+	return board && (await runsOn(stub, board)) ? board : null;
 };
 
 // The loader an earlier visit left running on this programming cable, for a page that doesn't know the radio yet: the
-// {card, board} it serves by the id in its HELLO (a second SoC's: the radio it is part of), {card: null} when the loader
-// doesn't say, or null when none answers. Only HELLO is sent
+// {card, board} it serves by the UART it listens on (a second SoC's: the radio it is part of) or the id in its HELLO,
+// {card: null} when the loader doesn't say, or null when none answers. Nothing is written
 export async function leftRunning(stream, radios, boards) {
 	const stub = new Stub(stream);
 	if (!(await stub.attach())) return null;
-	const at = stub.v6?.board ? Object.keys(boards).find((id) => boards[id].stub_board?.id === stub.v6.board) : null;
+	const uart = await stub.listensOn(), ids = Object.keys(boards);
+	const at = (uart && ids.find((id) => boards[id].stub_board?.bridge && boards[id].stub_board.uart === uart))
+		|| (stub.v6?.board ? ids.find((id) => boards[id].stub_board?.id === stub.v6.board) : null);
 	for (const card of at ? radios : []) {
 		if (card.flash.board === at || card.flash.second?.board === at) return { card, board: card.flash.board };
 		if ((card.variant_boards || []).some((v) => v.id === at)) return { card, board: at };
@@ -315,7 +318,7 @@ export async function adoptLeft(stream, portInfo) {
 	const c = session();
 	let stub = mkStub();
 	if (!(await stub.attach())) throw keyedError("flash.c7.write.lost");
-	const board = secondLeft(stub);
+	const board = await secondLeft(stub);
 	if (board) stub = await backToFirst(c, stub, board);
 	stub.romEntry = romEntry(C(), boardId());
 	return { committed: (await stub.committed(C().app_start)) && !c.secondStopped };
@@ -549,11 +552,11 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		try {
 			let stub = mkStub();
 			if (await stub.attach()) {
-				const second = secondLeft(stub);
+				const second = await secondLeft(stub);
 				if (second) stub = await backToFirst(c, stub, second);
 				// a second chip's: the stub that answers is the first chip's (left by an earlier visit), unless it is the
 				// second chip's own, reached through a pass that is still on
-				if (bridged() && stub.v6?.board !== C().boards[boardId()].stub_board.id) return await passThrough(stub);
+				if (bridged() && !(await runsOn(stub, boardId()))) return await passThrough(stub);
 				if (bridged()) {
 					c.passing = true;
 					await stub.passRate();	// a fresh stream starts at 115200: back to the UARTs' rate
@@ -631,11 +634,13 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	};
 
 	// The first SoC's stub (main) passes the cable to the second, whose RadioFoundry starts its BL2; that takes the
-	// stub as the boot ROM would. A second SoC still in a stub from an earlier visit answers at once instead
+	// stub as the boot ROM would. A second SoC still in a stub from an earlier visit answers at once instead, and a BL2
+	// that took the answer in an earlier try takes the blocks at once
 	const passThrough = async (main) => {
 		show({ led: "off", screen: "loader" }, h("p", { class: "c7-big" }, t("flash.second.bridge.asking")));
 		c.main = main;
 		const stub = mkStub();
+		let answered = false;
 		try {
 			await main.passTo(C().boards[boardId()].stub_board.bridge);
 			c.passing = true;
@@ -646,7 +651,9 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 					c.how = "attach";
 					return ready(t("flash.c7.connect.found_stub"), stub);
 				}
-				await stub.waitForRom(S().fakeC7 ? 3000 : BRIDGE_ROM_WAIT);
+				answered = await stub.tookAnswer(await boardStub(), (await stubs()).load);
+				if (answered) c.log.add("the second chip's bootloader was still waiting for the loader from an earlier try");
+				else await stub.waitForRom(S().fakeC7 ? 3000 : BRIDGE_ROM_WAIT);
 			}
 		} catch (e) {
 			await endPass({ restart: false });
@@ -655,7 +662,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			return act(button(t("flash.c7.connect.try_again"), () => find(), { primary: true }),
 				toIap && button(t("flash.iap.none.update_mode"), toIap, { quiet: true }));
 		}
-		await load(stub, { bridge: true });
+		await load(stub, { bridge: true, answered });
 	};
 
 	// A radio with a stock console or an update mode that is not RadioFoundry: the original firmware answers its debug console
@@ -944,6 +951,9 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		show({ led: "wait", screen }, h("p", { class: "c7-big" }, h("b", {}, how)), h("p", { class: "muted" }, t("flash.c7.connect.checking")));
 		try {
 			const led = boardLed();
+			// a radio with two chips: the loader must run on the one whose firmware goes in, or nothing is configured or written
+			if (bridged() ? !(await runsOn(st, boardId())) : await secondLeft(st))
+				throw new StubError("the loader that answers runs on the radio's other chip: nothing was written. Turn the radio off and on, then try again");
 			// the radio's profile, checked before any write, and its protected regions, which every write checks
 			await st.configure({ ...C().boards[boardId()].stub_board, protect: C().boards[boardId()].protect || [],
 				rom_entry: romEntry(C(), boardId()) }, led);

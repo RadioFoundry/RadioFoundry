@@ -503,6 +503,7 @@ export class FakeC7000 {
 	}
 
 	powerOff() {
+		this.secondIn = null;
 		this.cablePower = false;
 		this.state = "off";
 		this.bridgeUp = false;
@@ -647,7 +648,11 @@ export class FakeC7000 {
 			this.cableBoot(300);
 			return 0;
 		}
-		if (op === 0x18) this.loaded = concat(this.loaded, payload.subarray(8));
+		if (op === 0x18) {			// each block goes to its address: a repeated one lands where it was
+			if (!this.loaded.length) this.romBase = u32be(payload, 0);
+			const at = u32be(payload, 0) - this.romBase;
+			this.loaded = concat(this.loaded.subarray(0, at), payload.subarray(8), this.loaded.subarray(at + payload.length - 8));
+		}
 		else this.startStub("stub (boot ROM)");
 		this.send(new Uint8Array(this.faults.romNak ? [0x02, 0x0A, 0x00, 0x03]
 			: this.faults.romAckHigh ? [0x82, 0x05, 0x80, 0x03] : [0x02, 0x05, 0x00, 0x03]));
@@ -734,6 +739,8 @@ export class FakeC7000 {
 	// The exit sequence during PASS: the first SoC's stub has the cable again
 	endPass() {
 		this.passUp = false;
+		// the second SoC keeps what it was in: its stub, or its BL2 waiting for blocks once it took an answer
+		this.secondIn = ["stub", "romload"].includes(this.state) ? [this.state, this.loaded, this.stubCfg] : null;
 		this.events.push("pass exit");
 		if (this.state === "off") return;
 		this.swapSecond(false);
@@ -1047,6 +1054,8 @@ export class FakeC7000 {
 		else if (op === 0x02) {
 			const a = u32be(p, 0), n = (p[4] << 8) | p[5];
 			const now = (-Math.floor(performance.now() * this.clock / 1000)) >>> 0;
+			const run = univ ? u32le(this.loaded, 0xB8) : 0;
+			if (univ && a >= run && a + n <= run + this.loaded.length) return this.reply(OK, this.loaded.slice(a - run, a - run + n)), 1;	// the stub's own image
 			this.reply(OK, a === TIMER2_VALUE ? le32(now) : n === 4 && this.ram.has(a) ? le32(this.ram.get(a)) : new Uint8Array(n));
 		} else if (op === 0x03) {
 			if (u32be(p, 0) === WDT_EN && u32le(p, 4) === 0) this.events.push("wdt-off");
@@ -1074,6 +1083,7 @@ export class FakeC7000 {
 			this.swapSecond(true);
 			this.events.push("pass");
 			this.state = "passed";
+			if (this.secondIn) [this.state, this.loaded, this.stubCfg] = this.secondIn;
 		} else if (op === 0x05) {
 			const m = mem(u32be(p, 0), p[4], p[5]);
 			const txn = (p[6] << 8) | p[7], rxn = (p[8] << 8) | p[9], tx = p.subarray(10, 10 + txn);

@@ -597,6 +597,26 @@ export class Stub {
 		}
 	}
 
+	// A second SoC's BL2 that took the page's answer in an earlier try, and whose load then broke off, waits for blocks
+	// and greets no more. Whether one does: block 0 of the loader is acknowledged. A block only goes to RAM
+	async tookAnswer(image, load) {
+		const frame = romCmd(0x18, concat(be32(load), new Uint8Array([0, 0, 0, 0x40]), image.subarray(0, ROM_BLOCK)));
+		for (let i = 0; i < 2; i++) {
+			this.s.clear();
+			await this.s.write(frame);
+			if ((await this.romAck(frame, 500)).ok) return true;
+		}
+		return false;
+	}
+
+	// The UART this loader listens on, from the settings block in its RAM: which of a radio's two SoCs it runs on
+	// (univForBoard names the second one's). 0: any of them; null: an older loader, or a block that can't be read
+	async listensOn() {
+		if (!this.v6) return null;
+		const b = await this.peek(this.v6.run + 0x80, UCFG_UART - 0x80 + 4);
+		return String.fromCharCode(...b.subarray(0, 4)) === "UCFG" ? u32le(b, UCFG_UART - 0x80) : null;
+	}
+
 	// What failed in the boot ROM load, with the bytes received, the cable and the ways out (the page offers the radio's
 	// factory update mode next to Try Again: c7000ui.js factoryWay)
 	romError(what, got) {
