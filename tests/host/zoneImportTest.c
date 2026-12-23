@@ -560,7 +560,7 @@ static void test_contact_choice(void)
 		k.timeslot = 2;
 		k.scope = 0;
 		CHECK(codeplug_set_contact(2, &k));
-		if (wrong) {// every scope wrong, the timeslots as they were (a tool that knows no scope left them)
+		if (wrong) {	// every scope wrong, the timeslots as they were (a tool that knows no scope left them)
 			for (unsigned n = 0; n < 3; n++) {
 				uint8_t *b = &sim_flash_data[FL + 0x87620u + 24u * n];
 
@@ -589,6 +589,32 @@ static void test_contact_choice(void)
 		CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK && codeplug_zone(r.zone, &z));
 		CHECK(codeplug_channel(z.channels[0], &ch) && codeplug_contact(ch.contact, &c));
 		CHECK((c.scope & CONTACT_SCOPE_DMR) && ch.contact == (first == 1 ? 2 : 1));
+	}
+	// Nobody has the timeslot asked for: the first match's stays, whatever the scopes, and the scope decides only
+	// between the contacts with that one. Slot 1: TS1, slot 2: no override, slot 3: TS1
+	static const struct { uint8_t scope[3]; uint16_t want; } others[] = {
+		{ { 0, 0, 0 }, 1 },
+		{ { 0, CONTACT_SCOPE_DMR, 0 }, 1 },
+		{ { CONTACT_SCOPE_NXDN, 0, CONTACT_SCOPE_NXDN }, 1 },
+		{ { 0, CONTACT_SCOPE_DMR, CONTACT_SCOPE_DMR }, 3 },
+	};
+
+	for (unsigned i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+		fresh();
+		with_zones();
+		for (unsigned n = 0; n < 3; n++) {
+			contact_t k = contact("Mine", 91, CONTACT_GROUP);
+
+			k.timeslot = n == 1 ? 0 : 1;
+			CHECK(codeplug_set_contact((uint16_t)(n + 1u), &k));
+			uint8_t *b = &sim_flash_data[FL + 0x87620u + 24u * n];
+
+			b[0x15] = others[i].scope[n];
+			b[0x16] = b[0x15] != 0 ? (uint8_t)storage_crc32(0, &b[0x10], 6) : 0;
+		}
+		CHECK(zone_import_zone(recbuf, len, 1, imports, &r) == ZI_OK && codeplug_zone(r.zone, &z));
+		CHECK(codeplug_channel(z.channels[0], &ch) && ch.contact == others[i].want);
+		CHECK(codeplug_contact(ch.contact, &c) && c.timeslot == 1);
 	}
 	// None here: added for DMR, its timeslot kept
 	fresh();

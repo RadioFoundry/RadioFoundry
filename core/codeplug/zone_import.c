@@ -141,7 +141,7 @@ static int mark_needed(void)
 typedef struct {
 	uint16_t free_slots[ZS_CONTACTS_MAX];
 	int free_count;
-	uint8_t best[ZS_CONTACTS_MAX];	// how well contact_index[k] fits
+	uint8_t took[ZS_CONTACTS_MAX];	// what contact_index[k] is: its timeslot override << 4, its scope's rank
 } map_scan_t;
 
 static bool map_one(uint16_t index, const contact_t *have, void *ctx)
@@ -157,12 +157,13 @@ static bool map_one(uint16_t index, const contact_t *have, void *ctx)
 	}
 	for (int k = 0; k < rec.contacts; k++) {
 		if (needed[k] && zsContactAt(&rec, k, &c) && (c.id == have->id) && (c.type == have->type)) {
-			// A call depends on the timeslot, so that comes first; the scope only decides between equal ones
-			uint8_t fit = (uint8_t)(1 + ((c.timeslot == have->timeslot) ? 4 : 0) +
-						codeplug_scope_rank(have->scope, needed[k], CODEPLUG_SYSTEM_NONE));
+			// A call depends on the timeslot, so the scope has no part in choosing it: the record's when a
+			// contact has it, else the first match's. The scope decides between contacts with that one
+			uint8_t slot = m->took[k] >> 4, rank = codeplug_scope_rank(have->scope, needed[k], CODEPLUG_SYSTEM_NONE);
 
-			if (fit > m->best[k]) {
-				m->best[k] = fit;
+			if (contact_index[k] == 0 || (have->timeslot == c.timeslot && slot != c.timeslot) ||
+			    (have->timeslot == slot && rank > (m->took[k] & 0x0Fu))) {
+				m->took[k] = (uint8_t)(have->timeslot << 4 | rank);
 				contact_index[k] = index;
 			}
 		}
@@ -171,7 +172,8 @@ static bool map_one(uint16_t index, const contact_t *have, void *ctx)
 }
 
 // Every contact the imported channels need mapped to one here: matched by ID and type, best with the same timeslot (the
-// user's name kept), else added in the lowest free slots, for the modes of the channels that use it. One pass over the contact records (up to 24 KB of flash)
+// user's name kept), else added in the lowest free slots, for the modes of the channels that use it. One pass over the
+// contact records (up to 24 KB of flash)
 static zone_import_status_t map_contacts(zone_import_result_t *res)
 {
 	memset(contact_index, 0, sizeof(contact_index));

@@ -178,7 +178,7 @@ the scope:
 |---|---|
 | Saving a P25 or NXDN channel from the VFO or a mode chosen for now (`codeplug_contact_find_index`) | Number and call type; the first |
 | A typed or picked DMR target, and saving it to the channel (`codeplug_contact_find_target`) | Number and call type; of several, the first with a timeslot override, else the first |
-| Importing a shared zone (`zone_import.c`) | Number and call type, then the same timeslot. The scope only decides between contacts equal in all three |
+| Importing a shared zone (`zone_import.c`) | Number and call type, then the shared contact's timeslot, or the first match's when no contact has that one. The scope only decides between contacts equal in all three |
 
 The worst a wrong scope can do is show another contact's name for the same number, or the number alone, and leave a contact
 out of a filtered list.
