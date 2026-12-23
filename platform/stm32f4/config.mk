@@ -6,5 +6,6 @@ CONFIG_FAULT_TRACE ?= n
 # The 16x32 font is for panels 240 px and wider; these radios have 160 px panels
 CONFIG_FONT_XL ?= n
 # Link time optimization on our sources (about 17 KB smaller): the images no longer hold their features without it.
-# LTO=0 builds the plain way
+# LTO=0 builds the plain way. LTO_3P takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along: 3 to 4 KB more
 LTO ?= 1
+LTO_3P ?= 1
