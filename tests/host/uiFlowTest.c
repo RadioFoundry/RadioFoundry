@@ -1877,6 +1877,8 @@ static const flow_t flows_k[] = {
 	  1, false },
 	{ "S a P25 caller's contact is for P25", "dlmode:p25 p25rx:3101234,7 ctx", "ok",
 	  "screen=contactedit shows=3101234 shows=Private shows=P25 hides=Timeslot", 1, false },
+	{ "S a P25 caller's actions: PTT talks as the channel does", "dlmode:p25 p25rx:3101234,7 ctx", "wait:100",
+	  "screen=actions focusid=0", 0, false },
 	{ "S a P25 caller saved", "dlmode:p25 p25rx:3101234,7 ctx ok", "long:ok",
 	  "screen=actions shows=In_contacts writes=1 ctscope=2", 1, true },
 	{ "S an NXDN caller's contact is for NXDN", "dlmode:nxdn nxdnrx:1234,7 ctx", "ok long:ok", "writes=1 ctscope=4", 2,
