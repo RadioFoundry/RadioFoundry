@@ -109,7 +109,9 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   detail line ends in "Private" or "Group". The word is the cue, not a color: the privacy (encryption) marker is
   "Priv" in blue, and a private call is not encrypted.
 - A P25 or NXDN caller is named by the private contact with their ID, on Home ("Joe Smith → TG 7") and in dual watch
-  ("Joe Smith TG 7"), else shown as the ID. The DMR ID database is not asked: P25 and NXDN IDs are assigned separately.
+  ("Joe Smith TG 7"), else shown as the ID. A P25 channel with caller names from the ID database set
+  ([p25-codeplug.md](p25-codeplug.md) 2.4) asks the DMR ID database next. NXDN never does: its IDs are assigned
+  separately.
   A unit call's dual watch pane shows the caller alone, because the call can be to another radio.
 - NXDN Home shows an ENC marker with the caller and destination when a scrambled call plays. It shows "Encrypted: not played" when
   the radio receives an encrypted call and holds its audio.

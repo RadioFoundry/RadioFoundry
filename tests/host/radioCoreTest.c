@@ -8976,6 +8976,62 @@ static void test_p25_dual(void)
 #endif
 #endif
 
+// One P25 call from unit src to talk group 77 on NAC 293, start to end: the caller's name while it was on
+static void p25_call_name(uint32_t src, char name[CODEPLUG_NAME_LEN + 1])
+{
+	far_begin(P25_NAC_DEFAULT, src, false, 77);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(600);
+	CHECK(sm.view.state == RS_RX && sm.view.p25.src == src);
+	memcpy(name, RADIO_AIR_SRC_NAME(&sm.view), CODEPLUG_NAME_LEN + 1);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+}
+
+// A P25 caller not in the contacts (p25-codeplug.md 2.4): named from the DMR ID database on a stored channel with the
+// option set, never without it, a contact first either way
+static void test_p25_caller_iddb(void)
+{
+	char name[CODEPLUG_NAME_LEN + 1];
+
+	setup_codeplug_p25();
+	add(3, "P25 RID", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { P25_NAC_DEFAULT, P25_NAC_DEFAULT, P25_SQUELCH_NORMAL, false },
+					  .unit_id = 1234567, .target = 77 };
+	added_contact = (contact_t){ "Pat P25", 1001, CONTACT_PRIVATE, 0 };
+	start();
+	p25_defaults();
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.channel_number == 3 && sm.view.ch.kind == CODEPLUG_KIND_P25 && radio_p25_running());
+
+	// The option off (the default): an ID in the database stays a bare ID, and the database isn't asked
+	uint32_t iddb0 = iddb_lookups;
+	p25_call_name(9995555, name);
+	CHECK(name[0] == '\0' && iddb_lookups == iddb0);
+
+	// On: the same caller named from the database, cut to a contact name's length, looked up once for the call
+	stored_p25[3].conv.caller_iddb = true;
+	req(RREQ_ZONE_POS, 0);		// away and back: the channel's parameters read again
+	run(100);
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	p25_call_name(9995555, name);
+	CHECK(strcmp(name, "QD9XYZ Robert Lo") == 0 && iddb_lookups == iddb0 + 1);
+	// A contact still comes first, and the database isn't asked for it
+	p25_call_name(1001, name);
+	CHECK(strcmp(name, "Pat P25") == 0 && iddb_lookups == iddb0 + 1);
+	// An ID in neither: no name, one lookup
+	p25_call_name(1002, name);
+	CHECK(name[0] == '\0' && iddb_lookups == iddb0 + 2);
+
+	memset(&added_contact, 0, sizeof(added_contact));
+	stored_p25[3] = (p25_conv_cfg_t){ 0 };
+}
+
 // A P25 conventional channel in the codeplug (kind 2, docs/spec/p25-codeplug.md 2): the radio runs it on its own
 // parameters, the debug link's unit ID overrides for a session, and it is parked where the board can't carry P25
 static void test_p25_stored(void)
@@ -10403,6 +10459,9 @@ static void test_p25(void)
 #endif
 	test_p25_rx();
 	test_p25_stored();
+#if CONFIG_DMR
+	test_p25_caller_iddb();
+#endif
 #if CONFIG_SCAN
 	test_p25_scan();
 #if CONFIG_DUAL_WATCH

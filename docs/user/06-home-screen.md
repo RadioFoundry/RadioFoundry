@@ -61,7 +61,10 @@ A call that the radio hears but doesn't play shows why. The reasons are "Other T
 listen to), "Encrypted: not played" and "No codec: voice off". Hold **Monitor** to hear a call on another talkgroup.
 
 During a P25 or NXDN call, Home shows the caller's name when their ID is a private contact in the codeplug, and the ID
-when it isn't. The DMR ID database isn't used, because P25 and NXDN IDs are assigned separately from DMR IDs.
+when it isn't. On a P25 channel with **Caller names from the ID database** turned on in the codeplug editor, a caller
+who isn't a contact is looked up in the DMR ID database next. Turn it on only for a system whose users transmit with
+their RadioID DMR ID as their unit ID. The option is off by default, because on other P25 systems the same number can
+belong to someone else. NXDN never uses the DMR ID database, because NXDN IDs are assigned separately from DMR IDs.
 
 On FM, the activity region shows "Receiving" while the squelch is open, or "Squelch open" (monitor).
 

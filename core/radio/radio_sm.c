@@ -44,6 +44,7 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
+#include "p25/p25_codeplug.h"	// a channel's caller name option (p25-codeplug.md 2)
 #endif
 #if CONFIG_IMBE
 #include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
@@ -7184,9 +7185,25 @@ static bool air_running(void)
 	return on;
 }
 
+#if CONFIG_P25 && CONFIG_DMR
+// The P25 channel running asks the DMR ID database for callers not in the contacts (p25-codeplug.md 2): a stored
+// conventional channel with the option set. Off everywhere else, as on NXDN, whose unit IDs are numbered apart from
+// DMR's, and on P25 systems whose unit IDs aren't RadioID's
+static bool air_caller_iddb(const radio_sm_t *sm)
+{
+#if CONFIG_NXDN
+	if (nxdn_now(sm)) {
+		return false;
+	}
+#endif
+	p25_conv_cfg_t cc;
+	return p25_conv_load(air_number(sm), &sm->view.ch, &cc) && cc.conv.caller_iddb;
+}
+#endif
+
 // The caller's name on P25 and NXDN (#1141): its private contact in the codeplug, the contacts these modes' talk
-// groups come from. Looked up once per caller ID (a contact search reads flash). Not the DMR ID database: P25 and NXDN
-// IDs are numbered apart from DMR's. True when the name changed
+// groups come from, then on a P25 channel that allows it the DMR ID database. Looked up once per caller ID (a search
+// reads flash). True when the name changed
 static bool air_name(radio_sm_t *sm, uint32_t src)
 {
 	if (src == sm->air_name_id) {
@@ -7198,6 +7215,14 @@ static bool air_name(radio_sm_t *sm, uint32_t src)
 	if (src != 0 && codeplug_contact_find(src, false, &c)) {
 		memcpy(name, c.name, sizeof(name));
 	}
+#if CONFIG_P25 && CONFIG_DMR
+	else if (src != 0 && air_caller_iddb(sm)) {
+		char text[DMR_IDDB_TEXT_MAX + 1];
+		if (dmr_iddb_lookup(src, text, sizeof(text))) {
+			memcpy(name, text, CODEPLUG_NAME_LEN);	// "callsign name ...", cut as DMR's (find_name)
+		}
+	}
+#endif
 	if (strcmp(name, RADIO_AIR_SRC_NAME(&sm->view)) == 0) {
 		return false;
 	}
