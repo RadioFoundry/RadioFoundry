@@ -116,7 +116,7 @@ const screenNow = () => {
 
 export function init(context) {
 	ctx = { ...context, next: () => chainNext(context), back: (n = 1) => chainBack(context, n) };
-	routes = makeStockRoutes({ S, ctx, C, boardId, session, busy, loader: iap, fill: (el, ...p) => fill(el, ...p), stubImage: boardStub,
+	routes = makeStockRoutes({ S, ctx, C, boardId, session, busy: (on) => { holdBack(on); return busy(on); }, loader: iap, fill: (el, ...p) => fill(el, ...p), stubImage: boardStub,
 		cableBanner: () => cableBanner(), reopen: async () => { await dropC7(); return openCable(); } });
 }
 
@@ -152,7 +152,8 @@ const boardStub = async () => stubFor(C(), boardId(), (await stubs()).image);
 let wake = null;
 const leaving = (e) => { e.preventDefault(); e.returnValue = ""; };
 // The nav bar's Back while a write runs: a step drawn behind the write could start a second one
-const holdBack = (on) => { if (S().navBack) S().navBack.disabled = on; };
+// (nor between two receivers written in update mode)
+const holdBack = (on) => { if (S().navBack) S().navBack.disabled = on || !!S().c7?.oneWritten; };
 
 async function busy(on) {
 	// a write under way holds the browser's Back button even while no bar moves (an erase that reports nothing until
@@ -188,6 +189,8 @@ function session() {
 const CHAIN = ["write", "connect", "check", "write2", "done"];
 // [red, green, ms] steps, repeated: the LEDs in turn at 2 Hz
 const ALT_LED = [[255, 0, 250], [0, 255, 250]];
+// one receiver of two written, the other one not yet: over the cable (S.chain) or in update mode (iapui.js iapBothView)
+const halfInstalled = () => (!!S().chain && S().chain.stage !== "write") || !!S().c7?.oneWritten;
 const inChain = (...stages) => !!S().chain && ctx.stepName?.() === "write" && stages.includes(S().chain.stage);
 // the second chip's part of a chain: nothing waits for a click that the page can decide
 const secondPart = () => !!S().radio.second_of && !!S().chain;
@@ -2270,7 +2273,11 @@ async function bringChannels(c, status, left) {
 		const r = await ctx.whileWriting(() => m.writeConverted(tr, Object.values(S().data.radios), conv, {
 			ask: async (now) => {
 				prog.el.remove();
+				S().writing = false;	// nothing is written while the user decides
+				holdBack(false);
 				const yes = await ask(now);
+				S().writing = true;
+				holdBack(true);
 				S().forward(null);
 				if (yes) box.append(prog.el);
 				return yes;
@@ -2572,8 +2579,8 @@ register({
 	// through update mode nothing is read or backed up: the check step only chooses the codec
 	stepLabel: (step, task) => (task !== "backup" && step === "done" ? "c7_done" : step === "check" && S().c7 && viaIap() ? "codec" : step),
 	// the second chip's install follows the first's in the same step: no Back into the first chip's steps from there
-	noBack: () => !!S().chain && S().chain.stage !== "write",
-	halfInstalled: () => (!!S().chain && S().chain.stage !== "write") || !!S().c7?.oneWritten,
+	noBack: () => halfInstalled(),
+	halfInstalled: () => halfInstalled(),
 	views: { restart: restartView, connect: connectView, check: checkView, write: writeView, done: doneView, backup: backupView, restore: restoreView },
 	recovery: { first: "fix", stock: "restore", reach: "flash.help.c7_reach", stockText: "flash.help.fix.stock_c7",
 		// the factory update mode: a reinstall that needs nothing to answer on the cable but the radio's own loader. stuck:

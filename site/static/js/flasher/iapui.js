@@ -648,12 +648,12 @@ export function makeStockRoutes(host) {
 					onPage: (k, n) => { if (k > 0) ctx.flashMark(started, "first_byte"); prog.set(k, n, t("flash.iap.page", { done: k, total: n })); } });
 				ctx.flashMark(started, "last_byte");
 				ctx.flashFinished(started);
+				c.oneWritten = i === 0;	// until the second one is written too, Start Over asks and Back waits
 				await busy(false);
 				careful.hidden = true;
 				mark(p, "done", t("flash.both.done"));
 				fill(p.body);
 				if (left()) return;
-				c.oneWritten = i === 0;	// Start Over asks until the second one is written too
 				if (i === 0) return open(1);
 				finish();
 			} catch (e) {
@@ -687,7 +687,6 @@ export function makeStockRoutes(host) {
 		}
 
 		mark(parts[1], "waiting", t("flash.both.waiting"));
-		c.oneWritten = false;
 		open(0);
 		return box;
 	}

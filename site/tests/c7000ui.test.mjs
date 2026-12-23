@@ -2076,3 +2076,22 @@ test("Start Over while a restart is confirmed: the next session keeps its cable 
 	assert.equal(forwards.length, n);
 	assert.doesNotMatch(box.textContent, /restarted into normal mode/);
 });
+
+test("between two receivers written in update mode: Start Over asks and Back is gone, also after the step is drawn again", async () => {
+	const { backendOf } = await import("../static/js/flasher/backends.js");
+	const { state } = twoChipHost({ second: false });
+	const b = backendOf(state.radio);
+	state.chain = null;
+	assert.ok(!b.halfInstalled() && !b.noBack());
+	state.c7.oneWritten = true;
+	assert.ok(b.halfInstalled() && b.noBack());
+	state.c7 = null;
+	assert.ok(!b.halfInstalled() && !b.noBack());
+	for (const stage of ["connect", "check"]) {
+		state.chain = { stage };
+		assert.ok(b.halfInstalled() && b.noBack(), stage);
+	}
+	state.chain = { stage: "write" };
+	assert.ok(!b.halfInstalled());
+	state.chain = null;
+});

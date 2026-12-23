@@ -137,7 +137,7 @@ test("every write to the radio is marked as running, whichever way it goes", () 
 
 test("between two receivers written in update mode, Start Over asks", () => {
 	const iap = readFileSync(new URL("../static/js/flasher/iapui.js", import.meta.url), "utf8");
-	assert.match(iap, /c\.oneWritten = i === 0;[^\n]*\n\s+if \(i === 0\) return open\(1\);\s+finish\(\);/);
+	assert.match(iap, /c\.oneWritten = i === 0;[^\n]*\n\s+await busy\(false\);[\s\S]{0,160}if \(left\(\)\) return;\s+if \(i === 0\) return open\(1\);/);
 	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
-	assert.match(c7, /halfInstalled: \(\) => .*S\(\)\.c7\?\.oneWritten/);
+	assert.match(c7, /const halfInstalled = \(\) => .*S\(\)\.c7\?\.oneWritten/);
 });

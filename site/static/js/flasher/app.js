@@ -2370,6 +2370,7 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 				// the next step talks to RadioFoundry again: it has to be back first
 				prog.set(0, 1, t("flash.backup.restarting"));
 				if (!await waitForRFoundry()) {
+					stopBars();	// nothing runs any more
 					status.append(notice([t(noScreen() ? "flash.backup.not_back_noscreen" : "flash.backup.not_back"), t(offKey(S.radio))].join(" "), "action"));
 					return;
 				}
@@ -2567,7 +2568,7 @@ async function prepareStorage(box) {
 		if (st?.region === "foreign") {
 			const line = notice(t("flash.storage.preparing"));
 			box.append(line);
-			const ok = await link.storageClaim();
+			const ok = await whileWriting(() => link.storageClaim());
 			line.replaceWith(notice(t(ok ? "flash.storage.done" : "flash.storage.failed"), ok ? "ok" : "bad"));
 			if (!ok) return;
 			st = await link.storageInfo();
@@ -2585,7 +2586,7 @@ async function claimRange(link, st) {
 	try {
 		st = st === undefined ? await link.storageInfo() : st;
 		if (st?.region !== "ours" || !st.rangeForeign) return;
-		diag.note("storage range claim", { done: await link.storageClaim() });
+		diag.note("storage range claim", { done: await whileWriting(() => link.storageClaim()) });
 	} catch (e) {
 		diag.error("flash/claim range", e);
 	}
