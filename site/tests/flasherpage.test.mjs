@@ -107,7 +107,7 @@ test("a radio that answers something else: the trail a report sends has the firs
 	const p = await openPage("#update", { radio: { answer: () => new Uint8Array([0x15, 0x02, 0x31, 0x38]) } });
 	diag.reset();
 	await p.press("Connect", 300);
-	await p.until(/Something answered on this port, but not RadioFoundry/);
+	await p.until(/Something answered on this port, but not RadioFoundry/, 25000);	// a loader left running is asked for first, about 7 s
 	const lines = diag.trail(200).map((l) => diag.scrub(l)).filter((l) => / no answer \{/.test(l));
 	assert.equal(lines.length, 1);
 	const why = JSON.parse(lines[0].slice(lines[0].indexOf("{")));

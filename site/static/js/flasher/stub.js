@@ -221,8 +221,8 @@ const BURST_GAP = 15, GROUP_QUIET = 300, GARBLED_MIN = 2, GARBLED_APART = [25, 3
 export const ROM_REPEAT = 30, ROM_REPEAT_AFTER = 150;
 // How long a wait for a quiet line lasts at most, in ms (Stub.drain)
 // quiet: how long the line must be silent after a damaged frame before a read asks again, by the tries in a row that
-// failed. A stream can stall for over a second and go on; bytes that come late would pass for the next answer
-export const limits = { drain: 8000, quiet: [1500, 3000] };
+// failed. A stream can stall for seconds and go on; bytes that come late would pass for the next answer
+export const limits = { drain: 8000, quiet: [1500, 3000, 5000] };
 // memory: SSI base, the GPIO chip select (the data flash's is PTA18), size. A radio's data memory is either the SPI NOR
 // flash (q128) or an SPI NAND on the same bus and chip select (nand): the universal stub reads the NAND's 2 KB pages
 // without their spare bytes, two to a 4 KB sector, when a read or checksum request carries NAND_FLAG and the stub was
@@ -942,20 +942,17 @@ export class Stub {
 	async request(op, payload = new Uint8Array(0), { retries = this.retries, timeout = 1000 } = {}) {
 		const frame = concat(new Uint8Array([0x02, op, payload.length >> 8, payload.length & 0xFF, sum8(payload), 0x03]), payload);
 		let why = "";
+		let late = false;	// a reply broke off in its body: the rest may still come, and spoil the next answer
 		for (let attempt = 0; attempt <= retries; attempt++) {
-			let late = false;	// a reply came in part: the rest may still come
 			this.s.clear();
 			await this.s.write(frame);
 			const hdr = await this.readExact(6, timeout);
-			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) {
-				why = `no or malformed reply header, ${this.came(hdr)}`;
-				late = hdr.length > 0;
-			}
+			if (hdr.length !== 6 || hdr[0] !== 0x02 || hdr[5] !== 0x03) why = `no or malformed reply header, ${this.came(hdr)}`;
 			else {
 				const n = (hdr[2] << 8) | hdr[3];
 				const body = await this.readExact(n, 500 + n * 0.2);
-				late = body.length !== n;
-				if (late) why = `reply short (${body.length} of ${n} bytes)`;
+				late ||= body.length !== n;
+				if (body.length !== n) why = `reply short (${body.length} of ${n} bytes)`;
 				else if (sum8(body) !== hdr[4]) why = "reply checksum";
 				else if (hdr[1] === OK) return body;
 				else if (hdr[1] === BADSUM) why = "the radio saw a bad request checksum";

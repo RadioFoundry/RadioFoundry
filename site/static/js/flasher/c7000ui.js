@@ -339,8 +339,15 @@ async function askSecond(c, main) {
 async function restartAll() {
 	const c = S().c7;
 	c.stub.resetSent = false;
+	// an earlier check whose cable didn't come back: this loader hears nothing until it does
+	if (otherChip() && c.passing && !(await endPass())) throw new StubError(NO_CABLE_BACK);
 	if (otherChip() && c.second !== "complete" && await c.stub.committed(C().app_start)) {
-		c.stub = await askSecond(c, c.stub);
+		const st = c.stub;
+		try {
+			c.stub = await askSecond(c, st);
+		} finally {
+			if (c.stream) c.stub ||= st;	// asking makes loader objects of its own: this one is still the session's
+		}
 		c.stub.resetSent = false;
 		if (c.second !== "complete") throw new StubError("the second chip's firmware is not confirmed, so the radio was not restarted");
 	}
@@ -474,7 +481,9 @@ async function openCable(any = false) {
 	// in (the radio may be off or on its original firmware: the connect step finds out)
 	const known = any ? null : await knownRadioPort(CABLES, (p) => answersAs().includes(p.board));
 	const granted = any || known ? [] : await grantedPorts(CABLES);
-	const port = known?.port || (granted.length === 1 ? granted[0] : await choosePort(any ? {} : { filters: CABLES }));
+	const again = known?.port || (granted.length === 1 ? granted[0] : null);
+	const port = again || await choosePort(any ? {} : { filters: CABLES });
+	if (!again) newCable();
 	c.portInfo = port.getInfo();
 	ctx.useAdapter?.(fromSerialInfo(c.portInfo));
 	c.stream = known?.stream || await SerialStream.open(port);
@@ -483,8 +492,12 @@ async function openCable(any = false) {
 
 // The update task's connection: the cable it opened and RadioFoundry's answer on it. The connect step goes on from there
 // without asking for the port again
+// Another radio may be on a cable just chosen, except within one installation of both chips
+const newCable = () => { if (!S().chain) S().secondOurs = false; };
+
 export function adoptCable(stream, portInfo, probe) {
 	const c = session();
+	newCable();
 	c.stream = stream;
 	c.portInfo = portInfo;
 	c.rfoundry = probe;
@@ -503,6 +516,7 @@ const fill = (el, ...parts) => el.replaceChildren(...parts.filter(Boolean));
 // The cable's port again after its device went away mid-install (Stub.reconnect), no chooser: each try takes the next
 // granted port it can be, and Stub.reconnect keeps the one where this radio's loader answers. Throws until it is back
 async function reopenCable(c) {
+	c.second = null;	// another connection: the second chip is asked again
 	if (S().fakeC7) return (c.stream = S().fakeC7.stream);
 	c.cablePort ??= c.stream?.port;		// the radio's own, not another one a try opened
 	const ports = await returnedPorts(CABLES, { port: c.cablePort, info: c.portInfo || {} });
@@ -1165,12 +1179,11 @@ function refusedNotice() {
 // Never a radio whose application's start sector reads blank (an install stopped part way), nor one whose state can't
 // be read (fails closed), nor one whose second chip has no complete firmware: false then, nothing sent
 async function restartRadio() {
-	if (S().c7.stub) {
-		try {
-			await restartAll();
-		} catch (e) {
-			return false;	// refused, or the state could not be read: nothing sent
-		}
+	if (!S().c7.stub) return false;		// no loader, nothing restarted
+	try {
+		await restartAll();
+	} catch (e) {
+		return false;	// refused, or the state could not be read: nothing sent
 	}
 	await dropC7();
 	return true;
@@ -1220,17 +1233,24 @@ export function connectView() {
 // ---------------------------------------------------------------------------------------------------------------
 // check: back up, find out what is installed, decide the codec
 
+// The slot this browser kept for a board this one takes its codec from
+async function keptDonorSlot() {
+	let slot = null;
+	for (const id of c7.codecDonors(C(), boardId())) slot ||= await getBlob(store("slot", id));
+	return slot;
+}
+
+// Whether an install gets its codec without the program memory, by the rules of decide: from the radio's codec slot, or
+// from one this browser kept
+async function codecKnown(slot) {
+	return !!(await c7.decide(C(), boardId(), { slotInFlash: (await c7.parseSlot(C(), boardId(), slot)) ? slot : null,
+		donorSlot: await keptDonorSlot(), savedSlot: await getBlob(store("slot")) }));
+}
+
 // The factory calibration, from what was read already where it can be, else read by itself. c.calCopies: the bundle
 // parts it gives; c.calFound: whether a copy is the calibration. A data flash radio's is the page the stock codeplug area
 // names (c.calArea keeps that area for a backup without the whole data memory); a NAND radio's are the two sectors its
 // profile names, each a copy when it starts with the profile's magic.
-// Whether an install gets its codec without the program memory: from the radio's codec slot, or one this browser kept
-async function codecKnown(slot) {
-	if (await c7.parseSlot(C(), boardId(), slot)) return true;
-	for (const id of [boardId(), ...c7.codecDonors(C(), boardId())]) if (await getBlob(store("slot", id))) return true;
-	return false;
-}
-
 async function readCalibration(c, prog) {
 	const progress = (d, n) => prog.set(d, n, t("flash.c7.check.cal"));
 	const lay = calLayout();
@@ -1454,6 +1474,8 @@ export function checkView() {
 			// firmware that an installation left incomplete is no backup worth stopping a repair for: it is read only when the
 			// codec is known from nowhere else, and a read that fails doesn't end the step. Never the original firmware
 			const half = want.progmem && !skipFirmware && !original && !(await st.committed(C().app_start));
+			// a repair goes on past a read that failed only while the loader still answers, never past a lost cable
+			const goesOn = async () => half && !left.signal.aborted && !c.stream?.lost && !!(await st.attach({ retries: 2 }).catch(() => null)) && !left.signal.aborted;
 			if (half) {
 				c.slot = await st.dump("progmem", lay.slot[0], lay.slot[1], { signal: left.signal, onRetry: retrying, progress: bar(t("flash.c7.check.slot")) });
 				skipFirmware = await codecKnown(c.slot);
@@ -1469,7 +1491,7 @@ export function checkView() {
 						c.rate = s.wire / Math.max(0.5, (performance.now() - t0) / 1000);
 					} });
 				} catch (e) {
-					if (left.signal.aborted || !(half || reading?.signal.aborted)) throw e;
+					if (left.signal.aborted || !(reading?.signal.aborted || await goesOn())) throw e;
 					skipFirmware = true;	// stopped by the user, or incomplete and unreadable: on to the stock file
 					if (reading?.signal.aborted) c.skippedFirmware = true;
 					diag.note(reading?.signal.aborted ? "firmware read stopped for the stock file" : "incomplete firmware not read");
@@ -1503,7 +1525,7 @@ export function checkView() {
 				try {
 					await readCalibration(c, prog);
 				} catch (e) {
-					if (!half || left.signal.aborted) throw e;
+					if (!(await goesOn())) throw e;
 					calFailed = e;
 					c.log.add(`the calibration was not read: ${e.message}`);
 				}
@@ -1561,8 +1583,7 @@ export function checkView() {
 		const movedSlot = slotInFlash ? null : (await upgradeSlot(C(), boardId(), c.slot)) || (saved ? await upgradeSlot(C(), boardId(), saved) : null);
 		// a board that runs another board's codec (a second SoC, the main SoC's): the slot this browser kept for that board, from its
 		// own install moments ago, goes on as it is, so the user gives no file for it
-		let donorSlot = null;
-		for (const id of c7.codecDonors(C(), boardId())) donorSlot ||= await getBlob(store("slot", id));
+		const donorSlot = await keptDonorSlot();
 		c.decision = await c7.decide(C(), boardId(), { slotInFlash, movedSlot, donorSlot, savedSlot: saved, flashCodec: c.analysis.codec,
 			fileCodec: c.fileCodec, allowNone: S().c7none });
 		const d = c.decision;
@@ -1943,9 +1964,14 @@ function writeOne() {
 		try {
 			await restartAll();	// read from the radio first: never a restart without firmware
 		} catch (e) {
-			if (!c.stub.resetSent) {
+			if (!c.stub?.resetSent) {
 				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
 				await busy(false);
+				if (c.second === "stopped") {	// verified, but the radio must stay on for the second chip's installation
+					fill(status, notice(t("flash.c7.write.ok", { written: c.result.written, same: c.result.same }), "ok"), refusedNotice());
+					S().forward(refusedRestartActions()[0]);
+					return;
+				}
 				fill(status, notice(t("flash.stub.verified_no_restart"), "ok"));
 				S().forward(button(t("flash.c7.connect.continue"), () => ctx.next(), { primary: true }));
 				return;
@@ -2202,6 +2228,7 @@ function backupDoneView() {
 	const go = (task) => async () => {
 		await dropC7();	// the next task opens the port itself
 		S().c7 = null;
+		S().secondOurs = false;	// the next radio on the cable may be another one
 		S().task = task;
 		S().step = 0;
 		ctx.render();
@@ -2384,19 +2411,22 @@ export function restoreView() {
 		try {
 			await restartAll();	// read from the radio first: never a restart without firmware
 		} catch (e) {
-			if (!c.stub.resetSent) {
+			if (!c.stub?.resetSent) {
 				c.log.add(`the radio was not restarted: ${ctx.errorText(e)}`);
 				restarted = false;
 			}
 		}
 		if (restarted) await dropC7();
+		const second = !restarted && c.second === "stopped";	// the radio must stay on for the second chip's installation
 		// what was written and what was not, in words: a square left "unchanged" on the map alone reads as skipped
 		const slotKept = slotState.same > 0 && !slotState.todo && pm.subarray(slot0, slot1).some((b) => b !== 0xFF);
 		// not restarted: verified all the same, the radio switched off and on by hand (as an install)
-		fill(status, h("div", { class: "notice ok" }, h("p", {}, t(restarted ? "flash.c7.restore.done" : "flash.stub.verified_no_restart")),
+		fill(status, h("div", { class: "notice ok" }, h("p", {}, second ? t("flash.c7.write.verified") : t(restarted ? "flash.c7.restore.done" : "flash.stub.verified_no_restart")),
 				h("p", { class: "small" }, t("flash.c7.restore.counts", { written: res.written, same: res.same })),
 				slotKept ? h("p", { class: "small" }, t("flash.c7.restore.slot_same")) : null),
+			second ? refusedNotice() : null,
 			S().bundle.parts.get("c7000-data") ? notice(t("flash.c7.restore.data_note"), "info") : null);
+		if (second) S().forward(refusedRestartActions()[0]);
 		await busy(false);
 	}, { primary: true });
 	out.append(panel(t("flash.c7.restore.title"), h("div", { class: "c7-grid" },
