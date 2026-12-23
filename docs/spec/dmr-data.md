@@ -626,8 +626,7 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
 - A modem that clears the CRC-9 bits (`hal_dmr_modem_t.clears_crc9`) flags a block that failed its FEC instead,
   but it flags good blocks too. A flagged block is placed by its serial number, never over a good one, and stays until
   the next one for its place. The CRC-32 decides once every place is filled. A selective ACK asks for the missing blocks
-  and the flagged ones. If the CRC-32 still fails after a second retry, a NACK: a block taken for good may be the bad
-  one.
+  and the flagged ones. The third time the CRC-32 fails, a NACK: a block taken for good may be the bad one.
 - The CRC-32 decides once every block has a place. A failure with blocks bad or missing: a selective ACK with their
   flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP and N(S)).
   Every block good and the CRC-32 wrong: a NACK (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before

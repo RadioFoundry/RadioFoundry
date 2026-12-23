@@ -642,7 +642,9 @@ static void testMixedBlockRates(void)
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 5, DMR_TYPE_RATE_3_4, 0, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
 	dmrBurst_t small = { .dataType = DMR_TYPE_RATE_1_2, .length = 12, .payload = { 0, 0, 0x12 } };
 	CHECK(n == 2 && feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&small) == DMR_DATA_RX_NACK);
-	// Too long for us at its rate: dropped without an answer
+	// Too long for us at its rate: dropped without an answer, noise at a rate that would fit or not
+	dmrBurst_t noise12 = small;
+	noise12.flags = DMR_BURST_FLAG_RX_CRC_ERROR;
 	bursts[0].payload[8] = (bursts[0].payload[8] & 0x80) | 45;
 	for (unsigned crc = 0; crc <= 0xFFFF; crc++)
 	{
@@ -652,6 +654,21 @@ static void testMixedBlockRates(void)
 	}
 	bursts[1].flags = 0;
 	CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_ERROR);
+	CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise12) == DMR_DATA_RX_NONE);
+	CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_ERROR);
+	// Lost twice, then bad the first time it comes: that block alone is asked for again
+	for (int t = 0; t < 3; t++)
+	{
+		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 2, t == 0, (t == 0) ? 0 : 1ULL << 2, 0, bursts,
+									DMR_DATA_MAX_BURSTS);
+		if (t == 0) { memmove(&bursts[3], &bursts[4], (size_t)(--n - 3) * sizeof(bursts[0])); }
+		bursts[1].payload[7] ^= (t == 2) ? 0x40 : 0;
+		bursts[1].flags = (t == 2) ? DMR_BURST_FLAG_RX_CRC_ERROR : 0;
+		dmrDataRxResult_t r = feed(bursts, (t == 1) ? 1 : n);
+		CHECK(((t == 2) ? r : dmrDataRxConfirmedEnd()) == DMR_DATA_RX_RETRY);
+		dmrDataRxRetryFlags(flags);
+		CHECK(flags[0] == 0xFB);
+	}
 	dmrDataSetClearedBitsRepair(false);
 }
 

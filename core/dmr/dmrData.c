@@ -1472,7 +1472,7 @@ static struct
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
 	bool ignored;						// and some at a rate that isn't the packet's
-	uint8_t retries;					// selective retries of the held packet so far
+	uint8_t failures;					// CRC-32 failures of the held packet so far
 	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
 	dmrDataPrivacyHeader_t privacy;		// the first try's privacy header (a retry's says the same)
@@ -1500,11 +1500,11 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 		cnf.padOctets = p->padOctets;
 		cnf.good = 0;
 		cnf.filled = 0;
+		cnf.failures = 0;
 		memset(&cnf.privacy, 0, sizeof(cnf.privacy));
 	}
 	cnf.held = true;
 	cnf.retry = retry;
-	cnf.retries = retry ? (cnf.retries + 1) : 0;
 	cnf.unmatched = !p->firstTry && !retry;
 	cnf.arrived = 0;
 	cnf.ignored = false;
@@ -1537,7 +1537,7 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 			rxDecrypt(p);
 			return DMR_DATA_RX_PACKET;
 		}
-		if (clearedBitsOn && (cnf.retries >= 2))
+		if (clearedBitsOn && (++cnf.failures > 2))
 		{
 			cnf.held = false;// that modem flags good blocks: one it took for good may be the bad one
 			return DMR_DATA_RX_NACK;
@@ -1548,9 +1548,9 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
-	if (cnf.ignored && (cnf.arrived == 0) && ((cnf.good & (cnf.good - 1)) == 0))
+	if (cnf.ignored && ((cnf.good == 0) || ((cnf.arrived == 0) && ((cnf.good & (cnf.good - 1)) == 0))))
 	{
-		// Nothing at a rate we can take: the one good block held was noise, or the packet is too long for us
+		// No good block at a rate we can take: the packet is too long for us, or the one good block held was noise
 		cnf.held = false;
 		return DMR_DATA_RX_ERROR;
 	}
