@@ -26,6 +26,7 @@
 #include "rf/fd6818/fd6818sh.h"
 #if CONFIG_DMR
 #include "dmr_glue.h"
+#include "audio_pcm.h"
 #endif
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
@@ -248,11 +249,12 @@ static bool af_on(void)
 // 10 ms before the amplifier turns on and stops 10 ms after it turns off, when the caller may wait (the radio task:
 // audio()); the modem's PCM hook switches at once
 static bool amp_out, af_out;
+static volatile bool amp_hold;	// on stays on (hal_audio_t.speaker_hold)
 
 static void amp_update(bool may_wait)
 {
 	bool af = audio_open && !transmitting;
-	bool amp = (audio_open || pcm_on) && !transmitting;
+	bool amp = ((audio_open || pcm_on) && !transmitting) || (amp_hold && amp_out);
 	if (!amp && amp_out) {
 		hrc_pin_write(PIN_AMP_EN, false);
 		amp_out = false;
@@ -281,6 +283,14 @@ void rt10_speaker_pcm(bool on)
 		amp_update(false);
 	}
 }
+
+static void speaker_hold(bool on)
+{
+	amp_hold = on;
+	amp_update(false);
+}
+
+const hal_audio_t rt10_audio = { HRC_AUDIO_PCM_OPS, .speaker_hold = speaker_hold };
 #endif
 
 static void set_mode(radio_mode_t m)

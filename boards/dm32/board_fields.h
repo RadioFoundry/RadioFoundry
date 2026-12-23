@@ -30,7 +30,7 @@
 #endif
 #if CONFIG_DMR
 	.dmr = &hrc_dmr,
-	.audio = &hrc_audio_pcm,
+	.audio = &dm32_audio,
 	.vocoder = &hrc_vocoder,
 #if CONFIG_AIR
 	.air = &hrc_air,		// the physical layer and the receive copy (modem-hrc7000.md 10)

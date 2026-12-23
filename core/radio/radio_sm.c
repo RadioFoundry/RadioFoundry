@@ -1948,10 +1948,27 @@ static inline bool permit_before_key(const radio_sm_t *sm)
 	return !permit_on_air() && permit_on(sm);
 }
 
+// The speaker amplifier stays on from that tone until the transmission ends (hal_audio_t.speaker_hold)
+static void speaker_hold(bool on)
+{
+#if RFOUNDRY_BEEP_BEFORE_KEY && CONFIG_BEEP
+	static bool held;
+	if (on != held && board.audio != NULL && board.audio->speaker_hold != NULL) {
+		held = on;
+		board.audio->speaker_hold(on);
+	}
+#else
+	(void)on;
+#endif
+}
+
 static void permit_play(radio_sm_t *sm)
 {
 	if (!permit_on(sm)) {
 		return;
+	}
+	if (!permit_on_air()) {
+		speaker_hold(true);
 	}
 	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
 		beep(sm, permit_on_air() ? BEEP_TX_PERMIT : BEEP_TX_PERMIT_SHORT);
@@ -11128,6 +11145,15 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		beep(sm, b);
 	}
 	beep_service(shared, now_ms);
+#if CONFIG_DMR || (CONFIG_AIR && (PREKEY || CONFIG_BEEP))
+	if (sm->view.state != RS_TX && sm->pre_ms == 0
+#if CONFIG_DMR
+	    && !dmr_tx_phase(dmr_call_view()->phase)
+#endif
+	    ) {
+		speaker_hold(false);
+	}
+#endif
 #endif
 #if CONFIG_VIBRATE
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);

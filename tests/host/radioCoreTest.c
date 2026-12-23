@@ -221,7 +221,9 @@ static bool a_start(audio_block_cb_t cb, void *ctx)
 }
 static void a_stop(void) { aud.started = false; aud.stops++; }
 static void a_pcm(bool on) { aud.pcm = on; }
-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm };
+static bool spk_hold;	// hal_audio_t.speaker_hold
+static void a_hold(bool on) { spk_hold = on; }
+static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_hold = a_hold };
 
 static bool codec_present;
 static bool v_present(void) { return codec_present; }
@@ -8353,11 +8355,12 @@ static void permit_air(bool (*gate)(bool tx_start))
 	CHECK(gate != NULL && gate(false));
 	run(500);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && !beep_busy() && !gate(false) && b1.played == b0.played + 1);
+	CHECK(sm.view.state == RS_TX && !beep_busy() && !gate(false) && b1.played == b0.played + 1 && !spk_hold);
 	req(RREQ_PTT, 0);
 	run(1500);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
 
+	// The speaker amplifier stays on from the tone to the end of the transmission: off, it would reach the microphone
 	board.caps |= CAP_BEEP_NOT_ON_AIR;
 	int calls = hw.tx_calls;
 	beep_get_stats(&b0);
@@ -8372,10 +8375,10 @@ static void permit_air(bool (*gate)(bool tx_start))
 	CHECK(sm.view.state == RS_TX && hw.keyed && ms >= 80 && ms <= 200 && !beep_busy());
 	run(300);
 	beep_get_stats(&b1);
-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
+	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1 && spk_hold);
 	req(RREQ_PTT, 0);
 	run(1500);
-	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && !spk_hold);
 
 	// The channel stays while the tone plays: a change is refused, as on air, and the radio keys
 	uint16_t number = sm.view.channel_number;
@@ -8395,7 +8398,7 @@ static void permit_air(bool (*gate)(bool tx_start))
 	run(40);
 	req(RREQ_PTT, 0);
 	run(1000);
-	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == calls && !hw.keyed);
+	CHECK(sm.view.state == RS_IDLE && hw.tx_calls == calls && !hw.keyed && !spk_hold);
 
 	// The channel's beeps off, then the talk permit off: no tone, keyed at once. The settling mute holds all the same
 	settling = *saved;

@@ -17,6 +17,7 @@ extern const hal_display_t dm1801pro_display;
 extern const hal_input_t dm1801pro_input;
 extern const hal_radio_t dm1801pro_radio;
 extern const hal_power_t dm1801pro_power;
+extern const hal_audio_t dm1801pro_audio;
 
 // Physical key bits returned by dm1801pro_input.scan(); the matrix positions and the four direct pins are in
 // input_dm1801pro.c (hardware-dm1801pro.md 9.1)

@@ -116,6 +116,8 @@ void gd88_path_sound(bool on);
 // Volume step 0: the speaker amplifier stays off whatever plays, so it neither pops nor hisses. A no-op on SoC B, whose
 // audio goes to A
 void gd88_path_mute(bool muted);
+// The amplifier, if on, stays on whatever plays (hal_audio_t.speaker_hold). SoC A only
+void gd88_path_hold(bool on);
 
 // --- DMR (dmr_gd88.c, CONFIG_DMR) ---
 #if CONFIG_DMR

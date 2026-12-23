@@ -248,7 +248,9 @@ static bool a_start(audio_block_cb_t cb, void *ctx)
 }
 static void a_stop(void) { aud.streaming = false; aud.cb = NULL; aud.stops++; }
 static void a_pcm(bool on) { aud.pcm = on; }
-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm };
+static bool spk_hold;	// hal_audio_t.speaker_hold
+static void a_hold(bool on) { spk_hold = on; }
+static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_hold = a_hold };
 
 // The amplifier hang hook (hal_audio_t.speaker_warm)
 static int warm_calls;
@@ -5756,13 +5758,13 @@ static void test_dmr_permit_before_key(void)
 	req(RREQ_PTT, 1);
 	run(10);
 	beep_get_stats(&b1);
-	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && sim.tx_begins == begins && b1.played == b0.played + 1);
+	CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && sim.tx_begins == begins && b1.played == b0.played + 1 && spk_hold);
 	run(600);
 	beep_get_stats(&b1);
-	CHECK(sm.view.dmr.state == RDMR_TX && sim.tx_begins == begins + 1 && b1.played == b0.played + 1);
+	CHECK(sm.view.dmr.state == RDMR_TX && sim.tx_begins == begins + 1 && b1.played == b0.played + 1 && spk_hold);
 	req(RREQ_PTT, 0);
 	run(1000);
-	CHECK(sm.view.state == RS_IDLE);
+	CHECK(sm.view.state == RS_IDLE && !spk_hold);	// the amplifier was held on through the over
 
 	// Talk permit off (the stack is configured again): no hold, no beep
 	settings(set_no_permit);
@@ -5774,7 +5776,7 @@ static void test_dmr_permit_before_key(void)
 	CHECK(sm.view.dmr.state != RDMR_TX_PERMIT && sim.tx_begins == begins + 1);
 	run(600);
 	beep_get_stats(&b1);
-	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played);
+	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played && !spk_hold);
 	req(RREQ_PTT, 0);
 	run(1000);
 

@@ -17,6 +17,7 @@ extern const hal_display_t rt10_display;
 extern const hal_input_t rt10_input;
 extern const hal_radio_t rt10_radio;
 extern const hal_power_t rt10_power;
+extern const hal_audio_t rt10_audio;
 
 // Physical key bits returned by rt10_input.scan()
 enum {

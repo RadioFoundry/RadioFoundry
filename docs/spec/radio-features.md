@@ -572,6 +572,9 @@ and the start tone the user set (4.3). A board gives only what it can do:
   (`hal_radio_t.dmr_wake_listen`): it has no DMR talk permit yet.
 - A host audio session's calls have the tone. A YSF room command, the hotspot and the SFR repeater have none: nobody talks.
 - The microphone is also muted while its path settles (3.6), tone or no tone.
+- After a tone before keying, a board with `hal_audio_t.speaker_hold` keeps the speaker amplifier on until the
+  transmission ends. Switched off some 40 ms into the voice, the amplifier reached the microphone as a thump of 40 to
+  125 ms, up to full scale.
 
 The four tones with a settings area key (`radio_tone_rows` in `core/radio/radio_keys.h`,
 [codeplug-settings.md](codeplug-settings.md) 3) are silenced in `beep()` by `radio_settings_t.tones_off`, saved with

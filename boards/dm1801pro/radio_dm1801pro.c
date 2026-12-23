@@ -713,14 +713,28 @@ static void aprs_listen_route(bool on)
 }
 #endif
 
+static volatile bool amp_hold;	// on stays on with no user (hal_audio_t.speaker_hold)
+
 void dm1801pro_amp(uint8_t who, bool on)
 {
 	static uint8_t users;
 	uint32_t s = hrc_irq_save();
 	users = on ? (uint8_t)(users | who) : (uint8_t)(users & ~who);
-	hrc_pin_write(PIN_AMP_EN, users != 0);
+	if (users != 0 || !amp_hold) {
+		hrc_pin_write(PIN_AMP_EN, users != 0);
+	}
 	hrc_irq_restore(s);
 }
+
+#if CONFIG_DMR
+static void speaker_hold(bool on)
+{
+	amp_hold = on;
+	dm1801pro_amp(0, false);
+}
+
+const hal_audio_t dm1801pro_audio = { HRC_AUDIO_PCM_OPS, .speaker_hold = speaker_hold };
+#endif
 
 static void mic_gain(int8_t db)
 {
