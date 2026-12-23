@@ -20,6 +20,7 @@
 #include "audio_route.h"
 #include "hrc_afsk.h"
 #include "hrc_board.h"
+#include "radio/beep.h"
 #include "radio/ref_trim.h"
 #include "radio/pa_keyup.h"
 #include "radio/pa_sweep.h"
@@ -1001,6 +1002,13 @@ static void amp(uint8_t who, bool on)
 uint8_t dm32_amp_users(void)
 {
 	return amp_users;
+}
+
+// Speaker PCM is a beep or received digital voice: only the beep is the radio's own sound
+bool dm32_amp_own_sound(void)
+{
+	uint8_t users = amp_users;
+	return (users & AMP_SIDE) != 0u || (CONFIG_BEEP && (users & AMP_PCM) != 0u && beep_on_speaker());
 }
 
 // Set-up B's 0x28 receive gate: open while the squelch is open or APRS listens. The APRS demodulator needs the FM

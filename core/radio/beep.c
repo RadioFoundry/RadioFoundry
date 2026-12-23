@@ -113,8 +113,8 @@ static uint8_t req_slot;
 static uint8_t req_level;
 static uint8_t req_seq;
 
-// Radio task only
-static bool own_stream;
+// Written by the radio task only (beep_on_speaker reads it from others)
+static volatile bool own_stream;
 
 // Audio side
 static uint8_t cb_seq;
@@ -128,7 +128,7 @@ static uint8_t stall_polls;
 static uint8_t cb_lead;		// lead-in blocks played since the route turned on
 static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pattern (beep_mix)
 static uint8_t mix_echo;	// blocks the mic may still hear the last mixed one (beep_mic_echo)
-static uint8_t mix_hold;	// blocks the voice stream keeps the speaker routed after the last mixed one
+static volatile uint8_t mix_hold;	// blocks the voice stream keeps the speaker routed after the last mixed one
 
 void beep_init(const hal_audio_t *audio)
 {
@@ -276,6 +276,11 @@ uint8_t beep_pattern(beep_t b, const beep_seg_t **segs)
 bool beep_busy(void)
 {
 	return tone_on || cb_active || LOAD(req_seq) != cb_seq;
+}
+
+bool beep_on_speaker(void)
+{
+	return own_stream || mix_hold != 0 || beep_busy();
 }
 
 void beep_play(beep_t b, uint8_t level, bool shared)

@@ -28,3 +28,22 @@ rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
 
 run-boards:: rxExtBandsTest
 	./rxExtBandsTest
+
+# The board.* view rows: the board's own keys, then the shared PTT gate's log from board.ptt_gate (view_rows.h)
+TESTS   += viewRowsTest
+viewRowsTest: $(HERE)viewRowsTest.c $(HERE)../view_rows.h $(ROOT)/drivers/input/sharedptt/shared_ptt.c \
+		$(ROOT)/drivers/input/sharedptt/shared_ptt.h $(ROOT)/drivers/input/plugptt/plug_ptt.c
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
+
+run-boards:: viewRowsTest
+	./viewRowsTest
+
+# What the shared PTT gate takes for the radio's own sound. LTO drops the rest of the radio file, which needs hardware
+OWN_SOUND_LD := $(if $(and $(findstring clang,$(CC)),$(filter Linux,$(shell uname -s)),$(shell command -v ld.lld)),-fuse-ld=lld)
+TESTS   += ownSoundTest
+ownSoundTest: $(HERE)ownSoundTest.c $(HERE)../radio_dm32.c $(HERE)../audio_route.h $(HERE)../pins.h $(ROOT)/core/radio/beep.h
+	$(CC) $(CFLAGS) -U__attribute__ -O2 -flto $(OWN_SOUND_LD) -I$(dir $<).. -I$(ROOT)/hal \
+		-I$(ROOT)/platform/hrc7000 -o $@ $<
+
+run-boards:: ownSoundTest
+	./ownSoundTest
