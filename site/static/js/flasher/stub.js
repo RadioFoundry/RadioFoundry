@@ -16,6 +16,7 @@ import { be32, concat, crc32, le32, sleep, u32le } from "./bytes.js";
 import { decodeBlock } from "./lz4.js";
 import { CMD, CableError, Link, LinkError, crc16 } from "./link.js";
 import * as protect from "./protect.js";
+import { isRadioUsb } from "./adapter.js";
 
 // USB-serial chips known to take the boot ROM load well (adapter.js names a cable by these)
 const GOOD_CHIPS = ["FTDI", "CP210x", "PL2303"];
@@ -44,7 +45,7 @@ export class UncommittedError extends StubError {
 // The link check (stubtool.py check_link; a failure on a radio whose firmware is complete is CableError "unreliable",
 // with nothing erased or written): full-size frames to the radio and CRC-checked reads back, LINK_CHECK_ROUNDS rounds or
 // until LINK_CHECK_BYTES moved, whichever is more, but never past LINK_CHECK_MS once its first round is done;
-// LINK_CHECK_LOST lost replies pass
+// LINK_CHECK_LOST lost replies pass, and as many damaged frames on the radio's own USB port
 export const LINK_CHECK_BYTES = 256 * 1024, LINK_CHECK_MS = 5000, LINK_CHECK_ROUNDS = 2, LINK_CHECK_LOST = 1;
 export const INSTALL_TRIES = 3;	// runs of the one write path in an install, the first included (stubtool.py INSTALL_TRIES)
 // checkLink reads the program flash's bootloader area, below every board's application start (stubtool.py LINK_READ_AT)
@@ -280,6 +281,7 @@ export class Stub {
 		this.log = log;
 		this.cable = cable;	// the programming cable's chip (adapter.js), named in a boot ROM error
 		this.echo = false;	// the cable sends back what the page sends (seen in the boot ROM load)
+		this.greetsOnce = true;	// a new boot ROM greeting is a restart (loadThroughRom)
 		this.acksHigh = 0;	// boot ROM acks that came with bit 7 set (romAcked)
 		this.retries = retries;
 		this.retried = 0;
@@ -350,14 +352,15 @@ export class Stub {
 	async checkLink() {
 		const t0 = Date.now(), n = this.probeLen();
 		let moved = 0, rounds = 0, lost = 0;
+		const ownUsb = isRadioUsb(this.s.port?.getInfo?.());	// a read that came short there is repeated like a lost reply
 		const bad = async (why, damaged) => {
 			this.retried++;
-			if (damaged || lost >= LINK_CHECK_LOST) {
+			if ((damaged && !ownUsb) || lost >= LINK_CHECK_LOST) {
 				// the rest of a streamed read (3 s at 115200 baud), or it hides the next replies; the fault found is reported
 				try { await this.drain(300); } catch (e) { /* gone */ }
 				const text = `the cable or USB link to the radio is unreliable (${why}, after ${moved >> 10} KB)`;
 				if (this.mayBeIncomplete()) throw new StubError(text);	// keepWriting says what that means: never "nothing was erased"
-				throw new CableError("unreliable", `${text}: nothing was erased or written`);
+				throw new CableError(ownUsb ? "unreliable_usb" : "unreliable", `${text}: nothing was erased or written`);
 			}
 			lost++;
 			this.log(`link check: ${why}, once more`);
@@ -526,10 +529,11 @@ export class Stub {
 	// The boot ROM's acknowledgement of `sent`, within timeout. A cable that echoes (some USB-serial cables loop TX back
 	// to RX) puts an exact copy of the frame first: it is dropped and the reading goes on. Other bytes ahead of the ack
 	// (a damaged echo, seen on a CH340 cable) are passed over: the ack is the last thing the ROM sends, so it counts
-	// when the bytes end with it. A NAK or the ROM giving up ends the wait, and so does a new greeting: the ROM started
-	// again. {ok, got, late, restarted}: got is what came instead, for the log and the error; late: the ROM gave up
+	// when the bytes end with it. A NAK or the ROM giving up ends the wait, and so does a new greeting, once one can only
+	// mean that the ROM started again (greetsOnce). {ok, got, late, restarted}: got is what came instead, for the log
+	// and the error; late: the ROM gave up
 	async romAck(sent, timeout) {
-		const hello = find(sent, ROM_HELLO) < 0;
+		const hello = this.greetsOnce && find(sent, ROM_HELLO) < 0;
 		const until = Date.now() + timeout;
 		for (;;) {
 			const b = this.s.buf;
@@ -593,6 +597,10 @@ export class Stub {
 	async loadThroughRom(image, load, progress = () => {}, { answered = false } = {}) {
 		univFits(image, load);
 		this.repeated = answered;
+		// Whether a new greeting means a restart. Not before the first acknowledgement when the page has only just answered:
+		// a second chip's BL2 greets about every 50 ms until the answer reaches it (docs/spec/rx2-link.md 4), and over a
+		// slow cable more greetings are on their way by then
+		this.greetsOnce = answered;
 		const hello = new Uint8Array(ROM_REPLY);
 		if (!answered) await this.s.write(hello);
 		// the ROM's reply to it isn't needed; an echo of it shows the cable loops back. After slow cable mode the NAKs of
@@ -607,7 +615,7 @@ export class Stub {
 				quiet = -10;
 			}
 		}
-		const again = find(reply, ROM_HELLO);
+		const again = this.greetsOnce ? find(reply, ROM_HELLO) : -1;
 		if (again >= 0) {
 			this.s.buf = concat(reply.subarray(again + ROM_HELLO.length), this.s.buf);
 			throw this.romRestarted(reply.subarray(0, again + ROM_HELLO.length));
@@ -640,6 +648,7 @@ export class Stub {
 				if (!ok) this.log(`stub block ${i} not acknowledged (${got?.length ? `received ${hexBytes(got)}` : "nothing received"}), sending it again`);
 			}
 			if (!ok) throw this.romError(`stub block ${i} was not acknowledged`, got);
+			this.greetsOnce = true;
 			progress(i + 1, blocks);
 		}
 		this.s.clear();

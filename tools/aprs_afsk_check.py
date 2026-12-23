@@ -57,8 +57,8 @@ def set_format(fmt):
 
 
 def set_rate(rate):
-    """The capture's sample rate. A multiple of 192 kHz: the BL2 decimates it to 192 kHz (none at 192
-    kHz). 96 or 48 kHz (a channel captured narrow): no BL2, and the second decimates less, to 48 kHz."""
+    """The capture's sample rate. A multiple of 192 kHz: the first stage decimates it to 192 kHz (none at 192
+    kHz). 96 or 48 kHz (a channel captured narrow): no first stage, and the second decimates less, to 48 kHz."""
     global FS_IN, D1, D2
     d = int(round(rate / 192000.0))
     if d >= 1 and abs(rate - d * 192000.0) <= 1.0:
@@ -114,7 +114,7 @@ def demodulate_iq(path, offset, bw_khz, chunk=384000):
             audio.append((np.angle(zz[1:] * np.conj(zz[:-1])) * (FS_AUDIO / (2.0 * np.pi))).astype(np.float32))
     if not audio:
         return np.zeros(0, np.float32), np.zeros(0)
-    # The two filters' delay (no BL2 at 192 kHz and below): line the audio up with the power
+    # The two filters' delay (no first stage at 192 kHz and below): line the audio up with the power
     delay = (30 / 2.0 if D1 > 1 else 0.0) / FS_IN + (160 / 2.0) / fs1
     a = np.concatenate(audio)
     return a[int(round(delay * FS_AUDIO)):], np.concatenate(power)

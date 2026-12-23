@@ -301,7 +301,7 @@ export function reportDialog() {
 		result.replaceChildren(h("p", { class: "muted" }, t("report.sending")));
 		try {
 			const m = backend.meta();
-			const meta = { ...m, tool_version: m.tool_version || site.version || site.git || "", adapter: m.adapter || adapterNow || undefined, trail: diag.trail(200).map((l) => diag.scrub(l)) };
+			const meta = { ...m, tool_version: m.tool_version || site.version || site.git || "", adapter: m.adapter || adapterNow || undefined, trail: [...diag.trail(200), ...diag.crashRecord()].map((l) => diag.scrub(l)) };
 			const body = reportBody(meta, { message: text.value, contact: email.value, result: meta.result || "failed" });
 			const r = await sendProblemReport({ api: backend.api, body, files: picked().filter((a) => a.kind), ...(backend.practice?.() ? { fetchFn: practiceFetch } : {}) });
 			diag.note("problem report sent", { id: r.id, files: r.sent.length, refused: r.refused.map((x) => x.why) });

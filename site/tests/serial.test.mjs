@@ -493,7 +493,11 @@ test("no answer is told apart: nothing at all, another firmware's bytes, debug l
 	const other = new Link(stream(new TextEncoder().encode("\x02PROGRAM\x06")), { timeout: 30 });
 	await probe(other);
 	assert.equal(silence(other).kind, "other");
-	assert.equal(silence(other).first, "0250524f4752414d06");
+	assert.equal(silence(other).first, "0x0250524f4752414d06");
+	// a short answer whose hex is all decimal digits, as an ID would be: scrubbing a report leaves it
+	const short = new Link(stream(new Uint8Array([0x15, 0x02, 0x31, 0x38])), { timeout: 30 });
+	await probe(short);
+	assert.match(diag.scrub(JSON.stringify(silence(short))), /"first":"0x15023138"/);
 	const frames = new Link(stream(new Uint8Array([0xA5, 0x5A, 0x99, 0, 0, 0, 0, 0])), { timeout: 30 });
 	await probe(frames);
 	assert.equal(silence(frames).kind, "link");
