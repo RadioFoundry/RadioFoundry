@@ -128,7 +128,7 @@ failure.
 | Encoder: clockwise is the next channel | `rfoundry_debug.py` encoder counters | unknown 5: the decoder's rest state (`input_uvf.c`) |
 | Battery voltage within 0.1 V of a meter | `diag` "bat raw" | unknown 6: `uvf_variant.bat_mul` / `bat_div` |
 | Volume 0 at the stop, 100 at the top | `diag` "vol raw" at both ends | unknown 7: `vol_min`, `vol_break`, `vol_max` |
-| SPI flash JEDEC 0xEF4018 | `info` | the families in `drivers/flash/flash_parts.h` |
+| SPI flash JEDEC 0xEF4018 | `info` | `docs/spec/flash-parts.md` (parts accepted), `drivers/flash/flash_parts.h` (known families) |
 | Calibration read | `diag` "cal" factory or working | the k factors `uvf_variant.cal_k`, the reader `calibration_uvf.c` |
 
 ## 4. AT1846S, HR_C6000
