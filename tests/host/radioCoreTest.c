@@ -32,6 +32,7 @@ extern board_t board;	// what the core's inline helpers read (ref_trim.h): the w
 #include "dmr/dmr_data_api.h"
 #include "dmr/dmr_emergency.h"
 #include "ui/ui_svc.h"
+#include "ui/fmt.h"
 #include "storage/storage.h"
 #include "codeplug/codeplug_kv.h"
 #include "dmr/dmrPrivacy.h"
@@ -1298,7 +1299,13 @@ static void test_channel_step(void)
 	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0);
 	req(RREQ_CH_STEP, -1);			// wraps backwards
 	CHECK(sm.view.channel_number == 5);
-	req(RREQ_CH_STEP, -2);
+	int rx_calls = hw.rx_calls;
+	req(RREQ_CH_STEP, -2);			// one tune for a turn of several steps
+	CHECK(sm.view.channel_number == 2 && hw.rx_calls == rx_calls + 1);
+	rx_calls = hw.rx_calls;
+	req(RREQ_CH_STEP, 3);			// skips the empty slot 3 inside the turn
+	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0 && hw.rx_calls == rx_calls + 1);
+	req(RREQ_CH_STEP, -3);
 	CHECK(sm.view.channel_number == 2);
 	req(RREQ_ZONE_POS, 3);
 	CHECK(sm.view.channel_number == 4);
@@ -2665,6 +2672,50 @@ static void test_split_dmr(void)
 	req(RREQ_MODE, RADIO_MODE_DMR);		// back to DMR: through the repeater again
 	run(50);
 	CHECK(sm.view.split == RADIO_SPLIT_OFF && d->rmo && hw.rx_hz == 438500000 && sm.view.ch.tx_hz == 433500000);
+}
+
+// A DMR channel or VFO stored with 25 kHz (an FM setting kept across a mode change, or a CPS that set it) receives and
+// transmits with the 12.5 kHz filter, on the main and the second receiver; FM keeps the stored bandwidth (#297)
+static void test_dmr_narrow_filter(void)
+{
+	setup_codeplug();
+	chans[4].bw = RADIO_BW_25K;
+	codec_present = true;
+	start();
+	req(RREQ_ZONE_POS, 3);		// channel 4: DMR
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.bw == RADIO_BW_25K && hw.rx_bw == RADIO_BW_12K5);
+	int calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(hw.tx_calls > calls && hw.tx_bw == RADIO_BW_12K5);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(hw.rx_bw == RADIO_BW_12K5);
+#if CONFIG_VFO && CONFIG_DMR
+	// The VFO at 25 kHz in FM, then DMR on the same frequency, then FM again
+	req(RREQ_VFO_SET, 446000000);
+	req(RREQ_BANDWIDTH, RADIO_BW_25K);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && hw.rx_bw == RADIO_BW_25K);
+	req(RREQ_MODE, RADIO_MODE_DMR);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.ch.bw == RADIO_BW_25K && hw.rx_bw == RADIO_BW_12K5);
+	calls = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(hw.tx_calls > calls && hw.tx_bw == RADIO_BW_12K5);
+	req(RREQ_PTT, 0);
+	run(600);
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && hw.rx_bw == RADIO_BW_25K);
+	req(RREQ_BANDWIDTH, RADIO_BW_12K5);
+	req(RREQ_VFO, 0);
+	settings_defaults(settings_begin());
+	settings_end(now);
+#endif
+	setup_codeplug();
 }
 
 #if !(CONFIG_VFO && CONFIG_DMR)
@@ -4404,6 +4455,68 @@ static void test_aprs_dmr_beacon(void)
 }
 #endif
 
+#if CONFIG_APRS_AFSK && CONFIG_DMR
+// An AFSK transmitter that sends at once, for the beacon below
+static uint32_t afsk_end;
+static bool fa_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
+{
+	(void)t; (void)baud; (void)mark; (void)space; (void)level;
+	afsk_end = now + (uint32_t)n * 1000u / 1200u;
+	return true;
+}
+static bool fa_busy(void) { return (int32_t)(now - afsk_end) < 0; }
+static void fa_stop(void) { afsk_end = now; }
+static const hal_afsk_t fake_afsk = { .tx_start = fa_start, .tx_busy = fa_busy, .tx_stop = fa_stop };
+
+// An FM APRS beacon sent from a DMR channel stops the DMR stack for its transmission. Back on the channel, digital
+// monitor and a chosen talk target are as they were: they end with the channel, not with a beacon (#2112)
+static void test_aprs_rf_beacon_keeps_dmr_latches(void)
+{
+	aprs_view_t v0, v1;
+	aprs_cfg_t c;
+	radio_dmr_view_t *d = &sm.view.dmr;
+
+	boot();
+	dmr_start(true);
+	board.afsk = &fake_afsk;
+	aprs_set_test_call("q1tst");
+	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
+	aprs_get_cfg(&c);
+	c.via = APRS_VIA_RF;
+	c.tx_on = false;
+	aprs_set_cfg(&c, now);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	run(50);
+	CHECK(d->hear_all_latch && d->hear_all && sim.cc_filter == -1);
+	run(APRS_MANUAL_FLOOR_S * 1000u);	// the beacon test before sent one by hand
+	aprs_get_view(&v0);
+	if (v0.block != APRS_OK)
+		printf("# aprs block %d\n", (int)v0.block);
+	CHECK(aprs_send_now());
+	bool fm = false;
+	for (int i = 0; i < 1000 && !(fm && sm.board_mode == RADIO_MODE_DMR && sm.view.state == RS_IDLE); i++) {
+		run(10);
+		fm = fm || sm.board_mode == RADIO_MODE_FM;
+	}
+	aprs_get_view(&v1);
+	CHECK(fm && v1.rf_sent == v0.rf_sent + 1);
+	CHECK(sm.board_mode == RADIO_MODE_DMR && sm.view.ch.mode == RADIO_MODE_DMR);
+	CHECK(d->hear_all_latch && d->hear_all && sim.cc_filter == -1);
+	// A channel change still ends the latch
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(!d->hear_all_latch && !d->hear_all && sim.cc_filter == 2);
+	aprs_set_test_call("");
+	board.afsk = NULL;
+	position_cfg_t pc;
+	position_get_cfg(&pc);
+	pc.fix_lat = pc.fix_lon = 0;
+	position_set_cfg(&pc, now);
+}
+#endif
+
 #if CONFIG_APRS_RX
 // One NMEA sentence from src to dst (a private call) on UDP 10110 (SAP 3), as the data service hears it
 static void hear_dmr_nmea(uint32_t src, uint32_t dst, const char *sentence, size_t length)
@@ -5204,6 +5317,20 @@ static void test_position(void)
 #if CONFIG_SATELLITE_TLE
 	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
 	CHECK(gps_date == 230394u && gps_utc == 123519u);
+	// Out of date at a minute, and for good: not back when the stamps' age wraps (24.8 days)
+	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + POSITION_STALE_MS));
+	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
+	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x40000000u));
+	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x80000000u));
+	position_nmea(rmc_void, strlen(rmc_void), true, now);
+	position_nmea(gga, strlen(gga), true, now);
+	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
+	// The same with nothing reading them in between: the radio's poll forgets them
+	position_tick(now + 0x40000000u);
+	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x80000000u));
+	position_nmea(rmc_void, strlen(rmc_void), true, now);
+	position_nmea(gga, strlen(gga), true, now);
+	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
 #endif
 	position_nmea(rmc, strlen(rmc), true, now);
 	CHECK(ui_svc_position(&up) && up.fix && up.sats == 8 && up.lat_e7 == 481173000 && up.lon_e7 == 115166666);
@@ -6344,7 +6471,7 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 99999) && ui_svc_setting_get(UI_SET_AUTO_LOCK_S) == 3600);
 	CHECK(ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 10) && ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 200);
 	CHECK(ui_svc_setting_set(UI_SET_REPEAT_MS, 5000) && ui_svc_setting_get(UI_SET_REPEAT_MS) == 1000);
-	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == 2);
+	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == POS_FMT_DDM);
 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
@@ -8293,6 +8420,53 @@ static void test_p25_rx(void)
 	aud.feed = false;
 }
 
+// A refused engine start (the provider's audio path in use) is tried again while the channel stays, not only at the
+// next tune: without that PTT stays refused until a retune (#816)
+static void test_p25_begin_retry(void)
+{
+	radio_p25_stats_t st;
+
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	air_open_fails = 1;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && !radio_p25_running() && !fair[0].open);
+	run(500);
+	CHECK(!radio_p25_running());
+	run(700);
+	CHECK(radio_p25_running() && fair[0].open && air_open_fails == 0);
+	radio_p25_stats(&st);
+	CHECK(st.begins == 2 && st.begin_fails == 1);
+	run(2000);
+	radio_p25_stats(&st);
+	CHECK(st.begins == 2);		// running: no more starts
+
+	// Refused, then the channel left before the retry: nothing starts on the FM channel
+	req(RREQ_ZONE_POS, 1);
+	air_open_fails = 1;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(!radio_p25_running());
+	req(RREQ_ZONE_POS, 1);
+	CHECK(sm.view.ch.mode != RADIO_MODE_P25);
+	radio_p25_stats(&st);
+	uint32_t begins = st.begins;
+	run(2500);
+	radio_p25_stats(&st);
+	CHECK(st.begins == begins && !radio_p25_running() && sm.air_retry_ms == 0);
+
+	// A board that can't carry P25 at all: one refused start, no retries
+	air_nofit = true;
+	req(RREQ_ZONE_POS, 2);
+	radio_p25_stats(&st);
+	begins = st.begins;
+	CHECK(!radio_p25_running() && sm.air_retry_ms == 0);
+	run(3000);
+	radio_p25_stats(&st);
+	CHECK(st.begins == begins);
+	air_nofit = false;
+}
+
 static void test_p25_tx(void)
 {
 	radio_p25_stats_t st;
@@ -9326,6 +9500,8 @@ static void site_chunk(uint8_t *syms)
 
 // The codec's side (p25_codeplug.c, tested in p25CodeplugTest): channel 3's system
 static p25_trunk_cfg_t stored_trunk;
+static uint16_t test_rx_groups[CODEPLUG_LIST_LEN];
+static uint8_t test_rx_group_count;
 static int trunk_loads;
 static bool trunk_load_fails;
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
@@ -9336,6 +9512,14 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	trunk_loads++;
 	*out = stored_trunk;
 	return true;
+}
+
+uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
+{
+	(void)ch;
+	uint8_t n = test_rx_group_count < cap ? test_rx_group_count : cap;
+	memcpy(groups, test_rx_groups, n * sizeof groups[0]);
+	return n;
 }
 
 static void p25t_view_text(char *buf, size_t cap)
@@ -9358,6 +9542,7 @@ static void test_p25_trunk(void)
 	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	chans[3].system = 0;
+	test_rx_group_count = 0;
 	memset(&stored_trunk, 0, sizeof stored_trunk);
 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
 	stored_trunk.unit_id = 4321;
@@ -9423,6 +9608,30 @@ static void test_p25_trunk(void)
 	run(1500);
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
 
+	// A group in the channel's RX group list is followed. The list stays for the calls to the talk group below
+	test_rx_groups[0] = 202;
+	test_rx_group_count = 1;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+	far_begin(TS_NAC, 1001, false, 202);
+	site.grant_tg = 202;
+	site.grant_ch = 0x100A;
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(800);
+	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 202);
+	p25_engine_tx_stop(&far_eng);
+	site.grant_tg = 0;
+	run(P25_FOLLOW_HANG_LOST_MS + 1000);
+	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+	test_rx_group_count = 0;
 	// A grant for our talk group: the receiver goes to the voice channel, the call plays, then back
 	radio_p25_reset_stats();
 	imbeVoiceResetStats();
@@ -9540,7 +9749,12 @@ static void test_p25_trunk(void)
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == keyed);
 	req(RREQ_PTT, 0);
+	run(10000);		// tried again, once a second
+	radio_p25_stats(&st);
+	CHECK(!radio_p25_running() && st.begin_fails > 1 && st.begin_fails <= 11);
 	trunk_load_fails = false;
+	run(1100);		// ... and the system is found without a retune
+	CHECK(radio_p25_running() && radio_p25_trunked());
 	req(RREQ_ZONE_POS, 0);
 	far_stop();
 	site.on = false;
@@ -10372,6 +10586,7 @@ static void test_p25(void)
 	test_p25_block_scope();
 #endif
 	test_p25_rx();
+	test_p25_begin_retry();
 	test_p25_stored();
 #if CONFIG_SCAN
 	test_p25_scan();
@@ -12166,12 +12381,14 @@ static void test_ysf_gps(void)
 	CHECK(ui_svc_ysf_set(0, 0, false, 3));
 	run(700);
 	CHECK(v->tx_gps);
+	air_open_fails = 100;			// and its retries are refused
 	radio_ysf_end();
 	run(50);
 	CHECK(!radio_ysf_running() && sm.view.ch.mode == RADIO_MODE_YSF && v->tx_gps);
 	CHECK(ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0));
 	run(700);
 	CHECK(!radio_ysf_running() && !v->tx_gps);
+	air_open_fails = 0;
 	position_set_cfg(&pc0, now);
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
@@ -12354,7 +12571,7 @@ static void test_ysf_wx_dual(void)
 static void test_ysf_wx(void)
 {
 	radio_ysf_wx_t w;
-	int keyed0 = hw.tx_calls;
+	int keyed0;
 	uint32_t data0;
 
 	setup_codeplug();
@@ -12369,6 +12586,7 @@ static void test_ysf_wx(void)
 	run(200);
 	CHECK(sm.view.ch.mode == RADIO_MODE_YSF && radio_ysf_running());
 	yfar_begin(0);
+	keyed0 = hw.tx_calls;
 	data0 = yfar.rx.stats.data_frames;
 	radio_req_ysf_wx(YSF_WX_CONNECT, 27299, NULL);
 	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == keyed0 + 1);
@@ -14190,6 +14408,32 @@ static void test_t3_no_id(void)
 	t3_cp_done();
 }
 
+// A receiver needs no registration ID to camp or to follow a group grant.
+static void test_t3_receive_without_id(void)
+{
+	own_dmr_id = 0;
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_tag_flags(7, 0, 0);	// An RX-only channel on a transmit-capable system.
+	unsigned air = sim.air_count;
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.on && !radio_t3v.unavail && sm.view.ch.rx_only && radio_t3v.state == T3_CAMPED);
+	req(RREQ_PTT, 1);
+	t3_site_run(300);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.state != RS_TX && sim.air_count == air);
+	t3_csbk_t grant = { .lb = true, .op = T3_OP_TV_GRANT };
+	grant.u.grant.lpcn = 1;
+	grant.u.grant.slot = 2;
+	grant.u.grant.dst = 201;
+	grant.u.grant.src = 1000001u;
+	t3_csbk_rx(&grant, 1);
+	run(300);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == 1 && sim.air_count == air);
+	t3_cp_done();
+	own_dmr_id = 9996543;
+}
+
 // Selecting trunked channels: the first starts its system and camps; another of the same system keeps the TSCC; an
 // untagged channel leaves; a renamed channel (its name check no longer matches) is conventional; one whose system
 // authenticates without a key is unavailable and refuses PTT; zone scan passes trunked channels by
@@ -15239,6 +15483,100 @@ static void test_detour(void)
 }
 #endif
 
+#if CONFIG_AIR
+// ---- An air mode's engine refused at the tune: tried again without a retune (air_retry) ----
+static bool air_now_running(uint8_t mode)
+{
+	switch (mode) {
+#if CONFIG_YSF
+	case RADIO_MODE_YSF: return radio_ysf_running();
+#endif
+#if CONFIG_NXDN
+	case RADIO_MODE_NXDN: return radio_nxdn_running();
+#endif
+#if CONFIG_P25
+	case RADIO_MODE_P25: return radio_p25_running();
+#endif
+	default: return false;
+	}
+}
+
+static void test_air_retry(uint8_t mode)
+{
+	radio_req_t r;
+
+	setup_codeplug();
+	add(3, "Air", 446100000, mode, false, 2);	// zone Local, position 2
+#if CONFIG_YSF
+	if (mode == RADIO_MODE_YSF) {
+		add(3, "Air", 446100000, RADIO_MODE_DMR, false, 2);
+		chans[3].kind = CODEPLUG_KIND_YSF;
+		chans[3].system = 0xFF;
+		stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
+		snprintf(stored_ysf_call, sizeof(stored_ysf_call), "N0CALL");
+	}
+#endif
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+
+	// Refused once: PTT is refused until the retry, then the channel works
+	air_open_fails = 1;
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == mode && !air_now_running(mode) && air_open_fails == 0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
+	req(RREQ_PTT, 0);
+	run(1100);
+	CHECK(air_now_running(mode) && fair[0].open && fair[0].opens == 1);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 0);
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+
+	// Refused for good: once a second
+	req(RREQ_ZONE_POS, 0);
+	air_open_fails = 100;
+	req(RREQ_ZONE_POS, 2);
+	run(10500);
+	CHECK(!air_now_running(mode) && air_open_fails <= 100 - 1 - 9 && air_open_fails >= 100 - 1 - 10);
+	// Another channel: none
+	req(RREQ_ZONE_POS, 0);
+	air_open_fails = 100;
+	run(10000);
+	CHECK(air_open_fails == 100 && !air_now_running(mode));
+
+	// The bench holds the modem: none, and the engine is back after it
+	req(RREQ_ZONE_POS, 2);
+	r = (radio_req_t){ RREQ_AIR_BENCH, 1, 0 };
+	radio_sm_request(&sm, &r, now);
+	air_open_fails = 0;
+	run(10000);
+	CHECK(sm.air_bench && !air_now_running(mode) && !fair[0].open);
+	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
+	radio_sm_request(&sm, &r, now);
+	CHECK(air_now_running(mode));
+
+	// The provider can't carry the mode: never tried again
+	req(RREQ_ZONE_POS, 0);
+	air_nofit = true;
+	req(RREQ_ZONE_POS, 2);
+	air_nofit = false;
+	air_fit4800 = air_fit2400[0] = air_fit2400[1] = 0;
+	air_open_fails = 100;
+	run(10000);
+	CHECK(!air_now_running(mode) && air_open_fails == 100);
+	air_open_fails = 0;
+	air_fit4800 = air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
+
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+	CHECK(!air_now_running(mode));
+}
+#endif
+
 int main(void)
 {
 #if FAKE_MODEM_VOICE
@@ -15338,6 +15676,7 @@ int main(void)
 	test_t3_never_keys();
 	test_t3_boot();
 	test_t3_no_id();
+	test_t3_receive_without_id();
 	test_t3_system_late();
 	test_t3_other_system();
 	test_t3_other_kind();
@@ -15359,6 +15698,7 @@ int main(void)
 #endif
 	test_vfo_copy();
 	test_vfo_copy_dmr();
+	test_dmr_narrow_filter();
 	test_dmr_denied();
 	test_dmr_rpt_ticks_alone();
 	test_dmr_wake_leds();
@@ -15399,6 +15739,9 @@ int main(void)
 #if CONFIG_APRS && CONFIG_DMR
 	test_aprs_dmr_beacon();
 #endif
+#if CONFIG_APRS_AFSK && CONFIG_DMR
+	test_aprs_rf_beacon_keeps_dmr_latches();
+#endif
 #if CONFIG_APRS_RX
 	test_dmr_aprs_position();
 #endif
@@ -15408,13 +15751,16 @@ int main(void)
 #endif
 #if CONFIG_P25
 	test_p25();
+	test_air_retry(RADIO_MODE_P25);
 #endif
 #if CONFIG_NXDN
 	test_nxdn();
+	test_air_retry(RADIO_MODE_NXDN);
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();
 	test_ysf_no_callsign();
+	test_air_retry(RADIO_MODE_YSF);
 	test_ysf_vw();
 #if CONFIG_POSITION
 	test_ysf_gps();
