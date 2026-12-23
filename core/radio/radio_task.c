@@ -67,7 +67,8 @@ static radio_settings_t pending_settings;	// radio_set_settings -> the radio tas
 static radio_settings_t shared_settings;	// the published copy, under view_lock
 // Settings generations, under view_lock: radio_set_settings counts sent, the radio task notes the one it copied
 // (taken) and publish() the one shared_settings now holds (published). While published lags sent, the last sent
-// settings are the ones in force soon, so radio_get_settings answers with them
+// settings are the ones in force soon, so radio_get_settings answers with them. While taken lags sent, the radio task
+// has settings to take in: it looks on every pass, so a full request queue can't lose them
 static uint32_t settings_sent, settings_taken, settings_published;
 static radio_view_t shared_view;	// the published copy, under view_lock
 #if CONFIG_SATELLITE_TLE
@@ -222,6 +223,9 @@ static void publish(void)
 }
 static void apply_pending_settings(void)
 {
+	if (settings_taken == settings_sent) {
+		return;	// none, or taken in already
+	}
 	radio_settings_t set;
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	set = pending_settings;
@@ -391,6 +395,7 @@ static void radio_task(void *arg)
 				}
 			} while (xQueueReceive(requests, &req, 0) == pdTRUE);
 		}
+		apply_pending_settings();	// sent while the queue had no room for the request
 		TickType_t now = xTaskGetTickCount();
 		loop_run(now, tick_period);
 		bool polled = false;
@@ -420,7 +425,8 @@ static void radio_task(void *arg)
 		// counted: not with every tick, where 150 us of copying under the lock 120 times a second showed nothing new
 		// Also after any request (a bench step, settings: their acks are in the copy) and on every pass in hotspot mode
 		// (its carrier and slot state change with the tick)
-		if (polled || woken || req_handled != published_reqs || sm.hotspot || sm.serial != published_serial) {
+		if (polled || woken || req_handled != published_reqs || settings_published != settings_taken ||
+		    sm.hotspot || sm.serial != published_serial) {
 			published_reqs = req_handled;
 			published_serial = sm.serial;
 			publish();
@@ -1035,7 +1041,12 @@ void radio_set_settings(const radio_settings_t *s)
 	pending_settings = *s;
 	settings_sent++;
 	xSemaphoreGive(view_lock);
-	post(RREQ_SETTINGS, 0, pdMS_TO_TICKS(50));
+	if (requests != NULL) {
+		// Keeps their place among the requests. Not send(): with no room nothing is lost, the task takes them in after
+		// the requests already waiting
+		radio_req_t req = { .type = RREQ_SETTINGS };
+		(void)xQueueSend(requests, &req, 0);
+	}
 }
 
 void radio_get_settings(radio_settings_t *s)
