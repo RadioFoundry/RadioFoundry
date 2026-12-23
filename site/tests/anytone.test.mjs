@@ -172,7 +172,26 @@ test("anytone: the vendor set gives the address, the image and the models; a bad
 	at.checkFits(BOARD, st.addr, st.image);
 	assert.throws(() => at.checkFits(BOARD, BOARD.app_base - 0x1000, img), /application area/);
 	assert.throws(() => at.stockSet(at.sortSet(vendorSet(img, ["X"]).slice(0, 2))), /needs its/);
-	assert.throws(() => at.stockSet({ cdd: img, cdi: new Uint8Array(278 * 2), spi: new Uint8Array(51) }), /2 entries/);
+	assert.throws(() => at.stockSet({ cdd: img, cdi: new Uint8Array(278 + 1), spi: new Uint8Array(51) }), /whole firmware image entries/);
+});
+
+test("anytone: a set whose .CDI lists two regions gives one image from the first, the gap erased", () => {
+	const lo = new Uint8Array(100).fill(0x11), hi = new Uint8Array(60).fill(0x22);
+	const entry = (name, a, len, off) => {
+		const e = new Uint8Array(278);
+		e.set(enc(name));
+		const dv = new DataView(e.buffer);
+		dv.setUint32(256, a, true); dv.setUint32(260, len, true); dv.setUint32(264, off, true);
+		return e;
+	};
+	const spi = vendorSet(lo, models[runs[0]])[2].data;
+	const st = at.stockSet({ cdd: concat(lo, hi), cdi: concat(entry("ER_IROM2.bin", BOARD.app_base + 0x200, 60, 100), entry("ER_IROM1.bin", BOARD.app_base, 100, 0)), spi });
+	assert.equal(st.addr, BOARD.app_base);
+	assert.equal(st.image.length, 0x200 + 60);
+	assert.ok(equal(st.image.subarray(0, 100), lo));
+	assert.ok(st.image.subarray(100, 0x200).every((b) => b === 0xff));
+	assert.ok(equal(st.image.subarray(0x200), hi));
+	assert.throws(() => at.stockSet({ cdd: concat(lo, hi), cdi: concat(entry("a", BOARD.app_base, 100, 0), entry("b", BOARD.app_base + 50, 60, 100)), spi }), /overlap/);
 });
 
 test("anytone: an install must end at flash_end, a restore at restore_end (the original firmware can be larger)", () => {

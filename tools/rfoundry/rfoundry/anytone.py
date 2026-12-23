@@ -144,15 +144,25 @@ def spi_models(spi):
 
 
 def stock_set(cdd, cdi, spi):
-    """(address, image, model names) of a vendor firmware set's three files' bytes"""
-    if len(cdi) != CDI_ENTRY:
-        raise UpdateError("the .CDI holds %s, not one firmware image" % ("%d entries" % (len(cdi) // CDI_ENTRY)
-                                                                        if len(cdi) % CDI_ENTRY == 0 else
-                                                                        "%d bytes" % len(cdi)))
-    addr, length, offset = struct.unpack_from("<III", cdi, 256)
-    data = bytes(cdd[offset:offset + length])
-    if len(data) != length or not length:
-        raise UpdateError("the .CDD is shorter than its .CDI says (%d bytes from %d)" % (length, offset))
+    """(address, image, model names) of a vendor firmware set's three files' bytes. A .CDI of several images (one per
+    flash region) gives one image from the first, the gaps between them erased (0xFF)"""
+    if not cdi or len(cdi) % CDI_ENTRY:
+        raise UpdateError("the .CDI holds %d bytes, not whole firmware image entries" % len(cdi))
+    parts = []
+    for at in range(0, len(cdi), CDI_ENTRY):
+        addr, length, offset = struct.unpack_from("<III", cdi, at + 256)
+        data = bytes(cdd[offset:offset + length])
+        if len(data) != length or not length:
+            raise UpdateError("the .CDD is shorter than its .CDI says (%d bytes from %d)" % (length, offset))
+        parts.append((addr, data))
+    parts.sort()
+    addr = parts[0][0]
+    image = bytearray()
+    for a, data in parts:
+        if a < addr + len(image):
+            raise UpdateError("the .CDI's images overlap at 0x%08X" % a)
+        image += b"\xff" * (a - addr - len(image)) + data
+    data = bytes(image)
     models = spi_models(spi)
     if not models:
         raise UpdateError("the .spi names no radio model")
