@@ -51,7 +51,6 @@ typedef enum
 #define SFR_DEDUP_RESET_MS			400U		// voice dedup: a gap this long starts over
 #define SFR_QUEUE_SIZE				16			// bursts waiting for the outbound slot (repeats and network)
 #define SFR_REPEAT_DELAY_MS			90			// the HR-C6000 can't repeat in the next slot: the one after, 90 ms later
-#define SFR_LATE_MAX				4			// bursts queued: a held call's lost bursts add no more delay from there
 #define SFR_DATA_HOLD_GAP_MS		130U		// a held data call (sfrEngine_t.rfHold) is over after this long without a burst
 #define SFR_PI_HOLD_MS				240U		// a held voice call (sfrEngine_t.rfPiHold) starts this long after its last header
 
@@ -230,6 +229,7 @@ typedef struct
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
 	uint8_t     txNext;			// of a call sent late, in which a lost burst keeps its slot: the next voice burst (0-5)
 	uint8_t     txSkipped;		// and the slots left empty since the last one
+	uint8_t     txDepth;		// and the bursts queued as its voice began: more than that, and no slot is left empty
 	bool        hangVoice;		// the last traffic was voice with a known LC: repeat its terminator through the hang
 } sfrEngine_t;
 

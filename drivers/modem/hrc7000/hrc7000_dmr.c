@@ -3,6 +3,7 @@
 // HR_C7000 DMR slot engine (hrc7000_dmr.h; docs/spec/modem-hrc7000.md 3, 5, 6)
 #include <string.h>
 #include "hrc7000_dmr.h"
+#include "dmr/call/dmr_lc.h"
 #include "dmr/fec/dmrFec.h"
 #include "modem/hrc_common/hrc_soft.h"
 #if defined(CONFIG_HOTSPOT_SPLIT) && CONFIG_HOTSPOT_SPLIT
@@ -904,7 +905,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 	// says nothing about it: it goes up and the caller checks the MBC
 	bool header = s.kind != DMR_BURST_VOICE && s.kind != DMR_BURST_RATE_12_DATA && s.kind != DMR_BURST_RATE_34_DATA &&
 		      s.kind != DMR_BURST_RATE_1_DATA && s.kind != DMR_BURST_MBC_CONT;
-	if (header) {
+	if (header && (s.crc_ok || s.kind != DMR_BURST_PI_HEADER)) {
 		emb_drop(e, s.chip_slot);	// no voice call in progress on this slot, even with a bad CRC
 	}
 	// Every burst goes up, a bad CRC flagged (dmr-modem.md 2.2): the receivers check what they take, and a channel set to
@@ -954,7 +955,8 @@ static void rx_burst(hrc7000_dmr_t *e)
 		case DMR_BURST_PI_HEADER:
 			if (s.kind == DMR_BURST_PI_HEADER) {
 				e->st.rx_data++;
-				trust = s.crc_ok;	// while we send, a voice burst or terminator can be misread as one
+				// While we send, a voice burst or terminator can be misread as one, and the chip's verdict be wrong
+				trust = dmr_crc16_ok(b->payload, DMR_CRC_MASK_PI);
 			} else {
 				memcpy(b->lc, b->payload, 9);
 				b->lc_valid = trust;
@@ -964,7 +966,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 				break;
 			}
 			e->listen_voice = true;
-			// The call's voice follows on this slot: burst A gets the flag too (stock sets it from the call's start)
+			// The call's voice follows on this slot: burst A gets the flag too
 			e->voice_slots |= (uint8_t)(1u << s.chip_slot);
 			e->voice_slot_tick[s.chip_slot] = e->tick;
 			e->voice_seq[s.chip_slot].active = true;

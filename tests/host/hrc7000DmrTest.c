@@ -6,6 +6,8 @@
 // access, underrun fill, abort and the stall watchdog (docs/spec/modem-hrc7000.md 2-6)
 #include <stdio.h>
 #include <string.h>
+#include "dmr/call/dmr_lc.h"
+#include "fec/crc16.h"
 #include "modem/hrc7000/hrc7000_dmr.h"
 #include "dmr/fec/dmrFec.h"
 
@@ -563,6 +565,37 @@ static void test_keyed_voice_misread_pi(void)
 			rti(0, 0, 1, 2, 0, 0) & ~3u);
 		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1);
 		CHECK(b.kind == (n == 2 ? DMR_BURST_PI_HEADER : DMR_BURST_VOICE) && (n == 2 || b.voice_index == n));
+	}
+}
+
+static void put_pi_header(void)
+{
+	uint8_t pi[12] = { 0x25, 0x10, 0xA5, 1, 2, 3, 4, 0, 0, 9 };
+	uint16_t crc = fec_crc_ccitt(pi, 10) ^ DMR_CRC_MASK_PI;
+
+	pi[10] = (uint8_t)(crc >> 8);
+	pi[11] = (uint8_t)crc;
+	memcpy(&buf[C7_RX_RAM], pi, sizeof pi);
+}
+
+// A PI header heard while we send, good by its own CRC, opens the slot for the call's voice whatever the chip says of it
+static void test_keyed_pi_good(void)
+{
+	setup();
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE };
+	hrc7000_dmr_configure(&eng, &cfg);
+	hrc7000_dmr_run(&eng);
+	CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
+	dmr_tx_burst_t out = voice(0, 0x11);
+	CHECK(hrc7000_dmr_tx_queue(&eng, &out));
+	hrc7000_dmr_tx_listen(&eng);
+	tick(true);
+	tick(true);
+	for (int bad = 1; bad >= 0; bad--) {
+		put_pi_header();
+		buf[C7_RX_RAM + 4] ^= (uint8_t)bad;
+		deframe(rti(0, DMR_BURST_PI_HEADER, 1, 2, 0, 0) | (1u << 26));
+		CHECK(eng.listen_voice == (bad == 0));
 	}
 }
 
@@ -1517,6 +1550,7 @@ static void test_listen_to_a_call_heard_before(void)
 		for (int n = 0; n < 2; n++) {
 			tick(false);
 			tick(false);
+			put_pi_header();
 			deframe(rti(0, cases[c].kind[n], 1, 2, 0, 0));
 		}
 		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 2, DMR_ACCESS_IMPOLITE));
@@ -2409,6 +2443,7 @@ int main(void)
 	test_keyed_voice_status();
 	test_keyed_voice_number_restarts();
 	test_keyed_voice_misread_pi();
+	test_keyed_pi_good();
 	test_tx_color_code();
 	test_cc_restore();
 	test_tx();

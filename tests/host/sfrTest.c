@@ -869,8 +869,38 @@ static void testPrivacyHold(void)
 	privacyCase("a CSBK first", true, false, "CHHPabcdefT", "...CHPabcdefT");
 	privacyCase("again, the terminator lost", true, false, "HPabcdef...HHPabcT", ".HPabcdef--E.HPabcT");
 	privacyCase("again, before the tail is out", true, false, "HPabcdefTHHPabcT", ".HPabcdefTEHPabcTT");
+	privacyCase("data right behind it", true, false, "HPabcdefTCCC", ".HPabcdefTE..CCC");
+	privacyCase("CSBKs, a burst lost", true, false, "CCCCCHPabc.efabcdefT", "......CCCCCHPabc-efabcdefT");
+	privacyCase("wrong numbers add one slot", true, false, "HHHPabcfabcfabcfabcT", "...HPabc-fabcfabcfabcT");
 	privacyCase("in the hang of a call", true, true, "HHHPabcdefT", "E..HPabcdefT");
 	privacyCase("a clear one in the hang", false, true, "HHHabcdefT", "HHHabcdefT");
+}
+
+// What the queue still has of a call goes out with that call's LC when the next one is heard
+static void testTailLc(void)
+{
+	sfrConfig_t cfg = repeaterConfig(SFR_ROLE_RPT_STANDARD, SFR_FRAMING_AUTO, 0);
+	sfrEngine_t e;
+	sfrBurst_t b, out;
+	uint32_t now = 1000;
+
+	sfrEngineInit(&e, &cfg);
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC1);
+	sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+	for (uint8_t n = 0; n < 6; n++)
+	{
+		b = voice(n, n);
+		sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now += 60);
+	}
+	b = data(DMR_TYPE_TERMINATOR_LC, LC1);
+	sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now += 60);
+	b = data(DMR_TYPE_VOICE_LC_HEADER, LC2);
+	sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now += 60);
+	for (int n = 0; n < 9; n++)
+	{
+		CHECK(sfrEngineOutboundSlot(&e, now, &out) == SFR_TX_BURST, "burst %d of both calls", n);
+		CHECK(memcmp(sfrEngineTxLc(&e), (n < 8) ? LC1 : LC2, 9) == 0, "burst %d: its call's LC", n);
+	}
 }
 
 // A resync drops what's queued but keeps the call (its LC, busy)
@@ -919,6 +949,7 @@ int main(void)
 	testDataThenVoice();
 	testDataHold();
 	testPrivacyHold();
+	testTailLc();
 	testLcGuess();
 	testRaw();
 	testCrc();

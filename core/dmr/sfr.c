@@ -546,15 +546,24 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
 		sfrBurst_t *b = queueAt(e, 0);
 		uint8_t origin = b->flags & SFR_BURST_FLAG_NET;
 
-		// Bursts wait in the queue: one lost before this one would close up, and the receivers count the superframe on
+		// Bursts wait in the queue: one lost before this one would close up, and the receivers count the superframe on.
+		// A lost burst leaves the queue shorter. One with a wrong number doesn't, and would add to the call's delay
 		if ((b->flags & SFR_BURST_FLAG_LATE) != 0)
 		{
-			if ((b->kind == SFR_BURST_VOICE) && (e->count < SFR_LATE_MAX) && (e->txSkipped < ((b->type + 6 - e->txNext) % 6)))
+			if ((b->kind == SFR_BURST_VOICE) && (e->count <= e->txDepth) && (e->txSkipped < ((b->type + 6 - e->txNext) % 6)))
 			{
 				e->txSkipped++;
 				return SFR_TX_IDLE;
 			}
-			e->txNext = (b->kind == SFR_BURST_VOICE) ? (b->type + 1) % 6 : 0;
+			if (b->kind == SFR_BURST_VOICE)
+			{
+				e->txNext = (b->type + 1) % 6;
+			}
+			else
+			{
+				e->txNext = 0;
+				e->txDepth = e->count;
+			}
 			e->txSkipped = 0;
 		}
 

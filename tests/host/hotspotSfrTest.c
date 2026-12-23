@@ -1041,6 +1041,11 @@ static void test_late_in_the_hang(void)
 	rx_call(NULL);
 	slots(8);
 	CHECK(sim.tx_begins == 1);
+	sim_event(DMR_EV_TX_DONE, 0);	// an earlier, aborted transmission's: this one goes on
+	slots(2);
+	CHECK(sim.tx_begins == 1 && sim.tx_active);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed && v.stats.tx_rejected == 0);
 	for (int i = 0; i < 6; i++) {
 		sim_slot();
 		now += 30;
