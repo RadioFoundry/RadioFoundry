@@ -607,14 +607,14 @@ static void testMixedBlockRates(void)
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, sizeof(longer), DMR_TYPE_RATE_3_4, 3, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
 	CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&big1) == DMR_DATA_RX_NONE);
 	for (int i = 1; i < n; i++) { CHECK(dmrDataRxBurst(&bursts[i]) == ((i == n - 1) ? DMR_DATA_RX_PACKET : DMR_DATA_RX_NONE)); }
-	// Noise taken for good: the packet's own blocks are ignored, the packet is dropped, and the whole one again completes
+	// Noise taken for good: the packet's own blocks are ignored, then a NACK, and the whole packet again completes
 	big1.flags = 0;
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, sizeof(data), DMR_TYPE_RATE_1_2, 4, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
 	CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&big1) == DMR_DATA_RX_NONE);
 	for (int i = 1; i < n; i++) { CHECK(dmrDataRxBurst(&bursts[i]) == DMR_DATA_RX_NONE); }
 	CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, sizeof(data), DMR_TYPE_RATE_1_2, 4, false, 7, 0, bursts, DMR_DATA_MAX_BURSTS);
-	CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_ERROR);
+	CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
 	CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
 	// Flagged noise first, then a one-block packet whose good block is flagged too: the retry completes
 	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, 4, DMR_TYPE_RATE_1_2, 5, true, 0, 0, bursts, DMR_DATA_MAX_BURSTS);
@@ -682,7 +682,7 @@ static void testMixedBlockRates(void)
 	CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE);
 	noise12.payload[0] = 120 << 1;
 	CHECK(dmrDataRxBurst(&noise12) == DMR_DATA_RX_NONE && dmrDataRxBurst(&bursts[1]) == DMR_DATA_RX_PACKET);
-	// One good block held, the retry's lost, then bad noise at another rate: still asked for
+	// The retry's only block lost, then noise at another rate: a NACK, the packet is sent whole again
 	for (int cleared = 0; cleared < 2; cleared++)
 	{
 		dmrDataSetClearedBitsRepair(cleared != 0);
@@ -692,25 +692,24 @@ static void testMixedBlockRates(void)
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 12, DMR_TYPE_RATE_1_2, 4 + cleared, false, 1ULL << 1, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, 1) == DMR_DATA_RX_NONE && dmrDataRxBurst(&noise) == DMR_DATA_RX_NONE);
-		CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
-		// Another packet with the held one's N(S) and another rate, its first header lost: the held one goes, and
-		// the new one completes when it is sent again
+		CHECK(dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
+		// Another packet with the held one's N(S) and another rate, its first header lost: a NACK, never a selective
+		// ACK made from the held one's blocks, and the new one completes when it is sent again
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_3_4, 6 + cleared, true, 0, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, n - 1) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_1_2, 6 + cleared, false, ~0ULL, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
-		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_ERROR);
+		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
-		// The same with one block: at the second time, whether flagged or not
+		// The same with one block, flagged or not
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 60, DMR_TYPE_RATE_3_4, 6 + cleared, true, 0, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		CHECK(feed(bursts, n - 1) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
 		n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, longer, 4, DMR_TYPE_RATE_1_2, 6 + cleared, false, 1, 0, bursts,
 									DMR_DATA_MAX_BURSTS);
 		bursts[1].flags = cleared ? DMR_BURST_FLAG_RX_CRC_ERROR : 0;
-		CHECK(n == 2 && feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_RETRY);
-		CHECK(feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_ERROR);
+		CHECK(n == 2 && feed(bursts, n) == DMR_DATA_RX_NONE && dmrDataRxConfirmedEnd() == DMR_DATA_RX_NACK);
 		CHECK(feed(bursts, n) == DMR_DATA_RX_PACKET);
 	}
 	dmrDataSetClearedBitsRepair(false);

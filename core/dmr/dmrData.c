@@ -1473,8 +1473,6 @@ static struct
 	uint8_t sap, ns, total, padOctets, dataType;
 	uint8_t arrived;					// data blocks in this transmission so far
 	bool ignored;						// and some at a rate that isn't the packet's
-	uint8_t ignoredGood;				// the good ones of those
-	uint8_t strays;						// transmissions in a row with only such blocks
 	uint8_t failures;					// CRC-32 failures of the held packet so far
 	uint64_t good;						// blocks received good (CRC-9, or the flag of a modem that clears it)
 	uint64_t filled;					// blocks with data in place (a bad CRC-9 on the first try is kept: the CRC-32 decides)
@@ -1504,7 +1502,6 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 		cnf.good = 0;
 		cnf.filled = 0;
 		cnf.failures = 0;
-		cnf.strays = 0;
 		memset(&cnf.privacy, 0, sizeof(cnf.privacy));
 	}
 	cnf.held = true;
@@ -1512,7 +1509,6 @@ static void confirmedHeader(const dmrDataPacket_t *p)
 	cnf.unmatched = !p->firstTry && !retry;
 	cnf.arrived = 0;
 	cnf.ignored = false;
-	cnf.ignoredGood = 0;
 }
 
 // The blocks so far: the CRC-32 decides once every place holds a block (our CRC-9 isn't trusted over it); a failure
@@ -1553,13 +1549,12 @@ static dmrDataRxResult_t confirmedFinish(dmrDataPacket_t *p)
 		cnf.held = false;
 		return DMR_DATA_RX_NACK;
 	}
-	cnf.strays = (cnf.ignored && (cnf.arrived == 0)) ? (cnf.strays + 1) : 0;
-	if ((cnf.ignoredGood && (cnf.good == 0)) || (cnf.strays && (cnf.ignoredGood > 1)) || (cnf.strays > 1))
+	if (cnf.ignored && ((cnf.good == 0) || (cnf.arrived == 0)))
 	{
-		// Blocks only at another rate: the packet is too long for us, a good block held was noise, or the sender has
-		// moved on to another packet
+		// Too long for us at its rate: no answer. Blocks only at another rate than the good ones held: one of those was
+		// noise, or this is another packet, whose sender a selective ACK would mislead. A NACK has it sent whole
 		cnf.held = false;
-		return DMR_DATA_RX_ERROR;
+		return (cnf.good == 0) ? DMR_DATA_RX_ERROR : DMR_DATA_RX_NACK;
 	}
 	if (cnf.unmatched)
 	{
@@ -1585,19 +1580,11 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 		cnf.held = false;
 		return DMR_DATA_RX_ERROR;
 	}
-
-	uint8_t serial = burst->payload[0] >> 1;
-	uint16_t rxCrc9 = ((burst->payload[0] & 1) << 8) | burst->payload[1];
-	// A modem that clears the CRC-9 (clearedBitsOn) keeps the serial number and flags a block that failed its FEC
-	bool ok = CLEARED_BITS ? ((burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0) :
-			((dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9);
-
 	// Another rate than the good blocks', or one the packet can't have: noise read as a block. What is missing is
 	// asked for
 	if ((cnf.good && (burst->dataType != cnf.dataType)) || ((cnf.total * dataLen) > DMR_DATA_MAX_PACKET))
 	{
 		cnf.ignored = true;
-		cnf.ignoredGood += ok ? 1 : 0;
 		return DMR_DATA_RX_NONE;
 	}
 	if (burst->dataType != cnf.dataType)
@@ -1608,6 +1595,12 @@ static dmrDataRxResult_t confirmedBlock(dmrDataPacket_t *p, const dmrBurst_t *bu
 	}
 	cnf.dataType = burst->dataType;
 	p->dataType = burst->dataType;
+
+	uint8_t serial = burst->payload[0] >> 1;
+	uint16_t rxCrc9 = ((burst->payload[0] & 1) << 8) | burst->payload[1];
+	// A modem that clears the CRC-9 (clearedBitsOn) keeps the serial number and flags a block that failed its FEC
+	bool ok = CLEARED_BITS ? ((burst->flags & DMR_BURST_FLAG_RX_CRC_ERROR) == 0) :
+			((dmrDataCRC9(&burst->payload[2], dataLen, serial) ^ crc9Mask(burst->dataType)) == rxCrc9);
 	if (CLEARED_BITS && cnf.retry && (serial >= cnf.total))
 	{
 		return DMR_DATA_RX_NONE;// noise at the packet's rate: the block asked for may still come
