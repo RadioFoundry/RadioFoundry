@@ -882,7 +882,8 @@ static void trunk_service(p25_mem_t *m)
 	}
 }
 
-void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
+// noinline: LTO would copy it into its one caller as a load and a store per field, which costs flash
+__attribute__((noinline)) void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
 {
 	uint8_t seq;
 

@@ -31,7 +31,8 @@ static bool    rxCollecting = false;
 static uint8_t rxBlocksReceived;
 static uint16_t rxBytes;
 
-static void putId(uint8_t *p, uint32_t id)
+// noinline: LTO would copy it into its callers, which costs flash
+static __attribute__((noinline)) void putId(uint8_t *p, uint32_t id)
 {
 	p[0] = (id >> 16) & 0xFF;
 	p[1] = (id >> 8) & 0xFF;
@@ -60,7 +61,8 @@ static uint32_t getU32(const uint8_t *p)
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
-uint32_t dmrDataIdAddress(bool group, uint32_t id)
+// noinline: LTO would copy it into its callers, which costs flash
+__attribute__((noinline)) uint32_t dmrDataIdAddress(bool group, uint32_t id)
 {
 	return ((uint32_t)(group ? CAI_NETWORK_GROUP : CAI_NETWORK_INDIVIDUAL) << 24) | (id & 0xFFFFFF);
 }
