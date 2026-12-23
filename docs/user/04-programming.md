@@ -251,6 +251,29 @@ Pick **YSF** in the channel form's **Mode** for YSF (C4FM voice, DN or VW). Usin
 There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
 never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
 
+### D-STAR
+
+Pick **D-STAR** in the channel form's **Mode** for D-STAR DV voice. D-STAR is new, is left out of standard builds and
+has not been tested on air yet, so the mode is listed only when the connected radio's firmware has it. Using D-STAR on
+the radio: [Channels, zones and the VFO](07-channels-zones-vfo.md#d-star). A D-STAR channel has no contact or Own ID.
+
+**D-STAR channel:**
+
+| Field | Meaning |
+|---|---|
+| UR (station called) | Up to 8 characters. Blank calls CQ (CQCQCQ). A gateway command such as REF030CL can also go here, and is kept exactly as typed |
+| RPT1 (repeater) | The repeater's callsign with its module letter as the 8th character. Blank for a simplex channel |
+| RPT2 (gateway) | The repeater's callsign with G as the 8th character, to reach stations beyond the repeater. Blank to stay local |
+| Via a repeater | Tick for a repeater channel. RPT1 must then be filled in |
+
+**Radio tab:**
+
+| Field | Meaning |
+|---|---|
+| D-STAR callsign (MY) | The callsign D-STAR sends, up to 8 letters, digits and /. Blank: none, and the radio won't transmit on D-STAR |
+| D-STAR suffix | Up to 4 characters sent after the callsign, such as a radio model or your initials. Optional |
+| D-STAR message | Up to 20 characters sent with every transmission. Optional |
+
 ### Files
 
 **Open File** takes:

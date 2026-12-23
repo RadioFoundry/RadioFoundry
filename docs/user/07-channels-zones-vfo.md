@@ -540,6 +540,74 @@ See it in **Settings > My radio > YSF RID** and in **Settings > About**. If it s
 has no chip ID to make it from and the radio ID comes from your DMR ID and radio name instead: two radios with the same
 codeplug would then share it. Details: [YSF, the radio ID](../spec/ysf.md#6-the-radio-id-rid).
 
+### D-STAR
+
+D-STAR (DV voice) is new in RadioFoundry. Standard builds leave D-STAR out, and it has not been tested on air yet: a
+radio runs D-STAR only with firmware built with the D-STAR option, on a radio the
+[feature matrix](../feature-matrix.md) lists for it. On such a radio, D-STAR is one of the VFO's modes and a mode a
+channel can have.
+
+**Set your callsign first.** D-STAR sends your callsign with every transmission, so the radio refuses PTT on D-STAR
+until a callsign is set. Set it in **Settings > My radio > D-STAR callsign** (up to 8 letters, digits and /) or in the
+Codeplug Editor ([D-STAR in the editor](04-programming.md#d-star)). The radio name and the DMR ID are never sent in
+place of the callsign. **D-STAR suffix** (up to 4 characters, shown after your callsign) and **D-STAR message** (up to
+20 characters, sent with every transmission) are optional.
+
+In the VFO, and on a channel whose Mode you changed to D-STAR for now, PTT calls CQ directly (simplex). A stored
+D-STAR channel has its own routing: the station called (UR) and, for a repeater, RPT1 and RPT2.
+
+- The radio plays every D-STAR voice transmission on the frequency. D-STAR has no code or group to match. A data
+  transmission shows "Data: not played".
+- Home shows what PTT sends on the talk line: "CQCQCQ", a callsign, or a command such as "Echo test once". During a
+  transmission heard, Home shows the caller's callsign with the suffix and the caller's message. While idle, Home
+  shows the last caller and how long ago.
+- Tuning in after a transmission started, the voice starts within about a second and the callsign follows, marked
+  "late".
+- Scan stops on D-STAR channels and holds on a voice transmission. Dual watch takes one as A or B.
+
+**The D-STAR page.** Press **#** on Home on a D-STAR channel. The page shows the last transmission heard, and each row
+sets what the next PTT sends. Press a row's number or **OK** on the row. The radio returns to Home, where the talk line
+shows the choice.
+
+| Row | What it does |
+|---|---|
+| 1 Send to | Shows what PTT sends now. **OK** goes back to the channel's own setting |
+| 2 Call CQ | PTT calls CQ until you change channel |
+| 3 Call last caller | PTT calls the station heard last, until you change channel. Dimmed until a callsign was heard |
+| 4 Echo test | The next transmission asks the gateway to play your transmission back. Talk, release PTT, then listen |
+| 5 Link reflector | Type the reflector and its module, such as REF030C, then **OK**. The next transmission asks the gateway to link to that reflector |
+| 6 Unlink | The next transmission asks the gateway to unlink |
+| 7 Gateway info | The next transmission asks the gateway to announce its link status |
+
+Rows 4 to 7 apply to one transmission: press PTT briefly once, and the next PTT sends to the channel's own setting
+again. These commands need a channel that goes through a repeater with a gateway (RPT1 and RPT2 set). Whether a gateway
+accepts a command depends on the gateway. **Back** on Home drops a choice made on this page.
+
+**D-STAR channels.** A D-STAR channel comes from a codeplug written on a computer, a zone shared by another radio with
+D-STAR, or the channel editor: press **OK** on Mode until it says D-STAR, set the rows below, and save.
+
+| Row | Meaning |
+|---|---|
+| UR | The station called. A channel made D-STAR starts with CQCQCQ, and a UR saved blank becomes CQCQCQ |
+| RPT1 | The repeater's callsign and module letter, such as "W1ABC B". None for simplex |
+| RPT2 | The repeater's callsign and G, such as "W1ABC G", to reach the gateway. None to stay on the repeater |
+| Via repeater | On for a repeater channel |
+
+Type a repeater's callsign, a space and the module letter. The radio puts the letter in the eighth place, where
+D-STAR repeaters expect it. A D-STAR channel has no contact, color code, tone or Own ID.
+
+**When PTT is refused on D-STAR:**
+
+| The radio says | Why | What to do |
+|---|---|---|
+| No callsign set | No D-STAR callsign is stored | Set **Settings > My radio > D-STAR callsign** |
+| No memory for voice | This radio has no memory free for the D-STAR voice codec. Callsigns and messages are still shown | "Pick another channel" |
+
+The other reasons are the same as in every mode ([Home screen](06-home-screen.md)).
+
+Not in this first version: D-STAR data (DD mode and fast data), position reports, and a list of repeaters or
+reflectors to pick from.
+
 ### Leaving the VFO
 
 Press **OK**, **4**, then **OK** on the VFO row again ("Back to channels"). Or pick a zone or channel. A **VFO/MR** key

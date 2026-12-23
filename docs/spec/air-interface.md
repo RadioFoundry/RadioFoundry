@@ -6,7 +6,8 @@
 The air interface carries channel symbols with time stamps between a radio's modem hardware and the core. It knows
 no mode. A digital mode the core frames itself (P25, [p25.md](p25.md)) describes what it needs as a profile, and
 every layer below works from that profile. Built with the modes on it: `CONFIG_P25`, `CONFIG_NXDN` ([nxdn.md](nxdn.md)),
-`CONFIG_YSF` ([ysf.md](ysf.md); [build-config.md](../build-config.md): `CONFIG_AIR` is derived from them). Which
+`CONFIG_YSF` ([ysf.md](ysf.md)), `CONFIG_DSTAR` ([dstar.md](dstar.md); [build-config.md](../build-config.md):
+`CONFIG_AIR` is derived from them). Which
 radios have a provider: [feature-matrix.md](../feature-matrix.md).
 
 State: host tested. The HR_C6000 provider is also checked on air both ways with C4FM
@@ -128,6 +129,12 @@ Receive:
 | Coasting | a frame whose sync is missed is placed by counting, up to the mode's limit; then the mode is told the signal is lost |
 | Gaps | a chunk that says symbols were lost, or no signal, ends the lock |
 
+A mode whose sync does not recur in every frame cuts its own frames: it gives an `rx_stream` hook
+(`CONFIG_AIR_STREAM`, derived, on with `CONFIG_DSTAR`) and gets every received chunk as it came, flags included. The
+framer's receive steps above don't run for it and its frame buffer is not used. `rx_lost` is called when a
+transmission of ours starts or ends (`air_framer_rx_end`), so the mode drops what it was receiving. D-STAR is the one
+user ([dstar.md](dstar.md) 3.4).
+
 Transmit: the mode sends everything on air as symbols, its preamble and end marker included. The framer packs them
 into the provider's chunks, doubles them for `AIR_FIT_RATE_DOUBLED`, and fills the last chunk with idle symbols
 where the provider needs whole chunks.
@@ -221,7 +228,7 @@ The table is built once per transmission.
 | Fit (`air_softmodem_tx_fit`) | What the tap must give |
 |---|---|
 | Calls | `tx_start`, `tx_write`, `tx_stop`, and `tx_counts_per_khz` not 0 |
-| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's, root raised cosine 0.2 without a shaper for YSF) |
+| Profile | 2 or 4 levels, continuous timing, a pulse the transmitter has (C4FM, NXDN's, root raised cosine 0.2 without a shaper for YSF, Gaussian BT 0.5 with `CONFIG_DSTAR`) |
 | Rate | `tx_rate_hz` 5 or 10 samples a symbol |
 | Band | `tx_hi_hz` at least 0.55 of the symbol rate; `tx_lo_hz` at most a hundredth of it (four levels) or a twentieth (two) |
 | Filters | `tx_eq` up to 255 taps; `tx_lf` at the symbol rate or twice it, within the transmitter's history |
@@ -333,19 +340,19 @@ version that can't carry the air modes' voice (`board_t.modem_version_unsupporte
 
 ### 7.1 The shared voice engine
 
-NXDN and YSF run their engines on `air_voice` (`core/air/air_voice.h`): the session, the call in hand and whether it
+NXDN, YSF and D-STAR run their engines on `air_voice` (`core/air/air_voice.h`): the session, the call in hand and whether it
 plays, the view the radio core reads (published under a sequence count), and transmit, where `tx_fill` takes the
 encoder's voice frames into the mode's call layer and sends silence once the encoder falls behind the provider's lead.
 A mode gives what differs:
 
-| The mode gives | NXDN | YSF |
-|---|---|---|
-| Its call layer's transmit steps (`air_voice_tx_ops_t`: ready, symbols, sent, done, voice, end) | `nxdn_call_tx_*` | `ysf_call_tx_*` |
-| Which calls play (`air_voice_rx_fields(..., play)`) | RAN, group or unit, the traffic key | the DG-ID, DN voice only |
-| What a transmission sends (before `air_voice_tx_prime`) | the VCALL | the header's fields, or a room command |
-| Its typed hooks, called on the event `air_voice` returns (start, update, end) | `nxdn_engine_hooks_t` | `ysf_engine_hooks_t` |
+| The mode gives | NXDN | YSF | D-STAR |
+|---|---|---|---|
+| Its call layer's transmit steps (`air_voice_tx_ops_t`: ready, symbols, sent, done, voice, end) | `nxdn_call_tx_*` | `ysf_call_tx_*` | the engine's own, on `dstar_frame.h` |
+| Which calls play (`air_voice_rx_fields(..., play)`) | RAN, group or unit, the traffic key | the DG-ID, DN voice only | every voice transmission; a data transmission is shown only |
+| What a transmission sends (before `air_voice_tx_prime`) | the VCALL | the header's fields, or a room command | the radio header |
+| Its typed hooks, called on the event `air_voice` returns (start, update, end) | `nxdn_engine_hooks_t` | `ysf_engine_hooks_t` | `dstar_engine_hooks_t` |
 
-On the radio core's side both use `radio_air_voice.c`: the DMR side's voice path as sink and source, the engine's
+On the radio core's side all three use `radio_air_voice.c`: the DMR side's voice path as sink and source, the engine's
 memory (`radio_air_engine_get`) and the counters every such mode keeps (`radio_air_counts_t`). P25's engine is not on
 it yet.
 
@@ -357,12 +364,13 @@ it yet.
 | NXDN conventional voice, 4800 and 9600 bit/s | written, host tested, in the radio core ([nxdn.md](nxdn.md) 6), on `air_voice` (7.1) |
 | YSF DN voice | written, host tested, in the radio core ([ysf.md](ysf.md)), on `air_voice` (7.1) |
 | A DMR engine on symbols | not written. The interface carries TDMA (slot length, slot events, the slot clock, per-slot transmit chunks, syncs inside the burst); today's DMR runs on the modem chip's own layer 2 |
-| 2-level modes | carried (the dibit map, the soft modem's fit) |
+| D-STAR DV voice | written, host tested, in the radio core ([dstar.md](dstar.md) 5), on `air_voice` (7.1) with its own deframer on the stream hook (5); untested on air |
+| Other 2-level modes | carried (the dibit map, the soft modem's fit) |
 | AFSK (APRS) | not a symbol mode: its tones ride the audio band. The sample taps can feed a demodulator for it; nothing uses them for that yet |
 
 ## 9. Bench access
 
-`CONFIG_BENCH_DIAG` adds, with P25, NXDN or YSF, debug link commands that open a session and move raw symbols and tap
+`CONFIG_BENCH_DIAG` adds, with P25, NXDN, YSF or D-STAR, debug link commands that open a session and move raw symbols and tap
 samples, for bench tests ([debuglink.md](debuglink.md)). Off by default. While the bench holds the modem, PTT is refused with
 `tx_deny=bench` ("Air bench: PTT off").
 
@@ -377,3 +385,4 @@ samples, for bench tests ([debuglink.md](debuglink.md)). Off by default. While t
 | `tests/host/fxpTest.c` | the shared fixed-point kernels against wide arithmetic |
 | `tests/host/p25EngineTest.c` | the session under two P25 engines on made-up providers |
 | `tests/host/nxdnEngineTest.c` | the session under two NXDN engines; an NXDN call through the soft modem at 2400 symbols/s |
+| `tests/host/dstarEngineTest.c` | the session under two D-STAR engines on the stream hook, and a D-STAR transmission through the soft modem with the Gaussian pulse |

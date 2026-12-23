@@ -41,6 +41,12 @@ Past bugs, one page per subsystem: [gotchas.md](gotchas.md). Contributors read [
 | [ysf-air.md](ysf-air.md) | YSF on the air: every data type (DN, VW, V/D mode 1, data), the standard and what was measured |
 | [ysf-app.md](ysf-app.md) | What YSF carries: the voice codecs, positions, Group Monitor, text messages, rooms |
 
+## D-STAR
+
+| Spec | Covers |
+|---|---|
+| [dstar.md](dstar.md) | D-STAR DV: the air format, the header, slow data, the engine, the radio core, UR and gateway commands |
+
 ## DMR modem chips
 
 | Spec | Covers |
@@ -86,6 +92,7 @@ Past bugs, one page per subsystem: [gotchas.md](gotchas.md). Contributors read [
 | [ham-trunking.md](ham-trunking.md) | The recommended ham Tier III and P25 trunked systems, and their templates |
 | [nxdn-codeplug.md](nxdn-codeplug.md) | NXDN conventional channels in the codeplug |
 | [ysf-codeplug.md](ysf-codeplug.md) | YSF (C4FM) channels in the codeplug |
+| [dstar-codeplug.md](dstar-codeplug.md) | D-STAR channels and the D-STAR record in the codeplug |
 | [settings-store.md](settings-store.md) | Settings store and safe flash writes |
 | [flash-parts.md](flash-parts.md) | The one table of the external flash parts every radio accepts, NOR and NAND |
 | [nand-sectors.md](nand-sectors.md) | NOR-like 4 KB sectors over NAND, for the settings store on NAND radios |

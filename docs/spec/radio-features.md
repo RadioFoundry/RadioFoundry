@@ -59,8 +59,8 @@ Requests: `radio_req_scan(cmd)` with stop, zone, VFO, dual, cancel, nuisance or 
 tuned channel or frequency is the core view's as usual.
 
 - **Zone scan** visits the current zone's channels in order, from the one it started on, skipping empty positions and
-  channels marked "zone skip" in the codeplug. FM, DMR, P25, NXDN and YSF channels mix freely: each stop tunes the
-  channel as a channel change would (P25, NXDN, YSF: the engine starts there). Left out: parked channels, P25 trunked
+  channels marked "zone skip" in the codeplug. FM, DMR, P25, NXDN, YSF and D-STAR channels mix freely: each stop tunes the
+  channel as a channel change would (P25, NXDN, YSF, D-STAR: the engine starts there). Left out: parked channels, P25 trunked
   channels, and NXDN channels at a rate the board can't receive ([p25.md](p25.md) 7.1, [nxdn.md](nxdn.md) 6.4).
 - **VFO scan** steps the VFO frequency by its step from `lo` to `hi` and wraps. Without a range it sweeps the board
   band the VFO frequency is in. Both ends must be in one band, at least one step apart.
@@ -90,12 +90,13 @@ the retune). Each DMR stop on a new frequency restarts the modem's receiver, so 
 last transmitter's slot timing ([gotchas](gotchas/17-scan.md) 17.2). A call known not to be for us (another talkgroup) ends
 the probe. P25, NXDN and YSF stops read a carrier as DMR does, probe up to 700 ms for a call of the channel's NAC, RAN or DG-ID,
 up to 1.5 s while its squelch waits for a field (a late entry's talk group or group), hold on a call that plays and
-move on from one that doesn't ([p25.md](p25.md) 7.1). Digital monitor on when a zone or VFO scan starts (the hear-all latch, [dmr-voice.md](dmr-voice.md) 1) stays on
+move on from one that doesn't ([p25.md](p25.md) 7.1). A D-STAR stop does the same with no code to match: any voice
+transmission holds it, a late entry included ([dstar.md](dstar.md) 5.1). Digital monitor on when a zone or VFO scan starts (the hear-all latch, [dmr-voice.md](dmr-voice.md) 1) stays on
 at every stop (`hear_all_latch` in the view), so a call to any talkgroup is played and holds the scan; the channel the
 scan ends on, by STOP, CANCEL or PTT, keeps it latched. Toggling it during the scan turns it on or off for the rest of
 the scan. Dual watch doesn't carry it. Empty channels still move on after the dwell.
 
-**A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN, YSF) on one receive frequency.
+**A mixed frequency.** A zone may hold an FM channel and digital channels (DMR, P25, NXDN, YSF, D-STAR) on one receive frequency.
 A digital signal can open the FM squelch, and a scan that held the FM stop would sit through the call there and never
 reach the channel that plays it. So before an FM stop holds, the scan checks the zone's digital channels on that
 frequency in zone order, each as a stop with its usual probe (`scan_mixed` in `radio_sm.c`). A call there holds it.
@@ -154,7 +155,7 @@ VFO during the watch copies into a VFO the other channel isn't on: the one last 
 dual.sel dual.at`, [debuglink.md 3.7](debuglink.md#37-get_view)); the view's `dual_busy` is `dual.busy`. `radio_get_vfo(index)` returns a VFO's settings while something else is tuned (a VFO pane). Built without `CONFIG_DUAL_WATCH`
 only the debug link's dual watch is left: two channels of the current zone, and PTT ends it as it ends any scan.
 
-A P25, NXDN or YSF channel (a stored one, or the VFO in that mode) can be either side. The scan's rules apply to it (2): it
+A P25, NXDN, YSF or D-STAR channel (a stored one, or the VFO in that mode) can be either side. The scan's rules apply to it (2): it
 is one only where the board receives that mode at the channel's rate, never as a trunked channel, and a look there
 starts its engine, probes a carrier for up to 700 ms and holds for a call that plays. The air interface runs one engine
 at a time, so with two air modes on the two sides (P25 and NXDN, say) each hop stops one engine and starts the other. The UI
@@ -169,7 +170,7 @@ call, not of a P25 or NXDN call.
 A board with a second receiver sets `board.rx2` (`hal/hal_rx2.h`; a second SoC, over the link in
 [rx2-link.md](rx2-link.md)). In dual watch the main receiver then stays on the selected channel and the second one gets
 the other. Nothing alternates, and the scan's hold and resume timing aren't used. It takes FM and DMR only: when the
-channel not selected is P25, NXDN or YSF, the main receiver alternates as in 2.1. The view's `rx2` is 1 while this is
+channel not selected is P25, NXDN, YSF or D-STAR, the main receiver alternates as in 2.1. The view's `rx2` is 1 while this is
 so (the debug link's `dual.both`).
 
 | Event | What happens |
@@ -958,7 +959,7 @@ Once the repeater answers and the voice goes out, red is solid as for any transm
 calling `outputs()` while a signal runs, so it keeps time when nothing else changes.
 
 The green state before the timed signals also goes to the board as `hal_radio_t.rx_open` (optional, sent on change):
-receive audio from a signal is open, P25, NXDN and YSF calls included. A board whose own noise reaches the audio only with
+receive audio from a signal is open, P25, NXDN, YSF and D-STAR calls included. A board whose own noise reaches the audio only with
 a carrier present uses this state: backlight PWM that reaches the synthesizer, for one.
 A beep or other local PCM alone never sets `rx_open`.
 
@@ -972,7 +973,7 @@ a low fixed value or refuses to transmit; the board's hardware page says which. 
 due. When the board's `tx` refuses a frequency inside its bands, the reason is `tx_deny=hwopt` while an option is
 pending, then `tx_deny=no_pa_cal` ("Power level not calibrated", hint "Pick another power level") when the board's
 `tx_drive_level` gives the power level no drive at the frequency but another level one, else `tx_deny=refused` ("Radio
-refused to send"); never `band`. A P25, NXDN or YSF transmission whose provider path fails mid-call ends with
+refused to send"); never `band`. A P25, NXDN, YSF or D-STAR transmission whose provider path fails mid-call ends with
 `tx_deny=refused` too, while PTT is held ([air-interface.md](air-interface.md) 6.2).
 
 ### 6.1 Reference trim
