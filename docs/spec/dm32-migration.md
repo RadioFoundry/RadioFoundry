@@ -33,17 +33,17 @@ differ ([hardware-dm1801pro.md](hardware-dm1801pro.md) 6.2).
 | Size | 1 to 0xF4000 bytes (0x0300C000..0x03100000). An image starting with 16 blank bytes is refused. The RadioFoundry codec slot ("DDRC" at 0x030E8000, `tools/hrc7000_codec.py`) is reported when present |
 | Steps 1-6 | Fixed exchanges, 2 s each. Step 1 is sent up to three times. No answer: "is the radio in update mode? PTT + SK1 at power-on, green LED". A wrong answer names the step and both byte strings |
 | Step 7 | `00 FF`, the 128-byte block (file name, NUL, decimal size), CRC-16/XMODEM big endian. The answer `06 43` comes after the erase: the wait is 30 s (13.2 says up to about 15 s) |
-| Step 8 | Per 1 KB: `02`, wait `43`, then block number n (from 1, 0xFF wraps to 0x00), 0xFF - n, 1024 bytes (the last zero padded), CRC. `06` accepts. A `15` (NAK), another answer or a timeout resends the block from `02`, up to four times. Then the flash stops: the application area is erased, update mode is needed again |
+| Step 8 | Per 1 KB: `02`, wait `43`, then block number n (from 1, 0xFF wraps to 0x00), 0xFF - n, 1024 bytes (the last zero padded), CRC. `06` accepts. No answer, or one that is neither `06` nor `18`: 1 s of silence, then the block again from `02`, up to four times. `18`, or no `43` to `02`: the transfer is over, and the write starts again |
+| Starting again | 1 s of silence, `41`, 1 s of silence, then steps 5-9 from the erase, without a power cycle, up to four writes in all. Then the flash stops: the application area is erased, update mode is needed again |
 | Step 9 | `04`; an answer within 0.5 s is read but not required |
 | Ports | `--port`, or the only USB-serial bridge among CH340 / CH341 / CH9102 (1A86), FTDI (0403: 6001, 6010, 6014, 6015; RT Systems 2100:9E5D), CP210x (10C4:EA60), PL2303 (067B:2303) and AIOC (1209:7388) |
 | Recovery | `--stock FILE` flashes a stock `BFUV32-V2` file the same way |
 
-Assumptions not in 13.2 (to check on the first radio): the bootloader answers a bad block with `15`, it accepts a
-block sent again after a NAK, and it ignores the file name and size.
+How the loader takes a damaged or late block: [Factory serial loader](platform-hrc7000.md#factory-serial-loader).
 
 The self-test (`--self-test`, T) runs the flasher against `FakeBootloader`, the radio side of 13.2: every step's
 bytes, the header CRC, block number, complement and CRC per block, and the image as written. Cases: a 301-block
-image (numbers wrap) with three blocks damaged on the line and resent; a block refused every time; a silent radio; a
+image (numbers wrap) with three blocks damaged on the line, each followed by a new write; a block refused every time; a silent radio; a
 wrong step-2 answer; an erase that never ends. Plus the CRC check value, header and frame layout, file unwrapping and
 size checks.
 

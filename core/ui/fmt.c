@@ -6,7 +6,8 @@
 #include "i18n.h"
 #include "gfx.h"
 
-void sb_init(sbuf_t *b, char *buf, size_t len)
+// noinline: LTO would copy it into its many callers, which costs flash
+void __attribute__((noinline)) sb_init(sbuf_t *b, char *buf, size_t len)
 {
 	b->p = buf;
 	b->end = buf + (len ? len - 1 : 0);
@@ -207,6 +208,50 @@ void sb_coord(sbuf_t *b, int32_t e7, char pos, char neg)
 	sb_u32(b, v % 1000000u, 6);
 	sb_chr(b, ' ');
 	sb_chr(b, e7 < 0 ? neg : pos);
+}
+
+void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg)
+{
+	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
+	uint64_t m = (uint64_t)(a % 10000000u) * 60u;	// minutes x 1e7
+	uint32_t s10 = (uint32_t)((m % 10000000u) * 600u / 10000000u);
+	sb_u32(b, a / 10000000u, 1);
+	sb_chr(b, ' ');
+	sb_u32(b, (uint32_t)(m / 10000000u), 2);
+	sb_chr(b, '\'');
+	sb_u32(b, s10 / 10u, 2);
+	sb_chr(b, '.');
+	sb_u32(b, s10 % 10u, 1);
+	sb_str(b, "\"");
+	sb_chr(b, e7 < 0 ? neg : pos);
+}
+
+void sb_ddm(sbuf_t *b, int32_t e7, char pos, char neg)
+{
+	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
+	uint32_t deg = a / 10000000u;
+	// minutes x 1e4, rounded: 59.99996' and up is the next degree
+	uint32_t m4 = (uint32_t)(((uint64_t)(a % 10000000u) * 60u + 500u) / 1000u);
+	if (m4 >= 600000u) {
+		deg++;
+		m4 -= 600000u;
+	}
+	sb_u32(b, deg, 1);
+	sb_chr(b, ' ');
+	sb_u32(b, m4 / 10000u, 2);
+	sb_chr(b, '.');
+	sb_u32(b, m4 % 10000u, 4);
+	sb_chr(b, '\'');
+	sb_chr(b, e7 < 0 ? neg : pos);
+}
+
+void sb_position(sbuf_t *b, int32_t e7, char pos, char neg, uint8_t format)
+{
+	switch (format) {
+	case POS_FMT_DMS: sb_dms(b, e7, pos, neg); break;
+	case POS_FMT_DDM: sb_ddm(b, e7, pos, neg); break;
+	default: sb_coord(b, e7, pos, neg); break;
+	}
 }
 
 void sb_compass(sbuf_t *b, uint16_t bearing)

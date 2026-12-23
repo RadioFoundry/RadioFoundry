@@ -1467,6 +1467,54 @@ static void testPrivacy(void)
 	CHECK(dmrDataPrivacyAllows(b, n) && dmrDataPrivacyAllows(u, nu));
 }
 
+// The radio's text as it is sent: Latin-1, the font's glyph bytes and, with a CJK catalog, its UTF-8 (a translated
+// canned reply) become their characters, not one character a byte
+static void testTextEncodings(void)
+{
+	uint8_t u[16];
+	bool whole;
+	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	int n;
+#if CONFIG_LANG_ZH
+	const char *text = "A\xe9\x80\xe4\xbd\xa0";	// A, e acute, the ellipsis glyph, U+4F60
+	CHECK(dmrDataTextToUtf16(text, u, 8, false, &whole) == 4 && whole);
+	static const uint8_t be[] = { 0x00, 0x41, 0x00, 0xE9, 0x20, 0x26, 0x4F, 0x60 };
+	CHECK(memcmp(u, be, sizeof be) == 0);
+	CHECK(dmrDataTextToUtf16(text, u, 3, true, &whole) == 3 && !whole);
+	CHECK(u[4] == 0x26 && u[5] == 0x20);	// little endian
+
+	uint8_t l4[DMR_ETSI_TEXT_UDP_MAX];
+	CHECK(dmrDataIPTextUDP("\xe4\xbd\xa0\xe5\xa5\xbd", l4) == 8 + 4);
+	CHECK(l4[8] == 0x4F && l4[9] == 0x60 && l4[10] == 0x59 && l4[11] == 0x7D);
+
+	n = dmrDataBuildTMS(false, 235, 9997008, "\xe4\xbd\xa0!", 1, false, DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(b, n) == DMR_DATA_RX_PACKET);
+	dmrDataUDP_t udp;
+	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && udp.length == 6 + 4);
+	CHECK(udp.payload[6] == 0x60 && udp.payload[7] == 0x4F && udp.payload[8] == '!' && udp.payload[9] == 0);
+
+	n = dmrDataBuildEtsiText(false, 100, 10005, "OK \xe4\xbd\xa0", false, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_UTF16BE);
+	static const uint8_t ok[] = { 0x00, 'O', 0x00, 'K', 0x00, ' ', 0x4F, 0x60 };
+	CHECK(dmrDataRxPacket.length == 8 && memcmp(dmrDataRxPacket.data, ok, 8) == 0);
+#else
+	// Without one, the same bytes are Latin-1 characters, as the UI draws them
+	CHECK(dmrDataTextToUtf16("\xe4\xbd\xa0", u, 8, false, &whole) == 3 && whole);
+	static const uint8_t l1[] = { 0x00, 0xE4, 0x00, 0xBD, 0x00, 0xA0 };
+	CHECK(memcmp(u, l1, sizeof l1) == 0);
+	CHECK(dmrDataTextToUtf16("\x80\x82", u, 8, true, &whole) == 2 && u[0] == 0x26 && u[1] == 0x20 &&
+	      u[2] == 0x92 && u[3] == 0x21);
+#endif
+
+	// Short data: Latin-1 while every character has a byte there (the degree glyph is U+00B0), else UTF-16BE
+	n = dmrDataBuildEtsiText(false, 100, 10005, "25\x83 \xe9", false, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_ISO8859_1);
+	CHECK(dmrDataRxPacket.length == 5 && memcmp(dmrDataRxPacket.data, "25\xb0 \xe9", 5) == 0);
+	n = dmrDataBuildEtsiText(false, 100, 10005, "to \x82", false, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_UTF16BE);
+	CHECK(dmrDataRxPacket.length == 8 && dmrDataRxPacket.data[6] == 0x21 && dmrDataRxPacket.data[7] == 0x92);
+}
+
 int main(void)
 {
 	testCRC32();
@@ -1499,6 +1547,7 @@ int main(void)
 	testPrivacy();
 	testFuzz();
 	testClearedBits();
+	testTextEncodings();
 
 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;

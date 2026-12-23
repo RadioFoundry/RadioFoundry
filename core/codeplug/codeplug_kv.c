@@ -65,6 +65,18 @@ static bool walk_ok(const uint8_t *data, uint16_t len, uint16_t *count)
 	return true;
 }
 
+static uint8_t kv_serial;	// codeplug_kv_serial(): one byte, only compared for a change
+
+// The last area found valid: its header and entry count, and codeplug_kv_serial() then. A later check that reads the
+// same header at the same serial skips the CRC and framing walks; any rewrite changes the CRC or the length, and the
+// raw writers (CPS, TFTP) move the serial. RAM is lost at a restart, so writes outside the firmware are checked
+static struct {
+	uint32_t crc;
+	uint16_t len, count;
+	uint8_t hdr, serial;
+	bool ok;
+} checked;
+
 // The area in flash, checked (magic, version, bounds, CRC, every entry inside the data). On CODEPLUG_KV_VALID: where
 // the data starts, its length and its CRC. Under storage_lock
 static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *count, uint32_t *crc)
@@ -81,6 +93,11 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
 		return s;
 	}
 	*data = a + hdr;
+	uint8_t serial = codeplug_kv_serial();
+	if (checked.ok && checked.crc == *crc && checked.len == *len && checked.hdr == hdr && checked.serial == serial) {
+		*count = checked.count;
+		return CODEPLUG_KV_VALID;
+	}
 	uint32_t c = 0, at = 0, entry = 0;
 	while (at < *len) {
 		uint32_t n = *len - at < sizeof(b) ? *len - at : sizeof(b);
@@ -101,6 +118,12 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
 		entry += ENTRY_HDR + get16(&b[2]);
 		(*count)++;
 	}
+	checked.crc = *crc;
+	checked.len = *len;
+	checked.count = *count;
+	checked.hdr = (uint8_t)hdr;
+	checked.serial = serial;
+	checked.ok = true;
 	return CODEPLUG_KV_VALID;
 }
 
@@ -178,6 +201,13 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 			}
 			if (c->first == CODEPLUG_KV_NONE) {
 				c->first = (uint16_t)at;
+				c->seen_lo = c->seen_hi = k;
+			} else if (k < c->seen_lo || k > c->seen_hi) {
+				// Keys come mostly in order: one past every key met so far can't be a duplicate, and the walk
+				// back over the area, which made a walk over many entries cost a read per entry per entry, is
+				// left out
+				c->seen_lo = k < c->seen_lo ? k : c->seen_lo;
+				c->seen_hi = k > c->seen_hi ? k : c->seen_hi;
 			} else if (seen_flash(data, c->first, at, k)) {
 				continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
 			}
@@ -192,8 +222,6 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 	storage_unlock();
 	return found;
 }
-
-static uint8_t kv_serial;	// codeplug_kv_serial(): one byte, only compared for a change
 
 uint8_t codeplug_kv_serial(void)
 {

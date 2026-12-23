@@ -148,7 +148,7 @@ def ready(radio):
 def test_speaker_beep(ready, ear):
     if "BEEP" not in ready.features():
         skip("not_built", "built without CONFIG_BEEP")
-    if as_int(ready.link.view(["features"]).get("set.beep_level"), 0) == 0:
+    if as_int(ready.link.view(["radio_set"]).get("set.beep_level"), 0) == 0:
         skip("state", "beep level 0")     # no beep to hear, as in test_speaker.py
     with _loud(ready):
         # A 25 ms key beep every 1.5 s is in 8 or more of the 240 windows: their loudest 1 % is the beep

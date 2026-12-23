@@ -3,7 +3,7 @@
 
 # MD-UV380 bring-up checklist
 
-The MD-UV380 port (`make BOARD=mduv380`, and `POWER=10w` for an MD-UV390 Plus 10 W) builds, passes its host tests and runs on radios
+The MD-UV380 port (`make BOARD=mduv380`, and `POWER=10w` for a 10 W radio) builds, passes its host tests and runs on radios
 (community testers). This page is the order to try it in, what each stage proves, and what to change when
 it doesn't work. The stage numbers match the unknowns table in [hardware-mduv380.md](../spec/hardware-mduv380.md)
 section 14. Every row names the knob in the source that the likely failure points at.
@@ -22,9 +22,13 @@ change when one fails.
 
 ## Status
 
-Runs on radios (community testers). The codec builds were checked on a host: TYT 19.26; TYT 19.74 and
-219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A first DMR test
-should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74, S19.74).
+Runs on radios (community testers). First recorded run: a Retevis RT3S GPS, build a4b7d594
+([the record](results/mduv380/)): every radio-only HIL test passes (stages 1-4 below, plus keys, encoder, pot ends and
+GPS sentences by hand, [hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). Nothing has run against the SDR
+bench or on air yet (stages 5-9), so FM and DMR voice stay untested there. The codec builds were checked on a host:
+TYT 19.26; TYT 19.74 and 219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A
+first DMR test should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74,
+S19.74).
 
 ## Chinese image
 
@@ -37,7 +41,7 @@ region. That is a compile check, not a radio check.
 |---|---|
 | `lang_zh`, `lang_default_zh` | off in the default build; no bring-up record. Untested on a radio |
 
-Nothing on this radio has run yet (Status above). A run needs a Chinese image and a check that a list, a menu label,
+No Chinese image has run on this radio yet. A run needs a Chinese image and a check that a list, a menu label,
 the status strip and the About page draw whole glyphs with no cropped rows, and that Home still draws without its zone
 line. Until then nothing claims a pass ([features.toml](../../tests/hil/features.toml)).
 
@@ -95,7 +99,7 @@ failure.
 
 1. Back up the radio: the codeplug with the stock CPS, then the whole SPI flash and the internal flash through the
    stub (`rfoundry backup`). The factory calibration is in the SPI flash security registers; RadioFoundry only reads it.
-2. Build: `make BOARD=mduv380` (5 W) or `make BOARD=mduv380 POWER=10w` (Plus 10 W). With a supported TYT or Retevis
+2. Build: `make BOARD=mduv380` (5 W) or `make BOARD=mduv380 POWER=10w` (10 W). With a supported TYT or Retevis
    file in `codecs/` ([codec-mduv380.md](../spec/codec-mduv380.md), "Stock files"), the build also writes `_codec.bin`
    with the codec merged in.
 3. Flash with `rfoundry flash` through the TYT bootloader (PTT and SK1 held at power on) or the web flasher.
@@ -126,7 +130,6 @@ failure.
 | Volume 0 at the stop, 100 at the top | `diag` "vol raw" at both ends | unknown 7: `vol_min`, `vol_break`, `vol_max` |
 | SPI flash JEDEC 0xEF4018 | `info` | the families in `drivers/flash/flash_parts.h` |
 | Calibration read | `diag` "cal" factory or working | the k factors `uvf_variant.cal_k`, the reader `calibration_uvf.c` |
-| 10 W marker | read security register 3 byte 0x1C on a 5 W and on a Plus 10 W radio (`rfoundry backup` keeps the security registers); the diagnostics warning "This firmware may be for another version of this radio" and `board.variant_mismatch=1` mean a 5 W image read 0xF4 (a 10 W image never warns). The radio transmits either way | unknown 3: the marker is unconfirmed, and one 5 W radio reads 0xF4 (#773), so the byte only warns; a second marker is needed |
 
 ## 4. AT1846S, HR_C6000
 
