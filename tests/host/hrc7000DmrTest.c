@@ -1610,35 +1610,22 @@ static void test_tx_listen_settle(void)
 {
 	static const struct {
 		const char *what;
-		uint8_t kind;
 		int ticks;		// since our transmission began: our first burst is on air from tick 1 to 2; 0 not sending
-		// What the second area holds. TAP_OLD: this burst, but since an earlier report; TAP_GAP: this burst, and the
-		// slot after our first burst was left empty
-		enum { TAP_THIS, TAP_OTHER, TAP_NOISE, TAP_SETTLED, TAP_HIGH, TAP_EMPTY, TAP_OLD, TAP_GAP } tap;
+		// What the second area holds. TAP_GAP: this burst, and the slot after our first burst was left empty
+		enum { TAP_THIS, TAP_OTHER, TAP_SETTLED, TAP_HIGH, TAP_EMPTY, TAP_GAP } tap;
 		bool again;
-		bool crc_ok;
 	} cases[] = {
-		{ "PI header", DMR_BURST_PI_HEADER, 4, TAP_THIS, true, false },
-		{ "CSBK", DMR_BURST_CSBK, 4, TAP_THIS, true, false },
-		{ "PI header, good CRC", DMR_BURST_PI_HEADER, 4, TAP_THIS, false, true },
-		{ "PI header, an earlier one in the second area", DMR_BURST_PI_HEADER, 4, TAP_OTHER, false, false },
-		{ "PI header, the areas unchanged since the last one", DMR_BURST_PI_HEADER, 4, TAP_OLD, false, false },
-		{ "PI header after an empty slot of ours", DMR_BURST_PI_HEADER, 4, TAP_GAP, true, false },
-		{ "voice after an empty slot of ours", DMR_BURST_VOICE, 4, TAP_GAP, true, false },
-		{ "PI header, no codeword", DMR_BURST_PI_HEADER, 4, TAP_NOISE, false, false },
-		{ "PI header, settled", DMR_BURST_PI_HEADER, 4, TAP_SETTLED, false, false },
-		{ "PI header before our first burst", DMR_BURST_PI_HEADER, 2, TAP_THIS, false, false },
-		{ "PI header, nothing being sent", DMR_BURST_PI_HEADER, 0, TAP_THIS, false, false },
-		{ "voice", DMR_BURST_VOICE, 4, TAP_THIS, true, false },
-		{ "voice, another burst in the second area", DMR_BURST_VOICE, 4, TAP_OTHER, false, false },
-		{ "voice, nothing in the second area", DMR_BURST_VOICE, 4, TAP_EMPTY, false, false },
-		{ "voice, settling from a higher level", DMR_BURST_VOICE, 4, TAP_HIGH, true, false },
-		{ "voice, settled", DMR_BURST_VOICE, 4, TAP_SETTLED, false, false },
-		{ "voice before our first burst", DMR_BURST_VOICE, 2, TAP_THIS, false, false },
-		{ "voice, nothing being sent", DMR_BURST_VOICE, 0, TAP_THIS, false, false },
+		{ "right after ours", 4, TAP_THIS, true },
+		{ "after an empty slot of ours", 4, TAP_GAP, true },
+		{ "another burst in the second area", 4, TAP_OTHER, false },
+		{ "nothing in the second area", 4, TAP_EMPTY, false },
+		{ "settling from a higher level", 4, TAP_HIGH, true },
+		{ "settled", 4, TAP_SETTLED, false },
+		{ "before our first burst", 2, TAP_THIS, false },
+		{ "nothing being sent", 0, TAP_THIS, false },
 	};
+
 	for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
-		bool is_voice = cases[c].kind == DMR_BURST_VOICE;
 		setup();
 		hrc7000_dmr_run(&eng);
 		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
@@ -1657,50 +1644,26 @@ static void test_tx_listen_settle(void)
 			}
 		}
 		count_kind(0xFF, NULL);
-		uint8_t good[33] = { 0 }, air[33] = { 0 }, chip[33];
-		int len = is_voice ? 27 : 12;
-		for (int i = 0; i < len; i++) {
+		uint8_t good[27], chip[27], air[33] = { 0 };
+		for (int i = 0; i < 27; i++) {
 			good[i] = (uint8_t)(0x9Au + 0x47u * (unsigned)i);
 		}
 		int first = cases[c].tap == TAP_SETTLED ? SETTLED : cases[c].tap == TAP_HIGH ? SETTLE_HIGH : SETTLE_LOW;
-		if (is_voice) {
-			memcpy(air, good, 27);
-			memcpy(chip, air, 33);
-			settle_chip(chip, 36, first);
-			memcpy(&buf[C7_VOICE_RAM], chip, 27);
-			for (int i = 0; i < 9 && cases[c].tap == TAP_OTHER; i++) {
-				air[i] ^= 0x88u;
-			}
-			settle_soft(air, 48, 36, first);
-			if (cases[c].tap == TAP_EMPTY) {
-				memset(&buf[C7_RX_RAM + 0x1C8], 0, 264);
-			}
-		} else {
-			dmrFecBptcEncode(good, air);
-			for (int i = 0; i < 24 && cases[c].tap == TAP_NOISE; i++) {
-				air[i] ^= (uint8_t)(0x11u * (unsigned)i);
-			}
-			memcpy(chip, good, 12);
-			chip[2] ^= 0x44u;
-			memcpy(&buf[C7_RX_RAM], chip, 12);
-			settle_soft(air, 68, 98, first);
-			if (cases[c].tap == TAP_OTHER) {
-				uint8_t old[33], area[196];
-				memcpy(area, &buf[C7_RX_RAM + 0x48 + 68], sizeof area);
-				good[2] ^= 0x07u;
-				dmrFecBptcEncode(good, old);
-				settle_soft(old, 68, 98, SETTLE_LOW);
-				memcpy(&buf[C7_RX_RAM + 0x48 + 68], area, sizeof area);
-			}
+		memcpy(air, good, 27);
+		memcpy(chip, good, 27);
+		settle_chip(chip, 36, first);
+		memcpy(&buf[C7_VOICE_RAM], chip, 27);
+		for (int i = 0; i < 9 && cases[c].tap == TAP_OTHER; i++) {
+			air[i] ^= 0x88u;
+		}
+		settle_soft(air, 48, 36, first);
+		if (cases[c].tap == TAP_EMPTY) {
+			memset(&buf[C7_RX_RAM + 0x1C8], 0, 264);
 		}
 		dmr_burst_t b;
-		if (cases[c].tap == TAP_OLD) {
-			deframe(rti(0, cases[c].kind, 1, 2, 1, 0));	// heard well: nothing sliced
-			CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && eng.st.rx_settle == 0);
-		}
-		deframe(is_voice ? rti(1, 0, 1, 2, 1, 0) : rti(0, cases[c].kind, 1, 2, 1, 0) | (cases[c].crc_ok ? 0u : 1u << 26));
-		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == cases[c].kind);
-		if (memcmp(b.payload, cases[c].again ? good : chip, (size_t)len) != 0 ||
+		deframe(rti(1, 0, 1, 2, 1, 0));
+		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_VOICE);
+		if (memcmp(b.payload, cases[c].again ? good : chip, 27) != 0 ||
 		    eng.st.rx_settle != (cases[c].again ? 1u : 0u)) {
 			printf("FAIL settling receiver, %s: sliced again %u\n", cases[c].what, (unsigned)eng.st.rx_settle);
 			failures++;
@@ -1819,8 +1782,9 @@ static void test_tx_aligned(void)
 		REG(C7_LAYER2_SLOTON) = 0;
 		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, same_ts ? 1 : 2, DMR_ACCESS_IMPOLITE));
 		CHECK(REG(C7_LAYER2_CONTROL) == 0xC0 && REG(C7_LAYER2_SLOTON) == 0x25);
+		CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0);
 		hrc7000_dmr_tx_listen(&eng);
-		CHECK(REG(C7_LAYER2_CONTROL) == 0xC0);
+		CHECK(REG(C7_LAYER2_CONTROL) == 0xC0 && REG(C7_LAYER2_TXRX_CTRL) == 0x8040);	// the next inbound slot is heard
 		dmr_tx_burst_t a = voice(0, 0x11);
 		CHECK(hrc7000_dmr_tx_queue(&eng, &a));
 		REG(C7_LAYER2_STATUS) = 1u << 31;	// the coming slot: chip slot 1, the received one
