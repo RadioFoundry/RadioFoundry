@@ -281,6 +281,7 @@ export class Stub {
 		this.log = log;
 		this.cable = cable;	// the programming cable's chip (adapter.js), named in a boot ROM error
 		this.echo = false;	// the cable sends back what the page sends (seen in the boot ROM load)
+		this.greetsOnce = true;	// a new boot ROM greeting is a restart (loadThroughRom)
 		this.acksHigh = 0;	// boot ROM acks that came with bit 7 set (romAcked)
 		this.retries = retries;
 		this.retried = 0;
@@ -528,10 +529,11 @@ export class Stub {
 	// The boot ROM's acknowledgement of `sent`, within timeout. A cable that echoes (some USB-serial cables loop TX back
 	// to RX) puts an exact copy of the frame first: it is dropped and the reading goes on. Other bytes ahead of the ack
 	// (a damaged echo, seen on a CH340 cable) are passed over: the ack is the last thing the ROM sends, so it counts
-	// when the bytes end with it. A NAK or the ROM giving up ends the wait, and so does a new greeting: the ROM started
-	// again. {ok, got, late, restarted}: got is what came instead, for the log and the error; late: the ROM gave up
+	// when the bytes end with it. A NAK or the ROM giving up ends the wait, and so does a new greeting, once one can only
+	// mean that the ROM started again (greetsOnce). {ok, got, late, restarted}: got is what came instead, for the log
+	// and the error; late: the ROM gave up
 	async romAck(sent, timeout) {
-		const hello = find(sent, ROM_HELLO) < 0;
+		const hello = this.greetsOnce && find(sent, ROM_HELLO) < 0;
 		const until = Date.now() + timeout;
 		for (;;) {
 			const b = this.s.buf;
@@ -595,6 +597,10 @@ export class Stub {
 	async loadThroughRom(image, load, progress = () => {}, { answered = false } = {}) {
 		univFits(image, load);
 		this.repeated = answered;
+		// Whether a new greeting means a restart. Not before the first acknowledgement when the page has only just answered:
+		// a second chip's BL2 greets about every 50 ms until the answer reaches it (docs/spec/rx2-link.md 4), and over a
+		// slow cable more greetings are on their way by then
+		this.greetsOnce = answered;
 		const hello = new Uint8Array(ROM_REPLY);
 		if (!answered) await this.s.write(hello);
 		// the ROM's reply to it isn't needed; an echo of it shows the cable loops back. After slow cable mode the NAKs of
@@ -609,7 +615,7 @@ export class Stub {
 				quiet = -10;
 			}
 		}
-		const again = find(reply, ROM_HELLO);
+		const again = this.greetsOnce ? find(reply, ROM_HELLO) : -1;
 		if (again >= 0) {
 			this.s.buf = concat(reply.subarray(again + ROM_HELLO.length), this.s.buf);
 			throw this.romRestarted(reply.subarray(0, again + ROM_HELLO.length));
@@ -642,6 +648,7 @@ export class Stub {
 				if (!ok) this.log(`stub block ${i} not acknowledged (${got?.length ? `received ${hexBytes(got)}` : "nothing received"}), sending it again`);
 			}
 			if (!ok) throw this.romError(`stub block ${i} was not acknowledged`, got);
+			this.greetsOnce = true;
 			progress(i + 1, blocks);
 		}
 		this.s.clear();
