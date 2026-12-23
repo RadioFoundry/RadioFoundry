@@ -303,7 +303,9 @@ static bool beep_shared_now(void)
 #endif
 
 #if CONFIG_BEEP && RFOUNDRY_BEEP_BEFORE_KEY
-static bool spk_off_due;	// the talk permit plays: the speaker's route closes and settles before the key-up (spk_off_ms)
+// Set from the talk permit until the transmission ends or is given up: the speaker's route closes and settles before
+// the key-up (spk_off_ms), and no key's beep opens it again
+static bool spk_off_due;
 #endif
 
 // A beep at the settings' level: mixed into the voice stream when one runs, else on its own stream

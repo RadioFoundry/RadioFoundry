@@ -576,8 +576,8 @@ and the start tone the user set (4.3). A board gives only what it can do:
   route closes at the next audio block instead of after its usual 80 ms hold, the amplifier goes off with it, and the
   radio keys `spk_off_ms` later. Closed in the voice, the route's switches and the amplifier reached the microphone: a
   click of 5 ms on one radio, a thump of 125 ms at full scale on another. The amplifier isn't kept on through the over
-  instead: its noise is heard while the user talks. From the tone until the transmission ends or is given up a key's
-  beep is left out. Any other beep in the wait makes the radio wait for the route again. In a voice transmission of a board that drops the speaker's audio on air
+  instead: its noise is heard while the user talks. From the tone until the transmission ends or is given up the key
+  and error beeps are left out. Any other beep in the wait makes the radio wait for the route again. In a voice transmission of a board that drops the speaker's audio on air
   (`speaker_blocked`: digital modes only), no beep is started, the TOT warning included.
 - A board whose microphone path switches for a digital transmission can switch it as the tone starts
   (`hal_audio_t.tx_soon`), so the step it makes is over before the voice too.

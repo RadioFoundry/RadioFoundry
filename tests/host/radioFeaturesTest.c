@@ -5797,7 +5797,7 @@ static void test_dmr_permit_before_key(void)
 		req(RREQ_PTT, 0);
 		run(1000);
 	}
-	// In that wait a key's beep is left out, and any other opens the route again: closed again, and the whole wait from
+	// In that wait the key and error beeps are left out, and any other opens the route again: closed again, and the whole wait from
 	// there
 	for (int alert = 0; alert < 2; alert++) {
 		req(RREQ_PTT, 1);
@@ -5807,6 +5807,9 @@ static void test_dmr_permit_before_key(void)
 		run(30);
 		CHECK(sm.view.dmr.state == RDMR_TX_PERMIT && !aud.pcm);
 		beep_get_stats(&b0);
+		if (alert == 0) {
+			req(RREQ_BEEP, BEEP_ERROR);
+		}
 		req(RREQ_BEEP, alert ? BEEP_MESSAGE : BEEP_KEY);
 		beep_get_stats(&b1);
 		CHECK(b1.played == b0.played + (uint32_t)alert);
@@ -5824,7 +5827,7 @@ static void test_dmr_permit_before_key(void)
 	}
 	// A beep in the over, where the board drops the speaker's audio, doesn't route the speaker: nothing would sound
 	fake_audio.speaker_blocked = spk_gone;
-	req(RREQ_BEEP, BEEP_KEY);
+	req(RREQ_BEEP, BEEP_TOT_WARN);
 	bool routed = false;
 	for (int i = 0; i < 40; i++) {
 		run(5);
