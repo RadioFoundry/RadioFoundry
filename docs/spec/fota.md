@@ -47,7 +47,8 @@ A board opts in with `board.mk`:
 
 On a board with `BOOT_STAGE`, `CONFIG_FOTA` on or off, the stage takes the first `BOOT_SIZE` bytes at `APP_BASE` and the
 application starts after it. The build writes `rfoundry_<board>_install.bin` (the stage, then the application) for the
-first install by cable, and `rfoundry_<board>.bin`, the application alone, which is what FOTA sends. The cable installers
+first install by cable, and `rfoundry_<board>.bin`, the application alone, which is what FOTA sends. With the
+switch off, the application takes no updates this way. The cable installers
 refuse the application alone: its vector table gives the address it was linked for (`check_bl2` in
 `tools/rfoundry/rfoundry/manifest.py`). A board without `BOARD_FOTA_AREA` lists `FOTA` as not written.
 
@@ -356,6 +357,10 @@ list, so the key changes without a cable. An empty slot (algorithm 0) refuses ev
 in the manifest, so a later algorithm is a new slot type, not a new wire format; a key is taken only for the
 algorithm it was built in with.
 
+**Downgrade flag.** Flag bit 0 is part of what is signed and has no end date: whoever has the `.rfsig` can put that
+build on any radio of its board, over any newer one, for as long as the radio holds the key. Sign with `--downgrade`
+only a build that is safe to go back to at any later time.
+
 Without `CONFIG_FOTA_UNSIGNED`, START without a manifest is refused (7). A build with it installs any image for its
 board from anyone who reaches the debug link, so it is for development radios only, like `CONFIG_BT_HOSTLINK`.
 
@@ -366,7 +371,8 @@ tools/fota/fota_sign.py sign --key KEY.pem [--slot N] [--downgrade] IMAGE.bin   
 ```
 
 A release signs its images with `tools/release.py --sign-key` ([release.md](../dev/release.md#release-artifacts)), the
-same signer.
+same signer. It refuses a key the slot doesn't hold, an image that takes unsigned updates or holds another key
+list, and one built from another commit or a dirty tree.
 
 Private keys never go in the repository or CI.
 
@@ -419,7 +425,7 @@ Give `--timeout 3` or more over Bluetooth.
 | `rsaVerifyTest` | the RSA-2048 check against a signature from `fota_sign.py`: flipped bits in the signature, digest and key, a signature not below the modulus, an even or empty key, another key |
 | `fotaXferTest` | the engine as a carrier drives it: chunks lost, repeated, damaged, out of order; resume, after a restart too (a torn log entry, another object, cancel, a failed VERIFY); full image and delta through the stage; the same through an external image (whole units in order, busy, a lost chunk, a restart, the rollback from the copy, a failed program, a chip that doesn't answer); refusals, a delta from another base; the VERIFY time budget; the confirm |
 | `fota_delta_check.py` | patches from the differ applied by the radio's applier on pairs of images, random edits, relinked code (calls and pointers moved), records and runs cut by tiny blocks; damaged patches refused |
-| `fota_push_check.py` | the host tool against the engine and the stage (`fotaXferSim`), on a clean and a lossy link, staged in the area and in an external image (`FOTA_SIM_EXT=1`), with damaged requests answered by error replies, resumed, stamped, refusals; signed full image and delta (another model stamped), and a bad signature, an empty slot, an older build, another image under a valid signature, DATA before SIGN refused; an image that drops unsigned updates or the Bluetooth link refused, and sent with `--force` |
+| `fota_push_check.py` | the host tool against the engine and the stage (`fotaXferSim`), on a clean and a lossy link, staged in the area and in an external image (`FOTA_SIM_EXT=1`), with damaged requests answered by error replies, resumed, stamped, refusals; signed full image and delta (another model stamped), and a bad signature, an empty slot, an older build, another image under a valid signature, DATA before SIGN refused; an image that drops unsigned updates or the Bluetooth link refused, and sent with `--force`; on a radio that takes signed images only (`FOTA_SIM_SIGNED=1`), what the radio must refuse by itself: an unsigned START, manifests for another board, version, length or stamp, blocks that aren't the manifest's PKCS#1 v1.5 one, a signature past the modulus or from the START before, a manifest that names another build or length than the image |
 | `uiFlowTest` | the progress toast: received part, verifying, the restart to install, a transfer that stops |
 | `netSvcTest` | `/ws` FOTA frames to the engine and back, the hello's model and token (the host only), INSTALL's restart deferred, other binary frames and long text frames still closed |
 | `tests/hil/test_fota.py` | on the radio, opt-in (`--allow-reboot`, `--fota-from`, `--fota-image`): a delta to a rebuild, the restart, the install and the confirm, then a delta back; the same delta over `/ws` (also `--allow-usb-switch`) |
