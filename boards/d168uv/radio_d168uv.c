@@ -97,12 +97,10 @@ static const rfbus_regval_t init_post[] = {
 static const rfbus_regval_t init_end[] = { { 0x19, 0x0381 }, { 0x48, 0x9826 }, { 0x59, 0x2204 }, { 0x29, 0x1090 },
 					   { 0x56, 0x0000 }, { 0x3C, 0x00FC } };
 
-// FM receive words beside the shared path's: the audio input words, the 0x32 trim, the bandwidth word
+// FM receive words beside the shared path's: the audio input words, the 0x32 trim
 #define R10_RX		0xA3A3u
 #define R11_RX		0x041Au
 #define R32_RX		0x0622u
-#define R48_FM		0x082Eu	// 12.5 kHz
-#define R48_FM_WIDE	0x9826u	// 25 kHz
 #define R30_FM		0x5F6Bu	// the block enables (the init's)
 // FM receive's last words, after the band table's
 static const rfbus_regval_t fm_rx_end[] = { { 0x49, 0x008C }, { 0x5C, 0x0000 }, { 0x58, 0xF1F0 }, { 0x5F, 0x0569 },
@@ -110,7 +108,7 @@ static const rfbus_regval_t fm_rx_end[] = { { 0x49, 0x008C }, { 0x5C, 0x0000 }, 
 // DMR receive: the baseband's 4FSK input words, the digital bandwidth word, the enables
 #define R10_DMR		0xA3E0u
 #define R11_DMR		0x0000u
-#define R48_DMR		0x09FEu
+#define R48_DMR		0x09FEu	// this radio's digital receive word, one bit off WX4818N_R48_DIGITAL
 #define R30_DMR		0x5F75u
 
 // The chip's GPIO lines: 0 the LO range (low), 3 the audio gate, 4 the VHF receive path, 5 the UHF transmit path, 7
@@ -469,7 +467,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 	rfbus_write(wx.bus, 0x11, dmr ? R11_DMR : R11_RX);
 	wx4818n_mode(&wx, dmr);
 	wx4818n_tune(&wx, trimmed(hz));
-	rfbus_write(wx.bus, 0x48, dmr ? R48_DMR : wide ? R48_FM_WIDE : R48_FM);
+	rfbus_write(wx.bus, 0x48, dmr ? R48_DMR : wide ? WX4818N_R48_WIDE : WX4818N_R48_NARROW);
 	rfbus_write(wx.bus, 0x30, dmr ? R30_DMR : R30_FM);
 	wx4818n_compander(&wx, false, false);
 	band_tables(hz);
@@ -506,7 +504,6 @@ static const wx4818n_line_t line = { .mic_word = R10_TX, .r30_line = R30_FM, .r3
 // An air transmission (P25, NXDN): the wide digital word (the narrow one limits the deviation below a C4FM signal's
 // peaks), the drive two coarse steps up with the line at half its level (linear past 4.5 kHz peaks) and its low byte
 // raised to even the sidebands, the PA dark while the line settles
-#define R48_AIR		0x09EEu
 #define AIR_DRIVE_STEP	0x0200u
 #define AIR_DRIVE_FINE	110u
 static bool air_keyed;		// keyed for an air session: PB9 alone into the modulator
@@ -671,7 +668,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 
 		d = (uint16_t)((d & 0xFF00u) | (fine > 0xFFu ? 0xFFu : fine));
 		chip_tx(hz, false, d, WX4818N_TONE_NONE, 0, 0);
-		rfbus_write(wx.bus, 0x48, R48_AIR);
+		rfbus_write(wx.bus, 0x48, WX4818N_R48_DIGITAL);
 		wx4818n_line_in(&wx, true, &line);
 		air_keyed = true;
 		mcu_pin_write(PIN_TX_EN_C4, true);
