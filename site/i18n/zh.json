@@ -352,6 +352,7 @@
  "screen.home_reply": "主页，回复来电方",
  "screen.home_temporary": "主页，临时通话目标",
  "screen.home_vfo_entry": "VFO，输入频率",
+ "screen.home_vfo_entry_large_text": "VFO，输入频率，大字体",
  "screen.home_vfo_dmr": "VFO，数字（DMR）",
  "screen.home_copy_to_vfo": "复制到 VFO",
  "screen.home_vfo": "VFO",
