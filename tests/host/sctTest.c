@@ -5356,6 +5356,18 @@ static void test_spk_stall(void)
 	sct_dmr_get_stats(&st);
 	CHECK(st.spk_stalls == 5 && st.spk_held == SCT_DMR_SPK_STALL_MS / 20);
 
+	// Nothing from the chip at all: a stream fault, and then no more writes from either watch
+	for (int i = 0; i < 40; i++, t += 20)
+		sct_dmr_poll(t + 20);
+	nsent = 0;
+	for (int i = 0; i < 40; i++, t += 20)
+		sct_dmr_poll(t + 20);
+	CHECK(nsent == 0);
+	mic_run(100, t + 20);
+	sct_dmr_poll(t + 20);
+	sct_dmr_get_stats(&st);
+	uint32_t stalls = st.spk_stalls;
+
 	// Receive: the callback's blocks, which the pcm_watch covers
 	m->pcm_tx(false);
 	for (int i = 0; i < 10; i++, t += 20) {
@@ -5363,7 +5375,7 @@ static void test_spk_stall(void)
 		sct_dmr_poll(t + 20);
 	}
 	sct_dmr_get_stats(&st);
-	CHECK(st.spk_stalls == 5);
+	CHECK(st.spk_stalls == stalls);
 	m->pcm_stop();
 	sct_dmr_init(&port);
 }

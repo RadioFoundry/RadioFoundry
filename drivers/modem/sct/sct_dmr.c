@@ -2718,6 +2718,8 @@ static void pcm_watch(void)
 // The carrier has no modulation until then
 static void spk_watch(void)
 {
+	if (s.pcm_stall_run >= SCT_HEALTH_MISSES)
+		return;		// left to the restart (pcm_watch)
 	if (s.port->pcm_ctl == 0 || !((s.pcm && spk_feed()) || (s.rec && s.port->spk_pull != NULL)) ||
 	    (s.port->ready != NULL && !s.port->ready(s.port->ctx)) || (int32_t)(s.now - s.spk_ms) < SCT_DMR_SPK_STALL_MS)
 		return;
