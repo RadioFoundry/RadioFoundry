@@ -75,6 +75,7 @@
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
 //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
+//   large:on|off        Settings > Display > Large text
 //   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night)
 //   splash              draw the boot screen (put it last: nothing redraws over it)
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
@@ -4339,15 +4340,16 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1100);
 		return true;
 	}
-	if ((strcmp(t, "color") == 0 || strcmp(t, "strip") == 0 || strcmp(t, "theme") == 0) && arg != NULL) {
-		bool color = t[0] == 'c', theme = t[0] == 't';
+	if ((strcmp(t, "color") == 0 || strcmp(t, "strip") == 0 || strcmp(t, "theme") == 0 ||
+			strcmp(t, "large") == 0) && arg != NULL) {
+		bool color = t[0] == 'c', theme = t[0] == 't', large = t[0] == 'l';
 		int v = color ? sim_color_find(arg) : theme ? sim_theme_find(arg) :
 			strcmp(arg, "on") == 0 ? 1 : strcmp(arg, "off") == 0 ? 0 : -1;
 		if (v < 0) {
 			snprintf(err, len, "%s: no %s", t, arg);
 			return false;
 		}
-		uint8_t id = color ? UI_SET_ACCENT : theme ? UI_SET_THEME : UI_SET_STRIP;
+		uint8_t id = color ? UI_SET_ACCENT : theme ? UI_SET_THEME : large ? UI_SET_LARGE_TEXT : UI_SET_STRIP;
 		ui_svc_setting_set(id, v);
 		ui_apply_setting(id, v);
 		advance(200);

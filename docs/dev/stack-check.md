@@ -71,9 +71,8 @@ The AMBE+2 codec runs on the audio task's stack: 4046 bytes measured on an STM32
 `stm32_codec_call` counts 4104 with the veneer. The HR_C7000 builds call the same library by address with 4096 bytes
 assumed (not measured on C-SKY).
 
-A few C library paths need arguments RadioFoundry never passes and are cut with `lib` lines: newlib's `strstr` for needles of
-32 characters or more, and the floating point conversions of `printf`. Check the comment in the table before adding a
-call that breaks the assumption (a long `strstr` needle, `%f`).
+One C library path needs arguments RadioFoundry never passes and is cut with a `lib` line: the floating point conversions of
+`printf`. Check the comment in the table before adding a call that breaks the assumption (`%f`).
 
 ## Reading the report
 
