@@ -21,8 +21,16 @@ TESTS   += backlightTest
 backlightTest: $(HERE)backlightTest.c $(HERE)../backlight_uvf.h $(ROOT)/tests/host/fuzz.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/tests/host -Wshadow -o $@ $(filter %.c,$^)
 
-run-boards:: calibrationTest calibrationTestMduv380 uvfPowerTest backlightTest
+# The backlight itself on registers in memory: a transmission that starts during a brightness change. The registers hold
+# 32-bit addresses
+TESTS   += displayTest
+displayTest: $(HERE)displayTest.c $(HERE)../display_uvf.c $(HERE)../backlight_uvf.h $(HERE)stubs/platform.h
+	$(CC) $(CFLAGS) -Wno-pointer-to-int-cast -I$(dir $<)stubs -I$(ROOT)/tests/host/stubs/radio_task -I$(ROOT)/hal \
+		-I$(ROOT)/platform/stm32f4 -DUVF_LCD_HIDDEN_ROWS=8 -o $@ $<
+
+run-boards:: calibrationTest calibrationTestMduv380 uvfPowerTest backlightTest displayTest
 	./calibrationTest
 	./calibrationTestMduv380
 	./uvfPowerTest
 	./backlightTest
+	./displayTest

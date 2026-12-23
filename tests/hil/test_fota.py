@@ -125,20 +125,20 @@ def test_fota_ws_delta(radio, pytestconfig):
         skip("not_built", "built without CONFIG_NET_WEBCTL")
     from test_net_services import network_mode
     old, new, oh, nh = images(radio, pytestconfig)
+    key = pytestconfig.getoption("--fota-key")
     try:
         # The install restarts the radio in its serial personality; leaving network_mode finds it there
         with network_mode(radio) as (_, radio_ip, _):
             with rfoundry_ws.WebControl(radio_ip) as w:
                 assert w.hello.get("control"), "/ws gave no control: the host's address isn't the radio's peer"
                 t0 = time.monotonic()
-                key = pytestconfig.getoption("--fota-key")
                 fota_push.push(fota_push.FotaWs(w, 3.0), new, old, out=print,
                               sig=fota_sign.sign_image(new, key) if key else None)
                 print(f"sent, verified and installing over /ws after {time.monotonic() - t0:.0f} s")
         radio.reconnect(INSTALL_S, "the FOTA install")
         confirmed(radio, nh["build_seq"])
     finally:
-        back_to(radio, old, new, oh, nh)
+        back_to(radio, old, new, oh, nh, key)
 
 
 @pytest.mark.feature("fota")

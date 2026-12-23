@@ -322,3 +322,45 @@ test("a boot ROM that restarts during the load and then gives up: the wait goes 
 		assert.deepEqual(await s.waitForRom(3000, { repeat: 30, greeted: true }), { answered: true }, at);
 	}
 });
+
+// The BL2 of a radio's second chip offers the handshake again and again until the answer reaches it, unlike the boot ROM,
+// which greets once. Over a slow cable more greetings are on their way when the page answers the first: no restart
+test("a BL2 whose further greetings arrive after the answer still takes the stub", async () => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	for (const delay of [5, 40, 70]) {	// ms each way
+		let answered = false, loaded = 0;
+		const say = (b) => setTimeout(() => { stream.buf = concat(stream.buf, Uint8Array.from(b)); }, delay);
+		const stream = { buf: new Uint8Array(0), clear() { this.buf = new Uint8Array(0); },
+			take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+			async write(b) {
+				setTimeout(() => {
+					if (b[1] === 0x14) answered = true;
+					else if (answered) { loaded++; say([0x02, 0x05, 0x00, 0x03]); }
+				}, delay);
+			} };
+		const s = new Stub(stream, { log: quiet });
+		s.helloWithin = async () => {};		// the stub's own answer is not what this is about
+		const offer = () => { if (!answered) { say([0x02, 0x24, 0x00, 0x03]); setTimeout(offer, 50); } };
+		offer();
+		const w = await s.waitForRom(3000);
+		assert.deepEqual(w, { answered: false });
+		await s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, w);
+		assert.ok(loaded > 10, `${delay} ms`);
+	}
+});
+
+// After the first acknowledgement no greeting is left on its way: one that comes then is a restart, whichever way the
+// first greeting was answered
+test("a greeting after the first block is a restart, with the answer sent ahead or not", async () => {
+	const id = Object.keys(C.boards).find((b) => romEntry(C, b) === null);
+	for (const answered of [false, true]) {
+		let blocks = 0;
+		const say = (b) => setTimeout(() => { stream.buf = concat(stream.buf, Uint8Array.from(b)); }, 5);
+		const stream = { buf: new Uint8Array(0), clear() { this.buf = new Uint8Array(0); },
+			take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; },
+			async write(b) { if (b.length > 64) say(++blocks < 3 ? [0x02, 0x05, 0x00, 0x03] : [0x02, 0x24, 0x00, 0x03]); } };
+		const s = new Stub(stream, { log: quiet });
+		await assert.rejects(s.loadThroughRom(stubFor(C, id, stubs.image), stubs.load, quiet, { answered }), (e) => e.code === "rom-restarted");
+		assert.equal(blocks, 3, "not sent again");
+	}
+});

@@ -118,8 +118,8 @@ of the usual "Last activity Xm ago".
 - Battery saving pauses while the radio listens for APRS: a sleeping receiver misses packets.
 - Receiving is on by default. Turn it off with `tools/rfoundry_debug.py aprs set rx 0` (FM only).
 - **Mute APRS audio** (the APRS page, above SSID): the speaker stays off on the APRS frequency, so packets and
-  noise there aren't heard; decoding, Stations heard and the green LED go on. Hold the monitor key to listen anyway.
-  Other channels play as usual.
+  noise there aren't heard and don't turn the backlight on; decoding, Stations heard and the green LED go on. Hold
+  the monitor key to listen anyway. Other channels play as usual.
 
 On a DMR channel, a DMR APRS position another radio sends (some makes send it as an NMEA position) also goes into
 **Stations heard**, whoever it is addressed to: usually the APRS gateway, as on FM every station heard is listed. It

@@ -48,6 +48,7 @@ typedef struct {
 	bool ptr, checking, out, acking, check_now;
 	sct_ring_write_t wq[SCT_RING_WRITES_MAX];	// writes the next requests send, in order
 	uint8_t wq_n;
+	bool wq_out;			// wq[0] is the write out (false once a start or a stop replaced the queue)
 	uint16_t ptr_val, chk[6];
 	uint8_t nchk;			// the demodulator words the request out reads back
 	// sct_ring_align's
