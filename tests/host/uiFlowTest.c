@@ -1865,6 +1865,8 @@ static const flow_t flows_k[] = {
 	  false },
 	{ "S Contacts follows a channel change under it", "ctscope:1-2,2 ok 1", "dlmode:p25 wait:200",
 	  "count=31 shows=World hides=Show_all_contacts", 0, false },
+	{ "S Find follows a channel change under it", "ctscope:2,2 9 6 7 5 3", "dlmode:p25 wait:200",
+	  "screen=find shows=World hides=Show_all_contacts", 0, false },
 	// The channel editor's list follows the channel edited, here made P25 on a radio in DMR
 	{ "S TX contact of a channel made P25", "p25 nxdn ctscope:2,2 ctscope:3,1 ok 5 ok down down ok down down down down down down",
 	  "ok", "screen=chpick shows=World hides=N.Amer count=31", 1, false },

@@ -457,8 +457,8 @@ changes a call ([codeplug-native.md](codeplug-native.md) 2.1).
 
 | List | Follows | Always there |
 |---|---|---|
-| Contacts | the channel in use, also when a scan or the knob changes it under the list | New contact |
-| Find | the channel in use, when a key is typed. The number's own rows go by the listed contacts: "Create contact 3100" shows when only a contact for another mode has the number | |
+| Contacts | the channel in use, also when a scan or the knob changes its mode under the list | New contact |
+| Find | the channel in use, when a key is typed and when its mode changes; the first row is then focused again. The number's own rows go by the listed contacts: "Create contact 3100" shows when only a contact for another mode has the number | |
 | Talk to | the channel in use, when it opens. Only the RX group list's rows are filtered | the channel's own contact |
 | TX contact (`chpick`) | the channel being edited | None, and the contact the channel has |
 | Share To, the crash report's Send To | nothing: every contact | |

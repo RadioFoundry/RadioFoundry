@@ -3057,7 +3057,7 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 	if (ui_st.entry && (now - entry_last >= ENTRY_TIMEOUT_MS || !view->vfo))
 		entry_cancel();
 #if CONFIG_CONTACT_SCOPE
-	// Contacts follows the channel's mode when a scan or the knob changes it under the list
+	// Contacts and Find follow the channel's mode when a scan or the knob changes it under the list
 	static uint8_t modes_seen;
 	uint8_t modes = channel_modes(&view->ch);
 	if (modes != modes_seen) {
@@ -3067,6 +3067,9 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 			if (stack[sp].focus >= ui_filter_count())
 				stack[sp].focus = 0;
 			update_focus_target();
+			dirty = true;
+		} else if (stack[sp].scr == SCR_FIND) {
+			ui_find_run();
 			dirty = true;
 		}
 	}
