@@ -317,6 +317,27 @@ test("another contact list imported over scoped contacts takes a scope by ID and
 	assert.deepEqual(encode(m).bytes, before);
 });
 
+test("contacts of one ID and call type, all renamed in the CSV, keep their scopes by number", () => {
+	const img = BLANK.clone();
+	const scopes = [SCOPE.dmr, SCOPE.p25, SCOPE.nxdn];
+	scopes.forEach((scope, i) => slot(img, i + 1).set(record(`Old ${i + 1}`, 3000, "group", scope)));
+	const m = decode(img);
+	importTable(m, [HEAD, "3,New 3,3000,Group,", "2,New 2,3000,Group,", "1,New 1,3000,Group,"].join("\n"), "contacts");
+	const back = round(m);
+	assert.deepEqual([1, 2, 3].map((n) => byName(back, `New ${n}`).scope), scopes);
+});
+
+test("two CSV rows don't take the scope of one old contact while another is left", () => {
+	const img = BLANK.clone();
+	slot(img, 1).set(record("Club", 3000, "group", SCOPE.p25));
+	slot(img, 2).set(record("Other", 3000, "group", SCOPE.nxdn));
+	const m = decode(img);
+	// both have the first contact's name; the second row's number is new
+	importTable(m, [HEAD, "1,Club,3000,Group,", "5,Club,3000,Group,"].join("\n"), "contacts");
+	const back = round(m);
+	assert.deepEqual([1, 5].map((n) => back.contacts.find((c) => c.number === n).scope), [SCOPE.p25, SCOPE.nxdn]);
+});
+
 test("adding RadioID contacts skips a number only when a contact for it covers DMR", () => {
 	const m = decode(sample());
 	const [dmr, p25] = m.systems;
