@@ -23,17 +23,30 @@ static const hal_audio_t *aud;
 static bool streaming;			// radio task only
 static uint8_t prime, tx_depth;		// frames queued before a call plays, and held for the engine (imbeVoiceBegin)
 static imbe_voice_mem_t *mem;		// set before the stream starts, cleared after it stops
-static imbe_mem_t dec;			// the decoder's pointers into mem
-static imbe_enc_mem_t enc;		// the encoder's: the decoder's prediction state and scratch, its own history
 #if CONFIG_MBE2400
 // The 2400 bit/s codec on the same path (imbeVoiceBegin2400), in the same memory: its frames are the first
-// MBE2400_BYTES of an entry, and it finds a frame's errors itself
+// MBE2400_BYTES of an entry, and it finds a frame's errors itself. One codec runs, so the two's pointers into mem
+// share their place
 static bool half;
-static mbe2400_mem_t dec24;
-static mbe2400_enc_mem_t enc24;
+static union {
+	struct {
+		imbe_mem_t d;
+		imbe_enc_mem_t e;
+	} full;
+	struct {
+		mbe2400_mem_t d;
+		mbe2400_enc_mem_t e;
+	} half;
+} codec;
+#define dec	codec.full.d		// the decoder's pointers into mem
+#define enc	codec.full.e		// the encoder's: the decoder's prediction state and scratch, its own history
+#define dec24	codec.half.d
+#define enc24	codec.half.e
 _Static_assert(MBE2400_BYTES <= IMBE_BYTES, "a 2400 bit/s frame fits a queue entry");
 #else
 #define half	false
+static imbe_mem_t dec;			// the decoder's pointers into mem
+static imbe_enc_mem_t enc;		// the encoder's: the decoder's prediction state and scratch, its own history
 #endif
 
 // Queue: producer the provider's task (head), consumer the audio callback (tail)
@@ -433,20 +446,25 @@ void imbeVoiceBegin(imbe_voice_mem_t *m, uint8_t frames, uint8_t tx_frames)
 	tx_skip = cb_skip = 0;
 	cb_seq = 0;
 	cb_live = cb_primed = cb_playing = cb_speaker = cb_mixing = false;
-	dec.s = &m->st;
-	dec.p = &m->pr;
-	dec.mbe.s = &m->ms;
-	dec.mbe.prev = &m->prev;
-	dec.mbe.cur = &m->cur;
-	dec.mbe.buf = m->buf;
-	enc.s = &m->st.q;
-	enc.est = &m->est;
-	enc.p = &m->pr;
-	enc.buf = m->buf;
 #if CONFIG_MBE2400
-	dec24 = (mbe2400_mem_t){ &m->st24, &m->pr, dec.mbe };
-	enc24 = (mbe2400_enc_mem_t){ &m->st24, &m->est, &m->pr, m->buf };
+	if (half) {
+		// (the two codecs' pointers share their place: one runs)
+		dec24 = (mbe2400_mem_t){ &m->st24, &m->pr, { &m->ms, &m->prev, &m->cur, m->buf } };
+		enc24 = (mbe2400_enc_mem_t){ &m->st24, &m->est, &m->pr, m->buf };
+	} else
 #endif
+	{
+		dec.s = &m->st;
+		dec.p = &m->pr;
+		dec.mbe.s = &m->ms;
+		dec.mbe.prev = &m->prev;
+		dec.mbe.cur = &m->cur;
+		dec.mbe.buf = m->buf;
+		enc.s = &m->st.q;
+		enc.est = &m->est;
+		enc.p = &m->pr;
+		enc.buf = m->buf;
+	}
 	codec_dec_init();
 	STORE(mem, m);
 }
