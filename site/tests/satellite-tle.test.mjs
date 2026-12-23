@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { buildTleBundle, DEFAULT_SELECTED_IDS, filterFmSatellites, MAX_SELECTED_PROFILES,
-	parseTleCatalog, SATELLITES } from "../static/js/satellite-tle.js";
+import { buildTleBundle, decodeCatalogId, DEFAULT_SELECTED_IDS, filterFmSatellites, MAX_CATALOG_ID,
+	MAX_SELECTED_PROFILES, parseTleCatalog, SATELLITES } from "../static/js/satellite-tle.js";
 
 const SAMPLE = `ISS (ZARYA)\n1 25544U 98067A   26317.20662175  .00008559  00000+0  16132-3 0  9990\n2 25544  51.6325 282.6584 0007349  20.2588 339.8690 15.49346920594859\nSO-50\n1 27607U 02058C   26316.49281663  .00001582  00000+0  20311-3 0  9999\n2 27607  64.5539  30.0380 0068124 235.0518 124.4178 14.83333417286454\nAO-91\n1 43017U 17073E   26317.60524444  .00008151  00000+0  33970-3 0  9990\n2 43017  97.4443 181.7665 0144887 171.0350 189.3523 15.14807395487992\n`;
 
@@ -253,4 +253,36 @@ test("accepts bulletin satellites with manually supplied frequency profiles", ()
 	assert.throws(() => buildTleBundle(catalog, [99001], {
 		now, profiles: [{ ...profile, tx_hz: 1000000000 }],
 	}), /enter valid RX/);
+});
+// SO-131 (NORAD 101101) as Space-Track and CelesTrak publish it, in the Alpha-5 form.
+const SO_131 = `SO-131\n1 A1101U 26227CP  26356.17426110  .00005160  00000-0  24274-3 0  9990\n2 A1101  97.4344  64.4063 0000424   9.6168 350.5075 15.19998214 12365\n`;
+
+test("decodes five-digit and Alpha-5 catalog IDs", () => {
+	const valid = { "00001": 1, "99999": 99999, A0000: 100000, A1101: 101101, A1102: 101102, H9999: 179999,
+		J0000: 180000, N9999: 229999, P0000: 230000, Z9999: 339999 };
+	for (const [text, id] of Object.entries(valid)) assert.equal(decodeCatalogId(text), id, text);
+	assert.equal(decodeCatalogId("Z9999"), MAX_CATALOG_ID);
+	for (const text of ["I0000", "O0000", "a1101", " 1101", "-1101", "A11X1", "A110", "A11010", "", "\uFF21" + "1101"])
+		assert.equal(decodeCatalogId(text), null, JSON.stringify(text));
+});
+
+test("a catalog with Alpha-5 objects loads, and their records build into a bundle", () => {
+	const catalog = parseTleCatalog(`${SAMPLE}${SO_131}`);
+	assert.deepEqual(catalog.map(({ catalog_id }) => catalog_id), [25544, 27607, 43017, 101101]);
+	assert.deepEqual(filterFmSatellites(catalog).map(({ catalog_id }) => catalog_id), [25544, 27607, 43017]);
+	const now = new Date("2026-12-23T00:00:00Z");
+	const profile = { catalog_id: 101101, rx_hz: 435100000, tx_hz: 145900000, tx_tone_tenths: 0 };
+	const bundle = buildTleBundle(catalog, [101101], { now, profiles: [profile] });
+	assert.deepEqual(bundle.records.map(({ catalog_id }) => catalog_id), [101101]);
+	assert.equal(bundle.records[0].line1, SO_131.split("\n")[1]);
+	assert.deepEqual(bundle.profiles, [profile]);
+	const mismatched = catalog.map((record) => ({ ...record }));
+	mismatched[3].catalog_id = 101102;
+	assert.throws(() => buildTleBundle(mismatched, [101102], { now, profiles: [{ ...profile, catalog_id: 101102 }] }),
+		/catalog IDs do not match/);
+	const otherLine2 = SO_131.replace("2 A1101 ", "2 A1102 ").replace("12365", "12366");
+	assert.throws(() => buildTleBundle(parseTleCatalog(otherLine2), [101101], { now, profiles: [profile] }),
+		/catalog IDs do not match/);
+	assert.throws(() => parseTleCatalog(SO_131.replace(/A1101/g, "I1101")), /invalid NORAD catalog ID/);
+	assert.throws(() => parseTleCatalog(`${SO_131}${SO_131.replace("SO-131", "AGAIN")}`), /duplicate ID 101101/);
 });

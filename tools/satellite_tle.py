@@ -61,6 +61,19 @@ class SatelliteTleError(Exception):
     """Invalid orbital input or an unsuccessful satellite operation."""
 
 
+MAX_CATALOG_ID = 339999
+_ALPHA5_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def decode_catalog_id(text):
+    """Columns 3-7 of a TLE line: five digits, or the Alpha-5 form for IDs 100000-339999 (a capital letter for the
+    leading two digits, skipping I and O, then four digits). None for anything else."""
+    if not isinstance(text, str) or not re.fullmatch(r"[0-9A-HJ-NP-Z][0-9]{4}", text):
+        return None
+    lead = int(text[0]) if text[0] <= "9" else 10 + _ALPHA5_LETTERS.index(text[0])
+    return lead * 10000 + int(text[1:])
+
+
 def _utc_now():
     return dt.datetime.now(UTC)
 
@@ -72,9 +85,12 @@ def parse_catalog_ids(values):
             try:
                 catalog_id = int(item, 10)
             except ValueError as exc:
-                raise SatelliteTleError(f"invalid catalog ID {item!r}") from exc
-            if not 1 <= catalog_id <= 99999:
-                raise SatelliteTleError(f"catalog ID must be in 1..99999: {catalog_id}")
+                # The Alpha-5 form, as the ID appears in the TLE lines
+                catalog_id = decode_catalog_id(item.strip())
+                if catalog_id is None:
+                    raise SatelliteTleError(f"invalid catalog ID {item!r}") from exc
+            if not 1 <= catalog_id <= MAX_CATALOG_ID:
+                raise SatelliteTleError(f"catalog ID must be in 1..{MAX_CATALOG_ID}: {catalog_id}")
             if catalog_id in ids:
                 raise SatelliteTleError(f"duplicate catalog ID: {catalog_id}")
             ids.append(catalog_id)
@@ -152,8 +168,8 @@ def validate_record(record, now=None, max_age_days=DEFAULT_MAX_AGE_DAYS):
     if not isinstance(record, dict) or set(record) != {"catalog_id", "name", "line1", "line2"}:
         raise SatelliteTleError("each TLE record must contain catalog_id, name, line1, and line2 only")
     catalog_id = record["catalog_id"]
-    if isinstance(catalog_id, bool) or not isinstance(catalog_id, int) or not 1 <= catalog_id <= 99999:
-        raise SatelliteTleError("catalog_id must be an integer in 1..99999")
+    if isinstance(catalog_id, bool) or not isinstance(catalog_id, int) or not 1 <= catalog_id <= MAX_CATALOG_ID:
+        raise SatelliteTleError(f"catalog_id must be an integer in 1..{MAX_CATALOG_ID}")
     name = record["name"]
     if not isinstance(name, str) or not name or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
         raise SatelliteTleError(f"catalog {catalog_id}: name must be nonempty printable text")
@@ -176,8 +192,7 @@ def validate_record(record, now=None, max_age_days=DEFAULT_MAX_AGE_DAYS):
         raise SatelliteTleError(f"catalog {catalog_id}: expected two 69-character TLE lines numbered 1 and 2")
     if not _checksum(line1) or not _checksum(line2):
         raise SatelliteTleError(f"catalog {catalog_id}: TLE checksum mismatch")
-    if not line1[2:7].isdigit() or not line2[2:7].isdigit() or \
-            int(line1[2:7]) != catalog_id or int(line2[2:7]) != catalog_id:
+    if decode_catalog_id(line1[2:7]) != catalog_id or decode_catalog_id(line2[2:7]) != catalog_id:
         raise SatelliteTleError(f"catalog {catalog_id}: TLE catalog IDs do not match the record")
     if line1[7] not in "UCS" or line1[8] != " " or line1[17] != " " or line1[32] != " ":
         raise SatelliteTleError(f"catalog {catalog_id}: malformed line 1 fixed-format fields")
@@ -307,7 +322,7 @@ def validate_profile_ids(profile_ids):
 def validate_catalog_profile_ids(profile_ids):
     if not isinstance(profile_ids, list) or not profile_ids or len(profile_ids) > MAX_PROFILES:
         raise SatelliteTleError(f"profile_ids must contain 1..{MAX_PROFILES} catalog IDs")
-    if any(type(catalog_id) is not int or not 1 <= catalog_id <= 99999 for catalog_id in profile_ids):
+    if any(type(catalog_id) is not int or not 1 <= catalog_id <= MAX_CATALOG_ID for catalog_id in profile_ids):
         raise SatelliteTleError("profile_ids contains an invalid catalog ID")
     if len(set(profile_ids)) != len(profile_ids):
         raise SatelliteTleError("profile_ids contains duplicate IDs")
@@ -322,7 +337,7 @@ def validate_frequency_profiles(profiles):
     for profile in profiles:
         if not isinstance(profile, dict) or set(profile) != required:
             raise SatelliteTleError("each frequency profile must contain catalog_id, rx_hz, tx_hz, and tx_tone_tenths")
-        if type(profile["catalog_id"]) is not int or not 1 <= profile["catalog_id"] <= 99999 or \
+        if type(profile["catalog_id"]) is not int or not 1 <= profile["catalog_id"] <= MAX_CATALOG_ID or \
                 type(profile["rx_hz"]) is not int or not 0 < profile["rx_hz"] < 1_000_000_000 or \
                 type(profile["tx_hz"]) is not int or not 0 < profile["tx_hz"] < 1_000_000_000 or \
                 type(profile["tx_tone_tenths"]) is not int or \
@@ -424,7 +439,7 @@ def _load_inventory_cache(path):
         for record in radio["records"]:
             if not isinstance(record, dict) or isinstance(record.get("catalog_id"), bool) or \
                     not isinstance(record.get("catalog_id"), int) or \
-                    not 1 <= record["catalog_id"] <= 99999 or isinstance(record.get("epoch"), bool) or \
+                    not 1 <= record["catalog_id"] <= MAX_CATALOG_ID or isinstance(record.get("epoch"), bool) or \
                     not isinstance(record.get("epoch"), int) or not isinstance(record.get("name"), str):
                 raise SatelliteTleError("local satellite inventory cache has a malformed record")
     return data
@@ -506,10 +521,11 @@ def _parse_provider_text(text, strict=False):
             if strict:
                 if i + 2 >= len(lines) or not lines[i + 1].startswith("1 ") or not lines[i + 2].startswith("2 "):
                     raise SatelliteTleError("provider response is not a complete name, line 1, line 2 sequence")
-                if not lines[i + 1][2:7].isdigit():
+                catalog_id = decode_catalog_id(lines[i + 1][2:7])
+                if catalog_id is None:
                     raise SatelliteTleError("provider response contains an invalid catalog ID")
                 name = line[2:].strip() if line.startswith("0 ") else line.strip()
-                records.append({"catalog_id": int(lines[i + 1][2:7]), "name": name,
+                records.append({"catalog_id": catalog_id, "name": name,
                                 "line1": lines[i + 1], "line2": lines[i + 2]})
                 i += 3
                 continue
@@ -517,7 +533,8 @@ def _parse_provider_text(text, strict=False):
             continue
         if strict:
             raise SatelliteTleError("provider response contains a TLE pair without its satellite name")
-        if not line[2:7].isdigit() or i + 1 >= len(lines) or not lines[i + 1].startswith("2 "):
+        catalog_id = decode_catalog_id(line[2:7])
+        if catalog_id is None or i + 1 >= len(lines) or not lines[i + 1].startswith("2 "):
             raise SatelliteTleError("provider response contains an incomplete TLE pair")
         name_index = i - 1
         while name_index >= 0 and not lines[name_index].strip():
@@ -526,7 +543,7 @@ def _parse_provider_text(text, strict=False):
             raise SatelliteTleError("provider TLE entry is missing its satellite name")
         name_line = lines[name_index].strip()
         name = name_line[2:].strip() if name_line.startswith("0 ") else name_line
-        records.append({"catalog_id": int(line[2:7]), "name": name,
+        records.append({"catalog_id": catalog_id, "name": name,
                         "line1": line, "line2": lines[i + 1]})
         i += 2
     if not records:

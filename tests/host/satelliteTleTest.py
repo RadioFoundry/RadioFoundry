@@ -35,12 +35,19 @@ def _checksum(line):
     return line + str(value % 10)
 
 
+def catalog_text(catalog_id):
+    """The ID as TLE columns 3-7 carry it, written from the Alpha-5 definition rather than the tool's decoder."""
+    if catalog_id < 100000:
+        return f"{catalog_id:05d}"
+    return "ABCDEFGHJKLMNPQRSTUVWXYZ"[catalog_id // 10000 - 10] + f"{catalog_id % 10000:04d}"
+
+
 def make_record(catalog_id, name=None, day=None):
     now = dt.datetime.now(dt.timezone.utc)
     day = now.timetuple().tm_yday if day is None else day
     epoch = f"{now.year % 100:02d}{day:03d}.00000000"
-    line1 = f"1 {catalog_id:05d}U 98067A   {epoch}  .00000000  00000-0  00000-0 0 0999"
-    line2 = f"2 {catalog_id:05d}  51.6400 120.0000 0005000  10.0000  20.0000 15.5000000012345"
+    line1 = f"1 {catalog_text(catalog_id)}U 98067A   {epoch}  .00000000  00000-0  00000-0 0 0999"
+    line2 = f"2 {catalog_text(catalog_id)}  51.6400 120.0000 0005000  10.0000  20.0000 15.5000000012345"
     if len(line1) != 68 or len(line2) != 68:
         raise AssertionError((len(line1), len(line2), line1, line2))
     return {"catalog_id": catalog_id, "name": name or f"SAT-{catalog_id}",
@@ -297,11 +304,11 @@ def test_provider_selection():
 
 def test_provider_parser_fuzz():
     rng = random.Random(0x5A71)
-    record = make_record(25544)
-    valid_text = "\n".join((record["name"], record["line1"], record["line2"])) + "\n"
+    valid_texts = ["\n".join((record["name"], record["line1"], record["line2"])) + "\n"
+                   for record in (make_record(25544), make_record(101101))]
     alphabet = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.-+\n"
     for iteration in range(256):
-        candidate = valid_text
+        candidate = valid_texts[iteration % 2]
         for _ in range(1 + iteration % 3):
             if candidate:
                 index = rng.randrange(len(candidate))
@@ -314,6 +321,68 @@ def test_provider_parser_fuzz():
             check(False, f"provider parser fuzz raised {type(exc).__name__}")
             return
     check(True, "provider parser mutation loop completed without unexpected exceptions")
+
+
+def test_alpha5_catalog_ids():
+    valid = {"00001": 1, "99999": 99999, "A0000": 100000, "A1101": 101101, "A1102": 101102, "H9999": 179999,
+             "J0000": 180000, "N9999": 229999, "P0000": 230000, "Z9999": 339999}
+    check(all(tle.decode_catalog_id(text) == value for text, value in valid.items()),
+          "five-digit and Alpha-5 IDs decode")
+    check(tle.decode_catalog_id("Z9999") == tle.MAX_CATALOG_ID, "Z9999 is the highest Alpha-5 ID")
+    invalid = ["I0000", "O0000", "a1101", " 1101", "-1101", "A11X1", "A110", "A11010", "", "\uff21" + "1101",
+               "\u0661" + "1101", None, 101101]
+    check(all(tle.decode_catalog_id(text) is None for text in invalid), "malformed catalog ID text is rejected")
+    check(tle.parse_catalog_ids(["A1101,101102", " 25544 "]) == [25544, 101101, 101102],
+          "explicit selection takes the decimal or the Alpha-5 form")
+    for bad in (["I1101"], ["340000"], ["A1101,101101"]):
+        try:
+            tle.parse_catalog_ids(bad)
+            check(False, f"selection {bad} rejected")
+        except tle.SatelliteTleError:
+            check(True, f"selection {bad} rejected")
+    records = tle.validate_records([make_record(101101), make_record(339999), make_record(25544)])
+    check([record["catalog_id"] for record in records] == [25544, 101101, 339999] and
+          records[1]["line1"][2:7] == "A1101", "Alpha-5 records validate with their lines unchanged")
+    for catalog_id, line_id in ((101102, 101101), (340000, 339999)):
+        record = make_record(line_id)
+        record["catalog_id"] = catalog_id
+        try:
+            tle.validate_record(record)
+            check(False, f"record {catalog_id} with lines for {line_id} rejected")
+        except tle.SatelliteTleError:
+            check(True, f"record {catalog_id} with lines for {line_id} rejected")
+    record = make_record(101101)
+    record["line2"] = record["line2"].replace("2 A1101", "2 A1102")[:68]
+    record["line2"] = _checksum(record["line2"])
+    try:
+        tle.validate_record(record)
+        check(False, "lines naming different objects rejected")
+    except tle.SatelliteTleError:
+        check(True, "lines naming different objects rejected")
+    # SO-131 as published, in a provider response next to a five-digit object
+    so131 = ("SO-131\n1 A1101U 26227CP  26356.17426110  .00005160  00000-0  24274-3 0  9990\n"
+             "2 A1101  97.4344  64.4063 0000424   9.6168 350.5075 15.19998214 12365\n")
+    iss = make_record(25544)
+    mixed = "\n".join((iss["name"], iss["line1"], iss["line2"])) + "\n" + so131
+    for strict in (True, False):
+        parsed = tle._parse_provider_text(mixed, strict=strict)
+        check([item["catalog_id"] for item in parsed] == [25544, 101101], f"mixed provider response (strict={strict})")
+    now = dt.datetime(2026, 12, 23, tzinfo=dt.timezone.utc)
+    check(tle.validate_record(tle._parse_provider_text(so131, strict=True)[0], now=now)["catalog_id"] == 101101,
+          "the published SO-131 lines validate")
+    seen = []
+
+    def opener(request, timeout):
+        seen.append(urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["CATNR"])
+        return FakeResponse(so131.encode("ascii"), request.full_url)
+
+    got = tle.fetch_records([101101], now=now, opener=opener)
+    check(seen == [["101101"]] and [item["catalog_id"] for item in got] == [101101],
+          "provider queries and returns the decimal Alpha-5 ID")
+    radio = FakeRadio()
+    result = tle.install_records(radio, records)
+    check(result["installed"] == [25544, 101101, 339999] and sorted(radio.installed) == [25544, 101101, 339999],
+          "Alpha-5 IDs install as the u32 catalog ID")
 
 
 def test_bundle_round_trip():
@@ -520,6 +589,7 @@ def main():
     test_tle_validation()
     test_provider_selection()
     test_provider_parser_fuzz()
+    test_alpha5_catalog_ids()
     test_bundle_round_trip()
     test_install_transaction()
     test_protocol_versions()
