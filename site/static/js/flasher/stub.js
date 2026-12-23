@@ -287,8 +287,8 @@ export function romFlagSector(cur, entry) {
 // (led_red, led_green: u32 little endian each)
 export const DEFAULT_LED = { red: 33, green: 32 }, UCFG_LED = 0xA8;
 // its UART before CONFIG, power latch and key (u32 each)
-// (CABLE_UART: UART0, the programming cable, which the block holds once CONFIG came in on it)
-export const CABLE_UART = 0x14030000;
+// (CABLE_UARTS: UART0 and UART1; the programming cable is on either, and the block holds it once CONFIG came in)
+export const CABLE_UARTS = [0x14030000, 0x14040000];
 export const UCFG_UART = 0x8C, UCFG_LATCH = 0x9C, UCFG_KEY = 0xA0;
 
 // The universal stub with the board's LED pins in its parameter block (stubtool.py univ_for_board): the stub drives its
@@ -826,7 +826,7 @@ export class Stub {
 			}
 			try {
 				await this.hello();
-				if ([0, null, CABLE_UART].includes(await this.listensOn())) return true;
+				if ([0, null, ...CABLE_UARTS].includes(await this.listensOn())) return true;
 			} catch (e) { /* nothing answers: the sequence again */ }
 		}
 		return false;

@@ -839,7 +839,7 @@ BRIDGE_LISTEN = 0.5                   # s: B's BL2 greets more often than this; 
 BRIDGE_EXIT = bytes([0x7E, 0xE7, 0x81, 0x18])   # ends A's bridge, or A's stub's PASS: a burst of its own (rx2-link.md 4.1)
 BRIDGE_QUIET = 0.02                     # quiet on the cable before and after it (the spec asks for 2 ms or more)
 PASS_EXIT_TRIES = 3                     # how often it goes out to end PASS: it, or its reply, can be lost
-CABLE_UART = 0x14030000                 # UART0, the programming cable: a stub holds it once CONFIG came in on it
+CABLE_UARTS = (0x14030000, 0x14040000)  # UART0, UART1: the programming cable is on either; a stub holds it once CONFIG came in
 OP_PASS = 0x0F                          # protocol 8: the stub passes the cable through to another UART
 PASS_IDLE_MS = 0                        # no time-out: only the exit sequence ends PASS
 PASS_GUARD_MS = 10                      # quiet around the exit sequence the stub looks for (BRIDGE_QUIET is more)
@@ -1186,16 +1186,24 @@ class Radio:
                 raise
             raise OSError(*e.args) from e
 
-    def attach_for(self, board):
-        """--attach: the stub that runs, taken only when it serves `board` (None: whichever it serves), then configured"""
+    def take_cable_back(self, remind=True):
+        """end_left_pass, and what it means for the second SoC, unless this run goes on there (remind)"""
+        if not self.end_left_pass():
+            return False
+        if remind:
+            self.log("an earlier run for this radio's second SoC did not end, and that SoC stays in its loader: finish its "
+                     "installation before the radio is switched off")
+        return True
+
+    def attach_for(self, board, remind=True):
+        """--attach: the stub that runs, taken only when it serves `board` (None: whichever it serves), then configured.
+        remind: take_cable_back"""
         # whether the flash is complete is read from the radio (write_image)
-        self.attach(left_pass=board is None or bool(second_soc(board)))
+        self.attach(left_pass=board is None or bool(second_soc(board)), remind=remind)
         second = second_soc(board)
         if second and self.stub_uart() == C7_BOARDS[second]["uart"]:
             # the second SoC's stub, through a pass still on: the main one's takes over
-            if self.end_left_pass():
-                self.log("the main SoC has the cable back; the second one (%s) stays in its loader: finish its installation "
-                         "before the radio is switched off" % C7_BOARDS[second]["name"])
+            self.take_cable_back(remind)
         if board is not None:
             self.check_left_board(board)
         else:
@@ -1211,11 +1219,11 @@ class Radio:
                 raise Refusal("the loader left running on this port is on a radio's second SoC (%s): pass --board. Nothing "
                               "was sent" % b["name"])
 
-    def attach(self, left_pass=False):
+    def attach(self, left_pass=False, remind=True):
         """Talk to a stub that is already running (a previous run left the radio on): no ROM load, no power cycle.
         left_pass: the radio may have a second SoC, and its main SoC's stub may still pass the cable to it."""
         info = self.find_rate()
-        if info is None and left_pass and self.end_left_pass():
+        if info is None and left_pass and self.take_cable_back(remind):
             info = self.hello(retries=2)
         if info is None:
             raise DumpError("no stub answers: name the radio with --board <id>, or switch it off and on and run without --attach")
@@ -1785,7 +1793,7 @@ class Radio:
             try:
                 self.drain(0.3)
                 self.hello()
-                if self.stub_uart() in (0, None, CABLE_UART):   # the second SoC's stub may answer through a pass still on
+                if self.stub_uart() in (0, None, *CABLE_UARTS):   # the second SoC's stub may answer through a pass still on
                     return True
             except DumpError:
                 pass
@@ -3431,7 +3439,7 @@ class FakePass:
                 body = b"C7STUB" + bytes([8, 0x04, 0x08]) + bytes(8) + self.board + (0x30000).to_bytes(4, "big") + bytes(20)
             elif op == 0x0D:
                 self.board = p[12:14]
-                self.uart = CABLE_UART          # CFG_UART_THIS
+                self.uart = CABLE_UARTS[1]      # CFG_UART_THIS
             elif op == 0x02:
                 addr = int.from_bytes(p[:4], "big")
                 v = -int(time.monotonic() * self.t_hz) & 0xFFFFFFFF if addr == TIMER2_VALUE else self.mem.get(addr, 0)
@@ -4344,9 +4352,10 @@ def self_test():
     for name, have in (("gd88", 0), ("gd88", bid), ("gd88b", bid)):
         fp = left_b(True)
         fp.b.univ["board"] = have
-        fp.board, fp.uart = bytes([C7_BOARDS["gd88"]["id"], 0]), CABLE_UART      # A's stub has its CONFIG
-        e, _ = left_run(fp, "--attach", "--board", name)
+        fp.board, fp.uart = bytes([C7_BOARDS["gd88"]["id"], 0]), CABLE_UARTS[1]  # A's stub has its CONFIG
+        e, said = left_run(fp, "--attach", "--board", name)
         check(e is None and fp.exits, "--attach --board %s, B's stub left (board %d): goes on (%s)" % (name, have, e))
+        check(("finish its installation" in said) == (name == "gd88"), "--board %s: B's installation is still to be finished" % name)
     fp = left_b(False)                          # RadioFoundry expected, no --board: A's stub, once the pass ended
     e, _ = left_run(fp, "--rfoundry-enter")
     check(isinstance(e, Refusal) and "--board" in str(e), "--rfoundry-enter, no --board, a pass left on: asks for it (%s)" % e)
@@ -4355,8 +4364,9 @@ def self_test():
     check(isinstance(e, Refusal) and "--board" in str(e) and "radio OFF" not in said, "no --board, A's stub found: asks for it (%s)" % e)
     for args in ([], ["--attach"], ["--rfoundry-enter"]):       # A's stub with its CONFIG names its radio: goes on
         fp = left_b(False)
-        fp.board, fp.uart = bytes([C7_BOARDS["gd88"]["id"], 0]), CABLE_UART
-        e, _ = left_run(fp, *args)
+        fp.board, fp.uart = bytes([C7_BOARDS["gd88"]["id"], 0]), CABLE_UARTS[1]
+        e, said = left_run(fp, *args)
+        check("finish its installation" in said, "no --board %s: B's installation is still to be finished" % args)
         check(e is None and fp.exits, "no --board %s, A's configured stub behind a pass: goes on (%s)" % (args, e))
     fp = left_b(True)
     fp.exits_lost = 99
@@ -5557,7 +5567,7 @@ def main(argv=None, raise_errors=False):
         # The radio has, or without --board may have, a second SoC: the main one's stub may still pass the cable to it
         left = ((a.rfoundry_enter or not a.attach) and not bridged
                 and (second_soc(a.board) or (a.board is None and not (a.dl_version and a.dl_version[0])))
-                and radio.end_left_pass())
+                and radio.take_cable_back())
         if a.via_bridge and not bridged:
             raise DumpError("--via-bridge is for a second SoC (--board %s)" % " or ".join(k for k, b in C7_BOARDS.items() if b.get("bridge")))
         if bridged and a.baud not in (None, "off"):
@@ -5575,7 +5585,7 @@ def main(argv=None, raise_errors=False):
             # the main SoC's stub: still up (--attach), else from RadioFoundry there; then PASS to the second
             main = C7_BOARDS[a.board]["part_of"]
             if a.attach or radio.end_left_pass():
-                radio.attach_for(main)
+                radio.attach_for(main, remind=False)
             else:
                 radio.rfoundry_enter(open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else None, board=main, force=a.force)
             pass_on = True

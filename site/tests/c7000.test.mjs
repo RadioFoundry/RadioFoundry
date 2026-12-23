@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { crc32, equal, sha256, sleep } from "../static/js/flasher/bytes.js";
 import { decodeBlock, encodeBlock } from "../static/js/flasher/lz4.js";
-import { CABLE_UART, Stub, clockLimits, clockGrain, clockMhz, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
+import { CABLE_UARTS, Stub, clockLimits, clockGrain, clockMhz, stubImages, StubError, DONE_LED, univFits, univLayout, univForBoard, romSignOffs, RX2_F, BRIDGE_EXIT, keepWriting, UncommittedError, refusal, isTransport, FrameError, BADOP } from "../static/js/flasher/stub.js";
 import { CableError, Link, probe } from "../static/js/flasher/link.js";
 import * as c7 from "../static/js/flasher/c7000.js";
 import { FakeC7000, c7000Simulation, fakeC7000Options } from "../static/js/flasher/fakec7000.js";
@@ -292,7 +292,7 @@ test("GD-88 receiver B: a load that broke off after B took the answer goes in at
 	t.after(() => r.stop());
 	const main = await mainStub(r);
 	const bridge = C.boards.gd88b.stub_board.bridge, image = stubFor(C, "gd88b", stubs.image);
-	assert.equal(await main.listensOn(), CABLE_UART, "the first SoC's loader");
+	assert.equal(await main.listensOn(), CABLE_UARTS[1], "the first SoC's loader");
 	await main.passTo(bridge);
 	let s = new Stub(r.stream, { log: quiet });
 	assert.equal(await s.tookAnswer(image, stubs.load), false, "B's BL2 before the answer: no block is taken");
