@@ -705,6 +705,11 @@ TESTS   += miclimitTest
 miclimitTest: miclimitTest.c $(CORE)/dsp/miclimit.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ miclimitTest.c -lm
 
+# Crossband repeat's decisions (core/radio/xband.c)
+TESTS   += xbandTest
+xbandTest: xbandTest.c $(CORE)/radio/xband.c $(CORE)/radio/xband.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ xbandTest.c $(CORE)/radio/xband.c
+
 # The battery average and charge estimate the radios share (drivers/power/battery)
 TESTS   += batteryTest
 TESTS   += imageStampTest imageStampTestKept
@@ -1234,13 +1239,14 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest xbandTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceCaptureTest
 	./sigToneTest
 	./micGainTest
 	./miclimitTest
+	./xbandTest
 	./refTrimTest
 	./speakerOutTest
 	./paKeyupTest
