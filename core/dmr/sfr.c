@@ -13,7 +13,6 @@
 #include "dmr/sfr.h"
 #include "dmr/dmrData.h"
 #include "dmr/call/dmr_lc.h"
-#include "fec/crc16.h"
 
 // ETSI TS 102 361-1 table D.2, I(95) first
 const uint8_t SFR_IDLE_INFO[12] = { 0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7, 0xCD, 0x8A, 0x91 };
@@ -734,11 +733,9 @@ static bool rs129Ok(const uint8_t *info, uint8_t mask)
 }
 
 // CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), stored MSB first, masked or without its mask
-static bool crc16Ok(const uint8_t *info, uint8_t mask)
+static bool crc16Ok(const uint8_t *info, uint16_t mask)
 {
-	uint16_t d = (uint16_t)(fec_crc_ccitt(info, 10) ^ ((info[10] << 8) | info[11]));
-
-	return (d == 0) || (d == mask * 0x101);
+	return dmr_crc16_ok(info, mask) || dmr_crc16_ok(info, 0);
 }
 
 // The checksum masked as on air, or without its mask (in case the HR-C6000 takes it off in its RX RAM)
@@ -751,13 +748,13 @@ bool sfrDataBurstCrcOk(uint8_t dataType, const uint8_t *info)
 		case DMR_TYPE_TERMINATOR_LC:
 			return rs129Ok(info, 0x99);
 		case DMR_TYPE_PI_HEADER:
-			return crc16Ok(info, 0x69);
+			return crc16Ok(info, DMR_CRC_MASK_PI);
 		case DMR_TYPE_CSBK:
-			return crc16Ok(info, 0xA5);
+			return crc16Ok(info, DMR_CRC_MASK_CSBK);
 		case DMR_TYPE_MBC_HEADER:
-			return crc16Ok(info, 0xAA);
+			return crc16Ok(info, DMR_CRC_MASK_MBC_HDR);
 		case DMR_TYPE_DATA_HEADER:
-			return crc16Ok(info, 0xCC);
+			return crc16Ok(info, DMR_CRC_MASK_DATA_HDR);
 		default:
 			return true;
 	}

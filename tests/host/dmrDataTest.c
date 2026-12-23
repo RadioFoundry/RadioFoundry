@@ -13,6 +13,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "dmr/dmrData.h"
+#include "dmr/call/dmr_lc.h"
 #include "hotspot/dmrDataFrame.h"
 #include "fuzz.h"
 
@@ -1361,7 +1362,7 @@ static void testPrivacy(void)
 	want[10] ^= 0xCC;
 	want[11] ^= 0xCC;
 	CHECK(b[2].dataType == DMR_TYPE_DATA_HEADER && memcmp(b[2].payload, want, 12) == 0);
-	CHECK(dmrDataCheckCRC16(b[2].payload, 0xCC));
+	CHECK(dmr_crc16_ok(b[2].payload, DMR_CRC_MASK_DATA_HDR));
 	// The user data XORed from its first octet (0x45 ^ 0x25, 0x4C ^ 0x03), the pad octets clear, the CRC-32 over the
 	// encrypted octets
 	CHECK(b[3].payload[0] == (0x45 ^ 0x25) && b[3].payload[1] == (0x4C ^ 0x03));

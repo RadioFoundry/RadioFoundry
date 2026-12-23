@@ -5,7 +5,7 @@
 #include "sct_dmr.h"
 #include "sct_pkt.h"
 #include "debuglink/dlog.h"
-#include "fec/crc16.h"
+#include "dmr/call/dmr_lc.h"
 #include "dmr/fec/dmrFec.h"
 
 #define TXQ_DEPTH	8
@@ -924,13 +924,13 @@ static uint16_t crc_mask(uint8_t kind)
 {
 	switch (kind) {
 	case DMR_BURST_PI_HEADER:
-		return 0x6969;
+		return DMR_CRC_MASK_PI;
 	case DMR_BURST_CSBK:
-		return 0xA5A5;
+		return DMR_CRC_MASK_CSBK;
 	case DMR_BURST_MBC_HEADER:
-		return 0xAAAA;
+		return DMR_CRC_MASK_MBC_HDR;
 	case DMR_BURST_DATA_HEADER:
-		return 0xCCCC;
+		return DMR_CRC_MASK_DATA_HDR;
 	default:
 		return 0;
 	}
@@ -1139,10 +1139,7 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		if ((mask != 0 && n == 10) || cont) {
 			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
 			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
-			uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
-
-			b.payload[10] = (uint8_t)(crc >> 8);
-			b.payload[11] = (uint8_t)crc;
+			fec_crc_append(b.payload, 10, (uint16_t)(mask ^ (b.crc_ok ? 0u : 0xFFFFu)));
 			b.len = 12;
 		}
 	}

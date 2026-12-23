@@ -157,10 +157,6 @@ uint32_t dmrDataCRC32(const uint8_t *data, int length);
 // On for a modem that clears the CRC-9 bits of every block after a header with A set (hal_dmr_modem_t.clears_crc9):
 // a short rate 1/2 packet whose CRC-32 fails then has those bits solved from it (dmr-data.md). Off by default
 void dmrDataSetClearedBitsRepair(bool on);
-// The CRC-CCITT of a 12-octet CSBK / header / MBC info field (octets 10-11) with its mask (CSBK 0xA5, data header
-// 0xCC, MBC 0xAA, as one octet repeated)
-bool dmrDataCheckCRC16(const uint8_t *burst12, uint8_t mask);
-
 // What a radio check CSBK addressed to own can be (docs/spec/dmr-data.md 4). The ETSI form (FID 0x00): request octet
 // 3 0x80 with the checked radio in octets 4-6 and the checker in 7-9, answer octet 3 0x00. The FID 0x10 form
 // as commercial portables send it: request octet 3 0x00, answer 0x80, both with the checker in octets 4-6 and the

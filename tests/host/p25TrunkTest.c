@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fec/crc16.h"
 #include "p25/p25_engine.h"
 #include "p25/p25_follow.h"
 #include "air/air_softmodem.h"
@@ -231,7 +232,7 @@ static void testLayouts(void)
 
 		p25_mbt_make(&h, b);
 		CHECK(p25_mbt_parse(b, &g) && g.format == h.format && g.sap == 61 && g.blocks == 2 && g.opcode == 0x3C &&
-		      p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]), "MBT header");
+		      fec_crc_ok(b, 10, 0), "MBT header");
 		h.sap = 0;	// a packet of another service
 		p25_mbt_make(&h, b);
 		CHECK(!p25_mbt_parse(b, &g), "not a trunking packet");
@@ -296,14 +297,14 @@ static void testBlocks(void)
 	for (unsigned i = 0; i < 10; i++)
 		b[i] = (uint8_t)rng();
 	p25_tsbk_seal(b);
-	CHECK(p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]), "sealed");
+	CHECK(fec_crc_ok(b, 10, 0), "sealed");
 	for (unsigned k = 0; k < 96; k++) {
 		for (unsigned len = 1; len <= 16 && k + len <= 96; len++) {
 			memcpy(got, b, sizeof(got));
 			for (unsigned j = 0; j < len; j++)
 				if (j == 0 || j == len - 1 || (rng() & 1))
 					got[(k + j) / 8] ^= (uint8_t)(0x80 >> ((k + j) & 7));
-			if (p25_tsbk_crc(got) == (uint16_t)(got[10] << 8 | got[11]))
+			if (fec_crc_ok(got, 10, 0))
 				missed++;
 		}
 	}
@@ -517,7 +518,7 @@ static void testInbound(void)
 	// Layout by hand: a voice request is the outbound grant with the channel reserved
 	p25_isp_make(&m, b);
 	CHECK(b[0] == (P25_TSBK_LB | 0x00) && b[1] == 0 && b[2] == 0x04 && b[3] == 0 && b[4] == 0 && b[5] == 0x12 &&
-	      b[6] == 0x34 && b[7] == 0xAB && b[8] == 0xCD && b[9] == 0xEF && p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]),
+	      b[6] == 0x34 && b[7] == 0xAB && b[8] == 0xCD && b[9] == 0xEF && fec_crc_ok(b, 10, 0),
 	      "voice request layout");
 	CHECK(p25_isp_parse(b, &g) && g.known && g.svc == 0x04 && g.tg == 0x1234 && g.src == 0xABCDEF, "voice request back");
 	// Layout by hand: 12 reserved bits, system, group, unit ID. A control channel read the group and unit ID one octet
@@ -525,7 +526,7 @@ static void testInbound(void)
 	m = (p25_isp_t){ .opcode = P25_ISP_GRP_AFF_REQ, .sysid = 0x13B, .tg = 0x01F9, .src = 0x00235C };
 	p25_isp_make(&m, b);
 	CHECK(b[0] == (P25_TSBK_LB | 0x28) && b[1] == 0 && b[2] == 0x00 && b[3] == 0x01 && b[4] == 0x3B && b[5] == 0x01 &&
-	      b[6] == 0xF9 && b[7] == 0x00 && b[8] == 0x23 && b[9] == 0x5C && p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]),
+	      b[6] == 0xF9 && b[7] == 0x00 && b[8] == 0x23 && b[9] == 0x5C && fec_crc_ok(b, 10, 0),
 	      "affiliation request layout");
 	m = (p25_isp_t){ .opcode = P25_ISP_GRP_AFF_REQ, .sysid = SYSID, .tg = 201, .src = OUR_UNIT };
 	p25_isp_make(&m, b);

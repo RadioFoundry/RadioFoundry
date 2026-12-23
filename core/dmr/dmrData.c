@@ -7,7 +7,7 @@
 #include <string.h>
 #include "dmr/dmrData.h"
 #include "../../hal/hal_traits.h"
-#include "../fec/crc16.h"
+#include "dmr/call/dmr_lc.h"
 
 // CAI networks (TS 102 361-3 5.1.1): individual IDs are 12.x.y.z, groups 225.x.y.z; a radio's peripheral network
 // (the host behind it) the next one, 13.x.y.z
@@ -97,32 +97,6 @@ uint32_t dmrDataCRC32(const uint8_t *data, int length)
 	}
 
 	return crc;
-}
-
-// CRC-CCITT of the first 10 octets (B.3.7, fec/crc16.h), stored MSB first, then masked
-static uint16_t crc16(const uint8_t *buf, uint8_t mask)
-{
-	return (uint16_t)(fec_crc_ccitt(buf, 10) ^ ((mask << 8) | mask));
-}
-
-static void addCRC16(uint8_t *buf, uint8_t mask)
-{
-	uint16_t crc = crc16(buf, mask);
-
-	buf[10] = crc >> 8;
-	buf[11] = crc & 0xFF;
-}
-
-static bool checkCRC16(const uint8_t *in, uint8_t mask)
-{
-	uint16_t crc = crc16(in, mask);
-
-	return (in[10] == (crc >> 8)) && (in[11] == (crc & 0xFF));
-}
-
-bool dmrDataCheckCRC16(const uint8_t *burst12, uint8_t mask)
-{
-	return checkCRC16(burst12, mask);
 }
 
 static void setBurst(dmrBurst_t *burst, uint8_t dataType, const uint8_t *payload, uint8_t length)
@@ -247,7 +221,7 @@ static int txPrivacy(uint8_t sap, dmrBurst_t *out, uint8_t *data, int length)
 		buf[0] = (sap << 4) | DMR_DPF_PROPRIETARY;
 		buf[1] = DMR_DATA_PRIVACY_MFID;
 		buf[2] = ((privacy.alg & 0x07) << 4) | 0x01;// algorithm, encrypted
-		addCRC16(buf, 0xCC);
+		dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 		setBurst(out, DMR_TYPE_DATA_HEADER, buf, 12);
 		privacy.crypt(privacy.ctx, privacy.alg, 0, data, length);
 		return 1;
@@ -278,7 +252,7 @@ int dmrDataBuildCSBK(const uint8_t csbk[10], dmrBurst_t *out)
 	uint8_t buf[12];
 
 	memcpy(buf, csbk, 10);
-	addCRC16(buf, 0xA5);
+	dmr_crc16_append(buf, DMR_CRC_MASK_CSBK);
 	setBurst(out, DMR_TYPE_CSBK, buf, 12);
 
 	return 1;
@@ -470,7 +444,7 @@ int dmrDataBuildPacket(uint8_t dpf, uint8_t sap, bool group, uint32_t dst, uint3
 	putId(&buf[5], src);
 	buf[8] = (dpf == DMR_DPF_RAW_SHORT) ? 0x01 : (0x80 | (blocks + extra));
 	buf[9] = (dpf == DMR_DPF_RAW_SHORT) ? (padOctets * 8) : 0x00;
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
 	memcpy(txPacket, data, length);
@@ -533,7 +507,7 @@ int dmrDataBuildUDTLocation(bool group, uint32_t dst, uint32_t src, const dmrDat
 	putId(&buf[5], src);
 	buf[8] = 0x00;// pad nibbles 0, appended blocks - 1 = 0
 	buf[9] = DMR_UDT_OPCODE;// SF 0, PF 0
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
 	// The appended block: short NMEA location, then the CRC of the 10 octets
@@ -552,7 +526,7 @@ int dmrDataBuildUDTLocation(bool group, uint32_t dst, uint32_t src, const dmrDat
 	putBits(buf, 66, 5, location->utcHours);
 	putBits(buf, 71, 6, location->utcMinutes);
 	putBits(buf, 77, 3, location->utcSeconds / 10);
-	addCRC16(buf, 0x00);
+	dmr_crc16_append(buf, 0);
 	setBurst(out++, DMR_TYPE_RATE_1_2, buf, 12);
 
 	return bursts;
@@ -917,7 +891,7 @@ int dmrDataBuildResponse(uint8_t sap, uint32_t dst, uint32_t src, uint8_t respon
 	putId(&buf[5], src);
 	buf[8] = (flags != NULL) ? 1 : 0;// blocks to follow
 	buf[9] = response;
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out, DMR_TYPE_DATA_HEADER, buf, 12);
 	if (flags == NULL)
 	{
@@ -1039,7 +1013,7 @@ int dmrDataBuildConfirmed(uint8_t sap, uint32_t dst, uint32_t src, const uint8_t
 	putId(&buf[5], src);
 	buf[8] = (firstTry ? 0x80 : 0x00) | (count + extra);// the privacy header (every try) is one of the blocks
 	buf[9] = ((ns & 0x07) << 4) | 0x08;
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
 	memmove(txPacket, pdu, length);
@@ -1157,7 +1131,7 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
 	putId(&buf[5], src);
 	buf[8] = ((latin1 ? DMR_DD_ISO8859_1 : DMR_DD_UTF16BE) << 2) | 0x01;// S 0, F 1
 	buf[9] = padOctets * 8;
-	addCRC16(buf, 0xCC);
+	dmr_crc16_append(buf, DMR_CRC_MASK_DATA_HDR);
 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
 
 	memset(&txPacket[length], 0, padOctets);
@@ -1400,7 +1374,7 @@ bool dmrDataDecodeEtsiText(const dmrDataPacket_t *packet, char *text, int textSi
 	{
 		// The appended blocks end with their CRC-CCITT; the pad nibbles come before it
 		length = packet->length - 2;
-		if ((length <= 0) || (fec_crc_ccitt(d, (uint16_t)length) != (uint16_t)((d[length] << 8) | d[length + 1])))
+		if ((length <= 0) || !fec_crc_ok(d, (uint16_t)length, 0))
 		{
 			return false;
 		}
@@ -1779,7 +1753,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 	switch (burst->dataType)
 	{
 		case DMR_TYPE_CSBK:
-			if (!checkCRC16(burst->payload, 0xA5))
+			if (!dmr_crc16_ok(burst->payload, DMR_CRC_MASK_CSBK))
 			{
 				return DMR_DATA_RX_ERROR;
 			}
@@ -1791,7 +1765,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 			if (rxCollecting && (rxBlocksReceived == 0) &&
 					((p->sap == DMR_SAP_PROPRIETARY) || ((burst->payload[0] & 0x0F) == DMR_DPF_PROPRIETARY)))
 			{
-				bool crcOk = checkCRC16(burst->payload, 0xCC);
+				bool crcOk = dmr_crc16_ok(burst->payload, DMR_CRC_MASK_DATA_HDR);
 				dmrDataPrivacyHeader_t ph;
 
 				// A selective retry's second header says what the first try's did (kept): a bad CRC there costs
@@ -1830,7 +1804,7 @@ dmrDataRxResult_t dmrDataRxBurst(const dmrBurst_t *burst)
 			}
 
 			rxCollecting = false;
-			if (!checkCRC16(burst->payload, 0xCC) || !parseHeader(burst->payload, p))
+			if (!dmr_crc16_ok(burst->payload, DMR_CRC_MASK_DATA_HDR) || !parseHeader(burst->payload, p))
 			{
 				return DMR_DATA_RX_ERROR;
 			}

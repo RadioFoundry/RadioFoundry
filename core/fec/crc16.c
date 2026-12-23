@@ -16,3 +16,18 @@ uint16_t fec_crc_ccitt(const uint8_t *p, uint16_t len)
 	}
 	return (uint16_t)~r;
 }
+
+void fec_crc_append(uint8_t *p, uint16_t len, uint16_t mask)
+{
+	uint16_t crc = fec_crc_ccitt(p, len) ^ mask;
+
+	p[len] = (uint8_t)(crc >> 8);
+	p[len + 1] = (uint8_t)crc;
+}
+
+bool fec_crc_ok(const uint8_t *p, uint16_t len, uint16_t mask)
+{
+	uint16_t crc = fec_crc_ccitt(p, len) ^ mask;
+
+	return p[len] == (uint8_t)(crc >> 8) && p[len + 1] == (uint8_t)crc;
+}
