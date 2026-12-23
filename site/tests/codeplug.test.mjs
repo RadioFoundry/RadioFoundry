@@ -380,7 +380,7 @@ import { makeBundle } from "../static/js/flasher/backup.js";
 import { CONVERTERS } from "../static/js/flasher/codeplug.js";
 import { FastLink, FastError, FAST_CMD, FAST_OP } from "../static/js/codeplug/fastlink.js";
 import { encodeBlock, decodeBlock } from "../static/js/flasher/lz4.js";
-import { Link, browserErrorKey, parseFrames } from "../static/js/flasher/link.js";
+import { CMD, Link, browserErrorKey, frame, parseFrames } from "../static/js/flasher/link.js";
 import { updateFor } from "../static/js/flasher/version.js";
 
 const RADIOS = [
@@ -391,8 +391,9 @@ const RADIOS = [
 
 // cpsSim as a radio on a serial port: its stdin and stdout as a stream (buf, clear, take, write, close). The flash is
 // dumped to a file when the stream closes. drop(frame bytes) -> true loses that write on the way, as an overrun would
-// drop: a request that never reaches the radio; mute: a request the radio takes whose answer is lost
-function simRadio(args = [], { drop = null, mute = null } = {}) {
+// drop: a request that never reaches the radio; mute: a request the radio takes whose answer is lost;
+// uid: it answers INFO_CHIP with a chip UID, as a radio does (cpsSim has none)
+function simRadio(args = [], { drop = null, mute = null, uid = false } = {}) {
 	const d = mkdtempSync(join(tmpdir(), "rfoundry-fast-"));
 	const dump = join(d, "flash.bin");
 	const p = spawn(fx.cpssim, [...args, "--dump", dump], { stdio: ["pipe", "pipe", "inherit"] });
@@ -408,6 +409,10 @@ function simRadio(args = [], { drop = null, mute = null } = {}) {
 		async write(data) {
 			if (drop?.(data)) return;
 			s.muted = !!mute?.(data);
+			if (uid && data[0] === 0xA5 && data[2] === CMD.INFO_CHIP) {
+				s.buf = concat(s.buf, frame(CMD.INFO_CHIP | 0x80, data[3], Uint8Array.of(0, ...new Uint8Array(28).fill(0x11))));
+				return;
+			}
 			p.stdin.write(data);
 		},
 		// the flash as the radio left it
@@ -875,7 +880,7 @@ const fastOp = (op) => (f) => parseFrames(f).some((x) => x.cmd === FAST_CMD && x
 async function writeLosingOnce(args, op, how) {
 	let lost = 0;
 	const once = (f) => fastOp(op)(f) && lost++ === 0;
-	const s = simRadio(args, how === "answer" ? { mute: once } : { drop: once });
+	const s = simRadio(args, { uid: true, ...(how === "answer" ? { mute: once } : { drop: once }) });
 	const tr = new CpsSerial(s);
 	await tr.identify(RADIOS);
 	const have = await tr.read({ iddb: false });

@@ -34,7 +34,8 @@ server: files, the codeplug and your RadioID API key stay on your computer.
 3. Edit the codeplug.
 4. Choose **Write to Radio**. The editor compares the codeplug with the radio's and writes only the bytes that
    changed. It shows how many bytes and about how long it takes, then writes and verifies them. The radio loads the
-   new codeplug without restarting.
+   new codeplug without restarting. If a write is cut off, for example by a pulled cable, connect the radio and choose
+   **Write to Radio** again. The editor may first wait about 10 seconds for the radio to finish with the earlier write.
 
 After a read, the editor says when a newer RadioFoundry release is out for the radio, and what it adds to reading and
 writing (faster transfers, the compact ID database). **Update Firmware** opens the [web installer's Update](02-installing.md#updating-radiofoundry)

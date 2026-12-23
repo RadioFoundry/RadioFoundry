@@ -163,7 +163,8 @@ COMMIT                              staged: the copy starts, poll STATUS; direct
 Every operation is safe to repeat after a lost answer: BLOCK starts the block again, DATA takes a repeat as a repeat,
 END after a lost answer is refused (reason 6) and the host sends the block again. After a lost COMMIT answer the host
 asks STATUS: committing, done or failed means the COMMIT came, a session between blocks means it didn't and the host
-sends it again. After a lost BEGIN answer the host sends ABORT, then BEGIN. A direct rewrite of the same bytes is
+sends it again. After a lost BEGIN answer the host sends ABORT, then BEGIN, once it knows that the radio is still the
+same one (3.8). A direct rewrite of the same bytes is
 skipped by the journal; a staged one reuses the block's slot.
 
 ### 3.5 STATUS
@@ -217,6 +218,30 @@ refreshed with a month of RadioID's changes (about 1,600 records added, removed 
 `user.csv` files six months apart, a sixth of the changes applied): 320 pages change. Plain, their LZ4 streams are
 1,047 KB, some 95 s on a 115200 baud host port; as patches, 22.9 KB, about 2 s. A renamed channel in the simulator's
 codeplug is 731 stream bytes as a block and 48 as a patch.
+
+### 3.8 A session left open
+
+A host whose connection is cut in a write leaves its session open on the radio. Until it ends, a BEGIN is refused
+(reason 6), a READ is answered busy while a block is open, and every CODEPLUG request (no other debug
+link command) starts the 10 s again: a host that keeps trying keeps the session open. So the Codeplug Editor asks STATUS
+after INFO on a new connection, before it reads:
+
+| State | The editor |
+|---|---|
+| 1 or 2, taken for its own session: it left one open on a radio with this chip UID and sent the last request which that radio answered less than 10 s ago | sends ABORT |
+| 1 or 2, any other | sends no CODEPLUG request for a little over 10 s and asks again. A session still open then belongs to a host at work: it isn't ended, and BEGIN is refused |
+| 3 | polls STATUS until the commit has ended, for 5 s and 2 s more for each block of the session at most, then gives up: blocks read during it are a mix of old and new |
+
+A connection lost while BEGIN was on its way leaves the editor without a session it can call its own, so it takes the
+second row.
+
+After an error in a write, the editor ends its own session at once. It checks first that the radio is still the same one
+(its board and chip UID): on a cable another may be there by then, with another host's session. A radio without a chip
+UID can't be checked: it gets no ABORT and no second BEGIN, and its session runs out.
+
+The protocol has no session number, so "its own" is an inference: a session that another host opened on the same radio
+within those 10 s is ended too. `tools/cps_fast.py` does none of this. After a write that was cut off, its next write is
+refused until the 10 s have passed.
 
 ## 4. The hash: CRC-32
 

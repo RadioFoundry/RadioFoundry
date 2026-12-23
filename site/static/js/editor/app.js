@@ -115,6 +115,7 @@ function say(text, kind = "info", { report = null } = {}) {
 	n.prepend(close);
 	close.classList.add("ed-dismiss");
 	messages.replaceChildren(n);
+	return n;
 }
 
 // --- Rendering ---
@@ -736,7 +737,10 @@ async function connect() {
 		diag.note(known ? "port known" : "port chosen", { cable, ...info });
 		stream = known?.stream || await SerialStream.open(port);
 	}
-	const tr = new CpsSerial(stream, { cable });
+	const tr = new CpsSerial(stream, { cable, waiting: () => {
+		const n = say(t("editor.connect.waiting"));
+		return () => n.remove();
+	} });
 	try {
 		const { radio, probe } = await tr.identify(S.radios);
 		diag.note("radio found", { radio: radio.id, board: probe.board, git: probe.git, features: probe.features });

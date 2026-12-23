@@ -160,11 +160,13 @@ export function changes(want, have, ranges, gap = 16) {
 
 export class CpsSerial {
 	// stream: a SerialStream (or a simulated one); cable: a programming cable at 115200 baud, where a 32 KB read
-	// takes about 3 s
-	constructor(stream, { cable = false } = {}) {
+	// takes about 3 s. waiting: called when a connection has to wait for the radio to be done with an earlier write; it
+	// returns what to call after the wait (fastlink.js settle)
+	constructor(stream, { cable = false, waiting } = {}) {
 		this.id = "cps-serial";
 		this.stream = stream;
 		this.cable = cable;
+		this.waiting = waiting;
 		this.link = new Link(stream, { timeout: cable ? 8000 : 2000 });
 		this.chunk = cable ? 4096 : 32768;
 		this.radio = null;
@@ -207,6 +209,10 @@ export class CpsSerial {
 		this.flash = await this.link.flashSize();
 		note("transport", { fast: !!this.fast, compact: this.compact, staging: this.fast?.stageMax || 0, flash: this.flash });
 		if ((await this.storage())?.region === "nomap") throw new TransportError("no_storage", { flash: this.flash });
+		// no chip info can be a lost reply: asked once more
+		if (this.fast && !(await this.fl.settle({ board: p.board, uid: (p.chip ?? await this.link.chip().catch(() => null))?.uid ?? null }, this.waiting))) {
+			throw new TransportError("write_no_answer", { addr: 0, step: "commit" });
+		}
 		return { radio, probe: p };
 	}
 

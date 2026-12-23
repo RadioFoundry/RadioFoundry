@@ -2442,6 +2442,7 @@
  "editor.format.baofeng-dm32": "Baofeng DM-32UV",
  "editor.format.unknown": "estructura desconocida",
  "editor.connect.none": "No se eligió ningún puerto. La lista muestra una radio con RadioFoundry en el cable USB y los cables de programación. Enciende la radio, conéctala y vuelve a intentarlo. Una radio en modo de red USB no aparece: cámbiala al modo serie USB, o guarda el codeplug con Guardar > Para red USB y envíalo por TFTP.",
+ "editor.connect.waiting": "La radio sigue ocupada con una escritura anterior. Esta página espera a que termine, normalmente unos 10 segundos. Mantén la radio conectada.",
  "editor.reading": "Leyendo de la {radio}",
  "editor.reading_iddb": "Leyendo la base de datos de ID DMR de la {radio}",
  "editor.about_seconds": "unos {n} segundos",

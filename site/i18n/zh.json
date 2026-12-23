@@ -2442,6 +2442,7 @@
  "editor.format.baofeng-dm32": "宝锋 DM-32UV",
  "editor.format.unknown": "未知布局",
  "editor.connect.none": "未选择端口。列表会显示通过 USB 线运行 RadioFoundry 的电台，以及编程线。请打开电台并连接后重试。处于 USB 网络模式的电台不会列出：请将其切换为 USB 串口模式，或用“保存 > 用于 USB 网络”保存电台频率并通过 TFTP 发送。",
+ "editor.connect.waiting": "电台仍在处理之前的一次写入。本页面会等待它结束，通常约 10 秒。请保持电台连接。",
  "editor.reading": "正在从 {radio} 读取",
  "editor.reading_iddb": "正在从 {radio} 读取 DMR ID 数据库",
  "editor.about_seconds": "约 {n} 秒",
