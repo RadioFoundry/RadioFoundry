@@ -1274,18 +1274,15 @@ class F4Radio(stubtool.Radio):
     def draw(self, cmds):
         """Draw commands on the BL2's screen; False when nothing was drawn. The stub finds the screen at its base, so
         while a part behind the BL2 is written the board's own record goes in for the draw and the part's back after.
-        A refusal (no BL2 there), an older stub or a command refused end the tries"""
+        A refusal (no BL2 there), an older stub or a command refused end the tries. A reply lost on the way skips only
+        this draw, if the stub still answers"""
         if not self.screen:
             return False
         moved = self.board is not None and self.base(self.board) != BOARDS[self.board]["boot_end"]
         try:
             if moved:
                 self.request(OP_CONFIG, config_record(self.board), retries=0)
-            try:
-                self.request(OP_DRAW, bytes(cmds), retries=0)
-            finally:
-                if moved:
-                    self.request(OP_CONFIG, self.record, retries=0)
+            self.request(OP_DRAW, bytes(cmds), retries=0)
             return True
         except stubtool.StatusError as e:
             if e.status == BADARG:
@@ -1293,6 +1290,11 @@ class F4Radio(stubtool.Radio):
             self.screen = False
         except stubtool.DumpError as e:
             self.resync("draw", e)
+        finally:
+            # The part's record back before the next write, which the stub refuses at the board's base. CONFIG sets the
+            # same record each time, so it is sent again when its reply is lost; a stub that stays silent stops here
+            if moved:
+                self.request(OP_CONFIG, self.record, retries=2)
         return False
 
     def show_progress(self, done, total):
@@ -1949,6 +1951,7 @@ class FakeF4:
         self.reads = []                     # (address, blocks) of each READ
         self.on_probe = None                # (attribute, count): damage set once the link check starts
         self.lose = {}                      # {op: [n, ...]}: the reply to that op's nth request (from 1) never comes
+        self.damage = {}                    # {op: [n, ...]}: that op's nth request arrives damaged (BADSUM, not done)
         self.seen = {}                      # ... the op's requests so far
         self.jedec = bytes([0xEF, 0x40, 0x18])
         self.spi_report = None              # the external memory's size HELLO reports, when not len(spi)
@@ -2031,6 +2034,8 @@ class FakeF4:
 
     def handle(self, op, p):
         self.seen[op] = self.seen.get(op, 0) + 1
+        if self.seen[op] in self.damage.get(op, ()):
+            return self.frame(stubtool.BADSUM)
         if self.seen[op] in self.lose.get(op, ()):
             mark = len(self.out)
             self.handle_op(op, p)           # done, the reply lost on the way
@@ -3412,6 +3417,19 @@ def self_test():
                 check(steps and steps[-1][0] == steps[-1][1] and [d for d, _ in steps] == sorted(d for d, _ in steps)
                       and len({d * 100 // t for d, t in steps}) == len(steps),
                       "%s: progress by the bytes programmed, not by the sector (%d steps)" % (gb, len(steps)))
+                # The part's record sent back after a draw arrives damaged, before the first erase and in the middle of
+                # the application: sent again, or the stub refuses every write of the application from there on
+                for nth in (2, 8):
+                    image2 = over_stage(20 + nth)
+                    gf.seen, gf.damage = {}, {OP_CONFIG: [nth]}    # two for each draw: the board's, the part's
+                    try:
+                        stubtool.keep_installing(r, lambda: r.write_image(gb, [(base, image2)], backup_dir=tmp), log=quiet)
+                    except stubtool.DumpError as e:
+                        check(False, "%s: CONFIG %d damaged stops the install (%s)" % (gb, nth, e))
+                    gf.damage = {}
+                    check(gf.app_base() == base + size and bytes(gf.flash[o:o + len(image2)]) == image2
+                          and r.committed(gb), "%s: CONFIG %d damaged: sent again, the install goes on" % (gb, nth))
+                r.screen = True
                 # A new BL2 alone: only the BL2's own sectors
                 stage2 = bytearray(image[:size])
                 stage2[0x100:0x104] = b"NEW2"
