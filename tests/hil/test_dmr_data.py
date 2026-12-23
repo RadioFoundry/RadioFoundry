@@ -424,10 +424,11 @@ def test_call_alert_stale_ack(radio, sdr_bench, pytestconfig, data_settings):
         assert first["data.signal_state"] == "ok" and first[acked] == before[acked] + 1, first
 
         radio.link.call_alert(BENCH_SRC)
-        # No preambles here so the receive delta establishes that the stale ACK itself was decoded.
-        sdr_bench.csbk(freq, cc, own, opcode=CSBK_CALL_ALERT_ACK, src=BENCH_SRC, count=0)
+        # Preambles first: a receiver still finding the carrier misses a single burst. Two of the four CSBKs decoded mean
+        # it was in sync when the stale ACK, the last one, came.
+        sdr_bench.csbk(freq, cc, own, opcode=CSBK_CALL_ALERT_ACK, src=BENCH_SRC, count=3)
         held = radio.data_view()
-        assert held[received] > first[received] and held[acked] == first[acked], held
+        assert held[received] >= first[received] + 2 and held[acked] == first[acked], held
         assert held["data.signal_state"] == "queued" and held[sent] == first[sent], held
 
         radio.wait_for(lambda v: int(v[sent]) == first[sent] + 1 and v["data.busy"] == "0",

@@ -530,6 +530,12 @@ static struct
 } peers[CNF_PEERS];
 static uint8_t peerNext;
 
+// A time already passed is a large unsigned distance, so it can't read as due again when the clock's sign turns
+static bool nsHeld(uint32_t reuseAt)
+{
+	return (reuseAt != 0) && ((uint32_t)(reuseAt - now - 1u) <= CNF_TX_REUSE_MS);
+}
+
 static int peerFind(uint32_t id)
 {
 	int reusable = -1;
@@ -545,7 +551,7 @@ static int peerFind(uint32_t id)
 		// Keep retired N(S) history until a late response can no longer match it.
 		for (int k = 0; !txHeld && (k < 8); k++)
 		{
-			txHeld = (peers[i].txReuseAt[k] != 0) && ((int32_t)(now - peers[i].txReuseAt[k]) < 0);
+			txHeld = nsHeld(peers[i].txReuseAt[k]);
 		}
 		if ((reusable < 0) && !txHeld && (!peers[i].rxUsed || (now - peers[i].rxAt >= CNF_RX_DUPLICATE_MS)))
 		{
@@ -583,7 +589,9 @@ static void nsSet(uint32_t dst, uint8_t ns)
 
 static uint32_t nsReuseAt(uint32_t dst, uint8_t ns)
 {
-	return peers[peerFind(dst)].txReuseAt[ns & 0x07];
+	uint32_t at = peers[peerFind(dst)].txReuseAt[ns & 0x07];
+
+	return nsHeld(at) ? at : 0;
 }
 
 static void nsRetire(uint32_t dst, uint8_t ns)

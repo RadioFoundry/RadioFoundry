@@ -1773,6 +1773,11 @@ static void testIpNsPeerEviction(void)
 	CHECK(!dmrDataServiceIpBusy() && dmrDataServiceIpResult() == DMR_REQ_OK);
 	uint32_t reuseAt = nsReuseAt(dst, retiredNs);
 	CHECK((reuseAt != 0) && ((int32_t)(now - reuseAt) < 0));
+	// 25 days later the N(S) is free, not held again
+	uint32_t retiredAt = now;
+	now = reuseAt + 0x80000010u;
+	CHECK(nsReuseAt(dst, retiredNs) == 0);
+	now = retiredAt;
 
 	// Fill every other peer slot; A's retired N(S) must keep its entry from being reused.
 	for (uint32_t id = dst + 1; id <= dst + CNF_PEERS; id++)
