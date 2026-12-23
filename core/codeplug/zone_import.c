@@ -863,7 +863,7 @@ zone_import_status_t zone_import_channel(const uint8_t *record, int length, uint
 
 // --- Export ---
 
-// noinline: LTO would copy it into its callers, which costs flash
+// noinline: LTO would copy it into both its calls, which costs flash
 static __attribute__((noinline)) void channel_on_air(const channel_t *ch, zsChannel_t *z)
 {
 	memset(z, 0, sizeof(*z));
