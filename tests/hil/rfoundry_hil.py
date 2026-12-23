@@ -1110,7 +1110,8 @@ class Radio:
             v = self._req_until(lambda: L.vfo(True), lambda x: x.get("vfo") == "1", "VFO on",
                                 sections=("core", "dmr", "channel"))
         if self._kept() is None:
-            self._kept({"rx_hz": int(v["rx_hz"]), "tx_hz": as_int(v.get("tx_hz")), "mode": v.get("mode"), "cc": as_int(v.get("ch.color_code")),
+            self._kept({"rx_hz": int(v["rx_hz"]), "tx_hz": as_int(v.get("tx_hz")), "mode": v.get("mode"),
+                        "cc": as_int(v.get("ch.color_code")),
                         "ts": as_int(v.get("ch.timeslot")), "power": as_int(v.get("power")),
                         "target": as_int(v.get("dmr.target_id")) if v.get("mode") == "dmr" else None,
                         "private": v.get("dmr.target_private") == "1"})
