@@ -110,9 +110,9 @@ The transmit sequence, in order:
 radio never decoded the transmitted tone. The chip's own calibration block holds them: three drive words (above 300 MHz,
 below 200 MHz, 200 to 300 MHz), the CTCSS and no-tone level, the DCS level, and a validity mark. The key-up writes
 `0x31 = drive | 0x1000` and `0x2E = level | 0xC000`; a board gives the words in `wx4818n_board_t.tx_cal` and the driver
-falls back to the bytes when there is none. `wx4818n_tx_words` picks the drive by band and the tone's level, one octave
-up on a 25 kHz channel, for every board that keys from the words. Where a radio keeps the block, and what it reads, is on its hardware page.
-Deviation is not measured.
+falls back to the bytes when there is none. `wx4818n_tx_words` picks the drive by band and the tone's level, the same
+on both bandwidths, for every board that keys from the words. Where a radio keeps the block, and what it reads, is on
+its hardware page. Measured on one radio, CTCSS deviates 396 Hz at 12.5 kHz and 793 Hz at 25 kHz.
 
 The VCO needs a relock near 409.5 + 13n MHz (n = 0 to 6): within 150.01 kHz of a point, but not on the point itself,
 the key-up continues 0x60 = 0x000F, 2 ms, 0x56 = 0, 0x56 = 2, 2 ms, then 0x60 back to the range value.
@@ -128,7 +128,7 @@ bits are.
 | 0x2D mode, CTCSS | 0x0215 for a word below 0x0ACD, else 0x3215; receive at 259.2 Hz uses 0x2215, at 100.0 Hz 0x3215 |
 | Receive CTCSS | detector threshold (0x2E, tag 0xE000) per standard tone, the word, 0x2485, word + 0x50 \| 0x4000, word - 0x50 \| 0x6000, 0x2C = 0x3850, then the 0x2D mode |
 | DCS words | (w & 0xFFF) \| 0x8000, ((w >> 12) & 0x7FF) \| 0xA000, 0x0B03, 0x2B03, with w from `subaudio_dcs_word` |
-| Transmit level | 0x2E tag 0xC000, bits 9:7 an octave and bits 6:0 a mantissa: deviation about 17 Hz × 2^octave × (1 + mantissa / 128), bits above 9 ignored. A 25 kHz channel adds one octave (0x80, twice the deviation), up to 0x3FF |
+| Transmit level | 0x2E tag 0xC000, bits 9:7 an octave and bits 6:0 a mantissa: deviation about 17 Hz × 2^octave × (1 + mantissa / 128), bits above 9 ignored. The level is the same on a 25 kHz channel: 0x48 doubles the deviation |
 | DCS inversion | by the 0x2D mode word (0x3294 inverted, 0x3214 normal); the code is never complemented |
 | Tone off (transmit) | 0x2F = 0x0A0F, 0x2D = 0x3205 |
 | Detector restart | 0x2F = 0x8A0F, then 0x0A0F |

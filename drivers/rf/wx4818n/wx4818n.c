@@ -228,7 +228,6 @@ void wx4818n_squelch(wx4818n_t *c, uint16_t code)
 #define SUB_DCS_RATE	0x0B03u		// the DCS bit rate, then latched
 #define SUB_LEVEL	0xC000u		// TX level
 #define SUB_LEVEL_MASK	0x03FFu		// bits above 9 are ignored
-#define SUB_OCTAVE	0x0080u
 #define SUB_IDLE	0x0A0Fu
 #define SUB_MODE_NONE	0x3205u
 #define SUB_MODE_DCS	0x3294u		// transmitting DCS, normal polarity
@@ -342,20 +341,10 @@ void wx4818n_tx_on(wx4818n_t *c, uint32_t hz, bool digital)
 	}
 }
 
-uint16_t wx4818n_sub_level(uint16_t level, bool wide)
-{
-	level &= SUB_LEVEL_MASK;
-	if (wide && level != 0u) {
-		level = (uint16_t)(level + SUB_OCTAVE > SUB_LEVEL_MASK ? SUB_LEVEL_MASK : level + SUB_OCTAVE);
-	}
-	return level;
-}
-
-void wx4818n_tx_words(const uint16_t cal[], uint32_t hz, bool dcs, bool wide, uint16_t *drive,
-		      uint16_t *level)
+void wx4818n_tx_words(const uint16_t cal[], uint32_t hz, bool dcs, uint16_t *drive, uint16_t *level)
 {
 	*drive = cal[hz > 300000000u ? WX4818N_CAL_DRIVE_UHF : hz < 200000000u ? WX4818N_CAL_DRIVE_VHF : WX4818N_CAL_DRIVE_220];
-	*level = wx4818n_sub_level(cal[dcs ? WX4818N_CAL_DCS : WX4818N_CAL_CTCSS], wide);
+	*level = cal[dcs ? WX4818N_CAL_DCS : WX4818N_CAL_CTCSS] & SUB_LEVEL_MASK;
 }
 
 void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level)
@@ -591,9 +580,9 @@ void wx4818n_lo_run(wx4818n_t *c, uint32_t hz)
 void wx4818n_tx_levels(const wx4818n_board_t *b, const superhet_tx_t *t, uint16_t *drive, uint16_t *level)
 {
 	*drive = t->drive;
-	*level = wx4818n_sub_level(superhet_tx_level(t), t->wide);
+	*level = superhet_tx_level(t);
 	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
-		wx4818n_tx_words(b->tx_cal, t->hz, superhet_tone_dcs(t->tone), t->wide, drive, level);
+		wx4818n_tx_words(b->tx_cal, t->hz, superhet_tone_dcs(t->tone), drive, level);
 	}
 }
 

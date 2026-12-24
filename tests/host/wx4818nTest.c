@@ -466,10 +466,6 @@ static void test_tx(void)
 	wx4818n_out(&c, false);
 	SEQ(&f, n, { 0x69, 0x1A95 }, { 0x68, 0x83EA }, { 0x5C, 1 }, { 0x5C, 0 });
 	n = f.n;
-	// 0x2E's level: an octave in bits 9:7, so wide is +0x80; the top octave stops at 0x3FF, bits above 9 dropped
-	CHECK(wx4818n_sub_level(0x2B7, false) == 0x2B7 && wx4818n_sub_level(0x2B7, true) == 0x337);
-	CHECK(wx4818n_sub_level(0x3C0, true) == 0x3FF && wx4818n_sub_level(0, true) == 0);
-	CHECK(wx4818n_sub_level(0x12B7, false) == 0x2B7);
 	wx4818n_tx_drive(&c, 0x55, 0x15);
 	wx4818n_tx_drive(&c, 0, 0);
 	SEQ(&f, n, { 0x31, 0x1055 }, { 0x2E, 0xC015 }, { 0x31, 0 }, { 0x2E, 0xC000 });
@@ -680,6 +676,12 @@ static void test_jobs(void)
 	superhet_tx_t v = { 146520000u, 146520000u, SUPERHET_TONE_CTCSS, 0x23, false, false, 0x41, 0x2C, 0x33, 4, 0x1E };
 	wx4818n_tx_run(&c, &fac, &v);	// 146 MHz, CTCSS
 	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x046Du | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x02ADu | 0xC000u));
+	// 25 kHz: the wide 0x48 word doubles all that is sent, so the sub-audio level stays the narrow channel's
+	CHECK(f.regs[0x48] == WX4818N_R48_NARROW);
+	superhet_tx_t w = v;
+	w.wide = true;
+	wx4818n_tx_run(&c, &fac, &w);
+	CHECK(f.regs[0x48] == WX4818N_R48_WIDE && f.regs[WX4818N_REG_SUB_DATA] == (0x02ADu | 0xC000u));
 	wx4818n_tx_run(&c, &job_board, &v);	// no calibration block: the bytes, as before
 	CHECK(f.regs[WX4818N_REG_DRIVE] == (0x41u | 0x1000u) && f.regs[WX4818N_REG_SUB_DATA] == (0x2Cu | 0xC000u));
 	// wx4818n_tx_levels gives what the job wrote: a board puts the drive back after the line input's step with it
@@ -688,14 +690,20 @@ static void test_jobs(void)
 	CHECK(jd == 0x046C && jl == 0x0253);
 	wx4818n_tx_levels(&job_board, &v, &jd, &jl);
 	CHECK((jd | 0x1000u) == (0x41u | 0x1000u) && (jl | 0xC000u) == (0x2Cu | 0xC000u));
-	// The pick itself, for boards that key the chip without the job sequence: the band edges and a 25 kHz octave
+	// The pick itself, for boards that key the chip without the job sequence: the band edges, and a word's bits
+	// above 9 dropped from the level
 	uint16_t dr = 0, lv = 0;
-	wx4818n_tx_words(cal, 300000001u, false, false, &dr, &lv);
+	wx4818n_tx_words(cal, 300000001u, false, &dr, &lv);
 	CHECK(dr == 0x046C && lv == 0x02AD);
-	wx4818n_tx_words(cal, 199999999u, true, false, &dr, &lv);
+	wx4818n_tx_words(cal, 199999999u, true, &dr, &lv);
 	CHECK(dr == 0x046D && lv == 0x0253);
-	wx4818n_tx_words(cal, 223500000u, false, true, &dr, &lv);
-	CHECK(dr == 0x046E && lv == wx4818n_sub_level(0x02AD, true));
+	wx4818n_tx_words(cal, 223500000u, false, &dr, &lv);
+	CHECK(dr == 0x046E && lv == 0x02AD);
+	uint16_t high[WX4818N_CAL_WORDS];
+	memcpy(high, cal, sizeof high);
+	high[WX4818N_CAL_CTCSS] = 0x12B7;
+	wx4818n_tx_words(high, 223500000u, false, &dr, &lv);
+	CHECK(lv == 0x2B7);
 }
 
 int main(void)

@@ -1309,9 +1309,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	};
 	uint16_t drive, lvl;
 
-	// The narrow channel's sub-audio level on both widths: the wide 0x48 word doubles it with the voice (396 Hz of
-	// CTCSS at 12.5 kHz, 793 at 25)
-	wx4818n_tx_words(words, hz, tone != WX4818N_TONE_CTCSS, false, &drive, &lvl);
+	wx4818n_tx_words(words, hz, tone != WX4818N_TONE_CTCSS, &drive, &lvl);
 	d890uv_rf_safe();
 	wx4818n_run(c, WX4818N_RUN_OFF);
 	tx_lines(c, uhf);
