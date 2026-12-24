@@ -307,3 +307,48 @@ off, DMR and YSF off (backups `/etc/mmdvmhost.pre-dstar`, `/etc/ircddbgateway.pr
     (header decoded with 4 bits corrected, no slow header, no message): not explained.
 - Left: radio on its stored channel (`radio vfo off`). Pluto gateway running as found (`rfg status`: running, mode
   wcra-tx). Hotspot untouched.
+
+### 2026-12-24 02:10-02:20 UTC, DB25-D on pipod4, image bf9a321ce (install sha256 b2b1cced...), dummy load, L--
+
+- Six echo keys (3 to 10 s): the hotspot logged each `received RF end of transmission`, BER 0.0 %. On the radio
+  `headers_bad` +1 on four keys and a late entry on two: with the late hold the receiver was searching when the
+  hotspot's end pattern came, and its 1010 run read as a preamble before an inverted frame sync. Fixed after this
+  image (no start of the other polarity for 1.2 s after a transmission of ours).
+- Bench HIL: receive [header] and [inverted] passed, transmit [cq] and [echo] passed. Receive [late] failed (21
+  frames, no header shown): the holds were set whenever a reception ended and counted bits only. Fixed after this
+  image (the holds start where our transmission ends and end by the clock). Not run again on the bench: see Pending.
+
+### 2026-12-24 02:25-02:32 UTC, DB25-D on pipod4, image 4aa68011a (install sha256 9c5858dc...0a86), dummy load, L--
+
+- Twelve echo keys: 12 of 12 ended cleanly at the hotspot, BER 0.0 %; `tx_syms` whole in all; `headers_bad` 0,
+  `sync_misses` 0, `voice_tx_dropped` 0. `late_held` stayed 0 and `late_entries` rose by 6: the holds were dropped
+  at once, because the first chunk after a transmission carries a time before the moment the transmission was
+  cleared and the difference was taken unsigned. Fixed in c2e005d9b with a host test.
+
+### 2026-12-24 02:36-02:52 UTC, DB25-D on pipod4, image c2e005d9b (install sha256 7d15ef25...547f), dummy load, L--
+
+- Flash: 208 sectors, verified by CRC; `git=c2e005d9`. (The update script changes into `stub/`: give the image by
+  its full path.)
+- HIL without the bench: 3 passed, 8 skipped with the radio on the D-STAR VFO (the mode switch test skips there;
+  4 passed on the stored channel). One run of six printed "1 failed" and the test was not captured; five other
+  runs were clean.
+- Twelve echo keys (3, 4, 5, 6, 8, 10 s, each twice): 12 of 12 `received RF end of transmission`, BER 0.0 %,
+  RSSI -47 dBm. `tx_syms` whole in all (remainders 91 x4, 139 x5, 43 x3). `headers_bad` 0, `sync_misses` 0, `losts`
+  0, `voice_bad` 0, `voice_bit_errors` 0, `voice_underruns` 0, `voice_tx_dropped` 0, `late_held` 15: the radio's
+  own tail was held off on every key.
+- Not explained, 3 of these 12 keys: the first 3 s key heard no acknowledgment (1 header, 1 end, the echo whole);
+  one 8 s key had 2 headers, 3 ends, a late entry and 35 frames fewer than sent; one 5 s key had 1 header, 2 ends,
+  a late entry and 21 frames fewer. Either a header from the hotspot was missed or a reception ended early and was
+  entered again. The first image's notes have the same on one key, so the holds did not bring it.
+- Eight more echo keys (3, 8, 5, 8, 5, 8, 3, 8 s) with the receive state read all the time: 8 of 8 with 2 headers,
+  2 ends, no late entry, the echo whole (frames sent + 20), `late_held` 1 or 2 per key.
+- Left: radio on its stored channel (446.075, DMR). Hotspot untouched, nothing restarted. The bench was not used.
+
+### Pending (the bench is not to be used until the owner says so)
+
+- Bench receive [late] and [inverted] on image c2e005d9b or later. [late] failed on bf9a321ce and its fix is
+  checked by host tests only. [inverted] failed when run after [late] on 644e90fef (4 bits corrected in the header,
+  no slow data), unexplained.
+- An off-air capture of the hotspot's acknowledgment and echo for the 3 odd keys above.
+- The bring-up record (`tools/bringup.py run --radio db25d --feature dstar`) needs a git clone on the test host;
+  the snapshot there is an archive.
