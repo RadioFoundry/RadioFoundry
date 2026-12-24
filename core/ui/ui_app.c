@@ -163,7 +163,12 @@ static void update_focus_target(void)
 #if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
 	ui_svc_p25_pattern(stack[sp].scr == SCR_P25_TEST ? stack[sp].focus + 1 : 0);
 #endif
-	if (d->target != NULL && d->count != NULL && stack[sp].focus < d->count() && d->target(stack[sp].focus, &t))
+	uint16_t n = d->target != NULL && d->count != NULL ? d->count() : 0;
+	// A list can have got shorter, under another screen too (Save to channel goes with the temporary change): its last
+	// row, as list_key does
+	if ((d->flags & SF_LIST) && stack[sp].focus >= n && n > 0)
+		stack[sp].focus = (uint16_t)(n - 1u);
+	if (stack[sp].focus < n && d->target(stack[sp].focus, &t))
 		ui_svc_focus_target(t.id, !t.group);
 	else
 		ui_svc_focus_target(0, false);
@@ -3025,11 +3030,6 @@ __attribute__((noinline)) bool ui_app_tick(const radio_view_t *v, uint32_t now_m
 		if (!queued)
 			ui_menus_codeplug();
 #endif
-		// A list can be shorter now (Save to channel goes with the temporary change): its last row, as list_key does
-		const ui_scr_def_t *d = ui_scr[stack[sp].scr];
-		uint16_t n = (d->flags & SF_LIST) && d->count != NULL ? d->count() : 0;
-		if (stack[sp].focus >= n && n > 0)
-			stack[sp].focus = (uint16_t)(n - 1u);
 		update_focus_target();	// another row may be under the focus now
 		dirty = true;
 	}
