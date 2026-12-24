@@ -2359,6 +2359,7 @@ bool ui_svc_vfo_get(uint8_t index, channel_t *out)
 	out->rx_tone = o.rx_tone;
 	out->tx_tone = o.tx_tone;
 	out->bw = o.bw;
+	out->power = CODEPLUG_POWER_DEFAULT;
 	out->mode = o.mode;
 	out->color_code = o.cc;
 	out->timeslot = o.ts;
