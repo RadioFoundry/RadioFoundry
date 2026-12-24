@@ -646,6 +646,27 @@ static void test_foreign(void)
 	nand.next[victim] = 0;
 	CHECK(remount() && matches_model());
 
+	// A foreign first page wins over a record of ours on the block's last page: the layer erases a block before its
+	// first page, so its records never follow someone else's
+	fresh(8, 16, 12);
+	for (uint32_t i = 0; i < 30; i++) {
+		CHECK(rewrite_both(i % 12, i + 900));
+	}
+	uint16_t full = 0xFFFFu;
+	for (uint16_t b = 0; b < 8 && full == 0xFFFFu; b++) {
+		if (b != ns.open && nand.data[b * 16u][sim_page + 8] != 0xFF &&
+		    nand.data[b * 16u + 15u][sim_page + 8] != 0xFF) {
+			full = b;
+		}
+	}
+	CHECK(full != 0xFFFFu);
+	if (full != 0xFFFFu) {
+		foreign_page(full * 16u, 1);
+		foreign_page(full * 16u + 1u, 1);
+		nand.next[full] = 16;
+		expect_refused(8, 16, 12, full, "foreign first pages, a record of ours last");
+	}
+
 	// Ours wins over a foreign-looking page elsewhere in the block: a valid record on page 0, or on page 1 (page 0
 	// one of ours that read back wrong)
 	fresh(8, 16, 12);

@@ -153,7 +153,7 @@ spare area and its data matches the CRCs. A block is erased only when nothing cu
 | RAM, per sector | 2 bytes (the map) |
 | RAM, per block | 6 bytes (current pages, flags, first sequence number) |
 | RAM, fixed | About 70 bytes. No page buffer: rewrites move pages inside the chip, reads go straight to the caller |
-| Mount | One spare-area read per programmed page, plus a whole-page read for every page of current data, plus two full page reads for each block that isn't ours (the foreign-data check) |
+| Mount | One spare-area read per programmed page, plus a whole-page read for every page of current data, plus two full page reads for each block that isn't ours (the foreign-data check; none in a `claimed` range) |
 | A write | A record's page programs and reads (two with 2 KB pages, one with 4 KB), plus a read of the old pages to work out the CRCs |
 | A replace | The same page programs (a CPS commit; on 2 KB pages a whole 1.06 MB codeplug takes 542 programs and 8 to 10 block erases, on 4 KB pages 271 programs and 4 or 5 erases) |
 

@@ -280,25 +280,26 @@ static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
 
 // The layer erases every block itself before it programs the first page, so a valid record on page 0 or page 1
 // means the block is ours (page 0 may be one of ours that read back wrong). Otherwise a readable, programmed first or
-// last page without our spare area is someone else's. An unreadable page is what a power cut leaves of ours
+// last page without our spare area is someone else's: a record of ours on the last page doesn't change that for the
+// first, since none of ours follows foreign data. An unreadable page is what a power cut leaves of ours. In a claimed
+// range nothing is foreign, so no page is read
 static block_kind_t block_kind(nand_sectors_t *ns, uint16_t b)
 {
+	if (ns->dev->claimed) {
+		return BLOCK_TORN;
+	}
 	uint32_t first = (uint32_t)b * ppb(ns);
 	page_kind_t k0 = page_kind(ns, first);
 	meta_t m;
 	if (k0 == PAGE_OURS || read_meta(ns, first + 1u, &m) == META_VALID) {
 		return BLOCK_OURS;
 	}
-	uint32_t last_u = first + usable_pages(ns) - 1u;
-	page_kind_t kl = page_kind(ns, last_u);
-	if (kl == PAGE_OURS) {
-		return BLOCK_OURS;
-	}
-	if (ns->dev->claimed) {
-		return BLOCK_TORN;
-	}
+	page_kind_t kl = page_kind(ns, first + usable_pages(ns) - 1u);
 	if (k0 == PAGE_OTHER || kl == PAGE_OTHER) {
 		return BLOCK_FOREIGN;
+	}
+	if (kl == PAGE_OURS) {
+		return BLOCK_OURS;
 	}
 	if (ns->dev->tail_reserved != 0 && page_kind(ns, first + ppb(ns) - 1u) == PAGE_OTHER) {
 		return BLOCK_FOREIGN;
