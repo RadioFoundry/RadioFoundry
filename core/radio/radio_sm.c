@@ -11040,6 +11040,9 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
 	bool standing = (sm->hotspot || sm->sfr_rpt) && board.dmr != NULL;
 	tx = tx || (sm->dmr_keyed && (!standing || board.dmr->is_transmitting()));
 #endif
+#if RADIO_SM_CW
+	tx = tx || sm->cw_phase != 0;
+#endif
 	if (tx) {
 		sm->tx_end_ms = now_ms;
 		return;

@@ -5000,7 +5000,9 @@ static void test_hotspot_cwid(void)
 	CHECK(mm_last[2] == MMDVM_GET_STATUS && (mm_last[5] & MMDVM_STATUS_TX));	// the TX flag while it keys
 	mm_cmd(MMDVM_SEND_CWID, (const uint8_t *)"E5T", 3);
 	CHECK(mm_last[2] == MMDVM_NAK);		// not idle meanwhile
-	hs_run(1620);
+	hs_run(500);
+	CHECK(now - sm.tx_end_ms < 100);	// a transmission: the battery isn't read under its load
+	hs_run(1120);
 	CHECK(tone.changes == 14);		// seven elements
 	CHECK(tone.first_down_ms >= t0 + 150 && tone.first_down_ms <= t0 + 160);
 	CHECK(tone.last_up_ms - tone.first_down_ms >= 1130 && tone.last_up_ms - tone.first_down_ms <= 1150);
