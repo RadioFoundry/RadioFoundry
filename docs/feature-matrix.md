@@ -94,7 +94,7 @@ is `tools/bringup.py list --radio <id>`.
 | `bt_audio` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | not written | ✕ | not written |
 | `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | ✕ | not written |
 | `bt01` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | ✕ | off |
-| `rtc` | not recorded | not written | not recorded | not written | not written | not written | not written | not recorded | not recorded | ✕ | not recorded |
+| `rtc` | not recorded | not written | not recorded | not written | not written | not written | not written | not written | not written | ✕ | not recorded |
 | `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | ✕ | ✕ |
 | `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
@@ -313,7 +313,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `APRS_IGATE` | ● | ○ | ● | ● | … | ○ | ● | ● | ○ | ● | ● |
 | `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ | ✕ |
 | `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
-| `RTC` | ● | … | ● | … | … | … | … | ● | ● | ✕ | ● |
+| `RTC` | ● | … | ● | … | … | … | … | … | … | ✕ | ● |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
@@ -410,6 +410,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Memory and pin access on the debug link | `DEBUG_MEM` | 928 | 664 | Reads of any address and, armed with a key, writes, bit changes and GPIO pin changes ([debuglink](spec/debuglink.md) 3.24) |
 | Open-firmware CPS protocol (qdmr) | `CPS_OPENFW` | 6,696 | 6,840 |  |
 | Fast codeplug protocol (debug link CODEPLUG) | `CPS_FAST` | 3,348 | 3,428 | Changed 4 KB blocks only, LZ4 both ways, staged commit ([cps-fast.md](spec/cps-fast.md)). |
+| Hardware real-time clock, read and set over the debug link | `RTC` | — | — | Radios whose clock keeps time while off and has a driver; about 970 B of flash on the DM-32UV, no RAM. Nothing else reads the clock yet ([radio-features.md](spec/radio-features.md) 5.6) |
 | Loader hand-over (stub entry, command 0x1A) | `STUB_ENTRY` | 1,224 | 392 | Updates and backups over the radio's own link without the bootloader key press: the web flasher and `stub/stubtool.py`. On by default on every radio, with or without the debug link ([stub-entry.md](spec/stub-entry.md)); on the STM32 radios a RAM flash stub that also takes 8 KB of RAM ([stub-stm32f4.md](spec/stub-stm32f4.md)) (the DM-1701's RAM is 95 % used with it on) |
 | FOTA updates: a new image or a delta over any host link port, installed by a BL2 with rollback | `FOTA` | — | — | Off by default; radios with a staging area only. About 9 KB flash, 2.5 KB RAM and the stage's page; a progress toast on the radio, resume after a restart. Signed images only; `FOTA_UNSIGNED` (development only) takes unsigned ones too ([fota.md](spec/fota.md)) |
 | Crash log | `CRASH_LOG` | 6,240 | 5,928 | A fault, stack overflow, heap exhaustion or failed assertion keeps a record across the restart; the debug link shows it ([crash-log.md](spec/crash-log.md)) |
