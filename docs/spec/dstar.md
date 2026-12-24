@@ -200,7 +200,12 @@ engine passes it on (`dstar_rx_sync_hint`): the deframer then takes the frame sy
 before it. A soft modem needs this. Its bit clock comes from that sync, so the sync's own bits are right and the
 preamble's came out on the clock it had before, which can be any: measured, 8 of 60 headers from a duplex hotspot
 and 2 of 4 from a bench generator were missed and the transmission joined as a late entry, 21 frames short (or not
-at all when it was shorter than two superframes). A late entry needs its second pattern 420 ms
+at all when it was shorter than two superframes).
+
+The profile lists the resync pattern and the frame sync twice, as sent and inverted, so that a soft modem has a
+pattern to take its clock from when a station is received inverted. The mark for the inverted frame sync replaces the
+24 bits of preamble only, not the 48 a polarity not yet confirmed needs: an end pattern is 1010 and the inverted
+frame sync, and the provider marks every one. A late entry needs its second pattern 420 ms
 on, so a tail of up to 900 ms stays silent (a hotspot's measured 750 ms). The cost: a station answering at once
 whose header is missed is heard at most one superframe later. The holds count bits, and a provider hands in none
 while the channel is squelched, so the engine also caps them by the provider's clock (`dstar_rx_hold_cap`): they

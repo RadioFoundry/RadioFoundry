@@ -115,8 +115,8 @@ static void rx_stream(const air_chunk_t *c, void *ctx)
 		e->own_recent = bits < DSTAR_OWN_END_BITS;
 	}
 	for (uint16_t i = 0; i < c->nsyms; i++) {
-		if ((int16_t)i == c->sync_at && c->sync_id == DSTAR_AIR_SYNC_FRAME)
-			dstar_rx_sync_hint(&e->rx);
+		if ((int16_t)i == c->sync_at && (c->sync_id == DSTAR_AIR_SYNC_FRAME || c->sync_id == DSTAR_AIR_SYNC_FRAME_INV))
+			dstar_rx_sync_hint(&e->rx, c->sync_id == DSTAR_AIR_SYNC_FRAME_INV);
 		int16_t s = c->soft ? c->soft[i] : (air_sym_get(c->hard, i) & 2u) ? -AIR_SOFT_OUTER : AIR_SOFT_OUTER;
 
 		dstar_rx_bit(&e->rx, s, AIR_SOFT_OUTER);
@@ -155,7 +155,7 @@ const air_mode_t dstar_air_mode = {
 		// The resync pattern is the one 24-symbol pattern that recurs: once a superframe, 21 frames of 96 bits
 		.sync_every_syms = DSTAR_SUPERFRAME * DSTAR_FRAME_BITS,
 		.idle = 0x77,			// 1010: the preamble's pattern
-		.nsyncs = 2,
+		.nsyncs = 4,
 		.sync = {
 			// 1010101010 1101000 1101000, in the data place of a superframe's first frame, after its 72 voice bits
 			{ .id = DSTAR_AIR_SYNC_RESYNC, .nsyms = 24, .max_errs = 4, .frame_at = -72,
@@ -163,6 +163,13 @@ const air_mode_t dstar_air_mode = {
 			// The frame sync, 111011001010000, once, after the preamble: the header follows it
 			{ .id = DSTAR_AIR_SYNC_FRAME, .nsyms = DSTAR_FRAME_SYNC_BITS, .max_errs = 1,
 			  .flags = AIR_SYNC_START_ONLY, .frame_at = DSTAR_FRAME_SYNC_BITS, .syms = { 0x57, 0x5F, 0x77, 0xFC } },
+			// Both again for a station received inverted (a receiver with the discriminator the other way round, a
+			// repeater's link radio): a soft modem takes its bit clock from the patterns it is given, and with
+			// these two missing such a station was received on a clock that ran free
+			{ .id = DSTAR_AIR_SYNC_RESYNC_INV, .nsyms = 24, .max_errs = 4, .frame_at = -72,
+			  .syms = { 0xDD, 0xDD, 0xDF, 0x75, 0x7D, 0xD5 } },
+			{ .id = DSTAR_AIR_SYNC_FRAME_INV, .nsyms = DSTAR_FRAME_SYNC_BITS, .max_errs = 1,
+			  .flags = AIR_SYNC_START_ONLY, .frame_at = DSTAR_FRAME_SYNC_BITS, .syms = { 0xFD, 0xF5, 0xDD, 0x54 } },
 		},
 	},
 	.frame_syms = DSTAR_FRAME_BITS,

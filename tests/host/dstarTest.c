@@ -934,6 +934,8 @@ static void test_sync_hint(void)
 
 	for (int hint = 0; hint < 2; hint++) {
 		for (int off = -2; off <= 2; off++) {
+		    // inverted, once that polarity has been received (known): before that it needs its long preamble
+		    for (int inv = 0; inv < 2; inv++) {
 			uint32_t n = 0;
 			int b;
 			fuzz_t f;
@@ -943,6 +945,7 @@ static void test_sync_hint(void)
 			cb.ctx = &l;
 			cb.message = NULL;
 			dstar_rx_init(&rx, &cb);
+			rx.known = inv ? -1 : 0;
 			src.sent = 0;
 			dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
 			dstar_tx_init(&tx, &h, "hint", 64, pull_voice, &src);
@@ -950,8 +953,8 @@ static void test_sync_hint(void)
 				if (n < 64)
 					b = (int)((fuzz_next(&f) >> 3) & 1u) | (n % 8u == 0);	// no preamble: runs of ones
 				if (hint && (int)n == 64 + off)
-					dstar_rx_sync_hint(&rx);
-				dstar_rx_bit(&rx, b ? 64 : -64, 64);
+					dstar_rx_sync_hint(&rx, inv != 0);
+				dstar_rx_bit(&rx, (b != 0) != (inv != 0) ? 64 : -64, 64);
 				n++;
 			}
 			if (hint) {
@@ -961,6 +964,7 @@ static void test_sync_hint(void)
 				CHECK(l.headers == 0 && rx.late_entries == 1 && l.voices == 42 && l.ends == 1,
 				      "no mark: %d headers, %d voices, %u late entries", l.headers, l.voices, rx.late_entries);
 			}
+		    }
 		}
 	}
 }

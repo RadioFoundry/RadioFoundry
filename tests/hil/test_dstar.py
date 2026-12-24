@@ -449,7 +449,7 @@ def test_dstar_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
         print("no memory for the voice codec: shown, not played")
     else:
         assert heard.get("dstar.played") == "1", "the transmission wasn't played"
-        assert d["voice_in"] >= RX_FRAMES - RX_LATE, f"{d['voice_in']} frames into the voice path, sent {RX_FRAMES}"
+        assert d["voice_in"] >= want, f"{d['voice_in']} frames into the voice path, sent {RX_FRAMES}, {want} wanted"
         assert d["voice_overflows"] == 0, f"voice frames dropped: {d}"
 
 

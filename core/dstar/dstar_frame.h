@@ -188,6 +188,7 @@ typedef struct {
 	uint32_t late_dropped;
 	uint16_t last_corrected;	// the last coded header's corrected bits
 	uint8_t sync_hint;		// bits left of dstar_rx_sync_hint
+	bool hint_inv;			// ... and which sync it was for
 } dstar_rx_t;
 
 void dstar_rx_init(dstar_rx_t *r, const dstar_rx_cb_t *cb);
@@ -197,9 +198,9 @@ void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit);
 // The bit stream broke off (a hole in it, a retune, our own transmission): a transmission in hand ends as lost, and
 // the search starts again with nothing remembered
 void dstar_rx_lost(dstar_rx_t *r);
-// The provider's correlator saw the frame sync start at the next bit: the frame sync is taken without the 24 bits of
-// preamble the deframer otherwise wants before it
-void dstar_rx_sync_hint(dstar_rx_t *r);
+// The provider's correlator saw the frame sync start at the next bit (inverted: the sync of a station received
+// inverted): that frame sync is taken without the 24 bits of preamble the deframer otherwise wants before it
+void dstar_rx_sync_hint(dstar_rx_t *r, bool inverted);
 // For the next `bits` bits a transmission starts by its header only, not as a late entry. After a transmission of
 // the radio's own: a duplex repeater is still sending it, and its tail, joined as the radio returns to receive,
 // would otherwise play as a transmission heard when two resync patterns are left in it

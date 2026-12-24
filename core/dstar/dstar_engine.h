@@ -20,8 +20,8 @@
 // own bit clock locked before the header, and misses a header that comes sooner (commercial radios send the frame sync
 // about 140 ms after key-up). 133 ms
 #define DSTAR_TX_PREAMBLE	640u
-// air_sync_t.id of the two patterns
-enum { DSTAR_AIR_SYNC_RESYNC = 0, DSTAR_AIR_SYNC_FRAME = 1 };
+// air_sync_t.id of the patterns: the two as sent, and as a station received inverted sends them
+enum { DSTAR_AIR_SYNC_RESYNC = 0, DSTAR_AIR_SYNC_FRAME = 1, DSTAR_AIR_SYNC_RESYNC_INV = 2, DSTAR_AIR_SYNC_FRAME_INV = 3 };
 
 extern const air_mode_t dstar_air_mode;
 
