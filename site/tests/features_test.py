@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 
@@ -73,6 +74,19 @@ class BoardNeeds(unittest.TestCase):
 						self.assertNotEqual(r.returncode, 0)
 						self.assertIn("needs CONFIG_%s=y" % need, r.stderr)
 		self.assertTrue(pairs, "a board has BOARD_NEEDS")
+
+	def test_the_page_gets_them(self):
+		# the published radios.json (the flasher's fixtures are written past Site.json_data)
+		with tempfile.TemporaryDirectory() as out:
+			site = Site(out, "https://example.org/repo", "main", log=lambda msg: None)
+			site.load()
+			for b in site.boards:
+				b["frame_geometry"] = None	# the drawings' part, which build() fills in
+			radios = site.json_data()["radios.json"]["radios"]
+		feats = repo.feature_names()
+		want = {r["id"]: repo.board_needs(r["id"], self.make(r["id"], "print-needs").stdout, feats) for r in radios}
+		self.assertTrue(any(want.values()))
+		self.assertEqual({r["id"]: r.get("needs") for r in radios}, want)
 
 	def test_the_fast_clock_needs_the_temperature_monitor(self):
 		# every board with the clock profiles, whether the page can select one or not

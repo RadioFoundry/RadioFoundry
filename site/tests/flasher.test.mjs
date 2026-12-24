@@ -23,6 +23,7 @@ import { readRadio, makeBundle, openBundle, bundleFolder, notBundle, bundleName,
 import { targets, planInternal, planStock, codeplugSectors, writeCodeplug } from "../static/js/flasher/restore.js";
 import { Selection, secondSelection } from "../static/js/flasher/select.js";
 import { currentBuild, planUpdate } from "../static/js/flasher/update.js";
+import { M17_SINCE } from "../static/js/flasher/switchsince.js";
 import { codecPresent, decideCodec, DecisionError } from "../static/js/flasher/decide.js";
 import { findKey, readBootKey } from "../static/js/flasher/bootkey.js";
 import { codecSegments, readCodec } from "../static/js/flasher/codecsave.js";
@@ -660,37 +661,59 @@ test("a switch a board leaves off by default can be chosen, with the board's rea
 	assert.equal(new Selection(radios.find((r) => r.id === "dm1701"), features, variants).defaultOffWhy("NET_PPP"), null);
 });
 
-test("a need of one radio's own: M17 voice and the over-temperature monitor go together on the DM-1701", () => {
-	const radios = json("radios.json").radios, features = json("features.json").features, variants = json("variants.json").variants;
-	const pick = (id) => { const s = new Selection(radios.find((r) => r.id === id), features, variants); s.useVariant("full"); return s; };
-	const s = pick("dm1701");
-	assert.ok(!s.on.has("THERMAL") && !s.on.has("M17_VOICE"));
-	s.set("M17_VOICE", true);
-	assert.ok(s.on.has("M17_VOICE") && s.on.has("THERMAL") && s.on.has("M17"), "turning M17 voice on brings the monitor");
-	assert.match(s.makeCommand(), /CONFIG_THERMAL=y/);
-	s.set("THERMAL", false);
-	assert.ok(!s.on.has("M17_VOICE") && s.on.has("M17"), "M17 voice goes with the monitor, M17 stays");
-	s.set("THERMAL", true);
-	assert.ok(s.on.has("THERMAL") && !s.on.has("M17_VOICE"), "the monitor alone is fine");
-	// a radio that can't have the monitor
-	const dm32 = pick("dm32");
-	assert.ok(!dm32.supported("THERMAL") && dm32.supported("M17_VOICE"));
-	dm32.set("M17_VOICE", true);
-	assert.ok(dm32.on.has("M17_VOICE") && !dm32.on.has("THERMAL"));
+// The radios with needs of their own (config.mk BOARD_NEEDS), as [radio, switch, need]
+const ownNeeds = () => {
+	const all = json("radios.json").radios.flatMap((r) => Object.entries(r.needs).flatMap(([name, needs]) => needs.map((need) => [r, name, need])));
+	assert.ok(all.length, "a radio has needs of its own");
+	return all;
+};
+
+test("a need of one radio's own: the two switches go together on that radio", () => {
+	const features = json("features.json").features, variants = json("variants.json").variants;
+	const pick = (radio) => { const s = new Selection(radio, features, variants); s.useVariant("full"); return s; };
+	for (const [radio, name, need] of ownNeeds()) {
+		const label = `${radio.id} ${name}:${need}`, s = pick(radio);
+		s.set(name, true);
+		assert.ok(s.on.has(name) && s.on.has(need), `${label}: turning it on brings the need`);
+		assert.equal(s.makeCommand().includes(`CONFIG_${need}=y`), !radio.config.full.includes(need), `${label}: the make line names it`);
+		s.set(need, false);
+		assert.ok(!s.on.has(name) && !s.on.has(need), `${label}: it goes with the need`);
+		s.set(need, true);
+		assert.ok(s.on.has(need) && !s.on.has(name), `${label}: the need alone is fine`);
+	}
+});
+
+test("one radio's own need doesn't reach the others: M17 voice without the over-temperature monitor", () => {
+	const features = json("features.json").features, variants = json("variants.json").variants;
+	const own = new Set(ownNeeds().filter(([, name, need]) => name === "M17_VOICE" && need === "THERMAL").map(([r]) => r.id));
+	assert.ok(own.size);
+	const others = json("radios.json").radios.map((r) => new Selection(r, features, variants))
+		.filter((s) => !own.has(s.radio.id) && s.supported("M17_VOICE") && !s.supported("THERMAL"));
+	assert.ok(others.length, "a radio can't have the monitor");
+	for (const s of others) {
+		s.useVariant("full");
+		s.set("M17_VOICE", true);
+		assert.ok(s.on.has("M17_VOICE") && !s.on.has("THERMAL"), s.radio.id);
+	}
 	assert.ok(!features.find((f) => f.name === "M17_VOICE").needs.all.includes("THERMAL"), "the shared list stays as it was");
 });
 
-test("an update of a DM-1701 build with M17 voice and no monitor turns the monitor on", () => {
-	const radio = json("radios.json").radios.find((r) => r.id === "dm1701"), features = json("features.json").features;
-	const on = new Set([...radio.config.full, "M17", "M17_VOICE"]);
-	const off = features.map((f) => f.name).filter((n) => !on.has(n) && !radio.unsupported.includes(n)).join();
-	assert.ok(off.split(",").includes("THERMAL"));
-	const cur = currentBuild({ git: "abc", features: "", version: { git: "abc", git_time: "1798200000", preset: "custom", off, start: "en" } },
-		radio, [], [], null, features);
-	const s = new Selection(radio, features, json("variants.json").variants), plan = planUpdate(cur, s);
-	assert.equal(cur.kind, "custom");
-	assert.ok(s.on.has("M17_VOICE") && s.on.has("THERMAL"));
-	assert.deepEqual(plan.needed, ["THERMAL"], "and the page can say so");
+test("an update of a build with a switch and without its radio's own need turns the need on", () => {
+	const features = json("features.json").features;
+	for (const [radio, name, need] of ownNeeds()) {
+		// what the build had on: Full, the switch and what it needs everywhere
+		const had = new Selection({ ...radio, needs: {} }, features, json("variants.json").variants);
+		had.useVariant("full");
+		had.set(name, true);
+		if (had.on.has(need)) continue;	// Full has the need already
+		const off = features.map((f) => f.name).filter((n) => !had.on.has(n) && !radio.unsupported.includes(n)).join();
+		const cur = currentBuild({ git: "abc", features: "", version: { git: "abc", git_time: String(M17_SINCE), preset: "custom", off, start: "en" } },
+			radio, [], [], null, features);
+		const s = new Selection(radio, features, json("variants.json").variants), plan = planUpdate(cur, s);
+		assert.equal(cur.kind, "custom", radio.id);
+		assert.ok(s.on.has(name) && s.on.has(need), radio.id);
+		assert.deepEqual(plan.needed, [need], "and the page can say so");
+	}
 });
 
 test("every switch a board leaves off by default is offered, off, with a reason", () => {
