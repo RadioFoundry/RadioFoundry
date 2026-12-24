@@ -100,8 +100,11 @@ static void rx_stream(const air_chunk_t *c, void *ctx)
 		if (dstar_rx_locked(&e->rx))
 			e->gaps++;
 		dstar_rx_lost(&e->rx);
-		if (c->flags & AIR_CHUNK_NO_SIGNAL)
+		if (c->flags & AIR_CHUNK_NO_SIGNAL) {
+			// (the time after a transmission of ours runs on through a squelched channel)
+			e->rx.late_hold = (uint16_t)(e->rx.late_hold > c->nsyms ? e->rx.late_hold - c->nsyms : 0);
 			return;
+		}
 	}
 	for (uint16_t i = 0; i < c->nsyms; i++) {
 		int16_t s = c->soft ? c->soft[i] : (air_sym_get(c->hard, i) & 2u) ? -AIR_SOFT_OUTER : AIR_SOFT_OUTER;
@@ -116,6 +119,7 @@ static void rx_lost(void *ctx)
 	dstar_engine_t *e = ctx;
 
 	dstar_rx_lost(&e->rx);
+	dstar_rx_hold_late(&e->rx, DSTAR_OWN_TAIL_BITS);	// (set at the start too; the one at the end counts)
 }
 
 const air_mode_t dstar_air_mode = {

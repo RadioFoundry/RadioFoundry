@@ -431,6 +431,12 @@ static void test_stream(void)
 	CHECK(l.headers == 1 && l.voices == 60 && l.voice_bad == 0 && l.ends == 1, "inverted: %d %d %u %d", l.headers,
 	      l.voices, l.voice_bad, l.ends);
 
+	// A late entry joined in the first frame (the header missed): the message, whole before the second resync
+	// pattern confirms the entry, is handed on then
+	run(&l, 60, hdr_end + 5, false, 0, 0, 0, 500, &rx);
+	CHECK(l.headers == 0 && l.messages == 1 && l.ends == 1 && l.voices >= 38, "late in frame 0: %d messages %d voices",
+	      l.messages, l.voices);
+
 	// Late entry: join 30 frames in (after the header). The first resync pattern after joining (frame 42) isn't
 	// trusted alone, so voice starts at the second one (frame 63, itself a frame 0) and the header comes from the
 	// slow data
@@ -844,6 +850,54 @@ static void test_polarity_first(void)
 	}
 }
 
+// After a transmission of the radio's own a duplex repeater is still sending it: its tail, joined with two resync
+// patterns left in it, is no transmission heard. A header inside that time starts one as always, and a late entry
+// is taken again after it
+static void test_own_tail(void)
+{
+	static dstar_rx_t rx;
+	static dstar_tx_t tx;
+	rx_log_t l;
+	dstar_rx_cb_t cb = cbs;
+	dstar_header_t h;
+	voice_src_t src = { 0, 48 };
+	uint32_t n = 0;
+	int b;
+
+	memset(&l, 0, sizeof l);
+	cb.ctx = &l;
+	cb.message = NULL;
+	dstar_rx_init(&rx, &cb);
+	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
+	// the last 27 frames of 48: resync patterns at frames 21 and 42
+	dstar_tx_init(&tx, &h, "tail", 64, pull_voice, &src);
+	dstar_rx_lost(&rx);
+	dstar_rx_hold_late(&rx, DSTAR_OWN_TAIL_BITS);
+	while ((b = dstar_tx_bit(&tx)) >= 0) {
+		if (n++ >= 64 + DSTAR_FRAME_SYNC_BITS + DSTAR_HEADER_BITS + 20 * DSTAR_FRAME_BITS + 30)
+			dstar_rx_bit(&rx, b ? 64 : -64, 64);
+	}
+	CHECK(l.voices == 0 && l.ends == 0 && l.losts == 0 && rx.late_entries == 0 && rx.late_held >= 1,
+	      "own tail: %d voices, %u late entries, %u held", l.voices, rx.late_entries, rx.late_held);
+	// the same tail with no hold is a late entry: the hold is what keeps it out
+	src.sent = 0;
+	n = 0;
+	dstar_tx_init(&tx, &h, "tail", 64, pull_voice, &src);
+	dstar_rx_lost(&rx);
+	dstar_rx_hold_late(&rx, 0);
+	while ((b = dstar_tx_bit(&tx)) >= 0) {
+		if (n++ >= 64 + DSTAR_FRAME_SYNC_BITS + DSTAR_HEADER_BITS + 20 * DSTAR_FRAME_BITS + 30)
+			dstar_rx_bit(&rx, b ? 64 : -64, 64);
+	}
+	CHECK(rx.late_entries == 1 && l.voices > 0 && l.ends == 1, "the tail with no hold: %u late entries", rx.late_entries);
+	// a header inside the hold
+	src.sent = 0;
+	dstar_tx_init(&tx, &h, "tail", 64, pull_voice, &src);
+	dstar_rx_hold_late(&rx, DSTAR_OWN_TAIL_BITS);
+	feed(&rx, &tx, false);
+	CHECK(l.headers == 1 && l.ends == 2, "a header inside the hold: %d headers %d ends", l.headers, l.ends);
+}
+
 // The repeated header in the slow data runs for the whole over, between the message's superframes, and is the header
 // sent at the start, byte for byte: a receiver that missed the start (or joins late) has it within two superframes
 static void test_slow_header_whole_over(void)
@@ -874,6 +928,7 @@ int main(void)
 	test_end_repeated();
 	test_end_in_data_place();
 	test_polarity_first();
+	test_own_tail();
 	test_slow_header_whole_over();
 	test_field_text();
 	test_header_errors();

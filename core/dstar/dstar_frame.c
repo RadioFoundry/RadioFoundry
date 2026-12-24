@@ -355,6 +355,7 @@ static void start_voice(dstar_rx_t *r, uint8_t frame, bool confirmed)
 	r->bit = 0;
 	r->sync_miss = 0;
 	r->confirmed = confirmed;
+	r->msg_held = false;
 	dstar_slow_rx_init(&r->slow);
 }
 
@@ -402,6 +403,10 @@ static void search(dstar_rx_t *r)
 	}
 	for (int inv = 0; inv < 2; inv++) {
 		if (distance(r->win, W_RESYNC, DSTAR_DATA_BITS, inv != 0) <= RESYNC_ENTRY_ERRS) {
+			if (r->late_hold != 0) {
+				r->late_held++;
+				return;
+			}
 			// Late entry: the resync pattern ends frame 0, so the next bit starts frame 1's voice. Nothing is handed
 			// on until the next resync pattern turns up where it is due (420 ms): noise matches a 24-bit pattern
 			// about once a minute. The header comes from the slow data
@@ -443,6 +448,13 @@ static void frame_done(dstar_rx_t *r)
 		if (r->cb.voice) {
 			r->cb.voice(r->cb.ctx, v, r->frame);
 		}
+		if (r->msg_held) {
+			// after the first voice frame, which is what starts a late entry for the callbacks' owner
+			r->msg_held = false;
+			if (r->cb.message) {
+				r->cb.message(r->cb.ctx, r->slow.msg);
+			}
+		}
 	}
 	if (r->frame != 0) {
 		dstar_data_scramble(d);
@@ -451,7 +463,9 @@ static void frame_done(dstar_rx_t *r)
 	// data it would close a message block with three characters of the pattern
 	bool data = distance(r->win, W_ALTERNATING, DSTAR_DATA_BITS, r->polarity < 0) > END_START_ERRS;
 	dstar_slow_event_t ev = dstar_slow_rx_frame(&r->slow, r->frame, d, data);
-	if (ev == DSTAR_SLOW_MESSAGE && r->confirmed && r->cb.message) {
+	if (ev == DSTAR_SLOW_MESSAGE && !r->confirmed) {
+		r->msg_held = true;	// a late entry's first superframe: kept until the entry is confirmed
+	} else if (ev == DSTAR_SLOW_MESSAGE && r->cb.message) {
 		r->cb.message(r->cb.ctx, r->slow.msg);
 	} else if (ev == DSTAR_SLOW_HEADER) {
 		r->slow_headers++;
@@ -476,8 +490,16 @@ void dstar_rx_lost(dstar_rx_t *r)
 	r->win = 0;
 }
 
+void dstar_rx_hold_late(dstar_rx_t *r, uint16_t bits)
+{
+	r->late_hold = bits;
+}
+
 void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit)
 {
+	if (r->late_hold != 0) {
+		r->late_hold--;
+	}
 	r->win = (r->win << 1) | (soft > 0 ? 1u : 0u);
 	int32_t s = (int32_t)soft * r->polarity;
 	bool b = s > 0;

@@ -174,12 +174,15 @@ typedef struct {
 	int8_t known;			// the polarity of the last good header or confirmed late entry (+1 until one)
 	bool header_seen;		// a header was delivered for this transmission
 	bool confirmed;			// locked by a header, or by a second resync pattern after a late entry
+	bool msg_held;			// a late entry had its message whole before it was confirmed: handed on then
+	uint16_t late_hold;		// bits still to come before a late entry is taken again (dstar_rx_hold_late)
 	uint8_t cur[DSTAR_FRAME_BITS / 8u];	// the frame being received (voice then data)
 	uint8_t soft[DSTAR_HEADER_SOFT_BYTES];	// the coded header being received
 	dstar_slow_rx_t slow;
 	dstar_rx_cb_t cb;
 	// counters: late_entries counts the confirmed ones
-	uint32_t headers, headers_bad, slow_headers, frames, syncs, sync_misses, late_entries, ends, losts;
+	// late_held: resync patterns not taken as a late entry's start inside dstar_rx_hold_late's time
+	uint32_t headers, headers_bad, slow_headers, frames, syncs, sync_misses, late_entries, ends, losts, late_held;
 	uint16_t last_corrected;	// the last coded header's corrected bits
 } dstar_rx_t;
 
@@ -190,6 +193,14 @@ void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit);
 // The bit stream broke off (a hole in it, a retune, our own transmission): a transmission in hand ends as lost, and
 // the search starts again with nothing remembered
 void dstar_rx_lost(dstar_rx_t *r);
+// For the next `bits` bits a transmission starts by its header only, not as a late entry. After a transmission of
+// the radio's own: a duplex repeater is still sending it, and its tail, joined as the radio returns to receive,
+// would otherwise play as a transmission heard when two resync patterns are left in it
+void dstar_rx_hold_late(dstar_rx_t *r, uint16_t bits);
+// The longest tail kept out is this plus a superframe (a late entry is confirmed by its second resync pattern):
+// 900 ms, where a hotspot's was 750 ms. A station answering at once whose header is missed is heard at most one
+// superframe later for it
+#define DSTAR_OWN_TAIL_BITS	2304u
 // True while the deframer is locked to a transmission (the demodulator slows its loops down then)
 static inline bool dstar_rx_locked(const dstar_rx_t *r)
 {
