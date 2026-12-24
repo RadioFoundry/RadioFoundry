@@ -36,7 +36,7 @@ The manual names keys by the job they do. Each radio puts those jobs on its own 
 | **\*** | Quick settings / lock or unlock the keys | **\*** | **\*** | **\*** | **\*** | P1 | **\*** |
 | **#** | Actions / Recent | **#** | **#** | **#** | **#** | P2 | **#** |
 | **0** to **9** | Number keys | Number keys | Number keys | Number keys | Number keys | None | Number keys |
-| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
+| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off. P25, NXDN, YSF: pauses a scan or dual watch while held | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
 | **Talk target** | Talk target picker | Hold **#** | Hold **#** | Hold **#** | Hold **#** | Hold **P2** | Hold **#** |
 | **A/B** | Dual watch: the other channel / dual watch on or off | SK2 | SK2 | SK2 | SK2 | TONE/T.SEL | A/B key, SK2 |
 | **Power level** | Next power level / emergency (held 1.5 s) | SK3 | None | None | None | None | None |
@@ -370,8 +370,8 @@ hear the radio.
 
 ### MD-380 power switch
 
-The power switch is on the volume knob. It is believed to switch the supply directly, so RadioFoundry doesn't see the knob
-turn off. When RadioFoundry switches itself off (auto power off), it drops its power latch. Unchecked on a radio.
+The power switch is on the volume knob. RadioFoundry detects that the knob is off from the battery voltage. Whether auto
+power off can cut the power while the knob is still on hasn't been checked.
 
 ### MD-380 display
 
@@ -1176,8 +1176,6 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 ## Baofeng DM-36
 
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
-
-On radios with RF set-up B, P25 Phase 1 reception uses a wider filter to reduce dropouts when the signal is slightly off frequency. The radio selects the filter automatically.
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 

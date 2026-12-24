@@ -5219,6 +5219,48 @@ static int job_runs;
 static void test_job(void *ctx) { (void)ctx; job_runs++; }
 
 #if CONFIG_DUAL_WATCH
+static void test_ui_dual_save(void)
+{
+	const ui_dual_ref_t pair[2] = { { false, 0, 0 }, { false, 0, 3 } };
+	dmr_start(true);
+	CHECK(ui_svc_dual(pair, 1));
+	req(RREQ_POWER, 1);
+	radio_view_t b = sm.view;
+	CHECK(b.channel_number == 4 && b.power == 0 && (b.temp & RADIO_TEMP_POWER));
+	ui_svc_selected_view(&b);
+	for (int i = 0; i < 50 && sm.dual_at == 1; i++)
+		run(10);
+	CHECK(sm.dual_sel == 1 && sm.view.channel_number == 1);
+	CHECK(ui_svc_save_channel());
+	storage_job_poll();
+	CHECK(chans[4].power == 0 && chans[1].power == CODEPLUG_POWER_DEFAULT);
+
+	// Select B with A still tuned. A permanent target must change only B's contact.
+	dmr_start(true);
+	b = sm.view;
+	req(RREQ_ZONE_POS, 0);
+	CHECK(ui_svc_dual(pair, 1) && sm.dual_sel == 1 && sm.view.channel_number == 1);
+	CHECK(ui_svc_talk_to(9, false, UI_TALK_PERMANENT));
+	storage_job_poll();
+	CHECK(chans[4].contact == 3 && chans[1].contact == 0);
+
+	// The VFO keeps its own target even while the receiver is on a memory.
+	dmr_start(true);
+	req(RREQ_VFO, 1);
+	b = sm.view;
+	req(RREQ_VFO, 0);
+	const ui_dual_ref_t mixed[2] = { pair[1], { true, 0, b.vfo_index } };
+	CHECK(b.vfo && ui_svc_dual(mixed, 1) && !sm.view.vfo);
+	ui_svc_selected_view(NULL);	// the UI has no matching snapshot yet: never fall back to A
+	CHECK(!ui_svc_save_channel());
+	storage_job_poll();
+	ui_svc_selected_view(&b);
+	CHECK(ui_svc_save_talk_target(9, false) == (CONFIG_VFO && CONFIG_DMR));
+	CHECK(!storage_job_busy());
+	storage_job_poll();
+	ui_svc_selected_view(NULL);
+}
+
 // Dual watch through the UI's service (ui_svc_dual on radio_req_dual): any zone or the VFO; what can't work is refused
 // at once, the rest goes to the radio core (radioFeaturesTest covers the watch itself)
 static void test_ui_dual(void)
@@ -5274,6 +5316,52 @@ static void test_ui_dual(void)
 	CHECK(ui_svc_dual(pair, 0));		// a request saves the position
 	boot();
 	CHECK(!sm.view.vfo && sm.view.zone_index == 0 && sm.view.zone_pos == 0);
+}
+
+// Both memories start at High. Save Low on B and switch to A before or after the write.
+// A's own Low setting must survive either way, including when set before the save.
+static void test_dual_power_completion(void)
+{
+	const ui_dual_ref_t pair[2] = { { false, 0, 0 }, { false, 0, 3 } };
+	for (int preset = 0; preset < 2; ++preset) {
+		for (int late = 0; late < 2; ++late) {
+			dmr_start(true);
+			chans[1] = chans[4];
+			chans[1].rx_hz = chans[1].tx_hz = 439500000;
+			if (preset) {
+				CHECK(ui_svc_dual(pair, 0));
+				req(RREQ_POWER, 1);
+				CHECK(sm.view.channel_number == 1 && sm.view.power == 0);
+			}
+			CHECK(ui_svc_dual(pair, 1));
+			req(RREQ_POWER, 1);
+			CHECK(sm.view.channel_number == 4 && sm.view.power == 0);
+			CHECK(ui_svc_save_channel());
+			if (!late) {
+				storage_job_poll();
+				run(100);
+			}
+			CHECK(ui_svc_dual(pair, 0));
+			if (!preset)
+				req(RREQ_POWER, 1);
+			if (late)
+				storage_job_poll();
+			run(100);
+			CHECK(chans[1].power == 2 && chans[4].power == 0);
+			for (int i = 0; i < 200 && sm.dual_at != 1; ++i)
+				run(5);
+			CHECK(sm.view.channel_number == 4 && sm.view.power == 0 && !sm.view.temporary);
+			req(RREQ_PTT, 1);
+			run(400);
+			CHECK(sm.view.state == RS_TX && sm.view.channel_number == 1 && sm.view.temporary);
+			CHECK(hw.tx_hz == 439500000 && hw.tx_power == 0);
+			req(RREQ_PTT, 0);
+			run(1000);
+			req(RREQ_CLEAR_TEMP, 0);
+			CHECK(sm.view.channel_number == 1 && sm.view.power == 2 && !sm.view.temporary);
+			CHECK(ui_svc_dual(NULL, 0));
+		}
+	}
 }
 
 // #2092: the FM monitor latch belongs to the VFO it was set on, not to VFO mode. Both VFOs read channel 0
@@ -6959,6 +7047,41 @@ static void test_soft_volume(void)
 	vol_knob = 31;
 	run(100);
 	CHECK(sm.view.volume_knob == 30);
+#if RFOUNDRY_KNOB_FILTER
+	// Readings off to both sides (receive audio on the pot) are not a turn, nor is a dip that passes (the supply step at
+	// key-up); a reading that stays is, for the view and the level alike
+	vol_calls = 0;
+	for (int i = 0; i < 40; i++) {
+		vol_knob = i % 4 < 2 ? 25 : 35;
+		run(RADIO_POLL_MS);
+	}
+	for (int i = 0; i < 4; i++) {
+		vol_knob = 27 + i;
+		run(RADIO_POLL_MS);
+	}
+	CHECK(sm.view.volume_knob == 30 && vol_calls == 0);
+	vol_knob = 36;
+	run(3 * RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 30 && vol_calls == 0);
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 36 && vol_calls == 1 && vol_last == 36);
+	vol_knob = 0;
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 0 && vol_calls == 2 && vol_last == 0);
+#else
+	// Without the filter a change of 2 % counts at once
+	vol_knob = 28;
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 28 && vol_last == 28);
+#endif
+	// A steady turn, 80 % a second, is followed all the way within an eighth of a second
+	for (int i = 1; i <= 40; i++) {
+		vol_knob = 2 * i;
+		run(RADIO_POLL_MS);
+		CHECK(vol_knob - sm.view.volume_knob <= 10);
+	}
+	run(500);
+	CHECK(vol_knob - sm.view.volume_knob <= 1);
 	vol_knob = 90;
 	run(100);
 	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 0 }, 1) == DL_ST_OK);
@@ -8372,6 +8495,22 @@ static void p25_defaults(void)
 	radio_req_p25_settings(&s);
 }
 
+// #1545: P25 has no squelch to latch open, and a latch there would stop a scan. The key held still pauses one
+static void test_p25_monitor(void)
+{
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25);
+	CHECK(ui_svc_monitor(true) && !sm.view.monitor && !sm.monitor_latch && !hw.audio);
+	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
+	req(RREQ_MONITOR, 1);
+	CHECK(sm.view.monitor && !hw.audio);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor);
+}
+
 static void test_p25_rx(void)
 {
 	static char buf[4096];
@@ -8534,6 +8673,61 @@ static void test_p25_begin_retry(void)
 	CHECK(st.begins == begins);
 	air_nofit = false;
 }
+
+#if CONFIG_BENCH_DIAG
+static void test_p25_patterns(void)
+{
+	static char buf[4096];
+	radio_p25_stats_t st;
+
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	far_begin(P25_NAC_DEFAULT, 1001, false, 1);
+	run(100);
+	ui_svc_p25_pattern(P25_PATTERN_1011);
+	p25_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25.pattern=1\n") != NULL && !hw.keyed);
+	sm.set.tx_inhibit = true;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.tx_deny == TXDENY_INHIBIT && !hw.keyed);
+	req(RREQ_PTT, 0);
+	sm.set.tx_inhibit = false;
+	for (uint8_t id = 1; id < P25_PATTERN_COUNT; id++) {
+		p25_pattern_t p = { .id = id };
+		uint8_t block[P25_UNIT_BYTES_MAX];
+
+		ui_svc_p25_pattern(id);
+		req(RREQ_PTT, 1);
+		CHECK(hw.keyed && fair[0].on);
+		ui_svc_p25_pattern(P25_PATTERN_OFF);	// a change after key-up affects only the next over
+		uint32_t first = fair[0].sent;
+		for (int i = 0; i < 18; i++) {
+			unsigned at = (fair[0].sent - first) % P25_LDU_SYMS;
+
+			if (!at)
+				p25_pattern_next(&p, block);
+			CHECK(fair[0].qn && fair[0].q[0].nsyms == AIR_CHUNK);
+			CHECK(!memcmp(fair[0].q[0].syms, block + at / 4, AIR_CHUNK / 4));
+			run(30);
+		}
+		req(RREQ_PTT, 0);
+		run(300);
+		CHECK(!hw.keyed && !fair[0].on && sm.view.p25.tx == AIR_TX_IDLE && !fair[0].underruns);
+	}
+	radio_p25_stats(&st);
+	CHECK(st.tx_calls == 0 && st.tx_filler == 0);
+	// The next press with the test screen closed starts a normal voice call.
+	req(RREQ_PTT, 1);
+	uint16_t nac;
+	uint8_t duid;
+	CHECK(p25_nid_get(fair[0].q[0].syms, &nac, &duid) == 0 && duid == P25_DUID_HDU);
+	req(RREQ_PTT, 0);
+	run(500);
+	far_stop();
+}
+#endif
 
 static void test_p25_tx(void)
 {
@@ -9075,6 +9269,21 @@ static void test_p25_scan(void)
 	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
 	radio_p25_stats(&st);
 	CHECK(st.begins >= begins0 + 2);
+	// #1545: the monitor latch asked for while the scan is on the quiet P25 channel doesn't hold it there
+	for (int i = 0; i < 3000 && sm.view.channel_number != 3; i++)
+		run(1);
+	CHECK(sm.view.channel_number == 3 && ui_svc_monitor(true) && !sm.view.monitor);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
+	// Nor does a scan started with digital monitor on a DMR channel
+	req(RREQ_SCAN, RSCAN_STOP);
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && ui_svc_hear_all(true));
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && !sm.view.monitor && sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_STOP);
+	ui_svc_hear_all(false);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
 	// The channel's talk group, a call already on when the scan comes round (a late entry, its talk group from the
 	// link control): it holds there, the call playing, for as long as the call lasts
 	far_begin(0x2A0, 1001, false, 201);
@@ -10687,6 +10896,7 @@ static void test_p25(void)
 	test_p25_conv_wacn_nogo();
 	test_p25_block_scope();
 #endif
+	test_p25_monitor();
 	test_p25_rx();
 	test_p25_begin_retry();
 	test_p25_stored();
@@ -10695,6 +10905,9 @@ static void test_p25(void)
 #if CONFIG_DUAL_WATCH
 	test_p25_dual();
 #endif
+#endif
+#if CONFIG_BENCH_DIAG
+	test_p25_patterns();
 #endif
 	test_p25_tx();
 #if CONFIG_IMBE
@@ -16401,7 +16614,9 @@ int main(void)
 	test_position();
 #if CONFIG_DUAL_WATCH
 	test_ui_dual();
+	test_ui_dual_save();
 	test_dual_two_vfos();
+	test_dual_power_completion();
 	test_monitor_latch_other_vfo();
 #endif
 	test_ui_settings();

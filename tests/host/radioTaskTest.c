@@ -24,10 +24,10 @@ uint32_t hal_millis(void) { return now; }
 TickType_t xTaskGetTickCount(void) { return now; }
 void vTaskSuspendAll(void) {}
 BaseType_t xTaskResumeAll(void) { return pdTRUE; }
-BaseType_t xTaskCreate(void (*task)(void *), const char *name, uint32_t stack, void *arg, UBaseType_t priority, void *handle)
+void rtos_task_create(TaskFunction_t task, const char *name, configSTACK_DEPTH_TYPE words, void *arg, UBaseType_t prio,
+		      StackType_t *stack, StaticTask_t *tcb, TaskHandle_t *handle)
 {
 	task_fn = task;
-	return pdPASS;
 }
 
 static void run(uint32_t ms)
@@ -40,7 +40,7 @@ static void run(uint32_t ms)
 
 // The locks: never taken twice, never given back unheld
 static int held;
-SemaphoreHandle_t xSemaphoreCreateMutex(void) { return &held; }
+SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *buf) { return &held; }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait)
 {
 	CHECK(held == 0);
@@ -58,7 +58,7 @@ BaseType_t xSemaphoreGive(SemaphoreHandle_t s)
 static radio_req_t q[RADIO_QUEUE_LEN];
 static unsigned q_len;
 static uint32_t waited;
-QueueHandle_t xQueueCreate(UBaseType_t len, UBaseType_t size)
+QueueHandle_t xQueueCreateStatic(UBaseType_t len, UBaseType_t size, uint8_t *items, StaticQueue_t *buf)
 {
 	CHECK(len == RADIO_QUEUE_LEN && size == sizeof(q[0]));
 	return q;

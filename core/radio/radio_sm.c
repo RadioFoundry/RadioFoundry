@@ -11,6 +11,10 @@
 #include "radio/tones.h"
 #include "settings/settings.h"
 #include "config.h"
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+#include "radio/dual_power.h"
+#include "storage/storage.h"
+#endif
 #include "radio/host_tx.h"
 #include "hal_dtmf.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds (docs/spec/channel-modes.md): parked channels, in every build
@@ -5134,7 +5138,10 @@ static void dual_keep_save(radio_sm_t *sm, uint8_t i)
 
 static void dual_keep_load(radio_sm_t *sm, uint8_t i)
 {
-	keep_load(sm, &sm->dual_keep[i]);
+	radio_dual_keep_t *k = &sm->dual_keep[i];
+	if (k->valid && k->temp_power && !sm->view.vfo && k->power == sm->view.ch.power)
+		k->temp_power = false;	// the receiver was away when this power became permanent
+	keep_load(sm, k);
 }
 #endif
 
@@ -7844,6 +7851,13 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #endif
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	// A retune while the test list is up must never turn test PTT into a voice call or a trunking request.
+	if (radio_p25_pattern() && (sm->view.ch.mode != RADIO_MODE_P25 || radio_p25_trunked())) {
+		deny(sm, TXDENY_MODE);
+		return;
+	}
+#endif
 	bool was_rx = sm->view.state == RS_RX;
 	uint8_t reason = tx_check(sm);	// before the reception ends: busy channel lockout asks if the squelch is open
 	end_reception(sm, now_ms);
@@ -8912,7 +8926,8 @@ static void clamp_settings(radio_settings_t *s)
 }
 
 // The radio core's settings as kept in the settings store (docs/spec/settings-store.md 3); the defaults if never set
-static void settings_to_radio(const settings_t *st, radio_settings_t *s)
+// noinline: LTO would copy it into its callers, which costs flash
+static __attribute__((noinline)) void settings_to_radio(const settings_t *st, radio_settings_t *s)
 {
 	radio_settings_default(s);
 	if (st->roam_stored == 1) {
@@ -9113,6 +9128,31 @@ static uint32_t zone_sum(const radio_sm_t *sm)
 #endif
 #endif
 
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+static uint32_t power_save_serial;
+static uint16_t power_save_channel;
+
+// Called by the storage worker with the channel write still under the storage lock.
+void radio_dual_power_saved(uint16_t channel)
+{
+	power_save_serial = codeplug_serial();
+	power_save_channel = channel;
+}
+
+// Only a Quick power save to a different memory can leave the current power in place.
+// Other writes and explicit settings reloads retain their usual reset behavior.
+static bool other_power_saved(const radio_sm_t *sm, uint32_t serial)
+{
+	if (!dual_running(sm) || sm->view.vfo || !sm->temp_power || serial == sm->codeplug_serial)
+		return false;
+	storage_lock();
+	bool keep = power_save_serial == serial && power_save_channel != 0 &&
+		    power_save_channel != sm->view.channel_number;
+	storage_unlock();
+	return keep;
+}
+#endif
+
 static void reload(radio_sm_t *sm, uint32_t now_ms)
 {
 	settings_t *st = &st_copy;
@@ -9123,7 +9163,12 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 	sm->roam_dirty = true;
 #endif
 	sm->reload_pending = false;
-	sm->codeplug_serial = codeplug_serial();
+	uint32_t serial = codeplug_serial();
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	bool keep_power = other_power_saved(sm, serial);
+	uint8_t power = sm->view.power, stored = sm->view.ch.power;
+#endif
+	sm->codeplug_serial = serial;
 	sm->view.source = codeplug_source();
 #if CONFIG_DMR
 	// The cached names may be gone or new now ("" is cached too): a contact added after its ID was heard or called
@@ -9151,6 +9196,13 @@ static void reload(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	load_own_id(sm);
 	select_position(sm, zi, number, pos);
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (keep_power && sm->have_channels && sm->view.channel_number == number && sm->view.ch.power == stored) {
+		sm->view.power = power;
+		sm->temp_power = true;
+		set_temporary(sm);
+	}
+#endif
 #if CONFIG_ZONE_WRITE && CONFIG_SCAN
 	if (sm->scan.kind == SCAN_ZONE && zone_sum(sm) != sum) {
 		scan_stop(sm, false, now_ms);
@@ -9954,6 +10006,10 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *in, uint32_t now_
 #else
 	(void)now_ms;
 #endif
+	// P25, NXDN and YSF have no squelch to latch open. The key held still pauses a scan or dual watch there
+	if (latch && air_mode(sm->view.ch.mode)) {
+		return;
+	}
 #if CONFIG_DMR
 	// arg 1 down, 0 up, 2 up after the key's hold function ran. DMR: a short press toggles digital monitor (the hear
 	// all latch) on its release, so a hold can do something else (#19); FM: the squelch is open while the key is
@@ -10754,25 +10810,37 @@ uint8_t radio_volume_stored(uint8_t step)
 	return (uint8_t)(0x80u | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
 }
 
-// A second volume knob (side B's): its position in the view for the UI, with the 2 % filter and the ends exactly. The
-// board sets that side's level itself
+// Knob which's position after its reading v (0 to 100), with seen the one before it (-1: none yet). Without the filter
+// for noisy readings (BOARD_KNOB_FILTER) a change of 2 % or more counts at once, and the ends exactly
+static int knob_position(radio_sm_t *sm, unsigned which, int seen, int v)
+{
+#if RFOUNDRY_KNOB_FILTER
+	return volume_knob_follow(&sm->knob[which], seen, v);
+#else
+	(void)sm;
+	(void)which;
+	return seen < 0 || v - seen >= 2 || seen - v >= 2 || v == 0 || v == 100 ? v : seen;
+#endif
+}
+
+// A second volume knob (side B's): its position in the view for the UI (knob_position). The board sets that side's
+// level itself
 static void follow_volume_b(radio_sm_t *sm)
 {
 	if (!RFOUNDRY_VOLUME_B || board.power == NULL || board.power->volume_b == NULL) {
 		return;
 	}
 	int v = board.power->volume_b();
-	int seen = sm->view.volume_b;
-	int d = v - seen;
-	if (v >= 0 && (seen < 0 || d >= 2 || d <= -2 || ((v == 0 || v == 100) && v != seen))) {
-		sm->view.volume_b = (int8_t)v;
+	int seen = v < 0 ? sm->view.volume_b : knob_position(sm, RFOUNDRY_VOLUME_B, sm->view.volume_b, v);
+	if (seen != sm->view.volume_b) {
+		sm->view.volume_b = (int8_t)seen;
 		changed(sm);
 	}
 }
 
-// Follow a volume knob the MCU reads (soft volume): pass changes of 2 % or more, and the ends exactly. A radio with
-// no knob (volume() = -1) gets the stored step instead, and a knob radio the debug link's override. A radio that can
-// read its knob but can't set the volume only records where the knob is (radio-features.md 4.2)
+// Follow a volume knob the MCU reads (soft volume), its readings filtered by knob_position. A radio
+// with no knob (volume() = -1) gets the stored step instead, and a knob radio the debug link's override. A radio that
+// can read its knob but can't set the volume only records where the knob is (radio-features.md 4.2)
 static void follow_volume(radio_sm_t *sm)
 {
 	if (board.power == NULL || board.power->volume == NULL) {
@@ -10780,10 +10848,9 @@ static void follow_volume(radio_sm_t *sm)
 	}
 	int v = board.power->volume();
 	if (v >= 0) {
-		// The knob's own position, with the same 2 % filter as the level below, in force or not: the UI shows the
-		// unlock hint when a held knob turns
-		int dk = v - sm->knob_seen;
-		if (sm->knob_seen < 0 || dk >= 2 || dk <= -2 || ((v == 0 || v == 100) && v != sm->knob_seen)) {
+		// The knob's own position, in force or not: the UI shows the unlock hint when a held knob turns
+		v = knob_position(sm, 0, sm->knob_seen, v);
+		if (v != sm->knob_seen) {
 			sm->knob_seen = (int16_t)v;
 			sm->view.volume_knob = (int8_t)v;
 			changed(sm);
@@ -10805,9 +10872,6 @@ static void follow_volume(radio_sm_t *sm)
 		v = sm->volume_sent;
 		src = RVOL_HOLD;
 	}
-	// The 2 % filter is for the knob's reading only: a level set by number (the override, a soft step) or a change of
-	// source goes out exactly, even 1 % from the level in force
-	bool exact = src != RVOL_KNOB || src != sm->view.volume_src;
 	if (src != sm->view.volume_src || sm->vol_step != sm->view.volume_step ||
 	    sm->vol_override != sm->view.volume_override) {
 		sm->view.volume_src = src;
@@ -10815,9 +10879,7 @@ static void follow_volume(radio_sm_t *sm)
 		sm->view.volume_override = sm->vol_override;
 		changed(sm);
 	}
-	int d = v - sm->volume_sent;
-	if (sm->volume_sent < 0 || (exact && d != 0) || d >= 2 || d <= -2 ||
-	    ((v == 0 || v == 100) && v != sm->volume_sent)) {
+	if (v != sm->volume_sent) {
 		sm->volume_sent = (int16_t)v;
 		sm->view.volume = (int8_t)v;
 		changed(sm);

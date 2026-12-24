@@ -189,7 +189,12 @@ static bool fakeInRxGroup(uint32_t tg, void *ctx) { return tg == 91; }
 static void fakeNotify(const dmrDataEvent_t *e, void *ctx) { if (e->kind < 32) events[e->kind]++; }
 
 static int packetsHeard;
-static void fakePacket(const dmrDataPacket_t *p, void *ctx) { packetsHeard++; }
+static dmrDataPacket_t lastPacketHeard;
+static void fakePacket(const dmrDataPacket_t *p, void *ctx)
+{
+	packetsHeard++;
+	lastPacketHeard = *p;
+}
 
 static int positionsHeard;
 static uint32_t positionSrc;
@@ -290,6 +295,66 @@ static void reset(void)
 	runMainTask(6000);// anything left over goes, or ages out
 	sentCount = 0;
 	memset(events, 0, sizeof(events));
+}
+
+static void testDataAllCall(void)
+{
+	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
+	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
+	dmrDataStats_t before, after;
+
+	reset();
+	decodeTx = false;
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, true, DMR_ID_ALL_CALL, RADIO_A, data,
+								   sizeof(data), DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	dmrDataServiceGetStats(&before);
+	rxBursts(bursts, n);
+	dmrDataServiceGetStats(&after);
+	CHECK(after.rxForUs == before.rxForUs + 1);
+
+	n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, false, DMR_ID_ALL_CALL, RADIO_A, data,
+						   sizeof(data), DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	before = after;
+	rxBursts(bursts, n);
+	dmrDataServiceGetStats(&after);
+	CHECK(after.rxForUs == before.rxForUs);
+	decodeTx = true;
+}
+
+static const dmrDataPacket_t *txPacket(void);
+
+static void testRawShortTx(void)
+{
+	static const uint8_t data[] = { 0xAA, 0xBB, 0xCC };
+	dmrBurst_t oldBursts[DMR_DATA_MAX_BURSTS];
+
+	reset();
+	decodeTx = false;
+	CHECK(dmrDataServiceSendShortData(false, RADIO_A, OUR_ID, data, sizeof(data), 2) == 1);
+	runMainTask(10);
+	CHECK(lastTxCount == 4);
+	const dmrDataPacket_t *packet = txPacket();
+	CHECK((packet != NULL) && (packet->dpf == DMR_DPF_RAW_SHORT) && (packet->sap == DMR_SAP_SHORT_DATA) &&
+			(packet->blocksToFollow == 1) && (packet->padBits == 40));
+
+	int heard = packetsHeard;
+	rxBursts(lastTx, lastTxCount);
+	CHECK((packetsHeard == heard + 1) && (lastPacketHeard.dpf == DMR_DPF_RAW_SHORT) &&
+			(lastPacketHeard.sap == DMR_SAP_SHORT_DATA) && (lastPacketHeard.length == (int)sizeof(data)) &&
+			(memcmp(lastPacketHeard.data, data, sizeof(data)) == 0));
+
+	// Older RadioFoundry sends raw SAP 10 data under U_HEAD; keep accepting it through the same packet hook.
+	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_SHORT_DATA, false, OUR_ID, RADIO_A, data, sizeof(data),
+							   DMR_TYPE_RATE_1_2, 0, oldBursts, DMR_DATA_MAX_BURSTS);
+	CHECK(n > 0);
+	heard = packetsHeard;
+	rxBursts(oldBursts, n);
+	CHECK((packetsHeard == heard + 1) && (lastPacketHeard.dpf == DMR_DPF_UNCONFIRMED) &&
+			(lastPacketHeard.sap == DMR_SAP_SHORT_DATA) && (lastPacketHeard.length == (int)sizeof(data)) &&
+			(memcmp(lastPacketHeard.data, data, sizeof(data)) == 0));
+	decodeTx = true;
 }
 
 #define ARS_SERVER	9998100
@@ -1824,7 +1889,23 @@ static void testConfirmedRx(void)
 	runMainTask(200);
 	CHECK(lastTxCount == 1 && lastTx[0].payload[9] == DMR_RESPONSE_NACK_CRC(0));
 
+	// Too long for us (45 blocks at rate 3/4): one receive error after the stall, no answer
+	n = dmrDataBuildConfirmed(DMR_SAP_IP, OUR_ID, RADIO_B, pdu, sizeof(pdu), DMR_TYPE_RATE_3_4, 1, true, 0, 0, b, DMR_DATA_MAX_BURSTS);
+	b[0].payload[8] = (b[0].payload[8] & 0x80) | 45;
+	for (unsigned crc = 0; crc <= 0xFFFF; crc++)
+	{
+		b[0].payload[10] = crc >> 8;
+		b[0].payload[11] = crc & 0xFF;
+		if (dmrDataCheckCRC16(b[0].payload, 0xCC)) break;
+	}
 	dmrDataServiceGetStats(&st);
+	uint32_t errors = st.rxCrcErrors;
+	lastTxCount = 0;
+	rxBursts(b, n);
+	runMainTask(CNF_RX_STALL_MS + 200);
+	dmrDataServiceGetStats(&st);
+	CHECK(lastTxCount == 0 && st.rxCrcErrors == errors + 1);
+
 	CHECK(st.rxSacksSent - st0.rxSacksSent == 4 && st.rxNacksSent - st0.rxNacksSent == 1 &&
 	      st.rxConfirmedDuplicates - st0.rxConfirmedDuplicates == 1);
 	decodeTx = true;
@@ -2918,6 +2999,8 @@ int main(void)
 	testNoRate34();
 	testUdtLength();
 	dmrDataServiceInit(&fakeEnv);
+	testDataAllCall();
+	testRawShortTx();
 
 #if CONFIG_DMR_TMS
 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);// TMS texts and ACKs unconfirmed: testTmsConfirmed has them confirmed

@@ -65,7 +65,8 @@ VFO. It is two frequencies, not the two timeslots of one DMR frequency.
   menus act on it, as they do on the normal Home, even while the radio is listening to the other channel. Dual watch
   goes on after you transmit.
 - Each channel keeps its changes for now (power, squelch, tones, talk target and the like) while the radio goes back
-  and forth between them.
+  and forth between them. If you save just the power on one channel, the other channel keeps its
+  temporary power setting.
 - The radio has one receiver, so it alternates between A and B. A call on one can be missed while the radio is on the
   other. A radio with two receivers would hear both and show a call on each channel at once. No radio has that yet
   ([Radio reference](23-radios.md#dual-watch-on-each-radio)).
@@ -207,7 +208,7 @@ the radio is: "Dual watch off: on COUNTY DMR".
 | **A/B** key (a press, or Settings > Keys) | The other channel. With dual watch off, it says "Turn on dual watch first" |
 | **Left** / **Right**, on a radio without an **A/B** key (a side key set to **A/B** in Settings > Keys counts as one) | A / B |
 | **Previous zone**, **Next zone** (**Left** / **Right** with an **A/B** key), **Home zone** | The selected channel goes to another zone |
-| **Monitor** (held) | Opens the squelch on the selected channel. Dual watch waits there until you let go |
+| **Monitor** (held) | Opens the squelch on the selected channel (FM). On FM, P25, NXDN and YSF dual watch waits there until you let go |
 | **Dual watch** key (Settings > Keys), hold the **A/B** key | Starts (with the last B) and stops |
 | **VFO** | The selected channel to the VFO, and back |
 | **Back**, twice | Stops, staying on the selected channel |

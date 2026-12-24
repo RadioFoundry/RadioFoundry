@@ -11,7 +11,7 @@ import { equal } from "../static/js/flasher/bytes.js";
 import { randomBytes, rng } from "../static/js/flasher/fake.js";
 import { F4Stub, GFX, MEM_SPI, OP, SCREEN_FACTORY } from "../static/js/flasher/f4stub.js";
 import { nandSize } from "../static/js/flasher/nandparts.js";
-import { keepWriting } from "../static/js/flasher/stub.js";
+import { FrameError, Stub, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
 import { FakeGd32Stub } from "../static/js/flasher/fakegd32.js";
 import { BackupError, readRadio } from "../static/js/flasher/backup.js";
 
@@ -220,6 +220,12 @@ test("BL2 on the radio: the BL2 first and only when it changed, then the applica
 	assert.equal(sim.word(base + size), 0xFFFFFFFF, "the application not committed");
 	const again = await attached(id, sim);	// a new page: it knows nothing of the install that stopped
 	assert.equal(await again.committed(fs), false, "a new page doesn't take the BL2 for the firmware");
+	// a link check that fails here is no "nothing was erased": the application is missing behind a whole BL2
+	const failing = await attached(id, sim);
+	failing.checkLink = Stub.prototype.checkLink;
+	failing.linkBlocks = async () => { throw new FrameError("frame checksum"); };
+	const err = await keepWriting(failing, () => failing.writeImage(b.owned, [[base, img2]], { bl2: fs })).catch((e) => e);
+	assert.ok(err instanceof UncommittedError && failing.mayBeIncomplete() && !/nothing was erased/.test(err.message), String(err));
 	await again.writeImage(b.owned, [[base, img2]], { bl2: fs });
 	assert.ok(equal(sim.flash.subarray(o, o + img2.length), img2) && (await again.committed()), "the next run commits");
 });

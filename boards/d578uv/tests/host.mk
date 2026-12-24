@@ -20,10 +20,10 @@ d578uvFrontIoTest: $(HERE)d578uvFrontIoTest.c $(HERE)../front_io.h
 run-boards:: d578uvFrontIoTest
 	./d578uvFrontIoTest
 
-# The frequency plans outside the RF chips (rf_plan.h)
+# The frequency plans outside the RF chips (rf_plan.h) and the model line (model_line.h)
 TESTS   += d578uvRfPlanTest
-d578uvRfPlanTest: $(HERE)d578uvRfPlanTest.c $(HERE)../rf_plan.h
-	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
+d578uvRfPlanTest: $(HERE)d578uvRfPlanTest.c $(HERE)../rf_plan.h $(HERE)../model_line.h $(CORE)/ui/fmt.c
+	$(CC) $(CFLAGS) -I$(dir $<).. -I$(ROOT)/hal -Wshadow -DCONFIG_LANG_ES=0 -DCONFIG_LANG_IT=0 -DCONFIG_LANG_FR=0 -DCONFIG_LANG_ZH=0 -o $@ $(filter %.c,$^)
 
 run-boards:: d578uvRfPlanTest
 	./d578uvRfPlanTest
@@ -38,7 +38,7 @@ run-boards:: d578uvToneSynthTest
 
 # The standby: off until the power key is held, the hang and stall checks quiet (power_d578uv.c)
 TESTS   += d578uvPowerTest
-d578uvPowerTest: $(HERE)d578uvPowerTest.c $(HERE)../power_d578uv.c $(CORE)/app/watchdog.c $(CORE)/radio/power_key.c $(wildcard $(HERE)power_stub/*.h)
+d578uvPowerTest: $(HERE)d578uvPowerTest.c $(HERE)../power_d578uv.c $(CORE)/app/watchdog.c $(wildcard $(HERE)power_stub/*.h)
 	$(CC) $(CFLAGS) -I$(dir $<)power_stub -I$(dir $<).. -I$(ROOT)/hal -Wshadow -DCONFIG_CRASH_LOG=1 -o $@ $(filter %.c,$^)
 
 run-boards:: d578uvPowerTest
