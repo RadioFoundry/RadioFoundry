@@ -346,6 +346,11 @@ to a radio it sends (`areaForWrite`):
 | The edit changed keys and the radio has a valid area | The radio's area with only those keys set or removed. Every other key keeps the radio's value |
 | The edit changed keys and the radio has no valid area | The file's area |
 
+With **Keep this radio's name, IDs and boot text** on, the area the table gives goes with the radio-wide P25 and NXDN
+unit IDs set to the radio's own (`keepUnitIds`): a unit ID the radio doesn't hold is removed, and one edited since the
+codeplug was opened or read keeps the edit. When the area has no room for the radio's unit IDs, the area goes as the
+table gives it, and the write dialog says so.
+
 The merge baseline applies only to the radio connection that supplied it. Opening a file or draft clears that
 association. A successful write establishes a new baseline; a different or unknown chip UID clears it.
 

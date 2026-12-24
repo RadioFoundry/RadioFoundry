@@ -12,6 +12,8 @@ import { note } from "../diag.js";
 export const BLOCK = 4096;
 const CMD = 0x1C;
 const OP = { INFO: 0, SUMS: 1, READ: 2, BEGIN: 3, BLOCK: 4, DATA: 5, END: 6, COMMIT: 7, STATUS: 8, ABORT: 9 };
+export { CMD as FAST_CMD, OP as FAST_OP };
+const LOOKS = new Set([OP.INFO, OP.SUMS, OP.READ, OP.STATUS]);	// change nothing: a lost answer is asked for again
 export const REASON = { RANGE: 1, STORAGE: 2, NO_STAGING: 3, STAGE_FULL: 4, STAGE_BUSY: 5, STATE: 6, CRC: 7, STREAM: 8, FLASH: 9, BASE: 10 };
 const WINDOW = 8;		// DATA requests in flight (3.6)
 const FORMAT_LZ4 = 1, FORMAT_BLANK = 2, FORMAT_PATCH = 3;
@@ -64,7 +66,7 @@ export class FastLink {
 	// commit running) is waited out for a few seconds
 	async op(what, payload, { timeout } = {}) {
 		const until = Date.now() + 5000;
-		for (;;) {
+		for (let lost = 0; ;) {
 			this.s.clear();
 			const seq = this.next();
 			const f = frame(CMD, seq, Uint8Array.from(payload));
@@ -75,6 +77,7 @@ export class FastLink {
 			// a radio that went away while it was asked (unplugged, restarted) is a lost connection, as a write to it
 			// would say (link.js SerialStream.write), not a radio that won't answer
 			if (!r && this.s.lost) throw new DOMException("The device has been lost.", "NetworkError");
+			if (!r && LOOKS.has(payload[0]) && lost++ < 1) continue;
 			if (!r) throw new FastError(what, "no answer");
 			if (r.status === 3 && Date.now() < until) {
 				await sleep(20);
