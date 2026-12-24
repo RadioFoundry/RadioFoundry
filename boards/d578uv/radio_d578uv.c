@@ -556,13 +556,14 @@ void d578uv_status_led(uint8_t which, bool on)
 	sr_set(on ? bit : 0, on ? 0 : bit);
 }
 
-// Before the rail comes up: the speaker amplifier muted (its line floats from the reset) and every shift register
-// output off, the receive audio gate among them
+// Before the rail comes up: the speaker amplifier muted (its line floats from the reset) and the shift register's
+// outputs off, the receive audio gate among them, but the Bluetooth module's supply on
 void d578uv_audio_off(void)
 {
 	mcu_pin_out(PIN_SPK_MUTE, true, false);
 	mcu_pin_out(PIN_SR_LATCH, true, false);
-	sr_shift(0);
+	sr = SR_BOOT;
+	sr_shift(sr);
 }
 
 // The standby (power_d578uv.c): every shift register output off
@@ -2372,8 +2373,7 @@ static void init(void)
 	mcu_pin_out(PIN_TX_ENABLE, false, false);
 	mcu_dac_init(0);
 	mcu_pin_out(PIN_RF_SPLIT, false, false);
-	sr = SR_BOOT;
-	sr_shift(sr);
+	sr_shift(sr);	// again with the rail up: whether the register is on it isn't known
 
 	d578uv_bus_init();
 	model = d578uv_model_find((const uint8_t *)MCU_FLASH_START, (uint32_t)(uintptr_t)__app_base - MCU_FLASH_START, model_name);

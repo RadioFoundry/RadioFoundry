@@ -195,7 +195,7 @@ transport instead of SPI.
 | PC0, PC1, PC2 | ADC channels 10, 11, 12 (battery voltage and others) |
 | PD0 | Input with interrupt, acted on only while transmitting: high → PC4 and PE6 on and DAC0 at the power level; low → all off. Most likely the SCT3258 PIO3 slot-timing output, so the PA is keyed per TDMA slot |
 | PA0 | Input, pull-up, read at start-up (power key or wake, unverified) |
-| PA7, PE0 | Outputs switched with the tone generator and on RX/TX changes. PA7 is probably the speaker amplifier enable |
+| PA7, PE0 | Outputs switched with the tone generator and on RX/TX changes. PA7 is the speaker amplifier's mute, high = muted; PE0 is the switched rail |
 | PA1, PC3, PC4, PC13, PD1, PD7, PC7, PE2–PE6 | Outputs; function not identified. PE3–PE5 are turned off in the SCT pass-through mode |
 
 The two PWM outputs (PA6, PB0) are probably the LCD backlight and a tuning voltage; not checked (unverified).
@@ -340,10 +340,11 @@ ends when a USB cable is plugged in, not with the power button ([fota.md](fota.m
 
 ### Start (AT-D578UV)
 
-The mute line of the speaker amplifier (PA7) floats after a reset, so the amplifier can be on when the rail comes up and
-pop. The second-stage bootloader mutes the amplifier in its first step, and the application does so again, with
-every shift register output off, before raising the rail. The gate on side A's RF chip audio (chip 1 GPIO bit 1) stays
-shut through the start, so the RF chips' set-up isn't heard. The first sound opens the gate and turns the amplifier on.
+The mute line of the speaker amplifier (PA7) floats after a reset, so the amplifier can be on when the rail comes up
+and pop. The second-stage bootloader mutes the amplifier in its first step, and the application does so again, with
+the shift register's audio gate shut, before raising the rail. The gate on side A's RF chip audio (chip 1 GPIO bit 1)
+stays shut through the start, so the RF chips' set-up isn't heard. The gate opens for FM audio, beeps and the
+broadcast receiver; the baseband's voice doesn't pass it.
 
 The backlight level is register 8 of the serial device beside the RF chips (chip select PA5). The device ignores the
 level until its registers 9, 3 and F are set, so `aux_start` (`boards/d578uv/front_io.h`) sends the whole set-up once,

@@ -122,12 +122,11 @@ static void usb_attach(void)
 	mcu_pin_out(PIN_USB_PULLUP, true, false);
 }
 
-// The speaker muted and every RF chip deselected (the transmitter is off since safe), then the rail up for the panel's
+// Every RF chip deselected (the transmitter is off and the speaker muted since safe), then the rail up for the panel's
 // backlight. The chips power up idle on it
 static void panel_start(void)
 {
 	mcu_jtag_release();
-	mcu_pin_out(PIN_SPK_MUTE, true, false);
 	mcu_pin_out(PIN_RF_CS0, true, false);
 	mcu_pin_out(PIN_RF_CS1, true, false);
 	mcu_pin_out(PIN_RF_CS2, true, false);

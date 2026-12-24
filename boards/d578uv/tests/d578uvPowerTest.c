@@ -60,12 +60,15 @@ void NVIC_SystemReset(void) { longjmp(left, LEFT_RESET); }
 void vTaskSuspendAll(void) { suspended = true; }
 void board_rf_safe(void) { rf_safe = true; }
 void d578uv_outputs_off(void) { outputs_off = true; }
-void d578uv_audio_off(void) { muted = outputs_off = true; }
+void d578uv_audio_off(void) { muted = true; mute_first = !rail_on; }
 void d578uv_modem_off(void) { modem_off = muted && rail_on; }	// after the mute, before the rail
 void mcu_pin_out(mcu_gpio_t *p, uint16_t pins, bool level, bool od)
 {
 	if (is_pin(p, pins, PIN_SCT_ENABLE)) {	// a build without DMR has no modem_d578uv.c
 		modem_off = !level && muted && rail_on;
+	}
+	if (is_pin(p, pins, PIN_RAIL)) {
+		rail_on = level;
 	}
 }
 void mcu_pin_in(mcu_gpio_t *p, uint16_t pins, mcu_pull_t pull) { }
@@ -167,12 +170,12 @@ static void test_wake(void)
 	CHECK(standby(20000, 900, 60000u) == LEFT_END);
 }
 
-// The speaker amplifier is muted and the audio gates are shut when init() returns: the rail comes up next
+// The audio is off before the rail comes up, which board_init raises after init()
 static void test_start_muted(void)
 {
-	muted = outputs_off = rail_on = false;
+	muted = mute_first = rail_on = false;
 	d578uv_power.init();
-	CHECK(muted && outputs_off && !rail_on);
+	CHECK(muted && mute_first);
 }
 
 int main(void)
