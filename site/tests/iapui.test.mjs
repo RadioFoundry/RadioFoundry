@@ -158,6 +158,19 @@ test("factory update mode: a session without its cable, or with a lost or faulty
 	}
 });
 
+// A reopen the browser refuses because the device went away says so; only a canceled chooser says nothing
+test("factory update mode: a reopen refused for a disconnected device shows why", async () => {
+	const r = route(radio, { reopen: async () => { throw Object.assign(new Error("The device has been disconnected."), { name: "NotFoundError" }); } });
+	r.state.c7.stream = null;
+	const box = r.routes.iapRestoreView(backup(), null, () => {});
+	box.isConnected = true;
+	r.forwards.at(-1).click();
+	await sleep(10);
+	assert.match(box.textContent, /disconnected/i);
+	box.isConnected = false;
+	await sleep(300);
+});
+
 test("factory update mode: on the page, Cancel stops the listening and offers the step again", async () => {
 	const { forwards, calls, routes } = route();
 	const box = routes.iapRestoreView(backup(), null, () => {});
@@ -357,7 +370,7 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	Date.now = () => realNow() + away;
 	t.after(() => { Date.now = realNow; });
 	// as c7000ui.js reopens: the old cable dropped first, then the chooser. The first try finds the port in use, the
-	// second is cancelled, the third takes longer than the whole wait in the chooser
+	// second is canceled, the third takes longer than the whole wait in the chooser
 	let reopens = 0;
 	const named = (name, message) => Object.assign(new Error(message), { name });
 	const { state, routes } = route(two, { cableBanner: () => null, reopen: async () => {
@@ -390,17 +403,59 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	assert.match(box.textContent, /Failed to open serial port/, "why the cable didn't open");
 	assert.doesNotMatch(box.textContent, /cable was disconnected/);
 	assert.doesNotMatch(box.textContent, /did not enter update mode/);
-	// the chooser cancelled: nothing to explain
+	// the chooser canceled: what was wrong still is, and no word about the cancel
 	find(box, "Continue").click();
 	await sleep(500);
-	assert.match(box.textContent, /cable was disconnected/);
-	assert.doesNotMatch(box.textContent, /Failed to open|No port selected/);
+	assert.match(box.textContent, /Failed to open serial port/);
+	assert.doesNotMatch(box.textContent, /cable was disconnected|No port selected/);
 	find(box, "Continue").click();
 	await sleep(1500);
 	assert.doesNotMatch(box.textContent, /did not enter update mode/);
 	assert.doesNotMatch(box.textContent, /cable was disconnected/);
 	// the wait goes on: with the radio still off, the hint about silence comes after its own delay
 	for (let k = 0; k < 120 && !/has not answered/.test(box.textContent); k++) await sleep(100);
+	assert.match(box.textContent, /has not answered/);
+	box.isConnected = false;
+	await sleep(600);
+});
+
+// A cable that stalls while the page waits, even at the end of the wait, shows its own error with Continue, which opens
+// the cable again; never "disconnected", never the end of the wait
+test("both receivers: a cable that stalls during the wait is offered again with its error", { timeout: 40000 }, async (t) => {
+	const two = json("radios.json").radios.find((x) => x.flash?.second && C.boards[x.flash.board]);
+	const sim = await c7000Simulation(C, two.id, 7000, two);
+	const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 200, romWindow: 50, bootTime: 50, ...fakeC7000Options(two, json("flash-boards.json")) });
+	t.after(() => r.stop());
+	const realNow = Date.now;
+	let away = 0;
+	Date.now = () => realNow() + away;
+	t.after(() => { Date.now = realNow; });
+	let reopens = 0;
+	const { state, routes } = route(two, { cableBanner: () => null, reopen: async () => {
+		reopens++;
+		r.stream.fault = null;
+		return (state.c7.stream = r.stream);
+	} });
+	state.c7.stream = r.stream;
+	state.c7.mainPrint = "x";
+	const image = Uint8Array.from({ length: 4096 }, (_, i) => (i * 7 + 1) & 0xFF);
+	state.firmware = { image, source: "a build", manifest: {}, second: { image } };
+	state.c7.decision = { mode: "none" };
+	const box = routes.iapBothView();
+	box.isConnected = true;
+	const find = (el, label) => (el.tagName === "BUTTON" && el.textContent === label ? el : el.children?.map((c) => (c instanceof El ? find(c, label) : null)).find(Boolean));
+	find(box, "Install").click();
+	await sleep(0);
+	answer("Install Anyway");
+	await sleep(300);
+	away = 200000;	// the wait is over by the time the stall is seen
+	r.stream.fault = new Error("writes to the cable stalled");
+	for (let k = 0; k < 50 && !find(box, "Continue"); k++) await sleep(100);
+	assert.match(box.textContent, /writes to the cable stalled/);
+	assert.doesNotMatch(box.textContent, /cable was disconnected|did not enter update mode/);
+	find(box, "Continue").click();
+	for (let k = 0; k < 120 && !/has not answered/.test(box.textContent); k++) await sleep(100);
+	assert.equal(reopens, 1);
 	assert.match(box.textContent, /has not answered/);
 	box.isConnected = false;
 	await sleep(600);

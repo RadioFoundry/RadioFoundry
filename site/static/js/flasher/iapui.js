@@ -559,7 +559,7 @@ export function makeStockRoutes(host) {
 				};
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
-					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
+					// a cable the wait can't use comes first: its own notice, never the end of the wait
 					if (!usable(c.stream)) {
 						// pulled out, stalled, or dropped by a reopen that failed: only the user's click may open the port
 						// again. Unplugged says so; anything else shows its own error, with the same Continue
@@ -585,14 +585,16 @@ export function makeStockRoutes(host) {
 							unread = missed = 0;	// another cable, maybe
 							say(null);
 						} catch (e) {
-							diag.note("update mode wait: cable not opened", { error: ctx.errorText(e) });
+							diag.note("update mode wait: cable not opened", { error: `${e?.name}: ${e?.message}` });
 							said = null;
-							if (!noDeviceChosen(e)) reopenError = errorNotice(ctx.errorText(e));	// a cancelled chooser needs no word
+							// a canceled chooser changes nothing: what was wrong before still is
+							reopenError = noDeviceChosen(e) ? why : errorNotice(ctx.errorText(e));
 						} finally {
 							until = Date.now() + LISTEN_MS;	// the time on the notice and in the port chooser doesn't count
 						}
 						continue;
 					}
+					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
 					let um = null;
 					try {
 						um = await loader.probe(1500, 0, { hunt: true });
@@ -600,7 +602,7 @@ export function makeStockRoutes(host) {
 						// a port whose device went away refuses writes before its reading ends (link.js SerialStream); a
 						// cable dropped or stalled meanwhile is offered again above
 						if (e?.name !== "NetworkError" && usable(c.stream)) throw e;
-						diag.note("update mode wait: probe failed", { error: ctx.errorText(e) });
+						diag.note("update mode wait: probe failed", { error: `${e?.name}: ${e?.message}` });
 						if (c.stream && e?.name === "NetworkError") c.stream.lost = true;
 						continue;
 					}
@@ -817,7 +819,7 @@ export function makeStockRoutes(host) {
 				} catch (e) {
 					if (S().c7 !== c || !box.isConnected) return;
 					careful.hidden = true;
-					fill(status, e?.name === "NotFoundError" ? null : errorNotice(ctx.errorText(e)));
+					fill(status, noDeviceChosen(e) ? null : errorNotice(ctx.errorText(e)));
 					go.disabled = false;
 					S().forward(button(t("flash.c7.write.again"), () => run(), { primary: true }));
 					return;
