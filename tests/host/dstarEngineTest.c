@@ -439,10 +439,14 @@ static void test_kerchunk(void)
 	CHECK(r[0].e.rx.late_hold != 0 && r[0].e.rx.inv_hold != 0 && r[0].e.own_recent, "holds after a transmission: %u %u",
 	      r[0].e.rx.late_hold, r[0].e.rx.inv_hold);
 	CHECK(r[1].e.rx.late_hold == 0 && r[1].e.rx.inv_hold == 0, "no hold at the receiver");
-	prov[0].now_us += 2000000u;
 	{
 		static const uint8_t quiet[4];
 
+		// a chunk whose symbols were received before the transmission was cleared (a provider hands them on late)
+		prov[0].now_us -= 50000u;
+		deliver(&prov[0], quiet, 16);
+		CHECK(r[0].e.rx.late_hold != 0 && r[0].e.rx.inv_hold != 0 && r[0].e.own_recent, "holds after an early chunk");
+		prov[0].now_us += 2050000u;
 		deliver(&prov[0], quiet, 16);
 	}
 	CHECK(r[0].e.rx.late_hold == 0 && r[0].e.rx.inv_hold == 0 && !r[0].e.own_recent, "holds 2 s later: %u %u",

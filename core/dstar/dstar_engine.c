@@ -106,7 +106,9 @@ static void rx_stream(const air_chunk_t *c, void *ctx)
 	if (e->own_recent) {
 		// How long ago our transmission ended, by the provider's clock: the deframer's holds count bits, and none
 		// come while the channel is squelched
-		uint32_t bits = (uint32_t)(c->t_us - e->own_end_us) / (1000000u / 4800u);
+		// (a chunk's time is its first symbol's, which can lie before the moment the transmission was cleared)
+		int32_t us = (int32_t)(c->t_us - e->own_end_us);
+		uint32_t bits = us > 0 ? (uint32_t)us / (1000000u / 4800u) : 0;
 
 		dstar_rx_hold_cap(&e->rx, (uint16_t)(bits < DSTAR_OWN_TAIL_BITS ? DSTAR_OWN_TAIL_BITS - bits : 0),
 				  (uint16_t)(bits < DSTAR_OWN_END_BITS ? DSTAR_OWN_END_BITS - bits : 0));
