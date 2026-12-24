@@ -144,8 +144,9 @@ static void startup_task(void *arg)
 	written = tftp_codeplug_resume() || written;	// and a TFTP codeplug write's commit (before the codeplug is read)
 #endif
 	settings_init();
+	// The set brightness now, not at the UI task's start: the radio's set-up can take seconds
+	board.display->set_backlight((uint8_t)ui_svc_setting_get(UI_SET_BRIGHTNESS));
 	settings_t *cp = settings_begin();
-	board.display->set_backlight(cp->brightness);	// now, not at the UI task's start: the radio's set-up can take seconds
 	if (written) {
 		cp->cp_flags &= (uint8_t)~SETTINGS_CP_ACCEPTED;	// "Use anyway" was for the codeplug replaced
 	}

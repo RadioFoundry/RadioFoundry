@@ -87,6 +87,7 @@ void input_start(void) { step(INPUT_TASK); }
 void ui_start(void) { step(UI); }
 
 settings_t *settings_begin(void) { return &set; }
+int32_t ui_svc_setting_get(uint8_t id) { return id == UI_SET_BRIGHTNESS ? set.brightness : -1; }
 void settings_end(uint32_t now_ms) { (void)now_ms; }
 bool settings_flush(void) { dirty = false; return true; }
 void settings_poll(uint32_t now_ms) { (void)now_ms; dirty = false; }
