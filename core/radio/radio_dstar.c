@@ -95,16 +95,6 @@ static bool blank(const char *f, size_t n)
 	return true;
 }
 
-// An on-air field as a string: trailing spaces dropped, bytes outside printable ASCII shown as '?'
-static void text(char *out, const char *f, size_t n)
-{
-	while (n > 0 && (f[n - 1] == ' ' || f[n - 1] == '\0'))
-		n--;
-	for (size_t i = 0; i < n; i++)
-		out[i] = f[i] >= 0x20 && f[i] < 0x7F ? f[i] : '?';
-	out[n] = '\0';
-}
-
 // The UR in force: the one-transmission command, else the for-now choice, else the channel's
 static const char *ur_now(const radio_dstar_run_t *r, uint8_t *mode)
 {
@@ -398,15 +388,15 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 				n.flags = ev.rx.from_slow ? n.flags | RADIO_DSTAR_LATE : n.flags & (uint8_t)~RADIO_DSTAR_LATE;
 				if (ev.rx.h.flag[0] & DSTAR_FLAG1_DATA)
 					n.flags |= RADIO_DSTAR_DATA;
-				text(h.my, ev.rx.h.my, RADIO_DSTAR_CALL);
-				text(h.suffix, ev.rx.h.suffix, RADIO_DSTAR_SUFFIX);
-				text(h.ur, ev.rx.h.ur, RADIO_DSTAR_CALL);
-				text(h.rpt1, ev.rx.h.rpt1, RADIO_DSTAR_CALL);
-				text(h.rpt2, ev.rx.h.rpt2, RADIO_DSTAR_CALL);
+				dstar_field_text(h.my, ev.rx.h.my, RADIO_DSTAR_CALL);
+				dstar_field_text(h.suffix, ev.rx.h.suffix, RADIO_DSTAR_SUFFIX);
+				dstar_field_text(h.ur, ev.rx.h.ur, RADIO_DSTAR_CALL);
+				dstar_field_text(h.rpt1, ev.rx.h.rpt1, RADIO_DSTAR_CALL);
+				dstar_field_text(h.rpt2, ev.rx.h.rpt2, RADIO_DSTAR_CALL);
 				n.repeater = (ev.rx.h.flag[0] & DSTAR_FLAG1_REPEATER) != 0;
 			}
 			if (ev.rx.has_msg)
-				text(h.msg, ev.rx.msg, RADIO_DSTAR_MSG);
+				dstar_field_text(h.msg, ev.rx.msg, RADIO_DSTAR_MSG);
 			if (memcmp(&h, &heard, sizeof h) != 0) {
 				heard = h;
 				heard_gen++;
@@ -432,7 +422,7 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 	if (heard.my[0] != '\0') {
 		char my[RADIO_DSTAR_CALL + 1];
 
-		text(my, cfg.tx.my, RADIO_DSTAR_CALL);
+		dstar_field_text(my, cfg.tx.my, RADIO_DSTAR_CALL);
 		n.own = strcmp(heard.my, my) == 0;
 	}
 	n.heard_gen = heard_gen;
@@ -453,11 +443,11 @@ void radio_dstar_sends(radio_dstar_sends_t *out)
 	dstar_engine_cfg_t cfg;
 
 	config(&cfg);
-	text(out->my, cfg.tx.my, RADIO_DSTAR_CALL);
-	text(out->suffix, cfg.tx.suffix, RADIO_DSTAR_SUFFIX);
-	text(out->ur, cfg.tx.ur, RADIO_DSTAR_CALL);
-	text(out->rpt1, cfg.tx.rpt1, RADIO_DSTAR_CALL);
-	text(out->rpt2, cfg.tx.rpt2, RADIO_DSTAR_CALL);
+	dstar_field_text(out->my, cfg.tx.my, RADIO_DSTAR_CALL);
+	dstar_field_text(out->suffix, cfg.tx.suffix, RADIO_DSTAR_SUFFIX);
+	dstar_field_text(out->ur, cfg.tx.ur, RADIO_DSTAR_CALL);
+	dstar_field_text(out->rpt1, cfg.tx.rpt1, RADIO_DSTAR_CALL);
+	dstar_field_text(out->rpt2, cfg.tx.rpt2, RADIO_DSTAR_CALL);
 }
 
 // ── UR chosen on the radio ──
