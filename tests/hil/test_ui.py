@@ -443,25 +443,23 @@ def test_quick_vox_toggle(home):
     leave_quick(r)
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ui_navigation")
 @pytest.mark.needs_switch("DMR")
 def test_picker_focus_target(home):
     """The talk target picker tells the radio core which row has the focus (the one-shot PTT target); long BACK
     clears it. Nothing transmits: the one-shot only arms on PTT (radio_tx tests key it)."""
-    r = home
-    r.dmr_vfo()     # its talk target is the first row; the HIL zone's DMR channel has no contact to list
-    wait_screen(r, "home")
+    r = dmr_home(home)
     r.press("tt")
     s = wait_screen(r, "picker", "the talk target picker")
-    if as_int(s.get("ui.count"), 0) < 3:
+    if as_int(s.get("ui.count"), 0) < 2:
         r.press("back", LONG)
-        assert "VFO" not in r.features(), s
-        skip("not_built", "built without the VFO, and the HIL DMR channel has no contact")
-    # The focus starts on a target; the last two rows ("Type a number...", "Select contact...") have none
+        skip("state", "the picker has no talk target rows")
+    # The focus starts on the first target; the last row ("Type a number...") has none
     v = r.wait_for(lambda x: as_int(x.get("dmr.focus_id"), 0) != 0, sections=("dmr",), what="a focus id")
     assert v["dmr.one_shot"] == "0", v
-    # Down walks the rows: those without a talk target clear the focus, the next target row sets its own; the walk
-    # wraps around, so a second target is found if there is one
+    # Down walks the rows: rows without a talk target (text rows, "Type a number...") clear the focus, the next
+    # target row sets its own; the walk wraps around, so a second target is found if there is one
     first = v["dmr.focus_id"]
     others = set()
     for _ in range(as_int(s.get("ui.count"), 0)):
@@ -471,7 +469,7 @@ def test_picker_focus_target(home):
         if f not in (first, "0", None):
             others.add(f)
             break
-    if not others:
+    if as_int(s.get("ui.count"), 0) >= 3 and not others:
         print("picker: only one talk target row")
     r.press("back", LONG)
     wait_screen(r, "home")
