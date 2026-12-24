@@ -1094,7 +1094,6 @@ static int check_uplink_emb(int from, uint8_t cc, uint8_t lcs[][9], int max)
 	return n;
 }
 
-// A-3: B-F carry a correct EMB and the call's embedded LC; a talker alias block heard goes up in the next superframe
 // The end of a transmission is taken when the bursts heard have filled the event queue
 static void test_tx_done_queue_full(void)
 {
@@ -1122,6 +1121,7 @@ static void test_tx_done_queue_full(void)
 	CHECK(count_out(MMDVM_DMR_DATA2) != before);
 }
 
+// A-3: B-F carry a correct EMB and the call's embedded LC; a talker alias block heard goes up in the next superframe
 static void test_uplink_emb(void)
 {
 	static const uint8_t TA[9] = { 0x04, 0x00, 0x51, 0x50, 0x55, 0x4C, 0x53, 0x45, 0x00 };	// FLCO 4, "PULSE"

@@ -434,11 +434,12 @@ static void test_rf(void)
 	c.rfTrapGapS = 0;
 	snmp_agent_set_config(&c);
 	for (int busy = 0; busy < 2; busy++) {
-		now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
+		now_ms += 3600000;	// past the notifications' own limit
 		air_poll();
 		from_air(9990009, q, qn);
 		air_poll();
 		CHECK(air_dst == 9990009);
+		snmp_agent_stats(&s0);
 		int sent = air_sent, gap = (int)SNMP_RF_ANSWER_GAP_MS(air_len);
 		air_busy = busy != 0;
 		snmp_agent_test_trap();
@@ -446,7 +447,8 @@ static void test_rf(void)
 			now_ms += 100;
 			snmp_agent_poll(now_ms);
 		}
-		CHECK(air_sent == sent + !busy);
+		snmp_agent_stats(&s1);
+		CHECK(air_sent == sent + !busy && s1.traps_rf == s0.traps_rf + 1 && s1.rf_dropped == s0.rf_dropped + busy);
 		air_busy = false;
 		sent = air_sent;
 		now_ms += (uint32_t)gap - 2600u;
