@@ -14,7 +14,7 @@
 
 import { be32, concat, crc32, le32, sleep, u32le } from "./bytes.js";
 import { decodeBlock } from "./lz4.js";
-import { CMD, CableError, Link, LinkError, crc16 } from "./link.js";
+import { CMD, CableError, Link, LinkError, crc16, moreData } from "./link.js";
 import * as protect from "./protect.js";
 import { isRadioUsb } from "./adapter.js";
 
@@ -387,7 +387,7 @@ export class Stub {
 				await bad(e.message, !e.message.includes("no or malformed"));
 			}
 		}
-		this.log(`link check: ${moved >> 10} KB both ways in ${((Date.now() - t0) / 1000).toFixed(1)} s, every frame intact`);
+		this.log(`link check: ${moved >> 10} KB both ways in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${lost ? "one frame sent again" : "every frame intact"}`);
 	}
 
 	// After an install stopped mid-write: the loader still runs from RAM. Let it finish what it was doing, drop what came
@@ -426,7 +426,7 @@ export class Stub {
 
 	async readExact(n, timeout) {
 		const until = Date.now() + timeout;
-		while (this.s.buf.length < n && Date.now() < until) await sleep(1);
+		while (this.s.buf.length < n && Date.now() < until) await moreData(this.s);
 		return this.s.take(Math.min(n, this.s.buf.length));
 	}
 

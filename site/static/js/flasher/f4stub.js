@@ -22,6 +22,7 @@ import { be32, concat, crc32, equal, fromHex, sleep, toHex, u32le } from "./byte
 import { FrameError, OK, Stub, StubError, refusal, unpack } from "./stub.js";
 import * as protect from "./protect.js";
 import { nandSize } from "./nandparts.js";
+import { SHORT_REPLY, isRadioUsb } from "./adapter.js";
 
 export const BLOCK = 4096, FLASH_BASE = 0x08000000, APP_BASE = 0x0800C000, STUB_RUN = 0x20000000;
 export const F4_MAGIC = 0x46345342;	// 'F4SB': ERASE, XERASE and RESET carry it (the STM32F4 stub)
@@ -40,6 +41,8 @@ export const SREG_VERSION = 5, SREG_LEN = 256, SREG_COUNT = 3;	// the SPI flash'
 const SUM_MAX = 800, READ_PACK = 8, ERASE_TIMEOUT = 6000, READ_RETRIES = 8;
 // after a read that needed retries: blocks per SUMS request, and how often wrong blocks are read again
 const CHECK_BLOCKS = 64, READ_CHECKS = 3;
+// On the radio's own USB port (adapter.js SHORT_REPLY): bytes per PEEK and blocks per SUMS
+const PIECE = SHORT_REPLY, SUM_PIECE = 96;
 // SUMS time a 4 KB block, ms: the internal flash, an SPI flash (about 0.5 MB/s), a bit-banged SPI NAND (a layout 2
 // record; READ measured about 36 ms a block, SUMS loads each page twice)
 const SUM_MS = { internal: 10, spi: 20, nand: 100 };
@@ -353,7 +356,7 @@ export class F4Stub extends Stub {
 	async blockSums(addr, count, mem = MEM_INTERNAL) {
 		const out = [];
 		while (count > 0) {
-			const k = Math.min(count, SUM_MAX);
+			const k = Math.min(count, this.ownUsb() ? SUM_PIECE : SUM_MAX);
 			const ms = mem === MEM_INTERNAL ? SUM_MS.internal : this.info?.record?.[1] === 2 ? SUM_MS.nand : SUM_MS.spi;
 			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * ms });
 			if (r.length !== 5 * k) throw new StubError(`SUMS reply is ${r.length} bytes, wanted ${5 * k}`);
@@ -379,7 +382,7 @@ export class F4Stub extends Stub {
 
 	// One READ request of `count` blocks from addr, streamed: yields {block, wire} per block, each checked by CRC
 	// (FrameError when a record is malformed or a block doesn't match). readBlocks and linkBlocks read through it
-	// (f4stub.py blocks). lz4: compressed where the stub offers it (never for the link check, which counts full frames)
+	// (f4stub.py blocks). lz4: compressed where the stub offers it (not for the link check over a cable, which counts full frames)
 	async *streamBlocks(addr, count, mem = MEM_INTERNAL, { lz4 = false } = {}) {
 		this.s.clear();
 		const payload = concat(be32(addr), new Uint8Array([count, lz4 ? 1 : 0]), memByte(mem));
@@ -398,8 +401,23 @@ export class F4Stub extends Stub {
 	// checkLink's read: blocks of the bootloader (never erased, so full blocks on a rerun too), streamed (READ), each
 	// checked by CRC. Resolves the bytes they took on the cable
 	async linkBlocks(count) {
+		const n = Math.min(count, (this.appBase - FLASH_BASE) / BLOCK);
+		if (this.ownUsb()) {
+			// USB checks its own packets: what counts there is that the radio's data comes through (readPieces)
+			const out = new Uint8Array(n * BLOCK);
+			let sums;
+			try {
+				await this.readPieces(out, FLASH_BASE);
+				sums = await this.blockSums(FLASH_BASE, n);
+			} catch (e) {
+				if (e.transport) throw new FrameError(e.message);	// checkLink's answer to a link that fails
+				throw e;
+			}
+			if (sums.some(({ crc }, i) => crc32(out.subarray(i * BLOCK, (i + 1) * BLOCK)) !== crc)) throw new FrameError("a block does not match the radio's CRC");
+			return out.length;
+		}
 		let moved = 0;
-		for await (const { wire } of this.streamBlocks(FLASH_BASE, Math.min(count, (this.appBase - FLASH_BASE) / BLOCK))) moved += wire;
+		for await (const { wire } of this.streamBlocks(FLASH_BASE, n)) moved += wire;
 		return moved;
 	}
 
@@ -489,13 +507,33 @@ export class F4Stub extends Stub {
 		return out;
 	}
 
-	// READ requests into out; true when any of them had to be asked again. A host can lose bytes of a reply: only
-	// failures with no block between them count against the retries. The log line says whether the missing bytes came
-	// late and whether the serial port reported errors
+	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
+
+	// out from addr in the internal flash, in short PEEKs, one at a time (PIECE)
+	async readPieces(out, addr, { progress = () => {}, signal } = {}) {
+		for (let o = 0; o < out.length; o += PIECE) {
+			if (signal?.aborted) throw new StubError("stopped");
+			const n = Math.min(PIECE, out.length - o);
+			const r = await this.peek(addr + o, n);
+			if (r.length !== n) throw new StubError(`PEEK reply is ${r.length} bytes, wanted ${n}`);
+			out.set(r, o);
+			progress(o + n, out.length);
+		}
+	}
+
+	// READ requests into out; true when any of them had to be asked again. On the radio's own USB port one reply cut
+	// short is enough: every later read of the internal flash in this session goes in pieces. Only failures with no block between
+	// them count against the retries. The log line says whether the missing bytes came late and whether the serial port
+	// reported errors
 	async readBlocks(out, addr, { mem, progress = () => {}, signal }) {
 		const n = out.length;
 		let a = addr, fails = 0, pack = READ_PACK, retried = false;
 		while (a < addr + n) {
+			if (this.pieces && mem === MEM_INTERNAL) {
+				const from = a - addr;
+				await this.readPieces(out.subarray(from), a, { progress: (d) => progress(from + d, n), signal });
+				return true;	// the caller checks the CRCs
+			}
 			if (signal?.aborted) throw new StubError("stopped");
 			const count = Math.min(pack, (addr + n - a) / BLOCK);
 			const errors = this.s.lineErrors || 0;
@@ -516,6 +554,7 @@ export class F4Stub extends Stub {
 				const seen = `${(this.s.received || 0) - had} bytes came after, ${(this.s.lineErrors || 0) - errors} serial errors`;
 				if (++fails > READ_RETRIES) throw new StubError(`${hex8(a)}: no clean read after ${fails} tries (${e.message}; ${seen})`);
 				this.log(`${hex8(a)}: ${e.message}, reading again (${seen})`);
+				if (this.ownUsb()) this.pieces = true;
 			}
 		}
 		return retried;

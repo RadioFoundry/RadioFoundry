@@ -863,6 +863,38 @@ test("big reads: 32 KB from RadioFoundry, and whatever an older build gives (204
 	assert.deepEqual(r.data, radio.spi.subarray(0x1000, 0x11000));
 });
 
+// adapter.js SHORT_REPLY: what a reply has past the 1024 bytes of the port's input queue, where every 0xFF takes two, is lost
+test("the radio's own USB port in a browser that cuts long replies: codeplug and flash reads go on in short ones", async () => {
+	const { radio } = await simulated("rfoundry");
+	const cut = (info) => {
+		const s = radio.serialStream(), write = s.write.bind(s);
+		s.port = { getInfo: () => info };
+		s.lens = [];
+		s.write = async (f) => {
+			s.clear();
+			await write(f);
+			if (f[0] === 0x52) s.lens.push((f[6] << 8) | f[7]);
+			let k = 0;
+			for (let room = 1024; k < s.buf.length && (room -= s.buf[k] === 0xFF ? 2 : 1) >= 0;) k++;
+			s.buf = s.buf.slice(0, k);
+		};
+		return s;
+	};
+	radio.spi.fill(0xFF, 0x3000, 0x5000);
+	const s = cut({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }), link = new Link(s, { timeout: 50 });
+	const r = await link.cpsDump(1, 0, 0x10000);
+	assert.ok(r.complete);
+	assert.deepEqual(r.data, radio.spi.subarray(0, 0x10000));
+	assert.equal(s.lens.filter((n) => n > 480).length, 1, "one long read, then short ones");
+	assert.deepEqual(await link.readMem(0x08000000, 0x3000), radio.flash.slice(0, 0x3000));
+	// the end of the memory: what is there, then a refusal, as with long reads
+	assert.equal(await link.cpsRead(1, radio.spi.length, 4096), null);
+	// a cable has no such limit here: long reads are asked for again as they are
+	const c = cut({ usbVendorId: 0x0403, usbProductId: 0x6001 });
+	await assert.rejects(new Link(c, { timeout: 5 }).cpsRead(1, 0, 4096, 1));
+	assert.deepEqual(c.lens, [4096]);
+});
+
 test("merge on a radio without a codec, then restore stock from the bundle's stock file", async () => {
 	const { sim, radio } = await simulated("rfoundry-nocodec");
 	radio.flash.fill(0xFF, 0x60000, 0x100000);		// no codec anywhere

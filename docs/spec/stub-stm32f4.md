@@ -379,8 +379,16 @@ refused with BADOP once its checksum checked out) and streams reads of the bootl
 blocks on a rerun too) back, each checked by CRC-32: two rounds or 256 KB on the cable, whichever is more, but never
 past 5 s once the first round is done. A damaged frame either way, a CRC that doesn't match or more than one lost
 reply stops the install with nothing erased or written, and the message names the cable: plug the radio straight into
-the computer, with no USB extension cable or hub. The check is shared with the HR_C7000 stub (`stubtool.check_link`,
+the computer, with no USB extension cable or hub. On the radio's own USB port the web flasher
+reads in short replies instead (below). The check is shared with the HR_C7000 stub (`stubtool.check_link`,
 `stub.js` `checkLink`).
+
+**Short replies.** A browser on macOS opens a serial port so that a received 0xFF is stored as two bytes, and the port's
+input queue holds 1024 bytes. When a reply fills the queue, the rest of the reply is lost, whether or not it is
+compressed. On the radio's own USB port the web flasher therefore asks for at most 96 blocks per SUMS and does the link
+check with PEEKs of 480 bytes, one at a time, and checks each block against SUMS. A read of the internal
+flash starts with READ, and changes to such PEEKs for the rest of the session after the first reply cut short. PEEK
+doesn't reach the SPI flash, so READ goes on there. Reads from RadioFoundry itself follow the same rule (`link.js` `cpsRead`, `readMem`).
 
 **Carrying on.** The stub runs from RAM and holds the power latch, and a lost link doesn't reset the stub, so a link
 fault after the first erase is not the end. The host reconnects (HELLO, or the port that came back) and runs the same
