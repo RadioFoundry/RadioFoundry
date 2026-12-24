@@ -741,14 +741,22 @@ The same test at 15 and 30 Hz on a quiet channel, with a corrected receive level
 All of these repeater runs are from builds that also correct how the repeater's receiver settles after its own burst,
 and they hold only with that correction.
 
-RadioFoundry takes 30 Hz in DMR: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about as few frames
-as at 15 Hz. These are set-up A's, on a DM-32UV. Set-up B (8.10) switches the word with each burst: B027 (120 Hz) right before the
-switch to transmit and B03F (15 Hz) right before the switch to receive. With B027 its DMR transmit had less modulation
-error on one DM-32UV and one DM-36 (user). What it receives with B027 isn't measured, so receive keeps B03F, and the
-switch itself is untested on set-up B, in transmit and as a repeater. A P25, NXDN or YSF session has 7E=B03F (15 Hz) on
-both set-ups, in transmit too: those modes send continuously, and
-their transmit path (8.11) was measured with it. 0x7E doesn't read back as written: bits 10:6 vary from read to read
-(B037 reads B7F7 or B337), so on set-up A a session's end writes the DMR word again, not the one read before it.
+Switched with each burst (7E=B027 before the switch to transmit, B03F before the switch to receive), the filter is no
+better than at 30 Hz throughout. DM-32UV as an encrypted repeater on one frequency, 24 strong calls a version on UHF and
+VHF, both slots:
+
+| | B03F / B027 with each burst | B037 (30 Hz) throughout |
+|---|---|---|
+| Voice frames lost, of 4,896 | 28 | 3 |
+| Bit errors, all | 3,629 | 2,587 |
+| Frames lost a weak call (-92 to -95 dBm), median | 30.5 | 24 |
+
+RadioFoundry takes 30 Hz in DMR on both set-ups: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about
+as few frames as at 15 Hz. All of these figures are set-up A's, on a DM-32UV. On set-up B (8.10) DMR transmit had less
+modulation error at 120 Hz than at 15 Hz on one DM-32UV and one DM-36 (user); 30 Hz is untested there, in transmit, in
+receive and as a repeater. A P25, NXDN or YSF session has 7E=B03F (15 Hz) on both set-ups, in transmit too: those modes
+send continuously, and their transmit path (8.11) was measured with it. 0x7E doesn't read back as written: bits 10:6 vary
+from read to read (B037 reads B7F7 or B337), so a session's end writes the DMR word again, not the one read before it.
 
 Any change to these registers needs the repeater runs in [dmr-bench.md](../testing/dmr-bench.md#5-hotspot-and-sfr).
 

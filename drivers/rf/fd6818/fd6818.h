@@ -56,9 +56,6 @@ typedef struct {
 	const fd6818_regval_t *burst_tx;
 	uint16_t burst_tx_n;
 	uint16_t bw_fm_25k, bw_fm_12k5, bw_dmr;	// 0x43 values
-	// 0x7E (the DC filters) in our own DMR bursts and in receive, switched with each burst; dc_burst 0: the DMR table's
-	// word stays. A P25 or NXDN session keeps dc_rx
-	uint16_t dc_burst, dc_rx;
 	uint32_t park_10hz;			// where post_init leaves the synthesizer, 0 if it doesn't tune
 	// fd6818_rx_sleep's 0x37 words: asleep in FM, asleep in DMR, awake. 0 = the default's (0x1D11, 0x1D00, then
 	// 0x1F1F and 0x1F0F)
@@ -79,6 +76,7 @@ typedef struct {
 	uint16_t bw_c4fm, bw_air;
 	const fd6818_regval_t *air;
 	uint8_t air_n;
+	uint16_t dc_air;			// 0x7E in every such session, FD6818_DC_30HZ after it; 0 = the DMR table's stays
 } fd6818_variant_t;
 
 extern const fd6818_variant_t fd6818_variant_default;
@@ -141,6 +139,12 @@ typedef struct {
 #define FD6818_REG_AF		0x47	// AF output: 0x6042 = muted in FM, FD6818_AF_FM / FD6818_AF_AM below
 #define FD6818_REG_VOLUME	0x48
 #define FD6818_REG_DC_FILTER	0x7E	// the DC filters; bits 10:6 don't read back as written (hardware-dm32.md 8.2)
+// 0x7E in the digital modes, bits 5:3 the TX DC filter. DMR takes 30 Hz: at 15 Hz every burst's key-up step was still
+// settling 4-7 ms in and flipped bits of its first voice frame, and at 60 and 120 Hz a repeater lost symbols early in
+// the burst it heard after each of ours. Switching it with each burst also lost more there than 30 Hz throughout. P25,
+// NXDN and YSF are continuous and take 15 Hz, with which their transmit path was measured (hardware-dm32.md 8.2)
+#define FD6818_DC_30HZ		0xB037u
+#define FD6818_DC_15HZ		0xB03Fu
 #define FD6818_REG_AM_4A	0x4A	// FD6818_AM_4A in AM, else the variant's init word (if any); meaning not known
 #define FD6818_REG_AFC		0x73
 #define FD6818_AFC_OFF		0x0010u	// 0x73 bit 4: the AFC off

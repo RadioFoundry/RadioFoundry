@@ -53,16 +53,11 @@ static const regval_t fm_table[] = {
 #endif
 _Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
 
-// 0x7E in DMR, bits 5:3 the TX DC filter at 30 Hz (110): at 15 Hz (111) every burst's key-up step was still settling
-// 4-7 ms in and flipped bits of its first voice frame; bypassed (000) the modem's DC went on air; at 60 and 120
-// Hz a repeater lost symbols early in the burst it heard after each of ours (hardware-dm32.md 8.2)
-#define DMR_7E		0xB037u
-
 static const regval_t dmr_table[] = {
 	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x73, AFC_ON },
 	{ 0x48, 0xBBB0 | FD6818_DMR_AF_LEVEL },
-	{ 0x7E, DMR_7E }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
-	{ 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
+	{ 0x7E, FD6818_DC_30HZ }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 },
+	{ 0x32, 0x0244 }, { 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
 };
 
 // 8.3 band select: first row whose threshold the frequency reaches (10 Hz units)
@@ -103,8 +98,6 @@ static const fd6818_rx_band_t rx_band_default[] = {
 
 static const regval_t rx_default[] = { { 0x30, FD6818_STATE_RX } };
 static const regval_t tx_default[] = { { 0x30, FD6818_STATE_TX } };
-// P25 and NXDN: the TX DC filter back at 15 Hz. They are continuous, and their transmit path was measured with it
-static const fd6818_regval_t air_default[] = { { 0x7E, 0xB03F } };
 static const regval_t fm_tx_prepare_default[] = { { 0x3F, 0x0000 }, { 0x40, 0x34EA }, { 0x37, 0x1D0F } };
 
 const fd6818_variant_t fd6818_variant_default = {
@@ -120,7 +113,7 @@ const fd6818_variant_t fd6818_variant_default = {
 	.park_10hz = 14400000u,
 	.r40_tx = 0x3400u,
 	.rx_band = rx_band_default, .rx_band_n = (uint8_t)TBL_N(rx_band_default),
-	.air = air_default, .air_n = TBL_N(air_default),
+	.dc_air = FD6818_DC_15HZ,
 };
 
 const fd6818_rx_band_t *fd6818_rx_band(const fd6818_variant_t *v, uint32_t freq_10hz)
@@ -349,28 +342,15 @@ void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg)
 	fd6818_write(dev, FD6818_REG_BANDWIDTH, bw_reg);
 }
 
-#if CONFIG_AIR
-// A register's word in the variant's DMR table, none = where the table doesn't write it
-static uint16_t dmr_word(const fd6818_variant_t *v, uint8_t reg, uint16_t none)
-{
-	for (uint16_t i = 0; i < v->dmr_n; i++) {
-		if (v->dmr[i].reg == reg) {
-			none = v->dmr[i].val;
-		}
-	}
-	return none;
-}
-#endif
-
 void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
 {
 #if CONFIG_AIR
 	const fd6818_variant_t *v = dev->variant;
 	bool on = air > FD6818_AIR_PLAIN, was = dev->air > FD6818_AIR_PLAIN;
-	bool opens = air != FD6818_AIR_OFF && dev->air == FD6818_AIR_OFF;
+	bool open = air != FD6818_AIR_OFF, was_open = dev->air != FD6818_AIR_OFF;
 	dev->air = (uint8_t)air;
-	if (opens && v->dc_burst != 0u) {	// the last DMR burst can still be on air: its end no longer writes it (burst_dc)
-		fd6818_write(dev, FD6818_REG_DC_FILTER, v->dc_rx);
+	if (open != was_open && v->dc_air != 0u) {
+		fd6818_write(dev, FD6818_REG_DC_FILTER, open ? v->dc_air : FD6818_DC_30HZ);
 	}
 	if (on == was) {
 		return;
@@ -379,11 +359,7 @@ void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
 		if (on) {
 			dev->air_saved[i] = fd6818_read(dev, v->air[i].reg);
 		}
-		uint16_t back = dev->air_saved[i];
-		if (v->air[i].reg == FD6818_REG_DC_FILTER) {
-			back = dmr_word(v, FD6818_REG_DC_FILTER, back);	// it doesn't read back as written
-		}
-		fd6818_write(dev, v->air[i].reg, on ? v->air[i].val : back);
+		fd6818_write(dev, v->air[i].reg, on ? v->air[i].val : dev->air_saved[i]);
 	}
 #else
 	(void)dev;
@@ -702,26 +678,10 @@ void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t mode)
 	}
 }
 
-// The variant's 0x7E for the burst's direction. P25 and NXDN are sent through the same switch and keep dc_rx, which their
-// transmit path was measured with
-static void burst_dc(fd6818_t *dev, bool tx)
-{
-	const fd6818_variant_t *v = dev->variant;
-#if CONFIG_AIR
-	if (dev->air != FD6818_AIR_OFF) {
-		return;
-	}
-#endif
-	if (v->dc_burst != 0u) {
-		fd6818_write(dev, FD6818_REG_DC_FILTER, tx ? v->dc_burst : v->dc_rx);
-	}
-}
-
 void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw)
 {
 	const fd6818_variant_t *v = dev->variant;
 	if (tx ? v->burst_tx != NULL : v->burst_rx != NULL) {
-		burst_dc(dev, tx);
 		write_table(dev, tx ? v->burst_tx : v->burst_rx, tx ? v->burst_tx_n : v->burst_rx_n);
 		return;
 	}

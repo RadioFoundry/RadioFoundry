@@ -41,15 +41,11 @@ static const fd6818_regval_t dmr_table[] = {
 	{ 0x47, 0x0140 }, { 0x48, 0xB2F5 }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 };
 
-// 0x7E on the two variants below: the TX DC filter at 120 Hz in our own DMR bursts, whose modulation error is lower with
-// it, and at 15 Hz in receive, where 120 Hz isn't measured on set-up B (hardware-dm32.md 8.2)
-#define DMR_DC	.dc_burst = 0xB027u, .dc_rx = 0xB03Fu
-
 // The second variant's DMR words (hardware-dm32.md 8.10): on an RF section where the table above gave the modem no DMR
 // signal (no sync ticks), 0x47 = 6943 and 0x48 = B2FD sync.
 // 0x48 b3:0 (AF level into the modem) at 0xF, its top: 0xD gave no sync from a hotspot's MS bursts (8.10)
 static const fd6818_regval_t dmr_table_6943[] = {
-	{ 0x47, 0x6943 }, { 0x48, 0xB2FF }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
+	{ 0x47, 0x6943 }, { 0x48, 0xB2FF }, { 0x7E, FD6818_DC_30HZ }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 };
 
 // 0x48 = B2F8: a lower DMR level into the HR_C7000, for a board where B2FD (the table above) overdrives its AF input. On
@@ -61,7 +57,7 @@ static const fd6818_regval_t dmr_table_6943[] = {
 // time (within about 500 Hz of the receiver's center) and a continuous carrier as well as with the AFC on (its
 // hardware page has the counts)
 static const fd6818_regval_t dmr_table_b2f8[] = {
-	{ 0x47, 0x6943 }, { 0x48, 0xB2F8 }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
+	{ 0x47, 0x6943 }, { 0x48, 0xB2F8 }, { 0x7E, FD6818_DC_30HZ }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 	{ 0x73, AFC_OFF },
 };
 
@@ -121,9 +117,9 @@ _Static_assert(sizeof(air_6943) / sizeof(air_6943[0]) <= FD6818_AIR_WORDS, "more
 const fd6818_variant_t fd6818_variant_b = { SETUP_B(fm_table, dmr_table) };
 const fd6818_variant_t fd6818_variant_b_dmr6943 = {
 	SETUP_B(fm_table, dmr_table_6943), .bw_c4fm = BW_WIDE, .bw_air = BW_WIDE, .air = air_6943, .air_n = TBL_N(air_6943),
-	DMR_DC
+	.dc_air = FD6818_DC_15HZ,
 };
 const fd6818_variant_t fd6818_variant_b_dmr_b2f8 = {
 	SETUP_B(fm_gated, dmr_table_b2f8), .am = am_b2f8, .am_n = TBL_N(am_b2f8), .bw_c4fm = BW_WIDE,
-	DMR_DC
+	.dc_air = FD6818_DC_15HZ,
 };
