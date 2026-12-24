@@ -9,6 +9,9 @@ the DM-1701's board family: STM32F405VGT6, HR_C6000, one AT1846S for both bands,
 potentiometer with the power switch, and USB on OTG_FS. GPS is a factory option ("G" models). "Plus" names a firmware line, not
 hardware (section 13).
 
+The Chinese build contains English and Chinese, but not Spanish, satellite tracking, NXDN or SNMP, to fit the
+application region. The default build's language selection is unchanged.
+
 This file lists **only what differs from the DM-1701**. Everything not mentioned here is as in
 [hardware-dm1701.md](hardware-dm1701.md) (RadioFoundry's working board, `boards/dm1701`), and that file's section 17 already
 holds a variants table this file expands.

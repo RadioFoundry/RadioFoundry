@@ -172,6 +172,11 @@ test("every feature switch in config/features.mk has its time in switchsince.js"
 	assert.deepEqual(asked.filter((n) => !hasTime(n)), []);
 });
 
+test("adaptive squelch is new to builds from before its introduction", () => {
+	assert.deepEqual([...knownAt(["ADAPTIVE_SQL"], 1798124730)], []);
+	assert.deepEqual([...knownAt(["ADAPTIVE_SQL"], 1798132359)], ["ADAPTIVE_SQL"]);
+});
+
 test("from a release without off lists, a switch on in no variant reads as new, unless features= names it", () => {
 	const on = (features) => {
 		const s = sel();
