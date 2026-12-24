@@ -69,6 +69,7 @@
 //   charging:on|off     a charger is charging the battery (hal_power_t.charging)
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
+//   diaglines           the board has diagnostics lines, each wider than most screens, until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
@@ -472,6 +473,14 @@ static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480
 static const band_t rx_only_bands[] = { { 136000000, 174000000, false }, { 400000000, 480000000, false } };
 // "variant": the board suspects the image is for another hardware version (board_t.variant_mismatch)
 static bool variant_mismatch_yes(void) { return true; }
+// "diaglines": as long as a board's line can be (ui_draw_diag's buffer), "L00" to "L19" last on each
+static bool long_diag_line(uint8_t i, char *buf, uint8_t len)
+{
+	if (i >= SIM_DIAG_LINES)
+		return false;
+	snprintf(buf, len, "%-59s L%02u", "flash EF4018 cal factory rf A and more counters to the end", i);
+	return true;
+}
 static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
 
 static bool afsk_tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
@@ -3047,6 +3056,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.power_default = 4;
 	power.supply_mv = NULL;
 	board.variant_mismatch = NULL;
+	board.diag_line = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
 	board.quick_label = map == SIM_MAP_P ? "P1" : NULL;
 	board.context_label = map == SIM_MAP_P ? "P2" : NULL;
@@ -4314,6 +4324,10 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "variant") == 0) {
 		board.variant_mismatch = variant_mismatch_yes;
+		return true;
+	}
+	if (strcmp(t, "diaglines") == 0) {
+		board.diag_line = long_diag_line;
 		return true;
 	}
 	if (strcmp(t, "nobattery") == 0) {
