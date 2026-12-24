@@ -62,6 +62,6 @@ export function knownAt(names, gitTime) {
 // from an older build's features=, one of these may still be on
 const NAMED_SINCE = {
 	CHANNEL_LIST: 1794113386, UI_SETTINGS: 1794113386, GPS: 1794442869, KEY_ASSIGN: 1796791384, NET_WEBCTL: 1796791384,
-	BT_HOSTLINK: 1797911185,
+	BT_HOSTLINK: 1797911185, CHANNEL_EDIT: 1798097352,
 };
 export const namedAt = (name, gitTime) => !NAMED_SINCE[name] || Number(gitTime) >= NAMED_SINCE[name];
