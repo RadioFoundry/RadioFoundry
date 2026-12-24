@@ -41,35 +41,35 @@ is `tools/bringup.py list --radio <id>`.
 | Feature | DM-32UV | DM-1701 | DM-1801 Pro | DB25-D PRO | MD-380 | MD-UV380 | MD-9600 | GD-88 | AT-D578UV | AT-D168UV | RT10 | DM-36 |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | `fm` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | partial, needs re-run | partial, needs re-run | partial, needs re-run | fail | partial, needs re-run | partial, needs re-run | not recorded |
-| `ref_trim` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial | partial, needs re-run | not recorded |
+| `ref_trim` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
 | `speaker_select` | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | not written | ✕ | ✕ |
 | `subtone` | pass (seed) | pass (seed) | pass (seed) | not recorded | pass (seed) | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
-| `fm_tx_tones` | not recorded | pass (seed) | not recorded | not recorded | not written | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial | partial, needs re-run | not recorded |
-| `tone_burst_key` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | pass, needs re-run | partial | partial, needs re-run | not recorded |
-| `dtmf` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | partial | ✕ | not recorded |
+| `fm_tx_tones` | not recorded | pass (seed) | not recorded | not recorded | not written | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `tone_burst_key` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `dtmf` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | partial, needs re-run | ✕ | not recorded |
 | `vox` | not written | not recorded | not recorded | not written | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not written | not written | not written |
-| `battery_save` | pass (seed) | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial | partial, needs re-run | not recorded |
+| `battery_save` | pass (seed) | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
 | `am_rx` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | not written | fail | ✕ | ✕ | not recorded |
-| `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | pass, needs re-run | pass, needs re-run | pass | ✕ | not recorded |
-| `rx_ext` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | partial | not recorded | not recorded |
+| `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `rx_ext` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not written | not recorded | not recorded | partial, needs re-run | not recorded | not recorded |
 | `synth_lock` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | not recorded |
-| `p25` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | not recorded | fail | fail | partial | partial, needs re-run | not recorded |
-| `p25_trunk` | not recorded | not recorded | not recorded | not recorded | not written | fail | not recorded | fail | off | partial | not recorded | not recorded |
-| `p25_phase2` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | off | partial | not recorded | not recorded |
-| `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | not recorded | partial, needs re-run | fail | partial | partial, needs re-run | not recorded |
-| `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | pass, needs re-run | not recorded | not recorded | pass, needs re-run | pass | not recorded | not recorded |
-| `ysf` | not recorded | pass (seed) | not recorded | not recorded | not written | pass (seed) | not recorded | not recorded | not recorded | partial | not recorded | not recorded |
+| `p25` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | not recorded | fail | fail | partial, needs re-run | partial, needs re-run | not recorded |
+| `p25_trunk` | not recorded | not recorded | not recorded | not recorded | not written | fail | not recorded | fail | off | partial, needs re-run | not recorded | not recorded |
+| `p25_phase2` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | off | partial, needs re-run | not recorded | not recorded |
+| `nxdn` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | not recorded | partial, needs re-run | fail | partial, needs re-run | partial, needs re-run | not recorded |
+| `nxdn_scrambler` | not recorded | not recorded | not recorded | not recorded | not written | pass, needs re-run | not recorded | not recorded | pass, needs re-run | pass, needs re-run | not recorded | not recorded |
+| `ysf` | not recorded | pass (seed) | not recorded | not recorded | not written | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | not recorded |
 | `mbe2400` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `dmr_voice` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | partial, needs re-run | partial, needs re-run | fail | fail | partial, needs re-run | partial, needs re-run | not recorded |
 | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | not recorded | fail | partial, needs re-run | not recorded |
-| `dmr_aes` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | not recorded | not recorded | partial | not recorded | not recorded |
+| `dmr_aes` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | not recorded |
 | `dmr_data_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | not recorded |
-| `dmr_talker_alias` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial | pass, needs re-run | not recorded |
-| `dmr_gps` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial | off | not recorded |
-| `dmr_emergency` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial | pass, needs re-run | not recorded |
+| `dmr_talker_alias` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
+| `dmr_gps` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | off | not recorded |
+| `dmr_emergency` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `dmr_roaming` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | pass, needs re-run | fail | fail | partial, needs re-run | pass, needs re-run | not recorded |
 | `dmr_trunk` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | not recorded | fail | off | fail | not recorded | not recorded |
-| `dmr_trunk_tx` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | fail | off | partial | not recorded | not recorded |
+| `dmr_trunk_tx` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | fail | off | partial, needs re-run | not recorded | not recorded |
 | `dmr_trunk_supl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
 | `dmr_trunk_gw` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
 | `voice_capture` | off | off | off | off | off | off | off | off | off | off | off | off |
@@ -77,27 +77,27 @@ is `tools/bringup.py list --radio <id>`.
 | `vfo` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `vfo_fm` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | fail | partial | ✕ | not recorded |
 | `vfo_dmr` | not recorded | not recorded | not recorded | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass | ✕ | not recorded |
-| `channel_list` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass | ✕ | not recorded |
-| `channel_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | partial | ✕ | not recorded |
-| `zone_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | partial | ✕ | not recorded |
+| `channel_list` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `channel_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | partial, needs re-run | ✕ | not recorded |
+| `zone_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | partial, needs re-run | ✕ | not recorded |
 | `contact_edit` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `volume_bar` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `talkaround` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | not recorded | not recorded | not recorded | pass | not recorded | not recorded |
 | `volume_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `key_assign` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | fail | pass, needs re-run | partial | partial, needs re-run | not recorded |
+| `scan` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | fail | pass, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
 | `dual_watch` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
-| `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | fail | fail | partial | partial, needs re-run | not recorded |
+| `beep` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | fail | fail | partial, needs re-run | partial, needs re-run | not recorded |
 | `signaling_tones` | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
 | `vibrate` | off | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | off | ✕ | ✕ | ✕ | not written |
 | `bt_ptt` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | pass, needs re-run | ✕ | ✕ | off |
 | `bt_audio` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | not written | ✕ | ✕ | not written |
 | `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | ✕ | ✕ | not written |
 | `bt01` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | ✕ | ✕ | off |
-| `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial | partial | ✕ | ✕ |
-| `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded | not recorded |
+| `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | ✕ |
+| `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | ✕ | not recorded |
 | `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | pass, needs re-run | pass, needs re-run | ✕ | ✕ |
-| `position` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | partial | pass, needs re-run | not recorded |
+| `position` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `dmr_data_rx` | not recorded | pass (seed) | pass (seed) | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `dmr_sms` | not recorded | pass (seed) | pass (seed) | not recorded | pass (seed) | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | ✕ | not recorded |
 | `dmr_tms` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | ✕ | not recorded |
@@ -108,54 +108,54 @@ is `tools/bringup.py list --radio <id>`.
 | `sfr` | not recorded | pass (seed) | pass (seed) | not recorded | ✕ | partial, needs re-run | ✕ | fail | not written | not written | partial, needs re-run | not recorded |
 | `sfr_dualpath_rx` | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not written | not written | not recorded | not recorded |
 | `sfr_cwid` | not recorded | not recorded | not recorded | not recorded | ✕ | partial, needs re-run | pass, needs re-run | pass, needs re-run | not written | not written | pass, needs re-run | not recorded |
-| `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial | partial, needs re-run | not recorded |
-| `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | partial | partial, needs re-run | not recorded |
+| `aprs` | pass (seed) | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `aprs_afsk` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
 | `aprs_dmr` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | pass, needs re-run | pass, needs re-run | partial | partial, needs re-run | not recorded |
 | `aprs_rx` | pass (seed) | not recorded | not recorded | not recorded | not written | partial, needs re-run | pass, needs re-run | pass, needs re-run | off | partial, needs re-run | partial, needs re-run | not recorded |
 | `aprs_mute` | not recorded | not recorded | not recorded | not recorded | not written | partial | not recorded | pass | off | partial | not recorded | not recorded |
-| `aprs_igate` | not recorded | off | not recorded | not recorded | not written | off | pass, needs re-run | not recorded | off | partial | partial, needs re-run | not recorded |
+| `aprs_igate` | not recorded | off | not recorded | not recorded | not written | off | pass, needs re-run | not recorded | off | partial, needs re-run | partial, needs re-run | not recorded |
 | `gps_sky` | not recorded | not recorded | ✕ | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | ✕ |
 | `usb` | ✕ | pass (seed) | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ |
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `hotspot` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | not written | partial | off | not recorded |
+| `hotspot` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | not written | partial, needs re-run | off | not recorded |
 | `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not written | not written | not written | not recorded |
-| `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass | partial | partial, needs re-run | pass, needs re-run |
-| `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass | pass | pass | pass |
-| `debug_mem` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | pass | not recorded | not recorded |
-| `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | partial | pass, needs re-run | not recorded |
+| `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run |
+| `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run |
+| `debug_mem` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | pass, needs re-run | not recorded | not recorded |
+| `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `cps_fast` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `stub_entry` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
-| `crash_log` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial | pass, needs re-run | not recorded |
+| `crash_log` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial | pass, needs re-run | not recorded |
-| `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | fail | pass | not recorded | not recorded |
+| `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | fail | pass, needs re-run | not recorded | not recorded |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | off | off | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | partial, needs re-run | pass, needs re-run | ✕ | off | partial, needs re-run | ✕ | ✕ |
-| `usb_serial_request` | off | not recorded | off | off | not recorded | partial, needs re-run | not recorded | off | off | partial | off | off |
-| `dmr_ip_gateway` | not recorded | not recorded | pass (seed) | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial | off | not recorded |
+| `usb_serial_request` | off | not recorded | off | off | not recorded | partial, needs re-run | not recorded | off | off | partial, needs re-run | off | off |
+| `dmr_ip_gateway` | not recorded | not recorded | pass (seed) | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | off | not recorded |
 | `dmr_tx_spacing` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
-| `zone_share` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | off | partial | ✕ | not recorded |
+| `zone_share` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | off | partial, needs re-run | ✕ | not recorded |
 | `dmr_control_station` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | off | ✕ |
-| `net_tcp` | not recorded | not recorded | pass (seed) | pass (seed) | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial | off | not recorded |
-| `net_kiss` | not recorded | not recorded | not recorded | not recorded | off | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial | off | not recorded |
-| `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial | off | not recorded |
-| `net_webctl` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | not recorded | off | partial | off | not recorded |
-| `net_rigctl` | not recorded | off | not recorded | not recorded | not recorded | off | off | partial, needs re-run | off | partial | off | not recorded |
+| `net_tcp` | not recorded | not recorded | pass (seed) | pass (seed) | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | off | not recorded |
+| `net_kiss` | not recorded | not recorded | not recorded | not recorded | off | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | off | not recorded |
+| `net_http` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | off | not recorded |
+| `net_webctl` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | not recorded | off | partial, needs re-run | off | not recorded |
+| `net_rigctl` | not recorded | off | not recorded | not recorded | not recorded | off | off | partial, needs re-run | off | partial, needs re-run | off | not recorded |
 | `net_usrp` | off | not recorded | off | off | not recorded | partial, needs re-run | pass, needs re-run | off | not written | not written | off | off |
-| `net_aprsis` | not recorded | not recorded | not recorded | not recorded | off | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial | off | not recorded |
-| `mdns` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial | off | not recorded |
-| `tftp` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial | off | not recorded |
+| `net_aprsis` | not recorded | not recorded | not recorded | not recorded | off | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | off | not recorded |
+| `mdns` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | off | not recorded |
+| `tftp` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | off | partial, needs re-run | off | not recorded |
 | `tftp_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | off | not recorded |
-| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | pass | pass | pass | fail | ✕ | not recorded |
+| `dmr_iddb` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | pass, needs re-run | pass, needs re-run | pass, needs re-run | fail | ✕ | not recorded |
 | `iddb_compact` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | fail | fail | pass, needs re-run | not recorded |
-| `snmp` | not recorded | off | not recorded | not recorded | not recorded | off | off | partial, needs re-run | off | partial | off | not recorded |
+| `snmp` | not recorded | off | not recorded | not recorded | not recorded | off | off | partial, needs re-run | off | partial, needs re-run | off | not recorded |
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | pass, needs re-run | off | off | off | not recorded |
 | `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
-| `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial | ✕ | not recorded |
-| `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass | pass | pass | not recorded |
+| `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | ✕ | not recorded |
+| `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `hand_mic` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | ✕ | not recorded | not recorded |
-| `ui_settings` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial | ✕ | not recorded |
+| `ui_settings` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
 | `diag` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `backlight_test` | off | off | off | off | off | off | off | off | off | off | ✕ | off |
 | `ui_color` | not recorded | not recorded | ✕ | not recorded | not recorded | pass, needs re-run | ✕ | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
@@ -173,11 +173,11 @@ is `tools/bringup.py list --radio <id>`.
 | `lang_default_fr` | off | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_default_pt` | off | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_default_zh` | off | off | ✕ | ✕ | ✕ | off | off | off | off | off | ✕ | off |
-| `radio_controls` | not recorded | not recorded | not recorded | pass (seed) | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial | partial, needs re-run | not recorded |
-| `settings_store` | not recorded | not recorded | not recorded | pass (seed) | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial | pass, needs re-run | not recorded |
-| `codeplug_foreign` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass | pass, needs re-run | not recorded |
+| `radio_controls` | not recorded | not recorded | not recorded | pass (seed) | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
+| `settings_store` | not recorded | not recorded | not recorded | pass (seed) | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
+| `codeplug_foreign` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `nand_storage` | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded | not recorded | ✕ | ✕ |
-| `codec_check` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass | pass, needs re-run | not recorded |
+| `codec_check` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `bench_diag` | off | off | off | off | off | off | off | off | off | off | off | off |
 | `air_raw` | off | off | off | off | off | off | off | off | off | off | off | off |
 | `air_rx_adapt` | not recorded | not recorded | not recorded | not recorded | not written | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
@@ -311,7 +311,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `APRS_RX` | ● | ● | ● | ● | … | ● | ● | ● | ○ | ● | ● | ● |
 | `APRS_IGATE` | ● | ○ | ● | ● | … | ○ | ● | ● | ○ | ● | ● | ● |
 | `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ● | ✕ | ✕ |
-| `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● | ● |
+| `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ✕ | ● |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
@@ -443,7 +443,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 |---|---|---:|---:|---|
 | Settings menu on the radio | `UI_SETTINGS` | 13,984 | 11,000 |  |
 | Diagnostics page | `DIAG` | 4,216 | 4,556 |  |
-| Satellite TLE catalog, pass prediction and Doppler compensation | `SATELLITE_TLE` | 28,184 | 27,724 | Needs `DEBUGLINK`. RAM: 1,280 B on DM-1701 (656 B linked, 624 B from the existing heap), 1,272 B on MD-380 (648 B linked, 624 B heap), and 1,264 B on DM-32UV (656 B linked, 608 B heap). Heap figures include allocation overhead and are already reserved in linked RAM. The DM-1701 and MD-UV380 maximal builds keep it on; the MD-9600 maximal build leaves it off to fit app flash. The AT-D578UV AT32 build leaves it off by default and in its maximal build, for RAM. Other default builds keep it on ([satellite.md](spec/satellite.md)). |
+| Satellite TLE catalog, pass prediction and Doppler compensation | `SATELLITE_TLE` | 28,184 | 27,724 | Needs `DEBUGLINK`. RAM: about 1,270 B, all static. The DM-1701 and MD-UV380 maximal builds keep it on; the MD-9600 maximal build leaves it off to fit app flash. The AT-D578UV AT32 build leaves it off by default and in its maximal build, for RAM. A radio without a display can't have it. Other default builds keep it on ([satellite.md](spec/satellite.md)). |
 | Support info on About and the debug link (build source, chips, image hash) | `SUPPORT_INFO` | 3,016 | 2,572 | About 515 bytes of RAM, most of it About's longer text. Read only when About opens or a host asks ([support-info.md](spec/support-info.md)) |
 | Color screen settings (theme, highlight color, filled status bar) | `UI_COLOR` | 1,088 | 1,040 | Off on the DM-1801 Pro (monochrome screen) |
 | 16x32 font | `FONT_XL` | 6,352* | — | Only useful at 240 px and wider (MD-380 is 160 px). Anti-aliased on the DM-32 (7.4 KB of glyphs) |
@@ -506,7 +506,7 @@ The DM-32UV has 880 KB of code space, so RAM limits it: 165,612 bytes above the 
 below it (RAM_LO). Its network is PPP on the programming cable (`NET_PPP`), on by default with the IP gateway and
 every service, `TCP_CONNS=3` (`boards/dm32/config.mk`). It fits because the state the core marks `RFOUNDRY_CPU_RAM` lives
 in RAM_LO ([hardware-dm32.md](spec/hardware-dm32.md) 17.1). Measured with csky-elf GCC 14 (bytes of the image, RAM
-of the linker's regions; the RTOS heap, 40 KB with every task stack, is inside the used part):
+of the linker's regions; the RTOS heap is inside the used part, 40 KB then: it held every task stack, which are statics now):
 
 | DM-32UV build | Image | RAM (165,612 B) | RAM_LO (27,868 B) |
 |---|---:|---:|---:|

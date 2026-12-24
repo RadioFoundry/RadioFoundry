@@ -112,10 +112,10 @@ bool crash_reboot(const hal_system_t *sys, uint8_t mode, uint8_t why)
 {
 	(void)sys; (void)mode; (void)why; longjmp(dead, RESTARTED); return false;
 }
-BaseType_t xTaskCreate(void (*task)(void *), const char *name, uint32_t stack, void *arg, UBaseType_t priority, void *handle)
+void rtos_task_create(TaskFunction_t fn, const char *name, configSTACK_DEPTH_TYPE words, void *arg, UBaseType_t prio,
+		      StackType_t *stack, StaticTask_t *tcb, TaskHandle_t *handle)
 {
-	(void)task; (void)name; (void)stack; (void)arg; (void)priority; (void)handle;
-	return pdPASS;
+	(void)fn; (void)name; (void)words; (void)arg; (void)prio; (void)stack; (void)tcb; (void)handle;
 }
 
 // The start-up with the knob turned off during a step (STEPS: never), and how it ended

@@ -37,7 +37,7 @@ The manual names keys by the job they do. Each radio puts those jobs on its own 
 | **\*** | Quick settings / lock or unlock the keys | **\*** | **\*** | **\*** | **\*** | P1 | **\*** |
 | **#** | Actions / Recent | **#** | **#** | **#** | **#** | P2 | **#** |
 | **0** to **9** | Number keys | Number keys | Number keys | Number keys | Number keys | None | Number keys |
-| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
+| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off. P25, NXDN, YSF: pauses a scan or dual watch while held | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
 | **Talk target** | Talk target picker | Hold **#** | Hold **#** | Hold **#** | Hold **#** | Hold **P2** | Hold **#** |
 | **A/B** | Dual watch: the other channel / dual watch on or off | SK2 | SK2 | SK2 | SK2 | TONE/T.SEL | A/B key, SK2 |
 | **Power level** | Next power level / emergency (held 1.5 s) | SK3 | None | None | None | None | None |
@@ -1057,6 +1057,7 @@ A programming cable can hold the line low by itself. Then the flash starts whene
   The hotspot is off by default in the RT10 build until that is resolved. A custom build can turn it on, at that risk.
 - GPS. The radio has no receiver, so DMR position reports and LRRP location replies are off by default in the RT10
   build.
+- Satellite tracking. The radio has no display to pick a satellite or show a pass.
 - The battery scale.
 
 ## TYT MD-9600
@@ -1195,8 +1196,6 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 ## Baofeng DM-36
 
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
-
-On radios with RF set-up B, P25 Phase 1 reception uses a wider filter to reduce dropouts when the signal is slightly off frequency. The radio selects the filter automatically.
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 

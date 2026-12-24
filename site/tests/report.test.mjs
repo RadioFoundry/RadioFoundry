@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import * as adapter from "../static/js/flasher/adapter.js";
 import { reportBody, sendProblemReport, contactOk, practiceFetch } from "../static/js/problemreport.js";
 
+globalThis.navigator ??= {};	// Node 20 has none, a browser always does
+
 // ---- just enough DOM for dom.js h() and the dialog
 class El {
 	constructor(tag) {

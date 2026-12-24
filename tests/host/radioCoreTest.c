@@ -7020,6 +7020,41 @@ static void test_soft_volume(void)
 	vol_knob = 31;
 	run(100);
 	CHECK(sm.view.volume_knob == 30);
+#if RFOUNDRY_KNOB_FILTER
+	// Readings off to both sides (receive audio on the pot) are not a turn, nor is a dip that passes (the supply step at
+	// key-up); a reading that stays is, for the view and the level alike
+	vol_calls = 0;
+	for (int i = 0; i < 40; i++) {
+		vol_knob = i % 4 < 2 ? 25 : 35;
+		run(RADIO_POLL_MS);
+	}
+	for (int i = 0; i < 4; i++) {
+		vol_knob = 27 + i;
+		run(RADIO_POLL_MS);
+	}
+	CHECK(sm.view.volume_knob == 30 && vol_calls == 0);
+	vol_knob = 36;
+	run(3 * RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 30 && vol_calls == 0);
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 36 && vol_calls == 1 && vol_last == 36);
+	vol_knob = 0;
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 0 && vol_calls == 2 && vol_last == 0);
+#else
+	// Without the filter a change of 2 % counts at once
+	vol_knob = 28;
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 28 && vol_last == 28);
+#endif
+	// A steady turn, 80 % a second, is followed all the way within an eighth of a second
+	for (int i = 1; i <= 40; i++) {
+		vol_knob = 2 * i;
+		run(RADIO_POLL_MS);
+		CHECK(vol_knob - sm.view.volume_knob <= 10);
+	}
+	run(500);
+	CHECK(vol_knob - sm.view.volume_knob <= 1);
 	vol_knob = 90;
 	run(100);
 	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 0 }, 1) == DL_ST_OK);
@@ -8433,6 +8468,22 @@ static void p25_defaults(void)
 	radio_req_p25_settings(&s);
 }
 
+// #1545: P25 has no squelch to latch open, and a latch there would stop a scan. The key held still pauses one
+static void test_p25_monitor(void)
+{
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25);
+	CHECK(ui_svc_monitor(true) && !sm.view.monitor && !sm.monitor_latch && !hw.audio);
+	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
+	req(RREQ_MONITOR, 1);
+	CHECK(sm.view.monitor && !hw.audio);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor);
+}
+
 static void test_p25_rx(void)
 {
 	static char buf[4096];
@@ -9191,6 +9242,21 @@ static void test_p25_scan(void)
 	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
 	radio_p25_stats(&st);
 	CHECK(st.begins >= begins0 + 2);
+	// #1545: the monitor latch asked for while the scan is on the quiet P25 channel doesn't hold it there
+	for (int i = 0; i < 3000 && sm.view.channel_number != 3; i++)
+		run(1);
+	CHECK(sm.view.channel_number == 3 && ui_svc_monitor(true) && !sm.view.monitor);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
+	// Nor does a scan started with digital monitor on a DMR channel
+	req(RREQ_SCAN, RSCAN_STOP);
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && ui_svc_hear_all(true));
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && !sm.view.monitor && sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_STOP);
+	ui_svc_hear_all(false);
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
 	// The channel's talk group, a call already on when the scan comes round (a late entry, its talk group from the
 	// link control): it holds there, the call playing, for as long as the call lasts
 	far_begin(0x2A0, 1001, false, 201);
@@ -10803,6 +10869,7 @@ static void test_p25(void)
 	test_p25_conv_wacn_nogo();
 	test_p25_block_scope();
 #endif
+	test_p25_monitor();
 	test_p25_rx();
 	test_p25_begin_retry();
 	test_p25_stored();
