@@ -393,7 +393,7 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	b->payload = b->n;
 	b->data_link = true;
 	b->mic_end = mic;
-	if (mic && b->line[0] != '+' && b->mic_bin != NULL) {
+	if (mic && b->line[0] != '+' && b->mic_bin != NULL && (bt_data_uses(b) & HAL_BT_USE_PTT) != 0u) {
 		b->mic_bin((const uint8_t *)b->line, n, b->n);
 	}
 	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {

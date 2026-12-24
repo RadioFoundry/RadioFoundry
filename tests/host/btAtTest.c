@@ -1308,6 +1308,14 @@ static void test_mic_bin(void)
 	test_init(&b);
 	b.mic_bin = mic_bin;
 	static const uint8_t f[] = "+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n";
+	// From a device allowed nothing: its text says what it is, the protocol gets nothing
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(bin_id == 0 && b.linked[0].kind == HAL_BT_KIND_MIC);
+	b.linked[0].uses = HAL_BT_USE_AUDIO;
+	feed_n(&b, f, sizeof(f) - 1u);
+	CHECK(bin_id == 0);
+	b.linked[0].uses = HAL_BT_USE_PTT;
 	feed_n(&b, f, sizeof(f) - 1u);
 	CHECK(bin_id == 0x01 && bin_kept == 16 && bin_len == 16);
 	CHECK(b.data_kind == HAL_BT_KIND_MIC);

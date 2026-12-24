@@ -246,7 +246,7 @@ can't be trusted (a write over 99 bytes, a receive error in a payload or a possi
 FCS), it drops bytes until the line was quiet for 100 ms. A payload that gets no byte for 100 ms is dropped too.
 
 **Whose payload it is.** A payload names no device. While a classic device that is allowed nothing is linked, listed or
-not, the data link may do nothing: no PTT, keys or host link from it. The PTT button's own line still counts.
+not, the data link may do nothing: no PTT, keys, speaker microphone session or host link from it. The PTT button's own line still counts.
 
 With these limits kept, debug link version replies, 512-byte memory reads, full views and pings all came back
 complete.
@@ -307,8 +307,9 @@ of the bytes before it, counted in NNN; the microphone's have none.
 
 Each frame restarts a 4.5 s timer. When it runs out, PTT and the key are let go, so a microphone that goes away
 mid-transmission doesn't hold the transmitter on. The session stays, because the microphone is silent while idle: the
-radio's pushes (a call, a channel change) still go to it. The session ends when the module goes off or no device is
-linked any more. Only the first 6 payload bytes are read; longer frames
+radio's pushes (a call, a channel change) still go to it. The session ends when the module goes off or no linked
+device is allowed **PTT and keys** any more (section 3.1): without that right a device's payloads are dropped, so it
+can't change the zone, channel or brightness, and nothing is sent to it. Only the first 6 payload bytes are read; longer frames
 (up to 157 bytes) are counted past. RAM: 16 B for the session, 10 B more for a cable's frame assembler.
 
 Over Bluetooth the BT01 also sends text payloads, `+PTT=P`, `+PTT=R` and `+KEY=`, which the parser reads as for any

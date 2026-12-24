@@ -138,6 +138,7 @@ static inline void bt01_down(bt01_t *m)
 	m->block = BT01_NO_BLOCK;
 	m->zone_to = 0xFFu;
 	m->due = 0;
+	m->acts = 0;
 	m->again = false;
 	bt01_release(m);
 }

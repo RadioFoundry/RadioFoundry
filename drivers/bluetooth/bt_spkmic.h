@@ -20,9 +20,11 @@
 
 // At start, before the module runs
 void bt_spkmic_init(void);
-// A binary payload from the tunnel (bt_t mic_bin): the first kept bytes of len
+// A binary payload from the tunnel (bt_t mic_bin): the first kept bytes of len, only from a device
+// that may use PTT and keys
 void bt_spkmic_payload(const uint8_t *p, uint16_t kept, uint16_t len);
-// Each poll: on false when the module is off, not set up or has no device linked (the session ends). True while the
+// Each poll: on false when the module is off, not set up or has no device linked that may use PTT and
+// keys (the session ends). True while the
 // microphone holds PTT
 bool bt_spkmic_tick(bool on, uint32_t now);
 // The next payload due into out (BT_SPKMIC_OUT bytes), 0 none. send_wait: the module hasn't answered the last send

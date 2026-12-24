@@ -466,7 +466,7 @@ uint8_t bt_dev_poll(uint32_t now)
 	uint8_t keys = ((CS->ptt != NULL ? CS->ptt(&bt) : bt_ptt(&bt)) ? BT_KEY_PTT : 0u) |
 		       (bt_monitor(&bt) ? BT_KEY_MONITOR : 0u);
 #if BT_SPKMIC
-	if (bt_spkmic_tick(on && bt_linked(&bt), now) && (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u) {
+	if (bt_spkmic_tick(on && bt_linked(&bt) && (bt_data_uses(&bt) & HAL_BT_USE_PTT) != 0u, now)) {
 		keys |= BT_KEY_PTT;
 	}
 #endif

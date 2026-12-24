@@ -61,6 +61,8 @@ const bt_port_t bt_port = {
 	.supply = fake_supply,
 };
 
+static const uint8_t MIC[6] = { 0x3C, 0x8D, 0xB2, 0x10, 0x1B, 0x00 };	// the speaker microphone's address
+
 static void feed_n(const uint8_t *p, size_t n)
 {
 	for (size_t i = 0; i < n; i++) {
@@ -168,10 +170,63 @@ static void test_at_mic_answer(void)
 	feed("+CONN:3C8DB2101B00,AG\r\n");
 	run(1000);
 	clear();
+	// The first only names it a microphone: answered once the core allowed it PTT and keys
+	feed_n(open, sizeof(open) - 1u);
+	run(1000);
+	CHECK(sent_text("AT+ADATA=") < 0);
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+	clear();
 	feed_n(open, sizeof(open) - 1u);
 	run(1000);
 	long at = sent_text("AT+ADATA=01,");
 	CHECK(at >= 0 && out_n >= 2u && out[out_n - 2u] == '\r' && out[out_n - 1u] == '\n');
+}
+
+// The zone, the channel and the brightness change, and the screen's data goes out, only for a device that may use PTT and
+// keys; one that loses the right loses its session
+static void test_at_mic_rights(void)
+{
+	static const uint8_t zone[] = "+ADATA:01,3\r\n\x08\x39\x03", light[] = "+ADATA:01,3\r\n\x08\x0C\x00",
+			     chan[] = "+ADATA:01,6\r\n\x04\x2C\x00\x55\x07\x01", read[] = "+ADATA:01,4\r\n\x04\x2C\x00\x00";
+	hal_bt_mic_view_t v = { .rx_10hz = 43850000u, .tx_10hz = 43850000u, .pos = 1, .zones = 5, .zone_size = 16,
+				.name = "TEST CHANNEL" };
+	uint8_t value;
+
+	at_on();
+	feed("+CONN:3C8DB2101B00,AG\r\n");
+	run(1000);
+	bt_dev_hal.mic_view(&v);
+	run(100);
+	for (uint8_t k = 0; k < 4; k++) {
+		bool may = k == 1 || k == 3;	// nothing, PTT and keys, audio only, PTT and keys again
+
+		if (k > 0)
+			CHECK(bt_dev_hal.allow(MIC, may ? HAL_BT_USE_PTT : HAL_BT_USE_AUDIO));
+		run(100);
+		feed_n(light, sizeof(light) - 1u);
+		CHECK(bt_dev_hal.mic_setting(&value) == (may ? HAL_BT_MIC_SET_BACKLIGHT : HAL_BT_MIC_SET_NONE));
+		feed_n(chan, sizeof(chan) - 1u);
+		CHECK(bt_dev_hal.mic_setting(&value) == (may ? HAL_BT_MIC_SET_CHANNEL : HAL_BT_MIC_SET_NONE));
+		feed_n(zone, sizeof(zone) - 1u);
+		CHECK(bt_dev_hal.mic_setting(&value) == (may ? HAL_BT_MIC_SET_ZONE : HAL_BT_MIC_SET_NONE));
+		run(3000);
+		settle();
+		clear();
+		feed_n(read, sizeof(read) - 1u);
+		for (uint8_t i = 0; i < 10; i++) {
+			run(100);
+			feed("OK\r\n");
+		}
+		CHECK((sent_text("TEST CHANNEL") >= 0) == may);
+	}
+	// The right goes with a session open: a change is no longer pushed to it
+	CHECK(bt_dev_hal.allow(MIC, 0));
+	run(100);
+	clear();
+	v.pos = 2;
+	bt_dev_hal.mic_view(&v);
+	run(2000);
+	CHECK(sent_text("AT+ADATA=") < 0);
 }
 
 // The host stream: the chunk in the tunnel the last payload came in, CR LF after, the next after the module's answer
@@ -292,6 +347,7 @@ int main(void)
 {
 	test_at_hello();
 	test_at_mic_answer();
+	test_at_mic_rights();
 	test_at_stream();
 	test_at_request_then_data();
 	test_at_lost_answer();
