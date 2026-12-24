@@ -148,6 +148,7 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 {
 	uint8_t want = role[0] == '\0' ? 0xFFu : bt_kind_of_link(role);
 	uint8_t k = 0;
+	bool mic = false;
 	for (uint8_t i = 0; i < b->links; i++) {
 		uint8_t kind = b->linked[i].kind;
 		bool gone = want == 0xFFu || kind == want ||
@@ -155,8 +156,10 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 		if (!gone) {
 			b->linked[k++] = b->linked[i];
 		}
+		mic = mic || (gone && kind == HAL_BT_KIND_MIC);
 	}
-	if (k != b->links) {
+	uint8_t before = b->links;
+	if (k != before) {
 		b->links = k;
 		b->link_gen++;
 	}
@@ -166,6 +169,9 @@ static inline void bt_at_link_none(bt_t *b, const char *role)
 	if (want == 0xFFu || want == HAL_BT_KIND_OTHER) {
 		b->hf_ptt = false;
 		bt_off_list_clear(b);	// the module ends every classic link at once
+	}
+	if (k != before) {
+		bt_mic_left(b, mic);
 	}
 	if (want == 0xFFu || want == HAL_BT_KIND_PHONE) {
 		b->mic_ptt = false;
@@ -208,6 +214,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 		return;
 	}
 	bt_off_list_drop(b, a);	// off the list before, an entry now
+	bool other = b->links != 0 && b->linked[0].kind != HAL_BT_KIND_PTT;	// the data may be that one's
 	bt_peer_t *p = &b->linked[b->links++];
 	memset(p, 0, sizeof(*p));
 	memcpy(p->addr, a, 6);
@@ -222,7 +229,7 @@ static inline void bt_at_link(bt_t *b, const char *s)
 	if (name[0] != '\0' && !bt_is_profile(name)) {
 		bt_name(p->name, name);
 	}
-	if (b->data_kind == HAL_BT_KIND_MIC) {
+	if (b->data_kind == HAL_BT_KIND_MIC && !other) {
 		bt_mic_is(b);	// the mic's data came first
 	}
 	b->link_gen++;
@@ -241,12 +248,14 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 		b->monitor = false;
 		return;
 	}
+	bool mic = false;
 	bt_release(b);
 	if (!addr || bt_addr_zero(a)) {
 		b->links = 0;
 		bt_off_list_clear(b);
 	} else {
 		int i = bt_peer_find(b->linked, b->links, a);
+		mic = i >= 0 && b->linked[i].kind == HAL_BT_KIND_MIC;
 		if (i >= 0) {
 			b->links--;
 			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
@@ -256,9 +265,8 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	}
 	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
 		b->data_link = false;	// a tunnel with no address rides a link: none is left
-	} else if (b->data_kind == HAL_BT_KIND_MIC) {
-		bt_mic_is(b);	// which one it is may be plain now
 	}
+	bt_mic_left(b, mic);
 }
 
 // +SCAN:<address>,<class>,<rssi>,<name>: a device found (once per address), the all-zero address the scan's end

@@ -224,6 +224,17 @@ static inline bool bt_linked(const bt_t *b)
 	return b->links != 0 || b->data_link;
 }
 
+// A linked device that is a speaker mic, or may be one
+static inline bool bt_mic_linked(const bt_t *b)
+{
+	for (uint8_t i = 0; i < b->links; i++) {
+		if (b->linked[i].kind == HAL_BT_KIND_MIC || b->linked[i].kind == HAL_BT_KIND_OTHER) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static inline void bt_release(bt_t *b)
 {
 	b->fob_ptt = false;
@@ -362,7 +373,7 @@ static inline void bt_data_byte(bt_t *b, uint8_t c)
 
 // A speaker mic's data link names no address: its tunnel rides the mic's own hands-free link. The one linked device
 // of no known kind (linked without a search) or found as a headset (a speaker mic's class) is the mic, so it gets a
-// mic's choices; with two, no guess
+// mic's choices; with two, or another classic device allowed nothing yet, no guess (bt_mic_speaks tells later)
 static inline void bt_mic_is(bt_t *b)
 {
 	int at = -1;
@@ -370,20 +381,40 @@ static inline void bt_mic_is(bt_t *b)
 		return;		// or a device with no entry
 	}
 	for (uint8_t i = 0; i < b->links; i++) {
-		if (b->linked[i].kind == HAL_BT_KIND_MIC) {
-			return;
-		}
-		if (b->linked[i].kind == HAL_BT_KIND_OTHER || b->linked[i].kind == HAL_BT_KIND_HEADSET) {
+		uint8_t k = b->linked[i].kind;
+		if (k == HAL_BT_KIND_OTHER || k == HAL_BT_KIND_HEADSET) {
 			if (at >= 0) {
 				return;
 			}
 			at = (int)i;
+		} else if (k == HAL_BT_KIND_MIC || (k != HAL_BT_KIND_PTT && b->linked[i].uses == 0u)) {
+			return;
 		}
 	}
 	if (at >= 0 && bt_addr_zero(b->data_addr)) {
 		b->linked[at].kind = HAL_BT_KIND_MIC;
 		b->link_gen++;
 	}
+}
+
+// A device's link ended. gone_mic: it was the mic. With it, or with the last classic device, what the data link was is
+// over: the next device to link, or one that stays, is not the mic for it
+static inline void bt_mic_left(bt_t *b, bool gone_mic)
+{
+	bool classic = b->off_n != 0u || !bt_addr_zero(b->data_addr);
+	for (uint8_t i = 0; i < b->links; i++) {
+		classic = classic || b->linked[i].kind != HAL_BT_KIND_PTT;
+	}
+	if (gone_mic || !classic) {
+		b->data_kind = HAL_BT_KIND_OTHER;
+	}
+}
+
+// Whether a payload (b->line, n bytes) is a speaker mic's own: its PTT or key line, or a BT01's key event
+static inline bool bt_mic_speaks(const bt_t *b, uint16_t n)
+{
+	return bt_starts(b->line, "+PTT=") || bt_starts(b->line, "+KEY=") ||
+	       (b->line[0] == 0x56 && n == 23u && (uint8_t)b->line[3] < 0x20u);
 }
 
 // A whole payload of b->n bytes: the data link is up. mic: from a link a speaker mic uses, so its binary protocol and
@@ -395,6 +426,9 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	b->payload = b->n;
 	b->data_link = true;
 	b->mic_end = mic;
+	if (mic && b->data_kind == HAL_BT_KIND_MIC && bt_mic_speaks(b, n)) {
+		bt_mic_is(b);	// it opened its link beside another device, which may have left since
+	}
 	if (mic && b->line[0] != '+' && b->mic_bin != NULL && (bt_data_uses(b) & HAL_BT_USE_PTT) != 0u) {
 		b->mic_bin((const uint8_t *)b->line, n, b->n);
 	}

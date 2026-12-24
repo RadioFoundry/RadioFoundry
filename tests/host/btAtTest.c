@@ -820,10 +820,11 @@ static void test_tunnel_owner(void)
 	CHECK(b.off_n == 1 && b.linked[0].kind == kind && !bt_ptt(&b));
 	feed(&b, "+PTTKEY=1\r\n");
 	CHECK(bt_ptt(&b));			// the button's own line still does
-	// ... and once the unlisted device left, the one that is left is the mic
+	// ... and once the unlisted device left, the one that is left is the mic when it sends a mic's PTT, not before
 	feed(&b, "+PTTKEY=0\r\n+DISC:112233445566,AG\r\n");
-	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC);
+	CHECK(b.linked[0].kind == kind);
 	tunnel(&b, "+PTT=P\r\n");
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC);
 	CHECK(bt_ptt(&b));
 	// a Low Energy host
 	test_init(&b);
@@ -1380,6 +1381,44 @@ static void test_mic_is(void)
 	CHECK(bt_ptt(&b));
 }
 
+// Another device's opening never makes a mic of the one that stays, or of the next one: a paired device of no known
+// kind would get a mic's PTT for good
+static void test_mic_is_not(void)
+{
+	static const uint8_t L[6] = { 0x3C, 0x8D, 0xB2, 0x10, 0x1B, 0x00 };
+	static const char hello[] = "\x01" "ANY-UV COM MODE";
+	bt_t b;
+	// the mic leaves and the other one stays
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, hello);
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC);
+	feed(&b, "+CONN:112233445566,AG\r\n+DISC:3C8DB2101B00,AG\r\n");
+	CHECK(b.links == 1 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	// a device the list has no room for opens and leaves
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=0011223344AA,PTT-1\r\n+CONN:112233445566,AG\r\n");
+	tunnel(&b, hello);
+	feed(&b, "+DISC:112233445566,AG\r\n");
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+	tunnel(&b, "V starts as a key event");	// 0x56, but text
+	tunnel(&b, "some text");
+	CHECK(b.linked[0].kind == HAL_BT_KIND_OTHER);
+	// the mic leaves beside a PTT button, and another device links
+	test_init(&b);
+	feed(&b, "+CONN=0011223344AA,PTT-1\r\n+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, hello);
+	feed(&b, "+DISC:3C8DB2101B00,AG\r\n+CONN:112233445566,AG\r\n");
+	CHECK(b.links == 2 && b.linked[1].kind == HAL_BT_KIND_OTHER);
+	// a device allowed nothing opens beside a paired one of no known kind
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=112233445566,SPP-1\r\n");
+	b.linked[1].kind = HAL_BT_KIND_PHONE;
+	bt_allow(&b, L, HAL_BT_USE_AUDIO);
+	tunnel(&b, hello);
+	CHECK(b.links == 2 && b.linked[0].kind == HAL_BT_KIND_OTHER);
+}
+
 // A paired device the module linked again by itself names only a profile, so its kind is unknown: as the one classic
 // device linked it is the data link's, and the core's allowance for it counts; with two such devices, neither's
 static void test_data_uses_unknown(void)
@@ -1401,6 +1440,7 @@ int main(void)
 	test_stall();
 	test_a55a();
 	test_mic_bin();
+	test_mic_is_not();
 	test_mic_is();
 	test_data_uses_unknown();
 	test_stream();

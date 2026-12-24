@@ -328,6 +328,29 @@ static void test_at_mic_rights(void)
 	bt_dev_hal.mic_view(&v);
 	run(2000);
 	CHECK(sent_text("AT+ADATA=") < 0);
+	// The microphone goes and comes back while a PTT button stays linked: a new link, nothing before its opening
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	feed("+DISC:112233445566,AG\r\n+CONN=0011223344AA,PTT-1\r\n");
+	feed_n(open, sizeof(open) - 1u);
+	run(1000);
+	settle();
+	feed("+ADATA:01,1\r\n\x64");
+	run(1000);
+	settle();
+	feed("+DISC:3C8DB2101B00,AG\r\n");
+	run(100);
+	feed("+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT));
+	run(100);
+	clear();
+	v.pos = 4;
+	bt_dev_hal.mic_view(&v);
+	run(2000);
+	CHECK(sent_text("AT+ADATA=") < 0);
+	feed_n(open, sizeof(open) - 1u);
+	run(1000);
+	CHECK(sent_text("AT+ADATA=") >= 0);
+	settle();
 }
 
 // The host stream: the chunk in the tunnel the last payload came in, CR LF after, the next after the module's answer

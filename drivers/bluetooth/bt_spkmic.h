@@ -24,7 +24,7 @@ void bt_spkmic_init(void);
 // A binary payload from the tunnel (bt_t mic_bin): the first kept bytes of len, only from a device
 // that may use PTT and keys. An opening that came before it might is given once it may, as its id alone
 void bt_spkmic_payload(const uint8_t *p, uint16_t kept, uint16_t len);
-// Each poll: on false when the module is off, not set up or has no device linked (the session ends). may false while
+// Each poll: on false when the module is off, not set up or has no microphone linked (the session ends). may false while
 // the data link may not use PTT and keys, as while another device is linked that has no rights yet: PTT and the key are
 // let go, and the session goes on after it. True while the microphone holds PTT
 bool bt_spkmic_tick(bool on, bool may, uint32_t now);

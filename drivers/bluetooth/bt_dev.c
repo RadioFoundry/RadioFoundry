@@ -442,6 +442,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_release(&bt);
 		bt.links = 0;
 		bt_off_list_clear(&bt);
+		bt_mic_left(&bt, true);
 		bt.data_link = false;
 		bt.send_wait = false;
 		gate_on = false;
@@ -472,7 +473,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_spkmic_payload(&open, 1u, 1u);	// its opening, now that it may
 	}
 	bt.mic_open = bt.mic_open && !mic && bt_linked(&bt);
-	if (bt_spkmic_tick(on && bt_linked(&bt), mic, now)) {
+	if (bt_spkmic_tick(on && (mic || bt_mic_linked(&bt)), mic, now)) {
 		keys |= BT_KEY_PTT;
 	}
 #endif

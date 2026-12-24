@@ -254,7 +254,8 @@ late.
 **Whose payload it is.** A payload names no device. While a classic device that is allowed nothing is linked, listed or
 not, the data link may do nothing: no PTT, keys, speaker microphone session or host link from it. The number in a
 tunnel's header is not known to tell two peers apart, so an allowed microphone is blocked too until the other device
-leaves. The PTT button's own line still counts.
+leaves. The PTT button's own line still counts. A microphone that opened its link beside another device gets its kind once
+it is the only one it can be and sends its own PTT or key: a device that stays when another left is never taken for it.
 
 With these limits kept, debug link version replies, 512-byte memory reads, full views and pings all came back
 complete.
@@ -315,9 +316,10 @@ of the bytes before it, counted in NNN; the microphone's have none.
 
 Each frame restarts a 4.5 s timer. When it runs out, PTT and the key are let go, so a microphone that goes away
 mid-transmission doesn't hold the transmitter on. The session stays, because the microphone is silent while idle: the
-radio's pushes (a call, a channel change) still go to it. The session ends when the module goes off or no linked
-device is allowed **PTT and keys** any more (section 3.1): without that right a device's payloads are dropped, so it
-can't change the zone, channel or brightness, and nothing is sent to it. The opening is the exception: whether the
+radio's pushes (a call, a channel change) still go to it. The session ends when the module goes off or the microphone's
+link ends. While the data link is not allowed **PTT and keys** (section 3.1), as while another device without rights is
+linked (section 6), the session waits: PTT and the key are let go, payloads are dropped, so they can't change the zone,
+channel or brightness, and nothing is sent. The opening is the exception: whether the
 microphone repeats it isn't known, so one that comes before the right is kept and answered once the right is given,
 unless its link ended. Only the first 6 payload bytes are read; longer frames
 (up to 157 bytes) are counted past. RAM: 16 B for the session, 10 B more for a cable's frame assembler.
