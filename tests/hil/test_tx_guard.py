@@ -259,3 +259,34 @@ def test_t3_camped_checks_its_control_channel(rig):
     with pytest.raises(RuntimeError, match="467.37500 MHz"):
         H._guarded_request(t3_link(True, 467.375), H.T3, bytes([12]) + struct.pack("<IBB", 1, 1, 37))
     H._guarded_request(t3_link(True, 461.4625), H.T3, bytes([12]) + struct.pack("<IBB", 1, 1, 37))
+
+
+class FakeSiteLine:
+    """bench_line for SdrBench's site ops: the board takes the start, and its site reads as never ready"""
+    BenchLineError = type("BenchLineError", (Exception,), {})
+
+    def __init__(self):
+        self.ops = []
+
+    @staticmethod
+    def address(api):
+        return api
+
+    def request(self, where, req, timeout=30.0):
+        self.ops.append(req.get("action"))
+        if req.get("action") == "status":
+            return {"site": {"running": True, "starting": True, "air": []}}
+        return {}
+
+
+def test_site_that_never_gets_ready_is_stopped(monkeypatch):
+    """A site the board started but that missed its wait used to key on for its full hour after the run"""
+    line = FakeSiteLine()
+    monkeypatch.setattr(H.SdrBench, "_line", staticmethod(lambda: line))
+    monkeypatch.setattr(H.time, "sleep", lambda s: None)
+    clock = iter(range(0, 10000, 50))
+    monkeypatch.setattr(H.time, "monotonic", lambda: next(clock))
+    bench = H.SdrBench(allow_rf=True, api="bench")
+    with pytest.raises(H.RigError):
+        bench.site_start("t3", [(420.5, 420.5)], 2, wait_s=120.0)
+    assert "stop" in line.ops[line.ops.index("start"):]
