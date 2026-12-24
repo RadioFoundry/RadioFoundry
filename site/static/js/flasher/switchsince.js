@@ -10,6 +10,10 @@
 
 import { startKnownAt } from "./langsuggest.js";
 
+// The M17 pull request's last update (Unix seconds): set it again at each push until the merge. Its switches came then,
+// and features= names CHANNEL_EDIT from then on
+export const M17_SINCE = 1798139336;
+
 // [merge on main (Unix seconds), switches]; 0: before the first firmware that said off= (#283). The start-language
 // switches are in langsuggest.js START_SINCE
 const SINCE = [
@@ -44,7 +48,7 @@ const SINCE = [
 	[1797711094, "BT,BT_AUDIO,BT_HOSTLINK,BT01"],
 	[1797818391, "FOTA,FOTA_UNSIGNED"],
 	[1797986058, "LANG_PT"],
-	[1798097352, "TASK_CPU,THERMAL,M17,M17_PACKET,M17_VOICE,M17_CONTACTS,M17_STATIC_CODEC"],
+	[M17_SINCE, "TASK_CPU,THERMAL,M17,M17_PACKET,M17_VOICE,M17_CONTACTS,M17_STATIC_CODEC"],
 ];
 
 // Whether the table (or START_SINCE) says when a switch came
@@ -62,6 +66,6 @@ export function knownAt(names, gitTime) {
 // from an older build's features=, one of these may still be on
 const NAMED_SINCE = {
 	CHANNEL_LIST: 1794113386, UI_SETTINGS: 1794113386, GPS: 1794442869, KEY_ASSIGN: 1796791384, NET_WEBCTL: 1796791384,
-	BT_HOSTLINK: 1797911185, CHANNEL_EDIT: 1798097352,
+	BT_HOSTLINK: 1797911185, CHANNEL_EDIT: M17_SINCE,
 };
 export const namedAt = (name, gitTime) => !NAMED_SINCE[name] || Number(gitTime) >= NAMED_SINCE[name];

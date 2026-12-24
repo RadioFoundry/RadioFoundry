@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { PRESET_SINCE, START_KEEP, addedPacks, currentBuild, dropPresetPacks, planUpdate, releaseOf, sameVariant } from "../static/js/flasher/update.js";
 import { Selection } from "../static/js/flasher/select.js";
 import { START_SINCE, startKnownAt } from "../static/js/flasher/langsuggest.js";
-import { hasTime, knownAt } from "../static/js/flasher/switchsince.js";
+import { M17_SINCE, hasTime, knownAt } from "../static/js/flasher/switchsince.js";
 import { readFileSync } from "node:fs";
 
 // A radio with five switches: B needs A; NEW came in the second release
@@ -502,9 +502,9 @@ test("a custom build from before features= named CHANNEL_EDIT keeps the channel,
 		planUpdate(cur, s);
 		return [...s.on].sort().join();
 	};
-	assert.equal(run("1797600000", "FM"), "CHANNEL_EDIT,CONTACT_EDIT,FM,ZONE_EDIT", "a build that couldn't name it yet");
-	assert.equal(run("1798097352", "FM"), "FM", "a build that would name it: it has it off");
-	assert.equal(run("1798097352", "FM,CHANNEL_EDIT"), "CHANNEL_EDIT,CONTACT_EDIT,FM,ZONE_EDIT");
+	assert.equal(run(String(M17_SINCE - 1), "FM"), "CHANNEL_EDIT,CONTACT_EDIT,FM,ZONE_EDIT", "a build that couldn't name it yet");
+	assert.equal(run(String(M17_SINCE), "FM"), "FM", "a build that would name it: it has it off");
+	assert.equal(run(String(M17_SINCE), "FM,CHANNEL_EDIT"), "CHANNEL_EDIT,CONTACT_EDIT,FM,ZONE_EDIT");
 });
 
 test("a feature the board couldn't have when a custom build was made follows Full, not the build", () => {
