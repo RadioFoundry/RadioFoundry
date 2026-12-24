@@ -143,6 +143,7 @@ static void test_chips_off(void)
 	CHECK(is_released(PIN_AUX_CS) && is_released(PIN_RF_SCLK) && is_released(PIN_RF_SDIO));
 	CHECK(is_released(PIN_KT_SCL) && is_released(PIN_KT_SDA) && is_released(PIN_DMR_TX_BURST));
 	CHECK(is_released(PIN_GPS_TX) && is_released(PIN_BT_TX) && is_released(PIN_BT_RX));
+	CHECK(is_released(PIN_MIC_LINE9) && is_released(PIN_MIC_LINE10));
 	CHECK(!is_released(PIN_RAIL) && !is_released(PIN_POWER_LATCH) && !is_released(PIN_TX_ENABLE));
 	CHECK(!is_released(PIN_POWER_KEY) && !is_released(PIN_SPK_MUTE) && !is_released(PIN_PA_DAC));
 }

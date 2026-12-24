@@ -52,6 +52,8 @@ static void release_lines(void)
 	mcu_pin_analog(PIN_GPS_TX);
 	mcu_pin_analog(PIN_BT_TX);
 	mcu_pin_analog(PIN_BT_RX);
+	mcu_pin_analog(PIN_MIC_LINE9);
+	mcu_pin_analog(PIN_MIC_LINE10);
 }
 
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
@@ -69,6 +71,8 @@ static void latch(bool on)
 	mcu_pin_write(PIN_SPK_MUTE, true);
 #if CONFIG_DMR
 	d578uv_modem_off();
+#else
+	mcu_pin_out(PIN_SCT_ENABLE, false, false);	// floating since the reset: the baseband may be on
 #endif
 	d578uv_outputs_off();
 	mcu_pin_write(PIN_RAIL, false);
