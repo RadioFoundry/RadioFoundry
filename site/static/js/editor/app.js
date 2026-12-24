@@ -95,7 +95,7 @@ function draftNow() {
 	clearTimeout(draftTimer);
 	try {
 		// with what the user's identity edits are counted from (keepFor)
-		saveDraft({ bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
+		return saveDraft({ bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
 	} catch {
 		// an invalid model can't be encoded yet; the next change saves it
 	}
@@ -1218,7 +1218,7 @@ function writeChosen(c, { want }, iddb, prepared) {
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;
-			draftNow();	// the draft with the baseline the write moved, at once: a reload may follow
+			await draftNow();	// the draft with the baseline the write moved, saved before the page says done
 			refresh();
 			say(prepared + t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) }), "ok");
 		} catch (e) {

@@ -892,6 +892,24 @@ test("a codeplug probe on a port that never goes quiet fails within seconds", as
 	}
 });
 
+// A probe answered on a later try drains what the earlier tries may still bring for as briefly as one never answered
+test("a codeplug probe answered on a later try on a noisy port ends within seconds", async () => {
+	let writes = 0, noise = null;
+	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+		async write() {
+			if (++writes < 2) return;
+			s.buf = new Uint8Array([0x2D]);	// refused, then a port that never goes quiet
+			noise ??= setInterval(() => (s.buf = concat(s.buf, new Uint8Array(8))), 50);
+		} };
+	try {
+		const link = new Link(s, { timeout: 100 }), t0 = Date.now();
+		assert.equal(await link.cpsRead(1, 0, 16, 3, { probe: true }), null);
+		assert.ok(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);	// one retry wait, then 1.5 s
+	} finally {
+		clearInterval(noise);
+	}
+});
+
 // A read of more than one try (a backup that goes on after it) waits for the late answer to end however long it runs,
 // so the next read doesn't take its tail
 test("a codeplug read that goes on after a failure waits out a long late answer", async () => {
@@ -1249,9 +1267,9 @@ test("a codeplug read outlasts a radio that goes quiet for a few seconds", async
 	const dead = stream(Infinity);
 	await assert.rejects(new Link(dead, { timeout: 1 }).cpsRead(1, 0x870000, 4, 2), /no answer to a codeplug read at 0x870000/);
 	assert.equal(dead.sent, 2);
-	// a probe asks once: a radio that isn't there is not waited for
+	// one try asks once: a radio that isn't there is asked no more
 	const probeOnce = stream(Infinity);
-	await assert.rejects(new Link(probeOnce, { timeout: 1 }).cpsRead(9, 0, 4, 1));
+	await assert.rejects(new Link(probeOnce, { timeout: 1 }).cpsRead(9, 0, 4, 1, { probe: true }));
 	assert.equal(probeOnce.sent, 1);
 });
 

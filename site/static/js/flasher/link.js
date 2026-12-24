@@ -595,6 +595,7 @@ export class Link {
 		const long = len > SHORT_REPLY && this.ownUsb();
 		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries, probe);
 		const most = area === 9 ? 2045 : len;	// the radio info comes in its own length, longer in a later struct version
+		const drain = probe ? 1500 : 10000;	// the most a late answer is waited out
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
 			this.s.clear();
@@ -611,17 +612,17 @@ export class Link {
 				// a radio that went quiet and came back: the trail keeps it, for the report of a later failure
 				if (i) {
 					note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
-					await this.quiet();	// the radio may answer the earlier tries too
+					await this.quiet(300, drain);	// the radio may answer the earlier tries too
 				}
 				return got;	// null: refused (out of range, not offered)
 			}
 			if (long && part) {	// no byte at all is a busy radio: asked again as it is
 				this.shortReplies = true;
-				await this.quiet();
+				await this.quiet(300, drain);
 				return this.cpsReadShort(area, addr, len, tries, probe);
 			}
 		}
-		await this.quiet(300, probe ? 1500 : 10000);	// an answer that comes after the last try is not the next read's
+		await this.quiet(300, drain);	// an answer that comes after the last try is not the next read's
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
 	}
 
