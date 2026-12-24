@@ -306,10 +306,14 @@ static void init(void)
 	fsmc_init();
 	bl_init();
 
+	factory = -1;
 	if (!stm32_spi_flash_read_security(3, 0x1D, &type, 1)) {
 		type = 0;
 	} else {
 		factory = type;
+		if (type == 0xFF) {
+			type = 0;	// erased: says nothing, as an unread byte
+		}
 	}
 	// hardware-dm1701.md 9.2: what each factory type means is the radio's (the DM-1701 runs its type 2 as type 3 in RGB
 	// order, the MD-UV380 keeps every type and is always RGB)
@@ -332,7 +336,7 @@ static void panel_info(hal_display_panel_t *p)
 {
 	p->factory = factory;
 	p->type = panel.type;
-	p->source = factory >= 0 ? "factory" : "default";
+	p->source = factory >= 0 && factory != 0xFF ? "factory" : "default";
 }
 
 const hal_display_t uvf_display = {
