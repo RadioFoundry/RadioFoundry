@@ -42,7 +42,7 @@
 #      (tools/check_modes.py); host tools and tests name every debug link and MMDVM command and the names agree with
 #      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
-#      pass against rfoundry (site/tests/run.sh, needs Node 20+)
+#      pass against rfoundry (site/tests/run.sh, needs Node 20.10+)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -63,7 +63,9 @@
 #      with that platform's compiler.
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
-#      deepest call chain fits its stack with the margin.
+#      deepest call chain fits its stack with the margin. The default build's static RAM must not be over the board's
+#      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); a whole 512 B step under it is a warning to lower
+#      the figure.
 #      Every configuration of every board builds in one pool: all are targets of one `make -j$JOBS` (tools/ci_build_one.sh
 #      builds and checks one), so one build's serial tail overlaps the next one's compiles. The results are printed in the
 #      order of the list above, as they come.
@@ -93,7 +95,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,76p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -561,6 +563,7 @@ collect() {
 				ok) ok "$rrest" ;;
 				bad) bad "$rrest" ;;
 				warn) warn "$rrest" ;;
+				skip) skip "$rrest" ;;
 				failed) echo "| $pb | $pname | build failed | | | | |" >> "$REPORT" ;;
 				size)
 					set -- $rrest

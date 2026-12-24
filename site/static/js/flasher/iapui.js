@@ -24,7 +24,7 @@ import { variantCode, verdict, writable, groups } from "./variant.js";
 import * as diag from "../diag.js";
 import { CodecError } from "./c7000.js";
 import { errorNotice, reportLine } from "../report.js";
-import { radioPicture, holdKeys } from "./radiotop.js";
+import { radioPicture, holdKeys, offKey } from "./radiotop.js";
 import { confirmNoCodec } from "./nocodec.js";
 import { acceptVariant, identifyLink } from "./variantdialogs.js";
 import { stampedImage } from "./stamp.js";
@@ -110,6 +110,8 @@ function variantNote(vd, radio) {
 	const what = vd.variant?.name ? `${vd.code} (${vd.variant.name})` : vd.code;
 	return notice(t("flash.variant.backup_only", { variant: what }), "info");
 }
+
+const NO_PIN = 255;	// a pin the board doesn't have (stubtool.py)
 
 // A cable that can still be used: not gone from the computer, and no write on it stalled (SerialStream.lost, fault)
 const usable = (stream) => !!stream && !stream.lost && !stream.fault;
@@ -251,6 +253,14 @@ export function makeStockRoutes(host) {
 		noBackup(parts, version, vd);
 	}
 
+	// The page's loader holds the power of a radio with a power latch (board.toml hold_power), so after an installation
+	// that stopped the switch may do nothing: how to turn such a radio off, else null. A second SoC's radio is its first's
+	const offHint = () => {
+		const { via, board } = S().radio.flash;
+		const latch = C().boards[via || board]?.stub_board?.latch ?? NO_PIN;
+		return latch === NO_PIN ? null : h("p", { class: "small muted" }, t(offKey(S().radio)));
+	};
+
 	// update mode steps beside the radio's picture, the keys to hold marked on it (radiotop.js; app.js does the same)
 	// screen: what the radio's screen shows once there (radios.json flash.update_screen)
 	// keys false: no key marked (the radio is being written, nothing is held)
@@ -374,7 +384,7 @@ export function makeStockRoutes(host) {
 		show({ led: "off", screen: "any" },
 			notice(t("flash.iap.none.lead"), "info"),
 			h("ul", {}, h("li", {}, t("flash.iap.none.on")), h("li", {}, t("flash.iap.none.cable")), h("li", {}, t(own("flash.iap.none.stock")))),
-			h("p", { class: "small muted" }, t("flash.iap.none.rfoundry")), howToCheck());
+			h("p", { class: "small muted" }, t("flash.iap.none.rfoundry")), offHint(), howToCheck());
 		act(button(t("flash.iap.none.again"), onAgain, { primary: true }), onUpdateMode && button(t("flash.iap.none.update_mode"), onUpdateMode),
 			button(t("flash.iap.none.power_on"), onPowerOn, { quiet: true }));
 	}
@@ -476,7 +486,7 @@ export function makeStockRoutes(host) {
 		// the steps, and under them (beside the picture) what is going on: a status, a button
 		// one step is a paragraph, not a numbered list of one
 		const how = (p, ...under) => withPicture(h("div", {}, p.steps.length === 1 ? h("p", { class: "c7-big" }, p.steps[0])
-			: h("ol", { class: "steps c7-big" }, ...p.steps.map((x) => h("li", {}, x))), ...under), p.screen);
+			: h("ol", { class: "steps c7-big" }, ...p.steps.map((x) => h("li", {}, x))), p === parts[0] ? offHint() : null, ...under), p.screen);
 		// the spinner's line: waiting, or (while the pages are read, a few seconds) which receiver it is
 		const waitLine = (key = "flash.both.listening") => h("p", { class: "muted c7-big wait-line" }, spinner(), " ", t(key));
 		parts[0].print = c.mainPrint || null;
@@ -638,6 +648,7 @@ export function makeStockRoutes(host) {
 					onPage: (k, n) => { if (k > 0) ctx.flashMark(started, "first_byte"); prog.set(k, n, t("flash.iap.page", { done: k, total: n })); } });
 				ctx.flashMark(started, "last_byte");
 				ctx.flashFinished(started);
+				c.oneWritten = i === 0;	// until the second one is written too, Start Over asks and Back waits
 				await busy(false);
 				careful.hidden = true;
 				mark(p, "done", t("flash.both.done"));
@@ -647,7 +658,7 @@ export function makeStockRoutes(host) {
 				finish();
 			} catch (e) {
 				if (started) ctx.flashFinished(started, e);
-				await busy(false);
+				if (wrote) await busy(false);	// a wait that was left took nothing: the step in its place may be writing
 				careful.hidden = true;
 				if (left()) return;
 				const stopped = e.message === "stopped";
@@ -716,6 +727,7 @@ export function makeStockRoutes(host) {
 			gate ? gate(go) : null, ...notices,
 			h("p", {}, lead || t(restore ? "flash.iap.restore_lead" : "flash.iap.lead")),
 			withPicture(h("ol", { class: "steps c7-big" }, stepGo, ...steps.map((x) => h("li", {}, x)))),
+			offHint(),
 			simKeys(),
 			careful,
 			prog.el, status, h("details", { class: "small" }, h("summary", {}, t("flash.c7.log")), c.log.el));
@@ -819,7 +831,7 @@ export function makeStockRoutes(host) {
 				if (!left()) onDone();
 			} catch (e) {
 				ctx.flashFinished(started, e);
-				await busy(false);
+				if (writing) await busy(false);	// a wait that was left took nothing: the step in its place may be writing
 				// a block the radio never took, the loader's retries spent: a second in a row on this cable is the cable,
 				// which loses the same data on every try (users repeated one such write 19 times). Counted per stream, so
 				// another cable starts again; block numbers wrap, so block 0 counts too. A loader that wrote more than

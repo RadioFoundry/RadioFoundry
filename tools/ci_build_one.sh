@@ -10,7 +10,8 @@
 # slots: no -j here). The result goes to OUT/BOARD-NAME.result, one line per thing ci.sh prints, in order:
 #
 #   raw TEXT                       printed as is (the first lines of the compiler's complaint, the stack check's offenders)
-#   ok TEXT, bad TEXT, warn TEXT   ci.sh's ok, bad and warn
+#   ok TEXT, bad TEXT, warn TEXT,  ci.sh's ok, bad, warn and skip
+#   skip TEXT
 #   size BYTES FREE PCT            the size report's row (FREE and PCT are ? when the linker's line couldn't be read)
 #   failed                         the size report's "build failed" row
 #
@@ -84,7 +85,32 @@ else
 	[ -n "$size" ] && [ -n "$used" ] && bad "$b $name: $used bytes used in a $size byte app region"
 fi
 say "size $bytes $free $pct"
-# a tree that failed (warnings, stack check) stays for debugging
+# the RAM ratchet (docs/dev/ram.md): the default build's static RAM against the board's recorded figure. The figures
+# hold for the pinned toolchain (platform.toml [toolchain] version, major.minor against the compiler's)
+if [ "$name" = default ]; then
+	reg_py=$(tools/rfoundry_python.sh 2> "$dir.python.log") || reg_py=""
+	reg() { [ -n "$reg_py" ] && $reg_py tools/boards.py "$@"; }
+	limit=$(reg get "$b" ci.ram_static 2>/dev/null) || limit=""
+	pin=$(reg platform "$(reg get "$b" platform 2>/dev/null)" toolchain.version 2>/dev/null) || pin=""
+	cc=$(make -s BOARD="$b" print-cc 2>/dev/null)
+	have=$("$cc" -dumpfullversion 2>/dev/null) || have=""
+	if [ -z "$reg_py" ]; then
+		say "skip $b $name: static RAM not checked: the board registry can't be read ($(cat "$dir.python.log"))"
+	elif [ "$(echo "$have" | cut -d. -f1-2)" != "$(echo "$pin" | cut -d. -f1-2)" ]; then
+		say "skip $b $name: static RAM not checked: $(basename "$cc") ${have:-?}, the recorded figure is for ${pin:-?} ($(python3 tools/ram_report.py --check 0 "$target.map" | sed 's/, .*//'))"
+	elif [ -z "$limit" ]; then
+		bad "$b $name: no recorded static RAM (boards/$b/board.toml [ci] ram_static, docs/dev/ram.md): $(python3 tools/ram_report.py --check 0 "$target.map")"
+	elif ! ram=$(python3 tools/ram_report.py --check "$limit" "$target.map" 2>&1); then
+		bad "$b $name: $ram (docs/dev/ram.md)"
+	else
+		case "$ram" in
+		*"lower it"*) say "warn $b $name: $ram (boards/$b/board.toml [ci] ram_static)" ;;
+		*) say "ok $b $name: $ram" ;;
+		esac
+	fi
+	rm -f "$dir.python.log"
+fi
+# a tree that failed (warnings, stack check, RAM) stays for debugging
 if [ "${RFOUNDRY_CI_PRUNE:-1}" != 0 ] && [ "$clean" = 1 ]; then
 	cp "$bin" "$dir.bin" && rm -rf "$dir"
 fi
