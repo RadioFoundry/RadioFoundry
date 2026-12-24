@@ -497,10 +497,12 @@ void dstar_rx_hold_late(dstar_rx_t *r, uint16_t bits)
 	r->inv_hold = bits != 0 ? DSTAR_OWN_END_BITS : 0;
 }
 
-void dstar_rx_idle(dstar_rx_t *r, uint16_t bits)
+void dstar_rx_hold_cap(dstar_rx_t *r, uint16_t late, uint16_t inv)
 {
-	r->late_hold = (uint16_t)(r->late_hold > bits ? r->late_hold - bits : 0);
-	r->inv_hold = (uint16_t)(r->inv_hold > bits ? r->inv_hold - bits : 0);
+	if (r->late_hold > late)
+		r->late_hold = late;
+	if (r->inv_hold > inv)
+		r->inv_hold = inv;
 }
 
 void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit)

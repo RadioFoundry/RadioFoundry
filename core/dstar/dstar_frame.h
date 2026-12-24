@@ -206,8 +206,9 @@ void dstar_rx_hold_late(dstar_rx_t *r, uint16_t bits);
 // polarity no header has confirmed is not taken at all, whatever precedes it
 #define DSTAR_OWN_TAIL_BITS	2304u
 #define DSTAR_OWN_END_BITS	5760u
-// `bits` of time passed with no symbols handed in (a squelched channel): the two holds run on
-void dstar_rx_idle(dstar_rx_t *r, uint16_t bits);
+// The two holds are no longer than this many bits each (the caller's clock says how long ago the transmission ended:
+// a provider hands in no symbols while the channel is squelched, so the counts alone would wait for the next signal)
+void dstar_rx_hold_cap(dstar_rx_t *r, uint16_t late, uint16_t inv);
 // True while the deframer is locked to a transmission (the demodulator slows its loops down then)
 static inline bool dstar_rx_locked(const dstar_rx_t *r)
 {

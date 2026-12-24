@@ -434,6 +434,19 @@ static void test_kerchunk(void)
 	CHECK(r[1].nvoice <= 1, "no voice to speak of (%u)", r[1].nvoice);
 	CHECK(prov[0].sent_syms >= DSTAR_TX_PREAMBLE + DSTAR_FRAME_SYNC_BITS + DSTAR_HEADER_BITS + DSTAR_END_BITS,
 	      "preamble, sync, header and end pattern went out (%u symbols)", (unsigned)prov[0].sent_syms);
+	// After its transmission the sender takes no late entry and no start of the other polarity for a while (its own
+	// tail from a repeater), by the provider's clock: on a channel gone quiet, with no symbols, the holds still end
+	CHECK(r[0].e.rx.late_hold != 0 && r[0].e.rx.inv_hold != 0 && r[0].e.own_recent, "holds after a transmission: %u %u",
+	      r[0].e.rx.late_hold, r[0].e.rx.inv_hold);
+	CHECK(r[1].e.rx.late_hold == 0 && r[1].e.rx.inv_hold == 0, "no hold at the receiver");
+	prov[0].now_us += 2000000u;
+	{
+		static const uint8_t quiet[4];
+
+		deliver(&prov[0], quiet, 16);
+	}
+	CHECK(r[0].e.rx.late_hold == 0 && r[0].e.rx.inv_hold == 0 && !r[0].e.own_recent, "holds 2 s later: %u %u",
+	      r[0].e.rx.late_hold, r[0].e.rx.inv_hold);
 	radios_end();
 }
 

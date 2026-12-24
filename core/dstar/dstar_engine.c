@@ -100,11 +100,17 @@ static void rx_stream(const air_chunk_t *c, void *ctx)
 		if (dstar_rx_locked(&e->rx))
 			e->gaps++;
 		dstar_rx_lost(&e->rx);
-		if (c->flags & AIR_CHUNK_NO_SIGNAL) {
-			// (the time after a transmission of ours runs on through a squelched channel)
-			dstar_rx_idle(&e->rx, c->nsyms);
+		if (c->flags & AIR_CHUNK_NO_SIGNAL)
 			return;
-		}
+	}
+	if (e->own_recent) {
+		// How long ago our transmission ended, by the provider's clock: the deframer's holds count bits, and none
+		// come while the channel is squelched
+		uint32_t bits = (uint32_t)(c->t_us - e->own_end_us) / (1000000u / 4800u);
+
+		dstar_rx_hold_cap(&e->rx, (uint16_t)(bits < DSTAR_OWN_TAIL_BITS ? DSTAR_OWN_TAIL_BITS - bits : 0),
+				  (uint16_t)(bits < DSTAR_OWN_END_BITS ? DSTAR_OWN_END_BITS - bits : 0));
+		e->own_recent = bits < DSTAR_OWN_END_BITS;
 	}
 	for (uint16_t i = 0; i < c->nsyms; i++) {
 		int16_t s = c->soft ? c->soft[i] : (air_sym_get(c->hard, i) & 2u) ? -AIR_SOFT_OUTER : AIR_SOFT_OUTER;
@@ -119,7 +125,17 @@ static void rx_lost(void *ctx)
 	dstar_engine_t *e = ctx;
 
 	dstar_rx_lost(&e->rx);
-	dstar_rx_hold_late(&e->rx, DSTAR_OWN_TAIL_BITS);	// (set at the start too; the one at the end counts)
+}
+
+// A transmission of ours is over: its tail may still come from a repeater (dstar_rx_hold_late)
+static void own_ended(dstar_engine_t *e)
+{
+	const hal_air_t *air = e->av.session.air;
+
+	dstar_rx_hold_late(&e->rx, DSTAR_OWN_TAIL_BITS);
+	e->own_recent = air != NULL;
+	if (air != NULL)
+		e->own_end_us = air->now_us();
 }
 
 const air_mode_t dstar_air_mode = {
@@ -302,6 +318,7 @@ void dstar_engine_tx_stop(dstar_engine_t *e)
 void dstar_engine_tx_abort(dstar_engine_t *e)
 {
 	air_voice_tx_abort(&e->av);
+	own_ended(e);
 }
 
 air_tx_state_t dstar_engine_tx_state(const dstar_engine_t *e)
@@ -317,6 +334,7 @@ bool dstar_engine_tx_failed(const dstar_engine_t *e)
 void dstar_engine_tx_clear(dstar_engine_t *e)
 {
 	air_voice_tx_clear(&e->av);
+	own_ended(e);
 }
 
 void dstar_engine_view(const dstar_engine_t *e, dstar_engine_view_t *out)
