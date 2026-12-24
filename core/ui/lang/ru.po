@@ -1534,11 +1534,6 @@ msgid "That is B: pick another"
 msgstr "B: Выберите другой"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Только один канал в этой зоне.|Один канал в зоне}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{Никакого другого канала здесь нет: у A есть|А имеет другой канал.}"
@@ -1547,6 +1542,11 @@ msgstr "{Никакого другого канала здесь нет: у A е
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{Никакого другого канала здесь нет: у Б есть|B имеет другой канал.}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Только один канал в этой зоне.|Один канал в зоне}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -4089,6 +4089,11 @@ msgid "Degrees"
 msgstr "степеней"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "Дег мин"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
 msgid "Deg min sec"
 msgstr "Дег мин сек"
@@ -4900,7 +4905,7 @@ msgstr "Сброс: не в этой сборке"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
 msgstr "Сброс всех настроек на заводские дефолты? Каналы остаются. Это нельзя отменить."
 
 #: core/ui/ui_menus.c
@@ -5005,7 +5010,7 @@ msgstr "Сохранился старый кодплуг: редактирова
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
 msgstr "Запуск новой прошивки стирает контакты, позывной и DMR ID. Сначала резервное копирование."
 
 #: core/ui/ui_menus.c
@@ -5022,6 +5027,16 @@ msgstr "широта"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "долгота"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "Высота"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "от -500 до 9999 м"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
@@ -5162,6 +5177,21 @@ msgstr "↑ через"
 msgctxt "SATELLITE_LABEL_SET"
 msgid "↓ in"
 msgstr "↓ через"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Нет частот"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Скан вкл."
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Хотспот вкл."
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"

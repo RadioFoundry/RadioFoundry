@@ -1533,11 +1533,6 @@ msgid "That is B: pick another"
 msgstr "O zaten B: başka seç"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Bu bölgede tek kanal var|Bölgede tek kanal}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{Başka kanal yok: diğeri A'da|Diğer kanal A'da}"
@@ -1546,6 +1541,11 @@ msgstr "{Başka kanal yok: diğeri A'da|Diğer kanal A'da}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{Başka kanal yok: diğeri B'de|Diğer kanal B'de}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Bu bölgede tek kanal var|Bölgede tek kanal}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -4088,6 +4088,11 @@ msgid "Degrees"
 msgstr "Derece"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "Der dk"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
 msgid "Deg min sec"
 msgstr "Der dk sn"
@@ -4899,7 +4904,7 @@ msgstr "Sıfırlama: bu sürümde yok"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
 msgstr "Tüm ayarlar fabrika değerlerine dönsün mü? Kanallar kalır. Bu geri alınamaz."
 
 #: core/ui/ui_menus.c
@@ -5004,7 +5009,7 @@ msgstr "Eski codeplug kaldı: tekrar düzenle"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
 msgstr "Başka yazılımın codeplug'ı mı? Yeni başlatmak kişileri, çağrı işaretini ve DMR ID'yi siler. Önce yedekle."
 
 #: core/ui/ui_menus.c
@@ -5021,6 +5026,16 @@ msgstr "Enlem"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "Boylam"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "Yükseklik"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "-500 ile 9999 m arası"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"
@@ -5161,6 +5176,21 @@ msgstr "↑ kalan"
 msgctxt "SATELLITE_LABEL_SET"
 msgid "↓ in"
 msgstr "↓ kalan"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Frekans yok"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Tarama açık"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot açık"
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
