@@ -94,8 +94,9 @@ def test_satellite_exit_restores_channel(radio):
     if radio.screen() != "home":
         skip("state", "leave the radio on Home before the test")
     before = radio.view(["core", "channel"])
-    if before.get("state") != "idle" or before.get("satellite.tracking") != "0":
-        skip("state", "the radio must be idle and not tracking")
+    if before.get("state") != "idle" or before.get("satellite.tracking") != "0" or \
+            radio.view(["features"]).get("scan") != "off":
+        skip("state", "the radio must be idle and not tracking, with no scan or dual watch")
     keys = ("vfo", "vfo_index", "zone_index", "zone_pos", "channel_number", "channel_name",
             "mode", "rx_hz", "tx_hz", "ch.bw", "ch.rx_tone", "ch.tx_tone")
     need_tles(radio)
@@ -123,10 +124,10 @@ def test_satellite_refused_while_scanning(radio, mode, status):
     radio.unlock()
     if not {"SATELLITE_TLE", "SCAN"} <= radio.features():
         skip("not_built", "firmware without CONFIG_SATELLITE_TLE or CONFIG_SCAN")
-    before = radio.core()
-    if radio.screen() != "home" or before.get("state") != "idle" or before.get("vfo") != "0" or \
+    if radio.screen() != "home" or radio.core().get("state") != "idle" or \
             radio.view(["features"]).get("scan") != "off":
-        skip("state", "leave the radio idle on Home, on a channel, with no scan or dual watch")
+        skip("state", "leave the radio idle on Home, with no scan or dual watch")
+    before = radio.leave_vfo()
     size, pos = as_int(before.get("zone_size"), 0), as_int(before.get("zone_pos"), 0)
     if size < 2:
         skip("state", "the zone needs two channels")
