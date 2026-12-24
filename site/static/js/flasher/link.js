@@ -620,7 +620,8 @@ export class Link {
 				return this.cpsReadShort(area, addr, len, tries);
 			}
 		}
-		await this.quiet();	// an answer that comes after the last try is not the next read's
+		// an answer that comes after the last try is not the next read's; a port that never goes quiet holds no probe long
+		await this.quiet(300, 1500);
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
 	}
 
@@ -718,7 +719,7 @@ export async function probe(link) {
 		const v = await link.version();
 		let chip = null;
 		try { chip = await link.chip(); } catch (e) { /* older firmware */ }
-		setCrash(await link.crash(v), `${v.board} ${chip?.uid ?? ""}`);
+		setCrash(await link.crash(v), chip?.uid ? `${v.board} ${chip.uid}` : null);	// no chip ID: a radio not told apart
 		return { board: v.board, git: v.git, codec: v.codec, features: v.features || "", display: v.display, version: v, chip };
 	} catch (e) {
 		link.probeError = e;

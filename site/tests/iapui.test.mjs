@@ -297,6 +297,7 @@ const stockRadio = json("radios.json").radios.find((r) => r.flash.stock_console 
 const { FakeC7000, c7000Simulation, fakeC7000Options } = await import("../static/js/flasher/fakec7000.js");
 const { BUILDS, FLASH_BASE } = await import("../static/js/flasher/usmart.js");
 const { stubImages } = await import("../static/js/flasher/stub.js");
+const diag = await import("../static/js/diag.js");
 
 // Field: a two-receiver radio on a cable that never carries a NAND page whole, so the receiver's update mode answers
 // but is never told apart from the other's
@@ -330,6 +331,16 @@ test("both receivers: an update mode whose pages never arrive whole says to chec
 	}
 	assert.match(text, /does not arrive intact through this cable/);
 	assert.doesNotMatch(text, /has not answered/);
+	// update mode gone (the radio switched off): what the page said of its pages goes with it, at once, not only when
+	// the silence hint replaces it
+	r.powerOff();
+	for (let k = 0; k < 200 && /does not arrive intact/.test(text); k++) {
+		await sleep(100);
+		text = box.textContent;
+	}
+	assert.doesNotMatch(text, /does not arrive intact/);
+	const waits = diag.trail(200).map((l) => l.match(/update mode wait: (\S+)/)?.[1]).filter(Boolean);
+	assert.equal(waits[waits.lastIndexOf("flash.both.unreadable") + 1], "null");
 	box.isConnected = false;
 	await sleep(600);
 });

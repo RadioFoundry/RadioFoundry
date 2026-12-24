@@ -81,8 +81,8 @@ radio on it is swapped, so before every read and write the page asks `who(radios
 (INFO_CHIP). A different UID, or none, drops the image and the write reads the radio first. `keepFor(want, have, base)`
 copies the radio's name, DMR ID and boot text (`IDENTITY`) into the image it writes, for one codeplug written to
 several radios. `keepUnitIds` does the same for the radio-wide P25 and NXDN unit IDs, which are records of the settings
-area: a radio without one gets none, so no radio takes over another's ID. A field edited since the codeplug was opened
-or read (`model.opened`, which a write doesn't move) is written as edited. A settings area with no room for the
+area: a radio without one gets none, so no radio takes over another's ID. A field edited since the codeplug was opened,
+read or last written (`model.opened`, which `written` moves after each write and a draft keeps) is written as edited. A settings area with no room for the
 radio's unit IDs keeps the file's (`unitsFull`), and the dialog says so. The dialog shows the unit IDs the radio
 transmits (`unitIdsSent`): its own, else the DMR ID, else the shared NXDN default.
 

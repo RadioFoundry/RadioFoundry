@@ -28,7 +28,7 @@ export function decode(image) {
 		channels: [], vfo: [], zones: [], contacts: [], rxLists: [], dtmfContacts: [], aprs: [], systems: [],
 		iddb: readHeader(b),
 		base: image,
-		opened: image,	// as opened or read, never moved by a write: what the user's edits are counted from
+		opened: image,	// what the user's edits are counted from: as opened or read, then as the last write left the model
 	};
 	for (let n = 1; n <= LIMITS.contacts; n++) {
 		const c = decodeContact(b.subarray(CONTACTS + (n - 1) * CONTACT_SIZE, CONTACTS + n * CONTACT_SIZE));
@@ -152,8 +152,8 @@ export function moveTo(m, table, items, at) {
 }
 
 // What moveTo(m, table, items, at) would do, with nothing moved: lands, the number of the block's first record after it
-// (a zone: its place); moves, whether any record changes; last, when the block can't start at at, the highest place
-// it can start at
+// (a zone: its place); moves, whether any record changes; last, when the block can't start at at, the nearest place
+// below at that it can start at
 export function movePlan(m, table, items, at) {
 	const zones = table === "zones";
 	const trial = (n) => {
@@ -165,6 +165,7 @@ export function movePlan(m, table, items, at) {
 			moves: zones ? t[table].some((c, i) => c !== copies.get(m[table][i])) : [...copies].some(([r, c]) => r.number !== c.number) };
 	};
 	const plan = trial(at);
+	// downward one place at a time: with gaps in the numbers, a block that fits at a place may not fit at one below it
 	if (plan.lands !== at) for (let n = at - 1; n >= 1 && !plan.last; n--) if (trial(n).lands === n) plan.last = n;
 	return plan;
 }
@@ -207,6 +208,19 @@ function putChannel(r, c) {
 }
 
 // The model written onto a copy of the image it was decoded from: the new image
+// After a write of want (the model's image, a radio's identity kept or not): the radio's bytes are the base, each
+// channel's record is the one now at its number, and nothing counts as edited until the next edit, so a name or ID
+// edited for one radio is not written into the next one that keeps its own
+export function written(m, want) {
+	m.base = want;
+	for (const c of m.channels) {
+		if (!c.number) continue;
+		c.rec = want.bytes.slice(channelAddr(c.number), channelAddr(c.number) + CH_SIZE);
+		c.recAt = c.number;
+	}
+	m.opened = encode(m);
+}
+
 export function encode(m) {
 	numberAll(m);
 	const img = m.base.clone();

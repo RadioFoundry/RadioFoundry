@@ -551,6 +551,7 @@ export function makeStockRoutes(host) {
 					say(null);
 					until = Date.now() + LISTEN_MS;
 					quietSince = Date.now();
+					unread = 0;
 				};
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
@@ -567,6 +568,7 @@ export function makeStockRoutes(host) {
 							loader.onTune = tuningIn(status);
 							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
 							quietSince = Date.now();
+							unread = 0;	// another cable, maybe
 							say(null);
 						} catch (e) {
 							diag.note("update mode wait: cable not opened", { error: ctx.errorText(e) });
@@ -619,7 +621,13 @@ export function makeStockRoutes(host) {
 						// requests doesn't see the long key press
 						await pause(own(i === 0 ? "flash.both.not_a" : "flash.both.not_b"));
 						continue;
-					} else if (um?.stock) {
+					}
+					// no update mode on this ask: what the page said of its pages is out of date
+					if (unread) {
+						unread = 0;
+						if (said === "flash.both.unreadable") say(null);
+					}
+					if (um?.stock) {
 						quietSince = Date.now();
 						say("flash.iap.not_update_mode");
 					} else if (Date.now() - quietSince > QUIET_HINT_MS) {

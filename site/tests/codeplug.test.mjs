@@ -12,10 +12,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
-import { decode, encode, empty, moveTo, movePlan, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
+import { decode, encode, empty, moveTo, movePlan, written, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
 import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putName, getName, nameBytes } from "../static/js/codeplug/fields.js";
 import * as iddb from "../static/js/codeplug/iddb.js";
-import { blankChannel, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
+import { blankChannel, channelAddr, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
 import { targets } from "../static/js/flasher/restore.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -372,7 +372,7 @@ test("font glyph bytes 0x80-0x85 round-trip, a name's 0xFF terminator stops read
 
 // --- Reaching the radio (transport.js) against a simulated radio ---
 
-import { CpsSerial, changes, writeRanges, TransportError, keepIdentity, keepFor, identityDiffers } from "../static/js/codeplug/transport.js";
+import { CpsSerial, changes, writeRanges, TransportError, keepIdentity, keepFor, identityDiffers, identityBytes, withIdentity } from "../static/js/codeplug/transport.js";
 import { decodeArea, putArea } from "../static/js/codeplug/kv.js";
 import { concat } from "../static/js/flasher/bytes.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
@@ -524,7 +524,7 @@ test("a radio swapped on the cable is told apart by its chip UID", async () => {
 });
 
 // The dialog's check before a move: where the block lands, whether anything changes (a move that changes nothing keeps
-// the undo history) and, when the block can't start at the number entered, the highest one it can
+// the undo history) and, when the block can't start at the number entered, the nearest one below it that it can
 test("Move To plan: where the block lands, with nothing moved", () => {
 	const m = empty();
 	for (let i = 1; i <= 4; i++) m.channels.push(newChannel({ name: `ch${i}`, number: i }));
@@ -664,6 +664,67 @@ test("keeping a radio's identity keeps what the user didn't edit", () => {
 	const fleet = image(1111, (m) => Object.assign(m.general, { radioName: "BASE", dmrId: 9990001 }));
 	const own = keepIdentity(fleet, radio, { base: fleet });
 	assert.deepEqual([decode(own).modeSettings[2].unitId, decode(own).general.radioName, decode(own).general.dmrId], [3333, "Q1AAA", 9991234]);
+});
+
+// A write moves the baseline: a name or ID edited for one radio is written to that radio, and the next radio written
+// with Keep keeps its own until the user edits again
+test("after a write, the next radio that keeps its identity keeps its own", () => {
+	const image = (name, dmrId, p25) => {
+		const m = rich();
+		m.modeSettings[2].unitId = p25;
+		Object.assign(m.general, { radioName: name, dmrId });
+		return encode(m);
+	};
+	const who = (img) => [decode(img).general.radioName, decode(img).general.dmrId, decode(img).modeSettings[2].unitId];
+	const a = image("Q1AAA", 9991234, 3333), b = image("Q1CCC", 9995555, 5555);
+	const m = decode(a);
+	m.general.radioName = "Q1BBB";
+	m.general.dmrId = 9991235;
+	m.modeSettings[2].unitId = 1234;
+	const toA = keepFor(encode(m), a, m.opened).kept;
+	assert.deepEqual(who(toA), ["Q1BBB", 9991235, 1234], "edited for this radio");
+	written(m, toA);
+	assert.deepEqual(who(keepFor(encode(m), b, m.opened).kept), ["Q1CCC", 9995555, 5555], "the next radio keeps its own");
+	m.general.radioName = "Q1DDD";
+	assert.deepEqual(who(keepFor(encode(m), b, m.opened).kept), ["Q1DDD", 9995555, 5555], "an edit after the write is the user's");
+});
+
+// A restored draft is a new decode: the base saved with it still says which name and ID the user edited
+test("a restored draft still writes the name the user edited", () => {
+	const a = (() => {
+		const m = rich();
+		Object.assign(m.general, { radioName: "Q1AAA", dmrId: 9991234 });
+		return encode(m);
+	})();
+	const m = decode(a);
+	m.general.radioName = "Q1BBB";
+	const saved = identityBytes(m.opened), back = decode(encode(m));
+	assert.equal(decode(keepFor(encode(back), a, back.opened).kept).general.radioName, "Q1AAA", "without the saved base");
+	back.opened = withIdentity(back.opened, saved);
+	assert.deepEqual([decode(keepFor(encode(back), a, back.opened).kept).general.radioName, decode(back.opened).general.radioName], ["Q1BBB", "Q1AAA"]);
+	// a draft from before, or one damaged: the decode's own base
+	for (const bad of [undefined, [], saved.slice(1), saved.map((x) => x.slice(1))]) assert.equal(withIdentity(back.base, bad), back.base);
+});
+
+// The bytes of a channel record the editor doesn't show travel with the channel, also across a write and a move back
+test("a channel's own record bytes follow it through a write and a move back", () => {
+	const SPARE = 52;	// a byte of the record no field reads
+	const m0 = empty();
+	m0.channels.push(newChannel({ name: "A", number: 1 }), newChannel({ name: "B", number: 2 }));
+	const img = encode(m0);
+	img.bytes[channelAddr(1) + SPARE] = 0xA1;
+	img.bytes[channelAddr(2) + SPARE] = 0xB2;
+	const m = decode(img);
+	const spare = (out, name) => out.bytes[channelAddr(m.channels.find((c) => c.name === name).number) + SPARE];
+	const [a, b] = m.channels;
+	moveTo(m, "channels", [a], 2);
+	let out = encode(m);
+	assert.deepEqual([spare(out, "A"), spare(out, "B")], [0xA1, 0xB2], "moved");
+	written(m, out);
+	moveTo(m, "channels", [b], 2);
+	out = encode(m);
+	assert.deepEqual([a.number, b.number], [1, 2]);
+	assert.deepEqual([spare(out, "A"), spare(out, "B")], [0xA1, 0xB2], "moved back after the write");
 });
 
 // What the keep dialog says a radio transmits: its own unit ID, else the DMR ID, else the NXDN default every such radio shares

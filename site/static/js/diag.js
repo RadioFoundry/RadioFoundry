@@ -144,9 +144,10 @@ export function context() {
 }
 
 // The last radio's crash record (flasher/crash.js). Not a step of the log, so no automatic report carries it. A radio
-// that has none keeps the one read before from the same radio (who: its board and chip ID): the page restarted it since
+// that has none keeps the one read before from the same radio (who: its board and chip ID): the page restarted it since.
+// who null: a radio not told apart, which keeps no record but its own
 export function setCrash(lines, who = null) {
-	if (who !== crashFrom) crash = [];
+	if (who === null || who !== crashFrom) crash = [];
 	crashFrom = who;
 	if (lines?.length) crash = lines.slice();
 }

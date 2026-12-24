@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
+import { concat, fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
 import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
 import { verify, segments, forDevBuild, ManifestError } from "../static/js/flasher/manifest.js";
@@ -875,6 +875,21 @@ test("a flash read over the debug link goes on after one lost reply", async () =
 	const link = new Link(s, { timeout: 50 });
 	assert.deepEqual(await link.readMem(0x08000000, 0x1000), radio.flash.slice(0, 0x1000));
 	assert.equal(reads, 6, "the lost piece asked again once");
+});
+
+// A failed codeplug read waits out a late answer, but a port that never goes quiet (another device's output) doesn't hold
+// a probe for long
+test("a codeplug read on a port that never goes quiet fails within seconds", async () => {
+	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+		async write() {} };
+	const noise = setInterval(() => (s.buf = concat(s.buf, new Uint8Array(8))), 50);
+	try {
+		const link = new Link(s, { timeout: 100 }), t0 = Date.now();
+		await assert.rejects(link.cpsRead(1, 0, 16, 1), LinkError);
+		assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+	} finally {
+		clearInterval(noise);
+	}
 });
 
 // adapter.js SHORT_REPLY: what a reply has past the 1024 bytes of the port's input queue, where every 0xFF takes two, is lost

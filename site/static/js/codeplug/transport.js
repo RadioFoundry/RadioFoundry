@@ -66,9 +66,26 @@ export function keepFor(want, have, base = null) {
 	}
 }
 
+// What keepIdentity reads of an image: its identity and the settings area that holds the unit IDs
+const IDENTITY_AREAS = [...IDENTITY, [KV_ADDR, KV_ADDR + KV_SIZE]];
+
 // Whether keepIdentity changed anything: kept is its result for file
-export const identityDiffers = (file, kept) => [...IDENTITY, [KV_ADDR, KV_ADDR + KV_SIZE]].some(([a, b]) =>
+export const identityDiffers = (file, kept) => IDENTITY_AREAS.some(([a, b]) =>
 	kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
+
+// A keepIdentity base, kept with a draft so a restored draft still knows what the user edited: identityBytes(base),
+// then withIdentity(image, saved) for the base again (anything else saved: image as it is)
+export const identityBytes = (img) => IDENTITY_AREAS.map(([a, b]) => img.bytes.slice(a, b));
+export function withIdentity(img, saved) {
+	if (!Array.isArray(saved) || saved.length !== IDENTITY_AREAS.length || saved.some((x, i) => !(x instanceof Uint8Array)
+		|| x.length !== IDENTITY_AREAS[i][1] - IDENTITY_AREAS[i][0])) return img;
+	const out = img.clone();
+	IDENTITY_AREAS.forEach(([a, b], i) => {
+		out.ensure(b);
+		out.bytes.set(saved[i], a);
+	});
+	return out;
+}
 
 // Regions of the codeplug a write may change
 export function writeRanges() {
