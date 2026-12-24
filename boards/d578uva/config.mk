@@ -36,7 +36,7 @@ CONFIG_NAND_STORAGE ?= y
 # so a radio without the module (not every model has it) only shows it absent
 CONFIG_BT ?= y
 CONFIG_SATELLITE_TLE ?= n	# RAM: about 1.2 KB, and this build is about 0.9 KB short with APRS receive on
-CONFIG_CROSSBAND ?= n	# RAM: about 6.4 KB, and it fits beside the default features with 0.4 KB left
+CONFIG_CROSSBAND ?= n	# RAM: about 6.4 KB, and it fits beside the default features with 2 KB left
 CONFIG_SIG_TONES ?= n	# RAM: about 0.7 KB, which P25 and NXDN take here
 # Air band AM and broadcast FM receive run on the KTMicro receiver on PB6/PB7, AM behind side B's chips.
 # APRS receive samples the receive audio on PC0 (boards/d578uv/afsk_d578uv.c)
