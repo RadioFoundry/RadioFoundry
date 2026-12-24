@@ -11,9 +11,9 @@ CONFIG_APRS_IGATE ?= n
 # the maximal image keeps it
 CONFIG_M17_CONTACTS ?= n
 BOARD_DEFAULT_OFF += M17_CONTACTS	# Off by default on this radio (with M17 on) for lack of flash and RAM: M17 stations in the contact list and the Talk to picker built on them. M17 itself stays. Turn it on in a custom build if you need it.
-# M17 voice runs the CPU at 144 MHz, as on the DM-1701: the codec's decode doesn't keep up at 72
-# (docs/spec/hardware-dm1701.md 1.2.1). Recursive, so it reads CONFIG_M17_VOICE after config/features.mk sets its
-# default; STM32_SYSCLK_MHZ=72 on the command line still wins
+# M17 voice runs the CPU at 144 MHz: the codec's decode doesn't keep up at 72 (docs/spec/hardware-mduv380.md 2).
+# Recursive, so it reads CONFIG_M17_VOICE after config/features.mk sets its default; STM32_SYSCLK_MHZ=72 on the command
+# line still wins
 STM32_SYSCLK_MHZ ?= $(if $(filter y,$(CONFIG_M17_VOICE)),144,72)
 # The over-temperature monitor (about 2.3 KB) follows the clock: on in a 144 MHz build, which must have it
 # (platform/stm32f4/platform.mk), and out of the 72 MHz images, the default and the maximal one, for lack of flash

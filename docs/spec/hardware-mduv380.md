@@ -71,8 +71,9 @@ M17 voice needs 144 MHz here as on the DM-1701, because the voice codec's decode
 processor. `CONFIG_M17_VOICE=y` selects the profile (`boards/mduv380/config.mk`), and `STM32_SYSCLK_MHZ=72` on the
 command line overrides it. A 144 MHz build always has the over-temperature monitor, which this radio's 72 MHz images
 leave out for lack of flash. The default features don't fit beside M17 voice, so the build leaves some out. This one
-fits: `make BOARD=mduv380 CONFIG_M17=y CONFIG_M17_VOICE=y CONFIG_YSF=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n`. The
-profile also builds without M17, for example with `STM32_SYSCLK_MHZ=144 CONFIG_P25_PHASE2=n`.
+fits: `make BOARD=mduv380 CONFIG_M17=y CONFIG_M17_VOICE=y CONFIG_YSF=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n`. That build
+receives M17 voice. To transmit it as well, add `CONFIG_M17_STATIC_CODEC=y` and leave out Spanish (`CONFIG_LANG_ES=n`).
+The profile also builds without M17, for example with `STM32_SYSCLK_MHZ=144 CONFIG_P25_PHASE2=n`.
 
 The vendor clock library assumes a 12 MHz crystal (SYSCLK 108 MHz, APB2 108 MHz, APB1 54 MHz); the real clocks are the
 72 / 72 / 36 MHz above. Only the I2C setup (it asks for 100 kHz, which comes out near 66.7 kHz on the real APB1) and
