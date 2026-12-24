@@ -233,6 +233,21 @@ test("factory update mode: a second data step failure in a row on one cable says
 	// another cable (a new stream) starts the count again
 	state.c7.stream = {};
 	assert.doesNotMatch(await tryOnce(blockLost()), /Cable Problem Detected/);
+	// a loader that wrote four times by itself: the cable is named after this one installation
+	state.c7.stream = {};
+	assert.match(await tryOnce(Object.assign(blockLost(), { tries: 4 })), /Cable Problem Detected[^]*4 tries in a row[^]*Use another cable/);
+	// while it writes again, the page says so
+	state.c7.stream = {};
+	forwards.at(-1).click();
+	await sleep(10);
+	const during = [];
+	state.c7.loader.write = async (image, { onPhase }) => {
+		for (const run of [1, 2]) for (const p of ["erase", "write"]) { onPhase(p, { run, runs: 4 }); during.push(/starting the write again\. This is attempt 2 of 4/.test(text(box))); }
+		throw blockLost();
+	};
+	calls.found();
+	await sleep(50);
+	assert.deepEqual(during, [false, false, true, true]);
 	box.isConnected = false;
 	await sleep(300);
 });

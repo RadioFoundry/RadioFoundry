@@ -362,6 +362,21 @@ static void testCalls(void)
 		CHECK(got.starts == 1 && got.call.vcall.dst == 21, "two superframes to group 21: the call's %u", got.call.vcall.dst);
 		memcpy(&tx_air[sf_at], orig, sizeof orig);
 	}
+	// A trunked system's voice channel: the same call with every LICH marked RTCH (RF channel type 01, two bits flipped,
+	// parity unchanged) is heard as on a conventional channel
+	for (uint8_t pass = 0; pass < 2; pass++) {
+		for (uint8_t k = 0; k < 10; k++) {
+			uint32_t at = call_at + NXDN_PREAMBLE_SYMS + k * NXDN_FRAME_SYMS + NXDN_LICH_SYM;
+
+			tx_air[at] ^= 2;
+			tx_air[at + 1] ^= 2;
+		}
+		if (pass == 0) {
+			st = receive(&nxdn_air_mode, 7, 0, true);
+			CHECK(got.starts == 1 && got.ends == 1 && got.voice == 32 && voice_in_order(0, 30) && st.lich_fail == 0,
+			      "RTCH call: starts %u voice %u lich fails %u", got.starts, got.voice, st.lich_fail);
+		}
+	}
 	// RAN squelch: another RAN is never heard; RAN 0 hears every one
 	st = receive(&nxdn_air_mode, 8, 0, true);
 	CHECK(got.starts == 0 && got.voice == 0, "RAN 8 heard RAN 7: %u starts", got.starts);

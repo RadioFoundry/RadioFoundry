@@ -162,6 +162,34 @@ int codeplug_sys_entries_next(codeplug_kv_cursor_t *c, uint8_t system, codeplug_
 	return -1;
 }
 
+int codeplug_page_slot(codeplug_page_t *p, int num, void *items, size_t size)
+{
+	uint8_t *at = items, i = p->count;
+	if (num < p->from) {
+		return -1;
+	}
+	if (i == p->max) {
+		// full: the highest number makes room, and the lowest left out begins the next page
+		bool out = num > p->num[i - 1];
+		uint8_t left = out ? (uint8_t)num : p->num[i - 1];
+		if (p->next == 0 || left < p->next) {
+			p->next = left;
+		}
+		if (out) {
+			return -1;
+		}
+		i--;
+	} else {
+		p->count++;
+	}
+	for (; i > 0 && p->num[i - 1] > num; i--) {
+		p->num[i] = p->num[i - 1];
+		memcpy(at + i * size, at + (i - 1) * size, size);
+	}
+	p->num[i] = (uint8_t)num;
+	return i;
+}
+
 int codeplug_system_secret(uint8_t n, uint8_t *buf, uint16_t cap)
 {
 	return n == CODEPLUG_SYSTEM_NONE ? -1 : codeplug_kv_get((uint16_t)(CODEPLUG_KEY_SYS_KEY + n), buf, cap);

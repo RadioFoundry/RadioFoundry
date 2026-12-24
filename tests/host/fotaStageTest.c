@@ -418,6 +418,21 @@ static void test_refusals(void)
 	CHECK(v == FOTA_FAIL_PLAN, "plan reason, got %u", (unsigned)v);
 	CHECK(app_is(old_img), "app untouched");
 
+	// Every page as the plan says, but another image than its SHA-256 names, under a good CRC
+	stage_install(0, BOARD);
+	fota_plan_t p;
+	uint8_t *plan = area_mem + FOTA_PG_PLAN * UNIT;
+	memcpy(&p, plan, sizeof p);
+	p.new_sha[0] ^= 1;
+	p.crc = 0;
+	const uint32_t crc = fota_crc32(0, plan + sizeof p, 2u * p.units * FOTA_HASH_LEN + 2u * p.map_len);
+	p.crc = fota_crc32(crc, &p, sizeof p);
+	memcpy(plan, &p, sizeof p);
+	CHECK(run_once() == FOTA_ST_FAILED, "another image's SHA-256");
+	last_state(&v);
+	CHECK(v == FOTA_FAIL_DRY_RUN, "SHA-256 reason, got %u", (unsigned)v);
+	CHECK(app_is(old_img), "app untouched");
+
 	// Installed over the cable while on trial: the stage leaves the app alone
 	stage_install(FOTA_APP_CONFIRMS, BOARD);
 	CHECK(run_once() == FOTA_ST_TRIAL, "trial");

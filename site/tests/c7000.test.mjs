@@ -845,6 +845,23 @@ test("a link check stopped mid-stream waits for the rest, so the restart's repli
 	assert.deepEqual(steps, ["drain"]);
 });
 
+test("the link check on the radio's own USB port: one damaged read is repeated, a second one stops it without blaming a cable", async () => {
+	for (const [bad, code] of [[1, null], [2, "unreliable_usb"]]) {
+		const port = { getInfo: () => ({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }) };
+		const s = new Stub({ buf: new Uint8Array(0), clear() {}, port }, { log: quiet });
+		let reads = 0;
+		s.probeLen = () => 64;
+		s.request = async () => { throw Object.assign(new StubError("refused"), { status: BADOP }); };
+		s.linkBlocks = async () => {
+			if (++reads <= bad) throw new FrameError("frame short (3863 of 4103 bytes)");
+			return 64 * 1024;
+		};
+		s.drain = async () => true;
+		if (code) await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === code && /nothing was erased/.test(e.message));
+		else await s.checkLink();
+	}
+});
+
 test("the link check reads the bootloader area below the application, full sectors on a rerun too", async (t) => {
 	const { r } = await radio("rfoundry", { stubWrite: true });
 	t.after(() => r.stop());

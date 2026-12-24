@@ -8,7 +8,7 @@ computer.
 
     aprs_gate.py --port /dev/cu.usbmodemXXXX | --port udp:192.168.10.1 [--call CALL] [--passcode N]
                  [--server rotate.aprs2.net:14580] [--filter "m/50"] [--no-is]
-                 [--kiss-tcp 8001] [--nmea /dev/cu.gps | --nmea-file track.nmea] [-v]
+                 [--kiss-tcp 8001 [--kiss-host 0.0.0.0]] [--nmea /dev/cu.gps | --nmea-file track.nmea] [-v]
 
 The radio gates and decides (the iGate rules are in the firmware, aprs_igate.c); this tool only carries lines:
 
@@ -246,7 +246,20 @@ class AprsIs:
         self.next_try = time.time() + 30
 
 
-def main(argv=None) -> int:
+def kiss_listener(host: str, port: int) -> socket.socket:
+    lst = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        lst.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        lst.bind((host, port))
+        lst.listen(4)
+        lst.setblocking(False)
+    except OSError:
+        lst.close()
+        raise
+    return lst
+
+
+def arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", default=os.environ.get("RFOUNDRY_PORT"), help="radio serial port, or udp:<radio ip>[:port]")
     ap.add_argument("--call", help="callsign for APRS-IS (the radio's own, with the SSID it uses)")
@@ -256,9 +269,18 @@ def main(argv=None) -> int:
                     "sends messages for stations the connection gated)")
     ap.add_argument("--no-is", action="store_true", help="no APRS-IS connection (KISS TCP / NMEA only)")
     ap.add_argument("--kiss-tcp", type=int, default=0, help="listen for KISS TCP clients on this port (e.g. 8001)")
+    ap.add_argument("--kiss-host", default="127.0.0.1", metavar="ADDRESS",
+                    help="this computer's IPv4 address to listen on for KISS TCP clients, 0.0.0.0 for all of them "
+                    "(default: 127.0.0.1, programs on this computer only). There is no login: whoever can connect can "
+                    "transmit through the radio")
     ap.add_argument("--nmea", help="a serial GPS whose NMEA goes to the radio")
     ap.add_argument("--nmea-file", help="replay an NMEA file to the radio, one sentence per second")
     ap.add_argument("-v", "--verbose", action="store_true")
+    return ap
+
+
+def main(argv=None) -> int:
+    ap = arg_parser()
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(asctime)s %(message)s")
     if not a.port:
@@ -277,13 +299,9 @@ def main(argv=None) -> int:
 
     clients = {}
     if a.kiss_tcp:
-        lst = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        lst.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        lst.bind(("127.0.0.1", a.kiss_tcp))
-        lst.listen(4)
-        lst.setblocking(False)
+        lst = kiss_listener(a.kiss_host, a.kiss_tcp)
         sel.register(lst, selectors.EVENT_READ, "listen")
-        logging.info("KISS TCP on 127.0.0.1:%d", a.kiss_tcp)
+        logging.info("KISS TCP on %s:%d", *lst.getsockname())
 
     gps = None
     gps_buf = b""
