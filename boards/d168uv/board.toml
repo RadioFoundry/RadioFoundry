@@ -27,8 +27,9 @@ usb_ids = ["2E3C:5740"]
 level = "bring-up"
 summary = """\
 Bring-up: the screen, keys, knob, LEDs, USB debug link and settings storage run on the radio. FM, DMR voice and \
-data (simplex, through a repeater and on a Tier III site), P25 (conventional and trunked), NXDN, YSF, APRS and the \
-hotspot are checked against the SDR bench. Microphone audio and repeater timeslot changes are still open."""
+data (simplex and on a Tier III site), P25 (conventional and trunked), NXDN, YSF, APRS and the hotspot are checked \
+against the SDR bench. DMR transmit through a duplex repeater or hotspot doesn't work yet. Microphone audio is still \
+open."""
 release = "testing"
 
 [ci]
