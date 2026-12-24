@@ -28,6 +28,10 @@ level = "bring-up"
 summary = "Runs on the radio: analog FM and DMR receive for SoC A's dual watch, and the PA for its transmit."
 release = "testing"
 
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 53248
+
 [flash]
 family = "serial-iap"
 keep_codec = false

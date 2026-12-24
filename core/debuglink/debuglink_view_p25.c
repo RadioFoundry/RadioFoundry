@@ -38,6 +38,9 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	}
 	// What the board's air interface gives P25 (AIR_FIT_*: without TX a P25 PTT is refused)
 	dl_text(t, "p25.fit=%u\n", board.air != NULL ? (unsigned)p25_engine_fit(board.air) : 0u);
+#if CONFIG_BENCH_DIAG
+	dl_text(t, "p25.pattern=%u\n", radio_p25_pattern());
+#endif
 	radio_p25_settings(&s);
 	dl_text(t, "p25.rx_nac=%u\np25.tx_nac=%u\np25.rx_tgid=%u\np25.talkaround=%u\np25.unit_call=%u\n", s.rx_nac,
 		s.tx_nac, s.rx_tgid, s.talkaround, s.unit_call);
@@ -95,8 +98,8 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	// The follower as the radio task last saw it (p25-trunking.md 4): on=0 when no trunked channel runs, the rest
 	// then the last one's. wacn, sysid, rfss, site all ones until heard; cc 255 none
 	radio_p25_trunk_view(&tv);
-	dl_text(t, "p25t.built=1\np25t.on=%u\np25t.state=%u\np25t.cc=%u\np25t.cc_hz=%u\np25t.voice_hz=%u\n", tv.on,
-		f->state, f->cc, (unsigned)f->cc_hz, (unsigned)f->voice_hz);
+	dl_text(t, "p25t.built=1\np25t.on=%u\np25t.state=%u\np25t.cc=%u\np25t.cc_list=%u\np25t.cc_hz=%u\np25t.voice_hz=%u\n", tv.on,
+		f->state, f->cc, tv.cc_list, (unsigned)f->cc_hz, (unsigned)f->voice_hz);
 	dl_text(t, "p25t.nac=%u\np25t.wacn=%u\np25t.sysid=%u\np25t.rfss=%u\np25t.site=%u\n", f->nac,
 		(unsigned)f->wacn, f->sysid, f->rfss, f->site);
 	dl_text(t, "p25t.tg=%u\np25t.src=%u\np25t.dst=%u\np25t.unit_call=%u\np25t.enc=%u\n", f->tg,

@@ -28,6 +28,8 @@ typedef struct {
 	uint16_t gpio;		// shadow of the output register 0x25 (transceivers)
 	uint8_t page;		// the page page() selected last (the register tables end on page 0)
 	uint16_t r49;		// a transceiver's 0x49 (qa4818_init_trx), for the job sequences' qa4818_path
+	uint16_t r13, r13_digital;	// a transceiver's 0x13 on an analog and a digital channel (qa4818_if_set)
+	uint8_t if_subband;	// the VCO sub-band it receives its IF in (qa4818_if_set)
 } qa4818_t;
 
 // Registers with a known use
@@ -69,7 +71,10 @@ typedef struct {
 
 #define QA4818_SUBBANDS		9u
 #define QA4818_SUBBAND_NONE	0xFFu
-#define QA4818_SUBBAND_IF	7u		// a transceiver receiving at its IF
+#define QA4818_SUBBAND_IF	7u		// a transceiver receiving at its IF, unless the board says otherwise
+// 0x13 on an analog and a digital channel, unless the board says otherwise (qa4818_if_set)
+#define QA4818_R13_ANALOG	0x0396u
+#define QA4818_R13_DIGITAL	0x0375u
 
 #define QA4818_RSSI_FLOOR	0x46u		// the lowest gain code used as a threshold
 
@@ -124,6 +129,8 @@ void qa4818_attach(qa4818_t *c, rfbus_t *bus, bool lo);
 void qa4818_init_lo(qa4818_t *c);
 // gpio: the output register's initial value. r49: the radio's 0x49 value (models differ)
 void qa4818_init_trx(qa4818_t *c, uint16_t gpio, uint16_t r49);
+// A transceiver's IF values from the next set-up on, for a radio whose receiver needs others than the defaults above
+void qa4818_if_set(qa4818_t *c, uint8_t if_subband, uint16_t r13, uint16_t r13_digital);
 
 void qa4818_enable(qa4818_t *c, uint16_t value);
 // 0x47, the AF output (BK4819 map; inferred): bits 11:8 what goes out, 1 the voice audio, 3 the tone generator (a
@@ -160,7 +167,7 @@ uint16_t qa4818_reg(qa4818_t *c, uint8_t pg, uint8_t reg, uint16_t val, bool wri
 // constants, and for FM the 12.5 / 25 kHz choice (0x73; wide: 25 kHz)
 void qa4818_path(qa4818_t *c, bool tx, bool digital, bool wide, uint16_t r49);
 // The receive-only part, after qa4818_path(); then the gain code (0x4F, 0x78)
-void qa4818_rx_setup(qa4818_t *c, bool digital);
+void qa4818_rx_setup(qa4818_t *c, bool digital, bool wide);
 void qa4818_gain(qa4818_t *c, uint8_t code);
 // Receive sub-audio: value is Hz x 10 (CTCSS) or the code (DCS)
 void qa4818_rx_tone(qa4818_t *c, qa4818_tone_t type, uint16_t value);

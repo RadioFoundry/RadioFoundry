@@ -87,6 +87,8 @@ typedef struct {
 	const uint16_t *groups;
 	uint8_t ncc;		// control channels in hunt order, the first the primary
 	const p25_follow_cc_t *cc;
+	bool cc_more;		// the system has more than these: the next_list hook puts others in their place
+	uint8_t cc_list;	// which of its lists cc is; 0 the first
 	uint16_t iden_set;	// bit n: iden[n] is programmed
 	const p25_follow_iden_t *iden;	// P25_FOLLOW_IDENS entries when iden_set
 	uint32_t hold_ms;	// after a followed group call's last voice only its talk group is followed for this long,
@@ -113,6 +115,9 @@ typedef struct {
 	// Send blk (a sealed inbound block) on hz, the control channel's inbound frequency, as soon as it can, then
 	// receive on the control channel again. False: it can't transmit now (counted; the request is sent again later)
 	bool (*send)(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx);
+	// cfg.cc_more: no control channel of cfg.cc answered. The caller puts the list after it in cfg (ncc, cc, cc_more,
+	// cc_list), the first again after the last. From p25_follow_tick only, so it may take its time
+	void (*next_list)(void *ctx);
 } p25_follow_hooks_t;
 
 enum { P25_FOLLOW_OFF, P25_FOLLOW_HUNT, P25_FOLLOW_CONTROL, P25_FOLLOW_VOICE };
@@ -229,7 +234,7 @@ typedef struct {
 	uint16_t hold_tg, left_tg, left_ch;
 	uint16_t learn[P25_FOLLOW_LEARN];
 	uint8_t nlearn;
-	uint8_t good;		// the last control channel that answered, 0xFF none
+	uint8_t good;		// the last control channel that answered, of the list in cfg; 0xFF none
 	uint8_t tried;		// candidates tried in this pass
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	uint8_t regroup_opts;	// A4 options including SSN, zero for MFID 90

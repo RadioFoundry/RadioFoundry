@@ -4,13 +4,11 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
-// A board changes a setting in boards/<id>/freertos_board.h, read first; every setting below it is a default
-#if __has_include("freertos_board.h")
-#include "freertos_board.h"
-#endif
-
 #include <stdint.h>
 extern uint32_t SystemCoreClock;
+#ifndef __ASSEMBLER__
+#include "app/rtos_heap.h"	// the heap's size
+#endif
 
 #define configUSE_PREEMPTION			1
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION	1
@@ -22,9 +20,9 @@ extern uint32_t SystemCoreClock;
 #else
 #define configMINIMAL_STACK_SIZE		128
 #endif
-#ifndef configTOTAL_HEAP_SIZE
-#define configTOTAL_HEAP_SIZE			(24 * 1024)	// task stacks and queues: no audio task (the baseband does the voice)
-#endif
+// Task stacks and kernel objects are statics (app/rtos_static.h); the heap holds the core's buffers made on demand
+#define RTOS_HEAP_NEED_COUNT			RTOS_HEAP_CORE_COUNT
+#define configTOTAL_HEAP_SIZE			RTOS_HEAP_SIZE(RTOS_HEAP_CORE, RTOS_HEAP_CORE_LARGEST, RTOS_HEAP_NEED_COUNT)
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1
@@ -33,13 +31,21 @@ extern uint32_t SystemCoreClock;
 #define configUSE_COUNTING_SEMAPHORES		1
 #define configQUEUE_REGISTRY_SIZE		0
 #define configUSE_TASK_NOTIFICATIONS		1
-#define configSUPPORT_STATIC_ALLOCATION		0
+#define configSUPPORT_STATIC_ALLOCATION		1
+// Every task, queue, lock and timer has memory of its own (app/rtos_static.h): without dynamic allocation FreeRTOS
+// declares no dynamic create function, so a call to one fails to compile. The heap's own file is built with
+// RFOUNDRY_RTOS_HEAP (the Makefile): pvPortMalloc stays for the buffers in app/rtos_heap.h. No other file's types
+// depend on the switch there
+#ifdef RFOUNDRY_RTOS_HEAP
 #define configSUPPORT_DYNAMIC_ALLOCATION	1
+#else
+#define configSUPPORT_DYNAMIC_ALLOCATION	0
+#endif
 #define configUSE_IDLE_HOOK			1	// the watchdog feed (core/app/watchdog.c)
 #define configUSE_TICK_HOOK			1
 #define configCHECK_FOR_STACK_OVERFLOW		2
 #define configUSE_MALLOC_FAILED_HOOK		1
-// No software timers on these radios: no timer task, whose stack and queue the RTOS heap keeps
+// No software timers on these radios: no timer task, nor RAM for its stack and queue
 #define configUSE_TIMERS			0
 #define configUSE_TRACE_FACILITY		0
 #define configUSE_STATS_FORMATTING_FUNCTIONS	0

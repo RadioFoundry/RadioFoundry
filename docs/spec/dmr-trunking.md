@@ -166,7 +166,9 @@ register, answer, ask or send anything, and a call it follows is heard only. The
 | FOLLOW | listens to one slot of a payload channel |
 
 **Hunt.** The candidates are the adjacent sites' control channels (7.18), then the programmed control channels in
-order. Each gets a dwell (700 ms: at least 12 TSCC slots and two short
+order, then the adjacent sites the latest four pushed out. Programmed control channels past the first 4
+(`T3_CTRL_MAX`) follow 4 at a time, read from the codeplug by the tick (`cfg.next_ctrl`), and after the last the hunt
+starts over. A strict pass (7.18) covers them all. Each gets a dwell (700 ms: at least 12 TSCC slots and two short
 LCs). After a loss, the lost TSCC is tried first.
 
 - An authorized C_ALOHA confirms the channel: the radio camps, and keeps the color code it was heard with.
@@ -752,9 +754,12 @@ channel and sends a status on the TSCC; the TS answers, then stops the talker wi
 The standard leaves what a radio does with these to the manufacturer. The engine:
 
 **Adjacent sites.** An Adjacent_Site or Vote_Now broadcast (tables 7.71, 7.79) names another TSCC: its logical
-channel, or (channel 4 095) the frequencies of the appended block, and the 14 high bits of its system code. One that
-belongs to the radio's network (authorized as an Aloha would be) is kept, up to 4, the oldest replaced. Hunting tries
-them first. Another network's Aloha confirmed drops them, with the learned channels.
+channel, or (channel 4 095) the frequencies of the appended block, and the 14 high bits of its system code. It gives no
+color code (`T3_CC_ANY`): the radio looks there with the color code it uses for the system. One that
+belongs to the radio's network (authorized as an Aloha would be) is kept. The 4 heard last (`T3_ADJ_MAX`) have their
+priorities and level, and hunting tries them first. The ones they push out keep only their channel, up to 12
+(`T3_ADJ_OLD_MAX`), the oldest replaced; hunting tries those after the programmed channels. One of them announced again
+trades places with the oldest of the 4. Another network's Aloha confirmed drops them all, with the learned channels.
 
 **Signal level.** The radio reports the tuned channel's level once a TDMA frame while it isn't following a call
 (`t3_ms_level`); the engine averages it (3/4 old, 1/4 new) and starts again on each retune. The threshold is the
@@ -917,7 +922,9 @@ channel tagged with a system that isn't usable is **unavailable** (12.4).
 
 **Listen only.** A system record without its transmit flag is listen only: the radio follows the control channel and
 the calls of its talkgroups, and never registers, affiliates or transmits there, whatever a channel's tag says. A
-zeroed or short record is listen only.
+zeroed or short record is listen only. A receive-only channel or a build without `CONFIG_DMR_TRUNK_TX` also runs the
+system listen only. Listening works with both the system's own ID and the radio's DMR ID unset. Transmitting requires
+an own ID for registration from the system record or the radio's DMR ID.
 
 **Authentication is the system's choice.** A system that doesn't authenticate needs no key: the radio registers and
 answers a challenge "not supported". An open system (an amateur one, say) leaves the needs-key flag off and no radio
@@ -928,8 +935,10 @@ is taken as sent, so an open system's radios leave 0x0400 off.
 
 ### 12.2 System channels
 
-The entries: [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2. Control channels are hunted in entry order. A
-system takes its first `T3_CTRL_MAX` control channels and first `RADIO_T3_CHANS` channels; the rest are skipped.
+The entries: [dmr-trunking-codeplug.md](dmr-trunking-codeplug.md) 2. Control channels are hunted in entry order. All
+of them are hunted, `T3_CTRL_MAX` at a time. The channel plan's table takes the system's first `RADIO_T3_CHANS` channels;
+a grant on a later one needs the fixed plan or the channel's frequencies from the air. A look for the system from the
+fallback channel goes through them in turn (12.5).
 
 ### 12.3 Authentication key
 
@@ -1015,7 +1024,7 @@ says "Fallback".
 | Which | the trunked channel's own fallback when its tag has one (which may say none), else the system's; none when the channel's tag sets "no fallback" |
 | Checked | the fallback must be a conventional channel (no live tag) whose name check matches; else there is none |
 | When | the radio has been hunting, with no TSCC confirmed, for the hold time (0 = 30 s) |
-| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2 s) |
+| Looking back | every `RADIO_T3_PROBE_MS` (10 s), once the fallback channel is idle (nothing heard or sent for `RADIO_T3_PROBE_QUIET_MS`, 2 s, PTT up), the radio hunts the system's control channels for up to `RADIO_T3_PROBE_HUNT_MS` (2 s): the one last camped on (none yet: the first), then two more, from where the look before stopped (`t3_ms_look`) |
 | Returning | a TSCC of the system confirmed: the radio stays on it, takes the trunked channel back, registers, plays the system-back tone ([radio-features.md](radio-features.md) 4) and says "Back on <system>" |
 | Not found | back to the fallback channel |
 | PTT while looking | back to the fallback channel at once: PTT talks there |

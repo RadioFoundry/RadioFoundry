@@ -222,6 +222,11 @@ void hrc_ssi_init(uint32_t base, uint16_t baudr);
 void hrc_ssi_select(uint32_t base, bool active);
 // Polled, one byte at a time. tx NULL sends 0xFF, rx NULL discards. False if the controller stops answering
 bool hrc_ssi_xfer(uint32_t base, const uint8_t *tx, uint8_t *rx, uint32_t len);
+// Bytes out with nothing read back: returns with the last ones still in the TX FIFO, so the clock runs on between
+// calls. hrc_ssi_drain waits until they are out and drops what came in; call it before a chip select or D/C
+// change and before hrc_ssi_xfer, which would read the leftovers
+bool hrc_ssi_write(uint32_t base, const uint8_t *tx, uint32_t len);
+bool hrc_ssi_drain(uint32_t base);
 
 // --- Data flash on SPI0 (flash_spi0.c) ---
 
