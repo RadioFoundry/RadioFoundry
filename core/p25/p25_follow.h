@@ -55,7 +55,7 @@
 #define P25_ACC_GAP_MS		100	// a resend waits this much plus up to P25_ACC_GAP_MS x 3 at random
 #define P25_ACC_BUSY_MS		20	// the inbound channel busy: look again after this plus up to 3 times it
 #define P25_ACC_RETRY_MS	10000	// registration unanswered: the wait before the next round, doubled each round
-#define P25_ACC_RETRY_MAX	60000
+#define P25_ACC_RETRY_MAX	60000	// (the wait is kept in 16 bits)
 #define P25_ACC_QUEUE_MS	10000	// a queued voice request: the longest wait for its grant
 #define P25_ACC_TALK_MAX_MS	(P25_FOLLOW_CALL_MAX_MS + 10000)	// on our voice channel at most without the end
 
@@ -207,7 +207,8 @@ typedef struct {
 	uint32_t t_next;	// the pending block goes at or after this
 	uint32_t t_sent;	// the pending block went (its answer timer), or the queued answer came
 	uint32_t t_cc;		// the control channel was taken
-	uint32_t backoff;	// registration rounds, ms
+	uint16_t backoff;	// registration rounds, ms
+	uint16_t t_reg;		// a registration request went (REG_TICKS): another site's waits P25_ACC_RETRY_MS after it
 	uint32_t rng;
 	uint8_t pend;		// the inbound opcode waiting to go or for its answer, 0xFF none
 	uint8_t tries;

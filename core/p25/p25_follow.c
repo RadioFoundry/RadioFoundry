@@ -18,6 +18,9 @@ _Static_assert(sizeof(p25_follow_t) <= 480 || sizeof(void *) > 4, "the trunking 
 
 #define NO_OP		0xFF	// acc.pend: nothing waiting
 
+// acc.t_reg: 256 ms steps in 16 bits. They come round after 4.6 hours, when a site change can wait those 10 s for nothing
+#define REG_TICKS(ms)	((uint16_t)((ms) >> 8))
+
 enum { PH_DWELL, PH_IDENT, PH_BACKOFF, PH_LIST };
 // Why a voice channel is left
 // (LEAVE_ENC and LEAVE_WRONG: its grants are skipped too; LEAVE_STALE: a wrong address before the call's own was heard)
@@ -638,6 +641,8 @@ static void acc_send(p25_follow_t *f, uint32_t now)
 		count8(&f->view.req_tx);
 	a->sent = true;
 	a->t_sent = now;
+	if (a->pend == P25_ISP_U_REG_REQ)
+		a->t_reg = REG_TICKS(now);
 }
 
 // The block in hand got no answer after its last send
@@ -655,6 +660,11 @@ static void acc_no_answer(p25_follow_t *f, uint32_t now)
 	}
 }
 
+static bool reg_spaced(const p25_follow_acc_t *a, uint32_t now)
+{
+	return (uint16_t)(REG_TICKS(now) - a->t_reg) > REG_TICKS(P25_ACC_RETRY_MS);
+}
+
 // On the control channel held, every tick: registration when due, the block in hand sent, resent or given up
 static void acc_tick(p25_follow_t *f, uint32_t now)
 {
@@ -665,10 +675,11 @@ static void acc_tick(p25_follow_t *f, uint32_t now)
 	if (f->view.reg == P25_REG_NO_TX && cc_tx_hz(f, f->view.cc))
 		reg_again(f);	// its identifier came since
 	if (!(f->cfg->flags & P25_FOLLOW_NO_REG)) {
-		if (f->view.reg == P25_REG_IDLE && f->view.sys_ok && (a->site_heard || elapsed(now, a->t_cc, P25_ACC_SITE_MS))) {
+		if (f->view.reg == P25_REG_IDLE && f->view.sys_ok && reg_spaced(a, now) &&
+		    (a->site_heard || elapsed(now, a->t_cc, P25_ACC_SITE_MS))) {
 			reg_start(f, now);
 		} else if (f->view.reg == P25_REG_RETRY && elapsed(now, a->t_sent, a->backoff)) {
-			a->backoff = a->backoff * 2 > P25_ACC_RETRY_MAX ? P25_ACC_RETRY_MAX : a->backoff * 2;
+			a->backoff = a->backoff > P25_ACC_RETRY_MAX / 2 ? P25_ACC_RETRY_MAX : (uint16_t)(a->backoff * 2);
 			reg_start(f, now);
 		}
 	}
@@ -1063,6 +1074,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	}
 	f->acc.pend = NO_OP;
 	f->acc.backoff = P25_ACC_RETRY_MS;
+	f->acc.t_reg = (uint16_t)(REG_TICKS(now) - REG_TICKS(P25_ACC_RETRY_MS) - 1u);
 	f->acc.rng = (cfg->unit_id * 2654435761u) ^ now ^ 0x5A5A5A5Au;
 	if (!f->acc.rng)
 		f->acc.rng = 1;

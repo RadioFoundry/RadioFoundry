@@ -1550,6 +1550,52 @@ static void testAccess(void)
 // Nothing goes out on a control channel before its network status broadcast verified the WACN and system ID
 // (TIA-102.AABD-B 5), and nothing at all on a system whose WACN is $BEE00: not registration, not a request, and no
 // answer or later broadcast lifts it until the follower restarts
+// A control channel whose site number keeps changing: another site registers at once the first time, then no sooner
+// than P25_ACC_RETRY_MS after the last request, accepted or not
+static void testAccessSiteChanges(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_TX, .unit_id = OUR_UNIT,
+				 .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
+
+	for (int accept = 0; accept < 2; accept++) {
+		uint8_t site = 3;
+
+		nsends = 0;
+		now_ms = 5000;
+		cc_alive = true;
+		p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
+		retune(&f);
+		site_ident(&f, site);
+		run_ms(&f, 300);
+		CHECK(nsends == 1, "registers");
+		if (accept) {
+			answer_reg(&f, P25_RV_ACCEPT);
+			run_ms(&f, 200);
+			answer_aff(&f, P25_RV_ACCEPT, 100);
+			CHECK(view(&f).reg == P25_REG_READY, "ready");
+			run_ms(&f, P25_ACC_RETRY_MS);
+			site_ident(&f, 4);
+			run_ms(&f, 300);
+			CHECK(nsends == 3, "a new site later: at once");
+		}
+		unsigned before = view(&f).reg_tx;
+		for (int i = 0; i < 200; i++) {		// a minute
+			site ^= 7;
+			site_ident(&f, site);
+			run_ms(&f, 300);
+			if (accept)
+				answer_reg(&f, P25_RV_ACCEPT);
+		}
+		CHECK((uint8_t)(view(&f).reg_tx - before) <= 60000 / P25_ACC_RETRY_MS, "%u requests in a minute",
+		      (uint8_t)(view(&f).reg_tx - before));
+		p25_follow_end(&f);
+	}
+}
+
 static void site_ident_w(p25_follow_t *f, uint32_t wacn, uint8_t site)
 {
 	uint8_t b[P25_TSBK_BYTES];
@@ -3367,6 +3413,7 @@ int main(void)
 	testManyControl();
 	testUntunable();
 	testAccess();
+	testAccessSiteChanges();
 	testAccessEarlyAnswers();
 	testAcceptBadCrc();
 	testFollowReview();
