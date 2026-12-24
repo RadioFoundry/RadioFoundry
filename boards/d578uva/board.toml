@@ -73,7 +73,7 @@ extra = [
 	{ name = "crossband", make = ["CONFIG_CROSSBAND=y"] },
 ]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 122880
+ram_static = 121344
 
 # The vendor bootloader (0x08000000..0x08005FFF) is never written; the image goes to 0x08006000 through the factory
 # update mode, as on the GD32 builds, or through the AT32F43x flash stub once RadioFoundry
