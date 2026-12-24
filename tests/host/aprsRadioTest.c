@@ -1302,6 +1302,17 @@ static void test_stations_digi_igate(void)
 	CHECK(wait_start(2, 5000));
 	wait_idle();
 	CHECK(nframes == 1 && strcmp(frames[0], "Q1TST-7>" APRS_TOCALL ":}Q9WXY>APRS,TCPIP,Q1TST-7*::Q1ABC-9  :From the net{7") == 0);
+	// however many come, the air gets the burst of 3 (the message above was one of it), then one per 10 s
+	aprs_view_t v0, v1;
+	aprs_get_view(&v0);
+	for (unsigned i = 0; i < 40u; i++) {
+		char line[80];
+		snprintf(line, sizeof(line), "Q9WXY>APRS,TCPIP*,qAC,TIER2::Q1ABC-9  :Text %u{%u", i, i + 10u);
+		aprs_host_is_line(line, strlen(line), now);
+		run(1000);
+	}
+	aprs_get_view(&v1);
+	CHECK(v1.is_to_rf - v0.is_to_rf >= 5u && v1.is_to_rf - v0.is_to_rf <= 6u);
 	// RFONLY stays local
 	rx_line("Q2DEF>APRS,RFONLY:>local only");
 	CHECK(!host_out_has("Q2DEF"));

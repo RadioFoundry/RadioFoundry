@@ -106,7 +106,8 @@ with the DMR backend alone.
   then one per 10 s.
 - CSMA before every RF transmission (section 6); our own PTT always wins (an APRS transmission is aborted, the
   channel restored).
-- iGate transmit (IS -> RF) only for messages to stations heard directly in the last 30 minutes (section 9.1).
+- iGate transmit (IS -> RF) only for messages to stations heard directly in the last 30 minutes (section 9.1), out of
+  the same allowance as the host's frames. A message past it is not marked seen, so its repeat may go.
 
 ## 4. Frames
 
