@@ -192,8 +192,15 @@ of ours ends (`dstar_engine_tx_clear`, `dstar_engine_tx_abort`): for `DSTAR_OWN_
 
 A late entry not yet confirmed hands nothing on, and for its 420 ms the deframer still takes a preamble and frame
 sync as a transmission's start (`late_dropped` counts the entries given up that way). Without that a pattern matched
-in the noise or in a transmitter's key-up shortly before a transmission cost that transmission its header: measured
-on a duplex hotspot, 8 of 60 headers. A late entry needs its second pattern 420 ms
+in the noise or in a transmitter's key-up shortly before a transmission cost that transmission its header (seen once
+in some twenty transmissions from a bench generator).
+
+A provider whose correlator finds the frame sync says so (`air_chunk_t.sync_at` with `DSTAR_AIR_SYNC_FRAME`), and the
+engine passes it on (`dstar_rx_sync_hint`): the deframer then takes the frame sync without the 24 bits of preamble
+before it. A soft modem needs this. Its bit clock comes from that sync, so the sync's own bits are right and the
+preamble's came out on the clock it had before, which can be any: measured, 8 of 60 headers from a duplex hotspot
+and 2 of 4 from a bench generator were missed and the transmission joined as a late entry, 21 frames short (or not
+at all when it was shorter than two superframes). A late entry needs its second pattern 420 ms
 on, so a tail of up to 900 ms stays silent (a hotspot's measured 750 ms). The cost: a station answering at once
 whose header is missed is heard at most one superframe later. The holds count bits, and a provider hands in none
 while the channel is squelched, so the engine also caps them by the provider's clock (`dstar_rx_hold_cap`): they

@@ -382,14 +382,17 @@ static void end(dstar_rx_t *r, dstar_end_t why)
 static bool header_start(dstar_rx_t *r)
 {
 	uint64_t pre = r->win >> DSTAR_FRAME_SYNC_BITS;
-	if (distance(pre, W_ALTERNATING, PREAMBLE_CHECK_BITS, false) <= PREAMBLE_ERRS ||
+	// (sync_hint: the provider's correlator found the frame sync, and the preamble before it was the provider's to
+	// judge. A soft modem takes its bit clock from that sync: the sync's own bits are good, the preamble's came
+	// out on whatever clock it had before)
+	if (r->sync_hint != 0 || distance(pre, W_ALTERNATING, PREAMBLE_CHECK_BITS, false) <= PREAMBLE_ERRS ||
 	    distance(pre, W_ALTERNATING, PREAMBLE_CHECK_BITS, true) <= PREAMBLE_ERRS) {
 		for (int inv = 0; inv < 2; inv++) {
 			// The end pattern is 32 bits of 1010 and the frame sync inverted: the end of a transmission joined
 			// at its tail (the radio's own coming back through a repeater, an end pattern sent twice) reads as
 			// one of the other polarity starting, and 660 bits after it as a header. A polarity never yet
 			// confirmed is taken only behind a preamble longer than an end pattern's
-			if ((inv ? -1 : 1) != r->known &&
+			if ((inv ? -1 : 1) != r->known && !(r->sync_hint != 0 && inv == 0) &&
 			    (r->inv_hold != 0 ||
 			     (distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, false) > PREAMBLE_ERRS &&
 			      distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, true) > PREAMBLE_ERRS))) {
@@ -498,6 +501,12 @@ void dstar_rx_lost(dstar_rx_t *r)
 		end(r, DSTAR_END_LOST);
 	}
 	r->win = 0;
+	r->sync_hint = 0;
+}
+
+void dstar_rx_sync_hint(dstar_rx_t *r)
+{
+	r->sync_hint = DSTAR_FRAME_SYNC_BITS + 3u;	// the bit it starts at is not exact to the symbol
 }
 
 void dstar_rx_hold_late(dstar_rx_t *r, uint16_t bits)
@@ -521,6 +530,9 @@ void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit)
 	}
 	if (r->inv_hold != 0) {
 		r->inv_hold--;
+	}
+	if (r->sync_hint != 0) {
+		r->sync_hint--;
 	}
 	r->win = (r->win << 1) | (soft > 0 ? 1u : 0u);
 	int32_t s = (int32_t)soft * r->polarity;

@@ -920,6 +920,51 @@ static void test_own_tail(void)
 	CHECK(l.headers == 1 && l.ends == 2, "a header inside the hold: %d headers %d ends", l.headers, l.ends);
 }
 
+// A soft modem takes its bit clock from the frame sync: the preamble before it comes out on the clock it had, which
+// can be any, and the deframer's 24 bits of preamble are not there. The provider's mark for the frame sync stands in
+// for them; without the mark the same bits are a late entry, 21 frames short
+static void test_sync_hint(void)
+{
+	static dstar_rx_t rx;
+	static dstar_tx_t tx;
+	rx_log_t l;
+	dstar_rx_cb_t cb = cbs;
+	dstar_header_t h;
+	voice_src_t src = { 0, 63 };
+
+	for (int hint = 0; hint < 2; hint++) {
+		for (int off = -2; off <= 2; off++) {
+			uint32_t n = 0;
+			int b;
+			fuzz_t f;
+
+			fuzz_init(&f, 0x51C);
+			memset(&l, 0, sizeof l);
+			cb.ctx = &l;
+			cb.message = NULL;
+			dstar_rx_init(&rx, &cb);
+			src.sent = 0;
+			dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
+			dstar_tx_init(&tx, &h, "hint", 64, pull_voice, &src);
+			while ((b = dstar_tx_bit(&tx)) >= 0) {
+				if (n < 64)
+					b = (int)((fuzz_next(&f) >> 3) & 1u) | (n % 8u == 0);	// no preamble: runs of ones
+				if (hint && (int)n == 64 + off)
+					dstar_rx_sync_hint(&rx);
+				dstar_rx_bit(&rx, b ? 64 : -64, 64);
+				n++;
+			}
+			if (hint) {
+				CHECK(l.headers == 1 && l.voices == 63 && rx.late_entries == 0 && l.ends == 1,
+				      "mark %+d: %d headers, %d voices, %u late entries", off, l.headers, l.voices, rx.late_entries);
+			} else {
+				CHECK(l.headers == 0 && rx.late_entries == 1 && l.voices == 42 && l.ends == 1,
+				      "no mark: %d headers, %d voices, %u late entries", l.headers, l.voices, rx.late_entries);
+			}
+		}
+	}
+}
+
 // A resync pattern matched in what comes before a transmission (noise, a transmitter keying up) starts a late entry
 // that waits 420 ms for its second pattern. The transmission's header inside that time is taken, not passed over
 static void test_header_over_unconfirmed(void)
@@ -987,6 +1032,7 @@ int main(void)
 	test_polarity_first();
 	test_own_tail();
 	test_header_over_unconfirmed();
+	test_sync_hint();
 	test_slow_header_whole_over();
 	test_field_text();
 	test_header_errors();

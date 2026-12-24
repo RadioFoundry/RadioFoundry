@@ -69,6 +69,7 @@ MISSING_FRAMES = 15         # the preamble and header take 275 ms of the key-up,
 DEV_PCT = (80, 120)         # % of 1200 Hz: the bench board's discriminator scale is not calibrated
 RX_FRAMES = 63              # three superframes: the message in the first, the header again in the second
 RX_PREAMBLE_LATE = 64
+RX_SUPERFRAME = 21          # voice frames from one resync pattern to the next
 RX_LATE = 4                 # voice frames a receiver may miss at the start of a late entry
 RX_SUFFIX = "HIL"
 RX_MSG = "RadioFoundry HIL rx"
@@ -439,7 +440,9 @@ def test_dstar_rx_from_bench(radio, sdr_bench, pytestconfig, variant):
             f"the coded header: late {v1.get('dstar.late')}, {d}"
     assert v1.get("dstar.polarity") == ("-1" if variant == "inverted" else "1"), \
         f"polarity {v1.get('dstar.polarity')}"
-    assert d["frames"] >= RX_FRAMES - RX_LATE, f"{d['frames']} voice frames, sent {RX_FRAMES}"
+    # (a late entry hands frames on from its second resync pattern: a superframe after the first)
+    want = RX_FRAMES - RX_LATE - (RX_SUPERFRAME if variant == "late" else 0)
+    assert d["frames"] >= want, f"{d['frames']} voice frames, sent {RX_FRAMES}, {want} wanted"
     assert d["ends"] == 1 and d["losts"] == 0 and d["gaps"] == 0, f"the transmission's end: {d}"
     assert d["sync_misses"] == 0 and d["syncs"] >= RX_FRAMES // 21 - 1, f"resync patterns: {d}"
     if heard.get("dstar.no_voice") == "1":
