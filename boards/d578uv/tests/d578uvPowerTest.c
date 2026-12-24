@@ -29,6 +29,8 @@ static bool suspended, rf_safe, outputs_off, rail_on, muted, modem_off, mute_fir
 static uint16_t released[5];		// the pins no longer driven, by port
 static bool released_early;		// one of them while the rail was still up
 
+static bool is_pin(mcu_gpio_t *p, uint16_t pin, mcu_gpio_t *q, uint16_t want) { return p == q && pin == want; }
+
 uint32_t hal_millis(void) { return now_us / 1000u; }
 
 // The standby's only wait: the clock moves on and the tick interrupt runs
@@ -59,7 +61,12 @@ void vTaskSuspendAll(void) { suspended = true; }
 void board_rf_safe(void) { rf_safe = true; }
 void d578uv_outputs_off(void) { outputs_off = true; }
 void d578uv_modem_off(void) { modem_off = muted && rail_on; }	// after the mute, before the rail
-void mcu_pin_out(mcu_gpio_t *p, uint16_t pins, bool level, bool od) { }
+void mcu_pin_out(mcu_gpio_t *p, uint16_t pins, bool level, bool od)
+{
+	if (is_pin(p, pins, PIN_SCT_ENABLE)) {	// a build without DMR has no modem_d578uv.c
+		modem_off = !level && muted && rail_on;
+	}
+}
 void mcu_pin_in(mcu_gpio_t *p, uint16_t pins, mcu_pull_t pull) { }
 void mcu_pin_analog(mcu_gpio_t *p, uint16_t pins)
 {
@@ -73,7 +80,6 @@ void d578uv_mic_led(uint8_t which, bool on) { }
 uint8_t d578uv_mic_level(void) { return 0; }
 bool d578uv_fan_on(void) { return false; }
 
-static bool is_pin(mcu_gpio_t *p, uint16_t pin, mcu_gpio_t *q, uint16_t want) { return p == q && pin == want; }
 static bool is_released(mcu_gpio_t *p, uint16_t pin) { return (released[p - fake_port] & pin) == pin; }
 
 void mcu_pin_write(mcu_gpio_t *p, uint16_t pins, bool level)
@@ -132,7 +138,7 @@ static void test_stays_off(void)
 }
 
 // Switched off while a sound plays: the amplifier is muted before the rail goes, the baseband is off, and once the rail
-// is down no line drives a chip on it. The rail, the hold, the transmit enable and the power key keep their levels
+// is down no line drives a chip on it. The rail, the hold, the transmit enable and the power key aren't released
 static void test_chips_off(void)
 {
 	CHECK(standby(0, 0, 20000u) == LEFT_END);
@@ -143,7 +149,7 @@ static void test_chips_off(void)
 	CHECK(is_released(PIN_AUX_CS) && is_released(PIN_RF_SCLK) && is_released(PIN_RF_SDIO));
 	CHECK(is_released(PIN_KT_SCL) && is_released(PIN_KT_SDA) && is_released(PIN_DMR_TX_BURST));
 	CHECK(is_released(PIN_GPS_TX) && is_released(PIN_BT_TX) && is_released(PIN_BT_RX));
-	CHECK(is_released(PIN_MIC_LINE9) && is_released(PIN_MIC_LINE10));
+	CHECK(!is_released(PIN_MIC_LINE9) && !is_released(PIN_MIC_LINE10));
 	CHECK(!is_released(PIN_RAIL) && !is_released(PIN_POWER_LATCH) && !is_released(PIN_TX_ENABLE));
 	CHECK(!is_released(PIN_POWER_KEY) && !is_released(PIN_SPK_MUTE) && !is_released(PIN_PA_DAC));
 }

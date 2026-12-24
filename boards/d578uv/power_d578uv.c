@@ -36,7 +36,7 @@ static void init(void)
 }
 
 // The lines to the chips that lose their supply, no longer driven or pulled up: a high level would feed a chip through
-// its input
+// its input. The hand microphone's lines stay as they were: whether it keeps its supply isn't known
 static void release_lines(void)
 {
 	mcu_pin_analog(PIN_RF_CS0);
@@ -52,8 +52,6 @@ static void release_lines(void)
 	mcu_pin_analog(PIN_GPS_TX);
 	mcu_pin_analog(PIN_BT_TX);
 	mcu_pin_analog(PIN_BT_RX);
-	mcu_pin_analog(PIN_MIC_LINE9);
-	mcu_pin_analog(PIN_MIC_LINE10);
 }
 
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
