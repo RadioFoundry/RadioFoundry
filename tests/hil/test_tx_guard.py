@@ -4,6 +4,7 @@
 rig's tx_mhz, layer 2 (Radio.tx_gate) sets the firmware's test TX limit: blocked outside radio_tx tests, the run's
 transmit frequencies in them. No radio: these run
 anywhere, and tools/ci.sh runs them."""
+import os
 import struct
 import types
 
@@ -290,3 +291,24 @@ def test_site_that_never_gets_ready_is_stopped(monkeypatch):
     with pytest.raises(H.RigError):
         bench.site_start("t3", [(420.5, 420.5)], 2, wait_s=120.0)
     assert "stop" in line.ops[line.ops.index("start"):]
+
+
+def test_ysf_bench_calls_carry_the_operator_callsign():
+    """A YSF call the bench sends names its source: every test_ysf.bench_call takes the callsign from --callsign, never
+    a made-up literal"""
+    import ast
+    here = os.path.dirname(os.path.abspath(__file__))
+    bad = []
+    for name in sorted(os.listdir(here)):
+        if not name.endswith(".py"):
+            continue
+        tree = ast.parse(open(os.path.join(here, name), encoding="utf-8").read())
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "bench_call"):
+                continue
+            args = node.args
+            if len(args) < 3 or getattr(args[1], "id", None) != "pytestconfig":
+                continue    # test_dmr_audio_smoke's own bench_call
+            if isinstance(args[2], ast.Constant):
+                bad.append(f"{name}:{node.lineno}")
+    assert not bad, f"YSF bench calls with a literal callsign: {bad}"
