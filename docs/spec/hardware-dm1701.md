@@ -1887,8 +1887,8 @@ across the family.
 1. The bootloader rejects an initial stack pointer equal to the top of RAM; use 0x2001FFFC.
 2. Set VTOR to 0x0800C000; the vector table is not at 0x08000000.
 3. The bootloader leaves HSE/PLL running: switch to HSI before reprogramming HSE/PLL.
-4. CCM RAM is not zeroed or initialized by default startup code and is invisible to DMA. RadioFoundry puts the RTOS heap (every
-   task stack), the slot engine, the radio state machine and the big CPU-only buffers there; `.ccmbss`
+4. CCM RAM is not zeroed or initialized by default startup code and is invisible to DMA. RadioFoundry puts the task stacks, the RTOS
+   heap, the slot engine, the radio state machine and the big CPU-only buffers there; `.ccmbss`
    (`RFOUNDRY_CPU_RAM`) is zeroed and `.ccmdata` (`RFOUNDRY_CPU_DATA`) copied from flash before `main` by a
    `.preinit_array` entry in `platform/stm32f4/ccm.c`, `.ccmram` (`RFOUNDRY_CPU_RAM_NOINIT`) is not. The heap is the rest of
    the CCM. DMA buffers stay static in main SRAM, and each stream's set-up checks that (`DMA_RAM_OK`).

@@ -6,7 +6,7 @@
 
 #include "FreeRTOS.h"
 
-SemaphoreHandle_t xSemaphoreCreateMutex(void);
+SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *buf);
 int xSemaphoreTake(SemaphoreHandle_t m, TickType_t wait);
 int xSemaphoreGive(SemaphoreHandle_t m);
 

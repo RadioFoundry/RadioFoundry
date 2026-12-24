@@ -863,6 +863,84 @@ test("big reads: 32 KB from RadioFoundry, and whatever an older build gives (204
 	assert.deepEqual(r.data, radio.spi.subarray(0x1000, 0x11000));
 });
 
+// adapter.js SHORT_REPLY: what a reply has past the 1024 bytes of the port's input queue, where every 0xFF takes two, is lost
+test("the radio's own USB port in a browser that cuts long replies: codeplug and flash reads go on in short ones", async () => {
+	const { radio } = await simulated("rfoundry");
+	const cut = (info) => {
+		const s = radio.serialStream(), write = s.write.bind(s);
+		s.port = { getInfo: () => info };
+		s.lens = [];
+		s.write = async (f) => {
+			s.clear();
+			await write(f);
+			if (f[0] === 0x52) s.lens.push((f[6] << 8) | f[7]);
+			let k = 0;
+			for (let room = 1024; k < s.buf.length && (room -= s.buf[k] === 0xFF ? 2 : 1) >= 0;) k++;
+			s.buf = s.buf.slice(0, k);
+		};
+		return s;
+	};
+	radio.spi.fill(0xFF, 0x3000, 0x5000);
+	const s = cut({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }), link = new Link(s, { timeout: 50 });
+	const r = await link.cpsDump(1, 0, 0x10000);
+	assert.ok(r.complete);
+	assert.deepEqual(r.data, radio.spi.subarray(0, 0x10000));
+	assert.equal(s.lens.filter((n) => n > 480).length, 1, "one long read, then short ones");
+	assert.deepEqual(await link.readMem(0x08000000, 0x3000), radio.flash.slice(0, 0x3000));
+	// the end of the memory: what is there, then a refusal, as with long reads
+	assert.equal(await link.cpsRead(1, radio.spi.length, 4096), null);
+	// a cable has no such limit here: long reads are asked for again as they are
+	const c = cut({ usbVendorId: 0x0403, usbProductId: 0x6001 });
+	await assert.rejects(new Link(c, { timeout: 5 }).cpsRead(1, 0, 4096, 1));
+	assert.deepEqual(c.lens, [4096]);
+});
+
+// A serial stream of the radio's own USB port, where mess(frame, n) says what goes wrong with codeplug read n: "none", no
+// reply; "cut", the first 1024 bytes of it. late: bytes that still come after such a read, ahead of the next reply,
+// unless the page waits 200 ms for the line
+function messyUsb(radio, mess, late = () => null) {
+	const s = radio.serialStream(), write = s.write.bind(s);
+	let pending = null, at = 0, n = 0;
+	s.port = { getInfo: () => ({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }) };
+	s.lens = [];
+	s.write = async (f) => {
+		const stale = pending && Date.now() - at < 200 ? pending : new Uint8Array(0);
+		pending = null;
+		s.clear();
+		await write(f);
+		if (f[0] !== 0x52) return;
+		s.lens.push((f[6] << 8) | f[7]);
+		const whole = s.buf.slice(), what = mess(f, n);
+		pending = late(whole, n++);
+		at = Date.now() + 50;	// the page's time-out for the reply
+		if (what) s.buf = whole.slice(0, what === "cut" ? 1024 : 0);
+		s.buf = new Uint8Array([...stale, ...s.buf]);
+	};
+	return s;
+}
+
+test("the radio's own USB port: what still comes of a long reply is not taken for the next one", async () => {
+	const { radio } = await simulated("rfoundry");
+	const want = radio.spi.slice(0, 0x1000);
+	// the rest of the reply, which happens to start like a refusal, and the whole reply come late
+	for (const late of [() => new Uint8Array([0x2D, 1, 2, 3]), (whole) => whole]) {
+		const s = messyUsb(radio, (f, n) => n === 0 && "cut", (whole, n) => (n === 0 ? late(whole) : null));
+		assert.deepEqual(await new Link(s, { timeout: 50 }).cpsRead(1, 0, 0x1000), want);
+	}
+	// a radio that answers a read twice, the first try late
+	const s = messyUsb(radio, (f, n) => n === 0 && "none", (whole, n) => (n === 1 ? whole : null));
+	const r = await new Link(s, { timeout: 50 }).cpsDump(1, 0, 0x1000, { chunk: 480 });
+	assert.deepEqual(r.data, want);
+});
+
+test("the radio's own USB port: a radio busy for a moment keeps its long reads", async () => {
+	const { radio } = await simulated("rfoundry");
+	const s = messyUsb(radio, (f, n) => n === 0 && "none");
+	const r = await new Link(s, { timeout: 50 }).cpsDump(1, 0, 0x10000);
+	assert.deepEqual(r.data, radio.spi.subarray(0, 0x10000));
+	assert.ok(s.lens.every((n) => n > 480), s.lens.join());
+});
+
 test("merge on a radio without a codec, then restore stock from the bundle's stock file", async () => {
 	const { sim, radio } = await simulated("rfoundry-nocodec");
 	radio.flash.fill(0xFF, 0x60000, 0x100000);		// no codec anywhere
