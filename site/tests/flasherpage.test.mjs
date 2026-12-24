@@ -655,7 +655,7 @@ test("Start Over while the radio is read: asked first, and the read goes on behi
 	await p.until(/Factory calibration/, 15000);
 	const title = /Stop and Start Over\?/, asked = () => title.test(p.body.textContent);
 	const percent = () => Number(p.text().match(/(\d+)%/)?.[1] ?? -1);
-	p.button("Back Up Now").fire("click");
+	const read = p.button("Back Up Now").fire("click");
 	await p.until(/[1-9]\d*%/, 15000);
 	p.button("Start Over").fire("click");
 	await p.until(title);
@@ -675,6 +675,7 @@ test("Start Over while the radio is read: asked first, and the read goes on behi
 	while (!p.calls.includes("reload") && Date.now() < gone) await sleep(20);
 	assert.ok(p.calls.includes("reload"), "the page is loaded again, so nothing of the stopped read is left");
 	assert.ok(!asked());
+	await read;	// no new load here: the stopped read ends before the next test's page
 });
 
 test("Start Over with nothing running: no question, and the page isn't loaded again", async () => {
