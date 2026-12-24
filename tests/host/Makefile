@@ -1045,15 +1045,15 @@ TESTS   += uiFlowTest uiFlowTestNoColor uiSim
 TESTS   += uiFlowTestSatellite uiSimLangs
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
-	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_BENCH_DIAG=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_BENCH_DIAG=1 -DCONFIG_CROSSBAND=1 -o $@ uiFlowTest.c $(UIAPP) -lz
 
 # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
 # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
 # (CONFIG_BACKLIGHT_TEST=y): their screen and the Advanced rows below it; and
 # without privacy (CONFIG_DMR_PRIVACY=n): Settings > Privacy dimmed; and without air band receive
 # (CONFIG_AM_RX=n): no 8.33 kHz VFO step. Without GPS (CONFIG_GPS=n), keep host and fixed positions.
-# uiFlowTest has P25, NXDN and YSF (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF) and this one not: their home screen flows run
-# in the first
+# uiFlowTest has P25, NXDN, YSF and crossband repeat (CONFIG_P25, CONFIG_NXDN, CONFIG_YSF, CONFIG_CROSSBAND) and this one
+# not: their flows run in the first
 uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_DMR_PRIVACY=0 \
 		-DCONFIG_AM_RX=0 -DCONFIG_GPS=0 -o $@ \

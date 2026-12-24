@@ -1290,8 +1290,9 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 enum { DA_SELECT, DA_CHANGE_A, DA_CHANGE_B, DA_CALLER, DA_STOP, DA_XBAND, DA_XBAND_ID, DA_COUNT };
 
 // Crossband repeat and its callsign ID are the last rows, on a radio that can
-static uint16_t actions_count(void) { return ui_svc_xband_can() ? DA_COUNT : DA_XBAND; }
+static uint16_t actions_count(void) { return CONFIG_CROSSBAND && ui_svc_xband_can() ? DA_COUNT : DA_XBAND; }
 
+#if CONFIG_CROSSBAND
 static const char *xband_word(uint8_t mode)
 {
 	return mode == RADIO_XBAND_TONES ? TR(DUAL_VALUE_XBAND_TONES, "Tones only") : mode ? TR(VALUE_ON, "On") :
@@ -1331,6 +1332,7 @@ static void xband_id_next(void)
 	if (ui_svc_setting_set(UI_SET_SFR_CWID, code))
 		ui_svc_apply(UI_SET_SFR_CWID, code);	// the radio core takes and stores it
 }
+#endif
 
 // The last caller and how long ago: "Joe Smith TG 91 10s ago", "Joe Smith 10s ago", then the caller alone
 static void caller_age(sbuf_t *b, const char *caller, uint32_t ms)
@@ -1401,6 +1403,7 @@ static void actions_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, d->sel ? TR(DUAL_ROW_STOP_ON_B, "Stop, stay on B") :
 			TR(DUAL_ROW_STOP_ON_A, "Stop, stay on A"));
 		break;
+#if CONFIG_CROSSBAND
 	case DA_XBAND:
 		sb_str(&b, TR(DUAL_ROW_XBAND, "Crossband"));
 		sb_str(&vb, xband_word(ui_view()->xband_on));
@@ -1414,6 +1417,7 @@ static void actions_item(uint16_t i, ui_item_t *it)
 			sb_str(&vb, " min");
 		}
 		break;
+#endif
 	}
 }
 
@@ -1436,12 +1440,14 @@ static void actions_select(uint16_t i, bool hold)
 		ui_go_home();
 		ui_dual_stop();
 		break;
+#if CONFIG_CROSSBAND
 	case DA_XBAND:
 		xband_next();
 		break;
 	case DA_XBAND_ID:
 		xband_id_next();
 		break;
+#endif
 	}
 }
 

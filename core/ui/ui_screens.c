@@ -558,10 +558,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	if (v->aprs_tx)
 		mw = "FM";
 	int lx = gfx_text(f, x, ty, mw, sfg);
-#if CONFIG_DUAL_WATCH
+#if CONFIG_CROSSBAND
 	if (s->dual.on && v->xband_on && !v->aprs_tx && strip_fits(f, lx, rx, "XBAND"))
 		lx = gfx_text(f, lx + f->w, ty, "XBAND", swarn);	// crossband repeat: it transmits by itself
-	else if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
+	else
+#endif
+#if CONFIG_DUAL_WATCH
+	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, TR(TOP_CHIP_DUAL, "DUAL")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
 	else
 #endif
@@ -3157,7 +3160,10 @@ static void dual_activity(const radio_view_t *v, const ui_state_t *s, int y, int
 		if (v->aprs_tx)
 			sb_str(&b, TR(STATE_SENDING, "SENDING"));
 		else {
-			sb_str(&b, v->xband_id ? TR(DUAL_STATE_ID_ON, "ID on ") : v->xband > 1 ? TR(DUAL_STATE_RELAYING_ON, "RELAYING on ") :
+			sb_str(&b,
+#if CONFIG_CROSSBAND
+				v->xband_id ? TR(DUAL_STATE_ID_ON, "ID on ") : v->xband > 1 ? TR(DUAL_STATE_RELAYING_ON, "RELAYING on ") :
+#endif
 				sending_data(v) ? TR(DUAL_STATE_SENDING_ON, "SENDING on ") :
 				TR(DUAL_STATE_TALKING_ON, "TALKING on "));
 			sb_str(&b, d->sel ? "B" : "A");
