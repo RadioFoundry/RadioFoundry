@@ -37,5 +37,15 @@ replacement) is outside the chip, rather than guess from a torn or corrupt copy.
 
 | Case | What a reader does |
 |---|---|
-| Copy 0 isn't written | The chip has no table at all: refuse the read (calibration falls back to its defaults) |
+| Copy 0 isn't written | The chip has no table at all: read the address as given. Factory data carries its own marks, which say whether it is there |
+| A read fails while finding the current copy | Read the address as given this time and scan again at the next read: a failed scan never stands for the boot |
 | The replacement for a listed block doesn't itself map elsewhere (it never should) | Read the replacement as is |
+
+## 4. The shared NAND store
+
+A board sets `bbt` in its `nand_store_cfg_t` when its chip carries the table. Then:
+
+- `nand_store_read` and `nand_store_read_any` map each 128 KB block of a read through the current copy.
+- Every range's `block_bad` reports the blocks the copy lists, bad or as a replacement, as bad, so RadioFoundry never
+  programs or erases them.
+- The store keeps only the current copy's number in RAM and reads the entries from block 0 as needed.

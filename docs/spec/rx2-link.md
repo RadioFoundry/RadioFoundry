@@ -33,7 +33,7 @@ A5 5A  len  type  seq  payload[len]  crc_hi crc_lo
 | 0x0A | `TX` | A | u32 Hz (0 = disarm), u16 PA drive (0-4095), u16 TX-on delay (us), u16 TX-off delay (us): on a board whose PA for A's transmitter is wired to B. A sends it before every transmission and waits for the `ACK`; it doesn't transmit without one. While armed, B keys the PA on the edges of A's TX line, with this drive and these delays. Optional, after them, the drive's points for a transmission A keys by the key-up rule ([pa-keyup.md](pa-keyup.md)): u16 boost drive (0 = none), u16 boost time, u16 drive time, both in us after the TX line's rising edge. B then steps the drive at these times instead of ramping it. Drive time 0, or no points: the ramp. A `TX` on the frequency B keys now, while keyed, sets the PA's drive at once, with no ramp and no new delays (the PA drive sweep, `hal_radio_t.tx_drive_now`); A sends one only to a B that takes it (`HELLO` flag bit 4). A sends points only to a B that times them (`HELLO` flag bit 3), and doesn't transmit otherwise. A disarms after the transmission; B also disarms at `HELLO_REQ`, and a disarm while keyed ramps the PA down at once |
 | 0x0B | `DMR` | A | u8 op, then its fields: a request to B's transmitter as A's second DMR transmitter (2.4), on a board whose B can transmit (`HELLO` flag bit 2). No `ACK`: B's state comes back in `DMR_EV` |
 | 0x0C | `SPEAKER` | A | u8 on: A's loudspeaker is in use (squelch open, a beep, DMR voice), on a board whose speaker path has a switch on B (`rx2_ops_t.speaker`). Sent on a change, and again after `HELLO` while on; A holds it on 1 s after the last sound, so a beep doesn't wait for the link. No `ACK`. B opens the switch at `HELLO_REQ` |
-| 0x81 | `HELLO` | B | u8 protocol version (1), u8 flags (bit 0: B decodes DMR; bit 1: `STUB` reaches B's first stage, 4; bit 2: B transmits DMR for A, 2.4; bit 3: B times `TX`'s drive points; bit 4: B sets the drive of a `TX` while keyed), then B's firmware version as text |
+| 0x81 | `HELLO` | B | u8 protocol version (1), u8 flags (bit 0: B decodes DMR; bit 1: `STUB` reaches B's BL2, 4; bit 2: B transmits DMR for A, 2.4; bit 3: B times `TX`'s drive points; bit 4: B sets the drive of a `TX` while keyed), then B's firmware version as text |
 | 0x82 | `STATUS` | B | 13 bytes (2.2) |
 | 0x83 | `ACK` | B | u8 the `TUNE`'s or `TX`'s seq, u8 result (0 = on it, else refused) |
 | 0x84 | `LOG` | B | text for A's log |
@@ -154,7 +154,7 @@ counts the bursts still on the link against the space B reported.
 ## 4. Updating B
 
 B has no USB or PC connector of its own. Its first install goes through its IAP loader. Later ones go through A, by
-one of two routes. Both send B to its first stage with `STUB` and end with the same exit sequence (4.1).
+one of two routes. Both send B to its BL2 with `STUB` and end with the same exit sequence (4.1).
 
 | Route | A runs | Used by |
 |---|---|---|
@@ -165,12 +165,12 @@ The bridge:
 
 1. The host asks A's debug link for the bridge (`DL_CMD_RX2` BRIDGE, [debuglink.md](debuglink.md) 3.22).
 2. After the reply, A sends `STUB`. B writes `STAY` (0x53544159) at 0x0004FFF8, goes back to the loader's clock, sets
-   UART3 to the first stage's divisor (20, 4.2 step 3) and jumps to its first stage at 0x0300C000 ([boot/README.md](../../boot/README.md)). A sends `RESET` instead when B's
+   UART3 to the BL2's divisor (20, 4.2 step 3) and jumps to its BL2 at 0x0300C000 ([boot/README.md](../../boot/README.md)). A sends `RESET` instead when B's
    `HELLO` lacks flag bit 1: a B application from before the flag kept its own UART divisor, wrong at the loader's
-   clock. B then restarts, and its first stage makes its ten start-up offers.
+   clock. B then restarts, and its BL2 makes its ten start-up offers.
 3. A copies bytes between the PC cable (UART1) and the link (UART3) both ways. Its transmitter stays off, and it feeds
    its watchdog.
-4. B's first stage sees `STAY` and offers the boot ROM's handshake on the link for up to a minute. The host answers
+4. B's BL2 sees `STAY` and offers the boot ROM's handshake on the link for up to a minute. The host answers
    through A and loads the stub, which is told to stay on UART3.
 5. The host writes B's image and restarts B (`--boot reset`).
 6. The host ends the bridge with the exit sequence (4.1): A restarts at once. Without it, A restarts 10 s after the
@@ -189,7 +189,7 @@ A's stub (4.2). The bytes match no frame either route carries (the boot ROM's st
 `A5 5A`, the stub's frames), and a burst of exactly these 4 bytes between two quiet gaps is not part of a longer
 message. A serial break does not end either route: the cable's RX line is also the PTT line, and a press or a loose
 plug must not end a write half done. `stubtool.py` and the web flasher send the sequence when they are done with B.
-Without a host, B's first stage starts B's application again after the minute; A restarts after the bridge's timeout,
+Without a host, B's BL2 starts B's application again after the minute; A restarts after the bridge's timeout,
 and stays in its stub on the pass-through until the radio is switched off.
 
 ### 4.2 The stub pass-through
@@ -205,16 +205,24 @@ RadioFoundry plays no part, so this route works whatever runs on A, as long as t
    host must send no faster than UART3 sends. The UARTs have whole divisors only: at the stub's 36 MHz clock the
    nearest to 115200 is 112500 (36 MHz / (16 x 20)), and a 4 KB write request sent at 115200 overflows A's FIFO part way.
    So after the `05` the host sets the cable to the clock over 16 times the nearest whole divisor (the clock measured
-   when it configured the stub), when that differs from 115200 by more than 0.5 %, and back to 115200 after the exit
+   before every PASS), when that differs from 115200 by more than 0.5 %, and back to 115200 after the exit
    sequence (step 6). Some cable drivers accept 112500 but keep sending at 115200, so the host also paces: while A
    passes, it sends a request longer than 128 bytes in 128-byte writes at no more than 96 % of UART3's rate on
-   average, and never catches up after a late write. B's application (before its jump) and B's first stage set UART3
+   average, and never catches up after a late write. B's application (before its jump) and B's BL2 set UART3
    to the same divisor, 20, and B's stub keeps that divisor. At 19 (118421 baud) B would send 5.3 % fast, and A's
-   stub would read bit 7 of B's bytes wrong. A B image from before divisor 20 still sets 19: its first stage's acks
+   stub would read bit 7 of B's bytes wrong. A B image from before divisor 20 still sets 19: its BL2's acks
    arrive as `82 05 80 03`, which the host takes as the ack, and the host asks for its stub's damaged replies again
    until the new image is in.
-4. The host sends `STUB` through it. B goes to its first stage as in step 2 of the bridge. A B still in a stub from an
-   earlier run says nothing; the host then sends `HELLO`, and uses that stub if it answers.
+4. The host sends `STUB` through it. B goes to its BL2 as in step 2 of the bridge. A B still in a stub from an
+   earlier run says nothing; the host then sends `HELLO`, and uses that stub if it answers. A BL2 that took the
+   answer to its greeting in an earlier run, whose load then broke off, waits for blocks and greets no more: the host
+   sends block 0 of the stub, and goes on with the load if it is acknowledged. If not, it waits for the greeting.
+   Before `CONFIG` or any write the host reads the UART in the stub's settings block (0 on A, UART3 on B) and stops
+   if the stub runs on the other SoC. The host also sends the exit sequence before it waits for A's boot ROM: behind a
+   pass left on, B's greeting would be taken for A's.
 5. The host loads B's stub, writes B's image and restarts B (`--boot reset`), as in steps 4 and 5 of the bridge.
 6. It sends the exit sequence (4.1). A's stub sends what B still had, replies `05` with why = 1, and answers requests
    again with the configuration it had before PASS. The host then restarts A.
+   PASS has no time limit, so A passes the cable until the sequence arrives, and the cable can lose the sequence or the
+   reply. A host that hears no `05` asks for A's stub with `HELLO`, checks the UART it listens on (B's stub may answer
+   instead), and sends the sequence again, three times in all. A host that finds nothing on the cable does the same.

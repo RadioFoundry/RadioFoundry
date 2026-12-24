@@ -10,7 +10,7 @@ import struct
 from rfoundry_hil import LONG, as_int, skip
 from rfoundry_debug import DebugLinkError
 from satellite_tle import OP_INFO, SATELLITE_COMMAND
-from test_task_stacks import HEAP_MIN_FREE, tasks_section
+from test_task_stacks import check_heap, tasks_section
 
 
 def installed_tle_count(radio):
@@ -53,8 +53,7 @@ def test_satellite_tracking_heap(radio):
     tasks = tasks_section(radio)
     if tasks is None or tasks.get("tasks.built") == "0" or "tasks.heap_min_free" not in tasks:
         skip("not_built", "firmware without task heap reporting")
-    least = as_int(tasks["tasks.heap_min_free"])
-    assert least >= HEAP_MIN_FREE, f"RTOS heap down to {least} bytes free (want {HEAP_MIN_FREE})"
+    check_heap(radio, tasks)
 
 
 @pytest.mark.feature(
@@ -101,4 +100,4 @@ def test_satellite_exit_restores_channel(radio):
                                sections=("core", "channel"), what="restored channel or VFO")
         assert all(after.get(k) == before.get(k) for k in keys), after
     finally:
-        radio.press("back", LONG)
+        radio.go_home()     # not a held Back: on Home that locks the keys on a board with lock_on_back

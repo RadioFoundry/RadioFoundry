@@ -97,7 +97,8 @@
 #define T3_SUPL_HOLD_MS		10000	// supplementary data waits this long for the call that names its sender
 #define T3_DIAL_MAX		44	// dialed digits through a gateway (the Proxy Flag's most, 6.6.2.1.2)
 #define T3_DENIED_MAX		4	// SYS_AREAs that denied registration (cleared by t3_ms_start)
-#define T3_ADJ_MAX		4	// adjacent sites' TSCCs (Adjacent_Site, Vote_Now), hunted first
+#define T3_ADJ_MAX		4	// adjacent sites' TSCCs (Adjacent_Site, Vote_Now) heard last, hunted first
+#define T3_ADJ_OLD_MAX		12	// ... those they pushed out, hunted last
 #define T3_VOTE_MS		360	// sampling an adjacent TSCC after a Vote Now (VOTE_BLK: 2-10 frames)
 #define T3_VOTE_MARGIN_DB	6	// an adjacent TSCC this much stronger is better (no radiated preference)
 #define T3_WEAK_MS		5000	// camped with the level below leave_dbm this long: hunt (6.3.3.1 a)
@@ -121,6 +122,13 @@ typedef struct {
 	uint32_t sampled_ms;	// when (0: never)
 } t3_adj_t;
 
+// An adjacent TSCC pushed out of adj[]: only its channel, packed (frequencies in the air interface's 125 Hz steps)
+typedef struct {
+	uint64_t rx125 : 23, tx125 : 23, lcn : 12, cc : 5;	// cc T3_ADJ_CC_ANY: T3_CC_ANY
+} t3_adj_old_t;
+#define T3_ADJ_CC_ANY	16u
+_Static_assert(sizeof(t3_adj_old_t) == 8, "t3_adj_old_t packs into 8 bytes");
+
 typedef struct {
 	uint32_t own_id;
 	t3_auth_t auth;			// model, net, category; auth.sites points at sites[] below
@@ -129,6 +137,9 @@ typedef struct {
 	t3_plan_t plan;
 	t3_chan_t ctrl[T3_CTRL_MAX];	// control channel candidates, in hunt order
 	uint8_t nctrl;
+	// The system has more control channels than ctrl[]: puts the next of them there, the first again after the last
+	// (true). NULL: ctrl[] has them all. Called from t3_ms_tick only, so it may take its time
+	bool (*next_ctrl)(void);
 	t3_tg_t tg[T3_TG_MAX];
 	uint8_t ntg;
 	uint16_t opts;			// T3_OPT_*
@@ -499,9 +510,14 @@ typedef struct {
 	t3_adj_t adj[T3_ADJ_MAX];
 	uint8_t nadj;
 	uint8_t adj_next;		// the entry a new site replaces when full
+	uint8_t nadj_old, adj_old_next;	// adj_old[], as nadj and adj_next
+	t3_adj_old_t adj_old[T3_ADJ_OLD_MAX];
 	int16_t level_dbm;		// the tuned channel's averaged signal level (t3_ms_level), 0 = none yet
 	uint32_t weak_since;		// camped and below leave_dbm since (0: not)
 	bool hunt_strict;		// hunting after a weak TSCC: confirm only one above leave_dbm, for one pass
+	uint8_t strict_left;		// ... which ends when ctrl[]'s first list has come round this often
+	bool ctrl_due;			// ctrl[] is through: cfg->next_ctrl before the next candidate
+	bool ctrl_later;		// ctrl[] is not the first list: hunted without the adjacent sites again
 	bool weak_failed;		// that pass ended with nothing better: the TSCC taken next starts a hold
 	uint32_t weak_hold_until;	// no leaving a weak TSCC before this (0: none)
 	uint32_t weak_hold_ms;		// the hold last set: doubles after each pass that found nothing (0: none)
@@ -524,6 +540,9 @@ typedef struct {
 
 void t3_ms_start(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now);
 void t3_ms_stop(t3_ms_t *ms);
+// The same for a short look for the system, again and again: the TSCC last camped on (none yet: the first control
+// channel) and then the programmed control channels from where the hunt was left, so every one gets its turn
+void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now);
 void t3_ms_rx(t3_ms_t *ms, uint32_t now, uint8_t slot, uint8_t dt, uint8_t cc, const uint8_t d[T3_CSBK_BYTES]);
 void t3_ms_slc(t3_ms_t *ms, uint32_t now, uint32_t slc);
 void t3_ms_activity(t3_ms_t *ms, uint32_t now, uint8_t slot);

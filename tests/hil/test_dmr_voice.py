@@ -18,6 +18,7 @@ import time
 
 import pytest
 
+from hil_config import rig
 from rfoundry_hil import counter_deltas, skip, speech_file
 
 PRIME = 3   # AMBE_VOICE_PRIME in core/dmr/ambe/ambeVoice.h
@@ -33,12 +34,11 @@ def test_dmr_voice_speech(radio, sdr_bench, pytestconfig):
     ambe = speech_file(pytestconfig, "--ambe", 9, long=True)
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
-    freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
+    freq = rig(pytestconfig, "dmr-freq")
     ambe, frames = sdr_bench.fit_speech(ambe)  # the countdown runs past a 10 s key-up
     sent = 18 * -(-frames // 18)        # the bench_tx job pads to whole superframes
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
-    cc, tg, private = radio.dmr_call_target(cc, tg)
+    cc, tg, private = radio.dmr_vfo(round(freq * 1e6))
     if radio.view(["dmr"]).get("dmr.codec") != "1":
         skip("not_built", "no vocoder merged in this firmware (dmr.codec=0): voice can't play")
     remote = sdr_bench.upload(ambe, "hil_speech.ambe")

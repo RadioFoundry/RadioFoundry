@@ -27,8 +27,10 @@ the UI in `core/ui/ui_position.c` and Settings > Location, the debug link in `co
 | `CONFIG_POSITION_HOST` | derived: `APRS` | the host half: a fix from NMEA sent by a computer. Its feeders are APRS's host port and the debug link's NMEA command |
 | `CONFIG_GPS_SKY` | the build (needs `GPS`) | the satellite table (section 4) |
 
-A radio without a GPS receiver, or a build with `CONFIG_GPS=n`, still has a position when one of the reporting
-switches is on: the fixed position.
+With `CONFIG_GPS=n`, Tools omits Position and reserves shortcut 2. Settings > Location omits GPS, Position format
+and Send position. Position source skips GPS, keeping Auto, Computer (with `CONFIG_POSITION_HOST`) and Fixed.
+A saved GPS-only preference stays visible until the user changes it. The menu never changes the source on its own.
+A fixed or computer position can still supply DMR calls, replies to location requests and APRS reports.
 
 ## 2. Sources
 
@@ -46,6 +48,10 @@ Position source (setting: Auto, GPS, Computer, Fixed):
   altitude-bearing fixed position if that source is unavailable. It obtains date and UTC independently from a fresh
   GPS or host NMEA stream. RMC date and GGA/RMC time components are retained even when a sentence reports no position
   fix, so a saved fixed coordinate can be used while the receiver acquires a fix.
+- A fix, a date or a time that went out of date stays so until its source sends again, however long the radio stays
+  on. The age is the difference of two 32-bit millisecond counts, so one 12.4 days old is forgotten: at 24.8 days
+  the age would read as negative, and so as new. The radio's poll does that (`position_tick`), so it holds for a
+  source nothing reads too: a host fix while the GPS has one, the date and time, the GPS last heard.
 - Host fixes and their UTC are not saved across a restart. The host must send fresh position, altitude and date/time
   sentences again; a fixed position still needs fresh UTC for satellite prediction.
 - **Save GPS position** in Settings > Location copies the current fresh board fix into the fixed-position settings.
@@ -134,14 +140,18 @@ Settings > Location, with `CONFIG_POSITION`:
 | Send in DMR calls | on: our position goes into every DMR voice call. Off: only on channels whose codeplug setting asks for it ([dmr-voice.md](dmr-voice.md) 3.1). "DMR position: not in this build" without `CONFIG_DMR_GPS` |
 | Send in YSF calls | on: our position goes into every YSF DN call (`CONFIG_YSF`; quick settings tile 5 on a YSF channel is the same setting) |
 
-Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0). OK opens an
+Fixed position (`fixed-pos`, `ui_position.c`). Rows: Latitude and Longitude ("Not set" while both are 0), and
+Altitude (`UI_SET_POS_FIXED_ALT`, `aprs_alt_m`; "Not set" while it has none). OK opens an
 editor in decimal degrees to 4 places (about 11 m): the digits fill `DD.DDDD` or `DDD.DDDD` from the left (a
 longitude's first digit of 2-9 gets its leading zero by itself), a digit that would pass 90 or 180 degrees is refused
 with a toast, Up / Down or the knob switch N / S or E / W, BACK takes the last digit back (with none typed it closes
 the editor unchanged), OK saves with the places not typed as zeros. The editor starts with the stored value shown;
-the first digit starts over.
+the first digit starts over. Altitude takes whole meters from -500 to 9999: Up / Down switches it below sea level, a
+change past -500 is refused with a toast, and OK saves it. With no digit typed the stored value stays, and "Not set"
+stays "Not set". Taking back every digit typed leaves the field empty, and OK then stores "Not set". Satellite passes
+need the altitude: a fixed position without one leaves their list unavailable ([satellite.md](satellite.md) 5).
 
-The altitude and the ambiguity are set over the debug link.
+The ambiguity is set over the debug link.
 
 ## 7. Debug link
 
@@ -153,9 +163,9 @@ APRS or not:
 | `pos.built`, `pos.host_built` | 1, and whether the host half is built |
 | `pos.src` | none, gps, host, fixed |
 | `pos.lat`, `pos.lon`, `pos.err_m`, `pos.age_s` | the position a DMR report would carry now |
-| `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | the board GPS (`CONFIG_GPS`) |
 | `set.aprs_pos_src`, `set.aprs_dmr_gps`, `set.ysf_gps`, `set.pos_ambiguity`, `set.pos_lat`, `set.pos_lon` | the settings (the settings part of the view, `aprs_set`) |
-| `pos.gps_present`, `pos.gps_on` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive): the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
+| `pos.gps_heard`, `pos.gps_fix`, `pos.gps_sats` | in `aprs_set`, after the settings (the `aprs` part is full on radios with APRS receive and a fix): the board GPS (`CONFIG_GPS`) |
+| `pos.gps_present`, `pos.gps_on` | in `aprs_set`: the module was heard; it is powered and listened to now (`board_t.gps`, `CONFIG_GPS`) |
 | `pos.gps_nmea`, `pos.gps_baud` | in `aprs_set`: valid / bad sentences / bytes received; the rate listened at; 0 while off, once given up, or unknown |
 
 The APRS command's SET fields for the fixed latitude and longitude, the source, "Send in DMR calls", "Send in YSF calls" and the

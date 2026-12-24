@@ -215,6 +215,9 @@
 #ifndef CONFIG_LANG_FR
 #define CONFIG_LANG_FR			0
 #endif
+#ifndef CONFIG_LANG_PT
+#define CONFIG_LANG_PT			0
+#endif
 // Chinese brings its own 16x16 glyphs (core/ui/cjk_font_data.c) and UTF-8 text the text layer decodes (core/ui/gfx.c)
 #ifndef CONFIG_LANG_ZH
 #define CONFIG_LANG_ZH			0
@@ -224,7 +227,7 @@
 #ifndef CONFIG_CJK_GLYPHS
 #define CONFIG_CJK_GLYPHS		CONFIG_LANG_ZH
 #endif
-#define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_ZH)
+#define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_PT || CONFIG_LANG_ZH)
 // The language the radio starts in until the user picks one (CONFIG_LANG_DEFAULT_<CODE>, needs its CONFIG_LANG_<CODE>):
 // all 0 = English
 #ifndef CONFIG_LANG_DEFAULT_ES
@@ -235,6 +238,9 @@
 #endif
 #ifndef CONFIG_LANG_DEFAULT_FR
 #define CONFIG_LANG_DEFAULT_FR		0
+#endif
+#ifndef CONFIG_LANG_DEFAULT_PT
+#define CONFIG_LANG_DEFAULT_PT		0
 #endif
 #ifndef CONFIG_LANG_DEFAULT_ZH
 #define CONFIG_LANG_DEFAULT_ZH		0
@@ -310,6 +316,13 @@
 #endif
 #ifndef CONFIG_BT_HOSTLINK
 #define CONFIG_BT_HOSTLINK		0
+#endif
+// FOTA updates and their unsigned development path (docs/spec/fota.md)
+#ifndef CONFIG_FOTA
+#define CONFIG_FOTA			0
+#endif
+#ifndef CONFIG_FOTA_UNSIGNED
+#define CONFIG_FOTA_UNSIGNED		0
 #endif
 // The BT01 speaker microphone over Bluetooth (docs/spec/bluetooth.md 8)
 #ifndef CONFIG_BT01
@@ -622,6 +635,12 @@
 #endif
 #if CONFIG_BT_AUDIO && !CONFIG_BT
 #error "CONFIG_BT_AUDIO needs CONFIG_BT"
+#endif
+#if CONFIG_FOTA && !CONFIG_DEBUGLINK
+#error "CONFIG_FOTA needs CONFIG_DEBUGLINK"
+#endif
+#if CONFIG_FOTA_UNSIGNED && !CONFIG_FOTA
+#error "CONFIG_FOTA_UNSIGNED needs CONFIG_FOTA"
 #endif
 #if CONFIG_BT_HOSTLINK && !(CONFIG_BT && CONFIG_HOSTLINK)
 #error "CONFIG_BT_HOSTLINK needs CONFIG_BT and CONFIG_HOSTLINK"

@@ -284,12 +284,14 @@ static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t f
 {
 	static uint8_t fbuf[NXDN_FRAME_BYTES];
 	static int8_t fsoft[NXDN_FRAME_SYMS];
+	static uint8_t prior[NXDN_FRAME_BYTES];
 	static nxdn_call_rx_t c;
 	air_framer_t fr;
 
 	memset(&got, 0, sizeof got);
 	nxdn_call_rx_init(&c, ran, &sink, NULL);
 	air_framer_init(&fr, mode, &c.rx, fbuf, fsoft, NXDN_FRAME_SYMS);
+	air_framer_prior(&fr, prior);
 	for (uint32_t at = from; at < tx_n; at += 48) {
 		uint8_t hard[12] = { 0 };
 		int8_t sv[48];
@@ -360,6 +362,21 @@ static void testCalls(void)
 		CHECK(got.starts == 1 && got.call.vcall.dst == 21, "two superframes to group 21: the call's %u", got.call.vcall.dst);
 		memcpy(&tx_air[sf_at], orig, sizeof orig);
 	}
+	// A trunked system's voice channel: the same call with every LICH marked RTCH (RF channel type 01, two bits flipped,
+	// parity unchanged) is heard as on a conventional channel
+	for (uint8_t pass = 0; pass < 2; pass++) {
+		for (uint8_t k = 0; k < 10; k++) {
+			uint32_t at = call_at + NXDN_PREAMBLE_SYMS + k * NXDN_FRAME_SYMS + NXDN_LICH_SYM;
+
+			tx_air[at] ^= 2;
+			tx_air[at + 1] ^= 2;
+		}
+		if (pass == 0) {
+			st = receive(&nxdn_air_mode, 7, 0, true);
+			CHECK(got.starts == 1 && got.ends == 1 && got.voice == 32 && voice_in_order(0, 30) && st.lich_fail == 0,
+			      "RTCH call: starts %u voice %u lich fails %u", got.starts, got.voice, st.lich_fail);
+		}
+	}
 	// RAN squelch: another RAN is never heard; RAN 0 hears every one
 	st = receive(&nxdn_air_mode, 8, 0, true);
 	CHECK(got.starts == 0 && got.voice == 0, "RAN 8 heard RAN 7: %u starts", got.starts);
@@ -427,13 +444,55 @@ static void testCalls(void)
 	       "%u bits corrected\n", got.starts, got.voice, st.lich_fail, st.sacch_fail, st.facch_fail, st.fec_bits);
 	CHECK(got.starts == 1 && got.voice == 32 && got.ends == 1 && st.fec_bits > 0, "errors: %u voice, %u ends, %u frames, held %u",
 	      got.voice, got.ends, st.frames, st.voice_held);
-	// A wrong sign in the header's FSW: the framer's fit of a 10-symbol pattern fails, so the header is missed and
-	// the call is joined late, at the first superframe whose SACCH is whole
+	// A wrong sign in the header's FSW: the framer's fit of a 10-symbol pattern fails, so the lock comes with frame
+	// 1 and the header is read from the history
 	tx_air[call_at + NXDN_PREAMBLE_SYMS + 6] ^= 2;
 	st = receive(&nxdn_air_mode, 7, 0, true);
-	printf("  header FSW with one error: starts %u, late %u, voice %u, held %u\n", got.starts, got.call.late, got.voice,
-	       st.voice_held);
-	CHECK(got.starts == 1 && got.ends == 1 && got.voice >= 16, "header FSW error: %u voice", got.voice);
+	CHECK(got.starts == 1 && got.ends == 1 && !got.call.late && got.call.have_vcall && got.call.vcall.src == 1001 &&
+	      got.voice == 32 && st.voice_held == 0, "header FSW error: late %u voice %u held %u", got.call.late, got.voice,
+	      st.voice_held);
+	// ... with its LICH and SACCH lost too: the FACCH1 still holds
+	for (uint16_t k = 0; k < NXDN_HEAD_SYMS; k += 3)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + k] ^= 2;
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && !got.call.late && got.voice == 32, "header head lost: late %u voice %u", got.call.late,
+	      got.voice);
+	// ... and a FACCH1 lost as well: the other one starts the call
+	for (uint16_t k = NXDN_HEAD_SYMS; k < NXDN_HEAD_SYMS + 72; k += 2)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + k] ^= 2;
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && !got.call.late && got.voice == 32, "header one FACCH1: late %u voice %u", got.call.late,
+	      got.voice);
+	// The second frame's FSW lost too: the lock comes with frame 2, and frame 1's SACCH (the superframe's first part)
+	// from the history makes the VCALL whole with frame 4, so voice plays from there
+	for (uint16_t k = 0; k < NXDN_FSW_SYMS; k += 3)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS + k] ^= 2;
+	st = receive(&nxdn_air_mode, 7, 0, true);
+	CHECK(got.starts == 1 && got.call.late && got.call.vcall.src == 1001 && got.voice == 20 && voice_in_order(12, 2) &&
+	      st.voice_held == 8, "frames 0-1 FSW lost: late %u voice %u held %u", got.call.late, got.voice, st.voice_held);
+	for (uint16_t k = 0; k < NXDN_FSW_SYMS; k += 3)
+		tx_air[call_at + NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS + k] ^= 2;
+	// Without the history the same call is joined late, at the first superframe whose SACCH is whole
+	{
+		air_framer_t fr;
+		static uint8_t fbuf[NXDN_FRAME_BYTES];
+		static nxdn_call_rx_t c;
+
+		memset(&got, 0, sizeof got);
+		nxdn_call_rx_init(&c, 7, &sink, NULL);
+		air_framer_init(&fr, &nxdn_air_mode, &c.rx, fbuf, NULL, NXDN_FRAME_SYMS);
+		for (uint32_t at = 0; at < tx_n; at += 48) {
+			uint8_t hard[12] = { 0 };
+			uint16_t n = (uint16_t)(tx_n - at < 48 ? tx_n - at : 48);
+			air_chunk_t ch = { .t_us = at * 417u, .nsyms = n, .sync_at = -1, .hard = hard };
+
+			for (uint16_t i = 0; i < n; i++)
+				air_sym_put(hard, i, tx_air[at + i]);
+			air_framer_rx(&fr, &ch);
+		}
+		CHECK(got.starts == 1 && got.call.late && got.voice >= 16 && got.voice < 32, "no history: late %u voice %u",
+		      got.call.late, got.voice);
+	}
 
 	// Encrypted (AES, with VCALL_IV in place of every second superframe's VCALL in a real call; here the VCALL
 	// says so): recognized, voice not handed on

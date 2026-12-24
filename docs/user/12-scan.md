@@ -65,7 +65,8 @@ VFO. It is two frequencies, not the two timeslots of one DMR frequency.
   menus act on it, as they do on the normal Home, even while the radio is listening to the other channel. Dual watch
   goes on after you transmit.
 - Each channel keeps its changes for now (power, squelch, tones, talk target and the like) while the radio goes back
-  and forth between them.
+  and forth between them. If you save just the power on one channel, the other channel keeps its
+  temporary power setting.
 - The radio has one receiver, so it alternates between A and B. A call on one can be missed while the radio is on the
   other. A radio with two receivers would hear both and show a call on each channel at once. No radio has that yet
   ([Radio reference](23-radios.md#dual-watch-on-each-radio)).
@@ -83,7 +84,8 @@ Home shows both channels, A over B, and "DUAL" in the status strip.
 
 If dual watch is on when you switch the radio off, it starts again when you switch it on. The radio also keeps the
 last B when you switch it off. It is found again by its channel number: in A's zone first, then in
-the first zone that holds it. If the channel is gone from the codeplug, B is the next channel again.
+the first zone that holds it. If the channel is gone from the codeplug, or is now a trunked channel,
+which dual watch can't use, B is the next channel again. The radio never chooses a trunked channel as B.
 
 If you stop dual watch with B selected, the radio stays on B. The next start watches the same two channels.
 
@@ -168,8 +170,9 @@ Press **#** on Home. The actions are:
 
 A channel can't be both A and B. Changing A or B clears the calls listed for it.
 
-**Up** / **Down** and the knob move the selected channel through its zone, skipping the other channel. On the VFO they
-step the frequency. In a zone with no other channel to go to, the radio says so ("Only one channel in this zone").
+**Up** / **Down** and the knob move the selected channel through its zone, skipping the other channel and
+trunked channels. On the VFO they step the frequency. In a zone with no other channel to go to, the radio says so ("Only
+one channel in this zone").
 
 A channel you pick in Find, Channels or Zones becomes the selected channel; picking the other channel selects it. The
 **VFO** key puts the selected channel on a VFO, and a second press takes it back to its channel. Copy to VFO copies
@@ -181,7 +184,9 @@ no frequency being typed, **#** opens the dual watch actions. Hotspot mode and a
 The zone keys (**Previous zone** and **Next zone**, and **Left** / **Right** on a radio with an **A/B** key) move the
 selected channel to the previous or next zone, on the zone's first channel that isn't the other one ("A zone:
 Simplex"). Dual watch goes on. The **Home zone** key moves it to the first zone. If **Up** / **Down** are set to **Zone** (Settings > Keys), they do
-the same, and the knob still steps the channel.
+the same, and the knob still steps the channel. Picking a zone in **Menu** > **Zones** or in Find moves the selected
+channel the same way. If the zone's only channel is the other one, the selected channel stays where it is and the
+radio shows "No other channel here: A has it" (or "B has it").
 
 ### Stop it
 

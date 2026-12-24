@@ -4,13 +4,13 @@
 // written back to the radio. Everything runs in the page; the codeplug never leaves it unless the user puts it in a
 // bug report (report.js). The working codeplug is kept in this browser (IndexedDB) so a reload doesn't lose edits.
 
-import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
+import { h, t, ROOT, HOME, API, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js";
 import { equal } from "../flasher/bytes.js";
-import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
+import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
+import { decode, encode, empty, remove, moveTo, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
-import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges, idDbEnd } from "../codeplug/transport.js";
+import { CpsSerial, TransportError, estimate, keepIdentity, identityDiffers, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
@@ -21,7 +21,7 @@ import { Grid } from "./grid.js";
 import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
-import { syncModes, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
+import { syncModes, unitIds, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
@@ -229,6 +229,7 @@ function tableActions(tab, g) {
 		button(t("editor.delete"), () => del(tab, g), { disabled: !g.targets().length, danger: true }),
 		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !g.targets().length, quiet: true }),
 		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !g.targets().length, quiet: true }),
+		button(t("editor.move_to"), () => moveToDialog(tab, g), { disabled: !g.targets().length, quiet: true }),
 	].filter(Boolean);
 	if (numbered) out.push(button(t("editor.renumber"), () => renumber(tab), { quiet: true }));
 	out.push(...extensions.tableActions(tab, api()));
@@ -311,6 +312,36 @@ function move(tab, g, d) {
 	});
 	g.sort = null;
 	g.render();
+}
+
+// The targets to a number (a zone has none: its place in the list), as one block and one undo step
+function moveToDialog(tab, g) {
+	const items = g.targets(), list = S.model[tab], zones = tab === "zones";
+	const places = zones ? list.map((_, i) => i + 1) : list.map((r) => r.number);
+	const max = Math.max(...places);
+	const input = h("input", { type: "number", min: "1", max: String(max), value: String(Math.min(...items.map((r) => places[list.indexOf(r)]))) });
+	const errs = h("p", { class: "notice bad", hidden: true });
+	const go = (close) => {
+		const at = Number(input.value);
+		if (!Number.isInteger(at) || at < 1 || at > max) {
+			errs.textContent = t("editor.err.range", { min: 1, max });
+			errs.hidden = false;
+			return;
+		}
+		close();
+		change(t("editor.undo.move"), () => moveTo(S.model, tab, items, at));
+		g.sort = null;
+		g.render();
+		g.focusRow(items[0]);
+	};
+	const d = dialog(t("editor.move_to"), [h("label", {}, t(zones ? "editor.move_to_place" : "editor.move_to_number"), " ", input),
+		h("p", { class: "small muted" }, t("editor.move_to_help")), errs], t("editor.undo.move"), go);
+	input.addEventListener("keydown", (e) => {
+		if (e.key !== "Enter") return;
+		e.preventDefault();
+		go(() => d.close());
+	});
+	input.select();
 }
 
 function renumber(tab) {
@@ -670,7 +701,7 @@ async function connect() {
 		let port = known?.port;
 		if (!port) {
 			try {
-				port = await serialApi().requestPort({ filters: [RFOUNDRY_USB, ...CABLES] });
+				port = await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] });
 			} catch (e) {
 				if (e?.name !== "NotFoundError") throw e;
 				say(t("editor.connect.none"), "warn");
@@ -1057,8 +1088,14 @@ async function planWrite() {
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
 		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
-		const kept = keepIdentity(file, c.image);
-		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
+		let kept = file;
+		try {
+			kept = keepIdentity(file, c.image);
+		} catch (e) {
+			// the file's settings area has no room for the radio's unit IDs: that stops only a write that keeps them
+			if (!(e instanceof RangeError) || keepPref()) throw e;
+		}
+		const differs = identityDiffers(file, kept);
 		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
 		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, cache: c.cache }) : plans.file;
 		let keep = keepPref() && differs;
@@ -1090,6 +1127,9 @@ async function planWrite() {
 			} });
 			body.push(h("label", {}, box, " ", t("editor.keep_identity")),
 				h("p", { class: "small muted" }, t("editor.keep_identity_help", { name: g.radioName || none, id: g.dmrId || none })));
+			const own = unitIds(c.image.bytes), files = unitIds(file.bytes);
+			if ([own, files].some((x) => x.P25 || x.NXDN))
+				body.push(h("p", { class: "small muted" }, t("editor.keep_identity_units", { p25: own.P25 || none, nxdn: own.NXDN || none })));
 		}
 		dialog(t("editor.write"), body, t("editor.write"), (close) => {
 			close();
@@ -1282,6 +1322,15 @@ function reportCodeplug(image) {
 	return saveBytes(copy);
 }
 
+// What a report sent from Report a Problem says about the editor (problemreport.js reportBody)
+function reportMeta() {
+	const last = diag.lastError();
+	return {
+		tool: "editor", board: S.conn?.radio?.id || "", task: "codeplug", step: last?.stage || S.tab || "",
+		result: last ? "failed" : "problem", error: last ? diag.scrub(`${last.stage}: ${last.message}`) : undefined,
+	};
+}
+
 function reportFiles() {
 	const out = [];
 	if (S.model) out.push({ name: "codeplug-edited.bin", label: t("report.attach_codeplug"), data: () => reportCodeplug(encode(S.model)) });
@@ -1291,7 +1340,8 @@ function reportFiles() {
 }
 
 async function start() {
-	initReporting({ tool: "editor", context: reportContext, attachments: reportFiles });
+	initReporting({ tool: "editor", context: reportContext, attachments: reportFiles,
+		backend: { api: API, meta: reportMeta, lead: "report.text_backend_editor", practice: () => S.sim } });
 	root.replaceChildren(h("div", { class: "ed-head" }, toolbar, status), messages, tabs, view);
 	try {
 		const r = await fetch(`${ROOT}data/radios.json`);

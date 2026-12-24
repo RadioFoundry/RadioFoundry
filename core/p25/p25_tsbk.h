@@ -192,7 +192,7 @@ uint16_t p25_isp_unit(uint8_t *unit, uint16_t nac, const uint8_t blk[P25_TSBK_BY
 typedef struct {
 	uint8_t format, sap, mfid, blocks, opcode;
 } p25_mbt_t;
-// Validate a one-block AMBTC status body and normalize its receive fields to a sealed TSBK.
+// Validate a one-block AMBTC status or MFID 90 regroup grant body and normalize its receive fields to a sealed TSBK.
 // False for unsupported, truncated, or CRC-invalid packets.
 bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES]);
 bool p25_mbt_parse(const uint8_t hdr[P25_TSBK_BYTES], p25_mbt_t *h);

@@ -109,7 +109,8 @@ export async function confirmVariant({ id, session, radio, board, fb, expect, im
 	if (expect && r.code !== expect)
 		throw new DetectMismatch(`the radio now answers ${r.version} (${r.code}), not the ${expect} judged at connect: nothing written`);
 	const variant = (radio?.variants || []).find((v) => v.code === r.code);
-	const runs = variant?.runs?.board || null;
+	// a radio without variants runs its own board's image (anytone.js judge)
+	const runs = radio?.variants?.length ? variant?.runs?.board || null : board?.id || null;
 	if (imageBoard && variant?.blocked) throw new DetectMismatch(`the radio is ${r.code}, and ${variant.blocked}: nothing written`);
 	if (imageBoard && runs !== imageBoard)
 		throw new DetectMismatch(`the radio is ${r.code}, which ${runs ? `takes the ${runs} image` : "has no RadioFoundry image"}, not ${imageBoard}: nothing written`);

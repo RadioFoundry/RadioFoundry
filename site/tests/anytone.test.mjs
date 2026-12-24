@@ -25,7 +25,9 @@ const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
 const FB = json("flash-boards.json");
 const RADIOS = json("radios.json").radios;
 const fx = json("anytone.json");
-const RADIO = RADIOS.find((r) => r.flash.backend === "anytone-update") || assert.fail("no anytone-update radio in radios.json");
+// the tests use a radio with variants; "a radio without variants" makes one without
+const RADIO = RADIOS.find((r) => r.flash.backend === "anytone-update" && r.variants?.length)
+	|| assert.fail("no anytone-update radio with variants in radios.json");
 const BOARD = FB.boards[RADIO.flash.board];
 const models = BOARD.anytone_models;
 const runs = (RADIO.variants || []).filter((v) => v.runs?.board === BOARD.id && !v.blocked && models[v.code]).map((v) => v.code);
@@ -103,6 +105,32 @@ test("anytone: a variant that takes another board's image is refused for the ins
 		assert.deepEqual([v.ok, v.why, v.code, v.board], [false, "other_board", variant.code, variant.runs.board]);
 		assert.equal(at.judge({ board: BOARD, radio: RADIO, model: m, task: "restore", spiModels: models[variant.code] }).ok, true);
 	}
+});
+
+test("anytone: a radio without variants runs its own board's image", () => {
+	const radio = { ...RADIO, variants: [] };
+	for (const [code, names] of Object.entries(models))
+		assert.deepEqual(at.judge({ board: BOARD, radio, model: names[0], task: "install" }), { ok: true, code, why: null, text: "" });
+});
+
+test("anytone: a restore set whose .spi names another model passes only through the board's anytone_sets", () => {
+	const [code, names] = Object.entries(models)[0], m = names[0];
+	const plain = { ...BOARD, anytone_sets: {} };
+	assert.equal(at.judge({ board: plain, radio: RADIO, model: m, task: "restore", spiModels: ["OTHER"] }).why, "wrong_set");
+	const named = { ...BOARD, anytone_sets: { [m]: ["OTHER"] } };
+	assert.deepEqual(at.judge({ board: named, radio: RADIO, model: m, task: "restore", spiModels: ["OTHER"] }), { ok: true, code, why: null, text: "" });
+	assert.equal(at.judge({ board: named, radio: RADIO, model: m, task: "restore", spiModels: ["THIRD"] }).why, "wrong_set");
+});
+
+test("anytone: a board whose update mode opens with PROGRAM takes the ACK alone; QX is its PC mode", async () => {
+	const stream = (reply) => ({ buf: Uint8Array.from(reply), sent: [], clear() {}, write: async function (b) { this.sent.push(...b); },
+		take(n) { const o = this.buf.slice(0, n); this.buf = this.buf.slice(n); return o; } });
+	const s = stream([0x06]);
+	await new at.AnytoneUpdate(s, { timeout: 5, hello: "PROGRAM" }).hello();
+	assert.equal(new TextDecoder().decode(Uint8Array.from(s.sent)), "PROGRAM");
+	for (const reply of [[0x51, 0x58, 0x06], [0x15], []])
+		await assert.rejects(new at.AnytoneUpdate(stream(reply), { timeout: 5, hello: "PROGRAM" }).hello(), /no answer to PROGRAM/);
+	await new at.AnytoneUpdate(stream([0x51, 0x58, 0x06]), { timeout: 5 }).hello();	// UPDATE still takes QX
 });
 
 test("anytone: a blocked variant is refused for the install; its own firmware set restores", () => {

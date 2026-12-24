@@ -7,7 +7,7 @@
  "group.user-interface": "用户界面",
  "group.storage": "存储",
  "variant.full.title": "完整",
- "variant.full.summary": "电台支持的全部功能。",
+ "variant.full.summary": "适合此电台的标准功能组合。",
  "variant.amateur.title": "业余",
  "variant.amateur.summary": "面向业余无线电，去掉商用功能。",
  "variant.commercial.title": "商用",

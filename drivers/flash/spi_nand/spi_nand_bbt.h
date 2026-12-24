@@ -42,6 +42,10 @@ bool spi_nand_bbt_find(spi_nand_bbt_read_fn read, void *ctx, uint32_t *slot);
 bool spi_nand_bbt_map_at(spi_nand_bbt_read_fn read, void *ctx, uint32_t slot, uint32_t blocks, uint32_t addr,
 			  uint32_t *physical);
 
+// Whether the copy at slot lists block as bad or as a replacement: a block RadioFoundry never programs or erases.
+// False for a corrupt entry count or a read failure.
+bool spi_nand_bbt_reserved_at(spi_nand_bbt_read_fn read, void *ctx, uint32_t slot, uint32_t block, bool *reserved);
+
 // The physical address for addr through the table's current copy (SPI_NAND_BBT_COPY_LEN bytes, already chosen as the
 // last of the first run of written copies): addr's own block, or its replacement when the table lists it. blocks is
 // the chip's own block count, to reject a corrupt or torn copy rather than map past it. False for an unwritten copy,

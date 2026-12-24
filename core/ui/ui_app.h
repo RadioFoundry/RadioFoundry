@@ -11,8 +11,9 @@
 #include "hal_input.h"
 #include "radio/radio.h"
 
-// Call once after gfx_init and ui_layout_init (reads the board's key map for fallbacks and hint texts)
-void ui_app_init(void);
+// Call once after gfx_init and ui_layout_init (reads the board's key map for fallbacks and hint texts).
+// v: the caller's view, empty or not; it stays the caller's and is the one in use until the first ui_app_tick
+void ui_app_init(const radio_view_t *v);
 // One logical input event (PTT / MONITOR edges included: the radio core gets those from the input layer directly)
 void ui_app_key(const input_event_t *ev);
 // The view the next key acts on (ui_app_tick sets it too): for a key that comes before the tick

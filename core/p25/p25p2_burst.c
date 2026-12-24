@@ -19,15 +19,21 @@ static const uint64_t isch_row[9] = {
 	0x09048D9B72ull, 0x009DA3A171ull, 0x0058CBAA4Eull, 0x00343D8597ull,
 };
 #define ISCH_OFFSET	0x184229D461ull
-#define ISCH_MASK	0xFFFFFFFFFFull
+
+// Bits set in a's 32 and b's 8. In bytes to the last step: the ISCH decoder counts 512 times a burst
+static uint8_t pop32_8(uint32_t a, uint32_t b)
+{
+	a -= (a >> 1) & 0x55555555u;
+	b -= (b >> 1) & 0x55u;
+	a = (a & 0x33333333u) + ((a >> 2) & 0x33333333u);
+	b = (b & 0x33u) + ((b >> 2) & 0x33u);
+	a = ((a + (a >> 4)) & 0x0F0F0F0Fu) + ((b + (b >> 4)) & 0x0Fu);
+	return (uint8_t)((a * 0x01010101u) >> 24);
+}
 
 static uint8_t pop40(uint64_t x)
 {
-	uint8_t n = 0;
-
-	for (x &= ISCH_MASK; x; x &= x - 1)
-		n++;
-	return n;
+	return pop32_8((uint32_t)x, (uint32_t)(x >> 32) & 0xFFu);
 }
 
 uint64_t p25p2_isch_encode(uint16_t info)
@@ -44,10 +50,15 @@ int p25p2_isch_decode(uint64_t w, uint16_t *info, uint8_t *errs)
 {
 	uint8_t best = 41, ds = pop40(w ^ P25P2_S_ISCH), dc = pop40(w ^ P25P2_S_ISCH_CCH);
 	uint16_t bi = 0;
-	uint64_t cw = ISCH_OFFSET;
+	uint64_t x = w ^ ISCH_OFFSET;
 
 	if (dc < ds)
 		ds = dc;
+	// The codewords are 16 bits apart and 14 from either sync: within the correction limit there is one match
+	if (ds <= P25P2_ISCH_CORRECT) {
+		*errs = ds;
+		return P25P2_ISCH_SYNC;
+	}
 	// Every codeword in Gray code order: one row in or out per step
 	for (uint16_t g = 0; g < 512; g++) {
 		uint8_t d;
@@ -55,17 +66,15 @@ int p25p2_isch_decode(uint64_t w, uint16_t *info, uint8_t *errs)
 		if (g) {
 			uint8_t bit = (uint8_t)__builtin_ctz(g);	// Gray code g ^ (g >> 1) changes this bit at step g
 
-			cw ^= isch_row[8 - bit];
+			x ^= isch_row[8 - bit];
 		}
-		d = pop40(w ^ cw);
+		d = pop40(x);
 		if (d < best) {
 			best = d;
 			bi = (uint16_t)(g ^ (g >> 1));
+			if (best <= P25P2_ISCH_CORRECT)
+				break;
 		}
-	}
-	if (ds <= P25P2_ISCH_CORRECT && ds < best) {
-		*errs = ds;
-		return P25P2_ISCH_SYNC;
 	}
 	if (best > P25P2_ISCH_CORRECT)
 		return P25P2_ISCH_NONE;

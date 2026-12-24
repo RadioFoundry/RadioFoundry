@@ -11,6 +11,7 @@
 #define RX_MASK		(AUDIO_MUX_RX_CAP - 1u)
 
 static const hal_audio_t *hw;
+static bool host_only;		// hw is a host-only stream (audio_mux_host_only)
 static hal_audio_t wrapped;
 
 static audio_block_cb_t volatile prim_cb;	// the radio's user that started the stream (DMR voice or a beep)
@@ -39,6 +40,7 @@ static audio_mux_stats_t st;
 static uint32_t fm_in_retry_ms;	// the board's FM receive input refused: tried again from then
 static bool fm_in_wait;
 
+// pcm NULL: silence
 static void rx_put(const int16_t *pcm, uint32_t n)
 {
 	uint32_t room = AUDIO_MUX_RX_CAP - (rx_wr - rx_rd);
@@ -48,7 +50,7 @@ static void rx_put(const int16_t *pcm, uint32_t n)
 	}
 	uint32_t w = rx_wr;
 	for (uint32_t i = 0; i < n; i++) {
-		rx_ring[(w + i) & RX_MASK] = pcm[i];
+		rx_ring[(w + i) & RX_MASK] = pcm != NULL ? pcm[i] : 0;
 	}
 	__atomic_signal_fence(__ATOMIC_RELEASE);
 	rx_wr = w + n;
@@ -86,8 +88,7 @@ static void block(const int16_t *mic, int16_t *spk, void *ctx)
 #endif
 	audio_mux_rx_t src = host_rx;
 	if (src == AUDIO_MUX_RX_SILENT) {
-		static const int16_t silence[AUDIO_BLOCK_SAMPLES];
-		rx_put(silence, AUDIO_BLOCK_SAMPLES);
+		rx_put(NULL, AUDIO_BLOCK_SAMPLES);
 	} else if (src != AUDIO_MUX_RX_OFF) {
 		rx_put(src == AUDIO_MUX_RX_OUTPUT ? spk : mic, AUDIO_BLOCK_SAMPLES);
 	}
@@ -266,6 +267,22 @@ void audio_mux_aprs_consume(uint32_t n)
 
 // --- radio task ---
 
+
+void audio_mux_host_only(const hal_audio_t *host)
+{
+	if (hw != NULL || host == NULL) {
+		return;
+	}
+	hw = host;
+	host_only = true;
+	pcm_slip_init(&slip, AUDIO_MUX_TX_TARGET, AUDIO_BLOCK_SAMPLES);
+}
+
+bool audio_mux_host_only_on(void)
+{
+	return host_only;
+}
+
 void audio_mux_service(uint32_t now_ms)
 {
 	if (hw == NULL) {
@@ -337,6 +354,7 @@ void audio_mux_slip_stats(pcm_slip_stats_t *out)
 void audio_mux_reset(void)
 {
 	hw = NULL;
+	host_only = false;
 	memset(&wrapped, 0, sizeof wrapped);
 	prim_cb = NULL;
 	prim_ctx = NULL;

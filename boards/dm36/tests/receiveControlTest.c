@@ -8,14 +8,16 @@
 
 static uint32_t irq_save(void) { return 0; }
 static void irq_restore(uint32_t s) { (void)s; }
-static uint32_t dac;
+static uint32_t dac, dac_c;
 #define hrc_irq_save irq_save
 #define hrc_irq_restore irq_restore
 #undef DAC_DATA_B
 #define DAC_DATA_B dac
+#undef DAC_DATA_C
+#define DAC_DATA_C dac_c
 #include "../../dm32/radio_dm32.c"
 
-static uint16_t af, adc;
+static uint16_t af, adc, bandwidth;
 static uint32_t regs[C7_RF_MODE / 4u + 1u];
 static bool end_beep, amplifier;
 
@@ -23,6 +25,7 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
 {
 	uint16_t table_af = next == FD6818_MODE_DMR ? 0x6943 : 0x6042;
 	af = table_af;
+	dev->air = FD6818_AIR_OFF;	// as the driver: every mode change ends the session's words
 	if (end_beep) {
 		assert(pcm_on);
 		speaker_pcm(false);
@@ -30,6 +33,12 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t next)
 	}
 }
 
+void fd6818_set_bandwidth(fd6818_t *dev, uint16_t word) { dev->bw_reg = bandwidth = word; }
+void fd6818_set_air(fd6818_t *dev, fd6818_air_t air) { dev->air = (uint8_t)air; }
+uint16_t fd6818_dmr_bw(const fd6818_t *dev)
+{
+	return dev->air == FD6818_AIR_C4FM && dev->variant->bw_c4fm != 0u ? dev->variant->bw_c4fm : dev->variant->bw_dmr;
+}
 void fd6818_af_mute(fd6818_t *dev, bool mute) { af = mute ? 0x6042 : 0x6142; }
 void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
 {
@@ -108,6 +117,69 @@ static void test_aprs_receive_mute(void)
 	assert(!amplifier && af == 0x6042);
 }
 
+static void test_receive_filter(void)
+{
+	static const fd6818_variant_t setup_b = { .bw_dmr = 0x3048, .bw_c4fm = 0x3028 };
+	static const fd6818_variant_t setup_a = { .bw_dmr = 0x4048 };
+	static const air_profile_t p25 = { .shape = AIR_SHAPE_C4FM, .sym_rate = 4800 };
+	static const air_profile_t nxdn = { .shape = AIR_SHAPE_RRC, .sym_rate = 4800 };
+	static const air_profile_t phase2 = { .shape = AIR_SHAPE_HDQPSK, .sym_rate = 6000 };
+
+	rf_b = true;
+	fd.variant = &setup_b;
+	set_mode(RADIO_MODE_DMR);
+	have_rx = true;
+	assert(fd6818_dmr_bw(&fd) == 0x3048);
+	dmr_board.rx_profile(&p25);
+	assert(bandwidth == 0x3028 && fd6818_dmr_bw(&fd) == bandwidth);
+	dmr_board.rx_profile(NULL);
+	assert(bandwidth == 0x3048 && fd6818_dmr_bw(&fd) == bandwidth);
+	dmr_board.rx_profile(&nxdn);
+	assert(bandwidth == 0x3048);
+	dmr_board.rx_profile(NULL);
+	dmr_board.rx_profile(&phase2);
+	assert(bandwidth == 0x3048);
+	dmr_board.rx_profile(NULL);
+
+	// A session closing while suspended in FM must leave the FM filter alone.
+	dmr_board.rx_profile(&p25);
+	set_mode(RADIO_MODE_FM);
+	have_rx = true;
+	bandwidth = 0;
+	dmr_board.rx_profile(NULL);
+	assert(bandwidth == 0 && fd6818_dmr_bw(&fd) == 0x3048);
+
+	// A session still open after FM gets its words back with DMR mode, and after a transmission its filter
+	set_mode(RADIO_MODE_DMR);
+	dmr_board.rx_profile(&p25);
+	set_mode(RADIO_MODE_FM);
+	assert(fd.air == FD6818_AIR_OFF);
+	set_mode(RADIO_MODE_DMR);
+	assert(fd.air == FD6818_AIR_C4FM);
+	have_rx = true;
+	transmitting = true;
+	bandwidth = 0;
+	dmr_board.rx_profile(NULL);
+	dmr_board.rx_profile(&p25);
+	assert(bandwidth == 0);	// not under a transmission
+	transmitting = false;
+	fd.bw_reg = 0x3048;
+	dmr_board.rx_profile(&p25);
+	assert(bandwidth == 0x3028);
+	dmr_board.rx_profile(NULL);
+	set_mode(RADIO_MODE_FM);
+
+	rf_b = false;
+	fd.variant = &setup_a;
+	set_mode(RADIO_MODE_DMR);
+	have_rx = true;
+	fd.bw_reg = 0x4048;	// the DMR table's
+	bandwidth = 0;
+	dmr_board.rx_profile(&p25);
+	assert(bandwidth == 0 && fd6818_dmr_bw(&fd) == 0x4048);
+	dmr_board.rx_profile(NULL);
+}
+
 static void test_volume_knob(void)
 {
 	// Endpoints, calibration knots, interpolation on both slopes, and saturation above the last knot.
@@ -132,6 +204,7 @@ int main(void)
 	test_mode_change();
 	test_aprs_receive_mute();
 	test_volume_knob();
-	puts("receiveControlTest: mode change, APRS receive mute and volume knob passed");
+	test_receive_filter();
+	puts("receiveControlTest: mode change, APRS receive mute, volume knob and receive filter passed");
 	return 0;
 }

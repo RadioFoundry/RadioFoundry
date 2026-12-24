@@ -7,7 +7,7 @@
  * radio's own codec code and tables are merged there on the user's machine; never linked into).
  *
  * SRAM (288 KB at 0x10000): RadioFoundry's region from 0x10000, and at the top the codec window 0x43A00..0x58000 (83,456 B, the
- * 049 code). The modem SRAM window the codec's tables are copied to, 0x18000EF0..0x18003E68, is reserved.
+ * 049 code). The modem SRAM window the codec's tables are copied to, 0x18000EE0..0x18003E68, is reserved.
  *
  * The layout is the platform's (platform/hrc7000/common.ld). */
 
@@ -18,7 +18,7 @@ __codec_slot_end = 0x03100000;
  * window, the union of the builds' stock table addresses */
 __codec_run_lo = 0x00043A00;
 __codec_run_hi = 0x00058000;
-__codec_tab_lo = 0x18000EF0;
+__codec_tab_lo = 0x18000EE0;
 __codec_tab_hi = 0x18003E68;
 
 MEMORY

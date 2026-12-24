@@ -117,7 +117,7 @@ MMDVMHost or a CPS on the same serial port: the host link switches by what it re
 |---|---|
 | Carrier on frequency within a few hundred Hz | TX center / SIG_CENTER (factory TX center byte) |
 | The five power levels read 500 mW, 1 W, 2.5 W, 5 W and 8 W (UHF) / 9 W (VHF) (a receiver through a pad under 1 W: a wattmeter reads low there) | the drives in `boards/dm32/power_levels.h` on the rows of 11.3 (hardware-dm32.md 11.4); DAC B must be powered (PD_CTRL bit 1 clear) |
-| Deviation about 2.5 kHz (12.5 kHz channel) with normal speech; no distortion | `hrc7000_fm_tx` deviation, mic gain (GCR_ADCL 11 dB) |
+| A loud steady tone at the microphone levels off near 2.3 kHz (12.5 kHz channel) and 4.7 kHz (25 kHz); speech stays under that; no distortion | FD6818 0x7D (the mic step) and 0x40 (deviation, from the calibration). The modem's limiter doesn't seem to act on the microphone (hardware-dm32.md 9) |
 | CTCSS on the air at the right frequency | C7000 TX sub-audio; or switch to the FD6818's (`fd6818_set_tx_ctcss`) |
 | PA off and receiver back on PTT release | `tx_off()` |
 
@@ -289,10 +289,11 @@ Weak signal, -86 to -90 dBm, 3 calls each way (267 frames):
   REG 0x9B, sub-audio residue, the sender), and whether a hardware setting removes it. REG 0x9B (the receive
   de-emphasis and filter bypasses) is on the FD6818's page 1: writing 0x7F = 1 over the 3-wire bus didn't select it
   (page 1 reads matched page 0), so the page switch is still to find. Weak packets below the squelch are untested.
-- FM transmit voice deviation (section 7): the TX limiter (`hrc7000_t.fm_tx_limit`) is 5 at 12.5 kHz and 0x0F at
-  25 kHz, the DM-1801 Pro's values. At 12.5 kHz a loud whistle and voice peaked at 1.3 kHz (99.9 %, rms 167 Hz) on the
-  SDR bench (2026-10-16), under the 2.5 kHz target. Still to try: a higher limiter, or more mic gain (GCR_ADCL 11 dB),
-  and a measurement at 25 kHz. The K-plug cable cuts the mic, so the owner keys by hand with the cable out.
+- FM transmit voice deviation (section 7): measured on a set-up A radio with an RTL-SDR. A 1 kHz tone at
+  the microphone levels off at 2.3 kHz peak at 12.5 kHz and 4.7 kHz at 25 kHz, and follows the sound level below that.
+  One over of ordinary speech at 12.5 kHz: 1.8 kHz (99.9 %), rms 162 Hz. The earlier 1.3 kHz reading
+  (rms 167 Hz) was before #1156 changed the FD6818's 0x40 and 0x50 in transmit; whether that explains it is not
+  tested. Open: the same on set-up B. The K-plug cable cuts the mic, so key by hand with the cable out.
 - APRS transmit (section 13): decodes off air at 3.1 kHz peak (settled on the SDR bench). `test_aprs.py` on air
   is still to run.
 - Host link lost with the UI running (2026-10-16, after a day of transmit tests): the debug link stopped answering,
@@ -301,9 +302,11 @@ Weak signal, -86 to -90 dBm, 3 calls each way (267 frames):
   answered that morning failed the same way, so the build wasn't the cause. Power-key cycles didn't help. A battery
   pull left the radio dead (flat battery); after charging and a cold start the link answered. Cause unknown: the
   battery or the full power cut. If it happens again, read `bat` on the diagnostics page first.
-- Boot stub, `stubtool.py --attach --boot reset` (warm reset into the new image): RadioFoundry came up but its host link never
-  answered, every time on the DM-32 (2026-10-16; 3 of 4 times on the DM-1801 Pro). A power cycle after the write
-  works. Until the reset path is fixed, power-cycle instead.
+- Boot stub, `stubtool.py --attach --boot reset` (warm reset): settled on the radio. Earlier the host link never
+  answered after it (3 of 4 times on the DM-1801 Pro, not repeated there): with the host sending, the UART kept the
+  loader's divisor. The UART set-up now retries until the divisor sticks
+  ([hardware-dm32.md](../spec/hardware-dm32.md) 3.1), and the link answered after 3 of 3 resets with the host polling,
+  about 1.3 s after each (no flash write before the reset). No power cycle is needed.
 - Boot stub LED: after a write finished and was verified by CRC, with no tool on the port, the LED kept blinking fast
   (the "data moving, don't power off" pattern) for minutes (2026-10-16). The pattern should follow the stub's state.
 - DMR receive degraded after hours of uptime (2026-10-16): one, later two, of the three AMBE frames in every voice
