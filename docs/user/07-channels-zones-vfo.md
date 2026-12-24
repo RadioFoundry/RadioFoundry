@@ -564,7 +564,7 @@ D-STAR channel has its own routing: the station called (UR) and, for a repeater,
   shows the last caller and how long ago.
 - Tuning in after a transmission started, the voice starts within about a second and the callsign follows, marked
   "late".
-- Scan stops on D-STAR channels and holds on a voice transmission. Dual watch takes one as A or B.
+- Scan stops on D-STAR channels and holds on a voice transmission. Dual watch takes one as A or B and shows the caller's callsign on its pane.
 
 **The D-STAR page.** Press **#** on Home on a D-STAR channel. The page shows the last transmission heard: the caller's callsign and suffix, the
 repeater and gateway the transmission came through ("via W1ABC B > W1ABC G"), and the caller's message. Each row
