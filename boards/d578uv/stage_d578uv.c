@@ -18,13 +18,13 @@
 
 #define RAIL_SETTLE_MS	150u	// as board_init waits
 
-// The transmitter off: PE6 (TX enable) and the PA's DAC pin low. The baseband off: its supply enable floats from the
-// reset and could leave the chip running. The application turns the chip on
+// The transmitter off: PE6 (TX enable) and the PA's DAC pin low. Then the baseband off: its supply enable floats from
+// the reset and could leave the chip running. The application turns the chip on
 static void safe(void)
 {
-	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 	mcu_pin_out(PIN_TX_ENABLE, false, false);
 	mcu_pin_out(PIN_PA_DAC, false, false);
+	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 }
 
 static uint32_t clock(void)
