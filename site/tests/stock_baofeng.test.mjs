@@ -248,7 +248,8 @@ test("Tools page: a data flash read converts to a RadioFoundry codeplug image an
 	assert.equal(detect(b, "data-memory.bin").id, "dm32-stock");
 	const full = new Uint8Array(0x1000000).fill(0xFF);
 	full.set(b);
-	assert.equal(detect(full, "data-memory.bin").id, "dm32-stock");
+	const radios = [{ id: "made-up", codeplug: { base: 0x700000, end: 0x1000000 } }];
+	assert.equal(detect(full, "data-memory.bin", radios).id, "dm32-stock");
 	const [toImg, toYaml] = convertersFor("dm32-stock");
 	const img = await toImg.convert(b, "data-memory.bin");
 	assert.equal(img.name, "data-memory-rfoundry.bin");

@@ -15,6 +15,7 @@ import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
+import { loadRadios } from "../codeplug/registry.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
@@ -604,7 +605,7 @@ function problemsTab(p) {
 
 async function openPicked(name, bytes) {
 	try {
-		const f = await openFile(name, bytes, { radios: S.radios || [] });
+		const f = await openFile(name, bytes, { radios: await loadRadios(ROOT) });
 		if (f.kind === "image") {
 			load(decode(f.image), name.replace(/\.[^.]+$/, ""));
 			say(t("editor.opened", { name }), "ok");
@@ -1343,12 +1344,7 @@ async function start() {
 	initReporting({ tool: "editor", context: reportContext, attachments: reportFiles,
 		backend: { api: API, meta: reportMeta, lead: "report.text_backend_editor", practice: () => S.sim } });
 	root.replaceChildren(h("div", { class: "ed-head" }, toolbar, status), messages, tabs, view);
-	try {
-		const r = await fetch(`${ROOT}data/radios.json`);
-		S.radios = (await r.json()).radios || [];
-	} catch {
-		S.radios = [];
-	}
+	S.radios = await loadRadios(ROOT) || [];
 	const draft = await loadDraft();
 	if (draft?.bytes) {
 		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug");

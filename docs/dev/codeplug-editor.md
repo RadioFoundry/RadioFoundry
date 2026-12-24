@@ -57,21 +57,26 @@ per tab for each radio, running release and new release, after the compact datab
 ## Codeplug files
 
 The editor and the Tools page take the same files, because both open them with `openFile` (`codeplug/open.js`). A file is
-told by the records in it, never by its size: a saved codeplug ends with its DMR ID database, so its size varies.
+told by the records in it, never by its size: a saved codeplug ends with its DMR ID database, so its size varies. The
+editor also goes by the extension of a text file (`.csv`, `.yaml`).
 
 | File | Where the codeplug is |
 |---|---|
 | A saved codeplug (`.bin`), `codeplug.bin` | From 0, the same layout for every radio |
 | A dump of the data flash | At the radio's `codeplug.base` in `data/radios.json`. The file doesn't say which radio it came from, so `locate` (`codeplug/detect.js`) tries every base in the registry and takes the one with the most open-firmware records |
 | A backup bundle | At the base of the board the bundle names, in the part that holds its data flash from 0 (`spi-flash`, `c7000-data`) |
-| A dump of an SPI NAND (`nand.bin`) | Not read: the firmware's sector map moves the sectors. Read the radio, or save from the editor |
+| A dump of an SPI NAND (`nand.bin`) | Not supported: the firmware's sector map moves the sectors, and a backup bundle's part is refused. Read the radio, or save from the editor |
 
 A data flash can hold a stock codeplug at 0 and RadioFoundry's at another base. A backup gives the one of the firmware
 the radio ran. A plain dump gives RadioFoundry's. A stock TYT-family codeplug is weighed against RadioFoundry's at the same
 address ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md) 2).
 
-"Blank" from `classify` means only that no records were found. A file is opened as an empty codeplug when its size is one
-the editor saves. Any other blank file, such as an erased chip's dump, is refused.
+"Blank" from `classify` means only that no records were found. A codeplug that holds only settings, such as a DMR ID or
+boot text, is still found (`hasSettings`). A file with nothing in it is opened as an empty codeplug when its size is one
+the editor saves. Any other, such as an erased chip's dump or a backup of one, is refused.
+
+Both pages load the registry with `loadRadios` (`codeplug/registry.js`). When it can't be loaded, a dump or backup that
+needs it is refused with a message, because the codeplug at 0 may not be the one the radio uses.
 
 A new radio needs nothing here: its base comes from its flash map (`tools/boards.py` `Board.codeplug()`).
 

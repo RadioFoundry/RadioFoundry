@@ -7,13 +7,15 @@
 
 import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, zoneLayout, ZONE_BITMAP, ZONE_DATA, CONTACTS,
-	CONTACT_SIZE, decodeContact, LIST_COUNTS, LISTS, LIST_SIZE, GENERAL,
+	CONTACT_SIZE, decodeContact, LIST_COUNTS, LISTS, LIST_SIZE, GENERAL, BOOT_TEXT, DTMF_CONTACTS, decodeDtmf,
+	APRS_BASE, APRS_SIZE, decodeAprs,
 } from "./records.js";
 import { getBcdId } from "./fields.js";
-import { CODEPLUG_SPAN, TFTP_SIZE } from "./image.js";
-import { extent } from "./iddb.js";
+import { decodeArea } from "./kv.js";
 import { STOCK, stockBytes, stockEvidence, stockDmrId, RDT_MD380, RDT_UV380 } from "./stock_tyt.js";
 import { DM32_STOCK, stockEvidence as dm32Evidence } from "./stock_baofeng.js";
+import { CODEPLUG_SPAN, TFTP_SIZE } from "./image.js";
+import { extent } from "./iddb.js";
 
 // A Latin-1 name field: {text, ok}; ok when the text is printable and only 0x00 or 0xFF follow it
 export function latinName(b, off, len) {
@@ -118,24 +120,57 @@ export function codeplugPlaces(radios = [], board = null) {
 	return [...ends].map(([base, end]) => ({ base, end })).sort((a, b) => a.base - b.base);
 }
 
-// The codeplug in a file or dump: classify()'s answer, with base (its address in bytes) and end (where the radio's room
-// for it ends). The place with the most open-firmware records wins; with none, what address 0 holds. A stock
-// TYT-family codeplug at 0 decides alone: its radios keep RadioFoundry's at 0 too, and classify() chose between them
-export function locate(bytes, places = codeplugPlaces()) {
-	const first = classify(bytes), atZero = { ...first, base: 0, end: Infinity };
-	if (places.some((p) => p.base === 0) && (STOCK[first.layout] || first.layout === "tyt-uv380-rdt")) return atZero;
-	let best = null;
-	for (const { base, end } of places) {
-		if (bytes.length < base + TFTP_SIZE) continue;
-		const found = base ? classify(bytes.subarray(base, Math.min(end, bytes.length))) : first;
-		if (found.layout === "openfw" && found.good > (best?.good || 0)) best = { ...found, base, end };
+// Whether an image without channels, zones, contacts or lists still holds settings: the settings area or an APRS record
+// (each has its own signature), else the radio's name, DMR ID, boot text or a DTMF contact. For those every text field
+// must be valid, so other data doesn't pass
+export function hasSettings(b) {
+	if (b.length < TFTP_SIZE) return false;
+	if (["valid", "newer"].includes(decodeArea(b).state)) return true;
+	for (let n = 0; n < LIMITS.aprs; n++) if (decodeAprs(b.subarray(APRS_BASE + n * APRS_SIZE, APRS_BASE + (n + 1) * APRS_SIZE))) return true;
+	const texts = [[GENERAL, 8], [BOOT_TEXT, 16], [BOOT_TEXT + 16, 16]].map(([a, n]) => latinName(b, a, n));
+	if (!texts.every((x) => x.ok)) return false;
+	if (texts.some((x) => x.text) || getBcdId(b, GENERAL + 8)) return true;
+	for (let n = 0; n < LIMITS.dtmfContacts; n++) {
+		const a = DTMF_CONTACTS + n * 32;
+		if (decodeDtmf(b.subarray(a, a + 32)) && latinName(b, a, 16).ok) return true;
 	}
-	return best || atZero;
+	return false;
+}
+
+export const isStock = (layout) => !!STOCK[layout] || layout === DM32_STOCK;
+// Address 0 alone tells what a file holds: a RadioFoundry codeplug there, or a layout only radios with base 0 have
+const settled = (layout) => layout === "openfw" || !!STOCK[layout] || layout === "tyt-uv380-rdt";
+
+// Whether finding the codeplug in bytes takes the registry's radios, and they are missing. A file no longer than a
+// codeplug holds it at 0
+export const lacksPlaces = (bytes, radios) => !radios?.length && bytes.length > CODEPLUG_SPAN && !settled(classify(bytes).layout) && !isEmptySave(bytes);
+
+// The codeplug in a file or dump: classify()'s answer, with base (its address in bytes) and end (where the radio's room
+// for it ends). Only places are looked at. In this order:
+//   a stock TYT-family codeplug at 0: its radios keep RadioFoundry's at 0 too, and classify() chose between them
+//   the place with the most open-firmware records (the lowest address on a tie)
+//   a stock codeplug at 0
+//   a place with settings only (hasSettings), as "openfw"
+//   what the first place holds: "blank" or "unknown"
+export function locate(bytes, places = codeplugPlaces()) {
+	const at = places.map(({ base, end }) => {
+		const part = bytes.subarray(base, Math.min(end, bytes.length));
+		// a TYT memory image is shorter than a RadioFoundry codeplug, and starts at 0
+		return { base, end, part, ...(base && part.length < TFTP_SIZE ? { layout: "blank", good: 0, bad: 0 } : classify(part)) };
+	});
+	const pick = ({ part, ...found }) => found;
+	const zero = at.find((x) => x.base === 0);
+	if (zero && settled(zero.layout) && zero.layout !== "openfw") return pick(zero);
+	const records = at.filter((x) => x.layout === "openfw").reduce((best, x) => (!best || x.good > best.good ? x : best), null);
+	if (records) return pick(records);
+	if (zero && isStock(zero.layout)) return pick(zero);
+	const settings = at.find((x) => x.layout === "blank" && hasSettings(x.part));
+	return settings ? { ...pick(settings), layout: "openfw" } : pick(at[0]);
 }
 
 // The size of a codeplug as the editor saves it: to the end of its DMR ID database, at least the codeplug's span
 export const savedSize = (bytes) => Math.max(CODEPLUG_SPAN, extent(bytes));
 
-// Whether bytes with no codeplug records are an empty codeplug as saved (a codeplug file or codeplug.bin), not a dump
-// or another file without one: "blank" (classify) only says that nothing was found
-export const isEmptySave = (bytes) => [CODEPLUG_SPAN, TFTP_SIZE].some((n) => bytes.length === Math.max(n, extent(bytes)));
+// Whether bytes with no codeplug records are an empty codeplug as saved (a codeplug file or codeplug.bin, with its ID
+// database or cut before it), not a dump or another file without one: "blank" (classify) only says that nothing was found
+export const isEmptySave = (bytes) => [CODEPLUG_SPAN, TFTP_SIZE].some((n) => bytes.length === n || bytes.length === Math.max(n, extent(bytes)));

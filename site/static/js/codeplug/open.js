@@ -9,9 +9,9 @@ import { CodeplugImage, TFTP_SIZE } from "./image.js";
 import { openBundle, bundleFolder } from "../flasher/backup.js";
 import { unzip } from "../flasher/zip.js";
 import { startsWith, toHex } from "../flasher/bytes.js";
-import { classify, locate, codeplugPlaces, savedSize, isEmptySave } from "./detect.js";
-import { importStock, STOCK, RDT_MD380 } from "./stock_tyt.js";
-import { DM32_STOCK, importStock as importDm32 } from "./stock_baofeng.js";
+import { classify, locate, codeplugPlaces, lacksPlaces, isStock, savedSize, isEmptySave } from "./detect.js";
+import { importStock, STOCK } from "./stock_tyt.js";
+import { importStock as importDm32 } from "./stock_baofeng.js";
 import { empty, encode } from "./model.js";
 import { isChirp } from "./chirp.js";
 import { decodeText } from "./csv.js";
@@ -36,8 +36,6 @@ export function imageFrom(bytes) {
 	return CodeplugImage.from(bytes.subarray(0, Math.min(bytes.length, savedSize(bytes))));
 }
 
-const isStock = (layout) => !!STOCK[layout] || layout === DM32_STOCK;
-
 // What a codeplug image or data flash dump holds, as openFile returns it. at: where it is (locate)
 //   {kind: "image", image, board}: the open-firmware layout, or blank
 //   {kind: "converted", from, model, image, counts, notes, board}: a stock codeplug, converted. model is the editing
@@ -54,31 +52,35 @@ export function fromBytes(bytes, board = null, at = locate(bytes)) {
 	return { kind: "foreign", format: layout, board };
 }
 
-// The codeplug in a radio backup: at the radio's own address in its memory chip's part. An SPI NAND's part is not
-// read: the firmware's sector map moves the codeplug's sectors about in it
+// The codeplug in a radio backup, at the radio's own address in its memory chip's part. An SPI NAND's part is not read:
+// the firmware's sector map moves the codeplug's sectors about in it
 function fromBundle({ meta, parts }, radios) {
 	const board = meta?.radio?.board || null, onRfoundry = meta?.firmware_now?.kind === "rfoundry";
 	const spi = parts.get("spi-flash");
-	const chip = spi || parts.get("c7000-data") || parts.get("c7000-data-start");
+	const chip = (spi || parts.get("c7000-data") || parts.get("c7000-data-start"))?.data;
 	// a firmware or calibration backup, or one whose radio keeps its channels elsewhere: the report names its parts
 	const none = () => new FileError("backup_no_codeplug", { board, parts: [...parts.keys()].slice(0, 10), spi: spi?.data.length ?? 0 });
-	if (!chip || chip.data.length < TFTP_SIZE) throw none();
-	// an HR_C7000 radio's data flash can hold both codeplugs, at two addresses: the one of the firmware the radio ran
+	if (!chip || chip.length < TFTP_SIZE) throw none();
+	const zero = { ...classify(chip), base: 0, end: Infinity };
+	// an HR_C7000 radio's data flash can hold both codeplugs: a backup taken while the radio didn't run RadioFoundry
+	// never gives RadioFoundry's, which may be an old one
 	if (!spi && !onRfoundry) {
-		const stock = classify(chip.data);
-		if (stock.layout === DM32_STOCK) return fromBytes(chip.data, board, { ...stock, base: 0, end: Infinity });
+		if (isStock(zero.layout)) return fromBytes(chip, board, zero);
+		throw none();
 	}
-	const places = codeplugPlaces(radios, board);
-	const at = locate(chip.data, places);
-	// nothing at the radio's address: address 0 says nothing of a radio that keeps its codeplug elsewhere
-	if (at.layout !== "openfw" && (!spi || !places.some((p) => p.base === 0))) throw none();
-	return fromBytes(chip.data, board, at);
+	if (lacksPlaces(chip, radios)) throw new FileError("no_radio_data");
+	const at = locate(chip, codeplugPlaces(radios || [], board));
+	if (at.layout === "openfw") return fromBytes(chip, board, at);
+	// a radio that has no RadioFoundry codeplug yet keeps the stock one in its memory chip
+	if (spi && isStock(zero.layout)) return fromBytes(chip, board, zero);
+	if (at.layout !== "blank" && at.base === 0 && spi) return fromBytes(chip, board, at);
+	throw none();
 }
 
 // {kind: "image" | "converted" | "foreign" | "yaml" | "csv" | "chirp" | "chirp-img" | "csv-set", ...} from a file the
-// user picked (fromBytes for the first three). radios: radios.json's, for where each keeps its codeplug in a dump;
-// without them only one that starts at 0 is found
-export async function openFile(name, bytes, { radios = [] } = {}) {
+// user picked (fromBytes for the first three). radios: radios.json's (registry.js), for where each keeps its codeplug in
+// a dump. Without them (they didn't load) a file that takes them is refused, never opened as the wrong codeplug
+export async function openFile(name, bytes, { radios = null } = {}) {
 	if (startsWith(bytes, "PK\u0003\u0004")) {
 		// a radio backup, or the editor's own .zip of CSV tables
 		const entries = await unzip(bytes);
@@ -96,15 +98,17 @@ export async function openFile(name, bytes, { radios = [] } = {}) {
 	}
 	if (/\.img$/i.test(name) && isChirpImg(bytes)) return { kind: "chirp-img", bytes };
 	if (startsWith(bytes, "OutSecurityBin")) throw new FileError("firmware_not_codeplug");
-	// a codeplug image, the USB network codeplug.bin, a data flash dump, or a TYT MD-380 CPS file or memory image
+	// a codeplug image, the USB network codeplug.bin or a data flash dump
 	if (bytes.length >= TFTP_SIZE) {
-		const at = locate(bytes, codeplugPlaces(radios));
+		if (lacksPlaces(bytes, radios)) throw new FileError("no_radio_data");
+		const at = locate(bytes, codeplugPlaces(radios || []));
 		if (at.layout === "blank" && !isEmptySave(bytes)) throw new FileError("unknown_file", fileFacts(name, bytes));
 		return fromBytes(bytes, null, at);
 	}
-	if (bytes.length === RDT_MD380 || bytes.length === 0x40000) {
-		const f = fromBytes(bytes);
-		if (f.kind === "converted") return f;
+	// shorter: a TYT MD-380 CPS file or memory image, or a dump of a small memory chip
+	if (bytes.length >= 0x40000) {
+		const at = locate(bytes);
+		if (STOCK[at.layout]) return fromBytes(bytes, null, at);
 	}
 	throw new FileError("unknown_file", fileFacts(name, bytes));
 }

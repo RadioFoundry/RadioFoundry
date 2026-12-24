@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The Tools page (tools.js) and the registry's loading (codeplug/registry.js), against a small stand-in for the DOM.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { empty, encode, newChannel } from "../static/js/codeplug/model.js";
+
+const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
+const REGISTRY = JSON.parse(readFileSync(join(DIR, "radios.json"), "utf8"));
+const strings = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
+const en = JSON.parse(strings);
+
+class El {
+	constructor() {
+		this.children = [];
+		this.listeners = {};
+		this.text = "";
+	}
+	append(...c) { this.children.push(...c); }
+	replaceChildren(...c) { this.children = c; }
+	addEventListener(ev, f) { this.listeners[ev] = f; }
+	set textContent(v) { this.text = v; }
+	get textContent() { return this.text + this.children.map((c) => c.textContent).join(" "); }
+}
+const input = new El(), out = new El();
+globalThis.document = {
+	createElement: () => new El(),
+	getElementById: (id) => ({ i18n: { textContent: strings }, "convert-file": input, "convert-result": out })[id] || null,
+	body: { dataset: { root: "../" } },
+};
+// what data/radios.json answers: "ok", "404" or "offline"
+let answer = "offline";
+const asked = [];
+globalThis.fetch = async (url) => {
+	asked.push(url);
+	if (answer === "offline") throw new TypeError("Failed to fetch");
+	return { ok: answer === "ok", json: async () => REGISTRY };
+};
+await import("../static/js/tools.js");
+const { loadRadios } = await import("../static/js/codeplug/registry.js");
+
+const file = (name, bytes, wait = null) => ({ name, arrayBuffer: async () => (await wait, bytes.slice().buffer) });
+const pick = (f) => {
+	input.files = [f];
+	return input.listeners.change();
+};
+const codeplug = () => {
+	const m = empty();
+	m.channels.push({ ...newChannel(m), number: 1, name: "Made Up" });
+	return encode(m).bytes;
+};
+const elsewhere = REGISTRY.radios.find((r) => r.codeplug?.base > 0 && r.backup.spi_size > 0);
+const dump = () => {
+	const d = new Uint8Array(elsewhere.backup.spi_size).fill(0xFF);
+	d.set(codeplug().subarray(0, elsewhere.codeplug.end - elsewhere.codeplug.base), elsewhere.codeplug.base);
+	return d;
+};
+
+// in this order: the registry is loaded once, and a failed load is tried again
+test("without the radio data a dump gets a message, and a saved codeplug still converts", async () => {
+	for (answer of ["offline", "404"]) {
+		await pick(file("dump.bin", dump()));
+		assert.equal(out.textContent, en["tools.convert.err.no_radio_data"], answer);
+		await pick(file("codeplug.bin", codeplug()));
+		assert.ok(out.textContent.includes(en["tools.conv.rfoundry-to-yaml"]), answer);
+	}
+	assert.equal(await loadRadios("../"), null);
+});
+
+test("once the radio data loads, the same dump converts, and it is loaded once", async () => {
+	answer = "ok";
+	await pick(file("dump.bin", dump()));
+	assert.ok(out.textContent.includes(en["tools.conv.rfoundry-to-yaml"]));
+	const n = asked.length;
+	assert.equal((await loadRadios("../")).length, REGISTRY.radios.length);
+	assert.equal(asked.length, n);
+	assert.ok(asked.every((u) => u === "../data/radios.json"));
+});
+
+test("a slow file never replaces the result of one picked after it", async () => {
+	let done;
+	const slow = pick(file("slow.bin", new Uint8Array(0x200000), new Promise((r) => { done = r; })));
+	await pick(file("codeplug.bin", codeplug()));
+	const shown = out.textContent;
+	done();
+	await slow;
+	assert.equal(out.textContent, shown);
+	assert.ok(shown.includes(en["tools.conv.rfoundry-to-yaml"]));
+});

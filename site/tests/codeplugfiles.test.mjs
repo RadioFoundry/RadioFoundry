@@ -14,8 +14,10 @@ import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../static/js/codeplug/i
 import { write as writeIddb, readHeader } from "../static/js/codeplug/iddb.js";
 import { openFile, saveBytes, tftpBytes } from "../static/js/editor/files.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
-import { detect, convertersFor } from "../static/js/flasher/codeplug.js";
-import { uv380 } from "./stockfix.mjs";
+import { detect, convertersFor, CONVERTERS } from "../static/js/flasher/codeplug.js";
+import { zip as makeZip } from "../static/js/flasher/zip.js";
+import { STOCK } from "../static/js/codeplug/stock_tyt.js";
+import { uv380, Stock } from "./stockfix.mjs";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const RADIOS = JSON.parse(readFileSync(join(DIR, "radios.json"), "utf8")).radios;
@@ -41,6 +43,14 @@ function dumpOf(radio, image, size = radio.backup.spi_size) {
 	const { base, end } = radio.codeplug;
 	d.set(image.bytes.subarray(0, Math.min(end, size) - base), base);
 	return d;
+}
+// the first part of such a dump, with the whole codeplug in it: quicker to pack in a backup
+const startOf = (radio, image) => dumpOf(radio, image, Math.min(radio.backup.spi_size, radio.codeplug.base + CODEPLUG_SPAN));
+// Equal bytes. Never deepEqual on these: its report of a difference in a megabyte takes gigabytes of memory
+function sameBytes(got, want, what) {
+	assert.equal(got.length, want.length, `${what}: length`);
+	if (Buffer.from(got.buffer, got.byteOffset, got.length).equals(want)) return;
+	assert.fail(`${what}: differs from 0x${got.findIndex((x, i) => x !== want[i]).toString(16)} on`);
 }
 const names = (image) => decode(image).channels.map((c) => c.name);
 const yamlOf = async (bytes) => {
@@ -109,8 +119,9 @@ test("what follows the codeplug's room in a dump stays out of the image", async 
 
 test("a backup taken on RadioFoundry opens on both pages for every radio with a flat memory chip", async () => {
 	const toImage = convertersFor("rfoundry-backup")[0];
-	for (const r of FLAT) {
-		const zip = await backup(r, "rfoundry", partOf(r), dumpOf(r, codeplug()));
+	// a radio that runs RadioFoundry is saved as spi-flash whatever its backend (backup.js)
+	for (const [r, part] of FLAT.flatMap((x) => [...new Set([partOf(x), "spi-flash"])].map((p) => [x, p]))) {
+		const zip = await backup(r, "rfoundry", part, startOf(r, codeplug()));
 		const f = await openFile("backup.zip", zip, { radios: RADIOS });
 		assert.deepEqual([f.kind, f.board, names(f.image)], ["image", r.id, NAMES], r.id);
 		const out = await toImage.convert(zip, "backup.zip", RADIOS);
@@ -120,9 +131,11 @@ test("a backup taken on RadioFoundry opens on both pages for every radio with a 
 });
 
 test("a backup without the radio's codeplug is refused, never opened as an empty one", async () => {
-	for (const r of ELSEWHERE) {
-		for (const data of [new Uint8Array(r.codeplug.base).fill(0xFF), new Uint8Array(r.backup.spi_size).fill(0xFF)]) {
-			const zip = await backup(r, "rfoundry", partOf(r), data);
+	for (const r of FLAT) {
+		const erased = startOf(r, { bytes: new Uint8Array(0) });
+		for (const [what, data] of [[partOf(r), erased], ["spi-flash", erased], ["spi-flash", new Uint8Array(erased.length)],
+			...(r.codeplug.base ? [[partOf(r), new Uint8Array(r.codeplug.base).fill(0xFF)]] : [])]) {
+			const zip = await backup(r, "rfoundry", what, data);
 			await assert.rejects(openFile("backup.zip", zip, { radios: RADIOS }), (e) => e.code === "backup_no_codeplug", r.id);
 			await assert.rejects(convertersFor("rfoundry-backup")[0].convert(zip, "backup.zip", RADIOS), (e) => e.code === "no_spi", r.id);
 		}
@@ -177,8 +190,102 @@ test("codeplugPlaces: each address in the registry once, the named radio's alone
 	assert.deepEqual(codeplugPlaces(RADIOS, "no-such-board"), all);
 });
 
-test("without the registry a saved codeplug still opens on both pages", async () => {
+test("a backup taken on the stock firmware never gives an old RadioFoundry codeplug", async () => {
+	for (const r of ELSEWHERE.filter((x) => partOf(x) === "c7000-data")) {
+		for (const kind of ["stock", "unknown"]) {
+			const zip = await backup(r, kind, "c7000-data", startOf(r, codeplug()));
+			await assert.rejects(openFile("backup.zip", zip, { radios: RADIOS }), (e) => e.code === "backup_no_codeplug", `${r.id} ${kind}`);
+		}
+		const both = startOf(r, codeplug()), stock = uv380().b;
+		if (r.codeplug.base < stock.length) continue;
+		both.set(stock);
+		const f = await openFile("backup.zip", await backup(r, "stock", "c7000-data", both), { radios: RADIOS });
+		assert.deepEqual([f.kind, f.from], ["converted", "tyt-uv380"], r.id);
+	}
+});
+
+test("a codeplug that holds only settings opens from a dump and a backup of every radio", async () => {
+	const only = {
+		"radio name": (m) => { m.general.radioName = "MADEUP"; },
+		"DMR ID": (m) => { m.general.dmrId = 1234567; },
+		"boot text": (m) => { m.general.bootLine1 = "Made up"; },
+		"tone setting": (m) => { m.general.callEndTone = false; },
+		"DTMF contact": (m) => { m.dtmfContacts.push({ number: 1, name: "Gate", code: "123" }); },
+	};
+	for (const [what, set] of Object.entries(only)) {
+		const m = empty();
+		set(m);
+		const image = encode(m);
+		assert.equal(locate(image.bytes).layout, "openfw", what);
+		for (const r of FLAT) {
+			const d = dumpOf(r, image);
+			assert.equal(detect(d, "x.bin", RADIOS)?.id, "openfw-image", `${r.id} ${what}`);
+			const files = [["x.bin", d]];
+			if (what === "DMR ID") files.push(["b.zip", await backup(r, "rfoundry", partOf(r), startOf(r, image))]);
+			for (const [name, bytes] of files) {
+				const f = await openFile(name, bytes, { radios: RADIOS });
+				assert.equal(f.kind, "image");
+				sameBytes(f.image.bytes.subarray(0, TFTP_SIZE), image.bytes.subarray(0, TFTP_SIZE), `${r.id} ${what}`);
+			}
+		}
+	}
+});
+
+test("a codeplug from a backup keeps its whole ID database, and both pages open it", async () => {
+	const users = Array.from({ length: 60000 }, (_, i) => ({ id: 1000001 + i, text: `N${(i * 7919) % 99991}CALL` }));
+	const nearlyEmpty = empty();
+	nearlyEmpty.general.dmrId = 1234567;
+	const bare = encode(nearlyEmpty);
+	writeIddb(bare, users, { format: "N" });
+	for (const r of FLAT) {
+		for (const image of [big("N"), bare]) {
+			if (r.codeplug.base + saveBytes(image).length > r.codeplug.end) continue;
+			const d = new Uint8Array(r.codeplug.base + saveBytes(image).length).fill(0xFF);
+			d.set(saveBytes(image), r.codeplug.base);
+			const out = await CONVERTERS.find((c) => c.id === "backup-to-image").convert(await backup(r, "rfoundry", partOf(r), d), "b.zip", RADIOS);
+			sameBytes(out.data, saveBytes(image), r.id);
+			assert.equal(detect(out.data, out.name, RADIOS)?.id, "openfw-image", r.id);
+			assert.equal((await openFile(out.name, out.data, { radios: RADIOS })).kind, "image", r.id);
+		}
+	}
+	// a file an older Tools page cut before the end of its database
+	const cut = encode(empty());
+	writeIddb(cut, users, { format: "N" });
+	for (const size of [CODEPLUG_SPAN, TFTP_SIZE]) {
+		assert.equal(detect(cut.bytes.slice(0, size), "x.bin", RADIOS)?.id, "openfw-image");
+		assert.equal((await openFile("x.bin", cut.bytes.slice(0, size), { radios: RADIOS })).kind, "image");
+	}
+});
+
+test("a stock codeplug in a dump of a small memory chip converts on both pages", async () => {
+	const d = new Uint8Array(0x80000).fill(0xFF);
+	const stock = new Stock(Object.keys(STOCK).find((f) => STOCK[f].size < d.length));
+	stock.channel(1, { name: "Made Up", mode: "fm", rx: 146520000 });
+	d.set(stock.b);
+	assert.equal((await openFile("x.bin", d, { radios: RADIOS })).kind, "converted");
+	const f = detect(d, "x.bin", RADIOS);
+	assert.equal(f?.id, "tyt-stock");
+	for (const c of convertersFor(f.id)) assert.ok((await c.convert(d, "x.bin", RADIOS)).data.length);
+});
+
+test("a .zip that is not a backup is named as such on the Tools page", async () => {
+	for (const file of ["channels.csv", "readme.txt"]) {
+		const zip = await makeZip([{ name: file, data: "Number,Name\n1,Made Up\n" }]);
+		await assert.rejects(convertersFor("rfoundry-backup")[0].convert(zip, "x.zip", RADIOS), /not a backup/, file);
+	}
+});
+
+test("without the registry a saved codeplug opens on both pages, and a dump that needs it is refused", async () => {
 	const file = saveBytes(big("C"));
 	assert.equal(detect(file, "x.bin")?.id, "openfw-image");
 	assert.deepEqual(names((await openFile("x.bin", file)).image), NAMES);
+	for (const r of ELSEWHERE) {
+		const d = dumpOf(r, codeplug()), zip = await backup(r, "rfoundry", partOf(r), startOf(r, codeplug()));
+		for (const radios of [undefined, null, []]) {
+			assert.throws(() => detect(d, "x.bin", radios), (e) => e.code === "no_radio_data", r.id);
+			await assert.rejects(openFile("x.bin", d, { radios }), (e) => e.code === "no_radio_data", r.id);
+			await assert.rejects(openFile("b.zip", zip, { radios }), (e) => e.code === "no_radio_data", r.id);
+			await assert.rejects(convertersFor("rfoundry-backup")[0].convert(zip, "b.zip", radios), (e) => e.code === "no_radio_data", r.id);
+		}
+	}
 });
