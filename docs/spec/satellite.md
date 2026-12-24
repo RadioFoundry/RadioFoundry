@@ -291,7 +291,7 @@ capability as unavailable, and the PC tool must not attempt a raw flash fallback
 
 Satellite support is behind `CONFIG_SATELLITE_TLE` in `config/features.mk` and `core/config.h`. It is enabled by default
 in full and amateur builds on boards with enough program flash and disabled in commercial builds. A board may default
-it off when the feature does not fit. A board without a display lists it as unsupported, since tracking is started and
+it off when the feature does not fit. It is unsupported on a board without a display, since tracking is started and
 shown on the Satellite screens. Persistent inventory transfer also needs a dedicated satellite-data flash range
 in the board map. With the switch off, no satellite parser, propagator, pass service or tracking UI is included, and
 the normal build remains clean. The append-only settings record retains a single unused selection byte so its layout

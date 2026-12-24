@@ -65,7 +65,6 @@ BOARD_UNSUPPORTED += ZONE_EDIT	# no display: no zone editor
 BOARD_UNSUPPORTED += CONTACT_EDIT	# no display: no contact editor
 BOARD_UNSUPPORTED += DMR_SMS	# no display: text messages can't be read or written
 BOARD_UNSUPPORTED += DMR_TMS	# the TMS format of text messages (above)
-BOARD_UNSUPPORTED += SATELLITE_TLE	# no display: a satellite can't be picked and a pass can't be shown
 BOARD_UNSUPPORTED += ZONE_SHARE	# no display: an offered zone can't be shown or accepted
 BOARD_UNSUPPORTED += DIAG	# no display: the diagnostics page is a screen
 BOARD_UNSUPPORTED += CRASH_SCREEN	# no display: the debug link reads the crash log
