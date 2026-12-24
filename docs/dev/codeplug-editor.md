@@ -68,7 +68,8 @@ editor also goes by the extension of a text file (`.csv`, `.yaml`).
 | A dump of an SPI NAND (`nand.bin`) | Not supported: the firmware's sector map moves the sectors, and a backup bundle's part is refused. Read the radio, or save from the editor |
 
 A data flash can hold a stock codeplug at 0 and RadioFoundry's at another base. A backup gives the one of the firmware
-the radio ran. A plain dump gives RadioFoundry's. A stock TYT-family codeplug is weighed against RadioFoundry's at the same
+the radio ran. A plain dump gives RadioFoundry's when it has any channels, zones, contacts, lists or a callsign with a
+DMR ID, else the stock one. A stock TYT-family codeplug is weighed against RadioFoundry's at the same
 address ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md) 2).
 
 "Blank" from `classify` means only that no records were found. A codeplug that holds only settings, such as a DMR ID or

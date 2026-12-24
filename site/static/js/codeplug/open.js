@@ -71,8 +71,9 @@ function fromBundle({ meta, parts }, radios) {
 	if (lacksPlaces(chip, radios)) throw new FileError("no_radio_data");
 	const at = locate(chip, codeplugPlaces(radios || [], board));
 	if (at.layout === "openfw") return fromBytes(chip, board, at);
-	// a radio that has no RadioFoundry codeplug yet keeps the stock one in its memory chip
-	if (spi && isStock(zero.layout)) return fromBytes(chip, board, zero);
+	// a radio that has no RadioFoundry codeplug yet keeps the stock one in its memory chip. One that is there but can't be
+	// read is never passed over for it
+	if (spi && at.layout === "blank" && isStock(zero.layout)) return fromBytes(chip, board, zero);
 	if (at.layout !== "blank" && at.base === 0 && spi) return fromBytes(chip, board, at);
 	throw none();
 }

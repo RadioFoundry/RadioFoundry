@@ -210,6 +210,8 @@ test("a codeplug that holds only settings opens from a dump and a backup of ever
 		"DMR ID": (m) => { m.general.dmrId = 1234567; },
 		"boot text": (m) => { m.general.bootLine1 = "Made up"; },
 		"tone setting": (m) => { m.general.callEndTone = false; },
+		"APRS record": (m) => { m.aprs.push({ number: 1, name: "Made up", ssid: 7, lat: null, lon: null, via1: "", via1Ssid: 0, via2: "", via2Ssid: 0, symbolTable: 0, symbol: 0, comment: "" }); },
+		"VFO channel": (m) => { m.vfo[0] = { ...newChannel(m), name: "VFO A" }; },
 		"DTMF contact": (m) => { m.dtmfContacts.push({ number: 1, name: "Gate", code: "123" }); },
 	};
 	for (const [what, set] of Object.entries(only)) {
@@ -229,6 +231,42 @@ test("a codeplug that holds only settings opens from a dump and a backup of ever
 			}
 		}
 	}
+});
+
+test("Chinese and symbol names never hide a RadioFoundry codeplug behind a stock one", async () => {
+	for (const name of ["\u9891\u9053", "A\u2192B"]) {
+		const m = empty();
+		for (let n = 1; n <= 8; n++) m.channels.push({ ...newChannel(m), number: n, name: `${name} ${n}` });
+		const image = encode(m), want = m.channels.map((c) => c.name);
+		assert.equal(detect(saveBytes(image), "x.bin", RADIOS)?.id, "openfw-image", name);
+		for (const r of FLAT) {
+			const d = startOf(r, image), stock = uv380().b;
+			if (r.codeplug.base >= stock.length) d.set(stock);
+			// in a plain dump a TYT-family codeplug at 0 decides alone (locate); stock_baofeng.test.mjs has the other kind
+			const files = r.codeplug.base >= stock.length ? [] : [["x.bin", d]];
+			for (const part of new Set([partOf(r), "spi-flash"])) files.push(["b.zip", await backup(r, "rfoundry", part, d)]);
+			for (const [file, bytes] of files) assert.deepEqual(names((await openFile(file, bytes, { radios: RADIOS })).image), want, `${r.id} ${name} ${file}`);
+		}
+	}
+});
+
+test("a backup whose RadioFoundry codeplug can't be read is refused, never replaced by the stock one", async () => {
+	const stock = uv380().b;
+	for (const r of ELSEWHERE.filter((x) => x.codeplug.base >= stock.length)) {
+		const m = empty();
+		for (let n = 1; n <= 8; n++) m.channels.push({ ...newChannel(m), number: n, name: "" });
+		const d = startOf(r, encode(m));
+		assert.equal(locate(d, codeplugPlaces(RADIOS, r.id)).layout, "unknown", r.id);
+		d.set(stock);
+		await assert.rejects(openFile("b.zip", await backup(r, "rfoundry", "spi-flash", d), { radios: RADIOS }), (e) => e.code === "backup_no_codeplug", r.id);
+	}
+});
+
+test("text in an erased chip is not a codeplug", async () => {
+	const d = new Uint8Array(0x200000).fill(0xFF);
+	d.set(new TextEncoder().encode("Some ordinary text, not a codeplug. ".repeat(50)), 0x3000);
+	assert.equal(detect(d, "x.bin", RADIOS), null);
+	await assert.rejects(openFile("x.bin", d, { radios: RADIOS }), (e) => e.code === "unknown_file");
 });
 
 test("a codeplug from a backup keeps its whole ID database, and both pages open it", async () => {

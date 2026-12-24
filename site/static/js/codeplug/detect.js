@@ -8,7 +8,7 @@
 import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, zoneLayout, ZONE_BITMAP, ZONE_DATA, CONTACTS,
 	CONTACT_SIZE, decodeContact, LIST_COUNTS, LISTS, LIST_SIZE, GENERAL, BOOT_TEXT, DTMF_CONTACTS, decodeDtmf,
-	APRS_BASE, APRS_SIZE, decodeAprs,
+	APRS_BASE, APRS_SIZE, decodeAprs, VFO,
 } from "./records.js";
 import { getBcdId, getName } from "./fields.js";
 import { decodeArea } from "./kv.js";
@@ -126,8 +126,8 @@ export function codeplugPlaces(radios = [], board = null) {
 }
 
 // Whether an image without channels, zones, contacts or lists still holds settings: the settings area or an APRS record
-// (each has its own signature), else the radio's name, DMR ID, boot text or a DTMF contact. For those every text field
-// must be valid, so other data doesn't pass
+// (each has its own signature), else the radio's name, DMR ID, boot text, a VFO's
+// channel or a DTMF contact. For those every text field must be valid, so other data doesn't pass
 export function hasSettings(b) {
 	if (b.length < TFTP_SIZE) return false;
 	if (["valid", "newer"].includes(decodeArea(b).state)) return true;
@@ -135,9 +135,10 @@ export function hasSettings(b) {
 	const texts = [[GENERAL, 8], [BOOT_TEXT, 16], [BOOT_TEXT + 16, 16]].map(([a, n]) => latinName(b, a, n));
 	if (!texts.every((x) => x.ok)) return false;
 	if (texts.some((x) => x.text) || getBcdId(b, GENERAL + 8)) return true;
+	if (VFO.some((a) => decodeChannel(b.subarray(a, a + CH_SIZE)) && latinName(b, a, 16).ok)) return true;
 	for (let n = 0; n < LIMITS.dtmfContacts; n++) {
 		const a = DTMF_CONTACTS + n * 32;
-		if (decodeDtmf(b.subarray(a, a + 32)) && latinName(b, a, 16).ok) return true;
+		if (decodeDtmf(b.subarray(a, a + 32))?.code && latinName(b, a, 16).ok) return true;
 	}
 	return false;
 }
