@@ -30,10 +30,18 @@ static uint32_t clock(void)
 	return mcu_clock_init(D578UV_CRYSTAL_HZ, D578UV_CORE_HZ) ? D578UV_CORE_HZ : 0u;
 }
 
-// The switched rail down, then the hold released. A mobile's supply stays on: the stage carries on when this returns
+// The baseband's own supply off (its enable floats from the reset), the switched rail down, the chip selects on
+// it low, then the hold released. The speaker stays muted, as in the application's standby. A mobile's supply stays on:
+// the stage carries on when this returns
 static void power_off(void)
 {
+	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 	mcu_pin_out(PIN_RAIL, false, false);
+	mcu_pin_out(PIN_RF_CS0, false, false);
+	mcu_pin_out(PIN_RF_CS1, false, false);
+	mcu_pin_out(PIN_RF_CS2, false, false);
+	mcu_pin_out(PIN_RF_CS3, false, false);
+	mcu_pin_out(PIN_AUX_CS, false, false);
 	mcu_pin_out(PIN_POWER_LATCH, false, false);
 }
 
