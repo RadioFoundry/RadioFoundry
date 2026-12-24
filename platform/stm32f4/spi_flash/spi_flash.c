@@ -6,6 +6,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define SECURITY_REG_SIZE	256u
 
@@ -51,7 +52,7 @@ static bool init(void)
 		return false;
 	}
 	if (lock == NULL && cfg->bus_take == NULL) {
-		lock = xSemaphoreCreateMutex();
+		lock = RTOS_MUTEX();
 	}
 	stm32_pin_out(cfg->cs_port, cfg->cs_pin, true, false);
 	stm32_pin_af(cfg->bus_port, cfg->bus_pins, cfg->af, false, GPIO_NOPULL);

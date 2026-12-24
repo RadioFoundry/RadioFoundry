@@ -9,6 +9,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
+#if CONFIG_P25_TRUNK
+#include "p25_follow.h"
+#endif
 
 #ifndef P25_NAC_DEFAULT
 #define P25_NAC_DEFAULT		0x293
@@ -87,10 +90,6 @@ void p25_tsys_encode(const p25_tsys_t *s, uint8_t out[P25_CP_TSYS_LEN]);
 typedef struct {
 	uint8_t rfss, site;	// P25_CP_UNKNOWN: not known
 } p25_site_t;
-typedef struct {
-	uint16_t chan;		// identifier << 12 | channel, 0 = by frequency only
-	uint32_t rx_hz, tx_hz;
-} p25_ctl_t;
 #define P25_CP_IDEN_LEN		18u
 enum { P25_IDEN_FDMA, P25_IDEN_TDMA };
 typedef struct {
@@ -102,7 +101,7 @@ typedef struct {
 	uint8_t slots;		// TDMA: slots per carrier
 } p25_iden_t;
 void p25_site_decode(const uint8_t *b, int len, p25_site_t *out);
-void p25_ctl_decode(const uint8_t *b, int len, p25_ctl_t *out);
+void p25_ctl_decode(const uint8_t *b, int len, p25_follow_cc_t *out);	// site: not known
 void p25_iden_decode(const uint8_t *b, int len, p25_iden_t *out);
 void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN]);
 
@@ -111,16 +110,16 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN]);
 #define P25_TAG_NO_FALLBACK	0x10u	// tag flag (a kind bit): no fallback on this channel
 
 // What following a system needs: the system, its sites' control channels in hunt order, the plan; the channel's
-// talk group, whether it follows every group, the fallback
+// talk group, whether it follows every group, the fallback. A system with more control channels than P25_CP_CTL_MAX
+// has them in lists of that many: the first here, the next ones by p25_ctl_list
 #define P25_CP_CTL_MAX		16u
 #define P25_CP_IDEN_MAX		16u
 typedef struct {
 	p25_tsys_t sys;
 	uint32_t unit_id;
 	bool listen_only;		// the system's transmit side off (channel-modes.md 7.1)
-	uint8_t ctl_count;
-	uint8_t ctl_site[P25_CP_CTL_MAX];	// each control channel's site group
-	p25_ctl_t ctl[P25_CP_CTL_MAX];
+	uint8_t ctl_count, ctl_next;	// ctl_next: where the next list begins (p25_ctl_list), 0 = no more
+	p25_follow_cc_t ctl[P25_CP_CTL_MAX];	// site: its site group
 	uint16_t iden_set;		// bit n: identifier n programmed
 	p25_iden_t iden[P25_CP_IDEN_MAX];
 	uint16_t talk_group;
@@ -130,6 +129,11 @@ typedef struct {
 // Channel number's set-up from its tag, its system and its record ch; false when it isn't a live P25 trunked channel
 // or its system is missing
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out);
+// The channel's RX group list, as P25 talk group IDs (all-call maps to 65535); private and invalid contacts are skipped
+uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap);
+// The system's control channels from entry number from on, in hunt order: the count, and in *next where the following
+// list begins (0 = no more). Reads the whole settings area once: for the radio task, between two hunts
+uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next);
 #endif
 
 #endif

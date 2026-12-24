@@ -359,14 +359,17 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   terminator, named by its slot type, still ends the call (also `lc_valid` false). The
   call starts from the next LC the chip reports, a superframe later at most, as a late entry. Kept, that LC would
   hold back the chip's next report of it as a repeat, and the call would never show.
-- After a data header with A set (response requested), the chip reports every data block as a confirmed one: it
-  clears the 9 bits it takes for the serial number's CRC-9 (octet 0 bit 0 and octet 1) and keeps the rest. That
-  harms nothing in a confirmed packet (the stack lets the CRC-32 decide), but in a defined short data packet with a
-  response requested (an ETSI text message asking for an ACK) those bits are user data, so its CRC-32 fails. The same
-  message without A decodes. No setting in the Packet Interface document changes this. The stack recovers the bits
-  of a rate 1/2 packet of up to 3 blocks (`dmr-data.md` 5.2); a longer one is lost. Some chips also fail such a
-  packet's last block (PROP bit 6): outside base station sync without a CACH, the engine passes a failed data block
-  to the stack, which checks the packet's own CRC-32.
+- An embedded LC whose checksum fails is not reported, with byte 3 bit 5 set too: of a call joined late whose embedded
+  LCs all fail, only the terminator comes (measured). Accept invalid CRC has nothing to accept there, so such a call
+  plays only from its header.
+- After a data header with A set (response requested), the chip reports every data block as a confirmed one: it clears
+  the 9 bits it takes for the serial number's CRC-9 (octet 0 bit 0 and octet 1) and keeps the rest. In a confirmed
+  packet PROP bit 6 marks a doubtful block, good ones among them, and the serial number (kept) places it (`dmr-data.md`
+  12.3). In a defined short data packet with a response requested (an ETSI text message asking for an ACK) those bits
+  are user data instead, so its CRC-32 fails. The same message without A decodes. No setting in the Packet Interface document
+  changes this. The stack recovers the bits of a rate 1/2 packet of up to 3 blocks (`dmr-data.md` 5.2); a longer one
+  is lost. Some chips also fail such a packet's last block (PROP bit 6): outside base station sync without a CACH, the
+  engine passes a failed data block to the stack, which checks the packet's own CRC-32.
 - A repeater's outbound brings both slots' frames in turn, idle bursts too when DMR_CALL_OPTION byte 3 reports
   every idle frame (the stack takes a repeater as up only for a moment after its last burst). Each frame goes to
   the stack in its own slot, and each slot's call has its own voice bursts, from its own header or LC to its own
@@ -505,6 +508,7 @@ request. Begin and each return to playback send `VOCODER_IO_SET` `pcm_play_io` a
 | End | control: `MEMORY_RW` of `pcm_ctl` to 0; DMR: `WORK_MODE` 00 00 00; during a transmission, then `codec_rec_end` |
 | Chip restart | the switch clears: the driver sends Begin again, after `codec_rec` during a transmission |
 | Stall | no microphone block or speaker request for 200 ms (`PCM_STALL_MS`): the driver sends Begin again and counts `pcm_stalls` and a miss (section 11). The third stall in a row is a stream fault: the driver then sends nothing more and leaves the stream to the restart |
+| Speaker stall | in a transmission on the board's speaker feed (`spk_pull`), no block taken for 100 ms (`SCT_DMR_SPK_STALL_MS`) while the microphone's still come: the driver writes `pcm_ctl` again and counts `spk_stalls`. After two such writes with no block taken (`SCT_DMR_SPK_SWITCHES`), the next stall sends the stream's whole setup (Begin) instead and counts `spk_setups`. The carrier has no modulation meanwhile. The board ends the transmission (`tx_failed`) only after 600 ms |
 
 In this work mode the codec's outputs carry more than the MCU's speaker blocks. Where those outputs also feed the RF
 chip's modulation, the room's sound went out with a transmission at about three times the normal deviation while the
@@ -576,7 +580,7 @@ call's frames all reach the decoder; an AES over carries the PI header and its f
 | Bus | the parallel port is bit-banged on GPIO where the board wires it to plain GPIO: data direction per transfer, strobes with a short settle, reads while HOBIB says data waits |
 | Reset | supply on, strobes idle, boot strap, RSTN pulse, then the chip's start-up time (about 0.7 s) |
 | Boot block | RadioFoundry's own, built into the image (section 2) |
-| Modem task | shared (`sct_board.h`): boots the chip, restarts one that stopped answering (section 11), polls the link every 2 ms under the lock the engine sends under (`sct_link`, each packet to the board's hook, then `sct_dmr_packet`), then calls `sct_dmr_poll` and the identity step. The board gives its link, its port, its stack and priority (its own `xTaskCreate` of `sct_board_task`) and hooks for what only it does: a second image, a step before or after the poll, a step every pass. The port's send, ready, lock and unlock and the field slot are shared too |
+| Modem task | shared (`sct_board.h`): boots the chip, restarts one that stopped answering (section 11), polls the link every 2 ms under the lock the engine sends under (`sct_link`, each packet to the board's hook, then `sct_dmr_packet`), then calls `sct_dmr_poll` and the identity step. The board gives its link, its port, its stack and priority (its own `RTOS_TASK` of `sct_board_task`, [`rtos_static.h`](../../core/app/rtos_static.h)) and hooks for what only it does: a second image, a step before or after the poll, a step every pass. The port's send, ready, lock and unlock and the field slot are shared too |
 | Air task | shared (`sct_board_air_task`, `CONFIG_AIR`): polls the air tap and the soft modem (`sct_air`) every 2 ms while a session is open, else every 20 ms. A frame's receive hooks can take several ms (an NXDN call's start reads the codeplug), too long to hold the chip's link, so the task has a lock of its own (`sct_board_air_lock`), which the board's tap configuration takes too. The symbol ring's reads (`sct_board_ring_*`) go under the link's lock. The board gives the stack and priority |
 | Vocoder task | shared (`sct_board_vocoder_task`, `CONFIG_IMBE`): runs `sct_dmr_pcm_run` when the PCM stream wakes it (`sct_board_pcm_wake`, `pcm_wait`), just below the modem task's priority, so the poll and the air task preempt an encode |
 | `rec_fields`, `rec_end_fields` | control fields sent with `codec_rec` when the PCM stream records the microphone, and their undo after, such as the chip's speaker gain set to 0 where the looped work mode would play the microphone into the modulation |
@@ -612,12 +616,6 @@ the parser can't size an ID it doesn't know, so while that write waits, the rest
 answer, and the field ends with those bytes. Anywhere else an unknown ID stays a bad packet (section 4). A codec write (TYPE
 0x40: the register and one value) is answered by an `ACK_MESSAGE` in a TYPE 0x40 packet, not by its own ID: status
 0 completes the write, any other status refuses it.
-
-The field access never writes toward the chip's flash. It refuses TYPE 0x03 writes (the flash erase and write class;
-its queries, such as the identity answers, go out) and anything with TYPE 0x04 (the program class). It refuses a
-MEMORY_RW write (`3F`) at 0xF000 and above, where the I/O registers start (the flash port among them). And it refuses
-a write of an unknown ID whose bytes hold `3F`, since the chip could read a memory write inside them. A MEMORY_RW read
-reaches any address.
 
 The field access never writes toward the chip's flash. It refuses TYPE 0x03 writes (the flash erase and write class;
 its queries, such as the identity answers, go out) and anything with TYPE 0x04 (the program class). It refuses a

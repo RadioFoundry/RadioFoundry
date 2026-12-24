@@ -14,6 +14,7 @@
 #include "radio/morse.h"
 #include "radio/radio_cwid.h"
 #include "radio/beep.h"	// beep_seg_t
+#include "radio/volume_pot.h"
 #include "radio/sigtone.h"	// SIG_STEPS
 #if CONFIG_APRS
 #include "aprs/aprs.h"
@@ -155,7 +156,7 @@ typedef enum {
 	RREQ_ZONE,		// arg: zone index
 	RREQ_VFO,		// arg: 1 on, 0 off
 	RREQ_VFO_STEP,		// arg: direction
-	RREQ_VFO_SET,		// arg: Hz
+	RREQ_VFO_SET,		// arg: Hz, arg2: TX Hz, or 0 to keep a split's offset
 	RREQ_PTT,		// arg: 1 down, 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
 	RREQ_MONITOR,		// arg: 1 down, 0 up, 2 up after the key's hold function, 3 FM latch on
 	RREQ_POWER,		// arg: direction
@@ -353,6 +354,9 @@ typedef struct {
 	int8_t vol_override;		// the debug link's step over the knob, -1 = none
 	int16_t volume_sent;		// last level given to board.radio->volume, -1 = none yet
 	int16_t knob_seen;		// the knob's position last put in view.volume_knob, -1 = none yet
+#if RFOUNDRY_KNOB_FILTER
+	volume_knob_t knob[1 + RFOUNDRY_VOLUME_B];	// filters its readings; [1] a second knob's
+#endif
 	bool vol_hold;			// RREQ_VOLUME_HOLD: the level stays, the knob is ignored
 
 	bool ptt;			// PTT held
@@ -418,6 +422,9 @@ typedef struct {
 
 	radio_settings_t set;		// the settings in effect
 	uint32_t activity_ms;		// last request, reception or transmission (battery save)
+#if CONFIG_AIR
+	uint32_t air_retry_ms;		// the engine's start was refused: when air_retry tries again (0: none)
+#endif
 	bool tot_warned;		// the time-out warning sounded for this transmission
 #if CONFIG_SCAN
 	scan_t scan;
