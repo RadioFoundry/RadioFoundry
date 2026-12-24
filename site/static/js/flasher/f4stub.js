@@ -686,9 +686,9 @@ export class F4Stub extends Stub {
 	// install is refused (keptNeeded) rather than writing 0xFF over the bytes that are not the firmware's. Returns
 	// {written, same} in sectors.
 	async writeImage(owned, segs, { onKept = async () => {}, progress = () => {}, keptFrom = null, bl2 = null } = {}) {
+		if (bl2) this.bl2 = bl2;	// before the read: behind a whole BL2, an application cut short leaves the radio incomplete
 		await this.readState();	// first, before any step that can fail: an earlier install that stopped
 		this.checkChip(owned);
-		if (bl2) this.bl2 = bl2;
 		this.needConfigured();
 		const parts = await this.parts(owned, segs, bl2);
 		const plans = [];
