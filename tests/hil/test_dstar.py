@@ -83,7 +83,7 @@ RX_VIEW_KEYS = ("headers", "headers_bad", "slow_headers", "frames", "syncs", "sy
                 "losts", "gaps", "polarity", "hdr_corrected", "voice_in", "voice_frames", "voice_bad",
                 "voice_concealed", "voice_underruns", "voice_overflows", "voice_bit_errors", "voice_peak",
                 "voice_tx_frames", "voice_tx_encoded", "voice_tx_dropped", "voice_mic_peak", "voice_tx_skipped",
-                "late_held")
+                "late_held", "late_dropped")
 COUNTERS = ("rx_calls", "tx_calls", "tx_underruns", "tx_failed", "tx_filler", "headers", "headers_bad", "slow_headers",
             "frames", "syncs", "sync_misses", "late_entries", "ends", "losts", "gaps", "voice_in", "voice_bad",
             "voice_overflows", "voice_underruns", "voice_tx_frames", "voice_tx_encoded", "voice_tx_dropped", "voice_tx_skipped", "tx_syms")
@@ -239,7 +239,10 @@ def test_dstar_ur(radio):
         L.dstar_ur("channel")
         own = radio.wait_for(lambda x: x.get("dstar.ur_mode") == "channel", 2.0, sections=("dstar",),
                              what="the channel's own UR").get("dstar.tx_ur")
-        rpt1_own = radio.view(["dstar"]).get("dstar.tx_rpt1")
+        # (a routing set for now, as a bench session leaves one, goes with clear temporary: the channel's own is
+        # then not known here)
+        rv = radio.view(["dstar"])
+        rpt1_own = rv.get("dstar.tx_rpt1") if rv.get("dstar.route_temp") == "0" else None
         L.dstar_ur("cq")
         want("CQCQCQ", "cq", "UR CQCQCQ for now")
         # A link: the name padded to six, the module seventh, L eighth; a short number filled out with zeros
@@ -288,7 +291,7 @@ def test_dstar_ur(radio):
             radio.wait_for(lambda x: x.get("mode") == "dstar" and x.get("dstar.on") == "1", 3.0,
                            sections=("core", "dstar"), what="D-STAR running on the channel again")
         v = want(own, "channel", "the channel's UR after clear temporary")
-        assert v.get("dstar.route_temp") == "0" and v.get("dstar.tx_rpt1") == rpt1_own, \
+        assert v.get("dstar.route_temp") == "0" and rpt1_own in (None, v.get("dstar.tx_rpt1")), \
             f"clear temporary left RPT1 {v.get('dstar.tx_rpt1')!r} (route_temp {v.get('dstar.route_temp')})"
         L.dstar_ur("echo")
         want(" " * 7 + "E", "echo", "echo again")

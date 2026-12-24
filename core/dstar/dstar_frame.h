@@ -183,7 +183,9 @@ typedef struct {
 	dstar_rx_cb_t cb;
 	// counters: late_entries counts the confirmed ones
 	// late_held: resync patterns not taken as a late entry's start inside dstar_rx_hold_late's time
+	// late_dropped: late entries given up before they were confirmed because a header came
 	uint32_t headers, headers_bad, slow_headers, frames, syncs, sync_misses, late_entries, ends, losts, late_held;
+	uint32_t late_dropped;
 	uint16_t last_corrected;	// the last coded header's corrected bits
 } dstar_rx_t;
 

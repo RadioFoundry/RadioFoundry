@@ -188,7 +188,12 @@ After a transmission of the radio's own, a duplex repeater or hotspot is still s
 receive inside that tail, and with two resync patterns left in it the tail would be confirmed as a late entry and
 played, a moment of the operator's own voice. The engine therefore calls `dstar_rx_hold_late` when a transmission
 of ours ends (`dstar_engine_tx_clear`, `dstar_engine_tx_abort`): for `DSTAR_OWN_TAIL_BITS` (2304 bits, 480 ms) a resync pattern starts no late entry
-(`late_held` counts them); a header starts a transmission as always. A late entry needs its second pattern 420 ms
+(`late_held` counts them); a header starts a transmission as always.
+
+A late entry not yet confirmed hands nothing on, and for its 420 ms the deframer still takes a preamble and frame
+sync as a transmission's start (`late_dropped` counts the entries given up that way). Without that a pattern matched
+in the noise or in a transmitter's key-up shortly before a transmission cost that transmission its header: measured
+on a duplex hotspot, 8 of 60 headers. A late entry needs its second pattern 420 ms
 on, so a tail of up to 900 ms stays silent (a hotspot's measured 750 ms). The cost: a station answering at once
 whose header is missed is heard at most one superframe later. The holds count bits, and a provider hands in none
 while the channel is squelched, so the engine also caps them by the provider's clock (`dstar_rx_hold_cap`): they

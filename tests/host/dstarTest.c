@@ -920,6 +920,41 @@ static void test_own_tail(void)
 	CHECK(l.headers == 1 && l.ends == 2, "a header inside the hold: %d headers %d ends", l.headers, l.ends);
 }
 
+// A resync pattern matched in what comes before a transmission (noise, a transmitter keying up) starts a late entry
+// that waits 420 ms for its second pattern. The transmission's header inside that time is taken, not passed over
+static void test_header_over_unconfirmed(void)
+{
+	static dstar_rx_t rx;
+	static dstar_tx_t tx;
+	rx_log_t l;
+	dstar_rx_cb_t cb = cbs;
+	dstar_header_t h;
+	voice_src_t src = { 0, 30 };
+
+	for (uint32_t gap = 0; gap < 1800; gap += 150) {
+		fuzz_t f;
+
+		fuzz_init(&f, 0xD0A + gap);
+		memset(&l, 0, sizeof l);
+		cb.ctx = &l;
+		cb.message = NULL;
+		dstar_rx_init(&rx, &cb);
+		for (uint32_t i = 0; i < DSTAR_DATA_BITS; i++)
+			dstar_rx_bit(&rx, dstar_bit(dstar_resync, i) ? 64 : -64, 64);
+		CHECK(rx.state == DSTAR_RX_VOICE && !rx.confirmed, "gap %u: the pattern starts a late entry", gap);
+		for (uint32_t i = 0; i < gap; i++)
+			dstar_rx_bit(&rx, (fuzz_next(&f) & 1u) ? 64 : -64, 64);
+		src.sent = 0;
+		dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
+		dstar_tx_init(&tx, &h, "over", 64, pull_voice, &src);
+		feed(&rx, &tx, false);
+		CHECK(l.headers == 1 && l.voices == 30 && l.ends == 1 && l.losts == 0 && rx.late_entries == 0 &&
+		      rx.late_dropped == 1,
+		      "gap %u: %d headers, %d voices, %d ends, %u late entries, %u dropped", gap, l.headers, l.voices,
+		      l.ends, rx.late_entries, rx.late_dropped);
+	}
+}
+
 // The repeated header in the slow data runs for the whole over, between the message's superframes, and is the header
 // sent at the start, byte for byte: a receiver that missed the start (or joins late) has it within two superframes
 static void test_slow_header_whole_over(void)
@@ -951,6 +986,7 @@ int main(void)
 	test_end_in_data_place();
 	test_polarity_first();
 	test_own_tail();
+	test_header_over_unconfirmed();
 	test_slow_header_whole_over();
 	test_field_text();
 	test_header_errors();

@@ -346,6 +346,7 @@ static void count(const dstar_engine_view_t *ev)
 	COUNT(ends);
 	COUNT(losts);
 	COUNT(late_held);
+	COUNT(late_dropped);
 #undef COUNT
 	stats.gaps += eng->gaps - run->gaps_base;
 	run->gaps_base = eng->gaps;

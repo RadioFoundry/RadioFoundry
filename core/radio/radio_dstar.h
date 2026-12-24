@@ -81,7 +81,8 @@ typedef struct {
 typedef struct {
 	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	// The deframer's (core/dstar/dstar_frame.h)
-	uint32_t headers, headers_bad, slow_headers, frames, syncs, sync_misses, late_entries, ends, losts, late_held;
+	uint32_t headers, headers_bad, slow_headers, frames, syncs, sync_misses, late_entries, ends, losts, late_held,
+		 late_dropped;
 	uint32_t gaps;			// transmissions ended by a hole in the symbols
 	uint32_t begins, begin_fails;
 	int8_t polarity;		// the receive polarity the deframer found last: +1, -1 (inverted), 0 none yet

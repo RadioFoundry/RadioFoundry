@@ -378,7 +378,8 @@ static void end(dstar_rx_t *r, dstar_end_t why)
 	}
 }
 
-static void search(dstar_rx_t *r)
+// A preamble and a frame sync at the window's end: the coded header follows
+static bool header_start(dstar_rx_t *r)
 {
 	uint64_t pre = r->win >> DSTAR_FRAME_SYNC_BITS;
 	if (distance(pre, W_ALTERNATING, PREAMBLE_CHECK_BITS, false) <= PREAMBLE_ERRS ||
@@ -398,9 +399,17 @@ static void search(dstar_rx_t *r)
 				r->polarity = inv ? -1 : 1;
 				r->state = DSTAR_RX_HEADER;
 				r->bit = 0;
-				return;
+				return true;
 			}
 		}
+	}
+	return false;
+}
+
+static void search(dstar_rx_t *r)
+{
+	if (header_start(r)) {
+		return;
 	}
 	for (int inv = 0; inv < 2; inv++) {
 		if (distance(r->win, W_RESYNC, DSTAR_DATA_BITS, inv != 0) <= RESYNC_ENTRY_ERRS) {
@@ -533,6 +542,12 @@ void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit)
 		break;
 	}
 	case DSTAR_RX_VOICE:
+		// A late entry not yet confirmed has handed nothing on, and what started it may have been noise or a key-up
+		// in the 420 ms before a transmission: its header is taken, as in the search
+		if (!r->confirmed && header_start(r)) {
+			r->late_dropped++;
+			break;
+		}
 		if (distance(r->win, W_END, DSTAR_END_BITS, r->polarity < 0) <= END_ERRS) {
 			// The pattern began in the resync pattern's place (the last frame was a superframe's first): the miss
 			// counted there, 24 bits ago, was the end and no resync pattern missing
