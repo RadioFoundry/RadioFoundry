@@ -60,13 +60,6 @@
 				// board without DMR: 1960 B + margin)
 #endif
 #endif
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_RADIO
-#undef RADIO_TASK_STACK
-#define RADIO_TASK_STACK	STACK_WORDS_RADIO
-#endif
 #define RADIO_QUEUE_LEN		16
 
 static radio_sm_t sm RFOUNDRY_CPU_RAM;	// owned by the radio task; CPU only

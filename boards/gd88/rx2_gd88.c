@@ -39,13 +39,6 @@
 #define LINK_BAUD		115200u
 #define DIPLEX0_UART3		0x6000u		// IO_DIPLEX0 bits 13 / 14 set: UART3 on PTA13 / PTA14
 #define TASK_STACK		256		// words
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_RX2
-#undef TASK_STACK
-#define TASK_STACK	STACK_WORDS_RX2
-#endif
 #define TASK_PRIORITY		2
 #define POLL_MS			20u
 #define STUB_SEND_MS		20u		// the STUB frame (11 bytes, 1 ms on the wire) leaves the FIFO

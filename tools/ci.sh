@@ -61,12 +61,10 @@
 #                           needs to fit)
 #      and each platform.toml stubs entry (a flash stub: make -C <dir> all check) of a platform with a selected board,
 #      with that platform's compiler.
-#      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
-#      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
-#      deepest call chain fits its stack with the margin, both with the fixed sizes at the creation sites. The
-#      default is then built again with its own task stacks (STACK_SIZES=1, as releases are) and checked against
-#      them. That build's static RAM must not be over the board's recorded figure (board.toml [ci] ram_static,
-#      docs/dev/ram.md); a whole 512 B step under it is a warning to lower the figure.
+#      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. Every build sizes
+#      its task stacks and fails when one doesn't fit (docs/dev/stack-check.md). The default's static RAM must not be
+#      over the board's recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); a whole 512 B step under it is
+#      a warning to lower the figure.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -91,7 +89,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,72p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,70p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -504,7 +502,7 @@ build() {
 	target=$(make -s BOARD="$b" BUILD="$dir" "$@" print-vars VARS=TARGET | sed 's/^TARGET=//')	# build options name it
 	rm -f "$target.elf"		# always relink: the size report reads the linker's memory-usage lines
 	if ! make BOARD="$b" BUILD="$dir" -j"$JOBS" "$@" > "$log" 2>&1; then
-		grep -E 'error|undefined' "$log" | head -10
+		grep -E 'error|undefined|^  [^ ]+ +(OVER|\?) |^stack_check:' "$log" | head -10
 		bad "$b $name: build failed ($*; see $log)"
 		echo "| $b | $name | build failed | | | | |" >> "$REPORT"
 		return
@@ -513,14 +511,10 @@ build() {
 		grep -i 'warning:' "$log" | sort -u | head -10
 		bad "$b $name: warnings ($*; see $log)"
 	fi
-	# the static stack check (docs/dev/stack-check.md) on the default and the maximal configuration
+	# Every build sizes its task stacks and checks the image made with them (docs/dev/stack-check.md); a task over
+	# its stack fails the build above. The default's and the maximal's figures go in the log
 	if [ "$name" = default ] || [ "$name" = maximal ]; then
-		if make -s BOARD="$b" BUILD="$dir" "$@" stack-check > "$dir.stack.log" 2>&1; then
-			ok "$b $name: $(grep -E '^stack check .*: every task fits' "$dir.stack.log" | sed 's/^stack check [^:]*: //')"
-		else
-			grep -E '^  [^ ]+ +(OVER|\?) ' "$dir.stack.log"
-			bad "$b $name: stack check (see $dir.stack.log)"
-		fi
+		ok "$b $name: $(grep -E '^stack check .*: every task fits' "$log" | tail -1 | sed 's/^stack check [^:]*: //'), $(sed -n 's/^stack sizes [^:]*: [^,]*, //p' "$log" | tail -1)"
 	fi
 	# double and libm in a release image: a warning, not a failure (docs/spec/gotchas.md 13.12)
 	if [ "$name" = default ] || [ "$name" = maximal ]; then
@@ -551,34 +545,15 @@ build() {
 	fi
 	echo "| $b | $name | $bytes | $delta | $free | $pct % |" >> "$REPORT"
 	ok "$b $name: $bytes bytes, $free bytes free in the app region"
-	# a tree that failed (warnings, stack check) stays for debugging; the image kept is the one with the fixed sizes
+	# a tree that failed (warnings) stays for debugging
 	prune=0
 	if [ "${RFOUNDRY_CI_PRUNE:-1}" != 0 ] && [ "$FAILED" = "$failed_before" ]; then
 		cp "$bin" "$dir.bin" && prune=1
 	fi
-	# The default again with its own task stacks (make STACK_SIZES=1, docs/dev/stack-check.md), in the same tree: the
-	# image above is its first link, then the objects that take the sizes are rebuilt and the image checked against them.
-	# Not after a failure: the tree kept for debugging holds the image that failed
-	sized=0
-	if [ "$name" = default ] && [ "$FAILED" = "$failed_before" ]; then
-		slog=$dir.sizes.log
-		if ! make BOARD="$b" BUILD="$dir" -j"$JOBS" STACK_SIZES=1 > "$slog" 2>&1; then
-			grep -E '^  [^ ]+ +(OVER|\?) |error|undefined' "$slog" | head -10
-			bad "$b $name: its own task stacks (STACK_SIZES=1; see $slog)"
-		elif grep -qi 'warning:' "$slog"; then
-			grep -i 'warning:' "$slog" | sort -u | head -10
-			bad "$b $name: warnings with its own task stacks (see $slog)"
-		else
-			ok "$b $name with its own task stacks: $(sed -n 's/^stack sizes [^:]*: [^,]*, //p' "$slog" | tail -1)"
-			sized=1
-		fi
-	fi
-	# the RAM ratchet (docs/dev/ram.md): the static RAM of the default built with its own task stacks, as releases are,
-	# against the board's recorded figure. The figures hold for the pinned toolchain (platform.toml [toolchain]
-	# version, major.minor against the compiler's)
-	if [ "$name" = default ] && [ "$sized" != 1 ]; then
-		skip "$b $name: static RAM not checked: no build with its own task stacks (an earlier failure)"
-	elif [ "$name" = default ]; then
+	# the RAM ratchet (docs/dev/ram.md): the default's static RAM, its task stacks its own as in every build, against
+	# the board's recorded figure. The figures hold for the pinned toolchain (platform.toml [toolchain] version,
+	# major.minor against the compiler's)
+	if [ "$name" = default ]; then
 		limit=$(reg get "$b" ci.ram_static 2>/dev/null) || limit=""
 		pin=$(reg platform "$(reg get "$b" platform 2>/dev/null)" toolchain.version 2>/dev/null) || pin=""
 		have=$("$cc" -dumpfullversion 2>/dev/null) || have=""

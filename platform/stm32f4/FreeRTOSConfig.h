@@ -55,17 +55,6 @@ extern uint32_t SystemCoreClock;
 #define configTIMER_TASK_PRIORITY		(configMAX_PRIORITIES - 1)
 #define configTIMER_QUEUE_LENGTH		8
 #define configTIMER_TASK_STACK_DEPTH		256
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_PRVIDLETASK
-#undef configMINIMAL_STACK_SIZE
-#define configMINIMAL_STACK_SIZE	STACK_WORDS_PRVIDLETASK
-#endif
-#ifdef STACK_WORDS_PRVTIMERTASK
-#undef configTIMER_TASK_STACK_DEPTH
-#define configTIMER_TASK_STACK_DEPTH	STACK_WORDS_PRVTIMERTASK
-#endif
 #define configUSE_TRACE_FACILITY		0
 #define configUSE_STATS_FORMATTING_FUNCTIONS	0
 

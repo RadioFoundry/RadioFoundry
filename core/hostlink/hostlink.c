@@ -71,13 +71,6 @@
 // stack-check.md's overhead and margin come on top, with three words for link-time inlining
 #define HOSTLINK_TASK_STACK	640
 #endif
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_HOST
-#undef HOSTLINK_TASK_STACK
-#define HOSTLINK_TASK_STACK	STACK_WORDS_HOST
-#endif
 #define POLL_IDLE_MS		20	// the housekeeping pass while nothing arrives: each costs 150-400 us of cold code
 #define POLL_MS			5	// hotspot, CPS, a codeplug commit and USB network housekeeping while nothing arrives
 #define READ_CHUNK		64

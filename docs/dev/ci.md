@@ -245,7 +245,7 @@ tools/docker/csky-toolchain/run.sh tools/ci.sh --quick --steps firmware --board 
 | `host` | `make -C tests/host`, with each board's own tests (`boards/<b>/tests/host.mk`) |
 | `bench` | Each bench tool with a Makefile under `tools/bench/*/` (built from the `core/` sources, such as the P25, NXDN and YSF tools), with zero warnings |
 | `python` | Every Python file parses, the HIL test collection, rfoundry's tests, every tool's `--self-test` (found by searching `tools/` and `stub/`, so a new tool needs no ci.sh change), doc links, the glossary, the web site build and the flasher's tests |
-| `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`). The default and maximal builds' stack check, then each default again with its own task stacks (`STACK_SIZES=1`, [stack-check.md](stack-check.md#each-builds-own-sizes)): that build's stack check, and its static RAM against the board's recorded figure ([ram.md](ram.md)) |
+| `firmware` | Every board whose compiler is installed: the default build, each build option value (`board.toml` `[[build_options]]`, such as a band), each `[ci] extra` configuration, the feature matrix, and the flash stubs of each built platform (`platform.toml` `stubs`). Each build sizes its task stacks and fails when one doesn't fit ([stack-check.md](stack-check.md#each-builds-own-sizes)); the default's static RAM is checked against the board's recorded figure ([ram.md](ram.md)) |
 | `licenses` | `tools/license_grep.sh` and `reuse lint` |
 | `similarity` | `tools/similarity_scan.py`, only with `RFOUNDRY_SIMILARITY_REFS` set |
 

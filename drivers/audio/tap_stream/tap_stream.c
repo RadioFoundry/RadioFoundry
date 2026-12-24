@@ -9,13 +9,6 @@
 #include "app/rtos_static.h"
 
 #define TASK_STACK	388u		// words: 1,200 bytes deep (make stack-check), with the port's 212, the 128 margin and a few
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_TAPSTREAM
-#undef TASK_STACK
-#define TASK_STACK	STACK_WORDS_TAPSTREAM
-#endif
 #define FIFO_CAP	(AUDIO_BLOCK_SAMPLES * 3u)
 #define READ_MAX	128u		// tap samples a read: 8 ms at 16 kHz
 

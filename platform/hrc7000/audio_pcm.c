@@ -46,13 +46,6 @@
 
 #define AUDIO_TASK_PRIORITY	5	// above the radio task: a late block is an audible gap
 #define AUDIO_TASK_STACK	1536	// words: the vocoder in the callback
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_AUDIO
-#undef AUDIO_TASK_STACK
-#define AUDIO_TASK_STACK	STACK_WORDS_AUDIO
-#endif
 #define HALF			C7_PCM_SAMPLES	// 80
 #define SPK_BLOCKS		4	// two primed blocks, a third for decode jitter, one reserved for the producer
 #define SPK_PRIME_BLOCKS	2	// queued before the first push after the queue was emptied (spk_drop)

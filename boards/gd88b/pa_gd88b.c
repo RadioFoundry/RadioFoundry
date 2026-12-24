@@ -34,13 +34,6 @@
 #include "app/rtos_static.h"
 
 #define PA_TASK_STACK		160u	// words
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_PA
-#undef PA_TASK_STACK
-#define PA_TASK_STACK	STACK_WORDS_PA
-#endif
 #define PA_TASK_PRIORITY	(configMAX_PRIORITIES - 1)
 #define PA_POLL_MS		50u	// the line read again without an edge
 #define UHF_FROM_HZ		280000000u
@@ -189,7 +182,7 @@ static void gpiob_isr(void)
 	}
 }
 
-static void task_fn(void *arg)
+static void pa_task(void *arg)
 {
 	(void)arg;
 	for (;;) {
@@ -214,7 +207,7 @@ bool debuglink_transmitting(void)
 void gd88b_pa_init(void)
 {
 	hrc_pin_in(PIN_TX_LINE);
-	RTOS_TASK(task_fn, "pa", PA_TASK_STACK, NULL, PA_TASK_PRIORITY, &task);
+	RTOS_TASK(pa_task, "pa", PA_TASK_STACK, NULL, PA_TASK_PRIORITY, &task);
 	hrc_irq_register(IRQ_GPIOB, gpiob_isr);
 	hrc_pin_irq(PIN_TX_LINE, true, true, false);
 	hrc_irq_enable(IRQ_GPIOB, true);

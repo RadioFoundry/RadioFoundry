@@ -3,7 +3,8 @@
 // The RTOS objects with memory of their own (configSUPPORT_STATIC_ALLOCATION).
 //
 // Each macro below is one call to a FreeRTOS ...Static create function, with the storage it needs declared static at
-// the call site: a task's stack and control block, a queue's items, a lock's control block. The linker places them
+// the call site: a task's control block, a queue's items, a lock's control block. A task's stack is a symbol named
+// after its entry (RTOS_STACK), sized for the build at the link. The linker places them
 // with the other statics (RFOUNDRY_RTOS_RAM, the platform's choice of RAM), so the map shows each one by object file
 // and a build that doesn't fit fails to link instead of failing to create a task at start-up. Each call site holds one
 // object: it runs once, or only while its handle is NULL (as the lazy ones do). A task that deletes itself keeps its
@@ -16,6 +17,7 @@
 #ifndef RTOS_STATIC_H
 #define RTOS_STATIC_H
 
+#include <stdint.h>
 #include "config.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -28,12 +30,23 @@
 #define RFOUNDRY_RTOS_RAM
 #endif
 
-// xTaskCreate's arguments, handle (NULL or where the task's handle goes) last; it never fails. The stack is 8-byte
-// aligned, as a heap block was
+// The stack of the task whose entry is fn, fn_stack, and its size in words, the value of the symbol fn_stack_words
+// (RTOS_STACK_WORDS): core/app/task_stacks.c defines both at the size the stack check gave the task in this build
+// (docs/dev/stack-check.md). The code holds neither, so a new size changes only the link. `words` is the task's fixed
+// size, which the check starts from. A host build has a plain array of that size
+#ifdef RFOUNDRY_SIZED_STACKS
+#define RTOS_STACK(fn, words)	extern StackType_t fn##_stack[]; extern const char fn##_stack_words[]
+#define RTOS_STACK_WORDS(fn)	((configSTACK_DEPTH_TYPE)(uintptr_t)fn##_stack_words)
+#else
+#define RTOS_STACK(fn, words)	static StackType_t fn##_stack[(words)] RFOUNDRY_RTOS_RAM __attribute__((aligned(8)))
+#define RTOS_STACK_WORDS(fn)	((configSTACK_DEPTH_TYPE)(sizeof(fn##_stack) / sizeof(StackType_t)))
+#endif
+
+// xTaskCreate's arguments, handle (NULL or where the task's handle goes) last; it never fails
 #define RTOS_TASK(fn, name, words, arg, prio, handle) do {							\
-	static StackType_t fn##_stack[(words)] RFOUNDRY_RTOS_RAM __attribute__((aligned(8)));			\
+	RTOS_STACK(fn, (words));										\
 	static StaticTask_t fn##_tcb RFOUNDRY_RTOS_RAM;								\
-	rtos_task_create((fn), (name), (words), (arg), (prio), fn##_stack, &fn##_tcb, (handle));		\
+	rtos_task_create((fn), (name), RTOS_STACK_WORDS(fn), (arg), (prio), fn##_stack, &fn##_tcb, (handle));	\
 } while (0)
 
 // RTOS_TASK's call: xTaskCreateStatic, *handle set before the task can run (as xTaskCreate sets it), so a task of

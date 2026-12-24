@@ -5,8 +5,7 @@
 # Builds and packages every releasable board of one toolchain (docs/dev/release.md): each board whose board.toml has
 # [status] release = "stable", its default image and each build option value's image (tools/boards.py builds), each
 # packaged by tools/release.py into OUT. release.yml runs it once per toolchain, through the csky-elf image's run.sh
-# for C-SKY, so it needs only sh, make, git and a Python 3.11 or later. Each image has its own task stacks
-# (make STACK_SIZES=1, docs/dev/stack-check.md).
+# for C-SKY, so it needs only sh, make, git and a Python 3.11 or later.
 #
 #   tools/release_build.sh --toolchain arm --version v26.11 --out dist
 #
@@ -45,7 +44,7 @@ for b in $(echo "$boards" | tr , ' '); do
 		for a in $args; do opts="$opts --build-option $a"; done
 		echo "== $b $name"
 		# shellcheck disable=SC2086
-		make BOARD="$b" RELEASE="$RELEASE" STACK_SIZES=1 $args -j"$JOBS"
+		make BOARD="$b" RELEASE="$RELEASE" $args -j"$JOBS"
 		# shellcheck disable=SC2086
 		"$PY" tools/release.py --board "$b" $opts --version "$VERSION" --out "$OUT"
 	done 3< "$builds"

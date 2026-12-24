@@ -47,13 +47,6 @@ extern uint32_t SystemCoreClock;
 #define configUSE_MALLOC_FAILED_HOOK		1
 // No software timers on these radios: no timer task, nor RAM for its stack and queue
 #define configUSE_TIMERS			0
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_PRVIDLETASK
-#undef configMINIMAL_STACK_SIZE
-#define configMINIMAL_STACK_SIZE	STACK_WORDS_PRVIDLETASK
-#endif
 #define configUSE_TRACE_FACILITY		0
 #define configUSE_STATS_FORMATTING_FUNCTIONS	0
 

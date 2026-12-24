@@ -2,14 +2,13 @@
 
 # Stack Check
 
-`make BOARD=<b> stack-check` computes the worst-case stack depth of every FreeRTOS task in a build and fails when a
-task's deepest call chain doesn't fit its stack. `make BOARD=<b> STACK_SIZES=1` gives each task the stack its build
-needs ([below](#each-builds-own-sizes)). `tools/ci.sh` runs the check on each board's default and maximal
-configuration with the fixed sizes, then builds the default again with `STACK_SIZES=1`, `--quick` too, so every pull
-request's firmware jobs check all three. It exists because an overflow is
-invisible elsewhere: the host tests run the same code on large pthread stacks, and on the radio FreeRTOS' overflow
-hook spins without a word. A 768-byte buffer in `codeplug_contact_find` once overflowed the start task at boot; the
-check reported that chain 424 bytes over.
+Every `make` computes the worst-case stack depth of every FreeRTOS task in the build, gives each task the stack it
+needs ([below](#each-builds-own-sizes)) and fails when a task's deepest call chain doesn't fit. `make BOARD=<b>
+stack-check` prints the report again. Every image, from `tools/ci.sh`, a release or the build service, is checked
+this way. It exists because an
+overflow is invisible elsewhere: the host tests run the same code on large pthread stacks, and on the radio FreeRTOS'
+overflow hook spins without a word. A 768-byte buffer in `codeplug_contact_find` once overflowed the start task at
+boot; the check reported that chain 424 bytes over.
 
 On the radio, the debug link's `tasks` view section shows what each task has really used: its least free stack since
 it started ([debuglink.md](../spec/debuglink.md) 3.7, `CONFIG_TASK_STACKS`), and `tests/hil/test_task_stacks.py`
@@ -21,7 +20,7 @@ so far needed. A task low in the view but fine here points at a call the check d
 | Input | From |
 |---|---|
 | Frames and direct calls | GCC's `-fcallgraph-info=su`, always on (`STACK_INFO` in the Makefile): a `.ci` file next to each object, or one per LTO partition next to the `.elf`. It changes no code: the image is byte for byte the same without it |
-| Tasks | Every `RTOS_TASK(fn, "name", STACK, ...)` (`core/app/rtos_static.h`) or `xTaskCreate` call in the compiled sources. `STACK` is evaluated with the build's own preprocessor and flags, so `#if` choices count. FreeRTOS' timer task is found the same way; its idle task is in the table |
+| Tasks | Every `RTOS_TASK(fn, "name", STACK, ...)` (`core/app/rtos_static.h`) or `xTaskCreate` call in the compiled sources. `STACK`, the task's fixed size, is evaluated with the build's own preprocessor and flags, so `#if` choices count; the stack checked is the image's own, `<fn>_stack` ([below](#each-builds-own-sizes)). FreeRTOS' timer task is found the same way; its idle task is in the table |
 | Calls through pointers | The sources, below, then the table |
 | Code without a call graph | The disassembly of the `.elf` (`objdump`): the C library, the compiler's runtime, assembly. Every stack adjustment in a function is added up and direct calls are followed |
 
@@ -57,10 +56,9 @@ whole way to it).
 
 ### Each build's own sizes
 
-The stack sizes at the creation sites are fixed, made for the maximal build. `make BOARD=<b> STACK_SIZES=1` links the
-image with them, writes each task's need into `$(BUILD)/gen/stack_sizes.h`, rebuilds the objects that use it and links
-again, until no size changes, then makes the images and checks them against their own sizes. Release images
-(`tools/release_build.sh`) and the build service's (`BUILD_SOURCE=service`) are made this way:
+The stack sizes at the creation sites are fixed, made for the maximal build. `make` links an image without the
+stacks, `$(BUILD)/gen/sizing.elf`, writes each task's need into `$(BUILD)/gen/stack_sizes.h`, compiles
+`core/app/task_stacks.c` with it and links the image, then checks that image against its own sizes:
 
 ```
 stack words = (deepest chain + port overhead + margin), rounded up to 8 bytes, / 4
@@ -68,20 +66,20 @@ stack words = (deepest chain + port overhead + margin), rounded up to 8 bytes, /
 
 | Part | What |
 |---|---|
-| The header | `#define STACK_WORDS_<TASK> n` per task, `<TASK>` its name in the report in capitals (`ui` is `STACK_WORDS_UI`). Rewritten only when a size changed |
-| A creation site | Includes it after its fixed size and takes `STACK_WORDS_<TASK>` when it is defined. The idle and timer tasks take theirs in the platform's `FreeRTOSConfig.h` |
-| Without `STACK_SIZES=1` | The header holds no sizes and every task has its fixed size; an image made with sizes before is rebuilt |
+| The header | `RTOS_STACK_SIZE(<entry>, n)` per task, `<entry>` its entry function. Rewritten only when a size changed. Only `core/app/task_stacks.c` includes it |
+| A task's stack | Symbols, not an array in the creating file: `RTOS_TASK` (and `RTOS_STACK` for the idle and timer tasks, in `core/app/rtos_static.c`) refers to `<entry>_stack` and its size `<entry>_stack_words`, which `core/app/task_stacks.c`, outside LTO, defines from the header. A new size changes that one object and the link, never the code |
+| The image without stacks | `$(BUILD)/gen/sizing.elf` leaves the stack symbols undefined (`--unresolved-symbols=ignore-all`): only its code is read. Each task's fixed size comes from its creation site, and the tasks to size are those whose stack symbols it lacks |
 | The margin | At least 64 bytes: on the radio every task keeps that much free (`tests/hil/test_task_stacks.py`) |
 | A chain that may be short | A task that reaches an unresolved pointer call, a guessed frame (a function in the image with neither call graph nor disassembly) or recursion the table doesn't bound gets at least its fixed size: `*` and the reason in the `stack sizes` lines. If that size doesn't evaluate, the build fails |
-| Another link | New sizes can move code and deepen a chain by a few bytes, so the header is written again after each link. Those passes only grow a size, and the sizes settle in one or two; after `STACK_SIZES_LINKS` links (4) still changing, the build fails |
-| Nothing changed | `$(BUILD)/gen/stack_sizes.stamp` and `stack_check.stamp` skip the sizing and the check while the image, `tools/stack_check.py` and the table are unchanged. `make stack-check` checks again anyway |
-| A creation site that doesn't take the header's size | Keeps its fixed size, listed under the `stack sizes` line and left out of its totals |
+| The image | The same LTO input as the image without stacks, so the same code, with the stacks placed: its check is the check of the sizes. A task over its stack there fails the build |
+| Nothing changed | `$(BUILD)/gen/stack_model.stamp`, `stack_sizes.stamp` and `stack_check.stamp` skip the model, the sizing and the check while their inputs (the objects, or the image), `tools/stack_check.py` and the table are unchanged. `make stack-check` checks again anyway |
+| Build time | The check's model of the sources needs only the objects, so `$(BUILD)/gen/stack_model.cache` is made while the image without stacks links. The second link compiles only `core/app/task_stacks.c`, which is outside LTO (`LTO_EXCLUDE`). With GCC 15 the image without stacks leaves LTO's code in `$(BUILD)/lto-cache` (`-flto-incremental`; that link empties it first), and the image, its LTO input the same, takes the code from there. What the tool works out from the sources is kept in `$(BUILD)/gen/stack_check.cache`, keyed on everything it reads (the sources' content, the call graph, the disassembly without addresses, the tool and its arguments), so the check of the image reuses it |
+| A task the link dropped | A task whose entry isn't in the image (the code that creates it is unused in this build) is left out of the sizes and the check |
+| A task created another way | Without `RTOS_TASK` or `RTOS_STACK`, a task keeps the fixed size at its creation site, listed under the `stack sizes` line and left out of its totals |
 
-A plain build keeps the fixed sizes, and `tools/ci.sh` checks them on each board's default and maximal build. Other
-configurations (a switch off, a build option) aren't checked: one can reach code neither of those does, a floating
-point path under an `#else` say. A build with its own sizes fits only the code it was made from: a change needs a new
-`STACK_SIZES=1` build, which `make` and `make stack-check` do whenever they are given `STACK_SIZES=1`. Other goals use
-the header the last one wrote.
+Each configuration is sized and checked as it is built, so a switch off or a build option that reaches other code (a
+floating point path under an `#else`, say) gets the stacks that code needs. A fixed size counts only for a task whose
+chain may be short.
 
 A task over its stack prints `OVER` and its whole chain with each frame.
 
@@ -149,7 +147,6 @@ stack check <b>: every task fits, the least free: prvIdleTask 144 bytes
 |---|---|
 | `make ... stack-check STACK_CHECK_ARGS=-v` | Every task's chain with frames and files, the calls resolved by the field name alone (type unknown at the call site), the pointers never set, the library functions taken from the disassembly |
 | `STACK_MARGIN=256` | A different margin |
-| `STACK_SIZES=1` | The build with its own task stacks, ending with the check of that image (`stack-check` too) |
 | `STACK_CHECK_REPORT_ONLY=1` | Reports without failing (a board's `config.mk` may set it while its graph is incomplete; none does) |
 
 ## Stack guard

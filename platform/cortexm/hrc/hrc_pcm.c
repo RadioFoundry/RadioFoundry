@@ -33,13 +33,6 @@
 
 #define AUDIO_TASK_PRIORITY	5	// above the radio task: a late block is an audible gap
 #define AUDIO_TASK_STACK	1280	// words: the vocoder in the callback needs about 4 KB (stock_vocoder.c)
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_AUDIO
-#undef AUDIO_TASK_STACK
-#define AUDIO_TASK_STACK	STACK_WORDS_AUDIO
-#endif
 #define AUDIO_IRQ_PRIORITY	6	// numerically >= 4 for FreeRTOS API calls
 
 #define HALF_WORDS		(AUDIO_BLOCK_SAMPLES * 2)	// one 20 ms block, left + right
@@ -67,10 +60,6 @@ static const hrc_pcm_cfg_t *cfg;
 #if I2S_FIFO
 #define FIFO_TASK_PRIORITY	(configMAX_PRIORITIES - 1)
 #define FIFO_TASK_STACK		176	// words: 704 B, the stack check's 336 deepest with the port overhead and the 128 B margin
-#ifdef STACK_WORDS_FIFO
-#undef FIFO_TASK_STACK
-#define FIFO_TASK_STACK	STACK_WORDS_FIFO
-#endif
 _Static_assert(AUDIO_BLOCK_SAMPLES % PCM_RING_CHUNK == 0, "a block is whole chunks");
 _Static_assert(PCM_RING_CHUNK == HRC_PROMPT_CHUNK, "a ring chunk is one FIFO write");
 static pcm_ring_t ring_store RFOUNDRY_CPU_RAM;	// CPU only: the audio task fills it, the feeder empties it

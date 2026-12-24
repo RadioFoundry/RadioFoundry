@@ -47,13 +47,6 @@
 #endif
 
 #define TASK_STACK		384u	// words
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_RX2B
-#undef TASK_STACK
-#define TASK_STACK	STACK_WORDS_RX2B
-#endif
 #define TASK_PRIORITY		3
 #define POLL_MS			10u
 #define LINK_BAUD		115200u
@@ -422,7 +415,7 @@ static void fm_poll(void)
 	}
 }
 
-static void task_fn(void *arg)
+static void rx2b_task(void *arg)
 {
 	(void)arg;
 #if CONFIG_CRASH_LOG
@@ -493,7 +486,7 @@ static void task_fn(void *arg)
 
 void app_start(void)
 {
-	RTOS_TASK(task_fn, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
+	RTOS_TASK(rx2b_task, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
 }
 
 // FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK): the watchdog is fed while the receiver task

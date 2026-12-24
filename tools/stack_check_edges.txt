@@ -4,7 +4,8 @@
 # Facts for the stack check (tools/stack_check.py, docs/dev/stack-check.md) that the call graph and the sources
 # don't show. One file for every board: a target a build doesn't have is ignored.
 #
-#   task FUNCTION STACK          a task the xTaskCreate scan can't find (STACK: words, a number or a macro)
+#   task FUNCTION STACK          a task the xTaskCreate scan can't find (STACK: words, a number or a macro; for a task
+#                                with RTOS_STACK, its fixed size, and the image's stack is checked)
 #   ptr NAME TARGET...           calls through the pointer field, variable or parameter NAME
 #   call FUNCTION TARGET...      every indirect call FUNCTION makes
 #   file PATH TARGET...          indirect calls in PATH that the sources don't resolve

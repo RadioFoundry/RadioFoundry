@@ -40,13 +40,6 @@
 #ifndef UI_TASK_STACK_WORDS		// a board may set more (board.mk) for a deeper chain on its platform
 #define UI_TASK_STACK_WORDS	516
 #endif
-#if __has_include("stack_sizes.h")
-#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
-#endif
-#ifdef STACK_WORDS_UI
-#undef UI_TASK_STACK_WORDS
-#define UI_TASK_STACK_WORDS	STACK_WORDS_UI
-#endif
 
 #define SPLASH_MS		1000
 #define SPLASH_POLL_MS		20
