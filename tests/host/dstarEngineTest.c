@@ -454,6 +454,27 @@ static void test_kerchunk(void)
 	radios_end();
 }
 
+static void test_hold_clock_round(void)
+{
+	static const uint8_t quiet[4];
+
+	printf("the holds after a transmission, on a channel quiet for more than half the clock's period\n");
+	radios(0, NULL);
+	CHECK(key(), "key");
+	dstar_engine_tx_stop(&r[0].e);
+	for (uint16_t i = 0; i < 100 && dstar_engine_tx_state(&r[0].e) != AIR_TX_DONE; i++)
+		run(1);
+	dstar_engine_tx_clear(&r[0].e);
+	CHECK(r[0].e.rx.late_hold != 0 && r[0].e.rx.inv_hold != 0 && r[0].e.own_recent, "holds after a transmission");
+	// No symbols for 40 minutes (a squelched channel): the 32-bit microsecond clock is past half its 71.6 minutes, and
+	// the first chunk's time reads as before the transmission's end
+	prov[0].now_us += 2400000000u;
+	deliver(&prov[0], quiet, 16);
+	CHECK(r[0].e.rx.late_hold == 0 && r[0].e.rx.inv_hold == 0 && !r[0].e.own_recent, "holds 40 minutes later: %u %u",
+	      r[0].e.rx.late_hold, r[0].e.rx.inv_hold);
+	radios_end();
+}
+
 static void test_gap(void)
 {
 	printf("a hole in the symbols\n");
@@ -638,6 +659,7 @@ int main(void)
 	test_late();
 	test_invert();
 	test_kerchunk();
+	test_hold_clock_round();
 	test_gap();
 	test_data();
 	test_refusals();

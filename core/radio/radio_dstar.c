@@ -632,7 +632,6 @@ static bool dstar_tx_prepare(void)
 	// Without the codec there is nothing to say: refused (the view says why)
 	if (run == NULL || !voice || !dstar_engine_tx_prepare(eng))
 		return false;
-	once_sent = ur_once[0] != 0;
 	run->tx_first = true;
 	radio_imbe_tx(true, 0);
 	radio_imbe_pcm_tx(true);
@@ -641,7 +640,12 @@ static bool dstar_tx_prepare(void)
 
 static bool dstar_tx_go(void)
 {
-	return run != NULL && dstar_engine_tx_go(eng);
+	if (run == NULL || !dstar_engine_tx_go(eng))
+		return false;
+	// Only now is the command on its way: a transmission the board refused to key was cleared without it, and the
+	// command stays for the next one
+	once_sent = ur_once[0] != 0;
+	return true;
 }
 
 // The engine sends the frames it holds, then the end pattern

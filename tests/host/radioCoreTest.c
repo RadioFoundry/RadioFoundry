@@ -13399,6 +13399,15 @@ static void test_dstar(void)
 	// Not a reflector and a module: refused, UR as it was
 	radio_req_dstar_ur(RDSTAR_UR_LINK, "1234567");
 	CHECK(memcmp(dsends()->ur, "       I", 9) == 0);
+	// A PTT the board refuses to key keeps the command: it never went on air
+	tx_fail = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_PTT, 0);
+	run(200);
+	tx_fail = false;
+	CHECK(!hw.keyed && sm.view.state == RS_IDLE);
+	CHECK(memcmp(dsends()->ur, "       I", 9) == 0 && v->ur_mode == RDSTAR_UR_INFO);
 	// Settings > My radio: a field typed over the record; the last one cleared removes the record, as the YSF
 	// callsign's and the editor do
 	{

@@ -444,13 +444,13 @@
 #ifndef CONFIG_IMBE
 #define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF || CONFIG_DSTAR)
 #endif
-// Derived: the full-rate codec itself behind that voice path. Off only where D-STAR is the path's one user: it brings
-// the path with the 2400 bit/s codec alone
 // The voice path's transmit queue can be cut to its newest frames (imbeVoiceTxTrim, and its counter): only a mode
 // that keys before it has a frame to send uses it
 #ifndef CONFIG_IMBE_TX_TRIM
-#define CONFIG_IMBE_TX_TRIM CONFIG_DSTAR
+#define CONFIG_IMBE_TX_TRIM		CONFIG_DSTAR
 #endif
+// Derived: the full-rate codec itself behind that voice path. Off only where D-STAR is the path's one user: it brings
+// the path with the 2400 bit/s codec alone
 #ifndef CONFIG_IMBE_FULL
 #define CONFIG_IMBE_FULL		(CONFIG_IMBE && (CONFIG_P25 || CONFIG_YSF || !CONFIG_DSTAR))
 #endif

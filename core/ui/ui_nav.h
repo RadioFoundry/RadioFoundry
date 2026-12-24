@@ -87,7 +87,7 @@ typedef struct {
 // The Bluetooth pages: only where Settings is built
 #define UI_BT		(CONFIG_BT && CONFIG_UI_SETTINGS)
 #if UI_BT || (CONFIG_DSTAR && CONFIG_CHANNEL_EDIT)
-// Type a name starting from start (at most max bytes, and the name entry's limit of CODEPLUG_NAME_LEN); done once
+// Type a name starting from start (at most max bytes, and the name entry's limit of UI_NAME_TEXT_MAX); done once
 // the text is kept, and reads it with ui_menus_text_kept (ui_menus.c)
 void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void));
 const char *ui_menus_text_kept(void);

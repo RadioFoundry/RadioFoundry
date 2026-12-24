@@ -107,8 +107,10 @@ static void rx_stream(const air_chunk_t *c, void *ctx)
 		// How long ago our transmission ended, by the provider's clock: the deframer's holds count bits, and none
 		// come while the channel is squelched
 		// (a chunk's time is its first symbol's, which can lie before the moment the transmission was cleared)
+		// A chunk from a second or more before it can't be: that is the clock gone half round on a channel quiet
+		// for that long (36 minutes), and the holds are long over
 		int32_t us = (int32_t)(c->t_us - e->own_end_us);
-		uint32_t bits = us > 0 ? (uint32_t)us / (1000000u / 4800u) : 0;
+		uint32_t bits = us > 0 ? (uint32_t)us / (1000000u / 4800u) : us < -1000000 ? DSTAR_OWN_END_BITS : 0;
 
 		dstar_rx_hold_cap(&e->rx, (uint16_t)(bits < DSTAR_OWN_TAIL_BITS ? DSTAR_OWN_TAIL_BITS - bits : 0),
 				  (uint16_t)(bits < DSTAR_OWN_END_BITS ? DSTAR_OWN_END_BITS - bits : 0));
@@ -139,10 +141,12 @@ static void own_ended(dstar_engine_t *e)
 {
 	const hal_air_t *air = e->av.session.air;
 
-	dstar_rx_hold_late(&e->rx, DSTAR_OWN_TAIL_BITS);
-	e->own_recent = air != NULL;
+	// The time before the flag: the provider's task may hand rx_stream a chunk between the two, and with the flag
+	// set over the last transmission's time it would take the holds for long over and drop them
 	if (air != NULL)
 		e->own_end_us = air->now_us();
+	dstar_rx_hold_late(&e->rx, DSTAR_OWN_TAIL_BITS);
+	e->own_recent = air != NULL;
 }
 
 const air_mode_t dstar_air_mode = {
