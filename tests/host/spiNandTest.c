@@ -15,10 +15,10 @@
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
-static uint32_t delay_us;
+static uint32_t delay_us, sleeps;
 // Feature 0xA0's block protection bits (BP2..BP0, TB); the others (BRWD, and bits 1:0) are not protection
 #define LOCK_PROTECT	0x3Cu
-void hal_delay_ms(uint32_t ms) { delay_us += ms * 1000u; }
+void hal_delay_ms(uint32_t ms) { delay_us += ms * 1000u; sleeps++; }
 void hal_delay_us(uint32_t us) { delay_us += us; }
 
 #define PAGE		64u
@@ -455,11 +455,14 @@ static void test_program(void)
 	CHECK(chip.config == 0x10 && chip.lock == 0x38);
 
 	// Erase, then a page from an empty buffer: the chunks where they belong, 0xFF elsewhere; locked again after
+	sleeps = 0;
 	CHECK(spi_nand_erase(&n, 2) == SPI_NAND_DONE && chip.erases == 1 && chip.lock == 0x38);
+	CHECK(sleeps > 0);	// an erase leaves the CPU to the other tasks; a program is too short to
+	sleeps = 0;
 	const uint8_t data[5] = { 1, 2, 3, 4, 5 }, meta[3] = { 0xA1, 0xA2, 0xA3 };
 	spi_nand_chunk_t c[2] = { { 10, sizeof(data), data }, { PAGE + 2, sizeof(meta), meta } };
 	uint32_t page = 2 * PPB;
-	CHECK(spi_nand_program(&n, page, SPI_NAND_NO_PAGE, c, 2) == SPI_NAND_DONE);
+	CHECK(spi_nand_program(&n, page, SPI_NAND_NO_PAGE, c, 2) == SPI_NAND_DONE && sleeps == 0);
 	CHECK(chip.lock == 0x38 && (chip.status & SPI_NAND_STATUS_WEL) == 0);
 	CHECK(memcmp(&chip.array[page][10], data, sizeof(data)) == 0 && chip.array[page][9] == 0xFF &&
 	      chip.array[page][15] == 0xFF && memcmp(&chip.array[page][PAGE + 2], meta, sizeof(meta)) == 0 &&
@@ -586,10 +589,37 @@ static void test_blocks_of(void)
 	CHECK(spi_nand_blocks_of(0x98, 0x00) == 0 && spi_nand_blocks_of(0xEF, 0xC2) == 0);
 }
 
+// Two disjoint write ranges with a gap between: writes and erases succeed in both, and are refused in the gap and
+// outside
+static void test_two_ranges(void)
+{
+	chip_reset();
+	spi_nand_t n = writable(1, 2);
+	n.write2_first = 5;
+	n.write2_blocks = 2;
+	CHECK(spi_nand_probe(&n));
+	uint8_t d[8] = { 1, 2, 3, 4, 5, 6, 7, 8 }, out[8];
+	spi_nand_chunk_t c = { 0, sizeof(d), d };
+	CHECK(spi_nand_erase(&n, 1) == SPI_NAND_DONE);
+	CHECK(spi_nand_program(&n, 1u * PPB, SPI_NAND_NO_PAGE, &c, 1) == SPI_NAND_DONE);
+	CHECK(spi_nand_erase(&n, 6) == SPI_NAND_DONE);
+	CHECK(spi_nand_program(&n, 6u * PPB, SPI_NAND_NO_PAGE, &c, 1) == SPI_NAND_DONE);
+	CHECK(spi_nand_read_page(&n, 1u * PPB, 0, out, sizeof(out)) && memcmp(out, d, sizeof(d)) == 0);
+	CHECK(spi_nand_read_page(&n, 6u * PPB, 0, out, sizeof(out)) && memcmp(out, d, sizeof(d)) == 0);
+	// Gap (blocks 3, 4) and outside (0, 7) are refused
+	static const uint32_t bad[] = { 0, 3, 4, 7 };
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		CHECK(spi_nand_erase(&n, bad[i]) == SPI_NAND_ERROR);
+		CHECK(spi_nand_program(&n, bad[i] * PPB, SPI_NAND_NO_PAGE, &c, 1) == SPI_NAND_ERROR);
+	}
+	CHECK(chip.programs == 2 && chip.erases == 2 && chip.violations == 0);
+}
+
 int main(void)
 {
 	test_lock_keep();
 	test_blocks_of();
+	test_two_ranges();
 	test_probe();
 	test_fit();
 	test_read();

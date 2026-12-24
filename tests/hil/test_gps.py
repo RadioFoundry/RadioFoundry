@@ -202,7 +202,7 @@ def test_gps_fix(radio):
     before = v
     try:
         radio.link.aprs_set("pos_src", POS_AUTO)
-        v = radio.wait_for(lambda x: x.get("pos.gps_fix") == "1", timeout=180.0, sections=("aprs",),
+        v = radio.wait_for(lambda x: x.get("pos.gps_fix") == "1", timeout=180.0, sections=("aprs", "aprs_set"),
                            what="a GPS fix")
         assert v["pos.gps_heard"] == "1" and as_int(v["pos.gps_sats"]) >= 3, v
         assert v["pos.src"] == "gps" and as_int(v["pos.err_m"]) == 20, v

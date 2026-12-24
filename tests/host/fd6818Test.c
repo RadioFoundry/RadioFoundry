@@ -158,25 +158,6 @@ static int find_last(uint8_t reg)
 	return -1;
 }
 
-static void test_rssi_cal(void)
-{
-	static const fd6818_rssi_cal_t t[] = { { 136, -26 }, { 140, -36 }, { 174, -40 }, { 400, -25 }, { 446, -25 },
-					       { 461, -20 }, { 480, -20 } };
-	uint8_t n = sizeof(t) / sizeof(t[0]);
-	CHECK(fd6818_rssi_cal_db(NULL, 0, 146000000u) == 0);
-	CHECK(fd6818_rssi_cal_db(t, n, 100000000u) == -26);	// below the first point
-	CHECK(fd6818_rssi_cal_db(t, n, 136000000u) == -26);
-	CHECK(fd6818_rssi_cal_db(t, n, 138000000u) == -31);	// halfway
-	CHECK(fd6818_rssi_cal_db(t, n, 157000000u) == -38);
-	CHECK(fd6818_rssi_cal_db(t, n, 174000000u) == -40);
-	CHECK(fd6818_rssi_cal_db(t, n, 220000000u) == -40);	// between the bands: the nearer end
-	CHECK(fd6818_rssi_cal_db(t, n, 350000000u) == -25);
-	CHECK(fd6818_rssi_cal_db(t, n, 449000000u) == -24);
-	CHECK(fd6818_rssi_cal_db(t, n, 470000000u) == -20);
-	CHECK(fd6818_rssi_cal_db(t, n, 520000000u) == -20);	// past the last point
-	CHECK(fd6818_rssi_cal_db(t, 1, 446000000u) == -26);
-}
-
 static void test_helpers(void)
 {
 	uint16_t a, b;
@@ -734,6 +715,29 @@ static void test_dmr_af_level(void)
 	}
 }
 
+// The TX DC filter of the default set and the DM-32UV's and DM-36's set-up B (0x7E bits 5:3) in DMR: 120 Hz (100), not 15 Hz (111), which flipped bits of each
+// burst's first voice frame, nor bypassed (000); FM keeps its own word (hardware-dm32.md 8.2)
+static void test_dmr_tx_dc_filter(void)
+{
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_default);
+	fd6818_init(&dev);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	CHECK(((chip.regs[0x7E] >> 3) & 7u) == 4u);
+	CHECK(chip.regs[0x7E] == 0xB027);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	CHECK(chip.regs[0x7E] == 0x302E);
+	const fd6818_variant_t *b[] = { &fd6818_variant_b_dmr6943, &fd6818_variant_b_dmr_b2f8 };
+	for (int i = 0; i < 2; i++) {
+		fd6818_attach_variant(&dev, bus(), b[i]);
+		fd6818_set_mode(&dev, FD6818_MODE_DMR);
+		CHECK(chip.regs[0x7E] == 0xB027);
+		fd6818_set_mode(&dev, FD6818_MODE_FM);
+		CHECK(chip.regs[0x7E] == 0x302E);
+	}
+}
+
 // A split DMR channel (RX 443.700 / TX 448.700): the burst switch moves the synthesizer to the TX frequency for a
 // burst and back to the RX frequency after it. Simplex: no frequency frames (issue 72: the radio stayed on the TX
 // frequency between bursts and never heard the hotspot's downlink)
@@ -810,6 +814,76 @@ static void test_setup_b(void)
 		a->burst_tx == b->burst_tx && a->bw_dmr == b->bw_dmr && a->dmr_n == b->dmr_n && a->dmr != b->dmr);
 	CHECK(chip.protocol_errors == 0);
 }
+
+#if CONFIG_AIR
+// A P25 or NXDN session's receive words (fd6818_set_air): over the DMR table while it lasts, what was there back after
+// it, a mode change ending it, and 0x43 by variant and kind (hardware-dm32.md 8.10, hardware-dm36.md 8.5)
+static void test_air_words(void)
+{
+	static const uint8_t reg[5] = { 0x48, 0x13, 0x4F, 0x73, 0x7E };
+	static const uint16_t air[5] = { 0xB2F2, 0x03FF, 0x3630, 0x6691, 0xB03F };
+	static const uint16_t dmr[5] = { 0xB2FF, 0x03DF, 0x2A28, 0x6681, 0xB027 };
+	fd6818_t dev;
+	reset_chip();
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b_dmr6943);
+	fd6818_init(&dev);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	CHECK(fd6818_dmr_bw(&dev) == 0x3048);
+	fd6818_set_air(&dev, FD6818_AIR_OFF);	// none open: nothing to write
+	for (int i = 0; i < 5; i++) {
+		CHECK(chip.regs[reg[i]] == dmr[i]);
+	}
+	fd6818_set_air(&dev, FD6818_AIR_C4FM);
+	for (int i = 0; i < 5; i++) {
+		CHECK(chip.regs[reg[i]] == air[i]);
+	}
+	CHECK(fd6818_dmr_bw(&dev) == 0x3028);
+	// Another kind, a retune and a burst's switches keep them; the saved words stay the DMR table's
+	fd6818_set_air(&dev, FD6818_AIR_OTHER);
+	CHECK(fd6818_dmr_bw(&dev) == 0x3028);
+	fd6818_set_freq(&dev, 438500000u);
+	fd6818_set_state(&dev, FD6818_STATE_RX);
+	fd6818_dmr_burst(&dev, true, fd6818_dmr_bw(&dev));
+	fd6818_dmr_burst(&dev, false, fd6818_dmr_bw(&dev));
+	for (int i = 0; i < 5; i++) {
+		CHECK(chip.regs[reg[i]] == air[i]);
+	}
+	fd6818_set_air(&dev, FD6818_AIR_OFF);
+	for (int i = 0; i < 5; i++) {
+		CHECK(chip.regs[reg[i]] == dmr[i]);
+	}
+	fd6818_set_air(&dev, FD6818_AIR_OTHER);
+	fd6818_set_mode(&dev, FD6818_MODE_FM);
+	CHECK(chip.regs[0x48] == 0xB386 && chip.regs[0x13] == 0x03DF && chip.regs[0x4F] == 0x2A28 && chip.regs[0x73] == 0x6681);
+	CHECK(fd6818_dmr_bw(&dev) == 0x3048);
+	CHECK(chip.protocol_errors == 0);
+
+	// The lower DMR level's variant keeps its receive words: the filter only for C4FM, and the TX DC filter
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b_dmr_b2f8);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	fd6818_set_air(&dev, FD6818_AIR_C4FM);
+	CHECK(chip.regs[0x48] == 0xB2F8 && chip.regs[0x7E] == 0xB03F && fd6818_dmr_bw(&dev) == 0x3028);
+	fd6818_set_air(&dev, FD6818_AIR_OTHER);
+	CHECK(chip.regs[0x48] == 0xB2F8 && fd6818_dmr_bw(&dev) == 0x3048);
+	fd6818_set_air(&dev, FD6818_AIR_OFF);
+	CHECK(chip.regs[0x7E] == 0xB027);
+	// Set-up A: the TX DC filter alone, and the DMR receive filter
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_default);
+	fd6818_set_mode(&dev, FD6818_MODE_DMR);
+	CHECK(chip.regs[0x7E] == 0xB027);
+	for (fd6818_air_t a = FD6818_AIR_C4FM; a <= FD6818_AIR_OTHER; a++) {
+		fd6818_set_air(&dev, a);
+		CHECK(chip.regs[0x7E] == 0xB03F && chip.regs[0x48] == 0xBBB8 && fd6818_dmr_bw(&dev) == 0x4048);
+	}
+	fd6818_set_air(&dev, FD6818_AIR_OFF);
+	CHECK(chip.regs[0x7E] == 0xB027);
+	chip.n = 0;
+	// The plain set-up B has no words of its own
+	fd6818_attach_variant(&dev, bus(), &fd6818_variant_b);
+	fd6818_set_air(&dev, FD6818_AIR_C4FM);
+	CHECK(chip.n == 0 && fd6818_dmr_bw(&dev) == fd6818_variant_b.bw_dmr);
+}
+#endif
 
 // fd6818_detect against a section that locks on some set-ups only, after some reads of 0x0C
 static fd6818_t det_dev;
@@ -1113,13 +1187,16 @@ int main(void)
 	test_squelch_cal();
 	test_fm_tx();
 	test_setup_b();
+#if CONFIG_AIR
+	test_air_words();
+#endif
 	test_detect();
 	test_burst_split();
 	test_dm1801pro();
 	test_burst_tables();
 	test_dmr_af_level();
+	test_dmr_tx_dc_filter();
 	test_helpers();
-	test_rssi_cal();
 	test_frames();
 	test_sequences();
 	test_rx_tones();

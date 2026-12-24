@@ -11,6 +11,8 @@ TS 102 361-3 (5.6, 7.2); the privacy header is docs/spec/dmr-data.md 13. Pure Py
     import dmr_burst
     bursts = dmr_burst.data_bursts(dst, src, sap, user, cc=1, group=False, preambles=2, privacy=None)
     -> list of 33-byte bursts, sent back to back on one slot
+    bursts = dmr_burst.voice_bursts(dmr_burst.voice_lc(dst, src), cc=1, superframes=4, cs=None)
+    -> a headerless voice call (superframes A-F, embedded LC in B-E), cs a wrong embedded LC checksum to send
 """
 
 DT_CSBK, DT_DATA_HEADER, DT_RATE_12 = 3, 6, 7
@@ -19,6 +21,9 @@ SAP_IP, SAP_PROPRIETARY = 4, 9
 CSBKO_PREAMBLE = 0x3D
 PRIVACY_MFID = 0x10
 MS_DATA_SYNC = 0xD5D7F77FD757
+MS_VOICE_SYNC = 0x7F7D5DD57DFD
+LCSS_SINGLE, LCSS_FIRST, LCSS_LAST, LCSS_CONTINUATION = 0, 1, 2, 3
+AMBE_SILENCE = bytes.fromhex("b9e881526173002a6b")     # one AMBE+2 frame as sent, the drivers' silence frame
 TMS_PORT = 4007
 
 # B.3.5 Hamming(15,11,3) and B.3.4 Hamming(13,9,3), by the syndrome each data bit gives (bit 3 = parity bit 0)
@@ -87,6 +92,78 @@ def burst(payload, data_type, cc, sync=MS_DATA_SYNC):
     for i in range(48):
         bits[108 + i] = (sync >> (47 - i)) & 1
     return bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, 264, 8))
+
+
+def qr1676(data7):
+    """B.3.2: 7 data bits, the QR(17,9) parity of them (generator 0x139), then an overall parity bit (16 bits)."""
+    r = data7 << 8
+    for b in range(14, 7, -1):
+        if r & (1 << b):
+            r ^= 0x139 << (b - 8)
+    cw = (data7 << 8) | (r & 0xFF)
+    return (cw << 1) | (bin(cw).count("1") & 1)
+
+
+def emb(cc, pi, lcss):
+    """9.1.2: the 16-bit EMB of voice bursts B-F."""
+    return qr1676(((cc & 0x0F) << 3) | (4 if pi else 0) | (lcss & 3))
+
+
+def voice_lc(dst, src, group=True, so=0):
+    """7.1.1: a group (FLCO 0) or unit to unit (FLCO 3) voice LC, 9 octets."""
+    return bytes([0 if group else 3, 0, so]) + dst.to_bytes(3, "big") + src.to_bytes(3, "big")
+
+
+def embedded_lc(lc, cs=None):
+    """B.2.1: the 72 LC bits and their 5-bit checksum (7.1.2.1: the octets' sum mod 31, or cs as given) into the 128
+    bits sent in B-E, in air order."""
+    if cs is None:
+        cs = sum(lc) % 31
+    m = [0] * 128
+    n = 0
+    for r in range(7):
+        for c in range(11 if r < 2 else 10):
+            m[16 * r + c] = (lc[n // 8] >> (7 - n % 8)) & 1
+            n += 1
+        if r >= 2:
+            m[16 * r + 10] = (cs >> (6 - r)) & 1
+        row = 0
+        for c in range(11):
+            row = (row << 1) | m[16 * r + c]
+        cw = _hamming(row, _H15113)
+        for c in range(15):
+            m[16 * r + c] = (cw >> (14 - c)) & 1
+        m[16 * r + 15] = sum(m[16 * r:16 * r + 15]) & 1
+    for c in range(16):
+        m[112 + c] = sum(m[16 * r + c] for r in range(7)) & 1
+    return [m[127 if k == 127 else (16 * k) % 127] for k in range(128)]
+
+
+def voice_burst(index, cc, frag=None, ambe=AMBE_SILENCE * 3, pi=False):
+    """Voice burst A-F (index 0-5) of a superframe: three AMBE frames (27 octets) around the voice sync (A) or the EMB
+    and 32 embedded signaling bits (B-F; frag, else null)."""
+    lcss = (LCSS_SINGLE, LCSS_FIRST, LCSS_CONTINUATION, LCSS_CONTINUATION, LCSS_LAST, LCSS_SINGLE)[index]
+    v = [(ambe[i // 8] >> (7 - i % 8)) & 1 for i in range(216)]
+    bits = v[:108] + [0] * 48 + v[108:]
+    if index == 0:
+        for i in range(48):
+            bits[108 + i] = (MS_VOICE_SYNC >> (47 - i)) & 1
+    else:
+        e = emb(cc, pi, lcss)
+        for i in range(8):
+            bits[108 + i] = (e >> (15 - i)) & 1
+            bits[148 + i] = (e >> (7 - i)) & 1
+        for i, b in enumerate(frag or [0] * 32):
+            bits[116 + i] = b
+    return bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, 264, 8))
+
+
+def voice_bursts(lc, cc, superframes, cs=None):
+    """A voice call joined late: superframes of bursts A-F with no header or terminator, the embedded LC of lc in each
+    B-E (cs: its checksum as given, for one that fails)."""
+    e = embedded_lc(lc, cs)
+    frags = [e[32 * i:32 * i + 32] for i in range(4)] + [None]
+    return [voice_burst(k, cc, frags[k - 1] if k else None) for _ in range(superframes) for k in range(6)]
 
 
 def crc16(octets10, mask):
@@ -211,6 +288,11 @@ def _self_test():
     h = unconfirmed_header(False, 1, 2, SAP_IP, 0, 3)
     assert crc16(h, 0xCC) == int.from_bytes(h[10:12], "big")
     assert bp_xor(0x1F00, bp_xor(0x1F00, b"abc")) == b"abc"
+    # B.3.2: every EMB codeword differs from the others in at least 6 bits
+    qs = [qr1676(d) for d in range(128)]
+    assert min(bin(a ^ b).count("1") for i, a in enumerate(qs) for b in qs[i + 1:]) == 6
+    v = voice_bursts(voice_lc(9, 1), 1, 2)
+    assert len(v) == 12 and all(len(b) == 33 for b in v)
     print("dmr_burst self-test ok")
 
 

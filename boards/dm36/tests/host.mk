@@ -18,8 +18,8 @@ run-boards:: preflashTest
 DM36_TEST_LD := $(if $(and $(findstring clang,$(CC)),$(filter Linux,$(shell uname -s)),$(shell command -v ld.lld)),-fuse-ld=lld)
 TESTS += receiveControlTest
 receiveControlTest: $(HERE)receiveControlTest.c $(HERE)../../dm32/power_dm32.c $(HERE)../../dm32/radio_dm32.c \
-		$(HERE)../../dm32/audio_route.h $(HERE)../pins.h $(HERE)../volume.h
-	$(CC) $(CFLAGS) -U__attribute__ -O2 -flto $(DM36_TEST_LD) \
+		$(HERE)../../dm32/audio_route.h $(HERE)../pins.h $(HERE)../volume.h $(ROOT)/platform/hrc7000/dmr_glue.h
+	$(CC) $(CFLAGS) -DCONFIG_P25=1 -U__attribute__ -O2 -flto $(DM36_TEST_LD) \
 		-I$(dir $<).. -I$(ROOT)/boards/dm32 -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -o $@ $(wordlist 1,2,$^)
 run-boards:: receiveControlTest
 	./receiveControlTest

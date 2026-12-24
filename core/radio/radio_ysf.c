@@ -17,6 +17,7 @@
 #include "dmr/call/dmr_call.h"
 #include "dmr/call/dmr_lc.h"
 #include "imbe/imbeVoice.h"
+#include "radio/radio_imbe.h"
 #if !CONFIG_IMBE
 // VW's voice path is in every YSF build (features.mk turns CONFIG_IMBE on with YSF where the board has a PCM path or the
 // modem's stream): a board with neither builds YSF off
@@ -125,7 +126,7 @@ bool radio_ysf_take(channel_t *ch)
 // The board's vocoder lends VW its memory (hal_vocoder_t.lend)
 bool radio_ysf_vw_can(void)
 {
-	return board.vocoder != NULL && board.vocoder->lend != NULL;
+	return (RADIO_AIR_VW_OWN && radio_air_voice_modem()) || (board.vocoder != NULL && board.vocoder->lend != NULL);
 }
 
 // ── Who we are on air ──
@@ -207,6 +208,18 @@ static void *vw_mem(void)
 {
 	size_t len = 0;
 	void *m = board.vocoder != NULL && board.vocoder->lend != NULL ? board.vocoder->lend(&len) : NULL;
+#if RADIO_AIR_VW_OWN
+	if (m == NULL && radio_air_voice_modem()) {
+		radio_air_vw_mem_t *b = radio_air_engine_get(sizeof(radio_air_vw_mem_t));
+
+		if (b == NULL)
+			return NULL;
+#if RFOUNDRY_NO_PCM
+		radio_imbe_pcm_block(b->pcm);
+#endif
+		return &b->voice;
+	}
+#endif
 
 	return m != NULL && len >= sizeof(imbe_voice_mem_t) && ((uintptr_t)m & 7u) == 0 ? m : NULL;
 }
@@ -342,10 +355,21 @@ static bool v_tx(uint8_t *v, void *ctx)
 	return path == PATH_VW ? imbeVoiceTxNext(v) : radio_air_voice_tx_next(v);
 }
 
+// VW's transmission is on the modem stream's microphone (radio_imbe.h), from before key-up to after tx_off
+static bool vw_mic;
+
+static void vw_mic_set(bool on)
+{
+	if (vw_mic != on) {
+		vw_mic = on;
+		radio_imbe_pcm_tx(on);
+	}
+}
+
 static void voice_tx(bool on)
 {
 	if (path == PATH_VW) {
-		imbeVoiceTx(on);
+		radio_imbe_tx(on, 0);
 		// A room command's modem encoder runs whatever the path (ysf_tx_prepare)
 		if (!on && radio_air_voice_modem())
 			radio_air_voice_tx(false);
@@ -504,6 +528,7 @@ void radio_ysf_end(void)
 	wx_state.rooms = 0;	// the list lived in the engine
 	wx_seq++;
 	ysf_engine_end(eng);	// the provider calls nothing after its close
+	vw_mic_set(false);
 	path_feeding = false;
 	(void)path_set(PATH_NONE, 0);
 	eng = NULL;
@@ -678,8 +703,9 @@ static bool ysf_tx_prepare(void)
 
 		wx_cmd = YSF_WX_NONE;
 		// A baseband that carries the voice may take a soft modem's samples only while its encoder runs (its record
-		// path): started for a room command too, its frames never read. tx_clear and tx_abort end it
-		if (radio_air_voice_modem() && !radio_air_voice_tx(true))
+		// path): started for a room command too, its frames never read. tx_clear and tx_abort end it. It can't run beside
+		// the PCM stream, which a VW call leaves open
+		if (radio_air_voice_modem() && (!path_set(PATH_DN, PATH_PTT_MS) || !radio_air_voice_tx(true)))
 			return false;
 		if (!ysf_engine_tx_prepare_data(eng, wx_buf, wx_len)) {
 			if (radio_air_voice_modem())
@@ -709,6 +735,8 @@ static bool ysf_tx_prepare(void)
 	if (!ysf_engine_tx_prepare(eng))
 		return false;
 	voice_tx(true);
+	if (path == PATH_VW)
+		vw_mic_set(true);
 	return true;
 }
 
@@ -747,6 +775,7 @@ static void ysf_tx_clear(void)
 	if (eng != NULL) {
 		voice_tx(false);
 		ysf_engine_tx_clear(eng);
+		vw_mic_set(false);	// the engine is off the air: the board's tx_off has run
 	}
 }
 

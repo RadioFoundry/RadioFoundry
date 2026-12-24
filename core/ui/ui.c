@@ -10,9 +10,11 @@
 // four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
 // sends them to the radio directly).
 #include "board.h"
+#include "app/image_stamp.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include "ui.h"
 #include "ui_app.h"
 #include "ui_screens.h"
@@ -169,10 +171,10 @@ static void ui_task(void *arg)
 		ui_svc_boot_text(line1, line2);
 		// the release name when this is one (v26.11), else the commit
 		gfx_frame_begin();
-		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+		ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 		gfx_flush();
 	}
-	ui_app_init();
+	ui_app_init(&view);
 	rested = hal_millis();
 	gfx_set_rest(ui_rest);
 	set_backlight(backlight_wake());
@@ -250,17 +252,22 @@ static void ui_task(void *arg)
 	}
 }
 
-void ui_boot_splash(void)
+void ui_boot_message(const char *line1, const char *line2)
 {
 	if (!gfx_init(board.display))
 		return;
 	ui_layout_init();
 	gfx_frame_begin();
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, "", "");
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 	gfx_flush();
+}
+
+void ui_boot_splash(void)
+{
+	ui_boot_message("", "");
 }
 
 void ui_start(void)
 {
-	xTaskCreate(ui_task, "ui", UI_TASK_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
+	RTOS_TASK(ui_task, "ui", UI_TASK_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
 }

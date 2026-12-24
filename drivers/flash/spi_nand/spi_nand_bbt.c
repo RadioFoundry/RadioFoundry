@@ -107,3 +107,21 @@ bool spi_nand_bbt_map_at(spi_nand_bbt_read_fn read, void *ctx, uint32_t slot, ui
 	*physical = (block << SPI_NAND_BBT_BLOCK_BITS) | (addr & (SPI_NAND_BBT_BLOCK_SIZE - 1u));
 	return true;
 }
+
+bool spi_nand_bbt_reserved_at(spi_nand_bbt_read_fn read, void *ctx, uint32_t slot, uint32_t block, bool *reserved)
+{
+	uint32_t base = slot * SPI_NAND_BBT_COPY_STEP;
+	uint8_t count;
+	*reserved = false;
+	if (!read(ctx, base + OFF_COUNT, &count, sizeof count) || count > SPI_NAND_BBT_MAX_ENTRIES) {
+		return false;
+	}
+	for (uint16_t i = 0; i < count && !*reserved; i++) {
+		uint8_t e[2], r[2];
+		if (!read(ctx, base + 2u * i, e, sizeof e) || !read(ctx, base + OFF_REPLACED + 2u * i, r, sizeof r)) {
+			return false;
+		}
+		*reserved = rd16(e) == block || rd16(r) == block;
+	}
+	return true;
+}

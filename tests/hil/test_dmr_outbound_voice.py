@@ -25,12 +25,10 @@ on an outbound refuses the job (`unsupported`), which is a skip.
 | monitor_toggle | a 7 s call on TS1 and one on TS2; the radio turns digital monitor on and off mid-call | the rest of the TS1 call, never ended or joined again; never TS2's talker |
 | monitor_off_other_cc | a 7 s call on TS1, heard with digital monitor on a channel of another color code; the radio turns digital monitor off mid-call | the call ends at once (no end by sync loss or fade), never joined again |
 
-Needs --outbound-mhz (or outbound_mhz in the rig's file) and a duplex DMR channel receiving it (retune: also a DMR
-channel on --dmr-freq, another frequency); --dmr-cc is the
-channel's color code (the radio's own is read from the channel when it shows one). A radio with only a simplex DMR
-channel on it gets that channel's TX moved to --split-tx-mhz for the test (--allow-codeplug-write; restored after),
-as test_dmr_repeater_slots does. Every call goes to the channel's
-talk group (its contact), which the radio always listens to; on a channel whose contact is a private call, to --dmr-tg.
+Needs --outbound-mhz and --split-tx-mhz (or outbound_mhz, split_tx_mhz in the rig's file): the radio listens on the HIL
+zone's duplex DMR channel, receiving the outbound and transmitting on --split-tx-mhz (retune: also the HIL zone's DMR
+channel on --dmr-freq, another frequency); --dmr-cc is the channel's color code. Every call goes to the channel's
+talk group, which the radio always listens to.
 A call to a group the channel doesn't listen to is heard but never played: no voice counted, never the last call."""
 import json
 import time
@@ -112,7 +110,7 @@ def _hear_all(radio, on):
     return was
 
 
-def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, expect_up=True, monitor=False):
+def _run(radio, bench, pytestconfig, calls, radio_ts, cc_offset=0, expect_up=True, monitor=False):
     """The calls on the outbound, with the radio on timeslot radio_ts; returns (radio deltas, radio view after, the
     board's records)."""
     if "DMR" not in radio.features():
@@ -120,7 +118,7 @@ def _run(radio, bench, pytestconfig, backup_dir, calls, radio_ts, cc_offset=0, e
     freq = rig(pytestconfig, "outbound-mhz", "the repeater outbound the bench board sends on:")
     _speech(pytestconfig, calls)
     radio.go_home()
-    with duplex_channel(radio, pytestconfig, backup_dir, freq):
+    with duplex_channel(radio, freq):
         return _run_on(radio, bench, freq, *_setup(radio, pytestconfig, freq), calls, radio_ts, cc_offset, expect_up,
                        monitor)
 
@@ -244,7 +242,8 @@ def _heard(d, view, slot, ts, calls, late=False):
         assert d["call.rx_voice_bursts"] >= sent - 6, f"{d['call.rx_voice_bursts']} of {sent} voice bursts: {d}"
 
 
-MARKS = [pytest.mark.feature("dmr_voice"), pytest.mark.rf, pytest.mark.bench_service, pytest.mark.bench_modem]
+MARKS = [pytest.mark.feature("dmr_voice"), pytest.mark.rf, pytest.mark.bench_service, pytest.mark.bench_modem,
+         pytest.mark.hil_channels("dmr_duplex")]
 
 
 def _marked(f):
@@ -256,73 +255,73 @@ def _marked(f):
 @_marked
 @pytest.mark.parametrize("ts", [1, 2])
 @pytest.mark.parametrize("slot", [1, 2])
-def test_outbound_voice_alone(radio, sdr_bench, pytestconfig, backup_dir, slot, ts):
+def test_outbound_voice_alone(radio, sdr_bench, pytestconfig, slot, ts):
     calls = [_call(slot, LEAD_S)]
-    d, view, recs = _run(radio, sdr_bench, pytestconfig, backup_dir, calls, ts)
+    d, view, recs = _run(radio, sdr_bench, pytestconfig, calls, ts)
     _board_calls(recs, calls)
     _heard(d, view, slot, ts, calls)
 
 
 @_marked
 @pytest.mark.parametrize("ts", [1, 2])
-def test_outbound_voice_both_slots(radio, sdr_bench, pytestconfig, backup_dir, ts):
+def test_outbound_voice_both_slots(radio, sdr_bench, pytestconfig, ts):
     calls = [_call(1, LEAD_S, 4), _call(2, LEAD_S, 4)]
-    d, view, recs = _run(radio, sdr_bench, pytestconfig, backup_dir, calls, ts)
+    d, view, recs = _run(radio, sdr_bench, pytestconfig, calls, ts)
     _board_calls(recs, calls)
     _heard(d, view, ts, ts, calls)
 
 
 @_marked
 @pytest.mark.parametrize("ts", [1, 2])
-def test_outbound_voice_slot2_mid_call(radio, sdr_bench, pytestconfig, backup_dir, ts):
+def test_outbound_voice_slot2_mid_call(radio, sdr_bench, pytestconfig, ts):
     """TS2 starts 1.5 s into a TS1 call: the slot already carrying a call doesn't disturb the new one."""
     calls = [_call(1, LEAD_S, 6), _call(2, LEAD_S + 1.5, 3)]
-    d, view, recs = _run(radio, sdr_bench, pytestconfig, backup_dir, calls, ts)
+    d, view, recs = _run(radio, sdr_bench, pytestconfig, calls, ts)
     _board_calls(recs, calls)
     _heard(d, view, ts, ts, calls)
 
 
 @_marked
 @pytest.mark.parametrize("late", [0, 3, 5])
-def test_outbound_voice_late_entry(radio, sdr_bench, pytestconfig, backup_dir, late):
+def test_outbound_voice_late_entry(radio, sdr_bench, pytestconfig, late):
     """No headers, the first burst the receiver gets is A..F (late 0-5): the call is taken from the embedded LC,
     on the slot of each parity so both are covered."""
     slot = 1 + late % 2
     calls = [_call(slot, LEAD_S, 6, headers=0, late=late)]
-    d, view, recs = _run(radio, sdr_bench, pytestconfig, backup_dir, calls, slot)
+    d, view, recs = _run(radio, sdr_bench, pytestconfig, calls, slot)
     _board_calls(recs, calls)
     _heard(d, view, slot, slot, calls, late=True)
 
 
 @_marked
 @pytest.mark.parametrize("ts", [1, 2])
-def test_outbound_voice_late_entry_beside_call(radio, sdr_bench, pytestconfig, backup_dir, ts):
+def test_outbound_voice_late_entry_beside_call(radio, sdr_bench, pytestconfig, ts):
     """A headerless call beside another caller must acquire only its own slot's embedded LC (#495)."""
     calls = [_call(3 - ts, LEAD_S, 10), _call(ts, LEAD_S + 0.72, 8, headers=0, late=0)]
-    d, view, recs = _run(radio, sdr_bench, pytestconfig, backup_dir, calls, ts)
+    d, view, recs = _run(radio, sdr_bench, pytestconfig, calls, ts)
     _board_calls(recs, calls)
     _heard(d, view, ts, ts, calls, late=True)
 
 
 @_marked
-def test_outbound_voice_wrong_cc(radio, sdr_bench, pytestconfig, backup_dir):
+def test_outbound_voice_wrong_cc(radio, sdr_bench, pytestconfig):
     """The outbound's color code isn't the channel's: the radio doesn't hear the repeater's calls."""
     calls = [_call(1, LEAD_S)]
-    d, view, recs = _run(radio, sdr_bench, pytestconfig, backup_dir, calls, 1, cc_offset=1, expect_up=False)
+    d, view, recs = _run(radio, sdr_bench, pytestconfig, calls, 1, cc_offset=1, expect_up=False)
     assert d["call.rx_calls"] == 0, f"the radio showed a call sent with another color code: {d}"
 
 
 @_marked
-def test_outbound_voice_wrong_cc_monitor(radio, sdr_bench, pytestconfig, backup_dir):
+def test_outbound_voice_wrong_cc_monitor(radio, sdr_bench, pytestconfig):
     """Digital monitor hears the foreign outbound but doesn't qualify it for TX."""
     calls = [_call(1, LEAD_S)]
-    d, view, recs = _run(radio, sdr_bench, pytestconfig, backup_dir, calls, 1, cc_offset=1, expect_up=False,
+    d, view, recs = _run(radio, sdr_bench, pytestconfig, calls, 1, cc_offset=1, expect_up=False,
                          monitor=True)
     _board_calls(recs, calls)
     _heard(d, view, 1, 1, calls)
 
 
-def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=None, monitor=False, extra=(),
+def _run_change(radio, bench, pytestconfig, radio_ts, change, leave=None, monitor=False, extra=(),
                 listened_only=False):
     """One long call on TS1 of the outbound, and the calls in extra beside it. leave(radio), when given, runs once the
     radio hears the outbound, before the call; change(radio, home, mark) runs CHANGE_S into the call (home() selects
@@ -334,15 +333,15 @@ def _run_change(radio, bench, pytestconfig, backup_dir, radio_ts, change, leave=
         skip("not_built", "built without DMR")
     freq = rig(pytestconfig, "outbound-mhz", "the repeater outbound the bench board sends on:")
     radio.go_home()
-    with duplex_channel(radio, pytestconfig, backup_dir, freq):
+    with duplex_channel(radio, freq):
         cc, tg, listened = _setup(radio, pytestconfig, freq)
         if listened_only and not listened:
             skip("state", "the channel doesn't list the outbound's group, so the test needs digital monitor on")
         number = radio.core()["channel_number"]
 
         def home():
-            radio.find_channel(round(freq * 1e6), "dmr", duplex=True)
-            assert radio.core()["channel_number"] == number, "another duplex channel receives the outbound"
+            radio.hil_channel("dmr_duplex")
+            assert radio.core()["channel_number"] == number, "not back on the HIL duplex channel"
             if radio.view(["dmr"]).get("dmr.ts") != "1":      # a channel change drops the temporary timeslot
                 radio.link.dmr_fields(ts=1)
 
@@ -417,14 +416,15 @@ def _other_channel(pytestconfig):
 
 
 @_marked
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.parametrize("how", ["onto", "away_back"])
-def test_outbound_voice_retune(radio, sdr_bench, pytestconfig, backup_dir, how):
+def test_outbound_voice_retune(radio, sdr_bench, pytestconfig, how):
     """A channel change mid-call (issue 1759): onto the outbound's channel from --dmr-freq's, or from the outbound's
     to --dmr-freq's and back 1.5 s later. The call goes on, so the radio joins it from the embedded LC."""
-    other = _other_channel(pytestconfig)
+    _other_channel(pytestconfig)
 
     def away(radio):
-        radio.find_channel(other, "dmr")
+        radio.hil_channel("dmr")
 
     def change(radio, home, mark):
         if how == "away_back":
@@ -433,7 +433,7 @@ def test_outbound_voice_retune(radio, sdr_bench, pytestconfig, backup_dir, how):
         mark()
         home()
 
-    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change,
+    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1, change,
                                                leave=away if how == "onto" else None)
     _board_calls(recs, calls)
     _rejoined(d, joined, left)
@@ -441,7 +441,7 @@ def test_outbound_voice_retune(radio, sdr_bench, pytestconfig, backup_dir, how):
 
 @_marked
 @pytest.mark.parametrize("how", ["back", "onto"])
-def test_outbound_voice_slot_change(radio, sdr_bench, pytestconfig, backup_dir, how):
+def test_outbound_voice_slot_change(radio, sdr_bench, pytestconfig, how):
     """A slot change mid-call (issues 369, 1759): TS1 to TS2 and back 1.5 s later, or from TS2 to TS1, during a TS1
     call. The core ends its call on each change, so the radio joins the TS1 call again from the embedded LC."""
     def change(radio, home, mark):
@@ -451,14 +451,14 @@ def test_outbound_voice_slot_change(radio, sdr_bench, pytestconfig, backup_dir, 
         mark()
         radio.link.dmr_fields(ts=1)
 
-    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1 if how == "back" else 2,
+    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1 if how == "back" else 2,
                                                change)
     _board_calls(recs, calls)
     _rejoined(d, joined, left)
 
 
 @_marked
-def test_outbound_voice_slot_change_other_call(radio, sdr_bench, pytestconfig, backup_dir):
+def test_outbound_voice_slot_change_other_call(radio, sdr_bench, pytestconfig):
     """A slot change mid-call onto another call: a TS1 call, and one with no headers on TS2 0.72 s later. The radio
     changes from TS1 to TS2 mid-call and joins TS2's call from TS2's own embedded LC: never shown under TS1's talker,
     which the chip's LC register may still hold at the change."""
@@ -485,7 +485,7 @@ def test_outbound_voice_slot_change_other_call(radio, sdr_bench, pytestconfig, b
             time.sleep(0.2)
 
     other = _call(2, LEAD_S + 0.72, LONG_SF - 2, headers=0, late=0)
-    d, _, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, extra=[other],
+    d, _, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1, change, extra=[other],
                                                listened_only=True)
     _board_calls(recs, calls)
     print(f"call.src after the change: {shown}")
@@ -496,7 +496,7 @@ def test_outbound_voice_slot_change_other_call(radio, sdr_bench, pytestconfig, b
 
 
 @_marked
-def test_outbound_voice_monitor_slot_change(radio, sdr_bench, pytestconfig, backup_dir):
+def test_outbound_voice_monitor_slot_change(radio, sdr_bench, pytestconfig):
     """The slot change and back with digital monitor on: the radio hears both slots, the core still ends its call on
     the change, and the modem's slot lock stays open, so the core tells the modem itself (rx_call_ended)."""
     def change(radio, home, mark):
@@ -505,13 +505,13 @@ def test_outbound_voice_monitor_slot_change(radio, sdr_bench, pytestconfig, back
         mark()
         radio.link.dmr_fields(ts=1)
 
-    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, monitor=True)
+    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1, change, monitor=True)
     _board_calls(recs, calls)
     _rejoined(d, joined, left)
 
 
 @_marked
-def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_dir):
+def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig):
     """Digital monitor on and off again mid-call, with a call on each slot: only the filters and the modem's slot lock
     change, on the same color code, so the receiver keeps its sync, the core its call and the modem its reception. No
     new call or late entry, the rest of the TS1 call plays, and the radio never shows TS2's talker as the call (an LC
@@ -531,7 +531,7 @@ def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_di
         look(radio, 4)
 
     other = _call(2, LEAD_S + 0.5, LONG_SF - 2)
-    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, extra=[other],
+    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1, change, extra=[other],
                                                listened_only=True)
     _board_calls(recs, calls)
     print(f"call.src during and after the toggle: {shown}")
@@ -541,7 +541,7 @@ def test_outbound_voice_monitor_toggle(radio, sdr_bench, pytestconfig, backup_di
 
 
 @_marked
-def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig, backup_dir):
+def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig):
     """Digital monitor off mid-call while the call heard is in another color code than the channel's: the code filter
     now drops that call, so the radio ends the call at the change, not seconds later by a sync loss or fade, and
     doesn't join the call again. The channel takes the next color code (a temporary change) once the radio hears the
@@ -557,7 +557,7 @@ def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig, bac
         _hear_all(radio, False)
         time.sleep(1.0)
 
-    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, backup_dir, 1, change, leave=other_cc,
+    d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1, change, leave=other_cc,
                                                monitor=True)
     _board_calls(recs, calls)
     assert shown == [str(SRC[1])], f"the radio didn't hear the call in the other color code: {shown}"

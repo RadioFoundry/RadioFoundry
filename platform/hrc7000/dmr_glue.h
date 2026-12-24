@@ -13,6 +13,7 @@
 #include "modem/hrc7000/hrc7000.h"
 #include "dmr_rfburst.h"
 #if CONFIG_AIR
+#include "hal_air.h"
 #include "hal_baseband.h"
 #endif
 
@@ -41,6 +42,10 @@ typedef struct {
 #if CONFIG_AIR
 	// The board's receive copy (HRC_BASEBAND: its measured band and rx_eq), board.baseband too; NULL: hrc_baseband
 	const hal_baseband_t *copy;
+	// Optional RF receive filter selection at session open and close (NULL). The raw tap uses the DMR filter.
+	void (*rx_profile)(const air_profile_t *profile);
+	// The transmit sample path for a profile on the channel being keyed (hrc7000_air_t.tx_path); BOARD_AIR_PCM_TX
+	const hal_baseband_t *(*tx_path)(const air_profile_t *profile);
 #endif
 } hrc_dmr_board_t;
 
@@ -62,8 +67,6 @@ bool hrc_dmr_fm_rx_hook(void (*fn)(void));
 extern const hal_dmr_modem_t hrc_dmr;
 
 #if CONFIG_AIR
-#include "hal_air.h"
-#include "hal_baseband.h"
 #include "modem/hrc7000/hrc7000_air.h"
 // The air interface provider and the receive tap (modem-hrc7000.md 10): board.air and board.baseband. Each needs the
 // radio in DMR (set_mode) and takes the chip from the slot engine until close / rx_stop

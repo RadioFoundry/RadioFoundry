@@ -121,6 +121,10 @@ void d578uv_rx_raw(uint16_t *rssi, uint16_t *noise, bool *signal);
 #ifndef D578UV_RF_WX
 #define D578UV_RF_WX		0
 #endif
+// The radio's processor is the AT32F43x (the d578uva board.mk), whatever RF drivers are built
+#ifndef D578UV_AT32
+#define D578UV_AT32		0
+#endif
 #if D578UV_RF_WX
 #define D578UV_CHIP_NONE	0u	// nothing answered
 #define D578UV_CHIP_QA		1u
@@ -132,6 +136,11 @@ uint8_t d578uv_chip_kind(uint8_t chip);	// chip 0..3, as the probe found it (D57
 void d578uv_mic_led(uint8_t which, bool on);
 void d578uv_status_led(uint8_t which, bool on);	// the face's status LED (radio_d578uv.c)
 void d578uv_side_b_state(bool *busy, bool *audio);
+// The model's name as the update mode gives it ("" when none was found) and a side's first IF (radio_d578uv.c), for the
+// diagnostics and the support info; the line both show: "578UV2A IF 49.95/46.35"
+const char *d578uv_model_name(void);
+uint32_t d578uv_if_hz(uint8_t side);
+void d578uv_model_line(char *buf, uint8_t len);
 // Diagnostics page lines (diag_d578uv.c)
 bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len);
 // The band split: the UHF path from here up
@@ -172,30 +181,16 @@ bool d578uv_a_wx(void);		// side A's transceiver is a WX4818N (radio_d578uv.c)
 #define D578UV_NAND_IDDB_FIRST		1792u
 #define D578UV_NAND_IDDB_BLOCKS		224u
 #define D578UV_NAND_IDDB_LOGICAL	192u	// logical blocks: 24 MB
+// The FOTA image's range (CONFIG_FOTA), in 7.75 MB the radio's own data doesn't use at 0x00820000 (blocks 65-126; "Initialize
+// radio" doesn't reach it): 48 logical blocks hold the largest application below the FOTA area (board.mk, 2896 KB)
+// and the running one's copy, with 12 spares
+#define D578UV_NAND_FOTA_FIRST		65u
+#define D578UV_NAND_FOTA_BLOCKS		60u
+#define D578UV_NAND_FOTA_LOGICAL	48u
+// Probe the chip and hand drivers/flash/nand_store its ranges. The reads, the lock and the core's storage
+// (board.flash = nand_store_flash, mounted by core/app after the boot splash) are the shared driver's
+#include "flash/nand_store/nand_store.h"
 bool d578uv_nand_init(void);
-bool d578uv_nand_ready(void);
-uint16_t d578uv_nand_id(void);		// manufacturer << 8 | device, 0 if nothing answered
-bool d578uv_nand_read(uint32_t addr, void *buf, uint32_t len);
-// The same with a page whose ECC failed passed on (spi_nand_read_any): the factory calibration's first page reads so
-bool d578uv_nand_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
-// Factory data (calibration among it) at its own address, through the bad-block table (spi-nand-bbt.md) when there
-// is one, its own address otherwise; false only when len spans more than one 128 KB block, or the table maps this
-// address to something invalid
-bool d578uv_nand_read_factory(uint32_t addr, void *buf, uint32_t len);
-bool d578uv_nand_read_factory_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
-// The NAND's mutex (recursive): taken by every function here, and by the storage around each whole operation
-void d578uv_nand_lock(void);
-void d578uv_nand_unlock(void);
-#if CONFIG_NAND_STORAGE
-#include "flash/nand_sectors/nand_sectors.h"
-#include "hal_flash.h"
-extern const nand_dev_t d578uv_nand_dev;	// the sectors' range
-extern const nand_dev_t d578uv_nand_iddb_dev;	// the ID database's range (drivers/flash/nand_blocks)
-extern hal_flash_t d578uv_flash;		// flash_d578uv.c
-bool d578uv_flash_init(void);
-#include "flash/nand_blocks/nand_blocks.h"
-void d578uv_flash_ext_stats(nand_blocks_stats_t *st);	// the ID database's range
-#endif
 
 // --- Bluetooth (bt_d578uv.c, drivers/bluetooth), with CONFIG_BT. Input task ---
 #if CONFIG_BT

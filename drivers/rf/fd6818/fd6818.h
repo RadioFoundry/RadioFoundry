@@ -71,6 +71,11 @@ typedef struct {
 	// word everywhere and fd6818_noise
 	const fd6818_rx_band_t *rx_band;
 	uint8_t rx_band_n;
+	// Receive in a P25 or NXDN session (fd6818_set_air): 0x43 for P25 Phase 1 (C4FM) and for the others, 0 = bw_dmr,
+	// and the words that replace the DMR table's while it lasts (FD6818_AIR_WORDS at most, not 0x30 or 0x43)
+	uint16_t bw_c4fm, bw_air;
+	const fd6818_regval_t *air;
+	uint8_t air_n;
 } fd6818_variant_t;
 
 extern const fd6818_variant_t fd6818_variant_default;
@@ -89,6 +94,10 @@ typedef struct {
 	uint16_t prev;
 } fd6818_agc_t;
 
+// What the modem receives in DMR mode: DMR, or a P25 or NXDN session on the same set-up
+typedef enum { FD6818_AIR_OFF, FD6818_AIR_C4FM, FD6818_AIR_OTHER } fd6818_air_t;
+#define FD6818_AIR_WORDS	5u
+
 typedef struct {
 	rfbus_t *bus;
 	const fd6818_variant_t *variant;
@@ -97,6 +106,10 @@ typedef struct {
 	uint16_t state;		// last 0x30 value
 	uint16_t r24;		// 0x24 as it was before FM transmit cleared it, written back at the next RX state
 	bool r24_held;		// 0x24 is cleared and r24 holds the receive word
+#if CONFIG_AIR
+	uint8_t air;		// fd6818_air_t in force
+	uint16_t air_saved[FD6818_AIR_WORDS];	// the variant's air words' registers before it
+#endif
 #if CONFIG_AM_RX
 	bool am;		// the AM set-up is on (fd6818_set_am)
 	uint8_t am_noise_off;	// fd6818_am_noise's offset, from the variant's 0x4F
@@ -174,15 +187,7 @@ static inline uint16_t fd6818_rssi_raw(uint16_t r67) { return (uint16_t)((r67 & 
 // RSSI in dBm: reg 0x67 bits 8:0 / 2 - 160 (programming guide, squelch section; reg 0x2C's external LNA gain is
 // already taken off by the chip)
 static inline int16_t fd6818_rssi_dbm(uint16_t r67) { return (int16_t)((int16_t)fd6818_rssi_raw(r67) - 160); }
-// A board's RSSI correction: the guide's formula reads 20-40 dB high behind a radio's front end, by an amount that
-// changes with frequency (hardware-dm1801pro.md 5.4). Points by frequency, sorted, one band after the other
-typedef struct {
-	uint16_t mhz;
-	int8_t db;	// added to fd6818_rssi_dbm
-} fd6818_rssi_cal_t;
-// The correction at hz: linear between the points of its band (a gap over 100 MHz between two points splits the
-// bands), the nearest point's value outside them; 0 with no table
-int8_t fd6818_rssi_cal_db(const fd6818_rssi_cal_t *t, uint8_t n, uint32_t hz);
+// A board corrects it by frequency (rf/rssi_cal): the guide's formula reads 20-40 dB high behind a radio's front end
 // Noise for the core's squelch (hal_radio_t status, larger = more noise): reg 0x65 bits 7:0 plus an offset. Without a
 // signal the raw value reads 43-63 (UHF 43-51 on most channels, VHF and 420 MHz 57-63), and a strong carrier reads 8
 // (on the SDR bench). The core's levels open below 64 (loosest) down to 40 (tightest), so the raw floor
@@ -238,6 +243,11 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode);
 // Mute (0x30 = idle), band select, frequency (8.3 order). The state stays idle: set_state next
 void fd6818_set_freq(fd6818_t *dev, uint32_t hz);
 void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg);
+// The variant's receive words for a session (after fd6818_set_mode(DMR)), or the DMR table's back. The caller writes
+// 0x43 (fd6818_dmr_bw). fd6818_set_mode ends it first
+void fd6818_set_air(fd6818_t *dev, fd6818_air_t air);
+// 0x43 for DMR mode receive with the session in force. Transmit keeps the variant's bw_dmr
+uint16_t fd6818_dmr_bw(const fd6818_t *dev);
 // The variant's receive gain word at hz (10 Hz units); false where it has no table. A pure function of the two
 bool fd6818_rx_gain_word(const fd6818_variant_t *v, uint32_t freq_10hz, uint16_t *word);
 // The variant's band row at hz (10 Hz units); NULL where it has no table

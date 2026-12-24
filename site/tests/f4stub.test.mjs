@@ -14,12 +14,13 @@ import { join } from "node:path";
 
 import { crc32, equal, fromHex, toHex } from "../static/js/flasher/bytes.js";
 import { FakeRadio, simulation, randomBytes, rng } from "../static/js/flasher/fake.js";
-import { F4Stub, f4Image, f4StubHeader, gd32Sectors, at32Sectors, HDR, APP_BASE, GD32_MAGIC, AT32_MAGIC, MEM_SPI, OP, TARGETS, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
+import { F4Stub, f4Image, f4StubHeader, gd32Sectors, at32Sectors, HDR, APP_BASE, GD32_MAGIC, AT32_MAGIC, MEM_SPI, OP, GFX, SCREEN_FACTORY, gfxText, TARGETS, registerShort, withCodec } from "../static/js/flasher/f4stub.js";
 import { codecSegments, describedCodec, readCodec } from "../static/js/flasher/codecsave.js";
 import { OK, Stub, StubError, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
-import { CableError, Link, probe } from "../static/js/flasher/link.js";
+import { CableError, Link, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { readRadio } from "../static/js/flasher/backup.js";
 import { f4LoaderReader } from "../static/js/flasher/readers.js";
+import { openPage } from "./flasherpage.mjs";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -107,7 +108,7 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	assert.ok(r.written >= 3);
 	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
 	assert.ok(!s.mayBeIncomplete(), "the commit word written and verified: complete again");
-	assert.equal(s.planned, null, "a committed install leaves no plan for the next one");
+	assert.equal(s.planned.size, 0, "a committed install leaves no plan for the next one");
 	assert.ok(at(radio, APP_BASE + 0x48000, 0x1000).every((b) => b === 0xFF), "the old image's tail is gone");
 	assert.deepEqual(sim.codecSegments.map(([a, d]) => crc32(at(radio, a, d.length))), codecBefore);
 	await s.resetChip();
@@ -116,6 +117,13 @@ test("DM-1701 install: sector 3 erased first and committed last, codec sectors u
 	// the same image again: nothing written
 	const s2 = await enter(radio);
 	assert.deepEqual(await s2.writeImage(owned, segs), { written: 0, same: r.written + r.same });
+});
+
+test("DRAW: a board without a BL2 draws nothing", async () => {
+	const { radio } = await running();
+	const s = await enter(radio);
+	await s.writeImage(fb.f4stub.boards.dm1701.owned, [[APP_BASE, app(2, 0x48000)]]);
+	assert.deepEqual(radio.draws, []);
 });
 
 test("MD-380: sectors 3-10 are the application's, the codec sector stays as it is", async () => {
@@ -229,6 +237,93 @@ test("the link check before the first erase: a damaged frame stops the install w
 	assert.equal(radio.programs, 0);
 });
 
+// The radio's own USB port as a browser on macOS has it (f4stub.js PIECE): the port's input queue holds 1024 bytes, every
+// 0xFF takes two, and what a reply has past that is lost
+function ownUsb(s, sent = []) {
+	const stream = s.s, write = stream.write.bind(stream);
+	stream.port = { getInfo: () => ({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }) };
+	s.readExact = async (n) => stream.take(n);	// a reply cut short is known at once, without its time
+	s.drain = async () => { stream.clear(); return true; };
+	stream.write = async (f) => {
+		stream.clear();
+		await write(f);
+		sent.push(f[1]);
+		let k = 0;
+		for (let room = 1024; k < stream.buf.length && (room -= stream.buf[k] === 0xFF ? 2 : 1) >= 0;) k++;
+		stream.buf = stream.buf.slice(0, k);
+	};
+	return sent;
+}
+
+test("the radio's own USB port in a browser that cuts long replies: the install and every read go through in short ones", async () => {
+	const owned = fb.f4stub.boards.dm1701.owned, segs = [[APP_BASE, app(6, 0x48000)]];
+	const { radio } = await running("dm1701");
+	radio.flash.fill(0xFF, 0x4000, 0x6000);	// blank space in the bootloader, which takes the most room
+	let s = await enter(radio), sent = ownUsb(s);
+	await s.checkLink();
+	assert.ok(!sent.includes(OP.READ), "the link check asks for no long reply");
+	await keepWriting(s, () => s.writeImage(owned, segs));
+	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
+	s = await reattach(radio, "dm1701");
+	await s.configure();
+	sent = ownUsb(s);
+	// a backup starts with READ, and changes to short replies at the first one cut
+	sent.length = 0;
+	assert.ok(equal(await s.readFlash(0x08000000, 0x10000), radio.flash.subarray(0, 0x10000)));
+	assert.equal(sent.filter((op) => op === OP.READ).length, 1, "one READ");
+	sent.length = 0;
+	await s.readFlash(0x08000000, 0x1000);
+	assert.ok(!sent.includes(OP.READ), "none later");
+});
+
+test("the link check on the radio's own USB port: replies that never come whole stop the install, with nothing erased", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	ownUsb(s);
+	const write = s.s.write, before = radio.flash.slice();
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK && s.s.buf.length > 400) s.s.buf = s.s.buf.slice(0, 300);
+	};
+	await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === "unreliable_usb" && /nothing was erased or written/.test(e.message));
+	assert.ok(equal(radio.flash, before), "the radio's flash is as it was");
+});
+
+test("the link check on the radio's own USB port: a second lost reply stops the install, with nothing erased", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	ownUsb(s);
+	const write = s.s.write, before = radio.flash.slice();
+	let peeks = 0;
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK && peeks++ % 2 === 0) s.s.clear();
+	};
+	await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === "unreliable_usb");
+	assert.ok(equal(radio.flash, before), "the radio's flash is as it was");
+	assert.ok(peeks < 10, `${peeks} PEEKs`);
+});
+
+test("a read of the internal flash in short replies goes on after the radio was silent for a while", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	ownUsb(s);
+	const write = s.s.write;
+	let peeks = 0;
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK && ++peeks >= 20 && peeks < 30) s.s.clear();
+	};
+	assert.ok(equal(await s.readFlash(0x08000000, 0x10000), radio.flash.subarray(0, 0x10000)));
+	assert.ok(peeks > 30);
+	// and stops at a radio that stays silent
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK) s.s.clear();
+	};
+	await assert.rejects(s.readFlash(0x08000000, 0x1000), /no clean read after/);
+});
+
 test("a drop past the first erase: the same install carries on through the loader, commit word last", async () => {
 	const { radio } = await running("dm1701", { cutAfter: 30 });
 	radio.cutOnce = true;
@@ -329,6 +424,26 @@ test("a reload after a stop: RadioFoundry silent, the loader taken over, the cod
 	assert.equal(p?.codec, sim.board.codec.id, "RadioFoundry runs again and reports its codec");
 });
 
+test("VERSION: an off= too long for the reply is asked for with the build's keys alone", async () => {
+	const FULL = "board=dm1701\npreset=custom\n", BUILD = "start=es\npreset=custom\noff=A,B\n";
+	const run = async (first, second) => {
+		const asked = [];
+		const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+			async write(d) {
+				const [f] = parseFrames(d), text = f.payload.length ? second : first;
+				asked.push([...f.payload]);
+				if (text !== null) s.buf = frame(0x82, f.seq, new Uint8Array([0, ...new TextEncoder().encode(text)]));
+			}, async close() {} };
+		return [await new Link(s, { timeout: 50 }).version(), asked];
+	};
+	const v = { board: "dm1701", preset: "custom" };
+	assert.deepEqual(await run(FULL, BUILD), [{ ...v, start: "es", off: "A,B" }, [[], [1]]]);
+	assert.deepEqual(await run(FULL, FULL), [v, [[], [1]]]);	// older firmware: the same reply again
+	assert.deepEqual(await run(FULL, null), [v, [[], [1]]]);	// no answer: what the first reply said
+	assert.deepEqual(await run(FULL + "off=\n", null), [{ ...v, off: "" }, [[]]]);	// complete: not asked again
+	assert.deepEqual(await run("board=dm1701\n", null), [{ board: "dm1701" }, [[]]]);	// from before preset=
+});
+
 test("a reload finds no loader where none runs, and refuses one left running for another radio", async () => {
 	const { radio } = await running("dm1701");
 	assert.equal(await F4Stub.leftRunning(radio.serialStream(), { log: quiet, board: boards.dm1701 }), null, "RadioFoundry itself: no loader");
@@ -338,6 +453,28 @@ test("a reload finds no loader where none runs, and refuses one left running for
 	assert.equal(await stub.committed(), true, "a loader left with the firmware complete: Restart Radio is offered");
 	await stub.restartFirmware();
 	assert.equal(radio.mode, "normal");
+});
+
+// Install's Detect Radio after a stop (a reload or a new tab): RadioFoundry is silent and the loader answers, as on the
+// update's connect step, so the radio its record names is picked and the install goes on through it
+test("Detect Radio after a stop: the loader left running names the radio, and the install goes on", async () => {
+	const p = await openPage("#sim=dm1701-left");	// practice: the loader a stopped install left running, RadioFoundry silent
+	await p.press("Install");
+	await p.press("Detect Radio", 300);
+	await p.until(/Select Features|did not respond/);
+	assert.doesNotMatch(p.text(), /did not respond/);
+	assert.match(p.step() || "", /Build/, "on to the build, the radio picked");
+});
+
+// Only the install goes on through the loader: the backup needs RadioFoundry's debug link, so its Detect Radio says the
+// radio didn't answer rather than moving on to a step that can't read it
+test("Detect Radio in the backup task: a loader left running is not taken", async () => {
+	const p = await openPage("#sim=dm1701-left");
+	await p.press("Back Up");
+	await p.press("Detect Radio", 300);
+	await p.until(/did not respond|Select Your Radio/);
+	assert.match(p.text(), /did not respond/);
+	assert.doesNotMatch(p.step() || "", /Back Up/, "still on the radio step");
 });
 
 // The update task's connect step doesn't know the radio before it answers: a loader left running is taken without a board,
@@ -370,11 +507,15 @@ test("a reload during an update: a loader left running is taken without a board 
 test("update page: a silent radio is looked for as a loader left running, with the install's notice and no backup", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const conn = src.slice(src.indexOf("async function connectForUpdate("), src.indexOf("async function buildRecord("));
-	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
-	assert.match(conn, /found = left \? leftRadio\(left\)/);
-	assert.match(conn, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
-	assert.match(conn, /if \(left && !backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
+	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);/);
+	assert.match(conn, /if \(!p && !left && !cableLeft\) throw await noAnswer\(link\);/, "nor one on a programming cable");
+	assert.match(conn, /found = cableLeft \|\| \(left \? await leftCard\(left\) : null\)/);
+	// one judgment of the radio a loader names, shared with Detect Radio
+	const card = src.slice(src.indexOf("async function leftCard("), src.indexOf("async function leftLoaderNow("));
+	assert.match(card, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
+	assert.match(card, /if \(!backendOf\(found\.card\)\.loaderInstall\) \{[\s\S]*?if \(!\(await left\.committed\(found\.card\.flash\.bl2\)\)\) throw [^\n]*left_update_mode[^\n]*\n\s*await left\.restartFirmware\(\);/,
 		"a radio this page installs on through its update mode: never restarted without firmware");
+	assert.equal((src.match(/await leftCard\(left\)/g) || []).length, 2, "the update's connect step and Detect Radio");
 	assert.match(conn, /S\.now = await leftLoaderNow\(left\);\s*await codecFromRadio\(left, S\.now\.probe, status\);/, "the codec read through the loader, as on the install task");
 	const upd = src.slice(src.indexOf("function updateView()"), src.indexOf("function radioView()"));
 	assert.match(upd, /S\.now\.left \? leftNotice\(status,/, "the same notice as the install task");
@@ -604,7 +745,8 @@ test("a register that reads short: install refused before anything is erased whe
 	// OPENDIGITALRADIO-34: an MD-UV380 whose register reads 512 KB, its firmware owning sectors past 0x08080000
 	for (const id of Object.keys(fb.f4stub.boards)) {
 		const owned = fb.f4stub.boards[id].owned;
-		assert.equal(registerShort(1024, owned), false, id);
+		const covers = Math.ceil((Math.max(...owned.map(([, hi]) => hi)) - 0x08000000) / 1024);	// a register as large as the firmware's flash
+		assert.equal(registerShort(covers, owned), false, id);
 		assert.equal(registerShort(null, owned), false, `${id}: unknown is not short`);
 		const short = registerShort(512, owned);
 		assert.equal(short, owned.some(([, hi]) => hi > 0x08080000), id);
@@ -850,16 +992,17 @@ test("protected regions: an SPI restore keeps the radio's bytes there, erases an
 });
 
 
-// ---- the GD32F30x and AT32F43x stubs (docs/spec/stub-gd32f30x.md, stub-at32f43x.md): the same driver with each
-// target's name, magic, sectors and 8 byte record. pfx: their headers' prefix; other: the other such target
+// ---- the GD32F30x and AT32F43x stubs (docs/spec/stub-gd32f30x.md, stub-at32f43x.md): the
+// same driver with each target's name, magic, sectors, program unit and 8 byte record. pfx: their headers' prefix;
+// other: another such target; kb: the flash the simulated chip reports
 const SHORT = [
-	{ key: "gd32f30x", pfx: "GD32", header: "stub/gd32f30x/gd32stub_header.h", defs: "stub/gd32f30x/gd32stub.h", sectors: gd32Sectors, magic: GD32_MAGIC, other: "at32f43x" },
+	{ key: "gd32f30x", pfx: "GD32", header: "stub/gd32f30x/gd32stub_header.h", defs: "stub/gd32f30x/gd32stub.h", more: ["platform/gd32f30x/fmc.h"], sectors: gd32Sectors, magic: GD32_MAGIC, other: "at32f43x" },
 	{ key: "at32f43x", pfx: "AT32", header: "stub/at32f43x/at32stub_header.h", defs: "stub/at32f43x/at32stub.h", sectors: at32Sectors, magic: AT32_MAGIC, other: "gd32f30x" },
 ];
 const boardsOf = (key) => Object.keys(fb.f4stub.boards).filter((id) => fb.f4stub.boards[id].target === key);
 
-// A short-record stub's engine rules (stub/common/stubeng.c): 4 KB sectors, CONFIG's 8-byte record, nothing written
-// before it, the interlock on the sector at the record's application base. A stream as replay()'s
+// A short-record stub's engine rules (stub/common/stubeng.c): the target's sectors and program unit, CONFIG's 8-byte
+// record, nothing written before it, the interlock on the sector at the record's application base. A stream as replay()'s
 class ShortSim {
 	constructor(flash, t = SHORT[0]) {
 		this.flash = flash;
@@ -880,12 +1023,12 @@ class ShortSim {
 		const op = f[1], p = f.subarray(6, 6 + ((f[2] << 8) | f[3]));
 		const u32 = (o) => ((p[o] << 24) | (p[o + 1] << 16) | (p[o + 2] << 8) | p[o + 3]) >>> 0;
 		const be = (n, k) => Array.from({ length: k }, (_, i) => (n >>> (8 * (k - 1 - i))) & 0xFF);
-		const base = this.base(), secs = this.t.sectors(1024);
+		const kb = this.t.kb || 1024, unit = TARGETS[this.t.key].unit, base = this.base(), secs = this.t.sectors(kb);
 		const commit = secs.find((s) => s.addr === base);
 		if ([OP.ERASE, OP.PROGRAM].includes(op) && !this.rec) return this.reply(0x11);
 		if (op === OP.HELLO) {
 			const rec = this.rec || new Uint8Array(0);
-			return this.reply(OK, new Uint8Array([...new TextEncoder().encode(TARGETS[this.t.key].hello), 1, ...be(4104, 2), ...be(1024, 2), 0xAA,
+			return this.reply(OK, new Uint8Array([...new TextEncoder().encode(TARGETS[this.t.key].hello), 1, ...be(4104, 2), ...be(kb, 2), 0xAA,
 				1 | (this.rec ? 0x80 : 0), ...be(base, 4), 0, 0, 0, 0, 0, 0, 0, this.rec ? rec[0] : 0, rec.length, ...rec]));
 		}
 		if (op === OP.CONFIG) {
@@ -924,6 +1067,7 @@ class ShortSim {
 		}
 		if (op === OP.PROGRAM) {
 			const a = u32(0), d = p.subarray(4), o = a - 0x08000000;
+			if (a % unit || d.length % unit) return this.reply(0x0D);	// the engine's prog_unit
 			if (a < base || (a + d.length > commit.addr + commit.size && this.word(base) !== 0xFFFFFFFF)) return this.reply(0x0F);
 			if (!this.flash.subarray(o, o + d.length).every((x) => x === 0xFF)) return this.reply(0x0F);
 			this.flash.set(d, o);
@@ -946,8 +1090,12 @@ for (const st of SHORT) {
 		const h = f4StubHeader(tImage);
 		assert.ok(h && h.target === st.key && h.feeds && !h.feedsIwdg, `the header names the ${label} and feeds the ${t.watchdog}`);
 		assert.equal(f4StubHeader(image).target, "stm32f4");
-		const src = readFileSync(st.header, "utf8") + readFileSync(st.defs, "utf8");
-		const def = (n) => Number(new RegExp(`#define\\s+${n}\\s+\\(?(0x[0-9A-Fa-f]+|\\d+)u`).exec(src)[1]);
+		const src = [st.header, st.defs, ...(st.more || [])].map((f) => readFileSync(f, "utf8")).join("");
+		// a define may name another one (GD32_SECTOR_SIZE is the platform's FMC_SECTOR)
+		const def = (n) => {
+			const v = new RegExp(`#define\\s+${n}\\s+\\(?(0x[0-9A-Fa-f]+u|\\d+u|[A-Z][A-Z0-9_]*)`).exec(src)[1];
+			return /^[A-Z]/.test(v) ? def(v) : Number(v.slice(0, -1));
+		};
 		assert.equal(t.hdrMagic, def(`${st.pfx}STUB_HDR_MAGIC`));
 		assert.equal(t.magic, def(`${st.pfx}STUB_MAGIC`));
 		assert.equal(st.magic, t.magic);
@@ -973,7 +1121,7 @@ for (const st of SHORT) {
 	test(`${label} install: the sector at the application base erased first and committed last, bootloader and slot untouched`, async () => {
 		for (const gb of tBoards) {
 			const b = fb.f4stub.boards[gb];
-			const flash = randomBytes(rng(3), 0x100000);
+			const flash = randomBytes(rng(3), (st.kb || 1024) * 1024);
 			const before = flash.slice();
 			const sim = new ShortSim(flash, st);
 			const s = new F4Stub(sim, { log: quiet, board: b });
@@ -983,10 +1131,15 @@ for (const st of SHORT) {
 			assert.ok(s.configured && s.info.appBase === b.app_base, `${gb}: configured, the echo checked`);
 			const end = b.owned[b.owned.length - 1][1];
 			const img = app(5, 0x30000);
+			const sp = (v) => [0, 8, 16, 24].map((k) => (v >>> k) & 0xFF);
+			img.set(sp(b.ram_end), 0);	// a stack pointer just past the board's RAM: refused, nothing erased
+			await assert.rejects(s.writeImage(b.owned, [[b.app_base, img]]), /not a RAM stack pointer/);
+			assert.deepEqual(sim.erased, []);
+			img.set(sp(b.ram_end - 4), 0);	// the top of the board's RAM, wherever the chip's RAM lies
 			const r = await s.writeImage(b.owned, [[b.app_base, img]]);
 			const first = st.sectors().find((x) => x.addr === b.app_base).index;
 			assert.equal(sim.erased[0], first, "the commit sector first");
-			assert.equal(r.written, (end - b.app_base) / 0x1000);
+			assert.equal(r.written, (end - b.app_base) / (st.sectors()[1].addr - st.sectors()[0].addr));
 			const o = b.app_base - 0x08000000;
 			assert.ok(equal(flash.subarray(0, o), before.subarray(0, o)), "the bootloader untouched");
 			assert.ok(equal(flash.subarray(end - 0x08000000), before.subarray(end - 0x08000000)), "the flash after the application untouched");
@@ -1043,9 +1196,9 @@ for (const st of SHORT) {
 			const h = vectors.hello.dm1701;
 			const s = new F4Stub(replay({ [OP.HELLO]: [h.before] }), { log: quiet, board: fb.f4stub.boards[gb] });
 			await assert.rejects(s.hello(), new RegExp(`STM32F4 loader answers; this radio takes the ${label}`));
-			const g = new F4Stub(new ShortSim(new Uint8Array(0x100000), otherSt), { log: quiet, board: fb.f4stub.boards[gb] });
+			const g = new F4Stub(new ShortSim(new Uint8Array((otherSt.kb || 1024) * 1024), otherSt), { log: quiet, board: fb.f4stub.boards[gb] });
 			await assert.rejects(g.hello(), new RegExp(`${TARGETS[st.other].label} loader answers; this radio takes the ${label}`));
-			const f = new F4Stub(new ShortSim(new Uint8Array(0x100000), st), { log: quiet, board: fb.f4stub.boards.dm1701 });
+			const f = new F4Stub(new ShortSim(new Uint8Array((st.kb || 1024) * 1024), st), { log: quiet, board: fb.f4stub.boards.dm1701 });
 			await assert.rejects(f.hello(), new RegExp(`${label} loader answers; this radio takes the STM32F4`));
 		}
 	});
@@ -1070,10 +1223,41 @@ test("a rerun that finds every sector in place ends the install: the commit chec
 	s.log = (m) => logs.push(m);
 	await s.writeImage(owned, segs);
 	// as after a stop once the commit word was in: the plan of that install still held
-	s.planned = { segs, owned, plan: (await s.plan(owned, segs)) };
+	s.planned.set(APP_BASE, { segs, plan: await s.plan(owned, segs) });
 	const res = await s.writeImage(owned, segs);
 	assert.deepEqual(res.written, 0);
-	assert.equal(s.planned, null, "the next install plans afresh");
+	assert.equal(s.planned.size, 0, "the next install plans afresh");
 	assert.equal(s.mayBeIncomplete(), false);
 	assert.ok(logs.some((m) => /already holds this build/.test(m)), logs.join("\n"));
+});
+
+test("a build with too little free RAM for the stub: restarted into the BL2's loader, the stub sent there", async () => {
+	const { radio } = await running("dm1701", { stubRam: image.length - 1, loaderRam: 0x10000 });
+	const s = await enter(radio);
+	assert.deepEqual(radio.events.slice(0, 2), ["restart into the loader", "stub (from RadioFoundry)"]);
+	assert.ok(s.configured);
+	const { radio: old } = await running("dm1701", { stubRam: image.length - 1 });
+	await assert.rejects(enter(old), /does not fit RadioFoundry's free RAM/, "no loader: refused, as before");
+	assert.deepEqual(old.events, []);
+});
+
+test("a reset counts as sent only when the request left whole and the loader didn't refuse it", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	const write = s.s.write;
+	const reset = () => radio.events.filter((e) => e === "reset").length;
+	s.s.write = async () => { throw new Error("The device has been lost."); };
+	await assert.rejects(s.resetChip(), /has been lost/);
+	assert.equal(s.resetSent, false, "the write failed");
+	s.s.write = (d) => write.call(s.s, d.map((b, i) => (i === d.length - 1 ? b ^ 1 : b)));
+	await assert.rejects(s.resetChip());
+	assert.equal(s.resetSent, false, "damaged on the way: the loader said so");
+	assert.equal(reset(), 0);
+	s.s.write = async () => {};
+	await assert.rejects(s.resetChip(), /no clean reply/);
+	assert.equal(s.resetSent, true, "no answer: the reset took the port with it");
+	s.s.write = write;
+	await s.resetChip().catch(() => {});
+	assert.equal(s.resetSent, true);
+	assert.equal(reset(), 1);
 });

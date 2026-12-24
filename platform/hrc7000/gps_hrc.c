@@ -17,6 +17,7 @@
 #include "gps/gps_rx/gps_power.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #if CONFIG_GPS
 #include "position/position.h"
 #endif
@@ -31,7 +32,7 @@ static gps_rx_t rx;
 static const hrc_gps_cfg_t *cfg;
 static volatile bool present;
 static gps_power_t power;		// the probe, then the setting (gps_enable)
-static TaskHandle_t task;
+static TaskHandle_t task;		// set once: a task that deleted itself keeps its stack (app/rtos_static.h)
 
 static void rx_char(uint8_t c, bool flagged)
 {
@@ -89,7 +90,6 @@ static void gps_task(void *arg)
 			case GPS_RX_ABSENT:
 				gps_on(false);		// no module answered: don't keep its supply on
 				gps_power_absent(&power);
-				task = NULL;
 				vTaskDelete(NULL);
 				break;
 			default:
@@ -113,7 +113,7 @@ void hrc_gps_init(const hrc_gps_cfg_t *c)
 	gps_on(true);
 	gps_power_init(&power);
 	if (task == NULL) {
-		xTaskCreate(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
+		RTOS_TASK(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
 	}
 }
 

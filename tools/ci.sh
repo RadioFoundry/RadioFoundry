@@ -42,7 +42,7 @@
 #      (tools/check_modes.py); host tools and tests name every debug link and MMDVM command and the names agree with
 #      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
-#      pass against rfoundry (site/tests/run.sh, needs Node 20+)
+#      pass against rfoundry (site/tests/run.sh, needs Node 20.10+)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -63,7 +63,9 @@
 #      with that platform's compiler.
 #      Each must build with zero compiler and linker warnings. Sizes go to build/ci/size-report.md. The default and the
 #      maximal configuration must pass the static stack check (make stack-check, docs/dev/stack-check.md): each task's
-#      deepest call chain fits its stack with the margin.
+#      deepest call chain fits its stack with the margin. The default build's static RAM must not be over the board's
+#      recorded figure (board.toml [ci] ram_static, docs/dev/ram.md); a whole 512 B step under it is a warning to lower
+#      the figure.
 #   4. tools/license_grep.sh, and `reuse lint` (skipped with a notice when reuse isn't installed: pipx install reuse)
 #   5. tools/similarity_scan.py against the trees in $RFOUNDRY_SIMILARITY_REFS (space separated), only when it is set:
 #      the reference trees are never part of this repository or of public CI
@@ -88,7 +90,7 @@ while [ $# -gt 0 ]; do
 	--platform) PLATFORMS="$2"; shift ;;
 	--toolchain) TOOLCHAINS="$2"; shift ;;
 	--steps) STEPS="$2"; shift ;;
-	-h|--help) sed -n '5,69p' "$0"; exit 0 ;;
+	-h|--help) sed -n '5,71p' "$0"; exit 0 ;;
 	*) echo "ci: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -276,6 +278,17 @@ for f in sys.argv[1:]:
 	else
 		skip "HIL fail fast and resume: pytest not installed"
 	fi
+	# the HIL zone's plan: added after the user's zones, idempotent (hil_zone.py; no radio)
+	if python3 -c 'import pytest' 2>/dev/null; then
+		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_hil_zone.py > "$OUT/hil-zone.log" 2>&1; then
+			ok "HIL zone plan ($(grep -oE '[0-9]+ passed' "$OUT/hil-zone.log"))"
+		else
+			tail -20 "$OUT/hil-zone.log"
+			bad "HIL zone plan (see $OUT/hil-zone.log)"
+		fi
+	else
+		skip "HIL zone plan: pytest not installed"
+	fi
 	# the speaker tests' and the carrier floor analysis on synthetic data, the bench board's APRS and FM records
 	# parsed, the ID database encoders against iddb_read.py (no radio, needs numpy)
 	if python3 -c 'import pytest, numpy' 2>/dev/null; then
@@ -391,6 +404,12 @@ for f in sys.argv[1:]:
 	else
 		head -20 "$OUT/glossary.log"
 		bad "glossary (see $OUT/glossary.log)"
+	fi
+	if python3 tools/boot_glyphs.py --check > "$OUT/boot-glyphs.log" 2>&1; then
+		ok "BL2 icons: boot/boot_glyphs.inc up to date"
+	else
+		head -20 "$OUT/boot-glyphs.log"
+		bad "BL2 icons (see $OUT/boot-glyphs.log)"
 	fi
 	# translations (docs/dev/translating.md): the radio's catalogs in step with the source, every translation drawable,
 	# none missing or fuzzy, on the radio or the site
@@ -531,7 +550,28 @@ build() {
 	fi
 	echo "| $b | $name | $bytes | $delta | $free | $pct % |" >> "$REPORT"
 	ok "$b $name: $bytes bytes, $free bytes free in the app region"
-	# a tree that failed (warnings, stack check) stays for debugging
+	# the RAM ratchet (docs/dev/ram.md): the default build's static RAM against the board's recorded figure. The
+	# figures hold for the pinned toolchain (platform.toml [toolchain] version, major.minor against the compiler's)
+	if [ "$name" = default ]; then
+		limit=$(reg get "$b" ci.ram_static 2>/dev/null) || limit=""
+		pin=$(reg platform "$(reg get "$b" platform 2>/dev/null)" toolchain.version 2>/dev/null) || pin=""
+		have=$("$cc" -dumpfullversion 2>/dev/null) || have=""
+		if [ -z "$REG_PY" ]; then
+			skip "$b $name: static RAM not checked: the board registry can't be read ($(cat "$OUT/rfoundry-python.log"))"
+		elif [ "$(echo "$have" | cut -d. -f1-2)" != "$(echo "$pin" | cut -d. -f1-2)" ]; then
+			skip "$b $name: static RAM not checked: $(basename "$cc") ${have:-?}, the recorded figure is for ${pin:-?} ($(python3 tools/ram_report.py --check 0 "$target.map" | sed 's/, .*//'))"
+		elif [ -z "$limit" ]; then
+			bad "$b $name: no recorded static RAM (boards/$b/board.toml [ci] ram_static, docs/dev/ram.md): $(python3 tools/ram_report.py --check 0 "$target.map")"
+		elif ! ram=$(python3 tools/ram_report.py --check "$limit" "$target.map" 2>&1); then
+			bad "$b $name: $ram (docs/dev/ram.md)"
+		else
+			case "$ram" in
+			*"lower it"*) warn "$b $name: $ram (boards/$b/board.toml [ci] ram_static)" ;;
+			*) ok "$b $name: $ram" ;;
+			esac
+		fi
+	fi
+	# a tree that failed (warnings, stack check, RAM) stays for debugging
 	if [ "${RFOUNDRY_CI_PRUNE:-1}" != 0 ] && [ "$FAILED" = "$failed_before" ]; then
 		cp "$bin" "$dir.bin" && rm -rf "$dir"
 	fi

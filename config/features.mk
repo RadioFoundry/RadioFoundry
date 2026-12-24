@@ -154,8 +154,9 @@ CONFIG_CPS_FAST ?= $(if $(filter y,$(CONFIG_CPS_OPENFW)),$(if $(filter y,$(CONFI
 CONFIG_DIAG ?= y
 # bench diagnostics, never for a release: the audio path probe (debug link command 0x10: the audio chip's registers and
 # the PCM stream's levels, with DEBUGLINK and DMR; a board without an audio tap answers unavailable), raw air interface
-# sessions (debug link, with P25, NXDN or YSF; docs/spec/debuglink.md) and Settings > Advanced > Backlight tests (raw
-# PWM duty, brightness and rate, on a radio with a display; docs/testing/backlight-curve.md). Untranslated
+# sessions (debug link, with P25, NXDN or YSF; docs/spec/debuglink.md), Settings > Advanced > Backlight tests (raw PWM
+# duty, brightness and rate, on a radio with a display; docs/testing/backlight-curve.md) and P25 test patterns
+# (with P25 and the settings menu; docs/spec/p25.md). Untranslated
 CONFIG_BENCH_DIAG ?= n
 # 16x32 font, only useful on 240 px and wider displays
 CONFIG_FONT_XL ?= n
@@ -177,6 +178,9 @@ CONFIG_LANG_IT ?= n
 # French on the radio (core/ui/lang/fr.po): off by default, listed dimmed; the web flasher offers it to French
 # browsers. About 15.5 KB with Spanish on
 CONFIG_LANG_FR ?= n
+# Portuguese on the radio (core/ui/lang/pt.po): off by default, listed dimmed; the web flasher offers it to Portuguese
+# browsers
+CONFIG_LANG_PT ?= n
 # Chinese on the radio (core/ui/lang/zh.po): the Latin fonts have no glyph for it, so it brings a 16x16 CJK font of the
 # characters its catalog uses (core/ui/cjk_font_data.c, built by tools/cjkfont.py) and text the text layer decodes.
 # Off by default: about 27 KB of glyphs and 17 KB of text. Each radio with another display font needs its glyphs checked
@@ -191,6 +195,7 @@ CONFIG_CJK_GLYPHS ?= $(CONFIG_LANG_ZH)
 CONFIG_LANG_DEFAULT_ES ?= n
 CONFIG_LANG_DEFAULT_IT ?= n
 CONFIG_LANG_DEFAULT_FR ?= n
+CONFIG_LANG_DEFAULT_PT ?= n
 CONFIG_LANG_DEFAULT_ZH ?= n
 # color screen settings: theme, highlight color, filled status bar (off: the dark theme only; for radios whose only
 # screen is monochrome)
@@ -249,6 +254,14 @@ CONFIG_BT_AUDIO ?= $(CONFIG_BT)
 # USB cable (debug link, CPS, KISS TNC, PPP; bluetooth.md 6). Anyone paired gets every debug link command but STUB:
 # off by default (needs BT and HOSTLINK). About 3 KB RAM
 CONFIG_BT_HOSTLINK ?= n
+# FOTA updates (core/fota, docs/spec/fota.md): a new image or a delta from the running one, sent over any host link port
+# (the debug link's FOTA command: USB, UART, Bluetooth), staged in the radio's spare flash and installed by the first
+# stage at the next start, with a way back when the new image never confirms. Needs DEBUGLINK and a staging area and
+# BL2 for the radio (board.mk BOARD_FOTA_AREA). About 9 KB flash, 2.5 KB RAM, the BL2's page
+CONFIG_FOTA ?= n
+# its development path: images without a signature are taken too (else only images signed with the project's key).
+# Anyone who can reach the debug link can then install any image: custom builds only (needs FOTA)
+CONFIG_FOTA_UNSIGNED ?= n
 # the BT01 speaker microphone over Bluetooth: its link, PTT and keys (drivers/accessory/bt01.h, bluetooth.md 8; needs
 # BT). About 20 bytes of RAM
 CONFIG_BT01 ?= $(CONFIG_BT)
@@ -367,8 +380,8 @@ CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
 
 
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
-	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT BT_AUDIO BT_HOSTLINK BT01 GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
+	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_PT LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_PT LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
+	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT BT_AUDIO BT_HOSTLINK FOTA FOTA_UNSIGNED BT01 GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF AIR_RX_ADAPT
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -416,6 +429,7 @@ $(foreach f,IDDB_COMPACT VOICE_CAPTURE DMR_PRIVACY DMR_GPS DMR_SMS DMR_ARS DMR_L
 $(if $(and $(call feature_on,LANG_DEFAULT_ES),$(if $(call feature_on,LANG_ES),,x)),$(error CONFIG_LANG_DEFAULT_ES=y needs CONFIG_LANG_ES=y))
 $(if $(and $(call feature_on,LANG_DEFAULT_IT),$(if $(call feature_on,LANG_IT),,x)),$(error CONFIG_LANG_DEFAULT_IT=y needs CONFIG_LANG_IT=y))
 $(if $(and $(call feature_on,LANG_DEFAULT_FR),$(if $(call feature_on,LANG_FR),,x)),$(error CONFIG_LANG_DEFAULT_FR=y needs CONFIG_LANG_FR=y))
+$(if $(and $(call feature_on,LANG_DEFAULT_PT),$(if $(call feature_on,LANG_PT),,x)),$(error CONFIG_LANG_DEFAULT_PT=y needs CONFIG_LANG_PT=y))
 $(if $(and $(call feature_on,LANG_DEFAULT_ZH),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_LANG_DEFAULT_ZH=y needs CONFIG_LANG_ZH=y))
 $(if $(and $(call feature_on,DMR_AES),$(if $(call feature_on,DMR_PRIVACY),,x)),$(error CONFIG_DMR_AES=y needs CONFIG_DMR_PRIVACY=y))
 $(if $(and $(call feature_on,CJK_GLYPHS),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_CJK_GLYPHS=y needs CONFIG_LANG_ZH=y))
@@ -548,6 +562,24 @@ endif
 ifneq ($(call feature_on,BT_HOSTLINK),)
   ifneq ($(call feature_on,BT)$(call feature_on,HOSTLINK),yy)
     $(error CONFIG_BT_HOSTLINK=y needs CONFIG_BT=y and CONFIG_HOSTLINK=y)
+  endif
+endif
+# FOTA needs the radio's staging area and BL2 (board.mk BOARD_FOTA_AREA, BOARD_FOTA_SIZE, BOOT_STAGE)
+ifeq ($(BOARD_FOTA_AREA),)
+BOARD_NOT_WRITTEN += FOTA	# no staging area and BL2 for this radio yet
+BOARD_NOT_WRITTEN += FOTA_UNSIGNED	# needs FOTA (above)
+endif
+ifneq ($(call feature_on,FOTA),)
+  ifeq ($(BOARD_FOTA_AREA),)
+    $(error CONFIG_FOTA=y needs the radio's staging area (board.mk BOARD_FOTA_AREA), which boards/$(BOARD) lacks)
+  endif
+  ifeq ($(call feature_on,DEBUGLINK),)
+    $(error CONFIG_FOTA=y needs CONFIG_DEBUGLINK=y)
+  endif
+endif
+ifneq ($(call feature_on,FOTA_UNSIGNED),)
+  ifeq ($(call feature_on,FOTA),)
+    $(error CONFIG_FOTA_UNSIGNED=y needs CONFIG_FOTA=y)
   endif
 endif
 ifneq ($(call feature_on,DEBUGLINK_DMRIP),)

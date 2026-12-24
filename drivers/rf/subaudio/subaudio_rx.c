@@ -12,7 +12,7 @@
 #define ON_COUNT	2	// good results in a row to open
 #define OFF_COUNT	3	// bad results in a row to close
 #define WINDOW_S	0.2f
-#define HP_SHIFT	256.0f	// tone path DC tracker time constant in samples
+#define HP_SAMPLES	256	// tone path DC tracker time constant in samples
 
 #define DCS_BAUD	134.4f
 #define DCS_BITS	23
@@ -20,7 +20,7 @@
 #define DCS_TOLERANCE	2	// bit errors accepted in a word
 #define DCS_LOCK_GAIN	0.15f
 #define DCS_PEAK_DECAY	512.0f	// swing tracker time constant in samples
-#define DCS_DC_TRACK	1024.0f	// DC tracker time constant in samples (about 0.4 s): slow against a word (0.17 s)
+#define DCS_DC_TRACK	1024	// DC tracker time constant in samples (about 0.4 s): slow against a word (0.17 s)
 #define DCS_HYSTERESIS	0.3f	// share of the half swing a sample must pass to flip the bit
 #define DCS_MISSING	3	// words without a match before closing
 
@@ -114,10 +114,20 @@ static void window_done(subaudio_rx_t *d, int w)
 	window_reset(d, w);
 }
 
+// The input less its slow DC. The DC starts as the mean of what came so far, then follows with time constant n_max: a
+// retune's offset, or the converter's middle after a reset, doesn't take the tracker's whole time constant to go
+static float less_dc(subaudio_rx_t *d, float x, uint16_t n_max)
+{
+	if (d->dc_n < n_max) {
+		d->dc_n++;
+	}
+	d->dc += (x - d->dc) / (float)d->dc_n;
+	return x - d->dc;
+}
+
 static void feed_ctcss(subaudio_rx_t *d, float x)
 {
-	d->dc += (x - d->dc) / HP_SHIFT;
-	float y = x - d->dc;
+	float y = less_dc(d, x, HP_SAMPLES);
 	for (int w = 0; w < 2; w++) {
 		if ((int16_t)d->win[w].n < 0) {	// window B not started yet
 			d->win[w].n++;
@@ -142,12 +152,7 @@ static void feed_dcs(subaudio_rx_t *d, float x)
 	// equal bits sags toward zero after its edge (to under half within a bit with a corner near 18 Hz); a slicer at
 	// the middle of the peaks reads the run's tail as noise. The sag never crosses to the other side, so holding the
 	// last bit reads the run right, and a flat input reads the same
-	if (!d->primed) {
-		d->primed = true;
-		d->dc = x;
-	}
-	d->dc += (x - d->dc) / DCS_DC_TRACK;
-	x -= d->dc;
+	x = less_dc(d, x, DCS_DC_TRACK);
 	if (x > d->hi) {
 		d->hi = x;
 	} else {

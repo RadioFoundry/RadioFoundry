@@ -97,9 +97,9 @@ def test_http_status(net):
     assert ct == "application/json" and j["radio"] and j["tcp_open"] >= 1, j
     assert j["state"] in ("idle", "rx", "tx", "tx_denied"), j
     # The view sections as JSON agree with the debug link's
-    st, ct, body = _get(ip, "/api/view?section=net")
+    st, ct, body = _get(ip, "/api/view?section=net_tcp")
     v = json.loads(body)
-    assert v["section"] == "net" and v["tcp.accepted"] >= 3, v
+    assert v["section"] == "net_tcp" and v["tcp.accepted"] >= 3, v
     names = json.loads(_get(ip, "/api/view")[2])["sections"]
     assert "core" in names and "net" in names
     # The screen as a BMP of the frame buffer's size, at the panel's own depth (core/net/http.c): a palette after the

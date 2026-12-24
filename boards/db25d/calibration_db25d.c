@@ -21,6 +21,9 @@
 #define OFF_SQUELCH		0x0CFu		// 8 segments x 9 levels x u16
 #define HALF			0x400u		// the VHF half
 #define HEADER_LEN		8u		// "TUNE" and the save counter
+// The front end's gain ahead of the main chip, by band: measured conducted, within 3 dB across each band (hardware-db25d.md 6.4)
+#define DB25D_FRONT_END_DB_VHF	29
+#define DB25D_FRONT_END_DB_UHF	24
 
 #define VHF_BELOW_HZ		280000000u
 #define TX_DELAY_MAX_US		2000u		// a larger value counts as 0
@@ -107,6 +110,11 @@ uint32_t db25d_cal_counter(void)
 static bool is_vhf(uint32_t hz)
 {
 	return hz < VHF_BELOW_HZ;
+}
+
+int16_t db25d_rssi_antenna_dbm(uint32_t hz, int16_t chip_dbm)
+{
+	return (int16_t)(chip_dbm - (is_vhf(hz) ? DB25D_FRONT_END_DB_VHF : DB25D_FRONT_END_DB_UHF));
 }
 
 // The page's half for hz plus off

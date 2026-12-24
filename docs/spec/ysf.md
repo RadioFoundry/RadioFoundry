@@ -320,7 +320,10 @@ the DG-IDs are (5.1).
 
 DN's voice goes through the DMR side's voice path, VW's through the full-rate one (`core/imbe/imbeVoice.c`, P25's too).
 Each owns the PCM stream while it runs, and the full-rate one runs in the memory the DMR vocoder lends
-(`hal_vocoder_t.lend`), so one is on at a time. The radio task hands the stream over:
+(`hal_vocoder_t.lend`), so one is on at a time. A board whose baseband codes the DMR voice lends nothing; with
+`BOARD_YSF_VW_OWN` in its `board.mk` the full-rate voice runs in a block beside the YSF engine instead (`radio_air.h`,
+up to about 4.5 KB of RAM), and on a board with no PCM path of its own plays and records on the modem's PCM stream as
+P25's does ([modem-sct.md](modem-sct.md) 7.3). The radio task hands the stream over:
 
 | When | What |
 |---|---|
@@ -331,8 +334,8 @@ Each owns the PCM stream while it runs, and the full-rate one runs in the memory
 
 A call plays once one frame's five voice frames are queued. VW needs only the lent memory, not a codec in flash, and not
 `CONFIG_P25`: YSF links the full-rate codec without it. Which boards play and send VW: [the feature
-matrix](../feature-matrix.md). On a board whose vocoder has no `lend` a VW call shows and isn't played, Home shows DN,
-and PTT sends it.
+matrix](../feature-matrix.md). On a board with neither a `lend` nor that block a VW call shows and isn't played, Home
+shows DN, and PTT sends it.
 
 A VW transmission has 260 ms of air (preamble, header, CSD3) ahead of its first voice, so the encoder's queue holds
 320 ms; what is still queued when PTT is released isn't sent.

@@ -30,6 +30,9 @@ typedef union {
 #if CONFIG_YSF
 	ysf_engine_t ysf;
 #endif
+#if RADIO_AIR_VW_OWN
+	radio_air_vw_mem_t vw;
+#endif
 	uint64_t u64;
 } engine_mem_t;
 static engine_mem_t mem __attribute__((aligned(8)));

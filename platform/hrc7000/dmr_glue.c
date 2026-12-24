@@ -31,6 +31,7 @@
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define DMR_TASK_PRIORITY	(configMAX_PRIORITIES - 2)
 #define DMR_TASK_STACK		512	// words: the stack's callback runs on it
@@ -254,6 +255,7 @@ HRC_FLASHFUNC static void health(dmr_modem_health_t *h)
 #if CONFIG_DMR
 // The soft combiner (dmr-modem.md 2.2.1), about 2 KB of heap, held only while DMR runs: set and freed by this task,
 // the one that combines
+_Static_assert(sizeof(dmrSoftComb_t) <= RTOS_HEAP_DMR_SOFT, "the heap is sized for one combiner (app/rtos_heap.h)");
 static const dmrSoftHoldOps_t soft_ops = { pvPortMalloc, vPortFree, lock, unlock };
 static dmrSoftHold_t soft_hold = { &eng.soft, &soft_ops, { 0 } };
 #endif
@@ -319,7 +321,7 @@ HRC_FLASHFUNC void hrc_dmr_board_init(hrc7000_t *modem, const hrc_dmr_board_t *h
 		hrc_rfburst_init(modem, hooks->burst);
 	}
 	if (task == NULL) {
-		xTaskCreate(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
+		RTOS_TASK(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
 	}
 }
 
@@ -514,6 +516,8 @@ static bool bs_restart(uint32_t t_us, int8_t ts) { return active && hrc7000_bs_r
 
 static uint8_t bs_space(int8_t ts) { return hrc7000_bs_space(&eng, ts); }
 
+static bool bs_pending(void) { return hrc7000_bs_pending(&eng); }
+
 static void bs_stop(void)
 {
 	if (hrc7000_bs_active(&eng)) {
@@ -524,7 +528,8 @@ static void bs_stop(void)
 static bool bs_keyed(void) { return hrc7000_bs_keyed(&eng); }
 
 #define SPLIT_OPS	.now_us = split_now_us, .slot_clock = slot_clock, .bs_start = bs_start, .bs_key = bs_key, \
-			.bs_queue = bs_queue, .bs_space = bs_space, .bs_stop = bs_stop, .bs_keyed = bs_keyed, \
+			.bs_queue = bs_queue, .bs_space = bs_space, .bs_pending = bs_pending, .bs_stop = bs_stop, \
+			.bs_keyed = bs_keyed, \
 			.bs_cach = HRC7000_BS_CACH_METHOD, .bs_queue_at = bs_queue_at, .bs_restart = bs_restart, \
 			.bs_air_delay_us = HRC7000_BS_AIR_DELAY_US,
 #else
@@ -563,6 +568,9 @@ HRC_FLASHFUNC static bool air_take(void)
 	eng.evq_tail = eng.evq_head;	// what the engine left is dropped
 	air_lost.seen = 0;		// the session's stats start at 0
 	hrc7000_air_init(AIR, eng.dev, &ops, &((air_mem_t *)(void *)eng.evq)->b, AIR_SM, copy());
+#if HRC7000_AIR_PCM
+	AIR->tx_path = brd != NULL ? brd->tx_path : NULL;
+#endif
 	return true;	// locked
 }
 
@@ -610,6 +618,9 @@ HRC_FLASHFUNC static bool air_open(const air_profile_t *p, air_event_cb_t cb, vo
 		air_give();
 		return false;
 	}
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(p);
+	}
 	air_on = true;
 	unlock(NULL);
 	return true;
@@ -622,6 +633,9 @@ HRC_FLASHFUNC static void air_close(void)
 	}
 	lock(NULL);
 	hrc7000_air_close(AIR, active);
+	if (brd != NULL && brd->rx_profile != NULL) {
+		brd->rx_profile(NULL);
+	}
 	air_cb = NULL;
 	air_give();
 }
@@ -665,7 +679,8 @@ static bool air_rx_counts(air_rx_counts_t *c)
 		return false;
 	}
 	*c = (air_rx_counts_t){ .halves = AIR->st.halves, .overruns = AIR->st.overruns, .chunks = AIR->st.chunks,
-				.copy_restarts = AIR->st.copy_restarts };
+				.copy_restarts = AIR->st.copy_restarts, .tx_slots = AIR->st.tx_slots,
+				.tx_underruns = AIR->st.tx_underruns, .tx_stalls = AIR->st.stalls };
 	c->lost_ms = air_lost.ms;
 	memcpy(c->lost_regs, air_lost.regs, sizeof c->lost_regs);
 	hrc_irq_restore(s);

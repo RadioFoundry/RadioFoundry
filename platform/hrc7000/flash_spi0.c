@@ -11,6 +11,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 static const hrc_flash_cfg_t *cfg;
 static SemaphoreHandle_t lock;
@@ -56,7 +57,7 @@ static bool init(void)
 		return false;
 	}
 	if (lock == NULL) {
-		lock = xSemaphoreCreateMutex();
+		lock = RTOS_MUTEX();
 	}
 	hrc_pin_out(cfg->cs_pin, true);
 	hrc_ssi_init(SPI0_BASE, 4u);	// APB / 4 = 21 MHz (42 MHz is within the chip's rating; slower is safer)
@@ -69,7 +70,7 @@ static bool init(void)
 	}
 	give();
 	jedec = (uint32_t)nor.manufacturer << 16 | nor.device;
-	// Any vendor whose capacity code the driver knows: GD25Q128 C8 40 18, Puya 85 20 18, Boya 68 40 18
+	// Any maker, as long as the driver knows the capacity code (docs/spec/flash-parts.md)
 	ready = ok;
 	hrc_flash_spi0.size = ok ? nor.size : 0;
 	// The board's map assumes its chip's size: on a smaller part the core gets no areas and stores nothing, rather
