@@ -5183,11 +5183,6 @@ msgid "No frequencies"
 msgstr "Nessuna frequenza"
 
 #: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_SCAN_ON"
-msgid "Scan on"
-msgstr "Scansione attiva"
-
-#: core/ui/ui_satellite.c
 msgctxt "SATELLITE_STATE_HOTSPOT_ON"
 msgid "Hotspot on"
 msgstr "Hotspot attivo"
@@ -5196,6 +5191,11 @@ msgstr "Hotspot attivo"
 msgctxt "SATELLITE_STATE_DUAL_WATCH_ON"
 msgid "Dual watch on"
 msgstr "Doppio ascolto on"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Scansione attiva"
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"

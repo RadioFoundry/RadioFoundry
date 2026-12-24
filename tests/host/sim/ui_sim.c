@@ -2667,7 +2667,6 @@ static uint8_t sim_satellite_selected;
 static bool sim_satellite_predicting;
 static bool sim_satellite_no_passes;
 static bool sim_satellite_stop_fails;
-static uint8_t sim_satellite_refusal;	// satellite_tracking_status_t a start is refused with, 0 none
 static bool sim_satellite_path_pending;
 static bool sim_satellite_los_pending;
 static bool sim_satellite_future_pass;
@@ -2758,8 +2757,9 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 		return false;
 	if (enabled)
 		sim_satellite_selected = index;
-	if (enabled && sim_satellite_refusal != 0u) {
-		satellite_view.tracking = (radio_satellite_tracking_view_t){ .index = index, .status = sim_satellite_refusal };
+	if (enabled && view.scan != 0) {	// as the satellite service: refused, and the reason stays until the next request
+		satellite_view.tracking = (radio_satellite_tracking_view_t){ .index = index,
+			.status = view.scan == 3 ? SATELLITE_TRACKING_DUAL_WATCH_ON : SATELLITE_TRACKING_SCAN_ON };
 		return true;
 	}
 	satellite_view.tracking.tracking = enabled;
@@ -3069,7 +3069,6 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	sim_satellite_predicting = false;
 	sim_satellite_no_passes = false;
 	sim_satellite_stop_fails = false;
-	sim_satellite_refusal = 0u;
 	sim_satellite_path_pending = false;
 	sim_satellite_los_pending = false;
 	sim_satellite_future_pass = false;
@@ -4534,14 +4533,6 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "satstopfail") == 0) {
 		sim_satellite_stop_fails = true;
-		return true;
-	}
-	if (strcmp(t, "satdual") == 0) {
-		sim_satellite_refusal = SATELLITE_TRACKING_DUAL_WATCH_ON;
-		return true;
-	}
-	if (strcmp(t, "satscan") == 0) {
-		sim_satellite_refusal = SATELLITE_TRACKING_SCAN_ON;
 		return true;
 	}
 	if (strcmp(t, "satpathpending") == 0) {

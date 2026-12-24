@@ -8,6 +8,7 @@
 #include "settings/settings.h"
 #include "fmt.h"
 #include "i18n.h"
+#include "radio/scan.h"
 
 #if CONFIG_SATELLITE_TLE
 #include "satellite/tracking.h"
@@ -176,17 +177,19 @@ static void satellite_frequency_rows(int *y, char *value, size_t value_len, cons
 // Why tracking the selected satellite could not start, or NULL.
 static const char *satellite_refusal(const radio_satellite_tracking_view_t *satellite)
 {
+	const radio_view_t *view = ui_view();
 	if (satellite->tracking || satellite->index != selected)
 		return NULL;
 	switch (satellite->status) {
 	case SATELLITE_TRACKING_NO_FREQUENCIES:
 		return TR(SATELLITE_STATE_NO_FREQUENCIES, "No frequencies");
 	case SATELLITE_TRACKING_SCAN_ON:
-		return TR(SATELLITE_STATE_SCAN_ON, "Scan on");
 	case SATELLITE_TRACKING_HOTSPOT_ON:
-		return TR(SATELLITE_STATE_HOTSPOT_ON, "Hotspot on");
 	case SATELLITE_TRACKING_DUAL_WATCH_ON:
-		return TR(SATELLITE_STATE_DUAL_WATCH_ON, "Dual watch on");
+		// The status is from the last request: a mode can end or change with this screen open, so name the one on now
+		return view->hotspot ? TR(SATELLITE_STATE_HOTSPOT_ON, "Hotspot on") :
+			view->scan == SCAN_DUAL ? TR(SATELLITE_STATE_DUAL_WATCH_ON, "Dual watch on") :
+			view->scan != SCAN_OFF ? TR(SATELLITE_STATE_SCAN_ON, "Scan on") : NULL;
 	default:
 		return NULL;
 	}
