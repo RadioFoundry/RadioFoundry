@@ -15,7 +15,6 @@
 #include "ui/fmt.h"
 #endif
 
-static volatile bool host_link;
 static uint8_t seen_gen;
 static uint16_t seen_sig;	// the linked devices at the last policy run (linked_sig)
 static bool seen_any;
@@ -448,7 +447,7 @@ void bt_apply(void)
 		.on = SETTINGS_FIELD(bt_off) == 0,
 		.ptt_toggle = (f & BT_FLAG_PTT_TOGGLE) != 0,
 		.local_speaker = (f & BT_FLAG_LOCAL_SPK) != 0,
-		.host_link = CONFIG_BT_HOSTLINK && host_link,
+		.host_link = bt_host_link(),
 		.mic_gain = bt_flag_level(f, BT_FLAG_MIC_SHIFT),
 		.spk_gain = bt_flag_level(f, BT_FLAG_SPK_SHIFT),
 		.has_paired = bt_paired(&p, 0, 1) != 0,
@@ -458,12 +457,15 @@ void bt_apply(void)
 
 bool bt_host_link(void)
 {
-	return CONFIG_BT_HOSTLINK && host_link;
+	return CONFIG_BT_HOSTLINK && (SETTINGS_FIELD(sound_flags) & SETTINGS_BT_HOST_LINK) != 0;
 }
 
 void bt_set_host_link(bool on)
 {
-	host_link = on;
+	settings_t *st = settings_begin();
+	st->sound_flags = (uint8_t)(on ? st->sound_flags | SETTINGS_BT_HOST_LINK :
+					 st->sound_flags & ~SETTINGS_BT_HOST_LINK);
+	settings_end(hal_millis());
 	bt_apply();
 }
 

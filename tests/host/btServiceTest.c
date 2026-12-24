@@ -44,6 +44,9 @@ static uint8_t links, gen, disconnects, connects, state = HAL_BT_ON;
 static hal_bt_peer_t connected;
 static uint32_t now_ms;
 uint32_t hal_millis(void) { return now_ms; }
+static uint8_t set_saves;
+settings_t *settings_begin(void) { return &set; }
+void settings_end(uint32_t ms) { (void)ms; set_saves++; }
 static hal_bt_config_t cfg;
 static bool name_default;
 static char set_name[HAL_BT_NAME_MAX + 1];
@@ -561,7 +564,20 @@ static void test_apply(void)
 	CHECK(cfg.has_paired == (bt_paired(&p, 0, 1) != 0));
 	bt_set_host_link(true);
 	CHECK(bt_host_link() == (CONFIG_BT_HOSTLINK != 0) && cfg.host_link == (CONFIG_BT_HOSTLINK != 0));
+	// Stored, beside the other bits of its byte: a start (the settings applied again) has the link as the user left it
+	set.sound_flags = SETTINGS_KNOB_LOCK | SETTINGS_TONES_OFF_MASK;
+	CHECK(!bt_host_link());
+	uint8_t n = set_saves;
+	bt_set_host_link(true);
+	CHECK(set_saves == (uint8_t)(n + 1u));
+	CHECK(set.sound_flags == (SETTINGS_KNOB_LOCK | SETTINGS_TONES_OFF_MASK | SETTINGS_BT_HOST_LINK));
+	cfg.host_link = false;
+	bt_apply();
+	CHECK(cfg.host_link == (CONFIG_BT_HOSTLINK != 0));
 	bt_set_host_link(false);
+	CHECK(!bt_host_link() && !cfg.host_link);
+	CHECK(set.sound_flags == (SETTINGS_KNOB_LOCK | SETTINGS_TONES_OFF_MASK));
+	set.sound_flags = 0;
 }
 
 // What the module can't do: the menu dims those rows
