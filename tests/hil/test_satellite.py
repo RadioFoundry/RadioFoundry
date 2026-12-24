@@ -10,6 +10,7 @@ import struct
 from rfoundry_hil import LONG, as_int, skip
 from rfoundry_debug import DebugLinkError
 from satellite_tle import OP_INFO, SATELLITE_COMMAND
+from test_radio_features import scan_off, settings
 from test_task_stacks import check_heap, tasks_section
 
 
@@ -130,16 +131,19 @@ def test_satellite_refused_while_scanning(radio, mode, status):
     if size < 2:
         skip("state", "the zone needs two channels")
     need_tles(radio)
-    radio.link.scan(mode, (pos + 1) % size if mode == "dual" else None)
-    try:
-        radio.wait_for(lambda v: v.get("scan") == mode, sections=("features",), what=f"scan={mode}")
-        open_first_pass(radio)
-        view = radio.wait_for(lambda v: as_int(v.get("satellite.status"), 0) != 0, what="the refusal")
-        if as_int(view["satellite.status"]) == 4:
-            skip("state", "the first pass has no frequency profile: load one with its TLE")
-        assert (view["satellite.tracking"], as_int(view["satellite.status"])) == ("0", status), view
-    finally:
-        radio.go_home()
-        radio.link.scan("stop")
-        radio.wait_for(lambda v: v.get("scan") == "off", sections=("features",), what="scan off")
-        radio.link.zone_pos(pos)
+    # scan_resume "stop" would end the zone scan on the first signal, and tracking would then start
+    with settings(radio, scan_resume=1):
+        radio.link.scan(mode, (pos + 1) % size if mode == "dual" else None)
+        try:
+            radio.wait_for(lambda v: v.get("scan") == mode, sections=("features",), what=f"scan={mode}")
+            open_first_pass(radio)
+            view = radio.wait_for(lambda v: as_int(v.get("satellite.status"), 0) != 0, what="the refusal")
+            if as_int(view["satellite.status"]) == 4:
+                skip("state", "the first pass has no frequency profile: load one with its TLE")
+            assert (view["satellite.tracking"], as_int(view["satellite.status"])) == ("0", status), view
+        finally:
+            try:
+                scan_off(radio)     # back on the first channel, before the keys: they may fail
+            finally:
+                radio.go_home()
+    radio.wait_for(lambda v: v.get("zone_pos") == str(pos), what="back on the first channel")
