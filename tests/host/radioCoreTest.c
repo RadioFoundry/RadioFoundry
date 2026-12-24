@@ -13772,6 +13772,31 @@ static void test_dstar(void)
 	run(50);
 }
 
+// #1545: D-STAR has no squelch to latch open, as P25 (test_p25_monitor). The key held is the monitor, with no audio
+static void test_dstar_monitor(void)
+{
+	setup_codeplug();
+	kv_t3_clear();
+	dstar_station("N0CALL", "", "");
+	dstar_chan_add(3, "DV simplex", 446100000, "", "", "", 0);
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running());
+	CHECK(ui_svc_monitor(true) && !sm.view.monitor && !sm.monitor_latch && !hw.audio);
+	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
+	req(RREQ_MONITOR, 1);
+	CHECK(sm.view.monitor && !hw.audio);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor);
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
 #if CONFIG_SCAN
 // A zone scan over a stored D-STAR channel: it stops there and starts the engine, goes on when nothing is heard, and
 // holds on a transmission already on when it comes round (a late entry: no header until the slow data brings it)
@@ -13792,6 +13817,11 @@ static void test_dstar_scan(void)
 	req(RREQ_ZONE_POS, 0);
 	req(RREQ_SCAN, RSCAN_ZONE);
 	CHECK(sm.view.scan == SCAN_ZONE);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
+	// #1545: the monitor latch asked for while the scan is on the quiet D-STAR channel doesn't hold it there
+	for (int i = 0; i < 3000 && sm.view.channel_number != 3; i++)
+		run(1);
+	CHECK(sm.view.channel_number == 3 && ui_svc_monitor(true) && !sm.view.monitor);
 	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
 	dfar_begin(0, "W1FAR", "Scanning");
 	CHECK(dstar_engine_tx_prepare(&dfar) && dstar_engine_tx_go(&dfar));
@@ -16721,6 +16751,7 @@ int main(void)
 #endif
 #if CONFIG_DSTAR
 	test_dstar();
+	test_dstar_monitor();
 	test_air_retry(RADIO_MODE_DSTAR);
 #if CONFIG_SCAN
 	test_dstar_scan();

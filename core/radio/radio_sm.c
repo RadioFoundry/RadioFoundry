@@ -10007,7 +10007,8 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *in, uint32_t now_
 #else
 	(void)now_ms;
 #endif
-	// P25, NXDN and YSF have no squelch to latch open. The key held still pauses a scan or dual watch there
+	// P25, NXDN, YSF and D-STAR (air_mode) have no squelch to latch open. The key held still pauses a scan or dual
+	// watch there
 	if (latch && air_mode(sm->view.ch.mode)) {
 		return;
 	}
