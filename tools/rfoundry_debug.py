@@ -3827,7 +3827,7 @@ def main(argv=None):
     p.add_argument("--follow", action="store_true")
     sub.add_parser("chip")
     p = sub.add_parser("rtc", help="the board's hardware clock: get (UTC time it holds), set now|UNIX_SECONDS "
-                       "(docs/spec/debuglink.md 3.31)")
+                       "(docs/spec/debuglink.md 3.34)")
     p.add_argument("op", choices=["get", "set"], nargs="?", default="get")
     p.add_argument("when", nargs="?", help="set: now (this computer's UTC time) or UTC Unix seconds")
     p = sub.add_parser("dump")

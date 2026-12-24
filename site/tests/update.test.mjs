@@ -150,6 +150,16 @@ test("every start-language switch in config/features.mk has its START_SINCE", ()
 	assert.deepEqual(names.filter((n) => START_SINCE[n] === undefined), []);
 });
 
+// A switch's time is never later than its merge: a build made between the two would read as older than the switch. The
+// merge isn't known before it happens, but it is never before this check runs, so a time in the future is always wrong
+test("no switch's time in switchsince.js or START_SINCE lies in the future", () => {
+	const mk = readFileSync(new URL("../../config/features.mk", import.meta.url), "utf8");
+	const names = [...new Set([...mk.matchAll(/^CONFIG_([A-Z0-9_]+)\s*[?:]?=/gm)].map((m) => m[1]))].filter(hasTime);
+	assert.ok(names.length > 100);
+	const now = knownAt(names, Math.floor(Date.now() / 1000));
+	assert.deepEqual(names.filter((n) => !now.has(n)), []);
+});
+
 // A switch without its time reads as newer than every build, so an update could turn it on, or leave it out, against the user
 test("every feature switch in config/features.mk has its time in switchsince.js", () => {
 	const mk = readFileSync(new URL("../../config/features.mk", import.meta.url), "utf8");

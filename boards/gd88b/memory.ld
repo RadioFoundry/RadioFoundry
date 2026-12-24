@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 The RadioFoundry Authors */
-/* Radioddity GD-88 SoC B, the second receiver, with DMR (CONFIG_DMR=y; without it config.mk selects
- * boards/gd88/fm_only.ld), HR_C7000 (CK803S), application behind B's IAP loader and RadioFoundry's BL2
- *.
+/* Radioddity GD-88 SoC B, the second receiver, with or without DMR, HR_C7000 (CK803S), application
+ * behind B's IAP loader and RadioFoundry's BL2.
  *
  * Program flash (XIP, 2 MB at 0x03000000): the loader below 0x0300C000 (never written), RadioFoundry's BL2
  * 0x0300C000..0x0300D000 (board.mk APP_BASE, BOOT_SIZE), the application from 0x0300D000, the codec slot

@@ -52,6 +52,23 @@ and reads it back for comparison. [Universal stub](../../stub/README.md#the-univ
 | 6 | 0x01 | 0x43 |
 | 7 | 0x00 0xFF, then a 128-byte block: name, 0x00, decimal size as ASCII, zero padded; then CRC-16/XMODEM of the block, big endian. The radio erases the app area (up to about 15 s) | 0x06 0x43 |
 | 8 | per 1 KB block: 0x02, wait 0x43; block number n, 0xFF − n (n starts at 1, wraps 0xFF → 0x00); 1024 bytes (last block zero padded); CRC-16/XMODEM big endian | 0x06 |
-| 9 | 0x04 | (reboots) |
+| 9 | 0x04 | 0x43, then it restarts |
+
+While a transfer is open (from step 5 until it ends) the loader answers 0x43 to any byte, then acts on the byte:
+
+| Byte or event | What the loader does |
+|---|---|
+| 0x02 | Takes a 1 KB block |
+| 0x04 | Ends the transfer and restarts the radio, however many blocks it has written |
+| 0x41 | Ends the transfer: 0x18 0x18 |
+| Damaged block (CRC) | Ends the transfer: 0x18 0x18. The block can't be sent again |
+| Block number other than the next, a repeat of the last one included | Ends the transfer, no answer |
+| Block incomplete, or its two number bytes don't match | No answer; the transfer stays open |
+| A pause of a fraction of a second inside a block | Gives up the block. The bytes that still come are taken as commands |
+
+After a transfer has ended the loader ignores everything but a new one: steps 5-9 again, from the erase, without a power
+cycle. A host sends a block in one piece as soon as the 0x43 is there, and after a failure waits for silence before it
+sends anything. A 0x04 in the rest of an interrupted block restarts the radio on an incomplete image. The loader itself is
+never written, so update mode can be entered again.
 
 Send the application payload after stripping any vendor file header. [Serial loader](../../tools/serial_loader.py)

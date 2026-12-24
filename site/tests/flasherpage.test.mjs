@@ -8,7 +8,11 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { openPage, fixture } from "./flasherpage.mjs";
+import { sleep } from "../static/js/flasher/bytes.js";
 import { FakeVersionRadio } from "../static/js/flasher/fake.js";
+import { FakeC7000 } from "../static/js/flasher/fakec7000.js";
+import { Stub, stubImages } from "../static/js/flasher/stub.js";
+import * as diag from "../static/js/diag.js";
 
 const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
 // the browser's serial and USB calls the page made (the page counts the USB network-mode check as none: it asks first)
@@ -97,6 +101,19 @@ test("Detect Radio in the restart task: a radio its cards offer is taken, not ca
 	await p.press("Detect Radio", 300);
 	await p.until(/./);
 	assert.doesNotMatch(p.text(), /doesn't support/);
+});
+
+test("a radio that answers something else: the trail a report sends has the first bytes", async () => {
+	const p = await openPage("#update", { radio: { answer: () => new Uint8Array([0x15, 0x02, 0x31, 0x38]) } });
+	diag.reset();
+	await p.press("Connect", 300);
+	await p.until(/Something answered on this port, but not RadioFoundry/, 25000);	// a loader left running is asked for first, about 7 s
+	const lines = diag.trail(200).map((l) => diag.scrub(l)).filter((l) => / no answer \{/.test(l));
+	assert.equal(lines.length, 1);
+	const why = JSON.parse(lines[0].slice(lines[0].indexOf("{")));
+	assert.equal(why.kind, "other");
+	assert.match(why.first, /^0x15023138/);
+	assert.ok(why.received >= 4 && why.cause);
 });
 
 test("Detect Radio on a running radio the page has no install route for: said so, and the steps don't start", async () => {
@@ -392,6 +409,59 @@ test("a long list of features a preset lost is cut to a few, the rest behind a l
 	assert.match(p.text(), /Your current features\./);
 });
 
+test("Edit Build keeps its label and the changes, and Undo Changes is there only after a change", async () => {
+	const { p } = await updatePage({ gone: [] });
+	const buttons = () => [p.find("Edit Build").length, p.find("Undo Changes").length];
+	const back = () => p.press("Back", 300);
+	assert.deepEqual(buttons(), [1, 0]);
+	// opened and left without a change: the page is as it was
+	await p.press("Edit Build", 300);
+	await back();
+	assert.deepEqual(buttons(), [1, 0]);
+	assert.equal(p.find("Update").length, 1, "the update goes on without the build step");
+	assert.doesNotMatch(p.text(), /Custom/);
+	// a change stays, in the build line and when Edit Build is opened again
+	await p.press("Edit Build", 300);
+	await p.press("For amateur radio", 100);
+	await back();
+	assert.deepEqual(buttons(), [1, 1]);
+	assert.match(p.text(), /BuildAmateur/);
+	await p.press("Edit Build", 300);
+	await back();
+	assert.match(p.text(), /BuildAmateur/);
+	await p.press("Undo Changes", 300);
+	assert.deepEqual(buttons(), [1, 0]);
+	assert.match(p.text(), /BuildFull/);
+	assert.equal(p.find("Update").length, 1);
+	// a language picked there is a change too, and doesn't come back after Undo Changes
+	await p.press("Edit Build", 300);
+	const lang = p.root.all().find((e) => e.tagName === "SELECT");
+	lang.value = "es";
+	await lang.fire("change");
+	await back();
+	assert.deepEqual(buttons(), [1, 1]);
+	await p.press("Undo Changes", 300);
+	await p.press("Edit Build", 300);
+	await back();
+	assert.deepEqual(buttons(), [1, 0]);
+});
+
+test("Undo Changes after an edited build that left a language out: the radio's own build keeps the language", async () => {
+	const full = LEFT.radio.config.full, own = full.filter((n) => /^LANG_/.test(n));
+	assert.ok(own.length && own.some((n) => LEFT.radio.config.amateur.includes(n)), "a language in both presets");
+	// only the edited build is too big with its languages
+	const { p } = await updatePage({ gone: [], builds: true, tooBig: (on) => (on.length < full.length && own.some((n) => on.includes(n)) ? 30000 : 0) });
+	await p.press("Edit Build", 300);
+	await p.press("For amateur radio", 100);
+	await p.press("Build Firmware", 600);
+	assert.equal(allSent(p).length, 2, "asked again without the language");
+	await p.press("Back", 300);
+	await p.press("Undo Changes", 300);
+	await p.press("Update", 600);
+	assert.deepEqual(allSent(p)[2], [...full].sort());
+	assert.notEqual(p.step(), "Update", "built, and on to the next step");
+});
+
 test("Edit Build with a preset selected shows the presets alone, the features once Custom is picked", async () => {
 	const { p } = await updatePage({ gone: [] });
 	assert.doesNotMatch(p.text(), /now optional/);
@@ -455,4 +525,165 @@ test("a preset with a language too big for the radio: only the languages nobody 
 			assert.deepEqual(allSent(p)[2], less, "Italian stays until the user turns it off");
 		}
 	}
+});
+
+// A radio with a second chip, its page left while the second one was in its loader: the first chip's loader passes the
+// cable, so what answers is the second chip's. state: "loader"; "unconfigured", left before the loader got its settings;
+// "answered", its bootloader took the page's answer and the load broke off. complete: the second chip has firmware (else an install stopped part way)
+const UPDATE_TILE = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"))["flash.task.update.text"];
+const TWO = RADIOS.find((r) => r.flash.backend === "c7000-stub" && r.flash.second);
+async function leftInSecond(t, hash, { complete = true, state = "loader" } = {}) {
+	let r = null;
+	const powerOn = FakeC7000.prototype.powerOn;
+	FakeC7000.prototype.powerOn = function () { r = this; return powerOn.call(this); };
+	const every = globalThis.setInterval;	// the practice radio's panel redraws for good: it must not keep the tests running
+	globalThis.setInterval = (...a) => { const i = every(...a); i.unref?.(); return i; };
+	t.after(() => { globalThis.setInterval = every; });
+	const p = await openPage(hash);
+	try { await p.until(/Install/); } finally { FakeC7000.prototype.powerOn = powerOn; }
+	t.after(() => { r.powerOff(); r.stop(); });
+	await sleep(800);
+	const { ledFor, stubFor } = await import("../static/js/flasher/c7000ui.js");	// after the page: it reads the page's strings
+	const C = FB.c7000, first = TWO.flash.board, second = TWO.flash.second.board, log = () => {};
+	const { image, load } = stubImages(fixture("c7000-stub.json"));
+	const main = new Stub(r.stream, { log });
+	await main.enterFromRFoundry(stubFor(C, first, image));
+	await main.configure(C.boards[first].stub_board, ledFor(C, first));
+	await main.passTo(C.boards[second].stub_board.bridge);
+	const s = new Stub(r.stream, { log });
+	await s.waitForRom(3000);
+	if (state === "answered") await r.stream.write(new Uint8Array([0x02, 0x14, 0x00, 0x03]));	// its load broke off right after
+	else {
+		await s.loadThroughRom(stubFor(C, second, image), load);
+		if (state === "loader") await s.configure(C.boards[second].stub_board, ledFor(C, second));
+	}
+	if (complete) r.progmem.fill(0x5A, C.app_start, C.app_start + 0x1000);
+	else r.progmem.fill(0xFF, C.app_start, C.app_start + 0x1000);
+	r.events.length = 0;
+	return { p, r, C, first };
+}
+
+test("Update after the page was left with the second chip in its loader: named, and restarted from there", async (t) => {
+	const { p, r } = await leftInSecond(t, `#sim=${TWO.id}`);
+	await p.press(UPDATE_TILE);
+	await p.press("Connect", 1500);
+	await p.until(/loader is still running/, 15000);
+	assert.match(p.text(), new RegExp(TWO.name));
+	assert.match(p.text(), /The radio's firmware is complete/);
+	assert.deepEqual(r.events.filter((e) => /reset|pass/.test(e)), ["reset (second SoC)", "pass exit"], "the second chip restarted before the cable goes back");
+	await p.press("Restart Radio", 1000);
+	await p.until(/The radio was restarted/);
+	assert.ok(r.events.includes("reset"), "then the first chip");
+});
+
+test("the same with the second chip's install stopped part way: no restart is offered, only Continue", async (t) => {
+	const { p, r } = await leftInSecond(t, `#sim=${TWO.id}`, { complete: false });
+	await p.press(UPDATE_TILE);
+	await p.press("Connect", 1500);
+	await p.until(/no complete firmware/, 15000);
+	assert.equal(p.find("Restart Radio").length, 0);
+	assert.ok(p.find("Continue").length);
+	assert.ok(r.events.includes("pass exit") && !r.events.some((e) => /^reset/.test(e)), "nothing restarted");
+});
+
+test("Install after the page was left with the second chip in its loader: the first chip's loader is used, never the second's as the first", async (t) => {
+	const { p, r, C, first } = await leftInSecond(t, `#sim=${TWO.id}`, { complete: false });
+	await p.press("Install");
+	await p.press(TWO.name);
+	for (let i = 0; i < 4 && !p.find("Choose Cable").length; i++) await p.press("Next", 300);
+	await p.press("Choose Cable", 1500);
+	await p.until(/no complete firmware/, 15000);
+	assert.ok(r.events.includes("pass exit") && !r.passUp);
+	assert.equal(r.stubCfg.board, C.boards[first].stub_board.id);
+	assert.equal(p.find("Restart Radio").length, 0);
+	assert.ok(p.find("Continue").length);
+});
+
+test("Update with the second chip's loader left before it got its settings: still named, by the UART it listens on", async (t) => {
+	const { p, r } = await leftInSecond(t, `#sim=${TWO.id}`, { state: "unconfigured" });
+	await p.press(UPDATE_TILE);
+	await p.press("Connect", 1500);
+	await p.until(/loader is still running/, 15000);
+	assert.match(p.text(), new RegExp(TWO.name));
+	assert.ok(r.events.includes("pass exit"));
+});
+
+for (const other of [false, true]) test(`Detect Radio on a programming cable with the page's loader left running${other ? ", after another radio was picked" : ""}: the radio is named, and the connect step goes on`, async (t) => {
+	const { r } = await leftInSecond(t, `#sim=${TWO.id}`, { complete: false });
+	// the simulated radio on a real port of the page's: what it sends goes there, not to its own stream
+	let to = null;
+	const every = setInterval(() => { if (to && r.stream.buf.length) to(r.stream.take(r.stream.buf.length)); }, 2);
+	t.after(() => clearInterval(every));
+	const radio = { usb: { usbVendorId: 0x10C4, usbProductId: 0xEA60 }, listen(f) { to = f; },
+		answer(b) { r.stream.write(b); return new Uint8Array(0); } };
+	const p = await openPage("", { radio });
+	await p.press("Back Up");	// the backup's steps go from the radio straight to the cable
+	if (other) {
+		await p.press(C7.name);
+		await p.press("Back", 300);
+	}
+	await p.press("Detect Radio", 1500);
+	await p.until(/no complete firmware/, 15000);
+	assert.match(p.text(), new RegExp(TWO.name));
+	assert.ok(r.events.includes("pass exit") && !r.passUp);
+	assert.equal(p.calls.filter((c) => c === "serial.requestPort").length, 1, "one chooser: the connect step takes the open cable");
+});
+
+test("Detect Radio on a programming cable with RadioFoundry running: the connect step goes on with that cable", async () => {
+	const radio = Object.assign(new FakeVersionRadio(FB.boards[C7.flash.board].debuglink_names[0]), { usb: { usbVendorId: 0x10C4, usbProductId: 0xEA60 } });
+	const p = await openPage("", { radio });
+	await p.press("Back Up");
+	await p.press("Detect Radio", 1500);
+	await p.until(new RegExp(`Connect Your ${C7.name}`), 5000);
+	await sleep(3000);
+	assert.equal(p.find("Choose Cable").length, 0);
+	assert.ok(!p.calls.includes("serial.requestPort"));
+	assert.equal(p.calls.filter((c) => c === "serial.getPorts").length, 1, "no port looked for again");
+	// Back, then Detect Radio again: the cable the connect step had open is closed first
+	await p.press("Back", 300);
+	await p.press("Detect Radio", 1500);
+	await p.until(new RegExp(`Connect Your ${C7.name}`), 5000);
+	await p.press("Start Over", 300);	// ends the step's waits
+});
+
+test("Start Over while the radio is read: asked first, and the read goes on behind the question", async () => {
+	const p = await openPage(`#sim=${TWO.id}`);
+	await p.press("Back Up");
+	await p.press(TWO.name);
+	await p.press("Turn On", 1500);
+	await p.press("Choose Cable");
+	await p.until(/Factory calibration/, 15000);
+	const title = /Stop and Start Over\?/, asked = () => title.test(p.body.textContent);
+	const percent = () => Number(p.text().match(/(\d+)%/)?.[1] ?? -1);
+	const read = p.button("Back Up Now").fire("click");
+	await p.until(/[1-9]\d*%/, 15000);
+	p.button("Start Over").fire("click");
+	await p.until(title);
+	const at = percent(), step = p.step();
+	const end = Date.now() + 15000;
+	while (percent() === at && Date.now() < end) await sleep(20);
+	assert.notEqual(percent(), at, "the read goes on");
+	await p.press("Continue", 50);
+	assert.ok(!asked());
+	assert.equal(p.step(), step, "nothing stopped");
+	p.button("Start Over").fire("click");
+	await p.until(title);
+	const over = p.find("Start Over").at(-1);
+	assert.match(over.attrs.class || over.className, /danger/);
+	over.fire("click");
+	const gone = Date.now() + 8000;
+	while (!p.calls.includes("reload") && Date.now() < gone) await sleep(20);
+	assert.ok(p.calls.includes("reload"), "the page is loaded again, so nothing of the stopped read is left");
+	assert.ok(!asked());
+	await read;	// no new load here: the stopped read ends before the next test's page
+});
+
+test("Start Over with nothing running: no question, and the page isn't loaded again", async () => {
+	const p = await openPage(`#sim=${TWO.id}`);
+	await p.press("Back Up");
+	assert.ok(p.step());
+	await p.press("Start Over");
+	assert.doesNotMatch(p.body.textContent, /Stop and Start Over/);
+	assert.equal(p.step(), null, "the start page");
+	assert.ok(!p.calls.includes("reload"));
 });
