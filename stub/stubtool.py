@@ -660,7 +660,7 @@ def stub_rfoundry_image():
 def rfoundry_stubs():
     """The stubs embedded for --rfoundry-enter, by the load address the running firmware reports in STUB INFO (the
     monitor is position dependent, so the image has to be linked for exactly the span RadioFoundry offers): {base: (name, image)}.
-    0x17000 DM-32UV / DM-1801 Pro; 0x30000 DB25-D; 0x1D000 DB25-D built with CONFIG_DMR=y (boards/db25d/config.mk)."""
+    0x17000 DM-32UV / DM-1801 Pro; 0x30000 and 0x1D000 (with CONFIG_DMR=y) DB25-D. All are spans of older builds."""
     out = {0x17000: ("DM-32UV / DM-1801 Pro", stub_rfoundry_image())}
     for base, name, b64, sha in ((0x30000, "DB25-D", "STUB_DB25D_B64", "STUB_DB25D_SHA256"),
                                  (0x1D000, "DB25-D with DMR", "STUB_DB25D_DMR_B64", "STUB_DB25D_DMR_SHA256")):
@@ -1018,6 +1018,7 @@ class Radio:
         self.flag_plan = None           # (entry, the boot ROM flag sector) an install planned, kept across its reruns
         self.reopen = reopen            # opens the port again after a fresh enumeration (reconnect), or None
         self.link_checked = False       # check_link passed in this session
+        self.own_usb = False            # the port is the radio's own USB, no cable (F4Radio)
 
     def set_timeout(self, t):
         """Only when it changes: on macOS pyserial re-applies the terminal settings on every timeout assignment, which
@@ -2178,8 +2179,8 @@ class Radio:
         """Before an install's first erase: full-size frames to the radio (op 0E with a flag no stub takes, refused with
         BADOP once its checksum checked out: nothing is written) and streamed reads back, each checked by CRC, until
         LINK_CHECK_BYTES have moved or LINK_CHECK_S have passed. A damaged frame, a CRC that doesn't match or more than
-        LINK_CHECK_LOST lost replies raise LinkError, with the radio as it was. At a raised rate the check runs once
-        more at the home rate first."""
+        LINK_CHECK_LOST lost replies (damaged frames too on the radio's own USB port) raise LinkError, with the radio as
+        it was. At a raised rate the check runs once more at the home rate first."""
         try:
             self._check_link()
         except (LinkError, LinkLost) as e:      # a rerun on a radio that may be incomplete: as tolerant as the first
@@ -2196,7 +2197,7 @@ class Radio:
         def bad(why, damaged):
             nonlocal lost
             self.retried += 1
-            if damaged or lost >= LINK_CHECK_LOST:
+            if (damaged and not self.own_usb) or lost >= LINK_CHECK_LOST:
                 try:
                     self.drain(0.3)     # the rest of a streamed read (3 s at 115200 baud), or it hides the next replies
                 except (DumpError, OSError):
@@ -2204,8 +2205,10 @@ class Radio:
                 why = "the cable or USB link to the radio is unreliable (%s, after %d KB)" % (why, moved // 1024)
                 if self.may_be_incomplete():        # keep_installing says what that means: never "nothing was erased"
                     raise LinkLost(why)
-                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s, or try another "
-                              "USB port. Then run the same command again" % (why, CABLE_ADVICE))
+                advice = "Turn the radio off and on, or use another USB port" if self.own_usb else \
+                    CABLE_ADVICE + ", or try another USB port"
+                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s. Then run the "
+                              "same command again" % (why, advice))
                 e.why = why
                 raise e
             lost += 1
@@ -2229,7 +2232,8 @@ class Radio:
                     moved += k
             except FrameError as e:
                 bad(str(e), "no or malformed" not in str(e))
-        self.log("link check: %d KB both ways in %.1f s, every frame intact" % (moved // 1024, time.monotonic() - t0))
+        self.log("link check: %d KB both ways in %.1f s, %s" % (moved // 1024, time.monotonic() - t0,
+                                                                "one frame sent again" if lost else "every frame intact"))
 
     def reconnect(self):
         """After an install stopped mid-write: the stub still runs from RAM. Let it finish what it was doing, drop what
@@ -5153,7 +5157,7 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--stub", metavar="FILE", help="load this stub image instead of the embedded universal one (a universal "
                     "image, or a position-dependent one linked for the load address)")
     ap.add_argument("--legacy-stub", action="store_true", help="use the position-dependent stubs embedded before the universal "
-                    "one (one per RAM span: the boot ROM's 0x10000, RadioFoundry's 0x17000, the DB25-D's 0x30000 / 0x1D000). Fallback only")
+                    "one (one per RAM span: the boot ROM's 0x10000, RadioFoundry's 0x17000, the DB25-D's 0x30000 / 0x1D000), for older builds. Fallback only")
     ap.add_argument("--load-base", metavar="ADDR", type=lambda s: int(s, 0),
                     help="power-on load: write and start the stub at ADDR (default 0x%X). The universal stub runs from any "
                          "base that doesn't overlap its run area; a legacy stub must be linked for it (the DB25-D's BL2 "

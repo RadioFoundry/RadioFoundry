@@ -17,7 +17,8 @@ export function releaseMatch(sha256, releases) {
 const FAMILY = ["STM32F4", "HR_C7000"];
 
 // data: {site, browser, at (Date), version (VERSION kv), chip (Link.chip(), or null), support (SUPPORT INFO kv, or null:
-// firmware without it), hwopts (Link.hwopts(), or null), sha256 (hex, or null)}
+// firmware without it), hwopts (Link.hwopts(), or null), sha256 (hex, or null),
+// crash (Link.crash(): lines)}
 export function supportReport(data, releases) {
 	const out = ["RadioFoundry support info", ""];
 	const line = (k, v) => out.push(`${k}: ${v ?? "-"}`);
@@ -61,5 +62,6 @@ export function supportReport(data, releases) {
 	for (const o of data.hwopts || []) {
 		line(`option ${o.name}`, o.value >= 0 && o.value < o.choices.length ? o.choices[o.value] : "not set");
 	}
+	if (data.crash?.length) out.push("", "[crash]", ...data.crash);
 	return out.join("\n") + "\n";
 }

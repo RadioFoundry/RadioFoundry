@@ -181,14 +181,15 @@ a full one). The board's receive ring must hold one full frame while that happen
 
 ## 7. Cost
 
-Flash and RAM of `CONFIG_NET_PPP=y` against the default image (measured with `SOURCE_DATE_EPOCH` fixed so the default images compare byte for byte). The USB radios already have the gateway and its services, so the
+Flash and RAM of `CONFIG_NET_PPP=y` against the default image (measured with `SOURCE_DATE_EPOCH` fixed so the default images compare byte for byte). The STM32
+boards now all default to `LTO=1 LTO_3P=1`; the figures were measured on an earlier version. The USB radios already have the gateway and its services, so the
 figure is PPP alone; on a radio without USB the gateway comes with it.
 
 | Board, build | Flash | RAM | Fits |
 |---|---:|---:|---|
-| STM32 board with an HR_C6000, LTO off (default) | +4,368 | +88 | no: 3,680 B free, 688 B short |
+| STM32 board with an HR_C6000, LTO off | +4,368 | +88 | no: 3,680 B free, 688 B short |
 | same board, `LTO=1 LTO_3P=1` | +3,948 | +104 | yes: 20,424 B left |
-| STM32 board with an HR_C5000 (its default, `LTO=1 LTO_3P=1`) | +3,816 | +88 | no: 2,228 B free, 1,588 B short |
+| STM32 board with an HR_C5000, `LTO=1 LTO_3P=1` | +3,816 | +88 | no: 2,228 B free, 1,588 B short |
 | HR_C7000 board, PPP and the IP gateway, no services | +10,736 | +4,080 | yes: RAM 95.3%, 7,792 B left |
 
 PPP itself is about 3.9 KB flash (`ppp.o` 3,386, `hostlink_ppp.o` 480) and 90 B RAM; the rest of the HR_C7000 row's figure is the gateway, its air side and the network personality (`hostlink_net*.c`, 1.6 KB RAM each, the gateway's

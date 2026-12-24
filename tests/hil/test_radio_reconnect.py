@@ -276,6 +276,26 @@ def test_restore_puts_the_vfo_back(bench, monkeypatch, mode):
         assert state == found
 
 
+@pytest.mark.parametrize("mode", ["fm", "dmr"])
+def test_dmr_vfo_on_a_split_vfo(bench, monkeypatch, mode):
+    """A VFO left on the test frequency with a split: dmr_vfo makes it simplex, so nothing transmits on the
+    old TX frequency, and the end of the session puts the split back"""
+    import hil_config
+    monkeypatch.setattr(hil_config, "CONFIG", None)
+    monkeypatch.setattr(rfoundry_hil, "skip", lambda kind, reason: pytest.fail(f"skipped: {reason}"))
+    found = {"vfo": "1", "rx_hz": "438500000", "tx_hz": "438250000", "mode": mode, "hotspot": "0", "power": "0",
+             "ch.color_code": "1", "ch.timeslot": "1", "dmr.cc": "1", "dmr.ts": "1", "dmr.target_id": "9",
+             "dmr.target_private": "0", "dmr.active": "1", "dmr.state": "idle"}
+    state = dict(found)
+    r = _vfo_radio(bench, monkeypatch, state, [])
+    monkeypatch.setattr(r, "skip_out_of_band", lambda hz, note="": None)
+    monkeypatch.setattr(r, "features", lambda: {"VFO", "DMR"})
+    r.dmr_vfo(hz=438500000)
+    assert (state["rx_hz"], state["tx_hz"], state["mode"]) == ("438500000", "438500000", "dmr")
+    r.dmr_vfo_put_back()
+    assert state == found
+
+
 def test_dmr_call_ended_waits_for_the_counters(bench, monkeypatch):
     """The stack idle before the voice path counted the call's last frames: dmr_call_ended returns once the call's
     counters read the same twice, and goes by the counters alone on firmware without dmr.state"""
