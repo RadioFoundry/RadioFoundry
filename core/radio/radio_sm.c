@@ -10618,25 +10618,37 @@ uint8_t radio_volume_stored(uint8_t step)
 	return (uint8_t)(0x80u | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
 }
 
-// A second volume knob (side B's): its position in the view for the UI, with the 2 % filter and the ends exactly. The
-// board sets that side's level itself
+// Knob which's position after its reading v (0 to 100), with seen the one before it (-1: none yet). Without the filter
+// for noisy readings (BOARD_KNOB_FILTER) a change of 2 % or more counts at once, and the ends exactly
+static int knob_position(radio_sm_t *sm, unsigned which, int seen, int v)
+{
+#if RFOUNDRY_KNOB_FILTER
+	return volume_knob_follow(&sm->knob[which], seen, v);
+#else
+	(void)sm;
+	(void)which;
+	return seen < 0 || v - seen >= 2 || seen - v >= 2 || v == 0 || v == 100 ? v : seen;
+#endif
+}
+
+// A second volume knob (side B's): its position in the view for the UI (knob_position). The board sets that side's
+// level itself
 static void follow_volume_b(radio_sm_t *sm)
 {
 	if (!RFOUNDRY_VOLUME_B || board.power == NULL || board.power->volume_b == NULL) {
 		return;
 	}
 	int v = board.power->volume_b();
-	int seen = sm->view.volume_b;
-	int d = v - seen;
-	if (v >= 0 && (seen < 0 || d >= 2 || d <= -2 || ((v == 0 || v == 100) && v != seen))) {
-		sm->view.volume_b = (int8_t)v;
+	int seen = v < 0 ? sm->view.volume_b : knob_position(sm, RFOUNDRY_VOLUME_B, sm->view.volume_b, v);
+	if (seen != sm->view.volume_b) {
+		sm->view.volume_b = (int8_t)seen;
 		changed(sm);
 	}
 }
 
-// Follow a volume knob the MCU reads (soft volume): pass changes of 2 % or more, and the ends exactly. A radio with
-// no knob (volume() = -1) gets the stored step instead, and a knob radio the debug link's override. A radio that can
-// read its knob but can't set the volume only records where the knob is (radio-features.md 4.2)
+// Follow a volume knob the MCU reads (soft volume), its readings filtered by knob_position. A radio
+// with no knob (volume() = -1) gets the stored step instead, and a knob radio the debug link's override. A radio that
+// can read its knob but can't set the volume only records where the knob is (radio-features.md 4.2)
 static void follow_volume(radio_sm_t *sm)
 {
 	if (board.power == NULL || board.power->volume == NULL) {
@@ -10644,10 +10656,9 @@ static void follow_volume(radio_sm_t *sm)
 	}
 	int v = board.power->volume();
 	if (v >= 0) {
-		// The knob's own position, with the same 2 % filter as the level below, in force or not: the UI shows the
-		// unlock hint when a held knob turns
-		int dk = v - sm->knob_seen;
-		if (sm->knob_seen < 0 || dk >= 2 || dk <= -2 || ((v == 0 || v == 100) && v != sm->knob_seen)) {
+		// The knob's own position, in force or not: the UI shows the unlock hint when a held knob turns
+		v = knob_position(sm, 0, sm->knob_seen, v);
+		if (v != sm->knob_seen) {
 			sm->knob_seen = (int16_t)v;
 			sm->view.volume_knob = (int8_t)v;
 			changed(sm);
@@ -10669,9 +10680,6 @@ static void follow_volume(radio_sm_t *sm)
 		v = sm->volume_sent;
 		src = RVOL_HOLD;
 	}
-	// The 2 % filter is for the knob's reading only: a level set by number (the override, a soft step) or a change of
-	// source goes out exactly, even 1 % from the level in force
-	bool exact = src != RVOL_KNOB || src != sm->view.volume_src;
 	if (src != sm->view.volume_src || sm->vol_step != sm->view.volume_step ||
 	    sm->vol_override != sm->view.volume_override) {
 		sm->view.volume_src = src;
@@ -10679,9 +10687,7 @@ static void follow_volume(radio_sm_t *sm)
 		sm->view.volume_override = sm->vol_override;
 		changed(sm);
 	}
-	int d = v - sm->volume_sent;
-	if (sm->volume_sent < 0 || (exact && d != 0) || d >= 2 || d <= -2 ||
-	    ((v == 0 || v == 100) && v != sm->volume_sent)) {
+	if (v != sm->volume_sent) {
 		sm->volume_sent = (int16_t)v;
 		sm->view.volume = (int8_t)v;
 		changed(sm);
