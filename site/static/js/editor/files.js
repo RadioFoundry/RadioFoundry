@@ -136,12 +136,18 @@ const DB = "rfoundry-codeplug-editor", STORE = "draft", RADIOS = "radios";
 function db() {
 	return new Promise((resolve, reject) => {
 		const req = indexedDB.open(DB, 2);
+		let gaveUp = false;
 		req.onupgradeneeded = () => {
 			for (const name of [STORE, RADIOS]) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
 		};
-		req.onsuccess = () => resolve(req.result);
+		req.onsuccess = () => {
+			const d = req.result;
+			if (gaveUp) return d.close();	// opened after the block ended: nobody waits for it
+			d.onversionchange = () => d.close();	// a newer page in another tab may upgrade the store
+			resolve(d);
+		};
 		req.onerror = () => reject(req.error);
-		req.onblocked = () => reject(new Error("draft store blocked by another tab"));	// never left waiting
+		req.onblocked = () => { gaveUp = true; reject(new Error("draft store blocked by another tab")); };
 	});
 }
 
@@ -153,7 +159,7 @@ async function tx(mode, fn, store = STORE) {
 		t.oncomplete = () => resolve(req?.result);
 		t.onerror = () => reject(t.error);
 		t.onabort = () => reject(t.error);	// a full store aborts with no error event
-	});
+	}).finally(() => d.close());
 }
 
 export async function saveDraft(draft) {

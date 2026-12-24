@@ -1197,8 +1197,24 @@ test("a draft save that the browser aborts or blocks still ends", async () => {
 	try {
 		globalThis.indexedDB = { open() { const r = {}; queueMicrotask(() => { r.result = aborting; r.onsuccess(); }); return r; } };
 		assert.ok(await settles(saveDraft({ bytes: new Uint8Array(4) })), "aborted transaction");
-		globalThis.indexedDB = { open() { const r = {}; queueMicrotask(() => r.onblocked?.()); return r; } };
+		// blocked, then opened once the other tab let go: that connection is closed, never kept
+		let late = null;
+		globalThis.indexedDB = { open() { const r = {}; queueMicrotask(() => r.onblocked?.()); late = r; return r; } };
 		assert.ok(await settles(saveDraft({ bytes: new Uint8Array(4) })), "blocked open");
+		let closed = 0;
+		late.result = { close: () => closed++ };
+		late.onsuccess();
+		assert.equal(closed, 1, "a connection opened after the block ended is closed");
+		// a save that worked closes its connection, and one left open gives way to a newer page's upgrade
+		const conn = { close: () => closed++, createObjectStore() {}, transaction() {
+			const t = { objectStore: () => ({ put: () => ({}) }) };
+			queueMicrotask(() => t.oncomplete());
+			return t;
+		} };
+		globalThis.indexedDB = { open() { const r = {}; queueMicrotask(() => { r.result = conn; r.onsuccess(); }); return r; } };
+		await saveDraft({ bytes: new Uint8Array(4) });
+		assert.equal(closed, 2, "closed after the save");
+		assert.equal(typeof conn.onversionchange, "function");
 	} finally {
 		delete globalThis.indexedDB;
 	}

@@ -558,8 +558,8 @@ export function makeStockRoutes(host) {
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
 					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
-					if (c.stream?.lost) {
-						// pulled out: the port is gone, and only the user's click may open it again
+					if (!usable(c.stream)) {
+						// pulled out, or a reopen that failed: only the user's click may open the port again
 						await new Promise((resolve) => {
 							say("flash.both.unplugged", h("div", { class: "actions" }, button(t("flash.both.continue"), resolve, { primary: true })), false);
 							stop.signal.addEventListener("abort", resolve, { once: true });
@@ -619,6 +619,7 @@ export function makeStockRoutes(host) {
 							});
 							said = null;
 							until = Date.now() + LISTEN_MS;
+							quietSince = Date.now();	// the time on the question isn't silence
 							continue;
 						}
 						// the other receiver's loader: silent until the user switched, since a loader that is answering

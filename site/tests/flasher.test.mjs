@@ -892,7 +892,7 @@ test("a codeplug probe on a port that never goes quiet fails within seconds", as
 	}
 });
 
-// A probe answered on a later try drains what the earlier tries may still bring for as briefly as one never answered
+// A probe refused on a later try drains what the earlier tries may still bring as briefly as one never answered
 test("a codeplug probe answered on a later try on a noisy port ends within seconds", async () => {
 	let writes = 0, noise = null;
 	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },

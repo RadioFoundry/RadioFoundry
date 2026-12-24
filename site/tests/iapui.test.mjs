@@ -356,7 +356,15 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	let away = 0;
 	Date.now = () => realNow() + away;
 	t.after(() => { Date.now = realNow; });
-	const { state, routes } = route(two, { cableBanner: () => null, reopen: async () => { r.stream.lost = false; return (state.c7.stream = r.stream); } });
+	let reopens = 0;
+	const { state, routes } = route(two, { cableBanner: () => null, reopen: async () => {
+		if (!reopens++) {	// as c7000ui.js does when the user cancels the port chooser: the old cable dropped first
+			state.c7.stream = null;
+			throw new Error("no port chosen");
+		}
+		r.stream.lost = false;
+		return (state.c7.stream = r.stream);
+	} });
 	state.c7.stream = r.stream;
 	state.c7.mainPrint = "x";
 	const image = Uint8Array.from({ length: 4096 }, (_, i) => (i * 7 + 1) & 0xFF);
@@ -373,6 +381,13 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	for (let k = 0; k < 50 && !/cable was disconnected/.test(box.textContent); k++) await sleep(100);
 	assert.match(box.textContent, /cable was disconnected/);
 	away = 200000;	// longer than the whole wait
+	find(box, "Continue").click();
+	// the cable not opened: asked for again, the wait not over
+	for (let k = 0; k < 20 && !find(box, "Continue"); k++) await sleep(50);
+	await sleep(500);
+	assert.match(box.textContent, /cable was disconnected/);
+	assert.doesNotMatch(box.textContent, /did not enter update mode/);
+	away = 400000;
 	find(box, "Continue").click();
 	await sleep(1500);
 	assert.doesNotMatch(box.textContent, /did not enter update mode/);
