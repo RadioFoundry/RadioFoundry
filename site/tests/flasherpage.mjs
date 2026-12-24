@@ -84,6 +84,10 @@ export const fixture = (name) => JSON.parse(DATA[name]());
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let loads = 0;
 
+// a page left open doesn't keep the test process running (the practice radio's screen is redrawn for as long as it shows)
+const pageInterval = globalThis.setInterval;
+globalThis.setInterval = (...args) => pageInterval(...args).unref();
+
 // A serial port as Web Serial gives it, its radio's answer(bytes) giving what comes back on it; without a radio,
 // opening it fails. listen(f), if it has one: f(bytes) for what it sends later;
 // usb: the port's USB IDs, a programming cable's
