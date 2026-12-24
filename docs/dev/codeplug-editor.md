@@ -22,7 +22,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `codeplug/chirp_img.js` | A CHIRP `.img` of one radio model: the memory layout learned from an image and the CSV CHIRP wrote from it, never from CHIRP's source. Gives rows to the CSV reader. A model is added by learning its layout the same way; the footer names the model, and any other is refused ([layout](../spec/hardware-uv5r-chirp-image.md)) |
 | `codeplug/yaml.js` | The YAML subset qdmr writes: block and flow maps and lists, quoted values, `!default` tags, comments. Anchors are refused |
 | `codeplug/qdmr.js` | qdmr YAML to the model and back ([qdmr-yaml.md](../spec/qdmr-yaml.md)), with notes on what each side can't hold |
-| `codeplug/detect.js`, `codeplug/stock_tyt.js` | Telling the open-firmware layout from a vendor codeplug, and converting that to the editing model ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
+| `codeplug/detect.js`, `codeplug/stock_tyt.js` | Telling the open-firmware layout from a vendor codeplug, where a dump holds it, and converting a vendor one to the editing model ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md)) |
 | `codeplug/stock_baofeng.js` | The same for a paged vendor codeplug in an HR_C7000 radio's data flash (spec in the radio's own `<id>-stock-codeplug.md`) |
 | `codeplug/channelmodes.js` | The channel-mode layer ([channel-modes.md](../spec/channel-modes.md)): channel tags, systems and their entries and secrets, radio-wide mode settings, their validation. Knows no mode: records of a kind, type, class or setting it doesn't know are kept byte for byte |
 | `codeplug/modes.js` | The registry of kinds and system types, the same rows as `core/codeplug/codeplug_modes.h` (`tools/check_modes.py`), each with its mode module and the firmware feature that runs it |
@@ -37,7 +37,8 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `editor/grid.js`, `views.js` | The table (in-place edit, sort, filter, selection, keyboard) and each record kind's columns, form and membership editor |
 | `editor/undo.js` | Snapshots of every table's order and every record's fields |
 | `editor/modesview.js`, `modefields.js` | The Systems tab, its dialogs (system, entries, key) and the Radio tab's mode settings; the fields a mode module declares turned into form fields |
-| `editor/files.js` | What an opened file holds (codeplug image, backup bundle, `codeplug.bin`), and the draft in IndexedDB |
+| `codeplug/open.js` | What an opened file holds and the image in it: the one opener of the editor and the Tools page ([Codeplug files](#codeplug-files)) |
+| `editor/files.js` | What Save writes, `codeplug.bin`, and the draft in IndexedDB |
 | `editor/extensions.js`, `parts.js` | Optional parts register their Save items, table actions, text file openers and DMR ID Database views. `parts.js` lists them, so a part is added without touching `app.js` |
 | `editor/csvpart.js`, `qdmrpart.js`, `chirppart.js`, `contactspart.js` | The CSV, qdmr YAML, CHIRP CSV and RadioID parts |
 
@@ -52,6 +53,27 @@ compared by commit time (`git_time=` against the release's `git_time`) and is of
 from before `git_time=` that isn't a release gets no offer. The dialog lists what the editor gains (`CPS_FAST`,
 `IDDB_COMPACT`, when the release has them and the radio doesn't) and opens the installer for the radio. It comes once
 per tab for each radio, running release and new release, after the compact database offer when both apply.
+
+## Codeplug files
+
+The editor and the Tools page take the same files, because both open them with `openFile` (`codeplug/open.js`). A file is
+told by the records in it, never by its size: a saved codeplug ends with its DMR ID database, so its size varies.
+
+| File | Where the codeplug is |
+|---|---|
+| A saved codeplug (`.bin`), `codeplug.bin` | From 0, the same layout for every radio |
+| A dump of the data flash | At the radio's `codeplug.base` in `data/radios.json`. The file doesn't say which radio it came from, so `locate` (`codeplug/detect.js`) tries every base in the registry and takes the one with the most open-firmware records |
+| A backup bundle | At the base of the board the bundle names, in the part that holds its data flash from 0 (`spi-flash`, `c7000-data`) |
+| A dump of an SPI NAND (`nand.bin`) | Not read: the firmware's sector map moves the sectors. Read the radio, or save from the editor |
+
+A data flash can hold a stock codeplug at 0 and RadioFoundry's at another base. A backup gives the one of the firmware
+the radio ran. A plain dump gives RadioFoundry's. A stock TYT-family codeplug is weighed against RadioFoundry's at the same
+address ([codeplug-stock-tyt.md](../spec/codeplug-stock-tyt.md) 2).
+
+"Blank" from `classify` means only that no records were found. A file is opened as an empty codeplug when its size is one
+the editor saves. Any other blank file, such as an erased chip's dump, is refused.
+
+A new radio needs nothing here: its base comes from its flash map (`tools/boards.py` `Board.codeplug()`).
 
 ## Transports
 
@@ -114,4 +136,6 @@ import problems; `sources.test.mjs` covers the RadioID parser, the API client ag
 through the proxy), templates and outputs. `chirp.test.mjs` covers the CHIRP CSV mapping, its round trip and what it
 can't read, and the CHIRP image reader: a made-up image in the documented layout, other radios, cut short images and
 receive-only channels. `qdmr.test.mjs` covers the YAML parser, the mapping, round trips and the converters; when
-`dmrconf` (qdmr's command line tool) is installed it also encodes an exported file. Nothing reaches the network.
+`dmrconf` (qdmr's command line tool) is installed it also encodes an exported file. `codeplugfiles.test.mjs` opens
+every kind of codeplug file for every radio in the registry, in the editor and on the Tools page. Nothing reaches the
+network.

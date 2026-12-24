@@ -1,107 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// Codeplug files for the editor: what a file holds and the image in it (a codeplug image, a radio backup bundle, the
-// USB network codeplug.bin), and the draft the page keeps in the browser between visits. A file in another layout (a
-// stock TYT-family codeplug, docs/spec/codeplug-stock-tyt.md, or a stock DM-32UV one, dm32-stock-codeplug.md) is
-// converted, or reported as foreign.
+// Codeplug files for the editor: opening one (codeplug/open.js, shared with the Tools page), what Save writes, the USB
+// network codeplug.bin, and the draft the page keeps in the browser between visits.
 
-import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../codeplug/image.js";
+import { TFTP_SIZE } from "../codeplug/image.js";
 import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js";
-import { openBundle, bundleFolder } from "../flasher/backup.js";
-import { unzip } from "../flasher/zip.js";
-import { startsWith, toHex } from "../flasher/bytes.js";
-import { classify } from "../codeplug/detect.js";
-import { importStock, STOCK, RDT_MD380 } from "../codeplug/stock_tyt.js";
-import { DM32_STOCK, importStock as importDm32 } from "../codeplug/stock_baofeng.js";
-import { empty, encode } from "../codeplug/model.js";
-import { isChirp } from "../codeplug/chirp.js";
-import { decodeText } from "../codeplug/csv.js";
-import { isChirpImg } from "../codeplug/chirp_img.js";
+import { savedSize } from "../codeplug/detect.js";
 
-// code: the editor.err.* text; params: what the file was, for the error report (never its contents)
-export class FileError extends Error {
-	constructor(code, params = undefined) {
-		super(code);
-		this.name = "FileError";
-		this.code = code;
-		if (params) this.params = params;
-	}
-}
-
-// What an unknown file was, for the report: its type by extension, size and first 8 bytes (a format's signature),
-// never its name
-const extOf = (name) => (/\.([^./]{1,8})$/.exec(name || "")?.[1] || "").toLowerCase();
-const fileFacts = (name, bytes, more = {}) => ({ ext: extOf(name), size: bytes.length, head: toHex(bytes.subarray(0, 8)), ...more });
-
-// How far a dump must be kept so the DMR ID database in it stays whole
-const idDbTop = extent;
-
-export function imageFrom(bytes) {
-	const keep = Math.max(CODEPLUG_SPAN, Math.min(bytes.length, idDbTop(bytes)));
-	return CodeplugImage.from(bytes.subarray(0, Math.min(bytes.length, keep)));
-}
-
-// What a codeplug image or SPI flash dump holds, as openFile returns it:
-//   {kind: "image", image, board}: the open-firmware layout, or blank
-//   {kind: "converted", from, model, image, counts, notes, board}: a stock codeplug, converted. model is the editing
-//     model (on a blank image), image its encoding; notes are {code, n} with qdmr.js's note codes
-//   {kind: "foreign", format, board}: a layout the editor can't read ("tyt-uv380-rdt" or "unknown")
-export function fromBytes(bytes, board = null) {
-	const { layout } = classify(bytes);
-	if (layout === "openfw" || layout === "blank") return { kind: "image", image: imageFrom(bytes), board };
-	if (STOCK[layout] || layout === DM32_STOCK) {
-		const model = empty();
-		const { counts, notes } = STOCK[layout] ? importStock(model, bytes, layout) : importDm32(model, bytes);
-		return { kind: "converted", from: layout, model, image: encode(model), counts, notes, board };
-	}
-	return { kind: "foreign", format: layout, board };
-}
-
-// {kind: "image" | "converted" | "foreign" | "yaml" | "csv" | "chirp" | "chirp-img" | "csv-set", ...} from a file the user picked (fromBytes
-// for the first three)
-export async function openFile(name, bytes) {
-	if (startsWith(bytes, "PK\u0003\u0004")) {
-		// a radio backup, or the editor's own .zip of CSV tables
-		const entries = await unzip(bytes);
-		if (bundleFolder(entries) === null) {
-			const files = [...entries].filter(([n]) => /\.csv$/i.test(n)).map(([n, d]) => ({ name: n.replace(/^.*\//, ""), text: decodeText(d) }));
-			if (!files.length) throw new FileError("unknown_file", fileFacts(name, bytes, { entries: entries.size, types: [...new Set([...entries.keys()].map(extOf))].slice(0, 10) }));
-			return { kind: "csv-set", files };
-		}
-		const { meta, parts } = await openBundle(bytes);
-		const spi = parts.get("spi-flash");
-		// an HR_C7000 radio's backup taken on its stock firmware: its data flash holds the stock codeplug
-		const data = parts.get("c7000-data") || parts.get("c7000-data-start");
-		if (!spi && data && meta?.firmware_now?.kind !== "rfoundry") {
-			const f = fromBytes(data.data, meta?.radio?.board || null);
-			if (f.kind === "converted") return f;
-		}
-		// a firmware or calibration backup, or one whose radio keeps its channels elsewhere: the report names its parts
-		if (!spi || spi.data.length < TFTP_SIZE) {
-			throw new FileError("backup_no_codeplug", { board: meta?.radio?.board || null, parts: [...parts.keys()].slice(0, 10), spi: spi?.data.length ?? 0 });
-		}
-		return fromBytes(spi.data, meta?.radio?.board || null);
-	}
-	if (/\.ya?ml$/i.test(name)) return { kind: "yaml", text: new TextDecoder().decode(bytes) };
-	if (/\.(csv|txt)$/i.test(name)) {
-		const text = decodeText(bytes);
-		return { kind: isChirp(text) ? "chirp" : "csv", text };
-	}
-	if (/\.img$/i.test(name) && isChirpImg(bytes)) return { kind: "chirp-img", bytes };
-	if (startsWith(bytes, "OutSecurityBin")) throw new FileError("firmware_not_codeplug");
-	// a codeplug image (0x120000), the USB network codeplug.bin (0xAEE60), a whole data flash dump, or a TYT MD-380
-	// CPS file or memory image
-	if (bytes.length >= TFTP_SIZE) return fromBytes(bytes);
-	if (bytes.length === RDT_MD380 || bytes.length === 0x40000) {
-		const f = fromBytes(bytes);
-		if (f.kind === "converted") return f;
-	}
-	throw new FileError("unknown_file", fileFacts(name, bytes));
-}
+export { openFile, fromBytes, imageFrom, FileError } from "../codeplug/open.js";
 
 // The bytes Save writes: the image up to the end of its ID database
 export function saveBytes(image) {
-	return image.bytes.subarray(0, Math.max(CODEPLUG_SPAN, idDbTop(image.bytes)));
+	return image.bytes.subarray(0, savedSize(image.bytes));
 }
 
 // A saved file's name without its extension: the codeplug's name and the local date and time, name-YYYY-MM-DD-HHMM, so
@@ -124,7 +34,7 @@ export function tftpBytes(image, end = Infinity) {
 		img = image.clone();
 		convert(img, "N", { end });
 	}
-	return img.bytes.slice(0, Math.max(TFTP_SIZE, idDbTop(img.bytes)));
+	return img.bytes.slice(0, Math.max(TFTP_SIZE, extent(img.bytes)));
 }
 
 export { recordSize };

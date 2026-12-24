@@ -10,6 +10,8 @@ import {
 	CONTACT_SIZE, decodeContact, LIST_COUNTS, LISTS, LIST_SIZE, GENERAL,
 } from "./records.js";
 import { getBcdId } from "./fields.js";
+import { CODEPLUG_SPAN, TFTP_SIZE } from "./image.js";
+import { extent } from "./iddb.js";
 import { STOCK, stockBytes, stockEvidence, stockDmrId, RDT_MD380, RDT_UV380 } from "./stock_tyt.js";
 import { DM32_STOCK, stockEvidence as dm32Evidence } from "./stock_baofeng.js";
 
@@ -104,3 +106,36 @@ export function classify(bytes) {
 	}
 	return stock() || { layout: ev.good || ev.bad ? "unknown" : "blank", ...ev };
 }
+
+// Where a dump of a radio's data flash can hold a RadioFoundry codeplug: [{base, end}] from the registry's radios
+// (radios.json codeplug), the named board's alone when the registry has it. A codeplug file starts at 0, so 0 is
+// among them when the radio isn't known. A base radios share keeps the farthest end
+export function codeplugPlaces(radios = [], board = null) {
+	const own = board && radios.find((r) => r.id === board)?.codeplug;
+	if (own) return [{ base: own.base, end: own.end }];
+	const ends = new Map([[0, Infinity]]);
+	for (const { codeplug: c } of radios) if (c) ends.set(c.base, Math.max(c.end, ends.get(c.base) || 0));
+	return [...ends].map(([base, end]) => ({ base, end })).sort((a, b) => a.base - b.base);
+}
+
+// The codeplug in a file or dump: classify()'s answer, with base (its address in bytes) and end (where the radio's room
+// for it ends). The place with the most open-firmware records wins; with none, what address 0 holds. A stock
+// TYT-family codeplug at 0 decides alone: its radios keep RadioFoundry's at 0 too, and classify() chose between them
+export function locate(bytes, places = codeplugPlaces()) {
+	const first = classify(bytes), atZero = { ...first, base: 0, end: Infinity };
+	if (places.some((p) => p.base === 0) && (STOCK[first.layout] || first.layout === "tyt-uv380-rdt")) return atZero;
+	let best = null;
+	for (const { base, end } of places) {
+		if (bytes.length < base + TFTP_SIZE) continue;
+		const found = base ? classify(bytes.subarray(base, Math.min(end, bytes.length))) : first;
+		if (found.layout === "openfw" && found.good > (best?.good || 0)) best = { ...found, base, end };
+	}
+	return best || atZero;
+}
+
+// The size of a codeplug as the editor saves it: to the end of its DMR ID database, at least the codeplug's span
+export const savedSize = (bytes) => Math.max(CODEPLUG_SPAN, extent(bytes));
+
+// Whether bytes with no codeplug records are an empty codeplug as saved (a codeplug file or codeplug.bin), not a dump
+// or another file without one: "blank" (classify) only says that nothing was found
+export const isEmptySave = (bytes) => [CODEPLUG_SPAN, TFTP_SIZE].some((n) => bytes.length === Math.max(n, extent(bytes)));

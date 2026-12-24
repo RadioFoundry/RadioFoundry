@@ -15,8 +15,8 @@ SPI flash dump of a UV380 family radio that `dmrconf decode` reads as a codeplug
 DfuSe file.
 
 Code: `site/static/js/codeplug/stock_tyt.js` (the records), `site/static/js/codeplug/detect.js` (section 2),
-`site/static/js/editor/files.js` (the editor's Open), `site/static/js/flasher/codeplug.js` (the Tools page), tests in
-`site/tests/stock.test.mjs`.
+`site/static/js/codeplug/open.js` (opening a file, for the editor and the Tools page),
+`site/static/js/flasher/codeplug.js` (the Tools page's conversions), tests in `site/tests/stock.test.mjs`.
 
 ## 1. Where the codeplug is
 

@@ -604,7 +604,7 @@ function problemsTab(p) {
 
 async function openPicked(name, bytes) {
 	try {
-		const f = await openFile(name, bytes);
+		const f = await openFile(name, bytes, { radios: S.radios || [] });
 		if (f.kind === "image") {
 			load(decode(f.image), name.replace(/\.[^.]+$/, ""));
 			say(t("editor.opened", { name }), "ok");

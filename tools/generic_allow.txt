@@ -52,11 +52,11 @@ site/i18n/zh.json per-radio route or stock format data (en.json's keys, translat
 site/static/js/codeplug/detect.js per-radio route or stock format data
 site/static/js/codeplug/fakecps.js per-radio route or stock format data
 site/static/js/codeplug/image.js per-radio route or stock format data
+site/static/js/codeplug/open.js per-radio route or stock format data
 site/static/js/codeplug/stock_baofeng.js per-radio route or stock format data
 site/static/js/codeplug/stock_tyt.js per-radio route or stock format data
 site/static/js/codeplug/transport.js per-radio route or stock format data
 site/static/js/editor/app.js per-radio route or stock format data
-site/static/js/editor/files.js per-radio route or stock format data
 site/static/js/flasher/app.js per-radio route or stock format data
 site/static/js/flasher/backup.js per-radio route or stock format data
 site/static/js/flasher/c7000.js per-radio route or stock format data

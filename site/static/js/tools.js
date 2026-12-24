@@ -7,6 +7,8 @@ import { detect, convertersFor } from "./flasher/codeplug.js";
 import { page } from "./i18n.js";
 
 const { t, opt } = page;
+// where each radio keeps its codeplug, for a dump of its data flash; without it, codeplug files still open
+const radios = fetch(`${document.body.dataset.root || ""}data/radios.json`).then((r) => r.json()).then((d) => d.radios || []).catch(() => []);
 const input = document.getElementById("convert-file");
 const out = document.getElementById("convert-result");
 
@@ -21,7 +23,9 @@ input?.addEventListener("change", async () => {
 	const f = input.files?.[0];
 	if (!f) return;
 	const data = new Uint8Array(await f.arrayBuffer());
-	const fmt = detect(data, f.name);
+	const known = await radios;
+	if (input.files?.[0] !== f) return;	// another file was picked meanwhile
+	const fmt = detect(data, f.name, known);
 	out.replaceChildren();
 	if (!fmt) return out.append(el("p", t("tools.convert.unknown"), "notice"));
 	out.append(el("p", t("tools.convert.format", { format: opt(`tools.format.${fmt.id}`, fmt.name) })));
@@ -36,7 +40,7 @@ input?.addEventListener("change", async () => {
 			b.type = "button";
 			b.addEventListener("click", async () => {
 				try {
-					const r = await c.convert(data, f.name);
+					const r = await c.convert(data, f.name, known);
 					const url = URL.createObjectURL(new Blob([r.data]));
 					const a = Object.assign(document.createElement("a"), { href: url, download: r.name });
 					a.click();
