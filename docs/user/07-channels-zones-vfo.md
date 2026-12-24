@@ -577,7 +577,7 @@ shows the choice.
 | 2 Call CQ | PTT calls CQ until you change channel |
 | 3 Call last caller | PTT calls the station heard last, until you change channel. Dimmed until a callsign was heard |
 | 4 Echo test | The next transmission asks the gateway to play your transmission back. Talk, release PTT, then listen |
-| 5 Link reflector | Type the reflector and its module, such as REF030C, then **OK**. The next transmission asks the gateway to link to that reflector |
+| 5 Link reflector | Type the reflector and its module, such as REF030C, then **OK**. The next transmission asks the gateway to link to that reflector. Without the module letter (REF030) the radio stays on the page and says "Type the reflector and module: REF030C". Press **5** to type the reflector again |
 | 6 Unlink | The next transmission asks the gateway to unlink |
 | 7 Gateway info | The next transmission asks the gateway to announce its link status |
 

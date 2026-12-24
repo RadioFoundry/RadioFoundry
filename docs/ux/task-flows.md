@@ -413,8 +413,8 @@ On a D-STAR channel ([ui.md](../spec/ui.md) 2.6). UR is the talk target; a gatew
 transmission.
 
 1. Echo test: `CONTEXT` (the D-STAR page), `4`. Home says "Echo test once"; PTT, talk, release, listen.
-2. Link a reflector: `CONTEXT`, `5`, type the reflector and its module (`REF030C`), `SELECT`; PTT once. Unlink:
-   `CONTEXT`, `6`, PTT once.
+2. Link a reflector: `CONTEXT`, `5`, type the reflector and its module (`REF030C`), `SELECT`; PTT once. Typed without
+   its module letter, the page stays and asks for it. Unlink: `CONTEXT`, `6`, PTT once.
 3. Call the last caller by callsign: `CONTEXT`, `3`; back to the channel's UR: `BACK` on Home (or `CONTEXT`, `1`).
 4. Set the callsign: Settings > My radio > D-STAR callsign, `SELECT`, type the callsign, `SELECT`.
 

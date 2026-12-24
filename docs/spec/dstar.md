@@ -451,7 +451,9 @@ The first of the two starts from the channel's own fields, so one can be changed
 | One transmission | The next transmission that keys sends it. When that transmission is cleared, UR is the choice for now again, else the channel's. A refused PTT keeps the command |
 
 A request the radio core can't take (not on a D-STAR channel, no caller to reply to, text that is not a name and a
-module) sounds the deny beep and changes nothing.
+module) sounds the deny beep and changes nothing. `radio_dstar_link_ok(text)` says from any task whether a link text
+would be taken, by the same rule after the same trip through the request, so a screen can ask before it announces a
+command (the D-STAR page does, [ui.md](ui.md) 2.6).
 
 The commands are common practice on amateur D-STAR gateways, not part of the D-STAR standard. A gateway may answer
 some, all or none of them:
