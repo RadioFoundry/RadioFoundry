@@ -81,7 +81,7 @@ typedef struct {
 typedef struct {
 	radio_air_counts_t air;		// rx_calls, tx_calls, tx_filler; the session's rx_chunks, tx_underruns, tx_syms
 	// The deframer's (core/dstar/dstar_frame.h)
-	uint32_t headers, headers_bad, slow_headers, frames, syncs, sync_misses, late_entries, ends, losts;
+	uint32_t headers, headers_bad, slow_headers, frames, syncs, sync_misses, late_entries, ends, losts, late_held;
 	uint32_t gaps;			// transmissions ended by a hole in the symbols
 	uint32_t begins, begin_fails;
 	int8_t polarity;		// the receive polarity the deframer found last: +1, -1 (inverted), 0 none yet
@@ -115,6 +115,12 @@ bool radio_dstar_poll(radio_dstar_view_t *v);
 // closing L, lower case, a short reflector number all taken). False: not a name and a module letter, or no caller to
 // reply to; nothing changed
 bool radio_dstar_ur(uint8_t mode, const char *text);
+// The text of a UR or routing request as its two words carry it (radio_req_dstar_ur), seven bits a character.
+// A reflector's name and module typed with spaces between ("REF030 C") go without them, seven characters (the closing
+// L is put on by radio_dstar_ur); a routing field goes as typed, its spaces count. A link command typed whole, eight
+// characters ending in L after a module ("XRF757AL", "Q1RP  CL"), goes without its L: with the spaces gone that L
+// could not be told from a module
+uint64_t radio_dstar_ur_pack(uint8_t mode, const char *text);
 // The UR chosen for now dropped (BACK on Home, radio_req_clear_temporary). True when there was one
 bool radio_dstar_clear_temporary(void);
 // Any task: copies of the radio task's, as the view's heard_gen and tx_gen announce them

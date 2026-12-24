@@ -1772,7 +1772,12 @@ static void name_job(void *ctx)
 			dstar_station_encode(&st, rec);
 			if (len < (int)DSTAR_CP_STATION_LEN)
 				len = DSTAR_CP_STATION_LEN;
-			ok = codeplug_kv_set(key, rec, (uint16_t)len);
+			// Nothing in the three fields and nothing past them: no record, as the YSF one above and the editor
+			bool blank = len == (int)DSTAR_CP_STATION_LEN;
+
+			for (unsigned i = 0; blank && i < DSTAR_CP_STATION_LEN; i++)
+				blank = rec[i] == ' ' || rec[i] == '\0';
+			ok = blank ? codeplug_kv_remove(key) : codeplug_kv_set(key, rec, (uint16_t)len);
 		}
 #endif
 	} else {

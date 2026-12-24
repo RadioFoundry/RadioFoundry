@@ -72,7 +72,7 @@ typedef struct {
 typedef struct {
 	dstar_engine_t e;
 	radio_air_counts_t air_base;
-	uint32_t rx_base[9], gaps_base;
+	uint32_t rx_base[10], gaps_base;
 	dstar_station_t station;
 	dstar_chan_t chan;
 	bool tx_first;		// the transmission's first voice frame is still to be taken (radio_dstar.c v_tx)

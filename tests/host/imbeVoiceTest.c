@@ -303,19 +303,19 @@ static void testTransmit(void)
 	      (unsigned)s.tx_encoded, (unsigned)s.tx_dropped);
 	// An engine whose framing sent something else first starts with the newest frames: the older ones are skipped
 	{
-		uint32_t skipped0 = s.tx_skipped, frames0 = s.tx_frames;
+		uint32_t skipped0 = s.tx_trimmed, frames0 = s.tx_frames;
 		int n = 0;
 
 		imbeVoiceTxTrim(2);
 		while (imbeVoiceTxNext(f))
 			n++;
 		imbeVoiceGetStats(&s);
-		CHECK(n == 2 && s.tx_skipped == skipped0 + TX_DEPTH - 2 && s.tx_frames == frames0 + 2,
-		      "trim to the newest 2: %d taken, %u skipped", n, (unsigned)(s.tx_skipped - skipped0));
+		CHECK(n == 2 && s.tx_trimmed == skipped0 + TX_DEPTH - 2 && s.tx_frames == frames0 + 2,
+		      "trim to the newest 2: %d taken, %u trimmed", n, (unsigned)(s.tx_trimmed - skipped0));
 		imbeVoiceTxTrim(2);	// nothing queued: nothing to do
 		CHECK(!imbeVoiceTxNext(f), "a frame out of an empty queue after a trim");
 	}
-	uint32_t trimmed = s.tx_skipped;
+	uint32_t trimmed = s.tx_skipped;	// the trim is counted apart: none
 	// The end: what is still queued is not sent, in this transmission or the next
 	tx_blocks(3, 6000);
 	imbeVoiceTx(false);

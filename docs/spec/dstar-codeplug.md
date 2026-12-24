@@ -101,8 +101,8 @@ the DMR settings. Later fields are appended after offset 31, and a reader that f
 The station is this record only: it is not in the settings store. A record written while the radio is on a D-STAR
 channel takes effect at once, or at the end of a transmission in progress.
 
-The Codeplug Editor writes no record while all three fields are blank, unless a record with octets past offset 31 is
-already there.
+The Codeplug Editor and the radio (Settings > My radio) write no record while all three fields are blank, and remove
+one that becomes so, unless it has octets past offset 31.
 
 ## 4. Writing from the radio
 

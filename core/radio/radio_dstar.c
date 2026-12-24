@@ -345,6 +345,7 @@ static void count(const dstar_engine_view_t *ev)
 	COUNT(late_entries);
 	COUNT(ends);
 	COUNT(losts);
+	COUNT(late_held);
 #undef COUNT
 	stats.gaps += eng->gaps - run->gaps_base;
 	run->gaps_base = eng->gaps;
@@ -433,9 +434,17 @@ bool radio_dstar_poll(radio_dstar_view_t *v)
 	return changed;
 }
 
+// The copy is taken by the UI and the debug link while the radio task may write a new transmission's text. heard_gen
+// moves after each write, so a copy the write cut in two (old callsign, new message) is taken again; both readers run
+// below the radio task, which therefore never stops halfway through its write under them
 void radio_dstar_heard(radio_dstar_heard_t *out)
 {
-	*out = heard;
+	uint8_t g, tries = 0;
+
+	do {
+		g = *(volatile uint8_t *)&heard_gen;
+		*out = heard;
+	} while (g != *(volatile uint8_t *)&heard_gen && ++tries < 4u);
 }
 
 void radio_dstar_sends(radio_dstar_sends_t *out)
@@ -485,9 +494,14 @@ static bool link_ur(char out[RADIO_DSTAR_CALL], const char *in)
 		lead++;
 	if (n == RADIO_DSTAR_CALL && s[n - 1] == 'L' && s[n - 2] != ' ') {
 		n--;		// the closing L typed: the module is the letter before it
-	} else if (n >= lead + 6u && s[n - 1] == 'L' && reflector(&s[lead], n - lead - 2u) && s[n - 2] >= 'A' &&
-		   s[n - 2] <= 'Z') {
-		n--;		// a short one with its L ("REF1CL"): a reflector's name, its module, L
+	} else if (n >= lead + 6u && s[n - 1] == 'L' && s[n - 2] >= 'A' && s[n - 2] <= 'Z') {
+		// a short one with its L ("REF1CL", "REF1 CL"): a reflector's name, its module, L
+		size_t e = n - 2u;
+
+		while (e > lead && s[e - 1] == ' ')
+			e--;
+		if (reflector(&s[lead], e - lead))
+			n--;
 	}
 	if (n < lead + 2u || s[n - 1] < 'A' || s[n - 1] > 'Z')
 		return false;
@@ -521,6 +535,21 @@ static void ur_changed(void)
 		return;
 	config(&cfg);
 	dstar_engine_set(eng, &cfg);
+}
+
+uint64_t radio_dstar_ur_pack(uint8_t mode, const char *text)
+{
+	uint64_t bits = 0;
+	size_t len = text != NULL ? strlen(text) : 0;
+	unsigned n = 0, max = mode >= RDSTAR_RPT1 ? 8u : 7u;
+
+	if (mode == RDSTAR_UR_LINK && len == 8u && (text[7] == 'L' || text[7] == 'l') && text[6] != ' ')
+		len = 7u;
+	for (size_t i = 0; i < len && n < max; i++) {
+		if (text[i] != ' ' || mode >= RDSTAR_RPT1)
+			bits |= (uint64_t)((uint8_t)text[i] & 0x7Fu) << (7u * n++);
+	}
+	return bits;
 }
 
 bool radio_dstar_ur(uint8_t mode, const char *in)

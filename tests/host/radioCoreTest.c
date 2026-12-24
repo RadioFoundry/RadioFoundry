@@ -779,8 +779,23 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
 // The tag layer's writes (codeplug_tag.c): none in these tests
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
-bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
+// (nothing is stored; the last write asked for is kept for the tests that look at it)
+static uint16_t kv_asked_key, kv_asked_len;
+static uint8_t kv_asked;	// 1 set, 2 remove
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+{
+	(void)value;
+	kv_asked = 1;
+	kv_asked_key = key;
+	kv_asked_len = len;
+	return false;
+}
+bool codeplug_kv_remove(uint16_t key)
+{
+	kv_asked = 2;
+	kv_asked_key = key;
+	return false;
+}
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
@@ -5031,16 +5046,11 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 }
 #endif
 #if CONFIG_DSTAR
-// As radio_task.c packs it: the text's characters in the request's two words, seven bits each
+// As radio_task.c posts it
 void radio_req_dstar_ur(uint8_t mode, const char *ref)
 {
-	uint64_t bits = 0;
-	unsigned n = 0;
+	uint64_t bits = radio_dstar_ur_pack(mode, ref);
 
-	for (unsigned i = 0; ref != NULL && ref[i] != '\0' && n < (mode >= RDSTAR_RPT1 ? 8u : 7u); i++) {
-		if (ref[i] != ' ' || mode >= RDSTAR_RPT1)
-			bits |= (uint64_t)((uint8_t)ref[i] & 0x7Fu) << (7u * n++);
-	}
 	req2(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)(bits & 0xFFFFFFu) << 8), (uint32_t)(bits >> 24));
 }
 #endif
@@ -13299,11 +13309,12 @@ static void test_dstar(void)
 	imbeVoiceGetStats(&vs);
 	CHECK(st.air.tx_calls == 1 && st.air.tx_failed == 0 && vs.tx_encoded >= 50);
 	printf("# D-STAR transmit: far heard %d frames; filler %u, encoded %u, skipped %u, taken %u, dropped %u\n",
-	       dfar_heard.voice, (unsigned)st.air.tx_filler, (unsigned)vs.tx_encoded, (unsigned)vs.tx_skipped,
+	       dfar_heard.voice, (unsigned)st.air.tx_filler, (unsigned)vs.tx_encoded, (unsigned)(vs.tx_skipped + vs.tx_trimmed),
 	       (unsigned)vs.tx_frames, (unsigned)vs.tx_dropped);
 	// The preamble and the header build no backlog: the voice made while they went out is skipped, so what the
 	// encoder made and the engine did not take at the release is a few frames, not a quarter of a second
-	CHECK(vs.tx_dropped == 0 && vs.tx_skipped >= 4 && vs.tx_encoded - vs.tx_skipped - vs.tx_frames <= 4 &&
+	CHECK(vs.tx_dropped == 0 && vs.tx_trimmed >= 4 &&
+	      vs.tx_encoded - vs.tx_skipped - vs.tx_trimmed - vs.tx_frames <= 4 &&
 	      st.air.tx_filler <= 1);
 
 	// Reply: UR is the last caller for now, shown as a change for now; BACK on Home drops it
@@ -13365,7 +13376,19 @@ static void test_dstar(void)
 	CHECK(strcmp(dsends()->ur, "REF030CL") == 0);
 	radio_req_dstar_ur(RDSTAR_UR_LINK, "XRF757AL");
 	CHECK(strcmp(dsends()->ur, "XRF757AL") == 0);
+	// A short one with a space and its L; a repeater typed whole, spaces and L (the L is the eighth character's, not
+	// a module); and without the L, where the last letter is the module
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "REF1 CL");
+	CHECK(strcmp(dsends()->ur, "REF001CL") == 0);
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "Q1RP  CL");
+	CHECK(strcmp(dsends()->ur, "Q1RP  CL") == 0);
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "q1rp c");
+	CHECK(strcmp(dsends()->ur, "Q1RP  CL") == 0);
+	// The radio core's own entry takes the space too (the request strips it first)
+	CHECK(radio_dstar_ur(RDSTAR_UR_LINK, "REF1 CL") && strcmp(dsends()->ur, "REF001CL") == 0);
+	// Back to the channel's own: nothing is for now any more
 	radio_req_dstar_ur(RDSTAR_UR_CHANNEL, NULL);
+	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
 	// The gateway's one-letter commands sit in the eighth place
 	radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
 	CHECK(memcmp(dsends()->ur, "       E", 9) == 0);
@@ -13376,6 +13399,23 @@ static void test_dstar(void)
 	// Not a reflector and a module: refused, UR as it was
 	radio_req_dstar_ur(RDSTAR_UR_LINK, "1234567");
 	CHECK(memcmp(dsends()->ur, "       I", 9) == 0);
+	// Settings > My radio: a field typed over the record; the last one cleared removes the record, as the YSF
+	// callsign's and the editor do
+	{
+		uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_DSTAR);
+
+		kv_asked = 0;
+		CHECK(ui_svc_name_set(UI_NAME_DSTAR_SUFFIX, "5100") && storage_job_busy());
+		storage_job_poll();
+		CHECK(kv_asked == 1 && kv_asked_key == key && kv_asked_len == DSTAR_CP_STATION_LEN);
+		dstar_station("AB1CDE", "", "");
+		kv_asked = 0;
+		CHECK(ui_svc_name_set(UI_NAME_DSTAR_MY, ""));
+		storage_job_poll();
+		CHECK(kv_asked == 2 && kv_asked_key == key);
+		dstar_station("n0call", "HT", "RadioFoundry");
+		run(100);
+	}
 	// Another channel drops what was chosen
 	req(RREQ_ZONE_POS, 2);
 	run(200);

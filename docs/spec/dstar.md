@@ -181,6 +181,16 @@ with an XOR and a bit count, in both polarities. The polarity found holds for th
 A late entry hands nothing on until a second resync pattern arrives where it is due, 420 ms later, because noise
 matches a 24-bit pattern about once a minute. A late entry whose second pattern does not come is dropped without an
 event. Once confirmed, voice frames are delivered from that frame 0 and the header comes from the slow data (3.5).
+A message that was whole before the entry was confirmed (an entry in the transmission's first superframe) is
+delivered after the first voice frame.
+
+After a transmission of the radio's own, a duplex repeater or hotspot is still sending it: the radio returns to
+receive inside that tail, and with two resync patterns left in it the tail would be confirmed as a late entry and
+played, a moment of the operator's own voice. The engine therefore calls `dstar_rx_hold_late` when a transmission
+of ours starts and ends: for `DSTAR_OWN_TAIL_BITS` (2304 bits, 480 ms) a resync pattern starts no late entry
+(`late_held` counts them); a header starts a transmission as always. A late entry needs its second pattern 420 ms
+on, so a tail of up to 900 ms stays silent (a hotspot's measured 750 ms). The cost: a station answering at once
+whose header is missed is heard at most one superframe later. Squelched symbols count the time down too.
 
 `dstar_rx_lost` ends a transmission in hand as lost and clears the window. The engine calls it for a hole in the
 symbols, a retune and a transmission of the radio's own (5).
@@ -429,15 +439,17 @@ A gateway compares all eight bytes, so a command's letter must be in the eighth 
 |---|---|
 | `REF030C` | `REF030CL` |
 | `REF030CL` (the closing `L` already on), `ref030c` (lower case), `REF30 C` (a space before the module) | `REF030CL` |
-| `REF1C`, `REF30C`, `REF1CL` (a short number) | `REF001CL`, `REF030CL`, `REF001CL`: the number is filled out to three digits |
+| `REF1C`, `REF30C`, `REF1CL`, `REF1 CL` (a short number) | `REF001CL`, `REF030CL`, `REF001CL`: the number is filled out to three digits |
 | A name that is not three letters and one to three digits (a repeater's callsign, up to 6 characters) and a module | The name padded to 6, the module, `L` |
 | Text with no module letter, or a name longer than 6 characters | Refused |
 
 Reflectors are named with three letters and three digits. Left as typed, `REF1  CL` names a reflector called `REF1`,
 which no gateway knows.
 
-The request carries seven characters, the longest a name and its module need. Longer text is cut to seven before it
-is read, so `REF030CL` arrives as `REF030C`.
+The request carries seven characters without their spaces, the longest a name and its module need. Text of eight
+characters ending in `L` after a module letter (`REF030CL`, `Q1RP  CL`) is a command typed whole and goes without
+its `L`; any other text is cut to seven. So a name that is not a reflector's is typed as name and module (`Q1RP C`,
+`Q1RPC`) or whole at eight characters: in `Q1RPCL` the `L` is read as the module of `Q1RPC`.
 
 A stored channel may also hold a command as its UR, which then goes with every transmission on it
 ([dstar-codeplug.md](dstar-codeplug.md) 2.3).

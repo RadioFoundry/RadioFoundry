@@ -528,7 +528,7 @@ void imbeVoiceTxTrim(uint8_t keep)
 
 	while (t != h && (mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].gen != g || (uint8_t)(h - t) > keep)) {
 		if (mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].gen == g) {
-			stats.tx_skipped++;	// (the settle's skips, the audio callback's, are over by the first frame taken)
+			stats.tx_trimmed++;
 		}
 		t++;
 	}

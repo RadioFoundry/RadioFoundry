@@ -82,7 +82,8 @@ VIEW_KEYS = ("on", "rx", "played", "late", "no_call", "data", "heard", "no_voice
 RX_VIEW_KEYS = ("headers", "headers_bad", "slow_headers", "frames", "syncs", "sync_misses", "late_entries", "ends",
                 "losts", "gaps", "polarity", "hdr_corrected", "voice_in", "voice_frames", "voice_bad",
                 "voice_concealed", "voice_underruns", "voice_overflows", "voice_bit_errors", "voice_peak",
-                "voice_tx_frames", "voice_tx_encoded", "voice_tx_dropped", "voice_mic_peak", "voice_tx_skipped")
+                "voice_tx_frames", "voice_tx_encoded", "voice_tx_dropped", "voice_mic_peak", "voice_tx_skipped",
+                "late_held")
 COUNTERS = ("rx_calls", "tx_calls", "tx_underruns", "tx_failed", "tx_filler", "headers", "headers_bad", "slow_headers",
             "frames", "syncs", "sync_misses", "late_entries", "ends", "losts", "gaps", "voice_in", "voice_bad",
             "voice_overflows", "voice_underruns", "voice_tx_frames", "voice_tx_encoded", "voice_tx_dropped", "voice_tx_skipped", "tx_syms")

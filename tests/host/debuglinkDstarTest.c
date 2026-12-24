@@ -161,7 +161,7 @@ int main(void)
 	      "deframer counters:\n%s", text);
 	CHECK(has("dstar.voice_in=4294967295") && has("dstar.voice_underruns=4294967295") &&
 	      has("dstar.voice_overflows=4294967295") && has("dstar.voice_tx_dropped=4294967295") &&
-	      has("dstar.voice_mic_peak=4294967295") && has("dstar.voice_tx_skipped=4294967295"),
+	      has("dstar.voice_mic_peak=4294967295") && has("dstar.voice_tx_skipped=4294967294"),
 	      "voice path counters:\n%s", text);
 	// A UR mode past the names is shown as unknown, not read past the table
 	d->ur_mode = RDSTAR_UR_INFO + 1;
