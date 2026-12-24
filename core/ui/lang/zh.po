@@ -1262,7 +1262,7 @@ msgstr "按下保持"
 #: core/ui/ui_bt.c
 msgctxt "BT_STATE_NO_MODULE"
 msgid "No Bluetooth module found"
-msgstr "无 Bluetooth"
+msgstr "未找到Bluetooth"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_STATE_OFF"
@@ -1272,7 +1272,7 @@ msgstr "Bluetooth已关闭"
 #: core/ui/ui_bt.c
 msgctxt "BT_STATE_STARTING"
 msgid "Starting"
-msgstr "启动中"
+msgstr "正在启动"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_STATE_READY"

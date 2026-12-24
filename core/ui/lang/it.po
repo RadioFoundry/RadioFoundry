@@ -1260,7 +1260,7 @@ msgstr "Tieni premuto"
 #: core/ui/ui_bt.c
 msgctxt "BT_STATE_NO_MODULE"
 msgid "No Bluetooth module found"
-msgstr "Nessun modulo"
+msgstr "Nessun modulo Bluetooth"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_STATE_OFF"
@@ -1310,7 +1310,7 @@ msgstr "Premi il pulsante PTT per associare"
 #: core/ui/ui_bt.c
 msgctxt "BT_TOAST_DISCONNECTING"
 msgid "Disconnecting"
-msgstr "Scollegamento"
+msgstr "Disconnessione"
 
 #: core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_position.c
 msgctxt "HINT_OK_CHANGE_BACK"

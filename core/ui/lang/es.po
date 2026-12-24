@@ -1260,7 +1260,7 @@ msgstr "Mantener"
 #: core/ui/ui_bt.c
 msgctxt "BT_STATE_NO_MODULE"
 msgid "No Bluetooth module found"
-msgstr "Sin módulo"
+msgstr "No hay módulo Bluetooth"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_STATE_OFF"
