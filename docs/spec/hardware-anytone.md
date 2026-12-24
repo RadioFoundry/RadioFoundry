@@ -334,9 +334,9 @@ switched rail (PE0) carries the RF chips, the backlight and part of the audio. T
    The shift register's latch line stays high, which keeps its outputs off. The hand microphone's lines keep their
    levels: whether the microphone keeps its supply in the standby isn't known.
 
-The second-stage bootloader's own switch-off, with no application to start, turns the baseband's supply and the rail off
-and drives the chip selects low. It ends when a USB cable is plugged in, not with the power button
-([fota.md](fota.md)).
+The second-stage bootloader keeps the baseband's supply off from its first step, because the enable floats after a reset.
+Its own switch-off, with no application to start, turns the rail off and drives the chip selects low. It ends when a USB
+cable is plugged in, not with the power button ([fota.md](fota.md)).
 
 ### Start (AT-D578UV)
 

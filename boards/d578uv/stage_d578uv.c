@@ -18,9 +18,11 @@
 
 #define RAIL_SETTLE_MS	150u	// as board_init waits
 
-// The transmitter off: PE6 (TX enable) and the PA's DAC pin low
+// The transmitter off: PE6 (TX enable) and the PA's DAC pin low. The baseband off: its supply enable floats from the
+// reset and could leave the chip running. The application turns the chip on
 static void safe(void)
 {
+	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 	mcu_pin_out(PIN_TX_ENABLE, false, false);
 	mcu_pin_out(PIN_PA_DAC, false, false);
 }
@@ -30,12 +32,11 @@ static uint32_t clock(void)
 	return mcu_clock_init(D578UV_CRYSTAL_HZ, D578UV_CORE_HZ) ? D578UV_CORE_HZ : 0u;
 }
 
-// The baseband's own supply off (its enable floats from the reset), the switched rail down, the chip selects on
-// it low, then the hold released. The speaker stays muted, as in the application's standby. A mobile's supply stays on:
-// the stage carries on when this returns
+// The switched rail down, the chip selects on it low, then the hold released. The baseband is off since safe, and the
+// speaker stays muted, as in the application's standby. A mobile's supply stays on: the stage carries on when this
+// returns
 static void power_off(void)
 {
-	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 	mcu_pin_out(PIN_RAIL, false, false);
 	mcu_pin_out(PIN_RF_CS0, false, false);
 	mcu_pin_out(PIN_RF_CS1, false, false);
