@@ -31,6 +31,7 @@ channel on --dmr-freq, another frequency); --dmr-cc is the channel's color code.
 talk group, which the radio always listens to.
 A call to a group the channel doesn't listen to is heard but never played: no voice counted, never the last call."""
 import json
+import math
 import time
 import warnings
 
@@ -547,14 +548,21 @@ def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig):
     doesn't join the call again. The channel takes the next color code (a temporary change) once the radio hears the
     outbound, before the call starts."""
     shown = []
+    lag = []
 
     def other_cc(radio):
         radio.link.dmr_fields(cc=(int(radio.view(["dmr"])["dmr.cc"]) + 1) % 16)
 
     def change(radio, home, mark):
         shown.append(radio.link.view(["dmr_call"]).get("call.src"))
+        assert radio.view(["dmr"]).get("dmr.hear_all_latch") == "1", "digital monitor wasn't on for the call"
+        # Only the monitor command after the mark: the bursts played between the two replies are link time
         mark()
-        _hear_all(radio, False)
+        t_marked = time.monotonic()
+        radio.link.monitor(False)
+        lag.append(time.monotonic() - t_marked)
+        radio.wait_for(lambda x: x.get("dmr.hear_all_latch") == "0", timeout=3, sections=("dmr",),
+                       what="the hear-all latch")
         time.sleep(1.0)
 
     d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1, change, leave=other_cc,
@@ -564,4 +572,6 @@ def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig):
     ends = d["call.rx_end_term"] + d["call.rx_end_sync"] + d["call.rx_end_fade"]
     assert ends == 0, f"the call ran on after digital monitor went off, then ended by itself: {d}"
     assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the radio took the call again: {d}"
-    assert d["call.rx_voice_bursts"] <= 3, f"the call played on after digital monitor went off: {d}"
+    limit = 3 + math.ceil(lag[0] / 0.06)
+    print(f"{lag[0] * 1000:.0f} ms from the mark to the monitor command's reply: up to {limit} bursts")
+    assert d["call.rx_voice_bursts"] <= limit, f"the call played on after digital monitor went off: {d}"
