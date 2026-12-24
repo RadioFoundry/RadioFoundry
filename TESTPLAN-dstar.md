@@ -344,11 +344,47 @@ off, DMR and YSF off (backups `/etc/mmdvmhost.pre-dstar`, `/etc/ircddbgateway.pr
   2 ends, no late entry, the echo whole (frames sent + 20), `late_held` 1 or 2 per key.
 - Left: radio on its stored channel (446.075, DMR). Hotspot untouched, nothing restarted. The bench was not used.
 
-### Pending (the bench is not to be used until the owner says so)
+### 2026-12-24 02:53-04:50 UTC, DB25-D on pipod4: the missed headers, found and fixed (images c2e005d9b to 26dd6a448)
 
-- Bench receive [late] and [inverted] on image c2e005d9b or later. [late] failed on bf9a321ce and its fix is
-  checked by host tests only. [inverted] failed when run after [late] on 644e90fef (4 bits corrected in the header,
-  no slow data), unexplained.
-- An off-air capture of the hotspot's acknowledgment and echo for the 3 odd keys above.
+- HIL without the bench, 10 runs on the stored channel and 10 on the D-STAR VFO, output kept per run: 10 + 10
+  clean (4 passed, 7 skipped; 3 passed, 8 skipped). The "1 failed" came back once a key session had left a routing
+  for now: `test_dstar_ur` compared RPT1 after clear temporary with that routing (`clear temporary left RPT1
+  'DIRECT'`). The test now compares only with a channel's own routing; passes after a key session too.
+- 30 echo keys of mixed length on c2e005d9b, the receive view read every 100 to 220 ms (`echolog.py`, one file per
+  key): 8 odd. In 6 the acknowledgment was heard and the echo's header was not: carrier there (rssi -62 from 2.45 s
+  after the release, header due at 2.9 s), no header, a late entry at 3.34 s confirmed at 3.8 s, 21 frames short.
+  In 2 the acknowledgment was not heard at all, carrier there from 1.13 to 1.80 s. No hole in the stream in any
+  (`gaps` 0, `overruns` 0, no restart), `headers_bad` 0. The hotspot's log has the network header of every echo;
+  its acknowledgment (AckTime 750 ms) is not logged. The holds were not in it: the late hold ends 480 ms after
+  our transmission and holds back resync patterns only (`late_held`).
+- A first guess was wrong: that a late entry not yet confirmed kept the header out (d42d26ee2). Its own counter
+  said so on the next 30 keys: `late_dropped` 0, 5 headers missed. It did count once on the bench, so the change
+  stays.
+- The bench then showed the same: `test_dstar_rx_from_bench[header]` failed 2 of 4 as the first test of a session
+  (no header, late entry, 42 of 63 frames), with a diagnostic image counting no cut header and no hole.
+- Cause: the deframer wanted 24 bits of preamble before the frame sync, and the soft modem takes its bit clock from
+  the profile's sync patterns: the frame sync's own bits are right, the preamble before it came out on the clock
+  the modem had. Fix (4637410d3): the engine passes on the provider's mark for the frame sync and the deframer
+  takes the sync on it. Bench [header] 6 of 6 after it.
+- [inverted] on the bench failed now and then (once nothing received, once a character of the message wrong, and
+  on 644e90fef a header with 4 bits corrected and no slow data): a station received inverted matched neither of
+  the profile's patterns, so the modem's clock ran free. Fix (ea69909c6): the profile lists both patterns inverted
+  too. Bench receive after it: 24 of 24 in 8 sessions, header-late-inverted and late-inverted-header.
+- [late] wanted 59 of 63 frames; a late entry hands frames on from its second resync pattern, 42. The test's
+  expectation was wrong and is fixed.
+- 30 echo keys on ea69909c6: 60 of 60 headers, every echo whole, no late entry; `headers_bad` 1, at 0.33 s after
+  the release: the modem marked the 15-bit frame sync in the voice data of our own tail. Fix (26dd6a448): the
+  profile's frame sync pattern is the sync behind the preamble's last 9 bits.
+- 26dd6a448 (install sha256 35130285...2200): bench receive 24 of 24 in 8 sessions; the whole D-STAR HIL with the
+  bench 9 passed, 2 skipped (the two that write the codeplug); transmit off air [cq] and [echo] passed. Echo keys:
+  18 of 18 clean (2 headers, 2 ends, no late entry, `headers_bad` 0), then the run stopped because a second program
+  opened the radio's port (my own check, not the radio). To be run whole on the next image.
+- Left each time: radio on its stored channel (446.075, DMR). The Pluto's gateway was running before and after
+  (`rfg status`: running, mode wcra-tx); nothing was restarted on the Pluto or the hotspot.
+
+### Pending
+
+- 30 echo keys in one piece and the bench set on the image of the final head.
 - The bring-up record (`tools/bringup.py run --radio db25d --feature dstar`) needs a git clone on the test host;
   the snapshot there is an archive.
+- A second radio: nothing but the DB25-D has run D-STAR on air.
