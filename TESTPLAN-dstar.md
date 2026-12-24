@@ -282,3 +282,28 @@ off, DMR and YSF off (backups `/etc/mmdvmhost.pre-dstar`, `/etc/ircddbgateway.pr
   radio's own tail from the duplex hotspot, or the acknowledgment's header missed).
 - `voice_bad` and `voice_bit_errors` are not counted in this image (2400 mode), so their zeros mean nothing.
 - Left: radio back on its stored channel (`radio vfo off`, 446.075, DMR). Hotspot untouched, nothing restarted.
+
+### 2026-12-24 02:00-02:40 UTC, DB25-D on pipod4, image 644e90fef (install sha256 3c734d6a...331b), dummy load, L--
+
+- Flash: 207 sectors, verified by CRC; `git=644e90fe`.
+- One 5 s echo key with the counters watched after the release: `voice_tx_encoded` 249, `voice_tx_skipped` 11,
+  `voice_tx_frames` 237, `voice_tx_dropped` 0: one frame left queued at the release (13 before the trim).
+  `voice_bad` 0, `voice_bit_errors` 0 over the 263 frames received, now counted from the codec's FEC.
+- The late entry after a key is the radio's own transmission still coming from the duplex hotspot: confirmed
+  0.87 s after the release (`late_entries` 1, `syncs` 1, no header), 6 voice frames handed to the speaker path,
+  ended by pattern at about 1.1 s; the acknowledgment's header at 1.5 s, the echo's at 3.1 s. It happens when two
+  resync patterns are left in the tail the radio hears (voice frames mod 21 of 5 or 6 in the 12 keys above: both
+  5 s keys and both 10 s keys). Fixed after this image: no late entry for 480 ms after a transmission of ours.
+- Bench HIL, Pluto at `pluto.local` with its gateway left running (the bench API answers beside it; nothing
+  stopped or restarted), `--allow-rf --tx-mhz 448.7 --dstar-mhz 448.7 --callsign KM4BA --bench-api pluto.local`:
+  - `test_dstar_tx_off_air` [cq] and [echo]: 2 passed. Off air: header and routing as the view says, polarity 1,
+    deviation 1276 and 1275 Hz, carrier offset -87 and -85 Hz, ended by the pattern, `tx_syms` 14635 as a whole
+    transmission of 138 frames. The Pluto's receiver on its default input heard the radio; RX1 against RX2 was not
+    compared.
+  - `test_dstar_rx_from_bench`, `--bench-api-level 0` (the Pluto's lowest), run 3 times: [header] passed 3 of 3
+    (63 frames, message, 0 bits corrected). [late] failed 2 of 2 on the message alone (frames, slow header and
+    late entry right): the message is in the first superframe, before the entry is confirmed, and was dropped;
+    fixed after this image. [inverted] passed 2 of 2 run after [header] and failed 2 of 2 run after [late]
+    (header decoded with 4 bits corrected, no slow header, no message): not explained.
+- Left: radio on its stored channel (`radio vfo off`). Pluto gateway running as found (`rfg status`: running, mode
+  wcra-tx). Hotspot untouched.
