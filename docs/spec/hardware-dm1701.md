@@ -1481,7 +1481,8 @@ needed. The DM-1701 measured so far (IDCODE revision 0x0009, 1.1) has TS_CAL1 an
 point: the data sheet's typical slope through TS_CAL1 at 30 C, 3.1 counts per C, a little better than the typical slope
 alone and still coarse. A part with neither word plausible (0xFFFF, 0, TS_CAL1 outside 0.6-0.95 V: a clone, 14.1) gets
 the typical slope alone, 943 counts at 25 C (0.76 V and 2.5 mV/C at 3.3 V).
-The debug link says which (`board.mcu_temp_cal=factory`, `one_point` or `typical`, `board.mcu_temp_cal_raw`). The board lists the sensor in
+In a build with the over-temperature monitor, or at 144 MHz, the debug link says which (`board.mcu_temp_cal=factory`,
+`one_point` or `typical`, `board.mcu_temp_cal_raw`). The board lists the sensor in
 `board_t.temp` (`uvf_temp`, `TEMP_KIND_MCU`), so the reading is in the `sensors` view (`sensor.<i>.dc`); the diagnostics page shows it in whole degrees. The sensor reads the die, which runs warmer than
 the case. The over-temperature monitor acts on it in a build that has it ([radio-features.md](radio-features.md) 5.8; 1.2.1
 says which).
@@ -1707,7 +1708,7 @@ can't tell the two apart that way. The differences that matter here:
 | Difference | APM32F407 | Effect on RadioFoundry |
 |---|---|---|
 | NVIC priority bits | 3 (8 levels; Geehy datasheet V1.1, 4.3.1) | Each priority keeps its top 3 bits: 4 and 5, 6 and 7 share a level. The RTOS syscall level must be even, or the kernel's start-up check fails every boot ([gotchas](gotchas/13-build.md) 13.11) |
-| ADC and temperature calibration in system memory | missing (user reports) | the temperature reading checks the words and falls back to the typical slope (11.4, `board.mcu_temp_cal=one_point` or `typical`) |
+| ADC and temperature calibration in system memory | missing (user reports) | the temperature reading checks the words and falls back to the typical slope (11.4; `board.mcu_temp_cal=one_point` or `typical`, in a build with the over-temperature monitor or at 144 MHz) |
 | Internal flash programming | differs (user reports) | the application never writes internal flash; the vendor bootloader programs it |
 | ST-LINK | doesn't recognize the part (user reports) | debug probes only |
 

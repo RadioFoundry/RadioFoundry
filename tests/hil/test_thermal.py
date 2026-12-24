@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """The die temperature and the over-temperature monitor (docs/spec/radio-features.md 5.8): the sensors view's reading
-(the MCU sensor), the board section's calibration source, and the warning through the debug link's test hook (RADIO op
-45; nothing transmits).
+(the MCU sensor), the board section's calibration source, and the warning through the debug link's test hook
+(OP_THERMAL_TEST; nothing transmits).
 The halt switches the radio off, so it is a manual step (tests/hil/features.toml)."""
 import time
 
