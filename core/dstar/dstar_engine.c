@@ -116,11 +116,14 @@ static void rx_stream(const air_chunk_t *c, void *ctx)
 	}
 	for (uint16_t i = 0; i < c->nsyms; i++) {
 		if ((int16_t)i == c->sync_at && (c->sync_id == DSTAR_AIR_SYNC_FRAME || c->sync_id == DSTAR_AIR_SYNC_FRAME_INV))
-			dstar_rx_sync_hint(&e->rx, c->sync_id == DSTAR_AIR_SYNC_FRAME_INV);
+			dstar_rx_sync_hint(&e->rx, c->sync_id == DSTAR_AIR_SYNC_FRAME_INV,
+					   e->rx_coasting || (c->flags & AIR_CHUNK_FREE_RUN) != 0);
 		int16_t s = c->soft ? c->soft[i] : (air_sym_get(c->hard, i) & 2u) ? -AIR_SOFT_OUTER : AIR_SOFT_OUTER;
 
 		dstar_rx_bit(&e->rx, s, AIR_SOFT_OUTER);
 	}
+	// (a sync's chunk can start after the sync was found, and then says nothing of the timing before it)
+	e->rx_coasting = (c->flags & AIR_CHUNK_FREE_RUN) != 0;
 }
 
 // A transmission of ours starts or ends: what was being received is over

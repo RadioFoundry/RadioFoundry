@@ -88,6 +88,7 @@ typedef struct {
 	uint32_t gaps;			// transmissions ended by a hole in the symbols
 	uint32_t own_end_us;		// the provider's clock when a transmission of ours ended (while own_recent)
 	bool own_recent;
+	bool rx_coasting;	// the chunk before had no sync's timing (AIR_CHUNK_FREE_RUN)
 } dstar_engine_t;
 
 // What the board's provider gives D-STAR: AIR_FIT_xxx, 0 = this board can't

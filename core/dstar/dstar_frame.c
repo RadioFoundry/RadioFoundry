@@ -393,11 +393,15 @@ static bool header_start(dstar_rx_t *r)
 			// at its tail (the radio's own coming back through a repeater, an end pattern sent twice) reads as
 			// one of the other polarity starting, and 660 bits after it as a header. A polarity never yet
 			// confirmed is taken only behind a preamble longer than an end pattern's
-			// (a mark for the frame sync as sent stands in for the long preamble too. Not one for the inverted
-			// sync: an end pattern is 1010 and that sync, and a provider marks every one)
-			if ((inv ? -1 : 1) != r->known && !(r->sync_hint != 0 && inv == 0 && !r->hint_inv) &&
+			// (a mark for the frame sync as sent stands in for the long preamble too. One for the inverted sync
+			// only when the provider had no timing before it: an end pattern is 1010 and that sync, a provider
+			// marks every one, and it comes on the timing of the transmission it ends, where the bits before it
+			// can be trusted to show how short its 1010 is)
+			bool marked = r->sync_hint != 0 && (inv != 0) == r->hint_inv && (inv == 0 || r->hint_fresh);
+
+			if ((inv ? -1 : 1) != r->known && !(marked && inv == 0) &&
 			    (r->inv_hold != 0 ||
-			     (distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, false) > PREAMBLE_ERRS &&
+			     (!marked && distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, false) > PREAMBLE_ERRS &&
 			      distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, true) > PREAMBLE_ERRS))) {
 				continue;	// (inv_hold: the end of the radio's own transmission, still coming from a repeater)
 			}
@@ -510,9 +514,10 @@ void dstar_rx_lost(dstar_rx_t *r)
 	r->sync_hint = 0;
 }
 
-void dstar_rx_sync_hint(dstar_rx_t *r, bool inverted)
+void dstar_rx_sync_hint(dstar_rx_t *r, bool inverted, bool fresh)
 {
 	r->hint_inv = inverted;
+	r->hint_fresh = fresh;
 	// the pattern marked: 9 bits of preamble and the frame sync. The bit it starts at is not exact to the symbol
 	r->sync_hint = 9u + DSTAR_FRAME_SYNC_BITS + 3u;
 }

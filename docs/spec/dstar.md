@@ -204,9 +204,13 @@ at all when it was shorter than two superframes).
 
 The profile's frame sync pattern is the sync behind the preamble's last 9 bits, 24 in all: the 15 bits alone turn up
 in voice data. The profile lists the resync pattern and the frame sync twice, as sent and inverted, so that a soft modem has a
-pattern to take its clock from when a station is received inverted. The mark for the inverted frame sync replaces the
-24 bits of preamble only, not the 48 a polarity not yet confirmed needs: an end pattern is 1010 and the inverted
-frame sync, and the provider marks every one. A late entry needs its second pattern 420 ms
+pattern to take its clock from when a station is received inverted. An end pattern is 1010 and the inverted
+frame sync, and the provider marks every one. So the mark for the inverted frame sync replaces the 48 bits of
+preamble a polarity not yet confirmed needs only when the provider's timing was coasting before it
+(`AIR_CHUNK_FREE_RUN`: no pattern for longer than their spacing, so no transmission that could be ending). On a
+timing already locked it replaces the 24 bits only, and the bits before it are good enough to show an end pattern's
+short 1010. Without this an inverted station's header was missed whenever the coasting clock spoiled the preamble
+(1 of 14 from a bench generator). A late entry needs its second pattern 420 ms
 on, so a tail of up to 900 ms stays silent (a hotspot's measured 750 ms). The cost: a station answering at once
 whose header is missed is heard at most one superframe later. The holds count bits, and a provider hands in none
 while the channel is squelched, so the engine also caps them by the provider's clock (`dstar_rx_hold_cap`): they
