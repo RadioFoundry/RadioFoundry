@@ -47,6 +47,13 @@
 #endif
 
 #define TASK_STACK		384u	// words
+#if __has_include("stack_sizes.h")
+#include "stack_sizes.h"	// this build's own task stacks with STACK_SIZES=1 (docs/dev/stack-check.md)
+#endif
+#ifdef STACK_WORDS_RX2B
+#undef TASK_STACK
+#define TASK_STACK	STACK_WORDS_RX2B
+#endif
 #define TASK_PRIORITY		3
 #define POLL_MS			10u
 #define LINK_BAUD		115200u

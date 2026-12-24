@@ -50,7 +50,7 @@ TASK_RE = re.compile(r'\b(?:xTaskCreate(?:Static)?|RTOS_TASK)\s*\(\s*&?\s*(' + I
 SUBSCRIPT = r'\[(?:[^\[\]]|\[[^\[\]]*\])*\]'		# [i], and one subscript inside: tab[st[i].scr]
 CHAIN = IDENT + r'(?:\s*(?:\.|->)\s*' + IDENT + r'|\s*' + SUBSCRIPT + r')*'
 CALLEE_RE = re.compile(r'\(?\s*\*?\s*(' + CHAIN + r')\s*\)?\s*\(')
-CALLBASE_RE = re.compile(r'\(?\s*(' + IDENT + r')\s*\(\s*\)\s*\)?\s*(?:\.|->)\s*(' + CHAIN + r')\s*\(')
+CALLBASE_RE = re.compile(r'\(?\s*(' + IDENT + r')\s*\([^()]*\)\s*\)?\s*(?:\.|->)\s*(' + CHAIN + r')\s*\(')
 ASSIGN_RE = re.compile(r'(?<![\w.>\]])(' + CHAIN + r')\s*=(?!=)\s*([^;{}]+?)\s*;')
 DECL_FNPTR_RE = re.compile(r'\(\s*\*\s*(' + IDENT + r')\s*\)\s*\([^()]*\)\s*=\s*([^;{}]+?)\s*[;,]')
 CALL_RE = re.compile(r'\b(' + IDENT + r')\s*\(')
@@ -986,7 +986,14 @@ class CModel:
         """A name in ft that calls a function directly: one of the file's own, or a global one"""
         if (ft.path, name) in self.file_vars:
             return False
-        return ft.path in self.defined_in.get(name, ()) or bool(self.visible(name, ft))
+        if ft.path in self.defined_in.get(name, ()) or self.visible(name, ft):
+            return True
+        # One that LTO inlined everywhere has no node, but the sources define it: globally, or in a header. Not when
+        # the file declares a variable, parameter or pointer of that name
+        if not (self.global_in.get(name) or any(p.endswith(".h") for p in self.defined_in.get(name, ()))):
+            return False
+        return not (re.search(r"\(\s*\*\s*(?:const\s+)?" + name + r"\b", ft.code) or
+                    re.search(r"(?<!return)[\s*]" + name + r"\s*[=;,)\[]", ft.code))
 
     def callees(self, ft, off, t, keys, shown, depth=0):
         """Keys of the pointer calls in the call expression at the start of t. GCC puts a pointer call made in an
@@ -2123,6 +2130,15 @@ def self_test():
         model.bind(power, ("key", level))
         check(model.targets(power) == set(), "stores into a number member are not followed")
         check(model.targets(level) == {"t.c:leaf"}, "a call through a member taken for a number keeps its targets")
+        # a function with no node (LTO inlined it) is still one; a pointer declared under its name is not. An argument
+        # in the call that returns the pointer's struct
+        fi = FileText("i.c", "void f(const ops_t *o)\n{\n\tgone(o->go());\n}\n")
+        fp = FileText("p.c", "void f(void)\n{\n\tvoid (*gone)(void) = 0;\n\tgone();\n}\n")
+        model.global_in["gone"] = {"other.c"}
+        check(model.is_function("gone", fi) and not model.is_function("gone", fp),
+              "an inlined function is a function, a local pointer of its name is not")
+        m = CALLBASE_RE.match("scheme(type)->go(key)")
+        check(m is not None and m.group(1, 2) == ("scheme", "go"), "a call through what a function with arguments returns")
         t = Table()
         t.ptr["go"] = ["leaf"]
         an3 = Analysis(g, model, t, DEFAULT_LIB_BYTES)

@@ -402,6 +402,10 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
 // (make stack-check); with the overhead, margin and 32 bytes to spare, 380 words
 #define VOCODER_TASK_STACK	380
+#ifdef STACK_WORDS_VOCODER
+#undef VOCODER_TASK_STACK
+#define VOCODER_TASK_STACK	STACK_WORDS_VOCODER
+#endif
 #define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
 static TaskHandle_t vocoder;
 
