@@ -31,6 +31,12 @@
 #define RFOUNDRY_VOLUME_B	1
 #endif
 
+// A volume knob whose readings move with the knob at rest, from receive audio on it or the transmitter's load: they go
+// through volume_knob_follow (core/radio/volume_pot.h), whose settings a board can change
+#ifndef RFOUNDRY_KNOB_FILTER
+#define RFOUNDRY_KNOB_FILTER	1
+#endif
+
 // Temperature sensors the board lists (board_t.temp): the readings (core/app/temp.c), the debug link's sensors view and
 // SNMP's rfoundryTempTable (docs/spec/temperature.md)
 #ifndef RFOUNDRY_TEMP
