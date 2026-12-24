@@ -7,7 +7,9 @@ missing chunks go), requests the radio gets damaged (answered with a bad-CRC err
 carry a blank image stamp, which the tool fills with the radio's model. After each install the app region must hold
 the new image, stamped. Signed pushes (the simulator holds the test key below in slot 0, fotaTestKeys.c): a full image
 and a delta install; a bad signature, an empty key slot, an older build, and an image that isn't the signed one are
-refused. Usage: fota_push_check.py ./fotaXferSim"""
+refused, and so is every request of signature_checks() that a radio's own checks must stop, whatever the tool would
+have sent. Usage: fota_push_check.py ./fotaXferSim"""
+import hashlib
 import io
 import os
 import random
@@ -16,12 +18,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tools", "fota"))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tools", "rfoundry"))
 import rfoundry_debug as dl  # noqa: E402
+import fota_delta  # noqa: E402
 import fota_push  # noqa: E402
 import fota_sign  # noqa: E402
 from rfoundry import stamp  # noqa: E402
@@ -100,12 +104,13 @@ def next_build(r, old, seq, n):
 
 
 class Sim:
-    def __init__(self, tmp, old, drop=0, damage=0, ext=False, kept=False):
+    def __init__(self, tmp, old, drop=0, damage=0, ext=False, kept=False, only_signed=False):
         self.oldf = os.path.join(tmp, "old.bin")
         self.outf = os.path.join(tmp, "out.bin")
         open(self.oldf, "wb").write(old)
         args = [SIM, self.oldf, self.outf] + ([str(drop), str(damage)] if drop or damage else [])
-        env = dict(os.environ, FOTA_SIM_EXT="1" if ext else "0", FOTA_SIM_KEPT="1" if kept else "0")
+        env = dict(os.environ, FOTA_SIM_EXT="1" if ext else "0", FOTA_SIM_KEPT="1" if kept else "0",
+                   FOTA_SIM_SIGNED="1" if only_signed else "0")
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                      env=env)
         self.link = dl.DebugLink(timeout=0.2, s=PipePort(self.proc))
@@ -128,12 +133,13 @@ def signed(img, slot=0, downgrade=False):
     return bytes(m) + fota_sign.sign_bytes(bytes(m), TEST_N, TEST_D)
 
 
-def run(name, old, new, delta, drop=0, model=None, said=None, damage=0, sig=None, ext=False, kept=False):
+def run(name, old, new, delta, drop=0, model=None, said=None, damage=0, sig=None, ext=False, kept=False,
+        only_signed=False):
     """old and new as built (blank stamps); the radio runs old stamped with its model, or with kept as built while its
     model comes from the board's model word. said: what the tool must say it sends"""
     lines = []
     with tempfile.TemporaryDirectory() as tmp:
-        s = Sim(tmp, old if kept else stamp.patch(old, MODEL), drop, damage, ext, kept)
+        s = Sim(tmp, old if kept else stamp.patch(old, MODEL), drop, damage, ext, kept, only_signed)
         try:
             fota_push.push(s.fota, new, old if delta else None, out=lines.append, model=model, sig=sig)
             if said is not None:
@@ -143,6 +149,122 @@ def run(name, old, new, delta, drop=0, model=None, said=None, damage=0, sig=None
         app, err = s.finish()
         want = stamp.patch(new, model or MODEL)
         check(app[:len(new)] == want, f"{name}: the app region does not hold the new image ({err.strip()})")
+
+
+def man_with(img, **over):
+    """img's manifest with fields replaced (fota_format.h fota_manifest_t)"""
+    names = ("version", "alg", "slot", "flags", "build_seq", "len", "stamp", "board", "sha")
+    f = dict(zip(names, fota_sign.MANIFEST.unpack(fota_sign.manifest(img))))
+    f.update(over)
+    return fota_sign.MANIFEST.pack(*(f[k] for k in names))
+
+
+def signature_checks(old, new):
+    """What a radio must refuse by itself: requests made here, not by the tool, each under the test key's signature
+    unless it says otherwise"""
+    fp = fota_push
+    running, new_s = stamp.patch(old, MODEL), stamp.patch(new, MODEL)
+
+    def start(f, obj, man=b"", kind=fp.KIND_FULL):
+        return f.request(struct.pack("<BBI", fp.OP_START, kind, len(obj)) + hashlib.sha256(obj).digest() + man)[0]
+
+    def sign(f, sig):
+        return f.request(bytes([fp.OP_SIGN]) + sig)[0]
+
+    def key_sign(man):
+        return fota_sign.sign_bytes(man, TEST_N, TEST_D)
+
+    def fill(f, obj):
+        todo, _ = f.missing(-(-len(obj) // 256))
+        f.send_chunks(obj, 256, todo)
+
+    def verify(f):
+        st = fp.X_BUSY
+        while st == fp.X_BUSY:
+            st, _ = f.request(bytes([fp.OP_VERIFY]))
+        return st
+
+    with tempfile.TemporaryDirectory() as tmp:
+        s = Sim(tmp, running, only_signed=True)
+        f = s.fota
+        check(not f.info()["unsigned"], "signed only: INFO says so")
+        st = start(f, new_s)
+        check(st == fp.X_REFUSED, f"signed only: an unsigned START {st}")
+        good = man_with(new)
+        for what, man, want in (
+                ("another board", man_with(new, board=b"otherradio"), fp.X_IMAGE),
+                ("another manifest version", man_with(new, version=2), fp.X_BAD_ARG),
+                ("another length", man_with(new, len=len(new) - 256), fp.X_BAD_ARG),
+                ("a stamp past the end", man_with(new, stamp=len(new) + 4096), fp.X_BAD_ARG),
+                ("a stamp cut by the end", man_with(new, stamp=len(new) - 16), fp.X_BAD_ARG)):
+            st = start(f, new_s, man)
+            check(st == want, f"signed START, {what}: {st}")
+        man = man_with(new, alg=2)
+        check(start(f, new_s, man) == 0, "signed START, another algorithm")
+        st = sign(f, key_sign(man))
+        check(st == fp.X_SIG, f"SIGN, another algorithm: {st}")
+
+        # Blocks the key can sign that aren't the one PKCS#1 v1.5 block of this manifest
+        check(start(f, new_s, good) == 0, "signed START, blocks")
+        t = fota_sign.DIGEST_INFO + hashlib.sha256(good).digest()
+        pad = 256 - 3 - len(t)
+        blocks = (
+            ("short padding, the hash early", b"\0\1" + b"\xff" * 8 + b"\0" + t + bytes(pad - 8)),
+            ("a hole in the padding", b"\0\1" + b"\xff" * (pad - 1) + b"\0\0" + t),
+            ("block type 2", b"\0\2" + b"\xff" * pad + b"\0" + t),
+            ("no DigestInfo", b"\0\1" + b"\xff" * (pad + 19) + b"\0" + t[19:]),
+            ("the hash alone", bytes(256 - 32) + t[19:]),
+            ("another hash's DigestInfo", b"\0\1" + b"\xff" * pad + b"\0" + t[:14] + b"\2" + t[15:]))
+        for what, em in blocks:
+            sig = pow(int.from_bytes(em, "big"), TEST_D, TEST_N).to_bytes(256, "big")
+            st = sign(f, sig)
+            check(st == fp.X_SIG, f"SIGN, {what}: {st}")
+
+        # A good signature plus the modulus is the same number to the arithmetic: only the value below it is taken
+        for seq in range(101, 1000):
+            man = man_with(new, build_seq=seq)
+            big = int.from_bytes(key_sign(man), "big") + TEST_N
+            if big < 1 << 2048:
+                break
+        check(start(f, new_s, man) == 0, "signed START, past the modulus")
+        st = sign(f, big.to_bytes(256, "big"))
+        check(st == fp.X_SIG, f"SIGN, a signature past the modulus: {st}")
+
+        # The bytes of a transfer don't make up for the signature: DATA and VERIFY wait for this START's
+        check(start(f, new_s, good) == 0 and sign(f, key_sign(good)) == 0, "signed START and SIGN")
+        fill(f, new_s)
+        check(start(f, new_s, man_with(new, build_seq=102)) == 0, "START again, another manifest")
+        st = verify(f)
+        check(st == fp.X_REFUSED, f"VERIFY on the signature of the START before: {st}")
+
+        # A signed manifest that says another build than the image's header would get past the downgrade rule
+        for what, obj, kind, man in (
+                ("another build", new_s, fp.KIND_FULL, man_with(new, build_seq=200)),
+                ("another length", fota_delta.make(running, new_s), fp.KIND_DELTA, man_with(new, len=len(new) + 1))):
+            check(start(f, obj, man, kind) == 0 and sign(f, key_sign(man)) == 0, f"{what}: START and SIGN")
+            fill(f, obj)
+            st = verify(f)
+            check(st == fp.X_SIG, f"VERIFY, the manifest says {what}: {st}")
+        st, _ = f.request(struct.pack("<BI", fp.OP_INSTALL, 0x1234))
+        check(st == fp.X_REFUSED, f"INSTALL after a failed VERIFY: {st}")
+        app, _ = s.finish()
+        check(app[:len(old)] == running, "signature checks: the old image stays")
+
+    # A delta whose header names another result than it builds
+    with tempfile.TemporaryDirectory() as tmp:
+        s = Sim(tmp, running)
+        d = bytearray(fota_delta.make(running, new_s))
+        d[56] ^= 1
+        struct.pack_into("<I", d, 96, zlib.crc32(d[:96]))
+        check(start(s.fota, bytes(d), kind=fp.KIND_DELTA) == 0, "delta START")
+        fill(s.fota, bytes(d))
+        st = verify(s.fota)
+        check(st == fp.X_DELTA, f"VERIFY, a delta with another result's hash: {st}")
+        s.finish()
+
+    # An older build installs only when its signature allows it
+    older = image(new[:0x700] + new[0x700 + 32:] + bytes(32), 99)
+    run("signed older build, downgrade allowed", old, older, False, sig=signed(older, downgrade=True), only_signed=True)
 
 
 def main():
@@ -212,13 +334,15 @@ def main():
         # DATA waits for SIGN
         s.fota.start(fota_push.KIND_FULL, new_s, None)
         st, _ = s.fota.request(struct.pack("<BBI", fota_push.OP_START, 0, len(new_s)) +
-                              __import__("hashlib").sha256(new_s).digest() + sig[:64])
+                              hashlib.sha256(new_s).digest() + sig[:64])
         check(st == 0, f"signed START {st}")
         st, _ = s.fota.request(struct.pack("<BII", fota_push.OP_DATA, 0, 0) + b"")
         check(st == fota_push.X_REFUSED, f"DATA before SIGN: {st}")
         s.fota.cancel()
         app, _ = s.finish()
         check(app[:len(old)] == running, "signature refusals: the old image stays")
+
+    signature_checks(old, new)
 
     # Stopped halfway, then the same push again: START resumes and only the missing chunks go
     with tempfile.TemporaryDirectory() as tmp:

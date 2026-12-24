@@ -237,6 +237,93 @@ test("the link check before the first erase: a damaged frame stops the install w
 	assert.equal(radio.programs, 0);
 });
 
+// The radio's own USB port as a browser on macOS has it (f4stub.js PIECE): the port's input queue holds 1024 bytes, every
+// 0xFF takes two, and what a reply has past that is lost
+function ownUsb(s, sent = []) {
+	const stream = s.s, write = stream.write.bind(stream);
+	stream.port = { getInfo: () => ({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }) };
+	s.readExact = async (n) => stream.take(n);	// a reply cut short is known at once, without its time
+	s.drain = async () => { stream.clear(); return true; };
+	stream.write = async (f) => {
+		stream.clear();
+		await write(f);
+		sent.push(f[1]);
+		let k = 0;
+		for (let room = 1024; k < stream.buf.length && (room -= stream.buf[k] === 0xFF ? 2 : 1) >= 0;) k++;
+		stream.buf = stream.buf.slice(0, k);
+	};
+	return sent;
+}
+
+test("the radio's own USB port in a browser that cuts long replies: the install and every read go through in short ones", async () => {
+	const owned = fb.f4stub.boards.dm1701.owned, segs = [[APP_BASE, app(6, 0x48000)]];
+	const { radio } = await running("dm1701");
+	radio.flash.fill(0xFF, 0x4000, 0x6000);	// blank space in the bootloader, which takes the most room
+	let s = await enter(radio), sent = ownUsb(s);
+	await s.checkLink();
+	assert.ok(!sent.includes(OP.READ), "the link check asks for no long reply");
+	await keepWriting(s, () => s.writeImage(owned, segs));
+	assert.ok(equal(at(radio, APP_BASE, 0x48000), segs[0][1]));
+	s = await reattach(radio, "dm1701");
+	await s.configure();
+	sent = ownUsb(s);
+	// a backup starts with READ, and changes to short replies at the first one cut
+	sent.length = 0;
+	assert.ok(equal(await s.readFlash(0x08000000, 0x10000), radio.flash.subarray(0, 0x10000)));
+	assert.equal(sent.filter((op) => op === OP.READ).length, 1, "one READ");
+	sent.length = 0;
+	await s.readFlash(0x08000000, 0x1000);
+	assert.ok(!sent.includes(OP.READ), "none later");
+});
+
+test("the link check on the radio's own USB port: replies that never come whole stop the install, with nothing erased", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	ownUsb(s);
+	const write = s.s.write, before = radio.flash.slice();
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK && s.s.buf.length > 400) s.s.buf = s.s.buf.slice(0, 300);
+	};
+	await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === "unreliable_usb" && /nothing was erased or written/.test(e.message));
+	assert.ok(equal(radio.flash, before), "the radio's flash is as it was");
+});
+
+test("the link check on the radio's own USB port: a second lost reply stops the install, with nothing erased", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	ownUsb(s);
+	const write = s.s.write, before = radio.flash.slice();
+	let peeks = 0;
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK && peeks++ % 2 === 0) s.s.clear();
+	};
+	await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === "unreliable_usb");
+	assert.ok(equal(radio.flash, before), "the radio's flash is as it was");
+	assert.ok(peeks < 10, `${peeks} PEEKs`);
+});
+
+test("a read of the internal flash in short replies goes on after the radio was silent for a while", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	ownUsb(s);
+	const write = s.s.write;
+	let peeks = 0;
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK && ++peeks >= 20 && peeks < 30) s.s.clear();
+	};
+	assert.ok(equal(await s.readFlash(0x08000000, 0x10000), radio.flash.subarray(0, 0x10000)));
+	assert.ok(peeks > 30);
+	// and stops at a radio that stays silent
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK) s.s.clear();
+	};
+	await assert.rejects(s.readFlash(0x08000000, 0x1000), /no clean read after/);
+});
+
 test("a drop past the first erase: the same install carries on through the loader, commit word last", async () => {
 	const { radio } = await running("dm1701", { cutAfter: 30 });
 	radio.cutOnce = true;
@@ -420,8 +507,9 @@ test("a reload during an update: a loader left running is taken without a board 
 test("update page: a silent radio is looked for as a loader left running, with the install's notice and no backup", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const conn = src.slice(src.indexOf("async function connectForUpdate("), src.indexOf("async function buildRecord("));
-	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
-	assert.match(conn, /found = left \? await leftCard\(left\)/);
+	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);/);
+	assert.match(conn, /if \(!p && !left && !cableLeft\) throw await noAnswer\(link\);/, "nor one on a programming cable");
+	assert.match(conn, /found = cableLeft \|\| \(left \? await leftCard\(left\) : null\)/);
 	// one judgment of the radio a loader names, shared with Detect Radio
 	const card = src.slice(src.indexOf("async function leftCard("), src.indexOf("async function leftLoaderNow("));
 	assert.match(card, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
@@ -1202,4 +1290,25 @@ test("a build with too little free RAM for the stub: restarted into the BL2's lo
 	const { radio: old } = await running("dm1701", { stubRam: image.length - 1 });
 	await assert.rejects(enter(old), /does not fit RadioFoundry's free RAM/, "no loader: refused, as before");
 	assert.deepEqual(old.events, []);
+});
+
+test("a reset counts as sent only when the request left whole and the loader didn't refuse it", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	const write = s.s.write;
+	const reset = () => radio.events.filter((e) => e === "reset").length;
+	s.s.write = async () => { throw new Error("The device has been lost."); };
+	await assert.rejects(s.resetChip(), /has been lost/);
+	assert.equal(s.resetSent, false, "the write failed");
+	s.s.write = (d) => write.call(s.s, d.map((b, i) => (i === d.length - 1 ? b ^ 1 : b)));
+	await assert.rejects(s.resetChip());
+	assert.equal(s.resetSent, false, "damaged on the way: the loader said so");
+	assert.equal(reset(), 0);
+	s.s.write = async () => {};
+	await assert.rejects(s.resetChip(), /no clean reply/);
+	assert.equal(s.resetSent, true, "no answer: the reset took the port with it");
+	s.s.write = write;
+	await s.resetChip().catch(() => {});
+	assert.equal(s.resetSent, true);
+	assert.equal(reset(), 1);
 });

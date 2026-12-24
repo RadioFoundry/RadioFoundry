@@ -20,8 +20,9 @@ static int failures;
 static int depth, max_depth;
 static int mutex;
 
-SemaphoreHandle_t xSemaphoreCreateRecursiveMutex(void)
+SemaphoreHandle_t xSemaphoreCreateRecursiveMutexStatic(StaticSemaphore_t *buf)
 {
+	(void)buf;
 	return &mutex;
 }
 

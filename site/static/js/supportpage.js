@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The Support page's "Download support info": reads the radio over its USB port or programming cable and saves a text
-// report (support.js, docs/spec/support-info.md). Only reads: VERSION, INFO_CHIP, SUPPORT, HWOPT LIST, then the image hash a step per
-// request, so the radio keeps receiving while it runs. Nothing is sent anywhere: the file stays on the computer.
+// report (support.js, docs/spec/support-info.md). Only reads: VERSION, INFO_CHIP, SUPPORT, HWOPT LIST, the image hash a step per
+// request, so the radio keeps receiving while it runs, then the crash record. Nothing is sent anywhere: the file stays on the computer.
 
 import { Link, SerialStream, serialSupported, serialApi, RFOUNDRY_USB, CABLES, knownRadioPort, noDeviceChosen } from "./flasher/link.js";
 import { toSerial, CLICK_WAIT_MS } from "./flasher/netmode.js";
@@ -33,7 +33,7 @@ async function collect(link) {
 	if (support) {
 		sha256 = await link.imageHash((done, size) => say(t("support.dl.hashing", { pct: size ? Math.floor(done * 100 / size) : 0 })));
 	}
-	return { version, chip, support, hwopts, sha256 };
+	return { version, chip, support, hwopts, sha256, crash: await link.crash(version) };
 }
 
 go?.addEventListener("click", async () => {

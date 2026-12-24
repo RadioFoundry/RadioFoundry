@@ -12,7 +12,6 @@
 #include "mcu_io.h"
 #include "config.h"
 #include "hal_time.h"
-#include "radio/power_key.h"
 #include "crash/crash.h"
 #include "app/watchdog.h"
 #include "FreeRTOS.h"
@@ -25,8 +24,6 @@
 #define SUPPLY_MV_NUM		36300u
 #define SUPPLY_MV_DEN		4096u
 
-static pwrkey_t power_key;
-
 static void init(void)
 {
 	mcu_pin_out(PIN_POWER_LATCH, true, false);
@@ -36,7 +33,6 @@ static void init(void)
 	mcu_pin_analog(PIN_VOL_B);
 	mcu_pin_analog(PIN_PA_TEMP);
 	mcu_adc_init();
-	pwrkey_init(&power_key);
 }
 
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
@@ -93,9 +89,9 @@ static int8_t volume_b(void)
 	return (int8_t)d578uv_pot_percent(mcu_adc_read(ADC_VOL_B));
 }
 
-static bool switch_on(void)
+static bool switch_off(void)
 {
-	return pwrkey_on(&power_key, !mcu_pin_read(PIN_POWER_KEY));
+	return !mcu_pin_read(PIN_POWER_KEY);
 }
 
 // The core's LEDs: the face's status LED and the serial microphone's lights
@@ -140,7 +136,7 @@ const hal_power_t d578uv_power = {
 	.latch = latch,
 	.volume = volume,
 	.volume_b = volume_b,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 	.supply_mv = supply_mv,
 #if CONFIG_VOX
