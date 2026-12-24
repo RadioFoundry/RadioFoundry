@@ -4030,7 +4030,7 @@ static void t3_publish(radio_sm_t *sm)
 	v->reg = (uint8_t)m->reg;
 	v->confirmed = m->confirmed;
 	v->syscode = m->syscode;
-	v->tscc_lcn = m->tscc.lcn;
+	v->tscc_lcn = m->state == T3_HUNT ? 0 : m->tscc.lcn;	// while hunting tscc is only the next to try
 	v->rx_hz = sm->view.ch.rx_hz;
 	v->tx_hz = sm->view.ch.tx_hz;
 	v->slot = sm->t3_both ? 0 : sm->view.ch.timeslot;

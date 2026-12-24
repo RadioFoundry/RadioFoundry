@@ -13433,8 +13433,9 @@ static void t3_stage_with(uint16_t opts, const uint8_t *key)
 	s->cfg.ntg = 1;
 	radio_t3_fix(s);
 	req(RREQ_T3, RADIO_T3_START);
+	CHECK(radio_t3v.state == T3_HUNT && radio_t3v.tscc_lcn == 0);	// no TSCC until one is camped on
 	t3_site_run(600);
-	CHECK(radio_t3v.state == T3_CAMPED);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.tscc_lcn == 1);
 }
 
 static void t3_stage_start(void)
