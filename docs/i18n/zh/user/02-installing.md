@@ -200,6 +200,8 @@ rfoundry flash --release latest
 开发者用 `make BOARD=<board>` 构建，并用
 `rfoundry flash build/<board>/rfoundry_<board>.bin --board <board>` 刷写（编解码器选择相同）。把原厂文件放进 `codecs/` 后，构建还会生成 `rfoundry_<board>_codec.bin`，其中带有编解码器：`rfoundry flash build/<board>/rfoundry_<board>_codec.bin` 可在不带 `--board` 的情况下刷写，只有引导程序密钥还需要 `--stock`。见[构建](../dev/building.md)。
 
+如果构建还生成了 `rfoundry_<board>_install.bin`，请刷写该文件，而不是 `rfoundry_<board>.bin`。安装文件包含启动 RadioFoundry 的引导程序，缺少引导程序时电台无法启动。
+
 ## 没有编解码器（“无编解码器：语音关闭”）
 
 屏幕上显示 DMR 呼叫但没有声音：电台没有可用的编解码器。再次运行安装器并给它原厂固件文件，或在终端中执行：

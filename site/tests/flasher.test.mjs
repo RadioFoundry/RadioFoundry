@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fromHex, toHex, sha256, crc32, u32le, equal } from "../static/js/flasher/bytes.js";
 import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
-import { verify, segments, ManifestError } from "../static/js/flasher/manifest.js";
+import { verify, segments, forDevBuild, ManifestError } from "../static/js/flasher/manifest.js";
 import { Dfu, NormalModeError, WebUsbTransport, dfuRegion, normalMode } from "../static/js/flasher/dfu.js";
 import { Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { FakeRadio, simulation } from "../static/js/flasher/fake.js";
@@ -599,6 +599,28 @@ test("manifest from rfoundry verifies; tampering is refused", async () => {
 	await assert.rejects(verify(fx.manifest, bad, fb), ManifestError);
 });
 
+test("the application alone is refused on a radio whose install image starts with the BL2", async () => {
+	const boards = Object.values(fb.boards).filter((b) => b.bl2 && b.family === "anytone-update");
+	assert.ok(boards.length, "a radio with a BL2");
+	for (const b of boards) {
+		// an image linked at base: the mark and the flash it needs, in KB, in its vector table (app_need.h)
+		const linked = (base, n = 300001) => {
+			const img = new Uint8Array(n), v = new DataView(img.buffer);
+			v.setUint32(28, 0x50414652, true);
+			v.setUint32(32, (96 << 16) | Math.ceil((base - b.rom_base + n) / 1024), true);
+			return img;
+		};
+		const check = async (img) => verify(await forDevBuild(b, img), img, fb, b.id);
+		const alone = linked(b.app_base + b.bl2.size);
+		await assert.rejects(check(alone), (e) => e instanceof ManifestError && /_install\.bin/.test(e.message));
+		const install = new Uint8Array(b.bl2.size + alone.length);
+		install.set(fromHex(b.bl2.head), 0);
+		install.set(alone, b.bl2.size);
+		assert.equal((await check(install)).id, b.id);
+		assert.equal((await check(linked(b.app_base))).id, b.id, "a build from before the radio had a BL2");
+	}
+});
+
 test("zip round trip", async () => {
 	const big = new Uint8Array(100000).fill(0xFF);
 	const z = await zip([{ name: "a.txt", data: "hello" }, { name: "b.bin", data: big }]);
@@ -839,6 +861,84 @@ test("big reads: 32 KB from RadioFoundry, and whatever an older build gives (204
 	assert.ok(r.complete);
 	assert.equal(reads, Math.ceil(0x10000 / 2045));
 	assert.deepEqual(r.data, radio.spi.subarray(0x1000, 0x11000));
+});
+
+// adapter.js SHORT_REPLY: what a reply has past the 1024 bytes of the port's input queue, where every 0xFF takes two, is lost
+test("the radio's own USB port in a browser that cuts long replies: codeplug and flash reads go on in short ones", async () => {
+	const { radio } = await simulated("rfoundry");
+	const cut = (info) => {
+		const s = radio.serialStream(), write = s.write.bind(s);
+		s.port = { getInfo: () => info };
+		s.lens = [];
+		s.write = async (f) => {
+			s.clear();
+			await write(f);
+			if (f[0] === 0x52) s.lens.push((f[6] << 8) | f[7]);
+			let k = 0;
+			for (let room = 1024; k < s.buf.length && (room -= s.buf[k] === 0xFF ? 2 : 1) >= 0;) k++;
+			s.buf = s.buf.slice(0, k);
+		};
+		return s;
+	};
+	radio.spi.fill(0xFF, 0x3000, 0x5000);
+	const s = cut({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }), link = new Link(s, { timeout: 50 });
+	const r = await link.cpsDump(1, 0, 0x10000);
+	assert.ok(r.complete);
+	assert.deepEqual(r.data, radio.spi.subarray(0, 0x10000));
+	assert.equal(s.lens.filter((n) => n > 480).length, 1, "one long read, then short ones");
+	assert.deepEqual(await link.readMem(0x08000000, 0x3000), radio.flash.slice(0, 0x3000));
+	// the end of the memory: what is there, then a refusal, as with long reads
+	assert.equal(await link.cpsRead(1, radio.spi.length, 4096), null);
+	// a cable has no such limit here: long reads are asked for again as they are
+	const c = cut({ usbVendorId: 0x0403, usbProductId: 0x6001 });
+	await assert.rejects(new Link(c, { timeout: 5 }).cpsRead(1, 0, 4096, 1));
+	assert.deepEqual(c.lens, [4096]);
+});
+
+// A serial stream of the radio's own USB port, where mess(frame, n) says what goes wrong with codeplug read n: "none", no
+// reply; "cut", the first 1024 bytes of it. late: bytes that still come after such a read, ahead of the next reply,
+// unless the page waits 200 ms for the line
+function messyUsb(radio, mess, late = () => null) {
+	const s = radio.serialStream(), write = s.write.bind(s);
+	let pending = null, at = 0, n = 0;
+	s.port = { getInfo: () => ({ usbVendorId: 0x1FC9, usbProductId: 0x0094 }) };
+	s.lens = [];
+	s.write = async (f) => {
+		const stale = pending && Date.now() - at < 200 ? pending : new Uint8Array(0);
+		pending = null;
+		s.clear();
+		await write(f);
+		if (f[0] !== 0x52) return;
+		s.lens.push((f[6] << 8) | f[7]);
+		const whole = s.buf.slice(), what = mess(f, n);
+		pending = late(whole, n++);
+		at = Date.now() + 50;	// the page's time-out for the reply
+		if (what) s.buf = whole.slice(0, what === "cut" ? 1024 : 0);
+		s.buf = new Uint8Array([...stale, ...s.buf]);
+	};
+	return s;
+}
+
+test("the radio's own USB port: what still comes of a long reply is not taken for the next one", async () => {
+	const { radio } = await simulated("rfoundry");
+	const want = radio.spi.slice(0, 0x1000);
+	// the rest of the reply, which happens to start like a refusal, and the whole reply come late
+	for (const late of [() => new Uint8Array([0x2D, 1, 2, 3]), (whole) => whole]) {
+		const s = messyUsb(radio, (f, n) => n === 0 && "cut", (whole, n) => (n === 0 ? late(whole) : null));
+		assert.deepEqual(await new Link(s, { timeout: 50 }).cpsRead(1, 0, 0x1000), want);
+	}
+	// a radio that answers a read twice, the first try late
+	const s = messyUsb(radio, (f, n) => n === 0 && "none", (whole, n) => (n === 1 ? whole : null));
+	const r = await new Link(s, { timeout: 50 }).cpsDump(1, 0, 0x1000, { chunk: 480 });
+	assert.deepEqual(r.data, want);
+});
+
+test("the radio's own USB port: a radio busy for a moment keeps its long reads", async () => {
+	const { radio } = await simulated("rfoundry");
+	const s = messyUsb(radio, (f, n) => n === 0 && "none");
+	const r = await new Link(s, { timeout: 50 }).cpsDump(1, 0, 0x10000);
+	assert.deepEqual(r.data, radio.spi.subarray(0, 0x10000));
+	assert.ok(s.lens.every((n) => n > 480), s.lens.join());
 });
 
 test("merge on a radio without a codec, then restore stock from the bundle's stock file", async () => {

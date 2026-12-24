@@ -92,7 +92,9 @@ In a table, double-click a cell or type on it to edit it in place. The RX Tone a
 and DCS codes. Typing narrows the list, and the arrow keys and Enter pick a tone. A tone missing from the list, such as
 69.4, is taken as typed, and a short DCS code such as D23 becomes D023N. Click a column heading to sort, and type in the
 filter to narrow the rows. Check rows and choose **Bulk Edit** to set one field on all of them (not on Zones or RX Lists, whose members are
-edited in their own dialog). **Undo** and **Redo**
+edited in their own dialog). **Move Up** and **Move Down** shift the checked rows by one place. **Move To** takes them to
+a number you enter, as a block in their current order, and the rows between shift to make room. Zones, lists and channels
+that use a moved record keep it. **Undo** and **Redo**
 cover every change, including an import.
 
 **ARS server** is the DMR ID of the presence server the radio registers with
@@ -156,6 +158,8 @@ channel.
 | RX RAN | Radio access number heard, 0-63. 0 receives every RAN |
 | TX RAN | RAN sent. Blank: the RX RAN (1 when the RX RAN is 0) |
 
+An NXDN channel can also be a voice channel of a trunked NXDN system, to listen to the calls on that channel. The radio doesn't follow the system's control channel from call to call.
+
 **Radio tab**, per mode:
 
 | Field | Meaning |
@@ -209,7 +213,7 @@ transmit.
 |---|---|
 | WACN, System ID | The system's identity, hex. Blank: any |
 | Control channel NAC | Blank: any |
-| Control channels | RX in MHz, tried top to bottom. TX, identifier and channel number can stay 0 when the control channel announces them |
+| Control channels | RX in MHz, tried top to bottom. The radio tries all of them, so put the sites you use most at the top. TX, identifier and channel number can stay 0 when the control channel announces them |
 | Skip encrypted calls | Don't follow a grant for an encrypted call |
 | Hold after a call | Seconds the radio waits for a reply after a call's last voice. Calls to other talk groups are not followed meanwhile. With **Follow every group of the system** on, 0 returns to the control channel at once, so a quick reply can be missed |
 | Use only the channel plan entered here (sites and roaming) | Ignore the plan the control channel sends |

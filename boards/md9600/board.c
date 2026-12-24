@@ -9,6 +9,7 @@
 #include "pins.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #include "ui/fmt.h"
 #include "hrc/dmr_glue.h"
 #include "hrc/vocoder.h"
@@ -323,7 +324,7 @@ void board_early_init(void)
 void board_init(void)
 {
 	PIN_WRITE(PIN_MIC_GPS_POWER, true);	// switched on: hand mic and GPS powered while the radio runs (latch drops it)
-	spi2_lock = xSemaphoreCreateMutex();
+	spi2_lock = RTOS_MUTEX();
 	md9600_power.init();
 	md9600_flash_init();
 	md9600_cal_load();
