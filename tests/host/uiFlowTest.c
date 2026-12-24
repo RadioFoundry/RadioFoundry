@@ -1993,6 +1993,8 @@ static const flow_t ysf_dual_flows[] = {
 #define FIRST_OF_1_TRUNKED	"chkind:17,p25tr "
 #define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
 static const flow_t trunked_dual_flows[] = {
+	{ "11 dual watch: the zone's third channel is trunked", "zonesize:0,3 chkind:3,p25tr dlpos:1 wait:1000 quick 7 ctx 1", "up",
+	  "dual=1 sel=B apos=1 bpos=2 toast=Can't_watch_that_channel", 1, false },
 	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
 	  2, false },
 	{ "11 dual watch: the next channel is conventional P25", "chkind:4,p25 expect:pos=3", "quick 7",
