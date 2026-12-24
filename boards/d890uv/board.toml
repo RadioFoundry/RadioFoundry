@@ -32,7 +32,7 @@ release = "testing"
 
 [ci]
 # the most static RAM the default build may use (docs/dev/ram.md)
-ram_static = 171008
+ram_static = 169984
 
 # The radio's bootloader (the first 48 KB of flash, with a per-radio record) is never written
 [flash]
