@@ -589,10 +589,11 @@ export class Link {
 	// that went unanswered or came back short is asked again, after the rest of a broken reply has drained. The waits
 	// grow: a radio busy for a few seconds (a memory chip erase) must not end a minute-long backup halfway
 	// On the radio's own USB port one long reply cut short is enough: from then on they are read in short ones. A reply
-	// names no address, so one that may still come for an earlier request has to be over before the next request
-	async cpsRead(area, addr, len, tries = 5) {
+	// names no address, so one that may still come for an earlier request has to be over before the next request. probe:
+	// a check whether the port answers at all, which a port that never goes quiet holds only briefly
+	async cpsRead(area, addr, len, tries = 5, { probe = false } = {}) {
 		const long = len > SHORT_REPLY && this.ownUsb();
-		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries);
+		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries, probe);
 		const most = area === 9 ? 2045 : len;	// the radio info comes in its own length, longer in a later struct version
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
@@ -617,12 +618,10 @@ export class Link {
 			if (long && part) {	// no byte at all is a busy radio: asked again as it is
 				this.shortReplies = true;
 				await this.quiet();
-				return this.cpsReadShort(area, addr, len, tries);
+				return this.cpsReadShort(area, addr, len, tries, probe);
 			}
 		}
-		// an answer that comes after the last try is not the next read's; a port that never goes quiet holds a probe (one
-		// try) only briefly
-		await this.quiet(300, tries > 1 ? 10000 : 1500);
+		await this.quiet(300, probe ? 1500 : 10000);	// an answer that comes after the last try is not the next read's
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
 	}
 
@@ -637,10 +636,10 @@ export class Link {
 	}
 
 	// cpsRead in replies of up to SHORT_REPLY bytes: what the radio gives, up to len; null when it refuses the first
-	async cpsReadShort(area, addr, len, tries) {
+	async cpsReadShort(area, addr, len, tries, probe = false) {
 		const parts = [];
 		for (let done = 0; done < len;) {
-			const got = await this.cpsRead(area, addr + done, Math.min(SHORT_REPLY, len - done), tries);
+			const got = await this.cpsRead(area, addr + done, Math.min(SHORT_REPLY, len - done), tries, { probe });
 			if (!got && !done) return null;
 			if (!got?.length) break;
 			parts.push(got);
@@ -652,7 +651,7 @@ export class Link {
 	// The memory chip's size in bytes from the CPS radio info (flashBytes), null when the radio doesn't say
 	async flashSize() {
 		try {
-			return flashBytes(parseRadioInfo(await this.cpsRead(9, 0, RADIO_INFO_LEN, 1))?.flashId);
+			return flashBytes(parseRadioInfo(await this.cpsRead(9, 0, RADIO_INFO_LEN, 1, { probe: true }))?.flashId);
 		} catch {
 			return null;
 		}
@@ -838,7 +837,7 @@ export async function openFirmwareInfo(link) {
 	const first = link.s?.first;
 	if (silence(link).kind !== "other" || first?.[0] !== 0x2D) return null;
 	try {
-		return parseRadioInfo(await link.cpsRead(9, 0, RADIO_INFO_LEN, 1));
+		return parseRadioInfo(await link.cpsRead(9, 0, RADIO_INFO_LEN, 1, { probe: true }));
 	} catch (e) {
 		return null;
 	}

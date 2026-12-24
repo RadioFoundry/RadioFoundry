@@ -540,7 +540,8 @@ export function makeStockRoutes(host) {
 				};
 				let until = Date.now() + LISTEN_MS;
 				let quietSince = Date.now();
-				// update mode answered this many times in a row, but no read of its pages arrived whole: the cable
+				// unread: update mode answered this many times in a row, but no read of its pages arrived whole (the cable);
+				// missed: then this many asks in a row without update mode
 				let unread = 0, missed = 0;
 				// nothing sent until the user selects Continue (or stops); the wait starts again after it
 				const pause = async (key) => {
@@ -552,7 +553,7 @@ export function makeStockRoutes(host) {
 					say(null);
 					until = Date.now() + LISTEN_MS;
 					quietSince = Date.now();
-					unread = 0;
+					unread = missed = 0;
 				};
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
@@ -569,7 +570,7 @@ export function makeStockRoutes(host) {
 							loader.onTune = tuningIn(status);
 							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
 							quietSince = Date.now();
-							unread = 0;	// another cable, maybe
+							unread = missed = 0;	// another cable, maybe
 							say(null);
 						} catch (e) {
 							diag.note("update mode wait: cable not opened", { error: ctx.errorText(e) });

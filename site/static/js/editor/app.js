@@ -89,14 +89,16 @@ function change(label, fn) {
 let draftTimer = null;
 function draftSoon() {
 	clearTimeout(draftTimer);
-	draftTimer = setTimeout(() => {
-		try {
-			// with what the user's identity edits are counted from (keepFor)
-			saveDraft({ bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
-		} catch {
-			// an invalid model can't be encoded yet; the next change saves it
-		}
-	}, 800);
+	draftTimer = setTimeout(draftNow, 800);
+}
+function draftNow() {
+	clearTimeout(draftTimer);
+	try {
+		// with what the user's identity edits are counted from (keepFor)
+		saveDraft({ bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
+	} catch {
+		// an invalid model can't be encoded yet; the next change saves it
+	}
 }
 
 // report: a failure worth a bug report gets the way to make one
@@ -1213,10 +1215,10 @@ function writeChosen(c, { want }, iddb, prepared) {
 			keepRadioImage(c);
 			S.iddbChanged = false;
 			written(S.model, want);
-			draftSoon();	// the draft with the baseline the write moved
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;
+			draftNow();	// the draft with the baseline the write moved, at once: a reload may follow
 			refresh();
 			say(prepared + t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) }), "ok");
 		} catch (e) {

@@ -878,15 +878,15 @@ test("a flash read over the debug link goes on after one lost reply", async () =
 });
 
 // A failed codeplug read waits out a late answer, but a port that never goes quiet (another device's output) doesn't hold
-// a probe for long
-test("a codeplug read on a port that never goes quiet fails within seconds", async () => {
+// a probe for long, however many tries it takes
+test("a codeplug probe on a port that never goes quiet fails within seconds", async () => {
 	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
 		async write() {} };
 	const noise = setInterval(() => (s.buf = concat(s.buf, new Uint8Array(8))), 50);
 	try {
 		const link = new Link(s, { timeout: 100 }), t0 = Date.now();
-		await assert.rejects(link.cpsRead(1, 0, 16, 1), LinkError);
-		assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
+		await assert.rejects(link.cpsRead(1, 0, 16, 3, { probe: true }), LinkError);
+		assert.ok(Date.now() - t0 < 6000, `${Date.now() - t0} ms`);	// three tries with their waits, then 1.5 s
 	} finally {
 		clearInterval(noise);
 	}
