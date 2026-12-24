@@ -395,7 +395,8 @@ HW_DISPLAY := $(if $(shell sed -n '/^\[hardware\]/,/^\[/s/^display = "none.*/x/p
 HW_TX := $(if $(shell sed -n '/^\[hardware\]/,/^\[/s/^power = "receive only".*/x/p' boards/$(BOARD)/board.toml 2>/dev/null),n,y)
 HW_SECOND_SOC := $(if $(shell sed -n 's/^part_of = .*/x/p' boards/$(BOARD)/board.toml 2>/dev/null),$(if $(shell sed -n \
 	's/^variant_of = .*/x/p' boards/$(BOARD)/board.toml 2>/dev/null),n,y),n)
-# The parts of other features (below) that the hardware rules out, each with its reason (tools/boards.py reads these)
+# The features, and the parts of other features (below), that the hardware rules out, each with its reason
+# (tools/boards.py reads these)
 ifeq ($(HW_TX),n)
 BOARD_UNSUPPORTED += DMR_SIGNALING	# no transmitter: a call alert can't be sent nor a radio check answered
 endif

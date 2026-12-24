@@ -1482,7 +1482,7 @@ msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
 msgstr "B è il canale attuale: scegline un altro"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_satellite.c
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "Doppio ascolto on"
@@ -5186,11 +5186,6 @@ msgstr "Nessuna frequenza"
 msgctxt "SATELLITE_STATE_HOTSPOT_ON"
 msgid "Hotspot on"
 msgstr "Hotspot attivo"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_DUAL_WATCH_ON"
-msgid "Dual watch on"
-msgstr "Doppio ascolto on"
 
 #: core/ui/ui_satellite.c
 msgctxt "SATELLITE_STATE_SCAN_ON"

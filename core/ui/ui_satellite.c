@@ -188,7 +188,7 @@ static const char *satellite_refusal(const radio_satellite_tracking_view_t *sate
 	case SATELLITE_TRACKING_DUAL_WATCH_ON:
 		// The status is from the last request: a mode can end or change with this screen open, so name the one on now
 		return view->hotspot ? TR(SATELLITE_STATE_HOTSPOT_ON, "Hotspot on") :
-			view->scan == SCAN_DUAL ? TR(SATELLITE_STATE_DUAL_WATCH_ON, "Dual watch on") :
+			view->scan == SCAN_DUAL ? TR(DUAL_TOAST_ON, "Dual watch on") :
 			view->scan != SCAN_OFF ? TR(SATELLITE_STATE_SCAN_ON, "Scan on") : NULL;
 	default:
 		return NULL;
