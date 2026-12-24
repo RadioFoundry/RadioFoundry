@@ -10,7 +10,6 @@
 #include "crash/crash.h"
 #include "hal_crash.h"
 #include "hal_watchdog.h"
-#include "radio/power_key.h"
 
 static int failures;
 

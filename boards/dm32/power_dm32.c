@@ -9,12 +9,10 @@
 
 #define BAT_FULL_MV		8200u
 #define BAT_EMPTY_MV		6400u
-#define SWITCH_SAMPLES		3
 
 #define DIPLEX2_ADC0_GPIO	(1u << 19)	// IO_DIPLEX2: 1 = PTC15 a GPIO, 0 = ADC0_IN (hardware-dm32.md 3.7)
 
 static battery_avg_t bat;
-static uint8_t off_count;
 
 static void init(void)
 {
@@ -25,7 +23,6 @@ static void init(void)
 	hrc_pin_out(PIN_POWER_LATCH, true);
 	hrc_pin_in(PIN_POWER_SWITCH);
 	bat.valid = false;
-	off_count = 0;
 }
 
 static void latch(bool on)
@@ -70,17 +67,10 @@ static int8_t volume(void)
 #endif
 }
 
-// GPIO 0x10 reads 1 once the knob is turned off; three readings in a row before believing it
-static bool switch_on(void)
+// GPIO 0x10 reads 1 once the knob is turned off
+static bool switch_off(void)
 {
-	if (hrc_pin_read(PIN_POWER_SWITCH)) {
-		if (off_count < SWITCH_SAMPLES) {
-			off_count++;
-		}
-	} else {
-		off_count = 0;
-	}
-	return off_count < SWITCH_SAMPLES;
+	return hrc_pin_read(PIN_POWER_SWITCH);
 }
 
 static void led(uint8_t which, bool on)
@@ -94,6 +84,6 @@ const hal_power_t board_power = {
 	.battery_mv = battery_mv,
 	.battery_pct = battery_pct,
 	.volume = volume,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 };

@@ -3,7 +3,7 @@
 # The GD-88's registry entry (tools/boards.py, docs/dev/adding-a-radio.md): everything the tools, CI, the docs and the
 # web site know about this radio. It has two HR_C7000 SoCs: this board is SoC A, the main one; SoC B, the second
 # receiver, is boards/gd88b (part_of this board). Build facts stay in board.mk and config.mk, the memory layout in
-# boards/gd88/memory.ld and boards/gd88/fm_only.ld.
+# boards/gd88/memory.ld.
 
 id = "gd88"
 name = "Radioddity GD-88"
@@ -33,6 +33,10 @@ summary = """\
 Broadcast FM receive, analog FM, DMR voice and data, P25 Phase 1+2 and NXDN voice, dual watch on the second receiver, \
 transmit, saved settings and the host link work on the radio. Open: a wattmeter check of the power levels."""
 release = "testing"
+
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 205312
 
 # The factory IAP loader (0x03000000..0x0300BFFF) is never written. RadioFoundry's BL2 fills the sector at 0x0300C000
 # (board.mk BOOT_*), the application follows it, the codec slot is the platform's (boards/gd88/memory.ld). The web

@@ -18,6 +18,7 @@
 #endif
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 #if CONFIG_NET_PPP
 #include "hostlink/hostlink_ppp.h"
 #endif
@@ -226,7 +227,7 @@ static const hrc_bcast_cfg_t bcast_cfg = {
 void board_init(void)
 {
 	hrc_flash_spi0_configure(&flash_cfg);
-	lcdbus = xSemaphoreCreateRecursiveMutex();
+	lcdbus = RTOS_RECURSIVE_MUTEX();
 	board_power.init();
 	dm32_flash.init();
 	bf_cal_load(&hrc_flash_spi0, 0x710000u);	// other firmware may keep a decoded copy there

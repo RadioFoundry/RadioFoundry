@@ -7,8 +7,8 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
 
 - **Bytes** = default image minus the image with that switch off (`tools/ci.sh` builds each switch off), flash bytes.
   A parent switch's figure includes its children (turning `FM` off also drops VOX, APRS, ...).
-- Figures from `tools/ci.sh` at 7ba8949c, GCC 15, each radio's default build: link time optimization on (`LTO=1`;
-  the MD-380 also `LTO_3P=1`) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
+- Figures from `tools/ci.sh` at 7ba8949c, GCC 15, each radio's default build at that commit: link time optimization on
+  (`LTO=1`; the MD-380 also `LTO_3P=1`, now the default on every STM32F4 radio) and Spanish on. With LTO a switch also changes what gets inlined elsewhere, so small
   figures are approximate.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
   - MD-380: default image 575,736 B of its 848 KB app region (sectors 3-10).
@@ -95,7 +95,7 @@ is `tools/bringup.py list --radio <id>`.
 | `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | ✕ | not written |
 | `bt_tunnel` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | not written | not written | ✕ | pass |
 | `bt01` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | ✕ | not written |
-| `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial | ✕ | ✕ |
+| `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | ✕ | ✕ |
 | `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
 | `position` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
@@ -445,7 +445,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 |---|---|---:|---:|---|
 | Settings menu on the radio | `UI_SETTINGS` | 13,984 | 11,000 |  |
 | Diagnostics page | `DIAG` | 4,216 | 4,556 |  |
-| Satellite TLE catalog, pass prediction and Doppler compensation | `SATELLITE_TLE` | 28,184 | 27,724 | Needs `DEBUGLINK`. RAM: 1,280 B on DM-1701 (656 B linked, 624 B from the existing heap), 1,272 B on MD-380 (648 B linked, 624 B heap), and 1,264 B on DM-32UV (656 B linked, 608 B heap). Heap figures include allocation overhead and are already reserved in linked RAM. The DM-1701 and MD-UV380 maximal builds keep it on; the MD-9600 maximal build leaves it off to fit app flash. The AT-D578UV AT32 build leaves it off by default and in its maximal build, for RAM. Other default builds keep it on ([satellite.md](spec/satellite.md)). |
+| Satellite TLE catalog, pass prediction and Doppler compensation | `SATELLITE_TLE` | 28,184 | 27,724 | Needs `DEBUGLINK`. RAM: about 1,270 B, all static. The DM-1701 and MD-UV380 maximal builds keep it on; the MD-9600 maximal build leaves it off to fit app flash. The AT-D578UV AT32 build leaves it off by default and in its maximal build, for RAM. Other default builds keep it on ([satellite.md](spec/satellite.md)). |
 | Support info on About and the debug link (build source, chips, image hash) | `SUPPORT_INFO` | 3,016 | 2,572 | About 515 bytes of RAM, most of it About's longer text. Read only when About opens or a host asks ([support-info.md](spec/support-info.md)) |
 | Color screen settings (theme, highlight color, filled status bar) | `UI_COLOR` | 1,088 | 1,040 | Off on the DM-1801 Pro (monochrome screen) |
 | 16x32 font | `FONT_XL` | 6,352* | — | Only useful at 240 px and wider (MD-380 is 160 px). Anti-aliased on the DM-32 (7.4 KB of glyphs) |
@@ -473,7 +473,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 
 | Feature | Switch | Bytes DM-1701 | Bytes MD-380 | Notes |
 |---|---|---:|---:|---|
-| Bench diagnostics: the audio path probe (debug link 0x10), raw air interface sessions (debug link 0x24), backlight test pages | `BENCH_DIAG` | 6,056* | 1,196* | Bench only, never in a release. The sum of its parts, each measured on its own: the probe 1,176, raw air sessions 3,560, the backlight pages 1,320 ([debuglink.md](spec/debuglink.md) 3.14 and 3.28, [backlight-curve.md](testing/backlight-curve.md)). Talker alias (1,088), signaling (1,044), the battery saver (272) and the crash report (1,564) are parts of DMR, FM and the crash screen now ([build-config.md](build-config.md#switches)) |
+| Bench diagnostics: the audio path probe (debug link 0x10), raw air interface sessions (debug link 0x24), backlight test pages and [P25 test patterns](spec/p25.md#75-phase-1-test-patterns) | `BENCH_DIAG` | 6,056* | 1,196* | Bench only, never in a release. The earlier measurements exclude P25 test patterns. They cover the probe 1,176, raw air sessions 3,560, the backlight pages 1,320 ([debuglink.md](spec/debuglink.md) 3.14 and 3.28, [backlight-curve.md](testing/backlight-curve.md)). Talker alias (1,088), signaling (1,044), the battery saver (272) and the crash report (1,564) are parts of DMR, FM and the crash screen now ([build-config.md](build-config.md#switches)) |
 | Debug link over the air (UDP 3335 over DMR IP) and the detour (debug link 0x27, 0x28) | `DEBUGLINK_DMRIP` | 6,836* | 6,524* | Bench only, never in a release. About 0.8 KB RAM ([debuglink.md](spec/debuglink.md) 7) |
 | FOTA updates without a signature check: any image the host sends is installed | `FOTA_UNSIGNED` | — | — | Development only, never in a release; needs `FOTA` ([fota.md](spec/fota.md)) |
 | Voice capture for receive tests: the next 32 voice frames received, read over the debug link | `VOICE_CAPTURE` | 264* | 284* | Bench only, never in a release ([debuglink](spec/debuglink.md)) |
@@ -488,8 +488,8 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Maximal (every compatible switch on) | 733,604 | 631,656 |
 | FM only, minimal | 240,436 | 213,428 |
 
-Link time optimization is on by default on both radios. On the DM-1701 `LTO_3P=1` would take another 3 KB or so off
-by optimizing the third-party code too.
+Link time optimization is on by default on both radios, for the third-party code too (`LTO_3P=1`). That takes
+about 3.5 KB off the DM-1701's image; the DM-1701 figures above were measured without it.
 
 The MD-380's app region is sectors 3-10, 0x0800C000..0x080DFFFF, 868,352 bytes (848 KB). The codec runs in place in
 sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, its default:
@@ -508,7 +508,7 @@ The DM-32UV has 880 KB of code space, so RAM limits it: 165,612 bytes above the 
 below it (RAM_LO). Its network is PPP on the programming cable (`NET_PPP`), on by default with the IP gateway and
 every service, `TCP_CONNS=3` (`boards/dm32/config.mk`). It fits because the state the core marks `RFOUNDRY_CPU_RAM` lives
 in RAM_LO ([hardware-dm32.md](spec/hardware-dm32.md) 17.1). Measured with csky-elf GCC 14 (bytes of the image, RAM
-of the linker's regions; the RTOS heap, 40 KB with every task stack, is inside the used part):
+of the linker's regions; the RTOS heap is inside the used part, 40 KB then: it held every task stack, which are statics now):
 
 | DM-32UV build | Image | RAM (165,612 B) | RAM_LO (27,868 B) |
 |---|---:|---:|---:|

@@ -67,6 +67,7 @@ typedef struct {
 	p25_follow_t f;
 	p25_follow_cfg_t cfg;
 	p25_follow_cc_t cc[P25_CP_CTL_MAX];
+	uint8_t system, cc_next;	// the channel's system, and where its next control channel list begins (0 none)
 	p25_follow_iden_t iden[P25_FOLLOW_IDENS];
 #if CONFIG_DMR
 	uint16_t groups[CODEPLUG_LIST_LEN];
@@ -171,6 +172,19 @@ static const radio_p25_settings_t defaults = {
 	.rx_nac = P25_NAC_DEFAULT, .tx_nac = P25_NAC_DEFAULT, .rx_tgid = 0, .talkaround = RADIO_P25_TA_AUTO,
 	.unit_call = false, .tx_dst = 1, .unit_id = 0,
 };
+#if CONFIG_BENCH_DIAG
+static uint8_t test_pattern;	// UI writes one byte, radio task reads it at key-up
+
+void radio_p25_set_pattern(uint8_t id)
+{
+	__atomic_store_n(&test_pattern, id < P25_PATTERN_COUNT ? id : P25_PATTERN_OFF, __ATOMIC_RELAXED);
+}
+
+uint8_t radio_p25_pattern(void)
+{
+	return __atomic_load_n(&test_pattern, __ATOMIC_RELAXED);
+}
+#endif
 static radio_p25_settings_t set;
 static p25_mem_t *mem;			// while running
 
@@ -283,6 +297,9 @@ bool radio_p25_modem_pcm(void)
 
 void radio_p25_init(const hal_audio_t *audio)
 {
+#if CONFIG_BENCH_DIAG
+	radio_p25_set_pattern(P25_PATTERN_OFF);
+#endif
 	set = defaults;
 	mem = NULL;
 	conv_blocked_hz = 0;
@@ -478,7 +495,18 @@ static bool trunk_send(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx
 	return true;
 }
 
-static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send };	// no fallback yet (p25-trunking.md 7)
+// The follower's next_list hook (radio task): the system's next control channels, or its first again
+static void trunk_next_list(void *ctx)
+{
+	p25_trunk_t *t = ctx;
+
+	t->cfg.cc_list = t->cc_next;
+	t->cfg.ncc = p25_ctl_list(t->system, t->cc_next, t->cc, &t->cc_next);
+}
+
+static const p25_follow_hooks_t follow_hooks = {	// no fallback yet (p25-trunking.md 7)
+	.tune = trunk_tune, .send = trunk_send, .next_list = trunk_next_list,
+};
 
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
@@ -513,10 +541,10 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel
 	if (l->sys.options & P25_TSYS_NO_REG)
 		c->flags |= P25_FOLLOW_NO_REG;
 	c->ncc = l->ctl_count;
-	for (uint8_t i = 0; i < l->ctl_count; i++)
-		t->cc[i] = (p25_follow_cc_t){ .hz = l->ctl[i].rx_hz, .tx_hz = l->ctl[i].tx_hz, .chan = l->ctl[i].chan,
-					      .site = l->ctl_site[i] };
+	memcpy(t->cc, l->ctl, sizeof(t->cc));
 	c->cc = t->cc;
+	t->cc_next = l->ctl_next;
+	c->cc_more = l->ctl_next != 0;
 	c->iden_set = l->iden_set;
 	for (uint8_t i = 0; i < P25_FOLLOW_IDENS; i++)
 		t->iden[i] = (p25_follow_iden_t){ .base_hz = l->iden[i].base_hz, .spacing_hz = l->iden[i].spacing_hz,
@@ -858,6 +886,7 @@ static void trunk_service(p25_mem_t *m)
 	tview.seq++;
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	p25_follow_view(&t->f, &tview.v);
+	tview.cc_list = t->cfg.cc_list;
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	tview.seq++;
 	if ((uint8_t)tview.v.tdma != t->tdma_seen) {
@@ -869,7 +898,8 @@ static void trunk_service(p25_mem_t *m)
 	}
 }
 
-void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
+// noinline: LTO would copy it into its one caller as a load and a store per field, which costs flash
+__attribute__((noinline)) void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
 {
 	uint8_t seq;
 
@@ -877,6 +907,7 @@ void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
 		seq = tview.seq;
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 		out->v = tview.v;
+		out->cc_list = tview.cc_list;
 		__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	} while ((seq & 1u) || seq != tview.seq);
 	out->seq = seq;
@@ -1046,6 +1077,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		trunk_params(&mem->trunk, &mem->load, ch,
 			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
 			     ch->accept_bad_crc, &cfg);
+		mem->trunk.system = ch->system;
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else
 #endif
@@ -1346,6 +1378,12 @@ bool radio_p25_tx_prepare(void)
 		}
 		trunk_tx_nac(mem);
 	}
+#endif
+#if CONFIG_BENCH_DIAG
+	uint8_t pattern = radio_p25_pattern();
+
+	if (pattern)
+		return p25_engine_tx_pattern(&mem->eng, pattern);
 #endif
 	if (!p25_engine_tx_prepare(&mem->eng)) {
 		return false;

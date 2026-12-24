@@ -345,7 +345,10 @@ def flash_boards():
 			"original_backup": b.original_backup,
 			"protected": [list(p) for p in b.protected], "protect": b.protect,
 			# for a backup over another open firmware's CPS (openfw.js): area 5's base and the radio types
-			"rom_base": b.rom_base, "cps_radio_types": list(b.cps_radio_types),
+			"rom_base": b.rom_base,
+			# the BL2 the install image starts with (manifest.js checkBl2), or null
+			"bl2": {"size": b.bl2[0], "head": b.bl2[1].hex()} if b.bl2 else None,
+			"cps_radio_types": list(b.cps_radio_types),
 			# the anytone-update family (anytone.js): the model names its update mode answers, per [hardware]
 			# variants code
 			"anytone_models": {k: list(v) for k, v in getattr(b, "anytone_models", {}).items()},

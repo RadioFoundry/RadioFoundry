@@ -642,11 +642,14 @@ class Manifests(unittest.TestCase):
         start = d578.app_region[0]
         fota_sign.APP_HDR.pack_into(img, fota_sign.APP_HDR_OFFSET, fota_sign.APP_MAGIC, 1, fota_sign.APP_HDR.size,
                                     start, start + len(img), 77, 0, 0, b"d578uv")
+        for k in range(2):		# the key list, as core/fota/fota_keys.c builds it in: the test key in both slots
+            img[0x1000 + 257 * k:0x1000 + 257 * (k + 1)] = b"\1" + keys.TEST_N.to_bytes(256, "big")
         img = bytes(img)
         # the install image: the BL2, then the application the signature covers
         size, head = d578.bl2
         stage = head + bytes(size - len(head))
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(fota_sign, "load_key", lambda path: (keys.TEST_N, keys.TEST_D)):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(fota_sign, "load_key", lambda path: (keys.TEST_N, keys.TEST_D)), \
+                mock.patch.object(fota_sign, "read_keys", lambda: [keys.TEST_N] * 2):
             bp = os.path.join(d, "in.bin")
             open(bp, "wb").write(stage + img)
             out = os.path.join(d, "dist")
@@ -666,6 +669,66 @@ class Manifests(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 release.main(common)
             self.assertIn("CONFIG_FOTA", str(e.exception))
+            # released again without a signature: the one from before doesn't stay beside another image
+            with contextlib.redirect_stdout(io.StringIO()):
+                release.main(common[:-2])
+            self.assertFalse(os.path.exists(os.path.join(out, "rfoundry-d578uv-v9.9.9.bin.rfsig")))
+
+    def test_release_fota_keys(self):
+        """A release takes signed updates only, holds the project's keys, and is signed with one of them: a development
+        build, a build with another key list and a signature no radio takes are refused."""
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))
+        import release
+        import fota_sign
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "tests", "host"))
+        import fota_push_check as test_key
+        project = fota_sign.read_keys()
+        self.assertEqual([n.bit_length() for n in project], [2048, 2048])
+        self.assertNotIn(test_key.TEST_N, project)
+        d578 = boards.get("d578uv")
+        size, head = d578.bl2
+        start = d578.app_region[0]
+
+        def image(held, flags=1):
+            img = bytearray(app_image(8192))
+            fota_sign.APP_HDR.pack_into(img, fota_sign.APP_HDR_OFFSET, fota_sign.APP_MAGIC, 1, fota_sign.APP_HDR.size,
+                                        start, start + len(img), 77, 0, flags, b"d578uv")
+            for k, n in enumerate(held):
+                img[0x1000 + 257 * k:0x1000 + 257 * (k + 1)] = b"\1" + n.to_bytes(256, "big")
+            return head + bytes(size - len(head)) + bytes(img)
+        with tempfile.TemporaryDirectory() as d:
+            kc = os.path.join(d, "keys.c")
+            open(kc, "w").write(fota_sign.keys_c([test_key.TEST_N]))
+            self.assertEqual(fota_sign.read_keys(kc), [test_key.TEST_N, None])
+            bp, out = os.path.join(d, "in.bin"), os.path.join(d, "dist")
+            common = ["--board", "d578uv", "--version", "v9.9.9", "--bin", bp, "--out", out, "--git", "d" * 40,
+                      "--features", "FM", "--toolchain", "test"]
+            sign = ["--sign-key", "k.pem"]
+
+            def run(img, signer, *more):
+                open(bp, "wb").write(img)
+                with mock.patch.object(fota_sign, "load_key", lambda path: (signer, test_key.TEST_D)), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    release.main(common + list(more))
+            for what, img, signer, more, said in (
+                    ("a development build", image(project, 3), project[0], [], "unsigned updates"),
+                    ("a development build, signed", image(project, 3), project[0], sign, "unsigned updates"),
+                    ("the test key's list", image([test_key.TEST_N]), project[0], [], "another list"),
+                    ("the spare left out", image(project[:1]), project[0], sign, "key 1"),
+                    ("another key", image(project), test_key.TEST_N, sign, "not the key of slot 0"),
+                    ("the other slot's key", image(project), project[1], sign, "not the key of slot 0")):
+                with self.subTest(what), self.assertRaises(SystemExit) as e:
+                    run(img, signer, *more)
+                self.assertIn(said, str(e.exception), what)
+                self.assertFalse(os.path.exists(out), what)
+            with mock.patch.object(release, "git", lambda *a: "78"), self.assertRaises(SystemExit) as e:
+                run(image(project), project[0], *sign)	# a build the commit isn't: its time would lock out releases
+            self.assertIn("dirty tree", str(e.exception))
+            run(image(project), project[0])
+            run(image(project), project[1], *sign, "--sign-slot", "1")
+            # the release that changes the key: signed with the one the radios in use hold
+            run(image(project), test_key.TEST_N, *sign, "--sign-old-key")
+            self.assertTrue(os.path.exists(os.path.join(out, "rfoundry-d578uv-v9.9.9.bin.rfsig")))
 
     def test_release_needs_bl2(self):
         """The DB25-D's image goes to 0x0300C000, its BL2's sector: the application alone is refused, the
