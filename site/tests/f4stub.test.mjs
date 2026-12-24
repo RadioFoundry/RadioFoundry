@@ -289,6 +289,41 @@ test("the link check on the radio's own USB port: replies that never come whole 
 	assert.ok(equal(radio.flash, before), "the radio's flash is as it was");
 });
 
+test("the link check on the radio's own USB port: a second lost reply stops the install, with nothing erased", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	ownUsb(s);
+	const write = s.s.write, before = radio.flash.slice();
+	let peeks = 0;
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK && peeks++ % 2 === 0) s.s.clear();
+	};
+	await assert.rejects(s.checkLink(), (e) => e instanceof CableError && e.code === "unreliable_usb");
+	assert.ok(equal(radio.flash, before), "the radio's flash is as it was");
+	assert.ok(peeks < 10, `${peeks} PEEKs`);
+});
+
+test("a read of the internal flash in short replies goes on after the radio was silent for a while", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	ownUsb(s);
+	const write = s.s.write;
+	let peeks = 0;
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK && ++peeks >= 20 && peeks < 30) s.s.clear();
+	};
+	assert.ok(equal(await s.readFlash(0x08000000, 0x10000), radio.flash.subarray(0, 0x10000)));
+	assert.ok(peeks > 30);
+	// and stops at a radio that stays silent
+	s.s.write = async (f) => {
+		await write(f);
+		if (f[1] === OP.PEEK) s.s.clear();
+	};
+	await assert.rejects(s.readFlash(0x08000000, 0x1000), /no clean read after/);
+});
+
 test("a drop past the first erase: the same install carries on through the loader, commit word last", async () => {
 	const { radio } = await running("dm1701", { cutAfter: 30 });
 	radio.cutOnce = true;

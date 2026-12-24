@@ -947,7 +947,7 @@ export class Stub {
 		}
 	}
 
-	peek(addr, n) { return this.request(0x02, concat(be32(addr), be16(n))); }
+	peek(addr, n, opts) { return this.request(0x02, concat(be32(addr), be16(n)), opts); }
 	poke(addr, data) { return this.request(0x03, concat(be32(addr), data)); }
 
 	async spi(mem, tx, rxLen, opts = {}) {

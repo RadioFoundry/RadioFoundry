@@ -353,12 +353,12 @@ export class F4Stub extends Stub {
 	}
 
 	// [{crc, blank}] per 4 KB block from addr (internal flash, or the SPI flash from 0), computed by the radio
-	async blockSums(addr, count, mem = MEM_INTERNAL) {
+	async blockSums(addr, count, mem = MEM_INTERNAL, opts = {}) {
 		const out = [];
 		while (count > 0) {
 			const k = Math.min(count, this.ownUsb() ? SUM_PIECE : SUM_MAX);
 			const ms = mem === MEM_INTERNAL ? SUM_MS.internal : this.info?.record?.[1] === 2 ? SUM_MS.nand : SUM_MS.spi;
-			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * ms });
+			const r = await this.request(OP.SUMS, concat(be32(addr), be16(k), memByte(mem)), { timeout: 1000 + k * ms, ...opts });
 			if (r.length !== 5 * k) throw new StubError(`SUMS reply is ${r.length} bytes, wanted ${5 * k}`);
 			for (let i = 0; i < k; i++) out.push({ crc: u32be(r, i * 5), blank: r[i * 5 + 4] === 1 });
 			addr += k * BLOCK;
@@ -403,12 +403,13 @@ export class F4Stub extends Stub {
 	async linkBlocks(count) {
 		const n = Math.min(count, (this.appBase - FLASH_BASE) / BLOCK);
 		if (this.ownUsb()) {
-			// USB checks its own packets: what counts there is that the radio's data comes through (readPieces)
+			// USB checks its own packets: what counts there is that the radio's data comes through (readPieces), each
+			// reply the first time it is asked for: checkLink counts the lost ones
 			const out = new Uint8Array(n * BLOCK);
 			let sums;
 			try {
-				await this.readPieces(out, FLASH_BASE);
-				sums = await this.blockSums(FLASH_BASE, n);
+				await this.readPieces(out, FLASH_BASE, { retries: 0 });
+				sums = await this.blockSums(FLASH_BASE, n, MEM_INTERNAL, { retries: 0 });
 			} catch (e) {
 				if (e.transport) throw new FrameError(e.message);	// checkLink's answer to a link that fails
 				throw e;
@@ -510,11 +511,11 @@ export class F4Stub extends Stub {
 	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
 
 	// out from addr in the internal flash, in short PEEKs, one at a time (PIECE)
-	async readPieces(out, addr, { progress = () => {}, signal } = {}) {
+	async readPieces(out, addr, { progress = () => {}, signal, retries = this.retries } = {}) {
 		for (let o = 0; o < out.length; o += PIECE) {
 			if (signal?.aborted) throw new StubError("stopped");
 			const n = Math.min(PIECE, out.length - o);
-			const r = await this.peek(addr + o, n);
+			const r = await this.peek(addr + o, n, { retries });
 			if (r.length !== n) throw new StubError(`PEEK reply is ${r.length} bytes, wanted ${n}`);
 			out.set(r, o);
 			progress(o + n, out.length);
@@ -522,22 +523,27 @@ export class F4Stub extends Stub {
 	}
 
 	// READ requests into out; true when any of them had to be asked again. On the radio's own USB port one reply cut
-	// short is enough: every later read of the internal flash in this session goes in pieces. Only failures with no block between
-	// them count against the retries. The log line says whether the missing bytes came late and whether the serial port
-	// reported errors
+	// short is enough: every later read of the internal flash in this session goes in pieces, from the one that failed.
+	// Only failures with nothing read between them count against the retries. The log line says whether the missing bytes
+	// came late and whether the serial port reported errors
 	async readBlocks(out, addr, { mem, progress = () => {}, signal }) {
 		const n = out.length;
 		let a = addr, fails = 0, pack = READ_PACK, retried = false;
 		while (a < addr + n) {
-			if (this.pieces && mem === MEM_INTERNAL) {
-				const from = a - addr;
-				await this.readPieces(out.subarray(from), a, { progress: (d) => progress(from + d, n), signal });
-				return true;	// the caller checks the CRCs
-			}
 			if (signal?.aborted) throw new StubError("stopped");
-			const count = Math.min(pack, (addr + n - a) / BLOCK);
 			const errors = this.s.lineErrors || 0;
 			try {
+				if (this.pieces && mem === MEM_INTERNAL) {
+					retried = true;		// the caller checks the CRCs
+					const from = a;
+					await this.readPieces(out.subarray(from - addr), from, { signal, progress: (d) => {
+						a = from + d;
+						fails = 0;
+						progress(a - addr, n);
+					} });
+					continue;
+				}
+				const count = Math.min(pack, (addr + n - a) / BLOCK);
 				for await (const { block } of this.streamBlocks(a, count, mem, { lz4: true })) {
 					out.set(block, a - addr);
 					a += BLOCK;
@@ -546,7 +552,7 @@ export class F4Stub extends Stub {
 				}
 				pack = Math.min(READ_PACK, pack * 2);
 			} catch (e) {
-				if (!(e instanceof FrameError)) throw e;
+				if (!(e instanceof FrameError) && !e.transport) throw e;
 				retried = true;
 				pack = Math.max(1, pack >> 1);
 				const had = this.s.received || 0;

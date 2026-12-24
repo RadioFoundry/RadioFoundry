@@ -580,7 +580,8 @@ export class Link {
 	// R area addr len: the reply is "R" + length (BE) + data, or "-" when refused. A read changes nothing, so one
 	// that went unanswered or came back short is asked again, after the rest of a broken reply has drained. The waits
 	// grow: a radio busy for a few seconds (a memory chip erase) must not end a minute-long backup halfway
-	// On the radio's own USB port one long reply cut short is enough: from then on they are read in short ones
+	// On the radio's own USB port one long reply cut short is enough: from then on they are read in short ones. A reply
+	// names no address, so one that may still come for an earlier request has to be over before the next request
 	async cpsRead(area, addr, len, tries = 5) {
 		const long = len > SHORT_REPLY && this.ownUsb();
 		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries);
@@ -590,22 +591,37 @@ export class Link {
 			await this.s.write(concat(new Uint8Array([0x52, area]), be32(addr), new Uint8Array([len >> 8, len & 0xFF])));
 			const got = await this.waitFor((buf) => {
 				if (buf.length && buf[0] === 0x2D) return null;
-				if (buf.length >= 3 && buf[0] === 0x52 && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
+				if (buf.length >= 3 && buf[0] === 0x52 && u16be(buf, 1) <= len && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
 				return undefined;
 			});
+			const part = this.s.buf.length > 0;
 			this.s.clear();
 			wire(`R ${area} 0x${addr.toString(16)} ${len}: ${got === undefined ? "no answer" : got === null ? "refused" : `${got.length} bytes`}`);
 			if (got !== undefined) {
 				// a radio that went quiet and came back: the trail keeps it, for the report of a later failure
-				if (i) note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
+				if (i) {
+					note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
+					await this.quiet();	// the radio may answer the earlier tries too
+				}
 				return got;	// null: refused (out of range, not offered)
 			}
-			if (long) {
+			if (long && part) {	// no byte at all is a busy radio: asked again as it is
 				this.shortReplies = true;
+				await this.quiet();
 				return this.cpsReadShort(area, addr, len, tries);
 			}
 		}
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
+	}
+
+	// Waits until nothing has come for ms, limit at most
+	async quiet(ms = 300, limit = 10000) {
+		const until = Date.now() + limit;
+		do {
+			this.s.clear();
+			await sleep(ms);
+		} while (this.s.buf.length && Date.now() < until);
+		this.s.clear();
 	}
 
 	// cpsRead in replies of up to SHORT_REPLY bytes: what the radio gives, up to len; null when it refuses the first
