@@ -40,7 +40,7 @@ void fec_conv_encode(const fec_conv_code_t *c, const uint8_t *in, uint16_t nbits
 // with the decoded word re-encoded: 0 for a clean block, a count of the bits corrected
 int fec_conv_decode(const fec_conv_code_t *c, const int8_t *soft, uint16_t nbits, uint16_t *dec, uint8_t *out);
 
-// With CONFIG_DSTAR (the shorter codes' only user; without it every code is K = 5). The same decoder with coded bit
+// With CONFIG_FEC_CONV_SHORT (on with D-STAR, the shorter codes' only user; without it every code is K = 5). The same decoder with coded bit
 // i's soft value from soft(ctx, i), i < 2 x nbits; each is asked for twice, in order
 // (the decoding, then the count). dec: FEC_CONV_DEC_BYTES(k, nbits) bytes of the caller's
 typedef int8_t (*fec_conv_soft_fn)(const void *ctx, uint16_t i);

@@ -89,7 +89,7 @@ typedef struct {
 
 static const int16_t eq_flat = EQ_ONE;
 
-#if CONFIG_DSTAR
+#if CONFIG_AIR_GAUSS
 // Gaussian at BT 0.5 (D-STAR, JARL 4.1.1): a one-symbol rectangle through the Gaussian filter. Two symbols each side:
 // past 1.5 its taps round to 0
 #define AIR_PULSE_GAUSS_SPAN	2
@@ -105,7 +105,7 @@ static const int16_t pulse_gauss50[AIR_PULSE_GAUSS_TAPS] = {
 // A pulse's symbols each side of its center
 static uint8_t pulse_span(const air_profile_t *p)
 {
-#if CONFIG_DSTAR
+#if CONFIG_AIR_GAUSS
 	if (p->shape == AIR_SHAPE_GAUSS)
 		return AIR_PULSE_GAUSS_SPAN;
 #else
@@ -116,7 +116,7 @@ static uint8_t pulse_span(const air_profile_t *p)
 
 static const int16_t *pulse_of(const air_profile_t *p)
 {
-#if CONFIG_DSTAR
+#if CONFIG_AIR_GAUSS
 	if (p->shape == AIR_SHAPE_GAUSS && p->shape_param == 50)
 		return pulse_gauss50;
 #endif

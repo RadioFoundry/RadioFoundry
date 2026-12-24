@@ -210,7 +210,11 @@ Derived (not set by hand): `CONFIG_DMR_DATA_CORE`, the shared packet data / CSBK
 `docs/spec/mbe-2400.md`) `CONFIG_DSTAR`, `CONFIG_IMBE_FULL` (`core/config.h`: the full-rate codec itself on that voice
 path) `CONFIG_IMBE` with `CONFIG_P25` or `CONFIG_YSF`, so a build whose only such mode is D-STAR links the voice path
 without the full-rate codec, `CONFIG_AIR_STREAM` (`core/config.h`: the framer's stream hook,
-`docs/spec/air-interface.md` 5) `CONFIG_DSTAR`,
+`docs/spec/air-interface.md` 5) `CONFIG_DSTAR`, and three more that put what D-STAR added to shared files behind
+it, so that those files compile to what they were with it off: `CONFIG_AIR_GAUSS` (the soft modem transmitter's
+Gaussian pulse), `CONFIG_FEC_CONV_SHORT` (convolutional codes shorter than K = 5 and the decoder entry that reads soft
+values through a function) and `CONFIG_IMBE_TX_TRIM` (the voice path's transmit queue cut to its newest frames, and
+its counter), each in `core/config.h` and on with `CONFIG_DSTAR`,
 `CONFIG_MBE` (the MBE core) `CONFIG_IMBE` or `CONFIG_MBE2400`, `CONFIG_SYNTH_LOCK` (the synthesizer lock watch,
 [radio-features.md](spec/radio-features.md) 6.2.1) `CONFIG_RX_EXT` on a board with `BOARD_SYNTH_LOCK`; a command
 line or a board's `config.mk` that sets one stops the build. `CONFIG_MBE_OPTS` (the MBE core's per-frame options,

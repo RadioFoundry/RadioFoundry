@@ -415,6 +415,16 @@
 #ifndef CONFIG_AIR_STREAM
 #define CONFIG_AIR_STREAM		CONFIG_DSTAR
 #endif
+// Derived: the soft modem transmitter's Gaussian pulse (air_softmodem_tx.c, AIR_SHAPE_GAUSS). On with the mode that
+// sends GMSK
+#ifndef CONFIG_AIR_GAUSS
+#define CONFIG_AIR_GAUSS		CONFIG_DSTAR
+#endif
+// Derived: convolutional codes shorter than K = 5 and the decoder's entry that reads its soft values through a
+// function (fec/conv.h). On with the mode whose code is one; without it the decoder is the K = 5 one alone
+#ifndef CONFIG_FEC_CONV_SHORT
+#define CONFIG_FEC_CONV_SHORT		CONFIG_DSTAR
+#endif
 // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
 // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
 #ifndef CONFIG_P25_TRUNK
@@ -436,6 +446,11 @@
 #endif
 // Derived: the full-rate codec itself behind that voice path. Off only where D-STAR is the path's one user: it brings
 // the path with the 2400 bit/s codec alone
+// The voice path's transmit queue can be cut to its newest frames (imbeVoiceTxTrim, and its counter): only a mode
+// that keys before it has a frame to send uses it
+#ifndef CONFIG_IMBE_TX_TRIM
+#define CONFIG_IMBE_TX_TRIM CONFIG_DSTAR
+#endif
 #ifndef CONFIG_IMBE_FULL
 #define CONFIG_IMBE_FULL		(CONFIG_IMBE && (CONFIG_P25 || CONFIG_YSF || !CONFIG_DSTAR))
 #endif

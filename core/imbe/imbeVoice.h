@@ -89,7 +89,9 @@ typedef struct {
 	uint32_t tx_encoded;	// mic blocks encoded
 	uint32_t tx_dropped;	// encoded frames dropped, queue full (the engine took none in time)
 	uint32_t tx_skipped;	// encoded frames not queued: the air's settle before the first symbol (imbeVoiceTxSkip)
+#if CONFIG_IMBE_TX_TRIM
 	uint32_t tx_trimmed;	// encoded frames taken off the queue unsent (imbeVoiceTxTrim; the engine's task counts these)
+#endif
 	uint32_t tx_silent;	// of tx_encoded, the frames the encoder made silence frames (no signal at all)
 	uint32_t tx_mic_peak;	// largest mic sample (absolute, after the gain and its limiter) in the latest transmission
 	uint32_t tx_mic_muted;	// blocks of it sent as silence: the mic gate was on (a beep, imbeVoiceSetMicGate)
@@ -120,11 +122,13 @@ void imbeVoiceTx(bool on);
 // Before imbeVoiceTx(true): the next transmission's first ms of microphone are encoded (the encoder's history) and
 // not queued, the air time before its first symbol (hal_air_t.tx_settle_ms). Radio task
 void imbeVoiceTxSkip(uint16_t ms);
+#if CONFIG_IMBE_TX_TRIM
 // The engine's task, before its first imbeVoiceTxNext of a transmission whose framing sends something else first (a
 // preamble and a header): the frames encoded meanwhile are skipped but the newest keep, which the engine starts with.
 // Without it they stay queued for the whole transmission: the voice is that much late, the queue that much nearer
 // full, and what is still queued at the end is never sent. Counted in tx_trimmed
 void imbeVoiceTxTrim(uint8_t keep);
+#endif
 // Microphone gain for its transmissions, Q8 (256 = as the board delivers it), through the same peak limiter as DMR's
 // (core/dsp/miclimit.h). Any task; a transmission starts at the gain set then and follows a change from its next
 // block. Set through radio_set_mic_gain (radio/mic_gain.h), with the same gain DMR gets: the Mic gain step where the

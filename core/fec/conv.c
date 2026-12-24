@@ -11,7 +11,7 @@
 
 // The constraint length: the register bits the polynomials use. A build without a shorter code's user (D-STAR's K = 3
 // header) has only K = 5 codes, and the compiler folds the length into the decoder as before
-#if CONFIG_DSTAR
+#if CONFIG_FEC_CONV_SHORT
 static unsigned conv_k(const fec_conv_code_t *c)
 {
 	unsigned k = 0;
@@ -71,7 +71,7 @@ void fec_conv_soft_from_bits(const uint8_t *bits, uint16_t n, int8_t *soft)
 		soft[i] = bit_get(bits, i) ? 1 : -1;
 }
 
-#if CONFIG_DSTAR
+#if CONFIG_FEC_CONV_SHORT
 // A step's survivor decisions, one bit per state, at bit i x states of dec: a nibble for 4 states, whole bytes (low
 // first) for 8 or 16. Packed so that D-STAR's 330-step header takes 165 bytes of a receiving task's stack, not 660
 static void dec_put(uint8_t *dec, uint16_t i, unsigned states, uint16_t d)
@@ -106,6 +106,14 @@ static int8_t soft_at(const void *ctx, uint16_t i)
 	return ((const int8_t *)ctx)[i];
 }
 
+// A soft value in the decoder: through the caller's function where a build has one (fec_conv_decode_fn), else the
+// array's own, read in place as before that entry came
+#if CONFIG_FEC_CONV_SHORT
+#define SOFT(i)	soft(ctx, (uint16_t)(i))
+#else
+#define SOFT(i)	(((const int8_t *)ctx)[i])
+#endif
+
 // The decoder, inlined into each entry so the array's soft values are read in place and a constant length folds in:
 // the K = 5 codes (NXDN's) cost what they did before the shorter ones came
 static inline __attribute__((always_inline)) int decode(const fec_conv_code_t *c, fec_conv_soft_fn soft,
@@ -113,6 +121,7 @@ static inline __attribute__((always_inline)) int decode(const fec_conv_code_t *c
 							 const unsigned k)
 {
 	const unsigned states = 1u << (k - 1), mask = (1u << k) - 1u, top = states >> 1;
+	(void)soft;
 	int16_t m[2][FEC_CONV_STATES];
 	uint8_t out_of[FEC_CONV_STATES * 2];	// coded bits of each (state, input) branch
 	unsigned cur = 0, s;
@@ -124,7 +133,7 @@ static inline __attribute__((always_inline)) int decode(const fec_conv_code_t *c
 	for (s = 0; s < states; s++)
 		m[0][s] = s ? -METRIC_LIMIT : 0;
 	for (uint16_t i = 0; i < nbits; i++) {
-		int16_t a = soft(ctx, (uint16_t)(2 * i)), b = soft(ctx, (uint16_t)(2 * i + 1));
+		int16_t a = SOFT(2 * i), b = SOFT(2 * i + 1);
 		// The four branch metrics (a correlation: larger is likelier), by coded bits G1 G2
 		int16_t bm[4] = { (int16_t)(-a - b), (int16_t)(-a + b), (int16_t)(a - b), (int16_t)(a + b) };
 		int16_t *from = m[cur], *to = m[cur ^ 1], best = -32767;
@@ -161,7 +170,7 @@ static inline __attribute__((always_inline)) int decode(const fec_conv_code_t *c
 	// Disagreements with the soft values, on the path taken (from state 0, where the traceback ends)
 	s = 0;
 	for (uint16_t i = 0; i < nbits; i++) {
-		int8_t a = soft(ctx, (uint16_t)(2 * i)), b = soft(ctx, (uint16_t)(2 * i + 1));
+		int8_t a = SOFT(2 * i), b = SOFT(2 * i + 1);
 		uint8_t o;
 
 		s = ((s << 1) | bit_get(out, i)) & mask;
@@ -179,14 +188,14 @@ int fec_conv_decode(const fec_conv_code_t *c, const int8_t *soft, uint16_t nbits
 	// nbits words hold the decisions of any length's code (FEC_CONV_DEC_BYTES is at most two bytes a step)
 	if (conv_k(c) == 5u)
 		return decode(c, soft_at, soft, nbits, (uint8_t *)dec, out, 5u);
-#if CONFIG_DSTAR
+#if CONFIG_FEC_CONV_SHORT
 	return fec_conv_decode_fn(c, soft_at, soft, nbits, (uint8_t *)dec, out);
 #else
 	return 0;	// (never reached: conv_k is 5)
 #endif
 }
 
-#if CONFIG_DSTAR
+#if CONFIG_FEC_CONV_SHORT
 int fec_conv_decode_fn(const fec_conv_code_t *c, fec_conv_soft_fn soft, const void *ctx, uint16_t nbits, uint8_t *dec,
 		       uint8_t *out)
 {

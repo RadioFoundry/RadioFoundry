@@ -94,11 +94,11 @@ static void codec_dec_init(void)
 #endif
 }
 
-// One block from frame e (NULL: none came). The bad frames in a row, 0 for a good one
-static int codec_dec(const imbe_voice_entry_t *e, int16_t *spk)
-{
 #if CONFIG_MBE2400
-	if (half) {
+// One block of the 2400 bit/s codec from frame e (NULL: none came)
+static int codec_dec24(const imbe_voice_entry_t *e, int16_t *spk)
+{
+	{
 		// The frame's FEC is the codec's here, so its result is counted here and not in imbeVoiceRxFrame: one
 		// writer for each counter
 		uint8_t errs;
@@ -113,9 +113,33 @@ static int codec_dec(const imbe_voice_entry_t *e, int16_t *spk)
 		}
 		return run;
 	}
+}
+#endif
+
+// One block from frame e. The bad frames in a row, 0 for a good one
+static int codec_dec(const imbe_voice_entry_t *e, int16_t *spk)
+{
+#if CONFIG_MBE2400
+	if (half)
+		return codec_dec24(e, spk);
 #endif
 #if CONFIG_IMBE_FULL
-	return e != NULL ? imbe_dec_frame(&dec, e->imbe, e->errs, spk) : imbe_dec_frame(&dec, imbe_silence, IMBE_ERRS_LOST, spk);
+	return imbe_dec_frame(&dec, e->imbe, e->errs, spk);
+#else
+	return 1;
+#endif
+}
+
+// ... with no frame to play: the codec fills the block in (two entries, so the full-rate build's calls are what
+// they were before the second codec came)
+static int codec_dec_lost(int16_t *spk)
+{
+#if CONFIG_MBE2400
+	if (half)
+		return codec_dec24(NULL, spk);
+#endif
+#if CONFIG_IMBE_FULL
+	return imbe_dec_frame(&dec, imbe_silence, IMBE_ERRS_LOST, spk);
 #else
 	return 1;
 #endif
@@ -302,7 +326,7 @@ static void rx_block(int16_t *spk)
 		stats.rx_underruns++;
 		stats.rx_underrun_at = cb_call_frames;
 		stats.rx_concealed++;
-		(void)codec_dec(NULL, spk);
+		(void)codec_dec_lost(spk);
 		return;
 	}
 	const imbe_voice_entry_t *e = &mem->q[t & (IMBE_VOICE_QUEUE - 1)];
@@ -466,6 +490,7 @@ void imbeVoiceBegin(imbe_voice_mem_t *m, uint8_t frames, uint8_t tx_frames)
 		// (the two codecs' pointers share their place: one runs)
 		dec24 = (mbe2400_mem_t){ &m->st24, &m->pr, { &m->ms, &m->prev, &m->cur, m->buf } };
 		enc24 = (mbe2400_enc_mem_t){ &m->st24, &m->est, &m->pr, m->buf };
+		codec_dec_init();
 	} else
 #endif
 	{
@@ -475,12 +500,12 @@ void imbeVoiceBegin(imbe_voice_mem_t *m, uint8_t frames, uint8_t tx_frames)
 		dec.mbe.prev = &m->prev;
 		dec.mbe.cur = &m->cur;
 		dec.mbe.buf = m->buf;
+		codec_dec_init();
 		enc.s = &m->st.q;
 		enc.est = &m->est;
 		enc.p = &m->pr;
 		enc.buf = m->buf;
 	}
-	codec_dec_init();
 	STORE(mem, m);
 }
 
@@ -519,6 +544,7 @@ void imbeVoiceTx(bool on)
 	}
 }
 
+#if CONFIG_IMBE_TX_TRIM
 void imbeVoiceTxTrim(uint8_t keep)
 {
 	if (LOAD(mem) == NULL) {
@@ -534,6 +560,7 @@ void imbeVoiceTxTrim(uint8_t keep)
 	}
 	STORE(tx_tail, t);
 }
+#endif
 
 void imbeVoiceTxSkip(uint16_t ms)
 {
