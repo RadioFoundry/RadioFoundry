@@ -201,8 +201,8 @@ typedef struct {
 	int16_t rssi_dbm;
 	uint32_t src, dst;
 	char src_name[24];
-	bool ysf;		// src_name is a YSF callsign
-	uint8_t ysf_sub;	// ... what the call is (RADIO_YSF_SUB_*)
+	bool ysf;		// src_name is a callsign (YSF, D-STAR)
+	uint8_t ysf_sub;	// ... what a YSF call is (RADIO_YSF_SUB_*; 0 for D-STAR)
 	bool gps_range;
 	uint32_t gps_dist_m;
 	uint16_t gps_bearing;

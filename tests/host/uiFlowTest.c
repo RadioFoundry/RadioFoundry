@@ -2526,6 +2526,33 @@ static void dstar_heard_checks(void)
 			printf("FAIL D-STAR page, heard direct [%s]: %s\n", sim_geoms[g].name, err);
 			fails++;
 		}
+		// Large text: Home has the channel and what PTT sends, as a DMR channel its target, while idle, receiving
+		// and sending (no caller there in any mode); the page's heard line with its routing wraps or clips
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (!sim_run("largetext:on dstarch:rpt expect:screen=home expect:shows=CQCQCQ "
+			     "dstarrx:M0XYZ,5100,CQCQCQ,Hello_there expect:screen=home expect:shows=CQCQCQ dstarend pttdown "
+			     "expect:shows=CQCQCQ pttup wait:500 ctx expect:screen=dstar expect:shows=M0XYZ/5100 "
+			     "expect:shows=Q1RPT__B back ctx 4 expect:screen=home expect:shows=Echo_test", err, sizeof err)) {
+			printf("FAIL D-STAR with large text [%s]: %s\n", sim_geoms[g].name, err);
+			fails++;
+		}
+#if CONFIG_DUAL_WATCH
+		// Dual watch: the caller by callsign on its pane, as a YSF caller; a transmission from it and the other
+		// pane's channel left as it was; then with large text
+		for (int large = 0; large < 2; large++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			// (large text: the two channels' names alone, for every mode)
+			if (!sim_run(large ? "largetext:on dstarch quick 7 expect:dual=1 dstarrx:M0XYZ,5100,CQCQCQ,Hello_there "
+					     "expect:screen=home dstarend pttdown wait:500 pttup wait:500 expect:dual=1"
+					   : "dstarch quick 7 expect:dual=1 expect:sel=A dstarrx:M0XYZ,5100,CQCQCQ,Hello_there "
+					     "expect:shows=M0XYZ/5100 expect:hides=D-STAR_call dstarend pttdown wait:500 pttup "
+					     "wait:500 expect:dual=1 expect:sel=A",
+				     err, sizeof err)) {
+				printf("FAIL D-STAR in dual watch%s [%s]: %s\n", large ? ", large text" : "", sim_geoms[g].name, err);
+				fails++;
+			}
+		}
+#endif
 	}
 }
 #endif

@@ -341,10 +341,14 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
 
-#if CONFIG_YSF
+#if CONFIG_YSF || CONFIG_DSTAR
 // A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play
 // has the callsign alone)
 void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call);
+#endif
+#if CONFIG_DSTAR
+// "M0XYZ/5100": a D-STAR callsign and its suffix
+void sb_dstar_call(sbuf_t *b, const char *call, const char *suffix);
 #endif
 
 #endif

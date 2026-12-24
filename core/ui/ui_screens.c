@@ -1159,7 +1159,7 @@ void ui_dstar_ur_text(const radio_dstar_view_t *d, const char *ur, sbuf_t *b, bo
 }
 
 // "M0XYZ/5100": a callsign and its suffix
-static void sb_dstar_call(sbuf_t *b, const char *call, const char *suffix)
+void sb_dstar_call(sbuf_t *b, const char *call, const char *suffix)
 {
 	sb_str(b, call);
 	if (suffix[0] != '\0') {
@@ -2220,7 +2220,8 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	row_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, w, who, where, ui_col.fg, ui_col.dim, false);
 }
 
-#if CONFIG_YSF
+#if CONFIG_YSF || CONFIG_DSTAR
+// (a D-STAR caller in dual watch comes through it too, with no word before it)
 void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call)
 {
 	static const char *const pre[] = { "", "DN: ", "VW: ", "DATA: " };	// by RADIO_YSF_SUB_*
@@ -2228,6 +2229,9 @@ void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call)
 	sb_str(b, pre[sub]);
 	sb_str(b, call[0] ? call : "?");
 }
+#endif
+
+#if CONFIG_YSF
 
 // How far and which way at the right end of row y, shorter when room says so, left out when it doesn't fit. Returns the
 // pixels taken
@@ -2854,6 +2858,16 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
 	y += room;
 	sb_init(&b, buf, sizeof buf);
+#if CONFIG_DSTAR
+	if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_ON) != 0) {
+		// What PTT sends, where a DMR channel has its target
+		static radio_dstar_sends_t x;	// static: not on the UI task's stack
+
+		ui_svc_dstar_sends(&x);
+		sb_str(&b, GLYPH_ARROW);
+		ui_dstar_ur_text(&v->dstar, x.ur, &b, false);
+	} else
+#endif
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active) {
 		// The target with its name, or its short form when the whole doesn't fit even the medium font

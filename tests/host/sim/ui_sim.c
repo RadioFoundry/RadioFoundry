@@ -14,6 +14,7 @@
 //   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
 //   dtmf:<digits>       during TX: the radio core has sent these DTMF digits (the TX screen's DTMF line)
 //   wait:<ms>           time passes
+//   largetext:on|off    the Large text setting, as Settings > Display sets it
 //   reboot              power off and on: the screens start over, the settings stay
 //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
 //                       rxaend / rxbend its end
@@ -4573,6 +4574,14 @@ static bool run_token(char *t, char *err, size_t len)
 		uint8_t id = color ? UI_SET_ACCENT : theme ? UI_SET_THEME : UI_SET_STRIP;
 		ui_svc_setting_set(id, v);
 		ui_apply_setting(id, v);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "largetext") == 0 && arg != NULL) {
+		int v = strcmp(arg, "on") == 0;
+
+		ui_svc_setting_set(UI_SET_LARGE_TEXT, v);
+		ui_apply_setting(UI_SET_LARGE_TEXT, v);
 		advance(200);
 		return true;
 	}
