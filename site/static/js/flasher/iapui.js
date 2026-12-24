@@ -565,11 +565,11 @@ export function makeStockRoutes(host) {
 							stop.signal.addEventListener("abort", resolve, { once: true });
 						});
 						if (stop.signal.aborted) throw new Error("stopped");
+						until = Date.now() + LISTEN_MS;	// the time away waiting for Continue doesn't count
 						try {
 							loader = new Iap(await cable(), { log: (l) => c.log.add(l), bl2: p.bl2, protect: C().boards[p.board].protect });
 							loader.onTune = tuningIn(status);
 							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
-							until = Date.now() + LISTEN_MS;	// the time away waiting for Continue doesn't count
 							quietSince = Date.now();
 							unread = missed = 0;	// another cable, maybe
 							say(null);

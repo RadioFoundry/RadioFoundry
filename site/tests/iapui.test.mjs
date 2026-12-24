@@ -347,7 +347,7 @@ test("both receivers: an update mode whose pages never arrive whole says to chec
 
 // The wait for update mode goes on from where it was after the cable comes back, however long the user took to select
 // Continue
-test("both receivers: a cable plugged back in after a long time away still gets the whole wait", { timeout: 30000 }, async (t) => {
+test("both receivers: a cable plugged back in after a long time away still gets the whole wait", { timeout: 40000 }, async (t) => {
 	const two = json("radios.json").radios.find((x) => x.flash?.second && C.boards[x.flash.board]);
 	const sim = await c7000Simulation(C, two.id, 7000, two);
 	const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 200, romWindow: 50, bootTime: 50, ...fakeC7000Options(two, json("flash-boards.json")) });
@@ -377,6 +377,9 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	await sleep(1500);
 	assert.doesNotMatch(box.textContent, /did not enter update mode/);
 	assert.doesNotMatch(box.textContent, /cable was disconnected/);
+	// the wait goes on: with the radio still off, the hint about silence comes after its own delay
+	for (let k = 0; k < 120 && !/has not answered/.test(box.textContent); k++) await sleep(100);
+	assert.match(box.textContent, /has not answered/);
 	box.isConnected = false;
 	await sleep(600);
 });

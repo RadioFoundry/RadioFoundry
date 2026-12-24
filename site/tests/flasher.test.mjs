@@ -910,6 +910,25 @@ test("a codeplug probe answered on a later try on a noisy port ends within secon
 	}
 });
 
+// A probe that a radio answered on a later try waits out the earlier tries' answers in full: a backup follows it
+test("a codeplug probe a radio answered on a later try waits out the late answers", async () => {
+	let writes = 0, noise = null, until = 0;
+	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+		async write() {
+			if (++writes < 2) return;
+			s.buf = new Uint8Array([0x52, 0, 4, 1, 2, 3, 4]);
+			until = Date.now() + 2500;	// the first try's answer, long and late
+			noise ??= setInterval(() => { if (Date.now() < until) s.buf = concat(s.buf, new Uint8Array(8)); }, 50);
+		} };
+	try {
+		const link = new Link(s, { timeout: 100 });
+		assert.deepEqual([...await link.cpsRead(1, 0, 4, 3, { probe: true })], [1, 2, 3, 4]);
+		assert.ok(Date.now() >= until, `ended ${until - Date.now()} ms before the late answer did`);
+	} finally {
+		clearInterval(noise);
+	}
+});
+
 // A read of more than one try (a backup that goes on after it) waits for the late answer to end however long it runs,
 // so the next read doesn't take its tail
 test("a codeplug read that goes on after a failure waits out a long late answer", async () => {

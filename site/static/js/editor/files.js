@@ -141,6 +141,7 @@ function db() {
 		};
 		req.onsuccess = () => resolve(req.result);
 		req.onerror = () => reject(req.error);
+		req.onblocked = () => reject(new Error("draft store blocked by another tab"));	// never left waiting
 	});
 }
 
@@ -151,6 +152,7 @@ async function tx(mode, fn, store = STORE) {
 		const req = fn(t.objectStore(store));
 		t.oncomplete = () => resolve(req?.result);
 		t.onerror = () => reject(t.error);
+		t.onabort = () => reject(t.error);	// a full store aborts with no error event
 	});
 }
 

@@ -595,7 +595,8 @@ export class Link {
 		const long = len > SHORT_REPLY && this.ownUsb();
 		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries, probe);
 		const most = area === 9 ? 2045 : len;	// the radio info comes in its own length, longer in a later struct version
-		const drain = probe ? 1500 : 10000;	// the most a late answer is waited out
+		// the most a late answer is waited out: briefly when nothing on the port answered as a radio
+		const drain = probe ? 1500 : 10000;
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
 			this.s.clear();
@@ -612,7 +613,7 @@ export class Link {
 				// a radio that went quiet and came back: the trail keeps it, for the report of a later failure
 				if (i) {
 					note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
-					await this.quiet(300, drain);	// the radio may answer the earlier tries too
+					await this.quiet(300, got ? 10000 : drain);	// the radio may answer the earlier tries too
 				}
 				return got;	// null: refused (out of range, not offered)
 			}

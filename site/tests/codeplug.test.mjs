@@ -1066,7 +1066,7 @@ test("changed runs stay inside their ranges and sectors", () => {
 	assert.ok(writeRanges().every(([x, y]) => y <= 0x604B || x >= 0x6060));
 });
 
-import { tftpBytes, datedName } from "../static/js/editor/files.js";
+import { tftpBytes, datedName, saveDraft } from "../static/js/editor/files.js";
 import { TFTP_SIZE } from "../static/js/codeplug/image.js";
 
 test("saved files are named after the codeplug with the local date and time, replacing a date already there", () => {
@@ -1183,4 +1183,23 @@ test("LZ4 with a dictionary: a patch decodes against the old block, and a plain 
 	assert.deepEqual(decodeBlock(patch, 4096, old), b);
 	assert.deepEqual(decodeBlock(plain, 4096), b);
 	assert.throws(() => decodeBlock(patch, 4096), /corrupt/);		// it needs the dictionary
+});
+
+// A write waits for its draft to be saved (app.js writeChosen), so a save that fails in either way IndexedDB has
+// (a full store aborts the transaction; another tab on the old version blocks the open) must still end
+test("a draft save that the browser aborts or blocks still ends", async () => {
+	const settles = (p) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), 500))]);
+	const aborting = { createObjectStore() {}, transaction() {
+		const t = { error: new Error("QuotaExceededError"), objectStore: () => ({ put: () => ({}) }) };
+		queueMicrotask(() => t.onabort?.());
+		return t;
+	} };
+	try {
+		globalThis.indexedDB = { open() { const r = {}; queueMicrotask(() => { r.result = aborting; r.onsuccess(); }); return r; } };
+		assert.ok(await settles(saveDraft({ bytes: new Uint8Array(4) })), "aborted transaction");
+		globalThis.indexedDB = { open() { const r = {}; queueMicrotask(() => r.onblocked?.()); return r; } };
+		assert.ok(await settles(saveDraft({ bytes: new Uint8Array(4) })), "blocked open");
+	} finally {
+		delete globalThis.indexedDB;
+	}
 });

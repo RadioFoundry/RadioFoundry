@@ -1218,8 +1218,8 @@ function writeChosen(c, { want }, iddb, prepared) {
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;
-			await draftNow();	// the draft with the baseline the write moved, saved before the page says done
 			refresh();
+			await draftNow();	// the draft with the baseline the write moved, saved before the page says done
 			say(prepared + t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) }), "ok");
 		} catch (e) {
 			await fail(step, e);
