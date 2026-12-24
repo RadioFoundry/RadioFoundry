@@ -6,7 +6,7 @@ HERE := $(dir $(lastword $(MAKEFILE_LIST)))
 
 # The PA switching per DMR burst (pa_gate.h)
 TESTS   += d578uvPaGateTest
-d578uvPaGateTest: $(HERE)d578uvPaGateTest.c $(HERE)../pa_gate.h
+d578uvPaGateTest: $(HERE)d578uvPaGateTest.c $(HERE)../pa_gate.h $(CORE)/radio/apc_ramp.h
 	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $(filter %.c,$^)
 
 run-boards:: d578uvPaGateTest

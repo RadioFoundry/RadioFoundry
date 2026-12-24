@@ -58,6 +58,7 @@
 #include "front_io.h"
 #include "pa_gate.h"
 #include "rf_plan.h"
+#include "radio/apc_ramp.h"
 #include "radio/mic_gain.h"
 #include "radio/ref_trim.h"
 #include "FreeRTOS.h"
@@ -1210,7 +1211,7 @@ static volatile uint16_t burst_dac;	// the DAC word while a burst goes out
 static volatile uint32_t burst_count;	// rising edges while keyed (diag_d578uv.c)
 static volatile uint32_t burst_edges;	// level changes of the burst line seen, never reset (the modem's burst_edges)
 static bool burst_level;
-static pa_phase_t burst_phase;		// the handlers' (one priority, so neither interrupts the other)
+static pa_gate_state_t burst_gate;	// the handlers' (one priority, so neither interrupts the other)
 static uint32_t burst_refused;		// key-ups refused with the burst line high (pa_gate_can_key)
 // The receiver's way back after a DMR transmission: hal_micros() at the last burst line fall while keyed (0 none
 // yet), and from it to tx_off() and to the end of its receive set-up. A reply can come 30 ms after the last burst
@@ -1234,11 +1235,15 @@ static void burst_timer_start(uint16_t us)
 }
 
 // From the handlers and, with them masked, the task: plain register writes
-static void burst_apply(pa_gate_t a)
+static void burst_apply(pa_gate_t a, uint8_t ramp)
 {
 	switch (a) {
 	case PA_GATE_ON:
 		mcu_dac0_put(burst_dac);
+		mcu_pin_write(PIN_TX_ENABLE, true);
+		break;
+	case PA_GATE_RAMP:
+		mcu_dac0_put(apc_ramp_level(burst_dac, ramp, PA_RAMP_STEPS));
 		mcu_pin_write(PIN_TX_ENABLE, true);
 		break;
 	case PA_GATE_DOWN:
@@ -1261,22 +1266,22 @@ static void burst_step(pa_step_t st)
 	} else if (st.act != PA_GATE_OFF) {
 		burst_timer_stop();
 	}
-	burst_apply(st.act);
+	burst_apply(st.act, st.ramp);
 }
 
 void MCU_EXTI0_HANDLER(void)
 {
 	mcu_exti_clear(BURST_LINE);
 	bool burst = mcu_pin_read(PIN_DMR_TX_BURST);
-	pa_phase_t was = burst_phase;
+	pa_phase_t was = burst_gate.ph;
 
 	if (burst != burst_level) {
 		burst_level = burst;
 		burst_edges++;
 	}
-	pa_step_t st = pa_gate_edge(&burst_phase, burst_keyed, burst);
+	pa_step_t st = pa_gate_edge(&burst_gate, burst_keyed, burst);
 
-	if (burst_phase == PA_RISING && was != PA_RISING) {
+	if (burst_gate.ph == PA_RISING && was != PA_RISING) {
 		burst_count++;
 	}
 	if (!burst && burst_keyed) {
@@ -1292,7 +1297,7 @@ void MCU_EXTI0_HANDLER(void)
 void MCU_TIM2_HANDLER(void)
 {
 	MCU_TIM_SR(BURST_TIMER) = 0;
-	burst_step(pa_gate_timer(&burst_phase, burst_keyed));
+	burst_step(pa_gate_timer(&burst_gate, burst_keyed));
 }
 
 // PD0 an input with pull-up on EXTI 0, both edges, its interrupt off until a key-up; TIM2 a one-shot in 1 us ticks, its
@@ -1324,7 +1329,7 @@ static void burst_arm(uint16_t dac_word)
 	burst_fall_us = 0;
 	mcu_exti_clear(BURST_LINE);
 	__disable_irq();
-	burst_phase = PA_IDLE;
+	burst_gate = (pa_gate_state_t){ .ph = PA_IDLE };
 	burst_level = false;	// low: pa_gate_can_key() checked it
 	burst_keyed = true;
 	mcu_exti_enable(BURST_LINE);	// an edge from here on is pending: it follows
@@ -1338,13 +1343,13 @@ static void burst_disarm(void)
 	__DSB();
 	mcu_exti_disable(BURST_LINE);
 	mcu_exti_clear(BURST_LINE);
-	burst_apply(PA_GATE_OFF);
+	burst_apply(PA_GATE_OFF, 0);
 }
 
 uint32_t d578uv_burst_edges(void)
 {
 	__disable_irq();	// the three from the same moment: the handlers change them together
-	uint32_t n = pa_gate_edges_done(burst_edges, burst_phase, burst_level);
+	uint32_t n = pa_gate_edges_done(burst_edges, burst_gate.ph, burst_level);
 	__enable_irq();
 	return n;
 }

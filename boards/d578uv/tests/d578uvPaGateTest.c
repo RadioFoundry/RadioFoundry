@@ -3,9 +3,10 @@
 // The AT-D578UV's per-burst PA switching in DMR transmit (pa_gate.h): a model of PE6, the DAC
 // and the one-shot timer run on a microsecond clock through bursts, a burst under way at the key-up, and the end of the
 // transmission. The PA must cover each burst's modulation, which lags the burst line (7.0 ms after its rise to 4.5 ms
-// after its fall, measured), and stay off for most of the other slot
+// after its fall, measured), at its full drive, ramp up and down outside it, and stay off for most of the other slot
 #include <stdio.h>
 #include "pa_gate.h"
+#include "radio/apc_ramp.h"
 
 static int failures;
 
@@ -20,18 +21,28 @@ typedef struct {
 	bool keyed, burst;	// the guard flag, PD0
 	bool pe6;
 	unsigned dac;
-	pa_phase_t ph;
+	pa_gate_state_t g;
+	unsigned long full_at;		// the last time the DAC reached LEVEL
 	unsigned long now, fire;	// us; fire 0 = the timer stopped
 	unsigned long on_at, off_at;	// the last DAC rise and fall
 } pa_t;
 
-static void apply(pa_t *p, pa_gate_t a)
+static void apply(pa_t *p, pa_gate_t a, uint8_t ramp)
 {
 	switch (a) {
 	case PA_GATE_ON:
 		if (p->dac == 0)
 			p->on_at = p->now;
+		if (p->dac != LEVEL)
+			p->full_at = p->now;
 		p->dac = LEVEL;
+		p->pe6 = true;
+		break;
+	case PA_GATE_RAMP:
+		CHECK(ramp > 0 && ramp < PA_RAMP_STEPS);
+		if (p->dac == 0)
+			p->on_at = p->now;
+		p->dac = apc_ramp_level(LEVEL, ramp, PA_RAMP_STEPS);
 		p->pe6 = true;
 		break;
 	case PA_GATE_DOWN:
@@ -60,7 +71,7 @@ static void step(pa_t *p, pa_step_t st, bool from_edge)
 		p->fire = p->now + st.timer_us;
 	else
 		p->fire = 0;
-	apply(p, st.act);
+	apply(p, st.act, st.ramp);
 }
 
 static void run_to(pa_t *p, unsigned long t)
@@ -68,7 +79,7 @@ static void run_to(pa_t *p, unsigned long t)
 	while (p->fire != 0 && p->fire <= t) {
 		p->now = p->fire;
 		p->fire = 0;
-		step(p, pa_gate_timer(&p->ph, p->keyed), false);
+		step(p, pa_gate_timer(&p->g, p->keyed), false);
 	}
 	p->now = t;
 }
@@ -76,14 +87,14 @@ static void run_to(pa_t *p, unsigned long t)
 static void edge(pa_t *p, bool level)
 {
 	p->burst = level;
-	step(p, pa_gate_edge(&p->ph, p->keyed, level), true);
+	step(p, pa_gate_edge(&p->g, p->keyed, level), true);
 }
 
 // The radio glue's disarm: the flag first, then the PA off
 static void disarm(pa_t *p)
 {
 	p->keyed = false;
-	apply(p, PA_GATE_OFF);
+	apply(p, PA_GATE_OFF, 0);
 }
 
 static bool off(const pa_t *p)
@@ -91,17 +102,26 @@ static bool off(const pa_t *p)
 	return !p->pe6 && p->dac == 0 && p->fire == 0;
 }
 
-// One burst from PD0's rise at t; checks the PA covers the modulation with a guard, and is off soon after
+// The whole ramp in microseconds
+#define RAMP_US		((PA_RAMP_STEPS - 1u) * PA_RAMP_STEP_US)
+
+// One burst from PD0's rise at t; checks the PA ramps up before the modulation, holds the full drive through it, and
+// ramps off within 1 ms after it
 static void burst(pa_t *p, unsigned long t)
 {
+	unsigned long mod_on = t + MOD_START_US, mod_off = t + PD0_HIGH_US + MOD_END_US;
 	run_to(p, t);
 	edge(p, true);
+	run_to(p, mod_on);
+	CHECK(p->dac == LEVEL);
 	run_to(p, t + PD0_HIGH_US);
 	edge(p, false);
+	run_to(p, mod_off - 1u);
+	CHECK(p->dac == LEVEL);					// full until the modulation's end
 	run_to(p, t + PD0_HIGH_US + 10000u);
-	unsigned long mod_on = t + MOD_START_US, mod_off = t + PD0_HIGH_US + MOD_END_US;
 	CHECK(p->on_at <= mod_on - 1000u && p->on_at >= mod_on - 1500u);	// on 1 to 1.5 ms before the burst
-	CHECK(p->off_at >= mod_off && p->off_at <= mod_off + 1000u);		// off within 1 ms after it
+	CHECK(p->full_at <= mod_on - 200u && p->full_at >= p->on_at + RAMP_US);	// ramped, full before it
+	CHECK(p->off_at > mod_off && p->off_at <= mod_off + 1000u);		// off within 1 ms after it
 	CHECK(off(p));
 }
 
@@ -125,11 +145,20 @@ int main(void)
 	run_to(&p, p.now + PA_ON_DELAY_US - 1u);
 	CHECK(p.dac == 0 && !p.pe6);
 	run_to(&p, p.now + 1u);
-	CHECK(p.dac == LEVEL && p.pe6);
+	CHECK(p.dac > 0 && p.dac < LEVEL / 2 && p.pe6);	// the ramp's first step
+	unsigned last = p.dac;
+	for (unsigned i = 1; i < PA_RAMP_STEPS; i++) {
+		run_to(&p, p.now + PA_RAMP_STEP_US);
+		CHECK(p.dac > last);
+		last = p.dac;
+	}
+	CHECK(p.dac == LEVEL && p.pe6 && p.fire == 0);
 	run_to(&p, 1000000u + PD0_HIGH_US);
 	edge(&p, false);
 	CHECK(p.dac == LEVEL && p.pe6);		// the burst's tail still going out
 	run_to(&p, p.now + PA_OFF_DELAY_US);
+	CHECK(p.dac > 0 && p.dac < LEVEL && p.pe6);	// ramping down
+	run_to(&p, p.now + RAMP_US);
 	CHECK(p.dac == 0 && p.pe6);		// the DAC first, PE6 after its tail
 	run_to(&p, p.now + PA_TAIL_US);
 	CHECK(off(&p));
@@ -141,7 +170,7 @@ int main(void)
 		burst(&p, 3000000u + 120000u * (unsigned long)i);
 
 	// Off within the other slot: the PA is off before the next slot's burst line rises
-	CHECK(PA_OFF_DELAY_US + PA_TAIL_US < 30000u);
+	CHECK(PA_OFF_DELAY_US + RAMP_US + PA_TAIL_US < 30000u);
 
 	// Back to back (continuous transmission): the PA stays on across the gap
 	p.now = 4000000u;
@@ -157,7 +186,7 @@ int main(void)
 	// A repeated rising edge leaves the running delay alone
 	run_to(&p, p.now + PD0_HIGH_US);
 	edge(&p, false);
-	run_to(&p, p.now + PA_OFF_DELAY_US + PA_TAIL_US);
+	run_to(&p, p.now + PA_OFF_DELAY_US + RAMP_US + PA_TAIL_US);
 	CHECK(off(&p));
 	edge(&p, true);
 	unsigned long due = p.fire;
@@ -167,7 +196,7 @@ int main(void)
 
 	// A pulse shorter than the on delay carries no burst: the PA stays off
 	run_to(&p, p.now + 2000000u);
-	p.ph = PA_IDLE;
+	p.g = (pa_gate_state_t){ 0 };
 	edge(&p, true);
 	run_to(&p, p.now + 1000u);
 	edge(&p, false);
@@ -182,7 +211,7 @@ int main(void)
 	CHECK(off(&p));
 	edge(&p, true);
 	CHECK(off(&p));
-	CHECK(pa_gate_timer(&p.ph, false).act == PA_GATE_OFF);
+	CHECK(pa_gate_timer(&p.g, false).act == PA_GATE_OFF);
 	CHECK(off(&p));
 
 	// The edges done (the modem's early end): a fall counts once the PA's off delay and tail have run, the burst's
@@ -191,36 +220,38 @@ int main(void)
 	uint32_t n = 0;
 	edge(&p, true);
 	n++;
-	CHECK(pa_gate_edges_done(n, p.ph, p.burst) == 1);
+	CHECK(pa_gate_edges_done(n, p.g.ph, p.burst) == 1);
 	run_to(&p, PD0_HIGH_US);
 	edge(&p, false);
 	n++;
-	CHECK(pa_gate_edges_done(n, p.ph, p.burst) == 1);	// PA_FALLING: the burst still going out
+	CHECK(pa_gate_edges_done(n, p.g.ph, p.burst) == 1);	// PA_FALLING: the burst still going out
 	run_to(&p, PD0_HIGH_US + PA_OFF_DELAY_US);
-	CHECK(p.ph == PA_TAIL && pa_gate_edges_done(n, p.ph, p.burst) == 1);
-	run_to(&p, PD0_HIGH_US + PA_OFF_DELAY_US + PA_TAIL_US);
-	CHECK(off(&p) && pa_gate_edges_done(n, p.ph, p.burst) == 2);
+	CHECK(p.g.ph == PA_RAMP_DOWN && pa_gate_edges_done(n, p.g.ph, p.burst) == 1);
+	run_to(&p, PD0_HIGH_US + PA_OFF_DELAY_US + RAMP_US);
+	CHECK(p.g.ph == PA_TAIL && pa_gate_edges_done(n, p.g.ph, p.burst) == 1);
+	run_to(&p, PD0_HIGH_US + PA_OFF_DELAY_US + RAMP_US + PA_TAIL_US);
+	CHECK(off(&p) && pa_gate_edges_done(n, p.g.ph, p.burst) == 2);
 	CHECK(p.off_at >= PD0_HIGH_US + MOD_END_US);		// done only after the modulation ended
 	edge(&p, true);					// the next burst in the off delay: its rise counts
-	CHECK(pa_gate_edges_done(3, p.ph, p.burst) == 3);
+	CHECK(pa_gate_edges_done(3, p.g.ph, p.burst) == 3);
 	CHECK(pa_gate_edges_done(0, PA_FALLING, false) == 0);
 	p = (pa_t){ .keyed = true };
 	edge(&p, true);
 	run_to(&p, 1000u);
 	edge(&p, false);					// a pulse with no burst: PA_IDLE, done at once
-	CHECK(pa_gate_edges_done(2, p.ph, p.burst) == 2);
+	CHECK(pa_gate_edges_done(2, p.g.ph, p.burst) == 2);
 
 	// Ended during the on delay, and during the off delay
 	p = (pa_t){ .keyed = true };
 	edge(&p, true);
 	disarm(&p);
-	CHECK(pa_gate_timer(&p.ph, p.keyed).act == PA_GATE_OFF);
+	CHECK(pa_gate_timer(&p.g, p.keyed).act == PA_GATE_OFF);
 	p = (pa_t){ .keyed = true };
 	edge(&p, true);
 	run_to(&p, PA_ON_DELAY_US);
 	edge(&p, false);
 	disarm(&p);
-	CHECK(pa_gate_timer(&p.ph, p.keyed).act == PA_GATE_OFF);
+	CHECK(pa_gate_timer(&p.g, p.keyed).act == PA_GATE_OFF);
 	CHECK(off(&p));
 
 	// The burst line high at key-up (undriven on its pull-up, or inverted): the key-up is refused, the PA stays off

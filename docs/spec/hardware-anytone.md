@@ -200,6 +200,11 @@ transport instead of SPI.
 
 The two PWM outputs (PA6, PB0) are probably the LCD backlight and a tuning voltage; not checked (unverified).
 
+On the AT-D578UV, RadioFoundry follows PD0 late, since a burst's modulation starts 7.0 ms after its rise and ends 4.5 ms
+after its fall (measured). PE6 goes high and DAC channel 1 ramps up in 1 ms from 5.75 ms after the rise. The DAC ramps
+down in 1 ms from 4.5 ms after the fall, and PE6 goes low 0.8 ms after that (`boards/d578uv/pa_gate.h`). The ramps have
+not been measured on a radio (unverified).
+
 ### 4.4 Calibration and settings in the NAND
 
 The radio's calibration is in the SPI NAND: a primary copy at byte address 0x02F60000 and a fallback at
