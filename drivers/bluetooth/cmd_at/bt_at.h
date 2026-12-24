@@ -74,6 +74,7 @@ typedef struct {
 	uint8_t aghf;			// the role +AGHF last reported, plus 1; 0 unknown (bt_at_aghf)
 	uint8_t readies;		// +READY lines (wraps): the module restarted
 	uint8_t tunnel_ch;		// the last payload's tunnel: its channel number
+	uint8_t aprs_data;		// how much of "ATA:" was just seen, 4 for good: a tunnel's header may have come
 	bool aprs_good : 1;		// the FCS was good at the last flag
 	bool aprs_board : 1;		// an APRS add-on board relays the module
 	bool tunnel_data : 1;		// the last payload's tunnel is +DATA rather than +ADATA
@@ -255,6 +256,8 @@ static inline void bt_at_unlink(bt_t *b, const char *s)
 	}
 	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
 		b->data_link = false;	// a tunnel with no address rides a link: none is left
+	} else if (b->data_kind == HAL_BT_KIND_MIC) {
+		bt_mic_is(b);	// which one it is may be plain now
 	}
 }
 
@@ -377,6 +380,9 @@ static inline void bt_at_aprs_byte(bt_at_t *a, bt_t *b, uint8_t c)
 	} else if (a->aprs_tail < BT_LINE_KEEP) {
 		b->line[a->aprs_tail++] = (char)c;
 	}
+	if (a->aprs_data < 4u) {
+		a->aprs_data = c == (uint8_t)"ATA:"[a->aprs_data] ? (uint8_t)(a->aprs_data + 1u) : c == 'A';
+	}
 	a->crc = bt_at_fcs(a->crc, c);
 	if (++b->n > BT_AT_APRS_MAX) {
 		a->aprs_bad++;		// no end in sight
@@ -425,12 +431,13 @@ static inline void bt_at_byte(bt_at_t *a, bt_t *b, uint8_t c)
 		b->n = 0;
 		a->crc = 0xFFFFu;
 		a->aprs_tail = 0;
+		a->aprs_data = 0;
 		a->aprs_good = false;
 	}
 }
 
 // From the poll, under the parser's lock (bt_stall). A quiet line ends an APRS frame: whole lines after its last flag
-// are the module's
+// are the module's. Not with a tunnel's header in it: the last flag may be a byte of that payload
 static inline void bt_at_stall(bt_at_t *a, bt_t *b, uint32_t now)
 {
 	if (b->in != BT_AT_IN_APRS) {
@@ -449,10 +456,15 @@ static inline void bt_at_stall(bt_at_t *a, bt_t *b, uint32_t now)
 	bool flag = b->n > n;
 	b->n = 0;
 	b->in = BT_IN_LINE;
-	if (flag && n != 0u && b->line[n - 1u] == '\n') {
+	if (n == 0u) {
+		return;
+	}
+	if (flag && n < BT_LINE_KEEP && a->aprs_data < 4u && b->line[n - 1u] == '\n') {
 		for (uint8_t i = 0; i < n; i++) {
 			bt_at_byte(a, b, (uint8_t)b->line[i]);	// written no further than read
 		}
+	} else {
+		bt_release(b);	// a release may be among them
 	}
 }
 

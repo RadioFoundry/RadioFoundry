@@ -472,7 +472,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		bt_spkmic_payload(&open, 1u, 1u);	// its opening, now that it may
 	}
 	bt.mic_open = bt.mic_open && !mic && bt_linked(&bt);
-	if (bt_spkmic_tick(mic, now)) {
+	if (bt_spkmic_tick(on && bt_linked(&bt), mic, now)) {
 		keys |= BT_KEY_PTT;
 	}
 #endif
@@ -499,7 +499,7 @@ uint8_t bt_dev_poll(uint32_t now)
 		}
 	}
 #if BT_SPKMIC
-	if (on) {
+	if (mic) {
 		mic_send(now);
 	}
 #endif

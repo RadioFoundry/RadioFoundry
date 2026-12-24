@@ -247,6 +247,14 @@ static void test_at_aprs_text(void)
 		feed("+PTTKEY=1\r\n");
 		run(200);
 		CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+		// a device's payload right behind a packet is no line either
+		aprs_packet(" plain", false);
+		feed("+PTTKEY=0\r\n+DATA:00,012\r\n~+PTTKEY=1\r\n");
+		run(200);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+		feed("+PTTKEY=1\r\n");
+		run(200);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
 		aprs_packet(" plain", false);
 		feed("+PTTKEY=0\r\n+AUDIO=0\r\n");
 		run(200);
@@ -291,6 +299,27 @@ static void test_at_mic_rights(void)
 		}
 		CHECK((sent_text("TEST CHANNEL") >= 0) == may);
 	}
+	// Another device links: nothing goes out until it has its rights too, then the session goes on by itself
+	static const uint8_t X[] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 };
+	static const uint8_t open[] = "+ADATA:00,016\r\n\x01" "ANY-UV COM MODE\r\n";
+	feed_n(open, sizeof(open) - 1u);
+	run(1000);
+	settle();
+	feed("+ADATA:01,1\r\n\x64");	// its start-up done: it takes pushes
+	run(1000);
+	settle();
+	feed("+CONN:112233445566,AG\r\n");
+	run(100);
+	clear();
+	memcpy(v.name, "OTHER NAME", 11);
+	v.pos = 3;
+	bt_dev_hal.mic_view(&v);
+	run(1000);
+	CHECK(sent_text("AT+ADATA=") < 0);
+	CHECK(bt_dev_hal.allow(X, HAL_BT_USE_AUDIO));
+	run(1000);
+	CHECK(sent_text("AT+ADATA=") >= 0);
+	settle();
 	// The right goes with a session open: a change is no longer pushed to it
 	CHECK(bt_dev_hal.allow(MIC, 0));
 	run(100);

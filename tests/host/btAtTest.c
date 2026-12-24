@@ -203,7 +203,7 @@ static void test_payloads(void)
 	feed(&b, "+ADATA:01,0\r\n+PTTKEY=1\r\n");
 	CHECK(b.in == BT_IN_LINE && !b.data_link && b.fob_ptt);
 	feed(&b, "+ADATA:01,1000\r\n+PTTKEY=0\r\n");
-	CHECK(b.in == BT_IN_SKIP && !b.data_link && b.fob_ptt);
+	CHECK(b.in == BT_IN_SKIP && !b.data_link && !b.fob_ptt);	// the release may have been lost
 }
 
 static uint8_t stream[64];
@@ -820,6 +820,11 @@ static void test_tunnel_owner(void)
 	CHECK(b.off_n == 1 && b.linked[0].kind == kind && !bt_ptt(&b));
 	feed(&b, "+PTTKEY=1\r\n");
 	CHECK(bt_ptt(&b));			// the button's own line still does
+	// ... and once the unlisted device left, the one that is left is the mic
+	feed(&b, "+PTTKEY=0\r\n+DISC:112233445566,AG\r\n");
+	CHECK(b.linked[0].kind == HAL_BT_KIND_MIC);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(bt_ptt(&b));
 	// a Low Energy host
 	test_init(&b);
 	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");

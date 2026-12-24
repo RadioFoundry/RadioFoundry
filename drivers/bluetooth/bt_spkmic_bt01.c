@@ -25,10 +25,14 @@ void bt_spkmic_payload(const uint8_t *p, uint16_t kept, uint16_t len)
 	bt01_payload(&mic, p, kept, len);
 }
 
-bool bt_spkmic_tick(bool on, uint32_t now)
+bool bt_spkmic_tick(bool on, bool may, uint32_t now)
 {
 	if (!on && mic.linked) {
 		bt01_down(&mic);	// no module or no link to tell
+	}
+	if (!may) {
+		bt01_release(&mic);
+		mic.acts = 0;
 	}
 	(void)bt01_tick(&mic, now);
 	return mic.ptt;

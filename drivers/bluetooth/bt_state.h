@@ -261,6 +261,7 @@ static inline void bt_skip(bt_t *b)
 	b->in = BT_IN_SKIP;
 	b->n = 1;
 	b->stall_n = 0;		// the quiet time counts from the next poll
+	bt_release(b);		// a release may be among the bytes dropped
 }
 
 static inline bool bt_starts(const char *s, const char *p)
