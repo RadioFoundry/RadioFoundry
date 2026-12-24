@@ -1593,6 +1593,57 @@ static void testTestFrames(void)
 	CHECK(s.starts == 2 && rx.active && s.call.late, "a call after the test frames: starts %u", s.starts);
 }
 
+// ── Voice frames made of noise, or too damaged to play, go on marked: the vocoder's code fails on them ──
+static void testNoiseVoice(void)
+{
+	static ysf_call_rx_t rx;
+	static sink_t s;
+	static uint8_t frame[YSF_FRAME_BYTES];
+	uint8_t bits[AMBE_PARAM_BITS], v[YSF_VOICE_BYTES];
+	ambe_fec_result_t res;
+
+	for (uint8_t vd1 = 0; vd1 < 2; vd1++) {
+		// fich: 0 good, -1 the frame is placed by the call's order. ber: percent of the voice bits, 50 is noise
+		static const struct { int8_t fich; uint8_t ber, marked_min, marked_max; } t[] = {
+			{ 0, 0, 0, 0 }, { -1, 0, 0, 0 }, { -1, 3, 0, 5 }, { -1, 50, 95, 100 },
+		};
+
+		for (uint8_t k = 0; k < sizeof t / sizeof t[0]; k++) {
+			ysf_rx_frame_t rf = { .fich = { .fi = YSF_FI_COMMS, .cs = 2, .ft = 6,
+							.dt = vd1 ? YSF_DT_VD1 : YSF_DT_VD2 }, .hard = frame };
+			unsigned marked = 0, n = 0;
+
+			memset(&s, 0, sizeof s);
+			ysf_call_rx_init(&rx, &call_sink, &s);
+			for (uint8_t i = 0; i < 40; i++) {
+				memset(frame, 0, sizeof frame);
+				ysf_frame_begin(frame);
+				ysf_fich_put(frame, &rf.fich);
+				for (uint8_t p = 0; p < YSF_VCH_PER_FRAME; p++) {
+					voice_frame(v);
+					ambeFecDecode(v, bits, NULL);
+					if (vd1)
+						ysf_vd1_put(frame, p, v);
+					else
+						ysf_vch_put(frame, p, bits);
+				}
+				for (uint16_t b = 240; b < 960; b++)
+					if (i > 0 && rng() % 100 < t[k].ber)
+						frame[b / 8] ^= (uint8_t)(0x80 >> (b % 8));
+				rf.fich_errs = i > 0 ? t[k].fich : 0;
+				rx.rx.frame(&rf, rx.rx.ctx);
+			}
+			for (uint16_t i = 5; i < s.nvoice; i++, n++) {
+				ambeFecDecode(s.voice[i], bits, &res);
+				marked += res.c0_failed;
+			}
+			CHECK(n == 195 && marked * 100 >= t[k].marked_min * n && marked * 100 <= t[k].marked_max * n,
+			      "V/D mode %u, FICH %d, %u %% wrong: %u of %u frames marked", vd1 ? 1 : 2, t[k].fich,
+			      t[k].ber, marked, n);
+		}
+	}
+}
+
 int main(void)
 {
 	testRid();
@@ -1602,6 +1653,7 @@ int main(void)
 	testPos();
 	testVd1();
 	testTestFrames();
+	testNoiseVoice();
 	testLongCycle();
 	testEngines();
 	testVwChannels();

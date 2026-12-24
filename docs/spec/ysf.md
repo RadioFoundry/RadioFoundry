@@ -138,6 +138,11 @@ Received, each of the 27 repeated bits is the sign of the sum of its three copie
 undone by turning a copy's sign); bits 27-48 have no protection. The 49 bits then go to the DMR side's voice path in
 its 72-bit frame (`ambeFecEncode`), which carries them without loss either way.
 
+A frame where the copies of more than 9 of the 27 bits disagree goes on marked as lost: four bits of the 72-bit frame's
+first word are turned, one more than its code corrects, so the vocoder repeats the last good frame, then plays silence.
+Noise gives about 20 of 27, a signal with 6 % of its bits wrong about 5. V/D mode 1's frames have the vocoder's own code
+(3.6); in a frame whose FICH failed, one with more than 4 bits corrected is marked the same way.
+
 ### 3.5 VW
 
 A VW voice frame is 20 ms of the full-rate vocoder (7200 bit/s with its code, the vocoder of P25 Phase 1): 88 bits, in
@@ -228,7 +233,7 @@ Commercial radios have lower case letters in theirs; ours never does (6.3).
 | Header | A new call (one already running ends: its terminator was lost); the callsigns from CSD1 |
 | Communications frame, no call | A late entry: the call starts, its fields come from the DCH as the FNs pass |
 | Communications frame | The DG-ID, DT and MR from the FICH; the DCH by FN (DN's or V/D mode 1's: 3.6); five voice frames if DT is 0, 2 or 3, else none (shown as not DN voice). A sender may switch between V/D mode 1 and 2 in a call: the call goes on, each frame read by its own DT. A VW frame with FN 0 and FT 1 is the first: CSD3 and two voice frames |
-| A frame whose FICH fails | Taken as the communications frame due, for up to three in a row: its DCH as the next FN, its voice played. In VW it holds CSD3 only straight after the header: its place must not be taken by DN's count |
+| A frame whose FICH fails | Taken as the communications frame due, for up to three in a row: its DCH as the next FN, its voice played (noise is marked as lost: 3.4). In VW it holds CSD3 only straight after the header: its place must not be taken by DN's count |
 | Terminator | The callsigns from its CSD1 if none are known (a VW call joined late: nothing between the first frame and the terminator names the caller), then the call ends |
 | Test frame (FI 3), any DT | Ignored: no call starts and its payload is not read; whether a frame whose FICH fails is placed stays as before it. Four in a row (400 ms) end a call, as a lost signal does |
 | 400 ms without a sync | The call ends |
@@ -257,7 +262,8 @@ setting sends a group's DG-ID and hears 00. Quick settings tile 8 sets the one s
 channel they hold for now: another channel taken (of any mode, the VFO too) drops them, dual watch's looks don't.
 
 The FM squelch doesn't gate YSF. The soft modem demodulates all the time and a call starts on the frame sync and a good
-FICH, so a weak signal is decoded whatever the squelch level, and noise never plays (no sync, no call). The squelch
+FICH, so a weak signal is decoded whatever the squelch level, and noise starts no call (no sync). Noise behind a
+call whose terminator was lost is concealed until the call ends (3.4). The squelch
 level matters only where the radio has to judge a channel by its noise reading before a call is decoded: scan and dual
 watch stop on a carrier by that reading (or by signal strength), as on P25 and NXDN. The CTCSS a repeater sends under
 C4FM isn't a squelch here either, nor a DCS code: the receiver finds them and takes them out (5.4), and the channel's tone settings
