@@ -7464,6 +7464,10 @@ static bool fm_start_before_key(const radio_sm_t *sm)
 	return true;
 }
 
+#if CONFIG_FM_TX_TONES
+static void channel_burst(radio_sm_t *sm, uint32_t now_ms);
+#endif
+
 // The hold's end: the tone has played out, and the keying goes on in ptt_down's second pass, which checks the channel again
 static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -7476,6 +7480,12 @@ static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
 	sm->fm_pre_go = 1;
 	ptt_down(sm, now_ms);
 	sm->fm_pre_go = 0;
+#if CONFIG_FM_TX_TONES
+	if (sm->fm_pre_burst) {
+		channel_burst(sm, now_ms);	// the key-up's burst, which PTT's first pass had no carrier for
+	}
+#endif
+	sm->fm_pre_burst = false;
 }
 #endif
 
@@ -8147,8 +8157,8 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	side = !sm->host_audio && board.radio->tx_tone != NULL && lead_side(sm);	// the sidetone plays it
 #endif
 #if CONFIG_SIG_TONES
-	if (pre == 1) {
-		side = true;	// played before keying
+	if (pre == 1 || (pre == 2 && fm_start_before_key(sm))) {
+		side = true;	// played before keying, or keyed at once (a burst) on a board that can't play it now
 	}
 #endif
 	if (!side && sig_local_on(sm, SIG_EV_BEGIN)) {
@@ -8204,6 +8214,7 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
 #if CONFIG_SIG_TONES
 	if (sm->fm_pre_ms != 0) {
 		sm->fm_pre_ms = 0;	// let go before it keyed: nothing went on air, so no end tone
+		sm->fm_pre_burst = false;
 		changed(sm);
 		return;
 	}
@@ -9885,8 +9896,20 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 			return;
 		}
 		if (sm->view.state != RS_TX || !sm->ptt) {
+			bool held = sm->ptt;	// PTT already down: its release, not the burst key's, ends the transmission
+#if CONFIG_SIG_TONES
+			if (sm->fm_pre_ms != 0) {
+				sm->fm_pre_ms = 0;	// PTT's start tone hold: the burst keys now instead
+				sm->fm_pre_burst = false;
+				sm->ptt = false;
+			}
+			sm->fm_pre_go = 2;	// keyed at once: a start tone held before keying would leave no burst
+#endif
 			ptt_down(sm, now_ms);
-			sm->burst_keyed = sm->ptt;	// held by the burst, even when refused (the deny shows until release)
+#if CONFIG_SIG_TONES
+			sm->fm_pre_go = 0;
+#endif
+			sm->burst_keyed = sm->ptt && !held;	// held by the burst, even when refused (the deny shows until release)
 			if (sm->view.state != RS_TX) {
 				return;
 			}
@@ -10158,6 +10181,9 @@ static void ptt_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #if CONFIG_FM_TX_TONES
 	if (!was_tx) {
 		channel_burst(sm, now_ms);
+#if CONFIG_SIG_TONES
+		sm->fm_pre_burst = sm->fm_pre_ms != 0;	// held for the start tone: the burst follows the hold
+#endif
 	}
 #endif
 }
