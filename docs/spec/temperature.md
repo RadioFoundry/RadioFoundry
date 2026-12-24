@@ -50,6 +50,7 @@ and the UI are the monitor's, behind the switch; this page and `temp.c` know not
 | Rule | Meaning |
 | --- | --- |
 | Where the reading comes from | the board lists a `TEMP_KIND_MCU` sensor with `read_dc` (`BOARD_TEMP`). Without one the monitor has no reading and the board lists `THERMAL` in `BOARD_NOT_WRITTEN`. A board whose only sensor is a PA thermistor has none |
+| Which builds have it | on by default where the board lists that sensor. A board short of flash lists `THERMAL` in `BOARD_DEFAULT_OFF` and can make the default follow its clock profile: on at the faster clock, off at the standard one ([feature matrix](../feature-matrix.md)). A custom build can turn it on at either |
 | The calibration | the sensor's, in the board's provider. An STM32F4 board's `read_dc` answers false until its ADC readings have settled, then gives `stm32_ts_read_c10` (`platform/stm32f4/temp_sensor.c`): the factory points, or TS_CAL1 alone with the data sheet slope, or the typical slope ([debuglink.md](debuglink.md) 3.7) |
 | One view of the reading | the `sensors` view carries the MCU sensor's `sensor.<i>.dc` and, in a `CONFIG_THERMAL` build, the monitor's keys after `fan.on`: `thermal`, `thermal.c10` (the reading it last acted on, the test value while one is set), `thermal.warnings`, `thermal.popups`, `thermal.halts`, `thermal.off`, `thermal.test` |
 | The test hook | RADIO op 47 puts a temperature in the monitor's input in place of the sensor's; it does not change what the sensors view reports for the sensor |

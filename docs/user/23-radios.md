@@ -275,6 +275,9 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
 - No APRS iGate (passing heard packets to APRS-IS) in the default image: `CONFIG_APRS_IGATE` is off by default.
 - No vibration motor: **Settings > Sound > Vibrate** isn't in the image.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([DM-1701 SNMP, split duplex and rig control](#dm-1701-snmp-split-duplex-and-rig-control)).
+- No overheating warning or switch-off ([Overheating](16-battery-and-power.md#overheating)) in the default image, to save
+  space. If you make a custom build with M17 voice, turn on `CONFIG_THERMAL` too, because M17 voice runs the
+  processor at twice the speed and makes the processor warmer.
 
 ### Verified on the DM-1701
 

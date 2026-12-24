@@ -41,7 +41,8 @@ the threshold. A radio without voltage thresholds has the percentage warning onl
 ## Overheating
 
 Radios that read their processor's temperature watch it once a second (the [Feature matrix](../feature-matrix.md) lists
-which, as `THERMAL`). The sensor is inside the processor, so it reads warmer than the case.
+which, as `THERMAL`). On some radios the default image leaves out the warning and the switch-off to save space; to have
+them, make a custom build with `CONFIG_THERMAL`. The sensor is inside the processor, so it reads warmer than the case.
 
 | Temperature | For | What the radio does |
 |---|---|---|

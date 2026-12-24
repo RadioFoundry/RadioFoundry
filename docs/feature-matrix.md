@@ -135,7 +135,7 @@ is `tools/bringup.py list --radio <id>`.
 | `crash_screen` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `crash_report` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | ✕ | not recorded |
 | `watchdog` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
-| `thermal` | not written | not recorded | not written | not written | not recorded | off | not written | not written | not written | not written | not written |
+| `thermal` | not written | off | not written | not written | not recorded | off | not written | not written | not written | not written | not written |
 | `support_info` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | fail | not recorded | not recorded |
 | `fault_trace` | not recorded | ✕ | not recorded | not recorded | ✕ | ✕ | ✕ | not recorded | off | not recorded | not recorded |
 | `usb_network` | ✕ | pass (seed) | ✕ | ✕ | not recorded | partial, needs re-run | pass, needs re-run | ✕ | off | ✕ | ✕ |
@@ -299,7 +299,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `REF_TRIM` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `SPEAKER_SELECT` | ✕ | ✕ | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ |
 | `VIBRATE` | ? | ✕ | ● | ✕ | ✕ | ✕ | ✕ | ? | ✕ | ✕ | … |
-| `THERMAL` | … | ● | … | … | ● | ○ | … | … | … | … | … |
+| `THERMAL` | … | ○ | … | … | ● | ○ | … | … | … | … | … |
 | `BT` | ? | ✕ | ✕ | ? | ✕ | ✕ | ? | ? | ● | ✕ | ? |
 | `BT_AUDIO` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | … | ✕ | … |
 | `BT_HOSTLINK` | … | ✕ | ✕ | … | ✕ | ✕ | … | ? | ○ | ✕ | … |
@@ -395,7 +395,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | Signaling tone chains (Settings > Signaling tones) | `SIG_TONES` | 5,340 | 5,748* | Needs `BEEP` |
 | Hand mic speaker (Settings > Sound > Hand mic speaker) | `SPEAKER_SELECT` | 260 | 248 | Needs a speaker besides the one in the radio's body (`hal_radio_t.speaker_select`): of these two radios, neither has one, so the figure is the setting and its text only. Measured with GCC 12.2 and LTO, not the GCC 15 of the other rows |
 | Vibration alerts (Settings > Sound > Vibrate) | `VIBRATE` | 520* | — | Needs a vibration motor (`hal_power_t.vibrate`): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured with `CONFIG_SNMP=n`; 236 B with LTO |
-| Over-temperature monitor: a warning at 65 C, a halt and switch-off at 80 C ([radio-features.md](spec/radio-features.md) 5.8) | `THERMAL` | 2,136 | 1,560 | Needs the MCU's die sensor in `board_t.temp` (`TEMP_KIND_MCU`, [temperature.md](spec/temperature.md) 4); not written for the MD-9600, the HR_C7000 radios and the AT-D578UV. Measured 2026-11-30 on the default builds |
+| Over-temperature monitor: a warning at 65 C, a halt and switch-off at 80 C ([radio-features.md](spec/radio-features.md) 5.8) | `THERMAL` | 2,136 | 1,560 | Needs the MCU's die sensor in `board_t.temp` (`TEMP_KIND_MCU`, [temperature.md](spec/temperature.md) 4); not written for the MD-9600, the HR_C7000 radios and the AT-D578UV. Off by default on the DM-1701 and the MD-UV380 at 72 MHz, on at 144 MHz. Measured 2026-11-30 on the default builds of that date |
 | Bluetooth: pairing, the paired list, and PTT and keys of a PTT button, speaker mic or headset (Settings > Connections > Bluetooth) | `BT` | — | — | Needs a Bluetooth module on a UART ([bluetooth](spec/bluetooth.md)) |
 | Bluetooth audio: received audio to a headset, its microphone on PTT | `BT_AUDIO` | — | — | Needs `BT` and an audio path the board can switch to the module |
 | Bluetooth host link: the debug link, CPS, KISS TNC and PPP over the module's serial link | `BT_HOSTLINK` | — | — | Needs `BT` and the host link. Off by default: anyone paired gets the host link |

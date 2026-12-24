@@ -64,9 +64,9 @@ The 144 MHz profile is the one M17 voice needs on this radio (below); the 72 MHz
 Why M17 needs 144 MHz: the voice codec's decode of one 20 ms frame took 18.3 ms on average at 72 MHz with peaks of 22 to
 23 ms (the build's `-O2`), too long for live receive, and 8.6 ms on average with peaks of 15.1 ms at 144 MHz. A build with
 `CONFIG_M17_VOICE=y` runs at 144 MHz on its own (`boards/dm1701/config.mk`); `STM32_SYSCLK_MHZ=72` on the command line
-overrides it. The core runs at about twice the 72 MHz default and heats the die more, so the
-over-temperature monitor ([radio-features.md](radio-features.md) 5.8) stays on in these builds, reading the sensor
-as 11.4 describes. The battery current at 144 MHz is not yet measured against 72 MHz.
+overrides it. The core runs at about twice the 72 MHz default and heats the die more, so a 144 MHz build has the
+over-temperature monitor ([radio-features.md](radio-features.md) 5.8), reading the sensor as 11.4 describes. At 72 MHz
+`CONFIG_THERMAL` is off by default to save flash (`boards/dm1701/config.mk`); a custom build can turn it on. The battery current at 144 MHz is not yet measured against 72 MHz.
 
 | Item | 72 MHz | 144 MHz |
 |---|---|---|
@@ -1482,7 +1482,8 @@ alone and still coarse. A part with neither word plausible (0xFFFF, 0, TS_CAL1 o
 the typical slope alone, 943 counts at 25 C (0.76 V and 2.5 mV/C at 3.3 V).
 The debug link says which (`board.mcu_temp_cal=factory`, `one_point` or `typical`, `board.mcu_temp_cal_raw`). The board lists the sensor in
 `board_t.temp` (`uvf_temp`, `TEMP_KIND_MCU`), so the reading is in the `sensors` view (`sensor.<i>.dc`); the diagnostics page shows it in whole degrees. The sensor reads the die, which runs warmer than
-the case. The over-temperature monitor acts on it ([radio-features.md](radio-features.md) 5.8).
+the case. The over-temperature monitor acts on it in a build that has it ([radio-features.md](radio-features.md) 5.8; 1.2.1
+says which).
 
 ---
 
