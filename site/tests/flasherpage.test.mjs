@@ -12,6 +12,7 @@ import { sleep } from "../static/js/flasher/bytes.js";
 import { FakeVersionRadio } from "../static/js/flasher/fake.js";
 import { FakeC7000 } from "../static/js/flasher/fakec7000.js";
 import { Stub, stubImages } from "../static/js/flasher/stub.js";
+import { knownAt } from "../static/js/flasher/switchsince.js";
 import * as diag from "../static/js/diag.js";
 
 const NO_RADIO = /Practice mode has no simulated radio for this step, so nothing was connected/;
@@ -367,7 +368,8 @@ const NO_P25 = { preset: "custom", off: null, time: 1797290309, features: "NXDN,
 test("a custom build without off= is Not known, and Edit Build starts with the features the radio lacks off", async () => {
 	// a radio whose Full names nothing else at that age: the reply is one it could send
 	const says = [...NO_P25.features.split(","), "P25", "P25_TRUNK", "YSF"], rep = fixture("features.json").reported;
-	const radio = RADIOS.find((r) => r.config?.full.includes("P25_PHASE2") && r.config.full.every((n) => says.includes(n) || !rep.includes(n)));
+	const known = knownAt(rep, NO_P25.time);
+	const radio = RADIOS.find((r) => r.config?.full.includes("P25_PHASE2") && r.config.full.every((n) => says.includes(n) || !known.has(n)));
 	const full = radio.config.full, name = FB.boards[radio.flash.board].debuglink_names[0];
 	const build = async (features) => {
 		const p = await openPage("#update", { radio: new FakeVersionRadio(name, { ...NO_P25, features }) });
