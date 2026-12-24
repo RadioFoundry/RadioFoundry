@@ -22,7 +22,22 @@ class El {
 		this.style = {};
 		this.isConnected = false;
 	}
-	append(...cs) { for (const c of cs) this.children.push(c instanceof El ? c : { text: String(c) }); }
+	append(...cs) { for (const c of cs) { if (c instanceof El) c.parent = this; this.children.push(c instanceof El ? c : { text: String(c) }); } }
+	querySelector(sel) {
+		for (const c of this.children) {
+			if (!(c instanceof El)) continue;
+			if (sel.startsWith(".") && c.className.split(" ").includes(sel.slice(1))) return c;
+			const deeper = c.querySelector(sel);
+			if (deeper) return deeper;
+		}
+		return null;
+	}
+	replaceWith(el) {
+		const sibs = this.parent?.children, i = sibs ? sibs.indexOf(this) : -1;
+		if (i < 0) return;
+		el.parent = this.parent;
+		sibs[i] = el;
+	}
 	showModal() {}
 	close() {}
 	remove() { document.body.children = document.body.children.filter((c) => c !== this); }
@@ -69,6 +84,7 @@ function route(r = radio, host = {}) {
 			listen: (ms, { signal }) => new Promise((resolve, reject) => {
 				calls.listen++;
 				calls.found = () => { l.ready = true; resolve({ id: "x" }); };
+				calls.fail = reject;
 				signal.addEventListener("abort", () => { calls.aborted = true; reject(new Error("stopped")); });
 			}),
 			write: async () => { calls.write++; await host.onWrite?.(l); l.ready = false; },
@@ -253,12 +269,70 @@ test("factory update mode: a second data step failure in a row on one cable says
 	await sleep(300);
 });
 
+test("factory update mode: a wait ended by another radio's loader gives no explanation of what the cable carried", async () => {
+	const { state, forwards, calls, routes } = route();
+	state.c7.stream = { received: 0, lineErrors: 0 };
+	const box = routes.iapRestoreView(backup(), null, () => {});
+	box.isConnected = true;
+	const endWith = async (e) => {
+		forwards.at(-1).click();
+		await sleep(10);
+		state.c7.stream.received += 40;
+		calls.fail(e);
+		await sleep(50);
+		return box.textContent;
+	};
+	const other = await endWith(new Error("step 3 (model): the radio's loader is \"X\", not \"Y\": this is another radio"));
+	assert.match(other, /this is another radio/);
+	assert.doesNotMatch(other, /The cable carried a signal/);
+	// a wait that ran out does explain it
+	assert.match(await endWith(Object.assign(new Error("the radio did not report update mode"), { code: "no-update-mode" })), /The cable carried a signal/);
+	box.isConnected = false;
+	await sleep(300);
+});
+
 // ---- the hardware variant on the stock console route (a radio with a stock console and variants, found by its data)
 
 const stockRadio = json("radios.json").radios.find((r) => r.flash.stock_console && r.variants?.length);
-const { FakeC7000, c7000Simulation } = await import("../static/js/flasher/fakec7000.js");
+const { FakeC7000, c7000Simulation, fakeC7000Options } = await import("../static/js/flasher/fakec7000.js");
 const { BUILDS, FLASH_BASE } = await import("../static/js/flasher/usmart.js");
 const { stubImages } = await import("../static/js/flasher/stub.js");
+
+// Field: a two-receiver radio on a cable that never carries a NAND page whole, so the receiver's update mode answers
+// but is never told apart from the other's
+test("both receivers: an update mode whose pages never arrive whole says to check the cable", { timeout: 60000 }, async (t) => {
+	const two = json("radios.json").radios.find((x) => x.flash?.second && C.boards[x.flash.board]);
+	const sim = await c7000Simulation(C, two.id, 7000, two);
+	const simB = await c7000Simulation(C, two.flash.second.board, 7001);
+	const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 200, romWindow: 50, bootTime: 50, ...fakeC7000Options(two, json("flash-boards.json")),
+		rx2: { progmem: simB.progmem.slice(), stock: true } });
+	t.after(() => r.stop());
+	const send = r.send.bind(r);
+	r.send = (b) => send(b.length === 0x800 ? b.slice(1) : b);	// every page a byte short
+	r.powerOn({ keys: true });
+	await sleep(100);
+	const { state, routes } = route(two, { cableBanner: () => null });
+	state.c7.stream = r.stream;
+	state.c7.mainPrint = "x";	// the main receiver is known: only a read of its pages tells it
+	const image = Uint8Array.from({ length: 4096 }, (_, i) => (i * 7 + 1) & 0xFF);
+	state.firmware = { image, source: "a build", manifest: {}, second: { image } };
+	state.c7.decision = { mode: "none" };
+	const box = routes.iapBothView();
+	box.isConnected = true;
+	const find = (el, label) => (el.tagName === "BUTTON" && el.textContent === label ? el : el.children?.map((c) => (c instanceof El ? find(c, label) : null)).find(Boolean));
+	find(box, "Install").click();
+	await sleep(0);
+	answer("Install Anyway");
+	let text = "";
+	for (let k = 0; k < 400 && !/does not arrive intact/.test(text); k++) {
+		await sleep(100);
+		text = box.textContent;
+	}
+	assert.match(text, /does not arrive intact through this cable/);
+	assert.doesNotMatch(text, /has not answered/);
+	box.isConnected = false;
+	await sleep(600);
+});
 
 // The radio (sim: the radio simulated, the one with variants by default) on its stock firmware with this variant code;
 // what the route shows and offers

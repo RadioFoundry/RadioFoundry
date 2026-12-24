@@ -13,7 +13,7 @@ import * as stockfw from "../static/js/flasher/stockfw.js";
 import { makePlan, KEEP, MERGE, RESTORE, PlanError } from "../static/js/flasher/plan.js";
 import { verify, segments, forDevBuild, ManifestError } from "../static/js/flasher/manifest.js";
 import { Dfu, NormalModeError, WebUsbTransport, dfuRegion, normalMode } from "../static/js/flasher/dfu.js";
-import { Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
+import { CMD, Link, LinkError, crc16, frame, parseFrames, probe } from "../static/js/flasher/link.js";
 import { FakeRadio, simulation } from "../static/js/flasher/fake.js";
 import { zip, unzip } from "../static/js/flasher/zip.js";
 import * as vendorfile from "../static/js/flasher/vendorfile.js";
@@ -861,6 +861,20 @@ test("big reads: 32 KB from RadioFoundry, and whatever an older build gives (204
 	assert.ok(r.complete);
 	assert.equal(reads, Math.ceil(0x10000 / 2045));
 	assert.deepEqual(r.data, radio.spi.subarray(0x1000, 0x11000));
+});
+
+// READ_MEM changes nothing on the radio: a reply lost once is asked for again (the codec read back came out empty)
+test("a flash read over the debug link goes on after one lost reply", async () => {
+	const { radio } = await simulated("rfoundry");
+	const s = radio.serialStream(), write = s.write.bind(s);
+	let reads = 0;
+	s.write = async (f) => {
+		await write(f);
+		if (f[2] === CMD.READ_MEM && ++reads === 2) s.clear();
+	};
+	const link = new Link(s, { timeout: 50 });
+	assert.deepEqual(await link.readMem(0x08000000, 0x1000), radio.flash.slice(0, 0x1000));
+	assert.equal(reads, 6, "the lost piece asked again once");
 });
 
 // adapter.js SHORT_REPLY: what a reply has past the 1024 bytes of the port's input queue, where every 0xFF takes two, is lost

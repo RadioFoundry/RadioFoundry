@@ -562,12 +562,20 @@ export class Link {
 
 	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
 
-	// READ_MEM (debuglink.md 3.10) in pieces of 1000 bytes, or short ones: internal flash, the bootloader included
-	async readMem(addr, size) {
+	// READ_MEM (debuglink.md 3.10) in pieces of 1000 bytes, or short ones: internal flash, the bootloader included. A
+	// read changes nothing, so a piece whose reply was lost is asked for again (tries in all)
+	async readMem(addr, size, tries = 3) {
 		const out = new Uint8Array(size), piece = this.ownUsb() ? SHORT_REPLY : 1000;
 		for (let done = 0; done < size;) {
-			const n = Math.min(piece, size - done);
-			const r = await this.request(CMD.READ_MEM, concat(le32(addr + done), new Uint8Array([n & 0xFF, n >> 8])));
+			const n = Math.min(piece, size - done), ask = concat(le32(addr + done), new Uint8Array([n & 0xFF, n >> 8]));
+			let r;
+			for (let i = 1; !r; i++) {
+				try {
+					r = await this.request(CMD.READ_MEM, ask);
+				} catch (e) {
+					if (e.status !== undefined || i >= tries) throw e;
+				}
+			}
 			if (r.length !== 4 + n || u32le(r, 0) !== addr + done) throw new LinkError(`READ_MEM answer does not match 0x${(addr + done).toString(16)}`);
 			out.set(r.subarray(4), done);
 			done += n;
@@ -585,13 +593,14 @@ export class Link {
 	async cpsRead(area, addr, len, tries = 5) {
 		const long = len > SHORT_REPLY && this.ownUsb();
 		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries);
+		const most = area === 9 ? 2045 : len;	// the radio info comes in its own length, longer in a later struct version
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
 			this.s.clear();
 			await this.s.write(concat(new Uint8Array([0x52, area]), be32(addr), new Uint8Array([len >> 8, len & 0xFF])));
 			const got = await this.waitFor((buf) => {
 				if (buf.length && buf[0] === 0x2D) return null;
-				if (buf.length >= 3 && buf[0] === 0x52 && u16be(buf, 1) <= len && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
+				if (buf.length >= 3 && buf[0] === 0x52 && u16be(buf, 1) <= most && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
 				return undefined;
 			});
 			const part = this.s.buf.length > 0;
@@ -611,6 +620,7 @@ export class Link {
 				return this.cpsReadShort(area, addr, len, tries);
 			}
 		}
+		await this.quiet();	// an answer that comes after the last try is not the next read's
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
 	}
 
@@ -708,7 +718,7 @@ export async function probe(link) {
 		const v = await link.version();
 		let chip = null;
 		try { chip = await link.chip(); } catch (e) { /* older firmware */ }
-		setCrash(await link.crash(v));
+		setCrash(await link.crash(v), `${v.board} ${chip?.uid ?? ""}`);
 		return { board: v.board, git: v.git, codec: v.codec, features: v.features || "", display: v.display, version: v, chip };
 	} catch (e) {
 		link.probeError = e;

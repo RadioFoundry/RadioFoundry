@@ -1596,6 +1596,7 @@
  "flash.both.silent_a_gd88": "La radio non ha risposto. Controlla che il cavo sia ben inserito alle due estremità. Se la radio continua a non rispondere, spegnila, tieni premuto SK1, accendila e rilascia SK1 quando la riga in alto mostra IAP_A. Questa pagina continua ad attendere mentre lo fai.",
  "flash.both.silent_b": "Il ricevitore B non ha risposto. Controlla che il cavo sia ben collegato e che la radio sia nella modalità di aggiornamento del secondo ricevitore. Se la radio si è spenta, rientra nella modalità di aggiornamento e passa al secondo ricevitore. Quando la radio è nella modalità di aggiornamento del secondo ricevitore, scegli Continua.",
  "flash.both.silent_b_gd88": "Il ricevitore B non ha risposto. Controlla che il cavo sia ben collegato. Se la riga in alto mostra IAP_A, tieni premuto SK1 finché mostra IAP_B. Se la radio si è spenta, tieni premuto SK1, accendi la radio, rilascia SK1 quando compare IAP_A e poi tieni premuto SK1 finché mostra IAP_B. Quando la riga in alto mostra IAP_B, scegli Continua.",
+ "flash.both.unreadable": "La modalità di aggiornamento della radio risponde, ma i dati della radio non arrivano integri attraverso questo cavo. Spingi il connettore fino in fondo nella radio. Se non basta, usa un altro cavo, preferibilmente con chip FTDI, collegato direttamente al computer e non a un hub.",
  "flash.both.unplugged": "Il cavo è stato scollegato. Ricollegalo, poi seleziona Continua.",
  "flash.both.continue": "Continua",
  "flash.both.replug": "Ricollega il cavo.",

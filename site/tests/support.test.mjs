@@ -158,5 +158,13 @@ test("crash record: read with the probe, only from a build that has the crash lo
 		assert.equal((await probe(radio("CRASH_LOG", reply).link)).git, "5277f73a");
 		assert.equal(diag.crashRecord().length, 3);
 	}
+	// another radio, read without a reload: the first one's record is not its own
+	const other = radio("CRASH_LOG", () => new TextEncoder().encode("crash.built=1\ncrash.valid=0"));
+	const req = other.link.request;
+	other.link.request = async (cmd, payload) => (cmd === CMD.VERSION
+		? new TextEncoder().encode("board=Radio-2\ngit=5277f73a\nfeatures=CRASH_LOG\n") : req(cmd, payload));
+	assert.equal((await probe(other.link)).board, "Radio-2");
+	assert.deepEqual(diag.crashRecord(), []);
+	assert.equal(diag.report().crash, undefined);
 	diag.reset();
 });

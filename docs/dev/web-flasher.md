@@ -566,7 +566,8 @@ from its measured speeds (stub-stm32f4.md 11) plus the hand-over and the restart
 | Codeplug and calibration | The codeplug span of the SPI flash (emulated EEPROM to the end of the open-firmware image) and the security registers |
 
 Reads ask for 32 KB at a time. RadioFoundry answers that much (open-firmware-cps.md 2.1); older builds answer 2045 bytes, and
-the reader takes what comes back.
+the reader takes what comes back. On the radio's own USB port, after the first reply cut short, reads ask for 480 bytes
+at a time for the rest of the session ([stub-stm32f4.md](../spec/stub-stm32f4.md), short replies).
 
 What can be read depends on the firmware running:
 
