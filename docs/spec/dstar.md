@@ -182,8 +182,13 @@ symbols, a retune and a transmission of the radio's own (5).
 
 The end pattern is 1010 followed by the frame sync's 15 bits inverted, so an end pattern seen while searching reads
 as the start of a transmission of the other polarity, and the 660 bits after it as a header that fails its CRC. That
-happens when a transmitter sends the end pattern more than once. For 192 bits (40 ms) of searching after an end by
-pattern, a frame sync is taken only in the polarity of the transmission that ended. `dstar_rx_lost` ends that wait.
+happens when a transmitter sends the end pattern more than once, and when the receiver joins a transmission at its
+tail: the radio's own, coming back from a duplex repeater as the radio returns to receive. The receiver therefore
+keeps the polarity the last good header had (`known`: a coded header with a good CRC, or a late entry's confirmed
+one; normal at start-up). A frame sync in that polarity is taken behind 24 bits of preamble as above. One in the
+other polarity is taken only behind 48 bits of preamble, which an end pattern's 32 never are. A station received
+inverted whose preamble is caught shorter than that comes in as a late entry on its first transmission, which sets
+the polarity for the ones after it.
 
 The end pattern starts in the last frame's data place, and that frame is whole 24 bits before the pattern is. A
 frame whose 24 data bits are 1010 with at most one bit off is therefore given to the slow data as lost: it is the

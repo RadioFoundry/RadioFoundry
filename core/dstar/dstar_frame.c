@@ -26,11 +26,6 @@ const uint8_t dstar_voice_silence[DSTAR_VOICE_BYTES] = { 0x9Eu, 0x8Du, 0x32u, 0x
 // Resync patterns missed in a row before the transmission counts as lost (a fade, or a transmitter gone without its
 // end pattern): 3 superframes, 1.26 s, about what a squelch tail lets through
 #define SYNC_MISS_LOST		3u
-// The end pattern is 1010 and then the frame sync's 15 bits inverted, so a transmitter that sends it again, or goes on
-// with 1010 and it, looks like a transmission of the other polarity starting. For this many bits after an end a frame
-// sync is taken in the ended transmission's polarity only (40 ms: the same transmitter does not change polarity, and
-// another one of the other polarity is not on the air that soon). The count runs on bits received while searching
-#define END_GUARD_BITS		192u
 
 static void pad(char *dst, const char *src, size_t n)
 {
@@ -313,6 +308,7 @@ void dstar_rx_init(dstar_rx_t *r, const dstar_rx_cb_t *cb)
 {
 	memset(r, 0, sizeof(*r));
 	r->polarity = 1;
+	r->known = 1;
 	if (cb) {
 		r->cb = *cb;
 	}
@@ -346,6 +342,8 @@ static uint32_t distance(uint64_t win, uint64_t pat, uint32_t n, bool invert)
 #define PREAMBLE_CHECK_BITS	24u
 #define PREAMBLE_ERRS		2u
 #define FRAME_SYNC_ERRS		1u
+#define LONG_PREAMBLE_BITS	48u
+#define W_ALTERNATING48		0xAAAAAAAAAAAAull
 
 static void start_voice(dstar_rx_t *r, uint8_t frame, bool confirmed)
 {
@@ -367,7 +365,6 @@ static void end(dstar_rx_t *r, dstar_end_t why)
 		return;		// a late entry that never confirmed: noise that looked like a resync pattern
 	}
 	if (why == DSTAR_END_PATTERN) {
-		r->end_guard = END_GUARD_BITS;
 		r->ends++;
 	} else {
 		r->losts++;
@@ -379,15 +376,18 @@ static void end(dstar_rx_t *r, dstar_end_t why)
 
 static void search(dstar_rx_t *r)
 {
-	if (r->end_guard != 0) {
-		r->end_guard--;
-	}
 	uint64_t pre = r->win >> DSTAR_FRAME_SYNC_BITS;
 	if (distance(pre, W_ALTERNATING, PREAMBLE_CHECK_BITS, false) <= PREAMBLE_ERRS ||
 	    distance(pre, W_ALTERNATING, PREAMBLE_CHECK_BITS, true) <= PREAMBLE_ERRS) {
 		for (int inv = 0; inv < 2; inv++) {
-			if (r->end_guard != 0 && (inv != 0) != (r->polarity < 0)) {
-				continue;	// the end pattern again, not a transmission of the other polarity
+			// The end pattern is 32 bits of 1010 and the frame sync inverted: the end of a transmission joined
+			// at its tail (the radio's own coming back through a repeater, an end pattern sent twice) reads as
+			// one of the other polarity starting, and 660 bits after it as a header. A polarity never yet
+			// confirmed is taken only behind a preamble longer than an end pattern's
+			if ((inv ? -1 : 1) != r->known &&
+			    distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, false) > PREAMBLE_ERRS &&
+			    distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, true) > PREAMBLE_ERRS) {
+				continue;
 			}
 			if (distance(r->win, W_FRAME_SYNC, DSTAR_FRAME_SYNC_BITS, inv != 0) <= FRAME_SYNC_ERRS) {
 				r->polarity = inv ? -1 : 1;
@@ -421,6 +421,7 @@ static void header_done(dstar_rx_t *r)
 		return;
 	}
 	r->headers++;
+	r->known = r->polarity;
 	r->header_seen = true;
 	if (r->cb.header) {
 		dstar_header_t h;
@@ -469,7 +470,6 @@ void dstar_rx_lost(dstar_rx_t *r)
 	if (r->state != DSTAR_RX_SEARCH) {
 		end(r, DSTAR_END_LOST);
 	}
-	r->end_guard = 0;	// the bits stopped: what comes next is another transmission
 	r->win = 0;
 }
 
@@ -513,6 +513,7 @@ void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit)
 			if (distance(r->win, W_RESYNC, DSTAR_DATA_BITS, r->polarity < 0) <= RESYNC_TRACK_ERRS) {
 				if (!r->confirmed) {
 					r->late_entries++;
+					r->known = r->polarity;
 				}
 				r->confirmed = true;
 				r->syncs++;

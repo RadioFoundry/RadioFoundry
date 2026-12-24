@@ -721,6 +721,32 @@ static void test_end_repeated(void)
 	feed(&rx, &tx, true);
 	CHECK(l.headers == 3 && l.ends == 3 && rx.headers_bad == 0, "the next at once: %d headers %d ends", l.headers,
 	      l.ends);
+	// Joined at its tail (the radio's own transmission coming back through a repeater as the radio returns to
+	// receive): the last frames and the end pattern are no start. In each polarity, once a header confirmed it
+	for (int inv = 1; inv >= 0; inv--) {
+		uint32_t bad0, n = 0;
+		int b;
+
+		src.sent = 0;
+		dstar_tx_init(&tx, &h, "CQ from the bench", 64, pull_voice, &src);
+		feed(&rx, &tx, inv != 0);
+		CHECK(rx.polarity == (inv ? -1 : 1) && rx.known == rx.polarity, "polarity %d confirmed (inverted %d)",
+		      rx.polarity, inv);
+		bad0 = rx.headers_bad;
+		src.sent = 0;
+		dstar_tx_init(&tx, &h, "CQ from the bench", 64, pull_voice, &src);
+		dstar_rx_lost(&rx);
+		while ((b = dstar_tx_bit(&tx)) >= 0) {
+			int16_t s = b ? 64 : -64;
+			if (n++ >= 64 + DSTAR_FRAME_SYNC_BITS + DSTAR_HEADER_BITS + 28 * DSTAR_FRAME_BITS + 40)
+				dstar_rx_bit(&rx, inv ? (int16_t)-s : s, 64);
+		}
+		for (int i = 0; i < 1000; i++) {
+			dstar_rx_bit(&rx, (fuzz_next(&f) & 1u) ? 40 : -40, 64);
+		}
+		CHECK(rx.headers_bad == bad0 && rx.state == DSTAR_RX_SEARCH, "a tail joined (inverted %d): %u bad headers", inv,
+		      rx.headers_bad - bad0);
+	}
 	// Noise that looked like a resync pattern and was never confirmed is not a miss of a transmission
 	CHECK(rx.sync_misses == 0, "%u sync misses with every transmission whole", rx.sync_misses);
 }
@@ -755,6 +781,43 @@ static void test_end_in_data_place(void)
 	}
 }
 
+// A polarity no header has confirmed is taken only behind 48 bits of preamble. A receiver on an inverted path that
+// catches less of its first transmission's preamble comes in as a late entry (the header from the slow data), which
+// confirms the polarity: the next one's header is taken behind any preamble
+static void test_polarity_first(void)
+{
+	static dstar_rx_t rx;
+	static dstar_tx_t tx;
+	rx_log_t l;
+	dstar_rx_cb_t cb = cbs;
+	dstar_header_t h;
+	voice_src_t src = { 0, 60 };
+
+	memset(&l, 0, sizeof l);
+	cb.ctx = &l;
+	dstar_rx_init(&rx, &cb);
+	dstar_header_set(&h, 0, "DIRECT", "DIRECT", "CQCQCQ", "N0CALL", "");
+	for (int over = 0; over < 2; over++) {
+		uint32_t n = 0;
+		int b;
+
+		src.sent = 0;
+		dstar_tx_init(&tx, &h, "CQ from the bench", 64, pull_voice, &src);
+		dstar_rx_lost(&rx);
+		while ((b = dstar_tx_bit(&tx)) >= 0) {
+			if (n++ >= 64 - 30)	// the last 30 bits of the preamble on
+				dstar_rx_bit(&rx, b ? -64 : 64, 64);
+		}
+		if (over == 0) {
+			CHECK(l.headers == 0 && l.slow_headers == 1 && rx.late_entries == 1 && l.ends == 1 && rx.known == -1,
+			      "first inverted over: %d headers %d slow %u late entries", l.headers, l.slow_headers,
+			      rx.late_entries);
+		} else {
+			CHECK(l.headers == 1 && l.ends == 2 && rx.headers_bad == 0, "second inverted over: %d headers", l.headers);
+		}
+	}
+}
+
 // The repeated header in the slow data runs for the whole over, between the message's superframes, and is the header
 // sent at the start, byte for byte: a receiver that missed the start (or joins late) has it within two superframes
 static void test_slow_header_whole_over(void)
@@ -784,6 +847,7 @@ int main(void)
 	test_end_place();
 	test_end_repeated();
 	test_end_in_data_place();
+	test_polarity_first();
 	test_slow_header_whole_over();
 	test_field_text();
 	test_header_errors();
