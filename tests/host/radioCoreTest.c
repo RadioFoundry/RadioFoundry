@@ -13813,6 +13813,44 @@ static void test_dstar_scan(void)
 	run(50);
 }
 #endif
+
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+// UR chosen in dual watch while the receiver is on the other channel: the request is the selected channel's, as PTT
+// is. It tunes the D-STAR channel first, so the choice is taken (not refused for the FM channel the receiver happened
+// to be on) and the next transmission sends it
+static void test_dstar_dual(void)
+{
+	const ui_dual_ref_t a = { false, 0, 2 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	const radio_dstar_view_t *v = &sm.view.dstar;
+
+	setup_codeplug();
+	kv_t3_clear();
+	dstar_station("N0CALL", "", "");
+	dstar_chan_add(3, "DV simplex", 446100000, "", "", "", 0);
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	aud.feed = true;
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL && sm.dual_sel == 0);
+	for (int i = 0; i < 400 && sm.view.channel_number != 1; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 1 && sm.view.ch.mode == RADIO_MODE_FM);
+	radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_DSTAR);
+	CHECK(v->ur_mode == RDSTAR_UR_ECHO && memcmp(dsends()->ur, "       E", 9) == 0 && sm.view.temporary);
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(400);
+	CHECK(hw.tx_hz == 446100000 && memcmp(dfar_heard.call.h.ur, "       E", DSTAR_CALL_LEN) == 0);
+	CHECK(sm.view.scan == SCAN_DUAL);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	dfar_stop();
+	aud.feed = false;
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
 #endif	// CONFIG_DSTAR
 
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)
@@ -16686,6 +16724,9 @@ int main(void)
 	test_air_retry(RADIO_MODE_DSTAR);
 #if CONFIG_SCAN
 	test_dstar_scan();
+#endif
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	test_dstar_dual();
 #endif
 #endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)

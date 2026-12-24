@@ -424,7 +424,8 @@ standard.
 ## 6. UR and gateway commands
 
 UR is D-STAR's talk target. `radio_req_dstar_ur(mode, ref)` sets it from the radio (`radio_dstar_ur_t`), on a D-STAR
-channel only. Nothing here writes the codeplug.
+channel only. In dual watch that channel is the selected one, which the receiver tunes first when it is on the other
+([radio-features.md](radio-features.md), dual watch). Nothing here writes the codeplug.
 
 | Mode | UR | Lifetime |
 |---|---|---|

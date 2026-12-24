@@ -9804,6 +9804,7 @@ static const uint8_t req_flags[RREQ_COUNT] = {
 	[RREQ_DMR_CALL_BACK] = RQ_SELECTED,
 	[RREQ_DMR_TARGET_CLEAR] = RQ_SELECTED,
 	[RREQ_DMR_HEAR_ALL] = RQ_SELECTED,
+	[RREQ_DSTAR_UR] = RQ_SELECTED,
 };
 
 // --- The requests' own work (radio_sm_request). busy: transmitting, a hotspot or the air bench has the radio ---
@@ -10440,8 +10441,9 @@ static void nxdn_set_request(radio_sm_t *sm, uint32_t now_ms)
 #endif
 
 #if CONFIG_DSTAR
-// UR for the next transmission or for now, or the routing for now (radio_req_dstar_ur): on a D-STAR channel only. The
-// text's eight characters ride in the request's two words, seven bits each
+// UR for the next transmission or for now, or the routing for now (radio_req_dstar_ur): on a D-STAR channel only, in
+// dual watch the selected one (RQ_SELECTED has tuned it). The text's eight characters ride in the request's two words,
+// seven bits each
 static void dstar_ur_request(radio_sm_t *sm, const radio_req_t *req)
 {
 	uint32_t a = (uint32_t)req->arg;
