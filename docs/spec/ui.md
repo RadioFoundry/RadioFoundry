@@ -467,7 +467,8 @@ when the text changes). The mode word is `DV`, the kind's short name ([dstar-cod
 A D-STAR caller is not in Recent. Task flows:
 [task-flows.md](../ux/task-flows.md) 28. Flows in `uiFlowTest` ("D ...", and the "S" and "E" ones that name D-STAR);
 the gallery's `home_dstar*`, `rx_dstar`, `tx_dstar*`, `dstar`, `dstar_link_entry`, `my_radio_dstar`,
-`channel_dstar`; the simulator's `dstar` (the radio runs D-STAR), `dstarch[:rpt|:nocall|:novoice]` (the channel is a
+`channel_dstar` (in a `uiSim` built with `CONFIG_DSTAR`; the committed gallery is the default build's and has
+none of them); the simulator's `largetext:on|off`, `dstar` (the radio runs D-STAR), `dstarch[:rpt|:nocall|:novoice]` (the channel is a
 stored D-STAR one), `dstarrx:CALL,SUFFIX,UR,MESSAGE` and `dstarend` tokens.
 
 ## 3. Key meanings
