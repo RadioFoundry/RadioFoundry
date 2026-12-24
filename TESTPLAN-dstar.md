@@ -260,3 +260,25 @@ off, DMR and YSF off (backups `/etc/mmdvmhost.pre-dstar`, `/etc/ircddbgateway.pr
   -47 dBm through the transmission. No end line or BER: a duplex hotspot drops a header that does not name it.
 - Not yet run: BER, echo, info, link, receive, late entry, the bench (Pluto) tests, the DM-32UV (battery flat).
 - Left on the radio: the station record (MY KM4BA, RF, "RadioFoundry test"); it was empty before.
+
+### 2026-12-24 01:30-01:42 UTC, DB25-D on pipod4, image b8cb27d08 (install sha256 a61c0d65...f0be), dummy load, L--
+
+- Flash: `stub/db25d_update.sh`, 207 sectors written, verified by CRC, 53 s; `git=b8cb27d0`.
+- HIL without the bench, `--radio-port /dev/ttyUSB1`: 4 passed, 7 skipped (opt-in). The first run failed 2 on a
+  test-file mistake (the context manager decorator moved off `dstar_for_now`), fixed in the next commit.
+- md380 builds with D-STAR on (YSF off there): flash 635196, RAM 106696, no warnings. Not flashed.
+- Echo keys, VFO 443.700 / 448.700, `dstar rpt "KM4BA  B" "KM4BA  G"`, `dstar ur echo`, hotspot unlinked; 3, 4, 5,
+  6, 8, 10 s, each twice. Hotspot: 12 of 12 `received RF end of transmission from KM4BA /RF to E`, BER 0.0 %,
+  RSSI -47 dBm, durations 2.8 to 9.8 s; no "lost" line. `tx_syms mod 144` per key: 91, 139, 91, 139, 43, 139, then
+  43, 139, 91, 43, 91, 139 (139 was the remainder that lost its end before the padding, 5 of 5 clean now).
+  `tx_syms` equals a whole transmission of the frames sent in all 12.
+- Radio over the 12 keys: `headers_bad` 0, `sync_misses` 0, `losts` 0, `gaps` 0, `tx_underruns` 0, `tx_failed` 0,
+  `voice_tx_dropped` 0, `voice_underruns` 0. Each echo came back whole (frames received = frames sent + the
+  hotspot's 20-frame acknowledgment).
+- `voice_tx_encoded - voice_tx_frames` is 11 to 13 per key. That includes the frames skipped at the start, which the
+  view does not show yet, so the backlog left at release is not measured.
+- Seen: `late_entries` +1 and a third end on both 5 s keys and both 10 s keys, and on one 3 s key (with one header
+  fewer): a few frames taken as a late entry between the key and the acknowledgment. Not explained yet (the
+  radio's own tail from the duplex hotspot, or the acknowledgment's header missed).
+- `voice_bad` and `voice_bit_errors` are not counted in this image (2400 mode), so their zeros mean nothing.
+- Left: radio back on its stored channel (`radio vfo off`, 446.075, DMR). Hotspot untouched, nothing restarted.
