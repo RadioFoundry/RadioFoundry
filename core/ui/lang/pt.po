@@ -5193,6 +5193,11 @@ msgid "Hotspot on"
 msgstr "Hotspot ligado"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_DUAL_WATCH_ON"
+msgid "Dual watch on"
+msgstr "Escuta dupla ligada"
+
+#: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
 msgid "Other satellite"
 msgstr "Outro satélite"

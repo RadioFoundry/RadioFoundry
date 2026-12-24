@@ -185,6 +185,8 @@ static const char *satellite_refusal(const radio_satellite_tracking_view_t *sate
 		return TR(SATELLITE_STATE_SCAN_ON, "Scan on");
 	case SATELLITE_TRACKING_HOTSPOT_ON:
 		return TR(SATELLITE_STATE_HOTSPOT_ON, "Hotspot on");
+	case SATELLITE_TRACKING_DUAL_WATCH_ON:
+		return TR(SATELLITE_STATE_DUAL_WATCH_ON, "Dual watch on");
 	default:
 		return NULL;
 	}

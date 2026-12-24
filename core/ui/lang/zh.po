@@ -5195,6 +5195,11 @@ msgid "Hotspot on"
 msgstr "热点开启"
 
 #: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_DUAL_WATCH_ON"
+msgid "Dual watch on"
+msgstr "双守候开"
+
+#: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"
 msgid "Other satellite"
 msgstr "其他卫星"
