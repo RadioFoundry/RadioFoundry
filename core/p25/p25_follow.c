@@ -337,6 +337,7 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 	f->home = f->good == 0xFF;
 	f->t_good = now;
 	f->acc.t_cc = now;
+	f->acc.reg_cc = false;
 	f->acc.heard = true;
 	if (f->view.reg == P25_REG_NO_TX)
 		reg_again(f);	// this one may have an inbound frequency
@@ -641,8 +642,10 @@ static void acc_send(p25_follow_t *f, uint32_t now)
 		count8(&f->view.req_tx);
 	a->sent = true;
 	a->t_sent = now;
-	if (a->pend == P25_ISP_U_REG_REQ)
+	if (a->pend == P25_ISP_U_REG_REQ) {
 		a->t_reg = REG_TICKS(now);
+		a->reg_cc = true;
+	}
 }
 
 // The block in hand got no answer after its last send
@@ -663,8 +666,7 @@ static void acc_no_answer(p25_follow_t *f, uint32_t now)
 // A control channel just taken (a roam) gets one at once; site changes on the one held wait
 static bool reg_spaced(const p25_follow_acc_t *a, uint32_t now)
 {
-	return (uint16_t)(REG_TICKS(now) - a->t_reg) > REG_TICKS(P25_ACC_RETRY_MS) ||
-	       (int16_t)(a->t_reg - REG_TICKS(a->t_cc)) < 0;
+	return !a->reg_cc || (uint16_t)(REG_TICKS(now) - a->t_reg) > REG_TICKS(P25_ACC_RETRY_MS);
 }
 
 // On the control channel held, every tick: registration when due, the block in hand sent, resent or given up
@@ -1080,7 +1082,6 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	}
 	f->acc.pend = NO_OP;
 	f->acc.backoff = P25_ACC_RETRY_MS;
-	f->acc.t_reg = (uint16_t)(REG_TICKS(now) - REG_TICKS(P25_ACC_RETRY_MS) - 1u);
 	f->acc.rng = (cfg->unit_id * 2654435761u) ^ now ^ 0x5A5A5A5Au;
 	if (!f->acc.rng)
 		f->acc.rng = 1;

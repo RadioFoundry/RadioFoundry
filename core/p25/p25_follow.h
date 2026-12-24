@@ -217,6 +217,7 @@ typedef struct {
 	bool site_heard : 1;	// the site's identity heard on the control channel held
 	bool busy : 1;		// the last outbound status symbol said the inbound channel is busy
 	bool ptt : 1;		// PTT is held
+	bool reg_cc : 1;	// a registration request went on the control channel held
 	bool blocked : 1;		// a blocked system heard or programmed: silent until p25_follow_begin
 	uint16_t talk_ch;	// our granted channel
 	uint16_t cc_chan;	// the control channel's own number, from its broadcasts
