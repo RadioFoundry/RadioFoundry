@@ -1075,6 +1075,24 @@ static void test_pcm_late(void)
 	hrc7000_air_close(A, true);
 	CHECK(dmr_set_up());
 
+	// One interrupt served late, up to a whole half: the call goes on, timed from when that one was due
+	for (unsigned late = 10000; late < 32000; late += 7000) {
+		setup();
+		CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+		for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c[j]));
+		CHECK(hrc7000_air_tx_begin(A));
+		for (unsigned i = 0; i < 5; i++) pcm_request(1 + (i & 1u), true);
+		now += late;
+		pcm_request(2, true);
+		now -= late;
+		CHECK(rf_state && hrc7000_air_tx_active(A) && A->st.stalls == 0);
+		halves = 0;
+		for (; halves < 16 && hrc7000_air_tx_active(A); halves++) pcm_request(1 + (halves & 1u), true);
+		CHECK(halves < 16 && count_ev(AIR_EV_TX_DONE) == 1 && A->st.stalls == 0 && A->st.tx_underruns == 0);
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up());
+	}
+
 	// Another task ends the transmission while the modem task is filling a half: the receive copy leaves the memory
 	// alone until it is out, and the receiver starts over after it
 	setup();

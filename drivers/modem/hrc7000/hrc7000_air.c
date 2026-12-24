@@ -429,16 +429,24 @@ static PCM_ISR void pcm_tick(hrc7000_air_t *a, uint32_t t)
 {
 	hrc7000_air_pcm_t *p = &a->buf->pcm;
 	uint8_t sw = (uint8_t)(r(a, C7_FM_ADDR_SW) & 3u);
-	uint32_t halves = a->tick_any ? (t - a->t_tick + PCM_HALF_US / 2u) / PCM_HALF_US : 0;
+	uint32_t since = t - a->t_tick, at = t;
+	uint32_t halves = a->tick_any ? (since + PCM_HALF_US / 2u) / PCM_HALF_US : 0;
+	bool named = sw == 1u || sw == 2u;
+	if (a->tick_any && named && halves != 0 && ((halves & 1u) != 0) != (sw != p->last) &&
+	    since - (halves - 1u) * PCM_HALF_US < PCM_HALF_US) {
+		// Served late past the rounding (never early): the half named settles the count, and the next is timed from
+		// when this one was due
+		halves--;
+		at = a->t_tick + halves * PCM_HALF_US;
+	}
 
 	if (a->tick_any && halves == 0) {
 		return;		// the same half's interrupt again
 	}
-	bool named = sw == 1u || sw == 2u;
 	bool in_turn = named && a->tick_any && ((halves & 1u) != 0) == (sw != p->last);
 	if (!a->pa && (!in_turn || halves != 1u)) {
 		a->tick_any = named;	// the first one can be the chip's initial request: the key waits for the next in turn
-		a->t_tick = t;
+		a->t_tick = at;
 		p->last = sw;
 		return;
 	}
@@ -448,7 +456,7 @@ static PCM_ISR void pcm_tick(hrc7000_air_t *a, uint32_t t)
 		tx_stop(a, t, true);
 		return;
 	}
-	a->t_tick = t;
+	a->t_tick = at;
 	p->last = sw;
 	if (p->drain != 0 && --p->drain == 0) {
 		tx_stop(a, t, true);

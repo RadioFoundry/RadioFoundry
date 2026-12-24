@@ -1220,6 +1220,7 @@ engine, YSF the physical layer, whose pulse is its own, and any profile the boar
 | Key | The first interrupt can be the chip's initial request. The RF is keyed at the first one 32 ms after another with the other half named. One idle half goes out before the first chunk |
 | Fill | The interrupt writes silence into the free half and the modem task fills it from the queue. An empty queue sends the profile's idle symbols and counts an underrun |
 | Late task | A half the task did not fill in its 32 ms goes out as silence and counts an underrun. The call goes on with the next symbol: a busy moment costs one half, not the call |
+| Late interrupt | The halves since the last interrupt come from its time, rounded to 32 ms. Interrupts are never early, so when that count disagrees with the half named and one less fits within a half of lateness, one less counts, and the next is timed from when this one was due: an interrupt served up to 32 ms late keeps the call |
 | End | After the last symbol the filter runs out and the last half plays to its end, then the RF off, the registers back and the copy set up again |
 | Watchdog | No interrupt for 128 ms, or the wrong half named, while on air; no key 160 ms after `tx_begin`. The transmission ends as `tx_abort` does |
 
