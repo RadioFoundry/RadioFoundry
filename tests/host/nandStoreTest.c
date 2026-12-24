@@ -81,8 +81,15 @@ void watchdog_kick(uint32_t now_ms)
 #define SECTORS		16u
 #define EXT		(8u * NAND_SECTORS_SECTOR)	// the ID database's range sits after the sector layer's first 8 sectors
 
+// How block 0 reads: as it is, not at all, with ECC errors (spi_nand_read_any passes the data on), or its table's
+// marks and count only
+enum { B0_OK, B0_DEAD, B0_ECC, B0_NO_ENTRIES };
+
+static bool tolerant;			// inside spi_nand_read_any
+
 static struct {
 	bool present;
+	uint8_t block0;
 	uint8_t data[BLOCKS * PPB][RAW];
 	bool programmed[BLOCKS * PPB];
 	unsigned unlocked;		// accesses without the mutex
@@ -93,6 +100,7 @@ static void chip_create(void)
 {
 	memset(&chip, 0, sizeof(chip));
 	chip.present = true;
+	chip.block0 = B0_OK;
 	memset(chip.data, 0xFF, sizeof(chip.data));
 }
 
@@ -133,6 +141,10 @@ bool spi_nand_read_page(spi_nand_t *n, uint32_t page, uint16_t column, void *buf
 	if (page >= BLOCKS * PPB || column + len > RAW) {
 		return false;
 	}
+	if (page < PPB && (chip.block0 == B0_DEAD || (chip.block0 == B0_ECC && !tolerant) ||
+			   (chip.block0 == B0_NO_ENTRIES && column % 0x400u < 0x1F4u))) {
+		return false;
+	}
 	memcpy(buf, &chip.data[page][column], len);
 	return true;
 }
@@ -157,7 +169,10 @@ bool spi_nand_read_any(spi_nand_t *n, uint32_t addr, void *buf, uint32_t len, ui
 	if (ecc_failed != NULL) {
 		*ecc_failed = 0;
 	}
-	return spi_nand_read(n, addr, buf, len);
+	tolerant = true;
+	bool ok = spi_nand_read(n, addr, buf, len);
+	tolerant = false;
+	return ok;
 }
 
 bool spi_nand_block_bad(spi_nand_t *n, uint32_t block, bool *bad)
@@ -437,6 +452,74 @@ static void test_bbt(void)
 	CHECK(depth == 0 && chip.unlocked == 0);
 }
 
+// Refused: nothing mounted, every call fails, no block of any range vouched for, and the chip as it was
+static void expect_bbt_refused(const char *what)
+{
+	static uint8_t before[BLOCKS * PPB][RAW];
+	bool bad = false;
+	memcpy(before, chip.data, sizeof(before));
+	int was = failures;
+	CHECK(!nand_store_mount() && nand_store_flash.size == 0);
+	CHECK(!nand_store_flash.read(0, b, 16) && !nand_store_flash.write(0, a, 16));
+	CHECK(!nand_store_flash.replace(0, a) && !nand_store_flash.replace(EXT, a));
+	CHECK(!nand_store_dev_block_bad(&span, 0, &bad));
+	uint16_t m[2];
+	uint8_t f[SPAN_BLOCKS];
+	nand_blocks_t nb = { .dev = &span_dev, .blocks = 2, .map = m, .flags = f };
+	(void)nand_blocks_mount(&nb);		// a range of the board's own: nothing written there either
+	CHECK(!nand_blocks_write(&nb, 0, a, NAND_SECTORS_SECTOR));
+	CHECK(memcmp(before, chip.data, sizeof(before)) == 0);
+	if (failures != was) {
+		printf("  the table: %s\n", what);
+	}
+}
+
+// A table on the chip that can't be read: a block it lists could be in any range, so the storage doesn't mount until
+// it can. A chip with no table mounts, and so does a board that doesn't name one
+static void test_bbt_unreadable(void)
+{
+	chip_create();
+	uint8_t *t = chip.data[0];
+	t[0x1F4] = 0x55;
+	t[0x1F6] = 1;
+	t[0] = 11;				// table block 11 (chip blocks 22-23, in the span)
+	t[0x0FA] = 12;
+	cfg.bbt = true;
+	CHECK(mount());
+	fill(a, NAND_SECTORS_SECTOR, 7);
+	CHECK(nand_store_flash.replace(0, a));
+
+	// A start with a block 0 that can't give the table: refused each time
+	CHECK(nand_store_init(&cfg));		// forgets the table found
+	chip.block0 = B0_DEAD;
+	expect_bbt_refused("block 0 doesn't answer");
+	chip.block0 = B0_NO_ENTRIES;
+	expect_bbt_refused("its mark reads, its entries don't");
+	chip.block0 = B0_OK;
+	t[0x1F6] = 0xFF;
+	expect_bbt_refused("a corrupt entry count");
+	t[0x1F6] = 1;
+
+	// Readable again: the next mount takes it, with what was stored
+	CHECK(nand_store_mount());
+	CHECK(nand_store_flash.read(0, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+
+	// No mark, but the page has an ECC error: that could be a damaged mark, so it doesn't say there is no table
+	chip_create();
+	CHECK(nand_store_init(&cfg));
+	chip.block0 = B0_ECC;
+	expect_bbt_refused("an unmarked first copy with an ECC error");
+	chip.block0 = B0_OK;
+	CHECK(nand_store_mount());		// read clean and unmarked: no table
+
+	cfg.bbt = false;
+	chip_create();
+	chip.block0 = B0_DEAD;
+	CHECK(mount());
+	chip.block0 = B0_OK;
+	CHECK(depth == 0 && chip.unlocked == 0 && chip.outside == 0);
+}
+
 static void test_no_chip(void)
 {
 	// Nothing answers: no mount, nothing stored, every call refused
@@ -470,6 +553,7 @@ int main(void)
 	test_ext_fallback();
 	test_span();
 	test_bbt();
+	test_bbt_unreadable();
 	test_no_chip();
 	test_sector_blocks_too_many();
 	printf("nandStoreTest: %s\n", failures == 0 ? "PASSED" : "FAILED");
