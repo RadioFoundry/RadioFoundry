@@ -139,6 +139,7 @@ range.
 
 Your radio answers radio checks from others while **Settings > Connections > Answer radio checks** is on, the default.
 An answer is a short transmission the radio makes without you pressing PTT; turn the setting off if you don't want that.
+The radio limits how much it answers: after several requests in a short time, some get no answer.
 
 Radio checks work both ways with commercial DMR portables. Radio checks between a newer and an older RadioFoundry
 build get no answer until both radios are updated.
@@ -151,5 +152,6 @@ off. The screen shows the registration: Registering, Registered, Refused or No a
 codeplug, so the [Codeplug Editor](04-programming.md) can set it too.
 
 LRRP answers location requests from a dispatcher. A radio without GPS ([Radio reference](23-radios.md)) answers "no
-fix". Periodic reports go 30 s to 1 day apart, whatever the dispatcher asks. **Settings > Location > Answer GPS
+fix". Periodic reports go 30 s to 1 day apart, whatever the dispatcher asks. They go out only on the channel the request came
+in on, pause while the radio is on another channel, and end after 7 days unless the dispatcher asks again. **Settings > Location > Answer GPS
 requests** turns the answers off.
