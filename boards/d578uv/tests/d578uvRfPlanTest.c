@@ -4,7 +4,9 @@
 // either side and its VCO sub-band at the radio's limits; the PA5 trims' tables from the factory defaults, and
 // lookups worked out apart from the code, rising and falling tables, at the cells' edges and outside the bands
 #include <stdio.h>
+#include <string.h>
 #include "rf_plan.h"
+#include "model_line.h"
 
 static int failures;
 
@@ -143,8 +145,125 @@ static void test_pa_220(void)
 	CHECK(!pa_220_calibrated(zero, zero));
 }
 
+static d578uv_model_t find(const char *text, uint32_t n, char name[D578UV_NAME_MAX])
+{
+	return d578uv_model_find((const uint8_t *)text, n, name);
+}
+
+static void test_model(void)
+{
+	char name[D578UV_NAME_MAX];
+	// The four names, among the words around them
+	static const char std[] = "UPDATE\0END\0D578UV\0V100", std_a[] = "END\0D578UVA\0V100";
+	static const char plus[] = "END\0D578UV2\0V100", plus_a[] = "END\000578UV2A\0V100";
+	CHECK(find(std, sizeof(std), name) == D578UV_MODEL_STANDARD && !strcmp(name, "D578UV"));
+	CHECK(find(std_a, sizeof(std_a), name) == D578UV_MODEL_STANDARD && !strcmp(name, "D578UVA"));
+	CHECK(find(plus, sizeof(plus), name) == D578UV_MODEL_PLUS && !strcmp(name, "D578UV2"));
+	CHECK(find(plus_a, sizeof(plus_a), name) == D578UV_MODEL_PLUS && !strcmp(name, "578UV2A"));
+	// The name run straight into its version, as an AT32 PLUS's update mode has it (read on one radio)
+	static const char plus_av[] = "END\000578UV2AV100\0NEWEROM", std_av[] = "END\000578UVAV100\0";
+	CHECK(find(plus_av, sizeof(plus_av), name) == D578UV_MODEL_PLUS && !strcmp(name, "578UV2A"));
+	CHECK(find(std_av, sizeof(std_av), name) == D578UV_MODEL_STANDARD && !strcmp(name, "578UVA"));
+	static const char std_dav[] = "END\0D578UVAV100\0";	// the standard AT32 models' name (the update mode answers D578UVA)
+	CHECK(find(std_dav, sizeof(std_dav), name) == D578UV_MODEL_STANDARD && !strcmp(name, "D578UVA"));
+	CHECK(find("D578UVV", 7, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("D578UVVX\0", 9, name) == D578UV_MODEL_UNKNOWN);
+	// None: erased flash, a longer word, a name cut off by the end
+	static const uint8_t erased[16] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+	CHECK(d578uv_model_find(erased, sizeof(erased), name) == D578UV_MODEL_UNKNOWN && name[0] == '\0');
+	CHECK(find("D578UV3\0", 9, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("D578UV2", 7, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("D578UV", 6, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("", 0, name) == D578UV_MODEL_UNKNOWN);
+	// Text that only ends like a name: none, and the real name after it still counts
+	CHECK(find("AT-D578UV\0", 11, name) == D578UV_MODEL_UNKNOWN && name[0] == '\0');
+	CHECK(find("AT D578UV\0", 11, name) == D578UV_MODEL_UNKNOWN);
+	CHECK(find("XD578UV2\0", 10, name) == D578UV_MODEL_UNKNOWN && find("AT578UV2A\0", 11, name) == D578UV_MODEL_UNKNOWN);
+	static const char after[] = "AT-D578UV\0END\0D578UV2\0V100";
+	CHECK(find(after, sizeof(after), name) == D578UV_MODEL_PLUS && !strcmp(name, "D578UV2"));
+	// Names of both models, either order: none; two of one model: the first
+	static const char both[] = "D578UV\0D578UV2\0", both_r[] = "\000578UV2AV100\0D578UVA\0", same[] = "D578UV2\000578UV2A\0";
+	CHECK(find(both, sizeof(both), name) == D578UV_MODEL_UNKNOWN && !strcmp(name, "??"));
+	CHECK(find(both_r, sizeof(both_r), name) == D578UV_MODEL_UNKNOWN && !strcmp(name, "??"));
+	CHECK(find(same, sizeof(same), name) == D578UV_MODEL_PLUS && !strcmp(name, "D578UV2"));
+	// A longer word first, then the name
+	CHECK(find("D578UVX\0D578UV2\0", 17, name) == D578UV_MODEL_PLUS);
+}
+
+// Every model by transceiver and LO class: { model, transceiver wx, LO wx, revision 3, side A, side B }
+static void test_if(void)
+{
+	static const struct {
+		d578uv_model_t model;
+		bool trx, lo, rev3;
+		uint32_t a, b;
+	} t[] = {
+		{ D578UV_MODEL_PLUS, false, false, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_PLUS, false, true, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_PLUS, true, true, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_PLUS, true, true, true, 49950000u, 49650000u },
+		{ D578UV_MODEL_STANDARD, false, false, false, 38850000u, 38550000u },
+		{ D578UV_MODEL_STANDARD, false, true, false, 38850000u, 38550000u },
+		{ D578UV_MODEL_STANDARD, true, true, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_STANDARD, true, false, true, 49950000u, 49650000u },
+		// No name: by the RF chips' classes
+		{ D578UV_MODEL_UNKNOWN, false, false, false, 38850000u, 38550000u },
+		{ D578UV_MODEL_UNKNOWN, false, true, false, 49950000u, 46350000u },
+		{ D578UV_MODEL_UNKNOWN, true, true, true, 49950000u, 49650000u },
+	};
+	for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		d578uv_model_t m = side_model(t[i].model, t[i].trx, t[i].lo);
+		CHECK(rx_if_hz(m, 0, t[i].trx, t[i].rev3) == t[i].a);
+		CHECK(rx_if_hz(m, 1, t[i].trx, t[i].rev3) == t[i].b);
+		// A QA4818N's values go with its IF: sub-band 6 and 0x29AA on side A at 49.95 MHz, else 7 and 0x26AC
+		if (!t[i].trx) {
+			d578uv_qa_set_t q = qa_set(m, 0, 446000000u, true);
+			bool high = t[i].a == IF_A_HIGH_HZ;
+			CHECK(q.if_subband == (high ? 6 : 7) && q.r49 == (high ? 0x29AA : 0x26AC));
+		}
+	}
+	// A revision 3 reading without a WX4818N on the side (a stale or bus value) changes nothing
+	CHECK(rx_if_hz(D578UV_MODEL_PLUS, 1, false, true) == 46350000u);
+}
+
+static void test_qa_set(void)
+{
+	static const d578uv_model_t others[] = { D578UV_MODEL_UNKNOWN, D578UV_MODEL_STANDARD };
+	for (unsigned i = 0; i < 4u; i++) {
+		d578uv_qa_set_t s = qa_set(others[i & 1u], (uint8_t)(i >> 1), 446000000u, i & 1u);
+		CHECK(s.r49 == 0x26AC && s.r13 == 0x0396 && s.r13_digital == 0x0375 && s.if_subband == 7);
+	}
+	d578uv_qa_set_t a = qa_set(D578UV_MODEL_PLUS, 0, 446000000u, false), b = qa_set(D578UV_MODEL_PLUS, 1, 446000000u, false);
+	CHECK(a.r49 == 0x29AA && a.r13 == 0x0396 && a.r13_digital == 0x0375 && a.if_subband == 6);
+	CHECK(b.r49 == 0x29AA && b.if_subband == 7);
+	// The AT32's 0x13, split at 400 MHz on an analog channel
+	a = qa_set(D578UV_MODEL_PLUS, 0, 399999999u, true);
+	b = qa_set(D578UV_MODEL_PLUS, 1, 400000000u, true);
+	CHECK(a.r13 == 0x0396 && a.r13_digital == 0x0376 && a.if_subband == 6);
+	CHECK(b.r13 == 0x0376 && b.r13_digital == 0x0376 && b.if_subband == 7);
+}
+
+static void test_model_line(void)
+{
+	char b[D578UV_MODEL_LINE_MAX];
+	d578uv_model_text(b, sizeof(b), "578UV2A", IF_A_HIGH_HZ, IF_B_HIGH_HZ);
+	CHECK(!strcmp(b, "578UV2A IF 49.95/46.35"));
+	d578uv_model_text(b, sizeof(b), "", IF_A_HZ, IF_B_HZ);
+	CHECK(!strcmp(b, "? IF 38.85/38.55"));
+	// The longest name with every IF there is: nothing cut, and room for the longest name there can be
+	d578uv_model_text(b, sizeof(b), "D578UVA", IF_A_HIGH_HZ, IF_B_REV3_HZ);
+	CHECK(!strcmp(b, "D578UVA IF 49.95/49.65"));
+	CHECK(sizeof("D578UVA") == D578UV_NAME_MAX && strlen(b) < sizeof(b));
+	d578uv_model_text(b, sizeof(b), "D578UVA", 49050000u, 46050000u);	// two decimals, a leading zero kept
+	CHECK(!strcmp(b, "D578UVA IF 49.05/46.05"));
+}
+
 int main(void)
 {
+	test_qa_set();
+	test_model_line();
+	test_model();
+	test_if();
 	test_pa_220();
 	test_am_lo();
 	test_mod_gain();

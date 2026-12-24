@@ -1533,11 +1533,6 @@ msgid "That is B: pick another"
 msgstr "Ese es B: elige otro"
 
 #: core/ui/ui_dual.c
-msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
-msgid "{Only one channel in this zone|One channel in zone}"
-msgstr "{Solo un canal en esta zona|Un canal en zona}"
-
-#: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_A_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: A has it|A has the other channel}"
 msgstr "{No hay otro canal: lo tiene A|A tiene el otro canal}"
@@ -1546,6 +1541,11 @@ msgstr "{No hay otro canal: lo tiene A|A tiene el otro canal}"
 msgctxt "DUAL_TOAST_B_HAS_OTHER_CHANNEL"
 msgid "{No other channel here: B has it|B has the other channel}"
 msgstr "{No hay otro canal: lo tiene B|B tiene el otro canal}"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ONE_CHANNEL_IN_ZONE"
+msgid "{Only one channel in this zone|One channel in zone}"
+msgstr "{Solo un canal en esta zona|Un canal en zona}"
 
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_TURN_ON_FIRST"
@@ -4904,8 +4904,8 @@ msgstr "Restablecer: no disponible"
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_ASK"
-msgid "Reset all settings to factory defaults? Channels stay. This can't be undone."
-msgstr "¿Restablecer todos los ajustes de fábrica? Los canales se mantienen. No se puede deshacer."
+msgid "Restore factory defaults? Channels stay. This can't be undone."
+msgstr "¿Ajustes de fábrica? Los canales quedan. No se puede deshacer."
 
 #: core/ui/ui_menus.c
 msgctxt "RESET_TITLE"
@@ -5009,8 +5009,8 @@ msgstr "Codeplug anterior en uso: edita de nuevo"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
-msgid "Another firmware's codeplug? Start new erases contacts, callsign and DMR ID. Back up first."
-msgstr "¿Codeplug de otro firmware? Crear nuevo borra contactos, indicativo e ID DMR. Haz antes una copia."
+msgid "Back up first. Start new erases contacts, callsign and DMR ID."
+msgstr "Haz antes una copia. Crear nuevo borra contactos e ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
@@ -5176,6 +5176,21 @@ msgstr "↑ en"
 msgctxt "SATELLITE_LABEL_SET"
 msgid "↓ in"
 msgstr "↓ en"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Sin frecuencias"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Escaneo activo"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot activo"
 
 #: core/ui/ui_satellite.c
 msgctxt "OTHER_SATELLITE_2"

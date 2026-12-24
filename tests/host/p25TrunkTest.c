@@ -407,7 +407,7 @@ static void h_tune(uint32_t hz, uint8_t what, uint32_t id, void *ctx)
 	tune_pending = true;
 }
 static void h_fallback(void *ctx) { (void)ctx; nfallback++; }
-static const p25_follow_hooks_t fhooks = { h_tune, h_fallback, NULL };
+static const p25_follow_hooks_t fhooks = { .tune = h_tune, .fallback = h_fallback };
 
 static void mk_net(uint8_t b[P25_TSBK_BYTES], uint32_t wacn, uint16_t sysid)
 {
@@ -1064,7 +1064,7 @@ static bool h_send(uint32_t hz, const uint8_t blk[P25_TSBK_BYTES], void *ctx)
 	}
 	return true;
 }
-static const p25_follow_hooks_t ahooks = { h_tune, NULL, h_send };
+static const p25_follow_hooks_t ahooks = { .tune = h_tune, .send = h_send };
 
 static p25_isp_t last_isp(void)
 {
@@ -2865,6 +2865,96 @@ static void testSysidBlocked(void)
 	cc_alive = false;
 }
 
+// A system with more control channels than one list holds (cfg.cc_more): 20 as 8, 8 and 4, tried in order, list after
+// list. Only the one at alive answers
+#define LIST_MAX	8
+#define LIST_ALL	20
+#define LIST_HZ(i)	(860000000u + (i) * 12500u)
+static p25_follow_cc_t list_cc[LIST_MAX];
+static p25_follow_cfg_t list_cfg;
+static unsigned list_loads;
+
+static void list_fill(uint8_t from)
+{
+	list_cfg.cc_list = from;
+	list_cfg.ncc = from + LIST_MAX > LIST_ALL ? LIST_ALL - from : LIST_MAX;
+	for (uint8_t i = 0; i < list_cfg.ncc; i++)
+		list_cc[i] = (p25_follow_cc_t){ .hz = LIST_HZ(from + i), .site = (uint8_t)((from + i) / 4) };
+}
+
+static void list_next(void *ctx)
+{
+	(void)ctx;
+	list_loads++;
+	list_fill(list_cfg.cc_list + LIST_MAX >= LIST_ALL ? 0 : (uint8_t)(list_cfg.cc_list + LIST_MAX));
+}
+
+// Until the state is st, at most max_ms: the time taken. A control channel at alive (0 none) sends its identity
+static uint32_t list_run(p25_follow_t *f, uint8_t st, uint32_t alive, uint32_t max_ms)
+{
+	uint8_t b[P25_TSBK_BYTES];
+	uint32_t t0 = now_ms;
+
+	mk_net(b, WACN, SYSID);
+	while (view(f).state != st && now_ms - t0 < max_ms) {
+		run_ms(f, 50);
+		if (!f->tuning && alive && view(f).cc_hz == alive)
+			p25_follow_tsbk(f, b, NAC, now_ms);
+	}
+	return now_ms - t0;
+}
+
+static void testManyControl(void)
+{
+	static p25_follow_t f;
+	p25_follow_hooks_t h = fhooks;
+	unsigned n;
+	uint32_t ms;
+
+	h.next_list = list_next;
+	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .cc = list_cc, .cc_more = true };
+	cc_alive = false;
+	for (unsigned k = 0; k < LIST_ALL; k++) {
+		list_fill(0);
+		ntunes = list_loads = 0;
+		p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+		ms = list_run(&f, P25_FOLLOW_CONTROL, LIST_HZ(k), 60000);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc_hz == LIST_HZ(k), "channel %u found: state %u", k, view(&f).state);
+		CHECK(view(&f).cc == k % LIST_MAX && list_cfg.cc_list == k / LIST_MAX * LIST_MAX && list_loads == k / LIST_MAX,
+		      "channel %u: cc %u list %u, %u loads", k, view(&f).cc, list_cfg.cc_list, list_loads);
+		CHECK(ntunes == k + 1 && ms < (k + 1) * (P25_FOLLOW_DWELL_MS + 100) + 200, "channel %u: %u tunes, %u ms", k, ntunes, ms);
+	}
+	// Held on the last, lost: its own list from that one on, the wait on the first, then the first lists to channel 10
+	n = ntunes;
+	list_run(&f, P25_FOLLOW_HUNT, 0, 10000);
+	CHECK(ntunes == n + 1 && tunes[n].hz == LIST_HZ(19), "lost: from the last good one, %u", tunes[n].hz);
+	list_run(&f, P25_FOLLOW_CONTROL, LIST_HZ(10), 60000);
+	CHECK(view(&f).cc_hz == LIST_HZ(10) && tunes[n + 4].hz == LIST_HZ(0) && ntunes == n + 4 + 1 + 11, "another site found: %u tunes",
+	      ntunes - n);
+	// Lost again, nothing answers: the rest of the lists and the wait, then passes over the whole system, no index of
+	// one list used in another
+	n = ntunes;
+	list_loads = 0;
+	list_run(&f, P25_FOLLOW_HUNT, 0, 10000);
+	run_ms(&f, 12 * P25_FOLLOW_DWELL_MS + 500);
+	CHECK(ntunes == n + 12 + 1 && list_loads == 2 && tunes[n].hz == LIST_HZ(10) && tunes[n + 12].hz == LIST_HZ(0),
+	      "its list and the last: %u tunes, %u loads, waits on %u", ntunes - n, list_loads, tunes[ntunes - 1].hz);
+	run_ms(&f, P25_FOLLOW_BACKOFF_MS - 700);
+	CHECK(ntunes == n + 13, "waiting");
+	n = ntunes;
+	run_ms(&f, 700);
+	CHECK(ntunes == n + 1 && tunes[n].hz == LIST_HZ(0), "the next pass");
+	run_ms(&f, LIST_ALL * P25_FOLLOW_DWELL_MS + 500);
+	CHECK(ntunes == n + LIST_ALL + 1 && list_loads == 5, "a pass is the whole system: %u tunes, %u loads", ntunes - n, list_loads);
+	for (unsigned k = 0; k < LIST_ALL; k++)
+		CHECK(tunes[n + k].hz == LIST_HZ(k), "pass: channel %u is %u", k, tunes[n + k].hz);
+	// The waits double from pass to pass over the lists
+	run_ms(&f, 2 * P25_FOLLOW_BACKOFF_MS + 500);
+	CHECK(ntunes > n + LIST_ALL + 1 && tunes[n + LIST_ALL + 1].at - tunes[n + LIST_ALL].at == 2 * P25_FOLLOW_BACKOFF_MS,
+	      "the second wait is longer: %u ms", tunes[n + LIST_ALL + 1].at - tunes[n + LIST_ALL].at);
+	p25_follow_end(&f);
+}
+
 int main(void)
 {
 	pulse_init();
@@ -2878,6 +2968,7 @@ int main(void)
 	testRegroup();
 	testFollowPhase2();
 	testFollowOptions();
+	testManyControl();
 	testAccess();
 	testAccessEarlyAnswers();
 	testAcceptBadCrc();

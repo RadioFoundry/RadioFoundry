@@ -661,6 +661,7 @@ source = ["tools/rfoundry/rfoundry"]
 # ── Bench ──
 
 [feature.bench_diag]
+source = ["core/p25/p25_pattern.c", "core/p25/p25_pattern.h"]
 switch = "BENCH_DIAG"
 spec = "docs/build-config.md"
 
