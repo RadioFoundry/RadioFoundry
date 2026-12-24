@@ -10,7 +10,7 @@ import { be32, concat, le32, sleep, u16be, u16le, u32le, toHex } from "./bytes.j
 import { wire, note, setCrash } from "../diag.js";
 import { VIEW_CRASH, crashLines } from "./crash.js";
 import { serialApi, usbSerialNeeded, UsbSerialPort } from "./usbserial.js";
-import { usbSerialChip, CABLE_FILTERS } from "./adapter.js";
+import { usbSerialChip, isRadioUsb, CABLE_FILTERS, SHORT_REPLY } from "./adapter.js";
 
 export { serialApi };
 
@@ -164,6 +164,9 @@ async function within(p, ms) {
 		clearTimeout(timer);
 	}
 }
+
+// Resolves when the stream (SerialStream, or a test's without arrived) gets bytes, or after a moment
+export const moreData = (s) => (s.arrived ? Promise.race([s.arrived(20), sleep(20)]) : sleep(1));
 
 const closing = new Map();	// port -> the close under way (SerialStream.close): an open waits for it
 
@@ -413,7 +416,7 @@ export class Link {
 			const r = test(this.s.buf);
 			if (r !== undefined) return r;
 			if (Date.now() > until) return undefined;
-			await sleep(2);
+			await moreData(this.s);
 		}
 	}
 
@@ -557,11 +560,13 @@ export class Link {
 		return false;
 	}
 
-	// READ_MEM (debuglink.md 3.10) in 1000-byte pieces: internal flash, the stock bootloader included
+	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
+
+	// READ_MEM (debuglink.md 3.10) in pieces of 1000 bytes, or short ones: internal flash, the bootloader included
 	async readMem(addr, size) {
-		const out = new Uint8Array(size);
+		const out = new Uint8Array(size), piece = this.ownUsb() ? SHORT_REPLY : 1000;
 		for (let done = 0; done < size;) {
-			const n = Math.min(1000, size - done);
+			const n = Math.min(piece, size - done);
 			const r = await this.request(CMD.READ_MEM, concat(le32(addr + done), new Uint8Array([n & 0xFF, n >> 8])));
 			if (r.length !== 4 + n || u32le(r, 0) !== addr + done) throw new LinkError(`READ_MEM answer does not match 0x${(addr + done).toString(16)}`);
 			out.set(r.subarray(4), done);
@@ -575,25 +580,61 @@ export class Link {
 	// R area addr len: the reply is "R" + length (BE) + data, or "-" when refused. A read changes nothing, so one
 	// that went unanswered or came back short is asked again, after the rest of a broken reply has drained. The waits
 	// grow: a radio busy for a few seconds (a memory chip erase) must not end a minute-long backup halfway
+	// On the radio's own USB port one long reply cut short is enough: from then on they are read in short ones. A reply
+	// names no address, so one that may still come for an earlier request has to be over before the next request
 	async cpsRead(area, addr, len, tries = 5) {
+		const long = len > SHORT_REPLY && this.ownUsb();
+		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries);
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
 			this.s.clear();
 			await this.s.write(concat(new Uint8Array([0x52, area]), be32(addr), new Uint8Array([len >> 8, len & 0xFF])));
 			const got = await this.waitFor((buf) => {
 				if (buf.length && buf[0] === 0x2D) return null;
-				if (buf.length >= 3 && buf[0] === 0x52 && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
+				if (buf.length >= 3 && buf[0] === 0x52 && u16be(buf, 1) <= len && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
 				return undefined;
 			});
+			const part = this.s.buf.length > 0;
 			this.s.clear();
 			wire(`R ${area} 0x${addr.toString(16)} ${len}: ${got === undefined ? "no answer" : got === null ? "refused" : `${got.length} bytes`}`);
 			if (got !== undefined) {
 				// a radio that went quiet and came back: the trail keeps it, for the report of a later failure
-				if (i) note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
+				if (i) {
+					note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
+					await this.quiet();	// the radio may answer the earlier tries too
+				}
 				return got;	// null: refused (out of range, not offered)
+			}
+			if (long && part) {	// no byte at all is a busy radio: asked again as it is
+				this.shortReplies = true;
+				await this.quiet();
+				return this.cpsReadShort(area, addr, len, tries);
 			}
 		}
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
+	}
+
+	// Waits until nothing has come for ms, limit at most
+	async quiet(ms = 300, limit = 10000) {
+		const until = Date.now() + limit;
+		do {
+			this.s.clear();
+			await sleep(ms);
+		} while (this.s.buf.length && Date.now() < until);
+		this.s.clear();
+	}
+
+	// cpsRead in replies of up to SHORT_REPLY bytes: what the radio gives, up to len; null when it refuses the first
+	async cpsReadShort(area, addr, len, tries) {
+		const parts = [];
+		for (let done = 0; done < len;) {
+			const got = await this.cpsRead(area, addr + done, Math.min(SHORT_REPLY, len - done), tries);
+			if (!got && !done) return null;
+			if (!got?.length) break;
+			parts.push(got);
+			done += got.length;
+		}
+		return concat(...parts);
 	}
 
 	// The memory chip's size in bytes from the CPS radio info (flashBytes), null when the radio doesn't say

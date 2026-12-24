@@ -33,6 +33,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include "hal_watchdog.h"
 
 #define LINK_BAUD		115200u
@@ -176,7 +177,7 @@ static bool dmr_send(const uint8_t *p, uint8_t len)
 void gd88_rx2_init(void)
 {
 	if (lock == NULL) {
-		lock = xSemaphoreCreateMutex();
+		lock = RTOS_MUTEX();
 	}
 #if CONFIG_DMR && GD88_TX && CONFIG_SFR
 	static const rx2_dmr_main_cfg_t dmr_cfg = { &hrc_dmr, dmr_send, gd88_dmr_split, gd88_dmr_listen };
@@ -191,7 +192,7 @@ void gd88_rx2_init(void)
 #endif
 	hrc_link_uart_init(UART3_BASE, IRQ_UART3, LINK_BAUD);
 	if (task == NULL) {
-		xTaskCreate(task_fn, "rx2", TASK_STACK, NULL, TASK_PRIORITY, &task);
+		RTOS_TASK(task_fn, "rx2", TASK_STACK, NULL, TASK_PRIORITY, &task);
 	}
 }
 

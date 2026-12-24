@@ -10,6 +10,7 @@
 #include "gps/gps_rx/gps_power.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #if CONFIG_GPS
 #include "position/position.h"
 #endif
@@ -26,7 +27,7 @@ static gps_baud_t hunt;
 static volatile bool present;
 static gps_power_t power;		// the probe, then the setting (gps_enable)
 static volatile uint32_t baud;
-static TaskHandle_t task;
+static TaskHandle_t task;		// set once: a task that deleted itself keeps its stack (app/rtos_static.h)
 
 void stm32_gps_irq(void)
 {
@@ -137,7 +138,6 @@ static void gps_task(void *arg)
 				if (cfg->absent != NULL) {
 					cfg->absent();
 				}
-				task = NULL;
 				vTaskDelete(NULL);
 				break;
 			default:
@@ -168,7 +168,7 @@ void stm32_gps_init(const stm32_gps_cfg_t *c)
 	gps_power_init(&power);
 	uart_on(true);
 	if (task == NULL) {
-		xTaskCreate(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
+		RTOS_TASK(gps_task, "gps", GPS_TASK_STACK, NULL, GPS_TASK_PRIORITY, &task);
 	}
 }
 
