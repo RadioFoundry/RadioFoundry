@@ -107,6 +107,8 @@ void radio_sm_request(radio_sm_t *m, const radio_req_t *req, uint32_t now_ms)
 {
 	if (req->type == RREQ_POWER) {
 		note('P');
+	} else if (req->type == RREQ_PTT) {
+		note('T');
 	}
 }
 void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t now_ms)
@@ -190,7 +192,18 @@ int main(void)
 	run(RADIO_POLL_MS);
 	CHECK(applied == 1 && applied_dim == 300);
 	CHECK(dim() == 100);
-	CHECK(waited == 0 && dropped() == lost);	// nothing was lost, so nobody waits and nothing is counted
+	CHECK(waited == pdMS_TO_TICKS(50) && dropped() == lost);	// nothing was lost, so nothing is counted
+
+	// A change that found no room, then a PTT once there is: the change is in force first (transmit inhibit)
+	start();
+	while (q_len < RADIO_QUEUE_LEN) {
+		radio_req_power(1);
+	}
+	send_dim(50);
+	q_len--;			// the radio task took one in
+	radio_req_ptt(true);
+	run(RADIO_POLL_MS);
+	CHECK(applied == 1 && applied_dim == 50 && strchr(order, 'S') != NULL && strchr(order, 'S') < strchr(order, 'T'));
 
 	// Two changes behind a full queue: both callers' fields, applied together
 	start();

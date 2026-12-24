@@ -70,6 +70,7 @@ static radio_settings_t shared_settings;	// the published copy, under view_lock
 // settings are the ones in force soon, so radio_get_settings answers with them. While taken lags sent, the radio task
 // has settings to take in: it looks on every pass, so a full request queue can't lose them
 static uint32_t settings_sent, settings_taken, settings_published;
+static volatile bool settings_unqueued;	// the last change found no room: taken in before the next request
 static radio_view_t shared_view;	// the published copy, under view_lock
 #if CONFIG_SATELLITE_TLE
 static radio_satellite_view_t shared_satellite_view;
@@ -336,6 +337,10 @@ static void radio_task(void *arg)
 		if (xQueueReceive(requests, &req, left > 0 ? (TickType_t)left : 0) == pdTRUE) {
 			do {
 				req_handled++;
+				if (settings_unqueued) {
+					settings_unqueued = false;
+					apply_pending_settings();	// sent before this request, which may be a PTT
+				}
 				if (req.type == RREQ_WAKE) {
 #if CONFIG_DMR
 					wake_posted = false;
@@ -1042,10 +1047,12 @@ void radio_set_settings(const radio_settings_t *s)
 	settings_sent++;
 	xSemaphoreGive(view_lock);
 	if (requests != NULL) {
-		// Keeps their place among the requests. Not send(): with no room nothing is lost, the task takes them in after
-		// the requests already waiting
+		// Keeps their place among the requests. Not send(): with no room nothing is lost, the task takes them in
+		// before the next request (transmit inhibit, then PTT, must stay in that order)
 		radio_req_t req = { .type = RREQ_SETTINGS };
-		(void)xQueueSend(requests, &req, 0);
+		if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
+			settings_unqueued = true;
+		}
 	}
 }
 
