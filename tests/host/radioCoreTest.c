@@ -13616,6 +13616,8 @@ static void test_dstar(void)
 	CHECK(radio_dstar_link_ok("ref1c") && radio_dstar_link_ok("REF030 C") && radio_dstar_link_ok("XRF757AL"));
 	CHECK(radio_dstar_link_ok("Q1RP  CL") && radio_dstar_link_ok("q1rp c"));
 	CHECK(!radio_dstar_link_ok("1234567") && !radio_dstar_link_ok("REF030") && !radio_dstar_link_ok(""));
+	// Too short for a name and a module: the page has no length test of its own
+	CHECK(!radio_dstar_link_ok("C") && !radio_dstar_link_ok(" C") && !radio_dstar_link_ok(NULL));
 	// A PTT the board refuses to key keeps the command: it never went on air
 	tx_fail = true;
 	req(RREQ_PTT, 1);

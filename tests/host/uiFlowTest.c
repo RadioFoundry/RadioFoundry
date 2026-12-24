@@ -1283,6 +1283,10 @@ static const flow_t flows[] = {
 	// No module letter: the radio would refuse it, so the page asks again and announces no command
 	{ "D link typed without its module", "dstarch", "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 ok",
 	  "toast=Type_the_reflector hides=Link:_press_PTT", 16, false },
+	// Too short for a name and a module, and nothing typed: the same rule refuses them, with no length test before it
+	{ "D link typed as one letter", "dstarch", "ctx 5 2 2 2 ok", "screen=dstar toast=Type_the_reflector", 6, false },
+	{ "D link with nothing typed", "dstarch", "ctx 5 ok", "screen=dstar toast=Type_the_reflector hides=Link:_press_PTT",
+	  3, false },
 	// A digit too many: the request carries seven characters, so the module letter is cut and the radio would refuse
 	// "REF0301". The page asks by the radio core's own rule (radio_dstar_link_ok), which a last-letter test would pass
 	{ "D link typed with a digit too many", "dstarch",

@@ -8,7 +8,6 @@
 // Settings > My radio (ui_menus.c)
 #include "config.h"
 #if CONFIG_DSTAR	// the whole file
-#include <string.h>
 #include "ui_nav.h"
 #include "fmt.h"
 #include "i18n.h"
@@ -76,15 +75,15 @@ static void ur_done(uint8_t mode, const char *ref, const char *toast)
 // The reflector and its module as typed ("REF030C"; with a space before the module or the closing L of the command
 // as it is written down, eight), in the text entry's own buffer. All of it goes to the request, which drops the
 // spaces and carries the first seven characters left: cut here to seven, "REF030 C" lost its module. Text the radio
-// would refuse (no module letter: "REF030") is asked for again here, not announced as a command that waits for PTT
+// would refuse (no module letter: "REF030") is asked for again here, not announced as a command that waits for PTT.
+// The radio core's rule is the only test: it refuses text too short for a name and a module, and the copy holds no
+// more than a field
 static void link_kept(void)
 {
 	char link_text[RADIO_DSTAR_CALL + 1];
 
 	str_copy(link_text, sizeof link_text, ui_menus_text_kept());
-	size_t n = strlen(link_text);
-
-	if (n < 2 || n > RADIO_DSTAR_CALL || !radio_dstar_link_ok(link_text)) {
+	if (!radio_dstar_link_ok(link_text)) {
 		ui_toast(TR(DSTAR_TOAST_LINK_FORMAT, "Type the reflector and module: REF030C"));
 		return;
 	}
