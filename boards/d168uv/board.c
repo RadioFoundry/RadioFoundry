@@ -48,7 +48,7 @@ static const char *const power_names[] = { "200mW", "1W", "2.5W", "5W" };
 // Keypad: digits, * and #, MENU confirms and EXIT goes back, Up and Down; PF1 and PF2 are the user's. Defaults as on the
 // other keypad radios: PF1 Monitor, PF2 A/B
 static const keymap_entry_t keymap[] = {
-	{ KEY_MENU, ACT_SELECT, ACT_QUICK, false, false, 0 },
+	{ KEY_MENU, ACT_SELECT, ACT_SELECT, false, false, 0 },
 	{ KEY_EXIT, ACT_BACK, ACT_BACK, false, false, 0 },
 	{ KEY_UP, ACT_NAV_UP, ACT_NAV_UP, false, true, 0 },
 	{ KEY_DOWN, ACT_NAV_DOWN, ACT_NAV_DOWN, false, true, 0 },
