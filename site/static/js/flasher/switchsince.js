@@ -46,15 +46,29 @@ const SINCE = [
 	[1797986058, "LANG_PT"],
 ];
 
+// A radio's variant (its id, and on: its switches today) as it was at gitTime. changes: what joined or left the board's
+// variants, newest first (radios.json switches.variants, board.toml)
+export function variantThen(id, on, changes, gitTime) {
+	const then = new Set(on);
+	for (const { at, ids, joined = [], left = [] } of changes || []) {
+		if (!(Number(gitTime) < at) || !ids.includes(id)) continue;
+		for (const n of joined) then.delete(n);
+		for (const n of left) then.add(n);
+	}
+	return [...then];
+}
+
 // Whether the table (or START_SINCE) says when a switch came
 export const hasTime = (name) => knownAt([name], Infinity).has(name);
 
-// The switches of names a build made at gitTime (VERSION git_time) knew; null when the build doesn't say its time
-export function knownAt(names, gitTime) {
+// The switches of names a build made at gitTime (VERSION git_time) knew; null when the build doesn't say its time.
+// late: the switches its board could have only later than they came into the tree, with the time (radios.json
+// switches.since, board.toml): off= never names one the board can't have, so it would read as on
+export function knownAt(names, gitTime, late = {}) {
 	const at = Number(gitTime) || 0;
 	if (!at) return null;
 	const had = new Set(SINCE.filter(([since]) => since <= at).flatMap(([, list]) => list.split(",")));
-	return new Set(names.filter((n) => had.has(n) || startKnownAt(n, at)));
+	return new Set(names.filter((n) => (had.has(n) || startKnownAt(n, at)) && at >= (late[n] ?? 0)));
 }
 
 // The switches features= named only later than they came into the tree, with the build time from which it does: missing
