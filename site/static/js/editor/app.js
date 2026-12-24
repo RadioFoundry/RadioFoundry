@@ -1125,9 +1125,10 @@ async function planWrite() {
 		};
 		summarize();
 		const body = [summary];
-		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep
+		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep. It shows what
+		// a write with it sends (kept): the radio's own values, with a field the user edited as edited
 		if (differs) {
-			const g = decodeGeneral(c.image.bytes), none = t("editor.keep_identity_none");
+			const g = decodeGeneral(kept.bytes), none = t("editor.keep_identity_none");
 			const box = h("input", { type: "checkbox", checked: keep, onchange: () => {
 				keep = box.checked;
 				keepPref(keep);
@@ -1135,11 +1136,11 @@ async function planWrite() {
 			} });
 			body.push(h("label", {}, box, " ", t("editor.keep_identity")),
 				h("p", { class: "small muted" }, t("editor.keep_identity_help", { name: g.radioName || none, id: g.dmrId || none })));
-			const own = unitIds(c.image.bytes), files = unitIds(file.bytes);
+			const own = unitIds(kept.bytes), files = unitIds(file.bytes);
 			if (unitsFull) body.push(h("p", { class: "small muted" }, t("editor.keep_identity_units_full")));
 			else if ([own, files].some((x) => x.P25 || x.NXDN)) {
 				// what the radio transmits: with no unit ID of its own, the DMR ID or the shared default
-				const sent = unitIdsSent(c.image.bytes, g.dmrId);
+				const sent = unitIdsSent(kept.bytes, g.dmrId);
 				const say = (u) => (u.from === "dmr" ? t("editor.keep_identity_from_dmr", { id: u.id }) : String(u.id || none));
 				body.push(h("p", { class: "small muted" }, t("editor.keep_identity_units", { p25: say(sent.P25), nxdn: say(sent.NXDN) })));
 				if (sent.NXDN.from === "default") body.push(h("p", { class: "small muted" }, t("editor.keep_identity_nxdn_shared", { id: sent.NXDN.id })));
