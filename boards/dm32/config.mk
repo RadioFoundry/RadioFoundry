@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # DM-32UV feature defaults (config/features.mk lists them all). 880 KB of code space before the codec slot, so RAM is
-# the limit: 211,456 B below the codec's RAM window (boards/dm32/memory.ld, docs/spec/hardware-dm32.md 17.1), the
-# RTOS heap's 33 KB among them (freertos_board.h). Every feature the radio has hardware and glue for is on, and the
-# image (P25, P25 trunking and NXDN among them) keeps about 920 B of it free: a feature that needs more RAM cuts some first, or shrinks the heap if
-# tasks.heap_min_free shows room (tests/hil/test_task_stacks.py). The codec's encoder and decoder share one state block
+# the limit: 211,456 B below the codec's RAM window (boards/dm32/memory.ld, docs/spec/hardware-dm32.md 17.1), the task
+# stacks and the RTOS heap among them (core/app/rtos_static.h, rtos_heap.h). Every feature the radio has hardware and
+# glue for is on, P25, P25 trunking and NXDN among them (make BOARD=dm32 ram-report shows what uses the RAM). The codec's encoder and decoder share one state block
 # (platform/hrc7000/vocoder.c), which P25 borrows while it runs
 # The host link runs on the programming cable's UART0; USB, PPP and TCP_CONNS follow the platform
 # (platform/hrc7000/config.mk)
@@ -46,9 +45,17 @@ endif
 ifneq ($(DM32_DMR_AF_LEVEL),)
 MCU_DEFS += -DFD6818_DMR_AF_LEVEL=$(DM32_DMR_AF_LEVEL)
 endif
-# Left out of tools/ci.sh's maximal configuration: Chinese (about 48 KB, 27 KB of it the glyphs). With every other
-# language and YSF the maximal image doesn't fit the app region; the maximal builds of the radios with room still
-# carry Chinese
-MAXIMAL_SKIP := LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
+# And on the newer section (set-up B): DM32_RF_B_COPY_EQ=1 (the classic section's receive copy inverse, for P25
+# and NXDN) and DM32_RF_B_DMR_DAC_C (af_bias.h: DAC C in DMR, 0-4095)
+ifneq ($(DM32_RF_B_COPY_EQ),)
+MCU_DEFS += -DDM32_RF_B_COPY_EQ=$(DM32_RF_B_COPY_EQ)
+endif
+ifneq ($(DM32_RF_B_DMR_DAC_C),)
+MCU_DEFS += -DDM32_RF_B_DMR_DAC_C=$(DM32_RF_B_DMR_DAC_C)
+endif
+# Left out of tools/ci.sh's maximal configuration, which with YSF has room for Spanish and Italian only: French and
+# Portuguese (about 20 KB each) and Chinese (about 48 KB, 27 KB of it the glyphs). The maximal builds of the radios
+# with room still carry them
+MAXIMAL_SKIP := LANG_FR LANG_DEFAULT_FR LANG_PT LANG_DEFAULT_PT LANG_ZH LANG_DEFAULT_ZH CJK_GLYPHS
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y

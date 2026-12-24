@@ -189,6 +189,37 @@ static void test_tracking_request_lifecycle(void)
 	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_OFF);
 }
 
+// A refused start says why, against the satellite asked for, with tracking off.
+static void test_tracking_refusal_reasons(void)
+{
+	satellite_service_t service;
+	satellite_service_update_t update;
+	satellite_service_channel_t channel = { .channel_number = 1u };
+	installed_count = 2u;
+	summary_available = true;
+	record_available = true;
+	second_summary = (satellite_record_summary_t){ .catalog_id = 6u, .name_length = 2u };
+	satellite_service_init(&service);
+	store_reader = &service;
+	satellite_service_tracking_request(&service, true, 1u, 100u, &channel, &update);
+	CHECK(!service.tracking_requested && !update.tracking);
+	CHECK(update.record_index == 1u && update.status == SATELLITE_TRACKING_NO_FREQUENCIES);
+	channel.hotspot = true;
+	satellite_service_tracking_request(&service, true, 0u, 200u, &channel, &update);
+	CHECK(!update.tracking && update.record_index == 0u && update.status == SATELLITE_TRACKING_HOTSPOT_ON);
+	channel.hotspot = false;
+	channel.scan = 1u;
+	satellite_service_tracking_request(&service, true, 0u, 300u, &channel, &update);
+	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_SCAN_ON);
+	channel.scan = 0u;
+	satellite_service_tracking_request(&service, true, 0u, 400u, &channel, &update);
+	CHECK(update.tracking && update.status == SATELLITE_TRACKING_UNAVAILABLE);
+	satellite_service_tracking_request(&service, false, 0u, 500u, &channel, &update);
+	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_OFF);
+	store_reader = NULL;
+	installed_count = 1u;
+}
+
 static void test_service_init_caches_summaries(void)
 {
 	satellite_service_t service;
@@ -383,6 +414,7 @@ int main(void)
 	test_store_generation_invalidates_cached_inventory();
 	test_inventory_failure_and_generation_race();
 	test_tracking_rejects_bad_record();
+	test_tracking_refusal_reasons();
 	test_scan_result_keeps_rank_and_record_index_together();
 	if (failures != 0) {
 		printf("satelliteServiceTest FAILED (%d checks, %d failures)\n", checks, failures);

@@ -134,9 +134,6 @@ bool spi_nor_probe(spi_nor_t *nor)
 	}
 	nor->manufacturer = id[0];
 	nor->device = (uint16_t)((id[1] << 8) | id[2]);
-	if (flash_part_find(FLASH_PART_NOR, id[0], id[1]) == NULL) {
-		return true;	// answered, but not a part the table knows: size 0, so no platform uses it
-	}
 	if (id[2] >= 0x10 && id[2] <= 0x18) {
 		nor->size = 1u << id[2];	// W25Q / GD25Q capacity code: 2^n bytes (0x18 = 16 MB)
 	} else if (id[2] >= 0x19 && id[2] <= 0x22) {
@@ -144,7 +141,8 @@ bool spi_nor_probe(spi_nor_t *nor)
 		// reach only the first 16 MB, and an address above that would wrap to the bottom of the chip
 		nor->size = SPI_NOR_MAX_SIZE;
 	}
-	if (nor->size != 0) {
+	// The status register bits differ between makers, so only a known family's are written
+	if (nor->size != 0 && flash_part_find(FLASH_PART_NOR, id[0], id[1]) != NULL) {
 		unprotect(nor);
 	}
 	return true;

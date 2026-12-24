@@ -56,7 +56,7 @@ typedef struct {
 } sct_board_t;
 
 // The DMR engine's start (sct_dmr_init with b->port), the locks and the identity. The board then creates the modem
-// task, sct_board_task, with its own stack size and priority (make stack-check reads them at the board's xTaskCreate)
+// task, sct_board_task, with its own stack size and priority (make stack-check reads them at the board's RTOS_TASK)
 void sct_board_init(const sct_board_t *b);
 // The board's, once sct_board_init ran (else NULL)
 const sct_board_t *sct_board_get(void);
