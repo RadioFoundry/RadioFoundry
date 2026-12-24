@@ -314,7 +314,7 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 }
 #endif
 
-// The monitor opens FM's audio only: on a digital mode the held key just pauses a scan or dual watch
+// The monitor opens FM's audio only: on P25, NXDN and YSF the held key just pauses a scan or dual watch
 static bool squelch_held_open(const radio_view_t *v)
 {
 	return v->monitor && v->ch.mode == RADIO_MODE_FM;
