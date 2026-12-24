@@ -1764,7 +1764,9 @@ static void on_ahoy(t3_ms_t *ms, uint32_t now, uint8_t slot, const t3_ahoy_t *h,
 			ms->revives++;
 		}
 		answer(ms, slot, false, T3_RC_MESSAGE_ACCEPTED, h->src, false);
-	} else if (to_me && h->kind == T3_SK_REGISTRATION && h->src <= T3_AUTH_CHALLENGE_MAX && ms->cfg->auth_key_set) {
+	} else if (to_me && h->kind == T3_SK_REGISTRATION && h->src <= T3_AUTH_CHALLENGE_MAX && ms->cfg->auth_key_set &&
+		   (ms->acvit == T3_ACVIT_NONE || h->src != ms->acvit_challenge)) {
+		// Never for the radio's own challenge to the TSCC: only the TSCC may answer that one.
 		// An authentication challenge (6.4.8.3; on the payload channel answered with P_ACKU, 6.6.2.3.2.2): the source
 		// is the challenge, the answer's target the response. One during an access (registration, a call) is
 		// progress: the final answer follows within TNP_Timer

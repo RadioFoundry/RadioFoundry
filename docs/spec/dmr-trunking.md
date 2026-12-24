@@ -654,6 +654,8 @@ With K it authenticates the TSCC first (6.4.9.2.2, 6.4.10.2):
 | Right answer (section 7.10's algorithm, the radio's K and PSN) | the radio acts, then C_ACKU MS_Accepted (0x44) to STUNI or KILLI (tables 6.22, 6.26) |
 | Wrong answer | C_ACKU Recipient_Refused (0x14) to STUNI or KILLI; nothing done |
 
+The radio never answers an authentication challenge (section 7.10) that equals its own: it answers MSNot_Supported.
+
 The challenge holds for TNP_Timer: a repeated C_AHOY gets the same one, a repeated answer the same acknowledgement
 (acted on once). The figure text of 6.4.9.2.0 says Message_Accepted for the final acknowledgement; tables 6.22 and 6.26
 give MS_Accepted, which the radio sends.
