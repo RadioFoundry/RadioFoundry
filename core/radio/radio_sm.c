@@ -4877,6 +4877,10 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->t3_tune_held && (!sm->t3_sending || now_ms - sm->t3_tune_ms >= RADIO_T3_TUNE_HOLD_MS)) {
 		t3_retune(sm, &sm->t3_tune_chan, sm->t3_tune_slot, now_ms);
 	}
+	if (sm->t3_fb == 2 && !(t3m.state == T3_CAMPED && t3m.confirmed) && (int32_t)(now_ms - sm->t3_probe_ms) >= 0) {
+		t3_to_fallback(sm, now_ms);	// not found: back, before the engine tunes a fourth (12.5)
+		return;
+	}
 	t3_act_t a;
 	while (t3_ms_poll(&t3m, now_ms, &a)) {
 		if (a.type == T3_ACT_TUNE) {
@@ -4910,9 +4914,6 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		radio_t3v.backs++;
 		beep(sm, BEEP_SYSTEM_BACK);
 		changed(sm);
-	} else if (sm->t3_fb == 2 && (int32_t)(now_ms - sm->t3_probe_ms) >= 0) {
-		t3_to_fallback(sm, now_ms);	// not found: back to the fallback channel
-		return;
 	} else if (sm->t3_fb == 0 && sm->t3_fb_number != 0 && sm->t3_hunt_ms != 0 &&
 		   (int32_t)(now_ms - sm->t3_hunt_ms) >=
 			   (int32_t)(t3s.fb_hold_s != 0 ? t3s.fb_hold_s : RADIO_T3_FALLBACK_HOLD_S) * 1000) {

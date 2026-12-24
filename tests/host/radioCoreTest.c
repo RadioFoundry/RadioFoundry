@@ -15079,22 +15079,31 @@ static void test_t3_many_control(void)
 	CHECK(radio_t3v.fallback == 1);
 	// Looks from there: the first control channel each time, and the others in turn, every one within five looks
 	uint32_t looked = 0;
+	unsigned stay[9] = { 0 };	// the longest look at each, in ms: a whole dwell for every one
 	for (unsigned look = 0; look < 5; look++) {
 		run(RADIO_T3_PROBE_MS - 400);
 		for (unsigned t = 0; t < 1000u && radio_t3v.fallback == 1; t += 20) {
 			run(20);
 		}
 		CHECK(radio_t3v.fallback == 2 && hw.rx_hz == T3_MANY_HZ(0));
-		unsigned ms = 0;
+		unsigned ms = 0, on = 0;
+		uint32_t at = 0;
 		for (; ms < 3000u && radio_t3v.fallback == 2; ms += 20) {
+			on = hw.rx_hz == at ? on + 20u : 20u;
+			at = hw.rx_hz;
 			for (unsigned i = 0; i < 9; i++) {
-				looked |= hw.rx_hz == (i == 8 ? T3_RX_HZ : T3_MANY_HZ(i)) ? 1u << i : 0u;
+				bool here = hw.rx_hz == (i == 8 ? T3_RX_HZ : T3_MANY_HZ(i));
+				looked |= here ? 1u << i : 0u;
+				stay[i] = here && on > stay[i] ? on : stay[i];
 			}
 			run(20);
 		}
 		CHECK(radio_t3v.fallback == 1 && ms <= RADIO_T3_PROBE_HUNT_MS + 40u);
 	}
 	CHECK(looked == 0x1FFu);
+	for (unsigned i = 0; i < 9; i++) {
+		CHECK(stay[i] >= T3_DWELL_MS - 20u);
+	}
 	// The last one on the air: found from the fallback channel
 	for (unsigned t = 0; t < 60000u && !(radio_t3v.fallback == 2 && hw.rx_hz == T3_RX_HZ); t += 20) {
 		run(20);
