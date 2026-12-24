@@ -90,8 +90,8 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
   answered with a TMS ACK. The same message again from the same radio within 60 s (sender, format, text; the
   sequence number may differ) is a retry: answered again, not kept twice (gotcha 5.8).
 - What the radio sends because of someone else's request (radio check answers, TMS ACKs, location answers and reports)
-  shares one airtime allowance: 8 s at once, then an eighth of the time. Past it a radio check waits up to 5 s for its
-  answer, a TMS ACK is dropped and a report is late. Link ACKs don't count.
+  shares one airtime allowance: 8 s at once, then an eighth of the time. Past it a radio check gets no answer, a TMS ACK
+  is dropped and a report is late. Link ACKs don't count.
 - Answers still owed are dropped when the channel changes, and a radio check or location request after 5 s.
 - An NMEA sentence from and to UDP port 10110 (a DMR APRS position), whoever it is addressed to (usually the APRS
   gateway's ID), outside passthrough and not our own; a compressed header's DAID must be 0 (radio) or 2 (group), not
