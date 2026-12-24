@@ -7021,6 +7021,41 @@ static void test_soft_volume(void)
 	vol_knob = 31;
 	run(100);
 	CHECK(sm.view.volume_knob == 30);
+#if RFOUNDRY_KNOB_FILTER
+	// Readings off to both sides (receive audio on the pot) are not a turn, nor is a dip that passes (the supply step at
+	// key-up); a reading that stays is, for the view and the level alike
+	vol_calls = 0;
+	for (int i = 0; i < 40; i++) {
+		vol_knob = i % 4 < 2 ? 25 : 35;
+		run(RADIO_POLL_MS);
+	}
+	for (int i = 0; i < 4; i++) {
+		vol_knob = 27 + i;
+		run(RADIO_POLL_MS);
+	}
+	CHECK(sm.view.volume_knob == 30 && vol_calls == 0);
+	vol_knob = 36;
+	run(3 * RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 30 && vol_calls == 0);
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 36 && vol_calls == 1 && vol_last == 36);
+	vol_knob = 0;
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 0 && vol_calls == 2 && vol_last == 0);
+#else
+	// Without the filter a change of 2 % counts at once
+	vol_knob = 28;
+	run(RADIO_POLL_MS);
+	CHECK(sm.view.volume_knob == 28 && vol_last == 28);
+#endif
+	// A steady turn, 80 % a second, is followed all the way within an eighth of a second
+	for (int i = 1; i <= 40; i++) {
+		vol_knob = 2 * i;
+		run(RADIO_POLL_MS);
+		CHECK(vol_knob - sm.view.volume_knob <= 10);
+	}
+	run(500);
+	CHECK(vol_knob - sm.view.volume_knob <= 1);
 	vol_knob = 90;
 	run(100);
 	CHECK(debuglink_radio_feature_op(DL_OP_VOLUME, (const uint8_t[]){ 0 }, 1) == DL_ST_OK);
