@@ -651,6 +651,51 @@ static void testCallLayer(void)
 	CHECK(cs.nvoice == 9, "only the LDU before the encryption sync was played: %u frames", cs.nvoice);
 }
 
+// Which voice of a call entered without its header is handed on: only once the call is known to be clear
+static void testLateEncrypted(void)
+{
+	// Each LDU: lost, its link control or encryption sync can't be read; enc, the service options say protected and
+	// the sync has an algorithm. want: voice frames handed on
+	static const struct { uint8_t enc, lost, first2, want; const char *what; } t[] = {
+		{ 1, 0x00, 0, 0, "encrypted, from an LDU1" }, { 1, 0x00, 1, 0, "encrypted, from an LDU2" },
+		{ 1, 0x2A, 0, 0, "encrypted, three syncs lost" }, { 1, 0x03, 0, 0, "encrypted, both lost at first" },
+		{ 0, 0x00, 0, 54, "clear, from an LDU1" }, { 0, 0x00, 1, 54, "clear, from an LDU2" },
+		{ 0, 0x2A, 0, 54, "clear, syncs lost" }, { 0, 0x01, 0, 45, "clear, the first link control lost" },
+	};
+	static const uint8_t lsd[2] = { 0, 0 };
+
+	for (uint8_t k = 0; k < sizeof t / sizeof t[0]; k++) {
+		p25_call_rx_t c;
+
+		memset(&cs, 0, sizeof(cs));
+		p25_call_rx_init(&c, 0x293, &cs_sink, &c);
+		for (uint8_t i = 0; i < 6; i++) {
+			uint8_t unit[P25_UNIT_BYTES_MAX], raw[P25_LC_BYTES];
+			uint8_t es[P25_ES_BYTES] = { [9] = t[k].enc ? 0x84 : P25_ALGID_CLEAR };
+			p25_lc_t lc = { .lcf = P25_LCF_GROUP, .tgid = 4321, .src = 7654321, .protected = t[k].enc }, got_lc;
+			bool two = ((i + t[k].first2) & 1) != 0;
+			p25_rx_unit_t u = { .duid = two ? P25_DUID_LDU2 : P25_DUID_LDU1, .nac = 0x293, .nsyms = P25_LDU_SYMS,
+					    .air = unit };
+
+			p25_unit_begin(unit, P25_LDU_SYMS, 0x293, u.duid, P25_SS_UNKNOWN);
+			p25_lc_build(&lc, raw);
+			CHECK(p25_lc_parse(raw, &got_lc) && got_lc.protected == t[k].enc, "protected bit");
+			if (two)
+				p25_ldu_es_put(unit, es);
+			else
+				p25_ldu_lc_put(unit, raw);
+			p25_ldu_lsd_put(unit, lsd);
+			for (uint8_t n = 0; n < P25_VOICE_FRAMES; n++)
+				p25_ldu_voice_put(unit, n, silence);
+			if (t[k].lost >> i & 1)		// the words of the link control or the sync
+				for (uint8_t w = 0; w < 24; w++)
+					p25_bits_put(unit, (uint16_t)(400 + 184 * (w / 4) + 10 * (w % 4)), 10, rng());
+			c.rx.unit(&u, c.rx.ctx);
+		}
+		CHECK(cs.starts == 1 && cs.nvoice == t[k].want, "%s: %u frames", t[k].what, cs.nvoice);
+	}
+}
+
 int main(void)
 {
 	testNid();
@@ -661,6 +706,7 @@ int main(void)
 	testCall();
 	testCarrierAfterTerminator();
 	testCallLayer();
+	testLateEncrypted();
 	printf("p25Test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

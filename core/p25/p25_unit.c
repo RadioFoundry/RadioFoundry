@@ -339,6 +339,7 @@ bool p25_lc_parse(const uint8_t raw[P25_LC_BYTES], p25_lc_t *lc)
 	lc->src = ((uint32_t)raw[6] << 16) | ((uint32_t)raw[7] << 8) | raw[8];
 	if (lc->mfid != 0)
 		return false;		// a manufacturer's own format
+	lc->protected = (raw[2] & 0x40) != 0;	// (both voice forms carry the service options there)
 	switch (lc->lcf) {
 	case P25_LCF_GROUP:
 		lc->emergency = (raw[2] & 0x80) != 0;
@@ -362,7 +363,7 @@ void p25_lc_build(const p25_lc_t *lc, uint8_t raw[P25_LC_BYTES])
 		raw[4] = (uint8_t)(lc->dst >> 8);
 		raw[5] = (uint8_t)lc->dst;
 	} else {
-		raw[2] = lc->emergency ? 0x80 : 0;
+		raw[2] = (uint8_t)((lc->emergency ? 0x80 : 0) | (lc->protected ? 0x40 : 0));
 		raw[4] = (uint8_t)(lc->tgid >> 8);
 		raw[5] = (uint8_t)lc->tgid;
 	}
