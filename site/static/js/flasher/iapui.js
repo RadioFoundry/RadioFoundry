@@ -20,7 +20,6 @@ import { sleep } from "./bytes.js";
 import * as c7 from "./c7000.js";
 import { Usmart, stockName, buildsFor, mayTry, UNKNOWN_BUILD } from "./usmart.js";
 import { trimTail, Iap, socPages, telling } from "./iap.js";
-import { noDeviceChosen } from "./link.js";
 import { variantCode, verdict, writable, groups } from "./variant.js";
 import * as diag from "../diag.js";
 import { CodecError } from "./c7000.js";
@@ -544,7 +543,6 @@ export function makeStockRoutes(host) {
 				// unread: update mode answered this many times in a row, but no read of its pages arrived whole (the cable);
 				// missed: then this many asks in a row without update mode
 				let unread = 0, missed = 0;
-				let reopenError = null;	// why the cable didn't open again, shown with the next unplugged notice
 				// nothing sent until the user selects Continue (or stops); the wait starts again after it
 				const pause = async (key) => {
 					await new Promise((resolve) => {
@@ -559,51 +557,34 @@ export function makeStockRoutes(host) {
 				};
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
-					// a cable the wait can't use comes first: its own notice, never the end of the wait
-					if (!usable(c.stream)) {
-						// pulled out, stalled, or dropped by a reopen that failed: only the user's click may open the port
-						// again. Unplugged says so; anything else shows its own error, with the same Continue
-						const why = reopenError || (c.stream?.fault && !c.stream.lost ? errorNotice(ctx.errorText(c.stream.fault)) : null);
-						reopenError = null;
-						let done;
+					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
+					if (c.stream?.lost) {
+						// pulled out: the port is gone, and only the user's click may open it again
 						await new Promise((resolve) => {
-							done = resolve;
+							say("flash.both.unplugged", h("div", { class: "actions" }, button(t("flash.both.continue"), resolve, { primary: true })), false);
 							stop.signal.addEventListener("abort", resolve, { once: true });
-							const next = h("div", { class: "actions" }, button(t("flash.both.continue"), resolve, { primary: true }));
-							if (!why) return say("flash.both.unplugged", next, false);
-							said = "cable not opened";
-							diag.note("update mode wait: cable not usable", { step: i + 1 });
-							fill(status, why, next);
 						});
-						stop.signal.removeEventListener("abort", done);
 						if (stop.signal.aborted) throw new Error("stopped");
 						try {
 							loader = new Iap(await cable(), { log: (l) => c.log.add(l), bl2: p.bl2, protect: C().boards[p.board].protect });
 							loader.onTune = tuningIn(status);
-							said = undefined;	// the plain wait drawn again, in place of the notice
+							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
 							quietSince = Date.now();
 							unread = missed = 0;	// another cable, maybe
 							say(null);
 						} catch (e) {
-							diag.note("update mode wait: cable not opened", { error: `${e?.name}: ${e?.message}` });
+							diag.note("update mode wait: cable not opened", { error: ctx.errorText(e) });
 							said = null;
-							// a canceled chooser changes nothing: what was wrong before still is
-							reopenError = noDeviceChosen(e) ? why : errorNotice(ctx.errorText(e));
-						} finally {
-							until = Date.now() + LISTEN_MS;	// the time on the notice and in the port chooser doesn't count
 						}
 						continue;
 					}
-					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
 					let um = null;
 					try {
 						um = await loader.probe(1500, 0, { hunt: true });
 					} catch (e) {
-						// a port whose device went away refuses writes before its reading ends (link.js SerialStream); a
-						// cable dropped or stalled meanwhile is offered again above
-						if (e?.name !== "NetworkError" && usable(c.stream)) throw e;
-						diag.note("update mode wait: probe failed", { error: `${e?.name}: ${e?.message}` });
-						if (c.stream && e?.name === "NetworkError") c.stream.lost = true;
+						// a port whose device went away refuses writes before its reading ends (link.js SerialStream)
+						if (e?.name !== "NetworkError" && !c.stream?.lost) throw e;
+						if (c.stream) c.stream.lost = true;
 						continue;
 					}
 					if (um?.version) {
@@ -637,7 +618,6 @@ export function makeStockRoutes(host) {
 							});
 							said = null;
 							until = Date.now() + LISTEN_MS;
-							quietSince = Date.now();	// the time on the question isn't silence
 							continue;
 						}
 						// the other receiver's loader: silent until the user switched, since a loader that is answering
@@ -819,7 +799,7 @@ export function makeStockRoutes(host) {
 				} catch (e) {
 					if (S().c7 !== c || !box.isConnected) return;
 					careful.hidden = true;
-					fill(status, noDeviceChosen(e) ? null : errorNotice(ctx.errorText(e)));
+					fill(status, e?.name === "NotFoundError" ? null : errorNotice(ctx.errorText(e)));
 					go.disabled = false;
 					S().forward(button(t("flash.c7.write.again"), () => run(), { primary: true }));
 					return;
