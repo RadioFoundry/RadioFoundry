@@ -341,7 +341,6 @@ static uint8_t rx_threshold;		// RSSI below which a signal counts as lost
 // -114 dBm); with no signal the RSSI read 82-87
 #define DMR_CARRIER_BELOW	10u
 static uint8_t dmr_threshold;
-static volatile uint8_t backlight_reg = 0xFFu;	// the PA5 device's register 8 as last asked (full until the UI sets it)
 
 // ---- The RF bus: shared clock and data, one enable per chip ----
 
@@ -414,8 +413,6 @@ static void aux_write(uint8_t addr, uint8_t val)
 	mcu_pin_write(PIN_AUX_CS, true);
 	bus_unlock(s);
 }
-
-#define AUX_BACKLIGHT		0x8u
 
 #if D578UV_RF_WX
 #define PROBE_TRIES		101u	// rounds of both classes: an answering chip answers at once, the rest for a slow start
@@ -501,9 +498,13 @@ void d578uv_bus_init(void)
 // The radio's five levels (front_io.h); 0 at the core's power-off. The panel stays awake
 void d578uv_backlight(uint8_t percent)
 {
-	uint8_t code = backlight_code(percent);
-	backlight_reg = code;
-	aux_write(AUX_BACKLIGHT, code);
+	aux_write(AUX_BACKLIGHT, backlight_code(percent));
+}
+
+// Once, at the board's start: again later it would turn the lit screen off
+void d578uv_aux_init(void)
+{
+	aux_start(aux_write);
 }
 
 // ---- Shift register: 8 bits LSB first, PE5 held high (no latch pulse) ----
@@ -2420,16 +2421,6 @@ static void init(void)
 	bus_unlock(s);
 	chip_off(1, c1);
 	chip_off(3, c3);
-
-	// The PA5 device's start-up writes, in this order. Register 8 (the backlight) keeps the level the start-up
-	// already set, so the screen doesn't go dark while the radio starts
-	static const uint8_t aux_init[][2] = {
-		{ 0x9, 0 }, { 0x3, 0xFF }, { 0xF, 0xFF }, { AUX_BACKLIGHT, 0 }, { 0xC, 0 }, { 0x2, 0 }, { 0xA, 0 },
-		{ 0x6, 0 }, { 0xE, 0 }, { 0x1, 0 },
-	};
-	for (size_t i = 0; i < sizeof(aux_init) / sizeof(aux_init[0]); i++) {
-		aux_write(aux_init[i][0], aux_init[i][0] == AUX_BACKLIGHT ? backlight_reg : aux_init[i][1]);
-	}
 
 #if D578UV_LEVEL_IC
 	mcu_pin_out(PIN_LEVEL_DATA, false, false);

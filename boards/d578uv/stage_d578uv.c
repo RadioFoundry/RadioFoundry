@@ -16,7 +16,6 @@
 #include "bus/spi_gpio/spi_gpio.h"
 #include "lcd_d578uv.h"
 
-#define AUX_BACKLIGHT	0x8u	// the serial device's backlight register (radio_d578uv.c)
 #define RAIL_SETTLE_MS	150u	// as board_init waits
 
 // The transmitter off: PE6 (TX enable) and the PA's DAC pin low
@@ -129,6 +128,7 @@ static void panel_start(void)
 	mcu_pin_out(PIN_RAIL, true, false);
 	wait_ms(RAIL_SETTLE_MS);
 	d578uv_lcd_pins();
+	aux_start(aux_write);
 	st7735_restart(&d578uv_panel);	// no reset pulse: no white between the application's screen and ours
 	panel_light(true);
 }

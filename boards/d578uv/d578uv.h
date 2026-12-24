@@ -47,6 +47,8 @@ void d578uv_backlight(uint8_t percent);
 // The RF bus lines and every enable on it deselected, and every RF chip off, before anything else uses the bus
 // (board_init: the backlight is set before the radio starts)
 void d578uv_bus_init(void);
+// The backlight's chip, before the first level: after d578uv_bus_init, once
+void d578uv_aux_init(void);
 
 // --- Radio (radio_d578uv.c) ---
 // board_rf_safe's part: PE6 low, the PA DAC at 0. Plain register writes only

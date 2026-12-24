@@ -334,6 +334,12 @@ switched rail (PE0) carries the RF chips, the backlight and part of the audio. T
    The shift register's latch line stays high, which keeps its outputs off. The hand microphone's lines keep their
    levels: whether the microphone keeps its supply in the standby isn't known.
 
+### Start (AT-D578UV)
+
+The backlight level is register 8 of the serial device beside the RF chips (chip select PA5). The device ignores the
+level until its registers 9, 3 and F are set, so `aux_start` (`boards/d578uv/front_io.h`) sends the whole set-up once,
+right after the rail comes up and before the first level. The second-stage bootloader's screens do the same.
+
 ### WX4818N calibration block (D578UV PLUS)
 
 The WX4818N has its own calibration block, in the same NAND calibration copy as the rest: copy base + `0x680`, 0x30 bytes,

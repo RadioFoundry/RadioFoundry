@@ -263,6 +263,7 @@ void board_init(void)
 	mcu_pin_out(PIN_RAIL, true, false);
 	hal_delay_ms(150);
 	d578uv_bus_init();	// the backlight (on the RF bus) is set before the radio starts
+	d578uv_aux_init();
 	d578uv_nand_init();	// the core's storage (board.flash) mounts in core/app once the boot splash is up
 #if CONFIG_AIR
 	d578uv_air_init();	// before the modem task, which polls it
