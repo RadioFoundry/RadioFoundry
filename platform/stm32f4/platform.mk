@@ -21,9 +21,9 @@ STACK_OVERHEAD_NOFPU := 72
 # undercounts faults instead of overwriting RAM. The radio test still sees 64 bytes free (docs/dev/stack-check.md)
 STACK_MARGIN ?= 64
 # The start task's fixed size on these radios: its deepest chain (a satellite channel sync's zone write) with the
-# codeplug's second materialize trip and an assertion's second capture, 2472 bytes on the deepest of these radios, plus the overhead and
-# margin: 688 words. A build with its own task stacks sizes it (STACK_SIZES=1)
-MCU_DEFS += -DSTART_TASK_STACK=688
+# codeplug's second materialize trip and an assertion's second capture, 2488 bytes on the deepest of these radios,
+# plus the overhead and margin: 692 words. A build with its own task stacks sizes it (STACK_SIZES=1)
+MCU_DEFS += -DSTART_TASK_STACK=692
 
 HALDIR := third_party/stm32f4xx-hal-driver
 CMSIS_DEV := third_party/cmsis-device-f4

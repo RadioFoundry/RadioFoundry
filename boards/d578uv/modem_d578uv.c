@@ -31,10 +31,10 @@
 // its buffer once more inside that: 1712 bytes at worst (make stack-check). With the margin and AT32F43x's FPU port
 // overhead (the larger of the two this file builds on), 514 words, 8 bytes to spare. With YSF the check finds a deeper
 // chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM path
-// (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch). This board plays the frames on the baseband
-// instead (voice_play_modem), but the check can't rule the sink out: 562 words
+// (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1988 bytes at worst. This board plays the frames
+// on the baseband instead (voice_play_modem), but the check can't rule the sink out: 568 words
 #if CONFIG_YSF
-#define MODEM_TASK_STACK	562
+#define MODEM_TASK_STACK	568
 #elif CONFIG_AIR
 #define MODEM_TASK_STACK	514
 #else
