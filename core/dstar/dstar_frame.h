@@ -176,6 +176,7 @@ typedef struct {
 	bool confirmed;			// locked by a header, or by a second resync pattern after a late entry
 	bool msg_held;			// a late entry had its message whole before it was confirmed: handed on then
 	uint16_t late_hold;		// bits still to come before a late entry is taken again (dstar_rx_hold_late)
+	uint16_t inv_hold;		// ... and before a frame sync in the polarity not known is
 	uint8_t cur[DSTAR_FRAME_BITS / 8u];	// the frame being received (voice then data)
 	uint8_t soft[DSTAR_HEADER_SOFT_BYTES];	// the coded header being received
 	dstar_slow_rx_t slow;
@@ -199,8 +200,14 @@ void dstar_rx_lost(dstar_rx_t *r);
 void dstar_rx_hold_late(dstar_rx_t *r, uint16_t bits);
 // The longest tail kept out is this plus a superframe (a late entry is confirmed by its second resync pattern):
 // 900 ms, where a hotspot's was 750 ms. A station answering at once whose header is missed is heard at most one
-// superframe later for it
+// superframe later for it.
+// The tail ends with the repeater's end pattern, 1010 and a frame sync inverted, and a repeater may send more 1010
+// before it than the standard's 32 bits: for DSTAR_OWN_END_BITS (1.2 s) after the hold is set a frame sync in the
+// polarity no header has confirmed is not taken at all, whatever precedes it
 #define DSTAR_OWN_TAIL_BITS	2304u
+#define DSTAR_OWN_END_BITS	5760u
+// `bits` of time passed with no symbols handed in (a squelched channel): the two holds run on
+void dstar_rx_idle(dstar_rx_t *r, uint16_t bits);
 // True while the deframer is locked to a transmission (the demodulator slows its loops down then)
 static inline bool dstar_rx_locked(const dstar_rx_t *r)
 {

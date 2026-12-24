@@ -192,6 +192,12 @@ of ours starts and ends: for `DSTAR_OWN_TAIL_BITS` (2304 bits, 480 ms) a resync 
 on, so a tail of up to 900 ms stays silent (a hotspot's measured 750 ms). The cost: a station answering at once
 whose header is missed is heard at most one superframe later. Squelched symbols count the time down too.
 
+The tail ends with the repeater's end pattern, and a repeater may send more 1010 before it than the standard's 32
+bits (a hotspot's did), which the 48-bit rule above then takes for an inverted start: one bad header after each
+transmission of ours. For `DSTAR_OWN_END_BITS` (5760 bits, 1.2 s) after a transmission of ours a frame sync in the
+polarity no header has confirmed is therefore not taken at all. A station received inverted that answers inside
+that time on its first transmission comes in as a late entry.
+
 `dstar_rx_lost` ends a transmission in hand as lost and clears the window. The engine calls it for a hole in the
 symbols, a retune and a transmission of the radio's own (5).
 

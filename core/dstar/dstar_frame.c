@@ -389,9 +389,10 @@ static void search(dstar_rx_t *r)
 			// one of the other polarity starting, and 660 bits after it as a header. A polarity never yet
 			// confirmed is taken only behind a preamble longer than an end pattern's
 			if ((inv ? -1 : 1) != r->known &&
-			    distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, false) > PREAMBLE_ERRS &&
-			    distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, true) > PREAMBLE_ERRS) {
-				continue;
+			    (r->inv_hold != 0 ||
+			     (distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, false) > PREAMBLE_ERRS &&
+			      distance(pre, W_ALTERNATING48, LONG_PREAMBLE_BITS, true) > PREAMBLE_ERRS))) {
+				continue;	// (inv_hold: the end of the radio's own transmission, still coming from a repeater)
 			}
 			if (distance(r->win, W_FRAME_SYNC, DSTAR_FRAME_SYNC_BITS, inv != 0) <= FRAME_SYNC_ERRS) {
 				r->polarity = inv ? -1 : 1;
@@ -493,12 +494,22 @@ void dstar_rx_lost(dstar_rx_t *r)
 void dstar_rx_hold_late(dstar_rx_t *r, uint16_t bits)
 {
 	r->late_hold = bits;
+	r->inv_hold = bits != 0 ? DSTAR_OWN_END_BITS : 0;
+}
+
+void dstar_rx_idle(dstar_rx_t *r, uint16_t bits)
+{
+	r->late_hold = (uint16_t)(r->late_hold > bits ? r->late_hold - bits : 0);
+	r->inv_hold = (uint16_t)(r->inv_hold > bits ? r->inv_hold - bits : 0);
 }
 
 void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit)
 {
 	if (r->late_hold != 0) {
 		r->late_hold--;
+	}
+	if (r->inv_hold != 0) {
+		r->inv_hold--;
 	}
 	r->win = (r->win << 1) | (soft > 0 ? 1u : 0u);
 	int32_t s = (int32_t)soft * r->polarity;

@@ -863,6 +863,9 @@ static void test_own_tail(void)
 	voice_src_t src = { 0, 48 };
 	uint32_t n = 0;
 	int b;
+	fuzz_t f;
+
+	fuzz_init(&f, 0x7A11);
 
 	memset(&l, 0, sizeof l);
 	cb.ctx = &l;
@@ -890,6 +893,25 @@ static void test_own_tail(void)
 			dstar_rx_bit(&rx, b ? 64 : -64, 64);
 	}
 	CHECK(rx.late_entries == 1 && l.voices > 0 && l.ends == 1, "the tail with no hold: %u late entries", rx.late_entries);
+	// A repeater's end with more 1010 before it than the standard's 32 bits, heard while searching inside the hold:
+	// no start of the other polarity. The same bits with no transmission of ours before them are one (a station
+	// received inverted, its preamble caught): the hold is what tells them apart
+	for (int held = 1; held >= 0; held--) {
+		uint32_t bad0 = rx.headers_bad, hdr0 = rx.headers;
+
+		dstar_rx_lost(&rx);
+		dstar_rx_hold_late(&rx, held ? DSTAR_OWN_TAIL_BITS : 0);
+		for (int i = 0; i < 200; i++)
+			dstar_rx_bit(&rx, (fuzz_next(&f) & 1u) ? 64 : -64, 64);
+		for (int i = 0; i < 96; i++)
+			dstar_rx_bit(&rx, (i & 1) ? -64 : 64, 64);
+		for (uint32_t i = 16; i < DSTAR_END_BITS; i++)
+			dstar_rx_bit(&rx, dstar_bit(dstar_end, i) ? 64 : -64, 64);
+		for (int i = 0; i < 700; i++)
+			dstar_rx_bit(&rx, (fuzz_next(&f) & 1u) ? 64 : -64, 64);
+		CHECK(rx.headers == hdr0 && rx.headers_bad == bad0 + (held ? 0u : 1u), "a long end %s: %u bad headers",
+		      held ? "inside the hold" : "with no hold", rx.headers_bad - bad0);
+	}
 	// a header inside the hold
 	src.sent = 0;
 	dstar_tx_init(&tx, &h, "tail", 64, pull_voice, &src);

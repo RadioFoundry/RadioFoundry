@@ -102,7 +102,7 @@ static void rx_stream(const air_chunk_t *c, void *ctx)
 		dstar_rx_lost(&e->rx);
 		if (c->flags & AIR_CHUNK_NO_SIGNAL) {
 			// (the time after a transmission of ours runs on through a squelched channel)
-			e->rx.late_hold = (uint16_t)(e->rx.late_hold > c->nsyms ? e->rx.late_hold - c->nsyms : 0);
+			dstar_rx_idle(&e->rx, c->nsyms);
 			return;
 		}
 	}
