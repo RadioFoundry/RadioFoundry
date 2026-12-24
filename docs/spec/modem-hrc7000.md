@@ -794,20 +794,22 @@ bits.
 
 **A receiver that settles.** With an RF chip that needs part of a burst to settle after one of ours,
 the soft values of the burst heard next start small and reach full size about
-halfway through it (measured, one repeater, both levels tried). The signs are right from the first symbol. The chip
-tells an outer symbol from an inner one at a fixed size of 16, so it reads the first outer symbols as inner ones: a bit
-error in most of them, enough to lose the first voice frame, and some in the start of the second. With
-`BOARD_RX_SETTLES` the driver slices the burst's first half again from RX 0x1C8 (`rx_settle`), once the board has set
-`hrc7000_t.rx_settles` for the RF section it found. Control bursts are left as the chip read them: an SFR hears a
+halfway through it (measured, one repeater, both levels tried). The caller's frequency offset is in them as well: about
+1 for each 100 Hz at the start of the burst, gone at the middle field. The chip tells an outer symbol from an inner one
+at a fixed size of 16, so it reads the first outer symbols as inner ones: a bit error in most of them, enough to lose
+the first voice frame, and some in the start of the second. A caller 300 Hz low also has the wrong sign in some of the
+first inner symbols. With `BOARD_RX_SETTLES` the driver slices the burst's first half again from RX 0x1C8 (`rx_settle`),
+once the board has set `hrc7000_t.rx_settles` for the RF section it found. Control bursts are left as the chip read them: an SFR hears a
 call's PI header before it keys (gotchas 14.17).
 
 | What | How |
 |---|---|
 | Which bursts | a voice burst heard in the slot right after ours, also when our next slot was left empty: its 54 symbols before the middle field (the first voice frame and half the second) |
-| A symbol's two bits | the first is the sign, b6; the second is 1 for a size over 3 + 3k / 16 at symbol k |
-| Not when settled | the sizes of the first 12 symbols add up to more than 96: 28 to 77 were recorded while the receiver settles, 118 to 221 at full size |
+| A symbol's two bits | the offset, s (54 - k) / 64 at symbol k, is taken off first. The first bit is then the sign, the second 1 for a size over g (16 + k) / 64. Inner symbols are expected at half that level, outer ones at one and a half times it |
+| s and g | the two that leave the soft values nearest to those symbols (least sum of distances). s is -12 to 12 in steps of 4, then the 3 on each side of the best: about 1.2 kHz either way. g is 12, as recorded, 9 or 16, for callers with less or more deviation |
+| Not when settled | full size, 8 and 24 with no offset, fits better than any s and g. So it did in all 24 bursts recorded with the RF chip left in receive |
 | Not when empty | the sizes of all 54 add up to less than 128: over 300 in every burst recorded |
-| Checks | the sign of every symbol over size 2 must match the chip's payload, or the area holds another burst. All did in every burst recorded |
+| Checks | the sign (b6) of every symbol over size 2, before the offset is taken off, must match the chip's payload, or the area holds another burst. All did in every burst recorded |
 
 The `soft` diagnostics line counts them as `r`. Both areas held the same burst in every recording made while sending,
 all on chip slot 1.

@@ -1633,35 +1633,82 @@ static void test_tx_sync_and_listen(void)
 }
 
 // A burst heard right after one of ours, on a board whose receiver settles in it (BOARD_RX_SETTLES, modem-hrc7000.md
-// 5.4): the level rises through the burst, so the chip slices the outer symbols of its first half as inner ones. The
-// tap's second area holds the soft values: from ofs, n symbols of burst
+// 5.4): through its first half the symbols grow and the caller's frequency offset fades out of them, so the chip
+// slices some wrong. The tap's second area holds the soft values
 #define SETTLE_SYMS	54	// those before the middle field
-#define SETTLE_LOW	4	// the first outer symbol's size: one over the level all the way, the inner ones at it
-#define SETTLE_HIGH	11	// the first 12 symbols near the most that was recorded
-#define SETTLED		18
-static int settle_outer(int k, int first)
+#define SETTLED		0	// a size: the receiver settled before the burst
+static uint8_t settle_air[27];	// the voice sent
+
+// Symbol k's soft value: an inner one 1.5 growing to 6.4 (8 when settled), an outer one three times that, all of it
+// size percent; ofs at the burst's start falls to 0 at the middle field. Some of the last bit is noise
+static int settle_value(int k, int size, int ofs, unsigned seed)
 {
-	return first + 3 * k / 16 < SETTLED ? first + 3 * k / 16 : SETTLED;
+	int dibit = (settle_air[k / 4] >> (6 - 2 * (k % 4))) & 3;
+	int inner = size == SETTLED || k >= SETTLE_SYMS ? 8 * 32 : (48 + 3 * k) * size / 100;
+	int x = ((dibit & 1) ? 3 : 1) * inner * ((dibit & 2) ? 1 : -1);
+	if (k < SETTLE_SYMS && size != SETTLED) {
+		x += ofs * 32 * (SETTLE_SYMS - k) / SETTLE_SYMS;
+	}
+	x += (int)((seed * 2654435761u + (unsigned)k * 40503u) >> 16) % 33 - 16;
+	return x < 0 ? -((16 - x) / 32) : (x + 16) / 32;
 }
 
-// Both areas hold the burst, the first with six bits a value
-static void settle_soft(const uint8_t *burst, unsigned ofs, int n, int first)
+// Both areas hold those before the middle field, the first with six bits a value; the chip's reading into chip
+static void settle_put(uint8_t chip[27], int size, int ofs, unsigned seed)
 {
-	for (int k = 0; k < n; k++) {
-		int bit = k < 49 || n < 98 ? 2 * k : 2 * k + 68, outer = settle_outer(k, first);
-		int dibit = (burst[bit >> 3] >> (6 - (bit & 7))) & 3, size = (dibit & 1) ? outer : first != SETTLE_LOW ? outer / 3 : k < 4 ? 0 : outer - 1;
-		uint8_t v = (uint8_t)((dibit & 2) ? 0x40 | (-size & 0x3F) : size);
-		buf[C7_RX_RAM + 0x1C8 + ofs + 2 * (unsigned)k] = v;
-		buf[C7_RX_RAM + 0x48 + ofs + 2 * (unsigned)k] = v & 0x3F;
+	memcpy(chip, settle_air, 27);
+	for (int k = 0; k < SETTLE_SYMS; k++) {
+		int x = settle_value(k, size, ofs, seed), sh = 6 - 2 * (k % 4);
+		uint8_t v = (uint8_t)(x > 0 ? 0x40 | (-x & 0x3F) : -x);
+		buf[C7_RX_RAM + 0x1C8 + 48 + 2 * k] = v;
+		buf[C7_RX_RAM + 0x48 + 48 + 2 * k] = v & 0x3F;
+		chip[k / 4] = (uint8_t)((chip[k / 4] & ~(3 << sh)) | ((x > 0 ? 2 : 0) | (x > 16 || x < -16)) << sh);
 	}
 }
 
-// What the chip makes of the first n symbols: an outer symbol of 16 or less reads as inner
-static void settle_chip(uint8_t *burst, int n, int first)
+static int settle_wrong(const uint8_t *voice)
 {
-	for (int k = 0; k < n && settle_outer(k, first) <= 16; k++) {
-		burst[k / 4] &= (uint8_t)~(1u << (6 - 2 * (k % 4)));
+	int n = 0;
+	for (int i = 0; i < 27; i++) {
+		n += __builtin_popcount((unsigned)(voice[i] ^ settle_air[i]));
 	}
+	return n;
+}
+
+// The engine sending for ticks (0: not), our second burst left empty or not, ready to report a voice burst
+static void settle_setup(int ticks, bool gap)
+{
+	setup();
+	hrc7000_dmr_run(&eng);
+	const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
+	hrc7000_dmr_configure(&eng, &cfg);
+	tick(false);
+	tick(false);
+	if (ticks != 0) {
+		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
+		dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 9 };
+		dmr_tx_burst_t empty = { .kind = DMR_BURST_EMPTY };
+		CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, gap ? &empty : &h) &&
+		      hrc7000_dmr_tx_queue(&eng, &h));
+		hrc7000_dmr_tx_listen(&eng);
+		for (int i = 0; i < ticks; i++) {
+			tick(true);
+		}
+	}
+	count_kind(0xFF, NULL);
+}
+
+// The voice reported for the chip's reading, whether it was sliced again
+static bool settle_report(const uint8_t chip[27], dmr_burst_t *b)
+{
+	memcpy(&buf[C7_VOICE_RAM], chip, 27);
+	deframe(rti(1, 0, 1, 2, 1, 0));
+	CHECK(count_kind(DMR_EV_BURST_RX, b) == 1 && b->kind == DMR_BURST_VOICE);
+	bool again = eng.st.rx_settle != 0u;
+	hrc7000_dmr_tx_abort(&eng);
+	tick(true);
+	count_kind(0xFF, NULL);
+	return again;
 }
 
 static void test_tx_listen_settle(void)
@@ -1670,7 +1717,7 @@ static void test_tx_listen_settle(void)
 		const char *what;
 		int ticks;		// since our transmission began: our first burst is on air from tick 1 to 2; 0 not sending
 		// What the second area holds. TAP_GAP: this burst, and the slot after our first burst was left empty
-		enum { TAP_THIS, TAP_OTHER, TAP_OTHER_END, TAP_SETTLED, TAP_HIGH, TAP_EMPTY, TAP_RESIDUE, TAP_GAP } tap;
+		enum { TAP_THIS, TAP_OTHER, TAP_OTHER_END, TAP_SETTLED, TAP_STRONG, TAP_EMPTY, TAP_RESIDUE, TAP_GAP } tap;
 		bool again;
 		bool steady;		// dev.rx_settles left off
 	} cases[] = {
@@ -1680,66 +1727,63 @@ static void test_tx_listen_settle(void)
 		{ "another burst from the second voice frame on", 4, TAP_OTHER_END, false, false },
 		{ "nothing in the second area", 4, TAP_EMPTY, false, false },
 		{ "only noise in the second area", 4, TAP_RESIDUE, false, false },
-		{ "settling from a higher level", 4, TAP_HIGH, true, false },
 		{ "settled", 4, TAP_SETTLED, false, false },
+		{ "soft values over 31", 4, TAP_STRONG, true, false },
 		{ "before our first burst", 2, TAP_THIS, false, false },
 		{ "nothing being sent", 0, TAP_THIS, false, false },
 		{ "an RF section not known to settle", 4, TAP_THIS, false, true },
 	};
+	uint8_t chip[27];
+	dmr_burst_t b;
 
 	for (unsigned c = 0; c < sizeof cases / sizeof cases[0]; c++) {
-		setup();
+		settle_setup(cases[c].ticks, cases[c].tap == TAP_GAP);
 		dev.rx_settles = !cases[c].steady;
-		hrc7000_dmr_run(&eng);
-		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = false };
-		hrc7000_dmr_configure(&eng, &cfg);
-		tick(false);
-		tick(false);
-		if (cases[c].ticks) {
-			CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_IMPOLITE));
-			dmr_tx_burst_t h = { .kind = DMR_BURST_VOICE_LC_HEADER, .len = 9 };
-			dmr_tx_burst_t empty = { .kind = DMR_BURST_EMPTY };
-			CHECK(hrc7000_dmr_tx_queue(&eng, &h) && hrc7000_dmr_tx_queue(&eng, cases[c].tap == TAP_GAP ? &empty : &h) &&
-			      hrc7000_dmr_tx_queue(&eng, &h));
-			hrc7000_dmr_tx_listen(&eng);
-			for (int i = 0; i < cases[c].ticks; i++) {
-				tick(true);
-			}
-		}
-		count_kind(0xFF, NULL);
-		uint8_t good[27], chip[27], air[33] = { 0 };
 		for (int i = 0; i < 27; i++) {
-			good[i] = (uint8_t)(0x9Au + 0x47u * (unsigned)i);
+			settle_air[i] = (uint8_t)(0x9Au + 0x47u * (unsigned)i);
 		}
-		int first = cases[c].tap == TAP_SETTLED ? SETTLED : cases[c].tap == TAP_HIGH ? SETTLE_HIGH : SETTLE_LOW;
-		memcpy(air, good, 27);
-		memcpy(chip, good, 27);
-		settle_chip(chip, SETTLE_SYMS, first);
-		memcpy(&buf[C7_VOICE_RAM], chip, 27);
+		settle_put(chip, cases[c].tap == TAP_SETTLED ? SETTLED : cases[c].tap == TAP_STRONG ? 170 : 100, 0, c);
 		for (int i = 0; i < 9 && cases[c].tap == TAP_OTHER; i++) {
-			air[i] ^= 0x88u;
+			chip[i] ^= 0x88u;
 		}
 		if (cases[c].tap == TAP_OTHER_END) {
-			air[9] ^= 0x88u;
+			chip[9] ^= 0x88u;
 		}
-		settle_soft(air, 48, SETTLE_SYMS, first);
-		if (cases[c].tap == TAP_EMPTY) {
-			memset(&buf[C7_RX_RAM + 0x1C8], 0, 264);
+		if (cases[c].tap == TAP_EMPTY || cases[c].tap == TAP_RESIDUE) {	// 2: too small to check a sign
+			memset(&buf[C7_RX_RAM + 0x1C8], cases[c].tap == TAP_EMPTY ? 0 : 2, 264);
 		}
-		if (cases[c].tap == TAP_RESIDUE) {
-			memset(&buf[C7_RX_RAM + 0x1C8], 2, 264);	// too small to check a sign
-		}
-		dmr_burst_t b;
-		deframe(rti(1, 0, 1, 2, 1, 0));
-		CHECK(count_kind(DMR_EV_BURST_RX, &b) == 1 && b.kind == DMR_BURST_VOICE);
-		if (memcmp(b.payload, cases[c].again ? good : chip, 27) != 0 ||
-		    eng.st.rx_settle != (cases[c].again ? 1u : 0u)) {
-			printf("FAIL settling receiver, %s: sliced again %u\n", cases[c].what, (unsigned)eng.st.rx_settle);
+		bool again = settle_report(chip, &b);
+		if (again != cases[c].again || memcmp(b.payload, again ? settle_air : chip, 27) != 0) {
+			printf("FAIL settling receiver, %s: sliced again %d, %d bits wrong\n", cases[c].what, again,
+			       settle_wrong(b.payload));
 			failures++;
 		}
-		hrc7000_dmr_tx_abort(&eng);
-		tick(true);
-		count_kind(0xFF, NULL);
+	}
+
+	// Callers off frequency by up to 1.2 kHz (1 at the burst's start for each 100 Hz) and with less or more deviation:
+	// silence, the same frame three times, and other voice
+	static const int sizes[] = { 75, 90, 100, 110, 133 };
+	static const uint8_t silence[9] = { 0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B };
+	for (int at = 0; at < 25 * 5; at++) {
+		int wrong = 0, most = 0, read = 0, ofs = at / 5 - 12, size = sizes[at % 5];
+		for (unsigned n = 0; n < 40; n++) {
+			settle_setup(4, false);
+			dev.rx_settles = true;
+			for (unsigned i = 0; i < 27; i++) {
+				settle_air[i] = n < 8 ? silence[i % 9] : (uint8_t)(((n * 27u + i + 1u) * 2654435761u) >> 21);
+			}
+			settle_put(chip, size, ofs, n);
+			CHECK(settle_report(chip, &b));
+			int w = settle_wrong(b.payload);
+			wrong += w;
+			most = w > most ? w : most;
+			read += settle_wrong(chip);
+		}
+		if (most > 3 || read < 40 * 8) {
+			printf("FAIL settling receiver, offset %d, size %d: %d bits wrong in 40 bursts, %d in one; the chip's reading "
+			       "%d\n", ofs, size, wrong, most, read);
+			failures++;
+		}
 	}
 	dev.rx_settles = false;
 }

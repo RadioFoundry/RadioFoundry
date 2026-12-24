@@ -799,44 +799,90 @@ TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uin
 #endif
 
 #if RFOUNDRY_RX_SETTLES
-// A burst heard right after one of ours with an RF chip that settles in it (hrc7000_t.rx_settles): the soft values grow
-// through its first half, and the chip slices a symbol's size at a fixed 16. That half is sliced again from the tap's
-// second area (modem-hrc7000.md 5.4) at a level that grows as they do
+// A burst heard right after one of ours with an RF chip that settles in it (hrc7000_t.rx_settles): through its first half
+// the soft values grow, and the caller's frequency offset fades out of them. The chip slices them at a fixed 16 and 0.
+// That half is sliced again from the tap's second area (modem-hrc7000.md 5.4), with the size and offset that fit best
 #define SETTLE_SOFT	(C7_RX_RAM + 0x1C8u + 48u)	// past the middle field
-#define SETTLE_SYMBOLS	54u	// up to the middle field: the first voice frame and half the second
-#define SETTLE_FULL	96u	// the first 12 symbols' sizes together: 28-77 while it settles, 118-221 at full size
-#define SETTLE_EMPTY	128u	// all of them in an area without a burst
+#define SETTLE_SYMBOLS	54	// up to the middle field: the first voice frame and half the second
+#define SETTLE_EMPTY	128u	// all their sizes together in an area without a burst
+#define SETTLE_OFS_MAX	12	// 1/64 of a soft value per symbol; with the steps next to it, about 1.2 kHz off
+#define SETTLE_OFS_STEP	4
+
+typedef struct {
+	int8_t rise;	// the level's rise per symbol, in 1/64; 0: a receiver at full size, as the chip slices it
+	int8_t slope;	// the offset's fall per symbol, to 0 at the middle field
+} settle_t;
+
+// How far the soft values v (in halves) are from the nearest symbols, in 1/64, if the receiver settles as f says.
+// Counted up to most. Those symbols go into half, if given
+TAP_FLASHFUNC static uint32_t settle_fit(const int8_t v[SETTLE_SYMBOLS], settle_t f, uint32_t most, uint8_t *half)
+{
+	uint32_t miss = 0;
+	for (int32_t k = 0; k < SETTLE_SYMBOLS && miss < most; k++) {
+		int32_t x = v[k] * 32 - f.slope * (SETTLE_SYMBOLS - k), level = f.rise != 0 ? f.rise * (16 + k) : 16 * 64;
+		int32_t size = x < 0 ? -x : x;
+		bool outer = size > level;
+		int32_t d = size - (outer ? level + level / 2 : level / 2);
+		miss += (uint32_t)(d < 0 ? -d : d);
+		if (half != NULL) {
+			uint32_t sh = 6u - 2u * ((uint32_t)k & 3u);
+			half[k >> 2] = (uint8_t)((half[k >> 2] & ~(3u << sh)) | ((x > 0 ? 2u : 0u) | outer) << sh);
+		}
+	}
+	return miss;
+}
+
 TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 {
+	static const int8_t rises[] = { 12, 9, 16 };	// as recorded, and callers with less and more deviation
 	// The burst armed three ticks ago went out in the slot before the one reported. It is the last one armed if the
 	// slot since was left empty
 	if (!e->dev->rx_settles || !tx_ticking(e) || (e->tick - e->tx_prev_arm != 3u && e->tick - e->tx_last_arm != 3u)) {
 		return;
 	}
-	uint8_t half[(SETTLE_SYMBOLS + 3u) / 4u];
-	memcpy(half, voice, sizeof half);
-	const volatile uint8_t *soft = &e->dev->buf[SETTLE_SOFT];
+	int8_t v[SETTLE_SYMBOLS];
 	uint32_t sum = 0;
-	for (uint32_t k = 0; k < SETTLE_SYMBOLS; k++, soft += 2) {
-		uint32_t x = *soft, size = x & 0x3Fu, sign = x >> 5 & 2u;	// the sign is b6, also of a zero
-		uint32_t sh = 6u - 2u * (k & 3u);
-		if (size > 32u) {
-			size = 64u - size;
-		}
-		sum += size;
-		if (k == 11u && sum > SETTLE_FULL) {
-			return;		// settled already: the chip's level is the right one
-		}
-		half[k >> 2] = (uint8_t)((half[k >> 2] & ~(3u << sh)) | (sign | (size > 3u + 3u * k / 16u)) << sh);
+	for (uint32_t k = 0; k < SETTLE_SYMBOLS; k++) {
+		// The soft value negated: b6 is 1 for a symbol over 0, also with a size of 0
+		uint32_t x = e->dev->buf[SETTLE_SOFT + 2u * k], low = x & 0x3Fu, over = x >> 6 & 1u;
+		uint32_t size = over && low != 0u ? 64u - low : low;
 		// The area holds this burst if the signs are those of the chip's voice
-		if (size > 2u && (((uint32_t)voice[k >> 2] >> sh ^ sign) & 2u) != 0u) {
+		if (size > 2u && (voice[k >> 2] >> (7u - 2u * (k & 3u)) & 1u) != over) {
 			return;
 		}
+		sum += size;
+		int32_t half = size != 0u ? (int32_t)(2u * size) : 1;
+		v[k] = (int8_t)(over ? half : -half);
 	}
 	if (sum < SETTLE_EMPTY) {
 		return;
 	}
-	memcpy(voice, half, sizeof half);
+	settle_t best = { 0, 0 };
+	uint32_t miss = settle_fit(v, best, UINT32_MAX, NULL);
+	// Coarse over the whole range, from no offset outward, then the slopes next to the best
+	for (uint32_t r = 0; r < sizeof rises; r++) {
+		for (int32_t i = 0; i <= 2 * (SETTLE_OFS_MAX / SETTLE_OFS_STEP); i++) {
+			settle_t f = { rises[r], (int8_t)((i & 1 ? i + 1 : -i) / 2 * SETTLE_OFS_STEP) };
+			uint32_t m = settle_fit(v, f, miss, NULL);
+			if (m < miss) {
+				miss = m;
+				best = f;
+			}
+		}
+	}
+	if (best.rise == 0) {
+		return;		// settled already: the chip's level is the right one
+	}
+	settle_t f = { best.rise, (int8_t)(best.slope - SETTLE_OFS_STEP) };
+	for (uint32_t i = 1; i < 2u * SETTLE_OFS_STEP; i++) {
+		f.slope++;
+		uint32_t m = settle_fit(v, f, miss, NULL);
+		if (m < miss) {
+			miss = m;
+			best = f;
+		}
+	}
+	(void)settle_fit(v, best, UINT32_MAX, voice);
 	e->st.rx_settle++;
 }
 #endif

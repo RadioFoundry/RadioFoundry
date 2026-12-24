@@ -807,8 +807,8 @@ DAC, the AFC, the IF filter, the DC filter and the AGC make no difference. Two p
 
 - Back to receive goes straight to BFF1. Through the idle state the receiver starts to settle later, and more of the
   second voice frame is lost.
-- The modem driver slices the burst's first half again at a level that grows as the symbols do
-  (`BOARD_RX_SETTLES`, [modem-hrc7000.md](modem-hrc7000.md) 5.4).
+- The modem driver slices the burst's first half again at a level that grows as the symbols do, with the caller's
+  frequency offset taken off (`BOARD_RX_SETTLES`, [modem-hrc7000.md](modem-hrc7000.md) 5.4).
 
 This was measured on set-up A's RF section, and the slicing runs only there. Set-up B switches straight back to receive
 too (8.10); how its receiver settles is not measured.
