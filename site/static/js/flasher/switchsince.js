@@ -61,14 +61,21 @@ export function variantThen(id, on, changes, gitTime) {
 // Whether the table (or START_SINCE) says when a switch came
 export const hasTime = (name) => knownAt([name], Infinity).has(name);
 
+// Whether a board could have a switch in a build made at gitTime. times: from when it could, until when, from when again,
+// and so on (radios.json switches.since, board.toml); no times, or no time of the build: yes
+export function couldHave(times, gitTime) {
+	const at = Number(gitTime) || 0;
+	return !at || !times || times.filter((t) => t <= at).length % 2 === 1;
+}
+
 // The switches of names a build made at gitTime (VERSION git_time) knew; null when the build doesn't say its time.
-// late: the switches its board could have only later than they came into the tree, with the time (radios.json
-// switches.since, board.toml): off= never names one the board can't have, so it would read as on
-export function knownAt(names, gitTime, late = {}) {
+// since: the switches its board couldn't always have, with the times (couldHave): off= never names one the board can't
+// have, so it would read as on
+export function knownAt(names, gitTime, since = {}) {
 	const at = Number(gitTime) || 0;
 	if (!at) return null;
-	const had = new Set(SINCE.filter(([since]) => since <= at).flatMap(([, list]) => list.split(",")));
-	return new Set(names.filter((n) => (had.has(n) || startKnownAt(n, at)) && at >= (late[n] ?? 0)));
+	const had = new Set(SINCE.filter(([came]) => came <= at).flatMap(([, list]) => list.split(",")));
+	return new Set(names.filter((n) => (had.has(n) || startKnownAt(n, at)) && couldHave(since[n], at)));
 }
 
 // The switches features= named only later than they came into the tree, with the build time from which it does: missing

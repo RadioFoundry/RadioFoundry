@@ -12,7 +12,7 @@
 // match: GET /v1/builds/match), and the start language comes from VERSION start= or that record.
 
 import { START_SINCE, packCode, startCode } from "./langsuggest.js";
-import { hasTime, knownAt, namedAt, variantThen } from "./switchsince.js";
+import { couldHave, hasTime, knownAt, namedAt, variantThen } from "./switchsince.js";
 
 // The commit time (#643) from which the build service says preset=<variant> for a build that is one. An older service
 // build says custom whatever it is, so one with all of a variant and something more is that variant from before a
@@ -61,7 +61,9 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	const old = releaseOf(probe, releases);
 	const said = { probe };
 	const offNames = new Set(split(v.off));
-	said.on = new Set([...split(probe.features), ...(v.preset === "custom" ? [] : split(old.find((e) => e.variant === v.preset)?.features))]
+	// what its release names, but for the switches the board couldn't have when this build was made
+	const had = (list) => split(list).filter((n) => couldHave(radio.switches?.since?.[n], v.git_time));
+	said.on = new Set([...split(probe.features), ...(v.preset === "custom" ? [] : had(old.find((e) => e.variant === v.preset)?.features))]
 		.filter((n) => !offNames.has(n)));
 	const told = v.start !== undefined ? { start: startSwitches(v.start) } : {};
 	// off= too long for the reply: left out of it, the preset name isn't (debuglink.md 3.1). A custom build without it
@@ -69,7 +71,7 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 	const names = features.map((f) => f.name);
 	const byTime = names.length ? knownAt(names, v.git_time, radio.switches?.since) : null;
 	if (byTime) {
-		const named = new Set([...split(v.off), ...split(probe.features), ...old.flatMap((e) => [...split(e.features), ...split(e.off)])]);
+		const named = new Set([...split(v.off), ...split(probe.features), ...old.flatMap((e) => [...had(e.features), ...had(e.off)])]);
 		for (const n of names) if (named.has(n)) byTime.add(n);
 		// neither in off= nor in features=, which would name it: the board couldn't have it then, so it counts as new
 		const says = split(probe.features);
@@ -106,7 +108,7 @@ export function currentBuild(probe, radio, releases, reported, match = null, fea
 		const same = variantOf(radio, off, old);
 		if (!same) return { ...said, kind: "custom", off, old, ...extra };
 		// a start switch newer than the release but not newer than the build (langsuggest.js START_SINCE) counts too
-		const fromRelease = [...new Set([...old.flatMap((e) => [...split(e.features), ...split(e.off)]),
+		const fromRelease = [...new Set([...old.flatMap((e) => [...had(e.features), ...had(e.off)]),
 			...(knownAt(Object.keys(START_SINCE), v.git_time, radio.switches?.since) || [])])].filter((n) => startCode(n) && !off.includes(n));
 		return { ...said, kind: "preset", preset: same, off, old, ...extra, start: told.start ?? fromRelease };
 	}

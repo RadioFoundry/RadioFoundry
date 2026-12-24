@@ -58,9 +58,9 @@ ram_static = 160768
 
 # For the web updater, which reads older builds (docs/dev/board-registry.md, "[switches]")
 [switches]
-since = { LANG_ZH = 1798137644, LANG_DEFAULT_ZH = 1798137644 }
+since = { LANG_ZH = [1798139181], LANG_DEFAULT_ZH = [1798139181] }
 variants = [
-	{ at = 1798137644, ids = ["full", "amateur", "commercial"], joined = ["SIG_TONES"] },
+	{ at = 1798139181, ids = ["full", "amateur", "commercial"], joined = ["SIG_TONES"] },
 	{ at = 1796948432, ids = ["full", "amateur"], left = ["NET_KISS", "NET_APRSIS"] },
 	{ at = 1794442869, ids = ["commercial"], joined = ["GPS_SKY"] },
 ]

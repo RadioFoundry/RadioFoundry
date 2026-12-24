@@ -142,7 +142,7 @@ in Unix seconds.
 
 | Key | Meaning |
 |---|---|
-| `since` | A map from a switch to the time from which the board could have it, when that is later than the switch came into the tree (it was in `BOARD_UNSUPPORTED` or `BOARD_NOT_WRITTEN` before) |
+| `since` | A map from a switch the board couldn't always have (it was in `BOARD_UNSUPPORTED` or `BOARD_NOT_WRITTEN` for a time) to a list of times, oldest first: from when the board could have it, until when, from when again, and so on. `[T]` is a switch it got at `T`, `[0, T1]` one it always had and lost for good at `T1`, and `[0, T1, T2]` one it got back at `T2`. Leave out a switch it could always have |
 | `variants` | A list of `{ at, ids, joined, left }`, newest first: the switches that joined or left the variants `ids` at that time, while the board could have them |
 
 ### [flash]

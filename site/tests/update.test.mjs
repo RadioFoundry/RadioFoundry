@@ -164,8 +164,13 @@ test("no switch's time in switchsince.js or START_SINCE lies in the future", () 
 	assert.deepEqual(names.filter((n) => !now.has(n)), []);
 	// a board's own times (board.toml [switches])
 	const ids = JSON.parse(readFileSync(`${FIXTURES}/variants.json`, "utf8")).variants.map((v) => v.id);
-	for (const { id, switches: { since = {}, variants = [] } } of BOARDS) {
-		for (const [n, at] of Object.entries(since)) assert.ok(hasTime(n) && at <= Date.now() / 1000, `${id} ${n}`);
+	for (const { id, unsupported, not_written, switches: { since = {}, variants = [] } } of BOARDS) {
+		for (const [n, times] of Object.entries(since)) {
+			assert.ok(hasTime(n) && times.length && times.at(-1) <= Date.now() / 1000, `${id} ${n}`);
+			assert.ok(times.every((t, i) => !i || t > times[i - 1]), `${id} ${n}: oldest first`);
+			// ending with a loss, but the board has it: an update would drop it without a word
+			assert.ok(times.length % 2 || unsupported.includes(n) || not_written.includes(n), `${id} ${n}: no time for when it came back`);
+		}
 		for (const c of variants) {
 			const list = [...(c.joined || []), ...(c.left || [])];
 			assert.ok(c.at <= Date.now() / 1000 && list.length && list.every(hasTime) && c.ids.every((v) => ids.includes(v)), `${id} ${list}`);
@@ -614,12 +619,12 @@ test("what a build knew by its time: every switch in the tree then, the start la
 
 // Real switches of a board that could have Chinese only since LATE, and whose Full gained the signaling tones and lost two
 // network services
-const { since: { LANG_ZH: LATE }, variants: CHANGES } = BOARDS.find((r) => r.switches.since?.LANG_ZH && r.switches.variants?.some((c) => c.joined?.includes("SIG_TONES"))).switches;
+const { since: { LANG_ZH: [LATE] }, variants: CHANGES } = BOARDS.find((r) => r.switches.since?.LANG_ZH && r.switches.variants?.some((c) => c.joined?.includes("SIG_TONES"))).switches;
 const TONES = CHANGES.find((c) => c.joined?.includes("SIG_TONES")).at, LEFT = CHANGES.find((c) => c.left).at;
 const MFEATS = ["FM", "APRS", "NET_KISS", "NET_APRSIS", "SIG_TONES", "LANG_ES", "LANG_IT", "LANG_ZH", "CJK_GLYPHS", "LANG_DEFAULT_ES", "LANG_DEFAULT_IT", "LANG_DEFAULT_ZH"]
 	.map((name) => ({ name, group: "Radio", needs: { any: [], all: name.startsWith("LANG_DEFAULT_") ? [`LANG_${name.slice(13)}`]
 		: name === "CJK_GLYPHS" ? ["LANG_ZH"] : [] } }));
-const MRADIO = { ...RADIO, id: "late", switches: { since: { LANG_ZH: LATE, LANG_DEFAULT_ZH: LATE }, variants: CHANGES }, config: { full: ["FM", "APRS", "SIG_TONES", "LANG_ES"], amateur: ["FM", "SIG_TONES", "LANG_ES"] } };
+const MRADIO = { ...RADIO, id: "late", switches: { since: { LANG_ZH: [LATE], LANG_DEFAULT_ZH: [LATE] }, variants: CHANGES }, config: { full: ["FM", "APRS", "SIG_TONES", "LANG_ES"], amateur: ["FM", "SIG_TONES", "LANG_ES"] } };
 const MSTARTS = "LANG_DEFAULT_ES,LANG_DEFAULT_IT";
 const mupdate = (version, match = null, rels = []) => {
 	const cur = currentBuild(probe({ git: "abc", preset: "custom", ...version }), MRADIO, rels, [], match, MFEATS);
@@ -641,19 +646,47 @@ test("a switch the board couldn't have when the build was made is off, not on, f
 	assert.ok(since.on.includes("LANG_ZH") && since.on.includes("CJK_GLYPHS"));
 });
 
-test("every board with a switch it could have only later: an older custom build doesn't get it, a newer one keeps it", () => {
+test("every board with a switch it couldn't always have: a build knew it only at the times the board could have it", () => {
 	const late = BOARDS.filter((r) => Object.keys(r.switches.since || {}).length);
 	assert.ok(late.length > 1);
 	const all = JSON.parse(readFileSync(`${FIXTURES}/features.json`, "utf8")).features;
-	for (const radio of late) for (const [name, at] of Object.entries(radio.switches.since)) {
+	for (const radio of late) for (const [name, times] of Object.entries(radio.switches.since)) {
 		const run = (git_time) => {
 			const off = all.map((f) => f.name).filter((n) => n !== "FM" && !(n in radio.switches.since)).join();
-			const s = new Selection(radio, all, Object.keys(radio.config).map((id) => ({ id })));
-			planUpdate(currentBuild(probe({ git: "abc", git_time, preset: "custom", off }), radio, [], [], null, all), s, { [START_KEEP]: true });
-			return s.on.has(name);
+			return currentBuild(probe({ git: "abc", git_time, preset: "custom", off }), radio, [], [], null, all).known.has(name);
 		};
-		assert.deepEqual([run(at - 1), run(at)], [false, true], `${radio.id} ${name}`);
+		// a leading 0, from the start: no build is older
+		times.forEach((at, i) => at && assert.deepEqual([run(at - 1), run(at)], i % 2 ? [true, false] : [false, true], `${radio.id} ${name} ${at}`));
 	}
+});
+
+test("a switch a board lost and got back: on only in the builds that could have it", () => {
+	// off= names SNMP in none of them: on, or the board couldn't have it then
+	const lost = Number(AFTER), back = lost + 1000, radio = { ...RRADIO, switches: { since: { SNMP: [0, lost, back] } } };
+	const off = "DMR,NET_RIGCTL,VIBRATE,VOICE_CAPTURE,LANG_ZH,LANG_DEFAULT_ES,LANG_DEFAULT_ZH";
+	const has = (git_time, more = "") => {
+		const s = new Selection(radio, RFEATS, [{ id: "full" }, { id: "amateur" }]);
+		planUpdate(currentBuild(probe({ git: "abc", git_time, preset: "custom", off: off + more, start: "en" }), radio, [], [], null, RFEATS), s);
+		return s.on.has("SNMP");
+	};
+	assert.deepEqual([lost - 1, lost, back - 1, back].map((t) => has(t)), [true, false, false, true]);
+	assert.deepEqual([has(lost - 1, ",SNMP"), has(back, ",SNMP")], [false, false], "the user's off stays off");
+	// the release before names it, on or off: that says nothing about a build from when the board couldn't have it
+	const at = (git_time, preset, rel) => {
+		const e = { board: radio.id, variant: "full", version: "v1", git: "def", git_time: lost - 100, features: "FM", off: "", ...rel };
+		const s = new Selection(radio, RFEATS, [{ id: "full" }, { id: "amateur" }]);
+		const cur = currentBuild(probe({ git: "abc", git_time, preset, off, start: "en" }), radio, [e], [], null, RFEATS);
+		assert.equal(cur.old.length, 1);
+		return [cur.known.has("SNMP"), cur.on.has("SNMP"), planUpdate(cur, s).optional.includes("SNMP") || s.on.has("SNMP")];
+	};
+	assert.deepEqual(at(lost, "custom", { off: "SNMP" }), [false, false, false]);
+	assert.deepEqual(at(lost, "full", { features: "FM,SNMP" }).slice(0, 2), [false, false]);
+	assert.deepEqual(at(lost - 1, "full", { features: "FM,SNMP" }).slice(0, 2), [true, true]);
+	// nor does the release's start language, for a build that is its variant
+	const zh = { ...RRADIO, switches: { since: { LANG_DEFAULT_ZH: [0, lost] } } }, less = "DMR,YSF,SNMP";
+	const rel = { board: radio.id, variant: "full", version: "v1", git: "def", git_time: lost - 100, features: "FM,LANG_ZH,LANG_DEFAULT_ZH", off: less };
+	const start = (git_time) => currentBuild(probe({ git: "abc", git_time, preset: "custom", off: less }), zh, [rel], [], null, RFEATS);
+	assert.deepEqual([start(lost - 1), start(lost)].map((c) => [c.preset, c.start.includes("LANG_DEFAULT_ZH")]), [["full", true], ["full", false]]);
 });
 
 test("a start language the board couldn't have isn't asked about", () => {

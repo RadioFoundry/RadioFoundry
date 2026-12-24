@@ -237,9 +237,10 @@ BOARD_SCHEMA = {
     # ram_static: the most static RAM the default build may use, in bytes (docs/dev/ram.md; ci.sh's firmware step)
     "ci": _opt({"extra": _opt(("list", {"name": _req(str), "make": _req(STR_LIST)})), "ram_static": _opt(int)}),
     # what the web updater needs to read a build from before the first release (docs/dev/web-flasher.md, "The Update task"),
-    # times in Unix seconds. since: a switch the board could have only later than it came into the tree -> from when.
+    # times in Unix seconds. since: a switch the board couldn't always have -> from when it could, until when,
+    # from when again, and so on.
     # variants: switches that joined or left the board's variants (ids) while the board could have them, newest first
-    "switches": _opt({"since": _opt(("map", int)),
+    "switches": _opt({"since": _opt(("map", ("list", int))),
                       "variants": _opt(("list", {"at": _req(int), "ids": _req(STR_LIST), "joined": _opt(STR_LIST),
                                                  "left": _opt(STR_LIST)}))}),
     "flash": _req({

@@ -342,13 +342,12 @@ switches, and every switch the build knew, so one newer than it is never taken a
 what the build knew comes from its `git_time` and the time each switch came into the tree (`switchsince.js`), and from
 every name in its `off=`, its `features=` and its release. What it has on is what it knew and `off=` doesn't name. A
 switch that `features=` would name and neither list has is one the board couldn't have then, so it counts as new.
-`features=` doesn't name every switch, so when a board gets one that was unsupported or not written on it before, its
-time for that board goes in its `board.toml` ([`[switches]` `since`](board-registry.md#switches)), and an older build counts
-as not having it. A new
-switch needs its entry in `switchsince.js`: the time of the pull request's last update, never a later one (a host test
-fails on a missing entry and on a time in the future). The page names a switch it leaves out when nothing
-says whether the build has it (`planUpdate` `unsure`). Remove that table once no firmware from before the first release is
-left to update.
+`features=` doesn't name every switch, so when a board gets one that was unsupported or not written on it before, or
+loses one, the time goes in its `board.toml` ([`[switches]` `since`](board-registry.md#switches)), and a build from a
+time when the board couldn't have it counts as not having it. A new switch needs its entry in `switchsince.js`: the
+time of the pull request's last update, never a later one (a host test fails on a missing entry and on a time in the
+future). The page names a switch it leaves out when nothing says whether the build has it (`planUpdate` `unsure`).
+Remove that table once no firmware from before the first release is left to update.
 
 The switches are a variant's (`variantByRecord`) when they equal today's, not counting languages, the feature matrix's
 Bench group (an older update page turned those on by itself), switches that no longer exist, ones the radio can't
@@ -394,9 +393,8 @@ on in no variant reads as new and follows Full.
 
 A start-language switch (`LANG_DEFAULT_<CODE>`) doesn't follow Full. One that `off=` doesn't name is on only when the
 radio's `git_time` is at or after that switch's merge (`START_SINCE` in `langsuggest.js`) and the board could have it
-by then (`[switches]` `since`), with or without releases;
-otherwise it is off and the radio keeps the language it starts in. A new start switch needs its entry there (a host test
-checks it).
+then (`[switches]` `since`), with or without releases; otherwise it is off and the radio keeps the language it starts in.
+A new start switch needs its entry there (a host test checks it).
 
 The Codeplug Editor's **Update Firmware** opens `flash/index.html#update` and closes its own connection.
 
