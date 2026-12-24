@@ -156,6 +156,7 @@ void d578uv_modem_off(void)
 	mcu_pin_out(PIN_SCT_PIO1, false, false);
 	mcu_pin_out(PIN_SCT_PC7, false, false);
 	mcu_pin_out(PIN_SCT_PC6, false, false);
+	mcu_pin_in(PIN_HPI_HOBI, MCU_PULL_DOWN);
 	data_dir(true);
 	mcu_port_put(HPI_DATA_PORT, 0, (uint16_t)(0xFFu << HPI_DATA_SHIFT));
 }

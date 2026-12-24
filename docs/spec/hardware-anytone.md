@@ -329,8 +329,8 @@ switched rail (PE0) carries the RF chips, the backlight and part of the audio. T
 1. Transmitter off, speaker amplifier muted (PA7 high, held through the standby).
 2. Baseband supply off, its lines low.
 3. Shift register outputs off, then the rail.
-4. The lines to the RF chips, the serial device beside them, the GPS receiver and the Bluetooth module are released, so
-   that no high level feeds an unpowered chip through its input.
+4. The lines to the RF chips, the serial device beside them, the broadcast receiver, the GPS receiver and the Bluetooth
+   module, and the baseband's burst line, are released, so that no high level feeds an unpowered chip through its input.
 
 ### WX4818N calibration block (D578UV PLUS)
 

@@ -58,7 +58,7 @@ void NVIC_SystemReset(void) { longjmp(left, LEFT_RESET); }
 void vTaskSuspendAll(void) { suspended = true; }
 void board_rf_safe(void) { rf_safe = true; }
 void d578uv_outputs_off(void) { outputs_off = true; }
-void d578uv_modem_off(void) { modem_off = true; }
+void d578uv_modem_off(void) { modem_off = muted && rail_on; }	// after the mute, before the rail
 void mcu_pin_out(mcu_gpio_t *p, uint16_t pins, bool level, bool od) { }
 void mcu_pin_in(mcu_gpio_t *p, uint16_t pins, mcu_pull_t pull) { }
 void mcu_pin_analog(mcu_gpio_t *p, uint16_t pins)
@@ -141,7 +141,8 @@ static void test_chips_off(void)
 	CHECK(!released_early);
 	CHECK(is_released(PIN_RF_CS0) && is_released(PIN_RF_CS1) && is_released(PIN_RF_CS2) && is_released(PIN_RF_CS3));
 	CHECK(is_released(PIN_AUX_CS) && is_released(PIN_RF_SCLK) && is_released(PIN_RF_SDIO));
-	CHECK(is_released(PIN_GPS_TX) && is_released(PIN_BT_TX));
+	CHECK(is_released(PIN_KT_SCL) && is_released(PIN_KT_SDA) && is_released(PIN_DMR_TX_BURST));
+	CHECK(is_released(PIN_GPS_TX) && is_released(PIN_BT_TX) && is_released(PIN_BT_RX));
 	CHECK(!is_released(PIN_RAIL) && !is_released(PIN_POWER_LATCH) && !is_released(PIN_TX_ENABLE));
 	CHECK(!is_released(PIN_POWER_KEY) && !is_released(PIN_SPK_MUTE) && !is_released(PIN_PA_DAC));
 }

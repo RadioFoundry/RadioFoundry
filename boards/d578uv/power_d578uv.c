@@ -35,7 +35,8 @@ static void init(void)
 	mcu_adc_init();
 }
 
-// The lines to the chips that lose their supply, no longer driven: a high level would feed a chip through its input
+// The lines to the chips that lose their supply, no longer driven or pulled up: a high level would feed a chip through
+// its input
 static void release_lines(void)
 {
 	mcu_pin_analog(PIN_RF_CS0);
@@ -45,8 +46,12 @@ static void release_lines(void)
 	mcu_pin_analog(PIN_AUX_CS);
 	mcu_pin_analog(PIN_RF_SCLK);
 	mcu_pin_analog(PIN_RF_SDIO);
+	mcu_pin_analog(PIN_KT_SCL);
+	mcu_pin_analog(PIN_KT_SDA);
+	mcu_pin_analog(PIN_DMR_TX_BURST);
 	mcu_pin_analog(PIN_GPS_TX);
 	mcu_pin_analog(PIN_BT_TX);
+	mcu_pin_analog(PIN_BT_RX);
 }
 
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
