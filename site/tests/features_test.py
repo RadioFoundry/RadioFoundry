@@ -4,6 +4,7 @@
 
     python3 site/tests/features_test.py
 """
+import glob
 import os
 import re
 import subprocess
@@ -45,18 +46,43 @@ class BoardNeeds(unittest.TestCase):
 			with self.assertRaises(repo.SourceError):
 				repo.board_needs("b", bad, names)
 
+	@staticmethod
+	def make(board, target, *args):
+		return subprocess.run(["make", "-s", "BOARD=" + board, target, *args], cwd=repo.ROOT, capture_output=True, text=True)
+
+	def boards(self):
+		return sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(repo.path("boards", "*", "board.mk")))
+
 	def test_the_build_holds_to_it(self):
-		# the page's pairing and the build's own check agree: M17 voice selects 144 MHz, which needs the monitor
-		def run(board, *args):
-			return subprocess.run(["make", "-s", "BOARD=" + board, "print-config", *args], cwd=repo.ROOT,
-					      capture_output=True, text=True)
-		voice = ("CONFIG_M17=y", "CONFIG_M17_VOICE=y")
-		self.assertIn("THERMAL=y", run("dm1701", *voice).stdout.split())
-		self.assertIn("THERMAL=n", run("dm1701").stdout.split())
-		for board, args in (("dm1701", voice), ("dm1701", ("STM32_SYSCLK_MHZ=144",)), ("mduv380", ("STM32_SYSCLK_MHZ=144",))):
-			r = run(board, "CONFIG_THERMAL=n", *args)
-			self.assertNotEqual(r.returncode, 0)
-			self.assertIn("STM32_SYSCLK_MHZ=144 needs CONFIG_THERMAL=y", r.stderr)
+		# the page's pairs and the build agree: the switch brings its need by default and can't be built without it
+		feats, pairs = {f["name"]: f for f in repo.features()}, 0
+		for board in self.boards():
+			for name, needs in repo.board_needs(board, self.make(board, "print-needs").stdout, feats).items():
+				on, todo = set(), [name]
+				while todo:
+					n = todo.pop()
+					if n not in on:
+						on.add(n)
+						todo += feats[n]["needs"]["all"]
+				args = ["CONFIG_%s=y" % n for n in sorted(on)]
+				for need in needs:
+					pairs += 1
+					with self.subTest(board=board, switch=name, need=need):
+						self.assertIn(need + "=y", self.make(board, "print-config", *args).stdout.split())
+						r = self.make(board, "print-config", *args, "CONFIG_%s=n" % need)
+						self.assertNotEqual(r.returncode, 0)
+						self.assertIn("needs CONFIG_%s=y" % need, r.stderr)
+		self.assertTrue(pairs, "a board has BOARD_NEEDS")
+
+	def test_the_fast_clock_needs_the_temperature_monitor(self):
+		# every board with the clock profiles, whether the page can select one or not
+		clocked = [b for b in self.boards() if self.make(b, "print-vars", "VARS=STM32_SYSCLK_MHZ").stdout.strip() != "STM32_SYSCLK_MHZ="]
+		self.assertTrue(clocked)
+		for board in clocked:
+			with self.subTest(board=board):
+				r = self.make(board, "print-config", "STM32_SYSCLK_MHZ=144", "CONFIG_THERMAL=n")
+				self.assertNotEqual(r.returncode, 0)
+				self.assertIn("STM32_SYSCLK_MHZ=144 needs CONFIG_THERMAL=y", r.stderr)
 
 
 class Reported(unittest.TestCase):
