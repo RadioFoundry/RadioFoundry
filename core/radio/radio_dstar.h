@@ -122,6 +122,11 @@ bool radio_dstar_ur(uint8_t mode, const char *text);
 // characters ending in L after a module ("XRF757AL", "Q1RP  CL"), goes without its L: with the spaces gone that L
 // could not be told from a module
 uint64_t radio_dstar_ur_pack(uint8_t mode, const char *text);
+// The request's text again from those two words (the radio task's side of radio_req_dstar_ur)
+void radio_dstar_ur_unpack(uint64_t bits, char text[RADIO_DSTAR_CALL + 1]);
+// Any task: whether RDSTAR_UR_LINK would take text as typed, by the same rule and the same trip through the request,
+// so a page can say so before it tells the user the command waits for PTT
+bool radio_dstar_link_ok(const char *text);
 // The UR chosen for now dropped (BACK on Home, radio_req_clear_temporary). True when there was one
 bool radio_dstar_clear_temporary(void);
 // Any task: copies of the radio task's, as the view's heard_gen and tx_gen announce them

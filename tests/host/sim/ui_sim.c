@@ -1003,6 +1003,15 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 #if CONFIG_DSTAR
 static bool dstar_radio;	// below: the "dstar" token
 bool radio_dstar_fits(void) { return dstar_radio; }
+// The radio core's rule in short (radio_dstar.c link_ur, tested in radioCoreTest): the text ends in a module letter
+bool radio_dstar_link_ok(const char *text)
+{
+	size_t n = strlen(text);
+
+	while (n > 0 && text[n - 1] == ' ')
+		n--;
+	return n >= 2 && ((text[n - 1] | 0x20) >= 'a' && (text[n - 1] | 0x20) <= 'z');
+}
 // A stored D-STAR channel's routing (dstar_codeplug.c): CQCQCQ direct, unless the editor saved a block
 bool dstar_chan_load(uint16_t number, const channel_t *ch, dstar_chan_t *out)
 {

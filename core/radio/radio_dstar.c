@@ -553,6 +553,21 @@ uint64_t radio_dstar_ur_pack(uint8_t mode, const char *text)
 	return bits;
 }
 
+void radio_dstar_ur_unpack(uint64_t bits, char text[RADIO_DSTAR_CALL + 1])
+{
+	for (unsigned i = 0; i < RADIO_DSTAR_CALL; i++)
+		text[i] = (char)(bits >> (7u * i) & 0x7Fu);
+	text[RADIO_DSTAR_CALL] = '\0';
+}
+
+bool radio_dstar_link_ok(const char *text)
+{
+	char ref[RADIO_DSTAR_CALL + 1], out[RADIO_DSTAR_CALL];
+
+	radio_dstar_ur_unpack(radio_dstar_ur_pack(RDSTAR_UR_LINK, text), ref);
+	return link_ur(out, ref);
+}
+
 bool radio_dstar_ur(uint8_t mode, const char *in)
 {
 	char once[RADIO_DSTAR_CALL];

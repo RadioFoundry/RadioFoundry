@@ -13612,6 +13612,10 @@ static void test_dstar(void)
 	// Not a reflector and a module: refused, UR as it was
 	radio_req_dstar_ur(RDSTAR_UR_LINK, "1234567");
 	CHECK(memcmp(dsends()->ur, "       I", 9) == 0);
+	// The page's question before it announces a link: the same answers as the requests above
+	CHECK(radio_dstar_link_ok("ref1c") && radio_dstar_link_ok("REF030 C") && radio_dstar_link_ok("XRF757AL"));
+	CHECK(radio_dstar_link_ok("Q1RP  CL") && radio_dstar_link_ok("q1rp c"));
+	CHECK(!radio_dstar_link_ok("1234567") && !radio_dstar_link_ok("REF030") && !radio_dstar_link_ok(""));
 	// A PTT the board refuses to key keeps the command: it never went on air
 	tx_fail = true;
 	req(RREQ_PTT, 1);

@@ -10448,10 +10448,7 @@ static void dstar_ur_request(radio_sm_t *sm, const radio_req_t *req)
 	uint64_t bits = a >> 8 | (uint64_t)req->arg2 << 24;
 	char ref[RADIO_DSTAR_CALL + 1];
 
-	for (unsigned i = 0; i < RADIO_DSTAR_CALL; i++)
-		ref[i] = (char)(bits >> (7u * i) & 0x7Fu);
-	ref[RADIO_DSTAR_CALL] = '\0';
-
+	radio_dstar_ur_unpack(bits, ref);
 	if (sm->view.ch.mode != RADIO_MODE_DSTAR || !radio_dstar_ur((uint8_t)a, ref)) {
 		beep(sm, BEEP_TX_DENY);
 		return;
