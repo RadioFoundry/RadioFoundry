@@ -243,6 +243,10 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 		return;
 	}
 	uint8_t n = hunt_count(ms);
+	if (n == 0 && ms->cfg->next_ctrl != NULL) {
+		ms->ctrl_due = true;	// a later list came back empty (the codeplug changed): the next one after the dwell
+		return;
+	}
 	if (ms->hunt_idx >= n) {
 		ms->hunt_idx = 0;
 	}
@@ -343,7 +347,9 @@ void t3_ms_look(t3_ms_t *ms, const t3_cfg_t *cfg, uint32_t now)
 	t3_chan_t home = ms->tscc;
 	uint8_t at = ms->hunt_idx > ms->nadj ? (uint8_t)(ms->hunt_idx - ms->nadj) : 0;	// (the neighbors aren't kept)
 	bool due = ms->ctrl_due || (cfg->next_ctrl != NULL && at >= cfg->nctrl);
+	bool later = ms->ctrl_later;	// ctrl[] still holds that list: a strict pass from it covers the first one too
 	engine_init(ms, cfg, now);
+	ms->ctrl_later = later;
 	ms->tscc = home;
 	ms->hunt_idx = at;
 	ms->ctrl_due = due;

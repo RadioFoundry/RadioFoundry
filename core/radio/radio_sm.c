@@ -4317,7 +4317,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 		sm->t3_on = false;
 	}
 	bool look = sm->t3_fb == 2;	// from the fallback channel: the hunt goes on from where it was left
-	if (t3s.ctrl_from != 0 && !look) {
+	if (t3s.ctrl_from != 0 && (!look || t3s.cfg.nctrl == 0)) {	// a later list left empty: the first again
 		t3s.ctrl_next = 0;
 		(void)radio_t3_next_ctrl(&t3s);
 	}
