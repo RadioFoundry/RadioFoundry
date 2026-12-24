@@ -75,10 +75,19 @@ for one rate. The web flasher stays at 115200.
 The limit was the cable and the radio's jack, not the divisor: 276315 passed full-size reads but damaged long frames
 towards the radio, which is why the proof sends both.
 
-The rates take a measured clock. `timer_hz` times each sample as its request goes out, since the reply can wait up to
-the cable's latency timer (16 ms on an FTDI). Timing to the reply read an 84 MHz clock as about 80 MHz, and every
-divisor but the first came out 5 % off. Both hosts round the measured clock to whole MHz (every APB clock here is:
-24, 36 or 84 MHz), so the same rates come out every run.
+The rates take a measured clock. `timer_hz` (`timerHz` in the web flasher) reads the radio's timer every 30 ms or so
+and notes when each request went out and when its reply was in. Every APB clock here is whole MHz (24, 36 or 84), and
+the samples go on until they leave only one: either because the times of the requests and replies rule out every other,
+or because three quarters of the requests took the same time to reach the radio (within 1.5 ms) at that clock alone.
+Two readings alone are not enough: a request held up 17 ms by a busy computer read 36 MHz as 34, and the reply can wait
+up to the cable's latency timer (16 ms on an FTDI), which read 84 MHz as about 80. After 10 s without an answer both
+hosts stop with an error rather than guess. The clock is measured again for every PASS.
+A browser may step its clock coarsely (Firefox, when set to resist fingerprinting). `clockGrain` finds the step, and the
+page then measures for longer.
+
+The checksum covers the payload, not the header. A length or op damaged on the way comes back as "too long" or "unknown
+op", so both hosts send such a request again, within the limit for damaged frames. A stub that still answers "unknown
+op" has refused it.
 
 The latency timer is most of each request's round trip at 115200: a 64-byte debug link ping took 32 ms at 16 ms and
 17 ms at 1 ms. `stubtool.py` and `f4stub.py` set it to 1 ms on Linux (pyserial's low latency mode); on macOS and
@@ -138,7 +147,9 @@ requests don't overflow A's FIFO), sends B to its BL2 and loads the stub into B.
 the same rate. A B image from before that sends 5 % fast, and the tool takes its acks with bit 7 set. When the tool is
 done with B, after `--boot reset` or on an error, it sends the exit sequence `7E E7 81 18` alone with quiet before and
 after ([rx2-link.md](../docs/spec/rx2-link.md) 4.1). A's stub then answers again, and the tool restarts A. `--attach`
-takes a B still in a stub from an earlier run.
+takes a B still in a stub from an earlier run. A load into B that broke off goes on at the next run without a new
+greeting, and nothing is configured or written until the stub's settings show that it runs on B. Before `--boot reset`
+restarts A alone, the tool asks through a short PASS whether B still waits in a loader, and says so if it does.
 
 `--via-bridge` takes the older route, for work on B's firmware: RadioFoundry on A bridges the cable (`DL_CMD_RX2`), and
 A restarts by itself after the exit sequence. That route takes no `--rfoundry-enter` and no `--baud`.

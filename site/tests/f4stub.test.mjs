@@ -508,8 +508,9 @@ test("a reload during an update: a loader left running is taken without a board 
 test("update page: a silent radio is looked for as a loader left running, with the install's notice and no backup", () => {
 	const src = readFileSync(new URL("../static/js/flasher/app.js", import.meta.url), "utf8");
 	const conn = src.slice(src.indexOf("async function connectForUpdate("), src.indexOf("async function buildRecord("));
-	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);\s*if \(!p && !left\) throw await noAnswer\(link\);/);
-	assert.match(conn, /found = left \? await leftCard\(left\)/);
+	assert.match(conn, /if \(!p && !S\.fakeC7\) left = await leftLoader\(link, null\);/);
+	assert.match(conn, /if \(!p && !left && !cableLeft\) throw await noAnswer\(link\);/, "nor one on a programming cable");
+	assert.match(conn, /found = cableLeft \|\| \(left \? await leftCard\(left\) : null\)/);
 	// one judgment of the radio a loader names, shared with Detect Radio
 	const card = src.slice(src.indexOf("async function leftCard("), src.indexOf("async function leftLoaderNow("));
 	assert.match(card, /throw new Error\(t\("flash\.f4\.left_unknown"\)\)/);
@@ -1261,4 +1262,25 @@ test("a build with too little free RAM for the stub: restarted into the BL2's lo
 	const { radio: old } = await running("dm1701", { stubRam: image.length - 1 });
 	await assert.rejects(enter(old), /does not fit RadioFoundry's free RAM/, "no loader: refused, as before");
 	assert.deepEqual(old.events, []);
+});
+
+test("a reset counts as sent only when the request left whole and the loader didn't refuse it", async () => {
+	const { radio } = await running("dm1701");
+	const s = await enter(radio);
+	const write = s.s.write;
+	const reset = () => radio.events.filter((e) => e === "reset").length;
+	s.s.write = async () => { throw new Error("The device has been lost."); };
+	await assert.rejects(s.resetChip(), /has been lost/);
+	assert.equal(s.resetSent, false, "the write failed");
+	s.s.write = (d) => write.call(s.s, d.map((b, i) => (i === d.length - 1 ? b ^ 1 : b)));
+	await assert.rejects(s.resetChip());
+	assert.equal(s.resetSent, false, "damaged on the way: the loader said so");
+	assert.equal(reset(), 0);
+	s.s.write = async () => {};
+	await assert.rejects(s.resetChip(), /no clean reply/);
+	assert.equal(s.resetSent, true, "no answer: the reset took the port with it");
+	s.s.write = write;
+	await s.resetChip().catch(() => {});
+	assert.equal(s.resetSent, true);
+	assert.equal(reset(), 1);
 });
