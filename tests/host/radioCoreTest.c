@@ -9776,8 +9776,12 @@ uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
 static int ctl_list_loads;
 uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next)
 {
-	CHECK(system == chans[3].system && (from == 0 || from == stored_trunk.ctl_next));
+	CHECK(system == chans[3].system && (from == 0 || from == stored_trunk.ctl_next || stored_trunk.ctl_next == 0));
 	ctl_list_loads++;
+	if (from != 0 && stored_trunk.ctl_next == 0) {	// the codeplug lost its later control channels: nothing there now
+		*next = 0;
+		return 0;
+	}
 	if (from == 0) {
 		memcpy(ctl, stored_trunk.ctl, sizeof stored_trunk.ctl);
 		*next = stored_trunk.ctl_next;
@@ -10014,7 +10018,13 @@ static void test_p25_trunk(void)
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1);
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.cc=0\np25t.cc_list=40\n") != NULL);
+	// The codeplug is cut to one list and the site goes quiet: back on the first list, the hunt stays on it
 	stored_trunk.ctl_next = 0;
+	site.cc_hz = 0;
+	run(5000);
+	ctl_list_loads = 0;
+	run(30000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && ctl_list_loads == 0);
 	site.cc_hz = TS_CC2;
 
 	// No control channel programmed: the follower hunts and finds none
