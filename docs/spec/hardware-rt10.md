@@ -167,7 +167,7 @@ written, the carrier measured +0.47 ppm (section 5) and the receiver peaks on th
 | Item | Value |
 | --- | --- |
 | Power latch | PTB12 high from start-up; low lets the radio turn off |
-| Power switch | PTB17, high = off (measured). RadioFoundry lets go of the latch after five 100 ms polls read "off" (`power_rt10.c`) |
+| Power switch | PTB17, high = off (measured). RadioFoundry switches off as on every knob radio ([radio-features.md](radio-features.md) 5.5) |
 | Battery | ADC channel 2; scale ? |
 | PA | DAC B drives the PA's power control; levels per frequency step come from the calibration (section 4.1) |
 | Power levels | L and H: the calibration's low and high sets |

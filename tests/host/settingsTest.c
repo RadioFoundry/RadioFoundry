@@ -16,7 +16,16 @@ static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
 
 void storage_lock(void) {}
-void storage_unlock(void) {}
+// Runs once, at the next storage_unlock: a change made by another task while a save is writing
+static void (*unlock_hook)(void);
+void storage_unlock(void)
+{
+	void (*h)(void) = unlock_hook;
+	unlock_hook = NULL;
+	if (h != NULL) {
+		h();
+	}
+}
 void storage_quick_lock(void) {}
 void storage_quick_unlock(void) {}
 
@@ -537,6 +546,21 @@ static void test_foreign(void)
 	CHECK(boot_any() && storage_region() == STORAGE_REGION_OURS);
 	settings_read(&s);
 	CHECK(s.squelch == 6);
+
+	// A claim whose first save fails: still to be saved after a begin/end that changes nothing
+	sim_flash_create(FLASH_SIZE, &map);
+	junk(ring + 2 * STORAGE_SECTOR, 3000, 7);
+	CHECK(!boot_any() && storage_claim_request());
+	sim_flash_bad_range(ring, map.settings_size);
+	settings_poll(100);
+	settings_begin();
+	settings_end(200);
+	settings_get_stats(&st);
+	CHECK(storage_region() == STORAGE_REGION_OURS && st.failures == 1 && st.saves == 0 && st.dirty);
+	sim_flash_bad_range(0, 0);
+	CHECK(settings_flush());
+	settings_get_stats(&st);
+	CHECK(st.saves == 1 && !st.dirty);
 
 	// A sector copy in J1 with J0 never written, nothing else: foreign
 	sim_flash_create(FLASH_SIZE, &map);
@@ -1355,6 +1379,162 @@ static void test_read_field(void)
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
 }
 
+// The newest record of page k in the first sector, which holds every record these tests write
+static const uint8_t *newest_record(unsigned k)
+{
+	const uint8_t *best = NULL;
+	uint32_t best_seq = 0;
+
+	for (unsigned slot = 0; slot < STORAGE_SECTOR / 256u; slot++) {
+		const uint8_t *r = &sim_flash_data[map.settings_addr + slot * 256u];
+		uint32_t seq;
+		memcpy(&seq, &r[4], 4);
+		if (memcmp(r, "OSET", 4) == 0 && (unsigned)(r[9] >> 4) == k && (best == NULL || seq > best_seq)) {
+			best = r;
+			best_seq = seq;
+		}
+	}
+	return best;
+}
+
+static void flip(size_t offset)
+{
+	((uint8_t *)settings_begin())[offset] ^= 0x01u;
+	settings_end(1);
+}
+
+static void squelch_during_save(void)
+{
+	settings_begin()->squelch = 9;
+	settings_end(20001);
+}
+
+// Change detection by page: unchanged settings write nothing, and a change anywhere in either page is seen. The save
+// it causes writes every page, and alters only the changed page's payload (and so only that page's CRC)
+// A field is stored once its page is saved, and not while the page holds another unsaved change
+static void test_u32_is_saved(void)
+{
+	size_t off = offsetof(settings_t, aes_mi_res);
+	uint32_t v = 0x00A5A5A5u;
+	settings_t *w;
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	CHECK(settings_flush());
+	CHECK(!settings_u32_is_saved(off, v));		// live doesn't hold it
+	w = settings_begin();
+	w->aes_mi_res = v;
+	settings_end(1000);
+	CHECK(!settings_u32_is_saved(off, v));		// changed, not saved yet
+	CHECK(settings_flush());
+	CHECK(settings_u32_is_saved(off, v));
+	CHECK(!settings_u32_is_saved(off, v + 1u));	// another value than live's
+	CHECK(!settings_u32_is_saved(sizeof(settings_t), v));
+	w = settings_begin();				// a change elsewhere on the field's page
+	w->aes_mi_res = v;
+	uint8_t *other = (uint8_t *)w + (off / SETTINGS_PAGE_BYTES) * SETTINGS_PAGE_BYTES;
+	other[0] ^= 1u;
+	settings_end(2000);
+	CHECK(!settings_u32_is_saved(off, v));
+	CHECK(settings_flush());
+	CHECK(settings_u32_is_saved(off, v));
+}
+
+static void test_settings_change_detection(void)
+{
+	settings_stats_t st;
+	settings_t s;
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	flip(0);
+	CHECK(settings_flush());
+
+	// Unchanged: nothing written, by the poll, a flush or after a boot
+	for (int booted = 0; booted < 2; booted++) {
+		uint32_t units = sim_flash_units();
+		settings_begin();
+		settings_end(10000);
+		settings_get_stats(&st);
+		CHECK(!st.dirty);
+		settings_poll(20000);
+		CHECK(settings_flush());
+		CHECK(sim_flash_units() == units);
+		boot();
+	}
+
+	// Every byte of every page is seen, and changed back it is no change
+	for (size_t i = 0; i < sizeof(settings_t); i++) {
+		flip(i);
+		settings_get_stats(&st);
+		CHECK(st.dirty);
+		flip(i);
+		settings_get_stats(&st);
+		CHECK(!st.dirty);
+	}
+
+	// One byte at each page's ends
+	static const size_t at[] = { 1, SETTINGS_PAGE_BYTES - 1, SETTINGS_PAGE_BYTES, sizeof(settings_t) - 1 };
+	for (unsigned c = 0; c < sizeof at / sizeof at[0]; c++) {
+		const unsigned page = (unsigned)(at[c] / SETTINGS_PAGE_BYTES);
+		uint8_t old[SETTINGS_PAGES][SETTINGS_PAGE_BYTES];
+		uint16_t n[SETTINGS_PAGES];
+		for (unsigned k = 0; k < SETTINGS_PAGES; k++) {
+			const uint8_t *r = newest_record(k);
+			n[k] = (uint16_t)(r[10] | (r[11] << 8));
+			memcpy(old[k], &r[12], n[k]);
+		}
+		settings_get_stats(&st);
+		const uint32_t seq = st.seq;
+		flip(at[c]);
+		CHECK(settings_flush());
+		settings_get_stats(&st);
+		CHECK(st.seq == seq + SETTINGS_PAGES);
+		for (unsigned k = 0; k < SETTINGS_PAGES; k++) {
+			unsigned changed = 0;
+			const uint8_t *r = newest_record(k);
+			for (unsigned i = 0; i < n[k]; i++) {
+				changed += r[12 + i] != old[k][i];
+			}
+			CHECK(changed == (k == page ? 1u : 0u));
+		}
+	}
+
+	// A change made while the save is writing is not marked as saved: the next poll saves it
+	settings_get_stats(&st);
+	const uint32_t before = st.saves;
+	settings_begin()->squelch = 2;
+	settings_end(20000);
+	unlock_hook = squelch_during_save;
+	CHECK(!settings_flush());		// what it wrote is not all there is
+	settings_get_stats(&st);
+	CHECK(st.saves == before + 1 && st.dirty);
+	settings_poll(20001 + SETTINGS_SAVE_DELAY_MS);
+	settings_get_stats(&st);
+	CHECK(st.saves == before + 2 && !st.dirty);
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 9);
+
+	// An unchanged begin/end during the save delay doesn't push the save back
+	settings_get_stats(&st);
+	const uint32_t saves = st.saves;
+	settings_begin()->squelch = 7;
+	settings_end(30000);
+	settings_begin();
+	settings_end(31500);
+	settings_poll(30000 + SETTINGS_SAVE_DELAY_MS - 1);
+	settings_get_stats(&st);
+	CHECK(st.saves == saves && st.dirty);
+	settings_poll(30000 + SETTINGS_SAVE_DELAY_MS);
+	settings_get_stats(&st);
+	CHECK(st.saves == saves + 1 && !st.dirty);
+	boot();
+	settings_read(&s);
+	CHECK(s.squelch == 7);
+	CHECK(sim_flash_violations() == 0);
+}
+
 int main(void)
 {
 	test_journal_basic();
@@ -1379,6 +1559,8 @@ int main(void)
 	test_settings_bad_records();
 	test_settings_worn_sector();
 	test_write_across_sectors();
+	test_settings_change_detection();
+	test_u32_is_saved();
 	sim_flash_free();
 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
 	return failures ? 1 : 0;
