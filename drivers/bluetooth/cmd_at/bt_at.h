@@ -53,6 +53,7 @@
 
 #define BT_AT_PROBE		"AT+VER?\r\n"
 #define BT_AT_PAYLOAD_MAX	999u	// a tunnel's length field has 1-3 digits
+#define BT_AT_DATA_MAX		99u	// the longest Low Energy write the module passes on whole (bluetooth.md 6)
 #define BT_AT_APRS_MAX		340u	// an AX.25 frame with 8 digipeaters, 256 bytes of text and the FCS; longer: lost sync
 #define BT_AT_NAME_DEFAULT	"ELET_"	// how the name the module came with starts ("ELET_AGHF17E4": its address's end)
 #define BT_AT_NAME_DEFAULT_2	"ET25SE_BLE_"	// the same from another version of the module
@@ -91,13 +92,19 @@ static inline int8_t bt_at_aghf(const bt_at_t *a)
 	return (int8_t)(a->aghf - 1);
 }
 
-// A UART error (overrun, framing, noise): the line, payload or frame under way is lost
+// A UART error (overrun, framing, noise): the line, payload or frame under way is lost. A payload's count is wrong
+// then, and a lost header leaves its payload without one, so all but a line that is surely no header (+ADATA, +DATA)
+// skips to the next quiet moment
 static inline void bt_at_error(bt_at_t *a, bt_t *b)
 {
 	if (b->in == BT_AT_IN_APRS) {
 		a->aprs_bad++;
 	}
+	bool line = b->in == BT_IN_LINE && b->n >= 2u && b->line[1] != 'A' && b->line[1] != 'D';
 	bt_error(b);
+	if (!line) {
+		bt_skip(b);
+	}
 }
 
 // The text after "+VER:": with the board in front, "APRS" and its 4-byte version ("V200") come first
@@ -127,6 +134,10 @@ static inline void bt_at_tunnel(bt_at_t *a, bt_t *b, const char *s, uint8_t in)
 		b->in = in;
 		a->tunnel_ch = ch >= 0 && ch <= 99 ? (uint8_t)ch : 0u;
 		a->tunnel_data = in == BT_AT_IN_DATA;
+	}
+	if (len > (int32_t)(in == BT_AT_IN_DATA ? BT_AT_DATA_MAX : BT_AT_PAYLOAD_MAX)) {
+		b->errors++;	// it arrives cut short, so its count runs into the lines after it
+		bt_skip(b);
 	}
 }
 
@@ -362,10 +373,14 @@ static inline void bt_at_aprs_byte(bt_at_t *a, bt_t *b, uint8_t c)
 				return;		// a leading flag
 			}
 			a->aprs_bad++;		// a flag inside the address: not a frame
+			bt_skip(b);
+			return;
 		} else if (a->crc == BT_AT_FCS_GOOD) {
 			a->aprs_frames++;
 		} else {
 			a->aprs_bad++;
+			bt_skip(b);	// the rest of it may follow
+			return;
 		}
 		b->n = 0;
 		b->in = BT_IN_LINE;
@@ -377,9 +392,8 @@ static inline void bt_at_aprs_byte(bt_at_t *a, bt_t *b, uint8_t c)
 	a->aprs_last = c;
 	a->crc = bt_at_fcs(a->crc, c);
 	if (++b->n > BT_AT_APRS_MAX) {
-		a->aprs_bad++;		// no end in sight: back to lines
-		b->n = 0;
-		b->in = BT_IN_LINE;
+		a->aprs_bad++;		// no end in sight
+		bt_skip(b);
 	}
 }
 
@@ -388,6 +402,10 @@ static inline void bt_at_byte(bt_at_t *a, bt_t *b, uint8_t c)
 {
 	if (b->in == BT_AT_IN_APRS) {
 		bt_at_aprs_byte(a, b, c);
+		return;
+	}
+	if (b->in == BT_IN_SKIP) {
+		b->n++;
 		return;
 	}
 	if (b->in != BT_IN_LINE) {

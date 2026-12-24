@@ -35,6 +35,9 @@
 
 // bt_t.in: lines; a command set numbers its own other inputs (payloads, frames) from 1
 #define BT_IN_LINE		0u
+// Bytes dropped until none came for BT_STALL_MS: where the payload under way ends isn't known, and what a peer wrote
+// must never be read as the module's lines
+#define BT_IN_SKIP		0xFFu
 
 // bt_t.reply: what the last answer was. A command set numbers its own from BT_R_CMDSET
 enum { BT_R_NONE, BT_R_OK, BT_R_ERR, BT_R_VER, BT_R_CMDSET };
@@ -104,9 +107,19 @@ static inline uint8_t bt_uses_of(const bt_t *b, bool le)
 }
 
 // What the data link may do: its named device's, else that of a linked device that carries data, else that of the one
-// classic device of no known kind (a paired device the module linked again by itself names only a profile)
+// classic device of no known kind (a paired device the module linked again by itself names only a profile). A payload
+// names no device, so nothing while a classic device allowed nothing is linked: it may be that one's
 static inline uint8_t bt_data_uses(const bt_t *b)
 {
+	if (b->off_n != 0u) {
+		return 0;
+	}
+	for (uint8_t i = 0; i < b->links; i++) {
+		uint8_t k = b->linked[i].kind < HAL_BT_KIND_COUNT ? b->linked[i].kind : 0u;
+		if (!bt_kinds[k].le && b->linked[i].uses == 0u) {
+			return 0;
+		}
+	}
 	if (!bt_addr_zero(b->data_addr)) {
 		return b->data_uses;
 	}
@@ -241,6 +254,14 @@ static inline void bt_error(bt_t *b)
 	b->errors++;
 }
 
+// The payload under way can't be followed to its end: bytes are dropped until the line is quiet (bt_stall)
+static inline void bt_skip(bt_t *b)
+{
+	b->in = BT_IN_SKIP;
+	b->n = 1;
+	b->stall_n = 0;		// the quiet time counts from the next poll
+}
+
 static inline bool bt_starts(const char *s, const char *p)
 {
 	return strncmp(s, p, strlen(p)) == 0;
@@ -343,6 +364,9 @@ static inline void bt_data_byte(bt_t *b, uint8_t c)
 static inline void bt_mic_is(bt_t *b)
 {
 	int at = -1;
+	if (b->off_n != 0u) {
+		return;		// or a device with no entry
+	}
 	for (uint8_t i = 0; i < b->links; i++) {
 		if (b->linked[i].kind == HAL_BT_KIND_MIC) {
 			return;
@@ -491,7 +515,12 @@ static inline bool bt_stalled(bt_t *b, uint32_t now, uint32_t ms)
 static inline void bt_stall(bt_t *b, uint32_t now)
 {
 	if (bt_stalled(b, now, BT_STALL_MS)) {
-		bt_error(b);
+		if (b->in == BT_IN_SKIP) {	// a skip was counted, and lost bytes handled, as it began
+			b->n = 0;
+			b->in = BT_IN_LINE;
+		} else {
+			bt_error(b);
+		}
 	}
 }
 

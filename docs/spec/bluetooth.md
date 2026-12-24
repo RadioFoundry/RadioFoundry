@@ -236,10 +236,17 @@ gives up on the rest. Over an AT+ module the reply goes in the tunnel the last p
 
 | Limit | Effect | What the radio and the host do |
 |---|---|---|
-| A single write longer than 99 bytes | The module passes on only part of the write, so a `+DATA` length never completes | The parser drops a payload that gets no byte for 100 ms (`BT_STALL_MS`) and reads lines again. The host link's framing drops the cut request |
+| A single write longer than 99 bytes | The module passes on only part of the write, so a `+DATA` length never completes | The parser drops every byte from a longer write's header until none came for 100 ms (`BT_STALL_MS`), then reads lines again. The host link's framing drops the cut request |
 | Writes without response, 4 or more packets in a burst at the default 23-byte MTU | Data is lost | A host uses acknowledged writes of 96 bytes or less |
 | Throughput at the default MTU | About 1.6 KB/s toward the host | A full debug link view takes about 15 s |
 | Back-to-back acknowledged writes | The module acknowledges a write before it passes the write on, so the next write is lost | A host waits 40 ms after each write: about 0.76 KB/s toward the radio |
+
+**What a device writes is never read as the module's lines.** The parser follows a payload by its count. When the count
+can't be trusted (a write over 99 bytes, a receive error in a payload or a possible header, an APRS frame that fails its
+FCS), it drops bytes until the line was quiet for 100 ms. A payload that gets no byte for 100 ms is dropped too.
+
+**Whose payload it is.** A payload names no device. While a classic device that is allowed nothing is linked, listed or
+not, the data link may do nothing: no PTT, keys or host link from it. The PTT button's own line still counts.
 
 With these limits kept, debug link version replies, 512-byte memory reads, full views and pings all came back
 complete.

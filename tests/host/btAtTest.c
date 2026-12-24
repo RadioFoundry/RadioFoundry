@@ -60,6 +60,14 @@ static void tunnel(bt_t *b, const char *payload)
 	feed(b, payload);
 }
 
+// No byte for BT_STALL_MS
+static void quiet_line(bt_t *b)
+{
+	bt_stall(b, 5000);
+	bt_stall(b, 5000 + BT_STALL_MS);
+	CHECK(b->in == BT_IN_LINE);
+}
+
 static void test_presence(void)
 {
 	bt_t b;
@@ -170,9 +178,9 @@ static void test_payloads(void)
 	CHECK(b.data_link && bt_linked(&b));
 	// the LE tunnel too, with a payload longer than the kept bytes
 	test_init(&b);
-	char big[200];
+	char big[BT_AT_DATA_MAX];
 	memset(big, 'x', sizeof(big));
-	feed(&b, "+DATA:00,200\r\n");
+	feed(&b, "+DATA:00,99\r\n");
 	feed_n(&b, (const uint8_t *)big, sizeof(big));
 	feed(&b, "+PTTKEY=1\r\n");
 	CHECK(b.data_link && b.fob_ptt && b.errors == 0);
@@ -190,10 +198,12 @@ static void test_payloads(void)
 	tunnel(&b, "x");
 	feed(&b, "ERR\r\n");
 	CHECK(b.data_link);
-	// a length of 0 or past 999 isn't a payload
+	// a length of 0 isn't a payload; one no module sends whole is dropped until the line is quiet
 	test_init(&b);
-	feed(&b, "+ADATA:01,0\r\n+ADATA:01,1000\r\n+PTTKEY=1\r\n");
+	feed(&b, "+ADATA:01,0\r\n+PTTKEY=1\r\n");
 	CHECK(b.in == BT_IN_LINE && !b.data_link && b.fob_ptt);
+	feed(&b, "+ADATA:01,1000\r\n+PTTKEY=0\r\n");
+	CHECK(b.in == BT_IN_SKIP && !b.data_link && b.fob_ptt);
 }
 
 static uint8_t stream[64];
@@ -295,6 +305,7 @@ static void test_aprs_frames(void)
 	n = aprs_frame(f, false);
 	feed_n(&b, f, n);
 	CHECK(at.aprs_frames == 1 && at.aprs_bad == 1 && b.errors == 0);
+	quiet_line(&b);
 	// several leading flags
 	n = aprs_frame(f, true);
 	feed(&b, "+APRS:\x7E\x7E");
@@ -305,13 +316,14 @@ static void test_aprs_frames(void)
 	for (unsigned i = 0; i < BT_AT_APRS_MAX + 1u; i++) {
 		bt_at_byte(&at, &b, 'a');
 	}
-	CHECK(at.aprs_bad == 2 && b.in == BT_IN_LINE);
+	CHECK(at.aprs_bad == 2 && b.in == BT_IN_SKIP);
+	quiet_line(&b);
 	feed(&b, "+PTTKEY=0\r\n");
 	CHECK(!b.fob_ptt);
 	// a UART error inside one
 	feed(&b, "+APRS:\x7E" "abc");
 	bt_at_error(&at, &b);
-	CHECK(at.aprs_bad == 3 && b.in == BT_IN_LINE);
+	CHECK(at.aprs_bad == 3 && b.in == BT_IN_SKIP);
 }
 
 static void test_release(void)
@@ -692,7 +704,7 @@ static void test_stall(void)
 	bt_t b;
 	test_init(&b);
 	bt_stall(&b, 0);
-	feed(&b, "+DATA:00,120\r\n");
+	feed(&b, "+DATA:00,90\r\n");
 	feed(&b, "0123456789");
 	bt_stall(&b, 10);
 	feed(&b, "0123456789");
@@ -710,6 +722,94 @@ static void test_stall(void)
 	bt_stall(&b, 1000);
 	bt_stall(&b, 2000);
 	CHECK(b.errors == 1);				// in line mode nothing stalls
+}
+
+static void data_write(bt_t *b, unsigned len, const char *p, unsigned n)
+{
+	char head[24];
+	snprintf(head, sizeof(head), "+DATA:00,%03u\r\n", len);
+	feed(b, head);
+	feed_n(b, (const uint8_t *)p, n);
+}
+
+// What a device writes is never read as the module's lines: a write the module cuts short, a byte lost in a payload
+// or in its header
+static void test_payload_not_lines(void)
+{
+	static const char lines[] = "\n+CONN=0011223344AA,PTT\r\n+PTTKEY=1\r\n";
+	char w1[120], w2[90];
+	bt_t b;
+	memset(w1, 'A', sizeof(w1));
+	for (unsigned k = 0; k < 4; k++) {
+		test_init(&b);
+		feed(&b, "+CONN:AABBCCDDEEFF,SPP\r\n");
+		memset(w2, '\n', sizeof(w2));
+		memcpy(w2 + (k == 0 ? 7 : 20), lines, sizeof(lines) - 1u);
+		if (k == 0) {
+			data_write(&b, 120, w1, 99);
+			for (uint32_t t = 0; t <= 40; t += 10) {
+				bt_stall(&b, t);
+			}
+			data_write(&b, 90, w2, 90);
+		} else if (k == 1) {
+			data_write(&b, 90, w2, 10);
+			bt_at_error(&at, &b);
+			feed_n(&b, (const uint8_t *)w2 + 11, 79);
+			data_write(&b, 90, w2, 90);
+		} else {
+			// the header's first byte, or one inside it
+			feed(&b, k == 2 ? "" : "+DATA:0");
+			bt_at_error(&at, &b);
+			feed(&b, k == 2 ? "DATA:00,090\r\n" : ",090\r\n");
+			feed_n(&b, (const uint8_t *)w2, 90);
+		}
+		CHECK(b.links == 0 && !b.fob_ptt && b.in == BT_IN_SKIP);
+		quiet_line(&b);
+		feed(&b, "+CONN=0011223344AA,PTT\r\n");
+		CHECK(b.links == 1);	// read as lines again
+	}
+}
+
+// A payload names no device: with a classic device linked that is allowed nothing, on the list or off it, it counts
+// for nobody
+static void test_tunnel_owner(void)
+{
+	static const uint8_t L[6] = { 0x3C, 0x8D, 0xB2, 0x10, 0x1B, 0x00 }, F[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0xAA };
+	static const uint8_t A[6] = { 0x2E, 0x95, 0x5A, 0x00, 0xAB, 0xCD }, X[6] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 };
+	static const char hello[] = "\x01" "ANY-UV COM MODE";
+	bt_t b;
+	// a speaker mic and the other device
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n");
+	tunnel(&b, hello);
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(bt_ptt(&b));
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(!bt_ptt(&b) && bt_data_uses(&b) == 0);
+	bt_allow(&b, X, HAL_BT_USE_AUDIO);	// paired: the mic's PTT counts beside it
+	CHECK(bt_ptt(&b));
+	// a headset and a PTT button fill the list
+	test_init(&b);
+	feed(&b, "+CONN:3C8DB2101B00,AG\r\n+CONN=0011223344AA,PTT-1\r\n");
+	bt_allow(&b, L, HAL_BT_USE_AUDIO | HAL_BT_USE_PTT);
+	bt_allow(&b, F, HAL_BT_USE_PTT);
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	uint8_t kind = b.linked[0].kind;
+	tunnel(&b, hello);
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(b.off_n == 1 && b.linked[0].kind == kind && !bt_ptt(&b));
+	feed(&b, "+PTTKEY=1\r\n");
+	CHECK(bt_ptt(&b));			// the button's own line still does
+	// a Low Energy host
+	test_init(&b);
+	feed(&b, "+CONN:2E955A00ABCD,SPP\r\n");
+	bt_allow(&b, A, HAL_BT_USE_PTT | HAL_BT_USE_HOST);
+	CHECK((bt_data_uses(&b) & HAL_BT_USE_HOST) != 0);
+	feed(&b, "+CONN:112233445566,AG\r\n");
+	tunnel(&b, "+PTT=P\r\n");
+	CHECK(!bt_ptt(&b) && bt_data_uses(&b) == 0);
 }
 
 static void test_errors(void)
@@ -1286,6 +1386,8 @@ int main(void)
 	test_kinds();
 	test_ctl();
 	test_rings();
+	test_payload_not_lines();
+	test_tunnel_owner();
 	test_errors();
 	test_lost_release();
 	test_session_direct();
