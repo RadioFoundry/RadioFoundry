@@ -134,8 +134,8 @@ def test_satellite_refused_while_scanning(radio, mode, status):
     need_tles(radio)
     # scan_resume "stop" would end the zone scan on the first signal, and tracking would then start
     with settings(radio, scan_resume=1):
-        radio.link.scan(mode, (pos + 1) % size if mode == "dual" else None)
         try:
+            radio.link.scan(mode, (pos + 1) % size if mode == "dual" else None)
             radio.wait_for(lambda v: v.get("scan") == mode, sections=("features",), what=f"scan={mode}")
             open_first_pass(radio)
             view = radio.wait_for(lambda v: as_int(v.get("satellite.status"), 0) != 0, what="the refusal")
