@@ -49,7 +49,7 @@ enum {
 
 // HELLO flags
 #define RX2_HELLO_DMR		0x01u	// the receiver decodes DMR (codec merged: also its voice)
-#define RX2_HELLO_STAY		0x02u	// RX2_STUB reaches the first stage's long window (rx2-link.md 4); else the main SoC
+#define RX2_HELLO_STAY		0x02u	// RX2_STUB reaches the BL2's long window (rx2-link.md 4); else the main SoC
 				// restarts the receiver for the update
 #define RX2_HELLO_DMR_TX	0x04u	// the receiver transmits DMR for the main SoC (RX2_DMR, rx2-link.md 2.4)
 #define RX2_HELLO_TX_KEY	0x08u	// the receiver times RX2_TX's drive points (rx2_tx_key_t)

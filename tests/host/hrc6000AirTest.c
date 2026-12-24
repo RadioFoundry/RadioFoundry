@@ -1132,11 +1132,44 @@ static void test_copy(void)
 	copy_half(1, true);
 	CHECK(smg.n == at + 3 * HRC6000_AIR_COPY_HALF && smg.resets == resets + 1 && smg.reset_at[resets] == at + 2 * HRC6000_AIR_COPY_HALF);
 
+	// A transmission queued, not keyed yet: halves still come and are dropped, not demodulated (the encoder runs
+	// beside; both can outrun the CPU). Dropped by an abort: receive starts over at the next half
+	air_tx_chunk_t c = chunk(0x11, 10, 0);
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	resets = smg.resets;
+	at = smg.n;
+	uint32_t halves0 = AIR->st.halves;
+	copy_half(0, true);
+	copy_half(1, true);
+	CHECK(AIR->st.halves == halves0 + 2 && smg.n == at && AIR->rtail == AIR->rhead);
+	hrc6000_air_tx_abort(AIR);
+	copy_half(0, true);
+	CHECK(smg.n == at + HRC6000_AIR_COPY_HALF && smg.resets == resets + 1 && smg.reset_at[resets] == at);
+	// Refused (the session suspended): the queue goes with it, and receive comes back after the resume
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	hrc6000_air_suspend(AIR);
+	CHECK(!hrc6000_air_tx_begin(AIR) && hrc6000_air_tx_space(AIR) == HRC6000_AIR_TXQ);
+	hrc6000_air_rx_restart(AIR);
+	at = smg.n;
+	copy_half(1, true);
+	copy_half(0, true);
+	CHECK(smg.n > at);
+
 	// An interrupt of another kind takes nothing
 	uint32_t halves = AIR->st.halves;
 	regs[4][0x82] = 0x01;
 	hrc6000_air_isr_sys(AIR);
 	CHECK(AIR->st.halves == halves);
+
+	// A transmission on the copy's session: own timing while it sends, then back on the copy with the passive timing a
+	// session opens on. Left in own timing, the copy's samples come garbled until the channel is entered again
+	c = chunk(0x11, 144, 0);
+	CHECK(hrc6000_air_tx_queue(AIR, &c) && hrc6000_air_tx_begin(AIR));
+	CHECK(last_write(4, 0x40) == 0xE3);
+	hrc6000_air_tx_abort(AIR);
+	hrc6000_air_poll(AIR);
+	CHECK(!hrc6000_air_tx_active(AIR) && AIR->copy && last_write(4, 0x10) == 0x80);
+	CHECK(last_write(4, 0x40) == 0xC3);
 
 	// The board's mode entry rewrote the chip: the copy set up again, and a gap
 	nx = 0;

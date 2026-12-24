@@ -140,6 +140,7 @@ typedef struct hrc6000_air {
 	uint32_t t_half[2];	// the time of each ring half's first sample
 	bool cgap;		// the next half taken does not follow the ring's last
 	bool gap_half[2];	// ... per ring half as taken: the soft modem starts over there
+	bool rx_dropped;	// halves dropped while a transmission was queued: the soft modem starts over
 
 	// Receive through the correlator
 	bool rx_on;		// the profile can be received (AIR_FIT_RX)

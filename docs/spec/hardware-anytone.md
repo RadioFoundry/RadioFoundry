@@ -10,9 +10,10 @@ baseband over an 8-bit parallel host port. The SCT3258 runs DMR layers 1 and 2 a
 voice audio goes codec ↔ SCT3258 over I2S without passing through the MCU. The handhelds' RF chip is the AT1846S,
 which RadioFoundry already drives; the AT-D578UV has four QA4818N / WX4818N chips with a different register set.
 Each AT-D578UV slot holds a QA4818N or a WX4818N; the Artery builds probe every slot at start-up and drive each chip
-by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the result, `rf qa|wx|no` per chip 0-3). The
+by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 and the
+support info show the result, `qa|wx|no` per chip 0-3). The
 probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
-transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25 and NXDN transmit), and VOX
+transmit audio not yet written for that class (1750 Hz and keyed tones, DTMF, APRS, P25, NXDN and YSF transmit), and VOX
 never keys. With a WX4818N as side B's LO (chip 3) the air band LO runs above the signal; with a QA4818N in slot 1
 it also stops that chip's tone generator.
 The broadcast FM receiver plays through the speaker gate side A uses, so side A's chips are switched off while it plays
@@ -134,7 +135,7 @@ confirm on the radio: the `CHAN_D` frame format in DMR mode and its timing again
 | --- | --- |
 | PC link | Native USB on the MCU, a CDC serial port (`/dev/ttyACM*`). The cable is a plain USB cable; the baud setting makes no difference |
 | MCU update mode, 868/878 | Hold PTT + PF3 (top key) at power-on; the red LED blinks |
-| MCU update mode, 578 | Hold MENU + EXIT at power-on (or while switching off); the status LED blinks. The radio stays in update mode until an update is written. The bootloader reads it |
+| MCU update mode, 578 | Hold MENU + EXIT at power-on (or while switching off); the status LED blinks. The radio stays in update mode until an update is written. The bootloader reads it. With the application erased (an install cut short) the bootloader starts nothing, shows nothing and doesn't come up on USB until the keys (measured on a GD32 radio), so the radio looks dead. On an AT32 radio the keys did nothing while the USB cable stayed connected. Recovery on both: remove the supply and the USB cable for 15 s, hold MENU + EXIT while the supply is connected, then, still holding them, press the power key if the radio is not in update mode already; the red LED blinks |
 | Vendor tool | CPS → Tool → Firmware and Icon Update ("QX_Firmware_Update"): opens a `.spi` file, shows model and version, 921600 baud, a "Duplex" option and a grayed-out "Encrypt" option |
 | Update files | Three per update: `.spi` (14 or 51 bytes, the file the user opens), `.CDI` (278 bytes for firmware, about 11 KB for icon sets), `.CDD` (the payload). The icon (graphics) update uses the same tool and file set |
 | Image sizes (.CDD) | D878UV 3.08n: 939,168 bytes. D878UVII 3.08n: 939,240. D578UV2 GD 2.08: 1,020,408. D578UV2 AT 2.08: 1,040,008. Icon sets: 3.7 MB (878), 2.1–7.3 MB (578) |
@@ -271,6 +272,53 @@ of this table is what the handhelds still need.
 - Vendor update packages (Anytone / BridgeCom): D868UVE FW 1.40 and 2.40, D878UV PLUS and D878UVII PLUS 3.08N
   (2025-06-14), D578UV PLUS 2.08 (2024-06-19), AT-D578 PRO 1.21; their "Firmware Update Instructions", "D878UV IC
   3258 Base Band Update" and "D578UV FW Update Including MCU Reboot" PDFs
+
+### First IF by model (AT-D578UV)
+
+The PLUS and the other AT-D578UV models have different first IFs, on the GD32 and the AT32 builds alike. In MHz
+(the last column: what a radio of that kind has shown):
+
+| Model | Transceiver | Side A | Side B | Checked on a radio |
+|---|---|---|---|---|
+| PLUS | QA4818N, WX4818N LOs | 49.95 | 46.35 | AT32: receives; about 57 dB low at 38.85 / 38.55 |
+| PLUS | QA4818N, QA4818N LOs | 49.95 | 46.35 | AT32: receives on both sides; weak at 38.85 / 38.55 |
+| PLUS | WX4818N | 49.95 | 46.35 | AT32: receives |
+| AT-D578UV, UVIII, PRO | QA4818N, QA4818N LOs | 38.85 | 38.55 | GD32: receives |
+| AT-D578UV, UVIII, PRO | QA4818N, WX4818N LOs | 38.85 | 38.55 | AT32: receives on both sides; weak at 49.95 / 46.35 |
+| AT-D578UV, UVIII, PRO | WX4818N | 49.95 | 46.35 | (unverified) |
+
+A WX4818N on side B whose revision code (0x51) reads 3 takes 49.65. When the model is known, the LO chips' class
+changes only the spur bands ([rf-wx4818n.md](rf-wx4818n.md) section 8), not the IF; with no name it decides (below).
+
+A PLUS's QA4818N transceivers also take other values. What each does is (unverified): on one AT32 PLUS (WX4818N
+LOs), four weather stations on side A read the same with either set. The GD32's are (unverified) on any radio:
+
+| Setting | PLUS | Other models |
+|---|---|---|
+| VCO sub-band for the IF, side A / side B | 6 / 7 | 7 / 7 |
+| 0x49 | 0x29AA | 0x26AC |
+| 0x13, analog | GD32: 0x0396; AT32: 0x0396 below 400 MHz, 0x0376 from there | 0x0396 |
+| 0x13, digital | GD32: 0x0375; AT32: 0x0376 | 0x0375 |
+
+On every model, register 0x3A is 0xE0 when receiving 25 kHz FM and 0x40 otherwise, transmitting included. What
+0xE0 changes isn't known; on one GD32 PRO a 25 kHz FM signal read 4 to 6 dB higher with it.
+
+The RF chips and the calibration don't tell the models apart. The update mode does: it answers with a name, which lies
+in the program flash below our image, where no install writes. `d578uv_model_find` reads the name at start-up
+(`boards/d578uv/rf_plan.h`). A name shorter than its 7 bytes ends in a NUL; one that fills them has the version straight
+after it (`578UV2AV100`). A name counts only at the start of a string, and names of both models count as none (shown as
+`??`, and no name as `?`). All but `D578UV2` have been found on a radio:
+
+| Name | Model |
+|---|---|
+| `D578UV2` | PLUS, GD32 |
+| `578UV2A` | PLUS, AT32 |
+| `D578UV` | AT-D578UV, UVIII or PRO, GD32 |
+| `D578UVA` | AT-D578UV, UVIII or PRO, AT32 |
+
+With no name found, a side goes by its RF chips. A QA4818N behind a WX4818N LO is set up as a PLUS, with the PLUS's IF
+and values; any other side as the other models, so a WX4818N transceiver has 49.95 / 46.35 and a QA4818N 38.85 / 38.55.
+The diagnostics' last line and the support info show the name and the IFs in use (`578UV2A IF 49.95/46.35`).
 
 ### WX4818N calibration block (D578UV PLUS)
 

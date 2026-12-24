@@ -132,6 +132,13 @@ static inline void mcu_dac_write(uint8_t ch, uint16_t v) { gd32_dac_write(ch, v)
 // Channel 0's data register as one store, for interrupt handlers
 static inline void mcu_dac0_put(uint16_t v) { DAC0_R12DH = v; }
 static inline bool mcu_dac_clocked(void) { return (RCU_APB1EN & RCU_APB1EN_DACEN) != 0; }
+// --- PWM on a timer channel (pwm.c): TIM2..TIM5, channels 1..4, numbered as MCU_TIM ---
+static inline bool mcu_pwm_init(uint8_t tim, uint8_t ch, uint32_t hz, uint16_t steps)
+{
+	return gd32_pwm_init(tim, ch, hz, steps);
+}
+static inline void mcu_pwm_set(uint8_t tim, uint8_t ch, uint16_t duty) { gd32_pwm_set(tim, ch, duty); }
+
 static inline void mcu_adc_init(void) { gd32_adc_init(); }
 static inline uint16_t mcu_adc_read(uint8_t ch) { return gd32_adc_read(ch); }
 // The stream: ch converted at hz, each reading stored by DMA into buf (len readings, circular), on its own ADC and
@@ -186,6 +193,25 @@ static inline bool mcu_clock_init(uint32_t hxtal_hz, uint32_t sys_hz)
 #define MCU_USART2		USART1
 #define MCU_USART2_IRQn		USART1_IRQn
 #define MCU_USART2_HANDLER	USART1_IRQHandler
+
+// --- SPI master, 8-bit frames (spi.c). MCU_SPI2 is the reference manuals' SPI2 (this part's SPI1, PB13-PB15) ---
+#define MCU_SPI_MASTER		1	// this file has the mcu_spi_* calls
+typedef gd32_spi_t mcu_spi_t;
+#define MCU_SPI2		SPI1
+static inline uint32_t mcu_spi_master_init(mcu_spi_t *s, bool cpol, bool cpha, uint32_t max_hz)
+{
+	return gd32_spi_master_init(s, cpol, cpha, max_hz);
+}
+static inline void mcu_spi_gap(mcu_spi_t *s, uint32_t clocks) { gd32_spi_gap(s, clocks); }
+static inline bool mcu_spi_xfer(mcu_spi_t *s, const uint8_t *tx, uint8_t *rx, uint32_t len)
+{
+	return gd32_spi_xfer(s, tx, rx, len);
+}
+// A block by DMA while the task sleeps; on the CPU when short, before the scheduler or with a gap set (spi.c)
+static inline bool mcu_spi_xfer_dma(mcu_spi_t *s, const uint8_t *tx, uint8_t *rx, uint32_t len)
+{
+	return gd32_spi_xfer_dma(s, tx, rx, len);
+}
 
 // --- A USART a byte at a time (uart.c), for a board's serial device. MCU_USART1 is the reference manuals' USART1
 // (this part's USART0) ---

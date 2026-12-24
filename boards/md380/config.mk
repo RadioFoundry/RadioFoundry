@@ -16,10 +16,6 @@ CONFIG_APRS_RX ?= n
 # HR_C6000 and HR_C7000 only
 CONFIG_SFR ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
-# Link time optimization takes the third-party code along (FreeRTOS marks what its port's assembly reaches
-# portDONT_DISCARD; the vectors are referenced from the assembly start-up). The image needed it while the application
-# had 275 KB, before the codec moved; it stays on for the smaller image
-LTO_3P ?= 1
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
 BOARD_UNSUPPORTED += SFR	# the HR_C5000 lacks CRC_MCU_Control for the idle bursts (docs/spec/sfr.md)
@@ -31,8 +27,11 @@ CONFIG_BCAST_FM ?= n
 BOARD_UNSUPPORTED += BCAST_FM	# no broadcast receiver (docs/spec/airband-and-broadcast.md)
 BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is a SPI NOR (docs/spec/hardware-md380.md 12)
 BOARD_UNSUPPORTED += VIBRATE	# no vibration motor (docs/user/23-radios.md, What the MD-380 lacks)
+BOARD_UNSUPPORTED += BT	# no Bluetooth module
+BOARD_UNSUPPORTED += BT_AUDIO	# no Bluetooth module
+BOARD_UNSUPPORTED += BT_HOSTLINK	# no Bluetooth module
+BOARD_UNSUPPORTED += BT01	# no Bluetooth module
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
-BOARD_UNSUPPORTED += BT_PTT	# no Bluetooth module
 BOARD_UNSUPPORTED += FAULT_TRACE	# needs a host UART: the host port is USB, the one UART the G models' GPS line
 # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's
 # maximal configuration too

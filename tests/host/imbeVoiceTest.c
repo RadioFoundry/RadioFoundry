@@ -235,7 +235,14 @@ static void mic_block(int16_t *mic, int amp)
 	}
 }
 
-static bool gate_on(void) { return true; }
+static int gate_asks, gate_starts;
+static bool gate_mute = true;
+static bool gate_on(bool tx_start)
+{
+	gate_asks++;
+	gate_starts += tx_start;
+	return gate_mute;
+}
 
 // One block while transmitting: the speaker must stay silent
 static void tx_blocks(int n, int amp)
@@ -297,8 +304,25 @@ static void testTransmit(void)
 	// The end: what is still queued is not sent, in this transmission or the next
 	imbeVoiceTx(false);
 	CHECK(!imbeVoiceTxNext(f), "a frame after the end");
+	// The air's settle (hal_air_t.tx_settle_ms): its first blocks are encoded and not queued, so the queue holds what
+	// follows, and the engine taking frames late drops none. Only that transmission skips
+	imbeVoiceTxSkip(230);
 	imbeVoiceTx(true);
 	CHECK(!imbeVoiceTxNext(f), "a frame of the last transmission in a new one");
+	tx_blocks(11 + TX_DEPTH, 6000);
+	imbeVoiceGetStats(&s);
+	CHECK(s.tx_skipped == 11 && s.tx_dropped == 3, "settle: %u skipped, %u dropped", (unsigned)s.tx_skipped,
+	      (unsigned)s.tx_dropped);
+	for (got = 0; imbeVoiceTxNext(f); got++)
+		;
+	CHECK(got == TX_DEPTH, "after the settle %d frames queued of %d", got, TX_DEPTH);
+	imbeVoiceTx(false);
+	imbeVoiceTx(true);
+	tx_blocks(1, 6000);
+	imbeVoiceGetStats(&s);
+	CHECK(s.tx_skipped == 11 && imbeVoiceTxNext(f), "a skip held over to the next transmission");
+	imbeVoiceTx(false);
+	imbeVoiceTx(true);	// a fresh encoder for the checks below
 	// An all-zero mic (the route off) gives silence frames
 	{
 		int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 }, spk[AUDIO_BLOCK_SAMPLES];
@@ -317,11 +341,17 @@ static void testTransmit(void)
 	      (unsigned)s.tx_mic_muted);
 	tx_blocks(1, 6000);
 	CHECK(imbeVoiceTxNext(f) && memcmp(f, imbe_silence, sizeof f) != 0, "the gate held after it went off");
-	// The mic gain: 6 dB up doubles what the encoder sees
+	CHECK(gate_asks == 1 && gate_starts == 0, "asked mid-transmission: %d asks, %d starts", gate_asks, gate_starts);
+	// The mic gain: 6 dB up doubles what the encoder sees. The gate is told the first block of a transmission
 	imbeVoiceTx(false);
 	imbeVoiceTx(true);
 	mic_n = 0;
+	gate_asks = gate_starts = 0;
+	gate_mute = false;
+	imbeVoiceSetMicGate(gate_on);
 	tx_blocks(2, 1000);
+	imbeVoiceSetMicGate(NULL);
+	CHECK(gate_asks == 2 && gate_starts == 1, "a new transmission: %d asks, %d starts", gate_asks, gate_starts);
 	imbeVoiceGetStats(&s);
 	uint32_t unity = s.tx_mic_peak;
 	imbeVoiceTx(false);

@@ -74,6 +74,16 @@ __attribute__((hot)) void hal_delay_us(uint32_t us)
 	}
 }
 
+#if MCU_AT32F403A
+// The cycle counter keeps counting while the core sleeps on this part (measured: hal_millis and the RTOS tick agree over
+// a minute of idle waits), so the clock holds
+void hal_idle_wait(void)
+{
+	__DSB();
+	__WFI();
+}
+#endif
+
 void hal_delay_ms(uint32_t ms)
 {
 	if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {

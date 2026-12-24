@@ -25,7 +25,7 @@ run; **none** = no automated test. Last run:
 | DMR private calls in | `test_dmr_call_features` | on air | to us played, to another ID not |
 | DMR transmit (voice call) | `test_dmr_tx::test_dmr_tx_off_air` | on air | content strict; waveform checks from the bench board's envelope, not judged while the receiver clips |
 | Talker alias receive | `test_dmr_call_features::test_talker_alias` | on air | |
-| Talker alias transmit | `test_dmr_tx::test_dmr_tx_talker_alias` | on air | needs `--allow-codeplug-write`: the test channel's alias flag set over CPS, backed up and restored byte for byte; the rig's callsign decoded by the SDR and the bench modem |
+| Talker alias transmit | `test_dmr_tx::test_dmr_tx_talker_alias` | on air | needs `--allow-codeplug-write`: the HIL zone's DMR channel's alias flag set for the test and taken back; the rig's callsign decoded by the SDR and the bench modem |
 | Basic privacy receive | `test_dmr_call_features::test_privacy_service_option` | on air | the bench can't scramble: drop without a key, play with one |
 | Basic privacy transmit | `test_dmr_tx::test_dmr_privacy_tx` | on air (signaling) | service option 0x40 and FID 0x10 checked; the scrambling itself isn't (unknown microphone frames) |
 | ETSI GPS Info in calls, in / out | `test_dmr_call_features::test_gps_info`, `test_dmr_tx::test_dmr_gps_tx` | on air | in: the one GPS Info LC the bench sends can be missed on the first call played after a restart |

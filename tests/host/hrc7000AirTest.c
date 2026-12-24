@@ -21,6 +21,8 @@ static int failures, checks;
 #define PHY_RDY		(1u << 12)
 #define HALF		HRC7000_FM_RX_SAMPLES
 #define DMR_MOD_BIAS	0x01E94A4Au	// a board's DMR value: modulation bytes 0x4A
+#define DMR_RF_CONTROL	0x000B0B1Au	// a board's tx_pre_on 1.1 ms and RF TX lead 1.1 ms
+#define AIR_RF_CONTROL	0x00040B1Au	// the same with the chip's tx_pre_on 0.4 ms
 #define IDLE		0x77u
 
 static uint32_t regs[0x600 / 4];
@@ -57,7 +59,21 @@ static void op_rf(void *ctx, bool tx)
 	rf_state = tx;
 }
 static void op_pa_arm(void *ctx) { pa_arms++; }
-static uint32_t op_now(void *ctx) { return now; }
+#if HRC7000_AIR_PCM
+static bool poll_before_start;
+static const hal_baseband_t *pcm_path(const air_profile_t *p);
+#endif
+static uint32_t op_now(void *ctx)
+{
+#if HRC7000_AIR_PCM
+	// The modem task can preempt tx_begin even while the modem interrupt sources are masked.
+	if (poll_before_start) {
+		poll_before_start = false;
+		hrc7000_air_poll(A);
+	}
+#endif
+	return now;
+}
 static void op_lock(void *ctx) { if (++lock_depth > lock_max) lock_max = lock_depth; }
 static void op_unlock(void *ctx) { lock_depth--; }
 // The chip clears SYS_INTERP_LIST when the CPU writes the bits back; an array can't, so the event hook does it
@@ -254,13 +270,20 @@ static void setup(void)
 	REG(C7_FM_DEV_COEF) = 0x33500u;
 	REG(C7_WORK_MODE) = C7_WORK_MODE_DMR;
 	REG(C7_RF_MOD_BIAS) = DMR_MOD_BIAS;
+	dev.tx_pre_on = 11;
+	dev.rf_tx_lead = 11;
+	REG(C7_RF_CONTROL) = DMR_RF_CONTROL;
 	hrc7000_audio_bits(&dev, C7_AUDIO_FM_PLAY | 1u, 0);
 	hrc7000_air_init(A, &dev, &ops, B, SM, NULL);
+#if HRC7000_AIR_PCM
+	A->tx_path = pcm_path;
+#endif
 
 	memset(&prof, 0, sizeof prof);
 	prof.sym_rate = 4800;
 	prof.levels = 4;
 	prof.shape = AIR_SHAPE_C4FM;
+	prof.shape_param = 20;
 	prof.dev_outer_hz = 1800;
 	prof.timing = AIR_TIMING_CONTINUOUS;
 	prof.idle = IDLE;
@@ -449,7 +472,11 @@ static void test_tx(void)
 
 	CHECK(hrc7000_air_tx_begin(A));
 	CHECK(REG(C7_WORK_MODE) == C7_WORK_MODE_PHY && REG(C7_LAYER2_CONTROL) == 0x82u && REG(C7_AUDIO_BUFFER_CLR) == 3);
-	CHECK(REG(C7_RF_MOD_BIAS) == 0x01E94949u);
+	CHECK(REG(C7_RF_MOD_BIAS) == 0x01E94949u && REG(C7_RF_CONTROL) == AIR_RF_CONTROL);
+	// A board that sets its lead in tx() (a retune during the transmission): the chip's tx_pre_on stays
+	hrc7000_set_rf_tx_lead(&dev, 16);
+	CHECK(REG(C7_RF_CONTROL) == 0x0004101Au);
+	hrc7000_set_rf_tx_lead(&dev, 11);
 	CHECK(half_is(0, NULL) && half_is(1, NULL));
 	CHECK(!hrc7000_air_tx_begin(A) && hrc7000_air_tx_active(A));
 	uint32_t t_begin = now;
@@ -495,7 +522,7 @@ static void test_tx(void)
 	CHECK(A->st.tx_slots == slots0 + 5 && A->st.tx_underruns == 0);
 	slot();
 	CHECK(!rf_state && rf_off == 1 && !hrc7000_air_tx_active(A));
-	CHECK(REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && copy_set_up());
+	CHECK(REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL && copy_set_up());
 
 	hrc7000_air_poll(A);
 	CHECK(count_ev(AIR_EV_TX_STARTED) == 1 && count_ev(AIR_EV_TX_SPACE) == 1 && count_ev(AIR_EV_TX_DONE) == 1);	// in a row: one
@@ -509,7 +536,7 @@ static void test_tx(void)
 	hrc7000_air_poll(A);
 	CHECK(ngot == HALF && nresets == resets + 1 && lock_depth == 0);
 	hrc7000_air_close(A, true);
-	CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+	CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 }
 
 static void test_underrun_and_end(void)
@@ -575,7 +602,7 @@ static void test_abort_watchdog_suspend(void)
 	hrc7000_air_isr_rftx(A);
 	slot();
 	hrc7000_air_tx_abort(A);
-	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && copy_set_up());
+	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL && copy_set_up());
 	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
 	hrc7000_air_poll(A);
 	CHECK(count_ev(AIR_EV_TX_DONE) == 1 && evs[nevs - 1].arg == 0);	// a normal end
@@ -599,14 +626,15 @@ static void test_abort_watchdog_suspend(void)
 	CHECK(rf_state);
 	now += 2000;
 	hrc7000_air_poll(A);
-	CHECK(!rf_state && A->st.stalls == 2 && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+	CHECK(!rf_state && A->st.stalls == 2 && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 
 	// The board leaves DMR under the session: the transmission ends, nothing taken until it is back
 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
 	hrc7000_air_isr_rftx(A);
 	slot();
+	CHECK(REG(C7_RF_CONTROL) == AIR_RF_CONTROL);
 	hrc7000_air_suspend(A);
-	CHECK(!rf_state && !hrc7000_air_tx_active(A));
+	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 	CHECK(!hrc7000_air_tx_queue(A, &c0) || !hrc7000_air_tx_begin(A));
 	hrc7000_air_tx_abort(A);
 	REG(C7_WORK_MODE) = 0x55;	// the board's FM set-up
@@ -749,7 +777,7 @@ static void test_open_close_dmr(void)
 	hrc7000_air_isr_rftx(A);
 	slot();
 	hrc7000_air_close(A, true);
-	CHECK(!rf_state && dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+	CHECK(!rf_state && dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 	hrc7000_air_poll(A);
 	CHECK(count_ev(AIR_EV_TX_DONE) == 0);	// the session is over: nothing goes out
 	slot();
@@ -866,7 +894,7 @@ static void test_fuzz(void)
 		hrc7000_air_poll(A);
 		CHECK(continuous(0) && bad_times == 0);
 		CHECK(count_ev(AIR_EV_TX_DONE) == begun && count_ev(AIR_EV_TX_STARTED) <= begun);
-		CHECK(!rf_state && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+		CHECK(!rf_state && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
 		hrc7000_air_close(A, true);
 		CHECK(dmr_set_up());
 		if (failures != 0) {
@@ -877,8 +905,215 @@ static void test_fuzz(void)
 	CHECK(rf_ok && locks_ok);
 }
 
+#if HRC7000_AIR_PCM
+#include "air/air_syms.h"
+static void pcm_request(unsigned sw, bool poll)
+{
+	now += 32000;
+	REG(C7_FM_ADDR_SW) = sw;
+	REG(C7_SYS_INTERP_LIST) = 1u << 15;
+	hrc7000_air_isr_sys(A);
+	REG(C7_SYS_INTERP_LIST) = 0;
+	if (poll) hrc7000_air_poll(A);
+}
+
+static const hal_baseband_t *pcm_path(const air_profile_t *p)
+{
+	static const hal_baseband_t path = {
+		.tx_rate_hz = 24000, .tx_hi_hz = 3000, .tx_counts_per_khz = 1500,
+	};
+	return &path;
+}
+
+static void test_pcm(void)
+{
+	// Poll just before the start time is recorded. The old time belongs to a previous session.
+	setup();
+	now = 372000000u;
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	air_tx_chunk_t first = chunk(0, 144, 0);
+	CHECK(hrc7000_air_tx_queue(A, &first));
+	poll_before_start = true;
+	CHECK(hrc7000_air_tx_begin(A) && !poll_before_start);
+	CHECK(hrc7000_air_tx_active(A) && !A->st.stalls && count_ev(AIR_EV_TX_DONE) == 0);
+	CHECK((REG(C7_AUDIO_CONTROL) & 1u) && REG(C7_FM_PTT) == 1);
+	hrc7000_air_tx_abort(A);
+	CHECK(!rf_state && REG(C7_FM_PTT) == 0);
+	hrc7000_air_close(A, true);
+
+	for (unsigned mode = 0; mode < 3; mode++) {
+		setup();
+		if (mode) {
+			prof.shape = AIR_SHAPE_RRC;
+			prof.shaper = 1;
+			prof.sym_rate = mode == 1 ? 2400 : 4800;
+			prof.dev_outer_hz = mode == 1 ? 1050 : 2400;
+		}
+		uint32_t fit = hrc7000_air_tx_fit(&prof);
+		CHECK(fit == AIR_FIT_TX);
+		CHECK(hrc7000_air_open(A, &prof, fit, on_event, NULL));
+		air_tx_chunk_t c[] = { chunk(0, 144, 0), chunk(1, 144, 0), chunk(2, 144, 0), chunk(3, 51, AIR_TX_LAST) };
+		for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c[j]));
+		CHECK(hrc7000_air_tx_begin(A) && !rf_state && REG(C7_FM_PTT) == 1);
+		CHECK((REG(C7_AUDIO_CONTROL) & 1u) && REG(C7_SYS_INTERP_MASK) == (1u << 15));
+		pcm_request(2, true);
+		CHECK(!rf_state);
+		// Render a contiguous stream. Decimate only after filtering to catch errors at either boundary.
+		air_softmodem_tx_t ref;
+		CHECK(air_softmodem_tx_filter_open(&ref, &prof, pcm_path(&prof)));
+		int16_t wave[12000];
+		unsigned n = 0, played = 0;
+		for (unsigned j = 0; n < 3u * HALF; j++)
+			n += air_softmodem_tx_sym(&ref, air_sym_get(&prof.idle, j & 3u), wave + n);
+		for (int j = 0; j < 4; j++)
+			for (unsigned k = 0; k < c[j].nsyms; k++)
+				n += air_softmodem_tx_sym(&ref, air_sym_get(c[j].syms, k), wave + n);
+		unsigned needed = n;
+		while (n < 11990) n += air_softmodem_tx_sym(&ref, AIR_SOFTMODEM_TX_NONE, wave + n);
+		for (unsigned slot = 0; slot < 14 && hrc7000_air_tx_active(A); slot++) {
+			pcm_request(1 + (slot & 1u), true);
+			if (!hrc7000_air_tx_active(A)) break;
+			CHECK(rf_state && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+			uint8_t *p = buf + C7_TX_RAM + 0x30u + (slot & 1u) * 2u * HALF;
+			for (unsigned k = 0; k < HALF; k++, played += 3)
+				CHECK((int16_t)(p[2*k] << 8 | p[2*k+1]) == wave[played]);
+		}
+		CHECK(played > needed && count_ev(AIR_EV_TX_STARTED) == 1 && count_ev(AIR_EV_TX_DONE) == 1);
+		CHECK(!A->st.stalls && !A->st.tx_underruns && !rf_state && rf_on == 1 && rf_off == 1);
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_FM_PTT) == 0);
+
+		// Continuous traffic across the microsecond clock rollover and the 8-bit chunk indices.
+		// Supply more than 256 chunks even at 2400 symbols/s. Only a missing clock should stop TX.
+		now = 0xFFFF0000u;
+		CHECK(hrc7000_air_open(A, &prof, fit, on_event, NULL));
+		air_tx_chunk_t payload = chunk(0, 144, 0);
+		unsigned sent = 0;
+		for (unsigned half = 0; half < 560; half++) {
+			while (hrc7000_air_tx_space(A)) {
+				if (!hrc7000_air_tx_queue(A, &payload)) {
+					CHECK(false);
+					break;
+				}
+				sent++;
+			}
+			if (!half) CHECK(hrc7000_air_tx_begin(A));
+			pcm_request(1 + (half & 1u), true);
+			CHECK(hrc7000_air_tx_active(A) && rf_state == (half != 0));
+			if (!hrc7000_air_tx_active(A)) break;
+		}
+		CHECK(sent > 256 && !A->st.stalls && !A->st.tx_underruns && A->st.tx_slots == 559);
+		CHECK(REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+		hrc7000_air_tx_end(A);
+		for (unsigned half = 0; half < 16 && hrc7000_air_tx_active(A); half++)
+			pcm_request(1 + (half & 1u), true);
+		CHECK(!rf_state && !hrc7000_air_tx_active(A) && !A->st.stalls && !A->st.tx_underruns);
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up());
+	}
+	// Short header. A 32 ms fill consumes more than 144 symbols at 4800 baud. A refill event
+	// during the lead must let the framer top up before the first half with payload.
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	air_tx_chunk_t header = chunk(0, 144, 0), next = chunk(1, 144, AIR_TX_LAST);
+	CHECK(hrc7000_air_tx_queue(A, &header) && hrc7000_air_tx_begin(A));
+	pcm_request(1, true);
+	pcm_request(2, true);
+	CHECK(count_ev(AIR_EV_TX_SPACE) == 1 && count_ev(AIR_EV_TX_STARTED) == 0);
+	CHECK(hrc7000_air_tx_queue(A, &next));
+	for (unsigned i = 0; i < 8 && hrc7000_air_tx_active(A); i++) pcm_request(1 + (i & 1u), true);
+	CHECK(!A->st.tx_underruns && !rf_state && count_ev(AIR_EV_TX_DONE) == 1);
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up());
+	// A clock that never runs, halves out of turn, an abort, a mode change: the PA goes off, the chip's set-up comes back
+	for (int error = 0; error < 7; error++) {
+		setup();
+		CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+		air_tx_chunk_t c = chunk(0, 144, 0);
+		CHECK(hrc7000_air_tx_queue(A, &c) && hrc7000_air_tx_begin(A));
+		if (error != 1) pcm_request(2, true);
+		if (error == 0) { pcm_request(0, true); CHECK(!rf_state); }
+		if (error == 2) { pcm_request(1, true); pcm_request(1, true); }
+		if (error == 3) { pcm_request(1, true); hrc7000_air_tx_abort(A); }
+		if (error == 4) { pcm_request(1, true); hrc7000_air_suspend(A); hrc7000_air_resume(A); }
+		if (error == 5) { pcm_request(2, true); CHECK(!rf_state); }
+		if (error == 6) { pcm_request(1, true); now += 127000; hrc7000_air_poll(A); CHECK(rf_state); now += 2000; }
+		if (error == 0 || error == 1 || error == 5) now += 161000;
+		hrc7000_air_poll(A);
+		CHECK(!rf_state && !hrc7000_air_tx_active(A) && !REG(C7_FM_PTT));
+		CHECK(A->st.stalls == (error != 3 && error != 4) && rf_on == (error == 2 || error == 3 || error == 4 || error == 6));
+		hrc7000_air_close(A, true);
+		CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
+	}
+}
+
+// The modem task late by one half, then by two with an interrupt lost: silence goes out where nothing was filled, the
+// call goes on from the next symbol, and it ends as any other
+static void test_pcm_late(void)
+{
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	air_tx_chunk_t c[] = { chunk(0, 144, 0), chunk(1, 144, 0), chunk(2, 144, 0), chunk(3, 144, AIR_TX_LAST) };
+	for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c[j]));
+	CHECK(hrc7000_air_tx_begin(A));
+	pcm_request(2, true);
+	pcm_request(1, true);
+	pcm_request(2, true);
+	pcm_request(1, false);			// not filled ...
+	uint8_t *half0 = buf + C7_TX_RAM + 0x30u;
+	bool silent = true;
+	for (unsigned k = 0; k < 2u * HALF; k++) silent = silent && half0[k] == 0;
+	CHECK(silent && A->st.tx_underruns == 0);
+	pcm_request(2, true);			// ... and now it plays
+	CHECK(A->st.tx_underruns == 1 && count_ev(AIR_EV_TX_UNDERRUN) == 1 && rf_state && hrc7000_air_tx_active(A));
+	now += 32000;				// an interrupt lost: the same half free again, two halves later
+	pcm_request(2, true);
+	CHECK(rf_state && hrc7000_air_tx_active(A) && A->st.stalls == 0);
+	unsigned halves = 0;
+	for (; halves < 16 && hrc7000_air_tx_active(A); halves++) pcm_request(1 + (halves & 1u), true);
+	CHECK(halves < 16 && !rf_state && count_ev(AIR_EV_TX_DONE) == 1 && A->st.stalls == 0 && rf_on == 1 && rf_off == 1);
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up());
+
+	// Another task ends the transmission while the modem task is filling a half: the receive copy leaves the memory
+	// alone until it is out, and the receiver starts over after it
+	setup();
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof) | AIR_FIT_RX, on_event, NULL));
+	CHECK(hrc7000_air_tx_queue(A, &c[0]) && hrc7000_air_tx_begin(A));
+	pcm_request(2, true);
+	pcm_request(1, true);
+	hrc7000_air_tx_abort(A);
+	CHECK(A->copy && !A->pcm_on);
+	A->pcm_busy = true;
+	uint32_t head = A->head;
+	now += 32000;
+	REG(C7_FM_ADDR_SW) = 1u << 2;
+	REG(C7_SYS_INTERP_LIST) = C7_SYS_FM_RX;
+	hrc7000_air_isr_sys(A);
+	REG(C7_SYS_INTERP_LIST) = 0;
+	CHECK(A->head == head && A->st.overruns == 1 && A->gap);
+	A->pcm_busy = false;
+	hrc7000_air_close(A, true);
+
+	// No path from the board for this profile or channel: the physical layer sends it
+	setup();
+	A->tx_path = NULL;
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	CHECK(hrc7000_air_tx_queue(A, &c[0]) && hrc7000_air_tx_begin(A));
+	CHECK(REG(C7_WORK_MODE) == C7_WORK_MODE_PHY && !A->pcm_on);
+	hrc7000_air_close(A, true);
+	CHECK(dmr_set_up());
+}
+#endif
+
 int main(void)
 {
+#if HRC7000_AIR_PCM
+	test_pcm();
+	test_pcm_late();
+	printf("hrc7000AirPcmTest: %d checks, %d failures\n", checks, failures);
+	return failures != 0;
+#endif
 	test_pure();
 	test_tap();
 	test_rx_session();

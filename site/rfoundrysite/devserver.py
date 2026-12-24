@@ -22,6 +22,11 @@ IGNORED = {".git", ".claude", "build", "codecs", "third_party", "node_modules", 
 POLL_S = 0.5
 
 
+# A page loads dozens of modules at once: the default backlog of 5 resets some of those connections on macOS
+class Server(http.server.ThreadingHTTPServer):
+	request_queue_size = 128
+
+
 def snapshot(roots, skip=()):
 	"""{file: (size, time)} of everything under roots, without IGNORED and the directories in skip."""
 	skip = {os.path.abspath(p) for p in skip}
@@ -95,7 +100,7 @@ def serve(command, out, host, port, watch=()):
 	built = snapshot(roots, skip)
 	if not build(command, out, env):
 		return 1
-	server = http.server.ThreadingHTTPServer((host, port), functools.partial(Handler, directory=out))
+	server = Server((host, port), functools.partial(Handler, directory=out))
 	threading.Thread(target=server.serve_forever, daemon=True).start()
 	print("serving http://%s:%d/ and rebuilding on changes (Ctrl-C stops)" % (host, port), flush=True)
 	try:

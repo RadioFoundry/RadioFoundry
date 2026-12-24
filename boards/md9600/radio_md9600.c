@@ -385,7 +385,7 @@ static void key_hold(void)
 {
 	bool timed = key_timed && key_since_us < KEY_HOLD_US;
 #if CONFIG_SFR
-	timed = timed && !stm32_hrc_dmr_tx_listening();
+	timed = timed && !hrc_glue_dmr_tx_listening();
 #endif
 	if (timed) {
 		key_drop = true;
@@ -465,7 +465,7 @@ bool md9600_rf_dmr_key(bool tx)
 		key_timer_stop();
 		(void)md9600_rf_pa_burst(&rf, false);
 #if CONFIG_SFR
-		if (dmr_tuned && stm32_hrc_dmr_tx_listening()) {
+		if (dmr_tuned && hrc_glue_dmr_tx_listening()) {
 			if (!dmr_lead) {
 				md9600_c6000_tx_lead(SFR_TX_LEAD);
 				dmr_lead = true;
@@ -476,7 +476,7 @@ bool md9600_rf_dmr_key(bool tx)
 			}
 		}
 #endif
-		if (dmr_tuned && stm32_hrc_dmr_tx_last_out() && md9600_rf_burst_rx(&rf) == MD9600_RF_OK) {
+		if (dmr_tuned && hrc_glue_dmr_tx_last_out() && md9600_rf_burst_rx(&rf) == MD9600_RF_OK) {
 			// The last burst: the receiver back now, a slot before the engine's TX done gets to the task. An answer
 			// one frame later (a confirmed data link ACK, 30 ms after this burst) found the receiver set up only
 			// as it came in, and was taken on about one try in three
@@ -513,9 +513,9 @@ bool md9600_rf_dmr_key(bool tx)
 	key_since_us = 0;
 	uint32_t until;
 	// a BS outbound or the air interface's continuous transmission keys once: no drop per burst
-	key_timed = !stm32_hrc_dmr_bs_boundary_us(&until) && !stm32_hrc_dmr_tx_continuous();
+	key_timed = !hrc_glue_dmr_bs_boundary_us(&until) && !hrc_glue_dmr_tx_continuous();
 
-	if (stm32_hrc_dmr_bs_boundary_us(&until)) {
+	if (hrc_glue_dmr_bs_boundary_us(&until)) {
 		// The split duplex BS outbound keys once, and its slot starts with the CACH, not a guard. Its RF TX interrupt
 		// comes once, anywhere in the slot: the key-up is timed off the slot clock. Full power at the boundary
 		// clipped the first CACH; during the slot's sync, the receiver took that burst with noise for its CACH
@@ -574,8 +574,8 @@ void md9600_rf_dmr_counters(uint32_t *skipped, uint32_t *unarmed, uint32_t *rx)
 static void dmr_disarm(void)
 {
 	dmr_armed = false;
-	if (stm32_hrc_dmr_tx_active()) {
-		stm32_hrc_dmr_tx_drop();
+	if (hrc_glue_dmr_tx_active()) {
+		hrc_glue_dmr_tx_drop();
 	}
 	key_timer_stop();
 	(void)md9600_rf_pa_burst(&rf, false);
@@ -701,7 +701,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tx_to
 		dmr_rx_early = false;
 		__DMB();
 		dmr_armed = true;
-		stm32_hrc_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
+		hrc_glue_dmr_tx_prepare();	// a transmission the stack has already begun gets its first burst too
 		return true;
 #else
 		return false;
@@ -793,7 +793,7 @@ static void tx_off(void)
 }
 
 #if CONFIG_MD9600_DMR_TX
-// stm32_hrc_dmr_board_t.tx_end: md9600_rf_dmr_done left the receiver on the channel
+// hrc_glue_dmr_board_t.tx_end: md9600_rf_dmr_done left the receiver on the channel
 void md9600_dmr_tx_end(void)
 {
 	tx_end(true);
@@ -917,7 +917,7 @@ const hal_radio_t md9600_radio = {
 	.tx = tx,
 	.tx_off = tx_off,
 #if CONFIG_MD9600_DMR_TX
-	.dmr_tx_end = stm32_hrc_dmr_tx_end,
+	.dmr_tx_end = hrc_glue_dmr_tx_end,
 #endif
 #if CONFIG_SUBTONE && CONFIG_MD9600_TX
 	.tx_tail = tx_tail,

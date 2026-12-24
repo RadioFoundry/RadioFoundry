@@ -1003,6 +1003,34 @@ bool codeplug_zone_name(uint16_t index, char out[CODEPLUG_NAME_LEN + 1])
 	return ok;
 }
 
+#if CONFIG_BT01
+uint16_t codeplug_zone_size(uint16_t index)
+{
+	uint16_t count = 0;
+	storage_lock();
+	if (index >= codeplug_zone_count()) {
+		count = 0;
+	} else if (zone_count == 0) {
+		for (uint16_t n = 1; n <= codeplug_channel_count() && count < CODEPLUG_ZONE_MAX; n++) {
+			count += source == CODEPLUG_BUILTIN || is_used(n) ? 1u : 0u;
+		}
+	} else {
+		uint8_t r[16];	// a few entries a read: the caller's stack is small
+		bool end = false;
+		for (unsigned i = 0; !end && i < zone_channels && count < CODEPLUG_ZONE_MAX; i += sizeof(r) / 2u) {
+			end = !flash_read(ZONE_DATA + zone_slot[index] * zone_record + ZONE_NAME_LEN + 2u * i, r, sizeof(r));
+			for (unsigned k = 0; !end && k < sizeof(r) / 2u && i + k < zone_channels; k++) {
+				uint16_t n = le16(&r[2u * k]);
+				end = n == 0;
+				count += !end && is_used(n) && count < CODEPLUG_ZONE_MAX ? 1u : 0u;
+			}
+		}
+	}
+	storage_unlock();
+	return count;
+}
+#endif
+
 // --- Editing ---
 
 static const uint8_t zero[32];	// what the bitmaps and the quick keys are cleared with

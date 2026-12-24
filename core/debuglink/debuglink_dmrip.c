@@ -9,6 +9,7 @@
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/dl_dmrip.h"
+#include "hostlink/hostlink.h"
 #if CONFIG_DEBUGLINK_DMRIP
 #include "board.h"
 #include "hal_time.h"
@@ -388,8 +389,8 @@ size_t debuglink_cmd_dmrip(const uint8_t *req, uint16_t len, uint8_t *o, size_t 
 		dl_put32(o + 16, cnt.bad_auth);
 		return 20;
 	case DL_DMRIP_OP_KEY: {
-		if (from_air) {
-			o[0] = DL_ST_REFUSED;	// dl_dmrip_air_allowed refuses it first; kept here as well
+		if (from_air || hostlink_remote()) {
+			o[0] = DL_ST_REFUSED;	// the cable only: dl_dmrip_air_allowed refuses it over the air first
 			return 1;
 		}
 		if (len != 1 + DL_DMRIP_KEY) {

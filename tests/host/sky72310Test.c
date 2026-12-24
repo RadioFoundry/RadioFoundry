@@ -153,6 +153,18 @@ static void test_words_and_order(void)
 	CHECK(sky72310_power_down(&dev, false));
 	CHECK(chip.reg[SKY72310_REG_POWER_MUX] == (SKY72310_MUX_FPD << SKY72310_MUX_SHIFT));
 
+	// A retune while powered down (battery saver sleep) powers the chip up before the new ratio (#1507)
+	CHECK(sky72310_power_down(&dev, true));
+	chip.n = 0;
+	CHECK(sky72310_set_vco(&dev, 2, 447000000u));
+	CHECK(chip.n == 4);
+	CHECK(chip.words[0] == sky72310_word(SKY72310_REG_POWER_MUX, SKY72310_MUX_FPD << SKY72310_MUX_SHIFT));
+	CHECK(chip.reg[SKY72310_REG_POWER_MUX] == (SKY72310_MUX_FPD << SKY72310_MUX_SHIFT));
+	CHECK(!dev.down);
+	chip.n = 0;
+	CHECK(sky72310_set_vco(&dev, 2, 446000000u));
+	CHECK(chip.n == 3);	// awake: the ratio only
+
 	chip.lock = false;
 	CHECK(!sky72310_wait_lock(&dev, 100));
 	chip.lock = true;

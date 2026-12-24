@@ -120,6 +120,8 @@ export function decodeModes(m, b) {
 			fallback: null, fbChan: h.fbChan, fbCheck: h.fbCheck,
 			fields: mod ? mod.decode(h.block) : null, entries: [], trafficKeys: [],
 			secret: sec ? (mod?.secret?.decode(sec) ?? { raw: sec }) : null, raw,
+			// the records of the type's own family, as stored: written at the system's number, wherever it goes
+			owned: (mod?.ownedKeys(n) ?? []).map((k) => getValue(entries, k)),
 		});
 	}
 	const fam = entries.filter((e) => inFamily(e.key, MODE_KEY.entry, MODE_LIMITS.entries)).sort((a, b) => a.key - b.key);
@@ -160,6 +162,29 @@ export function decodeModes(m, b) {
 		const set = k.module.settings;
 		if (set) m.modeSettings[k.id] = set.decode(getValue(entries, MODE_KEY.setting + k.id));
 	}
+}
+
+// The radio-wide unit IDs an image holds, by kind name: {P25: 1234, NXDN: 0}, 0 = none
+export function unitIds(b) {
+	const area = decodeArea(b), entries = area.state === "valid" ? area.entries : [];
+	return Object.fromEntries(unitKinds().map((k) => [k.token, k.module.settings.decode(getValue(entries, MODE_KEY.setting + k.id)).unitId]));
+}
+
+const unitKinds = () => KINDS.filter((k) => k.module.settings?.fields.some((f) => f.key === "unitId"));
+
+// The image's radio-wide unit IDs replaced by those of the radio (have: its bytes). A radio without one gets none:
+// with the file's it would transmit another radio's ID
+export function keepUnitIds(bytes, have) {
+	const area = decodeArea(bytes), own = unitIds(have), now = unitIds(bytes);
+	if (area.state !== "valid") return;
+	let entries = area.entries;
+	for (const k of unitKinds()) {
+		if (own[k.token] === now[k.token]) continue;
+		const key = MODE_KEY.setting + k.id;
+		const v = k.module.settings.encode({ unitId: own[k.token] }, getValue(entries, key));
+		entries = v ? setValue(entries, key, v) : deleteValue(entries, key);
+	}
+	if (entries !== area.entries) putArea(bytes, entries);
 }
 
 // --- The record a channel of a kind keeps (2.3) ---
@@ -208,7 +233,7 @@ export function setKind(m, c, kind, mode = "dmr") {
 
 export function newSystem(m, type, name) {
 	const mod = typeRow(type).module;
-	return { number: null, type, name, sharing: SHARE.identity, ownId: 0, tx: mod.defaultTx, needsKey: false, flagsRaw: 0, fallback: null, fields: mod.newFields(), entries: [], trafficKeys: [], secret: null, raw: null };
+	return { number: null, type, name, sharing: SHARE.identity, ownId: 0, tx: mod.defaultTx, needsKey: false, flagsRaw: 0, fallback: null, fields: mod.newFields(), entries: [], trafficKeys: [], secret: null, raw: null, owned: [] };
 }
 
 // A system of the type's recommended ham setup (the module's ham: docs/spec/ham-trunking.md), with what the user gave:
@@ -316,21 +341,28 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 		if (s.secret == null) del(skey);
 		else if (s.secret.raw) set(skey, s.secret.raw);
 		else if (!(sp && sameValue(sec.decode(sp), s.secret))) set(skey, sec.encode(s.secret, sp));
+		// the type's own records go with the system, as its secret does: the firmware reads them at its number. A
+		// model from before they were kept has none on its systems and leaves those stored as they are
+		if (s.owned) (typeRow(s.type)?.module.ownedKeys(n) ?? []).forEach((k, i) => (s.owned[i] ? set(k, s.owned[i]) : del(k)));
 	}
 
 	// Keep opaque traffic records and preserve the slots of keys the editor can read.
-	const pending = [], overflow = [];
+	const pending = [], overflow = [], written = new Set();
 	for (const s of systems) {
 		const codec = typeRow(s.type)?.module.traffic;
 		if (!codec) continue;
 		for (const k of s.trafficKeys ?? []) {
 			const value = codec.encode(s.number - 1, k);
-			if (k.slot != null) set(k.slot, value);
-			else pending.push(value);
+			if (k.slot != null) {
+				set(k.slot, value);
+				written.add(k.slot);
+			} else pending.push(value);
 		}
 	}
 	for (const e of entries) {
-		if (!inFamily(e.key, MODE_KEY.traffic, MODE_LIMITS.traffic)) continue;
+		// a slot just written holds one of the model's keys under its system's number now. Its stored first octet
+		// is the number the system had when read, so judging it by that would drop a renumbered system's keys
+		if (!inFamily(e.key, MODE_KEY.traffic, MODE_LIMITS.traffic) || written.has(e.key)) continue;
 		const owner = decodeSystemRecord(getValue(entries, MODE_KEY.system + e.value[0]));
 		const codec = typeRow(owner?.type)?.module.traffic;
 		if (!codec) continue;

@@ -32,12 +32,17 @@ static const regval_t post_init_table[] = {
 	{ 0x47, 0x6042 }, { 0x48, 0xBBBF },
 };
 
+// 0x73 bit 4 turns the chip's AFC off (FD6818_AFC_OFF). In FM receive the AFC follows a CTCSS tone in steps, which puts a buzz at the
+// tone's harmonics on the audio, and then walks to a limit and loses the carrier (hardware-dm32.md 8.2, issue #701)
+#define AFC_ON		0x4682u
+#define AFC_OFF		(AFC_ON | FD6818_AFC_OFF)
+
 // 0x47 = 0x0140 puts the demodulated audio on the chip's output, which the speaker plays in FM receive (checked on the
 // radio: the 0x6042 of the radio's own FM sequence leaves that output silent)
 static const regval_t fm_table[] = {
 	{ 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x7E, 0x302E }, { 0x2B, 0xC000 }, { 0x43, 0x3028 },
-	{ 0x07, 0x0470 }, { 0x07, 0x21CE }, { 0x51, 0x0000 }, { 0x3F, 0x0000 }, { 0x37, 0x1F0F }, { 0x30, 0x0000 },
-	{ 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
+	{ 0x07, 0x0470 }, { 0x07, 0x21CE }, { 0x51, 0x0000 }, { 0x3F, 0x0000 }, { 0x37, 0x1F0F }, { 0x73, AFC_OFF },
+	{ 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
 };
 
 // 0x48 bits 3:0 in DMR: the AF level into the modem. 8, not the FM table's 15: at 15 a strong carrier put the modem's
@@ -48,10 +53,14 @@ static const regval_t fm_table[] = {
 #endif
 _Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
 
+// 0x7E in DMR, bits 5:3 the TX DC filter at 120 Hz (100): at 15 Hz (111) every burst's key-up step was still settling
+// 4-7 ms in and flipped bits of its first voice frame; bypassed (000) the modem's DC went on air (hardware-dm32.md 8.2)
+#define DMR_7E		0xB027u
+
 static const regval_t dmr_table[] = {
-	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 },
+	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x73, AFC_ON },
 	{ 0x48, 0xBBB0 | FD6818_DMR_AF_LEVEL },
-	{ 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
+	{ 0x7E, DMR_7E }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
 	{ 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
 };
 
@@ -93,6 +102,8 @@ static const fd6818_rx_band_t rx_band_default[] = {
 
 static const regval_t rx_default[] = { { 0x30, FD6818_STATE_RX } };
 static const regval_t tx_default[] = { { 0x30, FD6818_STATE_TX } };
+// P25 and NXDN: the TX DC filter back at 15 Hz. They are continuous, and their transmit path was measured with it
+static const fd6818_regval_t air_default[] = { { 0x7E, 0xB03F } };
 static const regval_t fm_tx_prepare_default[] = { { 0x3F, 0x0000 }, { 0x40, 0x34EA }, { 0x37, 0x1D0F } };
 
 const fd6818_variant_t fd6818_variant_default = {
@@ -108,34 +119,8 @@ const fd6818_variant_t fd6818_variant_default = {
 	.park_10hz = 14400000u,
 	.r40_tx = 0x3400u,
 	.rx_band = rx_band_default, .rx_band_n = (uint8_t)TBL_N(rx_band_default),
+	.air = air_default, .air_n = TBL_N(air_default),
 };
-
-#define RSSI_CAL_BAND_GAP_MHZ	100u
-
-int8_t fd6818_rssi_cal_db(const fd6818_rssi_cal_t *t, uint8_t n, uint32_t hz)
-{
-	if (t == NULL || n == 0) {
-		return 0;
-	}
-	uint32_t khz = hz / 1000u;
-	if (khz <= t[0].mhz * 1000u) {
-		return t[0].db;
-	}
-	for (uint8_t i = 1; i < n; i++) {
-		uint32_t lo = t[i - 1].mhz * 1000u, hi = t[i].mhz * 1000u;
-		if (khz > hi) {
-			continue;
-		}
-		if (hi - lo > RSSI_CAL_BAND_GAP_MHZ * 1000u) {
-			return khz - lo < hi - khz ? t[i - 1].db : t[i].db;	// between the bands: the nearer end
-		}
-		int32_t d = (int32_t)(t[i].db - t[i - 1].db) * (int32_t)(khz - lo);
-		int32_t span = (int32_t)(hi - lo);
-		d += d >= 0 ? span / 2 : -span / 2;	// rounded
-		return (int8_t)(t[i - 1].db + d / span);
-	}
-	return t[n - 1].db;
-}
 
 const fd6818_rx_band_t *fd6818_rx_band(const fd6818_variant_t *v, uint32_t freq_10hz)
 {
@@ -211,6 +196,9 @@ void fd6818_attach_variant(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *
 	dev->state = 0;
 	dev->r24 = 0;
 	dev->r24_held = false;
+#if CONFIG_AIR
+	dev->air = FD6818_AIR_OFF;
+#endif
 #if CONFIG_AM_RX
 	dev->am = false;
 	dev->am_noise_off = 0;
@@ -271,6 +259,7 @@ void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode)
 #if CONFIG_AM_RX
 	fd6818_set_am(dev, false);	// 0x4A: the mode tables don't write it
 #endif
+	fd6818_set_air(dev, FD6818_AIR_OFF);	// nor all of the air words' registers
 	if (mode == FD6818_MODE_DMR) {
 		if (v->dmr != NULL) {
 			write_table(dev, v->dmr, v->dmr_n);
@@ -357,6 +346,37 @@ uint8_t fd6818_detect(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *const
 void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg)
 {
 	fd6818_write(dev, FD6818_REG_BANDWIDTH, bw_reg);
+}
+
+void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
+{
+#if CONFIG_AIR
+	const fd6818_variant_t *v = dev->variant;
+	bool on = air != FD6818_AIR_OFF, was = dev->air != FD6818_AIR_OFF;
+	dev->air = (uint8_t)air;
+	if (on == was) {
+		return;
+	}
+	for (uint8_t i = 0; i < v->air_n; i++) {
+		if (on) {
+			dev->air_saved[i] = fd6818_read(dev, v->air[i].reg);
+		}
+		fd6818_write(dev, v->air[i].reg, on ? v->air[i].val : dev->air_saved[i]);
+	}
+#else
+	(void)dev;
+	(void)air;
+#endif
+}
+
+uint16_t fd6818_dmr_bw(const fd6818_t *dev)
+{
+	const fd6818_variant_t *v = dev->variant;
+	uint16_t bw = 0;
+#if CONFIG_AIR
+	bw = dev->air == FD6818_AIR_C4FM ? v->bw_c4fm : dev->air == FD6818_AIR_OTHER ? v->bw_air : 0u;
+#endif
+	return bw != 0u ? bw : v->bw_dmr;
 }
 
 void fd6818_set_state(fd6818_t *dev, uint16_t state)
@@ -535,8 +555,17 @@ void fd6818_set_am(fd6818_t *dev, bool am)
 		} else {
 			write_table(dev, am_default, TBL_N(am_default));
 		}
+		// AM keeps the AFC on, as before the FM table turned it off (not measured in AM with it off, issue #701)
+		uint16_t afc;
+		if (last_in(v->fm, v->fm_n, FD6818_REG_AFC, &afc) && (afc & FD6818_AFC_OFF) != 0) {
+			fd6818_write(dev, FD6818_REG_AFC, (uint16_t)(afc & ~FD6818_AFC_OFF));
+		}
 		fd6818_agc_reset(&dev->agc);	// the tables leave 0x13 at full gain, the top of the loop's table
 	} else if (dev->am) {
+		uint16_t afc;
+		if (last_in(dev->variant->fm, dev->variant->fm_n, FD6818_REG_AFC, &afc) && (afc & FD6818_AFC_OFF) != 0) {
+			fd6818_write(dev, FD6818_REG_AFC, afc);
+		}
 		uint16_t w = dev->r13;
 		(void)fd6818_rx_gain_word(dev->variant, dev->freq_10hz, &w);
 		fd6818_write(dev, FD6818_REG_GAIN, w);

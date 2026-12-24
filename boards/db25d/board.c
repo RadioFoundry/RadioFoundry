@@ -154,6 +154,9 @@ const board_t board = {
 #if CONFIG_APRS_AFSK
 	.afsk = &hrc_afsk,	// through the modem's FM transmitter onto the reference (hardware-db25d.md 4.9)
 #endif
+#if HRC_AUDIO_TAP
+	.audio_tap = &hrc_audio_tap,	// host audio (USRP) on the APRS paths
+#endif
 #if CONFIG_DIAG
 	.diag_line = db25d_diag_line,
 	.diag_reset = db25d_diag_reset,
@@ -284,9 +287,5 @@ void board_init(void)
 	// Both calibration copies, the higher save counter wins (hardware-db25d.md 6.1). Without the NAND, the flash copy
 	bool nand = db25d_nand_init();
 	db25d_cal_load((const uint8_t *)DB25D_CAL_FLASH_ADDR, nand ? nand_store_read : NULL);
-#if CONFIG_NAND_STORAGE
-	// The core's storage (hardware-db25d.md 6.6): mounted before storage_init reads it. Without it the radio runs on
-	// the default settings, as before
-	nand_store_flash.init();
-#endif
+	// The core's storage (board.flash, hardware-db25d.md 6.6) mounts in core/app once the boot splash is up
 }

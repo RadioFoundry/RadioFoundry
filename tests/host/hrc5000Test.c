@@ -730,6 +730,36 @@ static void tr_report(uint8_t flags, uint8_t r51)
 	t_us -= 3500;
 }
 
+// The HR_C5000 reports no voice burst of a call it hasn't joined. Its late entry report, a superframe into a call in
+// our color code, is the earliest word of one: activity for the scan, once a tick, also on a repeater whose idle
+// bursts come in between. Without the color code filter the report may be another code's call
+static int late_activity(bool filter)
+{
+	tr_setup();
+	if (filter) {
+		hrc6000_dmr_set_cc_filter(&eng, 1);
+	}
+	tr_report(0x08, 0x92);		// an idle burst
+	t_us += 30000;
+	hrc6000_dmr_isr_timeslot(&eng);
+	tr_report(0x10, 0x00);
+	t_us += 500;
+	tr_report(0x10, 0x00);
+	nev = 0;
+	drain();
+	int n = 0;
+	for (int i = 0; i < nev; i++) {
+		n += evs[i].kind == DMR_EV_ACTIVITY;
+	}
+	return n;
+}
+
+static void test_late_entry_activity(void)
+{
+	CHECK(late_activity(true) == 1);
+	CHECK(late_activity(false) == 0);
+}
+
 // A silent talker's bursts are the same bytes every time (one AMBE+2 silence frame sent throughout), so comparing the
 // port with this slot's last read took every burst after the first for a lost one, and the call ended after six. The
 // port changes at the other slot's ticks as well (hardware-md380.md 4.9): an unchanged read is lost only if the port
@@ -1195,6 +1225,7 @@ typedef struct {
 	int lc_from;		// step from which lc_late, lc_first and new_rx count
 	bool tap_lost;		// the tapped call's C fragment in superframe tap_lost_sf has bit errors
 	int tap_lost_sf;
+	bool tap_bad_cs;	// the tap's embedded LCs fail their checksum (FEC good), as on a system that alters it
 	int gap_ts, gap_from, gap_to;	// steps whose bursts of the call on gap_ts are lost (its burst count moves on)
 	int report2;		// step of a second report (late_flag's, 0 none) ...
 	int report2_lc;		// ... with this slot's call's LC in page 2 and a late entry's flags (0 neither)
@@ -1215,6 +1246,7 @@ typedef struct {
 	int alias[3];		// ... handed over with the call's own alias block
 	int alias_other[3];	// ... handed over with the other call's alias block
 	int lc_mix[3];		// ... handed over with the mixed LC
+	int lc_bad_own[3];	// ... handed over flagged lc_bad with the call's own LC
 	int lc_late[3];		// ... handed over with an LC, the call's own, from step lc_from on
 	int lc_first[3];	// steps from lc_from to the first of lc_late
 	int new_rx;		// receptions the engine started from step lc_from on (its LC captures)
@@ -1285,7 +1317,7 @@ static void two_tap(int ts, uint32_t n, uint8_t f[6])
 	} else {
 		two_lc(ts, lc);
 	}
-	dmr_emb_lc_encode(lc, frag);
+	dmr_emb_lc_encode_cs(lc, (uint8_t)(dmr_emb_lc_checksum(lc) ^ (two_o->tap_bad_cs ? 1u : 0u)), frag);
 	uint16_t emb = dmrFecEmbEncode(1, false, dmr_emb_lcss((uint8_t)idx));
 	f[0] = (uint8_t)(emb >> 8);
 	f[5] = (uint8_t)emb;
@@ -1462,6 +1494,11 @@ static two_result_t two_slots(const two_call_t *c1, const two_call_t *c2, int ti
 					vburst(want, TWO_KEY(ts, n));
 					if (memcmp(want, b.payload, sizeof(want)) == 0) {
 						res.heard[ts] += ev.ts == ts;
+						if (b.lc_bad) {
+							uint8_t v[9];
+							two_lc(ts, v);
+							res.lc_bad_own[ts] += memcmp(b.lc, v, 9) == 0;
+						}
 						if (b.lc_valid) {
 							int own = res.lc_own[ts];
 							two_count_lc(&res, ts, b.lc);
@@ -1746,6 +1783,13 @@ static void test_two_slots(void)
 	o.tap_lost_sf = 4;
 	r = two_slots(&none, &ts2d, 240, &o);
 	TWO_CHECK("no header, joined at D, a tap LC lost", r, r.lc_new[2] == 0 && r.lc_own[2] > 0);
+	// ... and every tap LC failing its checksum (#1132): none handed over as checked, page 2's last call's LC not in
+	// their place, each superframe's own LC flagged lc_bad for the core's Accept invalid CRC
+	o = p2old;
+	o.tap_bad_cs = true;
+	r = two_slots(&none, &ts2d, 240, &o);
+	TWO_CHECK("no header, joined at D, tap checksums bad", r, r.lc_own[2] == 0 && r.lc_new[2] == 0);
+	TWO_CHECK("no header, joined at D, tap checksums bad", r, r.lc_bad_own[2] >= 15);
 	// The read locks one burst in. First read at C or F (joined at B or E): every burst has its index from the first.
 	// First read at D (joined at C): D's EMB is C's, so it is counted as C, never as an A, and the next burst moves on
 	// to the right count
@@ -1878,6 +1922,7 @@ int main(void)
 	test_tick_rx_port_first();
 	test_tick_rx_port_split();
 	test_tick_rx_resume();
+	test_late_entry_activity();
 	test_tick_rx_stale_post_access();
 	test_repeater_slot();
 	test_two_slots();

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "config.h"
 #include "codeplug/codeplug.h"
 #include "storage/storage.h"
 #include "sim/sim_flash.h"
@@ -335,6 +336,9 @@ static void test_zones(void)
 	CHECK(!codeplug_set_zone(5, &z));		// not the next index
 	CHECK(codeplug_set_zone(1, &z));
 	CHECK(codeplug_zone_count() == 2 && codeplug_zone(1, &back) && back.count == 80);
+#if CONFIG_BT01
+	CHECK(codeplug_zone_size(0) == 3 && codeplug_zone_size(1) == 80 && codeplug_zone_size(2) == 0);	// a few reads
+#endif
 	z.channels[3] = 99;				// not stored
 	CHECK(!codeplug_set_zone(1, &z));
 	z.channels[3] = 20;

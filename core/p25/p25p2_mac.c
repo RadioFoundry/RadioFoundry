@@ -71,8 +71,15 @@ uint8_t p25p2_msg_len(const uint8_t *m, uint8_t avail)
 		return 0;
 	if (op == P25P2_MSG_NULL)
 		return avail;
-	if ((op >> 6) == 2)		// manufacturer's: its length in the third octet (BBAC-1 8.3.1.37)
-		len = avail >= 3 ? (uint8_t)(m[2] & 0x3F) : 0;
+	// AABH 6.2.1 has no length octet. The extended form (6.2.2) has one.
+	if (avail >= 2 && op == 0x80 && m[1] == 0x90)
+		len = 8;
+	else if (avail >= 2 && op == 0x83 && m[1] == 0x90)
+		len = 7;	// 6.2.3 advertises another call, not this slot's user
+	else if (avail >= 2 && op == 0xA0 && m[1] == 0x90)
+		len = avail >= 3 && (m[2] & 0x3F) == 16 ? 16 : 0;
+	else if ((op >> 6) == 2)		// manufacturer's: its length in the third octet (BBAC-1 8.3.1.37)
+		len = avail >= 3 && (m[2] & 0x3F) >= 3 ? (uint8_t)(m[2] & 0x3F) : 0;
 	else if (op == 0x12)		// individual paging: 1 to 4 units (tables 8-4, 8-5)
 		len = avail >= 2 ? (uint8_t)(5 + 3 * (m[1] & 3)) : 0;
 	else if (op == 0x11)
@@ -99,6 +106,19 @@ static uint16_t get16(const uint8_t *p)
 static void msg_parse(const uint8_t *m, p25p2_pdu_info_t *in)
 {
 	switch (m[0]) {
+	case 0x80:
+	case 0xA0:
+		if (m[1] != 0x90)
+			break;
+		// Skip the extended length byte. Only the protection bit is a service option.
+		if (m[0] == 0xA0)
+			m++;
+		in->svc = m[2] & 0x40;
+		in->dst = get16(m + 3);
+		in->src = get24(m + 5);
+		in->group = true;
+		in->have_svc = in->have_dst = in->have_src = true;
+		break;
 	case P25P2_MSG_GRP_VCU:
 	case P25P2_MSG_GRP_VCU_X:	// the source's full identity follows, not needed here
 		in->svc = m[1];

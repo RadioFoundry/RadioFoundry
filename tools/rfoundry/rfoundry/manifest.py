@@ -14,7 +14,7 @@
                             {"addr": "0x080FFF80", "size": 128}],
                 "keep_supported": true},
       "features": "FM,SUBTONE,DMR,...",
-      "toolchain": "arm-none-eabi-gcc 13.3.rel1"
+      "toolchain": "arm-none-eabi-gcc 15.2.rel1"
     }
 
 A release image never includes the codec ("included": false); verify() refuses one whose ranges reach into a codec
@@ -26,6 +26,7 @@ the codec moved, "dm1701-v0206-csv", so verify() refuses them: docs/spec/codec-p
 """
 import hashlib
 import json
+import struct
 
 from . import boards, names
 
@@ -126,6 +127,22 @@ def segments(manifest, image):
     return out
 
 
+APP_NEED_AT = 28               # vector table entries 7 and 8: APP_MARK, then SRAM KB << 16 | flash KB (app_need.h)
+APP_MARK = 0x50414652
+
+
+def check_bl2(board, image):
+    """On a board whose install image starts with the BL2, refuse the application alone: at app_base it would overwrite
+    the BL2, and the radio would not start. The flash end in its vector table less its length is where it was linked,
+    so a build from before the board had a BL2, linked at app_base itself, still passes."""
+    if board.bl2 is None or len(image) < APP_NEED_AT + 8:
+        return
+    mark, need = struct.unpack_from("<II", image, APP_NEED_AT)
+    if mark == APP_MARK and board.rom_base + (need & 0xFFFF) * 1024 - len(image) >= board.app_base + board.bl2[0]:
+        raise ManifestError("this file is the application alone, without the bootloader the %s starts it with: use the "
+                            "install image, rfoundry_%s_install.bin. Nothing was written" % (board.name, board.id))
+
+
 def verify(manifest, image, board_id=None):
     """Check a manifest against its image and (optionally) the board the radio is. Returns the Board. Raises
     ManifestError with a plain explanation."""
@@ -169,6 +186,7 @@ def verify(manifest, image, board_id=None):
         raise ManifestError("the image expects codec profile %s; this rfoundry knows %s for the %s (an older release "
                             "needs the rfoundry of its release, a newer one a newer rfoundry)"
                             % (codec["profile"], board.codec.id, board.name))
+    check_bl2(board, image)
     return board
 
 

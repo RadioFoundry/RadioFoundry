@@ -165,6 +165,7 @@ typedef struct {
 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
 	uint8_t tx_pre_on;		// here, in the padding before the pointers: no RAM of its own
+	bool air_tx;			// an air interface transmission: the chip's tx_pre_on instead (hrc7000_air_tx_pre_on)
 	// Interrupts off around the AUDIO_CONTROL shadow's read-modify-write (hrc7000_set_crit); NULL = none
 	uint32_t (*crit_enter)(void);
 	void (*crit_exit)(uint32_t state);
@@ -223,6 +224,9 @@ void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
 // The RF TX interrupt's lead (rf_tx_lead), written to RF_CONTROL at once. Call it after power_on_init, which writes the
 // stored lead again. A plain field write after power_on_init never reached the chip on one board
 void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead);
+// An air interface transmission on or off (hrc7000_air.c): RF_CONTROL keeps the chip's tx_pre_on while on, through
+// any later write, and the board's when off (modem-hrc7000.md 10.2). Written to the chip only with write
+void hrc7000_air_tx_pre_on(hrc7000_t *d, bool on, bool write);
 // GCR_ADCL bits 5:0 (0..42 dB, clamped). The stock firmware writes one value for FM at each FM transmit start and
 // another for DMR at each DMR entry and DMR transmit start (modem-hrc7000.md 4 step 32, 5.1 step 2)
 #define HRC7000_MIC_GAIN_MAX_DB	42u

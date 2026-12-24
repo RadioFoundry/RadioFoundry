@@ -53,6 +53,10 @@
     "FM"
    ]
   },
+  "home_charging": {
+   "group": "home",
+   "needs": []
+  },
   "home_gps_off": {
    "group": "home",
    "needs": [
@@ -111,6 +115,12 @@
   "home_large_text": {
    "group": "home",
    "needs": []
+  },
+  "home_vfo_entry_large_text": {
+   "group": "home",
+   "needs": [
+    "VFO"
+   ]
   },
   "home_monitor": {
    "group": "home",
@@ -947,6 +957,12 @@
   "about": {
    "group": "settings",
    "needs": []
+  },
+  "fota_receiving": {
+   "group": "tools",
+   "needs": [
+    "FOTA"
+   ]
   },
   "settings_signaling": {
    "group": "settings",

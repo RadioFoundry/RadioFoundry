@@ -57,7 +57,8 @@ The C-SKY jobs use the image `platform/hrc7000/platform.toml` `[toolchain] image
 `ghcr.io/radiofoundry/rfoundry-csky-gcc<major>:<tag>@sha256:<digest>`, a public package: anyone can pull it, with no
 login. The tag is multi-platform: an amd64 host (the CI runners) pulls the amd64 image, an arm64 host (an Apple silicon
 Mac) the arm64 one, so neither runs the other's under emulation. The repository variable `RFOUNDRY_CSKY_IMAGE`
-overrides it in `ci.yml`, `nightly.yml` and `release.yml` (`pr-tests.yml` reads no variable). The scripts that build
+overrides it in `ci.yml`, `nightly.yml` and `release.yml` (`pr-tests.yml` reads no variable); leave it unset to
+follow the pin. The scripts that build
 and publish it are in `tools/docker/toolchains/` ([README](../../tools/docker/toolchains/README.md)):
 `build-csky-gcc.sh` builds the image for `[toolchain] version` (`rfoundry/csky-gcc<major>:<version>-<date>`, with
 `-arm64` on an arm64 host) and `publish-csky-gcc.sh` checks and publishes it (below).

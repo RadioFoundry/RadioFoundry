@@ -15,7 +15,7 @@ import pytest
 
 from hil_config import rig
 from rfoundry_hil import HIL_SMS_PREFIX, LONG, as_int, bench_sms, skip, skip_if
-from rfoundry_debug import DOWN, UP
+from rfoundry_debug import DOWN, SFR_ROLES, UP
 
 
 def diff_fraction(a, b):
@@ -44,9 +44,9 @@ def home(radio):
         radio.link.vfo(False)
         radio.wait_for(lambda v: v.get("vfo") == "0", what="VFO off")
     yield radio
-    # Leave the radio on Home with the keys unlocked whatever the test did
-    radio.unlock()
-    radio.press("back", LONG)
+    # Leave the radio on Home with the keys unlocked whatever the test did; go_home, not a held Back, which on Home
+    # locks the keys on a board with lock_on_back
+    radio.go_home()
 
 
 @pytest.mark.feature("ui_navigation")
@@ -145,6 +145,7 @@ def test_key_lock(home):
     r.wait_for(lambda v: v.get("ui.locked") == "0", sections=("link",), what="keys unlocked")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ui_navigation")
 @pytest.mark.needs_switch("DMR")
 def test_talk_target_picker_on_long_context(home):
@@ -236,14 +237,9 @@ def test_injected_keys_count_as_activity(home):
 
 
 def on_mode(r, mode):
-    """Home on a channel in mode ('fm' / 'dmr'): the current one, else the first such channel in any zone (restore()
-    puts the zone and channel back). Skips (state) when the codeplug has none"""
-    if r.core().get("vfo") != "1" and r.core().get("mode") == mode:
-        return r
-    try:
-        r.find_channel(None, mode)
-    except AssertionError as e:
-        skip("state", f"no {mode.upper()} channel to test on: {e}")
+    """Home on the HIL zone's channel in mode ('fm' / 'dmr'), never one of the user's (a test that uses it carries
+    @pytest.mark.hil_channels("fm") or ("dmr"); restore() puts the zone and channel back)"""
+    r.hil_channel(mode)
     wait_screen(r, "home")
     return r
 
@@ -263,21 +259,33 @@ def temp_bits(v):
     return as_int(v.get("temp"), 0)
 
 
+SFR_USER_ROLES = (SFR_ROLES["user"], SFR_ROLES["user-erdm"])   # dmr.sfr_role
+
+
 def leave_quick(r):
     if r.screen() == "quick":
         r.press("back")
     wait_screen(r, "home")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.needs_switch("DMR")
 def test_quick_timeslot_for_now(home):
-    """Quick 2 flips the timeslot for now (temp bit 0x20); BACK on Home undoes it."""
+    """Quick 2 flips the timeslot for now (temp bit 0x20); BACK on Home undoes it. On an SFR user channel the role's
+    inbound slot is the timeslot (sfr.md 4): Quick 2 says so and changes nothing."""
     r = dmr_home(home)
-    ts = as_int(r.view(["dmr"]).get("dmr.ts"), 1)
+    d = r.view(["dmr"])
+    ts = as_int(d.get("dmr.ts"), 1)
     r.press("quick")
     wait_screen(r, "quick")
     r.press("2")
+    if as_int(d.get("dmr.sfr_role"), 0) in SFR_USER_ROLES:
+        time.sleep(1.0)              # the change, had it been taken, shows within a few polls
+        v = r.view(["core", "dmr"])
+        assert as_int(v.get("dmr.ts")) == ts and not temp_bits(v) & 0x20, v
+        leave_quick(r)
+        return
     v = r.wait_for(lambda x: as_int(x.get("dmr.ts")) == (1 if ts == 2 else 2) and temp_bits(x) & 0x20,
                    sections=("core", "dmr"), what="the other timeslot, marked temporary")
     assert v["temporary"] == "1", v
@@ -287,6 +295,7 @@ def test_quick_timeslot_for_now(home):
                what="the channel's timeslot back on BACK")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.needs_switch("DMR")
 def test_quick_color_code_for_now(home):
@@ -378,6 +387,7 @@ def test_quick_copy_to_vfo(home):
         r.wait_for(lambda x: vfo_state(r) == before, sections=("core",), what="the VFO's own settings back")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("dmr_voice", optional=True)
 @pytest.mark.needs_switch("DMR")
 def test_quick_hear_all_latch(home):
@@ -393,6 +403,7 @@ def test_quick_hear_all_latch(home):
     r.wait_for(lambda x: x.get("dmr.hear_all_latch") == "0", sections=("dmr",), what="hear all off on BACK")
 
 
+@pytest.mark.hil_channels("fm")
 @pytest.mark.feature("fm")
 def test_quick_monitor_latch(home):
     """Quick 5 on an FM channel latches the monitor (squelch open) until Quick 5 again."""
@@ -406,6 +417,7 @@ def test_quick_monitor_latch(home):
     leave_quick(r)
 
 
+@pytest.mark.hil_channels("fm")
 @pytest.mark.feature("vox")
 def test_quick_vox_toggle(home):
     """Quick 6 on an FM channel turns VOX on (setting vox = all) and off again."""
@@ -431,6 +443,7 @@ def test_quick_vox_toggle(home):
     leave_quick(r)
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("ui_navigation")
 @pytest.mark.needs_switch("DMR")
 def test_picker_focus_target(home):
@@ -635,9 +648,9 @@ def test_ptt_when_locked_off(home, pytestconfig):
     """Settings > Key lock > PTT when locked Off: with the keys locked an injected PTT doesn't transmit and the UI
     says how to unlock. Marked radio_tx: if the block failed the radio would key up (lowest power), so it does that
     on the DMR test channel (--dmr-freq), not on whatever channel the radio was left on (a receive-only one is refused
-    by the TX guard before the radio sees the PTT)."""
+    by the TX guard before the radio sees the PTT). The DMR VFO: any codeplug will do."""
     r = home
-    r.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
+    r.dmr_vfo()
     r.go_home()
     flags = ui_flags(r)
     if flags is None:
@@ -689,6 +702,7 @@ def test_usb_network_switch_row(home):
     wait_screen(r, "home")
 
 
+@pytest.mark.hil_channels("dmr")
 @pytest.mark.feature("channel_edit")
 @pytest.mark.codeplug_write
 @pytest.mark.needs_switch("DMR")

@@ -7,6 +7,7 @@ install and restore against the simulated radio, NAKs and a radio that stops ans
     python3 -m unittest discover -s tools/rfoundry/tests -v        (tools/ci.sh runs this)
 """
 import contextlib
+import copy
 import io
 import os
 import random
@@ -19,10 +20,11 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from rfoundry import anytone as at, boards, cli  # noqa: E402
+from rfoundry import anytone as at, boards, cli, manifest as mf  # noqa: E402
 
 FAMILY = boards.by(family="anytone-update")
-B = FAMILY[0] if FAMILY else None
+# the tests below use a radio with variants and a modem boot slot; test_no_variants_no_slot makes one without
+B = next((b for b in FAMILY if b.variants), None)
 
 
 def model_of(code):
@@ -169,6 +171,27 @@ class Protocol(unittest.TestCase):
         with self.assertRaisesRegex(at.UpdateError, "entries"):
             at.stock_set(b"", bytes(at.CDI_ENTRY * 2), b"")
 
+    def test_no_variants(self):
+        # a radio with no [hardware.variants] runs its own board's image on every model
+        b = copy.copy(B)
+        b.variants = {}
+        for code in b.anytone_models:
+            self.assertEqual(b.variant_boards[code], b.id)
+            self.assertEqual(at.check_install(b, model_of(code)), code)
+
+    def test_restore_set_named_by_sets(self):
+        # a radio whose own firmware set's .spi names another model: [flash.anytone] sets lets that set restore
+        code = next(iter(B.anytone_models))
+        m = model_of(code)
+        b = copy.copy(B)
+        b.anytone_sets = {}
+        with self.assertRaisesRegex(at.UpdateError, "refusing"):
+            at.check_restore(b, m, {"OTHER"})
+        b.anytone_sets = {m: ["OTHER"]}
+        self.assertEqual(at.check_restore(b, m, {"OTHER"}), code)
+        with self.assertRaisesRegex(at.UpdateError, "refusing"):
+            at.check_restore(b, m, {"THIRD"})
+
     def test_check_fits_restore_end(self):
         """An install ends at flash_end, a restore at restore_end: the original firmware can be larger than
         flash_end"""
@@ -247,6 +270,33 @@ class Protocol(unittest.TestCase):
         for reply in (b"\x15", b"QX\x15", b"Q"):
             r = at.Radio(at.FakeRadio(update_reply=reply), log=lambda m: None, timeout=0.01)
             self.assertRaises(at.UpdateError, r.hello)
+
+    def test_hello_word_of_the_board(self):
+        # [flash.anytone] hello: an update mode opened by PROGRAM answers the ACK alone; QX is its PC mode
+        class Port:
+            def __init__(self, reply):
+                self.buf, self.sent = bytearray(reply), b""
+
+            def write(self, b):
+                self.sent += b
+
+            def read(self, n):
+                out = bytes(self.buf[:n])
+                del self.buf[:n]
+                return out
+
+            def reset_input_buffer(self):
+                pass
+        b = copy.copy(B)
+        self.assertEqual(at.hello_of(b), b"UPDATE")
+        b.anytone_hello = "PROGRAM"
+        self.assertEqual(at.hello_of(b), b"PROGRAM")
+        p = Port(b"\x06")
+        at.Radio(p, log=lambda m: None, timeout=0.01, hello=at.hello_of(b)).hello()
+        self.assertEqual(p.sent, b"PROGRAM")
+        for reply in (b"QX\x06", b"\x15", b""):
+            r = at.Radio(Port(reply), log=lambda m: None, timeout=0.01, hello=b"PROGRAM")
+            self.assertRaisesRegex(at.UpdateError, "no answer to PROGRAM", r.hello)
 
     def test_hello_needs_update_mode(self):
         class Mute(at.FakeRadio):
@@ -353,6 +403,74 @@ class Commands(unittest.TestCase):
                         rc, out = self.run_cli(["restore-stock", cdd, "--board", B.id, "--yes"], fake)
                         self.assertEqual(rc, 2, out)
                         self.assertEqual(fake.mem, {})
+
+
+class UpdateTool(unittest.TestCase):
+    """tools/anytone_update.py on a board without a modem boot slot: the application alone, with the board's hello"""
+
+    def setUp(self):
+        self.b = next((b for b in FAMILY if not b.codec_slot), None)
+        if self.b is None:
+            self.skipTest("no anytone-update board without a modem boot slot")
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE)))))
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(HERE)), "anytone_update.py")
+        spec = importlib.util.spec_from_file_location("anytone_update", path)
+        self.tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.tool)
+
+    def test_refuses_application_without_bl2(self):
+        """The application linked behind the BL2 is refused by both tools; the install image and a build from before
+        the board had a BL2 pass"""
+        boards_bl2 = [b for b in FAMILY if b.bl2]
+        self.assertTrue(boards_bl2, "no anytone-update board with a BL2")
+        for b in boards_bl2:
+            size, sig = b.bl2
+
+            def linked(base, n=300001):
+                end = base - b.rom_base + n
+                app = bytearray(app_image(n))
+                struct.pack_into("<II", app, mf.APP_NEED_AT, mf.APP_MARK, 96 << 16 | (end + 1023) // 1024)
+                return bytes(app)
+            alone, older = linked(b.app_base + size), linked(b.app_base)
+            install = sig + bytes(size - len(sig)) + alone
+            for what, data, ok in (("alone", alone, False), ("older", older, True), ("install", install, True)):
+                with self.subTest(board=b.id, image=what), tempfile.TemporaryDirectory() as d:
+                    img = os.path.join(d, "app.bin")
+                    with open(img, "wb") as f:
+                        f.write(data)
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                        rc = self.tool.main(["--board", b.id, img, "--dry-run"])
+                        try:
+                            rc2 = cli.main(["flash", img, "--board", b.id, "--dry-run", "--no-probe"])
+                        except mf.ManifestError as e:
+                            out.write(str(e))
+                            rc2 = 1
+                    self.assertEqual((rc == 0, rc2 == 0), (ok, ok), out.getvalue())
+                    self.assertEqual(out.getvalue().count("_install.bin"), 0 if ok else 2, out.getvalue())
+
+    def test_installs_application_alone(self):
+        model = next(iter(self.b.anytone_models.values()))[0]
+        fake = at.FakeRadio(model=model)
+        app = app_image(3000)
+        hellos = []
+        real = at.Radio
+
+        def radio(port, **kw):
+            hellos.append(kw.get("hello"))
+            return real(port, log=lambda m: None, timeout=0.01, **kw)
+        with tempfile.TemporaryDirectory() as d:
+            img = os.path.join(d, "app.bin")
+            with open(img, "wb") as f:
+                f.write(app)
+            with mock.patch.object(at, "open_port", lambda port: fake), mock.patch.object(at, "Radio", radio), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(self.tool.main(["--board", self.b.id, img, "--yes"]), 0)
+        self.assertEqual(hellos, [at.hello_of(self.b)])
+        self.assertTrue(fake.finished)
+        self.assertEqual(min(fake.mem), self.b.app_base)
+        self.assertEqual(fake.image()[:len(app)], app)
 
 
 if __name__ == "__main__":

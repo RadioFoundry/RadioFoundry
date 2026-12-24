@@ -9,12 +9,16 @@
 A HIL test skips through rfoundry_hil's skip(kind, reason), skip_mark(kind, reason) or skip_if(condition, kind, reason),
 never pytest.skip, pytest.mark.skip(if) or pytest.importorskip: a bring-up run tells an expected skip from a gap by
 the kind. The kind must be a string literal from rfoundry_hil.SKIP_KINDS. Only the helpers in rfoundry_hil.py and their tests
-(test_skip_kinds.py) break these rules, on lines marked "# hil-skip:". Exit status 0 when every skip has a kind, 1
-otherwise.
+(test_skip_kinds.py) break these rules, on lines marked "# hil-skip:".
+
+A feature gate ("NAME" in radio.features(), or in any value whose name says features) must name a feature the firmware
+reports in VERSION (core/hostlink/build_info.c): one it never reports skips the test on every radio. Exit status 0
+when every skip has a kind and every gate a reported feature, 1 otherwise.
 """
 import ast
 import glob
 import os
+import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -23,6 +27,16 @@ EXEMPT = (HELPER, os.path.join(ROOT, "tests", "hil", "test_skip_kinds.py"))   # 
 PRAGMA = "# hil-skip:"
 BARE = ("pytest.skip", "pytest.mark.skip", "pytest.mark.skipif", "pytest.importorskip")
 KIND_ARG = {"skip": 0, "skip_mark": 0, "skip_if": 1}       # where the kind is in each helper's arguments
+BUILD_INFO = os.path.join(ROOT, "core", "hostlink", "build_info.c")
+FEATURE = re.compile(r"[A-Z][A-Z0-9_]+")
+
+
+def reported_features(path=BUILD_INFO):
+    """The feature names VERSION can report: the comma-ended names in build_info.c's string literals."""
+    names = set()
+    for lit in re.findall(r'"((?:[A-Z0-9_]+,)+)"', open(path, encoding="utf-8").read()):
+        names.update(n for n in lit.split(",") if n)
+    return names
 
 
 def skip_kinds(helper=HELPER):
@@ -44,8 +58,9 @@ def dotted(node):
     return None
 
 
-def check_source(src, path, kinds, exempt=False):
-    """The problems in one file's source, as "path:line: text" strings. exempt: the pragma counts (EXEMPT)."""
+def check_source(src, path, kinds, exempt=False, features=None):
+    """The problems in one file's source, as "path:line: text" strings. exempt: the pragma counts (EXEMPT).
+    features: the names VERSION reports (reported_features), None not to check the gates."""
     lines = src.splitlines()
     problems = []
 
@@ -55,6 +70,11 @@ def check_source(src, path, kinds, exempt=False):
         problems.append(f"{os.path.relpath(path, ROOT)}:{node.lineno}: {text}")
 
     for node in ast.walk(ast.parse(src, path)):
+        if features is not None and isinstance(node, ast.Compare) and isinstance(node.left, ast.Constant) and \
+                isinstance(node.left.value, str) and FEATURE.fullmatch(node.left.value) and \
+                isinstance(node.ops[0], (ast.In, ast.NotIn)) and "feat" in ast.unparse(node.comparators[0]).lower() \
+                and node.left.value not in features:
+            bad(node, f"feature {node.left.value!r}: VERSION never reports it (core/hostlink/build_info.c)")
         if isinstance(node, ast.Attribute):
             name = dotted(node)
             if name in BARE:       # pytest.skip.Exception too: its inner pytest.skip
@@ -88,14 +108,17 @@ def hil_files():
 
 def main(argv):
     kinds = skip_kinds()
+    features = reported_features()
     files = [os.path.abspath(f) for f in argv] if argv else hil_files()
     problems = []
     for f in files:
         problems += check_source(open(f, encoding="utf-8").read(), f, kinds,
-                                 exempt=any(os.path.samefile(f, e) for e in EXEMPT if os.path.exists(e)))
+                                 exempt=any(os.path.samefile(f, e) for e in EXEMPT if os.path.exists(e)),
+                                 features=features)
     for p in problems:
         print(p)
-    print(f"check_hil_skips: {len(files)} files, {len(problems)} skips without a kind")
+    print(f"check_hil_skips: {len(files)} files, {len(problems)} skips without a kind or with a feature never "
+          "reported")
     return 1 if problems else 0
 
 
