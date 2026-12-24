@@ -68,10 +68,10 @@ const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const STRINGS = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
 const DATA = {
 	"radios.json": () => readFileSync(join(DIR, "radios.json"), "utf8"),
-	// the fixture has the features alone; the site's file also lists their groups in order
+	// the fixture has no groups; the site's file also lists their groups in order
 	"features.json": () => {
 		const f = JSON.parse(readFileSync(join(DIR, "features.json"), "utf8"));
-		return JSON.stringify({ groups: [...new Set(f.features.map((x) => x.group))], reported: [], ...f });
+		return JSON.stringify({ groups: [...new Set(f.features.map((x) => x.group))], ...f });
 	},
 	"variants.json": () => readFileSync(join(DIR, "variants.json"), "utf8"),
 	"flash-boards.json": () => readFileSync(join(DIR, "flash-boards.json"), "utf8"),

@@ -65,7 +65,8 @@ VFO. It is two frequencies, not the two timeslots of one DMR frequency.
   menus act on it, as they do on the normal Home, even while the radio is listening to the other channel. Dual watch
   goes on after you transmit.
 - Each channel keeps its changes for now (power, squelch, tones, talk target and the like) while the radio goes back
-  and forth between them.
+  and forth between them. If you save just the power on one channel, the other channel keeps its
+  temporary power setting.
 - The radio has one receiver, so it alternates between A and B. A call on one can be missed while the radio is on the
   other. A radio with two receivers would hear both and show a call on each channel at once. No radio has that yet
   ([Radio reference](23-radios.md#dual-watch-on-each-radio)).
@@ -169,8 +170,9 @@ Press **#** on Home. The actions are:
 
 A channel can't be both A and B. Changing A or B clears the calls listed for it.
 
-**Up** / **Down** and the knob move the selected channel through its zone, skipping the other channel. On the VFO they
-step the frequency. In a zone with no other channel to go to, the radio says so ("Only one channel in this zone").
+**Up** / **Down** and the knob move the selected channel through its zone, skipping the other channel and
+trunked channels. On the VFO they step the frequency. In a zone with no other channel to go to, the radio says so ("Only
+one channel in this zone").
 
 A channel you pick in Find, Channels or Zones becomes the selected channel; picking the other channel selects it. The
 **VFO** key puts the selected channel on a VFO, and a second press takes it back to its channel. Copy to VFO copies

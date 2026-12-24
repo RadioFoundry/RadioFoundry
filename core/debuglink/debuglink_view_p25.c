@@ -38,6 +38,9 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	}
 	// What the board's air interface gives P25 (AIR_FIT_*: without TX a P25 PTT is refused)
 	dl_text(t, "p25.fit=%u\n", board.air != NULL ? (unsigned)p25_engine_fit(board.air) : 0u);
+#if CONFIG_BENCH_DIAG
+	dl_text(t, "p25.pattern=%u\n", radio_p25_pattern());
+#endif
 	radio_p25_settings(&s);
 	dl_text(t, "p25.\1rx_nac=%u\ntx_nac=%u\nrx_tgid=%u\ntalkaround=%u\nunit_call=%u\n", s.rx_nac,
 		s.tx_nac, s.rx_tgid, s.talkaround, s.unit_call);
@@ -95,8 +98,8 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	// The follower as the radio task last saw it (p25-trunking.md 4): on=0 when no trunked channel runs, the rest
 	// then the last one's. wacn, sysid, rfss, site all ones until heard; cc 255 none
 	radio_p25_trunk_view(&tv);
-	dl_text(t, "p25t.\1built=1\non=%u\nstate=%u\ncc=%u\ncc_hz=%u\nvoice_hz=%u\n", tv.on,
-		f->state, f->cc, (unsigned)f->cc_hz, (unsigned)f->voice_hz);
+	dl_text(t, "p25t.\1built=1\non=%u\nstate=%u\ncc=%u\ncc_list=%u\ncc_hz=%u\nvoice_hz=%u\n", tv.on,
+		f->state, f->cc, tv.cc_list, (unsigned)f->cc_hz, (unsigned)f->voice_hz);
 	dl_text(t, "p25t.\1nac=%u\nwacn=%u\nsysid=%u\nrfss=%u\nsite=%u\n", f->nac,
 		(unsigned)f->wacn, f->sysid, f->rfss, f->site);
 	dl_text(t, "p25t.\1tg=%u\nsrc=%u\ndst=%u\nunit_call=%u\nenc=%u\n", f->tg,
@@ -124,10 +127,19 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	// none), the radio view's reason (RADIO_P25_P2_*: why not, or what keeps the slot silent)
 	dl_text(t, "p25t.\1tdma_rx=%u\nslot=%u\np2_why=%u\n", radio_p25_p2_able() == RADIO_P25_P2_NONE, f->slot,
 		radio_p25_p2_why());
-#if CONFIG_P25_PHASE2
+#else
+	dl_text(t, "p25t.built=0\n");
+#endif
+}
+
+// The Phase 2 slot receiver's counters (p25p2_stats_t), kept across voice channels: in p25_trunk until view version
+// 9, where they made it outgrow a reply
+void debuglink_view_p25_p2(dl_text_t *t)
+{
+#if CONFIG_P25_TRUNK && CONFIG_P25_PHASE2
+	dl_text(t, "p25t.p2_built=1\n");
 	const p25p2_stats_t *ps = radio_p25_p2_stats();
 	if (ps != NULL) {
-		// The slot receiver's counters (p25p2_stats_t), kept across voice channels
 		dl_text(t, "p25t.p2_\1bursts=%u\nisch=%u\nisch_bad=%u\nslips=%u\nduid_bad=%u\n",
 			ps->bursts, ps->isch, ps->isch_bad, ps->slips, ps->duid_bad);
 		dl_text(t, "p25t.p2_\1pdus=%u\nrs_fail=%u\ncrc_fail=%u\nvoice=%u\nvoice_bad=%u\n",
@@ -135,9 +147,8 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 		dl_text(t, "p25t.p2_\1voice_bits=%u\ness=%u\ness_fail=%u\nseeds=%u\nlost=%u\n"
 			"calls=%u\n", ps->voice_bits, ps->ess, ps->ess_fail, ps->seeds, ps->lost, ps->calls);
 	}
-#endif
 #else
-	dl_text(t, "p25t.built=0\n");
+	dl_text(t, "p25t.p2_built=0\n");
 #endif
 }
 

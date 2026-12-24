@@ -264,6 +264,54 @@ static void testLevels(void)
 	}
 }
 
+// Symbols read as the opposite outer one, up to the pattern's limit: still that sync, at the level the others give
+static void testFlippedSync(void)
+{
+	static const chan_t ch[] = { { 100, 0, 0, true, 0 }, { 80, 10, 0, true, 0 } };
+
+	for (uint8_t bad = 1; bad <= 5; bad++) {
+		for (uint8_t k = 0; k < 2; k++) {
+			uint32_t at;
+
+			mode_p25ish();
+			st_reset();
+			st_random(200);
+			at = st_frames(8, 200);
+			for (uint8_t i = 0; i < bad; i++)
+				for (uint8_t n = 0; n < 8; n++)
+					st_sym[at + 200u * n + 3u * i + 2] ^= 2;
+			begin(200, true);
+			feed(0, st_n, 0, &ch[k]);
+			CHECK(nseen == (bad <= 4 ? 8 : 0), "%u flipped, channel %u: %u frames", bad, k, nseen);
+			CHECK(bad > 4 || (fr.stats.misses == 0 && soft_err_max <= 4), "%u flipped, channel %u: %u misses, soft error %d",
+			      bad, k, fr.stats.misses, soft_err_max);
+		}
+	}
+}
+
+// A pattern of 10 symbols: random data reads as it with two flipped far more often than as it is, so none may be flipped
+static void testShortSyncInData(void)
+{
+	uint32_t locks = 0;
+
+	mode_p25ish();
+	mode.profile.sync[0].nsyms = 10;
+	mode.profile.sync[0].max_errs = 2;
+	memcpy(mode.profile.sync[0].syms, FSW20, 6);
+	mode.frame_syms = 192;
+	mode.head = on_head;
+	mode.head_syms = 26;
+	head_magic = 0x10;	// never: every match is refused, and the search goes on
+	for (uint8_t k = 0; k < 5; k++) {
+		st_reset();
+		st_random(STREAM_MAX);
+		begin(200, true);
+		feed(0, st_n, 0, &CLEAN);
+		locks += fr.stats.locks;
+	}
+	CHECK(locks <= 15, "%u matches in 200000 symbols of data", (unsigned)locks);
+}
+
 // Under about 0.58 of the nominal deviation a sync is refused: a run of inner symbols looks the same
 static void testLowLevel(void)
 {
@@ -757,6 +805,8 @@ int main(void)
 	testFixedFrames();
 	testLevels();
 	testLowLevel();
+	testFlippedSync();
+	testShortSyncInData();
 	testMissedSyncAndLoss();
 	testSlip();
 	testGap();

@@ -74,6 +74,7 @@
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
 //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
+//   large:on|off        Settings > Display > Large text
 //   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night)
 //   splash              draw the boot screen (put it last: nothing redraws over it)
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
@@ -1363,6 +1364,10 @@ static radio_satellite_view_t satellite_view;
 static channel_t ch_saved;	// the channel as stored (temporary changes are on view.ch)
 static uint32_t temp_target;	// temporary talk target (0 = channel default)
 static bool temp_private;
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+static uint8_t p25_pattern;
+void ui_svc_p25_pattern(uint8_t id) { p25_pattern = id; }
+#endif
 static uint32_t focus_id;
 static bool focus_private;
 // The VFO's own mode, color code, slot and talk target: kept while on a channel (core/radio/radio_sm.c vfo_ch)
@@ -2149,6 +2154,8 @@ bool ui_svc_vox(bool on)
 	changed();
 	return true;
 }
+static const radio_view_t *save_view;	// ui_svc_selected_view: what a save acts on, NULL the radio's view
+void ui_svc_selected_view(const radio_view_t *v) { save_view = v; }
 bool ui_svc_save_channel(void)
 {
 	if (sim_hold())
@@ -3097,6 +3104,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	n_edits = 0;
 	n_ct_edits = 0;
+	sim_late[UI_SET_POS_FIXED_ALT - UI_SET_RAM_COUNT] = POSITION_ALT_NONE;	// no altitude, as a radio starts
 	sim_names_reset();
 	sim_cp_serial = 0;
 	sim_cp_insert = false;
@@ -3105,6 +3113,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(sim_zone_size, 0, sizeof sim_zone_size);
 	sim_zones_edited = false;
 	sim_zn = 0;
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	p25_pattern = 0;
+#endif
 	focus_id = 0;
 	check_due = 0;
 	ptt_up_at = 0;
@@ -3208,7 +3219,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&crash_sim, 0, sizeof crash_sim);
 	memset(&zs_sim, 0, sizeof zs_sim);
 	ptt_blocked = false;
-	ui_app_init();
+	ui_app_init(&view);
 	presses = 0;
 	advance(200);
 }
@@ -3397,6 +3408,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "apos") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].pos + 1u);
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
+	else if (strcmp(key, "savepos") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->zone_pos + 1u : 0u);
 	else if (strcmp(key, "bpos") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].pos + 1u);
 	else if (strcmp(key, "avfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].vfo);
 	else if (strcmp(key, "bfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)ui_st.dual.pane[1].rx_hz);
@@ -3412,6 +3424,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);
 	else if (strcmp(key, "vox") == 0) snprintf(got, sizeof got, "%u", view.vox_on);
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	else if (strcmp(key, "pattern") == 0) snprintf(got, sizeof got, "%u", p25_pattern);
+#endif
 	else if (strcmp(key, "focusid") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.focus_id);
 #if CONFIG_DMR_TRUNK
 	else if (strcmp(key, "dial") == 0) snprintf(got, sizeof got, "%s", t3_dial_digits);
@@ -3505,6 +3520,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_power") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.power);
 	else if (strcmp(key, "aprs_path") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.path);
 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
+	else if (strcmp(key, "pos_alt") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_ALT));
 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
 	else if (strcmp(key, "pos_ysfgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_YSF_CALLS));
@@ -4233,7 +4249,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
-		ui_app_init();
+		ui_app_init(&view);
 		advance(200);
 		return true;
 	}
@@ -4312,15 +4328,16 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1100);
 		return true;
 	}
-	if ((strcmp(t, "color") == 0 || strcmp(t, "strip") == 0 || strcmp(t, "theme") == 0) && arg != NULL) {
-		bool color = t[0] == 'c', theme = t[0] == 't';
+	if ((strcmp(t, "color") == 0 || strcmp(t, "strip") == 0 || strcmp(t, "theme") == 0 ||
+			strcmp(t, "large") == 0) && arg != NULL) {
+		bool color = t[0] == 'c', theme = t[0] == 't', large = t[0] == 'l';
 		int v = color ? sim_color_find(arg) : theme ? sim_theme_find(arg) :
 			strcmp(arg, "on") == 0 ? 1 : strcmp(arg, "off") == 0 ? 0 : -1;
 		if (v < 0) {
 			snprintf(err, len, "%s: no %s", t, arg);
 			return false;
 		}
-		uint8_t id = color ? UI_SET_ACCENT : theme ? UI_SET_THEME : UI_SET_STRIP;
+		uint8_t id = color ? UI_SET_ACCENT : theme ? UI_SET_THEME : large ? UI_SET_LARGE_TEXT : UI_SET_STRIP;
 		ui_svc_setting_set(id, v);
 		ui_apply_setting(id, v);
 		advance(200);

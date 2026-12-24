@@ -51,7 +51,7 @@ void debuglink_view_tasks(dl_text_t *t)
 	unsigned n = task_stack_snapshot(ts, TASK_STACK_MAX, &untracked);
 
 	debuglink_view_tasks_format(ts, n, untracked, t);
-	// The heap the stacks come from: what a radio with little RAM keeps spare (boards/<radio>/freertos_board.h)
+	// The RTOS heap: the buffers features take while they run (app/rtos_heap.h)
 	uint32_t heap_free = 0, heap_least = 0;
 
 	task_stack_heap(&heap_free, &heap_least);

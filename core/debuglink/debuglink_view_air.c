@@ -36,9 +36,10 @@ void debuglink_view_air(dl_text_t *t)
 	// airp.open=0 while none is open or the provider doesn't count
 	if (board.air != NULL && board.air->rx_counts != NULL && board.air->rx_counts(&rc)) {
 		dl_text(t, "airp.\1open=1\nrecords=%u\nsynced=%u\nhalves=%u\noverruns=%u\nchunks=%u\n"
-			"copy_restarts=%u\n",
+			"copy_restarts=%u\ntx_slots=%u\ntx_underruns=%u\ntx_stalls=%u\n",
 			(unsigned)rc.records, (unsigned)rc.synced, (unsigned)rc.halves, (unsigned)rc.overruns,
-			(unsigned)rc.chunks, (unsigned)rc.copy_restarts);
+			(unsigned)rc.chunks, (unsigned)rc.copy_restarts, (unsigned)rc.tx_slots,
+			(unsigned)rc.tx_underruns, (unsigned)rc.tx_stalls);
 		if (board.air->rx_load != NULL) {
 			uint32_t work, span;
 

@@ -156,6 +156,9 @@ typedef struct {
 	uint32_t copy_restarts;	// the copy set up again after no half came for a while (a tap provider)
 	uint32_t lost_ms;	// ... the first since start-up or a stats reset: its uptime (0: none) and four words the
 	uint32_t lost_regs[4];	// platform took around the poll that found it, as its provider's spec lists them
+	uint32_t tx_slots;	// transmit: slots or sample buffers sent ...
+	uint32_t tx_underruns;	// ... sent idle mid-transmission: nothing came in time
+	uint32_t tx_stalls;	// transmissions ended because the chip's clock stopped
 } air_rx_counts_t;
 
 // A tap provider receiving this long with no copy half (one comes every few tens of ms), in a session or for the

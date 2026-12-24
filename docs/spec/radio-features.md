@@ -429,7 +429,7 @@ again); false when the board can't (not in FM TX). The pairs (`hal/hal_dtmf.h`, 
 | Chip | How | Deviation |
 |---|---|---|
 | HR_C7000 | the DTMF sender as for `tx_tone` (`modem-hrc7000.md` 8.3): the low tone's step in FM_TONE1's high half, the high tone's in FM_TONE3's, digit "1" sent; TONE_SEND_CTRL b6 = 0 mutes the microphone | SUBVOICE_COEF b15:8 as for the 1750 Hz burst (`hrc7000_dtmf_dev`) |
-| AT1846S | tone1 = low, tone2 = high, voice_sel 011 (both tones), the HR_C6000 microphone input muted | reg 0x59 bits 15:6 = `DTMF_DEV` |
+| AT1846S (HR_C6000 radios) | the pair synthesized as PCM (`dtmf_synth_t`) into the HR_C6000 microphone input by the board's PWM audio path, because the AT1846S two-tone generator adds third-order products 11 dB under the tones | PCM peaks `DTMF_SYNTH_PEAK_LOW` / `DTMF_SYNTH_PEAK_HIGH` |
 | BK4819 | tone 1 and tone 2 on (0x70), frequencies in 0x71 / 0x72, microphone ADC off | levels 0x70 = 0x9090, 0x40 = 0x348A |
 | HR_C5000 boards | none: no FM TX tone path yet | |
 
@@ -441,11 +441,11 @@ pre-emphasis reads 3 to 7 dB higher on the carrier than it is received. Measured
 
 | Chip | On the carrier | Received | Why |
 |---|---|---|---|
-| AT1846S | -0.1 to +0.2 dB | -4.6 to -2.8 dB | equal tones, injected after the pre-emphasis. "A" (697 + 1633 Hz) would be about -7 dB |
+| AT1846S (HR_C6000 radios) | +3.8 to +6.3 dB | -0.4 to +1.8 dB | PCM with the high tone 2.4 dB above the low one, through the HR_C6000's pre-emphasis (digits 1, 5, 9, 3, \*, #) |
 | HR_C7000 | +5.0 dB, every digit | +0.4 to +2.1 dB | the chip's DTMF sender sets the low tone below the high one by design (`modem-hrc7000.md` 8.3), after the pre-emphasis |
 | BK4819 | +3.6 to +7.0 dB | +0.7 to +2.3 dB | equal tones (0x70 = 0x9090) through the microphone's pre-emphasis, as a DTMF microphone's would be |
 
-None of them needs a correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
+The HR_C7000 and BK4819 need no correction in the driver. The HIL test (`test_fm_tx_dtmf`) checks the received twist;
 `test_fm_tx_dtmf_stop` checks on air that a held digit ends with the carrier at PTT release and at the time-out.
 
 ### 3.8 Bluetooth PTT and keys (CONFIG_BT)
@@ -657,11 +657,13 @@ hook; `hal_power_t.volume()` says where the level comes from (`radio_volume_src_
 | Steps | 0 (mute) to `RADIO_VOLUME_MAX` (16), default `RADIO_VOLUME_DEFAULT` (8). The step count is that one constant: the stored form, the screen bar, Settings, the debug link, and the boards' maps follow it |
 | Percent | The hook gets round(step * 100 / `RADIO_VOLUME_MAX`) (`radio_volume_percent`): step 1 is 6 %, step 8 is 50 %, step 16 is 100 %. The board decides what a percent means; step 0 must be silent |
 | Stored | `settings_t.volume` (`settings-store.md` 3): 0 = the default, else `0x80 \| (step + 1)`; a byte 1..11 from the first version (steps 0..10) reads as round(step * 16 / 10). Settings > Sound > Volume (`UI_SET_VOLUME`) and the volume screen write it, `soft` radios only |
-| To the board | `follow_volume` (radio poll) calls `hal_radio_t.volume(percent)` at start-up and after each change (the knob's changes of 2 % or more, and its ends); the same level twice calls nothing |
+| To the board | `follow_volume` (radio poll) calls `hal_radio_t.volume(percent)` at start-up and after each change (the knob's as "Knob position" filters them); the same level twice calls nothing |
 | A change | `ui_svc_setting_set(UI_SET_VOLUME)` saves the step and posts `RREQ_VOLUME` (`radio_req_volume`), so it is in force at once. The request counts as neither user activity nor an interruption: a transmission or a roaming search goes on |
 | Override | `radio_req_volume_override(step)` (`RREQ_VOLUME_OVERRIDE`) holds a level over the knob until `-1`; RAM only, so a restart gives the knob back. Without a knob there is nothing to override, and the request changes nothing |
 | Hold | `radio_req_volume_hold(true)` (`RREQ_VOLUME_HOLD`, from the UI's key lock through `ui_svc_volume_hold`) keeps the level in force and ignores the knob; `false` follows the knob again, and its level goes out at once. RAM only; ignored without a knob or under an override |
-| Knob position | `radio_view_t.volume_knob`: the knob's 0..100 % with the same 2 % filter, in force or not (also while held), -1 without a knob the MCU reads. It needs no hook: a board whose `hal_power_t.volume()` reports the position of a knob that sets the level itself has it too. While held, a change shows the unlock hint, as a key does. `radio_volume_follows_knob()` (`UI_FEAT_VOLUME_KNOB`) says whether the level follows such a knob (a hook and a knob); Settings > Key lock > Knob when locked (`UI_SET_KNOB_WHEN_LOCKED`) is shown only then, and a radio without the feature shows no unlock hint for a turn: it can't hold the level |
+| Knob position | `radio_view_t.volume_knob`: the knob's 0..100 %, in force or not (also while held), -1 without a knob the MCU reads. The readings are filtered ("Knob filter"). It needs no hook: a board whose `hal_power_t.volume()` reports the position of a knob that sets the level itself has it too. While held, a change shows the unlock hint, as a key does. `radio_volume_follows_knob()` (`UI_FEAT_VOLUME_KNOB`) says whether the level follows such a knob (a hook and a knob); Settings > Key lock > Knob when locked (`UI_SET_KNOB_WHEN_LOCKED`) is shown only then, and a radio without the feature shows no unlock hint for a turn: it can't hold the level |
+| Knob filter | A change of 2 % or more counts at once, and the ends exactly. That is enough for a steady reading. On some radios receive audio on the potentiometer, or the supply step at key-up, moves single readings by several percent and the volume bar jumps with the knob at rest. Such a board sets `BOARD_KNOB_FILTER := y` in `board.mk`; without it none of this is built |
+| Filter for noisy readings | `volume_knob_follow` (`core/radio/volume_pot.c`) adds up how far the readings, one a radio poll (25 ms), are off the last position, less `VOLUME_KNOB_SLACK` (1 %) a reading, and takes a sum of `VOLUME_KNOB_LIMIT` (18 %) as a turn, to the average of those readings. A steady reading d % off counts after LIMIT / (d - SLACK) polls: 20 % at the first, 6 % after 4 (100 ms), 3 % after 9, 1 % never. An end counts after `VOLUME_KNOB_END` (20) polls in a row (0.5 s), which matters for the last percent only: a real turn to the stop gets that far by the sum. Fewer aren't enough, because noise on a knob resting 1 or 2 % from a stop often reads exactly 0 or 100 several times in a row. A board can set its own values in `board.mk`, e.g. `MCU_DEFS += -DVOLUME_KNOB_LIMIT=60`: a higher limit is steadier and follows a turn later. A single reading off by LIMIT + SLACK is a turn by itself, so set the limit above the largest single error. A disturbance that holds the readings to one side for longer than a turn may take can't be told from a turn here. Tests: `volumePotTest`, `volumePotTestTuned`, `radioCoreTest` (`test_soft_volume`; `radioCoreTestNoAm` without the filter) |
 | Potentiometer mapping | `core/radio/volume_pot.c` for a board that reads the volume potentiometer on an ADC: two linear segments (min..mid is 0..50 %, mid..max 50..100 %, where mid is the reading at mid-rotation), an optional mute zone at the bottom with 5 counts of hysteresis; without it the position never reads 0. A knob measured at more points (`volume_pot_step_percent`): up to 8 readings at evenly spaced points of the turn, linear between them, read as a number of steps with a hysteresis in percent so a knob resting on a boundary holds its step; the stops give the end steps, the bottom step is 0 %. Test: `volumePotTest` |
 | Second knob | A radio with a volume knob per side (side B's level set by the board itself; [feature matrix](../feature-matrix.md)) gives `hal_power_t.volume_b()`; `radio_view_t.volume_b` is its 0..100 % with the same filter, -1 without one. The UI only shows it: when either knob turns, the bar is two rows, "Vol A" over "Vol B" in the smallest font at the bottom of the screen, the side whose knob moved in the focus highlight (`ui_draw_volume_bar`). Home in dual watch shows one activity line less while they are up. A radio without one draws the one bar as before |
 | Beeps | Key and status tones keep their own level (Tone volume, 4) and are mixed at the board's speaker path as before |
@@ -686,7 +688,7 @@ else the status strip's (Quick's tiles at 160x128, a list with the hint row off)
 first level after start-up and a change of source (the override set or given back) show nothing, and a bar that is
 showing goes when the override takes over; nor does a `soft`
 radio, whose volume screen does the job. The bar asks for the backlight (`ui_app_take_wake`): turning the knob is using
-the radio. No new view field: `follow_volume` already filters the knob (2 %, the ends). Tests: `uiFlowTest`
+the radio. No new view field: `follow_volume` already filters the knob (4.2, "Knob position"). Tests: `uiFlowTest`
 (`volume_bar_checks`, every display class, a seeded property run), `radioCoreTest` (`test_volume_step_of`), gallery
 `volume_bar`, `volume_bar_call`.
 
@@ -876,6 +878,7 @@ Emergency sends only its long press, so it must act on the first event.
 | `RS_TX`, `tx_auto` 1 | no | the radio's own: a data list (ARS, ACK, LRRP answer, IP), a roaming probe, an APRS beacon |
 | `RS_TX_DENIED` | yes | PTT held: the screen says why |
 | `RS_RX`, FM | yes | the squelch opened: something plays |
+| `RS_RX`, FM, on the APRS frequency with APRS audio muted | no | nothing to hear (Monitor open: yes) |
 | `RS_RX`, DMR, `dmr.state` `RDMR_RX` | yes | a call that plays |
 | `RS_RX`, DMR, otherwise | no | data heard (ARS ACK, others' CSBKs), a call not played (other talkgroup, encrypted) |
 | `RS_RX`, `bcast` | no | a broadcast program plays continuously |
@@ -896,17 +899,27 @@ on an AT1846S board since 2026-10-10 (`test_battery_save*`: cycles when idle, MO
 
 ### 5.5 Power switch
 
-On boards with a volume knob that has a switch, the switch doesn't cut the supply: the MCU holds its own with the power
-latch, and the switch only breaks the battery sense line, so the unfiltered battery reading drops to about 0 V the
-moment the knob turns off. `core/radio/power_switch.c` turns that
-into the board's `switch_on()`: three readings in a row below 5.5 V, at least 10 ms apart, mean off; one low reading
-doesn't. The boards ignore it for the first 1.5 s after power-up while the readings settle. `core/app/app.c` polls
-`switch_on()` and powers off (settings saved, latch released). 5.5 V sits well under a flat 2S pack (critical
-6.0 V), so a weak battery never reads as the switch.
+A radio has one of two kinds, and `core/radio/power_switch.h` has the rule for both. A board gives only which one it
+has (board trait `BOARD_POWER_BUTTON`) and its level now, unfiltered (`hal_power_t.switch_off`):
 
-Boards with a power key instead (mobiles) feed the key's level to `core/radio/power_key.c` from their `switch_on()`.
-The press that switched the radio on is usually still held at start-up, so the key counts only once it has been seen
-released; then 20 polls held in a row (2 s at the 100 ms poll) mean off. A shorter press doesn't count toward the next.
+| Kind | Off when | At start-up |
+|---|---|---|
+| A switch on the volume knob (handhelds) | It has read off at three polls in a row, 100 ms apart | Its position counts from the first poll, so a knob turned off during the start-up is never missed |
+| A power button (mobiles) | It has been held for 20 polls in a row (2 s). A shorter press doesn't count toward the next | The press that switched the radio on is usually still held, so it counts only once it has been seen released |
+
+Neither cuts the supply: the MCU holds its own with the power latch. Where the knob's switch only breaks the battery
+sense line, the unfiltered battery reading drops to about 0 V the moment the knob turns off, and the board's
+`switch_off()` is a reading below 5.5 V. That sits well under a flat 2S pack (critical 6.0 V), so a weak battery never
+reads as the switch. The board answers false for the first 1.5 s after power-up while the readings settle.
+
+`core/app/app.c` polls the switch every 100 ms once the radio runs, and switches off: settings saved, latch released.
+The start-up looks at the knob twice (`power_start_check()`, `core/app/power_off.c`): before the storage is mounted,
+and once every write of the start-up is done, before the radio is set up. A step under way is never cut, so a slow
+mount ends first. A knob at on costs the start-up no time.
+
+The latch drops under the storage lock, so no flash write is cut (a codeplug write of many blocks can stop between two
+of them; the next start finishes it). If the knob is turned on again before the supply is gone, the knob holds the
+supply with the radio already shut down: the radio restarts 2.5 s after the latch dropped.
 
 On some radios external power (a charger, a computer on USB) runs the MCU with the switch off. Such a board has a
 second-stage bootloader that reads the switch (its `stage_board.switch_off`), and the radio then charges with that

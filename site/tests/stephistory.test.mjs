@@ -97,3 +97,23 @@ test("the page holds Back during a write with no moving bar", () => {
 	const c7 = readFileSync(new URL("../static/js/flasher/c7000ui.js", import.meta.url), "utf8");
 	assert.match(c7, /async function busy\(on\) \{[\s\S]{0,400}S\(\)\.writing = !!on;/);
 });
+
+// Field: the page opened from a radio's install link, so its first entry was a step. After Start over, Back drew the
+// steps of the dropped session again, with no radio picked
+test("Start over on a page opened at a step: Back doesn't return to the steps before it", () => {
+	const { win, shown, h } = setup();
+	for (const p of ["install/1", "install/2", "install/3", ""]) h.sync(p);
+	assert.equal(win.at(), 0, "rewound to the page's first entry");
+	win.history.go(-1);
+	assert.deepEqual(shown.filter(Boolean), []);
+	h.sync("update/0");
+	h.sync("update/1");
+	win.history.go(-1);
+	win.history.go(-1);
+	assert.deepEqual(shown, ["update/0", ""]);
+	// on the first entry itself
+	const one = setup();
+	for (const p of ["install/1", "", "backup/0"]) one.h.sync(p);
+	one.win.history.go(-1);
+	assert.deepEqual(one.shown, [""]);
+});

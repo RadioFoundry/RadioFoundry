@@ -14,7 +14,7 @@
 //   update    update (app.js: the running radio named its board, so the variant is known), connect, write, done
 //   restore   at_files (the .CDD, .CDI and .spi), connect, restore (reached from the help task, the radio known)
 
-import { h, t, notice, button, panel, progressBar, logBox } from "./dom.js";
+import { h, t, notice, button, panel, progressBar, logBox, keyedError } from "./dom.js";
 import { register } from "./backends.js";
 import { serialSupported, SerialStream } from "./link.js";
 import { radioPicture, holdKeys, keyList } from "./radiotop.js";
@@ -101,7 +101,7 @@ async function openPort() {
 	const a = session();
 	if (a.stream && !a.stream.lost) return a.stream;
 	if (S().sim) return (a.stream = simRadio().stream);
-	if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+	if (!serialSupported()) throw keyedError("flash.err.no_serial");
 	// the chooser lists the variants' USB ids, which the update mode and the PC mode share with the normal mode (seen on
 	// the GD32; the AT32's assumed), and RadioFoundry's; allPortsLink lists every port
 	const port = await navigator.serial.requestPort(a.everyPort ? {} : { filters: portFilters(S().radio) });
@@ -120,7 +120,7 @@ function probeOpener() {
 	let port = null, every = false;
 	const open = async (baud) => {
 		if (S().sim) return simRadio().stream;
-		if (!serialSupported()) throw new Error(t("flash.err.no_serial"));
+		if (!serialSupported()) throw keyedError("flash.err.no_serial");
 		port ||= await navigator.serial.requestPort(every ? {} : { filters: portFilters(S().radio) });
 		return SerialStream.open(port, baud || BAUD);
 	};

@@ -144,5 +144,10 @@ hal_display_t gd88_display = {	// not const: the panel found at init sets the si
 	.init = init,
 	.flush_indexed = flush,
 	.set_backlight = set_backlight,
+#if CONFIG_BACKLIGHT_TEST
+	.backlight_raw_max = HRC_BACKLIGHT_PERIOD,
+	.set_backlight_raw = hrc_backlight_raw,
+	.backlight_raw = hrc_backlight_raw_get,
+#endif
 	.set_key_light = set_key_light,
 };

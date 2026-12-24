@@ -360,9 +360,9 @@ static void t3_roam(const radio_t3_view_t *x, void *ctx)
 	uint32_t now = hal_millis();
 	dl_text(t, "t3.\1level_dbm=%d\nleave_dbm=%d\ndmrla=%u\nreg_area=0x%04x\nvote_on=%u\nhunt_strict=%u\n",
 		x->level_dbm, x->leave_dbm, x->dmrla, x->reg_area, x->vote_on, x->hunt_strict);
-	dl_text(t, "t3.\1votes=%u\nvote_moves=%u\nweak_leaves=%u\nweak_hold_ms=%u\nadj_refused=%u\nadjacent=%u\n",
+	dl_text(t, "t3.\1votes=%u\nvote_moves=%u\nweak_leaves=%u\nweak_hold_ms=%u\nadj_refused=%u\nadjacent=%u\nadj_old=%u\nctrl_from=%u\n",
 		(unsigned)x->votes, (unsigned)x->vote_moves, (unsigned)x->weak_leaves, (unsigned)x->weak_hold_ms,
-		(unsigned)x->adj_refused, x->nadj);
+		(unsigned)x->adj_refused, x->nadj, x->nadj_old, x->ctrl_from);
 	// The codeplug system the channel belongs to (n+1, 0: none) and its fallback (12.5): 1 on the channel, 2 looking
 	dl_text(t, "t3.\1sys=%u\nunavail=%u\nfallback=%u\nfallbacks=%u\nbacks=%u\n", x->sys, x->unavail,
 		x->fallback, (unsigned)x->fallbacks, (unsigned)x->backs);

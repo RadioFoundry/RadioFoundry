@@ -48,8 +48,10 @@ line ("No calls heard yet") is centered in the region. While a hardware option i
 the board asks for, or one waiting for a restart) the idle region says so first, in the warning color ("Set: Board
 revision", or "Restart to apply"), with "Transmit waits for it" under it where there is a second line, and the hint
 row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio off and on". PTT then shows the same
-reason (`TXDENY_HWOPT`). Text that doesn't fit is shortened (an alternate, the name
-dropped, then an ellipsis), never drawn in a smaller font.
+reason (`TXDENY_HWOPT`). While receiving, the region's signal line is the meter (ten segments, -120 to -60 dBm) with
+the reading right-aligned in a field as wide as "-120 dBm", whatever its digits, so the meter keeps its length when
+the reading passes from -99 to -100; the DMR call screen's signal line is the same. Text that doesn't fit is
+shortened (an alternate, the name dropped, then an ellipsis), never drawn in a smaller font.
 
 A page title is in Title Case: every word capitalized except a, an, the, and, or, to, of, in, on, for and by
 inside the title; acronyms and units as written ("Unsaved Changes", "RX Group List", "Single-Freq Repeater", "Send To").
@@ -97,9 +99,9 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   of a talkgroup is its number ("TG 91 World" becomes "TG 91"); of a private contact, its name ("Joe Smith 9991234"
   becomes "Joe Smith"). A contact's ID alone says nothing at a glance, so it is what goes. An ID without a contact is
   shown as the ID.
-- While a VFO frequency is being typed in dual watch, its selected pane shows the digits and blanks for the remaining
-  places in place of the old frequency, including on Large text Home. The other pane keeps its frequency. Back removes
-  a digit; OK or # tunes the selected pane.
+- While a VFO frequency is being typed, Home shows the digits and blanks for the remaining places in place of the old
+  frequency, on Large text Home too. In dual watch the selected pane shows them and the other pane keeps its
+  frequency. Back removes a digit; OK or # tunes the selected pane.
 - Dual watch derives P25, NXDN and YSF pane modes from their channel kinds. DMR AES and Tier III retain the record's DMR
   mode. An AES pane keeps its talk target, timeslot and color code; a call without caller details says "DMR call".
 - The RX and TX screens put the number in the title ("TG 91") and the talkgroup's or contact's name on a line of its
@@ -221,8 +223,11 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   only in a listen band. A DMR channel in a receive-only band, or on a radio with no transmit band, saves RX only.
 - Save writes with `codeplug_set_channel` as a storage job (`ui_svc_write_channel`), like Save to channel, so the UI
   never waits for a flash erase. A failed write raises `UI_EV_SAVE_FAILED`. The radio core re-reads the channel in
-  use when `codeplug_serial()` changes, so any save drops its temporary changes, whichever channel was written.
+  use when `codeplug_serial()` changes, so a channel editor save drops its temporary changes, whichever channel was written.
   Whether the written channel is the one in use is decided when the job is posted, on the UI task.
+- In dual watch, a power-only Quick save on a stored channel leaves the other channel's temporary power in
+  place. The storage job records the saved channel number and codeplug serial under the storage lock. The radio
+  keeps the other channel's power on that reload if its number and stored power are unchanged.
 - Save as new channel writes the copy to the lowest free number (`codeplug_free_channel`) and opens that channel.
   "No free channel" when all 1024 are used. The new channel is in no zone until its Zones row or a zone's Add channel puts it in one (2.2);
   Copy here makes a copy that goes in a zone as it is saved.
@@ -662,6 +667,10 @@ With `CONFIG_NET_WEBCTL` the web control page keeps a copy of the screen (`docs/
 calls `gfx_frame_begin` before it draws and `gfx_flush` ends the frame, so the host link task, which runs above the UI,
 reads rows only between frames (`gfx_frame_idle`).
 
+`gfx_flush` finds the rows that changed by a 32-bit FNV-1a hash of each group of 4 rows (`HASH_ROWS`, a divisor of
+`GFX_SEND_ROWS`), and sends a changed group whole, to the panel and to the web control's copy. A change is missed about
+once in 2^32. The table takes 4 bytes per 4 rows.
+
 Without `CONFIG_FONT_AA` a screen uses at most 9 colors (the gallery, all 93 screens), so 4 bpp renders it exactly as
 16 bpp does. With `CONFIG_FONT_AA` the edge grays add up to 20 colors on the busiest screen (Messages); on 14 of the
 93 screens some edge grays and colors are replaced by the nearest palette entry, and some font sizes or colors can be
@@ -780,7 +789,9 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
   pill left a line of the strip's color under it) against the bezel, its corners rounded by two pixels. Left of the
   pill's middle the strip is the screen's background, so no strip color shows beside its left end. On the right a
   one-pixel black edge follows the curve: the pill colors are close in lightness to the strip colors, so hue alone
-  would not separate them. Warnings on the strip (SCAN, MON, ROAM, unread messages, the lock, a low battery) keep
+  would not separate them. The strip's unlit signal bars are gray (dark red in night). High contrast has no gray, so it
+  draws only the lit bars, over a one-pixel line in the strip's text color that stays when there is no signal.
+  Warnings on the strip (SCAN, MON, ROAM, unread messages, the lock, a low battery) keep
   a color: a dark shade picked per strip color, dark amber where it reads and dark blue on red, orange and pink, at
   least 5:1 on its strip after RGB565 rounding. The shades are light so black
   text reads on them (at least 7.5:1 after RGB565 rounding); the red is lighter and pinker than TX's red, and there is

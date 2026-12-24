@@ -18,7 +18,7 @@ _Min_Stack_Size = 0x400;
 
 SECTIONS
 {
-	.isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); } >FLASH
+	.isr_vector : { . = ALIGN(4); KEEP(*(.isr_vector)) . = ALIGN(4); INCLUDE fota_app_hdr.ld } >FLASH
 
 	.text :
 	{
@@ -44,7 +44,7 @@ SECTIONS
 	{
 		. = ALIGN(4);
 		_sdata = .;
-		*(.data) *(.data*)
+		*(SORT_BY_ALIGNMENT(.data*))
 		. = ALIGN(4);
 		_edata = .;
 	} >RAM AT> FLASH
@@ -56,7 +56,17 @@ SECTIONS
 		. = ALIGN(4);
 		_sbss = .;
 		__bss_start__ = _sbss;
-		*(.bss) *(.bss*) *(COMMON)
+		*(SORT_BY_ALIGNMENT(.bss*)) *(COMMON)
+		. = ALIGN(4);
+	} >RAM
+
+	/* The task stacks and kernel objects (platform.mk RFOUNDRY_RTOS_RAM_SECTION), zeroed with .bss: last, clear of the
+	 * bytes the stub entry copies the flash stub over */
+	.rtos_ram (NOLOAD) :
+	{
+		. = ALIGN(8);
+		__rtos_ram_start = .;
+		*(SORT_BY_ALIGNMENT(.rtos_ram*))
 		. = ALIGN(4);
 		_ebss = .;
 		__bss_end__ = _ebss;
@@ -79,6 +89,9 @@ SECTIONS
 	/DISCARD/ : { libc.a(*) libm.a(*) libgcc.a(*) }
 	.ARM.attributes 0 : { *(.ARM.attributes) }
 
+	/* stub_entry.c refuses to enter the stub from a stack inside the copy, and such a radio can't be updated from the
+	 * running firmware: the largest image (the stub header's IMAGE_MAX, 8 KB) and its STACK_MARGIN */
+	ASSERT(__rtos_ram_start >= ORIGIN(RAM) + 8K + 256, "a task stack is where the flash stub is copied (stub_entry.c)")
 	ASSERT(ORIGIN(KEPT) == ORIGIN(RAM) + LENGTH(RAM), "KEPT must follow RAM: the main stack starts below it")
 	ASSERT(__text_hot_end <= 0x08020000, "hot code past the 128 KB of flash that run without wait states in every EOPB0 setting")
 	ASSERT(_sidata + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH), "the image is larger than the board's FLASH region")

@@ -44,9 +44,9 @@ def home(radio):
         radio.link.vfo(False)
         radio.wait_for(lambda v: v.get("vfo") == "0", what="VFO off")
     yield radio
-    # Leave the radio on Home with the keys unlocked whatever the test did
-    radio.unlock()
-    radio.press("back", LONG)
+    # Leave the radio on Home with the keys unlocked whatever the test did; go_home, not a held Back, which on Home
+    # locks the keys on a board with lock_on_back
+    radio.go_home()
 
 
 @pytest.mark.feature("ui_navigation")

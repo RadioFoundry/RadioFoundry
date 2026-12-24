@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// The DMR parts of the debug link: the GET_VIEW sections dmr, dmr_call and dmr_stats, the voice path diagnostics
-// lines and their counter reset. Kept apart from debuglink_view.c so DMR work can extend it on its own: add keys
-// freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
+// The DMR parts of the debug link: the GET_VIEW sections dmr, dmr_call, dmr_stats and dmr_modem, the voice path
+// diagnostics lines and their counter reset. Kept apart from debuglink_view.c so DMR work can extend it on its own: add
+// keys freely (new keys don't bump DL_VIEW_VERSION), keep the existing ones.
 #include <string.h>
 #include "config.h"
 #include "board.h"
@@ -127,27 +127,6 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "dmr.\1target_manual=%u\nprivacy=%u\nalias_tx=%u\ngps_tx_channel=%u\n",
 			d->target_manual, d->privacy, d->alias_tx, d->gps_tx_channel);
 		dl_text(t, "dmr.underruns=%u\n", (unsigned)d->underruns);
-		if (board.dmr != NULL && board.dmr->health != NULL) {
-			// Modem interrupts the driver found lost and recovered from; the first one's controller words
-			dmr_modem_health_t h;
-			memset(&h, 0, sizeof h);
-			board.dmr->health(&h);
-			dl_text(t, "dmr.modem_\1stalls=%u\nstuck=%u\n", (unsigned)h.stalls, (unsigned)h.stuck);
-			dl_text(t, "dmr.modem_\1fault=%u\nrecovers=%u\n", h.fault ? 1u : 0u, (unsigned)h.recovers);
-			if (h.first_ms != 0) {
-				dl_text(t, "dmr.modem_lost_\1ms=%u\nregs=%x,%x,%x,%x\n", (unsigned)h.first_ms,
-					(unsigned)h.first_regs[0], (unsigned)h.first_regs[1], (unsigned)h.first_regs[2],
-					(unsigned)h.first_regs[3]);
-			}
-		}
-		// The mic content of the latest transmission: here, not in dmr_stats, which is near the reply size
-		{
-			ambe_voice_stats_t a;
-			ambeVoiceGetStats(&a);
-			dl_text(t, "voice.tx_mic_\1level_db=%u\nspread_db=%u\nzc=%u\n"
-				"blocks=%u\n", (unsigned)a.tx_mic_level_db, (unsigned)a.tx_mic_spread_db,
-				(unsigned)a.tx_mic_zc, (unsigned)a.tx_mic_blocks);
-		}
 		break;
 	case 1:
 		call(t, "call", &d->call);
@@ -210,6 +189,31 @@ void debuglink_view_dmr(uint8_t part, const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "voice.\1rx_repeats=%u\ntx_repeats=%u\n", (unsigned)a.rx_repeats, (unsigned)a.tx_repeats);
 		break;
 	}
+	case 3:
+		// In dmr until view version 9, where they made it outgrow a reply
+		dl_text(t, "dmr.built=1\n");
+		if (board.dmr != NULL && board.dmr->health != NULL) {
+			// Modem interrupts the driver found lost and recovered from; the first one's controller words
+			dmr_modem_health_t h;
+			memset(&h, 0, sizeof h);
+			board.dmr->health(&h);
+			dl_text(t, "dmr.modem_\1stalls=%u\nstuck=%u\n", (unsigned)h.stalls, (unsigned)h.stuck);
+			dl_text(t, "dmr.modem_\1fault=%u\nrecovers=%u\n", h.fault ? 1u : 0u, (unsigned)h.recovers);
+			if (h.first_ms != 0) {
+				dl_text(t, "dmr.modem_lost_\1ms=%u\nregs=%x,%x,%x,%x\n", (unsigned)h.first_ms,
+					(unsigned)h.first_regs[0], (unsigned)h.first_regs[1], (unsigned)h.first_regs[2],
+					(unsigned)h.first_regs[3]);
+			}
+		}
+		// The mic content of the latest transmission
+		{
+			ambe_voice_stats_t a;
+			ambeVoiceGetStats(&a);
+			dl_text(t, "voice.tx_mic_\1level_db=%u\nspread_db=%u\nzc=%u\n"
+				"blocks=%u\n", (unsigned)a.tx_mic_level_db, (unsigned)a.tx_mic_spread_db,
+				(unsigned)a.tx_mic_zc, (unsigned)a.tx_mic_blocks);
+		}
+		break;
 	default:
 		break;
 	}
