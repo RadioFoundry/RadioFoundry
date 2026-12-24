@@ -37,6 +37,8 @@ $(if $(APP_BASE),,$(error boards/$(BOARD)/board.mk: APP_BASE, the image address,
 # checked at a profile stops the build with an #error
 STM32_SYSCLK_MHZ ?= 72
 $(if $(filter 72 144,$(STM32_SYSCLK_MHZ)),,$(error STM32_SYSCLK_MHZ must be 72 or 144, not "$(STM32_SYSCLK_MHZ)"))
+# The processor runs hotter at 144 MHz: never without the over-temperature monitor (docs/spec/temperature.md 4)
+$(if $(filter 144,$(STM32_SYSCLK_MHZ)),$(if $(call feature_on,THERMAL),,$(error STM32_SYSCLK_MHZ=144 needs CONFIG_THERMAL=y (the over-temperature monitor))))
 MCU_DEFS += -DSTM32_SYSCLK_MHZ=$(STM32_SYSCLK_MHZ)
 MCU_DEFS += -DHSE_VALUE=$(HSE_VALUE) -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$(APP_BASE)u-FLASH_BASE
 # common.ld's CPU-only RAM (CCM: no DMA): zeroed at start-up for RFOUNDRY_CPU_RAM, left alone for _NOINIT

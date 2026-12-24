@@ -66,7 +66,8 @@ Why M17 needs 144 MHz: the voice codec's decode of one 20 ms frame took 18.3 ms 
 `CONFIG_M17_VOICE=y` runs at 144 MHz on its own (`boards/dm1701/config.mk`); `STM32_SYSCLK_MHZ=72` on the command line
 overrides it. The core runs at about twice the 72 MHz default and heats the die more, so a 144 MHz build has the
 over-temperature monitor ([radio-features.md](radio-features.md) 5.8), reading the sensor as 11.4 describes. At 72 MHz
-`CONFIG_THERMAL` is off by default to save flash (`boards/dm1701/config.mk`); a custom build can turn it on. The battery current at 144 MHz is not yet measured against 72 MHz.
+`CONFIG_THERMAL` is off by default to save flash (`boards/dm1701/config.mk`); a custom build can turn it on. A 144 MHz
+build with `CONFIG_THERMAL=n` stops with an error. The battery current at 144 MHz is not yet measured against 72 MHz.
 
 | Item | 72 MHz | 144 MHz |
 |---|---|---|
