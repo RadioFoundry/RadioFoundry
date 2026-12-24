@@ -87,6 +87,7 @@ function change(label, fn) {
 }
 
 let draftTimer = null;
+const DRAFT_WAIT_MS = 2000;	// the most a write waits for its draft to be saved
 function draftSoon() {
 	clearTimeout(draftTimer);
 	draftTimer = setTimeout(draftNow, 800);
@@ -1218,8 +1219,10 @@ function writeChosen(c, { want }, iddb, prepared) {
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;
+			const saved = draftNow();	// the draft with the baseline the write moved: a reload may follow
 			refresh();
-			await draftNow();	// the draft with the baseline the write moved, saved before the page says done
+			// waited for before the page says done, but never long: another tab can hold the store
+			await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, DRAFT_WAIT_MS))]);
 			say(prepared + t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) }), "ok");
 		} catch (e) {
 			await fail(step, e);

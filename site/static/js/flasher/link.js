@@ -621,7 +621,7 @@ export class Link {
 			}
 			if (long && part) {	// no byte at all is a busy radio: asked again as it is
 				this.shortReplies = true;
-				await this.quiet(300, drain);
+				await this.quiet(300, LATE_DRAIN_MS);	// part of a reply: a radio, whose tail may run long
 				return this.cpsReadShort(area, addr, len, tries, probe);
 			}
 		}

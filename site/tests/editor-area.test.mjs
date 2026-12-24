@@ -96,7 +96,9 @@ test("multisite roaming survives file import and write preparation with receive-
 // the write already sent
 test("a write saves the draft with the baseline it moved", () => {
 	const body = app.slice(app.indexOf("function writeChosen("), app.indexOf("function undo("));
-	assert.match(body, /written\(S\.model, want\);[^]*S\.dirty = false;\s*refresh\(\);\s*await draftNow\(\);/);
+	assert.match(body, /written\(S\.model, want\);[^]*S\.dirty = false;\s*const saved = draftNow\(\);[^]*refresh\(\);/);
+	// waited for, but never for good: another tab can hold the store
+	assert.match(body, /await Promise\.race\(\[saved, new Promise\(\(resolve\) => setTimeout\(resolve, DRAFT_WAIT_MS\)\)\]\);/);
 	assert.match(app, /saveDraft\(\{[^}]*opened: identityBytes\(S\.model\.opened\)/);
 	assert.match(app, /S\.model\.opened = withIdentity\(S\.model\.opened, draft\.opened\);/);
 });
