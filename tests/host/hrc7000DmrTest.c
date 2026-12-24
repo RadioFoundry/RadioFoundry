@@ -1636,17 +1636,16 @@ static void test_tx_sync_and_listen(void)
 // 5.4): through its first half the symbols grow and the caller's frequency offset fades out of them, so the chip
 // slices some wrong. The tap's second area holds the soft values
 #define SETTLE_SYMS	54	// those before the middle field
-#define SETTLED		0	// a size: the receiver settled before the burst
 static uint8_t settle_air[27];	// the voice sent
 
-// Symbol k's soft value: an inner one 1.5 growing to 6.4 (8 when settled), an outer one three times that, all of it
-// size percent; ofs at the burst's start falls to 0 at the middle field. Some of the last bit is noise
+// Symbol k's soft value: an inner one 1.5 growing to 6.4 (8 if the receiver settled before the burst: size under 0), an
+// outer one three times that, all of it size percent; ofs at the burst's start falls to 0 at the middle field. Some of the last bit is noise
 static int settle_value(int k, int size, int ofs, unsigned seed)
 {
 	int dibit = (settle_air[k / 4] >> (6 - 2 * (k % 4))) & 3;
-	int inner = size == SETTLED || k >= SETTLE_SYMS ? 8 * 32 : (48 + 3 * k) * size / 100;
+	int inner = size < 0 ? 8 * 32 * -size / 100 : k >= SETTLE_SYMS ? 8 * 32 : (48 + 3 * k) * size / 100;
 	int x = ((dibit & 1) ? 3 : 1) * inner * ((dibit & 2) ? 1 : -1);
-	if (k < SETTLE_SYMS && size != SETTLED) {
+	if (k < SETTLE_SYMS && size > 0) {
 		x += ofs * 32 * (SETTLE_SYMS - k) / SETTLE_SYMS;
 	}
 	x += (int)((seed * 2654435761u + (unsigned)k * 40503u) >> 16) % 33 - 16;
@@ -1742,7 +1741,7 @@ static void test_tx_listen_settle(void)
 		for (int i = 0; i < 27; i++) {
 			settle_air[i] = (uint8_t)(0x9Au + 0x47u * (unsigned)i);
 		}
-		settle_put(chip, cases[c].tap == TAP_SETTLED ? SETTLED : cases[c].tap == TAP_STRONG ? 170 : 100, 0, c);
+		settle_put(chip, cases[c].tap == TAP_SETTLED ? -100 : cases[c].tap == TAP_STRONG ? 170 : 100, 0, c);
 		for (int i = 0; i < 9 && cases[c].tap == TAP_OTHER; i++) {
 			chip[i] ^= 0x88u;
 		}
@@ -1782,6 +1781,23 @@ static void test_tx_listen_settle(void)
 		if (most > 3 || read < 40 * 8) {
 			printf("FAIL settling receiver, offset %d, size %d: %d bits wrong in 40 bursts, %d in one; the chip's reading "
 			       "%d\n", ofs, size, wrong, most, read);
+			failures++;
+		}
+	}
+	// A receiver that settled before the burst: never worse than the chip's reading, and right with little deviation too,
+	// where the chip reads outer symbols as inner ones
+	static const int settled[] = { 65, 70, 75, 90, 100, 110, 133 };
+	for (unsigned n = 0; n < 7 * 40; n++) {
+		settle_setup(4, false);
+		dev.rx_settles = true;
+		for (unsigned i = 0; i < 27; i++) {
+			settle_air[i] = n < 40 ? silence[i % 9] : (uint8_t)(((n * 27u + i + 1u) * 2654435761u) >> 21);
+		}
+		settle_put(chip, -settled[n % 7], 0, n);
+		(void)settle_report(chip, &b);
+		if (settle_wrong(b.payload) != 0) {
+			printf("FAIL settled receiver, size %d: %d bits wrong, the chip's reading %d\n", settled[n % 7],
+			       settle_wrong(b.payload), settle_wrong(chip));
 			failures++;
 		}
 	}

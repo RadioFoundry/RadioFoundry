@@ -807,7 +807,7 @@ call's PI header before it keys (gotchas 14.17).
 | Which bursts | a voice burst heard in the slot right after ours, also when our next slot was left empty: its 54 symbols before the middle field (the first voice frame and half the second) |
 | A symbol's two bits | the offset, s (54 - k) / 64 at symbol k, is taken off first. The first bit is then the sign, the second 1 for a size over g (16 + k) / 64. Inner symbols are expected at half that level, outer ones at one and a half times it |
 | s and g | the two that leave the soft values nearest to those symbols (least sum of distances). s is -12 to 12 in steps of 4, then the 3 on each side of the best: about 1.2 kHz either way. g is 12, as recorded, 9 or 16, for callers with less or more deviation |
-| Not when settled | full size, 8 and 24 with no offset, fits better than any s and g. So it did in all 24 bursts recorded with the RF chip left in receive |
+| When settled | a level that doesn't rise fits better than any g: 16, and the chip's reading stays, or 13.5 or 11.5 for callers with less deviation, and the half is sliced at that. Of the 24 bursts recorded with the RF chip left in receive, 21 took 16 and 3 a lower one, with no voice frame lost |
 | Not when empty | the sizes of all 54 add up to less than 128: over 300 in every burst recorded |
 | Checks | the sign (b6) of every symbol over size 2, before the offset is taken off, must match the chip's payload, or the area holds another burst. All did in every burst recorded |
 

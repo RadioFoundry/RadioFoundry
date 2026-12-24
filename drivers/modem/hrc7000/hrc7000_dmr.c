@@ -809,7 +809,8 @@ TAP_FLASHFUNC static void soft_stage(hrc7000_dmr_t *e, const dmr_burst_t *b, uin
 #define SETTLE_OFS_STEP	4
 
 typedef struct {
-	int8_t rise;	// the level's rise per symbol, in 1/64; 0: a receiver at full size, as the chip slices it
+	int8_t start;	// the level between inner and outer symbols at the burst's start, in 1/4
+	int8_t rise;	// its rise per symbol, in 1/64; 0: a receiver at full size
 	int8_t slope;	// the offset's fall per symbol, to 0 at the middle field
 } settle_t;
 
@@ -819,7 +820,7 @@ TAP_FLASHFUNC static uint32_t settle_fit(const int8_t v[SETTLE_SYMBOLS], settle_
 {
 	uint32_t miss = 0;
 	for (int32_t k = 0; k < SETTLE_SYMBOLS && miss < most; k++) {
-		int32_t x = v[k] * 32 - f.slope * (SETTLE_SYMBOLS - k), level = f.rise != 0 ? f.rise * (16 + k) : 16 * 64;
+		int32_t x = v[k] * 32 - f.slope * (SETTLE_SYMBOLS - k), level = f.start * 16 + f.rise * k;
 		int32_t size = x < 0 ? -x : x;
 		bool outer = size > level;
 		int32_t d = size - (outer ? level + level / 2 : level / 2);
@@ -834,7 +835,7 @@ TAP_FLASHFUNC static uint32_t settle_fit(const int8_t v[SETTLE_SYMBOLS], settle_
 
 TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 {
-	static const int8_t rises[] = { 12, 9, 16 };	// as recorded, and callers with less and more deviation
+	static const int8_t full[] = { 64, 54, 46 }, rises[] = { 12, 9, 16 };	// the usual deviation, and others
 	// The burst armed three ticks ago went out in the slot before the one reported. It is the last one armed if the
 	// slot since was left empty
 	if (!e->dev->rx_settles || !tx_ticking(e) || (e->tick - e->tx_prev_arm != 3u && e->tick - e->tx_last_arm != 3u)) {
@@ -857,12 +858,20 @@ TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 	if (sum < SETTLE_EMPTY) {
 		return;
 	}
-	settle_t best = { 0, 0 };
+	settle_t best = { full[0], 0, 0 };
 	uint32_t miss = settle_fit(v, best, UINT32_MAX, NULL);
+	for (uint32_t i = 1; i < sizeof full; i++) {
+		settle_t f = { full[i], 0, 0 };
+		uint32_t m = settle_fit(v, f, miss, NULL);
+		if (m < miss) {
+			miss = m;
+			best = f;
+		}
+	}
 	// Coarse over the whole range, from no offset outward, then the slopes next to the best
 	for (uint32_t r = 0; r < sizeof rises; r++) {
 		for (int32_t i = 0; i <= 2 * (SETTLE_OFS_MAX / SETTLE_OFS_STEP); i++) {
-			settle_t f = { rises[r], (int8_t)((i & 1 ? i + 1 : -i) / 2 * SETTLE_OFS_STEP) };
+			settle_t f = { rises[r], rises[r], (int8_t)((i & 1 ? i + 1 : -i) / 2 * SETTLE_OFS_STEP) };
 			uint32_t m = settle_fit(v, f, miss, NULL);
 			if (m < miss) {
 				miss = m;
@@ -870,10 +879,10 @@ TAP_FLASHFUNC static void rx_settle(hrc7000_dmr_t *e, uint8_t *voice)
 			}
 		}
 	}
-	if (best.rise == 0) {
-		return;		// settled already: the chip's level is the right one
+	if (best.start == full[0]) {
+		return;		// settled already, and the chip's level is the right one
 	}
-	settle_t f = { best.rise, (int8_t)(best.slope - SETTLE_OFS_STEP) };
+	settle_t f = { best.start, best.rise, (int8_t)(best.slope - SETTLE_OFS_STEP) };
 	for (uint32_t i = 1; i < 2u * SETTLE_OFS_STEP; i++) {
 		f.slope++;
 		uint32_t m = settle_fit(v, f, miss, NULL);
