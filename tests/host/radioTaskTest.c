@@ -91,6 +91,7 @@ UBaseType_t uxQueueSpacesAvailable(QueueHandle_t h) { return RADIO_QUEUE_LEN - q
 // The state machine: what reached it, in order ('S' settings, 'P' a power request). It holds one
 // field (backlight_dim_s) to 100 at most, so the settings in force can be told from the ones sent
 static char order[64];
+static int32_t privacy_arg;	// the last RREQ_DMR_PRIVACY's
 static unsigned applied;
 static uint16_t applied_dim;
 static void note(char c)
@@ -110,6 +111,12 @@ void radio_sm_request(radio_sm_t *m, const radio_req_t *req, uint32_t now_ms)
 	} else if (req->type == RREQ_PTT) {
 		note('T');
 	}
+#if CONFIG_DMR_PRIVACY
+	else if (req->type == RREQ_DMR_PRIVACY) {
+		privacy_arg = req->arg;
+		note('K');
+	}
+#endif
 }
 void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t now_ms)
 {
@@ -122,6 +129,20 @@ void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t no
 	note('S');
 }
 void radio_sm_poll(radio_sm_t *m, uint32_t now_ms) {}
+// The modes' settings as each engine took them in ('p' P25, 'n' NXDN, 'y' YSF)
+#if CONFIG_P25
+static radio_p25_settings_t got_p25;
+void radio_p25_set_settings(const radio_p25_settings_t *s) { got_p25 = *s; note('p'); }
+#endif
+#if CONFIG_NXDN
+static radio_nxdn_settings_t got_nxdn;
+void radio_nxdn_set_settings(const radio_nxdn_settings_t *s) { got_nxdn = *s; note('n'); }
+#endif
+#if CONFIG_YSF
+static radio_ysf_settings_t got_ysf;
+void radio_ysf_set_settings(const radio_ysf_settings_t *s) { got_ysf = *s; note('y'); }
+bool radio_ysf_wx_arm(uint8_t cmd, uint32_t arg, const char *text) { return false; }
+#endif
 void radio_sm_tick(radio_sm_t *m, uint32_t now_ms) {}
 void radio_sm_shown_view(const radio_sm_t *m, radio_view_t *v) { *v = m->view; }
 void radio_sm_t3_brief(radio_sm_t *m) {}
@@ -157,6 +178,13 @@ static uint16_t dim(void)
 	radio_settings_t s;
 	radio_get_settings(&s);
 	return s.backlight_dim_s;
+}
+
+static void fill(void)
+{
+	while (q_len < RADIO_QUEUE_LEN) {
+		radio_req_power(1);
+	}
 }
 
 static uint32_t dropped(void)
@@ -218,6 +246,40 @@ int main(void)
 	run(RADIO_POLL_MS);
 	radio_get_settings(&s);
 	CHECK(applied == 1 && s.backlight_dim_s == 40 && s.backlight_off_s == 70);
+
+#if CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
+	// Each mode's settings behind a full queue: the latest taken in before the next request, which may be a PTT
+	start();
+	fill();
+	radio_p25_settings_t p25;
+	radio_nxdn_settings_t nxdn;
+	radio_ysf_settings_t ysf;
+	memset(&p25, 0x11, sizeof p25);
+	memset(&nxdn, 0x22, sizeof nxdn);
+	memset(&ysf, 0x33, sizeof ysf);
+	radio_req_p25_settings(&p25);
+	radio_req_nxdn_settings(&nxdn);
+	radio_req_ysf_settings(&ysf);
+	q_len--;
+	radio_req_ptt(true);
+	run(RADIO_POLL_MS);
+	CHECK(memcmp(&got_p25, &p25, sizeof p25) == 0);
+	CHECK(memcmp(&got_nxdn, &nxdn, sizeof nxdn) == 0);
+	CHECK(memcmp(&got_ysf, &ysf, sizeof ysf) == 0);
+	const char *ptt = strchr(order, 'T');
+	CHECK(ptt && strchr(order, 'p') && strchr(order, 'n') && strchr(order, 'y') && strchr(order, 'p') < ptt &&
+	      strchr(order, 'n') < ptt && strchr(order, 'y') < ptt);
+#endif
+#if CONFIG_DMR_PRIVACY
+	// A key change behind a full queue, with an older one still queued: the radio ends on the newer key
+	start();
+	q_len = 0;
+	radio_req_dmr_privacy(1, 0x1111);
+	fill();
+	radio_req_dmr_privacy(2, 0x2222);
+	run(RADIO_POLL_MS);
+	CHECK(privacy_arg == (int32_t)((2u << 16) | 0x2222));
+#endif
 
 	// Nothing new: nothing applied again
 	start();
