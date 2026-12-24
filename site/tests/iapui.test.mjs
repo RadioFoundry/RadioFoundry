@@ -356,12 +356,15 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	let away = 0;
 	Date.now = () => realNow() + away;
 	t.after(() => { Date.now = realNow; });
+	// as c7000ui.js reopens: the old cable dropped first, then the chooser. The first try finds the port in use, the
+	// second is cancelled, the third takes longer than the whole wait in the chooser
 	let reopens = 0;
+	const named = (name, message) => Object.assign(new Error(message), { name });
 	const { state, routes } = route(two, { cableBanner: () => null, reopen: async () => {
-		if (!reopens++) {	// as c7000ui.js does when the user cancels the port chooser: the old cable dropped first
-			state.c7.stream = null;
-			throw new Error("no port chosen");
-		}
+		state.c7.stream = null;
+		if (++reopens === 1) throw named("NetworkError", "Failed to open serial port.");
+		if (reopens === 2) throw named("NotFoundError", "No port selected by the user.");
+		away += 200000;
 		r.stream.lost = false;
 		return (state.c7.stream = r.stream);
 	} });
@@ -382,13 +385,16 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	assert.match(box.textContent, /cable was disconnected/);
 	away = 200000;	// longer than the whole wait
 	find(box, "Continue").click();
-	// the cable not opened: asked for again, the wait not over
-	for (let k = 0; k < 20 && !find(box, "Continue"); k++) await sleep(50);
+	// the port in use: its error, not a cable to plug back in, and the wait not over
+	await sleep(500);
+	assert.match(box.textContent, /Failed to open serial port/, "why the cable didn't open");
+	assert.doesNotMatch(box.textContent, /cable was disconnected/);
+	assert.doesNotMatch(box.textContent, /did not enter update mode/);
+	// the chooser cancelled: nothing to explain
+	find(box, "Continue").click();
 	await sleep(500);
 	assert.match(box.textContent, /cable was disconnected/);
-	assert.match(box.textContent, /no port chosen/, "why the cable didn't open");
-	assert.doesNotMatch(box.textContent, /did not enter update mode/);
-	away = 400000;
+	assert.doesNotMatch(box.textContent, /Failed to open|No port selected/);
 	find(box, "Continue").click();
 	await sleep(1500);
 	assert.doesNotMatch(box.textContent, /did not enter update mode/);

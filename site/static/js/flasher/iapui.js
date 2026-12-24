@@ -20,6 +20,7 @@ import { sleep } from "./bytes.js";
 import * as c7 from "./c7000.js";
 import { Usmart, stockName, buildsFor, mayTry, UNKNOWN_BUILD } from "./usmart.js";
 import { trimTail, Iap, socPages, telling } from "./iap.js";
+import { noDeviceChosen } from "./link.js";
 import { variantCode, verdict, writable, groups } from "./variant.js";
 import * as diag from "../diag.js";
 import { CodecError } from "./c7000.js";
@@ -559,32 +560,36 @@ export function makeStockRoutes(host) {
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
 					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
-					if (!c.stream || c.stream.lost) {
-						// pulled out, or dropped by a reopen that failed: only the user's click may open the port again
-						const why = reopenError;
+					if (!usable(c.stream)) {
+						// pulled out, stalled, or dropped by a reopen that failed: only the user's click may open the port
+						// again. Unplugged says so; anything else shows its own error, with the same Continue
+						const why = reopenError || (c.stream?.fault && !c.stream.lost ? errorNotice(ctx.errorText(c.stream.fault)) : null);
 						reopenError = null;
 						let done;
 						await new Promise((resolve) => {
 							done = resolve;
 							stop.signal.addEventListener("abort", resolve, { once: true });
 							const next = h("div", { class: "actions" }, button(t("flash.both.continue"), resolve, { primary: true }));
-							say("flash.both.unplugged", why ? h("div", {}, why, next) : next, false);
+							if (!why) return say("flash.both.unplugged", next, false);
+							said = "cable not opened";
+							diag.note("update mode wait: cable not usable", { step: i + 1 });
+							fill(status, why, next);
 						});
 						stop.signal.removeEventListener("abort", done);
 						if (stop.signal.aborted) throw new Error("stopped");
-						until = Date.now() + LISTEN_MS;	// the time away waiting for Continue doesn't count
 						try {
 							loader = new Iap(await cable(), { log: (l) => c.log.add(l), bl2: p.bl2, protect: C().boards[p.board].protect });
 							loader.onTune = tuningIn(status);
-							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
-							until = Date.now() + LISTEN_MS;	// nor the time in the port chooser
+							said = undefined;	// the plain wait drawn again, in place of the notice
 							quietSince = Date.now();
 							unread = missed = 0;	// another cable, maybe
 							say(null);
 						} catch (e) {
 							diag.note("update mode wait: cable not opened", { error: ctx.errorText(e) });
 							said = null;
-							if (e?.name !== "NotFoundError") reopenError = errorNotice(ctx.errorText(e));	// a cancelled chooser needs no word
+							if (!noDeviceChosen(e)) reopenError = errorNotice(ctx.errorText(e));	// a cancelled chooser needs no word
+						} finally {
+							until = Date.now() + LISTEN_MS;	// the time on the notice and in the port chooser doesn't count
 						}
 						continue;
 					}
@@ -592,9 +597,11 @@ export function makeStockRoutes(host) {
 					try {
 						um = await loader.probe(1500, 0, { hunt: true });
 					} catch (e) {
-						// a port whose device went away refuses writes before its reading ends (link.js SerialStream)
-						if (e?.name !== "NetworkError" && c.stream && !c.stream.lost) throw e;
-						if (c.stream) c.stream.lost = true;
+						// a port whose device went away refuses writes before its reading ends (link.js SerialStream); a
+						// cable dropped or stalled meanwhile is offered again above
+						if (e?.name !== "NetworkError" && usable(c.stream)) throw e;
+						diag.note("update mode wait: probe failed", { error: ctx.errorText(e) });
+						if (c.stream && e?.name === "NetworkError") c.stream.lost = true;
 						continue;
 					}
 					if (um?.version) {
