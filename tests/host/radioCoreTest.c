@@ -704,6 +704,17 @@ static void kv_t3_set(uint16_t key, const void *v, uint8_t len)
 	memcpy(kv_t3[i].v, v, len);
 	kv_serial++;
 }
+static void kv_t3_del(uint16_t key)
+{
+	for (uint8_t i = 0; i < kv_t3_n; i++) {
+		if (kv_t3[i].key == key) {
+			memmove(&kv_t3[i], &kv_t3[i + 1], (kv_t3_n - i - 1u) * sizeof(kv_t3[0]));
+			kv_t3_n--;
+			kv_serial++;
+			return;
+		}
+	}
+}
 static void kv_t3_clear(void)
 {
 	kv_t3_n = 0;
@@ -15120,6 +15131,62 @@ static void test_t3_many_control(void)
 	t3_cp_done();
 }
 
+// The same system, and the second list (the ninth control channel) taken out of the codeplug while the radio looks
+// from the fallback channel: the looks go on through the first list, not stuck on the empty one
+static void test_t3_many_control_shrunk(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 6, 6, "Other");
+	for (uint8_t n = 0; n < 9; n++) {
+		uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, CODEPLUG_ENTRY_CONTROL, n + 1, 0 };
+		uint32_t rx = n == 8 ? T3_RX_HZ : T3_MANY_HZ(n), tx = rx + (T3_TX_HZ - T3_RX_HZ);
+		for (int i = 0; i < 4; i++) {
+			c[6 + i] = (uint8_t)(rx >> (8 * i));
+			c[10 + i] = (uint8_t)(tx >> (8 * i));
+		}
+		c[14] = 2;
+		kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + n), c, sizeof(c));
+	}
+	req(RREQ_ZONE, 2);
+	for (unsigned t = 0; t < 20000u && radio_t3v.fallback != 1; t += 100) {
+		run(100);
+	}
+	CHECK(radio_t3v.fallback == 1);
+	// Two looks reach the second list, then it goes
+	for (unsigned look = 0; look < 6; look++) {
+		run(RADIO_T3_PROBE_MS - 400);
+		for (unsigned t = 0; t < 1000u && radio_t3v.fallback == 1; t += 20) {
+			run(20);
+		}
+		for (unsigned t = 0; t < 3000u && radio_t3v.fallback == 2; t += 20) {
+			run(20);
+		}
+		if (look == 2) {
+			kv_t3_del((uint16_t)(CODEPLUG_KEY_SYS_CHAN + 8));
+		}
+	}
+	uint32_t looked = 0;
+	for (unsigned look = 0; look < 6; look++) {
+		run(RADIO_T3_PROBE_MS - 400);
+		for (unsigned t = 0; t < 1000u && radio_t3v.fallback == 1; t += 20) {
+			run(20);
+		}
+		CHECK(radio_t3v.fallback == 2);
+		uint32_t here = 0;
+		int tunes = hw.rx_calls;
+		for (unsigned t = 0; t < 3000u && radio_t3v.fallback == 2; t += 20) {
+			for (unsigned i = 0; i < 8; i++) {
+				here |= hw.rx_hz == T3_MANY_HZ(i) ? 1u << i : 0u;
+			}
+			run(20);
+		}
+		CHECK(hw.rx_calls - tunes >= 2 && __builtin_popcount(here) >= 2);
+		looked |= here;
+	}
+	CHECK(looked == 0xFFu);
+	kv_t3_clear();
+	t3_cp_done();
+}
+
 // A stun on a codeplug system outlasts a restart: kept in the settings with the system's slot and network, lifted by
 // the revive; a stun kept for another network doesn't apply
 static void t3_stun_ahoy(bool revive)
@@ -16052,6 +16119,7 @@ int main(void)
 	test_t3_other_kind();
 	test_t3_fallback();
 	test_t3_many_control();
+	test_t3_many_control_shrunk();
 	test_t3_follow_all();
 	test_t3_learn_syscode();
 #if CONFIG_DUAL_WATCH

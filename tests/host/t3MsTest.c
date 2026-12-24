@@ -1013,8 +1013,7 @@ static void test_many_ctrl_shrunk(void)
 	}
 	CHECK(last.chan.rx_hz == CTRL_HZ(T3_CTRL_MAX - 1), "on the first list's last: %u", last.chan.rx_hz);
 	nact = 0;
-	adv(&ms, T3_DWELL_MS + 20);	// the empty list: nothing to tune, the next list after the dwell
-	adv(&ms, T3_DWELL_MS + 20);
+	adv(&ms, T3_DWELL_MS + 20);	// the empty list: the first again at once
 	CHECK(nact > 0 && last.chan.rx_hz == CTRL_HZ(0) && ctrl_loads == 2, "hunting the first list again: %u, %u loads",
 	      last.chan.rx_hz, ctrl_loads);
 	ctrl_all = CTRL_ALL;

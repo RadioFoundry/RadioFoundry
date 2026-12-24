@@ -243,9 +243,9 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 		return;
 	}
 	uint8_t n = hunt_count(ms);
-	if (n == 0 && ms->cfg->next_ctrl != NULL) {
-		ms->ctrl_due = true;	// a later list came back empty (the codeplug changed): the next one after the dwell
-		return;
+	if (n == 0 && ms->cfg->next_ctrl != NULL && ms->ctrl_later) {
+		ctrl_load(ms);	// a later list came back empty (the codeplug changed): the first again at once
+		n = hunt_count(ms);
 	}
 	if (ms->hunt_idx >= n) {
 		ms->hunt_idx = 0;

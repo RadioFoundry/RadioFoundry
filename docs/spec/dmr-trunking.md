@@ -165,11 +165,12 @@ register, answer, ask or send anything, and a call it follows is heard only. The
 | CAMPED | listens to the TSCC, both slots; a C_AHOY counts only on a slot an Aloha has shown to carry the TSCC (the carrier's other slot is a payload channel, whose P_AHOY has C_AHOY's opcode) |
 | FOLLOW | listens to one slot of a payload channel |
 
-**Hunt.** The candidates are the adjacent sites' control channels (7.18), then the programmed control channels in
-order, then the adjacent sites the latest four pushed out. Programmed control channels past the first 4
-(`T3_CTRL_MAX`) follow 4 at a time, read from the codeplug by the tick (`cfg.next_ctrl`), and after the last the hunt
-starts over. A strict pass (7.18) covers them all. Each gets a dwell (700 ms: at least 12 TSCC slots and two short
-LCs). After a loss, the lost TSCC is tried first.
+**Hunt.** The candidates are the adjacent sites' control channels (7.18), then the programmed control channels in order,
+then the adjacent sites the latest four pushed out. Programmed control channels past the first 4 (`T3_CTRL_MAX`) follow
+4 at a time, read from the codeplug by the tick (`cfg.next_ctrl`), and after the last the hunt starts over. A later list
+that reads empty (the codeplug changed while the radio runs) starts the first again at once. A strict pass (7.18) covers
+them all. Each gets a dwell (700 ms: at least 12 TSCC slots and two short LCs). After a loss, the lost TSCC is tried
+first.
 
 - An authorized C_ALOHA confirms the channel: the radio camps, and keeps the color code it was heard with.
 - An Aloha of another system moves the hunt to the next candidate at once.
