@@ -428,6 +428,38 @@ static void test_rf(void)
 	air_poll();	// the waiting request (the gap since the last answer has passed)
 	CHECK(air_sent == 7 && air_dst == 9990011);
 
+	// A notification behind an answer, sent or given up, leaves the answer's gap as it was
+	snmp_agent_get_config(&c);
+	c.rfManager = 9990012;
+	c.rfTrapGapS = 0;
+	snmp_agent_set_config(&c);
+	for (int busy = 0; busy < 2; busy++) {
+		now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
+		air_poll();
+		from_air(9990009, q, qn);
+		air_poll();
+		CHECK(air_dst == 9990009);
+		int sent = air_sent, gap = (int)SNMP_RF_ANSWER_GAP_MS(air_len);
+		air_busy = busy != 0;
+		snmp_agent_test_trap();
+		for (int t = 0; t < 2500; t += 100) {
+			now_ms += 100;
+			snmp_agent_poll(now_ms);
+		}
+		CHECK(air_sent == sent + !busy);
+		air_busy = false;
+		sent = air_sent;
+		now_ms += (uint32_t)gap - 2600u;
+		from_air(9990009, q, qn);
+		air_poll();
+		CHECK(air_sent == sent);
+	}
+	c.rfManager = 0;
+	snmp_agent_set_config(&c);
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
+	reset_io();
+	air_sent = 7;
+
 	// RF answers off: requests over the air dropped; the host still answered
 	snmp_agent_get_config(&c);
 	c.flags |= SNMP_CFG_RF_OFF;

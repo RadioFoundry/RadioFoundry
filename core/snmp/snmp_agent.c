@@ -49,6 +49,7 @@ static bool started;
 static uint16_t trap_port = SNMP_TRAP_PORT;
 static uint32_t request_id;
 static uint32_t last_event_poll, last_rf_answer, sms_serial;
+static uint16_t rf_answer_gap;	// ms after last_rf_answer
 static snmp_agent_stats_t counts;
 
 // One request over the air, from the radio task to the host link task
@@ -63,6 +64,7 @@ static struct {
 // One datagram (UDP header + message) waiting for the gateway's air side
 static struct {
 	bool pending;
+	bool answer;		// to a request, else a notification
 	uint32_t dst;
 	uint32_t since;
 	int len;
@@ -311,6 +313,7 @@ static void rf_stage(uint32_t dst, uint16_t dst_port, int n, uint32_t now)
 	rf_out.dst = dst;
 	rf_out.len = 8 + n;
 	rf_out.since = now;
+	rf_out.answer = false;
 	rf_out.pending = true;
 }
 
@@ -320,23 +323,27 @@ static void rf_poll(uint32_t now)
 		if (ipGatewayIPToAir(false, rf_out.dst, IPGW_AIR_SRC_OURS, dmrDataIdAddress(false, rf_out.dst),
 				     DMR_IP_TTL_DEFAULT, UDP_PROTO, rf_out.data, rf_out.len)) {
 			rf_out.pending = false;
-			if (last_rf_answer != 0) {
+			if (rf_out.answer) {
 				last_rf_answer = (now != 0) ? now : 1;	// it goes out from now
 			}
 		} else if ((now - rf_out.since) >= SNMP_RF_GIVE_UP_MS) {
 			rf_out.pending = false;
-			last_rf_answer = 0;		// nothing went out: no gap after it
+			if (rf_out.answer) {
+				last_rf_answer = 0;	// nothing went out: no gap after it
+			}
 			counts.rf_dropped++;
 		}
 		return;	// one at a time
 	}
 	if (rf_req.full) {
 		__sync_synchronize();
-		bool gap = (last_rf_answer != 0) && ((now - last_rf_answer) < SNMP_RF_ANSWER_GAP_MS(rf_out.len));
+		bool gap = (last_rf_answer != 0) && ((now - last_rf_answer) < rf_answer_gap);
 		int n = gap ? 0 : process(true, rf_req.data, rf_req.len, rf_out.data + 8, SNMP_RF_MAX);
 
 		if (n > 0) {
 			rf_stage(rf_req.src, rf_req.port, n, now);
+			rf_out.answer = true;
+			rf_answer_gap = (uint16_t)SNMP_RF_ANSWER_GAP_MS(8 + n);
 			last_rf_answer = (now != 0) ? now : 1;
 			counts.rf_answers++;
 		} else if (gap) {

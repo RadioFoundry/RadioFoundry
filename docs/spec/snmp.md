@@ -32,7 +32,7 @@ Both use UDP port 161 at an address of the radio; the IP gateway's local port ta
 | Address | the radio's link address (12.<DMR ID>, or the fixed link's) | the radio's own 12.<DMR ID> (in another radio's or a gateway's IP over DMR view) |
 | Arrives | in the host link task (`hostlink_net_poll` → `ipGatewayEthernetIn`), only from the host's address | in the radio task: `hostlink_net_packet` takes individual SAP 4 (IPv4/UDP) or SAP 3 (compressed UDP) packets for our ID and port 161 before they would go to the host, whether or not the network link is up; copied into a one-request mailbox (at most 256 bytes) |
 | Answered | at once, up to 548 bytes, waiting up to 50 ms for the USB IN endpoint | by `snmp_agent_poll`, up to 300 bytes, as an IPv4/UDP packet (SAP 4, rate 1/2, 2 preamble CSBKs) through the gateway's air side, which does the listen before talk; given up after 2 s |
-| Limits | GetBulk max-repetitions capped at 32 | capped at 8; at most one answer per second (requests in between are dropped and counted); a second request while one waits is dropped |
+| Limits | GetBulk max-repetitions capped at 32 | capped at 8; after an answer none for about four times its airtime, 5 to 11 s (requests in between are dropped and counted); a second request while one waits is dropped |
 | SET | with the write community | refused (noAccess) unless `rfoundryAgentRfWrite` is true |
 
 The RF path transmits only when the data service may (a DMR channel we may transmit on, not receive only, not a
@@ -177,7 +177,7 @@ bench's attenuated path, an amateur DMR simplex channel, both radios on the same
    Expect an answer within a few seconds; on the target `snmp.rf_requests` and `snmp.rf_answers` go up by one,
    `net.air_sent` by one. The SDR bench's capture shows one data header with SAP 4 and its rate 1/2 blocks.
 2. Walk over the air: `rfoundry_snmp.py -t 10 walk 12.<target ID> rfoundry` (GetBulk, 8 repetitions, answers up to 300
-   bytes). Every enterprise instance arrives; no answer comes sooner than 1 s after the last.
+   bytes). Every enterprise instance arrives; no answer comes sooner than the gap of step 3.
 3. Rate limit: two requests 0.3 s apart: the second is dropped (`snmp.rf_dropped`). A retry after the gap gets an
    answer. The gap is about four times the answer's airtime: 5 s after a short answer, 11 s after the longest.
 4. SET refused: `rfoundry_snmp.py -c <write community> set ... rfoundryAgentRfTrapInterval.0 u:30` over the air answers
