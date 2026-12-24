@@ -227,7 +227,8 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	}
 	dl_text(t, "rx2.active=%u\nrx2.src=%u\n", r2.tuned && r2.active, (unsigned)r2.src);
 #if CONFIG_ADAPTIVE_SQL
-	if (!radio_diag_fm_squelch(v)) {
+	bool fm_squelch = radio_diag_fm_squelch(v);
+	if (!fm_squelch) {
 		dl_text(t, "sql_open_below=unavailable\n");
 	} else if (v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE) {
 		dl_text(t, "sql_open_below=adaptive\n");
@@ -236,13 +237,12 @@ static void channel_section(const radio_view_t *v, dl_text_t *t)
 	} else {
 		dl_text(t, "sql_open_below=%u\n", radio_squelch_open_below(v->squelch));
 	}
-	dl_text(t, "sql_mode=%s\n", v->scan != 0 ? "fixed" : !radio_diag_fm_squelch(v) ? "unavailable" :
+	dl_text(t, "sql_mode=%s\n", v->scan != 0 ? "fixed" : !fm_squelch ? "unavailable" :
 		v->adaptive_sql == RADIO_ADAPTIVE_SQL_WAITING ? "waiting" :
 		v->adaptive_sql == RADIO_ADAPTIVE_SQL_LEARNING ? "learning" :
 		v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE ? "adaptive" : "fixed");
 	dl_text(t, "sql_fixed_level=%u\nsql_adaptive_level=%u\n", v->squelch, v->adaptive_squelch);
-	bool valid = radio_diag_fm_squelch(v) && v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE &&
-		v->adaptive_squelch != 0;
+	bool valid = fm_squelch && v->adaptive_sql == RADIO_ADAPTIVE_SQL_ACTIVE && v->adaptive_squelch != 0;
 	dl_text(t, "sql_floor_valid=%u\n", valid);
 	if (valid) {
 		dl_text(t, "sql_floor_rssi=%d\nsql_floor_noise=%u\nsql_bucket=%u\n",
