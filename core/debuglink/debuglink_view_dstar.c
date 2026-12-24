@@ -45,6 +45,8 @@ void debuglink_view_dstar(bool counters, const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "dstar.voice_tx_frames=%u\ndstar.voice_tx_encoded=%u\ndstar.voice_tx_dropped=%u\n"
 			"dstar.voice_mic_peak=%u\n", (unsigned)iv.tx_frames, (unsigned)iv.tx_encoded,
 			(unsigned)iv.tx_dropped, (unsigned)iv.tx_mic_peak);
+		// encoded and not sent by design: the air's settle and the frames made during the preamble and the header
+		dl_text(t, "dstar.voice_tx_skipped=%u\n", (unsigned)iv.tx_skipped);
 		return;
 	}
 	// on=0: the engine is not running on this channel. late: the header heard came from the slow data
