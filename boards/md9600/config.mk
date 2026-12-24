@@ -68,10 +68,12 @@ BOARD_REQUIRED := FM
 # (docs/spec/ppp.md), and this one has the adapter. The all-feature image exceeds app FLASH with satellite tracking
 # enabled, so only the maximal build turns it off; the default build keeps it on.
 MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_PT LANG_DEFAULT_PT LANG_ZH DSTAR
-# D-STAR (CONFIG_DSTAR, off by default everywhere, about 23 KB here) is written for this radio, but beside the default
-# features it leaves about 1 KB of the app region: a build that wants it leaves YSF out (about 27 KB left),
+# D-STAR (CONFIG_DSTAR, off by default everywhere, about 23 KB here) is written for this radio and fits beside the
+# default features, every other mode with it, with about 2.9 KB of the app region left. A build that wants more room
+# leaves out network services, not a mode (about 15 KB left without the USRP bridge and TFTP):
 #
-#	make BOARD=md9600 CONFIG_DSTAR=y CONFIG_YSF=n
+#	make BOARD=md9600 CONFIG_DSTAR=y
+#	make BOARD=md9600 CONFIG_DSTAR=y CONFIG_NET_USRP=n CONFIG_TFTP=n
 #
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n
 # English only (the owner's choice, 2026-11-03)

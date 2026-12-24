@@ -60,10 +60,11 @@ MAXIMAL_SKIP := USB_NETWORK NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET
 # (satellite tracking and signaling tones follow the debug link and beeps by default, so the maximal configuration
 # turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n
-# D-STAR (CONFIG_DSTAR, off by default everywhere, about 900 bytes of RAM here) is written for this radio, but beside
-# the default features it leaves 16 bytes of RAM: a build that wants it leaves YSF out (about 980 bytes of RAM left):
+# D-STAR (CONFIG_DSTAR, off by default everywhere, about 900 bytes of RAM here) is written for this radio and fits
+# beside the default features (about 3.8 KB of RAM left); the maximal build leaves it out for the RAM its other
+# features need:
 #
-#	make BOARD=d578uv CONFIG_DSTAR=y CONFIG_YSF=n
+#	make BOARD=d578uv CONFIG_DSTAR=y
 # What the hardware can do but this radio's driver or glue doesn't yet
 BOARD_NOT_WRITTEN += BT_AUDIO	# where the module's microphone enters the radio's audio path isn't known
 BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's frame bypass isn't written
