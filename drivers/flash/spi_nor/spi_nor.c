@@ -27,6 +27,7 @@ enum {
 #define STATUS1_WEL	0x02u
 #define STATUS1_PROTECT	0x7Cu	// BP0-BP2, TB, SEC (W25Q; BP0-BP4 on GD25Q / PY25Q)
 #define STATUS2_CMP	0x40u	// complement protect: with BP clear, the whole chip is protected
+#define STATUS1_BP_ANY	0x1Cu	// BP0-BP2: the same bits on every maker's part
 
 // Busy limits in 1 ms polls (datasheet maximums: page program 3 ms, 4 KB erase 400 ms)
 #define PROGRAM_POLLS	20u
@@ -144,8 +145,20 @@ bool spi_nor_probe(spi_nor_t *nor)
 	// The status register bits differ between makers, so only a known family's are written
 	if (nor->size != 0 && flash_part_find(FLASH_PART_NOR, id[0], id[1]) != NULL) {
 		unprotect(nor);
+	} else if (nor->size != 0) {
+		// Left as found, but known: the chip would ignore every write, so writes fail instead
+		uint8_t sr1;
+		if (spi_nor_status(nor, 1, &sr1)) {
+			nor->protect = (uint8_t)(sr1 & STATUS1_BP_ANY);
+		}
 	}
 	return true;
+}
+
+// Protection found and not cleared: the chip accepts a program or erase and ignores it
+static bool writable(const spi_nor_t *nor)
+{
+	return nor->protect == 0 || (nor->protect & 0x01u) != 0;
 }
 
 bool spi_nor_read(const spi_nor_t *nor, uint32_t addr, void *buf, uint32_t len)
@@ -178,6 +191,9 @@ bool spi_nor_read_uid(const spi_nor_t *nor, uint8_t id[SPI_NOR_UID_LEN])
 bool spi_nor_program(const spi_nor_t *nor, uint32_t addr, const void *buf, uint32_t len)
 {
 	const uint8_t *p = buf;
+	if (!writable(nor)) {
+		return false;
+	}
 	while (len > 0) {
 		uint32_t room = SPI_NOR_PAGE_SIZE - (addr % SPI_NOR_PAGE_SIZE);
 		uint32_t n = len < room ? len : room;
@@ -197,5 +213,5 @@ bool spi_nor_erase_sector(const spi_nor_t *nor, uint32_t addr)
 {
 	uint8_t hdr[4];
 	addr_bytes(hdr, CMD_SECTOR_ERASE, addr & ~(SPI_NOR_SECTOR_SIZE - 1u));
-	return write_enable(nor) && command(nor, hdr, sizeof(hdr), NULL, NULL, 0) && wait_ready(nor, ERASE_POLLS);
+	return writable(nor) && write_enable(nor) && command(nor, hdr, sizeof(hdr), NULL, NULL, 0) && wait_ready(nor, ERASE_POLLS);
 }
