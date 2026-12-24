@@ -5010,7 +5010,7 @@ msgstr "Codeplug anterior en uso: edita de nuevo"
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ASK_OTHER_FIRMWARE"
 msgid "Back up first. Start new erases contacts, callsign and DMR ID."
-msgstr "Haz una copia. Crear nuevo borra contactos, indicativo e ID DMR."
+msgstr "Respalda antes. Crear nuevo borra contactos, indicativo e ID DMR."
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_TITLE_OLD"
