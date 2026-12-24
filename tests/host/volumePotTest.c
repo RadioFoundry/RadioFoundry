@@ -73,6 +73,20 @@ static void follow_checks(void)
 	// Ten minutes (24000 polls of 25 ms) of the loudest receive noise measured, 1.8 % rms: a rare step or two a minute
 	CHECK(moves(84, 18, 24000) <= 20);
 	CHECK(moves(84, 9, 24000) == 0);
+	// The same at and near the stops, where a noisy reading is often exactly 0 or 100
+	for (int d = 0; d <= 5; d++) {
+		CHECK(moves(d, 18, 24000) <= 20);
+		CHECK(moves(100 - d, 18, 24000) <= 20);
+	}
+	// A turn to the stop, 2 % a poll, gets there within 0.9 s of reaching it
+	for (int to = 0; to <= 100; to += 100) {
+		int at = 50;
+		k = (volume_knob_t){ 0 };
+		for (int n = 1; n <= 60; n++) {
+			at = volume_knob_follow(&k, at, to == 0 ? (n < 25 ? 50 - 2 * n : 0) : (n < 25 ? 50 + 2 * n : 100));
+		}
+		CHECK(at == to);
+	}
 	// The supply step at key-up and release, as measured on a reading of 84 %
 	static const int8_t step[] = { 81, 82, 83, 84, 84, 84, 86, 86, 85, 85, 84 };
 	int seen = 84;
