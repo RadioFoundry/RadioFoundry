@@ -1582,6 +1582,14 @@ static void testAccessSiteChanges(void)
 			run_ms(&f, 300);
 			CHECK(nsends == 3, "a new site later: at once");
 		}
+		// Another system's site on the channel: neither taken nor registered on
+		uint8_t b[P25_TSBK_BYTES];
+		p25_follow_view_t was = view(&f);
+
+		mk_rfss(b, P25_TSBK_RFSS, SYSID ^ 1, 9, 0x1004);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK(view(&f).sysid == SYSID && view(&f).site == was.site && view(&f).reg == was.reg, "another system's site");
+
 		unsigned before = view(&f).reg_tx;
 		for (int i = 0; i < 200; i++) {		// a minute
 			site ^= 7;
@@ -1592,6 +1600,27 @@ static void testAccessSiteChanges(void)
 		}
 		CHECK((uint8_t)(view(&f).reg_tx - before) <= 60000 / P25_ACC_RETRY_MS, "%u requests in a minute",
 		      (uint8_t)(view(&f).reg_tx - before));
+		if (accept) {
+			// The control channel lost and one taken again with another site (a roam): at once, once
+			while (view(&f).reg_tx == before)
+				run_ms(&f, 20);
+			answer_reg(&f, P25_RV_ACCEPT);
+			cc_alive = false;
+			for (int i = 0; i < 1000 && view(&f).state == P25_FOLLOW_CONTROL; i++)
+				run_ms(&f, 10);
+			CHECK(view(&f).state == P25_FOLLOW_HUNT, "control channel lost");
+			cc_alive = true;
+			before = view(&f).reg_tx;
+			retune(&f);
+			site_ident(&f, 5);
+			run_ms(&f, 300);
+			CHECK((uint8_t)(view(&f).reg_tx - before) == 1, "roam: %u", (uint8_t)(view(&f).reg_tx - before));
+			for (int i = 0; i < 10; i++) {
+				site_ident(&f, (uint8_t)(6 + i));
+				run_ms(&f, 300);
+			}
+			CHECK((uint8_t)(view(&f).reg_tx - before) == 1, "then no more: %u", (uint8_t)(view(&f).reg_tx - before));
+		}
 		p25_follow_end(&f);
 	}
 }

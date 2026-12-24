@@ -660,9 +660,11 @@ static void acc_no_answer(p25_follow_t *f, uint32_t now)
 	}
 }
 
+// A control channel just taken (a roam) gets one at once; site changes on the one held wait
 static bool reg_spaced(const p25_follow_acc_t *a, uint32_t now)
 {
-	return (uint16_t)(REG_TICKS(now) - a->t_reg) > REG_TICKS(P25_ACC_RETRY_MS);
+	return (uint16_t)(REG_TICKS(now) - a->t_reg) > REG_TICKS(P25_ACC_RETRY_MS) ||
+	       (int16_t)(a->t_reg - REG_TICKS(a->t_cc)) < 0;
 }
 
 // On the control channel held, every tick: registration when due, the block in hand sent, resent or given up
@@ -984,6 +986,10 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	case P25_TSBK_RFSS:
 		if (p25_sysid_no_tx(m.u.site.sysid))
 			sys_block(f);
+		if (!any_sysid(c) && m.u.site.sysid != c->sysid) {
+			count(&f->view.wrong_sys);	// (the network status decides whether to leave)
+			break;
+		}
 		if (f->view.sysid != UINT16_MAX && f->view.sysid != m.u.site.sysid)
 			regroup_clear(f);
 		f->view.sysid = m.u.site.sysid;
