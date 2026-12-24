@@ -2735,6 +2735,24 @@ static void test_dmr_rx_bs_direct(void)
 	}
 	keep_ticks = false;
 	CHECK(ticks == 10);
+
+	// A slot report and that slot's frame at the same even millisecond are one tick (the stored time had its low bit
+	// set, so on an even time the frame never matched it and one burst gave two ticks)
+	static const uint8_t found_ts2[] = { SCT_F_DMR_SLOT_FOUND, 0x87 };
+	for (uint32_t odd = 0; odd < 2; odd++) {
+		uint32_t at = 6800 + odd + 100 * odd;
+
+		keep_ticks = true;
+		nev = 0;
+		chip_packet(found_ts2, sizeof(found_ts2), SCT_TYPE_READ, at);
+		chip_packet(csbk, 13, 0x30, at);
+		ticks = 0;
+		for (int i = 0; i < nev; i++) {
+			ticks += evs[i].kind == DMR_EV_SLOT_TICK && evs[i].ts == 2;
+		}
+		keep_ticks = false;
+		CHECK(ticks == 1);
+	}
 	m->stop();
 }
 

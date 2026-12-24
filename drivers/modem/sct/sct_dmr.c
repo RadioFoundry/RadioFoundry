@@ -120,6 +120,7 @@ static struct {
 	uint32_t hunt_ms;
 	bool rehunted;			// that hunt was long and has been started over once
 	uint32_t tick_ms[2];		// the last slot tick of TS1, TS2 (slot_tick)
+	bool ticked[2];			// tick_ms holds one
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
@@ -958,9 +959,10 @@ static void slot_tick(int8_t ts, bool frame)
 	if (ts == 1 || ts == 2) {
 		uint8_t i = ts == 2 ? 1 : 0;
 
-		if (frame && s.tick_ms[i] != 0 && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
+		if (frame && s.ticked[i] && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
 			return;
-		s.tick_ms[i] = s.now | 1u;
+		s.tick_ms[i] = s.now;
+		s.ticked[i] = true;
 	}
 	emit(DMR_EV_SLOT_TICK, ts, air_slot(ts), NULL);	// the received bursts' count space
 }
