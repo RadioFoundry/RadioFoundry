@@ -234,7 +234,8 @@ BOARD_SCHEMA = {
                                                              # the version a user picks settles the option (exactly one value
                                                              # matches each listed version)
                                                              "stock_pattern": _opt(str)}))})),
-    # ram_static: the most static RAM the default build may use, in bytes (docs/dev/ram.md; ci.sh's firmware step)
+    # ram_static: the most static RAM the default build with its own task stacks (STACK_SIZES=1) may use, in bytes
+    # (docs/dev/ram.md; ci.sh's firmware step)
     "ci": _opt({"extra": _opt(("list", {"name": _req(str), "make": _req(STR_LIST)})), "ram_static": _opt(int)}),
     "flash": _req({
         "family": _req(tuple(FAMILIES)),

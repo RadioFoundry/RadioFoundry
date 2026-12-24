@@ -73,6 +73,7 @@ command there.
 | `make BOARD=<b>` | Builds `build/<b>/rfoundry_<b>.{elf,bin,map}`, plus `rfoundry_<b>_codec.bin` when `codecs/` holds the radio's stock file and the board has a codec tool (below). There is no default board: `make` alone lists them |
 | `make BOARD=<b> BAND=vhf` | A build option (`board.toml` `[[build_options]]`) on a board that has one: the VHF image, in `build/<b>-vhf` (one image per band) |
 | `make BOARD=<b> size` | Section sizes and the space left before the codec |
+| `make BOARD=<b> STACK_SIZES=1` | The same build with each task's stack sized to what this build needs, as release images are ([stack-check.md](stack-check.md#each-builds-own-sizes)) |
 | `make BOARD=<b> stack-check` | Each task's worst-case stack depth against its stack ([stack-check.md](stack-check.md)) |
 | `make BOARD=<b> ram-report` | Static RAM by directory, object and symbol, from an `LTO=0` build ([ram.md](ram.md)) |
 | `make test` | The host tests (the same as `make -C tests/host`); needs no `BOARD` |
