@@ -161,6 +161,11 @@ its own with the first 24 bits of the scrambler sequence (JARL appendix 1.3).
 The end pattern takes the data place of the last frame, straight after that frame's voice (JARL 4.1.2 g). A
 transmission with no voice frame at all sends the end pattern straight after the header.
 
+After the end pattern the transmitter sends 48 more bits (10 ms, `DSTAR_END_PAD_BITS`), 1100 repeated. A receiver
+takes nothing but the pattern as the end, and an air provider that switches its carrier off within a few ms of the
+last symbol it was given would otherwise cut the pattern. The bits are not 1010: that is a preamble, and behind a
+preamble the end pattern's last 15 bits are a frame sync inverted (3.4).
+
 ### 3.4 Receive: the deframer
 
 `dstar_rx_bit` takes one soft bit at a time and keeps the last 64 hard decisions in a window. Patterns are compared
@@ -323,7 +328,7 @@ decoder conceals a missing frame (4). Beeps, the microphone gain and its limiter
 | Prepare | The engine queues the preamble, the frame sync and the header from the configuration in force. The encoder starts, so the first voice frames are ready when the header ends. The frames it makes before the framing asks for its first are skipped but the newest two (`imbeVoiceTxTrim`): left queued they would delay the voice by the preamble and the header for the whole transmission, and the last of them would never be sent |
 | Preamble | 640 bits of 1010 (133 ms, `DSTAR_TX_PREAMBLE`). The standard asks for 64. A repeater's or gateway's modem needs the carrier settled and its own bit clock locked before the header, and misses a header that comes sooner; commercial radios send the frame sync about 140 ms after key-up |
 | Voice | The framing asks for the next voice frame as the frame on air sends the last of its voice bits, and for the first as the header ends. A frame the encoder has not made by then goes out as the silence frame (`tx_filler`), so the air never runs dry |
-| PTT released | The frames the engine holds are sent, then the end pattern in the last frame's data place |
+| PTT released | The frames the engine holds are sent, then the end pattern in the last frame's data place and the 48 bits after it (3.3) |
 | Done | The radio core switches the transmitter off and clears the transmission. A one-transmission UR is dropped then (6) |
 
 The symbols go to the session a frame's worth at a time (96). The header on air is fixed at prepare: a change of UR,

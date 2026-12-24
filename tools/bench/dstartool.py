@@ -478,6 +478,11 @@ def self_test():
           t["header"]["rpt2"] == v[1] and t["header"]["repeater"] and t["hdr_corrected"] == 0 and
           t["frames"] == 63 and t["resyncs"] == 3 and t["sync_misses"] == 0 and t["message"] == msg and
           t["slow_header"] == t["header"] and t["end"] == "pattern", "loopback: header, 63 frames, message, end")
+    # What the radio sends after the end pattern (48 bits of 1100, DSTAR_END_PAD_BITS) and noise behind it: one
+    # transmission, ended by its pattern
+    res = decode_bits(bits + [1, 1, 0, 0] * 12 + [(i * 7 % 5) < 2 for i in range(400)])
+    t = one(res)
+    check(t is not None and t["frames"] == 63 and t["end"] == "pattern", "loopback: padding after the end pattern")
     res = decode_bits(gen_bits("N0CALL", "TEST", msg="late", frames=63, preamble=64, late=True))
     t = one(res)
     check(t is not None and t["late"] and t["header"] is None and t["slow_header"] is not None and

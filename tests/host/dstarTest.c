@@ -636,7 +636,7 @@ static void test_end_place(void)
 		voice_src_t src = { 0, n };
 		static dstar_tx_t tx;
 		dstar_tx_init(&tx, &h, "Ending test", 64, pull_voice, &src);
-		static uint8_t bits[(64 + 15 + 660 + 30 * 96 + 64) / 8 + 1];
+		static uint8_t bits[(64 + 15 + 660 + 30 * 96 + 64 + DSTAR_END_PAD_BITS) / 8 + 1];
 		memset(bits, 0, sizeof bits);
 		uint32_t total = 0;
 		int b;
@@ -660,8 +660,34 @@ static void test_end_place(void)
 		for (uint32_t i = 0; i < DSTAR_END_BITS; i++) {
 			errs += dstar_bit(bits, end_at + i) != dstar_bit(dstar_end, i);
 		}
-		CHECK(errs == 0 && total == end_at + DSTAR_END_BITS, "%u frames: end pattern %u bits off at %u, %u bits sent",
-		      n, errs, end_at, total);
+		CHECK(errs == 0 && total == end_at + DSTAR_END_BITS + DSTAR_END_PAD_BITS,
+		      "%u frames: end pattern %u bits off at %u, %u bits sent", n, errs, end_at, total);
+		// then 1100 repeated for a transmitter to cut: a receiver given all of it, or none of it and 24 bits of noise in
+		// its place, ends by the pattern all the same
+		errs = 0;
+		for (uint32_t i = 0; i < DSTAR_END_PAD_BITS; i++) {
+			errs += dstar_bit(bits, end_at + DSTAR_END_BITS + i) != ((i & 2u) == 0);
+		}
+		CHECK(errs == 0, "%u frames: %u padding bits not 1100", n, errs);
+		for (int cut = 0; cut < 2; cut++) {
+			static dstar_rx_t rx;
+			rx_log_t l;
+			dstar_rx_cb_t cb = cbs;
+			uint32_t stop = cut ? end_at + DSTAR_END_BITS : total;
+
+			memset(&l, 0, sizeof l);
+			cb.ctx = &l;
+			cb.message = NULL;	// (on_message checks run()'s text)
+			dstar_rx_init(&rx, &cb);
+			for (uint32_t i = 0; i < stop; i++) {
+				dstar_rx_bit(&rx, dstar_bit(bits, i) ? 64 : -64, 64);
+			}
+			for (uint32_t i = 0; i < 24; i++) {
+				dstar_rx_bit(&rx, (i * 7u % 5u) < 2u ? 40 : -40, 64);
+			}
+			CHECK(l.ends == 1 && rx.ends == 1 && rx.losts == 0 && rx.headers_bad == 0 && rx.state == DSTAR_RX_SEARCH,
+			      "%u frames, padding %s: %d ends, %u lost", n, cut ? "cut" : "whole", l.ends, rx.losts);
+		}
 	}
 }
 

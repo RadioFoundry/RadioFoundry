@@ -22,6 +22,10 @@
 #define DSTAR_SUPERFRAME	21u	// frames from one resync pattern to the next (420 ms)
 #define DSTAR_FRAME_SYNC_BITS	15u
 #define DSTAR_END_BITS		48u	// 32 bits of 1010 and the 15-bit end pattern and a 0 (standard 4.1.2 h)
+// Sent after the end pattern, 1100 repeated: a transmitter that drops its carrier within 10 ms of the last symbol it
+// was given cuts these, not the pattern, the only thing a receiver takes as the end. Not 1010: that is a preamble, and
+// the end pattern's last 15 bits are a frame sync inverted
+#define DSTAR_END_PAD_BITS	48u
 #define DSTAR_PREAMBLE_MIN	64u	// the standard's bit sync (4.1.1 a)
 
 // Flag 1 (standard 4.1.1 c)

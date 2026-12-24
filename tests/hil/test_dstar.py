@@ -85,7 +85,7 @@ RX_VIEW_KEYS = ("headers", "headers_bad", "slow_headers", "frames", "syncs", "sy
                 "voice_tx_frames", "voice_tx_encoded", "voice_tx_dropped", "voice_mic_peak")
 COUNTERS = ("rx_calls", "tx_calls", "tx_underruns", "tx_failed", "tx_filler", "headers", "headers_bad", "slow_headers",
             "frames", "syncs", "sync_misses", "late_entries", "ends", "losts", "gaps", "voice_in", "voice_bad",
-            "voice_overflows", "voice_underruns", "voice_tx_encoded", "voice_tx_dropped")
+            "voice_overflows", "voice_underruns", "voice_tx_frames", "voice_tx_encoded", "voice_tx_dropped", "tx_syms")
 SECTIONS = ("core", "dstar", "dstar_rx")
 
 
@@ -107,6 +107,14 @@ def grew(v0, v1):
 
 
 @contextlib.contextmanager
+def tx_syms_whole(d):
+    """The symbols of one whole transmission (dstar.md 3.3) with the voice frames the counters d say went into it:
+    preamble, frame sync, header, the frames (the last one's data place holds the end pattern's start), the end
+    pattern and the bits after it. Fewer queued (dstar.tx_syms) means the end did not go to the air interface."""
+    n = d["voice_tx_frames"] + d["tx_filler"]
+    return 640 + 15 + 660 + (n * 96 - 24 if n else 0) + 48 + 48
+
+
 def dstar_for_now(radio):
     """The channel on view in D-STAR by a temporary mode change (the VFO: its own mode, put back); yields the view
     (core, dstar) once the engine runs. Every UR chosen inside is dropped with the change"""
@@ -543,6 +551,8 @@ def test_dstar_tx_off_air(radio, sdr_bench, pytestconfig, ur):
         f"deviation {res.get('dev_hz')} Hz, outside {lo:.0f}..{hi:.0f}"
     assert d["tx_calls"] == 1 and d["tx_underruns"] == 0 and d["tx_failed"] == 0, f"the radio's counters: {d}"
     assert d["voice_tx_dropped"] == 0, f"encoded voice frames dropped: {d}"
+    assert d["tx_syms"] == tx_syms_whole(d), \
+        f"{d['tx_syms']} symbols queued, a whole transmission of these frames is {tx_syms_whole(d)}: {d}"
     if ur == "echo":
         # A choice for one transmission is gone once that transmission has been sent
         assert v1.get("dstar.ur_mode") != "echo" and v1.get("dstar.tx_ur") != want_ur, \

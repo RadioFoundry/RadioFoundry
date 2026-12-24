@@ -293,6 +293,9 @@ int dstar_tx_bit(dstar_tx_t *t)
 			if (t->bit < DSTAR_END_BITS) {
 				return dstar_bit(dstar_end, t->bit++);
 			}
+			if (t->bit < DSTAR_END_BITS + DSTAR_END_PAD_BITS) {
+				return (t->bit++ & 2u) == 0;	// 1100: not a preamble's 1010
+			}
 			t->state = DSTAR_TX_DONE;
 			break;
 		case DSTAR_TX_DONE:
