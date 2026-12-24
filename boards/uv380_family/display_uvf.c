@@ -255,7 +255,7 @@ static void set_backlight_raw(uint16_t value)
 	}
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();
-	bl_drive(value > UVF_BL_PERIOD ? UVF_BL_PERIOD : value);
+	bl_drive(value > UVF_BL_PERIOD || (value != 0 && (bl_tx || bl_rx_open)) ? UVF_BL_PERIOD : value);	// as bl_apply
 	__set_PRIMASK(primask);
 }
 

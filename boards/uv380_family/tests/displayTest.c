@@ -78,6 +78,20 @@ int main(void)
 	uvf_backlight_rx(false);
 	CHECK(pwm() && test_tim1.CCR1 == uvf_bl_compare(60, false));
 
+	// A raw duty from the debug link while transmitting or playing audio: the pin stays steady
+	uvf_backlight_tx(true);
+	uvf_display.set_backlight_raw(1000);
+	CHECK(!pwm() && pin);
+	uvf_backlight_tx(false);
+	uvf_backlight_rx(true);
+	uvf_display.set_backlight_raw(1);
+	CHECK(!pwm() && pin);
+	uvf_display.set_backlight_raw(0);
+	CHECK(!pwm() && !pin);
+	uvf_backlight_rx(false);
+	uvf_display.set_backlight_raw(1000);
+	CHECK(pwm() && test_tim1.CCR1 == 1000);
+
 	printf("displayTest: %s\n", failures == 0 ? "passed" : "FAILED");
 	return failures != 0;
 }
