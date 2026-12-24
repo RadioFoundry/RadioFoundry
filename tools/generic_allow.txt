@@ -75,6 +75,7 @@ site/static/js/flasher/usmart.js per-radio route or stock format data
 site/tests/backends.test.mjs per-radio route or stock format data
 site/tests/c7000.test.mjs per-radio route or stock format data
 site/tests/c7000v1.test.mjs per-radio route or stock format data
+site/tests/codeplug-detect.test.mjs per-radio route or stock format data
 site/tests/codeplug.test.mjs per-radio route or stock format data
 site/tests/diag.test.mjs per-radio route or stock format data
 site/tests/f4stub.test.mjs per-radio route or stock format data
