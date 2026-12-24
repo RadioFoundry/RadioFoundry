@@ -463,6 +463,7 @@ static void expect_bbt_refused(const char *what)
 	CHECK(!nand_store_flash.read(0, b, 16) && !nand_store_flash.write(0, a, 16));
 	CHECK(!nand_store_flash.replace(0, a) && !nand_store_flash.replace(EXT, a));
 	CHECK(!nand_store_dev_block_bad(&span, 0, &bad));
+	CHECK(!nand_store_dev_block_bad(&span, 1, &bad));	// chip block 22, which the test's table lists
 	uint16_t m[2];
 	uint8_t f[SPAN_BLOCKS];
 	nand_blocks_t nb = { .dev = &span_dev, .blocks = 2, .map = m, .flags = f };
@@ -478,12 +479,15 @@ static void expect_bbt_refused(const char *what)
 // it can. A chip with no table mounts, and so does a board that doesn't name one
 static void test_bbt_unreadable(void)
 {
+	bool bad = false;
 	chip_create();
 	uint8_t *t = chip.data[0];
 	t[0x1F4] = 0x55;
 	t[0x1F6] = 1;
 	t[0] = 11;				// table block 11 (chip blocks 22-23, in the span)
+	t[1] = 0;
 	t[0x0FA] = 12;
+	t[0x0FB] = 0;
 	cfg.bbt = true;
 	CHECK(mount());
 	fill(a, NAND_SECTORS_SECTOR, 7);
@@ -503,6 +507,14 @@ static void test_bbt_unreadable(void)
 	// Readable again: the next mount takes it, with what was stored
 	CHECK(nand_store_mount());
 	CHECK(nand_store_flash.read(0, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+
+	// An ECC error on a marked table's page: the table is used as it reads, so the storage still mounts
+	CHECK(nand_store_init(&cfg));
+	chip.block0 = B0_ECC;
+	CHECK(nand_store_mount());
+	CHECK(nand_store_flash.read(0, b, NAND_SECTORS_SECTOR) && memcmp(a, b, NAND_SECTORS_SECTOR) == 0);
+	CHECK(nand_store_dev_block_bad(&span, 1, &bad) && bad);
+	chip.block0 = B0_OK;
 
 	// No mark, but the page has an ECC error: that could be a damaged mark, so it doesn't say there is no table
 	chip_create();

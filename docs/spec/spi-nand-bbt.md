@@ -51,6 +51,7 @@ A board sets `bbt` in its `nand_store_cfg_t` when its chip carries the table. Th
 - While a table on the chip can't be read (a read fails, or its entry count is corrupt), `nand_store_mount` refuses
   and `block_bad` fails for every block, so no range is programmed or erased: a listed block could be in it. The next
   mount reads the table again. Reads at a byte address go on as in section 3.
+- An ECC error alone doesn't make a table unreadable: a copy with its written mark is used as it reads.
 - A chip has no table when copy 0 reads back without an ECC error and without its written mark. It mounts, with no
   block reserved.
 - The store keeps only the current copy's number in RAM and reads the entries from block 0 as needed.
