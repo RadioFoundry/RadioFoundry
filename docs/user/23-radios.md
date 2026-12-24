@@ -1016,6 +1016,7 @@ A programming cable can hold the line low by itself. Then the flash starts whene
   The hotspot is off by default in the RT10 build until that is resolved. A custom build can turn it on, at that risk.
 - GPS. The radio has no receiver, so DMR position reports and LRRP location replies are off by default in the RT10
   build.
+- Satellite tracking. The radio has no display to pick a satellite or show a pass.
 - The battery scale.
 
 ## TYT MD-9600
