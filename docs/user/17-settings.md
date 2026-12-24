@@ -149,7 +149,7 @@ and by APRS. None of them needs the others: a radio without APRS still reports i
 | PTT button press | **Hold** transmits while the button is held; **Toggles** starts and stops with a press each |
 | Headset mic level, Headset volume | 5 steps each, on radios with Bluetooth audio |
 | Radio speaker too | The radio's speaker plays as well while a headset is connected |
-| Computer link | A paired phone or computer gets the same link as the USB cable. Off after every restart, on firmware built with the option |
+| Computer link | A paired phone or computer gets the same link as the USB cable. Off until you turn it on, and then it stays on after a restart. Only on firmware built with the option |
 
 Rows for something the radio's Bluetooth module can't do are dimmed and show **Not on this radio**.
 

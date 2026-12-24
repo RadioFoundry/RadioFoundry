@@ -209,7 +209,8 @@ back (`bt_port_t` route). **Radio speaker too** keeps the radio's own speaker pl
 
 A paired phone or computer allowed **Computer link** (section 3.1) gets the same host link as the USB cable (debug
 link, CPS, KISS TNC, PPP) through the module's serial data link: an AT+ module's tunnel (section 2). Anyone paired gets every debug link command except STUB, BT's AT operation and DMRIP KEY, so the switch is off by default and
-the menu's **Computer link** row starts off at every power-on.
+the menu's **Computer link** row is off until the user turns it on. The row's setting is stored
+([settings-store.md](settings-store.md), `sound_flags` bit 2), so the link comes back after a restart.
 
 The host link serves one port at a time. A request from the other port takes over only when no protocol holds the
 current one (a hotspot, CPS, TNC or PPP session, or a frame under way); otherwise its bytes are dropped and counted.

@@ -514,7 +514,7 @@ typedef enum {
 	UI_SET_BT_LOCAL_SPK,	// the radio's speaker plays too while a headset is linked
 	UI_SET_BT_MIC_GAIN,	// a headset's microphone level
 	UI_SET_BT_SPK_GAIN,	// a headset's speaker level
-	UI_SET_BT_HOST_LINK,	// the host link over the serial link (CONFIG_BT_HOSTLINK): not stored, off at every start
+	UI_SET_BT_HOST_LINK,	// the host link over the serial link (CONFIG_BT_HOSTLINK)
 	// Hand mic speaker: 1 the hand microphone's speaker plays beside the radio's own, 0 only the radio's
 	// (UI_FEAT_SPEAKER_SELECT, CONFIG_SPEAKER_SELECT; settings_t.sound_flags bit SETTINGS_SOUND_HANDSET_SPK)
 	UI_SET_HANDSET_SPK,
