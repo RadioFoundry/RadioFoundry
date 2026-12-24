@@ -14,9 +14,7 @@ import { classify, latinName, openfwEvidence } from "../static/js/codeplug/detec
 import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../static/js/codeplug/image.js";
 import { empty, encode, decode, newChannel, newContact } from "../static/js/codeplug/model.js";
 import { CH_SIZE, GENERAL, channelAddr } from "../static/js/codeplug/records.js";
-import { putFreq } from "../static/js/codeplug/fields.js";
-import { RDT_MD380 } from "../static/js/codeplug/stock_tyt.js";
-import { DM32_STOCK } from "../static/js/codeplug/stock_baofeng.js";
+import { STOCK, RDT_HEADER } from "../static/js/codeplug/stock_tyt.js";
 import { CpsSerial } from "../static/js/codeplug/transport.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { openFile, saveBytes, tftpBytes } from "../static/js/editor/files.js";
@@ -125,7 +123,7 @@ function build(names, general = { dmrId: 4600001, radioName: "BD1ABC" }) {
 }
 const namesOf = (m) => ["channels", "contacts", "rxLists", "zones"].map((t) => m[t].map((x) => x.name));
 const backup = (data, kind = "rfoundry") => makeBundle(
-	{ radio: { board: "dm1701", name: "Baofeng DM-1701" }, firmware_now: { kind }, firmware_before: { kind: "rfoundry" } },
+	{ radio: { board: "r1", name: "Radio 1" }, firmware_now: { kind }, firmware_before: { kind: "rfoundry" } },
 	[{ file: "spi-flash.bin", what: "spi-flash", addr: 0, data, complete: true }]);
 
 for (const [what, names] of [["Chinese names", CHINESE], ["the font's glyphs and Latin-1", GLYPHS], ["ASCII names", ["Beijing", "Shanghai"]]]) {
@@ -166,14 +164,14 @@ test("the radio name's field follows the same rule, in 8 bytes", () => {
 	assert.deepEqual(evidence([...ascii("ABCDEF"), 0xE4, 0x90]), { good: all.good - 1, bad: 1 });
 });
 
-const RADIOS = [{ id: "dm32", codeplug: { base: 0x700000, end: 0xF00000, names: ["DM-32UV", "dm32"] } }];
+const RADIOS = [{ id: "r1", codeplug: { base: 0x700000, end: 0xF00000, names: ["Radio 1", "r1"] } }];
 
 test("writeConverted: asks before it replaces a codeplug with Chinese names, and counts one it wrote", async () => {
 	const mine = encode(build(CHINESE));
 	const image = encode(build(["臺灣轉發"]));
 	const conv = { image, counts: { channels: 1, contacts: 1, rxLists: 1, zones: 1 }, notes: [] };
 	const install = async (answer) => {
-		const radio = new FakeCpsRadio({ board: "DM-32UV", base: 0x700000, end: 0xF00000, image: mine.bytes, cable: true });
+		const radio = new FakeCpsRadio({ board: "Radio 1", base: 0x700000, end: 0xF00000, image: mine.bytes, cable: true });
 		const asked = [];
 		const r = await writeConverted(new CpsSerial(radio.stream(), { cable: true }), RADIOS, conv, { ask: async (now) => (asked.push(now.channels), answer) });
 		return { asked, r, writes: radio.writes.length };
@@ -196,6 +194,9 @@ test("a codeplug with Chinese names wins over the stock bytes it hasn't overwrit
 
 // --- Other layouts stay what they are ---
 
+// The two TYT families: one whose tables reach past RadioFoundry's codeplug span, and the 256 KB one
+const WIDE = Object.keys(STOCK).find((k) => STOCK[k].size > CODEPLUG_SPAN);
+const SMALL = Object.keys(STOCK).find((k) => STOCK[k].size === 0x40000);
 const STOCK_NAMES = ["北京中继", "臺灣轉發", "Köln Süd", "Café à la", "Repeater", "…→…"];
 
 // Every channel, contact, list and zone of a stock TYT codeplug in use
@@ -210,35 +211,15 @@ function fullStock(format, size) {
 }
 
 test("classify: stock TYT codeplugs with every record in use and UTF-16 names of any script", () => {
-	assert.equal(classify(fullStock("tyt-uv380", 0x1000000)).layout, "tyt-uv380");
-	const md = fullStock("tyt-md380");
-	assert.equal(classify(md).layout, "tyt-md380");
+	assert.equal(classify(fullStock(WIDE, 0x1000000)).layout, WIDE);
+	const md = fullStock(SMALL);
+	assert.equal(classify(md).layout, SMALL);
 	const dump = new Uint8Array(0x1000000).fill(0xFF);
 	dump.set(md);
-	assert.equal(classify(dump).layout, "tyt-md380");
-	const rdt = new Uint8Array(RDT_MD380);
-	rdt.set(md, 549);
-	assert.equal(classify(rdt).layout, "tyt-md380");
-});
-
-test("classify: a stock DM-32UV codeplug with every channel of its first block in use", () => {
-	const b = new Uint8Array(0xC9000).fill(0xFF);
-	const page = (at, id) => {
-		const p = b.subarray(at, at + 0x1000);
-		p.fill(0);
-		p[0xFFF] = id;
-		return p;
-	};
-	const ch = page(0x2000, 0x12);
-	page(0x3000, 0x42);
-	ch[0] = 84;
-	for (let i = 0; i < 84; i++) {
-		const r = 0x10 + 0x30 * i;
-		ch.set(ascii(`Ch ${i + 1}`), r);
-		putFreq(ch, r + 0x10, 446000000 + 12500 * i);
-		putFreq(ch, r + 0x14, 446000000 + 12500 * i);
-	}
-	assert.equal(classify(b).layout, DM32_STOCK);
+	assert.equal(classify(dump).layout, SMALL);
+	const rdt = new Uint8Array(RDT_HEADER + STOCK[SMALL].size + 16);	// a CPS file: its header, the codeplug, its end
+	rdt.set(md, RDT_HEADER);
+	assert.equal(classify(rdt).layout, SMALL);
 });
 
 test("classify: back on stock, the stock codeplug wins over leftover records with Chinese names", () => {
@@ -246,14 +227,14 @@ test("classify: back on stock, the stock codeplug wins over leftover records wit
 	Object.assign(m.general, { dmrId: 4600001, radioName: "BD1ABC" });
 	for (let n = 1; n <= 140; n++) m.channels.push(newChannel({ number: n, name: `中继${n}` }));
 	const back = encode(m).bytes.slice(0, CODEPLUG_SPAN);
-	const md = new Stock("tyt-md380");
+	const md = new Stock(SMALL);
 	md.general({ name: "北京", id: 4600001 });
 	md.channel(1, { name: "北京中继", mode: "fm", rx: 146520000 });
 	back.fill(0xFF, 0, 0x2000);
 	back.set(md.b.subarray(0x2000), 0x2000);
 	const ev = openfwEvidence(back);
 	assert.ok(ev.good > 0 && ev.bad * 4 <= ev.good, "the leftover records count as good");
-	assert.equal(classify(back).layout, "tyt-md380");
+	assert.equal(classify(back).layout, SMALL);
 });
 
 test("classify: a blank codeplug stays blank, and invalid names stay unknown", () => {
