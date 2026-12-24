@@ -76,13 +76,13 @@ typedef struct {
 typedef struct {
 	uint32_t rx_in;		// frames the engine handed in
 	uint32_t rx_frames;	// good frames decoded and played
-	uint32_t rx_bad;	// frames the FEC could not trust (played as concealment)
+	uint32_t rx_bad;	// frames the FEC could not trust (played as concealment). 2400 mode: counted as they play
 	uint32_t rx_concealed;	// blocks the decoder filled from a bad or missing frame (repeat, then mute)
 	uint32_t rx_calls;	// calls that started playing
 	uint32_t rx_underruns;	// blocks with nothing queued during a call
 	uint32_t rx_underrun_at;	// frames the call had played at its latest underrun
 	uint32_t rx_overflows;	// frames dropped, queue full
-	uint32_t rx_bit_errors;	// bits corrected by the FEC in good frames
+	uint32_t rx_bit_errors;	// bits corrected by the FEC in good frames (2400 mode: a second word past correcting is 4)
 	uint32_t rx_queue_max;	// most frames queued at once (of IMBE_VOICE_QUEUE)
 	uint32_t rx_peak;	// largest decoded sample (absolute) in the latest call that played
 	uint32_t tx_frames;	// frames handed to the engine for transmission

@@ -101,6 +101,14 @@ static void testDecode(void)
 			for (int j = 0; j < IMBE_BYTES; j++)
 				bad[j] = (uint8_t)(rand() >> 4);
 			imbeVoiceRxFrame(bad, 0);
+		} else if (i >= 30 && i < 38) {
+			// One bit wrong in each, across the frame: those in a Golay word are corrected and counted
+			uint8_t one[IMBE_BYTES];
+			int bit = (i - 30) * 9;
+
+			memcpy(one, frames[i], IMBE_BYTES);
+			one[bit / 8] ^= (uint8_t)(0x80u >> (bit % 8));
+			imbeVoiceRxFrame(one, 0);
 		} else if (i != 25) {	// (25 never comes: an underrun)
 			imbeVoiceRxFrame(frames[i], 0);
 		}
@@ -122,6 +130,10 @@ static void testDecode(void)
 	imbeVoiceGetStats(&s);
 	CHECK(s.rx_in == N - 1, "%d frames handed in, counted %u", N - 1, (unsigned)s.rx_in);
 	CHECK(s.rx_calls == 1, "one call played, counted %u", (unsigned)s.rx_calls);
+	// The codec's FEC result reaches the counters: the noise frame is bad, the single bits are corrected (47 of the
+	// 72 bits are in a Golay word), a frame that never came is neither
+	CHECK(s.rx_bad == 1 && s.rx_bit_errors >= 3 && s.rx_bit_errors <= 8, "FEC counters: %u bad, %u bits corrected",
+	      (unsigned)s.rx_bad, (unsigned)s.rx_bit_errors);
 	CHECK(loud_blocks >= N - 12, "the tone comes back as audio: %d loud blocks of %d", loud_blocks, N);
 	CHECK(s.rx_concealed >= 1, "the bad or missing frames were concealed: %u", (unsigned)s.rx_concealed);
 	CHECK(s.rx_frames >= (uint32_t)(N - 6), "good frames played: %u", (unsigned)s.rx_frames);

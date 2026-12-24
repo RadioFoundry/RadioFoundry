@@ -98,8 +98,21 @@ static void codec_dec_init(void)
 static int codec_dec(const imbe_voice_entry_t *e, int16_t *spk)
 {
 #if CONFIG_MBE2400
-	if (half)
-		return mbe2400_dec_frame(&dec24, e != NULL ? e->imbe : NULL, NULL, spk);
+	if (half) {
+		// The frame's FEC is the codec's here, so its result is counted here and not in imbeVoiceRxFrame: one
+		// writer for each counter
+		uint8_t errs;
+		int run = mbe2400_dec_frame(&dec24, e != NULL ? e->imbe : NULL, &errs, spk);
+
+		if (e != NULL) {
+			if (MBE2400_ERRS_BAD(errs)) {
+				stats.rx_bad++;
+			} else {
+				stats.rx_bit_errors += (uint32_t)MBE2400_ERRS_C0(errs) + MBE2400_ERRS_C1(errs);
+			}
+		}
+		return run;
+	}
 #endif
 #if CONFIG_IMBE_FULL
 	return e != NULL ? imbe_dec_frame(&dec, e->imbe, e->errs, spk) : imbe_dec_frame(&dec, imbe_silence, IMBE_ERRS_LOST, spk);
@@ -167,7 +180,9 @@ void imbeVoiceRxFrame(const uint8_t imbe[IMBE_BYTES], uint8_t errs)
 		imbeVoiceRxStart();	// frames with no call open: a new call
 	}
 	stats.rx_in++;
-	if (IMBE_ERRS_REPEAT(errs)) {
+	if (half) {
+		// errs is not used: the audio callback counts what the codec's FEC finds (codec_dec)
+	} else if (IMBE_ERRS_REPEAT(errs)) {
 		stats.rx_bad++;
 	} else {
 		stats.rx_bit_errors += IMBE_ERRS_TOTAL(errs);
