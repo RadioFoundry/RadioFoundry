@@ -139,12 +139,7 @@ function db() {
 		req.onupgradeneeded = () => {
 			for (const name of [STORE, RADIOS]) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
 		};
-		// blocked by an older page's connection: wait for it (a draft not read yet must never be written over)
-		req.onsuccess = () => {
-			const d = req.result;
-			d.onversionchange = () => d.close();	// a newer page in another tab may upgrade the store
-			resolve(d);
-		};
+		req.onsuccess = () => resolve(req.result);
 		req.onerror = () => reject(req.error);
 	});
 }
@@ -156,8 +151,7 @@ async function tx(mode, fn, store = STORE) {
 		const req = fn(t.objectStore(store));
 		t.oncomplete = () => resolve(req?.result);
 		t.onerror = () => reject(t.error);
-		t.onabort = () => reject(t.error);	// a full store aborts with no error event
-	}).finally(() => d.close());
+	});
 }
 
 export async function saveDraft(draft) {

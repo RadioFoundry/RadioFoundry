@@ -1066,7 +1066,7 @@ test("changed runs stay inside their ranges and sectors", () => {
 	assert.ok(writeRanges().every(([x, y]) => y <= 0x604B || x >= 0x6060));
 });
 
-import { tftpBytes, datedName, saveDraft } from "../static/js/editor/files.js";
+import { tftpBytes, datedName } from "../static/js/editor/files.js";
 import { TFTP_SIZE } from "../static/js/codeplug/image.js";
 
 test("saved files are named after the codeplug with the local date and time, replacing a date already there", () => {
@@ -1183,29 +1183,4 @@ test("LZ4 with a dictionary: a patch decodes against the old block, and a plain 
 	assert.deepEqual(decodeBlock(patch, 4096, old), b);
 	assert.deepEqual(decodeBlock(plain, 4096), b);
 	assert.throws(() => decodeBlock(patch, 4096), /corrupt/);		// it needs the dictionary
-});
-
-// A draft save the browser aborts (a full store aborts with no error event) still ends, and every connection is closed
-// after its transaction and gives way to a newer page's upgrade, so this page never blocks one
-test("a draft save that the browser aborts still ends, and its connection closes", async () => {
-	const settles = (p) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), 500))]);
-	let closed = 0;
-	const conn = (end) => ({ close: () => closed++, createObjectStore() {}, transaction() {
-		const t = { error: new Error("QuotaExceededError"), objectStore: () => ({ put: () => ({}) }) };
-		queueMicrotask(() => t[end]?.());
-		return t;
-	} });
-	const opening = (d) => ({ open() { const r = {}; queueMicrotask(() => { r.result = d; r.onsuccess(); }); return r; } });
-	try {
-		globalThis.indexedDB = opening(conn("onabort"));
-		assert.ok(await settles(saveDraft({ bytes: new Uint8Array(4) })), "aborted transaction");
-		assert.equal(closed, 1, "closed after the abort");
-		const ok = conn("oncomplete");
-		globalThis.indexedDB = opening(ok);
-		await saveDraft({ bytes: new Uint8Array(4) });
-		assert.equal(closed, 2, "closed after the save");
-		assert.equal(typeof ok.onversionchange, "function");
-	} finally {
-		delete globalThis.indexedDB;
-	}
 });
