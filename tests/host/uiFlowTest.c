@@ -1283,6 +1283,11 @@ static const flow_t flows[] = {
 	// No module letter: the radio would refuse it, so the page asks again and announces no command
 	{ "D link typed without its module", "dstarch", "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 ok",
 	  "toast=Type_the_reflector hides=Link:_press_PTT", 16, false },
+	// A digit too many: the request carries seven characters, so the module letter is cut and the radio would refuse
+	// "REF0301". The page asks by the radio core's own rule (radio_dstar_link_ok), which a last-letter test would pass
+	{ "D link typed with a digit too many", "dstarch",
+	  "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 long:1 2 2 2 ok",
+	  "screen=dstar toast=Type_the_reflector hides=Link:_press_PTT", 20, false },
 	// #1545: no squelch to open on D-STAR either: tile 5 and a Monitor toggle key say so, the held key doesn't show RX
 	{ "D monitor latch is FM only", "dstarch", "quick 5", "monitor=0 toast=FM_only:_this_is_D-STAR", 2, false },
 	{ "D a key set to monitor toggle", "dstarch", "monkey", "monitor=0 toast=FM_only:_this_is_D-STAR", 1, false },

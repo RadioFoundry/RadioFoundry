@@ -553,8 +553,8 @@ radioCoreTestAir: $(RCAIR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/
 # board.air, the voice goes through the PCM voice path on the 2400 bit/s codec (no full-rate codec linked), in the memory
 # the vocoder lends. And with every other air mode beside it, no lending vocoder for P25
 TESTS   += radioCoreTestDstar radioCoreTestAirDstar
-DSTARRC := $(CORE)/radio/radio_dstar.c $(CORE)/dstar/dstar_engine.c $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_fec.c \
-           $(CORE)/dstar/dstar_codeplug.c
+DSTARRC := $(CORE)/radio/radio_dstar.c $(CORE)/radio/radio_dstar_ur.c $(CORE)/dstar/dstar_engine.c \
+           $(CORE)/dstar/dstar_frame.c $(CORE)/dstar/dstar_fec.c $(CORE)/dstar/dstar_codeplug.c
 RCDSTAR := $(RCORE) $(DSTARRC) $(CORE)/radio/radio_air_mem.c $(CORE)/radio/radio_air_voice.c $(CORE)/air/air_voice.c \
            $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/imbe/imbeVoice.c $(CORE)/radio/radio_imbe.c \
            $(MBECORE) $(MBE2400) $(CORE)/hostlink/build_info.c
@@ -1080,7 +1080,7 @@ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/
 # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
 # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
 # (ui_svc_stub.c) give way to the simulator's.
-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_dstar.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_bt.c $(CORE)/bt/bt_kind.c $(CORE)/radio/tones.c \
+UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_rooms.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_dstar.c $(CORE)/radio/radio_dstar_ur.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_bt.c $(CORE)/bt/bt_kind.c $(CORE)/radio/tones.c \
            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
            $(CORE)/radio/radio_bcast.c $(CORE)/support/sha256.c $(CORE)/support/image_hash.c \
            $(CORE)/support/support_info.c sim/ui_sim.c sim/ui_png.c

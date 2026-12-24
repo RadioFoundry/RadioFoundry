@@ -1003,15 +1003,7 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 #if CONFIG_DSTAR
 static bool dstar_radio;	// below: the "dstar" token
 bool radio_dstar_fits(void) { return dstar_radio; }
-// The radio core's rule in short (radio_dstar.c link_ur, tested in radioCoreTest): the text ends in a module letter
-bool radio_dstar_link_ok(const char *text)
-{
-	size_t n = strlen(text);
-
-	while (n > 0 && text[n - 1] == ' ')
-		n--;
-	return n >= 2 && ((text[n - 1] | 0x20) >= 'a' && (text[n - 1] | 0x20) <= 'z');
-}
+// The link rule and the request's packing are the radio core's own (radio_dstar_ur.c, linked)
 // A stored D-STAR channel's routing (dstar_codeplug.c): CQCQCQ direct, unless the editor saved a block
 bool dstar_chan_load(uint16_t number, const channel_t *ch, dstar_chan_t *out)
 {
@@ -2102,29 +2094,24 @@ static void sim_dstar_channel(void)
 void radio_req_dstar_ur(uint8_t mode, const char *ref)
 {
 	radio_dstar_view_t *d = &view.dstar;
+	char link[RADIO_DSTAR_CALL + 1];
 
 	if (view.ch.mode != RADIO_MODE_DSTAR || (mode == RDSTAR_UR_REPLY && sim_heard.my[0] == '\0'))
 		return;
+	if (mode == RDSTAR_UR_LINK) {
+		// As the request carries the text and the radio task takes it (radio_task.c, radio_sm.c): refused, nothing
+		// changes
+		char text[RADIO_DSTAR_CALL + 1];
+
+		radio_dstar_ur_unpack(radio_dstar_ur_pack(mode, ref), text);
+		if (!radio_dstar_link_ur(link, text))
+			return;
+		link[RADIO_DSTAR_CALL] = '\0';
+	}
 	d->ur_mode = mode;
 	switch (mode) {
 	case RDSTAR_UR_REPLY: snprintf(sim_sends.ur, sizeof sim_sends.ur, "%s", sim_heard.my); break;
-	case RDSTAR_UR_LINK: {
-		// "REF030C": the reflector in the first six places, its module in the seventh, then the L. As the request
-		// carries it (radio_task.c): without its spaces, the first seven characters left
-		char r[8] = "       ", t[8];
-		size_t n = 0;
-
-		for (size_t i = 0; ref != NULL && ref[i] != '\0' && n < 7; i++) {
-			if (ref[i] != ' ')
-				t[n++] = ref[i];
-		}
-		if (n >= 2) {
-			memcpy(r, t, n - 1u);
-			r[6] = t[n - 1u];
-		}
-		snprintf(sim_sends.ur, sizeof sim_sends.ur, "%.7sL", r);
-		break;
-	}
+	case RDSTAR_UR_LINK: snprintf(sim_sends.ur, sizeof sim_sends.ur, "%s", link); break;
 	case RDSTAR_UR_UNLINK: strcpy(sim_sends.ur, "       U"); break;
 	case RDSTAR_UR_ECHO: strcpy(sim_sends.ur, "       E"); break;
 	case RDSTAR_UR_INFO: strcpy(sim_sends.ur, "       I"); break;

@@ -71,7 +71,7 @@ whose spaces carry meaning must not be trimmed on the way in (`modefields.js`, a
 Symptom (field report): linking `REF1C` did nothing. Cause: padded with spaces it becomes `REF1  CL`, which names a
 reflector called REF1. Reflectors are named with three letters and three digits. Rule: `RDSTAR_UR_LINK` fills a name of
 three letters and one or two digits out to three digits (`REF001CL`), and takes the closing `L`, lower case and a space
-before the module as typed. Any other name goes as typed (`link_ur`, `dstar.md` 6).
+before the module as typed. Any other name goes as typed (`radio_dstar_link_ur`, `dstar.md` 6).
 
 **18.10 One FCS for AX.25 and the D-STAR header.**
 Cause: the standard gives the header's CRC as CRC-CCITT with its polynomial and nothing else. It is the ISO 3309 /

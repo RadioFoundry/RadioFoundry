@@ -26,6 +26,7 @@ Code:
 | `core/dstar/dstar_voice.h` | The voice frame's size and the silence frame |
 | `core/dstar/dstar_codeplug.c` | The channel kind and the station record ([dstar-codeplug.md](dstar-codeplug.md)) |
 | `core/radio/radio_dstar.c` | The radio core's side: the voice path, the routing, UR, the view and the counters |
+| `core/radio/radio_dstar_ur.c` | The link command from a reflector and module as typed, and a UR request's text in its two words: no state, so the UI's host simulator links it and asks by the same rule |
 
 State:
 

@@ -116,6 +116,9 @@ bool radio_dstar_poll(radio_dstar_view_t *v);
 // closing L, lower case, a short reflector number all taken). False: not a name and a module letter, or no caller to
 // reply to; nothing changed
 bool radio_dstar_ur(uint8_t mode, const char *text);
+// The link command for a reflector and module as typed, the eight bytes a gateway compares ("REF030CL"); the rule is
+// at its definition (radio_dstar_ur.c). False when text isn't a name and a module. Any task: it keeps nothing
+bool radio_dstar_link_ur(char out[RADIO_DSTAR_CALL], const char *text);
 // The text of a UR or routing request as its two words carry it (radio_req_dstar_ur), seven bits a character.
 // A reflector's name and module typed with spaces between ("REF030 C") go without them, seven characters (the closing
 // L is put on by radio_dstar_ur); a routing field goes as typed, its spaces count. A link command typed whole, eight
