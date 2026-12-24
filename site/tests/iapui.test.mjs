@@ -386,6 +386,7 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	for (let k = 0; k < 20 && !find(box, "Continue"); k++) await sleep(50);
 	await sleep(500);
 	assert.match(box.textContent, /cable was disconnected/);
+	assert.match(box.textContent, /no port chosen/, "why the cable didn't open");
 	assert.doesNotMatch(box.textContent, /did not enter update mode/);
 	away = 400000;
 	find(box, "Continue").click();
@@ -395,6 +396,41 @@ test("both receivers: a cable plugged back in after a long time away still gets 
 	// the wait goes on: with the radio still off, the hint about silence comes after its own delay
 	for (let k = 0; k < 120 && !/has not answered/.test(box.textContent); k++) await sleep(100);
 	assert.match(box.textContent, /has not answered/);
+	box.isConnected = false;
+	await sleep(600);
+});
+
+// The time the user spends on the question of which receiver's update mode the radio is in is not silence on the cable
+test("both receivers: after the receiver question, the silence hint waits its full delay again", { timeout: 40000 }, async (t) => {
+	const two = json("radios.json").radios.find((x) => x.flash?.second && C.boards[x.flash.board]);
+	const sim = await c7000Simulation(C, two.id, 7000, two);
+	const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 200, romWindow: 50, bootTime: 50, ...fakeC7000Options(two, json("flash-boards.json")) });
+	t.after(() => r.stop());
+	const realNow = Date.now;
+	let away = 0;
+	Date.now = () => realNow() + away;
+	t.after(() => { Date.now = realNow; });
+	r.powerOn({ keys: true });
+	await sleep(100);
+	const { state, routes } = route(two, { cableBanner: () => null });
+	state.c7.stream = r.stream;
+	const image = Uint8Array.from({ length: 4096 }, (_, i) => (i * 7 + 1) & 0xFF);
+	state.firmware = { image, source: "a build", manifest: {}, second: { image } };
+	state.c7.decision = { mode: "none" };
+	const box = routes.iapBothView();
+	box.isConnected = true;
+	const find = (el, label) => (el.tagName === "BUTTON" && el.textContent === label ? el : el.children?.map((c) => (c instanceof El ? find(c, label) : null)).find(Boolean));
+	find(box, "Install").click();
+	await sleep(0);
+	answer("Install Anyway");
+	const yes = /gd88/.test(two.id) ? "The Top Line Shows IAP_A" : "The Radio Is in Receiver A's Update Mode";
+	for (let k = 0; k < 100 && !find(box, yes); k++) await sleep(100);
+	assert.ok(find(box, yes), "the receiver question");
+	away = 20000;	// the user reads the radio's screen
+	r.powerOff();
+	find(box, yes).click();
+	await sleep(3000);
+	assert.doesNotMatch(box.textContent, /has not answered/);
 	box.isConnected = false;
 	await sleep(600);
 });

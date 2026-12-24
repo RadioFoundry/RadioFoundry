@@ -543,6 +543,7 @@ export function makeStockRoutes(host) {
 				// unread: update mode answered this many times in a row, but no read of its pages arrived whole (the cable);
 				// missed: then this many asks in a row without update mode
 				let unread = 0, missed = 0;
+				let reopenError = null;	// why the cable didn't open again, shown with the next unplugged notice
 				// nothing sent until the user selects Continue (or stops); the wait starts again after it
 				const pause = async (key) => {
 					await new Promise((resolve) => {
@@ -558,24 +559,32 @@ export function makeStockRoutes(host) {
 				for (;;) {
 					if (stop.signal.aborted) throw new Error("stopped");
 					if (Date.now() > until) throw new Error(t(unread >= UNREAD_HINT ? "flash.both.unreadable" : "flash.iap.no_update_mode"));
-					if (!usable(c.stream)) {
-						// pulled out, or a reopen that failed: only the user's click may open the port again
+					if (!c.stream || c.stream.lost) {
+						// pulled out, or dropped by a reopen that failed: only the user's click may open the port again
+						const why = reopenError;
+						reopenError = null;
+						let done;
 						await new Promise((resolve) => {
-							say("flash.both.unplugged", h("div", { class: "actions" }, button(t("flash.both.continue"), resolve, { primary: true })), false);
+							done = resolve;
 							stop.signal.addEventListener("abort", resolve, { once: true });
+							const next = h("div", { class: "actions" }, button(t("flash.both.continue"), resolve, { primary: true }));
+							say("flash.both.unplugged", why ? h("div", {}, why, next) : next, false);
 						});
+						stop.signal.removeEventListener("abort", done);
 						if (stop.signal.aborted) throw new Error("stopped");
 						until = Date.now() + LISTEN_MS;	// the time away waiting for Continue doesn't count
 						try {
 							loader = new Iap(await cable(), { log: (l) => c.log.add(l), bl2: p.bl2, protect: C().boards[p.board].protect });
 							loader.onTune = tuningIn(status);
 							said = undefined;	// the plain wait drawn again, in place of the unplugged notice
+							until = Date.now() + LISTEN_MS;	// nor the time in the port chooser
 							quietSince = Date.now();
 							unread = missed = 0;	// another cable, maybe
 							say(null);
 						} catch (e) {
 							diag.note("update mode wait: cable not opened", { error: ctx.errorText(e) });
 							said = null;
+							if (e?.name !== "NotFoundError") reopenError = errorNotice(ctx.errorText(e));	// a cancelled chooser needs no word
 						}
 						continue;
 					}
@@ -584,7 +593,7 @@ export function makeStockRoutes(host) {
 						um = await loader.probe(1500, 0, { hunt: true });
 					} catch (e) {
 						// a port whose device went away refuses writes before its reading ends (link.js SerialStream)
-						if (e?.name !== "NetworkError" && !c.stream?.lost) throw e;
+						if (e?.name !== "NetworkError" && c.stream && !c.stream.lost) throw e;
 						if (c.stream) c.stream.lost = true;
 						continue;
 					}
