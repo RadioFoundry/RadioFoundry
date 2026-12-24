@@ -151,11 +151,19 @@ static const flow_t flows[] = {
 	  "screen=home shows=COUNTY_NXDN shows=ENC shows=ID_1234 shows=TG_7 hides=Encrypted:_not_played", 0, false },
 	{ "NXDN home: scrambled call without a matching key", "dlmode:nxdn", "nxdnrx:1234,7,e",
 	  "screen=home shows=Encrypted:_not_played hides=ID_1234", 0, false },
+	{ "NXDN channel: monitor latch is FM only", "dlmode:nxdn", "quick 5", "monitor=0 toast=FM_only:_this_is_NXDN", 2, false },
+	{ "NXDN channel: monitor held isn't RX", "dlmode:nxdn", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
 	{ "NXDN channel: bandwidth is FM only", "dlmode:nxdn", "quick 8", "mode=nxdn toast=FM_only:_this_is_NXDN", 2, false },
 #endif
+	// #1545: no squelch to open on P25: tile 5 and a Monitor toggle key say so, and the held key doesn't show RX
+	{ "P25 channel: monitor latch is FM only", "dlmode:p25", "quick 5", "monitor=0 toast=FM_only:_this_is_a_P25_channel", 2, false },
+	{ "P25 channel: a key set to monitor toggle", "dlmode:p25", "monkey", "monitor=0 toast=FM_only:_this_is_a_P25_channel", 1, false },
+	{ "P25 channel: monitor held isn't RX", "dlmode:p25", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
 	{ "P25 channel: bandwidth is FM only", "dlmode:p25", "quick 8", "mode=p25 toast=FM_only:_this_is_a_P25_channel",
 	  2, false },
 #if CONFIG_YSF
+	{ "YSF channel: a key set to monitor toggle", "dlmode:ysf", "monkey", "monitor=0 toast=FM_only:_this_is_YSF", 1, false },
+	{ "YSF channel: monitor held isn't RX", "dlmode:ysf", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
 	// YSF: the power, the DG-ID heard and our radio ID in the chips, the DG-ID PTT sends on the talk line; a call names
 	// its caller by callsign
 	{ "YSF channel shows its mode", "dlmode:ysf", "", "mode=ysf screen=home shows=YSF shows=TX_DG_00_DN shows=RX_DG_00 hides=K7Q2Z hides=No_tone hides=SQ5", 0, false },
