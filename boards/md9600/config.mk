@@ -67,7 +67,12 @@ BOARD_REQUIRED := FM
 # Supported, but the maximal configuration leaves PPP off: it stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter. The all-feature image exceeds app FLASH with satellite tracking
 # enabled, so only the maximal build turns it off; the default build keeps it on.
-MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_PT LANG_DEFAULT_PT LANG_ZH
+MAXIMAL_SKIP := NET_PPP LANG_ES LANG_IT LANG_FR LANG_PT LANG_DEFAULT_PT LANG_ZH DSTAR
+# D-STAR (CONFIG_DSTAR, off by default everywhere, about 23 KB here) is written for this radio, but beside the default
+# features it leaves about 1 KB of the app region: a build that wants it leaves YSF out (about 27 KB left),
+#
+#	make BOARD=md9600 CONFIG_DSTAR=y CONFIG_YSF=n
+#
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n
 # English only (the owner's choice, 2026-11-03)
 CONFIG_LANG_ES ?= n
