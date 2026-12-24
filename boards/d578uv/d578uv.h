@@ -121,6 +121,10 @@ void d578uv_rx_raw(uint16_t *rssi, uint16_t *noise, bool *signal);
 #ifndef D578UV_RF_WX
 #define D578UV_RF_WX		0
 #endif
+// The radio's processor is the AT32F43x (the d578uva board.mk), whatever RF drivers are built
+#ifndef D578UV_AT32
+#define D578UV_AT32		0
+#endif
 #if D578UV_RF_WX
 #define D578UV_CHIP_NONE	0u	// nothing answered
 #define D578UV_CHIP_QA		1u
@@ -132,6 +136,11 @@ uint8_t d578uv_chip_kind(uint8_t chip);	// chip 0..3, as the probe found it (D57
 void d578uv_mic_led(uint8_t which, bool on);
 void d578uv_status_led(uint8_t which, bool on);	// the face's status LED (radio_d578uv.c)
 void d578uv_side_b_state(bool *busy, bool *audio);
+// The model's name as the update mode gives it ("" when none was found) and a side's first IF (radio_d578uv.c), for the
+// diagnostics and the support info; the line both show: "578UV2A IF 49.95/46.35"
+const char *d578uv_model_name(void);
+uint32_t d578uv_if_hz(uint8_t side);
+void d578uv_model_line(char *buf, uint8_t len);
 // Diagnostics page lines (diag_d578uv.c)
 bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len);
 // The band split: the UHF path from here up

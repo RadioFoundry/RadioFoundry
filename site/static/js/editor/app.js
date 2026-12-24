@@ -8,7 +8,7 @@ import { h, t, ROOT, HOME, API, button, notice, download, progressBar, num as fm
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
+import { decode, encode, empty, remove, moveTo, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepIdentity, identityDiffers, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
@@ -229,6 +229,7 @@ function tableActions(tab, g) {
 		button(t("editor.delete"), () => del(tab, g), { disabled: !g.targets().length, danger: true }),
 		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !g.targets().length, quiet: true }),
 		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !g.targets().length, quiet: true }),
+		button(t("editor.move_to"), () => moveToDialog(tab, g), { disabled: !g.targets().length, quiet: true }),
 	].filter(Boolean);
 	if (numbered) out.push(button(t("editor.renumber"), () => renumber(tab), { quiet: true }));
 	out.push(...extensions.tableActions(tab, api()));
@@ -311,6 +312,36 @@ function move(tab, g, d) {
 	});
 	g.sort = null;
 	g.render();
+}
+
+// The targets to a number (a zone has none: its place in the list), as one block and one undo step
+function moveToDialog(tab, g) {
+	const items = g.targets(), list = S.model[tab], zones = tab === "zones";
+	const places = zones ? list.map((_, i) => i + 1) : list.map((r) => r.number);
+	const max = Math.max(...places);
+	const input = h("input", { type: "number", min: "1", max: String(max), value: String(Math.min(...items.map((r) => places[list.indexOf(r)]))) });
+	const errs = h("p", { class: "notice bad", hidden: true });
+	const go = (close) => {
+		const at = Number(input.value);
+		if (!Number.isInteger(at) || at < 1 || at > max) {
+			errs.textContent = t("editor.err.range", { min: 1, max });
+			errs.hidden = false;
+			return;
+		}
+		close();
+		change(t("editor.undo.move"), () => moveTo(S.model, tab, items, at));
+		g.sort = null;
+		g.render();
+		g.focusRow(items[0]);
+	};
+	const d = dialog(t("editor.move_to"), [h("label", {}, t(zones ? "editor.move_to_place" : "editor.move_to_number"), " ", input),
+		h("p", { class: "small muted" }, t("editor.move_to_help")), errs], t("editor.undo.move"), go);
+	input.addEventListener("keydown", (e) => {
+		if (e.key !== "Enter") return;
+		e.preventDefault();
+		go(() => d.close());
+	});
+	input.select();
 }
 
 function renumber(tab) {
