@@ -33,6 +33,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+#include "app/rtos_static.h"
 
 // Frequency plan (hardware-md380.md 5.3, all ?)
 #ifndef MD380_TCXO_HZ
@@ -837,9 +838,9 @@ void md380_speaker_pcm(bool on)
 static void init(void)
 {
 	if (speaker_lock == NULL) {
-		speaker_lock = xSemaphoreCreateMutex();
+		speaker_lock = RTOS_MUTEX();
 #ifdef MD380_I2S_PROBE
-		xTaskCreate(i2s_probe_task, "i2sp", 256, NULL, 1, NULL);
+		RTOS_TASK(i2s_probe_task, "i2sp", 256, NULL, 1, NULL);
 #endif
 	}
 	stm32_pin_in(PIN_PORT(PIN_C5000_MISO), PIN_MASK(PIN_C5000_MISO), GPIO_PULLUP);

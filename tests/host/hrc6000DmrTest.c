@@ -252,7 +252,7 @@ static void test_chip_sequences(void)
 }
 
 // Mic gain with the user's offset (hrc6000_mic_gain, radio-features.md 3.6): 3 dB a step, rounded, kept in 0..15
-// (above 15 the register's BL2 stays at -12 dB and the steps start again), and the code where FM TX and DMR
+// (above 15 the register's first stage stays at -12 dB and the steps start again), and the code where FM TX and DMR
 // entry write it
 static void test_mic_gain(void)
 {
