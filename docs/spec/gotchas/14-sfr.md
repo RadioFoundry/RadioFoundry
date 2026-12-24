@@ -116,7 +116,7 @@ decoded. The driver gave the flag to the chip slot of the last voice burst only.
 on both slots in turn, so the flag was always on the other slot, and every burst read the same stale bytes: the
 listener played the call's first decoded burst over and over while every counter looked clean (frames, bursts, no
 loss). That is the hand test (an HR_C7000 repeater and two users, 1 clean call of about
-30). Rule: each chip slot with a voice header or voice burst in the last 390 ms gets the flag; a terminator clears its
+30). Rule: each chip slot with a voice header, PI header or voice burst in the last 390 ms gets the flag; a terminator clears its
 own slot (`hrc7000DmrTest` test_rx_sfr_both_copies). The frame counters can't show this: an HIL check has to look at
 the payloads (or the audio) the listener plays.
 

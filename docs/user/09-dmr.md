@@ -344,10 +344,10 @@ For a couple of seconds after power-up, PTT on an AES channel shows "AES: saving
 where its encryption sequence stands, so it never reuses one after a restart. Press PTT again.
 
 Two radios running RadioFoundry always understand each other. Radios of other makes also need the key's number repeated
-during the call. RadioFoundry sends it on every radio, but this hasn't been confirmed on each model yet. In the
-[Feature matrix](../feature-matrix.md#built-by-default-on-each-radio), the `DMR_AES` row shows ● for the confirmed
+during the call. RadioFoundry repeats the number on every radio, but this hasn't been confirmed on each model yet. In
+the [Feature matrix](../feature-matrix.md#built-by-default-on-each-radio), the `DMR_AES` row shows ● for the confirmed
 models and ◐ for the others. If a radio of another make plays the first moments of your call and then noise, please
-report it.
+report the problem.
 
 What AES does not do:
 
