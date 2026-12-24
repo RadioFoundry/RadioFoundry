@@ -857,6 +857,9 @@ switch.
 
 ### 5.3 Backlight
 
+At start-up the backlight comes on at 50 % with the splash, goes to the brightness set as soon as the settings are
+read, and is the UI task's from its start (`core/app/app.c`).
+
 `radio_backlight_pct(brightness, idle_ms)`: the UI's brightness, dimmed to a fifth (at least 5 %) after
 `backlight_dim_s` without input, off after `backlight_off_s`, capped at 30 % while the battery is low or critical.
 The UI owns the backlight and calls it; the radio core doesn't drive the backlight itself. A board's keypad light

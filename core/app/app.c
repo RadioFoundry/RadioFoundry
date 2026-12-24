@@ -53,6 +53,7 @@
 #include "app/rtos_static.h"
 
 #define START_TASK_PRIORITY	5
+#define START_BACKLIGHT_PCT	50	// until the settings are read: easier on the eyes at night than full
 #define HOUSE_TASK_PRIORITY	(tskIDLE_PRIORITY + 1)	// below the voice tasks: a flash write can keep the CPU for 100 ms
 // words: the radio core's set-up runs here at boot (radio_sm_init, 584 bytes of frame on an HR_C7000 radio, then the APRS
 // identity load or a DMR VFO's contact search down to the flash driver); 512 left that radio 88 bytes (make stack-check).
@@ -127,7 +128,7 @@ static void startup_task(void *arg)
 		power_latch_off(false);
 	}
 	board.display->init();
-	board.display->set_backlight(100);
+	board.display->set_backlight(START_BACKLIGHT_PCT);
 	ui_boot_splash();		// the backlight would show a blank panel until the UI task starts, seconds on some radios
 	board.input->init();
 	power_start_check();		// before the mount, seconds on some radios
@@ -144,6 +145,7 @@ static void startup_task(void *arg)
 #endif
 	settings_init();
 	settings_t *cp = settings_begin();
+	board.display->set_backlight(cp->brightness);	// now, not at the UI task's start: the radio's set-up can take seconds
 	if (written) {
 		cp->cp_flags &= (uint8_t)~SETTINGS_CP_ACCEPTED;	// "Use anyway" was for the codeplug replaced
 	}

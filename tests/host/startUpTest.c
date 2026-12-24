@@ -38,12 +38,15 @@ static void step(step_t s)
 		knob_off = true;
 }
 
+static uint8_t light;	// the backlight, percent
+static settings_t set = { .brightness = 20 };
+
 // The board
 static void display_init(void) { step(DISPLAY); }
 static void input_init(void) { step(INPUT); }
-static bool flash_init(void) { step(MOUNT); return true; }
-static void radio_init(void) { step(RADIO); }
-static void set_backlight(uint8_t pct) { (void)pct; }
+static bool flash_init(void) { step(MOUNT); CHECK(light == 50); return true; }
+static void radio_init(void) { step(RADIO); CHECK(light == set.brightness); }
+static void set_backlight(uint8_t pct) { light = pct; }
 static bool switch_off(void) { return knob_off; }
 static void latch(bool on)
 {
@@ -83,7 +86,6 @@ void radio_core_start(void) { step(CORE); }
 void input_start(void) { step(INPUT_TASK); }
 void ui_start(void) { step(UI); }
 
-static settings_t set;
 settings_t *settings_begin(void) { return &set; }
 void settings_end(uint32_t now_ms) { (void)now_ms; }
 bool settings_flush(void) { dirty = false; return true; }
