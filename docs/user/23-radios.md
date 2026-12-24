@@ -471,8 +471,9 @@ both, including P25 conventional and Phase 1 trunking, NXDN and the IP gateway's
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
-- No overheating warning or switch-off ([Overheating](16-battery-and-power.md#overheating)): the default image has no room
-  for them.
+- No overheating warning or switch-off ([Overheating](16-battery-and-power.md#overheating)) in the default image, which
+  has no room for them. A custom build with M17 voice always has both, because M17 voice runs the processor at twice the
+  speed and makes the processor warmer. M17 voice is untested on this radio.
 - Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
   FM and DMR voice on air are not yet: treat those as untested.
 

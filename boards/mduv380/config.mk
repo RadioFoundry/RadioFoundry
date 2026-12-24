@@ -11,11 +11,16 @@ CONFIG_APRS_IGATE ?= n
 # the maximal image keeps it
 CONFIG_M17_CONTACTS ?= n
 BOARD_DEFAULT_OFF += M17_CONTACTS	# Off by default on this radio (with M17 on) for lack of flash and RAM: M17 stations in the contact list and the Talk to picker built on them. M17 itself stays. Turn it on in a custom build if you need it.
-# The over-temperature monitor (2.2 KB) follows the clock: out of the 72 MHz images, the default and the maximal one, for
-# lack of flash, and in a 144 MHz build, where the processor runs hotter. That build needs something else left out
-# (docs/spec/hardware-mduv380.md 2). Recursive: STM32_SYSCLK_MHZ gets its default later (platform/stm32f4/platform.mk)
+# M17 voice runs the CPU at 144 MHz, as on the DM-1701: the codec's decode doesn't keep up at 72
+# (docs/spec/hardware-dm1701.md 1.2.1). Recursive, so it reads CONFIG_M17_VOICE after config/features.mk sets its
+# default; STM32_SYSCLK_MHZ=72 on the command line still wins
+STM32_SYSCLK_MHZ ?= $(if $(filter y,$(CONFIG_M17_VOICE)),144,72)
+# The over-temperature monitor (about 2.3 KB) follows the clock: on in a 144 MHz build, which must have it
+# (platform/stm32f4/platform.mk), and out of the 72 MHz images, the default and the maximal one, for lack of flash
 CONFIG_THERMAL ?= $(if $(filter 144,$(STM32_SYSCLK_MHZ)),y,n)
-BOARD_DEFAULT_OFF += THERMAL	# Off by default on this radio for lack of flash (a build with the 144 MHz clock has it on): the warning when the processor runs hot, and the switch-off when it gets hotter still. Turn it on in a custom build and leave something else out.
+BOARD_DEFAULT_OFF += THERMAL	# Off by default on this radio for lack of flash: the warning when the processor runs hot, and the switch-off when the processor gets hotter still. M17 voice needs this feature, because the processor then runs at 144 MHz instead of 72 MHz. Leave another feature out to make room.
+# The same rule for the web flasher, which sets every switch itself: M17 voice selects 144 MHz (above)
+BOARD_NEEDS := M17_VOICE:THERMAL
 # SNMP (about 7 KB), rig control over the network (rigctld, about 4 KB) and the split duplex repeater (about 18 KB) are
 # off by default: since P25 trunking and Phase 2 came in, the app region holds YSF, the soft modem's receive options and
 # the single frequency repeater only without them. Web control stays. A build that wants one turns it on and makes room
@@ -27,8 +32,10 @@ CONFIG_HOTSPOT_SPLIT ?= n
 MAXIMAL_VARS := LTO=1 LTO_3P=1
 # The decoder fits with the existing lend and conventional P25 retained (split duplex is off by default, above). YSF
 # (about 26 KB here) is out of this build: with it, the maximal M17 image was 16 KB over the app region. Phase 2 needs
-# P25 trunking, so it goes with it
-MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n CONFIG_YSF=n
+# P25 trunking, so it goes with it. This build has M17 voice, so it runs at 144 MHz with the over-temperature monitor
+# (above), which put it 1 KB over. DMR trunked calls through a system's telephone and dispatcher gateways (1.6 KB) make
+# room: they have nothing to do with M17, and the maximal image without M17 still builds them
+MAXIMAL_M17_VARS := CONFIG_M17_STATIC_CODEC=n CONFIG_P25_TRUNK=n CONFIG_P25_PHASE2=n CONFIG_YSF=n CONFIG_DMR_TRUNK_GW=n
 # Left out of tools/ci.sh's maximal configuration: PPP stands in for the USB network adapter on UART-only radios
 # (docs/spec/ppp.md), and this one has the adapter; the APRS iGate is off by default (above); French, off by default,
 # and Italian, off by default too, for YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal

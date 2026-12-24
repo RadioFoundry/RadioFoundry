@@ -53,6 +53,22 @@ No Chinese image has run on this radio yet. A run needs a Chinese image and a ch
 the status strip and the About page draw whole glyphs with no cropped rows, and that Home still draws without its zone
 line. Until then nothing claims a pass ([features.toml](../../tests/hil/features.toml)).
 
+## 144 MHz and M17 voice
+
+A build with `CONFIG_M17_VOICE=y` runs the processor at 144 MHz and has the over-temperature monitor
+([hardware-mduv380.md](../spec/hardware-mduv380.md) section 2). **Untested on a radio**: no image at 144 MHz has run on
+an MD-UV380. The clock, timer and display bus code is the DM-1701's, where the profile runs.
+
+| Feature | Record |
+|---|---|
+| 144 MHz clock profile | built, and its register values host tested; no bring-up record |
+| `thermal` | off in the default build; no bring-up record |
+| `m17`, `m17_voice` | off in the default build; no bring-up record |
+
+A first run needs a check that the radio boots, that `board.sysclk_hz` reads 144000000 and `board.clock` isn't `hsi`,
+that the display, keys and backlight work as at 72 MHz, that FM and DMR still receive, and that `sensor.<i>.dc` reads a
+plausible temperature. Then an M17 voice call each way.
+
 ## YSF, a community tester
 
 `CONFIG_YSF=y` builds at `de2f8fb1` and `376fab18`, without `AIR_RX_ADAPT`, reported on #999 (EA4IWR, 2026-11-27
