@@ -8445,6 +8445,60 @@ static void test_fm_rssi_raw(void)
 	}
 }
 
+static uint16_t standing_mv;
+static uint16_t p_standing_mv(void) { return standing_mv; }
+
+// Hotspot mode and the SFR repeater role stay keyed between bursts: the battery is read all the same, but not during
+// or just after a transmission, and a critical one drops the keying until it recovers
+static void test_battery_standing_key(void)
+{
+	uint16_t low = board.battery_low_mv, crit = board.battery_critical_mv, empty = board.battery_empty_mv;
+	fake_power.battery_mv = p_standing_mv;
+	board.battery_low_mv = 6200;
+	board.battery_critical_mv = 6000;
+	board.battery_empty_mv = 5500;
+	for (int role = 0; role < 1 + CONFIG_SFR; role++) {
+		standing_mv = 7600;
+		dmr_start(true);
+		if (role == 0) {
+			req(RREQ_HS_ENTER, 0);
+			radio_req_t f = { RREQ_HS_FREQ, 438800000, 438800000 };
+			radio_sm_request(&sm, &f, now);
+		} else {
+			chans[4].sfr_flag1 = SFR_CHANNEL_FLAG1_ENABLED;
+			chans[4].sfr_a = SFR_ROLE_RPT_STANDARD;
+			reload_channel();
+		}
+		run(5000);
+		CHECK(sm.dmr_keyed && sm.view.battery_mv == 7600);
+		sim.tx_active = true;
+		standing_mv = 5900;
+		run(8000);
+		CHECK(sm.view.battery_mv == 7600);	// the sag under transmit is not read
+		sim.tx_active = false;
+		run(10000);
+		CHECK(sm.view.battery == BATT_CRITICAL && !sm.dmr_keyed && !sm.view.power_off);
+		standing_mv = 7600;
+		run(5000);
+		if (role != 0) {
+			reload_channel();
+		}
+		CHECK(sm.view.battery == BATT_OK && sm.dmr_keyed);
+		standing_mv = 5400;
+		run(10000);
+		CHECK(sm.view.power_off && !sm.dmr_keyed);
+		if (role == 0) {
+			req(RREQ_HS_LEAVE, 0);
+		}
+		chans[4].sfr_flag1 = 0;
+		chans[4].sfr_a = 0;
+	}
+	fake_power.battery_mv = NULL;
+	board.battery_low_mv = low;
+	board.battery_critical_mv = crit;
+	board.battery_empty_mv = empty;
+}
+
 #if CONFIG_SFR
 // A repeater role on an RGB LED is orange while it waits (radio-features.md 5.7); without the flag it stays dark
 static void test_sfr_led(void)
@@ -18337,6 +18391,7 @@ int main(void)
 	test_error_paths();
 	test_ptt_line_stuck();
 	test_hotspot();
+	test_battery_standing_key();
 	test_hotspot_session();
 	test_hotspot_cwid();
 	test_hotspot_silent_host();

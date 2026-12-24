@@ -824,6 +824,9 @@ are per board (`board.battery_low_mv`, `battery_critical_mv`; 0 means no warning
 page). Three readings in a row
 below a threshold lower the level; it goes back up 200 mV above it.
 
+Hotspot mode and the SFR repeater role stay keyed between bursts, with the PA off. The battery is read there too, except
+during their transmissions and for 3 s after. A critical battery drops the keying.
+
 A board may also give `board.battery_empty_mv`, the level below which the radio can't run its loads. Three readings in a
 row below it switch the radio off, whatever the `battery_off_s` setting. At start-up the battery needs 100 mV more
 (`batt_can_start()`), so the run-time check doesn't switch the radio off right after the start. Below that, the red LED
