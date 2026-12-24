@@ -22,6 +22,8 @@
 #include "usbaudio/audio_mux.h"
 #endif
 
+#define PWM_COUNT_HZ		UVF_PWM_COUNT_HZ	// timing_uvf.h: 72 MHz counts at any clock profile
+
 #if CONFIG_DMR
 
 #if CONFIG_AUDIO_PROBE
@@ -91,8 +93,6 @@ const hal_audio_t uvf_audio = { .start = start, .stop = hrc_pcm_stop, .speaker_p
 	.defer = hrc_pcm_defer,
 #endif
 };
-
-#define PWM_COUNT_HZ		UVF_PWM_COUNT_HZ	// timing_uvf.h: 72 MHz counts at any clock profile
 
 #endif	// CONFIG_DMR
 
