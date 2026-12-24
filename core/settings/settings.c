@@ -370,10 +370,12 @@ settings_t *settings_begin(void)
 void settings_end(uint32_t now_ms)
 {
 	uint32_t crc[SETTINGS_PAGES];
-	dirty = live_unsaved(crc);	// false when changed back to what is stored
+	bool unsaved = live_unsaved(crc);	// false when changed back to what is stored
 	if (!same_crcs(crc, begin_crc)) {
 		changed_ms = now_ms;	// the save waits until changes rest
 	}
+	// Last: settings_poll reads both without the lock, and must not see the new dirty with the old time
+	dirty = unsaved;
 	storage_quick_unlock();
 }
 
