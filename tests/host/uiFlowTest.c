@@ -2534,6 +2534,43 @@ static void no_battery_checks(void)
 	}
 }
 
+// #1198: a diagnostics line wider than the screen goes on in the next row, and paging shows every line once
+static void diag_wrap_checks(void)
+{
+	char err[300], script[40], issues[SIM_LAYOUT_MAX][160];
+	for (int g = 0; g < sim_geom_count; g++) {
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		snprintf(script, sizeof script, "diaglines ok 6 7");
+		bool ok = sim_run(script, err, sizeof err);
+		int line = 0;
+		for (int page = 0; ok && line < SIM_DIAG_LINES && page < SIM_DIAG_LINES; page++) {
+			if (line > 0) {		// the page before ended with it
+				snprintf(script, sizeof script, "expect:hides=L%02d", line - 1);
+				if (!sim_run(script, err, sizeof err)) {
+					printf("FAIL diagnostics lines [%s]: L%02d twice\n", sim_geoms[g].name, line - 1);
+					fails++;
+				}
+			}
+			for (; line < SIM_DIAG_LINES; line++) {
+				snprintf(script, sizeof script, "expect:shows=L%02d", line);
+				if (!sim_run(script, err, sizeof err))
+					break;
+			}
+			if (sim_layout_issues(issues, SIM_LAYOUT_MAX) > 0) {
+				printf("FAIL diagnostics lines [%s]: %s\n", sim_geoms[g].name, issues[0]);
+				fails++;
+				break;
+			}
+			snprintf(script, sizeof script, "quick");
+			ok = sim_run(script, err, sizeof err);
+		}
+		if (line != SIM_DIAG_LINES) {
+			printf("FAIL diagnostics lines [%s]: L%02d not shown\n", sim_geoms[g].name, line);
+			fails++;
+		}
+	}
+}
+
 // A key with the backlight off only wakes it, except PTT, Monitor and Emergency, which act at once: Emergency sends
 // only its long press, so waking on it alone would lose the alarm
 static void dark_key_checks(void)
@@ -2924,6 +2961,7 @@ int main(void)
 	vfo_split_dmr_checks();
 	fm_duplex_home_checks();
 	no_battery_checks();
+	diag_wrap_checks();
 	dark_key_checks();
 	volume_bar_checks();
 	title_row_checks();

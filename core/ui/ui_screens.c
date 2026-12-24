@@ -4276,7 +4276,7 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->tiny != NULL ? L->tiny : L->small;	// small print: as many lines as fit
-	char buf[40];
+	char buf[64];	// a board line as long as the debug link gives it (cmd_get_diag)
 	sbuf_t b;
 	int y = 0;
 
@@ -4314,16 +4314,18 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 	sb_str(&b, v->state == RS_RX ? " open" : v->state == RS_TX ? " TX" : " closed");
 	if (v->ch.rx_tone.type != TONE_NONE)
 		sb_str(&b, v->tone_ok ? " tone" : " -tone");
-	gfx_text(f, 0, y, buf, ui_col.fg);
-	y += f->h;
+	y = wrap_text(f, buf, y, y + 2 * f->h, true, ui_col.fg);
 
+	// A line wider than the screen goes on in the next row. One that doesn't fit whole starts the next page
+	const int y_end = gfx_height() - f->h;
 	diag_lines_per_page = 0;
-	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= gfx_height() - f->h; i++) {
-		diag_lines_per_page++;
+	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= y_end; i++) {
 		if (!board.diag_line(i, buf, sizeof buf))
 			break;
-		gfx_text(f, 0, y, buf, ui_col.dim);
-		y += f->h;
+		if (diag_lines_per_page > 0 && wrap_text(f, buf, y, INT16_MAX, false, 0) > y_end)
+			break;
+		y = wrap_text(f, buf, y, y_end, true, ui_col.dim);
+		diag_lines_per_page++;
 	}
 	char named[32];
 	gfx_text(f, 0, gfx_height() - f->h, key_names(TR(DIAG_HINT, "* more  Back"), named, sizeof named, true),
