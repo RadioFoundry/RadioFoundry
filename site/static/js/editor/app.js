@@ -1213,6 +1213,7 @@ function writeChosen(c, { want }, iddb, prepared) {
 			keepRadioImage(c);
 			S.iddbChanged = false;
 			written(S.model, want);
+			draftSoon();	// the draft with the baseline the write moved
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;

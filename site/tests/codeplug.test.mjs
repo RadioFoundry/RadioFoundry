@@ -689,6 +689,26 @@ test("after a write, the next radio that keeps its identity keeps its own", () =
 	assert.deepEqual(who(keepFor(encode(m), b, m.opened).kept), ["Q1DDD", 9995555, 5555], "an edit after the write is the user's");
 });
 
+// An edit undone after a write is no edit: the next radio written with Keep keeps its own name
+test("an edit undone after a write leaves the next radio its own name", async () => {
+	const { History } = await import("../static/js/editor/undo.js");
+	const image = (name, dmrId) => {
+		const m = rich();
+		Object.assign(m.general, { radioName: name, dmrId });
+		return encode(m);
+	};
+	const a = image("Q1AAA", 9991234), b = image("Q1CCC", 9995555);
+	const m = decode(image("FILE", 9990001)), h = new History();
+	h.record(m);
+	m.general.radioName = "Q1BBB";
+	written(m, keepFor(encode(m), a, m.opened).kept);
+	h.undo(m);
+	assert.equal(m.general.radioName, "FILE");
+	assert.equal(decode(keepFor(encode(m), b, m.opened).kept).general.radioName, "Q1CCC");
+	h.redo(m);
+	assert.equal(decode(keepFor(encode(m), b, m.opened).kept).general.radioName, "Q1CCC", "redone: as after the write");
+});
+
 // A restored draft is a new decode: the base saved with it still says which name and ID the user edited
 test("a restored draft still writes the name the user edited", () => {
 	const a = (() => {

@@ -92,3 +92,11 @@ test("multisite roaming survives file import and write preparation with receive-
 		assert.equal(actual.channels[0].tagTx, false);
 	}
 });
+// A write moves the keep baseline (model.js written): the draft is saved again with it, or a reload brings back edits
+// the write already sent
+test("a write saves the draft with the baseline it moved", () => {
+	const body = app.slice(app.indexOf("function writeChosen("), app.indexOf("function undo("));
+	assert.match(body, /written\(S\.model, want\);\s*draftSoon\(\);/);
+	assert.match(app, /saveDraft\(\{[^}]*opened: identityBytes\(S\.model\.opened\)/);
+	assert.match(app, /S\.model\.opened = withIdentity\(S\.model\.opened, draft\.opened\);/);
+});

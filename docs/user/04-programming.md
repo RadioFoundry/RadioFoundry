@@ -57,7 +57,7 @@ The write dialog offers **Keep this radio's name, IDs and boot text** when the r
 on, each radio keeps its own and gets everything else from the file. The IDs are the DMR ID and the radio's P25 and NXDN
 unit IDs. A radio without a unit ID of its own stays without one, and the dialog shows what the radio transmits instead:
 its DMR ID, or NXDN unit 1 when the radio has no DMR ID short enough for NXDN. A name or ID you edited since you opened
-the codeplug or last wrote it to a radio is written with your edit. An ID set on a channel or a system comes from the file. The editor remembers the choice for
+the codeplug or last wrote the codeplug to a radio is written with your edit. An ID set on a channel or a system comes from the file. The editor remembers the choice for
 the next radio.
 
 The first write to a radio that came straight from its original firmware may ask to **Prepare Radio**. The original

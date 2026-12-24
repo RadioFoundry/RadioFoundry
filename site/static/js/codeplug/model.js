@@ -207,7 +207,6 @@ function putChannel(r, c) {
 	if (!same(decodeChannel(r), flat, CHANNEL_KEYS)) encodeChannel(flat, r);
 }
 
-// The model written onto a copy of the image it was decoded from: the new image
 // After a write of want (the model's image, a radio's identity kept or not): the radio's bytes are the base, each
 // channel's record is the one now at its number, and nothing counts as edited until the next edit, so a name or ID
 // edited for one radio is not written into the next one that keeps its own
@@ -221,6 +220,7 @@ export function written(m, want) {
 	m.opened = encode(m);
 }
 
+// The model written onto a copy of the image it was decoded from: the new image
 export function encode(m) {
 	numberAll(m);
 	const img = m.base.clone();

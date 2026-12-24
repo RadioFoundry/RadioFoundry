@@ -892,6 +892,23 @@ test("a codeplug read on a port that never goes quiet fails within seconds", asy
 	}
 });
 
+// A read of more than one try (a backup that goes on after it) waits for the late answer to end however long it runs,
+// so the next read doesn't take its tail
+test("a codeplug read that goes on after a failure waits out a long late answer", async () => {
+	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
+		async write() {} };
+	const t0 = Date.now(), until = t0 + 3500;
+	const noise = setInterval(() => { if (Date.now() < until) s.buf = concat(s.buf, new Uint8Array(8)); }, 50);
+	try {
+		const link = new Link(s, { timeout: 100 });
+		await assert.rejects(link.cpsRead(1, 0, 16, 2), LinkError);
+		assert.ok(Date.now() >= until, `ended ${until - Date.now()} ms before the answer did`);
+		assert.equal(s.buf.length, 0);
+	} finally {
+		clearInterval(noise);
+	}
+});
+
 // adapter.js SHORT_REPLY: what a reply has past the 1024 bytes of the port's input queue, where every 0xFF takes two, is lost
 test("the radio's own USB port in a browser that cuts long replies: codeplug and flash reads go on in short ones", async () => {
 	const { radio } = await simulated("rfoundry");

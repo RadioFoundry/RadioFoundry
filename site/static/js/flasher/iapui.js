@@ -41,6 +41,7 @@ function eraseBar(prog, text) {
 const LISTEN_MS = 180000;	// how long the page waits for update mode
 const QUIET_HINT_MS = 8000;	// silence on the cable this long while waiting: the page says what to check
 const UNREAD_HINT = 3;	// update mode answered, its pages not read whole this many times in a row: the page says so
+const UNREAD_GONE = 2;	// then this many asks in a row without update mode: what the page said is out of date
 
 // The main SoC's NAND pages (Iap.whose) of radios installed from this browser, per board: a radio whose main SoC was
 // left without an application (a write that stopped) can't answer through it again, and is still known by them. Only
@@ -540,7 +541,7 @@ export function makeStockRoutes(host) {
 				let until = Date.now() + LISTEN_MS;
 				let quietSince = Date.now();
 				// update mode answered this many times in a row, but no read of its pages arrived whole: the cable
-				let unread = 0;
+				let unread = 0, missed = 0;
 				// nothing sent until the user selects Continue (or stops); the wait starts again after it
 				const pause = async (key) => {
 					await new Promise((resolve) => {
@@ -587,6 +588,7 @@ export function makeStockRoutes(host) {
 					}
 					if (um?.version) {
 						quietSince = Date.now();
+						missed = 0;
 						// update mode answered: a hint about the radio not answering, or running its normal firmware, is
 						// out of date
 						if (said && said !== "flash.both.unreadable") {
@@ -622,9 +624,10 @@ export function makeStockRoutes(host) {
 						await pause(own(i === 0 ? "flash.both.not_a" : "flash.both.not_b"));
 						continue;
 					}
-					// no update mode on this ask: what the page said of its pages is out of date
-					if (unread) {
-						unread = 0;
+					// update mode gone (one lost reply says nothing on a cable that drops bytes), or the normal firmware
+					// answering: what the page said of its pages is out of date
+					if (unread && (um?.stock || ++missed >= UNREAD_GONE)) {
+						unread = missed = 0;
 						if (said === "flash.both.unreadable") say(null);
 					}
 					if (um?.stock) {

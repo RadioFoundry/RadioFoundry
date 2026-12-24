@@ -620,8 +620,9 @@ export class Link {
 				return this.cpsReadShort(area, addr, len, tries);
 			}
 		}
-		// an answer that comes after the last try is not the next read's; a port that never goes quiet holds no probe long
-		await this.quiet(300, 1500);
+		// an answer that comes after the last try is not the next read's; a port that never goes quiet holds a probe (one
+		// try) only briefly
+		await this.quiet(300, tries > 1 ? 10000 : 1500);
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
 	}
 
