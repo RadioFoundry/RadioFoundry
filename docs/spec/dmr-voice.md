@@ -238,7 +238,12 @@ same call is back, that takes one superframe instead of two, and it counts as on
 
 ## 5. Privacy
 
-Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255) and Anytone 16-bit BP (`dmrPrivacy.c`). The keystream
+Basic privacy (`CONFIG_DMR_PRIVACY`): Motorola BP (key 1-255), Anytone 16-bit BP and the Kenwood 15-bit bit
+scrambler (key 1-32767) (`dmrPrivacy.c`). The Kenwood scheme carries no PI header: a call is marked only by the
+privacy service option, like Motorola BP. Its keystream is the NXDN scrambler LFSR (X^15+X+1; the key is the seed,
+the output is the state's least significant bit, and the XOR of the two lowest stages feeds the top stage),
+restarted at each superframe with frame n at keystream offset n*49, XORed onto all 49 parameter bits. This
+synchronisation is inferred from the NXDN form and awaits on-air confirmation against a Kenwood radio. The keystream
 is XORed onto the 49 AMBE+2 parameter bits of each frame by superframe position: on TX as the burst is queued (the
 encoder's bits as they are), on RX before the voice sink (after the FEC decode, `core/dmr/ambe/ambeFec.c`). With a key
 loaded our calls carry FID 0x10 and the privacy service option (0x40), and received calls with the privacy service
