@@ -3,7 +3,7 @@
 // The clock of a Cortex-M platform that builds platform/cortexm (PLATFORM_DIRS): milliseconds and microseconds from the
 // DWT cycle counter, so it runs before the scheduler and inside critical sections. main() calls dwt_time_init.
 // The 32-bit cycle counter wraps every 35 s at 120 MHz; its progress is folded into running microsecond and
-// millisecond counts on every read (time_fold.h: 32-bit divides, no 64-bit libgcc call), and the RTOS tick hook reads
+// millisecond counts on every read (time_fold.h: 32-bit divides only), and the RTOS tick hook reads
 // it every millisecond, so no wrap is missed. hal_delay_us spins on the counter alone: the bit-banged buses wait 1 us
 // per half bit, and a fold on every poll made that 2.2 us.
 #include "config.h"
