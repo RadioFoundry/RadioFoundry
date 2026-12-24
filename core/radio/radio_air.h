@@ -75,6 +75,7 @@ typedef struct {
 	uint32_t rx_base[9], gaps_base;
 	dstar_station_t station;
 	dstar_chan_t chan;
+	bool tx_first;		// the transmission's first voice frame is still to be taken (radio_dstar.c v_tx)
 } radio_dstar_run_t;
 #endif
 #if RADIO_AIR_DV_OWN

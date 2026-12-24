@@ -25,6 +25,7 @@ _Static_assert(sizeof(imbe_voice_mem_t) <= HAL_VOCODER_LEND_MIN, "the voice path
 _Static_assert(RADIO_DSTAR_CALL == DSTAR_CALL_LEN && RADIO_DSTAR_SUFFIX == DSTAR_SUFFIX_LEN &&
 	       RADIO_DSTAR_MSG == DSTAR_MSG_LEN, "one field size");
 
+#define TX_KEEP		2u	// encoded frames the engine starts a transmission with: the encoder's jitter rides on them
 #define VOICE_PRIME	4u	// frames queued before a transmission plays: they come a chunk of symbols at a time
 
 static radio_dstar_run_t *run;		// while running: the engine and its counters' bases, in the engines' block
@@ -251,6 +252,12 @@ static bool v_tx(uint8_t v[DSTAR_VOICE_BYTES], void *ctx)
 	uint8_t f[IMBE_BYTES];
 
 	(void)ctx;
+	if (run->tx_first) {
+		// The preamble and the header went out while the encoder ran: the transmission starts with the newest
+		// frames, not with the 270 ms before them
+		run->tx_first = false;
+		imbeVoiceTxTrim(TX_KEEP);
+	}
 	if (!imbeVoiceTxNext(f))
 		return false;
 	memcpy(v, f, DSTAR_VOICE_BYTES);
@@ -606,6 +613,7 @@ static bool dstar_tx_prepare(void)
 	if (run == NULL || !voice || !dstar_engine_tx_prepare(eng))
 		return false;
 	once_sent = ur_once[0] != 0;
+	run->tx_first = true;
 	radio_imbe_tx(true, 0);
 	radio_imbe_pcm_tx(true);
 	return true;

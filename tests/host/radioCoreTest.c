@@ -13298,8 +13298,13 @@ static void test_dstar(void)
 	radio_dstar_stats(&st);
 	imbeVoiceGetStats(&vs);
 	CHECK(st.air.tx_calls == 1 && st.air.tx_failed == 0 && vs.tx_encoded >= 50);
-	printf("# D-STAR transmit: far heard %d frames; filler %u, encoded %u, dropped %u\n", dfar_heard.voice,
-	       (unsigned)st.air.tx_filler, (unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped);
+	printf("# D-STAR transmit: far heard %d frames; filler %u, encoded %u, skipped %u, taken %u, dropped %u\n",
+	       dfar_heard.voice, (unsigned)st.air.tx_filler, (unsigned)vs.tx_encoded, (unsigned)vs.tx_skipped,
+	       (unsigned)vs.tx_frames, (unsigned)vs.tx_dropped);
+	// The preamble and the header build no backlog: the voice made while they went out is skipped, so what the
+	// encoder made and the engine did not take at the release is a few frames, not a quarter of a second
+	CHECK(vs.tx_dropped == 0 && vs.tx_skipped >= 4 && vs.tx_encoded - vs.tx_skipped - vs.tx_frames <= 4 &&
+	      st.air.tx_filler <= 1);
 
 	// Reply: UR is the last caller for now, shown as a change for now; BACK on Home drops it
 	radio_req_dstar_ur(RDSTAR_UR_REPLY, NULL);

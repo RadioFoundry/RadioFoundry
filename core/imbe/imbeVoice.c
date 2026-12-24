@@ -504,6 +504,22 @@ void imbeVoiceTx(bool on)
 	}
 }
 
+void imbeVoiceTxTrim(uint8_t keep)
+{
+	if (LOAD(mem) == NULL) {
+		return;
+	}
+	uint8_t g = LOAD(tx_gen), t = tx_tail, h = LOAD(tx_head);
+
+	while (t != h && (mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].gen != g || (uint8_t)(h - t) > keep)) {
+		if (mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].gen == g) {
+			stats.tx_skipped++;	// (the settle's skips, the audio callback's, are over by the first frame taken)
+		}
+		t++;
+	}
+	STORE(tx_tail, t);
+}
+
 void imbeVoiceTxSkip(uint16_t ms)
 {
 	uint16_t n = (uint16_t)(ms / 20u);	// a frame a 20 ms block

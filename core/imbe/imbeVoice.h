@@ -119,6 +119,11 @@ void imbeVoiceTx(bool on);
 // Before imbeVoiceTx(true): the next transmission's first ms of microphone are encoded (the encoder's history) and
 // not queued, the air time before its first symbol (hal_air_t.tx_settle_ms). Radio task
 void imbeVoiceTxSkip(uint16_t ms);
+// The engine's task, before its first imbeVoiceTxNext of a transmission whose framing sends something else first (a
+// preamble and a header): the frames encoded meanwhile are skipped but the newest keep, which the engine starts with.
+// Without it they stay queued for the whole transmission: the voice is that much late, the queue that much nearer
+// full, and what is still queued at the end is never sent. Counted in tx_skipped
+void imbeVoiceTxTrim(uint8_t keep);
 // Microphone gain for its transmissions, Q8 (256 = as the board delivers it), through the same peak limiter as DMR's
 // (core/dsp/miclimit.h). Any task; a transmission starts at the gain set then and follows a change from its next
 // block. Set through radio_set_mic_gain (radio/mic_gain.h), with the same gain DMR gets: the Mic gain step where the

@@ -320,7 +320,7 @@ decoder conceals a missing frame (4). Beeps, the microphone gain and its limiter
 
 | Step | What |
 |---|---|
-| Prepare | The engine queues the preamble, the frame sync and the header from the configuration in force. The encoder starts, so the first voice frames are ready when the header ends |
+| Prepare | The engine queues the preamble, the frame sync and the header from the configuration in force. The encoder starts, so the first voice frames are ready when the header ends. The frames it makes before the framing asks for its first are skipped but the newest two (`imbeVoiceTxTrim`): left queued they would delay the voice by the preamble and the header for the whole transmission, and the last of them would never be sent |
 | Preamble | 640 bits of 1010 (133 ms, `DSTAR_TX_PREAMBLE`). The standard asks for 64. A repeater's or gateway's modem needs the carrier settled and its own bit clock locked before the header, and misses a header that comes sooner; commercial radios send the frame sync about 140 ms after key-up |
 | Voice | The framing asks for the next voice frame as the frame on air sends the last of its voice bits, and for the first as the header ends. A frame the encoder has not made by then goes out as the silence frame (`tx_filler`), so the air never runs dry |
 | PTT released | The frames the engine holds are sent, then the end pattern in the last frame's data place |
