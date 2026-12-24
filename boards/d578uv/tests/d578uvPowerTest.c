@@ -60,6 +60,7 @@ void NVIC_SystemReset(void) { longjmp(left, LEFT_RESET); }
 void vTaskSuspendAll(void) { suspended = true; }
 void board_rf_safe(void) { rf_safe = true; }
 void d578uv_outputs_off(void) { outputs_off = true; }
+void d578uv_audio_off(void) { muted = outputs_off = true; }
 void d578uv_modem_off(void) { modem_off = muted && rail_on; }	// after the mute, before the rail
 void mcu_pin_out(mcu_gpio_t *p, uint16_t pins, bool level, bool od)
 {
@@ -166,8 +167,17 @@ static void test_wake(void)
 	CHECK(standby(20000, 900, 60000u) == LEFT_END);
 }
 
+// The speaker amplifier is muted and the audio gates are shut when init() returns: the rail comes up next
+static void test_start_muted(void)
+{
+	muted = outputs_off = rail_on = false;
+	d578uv_power.init();
+	CHECK(muted && outputs_off && !rail_on);
+}
+
 int main(void)
 {
+	test_start_muted();
 	test_stays_off();
 	test_chips_off();
 	test_wake();

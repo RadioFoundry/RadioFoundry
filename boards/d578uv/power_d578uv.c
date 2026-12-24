@@ -27,6 +27,7 @@
 static void init(void)
 {
 	mcu_pin_out(PIN_POWER_LATCH, true, false);
+	d578uv_audio_off();	// before the rail, which board_init raises next
 	mcu_pin_in(PIN_POWER_KEY, MCU_PULL_UP);
 	mcu_pin_analog(PIN_SUPPLY_SENSE);
 	mcu_pin_analog(PIN_VOL_A);

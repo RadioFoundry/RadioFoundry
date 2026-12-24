@@ -89,7 +89,7 @@
 #define UHF_FROM_HZ		D578UV_UHF_FROM_HZ
 // Chip GPIO (0x25) at init: chip 0, chip 1
 #define GPIO_A_INIT		0x0001u
-#define GPIO_B_INIT		(0x0033u | GPIO_B_RX_TAP)
+#define GPIO_B_INIT		(0x0031u | GPIO_B_RX_TAP)	// side A's audio gate shut: audio_route() opens it
 // Chip 0 GPIO bits: 3/6 side A's complementary band pair (UHF sets 3, VHF 6), 7/4 side B's (UHF sets 7, VHF 4; both
 // clear with side B off); 5 set while transmitting above 300 MHz, cleared at TX end (inferred); 1 the fan, high = on:
 // while transmitting or while the PA is hot (fan_poll), the radio's "Fan Open" menu setting "Both"; 2 the GPS module's
@@ -469,10 +469,10 @@ void d578uv_bus_init(void)
 		rfbus_write(&b.bus, QA4818_REG_ENABLE, QA4818_ENABLE_OFF);
 	}
 	// The RF chips' GPIO set before the baseband's boot, in this order; the boot works only with them (tested on a
-	// radio)
+	// radio). Side A's audio gate (GPIO_B_A_AUDIO) stays shut, so the chips' set-up isn't heard
 	static const struct { uint8_t chip, reg; uint16_t v; } boot_gpio[] = {
 		{ 0, 0x26, 0x0000 }, { 0, 0x27, 0x0000 }, { 0, 0x25, 0x0001 },
-		{ 1, 0x26, 0x0000 }, { 1, 0x27, 0x0000 }, { 1, 0x25, 0x0033 }, { 1, 0x25, 0x00B3 },
+		{ 1, 0x26, 0x0000 }, { 1, 0x27, 0x0000 }, { 1, 0x25, 0x0031 }, { 1, 0x25, 0x00B1 },
 		{ 3, 0x26, 0x1111 }, { 3, 0x27, 0x0011 }, { 3, 0x25, 0x0000 },
 	};
 	for (unsigned i = 0; i < sizeof boot_gpio / sizeof boot_gpio[0]; i++) {
@@ -554,6 +554,15 @@ void d578uv_status_led(uint8_t which, bool on)
 {
 	uint8_t bit = which == LED_RED ? SR_LED_RED : which == LED_GREEN ? SR_LED_GREEN : SR_LED_BLUE;
 	sr_set(on ? bit : 0, on ? 0 : bit);
+}
+
+// Before the rail comes up: the speaker amplifier muted (its line floats from the reset) and every shift register
+// output off, the receive audio gate among them
+void d578uv_audio_off(void)
+{
+	mcu_pin_out(PIN_SPK_MUTE, true, false);
+	mcu_pin_out(PIN_SR_LATCH, true, false);
+	sr_shift(0);
 }
 
 // The standby (power_d578uv.c): every shift register output off
@@ -2363,8 +2372,6 @@ static void init(void)
 	mcu_pin_out(PIN_TX_ENABLE, false, false);
 	mcu_dac_init(0);
 	mcu_pin_out(PIN_RF_SPLIT, false, false);
-	mcu_pin_out(PIN_SPK_MUTE, true, false);
-	mcu_pin_out(PIN_SR_LATCH, true, false);
 	sr = SR_BOOT;
 	sr_shift(sr);
 

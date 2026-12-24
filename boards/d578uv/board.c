@@ -257,7 +257,8 @@ void board_early_init(void)
 
 void board_init(void)
 {
-	// The power latch held first, then the power key, supply and knob inputs and the ADC: nothing else sets them up
+	// The power latch held first, the audio off, then the power key, supply and knob inputs and the ADC: nothing else
+	// sets them up
 	d578uv_power.init();
 	// The rail next: the RF chips the bus init turns off and the backlight sit on it
 	mcu_pin_out(PIN_RAIL, true, false);

@@ -340,6 +340,11 @@ ends when a USB cable is plugged in, not with the power button ([fota.md](fota.m
 
 ### Start (AT-D578UV)
 
+The mute line of the speaker amplifier (PA7) floats after a reset, so the amplifier can be on when the rail comes up and
+pop. The second-stage bootloader mutes the amplifier in its first step, and the application does so again, with
+every shift register output off, before raising the rail. The gate on side A's RF chip audio (chip 1 GPIO bit 1) stays
+shut through the start, so the RF chips' set-up isn't heard. The first sound opens the gate and turns the amplifier on.
+
 The backlight level is register 8 of the serial device beside the RF chips (chip select PA5). The device ignores the
 level until its registers 9, 3 and F are set, so `aux_start` (`boards/d578uv/front_io.h`) sends the whole set-up once,
 right after the rail comes up and before the first level. The second-stage bootloader's screens do the same.
