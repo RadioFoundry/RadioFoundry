@@ -106,7 +106,6 @@ def grew(v0, v1):
     return {k: (as_int(v1.get(f"dstar.{k}")) or 0) - (as_int(v0.get(f"dstar.{k}")) or 0) for k in COUNTERS}
 
 
-@contextlib.contextmanager
 def tx_syms_whole(d):
     """The symbols of one whole transmission (dstar.md 3.3) with the voice frames the counters d say went into it:
     preamble, frame sync, header, the frames (the last one's data place holds the end pattern's start), the end
@@ -115,6 +114,7 @@ def tx_syms_whole(d):
     return 640 + 15 + 660 + (n * 96 - 24 if n else 0) + 48 + 48
 
 
+@contextlib.contextmanager
 def dstar_for_now(radio):
     """The channel on view in D-STAR by a temporary mode change (the VFO: its own mode, put back); yields the view
     (core, dstar) once the engine runs. Every UR chosen inside is dropped with the change"""
