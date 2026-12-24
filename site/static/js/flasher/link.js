@@ -403,7 +403,7 @@ export async function sendsData(port, baudRate = 115200) {
 // Between the tries of a codeplug read, in ms: about 13 s of silence in all before it gives up
 const CPS_RETRY_WAIT = [300, 1000, 2000, 3000];
 const LATE_DRAIN_MS = 10000;	// a late answer to a codeplug read is waited out this long at most
-const PROBE_DRAIN_MS = 1500;	// the same for a probe that nothing answered as a radio
+const PROBE_DRAIN_MS = 1500;	// the same for a probe, on whatever port it asks
 
 export class Link {
 	constructor(stream, { timeout = 1500 } = {}) {
@@ -597,8 +597,7 @@ export class Link {
 		const long = len > SHORT_REPLY && this.ownUsb();
 		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries, probe);
 		const most = area === 9 ? 2045 : len;	// the radio info comes in its own length, longer in a later struct version
-		// the most a late answer is waited out: briefly when nothing on the port answered as a radio
-		const drain = probe ? PROBE_DRAIN_MS : LATE_DRAIN_MS;
+		const drain = probe ? PROBE_DRAIN_MS : LATE_DRAIN_MS;	// a 46-byte radio info reply ends well inside either
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
 			this.s.clear();
@@ -615,7 +614,7 @@ export class Link {
 				// a radio that went quiet and came back: the trail keeps it, for the report of a later failure
 				if (i) {
 					note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
-					await this.quiet(300, got ? LATE_DRAIN_MS : drain);	// the radio may answer the earlier tries too
+					await this.quiet(300, drain);	// the radio may answer the earlier tries too
 				}
 				return got;	// null: refused (out of range, not offered)
 			}

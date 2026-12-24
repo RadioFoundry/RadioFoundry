@@ -910,24 +910,24 @@ test("a codeplug probe refused on a later try on a noisy port ends within second
 	}
 });
 
-// A probe that a radio answered on a later try waits out the earlier tries' answers in full: a backup follows it
-test("a codeplug probe a radio answered on a later try waits out the late answers", async () => {
-	let writes = 0, noise = null, until = 0;
+// A probe a radio answered on a later try, on a port that goes on sending, still ends within seconds
+test("a codeplug probe answered on a later try on a noisy port ends within seconds", async () => {
+	let writes = 0, noise = null;
 	const s = { buf: new Uint8Array(0), clear() { s.buf = new Uint8Array(0); }, take(n) { const o = s.buf.slice(0, n); s.buf = s.buf.slice(n); return o; },
 		async write() {
 			if (++writes < 2) return;
 			s.buf = new Uint8Array([0x52, 0, 4, 1, 2, 3, 4]);
-			until = Date.now() + 2500;	// the first try's answer, long and late
-			noise ??= setInterval(() => { if (Date.now() < until) s.buf = concat(s.buf, new Uint8Array(8)); }, 50);
+			noise ??= setInterval(() => (s.buf = concat(s.buf, new Uint8Array(8))), 50);
 		} };
 	try {
-		const link = new Link(s, { timeout: 100 });
+		const link = new Link(s, { timeout: 100 }), t0 = Date.now();
 		assert.deepEqual([...await link.cpsRead(1, 0, 4, 3, { probe: true })], [1, 2, 3, 4]);
-		assert.ok(Date.now() >= until, `ended ${until - Date.now()} ms before the late answer did`);
+		assert.ok(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);	// one retry wait, then 1.5 s
 	} finally {
 		clearInterval(noise);
 	}
 });
+
 
 // A read of more than one try (a backup that goes on after it) waits for the late answer to end however long it runs,
 // so the next read doesn't take its tail
@@ -1286,10 +1286,12 @@ test("a codeplug read outlasts a radio that goes quiet for a few seconds", async
 	const dead = stream(Infinity);
 	await assert.rejects(new Link(dead, { timeout: 1 }).cpsRead(1, 0x870000, 4, 2), /no answer to a codeplug read at 0x870000/);
 	assert.equal(dead.sent, 2);
-	// one try asks once: a radio that isn't there is asked no more
-	const probeOnce = stream(Infinity);
-	await assert.rejects(new Link(probeOnce, { timeout: 1 }).cpsRead(9, 0, 4, 1, { probe: true }));
-	assert.equal(probeOnce.sent, 1);
+	// one try asks once: a radio that isn't there is asked no more, probe or not
+	for (const opts of [undefined, { probe: true }]) {
+		const once = stream(Infinity);
+		await assert.rejects(new Link(once, { timeout: 1 }).cpsRead(9, 0, 4, 1, opts));
+		assert.equal(once.sent, 1);
+	}
 });
 
 // app.js needs the DOM, so its source is checked: the backup after a first install hands over to the loader that the

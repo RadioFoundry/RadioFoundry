@@ -581,7 +581,8 @@ What can be read depends on the firmware running:
 A CPS read the radio doesn't answer is tried up to five times, 0.3, 1, 2 and 3 s apart (`link.js` `cpsRead`): a radio
 quiet for a few seconds must not end a backup halfway. A read answered after a retry goes on the trail. Reads a build
 may not answer at all (the radio info and security registers in `backup.js`, the `openfw.js` probe) keep 3 tries, and a
-probe asks once.
+probe asks once. An answer that may still come after a retry or the last try is waited out until the line is quiet:
+up to 10 s for a read, and up to 1.5 s for a probe (`{ probe: true }`), so a port that never goes quiet can't hold one.
 
 ## Channels after an install (`migrate.js`)
 
