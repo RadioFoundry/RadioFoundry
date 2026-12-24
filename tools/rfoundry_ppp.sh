@@ -16,10 +16,12 @@
 set -e
 UNIT=7
 IF=ppp$UNIT
-PIDFILE=/var/run/$IF.pid
 
 if [ "$1" = "--stop" ]; then
-	[ -f $PIDFILE ] && kill "$(head -n 1 $PIDFILE)" && echo "rfoundry_ppp: $IF hung up" && exit 0
+	# By its command line (below): where pppd keeps its pid file depends on how it was built
+	PIDS=$(pgrep -f "^([^ ]*/)?pppd .* unit $UNIT updetach\$" || true)
+	# shellcheck disable=SC2086  # one argument a pid
+	[ -n "$PIDS" ] && kill $PIDS && echo "rfoundry_ppp: $IF hung up" && exit 0
 	echo "rfoundry_ppp: no $IF running"
 	exit 1
 fi

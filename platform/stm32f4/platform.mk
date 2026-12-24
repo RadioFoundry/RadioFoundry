@@ -37,6 +37,9 @@ MCU_DEFS += -DHSE_VALUE=$(HSE_VALUE) -DUSER_VECT_TAB_ADDRESS -DVECT_TAB_OFFSET=$
 # common.ld's CPU-only RAM (CCM: no DMA): zeroed at start-up for RFOUNDRY_CPU_RAM, left alone for _NOINIT
 MCU_DEFS += -DRFOUNDRY_CPU_RAM_SECTION='".ccmbss"' -DRFOUNDRY_CPU_RAM_NOINIT_SECTION='".ccmram"' \
 	-DRFOUNDRY_CPU_DATA_SECTION='".ccmdata"'
+# The task stacks and kernel objects (core/app/rtos_static.h) in the CCM: no DMA buffer lives on a stack, main RAM
+# stays for those that DMA reaches, and stack traffic stays off the DMA's bus
+MCU_DEFS += -DRFOUNDRY_RTOS_RAM_SECTION='".ccmbss"'
 LDSCRIPT ?= boards/$(BOARD)/memory.ld
 
 # The USB device stack, built only with CONFIG_USB

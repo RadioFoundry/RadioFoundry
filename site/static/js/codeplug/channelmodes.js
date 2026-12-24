@@ -164,6 +164,29 @@ export function decodeModes(m, b) {
 	}
 }
 
+// The radio-wide unit IDs an image holds, by kind name: {P25: 1234, NXDN: 0}, 0 = none
+export function unitIds(b) {
+	const area = decodeArea(b), entries = area.state === "valid" ? area.entries : [];
+	return Object.fromEntries(unitKinds().map((k) => [k.token, k.module.settings.decode(getValue(entries, MODE_KEY.setting + k.id)).unitId]));
+}
+
+const unitKinds = () => KINDS.filter((k) => k.module.settings?.fields.some((f) => f.key === "unitId"));
+
+// The image's radio-wide unit IDs replaced by those of the radio (have: its bytes). A radio without one gets none:
+// with the file's it would transmit another radio's ID
+export function keepUnitIds(bytes, have) {
+	const area = decodeArea(bytes), own = unitIds(have), now = unitIds(bytes);
+	if (area.state !== "valid") return;
+	let entries = area.entries;
+	for (const k of unitKinds()) {
+		if (own[k.token] === now[k.token]) continue;
+		const key = MODE_KEY.setting + k.id;
+		const v = k.module.settings.encode({ unitId: own[k.token] }, getValue(entries, key));
+		entries = v ? setValue(entries, key, v) : deleteValue(entries, key);
+	}
+	if (entries !== area.entries) putArea(bytes, entries);
+}
+
 // --- The record a channel of a kind keeps (2.3) ---
 
 // The base record's fields for channel c: the safe stand-in (DMR, receive only) unless the tag says the base stands

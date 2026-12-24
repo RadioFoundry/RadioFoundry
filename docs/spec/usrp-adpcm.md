@@ -196,7 +196,7 @@ services (takRF, the web page) keep working through a host transmission.
 
 | Held | Why it has no use during a host transmission |
 |---|---|
-| Keypad, PTT and knob (`input_task.c`) | The host keyed the radio and unkeys it. A local PTT cannot key a radio already keyed, and the radio is not at hand of an operator: it is a node for takRF or an AllStarLink bridge. The knob's steps are dropped, not saved for the unkey. The power key or switch is not held: every radio reads it outside the keypad scan (`hal_power_t.switch_on`, polled every 100 ms by `app.c`), and switching off ends the host transmission first |
+| Keypad, PTT and knob (`input_task.c`) | The host keyed the radio and unkeys it. A local PTT cannot key a radio already keyed, and the radio is not at hand of an operator: it is a node for takRF or an AllStarLink bridge. The knob's steps are dropped, not saved for the unkey. The power key or switch is not held: every radio reads it outside the keypad scan (`hal_power_t.switch_off`, polled every 100 ms by `app.c`), and switching off ends the host transmission first |
 | APRS (`aprs_poll`) | Neither an FM APRS receive (the receiver is off) nor a beacon (the transmitter is the host's) can run |
 | DMR data (`radio_sm_tick`) | It can't send while the host has the transmitter; its requests wait for the unkey. It still runs for a power off (the ARS deregistration) |
 | Satellite passes | Nothing to tune while the host transmits |
