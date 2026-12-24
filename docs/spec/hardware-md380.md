@@ -1302,7 +1302,7 @@ configuration registers, audio routing), and [gotchas.md](gotchas.md) 2.6, 3.3, 
 ## 19. Sizes
 
 Flash: the table in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380) and the per-feature figures in
-[feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 587,808 B of 868,352 B (848 KB), maximal 704,812 B.
+[feature-matrix.md](../feature-matrix.md). With LTO: default UHF image 588,228 B of 868,352 B (848 KB), maximal 705,648 B.
 
 ## 20. Facts moved from the shared specs
 
