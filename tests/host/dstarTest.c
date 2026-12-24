@@ -952,7 +952,7 @@ static void test_sync_hint(void)
 			while ((b = dstar_tx_bit(&tx)) >= 0) {
 				if (n < 64)
 					b = (int)((fuzz_next(&f) >> 3) & 1u) | (n % 8u == 0);	// no preamble: runs of ones
-				if (hint && (int)n == 64 + off)
+				if (hint && (int)n == 64 - 9 + off)
 					dstar_rx_sync_hint(&rx, inv != 0);
 				dstar_rx_bit(&rx, (b != 0) != (inv != 0) ? 64 : -64, 64);
 				n++;

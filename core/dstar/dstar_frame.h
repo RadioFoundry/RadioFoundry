@@ -198,7 +198,7 @@ void dstar_rx_bit(dstar_rx_t *r, int16_t soft, int16_t soft_unit);
 // The bit stream broke off (a hole in it, a retune, our own transmission): a transmission in hand ends as lost, and
 // the search starts again with nothing remembered
 void dstar_rx_lost(dstar_rx_t *r);
-// The provider's correlator saw the frame sync start at the next bit (inverted: the sync of a station received
+// The provider's correlator saw the preamble's last 9 bits and the frame sync start at the next bit (inverted: the sync of a station received
 // inverted): that frame sync is taken without the 24 bits of preamble the deframer otherwise wants before it
 void dstar_rx_sync_hint(dstar_rx_t *r, bool inverted);
 // For the next `bits` bits a transmission starts by its header only, not as a late entry. After a transmission of

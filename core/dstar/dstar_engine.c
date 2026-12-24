@@ -160,16 +160,20 @@ const air_mode_t dstar_air_mode = {
 			// 1010101010 1101000 1101000, in the data place of a superframe's first frame, after its 72 voice bits
 			{ .id = DSTAR_AIR_SYNC_RESYNC, .nsyms = 24, .max_errs = 4, .frame_at = -72,
 			  .syms = { 0x77, 0x77, 0x75, 0xDF, 0xD7, 0x7F } },
-			// The frame sync, 111011001010000, once, after the preamble: the header follows it
-			{ .id = DSTAR_AIR_SYNC_FRAME, .nsyms = DSTAR_FRAME_SYNC_BITS, .max_errs = 1,
-			  .flags = AIR_SYNC_START_ONLY, .frame_at = DSTAR_FRAME_SYNC_BITS, .syms = { 0x57, 0x5F, 0x77, 0xFC } },
+			// The preamble's last 9 bits and the frame sync, 010101010 111011001010000, once: the header follows.
+			// (The sync's 15 bits alone turn up in voice data: one was marked in the tail of our own transmission
+			// in 30 keys through a duplex hotspot, and read as a header that failed its check)
+			{ .id = DSTAR_AIR_SYNC_FRAME, .nsyms = DSTAR_AIR_SYNC_FRAME_BITS, .max_errs = 2,
+			  .flags = AIR_SYNC_START_ONLY, .frame_at = DSTAR_AIR_SYNC_FRAME_BITS,
+			  .syms = { 0xDD, 0xDD, 0xD5, 0xD7, 0xDD, 0xFF } },
 			// Both again for a station received inverted (a receiver with the discriminator the other way round, a
 			// repeater's link radio): a soft modem takes its bit clock from the patterns it is given, and with
 			// these two missing such a station was received on a clock that ran free
 			{ .id = DSTAR_AIR_SYNC_RESYNC_INV, .nsyms = 24, .max_errs = 4, .frame_at = -72,
 			  .syms = { 0xDD, 0xDD, 0xDF, 0x75, 0x7D, 0xD5 } },
-			{ .id = DSTAR_AIR_SYNC_FRAME_INV, .nsyms = DSTAR_FRAME_SYNC_BITS, .max_errs = 1,
-			  .flags = AIR_SYNC_START_ONLY, .frame_at = DSTAR_FRAME_SYNC_BITS, .syms = { 0xFD, 0xF5, 0xDD, 0x54 } },
+			{ .id = DSTAR_AIR_SYNC_FRAME_INV, .nsyms = DSTAR_AIR_SYNC_FRAME_BITS, .max_errs = 2,
+			  .flags = AIR_SYNC_START_ONLY, .frame_at = DSTAR_AIR_SYNC_FRAME_BITS,
+			  .syms = { 0x77, 0x77, 0x7F, 0x7D, 0x77, 0x55 } },
 		},
 	},
 	.frame_syms = DSTAR_FRAME_BITS,

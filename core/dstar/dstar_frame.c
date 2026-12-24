@@ -513,7 +513,8 @@ void dstar_rx_lost(dstar_rx_t *r)
 void dstar_rx_sync_hint(dstar_rx_t *r, bool inverted)
 {
 	r->hint_inv = inverted;
-	r->sync_hint = DSTAR_FRAME_SYNC_BITS + 3u;	// the bit it starts at is not exact to the symbol
+	// the pattern marked: 9 bits of preamble and the frame sync. The bit it starts at is not exact to the symbol
+	r->sync_hint = 9u + DSTAR_FRAME_SYNC_BITS + 3u;
 }
 
 void dstar_rx_hold_late(dstar_rx_t *r, uint16_t bits)

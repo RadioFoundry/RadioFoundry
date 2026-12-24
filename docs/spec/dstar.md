@@ -202,7 +202,8 @@ preamble's came out on the clock it had before, which can be any: measured, 8 of
 and 2 of 4 from a bench generator were missed and the transmission joined as a late entry, 21 frames short (or not
 at all when it was shorter than two superframes).
 
-The profile lists the resync pattern and the frame sync twice, as sent and inverted, so that a soft modem has a
+The profile's frame sync pattern is the sync behind the preamble's last 9 bits, 24 in all: the 15 bits alone turn up
+in voice data. The profile lists the resync pattern and the frame sync twice, as sent and inverted, so that a soft modem has a
 pattern to take its clock from when a station is received inverted. The mark for the inverted frame sync replaces the
 24 bits of preamble only, not the 48 a polarity not yet confirmed needs: an end pattern is 1010 and the inverted
 frame sync, and the provider marks every one. A late entry needs its second pattern 420 ms
