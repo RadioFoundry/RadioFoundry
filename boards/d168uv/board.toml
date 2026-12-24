@@ -31,6 +31,10 @@ data (simplex, through a repeater and on a Tier III site), P25 (conventional and
 hotspot are checked against the SDR bench. Microphone audio and repeater timeslot changes are still open."""
 release = "testing"
 
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 155136
+
 # The radio's bootloader (the first 16 KB of flash) is never written; the image goes to 0x08004000 through the factory
 # update mode
 [flash]

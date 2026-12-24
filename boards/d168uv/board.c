@@ -10,6 +10,7 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include "gps_uart/gps_uart.h"
 #if CONFIG_BCAST_FM
 #include "bcast/rda5807m/rda5807m_hal.h"
@@ -147,7 +148,7 @@ static SemaphoreHandle_t bus_mutex;
 void d168uv_bus_init(void)
 {
 	if (bus_mutex == NULL) {
-		bus_mutex = xSemaphoreCreateRecursiveMutex();
+		bus_mutex = RTOS_RECURSIVE_MUTEX();
 	}
 }
 
