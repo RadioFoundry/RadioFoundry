@@ -11,11 +11,13 @@ CONFIG_APRS_IGATE ?= n
 # Recursive, so it reads CONFIG_M17_VOICE after config/features.mk sets its default; STM32_SYSCLK_MHZ=72 on the
 # command line still wins
 STM32_SYSCLK_MHZ ?= $(if $(filter y,$(CONFIG_M17_VOICE)),144,72)
-# The over-temperature monitor (about 2.3 KB) follows the clock: on in a 144 MHz build, where the processor runs hotter,
-# and off at the standard 72 MHz to save flash, where a custom build can turn it on. ci's maximal image, a 72 MHz one,
-# has it on. Recursive, as the clock above
+# The over-temperature monitor (about 2.3 KB) follows the clock: on in a 144 MHz build, which must have it
+# (platform/stm32f4/platform.mk), and off at the standard 72 MHz to save flash, where a custom build can turn it on.
+# ci's maximal image, a 72 MHz one, has it on. Recursive, as the clock above
 CONFIG_THERMAL ?= $(if $(filter 144,$(STM32_SYSCLK_MHZ)),y,n)
-BOARD_DEFAULT_OFF += THERMAL	# Off by default on this radio to save flash: the warning when the processor runs hot, and the switch-off when the processor gets hotter still. M17 voice runs the processor at 144 MHz instead of 72 MHz, so turn this on too in a custom build with M17 voice.
+BOARD_DEFAULT_OFF += THERMAL	# Off by default on this radio to save flash: the warning when the processor runs hot, and the switch-off when the processor gets hotter still. M17 voice needs this feature, because the processor then runs at 144 MHz instead of 72 MHz.
+# The same rule for the web flasher, which sets every switch itself: M17 voice selects 144 MHz (above)
+BOARD_NEEDS := M17_VOICE:THERMAL
 # SNMP (about 7 KB), rig control over the network (rigctld, about 4 KB) and the split duplex repeater (about 18 KB) are
 # off by default: since P25 trunking and Phase 2 came in, the app region holds YSF, the soft modem's receive options and
 # the single frequency repeater only without them. Web control stays. A build that wants one turns it on and makes room

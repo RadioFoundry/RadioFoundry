@@ -6,6 +6,7 @@
 """
 import os
 import re
+import subprocess
 import sys
 import unittest
 from types import SimpleNamespace
@@ -33,6 +34,29 @@ class Dependencies(unittest.TestCase):
 				if n not in seen and n in feats:
 					seen.add(n)
 					todo += feats[n]["needs"]["all"]
+
+
+class BoardNeeds(unittest.TestCase):
+	def test_pairs(self):
+		names = ("A", "B", "C")
+		self.assertEqual(repo.board_needs("b", "A:B A:C", names), {"A": ["B", "C"]})
+		self.assertEqual(repo.board_needs("b", "", names), {})
+		for bad in ("A", "A:X", "X:B"):
+			with self.assertRaises(repo.SourceError):
+				repo.board_needs("b", bad, names)
+
+	def test_the_build_holds_to_it(self):
+		# the page's pairing and the build's own check agree: M17 voice selects 144 MHz, which needs the monitor
+		def run(board, *args):
+			return subprocess.run(["make", "-s", "BOARD=" + board, "print-config", *args], cwd=repo.ROOT,
+					      capture_output=True, text=True)
+		voice = ("CONFIG_M17=y", "CONFIG_M17_VOICE=y")
+		self.assertIn("THERMAL=y", run("dm1701", *voice).stdout.split())
+		self.assertIn("THERMAL=n", run("dm1701").stdout.split())
+		for board, args in (("dm1701", voice), ("dm1701", ("STM32_SYSCLK_MHZ=144",)), ("mduv380", ("STM32_SYSCLK_MHZ=144",))):
+			r = run(board, "CONFIG_THERMAL=n", *args)
+			self.assertNotEqual(r.returncode, 0)
+			self.assertIn("STM32_SYSCLK_MHZ=144 needs CONFIG_THERMAL=y", r.stderr)
 
 
 class Reported(unittest.TestCase):

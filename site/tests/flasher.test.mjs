@@ -22,6 +22,7 @@ import { pictureSrc } from "../static/js/flasher/radiotop.js";
 import { readRadio, makeBundle, openBundle, bundleFolder, notBundle, bundleName, CODEPLUG_SPAN } from "../static/js/flasher/backup.js";
 import { targets, planInternal, planStock, codeplugSectors, writeCodeplug } from "../static/js/flasher/restore.js";
 import { Selection, secondSelection } from "../static/js/flasher/select.js";
+import { currentBuild, planUpdate } from "../static/js/flasher/update.js";
 import { codecPresent, decideCodec, DecisionError } from "../static/js/flasher/decide.js";
 import { findKey, readBootKey } from "../static/js/flasher/bootkey.js";
 import { codecSegments, readCodec } from "../static/js/flasher/codecsave.js";
@@ -657,6 +658,39 @@ test("a switch a board leaves off by default can be chosen, with the board's rea
 	rt10.set("NET_PPP", true);
 	assert.ok(rt10.on.has("NET_PPP") && rt10.on.has("DMR_IP_GATEWAY"), "turning it on brings what it needs");
 	assert.equal(new Selection(radios.find((r) => r.id === "dm1701"), features, variants).defaultOffWhy("NET_PPP"), null);
+});
+
+test("a need of one radio's own: M17 voice and the over-temperature monitor go together on the DM-1701", () => {
+	const radios = json("radios.json").radios, features = json("features.json").features, variants = json("variants.json").variants;
+	const pick = (id) => { const s = new Selection(radios.find((r) => r.id === id), features, variants); s.useVariant("full"); return s; };
+	const s = pick("dm1701");
+	assert.ok(!s.on.has("THERMAL") && !s.on.has("M17_VOICE"));
+	s.set("M17_VOICE", true);
+	assert.ok(s.on.has("M17_VOICE") && s.on.has("THERMAL") && s.on.has("M17"), "turning M17 voice on brings the monitor");
+	assert.match(s.makeCommand(), /CONFIG_THERMAL=y/);
+	s.set("THERMAL", false);
+	assert.ok(!s.on.has("M17_VOICE") && s.on.has("M17"), "M17 voice goes with the monitor, M17 stays");
+	s.set("THERMAL", true);
+	assert.ok(s.on.has("THERMAL") && !s.on.has("M17_VOICE"), "the monitor alone is fine");
+	// a radio that can't have the monitor
+	const dm32 = pick("dm32");
+	assert.ok(!dm32.supported("THERMAL") && dm32.supported("M17_VOICE"));
+	dm32.set("M17_VOICE", true);
+	assert.ok(dm32.on.has("M17_VOICE") && !dm32.on.has("THERMAL"));
+	assert.ok(!features.find((f) => f.name === "M17_VOICE").needs.all.includes("THERMAL"), "the shared list stays as it was");
+});
+
+test("an update of a DM-1701 build with M17 voice and no monitor turns the monitor on", () => {
+	const radio = json("radios.json").radios.find((r) => r.id === "dm1701"), features = json("features.json").features;
+	const on = new Set([...radio.config.full, "M17", "M17_VOICE"]);
+	const off = features.map((f) => f.name).filter((n) => !on.has(n) && !radio.unsupported.includes(n)).join();
+	assert.ok(off.split(",").includes("THERMAL"));
+	const cur = currentBuild({ git: "abc", features: "", version: { git: "abc", git_time: "1798200000", preset: "custom", off, start: "en" } },
+		radio, [], [], null, features);
+	const s = new Selection(radio, features, json("variants.json").variants), plan = planUpdate(cur, s);
+	assert.equal(cur.kind, "custom");
+	assert.ok(s.on.has("M17_VOICE") && s.on.has("THERMAL"));
+	assert.deepEqual(plan.needed, ["THERMAL"], "and the page can say so");
 });
 
 test("every switch a board leaves off by default is offered, off, with a reason", () => {

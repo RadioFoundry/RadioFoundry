@@ -246,6 +246,17 @@ def registry(view="site"):
 BOARD_STATUSES = ("supported", "testing", "in_progress", "planned")
 # a board's [status] level as the site's badge: a radio still being brought up reads "in development"
 LEVEL_STATUS = {"supported": "supported", "testing": "testing", "bring-up": "testing"}
+def board_needs(bid, text, feature_names):
+	"""{switch: [switches]} a switch needs on this board alone, from its config.mk BOARD_NEEDS ("A:B A:C")."""
+	out = {}
+	for pair in text.split():
+		name, _, need = pair.partition(":")
+		if name not in feature_names or need not in feature_names:
+			raise SourceError("boards/%s/config.mk: BOARD_NEEDS %s: not SWITCH:NEED with two switches" % (bid, pair))
+		out.setdefault(name, []).append(need)
+	return out
+
+
 def boards(feature_names, variant_ids):
 	"""The registry's boards with their status badge and the resolved switches per variant, and the survey's radios
 	without a board."""
@@ -257,6 +268,7 @@ def boards(feature_names, variant_ids):
 	ids += sorted({vb["id"] for r in reg["boards"] for vb in r.get("variant_boards", [])} - set(ids))
 	with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
 		required = {bid: pool.submit(make, bid, "print-required") for bid in ids}
+		needs = {bid: pool.submit(make, bid, "print-needs") for bid in ids}
 		configs = {(bid, v): pool.submit(make, bid, "print-config", None if v == "full" else v)
 			   for bid in ids for v in variant_ids}
 
@@ -283,6 +295,7 @@ def boards(feature_names, variant_ids):
 		r["unconfirmed_reasons"] = r["unconfirmed"]
 		r["unconfirmed"] = list(r["unconfirmed"])
 		r["required"], r["config"] = switches(r["id"])
+		r["needs"] = board_needs(r["id"], needs[r["id"]].result(), feature_names)
 	for r in reg["boards"]:
 		bid = r["id"]
 		r["status"] = LEVEL_STATUS[r["level"]]

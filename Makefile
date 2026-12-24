@@ -510,7 +510,7 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
 
 # No built-in suffix rules (the .S -> .s rule deletes sources on case-insensitive file systems, gotchas 13.3)
 .SUFFIXES:
-.PHONY: all codec clean size ram-report stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars print-maximal-m17-vars
+.PHONY: all codec clean size ram-report stack-check test print-config print-cc print-unsupported print-not-written print-required print-needs print-maximal-skip print-maximal-vars print-maximal-m17-vars
 all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) codec
 
 # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
@@ -541,7 +541,7 @@ VERSION_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -lE 'RFOUNDRY_(GIT|RELEA
 # Their text-key scans (TR_USED) take the same extra defines: a mark under #ifdef RFOUNDRY_RELEASE counts
 VERSION_TR := $(filter $(VERSION_OBJ:.o=.tr),$(TR_USED))
 BUILD_INFO_TR := $(filter $(BUILD)/core/hostlink/build_info.tr,$(TR_USED))
-ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars print-maximal-m17-vars \
+ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-needs print-maximal-skip print-maximal-vars print-maximal-m17-vars \
 	print-vars ram-report,$(MAKECMDGOALS)),)
 $(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE) $(M17_CODEC_PLATFORM_FLAGS) $(C2FX_OPT)' | cmp -s - $(BUILD)/flags || \
 	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE) $(M17_CODEC_PLATFORM_FLAGS) $(C2FX_OPT)' > $(BUILD)/flags; \
@@ -707,6 +707,10 @@ print-not-written:
 # for them
 print-required:
 	@echo '$(BOARD_REQUIRED)'
+# What a switch needs on this board alone, SWITCH:NEED each (boards/<board>/config.mk BOARD_NEEDS): the web flasher
+# turns them on and off together, as it does the needs in config/features.mk
+print-needs:
+	@echo '$(BOARD_NEEDS)'
 # Switches the board supports but has no need of, which ci's maximal configuration also leaves off
 # (boards/<board>/config.mk MAXIMAL_SKIP)
 print-maximal-skip:
