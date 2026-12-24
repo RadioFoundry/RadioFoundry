@@ -129,6 +129,7 @@ static uint8_t smsSeq = 0;
 // 1.4 s. Two link ACKs of ours with the TMS ACK 0.3 s behind got no reaction from BrandMeister, three with nothing
 // behind did (few samples, a lost packet on the hotspot's path not ruled out: docs/spec/dmr-data.md 5.1.1)
 #define TMS_ACK_GAP_MS			1500
+#define TMS_ACK_TRIES			2		// our confirmed TMS ACK, of the ipConfirmedTries: the sender repeats its message
 typedef struct
 {
 	uint32_t queuedAt;
@@ -152,6 +153,7 @@ static uint8_t tmsAckSeq;
 
 // Call alert ack or radio check answer, sent on its own
 static bool csbkAnswerPending = false;
+static uint16_t csbkAnswerAt;			// ages by REPLY_QUEUE_MAX_AGE_MS (checked every tick, so 16 bits do)
 static dmrBurst_t csbkAnswer;
 static uint32_t lastCallAlertSrc = 0;
 static uint32_t lastCallAlertTime;
@@ -278,6 +280,33 @@ static bool canTransmit(void)
 bool dmrDataServiceIsBusy(void)
 {
 	return txPending || txRunning;
+}
+
+// Airtime of the transmissions nobody at this radio asked for (radio check answers, TMS ACKs, location answers and
+// reports): AUTO_AIR_MS of it at once, then one part in AUTO_AIR_SHARE of the time. Link ACKs don't count: each is
+// shorter than the packet it answers, and a long transfer needs them all. autoPaid: when the airtime so far is paid
+#define AUTO_AIR_MS		8000
+#define AUTO_AIR_SHARE	8
+#define BURST_MS		60
+static uint32_t autoPaid;
+
+static bool autoMay(void)
+{
+	uint32_t owed = autoPaid - now;
+
+	if (owed > ((AUTO_AIR_MS + (DMR_DATA_MAX_BURSTS * BURST_MS)) * AUTO_AIR_SHARE))
+	{
+		autoPaid = now;// in the past
+		return true;
+	}
+	return owed <= (AUTO_AIR_MS * AUTO_AIR_SHARE);
+}
+
+// txBursts queued as such a transmission
+static void autoSpend(void)
+{
+	(void)autoMay();// what is paid already isn't credit
+	autoPaid += (uint32_t)txBurstCount * BURST_MS * AUTO_AIR_SHARE;
 }
 
 static bool queueTx(int count, uint8_t kind)
@@ -725,6 +754,10 @@ static void ipTransmit(void)
 		stats.ipCnfRetries++;
 	}
 	stats.ipCnfTransmissions += ipx.confirmed ? 1 : 0;
+	if (ipx.tmsAck)
+	{
+		autoSpend();
+	}
 	ipx.tries++;
 	ipx.state = IPX_SENDING;
 }
@@ -925,7 +958,7 @@ static uint8_t ipTries(void)
 // are used up
 static void ipRetry(uint64_t blocks)
 {
-	if (ipx.tries >= ipTries())
+	if ((ipx.tries >= ipTries()) || (ipx.tmsAck && ((ipx.tries >= TMS_ACK_TRIES) || !autoMay())))
 	{
 		ipFinish(DMR_REQ_FAILED);
 		return;
@@ -1709,11 +1742,13 @@ dmrArsState_t dmrDataServiceArsState(void)
 #define LRRP_MAX_INTERVAL_S			86400	// one day: a longer period is capped (its milliseconds fit 32 bits)
 #define LRRP_DISTANCE_CHECK_S		30
 #define LRRP_FIRST_REPORT_MS		5000	// a new trigger's first report, after its start response
+#define LRRP_TRIGGER_LIFE_MS		(7 * 86400000u)	// a trigger ends this long after the last request that started it
 
 typedef struct
 {
 	uint32_t src;
 	lrrpRequest_t request;
+	uint16_t at;							// as csbkAnswerAt
 } lrrpPendingRequest_t;
 static lrrpPendingRequest_t lrrpQueue[LRRP_QUEUE_SIZE];
 static uint8_t lrrpWriteIdx = 0;
@@ -1730,6 +1765,7 @@ typedef struct
 	uint32_t distanceMeters;					// 0: periodic only
 	uint32_t due;
 	uint32_t startedAt;
+	uint32_t channelKey;					// reports go only on the channel it was started on
 	bool haveLast;
 	dmrDataLocation_t last;					// where the last report was sent from (distance trigger)
 } lrrpTrigger_t;
@@ -1758,6 +1794,7 @@ static void lrrpReceived(uint32_t src, const uint8_t *payload, int length)
 
 	stats.lrrpRequests++;
 	pending->src = src;
+	pending->at = (uint16_t)now;
 	lrrpWriteIdx = next;
 }
 
@@ -1773,6 +1810,7 @@ static bool lrrpSend(uint32_t dst, const uint8_t *doc, int length, int preambles
 	{
 		return false;
 	}
+	autoSpend();
 	stats.lrrpAnswers++;
 	stats.lrrpNoFix += noFix ? 1 : 0;
 	return true;
@@ -1801,7 +1839,7 @@ static bool lrrpHandleRequest(const lrrpPendingRequest_t *pending)
 	uint8_t doc[LRRP_MAX_DOCUMENT];
 	lrrpPosition_t position;
 
-	if (dmrDataServiceIsBusy() || !canTransmit())
+	if (dmrDataServiceIsBusy() || !canTransmit() || !autoMay())
 	{
 		return false;
 	}
@@ -1882,6 +1920,7 @@ static bool lrrpHandleRequest(const lrrpPendingRequest_t *pending)
 				t->intervalMs = interval * 1000U;
 				t->distanceMeters = (request->triggers & LRRP_TRIGGER_DISTANCE) ? request->distanceMeters : 0;
 				t->startedAt = now;
+				t->channelKey = channel.channelKey;
 				t->due = now + LRRP_FIRST_REPORT_MS;
 
 				lrrpSend(pending->src, doc, lrrpBuildTriggeredStartResponse(request->requestId, request->requestIdLength, LRRP_RESULT_SUCCESS, doc),
@@ -1919,7 +1958,8 @@ __attribute__((noinline)) static void lrrpTick(void)
 	}
 	if (lrrpReadIdx != lrrpWriteIdx)
 	{
-		if (lrrpHandleRequest(&lrrpQueue[lrrpReadIdx]))
+		if (((uint16_t)((uint16_t)now - lrrpQueue[lrrpReadIdx].at) > REPLY_QUEUE_MAX_AGE_MS) ||
+				lrrpHandleRequest(&lrrpQueue[lrrpReadIdx]))
 		{
 			lrrpReadIdx = (lrrpReadIdx + 1) % LRRP_QUEUE_SIZE;
 		}
@@ -1931,12 +1971,17 @@ __attribute__((noinline)) static void lrrpTick(void)
 		lrrpTrigger_t *t = &lrrpTriggers[i];
 		lrrpPosition_t position;
 
-		if (!t->active || ((int32_t)(now - t->due) < 0))
+		if (!t->active || (t->channelKey != channel.channelKey) || ((int32_t)(now - t->due) < 0))
 		{
 			continue;
 		}
+		if ((now - t->startedAt) > LRRP_TRIGGER_LIFE_MS)
+		{
+			t->active = false;
+			continue;
+		}
 
-		if (dmrDataServiceIsBusy() || !canTransmit())
+		if (dmrDataServiceIsBusy() || !canTransmit() || !autoMay())
 		{
 			return;// when the channel is free again
 		}
@@ -2134,17 +2179,32 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 	}
 	if (ch != NULL)
 	{
+		if (ch->channelKey != channel.channelKey)
+		{
+			// Answers owed on the channel left go nowhere else
+			csbkAnswerPending = tmsAckPending = false;
+			replyReadIdx = replyWriteIdx;
+			lrrpReadIdx = lrrpWriteIdx;
+			txPending = txPending && !txIsReply;
+			if (ipx.tmsAck && !txRunning)
+			{
+				txPending = txPending && (txKind != TXK_IP);
+				ipFinish(DMR_REQ_FAILED);
+			}
+		}
 		channel = *ch;
 	}
 	dmrDataSetPrivacy(&channel.privacy);
 
 	takeMailbox();
 
-	if (csbkAnswerPending && !dmrDataServiceIsBusy() && canTransmit())
+	csbkAnswerPending = csbkAnswerPending && ((uint16_t)((uint16_t)now - csbkAnswerAt) <= REPLY_QUEUE_MAX_AGE_MS);
+	if (csbkAnswerPending && !dmrDataServiceIsBusy() && canTransmit() && autoMay())
 	{
 		txBursts[0] = csbkAnswer;
 		csbkAnswerPending = false;
 		queueReply(1);
+		autoSpend();
 		stats.csbkAnswersSent++;
 	}
 
@@ -2185,20 +2245,24 @@ void dmrDataServiceTick(uint32_t nowMs, const dmrDataChannel_t *ch)
 			(!tmsAckAfterResponse || !txEnded || ((now - txEndedAt) >= TMS_ACK_GAP_MS)))
 	{
 		tmsAckPending = false;
-		stats.tmsAcksSent++;
-		// As confirmed data, as a MOTOTRBO radio sends it (BrandMeister didn't react to the unconfirmed one); the
-		// header compressed only when the UDP compression setting covers TMS's port
-		if ((settings.ipConfirmed != DMR_IPC_OFF) && (ipx.state == IPX_IDLE))
+		if (autoMay())
 		{
-			ipStartOwn(tmsAckDst, tmsAckL4, dmrDataTMSAckUDP(tmsAckSeq, tmsAckL4),
-					   dmrDataUdpCompress(DMR_UDP_PORT_TMS, DMR_UDP_PORT_TMS));
-			ipx.tmsAck = true;
-			ipTransmit();
-		}
-		else
-		{
-			queueReply(dmrDataBuildTMSAck(tmsAckDst, channel.ownId, tmsAckSeq, DMR_DATA_TX_PREAMBLES, txBursts,
-										  DMR_DATA_MAX_BURSTS));
+			stats.tmsAcksSent++;
+			// As confirmed data, as a MOTOTRBO radio sends it (BrandMeister didn't react to the unconfirmed one); the
+			// header compressed only when the UDP compression setting covers TMS's port
+			if ((settings.ipConfirmed != DMR_IPC_OFF) && (ipx.state == IPX_IDLE))
+			{
+				ipStartOwn(tmsAckDst, tmsAckL4, dmrDataTMSAckUDP(tmsAckSeq, tmsAckL4),
+						   dmrDataUdpCompress(DMR_UDP_PORT_TMS, DMR_UDP_PORT_TMS));
+				ipx.tmsAck = true;
+				ipTransmit();
+			}
+			else
+			{
+				queueReply(dmrDataBuildTMSAck(tmsAckDst, channel.ownId, tmsAckSeq, DMR_DATA_TX_PREAMBLES, txBursts,
+											  DMR_DATA_MAX_BURSTS));
+				autoSpend();
+			}
 		}
 	}
 #endif
@@ -2721,6 +2785,7 @@ static void handleRadioCheck(const uint8_t *csbk)
 	{
 		csbkAnswer = answer;
 		csbkAnswerPending = true;
+		csbkAnswerAt = (uint16_t)now;
 	}
 }
 
@@ -2780,6 +2845,7 @@ static void handleCSBK(const uint8_t *csbk)
 	{
 		csbkAnswer = answer;
 		csbkAnswerPending = true;
+		csbkAnswerAt = (uint16_t)now;
 	}
 }
 

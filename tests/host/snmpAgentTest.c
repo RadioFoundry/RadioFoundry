@@ -358,11 +358,11 @@ static void test_rf(void)
 
 	// Within the answer gap: dropped; after it: answered
 	from_air(9990009, q, qn);
-	now_ms += 500;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(air_len) - 1;
 	air_poll();
 	CHECK(air_sent == 1);
 	from_air(9990009, q, qn);
-	now_ms += 600;
+	now_ms += 1;
 	air_poll();
 	CHECK(air_sent == 2);
 
@@ -376,20 +376,20 @@ static void test_rf(void)
 	from_air(9990009, big, sizeof(big));
 	snmp_agent_stats(&s1);
 	CHECK(s1.rf_dropped == s0.rf_dropped + 2);
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	from_air(9990009, big, SNMP_RF_REQ_MAX);
 	air_poll();
 	CHECK(air_sent == 3);
 
 	// A GetBulk of 32 over RF: capped at 8 repetitions and SNMP_RF_MAX
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	qn = request(q, "public", 0xA5, 0, 32, START, 1, 1, 0x05, NULL, 0);
 	from_air(9990009, q, qn);
 	air_poll();
 	CHECK(air_sent == 4 && air_len <= 8 + SNMP_RF_MAX && answer(air_buf + 8, air_len - 8, NULL, &nb) == 0 && nb <= 8 && nb > 2);
 
 	// SET over RF with the write community: noAccess unless RF writes are on
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	snmp_agent_set_community(true, "private", 7);
 	qn = request(q, "private", 0xA3, 0, 0, SYS_NAME, sizeof(SYS_NAME), 1, 0x04, "RFNAME", 6);
 	from_air(9990009, q, qn);
@@ -399,7 +399,7 @@ static void test_rf(void)
 	snmp_agent_get_config(&c);
 	c.flags |= SNMP_CFG_RF_WRITE;
 	snmp_agent_set_config(&c);
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	from_air(9990009, q, qn);
 	air_poll();
 	CHECK(air_sent == 6 && answer(air_buf + 8, air_len - 8, NULL, NULL) == 0 && memcmp(stored.radio_name, "RFNAME", 7) == 0);
@@ -408,7 +408,7 @@ static void test_rf(void)
 
 	// The air side busy: the answer waits, then is given up after SNMP_RF_GIVE_UP_MS (and the next request waits
 	// behind it until then)
-	now_ms += 1100;
+	now_ms += SNMP_RF_ANSWER_GAP_MS(8 + SNMP_RF_MAX);
 	qn = request(q, "public", 0xA0, 0, 0, SYS_DESCR, sizeof(SYS_DESCR), 1, 0x05, NULL, 0);
 	air_busy = true;
 	from_air(9990009, q, qn);

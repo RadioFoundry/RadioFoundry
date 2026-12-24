@@ -89,6 +89,10 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
 - Text to us (any format, 5): kept in the inbox (4 messages, newest first, the oldest replaced). A TMS ACK request is
   answered with a TMS ACK. The same message again from the same radio within 60 s (sender, format, text; the
   sequence number may differ) is a retry: answered again, not kept twice (gotcha 5.8).
+- What the radio sends because of someone else's request (radio check answers, TMS ACKs, location answers and reports)
+  shares one airtime allowance: 8 s at once, then an eighth of the time. Past it a radio check waits up to 5 s for its
+  answer, a TMS ACK is dropped and a report is late. Link ACKs don't count.
+- Answers still owed are dropped when the channel changes, and a radio check or location request after 5 s.
 - An NMEA sentence from and to UDP port 10110 (a DMR APRS position), whoever it is addressed to (usually the APRS
   gateway's ID), outside passthrough and not our own; a compressed header's DAID must be 0 (radio) or 2 (group), not
   1 (USB network, a host behind the radio): to the host's `position` hook, for the APRS station list
@@ -174,7 +178,8 @@ All three are read whatever the setting.
   ACK: unconfirmed, `SMS_SENT` once on air.
 - Our TMS ACK: confirmed data when the confirmed IP setting is not off and the IP packet slot is free (BrandMeister
   ignores an unconfirmed one, 5.1.1), otherwise unconfirmed; 16 preamble CSBKs either way. After a link ACK of ours
-  (the message came confirmed) it waits `TMS_ACK_GAP_MS` (1.5 s) after that transmission ends.
+  (the message came confirmed) it waits `TMS_ACK_GAP_MS` (1.5 s) after that transmission ends. Without a link ACK it goes
+  twice at most, whatever the confirmed tries setting.
 - The UDP header of our confirmed TMS and TMS ACK is compressed (SAP 3, 11) only with UDP compression set to all;
   port 4007 is an application port, so auto keeps SAP 4. BrandMeister takes both compressed (5.1.1), and so did the
   MOTOTRBO radio of 12.9. Whether every MOTOTRBO radio does, or only with compressed UDP headers enabled in its
@@ -400,6 +405,8 @@ that form, and it confirms delivery. TMS ("TMS" in the list) is the format for c
 
 - Immediate location requests to us are answered; triggered requests (periodic, distance) start a trigger (2 at
   most, reports 30 s to 1 day apart, whatever the requester asks) with a start response, then reports.
+- Reports go only on the channel (frequencies, slot and color code, or trunked system) the trigger was started on. They
+  pause on another one. A trigger ends 7 days after the last request that started it.
 - The position is the position service's ([position.md](position.md)), through the `ownPosition` hook the radio
   core sets (`position_report`: the board GPS, the host's NMEA or the fixed position, ambiguity applied). It needs no
   APRS and no GPS receiver: `CONFIG_DMR_LRRP` builds the service, and `hasGps` is set in every such build.

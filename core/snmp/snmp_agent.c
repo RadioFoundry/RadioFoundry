@@ -320,15 +320,19 @@ static void rf_poll(uint32_t now)
 		if (ipGatewayIPToAir(false, rf_out.dst, IPGW_AIR_SRC_OURS, dmrDataIdAddress(false, rf_out.dst),
 				     DMR_IP_TTL_DEFAULT, UDP_PROTO, rf_out.data, rf_out.len)) {
 			rf_out.pending = false;
+			if (last_rf_answer != 0) {
+				last_rf_answer = (now != 0) ? now : 1;	// it goes out from now
+			}
 		} else if ((now - rf_out.since) >= SNMP_RF_GIVE_UP_MS) {
 			rf_out.pending = false;
+			last_rf_answer = 0;		// nothing went out: no gap after it
 			counts.rf_dropped++;
 		}
 		return;	// one at a time
 	}
 	if (rf_req.full) {
 		__sync_synchronize();
-		bool gap = (last_rf_answer != 0) && ((now - last_rf_answer) < SNMP_RF_ANSWER_GAP_MS);
+		bool gap = (last_rf_answer != 0) && ((now - last_rf_answer) < SNMP_RF_ANSWER_GAP_MS(rf_out.len));
 		int n = gap ? 0 : process(true, rf_req.data, rf_req.len, rf_out.data + 8, SNMP_RF_MAX);
 
 		if (n > 0) {

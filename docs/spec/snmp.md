@@ -178,7 +178,8 @@ bench's attenuated path, an amateur DMR simplex channel, both radios on the same
    `net.air_sent` by one. The SDR bench's capture shows one data header with SAP 4 and its rate 1/2 blocks.
 2. Walk over the air: `rfoundry_snmp.py -t 10 walk 12.<target ID> rfoundry` (GetBulk, 8 repetitions, answers up to 300
    bytes). Every enterprise instance arrives; no answer comes sooner than 1 s after the last.
-3. Rate limit: two requests 0.3 s apart: the second is dropped (`snmp.rf_dropped`), the manager's retry gets it.
+3. Rate limit: two requests 0.3 s apart: the second is dropped (`snmp.rf_dropped`). A retry after the gap gets an
+   answer. The gap is about four times the answer's airtime: 5 s after a short answer, 11 s after the longest.
 4. SET refused: `rfoundry_snmp.py -c <write community> set ... rfoundryAgentRfTrapInterval.0 u:30` over the air answers
    noAccess; after `rfoundry_debug.py snmp set flags rf_write` on the target it works; clear the flag again.
 5. Answers off: `rfoundry_debug.py snmp set flags rf_off`: requests are counted, nothing is transmitted.

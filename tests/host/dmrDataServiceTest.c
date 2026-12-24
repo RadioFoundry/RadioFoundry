@@ -1643,13 +1643,12 @@ static void testTmsConfirmed(void)
 	runMainTask(10000);
 	CHECK(sentCount == 2);
 
-	// Without A's link ACK: sent DMR_IPC_TRIES_DEFAULT times, then dropped
+	// Without A's link ACK: sent twice, then dropped
 	reset();
 	receiveConfirmedTMS(RADIO_A, "to us again", 25, 5);
 	runMainTask(2000 + DMR_IPC_TRIES_DEFAULT * (DMR_IPC_RESPONSE_MS + 500));
-	CHECK((sentCount == 1 + DMR_IPC_TRIES_DEFAULT) && !dmrDataServiceIpBusy());
-	CHECK((sent[1].kind == 'T') && (sent[1].seq == 25) && (sent[DMR_IPC_TRIES_DEFAULT].kind == 'T') &&
-		  (sent[DMR_IPC_TRIES_DEFAULT].seq == 25));
+	CHECK((sentCount == 3) && !dmrDataServiceIpBusy());
+	CHECK((sent[1].kind == 'T') && (sent[1].seq == 25) && (sent[2].kind == 'T') && (sent[2].seq == 25));
 
 	// Compression for every port: the TMS ACK's UDP header compressed (SAP 3)
 	ipSettings(DMR_UDPC_ALL, DMR_IPC_RULES, 0, 0, 0);
@@ -3042,6 +3041,86 @@ static void testPrivacy(void)
 }
 #endif
 
+// What others make the radio send on its own: a share of the time at most, never on another channel, never late
+static void testUnasked(void)
+{
+	reset();
+	runMainTask(120000);
+	sentCount = 0;
+	// Radio checks back to back for 10 minutes: answered at first, then an eighth of the time
+	int bursts = 0, lists = txLists;
+	for (int i = 0; i < 2000; i++)
+	{
+		receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, 5000000 + i, OUR_ID);
+		runMainTask(240);
+	}
+	bursts = txLists - lists;
+	CHECK((bursts > 1000) && (bursts * 60 <= 8000 + 600000 / 8 + 60));
+	// and after a quiet minute the next one is answered at once
+	runMainTask(70000);
+	lists = txLists;
+	receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_A, OUR_ID);
+	runMainTask(1000);
+	CHECK(txLists == lists + 1);
+#if CONFIG_DMR_TMS
+	// Texts from a radio that never confirms our TMS ACK
+	long air = 0;
+	uint32_t t0 = millis;
+	for (int i = 0; i < 60; i++)
+	{
+		dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+		int n = dmrDataBuildTMS(false, OUR_ID, 7777000 + i, "x", (uint8_t)i, true, DMR_TYPE_RATE_1_2, 1, b, DMR_DATA_MAX_BURSTS);
+
+		rxBursts(b, n);
+		for (int k = 0; k < 1000; k++)
+		{
+			lists = txLists;
+			runMainTask(10);
+			air += (txLists != lists) ? lastTxCount * 60 : 0;
+		}
+	}
+	CHECK((air > 0) && (air <= 8000 + 6000 + (long)(millis - t0) / 8));
+	runMainTask(120000);
+#endif
+	// Heard where the radio may not transmit: not answered later, there or on another channel
+	uint32_t key = ch.channelKey;
+	for (int k = 0; k < 2; k++)
+	{
+		ch.canTransmit = false;
+		receiveCSBK(DMR_CSBKO_RADIO_CHECK, DMR_FID_MOTOROLA, 0, RADIO_A, OUR_ID);
+#if CONFIG_DMR_LRRP
+		receiveLrrp("050922040a0b0c0d516257");
+#endif
+		runMainTask((k == 0) ? 6000 : 100);
+		lists = txLists;
+		ch.channelKey += k;
+		ch.canTransmit = true;
+		runMainTask(8000);
+		CHECK(txLists == lists);
+	}
+#if CONFIG_DMR_LRRP
+	// Reports go only on the channel they were asked for on
+	bool gps = settings.hasGps;
+	settings.hasGps = true;
+	haveLocation = true;
+	receiveLrrp("0909220411223344343101");
+	runMainTask(8000);
+	CHECK(dmrDataServiceLrrpTriggerCount() == 1);
+	ch.channelKey++;
+	lists = txLists;
+	runMainTask(300000);
+	CHECK(txLists == lists);
+	ch.channelKey--;
+	runMainTask(1000);
+	CHECK(txLists == lists + 1);
+	runMainTask(8 * 86400000u);
+	CHECK(dmrDataServiceLrrpTriggerCount() == 0);
+	settings.hasGps = gps;
+#endif
+	ch.channelKey = key;
+	reset();
+}
+
 int main(void)
 {
 	testNoRate34();
@@ -3080,6 +3159,7 @@ int main(void)
 	testIpText();
 	testNmeaPosition();
 	testNotForUsIsolation();
+	testUnasked();
 	testPassthrough();
 	testTxGuard();
 	testChain();
