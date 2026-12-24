@@ -9,6 +9,7 @@
 #include "hal_time.h"
 
 _Static_assert(BT01_OUT <= BT_SPKMIC_OUT, "the BT01's longest payload fits the caller's buffer");
+_Static_assert(BT01_ID_OPEN == BT_SPKMIC_ID_OPEN, "the opening's id");
 
 static bt01_t mic;			// the microphone's session
 static hal_bt_mic_view_t view;		// what it shows, the core's copy

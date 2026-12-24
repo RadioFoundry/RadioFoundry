@@ -290,6 +290,13 @@ static size_t aprs_frame(uint8_t *out, bool good_fcs)
 	return n;
 }
 
+static void aprs_end(bt_t *b)
+{
+	bt_at_stall(&at, b, 5000);
+	bt_at_stall(&at, b, 5000 + BT_STALL_MS);
+	CHECK(b->in == BT_IN_LINE);
+}
+
 static void test_aprs_frames(void)
 {
 	bt_t b;
@@ -297,33 +304,44 @@ static void test_aprs_frames(void)
 	uint8_t f[64];
 	size_t n = aprs_frame(f, true);
 	feed_n(&b, f, n);
-	CHECK(at.aprs_frames == 1 && at.aprs_bad == 0 && b.errors == 0 && b.in == BT_IN_LINE);
-	CHECK(b.present && at.aprs_board);
-	// a line straight after it, then a frame with a bad FCS
+	CHECK(b.present && at.aprs_board && at.aprs_frames == 0);
+	aprs_end(&b);
+	CHECK(at.aprs_frames == 1 && at.aprs_bad == 0 && b.errors == 0);
+	// a line straight after it, then a frame with a bad FCS and two lines
+	feed_n(&b, f, n);
 	feed(&b, "+PTTKEY=1\r\n");
-	CHECK(b.fob_ptt && b.errors == 0);
+	aprs_end(&b);
+	CHECK(b.fob_ptt && b.errors == 0 && at.aprs_frames == 2);
 	n = aprs_frame(f, false);
 	feed_n(&b, f, n);
-	CHECK(at.aprs_frames == 1 && at.aprs_bad == 1 && b.errors == 0);
-	quiet_line(&b);
-	// several leading flags
+	feed(&b, "+PTTKEY=0\r\n+AUDIO=1\r\n");
+	aprs_end(&b);
+	CHECK(at.aprs_frames == 2 && at.aprs_bad == 1 && b.errors == 0 && !b.fob_ptt && b.audio);
+	// several leading flags, and a line cut short after it
 	n = aprs_frame(f, true);
 	feed(&b, "+APRS:\x7E\x7E");
 	feed_n(&b, f + 6, n - 6);
-	CHECK(at.aprs_frames == 2);
-	// a frame that never ends goes back to lines after BT_AT_APRS_MAX bytes
+	feed(&b, "+PTTKEY=1");
+	aprs_end(&b);
+	CHECK(at.aprs_frames == 3 && !b.fob_ptt);
+	// a frame with no closing flag has no lines after it
+	feed(&b, "+APRS:\x7E");
+	feed(&b, "+PTTKEY=1\r\n");
+	aprs_end(&b);
+	CHECK(at.aprs_bad == 2 && !b.fob_ptt);
+	// one that never ends is dropped after BT_AT_APRS_MAX bytes
 	feed(&b, "+APRS:\x7E");
 	for (unsigned i = 0; i < BT_AT_APRS_MAX + 1u; i++) {
 		bt_at_byte(&at, &b, 'a');
 	}
-	CHECK(at.aprs_bad == 2 && b.in == BT_IN_SKIP);
+	CHECK(at.aprs_bad == 3 && b.in == BT_IN_SKIP);
 	quiet_line(&b);
-	feed(&b, "+PTTKEY=0\r\n");
-	CHECK(!b.fob_ptt);
+	feed(&b, "+PTTKEY=1\r\n");
+	CHECK(b.fob_ptt);
 	// a UART error inside one
 	feed(&b, "+APRS:\x7E" "abc");
 	bt_at_error(&at, &b);
-	CHECK(at.aprs_bad == 3 && b.in == BT_IN_SKIP);
+	CHECK(at.aprs_bad == 4 && b.in == BT_IN_SKIP);
 }
 
 static void test_release(void)

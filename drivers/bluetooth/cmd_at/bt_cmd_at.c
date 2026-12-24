@@ -36,6 +36,11 @@ static void at_error(bt_t *b)
 	bt_at_error(&at, b);
 }
 
+static void at_stall(bt_t *b, uint32_t now)
+{
+	bt_at_stall(&at, b, now);
+}
+
 static bt_do_t at_tick(bt_session_t *s, bt_t *b, bool on, bool stored, uint32_t now)
 {
 	(void)stored;	// the module reconnects by itself (AT+AUTOCONN=1)
@@ -131,6 +136,7 @@ const bt_cmdset_t bt_cmdset_at = {
 	.init = at_init,
 	.byte = at_byte,
 	.error = at_error,
+	.stall = at_stall,
 	.tick = at_tick,
 	.request = at_request,
 	.ask = at_ask,

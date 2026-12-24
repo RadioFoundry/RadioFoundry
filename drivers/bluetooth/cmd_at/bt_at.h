@@ -13,8 +13,8 @@
 // An APRS add-on board between the radio and the module relays both ways. It answers AT+BTON (the module on behind
 // it) itself with +BTON, and puts its own version after "+VER:": "+VER:APRSV200ET12_..." is the board (V200) and
 // the module (the rest). It also sends each APRS frame it decodes as "+APRS:" and the frame in binary (flag 0x7E,
-// AX.25 with its FCS, flag 0x7E) without a line end: the parser reads that frame as bytes, checks its FCS and counts
-// it.
+// AX.25 with its FCS, flag 0x7E) without a line end, length or byte stuffing: 0x7E in the packet's text looks like the
+// closing flag. So the frame ends when the line goes quiet, and only what follows the last flag is read as lines.
 //
 // PTT has three sources, any one held keys the radio:
 //   +PTTKEY=1 / 0          the PTT button (key fob): pressed, released (the separator may also be ':')
@@ -54,7 +54,7 @@
 #define BT_AT_PROBE		"AT+VER?\r\n"
 #define BT_AT_PAYLOAD_MAX	999u	// a tunnel's length field has 1-3 digits
 #define BT_AT_DATA_MAX		99u	// the longest Low Energy write the module passes on whole (bluetooth.md 6)
-#define BT_AT_APRS_MAX		340u	// an AX.25 frame with 8 digipeaters, 256 bytes of text and the FCS; longer: lost sync
+#define BT_AT_APRS_MAX		404u	// an AX.25 frame with 8 digipeaters, 256 bytes of text and the FCS, and lines after it
 #define BT_AT_NAME_DEFAULT	"ELET_"	// how the name the module came with starts ("ELET_AGHF17E4": its address's end)
 #define BT_AT_NAME_DEFAULT_2	"ET25SE_BLE_"	// the same from another version of the module
 #define BT_AT_BOARD_VER		5u	// "V200" and its terminator
@@ -70,11 +70,11 @@ enum { BT_AT_IN_MIC = BT_IN_LINE + 1u, BT_AT_IN_DATA, BT_AT_IN_APRS };
 // This command set's own state, beside the shared one (bt_t)
 typedef struct {
 	uint16_t crc;			// an APRS frame's FCS so far (BT_AT_IN_APRS)
-	uint8_t aprs_last;		// the byte before (BT_AT_IN_APRS): 0x03 then 0xF0 is the frame's control and PID
+	uint8_t aprs_tail;		// bytes since the last flag (BT_AT_IN_APRS), kept in bt_t.line
 	uint8_t aghf;			// the role +AGHF last reported, plus 1; 0 unknown (bt_at_aghf)
 	uint8_t readies;		// +READY lines (wraps): the module restarted
 	uint8_t tunnel_ch;		// the last payload's tunnel: its channel number
-	bool aprs_body : 1;		// the control and PID seen: the next flag ends the frame
+	bool aprs_good : 1;		// the FCS was good at the last flag
 	bool aprs_board : 1;		// an APRS add-on board relays the module
 	bool tunnel_data : 1;		// the last payload's tunnel is +DATA rather than +ADATA
 	char board_ver[BT_AT_BOARD_VER];	// the APRS board's version, "" without one
@@ -364,32 +364,19 @@ static inline uint16_t bt_at_fcs(uint16_t crc, uint8_t c)
 	return crc;
 }
 
-// A byte of the board's APRS frame: flags before it are skipped, the flag after its control and PID ends it
+// A byte of the board's APRS frame. Any flag may be the closing one: the frame goes on until the line is quiet
+// (bt_at_stall)
 static inline void bt_at_aprs_byte(bt_at_t *a, bt_t *b, uint8_t c)
 {
 	if (c == 0x7Eu) {
-		if (!a->aprs_body) {
-			if (b->n == 0) {
-				return;		// a leading flag
-			}
-			a->aprs_bad++;		// a flag inside the address: not a frame
-			bt_skip(b);
-			return;
-		} else if (a->crc == BT_AT_FCS_GOOD) {
-			a->aprs_frames++;
-		} else {
-			a->aprs_bad++;
-			bt_skip(b);	// the rest of it may follow
-			return;
+		if (b->n == 0) {
+			return;		// a leading flag
 		}
-		b->n = 0;
-		b->in = BT_IN_LINE;
-		return;
+		a->aprs_good = a->crc == BT_AT_FCS_GOOD;
+		a->aprs_tail = 0;
+	} else if (a->aprs_tail < BT_LINE_KEEP) {
+		b->line[a->aprs_tail++] = (char)c;
 	}
-	if (a->aprs_last == 0x03u && c == 0xF0u) {
-		a->aprs_body = true;
-	}
-	a->aprs_last = c;
 	a->crc = bt_at_fcs(a->crc, c);
 	if (++b->n > BT_AT_APRS_MAX) {
 		a->aprs_bad++;		// no end in sight
@@ -437,8 +424,35 @@ static inline void bt_at_byte(bt_at_t *a, bt_t *b, uint8_t c)
 		b->in = BT_AT_IN_APRS;
 		b->n = 0;
 		a->crc = 0xFFFFu;
-		a->aprs_last = 0;
-		a->aprs_body = false;
+		a->aprs_tail = 0;
+		a->aprs_good = false;
+	}
+}
+
+// From the poll, under the parser's lock (bt_stall). A quiet line ends an APRS frame: whole lines after its last flag
+// are the module's
+static inline void bt_at_stall(bt_at_t *a, bt_t *b, uint32_t now)
+{
+	if (b->in != BT_AT_IN_APRS) {
+		bt_stall(b, now);
+		return;
+	}
+	if (!bt_stalled(b, now, BT_STALL_MS)) {
+		return;
+	}
+	if (a->aprs_good) {
+		a->aprs_frames++;
+	} else {
+		a->aprs_bad++;
+	}
+	uint8_t n = a->aprs_tail;
+	bool flag = b->n > n;
+	b->n = 0;
+	b->in = BT_IN_LINE;
+	if (flag && n != 0u && b->line[n - 1u] == '\n') {
+		for (uint8_t i = 0; i < n; i++) {
+			bt_at_byte(a, b, (uint8_t)b->line[i]);	// written no further than read
+		}
 	}
 }
 

@@ -242,11 +242,19 @@ gives up on the rest. Over an AT+ module the reply goes in the tunnel the last p
 | Back-to-back acknowledged writes | The module acknowledges a write before it passes the write on, so the next write is lost | A host waits 40 ms after each write: about 0.76 KB/s toward the radio |
 
 **What a device writes is never read as the module's lines.** The parser follows a payload by its count. When the count
-can't be trusted (a write over 99 bytes, a receive error in a payload or a possible header, an APRS frame that fails its
-FCS), it drops bytes until the line was quiet for 100 ms. A payload that gets no byte for 100 ms is dropped too.
+can't be trusted (a write over 99 bytes, a receive error in a payload or a possible header), it drops bytes until the
+line was quiet for 100 ms. A payload that gets no byte for 100 ms is dropped too.
+
+An APRS add-on board passes each packet it hears on as `+APRS:`, the flag 0x7E, the AX.25 frame with its FCS, and the
+flag, with no length and no byte stuffing. A `~` in the packet's text is the same byte as the flag, and the text before
+it can carry a good FCS, so no flag proves the end. The frame ends when the line was quiet for 100 ms. What follows
+the last flag is read as the module's lines if it ends in LF: a line sent right behind a packet counts up to 100 ms
+late.
 
 **Whose payload it is.** A payload names no device. While a classic device that is allowed nothing is linked, listed or
-not, the data link may do nothing: no PTT, keys, speaker microphone session or host link from it. The PTT button's own line still counts.
+not, the data link may do nothing: no PTT, keys, speaker microphone session or host link from it. The number in a
+tunnel's header is not known to tell two peers apart, so an allowed microphone is blocked too until the other device
+leaves. The PTT button's own line still counts.
 
 With these limits kept, debug link version replies, 512-byte memory reads, full views and pings all came back
 complete.
@@ -309,7 +317,9 @@ Each frame restarts a 4.5 s timer. When it runs out, PTT and the key are let go,
 mid-transmission doesn't hold the transmitter on. The session stays, because the microphone is silent while idle: the
 radio's pushes (a call, a channel change) still go to it. The session ends when the module goes off or no linked
 device is allowed **PTT and keys** any more (section 3.1): without that right a device's payloads are dropped, so it
-can't change the zone, channel or brightness, and nothing is sent to it. Only the first 6 payload bytes are read; longer frames
+can't change the zone, channel or brightness, and nothing is sent to it. The opening is the exception: whether the
+microphone repeats it isn't known, so one that comes before the right is kept and answered once the right is given,
+unless its link ended. Only the first 6 payload bytes are read; longer frames
 (up to 157 bytes) are counted past. RAM: 16 B for the session, 10 B more for a cable's frame assembler.
 
 Over Bluetooth the BT01 also sends text payloads, `+PTT=P`, `+PTT=R` and `+KEY=`, which the parser reads as for any

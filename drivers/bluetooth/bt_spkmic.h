@@ -15,13 +15,14 @@
 // A speaker microphone protocol is built: a new one adds its switch here and a bt_spkmic_<name>.c under it
 #define BT_SPKMIC	(CONFIG_BT01)
 
+#define BT_SPKMIC_ID_OPEN	0x01u	// a microphone's opening starts with it (bt_state.h bt_data_end)
 #define BT_SPKMIC_OUT		172u	// the longest payload an implementation sends: the caller's buffer
 #define BT_SPKMIC_WAIT_MS	1000u	// a send the module never answered stops holding the next
 
 // At start, before the module runs
 void bt_spkmic_init(void);
 // A binary payload from the tunnel (bt_t mic_bin): the first kept bytes of len, only from a device
-// that may use PTT and keys
+// that may use PTT and keys. An opening that came before it might is given once it may, as its id alone
 void bt_spkmic_payload(const uint8_t *p, uint16_t kept, uint16_t len);
 // Each poll: on false when the module is off, not set up or has no device linked that may use PTT and
 // keys (the session ends). True while the

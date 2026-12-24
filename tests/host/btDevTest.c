@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "bluetooth/bt_dev.h"
+#include "bluetooth/cmd_at/bt_at.h"
 #include "bluetooth/cmd_at/bt_cmd_at.h"
 #include "hal_time.h"
 
@@ -170,16 +171,87 @@ static void test_at_mic_answer(void)
 	feed("+CONN:3C8DB2101B00,AG\r\n");
 	run(1000);
 	clear();
-	// The first only names it a microphone: answered once the core allowed it PTT and keys
+	// Sent once, before the core allowed it PTT and keys: answered then, and only once
 	feed_n(open, sizeof(open) - 1u);
 	run(1000);
 	CHECK(sent_text("AT+ADATA=") < 0);
 	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
-	clear();
-	feed_n(open, sizeof(open) - 1u);
 	run(1000);
 	long at = sent_text("AT+ADATA=01,");
 	CHECK(at >= 0 && out_n >= 2u && out[out_n - 2u] == '\r' && out[out_n - 1u] == '\n');
+	CHECK(sent_at("\x03\x01\x00\x00", 4) >= 0);
+	settle();
+	run(3000);
+	settle();
+	clear();
+	CHECK(bt_dev_hal.allow(MIC, 0));
+	run(100);
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+	run(3000);
+	CHECK(sent_at("\x03\x01\x00\x00", 4) < 0);
+	// Its link ended before it might: a later one doesn't get the answer
+	at_on();
+	feed("+CONN:3C8DB2101B00,AG\r\n");
+	feed_n(open, sizeof(open) - 1u);
+	run(100);
+	feed("+DISC:3C8DB2101B00,AG\r\n");
+	run(100);
+	feed("+CONN:3C8DB2101B00,AG\r\n");
+	CHECK(bt_dev_hal.allow(MIC, HAL_BT_USE_PTT));
+	clear();
+	run(1000);
+	CHECK(sent_at("\x03\x01\x00\x00", 4) < 0);
+}
+
+// An APRS packet as the add-on board passes it on: no text in it is read as the module's lines, even behind a "~" whose
+// text so far carries a good FCS. The module's line right behind the packet still counts
+static void aprs_packet(const char *text, bool inner_fcs)
+{
+	uint8_t f[200] = "+APRS:~\x82\xA0\xA4\xA6\x40\x40\x60\x9C\x60\x86\x82\x98\x98\x61\x03\xF0>hi";
+	size_t n = 7u + 16u + 3u;
+
+	for (unsigned k = inner_fcs ? 0u : 1u; k < 2u; k++) {
+		if (k == 1u) {
+			memcpy(f + n, text, strlen(text));
+			n += strlen(text);
+		}
+		uint16_t crc = 0xFFFF;
+		for (size_t i = 7; i < n; i++) {
+			crc = bt_at_fcs(crc, f[i]);
+		}
+		f[n++] = (uint8_t)~crc;
+		f[n++] = (uint8_t)(~crc >> 8);
+	}
+	f[n++] = 0x7E;
+	feed_n(f, n);
+}
+
+static void test_at_aprs_text(void)
+{
+	static const char *const texts[] = { "~+PTTKEY=1", "~+PTTKEY=1\r\n", "~\r\n+PTTKEY=1\r\n", "\r\n+PTTKEY=1\r\n",
+					     "~\n+CONN:112233445566,AG\r\n" };
+	hal_bt_peer_t p[4];
+
+	for (unsigned i = 0; i < 2u * sizeof(texts) / sizeof(texts[0]); i++) {
+		at_on();
+		feed("+CONN:AABBCCDDEEFF,PTT\r\n");
+		run(200);
+		CHECK(bt_dev_hal.allow((const uint8_t *)"\xAA\xBB\xCC\xDD\xEE\xFF", HAL_BT_USE_PTT));
+		aprs_packet(texts[i / 2u], (i & 1u) != 0u);
+		run(200);
+		feed("OK\r\n");
+		run(200);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+		CHECK(bt_dev_hal.peers(HAL_BT_LINKED, 0, p, 4) == 1u);
+		aprs_packet(texts[i / 2u], (i & 1u) != 0u);
+		feed("+PTTKEY=1\r\n");
+		run(200);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) != 0u);
+		aprs_packet(" plain", false);
+		feed("+PTTKEY=0\r\n+AUDIO=0\r\n");
+		run(200);
+		CHECK((bt_dev_poll(now) & BT_KEY_PTT) == 0u);
+	}
 }
 
 // The zone, the channel and the brightness change, and the screen's data goes out, only for a device that may use PTT and
@@ -348,6 +420,7 @@ int main(void)
 	test_at_hello();
 	test_at_mic_answer();
 	test_at_mic_rights();
+	test_at_aprs_text();
 	test_at_stream();
 	test_at_request_then_data();
 	test_at_lost_answer();

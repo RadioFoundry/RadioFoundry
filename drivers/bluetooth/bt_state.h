@@ -69,6 +69,7 @@ typedef struct {
 	bool fob_toggle : 1;		// a PTT button press toggles fob_ptt (the user's setting), else follows it
 	bool audio : 1;			// the module's audio link is open
 	bool mic_end : 1;		// a speaker mic's payload just ended (the raw log's hex line)
+	bool mic_open : 1;		// a speaker mic opened its link before it might: kept, it may ask only once
 	uint8_t data_kind;		// the data link's device by its first payloads (hal_bt_kind_t), OTHER unknown
 	uint8_t data_uses;		// what the data link's named device may do (HAL_BT_USE_*, bt_allow)
 	uint8_t data_addr[6];		// the data link's device when the module named it, else all zero
@@ -398,6 +399,7 @@ static inline void bt_data_end(bt_t *b, bool mic)
 	}
 	if (b->line[0] == 0x01 && n >= 9u && memcmp(b->line + n - 8u, "COM MODE", 8) == 0) {
 		b->data_kind = HAL_BT_KIND_MIC;	// a speaker mic opens its link with id 1 and its text
+		b->mic_open = (bt_data_uses(b) & HAL_BT_USE_PTT) == 0u;
 		bt_mic_is(b);
 		return;
 	}
