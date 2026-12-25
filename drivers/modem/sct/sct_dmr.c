@@ -2770,11 +2770,14 @@ void sct_dmr_poll(uint32_t now_ms)
 	if (s.restart && s.running && (int32_t)(now_ms - s.restart_ms) >= SCT_DMR_RESTART_MS) {
 		dmr_config_t c = s.cfg;
 		bool retried = s.start_retried;
+		int8_t slot = s.rx_slot;	// the start clears the lock, and the stack sets it only on its own start
 
 		s.restart = false;
 		if (s.tx != TX_IDLE)
 			tx_reject();
-		start_engine(&c, s.cb, s.cb_ctx, true);
+		// Also for a start that stands as a fault, as in sct_dmr_restarted: the next restart locks the slot
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && slot != 0)
+			x_rx_lock_slot(slot);
 		s.start_retried = retried;
 	}
 	// The start never answered: the chip doesn't take the mode. The engine stays started; a restart of the chip

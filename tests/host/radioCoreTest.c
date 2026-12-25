@@ -3144,6 +3144,37 @@ static void test_vfo_copy_dmr(void)
 }
 #endif
 
+// PTT pressed while a burst list wakes a repeater that never answers: the list fails and the held PTT's over follows.
+// The board stays keyed from the list into that over: released in between, the over showed TX and sent unkeyed
+static void test_dmr_data_ptt_held(void)
+{
+	dmr_start(true);
+	chans[4].tx_hz = 433500000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sm.view.dmr.rmo);
+	CHECK(dmr_signal_call_alert(9991234));
+	run(100);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 1);
+	unsigned sent = 0, unkeyed = 0;
+	for (int i = 0; i < 1200 && sm.view.state == RS_TX; i++) {
+		unsigned a = sim.air_count;
+		bool keyed = hw.keyed;	// as the bursts go out: the deny can release it in the same step
+
+		run(10);
+		sent += sim.air_count - a;
+		unkeyed += keyed ? 0 : sim.air_count - a;
+	}
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_REPEATER && !hw.keyed);
+	CHECK(sent >= 2 && unkeyed == 0);
+	req(RREQ_PTT, 0);
+	run(6000);
+	chans[4].tx_hz = chans[4].rx_hz;
+	req(RREQ_ZONE_POS, 0);
+}
+
 static void test_dmr_denied(void)
 {
 	// Polite access: a call on our slot and color code refuses PTT, and the arming is released
@@ -16182,6 +16213,7 @@ int main(void)
 	test_vfo_copy_dmr();
 	test_dmr_narrow_filter();
 	test_dmr_denied();
+	test_dmr_data_ptt_held();
 	test_dmr_rpt_ticks_alone();
 	test_dmr_wake_leds();
 	test_dmr_reply_channel_change();
