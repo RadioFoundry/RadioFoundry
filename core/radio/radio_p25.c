@@ -502,6 +502,7 @@ static void trunk_next_list(void *ctx)
 
 	t->cfg.cc_list = t->cc_next;
 	t->cfg.ncc = p25_ctl_list(t->system, t->cc_next, t->cc, &t->cc_next);
+	t->cfg.cc_more = t->cc_next != 0 || t->cfg.cc_list != 0;	// the codeplug may have changed since the start
 }
 
 static const p25_follow_hooks_t follow_hooks = {	// no fallback yet (p25-trunking.md 7)
@@ -597,7 +598,7 @@ static void p2_fields(p25_p2_t *p, const p25p2_call_t *c)
 	if (p->cfg.rx_tgid) {
 		if (!c->have_dst)
 			p->known = false;
-		else if (!c->group || (c->dst != p->cfg.rx_tgid && (!p->cfg.rx_alias || c->dst != p->cfg.rx_alias)))
+		else if (!c->group || !p25_group_match(c->dst, p->cfg.rx_tgid, p->cfg.rx_alias))
 			p->wrong = true;
 	}
 }

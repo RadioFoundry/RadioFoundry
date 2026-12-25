@@ -547,14 +547,31 @@ def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig):
     doesn't join the call again. The channel takes the next color code (a temporary change) once the radio hears the
     outbound, before the call starts."""
     shown = []
+    base = {}
+
+    def stats():
+        """(firmware ms, voice bursts the stack has taken): one view read, stamped by the radio"""
+        ms, _, kv = radio.link.view_section("dmr_stats")
+        return ms, int(kv["call.rx_voice_bursts"])
 
     def other_cc(radio):
         radio.link.dmr_fields(cc=(int(radio.view(["dmr"])["dmr.cc"]) + 1) % 16)
 
     def change(radio, home, mark):
         shown.append(radio.link.view(["dmr_call"]).get("call.src"))
+        assert radio.view(["dmr"]).get("dmr.hear_all_latch") == "1", "digital monitor wasn't on for the call"
         mark()
-        _hear_all(radio, False)
+        # The bursts are counted from the radio's own time stamps, not the link's: a baseline read just before the
+        # command, then the first read that shows the latch off. Link time between them is the radio's to play in
+        base["ms"], base["vb"] = stats()
+        radio.link.monitor(False)
+        t_end = time.monotonic() + 3.0
+        while True:
+            ms, _, kv = radio.link.view_section("dmr")
+            if kv.get("dmr.hear_all_latch") == "0":
+                base["off_ms"] = ms
+                break
+            assert time.monotonic() < t_end, "the hear-all latch stayed on after the monitor command"
         time.sleep(1.0)
 
     d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1, change, leave=other_cc,
@@ -564,4 +581,11 @@ def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig):
     ends = d["call.rx_end_term"] + d["call.rx_end_sync"] + d["call.rx_end_fade"]
     assert ends == 0, f"the call ran on after digital monitor went off, then ended by itself: {d}"
     assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the radio took the call again: {d}"
-    assert d["call.rx_voice_bursts"] <= 3, f"the call played on after digital monitor went off: {d}"
+    played = stats()[1] - base["vb"]
+    window = (base["off_ms"] - base["ms"]) & 0xFFFFFFFF
+    # A window of W ms holds at most W // 60 + 1 burst starts, and a burst already in the stack's event queue when the
+    # latch clears counts too
+    limit = window // 60 + 2
+    print(f"{played} bursts played from the baseline; latch seen off {window} ms after it (radio time): "
+          f"up to {limit} bursts")
+    assert played <= limit, f"the call played on after digital monitor went off: {played} bursts, {d}"
