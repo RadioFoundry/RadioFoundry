@@ -1169,7 +1169,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		sm->view.monitor = sm->monitor_latch = false;
 	}
 	// Off the board's bands the receiver stays on the last channel: FM and muted, so no engine decodes that one
-	bool off = !radio_tunes(&sm->view.ch);
+	bool off = !radio_tunes(&sm->view.ch), was_off = sm->view.rx_off_band;
 	sm->view.rx_off_band = off;
 	bool usable = !parked(&sm->view.ch);
 	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && usable) ?
@@ -1181,8 +1181,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	// No sub-audio squelch in DMR, P25, NXDN or YSF, whatever tone the channel or the VFO still holds from its FM settings
 	static const subtone_t no_tone = { TONE_NONE, 0 };
-	if (sm->board_mode == RADIO_MODE_DMR && mode != RADIO_MODE_DMR) {
-		dmr_end(sm);		// the call stack (or an air mode) lets go of the modem before the chip leaves DMR
+	if ((sm->board_mode == RADIO_MODE_DMR && mode != RADIO_MODE_DMR) ||
+	    (was_off && sm->view.ch.mode != RADIO_MODE_DMR)) {
+		// The call stack (or an air mode) lets go of the modem before the chip leaves DMR. From a DMR channel outside
+		// the bands it is stopped, but what was chosen for now there ends too
+		dmr_end(sm);
 	}
 #if CONFIG_AIR
 	if (!air && air_running()) {
@@ -10090,11 +10093,7 @@ static void dmr_target_clear_request(radio_sm_t *sm)
 	}
 	sm->manual = false;
 	sm->one_shot = false;
-	if (sm->dmr_running) {
-		dmr_configure(sm);
-		sm->dmr_serial = dmr_call_view()->serial - 1u;
-	}
-	changed(sm);
+	dmr_reconfigure(sm);
 }
 
 static void dmr_cc_request(radio_sm_t *sm, const radio_req_t *req, bool busy)
@@ -10193,10 +10192,7 @@ static void dmr_privacy_request(radio_sm_t *sm, const radio_req_t *req)
 	}
 	sm->privacy_type = type;
 	sm->privacy_key = type != DMR_PRIVACY_OFF ? key : 0;
-	if (sm->dmr_running) {
-		dmr_configure(sm);
-	}
-	changed(sm);
+	dmr_reconfigure(sm);
 }
 #endif
 

@@ -11,7 +11,7 @@ from rfoundry_hil import skip
 @pytest.mark.feature("fm")
 @pytest.mark.hil_channels("dmr", "off_band", "off_band_fm")
 def test_off_band_channel_is_silent(radio):
-    if radio.core().get("rx_off_band") is None:
+    if radio.view(["channel"]).get("rx_off_band") is None:
         skip("not_built", "a build from before the rx_off_band view key")
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")

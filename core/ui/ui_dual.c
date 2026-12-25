@@ -464,8 +464,8 @@ static void watch_on(ui_dual_t *d)
 }
 
 // ui_svc_dual would take r: the VFO, or a channel that can be read, isn't trunked and is in the radio's bands. The last
-// B or A may not be: a
-// codeplug edit can change it, and a trunked channel picked during the watch is kept as the last one
+// B or A may not be: a codeplug edit or the receive range past the bands turned off can change it, and such a channel
+// picked during the watch is kept as the last one
 static bool can_watch(const ui_dual_ref_t *r)
 {
 	if (r->vfo)
