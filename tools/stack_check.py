@@ -2004,6 +2004,19 @@ def sources_memo(model):
     return os.path.splitext(model)[0] + "_sources.cache" if model else None
 
 
+class LazyModel:
+    """A cached search's source model, read from its file and attached to the call graph only when used"""
+
+    def __init__(self, load):
+        self._load = load
+        self._model = None
+
+    def __getattr__(self, name):
+        if self._model is None:
+            self._model = self._load()
+        return getattr(self._model, name)
+
+
 def source_model(path, root, files, headers, key, write=False):
     """The source model from the file make wrote while the image linked (--model-only), when made from these sources
     (key: their sources_key); else made here, and written back with write"""
@@ -2105,7 +2118,8 @@ def run(args):
     image = hashlib.sha256(disasm.summary().encode()).hexdigest() if disasm is not None else "-"
     if cached is not None and cached[0] == image:
         # the image's own symbols (the interrupt and start-up stacks' ends) are read from this image below
-        graph, model, _disasm, an, sites, irqs = cached[1]
+        graph, _model, _disasm, an, sites, irqs = cached[1]
+        model = an.model = LazyModel(lambda: source_model(args.model, root, files, headers, sources).attach(graph))
     else:
         graph, model, sites = fresh or search_inputs(texts, root, files, headers, sources, table, args.model)
         cached, an, irqs = None, None, None
@@ -2303,7 +2317,11 @@ def run(args):
         print("stack_check: recursion-charged %s" % "; ".join(sorted(an.charge_errors)), file=sys.stderr)
         return 2
     if not cached:
-        save_cache(args.cache, key, (image, (graph, model, disasm, an, sites, irqs)))
+        # without the source model, which has its own file: most of the cache's bytes, and a run that takes the search
+        # from the cache doesn't read it (LazyModel)
+        an.model = None
+        save_cache(args.cache, key, (image, (graph, None, disasm, an, sites, irqs)))
+        an.model = model
     sys.stdout = stdout
     if args.write_sizes:
         # A task whose chain may be short (an unresolved call, a guessed frame, recursion) keeps its fixed size; one
