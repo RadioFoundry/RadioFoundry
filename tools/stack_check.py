@@ -3,7 +3,7 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 """Static worst-case stack depth of every FreeRTOS task in a firmware build (docs/dev/stack-check.md).
 
-The firmware is compiled with GCC's -fcallgraph-info=su: next to each object (or each LTO partition, next to the .elf)
+The firmware is compiled with GCC's -fcallgraph-info=su: next to each object (or the LTO partition, next to the .elf)
 a .ci file holds the functions, their frame sizes and their direct calls. This tool merges them into one call graph,
 finds the tasks in the compiled sources (xTaskCreate and RTOS_TASK calls, the stack size evaluated by the compiler's preprocessor)
 and follows the deepest call chain from each task's entry function:
