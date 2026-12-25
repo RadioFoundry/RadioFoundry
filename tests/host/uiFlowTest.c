@@ -723,6 +723,8 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B entry=146 showsraw=146.___", 5, false },
 	{ "12 Large text shows the typed VFO frequency", "large:on vfokey", "4 3 8",
 	  "vfo=1 entry=438 showsraw=438.___ shows=FM_1W hides=No_tone", 3, false },
+	// PTT before the entry ends: the frequency transmitted on, in place of the digits typed
+	{ "12 Large text: PTT with a typed frequency", "large:on vfokey", "4 3 8 pttdown", "tx=1 hidesraw=438.___", 4, false },
 	{ "11 dual watch: Large text shows typed B VFO frequency", "large:on quick 7 ctx 1 vfokey",
 	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	// Up / Down with nothing to step to says why
