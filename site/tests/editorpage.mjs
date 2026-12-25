@@ -13,8 +13,9 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { Link, frame, parseFrames } from "../static/js/flasher/link.js";
+import { CMD, Link, frame, parseFrames } from "../static/js/flasher/link.js";
 import { concat } from "../static/js/flasher/bytes.js";
+import { FAST_CMD, FAST_OP } from "../static/js/codeplug/fastlink.js";
 import { CodeplugImage } from "../static/js/codeplug/image.js";
 import { decode, encode, empty, newChannel, newContact } from "../static/js/codeplug/model.js";
 import { newSystem, setKind } from "../static/js/codeplug/channelmodes.js";
@@ -170,8 +171,7 @@ function memoryDb() {
 
 // --- Radios ---
 
-const FAST = 0x1C;
-const FAST_WRITES = new Set([3, 4, 5, 6, 7]);	// BEGIN, BLOCK, DATA, END, COMMIT
+const FAST_WRITES = new Set([FAST_OP.BEGIN, FAST_OP.BLOCK, FAST_OP.DATA, FAST_OP.END, FAST_OP.COMMIT]);
 const sims = new Set();
 
 // Radios of the registry by what their codeplug's place is like: {board: the name one reports, base}
@@ -224,7 +224,7 @@ export class SimRadio {
 	static writes(d) {
 		if (d[0] === 0x58) return true;
 		if (d[0] !== 0xA5) return false;
-		return parseFrames(d).some((f) => (f.cmd === FAST && FAST_WRITES.has(f.payload[0])) || (f.cmd === 0x0F && f.payload[0] === 2));
+		return parseFrames(d).some((f) => (f.cmd === FAST_CMD && FAST_WRITES.has(f.payload[0])) || (f.cmd === CMD.STORAGE && f.payload[0] === 2));
 	}
 
 	get written() { return this.requests.filter(SimRadio.writes); }
@@ -258,15 +258,15 @@ export class SimRadio {
 	debug(d) {
 		const f = parseFrames(d)[0];
 		const answer = (...b) => this.sink(frame(f.cmd | 0x80, f.seq, Uint8Array.from(b)));
-		if (f.cmd === 0x02) return answer(0, ...new TextEncoder().encode(`proto=1\ngit=0123abcd\nboard=${this.board}\nfeatures=${this.features}\ncodec=present\n`));
-		if (f.cmd === 0x0B) return this.uid === null ? answer(1) : answer(0, ...new Uint8Array(28).fill(this.uid));
-		if (f.cmd === 0x0F && f.payload[0] === 0) return answer(0, this.foreign ? 2 : 1, 0, ...new Uint8Array(24));
-		if (f.cmd === 0x0F) {
+		if (f.cmd === CMD.VERSION) return answer(0, ...new TextEncoder().encode(`proto=1\ngit=0123abcd\nboard=${this.board}\nfeatures=${this.features}\ncodec=present\n`));
+		if (f.cmd === CMD.INFO_CHIP) return this.uid === null ? answer(1) : answer(0, ...new Uint8Array(28).fill(this.uid));
+		if (f.cmd === CMD.STORAGE && f.payload[0] === 0) return answer(0, this.foreign ? 2 : 1, 0, ...new Uint8Array(24));
+		if (f.cmd === CMD.STORAGE) {
 			this.foreign = false;
 			this.claims++;
 			return answer(0);
 		}
-		if (f.cmd === FAST && f.payload[0] === 0) this.held = { seq: f.seq, buf: new Uint8Array(0) };
+		if (f.cmd === FAST_CMD && f.payload[0] === FAST_OP.INFO) this.held = { seq: f.seq, buf: new Uint8Array(0) };
 		return this.p.stdin.write(d);
 	}
 
@@ -339,7 +339,7 @@ export class Cable {
 	// request, cps-fast.md 3.4: not waited for here)
 	async replug(radio) {
 		this.unplug();
-		await radio.aside((l) => l.request(FAST, Uint8Array.of(9))).catch(() => {});
+		await radio.aside((l) => l.request(FAST_CMD, Uint8Array.of(FAST_OP.ABORT))).catch(() => {});
 		this.on = radio;
 	}
 	stream() {
