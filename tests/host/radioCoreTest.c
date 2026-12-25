@@ -10290,7 +10290,7 @@ static void test_p25_trunk(void)
 	site.grant_enc = false;
 	stored_trunk.sys.options = 0;
 
-	// A grant on a channel the radio can't receive: not tuned; with no voice there the follower comes back
+	// A grant on a channel the radio can't receive: refused, the receiver stays on the control channel
 	site.iden2 = true;
 	site.grant_ch = 0x200A;
 	req(RREQ_ZONE_POS, 0);
@@ -10298,9 +10298,9 @@ static void test_p25_trunk(void)
 	radio_p25_reset_stats();
 	run(3000);
 	radio_p25_stats(&st);
-	CHECK(st.trunk_untuned >= 1 && hw.rx_hz == TS_CC1);
+	CHECK(st.trunk_untuned >= 1 && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
 	p25t_view_text(buf, sizeof buf);
-	CHECK(strstr(buf, "p25t.voice_lost=0\n") == NULL);
+	CHECK(strstr(buf, "p25t.refused=4\np25t.refused_tg=201\n") != NULL && strstr(buf, "p25t.follows=0\n") != NULL);
 	site.grant_tg = 0;
 	site.iden2 = false;
 	run(1500);
@@ -10392,6 +10392,68 @@ static void test_p25_trunk(void)
 	CHECK(radio_p25_running() && radio_p25_trunked());
 	req(RREQ_ZONE_POS, 0);
 	far_stop();
+	site.on = false;
+}
+
+// A trunked system with frequencies outside the bands: the receiver stays on the frequency before, and what it hears
+// there never reaches the follower, though it names the same system
+#define TS_OFF_BAND	300000000u
+static void test_p25_trunk_off_band(void)
+{
+	static char buf[2048];
+	const radio_p25_view_t *v = &sm.view.p25;
+
+	setup_codeplug_p25();
+	chans[1].rx_hz = TS_CC1;	// an FM channel on the site's control channel
+	add(3, "P25T sys", TS_OFF_BAND, RADIO_MODE_DMR, true, 2);
+	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+	chans[3].system = 0;
+	memset(&stored_trunk, 0, sizeof stored_trunk);
+	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+	stored_trunk.unit_id = 4321;
+	stored_trunk.ctl_count = 1;
+	stored_trunk.ctl[0] = (p25_follow_cc_t){ .hz = TS_OFF_BAND };
+	stored_trunk.talk_group = 201;
+	memset(&site, 0, sizeof site);
+	site.cc_hz = TS_CC1;
+	site.voice_hz = TS_VOICE;
+	site.on = true;
+	start();
+	p25_defaults();
+
+	// Its only control channel is off the bands: never held
+	req(RREQ_ZONE_POS, 0);
+	CHECK(hw.rx_hz == TS_CC1);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_p25_running() && radio_p25_trunked() && hw.rx_hz == TS_CC1);
+	run(6000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && sm.view.state == RS_IDLE && !hw.led[LED_GREEN] && !hw.audio);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.blocks=0\n") != NULL && strstr(buf, "p25t.untuned=0\n") == NULL);
+
+	// No control channel programmed, so the follower never tunes: the same
+	stored_trunk.ctl_count = 0;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(3000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && hw.rx_hz == TS_CC1);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.blocks=0\n") != NULL);
+
+	// A second control channel in band: the hunt waits on it between passes, so the site is found when it comes up
+	stored_trunk.ctl_count = 2;
+	stored_trunk.ctl[1] = (p25_follow_cc_t){ .hz = TS_CC2 };
+	site.cc_hz = 0;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	run(4000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && hw.rx_hz == TS_CC2);
+	site.cc_hz = TS_CC2;
+	run(300);
+	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC2);
+	p25t_view_text(buf, sizeof buf);
+	CHECK(strstr(buf, "p25t.cc=1\n") != NULL);
+	req(RREQ_ZONE_POS, 0);
 	site.on = false;
 }
 
@@ -11215,6 +11277,7 @@ static void test_p25(void)
 {
 #if CONFIG_P25_TRUNK
 	test_p25_trunk();
+	test_p25_trunk_off_band();
 	test_p25_trunk_tx();
 	test_p25_trunk_wacn_nogo();
 	test_p25_conv_wacn_nogo();

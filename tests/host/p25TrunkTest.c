@@ -2974,6 +2974,85 @@ static void testManyControl(void)
 	p25_follow_end(&f);
 }
 
+// The tunes hook: a control channel the receiver can't tune to is passed over, also as the one to wait on, and a grant
+// there is refused, the control channel kept
+static bool h_tunes(uint32_t hz) { return hz != HZ_CC1 && hz != HZ_VA; }
+static bool h_tunes_18(uint32_t hz) { return hz == LIST_HZ(18); }
+
+static void testUntunable(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 }, { .hz = HZ_CC2 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ncc = 2, .cc = cc,
+				 .iden_set = 1u << 1, .iden = iden };
+	p25_tsbk_t g = { .kind = P25_TSBK_GRANT, .opcode = P25_OP_GRP_V_GRANT, .last = true,
+			 .u.grant = { .has_svc = true, .ch = 0x100A, .tg = 100, .src = 77 } };
+	p25_follow_hooks_t h = fhooks;
+	uint8_t b[P25_TSBK_BYTES];
+
+	h.tunes = h_tunes;
+	cc_alive = false;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &h, NULL, now_ms);
+	run_ms(&f, P25_FOLLOW_DWELL_MS + 200);
+	CHECK(ntunes == 2 && tunes[0].hz == HZ_CC2 && tunes[1].hz == HZ_CC2 && view(&f).state == P25_FOLLOW_HUNT,
+	      "the pass and the wait: %u tunes", ntunes);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 1 && view(&f).cc_hz == HZ_CC2, "found while waiting");
+	p25_tsbk_make(&g, b);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).refused == P25_REFUSE_NO_TUNE && view(&f).refused_tg == 100 &&
+	      view(&f).follows == 0 && ntunes == 2, "the grant refused");
+	// A neighbor there is not learned, so it takes no other's place
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 4, 0x100A);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).learned == 0, "a neighbor off the bands");
+	mk_rfss(b, P25_TSBK_ADJ, SYSID, 5, 0x1010);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).learned == 1, "one in them");
+	p25_follow_end(&f);
+
+	// The grant that answers our request
+	h.send = h_send;
+	cfg.flags = P25_FOLLOW_TX | P25_FOLLOW_NO_REG;
+	cfg.unit_id = OUR_UNIT;
+	ntunes = nsends = 0;
+	p25_follow_begin(&f, &cfg, &h, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	cc_alive = true;
+	run_ms(&f, 300);
+	p25_follow_ptt(&f, true, now_ms);
+	CHECK(view(&f).req == P25_REQ_WAIT, "asked: %u", view(&f).req);
+	run_ms(&f, 300);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, OUR_UNIT);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).req == P25_REQ_NO_CHAN && view(&f).state == P25_FOLLOW_CONTROL && ntunes == 1,
+	      "our grant refused: %u, %u tunes", view(&f).req, ntunes);
+	p25_follow_end(&f);
+
+	// Several lists, only one channel of the last in the bands: what is heard in the wait is not the first list's
+	h.tunes = h_tunes_18;
+	h.next_list = list_next;
+	list_cfg = (p25_follow_cfg_t){ .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .cc = list_cc, .cc_more = true };
+	cc_alive = false;
+	list_fill(0);
+	ntunes = 0;
+	p25_follow_begin(&f, &list_cfg, &h, NULL, now_ms);
+	run_ms(&f, P25_FOLLOW_DWELL_MS + 300);
+	CHECK(ntunes == 1 && tunes[0].hz == LIST_HZ(18) && list_cfg.cc_list == 0, "waiting after the pass: %u tunes", ntunes);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT, "heard in the wait");
+	list_run(&f, P25_FOLLOW_CONTROL, LIST_HZ(18), 10000);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && list_cfg.cc_list == 18 / LIST_MAX * LIST_MAX && view(&f).cc == 18 % LIST_MAX, "found in its list");
+	p25_follow_end(&f);
+}
+
 // Follower cases from review: a stale address on a fresh grant's channel, the hold across a channel given to another
 // group, a patch learned before the first network broadcast, PTT inside a two-way patch, system calls (TIA-102.AABD-B
 // 7.8.3: every radio follows talk group 0xFFFF)
@@ -3161,6 +3240,7 @@ int main(void)
 	testFollowPhase2();
 	testFollowOptions();
 	testManyControl();
+	testUntunable();
 	testAccess();
 	testAccessEarlyAnswers();
 	testAcceptBadCrc();

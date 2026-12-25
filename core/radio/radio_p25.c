@@ -88,6 +88,8 @@ typedef struct {
 	uint8_t ptt_seq, ptt_done;
 	uint8_t tdma_seen;		// the follower's TDMA refusal count (low byte) last seen
 	uint16_t t_tdma;		// ... when it last moved: hal_millis() in 64 ms steps
+	volatile bool untuned;		// the receiver never went to the channel or a frequency of the system: what it hears
+					// is the last channel's
 #if P25_P2_RX
 	uint8_t slot;			// the last retune's slot on a two-slot carrier, 0xFF none
 #endif
@@ -446,6 +448,8 @@ static void trunk_unit(const p25_rx_unit_t *u, void *ctx)
 	p25_mem_t *m = mem;
 
 	(void)ctx;
+	if (m != NULL && m->trunk.untuned)
+		return;
 	if (m == NULL || !enter(&m->trunk.in_prov, &m->trunk.in_radio)) {
 		stats.trunk_skips++;
 		return;
@@ -505,8 +509,17 @@ static void trunk_next_list(void *ctx)
 	t->cfg.cc_more = t->cc_next != 0 || t->cfg.cc_list != 0;	// the codeplug may have changed since the start
 }
 
+// The follower's tunes hook (either task): a frequency outside the bands is counted and never asked for
+static bool trunk_tunes(uint32_t hz)
+{
+	if (radio_trunk_tunes(hz))
+		return true;
+	stats.trunk_untuned++;
+	return false;
+}
+
 static const p25_follow_hooks_t follow_hooks = {	// no fallback yet (p25-trunking.md 7)
-	.tune = trunk_tune, .send = trunk_send, .next_list = trunk_next_list,
+	.tune = trunk_tune, .tunes = trunk_tunes, .send = trunk_send, .next_list = trunk_next_list,
 };
 
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
@@ -842,12 +855,8 @@ static void trunk_service(p25_mem_t *m)
 			p2_close(m);
 #endif
 		t->done = want;
-		// A frequency the radio can't receive stays untuned: the follower hears nothing there and moves on
-		if (hz != 0 && board_in_band(hz, false) && !radio_listen_band(hz)) {
-			board.radio->rx(hz, RADIO_BW_12K5, &no_tone);
-		} else {
-			stats.trunk_untuned++;
-		}
+		board.radio->rx(hz, RADIO_BW_12K5, &no_tone);
+		t->untuned = false;
 		stats.trunk_retunes++;
 #if P25_P2_RX
 		if (slot != 0xFF) {
@@ -1105,6 +1114,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 		t->ptt_seq = t->ptt_done = 0;
 		twhy = RADIO_TRUNK_WHY_NONE;
 		t->owed = false;
+		t->untuned = !radio_trunk_tunes(ch->rx_hz);	// until the follower's first tune
 		t->in_prov = t->in_radio = 0;
 #if P25_P2_RX
 		t->slot = 0xFF;

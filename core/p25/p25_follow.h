@@ -110,6 +110,8 @@ typedef struct {
 	// receiver is on the new one (from inside the hook too, if the caller retunes at once). On a voice channel the
 	// caller sets the engine's selective squelch to id for a group call
 	void (*tune)(uint32_t hz, uint8_t what, uint32_t id, void *ctx);
+	// The receiver can tune to hz (NULL: to any). A control channel it can't is passed over, a grant refused
+	bool (*tunes)(uint32_t hz);
 	// No control channel for cfg.fallback_ms: the caller may move to its fallback channel (once per loss)
 	void (*fallback)(void *ctx);
 	// Send blk (a sealed inbound block) on hz, the control channel's inbound frequency, as soon as it can, then
@@ -127,6 +129,7 @@ enum {
 	P25_REFUSE_ENC,		// encrypted, and cfg says skip
 	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel, and cfg.phase2 off
 	P25_REFUSE_NO_IDEN,	// its channel identifier is not known (yet)
+	P25_REFUSE_NO_TUNE,	// the receiver can't tune to its channel (hooks.tunes)
 };
 // Registration and affiliation (view.reg)
 enum {
@@ -148,7 +151,8 @@ enum {
 	P25_REQ_TALK,		// granted: on our voice channel
 	P25_REQ_DENIED,		// denied (deny_* say why)
 	P25_REQ_TIMEOUT,	// no answer, or queued too long
-	P25_REQ_NO_CHAN,	// granted on a channel we can't use (unknown identifier, TDMA, no transmit frequency)
+	P25_REQ_NO_CHAN,	// granted on a channel we can't use (unknown identifier, TDMA, no transmit frequency, or one we
+				// can't receive)
 };
 // p25_follow_can_talk. OFF also while view.unverified (P25_FOLLOW_BAD_CRC)
 enum { P25_TALK_OK, P25_TALK_OFF, P25_TALK_NO_CC, P25_TALK_NOT_REG, P25_TALK_BLOCKED };

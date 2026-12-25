@@ -102,20 +102,30 @@ static void iden_learn(p25_follow_t *f, const p25_iden_air_t *a)
 	f->view.idens |= (uint16_t)(1u << (a->id & 15));
 }
 
+static bool tunes(const p25_follow_t *f, uint32_t hz)
+{
+	return !f->hooks->tunes || f->hooks->tunes(hz);
+}
+
 // ── The control channel list: the programmed ones, then the ones learned off air ──
 static uint8_t cc_count(const p25_follow_t *f)
 {
 	return (uint8_t)(f->cfg->ncc + f->nlearn);
 }
 
+// 0: none known, or one the receiver can't tune to
 static uint32_t cc_hz(const p25_follow_t *f, uint8_t i)
 {
+	uint32_t hz;
+
 	if (i < f->cfg->ncc) {
 		const p25_follow_cc_t *c = &f->cfg->cc[i];
 
-		return c->hz ? c->hz : c->chan ? chan_hz(f, c->chan) : 0;
+		hz = c->hz ? c->hz : c->chan ? chan_hz(f, c->chan) : 0;
+	} else {
+		hz = chan_hz(f, f->learn[i - f->cfg->ncc]);
 	}
-	return chan_hz(f, f->learn[i - f->cfg->ncc]);
+	return hz && tunes(f, hz) ? hz : 0;
 }
 
 // The inbound frequency of control channel i: programmed, else its receive frequency plus its identifier's offset (its
@@ -138,7 +148,9 @@ static uint32_t cc_tx_hz(const p25_follow_t *f, uint8_t i)
 
 static void cc_learn(p25_follow_t *f, uint16_t ch)
 {
-	if (!ch)
+	uint32_t hz = chan_hz(f, ch);
+
+	if (!ch || (hz && !tunes(f, hz)))
 		return;
 	for (uint8_t i = 0; i < f->cfg->ncc; i++)
 		if (f->cfg->cc[i].chan == ch)
@@ -172,19 +184,27 @@ static uint8_t cc_start(const p25_follow_t *f)
 	return f->good < cc_count(f) ? f->good : 0;
 }
 
-// A whole pass without an answer: wait on the last good one (or the first) a while, longer each pass, then try them all
-// again
+// A whole pass without an answer: wait on the last good one (or the first with a frequency) a while, longer each pass,
+// then try them all again
 static void hunt_wait(p25_follow_t *f)
 {
+	uint8_t n = cc_count(f), i = cc_start(f);
+
 	f->phase = PH_BACKOFF;
 	f->tried = 0;
-	f->view.cc = cc_start(f);
-	f->view.cc_hz = cc_count(f) ? cc_hz(f, f->view.cc) : 0;
+	f->view.cc = i;
+	f->view.cc_hz = 0;
+	for (uint8_t k = 0; k < n && !f->view.cc_hz; k++) {
+		f->view.cc_hz = cc_hz(f, i);
+		if (f->view.cc_hz)
+			f->view.cc = i;
+		i = (uint8_t)(i + 1 >= n ? 0 : i + 1);
+	}
 	if (f->view.cc_hz)
 		tune(f, f->view.cc_hz, P25_FOLLOW_TUNE_CONTROL, 0);
 }
 
-// Tune the candidate view.cc; one with no frequency yet is passed over. After the last, the system's next list if it has
+// Tune the candidate view.cc; one with no frequency yet, or none the receiver can tune to, is passed over. After the last, the system's next list if it has
 // one (the tick loads it)
 static void hunt_try(p25_follow_t *f, uint32_t now)
 {
@@ -337,6 +357,10 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	if ((i->flags & IDEN_TDMA) && (!c->phase2 || i->slots != 2)) {
 		f->view.tdma++;	// wraps, never sticks: the radio task's Phase 2 notice watches it move
 		refuse(f, P25_REFUSE_TDMA, tg);
+		return false;
+	}
+	if (!tunes(f, hz)) {
+		refuse(f, P25_REFUSE_NO_TUNE, tg);
 		return false;
 	}
 	// A two-slot carrier's channel numbers count its slots: the carrier is the number over the slots (chan_hz), the
@@ -704,7 +728,7 @@ static bool acc_grant(p25_follow_t *f, uint8_t op, const p25_grant_t *g, uint32_
 	count8(&f->view.req_grant);
 	rx = chan_hz(f, g->ch);
 	tx = chan_tx_hz(f, g->ch, rx);
-	if (!rx || !tx || (f->iden[g->ch >> 12].flags & IDEN_TDMA)) {
+	if (!rx || !tx || !tunes(f, rx) || (f->iden[g->ch >> 12].flags & IDEN_TDMA)) {
 		f->view.req = P25_REQ_NO_CHAN;
 		return true;
 	}
@@ -814,6 +838,10 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	bool known = p25_tsbk_parse(blk, &m);
 
 	if ((st != P25_FOLLOW_HUNT || f->phase == PH_LIST) && st != P25_FOLLOW_CONTROL)
+		return;
+	// Waiting on nothing (the first list has none the receiver can tune to): it is still on another list's channel,
+	// which this list can't name. The next pass finds it there
+	if (st == P25_FOLLOW_HUNT && f->phase == PH_BACKOFF && !f->view.cc_hz && c->cc_more)
 		return;
 	if (c->nac != P25_NAC_ANY && nac != c->nac) {
 		// Another system on the frequency
