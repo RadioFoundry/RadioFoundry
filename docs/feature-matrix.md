@@ -495,19 +495,19 @@ sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, 
 | Default (UHF) | 575,736 | 292,616 |
 | Maximal (every switch it supports, PPP and Italian included) | 631,656 | 236,696 |
 
-P25, NXDN and YSF are off by default on the MD-380. What each adds to a default image of 588,116 B with 27,376 B of
+P25, NXDN and YSF are off by default on the MD-380. What each adds to a default image of 579,804 B with 27,376 B of
 main RAM free (a later commit than the table above):
 
 | Modes added | Flash | Flash free | RAM | RAM free |
 |---|---:|---:|---:|---:|
-| P25, conventional only | 46,888 | 233,348 | 8,568 | 18,808 |
-| P25 with trunking and Phase 2 | 69,384 | 210,852 | 9,924 | 17,452 |
-| NXDN | 32,412 | 247,824 | 4,508 | 22,868 |
-| YSF | 63,700 | 216,536 | 8,096 | 19,280 |
-| P25 (all) and NXDN | 81,632 | 198,604 | 10,648 | 16,728 |
-| P25 (all) and YSF | 97,572 | 182,664 | 10,836 | 16,540 |
-| NXDN and YSF | 75,412 | 204,824 | 8,808 | 18,568 |
-| P25 (all), NXDN and YSF | 108,876 | 171,360 | 11,564 | 15,812 |
+| P25, conventional only | 46,888 | 241,660 | 8,568 | 18,808 |
+| P25 with trunking and Phase 2 | 69,384 | 219,164 | 9,924 | 17,452 |
+| NXDN | 32,412 | 256,136 | 4,508 | 22,868 |
+| YSF | 63,700 | 224,848 | 8,096 | 19,280 |
+| P25 (all) and NXDN | 81,632 | 206,916 | 10,648 | 16,728 |
+| P25 (all) and YSF | 97,572 | 190,976 | 10,836 | 16,540 |
+| NXDN and YSF | 75,412 | 213,136 | 8,808 | 18,568 |
+| P25 (all), NXDN and YSF | 108,876 | 179,672 | 11,564 | 15,812 |
 
 They share the receive tap, the soft modem and the vocoder's paths, so together they cost less than their sum.
 

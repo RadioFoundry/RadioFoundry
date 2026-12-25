@@ -51,6 +51,12 @@
 #define HALF		HRC6000_AIR_COPY_HALF
 #define OWN_READ	32u	// samples a read of the board's own tap (on the modem task's stack) ...
 #define OWN_READS	16u	// ... and reads a poll at most: 64 ms, all the tap holds
+// The session receives through a tap of the board's own. The Makefile leaves the code out for the chip that has the
+// copy; a build for either chip (the host tests) goes by the description
+#ifndef RFOUNDRY_HRC_OWN_TAP
+#define RFOUNDRY_HRC_OWN_TAP	1
+#endif
+#define OWN_TAP(a)	(RFOUNDRY_HRC_OWN_TAP && (a)->own_tap)
 // The copy's sign against the carrier: positive = above it, as hal_baseband.h has it (10.6)
 #define COPY_SIGN	1
 
@@ -457,11 +463,11 @@ static void take_half(hrc6000_air_t *a, uint32_t t)
 // Receive (10.2). The timing starts again: the next chunk is a gap, FREE_RUN until a sync
 static void rx_setup(hrc6000_air_t *a)
 {
-	if (a->rx_copy && !a->own_tap) {
+	if (a->rx_copy && !OWN_TAP(a)) {
 		copy_on(a);	// receive through the FM copy (10.6); the soft modem starts over at its gap
 		return;
 	}
-	a->own_flush = a->own_tap;
+	a->own_flush = OWN_TAP(a);
 	w(a, R_SLOT_CTL, CTL_NONE);
 	w(a, R_MODE, MODE_PHY_RX);
 	if (a->rx_on) {
@@ -764,7 +770,7 @@ void hrc6000_air_init(hrc6000_air_t *a, hrc_t *dev, const hrc6000_dmr_ops_t *ops
 
 bool hrc6000_air_tap_start(hrc6000_air_t *a)
 {
-	if (a->open || a->tap || a->tap_desc == NULL || a->own_tap) {
+	if (a->open || a->tap || a->tap_desc == NULL || OWN_TAP(a)) {
 		return false;
 	}
 	lock(a);
@@ -951,7 +957,7 @@ void hrc6000_air_close(hrc6000_air_t *a, bool chip)
 		if (a->tx != HRC6000_AIR_RX) {
 			tx_stop(a, now(a), chip);	// its TX_DONE goes nowhere: the session ends
 		}
-		if (!a->own_tap) {
+		if (!OWN_TAP(a)) {
 			copy_restore(a, chip);
 		}
 		if (chip) {
@@ -967,7 +973,7 @@ void hrc6000_air_close(hrc6000_air_t *a, bool chip)
 
 void hrc6000_air_own_stop(hrc6000_air_t *a)
 {
-	if (!a->open) {
+	if (!a->open && OWN_TAP(a)) {
 		own_tap_run(a, false);
 	}
 }
@@ -1035,7 +1041,7 @@ void hrc6000_air_poll(hrc6000_air_t *a)
 		}
 	}
 	unlock(a);
-	if (a->open && a->rx_copy && a->own_tap) {
+	if (a->open && a->rx_copy && OWN_TAP(a)) {
 		// Off from the first chunk queued, as the copy's halves are dropped then (rx_samples)
 		own_tap_run(a, !a->rx_paused && a->tx == HRC6000_AIR_RX && txq_count(a) == 0);
 		own_tap_samples(a);
