@@ -1535,8 +1535,10 @@ static void c5_mode_track(void)
 // engine was configured on a direct channel. The fake chip hears nothing while 0x10 is the direct mode, and in the BS
 // mode only from a burst with a sync (a header, voice A, a terminator) on: after each switch it has to find the sync
 // again, as the radio's does. Returns the voice bursts taken; the engine is left as the call left it.
-// hunt_keep: the call on the engine as it is (after other calls), not a fresh one
-static bool hunt_keep;
+// hunt_keep: the call on the engine as it is (after other calls), not a fresh one. hunt_ms_sender: an MS-framed
+// call, heard while 0x10 is the direct mode. hunt_skip: a late entry joined this many bursts after its voice A
+static bool hunt_keep, hunt_ms_sender;
+static int hunt_skip;
 static int hunt_call(hrc_chip_t *c5, uint32_t lead_us, int headers, int *numbered)
 {
 	if (!hunt_keep) {
@@ -1565,6 +1567,10 @@ static int hunt_call(hrc_chip_t *c5, uint32_t lead_us, int headers, int *numbere
 	for (int i = 0; i < 3; i++) {
 		seq[n++] = 0x22;
 	}
+	if (headers == 0 && hunt_skip > 0) {
+		n -= hunt_skip;
+		memmove(seq, seq + hunt_skip, (size_t)n);
+	}
 	memcpy(&rd[2][0], (const uint8_t[]){ 0, 0, 0, 0, 0, 201, 0, 0, 7 }, 9);
 	// The sender's slots every 30 ms (its burst in every other one); the poll runs every 5 ms
 	uint32_t t = t_us + lead_us, junk = 999;
@@ -1586,7 +1592,7 @@ static int hunt_call(hrc_chip_t *c5, uint32_t lead_us, int headers, int *numbere
 			mode_was = c5_mode;
 		}
 		uint8_t b = seq[slot / 2];
-		if ((c5_mode & 0x04) && (slot & 1) == 0 && (b & 3u) != 0) {
+		if ((hunt_ms_sender ? c5_mode == 0x6B : (c5_mode & 0x04) != 0) && (slot & 1) == 0 && (b & 3u) != 0) {
 			locked = true;
 		}
 		if (locked) {
@@ -1595,7 +1601,7 @@ static int hunt_call(hrc_chip_t *c5, uint32_t lead_us, int headers, int *numbere
 			ts_at(t);
 			c5_mode_track();
 			if ((slot & 1) == 0) {
-				report_at(t + 3500, b, (uint8_t)(0x20 | tc), 0xF1);
+				report_at(t + 3500, b, (uint8_t)(0x20 | tc), hunt_ms_sender ? 0xF0 : 0xF1);
 			} else {
 				report_at(t + 3500, (uint8_t)(b & 0x70), (uint8_t)(0x20 | tc), 0xF0);
 			}
@@ -1608,7 +1614,7 @@ static int hunt_call(hrc_chip_t *c5, uint32_t lead_us, int headers, int *numbere
 	int voices = 0;
 	*numbered = 0;
 	for (int i = 0; i < nev; i++) {
-		if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].sync == DMR_SYNC_BS) {
+		if (evs[i].kind == DMR_EV_BURST_RX && bursts[i].sync == (hunt_ms_sender ? DMR_SYNC_MS : DMR_SYNC_BS)) {
 			voices += bursts[i].kind == DMR_BURST_VOICE;
 			*numbered += bursts[i].ts != 0;
 		}
@@ -1762,10 +1768,18 @@ static void test_rx_bs_direct_hunt(void)
 // carrier_tdma: a direct-mode sender's carrier, keyed for each 27.5 ms burst, 60 ms apart (the detector reads quiet
 // between them)
 static bool carrier_tdma;
+static uint32_t carrier_lead_us;	// with carrier_tdma: steady this long first, its first burst joined to it
 static bool fake_carrier(void *ctx)
 {
 	(void)ctx;
-	return t_us >= carrier_from_us && (!carrier_tdma || (t_us - carrier_from_us) % 60000u < 27500u);
+	if (t_us < carrier_from_us) {
+		return false;
+	}
+	uint32_t in = t_us - carrier_from_us;
+	if (!carrier_tdma || in < carrier_lead_us) {
+		return true;
+	}
+	return (in - carrier_lead_us) % 60000u < 27500u;
 }
 
 // Polls for ms; the hunt's switches in that time
@@ -1871,21 +1885,23 @@ static void test_rx_bs_direct_hunt_carrier(void)
 		CHECK(early == 0 && eng.st.rx_restarts - rs == 1);
 	}
 
-	// The same steady carrier, the sender then keying per burst (gaps after its key-up): still the steady sender's
-	// long dwell in its family, no move to the direct mode. A hotspot's late entry on the bench played 70 of 194 voice
-	// bursts when the gaps moved the dwell, 178 with the long dwell kept
+	// The same steady carrier, the sender then keying per burst (gaps after its key-up): the steady sender's family
+	// for a superframe from the first gap, then the direct mode. A hotspot's late entry on the bench played 70 of 194
+	// voice bursts when the gaps moved the dwell, 178 with the dwell kept
 	{
-		uint32_t flips = eng.st.hunt_flips;
 		uint8_t mode = c5_mode;
 		carrier_tdma = true;
-		carrier_from_us -= carrier_from_us % 5000u;	// the per-burst carrier from the key-up's start
-		uint32_t moved = quiet_for(900);		// within the long dwell from the steady restart
+		carrier_lead_us = t_us - carrier_from_us;	// steady so far, the bursts from now
+		uint32_t moved = quiet_for(370);		// a superframe from the first gap
+		uint8_t kept = c5_mode;
+		moved += quiet_for(150);
 		carrier_tdma = false;
-		if (getenv("HUNT_SHOW") || moved != 0 || c5_mode != mode) {
-			printf("bs direct hunt (steady then gaps): switches %u mode %02x was %02x\n", (unsigned)moved,
-			       c5_mode, mode);
+		carrier_lead_us = 0;
+		if (getenv("HUNT_SHOW") || moved != 1 || kept != mode || c5_mode != 0x6B) {
+			printf("bs direct hunt (steady then gaps): switches %u mode %02x then %02x was %02x\n",
+			       (unsigned)moved, kept, c5_mode, mode);
 		}
-		CHECK(moved == 0 && c5_mode == mode && eng.st.hunt_flips == flips);
+		CHECK(mode == 0x4F && kept == mode && moved == 1 && c5_mode == 0x6B);
 	}
 
 	// A direct-mode sender's call (its carrier keyed per burst, its first header at the carrier edge) after a BS
@@ -2142,6 +2158,56 @@ static void test_rx_bs_direct_hunt_carrier(void)
 		CHECK(ms_bursts(1) == 0);
 	}
 
+	carrier_from_us = UINT32_MAX;
+	fresh_ops = &ops;
+	dev.chip = c6;
+}
+
+// SCRATCH: a BS call on a steady carrier, then MS calls whose sender keys up a steady lead, its first burst joined,
+// then keys each burst on its own (the SDR bench's MS job with a lead)
+// A sender whose carrier is steady first, then keyed per burst, after a BS call (the steady family BS): a portable
+// whose call (MS) begins with a lead, its first header joined to it, or a hotspot's late entry (BS). The family's
+// dwell lasts a superframe from the first gap, then the direct mode. On the radio, MS calls with a lead after a BS
+// call were lost whole while the steady dwell ran on for 1.56 s in BS
+static void test_rx_bs_direct_hunt_ms_lead(void)
+{
+	hrc_chip_t c5 = *dev.chip;
+	c5.mode_per_channel = true;
+	c5.bs_by_mode = true;
+	c5.dmr_mode = fake_c5_dmr_mode;
+	const hrc_chip_t *c6 = dev.chip;
+	fresh_ops = &ops_carrier;
+	int numbered;
+	for (int ms = 1; ms >= 0; ms--) {
+		for (uint32_t lead = 100u; lead <= 1200u; lead += 100u) {
+			for (int skip = 0; skip < (ms ? 1 : 6); skip++) {
+				carrier_tdma = false;
+				carrier_lead_us = 0;
+				carrier_from_us = 1000000u;
+				hunt_call(&c5, 0, 3, &numbered);		// a BS call, steady carrier
+				carrier_from_us = UINT32_MAX;
+				quiet_for(2000);
+				carrier_tdma = true;
+				carrier_lead_us = lead * 1000u;
+				carrier_from_us = t_us;
+				hunt_keep = true;
+				hunt_ms_sender = ms;
+				hunt_skip = skip;
+				// The portable's headers (in its lead) are lost to the BS dwell, then a superframe at most
+				int v = hunt_call(&c5, lead * 1000u, ms ? 3 : 0, &numbered);
+				hunt_keep = false;
+				hunt_ms_sender = false;
+				hunt_skip = 0;
+				if (getenv("HUNT_SHOW") || v < 90) {
+					printf("bs direct hunt (lead then gaps): %s sender, lead %u ms, joined at %d, voices %d\n",
+					       ms ? "MS" : "BS", (unsigned)lead, skip, v);
+				}
+				CHECK(v >= 90);
+			}
+		}
+	}
+	carrier_tdma = false;
+	carrier_lead_us = 0;
 	carrier_from_us = UINT32_MAX;
 	fresh_ops = &ops;
 	dev.chip = c6;
@@ -3175,6 +3241,7 @@ int main(void)
 	test_rx_bs_direct_call();
 	test_rx_bs_direct_hunt();
 	test_rx_bs_direct_hunt_carrier();
+	test_rx_bs_direct_hunt_ms_lead();
 	test_rx_bs_direct_hunt_joined();
 	test_tx_rejected_and_stall();
 	test_rx_stall();
