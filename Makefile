@@ -522,12 +522,14 @@ all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) co
 $(STACK_MODEL_STAMP): $(filter-out $(TASK_STACKS_OBJ),$(OBJ)) $(STACK_CHECK_DEPS)
 	@$(call stack_check) --model-only
 	@touch $@
-# The header is written only when a size changed, so task_stacks.o, which lists it in its dependency file, is
-# rebuilt only then
+# The header is written only when a size changed, so task_stacks.o is rebuilt only then. The header is the stamp's
+# product (the empty recipe): make reads its time again once the stamp is made, which it doesn't do for a file no rule
+# makes
 $(STACK_SIZES_STAMP): $(SIZING_ELF) $(STACK_MODEL_STAMP) $(STACK_CHECK_DEPS)
 	@$(call stack_check,$(SIZING_ELF)) --write-sizes $(STACK_SIZES_H)
 	@touch $@
-$(TASK_STACKS_OBJ): | $(STACK_SIZES_STAMP)
+$(STACK_SIZES_H): $(STACK_SIZES_STAMP) ;
+$(TASK_STACKS_OBJ): $(STACK_SIZES_H)
 $(STACK_CHECK_STAMP): $(TARGET).elf $(STACK_CHECK_DEPS)
 	@$(call stack_check,$(TARGET).elf)
 	@touch $@
