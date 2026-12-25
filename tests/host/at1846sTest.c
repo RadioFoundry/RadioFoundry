@@ -146,6 +146,14 @@ static void test_init(void)
 	CHECK(last_write(0x30) == 0x6006);	// idle at 12.5 kHz
 	CHECK(last_write(0x15) == 0x1100);
 	CHECK(last_write(0x3A) == 0x00C3);
+	CHECK(last_write(0x66) == 0xFF2E);	// 0xEB2E collapsed the receiver under a strong signal (hardware-dm1701.md 5.4)
+
+	// RSSI at 12.5 kHz: the 5 counts 0xFF2E takes off added back; the noise byte as read
+	uint8_t rssi, noise;
+	read_value = 0x5A0F;
+	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0x5A + AT1846S_RSSI_COMP_12K5 && noise == 0x0F);
+	read_value = 0xFE02;
+	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0xFF);	// held at the top, no wrap
 
 	// Bandwidth again: nothing to do
 	int before = n_wr;
@@ -153,6 +161,8 @@ static void test_init(void)
 	CHECK(n_wr == before);
 	CHECK(at1846s_set_bandwidth(&dev, AT1846S_BW_25K));
 	CHECK(last_write(0x15) == 0x1F00 && last_write(0x30) == 0x7006);
+	read_value = 0x5A0F;
+	CHECK(at1846s_read_signal(&dev, &rssi, &noise) && rssi == 0x5A);	// 25 kHz: as read
 	CHECK(last_page() == 0);		// back on page 0
 
 	// Frequency: idle, 0x05, words, thresholds, all forced

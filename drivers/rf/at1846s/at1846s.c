@@ -64,7 +64,8 @@ static const bw_row_t bw_rows[] = {
 	{ 0, 0x60, { 0x0F17, 0x0F17 } },
 	{ 0, 0x62, { 0x1425, 0x3767 } },
 	{ 0, 0x65, { 0x2494, 0x248A } },
-	{ 0, 0x66, { 0xEB2E, 0xFF2E } },
+	// 0xFF2E at 12.5 kHz too: with 0xEB2E a strong signal collapsed the receiver (hardware-dm1701.md 5.4)
+	{ 0, 0x66, { 0xFF2E, 0xFF2E } },
 	{ 1, 0x06, { 0x0014, 0x0024 } },
 	{ 1, 0x07, { 0x020C, 0x0214 } },
 	{ 1, 0x08, { 0x0214, 0x0224 } },
@@ -485,7 +486,13 @@ bool at1846s_read_signal(at1846s_t *dev, uint8_t *rssi_db, uint8_t *noise_db)
 	if (!at1846s_read(dev, 0, 0x1B, &v)) {
 		return false;
 	}
-	*rssi_db = (uint8_t)(v >> 8);
+	uint8_t rssi = (uint8_t)(v >> 8);
+	// 12.5 kHz: the 5 counts that 0x66 = 0xFF2E takes off, so readings stay on the scale the boards' formulas were
+	// measured on (25 kHz reads differently by itself: not corrected)
+	if (dev->bw == AT1846S_BW_12K5) {
+		rssi = rssi > 255u - AT1846S_RSSI_COMP_12K5 ? 255u : (uint8_t)(rssi + AT1846S_RSSI_COMP_12K5);
+	}
+	*rssi_db = rssi;
 	*noise_db = (uint8_t)(v & 0xFFu);
 	return true;
 }

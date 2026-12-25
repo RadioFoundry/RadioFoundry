@@ -49,7 +49,7 @@ NEED_FLAGS = {
     "codeplug_write": ("--allow-codeplug-write",),
     "reboot": ("--allow-reboot",),
     "owner_action": ("--manual",),
-    "second_radio": ("--split-rx-port", "--peer-port"),
+    "second_radio": ("--split-rx-port", "--peer-port", "--strong-peer-port"),
     "radio_chain": ("--sfr-talker-port",),
     "microphone": ("--microphone",),
     "factory_reset": (),
