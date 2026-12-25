@@ -154,6 +154,10 @@ for (const [what, damage] of [["newer", (b) => { b[KV_ADDR + 4] = 9; }], ["damag
 			sameBytes((await save(p, label, true)).slice(...AREA), img.bytes.slice(...AREA));
 		}
 		assert.deepEqual(found(await report(p)), []);
+		p.rename(0, "Edited");
+		await save(p, BIN);
+		assert.equal(p.S.dirty, false, "the file has every edit");
+		assert.doesNotMatch(p.message(), /without the keys/);
 	});
 }
 
@@ -187,6 +191,10 @@ for (const keys of [false, true]) {
 		}
 		p.press("New");
 		assert.equal(p.dialogs().length, keys ? 0 : 1);
+		if (!keys) {
+			p.answer("New");
+			assert.doesNotMatch(p.message(), /without the keys/, "said of the codeplug before");
+		}
 	});
 }
 

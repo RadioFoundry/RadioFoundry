@@ -2039,7 +2039,7 @@
  "editor.secrets.title": "Keys in the file",
  "editor.secrets.text.one": "This codeplug holds {n} key. A saved file leaves it out unless you turn keys on here; anyone with the file can read it.",
  "editor.secrets.text.other": "This codeplug holds {n} keys. A saved file leaves them out unless you turn them on here; anyone with the file can read them.",
- "editor.secrets.unreadable": "The editor can't read the settings area of this codeplug, because it is damaged or because newer or other firmware wrote it. It may hold keys. A saved file leaves the whole area out unless you include the keys here. Anyone with the file can then read them.",
+ "editor.secrets.unreadable": "The editor can't read the settings area of this codeplug, because the area is damaged or was written by newer or other firmware. The area may hold keys. A saved file leaves the whole area out unless you include the keys here. Anyone with the file can then read them.",
  "editor.secrets.include": "Include the keys in this file",
  "editor.err.hex_bytes": "{n} bytes in hex (2 digits each)",
  "editor.err.list": "Up to {n} whole numbers from {min} to {max}",
