@@ -8,6 +8,6 @@ static const band_t bands[] = {
 	// menu, only a channel programmed there tunes there, so nothing needs a setting to turn it on
 	{ 16000000, 575000000, false },
 	{ 719000000, 902000000, false },
-	{ 928000000, 1151000000, false },
+	{ 928000000, 999999990, false },	// a channel record holds eight digits of 10 Hz
 #endif
 };

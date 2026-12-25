@@ -312,7 +312,7 @@ trunked system, sensitivity.
 
 ### 7.4 Receive past the rated band
 
-16-575, 719-902 and 928-1151 MHz. Receive only, in every mode the radio receives, always on: the radio has no VFO or
+16-575, 719-902 and 928-999.99999 MHz. Receive only, in every mode the radio receives, always on: the radio has no VFO or
 menu, so only a channel programmed there tunes there ([radio-features.md](radio-features.md) 6.2). 902-928 MHz is
 still the only range that transmits.
 
@@ -320,10 +320,10 @@ still the only range that transmits.
 |---|---|
 | 16-575 MHz | The synthesizer's lower half ([rf-fd6818.md](rf-fd6818.md#synthesizer-lock)), which locks from 15.0 MHz to 576.25 MHz |
 | 575-719 MHz | Not listed: neither half locks from 576.5 to 717.75 MHz |
-| 719-1151 MHz | The upper half, which locks from 718.0 MHz to 1152.25 MHz |
+| 719-999.99999 MHz | The upper half, which locks from 718.0 MHz to 1152.25 MHz. A channel record holds eight digits in 10 Hz units, so no channel can be programmed higher |
 
 The edges are measured on one unit in 0.25 MHz steps, with 0x1A = 0x2F50 at the top of the lower half and 0x1F80 in the
-upper half. The 1 MHz margin is for temperature. The band word matters on this radio: with 0x1A = 0 the synthesizer
+upper half. Programmed channels from 16 to 999.9875 MHz tune and lock (16 frequencies tried). The 1 MHz margin is for temperature. The band word matters on this radio: with 0x1A = 0 the synthesizer
 didn't lock anywhere tried (540-580 and 720-780 MHz).
 
 Not measured: the sensitivity and the spurs. Expect only strong signals far from 902-928 MHz. The lock watch

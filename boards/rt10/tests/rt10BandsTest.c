@@ -16,8 +16,8 @@ static int failures;
 int main(void)
 {
 	static const uint32_t rx[] = { 16000000u, 145050000u, 438500000u, 575000000u, 719000000u, 902000000u, 920000000u,
-				       928000000u, 1151000000u };
-	static const uint32_t never[] = { 0u, 15999999u, 575000001u, 660000000u, 718999999u, 1151000001u };
+				       928000000u, 999999990u };
+	static const uint32_t never[] = { 0u, 15999999u, 575000001u, 660000000u, 718999999u, 1000000000u };
 	for (unsigned i = 0; i < sizeof rx / sizeof rx[0]; i++) {
 		CHECK(board_in_band(rx[i], false));
 	}
