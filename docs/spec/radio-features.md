@@ -1034,7 +1034,7 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 | Variants | A board whose hardware variants lock over different ranges builds with `BOARD_BANDS_ALT` and defines `board_bands()` itself: one table per variant, all of `band_count` entries, picked once start-up knows the variant. |
 | Transmit | Never: `board_in_band(hz, true)` skips the entries, so PTT gives `TXDENY_BAND`. |
 | Modes | FM only, as in any receive-only band: the channel editor refuses DMR there. |
-| Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune. |
+| Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune (6.2.2). |
 
 A board's ranges come from its receiver chip's documents and, where measured, from where its synthesizer locks.
 Ranges are separate entries, so a gap between them (where the synthesizer can't lock) is refused like any frequency
@@ -1054,6 +1054,23 @@ reports lock sets `radio_status_t.unlocked` from its status poll; a board that c
 | Transmit | Refused with `TXDENY_UNLOCKED` on a channel that transmits on its receive frequency: the transmitter shares the synthesizer and would key off frequency. A split channel keys (its transmit frequency may lock). |
 | Scope | Any frequency, rated bands included. |
 | Build | `CONFIG_SYNTH_LOCK`, derived: on with `CONFIG_RX_EXT` on a board that sets `BOARD_SYNTH_LOCK := y` in its `config.mk` (its driver fills `unlocked`). Other builds have none of the code; `unlocked` stays in `radio_status_t` as the hook for any RF driver. |
+
+### 6.2.2 A channel outside the bands
+
+A codeplug can hold a channel whose receive frequency is in none of the board's bands: one written for a radio with
+other bands, or one in the receive range past the bands after that range is turned off. `board.radio->rx()` refuses the
+frequency and the receiver stays on the last one, so the core works such a channel as one it can't hear and never calls
+`rx()` for it.
+
+| Rule | Detail |
+|---|---|
+| Test | The receive frequency against `board_in_band()`, at each tune. A P25 trunked channel is left out: its follower checks each frequency it tunes to. |
+| View | `radio_view_t.rx_off_band`, debug link `rx_off_band`. |
+| Screen | Home shows "Can't tune this frequency", as for a lost lock. |
+| Receive | Silent, Monitor included. No DMR, P25, NXDN or YSF engine runs, and APRS and host audio get no receive audio. The level reads `RADIO_OFF_BAND_DBM` and the noise 255. |
+| Scan, dual watch | Never a stop, and never one of the two channels. |
+| Transmit | Refused with `TXDENY_UNLOCKED`, also when the transmit frequency is in a band. Without a receiver there is no busy check, and in DMR no repeater or reply to hear. |
+| Tier III | A control channel outside the bands is passed over when the engine's look at it times out. |
 
 ### 6.3 Talkaround and reverse
 

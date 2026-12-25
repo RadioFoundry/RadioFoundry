@@ -135,6 +135,7 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "split=%u\nsplit_ok=%u\n", v->split, v->split_ok);	// radio-features.md 6.3
 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
 	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
+	dl_text(t, "rx_off_band=%u\n", v->rx_off_band ? 1u : 0u);
 #if CONFIG_SYNTH_LOCK
 	dl_text(t, "rx_unlocked=%u\n", v->rx_unlocked ? 1u : 0u);
 #endif
