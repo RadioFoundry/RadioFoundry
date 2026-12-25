@@ -195,7 +195,7 @@ transport instead of SPI.
 | PC0, PC1, PC2 | ADC channels 10, 11, 12 (battery voltage and others) |
 | PD0 | Input with interrupt, acted on only while transmitting: high → PC4 and PE6 on and DAC0 at the power level; low → all off. Most likely the SCT3258 PIO3 slot-timing output, so the PA is keyed per TDMA slot |
 | PA0 | Input, pull-up, read at start-up (power key or wake, unverified) |
-| PA7, PE0 | Outputs switched with the tone generator and on RX/TX changes. PA7 is probably the speaker amplifier enable |
+| PA7, PE0 | Outputs switched with the tone generator and on RX/TX changes. PA7 is the speaker amplifier's mute, high = muted; PE0 is the switched rail |
 | PA1, PC3, PC4, PC13, PD1, PD7, PC7, PE2–PE6 | Outputs; function not identified. PE3–PE5 are turned off in the SCT pass-through mode |
 
 **Hand microphone speaker.** The keypad hand microphone has a speaker on the mic connector's SP+ and SP- pins (pins 4 and 7 of the RJ-45;
@@ -339,6 +339,36 @@ after it (`578UV2AV100`). A name counts only at the start of a string, and names
 With no name found, a side goes by its RF chips. A QA4818N behind a WX4818N LO is set up as a PLUS, with the PLUS's IF
 and values; any other side as the other models, so a WX4818N transceiver has 49.95 / 46.35 and a QA4818N 38.85 / 38.55.
 The diagnostics' last line and the support info show the name and the IFs in use (`578UV2A IF 49.95/46.35`).
+
+### Standby (AT-D578UV)
+
+The radio can't cut its own supply, so "off" is a standby that ends when the power button is held for a second. The
+switched rail (PE0) carries the RF chips, the backlight and part of the audio. The baseband has its own supply enable
+(PA8), so the rail going down doesn't stop it. Switching off (`boards/d578uv/power_d578uv.c`) does this in order:
+
+1. Transmitter off, speaker amplifier muted (PA7 high, held through the standby).
+2. Baseband supply off, its lines low.
+3. Shift register outputs off, then the rail.
+4. The lines to the RF chips, the serial device beside them, the broadcast receiver, the GPS receiver, the Bluetooth
+   module and the baseband's burst line are released, so that no high level feeds an unpowered chip through its input.
+   The shift register's latch line stays high, which keeps its outputs off. The hand microphone's lines keep their
+   levels: whether the microphone keeps its supply in the standby isn't known.
+
+The second-stage bootloader (GD32 builds) keeps the baseband's supply off from its first step, because the enable floats
+after a reset. Its own switch-off, with no application to start, turns the rail off and drives the chip selects low. It
+ends when a USB cable is plugged in, not with the power button ([fota.md](fota.md)).
+
+### Start (AT-D578UV)
+
+The mute line of the speaker amplifier (PA7) floats after a reset, so the amplifier can be on when the rail comes up
+and pop. The second-stage bootloader mutes the amplifier in its first step, and the application does so again, with
+the shift register's audio gate shut, before raising the rail. The gate on side A's RF chip audio (chip 1 GPIO bit 1)
+stays shut through the start, so the RF chips' set-up isn't heard. The gate opens for FM audio, beeps and the
+broadcast receiver; the baseband's voice doesn't pass it.
+
+The backlight level is register 8 of the serial device beside the RF chips (chip select PA5). The device ignores the
+level until its registers 9, 3 and F are set, so `aux_start` (`boards/d578uv/front_io.h`) sends the whole set-up once,
+right after the rail comes up and before the first level. The second-stage bootloader's screens do the same.
 
 ### WX4818N calibration block (D578UV PLUS)
 

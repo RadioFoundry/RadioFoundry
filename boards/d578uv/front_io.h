@@ -62,6 +62,21 @@ static inline uint8_t backlight_code(uint8_t percent)
 	return codes[(percent - 1u) / 20u];
 }
 
+// The PA5 device's set-up, in this order, once the rail is up: until registers 9, 3 and F are set it ignores the level
+// (seen on a radio). The backlight stays off until the panel is set up
+#define AUX_BACKLIGHT		0x8u
+
+static inline void aux_start(void (*write)(uint8_t addr, uint8_t val))
+{
+	static const uint8_t regs[][2] = {
+		{ 0x9, 0 }, { 0x3, 0xFF }, { 0xF, 0xFF }, { AUX_BACKLIGHT, 0 }, { 0xC, 0 }, { 0x2, 0 }, { 0xA, 0 },
+		{ 0x6, 0 }, { 0xE, 0 }, { 0x1, 0 },
+	};
+	for (uint8_t i = 0; i < sizeof(regs) / sizeof(regs[0]); i++) {
+		write(regs[i][0], regs[i][1]);
+	}
+}
+
 // --- Speaker amplifier: PA7, high = off ---
 // On only while something plays and its knob is up: with it on and nothing playing, a hiss that doesn't follow the
 // volume can come from the speaker (heard on a radio). Off while transmitting. playing: side A's audio, side B's, a
