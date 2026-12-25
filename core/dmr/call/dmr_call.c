@@ -2126,7 +2126,7 @@ static void data_end(uint8_t err)
 	if (d.done)
 		d.done(err, d.ctx);
 	if (s.ptt)
-		s.ptt_seen = false;	// handled at this poll's PTT check
+		s.ptt_seen = false;	// handled at the poll's PTT check
 }
 
 static void tx_data_fill(uint32_t now)
@@ -2831,6 +2831,17 @@ static void view_update(uint32_t now)
 	}
 }
 
+static void ptt_check(uint32_t now_ms)
+{
+	if (s.ptt != s.ptt_seen) {
+		s.ptt_seen = s.ptt;
+		if (s.ptt)
+			tx_ptt_pressed(now_ms);
+		else
+			tx_ptt_released();
+	}
+}
+
 void dmr_call_poll(uint32_t now_ms)
 {
 	s.now = now_ms;
@@ -2892,15 +2903,13 @@ void dmr_call_poll(uint32_t now_ms)
 	if (s.le_active && elapsed(now_ms, s.le_last_ms, true, fade_ms()))
 		le_reset();
 
-	if (s.ptt != s.ptt_seen) {
-		s.ptt_seen = s.ptt;
-		if (s.ptt)
-			tx_ptt_pressed(now_ms);
-		else
-			tx_ptt_released();
-	}
-	if (s.running)
+	ptt_check(now_ms);
+	if (s.running) {
 		tx_poll(now_ms);
+		// A burst list that ended under a held PTT (data_end): its over starts in this poll. Off the air for a poll,
+		// the stack lets the radio task release the board's keying, and that over went out unkeyed
+		ptt_check(now_ms);
+	}
 	view_update(now_ms);
 }
 
