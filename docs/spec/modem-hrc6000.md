@@ -1210,7 +1210,7 @@ differs:
 | 0x5F sync type (`sync_reg`) | written 0xF0 at `rx_setup` | not written: the comparators run as reset left them | `rx_setup` |
 | Transmission start (`tx_begin`) | the chip's own: 0x20 = 0, 0x21 = access, 0x22 = 0x86 (encoder start) | the access policy alone (0x20 = 0, 0x21 = 0x02): the vocoder runs on the MCU | `hrc6000_air_tx_begin` |
 | 0x10 after close (`mode_per_channel`) | 0x6E | the chip's `dmr_mode`; the engine writes the channel's value again when it runs | `hrc6000_air_close`, `hrc6000_dmr_run` |
-| FM copy (10.6) | yes | none documented. The board's `air_tap` is a tap of its own (`own_tap`): the poll starts, reads and stops it, and no chip register changes for it | the board, `own_tap_run` |
+| FM copy (10.6) | yes | none documented. The board's `air_tap` is a tap of its own (`own_tap`), at 8 kHz (another rate gives no receive): the poll starts, reads and stops it, and no chip register changes for it | the board, `own_tap_run` |
 | Physical layer receive (`air_tx_only`) | yes | none found (below): the fit drops `AIR_FIT_RX`, `AIR_FIT_SOFT` and `AIR_FIT_NEEDS_SYNC`, and an open session doesn't write the correlator pattern | `hrc6000_air_fit_tap`, `hrc6000_air_open` |
 
 On the radio, transmit works: the provider keys P25 and NXDN from the TX RAM halves as on the HR_C6000. Receive

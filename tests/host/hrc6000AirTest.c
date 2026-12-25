@@ -175,7 +175,7 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 
 // A board's own tap (a chip that gives no samples): a count, so many samples waiting, at 8 kHz
 static struct {
-	bool feeds, on, refuse;
+	bool feeds, on, refuse, hole;		// hole: the next read moves past one and gives nothing
 	int starts, stops, have;
 	uint32_t made, t0, hole_us;	// hole_us: time lost right after the next read
 } own;
@@ -185,6 +185,10 @@ static uint16_t own_read(int16_t *buf, uint16_t max)
 {
 	uint16_t n = (uint16_t)(own.have < max ? own.have : max);
 	CHECK(own.on);
+	if (own.hole) {
+		own.hole = false;
+		return 0;
+	}
 	for (uint16_t i = 0; i < n; i++) {
 		buf[i] = (int16_t)own.made++;
 	}
@@ -1056,6 +1060,10 @@ static void test_own_tap(void)
 	hrc6000_dmr_init(&eng, &dev, &ops);
 	air_profile_t p = p25();
 	hrc6000_air_init(AIR, &dev, &ops, BUF, &sm_mem, &tap, false);
+	hal_baseband_t fast = tap;		// a tap at another rate gives no receive
+	fast.rx_rate_hz = 2 * HRC6000_AIR_COPY_HZ;
+	CHECK((hrc6000_air_fit_tap(&p, &chip_c5, &tap, false) & AIR_FIT_RX) != 0);
+	CHECK((hrc6000_air_fit_tap(&p, &chip_c5, &fast, false) & AIR_FIT_RX) == 0);
 	CHECK(!hrc6000_air_tap_start(AIR));	// the chip has no copy to start: board.baseband is the board's own
 	nx = 0;
 	CHECK(hrc6000_air_open(AIR, &p, on_event, NULL));
@@ -1110,6 +1118,7 @@ static void test_own_tap(void)
 	n = smg.n;
 	resets = smg.resets;
 	own.have = 100;
+	own.hole = true;	// ... also what is behind a hole
 	hrc6000_air_rx_restart(AIR);
 	hrc6000_air_poll(AIR);
 	CHECK(own.have == 0 && smg.n == n && smg.resets == resets + 1 && own.starts == 4 && own.stops == 2);

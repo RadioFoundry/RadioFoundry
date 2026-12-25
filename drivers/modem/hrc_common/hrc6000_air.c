@@ -201,8 +201,8 @@ uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, con
 	uint32_t f = chip_fit(p, chip, copy_only);
 
 	// The copy receives what the correlator can't; transmit stays the chip's, so a profile it can't send gets nothing,
-	// unless no provider sends it (a receive-only shape)
-	// The samples are taken at the copy's rate, a board's own tap's too
+	// unless no provider sends it (a receive-only shape).
+	// A board's own tap must run at the copy's rate, 8 kHz: a tap at another gives no receive
 	if ((f != 0 || (p != NULL && air_shape_rx_only(p->shape))) && (f & AIR_FIT_RX) == 0 && tap != NULL &&
 	    tap->rx_rate_hz == HRC6000_AIR_COPY_HZ) {
 		f |= air_softmodem_rx_fit(p, tap);
