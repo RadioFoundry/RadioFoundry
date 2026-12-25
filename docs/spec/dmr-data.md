@@ -80,6 +80,7 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
   the packet's CRC-32 decides. Every block in a packet must use the same rate (TS 102 361-3 5.3.0). Response data
   blocks are accepted only at Rate 1/2 (TS 102 361-1 8.2.2.3, 9.2.5).
 - Addressed to us: our ID, or a group that is all-call (`0xFFFFFF`), the channel's talkgroup or in its listen list.
+  A talkgroup picked for now replaces the channel's, as for voice; a private one picked leaves only the listen list.
 - Confirmed data to us gets an ETSI response (ACK with its N(S)) before anything else (gotcha 5.6); bad or lost
   blocks a selective ACK, a CRC-32 failure with good blocks a NACK, a repeat of the packet we ACKed last (same N(S)
   and data) an ACK only (12.3).

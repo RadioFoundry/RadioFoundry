@@ -6870,6 +6870,53 @@ static void csbk_rx(uint8_t opcode, uint32_t target, uint32_t from, uint8_t cc)
 	sim_rx(&b);
 }
 
+// Group data follows the talkgroup picked for now, as voice does: its alarms and texts are taken, the channel's own
+// talkgroup's again once the pick is cleared
+static void alarm_and_text(uint32_t tg, bool taken)
+{
+	dmrDataStats_t d0, d1;
+	dmrDataServiceGetStats(&d0);
+	csbk_rx(DMR_CSBKO_EMERGENCY_ALARM, tg, 9991234, 2);
+	run(50);
+	dmrDataServiceGetStats(&d1);
+	CHECK(d1.emergencyAlarmsHeard == d0.emergencyAlarmsHeard + 1);
+	CHECK(d1.emergencyAlarmsReceived == d0.emergencyAlarmsReceived + (taken ? 1u : 0u));
+
+	static dmrBurst_t b[DMR_DATA_MAX_BURSTS];
+	int nb = dmrDataBuildIPText(true, tg, 9991234, "hello", DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS);
+	CHECK(nb > 0);
+	int before = sms_inbox_count();
+	for (int i = 0; i < nb; i++) {
+		now += 60;
+		dmrDataServiceRxBurst(&b[i], now);
+	}
+	run(20);
+	CHECK(sms_inbox_count() == before + (taken ? 1 : 0));
+	if (sms_inbox_count() > before) {
+		CHECK(sms_inbox_delete(0));
+	}
+	dmr_emergency_dismiss();
+	run(1500);
+}
+
+static void test_dmr_data_chosen_target(void)
+{
+	dmr_start(true);
+	alarm_and_text(201, true);
+	alarm_and_text(3100, false);
+	req(RREQ_DMR_TARGET, 3100);
+	run(10);
+	alarm_and_text(3100, true);
+	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | 9997777u));
+	run(10);
+	alarm_and_text(9997777, false);		// a private target's ID is no talkgroup
+	alarm_and_text(3100, false);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	run(10);
+	alarm_and_text(201, true);
+	alarm_and_text(3100, false);
+}
+
 // Bursts on air since n0 of this kind, with this CSBK opcode (0xFF: any)
 static int air_count(unsigned n0, uint8_t kind, uint8_t opcode)
 {
@@ -16131,6 +16178,7 @@ int main(void)
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)
 	test_air_dmr_dual();
 #endif
+	test_dmr_data_chosen_target();
 	test_dmr_data_glue();	// (last: the data service's state carries over)
 	test_factory_reset();
 #if CONFIG_RADIO_DETOUR
