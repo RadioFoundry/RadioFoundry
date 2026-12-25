@@ -44,6 +44,8 @@ pageTest("a codeplug opened over unsaved changes: asked first, and Cancel keeps 
 pageTest("agreed to, the file is opened", async () => {
 	const p = await edited();
 	await pick(p, "two.bin", codeplug("Two"));
+	assert.equal(p.title(), "Open File");
+	assert.equal(first(p), "Edited");
 	p.answer("Open File");
 	assert.equal(first(p), "Two 1");
 	assert.equal(p.S.dirty, false);

@@ -453,7 +453,11 @@ export async function openEditor(radio = null) {
 			if (!b) throw new Error(`no button "${label}": ${at.querySelectorAll("button").map((x) => x.textContent).join(", ")}`);
 			b.click();
 		},
-		answer(label) { page.press(label, page.dialogs().at(-1)); },
+		answer(label) {
+			const d = page.dialogs().at(-1);
+			if (!d) throw new Error(`no question to answer "${label}"`);	// never a toolbar button of that name
+			page.press(label, d);
+		},
 		tab(name) { root.querySelectorAll("button").find((b) => b.attrs.role === "tab" && b.textContent.startsWith(name)).click(); },
 		// Until the page has a message or a question, and no work is under way (a progress dialog has only Stop)
 		async settled() {
@@ -466,7 +470,7 @@ export async function openEditor(radio = null) {
 			input.files = [{ name, arrayBuffer: async () => data.slice().buffer }];
 			await input.fire("change");
 			if (page.title() === "Open File") page.answer("Open File");	// over unsaved changes the page asks
-			while (page.dialogs().length && find(page.dialogs().at(-1), "Close")) page.answer("Close");	// not a read's progress
+			while (page.dialogs().length) page.answer("Close");
 		},
 		async create() {
 			page.press("New");
