@@ -1829,6 +1829,7 @@
  "editor.delete_confirm.one": "Delete {n} record?",
  "editor.delete_confirm.other": "Delete {n} records?",
  "editor.read_confirm": "Read the codeplug from the radio? Unsaved changes to the current one are lost.",
+ "editor.open_confirm": "Open {name}? Unsaved changes to the current codeplug are lost.",
  "editor.empty.channels": "No channels yet. Select Add to create a channel.",
  "editor.empty.zones": "No zones. Without zones the radio shows one zone with all channels.",
  "editor.empty.contacts": "No contacts yet.",

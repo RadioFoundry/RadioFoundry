@@ -1829,6 +1829,7 @@
  "editor.delete_confirm.one": "¿Eliminar {n} registro?",
  "editor.delete_confirm.other": "¿Eliminar {n} registros?",
  "editor.read_confirm": "¿Leer el codeplug de la radio? Se perderán los cambios sin guardar del actual.",
+ "editor.open_confirm": "¿Abrir {name}? Se perderán los cambios sin guardar del codeplug actual.",
  "editor.empty.channels": "Todavía no hay canales. Selecciona Añadir para crear un canal.",
  "editor.empty.zones": "No hay zonas. Sin zonas, la radio muestra una zona con todos los canales.",
  "editor.empty.contacts": "Aún no hay contactos.",

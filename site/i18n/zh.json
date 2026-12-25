@@ -1829,6 +1829,7 @@
  "editor.delete_confirm.one": "删除 {n} 条记录？",
  "editor.delete_confirm.other": "删除 {n} 条记录？",
  "editor.read_confirm": "从电台读取电台频率？当前电台频率中未保存的更改将丢失。",
+ "editor.open_confirm": "打开 {name}？当前电台频率中未保存的更改将丢失。",
  "editor.empty.channels": "还没有信道。选择“添加”来创建信道。",
  "editor.empty.zones": "没有区域。没有区域时，电台会显示一个包含所有信道的区域。",
  "editor.empty.contacts": "还没有联系人。",
