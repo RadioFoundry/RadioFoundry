@@ -13,6 +13,7 @@ import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { clearUnused } from "../codeplug/unused.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
@@ -682,6 +683,7 @@ function dropKeysNotice() {
 
 // whole: false when the file leaves out keys or edits: unsaved changes then stay unsaved. lost: it leaves out edits
 function saveImage(kind, img, { whole = true, lost = false } = {}) {
+	clearUnused(img.bytes);	// another firmware's keys can be left there
 	if (kind === "tftp") {
 		download("codeplug.bin", tftpBytes(img, iddbEnd(S.conn?.radio)));
 		say((lost ? `${t("editor.saved_area_newer")} ` : "") + t("editor.saved_tftp"), lost ? "warn" : "info");
@@ -1363,6 +1365,7 @@ function reportCodeplug(image) {
 	const copy = image.clone();
 	withoutSecrets(copy.bytes);
 	dropUnreadable(copy.bytes);
+	clearUnused(copy.bytes);
 	return saveBytes(copy);
 }
 

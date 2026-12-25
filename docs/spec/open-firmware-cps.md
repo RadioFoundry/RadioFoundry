@@ -486,7 +486,8 @@ The repeater's timeout is the channel TOT, or 180 s when the TOT is 0.
 Channel banks in the flash image: banks 1-7 (channels 129-1024) start at flash image 0x7B1B0. Each bank is a 16 byte
 in-use bitmap followed by 128 channels of 56 bytes (0x1C10 bytes per bank), so channel n (n >= 129) is at
 0x7B1C0 + 16 x ((n-129) / 128) + 56 x (n-129). Bitmaps: bit (k % 8) of byte k / 8 marks the bank's channel k (0-based)
-in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware; keep it as read.
+in use. The flash image from 0x7B000 to 0x7B1AF is unused by the firmware. The editor keeps it as read from the radio,
+and has it erased in a saved file ([channel-modes.md](channel-modes.md) 8).
 
 #### 7.3.4 Zone (EEPROM 0x8030 + 0xB0 x slot)
 

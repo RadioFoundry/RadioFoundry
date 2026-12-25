@@ -4,6 +4,7 @@
 // has it outside the codeplug (the settings ring and the sector journal, docs/spec/settings-store.md 1 and 4). The whole
 // page (editorpage.mjs) with a flash the firmware's own code wrote.
 
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,6 +13,10 @@ import { tmpdir } from "node:os";
 import { openEditor, pageTest, codeplug, addSystem, sameBytes, sleep } from "./editorpage.mjs";
 import { newSystem, countSecrets } from "../static/js/codeplug/channelmodes.js";
 import { KV_ADDR, KV_SIZE, KEYS as AREA_KEYS } from "../static/js/codeplug/kv.js";
+import { write as writeIddb, extent } from "../static/js/codeplug/iddb.js";
+import { clearUnused } from "../static/js/codeplug/unused.js";
+import { decode } from "../static/js/codeplug/model.js";
+import { classify } from "../static/js/codeplug/detect.js";
 import { unzip } from "../static/js/flasher/zip.js";
 
 const SIM = JSON.parse(readFileSync(join(process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests", "codeplug.json"), "utf8")).cpssim;
@@ -103,6 +108,93 @@ for (const [what, file] of [["a backup", backup], ["a flash dump", (spi) => spi]
 		assert.deepEqual(found(await report(p)), [], "problem report");
 	});
 }
+
+pageTest("what another firmware left where the codeplug has no record: in no file and no report", async () => {
+	const p = await openEditor(), clean = withKey(KEYS.now), img = clean.clone(), left = Buffer.from(KEYS.old, "hex");
+	img.bytes.fill(0xFF, 0x120000);
+	const gaps = [0x0000, 0x0108, 0x1000, 0x1480, 0x1790, 0x2F00, 0x5390, 0x5800, 0x5FC0, 0x6060, 0x7560, 0x7600, 0x8019, 0xAEF0, 0xC000, 0xF000, 0x10000, 0x1B000, 0x20000, 0x31000, 0x90000, 0x9B000, 0xAD66C, 0xAEE60, 0x110000,
+		0x5000, 0xA0000, 0xA8000, 0xAE000, 0x1700, 0xA000,	// slots not in use
+		0x6000, 0x604B];	// where the last used channels go, without their tag
+	for (const a of gaps) img.bytes.set(left, a);
+	await p.open("left.bin", img);
+	for (const [label, keys] of [[BIN, false], [TFTP, false], [BIN, true], [TFTP, true]]) {
+		const out = await save(p, label, keys);
+		assert.deepEqual(found(out), keys ? ["now"] : [], `${label} ${keys}`);
+		for (const [a, b] of [[0x80, 0x108], [0x1400, 0x1478], [0x2F88, 0x3768], [0x3780, 0x5390], [0x7500, 0x7600], [0x8000, 0xAEF0], [0x9B1B0, 0xAEE60]]) sameBytes(out.slice(a, b), clean.bytes.slice(a, b), `0x${a.toString(16)}`);
+	}
+	assert.deepEqual(found(await report(p)), []);
+});
+
+test("clearUnused: nothing after the end of a zone, a list, a code or a DMR ID database", () => {
+	const img = withKey(KEYS.now), b = img.bytes, left = Buffer.from(KEYS.old, "hex");
+	const put = (at, name, ...rest) => {
+		b.fill(0xFF, at, at + 16);
+		b.set(Buffer.from(name), at);
+		b.set(rest, at + 16);
+	};
+	b[0x8010] |= 3;
+	put(0x8030, "ZONE", 1, 0, 0, 0);
+	b.fill(0xFF, 0x80E0, 0x8190);	// marked, but erased
+	b.set(left, 0x8070);
+	b.set(left, 0x8100);
+	b[0xAD620] = 2;
+	put(0xAD6A0, "LIST", 1, 0);	// one member, by its count
+	b.set(left, 0xAD6B2);
+	b[0xAD621] = 33;
+	put(0xAD6F0, "OTHER", 1, 0, 0xFF, 0xFF);	// and by a number that is no contact
+	b.set(left, 0xAD704);
+	b.set([0x4F, 0x70, 0x65, 0x6E, 0x47, 0x44, 0x37, 0x37, 1, 0, 0, 0, 9, 0, 0, 0, 16, 0, 0, 0], 0x20000);	// a block of no known type
+	b.set(left, 0x20014);
+	b.set([2, 0, 0, 0, 4, 0, 0, 0, 1, 2, 3, 4], 0x20024);
+	put(0x2F88, "CODE", 5, 0xFF);
+	b.set(left.subarray(0, 14), 0x2F9A);
+	for (const format of ["N", "n", "C"]) {
+		const one = img.clone();
+		writeIddb(one, Array.from({ length: 100 }, (_, i) => ({ id: 1000001 + i, text: `N${i}CALL` })), { format: format === "n" ? "N" : format });
+		if (format === "n") one.bytes[0x50002] = 0x6E;
+		for (const a of [0x60000, 0x8FFE0, 0xAF400, 0xD8000, 0x110000]) one.bytes.set(left, a);
+		clearUnused(one.bytes);
+		assert.equal(Buffer.from(one.bytes).indexOf(left.subarray(0, 14)), -1, format);
+		const m = decode(one);
+		assert.equal(m.zones[0].name, "ZONE");
+		assert.equal(m.zones[0].channels.length, 1);
+		assert.deepEqual(m.rxLists.slice(0, 2).map((l) => l.contacts.length), [1, 1]);
+		assert.equal(one.bytes[0x8010] & 3, 1, "a slot without a zone isn't marked in use");
+		assert.equal(classify(one.bytes).bad ?? 0, 0);
+		assert.deepEqual([...one.bytes.slice(0x20024, 0x20030)], [2, 0, 0, 0, 4, 0, 0, 0, 1, 2, 3, 4]);
+		assert.equal(m.dtmfContacts[0].code, "5");
+		assert.equal(m.iddb.count, 100);
+	}
+});
+
+test("clearUnused keeps a DMR ID database larger than 14 MB", () => {
+	const img = withKey(KEYS.now);
+	writeIddb(img, Array.from({ length: 380000 }, (_, i) => ({ id: 1000001 + i, text: `N${i}` })), { textLen: 48 });
+	const end = extent(img.bytes), was = img.clone();
+	assert.ok(end > 0xE00000);
+	clearUnused(img.bytes);
+	sameBytes(img.bytes.slice(0xD8000, end), was.bytes.slice(0xD8000, end), "area 2");
+});
+
+test("clearUnused keeps a DMR ID database of either format, custom data and every record", async () => {
+	const users = Array.from({ length: 60000 }, (_, i) => ({ id: 1000001 + i, text: `N${(i * 7919) % 99991}CALL` }));
+	for (const format of ["N", "C", "n"]) {
+		const img = withKey(KEYS.now);
+		writeIddb(img, format === "n" ? users.slice(0, 40000) : users, { format: format === "n" ? "N" : format });
+		if (format === "n") {	// its second area is where the voice prompts go
+			img.bytes.copyWithin(0xAF400, 0xD8000, 0x120000);
+			img.bytes[0x50002] = 0x6E;
+		}
+		img.bytes.set([0x4F, 0x70, 0x65, 0x6E, 0x47, 0x44, 0x37, 0x37, 1, 0, 0, 0, 2, 0, 0, 0, 0x08, 2, 0, 0], 0x20000);
+		img.bytes.fill(0x33, 0x20014, 0x2021C);
+		const out = img.clone(), end = extent(img.bytes);
+		clearUnused(out.bytes);
+		const back = decode(out);
+		assert.deepEqual(back.channels.map((c) => c.name), decode(img).channels.map((c) => c.name));
+		assert.equal(countSecrets(out.bytes), 1);
+		for (const [a, b] of [[0x20000, 0x2021C], [0x50000, 0x90000], format === "n" ? [0xAF400, end - 0x28C00] : [0xD8000, end]]) if (b > a) sameBytes(out.bytes.slice(a, b), img.bytes.slice(a, b), `${format} 0x${a.toString(16)}`);
+	}
+});
 
 pageTest("a codeplug whose key was removed in the editor: saved without a question, and without the key", async () => {
 	const p = await openEditor();
