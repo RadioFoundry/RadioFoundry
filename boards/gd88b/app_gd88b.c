@@ -34,6 +34,7 @@
 #endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include <string.h>
 
 #define UART_FMT_RD(base, off)		REG32((base) + (off))
@@ -357,6 +358,7 @@ static void view(dl_text_t *t)
 	dl_text(t, "uart.rx=%u\nuart.tx=%u\nuart.overruns=%u\nuart.line_errors=%u\nuart.tx_stalls=%u\n",
 		(unsigned)u.rx_bytes, (unsigned)u.tx_bytes, (unsigned)u.overruns, (unsigned)u.line_errors,
 		(unsigned)u.tx_stalls);
+	// heap.free: 0 until something allocates (the task stacks are statics)
 	dl_text(t, "task.stack_free=%u\nheap.free=%u\n", (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)),
 		(unsigned)xPortGetFreeHeapSize());
 }
@@ -484,7 +486,7 @@ static void task_fn(void *arg)
 
 void app_start(void)
 {
-	xTaskCreate(task_fn, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
+	RTOS_TASK(task_fn, "rx2b", TASK_STACK, NULL, TASK_PRIORITY, NULL);
 }
 
 // FreeRTOS calls it on every pass of the idle loop (configUSE_IDLE_HOOK): the watchdog is fed while the receiver task

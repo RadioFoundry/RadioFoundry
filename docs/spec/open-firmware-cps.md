@@ -110,7 +110,8 @@ Reply on success:
 
 On failure the reply is a single `-`. The original firmware clips the length to its reply buffer size minus 3 (2045).
 RadioFoundry streams the reply in small pieces instead of building it in a buffer, so it clips at 32768: a client that reads
-large areas (the web flasher's backup) asks for 32 KB at a time and takes what comes back, which is 2045 bytes from
+large areas (the web flasher's backup) asks for 32 KB at a time, 480 bytes on the radio's own USB port after a reply
+cut short (stub-stm32f4.md, short replies), and takes what comes back, which is 2045 bytes from
 the original firmware and older RadioFoundry builds. qdmr checks that the returned length equals the requested one, and asks
 for 2045 or less. The radio info area always returns its own structure length, whatever length was asked for.
 

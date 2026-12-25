@@ -26,6 +26,7 @@
 #include "hrc_port.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include "debuglink/dlog.h"
 #include "dmr_glue.h"
 #include "pcm_ring.h"
@@ -61,7 +62,8 @@ static const hrc_pcm_cfg_t *cfg;
 #define FIFO_TASK_STACK		176	// words: 704 B, the stack check's 336 deepest + 208 port + 128 margin, and a few
 _Static_assert(AUDIO_BLOCK_SAMPLES % PCM_RING_CHUNK == 0, "a block is whole chunks");
 _Static_assert(PCM_RING_CHUNK == HRC_PROMPT_CHUNK, "a ring chunk is one FIFO write");
-static pcm_ring_t *ring;		// from the heap with the feeder, on the first FIFO use
+static pcm_ring_t ring_store RFOUNDRY_CPU_RAM;	// CPU only: the audio task fills it, the feeder empties it
+static pcm_ring_t *const ring = &ring_store;
 static TaskHandle_t feeder;
 static hrc_t *volatile fifo_chip;	// the chip whose FIFO the speaker blocks go to, NULL: none
 static hrc_t *volatile fm_chip;		// the board's chip in FM receive (hrc_pcm_fm_chip), NULL: not
@@ -204,19 +206,7 @@ static void fifo_follow(void)
 		return;
 	}
 	if (chip != NULL && feeder == NULL) {
-		ring = pvPortMalloc(sizeof *ring);
-		if (ring == NULL || xTaskCreate(feeder_task, "fifo", FIFO_TASK_STACK, NULL, FIFO_TASK_PRIORITY,
-						&feeder) != pdPASS) {
-			vPortFree(ring);
-			ring = NULL;
-			feeder = NULL;
-			static bool told;	// tried again each block; said once
-			if (!told) {
-				told = true;
-				dlog("i2s: prompt FIFO: no memory, speaker silent in the FM copy");
-			}
-			return;
-		}
+		RTOS_TASK(feeder_task, "fifo", FIFO_TASK_STACK, NULL, FIFO_TASK_PRIORITY, &feeder);
 	}
 	if (fifo_chip != NULL) {
 		fifo_release();
@@ -306,10 +296,7 @@ bool hrc_pcm_start(const hrc_pcm_cfg_t *c, audio_block_cb_t cb, void *ctx)
 	if (task == NULL) {
 		cfg = c;
 		hw_setup();
-		if (xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
-			task = NULL;
-			return false;
-		}
+		RTOS_TASK(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task);
 	}
 	block_ctx = ctx;
 	block_cb = cb;
