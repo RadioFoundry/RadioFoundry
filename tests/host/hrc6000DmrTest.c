@@ -1371,49 +1371,52 @@ static void test_tx_aligned_listen_holds_timing(void)
 
 // A repeater transmission waiting for its slot with the receiver locked to noise (a PTT right after FM to DMR): the
 // repeater's reports come out of step and the TC read at each tick names the wrong slot. The out-of-step rule
-// resynchronizes the receiver during the wait as when idle, so the bursts go out on the repeater's TS2, not on TS1
+// resynchronizes the receiver during the wait as when idle, so the bursts go out on the repeater's TS2, not on TS1,
+// whichever slot the wrong TC names at the tick after the report
 static void test_tx_aligned_out_of_step(void)
 {
-	fresh_engine();
-	pending_burst = false;
-	dmr_config_t cfg = { .own_id = 9990001, .cc = 1, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
-	hrc6000_dmr_configure(&eng, &cfg);
-	hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
 	uint32_t t = 7000000;
-	for (int k = 0; k < 8; k++) {	// the wrong TC at every tick: the chip's slots are off the repeater's
-		uint32_t next = eng.tick + 1;
-		rd[4][0x52] = (next & 1) ? 0x00 : 0x04;
-		ts_at(t);
-		t += 30000;
-	}
-	CHECK(eng.phase_ts[1] == 2 && eng.phase_ts[0] == 1);
-	CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
 	dmr_tx_burst_t h = mk(DMR_BURST_VOICE_LC_HEADER, 0, false);
-	hrc6000_dmr_tx_queue(&eng, &h);
-	hrc6000_dmr_tx_end(&eng);
-	int setup_tick = -1;
-	for (int k = 0; k < 40 && setup_tick < 0; k++) {
-		uint32_t next = eng.tick + 1;
-		bool locked = eng.st.rs_why[HRC6000_RS_OOS] == 0;
-		if (locked && (k & 1) == 0) {
-			report_at(t - 15000, 0x32, 0x20, 0x00);	// 15 ms after the tick before: out of step
-		}
-		if (locked) {
+	for (int par = 0; par < 2; par++) {
+		fresh_engine();
+		pending_burst = false;
+		dmr_config_t cfg = { .own_id = 9990001, .cc = 1, .access = DMR_ACCESS_POLITE_CC, .repeater = true };
+		hrc6000_dmr_configure(&eng, &cfg);
+		hrc6000_dmr_set_cc_filter(&eng, cfg.cc);
+		for (int k = 0; k < 8; k++) {	// the wrong TC at every tick: the chip's slots are off the repeater's
+			uint32_t next = eng.tick + 1;
 			rd[4][0x52] = (next & 1) ? 0x00 : 0x04;
-		} else {
-			rd[4][0x52] = (next & 1) ? 0x04 : 0x00;	// the repeater's timing after the restart
+			ts_at(t);
+			t += 30000;
 		}
-		int r50, r41;
-		tx_tick(t, &r50, &r41);
-		if (r41 == 0x80) {
-			setup_tick = (int)eng.tick;
+		CHECK(eng.phase_ts[1] == 2 && eng.phase_ts[0] == 1);
+		CHECK(hrc6000_dmr_tx_begin(&eng, DMR_TIMING_ALIGNED, 2, DMR_ACCESS_POLITE_CC));
+		hrc6000_dmr_tx_queue(&eng, &h);
+		hrc6000_dmr_tx_end(&eng);
+		int setup_tick = -1;
+		for (int k = 0; k < 40 && setup_tick < 0; k++) {
+			uint32_t next = eng.tick + 1;
+			bool locked = eng.st.rs_why[HRC6000_RS_OOS] == 0;
+			if (locked && (k & 1) == par) {
+				report_at(t - 15000, 0x32, 0x20, 0x00);	// 15 ms after the tick before: out of step
+			}
+			if (locked) {
+				rd[4][0x52] = (next & 1) ? 0x00 : 0x04;
+			} else {
+				rd[4][0x52] = (next & 1) ? 0x04 : 0x00;	// the repeater's timing after the restart
+			}
+			int r50, r41;
+			tx_tick(t, &r50, &r41);
+			if (r41 == 0x80) {
+				setup_tick = (int)eng.tick;
+			}
+			drain();
+			t += 30000;
 		}
-		drain();
-		t += 30000;
+		CHECK(eng.st.rs_why[HRC6000_RS_OOS] >= 1);
+		CHECK(setup_tick >= 0 && ((setup_tick + 1) & 1) == 0);	// set up for a TS2 slot
+		hrc6000_dmr_tx_abort(&eng);
 	}
-	CHECK(eng.st.rs_why[HRC6000_RS_OOS] >= 1);
-	CHECK(setup_tick >= 0 && ((setup_tick + 1) & 1) == 0);	// set up for a TS2 slot
-	hrc6000_dmr_tx_abort(&eng);
 
 	// A sender out of step at every tick (another station off the repeater's timing): refused at the timeout
 	for (int k = 0; k < 4; k++) {

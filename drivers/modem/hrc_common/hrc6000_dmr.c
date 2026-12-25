@@ -847,6 +847,15 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 	uint8_t next_phase = (uint8_t)((e->tick + 1u) & 1u);
 	switch (e->tx_state) {
 	case TXS_START: {
+		if (e->tx_abort_req) {
+			tx_finish(e);
+			return;
+		}
+		if (e->restart_pending && tx_waiting(e)) {
+			do_restart(e, e->restart_why);	// out of step (rx_report): the slots heard were the noise's
+			(void)tx_wait_over(e);		// a sender out of step at every tick still ends in the refusal
+			return;
+		}
 		bool go;
 		if (e->tx_timing == DMR_TIMING_ALIGNED) {
 			go = e->phase_ts[next_phase] != 0 && e->phase_ts[next_phase] == e->tx_ts;
@@ -861,15 +870,6 @@ static void tx_tick(hrc6000_dmr_t *e, uint8_t r42)
 			}
 		} else {
 			go = true;	// own timing just started, or the timing we have: the next slot is ours
-		}
-		if (e->tx_abort_req) {
-			tx_finish(e);
-			return;
-		}
-		if (!go && e->restart_pending && tx_waiting(e)) {
-			do_restart(e, e->restart_why);	// out of step (rx_report): the slots heard were the noise's
-			(void)tx_wait_over(e);		// a sender out of step at every tick still ends in the refusal
-			return;
 		}
 		if (!go) {
 			// Nothing heard while waiting for a repeater's slot: after the restart that ends our wake-up, the HR_C5000
