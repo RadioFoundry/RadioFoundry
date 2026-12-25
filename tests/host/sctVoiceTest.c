@@ -330,15 +330,18 @@ typedef struct {
 	int bursts;
 	uint32_t delay;		// the first header to the chip's first block (measured: 60 ms after burst A)
 	bool terminator;
-	int lose_block;		// this block never comes (-1 none)
+	int lose_block;		// this block never comes (-1 none), nor the lose_n - 1 after it
+	int lose_n;
 	int late_block;		// ... comes late_ms late, and the later ones on time
 	uint32_t late_ms;
 	int cut_burst;		// the signal goes here with no terminator (0: it doesn't)
-	int event_burst;	// event() runs here (0: never)
+	uint32_t hang;		// ... but the carrier stays this long after it (a repeater's hang time)
+	int event_burst;	// event() runs here (0: never), event_ms later
+	uint32_t event_ms;
 	void (*event)(void);
 } call_t;
 static const call_t CALL = { .src = 3107777, .bursts = 36, .delay = 240, .terminator = true, .lose_block = -1,
-			     .late_block = -1 };
+			     .lose_n = 1, .late_block = -1 };
 
 static void lc_frame(uint8_t kind, uint32_t src)
 {
@@ -377,18 +380,21 @@ static void hear(const call_t *c)
 				voice_frame(4 * block + i, &f[i * FRAME]);
 				scramble(&key, (4 * block + i) % SF_FRAMES, &f[i * FRAME]);
 			}
-			if (block != c->lose_block && (chip.io & IO_DEC_OUT) && chip.mode == 1)
+			bool lost = c->lose_block >= 0 && block >= c->lose_block && block < c->lose_block + c->lose_n;
+
+			if (!lost && (chip.io & IO_DEC_OUT) && chip.mode == 1)
 				report_block(SCT_TYPE_READ | SCT_TYPE_FAR, f);
 			block++;
 			due = t0 + c->delay + 80u * (uint32_t)block + (block == c->late_block ? c->late_ms : 0u);
 		}
-		if (event_due && (int32_t)(now - voice0) >= 60 * c->event_burst) {
+		if (event_due && (int32_t)(now - voice0) >= 60 * c->event_burst + (int32_t)c->event_ms) {
 			event_due = false;
 			c->event();
 		}
 		step();
 	}
 	if (c->cut_burst != 0) {
+		run(c->hang);
 		carrier = false;
 		return;
 	}
@@ -398,10 +404,11 @@ static void hear(const call_t *c)
 }
 
 // What reached the decoder from its frame at on: in order, how many are the call's own (clear again), and silences
-typedef struct { int voice, silence, wrong, first; } heard_t;
+// (early: the wrong ones before its first)
+typedef struct { int voice, silence, wrong, first, early; } heard_t;
 static heard_t decoder(int at)
 {
-	heard_t h = { 0, 0, 0, -1 };
+	heard_t h = { 0, 0, 0, -1, 0 };
 	int k = 0;
 
 	for (int i = at; i < chip.dec_n; i++) {
@@ -416,6 +423,7 @@ static heard_t decoder(int at)
 			h.silence++;
 		} else {
 			h.wrong++;
+			h.early += h.first < 0;
 		}
 	}
 	return h;
@@ -508,16 +516,12 @@ static int heard_from(int at)
 	return n;
 }
 
-static void stall_90(void) { now += 90; }
-static void stall_200(void) { now += 200; }
-
-// A block of the chip's that never comes, one that comes late, and a modem task held up: the frames around it are lost
-// at most, never the rest of the call. 36 bursts, frame 60 is well after each
+// A block of the chip's that never comes, and one that comes late: the frames around it are lost at most, never the
+// rest of the call. 36 bursts, frame 60 is well after each
 static void test_receive_faults(void)
 {
-	static const struct { int lose, late; uint32_t late_ms; void (*event)(void); int wrong; } F[] = {
-		{ 5, -1, 0, NULL, 5 }, { 0, -1, 0, NULL, 12 }, { -1, 5, 40, NULL, 0 }, { -1, 5, 100, NULL, 12 },
-		{ -1, -1, 0, stall_90, 12 }, { -1, -1, 0, stall_200, 20 },
+	static const struct { int lose, n, late; uint32_t late_ms; int wrong; } F[] = {
+		{ 5, 1, -1, 0, 5 }, { 0, 1, -1, 0, 12 }, { 0, 3, -1, 0, 24 }, { -1, 1, 5, 40, 0 }, { -1, 1, 5, 100, 12 },
 	};
 
 	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
@@ -525,10 +529,9 @@ static void test_receive_faults(void)
 			call_t c = CALL;
 
 			c.lose_block = F[i].lose;
+			c.lose_n = F[i].n;
 			c.late_block = F[i].late;
 			c.late_ms = F[i].late_ms;
-			c.event_burst = F[i].event != NULL ? 8 : 0;
-			c.event = F[i].event;
 			radio_on(KEYS[k].type, KEYS[k].key);
 			hear(&c);
 			run(500);
@@ -548,7 +551,91 @@ static void test_receive_faults(void)
 	}
 }
 
-// The decoder's frames of one more whole call are right from its first
+// The modem task held up for a while, at any time: the chip keeps its blocks, and nothing is lost or moved
+static uint32_t stall_ms;
+static void stall(void) { now += stall_ms; }
+static void test_receive_stall(void)
+{
+	static const uint32_t MS[] = { 60, 90, 150, 200 };
+
+	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
+		for (unsigned i = 0; i < sizeof(MS) / sizeof(MS[0]); i++) {
+			int bad = 0, wrong = 0, silence = 0, least = MAX_FRAMES;
+
+			for (uint32_t at = 0; at < 720; at += 12) {
+				call_t c = CALL;
+
+				c.delay = 200 + 40 * (at / 240);	// a chip that is early, on time and late
+				stall_ms = MS[i];
+				c.event_burst = 8;
+				c.event_ms = at % 240;
+				c.event = stall;
+				radio_on(KEYS[k].type, KEYS[k].key);
+				hear(&c);
+				run(500);
+				heard_t h = decoder(0);
+
+				bad += h.first != 0 || h.voice < 96 || h.wrong != 0 || h.silence != 0;
+				wrong = h.wrong > wrong ? h.wrong : wrong;
+				silence = h.silence > silence ? h.silence : silence;
+				least = h.voice < least ? h.voice : least;
+				radio_off();
+			}
+			if (bad != 0)
+				printf("# stall %u ms key %u: %d of 60 bad; at worst voice %d, wrong %d, silence %d\n",
+				       (unsigned)MS[i], k, bad, least, wrong, silence);
+			CHECK(bad == 0);
+		}
+	}
+}
+
+// Many blocks in a row that never come, the carrier still up: the call is right from the next one on, and no later
+// than before the gap: its last frames are heard too
+static void test_receive_gap(void)
+{
+	static const int BLOCKS[] = { 0, 2, 4, 8, 13, 20 };
+	int whole[3] = { 0 };		// the last frame heard of a call with no gap, for a chip early, on time and late
+
+	for (unsigned k = 0; k < sizeof(KEYS) / sizeof(KEYS[0]); k++) {
+		for (unsigned n = 0; n < 3 * sizeof(BLOCKS) / sizeof(BLOCKS[0]); n++) {
+			unsigned i = n / 3;
+			call_t c = CALL;
+			int back = 4 * (6 + BLOCKS[i]), last = -1, right = 0;
+			sct_dmr_stats_t st;
+
+			c.bursts = 60;
+			c.delay = 200 + 40 * (n % 3);
+			c.lose_block = 6;
+			c.lose_n = BLOCKS[i];
+			radio_on(KEYS[k].type, KEYS[k].key);
+			hear(&c);
+			run(500);
+			sct_dmr_get_stats(&st);
+			for (int j = 0; j < chip.dec_n; j++) {
+				for (int f = back; f < 180; f++) {
+					uint8_t v[FRAME];
+
+					voice_frame(f, v);
+					if (memcmp(v, chip.dec[j], FRAME) == 0) {
+						right++;
+						last = f;
+					}
+				}
+			}
+			if (BLOCKS[i] == 0)
+				whole[n % 3] = last;
+			if (last != whole[n % 3] || right != last + 1 - back)
+				printf("# gap of %d blocks key %u: %d frames after it right, the last %d of %d, dropped %u\n",
+				       BLOCKS[i], k, right, last, whole[n % 3], (unsigned)st.vf_lost);
+			CHECK(last == whole[n % 3] && last >= 168 && right == last + 1 - back);
+			CHECK(dmr_call_view()->state == DMR_CALL_STATE_IDLE);
+			radio_off();
+		}
+	}
+}
+
+// The decoder's frames of one more whole call are right from its first. A burst of the call before, still on its way
+// through the stack, may come ahead of it
 static void check_next_call(void)
 {
 	int at = chip.dec_n;
@@ -557,7 +644,7 @@ static void check_next_call(void)
 	run(500);
 	heard_t h = decoder(at);
 
-	CHECK(h.first == 0 && h.voice >= 96 && h.wrong == 0);
+	CHECK(h.first == 0 && h.voice >= 96 && h.wrong == h.early && h.early <= 3);
 }
 
 static void key_off(void) { channel(DMR_PRIVACY_OFF, 0); }
@@ -577,6 +664,15 @@ static void test_cut_calls(void)
 		CHECK(dmr_call_view()->state == DMR_CALL_STATE_IDLE && decoder(0).voice >= 44);
 		check_next_call();
 		radio_off();
+
+		// ... with the carrier still up, so the chip says nothing of the end, until the next call's header
+		for (uint32_t hang = 60; hang <= 960; hang += 100) {
+			c.hang = hang;
+			radio_on(KEYS[k].type, KEYS[k].key);
+			hear(&c);
+			check_next_call();
+			radio_off();
+		}
 
 		// The channel with a key left for one without: no route, no frame to the chip, and a clear call is the chip's
 		c = CALL;
@@ -626,6 +722,8 @@ int main(void)
 	test_receive();
 	test_transmit();
 	test_receive_faults();
+	test_receive_stall();
+	test_receive_gap();
 	test_cut_calls();
 	printf("sctVoiceTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

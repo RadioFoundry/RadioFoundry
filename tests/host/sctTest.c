@@ -4204,11 +4204,21 @@ static void test_dmr_voice_frames(void)
 	CHECK(d != NULL && memcmp(d, sil, 9) == 0 && memcmp(&d[27], sil, 9) == 0);
 	sct_dmr_get_stats(&st);
 	CHECK(st.vf_tx_blocks == 4 && st.vf_tx_short == 4);
+	// A relay's bursts that come after that go out whole, only later: they may as well be the ones after a lost burst
+	for (int i = 4; i < 6; i++) {
+		b = burst(DMR_BURST_VOICE, (uint8_t)i, 27);
+		for (int f = 0; f < 3; f++)
+			memset(&b.payload[9 * f], 0x50 + 3 * i + f, 9);
+		CHECK(m->tx_queue(&b));
+	}
+	sct_dmr_poll(t + 380);
+	d = chan_d_sent(nsent - 1);
+	CHECK(d != NULL && d[0] == 0x5C && d[27] == 0x5F);
 
 	// Back to receive: the route to the MCU again; off: none
 	m->tx_abort();
 	nsent = 0;
-	sct_dmr_poll(t + 305);
+	sct_dmr_poll(t + 385);
 	CHECK(nsent >= 2 && pkt_is(nsent - 1, SCT_TYPE_CONTROL, io_rx, sizeof(io_rx)));
 	nsent = 0;
 	m->voice_frames(HAL_VF_OFF);
