@@ -286,6 +286,34 @@ static bool write_list(at1846s_t *dev, const reg_val_t *list, uint32_t n)
 	return ok;
 }
 
+static bool in_list(const reg_val_t *list, uint32_t n, uint8_t reg)
+{
+	for (uint32_t i = 0; i < n; i++) {
+		if (list[i].reg == reg) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Back to FM on the same bandwidth: the bandwidth rows that the DMR table overwrote and the FM table doesn't write
+// (0x32, the DMR AGC setting) get the bandwidth's values again
+static bool bw_rows_back(at1846s_t *dev)
+{
+	if (dev->bw < 0) {
+		return true;
+	}
+	bool ok = true;
+	for (uint32_t i = 0; i < sizeof(bw_rows) / sizeof(bw_rows[0]); i++) {
+		uint8_t reg = bw_rows[i].reg;
+		if (bw_rows[i].page == 0 && in_list(dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]), reg) &&
+		    !in_list(fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]), reg)) {
+			ok &= at1846s_write(dev, 0, reg, bw_rows[i].val[dev->bw == AT1846S_BW_25K ? 1 : 0]);
+		}
+	}
+	return ok;
+}
+
 // --- Chip operations ---
 
 bool at1846s_init(at1846s_t *dev)
@@ -337,7 +365,7 @@ bool at1846s_set_mode(at1846s_t *dev, at1846s_mode_t mode)
 		return true;
 	}
 	bool ok = mode == AT1846S_MODE_DMR ? write_list(dev, dmr_regs, sizeof(dmr_regs) / sizeof(dmr_regs[0]))
-					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0]));
+					   : write_list(dev, fm_regs, sizeof(fm_regs) / sizeof(fm_regs[0])) && bw_rows_back(dev);
 	dev->mode = ok ? (int8_t)mode : -1;
 	return ok;
 }
