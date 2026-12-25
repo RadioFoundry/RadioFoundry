@@ -88,10 +88,10 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 	return true;
 }
 
-// P25 Phase 1 receive (the board asks for these words there only). The DMR filter split an off-frequency P25 call into several, so C4FM takes the 25 kHz FM one
-// (hardware-dm36.md 8.5). With dmr_table_6943 the discriminator came out too hot and with the AFC pulling at it:
-// a lower AF level into the modem, full receive gain, the squelch's noise thresholds up and the AFC off
-// (hardware-dm32.md 8.10)
+// P25 Phase 1 receive (the board asks for these words there only). The DMR filter split an off-frequency P25 call into
+// several, so C4FM takes the 25 kHz FM one (hardware-dm36.md 8.5). With dmr_table_6943 the discriminator came out too
+// hot and with the AFC pulling at it: a lower AF level into the modem, full receive gain, the squelch's noise
+// thresholds up and the AFC off (hardware-dm32.md 8.10)
 #define BW_WIDE		0x3028u
 static const fd6818_regval_t air_6943[] = {
 	{ FD6818_REG_VOLUME, 0xB2F2 }, { FD6818_REG_GAIN, 0x03FF }, { FD6818_REG_SQ_NOISE, 0x3630 },
