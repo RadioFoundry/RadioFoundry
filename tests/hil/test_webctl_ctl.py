@@ -150,8 +150,8 @@ def _mic_frames(hz, seconds, peak=9800):
 def test_webctl_mic_tx(ws, radio, sdr_bench, pytestconfig):
     w, link = ws
     if not w.hello.get("mic"):
-        skip("board", "the radio has no host transmit audio path (hello without \"mic\")")
-    if "VFO_FM" not in radio.features():
+        skip("not_built", "hello without \"mic\": built without CONFIG_NET_USRP, or no host transmit audio on this radio")
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     mhz = rig(pytestconfig, "fm-mhz")
     hz = round(mhz * 1e6)
