@@ -5584,6 +5584,37 @@ static void test_sig_dmr_end_gate(void)
 	board.audio = saved;
 }
 
+// A key beep on the beep's own stream (no voice stream running), then a key-up within the echo's delay: the mic gate
+// holds the echo off the air as it does for a beep on the voice stream
+static void test_mic_echo_own_stream(void)
+{
+	start();
+	ambe_voice_mic_gate_t gate = ambeVoiceMicGate();
+	CHECK(gate != NULL);
+	if (gate == NULL) {
+		return;
+	}
+	int16_t quiet[AUDIO_BLOCK_SAMPLES] = { 0 }, blk[AUDIO_BLOCK_SAMPLES];
+	beep_play(BEEP_KEY, 50, true);
+	bool tone = false;
+	for (int i = 0; i < 10 && !tone; i++) {
+		beep_audio_block(quiet, blk, NULL);
+		for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++) {
+			tone |= blk[k] != 0;
+		}
+	}
+	CHECK(tone);
+	CHECK(beep_mic_echo());
+	CHECK(gate(true));
+	for (int i = 0; i < 50 && beep_busy(); i++) {
+		beep_audio_block(quiet, blk, NULL);
+	}
+	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
+		beep_audio_block(quiet, blk, NULL);
+	}
+	CHECK(!beep_mic_echo());	// over once the tone has stopped for the echo's delay
+}
+
 // The DMR mic gate holds a beep's echo off the air unless the board's audio path has dropped the speaker audio for the
 // echo's delay (speaker_blocked, live). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be
 // quiet in TX
@@ -6182,6 +6213,7 @@ int main(void)
 	test_sig_dmr();
 	test_sig_dmr_end_gate();
 	test_dmr_mic_gate_board();
+	test_mic_echo_own_stream();
 	test_sig_dmr_air();
 	test_tone_keys();
 	test_dmr_short_press_wake();
