@@ -202,7 +202,9 @@ uint32_t hrc6000_air_fit_tap(const air_profile_t *p, const hrc_chip_t *chip, con
 
 	// The copy receives what the correlator can't; transmit stays the chip's, so a profile it can't send gets nothing,
 	// unless no provider sends it (a receive-only shape)
-	if ((f != 0 || (p != NULL && air_shape_rx_only(p->shape))) && (f & AIR_FIT_RX) == 0 && tap != NULL) {
+	// The samples are taken at the copy's rate, a board's own tap's too
+	if ((f != 0 || (p != NULL && air_shape_rx_only(p->shape))) && (f & AIR_FIT_RX) == 0 && tap != NULL &&
+	    tap->rx_rate_hz == HRC6000_AIR_COPY_HZ) {
 		f |= air_softmodem_rx_fit(p, tap);
 	}
 	return f;
@@ -856,7 +858,8 @@ static void own_tap_samples(hrc6000_air_t *a)
 	if (a->own_flush && a->own_run) {
 		// After a retune: what the tap holds is the old channel's, and so is the soft modem's lock
 		a->own_flush = a->own_timed = false;
-		for (uint8_t i = 0; i < OWN_READS && a->tap_desc->rx_read(s, OWN_READ) != 0; i++) {
+		for (uint8_t i = 0; i < OWN_READS; i++) {
+			(void)a->tap_desc->rx_read(s, OWN_READ);	// 0 past a hole too, with more behind it
 		}
 		air_softmodem_rx_reset(a->sm);
 		return;

@@ -204,10 +204,11 @@ static uint16_t rx_read(int16_t *buf, uint16_t max)
 		scan_start();
 		return 0;
 	}
+	uint32_t h = head;	// before the check: a half lost after it is behind this read's end
 	if (skip_hole()) {
 		return 0;	// a hole since the caller asked for the time: the next rx_time_us and read are after it
 	}
-	uint32_t n = head - tail;
+	uint32_t n = h - tail;
 	if (n > max) {
 		n = max;
 	}
