@@ -752,7 +752,7 @@ On the SDR bench (2026-12-11, 446.075 MHz, lowest power into a dummy load, the b
 | 44 | 0x0F | 2.92-3.00 kHz | 1.54-1.57 kHz | 2.63-2.77 kHz | -4.5 to -5.1 dB |
 
 The carrier stayed within 12 Hz of the receive-set-up's, the tones at 1201-1202 Hz and 2200-2202 Hz. The space tone
-reads about 5 dB over the mark on the carrier, as on the DM-32UV through the same modem: the FM transmitter's
+reads about 5 dB over the mark on the carrier, as the DM-32UV did before its mark gain (`mark_q12`, `aprs.md` 5.2): the FM transmitter's
 pre-emphasis, which a receiver's de-emphasis takes out. Not measured: VHF (the bench's receiver starts at 325 MHz;
 the modulation byte is the page's per-frequency one, so the deviation should follow DMR's), the 12.5 kHz bandwidth, and
 the microphone held off the tones (`tests/hil/test_aprs_mic.py`, a person at the radio).
