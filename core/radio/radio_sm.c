@@ -173,6 +173,28 @@ static radio_t3_setup_t t3s;	// the system, copied from the staged one at RADIO_
 radio_t3_view_t radio_t3v;	// the whole trunking view (view.t3 is its brief: radio_sm_t3_brief); in RAM, not the
 				// CPU-only RAM radio_sm_t may be in
 #endif
+
+// A Tier III system runs the channel
+static bool t3_running(const radio_sm_t *sm)
+{
+#if CONFIG_DMR_TRUNK
+	return sm->t3_on;
+#else
+	(void)sm;
+	return false;
+#endif
+}
+
+// ... and it isn't on a payload channel to talk on: PTT is the engine's, whatever control channel the hunt is on
+static bool t3_hunts(const radio_sm_t *sm)
+{
+#if CONFIG_DMR_TRUNK
+	return sm->t3_on && !t3_ms_can_talk(&t3m);
+#else
+	(void)sm;
+	return false;
+#endif
+}
 #if CONFIG_DMR_ROAMING
 radio_roam_detail_t radio_roamd;	// roaming's detail (view.roam is its brief), out of the view: copied by every task
 #endif
@@ -832,11 +854,10 @@ static bool parked(const channel_t *ch)
 
 // A channel this radio's receiver can't tune to: outside every band of the board (a codeplug from a radio with other
 // bands, or the receive range past the bands turned off since). board.radio->rx() refuses it and stays where it was, so
-// the channel is silent, runs no digital engine, is never scanned and never keyed. A P25 trunked channel's frequency is
-// its system's, checked where the follower tunes
+// the channel is silent, runs no digital engine, is never scanned and never keyed
 static bool off_band(const channel_t *ch)
 {
-	return ch->kind != CODEPLUG_KIND_P25_TRUNK && !board_in_band(ch->rx_hz, false);
+	return !radio_tunes(ch);
 }
 
 // Channel number from the codeplug as the radio runs it: the mode module of its kind takes it
@@ -1176,7 +1197,9 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	// No sub-audio squelch in DMR, P25, NXDN or YSF, whatever tone the channel or the VFO still holds from its FM settings
 	static const subtone_t no_tone = { TONE_NONE, 0 };
 	if (sm->board_mode == RADIO_MODE_DMR && mode != RADIO_MODE_DMR) {
-		dmr_end(sm);		// the call stack (or an air mode) lets go of the modem before the chip leaves DMR
+		// The call stack (or an air mode) lets go of the modem before the chip leaves DMR. A trunking hunt passing
+		// over a control channel off the bands keeps the talk target chosen on the channel
+		dmr_end_keep(sm, off && t3_running(sm));
 	}
 #if CONFIG_AIR
 	if (!air && air_running()) {
@@ -1814,7 +1837,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
 		return TXDENY_BAND;
 	}
-	if (sm->view.rx_off_band) {
+	if (sm->view.rx_off_band && !t3_hunts(sm)) {
 		return TXDENY_UNLOCKED;	// a channel it can't hear isn't worked, though its transmit frequency is in band
 	}
 #if CONFIG_SYNTH_LOCK
@@ -3149,6 +3172,9 @@ static uint8_t data_deny(const radio_sm_t *sm)
 {
 	if (sm->view.ch.mode != RADIO_MODE_DMR) {
 		return TXDENY_NOT_DMR;
+	}
+	if (sm->view.rx_off_band) {
+		return TXDENY_UNLOCKED;	// the stack is stopped for the frequency: no modem fault
 	}
 	if (!sm->dmr_running) {
 		return TXDENY_NO_DMR;
@@ -11286,7 +11312,8 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t open_below = radio_squelch_open_below(sq);
 	radio_squelch_read_t sql = radio_squelch_read(sq, st.noise, sm->view.tone_ok);
 	bool listening = bcast_listening(sm);
-	bool opens = (listening || sql.opens) && !dual_peeking(sm) && !parked(&sm->view.ch);
+	bool opens = (listening || sql.opens) && !dual_peeking(sm) && !parked(&sm->view.ch) &&
+		     !sm->view.rx_off_band;
 	bool holds = listening || sql.holds;
 	uint8_t need = close_need(sm, &st, sq);		// for the close below
 

@@ -7556,6 +7556,11 @@ static void test_rx_off_band(void)
 	poll_for(100);
 	CHECK(!hw.audio);
 	req(RREQ_MONITOR, 0);
+	uint8_t sq = sm.view.squelch;
+	sm.view.squelch = 0;		// open: nothing to open onto
+	poll_for(200);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	sm.view.squelch = sq;
 	run(20);
 	CHECK(sm.view.tx_check == TXDENY_UNLOCKED);
 	req(RREQ_PTT, 1);
@@ -7584,6 +7589,8 @@ static void test_rx_off_band(void)
 	radio_req_dual(pair, 0);
 	run(50);
 	CHECK(sm.view.scan == SCAN_OFF);
+	const ui_dual_ref_t shown[2] = { { .zone = 0, .pos = 0 }, { .zone = 0, .pos = 2 } };
+	CHECK(!ui_svc_dual(shown, 0));	// the screens are told, so they don't show a pair the radio isn't on
 #endif
 #if CONFIG_DMR
 	// DMR: from a DMR channel the call stack stops, so nothing decodes that channel's calls under this one's name
@@ -7595,6 +7602,7 @@ static void test_rx_off_band(void)
 	run(100);
 	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.rx_off_band && !sm.dmr_running && !sim.started);
 	CHECK(!sm.view.dmr.active && sm.board_mode == RADIO_MODE_FM && hw.rx_hz == 438500000);
+	CHECK(sm.view.data_deny == TXDENY_UNLOCKED);
 	rx_signal(10, true);
 	poll_for(200);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
@@ -15235,12 +15243,26 @@ static void test_t3_off_band(void)
 	req(RREQ_ZONE, 2);
 	run(60);
 	CHECK(sm.view.ch.rx_hz == 300000000 && sm.view.rx_off_band && !sm.dmr_running && radio_t3v.on);
+	// PTT has the trunking reason, as on any control channel of the hunt
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK);
+	req(RREQ_PTT, 0);
 	for (unsigned t = 0; t < 5000u && sm.view.rx_off_band; t += 20) {
 		run(20);
 	}
 	CHECK(hw.rx_hz == T3_RX_HZ && !sm.view.rx_off_band && sm.dmr_running);
 	t3_site_run(600);
 	CHECK(radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ);
+	// Lost, and the hunt passes the first one again: a talk target chosen on the channel stays
+	radio_req_t t = { RREQ_DMR_TARGET, 4321, 0 };
+	radio_sm_request(&sm, &t, now);
+	CHECK(sm.manual);
+	bool passed = false;
+	for (unsigned ms = 0; ms < 30000u && !(passed && !sm.view.rx_off_band); ms += 20) {
+		run(20);
+		passed = passed || sm.view.rx_off_band;
+	}
+	CHECK(passed && sm.dmr_running && sm.manual && sm.manual_id == 4321);
 	kv_t3_clear();
 	t3_cp_done();
 }
