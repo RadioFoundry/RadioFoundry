@@ -6870,8 +6870,7 @@ static void csbk_rx(uint8_t opcode, uint32_t target, uint32_t from, uint8_t cc)
 	sim_rx(&b);
 }
 
-// Group data follows the talkgroup picked for now, as voice does: its alarms and texts are taken, the channel's own
-// talkgroup's again once the pick is cleared
+// Alarms and texts to a talkgroup are taken or not
 static void alarm_and_text(uint32_t tg, bool taken)
 {
 	dmrDataStats_t d0, d1;
@@ -6904,16 +6903,26 @@ static void test_dmr_data_chosen_target(void)
 	dmr_start(true);
 	alarm_and_text(201, true);
 	alarm_and_text(3100, false);
-	req(RREQ_DMR_TARGET, 3100);
-	run(10);
+	req(RREQ_DMR_TARGET, 3100);		// picked for now: taken as its voice is, the channel's own still too
 	alarm_and_text(3100, true);
+	alarm_and_text(201, true);
 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | 9997777u));
-	run(10);
 	alarm_and_text(9997777, false);		// a private target's ID is no talkgroup
 	alarm_and_text(3100, false);
-	req(RREQ_DMR_TARGET_CLEAR, 0);
-	run(10);
 	alarm_and_text(201, true);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	alarm_and_text(201, true);
+	alarm_and_text(3100, false);
+	// A one-shot target, until its reply window ends
+	req(RREQ_DMR_FOCUS, 3100);
+	tx_once();
+	req(RREQ_DMR_FOCUS, 0);
+	CHECK(sm.view.dmr.one_shot);
+	alarm_and_text(3100, true);
+	alarm_and_text(201, true);
+	req(RREQ_REPLY_CANCEL, 0);
+	run(20);
+	CHECK(!sm.view.dmr.one_shot);
 	alarm_and_text(3100, false);
 }
 

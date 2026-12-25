@@ -2087,15 +2087,6 @@ static void modem_codec_set(const radio_sm_t *sm, bool on)
 #define MODEM_CODEC	false
 #endif
 
-// The talkgroup heard as the channel's own: the one picked for now, else the channel's. 0: a private target
-static uint32_t base_group(const radio_sm_t *sm)
-{
-	if (sm->manual) {
-		return sm->manual_private ? 0 : sm->manual_id;
-	}
-	return sm->talk_private ? 0 : sm->talk_id;
-}
-
 static void dmr_configure(radio_sm_t *sm)
 {
 	const channel_t *ch = &sm->view.ch;
@@ -2137,8 +2128,8 @@ static void dmr_configure(radio_sm_t *sm)
 		sm->talk_private;
 	// A one-shot target stands in for the channel's (or the chosen) target for a call and its reply window: that
 	// talkgroup is still heard meanwhile, so a call to it isn't missed and joined late (#1814)
-	if (sm->one_shot) {
-		cfg.listen.base_group = base_group(sm);
+	if (sm->one_shot && !(sm->manual ? sm->manual_private : sm->talk_private)) {
+		cfg.listen.base_group = sm->manual ? sm->manual_id : sm->talk_id;
 	}
 	cfg.listen.hear_all = sm->view.monitor || hear_all_on(sm);
 	// Digital monitor hears everything on the frequency: any color code, either timeslot (dmr-voice.md 1)
@@ -3451,7 +3442,7 @@ static bool data_in_rx_group(uint32_t tg, void *ctx)
 			return true;
 		}
 	}
-	return false;
+	return dmr_call_talks_to_group(tg);
 }
 
 // The data service's settings as last saved: a change (dmr_data_set_settings, applied by the service's tick) is
@@ -3690,7 +3681,7 @@ static void data_tick(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t deny = data_deny(sm);
 	dmrDataChannel_t c = {
 		.ownId = sm->view.dmr.own_id,
-		.talkGroup = base_group(sm),
+		.talkGroup = sm->talk_private ? 0 : sm->talk_id,
 		.rmo = sm->view.dmr.rmo,
 		.canTransmit = deny == TXDENY_NONE,
 	};

@@ -591,17 +591,26 @@ static void le_reset(void)
 	s.le_held = false;
 }
 
+// A group we talk to now: the talk target, the one a one-shot target stands in for, the reply window's
+static bool talks_to_group(uint32_t tg, uint32_t now)
+{
+	if (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id)
+		return true;
+	if (s.cfg.listen.base_group != 0 && tg == s.cfg.listen.base_group)
+		return true;
+	return reply_running(now) && !s.reply.private_call && tg == s.reply.id;
+}
+
+bool dmr_call_talks_to_group(uint32_t tg)
+{
+	return tg != 0 && talks_to_group(tg, s.now);
+}
+
 static bool group_listened(uint32_t tg, uint32_t now)
 {
 	const dmr_listen_filter_t *f = &s.cfg.listen;
 
-	if (f->hear_all || tg == DMR_ID_ALL_CALL)
-		return true;
-	if (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id)
-		return true;
-	if (f->base_group != 0 && tg == f->base_group)
-		return true;
-	if (reply_running(now) && !s.reply.private_call && tg == s.reply.id)
+	if (f->hear_all || tg == DMR_ID_ALL_CALL || talks_to_group(tg, now))
 		return true;
 	for (uint16_t i = 0; f->groups && i < f->group_count; i++)
 		if (f->groups[i] == tg)

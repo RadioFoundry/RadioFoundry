@@ -53,7 +53,7 @@ typedef struct
 typedef struct
 {
 	uint32_t ownId;							// our DMR ID on this channel; 0: nothing is sent
-	uint32_t talkGroup;						// the channel's talkgroup or the one picked for now (group data to it is ours); 0: none
+	uint32_t talkGroup;						// the channel's talkgroup (group data to it is ours); 0: none
 	bool     rmo;							// through a repeater
 	bool     canTransmit;					// a DMR channel we may send on now: not RX only, in band, no hotspot
 	bool     trunked;						// default SMS uses the trunked short data service

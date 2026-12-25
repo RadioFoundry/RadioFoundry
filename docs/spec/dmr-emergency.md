@@ -35,10 +35,10 @@ emergency call is still marked (`call.emergency`, the call screen's warning colo
   locally, not that another radio received the alarm. If any attempt fails, including a timeout waiting for a clear
   channel, the service still tries the remaining repeats if it can transmit and reports `EMERGENCY_FAILED` when
   the sequence ends. That result does not cancel emergency mode or skip the configured call.
-- Heard: an alarm to us, to all call (0xFFFFFF), or to a talkgroup we listen to (the channel's talk target or
-  the one picked for now in its place, and the listen list) posts the event `EMERGENCY_ALARM` and raises an alert (section 4). One to another
-  group is only counted (`emergencyAlarmsHeard`). Our own alarm repeated back is ignored. Both FIDs are accepted.
-  Nothing is sent back.
+- Heard: an alarm to us, to all call (0xFFFFFF), or to a talkgroup we listen to (the channel's talk target, the
+  listen list, a group talked to for now: [dmr-data.md](dmr-data.md)) posts the event `EMERGENCY_ALARM` and raises an
+  alert (section 4). One to another group is only counted (`emergencyAlarmsHeard`). Our own alarm repeated back is
+  ignored. Both FIDs are accepted. Nothing is sent back.
 
 Open: the opcode, the use of octet 2 and the absence of an acknowledgement follow public descriptions, not a
 standard text we have; to be checked against a commercial radio on the bench. The ETSI form (FID 0x00) is an
