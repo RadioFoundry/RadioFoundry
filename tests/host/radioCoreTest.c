@@ -9378,6 +9378,48 @@ static void test_p25_dual(void)
 	far_stop();
 	p25_defaults();
 }
+
+// A P25 call going on at the other channel during the wait after our transmission: a look is shorter than a
+// superframe, so it waits on the carrier for the engine's decision and marks the channel Busy
+static void test_p25_dual_busy(void)
+{
+	setup_codeplug_p25();
+	add(3, "P25 rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A0, P25_SQUELCH_SELECTIVE }, .unit_id = 1234567,
+					  .target = 201, .target_unit = false, .talkaround = true };
+	start();
+	p25_defaults();
+	far_hz = 446100000;
+	const ui_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 2 }, pair[2] = { a, b };
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	run(1000);
+	far_begin(0x2A0, 1001, false, 201);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(1500);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	bool busy = false;
+	int looks = 0;
+	bool was = false;
+	for (int t = 0; t < 2500 && !busy; t += RADIO_POLL_MS) {
+		run(RADIO_POLL_MS);
+		bool here = sm.view.channel_number == 3;
+		looks += here && !was;
+		was = here;
+		busy = sm.view.dual_busy != 0;
+	}
+	CHECK(busy && looks <= 2);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	ui_svc_dual(NULL, 0);
+	far_hz = 0;
+	far_stop();
+	p25_defaults();
+}
 #endif
 #endif
 
@@ -10898,6 +10940,7 @@ static void test_p25(void)
 	test_p25_scan();
 #if CONFIG_DUAL_WATCH
 	test_p25_dual();
+	test_p25_dual_busy();
 #endif
 #endif
 #if CONFIG_BENCH_DIAG

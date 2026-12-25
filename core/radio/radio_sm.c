@@ -5782,11 +5782,17 @@ static bool dual_peek_other(const radio_sm_t *sm)
 	return false;
 }
 
-// A DMR look heard a carrier or the channel's own bursts since its settle, so it waits for the call decision. A modem
+// A look heard a carrier or the channel's own bursts since its settle, so it waits for the call decision. A DMR modem
 // finds a call in progress at its next voice sync or embedded LC, and a repeater that never drops its carrier still
-// sends our color code's idle bursts. P25, NXDN and YSF decide with their first frame (air_heard)
+// sends our color code's idle bursts. P25, NXDN and YSF decide with a frame (air_heard), and their frame syncs come
+// further apart than a look is long
 static bool dual_peek_sync(const radio_sm_t *sm, bool carrier)
 {
+#if CONFIG_AIR
+	if (air_mode(sm->view.ch.mode)) {
+		return carrier;
+	}
+#endif
 #if CONFIG_DMR
 	uint32_t heard_ms;
 	if (sm->view.ch.mode == RADIO_MODE_DMR) {
