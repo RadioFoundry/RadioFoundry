@@ -93,11 +93,13 @@ static const regval_t tune_7813[] = {
 	{ 0x7F, 0x0000 },
 };
 
-// Band edges in MHz (a frequency belongs to the first edge at or above it) and the 0x1A word of each band
-static const uint16_t band_edge[] = { 23, 33, 46, 66, 93, 132, 185, 263, 371, 560, 740, 1120 };
+// Band edges in MHz (a frequency belongs to the first edge at or above it) and the 0x1A word of each band. 650 MHz is
+// inside the gap between the chip's two VCO halves, so each half has its word up to where it stops locking: with 0 in
+// 0x1A nothing locks (docs/spec/rf-fd6818.md)
+static const uint16_t band_edge[] = { 23, 33, 46, 66, 93, 132, 185, 263, 371, 650, 740, 1160 };
 #define BANDS	(sizeof(band_edge) / sizeof(band_edge[0]))
 static const uint16_t band_word[BANDS] = {
-	0xDF21, 0x6F41, 0xCF22, 0x5F42, 0xBF24, 0x4F44, 0xAF28, 0x3F48, 0x9F30, 0x2F50, 0x0000, 0x1F80,
+	0xDF21, 0x6F41, 0xCF22, 0x5F42, 0xBF24, 0x4F44, 0xAF28, 0x3F48, 0x9F30, 0x2F50, 0x1F80, 0x1F80,
 };
 
 // 0x40 by band: the high byte (0 = none for that band), the low byte by even / odd band and sub-audio

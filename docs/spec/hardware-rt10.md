@@ -312,19 +312,22 @@ trunked system, sensitivity.
 
 ### 7.4 Receive past the rated band
 
-16-584, 761-902 and 928-1120 MHz. Receive only, in every mode the radio receives, always on: the radio has no VFO or
+16-575, 719-902 and 928-1151 MHz. Receive only, in every mode the radio receives, always on: the radio has no VFO or
 menu, so only a channel programmed there tunes there ([radio-features.md](radio-features.md) 6.2). 902-928 MHz is
 still the only range that transmits.
 
 | Range | Basis |
 |---|---|
-| 16-584 MHz | The synthesizer's lower half ([rf-fd6818.md](rf-fd6818.md#synthesizer-lock)): the edges measured on other radios with this chip, the narrowest of them |
-| 584-761 MHz | Not listed: the gap where neither half locks on those radios |
-| 761-1120 MHz | The upper half, from the highest lower edge measured to the end of the chip's band table |
+| 16-575 MHz | The synthesizer's lower half ([rf-fd6818.md](rf-fd6818.md#synthesizer-lock)), which locks from 15.0 MHz to 576.25 MHz |
+| 575-719 MHz | Not listed: neither half locks from 576.5 to 717.75 MHz |
+| 719-1151 MHz | The upper half, which locks from 718.0 MHz to 1152.25 MHz |
 
-Not measured on this radio: the lock edges, the sensitivity or the spurs. The receive filters are made for
-902-928 MHz, so expect only strong signals far from it. The lock watch (radio-features.md 6.2.1) refuses to transmit
-when the synthesizer has no lock.
+The edges are measured on one unit in 0.25 MHz steps, with 0x1A = 0x2F50 at the top of the lower half and 0x1F80 in the
+upper half. The 1 MHz margin is for temperature. The band word matters on this radio: with 0x1A = 0 the synthesizer
+didn't lock anywhere tried (540-580 and 720-780 MHz).
+
+Not measured: the sensitivity and the spurs. Expect only strong signals far from 902-928 MHz. The lock watch
+(radio-features.md 6.2.1) refuses to transmit when the synthesizer has no lock.
 
 ## 8. Codec
 
@@ -368,7 +371,7 @@ No codec bytes are in the repository or in a release.
 | IP data over the air | measured on air: UDP to and from the radio, compressed and full headers, off-net, confirmed, bursts from the radio. The IP gateway is off with PPP (3.1) |
 | IP link to the computer | written: PPP on the host link (UART0, 115200 baud), off: pppd sends while the radio sends, which latches the cable line low until a power cycle (3.1). It builds with `CONFIG_NET_PPP=y`, for a check with another cable |
 | P25, P25 trunked, NXDN | measured on air (7.3): P25 both ways and trunked transmit; NXDN both ways at 4800 bit/s. NXDN at 9600 bit/s and P25 trunked receive untested |
-| Receive past the rated band, synthesizer lock watch | written (7.4), untested: the ranges come from other radios with this chip |
+| Receive past the rated band, synthesizer lock watch | measured: the lock edges and the lock watch (`test_synth_lock.py`). Sensitivity and spurs open (7.4) |
 | APRS | written (7.2): the radio keys up and sends its frames; deviation, twist and decoding on air not yet measured |
 | Hotspot | written, off: the MMDVM host sends at any time, as pppd does, so it may latch the cable line (3.1). It builds with `CONFIG_HOTSPOT=y`, for that check |
 | Hotspot split | not written: no continuous base-station outbound |

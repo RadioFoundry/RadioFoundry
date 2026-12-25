@@ -655,7 +655,7 @@ map, [hardware-dm32.md](hardware-dm32.md) 8). Page select 0x7F (1 = page 1).
 | Register | Use |
 |---|---|
 | 0x03 | State: 0x0000 idle, 0xBFF1 RX, 0xC3FE TX, 0xC3FA TX with the microphone ADC off (tones), 0xC1FA an LO's output. Every change goes through 0x0000 |
-| 0x1A | Band word by the integer MHz: the first edge at or above it of 23 33 46 66 93 132 185 263 371 560 740 1120, words DF21 6F41 CF22 5F42 BF24 4F44 AF28 3F48 9F30 2F50 0000 1F80; above 1120: 0. The IF gives 5F42, VHF AF28, UHF 2F50 |
+| 0x1A | Band word by the integer MHz: the first edge at or above it of 23 33 46 66 93 132 185 263 371 650 740 1160, words DF21 6F41 CF22 5F42 BF24 4F44 AF28 3F48 9F30 2F50 1F80 1F80; above 1160: 0. The IF gives 5F42, VHF AF28, UHF 2F50 |
 | 0x38 / 0x39 | Frequency in 10 Hz units (truncated), low and high word |
 | 0x40 | TX deviation, by the same band index and whether the transmission has sub-audio: VHF 0x375C (none) / 0x3732 (with), UHF 0x39D0 / 0x3998. The bandwidth doesn't change it |
 | 0x43 | Bandwidth: 25 kHz 0x3028; 12.5 kHz 0x6648 and 0x4D = 0x348D |

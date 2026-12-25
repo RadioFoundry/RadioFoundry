@@ -100,13 +100,17 @@ static void test_words(void)
 	CHECK(fd6818sh_band_word(185999999) == 0xAF28);		// 185 MHz is the edge: still that band
 	CHECK(fd6818sh_band_word(186000000) == 0x3F48);
 	CHECK(fd6818sh_band_word(497550000) == 0x2F50);		// a UHF LO
+	CHECK(fd6818sh_band_word(575000000) == 0x2F50);		// both VCO halves have their word up to the gap
+	CHECK(fd6818sh_band_word(719000000) == 0x1F80);
+	CHECK(fd6818sh_band_word(927500000) == 0x1F80);
+	CHECK(fd6818sh_band_word(1151000000) == 0x1F80);
 	CHECK(fd6818sh_band_word(1200000000) == 0x0000);
 
 	CHECK(fd6818sh_tx_dev(146520000, false) == 0x375C);
 	CHECK(fd6818sh_tx_dev(146520000, true) == 0x3732);
 	CHECK(fd6818sh_tx_dev(446000000, false) == 0x39D0);
 	CHECK(fd6818sh_tx_dev(446000000, true) == 0x3998);
-	CHECK(fd6818sh_tx_dev(600000000, false) == 0x0000);
+	CHECK(fd6818sh_tx_dev(700000000, false) == 0x0000);
 	CHECK(fd6818sh_tx_dev(20000000, true) == 0x3432);
 
 	CHECK(fd6818sh_pa_word(0) == 0x00);

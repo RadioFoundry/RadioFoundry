@@ -6,8 +6,8 @@ static const band_t bands[] = {
 #if CONFIG_RX_EXT
 	// Receive only past the rated band (hardware-rt10.md 7.4). No rx_ext_count: with no VFO or
 	// menu, only a channel programmed there tunes there, so nothing needs a setting to turn it on
-	{ 16000000, 584000000, false },
-	{ 761000000, 902000000, false },
-	{ 928000000, 1120000000, false },
+	{ 16000000, 575000000, false },
+	{ 719000000, 902000000, false },
+	{ 928000000, 1151000000, false },
 #endif
 };
