@@ -75,8 +75,8 @@ The web installer brings these over by itself at the end of an install from the 
 data flash read: the web installer's backup `.zip` taken on the stock firmware, or the `data-memory.bin` or
 `original-channels.bin` in it. They bring over channels with their TX contact, contacts, RX group lists, zones, your
 DMR ID and the boot text. Power, bandwidth, tones, time slot and color code come with each channel. Squelch, TX
-timeout and scan lists stay at RadioFoundry's defaults. All the codeplug's channels come over, up to the 1024
-RadioFoundry holds. Contacts past 170 and zones past 28 are not read yet
+timeout and scan lists stay at RadioFoundry's defaults. All the codeplug's channels, contacts and zones come over, up
+to the number RadioFoundry holds (1024 channels), and the page reports how many were left out
 ([the format](../spec/dm32-stock-codeplug.md)). qdmr 0.15 doesn't read the stock TX contacts, so this is the way to keep them.
 
 ### From a web installer backup

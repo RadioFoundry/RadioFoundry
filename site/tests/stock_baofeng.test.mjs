@@ -41,13 +41,17 @@ class Dm32 {
 		this.blocks.get(0x67).fill(0xFF, 1, 0x10);
 	}
 	blk(id) {
+		if (!this.blocks.has(id)) this.blocks.set(id, new Uint8Array(0x1000));
 		return this.blocks.get(id);
 	}
-	// Channels past 84 go in blocks 0x13 and up, laid out as block 0x12: 84 a block from +0x10
+	// Where record n (1-based) of a table is (spec 2.1): [block bytes, offset]. The first block's records follow its
+	// header of `head` bytes, a later block's start at +0x00, as many whole records a block as fit in 0xFFF bytes
+	at(first, head, size, n) {
+		const n0 = Math.floor((0xFFF - head) / size), per = Math.floor(0xFFF / size), k = n - 1 - n0;
+		return k < 0 ? [this.blk(first), head + size * (n - 1)] : [this.blk(first + 1 + Math.floor(k / per)), size * (k % per)];
+	}
 	channel(n, { name, rx, tx = rx, dmr = false, power = 2, wide = false, scan = 0, ts = 1, cc = 1, list = 0, contact = 0, rxTone = 0xFFFF, txTone = 0xFFFF }) {
-		const k = n - 1, id = 0x12 + Math.floor(k / 84), r = 0x10 + 0x30 * (k % 84);
-		if (!this.blocks.has(id)) this.blocks.set(id, new Uint8Array(0x1000));
-		const b = this.blk(id), h = this.blk(0x12);
+		const [b, r] = this.at(0x12, 0x10, 0x30, n), h = this.blk(0x12);
 		put16(h, 0, Math.max(h[0] | (h[1] << 8), n));
 		ascii(b, r, 16, name);
 		putFreq(b, r + 0x10, rx);
@@ -58,12 +62,12 @@ class Dm32 {
 		b[r + 0x1F] = list;
 		put16(b, r + 0x21, rxTone);
 		put16(b, r + 0x23, txTone);
-		const t = this.blk(0x42);
-		t[2 * (n - 1)] = dmr ? 1 : 0;
-		t[2 * (n - 1) + 1] = contact;
+		const [t, e] = this.at(0x42, 0, 2, n);
+		t[e] = (dmr ? 1 : 0) | ((contact >> 8) << 4);
+		t[e + 1] = contact & 0xFF;
 	}
 	contact(n, { name, id, group = true }) {
-		const b = this.blk(0x44), r = 0x18 * (n - 1);
+		const [b, r] = this.at(0x44, 0, 0x18, n);
 		ascii(b, r + 2, 16, name);
 		put24(b, r + 0x13, id);
 		b[r + 0x16] = group ? 4 : 3;
@@ -75,8 +79,8 @@ class Dm32 {
 		ids.forEach((id, k) => put24(b, r + 0x0C + 3 * k, id));
 	}
 	zone(n, name, chans) {
-		const b = this.blk(0x5C), r = 0x10 + 0x91 * (n - 1);
-		b[0] = Math.max(b[0], n);
+		const [b, r] = this.at(0x5C, 0x10, 0x91, n), h = this.blk(0x5C);
+		h[0] = Math.max(h[0], n);
 		ascii(b, r, 16, name);
 		b[r + 0x10] = chans.length;
 		chans.forEach((c, k) => put16(b, r + 0x11 + 2 * k, c));
@@ -198,6 +202,15 @@ test("detectStock and classify: a stock read, a whole data flash, blank, a Radio
 	assert.equal(detectStock(bad.read()), null);
 });
 
+test("detectStock and classify: records not in use are neither good nor bad, so a channel table with gaps is a codeplug", () => {
+	const f = sample();
+	f.channel(60, { name: "Sixty", rx: 145000000 });	// 55 records with no name below it
+	const b = f.read();
+	assert.equal(detectStock(b), DM32_STOCK);
+	assert.equal(classify(b).layout, DM32_STOCK);
+	assert.deepEqual(convertPagedStock(b).counts, { channels: 5, contacts: 4, rxLists: 1, zones: 2 });
+});
+
 // --- Conversion ---
 
 test("importStock: the editing model with references kept; list members by ID; DCS out of range and polarity noted", () => {
@@ -217,6 +230,16 @@ test("importStock: the editing model with references kept; list members by ID; D
 	assert.deepEqual([m.general.dmrId, m.general.radioName, m.general.bootLine1, m.general.bootLine2], [3100123, "N0CALL-7", "CALL", "Name"]);
 });
 
+test("importStock: a channel naming a contact not in use gets none, not the contact made for a list member", () => {
+	const f = sample();
+	// the contacts end at 4, and list FAV's member 4000 has none: the contact made for it must not become number 5
+	f.channel(5, { name: "Stale", rx: 446100000, dmr: true, contact: 5 });
+	const m = empty();
+	importStock(m, f.read());
+	assert.equal(m.channels.find((c) => c.name === "Stale").contact, null);
+	assert.deepEqual(m.rxLists[0].contacts.map((c) => c.name), ["Local", "TAC 311", "4000"]);
+});
+
 // 200 channels, odd FM on 2 m and even DMR on 70 cm, the DMR ones with contact 2; zone 3 holds channels past 84
 function big() {
 	const f = sample();
@@ -228,8 +251,13 @@ function big() {
 	return f;
 }
 
-test("readStock: channels past 84 in blocks 0x13 and up", () => {
-	const s = readStock(big().read());
+test("readStock: channels past 84 in blocks 0x13 and up, 85 a block with no header", () => {
+	const f = big();
+	// channel 85 is the first record of block 0x13, channel 170 the first of block 0x14
+	assert.equal(String.fromCharCode(...f.blk(0x13).subarray(0, 5)), "FM 85");
+	assert.equal(String.fromCharCode(...f.blk(0x13).subarray(84 * 0x30, 84 * 0x30 + 6)), "FM 169");
+	assert.equal(String.fromCharCode(...f.blk(0x14).subarray(0, 7)), "DMR 170");
+	const s = readStock(f.read());
 	assert.equal(s.channelCount, 200);
 	assert.equal(s.channels.length, 200);
 	assert.deepEqual(s.channels.slice(83, 86).map((c) => [c.index, c.name, c.rxHz]), [[84, "DMR 84", 431050000], [85, "FM 85", 145062500], [86, "DMR 86", 431075000]]);
@@ -265,6 +293,45 @@ test("readStock: a block with no page holds no channel, and the read goes on pas
 	const { counts } = importStock(m, f.read());
 	assert.equal(counts.channels, s.channels.length);
 	assert.ok(m.channels.some((c) => c.name === "Two hundred"));
+});
+
+test("readStock: contacts past 170, zones past 28 and TX contacts past channel 2047 continue in the next blocks", () => {
+	const f = sample();
+	f.contact(170, { name: "Last of first", id: 1170 });
+	f.contact(171, { name: "First of next", id: 1171 });
+	f.contact(300, { name: "Three hundred", id: 1300, group: false });
+	f.zone(28, "Z28", [1]);
+	f.zone(29, "Z29", [2048, 2]);
+	f.zone(60, "Z60", [3]);
+	// a contact number above 255 has its high bits in byte 0; channel 2048's entry is the first of block 0x43
+	f.channel(5, { name: "Wide ref", rx: 446100000, dmr: true, contact: 300 });
+	f.channel(2047, { name: "End of block", rx: 446200000, dmr: true, contact: 171 });
+	f.channel(2048, { name: "Next block", rx: 446300000, dmr: true, contact: 300 });
+	assert.deepEqual([...f.blk(0x42).subarray(8, 10)], [0x11, 300 & 0xFF]);
+	assert.deepEqual([...f.blk(0x43).subarray(0, 2)], [0x11, 300 & 0xFF]);
+	assert.equal(String.fromCharCode(...f.blk(0x45).subarray(2, 15)), "First of next");
+	assert.equal(String.fromCharCode(...f.blk(0x5D).subarray(0, 3)), "Z29");
+	const s = readStock(f.read());
+	assert.deepEqual(s.contacts.slice(-3).map((c) => [c.index, c.name, c.id, c.type]), [[170, "Last of first", 1170, "group"], [171, "First of next", 1171, "group"], [300, "Three hundred", 1300, "private"]]);
+	assert.deepEqual(s.zones.slice(-3).map((z) => [z.index, z.name, z.a]), [[28, "Z28", [1]], [29, "Z29", [2048, 2]], [60, "Z60", [3]]]);
+	assert.deepEqual(s.channels.slice(-3).map((c) => [c.index, c.contact]), [[5, 300], [2047, 171], [2048, 300]]);
+	const m = empty();
+	importStock(m, f.read());
+	assert.deepEqual(["Wide ref", "End of block", "Next block"].map((n) => m.channels.find((c) => c.name === n).contact.name), ["Three hundred", "First of next", "Three hundred"]);
+	assert.deepEqual(m.zones.find((z) => z.name === "Z29").channels.map((c) => c.name), ["Next block", "DMR TS2"]);
+});
+
+test("readStock: a channel count past the table's room reads the table and stops", () => {
+	const f = sample();
+	put16(f.blk(0x12), 0, 0xFFFF);
+	// the block after the table's last starts with what would read as a channel
+	const past = f.blk(0x42);
+	ascii(past, 0, 16, "Past");
+	putFreq(past, 0x10, 446000000);
+	putFreq(past, 0x14, 446000000);
+	const s = readStock(f.read());
+	assert.equal(s.channelCount, 0xFFFF);
+	assert.deepEqual(s.channels.map((c) => c.name), ["Repeater", "DMR TS2", "DMR TS1", "GMRS"]);
 });
 
 // --- Editor and Tools page ---
