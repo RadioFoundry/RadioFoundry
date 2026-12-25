@@ -173,28 +173,6 @@ static radio_t3_setup_t t3s;	// the system, copied from the staged one at RADIO_
 radio_t3_view_t radio_t3v;	// the whole trunking view (view.t3 is its brief: radio_sm_t3_brief); in RAM, not the
 				// CPU-only RAM radio_sm_t may be in
 #endif
-
-// A Tier III system runs the channel
-static bool t3_running(const radio_sm_t *sm)
-{
-#if CONFIG_DMR_TRUNK
-	return sm->t3_on;
-#else
-	(void)sm;
-	return false;
-#endif
-}
-
-// ... and it isn't on a payload channel to talk on: PTT is the engine's, whatever control channel the hunt is on
-static bool t3_hunts(const radio_sm_t *sm)
-{
-#if CONFIG_DMR_TRUNK
-	return sm->t3_on && !t3_ms_can_talk(&t3m);
-#else
-	(void)sm;
-	return false;
-#endif
-}
 #if CONFIG_DMR_ROAMING
 radio_roam_detail_t radio_roamd;	// roaming's detail (view.roam is its brief), out of the view: copied by every task
 #endif
@@ -1030,9 +1008,6 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 static void dmr_begin(radio_sm_t *sm);
 static void dmr_end(radio_sm_t *sm);
 static void dmr_end_keep(radio_sm_t *sm, bool keep);
-#if CONFIG_DMR
-static void dmr_forget(radio_sm_t *sm);
-#endif
 #if CONFIG_AIR
 // Not inlined: tune's frame is on the radio task's deepest path
 static void air_stop(radio_sm_t *sm) __attribute__((noinline));
@@ -1200,13 +1175,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	// No sub-audio squelch in DMR, P25, NXDN or YSF, whatever tone the channel or the VFO still holds from its FM settings
 	static const subtone_t no_tone = { TONE_NONE, 0 };
 	if (sm->board_mode == RADIO_MODE_DMR && mode != RADIO_MODE_DMR) {
-		// The call stack (or an air mode) lets go of the modem before the chip leaves DMR. A trunking hunt passing
-		// over a control channel off the bands keeps the talk target chosen on the channel
-		dmr_end_keep(sm, off && t3_running(sm));
-#if CONFIG_DMR_TRUNK
-	} else if (mode != RADIO_MODE_DMR && !(off && t3_running(sm))) {
-		dmr_forget(sm);		// kept by such a pass, and the system was left during it
-#endif
+		dmr_end(sm);		// the call stack (or an air mode) lets go of the modem before the chip leaves DMR
 	}
 #if CONFIG_AIR
 	if (!air && air_running()) {
@@ -1844,7 +1813,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
 		return TXDENY_BAND;
 	}
-	if (sm->view.rx_off_band && !t3_hunts(sm)) {
+	if (sm->view.rx_off_band) {
 		return TXDENY_UNLOCKED;	// a channel it can't hear isn't worked, though its transmit frequency is in band
 	}
 #if CONFIG_SYNTH_LOCK
@@ -2576,18 +2545,6 @@ static void dmr_reconfigure_sfr(radio_sm_t *sm)
 	dmr_reconfigure(sm);
 }
 
-// A chosen talk target and the hear all latch end with the channel
-static void dmr_forget(radio_sm_t *sm)
-{
-	sm->manual = false;
-	sm->view.dmr.target_manual = false;
-	sm->one_shot = false;
-	sm->view.dmr.one_shot = false;
-	sm->hear_all_latch = false;
-	sm->view.dmr.hear_all_latch = false;
-	sm->view.dmr.hear_all = sm->view.monitor;
-}
-
 // Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream. A pause that comes
 // back to the same channel (an FM APRS beacon, a roam probe) keeps the channel's talk target and hear all latch (#2112)
 static void dmr_end_keep(radio_sm_t *sm, bool keep)
@@ -2611,7 +2568,13 @@ static void dmr_end_keep(radio_sm_t *sm, bool keep)
 	sm->view.dmr.sfr_inbound = 0;
 #endif
 	if (!keep) {
-		dmr_forget(sm);
+		sm->manual = false;		// a chosen talk target ends with the channel
+		sm->view.dmr.target_manual = false;
+		sm->one_shot = false;
+		sm->view.dmr.one_shot = false;
+		sm->hear_all_latch = false;	// and so does the hear all latch
+		sm->view.dmr.hear_all_latch = false;
+		sm->view.dmr.hear_all = sm->view.monitor;
 	}
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
@@ -3187,7 +3150,7 @@ static uint8_t data_deny(const radio_sm_t *sm)
 		return TXDENY_NOT_DMR;
 	}
 	if (sm->view.rx_off_band) {
-		return t3_hunts(sm) ? TXDENY_TRUNK : TXDENY_UNLOCKED;	// the stack is stopped for the frequency: no modem fault
+		return TXDENY_UNLOCKED;	// the stack is stopped for the frequency: no modem fault
 	}
 	if (!sm->dmr_running) {
 		return TXDENY_NO_DMR;
@@ -4363,6 +4326,8 @@ static void t3_monitor(radio_sm_t *sm)
 	}
 }
 
+static bool t3_tunes(uint32_t rx_hz) { return board_in_band(rx_hz, false); }
+
 // Start the engine on t3s
 static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 {
@@ -4387,6 +4352,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 		t3_publish(sm);
 		return;
 	}
+	t3s.cfg.tunes = t3_tunes;
 	if (t3s.cfg.leave_dbm == 0) {
 		t3s.cfg.leave_dbm = sm->set.roam_rssi_dbm;	// the roaming threshold: weak below it (6.3.2.3)
 	}
@@ -5012,11 +4978,11 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 #else
 static void dmr_begin(radio_sm_t *sm) { (void)sm; }
 #if CONFIG_AIR
-static __attribute__((unused)) void dmr_end(radio_sm_t *sm) { air_stop(sm); }
-static void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)keep; air_stop(sm); }
+static void dmr_end(radio_sm_t *sm) { air_stop(sm); }
+static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)keep; air_stop(sm); }
 #else
-static __attribute__((unused)) void dmr_end(radio_sm_t *sm) { (void)sm; }
-static void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)sm; (void)keep; }
+static void dmr_end(radio_sm_t *sm) { (void)sm; }
+static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)sm; (void)keep; }
 #endif
 #endif
 

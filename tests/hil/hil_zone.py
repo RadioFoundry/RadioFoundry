@@ -30,7 +30,7 @@ BANKS = CHANNELS // cps_client.CHANNELS_PER_BANK
 # "HIL" prefix, so a user's own "HIL North" or "HILLTOP" is never taken for the harness's. A test that adds a
 # scratch name declares it here (scratch_zone refuses any other).
 SPEC_NAMES = ("HIL DMR", "HIL FM", "HIL FM tone", "HIL watch", "HIL DMR duplex", "HIL DMR bad CRC",
-              "HIL off band", "HIL off band FM")   # specs()
+              "HIL off band", "HIL off band FM", "HIL off band TX")   # specs()
 # test_cps and test_net_services; test_roaming and the every mode scan; the tone scan
 SCRATCH_CHANNELS = ("HIL renamed", "HIL renamed 2", "HIL TFTP", "HIL TFTP 2", "HIL roam bench", "HIL roam other") \
     + tuple(f"HIL mix {m}" for m in ("FM", "DMR", "P25", "NXDN", "YSF")) + ("HIL scan tone", "HIL scan plain")
@@ -83,6 +83,8 @@ def specs(getoption):
     # DMR and FM outside every radio's bands (radio-features.md 6.2.2), receive only
     out["off_band"] = (SPEC_NAMES[6], OFF_BAND_HZ, OFF_BAND_HZ, True, cc, True, 0, False)
     out["off_band_fm"] = (SPEC_NAMES[7], OFF_BAND_HZ, OFF_BAND_HZ, False, 0, True, 0, False)
+    # ... and one that transmits on the DMR test channel, for the refusal: a radio that lacks it keys there
+    out["off_band_tx"] = (SPEC_NAMES[8], OFF_BAND_HZ, dmr, True, cc, False, 0, False) if dmr else "needs --dmr-freq"
     out["dmr_duplex"] = "needs --outbound-mhz and --split-tx-mhz"
     rx, tx = mhz("--outbound-mhz"), mhz("--split-tx-mhz")
     if rx and tx:

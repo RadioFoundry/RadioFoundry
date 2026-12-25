@@ -829,6 +829,42 @@ static void test_adjacent(void)
 	CHECK(ms.nadj == 1, "an unauthorized Aloha isn't a network change");
 }
 
+// A radio whose receiver tunes only to this system's band: nothing sends it to a channel outside
+static bool tunes_low(uint32_t rx_hz) { return rx_hz < 452000000u; }
+
+static void test_tunes(void)
+{
+	setup();
+	t3_ms_t ms;
+	cfg.tunes = tunes_low;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	CHECK(last.chan.rx_hz == RX(154), "the control channels it can't tune are skipped: %u", last.chan.rx_hz);
+	adv(&ms, 100);
+	aloha(&ms, CC, ours, true);
+	CHECK(ms.state == T3_CAMPED, "camped: %s", t3_state_name(ms.state));
+
+	t3_syscode_t s = { T3_MODEL_LARGE, 12, 1, T3_PAR_AB };
+	site1 = t3_syscode_join(&s);
+	t3_cdef_t out = { .cc = CC, .chan = 2000, .rx_hz = 452500000u, .tx_hz = 457500000u };
+	CHECK(t3_learn_add(&ms.learned, &out), "a channel outside its bands is learned");
+	announce(&ms, T3_ANN_ADJACENT, site1, 0, 0, 2000);
+	CHECK(ms.nadj == 0, "a neighbor there isn't kept");
+	t3_csbk_t m = { .lb = true, .op = T3_OP_C_MOVE };
+	m.u.move.lpcn = 2000;
+	m.u.move.ms = OWN;
+	send(&ms, 1, CC, &m);
+	CHECK(ms.state == T3_CAMPED && last.chan.rx_hz == RX(154), "a move there is ignored");
+	t3_csbk_t g = grant(T3_OP_TV_GRANT, 2000, 1, TG_A, 1u);
+	send(&ms, 1, CC, &g);
+	CHECK(ms.state == T3_CAMPED && ms.st.unmapped == 1 && last.chan.rx_hz == RX(154), "a call there isn't followed");
+	cfg.tunes = NULL;
+	adv(&ms, T3_REGRANT_MS + 100);
+	aloha(&ms, CC, ours, true);
+	send(&ms, 1, CC, &g);
+	CHECK(ms.state == T3_FOLLOW && last.chan.rx_hz == 452500000u, "it is when the radio tunes there");
+}
+
 // A site with more neighbors than adj[] holds: every one is hunted, those pushed out after the programmed list
 static void test_adjacent_many(void)
 {
@@ -1228,6 +1264,7 @@ int main(void)
 	test_learn();
 	test_monitor_emergency();
 	test_adjacent();
+	test_tunes();
 	test_adjacent_many();
 	test_adjacent_absolute();
 	test_many_ctrl();

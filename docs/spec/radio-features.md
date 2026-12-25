@@ -1070,7 +1070,7 @@ frequency and the receiver stays on the last one, so the core works such a chann
 | Receive | Silent, Monitor included. No DMR, P25, NXDN or YSF engine runs, and APRS and host audio get no receive audio. The level reads `RADIO_OFF_BAND_DBM` and the noise 255. |
 | Scan, dual watch | Never a stop, and never one of the two channels. |
 | Transmit | Refused with `TXDENY_UNLOCKED`, also when the transmit frequency is in a band. Without a receiver there is no busy check, and in DMR no repeater or reply to hear. DMR data and the emergency alarm are refused with it, and the alarm reports failed at once. |
-| Tier III | A control channel outside the bands is passed over when the engine's look at it times out. Home and PTT keep the trunking states meanwhile, and the talk target stays. |
+| Tier III | The engine asks the core for each frequency (`t3_cfg_t.tunes`) and never goes to one outside the bands: a control channel there isn't hunted, a neighbor site isn't sampled, a move is ignored and a call isn't followed. |
 
 ### 6.3 Talkaround and reverse
 

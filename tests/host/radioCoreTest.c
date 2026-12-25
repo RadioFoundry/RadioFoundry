@@ -15232,8 +15232,8 @@ static void test_t3_many_control(void)
 	t3_cp_done();
 }
 
-// A control channel outside the board's bands: the hunt passes it over with the DMR stack stopped, so a system still
-// heard on the last channel's frequency is never taken for it, and the stack runs again on the next one
+// A control channel outside the board's bands is never hunted, so a system still heard on the last channel's frequency is
+// never taken for it. A system with no other control channel is a channel the radio can't tune to
 static void test_t3_off_band(void)
 {
 	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
@@ -15248,37 +15248,14 @@ static void test_t3_off_band(void)
 		kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + n), c, sizeof(c));
 	}
 	req(RREQ_ZONE, 2);
-	run(60);
-	CHECK(sm.view.ch.rx_hz == 300000000 && sm.view.rx_off_band && !sm.dmr_running && radio_t3v.on);
-	// PTT and data have the trunking reason, as on any control channel of the hunt
-	CHECK(sm.view.data_deny == TXDENY_TRUNK);
-	req(RREQ_PTT, 1);
-	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK);
-	req(RREQ_PTT, 0);
-	for (unsigned t = 0; t < 5000u && sm.view.rx_off_band; t += 20) {
+	bool off = false;
+	for (unsigned ms = 0; ms < 5000u; ms += 20) {
 		run(20);
+		off = off || sm.view.rx_off_band;
 	}
-	CHECK(hw.rx_hz == T3_RX_HZ && !sm.view.rx_off_band && sm.dmr_running);
+	CHECK(!off && radio_t3v.on && radio_t3v.state == T3_HUNT && hw.rx_hz == T3_RX_HZ && sm.dmr_running);
 	t3_site_run(600);
 	CHECK(radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ);
-	// Lost, and the hunt passes the first one again: a talk target chosen on the channel stays
-	radio_req_t t = { RREQ_DMR_TARGET, 4321, 0 };
-	radio_sm_request(&sm, &t, now);
-	CHECK(sm.manual);
-	bool passed = false;
-	for (unsigned ms = 0; ms < 30000u && !(passed && !sm.view.rx_off_band); ms += 20) {
-		run(20);
-		passed = passed || sm.view.rx_off_band;
-	}
-	CHECK(passed && sm.dmr_running && sm.manual && sm.manual_id == 4321);
-	// The system left while the hunt is on that control channel: the target goes, as from any other
-	for (unsigned ms = 0; ms < 30000u && !sm.view.rx_off_band; ms += 20) {
-		run(20);
-	}
-	CHECK(sm.view.rx_off_band && sm.manual);
-	req(RREQ_ZONE, 0);
-	run(50);
-	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !sm.manual && !sm.view.dmr.target_manual);
 	kv_t3_clear();
 	t3_cp_done();
 }
