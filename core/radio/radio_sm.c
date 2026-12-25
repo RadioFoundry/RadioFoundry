@@ -4999,19 +4999,20 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 #else
 static void dmr_begin(radio_sm_t *sm) { (void)sm; }
 #if CONFIG_AIR
-static void dmr_end(radio_sm_t *sm) { air_stop(sm); }
-static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)keep; air_stop(sm); }
+static __attribute__((unused)) void dmr_end(radio_sm_t *sm) { air_stop(sm); }
+static void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)keep; air_stop(sm); }
 #else
-static void dmr_end(radio_sm_t *sm) { (void)sm; }
-static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)sm; (void)keep; }
+static __attribute__((unused)) void dmr_end(radio_sm_t *sm) { (void)sm; }
+static void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)sm; (void)keep; }
 #endif
 #endif
 
 // --- Scan (radio/scan.c decides; this tunes) ---
 #if CONFIG_SCAN
 // A channel scan and dual watch can listen to (number: where it is stored, 0 the VFO): not parked, on a frequency the
-// receiver tunes to, and one a stop can judge. A P25 trunked channel is left out: it follows its system's control channel, nothing a stop of a few hundred
-// milliseconds decides, and so is a Tier III one. An NXDN channel at a rate the board's air interface can't receive hears nothing
+// receiver tunes to, and one a stop can judge. A P25 trunked channel is left out: it follows its system's control
+// channel, nothing a stop of a few hundred milliseconds decides, and so is a Tier III one. An NXDN channel at a rate the
+// board's air interface can't receive hears nothing
 static bool scan_listens(const channel_t *ch, uint16_t number)
 {
 	(void)number;
