@@ -80,6 +80,16 @@ static const flow_t flows[] = {
 	{ "Satellite detail shows sky while pass prediction is pending", "satpathpending",
 	  "ok 6 9 ok",
 	  "screen=satellite hides=Below_horizon", 13, false },
+	{ "Satellite detail says dual watch keeps tracking off", "dldual:5 wait:3000", "ok 6 9 ok",
+	  "screen=satellite sattracking=0 shows=Dual_watch_on hides=Scan_on", 13, false },
+	{ "Satellite detail says a scan keeps tracking off", "ok 6 1 wait:3000", "ok 6 9 ok",
+	  "screen=satellite sattracking=0 shows=Scan_on hides=Dual_watch_on", 13, false },
+	{ "Satellite detail drops the reason when dual watch ends", "dldual:5 wait:3000 ok 6 9 ok", "dlstop wait:5000",
+	  "screen=satellite sattracking=0 shows=Off hides=Dual_watch_on", 0, false },
+	{ "Satellite detail drops the reason when the scan ends", "ok 6 1 wait:3000 ok 6 9 ok", "scankey wait:5000",
+	  "screen=satellite sattracking=0 shows=Off hides=Scan_on", 1, false },
+	{ "Satellite detail names the scan that replaced dual watch", "dldual:5 wait:3000 ok 6 9 ok", "scankey wait:5000",
+	  "screen=satellite sattracking=0 shows=Scan_on hides=Dual_watch_on", 1, false },
 	{ "Satellite detail returns to pass list", "", "ok 6 9 ok back",
 	  "screen=satellite-passes sattracking=0 toast=Tracking_stopped shows=Next_passes hides=Predicting_passes", 14, false },
 	{ "Satellite tracking stops on Home", "ok 6 9 ok", "long:back",
@@ -151,11 +161,19 @@ static const flow_t flows[] = {
 	  "screen=home shows=COUNTY_NXDN shows=ENC shows=ID_1234 shows=TG_7 hides=Encrypted:_not_played", 0, false },
 	{ "NXDN home: scrambled call without a matching key", "dlmode:nxdn", "nxdnrx:1234,7,e",
 	  "screen=home shows=Encrypted:_not_played hides=ID_1234", 0, false },
+	{ "NXDN channel: monitor latch is FM only", "dlmode:nxdn", "quick 5", "monitor=0 toast=FM_only:_this_is_NXDN", 2, false },
+	{ "NXDN channel: monitor held isn't RX", "dlmode:nxdn", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
 	{ "NXDN channel: bandwidth is FM only", "dlmode:nxdn", "quick 8", "mode=nxdn toast=FM_only:_this_is_NXDN", 2, false },
 #endif
+	// #1545: no squelch to open on P25: tile 5 and a Monitor toggle key say so, and the held key doesn't show RX
+	{ "P25 channel: monitor latch is FM only", "dlmode:p25", "quick 5", "monitor=0 toast=FM_only:_this_is_a_P25_channel", 2, false },
+	{ "P25 channel: a key set to monitor toggle", "dlmode:p25", "monkey", "monitor=0 toast=FM_only:_this_is_a_P25_channel", 1, false },
+	{ "P25 channel: monitor held isn't RX", "dlmode:p25", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
 	{ "P25 channel: bandwidth is FM only", "dlmode:p25", "quick 8", "mode=p25 toast=FM_only:_this_is_a_P25_channel",
 	  2, false },
 #if CONFIG_YSF
+	{ "YSF channel: a key set to monitor toggle", "dlmode:ysf", "monkey", "monitor=0 toast=FM_only:_this_is_YSF", 1, false },
+	{ "YSF channel: monitor held isn't RX", "dlmode:ysf", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
 	// YSF: the power, the DG-ID heard and our radio ID in the chips, the DG-ID PTT sends on the talk line; a call names
 	// its caller by callsign
 	{ "YSF channel shows its mode", "dlmode:ysf", "", "mode=ysf screen=home shows=YSF shows=TX_DG_00_DN shows=RX_DG_00 hides=K7Q2Z hides=No_tone hides=SQ5", 0, false },
@@ -703,7 +721,9 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	{ "11 dual watch: B VFO shows a deleted digit", "quick 7 ctx 1 vfokey tune:a", "1 4 6 5 back",
 	  "dual=1 sel=B entry=146 showsraw=146.___", 5, false },
-	{ "11 dual watch: Large text shows typed B VFO frequency", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey",
+	{ "12 Large text shows the typed VFO frequency", "large:on vfokey", "4 3 8",
+	  "vfo=1 entry=438 showsraw=438.___ shows=FM_1W hides=No_tone", 3, false },
+	{ "11 dual watch: Large text shows typed B VFO frequency", "large:on quick 7 ctx 1 vfokey",
 	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	// Up / Down with nothing to step to says why
 	{ "11 dual watch: one channel in the zone", "zonesize:1,1 quick 7 ctx 1 zone+", "up",
@@ -2532,6 +2552,43 @@ static void no_battery_checks(void)
 	}
 }
 
+// #1198: a diagnostics line wider than the screen goes on in the next row, and paging shows every line once
+static void diag_wrap_checks(void)
+{
+	char err[300], script[40], issues[SIM_LAYOUT_MAX][160];
+	for (int g = 0; g < sim_geom_count; g++) {
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		snprintf(script, sizeof script, "diaglines ok 6 7");
+		bool ok = sim_run(script, err, sizeof err);
+		int line = 0;
+		for (int page = 0; ok && line < SIM_DIAG_LINES && page < SIM_DIAG_LINES; page++) {
+			if (line > 0) {		// the page before ended with it
+				snprintf(script, sizeof script, "expect:hides=L%02d", line - 1);
+				if (!sim_run(script, err, sizeof err)) {
+					printf("FAIL diagnostics lines [%s]: L%02d twice\n", sim_geoms[g].name, line - 1);
+					fails++;
+				}
+			}
+			for (; line < SIM_DIAG_LINES; line++) {
+				snprintf(script, sizeof script, "expect:shows=L%02d", line);
+				if (!sim_run(script, err, sizeof err))
+					break;
+			}
+			if (sim_layout_issues(issues, SIM_LAYOUT_MAX) > 0) {
+				printf("FAIL diagnostics lines [%s]: %s\n", sim_geoms[g].name, issues[0]);
+				fails++;
+				break;
+			}
+			snprintf(script, sizeof script, "quick");
+			ok = sim_run(script, err, sizeof err);
+		}
+		if (line != SIM_DIAG_LINES) {
+			printf("FAIL diagnostics lines [%s]: L%02d not shown\n", sim_geoms[g].name, line);
+			fails++;
+		}
+	}
+}
+
 // A key with the backlight off only wakes it, except PTT, Monitor and Emergency, which act at once: Emergency sends
 // only its long press, so waking on it alone would lose the alarm
 static void dark_key_checks(void)
@@ -2922,6 +2979,7 @@ int main(void)
 	vfo_split_dmr_checks();
 	fm_duplex_home_checks();
 	no_battery_checks();
+	diag_wrap_checks();
 	dark_key_checks();
 	volume_bar_checks();
 	title_row_checks();

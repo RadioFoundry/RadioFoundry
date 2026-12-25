@@ -23,9 +23,10 @@ import * as stockfw from "./stockfw.js";
 import { openVendorFile, describe as describeVendorFile, analysisCandidate, offerFile, logId, whyNot } from "./vendorfile.js";
 import { pickProblem, errorProblem, vendorContext, supportedFiles, foldSupported, keepNote, nowFor, nowChoice, OFFER } from "./explain.js";
 import { confirmNoCodec } from "./nocodec.js";
+import { confirmStartOver } from "./startover.js";
 import { acceptVariant } from "./variantdialogs.js";
 import { makePlan, KEEP, MERGE } from "./plan.js";
-import { radioPicture, holdKeys, keyList, hasNoScreen } from "./radiotop.js";
+import { radioPicture, holdKeys, keyList, hasNoScreen, offKey } from "./radiotop.js";
 import { validRef, refShort, defaultRef, firmwareName, betaLink } from "./version.js";
 import { verify, segments, forDevBuild } from "./manifest.js";
 import { stampedImage as stampState } from "./stamp.js";
@@ -212,7 +213,11 @@ function versionBanner() {
 	const ok = validRef(VERSION_REF);
 	return h("div", { class: `notice ${ok ? "warn" : "bad"} version-banner` },
 		h("p", {}, ok ? [h("b", {}, t("flash.version.title", { ref: versionShort() })), " ", t("flash.version.text")] : t("flash.version.bad", { ref: VERSION_REF })),
-		h("p", {}, h("a", { href: "#", onclick: (e) => { e.preventDefault(); dropVersion(); } }, t("flash.version.use_release"))));
+		h("p", {}, h("a", { href: "#", onclick: (e) => {
+			e.preventDefault();
+			// another version ends an installation under way, so it asks as Start Over does
+			return working() ? startOver(() => dropVersion(false)) : dropVersion();
+		} }, t("flash.version.use_release"))));
 }
 
 async function api(method, path, body) {
@@ -558,10 +563,13 @@ function leftNotice(status, onRestarted) {
 	const restart = !L.committed ? null : button(t("flash.c7.connect.restart"), async () => {
 		restart.disabled = true;
 		try {
-			const stub = await leftLoader(await connectSerial());
-			if (!stub) throw new Error(t("flash.c7.write.lost"));
-			await stub.restartFirmware();
-			await dropSerial();
+			if (L.restart) await L.restart();	// on a programming cable
+			else {
+				const stub = await leftLoader(await connectSerial());
+				if (!stub) throw new Error(t("flash.c7.write.lost"));
+				await stub.restartFirmware();
+				await dropSerial();
+			}
 			onRestarted();
 			status.replaceChildren(notice(t("flash.f4.guard_restarted"), "ok"));
 		} catch (e) {
@@ -570,8 +578,8 @@ function leftNotice(status, onRestarted) {
 		}
 	}, { quiet: true });
 	return h("div", {}, h("div", { class: `notice ${L.committed ? "info" : "action"}` }, h("p", {}, h("b", {}, t("flash.f4.left_title"))),
-		h("p", {}, t(L.committed ? "flash.f4.left_text" : "flash.f4.left_incomplete")),
-		stubRoute() ? null : h("p", {}, t("flash.f4.left_no_codec"))), restart ? h("p", {}, restart) : null);
+		h("p", {}, t(L.committed ? "flash.f4.left_text" : L.unknown ? "flash.second.unknown" : "flash.f4.left_incomplete")),
+		L.restart || stubRoute() ? null : h("p", {}, t("flash.f4.left_no_codec"))), restart ? h("p", {}, restart) : null);
 }
 
 const grantedRFoundryPorts = async () => (await serialApi().getPorts()).filter((p) => {
@@ -883,10 +891,43 @@ async function getKey(board) {
 // layout
 
 // The steps that never talk to the radio: everything else may have a transfer running
-const NO_TRANSFER = new Set(["radio", "build", "bundle", "symptom", "recover", "done"]);
+const NO_TRANSFER = new Set(["radio", "build", "bundle", "symptom", "recover"]);
 const transferStep = () => !!S.task && !NO_TRANSFER.has(stepsFor()[S.step]);
+const transferring = () => !!S.writing || (barsRunning() && transferStep());
+// Runs a write to the radio: Start Over then asks first, and both Back buttons wait, also while no bar moves (an erase, a
+// check at the end)
+async function whileWriting(run) {
+	const before = !!S.writing, back = S.navBack, held = !!back?.disabled;
+	S.writing = true;
+	if (back) back.disabled = true;
+	try {
+		return await run();
+	} finally {
+		S.writing = before;
+		if (back) back.disabled = held;
+	}
+}
+// a step the backend can't leave half way (a second chip's install after the first's)
+const noBack = () => !!S.radio && !!backend().noBack?.(stepsFor()[S.step]);
+// one chip of two installed, the other one not yet
+const halfInstalled = () => !!S.radio && stepsFor()[S.step] === "write" && !!backend().halfInstalled?.();
+const working = () => transferring() || halfInstalled();
+// also: what else a yes does, once nothing runs any more
+const startOver = async (also = () => {}) => {
+	if (working() && !(await confirmStartOver())) return;
+	if (!working()) {	// or ended behind the question
+		also();
+		return reset();
+	}
+	// The stopped work still runs its own error handling: a new load of the page, so none of it meets the next session.
+	// A link's #radio or #update would open a step instead of the start
+	await letGo().catch(() => {});
+	also();
+	if (!S.sim) history.replaceState(null, "", location.pathname + location.search);
+	location.reload();
+};
 const trail = stepHistory(window, {
-	busy: () => (barsRunning() || !!S.writing) && transferStep(),
+	busy: () => transferring() || noBack(),	// refused where the page shows no Back either
 	show: (place) => {
 		if (!place) return reset();
 		const [task, step] = place.split("/");
@@ -939,11 +980,12 @@ function render() {
 	// no page-wide "stay on this page": each progress bar shows it while its transfer runs (dom.js progressBar), so it
 	// appears once, and only when a transfer is under way
 	app.append(view());
+	S.navBack = S.step > 0 && !noBack() ? button("← " + t("flash.back"), () => { S.step--; render(); }) : null;
 	app.append(h("div", { class: "nav-bar" },
 		h("div", { class: "nav-back" },
 			// not out of a step the backend can't leave half way (a second chip's install after the first's)
-			S.step > 0 && !(S.radio && backend().noBack?.(step)) ? button("← " + t("flash.back"), () => { S.step--; render(); }) : null,
-			h("button", { class: "btn btn-quiet", type: "button", onclick: () => reset() }, t("flash.start_over")),
+			S.navBack,
+			h("button", { class: "btn btn-quiet", type: "button", onclick: () => startOver() }, t("flash.start_over")),
 			// on every step: a page stuck waiting on the radio shows no error, so no error's report button either
 			// (#446). The done step has its own; the stylesheet hides this one while the step shows another
 			step === "done" ? null : h("span", { class: "nav-report" }, reportButton())),
@@ -975,9 +1017,13 @@ function next() {
 	app.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-async function reset() {
+async function letGo() {
 	await dropSerial();
 	for (const b of allBackends()) await b.release?.();
+}
+
+async function reset() {
+	await letGo();
 	const keep = { data: S.data, sim: S.sim, fakeRadio: S.fakeRadio, fakeC7: S.fakeC7, fakeVersion: S.fakeVersion };
 	// exactly a fresh load: fields set along the way (buildOptions, keyFromRadio, ...) go, the rest start over
 	for (const k of Object.keys(S)) delete S[k];
@@ -1024,6 +1070,28 @@ function simLinks() {
 const updateVersion = () => VERSION_REF ? versionShort()
 	: S.data.releases.filter((x) => x.board === S.radio.id).at(-1)?.version || defaultRef(S.data.site.branch);
 
+// The update through a loader left running, which can't say the build on the radio: the build step, from the closest
+// variant (as an old firmware's)
+function leftBuild(r) {
+	S.current = { probe: S.now.probe, kind: "unknown", guess: "full", old: [] };
+	S.decided = {};
+	S.editBuild = true;
+	S.planned = null;
+	S.unknownKey = selectionKey(S.selection);
+	diag.note("update: loader left running", { board: r.id, committed: S.now.left.committed, codec: S.now.probe.codec });
+}
+
+// RadioFoundry's USB port or a programming cable, for a step that doesn't know the radio yet (Detect Radio, Update)
+async function openAnyRadioPort() {
+	await c7ui.dropC7();	// Back from a connect step: the cable it had open
+	practiceStop();
+	if (!serialSupported()) throw keyedError("flash.err.no_serial");
+	if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
+	// a port granted before where RadioFoundry answers needs no chooser
+	const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
+	return known?.stream || SerialStream.open(await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] }));
+}
+
 // One port chooser for every radio: RadioFoundry's USB port or a programming cable. Whatever answers names the radio, and
 // the radio's backend takes the connection from there (c7000ui.js adoptCable: no second chooser)
 async function connectForUpdate(status) {
@@ -1031,24 +1099,18 @@ async function connectForUpdate(status) {
 	if (S.fakeRadio) link = await connectSerial();
 	else if (S.fakeC7) link = new Link(stream = S.fakeC7.stream, { timeout: 1200 });
 	else if (S.fakeVersion) link = new Link(stream = S.fakeVersion.stream(), { timeout: 1200 });
-	else {
-		practiceStop();
-		if (!serialSupported()) throw keyedError("flash.err.no_serial");
-		if (await networkModeSeen() && !(await leaveNetworkMode())) throw new NetworkModeError();
-		// a port granted before where RadioFoundry answers needs no chooser
-		const known = await knownRadioPort([RFOUNDRY_USB, ...CABLES]);
-		stream = known?.stream || await SerialStream.open(await choosePort({ filters: [RFOUNDRY_USB, ...CABLES] }));
-		link = new Link(stream, { timeout: 1200 });
-	}
+	else link = new Link(stream = await openAnyRadioPort(), { timeout: 1200 });
 	status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
-	let p, found, left = null;
+	let p, found, left = null, cableLeft = null;
 	try {
 		p = await probe(link);
 		// RadioFoundry silent: a loader an earlier visit left running answers instead (after a reload or in a new tab), and
 		// its record names the radio
 		if (!p && !S.fakeC7) left = await leftLoader(link, null);
-		if (!p && !left) throw await noAnswer(link);
-		found = left ? await leftCard(left) : cardForName(S.data.radios, S.data.fb, p.board);
+		if (!p && !left && stream && !S.fakeVersion) cableLeft = await c7ui.leftRunning(stream, S.data.radios, fb().c7000.boards);
+		if (!p && !left && !cableLeft) throw await noAnswer(link);
+		if (cableLeft && !cableLeft.card) throw new Error(t("flash.c7.left_unknown"));
+		found = cableLeft || (left ? await leftCard(left) : null) || cardForName(S.data.radios, S.data.fb, p.board);
 		if (!found) throw new Error(t("flash.err.unknown_board", { board: p.board }));
 	} catch (e) {
 		// the port isn't S.link's or the cable session's yet, so dropSerial and dropC7 can't close it: the next Connect
@@ -1058,6 +1120,11 @@ async function connectForUpdate(status) {
 	}
 	// from here on the record of the board the radio runs: a variant's (its id for the releases and the build record)
 	const r = selectReported(found);
+	if (cableLeft) {
+		S.now = { kind: "rfoundry", probe: { board: S.board.debuglink_names[0], codec: null }, stubOffer: null,
+			left: { ...(await c7ui.adoptLeft(stream, stream.port?.getInfo?.() || {})), restart: c7ui.restartLeft } };
+		return leftBuild(r);
+	}
 	if (left) {
 		if (stream) {
 			S.link = new Link(stream);
@@ -1065,14 +1132,7 @@ async function connectForUpdate(status) {
 		}
 		S.now = await leftLoaderNow(left);
 		await codecFromRadio(left, S.now.probe, status);
-		// the loader can't say the build on the radio: the build step, from the closest variant (as an old firmware's)
-		S.current = { probe: S.now.probe, kind: "unknown", guess: "full", old: [] };
-		S.decided = {};
-		S.editBuild = true;
-		S.planned = null;
-		S.unknownKey = selectionKey(S.selection);
-		diag.note("update: loader left running", { board: r.id, committed: S.now.left.committed, codec: S.now.probe.codec });
-		return;
+		return leftBuild(r);
 	}
 	optionsFromProbe(p);
 	if (c7ui.isC7000(r, fb())) {
@@ -1150,8 +1210,9 @@ function dropEdits() {
 }
 
 function updateView() {
-	// back from Edit Build without a change: the radio's own build, as before
-	if (S.editBuild && S.editSeen && S.planned?.key === selectionKey(S.selection)) {
+	// back from Edit Build without a change: the radio's own build, as before. Edit Build turned on the features the
+	// preset no longer includes (S.editFrom), so that selection is no change either
+	if (S.editBuild && S.editSeen && [S.planned?.key, S.editFrom?.key].includes(selectionKey(S.selection))) {
 		dropEdits();
 		render.stepper();
 	}
@@ -1303,7 +1364,12 @@ function radioView() {
 	const detect = button(t("flash.radio.detect"), async () => {
 		status.replaceChildren(h("p", { class: "muted" }, t("flash.now.connecting")));
 		try {
-			const link = await connectSerial();
+			if (S.link?.s.lost) await dropSerial();
+			if (!S.link && !S.fakeRadio) {
+				S.link = new Link(await openAnyRadioPort());
+				useAdapter(adapter.fromSerialInfo(S.link.s.port?.getInfo?.()));
+			}
+			const link = await connectSerial(), usb = link.s.port?.getInfo?.() || {};
 			const p = await probe(link);
 			// RadioFoundry silent: a loader a stopped install left running answers instead, as on the update's connect step.
 			// Only the install goes on through it; the other tasks need RadioFoundry's debug link
@@ -1312,6 +1378,16 @@ function radioView() {
 				selectReported(await leftCard(left));
 				S.now = await leftLoaderNow(left);
 				await codecFromRadio(left, S.now.probe, status);
+				return next();
+			}
+			// the same on a programming cable. Every task's connect step goes on from there, on the cable already open
+			const cableLeft = p || S.fakeRadio ? null : await c7ui.leftRunning(link.s, S.data.radios, fb().c7000.boards);
+			if (cableLeft) {
+				if (!cableLeft.card) throw new Error(t("flash.c7.left_unknown"));
+				if (!available(cableLeft.card, cardTask)) throw new Error(t("flash.err.unsupported_radio", { radio: cableLeft.card.name }));
+				selectReported(cableLeft);
+				c7ui.adoptCable(link.s, usb, null);
+				S.link = null;
 				return next();
 			}
 			if (!p) throw await noAnswer(link);
@@ -1324,6 +1400,10 @@ function radioView() {
 			S.now = await rfoundryNow(link, p);
 			await keyFromRadio(link);
 			await codecFromRadio(link, p, status);
+			if (c7ui.isC7000(S.radio, fb()) && !S.fakeRadio) {	// the connect step goes on with the cable this one opened
+				c7ui.adoptCable(link.s, usb, p);
+				S.link = null;
+			}
 			next();
 		} catch (e) {
 			await dropSerial();
@@ -1371,9 +1451,14 @@ function variantLines(r) {
 
 function selectRadio(r, look = null) {
 	S.look = look;
+	// an earlier installation of two chips (left through Troubleshooting) ends here; its session is the second chip's
+	const second = !!S.first;
+	S.chain = S.first = null;
 	// S.radio is a variant board's record once its variant is known: the card says whether this is another radio
-	if (S.radio && (S.card || S.radio).id !== r.id) {
-		Promise.resolve(backend().release?.()).then(() => { S.c7 = null; });
+	if (S.radio && (second || (S.card || S.radio).id !== r.id)) {
+		backend().release?.();	// takes the session with it: a new one can start before the old cable is closed
+		S.c7 = S.c7want = null;
+		S.secondOurs = false;
 		// another radio's backup is not this one's: its install backs up again and brings back no channels of the other
 		S.backupDone = false;
 		S.backupParts = [];
@@ -2299,7 +2384,8 @@ function backupNow({ when = "task", onDone = null, actions = null } = {}) {
 				// the next step talks to RadioFoundry again: it has to be back first
 				prog.set(0, 1, t("flash.backup.restarting"));
 				if (!await waitForRFoundry()) {
-					status.append(notice(t(noScreen() ? "flash.backup.not_back_noscreen" : "flash.backup.not_back"), "action"));
+					stopBars();	// nothing runs any more
+					status.append(notice([t(noScreen() ? "flash.backup.not_back_noscreen" : "flash.backup.not_back"), t(offKey(S.radio))].join(" "), "action"));
 					return;
 				}
 				prog.el.remove();
@@ -2496,7 +2582,7 @@ async function prepareStorage(box) {
 		if (st?.region === "foreign") {
 			const line = notice(t("flash.storage.preparing"));
 			box.append(line);
-			const ok = await link.storageClaim();
+			const ok = await whileWriting(() => link.storageClaim());
 			line.replaceWith(notice(t(ok ? "flash.storage.done" : "flash.storage.failed"), ok ? "ok" : "bad"));
 			if (!ok) return;
 			st = await link.storageInfo();
@@ -2514,7 +2600,7 @@ async function claimRange(link, st) {
 	try {
 		st = st === undefined ? await link.storageInfo() : st;
 		if (st?.region !== "ours" || !st.rangeForeign) return;
-		diag.note("storage range claim", { done: await link.storageClaim() });
+		diag.note("storage range claim", { done: await whileWriting(() => link.storageClaim()) });
 	} catch (e) {
 		diag.error("flash/claim range", e);
 	}
@@ -2745,10 +2831,10 @@ function bootloaderPanel(title, makePlanFn, onDone, what, { inline = false } = {
 				await dropSerial();
 				started = flashStarted(what);
 				const programMode = !!loaderProgramMode && loaderProgramMode === (S.fakeRadio || transport.device);
-				await new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
+				await whileWriting(() => new Dfu(transport, { log: log.add }).run(plan, planKey, (d, total) => {
 					if (d > 0) flashMark(started, "first_byte");
 					prog.set(d, total, t("flash.write.writing"));
-				}, { programMode });
+				}, { programMode }));
 				loaderProgramMode = null;
 				flashMark(started, "last_byte");
 				flashFinished(started);
@@ -2865,7 +2951,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			prog.set(0, 1, t("flash.f4.reading"));
 			// the link check before the first erase, then the one write path; a stop past the first erase carries on
 			// through the same loader (keepWriting), writing only what still differs, the commit word last
-			const r = await keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, { keptFrom, bl2: S.radio.flash.bl2,
+			const r = await whileWriting(() => keepWriting(stub, () => stub.writeImage(f4Board().owned, segs, { keptFrom, bl2: S.radio.flash.bl2,
 				// bytes in a rewritten sector that aren't the firmware's (no radio has them since the codec moved): a copy first
 				onKept: async (sec) => {
 					const file = `${S.board.id}_sector${sec.index}_${hex(sec.addr)}.bin`;
@@ -2875,7 +2961,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 				progress: (done, total) => {	// bytes programmed
 					if (done > 0) flashMark(started, "first_byte");
 					prog.set(done, total, t("flash.write.writing"));
-				} }), { log: log.add });
+				} }), { log: log.add }));
 			flashMark(started, "last_byte");
 			prog.set(1, 1, t("flash.c7.write.verified"));
 			S.stubResult = t(r.written ? "flash.f4.ok" : "flash.f4.same", r);
@@ -2959,7 +3045,7 @@ function stubPanel(fallback, onDone, what, stockPicked = () => {}) {
 			}
 			const again = button(t("flash.f4.again"), async () => {
 				again.disabled = true;
-				if (await stub.attach()) {
+				if (await stub.attach({ retries: 3 })) {
 					status.replaceChildren();
 					return install();
 				}
@@ -3268,10 +3354,13 @@ async function bringChannels(status, { finish, converted = null }) {
 		try {
 			const radio = read.data.subarray(0, m.readSpan(null));
 			const sectors = m.migrationSectors(conv.image, radio, S.board?.protect);
-			await prepareStorage(box);	// the radio refuses every codeplug write until its settings area is RadioFoundry's
-			const refused = await writeCodeplug(link, sectors, (d, n) => prog.set(d, n, t("flash.channels.writing")));
-			// the span the first read took: a memory chip smaller than the codeplug span ends the read early
-			const back = await link.cpsDump(1, 0, radio.length, { progress: (d, n) => prog.set(d, n, t("flash.channels.checking")) });
+			const { refused, back } = await whileWriting(async () => {
+				await prepareStorage(box);	// the radio refuses every codeplug write until its settings area is RadioFoundry's
+				const refused = await writeCodeplug(link, sectors, (d, n) => prog.set(d, n, t("flash.channels.writing")));
+				// the span the first read took: a memory chip smaller than the codeplug span ends the read early
+				const back = await link.cpsDump(1, 0, radio.length, { progress: (d, n) => prog.set(d, n, t("flash.channels.checking")) });
+				return { refused, back };
+			});
 			const check = m.checkMigration(sectors, back.data, conv.counts);
 			prog.el.remove();
 			diag.note("channels written", { sectors: sectors.length, refused: refused.length, differ: check.differ.length, have: check.have });
@@ -3376,7 +3465,7 @@ function backupView() {
 
 function restartView() {
 	S.forward(button(t("flash.nav.finish"), () => reset(), { primary: true }));
-	return panel(t("flash.restart.title", { name: S.radio.name }), h("p", {}, t(noScreen() ? "flash.restart.manual_noscreen" : "flash.restart.manual")), notice(t("flash.restart.battery"), "info"));
+	return panel(t("flash.restart.title", { name: S.radio.name }), h("p", {}, t(noScreen() ? "flash.restart.manual_noscreen" : "flash.restart.manual")), notice(t(offKey(S.radio)), "info"));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3515,8 +3604,10 @@ function afterRestore() {
 			const spi = S.bundle.parts.get("spi-flash");
 			const now = await link.cpsDump(1, 0, Math.min(spi.data.length, 0x120000), { progress: (d, n) => prog.set(d, n, t("flash.restore.comparing")) });
 			const sectors = codeplugSectors(spi.data, now.data, S.board?.protect);
-			await prepareStorage(status);	// the radio refuses every codeplug write until its settings area is RadioFoundry's
-			const refused = await writeCodeplug(link, sectors, (d, n) => prog.set(d, n, t("flash.restore.writing_codeplug")));
+			const refused = await whileWriting(async () => {
+				await prepareStorage(status);	// the radio refuses every codeplug write until its settings area is RadioFoundry's
+				return writeCodeplug(link, sectors, (d, n) => prog.set(d, n, t("flash.restore.writing_codeplug")));
+			});
 			status.append(notice(refused.length ? t("flash.restore.codeplug_refused", { n: refused.length, total: sectors.length })
 				: t("flash.restore.codeplug_done", { n: sectors.length }), refused.length ? "" : "ok"));
 			S.forward(button(t("flash.nav.finish"), () => reset(), { primary: true }));
@@ -3857,7 +3948,7 @@ async function main() {
 	}
 	const backendCtx = { S, next, render, reset, helpLink, useVariantBoard, bringChannels, backupAfterInstall, backupView, dropSerial, stepsFor, manualKitLine, fb, flashStarted, flashFinished, flashMark, noteReadout, errorText,
 		analysisOffer, problemNotice, failureNotice, useAdapter,
-		toSecond, stepName: () => stepsFor()[S.step], stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
+		toSecond, stepName: () => stepsFor()[S.step], whileWriting, stubJson: () => fetch(`${ROOT}data/c7000-stub.json`).then((r) => r.json()) };
 	c7ui.init(backendCtx);
 	atui.init(backendCtx);
 	// #sim=<board>[-stock|-romfail|-slowcable|-deafcable|-openfw|-openfw-nocodec|-left][-bstock]: that board, running RadioFoundry, its stock firmware or another

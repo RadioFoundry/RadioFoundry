@@ -57,11 +57,15 @@ On set-up B, airband entry writes bandwidth register 0x43 = 0x0048, then 0x47 = 
 
 ### 8.5 P25 Phase 1 receive filter
 
-On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028. At a −2 kHz offset on one UHF handset, the
-narrower 0x3048 setting split a single transmission into multiple calls. Opening the session selects the filter
-after the initial tune. Retunes keep it, and closing the session restores the digital receive bandwidth. FM uses
-the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8), tracking (0x7E =
-0xB03F) and transmit settings stay the same.
+On set-up B, the 4800-symbol/s C4FM receive path uses 0x43 = 0x3028 (`fd6818_variant_b_dmr_b2f8`, `bw_c4fm`). At a
+−2 kHz offset on one UHF handset, the narrower 0x3048 setting split a single transmission into multiple calls. Opening
+the session selects the filter after the initial tune. Retunes keep it, and closing the session restores the digital
+receive bandwidth. FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8)
+stays the same.
+
+DMR sets the TX DC filter to 120 Hz (0x7E = 0xB027), as on the DM-32UV ([hardware-dm32.md](hardware-dm32.md) 8.2), not
+measured on a DM-36. A P25 or NXDN session sets it to 15 Hz (0xB03F), with which 10.2 was measured. The AF bias in DMR
+(DAC C) is the start-up level; `make BOARD=dm36 DM32_RF_B_DMR_DAC_C=0x728` tries the DM-32UV's.
 
 ## 9. Audio and power
 
@@ -96,6 +100,31 @@ The owner's 16 MiB SPI NOR reported JEDEC ID 85 20 18. Populated stock ranges ex
 ### 10.1 Calibration
 
 The factory calibration is in the page pool below 0xC9000. The owner's handset had one page tagged 2 at 0x78000. A calibration reading from an earlier build is evidence for that handset only.
+
+### 10.2 P25 and NXDN transmit path
+
+P25 and NXDN are sent with [shaped transmit](modem-hrc7000.md#shaped-transmit). The path is the DM-32UV's
+(`boards/dm32/radio_dm32.c` `tx_path`): counts per kHz of deviation by band and mode, and one 33-tap inverse for both
+bands. Its values were measured on one DM-36 with set-up B:
+
+| Mode | VHF | UHF |
+|---|---:|---:|
+| P25 | 1487 | 1472 |
+| NXDN, 4800 bit/s | 1473 | 1478 |
+| NXDN, 9600 bit/s | 1491 | 1472 |
+
+What it sends, outer deviation and RMS modulation error at the lowest power, 15 s calls into a dummy load (DMR, on the
+slot engine, for comparison):
+
+| Mode | Asked | VHF | UHF |
+|---|---:|---:|---:|
+| P25 | 1800 Hz | 1809.8 Hz, 1.94 % | 1785.8 Hz, 0.82 % |
+| NXDN, 4800 bit/s | 1050 Hz | 1053.3 Hz, 1.08 % | 1044.7 Hz, 1.72 % |
+| NXDN, 9600 bit/s | 2400 Hz | 2411.8 Hz, 2.02 % | 2380.8 Hz, 1.09 % |
+| DMR | 1944 Hz | 1947.3 Hz, 1.82 % | 1933.0 Hz, 1.87 % |
+
+One handset. The radio's own deviation calibration still applies, so a radio whose DMR deviation is off is off by the
+same share here.
 
 ### 10.3 RadioFoundry storage
 
