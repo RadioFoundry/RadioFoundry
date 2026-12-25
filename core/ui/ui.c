@@ -22,6 +22,7 @@
 #include "input/input.h"
 #include "radio/radio.h"
 #include "radio/battery.h"
+#include "radio/scan.h"
 #include "config.h"
 #include "radio/host_tx.h"
 #include "app/watchdog.h"
@@ -193,7 +194,10 @@ static void ui_task(void *arg)
 	radio_active_ms = hal_millis();
 	for (;;) {
 		uint32_t now = hal_millis();
-		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS, 100);
+		// Dual watch isn't followed: Home shows both channels, and it can run for days
+		bool scanning = view.scan == SCAN_ZONE || view.scan == SCAN_VFO;
+		uint32_t wait = gfx_pass_wait_ms(dirty, gfx_held(now), now - last_draw, FRAME_MIN_MS,
+						 gfx_idle_ms(scanning && backlight_now != 0));
 		ui_rest();
 		// Nothing queued and a wait: input_next blocks until a key or the time-out, and the idle task gets in
 		bool rests = wait != 0 && !input_pending();
