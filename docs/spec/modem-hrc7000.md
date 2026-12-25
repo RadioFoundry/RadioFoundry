@@ -696,7 +696,11 @@ terminator clears the state. So does toggling SYS_SOFT_RSTN b0 (protocol_soft_rs
 the DMR registers still hold their values. A restart does that first when a voice burst came on a chip slot with no good
 terminator on the slot since. Toggling b1 (phy_soft_rstn), FM mode for 100 ms, receive enable, SLOTON or the voice-access
 flag off and on, and our own slot timing for 300 ms do not clear the state. Diagnostics: `pr` on the `rs` line counts
-these resets.
+these resets (it wraps at 256).
+
+The reset comes with a restart only. Bursts on the other timeslot, or a repeater's idle bursts, keep the receiver from
+restarting, so a call cut off beside them can still cost the next late-joined call its start. A call that fades between
+its voice LC header and its first voice burst was not measured and does not cause a reset.
 
 A sequence of TXRX 0xC00000, 0, 0xC00000, 0x8040 with no SLOTON writes, or a busy wait in the color code probe, does not acquire sync reliably. Use this one everywhere.
 
