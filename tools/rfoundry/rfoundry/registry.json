@@ -6030,7 +6030,20 @@
      134266880
     ]
    ],
-   "protect": [],
+   "protect": [
+    {
+     "mem": "secreg",
+     "start": 0,
+     "end": 512,
+     "what": "factory calibration in security registers 1 and 2 (hardware-md9600.md 11.1)"
+    },
+    {
+     "mem": "secreg",
+     "start": 512,
+     "end": 768,
+     "what": "factory option block in security register 3: band edges, backlight type (hardware-md9600.md 11.1)"
+    }
+   ],
    "keep_codec_supported": true,
    "bl2": null,
    "codec_tool": "codec_extract",
