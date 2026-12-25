@@ -585,19 +585,20 @@ static bool call_fill(uint32_t s, uint32_t seed)
 
 // Rewrites and erases with so many bad blocks that the data fills the good ones less the reserve: garbage collection
 // can't free more than the reserve then, and must give up instead of moving the same records round. With 2 KB pages, the
-// 1-page erase records leave blocks a page short of full. Each call may erase every block once, with one more for wear
-// leveling and one for the block it opens (a call that meets chip errors, that for each of its 3 attempts)
+// 1-page erase records leave blocks a page short of full. Each call may erase every good block once, with one more for
+// wear leveling and one for the block it opens. With chip errors that is every block of the region, for each of the
+// call's 3 attempts
 static void nearly_full(uint8_t tail, uint32_t sectors, uint32_t flip_every)
 {
-	const uint16_t blocks = 12, ppb = (uint16_t)(8u * rec() + tail);
-	const uint32_t limit = (blocks + 2u) * (flip_every != 0 ? 3u : 1u);
+	const uint16_t blocks = 12, bad = 4, ppb = (uint16_t)(8u * rec() + tail);
+	const uint32_t limit = flip_every != 0 ? (blocks + 2u) * 3u : blocks - bad + 2u;
 	uint32_t most = 0;
 	dev.tail_reserved = tail;
 	for (uint32_t seed = 1; seed <= 10; seed++) {
 		rng = seed;
 		nand_create(blocks, ppb);
 		memset(model, 0xFF, sizeof(model));
-		for (uint16_t i = 0; i < 4; i++) {
+		for (uint16_t i = 0; i < bad; i++) {
 			factory_bad((uint16_t)((i * 5u + 3u) % blocks));
 		}
 		CHECK(mount(blocks, ppb, (uint16_t)sectors));
@@ -971,14 +972,58 @@ static void test_power_cuts(void)
 		}
 	}
 	CHECK(gc);
-	// And with the data filling all but 2 pages of the blocks outside the reserve
+	// And with the data filling every block but the reserve
 	gc = false;
 	for (uint32_t w = 30; w < 33; w++) {
-		uint16_t sectors = (uint16_t)(46u / rec());
+		uint16_t sectors = (uint16_t)(48u / rec());
 		gc = cut_everywhere("fill, only the reserve free", prep_erased, step_fill, 8, 8, sectors, w) || gc;
 		gc = cut_everywhere("erase, only the reserve free", prep_none, step_erase, 8, 8, sectors, w) || gc;
 	}
 	CHECK(gc);
+}
+
+// A power cut in every save, many in a row, in a region with a block to spare: the copies each cut leaves behind must not
+// use up the free blocks, or no write goes through again
+static void test_cuts_in_a_row(void)
+{
+	const uint16_t blocks = 10, ppb = (uint16_t)(8u * rec()), sectors = 56;
+	uint32_t cuts = 0;
+	fresh(blocks, ppb, sectors);
+	for (uint32_t s = 0; s < sectors; s++) {
+		CHECK(rewrite_both(s, s));
+	}
+	for (uint32_t run = 0; run < 250; run++) {
+		for (uint32_t k = 0; k < 5; k++) {
+			static uint8_t new[NAND_SECTORS_SECTOR], now[NAND_SECTORS_SECTOR], blank[NAND_SECTORS_SECTOR];
+			uint32_t at = rnd() % sectors * NAND_SECTORS_SECTOR;
+			fill(new, sizeof(new), run * 5u + k);
+			memset(blank, 0xFF, sizeof(blank));
+			nand.tear = (tear_t)(rnd() % TEAR_MODES);
+			nand.cut_at = nand.ops + 1u + rnd() % (2u * ppb);
+			if (nand_sectors_erase(&ns, at)) {
+				nand_sectors_write(&ns, at, new, sizeof(new));
+			}
+			cuts += nand.off;
+			CHECK(remount());
+			// The sector old, erased or new, whole, and the others unchanged
+			CHECK(nand_sectors_read(&ns, at, now, sizeof(now)));
+			CHECK(memcmp(now, &model[at], sizeof(now)) == 0 || memcmp(now, blank, sizeof(now)) == 0 ||
+			      memcmp(now, new, sizeof(now)) == 0);
+			memcpy(&model[at], now, sizeof(now));
+			CHECK(matches_model());
+		}
+		bool ok = true;
+		for (uint32_t i = rnd() % 40u + 1u; i > 0 && ok; i--) {
+			ok = rewrite_both(rnd() % sectors, i + run);
+		}
+		CHECK(ok);
+		if (!ok) {
+			break;		// stuck: every write from here on fails too
+		}
+	}
+	CHECK(remount() && matches_model());
+	CHECK(nand.violations == 0);
+	printf("  cuts in a row: %u cuts\n", (unsigned)cuts);
 }
 
 // --- core/storage and core/settings on the layer, through a hal_flash_t ---
@@ -1762,14 +1807,21 @@ static void run_suites(uint32_t page_size)
 	test_factory_mark();
 	test_tail_and_claimed();
 	test_power_cuts();
+	test_cuts_in_a_row();
 	test_settings();
 	test_cps();
 }
 
-int main(void)
+// With a page size as the argument only that one's suites, so the Makefile can run the two at once
+int main(int argc, char **argv)
 {
-	run_suites(NAND_SECTORS_PAGE_MIN);
-	run_suites(NAND_SECTORS_PAGE_MAX);
+	uint32_t only = argc > 1 ? (uint32_t)atoi(argv[1]) : 0;
+	if (only != NAND_SECTORS_PAGE_MAX) {
+		run_suites(NAND_SECTORS_PAGE_MIN);
+	}
+	if (only != NAND_SECTORS_PAGE_MIN) {
+		run_suites(NAND_SECTORS_PAGE_MAX);
+	}
 	if (failures) {
 		printf("nandSectorsTest: %d failure(s)\n", failures);
 		return 1;

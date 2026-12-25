@@ -571,6 +571,27 @@ static bool room(nand_sectors_t *ns, uint16_t pages, bool may_collect)
 
 // --- Mount ---
 
+// Block b only repeats what the map has from the blocks before it: copies garbage collection made of records whose
+// originals are all still there, as a power cut leaves them (a torn copy's spare area has its original's CRC too)
+static bool only_copies(nand_sectors_t *ns, uint16_t b)
+{
+	for (uint32_t p = 0; p < usable_pages(ns); p++) {
+		meta_t m, o;
+		if (read_meta(ns, b * ppb(ns) + p, &m) != META_VALID) {
+			continue;
+		}
+		if (m.sector >= ns->sectors) {
+			return false;
+		}
+		uint16_t e = ns->map[m.sector];
+		if (m.kind == KIND_ERASED ? is_data(e) :
+		    read_meta(ns, entry_page(e) + m.half, &o) != META_VALID || o.dcrc != m.dcrc) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static void mount_scan(nand_sectors_t *ns)
 {
 	const nand_dev_t *d = ns->dev;
@@ -618,6 +639,9 @@ static void mount_scan(nand_sectors_t *ns)
 		busy(ns);
 		ns->rotor = b;		// the newest block: allocation goes on after it
 		uint32_t first = b * ppb(ns);
+		// Copies left out of the map leave their block without current records, so the mount erases it. Kept, each
+		// power cut during garbage collection would use up a free block, until none is left to collect into
+		bool copies = only_copies(ns, b);
 		for (uint32_t p = 0; p < usable_pages(ns); p++) {
 			meta_t m, m1;
 			meta_state_t st = read_meta(ns, first + p, &m);
@@ -632,7 +656,7 @@ static void mount_scan(nand_sectors_t *ns)
 				max_seq = m.seq;
 				any = true;
 			}
-			if (excluded(ns, first + p) || m.sector >= ns->sectors || m.half != 0) {
+			if (copies || excluded(ns, first + p) || m.sector >= ns->sectors || m.half != 0) {
 				continue;
 			}
 			if (m.kind == KIND_ERASED) {
