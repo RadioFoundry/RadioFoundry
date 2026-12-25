@@ -2163,8 +2163,6 @@ static void test_rx_bs_direct_hunt_carrier(void)
 	dev.chip = c6;
 }
 
-// SCRATCH: a BS call on a steady carrier, then MS calls whose sender keys up a steady lead, its first burst joined,
-// then keys each burst on its own (the SDR bench's MS job with a lead)
 // A sender whose carrier is steady first, then keyed per burst, after a BS call (the steady family BS): a portable
 // whose call (MS) begins with a lead, its first header joined to it, or a hotspot's late entry (BS). The family's
 // dwell lasts a superframe from the first gap, then the direct mode. On the radio, MS calls with a lead after a BS
