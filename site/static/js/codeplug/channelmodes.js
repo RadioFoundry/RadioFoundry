@@ -574,8 +574,8 @@ export function countSecrets(b) {
 	return a.state === "valid" ? dedupe(a.entries).filter((e) => isSecret(e.key)).length : 0;
 }
 
-// An image's bytes with every secret taken out of its settings area (a file export without keys). keep: only those left
-// behind the area's entries, which no longer belong to the codeplug
+// An image's bytes with every secret taken out of its settings area (a file export without keys). keep: the codeplug's
+// own secrets stay, and only old bytes behind the area's entries go
 export function withoutSecrets(b, keep = false) {
 	const a = decodeArea(b);
 	if (a.state !== "valid") return;

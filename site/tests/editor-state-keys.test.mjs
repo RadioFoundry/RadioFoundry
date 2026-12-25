@@ -59,7 +59,9 @@ async function save(p, label, keys = false) {
 	const n = p.saved.length;
 	p.press(label);
 	if (p.dialogs().length) {
-		p.dialogs().at(-1).querySelector("#keep-secrets").checked = keys;
+		const box = p.dialogs().at(-1).querySelector("#keep-secrets");
+		assert.ok(!box.checked, "the keys are left out unless the user ticks the box");
+		box.checked = keys;
 		p.answer("Save");
 	}
 	return saved(p, n);
@@ -175,8 +177,28 @@ for (const keys of [false, true]) {
 		assert.equal(p.S.dirty, true);
 		assert.deepEqual(found(await save(p, BIN, keys)), keys ? ["now"] : []);
 		assert.equal(p.S.dirty, !keys);
-		if (!keys) assert.match(p.message(), /Saved without the keys/);
+		if (!keys) {
+			assert.match(p.message(), /Saved without the keys/);
+			await save(p, BIN, true);
+			assert.equal(p.S.dirty, false);
+			assert.equal(p.message(), "");
+			p.rename(0, "Edited");
+			await save(p, BIN);
+		}
 		p.press("New");
 		assert.equal(p.dialogs().length, keys ? 0 : 1);
 	});
 }
+
+pageTest("other firmware's data where the settings area goes: left out of a save, which counts as one", async () => {
+	const p = await openEditor(), img = codeplug("Old");
+	img.bytes.fill(0x5A, KV_ADDR + 0xC20, KV_ADDR + 0xD00);
+	await p.open("old.bin", img);
+	p.rename(0, "Edited");
+	const out = await save(p, BIN);
+	assert.ok(out.subarray(...AREA).every((x) => x === 0xFF));
+	assert.equal(p.S.dirty, false);
+	assert.doesNotMatch(p.message(), /without the keys/);
+	p.press("New");
+	assert.equal(p.dialogs().length, 0);
+});

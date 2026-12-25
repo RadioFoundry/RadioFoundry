@@ -12,7 +12,7 @@ import { decode, encode, empty, remove, moveTo, movePlan, written, validate, new
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
 import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { decodeArea, areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
@@ -662,13 +662,17 @@ function saveFile(kind) {
 		h("div", { class: "form-row form-check" }, h("label", { for: "keep-secrets" }, t("editor.secrets.include")), box)],
 	t("editor.save"), (close) => {
 		close();
+		// a damaged area is none of the user's work: an edit to it would have started a valid one
+		const whole = box.checked || decodeArea(img.bytes).state === "bad";
 		withoutSecrets(img.bytes, box.checked);
 		if (!box.checked) dropUnreadable(img.bytes);
-		saveImage(kind, img, box.checked);
+		saveImage(kind, img, whole);
 	});
 }
 
-// whole: false when the file leaves out keys. They are then still only here, so unsaved changes stay unsaved
+let keysNotice = null;	// the message that the last file has no keys
+
+// whole: false when the file leaves out keys: unsaved changes then stay unsaved
 function saveImage(kind, img, whole = true) {
 	if (kind === "tftp") {
 		download("codeplug.bin", tftpBytes(img, iddbEnd(S.conn?.radio)));
@@ -676,8 +680,13 @@ function saveImage(kind, img, whole = true) {
 		return;
 	}
 	download(`${datedName(S.fileName)}.bin`, saveBytes(img));
+	keysNotice?.remove();
+	keysNotice = null;
 	if (whole) S.dirty = false;
-	else if (S.dirty) say(t("editor.saved_without_keys"), "info");
+	else if (S.dirty) {
+		say(t("editor.saved_without_keys"), "info");
+		keysNotice = messages.firstChild;
+	}
 	refresh();
 	draftSoon();
 }

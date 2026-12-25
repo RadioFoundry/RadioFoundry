@@ -331,6 +331,8 @@ System secrets (7.4) and traffic keys (5.4) are **secrets**.
 - The Codeplug Editor shows a secret only as set or not set until the user asks to see it, and leaves secrets out of
   a file export unless the user turns secrets on for that export and confirms it. Codeplug attachments in diagnostic
   reports omit secrets.
+- Bytes behind the entries of a settings area can hold secrets of an earlier version of it. Every export and report
+  writes the area again from its entries, also when secrets are included, so those bytes are erased.
 - A settings area that the editor can't read (damaged, a later version's, or other firmware's data) may hold secrets
   it can't count. An export without secrets and a report leave out the whole area.
 - The settings ring and the sector journal in a flash dump ([settings-store.md](settings-store.md) 1) can hold privacy
