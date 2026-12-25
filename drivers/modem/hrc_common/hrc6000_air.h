@@ -98,7 +98,7 @@ typedef struct {
 	uint32_t rf_fail;	// PA switches the board could not do
 	uint32_t stalls;	// no timeslot interrupt for 200 ms while transmitting: dropped
 	uint32_t halves;	// FM copy halves taken
-	uint32_t overruns;	// ... dropped: the ring was full (the task was behind)
+	uint32_t overruns;	// ... dropped: the ring was full (the task was behind); holes in the times of a board's own tap
 	uint32_t half_fixes;	// ... where the RAM showed the other half complete than the one expected
 	uint32_t chunks;	// chunks handed out (records and the soft modem's; not the erasures for a fill)
 	uint32_t copy_restarts;	// no copy half for AIR_COPY_STALL_US while receiving: the copy set up again
@@ -131,6 +131,7 @@ typedef struct hrc6000_air {
 	bool own_tap;
 	bool own_run;		// ... and it runs (task level: the poll starts and stops it, hrc6000_air_own_stop at the end)
 	volatile bool own_flush;	// receive set up again: the next poll drops what the tap and the soft modem hold
+	bool own_timed;		// own_next holds: where the tap's next sample is due, for a loss (st.overruns)
 	volatile bool copy;	// the chip is in the copy set-up and the system interrupt takes halves
 	bool copy_saved;	// saved_34 and saved_81 hold the registers before the copy
 	bool copy_tried;	// copy_on read them once for this set-up (the board's mode entry or the close ends one)
@@ -141,7 +142,10 @@ typedef struct hrc6000_air {
 	uint32_t t_copy;	// the last copy interrupt or the set-up: the watchdog's start
 	uint8_t copy_lost_flags;	// the system flags (0x82) the last restart found
 	volatile uint32_t rhead, rtail;	// ring samples, free running: the interrupt moves rhead, the task rtail
-	uint32_t t_half[2];	// the time of each ring half's first sample
+	union {
+		uint32_t t_half[2];	// the time of each ring half's first sample
+		uint32_t own_next;	// the board's own tap (it has no ring here): its next sample's due time
+	};
 	bool cgap;		// the next half taken does not follow the ring's last
 	bool gap_half[2];	// ... per ring half as taken: the soft modem starts over there
 	bool rx_dropped;	// halves dropped while a transmission was queued: the soft modem starts over

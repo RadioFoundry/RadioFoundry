@@ -839,7 +839,7 @@ static void own_tap_run(hrc6000_air_t *a, bool on)
 		return;
 	}
 	if (on) {
-		a->own_flush = false;
+		a->own_flush = a->own_timed = false;
 		air_softmodem_rx_reset(a->sm);
 		a->own_run = a->tap_desc->rx_start();
 	} else {
@@ -855,7 +855,7 @@ static void own_tap_samples(hrc6000_air_t *a)
 
 	if (a->own_flush && a->own_run) {
 		// After a retune: what the tap holds is the old channel's, and so is the soft modem's lock
-		a->own_flush = false;
+		a->own_flush = a->own_timed = false;
 		for (uint8_t i = 0; i < OWN_READS && a->tap_desc->rx_read(s, OWN_READ) != 0; i++) {
 		}
 		air_softmodem_rx_reset(a->sm);
@@ -867,6 +867,12 @@ static void own_tap_samples(hrc6000_air_t *a)
 		if (n == 0) {
 			return;
 		}
+		int32_t miss = (int32_t)(t - a->own_next);
+		if (a->own_timed && (miss >= (int32_t)SAMPLE_US || miss <= -(int32_t)SAMPLE_US)) {
+			a->st.overruns++;	// the tap lost samples; the soft modem sees it too
+		}
+		a->own_next = t + (uint32_t)n * SAMPLE_US;
+		a->own_timed = true;
 		air_softmodem_rx(a->sm, s, n, t);
 		a->st.halves++;
 		a->st.modem_us += now(a) - t0;

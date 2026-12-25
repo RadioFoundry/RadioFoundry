@@ -34,6 +34,7 @@
 #define FILL_OVERLAP	(FLATFILL_MAX + 3u)
 #define IRQ_PRIORITY	7				// no RTOS calls in the handler
 #define MID		2048				// the pins idle near half the ADC's range
+#define DMA_FLAGS	(DMA_LISR_TCIF2 | DMA_LISR_HTIF2 | DMA_LISR_TEIF2 | DMA_LISR_DMEIF2 | DMA_LISR_FEIF2)
 #define TIM_HZ		72000000u			// APB1 timer clock (platform/stm32f4/clock.c)
 
 // PC3 first, then PA2, as the filter's taps lie
@@ -59,8 +60,8 @@ static bool running;
 
 void DMA2_Stream2_IRQHandler(void)
 {
-	uint32_t isr = DMA2->LISR;
-	DMA2->LIFCR = DMA_LIFCR_CTCIF2 | DMA_LIFCR_CHTIF2 | DMA_LIFCR_CTEIF2 | DMA_LIFCR_CDMEIF2 | DMA_LIFCR_CFEIF2;
+	uint32_t isr = DMA2->LISR & DMA_FLAGS;
+	DMA2->LIFCR = isr;	// what was read alone: a half that ends now interrupts again (the bits are LISR's)
 	if (!(isr & (DMA_LISR_HTIF2 | DMA_LISR_TCIF2))) {
 		return;
 	}
@@ -80,6 +81,9 @@ void DMA2_Stream2_IRQHandler(void)
 	uint32_t h = head;
 	for (uint32_t o = 0; o < HALF_OUT; o++) {
 		int32_t y = fxp_dot16(disc_fir, &line[(o * DECIM + DECIM - 1u) * PINS], DISC_TAPS * PINS) >> DISC_SHIFT;
+#if RFOUNDRY_BAND_VHF
+		y = -y;	// the receiver mixes from above the signal here, from below at UHF: positive is above the carrier
+#endif
 		ring[h % RING] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
 		h++;
 	}
@@ -95,7 +99,7 @@ static void scan_start(void)
 	DMA2_Stream2->CR = 0;
 	while (DMA2_Stream2->CR & DMA_SxCR_EN) {
 	}
-	DMA2->LIFCR = DMA_LIFCR_CTCIF2 | DMA_LIFCR_CHTIF2 | DMA_LIFCR_CTEIF2 | DMA_LIFCR_CDMEIF2 | DMA_LIFCR_CFEIF2;
+	DMA2->LIFCR = DMA_FLAGS;
 	DMA2_Stream2->PAR = (uint32_t)&ADC2->DR;
 	DMA_RAM_OK(raw);
 	DMA2_Stream2->M0AR = (uint32_t)raw;

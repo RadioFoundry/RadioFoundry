@@ -440,12 +440,15 @@ static const band_t *find_band(uint32_t hz)
 static volatile bool disc_on;	// the discriminator's filters stay supplied in DMR (md380_disc_power)
 
 // Receiver on for the current mode: supply, IF to the HR_C5000, FM or DMR audio path
+static volatile bool rx_path_on;	// ... and only while the receiver runs
+
 static void rx_path(bool on)
 {
 	PIN_WRITE(PIN_RX_5V, on);
 	PIN_WRITE(PIN_DMR_SW, on);			// high: receiver IF and audio to the HR_C5000
 	uint32_t primask = __get_PRIMASK();
-	__disable_irq();	// disc_on and the pin together: the tap starts in another task
+	__disable_irq();	// the flags and the pin together: the tap starts in another task
+	rx_path_on = on;
 	PIN_WRITE(PIN_FM_SW, on && (r.mode == RADIO_MODE_FM || disc_on));
 	__set_PRIMASK(primask);
 }
@@ -632,7 +635,7 @@ static const hrc_glue_dmr_board_t dmr_board = {
 	.listen_split = true,
 #if CONFIG_AIR
 	.air_tap = &md380_baseband,
-	.air_verified = true,	// P25, NXDN and YSF checked both ways on air (hardware-md380.md 4.11)
+	.air_verified = !RFOUNDRY_BAND_VHF,	// P25, NXDN and YSF checked both ways on air at UHF (hardware-md380.md 4.11)
 #endif
 };
 
@@ -715,7 +718,7 @@ bool md380_disc_power(bool on)
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();
 	if (r.mode == RADIO_MODE_DMR) {
-		PIN_WRITE(PIN_FM_SW, on && r.rx_valid && !r.tx_on);
+		PIN_WRITE(PIN_FM_SW, on && rx_path_on);	// off: rx_path raises it
 	}
 	__set_PRIMASK(primask);
 	return true;

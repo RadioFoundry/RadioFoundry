@@ -96,7 +96,7 @@ def test_hotspot_cwid(radio, sdr_bench, pytestconfig):
     radio.wait_for(lambda v: v.get("hostlink") == "idle", 5, sections=("hotspot",), what="hotspot left")
     print({k: x1[k] for k in x1 if k.startswith("hs.cw")})
     if not keyed and int(x1["hs.cw_refused"]) > int(x0["hs.cw_refused"]) and "FM_TX_TONES" not in feats:
-        skip("no_hw", "the radio refused the ID: its board has no transmit tone to key")
+        skip("not_built", "the radio refused the ID: built without CONFIG_FM_TX_TONES")
     assert keyed, f"TX flag not set while keying: {x1}"
     assert int(x1["hs.cw_sent"]) == int(x0["hs.cw_sent"]) + 1 and x1["hs.cw_wpm"] == "20", x1
     assert abs(int(x1["hs.cw_last_ms"]) - expect_ms) <= expect_ms // 10, (x1["hs.cw_last_ms"], expect_ms)

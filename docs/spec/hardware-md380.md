@@ -549,7 +549,8 @@ modem ([air-interface.md](air-interface.md) 6) on the discriminator, which the M
 | NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter (`AIR_SOFTMODEM_NXDN_RX`) | TX RAM (10.3) |
 | YSF (DN, VW, V/D mode 1 receive) | soft modem, with its adaptive options | TX RAM (10.3) |
 
-All of them are checked on air both ways against the SDR bench (`air_verified`), and all are in the
+All of them are checked on air both ways against the SDR bench on a UHF radio (`air_verified`, set at UHF alone), and
+all are in the
 default build; what each costs is in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380).
 
 **The receive tap.** The audio filters split the discriminator between two pins, so neither alone carries a 4-level
@@ -565,6 +566,8 @@ mode:
 - Every 4 ms the DMA interrupt runs one filter over both pins (64 taps each) and leaves 8 kHz samples. The filter
   undoes the two paths' amplitude and phase, so their sum is flat within 0.5 dB from 40 Hz to 3.6 kHz. P25 Phase 2 needs
   the band above 3.2 kHz; the other modes don't.
+- At VHF the receiver mixes from above the signal (section 5), so the discriminator is upside down against UHF, and the
+  tap turns its samples over. Not checked on a VHF radio.
 - PC3 flattens on a long run of the outer symbols, where the peak passes the ADC's range. `core/dsp/flatfill.h` puts a
   cubic through the samples beside a flat run before the filter sees it, its height scaled by the run's length: a run of 10
   samples or more is two peaks side by side, much lower than the cubic. With the plain cubic, the soft

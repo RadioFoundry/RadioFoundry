@@ -1078,9 +1078,10 @@ static void test_own_tap(void)
 	own.have = 64;				// samples lost behind a read: that read keeps its time, the next has the hole
 	own.hole_us = 4000;
 	int first = smg.calls;
-	uint32_t made_us = own.t0 + own.made * 125u;
+	uint32_t made_us = own.t0 + own.made * 125u, lost = AIR->st.overruns;
 	hrc6000_air_poll(AIR);
 	CHECK(smg.calls == first + 2 && smg.t[first] == made_us && smg.t[first + 1] == made_us + 32 * 125 + 4000);
+	CHECK(AIR->st.overruns == lost + 1);
 	own.have = 0;
 
 	air_tx_chunk_t c = chunk(0x11, 144, AIR_TX_LAST);
