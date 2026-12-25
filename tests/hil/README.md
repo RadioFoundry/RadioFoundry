@@ -112,15 +112,15 @@ skips (kind `opt_in`) and names the three ways to give it. `tests/hil/hil_config
 |---|---|
 | `--dmr-freq` / `--dmr-cc` / `--dmr-tg` | the DMR test channel: MHz (simplex), color code (default 1), the talkgroup the bench calls (default 9). The DMR tests put the radio's VFO there in DMR with this color code, slot 1 and this talk target (`Radio.dmr_vfo`), so the codeplug needs no channel on it. The tests about stored channels use the [HIL zone](#the-hil-zone)'s channels instead |
 | `--fm-mhz` | the FM test frequency (the radio's VFO) |
-| `--p25-mhz` | the P25 test frequency (the radio's VFO; `test_p25_tx_off_air`, `test_p25_stored_channel_tx`, and `test_p25_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
+| `--p25-mhz` | the P25 test frequency (the radio's VFO, or the HIL zone's DMR channel on a radio without one; `test_p25_tx_off_air`, `test_p25_stored_channel_tx`, and `test_p25_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
 | `--p25-trunk-channel` | the name of a stored P25 trunked channel whose system's control channel is heard at the rig (`test_p25_trunk_follow`, receive only) |
 | `--p25-cc-mhz` | where the bench plays a P25 control channel (`test_p25_trunk_tx`; the bench transmits) |
 | `--p25-cc-in-mhz` | that control channel's inbound frequency, where the radio sends its requests (`test_p25_trunk_tx`) |
 | `--p25-voice-mhz` | where the radio transmits on the voice channel the bench's control channel grants (`test_p25_trunk_tx`) |
 | `--p25-voice-out-mhz` | where the bench plays the call its control channel grants, both carriers of one keying (`test_p25_trunk_rx`; the bench transmits) |
 | `--p25-site-mhz` | the control channel of a P25 site that one bench transmitter plays whole, with Phase 1 voice 12.5 kHz above it and two Phase 2 carriers 37.5 and 50 kHz above it (`test_p25_trunk_phase_mix`, `test_p25_trunk_phase2_load`; the bench transmits) |
-| `--nxdn-mhz` | the NXDN test frequency (the radio's VFO; `test_nxdn_tx_off_air`, `test_nxdn_stored_channel_tx`, and `test_nxdn_rx_from_bench` and `test_nxdn_scan_from_bench`, where the bench transmits); default `--dmr-freq` |
-| `--ysf-mhz` | the YSF test frequency (the radio's VFO; `test_ysf_tx_off_air` and `test_ysf_tx_position`, and `test_ysf_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
+| `--nxdn-mhz` | the NXDN test frequency (the radio's VFO, or the HIL zone's DMR channel on a radio without one; `test_nxdn_tx_off_air`, `test_nxdn_stored_channel_tx`, and `test_nxdn_rx_from_bench` and `test_nxdn_scan_from_bench`, where the bench transmits); default `--dmr-freq` |
+| `--ysf-mhz` | the YSF test frequency (the radio's VFO, or the HIL zone's DMR channel on a radio without one; `test_ysf_tx_off_air` and `test_ysf_tx_position`, and `test_ysf_rx_from_bench`, where the bench transmits); default `--dmr-freq` |
 | `--noaa-mhz` | a NOAA weather radio station heard at the rig (`test_fm`, receive only; optional tests) |
 | `--vhf-fm-mhz` | a VHF FM frequency the bench transmits on (`test_fm`: receive in the VHF band) |
 | `--aprs-test-mhz` | `test_aprs`'s AFSK frequency: an amateur simplex frequency that is not an APRS one |
@@ -662,6 +662,9 @@ checks reported as not judged when the receiver clips, and the bench modem's tri
   channel). The session puts the VFO in FM and puts its frequency and mode back afterwards; `vfo_session(mode=None)`
   keeps the mode. The VFO's mode, color code, slot and talk target are its own settings and outlive a power cycle,
   so a test that changes them (Copy to VFO does) puts them back itself.
+- A test that sets a digital mode itself (P25, NXDN, YSF) on a frequency uses `with radio.mode_session(hz):`, the VFO
+  as `vfo_session` leaves it, tuned to `hz`. On a radio built without the VFO it selects the HIL zone's DMR channel,
+  where the mode is a temporary change; a frequency other than `--dmr-freq` skips there.
 - A test that needs DMR on a frequency calls `cc, tg, private = radio.dmr_vfo()` (the DMR VFO on `--dmr-freq`,
   `--dmr-cc`, slot 1, talk target `--dmr-tg`; arguments override each) and has the bench call `tg` on `cc`. Never
   `find_channel` for that: a test must not depend on the codeplug. A test about stored channels uses the

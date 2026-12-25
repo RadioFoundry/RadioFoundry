@@ -402,7 +402,6 @@ def check_1011(lines):
 @pytest.mark.radio_tx
 @pytest.mark.bench_service
 @pytest.mark.sdr_rx
-@pytest.mark.needs_switch("VFO")
 @pytest.mark.needs_switch("IMBE")
 def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
     mhz = rig(pytestconfig, "p25-mhz")
@@ -411,15 +410,13 @@ def test_p25_tx_off_air(radio, sdr_bench, pytestconfig):
     p25_can_tx(radio)
     if not sdr_bench.can_fm_rx():
         skip("bench", f"the bench board {sdr_bench.api_rx} has no FM receive")
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
-        L.vfo_set(hz)
-        radio.wait_for(lambda v: v.get("rx_hz") == str(hz), what="VFO tuned")
         if radio.core().get("mode") != "p25":
             L.dmr_fields(mode="p25")
         v = radio.wait_for(lambda x: x.get("mode") == "p25" and x.get("p25.on") == "1", 3.0,
-                           sections=("core", "p25"), what="P25 running on the VFO")
-        assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
+                           sections=("core", "p25"), what="P25 running")
+        assert v.get("tx_hz") == str(hz), f"the radio transmits on {v.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         nac, tg, src = (int(v[f"p25.{k}"]) for k in ("tx_nac", "tx_dst", "unit_id"))
         if src == 0:        # no P25 unit ID set: the radio's DMR ID
@@ -438,16 +435,14 @@ def test_p25_tx_refused_no_codec(radio, pytestconfig):
     p25_ready(radio)
     if p25_view(radio).get("p25v.built") != "0":
         skip("not_built", "built with the P25 voice codec: PTT transmits (test_p25_tx_off_air)")
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
-        L.vfo_set(hz)
-        radio.wait_for(lambda v: v.get("rx_hz") == str(hz), what="VFO tuned")
         if radio.core().get("mode") != "p25":
             L.dmr_fields(mode="p25")
         v = radio.wait_for(lambda x: x.get("mode") == "p25" and x.get("p25.on") == "1", 3.0,
-                           sections=("core", "p25"), what="P25 running on the VFO")
+                           sections=("core", "p25"), what="P25 running")
         # A regression would key: only on the run's P25 frequency, at the lowest power
-        assert v.get("tx_hz") == str(hz), f"the VFO transmits on {v.get('tx_hz')}, not {hz}"
+        assert v.get("tx_hz") == str(hz), f"the radio transmits on {v.get('tx_hz')}, not {hz}"
         radio.lowest_power()
         calls0 = as_int(v.get("p25.tx_calls")) or 0
         deny = None
@@ -598,17 +593,15 @@ def rx_call(radio, sdr_bench, pytestconfig, extra=(), framer=None):
     old = {k: int(v[f"p25.{k}"]) for k in ("rx_nac", "tx_nac", "rx_tgid", "talkaround", "tx_dst", "unit_id")}
     old["unit_call"] = v.get("p25.unit_call") == "1"
     nac = old["rx_nac"] if old["rx_nac"] < 0xF7E else NAC_DEFAULT      # 0xF7E, 0xF7F: any NAC
-    with radio.vfo_session():
+    with radio.mode_session(hz):
         L = radio.link
         try:
-            L.vfo_set(hz)
-            radio.wait_for(lambda x: x.get("rx_hz") == str(hz), what="VFO tuned")
             L.p25_settings_update(rx_tgid=0)
             if radio.core().get("mode") != "p25":
                 L.dmr_fields(mode="p25")
             v0 = radio.wait_for(lambda x: x.get("mode") == "p25" and x.get("p25.on") == "1"
                                 and x.get("p25.rx_tgid") == "0", 3.0, sections=("core", "p25"),
-                                what="P25 running on the VFO")
+                                what="P25 running")
             with tempfile.TemporaryDirectory() as tmp, sdr_bench.lease():
                 if framer is not None:
                     s = RX_PAIRS * 0.36 + 0.2       # RX_PAIRS LDU pairs of 360 ms; the bench counts what went out
@@ -643,7 +636,6 @@ def rx_call(radio, sdr_bench, pytestconfig, extra=(), framer=None):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 def test_p25_rx_from_bench(radio, sdr_bench, pytestconfig):
     p25_ready(radio)
     v0, v1 = rx_call(radio, sdr_bench, pytestconfig)
@@ -670,7 +662,6 @@ def test_p25_rx_from_bench(radio, sdr_bench, pytestconfig):
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 def test_p25_rx_bench_framer(radio, sdr_bench, pytestconfig):
     """test_p25_rx_from_bench with the bench's own P25 framer (its p25 mode, one FDMA carrier) in place of a
     p25tool.py file: the radio must count the frames the bench reports sent (call_frames)"""
@@ -704,7 +695,6 @@ PEAK_MIN = 1000         # decoded speech peaks at thousands (test_dmr_voice.py);
 @pytest.mark.rf
 @pytest.mark.bench_service
 @pytest.mark.bench_modem
-@pytest.mark.needs_switch("VFO")
 @pytest.mark.needs_switch("IMBE")
 def test_p25_rx_speech(radio, sdr_bench, pytestconfig):
     imbe = speech_file(pytestconfig, "--imbe", 11)
