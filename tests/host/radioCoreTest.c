@@ -89,8 +89,26 @@ static void r_init(void) {}
 static radio_mode_t hw_mode;
 // As on the DM-1701: the modem starts only with the board in DMR mode (dm1701_dmr_enter)
 static void r_set_mode(radio_mode_t m) { hw_mode = m; hw.set_mode_calls++; sim.refuse_start = m != RADIO_MODE_DMR; }
+static bool rx_ext_on;
+// board.h's band helpers are compiled here against board_as_declared (the writable board above), so the test reads
+// the table itself: the receive-only extension counts only while rx_ext_on
+static bool rx_band_has(uint32_t hz)
+{
+	uint8_t n = rx_ext_on ? board.band_count : (uint8_t)(board.band_count - board.rx_ext_count);
+	for (uint8_t i = 0; i < n; i++) {
+		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// As every board's: a frequency outside the bands is refused, and the receiver stays where it was
 static bool r_rx(uint32_t hz, radio_bw_t bw, const subtone_t *t)
 {
+	if (!rx_band_has(hz)) {
+		return false;
+	}
 	hw.rx_hz = hz;
 	hw.rx_bw = bw;
 	hw.rx_tone = *t;
@@ -7616,19 +7634,6 @@ static void test_dmr_data_glue(void)
 }
 
 // Receive past the band table: the VFO tunes there only while the extension is on, and it never transmits
-// board.h's band helpers are compiled here against board_as_declared (the writable board above), so the test reads
-// the table itself: the receive-only extension counts only while rx_ext_on
-static bool rx_band_has(uint32_t hz)
-{
-	uint8_t n = rx_ext_on ? board.band_count : (uint8_t)(board.band_count - board.rx_ext_count);
-	for (uint8_t i = 0; i < n; i++) {
-		if (hz >= board.bands[i].lo_hz && hz <= board.bands[i].hi_hz) {
-			return true;
-		}
-	}
-	return false;
-}
-
 static void test_rx_ext(void)
 {
 	setup_codeplug();
@@ -7652,6 +7657,149 @@ static void test_rx_ext(void)
 	req(RREQ_RELOAD, 0);	// what turning it off in Settings does: a VFO left past the table returns to a band
 	run(20);
 	CHECK(sm.view.vfo && rx_band_has(sm.view.ch.rx_hz));
+}
+
+// A channel whose receive frequency is outside the board's bands: the receiver would stay on the last channel, so it is
+// silent whatever that one carries, runs no engine, shows no signal, is no scan stop and never keys, also where its
+// transmit frequency is in band. The next channel works as before
+static void test_rx_off_band(void)
+{
+	setup_codeplug();
+	add(3, "Off FM", 300000000, RADIO_MODE_FM, false, CODEPLUG_POWER_DEFAULT);
+	chans[3].tx_hz = 146520000;	// split: it could transmit
+	start();
+	run(50);
+	CHECK(!sm.view.rx_off_band && hw.rx_hz == 146520000);
+	int tx0 = hw.tx_calls;
+	rx_signal(10, true);		// a station on channel 1, which the receiver keeps hearing
+	poll_for(200);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.channel_number == 3 && sm.view.rx_off_band && hw.rx_hz == 146520000);
+	poll_for(200);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio && !hw.led[LED_GREEN]);
+	CHECK(sm.view.rssi_dbm == RADIO_OFF_BAND_DBM && sm.view.noise == UINT8_MAX);
+	req(RREQ_MONITOR, 1);
+	poll_for(100);
+	CHECK(!hw.audio);
+	req(RREQ_MONITOR, 0);
+	uint8_t sq = sm.view.squelch;
+	sm.view.squelch = 0;		// open: nothing to open onto
+	poll_for(200);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	sm.view.squelch = sq;
+	run(20);
+	CHECK(sm.view.tx_check == TXDENY_UNLOCKED);
+	sm.view.ch.rx_only = true;
+	run(20);
+	CHECK(sm.view.tx_check == TXDENY_UNLOCKED);	// the frequency is the reason, before receive only
+	sm.view.ch.rx_only = false;
+	uint32_t rx_hz = sm.view.ch.rx_hz;
+	sm.view.ch.rx_hz = 0;		// no channel at all isn't one it can't tune
+	run(20);
+	CHECK(sm.view.tx_check == TXDENY_NO_FREQ);
+	sm.view.ch.rx_hz = rx_hz;
+	run(20);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_UNLOCKED && hw.tx_calls == tx0);
+	req(RREQ_PTT, 0);
+	poll_for(50);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	req(RREQ_ZONE_POS, 0);
+	poll_for(200);
+	CHECK(!sm.view.rx_off_band && sm.view.state == RS_RX && hw.audio && sm.view.rssi_dbm == -80);
+	// Never a scan stop, nor one of dual watch's two channels
+	rx_signal(120, true);
+	poll_for(500);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	bool visited = false;
+	for (int i = 0; i < 400; i++) {
+		run(10);
+		poll_for(RADIO_POLL_MS);
+		visited = visited || sm.view.channel_number == 3;
+	}
+	CHECK(!visited);
+	req(RREQ_SCAN, RSCAN_STOP);
+#if CONFIG_DUAL_WATCH
+	const radio_dual_ref_t pair[2] = { { .zone = 0, .pos = 0 }, { .zone = 0, .pos = 2 } };
+	radio_req_dual(pair, 0);
+	run(50);
+	CHECK(sm.view.scan == SCAN_OFF);
+	const ui_dual_ref_t shown[2] = { { .zone = 0, .pos = 0 }, { .zone = 0, .pos = 2 } };
+	CHECK(!ui_svc_dual(shown, 0));	// the screens are told, so they don't show a pair the radio isn't on
+#endif
+#if CONFIG_DMR
+	// DMR: from a DMR channel the call stack stops, so nothing decodes that channel's calls under this one's name
+	chans[3].mode = RADIO_MODE_DMR;
+	chans[3].color_code = 7;
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	CHECK(sm.dmr_running && sim.started && hw.rx_hz == 438500000 && sm.view.dmr.cc != 7);
+	bool rmo = sm.view.dmr.rmo;
+	chans[3].dmo = rmo;		// the other kind of channel than the last one
+	radio_req_t target = { RREQ_DMR_TARGET, 4321, 0 };
+	radio_sm_request(&sm, &target, now);
+	CHECK(sm.view.dmr.target_id == 4321);
+	req(RREQ_ZONE_POS, 2);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.rx_off_band && !sm.dmr_running && !sim.started);
+	CHECK(!sm.view.dmr.active && sm.board_mode == RADIO_MODE_FM && hw.rx_hz == 438500000);
+	CHECK(sm.view.data_deny == TXDENY_UNLOCKED);
+	CHECK(sm.view.dmr.target_id == 9 && sm.view.dmr.ts == 1);	// this channel's own, not the last one's
+	CHECK(sm.view.dmr.cc == 7 && sm.view.dmr.rmo == !rmo && !sm.view.dmr.target_manual);
+	radio_sm_request(&sm, &target, now);
+	req(RREQ_DMR_TS, 2);
+	CHECK(sm.view.dmr.target_id == 4321 && sm.view.dmr.target_manual && sm.view.dmr.ts == 2 && !sm.dmr_running);
+	req(RREQ_DMR_TARGET_CLEAR, 0);
+	CHECK(sm.view.dmr.target_id == 9 && !sm.view.dmr.target_manual);
+	radio_sm_request(&sm, &target, now);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	CHECK(sm.view.dmr.target_manual && sm.view.dmr.hear_all_latch);
+	req(RREQ_ZONE_POS, 0);		// an FM channel: they end with the channel
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !sm.view.dmr.target_manual && !sm.view.dmr.hear_all_latch);
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	CHECK(sm.view.rx_off_band && sm.view.dmr.target_id == 9 && !sm.view.dmr.hear_all_latch);
+	radio_sm_request(&sm, &target, now);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	chans[4].kind = 99;		// a DMR record of a kind the radio doesn't run: no stack there either
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(!sm.view.rx_off_band && !sm.dmr_running && !sm.view.dmr.target_manual && !sm.view.dmr.hear_all_latch);
+	chans[4].kind = CODEPLUG_KIND_NONE;
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+#if CONFIG_DMR_EMERGENCY
+	CHECK(dmr_emergency_start());	// nobody would hear it: failed at once, not shown as sent
+	run(50);
+	CHECK(dmr_emergency_state() == DMR_EMERGENCY_FAILED && hw.tx_calls == tx0);
+	dmr_emergency_cancel();
+	run(20);
+#endif
+	rx_signal(10, true);
+	poll_for(200);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	rx_signal(120, true);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_UNLOCKED && hw.tx_calls == tx0);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 3);
+	run(100);
+	CHECK(!sm.view.rx_off_band && sm.dmr_running && sim.started);
+#endif
+	// A stored channel in the receive range past the bands, which the user then turns off
+	add(3, "Past", 500000000, RADIO_MODE_FM, true, CODEPLUG_POWER_DEFAULT);
+	rx_ext_on = true;
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	CHECK(!sm.view.rx_off_band && hw.rx_hz == 500000000);
+	rx_ext_on = false;
+	req(RREQ_RELOAD, 0);
+	run(50);
+	CHECK(sm.view.channel_number == 3 && sm.view.rx_off_band);
+	setup_codeplug();
 }
 
 // ---- Error paths: the radio refuses to key, a channel without a TX frequency, retuning or scanning while
@@ -8609,6 +8757,30 @@ static void test_p25_monitor(void)
 	CHECK(sm.view.monitor && !hw.audio);
 	req(RREQ_MONITOR, 0);
 	CHECK(!sm.view.monitor);
+}
+
+// Outside the board's bands the engine doesn't run, nor start on a retry: the receiver is still on the last channel
+static void test_p25_off_band(void)
+{
+	setup_codeplug_p25();
+	start();
+	p25_defaults();
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_p25_running() && !sm.view.rx_off_band);
+	chans[3].rx_hz = 300000000;	// its transmit frequency stays in band
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && sm.view.rx_off_band && !radio_p25_running());
+	run(3000);
+	CHECK(!radio_p25_running() && sm.view.state == RS_IDLE && !hw.audio);
+	int tx0 = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_UNLOCKED && hw.tx_calls == tx0);
+	req(RREQ_PTT, 0);
+	chans[3].rx_hz = 446100000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 2);
+	CHECK(radio_p25_running() && !sm.view.rx_off_band);
 }
 
 static void test_p25_rx(void)
@@ -11049,6 +11221,7 @@ static void test_p25(void)
 	test_p25_block_scope();
 #endif
 	test_p25_monitor();
+	test_p25_off_band();
 	test_p25_rx();
 	test_p25_begin_retry();
 	test_p25_stored();
@@ -15346,6 +15519,44 @@ static void test_t3_many_control_shrunk(void)
 	t3_cp_done();
 }
 
+// A control channel outside the board's bands is never hunted, so a system still heard on the last channel's frequency is
+// never taken for it. A system with no other control channel is a channel the radio can't tune to
+static void test_t3_off_band(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 3, 6, "Other");
+	chans[7].rx_hz = 300000000u;
+	for (uint8_t n = 0; n < 2; n++) {
+		uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, CODEPLUG_ENTRY_CONTROL, n + 1, 0 };
+		uint32_t rx = n == 0 ? 300000000u : T3_RX_HZ;
+		for (int i = 0; i < 4; i++) {
+			c[6 + i] = (uint8_t)(rx >> (8 * i));
+			c[10 + i] = (uint8_t)(T3_TX_HZ >> (8 * i));
+		}
+		c[14] = 2;
+		kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + n), c, sizeof(c));
+	}
+	req(RREQ_ZONE, 2);
+	bool off = false;
+	for (unsigned ms = 0; ms < 2000u; ms += 20) {
+		run(20);
+		off = off || sm.view.rx_off_band;
+	}
+	CHECK(!off && radio_t3v.on && radio_t3v.state == T3_HUNT && hw.rx_hz == T3_RX_HZ && sm.dmr_running);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ);
+	// Lost, then found again from the fallback channel: on the TSCC found, not on its record's frequency
+	run(20000);
+	CHECK(radio_t3v.fallback != 0);
+	while (radio_t3v.fallback != 2) {
+		run(20);
+	}
+	t3_site_run(600);
+	CHECK(radio_t3v.fallback == 0 && radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ);
+	CHECK(sm.view.ch.rx_hz == T3_RX_HZ && !sm.view.rx_off_band && sm.view.tx_check == TXDENY_NONE);
+	kv_t3_clear();
+	t3_cp_done();
+}
+
 // A stun on a codeplug system outlasts a restart: kept in the settings with the system's slot and network, lifted by
 // the revive; a stun kept for another network doesn't apply
 static void t3_stun_ahoy(bool revive)
@@ -16278,6 +16489,7 @@ int main(void)
 	test_t3_other_kind();
 	test_t3_fallback();
 	test_t3_many_control();
+	test_t3_off_band();
 	test_t3_many_control_shrunk();
 	test_t3_follow_all();
 	test_t3_learn_syscode();
@@ -16322,6 +16534,7 @@ int main(void)
 	test_soft_volume();
 	test_side_keys();
 	test_rx_ext();
+	test_rx_off_band();
 	test_error_paths();
 	test_ptt_line_stuck();
 	test_hotspot();

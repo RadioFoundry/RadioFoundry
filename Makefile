@@ -479,6 +479,8 @@ LDFLAGS += $(OPT) -flto=auto -flto-partition=one -fdata-sections $(STACK_INFO) $
 ifeq ($(LTO_3P),1)
 CFLAGS_3P += -flto=auto
 endif
+else
+CFLAGS_APP += -DRFOUNDRY_NO_LTO=1
 endif
 # Sections copied into the .bin (one contiguous image from the start of the application)
 BIN_SECTIONS ?= .isr_vector .text .rodata .ARM.extab .ARM .preinit_array .init_array .fini_array .data .ccmdata

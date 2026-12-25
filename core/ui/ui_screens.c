@@ -317,7 +317,7 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 // The monitor opens FM's audio only: on P25, NXDN and YSF the held key just pauses a scan or dual watch
 static bool squelch_held_open(const radio_view_t *v)
 {
-	return v->monitor && v->ch.mode == RADIO_MODE_FM;
+	return v->monitor && v->ch.mode == RADIO_MODE_FM && !v->rx_off_band;
 }
 
 // Status strip (P2): state pill, mode, monitor, lock, unread messages, signal, battery.
@@ -1516,9 +1516,7 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 	case TXDENY_HWOPT: hwopt_needed(&b); break;
 	case TXDENY_REFUSED: sb_str(&b, TR(DENY_WHY_RADIO_REFUSED, "Radio refused to send")); break;
 	case TXDENY_NO_PA_CAL: sb_str(&b, TR(DENY_WHY_POWER_NOT_CALIBRATED, "Power level not calibrated")); break;
-#if CONFIG_SYNTH_LOCK
 	case TXDENY_UNLOCKED: sb_str(&b, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency")); break;
-#endif
 	case TXDENY_BENCH: sb_str(&b, TR(DENY_WHY_AIR_BENCH, "Air bench: PTT off")); break;
 	case TXDENY_AIR_NO_TX: sb_str(&b, TR(DENY_WHY_AIR_NO_TX, "This mode: receive only")); break;
 	case TXDENY_NOT_DMR: sb_str(&b, TR(SHARE_BANNER_TRY_ON_DMR, "Try again on a DMR channel")); break;
@@ -1823,7 +1821,7 @@ static bool dmr_talk_state(const radio_view_t *v, sbuf_t *b, color_t *c)
 		// the channel's repeater role has the modem
 		sb_str(b, d->sfr_cw ? TR(HOME_STATE_SFR_SENDING_ID, "Sending ID") : d->sfr_busy ?
 			TR(HOME_STATE_SFR_REPEATING, "Repeating") : TR(HOME_STATE_SFR_REPEATER, "SFR repeater"));
-	} else if (!d->active && ui_st_dmr_off) {
+	} else if (!d->active && ui_st_dmr_off && !v->rx_off_band) {
 		sb_str(b, TR(HOME_STATE_DMR_MODEM_OFF, "DMR modem off"));
 		*c = ui_col.warn;
 	} else {
@@ -2472,13 +2470,15 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 
 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
 	bool meter = v->state == RS_RX || (v->state == RS_IDLE && squelch_held_open(v));
+	bool cant_tune = v->rx_off_band && v->ch.rx_hz != 0;	// 0: no channel to tune
 #if CONFIG_SYNTH_LOCK
-	if (v->rx_unlocked && v->state != RS_TX && v->state != RS_TX_DENIED) {	// in place of the meter and last call
+	cant_tune = cant_tune || v->rx_unlocked;
+#endif
+	if (cant_tune && v->state != RS_TX && v->state != RS_TX_DENIED) {	// in place of the meter and last call
 		gfx_text_fit(sm, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency"), w, fit, sizeof fit);
 		gfx_text(sm, 0, y + (L->activity_h - sm->h) / 2, fit, ui_col.warn);
 		return;
 	}
-#endif
 	switch (meter ? RS_RX : v->state) {
 	case RS_RX: {
 #if CONFIG_AIR

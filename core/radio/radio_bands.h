@@ -8,6 +8,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "config.h"
+#include "board.h"
+#include "codeplug/codeplug_modes.h"
 #include "radio/radio_am.h"
 #include "radio/radio_bcast.h"
 
@@ -24,6 +26,19 @@ static inline bool radio_listen_band(uint32_t hz)
 #endif
 	(void)hz;
 	return false;
+}
+
+// The receiver can tune to the channel: its receive frequency is in one of the board's bands (radio-features.md 6.2.2).
+// A P25 trunked channel's frequency is its system's, checked where the follower tunes
+static inline bool radio_tunes(const channel_t *ch)
+{
+	return ch->kind == CODEPLUG_KIND_P25_TRUNK || board_in_band(ch->rx_hz, false);
+}
+
+// Dual watch can take the channel: not a trunked one (P25 or Tier III), which follows its system
+static inline bool radio_dual_takes(const channel_t *ch)
+{
+	return !codeplug_kind_trunked(ch->kind) && radio_tunes(ch);
 }
 
 #endif
