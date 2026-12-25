@@ -23,6 +23,7 @@ static adc_pcm_t ring;
 static volatile uint32_t ticks;		// samples taken since the start, dropped ones too
 static uint32_t start_us, rate_hz, dropped_seen;
 static bool rx_on;
+static void (*volatile rx_hook)(void);
 
 // The DMA's buffer of readings (the first half of the board's ring; the ring of samples is the second) and the next
 // reading to take from it
@@ -59,6 +60,9 @@ __attribute__((hot)) void MCU_ADC_STREAM_HANDLER(void)
 {
 	mcu_adc_stream_ack();
 	ticks += sample_tap_average(dma_buf, dma_len, &dma_at, mcu_adc_stream_pos(dma_len), over_n, &ring);
+	if (rx_hook != NULL) {
+		rx_hook();
+	}
 }
 
 // hot: in the GD32F303's fast flash (common.ld). From the slow flash at 64 kHz the handler starved the tasks: the
@@ -259,6 +263,7 @@ void sample_tap_rx_stop(void)
 		mcu_adc_stream_stop();
 		NVIC_DisableIRQ(MCU_ADC_STREAM_IRQn);
 	}
+	rx_hook = NULL;
 	rx_on = false;
 }
 
@@ -388,6 +393,16 @@ bool sample_tap_tx_play(const sample_tap_out_t *o, uint32_t hz, int32_t (*next)(
 	sample_tap_tx_ring(o, NULL, 0);
 	tx_next = next;
 	return tx_go(hz, false);
+}
+
+void sample_tap_rx_hook(void (*hook)(void))
+{
+	rx_hook = hook;
+}
+
+__attribute__((hot)) bool sample_tap_rx_next(int16_t *s)
+{
+	return adc_pcm_read(&ring, s, 1) == 1u;
 }
 
 void sample_tap_tx_stop(void)

@@ -110,9 +110,9 @@
 #define GPIO_LO_B_AM		0x0040u
 // Chip 1 GPIO bit 1: set passes side A's RF chip audio toward the speaker, clear holds it off (measured on a radio)
 #define GPIO_B_A_AUDIO		0x0002u
-// Chip 1 GPIO bit 6: set connects side A's demodulated receive audio to PC0 (ADC channel 10, the receive tap,
-// rxtap_d578uv.c), ahead of the squelch and the speaker gate; clear, PC0 is flat (measured on a radio). Set in receive,
-// cleared while transmitting
+// Chip 1 GPIO bit 6: what PC0 (ADC channel 10, the receive tap, rxtap_d578uv.c) hears, ahead of the squelch and the
+// speaker gate: set, side A's demodulated receive audio; clear, side B's, flat with side B off (both measured on a
+// radio). Set in receive, cleared while transmitting, where crossband repeat sends side B's
 #define GPIO_B_RX_TAP		0x0040u
 
 // Shift register bits (roles inferred)
@@ -1837,6 +1837,11 @@ static void b_setup(void)
 	b_setup_ms = hal_millis();
 }
 
+#if CONFIG_CROSSBAND
+static volatile bool b_relay_on;	// hal_rx2_t.relay: the next FM transmissions carry side B's audio
+#endif
+static bool b_relaying;			// one does: side B stays on through it
+
 // Side A transmits: side B stops until tx_off()
 static void b_pause(void)
 {
@@ -1932,7 +1937,7 @@ static void b_status(rx2_status_t *st)
 {
 	if (b_task != NULL && xTaskGetCurrentTaskHandle() == b_task) {
 		rx2_status_t n = { .up = true, .tuned = b_on, .rssi_dbm = -160, .noise = 127 };
-		if (b_on && !transmitting && !AM_ON) {
+		if (b_on && (!transmitting || b_relaying) && !AM_ON) {
 			// Which side chip 0 is on: the core's dual watch state, read here (not under the bus lock)
 			radio_dual_ref_t ref[2];
 			uint8_t sel = 0, at = 0;
@@ -1964,6 +1969,10 @@ static void b_status(rx2_status_t *st)
 			if (b_open != was) {
 				audio_route();
 			}
+#if CONFIG_CROSSBAND
+			// Shut from the first look that finds noise: d578uv_relay_mute's delay is counted from here
+			d578uv_relay_mute(!b_open || !tone || noise >= open_below + RADIO_SQL_HYST_DB);
+#endif
 			n.rssi_dbm = chip_rssi_dbm(1, s.rssi);
 			n.noise = noise;
 			n.active = b_dmr ? dmr_carrier(1, &s, b_dmr_threshold) : b_open;
@@ -1985,7 +1994,18 @@ static void b_audio_on(bool on)
 	audio_route();
 }
 
+#if CONFIG_CROSSBAND
+static bool b_relay(bool on)
+{
+	b_relay_on = on;
+	return !on || (b_on && !b_dmr && !AM_ON);
+}
+#endif
+
 const hal_rx2_t d578uv_rx2 = {
+#if CONFIG_CROSSBAND
+	.relay = b_relay,
+#endif
 	.tune = b_tune,
 	.stop = b_stop,
 	.status = b_status,
@@ -2553,6 +2573,8 @@ static void mic_gain(int8_t db)
 #endif
 }
 
+static void tx_off(void);
+
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
 #if CONFIG_DMR
@@ -2629,7 +2651,13 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	transmitting = true;
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
 	chips_off();
-	b_pause();
+#if CONFIG_CROSSBAND
+	b_relaying = b_relay_on && mode == RADIO_MODE_FM && b_on && !b_dmr && !AM_ON;
+	if (!b_relaying)
+#endif
+	{
+		b_pause();
+	}
 	a_tx_run(&job);
 #if CONFIG_AIR
 	if (air) {
@@ -2639,7 +2667,13 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	band_bits(hz);
 	chip0_gpio(GPIO_TX_UHF | GPIO_FAN | GPIO_MIC_MUTE,
 		   (hz > UHF_FROM_HZ ? GPIO_TX_UHF : 0) | GPIO_FAN);	// the microphone live, as for DMR
-	chip1_gpio(GPIO_B_RX_TAP, 0);
+	chip1_gpio(GPIO_B_RX_TAP, 0);	// PC0 on side B's audio, which a relay sends
+#if CONFIG_CROSSBAND
+	if (b_relaying && !d578uv_relay_start()) {
+		tx_off();		// nothing to send: not keyed
+		return false;
+	}
+#endif
 	hal_delay_ms(10);
 	mcu_dac_write(0, dac);
 	fm_top = air ? 0u : tx_drive_level(hz, 3u);
@@ -2789,7 +2823,7 @@ static void line_in(void)
 }
 #endif
 
-#if CONFIG_APRS
+#if CONFIG_APRS || CONFIG_CROSSBAND
 bool d578uv_line_in(bool on)
 {
 	if (!on) {
@@ -2867,6 +2901,12 @@ static void tx_off(void)
 	}
 #endif
 	pa_off();
+#if CONFIG_CROSSBAND
+	if (b_relaying) {
+		b_relaying = false;
+		d578uv_relay_stop();
+	}
+#endif
 	if (aux != AUX_NONE) {
 		mic_again();	// the chip's voice path for the next key-up, and the tone generator off
 	}

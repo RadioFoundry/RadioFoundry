@@ -94,7 +94,7 @@ msgctxt "ABOUT_VALUE_HWOPT_UNSET"
 msgid "not set"
 msgstr "未设置"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "关"
@@ -1014,7 +1014,7 @@ msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "USB NMEA"
 
-#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c core/ui/ui_bt.c core/ui/ui_dual.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ON"
 msgid "On"
 msgstr "开"
@@ -1635,6 +1635,21 @@ msgid "A: VFO"
 msgstr "A：VFO"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_XBAND_TONES"
+msgid "Tones only"
+msgstr "仅亚音"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_XBAND_NEEDS"
+msgid "Needs A and B in FM on two bands"
+msgstr "A和B须为不同频段的FM"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_TOAST_ID_NEEDS_CALL"
+msgid "Set the radio name to your callsign"
+msgstr "请把电台名称设为呼号"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_ROW_TALK_ON_B"
 msgid "Talk on B"
 msgstr "在 B 通话"
@@ -1670,9 +1685,24 @@ msgid "Stop, stay on A"
 msgstr "停止，留在 A"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_ROW_XBAND"
+msgid "Crossband"
+msgstr "双段中继"
+
+#: core/ui/ui_dual.c
+msgctxt "DUAL_ROW_XBAND_ID"
+msgid "Callsign ID"
+msgstr "呼号ID"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_TITLE"
 msgid "Dual Watch"
 msgstr "双守候"
+
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "HINT_1_7_PICK_BACK"
+msgid "1-7 pick  Back"
+msgstr "1-7 选  返回"
 
 #: core/ui/ui_dual.c core/ui/ui_menus.c
 msgctxt "HINT_1_5_PICK_BACK"
@@ -3823,11 +3853,6 @@ msgstr "已锁定 "
 msgctxt "ROAM_TOAST_ROAMING_AGAIN"
 msgid "Roaming again"
 msgstr "恢复漫游"
-
-#: core/ui/ui_menus.c
-msgctxt "HINT_1_7_PICK_BACK"
-msgid "1-7 pick  Back"
-msgstr "1-7 选  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_VALUE_ASK"
@@ -6053,6 +6078,16 @@ msgstr "收到 "
 msgctxt "DUAL_STATE_BUSY"
 msgid "Busy"
 msgstr "忙"
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_STATE_ID_ON"
+msgid "ID on "
+msgstr "ID "
+
+#: core/ui/ui_screens.c
+msgctxt "DUAL_STATE_RELAYING_ON"
+msgid "RELAYING on "
+msgstr "转发 "
 
 #: core/ui/ui_screens.c
 msgctxt "DUAL_STATE_SENDING_ON"

@@ -15,6 +15,9 @@
 
 #if D578UV_PB9
 #include "audio/sample_tap/sample_tap.h"
+#if CONFIG_CROSSBAND
+#include "audio/relay_dsp/relay_dsp.h"
+#endif
 #if CONFIG_APRS
 #include "aprs/afsk.h"
 #endif
@@ -88,8 +91,15 @@ void d578uv_tone_start(uint16_t hz, bool on)
 
 // Plain register writes (d578uv_rf_safe calls it): the sample tap's transmit stopped, PB9 back to analog between
 // tones
+#if CONFIG_CROSSBAND
+static void relay_out_stop(void);
+#endif
+
 void d578uv_tone_stop(void)
 {
+#if CONFIG_CROSSBAND
+	relay_out_stop();
+#endif
 	sample_tap_tx_stop();
 	if (!mcu_tim_clocked(PWM_TIM_N)) {
 		return;
@@ -146,6 +156,105 @@ void d578uv_afsk_tx_stop(void)
 {
 	d578uv_tone_stop();
 	d578uv_line_in(false);
+}
+#endif
+
+#if CONFIG_CROSSBAND
+// --- Crossband repeat's audio (hal_rx2_t.relay). PC0 carries side B's receive audio while chip 1's output bit 6 is
+// clear. The ADC stream samples it at 24 kHz; each half of its buffer, 32 samples every 1.3 ms, goes through relay_dsp and
+// into a ring of duties, which the DMA plays on PB9, a duty at each overflow of the sample timer. Both timers count the
+// core clock, so the writer stays as far ahead of the DMA as it started, and an interrupt that comes 2 ms late costs
+// no sample. About 6 KB of RAM ---
+#define RELAY_RING		512u	// the ADC's readings and samples
+#define RELAY_BLOCK		32u	// samples in half of the readings (sample_tap.h: a quarter of the ring, four readings each)
+#define RELAY_OUT		256u	// duties, 10.7 ms
+#define RELAY_LEAD		(3u * RELAY_BLOCK)	// the writer ahead of the DMA at the start
+// The most it sends, in duty steps, as APRS's tones: about 3.3 kHz of deviation on a WX4818N, 2.75 kHz on a QA4818N
+#define RELAY_PEAK_WX		76
+#define RELAY_PEAK_QA		125
+#define RELAY_TIM_N		6u
+#define RELAY_TIMER		MCU_TIM(RELAY_TIM_N)
+static uint16_t relay_ring[RELAY_RING];
+static uint32_t relay_out[RELAY_OUT];
+static int16_t relay_line[RELAY_DSP_DELAY];
+static relay_dsp_t relay_d;
+static uint16_t relay_wr;
+static volatile bool relay_muted, relay_on;
+
+void d578uv_relay_mute(bool mute)
+{
+	relay_muted = mute;
+}
+
+__attribute__((hot)) static void relay_block(void)
+{
+	int16_t s;
+	bool open = !relay_muted;
+	uint16_t pos = (uint16_t)((RELAY_OUT - mcu_word_stream_left()) & (RELAY_OUT - 1u));
+	uint16_t lead = (uint16_t)((relay_wr - pos) & (RELAY_OUT - 1u));
+
+	if (lead < 8u || lead > RELAY_LEAD + 2u * RELAY_BLOCK) {	// this came over 2 ms late: back to the usual distance
+		relay_wr = (uint16_t)((pos + RELAY_LEAD - RELAY_BLOCK) & (RELAY_OUT - 1u));
+	}
+	while (sample_tap_rx_next(&s)) {
+		int32_t v = relay_dsp_step(&relay_d, s, open);
+		relay_out[relay_wr] = (uint32_t)((int32_t)(PWM_PERIOD / 2u) + ((v + 128) >> 8));
+		relay_wr = (uint16_t)((relay_wr + 1u) & (RELAY_OUT - 1u));
+	}
+}
+
+// Plain register writes, as d578uv_tone_stop
+static void relay_out_stop(void)
+{
+	if (!relay_on) {
+		return;
+	}
+	relay_on = false;
+	mcu_word_stream_stop();
+	MCU_TIM_DIER(RELAY_TIMER) = 0;
+	MCU_TIM_CR1(RELAY_TIMER) = 0;
+	MCU_TIM_SR(RELAY_TIMER) = 0;
+}
+
+bool d578uv_relay_start(void)
+{
+	if (relay_on || sample_tap_rx_running() || sample_tap_tx_running() || !d578uv_line_in(true)) {
+		return false;
+	}
+#if D578UV_RF_WX
+	int16_t peak = d578uv_a_wx() ? RELAY_PEAK_WX : RELAY_PEAK_QA;
+#else
+	int16_t peak = RELAY_PEAK_QA;
+#endif
+	relay_dsp_init(&relay_d, relay_line, (int16_t)(peak * (int16_t)256));
+	for (uint16_t i = 0; i < RELAY_OUT; i++) {
+		relay_out[i] = PWM_PERIOD / 2u;
+	}
+	relay_wr = RELAY_LEAD;
+	pwm_start();
+	mcu_tim_clock_on(RELAY_TIM_N);
+	NVIC_DisableIRQ(MCU_TIM6_IRQn);
+	MCU_TIM_CR1(RELAY_TIMER) = MCU_TIM_CR1_URS;
+	MCU_TIM_PSC(RELAY_TIMER) = 0;
+	MCU_TIM_ARR(RELAY_TIMER) = SystemCoreClock / RELAY_DSP_HZ - 1u;
+	MCU_TIM_EGR(RELAY_TIMER) = MCU_TIM_EGR_UG;
+	MCU_TIM_SR(RELAY_TIMER) = 0;
+	MCU_TIM_DIER(RELAY_TIMER) = MCU_TIM_DIER_OVF_DMA;
+	relay_on = true;
+	mcu_word_stream_start(&MCU_TIM_CCR4(PWM_TIMER), relay_out, RELAY_OUT);
+	sample_tap_rx_hook(relay_block);
+	if (!sample_tap_rx_start(ADC_RX_AUDIO, RELAY_DSP_HZ, relay_ring, RELAY_RING)) {
+		d578uv_relay_stop();
+		return false;
+	}
+	MCU_TIM_CR1(RELAY_TIMER) |= MCU_TIM_CR1_CEN;
+	return true;
+}
+
+void d578uv_relay_stop(void)
+{
+	sample_tap_rx_stop();
+	d578uv_tone_stop();
 }
 #endif
 

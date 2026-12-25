@@ -1292,9 +1292,52 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 
 // ======================= Dual watch actions (# on Home while it runs) =======================
 
-enum { DA_SELECT, DA_CHANGE_A, DA_CHANGE_B, DA_CALLER, DA_STOP, DA_COUNT };
+enum { DA_SELECT, DA_CHANGE_A, DA_CHANGE_B, DA_CALLER, DA_STOP, DA_XBAND, DA_XBAND_ID, DA_COUNT };
 
-static uint16_t actions_count(void) { return DA_COUNT; }
+// Crossband repeat and its callsign ID are the last rows, on a radio that can
+static uint16_t actions_count(void) { return CONFIG_CROSSBAND && ui_svc_xband_can() ? DA_COUNT : DA_XBAND; }
+
+#if CONFIG_CROSSBAND
+static const char *xband_word(uint8_t mode)
+{
+	return mode == RADIO_XBAND_TONES ? TR(DUAL_VALUE_XBAND_TONES, "Tones only") : mode ? TR(VALUE_ON, "On") :
+		TR(VALUE_OFF, "Off");
+}
+
+// Off, on, tones only, off. It needs a channel on each side of 300 MHz, both FM (radio_sm.c xband_can)
+static void xband_next(void)
+{
+	const ui_dual_pane_t *p = dual()->pane;
+	uint8_t mode = (uint8_t)((ui_view()->xband_on + 1u) % RADIO_XBAND_MODES);
+
+	if (mode != RADIO_XBAND_OFF && (p[0].mode != RADIO_MODE_FM || p[1].mode != RADIO_MODE_FM ||
+	    (p[0].rx_hz < 300000000u) == (p[1].rx_hz < 300000000u))) {
+		ui_toast(TR(DUAL_TOAST_XBAND_NEEDS, "Needs A and B in FM on two bands"));
+		return;
+	}
+	ui_svc_xband(mode);
+}
+
+// The callsign ID's interval: off, 5, 10, 15, 30 min, off (radio_cwid_interval_ms)
+static const uint8_t xband_id_min[] = { 0, 5, 10, 15, 30 };
+
+static uint8_t xband_id_code(void)
+{
+	int32_t v = ui_svc_setting_get(UI_SET_SFR_CWID);
+	return v > 0 && v < (int32_t)sizeof xband_id_min ? (uint8_t)v : 0;
+}
+
+static void xband_id_next(void)
+{
+	if (xband_id_code() == 0 && !ui_svc_xband_id_ok()) {
+		ui_toast(TR(DUAL_TOAST_ID_NEEDS_CALL, "Set the radio name to your callsign"));
+		return;
+	}
+	int32_t code = (xband_id_code() + 1) % (int32_t)sizeof xband_id_min;
+	if (ui_svc_setting_set(UI_SET_SFR_CWID, code))
+		ui_svc_apply(UI_SET_SFR_CWID, code);	// the radio core takes and stores it
+}
+#endif
 
 // The last caller and how long ago: "Joe Smith TG 91 10s ago", "Joe Smith 10s ago", then the caller alone
 static void caller_age(sbuf_t *b, const char *caller, uint32_t ms)
@@ -1365,6 +1408,21 @@ static void actions_item(uint16_t i, ui_item_t *it)
 		sb_str(&b, d->sel ? TR(DUAL_ROW_STOP_ON_B, "Stop, stay on B") :
 			TR(DUAL_ROW_STOP_ON_A, "Stop, stay on A"));
 		break;
+#if CONFIG_CROSSBAND
+	case DA_XBAND:
+		sb_str(&b, TR(DUAL_ROW_XBAND, "Crossband"));
+		sb_str(&vb, xband_word(ui_view()->xband_on));
+		break;
+	case DA_XBAND_ID:
+		sb_str(&b, TR(DUAL_ROW_XBAND_ID, "Callsign ID"));
+		if (xband_id_code() == 0) {
+			sb_str(&vb, TR(VALUE_OFF, "Off"));
+		} else {
+			sb_u32(&vb, xband_id_min[xband_id_code()], 1);
+			sb_str(&vb, " min");
+		}
+		break;
+#endif
 	}
 }
 
@@ -1387,12 +1445,24 @@ static void actions_select(uint16_t i, bool hold)
 		ui_go_home();
 		ui_dual_stop();
 		break;
+#if CONFIG_CROSSBAND
+	case DA_XBAND:
+		xband_next();
+		break;
+	case DA_XBAND_ID:
+		xband_id_next();
+		break;
+#endif
 	}
 }
 
 const ui_scr_def_t ui_dual_screen = {
 	.name = "dual", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(DUAL_TITLE, "Dual Watch"),
+#if CONFIG_CROSSBAND
+	.hint = TRN(HINT_1_7_PICK_BACK, "1-7 pick  Back"),
+#else
 	.hint = TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back"),
+#endif
 	.count = actions_count, .item = actions_item, .select = actions_select,
 };
 

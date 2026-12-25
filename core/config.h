@@ -253,6 +253,9 @@
 #ifndef CONFIG_DUAL_WATCH
 #define CONFIG_DUAL_WATCH		CONFIG_SCAN
 #endif
+#ifndef CONFIG_CROSSBAND
+#define CONFIG_CROSSBAND		0
+#endif
 #ifndef CONFIG_KEY_ASSIGN
 #define CONFIG_KEY_ASSIGN		1
 #endif

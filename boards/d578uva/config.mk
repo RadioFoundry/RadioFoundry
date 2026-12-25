@@ -36,6 +36,7 @@ CONFIG_NAND_STORAGE ?= y
 # so a radio without the module (not every model has it) only shows it absent
 CONFIG_BT ?= y
 CONFIG_SATELLITE_TLE ?= n	# RAM: about 1.2 KB, and this build is about 0.9 KB short with APRS receive on
+CONFIG_CROSSBAND ?= n	# RAM: about 6.5 KB, and it fits beside the default features with 3 KB left
 CONFIG_SIG_TONES ?= n	# RAM: about 0.7 KB, which P25 and NXDN take here
 # Air band AM and broadcast FM receive run on the KTMicro receiver on PB6/PB7, AM behind side B's chips.
 # APRS receive samples the receive audio on PC0 (boards/d578uv/afsk_d578uv.c)
@@ -50,7 +51,7 @@ BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # bench tool; about 330 bytes); mDNS (about 430 bytes, which the maximal set's P25 and NXDN take); and PPP, which
 # stands in for the USB network adapter on radios without one; the Bluetooth host link (off by default; about 2.9 KB)
 MAXIMAL_SKIP := NET_PPP NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS SATELLITE_TLE \
-	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS BT_HOSTLINK
+	SNMP P25_TRUNK P25_PHASE2 SIG_TONES VOICE_CAPTURE MDNS BT_HOSTLINK CROSSBAND
 # (they follow the USB network, the IP gateway, the debug link and beeps by default, so the maximal configuration
 # turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n CONFIG_MDNS=n

@@ -114,6 +114,9 @@ checks a call on each, one ending (the other is then the one heard, and the ende
 
 <img src="screens/240x320/home_dual_two_rx.png" width="200" alt="Two receivers: a call on each">
 
+While crossband repeat is on, the status strip says **XBAND** in place of DUAL, as the radio then transmits by itself.
+During a relay the activity line says "RELAYING on A", during its callsign "ID on A".
+
 ### 3.2 Per display class
 
 The layout picks the richest set of rows that fits, never a smaller font for a row than the normal Home uses for it,
@@ -141,7 +144,7 @@ Every screen in every class is in the gallery (`docs/ux/screens/*/home_dual*.png
 | Up / Down set to Talk target (Settings › Keys) | On a selected DMR channel, the next talk target as on the single Home: its default talkgroup, then its listen list ("Talking to ..."). Nothing to step through, the VFO or another mode: the channel steps as above. The knob still steps the channel |
 | Home zone key | The selected channel goes to the first zone, the same way |
 | **Monitor** (held) | The receiver goes to the selected channel. Except on DMR, the watch waits while the key is held. On FM the squelch is open meanwhile; on P25, NXDN and YSF nothing else changes. On a DMR channel a press is digital monitor, as without dual watch |
-| **#** | Dual watch actions: **1** Talk on B (or A), **2** Change A, **3** Change B, **4** Caller (the last caller and how long ago; OK opens their actions; dim until a call was heard), **5** Stop, stay on A (or B). Change A and B open the picker |
+| **#** | Dual watch actions: **1** Talk on B (or A), **2** Change A, **3** Change B, **4** Caller (the last caller and how long ago; OK opens their actions; dim until a call was heard), **5** Stop, stay on A (or B). With crossband repeat built in (`CONFIG_CROSSBAND`) on a radio that can: **6** Crossband, each press the next of Off, On and Tones only, and **7** Callsign ID, Off, 5, 10, 15 or 30 min. Change A and B open the picker |
 | **\*** | Quick settings of the selected channel |
 | **VFO** key | The selected channel becomes its own VFO ("A: VFO"); again, back to the channel it was ("Back to channels"). Each channel has its own VFO: with the other channel on one, this one gets the second |
 | Copy to VFO | The selected channel is copied into its own VFO, which becomes the selected channel. With the other channel on a VFO, the copy goes to the second; the other's frequency doesn't change |

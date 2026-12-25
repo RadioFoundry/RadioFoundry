@@ -36,6 +36,7 @@ BOARD_NOT_WRITTEN += VOX	# no hal_power_t.mic_level hook yet
 BOARD_NOT_WRITTEN += BT_HOSTLINK	# no Bluetooth serial link is given as the host link's second port
 BOARD_NOT_WRITTEN += BT_AUDIO	# no hands-free audio path is switched to a Bluetooth module
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
+BOARD_UNSUPPORTED += CROSSBAND	# one receiver: it can't hear one channel while it transmits on the other
 # Bench knobs, both on the classic RF section: DM32_DMR_AF_RX_GAIN (radio_dm32.c: the modem's AF receive gain, RF_MODE
 # bits 23:16, 0-255) and DM32_DMR_AF_LEVEL (the FD6818's AF level into the modem in DMR, 0x48 bits 3:0, 0-15; the
 # driver's FD6818_DMR_AF_LEVEL). A value out of range stops the build

@@ -243,6 +243,11 @@ spec = "docs/spec/radio-features.md"
 switch = "DUAL_WATCH"
 spec = "docs/spec/radio-features.md"
 
+[feature.crossband]
+switch = "CROSSBAND"
+spec = "docs/spec/radio-features.md"
+source = ["core/radio/xband.c", "core/radio/xband.h", "core/radio/radio_sm.c", "drivers/audio/relay_dsp/relay_dsp.c"]
+
 [feature.beep]
 switch = "BEEP"
 spec = "docs/spec/radio-features.md"

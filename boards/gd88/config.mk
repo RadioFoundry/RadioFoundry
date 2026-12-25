@@ -34,6 +34,7 @@ MAXIMAL_SKIP := LANG_ES LANG_DEFAULT_ES LANG_FR LANG_DEFAULT_FR LANG_PT LANG_DEF
 # platform's (no USB data port)
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# the per-burst TX path has no continuous base-station outbound yet (above)
 BOARD_NOT_WRITTEN += AM_RX	# the air band isn't wired yet (board.radio->rx_am)
+BOARD_NOT_WRITTEN += CROSSBAND	# the second SoC receives on its own: its audio has no route into this one's transmitter yet
 # DMR needs the codec merged for voice, so FM stays the one mode every configuration needs
 BOARD_REQUIRED := FM
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio

@@ -75,6 +75,10 @@ void at32_adc_stream_start(uint8_t ch, uint32_t hz, uint16_t *buf, uint16_t len)
 void at32_adc_stream_stop(void);
 uint16_t at32_adc_stream_left(void);	// readings until the DMA wraps
 void at32_adc_stream_ack(void);
+// The output stream (out_stream.c): each overflow of TMR6 moves the next of len words of buf, circular, to reg by DMA
+void at32_out_stream_start(volatile uint32_t *reg, const uint32_t *buf, uint16_t len);
+void at32_out_stream_stop(void);
+uint16_t at32_out_stream_left(void);	// words until the DMA wraps
 
 // DAC (dac.c): channel 0 (DAC1) on PA4, 1 (DAC2) on PA5. Init makes the pin analog and starts the channel at 0; write
 // takes 12 bits

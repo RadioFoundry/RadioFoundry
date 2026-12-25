@@ -99,9 +99,6 @@ bool d578uv_air_keyed(void);
 #if CONFIG_APRS
 // APRS: the tones sent on PB9 (tone_d578uv.c), received on PC0 with CONFIG_APRS_RX (afsk_d578uv.c)
 extern const hal_afsk_t d578uv_afsk;
-// The RF chip's audio input for PB9 with the microphone muted (on: only while keyed in FM), or the microphone again
-// (radio_d578uv.c)
-bool d578uv_line_in(bool on);
 // hal_afsk.h's transmit calls (tone_d578uv.c)
 bool d578uv_afsk_tx_start(const uint8_t *tones, uint16_t nbits, uint16_t baud, uint16_t mark_hz, uint16_t space_hz,
 			  uint8_t level);
@@ -170,6 +167,18 @@ void d578uv_tone_start(uint16_t hz, bool on);
 #if D578UV_PB9
 // PB9's audio off: DTMF, the tones, and the sample tap's AFSK; plain register writes (d578uv_rf_safe)
 void d578uv_tone_stop(void);
+#if CONFIG_APRS || CONFIG_CROSSBAND
+// The RF chip's audio input for PB9 with the microphone muted (on: only while keyed in FM), or the microphone again
+// (radio_d578uv.c)
+bool d578uv_line_in(bool on);
+#endif
+#if CONFIG_CROSSBAND
+// Crossband repeat (hal_rx2_t.relay; tone_d578uv.c): side B's audio from PC0 to the transmitter, once keyed in FM. False
+// when the receive tap or the tones are in use. mute: side B's squelch is shut, nothing is sent
+bool d578uv_relay_start(void);
+void d578uv_relay_stop(void);
+void d578uv_relay_mute(bool mute);
+#endif
 #endif
 #if CONFIG_APRS && D578UV_RF_WX
 bool d578uv_a_wx(void);		// side A's transceiver is a WX4818N (radio_d578uv.c)

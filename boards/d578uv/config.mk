@@ -65,4 +65,5 @@ BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
 BOARD_NOT_WRITTEN += SFR	# needs the voice frames on the MCU (above)
 BOARD_NOT_WRITTEN += NET_USRP	# needs an audio tap (PCM both ways): the voice stays in the baseband, only receive audio reaches the MCU
+BOARD_NOT_WRITTEN += CROSSBAND	# the relay's audio output (mcu_io.h's word stream) is written for the AT32 builds only
 BOARD_REQUIRED := FM

@@ -68,6 +68,10 @@ APRS, P25, NXDN and YSF transmit on its RF chips."""
 release = "testing"
 
 [ci]
+# Crossband repeat is off by default for its RAM: built so it keeps linking and its tasks keep fitting
+extra = [
+	{ name = "crossband", make = ["CONFIG_CROSSBAND=y"] },
+]
 # the most static RAM the default build may use (docs/dev/ram.md)
 ram_static = 121344
 

@@ -530,6 +530,15 @@ typedef struct {
 	uint8_t scan_skipped;	// nuisance-deleted stops
 	uint16_t scan_probes;	// this scan: stops probed (a carrier at the end of the dwell)
 	uint16_t scan_synced;	// ... stops where sync was heard (DMR: bursts with the channel's color code)
+#if CONFIG_CROSSBAND
+	uint8_t xband;		// crossband repeat: xband_state_t, 0 off (or not possible now)
+	uint8_t xband_on;	// ... asked for, radio_xband_mode_t
+	uint8_t xband_src;	// ... the channel relayed, 0 A, 1 B
+	uint8_t xband_end;	// ... why the last relay ended, xband_end_t
+	uint16_t xband_count;	// ... relays since it was switched on
+	bool xband_id;		// ... the callsign is being keyed
+	uint16_t xband_ids;	// ... callsigns sent since then
+#endif
 	bool rx2;		// dual watch hears both channels at once: the second receiver has the one not selected
 	uint8_t dual_busy;	// dual watch on one receiver: bit i, channel i had a call (FM: a carrier) when the receiver last
 				// looked at it during the wait after a call on the other (shown, not played)
@@ -780,6 +789,16 @@ void radio_req_dmr_color_code(uint8_t cc);	// 0..15
 // The VFO's SFR role (CONFIG_SFR, docs/spec/sfr.md 4): a as a codeplug channel's SFR byte A, role bits 0 = none; the
 // outbound color code is the VFO's own. Saved with the VFO; refused outside it, while transmitting and in hotspot mode
 void radio_req_vfo_sfr(uint8_t a);
+// Crossband repeat (CONFIG_CROSSBAND), RAM only: off at power-on, and when dual watch ends
+typedef enum {
+	RADIO_XBAND_OFF,
+	RADIO_XBAND_ON,
+	RADIO_XBAND_TONES,	// only from a channel with an RX tone (CTCSS or DCS): stray signals key nothing
+	RADIO_XBAND_MODES
+} radio_xband_mode_t;
+void radio_req_xband(uint8_t mode);
+// Whether the radio name holds a callsign its ID can send (radio_cwid_callsign)
+bool radio_xband_id_ok(void);
 // Hear all latched on (every talkgroup on our slot, as while MONITOR is held) until off or the channel changes
 void radio_req_dmr_hear_all(bool on);
 // The talk target focused in a list (the UI calls it on every focus change; id 0 = none). A PTT press while one is
