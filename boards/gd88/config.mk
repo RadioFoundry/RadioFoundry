@@ -27,8 +27,11 @@ MCU_DEFS += -DGD88_TX=1
 # The RDA5807-class broadcast tuner (CAP_BCAST_FM, I2C 0x11 on PTA7 / PTA8); the air band isn't wired yet
 CONFIG_BCAST_FM ?= y
 CONFIG_AM_RX ?= n
-# Left out of tools/ci.sh's maximal configuration: the radio languages, so that the maximal build fits the app region
-MAXIMAL_SKIP := LANG_ES LANG_DEFAULT_ES LANG_FR LANG_DEFAULT_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH
+# Left out of tools/ci.sh's maximal configuration: the radio languages, so that the maximal build fits the app region,
+# and D-STAR (about 25 KB), which is 7.9 KB over with them all out; SNMP and the USRP bridge free 6.5 KB here, not
+# enough. D-STAR fits beside the default features
+MAXIMAL_SKIP := LANG_ES LANG_DEFAULT_ES LANG_FR LANG_DEFAULT_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH \
+	DSTAR
 # Off by default (docs/build-config.md, "Unsupported, not written, unconfirmed"), one switch a line with the reason.
 # The hardware has each of these; the code for it on this radio isn't written yet. USB and USB_NETWORK are the
 # platform's (no USB data port)
