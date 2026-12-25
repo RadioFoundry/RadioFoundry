@@ -71,6 +71,10 @@ FM, DMR voice, text messages and positions, P25 and NXDN voice, dual watch, GPS 
 Open: air band AM on a radio with the KTMicro receiver. The AT32 radios take the d578uva beta build."""
 release = "testing"
 
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 93696
+
 # The vendor bootloader (0x08000000..0x08005FFF) is never written; the image goes to 0x08006000 through the factory
 # update mode
 [flash]
@@ -119,3 +123,4 @@ lens = [20, 20]
 beep_lead_pops = { value = 1, reason = "the speaker amplifier pops as PA7 turns it on, in the beep's silent lead, 20-25 dB over the room; the level device's setting and the gate's order don't change it" }
 beep_dropouts = { value = 1, reason = "the TX-deny beep's 300 Hz tone drops 20 dB for a few ms now and then, by microphone; a known issue" }
 dmr_tx_ramp_ms = { value = 1.75, reason = "the PA's key-down ramp measures 1.58-1.69 ms on the SDR bench: over the 1.5 ms of the ETSI power mask; the baseband's manuals offer no ramp setting" }
+dmr_bad_lc_joins = { value = 0, reason = "the DMR chip reports no late entry when every embedded LC fails its checksum: only the terminator comes; modem-sct.md 6" }

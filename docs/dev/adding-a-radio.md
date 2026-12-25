@@ -16,8 +16,8 @@ reuse.
 ## The files
 
 A board's files list only how it differs from its platform. The platform's defaults are in `platform/<p>/`:
-`platform.mk` (compiler, part defines, HAL modules), `config.mk` (feature defaults), `common.ld` (the sections) and
-`FreeRTOSConfig.h`. Glue that every radio with the same part on that SoC shares is in a subdirectory the board lists
+`platform.mk` (compiler, part defines, HAL modules), `config.mk` (feature defaults), `common.ld` (the sections, with
+`INCLUDE fota_app_hdr.ld` after the vector table for the FOTA app header) and `FreeRTOSConfig.h`. Glue that every radio with the same part on that SoC shares is in a subdirectory the board lists
 in `BOARD_DIRS`. The board then keeps only its wiring and what its chips leave to it.
 
 | Subdirectory | For |
@@ -35,7 +35,6 @@ The board's own files:
 | `boards/<b>/board.toml` | The board registry entry: identity, status, flashing, codec route, the site's data. `tools/boards.py check` validates it against `board.mk`, the linker script and `board_t`. Every key is in [The board registry](board-registry.md). Copy a neighbor on the same platform |
 | `boards/<b>/config.mk` | Feature defaults where this radio differs from `platform/<p>/config.mk`, with `?=` (for example `CONFIG_USB ?= n` on a radio without USB), each with the reason. Also `BOARD_UNSUPPORTED` (switches its hardware can't do, one a line with the reason: `BOARD_UNSUPPORTED += AM_RX  # no air band receiver`), `BOARD_NOT_WRITTEN` (the same form: the hardware can, the driver or glue isn't written yet, with `CONFIG_X ?= n`; ci.sh's maximal build leaves both lists off, [the rule](../build-config.md#unsupported-not-written-unconfirmed)), `BOARD_REQUIRED` (switches it can't build without; ci.sh skips their `no-` build) and `MAXIMAL_VARS` (make variables for that build, e.g. `LTO=1`) |
 | `boards/<b>/memory.ld` | The memory map: the codec symbols, then `MEMORY` (the application's `FLASH` region from `__app_start`, which the Makefile defines from `APP_BASE`, and the RAM regions), then `INCLUDE common.ld`, the platform's sections. Keep the region's end below the codec. Keep the application out of every flash sector the codec touches (not only the codec bytes), so rfoundry can update the firmware without erasing the codec. The flashing tools read the region and the codec symbols from it, and derive the erasable sectors and the protected range ([release.md](release.md#sector-maps)) |
-| `boards/<b>/freertos_board.h` | Optional: RTOS settings that differ from `platform/<p>/FreeRTOSConfig.h` (the heap size, for example), read before its defaults |
 | `boards/<b>/board.c` | The `board_t` descriptor, the key map, bands, power level names |
 | `boards/<b>/pins.h`, `<b>.h` | Pin assignments and the board's private declarations. The registry reads the pins the flash stub uses from `pins.h` (`[flash.stub]` in [The board registry](board-registry.md#boardtoml)) |
 | `boards/<b>/*_<b>.c` | One file per interface: radio, DMR, audio, vocoder, display, input, flash, power, calibration, diagnostics, USB |
@@ -71,7 +70,7 @@ Look at the boards on your platform for a model (`tools/boards.py list --platfor
 | `power_bands`, `power_band_count` | Optional: the labels per band, where a level gives a different power on each band (a top level of 45 W on one band, 50 W on the other). Same `power_count` on every band; a frequency in no entry uses `power_names` |
 | `display`, `input`, `keymap`, `keymap_len` | Display and key interfaces, and the key map (below) |
 | `radio`, `dmr`, `audio`, `vocoder` | RF chip, DMR modem (NULL on an FM-only radio), audio path, codec hosting |
-| `power`, `flash` | Battery and power switch, external flash |
+| `power`, `flash` | Battery, external flash, and the power switch: `switch_off` is its level now with no filtering, and `BOARD_POWER_BUTTON := y` in `board.mk` says a held button instead of a knob ([radio-features.md](../spec/radio-features.md) 5.5) |
 | `host_port`, `cps`, `netif` | The link to a computer (NULL if none), CPS and USB network hooks |
 | `system`, `diag_line`, `diag_reset` | Optional: chip identity and reboot modes, a diagnostics page |
 | `variant_mismatch` | Optional: true when a marker the board reads suggests another hardware version than the image's build option. A warning only: the diagnostics page shows a line, the debug link `board.variant_mismatch=1`, and the radio still transmits. Use for a marker not yet confirmed on every radio |
@@ -202,7 +201,8 @@ A bring-up page under [docs/testing/](../testing/README.md) is this list made co
 What the docs claim for a radio comes from its records, so each step above ends with a recorded run.
 
 1. Add `boards/<b>/board.toml` with `[status] level = "bring-up"` and a `summary`. A new radio has no `[docs]`
-   table ([board registry](board-registry.md#docs)), so the README shows its name without a link.
+   table ([board registry](board-registry.md#docs)), so the README shows its name without a link. Record
+   the default build's static RAM in `[ci] ram_static` ([Static RAM](ram.md)); ci.sh's firmware step prints it.
 2. `tools/bringup.py list --radio <b>` shows the checklist: every feature of
    [tests/hil/features.toml](../../tests/hil/features.toml) the board builds, `n/a` for its `BOARD_UNSUPPORTED`
    switches and `not written` for its `BOARD_NOT_WRITTEN` ones. Each needs a reason in `config.mk`; a feature built

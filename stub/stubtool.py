@@ -23,12 +23,15 @@ needs only Python 3 and pyserial.
 """
 import argparse
 import base64
+import contextlib
 import hashlib
 import io
 import os
+import random
 import re
 import sys
 import time
+import types
 import zlib
 
 # the board registry (tools/boards.py generates it): the boards with a stub profile, their pins and memories
@@ -660,7 +663,7 @@ def stub_rfoundry_image():
 def rfoundry_stubs():
     """The stubs embedded for --rfoundry-enter, by the load address the running firmware reports in STUB INFO (the
     monitor is position dependent, so the image has to be linked for exactly the span RadioFoundry offers): {base: (name, image)}.
-    0x17000 DM-32UV / DM-1801 Pro; 0x30000 DB25-D; 0x1D000 DB25-D built with CONFIG_DMR=y (boards/db25d/config.mk)."""
+    0x17000 DM-32UV / DM-1801 Pro; 0x30000 and 0x1D000 (with CONFIG_DMR=y) DB25-D. All are spans of older builds."""
     out = {0x17000: ("DM-32UV / DM-1801 Pro", stub_rfoundry_image())}
     for base, name, b64, sha in ((0x30000, "DB25-D", "STUB_DB25D_B64", "STUB_DB25D_SHA256"),
                                  (0x1D000, "DB25-D with DMR", "STUB_DB25D_DMR_B64", "STUB_DB25D_DMR_SHA256")):
@@ -732,6 +735,11 @@ def univ_for_board(image, prof):
     for off, v in words:
         b[off:off + 4] = v.to_bytes(4, "little")
     return bytes(b)
+
+
+def second_soc(board):
+    """The board id of a radio's second SoC (its part_of names board), or None"""
+    return next((k for k, b in C7_BOARDS.items() if board and b.get("part_of") == board), None)
 
 
 def check_univ_load(image, load, window=None):
@@ -830,12 +838,49 @@ RX2_TOKEN = 0x47445242                  # 'BRDG'
 BRIDGE_LISTEN = 0.5                   # s: B's BL2 greets more often than this; a stub is silent
 BRIDGE_EXIT = bytes([0x7E, 0xE7, 0x81, 0x18])   # ends A's bridge, or A's stub's PASS: a burst of its own (rx2-link.md 4.1)
 BRIDGE_QUIET = 0.02                     # quiet on the cable before and after it (the spec asks for 2 ms or more)
+PASS_EXIT_TRIES = 3                     # how often it goes out to end PASS: it, or its reply, can be lost
+CABLE_UARTS = (0x14030000, 0x14040000)  # UART0, UART1: the programming cable is on either; a stub holds it once CONFIG came in
 OP_PASS = 0x0F                          # protocol 8: the stub passes the cable through to another UART
 PASS_IDLE_MS = 0                        # no time-out: only the exit sequence ends PASS
 PASS_GUARD_MS = 10                      # quiet around the exit sequence the stub looks for (BRIDGE_QUIET is more)
 PASS_RATE_SLACK = 0.005                 # a whole-divisor rate this close to the cable's is left alone
 PASS_PACE = 0.96                        # while passing, the host feeds at most this share of the UARTs' rate
 PASS_CHUNK = 128                        # bytes per paced write: a burst at the cable's own rate stays in the FIFOs
+
+
+CLOCK_SPAN, CLOCK_SAMPLES = 0.3, 8
+CLOCK_JITTER, CLOCK_AGREE = 0.0015, 0.75
+CLOCK_SLACK, CLOCK_GRAIN, CLOCK_MAX = 0.001, 0.001, 400
+CLOCK_MOST, CLOCK_PAUSE = 10.0, 0.03    # s: the measurement gives up; between samples
+
+
+def clock_mhz(at):
+    """The radio's timer against this computer's clock, from samples (sent, received, value) in seconds: the timer (it
+    counts down) read value somewhere between the two. The clock in whole MHz, which every APB clock here is, or None
+    while the samples leave a doubt (stub.js clockMhz). Either of two proofs will do: the bounds every pair of samples
+    sets leave one whole MHz; or the delay from sending to the reading is the same within CLOCK_JITTER for CLOCK_AGREE of
+    the samples at one whole MHz only. A request sent late (a busy computer) shows up as a sample that doesn't agree."""
+    n = len(at)
+    if n < CLOCK_SAMPLES or at[-1][0] - at[0][0] < CLOCK_SPAN:
+        return None
+    ticks = [((at[0][2] - v) & 0xFFFFFFFF) / 1e6 for _, _, v in at]     # s at 1 MHz
+    lo, hi = 1.0, float(CLOCK_MAX)
+    for j in range(1, n):
+        for i in range(j):
+            d, most, least = ticks[j] - ticks[i], at[j][1] - at[i][0] + CLOCK_GRAIN, at[j][0] - at[i][1] - CLOCK_GRAIN
+            lo = max(lo, d / most)
+            if least > 0:
+                hi = min(hi, d / least)
+    left = [m for m in range(1, CLOCK_MAX + 1) if lo * (1 - CLOCK_SLACK) <= m <= hi * (1 + CLOCK_SLACK)]
+    if len(left) < 2:
+        return left[0] if left else None
+    k = -int(-n * CLOCK_AGREE // 1) - 1
+
+    def agrees(m):
+        late = sorted(sent - x / m for (sent, _, _), x in zip(at, ticks))
+        return any(late[i + k] - late[i] <= CLOCK_JITTER for i in range(n - k))
+    agree = [m for m in left if agrees(m)]
+    return agree[0] if len(agree) == 1 else None
 
 
 def whole_rate(hz, nominal):
@@ -1018,6 +1063,7 @@ class Radio:
         self.flag_plan = None           # (entry, the boot ROM flag sector) an install planned, kept across its reruns
         self.reopen = reopen            # opens the port again after a fresh enumeration (reconnect), or None
         self.link_checked = False       # check_link passed in this session
+        self.own_usb = False            # the port is the radio's own USB, no cable (F4Radio)
 
     def set_timeout(self, t):
         """Only when it changes: on macOS pyserial re-applies the terminal settings on every timeout assignment, which
@@ -1140,16 +1186,49 @@ class Radio:
                 raise
             raise OSError(*e.args) from e
 
-    def attach_for(self, board):
-        """--attach: the stub that runs, taken only when it serves `board` (None: whichever it serves), then configured"""
-        self.attach()                       # whether the flash is complete is read from the radio (write_image)
+    def take_cable_back(self, remind=True):
+        """end_left_pass, and what it means for the second SoC, unless this run goes on there (remind)"""
+        if not self.end_left_pass():
+            return False
+        if remind:
+            self.remind_second()
+        return True
+
+    def remind_second(self):
+        self.reminded = True
+        self.log("an earlier run for this radio's second SoC did not end, and that SoC stays in its loader: finish its "
+                 "installation before the radio is switched off")
+
+    def attach_for(self, board, remind=True):
+        """--attach: the stub that runs, taken only when it serves `board` (None: whichever it serves), then configured.
+        remind: take_cable_back"""
+        # whether the flash is complete is read from the radio (write_image)
+        self.attach(left_pass=board is None or bool(second_soc(board)), remind=remind)
+        second = second_soc(board)
+        if second and self.stub_uart() == C7_BOARDS[second]["uart"]:
+            # the second SoC's stub, through a pass still on: the main one's takes over
+            self.take_cable_back(remind)
         if board is not None:
             self.check_left_board(board)
+        else:
+            self.refuse_second()
         self.configure(board)
 
-    def attach(self):
-        """Talk to a stub that is already running (a previous run left the radio on): no ROM load, no power cycle."""
+    def refuse_second(self):
+        """No --board: a stub on a radio's second SoC is reached through a pass the main SoC's still has on. It names no
+        board before CONFIG, and what goes in is most likely the main SoC's"""
+        uart = self.stub_uart()
+        for b in C7_BOARDS.values():
+            if b.get("bridge") and uart == b["uart"]:
+                raise Refusal("the loader left running on this port is on a radio's second SoC (%s): pass --board. Nothing "
+                              "was sent" % b["name"])
+
+    def attach(self, left_pass=False, remind=True):
+        """Talk to a stub that is already running (a previous run left the radio on): no ROM load, no power cycle.
+        left_pass: the radio may have a second SoC, and its main SoC's stub may still pass the cable to it."""
         info = self.find_rate()
+        if info is None and left_pass and self.take_cable_back(remind):
+            info = self.hello(retries=2)
         if info is None:
             raise DumpError("no stub answers: name the radio with --board <id>, or switch it off and on and run without --attach")
         self.log("attached to stub v%d (max payload %d, SSI burst %d / %d bytes)"
@@ -1174,10 +1253,11 @@ class Radio:
                 continue
         return info
 
-    def start(self, wait=120, stub=None, load=LOAD_ADDR, slow=False, board=None):
+    def start(self, wait=120, stub=None, load=LOAD_ADDR, slow=False, board=None, taken=False):
         """Boot a stub through the serial boot ROM at power-on, written to and started at load (the DB25-D's first
         stage answers the same way). Default: the universal stub at 0x10000, which copies itself to its run address;
-        a position-dependent stub (--legacy-stub, --stub FILE) must be linked for `load` (--load-base)."""
+        a position-dependent stub (--legacy-stub, --stub FILE) must be linked for `load` (--load-base). taken: the
+        answer was taken already (took_answer), so no greeting comes."""
         stub = univ_for_board(stub_univ_image(), C7_BOARDS.get(board)) if stub is None else stub
         if univ_layout(stub):
             check_univ_load(stub, load)
@@ -1187,7 +1267,7 @@ class Radio:
         stub += b"\xFF" * (-len(stub) % BLOCK)
         self.stub_base = load
         self.slow = slow
-        answered = self.wait_for_radio(wait, slow)
+        answered = taken or self.wait_for_radio(wait, slow)
         if not answered:
             self.port.write(ROM_REPLY)
         # the ROM's reply to it isn't needed; an echo shows the cable loops back. After --slow-cable the NAKs of the answers
@@ -1253,6 +1333,9 @@ class Radio:
             return None, "reply checksum"
         if hdr[1] == BADSUM:
             return None, "the radio saw a bad request checksum"
+        if hdr[1] == TOOLONG:               # no request here is too long: its length came damaged (no checksum covers it)
+            time.sleep(len(frame) * 10 / self.rate())       # the stub answered at the header: the rest is still on its way
+            return None, "the radio saw a damaged request header"
         return hdr[1], body
 
     def send(self, frame):
@@ -1289,6 +1372,8 @@ class Radio:
             if status == OK:
                 self.link_score = max(0, self.link_score - 1)
                 return body
+            if status == BADOP and attempt < retries:
+                status, body = None, "the radio did not know the request"      # the op may have come damaged: no checksum covers it
             if status is not None:
                 raise StatusError("stub op 0x%02X refused: status 0x%02X (%s)" % (op, status, STATUS_TEXT.get(
                     status, "unknown status")), status)
@@ -1375,10 +1460,7 @@ class Radio:
                 self.log("stub already configured for the %s; %s" % (prof["name"], self.footprint()))
                 return
         prof = C7_BOARDS[board] if board else GENERIC
-        hz = self.timer_hz(0.3)
-        if not 1e6 < hz < 4e8:
-            raise DumpError("the stub's timer runs at %.0f Hz, which can't be right: not configuring it" % hz)
-        hz = int(round(hz / 1e6) * 1e6)         # every APB clock here is whole MHz: rates then come out the same each time
+        hz = self.timer_hz()
         self.uart_hz = hz
         payload = (hz.to_bytes(4, "big") + hz.to_bytes(4, "big")
                    + bytes([prof["latch"], prof["key"], prof["led"]["red"], prof["led"]["green"], prof["id"], 1 if prof["nand"] else 0,
@@ -1463,6 +1545,13 @@ class Radio:
             other = next((b["name"] for b in C7_BOARDS.values() if b["id"] == have), "board %d" % have)
             raise Refusal("the loader left running on this port serves the %s, not the %s that --board names: wrong "
                           "port? Nothing was sent" % (other, C7_BOARDS[board]["name"]))
+        # a stub that got no CONFIG yet has no board: on a radio with two SoCs its UART tells the second one's
+        second = second_soc(board)
+        if second and self.stub_uart() == C7_BOARDS[second]["uart"]:
+            raise Refusal("the loader left running on this port is on the radio's second SoC (%s), not the %s that --board "
+                          "names: switch the radio off and on (take its battery out if the switch does nothing), then "
+                          "try again. Nothing was sent"
+                          % (C7_BOARDS[second]["name"], C7_BOARDS[board]["name"]))
 
     def take_left_running(self, board):
         """Take over a stub an earlier run left running (RadioFoundry doesn't answer) and check its radio: a HELLO at
@@ -1635,9 +1724,36 @@ class Radio:
         cable through, and the rx2 STUB frame sends the second SoC's RadioFoundry to its BL2, which takes a stub
         as the boot ROM would. A second SoC still in a stub from an earlier run is silent and answers HELLO: it is used
         as it is. Returns True when it attached. pass_exit() gives the cable back to the main SoC's stub."""
+        self.pass_open(board)
+        self.port.write(rx2_frame(RX2_STUB, 0, RX2_STUB_MAGIC.to_bytes(4, "little")))
+        self.set_timeout(0.05)
+        heard, t0 = b"", time.monotonic()
+        while time.monotonic() - t0 < BRIDGE_LISTEN and not heard:
+            heard = self.port.read(4)           # one greeting at most: start() takes the next
+        if not heard:
+            try:
+                self.hello(retries=2)           # a lost reply would leave start() waiting for a greeting that never comes
+            except DumpError:
+                pass
+            else:
+                self.check_second(board)
+                self.log("the second SoC's stub from an earlier run answers: using it")
+                return True
+            stub = univ_for_board(stub_univ_image(), C7_BOARDS[board]) if stub is None else stub
+            if self.took_answer(stub, load):
+                self.log("the second SoC's BL2 still waits for the stub from an earlier run")
+                self.start(wait, stub, load, board=board, taken=True)
+                self.check_second(board)
+                return False
+        self.start(wait, stub, load, board=board)
+        self.check_second(board)
+        return False
+
+    def pass_open(self, board):
+        """PASS alone: the cable reaches the second SoC, which gets nothing yet"""
         via = C7_BOARDS[board]["bridge"]
         self.main_state = (self.profile, self.configured)   # the main SoC's stub keeps its CONFIG through PASS
-        hz = self.uart_hz or int(round(self.timer_hz(0.3) / 1e6) * 1e6)
+        hz = self.timer_hz()                    # for every pass: a kept one could be wrong
         rate = whole_rate(hz, self.port.baudrate)
         addr, bits = via["mux"]
         v = int.from_bytes(self.peek(addr, 4), "little")
@@ -1659,20 +1775,67 @@ class Radio:
             self.pass_home = self.port.baudrate
             self.port.baudrate = rate
             self.log("the cable runs at %d baud while it passes (the UARTs' rate at %.1f MHz)" % (rate, hz / 1e6))
-        self.port.write(rx2_frame(RX2_STUB, 0, RX2_STUB_MAGIC.to_bytes(4, "little")))
-        self.set_timeout(0.05)
-        heard, t0 = b"", time.monotonic()
-        while time.monotonic() - t0 < BRIDGE_LISTEN and not heard:
-            heard = self.port.read(4)           # one greeting at most: start() takes the next
-        if not heard:
-            try:
-                self.hello(retries=2)           # a lost reply would leave start() waiting for a greeting that never comes
-                self.log("the second SoC's stub from an earlier run answers: using it")
+
+    def second_in_loader(self, board):
+        """Whether the second SoC waits in a loader (its BL2 greets, or a stub answers), so its installation did not end.
+        Only a HELLO goes to it, nothing that would take it out of its firmware. False too when the main SoC's stub
+        can't pass the cable now (an older one, or a raised rate)"""
+        try:
+            self.pass_open(board)
+        except DumpError:
+            if not self.passing:
+                return False
+        try:
+            self.set_timeout(0.05)
+            heard, t0 = b"", time.monotonic()
+            while time.monotonic() - t0 < BRIDGE_LISTEN and ROM_HELLO not in heard:
+                heard += self.port.read(4)
+            if ROM_HELLO in heard:
                 return True
+            self.hello(retries=1)
+            return self.stub_uart() == C7_BOARDS[board]["uart"] or self.stub_uart() == 0
+        except DumpError:
+            return False
+        finally:
+            if not self.pass_exit():
+                raise DumpError("the main SoC's stub did not come back after PASS: power-cycle the radio")
+
+    def took_answer(self, stub, load):
+        """Whether the second SoC's BL2 took the answer in an earlier run whose load then broke off: it waits for blocks
+        and greets no more, and acknowledges block 0 of the stub. A block only goes to RAM."""
+        frame = rom_cmd(0x18, load.to_bytes(4, "big") + b"\x00\x00\x00\x40" + stub[:BLOCK])
+        for _ in range(2):
+            self.flush_input()
+            self.send(frame)
+            if self.rom_ack(frame, 0.5)[0]:
+                return True
+        return False
+
+    def stub_uart(self):
+        """The UART in the settings block of the stub that answers (0: any, before CONFIG), or None for an older stub"""
+        block = self.peek(self.v6["run"] + 0x80, UCFG_UART - 0x80 + 4) if self.v6 else b""
+        return int.from_bytes(block[UCFG_UART - 0x80:], "little") if block[:4] == b"UCFG" else None
+
+    def end_left_pass(self):
+        """The main SoC's stub may still pass the cable from a run that broke off, and the second SoC's BL2 then offers
+        what the main SoC's boot ROM offers at power-on. The exit sequence ends that: True when the main SoC's stub
+        answers now. The pass has no time limit and the sequence can be lost, so it goes out a few times"""
+        for _ in range(PASS_EXIT_TRIES):
+            self.exit_burst()
+            try:
+                self.drain(0.3)
+                self.hello()
+                if self.stub_uart() in (0, None, *CABLE_UARTS):   # the second SoC's stub may answer through a pass still on
+                    return True
             except DumpError:
                 pass
-        self.start(wait, stub, load, board=board)
         return False
+
+    def check_second(self, board):
+        """The stub that answers must run on the second SoC: its settings block names the UART it listens on"""
+        if self.stub_uart() != C7_BOARDS[board]["uart"]:
+            raise DumpError("the stub that answers does not run on the radio's second SoC: nothing was written. Switch the "
+                            "radio off and on, then try again")
 
     def pass_exit(self):
         """Give the cable back to the main SoC's stub (stub/PROTOCOL.md, pass-through): the exit sequence alone, quiet
@@ -1686,7 +1849,7 @@ class Radio:
         buf, end = b"", time.monotonic() + 1.5
         while want not in buf and time.monotonic() < end:
             buf = (buf + self.read_exact(1, 0.05))[-256:]
-        if want not in buf:
+        if want not in buf and not self.end_left_pass():
             self.log("the main SoC's stub did not confirm the end of PASS")
             return False
         self.hello(retries=2)
@@ -1902,10 +2065,13 @@ class Radio:
         self.check_write_range(mem, APP_START, end, app=True)
         self.check_id(mem)
         # The application alone over a BL2 leaves the radio in its update loader (white screen, red LED). The
-        # board says whether it has one: the flash can't, an install that stopped leaves the start sector blank
-        stage = (self.profile or {}).get("bl2")
+        # board says whether it has one: the flash can't, an install that stopped leaves the start sector blank, and a
+        # radio without a BL2 can hold the same first word. Only an unknown radio falls back to the flash word
+        profile = self.profile or GENERIC
+        stage = profile.get("bl2")
         head = stage[1] if stage else STAGE_MAGIC
-        if not replace_stage and image[:len(head)] != head and (stage or self.read_flash(mem, APP_START, 4) == STAGE_MAGIC):
+        if (not replace_stage and image[:len(head)] != head
+                and (stage or (not profile.get("id") and self.read_flash(mem, APP_START, 4) == STAGE_MAGIC))):
             raise Refusal("this radio starts with RadioFoundry's BL2 at 0x%X and the image does not: write the "
                             "install image (rfoundry_<board>_install.bin), not the application alone" % APP_START)
         todo = self.verify(mem, padded, APP_START)
@@ -2091,7 +2257,7 @@ class Radio:
 
     def _set_baud(self, baud, window, tries):
         old = self.rate()
-        hz = self.timer_hz(0.2)
+        hz = self.uart_hz or self.timer_hz()
         if self.sector_op:                      # the proof is full frames both ways (prove_link), and the window is also
             window = max(LINK_WINDOW, 2.5 * tries * (SECTOR + CHUNK + 40) * 10 / baud + 0.5)     # the stub's quiet limit
         else:                                   # older stubs: about 9 * tries full-size reads, with room to spare
@@ -2175,8 +2341,8 @@ class Radio:
         """Before an install's first erase: full-size frames to the radio (op 0E with a flag no stub takes, refused with
         BADOP once its checksum checked out: nothing is written) and streamed reads back, each checked by CRC, until
         LINK_CHECK_BYTES have moved or LINK_CHECK_S have passed. A damaged frame, a CRC that doesn't match or more than
-        LINK_CHECK_LOST lost replies raise LinkError, with the radio as it was. At a raised rate the check runs once
-        more at the home rate first."""
+        LINK_CHECK_LOST lost replies (damaged frames too on the radio's own USB port) raise LinkError, with the radio as
+        it was. At a raised rate the check runs once more at the home rate first."""
         try:
             self._check_link()
         except (LinkError, LinkLost) as e:      # a rerun on a radio that may be incomplete: as tolerant as the first
@@ -2193,7 +2359,7 @@ class Radio:
         def bad(why, damaged):
             nonlocal lost
             self.retried += 1
-            if damaged or lost >= LINK_CHECK_LOST:
+            if (damaged and not self.own_usb) or lost >= LINK_CHECK_LOST:
                 try:
                     self.drain(0.3)     # the rest of a streamed read (3 s at 115200 baud), or it hides the next replies
                 except (DumpError, OSError):
@@ -2201,8 +2367,10 @@ class Radio:
                 why = "the cable or USB link to the radio is unreliable (%s, after %d KB)" % (why, moved // 1024)
                 if self.may_be_incomplete():        # keep_installing says what that means: never "nothing was erased"
                     raise LinkLost(why)
-                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s, or try another "
-                              "USB port. Then run the same command again" % (why, CABLE_ADVICE))
+                advice = "Turn the radio off and on, or use another USB port" if self.own_usb else \
+                    CABLE_ADVICE + ", or try another USB port"
+                e = LinkError("%s: nothing was erased or written, so the radio keeps its firmware. %s. Then run the "
+                              "same command again" % (why, advice))
                 e.why = why
                 raise e
             lost += 1
@@ -2226,7 +2394,8 @@ class Radio:
                     moved += k
             except FrameError as e:
                 bad(str(e), "no or malformed" not in str(e))
-        self.log("link check: %d KB both ways in %.1f s, every frame intact" % (moved // 1024, time.monotonic() - t0))
+        self.log("link check: %d KB both ways in %.1f s, %s" % (moved // 1024, time.monotonic() - t0,
+                                                                "one frame sent again" if lost else "every frame intact"))
 
     def reconnect(self):
         """After an install stopped mid-write: the stub still runs from RAM. Let it finish what it was doing, drop what
@@ -2286,7 +2455,7 @@ class Radio:
 
     def baud_candidates(self):
         """Raised rates this stub can make (whole divisors of its UART clock) in FAST_MIN..FAST_MAX, fastest first."""
-        hz = self.uart_hz or self.timer_hz(0.3)
+        hz = self.uart_hz or self.timer_hz()
         out = []
         for d in range(1, 4096):
             r = int(hz / (16 * d))
@@ -2331,25 +2500,32 @@ class Radio:
         remember_baud(key, self.rate())
         return self.rate()
 
-    def timer_hz(self, span=0.5):
-        """Tick rate of timer 2 (it counts down), measured against this computer's clock. Each sample's time is taken as
-        its request goes out: the stub reads the timer as soon as the request arrives, while the reply waits up to the
-        cable's latency timer (16 ms on an FTDI) on its way back. Timing to the second reply put that wait into the span,
-        and over 0.3 s an 84 MHz clock read about 80 MHz: the UART divisor for every rate but the first was 5 % off."""
-        t0 = time.monotonic()
-        v0 = int.from_bytes(self.peek(TIMER2_VALUE, 4), "little")
-        time.sleep(span)
-        t1 = time.monotonic()
-        v1 = int.from_bytes(self.peek(TIMER2_VALUE, 4), "little")
-        return ((v0 - v1) & 0xFFFFFFFF) / (t1 - t0)
+    def timer_hz(self):
+        """The APB clock, from timer 2 (clock_mhz): sampled until it is certain, normally about 0.4 s. An error when it
+        can't be measured: a UART rate from a wrong clock damages what goes through it."""
+        at = []
+        while True:
+            sent = time.monotonic()
+            v = int.from_bytes(self.peek(TIMER2_VALUE, 4), "little")
+            at.append((sent, time.monotonic(), v))
+            mhz = clock_mhz(at)
+            if mhz:
+                return mhz * 1000000
+            if time.monotonic() - at[0][0] > CLOCK_MOST:
+                raise DumpError("the radio's clock could not be measured because this computer or the cable responds too "
+                                "irregularly: close other programs, then try again")
+            time.sleep(CLOCK_PAUSE)
 
     def setup_led(self, red=LED_RED, green=LED_GREEN, status="both"):
         """Status blink on the chosen LED(s): 500 ms per phase while waiting, 125 ms while data moves. Pin 255 = absent;
         status is "red", "green" or "both"."""
-        hz = self.timer_hz()
-        if not 1e6 < hz < 4e8:
-            self.log("timer rate %.0f Hz looks wrong, assuming 24 MHz" % hz)
-            hz = 24e6
+        hz = self.uart_hz
+        if not hz:
+            try:
+                hz = self.timer_hz()
+            except DumpError as e:
+                self.log("%s; assuming 24 MHz for the LED" % e)
+                hz = 24e6
         mask = {"red": 1, "green": 2, "both": 3, "off": 0}[status]
         self.led_per_ms = int(hz / 1000)
         self.request(0x08, bytes([red & 0xFF, green & 0xFF, mask]) + int(hz * 0.5).to_bytes(4, "big")
@@ -2412,8 +2588,6 @@ class Radio:
         for i in range(count):
             status, r = self.read_frame(3.0 if i == 0 else 1.5)
             if status != OK:
-                if status in (BADOP, TOOLONG):
-                    raise DumpError("stub op 0x09 refused: status 0x%02X" % status)
                 if status == ECC and mem == "nand":
                     raise EccError("0x%X: the NAND's ECC fails" % (addr + i * SECTOR), status)
                 raise FrameError("stub op 0x09: status 0x%02X" % status)
@@ -3236,7 +3410,9 @@ class FakePass:
     the rx2 STUB frame sends B's RadioFoundry to its BL2 (FakeRadio's boot ROM). The exit sequence ends PASS:
     A answers 05 + 1 and its own requests again. A has no version for older stubs to test: PASS refused is status 0B."""
 
-    def __init__(self, b, has_pass=True, b_in_stub=False):
+    def __init__(self, b, has_pass=True, b_in_stub=False, t_hz=36e6, b_took=False):
+        self.b_took = b_took                # B's BL2 took the answer in an earlier run: it greets no more
+        self.t_hz = t_hz                    # the APB clock, which timer 2 counts
         self.b = b                          # SoC B: a FakeRadio, silent until it gets STUB
         self.b.out.clear()
         self.b.running = b_in_stub
@@ -3247,6 +3423,9 @@ class FakePass:
         self.pokes, self.pass_args, self.wire = [], None, []
         self.passing = self.b_up = False    # A passes the cable; B's RadioFoundry took STUB
         self.exits = self.resets = 0
+        self.uart = 0                       # what its settings block holds
+        self.board = bytes(2)               # the board id and flags of its CONFIG
+        self.exits_lost = 0                 # exit sequences the cable loses
 
     def flush(self):
         pass
@@ -3267,27 +3446,38 @@ class FakePass:
         data = bytes(data)
         self.wire.append((time.monotonic(), data))
         if self.passing:
-            if data == BRIDGE_EXIT:
+            if data == BRIDGE_EXIT and self.exits_lost:
+                self.exits_lost -= 1
+            elif data == BRIDGE_EXIT:
                 self.passing, self.exits = False, self.exits + 1
                 self.out += FakeRadio.frame(self, OK, b"\x01")
             elif not self.b_up and data[:2] == b"\xA5\x5A":
                 assert data == rx2_frame(RX2_STUB, data[4], RX2_STUB_MAGIC.to_bytes(4, "little")), data.hex()
                 self.b_up = True
-                if not self.b.running:
+                if not self.b.running and not self.b_took:
                     self.b.out += b"\x02\x24\x00\x03" * 2       # the BL2 greets again and again
             else:
                 self.b.write(data)
             return
         self.inb += data
+        at = self.inb.find(b"\x02")
+        del self.inb[:at if at >= 0 else len(self.inb)]        # what is no request (an exit sequence) is skipped
         while len(self.inb) >= 6 and len(self.inb) >= 6 + ((self.inb[2] << 8) | self.inb[3]):
             n = 6 + ((self.inb[2] << 8) | self.inb[3])
             op, p = self.inb[1], bytes(self.inb[6:n])
             del self.inb[:n]
             st, body = OK, b""
             if op == 0x01:
-                body = b"C7STUB" + bytes([8, 0x04, 0x08]) + bytes(34)
+                body = b"C7STUB" + bytes([8, 0x04, 0x08]) + bytes(8) + self.board + (0x30000).to_bytes(4, "big") + bytes(20)
+            elif op == 0x0D:
+                self.board = p[12:14]
+                self.uart = CABLE_UARTS[1]      # CFG_UART_THIS
             elif op == 0x02:
-                body = self.mem.get(int.from_bytes(p[:4], "big"), 0).to_bytes(4, "little")
+                addr = int.from_bytes(p[:4], "big")
+                v = -int(time.monotonic() * self.t_hz) & 0xFFFFFFFF if addr == TIMER2_VALUE else self.mem.get(addr, 0)
+                body = v.to_bytes(4, "little")
+                if addr == 0x30080:             # its settings block
+                    body = b"UCFG" + bytes(UCFG_UART - 0x84) + self.uart.to_bytes(4, "little")
             elif op == 0x03:
                 addr = int.from_bytes(p[:4], "big")
                 if addr == SYS_SOFT_RSTN:
@@ -3295,6 +3485,10 @@ class FakePass:
                     return
                 self.pokes.append((addr, p[4:]))
                 self.mem[addr] = int.from_bytes(p[4:8], "little")
+            elif op == 0x05:                    # A's program flash, written
+                body = bytes(int.from_bytes(p[8:10], "big"))
+            elif op == 0x08:                    # the LED
+                pass
             elif op == OP_PASS and self.has_pass:
                 self.pass_args = p
             else:
@@ -3967,6 +4161,20 @@ def self_test():
             radio.images["progmem"] = bytes(pm)
             nw, nk = r.write_image(bytes(pm[APP_START:APP_START + 4 * SECTOR]))
             check(nk == 4, "an install image over a BL2 is written")
+        else:                           # another image can start with the same word as a BL2
+            pm = bytearray(radio.images["progmem"])
+            pm[APP_START:APP_START + 4] = STAGE_MAGIC
+            radio.images["progmem"] = bytes(pm)
+            if b:
+                nw, nk = r.write_image(app4)
+                check(nw >= 1, "the %s has no BL2, so the application is written over that word" % b.id)
+            else:
+                before = len(radio.writes)
+                try:
+                    r.write_image(app4)
+                    check(False, "an unknown radio keeps the BL2 guard")
+                except Refusal as e:
+                    check(len(radio.writes) == before and "install image" in str(e), "unknown radio guard: %s" % e)
         check(r.mem_size("progmem") == prof["progmem"], "the %s's program flash is %d KB" % (prof["name"], prof["progmem"] >> 10))
         if prof["nand"]:
             check(r.mem_size("nand") == MEM["nand"][3], "an SPI NAND the driver's table doesn't know: the largest size")
@@ -4059,9 +4267,9 @@ def self_test():
     for hz, during in ((36000000, 112500), (24000000, 115200)):
         b = FakeRadio(images, stub_len=(len(univ) + BLOCK - 1) // BLOCK * BLOCK)
         b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
-        fp = FakePass(b)
+        fp = FakePass(b, t_hz=hz)
         r = Radio(fp, log=quiet)
-        r.uart_hz = hz
+        r.uart_hz = 34000000                    # measured wrong before: every pass measures again
         r.pass_start("gd88b", 2, None, LOAD_ADDR)
         check(fp.baudrate == during, "PASS at %d MHz: the cable at %d baud (%d)" % (hz // 10**6, during, fp.baudrate))
         pace = int(whole_rate(hz, 115200) * PASS_PACE)
@@ -4072,15 +4280,173 @@ def self_test():
               "PASS at %d MHz: a long frame in pieces under %d bit/s (%s)" % (hz // 10**6, pace, sizes))
         r.pass_exit()
         check(fp.baudrate == 115200, "after PASS at %d MHz: 115200 again (%d)" % (hz // 10**6, fp.baudrate))
+    # The clock's samples with requests that leave late: the right clock or none, never another
+    def clock_samples(mhz, n, out, back):
+        at, t = [], 0.0
+        for i in range(n):
+            there = t + out(i)
+            got = there + back(i)
+            at.append((t, got, -int((5 + there) * mhz * 1e6) & 0xFFFFFFFF))
+            t = got + CLOCK_PAUSE
+        return at
+    rng = random.Random(7)
+    for mhz in (24, 36, 84):
+        check(clock_mhz(clock_samples(mhz, 12, lambda i: 0.001, lambda i: 0.016)) == mhz, "clock %d MHz: replies held 16 ms" % mhz)
+        check(clock_mhz(clock_samples(mhz, 24, lambda i: 0.001 if i else 0.018, lambda i: 0.003)) == mhz,
+              "clock %d MHz: the first request 17 ms late" % mhz)
+        late = {clock_mhz(clock_samples(mhz, 8 + k % 40, lambda i: 0.001 + 0.04 * rng.random(), lambda i: 0.001 + 0.04 * rng.random()))
+                for k in range(200)}
+        check(late <= {mhz, None}, "clock %d MHz: every request late by another amount (%s)" % (mhz, late))
+    check(clock_mhz(clock_samples(36, 3, lambda i: 0.001, lambda i: 0.003)) is None, "clock: too few samples")
     fp = FakePass(FakeRadio(images), b_in_stub=True)
+    fp.b.loaded += pb
     fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     r = Radio(fp, log=quiet)
-    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is True and not fp.b.loaded, "PASS: B's stub from an earlier run is used")
+    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is True and fp.b.loaded == pb, "PASS: B's stub from an earlier run is used")
     fp = FakePass(FakeRadio(images, silent={1}), b_in_stub=True)    # the first HELLO's reply lost on the way
+    fp.b.loaded += pb
     fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
     r = Radio(fp, log=quiet)
-    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is True and not fp.b.loaded,
+    check(r.pass_start("gd88b", 2, None, LOAD_ADDR) is True and fp.b.loaded == pb,
           "PASS: B's stub from an earlier run is used when its first HELLO reply is lost")
+    # A stub that answers but listens on another UART (the main SoC's): refused, nothing configured
+    fp = FakePass(FakeRadio(images), b_in_stub=True)
+    fp.b.loaded += univ_for_board(univ, C7_BOARDS["gd88"])
+    fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+    try:
+        Radio(fp, log=quiet).pass_start("gd88b", 2, None, LOAD_ADDR)
+        check(False, "PASS: another SoC's stub is refused")
+    except DumpError as e:
+        check("second SoC" in str(e) and not fp.b.configs, "PASS: another SoC's stub is refused (%s)" % e)
+    # B's stub without CONFIG, left behind a pass that is still on, is never taken for A's; the exit sequence brings A's back
+    fp = FakePass(FakeRadio(images), b_in_stub=True)
+    fp.b.loaded += pb
+    fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+    fp.passing = fp.b_up = True
+    r = Radio(fp, log=quiet)
+    try:
+        fp.exits_lost = PASS_EXIT_TRIES
+        r.attach_for("gd88")
+        check(False, "B's stub is refused for A")
+    except Refusal as e:
+        check("second SoC" in str(e) and not fp.b.configs, "B's stub is refused for A (%s)" % e)
+    check(r.end_left_pass() and not fp.passing and fp.exits == 1, "a pass left on ends: A's stub answers")
+    fp = FakePass(FakeRadio(images))            # B's BL2 greets behind the pass: the boot ROM route for A must not load it
+    fp.b.out += b"\x02\x24\x00\x03"
+    fp.passing = fp.b_up = True
+    check(Radio(fp, log=quiet).end_left_pass() and not fp.passing and not fp.b.loaded,
+          "B's greeting behind a left pass gets no stub")
+    for lost, ok in ((2, True), (9, False)):    # the sequence itself lost on the cable: sent again, not for ever
+        for running in (False, True):           # B silent, or its stub answering through the pass
+            fp = FakePass(FakeRadio(images), b_in_stub=running)
+            if running:
+                fp.b.loaded += pb
+                fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+            fp.passing = fp.b_up = True
+            fp.exits_lost = lost
+            check(Radio(fp, log=quiet).end_left_pass() is ok and fp.passing is not ok, "%d exit sequences lost" % lost)
+    fp = FakePass(FakeRadio(images))
+    fp.passing = fp.b_up = True
+    fp.exits_lost = 1
+    r = Radio(fp, log=quiet)
+    r.attach(left_pass=True)
+    check(not fp.passing, "--attach ends a pass left on")
+
+    def left_run(fp, *args, on=True):           # the command line, on: a pass left on. (error, what it printed)
+        said, keep, had = io.StringIO(), globals()["open_port"], sys.modules.get("serial")
+        fp.passing = fp.b_up = on
+        fp.close = lambda: None
+        try:
+            globals()["open_port"] = lambda *_: fp
+            sys.modules["serial"] = types.SimpleNamespace(SerialException=OSError)
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                main(["cable", "--wait", "2", "--peek", "0x11000034:0x11000038", *args], raise_errors=True)
+        except (DumpError, OSError) as e:
+            return e, said.getvalue()
+        finally:
+            globals()["open_port"] = keep
+            if had is None:
+                del sys.modules["serial"]
+            else:
+                sys.modules["serial"] = had
+        return None, said.getvalue()
+
+    def left_b(running):
+        fp = FakePass(FakeRadio(images), b_in_stub=running)
+        if running:
+            fp.b.loaded += pb
+            fp.b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+        return fp
+
+    for args in ([], ["--attach"]):             # no --board: B's stub without CONFIG names none, and gets nothing
+        fp = left_b(True)
+        e, _ = left_run(fp, *args)
+        check(isinstance(e, Refusal) and "second SoC" in str(e) and not fp.b.configs, "no --board, B's stub left: refused (%s)" % e)
+    bid = C7_BOARDS["gd88b"]["id"]              # --attach with a board: the pass ends first, B configured or not
+    for name, have in (("gd88", 0), ("gd88", bid), ("gd88b", bid)):
+        fp = left_b(True)
+        fp.b.univ["board"] = have
+        fp.board, fp.uart = bytes([C7_BOARDS["gd88"]["id"], 0]), CABLE_UARTS[1]  # A's stub has its CONFIG
+        e, said = left_run(fp, "--attach", "--board", name)
+        check(e is None and fp.exits, "--attach --board %s, B's stub left (board %d): goes on (%s)" % (name, have, e))
+        check(("finish its installation" in said) == (name == "gd88"), "--board %s: B's installation is still to be finished" % name)
+    for name, b_left, greets in (("gd88", True, False), ("gd88", False, True), ("gd88", False, False), (None, True, False)):
+        fp = left_b(b_left)                     # the pass already ended: --boot reset still asks B, and restarts A
+        fp.board, fp.uart = bytes([C7_BOARDS["gd88"]["id"], 1 if C7_BOARDS["gd88"]["nand"] else 0]), CABLE_UARTS[1]
+        fp.b.out += ROM_HELLO * (2 if greets else 0)
+        e, said = left_run(fp, "--attach", *(["--board", name] if name else []), "--boot", "reset", on=False)
+        check(e is None and fp.resets == 1 and not fp.passing and not fp.b.configs, "--boot reset restarts A alone (%s)" % e)
+        check(("finish its installation" in said) == (b_left or greets), "--boot reset, B in a loader: %s (%s)" % (b_left or greets, said[-200:]))
+        check(not any(w[:2] == b"\xA5\x5A" for _, w in fp.wire), "--boot reset sends B nothing that leaves its firmware")
+    fp = left_b(False)                          # RadioFoundry expected, no --board: A's stub, once the pass ended
+    e, _ = left_run(fp, "--rfoundry-enter")
+    check(isinstance(e, Refusal) and "--board" in str(e), "--rfoundry-enter, no --board, a pass left on: asks for it (%s)" % e)
+    fp = left_b(False)                          # B silent: A's stub, found once the pass ended, isn't left waiting for a power-on
+    e, said = left_run(fp)
+    check(isinstance(e, Refusal) and "--board" in str(e) and "radio OFF" not in said, "no --board, A's stub found: asks for it (%s)" % e)
+    for args in ([], ["--attach"], ["--rfoundry-enter"]):       # A's stub with its CONFIG names its radio: goes on
+        fp = left_b(False)
+        fp.board, fp.uart = bytes([C7_BOARDS["gd88"]["id"], 0]), CABLE_UARTS[1]
+        e, said = left_run(fp, *args)
+        check("finish its installation" in said, "no --board %s: B's installation is still to be finished" % args)
+        check(e is None and fp.exits, "no --board %s, A's configured stub behind a pass: goes on (%s)" % (args, e))
+    fp = left_b(True)
+    fp.exits_lost = 99
+    e, said = left_run(fp, "--board", "gd88b", "--attach", on=False)
+    check(fp.passing and "could not end PASS" in said and "is back on" not in said, "a pass that didn't end isn't called ended (%s)" % said.strip()[-120:])
+    check(second_soc("gd88") == "gd88b" and second_soc("gd88b") is None and second_soc(None) is None, "second_soc")
+    # A request whose header came damaged (no checksum covers it): too long or unknown to the stub, sent again
+    fr = FakeRadio(images)
+    fr.running, fr.loaded = True, bytearray(pb)
+    r, write, hurt = Radio(fr, log=quiet), fr.write, [TOOLONG, BADOP]
+    fr.write = lambda b: fr.out.extend(fr.frame(hurt.pop(0), b"")) if hurt else write(b)
+    check(r.hello(retries=2) and not hurt, "a damaged request header is sent again")
+    hurt[:] = [TOOLONG, BADOP]
+    got = io.BytesIO()
+    r.dump(got, "progmem", 0, SECTOR)
+    check(not hurt and got.getvalue() == images["progmem"][:SECTOR], "so is a streamed read's")
+    for st, exc in ((BADOP, StatusError), (TOOLONG, NoReply)):
+        hurt[:] = [st] * 9
+        try:
+            r.hello(retries=2)
+            check(False, "status 0x%02X every time ends the request" % st)
+        except DumpError as e:
+            check(isinstance(e, exc) and len(hurt) == 6, "status 0x%02X every time ends the request (%s)" % (st, e))
+    # B's BL2 took the answer in an earlier run whose load broke off: no greeting, the blocks go in at once
+    b = FakeRadio(images, stub_len=(len(univ) + BLOCK - 1) // BLOCK * BLOCK)
+    b.univ = {"run": 0x30000, "end": lay[1], "board": 0, "flags": 0, "honor": True}
+    step, first = b.step, []
+
+    def step_again():                           # block 0 comes twice: a write to the same RAM
+        if not b.running and len(b.loaded) == BLOCK and b.inb[:2] == b"\x02\x18" and not first:
+            first.append(1)
+            b.loaded.clear()
+        return step()
+    b.step = step_again
+    fp = FakePass(b, b_took=True)
+    r, t0 = Radio(fp, log=quiet), time.monotonic()
+    check(r.pass_start("gd88b", 20, None, LOAD_ADDR) is False and b.running and bytes(b.loaded[:len(pb)]) == pb
+          and time.monotonic() - t0 < 10, "PASS: B's BL2 that took the answer before gets the blocks without a greeting")
     fp = FakePass(FakeRadio(images), has_pass=False)
     r = Radio(fp, log=quiet)
     try:
@@ -5136,7 +5502,7 @@ def main(argv=None, raise_errors=False):
     ap.add_argument("--stub", metavar="FILE", help="load this stub image instead of the embedded universal one (a universal "
                     "image, or a position-dependent one linked for the load address)")
     ap.add_argument("--legacy-stub", action="store_true", help="use the position-dependent stubs embedded before the universal "
-                    "one (one per RAM span: the boot ROM's 0x10000, RadioFoundry's 0x17000, the DB25-D's 0x30000 / 0x1D000). Fallback only")
+                    "one (one per RAM span: the boot ROM's 0x10000, RadioFoundry's 0x17000, the DB25-D's 0x30000 / 0x1D000), for older builds. Fallback only")
     ap.add_argument("--load-base", metavar="ADDR", type=lambda s: int(s, 0),
                     help="power-on load: write and start the stub at ADDR (default 0x%X). The universal stub runs from any "
                          "base that doesn't overlap its run area; a legacy stub must be linked for it (the DB25-D's BL2 "
@@ -5240,6 +5606,10 @@ def main(argv=None, raise_errors=False):
             raise DumpError("--secreg and --write-secreg are for the STM32 radios (DM-1701, MD-380); the HR_C7000 stub has "
                             "no security register ops")
         bridged = bool(C7_BOARDS.get(a.board, {}).get("bridge"))
+        # The radio has, or without --board may have, a second SoC: the main one's stub may still pass the cable to it
+        left = ((a.rfoundry_enter or not a.attach) and not bridged
+                and (second_soc(a.board) or (a.board is None and not (a.dl_version and a.dl_version[0])))
+                and radio.take_cable_back())
         if a.via_bridge and not bridged:
             raise DumpError("--via-bridge is for a second SoC (--board %s)" % " or ".join(k for k, b in C7_BOARDS.items() if b.get("bridge")))
         if bridged and a.baud not in (None, "off"):
@@ -5256,17 +5626,19 @@ def main(argv=None, raise_errors=False):
         elif bridged:
             # the main SoC's stub: still up (--attach), else from RadioFoundry there; then PASS to the second
             main = C7_BOARDS[a.board]["part_of"]
-            if a.attach:
-                radio.attach_for(main)
+            if a.attach or radio.end_left_pass():
+                radio.attach_for(main, remind=False)
             else:
                 radio.rfoundry_enter(open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else None, board=main, force=a.force)
             pass_on = True
             radio.pass_start(a.board, min(a.wait, 70), stub, LOAD_ADDR if a.load_base is None else a.load_base)
             radio.configure(a.board)
-        elif a.rfoundry_enter:
+        elif a.rfoundry_enter and not left:
             radio.rfoundry_enter(open(a.rfoundry_stub, "rb").read() if a.rfoundry_stub else ("legacy" if a.legacy_stub else None),
                                  board=a.board, force=a.force, version=a.dl_version)
-        elif a.attach:
+        elif a.attach or left:
+            if left and a.board is None:
+                radio.check_left_board(None)    # a loader that doesn't name its radio: --board is needed
             radio.attach_for(a.board)
         else:
             load = LOAD_ADDR if a.load_base is None else a.load_base
@@ -5406,6 +5778,9 @@ def main(argv=None, raise_errors=False):
             radio.led_sequence(*parse_led_spec(a.done_led))
         if a.boot:
             if a.boot == "reset":
+                second = second_soc(a.board or next((k for k, b in C7_BOARDS.items() if radio.v6 and b["id"] == radio.v6["board"]), None))
+                if second and not pass_on and not bridge_on and not getattr(radio, "reminded", False) and radio.second_in_loader(second):
+                    radio.remind_second()
                 if installed:
                     if restart_after_install(radio, log=lambda m: print("stubtool: " + m, file=sys.stderr)):
                         print("chip reset sent: the radio restarts into its firmware")
@@ -5440,7 +5815,8 @@ def main(argv=None, raise_errors=False):
     finally:
         if pass_on and radio is not None:
             try:
-                radio.pass_exit()
+                if not radio.pass_exit():
+                    raise DumpError("the main SoC's stub does not answer")
                 print("the cable is back on the main SoC's stub (--attach --board %s reaches it)" % C7_BOARDS[a.board]["part_of"])
             except (OSError, DumpError) as e:
                 print("stubtool: could not end PASS (%s): power-cycle the radio" % e, file=sys.stderr)

@@ -264,6 +264,73 @@ static void test_accept_bad_crc(void)
 	aloha(&ms, CC, ours, true);
 	CHECK(!ms.unverified, "verified again");
 
+	// A grant heard once: taken for a talkgroup in the list on a channel of the plan, dropped for any other
+	const t3_csbk_t once[] = { grant(T3_OP_TV_GRANT, 154, 1, 9999u, 1234u), grant(T3_OP_TV_GRANT, 159, 1, TG_A, 1234u),
+				   grant(T3_OP_PV_GRANT, 154, 1, 1111u, 1234u), grant(T3_OP_TV_GRANT, 154, 1, TG_A, 1234u) };
+	setup();
+	cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;
+	memset(&cfg.plan.fixed, 0, sizeof(cfg.plan.fixed));	// the programmed channels only
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_SETTLE_MS);
+	aloha(&ms, CC, ours, true);
+	for (unsigned i = 0; i < 4; i++) {
+		adv(&ms, 60);
+		t3_csbk_build(&once[i], T3_CRC_MASK_CSBK, d);
+		d[10] ^= 0x01;
+		rx(&ms, 1, T3_DT_CSBK, CC, d);
+		CHECK((ms.state == T3_FOLLOW) == (i == 3), "grant %u: %s", i, t3_state_name(ms.state));
+	}
+	CHECK(ms.st.crc_bad == 3 && ms.unverified && ms.call.dst == TG_A, "one grant taken, listen-only");
+	// A fixed plan has a frequency for any number, so there one copy proves nothing
+	setup();
+	cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_SETTLE_MS);
+	aloha(&ms, CC, ours, true);
+	t3_csbk_build(&once[1], T3_CRC_MASK_CSBK, d);
+	d[10] ^= 0x01;
+	for (unsigned i = 0; i < 2; i++) {
+		adv(&ms, 60);
+		rx(&ms, 1, T3_DT_CSBK, CC, d);
+		CHECK((ms.state == T3_FOLLOW) == (i == 1), "fixed plan, copy %u: %s", i, t3_state_name(ms.state));
+	}
+	// ... but a table's row beside it does
+	const t3_chan_t row = { .lcn = 159, .cc = T3_CC_ANY, .rx_hz = 451000000u, .tx_hz = 456000000u };
+	setup();
+	cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;
+	cfg.plan.table = &row;
+	cfg.plan.ntable = 1;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_SETTLE_MS);
+	aloha(&ms, CC, ours, true);
+	adv(&ms, 60);
+	t3_csbk_build(&once[1], T3_CRC_MASK_CSBK, d);
+	d[10] ^= 0x01;
+	rx(&ms, 1, T3_DT_CSBK, CC, d);
+	CHECK(ms.state == T3_FOLLOW, "a table's channel beside a fixed plan: %s", t3_state_name(ms.state));
+
+	// A control channel's whole rotation is taken from its second round: more messages than one per opcode
+	setup();
+	cfg.opts |= T3_OPT_ACCEPT_BAD_CRC;
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_SETTLE_MS);
+	for (int round = 0; round < 3; round++) {
+		for (int i = 0; i < 10; i++) {
+			t3_csbk_t b = p;
+			b.u.aloha.backoff = (uint8_t)i;
+			t3_csbk_build(&b, T3_CRC_MASK_CSBK, d);
+			d[10] ^= 0x01;
+			rx(&ms, 1, T3_DT_CSBK, CC, d);
+			adv(&ms, 60);
+		}
+	}
+	CHECK(ms.st.crc_bad == 10 && ms.st.crc_taken == 20, "taken %u, dropped %u", (unsigned)ms.st.crc_taken,
+	      (unsigned)ms.st.crc_bad);
+
 	// Without the option the same CSBK is dropped every time
 	setup();
 	t3_ms_start(&ms, &cfg, T);
@@ -762,6 +829,160 @@ static void test_adjacent(void)
 	CHECK(ms.nadj == 1, "an unauthorized Aloha isn't a network change");
 }
 
+// A site with more neighbors than adj[] holds: every one is hunted, those pushed out after the programmed list
+static void test_adjacent_many(void)
+{
+	enum { N = T3_ADJ_MAX + T3_ADJ_OLD_MAX };
+	t3_ms_t ms;
+	unsigned seen[N] = { 0 }, first = 0, missing = 0;
+
+	roam_setup(&ms, -90);
+	for (unsigned round = 0; round < 3; round++) {
+		for (unsigned i = 0; i < N; i++) {
+			announce(&ms, T3_ANN_ADJACENT, site1, 0, 0, (uint16_t)(200 + i));
+		}
+	}
+	CHECK(ms.nadj == T3_ADJ_MAX && ms.nadj_old == T3_ADJ_OLD_MAX, "all kept once: %u + %u", ms.nadj, ms.nadj_old);
+	adv(&ms, T3_NOSIG_MS + 100);
+	for (unsigned k = 1; k <= N + 3u; k++) {
+		adv(&ms, T3_DWELL_MS + 20);
+		for (unsigned i = 0; i < N; i++) {
+			if (last.chan.rx_hz == RX(200 + i)) {
+				CHECK(last.chan.tx_hz == RX(200 + i) + 5000000u && last.chan.lcn == 200 + i && last.chan.cc == T3_CC_ANY,
+				      "site %u: its channel whole: TX %u LCN %u CC %u", i, last.chan.tx_hz, last.chan.lcn, last.chan.cc);
+				seen[i]++;
+			}
+		}
+		if (last.chan.rx_hz == 452000000u && first == 0) {
+			first = k;
+		}
+	}
+	for (unsigned i = 0; i < N; i++) {
+		missing += seen[i] != 1;
+	}
+	CHECK(missing == 0, "each neighbor once a pass: %u not", missing);
+	CHECK(first == T3_ADJ_MAX + 1u, "the programmed list right after the latest: %u", first);
+	// A Vote Now for one pushed out samples it; it trades places with the oldest of the latest
+	roam_setup(&ms, -90);
+	for (unsigned i = 0; i < T3_ADJ_MAX + 2u; i++) {
+		announce(&ms, T3_ANN_ADJACENT, site1, 0, 0, (uint16_t)(200 + i));
+	}
+	CHECK(ms.nadj_old == 2, "two pushed out: %u", ms.nadj_old);
+	announce(&ms, T3_ANN_VOTE_NOW, site1, 0, 0, 200);
+	CHECK(ms.vote.on && last.chan.rx_hz == RX(200) && ms.nadj == T3_ADJ_MAX && ms.nadj_old == 2, "sampled: %u + %u", ms.nadj,
+	      ms.nadj_old);
+	camp_at(&ms, 300, site1, -70);
+	adv(&ms, T3_VOTE_MS);
+	CHECK(ms.tscc.rx_hz == RX(200) && ms.tscc.tx_hz == RX(200) + 5000000u, "moved there");
+	// One more than both hold: the longest pushed out goes
+	roam_setup(&ms, -90);
+	for (unsigned i = 0; i < N + 1u; i++) {
+		announce(&ms, T3_ANN_ADJACENT, site1, 0, 0, (uint16_t)(200 + i));
+	}
+	CHECK(ms.nadj_old == T3_ADJ_OLD_MAX && ms.adj_old[0].rx125 * 125u == RX(200 + T3_ADJ_OLD_MAX), "the oldest replaced");
+}
+
+// A neighbor announced by its frequencies (channel 4 095): the broadcast has no color code, so any is taken there
+static void test_adjacent_absolute(void)
+{
+	for (int vote = 0; vote < 2; vote++) {
+		t3_ms_t ms;
+		roam_setup(&ms, -90);
+		t3_csbk_t b = { .lb = false, .op = T3_OP_C_BCAST };
+		b.u.bcast.type = vote ? T3_ANN_VOTE_NOW : T3_ANN_ADJACENT;
+		b.u.bcast.syscode = ours;
+		b.u.bcast.reg = true;
+		b.u.bcast.parms1 = t3_syscode_14(site1);
+		b.u.bcast.parms2 = T3_LPCN_ABSOLUTE;
+		const t3_cdef_t c = { .chan = 700, .rx_hz = 446500000u, .tx_hz = 441500000u };
+		send_mbc(&ms, 1, &b, &c);
+		CHECK(ms.nadj == 1 && ms.adj[0].chan.rx_hz == 446500000u && ms.adj[0].chan.cc == T3_CC_ANY, "%d: kept: %u, CC %u", vote,
+		      ms.nadj, ms.adj[0].chan.cc);
+		if (vote) {
+			camp_at(&ms, 300, site1, -70);
+			adv(&ms, T3_VOTE_MS);
+			CHECK(ms.tscc.rx_hz == 446500000u && ms.tscc.cc == CC, "sampled and moved to: TSCC %u", ms.tscc.rx_hz);
+			continue;
+		}
+		adv(&ms, T3_NOSIG_MS + 100);
+		adv(&ms, T3_DWELL_MS + 20);
+		CHECK(last.chan.rx_hz == 446500000u, "hunted: %u", last.chan.rx_hz);
+		adv(&ms, T3_SETTLE_MS);
+		aloha(&ms, CC, site1, true);
+		CHECK(ms.state == T3_CAMPED && ms.tscc.rx_hz == 446500000u && ms.tscc.cc == CC, "camped there: %s",
+		      t3_state_name(ms.state));
+	}
+}
+
+// More control channels than ctrl[] holds: 10, as 4, 4 and 2
+#define CTRL_ALL	10u
+#define CTRL_HZ(i)	(453500000u + (i) * 12500u)
+static unsigned ctrl_from, ctrl_loads;
+static void ctrl_fill(void)
+{
+	cfg.nctrl = 0;
+	for (unsigned i = ctrl_from; i < CTRL_ALL && cfg.nctrl < T3_CTRL_MAX; i++) {
+		cfg.ctrl[cfg.nctrl++] = (t3_chan_t){ .lcn = 0, .cc = T3_CC_ANY, .rx_hz = CTRL_HZ(i), .tx_hz = CTRL_HZ(i) + 5000000u };
+	}
+}
+static bool ctrl_next(void)
+{
+	ctrl_loads++;
+	ctrl_from = ctrl_from + T3_CTRL_MAX >= CTRL_ALL ? 0 : ctrl_from + T3_CTRL_MAX;
+	ctrl_fill();
+	return ctrl_from == 0;
+}
+
+static void camp_weak(t3_ms_t *ms, uint32_t dur);
+
+static void test_many_ctrl(void)
+{
+	t3_ms_t ms;
+	for (unsigned k = 0; k < CTRL_ALL; k++) {
+		setup();
+		cfg.next_ctrl = ctrl_next;
+		ctrl_from = ctrl_loads = 0;
+		ctrl_fill();
+		t3_ms_start(&ms, &cfg, T);
+		poll_all(&ms);
+		for (unsigned i = 0; i < k; i++) {
+			CHECK(last.chan.rx_hz == CTRL_HZ(i), "%u: candidate %u: %u", k, i, last.chan.rx_hz);
+			if (i & 1u) {
+				adv(&ms, T3_SETTLE_MS);
+				aloha(&ms, CC, theirs, true);	// another network: on at the next tick, not the dwell's end
+				adv(&ms, 20);
+			} else {
+				adv(&ms, T3_DWELL_MS + 20);
+			}
+		}
+		adv(&ms, T3_SETTLE_MS);
+		aloha(&ms, CC, ours, true);
+		CHECK(ms.state == T3_CAMPED && ms.tscc.rx_hz == CTRL_HZ(k) && ctrl_loads == k / T3_CTRL_MAX,
+		      "control channel %u found: on %u, %u loads", k, ms.tscc.rx_hz, ctrl_loads);
+	}
+	// Camped on the last with two neighbors, then weak: the neighbors, then every control channel once at the strict
+	// level, before any TSCC is taken again
+	unsigned seen[CTRL_ALL] = { 0 }, all = 0;
+	cfg.leave_dbm = -100;
+	announce(&ms, T3_ANN_ADJACENT, ours, 0, 0, 200);
+	announce(&ms, T3_ANN_ADJACENT, ours, 0, 0, 201);
+	CHECK(ms.nadj == 2, "two neighbors");
+	camp_weak(&ms, T3_WEAK_MS + 2000u);
+	CHECK(ms.state == T3_HUNT && ms.hunt_strict && last.chan.rx_hz == RX(200), "weak: hunting from the neighbors, on %u",
+	      last.chan.rx_hz);
+	for (unsigned k = 0; k < 40 && ms.hunt_strict; k++) {
+		for (unsigned i = 0; i < CTRL_ALL; i++) {
+			seen[i] += last.chan.rx_hz == CTRL_HZ(i);
+		}
+		adv(&ms, T3_DWELL_MS + 20);
+	}
+	for (unsigned i = 0; i < CTRL_ALL; i++) {
+		all += seen[i] != 0;
+	}
+	CHECK(!ms.hunt_strict && ms.weak_failed && all == CTRL_ALL, "a strict pass is the whole system: %u", all);
+	cfg.next_ctrl = NULL;
+}
+
 static void test_vote(void)
 {
 	t3_ms_t ms;
@@ -1007,6 +1228,9 @@ int main(void)
 	test_learn();
 	test_monitor_emergency();
 	test_adjacent();
+	test_adjacent_many();
+	test_adjacent_absolute();
+	test_many_ctrl();
 	test_vote();
 	test_weak();
 	test_weak_hold();

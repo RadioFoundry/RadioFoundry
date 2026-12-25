@@ -12,7 +12,6 @@
 #include "mcu_io.h"
 #include "config.h"
 #include "hal_time.h"
-#include "radio/power_key.h"
 #include "crash/crash.h"
 #include "app/watchdog.h"
 #include "FreeRTOS.h"
@@ -25,23 +24,41 @@
 #define SUPPLY_MV_NUM		36300u
 #define SUPPLY_MV_DEN		4096u
 
-static pwrkey_t power_key;
-
 static void init(void)
 {
 	mcu_pin_out(PIN_POWER_LATCH, true, false);
+	d578uv_audio_off();	// before the rail, which board_init raises next
 	mcu_pin_in(PIN_POWER_KEY, MCU_PULL_UP);
 	mcu_pin_analog(PIN_SUPPLY_SENSE);
 	mcu_pin_analog(PIN_VOL_A);
 	mcu_pin_analog(PIN_VOL_B);
 	mcu_pin_analog(PIN_PA_TEMP);
 	mcu_adc_init();
-	pwrkey_init(&power_key);
+}
+
+// The lines to the chips that lose their supply, no longer driven or pulled up: a high level would feed a chip through
+// its input. The hand microphone's lines stay as they were: whether it keeps its supply isn't known
+static void release_lines(void)
+{
+	mcu_pin_analog(PIN_RF_CS0);
+	mcu_pin_analog(PIN_RF_CS1);
+	mcu_pin_analog(PIN_RF_CS2);
+	mcu_pin_analog(PIN_RF_CS3);
+	mcu_pin_analog(PIN_AUX_CS);
+	mcu_pin_analog(PIN_RF_SCLK);
+	mcu_pin_analog(PIN_RF_SDIO);
+	mcu_pin_analog(PIN_KT_SCL);
+	mcu_pin_analog(PIN_KT_SDA);
+	mcu_pin_analog(PIN_DMR_TX_BURST);
+	mcu_pin_analog(PIN_GPS_TX);
+	mcu_pin_analog(PIN_BT_TX);
+	mcu_pin_analog(PIN_BT_RX);
 }
 
 // Dropping PC3 doesn't cut a mobile's supply (measured on a radio): "off" is a standby instead. The transmitter off,
-// the switched rail (backlight, RF chips, audio) down, then nothing but the power key: a one second hold restarts the
-// radio. The scheduler stays held, so no task drives the unpowered chips
+// the speaker amplifier muted (a sound may be playing), the baseband off (its supply isn't on the rail: left on, it
+// runs on through the standby), the switched rail (backlight, RF chips, audio) down, then nothing but the power key:
+// a one second hold restarts the radio. The scheduler stays held, so no task drives the unpowered chips
 static void latch(bool on)
 {
 	if (on) {
@@ -50,8 +67,15 @@ static void latch(bool on)
 	}
 	vTaskSuspendAll();
 	board_rf_safe();
+	mcu_pin_write(PIN_SPK_MUTE, true);
+#if CONFIG_DMR
+	d578uv_modem_off();
+#else
+	mcu_pin_out(PIN_SCT_ENABLE, false, false);	// floating since the reset: the baseband may be on
+#endif
 	d578uv_outputs_off();
 	mcu_pin_write(PIN_RAIL, false);
+	release_lines();
 	bool released = false;
 	uint32_t polls = 0;
 	for (;;) {
@@ -93,9 +117,9 @@ static int8_t volume_b(void)
 	return (int8_t)d578uv_pot_percent(mcu_adc_read(ADC_VOL_B));
 }
 
-static bool switch_on(void)
+static bool switch_off(void)
 {
-	return pwrkey_on(&power_key, !mcu_pin_read(PIN_POWER_KEY));
+	return !mcu_pin_read(PIN_POWER_KEY);
 }
 
 // The core's LEDs: the face's status LED and the serial microphone's lights
@@ -140,7 +164,7 @@ const hal_power_t d578uv_power = {
 	.latch = latch,
 	.volume = volume,
 	.volume_b = volume_b,
-	.switch_on = switch_on,
+	.switch_off = switch_off,
 	.led = led,
 	.supply_mv = supply_mv,
 #if CONFIG_VOX

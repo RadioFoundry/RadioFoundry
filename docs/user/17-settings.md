@@ -98,11 +98,11 @@ If the firmware was built without privacy, the Privacy row is dimmed and OK on i
 | Setting | Values | Default | What it does | Status |
 |---|---|---|---|---|
 | GPS | On, Off | On | The GPS receiver, on radios that have one ([Radio reference](23-radios.md)). Off powers the module down and the radio has no fix (APRS and DMR use the computer's or the fixed position); the change takes effect at once. Without GPS the row is dimmed and says "No GPS on this radio" | Dimmed without GPS |
-| Position format | Degrees, Deg min sec, Grid | Degrees | How positions are shown | Dimmed without GPS |
+| Position format | Degrees, Deg min, Deg min sec, Grid | Degrees | How **Tools > Position** shows your position. Degrees: 33.041200 S. Deg min: 33 02.4720'S. Deg min sec: 33 02'28.3"S. Grid shows degrees there, as the locator has its own page | Dimmed without GPS |
 | Send position | Off, 1 min, 5 min, 15 min | Off | Send your position at this interval | Dimmed without GPS |
 | Answer GPS requests | On, Off | On | Answer LRRP location requests (Find also finds it as "position"). With no position the answer is "no fix" | Works |
 | Position source | Auto, GPS, Computer, Fixed | Auto | Where your position comes from, for DMR and YSF calls, location requests and APRS. See Position below | Works |
-| Fixed position | Latitude, Longitude | Not set | A position you type in, for a radio without GPS or one that stays in place ([how to type it](13-aprs.md#position)) | Works |
+| Fixed position | Latitude, Longitude, Altitude | Not set | A position you type in, for a radio without GPS or one that stays in place ([how to type it](13-aprs.md#position)). Satellite passes also need the altitude, in meters (press Up or Down for below sea level). To clear the altitude, type a digit, press BACK, then OK | Works |
 | Save GPS position | Action | | Save the current GPS fix as the fixed-position fallback. Requires a fresh fix | GPS builds |
 | Send in DMR calls | On, Off | Off | Put your position into your DMR voice calls ([DMR](09-dmr.md#position-in-calls)) | Works |
 | Send in YSF calls | On, Off | Off | Put your position into your YSF DN calls ([YSF](07-channels-zones-vfo.md#ysf-in-the-vfo)). Also quick settings tile 5 on a YSF channel | Builds with YSF |
@@ -192,7 +192,7 @@ For a repeater that always needs the tone, turn on **Tone burst** in the channel
 | Long press time | 400 to 1200 ms, steps of 100 | 600 ms | How long you hold a key for a long press | Works |
 | Key repeat | 60 to 300 ms, steps of 20 | 120 ms | The repeat rate of **Up** and **Down** while held | Works |
 | Up/Down on Home | Channel, Zone, Talk target | Channel | What **Up** and **Down** change on Home. Talk target steps through the channel's contact and its listen list on DMR channels. On FM channels they change the channel | Works |
-| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Talkaround/Rev, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **5** does: on FM it latches the squelch open or closes it again, on DMR it turns digital monitor on or off ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Talkaround/Rev steps a repeater channel through talkaround, reverse (FM only) and back, for now only ([talkaround and reverse](07-channels-zones-vfo.md#talkaround-and-reverse)). Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO. Rooms opens the Rooms page on a YSF channel ([Rooms](07-channels-zones-vfo.md#rooms)) | Works |
+| One row per key, named as on the radio (SK1, SK2, ...) | Default, Nothing, Monitor, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Talkaround/Rev, Key lock, Home zone, Tone burst, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What a press of the key does. Default is what the [key roles](23-radios.md#key-roles) say. Monitor opens the squelch while you hold the key on FM, and turns digital monitor on or off on DMR. On P25, NXDN and YSF, holding Monitor only pauses a scan or dual watch. Scan skip skips the channel that stopped the scan until the scan stops, as **Skip channel for now** does ([scanning](12-scan.md#while-scanning)); it does nothing when no scan is running. Monitor toggle does what **\***, **5** does: on FM it latches the squelch open or closes it again, on DMR it turns digital monitor on or off, on P25, NXDN and YSF the key only says "FM only" (on YSF **\***, **5** is Send GPS) ([FM](08-fm.md#monitor), [DMR](09-dmr.md#digital-monitor)); unlike Monitor, it needs no held key. Talkaround/Rev steps a repeater channel through talkaround, reverse (FM only) and back, for now only ([talkaround and reverse](07-channels-zones-vfo.md#talkaround-and-reverse)). Key lock locks and unlocks the keys. Call back talks to the last call heard. Home zone goes to the codeplug's first zone: put your home zone first in the CPS. Copy to VFO copies the channel to the VFO and opens it ([the VFO](07-channels-zones-vfo.md#copy-a-channel-to-the-vfo)); in the VFO it says "Already in VFO". VFO/Channel goes between the channel and the VFO, as a **VFO/MR** key does ([the VFO](07-channels-zones-vfo.md#the-vfo)). TG name / number switches Home's talk line between the talkgroup's name first and its number first (Settings > Display > Talkgroup name first). The list offers both on radios with a VFO. Rooms opens the Rooms page on a YSF channel ([Rooms](07-channels-zones-vfo.md#rooms)) | Works |
 | The key's name and "hold" (SK1 hold, ...) | Default, Nothing, Talk target, Power level, Next zone, Prev zone, Scan, Scan skip, Monitor toggle, Talkaround/Rev, Emergency, Key lock, Home zone, Copy to VFO, VFO/Channel, Call back, TG name / number, Rooms | Default | What holding the key does. Emergency needs a 1.5 s hold. With Monitor as the press, the hold works on DMR channels; on FM holding the key keeps the squelch open (for an open squelch that stays, use **\***, **5**) | Works |
 
 The list has a row pair for each key the menus don't need; [the radio's list](23-radios.md#key-roles) says which. On a
@@ -227,6 +227,7 @@ When the keys lock by themselves and what still works while they are locked ([Ke
 | Diagnostics | The diagnostics page (also **OK**, **6**, **7**) |
 | Backlight tests | Only in builds with `CONFIG_BENCH_DIAG` ([Build configuration](../build-config.md)): a bench tool for measuring the backlight, in English only. **OK** steps through the pages the radio supports. **Raw duty** (the radio's own duty setting, 0 to its maximum): the knob steps 1, **Up** / **Down** 50 (1 on a radio whose channel knob has end stops), digits type a value (it applies when it has as many digits as the maximum; **#** applies a shorter one, **Back** deletes a digit), **\*** changes the PWM rate, holding **OK** switches to full and back; it shows the duty and the rate, and under them the setting over the radio's maximum (`937/1800`) with the on and off time each period. **Brightness**: 0 to 100 % in steps of 10, kept as the Brightness setting (10 % for 0). **PWM rate**: the rates the radio has, at that brightness; the standard rate again on leaving. How to use them: [Backlight curve](../testing/backlight-curve.md) |
 | Factory reset | Puts every setting back to its default ([below](#factory-reset)) |
+| P25 test | Send a [test pattern](#p25-test) on a conventional P25 channel (bench builds only) |
 | Crash log | What the last crash left, and sending it to the developers ([below](#crash-log)) |
 | RX past bands | Only on radios with a range for it: receive above the radio's rated bands, FM only. Off by default. Sensitivity isn't rated there, and the radio never transmits there |
 | Freq trim | Moves the radio's receive and transmit frequency together, for a radio that is off frequency. Measure the error (a frequency counter, a service monitor, or a hotspot's BER test) and enter it with the sign reversed. The page shows what the trim comes to in Hz at 440 MHz and 144 MHz: a radio 2 kHz high at 440 MHz takes about -4.5 ppm (-1980 Hz). The page shows the trim in large type over a slider from -10 to +10, with "+ to increase frequency" under it where the display has room. Up and Down (or the knob) step 0.1 ppm, # flips the sign, digits type it (# 4 5 OK is -4.5 ppm). Takes effect once you stop changing it. Only on radios that have it ([which radios](../feature-matrix.md)). Range -10.0 to +10.0 ppm in 0.1 ppm steps, default 0 |
@@ -287,13 +288,23 @@ sound** (the permit beep at the start, the call end beep at the end and when idl
 
 ## Factory reset
 
-**Settings > Advanced > Factory reset** asks "Reset all settings to factory defaults? Channels stay. This can't be
-undone." The focus starts on "No, keep settings". Focus "Yes, reset" and press **OK**.
+**Settings > Advanced > Factory reset** asks "Restore factory defaults? Channels stay. This can't be undone." The
+focus starts on "No, keep settings". Focus "Yes, reset" and press **OK**.
 
 <img src="../ux/screens/160x120i5/factory_reset.png" width="200" alt="Factory reset confirmation">
 
 The reset puts every setting back to its default (brightness, radio settings, the privacy key, the channel
 position), erases RadioFoundry's own data area, and restarts the radio. The codeplug and the calibration stay.
+
+## P25 test
+
+This menu is for bench builds with P25 and `CONFIG_BENCH_DIAG=y`. Connect a rated dummy load or use a
+shielded test setup. Select a conventional P25 channel, check its transmit frequency and set low power.
+
+Open **Settings > Advanced > P25 test**. Highlight **1011 Hz**, **V.52/O.153**, **Silence**, **Busy**,
+**Symbol rate**, **Low deviation** or **C4FM fidelity**. Hold **PTT** to send the highlighted pattern.
+Release **PTT** to stop. Each press starts at the beginning. Press **Back** to return to normal PTT.
+The radio forgets the selection when you leave the list.
 
 ## Crash log
 
