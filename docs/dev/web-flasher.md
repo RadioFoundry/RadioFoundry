@@ -1023,9 +1023,12 @@ loader and in factory update mode. The first row that applies decides:
 | What the page knows | Result |
 |---|---|
 | The manufacturer's firmware reported its version (`console` or `identify`) | The file is accepted if it is for that version, and refused otherwise |
-| RadioFoundry reported RF chips (`hw.board` in the [support info](../spec/support-info.md)) that aren't among the file's `chips` | Refused |
-| Anything else: factory update mode, a loader still running from an earlier visit (a refusal leaves the radio in it), RadioFoundry without the support info, or chips that match | The page asks for the version. **Restore** stays disabled until the answer is one of the file's versions. "I don't know the version" keeps it disabled |
+| RadioFoundry reported RF chips (`hw.board` in the [support info](../spec/support-info.md)) that aren't among the file's `chips` | Refused. The page names the version those chips belong to, which isn't always the radio's own version |
+| Anything else: factory update mode, a loader still running from an earlier visit, RadioFoundry without the support info, or chips that match | The page asks for the version. **Restore** stays disabled until the answer is one of the file's versions. "I don't know the version" keeps it disabled |
 
+- A radio that told its version or its chips is refused before a loader is started (`wrongFile()`, `c7000ui.js`), so the
+  radio keeps running its firmware, and the next file is checked the same way.
+- The answers are disabled while a write runs.
 - Every search for the radio clears the version and the chips read before, so another radio is checked again.
 - `mixedVersions()` refuses a .zip that holds files for different versions, because the page can't tell which one the
   user means.

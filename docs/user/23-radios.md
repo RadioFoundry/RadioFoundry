@@ -634,8 +634,8 @@ on the hardware versions in this table, and none of these files runs on a DBB.
 | `Retevis_RT73_20210923.bin` | 909E.D4.EARSAB.010 | D4 |
 | `RT73_20211223.bin` | 909E.D4.EARSAB.014 | D4 |
 | `C7000_DR300UV_Ham_RT73_6818_20220404.bin` | 909E.D66.EARSAB.014 | D66 |
-| `C7000_DR30UV_Ham_DB25D_20221025.bin` | 909E.D4.EARSAB.017 | D4, D64, D66 |
-| `C7000_DR300UV_Ham_DB25D_2022-11-23.bin` | 909E.D4.EARSAB.018 | D4, D64, D66 |
+| `C7000_DR30UV_Ham_DB25D_20221025.bin` | 909E.D6x.EARSAB.017 | D4, D64, D66 |
+| `C7000_DR300UV_Ham_DB25D_2022-11-23.bin` | 909E.D6x.EARSAB.018 | D4, D64, D66 |
 | `DB25-D_909E.Dx.EARSAB.018_2023-07-06.bin` | 909E.Dx.EARSAB.018 | D4, D64, D66, D6T |
 
 **Nobody has restored a radio with these files yet, and Restore is untried on a D4.** Install RadioFoundry on a D4 only if

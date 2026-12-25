@@ -107,6 +107,7 @@ async function real() {
 	};
 	await walk(root);
 	assert.equal(files.length, listed.length, "every listed file is in the folder");
+	files.sort((x, y) => listed.findIndex((e) => e.sha256 === x.sha256) - listed.findIndex((e) => e.sha256 === y.sha256));
 	return { fb: FB, files };
 }
 const sets = [["made-up files", await madeUp()], ["the real files", await real()]].filter(([, s]) => s);
@@ -196,7 +197,7 @@ for (const [what, { fb, files }] of sets) {
 			// RF chips of another version: refused without a question
 			const other = radio.variants.find((v) => !f.chips.includes(v.code) && !f.variants.includes(v.code)).code;
 			const c = await restoreStep(fb, f, { chips: other, c7: how === "iap" ? { how, stream: {} } : { ...idle(), stream: {} } });
-			assert.match(c.text(), new RegExp(`this radio is version ${other}`));
+			assert.match(c.text(), new RegExp(`this radio has the RF chips of version ${other}`));
 			assert.equal(c.forwards.at(-1).textContent, "Select a Firmware File");
 		}
 	});
@@ -217,6 +218,7 @@ for (const [what, { fb, files }] of sets) {
 			const s = await restoreStep(fb, f, { c7: { stub, stream: r.stream } });
 			s.pick(f.variants[0]);
 			s.forwards.at(-1).click();
+			await answersLocked(s);
 			await until(() => s.finished.length, "the restore ended", 60000);
 			assert.deepEqual(s.finished, [undefined], s.text());
 			await until(() => /Restore complete/.test(s.text()), "the finished text");
@@ -237,11 +239,23 @@ for (const [what, { fb, files }] of sets) {
 			const s = await restoreStep(fb, f, { c7: { how: "iap", iapReady: true, stream: r.stream } });
 			s.pick(f.variants[0]);
 			s.forwards.at(-1).click();
+			await answersLocked(s);
 			await until(() => s.finished.length, "the restore ended", 60000);
 			assert.deepEqual(s.finished, [undefined], s.text());
 			check(r, before, f, fb);
 		}
 	});
+}
+
+// Once the write started, no answer enables Restore again: a second write would mix with the first one
+async function answersLocked(s) {
+	const go = s.forwards.find((b) => b.textContent === "Restore");
+	await until(() => go.disabled, "the write started");
+	for (const code of [...radio.variants.map((v) => v.code), null]) {
+		s.pick(code);
+		assert.equal(go.disabled, true, `${code} picked during the write`);
+	}
+	assert.doesNotMatch(s.text(), /Nothing was written to the radio/);
 }
 
 // The program flash after a restore: the file at the application's start, blank after it, everything else as it was
@@ -272,9 +286,34 @@ test("RadioFoundry's own reading of the RF chips refuses a file for other chips,
 		await until(() => (support ? st.c7.chips : true), "the chips were read");
 		assert.equal(st.variant, null);
 		assert.equal(st.c7.chips, support ? support.match(/batch (\w+)/)[1] : null);
-		await until(() => st.c7.stub && /this radio is version|Which hardware is this radio/.test(s.text()), "the restore step");
-		assert.equal(/this radio is version/.test(s.text()), refused, s.text());
+		await until(() => (refused || st.c7.stub) && /this radio has the RF chips|Which hardware is this radio/.test(s.text()), "the restore step");
+		assert.equal(/this radio has the RF chips/.test(s.text()), refused, s.text());
+		// refused before the loader: the radio still runs RadioFoundry, and is asked again for the next file
+		assert.equal(r.state === "stub", !refused, r.state);
+		if (refused) {
+			const again = await restoreStep(fb, f, { c7: { stream: r.stream } });
+			await until(() => /this radio has the RF chips/.test(again.text()), "refused again");
+			assert.ok(!again.state.c7.stub);
+		}
 		assert.ok(equal(r.progmem, progmem), "nothing written");
+	}
+});
+
+test("the version read from the console refuses a file before the loader, whichever frame start the console takes", { timeout: 60000 }, async (t) => {
+	const { fb, files } = sets[0][1];
+	const f = files[0], other = radio.variants.find((v) => !f.variants.includes(v.code)).code;
+	for (const faults of [{}, { consoleSpaceOnly: true }]) {
+		const sim = await c7000Simulation(fb.c7000, board, 7000, radio);
+		const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 400, romWindow: 50, bootTime: 50, ...fakeC7000Options(radio, fb),
+			usmart: radio.flash.stock_versions[0].slice(-3), variant: other, faults });
+		t.after(() => r.stop());
+		r.powerOn();
+		await sleep(300);
+		const s = await restoreStep(fb, f, { c7: { stream: r.stream } });
+		await until(() => new RegExp(`this radio is version ${other}`).test(s.text()), "the refusal");
+		assert.equal(s.forwards.at(-1).textContent, "Select a Firmware File");
+		assert.ok(!s.state.c7.stub && r.state !== "stub", r.state);
+		assert.ok(r.frames.every((x) => x.startsWith("read_addr(")), "nothing written");
 	}
 });
 

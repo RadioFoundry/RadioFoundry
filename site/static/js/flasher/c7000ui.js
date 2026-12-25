@@ -720,6 +720,14 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		c.how = "attach";	// whether its flash is complete is read from the radio (committed), not assumed
 		return ready(t("flash.c7.connect.found_stub"), stub);
 	};
+	// A restore's file that isn't for the version just read: the step is drawn again with the refusal, before any loader
+	// is started, so the radio keeps running its firmware and the next file is checked against it again
+	const wrongFile = () => {
+		const made = S().bundle?.meta.made_for;
+		if (!made || !routes.restoreMismatch(made)) return false;
+		ctx.render();
+		return true;
+	};
 	const findOnce = async () => {
 		c.second = null;	// a new search: what the second chip held before may be old
 		c.chips = null;	// read again from the radio that answers (readChips)
@@ -738,6 +746,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 					return cableStep({ text: t("flash.err.wrong_board", { board: p.board, name: S().radio.name }) });
 				if (bridged()) return await secondState(link);
 				if (S().bundle?.meta.made_for) await readChips(link);
+				if (wrongFile()) return;
 				const offer = await Stub.rfoundryOffer(link);
 				if (offer) return fromRFoundry(offer);
 				return await restartRFoundry();
@@ -865,7 +874,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 	const stockOrNothing = async () => {
 		const Console = CONSOLES[flash().stock_console];
 		if (Console && await new Console(c.stream, { log: (l) => c.log.add(l) }).probe()) {
-			return routes.stockFound({ show, act, onLoaded: fromStock, onAgain: () => find(), onUpdateMode: toIap });
+			return routes.stockFound({ show, act, onLoaded: fromStock, onAgain: () => find(), onUpdateMode: toIap, wrongFile });
 		}
 		// the loader's update mode answers a read-only probe: a radio whose application won't start stays in it
 		c.iapReady = false;
@@ -877,7 +886,7 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		// the stock application answered as it answers the vendor software: its console is silent or missing
 		const version = um?.stock ? versionText(S().radio, um.stock) : null;
 		if (um) diag.note(um.stock ? "identify answered" : "update mode loader", { version: um.stock ? version : um.version });
-		if (version) return routes.stockIdentified({ show, act, onUpdateMode: toIap, onAgain: () => find() }, version);
+		if (version) return routes.stockIdentified({ show, act, onUpdateMode: toIap, onAgain: () => find(), wrongFile }, version);
 		if (um && !um.stock) {
 			c.iapReady = true;
 			return routes.alreadyUpdateMode({ show, act, onUpdateMode: toIap, onAgain: () => find() }, um.version);
@@ -2506,6 +2515,7 @@ export function restoreView() {
 		if (guard && !guard.allowed()) return;
 		if (await stale(c)) return ctx.render();	// as the backup's
 		go.disabled = true;
+		guard?.lock(true);	// a new answer would enable go again, in the middle of the write
 		holdBack(true);
 		await busy(true);
 		top.set({ led: "busy", screen: "off" });
@@ -2541,6 +2551,7 @@ export function restoreView() {
 			// Try Again with a loader that no longer answers goes to the connect step instead
 			await stale(c, { ask: true });
 			go.disabled = false;
+			guard?.lock(false);
 			holdBack(false);
 			await busy(false);
 			return;

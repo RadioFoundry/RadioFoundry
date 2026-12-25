@@ -250,7 +250,7 @@ board is dated 2020.08.21 and carried over, but its control, RX and TX boards ar
 ([2AN62-DB25DPRO internal photos](https://fccid.io/2AN62-DB25DPRO/Internal-Photos/Internal-photos-8316141)).
 One firmware image covers the DB25-D and the DB25-D PRO (readme in the
 [2025-02-10 package](https://radioddity.s3.amazonaws.com/2025-02-10_DB25-D_firmware_update_release_2025-02-10.zip)).
-The Retevis RT73 is reported as the same radio (unverified) ([kydera-ham forum](https://kydera-ham.boards.net/thread/315/thoughts-radioddity-db25-mini-mobile)). No RT73 FCC ID was found.
+The Retevis RT73 is the same hardware and has been seen as versions D4, D64 and DBB ([hardware-db25d.md](hardware-db25d.md) 4.8; [kydera-ham forum](https://kydera-ham.boards.net/thread/315/thoughts-radioddity-db25-mini-mobile)). No RT73 FCC ID was found.
 
 - **MCU and DMR:** one HR_C7000, marked "HR_C7000 D56323MP1" (FCC photo). The HR_C7000 integrates a C-SKY CK803S
   core, as on the DM-32UV ([hardware-dm32.md](hardware-dm32.md)). The vendor's update guide is on [radioddity.com](https://radioddity.com/products/radioddity-db25d).

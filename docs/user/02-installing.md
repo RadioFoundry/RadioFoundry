@@ -228,7 +228,7 @@ itself (its name is the radio's model, `_Backup_` and the date), not one of the 
 that is not a backup, Restore says what it is and what to pick instead. An original firmware file goes on to the
 restore of the original firmware where the radio supports that without a backup.
 
-Some manufacturer firmware files run on only one hardware version of a radio. Your radio's section in the
+Some manufacturer firmware files run on only some hardware versions of a radio. Your radio's section in the
 [Radio reference](23-radios.md) lists them. Before Restore writes one of these files, the installer checks the radio's
 version:
 

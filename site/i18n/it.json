@@ -1534,6 +1534,7 @@
  "flash.variant.pick_unknown": "Non riesco a leggerlo (la radio non parte)",
  "flash.variant.restore_ask": "{file} è solo per la versione {versions}. Seleziona la versione che la radio mostrava con il firmware del produttore, prima dell'installazione di RadioFoundry.",
  "flash.variant.restore_other": "{file} è solo per la versione {versions}, ma questa radio è la versione {code}. Seleziona un file firmware per la versione {code}.",
+ "flash.variant.restore_chips": "{file} è solo per la versione {versions}, ma questa radio ha i chip RF della versione {code}. Seleziona un file firmware per la versione che la radio mostrava con il firmware del produttore.",
  "flash.variant.restore_unknown": "{file} è solo per la versione {versions}, quindi non può essere ripristinato finché non conosci la versione della radio. Cerca la versione in una foto della schermata della versione o nel nome del firmware di un backup salvato.",
  "flash.variant.restore_unsure": "Non conosco la versione",
  "flash.variant.unknown_risk": "La modalità di aggiornamento di fabbrica non indica l'hardware, quindi non si può verificare. Se la radio risulta un hardware su cui RadioFoundry non gira, la stessa modalità rimette il firmware originale.",

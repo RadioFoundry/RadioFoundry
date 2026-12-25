@@ -3530,7 +3530,10 @@ async function vendorRestoreFile(f, status) {
 	// the restore's file is a pick like the codec's: logged with what the page made of it, or why it was refused
 	diag.note(...crumbs.filePicked(S.vendorPick.picked, opened.best || { problem, why: whyNot(opened) }));
 	if (problem) return status.replaceChildren(problemNotice(problem, { offer: analysisCandidate(opened, fb(), boardId), boardId }));
-	if (mixedVersions(opened, fb(), boardId)) throw new Error(t("flash.restore.err.mixed", { file: f.name }));
+	if (mixedVersions(opened, fb(), boardId)) {
+		const key = "flash.restore.err.mixed";
+		throw Object.assign(new Error(t(key, { file: f.name })), { key });
+	}
 	S.bundle = backend().vendorRestore(S.radio, opened.best, fb());
 	next();
 }

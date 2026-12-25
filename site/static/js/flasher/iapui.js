@@ -153,28 +153,27 @@ export function makeStockRoutes(host) {
 
 	// A restore of a firmware file made for certain hardware versions (made: {variants, chips}, c7000ui.js vendorBundle).
 	// refused: a notice when the radio told another version, or null. Else gate(go): what the step shows, the question
-	// for the version while the radio told none; allowed(): whether the write may start. The answer lives as long as the
-	// step does, so another radio is asked for again
+	// for the version while the radio told none; allowed(): whether the write may start; lock(on): no other answer while a
+	// write runs. The answer lives as long as the step does, so another radio is asked for again
 	function restoreGuard(file, made) {
 		const list = made.variants.join(", ");
 		const no = (key, code) => h("div", { class: "notice bad" }, h("p", {}, t(key, { file, versions: list, code })), h("p", {}, t("flash.variant.nothing_written")));
-		const v = S().variant, told = v?.via === "console" || v?.via === "identify" ? v.code : null;
-		const chips = session().chips;
 		const verdictOf = (code) => made.variants.includes(code);
 		const log = (code, via, ok) => diag.note("restore version", { file_for: list, code, via, ok });
+		const wrong = restoreMismatch(made), told = toldVersion();
+		if (wrong) {
+			log(wrong.code, wrong.via, false);
+			return { refused: no(wrong.via === "chips" ? "flash.variant.restore_chips" : "flash.variant.restore_other", wrong.code) };
+		}
 		if (told) {
-			log(told, v.via, verdictOf(told));
-			return verdictOf(told) ? { refused: null, gate: () => null, allowed: () => true } : { refused: no("flash.variant.restore_other", told) };
+			log(told.code, told.via, true);
+			return { refused: null, gate: () => null, allowed: () => true, lock() {} };
 		}
-		if (chips && made.chips && !made.chips.includes(chips)) {
-			log(chips, "chips", false);
-			return { refused: no("flash.variant.restore_other", chips) };
-		}
-		let ok = false;
+		let ok = false, buttons = [];
 		const gate = (go) => {
 			const say = h("div");
 			const choices = [...S().radio.variants.map((x) => ({ code: x.code, label: `${x.code}: ${x.name}` })), { code: null, label: t("flash.variant.restore_unsure") }];
-			const buttons = choices.map((ch) => h("button", { class: "choice", type: "button", "aria-pressed": "false", onclick: () => {
+			buttons = choices.map((ch) => h("button", { class: "choice", type: "button", "aria-pressed": "false", onclick: () => {
 				buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(choices[i] === ch)));
 				ok = verdictOf(ch.code);
 				log(ch.code, "user", ok);
@@ -185,7 +184,18 @@ export function makeStockRoutes(host) {
 			return h("div", {}, h("p", {}, h("b", {}, t("flash.variant.pick_title"))), h("p", {}, t("flash.variant.restore_ask", { file, versions: list })),
 				h("div", { class: "choice-grid" }, buttons), say);
 		};
-		return { refused: null, gate, allowed: () => ok };
+		return { refused: null, gate, allowed: () => ok, lock: (on) => buttons.forEach((b) => { b.disabled = on; }) };
+	}
+
+	// The version the manufacturer's firmware reported, or null
+	const toldVersion = () => (["console", "identify"].includes(S().variant?.via) ? S().variant : null);
+
+	// Why this radio can't take a file made for certain hardware versions: {code, via}, or null while nothing rules it out.
+	// The RF chips can only rule a file out: versions with the same chips read alike
+	function restoreMismatch(made) {
+		const told = toldVersion(), chips = session().chips;
+		if (told) return made.variants.includes(told.code) ? null : { code: told.code, via: told.via };
+		return chips && made.chips && !made.chips.includes(chips) ? { code: chips, via: "chips" } : null;
 	}
 
 	// Remember what the radio reported and judge it. via: "console" (the stock console's RAM copy), "identify" (the
@@ -285,6 +295,7 @@ export function makeStockRoutes(host) {
 	// then offer the ways on without a backup
 	function stockIdentified(parts, version) {
 		const vd = seen(version, "identify");
+		if (parts.wrongFile?.()) return;
 		if (blocks(vd)) {
 			parts.show({ led: "off", screen: "on" }, h("dl", { class: "kv-list" }, h("dt", {}, t("flash.usmart.version")), h("dd", {}, version)), variantStop(vd));
 			return parts.act(button(t("flash.iap.none.again"), parts.onAgain, { primary: true }));
@@ -312,7 +323,8 @@ export function makeStockRoutes(host) {
 
 	// show(...parts) / act(...buttons) are connect's. onLoaded() meets the stub the console just started; onUpdateMode()
 	// and onAgain() are the other ways on
-	async function stockFound({ show, act, onLoaded, onUpdateMode, onAgain }) {
+	// wrongFile(): the restore's file isn't for the version just read, and the page says so: true, and nothing is loaded
+	async function stockFound({ show, act, onLoaded, onUpdateMode, onAgain, wrongFile = null }) {
 		const c = session();
 		// the simulated radio answers at once: no need to wait for the original firmware's log lines
 		const con = new Usmart(c.stream, { log: (l) => c.log.add(l), quiet: S().fakeC7 ? 2 : 80, versions: S().radio.flash.stock_versions });
@@ -340,6 +352,7 @@ export function makeStockRoutes(host) {
 		}
 		diag.note("stock firmware", { build: build ? `${build.name} ${build.date}` : null, version: version || null, console_stub: build?.stub ? "proven" : "untried" });
 		const vd = version ? seen(version, "console") : null;
+		if (wrongFile?.()) return;
 		if (blocks(vd)) {
 			show({ led: "off", screen: "on" }, version ? h("dl", { class: "kv-list" }, h("dt", {}, t("flash.usmart.version")), h("dd", {}, version)) : null,
 				variantStop(vd));
@@ -765,12 +778,13 @@ export function makeStockRoutes(host) {
 			lead: vendor ? t("flash.iap.restore_lead_vendor", { file: vendor }) : null,
 			report: { task: "restore", source: vendor ? "stock" : "c7000-progmem", radio: boardId(), firmware: S().bundle?.meta.firmware_now?.kind || "" },
 			done: t(TEXTS[protocol()].restored), name: vendor || "restore.bin", onDone,
-			...(guard ? { gate: guard.gate, allowed: guard.allowed } : {}) });
+			...(guard ? { gate: guard.gate, allowed: guard.allowed, lock: guard.lock } : {}) });
 	}
 
 	// gate(go): an element that decides when go may be pressed (the variant picker); allowed(): whether the write may
-	// start, asked again once the radio answers; confirm(): asked when go is pressed, false stays on the step
-	function iapPanel({ title, rows, image, restore, report, done, onDone, name, lead = null, gate = null, allowed = () => true, notices = [], confirm = null }) {
+	// start, asked again once the radio answers; lock(on): holds the gate's choices while the page listens or writes;
+	// confirm(): asked when go is pressed, false stays on the step
+	function iapPanel({ title, rows, image, restore, report, done, onDone, name, lead = null, gate = null, allowed = () => true, lock = () => {}, notices = [], confirm = null }) {
 		const c = session();
 		const prog = progressBar({ stay: false })	// the careful notice below says it;
 		const status = h("div");
@@ -824,6 +838,7 @@ export function makeStockRoutes(host) {
 
 		async function run() {
 			go.disabled = true;
+			lock(true);
 			careful.hidden = false;
 			fill(status, h("p", { class: "muted c7-big" }, spinner(), " ", t("flash.iap.listening")));
 			prog.el.hidden = true;
@@ -840,6 +855,7 @@ export function makeStockRoutes(host) {
 					careful.hidden = true;
 					fill(status, e?.name === "NotFoundError" ? null : errorNotice(ctx.errorText(e)));
 					go.disabled = false;
+					lock(false);
 					S().forward(button(t("flash.c7.write.again"), () => run(), { primary: true }));
 					return;
 				}
@@ -911,6 +927,7 @@ export function makeStockRoutes(host) {
 					stopped ? null : h("p", {}, t("flash.iap.retry_safe"), cableLoses ? null : [" ", t("flash.iap.retry_how")]));
 				prog.el.hidden = true;
 				go.disabled = false;
+				lock(false);
 				S().forward(button(t("flash.c7.write.again"), () => run(), { primary: true }));
 			} finally {
 				clearInterval(erasing);
@@ -928,6 +945,6 @@ export function makeStockRoutes(host) {
 			button(t("flash.sim.c7_keys_on"), () => fake.powerOn({ keys: true }), { primary: true }));
 	}
 
-	return { stockFound, stockIdentified, stubSilent, nothing, alreadyUpdateMode, iapWriteView, iapBothView, iapRestoreView, restoreGuard, variantStop, variantPicker, howToCheck };
+	return { stockFound, stockIdentified, stubSilent, nothing, alreadyUpdateMode, iapWriteView, iapBothView, iapRestoreView, restoreGuard, restoreMismatch, variantStop, variantPicker, howToCheck };
 }
 
