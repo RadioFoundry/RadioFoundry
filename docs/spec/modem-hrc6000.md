@@ -248,7 +248,9 @@ of the one before. Dropped, the carrier looked silent and a trunked call's hang 
 comes 3-5 ms after the timeslot interrupt. A delay of 8 ms or more means the chip's timing is out of step with the
 sender, because it locked to noise or to another station. A receiver started from FM can land anywhere in the slot
 (1-29 ms on the bench). From 9 ms on, the TC read at the timeslot interrupt names the wrong slot (5.3). The driver
-restarts the receiver after two such reports in a row, and the chip's timing comes back in step (3-5 ms). A report
+restarts the receiver after two such reports in a row, and the chip's timing comes back in step (3-5 ms). An aligned
+transmission through a repeater that is still waiting for its slot restarts the receiver at the first such report and
+keys only once the TC is stable again, since keying on that timing would send in the wrong slot. A report
 serviced late because its interrupt edge was lost (`hrc6000_dmr_isr_sys_late`) carries the service's time, so it
 doesn't count.
 
