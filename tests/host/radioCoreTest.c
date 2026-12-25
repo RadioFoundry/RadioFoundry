@@ -722,6 +722,17 @@ static void kv_t3_set(uint16_t key, const void *v, uint8_t len)
 	memcpy(kv_t3[i].v, v, len);
 	kv_serial++;
 }
+static void kv_t3_del(uint16_t key)
+{
+	for (uint8_t i = 0; i < kv_t3_n; i++) {
+		if (kv_t3[i].key == key) {
+			memmove(&kv_t3[i], &kv_t3[i + 1], (kv_t3_n - i - 1u) * sizeof(kv_t3[0]));
+			kv_t3_n--;
+			kv_serial++;
+			return;
+		}
+	}
+}
 static void kv_t3_clear(void)
 {
 	kv_t3_n = 0;
@@ -3150,6 +3161,37 @@ static void test_vfo_copy_dmr(void)
 	setup_codeplug();
 }
 #endif
+
+// PTT pressed while a burst list wakes a repeater that never answers: the list fails and the held PTT's over follows.
+// The board stays keyed from the list into that over: released in between, the over showed TX and sent unkeyed
+static void test_dmr_data_ptt_held(void)
+{
+	dmr_start(true);
+	chans[4].tx_hz = 433500000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(sm.view.dmr.rmo);
+	CHECK(dmr_signal_call_alert(9991234));
+	run(100);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	req(RREQ_PTT, 1);
+	unsigned sent = 0, unkeyed = 0;
+	for (int i = 0; i < 1200 && sm.view.state == RS_TX; i++) {
+		unsigned a = sim.air_count;
+		bool keyed = hw.keyed;	// as the bursts go out: the deny can release it in the same step
+
+		run(10);
+		sent += sim.air_count - a;
+		unkeyed += keyed ? 0 : sim.air_count - a;
+	}
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_REPEATER && !hw.keyed);
+	CHECK(sent >= 2 && unkeyed == 0);
+	req(RREQ_PTT, 0);
+	run(6000);
+	chans[4].tx_hz = chans[4].rx_hz;
+	req(RREQ_ZONE_POS, 0);
+}
 
 static void test_dmr_denied(void)
 {
@@ -9539,6 +9581,48 @@ static void test_p25_dual(void)
 	far_stop();
 	p25_defaults();
 }
+
+// A P25 call going on at the other channel during the wait after our transmission: a look is shorter than a
+// superframe, so it waits on the carrier for the engine's decision and marks the channel Busy
+static void test_p25_dual_busy(void)
+{
+	setup_codeplug_p25();
+	add(3, "P25 rptr", 446100000, RADIO_MODE_DMR, false, 2);
+	chans[3].kind = CODEPLUG_KIND_P25;
+	chans[3].system = 0xFF;
+	stored_p25[3] = (p25_conv_cfg_t){ .conv = { 0x2A0, 0x2A0, P25_SQUELCH_SELECTIVE }, .unit_id = 1234567,
+					  .target = 201, .target_unit = false, .talkaround = true };
+	start();
+	p25_defaults();
+	far_hz = 446100000;
+	const ui_dual_ref_t a = { false, 0, 0 }, b = { false, 0, 2 }, pair[2] = { a, b };
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL);
+	run(1000);
+	far_begin(0x2A0, 1001, false, 201);
+	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+	far_tx = true;
+	run(1500);
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	bool busy = false;
+	int looks = 0;
+	bool was = false;
+	for (int t = 0; t < 2500 && !busy; t += RADIO_POLL_MS) {
+		run(RADIO_POLL_MS);
+		bool here = sm.view.channel_number == 3;
+		looks += here && !was;
+		was = here;
+		busy = sm.view.dual_busy != 0;
+	}
+	CHECK(busy && looks <= 2);
+	p25_engine_tx_stop(&far_eng);
+	run(600);
+	ui_svc_dual(NULL, 0);
+	far_hz = 0;
+	far_stop();
+	p25_defaults();
+}
 #endif
 #endif
 
@@ -9948,8 +10032,12 @@ uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
 static int ctl_list_loads;
 uint8_t p25_ctl_list(uint8_t system, uint8_t from, p25_follow_cc_t ctl[P25_CP_CTL_MAX], uint8_t *next)
 {
-	CHECK(system == chans[3].system && (from == 0 || from == stored_trunk.ctl_next));
+	CHECK(system == chans[3].system && (from == 0 || from == stored_trunk.ctl_next || stored_trunk.ctl_next == 0));
 	ctl_list_loads++;
+	if (from != 0 && stored_trunk.ctl_next == 0) {	// the codeplug lost its later control channels: nothing there now
+		*next = 0;
+		return 0;
+	}
 	if (from == 0) {
 		memcpy(ctl, stored_trunk.ctl, sizeof stored_trunk.ctl);
 		*next = stored_trunk.ctl_next;
@@ -10186,7 +10274,13 @@ static void test_p25_trunk(void)
 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && hw.rx_hz == TS_CC1);
 	p25t_view_text(buf, sizeof buf);
 	CHECK(strstr(buf, "p25t.cc=0\np25t.cc_list=40\n") != NULL);
+	// The codeplug is cut to one list and the site goes quiet: back on the first list, the hunt stays on it
 	stored_trunk.ctl_next = 0;
+	site.cc_hz = 0;
+	run(5000);
+	ctl_list_loads = 0;
+	run(30000);
+	CHECK(v->trunk == RADIO_P25_TRUNK_HUNT && ctl_list_loads == 0);
 	site.cc_hz = TS_CC2;
 
 	// No control channel programmed: the follower hunts and finds none
@@ -11050,6 +11144,7 @@ static void test_p25(void)
 	test_p25_scan();
 #if CONFIG_DUAL_WATCH
 	test_p25_dual();
+	test_p25_dual_busy();
 #endif
 #endif
 #if CONFIG_BENCH_DIAG
@@ -13606,8 +13701,9 @@ static void t3_stage_with(uint16_t opts, const uint8_t *key)
 	s->cfg.ntg = 1;
 	radio_t3_fix(s);
 	req(RREQ_T3, RADIO_T3_START);
+	CHECK(radio_t3v.state == T3_HUNT && radio_t3v.tscc_lcn == 0);	// no TSCC until one is camped on
 	t3_site_run(600);
-	CHECK(radio_t3v.state == T3_CAMPED);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.tscc_lcn == 1);
 }
 
 static void t3_stage_start(void)
@@ -15241,22 +15337,31 @@ static void test_t3_many_control(void)
 	CHECK(radio_t3v.fallback == 1);
 	// Looks from there: the first control channel each time, and the others in turn, every one within five looks
 	uint32_t looked = 0;
+	unsigned stay[9] = { 0 };	// the longest look at each, in ms: a whole dwell for every one
 	for (unsigned look = 0; look < 5; look++) {
 		run(RADIO_T3_PROBE_MS - 400);
 		for (unsigned t = 0; t < 1000u && radio_t3v.fallback == 1; t += 20) {
 			run(20);
 		}
 		CHECK(radio_t3v.fallback == 2 && hw.rx_hz == T3_MANY_HZ(0));
-		unsigned ms = 0;
+		unsigned ms = 0, on = 0;
+		uint32_t at = 0;
 		for (; ms < 3000u && radio_t3v.fallback == 2; ms += 20) {
+			on = hw.rx_hz == at ? on + 20u : 20u;
+			at = hw.rx_hz;
 			for (unsigned i = 0; i < 9; i++) {
-				looked |= hw.rx_hz == (i == 8 ? T3_RX_HZ : T3_MANY_HZ(i)) ? 1u << i : 0u;
+				bool here = hw.rx_hz == (i == 8 ? T3_RX_HZ : T3_MANY_HZ(i));
+				looked |= here ? 1u << i : 0u;
+				stay[i] = here && on > stay[i] ? on : stay[i];
 			}
 			run(20);
 		}
 		CHECK(radio_t3v.fallback == 1 && ms <= RADIO_T3_PROBE_HUNT_MS + 40u);
 	}
 	CHECK(looked == 0x1FFu);
+	for (unsigned i = 0; i < 9; i++) {
+		CHECK(stay[i] >= T3_DWELL_MS - 20u);
+	}
 	// The last one on the air: found from the fallback channel
 	for (unsigned t = 0; t < 60000u && !(radio_t3v.fallback == 2 && hw.rx_hz == T3_RX_HZ); t += 20) {
 		run(20);
@@ -15269,6 +15374,62 @@ static void test_t3_many_control(void)
 		run(20);
 	}
 	CHECK(radio_t3v.fallback == 2 && hw.rx_hz == T3_RX_HZ);
+	kv_t3_clear();
+	t3_cp_done();
+}
+
+// The same system, and the second list (the ninth control channel) taken out of the codeplug while the radio looks
+// from the fallback channel: the looks go on through the first list, not stuck on the empty one
+static void test_t3_many_control_shrunk(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 6, 6, "Other");
+	for (uint8_t n = 0; n < 9; n++) {
+		uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, CODEPLUG_ENTRY_CONTROL, n + 1, 0 };
+		uint32_t rx = n == 8 ? T3_RX_HZ : T3_MANY_HZ(n), tx = rx + (T3_TX_HZ - T3_RX_HZ);
+		for (int i = 0; i < 4; i++) {
+			c[6 + i] = (uint8_t)(rx >> (8 * i));
+			c[10 + i] = (uint8_t)(tx >> (8 * i));
+		}
+		c[14] = 2;
+		kv_t3_set((uint16_t)(CODEPLUG_KEY_SYS_CHAN + n), c, sizeof(c));
+	}
+	req(RREQ_ZONE, 2);
+	for (unsigned t = 0; t < 20000u && radio_t3v.fallback != 1; t += 100) {
+		run(100);
+	}
+	CHECK(radio_t3v.fallback == 1);
+	// Two looks reach the second list, then it goes
+	for (unsigned look = 0; look < 6; look++) {
+		run(RADIO_T3_PROBE_MS - 400);
+		for (unsigned t = 0; t < 1000u && radio_t3v.fallback == 1; t += 20) {
+			run(20);
+		}
+		for (unsigned t = 0; t < 3000u && radio_t3v.fallback == 2; t += 20) {
+			run(20);
+		}
+		if (look == 2) {
+			kv_t3_del((uint16_t)(CODEPLUG_KEY_SYS_CHAN + 8));
+		}
+	}
+	uint32_t looked = 0;
+	for (unsigned look = 0; look < 6; look++) {
+		run(RADIO_T3_PROBE_MS - 400);
+		for (unsigned t = 0; t < 1000u && radio_t3v.fallback == 1; t += 20) {
+			run(20);
+		}
+		CHECK(radio_t3v.fallback == 2);
+		uint32_t here = 0;
+		int tunes = hw.rx_calls;
+		for (unsigned t = 0; t < 3000u && radio_t3v.fallback == 2; t += 20) {
+			for (unsigned i = 0; i < 8; i++) {
+				here |= hw.rx_hz == T3_MANY_HZ(i) ? 1u << i : 0u;
+			}
+			run(20);
+		}
+		CHECK(hw.rx_calls - tunes >= 2 && __builtin_popcount(here) >= 2);
+		looked |= here;
+	}
+	CHECK(looked == 0xFFu);
 	kv_t3_clear();
 	t3_cp_done();
 }
@@ -16244,6 +16405,7 @@ int main(void)
 	test_t3_fallback();
 	test_t3_many_control();
 	test_t3_off_band();
+	test_t3_many_control_shrunk();
 	test_t3_follow_all();
 	test_t3_learn_syscode();
 #if CONFIG_DUAL_WATCH
@@ -16263,6 +16425,7 @@ int main(void)
 	test_vfo_copy_dmr();
 	test_dmr_narrow_filter();
 	test_dmr_denied();
+	test_dmr_data_ptt_held();
 	test_dmr_rpt_ticks_alone();
 	test_dmr_wake_leds();
 	test_dmr_reply_channel_change();

@@ -180,7 +180,7 @@ typedef enum {
 	RREQ_BEEP,		// arg: beep_t, arg2: delay in ms (0 = now)
 	RREQ_TONE_BURST,	// arg: 1 on, 0 off; arg2: the burst's longest time in ms (0 = until off or the TX time-out)
 	RREQ_TONE_BURST_KEY,	// arg: 1 down, 0 up; at least RADIO_BURST_MIN_MS
-	RREQ_SETTINGS,		// radio_task.c: the pending settings were copied with radio_sm_set_settings
+	RREQ_SETTINGS,		// radio_task.c: a pending value changed (arg: its bit, 0 the settings); never radio_sm_request
 	RREQ_POWER_OFF,		// switching off: ARS deregistration (radio_power_off_busy until done); arg 1 = canceled
 	RREQ_RELOAD,		// the settings' preferences changed: read them again (codeplug changes are noticed alone)
 	RREQ_DMR_TS,		// DMR: arg = timeslot 1 / 2 (temporary)

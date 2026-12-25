@@ -1013,15 +1013,16 @@ answers unavailable (4). Each op answers OK or bad argument (2), with no reply b
 | 23 | DIAL | the digits a call through a dialing gateway sends ([dmr-trunking.md](dmr-trunking.md) 7.6): 0-44 of `0-9*#` (none: off); taken at the next start. `CONFIG_DMR_TRUNK_GW` only, else not supported |
 
 The `t3` view section has the engine's state as the radio core last published it, all keys `t3.`-prefixed: `built`,
-`tx_built`, `on`, `state` (off, hunt, camped, follow), `reg`, `confirmed`, `syscode`, `own_id`, `tscc_lcn`, `rx_hz`,
-`tx_hz`, `slot` (0: both), `cc`; the last Aloha (`aloha_mask`, `aloha_sf`, `aloha_nrand`, `aloha_backoff`, `aloha_reg`);
-the call followed (`call_dst`, `call_src`, `call_group`, `call_ours`); the access in progress (`ax_svc`, `ax_state`,
-`ax_result`, `ax_reason`, `ptt_wait`, `can_talk`); the last CSBK heard and sent (`last_rx_op`, `last_rx_slot`,
-`last_rx_age_ms`, `last_tx_op`, `last_tx_age_ms`, `last_tx` in hex; age -1: none); counters (`ticks`, `csbk`, `crc_bad`,
-`grants`, `followed`, `unmapped`, `last_unmapped`, `returns`, `hunts`, `foreign`, `learned`, `sent`, `ra_tries`,
-`send_fail` (sends refused or failed; the reasons are in `t3_ra`), `at_known`, `at_busy`); `lent`, the short LCs heard
-while camped that say the TSCC's slot is lent to a call (a composite TSCC); `lent_calls`, the call bursts on the TSCC's
-slot taken as lent where no short LC is heard ([dmr-trunking.md](dmr-trunking.md) 5).
+`tx_built`, `on`, `state` (off, hunt, camped, follow), `reg`, `confirmed`, `syscode`, `own_id`, `tscc_lcn` (0 while
+hunting), `rx_hz`, `tx_hz`, `slot` (0: both), `cc`; the last Aloha (`aloha_mask`, `aloha_sf`, `aloha_nrand`,
+`aloha_backoff`, `aloha_reg`); the call followed (`call_dst`, `call_src`, `call_group`, `call_ours`); the access in
+progress (`ax_svc`, `ax_state`, `ax_result`, `ax_reason`, `ptt_wait`, `can_talk`); the last CSBK heard and sent
+(`last_rx_op`, `last_rx_slot`, `last_rx_age_ms`, `last_tx_op`, `last_tx_age_ms`, `last_tx` in hex; age -1: none);
+counters (`ticks`, `csbk`, `crc_bad`, `grants`, `followed`, `unmapped`, `last_unmapped`, `returns`, `hunts`, `foreign`,
+`learned`, `sent`, `ra_tries`, `send_fail` (sends refused or failed; the reasons are in `t3_ra`), `at_known`,
+`at_busy`); `lent`, the short LCs heard while camped that say the TSCC's slot is lent to a call (a composite TSCC);
+`lent_calls`, the call bursts on the TSCC's slot taken as lent where no short LC is heard
+([dmr-trunking.md](dmr-trunking.md) 5).
 
 The `t3_svc` section, also `t3.`-prefixed, has the services: `ax_info` (the final acknowledgement's Response_Info: a
 poll's answer), `reg_tgs` and `reg_tg_ok` (the registration's talkgroup list: how many it sent, and which the site

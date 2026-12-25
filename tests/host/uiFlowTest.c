@@ -723,6 +723,23 @@ static const flow_t flows[] = {
 	  "dual=1 sel=B entry=146 showsraw=146.___", 5, false },
 	{ "12 Large text shows the typed VFO frequency", "large:on vfokey", "4 3 8",
 	  "vfo=1 entry=438 showsraw=438.___ shows=FM_1W hides=No_tone", 3, false },
+	// PTT before the entry ends: the frequency transmitted on, in place of the digits typed
+	{ "12 Large text: PTT with a typed frequency", "large:on vfokey", "4 3 8 pttdown", "tx=1 hidesraw=438.___", 4, false },
+	// The second line says what the standard talk line says: why PTT was refused or the radio can't tune, RX only,
+	// then where PTT goes in every digital mode
+	{ "12 Large text: PTT refused says why", "large:on", "pttdown timeout", "shows=NO_TX shows=TX_time", 2, false },
+	{ "12 Large text: can't tune", "large:on unlocked:on", "", "shows=Can't_tun hides=TG_3100", 0, false },
+	{ "12 Large text: RX-only DMR channel", "large:on ok 4 down ok up up up up up up up up dlmode:dmr", "",
+	  "zone=1 pos=9 mode=dmr shows=RX_only hides=TG_3100", 0, false },
+#if CONFIG_P25
+	{ "12 Large text: P25 talk group", "large:on dlmode:p25", "", "mode=p25 shows=TG_1", 0, false },
+#endif
+#if CONFIG_NXDN
+	{ "12 Large text: NXDN talk group", "large:on dlmode:nxdn", "", "mode=nxdn shows=TG_1", 0, false },
+#endif
+#if CONFIG_YSF
+	{ "12 Large text: YSF DG-ID", "large:on ysf dlmode:ysf long:ok", "", "mode=ysf shows=DG_00", 0, false },
+#endif
 	{ "11 dual watch: Large text shows typed B VFO frequency", "large:on quick 7 ctx 1 vfokey",
 	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
 	// Up / Down with nothing to step to says why
@@ -1997,6 +2014,8 @@ static const flow_t ysf_dual_flows[] = {
 #define FIRST_OF_1_TRUNKED	"chkind:17,p25tr "
 #define B_IS_5	"quick 7 ctx 3 5 ok expect:bpos=5 back back expect:dual=0 expect:pos=3 "
 static const flow_t trunked_dual_flows[] = {
+	{ "11 dual watch: the zone's third channel is trunked", "zonesize:0,3 chkind:3,p25tr dlpos:1 wait:1000 quick 7 ctx 1", "up",
+	  "dual=1 sel=B apos=1 bpos=2 toast=Can't_watch_that_channel", 1, false },
 	{ "11 dual watch: the next channel is trunked", "chkind:4,p25tr expect:pos=3", "quick 7", "dual=1 sel=A apos=3 bpos=5",
 	  2, false },
 	{ "11 dual watch: the next channel is conventional P25", "chkind:4,p25 expect:pos=3", "quick 7",

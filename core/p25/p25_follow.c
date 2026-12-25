@@ -20,7 +20,8 @@ _Static_assert(sizeof(p25_follow_t) <= 480 || sizeof(void *) > 4, "the trunking 
 
 enum { PH_DWELL, PH_IDENT, PH_BACKOFF, PH_LIST };
 // Why a voice channel is left
-enum { LEAVE_TERM, LEAVE_SILENT, LEAVE_OTHER, LEAVE_ENC, LEAVE_WRONG };	// (from LEAVE_ENC on: its grants are skipped too)
+// (LEAVE_ENC and LEAVE_WRONG: its grants are skipped too; LEAVE_STALE: a wrong address before the call's own was heard)
+enum { LEAVE_TERM, LEAVE_SILENT, LEAVE_OTHER, LEAVE_ENC, LEAVE_WRONG, LEAVE_STALE };
 
 static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
 {
@@ -269,6 +270,8 @@ static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 
 	if (!tg)
 		return false;
+	if (tg == P25_TGID_EVERYONE)
+		return true;	// a system call is for every radio
 	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
 		return tg == f->hold_tg || (f->supergroup &&
 			((tg == f->supergroup && f->hold_tg == c->talk_group) ||
@@ -308,9 +311,10 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	}
 	// The call just left on its terminator: its updates go on a little while, and so do the grants of our own call
 	// (we talked, the site repeats them). An encrypted call skipped: its grants repeated and its updates (which carry
-	// no service options) are skipped for as long as they come
-	if ((update || f->left_why >= LEAVE_ENC || (src && src == c->unit_id)) && ch == f->left_ch && tg == f->left_tg &&
-	    !elapsed(now, f->t_left, P25_FOLLOW_REJOIN_MS)) {
+	// no service options) are skipped for as long as they come. A channel left on another call's address before any
+	// voice: only its updates, since a channel granted a moment ago may still carry the last call's address
+	if ((update || f->left_why == LEAVE_ENC || f->left_why == LEAVE_WRONG || (src && src == c->unit_id)) &&
+	    ch == f->left_ch && tg == f->left_tg && !elapsed(now, f->t_left, P25_FOLLOW_REJOIN_MS)) {
 		if (f->left_why == LEAVE_ENC)
 			f->t_left = now;
 		return false;
@@ -349,6 +353,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	f->look = update && f->left_why == LEAVE_SILENT && ch == f->left_ch && tg == f->left_tg && !elapsed(now, f->t_left, P25_FOLLOW_SILENT_MS);
 	f->left_ch = ch;
 	f->t_call = f->t_good = f->t_state = now;
+	f->ours = false;
 	count(&f->view.follows);
 	tune(f, hz, unit ? P25_FOLLOW_TUNE_UNIT : P25_FOLLOW_TUNE_GROUP, unit ? dst : tg);
 	return true;
@@ -366,8 +371,13 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 {
 	bool keep = why != LEAVE_OTHER;
 
+	if (why == LEAVE_WRONG && !f->ours)
+		why = LEAVE_STALE;
+
 	// (a look that heard no voice holds nothing: repeated, it would keep the other groups waiting for good)
-	if (!f->view.unit_call && f->cfg->hold_ms && !(f->look && f->t_state == f->t_call) && why < LEAVE_ENC) {
+	// A channel given to another group after our call's address was heard holds as the over's end would
+	if (!f->view.unit_call && f->cfg->hold_ms && !(f->look && f->t_state == f->t_call) &&
+	    f->view.tg != P25_TGID_EVERYONE && (why < LEAVE_ENC || why == LEAVE_WRONG)) {
 		f->hold_tg = f->view.tg;
 		f->t_hold = between_overs(f) ? f->t_state : now;	// our stay between overs was part of the hold
 	}
@@ -687,7 +697,8 @@ static bool acc_grant(p25_follow_t *f, uint8_t op, const p25_grant_t *g, uint32_
 	uint32_t rx, tx;
 
 	if ((f->view.req != P25_REQ_WAIT && f->view.req != P25_REQ_QUEUED) || op != P25_OP_GRP_V_GRANT ||
-	    g->src != c->unit_id || g->tg != c->talk_group || !acc_asked(f, P25_ISP_GRP_V_REQ))
+	    g->src != c->unit_id || (g->tg != c->talk_group && (!f->supergroup || g->tg != f->supergroup)) ||
+	    !acc_asked(f, P25_ISP_GRP_V_REQ))
 		return false;
 	acc_drop(f);
 	count8(&f->view.req_grant);
@@ -865,7 +876,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 			sys_block(f);
 		else if (!f->acc.blocked)
 			f->view.sys_ok = true;
-		if (f->view.sysid != m.u.net.sysid || f->view.wacn != m.u.net.wacn)
+		// Another system; the first broadcast heard isn't, as a patch may come before it
+		if ((f->view.sysid != UINT16_MAX && f->view.sysid != m.u.net.sysid) ||
+		    (f->view.wacn != UINT32_MAX && f->view.wacn != m.u.net.wacn))
 			regroup_clear(f);
 		f->view.wacn = m.u.net.wacn;
 		f->view.sysid = m.u.net.sysid;
@@ -874,7 +887,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	case P25_TSBK_RFSS:
 		if (p25_sysid_no_tx(m.u.site.sysid))
 			sys_block(f);
-		if (f->view.sysid != m.u.site.sysid)
+		if (f->view.sysid != UINT16_MAX && f->view.sysid != m.u.site.sysid)
 			regroup_clear(f);
 		f->view.sysid = m.u.site.sysid;
 		f->view.rfss = m.u.site.rfss;
@@ -1125,8 +1138,8 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 	if (f->tuning || f->view.state != P25_FOLLOW_VOICE || f->view.req == P25_REQ_TALK)
 		return;
 	view_begin(f);
-	if (c->have_lc && c->lc.lcf == P25_LCF_GROUP && !f->view.unit_call && c->lc.tgid != f->view.tg &&
-	    (!c->lc.tgid || c->lc.tgid != p25_follow_alias(f))) {
+	if (c->have_lc && c->lc.lcf == P25_LCF_GROUP && !f->view.unit_call &&
+	    !p25_group_match(c->lc.tgid, f->view.tg, p25_follow_alias(f))) {
 		// Not the call granted (the channel was given to another one meanwhile)
 		count(&f->view.wrong_call);
 		leave(f, LEAVE_WRONG, now);
@@ -1140,6 +1153,7 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 	} else if (c->have_lc && c->lc.src) {
 		f->view.src = c->lc.src;	// the reply on a channel kept is another talker's
 	}
+	f->ours |= c->have_lc && f->view.state == P25_FOLLOW_VOICE;
 	view_end(f);
 }
 
@@ -1152,6 +1166,7 @@ void p25_follow_slot(p25_follow_t *f, uint8_t ev, uint32_t src, uint32_t now)
 	switch (ev) {
 	case P25_FOLLOW_SLOT_VOICE:
 		f->t_good = f->t_state = now;
+		f->ours = true;		// voice on the granted slot, not called wrong (p2_follow checks that first)
 		if (src)
 			f->view.src = src;
 		break;
