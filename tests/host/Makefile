@@ -389,7 +389,7 @@ T3RADIO := $(CORE)/radio/radio_trunk.c $(CORE)/radio/radio_trunk_cp.c $(CORE)/co
            $(CORE)/dmr/trunk/t3_ms.c $(CORE)/dmr/trunk/t3_pdu.c $(CORE)/dmr/trunk/t3_sys.c \
            $(CORE)/dmr/trunk/t3_plan.c sim/codeplug_copy_stub.c $(RXSEEN)
 # With the DMR call stack, the AMBE voice glue and the simulated modem behind board.dmr
-RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
+RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/volume_pot.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c $(CORE)/radio/battery.c $(CORE)/radio/roam.c $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c \
            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/speaker_out.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
            $(CORE)/codeplug/zone_settle.c \
            $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(T3RADIO)
@@ -417,18 +417,23 @@ radioCoreTest: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/cal
 TESTS   += radioTaskTest
 radioTaskTest: radioTaskTest.c $(CORE)/radio/radio_task.c $(wildcard $(CORE)/radio/*.h) $(wildcard stubs/radio_task/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -DCONFIG_SATELLITE_TLE=0 -o $@ radioTaskTest.c
+# the same with the modes whose settings and keys travel beside the queue
+TESTS   += radioTaskTestModes
+radioTaskTestModes: radioTaskTest.c $(CORE)/radio/radio_task.c $(wildcard $(CORE)/radio/*.h) $(wildcard stubs/radio_task/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -Istubs/radio_task -DCONFIG_HOTSPOT=0 -DCONFIG_APRS=0 -DCONFIG_SATELLITE_TLE=0 \
+		-DCONFIG_DMR=1 -DCONFIG_DMR_PRIVACY=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ radioTaskTest.c
 
 # The same with a modem that plays the voice itself (CAP_MODEM_VOICE): the speaker path during a call
 TESTS   += radioCoreTestModemVoice
 radioCoreTestModemVoice: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                          $(CORE)/ui/ui_svc.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 -DFAKE_MODEM_VOICE=1 -o $@ $(RCORE) -lm $(CRC16)
-# The same with air band receive off (CONFIG_AM_RX=0)
+# The same with air band receive off (CONFIG_AM_RX=0) and without the volume knob's filter (BOARD_KNOB_FILTER)
 TESTS   += radioCoreTestNoAm
 radioCoreTestNoAm: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                    $(CORE)/ui/ui_svc.h
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
-		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_AM_RX=0 -o $@ $(RCORE) -lm $(CRC16)
+		-DCONFIG_SATELLITE_TLE=1 -DCONFIG_AM_RX=0 -DRFOUNDRY_KNOB_FILTER=0 -o $@ $(RCORE) -lm $(CRC16)
 
 # The same with P25 conventional (CONFIG_P25) and the air interface bench (CONFIG_AIR_RAW): a fake board.air whose far
 # end is a second P25 engine, and a vocoder that lends its memory as the HR_C7000 platform's does
@@ -572,10 +577,13 @@ radioFeaturesTestNoDual: $(RFTEST) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CO
 		-DCONFIG_NET_USRP=1 -DCONFIG_DUAL_WATCH=0 -o $@ $(RFTEST) -lm $(CRC16)
 
 # A volume potentiometer read on an ADC, as a position
-TESTS   += volumePotTest
+TESTS   += volumePotTest volumePotTestTuned
 
 volumePotTest: volumePotTest.c $(CORE)/radio/volume_pot.c $(CORE)/radio/volume_pot.h $(CORE)/radio/cal_curve.h
 	$(CC) $(CFLAGS) -o $@ volumePotTest.c $(CORE)/radio/volume_pot.c
+# The knob filter with a board's own settings (board.mk MCU_DEFS)
+volumePotTestTuned: volumePotTest.c $(CORE)/radio/volume_pot.c $(CORE)/radio/volume_pot.h $(CORE)/radio/cal_curve.h
+	$(CC) $(CFLAGS) -DTUNED -DVOLUME_KNOB_SLACK=2 -DVOLUME_KNOB_LIMIT=60 -DVOLUME_KNOB_END=6 -o $@ volumePotTest.c $(CORE)/radio/volume_pot.c
 
 # The power switch, a knob or a button, and switching off with it at start-up and later
 TESTS   += powerSwitchTest
@@ -599,7 +607,7 @@ roamTest: $(ROAMT) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h
 TESTS   += aprsRadioTest
 FMONLY  := -DCONFIG_DMR=0 -DCONFIG_DMR_PRIVACY=0 -DCONFIG_DMR_TALKER_ALIAS=0 -DCONFIG_DMR_SMS=0 -DCONFIG_DMR_ARS=0 \
            -DCONFIG_DMR_LRRP=0 -DCONFIG_DMR_SIGNALING=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=0 -DCONFIG_HOTSPOT=0
-APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(CORE)/radio/tx_limit.c $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c \
+APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(CORE)/radio/tx_limit.c $(CORE)/radio/volume_pot.c $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/spk_aux.c $(CORE)/radio/sigtone.c \
            $(CORE)/radio/vibe.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c $(CORE)/codeplug/zone_settle.c \
            $(CORE)/radio/battery.c $(CORE)/radio/morse.c $(CORE)/settings/settings.c $(CORE)/storage/storage.c \
            $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c $(CORE)/aprs/aprs.c $(CORE)/aprs/aprs_ax25.c $(CORE)/aprs/aprs_dmr.c $(CORE)/aprs/aprs_host.c $(APRSLIB) \
@@ -720,12 +728,13 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioTaskTest radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest tapStreamTest radioCoreTestAir radioCoreTestAirModemVoice \
-          adcPcmTest sampleTapTest lineTapTest lineTonesTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest powerSwitchTest powerOffTest powerOffTestButton startUpTest boardBandTest batteryTest afskTonegenTest imageStampTest imageStampTestKept bt01Test btDevTest radioCoreTestYsfAprs
+run-core: radioCoreTest radioTaskTest radioTaskTestModes radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest tapStreamTest radioCoreTestAir radioCoreTestAirModemVoice \
+          adcPcmTest sampleTapTest lineTapTest lineTonesTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest volumePotTestTuned powerSwitchTest powerOffTest powerOffTestButton startUpTest boardBandTest batteryTest afskTonegenTest imageStampTest imageStampTestKept bt01Test btDevTest radioCoreTestYsfAprs
 	./aprsRadioTest
 	./afskTonegenTest
 	./radioCoreTest
 	./radioTaskTest
+	./radioTaskTestModes
 	./radioCoreTestModemVoice
 	./radioCoreTestNoAm
 	./radioCoreTestP25
@@ -765,6 +774,7 @@ run-core: radioCoreTest radioTaskTest radioCoreTestNoVfoDmr radioCoreTestModemVo
 	./dlMemTest
 	./keyassignTest
 	./volumePotTest
+	./volumePotTestTuned
 	./powerSwitchTest
 	./powerOffTest
 	./powerOffTestButton
@@ -1253,7 +1263,7 @@ CALL    := dmrCallTest.c sim/dmr_sim_modem.c $(CORE)/dmr/call/dmr_call.c $(RXSEE
            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/ambe/ambeFec.c
 TESTS   += dmrCallTest
 
-dmrCallTest: $(CALL) $(wildcard $(CORE)/dmr/call/*.h sim/*.h)
+dmrCallTest: $(CALL) $(wildcard $(CORE)/dmr/call/*.h sim/*.h) $(ROOT)/drivers/modem/sct/sct_key_listen.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DHAS_SFR -DDMR_RX_TRACE=0 -o $@ $(CALL) $(CRC16)
 
 run: run-call

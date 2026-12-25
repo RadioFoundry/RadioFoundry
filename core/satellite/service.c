@@ -4,6 +4,7 @@
 #include <string.h>
 #include "config.h"
 #include "position/position.h"
+#include "radio/scan.h"
 #include "satellite/frequency.h"
 #include "satellite/pass.h"
 #include "satellite/service.h"
@@ -178,7 +179,8 @@ void satellite_service_tracking_request(satellite_service_t *service, bool enabl
 	uint8_t refused = !satellite_store_profile_get(record.catalog_id, &profile) ?
 		SATELLITE_TRACKING_NO_FREQUENCIES : channel == NULL ? SATELLITE_TRACKING_OFF :
 		channel->hotspot ? SATELLITE_TRACKING_HOTSPOT_ON :
-		channel->scan != 0u ? SATELLITE_TRACKING_SCAN_ON : SATELLITE_TRACKING_OFF;
+		channel->scan == SCAN_DUAL ? SATELLITE_TRACKING_DUAL_WATCH_ON :
+		channel->scan != SCAN_OFF ? SATELLITE_TRACKING_SCAN_ON : SATELLITE_TRACKING_OFF;
 	if (refused != SATELLITE_TRACKING_OFF) {
 		update->record_index = record_index;
 		update->status = refused;

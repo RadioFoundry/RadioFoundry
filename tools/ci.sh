@@ -42,7 +42,7 @@
 #      (tools/check_modes.py); host tools and tests name every debug link and MMDVM command and the names agree with
 #      the firmware (tools/check_protocol_ids.py);
 #      the glossary data is sound and its pages current (tools/glossary.py); the web site builds without a warning (site/build.py, needs markdown-it-py or uv) and the web flasher's tests
-#      pass against rfoundry (site/tests/run.sh, needs Node 20+)
+#      pass against rfoundry (site/tests/run.sh, needs Node 20.10+)
 #   3. firmware, for every boards/<b>/board.mk whose compiler is installed (a board without one is skipped with a
 #      notice naming what installs it, its platform.toml toolchain.build):
 #        default            the board's defaults
@@ -307,7 +307,7 @@ for f in sys.argv[1:]:
 		if python3 -m pytest -q -p no:cacheprovider tests/hil/test_skip_kinds.py tests/hil/test_radio_reconnect.py tests/hil/test_bench_line.py \
 			tests/hil/test_bench_envelope.py tests/hil/test_pa_cal.py tests/hil/test_pa_shape.py \
 			tests/hil/test_tx_guard.py tests/hil/test_rig_state.py tests/hil/test_dmr_packets.py tests/hil/test_gps_nmea.py tests/hil/test_debug_cli.py \
-			tests/hil/test_view_sections.py \
+			tests/hil/test_view_sections.py tests/hil/test_ysftool.py tests/hil/test_ppp_stop.py \
 			> "$OUT/hil-skip-test.log" 2>&1; then
 			ok "HIL skip, reconnect, TX guard, rig state, bench line, DMR packet, GPS NMEA, debug CLI and view section helper tests ($(grep -oE '[0-9]+ passed' "$OUT/hil-skip-test.log"))"
 		else

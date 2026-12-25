@@ -96,6 +96,15 @@ static struct {
 } pending_ysf_sms;	// radio_req_ysf_sms
 #endif
 #endif
+#if CONFIG_DMR_PRIVACY
+static int32_t pending_privacy;	// radio_req_dmr_privacy -> the radio task, under view_lock
+#endif
+// The other pending_* values: a bit each until the radio task takes it in, under view_lock. Each change queues
+// RREQ_SETTINGS with its bit (0: the settings) to keep its place; one that finds no room sets pend_jump, and everything
+// pending is taken in before the next request (transmit inhibit, then PTT, must stay in that order)
+enum { PEND_P25 = 1, PEND_NXDN = 2, PEND_YSF = 4, PEND_PRIVACY = 8 };
+static volatile uint8_t pend;
+static volatile bool pend_jump;
 #if CONFIG_AIR_RAW
 static volatile bool bench_held, bench_keyed;	// published sm.air_bench, sm.bench_keyed
 static volatile uint8_t bench_ack;		// published sm.bench_seq
@@ -228,6 +237,54 @@ static void publish(void)
 	bench_ack = sm.bench_seq;
 #endif
 }
+// The pending values of bits, the latest of each: a request still queued behind a newer change finds it taken.
+// radio_*_set_settings only copy and clamp, so they run under the lock straight from pending_*
+static void take(uint8_t bits)
+{
+	for (uint8_t bit = 1; (bits & pend) != 0 && bit <= PEND_PRIVACY; bit <<= 1) {
+		if ((bits & pend & bit) == 0) {
+			continue;
+		}
+		radio_req_t req = { 0 };
+		bool known = true;
+		xSemaphoreTake(view_lock, portMAX_DELAY);
+		pend &= (uint8_t)~bit;
+		switch (bit) {
+#if CONFIG_P25
+		case PEND_P25:
+			radio_p25_set_settings(&pending_p25);
+			req.type = RREQ_P25_SET;
+			break;
+#endif
+#if CONFIG_NXDN
+		case PEND_NXDN:
+			radio_nxdn_set_settings(&pending_nxdn);
+			req.type = RREQ_NXDN_SET;
+			break;
+#endif
+#if CONFIG_YSF
+		case PEND_YSF:
+			radio_ysf_set_settings(&pending_ysf);
+			req.type = RREQ_YSF_SET;
+			break;
+#endif
+#if CONFIG_DMR_PRIVACY
+		case PEND_PRIVACY:
+			req.type = RREQ_DMR_PRIVACY;
+			req.arg = pending_privacy;
+			break;
+#endif
+		default:
+			known = false;
+			break;
+		}
+		xSemaphoreGive(view_lock);
+		if (known) {
+			radio_sm_request(&sm, &req, hal_millis());
+		}
+	}
+}
+
 static void apply_pending_settings(void)
 {
 	if (settings_taken == settings_sent) {
@@ -359,37 +416,17 @@ static void radio_task(void *arg)
 		if (xQueueReceive(requests, &req, left > 0 ? (TickType_t)left : 0) == pdTRUE) {
 			do {
 				req_handled++;
+				if (pend_jump) {
+					pend_jump = false;
+					apply_pending_settings();	// sent before this request, which may be a PTT
+					take(0xFF);
+				}
 				if (req.type == RREQ_WAKE) {
 #if CONFIG_DMR
 					wake_posted = false;
 #endif
 					woken = true;
-#if CONFIG_P25
-				} else if (req.type == RREQ_P25_SET) {
-					radio_p25_settings_t p;
-					xSemaphoreTake(view_lock, portMAX_DELAY);
-					p = pending_p25;
-					xSemaphoreGive(view_lock);
-					radio_p25_set_settings(&p);
-					radio_sm_request(&sm, &req, hal_millis());
-#endif
-#if CONFIG_NXDN
-				} else if (req.type == RREQ_NXDN_SET) {
-					radio_nxdn_settings_t n;
-					xSemaphoreTake(view_lock, portMAX_DELAY);
-					n = pending_nxdn;
-					xSemaphoreGive(view_lock);
-					radio_nxdn_set_settings(&n);
-					radio_sm_request(&sm, &req, hal_millis());
-#endif
 #if CONFIG_YSF
-				} else if (req.type == RREQ_YSF_SET) {
-					radio_ysf_settings_t y;
-					xSemaphoreTake(view_lock, portMAX_DELAY);
-					y = pending_ysf;
-					xSemaphoreGive(view_lock);
-					radio_ysf_set_settings(&y);
-					radio_sm_request(&sm, &req, hal_millis());
 				} else if (req.type == RREQ_YSF_WX) {
 					uint8_t wcmd;
 					uint32_t warg;
@@ -407,8 +444,10 @@ static void radio_task(void *arg)
 						radio_sm_request(&sm, &req, hal_millis());
 #endif
 #endif
-				} else if (req.type == RREQ_SETTINGS) {
+				} else if (req.type == RREQ_SETTINGS && req.arg == 0) {
 					apply_pending_settings();
+				} else if (req.type == RREQ_SETTINGS) {
+					take((uint8_t)req.arg);
 				}
 #if CONFIG_SATELLITE_TLE
 				else if (req.type == RREQ_SATELLITE_TRACK) {
@@ -424,6 +463,7 @@ static void radio_task(void *arg)
 			} while (xQueueReceive(requests, &req, 0) == pdTRUE);
 		}
 		apply_pending_settings();	// sent while the queue had no room for the request
+		take(0xFF);
 		TickType_t now = xTaskGetTickCount();
 		loop_run(now, tick_period);
 		bool polled = false;
@@ -762,6 +802,15 @@ static void post(uint8_t type, int32_t arg, TickType_t wait)
 	send(&req, wait);
 }
 
+// A pending value changed (bit, 0 for the settings): its place among the requests, or before the next one
+static void post_pending(uint8_t bit, TickType_t wait)
+{
+	radio_req_t req = { .type = RREQ_SETTINGS, .arg = bit };
+	if (requests != NULL && xQueueSend(requests, &req, wait) != pdTRUE) {
+		pend_jump = true;
+	}
+}
+
 void radio_req_stats(uint32_t *handled, uint32_t *dropped)
 {
 	*handled = req_handled;
@@ -844,7 +893,17 @@ void radio_req_dmr_focus(uint32_t id, bool private_call)
 	post(RREQ_DMR_FOCUS, (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u)), pdMS_TO_TICKS(20));
 }
 #if CONFIG_DMR_PRIVACY
-void radio_req_dmr_privacy(uint8_t type, uint16_t key) { post(RREQ_DMR_PRIVACY, (int32_t)(((uint32_t)type << 16) | key), 0); }
+void radio_req_dmr_privacy(uint8_t type, uint16_t key)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_privacy = (int32_t)(((uint32_t)type << 16) | key);
+	pend |= PEND_PRIVACY;
+	xSemaphoreGive(view_lock);
+	post_pending(PEND_PRIVACY, 0);
+}
 #endif
 #endif
 
@@ -904,8 +963,9 @@ void radio_req_p25_settings(const radio_p25_settings_t *s)
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	pending_p25 = *s;
+	pend |= PEND_P25;
 	xSemaphoreGive(view_lock);
-	post(RREQ_P25_SET, 0, pdMS_TO_TICKS(50));
+	post_pending(PEND_P25, pdMS_TO_TICKS(50));
 }
 #endif
 #if CONFIG_NXDN
@@ -916,8 +976,9 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	pending_nxdn = *s;
+	pend |= PEND_NXDN;
 	xSemaphoreGive(view_lock);
-	post(RREQ_NXDN_SET, 0, pdMS_TO_TICKS(50));
+	post_pending(PEND_NXDN, pdMS_TO_TICKS(50));
 }
 #endif
 #if CONFIG_YSF
@@ -928,8 +989,9 @@ void radio_req_ysf_settings(const radio_ysf_settings_t *s)
 	}
 	xSemaphoreTake(view_lock, portMAX_DELAY);
 	pending_ysf = *s;
+	pend |= PEND_YSF;
 	xSemaphoreGive(view_lock);
-	post(RREQ_YSF_SET, 0, pdMS_TO_TICKS(50));
+	post_pending(PEND_YSF, pdMS_TO_TICKS(50));
 }
 
 void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
@@ -1090,12 +1152,7 @@ void radio_set_settings(const radio_settings_t *s)
 	pending_settings = *s;
 	settings_sent++;
 	xSemaphoreGive(view_lock);
-	if (requests != NULL) {
-		// Keeps their place among the requests. Not send(): with no room nothing is lost, the task takes them in after
-		// the requests already waiting
-		radio_req_t req = { .type = RREQ_SETTINGS };
-		(void)xQueueSend(requests, &req, 0);
-	}
+	post_pending(0, pdMS_TO_TICKS(50));	// not send(): with no room nothing is lost
 }
 
 void radio_get_settings(radio_settings_t *s)

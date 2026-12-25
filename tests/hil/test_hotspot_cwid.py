@@ -53,6 +53,9 @@ def test_hotspot_cwid(radio, sdr_bench, pytestconfig):
         skip("not_built", "built without the hotspot")
     if radio.view(["dmr_ext"]).get("hs.cw_requests") is None:
         skip("not_built", "firmware without the CW ID keyer")
+    if "FM_TX_TONES" not in feats:
+        # the keyer refuses at once without the board's TX tone (hs.cw_refused): nothing is keyed
+        skip("not_built", "built without FM TX tones: the board has no TX tone to key the ID with")
     import mmdvm_probe
     call = rig(pytestconfig, "callsign")
     if any(c not in MORSE for c in call):

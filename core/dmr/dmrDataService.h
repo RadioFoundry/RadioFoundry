@@ -130,7 +130,7 @@ typedef struct
 	bool (*txSmsUdt)(uint32_t dst, bool group, const char *text, uint32_t nowMs, void *ctx);
 	// Listen before talk for machine traffic (gotcha 3.6; dmr_call_channel_clear in the firmware)
 	bool (*channelClear)(uint32_t nowMs, void *ctx);
-	// Group calls of the channel's listen list count as ours (may be NULL)
+	// Another group whose data is ours: in the channel's listen list, or talked to for now (may be NULL)
 	bool (*inRxGroup)(uint32_t talkGroup, void *ctx);
 	// An event for the UI was posted (may be NULL; any task may poll dmr_data_last_event instead)
 	void (*notify)(const dmrDataEvent_t *event, void *ctx);
