@@ -812,12 +812,16 @@ static void deny_led_start(radio_sm_t *sm)
 	sm->deny_led_ms = sm->led_now;
 }
 
-// A channel of a kind the radio doesn't run (docs/spec/channel-modes.md 6): tuned to its frequency but silent, never
-// scanned and never keyed, whatever its record says. A built kind's mode module took its channel when it was read
-// (channel_read), which gave it the mode's own: P25, NXDN or YSF. A Tier III channel runs on its record's DMR (the
-// trunking engine follows its system)
+// A channel the radio can't use: silent, without a digital engine, never scanned and never keyed, whatever its record
+// says. Its receive frequency is outside every band of the board (radio-features.md 6.2.2: board.radio->rx() refuses it
+// and stays where it was), or its kind isn't one the radio runs (docs/spec/channel-modes.md 6). A built kind's mode module
+// took its channel when it was read (channel_read), which gave it the mode's own: P25, NXDN or YSF. A Tier III channel
+// runs on its record's DMR (the trunking engine follows its system)
 static bool parked(const channel_t *ch)
 {
+	if (!radio_tunes(ch)) {
+		return true;
+	}
 	if (ch->kind == CODEPLUG_KIND_NONE) {
 		return false;
 	}
@@ -828,14 +832,6 @@ static bool parked(const channel_t *ch)
 		return ch->mode != RADIO_MODE_DMR;
 	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN &&
 	       ch->mode != RADIO_MODE_YSF;
-}
-
-// A channel this radio's receiver can't tune to: outside every band of the board (a codeplug from a radio with other
-// bands, or the receive range past the bands turned off since). board.radio->rx() refuses it and stays where it was, so
-// the channel is silent, runs no digital engine, is never scanned and never keyed
-static bool off_band(const channel_t *ch)
-{
-	return !radio_tunes(ch);
 }
 
 // Channel number from the codeplug as the radio runs it: the mode module of its kind takes it
@@ -856,6 +852,12 @@ static bool channel_read(uint16_t number, channel_t *ch)
 	return true;
 }
 
+// An FM channel the receiver is on, whatever the squelch does
+static bool fm_hears(const radio_sm_t *sm)
+{
+	return sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch);
+}
+
 // Speaker and LEDs follow the state; only changes go to the board
 // FM: the board's speaker path follows the squelch (or the monitor). DMR voice goes out as PCM from the vocoder
 // (core/dmr/ambe routes the speaker itself), except with a modem that plays the voice itself (CAP_MODEM_VOICE): its
@@ -863,7 +865,7 @@ static bool channel_read(uint16_t number, channel_t *ch)
 static void outputs(radio_sm_t *sm)
 {
 	bool tx = sm->view.state == RS_TX;
-	bool fm = sm->view.ch.mode == RADIO_MODE_FM && !sm->hotspot && !parked(&sm->view.ch) && !sm->view.rx_off_band;
+	bool fm = fm_hears(sm);
 	bool open = !tx && fm && (sm->view.monitor || sm->view.state == RS_RX || (sm->view.state == RS_TX_DENIED && sm->deny_rx));
 	bool green = open;
 	bool digital_rx = false;
@@ -1166,12 +1168,13 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		sm->view.monitor = sm->monitor_latch = false;
 	}
 	// Off the board's bands the receiver stays on the last channel: FM and muted, so no engine decodes that one
-	bool off = off_band(&sm->view.ch);
+	bool off = !radio_tunes(&sm->view.ch);
 	sm->view.rx_off_band = off;
-	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && !parked(&sm->view.ch) && !off) ?
+	bool usable = !parked(&sm->view.ch);
+	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && usable) ?
 		RADIO_MODE_DMR : RADIO_MODE_FM;
 	// P25, NXDN and YSF run with the board in its digital mode, the DMR stack stopped; a retune starts the engine over
-	bool air = air_mode(sm->view.ch.mode) && !off;
+	bool air = air_mode(sm->view.ch.mode) && usable;
 	if (air) {
 		mode = (radio_mode_t)sm->view.ch.mode;
 	}
@@ -1790,6 +1793,9 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_BCAST;	// so is the broadcast band
 	}
 #endif
+	if (sm->view.rx_off_band) {
+		return TXDENY_UNLOCKED;	// a channel it can't hear isn't worked, though its transmit frequency is in band
+	}
 	if (parked(ch)) {
 		return TXDENY_MODE;	// before receive only: the record underneath says so, the mode is the reason
 	}
@@ -1820,9 +1826,6 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	}
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
 		return TXDENY_BAND;
-	}
-	if (sm->view.rx_off_band) {
-		return TXDENY_UNLOCKED;	// a channel it can't hear isn't worked, though its transmit frequency is in band
 	}
 #if CONFIG_SYNTH_LOCK
 	if (sm->view.rx_unlocked && ch->tx_hz == ch->rx_hz) {
@@ -5006,14 +5009,14 @@ static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (v
 
 // --- Scan (radio/scan.c decides; this tunes) ---
 #if CONFIG_SCAN
-// A channel scan and dual watch can listen to (number: where it is stored, 0 the VFO): not parked, on a frequency the
-// receiver tunes to, and one a stop can judge. A P25 trunked channel is left out: it follows its system's control
-// channel, nothing a stop of a few hundred milliseconds decides, and so is a Tier III one. An NXDN channel at a rate the
-// board's air interface can't receive hears nothing
+// A channel scan and dual watch can listen to (number: where it is stored, 0 the VFO): not parked, and one a stop can
+// judge. A P25 trunked channel is left out: it follows its system's control channel, nothing a stop of a few hundred
+// milliseconds decides, and so is a Tier III one. An NXDN channel at a rate the board's air interface can't receive
+// hears nothing
 static bool scan_listens(const channel_t *ch, uint16_t number)
 {
 	(void)number;
-	if (parked(ch) || off_band(ch) || codeplug_kind_trunked(ch->kind)) {
+	if (parked(ch) || codeplug_kind_trunked(ch->kind)) {
 		return false;
 	}
 #if CONFIG_NXDN
@@ -6116,8 +6119,7 @@ static void roam_talk_of(const channel_t *ch, uint32_t *id, bool *priv)
 // A DMR repeater channel the radio could roam to (docs/spec/dmr-roaming.md 2)
 static bool roam_repeater(const channel_t *ch)
 {
-	return ch->mode == RADIO_MODE_DMR && !parked(ch) && !ch->rx_only && ch->tx_hz != 0 && ch->tx_hz != ch->rx_hz && !ch->dmo &&
-		board_in_band(ch->rx_hz, false);
+	return ch->mode == RADIO_MODE_DMR && !parked(ch) && !ch->rx_only && ch->tx_hz != 0 && ch->tx_hz != ch->rx_hz && !ch->dmo;
 }
 
 static void roam_publish(radio_sm_t *sm, uint32_t now_ms)
@@ -6722,8 +6724,7 @@ static void aprs_poll(radio_sm_t *sm, uint32_t now_ms)
 	memset(&r, 0, sizeof(r));
 #if CONFIG_APRS_AFSK
 	r.can_rf = aprs_can_start(sm);
-	r.fm_rx = sm->aprs_phase == APRS_RF_OFF && sm->view.ch.mode == RADIO_MODE_FM && !sm->view.rx_off_band &&
-		  !sm->hotspot && sm->view.state != RS_TX;
+	r.fm_rx = sm->aprs_phase == APRS_RF_OFF && fm_hears(sm) && sm->view.state != RS_TX;
 	r.rx_hz = sm->view.ch.rx_hz;
 #endif
 #if CONFIG_DMR
@@ -11076,8 +11077,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		audio_mux_host_only(board.host_audio);	// once; NULL or later calls do nothing
 	}
 	audio_mux_service(now_ms);	// the stream for a host audio session or APRS (after the beep: it may have stopped it)
-	audio_mux_fm_rx(sm->view.ch.mode == RADIO_MODE_FM && !sm->view.rx_off_band && !sm->hotspot &&
-			sm->view.state != RS_TX, now_ms);
+	audio_mux_fm_rx(fm_hears(sm) && sm->view.state != RS_TX, now_ms);
 #endif
 #if CONFIG_NET_USRP
 	host_audio_watch(sm, now_ms);
@@ -11310,8 +11310,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	uint8_t open_below = radio_squelch_open_below(sq);
 	radio_squelch_read_t sql = radio_squelch_read(sq, st.noise, sm->view.tone_ok);
 	bool listening = bcast_listening(sm);
-	bool opens = (listening || sql.opens) && !dual_peeking(sm) && !parked(&sm->view.ch) &&
-		     !sm->view.rx_off_band;
+	bool opens = (listening || sql.opens) && !dual_peeking(sm) && !parked(&sm->view.ch);
 	bool holds = listening || sql.holds;
 	uint8_t need = close_need(sm, &st, sq);		// for the close below
 

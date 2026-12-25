@@ -1064,12 +1064,12 @@ frequency and the receiver stays on the last one, so the core works such a chann
 
 | Rule | Detail |
 |---|---|
-| Test | The receive frequency against `board_in_band()`, at each tune. A P25 trunked channel is left out: its follower checks each frequency it tunes to. |
+| Test | The receive frequency against `board_in_band()`. The radio core treats the channel as it treats one of a kind it doesn't run ([channel-modes.md](channel-modes.md) 6). A P25 trunked channel is left out: its follower checks each frequency it tunes to. |
 | View | `radio_view_t.rx_off_band`, debug link `rx_off_band`. |
 | Screen | Home shows "Can't tune this frequency", as for a lost lock. |
 | Receive | Silent, Monitor included. No DMR, P25, NXDN or YSF engine runs, and APRS and host audio get no receive audio. The level reads `RADIO_OFF_BAND_DBM` and the noise 255. |
 | Scan, dual watch | Never a stop, and never one of the two channels. |
-| Transmit | Refused with `TXDENY_UNLOCKED`, also when the transmit frequency is in a band. Without a receiver there is no busy check, and in DMR no repeater or reply to hear. DMR data and the emergency alarm are refused with it, and the alarm reports failed at once. |
+| Transmit | Refused with `TXDENY_UNLOCKED`, also when the transmit frequency is in a band or the channel is receive only. Without a receiver there is no busy check, and in DMR no repeater or reply to hear. DMR data and the emergency alarm are refused with it, and the alarm reports failed at once. |
 | Tier III | The engine asks the core for each frequency (`t3_cfg_t.tunes`) and never goes to one outside the bands: a control channel there isn't hunted, a neighbor site isn't sampled, a move is ignored and a call isn't followed. |
 
 ### 6.3 Talkaround and reverse

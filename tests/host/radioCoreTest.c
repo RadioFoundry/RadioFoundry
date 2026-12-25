@@ -7563,6 +7563,10 @@ static void test_rx_off_band(void)
 	sm.view.squelch = sq;
 	run(20);
 	CHECK(sm.view.tx_check == TXDENY_UNLOCKED);
+	sm.view.ch.rx_only = true;
+	run(20);
+	CHECK(sm.view.tx_check == TXDENY_UNLOCKED);	// the frequency is the reason, before receive only
+	sm.view.ch.rx_only = false;
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_UNLOCKED && hw.tx_calls == tx0);
 	req(RREQ_PTT, 0);
