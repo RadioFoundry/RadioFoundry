@@ -96,6 +96,7 @@ void crash_commit(crash_record_t *r)
 	crash_seal(r, store);
 	if (store != NULL)
 		*store = *r;
+	crash_why(CRASH_WHY_CRASH);
 	hal_crash_restart();
 }
 
@@ -108,8 +109,10 @@ __attribute__((noreturn)) static void soft_capture(uint8_t kind, uint32_t cause,
 {
 	irq_off();
 	board_rf_safe();
-	if (soft_busy)
-		hal_crash_restart();	// an assertion inside the capture: the first record is half made, restart
+	if (soft_busy) {	// an assertion inside the capture: the first record is half made, restart
+		crash_why(CRASH_WHY_CAPTURE_FAULT);
+		hal_crash_restart();
+	}
 	soft_busy = true;
 	crash_record_t *r = &soft_rec;
 	memset(r, 0, sizeof *r);

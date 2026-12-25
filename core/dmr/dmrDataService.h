@@ -20,6 +20,7 @@
 #include "dmr/dmrLrrp.h"
 
 #define DMR_DATA_INBOX_SIZE			4
+#define DMR_DATA_INBOX_ID_MAX		0x3FFFu		// nonzero local ID; fits the UI frame below its two message flags
 #define DMR_DATA_SMS_PREAMBLES		2		// preamble CSBKs before an SMS, gives receivers time to sync
 #define DMR_DATA_TX_PREAMBLES		16		// as many before a text or IP packet where it fits (docs/spec/dmr-data.md 12.6)
 #define DMR_DATA_TEXT_MAX			(sizeof(((dmrDataTMS_t *)0)->text) - 1)
@@ -29,9 +30,10 @@ typedef struct
 	uint32_t src;
 	uint32_t dst;
 	uint32_t receivedAt;					// the service's clock (ms)
-	bool     group;
+	uint16_t inboxId : 14;					// preserved while newest-first positions move (bit fields: RAM)
+	uint16_t group : 1;
+	uint16_t unread : 1;					// not shown on the radio yet
 	uint8_t  seq;							// TMS sequence number, to spot a sender's retries
-	bool     unread;						// not shown on the radio yet
 	uint8_t  format;						// dmr_sms_format_t it came in (a reply goes the same way)
 	char     text[sizeof(((dmrDataTMS_t *)0)->text)];
 } dmrDataMessage_t;
@@ -241,8 +243,8 @@ void dmrDataServicePostEvent(uint8_t kind, uint32_t id);
 // Our transmissions are spaced: a list other than a reply (an ACK, a CSBK answer) starts at the earliest the guard
 // after our previous list ended (#154: receivers lost a packet sent in a new transmission right after ours; 250 ms
 // was enough in every trial, the cause is not known). A workaround, so a build value and a RAM override for the
-// bench; packets that can go together go in one transmission instead (dmrDataServiceSendIPChain)
-#define DMR_DATA_TX_GUARD_MS		CONFIG_DMR_DATA_TX_GUARD_MS
+// bench; packets that can go together go in one transmission instead (dmrDataServiceSendIPChain). The value is
+// DMR_DATA_TX_GUARD_MS, a board value (Makefile, default in config.h)
 // The guard in ms (0: none) and whether unconfirmed IP packets to one destination are chained; not stored
 void dmrDataServiceSetTxSpacing(uint16_t guardMs, bool chain);
 uint16_t dmrDataServiceTxGuardMs(void);
@@ -266,7 +268,7 @@ void dmrDataServicePowerOffCanceled(void);
 bool dmrDataServiceSendSMS(bool group, uint32_t dst, const char *text, bool ackRequested);
 bool dmrDataServiceSendUDP(bool group, uint32_t dst, uint16_t srcPort, uint16_t dstPort, const uint8_t *payload, int length);
 bool dmrDataServiceSendBursts(const dmrBurst_t *bursts, int count);
-// Raw data: an unconfirmed Rate 1/2 packet with SAP 10 (short data), built in the service's own bursts (no copy). 1 if
+// Raw data: an unconfirmed Rate 1/2 R_HEAD packet with SAP 10 (short data), built in the service's own bursts (no copy). 1 if
 // it was queued, 0 if it can't be sent now (busy, or no channel to send on), -1 if it is longer than one transmission
 int dmrDataServiceSendShortData(bool group, uint32_t dst, uint32_t src, const uint8_t *data, int length, int preambles);
 // An IP packet from layer 4 on (ICMP, UDP, SCTP; the IP gateway's packets from the host): built with the compressed

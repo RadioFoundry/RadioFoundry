@@ -82,6 +82,8 @@ static int8_t tx_fill(const dmr_tx_burst_t *b)
 static uint8_t tx_queue_space(void) { return (uint8_t)(SIM_QUEUE_DEPTH - sim.q_count); }
 static void tx_end(void) { sim.tx_ends++; sim.tx_ending = true; }
 
+static void tx_release(void) { sim.tx_releases++; }
+
 static void tx_abort(void)
 {
 	sim.tx_aborts++;
@@ -136,11 +138,18 @@ static bool tx_split(bool on)
 static void set_cc_filter(int8_t cc) { sim.cc_filter = cc; }
 static bool is_transmitting(void) { return sim.tx_active; }
 
+static void health(dmr_modem_health_t *h)
+{
+	h->fault = sim.fault;
+	h->recovers = sim.recovers;
+}
+
 const hal_dmr_modem_t sim_modem = {
 	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
 	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
-	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
+	.health = health,
 	.tx_split = tx_split, .tx_split_stats = tx_split_stats,
 };
 
@@ -151,6 +160,16 @@ const hal_dmr_modem_t sim_modem_gaps = {
 	.tx_abort = tx_abort, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
 	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
 	.tx_listen_gaps = true,
+};
+
+// The same, a modem that can't send GPS Info mid-call (tx_no_gps_lc)
+const hal_dmr_modem_t sim_modem_no_gps = {
+	.start = start, .stop = stop, .configure = configure, .rx_restart = rx_restart, .rx_lock_slot = rx_lock_slot,
+	.tx_begin = tx_begin, .tx_queue = tx_queue, .tx_queue_space = tx_queue_space, .tx_end = tx_end,
+	.tx_abort = tx_abort, .tx_release = tx_release, .set_embedded_lc = set_embedded_lc, .set_cc_filter = set_cc_filter,
+	.is_transmitting = is_transmitting, .tx_listen = tx_listen, .tx_listen_split = tx_listen_split, .tx_fill = tx_fill,
+	.health = health,
+	.tx_no_gps_lc = true,
 };
 
 void sim_reset(void)
@@ -242,7 +261,7 @@ void sim_slot(void)
 	if (ts != 0) {
 		tick.flags = (uint8_t)(DMR_TICK_AT_KNOWN | ((sim.at_busy >> (ts - 1)) & 1u ? DMR_TICK_AT_BUSY : 0u));
 	}
-	if (sim.cb)
+	if (sim.cb && !(sim.rx_ticks_only && sim.tx_active))
 		sim.cb(&tick, sim.ctx);
 	if (sim.tx_active && sim.align_needs_repeater && sim.last_timing == DMR_TIMING_ALIGNED && !sim.align_found) {
 		if (sim.repeater && (sim.last_ts == 1 || sim.last_ts == 2)) {

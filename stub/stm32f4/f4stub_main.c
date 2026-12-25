@@ -138,7 +138,7 @@ __attribute__((section(".stub_header"), used)) const f4stub_header_t f4stub_head
 	.flags = F4STUB_FLAG_FEEDS_IWDG,
 };
 
-// The IWDG: RadioFoundry started it (CONFIG_WATCHDOG) and nothing but a reset stops it, so the stub feeds it everywhere it can
+// The IWDG: RadioFoundry started it and nothing but a reset stops it, so the stub feeds it everywhere it can
 // spend time. A write to KR while it isn't running does nothing
 
 void stub_feed(void)

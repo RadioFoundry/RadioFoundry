@@ -52,8 +52,9 @@ USB gives no request boundaries. A request is complete when its header says so:
 | `D` | ended by 3 ms of quiet (`CPS_GAP_MS`) |
 
 A request still short of the length its header gives waits for the rest for up to 50 ms of quiet (`CPS_STALL_MS`),
-then whatever came is handled (usually `-`), so a UART host port that delivers a request in pieces doesn't cut it
-short.
+so a UART host port that delivers a request in pieces doesn't cut the request short. After that, a data write whose
+8-byte header is complete is taken with the data that came. Any other request is answered `-` and never carried out,
+and an `X` request also drops the pending sector.
 
 A byte that no request starts with (anything but `R`, `W`, `X`, `C`, `D`) is dropped and counted (`cps.junk`), never
 answered. A programming cable on the microphone / speaker jack now and then delivers a burst

@@ -14,6 +14,7 @@ order = 20
 # the sixth character of the APRS tocall, APRDFR (docs/spec/aprs.md 4.2): one per radio, never reused
 aprs_tocall = "R"
 debuglink_aliases = []
+iddb_small = "RadioFoundry writes only the data flash's top 1 MB, below the activation block and calibration (hardware-rt10.md 4)"
 
 [docs]
 hardware = "docs/spec/hardware-rt10.md"
@@ -33,6 +34,10 @@ Boots from the boot ROM with the host link, stub entry, the watchdog and the cra
 decode, FM transmit, DMR transmit and receive with the radio's own codec, P25 (conventional, and trunked transmit) and \
 NXDN at 4800 bit/s on stored channels, and APRS transmit work on the radio."""
 release = "stable"
+
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 117248
 
 # No vendor loader: the boot ROM's serial window on the accessory jack is the way in at every power-on
 # (hardware-rt10.md 2). RadioFoundry replaces the whole program flash image; a full backup puts the original back

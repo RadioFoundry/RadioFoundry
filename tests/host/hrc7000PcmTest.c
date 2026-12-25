@@ -20,6 +20,11 @@
 #define pdMS_TO_TICKS(x) (x)
 #define portYIELD_FROM_ISR(x) ((void)(x))
 typedef void *TaskHandle_t;
+typedef unsigned StackType_t;
+typedef struct { int x; } StaticTask_t;
+typedef void (*TaskFunction_t)(void *);
+typedef unsigned UBaseType_t;
+#define configSTACK_DEPTH_TYPE unsigned
 typedef int BaseType_t;
 static void (*handlers[64])(void);
 static unsigned now_us, last_sample, fill, gaps, played, writes, irq_off;
@@ -103,8 +108,9 @@ static unsigned ulTaskNotifyTake(int clear, unsigned timeout)
 { (void)clear; (void)timeout; if (task_wakes++) longjmp(task_done, 1); return 1; }
 static void xTaskNotifyGive(TaskHandle_t t) { (void)t; }
 static void vTaskNotifyGiveFromISR(TaskHandle_t t, BaseType_t *w) { (void)t; *w = 0; }
-static int xTaskCreate(void (*f)(void *), const char *n, unsigned z, void *a, unsigned p, TaskHandle_t *h)
-{ (void)f; (void)n; (void)z; (void)a; (void)p; *h = (void *)1; return pdPASS; }
+void rtos_task_create(TaskFunction_t f, const char *n, unsigned z, void *a, UBaseType_t p, StackType_t *s,
+		      StaticTask_t *t, TaskHandle_t *h)
+{ (void)f; (void)n; (void)z; (void)a; (void)p; (void)s; (void)t; *h = (void *)1; }
 void hrc7000_set_crit(hrc7000_t *m, uint32_t (*s)(void), void (*r)(uint32_t))
 { (void)m; (void)s; (void)r; }
 void hrc7000_audio_bits(hrc7000_t *m, uint32_t set, uint32_t clear)
@@ -113,6 +119,22 @@ void hrc7000_audio_bits(hrc7000_t *m, uint32_t set, uint32_t clear)
 #define AUDIO_PCM_SOURCE "../../platform/hrc7000/audio_pcm.c"
 #endif
 #include AUDIO_PCM_SOURCE
+
+#if HRC_FM_RX_HOST
+// The FM receive copy's stream reader (fm_rx_audio.c): fm_avail samples waiting, read as a ramp from fm_next
+static uint16_t fm_avail, fm_next;
+uint16_t hrc_fm_rx_avail(hrc_fm_rx_reader_t r) { (void)r; return fm_avail; }
+uint16_t hrc_fm_rx_read_by(hrc_fm_rx_reader_t r, int16_t *buf, uint16_t max)
+{
+	(void)r;
+	uint16_t n = fm_avail < max ? fm_avail : max;
+	for (uint16_t i = 0; i < n; i++) {
+		buf[i] = (int16_t)fm_next++;
+	}
+	fm_avail -= n;
+	return n;
+}
+#endif
 
 static unsigned decode_us, action;
 static int16_t value;
@@ -257,13 +279,64 @@ static void test_callback_edges(void)
 		CHECK(!irq_off, "callback edge %u restores interrupt state", edge);
 	}
 }
+// APRS AFSK's tones hold ring play: a beep ending mid-frame (the board's speaker PCM off) left the tones without it
+static void test_ring_tones(hrc7000_t *m)
+{
+	gated = false;
+	hrc_audio_pcm_ring(m, true);	// a beep plays
+	hrc_audio_pcm_ring_tones(m, true);
+	hrc_audio_pcm_ring(m, false);	// the beep ends during the tones
+	CHECK((m->audio_ctl & C7_AUDIO_RING_PLAY) != 0, "ring play stays on for the tones after a beep ends");
+	hrc_audio_pcm_ring_tones(m, false);
+	CHECK((m->audio_ctl & C7_AUDIO_RING_PLAY) == 0, "after the tones ring play is the speaker PCM's (off)");
+	hrc_audio_pcm_ring_tones(m, true);
+	hrc_audio_pcm_ring(m, true);	// a beep starts during the tones and is still playing at their end
+	hrc_audio_pcm_ring_tones(m, false);
+	CHECK((m->audio_ctl & C7_AUDIO_RING_PLAY) != 0, "after the tones ring play is the speaker PCM's (on)");
+	hrc_audio_pcm_ring(m, false);
+	CHECK(!irq_off, "ring_tones restores interrupt state");
+}
+
+#if HRC_FM_RX_HOST
+// The FM input waits for a half and a block before its first read, then reads blocks; an underrun is a silent block
+// and waits for the same again
+static void test_fm_take(void)
+{
+	int16_t pcm[AUDIO_BLOCK_SAMPLES];
+	fm_avail = FM_PRIME - 1u;
+	fm_next = 1;
+	pcm[0] = 99;
+	fm_take(pcm);
+	CHECK(pcm[0] == 0 && pcm[AUDIO_BLOCK_SAMPLES - 1] == 0 && fm_avail == FM_PRIME - 1u, "under the prime: silence");
+	fm_avail = FM_PRIME;
+	fm_take(pcm);
+	CHECK(pcm[0] == 1 && pcm[AUDIO_BLOCK_SAMPLES - 1] == AUDIO_BLOCK_SAMPLES, "primed: a block of the copy");
+	uint32_t u = hrc_audio_pcm_fm_underruns();
+	fm_avail = 10;
+	fm_take(pcm);
+	CHECK(pcm[9] != 0 && pcm[10] == 0 && hrc_audio_pcm_fm_underruns() == u + 1u, "short read: the rest silent, counted");
+	fm_avail = AUDIO_BLOCK_SAMPLES;
+	fm_take(pcm);
+	CHECK(pcm[0] == 0 && fm_avail == AUDIO_BLOCK_SAMPLES, "after an underrun: primes again");
+}
+#endif
+
 int main(void)
 {
 	(void)hrc_timer_ack; (void)hrc_timer_periodic; (void)hrc_timer_oneshot; (void)hrc_timer_stop;
 	static uint32_t regs[0x1000 / 4];
 	hrc7000_t m = { .regs = regs };
+	// Before any attach (a board that skipped its DMR init: RF chips not found), a beep's start, its stop on failure and
+	// the route's release must not touch the modem. They dereferenced NULL (a fault at the TX deny tone)
+	CHECK(!hrc_audio_pcm_start(decode, NULL), "no modem attached: the stream doesn't start");
+	hrc_audio_pcm_stop();
+	hrc_audio_pcm_speaker(false);
+	CHECK(!timer_on && !running, "no modem attached: nothing runs");
 	hrc_audio_pcm_attach(&m, NULL);
-	test_timer(); test_decoder(); test_cancel(); test_callback_edges();
+	test_timer(); test_decoder(); test_cancel(); test_callback_edges(); test_ring_tones(&m);
+#if HRC_FM_RX_HOST
+	test_fm_take();
+#endif
 	hrc_audio_pcm_stop();
 	CHECK(!timer_on, "stop disarms timer");
 	printf("hrc7000PcmTest: %u checks, %u failures\n", checks, failures);

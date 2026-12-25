@@ -821,6 +821,11 @@ void ppp_close(uint32_t now_ms)
 	}
 }
 
+void ppp_down(void)
+{
+	finish();
+}
+
 bool ppp_running(void)
 {
 	return running;

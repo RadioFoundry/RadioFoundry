@@ -53,6 +53,7 @@ enum {
 	DL_REBOOT_TX		= 3,	// transmitting (radio or hotspot)
 	DL_REBOOT_NO_CHIP	= 4,	// the chip info could not be read
 	DL_REBOOT_ARM_FAILED	= 5,	// the ROM DFU flag could not be stored
+	DL_REBOOT_NO_LOADER	= 6,	// the loader asked, and the build has no BL2 to run one
 };
 
 // The gate: mode is HAL_REBOOT_*, chip NULL when unreadable. Returns DL_REBOOT_*

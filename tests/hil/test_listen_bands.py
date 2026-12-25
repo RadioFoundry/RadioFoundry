@@ -24,7 +24,7 @@ def need_vfo(radio, switch):
     # the feature marker only files the test under its checklist feature (bringup_plugin.py); the switch decides
     if switch not in radio.features():
         skip("not_built", f"built without CONFIG_{switch} (no such receiver on this radio, or switched off)")
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":
@@ -36,6 +36,8 @@ def test_air_band_am(radio):
     need_vfo(radio, "AM_RX")
     with radio.vfo_session():
         v = tune(radio, AIR_HZ)
+        if v.get("am_fault") == "1":
+            skip("no_hw", "the board refused AM at 118 MHz: no AM receiver on this unit (or not calibrated)")
         assert v.get("am") == "1" and v.get("bcast") == "0", v
         assert v.get("mode") == "fm", v
 

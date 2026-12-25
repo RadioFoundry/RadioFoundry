@@ -45,7 +45,7 @@ def _setup(radio, pytestconfig, tx=False):
         skip("not_built", "built without the DMR data features")
     freq, cc = rig(pytestconfig, "dmr-freq"), rig(pytestconfig, "dmr-cc")
     radio.go_home()
-    radio.find_channel(round(freq * 1e6), "dmr")
+    radio.dmr_vfo(round(freq * 1e6))
     if tx:
         radio.lowest_power()
     own = int(radio.view(["dmr"])["dmr.own_id"])
@@ -198,6 +198,39 @@ def test_unconfirmed_data_rx(radio, sdr_bench, pytestconfig):
     assert d["data.rx_blocks"] >= 4 and d["data.rx_crc_errors"] == 0 and d["data.rx_blocks_stale"] == 0, d
 
 
+@pytest.mark.feature("dmr_data_rx", optional=True)
+@pytest.mark.rf
+@pytest.mark.radio_tx
+@pytest.mark.bench_service
+@pytest.mark.bench_modem
+def test_ptt_yields_to_direct_own_color_data(radio, sdr_bench, pytestconfig):
+    """Polite access, not the modem, refuses PTT while same-color data is arriving in direct mode."""
+    freq, cc, own, _ = _setup(radio, pytestconfig, tx=True)
+    need_radio_tx(radio)
+    dmr = radio.view(["dmr"])
+    if dmr["dmr.codec"] != "1":
+        skip("not_built", "direct voice PTT needs a vocoder")
+    if dmr["dmr.rmo"] != "0" or dmr["dmr.sfr_role"] != "0" or int(dmr["dmr.cc"]) != cc:
+        skip("state", "the test needs a direct channel with the bench color code and no SFR role")
+    before = radio.view(["dmr_stats"])
+    packets = radio.data_view()["data.rx_packets"]
+    with sdr_bench.lease():
+        # Seven bursts per packet, with no gaps between packets, so PTT need not be timed to a single burst.
+        job = sdr_bench.transmit(f"data --dst {own} --src {BENCH_SRC} --octets 40 --preambles 2 --repeat 8",
+                                 freq, cc, expect_s=8 * 7 * 0.06, background=True)
+        try:
+            radio.wait_for(lambda v: int(v["data.rx_packets"]) > packets, 2.0, sections=("dmr_data_stats",),
+                           what="a direct data packet received")
+            radio.ptt_for(0.2)
+            if job.poll() is not None:
+                skip("bench", "the data transmission ended before the PTT check")
+        finally:
+            job.kill()
+    after = radio.view(["dmr", "dmr_stats"])
+    d = {k: int(after[k]) - int(before[k]) for k in ("call.tx_calls", "call.tx_denied")}
+    assert d == {"call.tx_calls": 0, "call.tx_denied": 1} and after["dmr.tx_error"] == "busy", (d, after)
+
+
 @pytest.mark.feature("dmr_confirmed")
 @pytest.mark.rf
 @pytest.mark.radio_tx
@@ -243,6 +276,10 @@ def test_sms_rx(radio, sdr_bench, pytestconfig):
     after = radio.data_view()
     d = _deltas(before, after, ["data.sms_received", "data.tms_acks_sent", "data.tx_ok", "data.tx_failed"])
     print("radio deltas:", d, "event:", after["data.event"], after["data.event_id"])
+    # A confirmed ACK (the IP confirmation setting) waits for a response the bench never sends and goes again, up to
+    # its tries: wait it out, or it keys over the next test's message
+    if "ip.busy" in radio.link.view(["dmr_ip"]):
+        radio.wait_for(lambda v: v.get("ip.busy") == "0", timeout=20, sections=("dmr_ip",), what="TMS ACK tries over")
     assert d["data.sms_received"] == 1, d
     m = radio.link.inbox(0)
     assert m is not None and m["text"] == text and m["src"] == BENCH_SRC and m["unread"], m
@@ -271,7 +308,7 @@ def test_call_alert_rx(radio, sdr_bench, pytestconfig, data_settings):
     freq, cc, own, feats = _setup(radio, pytestconfig)
     _need(feats, "DMR_SIGNALING")
     radio.link.data_settings(0, radio_check_reply=False, call_alert_ack=True)
-    f = radio.view(["features"])
+    f = radio.view(["features", "radio_set"])
     # Tone volume 0 mutes every tone, and so does a volume of 0 on a radio whose beeps follow the volume
     tone = f.get("beep.built") == "1" and f.get("set.beep_level", "0") != "0" and f.get("volume.sent") != "0"
     played = int(f.get("beep.played", 0))
@@ -567,9 +604,13 @@ def _lrrp_ask(radio, sdr_bench, freq, cc, own):
         heard = sdr_bench.data(freq, cc, own, udp_port=D.LRRP_PORT, udp_src_port=D.LRRP_PORT,
                                udp_payload=D.lrrp_immediate_request(req_id), src=src, listen_after=4)
     radio.wait_for(lambda v: v.get("data.busy", "0") == "0", 10, sections=("dmr_data",), what="the answer sent")
-    d = _deltas(before, radio.data_view(), ["data.rx_for_us", "data.lrrp_requests", "data.lrrp_answers",
-                                            "data.lrrp_no_fix", "data.tx_ok", "data.tx_failed"])
+    after = radio.data_view()
+    d = _deltas(before, after, ["data.rx_for_us", "data.lrrp_requests", "data.lrrp_answers",
+                                "data.lrrp_no_fix", "data.tx_ok", "data.tx_failed"])
     print("radio deltas:", d)
+    # What the radio's data service got of the request, for a miss: nothing (no bursts), or a packet broken on the way
+    print("radio receive deltas:", _deltas(before, after, ["data.rx_bursts", "data.rx_headers", "data.rx_blocks",
+                                                           "data.rx_crc_errors", "data.rx_packets"]))
     pk = [p for p in D.data_packets(heard) if p["src"] == own and p["dst"] == src and p["crc_ok"]]
     print(f"data headers heard: {[(p['src'], p['dst'], p['dpf'], p['sap'], len(p['blocks'])) for p in D.data_packets(heard)]}")
     answers = []

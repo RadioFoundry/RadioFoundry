@@ -120,12 +120,13 @@ void gd88_path_mute(bool muted);
 // --- DMR (dmr_gd88.c, CONFIG_DMR) ---
 #if CONFIG_DMR
 #include "dmr_glue.h"
+#include "hrc_board.h"
 #include "audio_pcm.h"
 #include "vocoder.h"
 #include "rf/superhet/superhet.h"
 #include "modem/hrc7000/hrc7000.h"
 
-void gd88_dmr_init(const superhet_main_t *main_chip, hrc7000_t *modem);
+void gd88_dmr_init(const superhet_main_t *main_chip, hrc7000_t *modem, hrc_board_t *hb);	// fills hb's DMR hooks
 void gd88_dmr_enter(uint32_t rx_hz);
 void gd88_dmr_leave(void);
 // The LO's side for the modem's RX IQ inversion (RF_MODE bit 15: set with the LO above the signal, modem-hrc7000.md)
@@ -133,6 +134,9 @@ void gd88_dmr_lo_side(bool high);
 void gd88_speaker_pcm(bool on);		// radio_gd88.c: the speaker on while the modem plays CPU samples
 uint32_t gd88_dmr_phase(void);		// HR_C7000 PHASE_OUT: b29:16 / b13:0, the largest / smallest AF phase
 bool gd88_dmr_ring_play(void);		// the modem plays its prompt FIFO (AUDIO_CONTROL ring play)
+#if CONFIG_AIR
+extern const hal_baseband_t gd88_copy;	// dmr_gd88.c: the receive copy with its measured inverse (board.baseband)
+#endif
 
 #if GD88_DMR_TX
 void gd88_dmr_tx_arm(void);	// RF_MODE's TX polarity, then hrc_rfburst_arm
@@ -143,7 +147,6 @@ void gd88_burst_off(hrc_rfburst_wait_fn wait);
 #endif
 
 #if CONFIG_APRS && GD88_TX
-extern const hal_afsk_t gd88_afsk;	// APRS (radio_gd88.c): the main chip's tone generator out, the modem's FM copy in
 #endif
 
 // --- SPI NAND (nand_gd88.c, drivers/flash/nand_store) ---

@@ -13,7 +13,9 @@
 #include "config.h"
 
 #define DLOG_LINE_MAX	80	// characters per line, longer lines are cut
-#define DLOG_RING_BYTES	2048
+#ifndef DLOG_RING_BYTES
+#define DLOG_RING_BYTES	2048	// a board short of RAM sets less in its board.mk (MCU_DEFS)
+#endif
 
 #if CONFIG_DLOG
 void dlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

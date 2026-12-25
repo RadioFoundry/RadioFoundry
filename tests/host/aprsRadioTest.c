@@ -627,6 +627,41 @@ static void test_busy_channel(void)
 	CHECK(hw.starts == 1);
 }
 
+// The wait after a busy or failed try is only for the try that follows it. Its time stamp is not compared again
+// later: half the clock's range on (24.8 days) it would read as still to come, and nothing would be sent
+static void test_retry_wait_uptime(void)
+{
+	// Never a failed try: the stamp is still 0 when the clock passes 2^31 ms
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	CHECK(wait_start(1, 70000));
+	wait_idle();
+	now = 0x80000000u + 1000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+	// A busy try, then the next one sent: 2^31 ms after that wait the gate is open
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(60, false);
+	hw.noise_on_aprs = 30;
+	run(71u * 1000u);
+	aprs_get_view(&v);
+	CHECK(v.rf_busy == 1 && hw.starts == 0);
+	hw.noise_on_aprs = 120;
+	uint32_t t0 = now;
+	CHECK(wait_start(1, 30000));
+	wait_idle();
+	now = t0 + 0x80000000u + 20000u;
+	CHECK(wait_start(2, 70000));
+	wait_idle();
+	aprs_get_view(&v);
+	CHECK(v.rf_sent == 2);
+}
+
 // On a broadcast channel the beacon's carrier sense reads the channel receiver on 144.390, not the broadcast one
 static void test_bcast_channel(void)
 {
@@ -835,7 +870,7 @@ static void test_manual_and_ptt_trigger(void)
 	req(RREQ_PTT, 0);
 	run(5000);
 	CHECK(hw.starts == 2);
-#if !CONFIG_APRS_DMR
+#if !(CONFIG_APRS && CONFIG_DMR)
 	// A build without the DMR backend (this one) has one way out: "Send via: DMR" left in the settings by another
 	// build is not asked, and the beacon goes out on RF
 	c.tx_on = false;
@@ -1186,6 +1221,34 @@ static void test_message_replaces_pending(void)
 	CHECK(strstr(frames[2], "::K1ABC-9  :Second{") != NULL);
 }
 
+// The last try's ack wait runs out while APRS is blocked (the call taken away): the message still ends
+static void test_message_ends_while_blocked(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	CHECK(aprs_send_message("Q1ABC-9", "Hello"));
+	CHECK(wait_start(1, 5000));
+	wait_idle();
+	run(30u * 1000u);
+	CHECK(wait_start(2, 6000));
+	wait_idle();
+	aprs_set_test_call("");		// blocked: no try goes out now
+	run(70u * 1000u);
+	CHECK(hw.starts == 2);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.msg_pending && v.block != APRS_OK);
+	aprs_set_test_call("Q1TST");	// the third try goes out once the call is back
+	CHECK(wait_start(3, 6000));
+	wait_idle();
+	aprs_set_test_call("");
+	run(130u * 1000u);		// past the last try's 120 s ack wait, still blocked
+	aprs_get_view(&v);
+	CHECK(!v.msg_pending && !v.msg_acked && v.msg_tries == APRS_MSG_TRIES);
+	CHECK(hw.starts == 3);
+}
+
 #if CONFIG_APRS_RX
 static void test_message_rejection(void)
 {
@@ -1528,6 +1591,17 @@ static void test_dmr_position(void)
 	CHECK(aprs_station(1, &st) && strcmp(st.call, "9990001") == 0);
 	CHECK(aprs_station(2, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 1 && st.lat == 337490000 &&
 	      st.pos_ms == now);	// the position's time, as for RF stations
+	// A YSF caller's: what is before the sign, the same station as DMR's; no callsign, no station
+	aprs_ysf_heard("QD9XYZ/P", 337500000, -843880000, now);
+	aprs_ysf_heard("QD9XYZ-7", 337500000, -843880000, now);
+	aprs_ysf_heard("LONGNAME1", 337500000, -843880000, now);
+	aprs_ysf_heard("ROOM", 337500000, -843880000, now);
+	// A 4 letter suffix: 7 characters, which AX.25 can't carry and a list can
+	aprs_ysf_heard("QD9WXYZ/M", 337600000, -843880000, now);
+	CHECK(!aprs_callsign_ok("QD9WXYZ") && aprs_callsign_ok("QD9XYZ"));
+	CHECK(aprs_station_count() == n0 + 4 && aprs_station(0, &st) && strcmp(st.call, "QD9WXYZ") == 0 && st.lat == 337600000);
+	CHECK(aprs_station(1, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 2 &&
+	      st.lat == 337500000 && strcmp(st.text, "YSF") == 0);
 #endif
 }
 
@@ -1583,6 +1657,71 @@ static void test_gps_status(void)
 	CHECK(!position_gps(&g, now));			// until the module speaks again
 	position_nmea(nofix, strlen(nofix), true, now);
 	CHECK(position_gps(&g, now) && !g.fix);		// the old fix was dropped with the setting
+}
+
+// A fix long out of date is forgotten. Its time stamp is not compared for good: half the clock's range later
+// (24.8 days) its age would read as negative, and the old position would count as new
+static void test_stale_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	static const uint32_t later[] = { 0x40000000u, 0x80000000u, 0xC0000000u };
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	uint32_t t0 = now;
+	position_nmea(rmc, strlen(rmc), false, now);	// a host on the port for a while, then gone
+	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST && fx.lat == 481173000);
+	CHECK(position_fix(&fx, now + 61000) == POSITION_SRC_FIXED);	// a look ahead leaves the fix as it is
+	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST);
+	run(61000);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		now = t0 + later[k];
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	}
+	// The board's GPS, silent since: not heard, at a minute and after
+	t0 = now;
+	position_nmea(rmc, strlen(rmc), true, now);
+	CHECK(position_gps(&g, now) && g.fix);
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		CHECK(!position_gps(&g, t0 + 61000));
+		CHECK(!position_gps(&g, t0 + later[k]));
+	}
+	position_nmea(rmc, strlen(rmc), true, t0 + 0xC0000000u);	// until it speaks again
+	CHECK(position_gps(&g, t0 + 0xC0000000u) && g.fix);
+}
+
+// A stamp nothing reads goes out of date for good too (position_tick, from the radio's poll): a host position taken
+// once is not back as new when the board GPS, in use for 30 days since, loses its fix. The same for the GPS last heard,
+// which only the Position screen asks about
+static void test_unread_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	position_nmea(rmc, strlen(rmc), false, now);
+	for (int day = 0; day < 30; day++) {
+		position_nmea(rmc, strlen(rmc), true, now);
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_GPS);
+		now += 86400000u;
+	}
+	run(RADIO_POLL_MS);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (int day = 0; day < 30; day++) {
+		now += 86400000u;
+		run(RADIO_POLL_MS);
+	}
+	CHECK(!position_gps(&g, now));
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
 }
 
 // DMR destination: EP the default and stored values (a stored 5057 is kept as stored), BVA at the ends of the
@@ -2119,6 +2258,7 @@ static void mute_case(bool hook)
 	hw.noise_on_aprs = 30;	// a carrier on 144.390
 	run(200);
 	CHECK(spk_on && !spk_muted && aprs_rx_listening());	// off by default: plays as before
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));	// and lights the screen
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
 	c.mute = true;
@@ -2126,8 +2266,10 @@ static void mute_case(bool hook)
 	run(100);
 	CHECK(aprs_rx_listening());
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
+	CHECK(sm.view.state == RS_RX && !radio_view_wakes(&sm.view));	// nothing to hear: the screen stays as it is
 	req(RREQ_MONITOR, 1);
 	CHECK(spk_on && !spk_muted);
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));
 	req(RREQ_MONITOR, 0);
 	run(100);
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
@@ -2151,6 +2293,9 @@ static void mute_case(bool hook)
 	req(RREQ_MONITOR, 1);
 	CHECK(hw.rx_hz == CH2_HZ && spk_on && !spk_muted);
 	req(RREQ_MONITOR, 0);
+	sm.view.state = RS_RX;	// a call there lights the screen
+	CHECK(radio_view_wakes(&sm.view));
+	sm.view.state = RS_IDLE;
 	c.mute = false;
 	aprs_set_cfg(&c, now);
 	fake_tap.caps = 0;
@@ -2398,6 +2543,66 @@ static void test_rx_board_only(void)
 	CHECK(!aprs_rx_listening() && brx.starts == 0 && rs.start_fails >= fails + 2u && rs.start_fails <= fails + 4u);
 	fake_afsk = saved;
 }
+
+// A board whose receiver decodes the packets itself (rx_frame, no audio): its frames reach the station list only
+// while the core listens, and nothing is taken from it after the stop
+static struct {
+	uint8_t frame[AX25_FRAME_MAX];
+	uint16_t n;
+	int reads;
+} bfr;
+static uint16_t b_rx_frame(const uint8_t **frame)
+{
+	uint16_t n = bfr.n;
+	bfr.reads++;
+	bfr.n = 0;
+	*frame = bfr.frame;
+	return n;
+}
+
+static void put_frame(const char *line)
+{
+	ax25_frame_t f;
+	CHECK(ax25_from_tnc2(line, strlen(line), &f));
+	bfr.n = (uint16_t)ax25_encode(&f, bfr.frame, sizeof(bfr.frame));
+	CHECK(bfr.n != 0);
+}
+
+static void test_rx_board_frames(void)
+{
+	hal_afsk_t saved = fake_afsk;
+	fake_afsk = (hal_afsk_t){ .rx_start = b_rx_start, .rx_frame = b_rx_frame, .rx_stop = b_rx_stop };
+	reset();	// may stop a path the last test left running
+	memset(&brx, 0, sizeof(brx));
+	memset(&bfr, 0, sizeof(bfr));
+	CHECK(aprs_can_receive());
+	chan.rx_hz = chan.tx_hz = APRS_HZ;
+	settings_init();
+	radio_sm_init(&sm, now);
+	strcpy(cp_name, "Q1TST");
+	configure(60, false);
+	run(200);
+	CHECK(aprs_rx_listening() && brx.starts == 1);
+	put_frame("Q1ABC-9>APRS,WIDE2-1:!4903.50N/07201.75W-Board TNC");
+	run(100);
+	aprs_station_t st;
+	CHECK(aprs_station_count() == 1 && aprs_station(0, &st) && strcmp(st.call, "Q1ABC-9") == 0);
+	aprs_view_t v;
+	aprs_get_view(&v);
+	CHECK(v.rx_frames == 1);
+	// Receive off: the board is no longer read, and a frame it holds stays there
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.rx_on = false;
+	aprs_set_cfg(&c, now);
+	run(200);
+	CHECK(!aprs_rx_listening() && brx.stops == 1);
+	int reads = bfr.reads;
+	put_frame("Q1XYZ>APRS:>status");
+	run(500);
+	CHECK(bfr.reads == reads && bfr.n != 0 && aprs_station_count() == 1);
+	fake_afsk = saved;
+}
 #endif
 
 // ui_svc_aprs_msg_poll: fires UI_EV_APRS_MESSAGE on a new inbound message; does not re-fire for the same message;
@@ -2510,6 +2715,7 @@ int main(void)
 	test_afsk_not_ready();
 	test_min_interval();
 	test_busy_channel();
+	test_retry_wait_uptime();
 	test_bcast_channel();
 	test_ptt_cuts();
 #if CONFIG_DUAL_WATCH
@@ -2530,6 +2736,7 @@ int main(void)
 	test_third_party_messages();
 	test_message_options();
 	test_message_replaces_pending();
+	test_message_ends_while_blocked();
 #if CONFIG_APRS_RX
 	test_message_rejection();
 	test_msg_poll();
@@ -2537,6 +2744,8 @@ int main(void)
 	test_dmr_position();
 	test_gps_setting();
 	test_gps_status();
+	test_stale_fix_uptime();
+	test_unread_fix_uptime();
 	test_cfg_store();
 	test_dmr_dst();
 	test_codeplug_path();
@@ -2556,6 +2765,7 @@ int main(void)
 	test_mute();
 	test_aprs_squelch_hold();
 	test_rx_board_only();
+	test_rx_board_frames();
 	test_station_lookup();
 	test_station_range();
 #endif

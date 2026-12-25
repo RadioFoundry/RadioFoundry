@@ -18,10 +18,13 @@ static int swaps, calls;
 
 static void f_begin(void) { begins++; depth++; }
 static void f_end(void) { depth--; }
+static int slpouts;
+static uint32_t waited_ms;
 static void f_cmd(uint8_t c)
 {
 	CHECK(depth == 1);
 	last_cmd = c;
+	slpouts += c == 0x11;
 }
 static void f_data(const uint8_t *d, uint32_t n)
 {
@@ -42,7 +45,7 @@ static void f_pixels(const uint16_t *p, uint32_t n, bool swap_rb)
 	}
 }
 static void f_reset(bool level) { (void)level; }
-static void f_delay(uint32_t ms) { (void)ms; }
+static void f_delay(uint32_t ms) { waited_ms += ms; }
 
 static const st7735_bus_t bus = { f_begin, f_end, f_cmd, f_data, f_pixels, f_reset, f_delay };
 
@@ -95,8 +98,23 @@ static void run(uint16_t w, uint16_t h, uint16_t y0, uint16_t y1, uint8_t type, 
 	CHECK(swaps == ((type & 3) == 3 ? calls : 0));
 }
 
+// One SLPOUT per start, whatever the panel type: the type 0/1 table sends its own, and a second one cost 120 ms
+static void test_slpout(void)
+{
+	for (uint8_t type = 0; type < 4; type++) {
+		const st7735_t p = { .bus = &bus, .type = type, .width = 16, .height = 8 };
+		slpouts = 0;
+		waited_ms = 0;
+		st7735_restart(&p);
+		CHECK(slpouts == 1);
+		CHECK(waited_ms >= 120 && waited_ms < 240);
+		CHECK(depth == 0);
+	}
+}
+
 int main(void)
 {
+	test_slpout();
 	run(70, 8, 0, 8, 0, 0, 0);	// a row crosses the 32 pixel chunks
 	run(33, 8, 2, 5, 0, 0, 0);	// odd width: the last byte holds one pixel
 	run(70, 8, 1, 4, 0, 2, 3);	// the panel offsets are in the window

@@ -273,6 +273,7 @@ static void chip_rx_restart(hrc7000_dmr_t *e)
 	w(e, C7_LAYER2_SLOTON, SLOTON_RXTX);
 	e->voice_chip_slot = -1;
 	e->voice_slots = 0;
+	e->voice_seq[0].active = e->voice_seq[1].active = false;
 	e->tc_slot[0] = e->tc_slot[1] = 0;
 	e->tc_agree = 0;
 	e->cach_seen = false;
@@ -300,6 +301,7 @@ static void rx_hold(hrc7000_dmr_t *e)
 	w(e, C7_LAYER2_TXRX_CTRL, TXRX_RX);
 	e->voice_chip_slot = -1;
 	e->voice_slots = 0;
+	e->voice_seq[0].active = e->voice_seq[1].active = false;
 	e->tc_slot[0] = e->tc_slot[1] = 0;
 	e->tc_agree = 0;
 	e->cach_seen = false;
@@ -753,6 +755,7 @@ static void rx_tick(hrc7000_dmr_t *e)
 	for (uint8_t cs = 0; cs < 2; cs++) {
 		if ((e->voice_slots & (1u << cs)) && (uint32_t)(e->tick - e->voice_slot_tick[cs]) > VOICE_LOST_TICKS) {
 			e->voice_slots &= (uint8_t)~(1u << cs);
+			e->voice_seq[cs].active = false;
 			emb_drop(e, cs);	// a call that faded after its LC: the next headerless caller must not show it
 		}
 	}
@@ -790,6 +793,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 {
 	uint32_t rti = r(e, C7_RX_TYPE_INFO);
 	hrc7000_rx_status_t s;
+	uint8_t voice_payload[DMR_VOICE_BYTES];
 	e->st.last_rx_type_info = rti;
 	if (tx_ticking(e)) {
 		e->st.rx_in_tx[(e->tick - e->tx_last_arm) & 1u]++;	// which slot the chip hears in (tx_listen)
@@ -798,9 +802,33 @@ static void rx_burst(hrc7000_dmr_t *e)
 		return;	// not receiving while we send, unless asked to (tx_listen)
 	}
 	hrc7000_dmr_decode(rti, &s);
+	bool keyed_voice = tx_ticking(e) && e->tx_listen && e->voice_seq[s.chip_slot].active;
+	if (s.kind == HRC7000_KIND_NONE && keyed_voice && (e->voice_slots & (1u << s.chip_slot)) &&
+	    ((rti >> 12) & 0x7u) == 0u && (rti & 0x3u) == 0u) {
+		s.kind = DMR_BURST_VOICE;
+		s.voice_index = e->voice_seq[s.chip_slot].last;
+		s.crc_ok = (rti & RTI_QR) == 0u;
+	}
 	if (s.kind == HRC7000_KIND_NONE) {
 		e->st.rx_unusable++;
 		return;
+	}
+	if (s.kind == DMR_BURST_VOICE) {
+		for (uint8_t i = 0; i < DMR_VOICE_BYTES; i++) {
+			voice_payload[i] = e->dev->buf[C7_VOICE_RAM + i];
+		}
+		hrc_voice_seq_t *seq = &e->voice_seq[s.chip_slot];
+		uint16_t sum = hrc_voice_sum(voice_payload);
+		if (keyed_voice && (hrc_voice_seq_by_count(true, e->tick, seq, &s.voice_index, sum) &
+				    HRC_VOICE_SEQ_STALE)) {
+			return;
+		}
+		seq->active = true;
+		seq->last = s.voice_index;
+		seq->next = (uint8_t)((s.voice_index + 1u) % 6u);
+		seq->cc = s.cc;
+		seq->sum = sum;
+		seq->tick = e->tick;
 	}
 	track_tc(e, &s);	// first: the burst that completes the TC lock gets its slot number
 	int8_t dmo = 0;
@@ -850,9 +878,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 	b->in_step = true;
 	b->len = hrc7000_dmr_payload_len(s.kind);
 	if (s.kind == DMR_BURST_VOICE) {
-		for (uint8_t i = 0; i < DMR_VOICE_BYTES; i++) {
-			b->payload[i] = e->dev->buf[C7_VOICE_RAM + i];
-		}
+		memcpy(b->payload, voice_payload, DMR_VOICE_BYTES);
 		if (e->emb_pending & (1u << s.chip_slot)) {
 			memcpy(b->lc, e->emb_rx[s.chip_slot], 9);
 			b->lc_valid = true;
@@ -878,6 +904,11 @@ static void rx_burst(hrc7000_dmr_t *e)
 			// The call's voice follows on this slot: burst A gets the flag too (stock sets it from the call's start)
 			e->voice_slots |= (uint8_t)(1u << s.chip_slot);
 			e->voice_slot_tick[s.chip_slot] = e->tick;
+			e->voice_seq[s.chip_slot].active = true;
+			e->voice_seq[s.chip_slot].last = HRC_VOICE_INDEX_UNKNOWN;
+			e->voice_seq[s.chip_slot].next = 0;
+			e->voice_seq[s.chip_slot].cc = s.cc;
+			e->voice_seq[s.chip_slot].tick = e->tick;
 			e->st.rx_lc_header++;
 			break;
 		case DMR_BURST_TERMINATOR_LC:
@@ -890,6 +921,7 @@ static void rx_burst(hrc7000_dmr_t *e)
 				e->voice_chip_slot = -1;
 			}
 			e->voice_slots &= (uint8_t)~(1u << s.chip_slot);
+			e->voice_seq[s.chip_slot].active = false;
 			e->listen_voice = false;
 			// Direct mode: the call is over and the channel free, as the call stack's own check has it. A reply keyed
 			// now is aligned to that call (DMR_CALL_ALIGN_MS, 300 ms) and was refused for the rest of the busy window.

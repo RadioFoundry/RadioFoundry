@@ -29,7 +29,7 @@
 #endif
 #if CONFIG_APRS_AFSK
 #include "hrc_afsk.h"
-#include "audio_pcm.h"
+#include "hrc_board.h"
 #include "fm_rx_audio.h"
 #endif
 
@@ -159,7 +159,7 @@ static void modem_fm(void);
 // PCM amplitude per AFSK level step (level 50 is the nominal 3 kHz peak): the reference's modulation slope, set on the
 // SDR bench (hardware-rt10.md 7.2)
 static const hrc_afsk_board_t afsk_board = {
-	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 55,
+	.tx_route = afsk_tx_route, .listen = aprs_listen_route, .amp_per_level = 55, .modem_tx = true,
 };
 #endif
 
@@ -203,17 +203,17 @@ static void init(void)
 	hrc7000_attach(&modem, (volatile uint32_t *)HRC7000_REG_BASE, (volatile uint8_t *)HRC7000_BUF_BASE);
 	hrc7000_power_on_init(&modem, rt10_cal_tx_center(), MODEM_MIC_DB);
 	write_bias(RT10_BIAS_DEFAULT_HZ);
-#if CONFIG_DMR
-	rt10_dmr_init(&modem);
+	// Before the FD6818 check: board.afsk is hrc_afsk either way, and its receive start calls these hooks
+	hrc_board_t hb = { 0 };
+#if CONFIG_APRS_AFSK
+	hb.aprs = &afsk_board;
 #endif
+#if CONFIG_DMR
+	rt10_dmr_init(&modem, &hb);
+#endif
+	hrc_board_attach(&modem, &hb);
 	hrc_pin_in(PIN_RF_CSS);
 	hrc_pin_in(PIN_RF_SQ);
-#if CONFIG_APRS_AFSK
-	// Before the FD6818 check: board.afsk is hrc_afsk either way, and its receive start calls these hooks
-	hrc_fm_rx_attach(&modem);
-	modem.fm_tx_limit[0] = modem.fm_tx_limit[1] = 0x0Fu;	// the default 4 caps the tones near 1.65 kHz (modem-hrc7000.md 8.4)
-	hrc_afsk_attach(&modem, &afsk_board);
-#endif
 	hrc_pin_out(PIN_FD_SCL, true);
 	rfbus_i2c_attach(&fd_bus, &fd_i2c, FD_ADDR7, hal_delay_ms);
 	fd_bus.crit_enter = hrc_irq_save;
@@ -671,12 +671,7 @@ static void modem_fm(void)
 	if (mode != RADIO_MODE_FM) {
 		return;
 	}
-	if (aprs_listen) {
-		hrc7000_fm_rx(&modem, rx_bw == RADIO_BW_25K);
-		hrc7000_audio_bits(&modem, 0, C7_AUDIO_FM_PLAY);
-	} else {
-		hrc7000_fm_idle(&modem);
-	}
+	hrc_afsk_modem_fm(aprs_listen, rx_bw == RADIO_BW_25K);
 }
 
 // APRS AFSK (hrc_afsk.c). The FD6818 modulates only its microphone, so the tones go the way DMR's 4FSK does: the
@@ -694,12 +689,9 @@ static bool afsk_tx_route(bool on)
 	afsk_tx = on;
 	if (on) {
 		fd6818sh_mic_off(&fd, true);
-		hrc7000_fm_tx(&modem, tx_wide);
-		hrc7000_codec_dac_to_tx(&modem, true);	// ring play alone sent no tones; the mic's input is zeroed in the mix
-		hrc_audio_pcm_ring(&modem, true);
+		hrc_afsk_modem_tx(true, tx_wide);
 	} else {
-		hrc_audio_pcm_ring(&modem, pcm_on);	// back to what the speaker PCM last asked for
-		hrc7000_codec_dac_to_tx(&modem, false);
+		hrc_afsk_modem_tx(false, tx_wide);
 		modem_fm();
 		fd6818sh_mic_off(&fd, false);
 	}

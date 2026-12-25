@@ -43,6 +43,7 @@ const fb = json("flash-boards.json");
 const radios = Object.fromEntries(json("radios.json").radios.map((r) => [r.id, r]));
 const SITE = "https://radiofoundry.org/";
 const REPO = "https://github.com/radiofoundry/radiofoundry";
+const DISCORD = "https://discord.example/";
 const COMMUNITY = "https://community.example/";
 const manifest = (board) => ({ format: "rfoundry-release/1", board, version: "v0.2.0", variant: "full", image: { file: `rfoundry-${board}-v0.2.0.bin`, size: 4, sha256: "x" } });
 // one radio of each kind, found by what it is, not by name
@@ -60,7 +61,7 @@ const READOUT = pick((r) => family(r) === "serial-loader" && !files(r.id).length
 const NONE = pick((r) => !["usb-dfu", "serial-loader"].includes(family(r)) && r.flash.backend === "c7000-stub", "a radio rfoundry doesn't install");
 const brd = (id) => fb.boards[radios[id].flash.board];
 const readme = (id, stock) => kit.kitReadme({ radio: radios[id], board: brd(id), base: `rfoundry-${id}-v0.2.0`,
-	manifest: manifest(id), stock, site: SITE, repo: REPO, community: COMMUNITY, git: "abcd1234", date: "2026-10-26" });
+	manifest: manifest(id), stock, site: SITE, repo: REPO, discord: DISCORD, community: COMMUNITY, git: "abcd1234", date: "2026-10-26" });
 
 test("kit: a route for each radio rfoundry installs, none for the RAM stub radios", () => {
 	for (const r of Object.values(radios)) {
@@ -92,9 +93,9 @@ test("kit: offered at the step that needs the API the browser lacks", () => {
 test("kit: the start page's banner says what this browser lacks, and how much that matters", () => {
 	const firefox = { usb: false, serial: true };
 	assert.deepEqual(kit.supportNotices({ usb: true, serial: true }), []);
-	assert.deepEqual(kit.supportNotices({ usb: false, serial: false }), [["flash.support.none", "bad"]]);
-	assert.deepEqual(kit.supportNotices(firefox), [["flash.support.usb", "warn"]]);
-	assert.deepEqual(kit.supportNotices({ usb: true, serial: false }), [["flash.support.serial", "bad"]]);
+	assert.deepEqual(kit.supportNotices({ usb: false, serial: false }), [["flash.support.none", "bad"], ["flash.kit.start", "info"]]);
+	assert.deepEqual(kit.supportNotices(firefox), [["flash.support.usb", "warn"], ["flash.kit.start_usb", "info"]]);
+	assert.deepEqual(kit.supportNotices({ usb: true, serial: false }), [["flash.support.serial", "bad"], ["flash.kit.start", "info"]]);
 	// and in Firefox the serial radio's install runs in the browser, the USB radio's write offers the kit
 	assert.equal(kit.missingApi(radios[SERIAL], "install", "connect", firefox), null);
 	assert.equal(kit.missingApi(radios[DFU], "install", "write", firefox), "usb");
@@ -120,6 +121,7 @@ test("kit README: a USB DFU radio with its stock file", () => {
 	for (const s of radios[DFU].flash.bootloader) assert.ok(r.includes(s), s);
 	assert.ok(r.includes("the codec and the bootloader key"));
 	assert.ok(r.includes(`${SITE}docs/user/20-troubleshooting.html#command-line-installs-advanced`));
+	assert.ok(r.includes(`Ask on Discord: ${DISCORD}`));
 	assert.ok(r.includes(`Ask the community: ${COMMUNITY}`));
 	assert.ok(r.includes(`Report a bug: ${REPO}/issues`));
 	assert.ok(r.includes("v0.2.0, full"));

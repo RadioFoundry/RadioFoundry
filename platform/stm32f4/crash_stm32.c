@@ -159,7 +159,6 @@ void stm32_fault(const uint32_t *frame, uint32_t exc_return, const uint32_t *hi)
 	crash_commit(&r);
 }
 
-#if CONFIG_WATCHDOG
 // The hang check (core/app/watchdog.c), from SysTick, which runs at the kernel's priority, the lowest: when it runs no
 // other handler is active, so it interrupted a task, whose frame the CPU pushed on the PSP. The record names that task.
 // Only that frame is kept: r4-r11 belong to the handler's callers by now, and without EXC_RETURN the frame's size
@@ -188,7 +187,6 @@ void hal_crash_hang(uint8_t kind, uint32_t ms)
 	r.status[1] = SCB->HFSR;
 	crash_commit(&r);
 }
-#endif
 
 // Every fault. Interrupts off, then the stack the frame is on (EXC_RETURN bit 2: PSP, a task), our own stack, and
 // r4-r11 pushed there for the C part

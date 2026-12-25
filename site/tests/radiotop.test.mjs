@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { holdKeys, keyLabel, holdCaption, keyMarks } from "../static/js/flasher/radiotop.js";
+import { holdKeys, keyLabel, keyList, holdCaption, keyMarks } from "../static/js/flasher/radiotop.js";
 
 const en = JSON.parse(readFileSync(new URL("../i18n/en.json", import.meta.url), "utf8"));
 const tr = (key, fmt = {}) => (en[key] || key).replace(/\{(\w+)\}/g, (_, k) => (k in fmt ? fmt[k] : `{${k}}`));
@@ -24,6 +24,8 @@ test("the caption names the keys by their labels, in a list", () => {
 	assert.equal(holdCaption(["p1"], tr, "en"), "Hold P1");
 	assert.equal(holdCaption(["ptt", "sk1", "p1"], tr, "en"), "Hold PTT, SK1, and P1");
 	assert.equal(holdCaption([], tr, "en"), "");
+	assert.equal(keyList(["ptt", "sk1"], tr, "en"), "PTT and SK1");
+	assert.equal(keyList([], tr, "en"), "");
 	// a key without a label of its own reads as its name in capitals
 	assert.equal(keyLabel("vfo_mr", tr), "VFO_MR");
 	assert.equal(keyLabel("ptt", tr), "PTT");

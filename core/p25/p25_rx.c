@@ -18,10 +18,22 @@ static bool is_ldu(uint8_t duid)
 	return duid == P25_DUID_LDU1 || duid == P25_DUID_LDU2;
 }
 
+static bool is_terminator(uint8_t duid)
+{
+	return duid == P25_DUID_TDU || duid == P25_DUID_TDULC;
+}
+
 #if CONFIG_P25_TRUNK
 static bool is_blocks(uint8_t duid)
 {
 	return duid == P25_DUID_TSDU || duid == P25_DUID_PDU;
+}
+
+// Trunked: every unit of blocks. Conventional: trunking signaling only, so a control channel's status broadcasts
+// can name a blocked system (p25_tsdu_sys_no_tx)
+static bool takes_blocks(const p25_rx_t *rx, uint8_t duid)
+{
+	return rx->trunk ? is_blocks(duid) : duid == P25_DUID_TSDU;
 }
 
 // The length of a unit of trunking blocks, which its NID does not give: a TSDU's blocks are read one at a time until
@@ -59,12 +71,16 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 
 #if CONFIG_P25_TRUNK
 	// Asked again for more of a unit of blocks: its NID was read the first time
-	if (f->nsyms > P25_HEAD_SYMS && rx->trunk && is_blocks(rx->cur_duid))
+	if (f->nsyms > P25_HEAD_SYMS && takes_blocks(rx, rx->cur_duid))
 		return blocks_head(f, rx->cur_duid);
 #endif
+	// A terminator ends the transmission: what comes next brings a sync of its own. Counted on from one, a carrier
+	// held after it reads as a NID of all zeros (a header of NAC 0)
+	if ((f->flags & AIR_FRAME_NO_SYNC) && is_terminator(rx->last_duid))
+		return 0;
 	errs = p25_nid_get(f->hard, &nac, &duid);
 #if CONFIG_P25_TRUNK
-	if (errs >= 0 && rx->trunk && is_blocks(duid)) {
+	if (errs >= 0 && takes_blocks(rx, duid)) {
 		if (rx->nac != P25_NAC_ANY && nac != rx->nac)
 			return 0;
 		rx->cur_nac = nac;

@@ -164,8 +164,8 @@ bool md9600_diag_line(uint8_t i, char *buf, uint8_t len)
 	default:
 #if CONFIG_DMR
 		// Then the DMR modem counters (bring-up: slot ticks, interrupts, bursts by type, the last CC and sync)
-		if (i >= MD9600_DIAG_BOARD_LINES && i - MD9600_DIAG_BOARD_LINES < STM32_HRC_DMR_DIAG_LINES) {
-			return stm32_hrc_dmr_stats_line((uint8_t)(i - MD9600_DIAG_BOARD_LINES), buf, len);
+		if (i >= MD9600_DIAG_BOARD_LINES && i - MD9600_DIAG_BOARD_LINES < HRC_GLUE_DMR_DIAG_LINES) {
+			return hrc_glue_dmr_stats_line((uint8_t)(i - MD9600_DIAG_BOARD_LINES), buf, len);
 		}
 #endif
 		return false;
@@ -177,7 +177,7 @@ bool md9600_diag_line(uint8_t i, char *buf, uint8_t len)
 void md9600_diag_reset(void)
 {
 #if CONFIG_DMR
-	stm32_hrc_dmr_stats_reset();
+	hrc_glue_dmr_stats_reset();
 #endif
 }
 
