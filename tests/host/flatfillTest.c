@@ -58,6 +58,38 @@ int main(void)
 		(void)flatfill(got, 2, 2, N, &cfg);
 		CHECK(rms(got, want) < 25, "%g Hz: an uncut wave moved %.1f", hz[f], rms(got, want));
 	}
+	// Two peaks side by side, cut into one long run: the plain cubic is far too high, a height for that length isn't
+	uint8_t height[FLATFILL_MAX - FLATFILL_MIN + 1];
+	flatfill_t scaled = cfg;
+
+	memset(height, 64, sizeof height);
+	scaled.height = height;
+	for (int i = 0; i < N; i++) {
+		int k = i % 120;
+		double out = k < 32 ? 900 * (1 - cos(2 * M_PI * k / 32)) : 0;
+		double dip = k > 8 && k < 24 ? 280 * (1 - cos(2 * M_PI * (k - 8) / 16)) : 0;
+
+		want[2 * i] = (int16_t)lrint(dip - out);
+		want[2 * i + 1] = cut[2 * i + 1] = 0;
+		cut[2 * i] = want[2 * i] < -1110 ? -1110 : want[2 * i];
+	}
+	memcpy(got, cut, sizeof got);
+	(void)flatfill(got, 2, 2, N, &cfg);
+	memcpy(once, cut, sizeof once);
+	(void)flatfill(once, 2, 2, N, &scaled);
+	CHECK(!memcmp(once, got, sizeof got), "64 is the cubic as it is");
+	unsigned run = 0;
+	for (int i = 0; i < 120; i++) {
+		run += cut[2 * i] == -1110;
+	}
+	CHECK(run == 13, "a run of %u", run);
+	height[13 - FLATFILL_MIN] = 24;
+	memcpy(once, cut, sizeof once);
+	(void)flatfill(once, 2, 2, N, &scaled);
+	CHECK(rms(once, want) < rms(got, want) / 2, "two peaks: %.0f left, %.0f by the plain cubic", rms(once, want), rms(got, want));
+	for (int i = 0; i < N; i++) {
+		CHECK(once[2 * i] <= cut[2 * i], "scaled short of the cut at %d", i);
+	}
 	// Flat longer than a peak lasts, and flat up to the end: left alone
 	for (int i = 0; i < N; i++) {
 		cut[2 * i] = i > 10 && i < 60 ? -1500 : 0;

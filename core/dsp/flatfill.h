@@ -15,6 +15,9 @@ typedef struct {
 	int16_t lo, hi;		// flat below lo or above hi only
 	int16_t step;		// between neighbors in a flat run, at most
 	int16_t limit;		// what a filled sample reaches at most, either sign
+	// How far past the flat level the cubic's height goes, in 64ths, for runs of FLATFILL_MIN samples up to FLATFILL_MAX:
+	// a run longer than one peak of the signal is two peaks side by side, lower than the cubic. NULL: as it is
+	const uint8_t *height;
 } flatfill_t;
 
 // Channel 0 of x (stride: samples from one to the next), from index from to n. x[from - 2] and x[from - 1] exist. A run
@@ -63,6 +66,9 @@ static inline unsigned flatfill(int16_t *x, unsigned stride, unsigned from, unsi
 
 				if (v < c->lo ? y > flat : y < flat) {
 					y = flat;	// a peak is past where it was cut, never short of it
+				}
+				if (c->height) {
+					y = flat + (y - flat) * c->height[len - FLATFILL_MIN] / 64;
 				}
 				FF_X(i + (unsigned)k - 1) = (int16_t)(y > c->limit ? c->limit : y < -c->limit ? -c->limit : y);
 			}

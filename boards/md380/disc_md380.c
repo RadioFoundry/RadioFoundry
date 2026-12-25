@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // MD-380 receive tap (hal_baseband_t): the FM receiver's discriminator, read by the MCU on two pins
 // (docs/spec/hardware-md380.md 4.11). The audio filters split it: PC3 (2T/5T) carries about 300 Hz to 3 kHz, PA2
-// (QT_DQT_IN) what is below. One filter over both puts them together again, flat from a few Hz to 3.2 kHz, for the soft
+// (QT_DQT_IN) what is below. One filter over both puts them together again, flat from a few Hz to 3.6 kHz, for the soft
 // modem: the HR_C5000 gives the MCU neither symbols nor samples of its own.
 //
 // TIM2 starts an ADC2 scan of the two pins 24000 times a second into a circular DMA buffer; each half-transfer
@@ -41,9 +41,15 @@ static volatile uint16_t raw[2u * HALF_SCANS * PINS];
 // Aligned for the filter's word loads
 static int16_t line[(HIST + HALF_SCANS + LOOK) * PINS] __attribute__((aligned(4)));
 static int16_t ring[RING];
+// How far past the cut the pin would have gone, per run length: measured on known calls in every mode
+static const uint8_t pc3_height[FLATFILL_MAX - FLATFILL_MIN + 1] = {
+	36, 53, 68, 75, 85, 93, 87, 55, 47, 37, 25, 25, 25, 25, 25, 25, 25, 25,
+};
 // PC3 runs out of range on a long run of the outer symbols: at the ADC's own ends on one radio, up to 470 counts above
 // its zero on another. The limit keeps the filter's sum inside 32 bits
-static const flatfill_t pc3_flat = { .lo = 900 - MID, .hi = 4080 - MID, .step = 20, .limit = 4000 };
+static const flatfill_t pc3_flat = {
+	.lo = 900 - MID, .hi = 4080 - MID, .step = 20, .limit = 4000, .height = pc3_height,
+};
 static volatile uint32_t head;		// samples made since the start, by the interrupt
 static uint32_t tail;			// ... and read
 static volatile uint32_t t_start;	// the time of sample 0 at the antenna; the interrupt moves it past a lost half
@@ -190,7 +196,7 @@ static uint32_t rx_time_us(void)
 // rx_lo_hz: the coupling capacitors' corners, about 5 Hz. The filter's level is nominal: the radio's own gain sets the
 // counts per kHz, so the soft modem tracks them
 const hal_baseband_t md380_baseband = {
-	.rx_rate_hz = RATE_HZ, .rx_channels = 1, .rx_lo_hz = 5, .rx_hi_hz = 3200, .rx_counts_per_khz = 0,
+	.rx_rate_hz = RATE_HZ, .rx_channels = 1, .rx_lo_hz = 5, .rx_hi_hz = 3600, .rx_counts_per_khz = 0,
 	.rx_start = rx_start, .rx_read = rx_read, .rx_stop = rx_stop, .now_us = hrc_glue_air_now_us,
 	.rx_time_us = rx_time_us,
 };

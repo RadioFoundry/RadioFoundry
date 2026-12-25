@@ -562,10 +562,13 @@ mode:
 - TIM2 starts an ADC2 scan of both pins 24,000 times a second, and DMA2 stream 2 puts it into a circular buffer. ADC1's scan
   (volume, battery, RSSI, the CTCSS decode) runs on beside it.
 - Every 4 ms the DMA interrupt runs one filter over both pins (64 taps each) and leaves 8 kHz samples. The filter
-  undoes the two paths' amplitude and phase, so their sum is flat within 0.5 dB from 20 Hz to 3.2 kHz.
+  undoes the two paths' amplitude and phase, so their sum is flat within 0.5 dB from 40 Hz to 3.6 kHz. P25 Phase 2 needs
+  the band above 3.2 kHz; the other modes don't.
 - PC3 flattens on a long run of the outer symbols, where the peak passes the ADC's range. `core/dsp/flatfill.h` puts a
-  cubic through the samples beside a flat run before the filter sees it. Without it a strong YSF call had 2.4 % of its symbols wrong, with it
-  0.3 %.
+  cubic through the samples beside a flat run before the filter sees it, its height scaled by the run's length: a run of 10
+  samples or more is two peaks side by side, much lower than the cubic. With the plain cubic, the soft
+  modem missed 6 of 97 syncs of a YSF call at any signal level; with the scaled one it misses none or one. The engine kept
+  those frames either way.
 - The filters' supply is FM_SW (PB2). The tap holds it on during a session, only in the DMR set-up, where the FM audio gate
   stays shut, so the tap's signal never reaches the speaker.
 - The tap stops while the radio transmits and starts over after. A call on the air is heard again within a second
