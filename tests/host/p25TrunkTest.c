@@ -2653,6 +2653,7 @@ static void testRegroup(void)
 	p25_engine_set(&rig.eng, &rig.ecfg);
 	p25_engine_retuned(&rig.eng);
 	retune(f);
+	run_ms(f, 20);
 	p25_unit_begin(air, u.nsyms, NAC, u.duid, P25_SS_UNKNOWN);
 	for (unsigned i = 0; i < 3; i++) {
 		raw[2] = i == 0 ? 0x40 : 0;
@@ -2955,6 +2956,154 @@ static void testManyControl(void)
 	p25_follow_end(&f);
 }
 
+// Follower cases from review: a stale address on a fresh grant's channel, the hold across a channel given to another
+// group, a patch learned before the first network broadcast, PTT inside a two-way patch, system calls (TIA-102.AABD-B
+// 7.8.3: every radio follows talk group 0xFFFF)
+// An LDU1 naming tg: on air the unit reaches the follower before its link control (p25_call.c on_unit)
+static void lc_call(p25_follow_t *f, uint16_t tg)
+{
+	p25_call_t c = { .nac = NAC, .have_lc = true, .lc = { .lcf = P25_LCF_GROUP, .tgid = tg, .src = 1 } };
+
+	unit_duid(f, P25_DUID_LDU1);
+	p25_follow_call(f, &c, now_ms);
+}
+
+static void testFollowReview(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static const uint16_t groups[] = { 200 };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .unit_id = OUR_UNIT, .talk_group = 100,
+				 .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden,
+				 .groups = groups, .ngroups = 1 };
+	uint8_t b[P25_TSBK_BYTES];
+	unsigned wrong;
+
+	// A fresh grant whose channel still carries the last call's address: left as a wrong call, and the call's next
+	// grant joins it again (the start isn't lost for the skip time)
+	ntunes = nsends = 0;
+	now_ms = 3000;
+	cc_alive = true;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	site_ident(&f, 3);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 4321);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	run_ms(&f, 20);
+	lc_call(&f, 300);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).wrong_call == 1, "stale address: left");
+	retune(&f);
+	run_ms(&f, 300);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 100, "stale address: the next grant joins again");
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	run_ms(&f, 2000);
+
+	// The hold: voice heard, an over's end, then the site gives the channel to another followed group. The hold
+	// stands, so the reply is heard and the other group waits
+	cfg.hold_ms = 3000;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 100, 4321);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	run_ms(&f, 10);
+	unit_duid(&f, P25_DUID_LDU1);
+	run_ms(&f, 100);
+	unit_duid(&f, P25_DUID_TDU);
+	run_ms(&f, 100);
+	lc_call(&f, 200);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && f.hold_tg == 100, "channel given away after an over: held %u",
+	      f.hold_tg);
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100C, 200, 5555);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "held: the other group waits");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100D, 100, 6666);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 100, "held: the reply followed");
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	cfg.hold_ms = 0;
+	run_ms(&f, 3500);
+
+	// System calls: followed on a selected group, kept on a channel that names them, no hold for them
+	cfg.hold_ms = 3000;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100E, P25_TGID_EVERYONE, 7777);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == P25_TGID_EVERYONE, "system call followed");
+	retune(&f);
+	call_done(&f);
+	retune(&f);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x1009, 200, 8888);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 200, "no hold after a system call");
+	retune(&f);
+	wrong = view(&f).wrong_call;
+	lc_call(&f, P25_TGID_EVERYONE);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).wrong_call == wrong, "a system call inside a call: kept");
+	call_done(&f);
+	retune(&f);
+	cfg.hold_ms = 0;
+	p25_follow_end(&f);
+
+	// A patch learned before the first network broadcast (system and WACN any) survives it
+	{
+		uint8_t cmd[12] = { 0x30, 0xA4, 0x61, 1, 2, 0, 0, 0, 0, 100 };
+		p25_follow_cfg_t any = cfg;
+
+		any.wacn = 0xFFFFFFFFu;
+		any.sysid = 0xFFFFu;
+		now_ms = 3000;
+		p25_follow_begin(&f, &any, &fhooks, NULL, now_ms);
+		retune(&f);
+		p25_follow_tsbk(&f, cmd, NAC, now_ms);
+		CHECK(f.supergroup == 258, "patch learned");
+		site_ident(&f, 3);
+		CHECK(f.supergroup == 258, "patch kept past the first network broadcast");
+		mk_net(b, WACN + 1, SYSID);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK(!f.supergroup, "another network: patch cleared");
+		p25_follow_end(&f);
+	}
+
+	// PTT on a group in a two-way patch: the site grants the supergroup to us
+	{
+		uint8_t cmd[12] = { 0x30, 0xA4, 0x61, 1, 2, 0, 0, 0, 0, 100 };
+		p25_follow_cfg_t tx = cfg;
+		p25_follow_view_t v;
+
+		tx.flags = P25_FOLLOW_TX;
+		tx.groups = NULL;
+		tx.ngroups = 0;
+		ntunes = nsends = 0;
+		now_ms = 5000;
+		p25_follow_begin(&f, &tx, &ahooks, NULL, now_ms);
+		retune(&f);
+		site_ident(&f, 3);
+		run_ms(&f, 300);
+		answer_reg(&f, P25_RV_ACCEPT);
+		run_ms(&f, 200);
+		answer_aff(&f, P25_RV_ACCEPT, 100);
+		CHECK(view(&f).reg == P25_REG_READY, "patch PTT: ready");
+		p25_follow_tsbk(&f, cmd, NAC, now_ms);
+		CHECK(f.supergroup == 258, "patch PTT: patched");
+		p25_follow_ptt(&f, true, now_ms);
+		run_ms(&f, 200);
+		CHECK(last_isp().opcode == P25_ISP_GRP_V_REQ && view(&f).req == P25_REQ_WAIT, "patch PTT: request");
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 258, OUR_UNIT);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		v = view(&f);
+		CHECK(v.req == P25_REQ_TALK && v.state == P25_FOLLOW_VOICE && v.talk_hz == HZ_VA_IN,
+		      "patch PTT: the supergroup's grant is ours (req %u)", v.req);
+		p25_follow_end(&f);
+	}
+}
+
 int main(void)
 {
 	pulse_init();
@@ -2972,6 +3121,7 @@ int main(void)
 	testAccess();
 	testAccessEarlyAnswers();
 	testAcceptBadCrc();
+	testFollowReview();
 	testWacnBlocked();
 	testWacnExtended();
 	testWacnLinkControl();

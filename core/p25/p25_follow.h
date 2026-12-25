@@ -228,7 +228,10 @@ typedef struct {
 	uint32_t t_call;	// on the voice channel since
 	uint32_t t_hold;	// the talk group hold began
 	uint32_t t_left;	// left a call on its terminator
-	uint32_t backoff;	// ms
+	union {
+		uint32_t backoff;	// in a hunt: ms (hunt_start sets it)
+		uint32_t t_unit;	// on a voice channel: t_state before the voice unit in hand (its LC follows)
+	};
 	uint32_t t_regroup;	// last announcement or return to control
 	uint16_t supergroup;	// receive only, for cfg->talk_group
 	uint16_t hold_tg, left_tg, left_ch;
@@ -242,6 +245,7 @@ typedef struct {
 	bool look : 1;			// on the voice channel for a late reply: the first terminator ends it
 	bool tuning : 1;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool have_id : 1;		// the candidate's system identity matched
+	bool unit_between : 1;		// ... and that unit came between overs (p25_follow_call)
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
 	rx_seen_t seen;		// P25_FOLLOW_BAD_CRC: blocks that failed their CRC lately

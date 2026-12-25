@@ -598,7 +598,7 @@ static void p2_fields(p25_p2_t *p, const p25p2_call_t *c)
 	if (p->cfg.rx_tgid) {
 		if (!c->have_dst)
 			p->known = false;
-		else if (!c->group || (c->dst != p->cfg.rx_tgid && (!p->cfg.rx_alias || c->dst != p->cfg.rx_alias)))
+		else if (!c->group || !p25_group_match(c->dst, p->cfg.rx_tgid, p->cfg.rx_alias))
 			p->wrong = true;
 	}
 }
