@@ -500,14 +500,14 @@ main RAM free (a later commit than the table above):
 
 | Modes added | Flash | Flash free | RAM | RAM free |
 |---|---:|---:|---:|---:|
-| P25, conventional only | 46,888 | 241,660 | 8,568 | 18,808 |
-| P25 with trunking and Phase 2 | 69,384 | 219,164 | 9,924 | 17,452 |
-| NXDN | 32,412 | 256,136 | 4,508 | 22,868 |
-| YSF | 63,700 | 224,848 | 8,096 | 19,280 |
+| P25, conventional only | 46,944 | 241,604 | 8,568 | 18,808 |
+| P25 with trunking and Phase 2 | 69,440 | 219,108 | 9,924 | 17,452 |
+| NXDN | 32,468 | 256,080 | 4,508 | 22,868 |
+| YSF | 63,756 | 224,792 | 8,096 | 19,280 |
 | P25 (all) and NXDN | 81,632 | 206,916 | 10,648 | 16,728 |
 | P25 (all) and YSF | 97,572 | 190,976 | 10,836 | 16,540 |
 | NXDN and YSF | 75,412 | 213,136 | 8,808 | 18,568 |
-| P25 (all), NXDN and YSF | 108,876 | 179,672 | 11,564 | 15,812 |
+| P25 (all), NXDN and YSF | 108,932 | 179,616 | 11,564 | 15,812 |
 
 They share the receive tap, the soft modem and the vocoder's paths, so together they cost less than their sum.
 
