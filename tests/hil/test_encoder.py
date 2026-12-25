@@ -20,15 +20,11 @@ def link(r):
 
 @pytest.fixture
 def home(radio):
-    radio.ensure_awake()
-    if link(radio).get("ui.locked") == "1":
-        skip("state", "the keys are locked")
-    if radio.screen() == "hotspot":
+    # Home with the keys unlocked; go_home, not a held Back, which on Home locks the keys on a board with lock_on_back
+    if radio.go_home() == "hotspot":
         skip("state", "the radio is in hotspot mode")
-    radio.long_press("back")
-    radio.wait_for(lambda v: v.get("ui.screen") == "home", sections=("link",), what="Home")
     yield radio
-    radio.long_press("back")
+    radio.go_home()
 
 
 @pytest.mark.feature("channel_knob")

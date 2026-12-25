@@ -86,7 +86,7 @@ The revision code also selects the IF on some boards (section 8), so `wx4818n_in
 | 0x20-0x23, 0x1C-0x1F | receive equalizer, analog only (`wx4818n_path`) |
 | 0x2A | audio mode: 0x1081 analog, 0x108C digital |
 | 0x19 | mode bits: 0x03A1 analog, 0x0385 digital |
-| 0x48, 0x49, 0x43 | channel words; 0x48 differs between narrow and wide analog and digital (inferred: the receive bandwidth) |
+| 0x48, 0x49, 0x43 | channel words, in receive and transmit; 0x48 is 0x082E on narrow FM, 0x9826 on wide FM and 0x09EE on a digital channel (inferred: the receive bandwidth; the wide and digital values unverified on a radio) |
 | 0x49 | squelch threshold, the gain code the board compares the RSSI with |
 | 0x29 | demodulator polarity for digital: 0x1090 normal, 0x10B0 where the IF spectrum is reversed (a superhet's LO above the signal, section 8). A direct-conversion receiver always takes 0x1090. Analog uses 0x1090 |
 | 0x1A, 0x1B | compander (`wx4818n_compander`) |
@@ -151,9 +151,11 @@ write always.
 `superhet_rx_plan` (shared with the QA4818N class, `drivers/rf/superhet/superhet.h`) places the LO for receiving a
 frequency at an IF: below (frequency - IF) when that is at least 300 MHz, else above. Each IF has a spur band where the LO below lands on a spur: inside that band the LO goes above,
 and the board swaps the digital polarity (section 4). The board gives the IF and the spur band; the IF can depend on
-the revision code (section 3) and on which classes hold the transceiver and LO slots. A unit can mix the classes, with
-QA4818N transceivers behind WX4818N LOs. The IF follows the LO's class: behind a WX4818N LO the transceiver runs at the
-WX4818N IFs whatever its own class. At the QA4818N's own IFs such a unit receives about 57 dB low.
+the revision code (section 3) and on the transceiver's class. A unit can mix the classes, with QA4818N transceivers
+behind WX4818N LOs. The LO's class doesn't set the IF: the IF belongs to the receiver's filters, which can differ
+between models built with the same chips, so the board takes the IF from the model where it can tell. At the wrong IF a
+radio hears only strong signals nearby (one measured about 57 dB low). Which model has which IF is on the radio's
+hardware page.
 
 ## 9. Jobs
 

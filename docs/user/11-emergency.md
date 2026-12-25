@@ -7,8 +7,8 @@ Don't rely on the alarm and emergency calls for safety. The [Radio reference](23
 ## When someone else declares an emergency
 
 When the radio hears an emergency alarm, or plays a call marked as an emergency, to you or to a talkgroup you listen
-to, it opens the emergency screen and plays an alert tone (a warble of about 1 s). A radio with a vibration motor also
-vibrates four times, unless **Settings > Sound > Vibrate** is off. The screen shows EMERGENCY and the station's name or
+to (including one you chose for now), it opens the emergency screen and plays an alert tone (a warble of about 1 s). A
+radio with a vibration motor also vibrates four times, unless **Settings > Sound > Vibrate** is off. The screen shows EMERGENCY and the station's name or
 ID.
 
 <img src="../ux/screens/160x120i5/emergency.png" width="200" alt="An emergency received">
@@ -20,7 +20,8 @@ ID.
 | **Back** | Hides the screen |
 
 The same radio's emergency again within 30 s of its last activity (repeated alarms, the call that follows) doesn't
-raise a second alert.
+raise a second alert, even if another station raised an alert in between. The radio remembers the eight most
+recently active emergency sources.
 
 ## Declaring an emergency
 
@@ -33,6 +34,9 @@ Hold the **Power level** key for 1.5 s. The screen says "EMERGENCY sent: hold
 again to cancel". Hold it again for 1.5 s to cancel ("Emergency canceled"). A short press of the same key still
 changes the power level. Letting go before 1.5 s never starts an emergency. Where it can't start (see below) the
 radio says "Emergency needs a DMR channel and ID".
+
+The "EMERGENCY sent" message is feedback for the start request. It does not confirm that all the alarm repeats went
+out or that another radio received them.
 
 Only radios with a **Power level** key can declare an emergency from the keys. The [Radio
 reference](23-radios.md#key-roles) says which radios have one.

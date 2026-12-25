@@ -43,8 +43,6 @@
 // The most the running count moves toward the estimate a request: a tenth of a sample
 #define SLEW_US		8
 
-uint32_t diag_gap_resync, diag_gap_jit; int32_t diag_err_max; uint32_t diag_bh_max, diag_bh_sum, diag_bh_n, diag_k_sum, diag_zero_pos[8]; int16_t diag_cap[16384]; volatile uint16_t diag_cap_n = 16384;	// DIAG: write 0 to diag_cap_n to capture
-
 void sct_tap_start(sct_tap_t *t, int16_t *buf, uint16_t len)
 {
 	t->on = false;
@@ -53,7 +51,7 @@ void sct_tap_start(sct_tap_t *t, int16_t *buf, uint16_t len)
 	t->tail = t->head;
 	t->have_ptr = false;
 	t->clocked = false;
-	t->out = false;
+	t->stale = t->out;	// the last run's request: its replies still come, and none is this one's
 	t->checked = false;
 	t->fix = 0;
 	t->restore = false;
@@ -148,6 +146,7 @@ uint16_t sct_tap_request(sct_tap_t *t, sct_pkt_t *p, uint32_t now_us)
 			return 0;
 		}
 		t->out = false;		// lost: start again from the fill pointer
+		t->stale = false;
 		t->have_ptr = false;
 		if (t->acking) {
 			t->acking = false;
@@ -174,7 +173,7 @@ uint16_t sct_tap_request(sct_tap_t *t, sct_pkt_t *p, uint32_t now_us)
 		if (avail > HALF_N) {
 			// More than a half behind: the chip has written over what wasn't read. Go on from the fill pointer
 			t->next = (uint16_t)(t->fill_pos - t->fill_pos % DECIM);
-			t->gaps++; diag_gap_resync++;	// DIAG
+			t->gaps++;
 			t->clocked = false;
 			avail = (uint16_t)(t->fill_pos - t->next);
 		}
@@ -240,8 +239,6 @@ static void commit(sct_tap_t *t, uint16_t ptr, uint32_t now_us)
 	if (t->asked != 0) {
 		// The time of the first sample read: the pointer's, less the samples between them
 		uint16_t behind = (uint16_t)((fill + POS_N - t->next) % POS_N);
-		diag_bh_n++; diag_bh_sum += behind; diag_k_sum += t->asked; if (behind > diag_bh_max) diag_bh_max = behind;	// DIAG
-		for (uint8_t i = 0; i < t->asked; i++) if (t->val[i] == 0) { uint16_t zp = (uint16_t)((t->next + i * DECIM) % POS_N); diag_zero_pos[(zp / 120u) % 8u]++; }	// DIAG
 		uint32_t first_us = now_us - (uint32_t)behind * CHIP_US_X3 / DECIM;
 		uint16_t h = t->head, room = (uint16_t)(t->len - 1u - (uint16_t)((h + t->len - t->tail) % t->len));
 
@@ -254,9 +251,7 @@ static void commit(sct_tap_t *t, uint16_t ptr, uint32_t now_us)
 			if (!t->clocked) {
 				t->head_us = first_us;
 				t->clocked = true;
-			} else if (err > (int32_t)JITTER_US || err < -(int32_t)JITTER_US) {
-				diag_gap_jit++; if (err > diag_err_max) diag_err_max = err; if (-err > diag_err_max) diag_err_max = -err;	// DIAG
-			} else {
+			} else if (err <= (int32_t)JITTER_US && err >= -(int32_t)JITTER_US) {
 				// The same stream: the running count holds (a reader takes a jump of half a sample as lost
 				// samples), pulled toward the estimate a little a request for the two crystals' drift
 				t->head_us += (uint32_t)(err > SLEW_US ? SLEW_US : err < -SLEW_US ? -SLEW_US : err);
@@ -298,6 +293,7 @@ bool sct_tap_reply(sct_tap_t *t, const uint8_t *pkt, uint16_t len, uint32_t now_
 	// seen as one that doesn't answer (the board restarts it)
 	if (t->out && len >= 8u && pkt[4] == 2u && pkt[6] == SCT_F_ACK && pkt[7] != 0u) {
 		t->out = false;
+		t->stale = false;
 		t->acking = false;
 		t->have_ptr = false;
 		t->checked = false;
@@ -311,6 +307,7 @@ bool sct_tap_reply(sct_tap_t *t, const uint8_t *pkt, uint16_t len, uint32_t now_
 		}
 		t->acking = false;
 		t->out = false;
+		t->stale = false;
 		t->answers++;
 		return true;
 	}
@@ -323,7 +320,9 @@ bool sct_tap_reply(sct_tap_t *t, const uint8_t *pkt, uint16_t len, uint32_t now_
 	}
 	uint16_t v = (uint16_t)(pkt[7] << 8 | pkt[8]), i = t->got++;
 
-	if (i < t->asked) {
+	if (t->stale) {
+		// Counted, not used
+	} else if (i < t->asked) {
 		t->val[i] = (int16_t)v;
 	} else if (t->ptr && i == t->asked) {
 		t->ptr_val = v;
@@ -337,7 +336,9 @@ bool sct_tap_reply(sct_tap_t *t, const uint8_t *pkt, uint16_t len, uint32_t now_
 	}
 	t->out = false;
 	t->answers++;
-	if (t->on && t->ptr) {
+	if (t->stale) {
+		t->stale = false;
+	} else if (t->on && t->ptr) {
 		commit(t, t->ptr_val, now_us);
 	}
 	return true;
