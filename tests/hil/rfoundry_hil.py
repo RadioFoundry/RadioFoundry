@@ -1655,7 +1655,7 @@ def ppp_network(radio, own_id, timeout=30.0):
         if udp is not None:
             udp.close()
         if up:
-            subprocess.run(sudo + ["sh", script, "--stop"], capture_output=True, timeout=10)
+            subprocess.run(sudo + ["sh", script, "--stop", port], capture_output=True, timeout=15)
         # pppd waits for the radio's Terminate-Ack before it lets go of the port; the debug link's first frame also
         # takes the port back from PPP (ppp.md 4)
         for _ in range(80):
