@@ -172,8 +172,9 @@ during a call leaves it: the call's terminator or NEW_EVENT 13 (carrier lost) en
 
 A port whose chip the board keeps in another mode between DMR uses (FM audio through the chip) gives `enter` and
 `leave`. The engine calls `enter` before its first packet of a DMR start, a play, a recording, a PCM stream or a ring
-session, and again after a chip boot; a refused `enter` fails that start with nothing sent. It calls `leave` once
-none of them is left. Both run with the engine's lock held.
+session, and again after a chip boot. A refused `enter` fails that start with nothing sent, except the DMR start
+the engine repeats after a chip boot: that one stands as a fault (section 11). The engine calls `leave` once none
+of them is left. Both run with the engine's lock held.
 
 A chip that drops a GPS Info LC given mid-call, and with it the over's terminator and the next overs' headers, is
 built with `SCT_NO_GPS_LC=1` (a `board.mk` flag). The modem then sets `hal_dmr_modem_t.tx_no_gps_lc`, and the core
@@ -740,7 +741,8 @@ the board restarts the chip when they stop.
 | A tap request lost, refused or answered with a stalled fill pointer | One miss: in FM the tap's reads are the only requests, and a chip that answers reads but no longer samples is restarted too |
 
 A start that the chip refuses or never answers, or that comes while the chip boots again, still counts as started:
-the core treats DMR as on and reports the fault, and DMR comes up after the restart. Only a start packet the board's fields make invalid fails the start.
+the core treats DMR as on and reports the fault, and DMR comes up after the restart. Only a start packet the board's
+fields make invalid, or an `enter` the port refuses on the core's own start, fails the start.
 
 While a fault stands:
 
@@ -755,8 +757,8 @@ While a fault stands:
   sooner. A failed boot keeps the back-off's waits.
 - After the restart the board calls `sct_dmr_restarted`. A transmission begun during the boot is rejected. If the boot
   went through and the engine was started, the engine starts DMR again with its last configuration and slot lock, and
-  the fault ends when the chip answers. If the engine was stopped (FM), the boot ends the fault: nothing else would be
-  answered.
+  the fault ends when the chip answers. If the port's `enter` refuses, that start is a fault too and the next restart
+  tries again. If the engine was stopped (FM), the boot ends the fault: nothing else would be answered.
 
 A slipped link (section 1) loses packets without a fault:
 

@@ -1060,8 +1060,8 @@ The diagnostics page (`CONFIG_DIAG`) shows the storage on lines 12-16, after the
 ### 7.1 Vendor builds and the hardware variant
 
 Every vendor build has the USMART console and the identify handler below. The version string's word in the program flash
-(`at`, four words read through `read_addr` tell the build) and its RAM copy (`ram`, the variant filled in) per build,
-from static analysis of the vendor files:
+(`at`, four words read through `read_addr` tell the build) and its RAM copy (`ram`, the variant filled in) per build.
+Only the builds marked "Measured" are checked on a radio:
 
 | Build | Date | `at` | `ram` | Heap end | Stub window | `cmd_rec` (hijack) | Stub load |
 |---|---|---|---|---|---|---|---|
@@ -1078,10 +1078,9 @@ from static analysis of the vendor files:
 The heap is the 2 KB above the interrupt stack, which sits above `.bss`; the RTOS task stacks are static in `.bss`.
 In five builds the heap reaches above 0x54000, so the proven window would overwrite it there: each build has its own
 window above its heap, and SRAM ends at 0x58000. The 2022-2023 console structure has no pad word, so `cmd_rec` is its
-first table entry (seen in the 2022-11-23 frame handler, which calls the word 8 bytes after 0x18000838; the others by
-the same function spacing). The table holds code addresses in every build: before an untried load the page reads the
-hijack word and writes nothing unless it holds an application address. The values of the untried builds are from
-static analysis; UART DMA set up at run time was not traced.
+first table entry (unverified on a radio). The table holds code addresses in every build: before an untried load the
+page reads the hijack word and writes nothing unless it holds an application address. The values of the untried builds
+are unverified, and so is whether UART DMA is running at that point.
 
 | Item | Finding |
 |---|---|
