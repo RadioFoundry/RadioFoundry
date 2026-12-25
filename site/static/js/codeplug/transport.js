@@ -512,8 +512,10 @@ export class CpsSerial {
 	}
 
 	async fastSession(staged, blocks, { signal, step, refused }) {
-		await this.fl.begin(staged);
+		let open = false;
 		try {
+			await this.fl.begin(staged);
+			open = true;
 			for (const [a, b, base] of blocks) {
 				if (signal?.aborted) throw new TransportError("stopped");
 				try {
@@ -528,7 +530,8 @@ export class CpsSerial {
 			}
 			await this.fl.commit();
 		} catch (e) {
-			await this.fl.abort();
+			// a BEGIN refused leaves alone the session that holds the radio; one never answered may have opened ours
+			if (open || (e instanceof FastError && e.status === "no answer")) await this.fl.abort();
 			if (e instanceof FastError) {
 				if (e.status === "no answer") throw new TransportError("write_no_answer", { addr: 0, step: e.what });
 				if (e.reason === REASON.STORAGE) throw new TransportError("storage_foreign", { addr: 0 });

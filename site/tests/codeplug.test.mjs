@@ -391,7 +391,8 @@ const RADIOS = [
 
 // cpsSim as a radio on a serial port: its stdin and stdout as a stream (buf, clear, take, write, close). The flash is
 // dumped to a file when the stream closes. drop(frame bytes) -> true loses that write on the way, as an overrun would
-function simRadio(args = [], { drop = null } = {}) {
+// drop: a request that never reaches the radio; mute: a request the radio takes whose answer is lost
+function simRadio(args = [], { drop = null, mute = null } = {}) {
 	const d = mkdtempSync(join(tmpdir(), "rfoundry-fast-"));
 	const dump = join(d, "flash.bin");
 	const p = spawn(fx.cpssim, [...args, "--dump", dump], { stdio: ["pipe", "pipe", "inherit"] });
@@ -403,8 +404,10 @@ function simRadio(args = [], { drop = null } = {}) {
 			s.buf = s.buf.slice(n);
 			return o;
 		},
+		muted: false,
 		async write(data) {
 			if (drop?.(data)) return;
+			s.muted = !!mute?.(data);
 			p.stdin.write(data);
 		},
 		// the flash as the radio left it
@@ -417,7 +420,7 @@ function simRadio(args = [], { drop = null } = {}) {
 			return flash;
 		},
 	};
-	p.stdout.on("data", (b) => { s.buf = concat(s.buf, new Uint8Array(b)); });
+	p.stdout.on("data", (b) => { if (!s.muted) s.buf = concat(s.buf, new Uint8Array(b)); });
 	return s;
 }
 
@@ -866,6 +869,43 @@ test("a DATA frame lost in a window sends the block again", async () => {
 	assert.equal(lost, 1);
 	assert.equal(simDetailFlash(await s.close()), detail(m));
 });
+
+// One fast request lost once (its frame, or its answer): the write still ends with the new codeplug (cps-fast.md 3.4)
+const fastOp = (op) => (f) => parseFrames(f).some((x) => x.cmd === FAST_CMD && x.payload[0] === op);
+async function writeLosingOnce(args, op, how) {
+	let lost = 0;
+	const once = (f) => fastOp(op)(f) && lost++ === 0;
+	const s = simRadio(args, how === "answer" ? { mute: once } : { drop: once });
+	const tr = new CpsSerial(s);
+	await tr.identify(RADIOS);
+	const have = await tr.read({ iddb: false });
+	const m = decode(have);
+	for (const c of m.channels) c.name = `Lost ${c.number}`;
+	const want = encode(m);
+	const res = await tr.write(want, have);
+	await tr.verify(want, res.plan);
+	await tr.finish();
+	assert.equal(lost > 0, true);
+	assert.equal(simDetailFlash(await s.close()), detail(m));
+}
+
+for (const [op, how] of [["BLOCK", "frame"], ["BLOCK", "answer"], ["END", "frame"], ["END", "answer"]]) {
+	test(`a direct fast write whose ${op} ${how} is lost sends the block again`, async () => {
+		await writeLosingOnce(["--populate", "--no-staging"], FAST_OP[op], how);
+	});
+}
+
+for (const [args, mode] of [[["--populate", "--no-staging"], "direct"], [["--populate"], "staged"]]) {
+	test(`a ${mode} fast write whose COMMIT answer is lost asks STATUS and ends well`, async () => {
+		await writeLosingOnce(args, FAST_OP.COMMIT, "answer");
+	});
+	test(`a ${mode} fast write whose COMMIT frame is lost sends COMMIT again`, async () => {
+		await writeLosingOnce(args, FAST_OP.COMMIT, "frame");
+	});
+	test(`a ${mode} fast write whose BEGIN answer is lost opens the session again`, async () => {
+		await writeLosingOnce(args, FAST_OP.BEGIN, "answer");
+	});
+}
 
 test("a format C database written fast is read by the radio; an older radio gets the CPS", async () => {
 	const recs = Array.from({ length: 30000 }, (_, i) => ({ id: 9900000 + 3 * i, text: `K${i} ${["Bob", "Ann", "Joe"][i % 3]} Atlanta GA` }));
