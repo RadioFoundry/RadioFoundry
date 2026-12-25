@@ -11,8 +11,9 @@ out, with a UI designed from first principles. Anyone can use it for anything, c
 **The website is the recommended way to install RadioFoundry and to edit your radio's codeplug.** In a Chromium browser
 (Chrome, Edge), plug in the radio and use the [web installer](https://radiofoundry.org/flash/index.html) to back up,
 install, update and restore, and the [Codeplug Editor](https://radiofoundry.org/codeplug/index.html) for channels, zones,
-contacts and the DMR ID database. Nothing to install, and your files never leave your computer. The command line tools
-and the [manual steps](docs/user/02-installing.md) are for scripting and for browsers that can't talk to a radio.
+contacts and the DMR ID database. Firefox 151 or later on a computer also installs radios without a USB bootloader.
+Nothing to install, and your files never leave your computer. The command line tools and the
+[manual steps](docs/user/02-installing.md) are for scripting and for browsers that can't talk to a radio.
 
 **[Install](docs/user/02-installing.md)** · **[User manual](docs/user/README.md)** · **[Radios](#radios-and-status)** ·
 **[Features](#features)** · **[Developer docs](docs/dev/README.md)**
