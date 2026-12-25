@@ -392,7 +392,6 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 	}
 	if (a->pa) {
 		a->ops->rf(a->ops->ctx, false);
-		a->pa = false;
 	}
 	a->txq_tail = a->txq_head;
 	a->end_req = false;
@@ -415,7 +414,11 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
 	}
 	hrc7000_air_tx_pre_on(a->dev, false, chip && a->mod_saved);	// the board's again, for its DMR bursts
 	a->mod_saved = false;
+	// Receiving before the PA flag clears: lock() masks only the modem interrupts, and a modem task poll in between
+	// would take a keyed transmission with no PA for a stall and end it again
 	a->tx = HRC7000_AIR_RX;
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	a->pa = false;
 	a->st.tx_done++;
 	ev_push_arg(a, AIR_EV_TX_DONE, t, a->stalled ? 1u : 0u);
 	a->stalled = false;
