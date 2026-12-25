@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
+// Copyright (c) 2026 ChrisVDev
 // The FM squelch on the chip's noise reading (radio-features.md 3.5), shared by the radio core and a second receiver
 // that runs its own squelch (hal_rx2.h), so both open and close on the same signal at the same level and time
 #ifndef RADIO_SQUELCH_H
@@ -38,7 +39,7 @@ typedef struct {
 } radio_squelch_t;
 
 // The noise reading a level opens below (255 for level 0: always open)
-static inline uint8_t radio_squelch_open_below(uint8_t level)
+static inline uint8_t radio_squelch_open_below_for(uint8_t level, uint8_t first, uint8_t step)
 {
 	if (level == 0) {
 		return 255;
@@ -46,18 +47,27 @@ static inline uint8_t radio_squelch_open_below(uint8_t level)
 	if (level > RADIO_SQUELCH_MAX) {
 		level = RADIO_SQUELCH_MAX;
 	}
-	return (uint8_t)(RADIO_SQL_OPEN_L1 - (level - 1) * RADIO_SQL_DB_PER_STEP);
+	return (uint8_t)(first - (level - 1) * step);
+}
+
+static inline uint8_t radio_squelch_open_below(uint8_t level)
+{
+	return radio_squelch_open_below_for(level, RADIO_SQL_OPEN_L1, RADIO_SQL_DB_PER_STEP);
 }
 
 // tone_ok: the RX tone heard (true with none set)
-static inline radio_squelch_read_t radio_squelch_read(uint8_t level, uint8_t noise, bool tone_ok)
+static inline radio_squelch_read_t radio_squelch_read_below(uint8_t level, uint8_t noise, bool tone_ok, uint8_t below)
 {
-	int below = radio_squelch_open_below(level);
 	radio_squelch_read_t r;
 	r.opens = tone_ok && (level == 0 || noise < below);
 	r.holds = tone_ok && (level == 0 || noise < below + RADIO_SQL_HYST_DB);
 	r.fast = level != 0 && noise >= below + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB;
 	return r;
+}
+
+static inline radio_squelch_read_t radio_squelch_read(uint8_t level, uint8_t noise, bool tone_ok)
+{
+	return radio_squelch_read_below(level, noise, tone_ok, radio_squelch_open_below(level));
 }
 
 // One poll of a receiver's own squelch, polled every poll_ms; returns whether it is open now

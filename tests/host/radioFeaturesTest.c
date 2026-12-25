@@ -2346,6 +2346,138 @@ static void test_scan_dmr_high_floor(void)
 	hw.sig[0].dbm = 0;
 }
 
+static const board_squelch_t fine_squelch = {
+	.noise_open_l1 = 84, .noise_step = 3, .digital_rssi_l1_dbm = -116,
+	.digital_floor_l1_db = 2, .digital_step_db = 1,
+};
+
+static bool fine_scan_probes(int16_t floor, int16_t signal, uint8_t noise, uint8_t level)
+{
+	start();
+	all_dmr();
+	hw.floor_dbm = floor;
+	settings_begin()->squelch = level;
+	settings_end(now);
+	req(RREQ_RELOAD, 0);
+	req(RREQ_ZONE_POS, 6);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(2000);
+	uint32_t probes = sm.scan.probes;
+	signal_on(0, 438500000, noise, no_tone);
+	hw.sig[0].dbm = signal;
+	run(5000);
+	bool heard = sm.scan.probes > probes;
+	req(RREQ_SCAN, RSCAN_STOP);
+	return heard;
+}
+
+static void test_fine_squelch(void)
+{
+	board.squelch = &fine_squelch;
+	CHECK(radio_sm_squelch_open_below(0) == 255);
+	for (uint8_t level = 1; level <= RADIO_SQUELCH_MAX; level++) {
+		start();
+		req(RREQ_SQUELCH, (int)level - RADIO_SQUELCH_DEFAULT);
+		uint8_t threshold = radio_sm_squelch_open_below(level);
+		CHECK(threshold == 84 - (level - 1) * 3);
+		signal_on(0, 146520000, threshold, no_tone);
+		run(100);
+		CHECK(sm.view.state == RS_IDLE && !hw.audio);
+		hw.sig[0].noise--;
+		run(100);
+		CHECK(sm.view.state == RS_RX && hw.audio);
+		hw.sig[0].hz = 0;
+		run(200);
+		CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	}
+	CHECK(radio_sm_squelch_open_below(5) == 72);
+	CHECK(radio_sm_squelch_open_below(255) == 60);
+	start();
+	req(RREQ_SQUELCH, -9);
+	run(100);
+	CHECK(sm.view.squelch == 0 && sm.view.state == RS_RX);
+
+	start();
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_SQUELCH, -4);
+	signal_on(0, 146940000, 67, (subtone_t){ TONE_CTCSS, 1230 });
+	run(300);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	hw.sig[0].tone = (subtone_t){ TONE_CTCSS, 1000 };
+	run(300);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+
+	start();
+	CHECK(sm.sql_floor == -125);
+	signal_on(0, 146520000, 86, no_tone);
+	hw.sig[0].dbm = -70;
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && sm.sql_floor == -125);
+	hw.sig[0].noise = 63;
+	run(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].noise = 80;
+	run(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].hz = 0;
+	run(100);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+
+	start();
+	req(RREQ_SQUELCH, -4);
+	signal_on(0, 146520000, 82, no_tone);
+	hw.sig[0].dbm = -100;
+	run(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].noise = 70;
+	run(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].noise = 82;
+	run(300);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].noise = 86;
+	run(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].noise = 87;
+	run(500);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+
+	start();
+	sm.sql_floor = INT16_MAX;
+	signal_on(0, 146520000, 86, no_tone);
+	hw.sig[0].dbm = -70;
+	run(100);
+	CHECK(sm.view.state == RS_IDLE && sm.sql_floor == INT16_MAX);
+	hw.sig[0].noise = 63;
+	run(100);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].noise = 87;
+	run(100);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+
+	CHECK(!fine_scan_probes(-130, -116, 120, 1));
+	CHECK(fine_scan_probes(-130, -115, 120, 1));
+	CHECK(!fine_scan_probes(-91, -89, 120, 1));
+	CHECK(fine_scan_probes(-91, -88, 120, 1));
+	CHECK(!fine_scan_probes(-91, -85, 120, 5));
+	CHECK(fine_scan_probes(-91, -84, 120, 5));
+	CHECK(!fine_scan_probes(-130, -130, 84, 1));
+	CHECK(fine_scan_probes(-130, -130, 83, 1));
+	start();
+	all_dmr();
+	hw.floor_dbm = -91;
+	settings_begin()->squelch = 1;
+	settings_end(now);
+	req(RREQ_RELOAD, 0);
+	req(RREQ_ZONE_POS, 6);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	run(3000);
+	CHECK(sm.scan.steps >= 12 && sm.scan.probes <= 1);
+	req(RREQ_SCAN, RSCAN_STOP);
+	board.squelch = NULL;
+	CHECK(radio_sm_squelch_open_below(1) == 64 && radio_sm_squelch_open_below(9) == 40);
+}
+
 // ---- Dual watch (CONFIG_DUAL_WATCH): two channels of any zone or the VFO, PTT on the selected one ----
 static void set_inhibit(radio_settings_t *s) { s->tx_inhibit = true; }
 static void clear_inhibit(radio_settings_t *s) { s->tx_inhibit = false; }
@@ -2809,6 +2941,43 @@ static void test_dual_wait_dmr(void)
 		CHECK(sm.view.dual_busy == 0 && sm.view.scan_phase == SCAN_PH_RESUME);
 	}
 	dual_stop();
+
+	// A noise-deaf digital receiver must use the board's strength scale during the look as well as during scan.
+	for (int fine = 0; fine <= 1; fine++) {
+		start();
+		board.squelch = fine ? &fine_squelch : NULL;
+		settings(set_dual_delay_3s);
+		req(RREQ_SQUELCH, 1 - RADIO_SQUELCH_DEFAULT);
+		dual(home, dmr, 0);
+		CHECK(wait_on(home, 2500));
+		req(RREQ_PTT, 1);
+		run(500);
+		signal_on(1, 438500000, 120, no_tone);
+		hw.sig[1].dbm = -110;
+		req(RREQ_PTT, 0);
+		int in_look = 0, longest = 0;
+		bool synced = false;
+		for (int t = 0; t < 1800 && sm.view.dual_busy == 0; t += 25) {
+			in_look = on_ref(dmr) ? in_look + 25 : 0;
+			longest = in_look > longest ? in_look : longest;
+			synced |= sm.dual_peek_sync;
+			if (in_look >= 300) {
+				sim_event(DMR_EV_ACTIVITY, 0);
+			}
+			run(25);
+		}
+		if ((sm.view.dual_busy == 2) != (fine != 0)) {
+			printf("  dual DMR profile %d: busy %u, squelch %u, floor samples %u, longest %d, synced %d\n",
+			       fine, sm.view.dual_busy, sm.view.squelch, sm.scan.floor_n, longest, synced);
+		}
+		CHECK((sm.view.dual_busy == 2) == (fine != 0));
+		hw.sig[1].hz = 0;
+		hw.sig[1].dbm = 0;
+		dual_stop();
+	}
+	board.squelch = NULL;
+	start();
+	settings(set_dual_delay_3s);
 
 	// A call the modem hears but hasn't joined yet (DMR_EV_ACTIVITY, a burst from the middle of a superframe): Busy at
 	// the first look that hears it
@@ -6217,6 +6386,7 @@ int main(void)
 	test_scan_dmr_kept_timing();
 	test_scan_dmr_noise_deaf();
 	test_scan_dmr_high_floor();
+	test_fine_squelch();
 	test_dual_watch();
 #if CONFIG_DUAL_WATCH
 	test_dual_hop_quiet();

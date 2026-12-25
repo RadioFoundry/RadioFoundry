@@ -99,6 +99,17 @@ Boya-flash radios), `txc` not 128, `pa` values not 1408.
 
 Tune the FM VFO to a known signal (a NOAA weather station, a local repeater output) and to a quiet channel.
 
+The new squelch profile has not been tested on this radio. On one radio with the previous profile, the owner reported
+intermittent FM audio in both bands with no RX tone; level 0 played continuously. Diagnostic readings on UHF were
+`nz` 82-92 (mostly near 82) on an open channel, and `nz` 48 with a signal that opened the squelch. VHF read `nz`
+99-101 without a reference signal. The cut-out could not be reproduced while taking the readings.
+
+Compare levels 1-9 on quiet channels and known weak signals in both bands. Level 1 now opens below `nz` 84, so it may
+open on the observed UHF noise; its close line is 87. The optional
+receive-only `test_squelch_levels_monotonic` HIL test needs a stable signal near the threshold and skips when it cannot
+distinguish levels; it does not calibrate sensitivity. Check digital scans for false stops as well: the RSSI scale and
+the new floor margins are uncalibrated.
+
 | Check | If not |
 |---|---|
 | Audio from the speaker with the squelch open | Works (checked on the radio). FM audio comes from the FD6818's output: GPIO 0x2F high, 0x35 high (`radio_dm32.c speaker_source()`), FD6818 0x47 = 0x0140. The C7000 `fm_play` bit stays off |

@@ -443,6 +443,9 @@ As on the DM-1701: the switch is on the volume knob, and RadioFoundry sees it tu
 
 A 160 x 128 color screen, every row visible.
 
+The Chinese image includes English and Chinese, but not Spanish, satellite tracking, NXDN or SNMP. The default image
+continues to include English and Spanish.
+
 ### MD-UV380 SNMP, split duplex and rig control
 
 The default image leaves out SNMP, the split duplex repeater (two radios working as one duplex repeater) and rig

@@ -5,6 +5,9 @@
 #define DM36_PINS_H
 #include "../dm32/pins.h"
 
+#undef BOARD_FD6818_LEGACY_NOISE
+#define BOARD_FD6818_LEGACY_NOISE 0
+
 // The keypad on the shared matrix (hardware-dm36.md 5.2): [row 0x47..0x4B][column 0x31..0x34]; no Left/Right keys,
 // no keys on the fifth row
 #define BOARD_KEY_MAP { \
