@@ -858,10 +858,12 @@ static void test_tunes(void)
 	t3_csbk_t g = grant(T3_OP_TV_GRANT, 2000, 1, TG_A, 1u);
 	send(&ms, 1, CC, &g);
 	CHECK(ms.state == T3_CAMPED && ms.st.unmapped == 1 && last.chan.rx_hz == RX(154), "a call there isn't followed");
-	// Weak, with nowhere else it can tune: it stays, and a look from a fallback channel goes to no channel outside
+	// Weak, with nowhere else it can tune: the look for a better one ends on the same channel, with a hold. A look from a
+	// fallback channel goes to no channel outside either
 	cfg.leave_dbm = -100;
 	camp_at(&ms, 2 * T3_WEAK_MS, ours, -115);
-	CHECK(ms.state == T3_CAMPED && ms.st.weak_leaves == 0, "no hunt with nothing to hunt");
+	CHECK(ms.state == T3_CAMPED && ms.st.weak_leaves == 1 && ms.weak_hold_until != 0 && last.chan.rx_hz == RX(154),
+	      "back on the one it can tune, held: %s %u %u", t3_state_name(ms.state), ms.st.weak_leaves, last.chan.rx_hz);
 	t3_ms_t other;
 	t3_ms_start(&other, &cfg, T);
 	other.tscc = cfg.ctrl[0];
