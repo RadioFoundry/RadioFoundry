@@ -1197,9 +1197,6 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		// The call heard on the last frequency ended with the move (dmr_call_moved). Published now, else one
 		// with the same color code and timeslot showed on this channel until the next poll
 		dmr_publish(sm, now_ms);
-		if (dmr_call_view()->state != DMR_CALL_STATE_RX) {
-			end_reception(sm, now_ms);
-		}
 #endif
 	}
 #if CONFIG_AIR
