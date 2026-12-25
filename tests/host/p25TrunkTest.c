@@ -671,6 +671,24 @@ static void testFollowPhase2(void)
 	v = view(&f);
 	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 2 && v.slot == 0xFF, "phase 2: silent call ends");
 	retune(&f);
+	// The slot given to another group after our voice: held for the reply. Given away before it: stale, no hold
+	cfg.hold_ms = 3000;
+	for (unsigned k = 0; k < 2; k++) {
+		run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2000, 100, 80);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		retune(&f);
+		run_ms(&f, 20);
+		if (k == 0)
+			p25_follow_slot(&f, P25_FOLLOW_SLOT_VOICE, 80, now_ms);
+		run_ms(&f, 20);
+		p25_follow_slot(&f, P25_FOLLOW_SLOT_WRONG, 0, now_ms);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL && f.hold_tg == (k == 0 ? 100 : 0),
+		      "phase 2: slot given away %s our voice: hold %u", k == 0 ? "after" : "before", f.hold_tg);
+		retune(&f);
+		f.hold_tg = 0;
+	}
+	cfg.hold_ms = 0;
 	// A four-slot carrier (identifier 4, channel type 4) is not Phase 2's: refused as TDMA
 	run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
 	mk_iden(b, P25_OP_IDEN_UP_TDMA, 4, 4, 770006250, 100);
@@ -3004,6 +3022,31 @@ static void testFollowReview(void)
 	retune(&f);
 	run_ms(&f, 2000);
 
+	// The same with the unit and its link control read a millisecond apart, and with an LDU2 heard first: still a
+	// stale address, so the next grant joins again
+	for (unsigned k = 0; k < 2; k++) {
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 4321);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		retune(&f);
+		run_ms(&f, 20);
+		if (k == 1) {
+			unit_duid(&f, P25_DUID_LDU2);
+			run_ms(&f, 20);
+		}
+		p25_call_t c = { .nac = NAC, .have_lc = true, .lc = { .lcf = P25_LCF_GROUP, .tgid = 300, .src = 1 } };
+		unit_duid(&f, P25_DUID_LDU1);
+		p25_follow_call(&f, &c, now_ms + 1);
+		CHECK(view(&f).state == P25_FOLLOW_CONTROL, "stale address %u: left", k);
+		retune(&f);
+		run_ms(&f, 300);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 100, "stale address %u: the next grant joins", k);
+		retune(&f);
+		call_done(&f);
+		retune(&f);
+		run_ms(&f, 2000);
+	}
+
 	// The hold: voice heard, an over's end, then the site gives the channel to another followed group. The hold
 	// stands, so the reply is heard and the other group waits
 	cfg.hold_ms = 3000;
@@ -3011,7 +3054,7 @@ static void testFollowReview(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	retune(&f);
 	run_ms(&f, 10);
-	unit_duid(&f, P25_DUID_LDU1);
+	lc_call(&f, 100);	// our voice, with its link control
 	run_ms(&f, 100);
 	unit_duid(&f, P25_DUID_TDU);
 	run_ms(&f, 100);

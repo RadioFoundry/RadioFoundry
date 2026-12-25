@@ -352,8 +352,8 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	// A channel the site held for nobody a moment ago: a look, for a late reply
 	f->look = update && f->left_why == LEAVE_SILENT && ch == f->left_ch && tg == f->left_tg && !elapsed(now, f->t_left, P25_FOLLOW_SILENT_MS);
 	f->left_ch = ch;
-	f->t_call = f->t_good = f->t_state = f->t_unit = now;
-	f->unit_between = false;
+	f->t_call = f->t_good = f->t_state = now;
+	f->ours = false;
 	count(&f->view.follows);
 	tune(f, hz, unit ? P25_FOLLOW_TUNE_UNIT : P25_FOLLOW_TUNE_GROUP, unit ? dst : tg);
 	return true;
@@ -371,13 +371,13 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 {
 	bool keep = why != LEAVE_OTHER;
 
-	if (why == LEAVE_WRONG && f->t_state == f->t_call)
+	if (why == LEAVE_WRONG && !f->ours)
 		why = LEAVE_STALE;
 
 	// (a look that heard no voice holds nothing: repeated, it would keep the other groups waiting for good)
 	// A channel given to another group after our voice (between overs) holds as the over's end would
 	if (!f->view.unit_call && f->cfg->hold_ms && !(f->look && f->t_state == f->t_call) &&
-	    f->view.tg != P25_TGID_EVERYONE && (why < LEAVE_ENC || (why == LEAVE_WRONG && between_overs(f)))) {
+	    f->view.tg != P25_TGID_EVERYONE && (why < LEAVE_ENC || why == LEAVE_WRONG)) {
 		f->hold_tg = f->view.tg;
 		f->t_hold = between_overs(f) ? f->t_state : now;	// our stay between overs was part of the hold
 	}
@@ -1111,11 +1111,8 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 	case P25_DUID_HDU:
 	case P25_DUID_LDU1:
 	case P25_DUID_LDU2:
-		if (f->view.state == P25_FOLLOW_VOICE) {
-			f->t_unit = f->t_state;
-			f->unit_between = between_overs(f);
+		if (f->view.state == P25_FOLLOW_VOICE)
 			f->t_good = f->t_state = now;
-		}
 		break;
 	case P25_DUID_TDU:
 	case P25_DUID_TDULC:
@@ -1143,12 +1140,7 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 	view_begin(f);
 	if (c->have_lc && c->lc.lcf == P25_LCF_GROUP && !f->view.unit_call &&
 	    !p25_group_match(c->lc.tgid, f->view.tg, p25_follow_alias(f))) {
-		// Not the call granted (the channel was given to another one meanwhile). The unit that carried the LC
-		// came first (p25_follow_unit) and was that call's, not our voice
-		if (f->t_state == now) {
-			f->t_state = f->t_unit;
-			f->t_good = f->unit_between ? now : f->t_unit;	// read only by between_overs(), then set
-		}
+		// Not the call granted (the channel was given to another one meanwhile)
 		count(&f->view.wrong_call);
 		leave(f, LEAVE_WRONG, now);
 	} else if ((c->have_alg && c->algid != P25_ALGID_CLEAR) || (c->have_lc && c->lc.regroup_enc)) {
@@ -1161,6 +1153,7 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 	} else if (c->have_lc && c->lc.src) {
 		f->view.src = c->lc.src;	// the reply on a channel kept is another talker's
 	}
+	f->ours |= c->have_lc && f->view.state == P25_FOLLOW_VOICE;
 	view_end(f);
 }
 
@@ -1173,6 +1166,7 @@ void p25_follow_slot(p25_follow_t *f, uint8_t ev, uint32_t src, uint32_t now)
 	switch (ev) {
 	case P25_FOLLOW_SLOT_VOICE:
 		f->t_good = f->t_state = now;
+		f->ours = true;		// voice on the granted slot, not called wrong (p2_follow checks that first)
 		if (src)
 			f->view.src = src;
 		break;
