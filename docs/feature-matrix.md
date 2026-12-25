@@ -47,7 +47,7 @@ is `tools/bringup.py list --radio <id>`.
 | `fm_tx_tones` | not recorded | pass (seed) | not recorded | not recorded | not written | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | not recorded |
 | `tone_burst_key` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
 | `dtmf` | not recorded | not recorded | not recorded | not recorded | not written | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | ✕ | not recorded |
-| `vox` | not written | not recorded | not recorded | not written | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not written | not written |
+| `vox` | not written | not recorded | not recorded | not written | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not written | not written |
 | `battery_save` | pass (seed) | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
 | `am_rx` | not recorded | ✕ | not recorded | ✕ | ✕ | ✕ | ✕ | not written | fail | ✕ | not recorded |
 | `bcast_fm` | not recorded | ✕ | not recorded | not written | ✕ | ✕ | ✕ | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
@@ -69,7 +69,7 @@ is `tools/bringup.py list --radio <id>`.
 | `dmr_emergency` | not recorded | pass (seed) | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `dmr_roaming` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | pass, needs re-run | fail | fail | pass, needs re-run | not recorded |
 | `dmr_trunk` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | not recorded | fail | off | not recorded | not recorded |
-| `dmr_trunk_tx` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | fail | off | not recorded | not recorded |
+| `dmr_trunk_tx` | not recorded | not recorded | not recorded | not recorded | not recorded | fail | not recorded | fail | off | not recorded | not recorded |
 | `dmr_trunk_supl` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `dmr_trunk_gw` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
 | `voice_capture` | off | off | off | off | off | off | off | off | off | off | off |
@@ -119,7 +119,7 @@ is `tools/bringup.py list --radio <id>`.
 | `hostlink` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
 | `hotspot` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | not written | off | not recorded |
 | `split_duplex` | pass (seed) | off | pass (seed) | not written | not written | off | off | not written | not written | not written | not recorded |
-| `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass | partial, needs re-run | pass, needs re-run |
+| `debuglink` | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass (seed) | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass | partial, needs re-run | pass, needs re-run |
 | `task_stacks` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass | pass | pass |
 | `debug_mem` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | not recorded |
 | `cps_openfw` | not recorded | pass (seed) | not recorded | pass (seed) | pass (seed) | partial, needs re-run | pass, needs re-run | partial, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
@@ -152,7 +152,7 @@ is `tools/bringup.py list --radio <id>`.
 | `snmp` | not recorded | off | not recorded | not recorded | not recorded | off | off | partial, needs re-run | off | off | not recorded |
 | `net_ppp` | not recorded | off | pass (seed) | pass (seed) | off | off | off | pass, needs re-run | off | off | not recorded |
 | `ui_navigation` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
-| `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
+| `key_lock` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | ✕ | not recorded |
 | `channel_knob` | not recorded | not recorded | not recorded | not recorded | not recorded | pass | pass | pass | pass | pass | not recorded |
 | `hand_mic` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | not recorded | not recorded |
 | `ui_settings` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | partial, needs re-run | partial, needs re-run | partial, needs re-run | ✕ | not recorded |
@@ -173,7 +173,7 @@ is `tools/bringup.py list --radio <id>`.
 | `lang_default_fr` | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_default_pt` | off | off | off | off | off | off | off | off | off | off | off |
 | `lang_default_zh` | off | off | ✕ | ✕ | ✕ | off | off | off | off | ✕ | off |
-| `radio_controls` | not recorded | not recorded | not recorded | pass (seed) | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
+| `radio_controls` | not recorded | not recorded | not recorded | pass (seed) | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | partial, needs re-run | not recorded |
 | `settings_store` | not recorded | not recorded | not recorded | pass (seed) | not recorded | partial, needs re-run | pass, needs re-run | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `codeplug_foreign` | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
 | `nand_storage` | ✕ | ✕ | ✕ | not recorded | ✕ | ✕ | ✕ | not recorded | not recorded | ✕ | ✕ |

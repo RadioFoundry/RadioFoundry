@@ -220,7 +220,7 @@ class Plugin:
                                 "feature(s) the test checks (tests/hil/features.toml); optional: run and recorded, "
                                 "not gating; owner: what a person does for it; gate: the feature's capability gate, "
                                 "run first in bring-up mode, its other required tests fail unless it passes")
-        config.addinivalue_line("markers", "second_radio: needs a second radio (--split-rx-port)")
+        config.addinivalue_line("markers", "second_radio: needs a second radio (--split-rx-port or --peer-port)")
         config.addinivalue_line("markers", "radio_chain: needs two more radios, a talker and a listener "
                                 "(--sfr-talker-port, --sfr-listener-port)")
         config.addinivalue_line("markers", "delete_message: deletes a message on an isolated or disposable receiver")

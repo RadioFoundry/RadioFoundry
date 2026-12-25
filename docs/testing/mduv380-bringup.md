@@ -32,8 +32,9 @@ Runs on radios (community testers). First recorded run: by a community tester on
 | Failed | 6 | 5 are required tests that couldn't run without their setup: an ID database in format N, a P25 trunked channel, a roaming zone, a Tier III site (2 tests). The sixth, `test_theme_is_kept`, had a fault of its own; fixed, it passed in the second recorded run (66b3a6bc) |
 
 The keys, the encoder, the pot ends and the GPS sentences were checked by hand
-([hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). Nothing has run against the SDR bench or on air yet
-(stages 5-9), so FM and DMR voice stay untested there. The codec builds were checked on a host:
+([hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). DMR voice passes both ways against a DM-1701
+(stages 7 and 8). Nothing has run against the SDR bench yet (stages 5-9), so FM on air stays untested. The codec
+builds were checked on a host:
 TYT 19.26; TYT 19.74 and 219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A
 first DMR test should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74,
 S19.74).
@@ -162,10 +163,13 @@ The lowest power first. `tests/hil` FM transmit cases with `--allow-rf`.
 
 The codec needs the merged image (`_codec.bin`). `diag` DMR counters, `tests/hil` DMR receive cases from the bench HAT.
 
+Without the bench, a second RadioFoundry radio is the transmitter: `tests/hil/test_dmr_voice_peer.py` with `--allow-rf --peer-port`, which puts both radios in the DMR VFO on the same simplex frequency. Done on the RT3S GPS with a DM-1701 a meter away, both with their own antennas, lowest power: 162 of 162 frames, 0 lost, the call played.
+
 ## 8. DMR transmit (dummy load, then a hotspot or repeater)
 
 | Check | Pass | If not |
 |---|---|---|
+| A second RadioFoundry radio decodes our call | `test_dmr_voice_peer.py::test_own_call_reaches_peer` (`--peer-port`). Done on the RT3S GPS: a DM-1701 played it, 162 of 162 frames, 0 lost | unknown 9: AT1846S 0x44 AF gain; unknown 12: the codec descriptor (`vocoder_mduv380.c` profile) |
 | The bench decodes our bursts and voice | `tests/hil -m radio_tx` DMR cases | unknown 9: AT1846S 0x44 AF gain; unknown 12: the codec descriptor (`vocoder_mduv380.c` profile) |
 
 ## 9. GPS

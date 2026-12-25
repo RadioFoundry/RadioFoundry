@@ -7,7 +7,8 @@ After a restart or a visit to FM, the radio's PCM audio stream isn't running. Th
 then starts the stream itself and routes the speaker, and the DMR voice stream takes the running stream over as the
 transmission starts. The voice stream must give the route back: a route left on kept the amplifier on, and the
 speaker hissed until the next key or PTT (issue 705). The amplifier's users are the board's debug link key
-`board.amp_users` (a bit per user, 0x00 while nothing plays); a board without the key skips.
+`board.amp_users` (a bit per user, 0x00 while nothing plays); a board without the key skips
+(other_board: the check is for boards that publish it).
 
 - test_amp_off_after_restart_keyup: a restart, the DMR test channel, one 1.5 s over: the state is tx mid-over, the
   talk permit beep started the stream itself (beep.played grew, beep.shared didn't), and `board.amp_users` reads 0x00
@@ -34,7 +35,7 @@ def _setup(radio, pytestconfig):
     if "DMR" not in radio.features():
         skip("not_built", "built without DMR")
     if _amp_users(radio) is None:
-        skip("not_built", "the board reports no speaker amplifier users (board.amp_users)")
+        skip("other_board", "the board reports no speaker amplifier users (board.amp_users)")
     return round(rig(pytestconfig, "dmr-freq") * 1e6)
 
 
