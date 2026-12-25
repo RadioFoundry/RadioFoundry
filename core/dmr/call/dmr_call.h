@@ -388,8 +388,8 @@ bool dmr_call_last_heard(uint32_t *ms);
 // receiver's: headers and CSBKs come with crc_ok as the modem said, blocks have no CRC of their own (gotcha 5.4)
 typedef void (*dmr_data_rx_fn)(const dmr_burst_t *b, uint32_t now_ms, void *ctx);
 void dmr_call_set_data_rx(dmr_data_rx_fn fn, void *ctx);
-// Voice to this group is heard because we talk to it now, picked for now, one-shot or in the reply window: its alarms
-// and texts are ours too. The listen list and hearing everything don't count
+// The group is the talk target (picked for now, one-shot or the emergency's) or the one a one-shot stands in for: its
+// alarms and texts are ours too. The reply window's isn't: with digital monitor on that is any call overheard
 bool dmr_call_talks_to_group(uint32_t tg);
 
 // A burst list to send (dmr_call_data_tx): next() gives the bursts in order (false: the list is over), done() is

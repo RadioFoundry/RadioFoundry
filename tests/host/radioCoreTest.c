@@ -6924,6 +6924,35 @@ static void test_dmr_data_chosen_target(void)
 	run(20);
 	CHECK(!sm.view.dmr.one_shot);
 	alarm_and_text(3100, false);
+	// Overheard with digital monitor on: its reply window makes PTT answer it, not its data ours
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	CHECK(sm.view.dmr.hear_all_latch);
+	hear_call(true, 3100, 9997777, 2, 2, true);
+	CHECK(sm.view.dmr.reply_active);
+	alarm_and_text(3100, false);
+	req(RREQ_MONITOR, 1);
+	req(RREQ_MONITOR, 0);
+	req(RREQ_REPLY_CANCEL, 0);
+	// The emergency target, while our own emergency lasts
+	dmr_emergency_settings_t es;
+	dmr_emergency_settings_default(&es);
+	es.mode = DMR_EMERGENCY_MODE_CALL;
+	es.hot_mic_s = 1;
+	es.dst = 3100;
+	dmr_emergency_set_settings(&es);
+	run(20);
+	CHECK(dmr_emergency_start());
+	run(3000);
+	CHECK(dmr_emergency_state() == DMR_EMERGENCY_ACTIVE);
+	alarm_and_text(3100, true);
+	alarm_and_text(201, true);
+	dmr_emergency_cancel();
+	run(20);
+	alarm_and_text(3100, false);
+	dmr_emergency_settings_default(&es);
+	dmr_emergency_set_settings(&es);
+	run(20);
 }
 
 // Bursts on air since n0 of this kind, with this CSBK opcode (0xFF: any)
