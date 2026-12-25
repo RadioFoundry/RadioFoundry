@@ -1696,7 +1696,7 @@ static void test_wake_listen(void)
 // repeater's outbound reaches the stack only while the board receives
 static struct {
 	key_listen_t k;
-	bool keyed, hook;
+	bool keyed;
 	unsigned keys;
 } deaf;
 
