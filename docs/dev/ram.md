@@ -30,10 +30,10 @@ total.
 | `(.ccmbss)` and other names in parentheses | A section the source names itself: its contents aren't listed one by one |
 | `(linker script)` | A reservation with no object behind it, such as the main or interrupt stack |
 | `(alignment fill)` | Padding between variables. The linker scripts sort `.data` and `.bss` by alignment, so little is left |
-| `ltrans3.ltrans.o` under `(LTO partitions)` | A link time optimization partition: code from many sources |
+| `ltrans0.ltrans.o` under `(LTO partitions)` | A link time optimization partition: code from many sources |
 
-Objects and symbols need an `LTO=0` build: with link time optimization the map names partitions, not sources, and a
-partition's contents change from build to build, so a diff of two such maps says little. The totals of an `LTO=0`
+Objects and symbols need an `LTO=0` build: with link time optimization the map names one partition for
+nearly all the code, not sources, so a diff of two such maps says little. The totals of an `LTO=0`
 build differ a little from the default build's. An `LTO=0` image can be too big for its flash; `make ram-report` then
 says so and reports from the map, which still places every RAM section.
 
