@@ -5,7 +5,7 @@
 
 ## 1. Board
 
-The board marked DM36-C7000-V2.0 uses an HR_C7000, a BK48xx-map RF transceiver and a 240 × 320 color panel. The RF chip's ID register has not been read on any unit, so the part is not known; it runs the BK4829 tables (set-up B, [rf-bk4829.md](rf-bk4829.md)). The handset showed firmware version DM36.NRFB.01.020 and bootloader BFUV36-V1. The programming jack carries the wired host link. USB-C on the battery supplies charging power. [HR_C7000 platform](platform-hrc7000.md)
+The board marked DM36-C7000-V2.0 uses an HR_C7000, a BK48xx-map RF transceiver and a 240 × 320 color panel. The RF chip's ID register has not been read on any unit, so the part is not known; it runs the BK4829 tables (set-up B, [rf-bk4829.md](rf-bk4829.md)). Until the ID is read, an ID not in `BOARD_RF_CHIPS` picks the set-up by the synthesizer lock (`BOARD_RF_ID_BY_LOCK`), as for a chip that doesn't answer, instead of blocking transmit. The handset showed firmware version DM36.NRFB.01.020 and bootloader BFUV36-V1. The programming jack carries the wired host link. USB-C on the battery supplies charging power. [HR_C7000 platform](platform-hrc7000.md)
 
 ## 2. Reset and program flash
 

@@ -72,4 +72,10 @@
 #define RFOUNDRY_AIR_PCM_TX	1
 #endif
 
+// An RF chip whose ID read isn't confirmed on the board: an answered ID not in BOARD_RF_CHIPS picks the set-up by the
+// synthesizer lock alone, as for a chip that doesn't answer, instead of blocking transmit
+#ifndef RFOUNDRY_RF_ID_BY_LOCK
+#define RFOUNDRY_RF_ID_BY_LOCK	1
+#endif
+
 #endif

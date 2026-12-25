@@ -47,7 +47,14 @@ int main(void)
 	CHECK(detect(0x4829, 0x238B, LOCK_NEVER, &fd) == RFCHIP_NONE);
 	CHECK(detect(0x0000, 0x0000, LOCK_ALWAYS, &fd) == RFCHIP_A);
 	CHECK(detect(0xFFFF, 0xFFFF, LOCK_B_ONLY, &fd) == RFCHIP_B);
+#if RFOUNDRY_RF_ID_BY_LOCK
+	// An unlisted ID on a board whose chip ID isn't confirmed: the lock picks, as for a chip that doesn't answer
+	CHECK(detect(0x6818, 0x0000, LOCK_ALWAYS, &fd) == RFCHIP_A);
+	CHECK(detect(0x6818, 0x0000, LOCK_B_ONLY, &fd) == RFCHIP_B);
+	CHECK(detect(0x6818, 0x0000, LOCK_NEVER, &fd) == RFCHIP_NONE);
+#else
 	CHECK(detect(0x6818, 0x0000, LOCK_ALWAYS, &fd) == RFCHIP_NONE);
+#endif
 
 	CHECK(detect(0x4829, 0x238B, LOCK_B_ONLY, &fd) == RFCHIP_B);
 	rfchip_css_words(&fd, true, false);

@@ -4,6 +4,7 @@
 #include "rfchip_dm32.h"
 #include "rf/bk4819/bk4819_setup.h"
 #include "rf/bk4829/bk4829_setup.h"
+#include "hal_traits.h"
 
 #define RF_PROBE_HZ		145000000u	// in band on both sections
 #define RF_LOCK_MS		20u		// the probe's wait for the lock bit after the tune
@@ -23,6 +24,11 @@ uint8_t rfchip_detect(bk48xx_t *fd, rfbus_t *bus, const bk48xx_setup_t *setup_b,
 					RFOUNDRY_RF_BK4829 ? BK48XX_ID_BK4829 : 0u };
 	*chip = bk48xx_id_read(bus);
 	uint8_t i = bk48xx_detect_id(fd, bus, chip->id, ids, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
+#if RFOUNDRY_RF_ID_BY_LOCK
+	if (i == RFCHIP_NONE && bk48xx_id_answered(chip->id) && chip->id != ids[0] && chip->id != ids[1]) {
+		i = bk48xx_detect(fd, bus, v, 2, RF_PROBE_HZ, RF_LOCK_MS);
+	}
+#endif
 	bk48xx_set_state(fd, BK48XX_STATE_IDLE);
 	if (i == RFCHIP_B) {
 		bk48xx_set_rx_gain_mic(fd, FD_7D_B);
