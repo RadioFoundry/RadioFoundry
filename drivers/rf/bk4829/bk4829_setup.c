@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// FD6818 set-up B (docs/spec/hardware-dm1801pro.md 5, hardware-dm32.md 8.10): the register tables of the FD6818 parts
-// whose synthesizer doesn't lock on the default set-up. 0x37 has bit 15 set, the 0x30 sequences an extra 0x0200 step
-// and there is no band-word table. Two variants, which differ only in the DMR receive words; which board takes which
-// is in its radio file. The 12.5 kHz word is the one hardware-dm1801pro.md 5.2 lists second
+// BK4829 set-ups for the bk48xx.h engine, "set-up B" in the hardware pages (docs/spec/hardware-dm1801pro.md 5,
+// hardware-dm32.md 8.10): the RF sections whose synthesizer doesn't lock on set-up A's tables. 0x37 has bit 15 set,
+// the 0x30 sequences an extra 0x0200 step and there is no band-word table. Three set-ups, which differ in the FM
+// output gating, the DMR receive words and the air band entry; which board takes which is in its radio file. The
+// 12.5 kHz word is the one hardware-dm1801pro.md 5.2 lists second
 #include <stddef.h>
-#include "fd6818.h"
+#include "bk4829_setup.h"
 
 #define TBL_N(t)	(uint16_t)(sizeof(t) / sizeof((t)[0]))
 
 // 5.3 power-on order; the 0x09 table that follows is the other HR_C7000 boards'
-static const fd6818_regval_t init_table[] = {
+static const bk48xx_regval_t init_table[] = {
 	{ 0x00, 0x8000 }, { 0x00, 0x0000 }, { 0x37, 0x9D1F }, { 0x13, 0x03DF }, { 0x12, 0x03DB }, { 0x11, 0x033A },
 	{ 0x10, 0x0318 }, { 0x14, 0x0210 }, { 0x19, 0x1041 }, { 0x1C, 0x0422 }, { 0x1D, 0x2AAB }, { 0x1E, 0x4C58 },
 	{ 0x1F, 0x165A }, { 0x25, 0x6DBA }, { 0x28, 0x0A40 }, { 0x29, 0xAA00 }, { 0x2A, 0x6600 }, { 0x2C, 0x0022 },
@@ -32,12 +33,12 @@ static const fd6818_regval_t init_table[] = {
 // the DMR table that turns the AFC off, so it turns it back on
 #define FM_WORDS(af) \
 	{ 0x30, 0x0000 }, { 0x32, 0x0244 }, { 0x47, (af) }, { 0x48, 0xB386 }, { 0x7E, 0x302E }, { 0x2B, 0xC000 }
-static const fd6818_regval_t fm_table[] = { FM_WORDS(FD6818_AF_FM) };
-static const fd6818_regval_t fm_gated[] = { FM_WORDS(0x6042), { 0x73, AFC_ON } };
+static const bk48xx_regval_t fm_table[] = { FM_WORDS(BK48XX_AF_FM) };
+static const bk48xx_regval_t fm_gated[] = { FM_WORDS(0x6042), { 0x73, AFC_ON } };
 
 // 5.3: DMR is these five registers (0x28 is its power-on value, written again), then 0x3F = 0: the radio writes it
 // in every DMR receive set-up and at every burst end (5.4), so in DMR it never has the power-on 07FE
-static const fd6818_regval_t dmr_table[] = {
+static const bk48xx_regval_t dmr_table[] = {
 	{ 0x47, 0x0140 }, { 0x48, 0xB2F5 }, { 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 };
 
@@ -48,7 +49,7 @@ static const fd6818_regval_t dmr_table[] = {
 // The second variant's DMR words (hardware-dm32.md 8.10): on an RF section where the table above gave the modem no DMR
 // signal (no sync ticks), 0x47 = 6943 and 0x48 = B2FD sync.
 // 0x48 b3:0 (AF level into the modem) at 0xF, its top: 0xD gave no sync from a hotspot's MS bursts (8.10)
-static const fd6818_regval_t dmr_table_6943[] = {
+static const bk48xx_regval_t dmr_table_6943[] = {
 	{ 0x47, 0x6943 }, { 0x48, 0xB2FF }, { 0x7E, DMR_7E }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 };
 
@@ -60,30 +61,30 @@ static const fd6818_regval_t dmr_table_6943[] = {
 // at every offset, and which limit changed through a day on the bench. Off, a burst-mode call decodes the same every
 // time (within about 500 Hz of the receiver's center) and a continuous carrier as well as with the AFC on (its
 // hardware page has the counts)
-static const fd6818_regval_t dmr_table_b2f8[] = {
+static const bk48xx_regval_t dmr_table_b2f8[] = {
 	{ 0x47, 0x6943 }, { 0x48, 0xB2F8 }, { 0x7E, DMR_7E }, { 0x2B, 0x0700 }, { 0x28, 0x0A40 }, { 0x3F, 0x0000 },
 	{ 0x73, AFC_OFF },
 };
 
 // 5.4: 0x37 first, the other HR_C7000 boards' 0x30 steps with a 0x0200 between idle and the final word
-static const fd6818_regval_t rx_seq[] = { { 0x37, 0x9D1F }, { 0x30, 0x0200 }, { 0x30, 0xBFF1 } };
-static const fd6818_regval_t tx_seq[] = { { 0x37, 0x9D1F }, { 0x52, 0x028F }, { 0x30, 0x0200 }, { 0x30, 0xC1FE } };
+static const bk48xx_regval_t rx_seq[] = { { 0x37, 0x9D1F }, { 0x30, 0x0200 }, { 0x30, 0xBFF1 } };
+static const bk48xx_regval_t tx_seq[] = { { 0x37, 0x9D1F }, { 0x52, 0x028F }, { 0x30, 0x0200 }, { 0x30, 0xC1FE } };
 
 // DMR bursts switch straight between the two final words (hardware-dm1801pro.md 5.6). Through idle, as the radio's
 // own handlers go (5.4), the first inbound burst after each of ours came back about 400 Hz off and lost sync; 0x37
 // keeps its 9D1F from the sequences above
-static const fd6818_regval_t burst_rx[] = { { 0x30, 0xBFF1 } };
-static const fd6818_regval_t burst_tx[] = { { 0x52, 0x028F }, { 0x30, 0xC1FE } };
+static const bk48xx_regval_t burst_rx[] = { { 0x30, 0xBFF1 } };
+static const bk48xx_regval_t burst_tx[] = { { 0x52, 0x028F }, { 0x30, 0xC1FE } };
 
 // Air band entry for this set-up with B2F8 (the radio's hardware page, 108-136 MHz
-// receive): after 0x43 = 0x0048 (the caller's FD6818_BW_AM), the same three AM words as the default's, 0x4A before 0x13.
+// receive): after 0x43 = 0x0048 (the caller's BK48XX_BW_AM), the same three AM words as the default's, 0x4A before 0x13.
 // No 0x48 write
-static const fd6818_regval_t am_b2f8[] = {
-	{ FD6818_REG_AF, FD6818_AF_AM }, { FD6818_REG_AM_4A, FD6818_AM_4A }, { FD6818_REG_GAIN, FD6818_GAIN_AM_FULL },
+static const bk48xx_regval_t am_b2f8[] = {
+	{ BK48XX_REG_AF, BK48XX_AF_AM }, { BK48XX_REG_AM_4A, BK48XX_AM_4A }, { BK48XX_REG_GAIN, BK48XX_GAIN_AM_FULL },
 };
 
 // 5.2: no 0x1A word. 0x40 is 0x3480 plus a calibration byte: the power-on 0x70 here, the band's byte in FM transmit
-// (r40_tx, fd6818_fm_tx_cal)
+// (r40_tx, bk48xx_fm_tx_cal)
 static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 {
 	(void)freq_10hz;
@@ -99,12 +100,12 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 #define BW_WIDE		0x3028u
 // The TX DC filter back at 15 Hz: P25 and NXDN are continuous, and their transmit path was measured with it
 #define AIR_7E		0xB03Fu
-static const fd6818_regval_t air_6943[] = {
-	{ FD6818_REG_VOLUME, 0xB2F2 }, { FD6818_REG_GAIN, 0x03FF }, { FD6818_REG_SQ_NOISE, 0x3630 },
-	{ FD6818_REG_AFC, AFC_OFF }, { 0x7E, AIR_7E },
+static const bk48xx_regval_t air_6943[] = {
+	{ BK48XX_REG_VOLUME, 0xB2F2 }, { BK48XX_REG_GAIN, 0x03FF }, { BK48XX_REG_SQ_NOISE, 0x3630 },
+	{ BK48XX_REG_AFC, AFC_OFF }, { 0x7E, AIR_7E },
 };
-static const fd6818_regval_t air_b2f8[] = { { 0x7E, AIR_7E } };
-_Static_assert(sizeof(air_6943) / sizeof(air_6943[0]) <= FD6818_AIR_WORDS, "more air words than fd6818_t saves");
+static const bk48xx_regval_t air_b2f8[] = { { 0x7E, AIR_7E } };
+_Static_assert(sizeof(air_6943) / sizeof(air_6943[0]) <= BK48XX_AIR_WORDS, "more air words than bk48xx_t saves");
 
 #define SETUP_B(fm_tbl, dmr_tbl) \
 	.init = init_table, .init_n = TBL_N(init_table), \
@@ -121,11 +122,11 @@ _Static_assert(sizeof(air_6943) / sizeof(air_6943[0]) <= FD6818_AIR_WORDS, "more
 	.band_words = band_words, \
 	.r40_tx = 0x3480u
 
-const fd6818_variant_t fd6818_variant_b = { SETUP_B(fm_table, dmr_table) };
-const fd6818_variant_t fd6818_variant_b_dmr6943 = {
+const bk48xx_setup_t bk4829_setup = { SETUP_B(fm_table, dmr_table) };
+const bk48xx_setup_t bk4829_setup_dmr6943 = {
 	SETUP_B(fm_table, dmr_table_6943), .bw_c4fm = BW_WIDE, .bw_air = BW_WIDE, .air = air_6943, .air_n = TBL_N(air_6943)
 };
-const fd6818_variant_t fd6818_variant_b_dmr_b2f8 = {
+const bk48xx_setup_t bk4829_setup_dmr_b2f8 = {
 	SETUP_B(fm_gated, dmr_table_b2f8), .am = am_b2f8, .am_n = TBL_N(am_b2f8), .bw_c4fm = BW_WIDE,
 	.air = air_b2f8, .air_n = TBL_N(air_b2f8)
 };

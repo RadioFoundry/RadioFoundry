@@ -1,706 +1,793 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// FD6818 transceiver driver (docs/spec/hardware-dm32.md 8)
+// FD6818 in a superheterodyne: main transceiver and LO (docs/spec/hardware-db25d.md 4.8)
 #include <stddef.h>
 #include "fd6818.h"
 #include "rf/subaudio/subaudio.h"
 
 #define RESET_MS	10u
+#define CAL_MS		50u		// offset calibration: 0x04 = 0x0300, then this long
+#define PAGE_1		0x0001u
 
-typedef fd6818_regval_t regval_t;
+#define REG_BAND	0x1A
+#define REG_FREQ_LO	0x38
+#define REG_FREQ_HI	0x39
+#define REG_CTCSS	0x07
+#define REG_DCS		0x08
+#define REG_GPIO_OUT	0x25
+#define REG_GPIO_SEL_LO	0x26		// GPIO 0-3 output select, a nibble each
+#define REG_GPIO_SEL_HI	0x27		// GPIO 4-7
+#define REG_PA		0x28
+#define REG_DEV		0x40
+#define REG_BW		0x43
+#define REG_AF		0x47
+#define REG_SUB		0x51
+#define REG_SUB_DETECT	0x52
+#define REG_AUDIO_GAIN	0x53
+#define REG_TONE_CTRL	0x70
+#define REG_TONE1	0x71
+#define REG_TONE2	0x72
+#define REG_AFC		0x73
+#define REG_DC		0x7E
 
-// 8.2 power-on init, in order (register 0x09 is a 16-entry table indexed by its top nibble). The earlier port also
-// sent 0xB3, 0xB4 (and 0xC7 in the DMR set): with bit 7 set those are read cycles, during which the MCU kept driving
-// the data line against the chip. The radio's own firmware never sends them, so they are left out
-static const regval_t init_table[] = {
-	{ 0x00, 0x8000 }, { 0x00, 0x0000 }, { 0x37, 0x1D0F }, { 0x13, 0x03BE }, { 0x12, 0x037B }, { 0x11, 0x027B },
-	{ 0x10, 0x007A }, { 0x14, 0x0019 }, { 0x49, 0x2A38 }, { 0x7B, 0x8420 }, { 0x48, 0x33EF }, { 0x1F, 0x5454 },
-	{ 0x25, 0xC1BA }, { 0x77, 0x88EF }, { 0x3E, 0xA037 }, { 0x13, 0x037E }, { 0x7D, 0xE35E }, { 0x33, 0xFE00 },
-	{ 0x34, 0x0009 }, { 0x33, 0xFC00 }, { 0x34, 0x0019 }, { 0x10, 0x007A }, { 0x11, 0x027B }, { 0x12, 0x037B },
-	{ 0x13, 0x03BE }, { 0x14, 0x0019 }, { 0x1F, 0x5454 }, { 0x30, 0xBFF1 }, { 0x37, 0x1D1F }, { 0x3E, 0xA037 }, { 0x47, 0x0100 }, { 0x48, 0xBBBF },
-	{ 0x49, 0x2A38 }, { 0x4E, 0x4708 }, { 0x4F, 0x302F }, { 0x52, 0x028F }, { 0x7B, 0x8420 },
-	{ 0x09, 0x006F }, { 0x09, 0x106B }, { 0x09, 0x2067 }, { 0x09, 0x3062 }, { 0x09, 0x4050 }, { 0x09, 0x5047 },
-	{ 0x09, 0x603A }, { 0x09, 0x702C }, { 0x09, 0x8041 }, { 0x09, 0x9037 }, { 0x09, 0xA025 }, { 0x09, 0xB017 },
-	{ 0x09, 0xC0E4 }, { 0x09, 0xD0CB }, { 0x09, 0xE0B5 }, { 0x09, 0xF09F },
+#define SUB_OFF		0x0000u
+#define SUB_TX_NONE	0x1050u		// the chip's default: sub-audio off
+#define SUB_CTCSS	0x90C5u
+#define SUB_DCS		0x80B8u
+#define SUB_DCS_INV	0xA0B8u
+#define DETECT_DEF	0x028Fu
+#define DETECT_TAIL	0x8000u
+#define CTCSS_SLOT1	0x2000u		// 0x07 bit 13: the second tone slot
+#define CTCSS_55HZ	0x0470u		// the tail tone after CTCSS
+#define DCS_RATE	0x0AD7u		// 134.4 Hz: the DCS bit rate, also the tail tone after DCS
+#define TONE_ON		0x8000u
+#define DTMF_CTRL	0x8989u		// both generators, gain 9
+#define AFC_ANALOG	0x4E42u
+#define AFC_DIGITAL	0x4E52u
+#define MIC_ANALOG	48u
+#define MIC_DIGITAL	27u
+#define LO_PA_LEVEL	15u
+
+#define GPIO_SEL_CSS_CMP	4u	// sub-audio compare result
+#define GPIO_SEL_SQ		2u
+
+typedef rfbus_regval_t regval_t;
+
+// Power-on table, after the soft reset. Page 1 between the 0x7F writes. The LO's differs in 0x35 and 0x40 and adds 0x53
+static const regval_t init_page0[] = {
+	{ 0x17, 0x06E4 }, { 0x19, 0x930F }, { 0x1A, 0x2F50 }, { 0x1F, 0x8258 }, { 0x22, 0x3C14 }, { 0x23, 0x9C0F },
+	{ 0x2A, 0x2202 }, { 0x35, 0xF008 }, { 0x37, 0x0781 }, { 0x3A, 0x8000 }, { 0x40, 0x39D0 }, { 0x43, 0x4048 },
+	{ 0x44, 0x4ACC }, { 0x45, 0x6762 }, { 0x49, 0x282C }, { 0x4A, 0x5446 }, { 0x4B, 0x2342 }, { 0x4F, 0x2F2E },
+	{ 0x58, 0xE217 }, { 0x73, 0x4E42 }, { 0x74, 0x1211 }, { 0x77, 0xC0FF }, { 0x78, 0x4C4A }, { 0x7D, 0x8000 },
+	{ 0x7E, 0x3425 },
 };
 
-// 8.2 post-init: receiver parked at 144.000 MHz, AF muted, volume
-static const regval_t post_init_table[] = {
-	{ 0x47, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x6042 }, { 0x7E, 0x302E }, { 0x2B, 0xC000 }, { 0x43, 0x3028 },
-	{ 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x38, 0xBA00 }, { 0x39, 0x00DB }, { 0x32, 0x0244 }, { 0x07, 0x0470 },
-	{ 0x07, 0x21CE }, { 0x51, 0x0000 }, { 0x3F, 0x0000 }, { 0x37, 0x1F0F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 },
-	{ 0x47, 0x6042 }, { 0x48, 0xBBBF },
+static const regval_t init_page1[] = {
+	{ 0x16, 0x81C1 }, { 0x17, 0x02B8 }, { 0x18, 0x8FD8 }, { 0x19, 0x6891 }, { 0x1B, 0x2000 }, { 0x1C, 0x076F },
+	{ 0x1D, 0xB9FD }, { 0x1E, 0x6392 }, { 0x1F, 0xC1D1 }, { 0x20, 0x220A }, { 0x21, 0xE7C0 }, { 0x22, 0x0D16 },
+	{ 0x23, 0xD1E7 }, { 0x24, 0x0A0D }, { 0x27, 0x18DA }, { 0x28, 0xC3B3 }, { 0x29, 0x2113 }, { 0x2A, 0x84E2 },
+	{ 0x2B, 0x3B6B }, { 0x36, 0x9D06 },
 };
 
-// 0x73 bit 4 turns the chip's AFC off (FD6818_AFC_OFF). In FM receive the AFC follows a CTCSS tone in steps, which puts a buzz at the
-// tone's harmonics on the audio, and then walks to a limit and loses the carrier (hardware-dm32.md 8.2, issue #701)
-#define AFC_ON		0x4682u
-#define AFC_OFF		(AFC_ON | FD6818_AFC_OFF)
-
-// 0x47 = 0x0140 puts the demodulated audio on the chip's output, which the speaker plays in FM receive (checked on the
-// radio: the 0x6042 of the radio's own FM sequence leaves that output silent)
-static const regval_t fm_table[] = {
-	{ 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x7E, 0x302E }, { 0x2B, 0xC000 }, { 0x43, 0x3028 },
-	{ 0x07, 0x0470 }, { 0x07, 0x21CE }, { 0x51, 0x0000 }, { 0x3F, 0x0000 }, { 0x37, 0x1F0F }, { 0x73, AFC_OFF },
-	{ 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
+// 26 MHz crystal (N = 5,200,000 in 5 Hz steps), then the AGC gain set the main chip uses
+static const regval_t init_xtal[] = { { 0x3B, 0x5880 }, { 0x3C, 0x4F00 }, { 0x3D, 0x2762 } };
+static const regval_t init_agc[] = {
+	{ 0x10, 0x0000 }, { 0x11, 0x011A }, { 0x12, 0x031B }, { 0x13, 0x035E }, { 0x7B, 0xA996 }, { 0x7C, 0xD8C1 },
+	{ 0x7D, 0x8000 },
 };
 
-// 0x48 bits 3:0 in DMR: the AF level into the modem. 8, not the FM table's 15: at 15 a strong carrier put the modem's
-// AF input on its rails and lost sync about 1 kHz off frequency (hardware-dm32.md 8.10). A board's config.mk can set
-// FD6818_DMR_AF_LEVEL from a bench knob
-#ifndef FD6818_DMR_AF_LEVEL
-#define FD6818_DMR_AF_LEVEL	8
-#endif
-_Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
-
-// 0x7E in DMR, bits 5:3 the TX DC filter at 120 Hz (100): at 15 Hz (111) every burst's key-up step was still settling
-// 4-7 ms in and flipped bits of its first voice frame; bypassed (000) the modem's DC went on air (hardware-dm32.md 8.2)
-#define DMR_7E		0xB027u
-
-static const regval_t dmr_table[] = {
-	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x73, AFC_ON },
-	{ 0x48, 0xBBB0 | FD6818_DMR_AF_LEVEL },
-	{ 0x7E, DMR_7E }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
-	{ 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
+// The 0x7813's table; it ends with its own calibration
+static const regval_t init_7813[] = {
+	{ 0x7F, 0x0000 }, { 0x00, 0x8000 }, { 0x00, 0x0000 }, { 0x10, 0x0038 }, { 0x18, 0x2125 }, { 0x1F, 0x0EF8 },
+	{ 0x30, 0x5FE0 }, { 0x34, 0x086F }, { 0x35, 0xF008 }, { 0x40, 0x39D0 }, { 0x49, 0x26AC }, { 0x4E, 0x2A1C },
+	{ 0x77, 0x88EF }, { 0x7B, 0xC3A8 }, { 0x7D, 0x4200 }, { 0x7F, 0x0001 }, { 0x10, 0x8308 }, { 0x17, 0x0AD6 },
+	{ 0x18, 0x7A18 }, { 0x19, 0x7915 }, { 0x1A, 0x0728 }, { 0x1D, 0x39FD }, { 0x22, 0x1E36 }, { 0x21, 0xC8F7 },
+	{ 0x35, 0x100F }, { 0x36, 0x1D59 }, { 0x7F, 0x0000 }, { 0x03, 0xBFF1 }, { 0x04, 0x0300 }, { 0x03, 0x0000 },
+	{ 0x18, 0x0125 }, { 0x04, 0x0300 }, { 0x7F, 0x0001 }, { 0x1C, 0x04D3 }, { 0x1D, 0x29A1 }, { 0x27, 0x891B },
+	{ 0x7F, 0x0000 }, { 0x50, 0x073C }, { 0x53, 0x93DD }, { 0x70, 0x0000 }, { 0x7E, 0x349E },
 };
 
-// 8.3 band select: first row whose threshold the frequency reaches (10 Hz units)
-static const struct {
-	uint32_t from;
-	uint16_t r1a, r40;
-} bands[] = {
-	{ 73999999u, 0x1F80, 0x3AF0 }, { 36999999u, 0x2F50, 0x39F0 }, { 26000000u, 0x9F30, 0x385C },
-	{ 18499999u, 0x3F48, 0x38F0 }, { 12399999u, 0xAF28, 0x375C }, { 9299999u, 0x4F44, 0x37F0 },
-	{ 6199999u, 0xBF24, 0x365C }, { 4699999u, 0x5F42, 0x36F0 }, { 3099999u, 0xCF22, 0x355C },
-	{ 2399999u, 0x6F41, 0x35F0 }, { 1599999u, 0xDF21, 0x345C },
+// The 0x7813's synthesizer set before a frequency
+static const regval_t tune_7813[] = {
+	{ 0x3A, 0x00E0 }, { 0x40, 0x38D0 }, { 0x43, 0x5009 }, { 0x4D, 0x347D }, { 0x7F, 0x0001 }, { 0x16, 0x02FE },
+	{ 0x7F, 0x0000 },
 };
 
-bool fd6818_band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
-{
-	for (size_t i = 0; i < sizeof(bands) / sizeof(bands[0]); i++) {
-		if (freq_10hz >= bands[i].from) {
-			*r1a = bands[i].r1a;
-			*r40 = bands[i].r40;
-			return true;
-		}
-	}
-	return false;
-}
-
-#define TBL_N(t)	(uint16_t)(sizeof(t) / sizeof((t)[0]))
-
-// Set-up A's receive gain and squelch calibration (hardware-dm32.md 8.4), measured through a cable: full gain from
-// 761 MHz, where the receiver's own noise rules. 0x13 is the top of the chip's own AGC ladder (0x10-0x13), which still
-// steps down from it on a strong signal. Squelch levels 1, 5 and 9 open on a noise reading under l1, l5 and l9
-// (weak-signal filter, then normal filter): level 1 about 3 dB SINAD, holding 3 counts under the quietest no-signal
-// reading, level 9 about 20 dB, level 5 halfway
-static const fd6818_rx_band_t rx_band_default[] = {
-	{ 0, 0x037E, { 52, 42, 28 }, { 65, 59, 52 } },
-	{ 300, 0x037E, { 52, 44, 31 }, { 65, 59, 52 } },
-	{ 761, 0x03FF, { 52, 42, 28 }, { 65, 59, 52 } },
+// Band edges in MHz (a frequency belongs to the first edge at or above it) and the 0x1A word of each band
+static const uint16_t band_edge[] = { 23, 33, 46, 66, 93, 132, 185, 263, 371, 560, 740, 1120 };
+#define BANDS	(sizeof(band_edge) / sizeof(band_edge[0]))
+static const uint16_t band_word[BANDS] = {
+	0xDF21, 0x6F41, 0xCF22, 0x5F42, 0xBF24, 0x4F44, 0xAF28, 0x3F48, 0x9F30, 0x2F50, 0x0000, 0x1F80,
 };
 
-static const regval_t rx_default[] = { { 0x30, FD6818_STATE_RX } };
-static const regval_t tx_default[] = { { 0x30, FD6818_STATE_TX } };
-// P25 and NXDN: the TX DC filter back at 15 Hz. They are continuous, and their transmit path was measured with it
-static const fd6818_regval_t air_default[] = { { 0x7E, 0xB03F } };
-static const regval_t fm_tx_prepare_default[] = { { 0x3F, 0x0000 }, { 0x40, 0x34EA }, { 0x37, 0x1D0F } };
+// 0x40 by band: the high byte (0 = none for that band), the low byte by even / odd band and sub-audio
+static const uint8_t dev_high[BANDS] = { 0x34, 0x35, 0x35, 0x36, 0x36, 0x37, 0x37, 0x38, 0x38, 0x39, 0x00, 0x3A };
 
-const fd6818_variant_t fd6818_variant_default = {
-	.init = init_table, .init_n = TBL_N(init_table),
-	.post_init = post_init_table, .post_init_n = TBL_N(post_init_table),
-	.fm = fm_table, .fm_n = TBL_N(fm_table),
-	.dmr = dmr_table, .dmr_n = TBL_N(dmr_table),
-	.rx = rx_default, .rx_n = TBL_N(rx_default),
-	.tx = tx_default, .tx_n = TBL_N(tx_default),
-	.fm_tx_prepare = fm_tx_prepare_default, .fm_tx_prepare_n = TBL_N(fm_tx_prepare_default),
-	.bw_fm_25k = FD6818_BW_FM_25K, .bw_fm_12k5 = FD6818_BW_FM_12K5, .bw_dmr = FD6818_BW_DMR,
-	.band_words = fd6818_band_words,
-	.park_10hz = 14400000u,
-	.r40_tx = 0x3400u,
-	.rx_band = rx_band_default, .rx_band_n = (uint8_t)TBL_N(rx_band_default),
-	.air = air_default, .air_n = TBL_N(air_default),
+// 0x7813 VCO sections: thresholds in MHz, then 0x3C, 0x3D, 0x40, 0x1A, 0x2A per section
+static const uint16_t sect_edge[] = { 32, 44, 63, 88, 126, 176, 251, 353 };
+#define SECTIONS	(sizeof(sect_edge) / sizeof(sect_edge[0]) + 1u)
+static const uint16_t sect_word[SECTIONS][5] = {
+	{ 0x1009, 0xD89E, 0x34DA, 0x1F41, 0x62F2 }, { 0x1007, 0x6276, 0x345C, 0x1F22, 0xC2F2 },
+	{ 0x1004, 0xEC4F, 0x35D0, 0x1F42, 0x52F2 }, { 0x1003, 0xB13B, 0x355C, 0x1F24, 0xB2F2 },
+	{ 0x1002, 0x7627, 0x36D0, 0x1F44, 0x42F2 }, { 0x1001, 0xD89E, 0x366C, 0x1F28, 0xA2F2 },
+	{ 0x1001, 0x3B14, 0x37D0, 0x1F48, 0x32F2 }, { 0x1000, 0xEC4F, 0x375C, 0x1F30, 0x92F2 },
+	{ 0x1000, 0x9D8A, 0x38D0, 0x1F50, 0x22F2 },
 };
 
-const fd6818_rx_band_t *fd6818_rx_band(const fd6818_variant_t *v, uint32_t freq_10hz)
+// 0x53 by volume, quietest first: bits 9:5 the RX gain, the rest the coarse step. The VOL_HIGH coarse step is the
+// quieter one: every gain under it plays below the VOL_LOW gains from 0x03 (#1606), so its gains
+// come first. VOL_LOW 0x01 played no sound and is left out
+#define VOL_LOW		0x941Du
+#define VOL_HIGH	0xF41Du
+static const uint16_t vol_word[] = {
+	0x00 << 5 | VOL_LOW,
+	0x04 << 5 | VOL_HIGH, 0x07 << 5 | VOL_HIGH, 0x09 << 5 | VOL_HIGH, 0x0B << 5 | VOL_HIGH, 0x0D << 5 | VOL_HIGH,
+	0x0F << 5 | VOL_HIGH, 0x11 << 5 | VOL_HIGH, 0x13 << 5 | VOL_HIGH, 0x15 << 5 | VOL_HIGH, 0x17 << 5 | VOL_HIGH,
+	0x19 << 5 | VOL_HIGH,
+	0x03 << 5 | VOL_LOW, 0x06 << 5 | VOL_LOW, 0x0A << 5 | VOL_LOW, 0x0E << 5 | VOL_LOW, 0x11 << 5 | VOL_LOW,
+	0x13 << 5 | VOL_LOW, 0x15 << 5 | VOL_LOW,
+};
+#define VOL_STEPS	(sizeof(vol_word) / sizeof(vol_word[0]))
+#define VOL_DIGITAL	0x957Du
+
+static uint32_t mhz(uint32_t hz)
 {
-	if (v->rx_band == NULL) {
-		return NULL;
+	return hz / 1000000u;
+}
+
+static const fd6818_cfg_t own = {
+	.band_edge = band_edge, .band_word = band_word, .dev_high = dev_high, .bands = BANDS,
+	.tx_state = FD6818_STATE_TX, .tx_tone_state = FD6818_STATE_TX_TONE,
+};
+
+static unsigned band_index(const fd6818_cfg_t *c, uint32_t hz)
+{
+	uint32_t m = mhz(hz);
+	unsigned i = 0;
+	while (i < c->bands && c->band_edge[i] < m) {
+		i++;
 	}
-	uint8_t i = v->rx_band_n;
-	while (i > 1u && freq_10hz < v->rx_band[i - 1u].mhz * 100000u) {
-		i--;
+	return i;
+}
+
+static uint16_t band_word_of(const fd6818_cfg_t *c, uint32_t hz)
+{
+	unsigned i = band_index(c, hz);
+	return i < c->bands ? c->band_word[i] : 0;
+}
+
+uint16_t fd6818_band_word(uint32_t hz)
+{
+	return band_word_of(&own, hz);
+}
+
+static uint16_t tx_dev_of(const fd6818_cfg_t *c, uint32_t hz, bool subaudio)
+{
+	unsigned i = band_index(c, hz);
+	if (i >= c->bands || c->dev_high[i] == 0) {
+		return 0;
 	}
-	return &v->rx_band[i - 1u];
+	// With sub-audio the fine level is lower, which leaves room for the tone
+	uint8_t low = (i & 1u) == 0 ? (subaudio ? 0x32u : 0x5Cu) : (subaudio ? 0x98u : 0xD0u);
+	return (uint16_t)(c->dev_high[i] << 8 | low);
 }
 
-bool fd6818_rx_gain_word(const fd6818_variant_t *v, uint32_t freq_10hz, uint16_t *word)
+uint16_t fd6818_tx_dev(uint32_t hz, bool subaudio)
 {
-	const fd6818_rx_band_t *row = fd6818_rx_band(v, freq_10hz);
-	if (row == NULL) {
-		return false;
+	return tx_dev_of(&own, hz, subaudio);
+}
+
+uint16_t fd6818_pa_word(uint8_t v)
+{
+	if (v > 15) {
+		v = 15;
 	}
-	*word = row->word;
-	return true;
+	return (uint16_t)((v >> 3 ? 0x38u : 0u) | (v & 7u));
 }
 
-static int32_t div_floor(int32_t n, int32_t d)
+uint16_t fd6818_mic_word(uint8_t v)
 {
-	return n >= 0 ? n / d : -((-n + d - 1) / d);
-}
-
-uint8_t fd6818_noise_map(fd6818_sq_cal_t cal, uint8_t raw)
-{
-	// Four levels a segment: levels 1-5 over l1..l5, 5-9 over l5..l9
-	bool loose = raw >= cal.l5;
-	int32_t lo = loose ? cal.l5 : cal.l9, span = (loose ? cal.l1 : cal.l5) - lo;
-	int32_t base = loose ? FD6818_NOISE_L5 : FD6818_NOISE_L9, step = FD6818_NOISE_L1 - FD6818_NOISE_L5;
-	int32_t v = base + div_floor(step * ((int32_t)raw - lo), span);
-	return v < 0 ? 0u : v > 255 ? 255u : (uint8_t)v;
-}
-
-uint8_t fd6818_noise_dev(const fd6818_t *dev, uint16_t r65, uint16_t r0c)
-{
-	const fd6818_rx_band_t *row = fd6818_rx_band(dev->variant, dev->freq_10hz);
-	if (row == NULL || fd6818_am_on(dev)) {
-		return fd6818_noise(r65);
+	if (v > 63) {
+		v = 63;
 	}
-	fd6818_sq_cal_t cal = (r0c & FD6818_CSS_WEAK) != 0u ? row->weak : row->normal;
-	if (cal.l1 <= cal.l5 || cal.l5 <= cal.l9) {
-		return fd6818_noise(r65);
+	return (uint16_t)(v << 8 | 0x06u);
+}
+
+uint16_t fd6818_volume_word(uint8_t v)
+{
+	if (v > 15) {
+		v = 15;
 	}
-	return fd6818_noise_map(cal, (uint8_t)(r65 & 0xFFu));
+	return vol_word[(unsigned)v * (VOL_STEPS - 1u) / 15u];
 }
 
-// FM and DMR receive's 0x13 for the tuned frequency, at each entry to RX (every receive tune ends there; DMR bursts
-// don't, so a split channel's per-burst retune adds no frame). AM's gain loop owns it in AM
-static void rx_gain_apply(fd6818_t *dev)
+uint8_t fd6818_7813_section(uint32_t hz)
 {
-	uint16_t w;
-	if (!fd6818_am_on(dev) && fd6818_rx_gain_word(dev->variant, dev->freq_10hz, &w)) {
-		fd6818_write(dev, FD6818_REG_GAIN, w);
+	uint32_t m = mhz(hz);
+	uint8_t i = 0;
+	while (i < SECTIONS - 1u && sect_edge[i] < m) {
+		i++;
 	}
+	return i;
 }
 
-void fd6818_attach(fd6818_t *dev, rfbus_t *bus)
+// ---- Register access ----
+
+// The set's band and state choices (the driver's own without one)
+static const fd6818_cfg_t *cfg(const fd6818_t *dev)
 {
-	fd6818_attach_variant(dev, bus, &fd6818_variant_default);
+	return dev->cfg != NULL && dev->cfg->band_edge != NULL ? dev->cfg : &own;
 }
 
-void fd6818_attach_variant(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *variant)
+static uint16_t tx_state(const fd6818_t *dev)
 {
-	dev->bus = bus;
-	dev->variant = variant;
-	dev->freq_10hz = 0;
-	dev->bw_reg = 0;
-	dev->state = 0;
-	dev->r24 = 0;
-	dev->r24_held = false;
-#if CONFIG_AIR
-	dev->air = FD6818_AIR_OFF;
-#endif
-#if CONFIG_AM_RX
-	dev->am = false;
-	dev->am_noise_off = 0;
-	dev->r13 = 0;
-	dev->r4a = 0;
-	fd6818_agc_reset(&dev->agc);
-#endif
+	return dev->cfg != NULL && dev->cfg->tx_state != 0 ? dev->cfg->tx_state : FD6818_STATE_TX;
 }
 
-void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
+static uint16_t pa_word(const fd6818_t *dev, uint8_t v)
 {
+	return dev->cfg != NULL && dev->cfg->pa_both ? (uint16_t)((v & 7u) * 9u) : fd6818_pa_word(v);
+}
+
+static uint16_t tx_tone_state(const fd6818_t *dev)
+{
+	return dev->cfg != NULL && dev->cfg->tx_tone_state != 0 ? dev->cfg->tx_tone_state : FD6818_STATE_TX_TONE;
+}
+
+// A page-1 register goes to its address plus the set's page1_or, after the page select as on every bus
+static void wr(fd6818_t *dev, uint8_t reg, uint16_t val)
+{
+	if (reg == FD6818_REG_PAGE) {
+		dev->page1 = val == PAGE_1;
+	} else if (dev->page1 && dev->cfg != NULL) {
+		reg = (uint8_t)(reg | dev->cfg->page1_or);
+	}
 	rfbus_write(dev->bus, reg, val);
-	if (reg == FD6818_REG_STATE) {
-		dev->state = val;
-	} else if (reg == FD6818_REG_BANDWIDTH) {
-		dev->bw_reg = val;
-	}
 }
 
-uint16_t fd6818_read(fd6818_t *dev, uint8_t reg)
-{
-	return rfbus_read(dev->bus, reg);
-}
-
-// A frame is atomic (rfbus.h), so the radio task's frames and this one don't mix
-bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
-{
-	if (chip != 0 || page != 0 || reg > 0x7Fu || (write && *val > 0xFFFFu) || dev->bus == NULL) {
-		return false;
-	}
-	if (write) {
-		rfbus_write(dev->bus, reg, (uint16_t)*val);
-	}
-	*val = rfbus_read(dev->bus, reg);
-	return true;
-}
-
-static void write_table(fd6818_t *dev, const regval_t *t, size_t n)
+static void table(fd6818_t *dev, const regval_t *t, size_t n)
 {
 	for (size_t i = 0; i < n; i++) {
-		fd6818_write(dev, t[i].reg, t[i].val);
+		wr(dev, t[i].reg, t[i].val);
 	}
 }
 
-void fd6818_init(fd6818_t *dev)
+#define TABLE(dev, t)	table(dev, t, sizeof(t) / sizeof(t[0]))
+// The set's table where it has one, else the driver's
+#define TABLE_OR(dev, f, t)	((dev)->cfg != NULL && (dev)->cfg->f != NULL ? \
+	table(dev, (dev)->cfg->f, (dev)->cfg->f##_n) : TABLE(dev, t))
+
+static void page1(fd6818_t *dev, uint8_t reg, uint16_t val)
 {
-	const fd6818_variant_t *v = dev->variant;
-	fd6818_write(dev, v->init[0].reg, v->init[0].val);	// soft reset
-	rfbus_delay_ms(dev->bus, RESET_MS);
-	write_table(dev, v->init + 1, (size_t)v->init_n - 1);
-	write_table(dev, v->post_init, v->post_init_n);
-	dev->freq_10hz = v->park_10hz;
+	wr(dev, FD6818_REG_PAGE, PAGE_1);
+	wr(dev, reg, val);
+	wr(dev, FD6818_REG_PAGE, 0);
 }
 
-void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode)
+static void write_freq(fd6818_t *dev, uint32_t hz)
 {
-	const fd6818_variant_t *v = dev->variant;
-#if CONFIG_AM_RX
-	fd6818_set_am(dev, false);	// 0x4A: the mode tables don't write it
-#endif
-	fd6818_set_air(dev, FD6818_AIR_OFF);	// nor all of the air words' registers
-	if (mode == FD6818_MODE_DMR) {
-		if (v->dmr != NULL) {
-			write_table(dev, v->dmr, v->dmr_n);
-		}
-		// An FM channel's receive tone would stay in 0x51, and its bit 15 also turns the chip's sub-audio
-		// transmitter on: that tone on the 4FSK leaves every DMR burst undecodable (hardware-dm32.md 8.4)
-		fd6818_set_rx_tone(dev, FD6818_TONE_NONE, 0);
-	} else {
-		write_table(dev, v->fm, v->fm_n);
-	}
-	rx_gain_apply(dev);
-}
-
-void fd6818_set_freq(fd6818_t *dev, uint32_t hz)
-{
-	uint32_t f = (hz + 5u) / 10u;
-	uint16_t r1a, r40;
-	fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
-	if (dev->variant->band_words(f, &r1a, &r40)) {
-		if (r1a != 0) {
-			fd6818_write(dev, FD6818_REG_BAND_A, r1a);
-		}
-		fd6818_write(dev, FD6818_REG_BAND_B, r40);
-	}
-	fd6818_write(dev, FD6818_REG_FREQ_LO, (uint16_t)(f & 0xFFFFu));
-	fd6818_write(dev, FD6818_REG_FREQ_HI, (uint16_t)(f >> 16));
+	uint32_t f = hz / 10u;
+	wr(dev, REG_FREQ_LO, (uint16_t)(f & 0xFFFFu));
+	wr(dev, REG_FREQ_HI, (uint16_t)(f >> 16));
 	dev->freq_10hz = f;
 }
 
-bool fd6818_pll_locked(fd6818_t *dev, uint32_t timeout_ms)
+static void mic_gain(fd6818_t *dev, uint8_t v)
 {
-	// The bit can read set once while the synthesizer settles: a lock is FD6818_LOCK_READS reads in a row, 1 ms apart
-	uint8_t run = 0;
-	for (uint32_t ms = 0;; ms++) {
-		if ((fd6818_read(dev, FD6818_REG_CSS_STATUS) & FD6818_CSS_PLL_LOCK) != 0u) {
-			if (++run >= FD6818_LOCK_READS) {
-				return true;
-			}
-		} else {
-			run = 0;
-			if (ms >= timeout_ms) {
-				return false;
-			}
-		}
-		rfbus_delay_ms(dev->bus, 1);
-	}
+	page1(dev, 0x17, fd6818_mic_word(v));
+	wr(dev, 0x18, 0x2125);
 }
 
-static bool detect_try(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *v, uint32_t hz, uint32_t timeout_ms)
+// GPIO output select nibble for pin (0..7)
+static void gpio_select(fd6818_t *dev, uint8_t pin, uint8_t sel)
 {
-	fd6818_attach_variant(dev, bus, v);
-	fd6818_init(dev);
-	fd6818_set_mode(dev, FD6818_MODE_FM);
-	fd6818_set_freq(dev, hz);
-	fd6818_set_state(dev, FD6818_STATE_RX);
-	return fd6818_pll_locked(dev, timeout_ms);
+	uint8_t reg = pin < 4 ? REG_GPIO_SEL_LO : REG_GPIO_SEL_HI;
+	unsigned shift = (pin & 3u) * 4u;
+	uint16_t v = rfbus_read(dev->bus, reg);
+	wr(dev, reg, (uint16_t)((v & ~(0xFu << shift)) | ((uint16_t)sel << shift)));
+	dev->gpio_sel |= (uint8_t)(1u << pin);
 }
 
-uint8_t fd6818_detect(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *const *v, uint8_t n, uint32_t hz,
-		      uint32_t timeout_ms)
+void fd6818_gpio(fd6818_t *dev, uint8_t pin, bool high)
 {
-	for (uint8_t i = 0; i < n; i++) {
-		if (!detect_try(dev, bus, v[i], hz, timeout_ms)) {
-			continue;
-		}
-		// A later set-up can lock a section an earlier one is right for: an earlier one that was only slow gets a
-		// longer wait before the later one is taken
-		for (uint8_t j = 0; j < i; j++) {
-			if (detect_try(dev, bus, v[j], hz, FD6818_DETECT_RETRY * timeout_ms)) {
-				return j;
-			}
-		}
-		if (i > 0 && !detect_try(dev, bus, v[i], hz, timeout_ms)) {
-			break;		// locked once, not again: neither is trusted
-		}
-		return i;
-	}
-	fd6818_attach_variant(dev, bus, v[0]);
-	fd6818_init(dev);
-	fd6818_set_mode(dev, FD6818_MODE_FM);
-	return n;
-}
-
-void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg)
-{
-	fd6818_write(dev, FD6818_REG_BANDWIDTH, bw_reg);
-}
-
-void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
-{
-#if CONFIG_AIR
-	const fd6818_variant_t *v = dev->variant;
-	bool on = air != FD6818_AIR_OFF, was = dev->air != FD6818_AIR_OFF;
-	dev->air = (uint8_t)air;
-	if (on == was) {
+	if (pin > 7) {
 		return;
 	}
-	for (uint8_t i = 0; i < v->air_n; i++) {
-		if (on) {
-			dev->air_saved[i] = fd6818_read(dev, v->air[i].reg);
-		}
-		fd6818_write(dev, v->air[i].reg, on ? v->air[i].val : dev->air_saved[i]);
+	// A pin the init gave no function: a plain output first, whatever its select was after the reset
+	if (!(dev->gpio_sel & (1u << pin))) {
+		gpio_select(dev, pin, 0);
 	}
-#else
-	(void)dev;
-	(void)air;
-#endif
+	// Bits 15:8 enable the outputs, low active
+	uint16_t v = (uint16_t)(dev->r25 & ~((1u << pin) | (1u << (pin + 8u))));
+	if (high) {
+		v |= (uint16_t)(1u << pin);
+	}
+	if (v != dev->r25) {
+		wr(dev, REG_GPIO_OUT, v);
+		dev->r25 = v;
+	}
 }
 
-uint16_t fd6818_dmr_bw(const fd6818_t *dev)
+// ---- Main transceiver ----
+
+void fd6818_attach(fd6818_t *dev, rfbus_t *bus, fd6818_role_t role)
 {
-	const fd6818_variant_t *v = dev->variant;
-	uint16_t bw = 0;
-#if CONFIG_AIR
-	bw = dev->air == FD6818_AIR_C4FM ? v->bw_c4fm : dev->air == FD6818_AIR_OTHER ? v->bw_air : 0u;
-#endif
-	return bw != 0u ? bw : v->bw_dmr;
+	dev->bus = bus;
+	dev->cfg = NULL;
+	dev->page1 = false;
+	dev->role = role;
+	dev->freq_10hz = 0;
+	dev->state = FD6818_STATE_IDLE;
+	dev->r25 = 0;
+	dev->gpio_sel = 0;
+	dev->r7e = 0;
+	dev->r53 = fd6818_volume_word(0);
+	dev->tone_hz = 0;
+	dev->tone_gain = 0;
+	dev->pa_gain = 0;
+	dev->wide = false;
+	dev->digital = false;
+	dev->tx_sub = false;
+	dev->tail_on = false;
+	dev->mic_muted = false;
+	dev->rx_inverted = false;
+	dev->rx_type = FD6818_TONE_NONE;
+	dev->rx_value = 0;
+}
+
+static void reset_and_table(fd6818_t *dev, bool lo)
+{
+	wr(dev, 0x00, 0x8000);
+	wr(dev, 0x00, 0x0000);
+	dev->gpio_sel = 0;
+	rfbus_delay_ms(dev->bus, RESET_MS);
+	TABLE_OR(dev, page0, init_page0);
+	if (lo) {
+		wr(dev, 0x35, 0xF608);
+		wr(dev, REG_DEV, 0x0000);
+		wr(dev, REG_AUDIO_GAIN, 0x77FD);
+	}
+	wr(dev, FD6818_REG_PAGE, PAGE_1);
+	TABLE_OR(dev, page1, init_page1);
+	wr(dev, FD6818_REG_PAGE, 0);
+	TABLE(dev, init_xtal);
+}
+
+static void offset_cal(fd6818_t *dev)
+{
+	wr(dev, FD6818_REG_STATE, 0xBDF1);
+	wr(dev, 0x04, 0x0000);
+	wr(dev, 0x04, 0x0300);
+	rfbus_delay_ms(dev->bus, CAL_MS);
+	wr(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
+	dev->state = FD6818_STATE_IDLE;
+}
+
+void fd6818_init_main(fd6818_t *dev)
+{
+	reset_and_table(dev, false);
+	TABLE_OR(dev, agc, init_agc);
+	if (dev->cfg != NULL && dev->cfg->park_hz != 0) {
+		table(dev, dev->cfg->after, dev->cfg->after_n);
+		fd6818_tune(dev, dev->cfg->park_hz);
+	} else {
+		wr(dev, 0x7D, 0x42E2);
+		wr(dev, REG_BAND, 0x2F50);
+		wr(dev, REG_FREQ_LO, 0x1D38);	// parked at 457.516 MHz for the calibration
+		wr(dev, REG_FREQ_HI, 0x02B7);
+	}
+	offset_cal(dev);
+	dev->r7e = (uint16_t)((rfbus_read(dev->bus, REG_DC) & 0x0FFFu) | 0xB000u);
+	wr(dev, REG_DC, dev->r7e);
+	dev->r25 = rfbus_read(dev->bus, REG_GPIO_OUT);
+	// GPIO6 squelch, GPIO0 the sub-audio compare result, GPIO3 and GPIO4 plain outputs
+	gpio_select(dev, FD6818_GPIO_SQ, GPIO_SEL_SQ);
+	gpio_select(dev, FD6818_GPIO_CSS, GPIO_SEL_CSS_CMP);
+	gpio_select(dev, 3, 0);
+	gpio_select(dev, 4, 0);
+	fd6818_gpio(dev, 4, false);
+	dev->freq_10hz = 0;
 }
 
 void fd6818_set_state(fd6818_t *dev, uint16_t state)
 {
-	const fd6818_variant_t *v = dev->variant;
-	if (state != FD6818_STATE_IDLE && dev->state != FD6818_STATE_IDLE) {
-		fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);	// never RX <-> TX directly
+	wr(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
+	if (state != FD6818_STATE_IDLE) {
+		wr(dev, FD6818_REG_STATE, state);
 	}
-	if (state == FD6818_STATE_RX) {
-		if (dev->r24_held) {
-			fd6818_write(dev, FD6818_REG_DEC_IN, dev->r24);	// the tone detector's input, cleared for FM transmit
-			dev->r24_held = false;
-		}
-		rx_gain_apply(dev);
-		write_table(dev, v->rx, v->rx_n);
-	} else if (state == FD6818_STATE_TX) {
-		write_table(dev, v->tx, v->tx_n);
-	} else {
-		fd6818_write(dev, FD6818_REG_STATE, state);
-	}
+	dev->state = state;
 }
 
-void fd6818_fm_tx_prepare(fd6818_t *dev)
+void fd6818_set_bandwidth(fd6818_t *dev, bool wide)
 {
-	write_table(dev, dev->variant->fm_tx_prepare, dev->variant->fm_tx_prepare_n);
-	if (!dev->r24_held) {	// a second key-up before any receive would save the 0 written here
-		dev->r24 = fd6818_read(dev, FD6818_REG_DEC_IN);
-		dev->r24_held = true;
-	}
-	fd6818_write(dev, FD6818_REG_DEC_IN, 0x0000);
-}
-
-void fd6818_fm_tx_cal(fd6818_t *dev, uint8_t cal)
-{
-	fd6818_write(dev, FD6818_REG_BAND_B, (uint16_t)(dev->variant->r40_tx + cal));
-}
-
-#define TX_AUDIO_ON	0x3B18u
-#define TX_AUDIO_MUTED	0xBB18u
-
-void fd6818_tx_audio(fd6818_t *dev, bool on)
-{
-	fd6818_write(dev, FD6818_REG_TX_AUDIO, on ? TX_AUDIO_ON : TX_AUDIO_MUTED);
-}
-
-void fd6818_set_tx_ctcss(fd6818_t *dev, uint16_t hz_x10)
-{
-	if (hz_x10 == 0) {
-		fd6818_write(dev, FD6818_REG_SUBAUDIO, 0x0000);
+	dev->wide = wide;
+	if (dev->digital) {
 		return;
 	}
-	fd6818_write(dev, FD6818_REG_CTCSS_FREQ, subaudio_ctcss_word(hz_x10, true));
-	fd6818_write(dev, FD6818_REG_SUBAUDIO, 0x9045);	// TX CTCSS on, gain 0x45
+	if (dev->cfg != NULL && dev->cfg->bw_word[wide ? 1 : 0] != 0) {
+		wr(dev, REG_BW, dev->cfg->bw_word[wide ? 1 : 0]);
+	} else if (wide) {
+		wr(dev, REG_BW, 0x3028);
+	} else {
+		wr(dev, REG_BW, 0x6648);
+		wr(dev, 0x4D, 0x348D);
+	}
 }
 
-// 0x51: b15 sub-audio on, b13 DCS inverted, b12 CTCSS (0 = DCS); b6:0 gain
-#define SUBAU_ON	0x8000u
-#define SUBAU_DCS_INV	0x2000u
-#define SUBAU_CTCSS	0x1000u
-#define SUBAU_GAIN	0x45u
-#define CTCSS_WORD_ALT	0x2000u		// 0x07 bit 13: the second tone word (the tail tone)
-#define DCS_RATE_WORD	0x0AD7u		// 134.4 Hz, the DCS bit rate
-#define DCS_HIGH_HALF	0x8000u
+void fd6818_analog_mode(fd6818_t *dev)
+{
+	fd6818_set_state(dev, FD6818_STATE_IDLE);
+	dev->digital = false;
+	wr(dev, REG_SUB, SUB_OFF);
+	if (dev->cfg != NULL && dev->cfg->analog != NULL) {
+		wr(dev, REG_TONE_CTRL, 0x0000);
+		table(dev, dev->cfg->analog, dev->cfg->analog_n);
+	} else {
+		wr(dev, REG_AFC, AFC_ANALOG);
+		wr(dev, 0x04, 0x0300);
+		wr(dev, FD6818_REG_PAGE, PAGE_1);
+		wr(dev, 0x1C, 0x04D7);
+		wr(dev, 0x1D, 0x39FD);
+		wr(dev, 0x27, 0x885B);
+		wr(dev, FD6818_REG_PAGE, 0);
+		wr(dev, 0x50, 0x073C);
+		wr(dev, REG_TONE_CTRL, 0x0000);
+		wr(dev, REG_DC, 0x341E);
+		wr(dev, 0x44, 0x4ACC);
+		mic_gain(dev, MIC_ANALOG);
+	}
+	fd6818_set_bandwidth(dev, dev->wide);
+	wr(dev, REG_AF, FD6818_AF_MUTE);
+	wr(dev, REG_AUDIO_GAIN, dev->r53);
+}
 
-void fd6818_set_rx_tone(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
+// The digital receive AF word: the board's, else the driver's
+static uint16_t af_dmr(const fd6818_t *dev)
+{
+	return dev->cfg != NULL && dev->cfg->af_dmr != 0 ? dev->cfg->af_dmr : FD6818_AF_DMR;
+}
+
+void fd6818_dmr_mode(fd6818_t *dev)
+{
+	fd6818_set_state(dev, FD6818_STATE_IDLE);
+	dev->digital = true;
+	wr(dev, REG_SUB, SUB_OFF);
+	if (dev->cfg != NULL && dev->cfg->digital != NULL) {
+		table(dev, dev->cfg->digital, dev->cfg->digital_n);
+		wr(dev, REG_AF, af_dmr(dev));
+		return;
+	}
+	wr(dev, REG_AFC, AFC_DIGITAL);
+	mic_gain(dev, MIC_DIGITAL);
+	wr(dev, REG_SUB, SUB_TX_NONE);
+	wr(dev, 0x04, 0x0300);
+	wr(dev, FD6818_REG_PAGE, PAGE_1);
+	wr(dev, 0x1C, 0x04D3);
+	wr(dev, 0x1D, 0x29A1);
+	wr(dev, 0x27, 0x891B);
+	wr(dev, FD6818_REG_PAGE, 0);
+	wr(dev, 0x50, 0x073C);
+	wr(dev, REG_TONE_CTRL, 0x0000);
+	wr(dev, REG_DC, (uint16_t)(dev->r7e | 0x0080u));	// bit 7: the microphone DC filter bypassed
+	wr(dev, REG_BW, 0x7E48);
+	wr(dev, REG_DEV, 0x0000);	// the modem modulates the reference, not the chip
+	wr(dev, 0x44, 0x52CC);
+	wr(dev, REG_AUDIO_GAIN, VOL_DIGITAL);
+	wr(dev, REG_AF, FD6818_AF_DMR);
+}
+
+void fd6818_set_cfg(fd6818_t *dev, const fd6818_cfg_t *c)
+{
+	dev->cfg = c;
+}
+
+void fd6818_tune(fd6818_t *dev, uint32_t hz)
+{
+	wr(dev, REG_BAND, band_word_of(cfg(dev), hz));
+	write_freq(dev, hz);
+}
+
+void fd6818_set_af(fd6818_t *dev, uint16_t af)
+{
+	if (dev->digital && af == FD6818_AF_RX) {
+		af = af_dmr(dev);
+	}
+	wr(dev, REG_AF, af);
+}
+
+void fd6818_set_af_gain(fd6818_t *dev, uint8_t gain)
+{
+	uint16_t w = fd6818_volume_word(gain);
+	if (dev->digital || w == dev->r53) {
+		dev->r53 = w;
+		return;
+	}
+	dev->r53 = w;
+	wr(dev, REG_AUDIO_GAIN, w);
+}
+
+// The sub-audio set, the same for both directions: tone words, then 0x51 and the detect thresholds
+static void subaudio(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
 {
 	switch (type) {
 	case FD6818_TONE_CTCSS:
-		fd6818_write(dev, FD6818_REG_CTCSS_FREQ, subaudio_ctcss_word(value, true));
-		fd6818_write(dev, FD6818_REG_CTCSS_FREQ, CTCSS_WORD_ALT | 0x01CEu);
-		fd6818_write(dev, FD6818_REG_CSS_THRESH, 0x028F);
-		fd6818_write(dev, FD6818_REG_SUBAUDIO, SUBAU_ON | SUBAU_CTCSS | SUBAU_GAIN);
+		wr(dev, REG_CTCSS, subaudio_ctcss_word(value, false));
+		wr(dev, REG_CTCSS, CTCSS_SLOT1 | CTCSS_55HZ);
+		wr(dev, REG_SUB, SUB_CTCSS);
+		wr(dev, REG_SUB_DETECT, DETECT_DEF);
 		break;
 	case FD6818_TONE_DCS:
 	case FD6818_TONE_DCS_INV: {
 		uint32_t word = subaudio_dcs_word(value);
-		fd6818_write(dev, FD6818_REG_CTCSS_FREQ, DCS_RATE_WORD);	// the rate first
-		fd6818_write(dev, FD6818_REG_DCS_CODE, (uint16_t)(word & 0xFFFu));
-		fd6818_write(dev, FD6818_REG_DCS_CODE, (uint16_t)(DCS_HIGH_HALF | ((word >> 12) & 0xFFFu)));
-		fd6818_write(dev, FD6818_REG_SUBAUDIO,
-			(uint16_t)(SUBAU_ON | (type == FD6818_TONE_DCS_INV ? SUBAU_DCS_INV : 0u) | SUBAU_GAIN));
+		wr(dev, REG_CTCSS, DCS_RATE);
+		wr(dev, REG_CTCSS, CTCSS_SLOT1 | DCS_RATE);
+		wr(dev, REG_DCS, (uint16_t)(word & 0xFFFu));
+		wr(dev, REG_DCS, (uint16_t)(0x8000u | ((word >> 12) & 0x7FFu)));
+		wr(dev, REG_SUB_DETECT, DETECT_DEF);
+		wr(dev, REG_SUB, type == FD6818_TONE_DCS_INV ? SUB_DCS_INV : SUB_DCS);
 		break;
 	}
 	default:
-		fd6818_write(dev, FD6818_REG_CTCSS_FREQ, 0x0470);
-		fd6818_write(dev, FD6818_REG_CTCSS_FREQ, CTCSS_WORD_ALT | 0x01CEu);
-		fd6818_write(dev, FD6818_REG_SUBAUDIO, 0x0000);
 		break;
 	}
 }
 
-bool fd6818_sql_carrier(uint16_t r65, uint16_t r6a, uint16_t r67, bool wide)
+void fd6818_set_rx_tone(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
 {
-	if ((r6a & 0xFFu) > (wide ? 120u : 140u)) {
+	dev->rx_type = type;
+	dev->rx_value = value;
+	wr(dev, REG_SUB, SUB_OFF);
+	if (dev->rx_inverted && type == FD6818_TONE_DCS) {
+		type = FD6818_TONE_DCS_INV;
+	} else if (dev->rx_inverted && type == FD6818_TONE_DCS_INV) {
+		type = FD6818_TONE_DCS;
+	}
+	subaudio(dev, type, value);
+}
+
+bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
+{
+	if (chip != 0 || page > 1 || reg > 0x7Fu || (write && *val > 0xFFFFu) || dev->bus == NULL) {
 		return false;
 	}
-	// 82.5 - 0.38 x raw in hundredths, one division: rounding 0.38 x raw first would let a noise 1 over the limit pass
-	int32_t raw = (int32_t)(r67 & 0x1FFu);
-	int32_t limit = (8250 - 38 * raw) / 100;
-	if (limit > 45) {
-		limit = 45;
+	uint8_t at = page == 1 ? (uint8_t)(reg | (dev->cfg != NULL ? dev->cfg->page1_or : 0u)) : reg;
+	if (page == 1) {
+		rfbus_write(dev->bus, FD6818_REG_PAGE, 1);
 	}
-	int32_t floor = wide ? 39 : 41;
-	if (limit < floor) {
-		limit = floor;
+	if (write) {
+		rfbus_write(dev->bus, at, (uint16_t)*val);
 	}
-	return (int32_t)(r65 & 0xFFu) <= limit;
-}
-
-bool fd6818_tone_found(uint16_t r0c, fd6818_tone_t type)
-{
-	switch (type) {
-	case FD6818_TONE_CTCSS: return (r0c & (1u << 10)) != 0;
-	case FD6818_TONE_DCS: return (r0c & (1u << 14)) != 0;
-	case FD6818_TONE_DCS_INV: return (r0c & (1u << 15)) != 0;
-	default: return true;
-	}
-}
-
-bool fd6818_rx_tone_ok(fd6818_t *dev, fd6818_tone_t type)
-{
-	return type == FD6818_TONE_NONE || fd6818_tone_found(fd6818_read(dev, FD6818_REG_CSS_STATUS), type);
-}
-
-static bool last_in(const regval_t *t, uint16_t n, uint8_t reg, uint16_t *val)
-{
-	for (uint16_t i = n; i > 0; i--) {
-		if (t[i - 1].reg == reg) {
-			*val = t[i - 1].val;
-			return true;
-		}
-	}
-	return false;
-}
-
-// Unmuting selects FM on the output while retaining the other fields from FM entry.
-static uint16_t fm_af_on(const fd6818_t *dev)
-{
-	uint16_t word = FD6818_AF_FM;
-	last_in(dev->variant->fm, dev->variant->fm_n, FD6818_REG_AF, &word);
-	return (uint16_t)((word & ~FD6818_AF_TYPE) | (FD6818_AF_FM & FD6818_AF_TYPE));
-}
-
-#if CONFIG_AM_RX
-// What FM receive has in reg: the FM table's last write, else post-init's, else init's
-static bool fm_value(const fd6818_variant_t *v, uint8_t reg, uint16_t *val)
-{
-	return last_in(v->fm, v->fm_n, reg, val) || last_in(v->post_init, v->post_init_n, reg, val) ||
-		last_in(v->init, v->init_n, reg, val);
-}
-
-void fd6818_set_am(fd6818_t *dev, bool am)
-{
-	if (am) {
-		if (!dev->am) {
-			// FM's 0x13 and 0x4A differ by board: the last value the variant's tables write, or the chip's own
-			if (!fm_value(dev->variant, FD6818_REG_GAIN, &dev->r13)) {
-				dev->r13 = fd6818_read(dev, FD6818_REG_GAIN);
-			}
-			if (!fm_value(dev->variant, FD6818_REG_AM_4A, &dev->r4a)) {
-				dev->r4a = fd6818_read(dev, FD6818_REG_AM_4A);
-			}
-			// The squelch's level 1 at the chip's own noise threshold, as this board sets it
-			uint16_t r4f;
-			if (!fm_value(dev->variant, FD6818_REG_SQ_NOISE, &r4f)) {
-				r4f = fd6818_read(dev, FD6818_REG_SQ_NOISE);
-			}
-			dev->am_noise_off = fd6818_am_noise_offset(r4f);
-		}
-		static const regval_t am_default[] = {
-			{ FD6818_REG_AF, FD6818_AF_AM }, { FD6818_REG_GAIN, FD6818_GAIN_AM_FULL }, { FD6818_REG_AM_4A, FD6818_AM_4A },
-		};
-		const fd6818_variant_t *v = dev->variant;
-		if (v->am != NULL) {
-			write_table(dev, v->am, v->am_n);
-		} else {
-			write_table(dev, am_default, TBL_N(am_default));
-		}
-		// AM keeps the AFC on, as before the FM table turned it off (not measured in AM with it off, issue #701)
-		uint16_t afc;
-		if (last_in(v->fm, v->fm_n, FD6818_REG_AFC, &afc) && (afc & FD6818_AFC_OFF) != 0) {
-			fd6818_write(dev, FD6818_REG_AFC, (uint16_t)(afc & ~FD6818_AFC_OFF));
-		}
-		fd6818_agc_reset(&dev->agc);	// the tables leave 0x13 at full gain, the top of the loop's table
-	} else if (dev->am) {
-		uint16_t afc;
-		if (last_in(dev->variant->fm, dev->variant->fm_n, FD6818_REG_AFC, &afc) && (afc & FD6818_AFC_OFF) != 0) {
-			fd6818_write(dev, FD6818_REG_AFC, afc);
-		}
-		uint16_t w = dev->r13;
-		(void)fd6818_rx_gain_word(dev->variant, dev->freq_10hz, &w);
-		fd6818_write(dev, FD6818_REG_GAIN, w);
-		fd6818_write(dev, FD6818_REG_AF, fm_af_on(dev));
-		fd6818_write(dev, FD6818_REG_AM_4A, dev->r4a);
-	}
-	dev->am = am;
-}
-
-bool fd6818_am_status(fd6818_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_dbm, uint8_t *noise)
-{
-	if (!dev->am) {
-		return false;
-	}
-	// The reading and the gain it was taken at, before the loop's step changes the gain
-	*rssi_dbm = (int16_t)(*rssi_dbm + fd6818_agc_atten_db(&dev->agc));
-	*noise = fd6818_am_noise(r65, dev->am_noise_off);
-	if (fd6818_agc_step(&dev->agc, r67)) {
-		fd6818_write(dev, FD6818_REG_GAIN, fd6818_agc_word(&dev->agc));
+	*val = rfbus_read(dev->bus, at);
+	if (page == 1) {
+		rfbus_write(dev->bus, FD6818_REG_PAGE, 0);
 	}
 	return true;
 }
 
-// The gain loop's 0x13 words, lowest gain first, with the gain each gives against the last (full gain, 0x3FF)
-static const struct {
-	uint16_t word;
-	int8_t db;
-} agc_table[] = {
-	{ 0x000, -93 }, { 0x008, -91 }, { 0x010, -88 }, { 0x001, -87 }, { 0x009, -85 }, { 0x011, -82 }, { 0x002, -81 },
-	{ 0x00A, -79 }, { 0x012, -76 }, { 0x003, -75 }, { 0x00B, -73 }, { 0x013, -70 }, { 0x004, -69 }, { 0x00C, -67 },
-	{ 0x00D, -64 }, { 0x01C, -61 }, { 0x01D, -58 }, { 0x01E, -55 }, { 0x01F, -52 }, { 0x03E, -50 }, { 0x03F, -47 },
-	{ 0x05E, -45 }, { 0x05F, -42 }, { 0x07E, -40 }, { 0x07F, -37 }, { 0x09F, -34 }, { 0x0BF, -32 }, { 0x0DF, -30 },
-	{ 0x0FF, -28 }, { 0x1DF, -26 }, { 0x1FF, -24 }, { 0x2BF, -23 }, { 0x2DF, -21 }, { 0x2FF, -19 }, { 0x35E, -17 },
-	{ 0x35F, -14 }, { 0x37E, -12 }, { 0x37F, -9 }, { 0x38F, -6 }, { 0x3BF, -4 }, { 0x3DF, -2 }, { 0x3FF, 0 },
-};
-#define AGC_TOP		(uint8_t)(sizeof(agc_table) / sizeof(agc_table[0]) - 1u)
-#define AGC_NO_PREV	0xFFFFu
-#define AGC_STEP_FROM	1	// dB over the target that takes the gain down one entry
-#define AGC_CUT_FROM	10	// dB over the target that takes the gain down at once
-#define AGC_CUT_SPARE	8	// dB of that excess left in (the one-entry steps take the rest)
-#define AGC_RAISE_BELOW	(-6)	// dB under the target that raises the gain
-
-void fd6818_agc_reset(fd6818_agc_t *a)
+bool fd6818_rx_tone_gate(fd6818_t *dev, bool sq, bool css, bool may_clear)
 {
-	a->idx = AGC_TOP;
-	a->hold = 0;
-	a->prev = AGC_NO_PREV;
-}
-
-bool fd6818_agc_step(fd6818_agc_t *a, uint16_t r67)
-{
-	uint16_t raw = r67 & 0x1FFu;
-	uint16_t avg = a->prev == AGC_NO_PREV ? raw : (uint16_t)((raw + a->prev) / 2u);
-	a->prev = raw;
-	int32_t db = ((int32_t)avg - (int32_t)FD6818_AGC_TARGET) / 2;	// the reading is in 0.5 dB steps
-	uint8_t idx = a->idx;
-	if (a->hold > 0) {
-		a->hold--;
+	if (dev->rx_type == FD6818_TONE_NONE) {
+		return true;
 	}
-	if (db >= AGC_CUT_FROM) {
-		int32_t want = agc_table[idx].db - (db - AGC_CUT_SPARE);
-		while (idx > 0 && agc_table[idx].db > want) {
-			idx--;
-		}
-	} else if (db >= AGC_STEP_FROM) {
-		if (idx > 0) {
-			idx--;
-		}
-	} else if (db < AGC_RAISE_BELOW && a->hold == 0 && idx < AGC_TOP) {
-		idx++;	// a raise doesn't restart the hold: after it, one entry per reading while the signal stays low
+	if (!sq && css && may_clear) {
+		fd6818_set_rx_tone(dev, dev->rx_type, dev->rx_value);	// clears the held match; a new one takes about 120 ms
 	}
-	bool changed = idx != a->idx;
-	if (idx < a->idx || db >= AGC_RAISE_BELOW) {
-		a->hold = FD6818_AGC_HOLD;
-	}
-	a->idx = idx;
-	return changed;
+	return sq && css;
 }
 
-uint16_t fd6818_agc_word(const fd6818_agc_t *a)
+void fd6818_tx_prepare(fd6818_t *dev, fd6818_tone_t type, uint16_t value, uint32_t hz, uint8_t pa_gain)
 {
-	return agc_table[a->idx].word;
-}
-
-uint8_t fd6818_agc_atten_db(const fd6818_agc_t *a)
-{
-	return (uint8_t)-agc_table[a->idx].db;
-}
-#endif	// CONFIG_AM_RX
-
-void fd6818_af_mute(fd6818_t *dev, bool mute)
-{
-	uint16_t on = fd6818_am_on(dev) ? FD6818_AF_AM : fm_af_on(dev);
-	fd6818_write(dev, FD6818_REG_AF, mute ? (uint16_t)(on & ~FD6818_AF_TYPE) : on);
-}
-
-void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t mode)
-{
-	const fd6818_variant_t *v = dev->variant;
-	if (sleep) {
-		fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
-		if (v->sleep_wake != 0u) {
-			fd6818_write(dev, FD6818_REG_POWER, mode == FD6818_MODE_DMR ? v->sleep_dmr : v->sleep_fm);
-		} else {
-			fd6818_write(dev, FD6818_REG_POWER, mode == FD6818_MODE_DMR ? 0x1D00 : 0x1D11);
-		}
-	} else if (v->sleep_wake != 0u) {
-		fd6818_write(dev, FD6818_REG_POWER, v->sleep_wake);
+	dev->tx_sub = type != FD6818_TONE_NONE;
+	dev->pa_gain = pa_gain;
+	wr(dev, REG_DEV, dev->cfg != NULL && dev->cfg->tx_dev != 0 ? dev->cfg->tx_dev : tx_dev_of(cfg(dev), hz, dev->tx_sub));
+	if (dev->tx_sub) {
+		subaudio(dev, type, value);
 	} else {
-		fd6818_write(dev, FD6818_REG_POWER, 0x1F1F);
-		fd6818_write(dev, FD6818_REG_POWER, 0x1F0F);
+		wr(dev, REG_SUB, SUB_TX_NONE);
 	}
+	wr(dev, REG_PA, pa_word(dev, pa_gain));
 }
 
-void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw)
+void fd6818_tx_tune(fd6818_t *dev, uint32_t hz)
 {
-	const fd6818_variant_t *v = dev->variant;
-	if (tx ? v->burst_tx != NULL : v->burst_rx != NULL) {
-		write_table(dev, tx ? v->burst_tx : v->burst_rx, tx ? v->burst_tx_n : v->burst_rx_n);
+	dev->mic_muted = false;
+	fd6818_tune(dev, hz);
+	fd6818_set_state(dev, tx_state(dev));
+}
+
+// Every analog transmission ends so: CTCSS on the second slot (55 Hz, or 134.4 Hz after DCS),
+// the tail flag, and after the tail 0x52 back to its default
+bool fd6818_tx_tail(fd6818_t *dev, bool on)
+{
+	if (!on) {
+		wr(dev, REG_SUB_DETECT, DETECT_DEF);
+		if (dev->tail_on) {
+			// the microphone again, unless fd6818_mic_off() holds it off
+			uint16_t st = dev->mic_muted ? FD6818_STATE_TX_TONE : FD6818_STATE_TX;
+			wr(dev, FD6818_REG_STATE, st);
+			dev->state = st;
+		}
+		dev->tail_on = false;
+		return true;
+	}
+	if (!dev->tx_sub) {
+		return false;
+	}
+	wr(dev, REG_SUB, SUB_CTCSS);
+	wr(dev, REG_SUB_DETECT, DETECT_TAIL | DETECT_DEF);
+	wr(dev, FD6818_REG_STATE, FD6818_STATE_TX_TONE);	// PTT is up: the microphone off
+	dev->state = FD6818_STATE_TX_TONE;
+	dev->tail_on = true;
+	return true;
+}
+
+void fd6818_tx_end(fd6818_t *dev)
+{
+	if (dev->tail_on) {
+		fd6818_tx_tail(dev, false);
+	}
+	dev->tx_sub = false;
+	wr(dev, REG_TONE_CTRL, 0x0000);
+	wr(dev, REG_AF, FD6818_AF_MUTE);
+	wr(dev, REG_SUB, SUB_OFF);
+	fd6818_set_state(dev, FD6818_STATE_RX);
+	dev->tone_hz = 0;
+	dev->mic_muted = false;
+}
+
+void fd6818_tone_start(fd6818_t *dev, uint16_t hz, uint8_t gain)
+{
+	if (hz == 0) {
+		fd6818_tone_stop(dev);
 		return;
 	}
-	if (tx) {
-		fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
-		write_table(dev, dev->variant->tx, dev->variant->tx_n);
-	} else {
-		fd6818_write(dev, FD6818_REG_BANDWIDTH, rx_bw);
-		fd6818_write(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
-		write_table(dev, dev->variant->rx, dev->variant->rx_n);
+	if (gain > 0x7F) {
+		gain = 0x7F;
 	}
+	wr(dev, REG_TONE1, subaudio_tone_word(hz, false));
+	wr(dev, REG_TONE_CTRL, (uint16_t)(TONE_ON | (uint16_t)gain << 8));
+	if (dev->tone_hz == 0) {
+		wr(dev, FD6818_REG_STATE, tx_tone_state(dev));	// straight from TX
+		dev->state = tx_tone_state(dev);
+		wr(dev, REG_AF, FD6818_AF_SIDETONE);
+	}
+	dev->tone_hz = hz;
+	dev->tone_gain = gain;
 }
 
-void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz)
+void fd6818_dtmf_start(fd6818_t *dev, uint16_t low_hz, uint16_t high_hz)
 {
-	if (hz != 0 && (hz + 5u) / 10u != dev->freq_10hz) {
-		fd6818_set_freq(dev, hz);	// leaves the chip idle, as the burst switch below expects
+	if (low_hz == 0) {
+		fd6818_tone_stop(dev);
+		return;
 	}
-	fd6818_dmr_burst(dev, tx, rx_bw);
+	wr(dev, REG_TONE_CTRL, DTMF_CTRL);
+	wr(dev, REG_TONE1, subaudio_tone_word(low_hz, true));
+	wr(dev, REG_TONE2, subaudio_tone_word(high_hz, true));
+	if (dev->tone_hz == 0) {
+		wr(dev, FD6818_REG_STATE, tx_tone_state(dev));
+		dev->state = tx_tone_state(dev);
+		wr(dev, REG_AF, FD6818_AF_SIDETONE);
+	}
+	dev->tone_hz = low_hz;
+	dev->tone_gain = 0;	// keying is for single tones only
+}
+
+void fd6818_tone_key(fd6818_t *dev, bool down)
+{
+	if (dev->tone_hz == 0) {
+		return;
+	}
+	wr(dev, REG_TONE_CTRL, down ? (uint16_t)(TONE_ON | (uint16_t)dev->tone_gain << 8) : 0x0000u);
+}
+
+void fd6818_tone_stop(fd6818_t *dev)
+{
+	if (dev->tone_hz == 0) {
+		return;
+	}
+	wr(dev, REG_TONE_CTRL, 0x0000);
+	wr(dev, REG_AF, FD6818_AF_MUTE);
+	uint16_t st = dev->mic_muted ? tx_tone_state(dev) : tx_state(dev);
+	wr(dev, FD6818_REG_STATE, st);
+	dev->state = st;
+	dev->tone_hz = 0;
+}
+
+// The tone state with no tone: the carrier stays, the microphone ADC is off. Kept for the end of a tone or the tail
+void fd6818_mic_off(fd6818_t *dev, bool off)
+{
+	// Outside the TX state the state write would key the transmitter
+	uint16_t s = dev->state;
+	if (s != tx_state(dev) && s != tx_tone_state(dev) && s != FD6818_STATE_TX && s != FD6818_STATE_TX_TONE) {
+		return;
+	}
+	dev->mic_muted = off;
+	if (dev->tone_hz != 0 || dev->tail_on) {
+		return;		// the tone stop or the tail end applies it
+	}
+	uint16_t st = off ? tx_tone_state(dev) : tx_state(dev);
+	wr(dev, REG_TONE_CTRL, 0x0000);
+	wr(dev, FD6818_REG_STATE, st);	// straight from TX, as a tone's start does
+	dev->state = st;
+}
+
+void fd6818_dmr_tx_prepare(fd6818_t *dev, uint8_t pa_gain)
+{
+	dev->tx_sub = false;
+	dev->pa_gain = pa_gain;
+}
+
+// TX and RX tune: the band word, in TX the PA gain, the frequency, then the state
+void fd6818_burst_tune(fd6818_t *dev, uint32_t hz, bool tx)
+{
+	bool own_af = dev->cfg != NULL && dev->cfg->af_dmr_tx != 0;
+	if (tx && own_af) {
+		wr(dev, REG_AF, dev->cfg->af_dmr_tx);
+	}
+	wr(dev, REG_BAND, band_word_of(cfg(dev), hz));
+	if (tx) {
+		wr(dev, REG_PA, pa_word(dev, dev->pa_gain));
+	}
+	write_freq(dev, hz);
+	if (!tx && own_af) {
+		wr(dev, REG_AF, af_dmr(dev));
+	}
+	fd6818_set_state(dev, tx ? tx_state(dev) : FD6818_STATE_RX);
+}
+
+// ---- LO ----
+
+void fd6818_init_lo(fd6818_t *dev)
+{
+	if (dev->role == FD6818_LO_7813) {
+		TABLE(dev, init_7813);
+	} else {
+		reset_and_table(dev, true);
+		offset_cal(dev);
+		wr(dev, REG_BW, 0x3028);
+		wr(dev, REG_AFC, AFC_DIGITAL);
+		wr(dev, REG_DEV, 0x0000);
+	}
+	// Both: no modulation, sub-audio off, AFC off, the full output level, GPIO3 and GPIO4 low
+	dev->r25 = rfbus_read(dev->bus, REG_GPIO_OUT);
+	wr(dev, REG_DEV, 0x0000);
+	wr(dev, REG_SUB, SUB_TX_NONE);
+	wr(dev, REG_AFC, AFC_DIGITAL);
+	wr(dev, REG_PA, fd6818_pa_word(LO_PA_LEVEL));
+	fd6818_gpio(dev, 3, false);
+	fd6818_gpio(dev, 4, false);
+	fd6818_set_state(dev, FD6818_STATE_IDLE);
+	dev->freq_10hz = 0;
+}
+
+void fd6818_lo_tune(fd6818_t *dev, uint32_t hz)
+{
+	if (dev->freq_10hz != hz / 10u) {
+		if (dev->role == FD6818_LO_7813) {
+			const uint16_t *s = sect_word[fd6818_7813_section(hz)];
+			TABLE(dev, tune_7813);
+			wr(dev, 0x3C, s[0]);
+			wr(dev, 0x3D, s[1]);
+			wr(dev, REG_DEV, s[2]);
+			wr(dev, REG_BAND, s[3]);
+			wr(dev, 0x2A, s[4]);
+			write_freq(dev, hz);
+			wr(dev, REG_DEV, 0x0000);
+		} else {
+			fd6818_tune(dev, hz);
+		}
+	}
+	fd6818_set_state(dev, FD6818_STATE_LO);
+}
+
+// TX: the LO idle, its frequency kept
+void fd6818_lo_off(fd6818_t *dev)
+{
+	fd6818_set_state(dev, FD6818_STATE_IDLE);
+}
+
+void fd6818_lo_resume(fd6818_t *dev)
+{
+	fd6818_set_state(dev, FD6818_STATE_LO);
 }

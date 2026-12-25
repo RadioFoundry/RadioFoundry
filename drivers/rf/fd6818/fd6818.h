@@ -1,342 +1,182 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// FD6818 single-chip VHF/UHF transceiver: chip driver, independent of the board
-// (docs/spec/hardware-dm32.md 8). No datasheet exists; register values are the ones the working firmware uses.
+// FD6818 in a superheterodyne: the main transceiver (receives at the IF, transmits on the channel) and the local
+// oscillator, an FD6818 or its 0x7813 sibling (docs/spec/hardware-db25d.md 4.8). Independent of the board.
 //
-// The chip has a three-wire serial port; the board gives the driver its register bus (rf/rfbus/rfbus.h, rfbus_3w_t),
-// whose frames run inside the board's critical section so that the modem interrupts (DMR per-burst RX/TX switching)
-// can use the same port.
+// The chip's own register map: the state at 0x03 and a page select at 0x7F, not the BK48xx map (bk48xx.h). Frequency
+// in 0x38 / 0x39 (10 Hz units) with a band word in 0x1A, sub-audio 0x07 / 0x08 / 0x51 / 0x52, AF output 0x47, tones
+// 0x70-0x72, RSSI 0x67 (docs/spec/rf-fd6818.md).
+//
+// The board passes the chip's register bus (rf/rfbus/rfbus.h).
 #ifndef FD6818_H
 #define FD6818_H
 
 #include <stdint.h>
 #include <stdbool.h>
 #include "rf/rfbus/rfbus.h"
-#include "config.h"
 
+#define FD6818_ID		0x6818u
+#define FD6818_ID_7813	0x7813u		// the sibling part: its own LO set; as a main chip, the FD6818 set
 
-typedef rfbus_regval_t fd6818_regval_t;
+#define FD6818_REG_STATE	0x03
+#define FD6818_REG_PAGE	0x7F		// 1 = page 1, for the registers a table marks so
 
-// Where squelch levels 1, 5 and 9 open on the noise reading (0x65 bits 7:0) under one receive filter width: each opens
-// on a reading under its value (fd6818_noise_dev). l1 0: none
+typedef enum { FD6818_MAIN, FD6818_LO, FD6818_LO_7813 } fd6818_role_t;
+typedef enum { FD6818_TONE_NONE, FD6818_TONE_CTCSS, FD6818_TONE_DCS, FD6818_TONE_DCS_INV } fd6818_tone_t;
+
+// A board's own set for the main transceiver, where its build of the chip's tables differs (fd6818_set_cfg). Any NULL
+// table, or no set at all, is the driver's own
 typedef struct {
-	uint8_t l1, l5, l9;
-} fd6818_sq_cal_t;
-// One row of a set-up's receive band table: from this frequency up, FM and DMR receive take this 0x13 word. The noise
-// reading reads lower at the weak-signal filter width (weak_rssi set) than at the normal one, so each has its own
-// calibration
-typedef struct {
-	uint16_t mhz;
-	uint16_t word;
-	fd6818_sq_cal_t weak, normal;
-} fd6818_rx_band_t;
-
-// What differs between the boards' chip set-ups: the register tables, the 0x30 sequences and the band words. The
-// default set is fd6818_variant_default; a board with other tables defines its own and passes it to
-// fd6818_attach_variant
-typedef struct {
-	const fd6818_regval_t *init;		// power-on table, the soft reset first
-	uint16_t init_n;
-	const fd6818_regval_t *post_init;	// after init: receiver parked, AF muted
-	uint16_t post_init_n;
-	const fd6818_regval_t *fm;		// Enter FM
-	uint16_t fm_n;
-	const fd6818_regval_t *dmr;		// Enter DMR; NULL where the board has no DMR set-up yet
-	uint16_t dmr_n;
-	const fd6818_regval_t *rx;		// from idle into RX, the last write sets 0x30
-	uint16_t rx_n;
-	const fd6818_regval_t *tx;		// from idle into TX
-	uint16_t tx_n;
-	const fd6818_regval_t *fm_tx_prepare;	// before the switch to TX, FM only
-	uint16_t fm_tx_prepare_n;
-	// DMR per-burst switch straight from the other state, no idle on the way and no bandwidth write; NULL = idle, then
-	// rx / tx (the default)
-	const fd6818_regval_t *burst_rx;
-	uint16_t burst_rx_n;
-	const fd6818_regval_t *burst_tx;
-	uint16_t burst_tx_n;
-	uint16_t bw_fm_25k, bw_fm_12k5, bw_dmr;	// 0x43 values
-	uint32_t park_10hz;			// where post_init leaves the synthesizer, 0 if it doesn't tune
-	// fd6818_rx_sleep's 0x37 words: asleep in FM, asleep in DMR, awake. 0 = the default's (0x1D11, 0x1D00, then
-	// 0x1F1F and 0x1F0F)
-	uint16_t sleep_fm, sleep_dmr, sleep_wake;
-	// Band words for a frequency in 10 Hz units: *r1a == 0 leaves 0x1A alone; false writes neither
-	bool (*band_words)(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40);
-	// fd6818_set_am's entry writes in order (0x47, 0x13, 0x4A at their AM words); NULL = the default's order. A board
-	// whose set-up B has no table has no AM worked out there
-	const fd6818_regval_t *am;
-	uint16_t am_n;
-	uint16_t r40_tx;			// FM transmit 0x40: this plus the band's calibration byte (fd6818_fm_tx_cal)
-	// Receive gain (0x13) and squelch calibration by frequency, rows rising, the first from 0; NULL = the tables' own
-	// word everywhere and fd6818_noise
-	const fd6818_rx_band_t *rx_band;
-	uint8_t rx_band_n;
-	// Receive in a P25 or NXDN session (fd6818_set_air): 0x43 for P25 Phase 1 (C4FM) and for the others, 0 = bw_dmr,
-	// and the words that replace the DMR table's while it lasts (FD6818_AIR_WORDS at most, not 0x30 or 0x43)
-	uint16_t bw_c4fm, bw_air;
-	const fd6818_regval_t *air;
-	uint8_t air_n;
-} fd6818_variant_t;
-
-extern const fd6818_variant_t fd6818_variant_default;
-// Set-up B (fd6818_setup_b.c), for the parts whose synthesizer doesn't lock on the default, with two sets of DMR
-// receive words
-extern const fd6818_variant_t fd6818_variant_b;
-extern const fd6818_variant_t fd6818_variant_b_dmr6943;
-// Set-up B with DMR 0x48 = B2F8 (a lower AF level) and the air band entry of the radio that needs it (fd6818_setup_b.c)
-extern const fd6818_variant_t fd6818_variant_b_dmr_b2f8;
-
-// The AM receiver's gain loop (fd6818_am_status): an index into the 0x13 gain table, the hold before the gain goes up
-// again, and the last 0x67 reading
-typedef struct {
-	uint8_t idx;
-	uint8_t hold;
-	uint16_t prev;
-} fd6818_agc_t;
-
-// What the modem receives in DMR mode: DMR, or a P25 or NXDN session on the same set-up
-typedef enum { FD6818_AIR_OFF, FD6818_AIR_C4FM, FD6818_AIR_OTHER } fd6818_air_t;
-#define FD6818_AIR_WORDS	5u
+	const rfbus_regval_t *page0, *page1, *agc;	// the power-on tables and the AGC gain set
+	uint8_t page0_n, page1_n, agc_n;
+	const rfbus_regval_t *after;	// written after the tables, before the offset calibration
+	uint8_t after_n;
+	uint32_t park_hz;		// where the offset calibration runs
+	// Band edges in MHz (a frequency belongs to the first edge at or above it), the 0x1A word and the 0x40 high byte
+	// of each band
+	const uint16_t *band_edge, *band_word;
+	const uint8_t *dev_high;
+	uint8_t bands;
+	uint16_t tx_state, tx_tone_state;	// 0x03 for FM TX and for TX with a tone
+	// Added to a page-1 register's address after the page select: 0x80 where the bus maps page 1 above 0x7F
+	uint8_t page1_or;
+	// The analog mode's own words (fd6818_analog_mode), page selects inline: written in place of the driver's AFC,
+	// DC, audio filter and microphone words. NULL: the driver's
+	const rfbus_regval_t *analog;
+	uint8_t analog_n;
+	uint16_t bw_word[2];	// 0x43 at 12.5 and 25 kHz, nothing else written; 0: the driver's words
+	uint16_t tx_dev;	// 0x40 in an FM transmission, sub-audio or not; 0: by band (dev_high)
+	bool pa_both;		// 0x28 takes the PA gain (0..7) in both 3-bit fields, else fd6818_pa_word()
+	// The digital mode's words (fd6818_dmr_mode), page selects inline: written in place of the driver's digital
+	// set, after the sub-audio off. NULL: the driver's
+	const rfbus_regval_t *digital;
+	uint8_t digital_n;
+	uint16_t af_dmr;	// 0x47 in digital receive; 0: FD6818_AF_DMR
+	uint16_t af_dmr_tx;	// 0x47 written ahead of a burst's TX tune (fd6818_burst_tune); 0: none
+} fd6818_cfg_t;
 
 typedef struct {
 	rfbus_t *bus;
-	const fd6818_variant_t *variant;
-	uint32_t freq_10hz;	// last frequency written, 10 Hz units (0 = none)
-	uint16_t bw_reg;	// last 0x43 value
-	uint16_t state;		// last 0x30 value
-	uint16_t r24;		// 0x24 as it was before FM transmit cleared it, written back at the next RX state
-	bool r24_held;		// 0x24 is cleared and r24 holds the receive word
-#if CONFIG_AIR
-	uint8_t air;		// fd6818_air_t in force
-	uint16_t air_saved[FD6818_AIR_WORDS];	// the variant's air words' registers before it
-#endif
-#if CONFIG_AM_RX
-	bool am;		// the AM set-up is on (fd6818_set_am)
-	uint8_t am_noise_off;	// fd6818_am_noise's offset, from the variant's 0x4F
-	uint16_t r13, r4a;	// 0x13 and 0x4A as they were before AM, written back when AM ends
-	fd6818_agc_t agc;
-#endif
+	const fd6818_cfg_t *cfg;	// NULL: the driver's own tables
+	bool page1;			// the last page select was page 1
+	fd6818_role_t role;
+	uint32_t freq_10hz;	// last frequency written (0 = none)
+	uint16_t state;		// last 0x03 value
+	uint16_t r25;		// the GPIO output register as last written
+	uint8_t gpio_sel;	// pins whose output select was written since the reset (fd6818_gpio makes the rest plain)
+	uint16_t r7e;		// main: 0x7E after the init, the base of the digital value
+	uint16_t r53;		// main: the analog audio gain word (the volume)
+	uint16_t tone_hz;	// TX tone running, 0 = the microphone is live
+	uint8_t tone_gain;
+	uint8_t pa_gain;	// 0x28 level for the next transmission
+	bool wide;		// analog bandwidth, kept across the digital mode
+	bool digital;		// the DMR set is in effect
+	bool tx_sub, tail_on;	// the transmission sends sub-audio; its tail is on
+	bool mic_muted;		// fd6818_mic_off(true) holds for this transmission: a tone's stop or the tail's end keeps it
+	bool rx_inverted;	// set by the board: a high-side LO turns the IF spectrum over, so DCS arrives inverted
+	fd6818_tone_t rx_type;	// the receive sub-audio fd6818_set_rx_tone last set, as the board passed it
+	uint16_t rx_value;
 } fd6818_t;
 
-// Registers with a known meaning
-#define FD6818_REG_CTCSS_FREQ	0x07
-#define FD6818_REG_DCS_CODE	0x08	// DCS word, low then high 12 bits (bit 15 marks the high half)
-#define FD6818_REG_CSS_STATUS	0x0C	// b10 CTCSS, b14 DCS normal, b15 DCS inverted detected; b9 synthesizer locked
-#define FD6818_CSS_PLL_LOCK	0x0200u
-#define FD6818_CSS_WEAK		0x0080u	// weak_rssi: the receive filter is at its weak-signal width (0x43 bits 11:9)
-#define FD6818_REG_BAND_A	0x1A
-#define FD6818_REG_STATE	0x30
-// Receiver gain: the variant sets it in FM and DMR; in AM the gain loop uses its table (fd6818_am_status).
-#define FD6818_REG_GAIN		0x13
-#define FD6818_REG_POWER	0x37	// block enables: 0x1F0F receive, 0x1D11 / 0x1D00 receiver asleep (FM / DMR)
-#define FD6818_REG_FREQ_LO	0x38	// 10 Hz units, low 16 bits
-#define FD6818_REG_FREQ_HI	0x39
-#define FD6818_REG_DEC_IN	0x24	// the chip's tone decoders' input selects; 0 while transmitting FM, back at RX
-#define FD6818_REG_BAND_B	0x40
-#define FD6818_REG_BANDWIDTH	0x43
-#define FD6818_REG_AF		0x47	// AF output: 0x6042 = muted in FM, FD6818_AF_FM / FD6818_AF_AM below
-#define FD6818_REG_VOLUME	0x48
-#define FD6818_REG_AM_4A	0x4A	// FD6818_AM_4A in AM, else the variant's init word (if any); meaning not known
-#define FD6818_REG_AFC		0x73
-#define FD6818_AFC_OFF		0x0010u	// 0x73 bit 4: the AFC off
-#define FD6818_REG_SQ_NOISE	0x4F	// squelch noise thresholds: noise_sq_th_out 14:8, noise_sq_th_in 6:0 (guide, squelch)
-#define FD6818_REG_TX_AUDIO	0x50	// TX audio: b15 mute, b9:0 the limit (fd6818_tx_audio)
-#define FD6818_REG_SUBAUDIO	0x51
-#define FD6818_REG_CSS_THRESH	0x52
-#define FD6818_REG_NOISE	0x65
-#define FD6818_REG_RSSI		0x67
-#define FD6818_REG_GLITCH	0x6A	// glitch count, low byte (fd6818_sql_carrier)
-#define FD6818_REG_TONE1	0x71
-
-// 0x30 states: always through idle between RX and TX (8.3). RX and TX are requests to fd6818_set_state: the variant's
-// sequence ends in these words but may write more before them. dev->state holds the last word written
+// 0x03 values. Every change goes through idle
 #define FD6818_STATE_IDLE	0x0000u
-#define FD6818_STATE_RX		0xBFF1u
-#define FD6818_STATE_TX		0xC1FEu
-// The default 0x43 bandwidths; fd6818_variant_t holds each board's
-#define FD6818_BW_FM_25K	0x3028u
-#define FD6818_BW_FM_12K5	0x4008u
-#define FD6818_BW_DMR		0x4048u
-// AM: the narrowest receive filter (firlpf_bw 14:12 = 0, about 1.7 kHz; weak-signal bandwidth 0; narrow, bit 5 = 0)
-#define FD6818_BW_AM		0x0048u
+#define FD6818_STATE_RX	0xBFF1u
+#define FD6818_STATE_TX	0xC3FEu
+#define FD6818_STATE_TX_TONE	0xC3FAu		// TX with the microphone ADC off, for a tone
+#define FD6818_STATE_LO	0xC1FAu		// an LO's synthesizer output: PLL and PA driver, no audio
 
-// 0x47 AF output words. Bits 11:8 pick the demodulator whose audio the output carries, as on the BK4819 class of chips
-// (docs/spec/airband-and-broadcast.md 3.3): type 1 is FM, type 7 is AM. FD6818_AF_FM is the word the FM and DMR tables
-// write (checked on the radio). FD6818_AF_AM is the radio's own air band word (hardware-dm32.md 8.7)
-#define FD6818_AF_FM		0x0140u
-#define FD6818_AF_AM		0x6740u
-#define FD6818_AF_TYPE		0x0F00u	// bits 11:8; 0 = no demodulator on the output (muted)
-// The rest of the radio's own AM set-up (hardware-dm32.md 8.7): 0x13 at full gain (the top of the gain loop's table)
-// and 0x4A
-#define FD6818_GAIN_AM_FULL	0x03FFu
-#define FD6818_AM_4A		0x5450u
+// 0x47 AF output: bits 11:8 pick the source
+#define FD6818_AF_MUTE	0x7040u
+#define FD6818_AF_RX		0x7140u
+#define FD6818_AF_ALARM	0x7540u
+#define FD6818_AF_SIDETONE	0x7840u
+#define FD6818_AF_DMR		0x6140u		// RX audio in the digital mode, for the modem
 
-typedef enum { FD6818_MODE_FM, FD6818_MODE_DMR } fd6818_mode_t;
-typedef enum { FD6818_TONE_NONE, FD6818_TONE_CTCSS, FD6818_TONE_DCS, FD6818_TONE_DCS_INV } fd6818_tone_t;
+// The main chip's GPIO outputs, set by fd6818_init_main: GPIO0 the sub-audio compare result (high = the tone or code
+// set by fd6818_set_rx_tone is heard; read it through fd6818_rx_tone_gate), GPIO6 the chip's squelch (high = open)
+#define FD6818_GPIO_CSS	0
+#define FD6818_GPIO_SQ	6
 
 // --- Pure helpers ---
 
-// Band select words (0x1A, 0x40) for a frequency in 10 Hz units; false below 16 MHz (nothing is written then)
-bool fd6818_band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40);
-// CTCSS frequency register: subaudio_ctcss_word(), rounded (the old port truncated the tone to whole tens of Hz first,
-// hardware-dm32.md 16 #3)
-// Whether a 0x0C reading shows the tone the receiver was set up for (none: always true)
-bool fd6818_tone_found(uint16_t r0c, fd6818_tone_t type);
-// RSSI raw value from reg 0x67 (bits 8:0, halved: 1 dB steps)
-static inline uint16_t fd6818_rssi_raw(uint16_t r67) { return (uint16_t)((r67 & 0x1FFu) >> 1); }
-// RSSI in dBm: reg 0x67 bits 8:0 / 2 - 160 (programming guide, squelch section; reg 0x2C's external LNA gain is
-// already taken off by the chip)
-static inline int16_t fd6818_rssi_dbm(uint16_t r67) { return (int16_t)((int16_t)fd6818_rssi_raw(r67) - 160); }
-// A board corrects it by frequency (rf/rssi_cal): the guide's formula reads 20-40 dB high behind a radio's front end
-// Noise for the core's squelch (hal_radio_t status, larger = more noise): reg 0x65 bits 7:0 plus an offset. Without a
-// signal the raw value reads 43-63 (UHF 43-51 on most channels, VHF and 420 MHz 57-63), and a strong carrier reads 8
-// (on the SDR bench). The core's levels open below 64 (loosest) down to 40 (tightest), so the raw floor
-// sits inside that range and every level opens on noise. The offset lifts the floor above 64 and keeps a strong
-// carrier at 33
-#define FD6818_NOISE_OFFSET	25u
-// Reg 0x65 bits 7:0 plus offset, capped at 255 (FM and AM differ only in the offset)
-static inline uint8_t fd6818_noise_plus(uint16_t r65, uint8_t offset)
-{
-	uint16_t n = (uint16_t)((r65 & 0xFFu) + offset);
-	return n > 255u ? 255u : (uint8_t)n;
-}
-static inline uint8_t fd6818_noise(uint16_t r65) { return fd6818_noise_plus(r65, FD6818_NOISE_OFFSET); }
-// The core's level 1, 5 and 9 lines (radio_squelch.h). A band with a squelch calibration maps the raw reading so its
-// l1, l5 and l9 values land on those lines, straight between them and on past the ends, rounded down: a level opens
-// exactly on a reading under the straight line, so no rounding merges two levels
-#define FD6818_NOISE_L1		64
-#define FD6818_NOISE_L5		52
-#define FD6818_NOISE_L9		40
-// The noise for the core's squelch at the tuned frequency, from 0x65 and 0x0C: the band's calibration for the filter
-// width in use in FM and DMR receive, fd6818_noise where there is none and in AM
-uint8_t fd6818_noise_dev(const fd6818_t *dev, uint16_t r65, uint16_t r0c);
-// The mapping itself, for a calibration with l1 > l5 > l9
-uint8_t fd6818_noise_map(fd6818_sq_cal_t cal, uint8_t raw);
-// The chip's own carrier limits for a squelch that opens on signal strength: the glitch count (0x6A low byte) at most
-// 140 on a 12.5 kHz or digital channel, 120 on a 25 kHz one, and the noise (0x65 low byte) at most
-// 82.5 - 0.38 x the RSSI raw value (0x67 bits 8:0), capped at 45 and floored at 41 (narrow) or 39 (wide). False: no
-// carrier, however strong the signal (docs/spec/hardware-db25d.md, squelch)
-bool fd6818_sql_carrier(uint16_t r65, uint16_t r6a, uint16_t r67, bool wide);
+// Band word (0x1A) for a frequency: by the chip's band edges in MHz
+uint16_t fd6818_band_word(uint32_t hz);
+// 0x40 deviation word for a transmission on hz, with or without sub-audio
+uint16_t fd6818_tx_dev(uint32_t hz, bool subaudio);
+// 0x28 PA gain word for a calibration value 0..15
+uint16_t fd6818_pa_word(uint8_t v);
+// Page-1 0x17 microphone gain word for a level 0..63
+uint16_t fd6818_mic_word(uint8_t v);
+// 0x53 audio gain word for a volume 0..15, quietest to loudest (0: the lowest gain)
+uint16_t fd6818_volume_word(uint8_t v);
+// CTCSS and tone words: subaudio_ctcss_word() (truncated) and subaudio_tone_word()
+// (truncated for a tone, rounded for DTMF)
 
-// --- Register access (one frame each, inside the critical section) ---
+// The 0x7813 LO's VCO section (0..8) for an LO frequency
+uint8_t fd6818_7813_section(uint32_t hz);
 
-void fd6818_attach(fd6818_t *dev, rfbus_t *bus);	// the default variant
-void fd6818_attach_variant(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *variant);
-void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val);
-uint16_t fd6818_read(fd6818_t *dev, uint8_t reg);
-// The debug link's CHIP_REG (board_t.chip_reg) for a board whose chip 0 is this FD6818: page 0, registers 0x00-0x7F.
-// Straight on the bus: the driver's copies of the state and bandwidth words don't follow a write, and its next set-up
-// overwrites it. False: another chip or page, out of range, or not attached yet
-bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
+// --- Main transceiver ---
 
-// --- Sequences ---
-
-// Power-on table, then the post-init writes (receiver at 144.000 MHz, AF muted). Task level
-void fd6818_init(fd6818_t *dev);
-// The FM or DMR register set (8.2 "Enter FM" / "Enter DMR"). Leaves the chip in RX. DMR also turns the sub-audio
-// off (fd6818_set_rx_tone NONE)
-void fd6818_set_mode(fd6818_t *dev, fd6818_mode_t mode);
-// Mute (0x30 = idle), band select, frequency (8.3 order). The state stays idle: set_state next
-void fd6818_set_freq(fd6818_t *dev, uint32_t hz);
-void fd6818_set_bandwidth(fd6818_t *dev, uint16_t bw_reg);
-// The variant's receive words for a session (after fd6818_set_mode(DMR)), or the DMR table's back. The caller writes
-// 0x43 (fd6818_dmr_bw). fd6818_set_mode ends it first
-void fd6818_set_air(fd6818_t *dev, fd6818_air_t air);
-// 0x43 for DMR mode receive with the session in force. Transmit keeps the variant's bw_dmr
-uint16_t fd6818_dmr_bw(const fd6818_t *dev);
-// The variant's receive gain word at hz (10 Hz units); false where it has no table. A pure function of the two
-bool fd6818_rx_gain_word(const fd6818_variant_t *v, uint32_t freq_10hz, uint16_t *word);
-// The variant's band row at hz (10 Hz units); NULL where it has no table
-const fd6818_rx_band_t *fd6818_rx_band(const fd6818_variant_t *v, uint32_t freq_10hz);
+void fd6818_attach(fd6818_t *dev, rfbus_t *bus, fd6818_role_t role);
+// The board's set (main transceiver only), after attach and before init
+void fd6818_set_cfg(fd6818_t *dev, const fd6818_cfg_t *cfg);
+// Power-on table, offset calibration, the GPIO set-up; ends idle. Task level
+void fd6818_init_main(fd6818_t *dev);
+// The analog mode set (also the end of DMR) and the digital one (DMR receive, the modem drives the modulation).
+// Both leave the chip idle; the caller tunes and sets the state
+void fd6818_analog_mode(fd6818_t *dev);
+void fd6818_dmr_mode(fd6818_t *dev);
 void fd6818_set_state(fd6818_t *dev, uint16_t state);
-// Polls 0x0C bit 9 for up to timeout_ms after a tune; true once the synthesizer is locked (FD6818_LOCK_READS reads
-// in a row, 1 ms apart)
-#define FD6818_LOCK_READS	3u
-bool fd6818_pll_locked(fd6818_t *dev, uint32_t timeout_ms);
-// Which of n set-ups (variants) the RF section takes: each attached in turn, tuned to hz in RX, the first whose
-// synthesizer locks within timeout_ms. A later one can also lock a section an earlier one is right for, so when one
-// after the first locks, the earlier ones are tried again with FD6818_DETECT_RETRY times the wait. Returns the index,
-// the chip left on that set-up in RX; n when none locks, the chip left on v[0] in FM receive
-#define FD6818_DETECT_RETRY	3u
-uint8_t fd6818_detect(fd6818_t *dev, rfbus_t *bus, const fd6818_variant_t *const *v, uint8_t n, uint32_t hz,
-		      uint32_t timeout_ms);
-// Analog TX preparation writes before switching to TX (the variant's table, then 0x24 = 0; FM only). The next
-// fd6818_set_state(RX) puts 0x24 back, so the receive tone detector hears the demodulated audio again
-void fd6818_fm_tx_prepare(fd6818_t *dev);
-// FM transmit 0x40: the variant's r40_tx plus the band's calibration byte, after fd6818_fm_tx_prepare
-void fd6818_fm_tx_cal(fd6818_t *dev, uint8_t cal);
-// 0x50 TX audio: unmuted after each switch to TX (FM and every DMR burst), muted when the transmission ends
-void fd6818_tx_audio(fd6818_t *dev, bool on);
-// TX CTCSS from the FD6818 (hz_x10 = 0: sub-audio off)
-void fd6818_set_tx_ctcss(fd6818_t *dev, uint16_t hz_x10);
-// Sub-audio detect for receive: CTCSS (value = Hz x 10), DCS normal or inverted (value = the 9-bit code), or off.
-// The chip detects on its own demodulated audio; the result is polled from 0x0C (fd6818_rx_tone_ok). Bit 15 of 0x51
-// also turns the chip's sub-audio transmitter on, so a radio that makes its tones elsewhere sets NONE before TX
+// Band word and frequency; the state is left as it is
+void fd6818_tune(fd6818_t *dev, uint32_t hz);
+void fd6818_set_bandwidth(fd6818_t *dev, bool wide);
+void fd6818_set_af(fd6818_t *dev, uint16_t af);
+// Volume 0..15 (analog only; the digital mode has its own gain)
+void fd6818_set_af_gain(fd6818_t *dev, uint8_t gain);
 void fd6818_set_rx_tone(fd6818_t *dev, fd6818_tone_t type, uint16_t value);
-bool fd6818_rx_tone_ok(fd6818_t *dev, fd6818_tone_t type);
-#if CONFIG_AM_RX
-// The air band AM set-up (true) or back to FM (false), the radio's own sequence (hardware-dm32.md 8.7). On: 0x47 to
-// the AM output, 0x13 to full gain, 0x4A to its AM word (in the variant's am order) and the gain loop reset. The caller
-// tunes as for FM receive with FD6818_BW_AM in 0x43, calls this on every FM-mode tune (am false outside the air band),
-// and fd6818_am_status on each status reading. Leaving AM restores 0x47 (FM output) and the saved 0x13 and 0x4A.
-// Outside AM it writes nothing. fd6818_set_mode ends AM first
-void fd6818_set_am(fd6818_t *dev, bool am);
-// In AM, one status reading (0x65, 0x67): rssi_dbm gets the gain the loop took off added back, noise the AM squelch
-// value (fd6818_am_noise), and the gain loop takes its step (writing 0x13 when the gain changes). Outside AM it changes
-// nothing and returns false
-bool fd6818_am_status(fd6818_t *dev, uint16_t r65, uint16_t r67, int16_t *rssi_dbm, uint8_t *noise);
-#endif
-// FM receive's AF output off (bits 11:8 cleared) or back on (FD6818_AF_FM, or FD6818_AF_AM in AM), for a board that
-// keeps it muted while the speaker isn't playing receive audio. Not for DMR, whose tables write their own 0x47
-void fd6818_af_mute(fd6818_t *dev, bool mute);
-static inline bool fd6818_am_on(const fd6818_t *dev)
-{
-#if CONFIG_AM_RX
-	return dev->am;
-#else
-	(void)dev;
-	return false;
-#endif
-}
+// The receive tone gate, from the board's reads of the squelch (sq) and compare (css) lines, high = open / heard. The
+// compare holds a match after the carrier and through the next one, whatever its tone, until the sub-audio set is
+// written again. So a match counts only with the squelch open, and one held with the squelch closed is cleared by
+// writing the set again, when may_clear: only in analog receive, as 0x51 holds the TX sub-audio while keyed and
+// nothing in DMR. True when no receive tone is set
+bool fd6818_rx_tone_gate(fd6818_t *dev, bool sq, bool css, bool may_clear);
+// FM TX words while still receiving: deviation, sub-audio, PA gain
+void fd6818_tx_prepare(fd6818_t *dev, fd6818_tone_t type, uint16_t value, uint32_t hz, uint8_t pa_gain);
+// Tune to hz and enter TX
+void fd6818_tx_tune(fd6818_t *dev, uint32_t hz);
+// Tones, tail and sub-audio off, back to RX (still on the TX frequency)
+void fd6818_tx_end(fd6818_t *dev);
+// Turn-off tail on (false and nothing written when the transmission sends no sub-audio) or off (true). The tail is
+// the second tone slot: 55 Hz after CTCSS, 134.4 Hz after DCS
+bool fd6818_tx_tail(fd6818_t *dev, bool on);
+void fd6818_tone_start(fd6818_t *dev, uint16_t hz, uint8_t gain);	// hz 0 = stop
+void fd6818_tone_key(fd6818_t *dev, bool down);
+void fd6818_tone_stop(fd6818_t *dev);
+void fd6818_dtmf_start(fd6818_t *dev, uint16_t low_hz, uint16_t high_hz);	// low 0 = stop
+// In FM TX: the microphone off (the tone state with no tone, the carrier kept) or back on. For a modulation the board
+// puts on the reference instead (APRS tones through the modem). While a tone or the tail runs it is kept for their end:
+// the tone stop and the tail end go to the state it asks for. Nothing outside the TX state; the next transmission starts
+// with the microphone on
+void fd6818_mic_off(fd6818_t *dev, bool off);
+// DMR TX: the PA gain for the bursts, then the per-burst tune (TX on hz, or back to receive at hz). With the board's
+// af_dmr_tx, TX writes it first; receive writes the digital AF word before the state
+void fd6818_dmr_tx_prepare(fd6818_t *dev, uint8_t pa_gain);
+void fd6818_burst_tune(fd6818_t *dev, uint32_t hz, bool tx);
 
-// --- AM gain loop and squelch (pure) ---
+// --- LO (FD6818 or 0x7813) ---
 
-// The gain loop keeps a signal's 0x67 reading just under FD6818_AGC_TARGET: a reading (averaged with the one before)
-// 1 to 9 dB above it takes the gain down one entry; 10 dB or more takes it down at once by the excess less 8 dB. A
-// reading 6 dB or more below it raises the gain one entry per reading once FD6818_AGC_HOLD readings have passed since
-// the last cut or the last reading 6 dB under or above. A steady station settles 0-7 dB under the target (0x67
-// 129-143); without the one-entry cut it sat 3-8 dB over, overdriving the AM demodulator (hardware-dm32.md 8.7).
-// An empty channel reads up to about 8 dB over the target at full gain, so noise takes a few dB off; the squelch
-// doesn't use 0x67 (fd6818_am_noise)
-#define FD6818_AGC_TARGET	142u
-#define FD6818_AGC_HOLD		30u
-void fd6818_agc_reset(fd6818_agc_t *a);
-bool fd6818_agc_step(fd6818_agc_t *a, uint16_t r67);	// true: the 0x13 word changed
-uint16_t fd6818_agc_word(const fd6818_agc_t *a);	// 0x13
-uint8_t fd6818_agc_atten_db(const fd6818_agc_t *a);	// gain taken off, dB (0 = full gain)
-// The core's squelch value in AM (radio_status_t.noise): the chip's noise indicator, as in FM, with its own offset. The
-// chip's squelch is two thresholds (programming guide, squelch section): RSSI 0x67 over 0x78 and noise_sq (0x65 bits
-// 7:0, 1 dB/step) under noise_sq_th_in (0x4F bits 6:0). In AM the gain loop holds 0x67 near its target with or without
-// a signal, so the RSSI half passes on noise and only noise_sq tells a carrier from an empty channel (59-72 without a
-// signal on the bench, lower as a carrier rises). The offset puts the core's level 1 (opens below
-// FD6818_SQL_OPEN_L1) at the chip's own noise_sq_th_in, as the board's tables set 0x4F; each level is 3 dB more
-#define FD6818_SQL_OPEN_L1	64u	// the core's level 1 (radio_sm.h RADIO_SQL_OPEN_L1)
-static inline uint8_t fd6818_am_noise_offset(uint16_t r4f)
-{
-	uint8_t th = (uint8_t)(r4f & 0x7Fu);
-	return th < FD6818_SQL_OPEN_L1 ? (uint8_t)(FD6818_SQL_OPEN_L1 - th) : 0u;
-}
-static inline uint8_t fd6818_am_noise(uint16_t r65, uint8_t offset) { return fd6818_noise_plus(r65, offset); }
-// Receiver power saving (8.8, the radio's own sequence): sleep = idle, then 0x37 to its low-power word (FM 0x1D11,
-// DMR 0x1D00); wake = 0x37 back to the receive word (0x1F1F, then 0x1F0F) with the state still idle: the caller
-// retunes and sets the RX state next (fd6818_set_freq, fd6818_set_state)
-void fd6818_rx_sleep(fd6818_t *dev, bool sleep, fd6818_mode_t mode);
-// From an interrupt: idle then TX, or idle then RX with the bandwidth (DMR per-burst switching, 8.5); a variant with
-// burst tables writes only those
-void fd6818_dmr_burst(fd6818_t *dev, bool tx, uint16_t rx_bw);
-// The same switch for a split channel (RX and TX frequencies differ, a repeater or duplex hotspot): the synthesizer is
-// retuned to hz first, so the receiver listens on the RX frequency between bursts and a burst goes out on the TX
-// frequency. hz already tuned (simplex): no extra frames
-void fd6818_dmr_burst_at(fd6818_t *dev, bool tx, uint16_t rx_bw, uint32_t hz);
+// Power-on table, output level and GPIO set-up; ends off
+void fd6818_init_lo(fd6818_t *dev);
+// Tune (only when the frequency changed) and run the synthesizer
+void fd6818_lo_tune(fd6818_t *dev, uint32_t hz);
+void fd6818_lo_off(fd6818_t *dev);
+void fd6818_lo_resume(fd6818_t *dev);
+
+// Either role: a GPIO pin (0..7) as an output, high or low
+void fd6818_gpio(fd6818_t *dev, uint8_t pin, bool high);
+
+// The debug link's CHIP_REG (board_t.chip_reg) for a board whose chip 0 is this FD6818: pages 0 and 1, registers
+// 0x00-0x7F, page 1 through the page select and back to page 0
+bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 
 #endif

@@ -5,6 +5,9 @@
 // at start-up; nothing is ever written back.
 #include <string.h>
 #include "rt10.h"
+#if RFOUNDRY_RF_BK4829
+#include "rt10_bk4829.h"
+#endif
 
 #define CAL_SECTOR		0x1FF000u
 #define OFF_TX_CENTER		0x1A9u		// TCXO center byte (the modem's SIG_CENTER)
@@ -17,13 +20,39 @@
 #define OFF_ON_HIGH		0x5D3u		// key-up delay / 10 us, RX supply off to TX state
 #define OFF_ON_LOW		0x5F1u
 #define OFF_OFF			0x600u		// key-down delay / 10 us, before the ramp down
+// BK4829 words (hardware-rt10.md 7.4). Where two tables, the first is for 25 kHz channels, the second for 12.5 kHz
+#define OFF_BK_AF_25K		0x212u		// FM receive 0x48 level nibble (one byte, no step)
+#define OFF_BK_AF_12K5		0x213u
+#define OFF_BK_CTCSS		0x478u		// 0x51 CTCSS level, 10 bytes per step; the step's first
+#define OFF_BK_CTCSS_STRIDE	10u
+#define OFF_BK_DCS		0x50Eu		// 0x51 DCS level
+#define OFF_BK_DEV_25K		0x577u		// FM transmit 0x40 low byte
+#define OFF_BK_DEV_12K5		0x586u
+#define OFF_BK_MIC_25K		0x595u		// FM transmit 0x7D low 6 bits
+#define OFF_BK_MIC_12K5		0x5A4u
+#define OFF_BK_NOISE		0x612u		// 0x28 noise gate level, 0x0A-0xFA
+#define BK_NOISE_MIN		0x0Au
+#define BK_NOISE_MAX		0xFAu
 
 #define PA_GAIN_MAX		7u
 
-enum { T_DAC_HIGH, T_DAC_LOW, T_PA_HIGH, T_PA_LOW, T_ON_HIGH, T_ON_LOW, T_OFF, T_COUNT };
+enum {
+	T_DAC_HIGH, T_DAC_LOW, T_PA_HIGH, T_PA_LOW, T_ON_HIGH, T_ON_LOW, T_OFF,
+#if RFOUNDRY_RF_BK4829
+	T_BK_DCS, T_BK_DEV_25K, T_BK_DEV_12K5, T_BK_MIC_25K, T_BK_MIC_12K5,
+#endif
+	T_COUNT
+};
 static const uint16_t table_off[T_COUNT] = {
 	OFF_DAC_HIGH, OFF_DAC_LOW, OFF_PA_HIGH, OFF_PA_LOW, OFF_ON_HIGH, OFF_ON_LOW, OFF_OFF,
+#if RFOUNDRY_RF_BK4829
+	OFF_BK_DCS, OFF_BK_DEV_25K, OFF_BK_DEV_12K5, OFF_BK_MIC_25K, OFF_BK_MIC_12K5,
+#endif
 };
+#if RFOUNDRY_RF_BK4829
+static uint8_t bk_ctcss[RT10_CAL_STEPS];
+static uint8_t bk_af[2], bk_noise;	// bk_af: 25 kHz, 12.5 kHz
+#endif
 
 static uint8_t tables[T_COUNT][RT10_CAL_STEPS];
 static uint8_t mod[RT10_CAL_STEPS];
@@ -46,6 +75,17 @@ bool rt10_cal_load(rt10_cal_read_fn read)
 			return false;
 		}
 	}
+#if RFOUNDRY_RF_BK4829
+	for (unsigned i = 0; i < RT10_CAL_STEPS; i++) {
+		if (!read(CAL_SECTOR + OFF_BK_CTCSS + OFF_BK_CTCSS_STRIDE * i, &bk_ctcss[i], 1)) {
+			return false;
+		}
+	}
+	if (!read(CAL_SECTOR + OFF_BK_AF_25K, &bk_af[0], 1) || !read(CAL_SECTOR + OFF_BK_AF_12K5, &bk_af[1], 1) ||
+	    !read(CAL_SECTOR + OFF_BK_NOISE, &bk_noise, 1)) {
+		return false;
+	}
+#endif
 	// An erased sector (or another radio's layout) has no base in the band
 	valid = base != 0xFFu && base >= RT10_CAL_BASE_MIN && base <= RT10_CAL_BASE_MAX;
 	return valid;
@@ -95,3 +135,23 @@ uint8_t rt10_cal_mod(uint32_t hz)
 	uint8_t m = valid ? mod[rt10_cal_step(hz)] : 0xFFu;
 	return m == 0xFFu ? 0 : m;
 }
+
+#if RFOUNDRY_RF_BK4829
+// A byte the factory didn't fill (0xFF) or no calibration: def
+static uint8_t bk_byte(uint8_t v, uint8_t def)
+{
+	return valid && v != 0xFFu ? v : def;
+}
+
+void rt10_cal_bk4829(uint32_t hz, bool wide, rt10_bk_cal_t *c)
+{
+	unsigned s = rt10_cal_step(hz);
+	c->dev = bk_byte(tables[wide ? T_BK_DEV_25K : T_BK_DEV_12K5][s], RT10_BK_CAL_NONE);
+	c->mic = bk_byte(tables[wide ? T_BK_MIC_25K : T_BK_MIC_12K5][s], 0) & 0x3Fu;
+	c->ctcss = bk_byte(bk_ctcss[s], RT10_BK_CAL_NONE);
+	c->dcs = bk_byte(tables[T_BK_DCS][s], RT10_BK_CAL_NONE);
+	c->af = bk_byte(bk_af[wide ? 0 : 1], RT10_BK_AF_DEFAULT) & 0x0Fu;
+	uint8_t n = bk_byte(bk_noise, RT10_BK_NOISE_DEFAULT);
+	c->noise = n >= BK_NOISE_MIN && n <= BK_NOISE_MAX ? n : RT10_BK_NOISE_DEFAULT;
+}
+#endif

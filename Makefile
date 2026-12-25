@@ -103,6 +103,11 @@ MCU_DEFS += $(OPTION_DEFS)
 # Hardware options (hal/hal_hwopt.h): a board that has some says BOARD_HWOPTS := y in its board.mk. The others build
 # none of the code that lists, asks for and stores them
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
+# The RF chips a board drives, named by their register 0x00 ID (BOARD_RF_CHIPS in its board.mk, rf/bk48xx/bk48xx_id.h):
+# RFOUNDRY_RF_<PART> is 1 for each one listed. Another ID leaves the board without transmit
+RF_CHIP_PARTS := bk4819 bk4829 fd6818
+$(foreach c,$(BOARD_RF_CHIPS),$(if $(filter $(c),$(RF_CHIP_PARTS)),,$(error BOARD_RF_CHIPS: $(c) is not one of $(RF_CHIP_PARTS))))
+MCU_DEFS += $(foreach c,$(RF_CHIP_PARTS),-DRFOUNDRY_RF_$(call upper,$(c))=$(if $(filter $(c),$(BOARD_RF_CHIPS)),1,0))
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
 BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM POWER_BUTTON AIR_PCM_TX

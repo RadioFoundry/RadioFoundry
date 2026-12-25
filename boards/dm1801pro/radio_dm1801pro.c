@@ -13,7 +13,12 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "cal/baofeng/baofeng_cal.h"
-#include "rf/fd6818/fd6818.h"
+#include "rf/bk48xx/bk48xx.h"
+#include "rf/bk48xx/bk48xx_id.h"
+#include "rf/bk4829/bk4829_setup.h"
+#if RFOUNDRY_RF_BK4819
+#include "rf/bk4819/bk4819_setup.h"
+#endif
 #include "rf/rssi_cal/rssi_cal.h"
 #include "modem/hrc7000/hrc7000.h"
 #include "dmr_glue.h"
@@ -61,8 +66,6 @@ static const pa_keyup_cfg_t keyup_cfg = PA_KEYUP_FIXED(PA_AHEAD_US);
 #define TX_PRE_ON		11u
 #define FM_TX_LIMIT_12K5	5u	// FM_DEV_COEF b23:16 (hrc7000_t.fm_tx_limit)
 #define FM_TX_LIMIT_25K		0x0Fu
-#define FD_REG_NOISE		0x65u
-#define FD_REG_RSSI		0x67u
 // The RSSI correction (hardware-dm1801pro.md 5.4): another radio as the reference. UHF from the SDR bench's carrier with
 // both radios side by side on identical dummy loads (2026-10-20, second run): +16 dB at 451.5 MHz, +11 at two test
 // frequencies near 461 MHz, +10 near 467 MHz, the same at every level from -125 to -99 dBm; 400-450 not measured,
@@ -72,7 +75,7 @@ static const rssi_cal_t rssi_cal[] = {
 	{ 400, -16 }, { 451, -16 }, { 461, -11 }, { 467, -10 }, { 470, -10 },
 };
 
-static fd6818_t fd;
+static bk48xx_t fd;
 static rfbus_3w_t rf_bus;
 static hrc7000_t modem;
 
@@ -85,6 +88,8 @@ static bool asleep;		// rx_sleep(true): the receiver is off until rx_sleep(false
 static bool transmitting;
 static uint32_t tx_hz;		// TX frequency (FM: also the TX tone deviation, with tx_wide; DMR: the burst TX path)
 static bool tx_wide;
+static bk48xx_id_t rf_chip;	// the RF chip's ID and revision registers
+static bool rf_ok;		// BOARD_RF_CHIPS lists it: transmit allowed
 static bool pcm_on;		// a beep or DMR voice plays through the codec
 static void ring_play_update(void);
 static bool rx_audio;		// the squelch is open (the radio's audio hook)
@@ -148,7 +153,7 @@ static void pa_ramp(uint16_t target, bool up)
 
 static uint16_t fm_bw_reg(radio_bw_t bw)
 {
-	return bw == RADIO_BW_25K ? fd.variant->bw_fm_25k : fd.variant->bw_fm_12k5;
+	return bw == RADIO_BW_25K ? fd.setup->bw_fm_25k : fd.setup->bw_fm_12k5;
 }
 
 static hrc7000_tone_t c7_tone(uint8_t type)
@@ -161,13 +166,13 @@ static hrc7000_tone_t c7_tone(uint8_t type)
 	}
 }
 
-static fd6818_tone_t fd_tone(uint8_t type)
+static bk48xx_tone_t fd_tone(uint8_t type)
 {
 	switch (type) {
-	case TONE_CTCSS: return FD6818_TONE_CTCSS;
-	case TONE_DCS: return FD6818_TONE_DCS;
-	case TONE_DCS_INV: return FD6818_TONE_DCS_INV;
-	default: return FD6818_TONE_NONE;
+	case TONE_CTCSS: return BK48XX_TONE_CTCSS;
+	case TONE_DCS: return BK48XX_TONE_DCS;
+	case TONE_DCS_INV: return BK48XX_TONE_DCS_INV;
+	default: return BK48XX_TONE_NONE;
 	}
 }
 
@@ -175,7 +180,7 @@ static fd6818_tone_t fd_tone(uint8_t type)
 // level's. Any task sets it; tx_off clears it
 static volatile uint16_t drive_override;
 
-// The calibration as the radio's own firmware reads it (hardware-dm1801pro.md 6.4): the band's rows at its TX points,
+// The factory calibration (hardware-dm1801pro.md 6.4): the band's rows at its TX points,
 // the VHF rows up to 200 MHz and the UHF rows above, as for the TX path select
 uint16_t dm1801pro_pa_drive(uint32_t hz, uint8_t power)
 {
@@ -229,8 +234,8 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
 	(void)wait;
 	at(hrc_rfburst_switch_at_us(RF_TX_LEAD, RF_SWITCH_LEAD_US));
 	rx_path(rx_hz, false);
-	fd6818_dmr_burst_at(&fd, true, fd.variant->bw_dmr, synth_hz(tx_hz));
-	fd6818_tx_audio(&fd, true);	// after the TX state, before the TX path comes on (5.4)
+	bk48xx_dmr_burst_at(&fd, true, fd.setup->bw_dmr, synth_hz(tx_hz));
+	bk48xx_tx_audio(&fd, true);	// after the TX state, before the TX path comes on (5.4)
 	tx_path(tx_hz, true);
 	// The key-up's points in time order. The TX path is on from the switch, so the PA's own point only sets the
 	// step's drive when there is no boost
@@ -263,7 +268,7 @@ static void burst_off(hrc_rfburst_wait_fn wait)
 	(void)wait;
 	DAC_DATA_B = 0;
 	tx_path(tx_hz, false);
-	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
+	bk48xx_dmr_burst_at(&fd, false, fd.setup->bw_dmr, synth_hz(rx_hz));
 	rx_path(rx_hz, true);
 }
 
@@ -318,9 +323,23 @@ static void init(void)
 	hrc_pin_out(PIN_RF_CS, true);
 	hrc_pin_out(PIN_RF_CLK, false);
 	rfbus_3w_attach(&rf_bus, &rf_bus_pins);
-	fd6818_attach_variant(&fd, &rf_bus.bus, &fd6818_variant_b);
-	fd6818_init(&fd);
-	fd6818_set_mode(&fd, FD6818_MODE_FM);
+	rf_chip = bk48xx_id_read(&rf_bus.bus);
+	rf_ok = bk48xx_id_accepted(rf_chip.id);
+	const bk48xx_setup_t *setup = &bk4829_setup;	// receive on an unlisted chip too
+#if RFOUNDRY_RF_BK4819
+	if (rf_chip.id == BK48XX_ID_BK4819) {
+		setup = &bk4819_setup_direct;	// untested
+	}
+#endif
+	bk48xx_attach_setup(&fd, &rf_bus.bus, setup);
+	bk48xx_init(&fd);
+	if (!bk48xx_id_answered(rf_chip.id)) {
+		// No answer before the soft reset: read again after it. Still none: no sign of another part, so the set-up's
+		// own chip is assumed and transmit stays allowed
+		rf_chip = bk48xx_id_read(&rf_bus.bus);
+		rf_ok = bk48xx_id_accepted(rf_chip.id) || !bk48xx_id_answered(rf_chip.id);
+	}
+	bk48xx_set_mode(&fd, BK48XX_MODE_FM);
 	mode = RADIO_MODE_FM;
 
 	hrc_board_t hb = { .dmr = &dmr_board, .speaker_pcm = dm1801pro_speaker_pcm };
@@ -336,7 +355,7 @@ static void set_mode(radio_mode_t m)
 		return;
 	}
 	if (m == RADIO_MODE_DMR && CONFIG_DMR) {
-		fd6818_set_mode(&fd, FD6818_MODE_DMR);
+		bk48xx_set_mode(&fd, BK48XX_MODE_DMR);
 		hrc_dac_b_power(true);	// FM receive powers DAC B down; DMR needs it (hardware-dm32.md 3.8)
 		hrc7000_dmr_enter(&modem, mod_bias(rx_hz), hrc7000_mic_db(MIC_GAIN_DMR_DB, mic_offset_db));
 		mode = RADIO_MODE_DMR;
@@ -345,7 +364,7 @@ static void set_mode(radio_mode_t m)
 		dmr_disarm();
 		hrc_dmr_leave();
 		DAC_DATA_B = 0;
-		fd6818_set_mode(&fd, FD6818_MODE_FM);
+		bk48xx_set_mode(&fd, BK48XX_MODE_FM);
 		hrc7000_fm_idle(&modem);
 		mode = RADIO_MODE_FM;
 	}
@@ -366,30 +385,30 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am, 
 	if (back) {
 		// receiving already
 	} else if (mode == RADIO_MODE_DMR) {
-		fd6818_set_freq(&fd, synth_hz(hz));
-		fd6818_set_rx_tone(&fd, FD6818_TONE_NONE, 0);
-		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
-		fd6818_set_state(&fd, FD6818_STATE_RX);
+		bk48xx_set_freq(&fd, synth_hz(hz));
+		bk48xx_set_rx_tone(&fd, BK48XX_TONE_NONE, 0);
+		bk48xx_set_bandwidth(&fd, fd.setup->bw_dmr);
+		bk48xx_set_state(&fd, BK48XX_STATE_RX);
 		rx_path(hz, true);
 	} else {
-		fd6818_set_freq(&fd, synth_hz(hz));
+		bk48xx_set_freq(&fd, synth_hz(hz));
 #if CONFIG_AM_RX
-		fd6818_set_bandwidth(&fd, am ? FD6818_BW_AM : fm_bw_reg(bw));
+		bk48xx_set_bandwidth(&fd, am ? BK48XX_BW_AM : fm_bw_reg(bw));
 #else
 		(void)am;
-		fd6818_set_bandwidth(&fd, fm_bw_reg(bw));
+		bk48xx_set_bandwidth(&fd, fm_bw_reg(bw));
 #endif
-		fd6818_set_state(&fd, FD6818_STATE_RX);
+		bk48xx_set_state(&fd, BK48XX_STATE_RX);
 		rx_path(hz, true);
 		hrc_dac_b_power(false);
 		hrc7000_fm_rx(&modem, bw == RADIO_BW_25K);
 		hrc7000_audio_bits(&modem, 0, C7_AUDIO_FM_PLAY);	// FM plays on the analog path (speaker_source)
 		// The FD6818 detects the tone on its own demodulated audio: while it plays FM to the speaker (PTB15 high) the
 		// HR_C7000's detector has no input (hardware-dm32.md 8.4)
-		fd6818_set_rx_tone(&fd, fd_tone(tone != NULL ? tone->type : TONE_NONE), tone != NULL ? tone->value : 0);
+		bk48xx_set_rx_tone(&fd, fd_tone(tone != NULL ? tone->type : TONE_NONE), tone != NULL ? tone->value : 0);
 		hrc7000_set_subtone(&modem, false, HRC7000_TONE_NONE, 0);	// the modem's tone bits off (left on by a TX)
 #if CONFIG_AM_RX
-		fd6818_set_am(&fd, am);	// every AM tune: full gain again for the new channel; FM: AM off
+		bk48xx_set_am(&fd, am);	// every AM tune: full gain again for the new channel; FM: AM off
 #endif
 	}
 	rx_hz = hz;
@@ -408,7 +427,7 @@ static bool rx(uint32_t hz, radio_bw_t bw, const subtone_t *tone)
 }
 
 #if CONFIG_AM_RX
-// Air band AM (docs/spec/airband-and-broadcast.md 3.3): FM receive with the FD6818's AM set-up (fd6818_set_am), played
+// Air band AM (docs/spec/airband-and-broadcast.md 3.3): FM receive with the FD6818's AM set-up (bk48xx_set_am), played
 // straight to the speaker as in FM receive; no sub-audio. 108-136 MHz comes in on the VHF receive path
 static bool rx_am(uint32_t hz, radio_bw_t bw)
 {
@@ -421,14 +440,14 @@ static bool rx_am(uint32_t hz, radio_bw_t bw)
 static void retune(bool keep)
 {
 	subtone_t t = rx_tone;
-	(void)rx_tune(rx_hz, rx_bw, &t, fd6818_am_on(&fd), keep);
+	(void)rx_tune(rx_hz, rx_bw, &t, bk48xx_am_on(&fd), keep);
 }
 
 // 5.4 "Enter TX": RX path off, frequency, the RF state sequence, 0x50, the TX path, then the PA ramp. The radio's
 // waits are an uncalibrated busy-wait count; 1 ms each is at least as long
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 {
-	if (!board_in_band(hz, true) || !bf_cal_valid()) {
+	if (!board_in_band(hz, true) || !bf_cal_valid() || !rf_ok) {
 		return false;
 	}
 	// Levels 2..4 are the factory's low, mid and high rows, as the radio's own power setting picks them; 0 and 1 are
@@ -442,8 +461,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 	write_mod_bias(hz);
 	// DMR keeps listening on the RX frequency until a burst (burst_on retunes per burst); on a split channel the
 	// synthesizer on the TX frequency here left the radio deaf to the repeater's downlink
-	fd6818_set_freq(&fd, synth_hz(mode == RADIO_MODE_DMR && have_rx ? rx_hz : hz));
-	fd6818_set_rx_tone(&fd, FD6818_TONE_NONE, 0);	// 0x51's enable would add the FD6818's tone to the HR_C7000's
+	bk48xx_set_freq(&fd, synth_hz(mode == RADIO_MODE_DMR && have_rx ? rx_hz : hz));
+	bk48xx_set_rx_tone(&fd, BK48XX_TONE_NONE, 0);	// 0x51's enable would add the FD6818's tone to the HR_C7000's
 	hrc_dac_b_power(true);
 	if (mode == RADIO_MODE_DMR) {
 		// The FD6818 and the RX path receive until our first burst and between bursts; burst_on keys each burst
@@ -453,8 +472,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		// level (low) cut it
 		hrc_pin_write(PIN_MIC_PATH, dm1801pro_audio_route(false).mic_path);
 		hrc7000_set_mic_gain(&modem, hrc7000_mic_db(MIC_GAIN_DMR_DB, mic_offset_db));
-		fd6818_set_bandwidth(&fd, fd.variant->bw_dmr);
-		fd6818_set_state(&fd, FD6818_STATE_RX);
+		bk48xx_set_bandwidth(&fd, fd.setup->bw_dmr);
+		bk48xx_set_state(&fd, BK48XX_STATE_RX);
 		hal_delay_ms(1);
 		tx_hz = hz;	// for burst_on's TX path
 		rx_path(rx_hz, true);
@@ -472,10 +491,10 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 		hrc_rfburst_arm();
 #endif
 	} else {
-		fd6818_fm_tx_prepare(&fd);
+		bk48xx_fm_tx_prepare(&fd);
 		// The radio's FM key-up writes 0x40 from the band's three calibration bytes; the next rx() puts the power-on
-		// word back (fd6818_set_freq)
-		fd6818_fm_tx_cal(&fd, bf_cal_tx_byte(hz, BF_ROW_REG40));
+		// word back (bk48xx_set_freq)
+		bk48xx_fm_tx_cal(&fd, bf_cal_tx_byte(hz, BF_ROW_REG40));
 		tx_hz = hz;
 		tx_wide = bw == RADIO_BW_25K;
 		hrc7000_set_subtone(&modem, true, c7_tone(tone != NULL ? tone->type : TONE_NONE),
@@ -484,9 +503,9 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
 			mic_offset_db));
 		hrc7000_fm_tx(&modem, tx_wide);
 		hrc_pin_write(PIN_MIC_PATH, dm1801pro_audio_route(false).mic_path);
-		fd6818_set_bandwidth(&fd, fm_bw_reg(bw));
-		fd6818_set_state(&fd, FD6818_STATE_TX);
-		fd6818_tx_audio(&fd, true);
+		bk48xx_set_bandwidth(&fd, fm_bw_reg(bw));
+		bk48xx_set_state(&fd, BK48XX_STATE_TX);
+		bk48xx_tx_audio(&fd, true);
 		hal_delay_ms(1);
 		tx_path(hz, true);
 		pa_ramp(tx_drive, true);
@@ -518,7 +537,7 @@ static void tx_end(bool keep)
 	}
 	DAC_DATA_B = 0;
 	hal_delay_ms(1);
-	fd6818_tx_audio(&fd, false);
+	bk48xx_tx_audio(&fd, false);
 	if (have_rx) {
 		hrc_pin_write(PIN_TX_VHF, false);
 		hrc_pin_write(PIN_TX_UHF, false);
@@ -638,22 +657,21 @@ static bool tx_dtmf(char digit)
 
 static void status(radio_status_t *st)
 {
-	uint16_t r67 = fd6818_read(&fd, FD_REG_RSSI);
-	uint16_t r65 = fd6818_read(&fd, FD_REG_NOISE);
-	uint16_t r0c = fd6818_read(&fd, FD6818_REG_CSS_STATUS);
-	last_rssi_raw = fd6818_rssi_raw(r67);
+	uint16_t r67, r65, r0c;
+	bk48xx_status(&fd, &r67, &r65, &r0c);
+	last_rssi_raw = bk48xx_rssi_raw(r67);
 	last_noise_raw = r65 & 0xFFu;
-	st->rssi_dbm = (int16_t)(fd6818_rssi_dbm(r67) + rssi_cal_db(rssi_cal, sizeof(rssi_cal) / sizeof(rssi_cal[0]),
+	st->rssi_dbm = (int16_t)(bk48xx_rssi_dbm(r67) + rssi_cal_db(rssi_cal, sizeof(rssi_cal) / sizeof(rssi_cal[0]),
 									    rx_hz));
-	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
+	st->noise = bk48xx_noise(r65);	// the chip's floor lifted above the core's squelch levels (bk48xx.h)
 #if CONFIG_AM_RX
-	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
+	(void)bk48xx_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
 #endif
 	st->carrier = false;
-	fd6818_tone_t tt = fd_tone(rx_tone.type);
-	st->tone_ok = mode != RADIO_MODE_FM || tt == FD6818_TONE_NONE || fd6818_tone_found(r0c, tt);	// 0x0C above
+	bk48xx_tone_t tt = fd_tone(rx_tone.type);
+	st->tone_ok = mode != RADIO_MODE_FM || tt == BK48XX_TONE_NONE || bk48xx_tone_found(r0c, tt);	// 0x0C above
 #if CONFIG_SYNTH_LOCK
-	st->unlocked = fd.state == FD6818_STATE_RX && (r0c & FD6818_CSS_PLL_LOCK) == 0u;	// idle or TX: says nothing
+	st->unlocked = fd.state == BK48XX_STATE_RX && (r0c & BK48XX_CSS_PLL_LOCK) == 0u;	// idle or TX: says nothing
 #endif
 }
 
@@ -665,7 +683,7 @@ static void rx_sleep(bool sleep)
 		return;
 	}
 	if (sleep) {
-		fd6818_set_state(&fd, FD6818_STATE_IDLE);
+		bk48xx_set_state(&fd, BK48XX_STATE_IDLE);
 		rx_path(rx_hz, false);
 		asleep = true;
 	} else {
@@ -815,7 +833,7 @@ uint8_t dm1801pro_codec_byte(uint8_t reg)
 // The debug link's CHIP_REG (board.chip_reg): chip 0 is the FD6818
 bool dm1801pro_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	return fd6818_chip_reg(&fd, chip, page, reg, val, write);
+	return bk48xx_chip_reg(&fd, chip, page, reg, val, write);
 }
 
 const hal_radio_t dm1801pro_radio = {
@@ -854,4 +872,9 @@ const hal_radio_t dm1801pro_radio = {
 bool dm1801pro_radio_transmitting(void)
 {
 	return transmitting;
+}
+
+bk48xx_id_t dm1801pro_rf_chip(void)
+{
+	return rf_chip;
 }

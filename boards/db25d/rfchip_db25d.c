@@ -8,7 +8,7 @@
 #include "platform.h"
 #include "hal_time.h"
 #include "rf/rfbus/rfbus.h"
-#include "rf/fd6818/fd6818.h"
+#include "rf/bk48xx/bk48xx.h"
 #include "rf/superhet/superhet_chips.h"
 
 #define IF_HZ		51550000u
@@ -92,9 +92,9 @@ void db25d_rf_variant(char out[4])
 	out[3] = '\0';
 }
 
-const char *db25d_rf_chip_name(bool lo)
+void db25d_rf_chip_text(bool lo, char out[BK48XX_ID_TEXT])
 {
-	return superhet_chip_name(lo ? rf.lo_kind : rf.main_kind);
+	superhet_chip_text(&rf, lo, out);
 }
 
 uint32_t db25d_rf_writes(void)
@@ -149,7 +149,7 @@ bool db25d_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool
 
 uint16_t db25d_main_glitch(void)
 {
-	return rfbus_read(&bus_main.bus, FD6818_REG_GLITCH);
+	return superhet_chips_main_glitch(&rf);
 }
 
 void db25d_main_tx_prepare(uint8_t type, uint16_t value, uint32_t hz, radio_bw_t bw)

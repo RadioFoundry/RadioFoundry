@@ -640,7 +640,7 @@ the end of the transmission writes 0x028F back if a tail is still on). On the SD
 D64, D66 and D6T have an FD6818 as the main transceiver and differ in the LO. The architecture is the PRO's (4.1): the
 same 51.55 MHz IF, the LO above the signal, the same 3-wire bus and pins (3.1). The values here are what the
 2023-07-06 vendor build writes; the 2022 builds differ only where noted. RadioFoundry drives every batch from one
-image (`drivers/rf/fd6818/fd6818sh.c`, `drivers/rf/at1141/at1141.c`): untested on an FD6818 radio.
+image (`drivers/rf/fd6818/fd6818.c`, `drivers/rf/at1141/at1141.c`): untested on an FD6818 radio.
 
 | Batch | Main | LO |
 |---|---|---|
@@ -649,8 +649,7 @@ image (`drivers/rf/fd6818/fd6818sh.c`, `drivers/rf/at1141/at1141.c`): untested o
 | D66 | FD6818 | FD6818 |
 | D6T | FD6818 | AT1141 PLL synthesizer |
 
-**Main FD6818 registers.** The map is the datasheet's, not the DM-32's (`fd6818.h` drives the part through another
-map, [hardware-dm32.md](hardware-dm32.md) 8). Page select 0x7F (1 = page 1).
+**Main FD6818 registers.** The FD6818 has its own register map, not the BK48xx map that `bk48xx.h` drives. Page select 0x7F (1 = page 1).
 
 | Register | Use |
 |---|---|
@@ -720,7 +719,7 @@ GPIO0 to the chip's compare result (output select 4, `PIN_RF_CSS`: high = the to
 and GPIO6 to the chip's squelch (output select 2, `PIN_RF_SQ`: high = open). The compare holds a match after the
 carrier and through the next one, whatever its tone, until the sub-audio set is written again. A match therefore
 counts only with PTB26 high, and the driver writes the set again when it finds PTB26 low with PTB27 high
-(`fd6818sh_rx_tone_gate`, [gotchas](gotchas/03-tx-rx-pa.md) 3.20). Without that, one match left the tone squelch open on every
+(`fd6818_rx_tone_gate`, [gotchas](gotchas/03-tx-rx-pa.md) 3.20). Without that, one match left the tone squelch open on every
 later carrier and on noise. Untested on an FD6818 DB25-D.
 
 **PA gain.** 0x09B (6.3) holds the FD6818's PA gain per point. The value for a frequency is the entry of the last
@@ -736,7 +735,7 @@ and the main chip's carrier follows the reference. The shared driver is `platfor
 
 | Step | During an FM transmission, while the tones play |
 |---|---|
-| Main chip | Microphone off with the carrier and sub-audio kept: 0x70 = 0, 0x30 = 0xC3FA, straight from 0xC3FE as the DCS tail does (`bk4819_mic_off`; the FD6818 batches' `fd6818sh_mic_off`). Back to 0xC3FE after. A tone or the DCS tail running then keeps the state until its end, which goes to 0xC3FA, not back to the microphone |
+| Main chip | Microphone off with the carrier and sub-audio kept: 0x70 = 0, 0x30 = 0xC3FA, straight from 0xC3FE as the DCS tail does (`bk4819_mic_off`; the FD6818 batches' `fd6818_mic_off`). Back to 0xC3FE after. A tone or the DCS tail running then keeps the state until its end, which goes to 0xC3FA, not back to the microphone |
 | Modem bias | RF_MOD_BIAS_CTRL with the page's modulation byte for the TX frequency around the receive set-up's DC (4.6), so the carrier doesn't move; the receive frequency's byte back after |
 | Modem | FM transmit (`hrc7000_fm_tx`, the channel's bandwidth), the codec's microphone input zeroed in the mix (`hrc7000_codec_dac_to_tx`), the prompt FIFO on (ring play). After: FM receive while APRS listens (4.10), else FM idle, and ring play back to the speaker PCM's |
 | FM TX limiter | FM_DEV_COEF b23:16 = 0x0F at both bandwidths, opened by `hrc_afsk_attach` for a board that sets `modem_tx`. The tones and the host's voice (clipped at 2.5 kHz) use the modem's FM transmitter here. The default 4 held them near 1.6 kHz peak and compressed the space tone most |
@@ -874,7 +873,7 @@ not listed is unused.
 | FD6818 squelch (reg 0x78) | The same v: o = min(255, 2 × (169 − v)), register = (o << 8) or (o − 5), i.e. open at 9 − v dBm, 9 dB above the BK4819 for the same v. The FD6818 also needs its glitch (reg 0x6A low byte) at most 140 narrow or 120 wide, and its noise (reg 0x65 bits 7:0) at most 82.5 − 0.38 × RSSI (RSSI as reg 0x67 bits 8:0), limited to 41–45 narrow or 39–45 wide |
 | Untuned radio | No page: the vendor firmware keeps running, values unknown |
 
-**Squelch.** The main chip sits behind the IF filter, so its noise reading stays low on an empty channel, and the core's squelch on that reading stayed open on DB25-D radios in the field (issue #975). RadioFoundry reports the squelch's reading (`hal_radio.h` noise) from the signal strength against the page's thresholds instead (`core/radio/sql_rssi.c`): the reading crosses the core's line for level n exactly at level n's open threshold, so the core's one squelch opens where the page says. The core closes a level where the level below opens, so a level's hysteresis is the page's step to the level below (1 dB on the pages seen); level 1 closes 3 dB under its threshold. Equal neighboring entries are moved 1 dB apart. Signal strength alone opens on what an antenna picks up on an empty channel (issue #1176), so in FM the chip's noise and glitch verdict has to say carrier too, or the reading is held over every level's close line. On a BK4819 the verdict is reg 0x0C bit 1, the chip's own squelch with its noise (0x4F) and glitch (0x4E) limits and an RSSI threshold (0x78) left at the reset value, far below every page level. On an FD6818 the limits are the glitch and noise ones above (`fd6818_sql_carrier`). FD6818 thresholds stop at -33 dBm, where the chip's register does; levels capped there are moved 1 dB apart like other equal entries, so the top levels can need up to -25 dBm. Without a page, or with a tighter level that opens on less signal, the chip's noise reading is used as before. Not yet checked on a radio.
+**Squelch.** The main chip sits behind the IF filter, so its noise reading stays low on an empty channel, and the core's squelch on that reading stayed open on DB25-D radios in the field (issue #975). RadioFoundry reports the squelch's reading (`hal_radio.h` noise) from the signal strength against the page's thresholds instead (`core/radio/sql_rssi.c`): the reading crosses the core's line for level n exactly at level n's open threshold, so the core's one squelch opens where the page says. The core closes a level where the level below opens, so a level's hysteresis is the page's step to the level below (1 dB on the pages seen); level 1 closes 3 dB under its threshold. Equal neighboring entries are moved 1 dB apart. Signal strength alone opens on what an antenna picks up on an empty channel (issue #1176), so in FM the chip's noise and glitch verdict has to say carrier too, or the reading is held over every level's close line. On a BK4819 the verdict is reg 0x0C bit 1, the chip's own squelch with its noise (0x4F) and glitch (0x4E) limits and an RSSI threshold (0x78) left at the reset value, far below every page level. On an FD6818 the limits are the glitch and noise ones above (`bk48xx_sql_carrier`). FD6818 thresholds stop at -33 dBm, where the chip's register does; levels capped there are moved 1 dB apart like other equal entries, so the top levels can need up to -25 dBm. Without a page, or with a tighter level that opens on less signal, the chip's noise reading is used as before. Not yet checked on a radio.
 
 RadioFoundry's use: the reader (`boards/db25d/calibration_db25d.c`) copies the chosen page into RAM at boot and never writes
 either copy. The program-flash copy is memory-mapped, so it's read directly: it is a plain

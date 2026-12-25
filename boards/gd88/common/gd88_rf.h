@@ -7,6 +7,7 @@
 #ifndef GD88_RF_H
 #define GD88_RF_H
 
+#include "rf/bk48xx/bk48xx_id.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include "board.h"
@@ -60,7 +61,7 @@ typedef struct {
 } gd88_radio_diag_t;
 void gd88_radio_diag(gd88_radio_diag_t *d);
 // The RF chip pair as found at start-up (lo: the LO, else the main chip): the part's name and register 0 as read
-void gd88_radio_chip(bool lo, const char **name, uint16_t *id);
+void gd88_radio_chip_text(bool lo, char out[BK48XX_ID_TEXT]);	// the support line's part (superhet_chip_text)
 // B's own squelch: the main chip's noise reading and RX tone at level, read by the radio core's rule
 // (radio_squelch.h; 0 = open). Nothing opens or holds while it can't receive (transmitting, not tuned). noise_none:
 // this chip's reading with no signal; a lower one than A's is stretched onto A's scale (from the quieted reading

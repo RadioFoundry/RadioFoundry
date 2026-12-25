@@ -3,7 +3,7 @@
 // QA4818N-class VHF/UHF transceiver: chip driver, independent of the board. The WX4818N class, on the same bus with
 // another address format, has its own driver (rf/wx4818n).
 //
-// No data sheet was found. The register use is BK4819-like (frequency in 0x38/0x39, sub-audio in 0x07/0x08/0x51/0x52,
+// The register use is BK4819-like (frequency in 0x38/0x39, sub-audio in 0x07/0x08/0x51/0x52,
 // noise and RSSI in 0x65/0x67) but the enables, the pages (0x7F) and the gain registers differ, so this is its own
 // driver. What a register means is inferred (the only radio so far).
 //
@@ -225,7 +225,7 @@ typedef struct {
 // Noise for the core's squelch (hal_radio_t status, larger = more noise): 0x65 bits 6:0 plus an offset. Without a
 // signal the raw value reads 48-50 (measured on a radio, 145.5 MHz), inside the core's levels (open below 64, loosest,
 // down to 40), so every level opened on noise. The offset puts the floor above the loosest level, as for the FD6818
-// (fd6818.h)
+// (bk48xx.h)
 #define QA4818_NOISE_OFFSET	25u
 static inline uint8_t qa4818_noise(uint8_t raw)
 {
