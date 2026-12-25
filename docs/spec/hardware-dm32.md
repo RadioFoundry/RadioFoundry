@@ -1338,7 +1338,9 @@ rode on the tones (#828). The FD6818's audio input takes the tones hot, with mar
 gives 3.1 kHz peak, 725 gives 4.7 kHz, and 1450 and up limit near 5.2 kHz peak. Level 50 is PCM 450, about 3.2 kHz
 peak with 1.8 / 2.9 kHz mark / space deviation at equal PCM. The board plays the mark tone 1.5 times louder
 (`mark_q12` 6129) so both deviate the same. Measured off air (RTL-SDR, 144.39 MHz, 25 kHz), each tone's deviation:
-2.16 / 3.23 kHz at level 50 before (3.5 dB), 2.95 / 3.00 kHz at level 46 after (0.1 to 0.2 dB), frames decoded. Receive decodes off air. While AFSK receive runs, the
+2.16 / 3.23 kHz at level 50 before (3.5 dB), 2.95 / 3.00 kHz at level 46 after (0.1 to 0.2 dB), frames decoded. That
+was a set-up B radio. On the SDR bench, a set-up A radio on 70 cm: mark 3.7 to 4.2 dB under space before, 0.2 to 0.6 dB
+after, the peak from 3.2 to 3.6 kHz, every frame decoded. Receive decodes off air. While AFSK receive runs, the
 speaker plays FM through the HR_C7000 instead of straight from the FD6818. A flat transmitter at a strong level shows
 320-400 Hz 1-10 dB under the tones: 50-80 % decode with one demodulator path, 12 of 12 with both. Both paths take about
 6 % of the CPU at 8 kHz.
