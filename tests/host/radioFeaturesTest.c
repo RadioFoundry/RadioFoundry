@@ -2968,6 +2968,27 @@ static void test_dual_wait_dmr(void)
 	hw.sig[1].hz = 0;
 	dual_stop();
 
+	// A repeater's call hang: only the finished call's terminators, which don't say Busy
+	dual(home, dmr, 0);
+	CHECK(wait_on(home, 2500));
+	req(RREQ_PTT, 1);
+	run(500);
+	signal_on(1, 438500000, 10, no_tone);
+	req(RREQ_PTT, 0);
+	uint8_t hang[9];
+	mk_lc(hang, 9, 9995555);
+	busy = false;
+	for (int t = 0; t < 1500; t += 25) {
+		if (on_ref(dmr) && t % 75 == 0) {
+			burst_lc(hang, 1, true);
+		}
+		run(25);
+		busy |= sm.view.dual_busy != 0;
+	}
+	CHECK(!busy && sm.view.scan_phase == SCAN_PH_RESUME);
+	hw.sig[1].hz = 0;
+	dual_stop();
+
 	// Two DMR channels with the same color code and timeslot: a call for another talkgroup on the one waited on
 	// doesn't hide a call on the other
 	add(8, "Far DMR", 445900000, RADIO_MODE_DMR);
