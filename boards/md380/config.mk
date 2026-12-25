@@ -59,3 +59,7 @@ BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 CONFIG_P25 ?= n
 CONFIG_NXDN ?= n
 CONFIG_YSF ?= n
+# In words: with P25 the start-up chain goes through a trunked channel's lists (tools/stack_check.py)
+ifeq ($(CONFIG_P25),y)
+MCU_DEFS += -DSTART_TASK_STACK=664
+endif
