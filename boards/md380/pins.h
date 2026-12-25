@@ -29,7 +29,9 @@
 #define PIN_VCO_SEL		GPIOA, GPIO_PIN_9	// VCOVCC_SW: RX or TX VCO supply
 #define PIN_DMR_SW		GPIOA, GPIO_PIN_10	// high: receiver IF and audio to the HR_C5000 (low while transmitting)
 #define PIN_WIDE		GPIOA, GPIO_PIN_13	// W/N_SW, IF bandwidth; SWDIO: driving it needs connect-under-reset
-#define PIN_FM_SW		GPIOB, GPIO_PIN_2	// FM receive path select (polarity ?)
+#define PIN_FM_SW		GPIOB, GPIO_PIN_2	// FM receive path select: supplies the discriminator's audio filters
+#define PIN_DISC_AF		GPIOC, GPIO_PIN_3	// 2T/5T: the discriminator's voice band (disc_md380.c)
+#define ADC_CH_DISC		13u
 #define PIN_APC_EN		GPIOC, GPIO_PIN_4	// RF_APC_SW: PA power control loop on
 #define PIN_TX_5V		GPIOC, GPIO_PIN_5	// 5TC: transmitter supply
 #define PIN_RX_5V		GPIOC, GPIO_PIN_9	// 5RC: receiver supply

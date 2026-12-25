@@ -173,10 +173,30 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	smg.resets++;
 }
 
+// A board's own tap (a chip that gives no samples): a count, so many samples waiting, at 8 kHz
+static struct {
+	bool feeds, on, refuse;
+	int starts, stops, have;
+	uint32_t made, t0;
+} own;
+static bool own_start(void) { own.starts++; own.on = !own.refuse; return own.on; }
+static void own_stop(void) { own.stops++; own.on = false; CHECK(lock_depth == 0); }
+static uint16_t own_read(int16_t *buf, uint16_t max)
+{
+	uint16_t n = (uint16_t)(own.have < max ? own.have : max);
+	CHECK(own.on);
+	for (uint16_t i = 0; i < n; i++) {
+		buf[i] = (int16_t)own.made++;
+	}
+	own.have -= n;
+	return n;
+}
+static uint32_t own_time(void) { return own.t0 + own.made * 125u; }
+
 // One chunk out per call, so the path to the session's callback is checked too
 void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_t n, uint32_t at_us)
 {
-	CHECK(n == HRC6000_AIR_COPY_HALF);
+	CHECK(n == HRC6000_AIR_COPY_HALF || own.feeds);
 	if (smg.calls < 64) {
 		smg.t[smg.calls] = at_us;
 	}
@@ -1017,6 +1037,71 @@ static void test_chip_description(void)
 	CHECK(lock_depth == 0);
 }
 
+// The same chip on a board with a receive tap of its own: the poll runs the tap while the session receives, off the
+// chip's FM set-up, and stops it for a transmission, a suspend and the close
+static void test_own_tap(void)
+{
+	static const hal_baseband_t tap = { .rx_rate_hz = HRC6000_AIR_COPY_HZ, .rx_hi_hz = 3000, .rx_start = own_start,
+					    .rx_stop = own_stop, .rx_read = own_read, .rx_time_us = own_time };
+	fresh();
+	memset(&smg, 0, sizeof smg);
+	memset(&own, 0, sizeof own);
+	own.feeds = true;
+	own.t0 = 5000;
+	hrc_attach(&dev, &bus, &chip_c5);
+	hrc6000_dmr_init(&eng, &dev, &ops);
+	air_profile_t p = p25();
+	hrc6000_air_init(AIR, &dev, &ops, BUF, &sm_mem, &tap, false);
+	CHECK(!hrc6000_air_tap_start(AIR));	// the chip has no copy to start: board.baseband is the board's own
+	nx = 0;
+	CHECK(hrc6000_air_open(AIR, &p, on_event, NULL));
+	CHECK(count_writes(4, 0x10, 0x80) == 0 && AIR->rx_copy && !AIR->copy && own.starts == 0);
+	own.refuse = true;
+	hrc6000_air_poll(AIR);
+	CHECK(own.starts == 1 && !AIR->own_run && smg.n == 0);
+	own.refuse = false;
+	own.have = 40;
+	hrc6000_air_poll(AIR);			// tried again
+	CHECK(own.starts == 2 && AIR->own_run && smg.n == 40 && smg.s[39] == 39 && got.n_rx == 2);
+	CHECK(smg.t[0] == 5000 && smg.t[1] == 5000 + 32 * 125);	// each read's own first sample
+	CHECK(AIR->st.modem_span_us == 40 * 125);
+	t_us += 1000000;			// no half to wait for: the copy's watchdog stays out of it
+	hrc6000_air_poll(AIR);
+	CHECK(AIR->st.copy_restarts == 0 && own.starts == 2);
+	own.have = 2000;			// more than a poll takes: the rest waits
+	hrc6000_air_poll(AIR);
+	CHECK(own.have == 2000 - 512);
+	own.have = 0;
+
+	air_tx_chunk_t c = chunk(0x11, 144, AIR_TX_LAST);
+	CHECK(hrc6000_air_tx_queue(AIR, &c));
+	int n = smg.n;
+	hrc6000_air_poll(AIR);			// queued: the tap stops before the key-up
+	CHECK(own.stops == 1 && !own.on && smg.n == n);
+	CHECK(hrc6000_air_tx_begin(AIR));
+	for (int i = 0; i < 8 && hrc6000_air_tx_active(AIR); i++) {
+		t_us += 30000;
+		hrc6000_air_isr_timeslot(AIR);
+		hrc6000_air_poll(AIR);
+	}
+	CHECK(!hrc6000_air_tx_active(AIR));
+	int resets = smg.resets;
+	own.have = 10;
+	hrc6000_air_poll(AIR);
+	CHECK(own.starts == 3 && own.on && smg.n == n + 10 && smg.resets >= resets);
+	hrc6000_air_suspend(AIR);
+	hrc6000_air_poll(AIR);
+	CHECK(own.stops == 2 && !own.on);
+	hrc6000_air_rx_restart(AIR);
+	hrc6000_air_poll(AIR);
+	CHECK(own.starts == 4 && own.on);
+	hrc6000_air_close(AIR, true);
+	CHECK(own.stops == 3 && !own.on && last_write(4, 0x10) == 0x6B && lock_depth == 0);
+	hrc6000_air_close(AIR, true);
+	CHECK(own.stops == 3);
+	own.feeds = false;
+}
+
 // The copy RAM half h filled with the next 256 samples of a count (big endian), then its interrupt 32 ms after the
 // last one, then the task when poll
 static int copy_next;
@@ -1504,6 +1589,7 @@ int main(void)
 	test_copy_saved_once();
 	test_copy_watchdog();
 	test_chip_description();
+	test_own_tap();
 	test_fuzz();
 	printf("hrc6000AirTest: %d checks, %d failures\n", checks, failures);
 	return failures != 0;

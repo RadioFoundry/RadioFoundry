@@ -127,6 +127,9 @@ typedef struct hrc6000_air {
 	bool tap;		// the hal_baseband_t tap is open (no session)
 	bool rx_copy;		// the session receives through the copy
 	bool copy_only;		// the board receives through the copy only (hrc6000_air_fit_tap)
+	// The tap is the board's own (a chip that gives no samples: air_tx_only), read by the poll, not the chip's FM RAM
+	bool own_tap;
+	bool own_run;		// ... and it runs (task level: the poll starts and stops it)
 	volatile bool copy;	// the chip is in the copy set-up and the system interrupt takes halves
 	bool copy_saved;	// saved_34 and saved_81 hold the registers before the copy
 	bool copy_tried;	// copy_on read them once for this set-up (the board's mode entry or the close ends one)
