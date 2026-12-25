@@ -29,6 +29,7 @@ import bisect
 import concurrent.futures
 import hashlib
 import io
+import multiprocessing
 import os
 import pickle
 import re
@@ -36,6 +37,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 
 INDIRECT = "__indirect_call"
 STR = r'"((?:[^"\\]|\\.)*)"'
@@ -180,6 +182,7 @@ def parse_ci(text, funcs, edges):
 
 
 LTRANS_TMP_RE = re.compile(r'[^"\s]*cc[A-Za-z0-9]{6}\.ltrans')
+LTRANS_TMP_NAME_RE = re.compile(r'cc[A-Za-z0-9]{6}\.ltrans')	# found much faster than the whole prefix
 
 
 def read_ci_dir(build):
@@ -198,8 +201,9 @@ def read_ci_dir(build):
                 # LTO names its partitions after a temporary file, another one at each link. A file without functions
                 # (one that holds only data) adds nothing to the search
                 if "node:" in text or "edge:" in text:
-                    h.update(("%s\0%s\0" % (os.path.relpath(os.path.join(root, fn), build),
-                                              LTRANS_TMP_RE.sub("ltrans", text))).encode())
+                    if LTRANS_TMP_NAME_RE.search(text):
+                        text = LTRANS_TMP_RE.sub("ltrans", text)
+                    h.update(("%s\0%s\0" % (os.path.relpath(os.path.join(root, fn), build), text)).encode())
     return texts, h.hexdigest()
 
 
@@ -483,12 +487,12 @@ class FileText:
 
     def __init__(self, path, raw):
         self.path = path
-        self.raw_lines = raw.split("\n")
+        self.raw = raw
         # preprocessor lines blanked: an #if inside an initializer would hide the member after it
         self.code = re.sub(r"(?m)^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", lambda m: re.sub(r"[^\n]", " ", m.group(0)),
                            strip_comments(raw))
         self.line_off = [0]
-        for ln in self.raw_lines:
+        for ln in raw.split("\n"):
             self.line_off.append(self.line_off[-1] + len(ln) + 1)
         self.funcs = []		# (body start, body end, name, params)
         self.statics = set()	# names of the functions defined static
@@ -499,7 +503,7 @@ class FileText:
         self.scan()
 
     def offset(self, line, col):
-        if line < 1 or line > len(self.raw_lines):
+        if line < 1 or line >= len(self.line_off):
             return None
         return self.line_off[line - 1] + col - 1
 
@@ -539,7 +543,7 @@ class FileText:
             i = end + 1
         self.func_starts = [f[0] for f in self.funcs]
         # macros, from the original text (continuation lines joined)
-        raw = re.sub(r"\\\n", " ", "\n".join(self.raw_lines))
+        raw = re.sub(r"\\\n", " ", self.raw)
         for m in DEFINE_RE.finditer(strip_comments(raw)):
             params = None
             if m.group(2) is not None:
@@ -582,10 +586,10 @@ class CModel:
         self.member_args = []	# (member key, argument index, ref): resolve_member_args
         self.anon = 0
         self.decls = {}		# path -> {name: (starts, [(start, end, type)])}: ident_type's declarations
-        for p in list(files) + list(headers):
-            raw = self.read(p)
-            if raw is not None:
-                self.files[p] = FileText(p, raw)
+        paths = list(files) + list(headers)
+        for p, ft in zip(paths, [ft for chunk in per_file(parse_files, root, paths) for ft in chunk]):
+            if ft is not None:
+                self.files[p] = ft
         self.params = {}	# function name (param_fn) -> parameter names
         self.defined_in = {}	# function name -> files that define it
         self.global_in = {}	# function name -> files that define it without static
@@ -596,12 +600,19 @@ class CModel:
                 self.defined_in.setdefault(name, set()).add(p)
                 if name not in ft.statics:
                     self.global_in.setdefault(name, set()).add(p)
-        for p in files:
-            if p in self.files:
-                self.scan_values(self.files[p])
-        for p in headers:
-            if p in self.files:
-                self.scan_values(self.files[p])
+        # Each file's values read the types of all of them but write only what that file binds, its own variables
+        # and declarations: merged in file order, the result is the one a single pass makes
+        global _FORKED
+        _FORKED = self
+        for binds, member_args, file_vars, decls in per_file(scan_file_values, None, list(self.files)):
+            for k, refs in binds.items():
+                self.binds.setdefault(k, set()).update(refs)
+            self.member_args += member_args
+            for k, v in file_vars:
+                self.file_vars.setdefault(k, v)
+            for k, v in decls.items():
+                self.decls.setdefault(k, v)
+        _FORKED = None
 
     def attach(self, graph):
         """The call graph: the functions the names the scan met mean, and the arguments passed through members"""
@@ -1118,6 +1129,55 @@ class CModel:
             keys.extend(sub_keys)
 
 
+_FORKED = None		# the model the value pass reads (scan_file_values), in this process or a forked one
+
+
+def parse_files(root, paths):
+    """FileText of each path, None for one that can't be read"""
+    out = []
+    for p in paths:
+        try:
+            with open(src_path(root, p), encoding="utf-8", errors="replace") as fh:
+                out.append(FileText(p, fh.read()))
+        except OSError:
+            out.append(None)
+    return out
+
+
+def scan_file_values(_arg, paths):
+    """CModel.scan_values over paths: (binds, member arguments, file variables, declarations) they add"""
+    m = _FORKED
+    binds, member_args, file_vars, decls = m.binds, m.member_args, dict(m.file_vars), set(m.decls)
+    m.binds, m.member_args = {}, []
+    for p in paths:
+        m.scan_values(m.files[p])
+    out = (m.binds, m.member_args, [(k, v) for k, v in m.file_vars.items() if k not in file_vars],
+           {k: v for k, v in m.decls.items() if k not in decls})
+    m.binds, m.member_args = binds, member_args
+    return out
+
+
+def per_file(fn, arg, items):
+    """fn(arg, chunk) over contiguous chunks of items, in forked processes that start with this one's state, or here
+    with one CPU or another thread running (a fork copies no thread); the chunks' results, in order"""
+    n = 1
+    if len(items) >= 64 and threading.active_count() == 1 and "fork" in multiprocessing.get_all_start_methods():
+        try:
+            n = len(os.sched_getaffinity(0))
+        except AttributeError:
+            n = os.cpu_count() or 1
+        n = min(n, 8)
+    if n > 1:
+        size = -(-len(items) // (4 * n))
+        chunks = [items[i:i + size] for i in range(0, len(items), size)]
+        try:
+            with multiprocessing.get_context("fork").Pool(n) as pool:
+                return pool.starmap(fn, [(arg, c) for c in chunks], chunksize=1)
+        except OSError:		# no processes or semaphores here: one pass, below
+            pass
+    return [fn(arg, items)]
+
+
 # A worktree may read third_party/ from another checkout (RFOUNDRY_THIRD_PARTY, platform/third_party.mk): a submodule
 # missing here is read there, and its files keep their tree names (third_party/<name>/...) in the report
 SHARED_TP = os.environ.get("RFOUNDRY_THIRD_PARTY", "").rstrip("/")
@@ -1140,28 +1200,58 @@ def tree_path(path):
     return path
 
 
-def compiled_sources(build, root, sized=None):
+def compiled_sources(build, root, deps=None):
     """Source files of the objects in a build directory (build/x/core/ui/ui.o or .d -> core/ui/ui.c), and the headers
-    their dependency files list. sized: a set that gets the sources that include the stack sizes (stack_sizes.h)"""
-    srcs, headers = set(), set()
-    for r, _dirs, files in os.walk(build):
-        for fn in files:
+    their dependency files list. An object whose source includes the stack sizes (stack_sizes.h) holds only data and is
+    built after the run on the image without them: left out, with what it includes, so both runs read the same.
+    deps: a dict that gets each object's and dependency file's (size, time), None for a left out one's"""
+    objs, headers, sized = {}, set(), set()
+    for r, _dirs, names in os.walk(build):
+        for fn in names:
             stem, ext = os.path.splitext(fn)
             if ext not in (".o", ".d"):
                 continue
+            path = os.path.join(r, fn)
             rel = os.path.relpath(os.path.join(r, stem + ".c"), build)
-            if os.path.isfile(src_path(root, rel)):
-                srcs.add(rel)
+            objs.setdefault(rel, []).append((path, file_stat(path)))
             if ext == ".d":
-                with open(os.path.join(r, fn), encoding="utf-8", errors="replace") as fh:
-                    for w in fh.read().replace("\\\n", " ").split():
-                        if w.endswith(".h"):
-                            if sized is not None and os.path.basename(w) == "stack_sizes.h":
-                                sized.add(rel)
-                            w = tree_path(w)
-                            if not os.path.isabs(w):
-                                headers.add(os.path.normpath(w))
+                words = dep_headers(path)
+                if any(os.path.basename(w) == "stack_sizes.h" for w in words):
+                    sized.add(rel)
+                    continue
+                for w in words:
+                    w = tree_path(w)
+                    if not os.path.isabs(w):
+                        headers.add(os.path.normpath(w))
+    srcs = []
+    for rel, paths in objs.items():
+        is_src = os.path.isfile(src_path(root, rel))
+        if is_src and rel not in sized:
+            srcs.append(rel)
+        if deps is not None:
+            for path, st in paths:
+                if rel in sized:
+                    deps[path] = None
+                elif is_src or path.endswith(".d"):
+                    deps[path] = st
     return sorted(srcs), sorted(headers)
+
+
+def dep_headers(path):
+    """The headers a dependency file lists"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return [w for w in fh.read().replace("\\\n", " ").split() if w.endswith(".h")]
+    except OSError:
+        return []
+
+
+def file_stat(path):
+    try:
+        st = os.stat(path)
+        return st.st_size, st.st_mtime_ns
+    except OSError:
+        return None
 
 
 # ── tasks ────────────────────────────────────────────────────────────────────
@@ -1218,16 +1308,20 @@ def stack_sizes(sites, root, cc, cflags, word):
     return out
 
 
-def task_sites(graph, root, files, table):
+def task_sites(graph, root, files, table, model=None):
     """[(entry title, task name, where, expression, file, entry name)]: the xTaskCreate and RTOS_TASK calls in the
-    compiled sources and the table's `task` lines"""
+    compiled sources and the table's `task` lines. model: a source model that holds the sources' text"""
     sites = []
     for path in files:
-        try:
-            with open(src_path(root, path), encoding="utf-8", errors="replace") as fh:
-                t = fh.read()
-        except OSError:
-            continue
+        ft = model.files.get(path) if model is not None else None
+        if ft is not None:
+            t = ft.raw
+        else:
+            try:
+                with open(src_path(root, path), encoding="utf-8", errors="replace") as fh:
+                    t = fh.read()
+            except OSError:
+                continue
         if "xTaskCreate" not in t and "RTOS_TASK" not in t:
             continue
         t = strip_comments(t, keep_strings=True)
@@ -1331,15 +1425,26 @@ class Disasm:
     stack adjustment in a function is added (more than one path's), a call through a register is not seen"""
     CALL_RE = re.compile(r"^(?:bl|blx|b|b\.w|bsr|jbsr|jsri|jmpi|br|jbr)\s+(?:0x)?([0-9a-f]+)\b[^<]*<([^>+]+)>$")
 
+    @staticmethod
+    def start(objdump, elf):
+        """objdump on the ELF, running while the caller reads the rest (from_elf): into files, as a pipe nobody reads
+        yet would stop it"""
+        outs = [tempfile.TemporaryFile() for _ in range(2)]
+        return elf, [(subprocess.Popen([objdump] + opts + [elf], stdout=out, stderr=subprocess.DEVNULL), out)
+                     for opts, out in zip((["-d", "--no-show-raw-insn"], ["-t"]), outs)]
+
     @classmethod
-    def from_elf(cls, objdump, elf, fixed=None):
-        # both at once: the disassembly is the slow one
-        procs = [subprocess.Popen([objdump] + opts + [elf], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-                 for opts in (["-d", "--no-show-raw-insn"], ["-t"])]
-        out = [p.communicate()[0] for p in procs]
-        if any(p.returncode != 0 for p in procs):
-            raise SystemExit("stack_check: %s failed on %s" % (objdump, elf))
-        return cls(out[0], out[1], fixed)
+    def from_elf(cls, started, fixed=None):
+        elf, procs = started
+        texts = []
+        for p, out in procs:
+            p.wait()
+            out.seek(0)
+            texts.append(out.read().decode("utf-8", "replace"))
+            out.close()
+        if any(p.returncode != 0 for p, _out in procs):
+            raise SystemExit("stack_check: objdump failed on %s" % elf)
+        return cls(texts[0], texts[1], fixed)
 
     def __init__(self, dis, sym, fixed=None):
         self.funcs = {}		# address -> [name, frame, set of called addresses, runs a floating point instruction]
@@ -1817,9 +1922,9 @@ REPORT_ARGS = ("write_sizes", "elf", "verbose", "path_len", "max_unresolved", "l
                "model", "model_only", "self_test")
 
 
-def inputs_key(args, graph_digest, sources, disasm):
-    """Everything the search reads: this tool, its arguments, the call graph files, the table, the sources and the
-    image without its addresses"""
+def inputs_key(args, graph_digest, sources):
+    """Everything the search reads but the image: this tool, its arguments, the call graph files, the table and the
+    sources"""
     h = hashlib.sha256()
     for path in (os.path.abspath(__file__), args.edges):
         try:
@@ -1830,7 +1935,6 @@ def inputs_key(args, graph_digest, sources, disasm):
     h.update(repr(sorted((k, v) for k, v in vars(args).items() if k not in REPORT_ARGS)).encode())
     h.update(graph_digest.encode())
     h.update(sources.encode())
-    h.update(disasm.summary().encode() if disasm is not None else b"-")
     return h.hexdigest()
 
 
@@ -1848,12 +1952,56 @@ def sources_key(root, files, headers):
     return h.hexdigest()
 
 
-def build_sources(build, root):
-    """The sources and headers the search reads. A source that includes the stack sizes holds only data, and is built
-    after the run on the image without them: left out, with the sizes, so both runs read the same"""
-    sized = set()
-    files, headers = compiled_sources(build, root, sized)
-    return ([f for f in files if f not in sized], [h for h in headers if os.path.basename(h) != "stack_sizes.h"])
+def build_sources(build, root, memo=None):
+    """(files, headers, their sources_key) of a build (compiled_sources). memo: a file that keeps them with the size and
+    time of every object, dependency file and source they came from, reused while all are as they were"""
+    with open(os.path.abspath(__file__), "rb") as fh:
+        tool = hashlib.sha256(fh.read()).hexdigest()
+    kept = load_cache(memo, tool)
+    if kept is not None and sources_unchanged(build, root, *kept[:4]):
+        return kept[2], kept[3], kept[4]
+    deps = {}
+    files, headers = compiled_sources(build, root, deps)
+    stats = [file_stat(src_path(root, p)) for p in files + headers]
+    key = sources_key(root, files, headers)
+    save_cache(memo, tool, (deps, stats, files, headers, key))
+    return files, headers, key
+
+
+def sources_unchanged(build, root, deps, stats, files, headers):
+    """Whether a build's objects, dependency files and sources are as compiled_sources found them (deps, stats). An
+    object it leaves out, or one without a source (an LTO partition), changes nothing"""
+    seen = 0
+    for r, _dirs, names in os.walk(build):
+        for fn in names:
+            if not fn.endswith((".o", ".d")):
+                continue
+            path = os.path.join(r, fn)
+            st = deps.get(path, False)
+            seen += st is not False
+            if st is False or st is None:
+                stem = os.path.splitext(path)[0]
+                if any(os.path.basename(w) == "stack_sizes.h" for w in dep_headers(stem + ".d")):
+                    continue
+                if st is None or fn.endswith(".d") or \
+                        os.path.isfile(src_path(root, os.path.relpath(stem + ".c", build))):
+                    return False
+            elif file_stat(path) != st:
+                return False
+    return seen == len(deps) and all(file_stat(src_path(root, p)) == st for p, st in zip(files + headers, stats))
+
+
+def search_inputs(texts, root, files, headers, sources, table, model_path):
+    """What a search starts from: the call graph, the source model attached to it, and the tasks' creation sites"""
+    graph = Graph()
+    graph.load(texts)
+    model = source_model(model_path, root, files, headers, sources).attach(graph)
+    return graph, model, task_sites(graph, root, files, table, model)
+
+
+def sources_memo(model):
+    """Where build_sources keeps the source list: beside the source model"""
+    return os.path.splitext(model)[0] + "_sources.cache" if model else None
 
 
 def source_model(path, root, files, headers, key, write=False):
@@ -1935,9 +2083,10 @@ def write_sizes(path, label, sizes, word):
 def run(args):
     root = os.path.abspath(args.root)
     if args.model_only:
-        files, headers = build_sources(args.build, root)
-        source_model(args.model, root, files, headers, sources_key(root, files, headers), write=True)
+        files, headers, sources = build_sources(args.build, root, sources_memo(args.model))
+        source_model(args.model, root, files, headers, sources, write=True)
         return 0
+    objdump = Disasm.start(args.objdump, args.elf) if args.objdump and args.elf else None
     texts, graph_digest = read_ci_dir(args.build)
     if not texts:
         print("stack_check: no .ci files in %s (the build needs -fcallgraph-info=su)" % args.build, file=sys.stderr)
@@ -1945,23 +2094,21 @@ def run(args):
     table = Table()
     if args.edges and os.path.exists(args.edges):
         table.load(args.edges)
-    files, headers = build_sources(args.build, root)
-    disasm = None
-    if args.objdump and args.elf:
-        disasm = Disasm.from_elf(args.objdump, args.elf, table.lib)
+    files, headers, sources = build_sources(args.build, root, sources_memo(args.model))
     # The search's inputs as a key: a run on the same inputs (a relink that only moved code, a rebuild that changed a
-    # string) takes the search from the last run's cache and only reports again
-    sources = sources_key(root, files, headers)
-    key = inputs_key(args, graph_digest, sources, disasm)
-    cached = load_cache(args.cache, key)
-    if cached:
+    # string) takes the search from the last run's cache and only reports again. The image's part of the key needs
+    # the disassembly: when the rest already differs, the search's other inputs are read while objdump runs
+    key = inputs_key(args, graph_digest, sources)
+    cached = load_cache(args.cache, key)	# (the image's part of the key, the search)
+    fresh = search_inputs(texts, root, files, headers, sources, table, args.model) if cached is None else None
+    disasm = Disasm.from_elf(objdump, table.lib) if objdump else None
+    image = hashlib.sha256(disasm.summary().encode()).hexdigest() if disasm is not None else "-"
+    if cached is not None and cached[0] == image:
         # the image's own symbols (the interrupt and start-up stacks' ends) are read from this image below
-        graph, model, _disasm, an, sites, irqs = cached
+        graph, model, _disasm, an, sites, irqs = cached[1]
     else:
-        graph = Graph()
-        graph.load(texts)
-        model = source_model(args.model, root, files, headers, sources).attach(graph)
-        an, sites, irqs = None, task_sites(graph, root, files, table), None
+        graph, model, sites = fresh or search_inputs(texts, root, files, headers, sources, table, args.model)
+        cached, an, irqs = None, None, None
     # Each task's stack as linked. Writing the sizes, from the image without stacks, only a task that keeps its fixed
     # size needs that size evaluated (below)
     stacks = disasm.task_stacks() if disasm is not None else {}
@@ -2156,7 +2303,7 @@ def run(args):
         print("stack_check: recursion-charged %s" % "; ".join(sorted(an.charge_errors)), file=sys.stderr)
         return 2
     if not cached:
-        save_cache(args.cache, key, (graph, model, disasm, an, sites, irqs))
+        save_cache(args.cache, key, (image, (graph, model, disasm, an, sites, irqs)))
     sys.stdout = stdout
     if args.write_sizes:
         # A task whose chain may be short (an unresolved call, a guessed frame, recursion) keeps its fixed size; one
