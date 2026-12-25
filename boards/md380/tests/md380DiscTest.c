@@ -110,6 +110,22 @@ static void test_lost_half(void)
 	CHECK(rx_time_us() == t0 + 10 * HALF_US);
 }
 
+// Which half a late interrupt takes: the one the DMA isn't in, whichever that is
+static void test_late_half_choice(void)
+{
+	for (int in_second = 0; in_second <= 1; in_second++) {
+		(void)start();
+		for (uint32_t i = 0; i < 2u * HALF_SCANS; i++) {
+			raw[i * PINS + 1u] = (uint16_t)(MID + (i < HALF_SCANS ? 200 : -200));
+		}
+		irq(DMA_LISR_TCIF2 | DMA_LISR_HTIF2, in_second != 0);
+		(void)rx_time_us();
+		CHECK(rx_read(buf, RING) == HALF_OUT);
+		int up = in_second ? 1 : -1;	// the first half is the high one
+		CHECK((RFOUNDRY_BAND_VHF ? -up : up) * buf[HALF_OUT - 1u] > 100);
+	}
+}
+
 static void test_slow_reader(void)
 {
 	uint32_t t0 = start();
@@ -136,7 +152,14 @@ static void test_restart(void)
 	CHECK(t0 == clock_us - DISC_DELAY_US - LOOK * 1000000u / SCAN_HZ);
 	half();
 	CHECK(rx_time_us() == t0 && rx_read(buf, RING) == HALF_OUT);
+	fake_stream2.CR &= ~DMA_SxCR_EN;	// a transfer error stops the stream alone
+	clock_us += 1000000;
+	CHECK(rx_read(buf, RING) == 0 && (fake_stream2.CR & DMA_SxCR_EN));
+	CHECK(rx_time_us() == t0 + 1000000);
+	next_second = false;
+	half();
 	rx_stop();
+	CHECK(rx_read(buf, RING) == 0);		// what was left at the stop
 	CHECK(!powered && !(fake_stream2.CR & DMA_SxCR_EN));
 	refuse = true;
 	CHECK(!rx_start());
@@ -164,6 +187,7 @@ int main(void)
 	clock_us = 50000;
 	test_order();
 	test_lost_half();
+	test_late_half_choice();
 	test_slow_reader();
 	test_restart();
 	test_sign();

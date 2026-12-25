@@ -84,10 +84,11 @@ void DMA2_Stream2_IRQHandler(void)
 #if RFOUNDRY_BAND_VHF
 		y = -y;	// the receiver mixes from above the signal here, from below at UHF: positive is above the carrier
 #endif
-		ring[h % RING] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+		ring[h % RING] = fxp_sat16(y);
 		h++;
 	}
 	memmove(line, &line[HALF_SCANS * PINS], (HIST + LOOK) * PINS * sizeof(line[0]));
+	__atomic_thread_fence(__ATOMIC_RELEASE);	// the samples before the count that shows them
 	head = h;	// a reader more than the ring behind loses the oldest
 }
 
@@ -137,6 +138,23 @@ static void scan_start(void)
 	TIM2->CR1 = TIM_CR1_CEN;
 }
 
+// The registers are shared with other tasks' clocks (the GPS receiver's UART): read and written in one piece. TIM2 and
+// DMA2 stay on: ADC1's scan uses DMA2 too
+static void clocks(bool on)
+{
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
+	if (on) {
+		RCC->APB2ENR |= RCC_APB2ENR_ADC2EN;
+		RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
+		RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
+	} else {
+		RCC->APB2ENR &= ~RCC_APB2ENR_ADC2EN;
+	}
+	(void)RCC->AHB1ENR;
+	__set_PRIMASK(primask);
+}
+
 static bool rx_start(void)
 {
 	if (running) {
@@ -147,10 +165,7 @@ static bool rx_start(void)
 	}
 	stm32_pin_analog(PIN_PORT(PIN_DISC_AF), PIN_MASK(PIN_DISC_AF));
 	stm32_pin_analog(PIN_PORT(PIN_QT_IN), PIN_MASK(PIN_QT_IN));
-	RCC->APB2ENR |= RCC_APB2ENR_ADC2EN;
-	RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
-	RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
-	(void)RCC->AHB1ENR;
+	clocks(true);
 	// The common prescaler (PCLK2 / 8) is the ADC1 scan's (power_md380.c), set at power-up
 	scan_start();
 	running = true;
@@ -168,7 +183,7 @@ static void rx_stop(void)
 	DMA2_Stream2->CR = 0;
 	while (DMA2_Stream2->CR & DMA_SxCR_EN) {
 	}
-	RCC->APB2ENR &= ~RCC_APB2ENR_ADC2EN;
+	clocks(false);
 	running = false;
 	(void)md380_disc_power(false);
 }
@@ -199,12 +214,16 @@ static bool skip_hole(void)
 
 static uint16_t rx_read(int16_t *buf, uint16_t max)
 {
+	if (!running) {
+		return 0;	// what was left at the stop is old
+	}
 	// An overrun stops the ADC's requests, a transfer error the stream, both until a new start
-	if (running && ((ADC2->SR & ADC_SR_OVR) || !(DMA2_Stream2->CR & DMA_SxCR_EN))) {
+	if ((ADC2->SR & ADC_SR_OVR) || !(DMA2_Stream2->CR & DMA_SxCR_EN)) {
 		scan_start();
 		return 0;
 	}
 	uint32_t h = head;	// before the check: a half lost after it is behind this read's end
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);	// pairs with the interrupt's
 	if (skip_hole()) {
 		return 0;	// a hole since the caller asked for the time: the next rx_time_us and read are after it
 	}

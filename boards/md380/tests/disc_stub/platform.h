@@ -60,6 +60,10 @@ static inline void HAL_NVIC_EnableIRQ(int n) { (void)n; }
 static inline void HAL_NVIC_DisableIRQ(int n) { (void)n; }
 static inline void HAL_NVIC_SetPriority(int n, uint32_t p, uint32_t s) { (void)n; (void)p; (void)s; }
 
+static inline uint32_t __get_PRIMASK(void) { return 0; }
+static inline void __set_PRIMASK(uint32_t m) { (void)m; }
+static inline void __disable_irq(void) { }
+
 typedef int GPIO_TypeDef;
 extern GPIO_TypeDef fake_port[3];
 #define GPIOA			(&fake_port[0])

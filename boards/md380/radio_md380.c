@@ -717,11 +717,17 @@ bool md380_disc_power(bool on)
 	speaker_apply();
 	uint32_t primask = __get_PRIMASK();
 	__disable_irq();
-	if (r.mode == RADIO_MODE_DMR) {
+	bool left = on && r.mode != RADIO_MODE_DMR;	// the radio task left DMR since the check above
+	if (left) {
+		disc_on = false;
+	} else if (r.mode == RADIO_MODE_DMR) {
 		PIN_WRITE(PIN_FM_SW, on && rx_path_on);	// off: rx_path raises it
 	}
 	__set_PRIMASK(primask);
-	return true;
+	if (left) {
+		speaker_apply();	// FM's audio back
+	}
+	return !left;
 }
 #endif
 

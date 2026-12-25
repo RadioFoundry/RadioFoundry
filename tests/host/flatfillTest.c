@@ -31,31 +31,40 @@ int main(void)
 	static int16_t want[2 * N + 8], cut[2 * N + 8], got[2 * N + 8], once[2 * N + 8];
 	const double hz[] = { 400, 700, 1000, 1500 };
 
-	for (unsigned f = 0; f < 4; f++) {
+	// Cut below, then the same turned over and cut above
+	for (unsigned t = 0; t < 8; t++) {
+		unsigned f = t % 4;
+		int up = t < 4 ? 1 : -1;
+		flatfill_t c = cfg;
+
+		if (up < 0) {
+			c.lo = (int16_t)-cfg.hi;
+			c.hi = (int16_t)-cfg.lo;
+		}
 		for (int i = 0; i < N; i++) {
-			want[2 * i] = (int16_t)lrint(1900 * sin(2 * M_PI * hz[f] * i / 24000 + 0.3));
+			want[2 * i] = (int16_t)lrint(up * 1900 * sin(2 * M_PI * hz[f] * i / 24000 + 0.3));
 			want[2 * i + 1] = cut[2 * i + 1] = (int16_t)(i * 7);
-			cut[2 * i] = want[2 * i] < -1400 ? -1400 : want[2 * i];
+			cut[2 * i] = (int16_t)(up * want[2 * i] < -1400 ? up * -1400 : want[2 * i]);
 		}
 		memcpy(got, cut, sizeof got);
-		unsigned n = flatfill(got, 2, 2, N, &cfg);
+		unsigned n = flatfill(got, 2, 2, N, &c);
 		CHECK(n >= (unsigned)(hz[f] / 10) - 2 && n <= (unsigned)(hz[f] / 10) + 1, "%g Hz: %u runs", hz[f], n);
 		CHECK(rms(got, want) < rms(cut, want) / 3, "%g Hz: %.0f of %.0f left", hz[f], rms(got, want), rms(cut, want));
 		for (int i = 0; i < N; i++) {
 			CHECK(got[2 * i + 1] == want[2 * i + 1], "the other channel at %d", i);
-			CHECK(got[2 * i] <= cut[2 * i], "short of the cut at %d", i);
+			CHECK(up * got[2 * i] <= up * cut[2 * i], "short of the cut at %d", i);
 		}
 		// In pieces, as an interrupt gets them: the same
 		memcpy(once, cut, sizeof once);
 		for (unsigned e = 96; e <= N; e += 96) {
 			unsigned s = e < 96 + FLATFILL_MAX + 5 ? 2 : e - 96 - FLATFILL_MAX - 3;
 
-			(void)flatfill(once, 2, s, e, &cfg);
+			(void)flatfill(once, 2, s, e, &c);
 		}
 		CHECK(rms(once, got) < 3, "%g Hz: in pieces %.1f away", hz[f], rms(once, got));
 		// Never cut: a round peak stays round
 		memcpy(got, want, sizeof got);
-		(void)flatfill(got, 2, 2, N, &cfg);
+		(void)flatfill(got, 2, 2, N, &c);
 		CHECK(rms(got, want) < 25, "%g Hz: an uncut wave moved %.1f", hz[f], rms(got, want));
 	}
 	// Two peaks side by side, cut into one long run: the plain cubic is far too high, a height for that length isn't
@@ -110,6 +119,21 @@ int main(void)
 			CHECK(!memcmp(got, cut, sizeof got), "a run of %d from %d, in pieces", len, at);
 		}
 	}
+	// Slopes that lead away from the peak, on either side: the cubic would fall short of the cut, which stays
+	for (int up = -1; up <= 1; up += 2) {
+		for (int i = 0; i < N; i++) {
+			cut[2 * i] = (int16_t)(i >= 100 && i < 106 ? up * 2500 : i == 98 || i == 107 ? up * 1000 : 0);
+		}
+		memcpy(got, cut, sizeof got);
+		CHECK(flatfill(got, 2, 2, N, &cfg) == 1 && !memcmp(got, cut, sizeof got), "short of the cut, side %d", up);
+	}
+	// From the very start: the two samples the slope needs stay out of it
+	for (int i = 0; i < N; i++) {
+		cut[2 * i] = i < 8 ? -1500 : 0;
+	}
+	memcpy(got, cut, sizeof got);
+	memcpy(once, cut, sizeof once);
+	CHECK(flatfill(got, 2, 0, N, &cfg) == flatfill(once, 2, 2, N, &cfg) && !memcmp(got, once, sizeof got), "from 0");
 	// Anything: inside the limit or as it was, and nothing past the end
 	uint32_t r = 0x1234567;
 	for (int t = 0; t < 2000; t++) {

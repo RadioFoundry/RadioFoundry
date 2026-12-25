@@ -834,7 +834,9 @@ static void sm_out(const air_chunk_t *c, void *ctx)
 	}
 }
 
-// The board's own tap runs while the session receives; each start is a new signal to the soft modem
+// The board's own tap runs while the session receives; each start is a new signal to the soft modem. The poll's task is
+// above every task that closes a session, so no close runs inside a start (one that waits for a lock lends its holder
+// the priority): hrc6000_air_own_stop sees own_run as it is
 static void own_tap_run(hrc6000_air_t *a, bool on)
 {
 	if (on == a->own_run) {

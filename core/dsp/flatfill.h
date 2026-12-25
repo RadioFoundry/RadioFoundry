@@ -20,7 +20,8 @@ typedef struct {
 	const uint8_t *height;
 } flatfill_t;
 
-// Channel 0 of x (stride: samples from one to the next), from index from to n. x[from - 2] and x[from - 1] exist. A run
+// Channel 0 of x (stride: samples from one to the next), from index from to n. x[from - 2] and x[from - 1] exist (from under 2 is
+// taken as 2). A run
 // that has not ended two samples before n is left for the next call: overlap the calls by FLATFILL_MAX + 3 samples. A
 // run already going at from is then a longer one, or one the last call filled, and stays as it is.
 // Returns the runs filled
@@ -28,6 +29,10 @@ static inline unsigned flatfill(int16_t *x, unsigned stride, unsigned from, unsi
 {
 #define FF_X(i)	x[(i) * stride]
 	unsigned filled = 0;
+
+	if (from < 2) {
+		from = 2;	// the cubic's slope takes two samples before a run
+	}
 
 	while (from < n && (FF_X(from) < c->lo || FF_X(from) > c->hi) && (FF_X(from - 1) < c->lo || FF_X(from - 1) > c->hi)
 	       && FF_X(from) - FF_X(from - 1) <= c->step && FF_X(from - 1) - FF_X(from) <= c->step) {

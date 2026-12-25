@@ -1090,6 +1090,10 @@ static void test_own_tap(void)
 	hrc6000_air_poll(AIR);
 	CHECK(smg.calls == first + 2 && smg.t[first] == made_us && smg.t[first + 1] == made_us + 32 * 125 + 4000);
 	CHECK(AIR->st.overruns == lost + 1);
+	own.have = 64;				// ... and a time that steps back
+	own.hole_us = (uint32_t)-4000;
+	hrc6000_air_poll(AIR);
+	CHECK(AIR->st.overruns == lost + 2);
 	own.have = 0;
 
 	air_tx_chunk_t c = chunk(0x11, 144, AIR_TX_LAST);
