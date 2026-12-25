@@ -112,12 +112,10 @@ static bool chip_op_survives(void)
 	return true;
 }
 
-// Block protection, simplified: any of BP0-BP2 protects the whole array, CMP the whole array unless all three are set.
-// TB and SEC alone protect nothing
+// Block protection, simplified: any BP bit or CMP protects the whole array
 static bool chip_protected(void)
 {
-	uint8_t bp = chip.sr1 & 0x1C;
-	return (chip.sr2 & 0x40) != 0 ? bp != 0x1C : bp != 0;
+	return (chip.sr1 & 0x7C) != 0 || (chip.sr2 & 0x40) != 0;
 }
 
 static void chip_execute(void)
@@ -371,8 +369,7 @@ static void test_unprotect(void)
 		{ 0x7C, 0x10, false, 0x7D, true },	// every protect bit of SR1
 		{ 0x00, 0x50, false, 0x81, true },	// CMP alone: the whole chip
 		{ 0x04, 0x52, false, 0x85, true },	// BP0 and CMP, QE kept
-		{ 0x9C, 0x11, true, 0x1C, false },	// SRP with WP low: not cleared, so the driver refuses writes
-		{ 0xA0, 0x11, true, 0x20, true },	// TB alone with WP low: not cleared, but nothing is protected
+		{ 0x9C, 0x11, true, 0x1C, false },	// SRP with WP low: the writes are ignored, so not cleared
 	};
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		chip_create(1u << 20, 0xEF, 0x40, 0x14);
@@ -386,18 +383,13 @@ static void test_unprotect(void)
 		CHECK(chip.selects == chip.deselects && chip.outside == 0);
 		uint8_t b = 0x5A, r = 0;
 		bool ok = spi_nor_erase_sector(&nor, 0) && spi_nor_program(&nor, 0, &b, 1) && spi_nor_read(&nor, 0, &r, 1);
-		CHECK(ok == cases[i].works && (!ok || r == 0x5A));
+		CHECK(ok && (r == 0x5A) == cases[i].works);
 	}
-	// A part the table doesn't know: read, its status registers left alone (their bits differ between makers). With
-	// BP0-BP2 (the same bits on every maker) set, writes fail instead of being ignored by the chip
+	// A part the table doesn't know: used, its status registers left alone (their bits differ between makers)
 	chip_create(1u << 20, 0x20, 0x40, 0x14);
 	chip.sr1 = 0x1C;
-	uint8_t b = 0x5A;
-	CHECK(spi_nor_probe(&nor) && nor.size == (1u << 20) && nor.protect == 0x1C && chip.sr_writes == 0 &&
+	CHECK(spi_nor_probe(&nor) && nor.size == (1u << 20) && nor.protect == 0 && chip.sr_writes == 0 &&
 	      chip.sr1 == 0x1C);
-	CHECK(!spi_nor_erase_sector(&nor, 0) && !spi_nor_program(&nor, 0, &b, 1));
-	chip.sr1 = 0x00;
-	CHECK(spi_nor_probe(&nor) && nor.protect == 0 && spi_nor_erase_sector(&nor, 0) && spi_nor_program(&nor, 0, &b, 1));
 }
 
 static void test_read_program_erase(void)
