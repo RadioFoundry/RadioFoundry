@@ -621,7 +621,11 @@ static void hal_status(hal_bt_status_t *st)
 	st->keys = bt.key_events;
 	st->lines = bt.lines;
 	st->errors = bt.errors;
-	st->name_default = CS->name_default != NULL && strncmp(bt.name, CS->name_default, strlen(CS->name_default)) == 0;
+	st->name_default = false;
+	for (uint8_t i = 0; i < 2u; i++) {
+		const char *d = CS->name_default[i];
+		st->name_default |= d != NULL && strncmp(bt.name, d, strlen(d)) == 0;
+	}
 #if CONFIG_BT_HOSTLINK
 	st->raw_seq = raw_seq;
 #endif

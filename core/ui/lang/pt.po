@@ -1438,14 +1438,19 @@ msgid "This kind of device can't do that"
 msgstr "Este aparelho não faz isso"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_ALLOW_PAIR"
-msgid "Pair"
-msgstr "Parear"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_REFUSE_PAIR"
 msgid "Don't pair"
 msgstr "Recusar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_HEADSET_ONLY"
+msgid "Headset only"
+msgstr "Só headset"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "Parear"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_WANTS_TO_CONNECT"

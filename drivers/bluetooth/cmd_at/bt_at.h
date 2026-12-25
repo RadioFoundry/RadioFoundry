@@ -55,6 +55,7 @@
 #define BT_AT_PAYLOAD_MAX	999u	// a tunnel's length field has 1-3 digits
 #define BT_AT_APRS_MAX		340u	// an AX.25 frame with 8 digipeaters, 256 bytes of text and the FCS; longer: lost sync
 #define BT_AT_NAME_DEFAULT	"ELET_"	// how the name the module came with starts ("ELET_AGHF17E4": its address's end)
+#define BT_AT_NAME_DEFAULT_2	"ET25SE_BLE_"	// the same from another version of the module
 #define BT_AT_BOARD_VER		5u	// "V200" and its terminator
 
 // What the last reply was (bt_t.reply), for the set-up's waits (bt_at_session.h)

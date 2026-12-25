@@ -318,14 +318,14 @@ static void refuse(const uint8_t addr[6])
 	refused_next = (uint8_t)((refused_next + 1u) % BT_REFUSED_MAX);
 }
 
-static bool pair_answer(bool accept)
+static bool pair_answer(uint8_t how)
 {
 	if (!ask) {
 		return false;
 	}
 	ask = false;
 	redo = true;	// the next device waiting may be asked now
-	if (!accept) {
+	if (how == BT_PAIR_NO) {
 		refuse(asking.addr);
 		return end_alone(&asking);
 	}
@@ -333,6 +333,12 @@ static bool pair_answer(bool accept)
 	uint8_t uses = 0;
 	p.uses = bt_kind_uses(p.kind);
 	p.flags = bt_kind_flags(p.kind);
+	if (how == BT_PAIR_HOST && CONFIG_BT_HOSTLINK && (bt_kind_can(p.kind) & HAL_BT_USE_HOST) != 0u) {
+		p.uses |= HAL_BT_USE_HOST;
+		if (!bt_host_link()) {
+			bt_set_host_link(true);
+		}
+	}
 	bool ok = remember(&p, true, &uses);
 	if (board.bt->allow != NULL) {
 		(void)board.bt->allow(p.addr, ok ? uses : p.uses);
@@ -372,7 +378,7 @@ static bool forget_all(void)
 
 // --- The UI's changes to the paired list: a storage job on the housekeeping task, as bt_tick, so the UI never waits for
 // the flash and this file's state has one writer. One at a time: false while the last still waits ---
-enum { REQ_USES, REQ_ACCEPT, REQ_REFUSE, REQ_FORGET, REQ_FORGET_ALL };
+enum { REQ_USES, REQ_ANSWER, REQ_FORGET, REQ_FORGET_ALL };
 static struct {
 	uint8_t op, uses, flags;
 	hal_bt_peer_t p;
@@ -383,8 +389,7 @@ static void req_job(void *ctx)
 	(void)ctx;
 	switch (req.op) {
 	case REQ_USES: (void)set_uses(req.p.addr, req.uses, req.flags); break;
-	case REQ_ACCEPT: (void)pair_answer(true); break;
-	case REQ_REFUSE: (void)pair_answer(false); break;
+	case REQ_ANSWER: (void)pair_answer(req.uses); break;
 	case REQ_FORGET: (void)forget(&req.p); break;
 	default: (void)forget_all(); break;
 	}
@@ -411,9 +416,9 @@ bool bt_set_uses(const uint8_t addr[6], uint8_t uses, uint8_t flags)
 	return paired_walk(&p, 0, 1, addr, &key) != 0 && post(REQ_USES, &p, uses, flags);
 }
 
-bool bt_pair_answer(bool accept)
+bool bt_pair_answer(uint8_t how)
 {
-	return ask && post(accept ? REQ_ACCEPT : REQ_REFUSE, NULL, 0, 0);
+	return ask && post(REQ_ANSWER, NULL, how, 0);
 }
 
 bool bt_forget(const hal_bt_peer_t *p)

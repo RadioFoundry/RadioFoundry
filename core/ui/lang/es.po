@@ -1438,14 +1438,19 @@ msgid "This kind of device can't do that"
 msgstr "Este tipo de dispositivo no lo admite"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_ALLOW_PAIR"
-msgid "Pair"
-msgstr "Emparejar"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_REFUSE_PAIR"
 msgid "Don't pair"
 msgstr "No emparejar"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_HEADSET_ONLY"
+msgid "Headset only"
+msgstr "Solo auricular con mic"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "Emparejar"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_WANTS_TO_CONNECT"

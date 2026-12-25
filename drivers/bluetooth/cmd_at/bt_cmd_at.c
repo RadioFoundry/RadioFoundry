@@ -124,7 +124,7 @@ static void at_diag(bt_diag_t *d)
 }
 
 const bt_cmdset_t bt_cmdset_at = {
-	.name_default = BT_AT_NAME_DEFAULT,
+	.name_default = { BT_AT_NAME_DEFAULT, BT_AT_NAME_DEFAULT_2 },
 	.line_end = "\r\n",
 	.reply_end = "\r\n",	// the host stream's chunk ends a tunnel line
 	.mic_end = "\r\n",	// the module passes a payload to the mic on only once its CR LF comes

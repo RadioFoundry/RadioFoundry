@@ -1440,14 +1440,19 @@ msgid "This kind of device can't do that"
 msgstr "此类设备不支持"
 
 #: core/ui/ui_bt.c
-msgctxt "BT_ROW_ALLOW_PAIR"
-msgid "Pair"
-msgstr "配对"
-
-#: core/ui/ui_bt.c
 msgctxt "BT_ROW_REFUSE_PAIR"
 msgid "Don't pair"
 msgstr "不配对"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_PAIR_HEADSET_ONLY"
+msgid "Headset only"
+msgstr "仅Headset"
+
+#: core/ui/ui_bt.c
+msgctxt "BT_ROW_ALLOW_PAIR"
+msgid "Pair"
+msgstr "配对"
 
 #: core/ui/ui_bt.c
 msgctxt "BT_BODY_WANTS_TO_CONNECT"

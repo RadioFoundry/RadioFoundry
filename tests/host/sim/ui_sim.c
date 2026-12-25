@@ -2711,15 +2711,16 @@ bool bt_pair_request(hal_bt_peer_t *p)
 		*p = sim_bt.linked[sim_bt.n_linked - 1u];
 	return sim_bt.asking;
 }
-bool bt_pair_answer(bool accept)
+bool bt_pair_answer(uint8_t how)
 {
 	if (!sim_bt.asking)
 		return false;
 	sim_bt.asking = false;
 	hal_bt_peer_t p = sim_bt.linked[sim_bt.n_linked - 1u];
-	if (!accept)
+	if (how == BT_PAIR_NO)
 		return bt_disconnect(&p);
-	p.uses = bt_kind_uses(p.kind);
+	p.uses = (uint8_t)(bt_kind_uses(p.kind) | (how == BT_PAIR_HOST ? HAL_BT_USE_HOST : 0u));
+	sim_bt.host_link |= how == BT_PAIR_HOST;
 	sim_bt.paired[sim_bt.n_paired++] = p;
 	return true;
 }

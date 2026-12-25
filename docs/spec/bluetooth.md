@@ -176,7 +176,10 @@ A menu offers only what the kind can do; an unknown kind offers PTT and keys and
 | Data link with no address | Nothing |
 | Any other | Nothing, and the question **Bluetooth Pairing** comes up (screen `bluetooth-ask`); one device at a time |
 
-Pair puts the device on the list with its kind's defaults. Don't pair or Back refuses it. A device that leaves before
+The rows are Pair and Don't pair. For a kind that can carry the Computer link (phone, computer, unknown), on a module
+that carries data, they are Computer link, Headset only and Don't pair. Computer link adds that choice to the kind's
+defaults and turns on the radio's Computer link setting. Headset only and Pair put the device on the list with its
+kind's defaults. The answer applies to the link the device has: it needs no reconnect. Don't pair or Back refuses it. A device that leaves before
 the answer ends the question. The core goes through the linked devices again only when the links change (a new
 link, one that ends, a data link's kind learned from the payloads), after an answer, a search, a Connect or a
 Forget: the paired list is read from the codeplug area then, not every second.

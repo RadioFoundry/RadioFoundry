@@ -548,11 +548,33 @@ const ui_scr_def_t ui_bt_device_screen = {
 // ======================= A device the user didn't pair links =======================
 
 // Pushed by ui_bt_tick while core/bt waits for the answer
-static uint16_t ask_count(void) { return 2; }
+// A device that can carry the Computer link is offered it here, so one answer does it all
+static bool ask_host(void)
+{
+#if CONFIG_BT_HOSTLINK
+	hal_bt_peer_t p;
+	return bt_pair_request(&p) && (bt_kind_can(p.kind) & HAL_BT_USE_HOST) != 0u && !bt_lacks(HAL_BT_CAP_DATA);
+#else
+	return false;
+#endif
+}
+
+static uint16_t ask_count(void) { return ask_host() ? 3 : 2; }
+
+static uint8_t ask_how(uint16_t i)
+{
+	return i + 1u >= ask_count() ? BT_PAIR_NO : i == 0u && ask_host() ? BT_PAIR_HOST : BT_PAIR_KIND;
+}
 
 static void ask_item(uint16_t i, ui_item_t *it)
 {
-	str_copy(it->label, sizeof it->label, i == 0 ? TR(BT_ROW_ALLOW_PAIR, "Pair") : TR(BT_ROW_REFUSE_PAIR, "Don't pair"));
+	const uint8_t how = ask_how(i);
+	str_copy(it->label, sizeof it->label, how == BT_PAIR_NO ? TR(BT_ROW_REFUSE_PAIR, "Don't pair") :
+#if CONFIG_BT_HOSTLINK
+		 how == BT_PAIR_HOST ? TR(BT_ROW_COMPUTER_LINK, "Computer link") :
+		 ask_host() ? TR(BT_ROW_PAIR_HEADSET_ONLY, "Headset only") :
+#endif
+		 TR(BT_ROW_ALLOW_PAIR, "Pair"));
 }
 
 static const char *ask_body(void)
@@ -578,9 +600,10 @@ static const char *ask_body(void)
 static void ask_select(uint16_t i, bool hold)
 {
 	(void)hold;
-	bool ok = bt_pair_answer(i == 0);
+	const uint8_t how = ask_how(i);
+	bool ok = bt_pair_answer(how);
 	ui_pop();
-	if (i == 0)
+	if (how != BT_PAIR_NO)
 		ui_toast(ok ? TR(BT_TOAST_PAIRED, "Paired") : TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 }
 
@@ -588,7 +611,7 @@ static void ask_select(uint16_t i, bool hold)
 static bool ask_key(const input_event_t *ev)
 {
 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS)
-		(void)bt_pair_answer(false);
+		(void)bt_pair_answer(BT_PAIR_NO);
 	return false;
 }
 
