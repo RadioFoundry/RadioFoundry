@@ -3450,7 +3450,7 @@ static bool data_in_rx_group(uint32_t tg, void *ctx)
 			return true;
 		}
 	}
-	return false;
+	return dmr_call_talks_to_group(tg);
 }
 
 // The data service's settings as last saved: a change (dmr_data_set_settings, applied by the service's tick) is

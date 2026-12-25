@@ -591,15 +591,17 @@ static void le_reset(void)
 	s.le_held = false;
 }
 
+bool dmr_call_talks_to_group(uint32_t tg)
+{
+	return (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id) ||
+		(s.cfg.listen.base_group != 0 && tg == s.cfg.listen.base_group);
+}
+
 static bool group_listened(uint32_t tg, uint32_t now)
 {
 	const dmr_listen_filter_t *f = &s.cfg.listen;
 
-	if (f->hear_all || tg == DMR_ID_ALL_CALL)
-		return true;
-	if (!s.cfg.talk_target.private_call && tg == s.cfg.talk_target.id)
-		return true;
-	if (f->base_group != 0 && tg == f->base_group)
+	if (f->hear_all || tg == DMR_ID_ALL_CALL || dmr_call_talks_to_group(tg))
 		return true;
 	if (reply_running(now) && !s.reply.private_call && tg == s.reply.id)
 		return true;
