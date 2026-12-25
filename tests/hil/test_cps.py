@@ -163,9 +163,12 @@ def test_settings_saved(radio):
     v = radio.leave_vfo()
     if v.get("vfo") == "1" or as_int(v.get("zone_size"), 0) < 2:
         skip("state", "needs a zone with two channels or more, on a channel")
-    s0 = storage(radio)
-    if s0.get("settings.load") == "ram":
+    if storage(radio).get("settings.load") == "ram":
         skip("no_hw", "no flash settings area on this board")
+    # The test before may have left a change unsaved: the channel change below can undo it, and then nothing is saved
+    radio.wait_for(lambda s: s.get("settings.dirty") == "0", timeout=5.0, sections=("storage",),
+                   what="earlier changes saved")
+    s0 = storage(radio)
     assert as_int(s0["settings.failures"]) == 0, s0
     pos = (as_int(v["zone_pos"]) + 1) % as_int(v["zone_size"])
     radio.link.zone_pos(pos)

@@ -177,6 +177,10 @@ Set-up used for the data flash, in order:
 Per byte: wait for SR bit 1 (TX not full), write DR, wait for SR bit 2 (TX empty), wait for SR bit 0 to clear (not
 busy), read DR. SER is 1 during the transfer and 0 after it. Chip select is also driven by hand on GPIO 18 (see 8.1).
 
+Bytes out only (a serial display): write DR while SR bit 1 is set, without waiting for each byte, so the clock runs on
+between them. Before chip select or a command/data line changes, wait as above, then read DR until SR bit 3 (RX not
+empty) clears (`hrc_ssi_write`, `hrc_ssi_drain`).
+
 ### 3.3 I2C2 and the internal RTC
 
 The RTC hangs off the internal I2C2 at 7-bit address 0x70 (datasheet: device address 1110000b; TAR = 0x70).

@@ -120,6 +120,7 @@ static struct {
 	uint32_t hunt_ms;
 	bool rehunted;			// that hunt was long and has been started over once
 	uint32_t tick_ms[2];		// the last slot tick of TS1, TS2 (slot_tick)
+	bool ticked[2];			// tick_ms holds one
 	bool voice_start;	// the frame out is the one that starts a call's voice
 	bool start_wait;	// the start's fields not all answered yet
 	bool start_retried;	// ... and the one retry a refused one gets has gone
@@ -220,6 +221,8 @@ static struct {
 	} field;
 	// The report log (sct_dmr_report_log): the field IDs the bench asked to see, SCT_DMR_LOG_ALL for every one
 	uint8_t log_id[SCT_DMR_LOG_IDS];
+
+	uint16_t mbc_crc[2];	// per slot: CRC register over an MBC's continuations before the last
 
 	sct_dmr_stats_t st;
 } s;
@@ -958,9 +961,10 @@ static void slot_tick(int8_t ts, bool frame)
 	if (ts == 1 || ts == 2) {
 		uint8_t i = ts == 2 ? 1 : 0;
 
-		if (frame && s.tick_ms[i] != 0 && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
+		if (frame && s.ticked[i] && s.now - s.tick_ms[i] < SCT_DMR_TICK_SAME_MS)
 			return;
-		s.tick_ms[i] = s.now | 1u;
+		s.tick_ms[i] = s.now;
+		s.ticked[i] = true;
 	}
 	emit(DMR_EV_SLOT_TICK, ts, air_slot(ts), NULL);	// the received bursts' count space
 }
@@ -1069,13 +1073,23 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		uint16_t mask = crc_mask(b.kind);
 
 		// An MBC continuation comes as 12 octets with the CRC zeroed, and its CRC has no mask: left as it came,
-		// every MBC failed the stack's check
+		// every MBC failed the stack's check. That CRC is the last block's (LB set) and covers every
+		// continuation: one before the last keeps its 12 octets, all data
+		uint16_t *run = &s.mbc_crc[b.ts == 2];
 		bool cont = b.kind == DMR_BURST_MBC_CONT && n == 12;
 
-		if ((mask != 0 && n == 10) || cont) {
+		if (b.kind == DMR_BURST_MBC_HEADER)
+			*run = 0;
+		if (cont && !(b.payload[0] & 0x80u)) {
+			*run = fec_crc_ccitt_run(*run, b.payload, 12);
+		} else if ((mask != 0 && n == 10) || cont) {
 			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
 			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
-			uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
+			uint16_t crc = (uint16_t)(~fec_crc_ccitt_run(cont ? *run : 0, b.payload, 10) ^ mask ^
+						  (b.crc_ok ? 0u : 0xFFFFu));
+
+			if (cont)
+				*run = 0;
 
 			b.payload[10] = (uint8_t)(crc >> 8);
 			b.payload[11] = (uint8_t)crc;
@@ -2336,11 +2350,15 @@ static bool start_failed(const sct_pkt_t *p)
 	return true;
 }
 
-static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
+// Starts DMR on the chip. standing is true when the engine itself repeats a start the core already made (after a
+// chip boot, sct_dmr_restarted, or a resync, sct_dmr_poll): the core counts DMR as on, so a failure here must stay a
+// fault that the next chip restart retries, as start_failed does. With standing false (the core's own start) a
+// failure is reported to the core, which then counts DMR as off.
+static bool start_engine(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx, bool standing)
 {
 	if (s.port == NULL)
 		return false;
-	// A chip booting again after a fault: the start stands like a refused one, and sct_dmr_restarted starts the engine
+	// The chip is still booting: nothing is sent. The start stands, and sct_dmr_restarted starts the engine after the boot
 	bool up = s.port->ready == NULL || s.port->ready(s.port->ctx);
 	sct_pkt_t p;
 
@@ -2386,6 +2404,10 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 		return true;
 	}
 	if (!chip_enter()) {
+		// The port refused enter, so nothing can be sent. A standing start becomes a fault, and the next chip
+		// restart tries again. Without this, started would clear and DMR would stay off with no fault shown
+		if (standing)
+			return start_failed(NULL);
 		s.start_wait = false;
 		s.running = false;
 		s.started = false;
@@ -2420,6 +2442,11 @@ static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
 	if (s.running)
 		send_tx_fields();
 	return s.running;
+}
+
+static bool x_start(const dmr_config_t *cfg, dmr_event_cb_t cb, void *ctx)
+{
+	return start_engine(cfg, cb, ctx, false);
 }
 
 static void x_stop(void)
@@ -2747,7 +2774,7 @@ void sct_dmr_poll(uint32_t now_ms)
 		s.restart = false;
 		if (s.tx != TX_IDLE)
 			tx_reject();
-		x_start(&c, s.cb, s.cb_ctx);
+		start_engine(&c, s.cb, s.cb_ctx, true);
 		s.start_retried = retried;
 	}
 	// The start never answered: the chip doesn't take the mode. The engine stays started; a restart of the chip
@@ -3214,10 +3241,11 @@ void sct_dmr_restarted(bool booted, uint32_t now_ms)
 		s.running = false;	// nothing goes to a chip that didn't boot; started stays, so the next restart starts
 	} else if (s.started) {
 		dmr_config_t c = s.cfg;
-		int8_t slot = s.rx_slot;	// x_start clears the lock
+		int8_t slot = s.rx_slot;	// the start clears the slot lock, so keep it to lock again
 
 		s.running = false;
-		if (x_start(&c, s.cb, s.cb_ctx) && s.running && slot != 0)
+		// Also for a start that stands as a fault: nothing is sent then, and the next restart locks the slot
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && slot != 0)
 			x_rx_lock_slot(slot);
 	} else {
 		// Not started (FM): nothing is asked that the chip could answer, so the boot is its answer. Kept, the fault

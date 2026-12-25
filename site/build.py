@@ -50,8 +50,8 @@ def main(argv=None):
 		command += ["--strict"] if args.strict else []
 		return devserver.serve(command, args.out, args.host, args.port, [args.firmware] if args.firmware else [])
 	from rfoundrysite.build import Site
-	site = Site(args.out, args.repo_url, args.ref or "main", firmware=args.firmware, beta=args.beta)
 	try:
+		site = Site(args.out, args.repo_url, args.ref or "main", firmware=args.firmware, strict=args.strict, beta=args.beta)
 		warnings = site.build()
 	except repo.SourceError as e:
 		print("site/build.py: %s" % e, file=sys.stderr)

@@ -1067,6 +1067,8 @@ address 0x00301D), low two bits:
 | 2 | vertically flipped; treated as type 3 with RGB order | horizontally flipped |
 | 3 | normal, BGR order | rotated 180 degrees |
 
+An erased byte (0xFF), or one the chip doesn't return, counts as type 0.
+
 MD-UV380 panels are always treated as RGB order. MADCTL (0x36) written at the end of init: 0x60 for type 1, 0xE0 for
 type 2, 0xA0 for types 0 and 3. Color: RGB565 big-endian on the bus (high byte first); in BGR panels red and blue fields
 are swapped.

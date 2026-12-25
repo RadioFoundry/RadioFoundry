@@ -8,9 +8,9 @@ import { h, t, ROOT, HOME, API, button, notice, download, progressBar, num as fm
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
-import { decode, encode, empty, remove, moveTo, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
+import { decode, encode, empty, remove, moveTo, movePlan, written, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
-import { CpsSerial, TransportError, estimate, keepIdentity, identityDiffers, iddbRanges, idDbEnd } from "../codeplug/transport.js";
+import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
@@ -21,7 +21,7 @@ import { Grid } from "./grid.js";
 import { History } from "./undo.js";
 import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js";
 import { systemsTab, systemsShown, modeSettingsPart } from "./modesview.js";
-import { syncModes, unitIds, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
+import { syncModes, unitIds, unitIdsSent, countSecrets, withoutSecrets } from "../codeplug/channelmodes.js";
 import { openFile, saveBytes, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft, saveRadioImage, loadRadioImage } from "./files.js";
 import { extensions } from "./extensions.js";
 import "./parts.js";
@@ -65,6 +65,7 @@ function load(model, name, { fromRadio = false } = {}) {
 	S.dirty = false;
 	S.iddbChanged = false;
 	S.iddbSkipped = null;
+	S.grid = null;	// its columns hold the records of the codeplug it was built for
 	if (!fromRadio && S.conn) S.conn.dbKnown = false;
 	refresh();
 	draftSoon();
@@ -89,13 +90,16 @@ function change(label, fn) {
 let draftTimer = null;
 function draftSoon() {
 	clearTimeout(draftTimer);
-	draftTimer = setTimeout(() => {
-		try {
-			saveDraft({ bytes: saveBytes(encode(S.model)), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
-		} catch {
-			// an invalid model can't be encoded yet; the next change saves it
-		}
-	}, 800);
+	draftTimer = setTimeout(draftNow, 800);
+}
+function draftNow() {
+	clearTimeout(draftTimer);
+	try {
+		// with what the user's identity edits are counted from (keepFor)
+		saveDraft({ bytes: saveBytes(encode(S.model)), opened: identityBytes(S.model.opened), name: S.fileName, dirty: S.dirty, at: new Date().toISOString() });
+	} catch {
+		// an invalid model can't be encoded yet; the next change saves it
+	}
 }
 
 // report: a failure worth a bug report gets the way to make one
@@ -186,6 +190,8 @@ function renderView(p) {
 	if (tab === "problems") return view.replaceChildren(problemsTab(p));
 	// a table: keep the grid (focus, sort, selection) when only its rows changed
 	if (S.grid && S.grid.table === tab) {
+		// the modes offered follow the radio connected and the channels
+		S.grid.g.columns = columns(tab, S.model, t, { features: features() });
 		S.grid.g.setRows(S.model[tab]);
 		S.grid.update();
 		return;
@@ -316,7 +322,9 @@ function move(tab, g, d) {
 
 // The targets to a number (a zone has none: its place in the list), as one block and one undo step
 function moveToDialog(tab, g) {
-	const items = g.targets(), list = S.model[tab], zones = tab === "zones";
+	// in the order shown: a table sorted by a column moves its rows in that order
+	const at = (r) => (g.view.includes(r) ? g.view.indexOf(r) : Infinity);
+	const items = g.targets().sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b))), list = S.model[tab], zones = tab === "zones";
 	const places = zones ? list.map((_, i) => i + 1) : list.map((r) => r.number);
 	const max = Math.max(...places);
 	const input = h("input", { type: "number", min: "1", max: String(max), value: String(Math.min(...items.map((r) => places[list.indexOf(r)]))) });
@@ -328,7 +336,14 @@ function moveToDialog(tab, g) {
 			errs.hidden = false;
 			return;
 		}
+		const where = movePlan(S.model, tab, items, at);
+		if (where.lands !== at) {
+			errs.textContent = t("editor.err.move_room", { last: where.last });
+			errs.hidden = false;
+			return;
+		}
 		close();
+		if (!where.moves) return;	// nothing changes: the undo history stays as it is
 		change(t("editor.undo.move"), () => moveTo(S.model, tab, items, at));
 		g.sort = null;
 		g.render();
@@ -1088,13 +1103,9 @@ async function planWrite() {
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
 		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
-		let kept = file;
-		try {
-			kept = keepIdentity(file, c.image);
-		} catch (e) {
-			// the file's settings area has no room for the radio's unit IDs: that stops only a write that keeps them
-			if (!(e instanceof RangeError) || keepPref()) throw e;
-		}
+		// a field edited since the codeplug was opened is written as edited. No room in the file's settings area for the
+		// radio's unit IDs: the rest of its identity is still kept, and the dialog says so
+		const { kept, unitsFull } = keepFor(file, c.image, S.model.opened ?? null);
 		const differs = identityDiffers(file, kept);
 		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
 		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, cache: c.cache }) : plans.file;
@@ -1117,9 +1128,10 @@ async function planWrite() {
 		};
 		summarize();
 		const body = [summary];
-		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep
+		// offered only when the radio's identity differs from the file's: otherwise there's nothing to keep. It shows what
+		// a write with it sends (kept): the radio's own values, with a field the user edited as edited
 		if (differs) {
-			const g = decodeGeneral(c.image.bytes), none = t("editor.keep_identity_none");
+			const g = decodeGeneral(kept.bytes), none = t("editor.keep_identity_none");
 			const box = h("input", { type: "checkbox", checked: keep, onchange: () => {
 				keep = box.checked;
 				keepPref(keep);
@@ -1127,9 +1139,15 @@ async function planWrite() {
 			} });
 			body.push(h("label", {}, box, " ", t("editor.keep_identity")),
 				h("p", { class: "small muted" }, t("editor.keep_identity_help", { name: g.radioName || none, id: g.dmrId || none })));
-			const own = unitIds(c.image.bytes), files = unitIds(file.bytes);
-			if ([own, files].some((x) => x.P25 || x.NXDN))
-				body.push(h("p", { class: "small muted" }, t("editor.keep_identity_units", { p25: own.P25 || none, nxdn: own.NXDN || none })));
+			const own = unitIds(kept.bytes), files = unitIds(file.bytes);
+			if (unitsFull) body.push(h("p", { class: "small muted" }, t("editor.keep_identity_units_full")));
+			else if ([own, files].some((x) => x.P25 || x.NXDN)) {
+				// what the radio transmits: with no unit ID of its own, the DMR ID or the shared default
+				const sent = unitIdsSent(kept.bytes, g.dmrId);
+				const say = (u) => (u.from === "dmr" ? t("editor.keep_identity_from_dmr", { id: u.id }) : String(u.id || none));
+				body.push(h("p", { class: "small muted" }, t("editor.keep_identity_units", { p25: say(sent.P25), nxdn: say(sent.NXDN) })));
+				if (sent.NXDN.from === "default") body.push(h("p", { class: "small muted" }, t("editor.keep_identity_nxdn_shared", { id: sent.NXDN.id })));
+			}
 		}
 		dialog(t("editor.write"), body, t("editor.write"), (close) => {
 			close();
@@ -1200,10 +1218,11 @@ function writeChosen(c, { want }, iddb, prepared) {
 			if (iddb) c.dbKnown = true;
 			keepRadioImage(c);
 			S.iddbChanged = false;
-			S.model.base = want;
+			written(S.model, want);
 			S.areaSource = c;
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;
+			draftNow();	// the draft with the baseline the write moved, at once: a reload may follow
 			refresh();
 			say(prepared + t("editor.write_done", { radio: c.radio.name, bytes: fmtNum(res.bytes) }), "ok");
 		} catch (e) {
@@ -1352,6 +1371,7 @@ async function start() {
 	const draft = await loadDraft();
 	if (draft?.bytes) {
 		load(decode(imageFrom(draft.bytes)), draft.name || "codeplug");
+		S.model.opened = withIdentity(S.model.opened, draft.opened);
 		S.dirty = !!draft.dirty;
 		refresh();
 		say(t("editor.draft_restored", { time: fmtDate(new Date(draft.at), { dateStyle: "medium", timeStyle: "short" }) }), "info");

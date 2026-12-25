@@ -680,7 +680,12 @@ static bool set_pane(uint8_t pane, const ui_dual_ref_t *r)
 static void toast_none_here(uint16_t zi)
 {
 	const ui_dual_t *d = dual();
-	if (ref[!d->sel].vfo || ref[!d->sel].zone != zi)
+	// z holds zone zi (the callers). The other pane has the channel only if the zone has no third one: others are
+	// skipped because they can't be watched
+	uint16_t rest = z->count;
+	rest -= rest > 0 && !ref[d->sel].vfo && ref[d->sel].zone == zi;
+	rest -= rest > 0 && !ref[!d->sel].vfo && ref[!d->sel].zone == zi;
+	if (ref[!d->sel].vfo || ref[!d->sel].zone != zi || rest > 0)
 		ui_toast(TR(DUAL_TOAST_CANT_WATCH_CHANNEL, TEXT_ALT_OPEN "Can't watch that channel: pick another"
 			    TEXT_ALT_NEXT "Can't watch that channel" TEXT_ALT_CLOSE));
 	else

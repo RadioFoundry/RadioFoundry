@@ -998,6 +998,9 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 
 // Receive on what view.ch says now
 static void dmr_begin(radio_sm_t *sm);
+#if CONFIG_DMR
+static void dmr_publish(radio_sm_t *sm, uint32_t now_ms);
+#endif
 static void dmr_end(radio_sm_t *sm);
 static void dmr_end_keep(radio_sm_t *sm, bool keep);
 #if CONFIG_AIR
@@ -1190,6 +1193,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 				mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone);
 	if (mode == RADIO_MODE_DMR) {
 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
+#if CONFIG_DMR
+		// The call heard on the last frequency ended with the move (dmr_call_moved). Published now, else one
+		// with the same color code and timeslot showed on this channel until the next poll
+		dmr_publish(sm, now_ms);
+#endif
 	}
 #if CONFIG_AIR
 	if (air) {
@@ -4030,7 +4038,7 @@ static void t3_publish(radio_sm_t *sm)
 	v->reg = (uint8_t)m->reg;
 	v->confirmed = m->confirmed;
 	v->syscode = m->syscode;
-	v->tscc_lcn = m->tscc.lcn;
+	v->tscc_lcn = m->state == T3_HUNT ? 0 : m->tscc.lcn;	// while hunting tscc is only the next to try
 	v->rx_hz = sm->view.ch.rx_hz;
 	v->tx_hz = sm->view.ch.tx_hz;
 	v->slot = sm->t3_both ? 0 : sm->view.ch.timeslot;
@@ -4317,7 +4325,7 @@ static void t3_begin(radio_sm_t *sm, uint32_t now_ms)
 		sm->t3_on = false;
 	}
 	bool look = sm->t3_fb == 2;	// from the fallback channel: the hunt goes on from where it was left
-	if (t3s.ctrl_from != 0 && !look) {
+	if (t3s.ctrl_from != 0 && (!look || t3s.cfg.nctrl == 0)) {	// a later list left empty: the first again
 		t3s.ctrl_next = 0;
 		(void)radio_t3_next_ctrl(&t3s);
 	}
@@ -4877,6 +4885,10 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->t3_tune_held && (!sm->t3_sending || now_ms - sm->t3_tune_ms >= RADIO_T3_TUNE_HOLD_MS)) {
 		t3_retune(sm, &sm->t3_tune_chan, sm->t3_tune_slot, now_ms);
 	}
+	if (sm->t3_fb == 2 && !(t3m.state == T3_CAMPED && t3m.confirmed) && (int32_t)(now_ms - sm->t3_probe_ms) >= 0) {
+		t3_to_fallback(sm, now_ms);	// not found: back, before the engine tunes a fourth (12.5)
+		return;
+	}
 	t3_act_t a;
 	while (t3_ms_poll(&t3m, now_ms, &a)) {
 		if (a.type == T3_ACT_TUNE) {
@@ -4910,9 +4922,6 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		radio_t3v.backs++;
 		beep(sm, BEEP_SYSTEM_BACK);
 		changed(sm);
-	} else if (sm->t3_fb == 2 && (int32_t)(now_ms - sm->t3_probe_ms) >= 0) {
-		t3_to_fallback(sm, now_ms);	// not found: back to the fallback channel
-		return;
 	} else if (sm->t3_fb == 0 && sm->t3_fb_number != 0 && sm->t3_hunt_ms != 0 &&
 		   (int32_t)(now_ms - sm->t3_hunt_ms) >=
 			   (int32_t)(t3s.fb_hold_s != 0 ? t3s.fb_hold_s : RADIO_T3_FALLBACK_HOLD_S) * 1000) {
@@ -5781,11 +5790,17 @@ static bool dual_peek_other(const radio_sm_t *sm)
 	return false;
 }
 
-// A DMR look heard a carrier or the channel's own bursts since its settle, so it waits for the call decision. A modem
+// A look heard a carrier or the channel's own bursts since its settle, so it waits for the call decision. A DMR modem
 // finds a call in progress at its next voice sync or embedded LC, and a repeater that never drops its carrier still
-// sends our color code's idle bursts. P25, NXDN and YSF decide with their first frame (air_heard)
+// sends our color code's idle bursts. P25, NXDN and YSF decide with a frame (air_heard), and their frame syncs come
+// further apart than a look is long
 static bool dual_peek_sync(const radio_sm_t *sm, bool carrier)
 {
+#if CONFIG_AIR
+	if (air_mode(sm->view.ch.mode)) {
+		return carrier;
+	}
+#endif
 #if CONFIG_DMR
 	uint32_t heard_ms;
 	if (sm->view.ch.mode == RADIO_MODE_DMR) {
@@ -9845,6 +9860,10 @@ static void monitor_request(radio_sm_t *sm, const radio_req_t *in, uint32_t now_
 #else
 	(void)now_ms;
 #endif
+	// P25, NXDN and YSF have no squelch to latch open. The key held still pauses a scan or dual watch there
+	if (latch && air_mode(sm->view.ch.mode)) {
+		return;
+	}
 #if CONFIG_DMR
 	// arg 1 down, 0 up, 2 up after the key's hold function ran. DMR: a short press toggles digital monitor (the hear
 	// all latch) on its release, so a hold can do something else (#19); FM: the squelch is open while the key is
@@ -10617,25 +10636,37 @@ uint8_t radio_volume_stored(uint8_t step)
 	return (uint8_t)(0x80u | ((step > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : step) + 1u));
 }
 
-// A second volume knob (side B's): its position in the view for the UI, with the 2 % filter and the ends exactly. The
-// board sets that side's level itself
+// Knob which's position after its reading v (0 to 100), with seen the one before it (-1: none yet). Without the filter
+// for noisy readings (BOARD_KNOB_FILTER) a change of 2 % or more counts at once, and the ends exactly
+static int knob_position(radio_sm_t *sm, unsigned which, int seen, int v)
+{
+#if RFOUNDRY_KNOB_FILTER
+	return volume_knob_follow(&sm->knob[which], seen, v);
+#else
+	(void)sm;
+	(void)which;
+	return seen < 0 || v - seen >= 2 || seen - v >= 2 || v == 0 || v == 100 ? v : seen;
+#endif
+}
+
+// A second volume knob (side B's): its position in the view for the UI (knob_position). The board sets that side's
+// level itself
 static void follow_volume_b(radio_sm_t *sm)
 {
 	if (!RFOUNDRY_VOLUME_B || board.power == NULL || board.power->volume_b == NULL) {
 		return;
 	}
 	int v = board.power->volume_b();
-	int seen = sm->view.volume_b;
-	int d = v - seen;
-	if (v >= 0 && (seen < 0 || d >= 2 || d <= -2 || ((v == 0 || v == 100) && v != seen))) {
-		sm->view.volume_b = (int8_t)v;
+	int seen = v < 0 ? sm->view.volume_b : knob_position(sm, RFOUNDRY_VOLUME_B, sm->view.volume_b, v);
+	if (seen != sm->view.volume_b) {
+		sm->view.volume_b = (int8_t)seen;
 		changed(sm);
 	}
 }
 
-// Follow a volume knob the MCU reads (soft volume): pass changes of 2 % or more, and the ends exactly. A radio with
-// no knob (volume() = -1) gets the stored step instead, and a knob radio the debug link's override. A radio that can
-// read its knob but can't set the volume only records where the knob is (radio-features.md 4.2)
+// Follow a volume knob the MCU reads (soft volume), its readings filtered by knob_position. A radio
+// with no knob (volume() = -1) gets the stored step instead, and a knob radio the debug link's override. A radio that
+// can read its knob but can't set the volume only records where the knob is (radio-features.md 4.2)
 static void follow_volume(radio_sm_t *sm)
 {
 	if (board.power == NULL || board.power->volume == NULL) {
@@ -10643,10 +10674,9 @@ static void follow_volume(radio_sm_t *sm)
 	}
 	int v = board.power->volume();
 	if (v >= 0) {
-		// The knob's own position, with the same 2 % filter as the level below, in force or not: the UI shows the
-		// unlock hint when a held knob turns
-		int dk = v - sm->knob_seen;
-		if (sm->knob_seen < 0 || dk >= 2 || dk <= -2 || ((v == 0 || v == 100) && v != sm->knob_seen)) {
+		// The knob's own position, in force or not: the UI shows the unlock hint when a held knob turns
+		v = knob_position(sm, 0, sm->knob_seen, v);
+		if (v != sm->knob_seen) {
 			sm->knob_seen = (int16_t)v;
 			sm->view.volume_knob = (int8_t)v;
 			changed(sm);
@@ -10668,9 +10698,6 @@ static void follow_volume(radio_sm_t *sm)
 		v = sm->volume_sent;
 		src = RVOL_HOLD;
 	}
-	// The 2 % filter is for the knob's reading only: a level set by number (the override, a soft step) or a change of
-	// source goes out exactly, even 1 % from the level in force
-	bool exact = src != RVOL_KNOB || src != sm->view.volume_src;
 	if (src != sm->view.volume_src || sm->vol_step != sm->view.volume_step ||
 	    sm->vol_override != sm->view.volume_override) {
 		sm->view.volume_src = src;
@@ -10678,9 +10705,7 @@ static void follow_volume(radio_sm_t *sm)
 		sm->view.volume_override = sm->vol_override;
 		changed(sm);
 	}
-	int d = v - sm->volume_sent;
-	if (sm->volume_sent < 0 || (exact && d != 0) || d >= 2 || d <= -2 ||
-	    ((v == 0 || v == 100) && v != sm->volume_sent)) {
+	if (v != sm->volume_sent) {
 		sm->volume_sent = (int16_t)v;
 		sm->view.volume = (int8_t)v;
 		changed(sm);

@@ -105,7 +105,7 @@ MCU_DEFS += $(OPTION_DEFS)
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
-BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM POWER_BUTTON AIR_PCM_TX
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM POWER_BUTTON AIR_PCM_TX
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
 # The HR_C5000's voice is read at the timeslot ticks, the HR_C6000's comes with its reports (hrc_voice_at_ticks): each
 # image builds its own chip's half
@@ -427,7 +427,7 @@ DEFS += -DBOARD_T_NAME=\"$(BOARD_T_NAME)\"
 endif
 
 OPT ?= -Os
-# Every function's frame size and calls, next to each object (or each LTO partition, next to the .elf), for the stack
+# Every function's frame size and calls, next to each object (or the LTO partition, next to the .elf), for the stack
 # check (make stack-check, tools/stack_check.py). Output files only: the image is the same with or without it
 STACK_INFO := -fcallgraph-info=su
 # Keep bitwise CRC loops as written: GCC 15's -foptimize-crc makes each a 256-entry table, which costs flash. GCC 14 and
@@ -468,13 +468,14 @@ endif
 # those with file-scope assembly, and the C library's hooks (syscalls.c). The link's code generation puts many functions
 # in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
 # the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
-# by alignment, so no RAM goes to padding
+# by alignment, so no RAM goes to padding. One partition: 2.8 to 4.7 KB smaller than the default, which splits the
+# program to generate code in parallel
 LTO ?= 0
 LTO_3P ?= 0
 LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
-LDFLAGS += $(OPT) -flto=auto -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
+LDFLAGS += $(OPT) -flto=auto -flto-partition=one -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
 ifeq ($(LTO_3P),1)
 CFLAGS_3P += -flto=auto
 endif
