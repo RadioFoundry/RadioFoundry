@@ -41,8 +41,9 @@ MCU_DEFS += -DDB25D_DMR_TX=$(DB25D_DMR_TX) -DDB25D_DMR_TX_INVERT=$(DB25D_DMR_TX_
 endif
 # ci's maximal configuration (CONFIG_DMR on) builds the DMR transmitter too
 MAXIMAL_VARS := DB25D_DMR_TX=1
-# Left out of it: Portuguese (about 20 KB), which doesn't fit beside every other feature
-MAXIMAL_SKIP := LANG_PT LANG_DEFAULT_PT
+# Left out of it: Portuguese and French (about 20 KB each), which don't fit beside every other feature, D-STAR (about
+# 25 KB) among them
+MAXIMAL_SKIP := LANG_PT LANG_DEFAULT_PT LANG_FR LANG_DEFAULT_FR
 # Bench sweep of the reference trim: make BOARD=db25d DB25D_TX_CENTER=116 replaces the page's TX center byte (the bias the C7000
 # modem drives into the TCXO, hardware-db25d.md 4.6). Unset: the page's value
 DB25D_TX_CENTER ?=
