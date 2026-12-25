@@ -998,6 +998,9 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 
 // Receive on what view.ch says now
 static void dmr_begin(radio_sm_t *sm);
+#if CONFIG_DMR
+static void dmr_publish(radio_sm_t *sm, uint32_t now_ms);
+#endif
 static void dmr_end(radio_sm_t *sm);
 static void dmr_end_keep(radio_sm_t *sm, bool keep);
 #if CONFIG_AIR
@@ -1190,6 +1193,14 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 				mode != RADIO_MODE_FM ? &no_tone : &sm->view.ch.rx_tone);
 	if (mode == RADIO_MODE_DMR) {
 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
+#if CONFIG_DMR
+		// The call heard on the last frequency ended with the move (dmr_call_moved). Published now, else one
+		// with the same color code and timeslot showed on this channel until the next poll
+		dmr_publish(sm, now_ms);
+		if (dmr_call_view()->state != DMR_CALL_STATE_RX) {
+			end_reception(sm, now_ms);
+		}
+#endif
 	}
 #if CONFIG_AIR
 	if (air) {

@@ -3003,18 +3003,48 @@ static void test_dual_wait_dmr(void)
 	signal_on(0, 438500000, 10, no_tone);
 	hear_call(9, 1, 1, true);
 	signal_on(1, 445900000, 10, no_tone);
-	bool stale = false;		// the look starts with the stack still on the last channel's call
 	for (int t = 0; t < 1500 && sm.view.dual_busy == 0; t += 25) {
 		if (on_ref(far)) {
-			stale |= sm.view.dmr.state == RDMR_RX_OTHER;
+			CHECK(sm.view.dmr.state != RDMR_RX_OTHER);	// the last channel's call ended with the move
 			burst_voice(1, 1, NULL);
 		} else {
 			burst_lc(lc, 1, false);
 		}
 		run(25);
 	}
-	CHECK(stale && sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
+	CHECK(sm.view.dual_busy == 2 && sm.view.scan_phase == SCAN_PH_RESUME);
 	hw.sig[0].hz = hw.sig[1].hz = 0;
+	dual_stop();
+
+	// The same color code and timeslot on both: a call joined in a look is the other channel's, never shown on the
+	// selected one
+	run(2000);
+	dual(dmr, far, 0);
+	CHECK(wait_on(dmr, 2500));
+	signal_on(0, 438500000, 10, no_tone);
+	hear_call(9, 1, 1, true);
+	hw.sig[0].hz = 0;
+	signal_on(1, 445900000, 10, no_tone);
+	{
+		uint8_t far_lc[9];
+		bool joined = false, shown = false, was_far = false;
+		int i = 0;
+		mk_lc(far_lc, 9, 9997777);
+		for (int t = 0; t < 2500; t += 25) {
+			bool at_far = on_ref(far);
+			if (at_far && !was_far) {
+				burst_lc(far_lc, 1, false);
+			} else if (at_far && t % 50 == 0) {
+				burst_voice((uint8_t)(i++ % 6), 1, NULL);
+			}
+			was_far = at_far;
+			run(25);
+			joined |= on_ref(far) && sm.view.dmr.state == RDMR_RX;
+			shown |= on_ref(dmr) && sm.view.dmr.state == RDMR_RX && sm.view.dmr.call.src == 9997777;
+		}
+		CHECK(joined && !shown);
+	}
+	hw.sig[1].hz = 0;
 	dual_stop();
 }
 

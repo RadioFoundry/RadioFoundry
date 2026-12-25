@@ -2594,11 +2594,16 @@ static void modem_apply(void)
 	s.modem->rx_lock_slot(lock_slot());
 }
 
+static void view_update(uint32_t now);
+
 void dmr_call_moved(void)
 {
+	// The call heard there ends now, in the view too: the same color code and slot here aren't that call
+	rx_end(s.now);
 	s.rx_left = true;
 	s.pi_pending = false;
 	le_reset();	// nor is a burst held there the first half of a pair here
+	view_update(s.now);
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)
