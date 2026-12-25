@@ -11,10 +11,12 @@ import time
 
 import pytest
 
+import rfoundry_hil as H
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SCRIPT = os.path.join(ROOT, "tools", "rfoundry_ppp.sh")
 
-pytestmark = pytest.mark.skipif(shutil.which("perl") is None, reason="needs perl for the stand-in pppd")
+pytestmark = H.skip_if(shutil.which("perl") is None, "bench", "needs perl for the stand-in pppd")
 
 
 class Fake:

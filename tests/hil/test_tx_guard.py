@@ -9,6 +9,7 @@ import struct
 import types
 
 import pytest
+from _pytest.outcomes import Skipped
 
 import hil_config
 import rfoundry_hil as H
@@ -287,10 +288,11 @@ def test_site_that_never_gets_ready_is_stopped(monkeypatch):
     monkeypatch.setattr(H.time, "sleep", lambda s: None)
     clock = iter(range(0, 10000, 50))
     monkeypatch.setattr(H.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(H.SdrBench, "_tx_check", lambda self, mhz: None)     # no rig plan here
     bench = H.SdrBench(allow_rf=True, api="bench")
-    with pytest.raises(H.RigError):
+    with pytest.raises(H.RigError, match="isn't running"):
         bench.site_start("t3", [(420.5, 420.5)], 2, wait_s=120.0)
-    assert "stop" in line.ops[line.ops.index("start"):]
+    assert "start" in line.ops and "stop" in line.ops[line.ops.index("start"):]
 
 
 def test_ysf_bench_calls_carry_the_operator_callsign():
@@ -324,5 +326,7 @@ def test_t3_bench_site_without_allow_rf_skips(monkeypatch):
     cfg = types.SimpleNamespace(option=types.SimpleNamespace(**{hil_config.key("t3-bench-site"): "420.5:420.5"}),
                                 getoption=opts.get)
     req = types.SimpleNamespace(getfixturevalue=lambda name: bench)
-    with pytest.raises(pytest.skip.Exception, match="allow-rf"):
-        next(T.t3_bench.__pytest_wrapped__.obj(cfg, req))
+    wrapped = getattr(T.t3_bench, "__pytest_wrapped__", None)    # the fixture's own function (pytest before 8.4)
+    body = wrapped.obj if wrapped is not None else T.t3_bench.__wrapped__
+    with pytest.raises(Skipped, match="allow-rf"):
+        next(body(cfg, req))
