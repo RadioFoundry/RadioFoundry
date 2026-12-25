@@ -1095,9 +1095,25 @@ static void test_own_tap(void)
 	hrc6000_air_rx_restart(AIR);
 	hrc6000_air_poll(AIR);
 	CHECK(own.starts == 4 && own.on);
+	// A retune with the tap running: what it held is dropped, the soft modem starts over, the tap goes on
+	n = smg.n;
+	resets = smg.resets;
+	own.have = 100;
+	hrc6000_air_rx_restart(AIR);
+	hrc6000_air_poll(AIR);
+	CHECK(own.have == 0 && smg.n == n && smg.resets == resets + 1 && own.starts == 4 && own.stops == 2);
+	own.have = 10;
+	hrc6000_air_poll(AIR);
+	CHECK(smg.n == n + 10 && smg.resets == resets + 1);
+	hrc6000_air_own_stop(AIR);		// not while the session is open
+	CHECK(own.stops == 2);
+	ops.lock(ops.ctx);			// as the glue closes: under its own lock, the tap off after it (own_stop checks)
 	hrc6000_air_close(AIR, true);
-	CHECK(own.stops == 3 && !own.on && last_write(4, 0x10) == 0x6B && lock_depth == 0);
-	hrc6000_air_close(AIR, true);
+	ops.unlock(ops.ctx);
+	CHECK(own.stops == 2 && last_write(4, 0x10) == 0x6B && lock_depth == 0);
+	hrc6000_air_own_stop(AIR);
+	CHECK(own.stops == 3 && !own.on);
+	hrc6000_air_own_stop(AIR);
 	CHECK(own.stops == 3);
 	own.feeds = false;
 }

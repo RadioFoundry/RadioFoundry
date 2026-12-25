@@ -65,6 +65,19 @@ int main(void)
 	memcpy(got, cut, sizeof got);
 	CHECK(flatfill(got, 2, 2, N, &cfg) == 0 && !memcmp(got, cut, sizeof got), "a long run");
 	CHECK(flatfill(got, 2, 2, 20, &cfg) == 0 && !memcmp(got, cut, sizeof got), "a run not over yet");
+	// ... in the interrupt's pieces too, wherever they fall
+	for (int len = FLATFILL_MAX + 1; len < 60; len++) {
+		for (int at = 200; at < 296; at++) {
+			for (int i = 0; i < N; i++) {
+				cut[2 * i] = i >= at && i < at + len ? -1500 : i == at - 1 || i == at + len ? -900 : 0;
+			}
+			memcpy(got, cut, sizeof got);
+			for (unsigned e = 183; e <= 600; e += 96) {
+				(void)flatfill(got, 2, e - 119, e, &cfg);
+			}
+			CHECK(!memcmp(got, cut, sizeof got), "a run of %d from %d, in pieces", len, at);
+		}
+	}
 	// Anything: inside the limit or as it was, and nothing past the end
 	uint32_t r = 0x1234567;
 	for (int t = 0; t < 2000; t++) {

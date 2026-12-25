@@ -17,7 +17,6 @@
 #define PIN_REF_DAC		GPIOA, GPIO_PIN_5	// DAC_OUT2: reference oscillator bias (MOD2_BIAS)
 #define PIN_RSSI		GPIOB, GPIO_PIN_0	// ADC IN8, GT3136 RSSI
 #define PIN_BUSY		GPIOB, GPIO_PIN_1	// ADC IN9, GT3136 noise squelch level
-#define PIN_AF_ADC		GPIOC, GPIO_PIN_3	// ADC IN13, FM discriminator audio (unused)
 #define ADC_CH_VOLUME		0
 #define ADC_CH_BATTERY		1
 #define ADC_CH_QT		2

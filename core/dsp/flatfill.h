@@ -18,13 +18,18 @@ typedef struct {
 } flatfill_t;
 
 // Channel 0 of x (stride: samples from one to the next), from index from to n. x[from - 2] and x[from - 1] exist. A run
-// that has not ended two samples before n is left for the next call: overlap the calls by FLATFILL_MAX + 3 samples.
+// that has not ended two samples before n is left for the next call: overlap the calls by FLATFILL_MAX + 3 samples. A
+// run already going at from is then a longer one, or one the last call filled, and stays as it is.
 // Returns the runs filled
 static inline unsigned flatfill(int16_t *x, unsigned stride, unsigned from, unsigned n, const flatfill_t *c)
 {
 #define FF_X(i)	x[(i) * stride]
 	unsigned filled = 0;
 
+	while (from < n && (FF_X(from) < c->lo || FF_X(from) > c->hi) && (FF_X(from - 1) < c->lo || FF_X(from - 1) > c->hi)
+	       && FF_X(from) - FF_X(from - 1) <= c->step && FF_X(from - 1) - FF_X(from) <= c->step) {
+		from++;
+	}
 	for (unsigned i = from; i + FLATFILL_MIN + 1 < n; i++) {
 		int32_t v = FF_X(i);
 

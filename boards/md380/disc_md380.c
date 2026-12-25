@@ -46,7 +46,7 @@ static int16_t ring[RING];
 static const flatfill_t pc3_flat = { .lo = 900 - MID, .hi = 4080 - MID, .step = 20, .limit = 4000 };
 static volatile uint32_t head;		// samples made since the start, by the interrupt
 static uint32_t tail;			// ... and read
-static uint32_t t_start;		// the time of sample 0 at the antenna
+static volatile uint32_t t_start;	// the time of sample 0 at the antenna; the interrupt moves it past a lost half
 static bool running;
 
 void DMA2_Stream2_IRQHandler(void)
@@ -56,7 +56,13 @@ void DMA2_Stream2_IRQHandler(void)
 	if (!(isr & (DMA_LISR_HTIF2 | DMA_LISR_TCIF2))) {
 		return;
 	}
-	const volatile uint16_t *p = &raw[(isr & DMA_LISR_TCIF2) ? HALF_SCANS * PINS : 0u];
+	bool second = (isr & DMA_LISR_TCIF2) != 0;
+	if (second && (isr & DMA_LISR_HTIF2)) {
+		// A half late: only the one the DMA isn't in now is whole. The other is a hole in the samples' times
+		second = DMA2_Stream2->NDTR > HALF_SCANS * PINS;
+		t_start += HALF_OUT * (1000000u / RATE_HZ);
+	}
+	const volatile uint16_t *p = &raw[second ? HALF_SCANS * PINS : 0u];
 	int16_t *in = &line[(HIST + LOOK) * PINS];
 	for (uint32_t i = 0; i < HALF_SCANS * PINS; i++) {
 		in[i] = (int16_t)(p[i] - MID);
@@ -72,22 +78,11 @@ void DMA2_Stream2_IRQHandler(void)
 	head = h;	// a reader more than the ring behind loses the oldest
 }
 
-static bool rx_start(void)
+// The timer, the ADC and its DMA from the start: at rx_start, and after an overrun stopped them
+static void scan_start(void)
 {
-	if (running) {
-		return true;
-	}
-	if (!md380_disc_power(true)) {
-		return false;
-	}
-	stm32_pin_analog(PIN_PORT(PIN_DISC_AF), PIN_MASK(PIN_DISC_AF));
-	stm32_pin_analog(PIN_PORT(PIN_QT_IN), PIN_MASK(PIN_QT_IN));
-	RCC->APB2ENR |= RCC_APB2ENR_ADC2EN;
-	RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
-	RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
-	(void)RCC->AHB1ENR;
-	// The common prescaler (PCLK2 / 8) is the ADC1 scan's (power_md380.c), set at power-up
-
+	TIM2->CR1 = 0;
+	HAL_NVIC_DisableIRQ(DMA2_Stream2_IRQn);
 	DMA2_Stream2->CR = 0;
 	while (DMA2_Stream2->CR & DMA_SxCR_EN) {
 	}
@@ -118,7 +113,6 @@ static bool rx_start(void)
 	ADC2->CR2 = ADC_CR2_EXTEN_0 | (6u << ADC_CR2_EXTSEL_Pos) | ADC_CR2_DMA | ADC_CR2_DDS | ADC_CR2_ADON;
 	hal_delay_us(5);	// ADC stabilization time
 
-	TIM2->CR1 = 0;
 	TIM2->PSC = 0;
 	TIM2->ARR = TIM_HZ / SCAN_HZ - 1u;
 	TIM2->CNT = 0;
@@ -126,8 +120,26 @@ static bool rx_start(void)
 	TIM2->EGR = TIM_EGR_UG;
 	TIM2->SR = 0;
 	t_start = hrc_glue_air_now_us() - DISC_DELAY_US - LOOK * 1000000u / SCAN_HZ;
-	running = true;
 	TIM2->CR1 = TIM_CR1_CEN;
+}
+
+static bool rx_start(void)
+{
+	if (running) {
+		return true;
+	}
+	if (!md380_disc_power(true)) {
+		return false;
+	}
+	stm32_pin_analog(PIN_PORT(PIN_DISC_AF), PIN_MASK(PIN_DISC_AF));
+	stm32_pin_analog(PIN_PORT(PIN_QT_IN), PIN_MASK(PIN_QT_IN));
+	RCC->APB2ENR |= RCC_APB2ENR_ADC2EN;
+	RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
+	RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
+	(void)RCC->AHB1ENR;
+	// The common prescaler (PCLK2 / 8) is the ADC1 scan's (power_md380.c), set at power-up
+	scan_start();
+	running = true;
 	return true;
 }
 
@@ -149,6 +161,11 @@ static void rx_stop(void)
 
 static uint16_t rx_read(int16_t *buf, uint16_t max)
 {
+	// An overrun stops the ADC's requests, a transfer error the stream, both until a new start
+	if (running && ((ADC2->SR & ADC_SR_OVR) || !(DMA2_Stream2->CR & DMA_SxCR_EN))) {
+		scan_start();
+		return 0;
+	}
 	uint32_t h = head;
 
 	if (h - tail > RING - HALF_OUT) {

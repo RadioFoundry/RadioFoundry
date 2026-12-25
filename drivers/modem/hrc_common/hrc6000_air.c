@@ -461,6 +461,7 @@ static void rx_setup(hrc6000_air_t *a)
 		copy_on(a);	// receive through the FM copy (10.6); the soft modem starts over at its gap
 		return;
 	}
+	a->own_flush = a->own_tap;
 	w(a, R_SLOT_CTL, CTL_NONE);
 	w(a, R_MODE, MODE_PHY_RX);
 	if (a->rx_on) {
@@ -832,6 +833,7 @@ static void own_tap_run(hrc6000_air_t *a, bool on)
 		return;
 	}
 	if (on) {
+		a->own_flush = false;
 		air_softmodem_rx_reset(a->sm);
 		a->own_run = a->tap_desc->rx_start();
 	} else {
@@ -845,6 +847,14 @@ static void own_tap_samples(hrc6000_air_t *a)
 {
 	int16_t s[OWN_READ];
 
+	if (a->own_flush && a->own_run) {
+		// After a retune: what the tap holds is the old channel's, and so is the soft modem's lock
+		a->own_flush = false;
+		for (uint8_t i = 0; i < OWN_READS && a->tap_desc->rx_read(s, OWN_READ) != 0; i++) {
+		}
+		air_softmodem_rx_reset(a->sm);
+		return;
+	}
 	for (uint8_t i = 0; i < OWN_READS && a->open && a->own_run; i++) {
 		uint32_t t0 = now(a);
 		uint16_t n = a->tap_desc->rx_read(s, OWN_READ);
@@ -953,7 +963,13 @@ void hrc6000_air_close(hrc6000_air_t *a, bool chip)
 		a->rec_tail = a->rec_head;
 	}
 	unlock(a);
-	own_tap_run(a, false);	// outside the lock: the board switches its audio filters off with it
+}
+
+void hrc6000_air_own_stop(hrc6000_air_t *a)
+{
+	if (!a->open) {
+		own_tap_run(a, false);
+	}
 }
 
 void hrc6000_air_rx_restart(hrc6000_air_t *a)

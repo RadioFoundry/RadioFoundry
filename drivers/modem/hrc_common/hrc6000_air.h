@@ -129,7 +129,8 @@ typedef struct hrc6000_air {
 	bool copy_only;		// the board receives through the copy only (hrc6000_air_fit_tap)
 	// The tap is the board's own (a chip that gives no samples: air_tx_only), read by the poll, not the chip's FM RAM
 	bool own_tap;
-	bool own_run;		// ... and it runs (task level: the poll starts and stops it)
+	bool own_run;		// ... and it runs (task level: the poll starts and stops it, hrc6000_air_own_stop at the end)
+	volatile bool own_flush;	// receive set up again: the next poll drops what the tap and the soft modem hold
 	volatile bool copy;	// the chip is in the copy set-up and the system interrupt takes halves
 	bool copy_saved;	// saved_34 and saved_81 hold the registers before the copy
 	bool copy_tried;	// copy_on read them once for this set-up (the board's mode entry or the close ends one)
@@ -215,6 +216,9 @@ bool hrc6000_air_open(hrc6000_air_t *a, const air_profile_t *p, air_event_cb_t c
 // PA off, the deviation pair back, the chip back in the DMR receive set-up (when chip, else left as it is: the board
 // has it in another mode). The board restarts the slot engine after it. Task level
 void hrc6000_air_close(hrc6000_air_t *a, bool chip);
+// After the close, with no lock held (the board may wait for its audio path): the board's own tap off. The soft modem's
+// memory stays the session's until then
+void hrc6000_air_own_stop(hrc6000_air_t *a);
 // The chip was put in DMR again (a mode change, a retune): the receive set-up (a session's or the tap's copy) again,
 // the next chunk a gap
 void hrc6000_air_rx_restart(hrc6000_air_t *a);

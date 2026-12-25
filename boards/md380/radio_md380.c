@@ -444,7 +444,10 @@ static void rx_path(bool on)
 {
 	PIN_WRITE(PIN_RX_5V, on);
 	PIN_WRITE(PIN_DMR_SW, on);			// high: receiver IF and audio to the HR_C5000
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();	// disc_on and the pin together: the tap starts in another task
 	PIN_WRITE(PIN_FM_SW, on && (r.mode == RADIO_MODE_FM || disc_on));
+	__set_PRIMASK(primask);
 }
 
 // --- DMR per-burst RF switching: modem ISR context ---
@@ -709,9 +712,12 @@ bool md380_disc_power(bool on)
 	}
 	disc_on = on;
 	speaker_apply();
+	uint32_t primask = __get_PRIMASK();
+	__disable_irq();
 	if (r.mode == RADIO_MODE_DMR) {
 		PIN_WRITE(PIN_FM_SW, on && r.rx_valid && !r.tx_on);
 	}
+	__set_PRIMASK(primask);
 	return true;
 }
 #endif

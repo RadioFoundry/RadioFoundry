@@ -1079,6 +1079,7 @@ static void air_close(void)
 	air_on = false;
 	eng.txq_head = eng.txq_tail = 0;	// the soft modem's memory is the engine's queue again
 	unlock(NULL);
+	hrc6000_air_own_stop(AIR);
 	air_cb = NULL;
 	if (was_tx) {
 		air_tx_done();
