@@ -917,18 +917,18 @@ static void test_adjacent_absolute(void)
 // More control channels than ctrl[] holds: 10, as 4, 4 and 2
 #define CTRL_ALL	10u
 #define CTRL_HZ(i)	(453500000u + (i) * 12500u)
-static unsigned ctrl_from, ctrl_loads;
+static unsigned ctrl_from, ctrl_loads, ctrl_all = CTRL_ALL;
 static void ctrl_fill(void)
 {
 	cfg.nctrl = 0;
-	for (unsigned i = ctrl_from; i < CTRL_ALL && cfg.nctrl < T3_CTRL_MAX; i++) {
+	for (unsigned i = ctrl_from; i < ctrl_all && cfg.nctrl < T3_CTRL_MAX; i++) {
 		cfg.ctrl[cfg.nctrl++] = (t3_chan_t){ .lcn = 0, .cc = T3_CC_ANY, .rx_hz = CTRL_HZ(i), .tx_hz = CTRL_HZ(i) + 5000000u };
 	}
 }
 static bool ctrl_next(void)
 {
 	ctrl_loads++;
-	ctrl_from = ctrl_from + T3_CTRL_MAX >= CTRL_ALL ? 0 : ctrl_from + T3_CTRL_MAX;
+	ctrl_from = ctrl_from + T3_CTRL_MAX >= ctrl_all ? 0 : ctrl_from + T3_CTRL_MAX;
 	ctrl_fill();
 	return ctrl_from == 0;
 }
@@ -980,6 +980,84 @@ static void test_many_ctrl(void)
 		all += seen[i] != 0;
 	}
 	CHECK(!ms.hunt_strict && ms.weak_failed && all == CTRL_ALL, "a strict pass is the whole system: %u", all);
+	cfg.next_ctrl = NULL;
+}
+
+// The codeplug loses control channels while the hunt is on the first list: the later list comes back empty (the
+// radio's walk finds nothing past entry 4), and the hunt goes on from the first
+static bool ctrl_next_shrunk(void)
+{
+	ctrl_loads++;
+	if (ctrl_loads == 1) {
+		cfg.nctrl = 0;
+		return false;
+	}
+	ctrl_from = 0;
+	ctrl_all = 3;
+	ctrl_fill();
+	return true;
+}
+
+static void test_many_ctrl_shrunk(void)
+{
+	t3_ms_t ms;
+	setup();
+	cfg.next_ctrl = ctrl_next_shrunk;
+	ctrl_from = ctrl_loads = 0;
+	ctrl_all = CTRL_ALL;
+	ctrl_fill();
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	for (unsigned i = 1; i < T3_CTRL_MAX; i++) {
+		adv(&ms, T3_DWELL_MS + 20);
+	}
+	CHECK(last.chan.rx_hz == CTRL_HZ(T3_CTRL_MAX - 1), "on the first list's last: %u", last.chan.rx_hz);
+	nact = 0;
+	adv(&ms, T3_DWELL_MS + 20);	// the empty list: the first again at once
+	CHECK(nact > 0 && last.chan.rx_hz == CTRL_HZ(0) && ctrl_loads == 2, "hunting the first list again: %u, %u loads",
+	      last.chan.rx_hz, ctrl_loads);
+	ctrl_all = CTRL_ALL;
+	cfg.next_ctrl = NULL;
+}
+
+// A look from the fallback channel camps on a TSCC of a later list; weak there, the strict pass still covers every
+// control channel
+static void test_many_ctrl_look(void)
+{
+	t3_ms_t ms;
+	setup();
+	cfg.next_ctrl = ctrl_next;
+	ctrl_from = ctrl_loads = 0;
+	ctrl_all = CTRL_ALL;
+	ctrl_fill();
+	t3_ms_start(&ms, &cfg, T);
+	poll_all(&ms);
+	for (unsigned i = 0; i < T3_CTRL_MAX; i++) {
+		adv(&ms, T3_DWELL_MS + 20);
+	}
+	CHECK(ms.ctrl_later && last.chan.rx_hz == CTRL_HZ(T3_CTRL_MAX), "on the second list: %u", last.chan.rx_hz);
+	t3_ms_stop(&ms);
+	t3_ms_look(&ms, &cfg, T);
+	poll_all(&ms);
+	adv(&ms, T3_DWELL_MS + 20);	// the last TSCC first, then on through the second list
+	adv(&ms, T3_SETTLE_MS);
+	aloha(&ms, CC, ours, true);
+	CHECK(ms.state == T3_CAMPED && ms.tscc.rx_hz >= CTRL_HZ(T3_CTRL_MAX) && ms.tscc.rx_hz < CTRL_HZ(2 * T3_CTRL_MAX),
+	      "the look camps on the second list: %u", ms.tscc.rx_hz);
+	unsigned seen[CTRL_ALL] = { 0 }, all = 0;
+	cfg.leave_dbm = -100;
+	camp_weak(&ms, T3_WEAK_MS + 2000u);
+	CHECK(ms.state == T3_HUNT && ms.hunt_strict, "weak: a strict pass");
+	for (unsigned k = 0; k < 40 && ms.hunt_strict; k++) {
+		for (unsigned i = 0; i < CTRL_ALL; i++) {
+			seen[i] += last.chan.rx_hz == CTRL_HZ(i);
+		}
+		adv(&ms, T3_DWELL_MS + 20);
+	}
+	for (unsigned i = 0; i < CTRL_ALL; i++) {
+		all += seen[i] != 0;
+	}
+	CHECK(!ms.hunt_strict && all == CTRL_ALL, "the strict pass after a look is the whole system: %u", all);
 	cfg.next_ctrl = NULL;
 }
 
@@ -1231,6 +1309,8 @@ int main(void)
 	test_adjacent_many();
 	test_adjacent_absolute();
 	test_many_ctrl();
+	test_many_ctrl_shrunk();
+	test_many_ctrl_look();
 	test_vote();
 	test_weak();
 	test_weak_hold();

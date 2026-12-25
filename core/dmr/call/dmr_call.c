@@ -96,7 +96,7 @@ static struct {
 	uint32_t last_rx_ms;	// last burst of the call (played or not)
 	uint32_t last_activity_ms;	// last non-idle burst on our slot with our CC (or a slot not known yet)
 	bool activity_seen;
-	uint32_t slot_activity_ms;	// the same, through a repeater only with the slot known: for the scan
+	uint32_t slot_activity_ms;	// the same less terminators, via a repeater only with the slot known: looks
 	bool slot_activity_seen;
 	uint32_t cc_heard_ms;		// last burst with our CC, any slot or kind
 	bool cc_heard;
@@ -1357,11 +1357,12 @@ static bool cc_other(const dmr_burst_t *b)
 // A burst (not idle) of our color code on our slot or one not known yet. Listen-before-talk and the scan count both.
 // A dual watch look counts the slot not known only on a direct channel: through a repeater the CACH names the slot a
 // few bursts on, and until then the burst may be the other slot's call
-static void activity(uint32_t now, bool slot_known)
+static void activity(uint32_t now, bool slot_known, bool terminator)
 {
 	s.last_activity_ms = now;
 	s.activity_seen = true;
-	if (slot_known || !s.cfg.rmo || s.cfg.listen.both_ts || sfr_user()) {
+	// (a repeater's call hang repeats the finished call's terminator: no call for the dual watch's looks)
+	if (!terminator && (slot_known || !s.cfg.rmo || s.cfg.listen.both_ts || sfr_user())) {
 		s.slot_activity_ms = now;
 		s.slot_activity_seen = true;
 	}
@@ -1435,7 +1436,7 @@ static void rx_burst(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 		return;
 	}
 	if (b->kind != DMR_BURST_IDLE && (b->kind != DMR_BURST_PI_HEADER || pi_header_ok(b))) {
-		activity(now, b->ts != 0 || have_call_phase);
+		activity(now, b->ts != 0 || have_call_phase, b->kind == DMR_BURST_TERMINATOR_LC);
 	}
 	if (b->rssi_dbm != 0 && b->rssi_dbm != s.view.rssi_dbm) {
 		int d = b->rssi_dbm - s.view.rssi_dbm;
@@ -2474,7 +2475,7 @@ static void handle_event(evq_item_t *it, uint32_t now)
 		s.cc_heard_ms = now;
 		s.cc_heard = true;
 		if (!transmitting() && (it->ts == 0 || it->ts == s.cfg.ts || s.cfg.listen.both_ts || sfr_user())) {
-			activity(now, it->ts != 0);
+			activity(now, it->ts != 0, false);
 		}
 		break;
 	case DMR_EV_TX_REJECTED:
@@ -2600,11 +2601,16 @@ static void modem_apply(void)
 	s.modem->rx_lock_slot(lock_slot());
 }
 
+static void view_update(uint32_t now);
+
 void dmr_call_moved(void)
 {
+	// The call heard there ends now, in the view too: the same color code and slot here aren't that call
+	rx_end(s.now);
 	s.rx_left = true;
 	s.pi_pending = false;
 	le_reset();	// nor is a burst held there the first half of a pair here
+	view_update(s.now);
 }
 
 void dmr_call_configure(const dmr_call_config_t *cfg)

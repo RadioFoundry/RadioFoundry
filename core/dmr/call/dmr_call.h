@@ -275,8 +275,8 @@ void dmr_call_init(const hal_dmr_modem_t *modem);
 void dmr_call_set_voice(const dmr_voice_sink_t *sink, const dmr_voice_source_t *source);
 // Apply a channel / talk target / filter. A change of CC, TS or RMO ends any call in progress
 void dmr_call_configure(const dmr_call_config_t *cfg);
-// The receiver went to another frequency, whatever the configuration (a scan step): voice whose LC can't be read is not
-// taken there for the call that just faded
+// The receiver went to another frequency, whatever the configuration (a scan step): the call being heard ends, and
+// voice whose LC can't be read is not taken there for it
 void dmr_call_moved(void);
 // After dmr_call_configure, for a channel granted to one call: whose voice it carries, until the next configure. Voice
 // there plays from its second burst, without waiting for an LC that says the same. src 0: not known (a reply)
@@ -374,7 +374,7 @@ void dmr_call_set_rx_trace(bool on);
 bool dmr_call_channel_clear(uint32_t now_ms);
 // Activity on the channel for the scan: the poll time of the last burst (not idle) on our slot with our color code,
 // a call or not (a late entry before its LC is known counts). slot_known: through a repeater, only bursts whose slot
-// is known. False if none since the stack was initialized
+// is known, and no terminators (a repeater's call hang repeats them). False if none since the stack was initialized
 bool dmr_call_last_activity(uint32_t *ms, bool slot_known);
 // The channel heard: the poll time of the last burst with our color code, any slot or kind (a repeater's idle bursts
 // too). False if none since the stack was initialized
