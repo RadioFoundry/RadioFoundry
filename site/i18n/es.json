@@ -1826,6 +1826,7 @@
  "editor.opened": "Se abrió {name}.",
  "editor.saved_tftp": "Se guardó codeplug.bin, con la base de datos de ID DMR si el codeplug la tiene. Para cargar el archivo, pon la radio en modo de red USB y envía el archivo con curl: curl -T codeplug.bin tftp://<radio address>/codeplug.bin. Usa curl porque envía el tamaño del archivo, que la radio necesita para aceptar la base de datos. La radio también acepta la base de datos sola como iddb.bin (consulta el capítulo de red USB de la documentación).",
  "editor.saved_without_keys": "Guardado sin las claves. El codeplug sigue contando como no guardado, porque el archivo no las contiene.",
+ "editor.saved_area_newer": "Guardado sin algunos de tus cambios. El área de ajustes de este codeplug tiene un formato más reciente del que conoce este editor, por lo que los sistemas, los modos de canal y los demás ajustes que van allí no están en el archivo. El codeplug sigue contando como no guardado.",
  "editor.new_confirm": "¿Empezar un codeplug nuevo? Se perderán los cambios sin guardar del actual.",
  "editor.delete_confirm.one": "¿Eliminar {n} registro?",
  "editor.delete_confirm.other": "¿Eliminar {n} registros?",

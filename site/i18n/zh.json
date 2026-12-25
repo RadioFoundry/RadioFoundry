@@ -1826,6 +1826,7 @@
  "editor.opened": "已打开 {name}。",
  "editor.saved_tftp": "已保存 codeplug.bin，当电台频率含 DMR ID 数据库时也一并包含。要载入该文件，请让电台进入 USB 网络模式，然后用 curl 发送：curl -T codeplug.bin tftp://<radio address>/codeplug.bin。请使用 curl，因为 curl 会发送文件大小，电台接收数据库时需要该大小。电台也可单独接收数据库，文件名为 iddb.bin（见文档的 USB 网络章节）。",
  "editor.saved_without_keys": "已保存，但不含密钥。由于文件中没有密钥，此码表仍算作未保存。",
+ "editor.saved_area_newer": "已保存，但缺少部分更改。此电台频率的设置区格式比本编辑器所知的更新，因此属于该区的系统、信道模式和其他设置不在文件中。电台频率仍算作未保存。",
  "editor.new_confirm": "新建电台频率？当前电台频率中未保存的更改将丢失。",
  "editor.delete_confirm.one": "删除 {n} 条记录？",
  "editor.delete_confirm.other": "删除 {n} 条记录？",

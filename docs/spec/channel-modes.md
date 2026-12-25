@@ -335,6 +335,7 @@ System secrets (7.4) and traffic keys (5.4) are **secrets**.
   writes the area again from its entries, also when secrets are included, so those bytes are erased.
 - A settings area that the editor can't read (damaged, a later version's, or other firmware's data) may hold secrets
   it can't count. An export without secrets and a report leave out the whole area.
+  A later version's takes no edits: the editor keeps the codeplug as unsaved when a saved file lacks one.
 - The settings ring and the sector journal in a flash dump ([settings-store.md](settings-store.md) 1) can hold privacy
   keys and a copy of the settings area. When the editor opens a file, it blanks both where they are in the flash of a
   radio whose codeplug starts at address 0. It doesn't look for them elsewhere: the dump of a radio with its codeplug at

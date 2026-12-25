@@ -554,7 +554,9 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 	const state = decodeArea(m.base.bytes).state;
 	const any = systems.length || m.channels.some((c) => c.kind);
 	if (state === "newer") {
-		if (any) warn(S, null, null, "mode_area_newer");
+		// the modes' settings read as their defaults from such an area
+		const set = ({ id, module: { settings: st } }) => st && m.modeSettings?.[id] && JSON.stringify(m.modeSettings[id]) !== JSON.stringify(st.decode(null));
+		if (any || KINDS.some(set)) warn(S, null, null, "mode_area_newer");
 		return;
 	}
 	if (!any) return;

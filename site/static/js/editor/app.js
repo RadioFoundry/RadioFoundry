@@ -647,6 +647,9 @@ async function openPicked(name, bytes) {
 	}
 }
 
+// validate()'s warnings that edits have no place in a newer settings area
+const AREA_LOST = ["mode_area_newer", "settings_area_newer"];
+
 function saveFile(kind) {
 	const errors = problems().filter((p) => p.level === "error");
 	if (errors.length) return say(t("editor.err.fix_first", { n: errors.length }), "bad");
@@ -662,32 +665,34 @@ function saveFile(kind) {
 		h("div", { class: "form-row form-check" }, h("label", { for: "keep-secrets" }, t("editor.secrets.include")), box)],
 	t("editor.save"), (close) => {
 		close();
-		// an unreadable area is none of the user's work: an edit starts a valid one or is refused
-		const whole = box.checked || unread;
+		// an unreadable area is none of the user's work, unless its version is newer: an edit that belongs in it is lost
+		const lost = problems().some((p) => AREA_LOST.includes(p.code));
+		const whole = !lost && (box.checked || unread);
 		withoutSecrets(img.bytes, box.checked);
 		if (!box.checked) dropUnreadable(img.bytes);
-		saveImage(kind, img, whole);
+		saveImage(kind, img, { whole, lost });
 	});
 }
 
-let keysNotice = null;	// the message that the last file has no keys
+let keysNotice = null;	// the message that the last file has no keys, or not every edit
 function dropKeysNotice() {
 	keysNotice?.remove();
 	keysNotice = null;
 }
 
-// whole: false when the file leaves out keys: unsaved changes then stay unsaved
-function saveImage(kind, img, whole = true) {
+// whole: false when the file leaves out keys or edits: unsaved changes then stay unsaved. lost: it leaves out edits
+function saveImage(kind, img, { whole = true, lost = false } = {}) {
 	if (kind === "tftp") {
 		download("codeplug.bin", tftpBytes(img, iddbEnd(S.conn?.radio)));
-		say(t("editor.saved_tftp"), "info");
+		say((lost ? `${t("editor.saved_area_newer")} ` : "") + t("editor.saved_tftp"), lost ? "warn" : "info");
+		keysNotice = lost ? messages.firstChild : null;
 		return;
 	}
 	download(`${datedName(S.fileName)}.bin`, saveBytes(img));
 	dropKeysNotice();
 	if (whole) S.dirty = false;
 	else if (S.dirty) {
-		say(t("editor.saved_without_keys"), "info");
+		say(t(lost ? "editor.saved_area_newer" : "editor.saved_without_keys"), lost ? "warn" : "info");
 		keysNotice = messages.firstChild;
 	}
 	refresh();

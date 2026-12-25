@@ -136,7 +136,10 @@ When the codeplug holds keys, **Save** as a codeplug file asks whether to includ
 they are left out unless you tick **Include the keys in this file**. Anyone with a file that holds them can read them.
 After a save without them, unsaved changes still count as unsaved, because the file doesn't hold the keys.
 If the codeplug's settings area is damaged, or newer or other firmware wrote it, the editor can't tell whether it
-holds keys. It then leaves out the whole area, with the systems and settings in it, unless you tick the box. When you
+holds keys. It then leaves out the whole area, with the systems and settings in it, unless you tick the box. An area
+written by newer firmware takes no changes either: systems, channel modes and other settings that you add for it are in
+no codeplug file, and the codeplug still counts as unsaved. A qdmr file does hold the systems and channel
+modes, without keys. When you
 open a radio backup, the editor leaves out the radio's own settings, which can hold privacy keys.
 A qdmr file holds systems and channel modes in a block of its own that qdmr ignores (below), but never keys. CSV files
 hold neither: a channel of another mode goes into one as a receive-only DMR channel, and comes back from one as that.

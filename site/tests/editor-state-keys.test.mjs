@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openEditor, pageTest, codeplug, addSystem, sameBytes, sleep } from "./editorpage.mjs";
 import { newSystem, countSecrets } from "../static/js/codeplug/channelmodes.js";
-import { KV_ADDR, KV_SIZE } from "../static/js/codeplug/kv.js";
+import { KV_ADDR, KV_SIZE, KEYS as AREA_KEYS } from "../static/js/codeplug/kv.js";
 import { unzip } from "../static/js/flasher/zip.js";
 
 const SIM = JSON.parse(readFileSync(join(process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests", "codeplug.json"), "utf8")).cpssim;
@@ -158,6 +158,31 @@ for (const [what, damage] of [["newer", (b) => { b[KV_ADDR + 4] = 9; }], ["damag
 		await save(p, BIN);
 		assert.equal(p.S.dirty, false, "the file has every edit");
 		assert.doesNotMatch(p.message(), /without the keys/);
+	});
+}
+
+for (const [what, edit] of [["a system", (m) => { m.systems.push({ ...newSystem(m, 5, "Club AES"), trafficKeys: [{ id: 1, key: KEYS.now }] }); }],
+	["an area setting", (m) => { m.general[AREA_KEYS[0].name] = AREA_KEYS[0].min; }]]) {
+	pageTest(`${what} added beside a newer settings area is not in the file, so it stays unsaved`, async () => {
+		for (const keys of [false, true]) {
+			const p = await openEditor(), img = withKey(KEYS.now);
+			img.bytes[KV_ADDR + 4] = 9;
+			await p.open("area.bin", img);
+			p.edit(edit);
+			await save(p, BIN, keys);
+			assert.equal(p.S.dirty, true);
+			assert.match(p.message(), /without some of your changes/);
+			await save(p, TFTP, keys);
+			assert.match(p.message(), /without some of your changes.*codeplug\.bin is saved/);
+			if (keys) {
+				p.edit((m) => { m.systems = []; m.general[AREA_KEYS[0].name] = null; });
+				await save(p, BIN);
+				assert.deepEqual([p.S.dirty, p.message()], [false, ""], "every edit is in the file");
+				continue;
+			}
+			p.press("New");
+			assert.equal(p.dialogs().length, 1);
+		}
 	});
 }
 
