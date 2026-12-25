@@ -290,12 +290,13 @@ The FD6818 has no AFSK path of its own, so APRS goes through the HR_C7000 (`plat
 Measured on air (927.5 MHz, lowest power): the frames decode with a valid FCS, 3.0 kHz peak deviation at the default
 level, 2.8 dB less at the 1200 Hz tone than at the 2200 Hz tone. Receive is not yet measured on air.
 
-### 7.3 Air interface (`CONFIG_P25`, `CONFIG_NXDN`)
+### 7.3 Air interface (`CONFIG_P25`, `CONFIG_NXDN`, `CONFIG_YSF`)
 
 `board.air` and `board.baseband` are the HR_C7000's provider and receive tap ([modem-hrc7000.md](modem-hrc7000.md) 10),
 under `CONFIG_DMR`. A session runs in DMR: the FD6818 keeps its DMR set-up (7.1), so the receive copy carries the 4FSK
 the modem's AF ADC sees, and a transmission keys the RF through the burst sequences of 7.1 once for its whole length.
-The radio has no VFO, so the modes run on stored channels. Checked on air at 927.5 MHz against the SDR bench, lowest
+The radio has no VFO, so the modes run on stored channels. YSF, the P25 Phase 2 receiver and DMR Tier III trunking are
+built in too, and not checked on this radio. Checked on air at 927.5 MHz against the SDR bench, lowest
 power, the radio on its antenna:
 
 | What | Test | Result |
@@ -306,8 +307,8 @@ power, the radio on its antenna:
 | NXDN transmit, 4800 bit/s, stored channel | `test_nxdn_stored_channel_tx` | decoded off air: the channel's RAN, unit and group |
 | NXDN receive, 4800 bit/s | `test_nxdn_scan_from_bench` (zone, dual) | a bench call stops a zone scan and dual watch on the NXDN channel |
 
-Not checked: NXDN at 9600 bit/s (the stored-channel tests use 4800), P25 receive frame counts (that test runs in the
-VFO), P25 trunked receive (needs two bench transmitters), a radio of another make, a live trunked system, sensitivity.
+Not checked: NXDN at 9600 bit/s, P25 and NXDN receive frame counts, P25 trunked receive, a radio of another make, a live
+trunked system, sensitivity.
 
 ## 8. Codec
 
