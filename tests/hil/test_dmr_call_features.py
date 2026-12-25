@@ -174,6 +174,7 @@ def test_late_entry(radio, sdr_bench, pytestconfig):
     # 12-13 with a sticky LC buffer (HR_C6000, HR_C5000); a modem that hands over only LCs it assembled has no stale
     # LC to wait out
     assert 12 <= d["call.rx_voice_bursts"] <= 14 or 18 <= d["call.rx_voice_bursts"] <= 20 + extra, d
+    assert v["last.src"] == str(BENCH_SRC), v
 
 
 CUT_CALLS = 4
