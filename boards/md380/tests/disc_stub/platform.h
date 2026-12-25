@@ -60,9 +60,10 @@ static inline void HAL_NVIC_EnableIRQ(int n) { (void)n; }
 static inline void HAL_NVIC_DisableIRQ(int n) { (void)n; }
 static inline void HAL_NVIC_SetPriority(int n, uint32_t p, uint32_t s) { (void)n; (void)p; (void)s; }
 
-static inline uint32_t __get_PRIMASK(void) { return 0; }
-static inline void __set_PRIMASK(uint32_t m) { (void)m; }
-static inline void __disable_irq(void) { }
+extern uint32_t fake_primask, fake_mask_count;	// interrupts off, and how often they were turned off
+static inline uint32_t __get_PRIMASK(void) { return fake_primask; }
+static inline void __set_PRIMASK(uint32_t m) { fake_primask = m; }
+static inline void __disable_irq(void) { fake_primask = 1; fake_mask_count++; }
 
 typedef int GPIO_TypeDef;
 extern GPIO_TypeDef fake_port[3];

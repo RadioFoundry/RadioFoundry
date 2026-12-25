@@ -15,6 +15,7 @@ DMA_Stream_TypeDef fake_stream2;
 ADC_TypeDef fake_adc2;
 TIM_TypeDef fake_tim2;
 RCC_TypeDef fake_rcc;
+uint32_t fake_primask, fake_mask_count;
 GPIO_TypeDef fake_port[3];
 
 #define HALF_US		4000u
@@ -72,6 +73,20 @@ static uint32_t start(void)
 }
 
 static int16_t buf[RING];
+
+// The clock enables share registers with other tasks' clocks: written with interrupts off, those bits kept
+static void test_clocks(void)
+{
+	rx_stop();
+	fake_rcc.APB1ENR = 1u << 18;
+	fake_rcc.APB2ENR = 1u << 8;
+	uint32_t n = fake_mask_count;
+	(void)start();
+	CHECK(fake_mask_count == n + 1 && fake_primask == 0);
+	CHECK(fake_rcc.APB1ENR == (1u << 18 | RCC_APB1ENR_TIM2EN) && fake_rcc.APB2ENR == (1u << 8 | RCC_APB2ENR_ADC2EN));
+	rx_stop();
+	CHECK(fake_mask_count == n + 2 && fake_primask == 0 && fake_rcc.APB2ENR == 1u << 8);
+}
 
 static void test_order(void)
 {
@@ -185,6 +200,7 @@ static void test_sign(void)
 int main(void)
 {
 	clock_us = 50000;
+	test_clocks();
 	test_order();
 	test_lost_half();
 	test_late_half_choice();

@@ -87,8 +87,8 @@ def test_hotspot_cwid(radio, sdr_bench, pytestconfig):
                 keyed = bool(st[5] & 0x01)
                 if keyed:
                     time.sleep(expect_ms / 1000 + 0.5)
-                kind, st = link.request(GET_STATUS)
-                assert kind == "reply" and not st[5] & 0x01, f"TX flag still set: {st!r}"
+                    kind, st = link.request(GET_STATUS)
+                    assert kind == "reply" and not st[5] & 0x01, f"TX flag still set: {st!r}"
             finally:
                 link.s.close()
         r = sdr_bench.fm_over_result(job) if job is not None else None

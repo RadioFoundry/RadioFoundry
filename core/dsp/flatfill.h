@@ -20,10 +20,10 @@ typedef struct {
 	const uint8_t *height;
 } flatfill_t;
 
-// Channel 0 of x (stride: samples from one to the next), from index from to n. x[from - 2] and x[from - 1] exist (from under 2 is
-// taken as 2). A run
-// that has not ended two samples before n is left for the next call: overlap the calls by FLATFILL_MAX + 3 samples. A
-// run already going at from is then a longer one, or one the last call filled, and stays as it is.
+// Channel 0 of x (stride: samples from one to the next), from index from to n. x[from - 2] and x[from - 1] exist
+// (from under 2 is taken as 2). A run that has not ended two samples before n is left for the next call: overlap the
+// calls by FLATFILL_MAX + 3 samples. A run already going at from is then a longer one, or one the last call filled, and
+// stays as it is.
 // Returns the runs filled
 static inline unsigned flatfill(int16_t *x, unsigned stride, unsigned from, unsigned n, const flatfill_t *c)
 {
