@@ -120,9 +120,52 @@ def show(lines, as_json):
             print("wrote %d symbols as samples at %d Hz, deviation %.0f Hz" % (x["syms"], x["rate"], x["dev_hz"]))
 
 
+USC_SACCH_SF_IDLE, STEAL_BOTH = 3, 0     # LICH fields (core/nxdn/nxdn.h)
+MSG_TX_REL = 0x08
+
+
+def frame_fails(f):
+    """The checks a frame failed, as the call layer counts them: its SACCH, and each FACCH1 it reads"""
+    out = ["SACCH"] if f["sacch_errs"] < 0 else []
+    if f["lich"] >= 0 and (f["lich"] >> 3 & 3, f["lich"] >> 1 & 3) == (USC_SACCH_SF_IDLE, STEAL_BOTH):
+        return out      # an idle FACCH1 frame: the call layer doesn't read them
+    return out + ["FACCH1 %d" % x["half"] for x in f.get("facch", []) if x["errs"] < 0]
+
+
+def split_calls(lines):
+    """(the frames of each call, whether each ended with its release, the frames outside every call). A frame's line
+    comes before the events it causes, so a call has the frame before its start and the one before its end. A call
+    joined late also has the frame one frame time before that, if there is one: its header, too damaged to read"""
+    frames, calls, released, first = [], [], [], None
+    for x in lines:
+        if x["ev"] == "frame":
+            frames.append(x)
+        elif x["ev"] == "call_start" and first is None:
+            first = (max(len(frames) - 1, 0), x["late"])
+        elif x["ev"] == "call_end" and first is not None:
+            calls.append((*first, len(frames)))
+            released.append(bool(frames) and any(m.get("type") == MSG_TX_REL for m in frames[-1].get("facch", [])))
+            first = None
+    if first is not None:
+        calls.append((*first, len(frames)))
+        released.append(False)
+    spans, end = [], 0
+    for a, late, b in calls:
+        if late and a > end and a + 1 < b:
+            before, after = (frames[i + 1]["t_us"] - frames[i]["t_us"] for i in (a - 1, a))
+            a -= abs(before - after) * 20 < after
+        spans.append((a, b))
+        end = b
+    inside = {i for a, b in spans for i in range(a, b)}
+    return [frames[a:b] for a, b in spans], released, [f for i, f in enumerate(frames) if i not in inside]
+
+
 def summary(lines):
     """One line for an off-air check: the last call's RAN, source, destination and type, frames, voice frames handed
-    on, CRC failures (SACCH and FACCH1) and LICH losses"""
+    on, CRC failures (SACCH and FACCH1) and LICH losses, all of the whole input. The receiver takes some static for
+    frames, so a check of a recording longer than its call uses call_frames and call_fails (from the first frame of a
+    call to its last: where each failure is) and released (every call ended with its release, not by a lost signal)"""
+    in_call, released, outside = split_calls(lines)
     calls = [x for x in lines if x["ev"] in ("call_start", "call_update")]
     vc = next((x["vcall"] for x in reversed(calls) if x["have_vcall"]), None)
     st = next((x for x in lines if x["ev"] == "stats"), None)
@@ -134,15 +177,22 @@ def summary(lines):
             "emergency": bool(vc["cc_opt"] & 0x80) if vc else None,
             "frames": c.get("frames", 0), "voice": c.get("voice", 0), "voice_held": c.get("voice_held", 0),
             "crc_fail": c.get("sacch_fail", 0) + c.get("facch_fail", 0), "lich_fail": c.get("lich_fail", 0),
-            "fec_bits": c.get("fec_bits", 0), "other_ran": st["ran_rejects"] if st else 0}
+            "fec_bits": c.get("fec_bits", 0), "other_ran": st["ran_rejects"] if st else 0,
+            "call_frames": sum(len(k) for k in in_call), "released": bool(released) and all(released),
+            "call_fails": ["%s in frame %d of %d (%.2f s)" % (what, i, len(k), f["t_us"] / 1e6)
+                           for k in in_call for i, f in enumerate(k, 1) for what in frame_fails(f)],
+            "outside_frames": len(outside), "outside_fails": sum(len(frame_fails(f)) for f in outside)}
 
 
 def summary_text(m):
     if not m["calls"]:
         return "no call: frames %d, other RAN %d" % (m["frames"], m["other_ran"])
-    return ("RAN %s, src %s, dst %s, %s%s; frames %d, voice frames %d (held %d), CRC failures %d, LICH lost %d"
+    return ("RAN %s, src %s, dst %s, %s%s; frames %d, voice frames %d (held %d), CRC failures %d, LICH lost %d; "
+            "in the call: %d frames, CRC failures %d%s, %s; outside it: %d frames, CRC failures %d"
             % (m["ran"], m["src"], m["dst"], m["type"], " emergency" if m["emergency"] else "", m["frames"],
-               m["voice"], m["voice_held"], m["crc_fail"], m["lich_fail"]))
+               m["voice"], m["voice_held"], m["crc_fail"], m["lich_fail"], m["call_frames"], len(m["call_fails"]),
+               " (%s)" % ", ".join(m["call_fails"]) if m["call_fails"] else "",
+               "released" if m["released"] else "NO RELEASE", m["outside_frames"], m["outside_fails"]))
 
 
 def records_to_syms(path, tmp):

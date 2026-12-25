@@ -299,6 +299,7 @@ refused. A frame of another RAN is dropped as in section 3.
 | `tests/host/radioCoreTest.c` (`radioCoreTestNxdn`, `radioCoreTestP25Nxdn`) | the radio core against an NXDN engine on a fake provider: a call heard, its voice in order to the vocoder, another RAN, group squelch; PTT heard by the far engine with the settings, settings sent mid-transmission, 4800 bit/s, a TX-only and an RX-only fit, no fit, the time-out; the mode by request, the debug link and the VFO saved; P25 and NXDN in turn in the same memory; a zone scan over a stored NXDN channel: a stop with nothing on air, held on a late entry to its group, not on another group or RAN, never a stop at a rate the provider can't receive (`test_nxdn_scan`); dual watch with it as B: a hold on its group's call, not on another group, refused at such a rate, and with P25 on A one engine at a time (`test_nxdn_dual`) |
 | `tests/host/uiFlowTest.c` | the mode tile's order, the home screen in NXDN, the FM-only tiles |
 | `tests/hil/test_nxdn.py` | on the radio: the mode switch, the settings, a stored channel written over CPS; opt-in, an over decoded off air by the SDR bench's 4FSK receiver and `nxdntool` (one HR_C6000 radio: 9600 bit/s 78 frames, outer deviation 2399 Hz; 4800 bit/s 40 frames, 1012 Hz; no CRC failure), a stored channel that transmits keyed and decoded the same way with the channel's RAN, unit and group (`test_nxdn_stored_channel_tx`), a call the bench plays received (`test_nxdn_rx_from_bench`), and one whose voice frames are a speech recording's, decoded by the vocoder: every frame into the voice path, none silent, bad or lost, the decoded PCM peaking as speech does (`test_nxdn_rx_speech`, the speech of `tests/data/voice`; on a board with a speaker FIFO also its chunks, gaps and refused blocks), and a zone scan or dual watch that holds on a stored NXDN channel when the bench calls there (`test_nxdn_scan_from_bench`, with `--allow-codeplug-write`; not yet run on a radio). They skip where the fit has no RX. Nothing measures the sound at the speaker itself |
+| `tests/hil/test_nxdn_count.py` (no radio) | what the off-air tests count, on calls decoded on the host: static after the call that decodes as frames, one and two failures in the call, a damaged header, a lost end frame |
 | `tools/bench/nxdntool.py selftest` | the bench tool (below) both ways at both rates, with bit errors and through the soft modem, from bench receiver records, the summary line |
 
 The soft modem test (8 kHz tap, 2000 counts per kHz, so the outer level is 2100 counts and the step between levels
@@ -310,7 +311,9 @@ bits: their own FEC is the vocoder's.
 symbols with an expect file, `mod` turns symbols into discriminator samples, `decode` and `disc` read them back
 through the framer (and the soft modem) and compare. `decode` reads what `p25tool.py decode` reads: a dibit file, the
 bench receiver's records (`--records`) or `rfoundry_debug.py air rx` records (`--air-jsonl`), and ends with a summary:
-RAN, source, destination, call type, frames, voice frames, CRC failures. Voice is made-up patterns, or with
+RAN, source, destination, call type, frames, voice frames, CRC failures. The receiver takes some static for frames, so
+the summary also gives the frames and failures inside the call, where each of those failures is, and whether the call's
+release was heard; the off-air tests check these. Voice is made-up patterns, or with
 `gen --voice-file FILE` the 72-bit frames of a recording as they came off the air (9 bytes each): the tool never looks
 inside a voice frame.
 
