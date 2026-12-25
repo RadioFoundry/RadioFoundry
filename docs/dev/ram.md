@@ -32,9 +32,9 @@ total.
 | `(alignment fill)` | Padding between variables. The linker scripts sort `.data` and `.bss` by alignment, so little is left |
 | `ltrans0.ltrans.o` under `(LTO partitions)` | A link time optimization partition: code from many sources |
 
-Objects and symbols need an `LTO=0` build: with link time optimization the map names one partition for
-nearly all the code, not sources, so a diff of two such maps says little. The totals of an `LTO=0`
-build differ a little from the default build's. An `LTO=0` image can be too big for its flash; `make ram-report` then
+Objects and symbols need an `LTO=0` build: with link time optimization the map names one partition for all
+the code built with it, not sources, so a diff of two such maps says little. The totals of an `LTO=0` build differ a
+little from the default build's. An `LTO=0` image can be too big for its flash; `make ram-report` then
 says so and reports from the map, which still places every RAM section.
 
 To measure a change, keep the map from before it:

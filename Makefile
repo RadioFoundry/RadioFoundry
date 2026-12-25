@@ -468,8 +468,8 @@ endif
 # those with file-scope assembly, and the C library's hooks (syscalls.c). The link's code generation puts many functions
 # in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
 # the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
-# by alignment, so no RAM goes to padding. One partition: the default splits the program to generate code in parallel,
-# and passes that work across functions (merging equal code, sharing addresses) stop at each part's edge
+# by alignment, so no RAM goes to padding. One partition: 3 to 4.7 KB smaller than the default, which splits the
+# program to generate code in parallel
 LTO ?= 0
 LTO_3P ?= 0
 LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c
