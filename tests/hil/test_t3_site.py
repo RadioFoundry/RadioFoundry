@@ -215,6 +215,8 @@ def t3_bench(pytestconfig, request):
         yield None
         return
     bench = request.getfixturevalue("sdr_bench")
+    if not bench.allow_rf:
+        skip("opt_in", "the bench board's Tier III site transmits: needs --allow-rf")
     model, net, site_no = (int(x, 0) for x in str(pytestconfig.getoption("--t3-system")).split(","))
     tier3 = {"system": {"model": MODELS[model & 3], "net": net, "site": site_no, "par": "ab"},
              "services": {"transmit_interrupt": True}, "timers": {"hang_s": 3}}

@@ -312,3 +312,17 @@ def test_ysf_bench_calls_carry_the_operator_callsign():
             if isinstance(args[2], ast.Constant):
                 bad.append(f"{name}:{node.lineno}")
     assert not bad, f"YSF bench calls with a literal callsign: {bad}"
+
+
+def test_t3_bench_site_without_allow_rf_skips(monkeypatch):
+    """A run without --allow-rf on a rig with a Tier III bench site stopped at the first Tier III test (the site's
+    RigError ends the run), so no receive test after it ran"""
+    import test_t3_site as T
+    bench = H.SdrBench(allow_rf=False, api="bench")
+    monkeypatch.setattr(H.SdrBench, "_line", staticmethod(lambda: pytest.fail("the site was asked for")))
+    opts = {"--t3-system": "0,1,1", "--t3-cc": 2, "--ambe": None}
+    cfg = types.SimpleNamespace(option=types.SimpleNamespace(**{hil_config.key("t3-bench-site"): "420.5:420.5"}),
+                                getoption=opts.get)
+    req = types.SimpleNamespace(getfixturevalue=lambda name: bench)
+    with pytest.raises(pytest.skip.Exception, match="allow-rf"):
+        next(T.t3_bench.__pytest_wrapped__.obj(cfg, req))
