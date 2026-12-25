@@ -54,12 +54,3 @@ BOARD_NOT_WRITTEN += RX_EXT	# no receive range in its chip documents (a PLL and 
 # without it. Chinese must not build here (the 720 KB and 880 KB radios carry it)
 BOARD_UNSUPPORTED += LANG_ZH	# the CJK glyphs won't fit beside the default build in 464 KB
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
-# P25 (trunking and Phase 2 receive follow it), NXDN and YSF work here (hardware-md380.md 4.11). Off by default for
-# their size: 109 KB of flash and 11.6 KB of RAM for all of them (docs/feature-matrix.md)
-CONFIG_P25 ?= n
-CONFIG_NXDN ?= n
-CONFIG_YSF ?= n
-# In words: with P25 the start-up chain goes through a trunked channel's lists (tools/stack_check.py)
-ifeq ($(CONFIG_P25),y)
-MCU_DEFS += -DSTART_TASK_STACK=664
-endif

@@ -34,7 +34,7 @@ audio path to the speaker, issue 2, and the features the board leaves off. The d
 
 ## P25, NXDN and YSF
 
-Off in the default image; run on a UHF radio with every mode built, against the SDR bench at the lowest power
+In the default image; run on a UHF radio against the SDR bench at the lowest power
 ([hardware-md380.md](../spec/hardware-md380.md) 4.11 has how receive works):
 
 | Test | Result |

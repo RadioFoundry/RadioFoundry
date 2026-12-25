@@ -547,9 +547,8 @@ modem ([air-interface.md](air-interface.md) 6) on the discriminator, which the M
 | NXDN, 4800 and 9600 bit/s | soft modem, with NXDN's own filter (`AIR_SOFTMODEM_NXDN_RX`) | TX RAM (10.3) |
 | YSF (DN, VW, V/D mode 1 receive) | soft modem, with its adaptive options | TX RAM (10.3) |
 
-All of them are checked on air both ways against the SDR bench (`air_verified`). They are off in the default build
-for their size: `CONFIG_P25=y`, `CONFIG_NXDN=y` and `CONFIG_YSF=y` turn them on, together or alone
-([feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380)).
+All of them are checked on air both ways against the SDR bench (`air_verified`), and all are in the
+default build; what each costs is in [feature-matrix.md](../feature-matrix.md#dm-1701-and-md-380).
 
 **The receive tap.** The audio filters split the discriminator between two pins, so neither alone carries a 4-level
 mode:

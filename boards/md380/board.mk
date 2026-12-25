@@ -29,3 +29,5 @@ DISPLAY_INSET_TOP := 1
 DISPLAY_INSET_LEFT := 2
 # The soft modem's receive filter for NXDN (core/air/air_softmodem.h)
 MCU_DEFS   += -DAIR_SOFTMODEM_NXDN_RX=1
+# In words: with P25 the start-up chain goes through a trunked channel's lists (tools/stack_check.py)
+MCU_DEFS   += -DSTART_TASK_STACK=664
