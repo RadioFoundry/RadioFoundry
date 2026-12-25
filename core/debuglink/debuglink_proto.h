@@ -45,6 +45,7 @@ enum {
 	DL_CMD_LINK_HOLD	= 0x29,	// hold the host port for this client, or let go (docs/spec/debuglink.md 3.31)
 	DL_CMD_BT		= 0x2A,	// the Bluetooth module's bring-up: AT line, raw log (CONFIG_BT_HOSTLINK; debuglink_bt.c, 3.32)
 	DL_CMD_FOTA		= 0x2B,	// FOTA updates: transfer, verify, install (CONFIG_FOTA; debuglink_fota.c, 3.33, fota.md 7)
+	DL_CMD_RTC		= 0x2C,	// the board's hardware clock: read, set (debuglink_rtc.c, 3.34)
 };
 
 // DL_CMD_BT operations (first payload byte; docs/spec/debuglink.md 3.32)
@@ -156,6 +157,12 @@ enum { DL_MEM_PIN_READ = 0, DL_MEM_PIN_INPUT = 1, DL_MEM_PIN_LOW = 2, DL_MEM_PIN
 enum {
 	DL_SUPPORT_OP_INFO	= 0,	// -> key=value text: source, repo, hw.<part>, image.addr / size
 	DL_SUPPORT_OP_HASH	= 1,	// -> image.state pending (image.done) or done (image.sha256), or none
+};
+
+// DL_CMD_RTC operations (the first payload byte; docs/spec/debuglink.md 3.34)
+enum {
+	DL_RTC_GET	= 0,	// -> valid u8, unix u32 (UTC seconds since 1970; valid 0: the clock holds no time)
+	DL_RTC_SET	= 1,	// unix u32 -> status: set the clock to it and mark it valid
 };
 
 // DL_CMD_CHIP_REG's chip number for the SoC's own registers (board.system->reg): an address u32 follows, not a page and
