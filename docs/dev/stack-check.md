@@ -165,7 +165,7 @@ counted faults at its first push there instead of writing over the RAM below. Th
 | Check | `rfoundry_debug.py crash test stack` writes into the host link task's guard: a fault record where `crash.guard=1`, an assertion where it is 0 |
 
 The guard catches a stack that grows into it. A frame of more than the margin, reserved in one step, can skip it.
-HR_C7000 and the GD32F30x have no guard.
+HR_C7000 has no guard.
 
 ## Limits
 
