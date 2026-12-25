@@ -56,10 +56,6 @@ static int wait_status(const sct_host_t *h, sct_rx_t *rx, uint8_t id, uint32_t d
 	while ((int32_t)(h->now_ms() - deadline) < 0) {
 		uint16_t n = h->read(buf, sizeof(buf), h->ctx);
 
-		if (n == 0) {
-			h->delay_ms(1);
-			continue;
-		}
 		for (uint16_t i = 0; i < n; i++) {
 			uint16_t plen;
 			sct_fields_t it;
@@ -76,6 +72,9 @@ static int wait_status(const sct_host_t *h, sct_rx_t *rx, uint8_t id, uint32_t d
 					return d[0];
 			}
 		}
+		// After every read, not only an empty one: a chip that hasn't started can hold HOBIB as if words waited, and
+		// reading on without a pause kept every other task off the CPU
+		h->delay_ms(1);
 	}
 	return -1;
 }
