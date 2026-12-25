@@ -1729,6 +1729,41 @@ static void test_data_slot_verified(void)
 	modem_under_test = &sim_modem;
 }
 
+// A data list that wakes a sleeping repeater on a board keyed deaf (dmr_wake_listen), PTT pressed meanwhile: the list
+// fails unanswered and the held PTT's over goes on with the board keyed from the list. Each wake-up burst of that
+// over goes with the board told to key: left listening, the over showed TX and sent nothing
+static void test_data_wake_ptt_keys(void)
+{
+	dmr_call_config_t c = base_cfg();
+
+	c.rmo = true;
+	dmr_call_set_wake_listen(on_deaf_listen);
+	setup(&c);
+	sim.repeater = false;
+	run_ms(100);
+	deaf_listening = false;
+	dmr_call_key_listening();	// the radio task keys the board for the list (radio_sm data_send)
+	dlist_done = 0;
+	CHECK(dlist_send());
+	run_ms(50);
+	dmr_call_ptt(true);
+	for (int i = 0; i < 2000 && dlist_done == 0; i++)
+		run_ms(10);
+	CHECK(dlist_err == DMR_TX_ERR_NO_REPEATER);
+
+	uint8_t woken = V()->wake_sent;
+	bool deaf_burst = false;
+
+	for (int i = 0; i < 300 && V()->wake_sent == woken; i++) {
+		run_ms(10);
+		deaf_burst |= V()->wake_sent != woken && deaf_listening;
+	}
+	CHECK(V()->wake_sent != woken && !deaf_burst);
+	dmr_call_ptt(false);
+	run_ms(5000);
+	dmr_call_set_wake_listen(NULL);
+}
+
 // The modem's driver reports a fault (hal_dmr_modem_t.health): a burst list is refused as PTT is, nothing keyed
 static void test_data_modem_fault(void)
 {
@@ -5883,6 +5918,7 @@ int main(void)
 	test_key_listening();
 	test_key_refused();
 	test_data_slot_verified();
+	test_data_wake_ptt_keys();
 	test_data_modem_fault();
 	test_rmo_air_slot_alignment();
 	test_rmo_hang_end();

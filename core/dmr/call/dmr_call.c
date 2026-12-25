@@ -1961,7 +1961,8 @@ static void tx_wakeup(uint32_t now)
 
 	s.slot_waiting = false;
 	if (s.wake_tries >= tries) {
-		s.wake_listening = false;	// as when the repeater answers a short press
+		if (!s.data_active)	// a list's end decides (data_end)
+			s.wake_listening = false;	// as when the repeater answers a short press
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
 		return;
 	}
@@ -2034,7 +2035,8 @@ static bool slot_unverified(uint32_t now)
 	}
 	if (elapsed(now, s.slot_wait_ms, true, DMR_CALL_SLOT_VERIFY_MS)) {
 		s.slot_waiting = false;
-		s.wake_listening = false;
+		if (!s.data_active)	// a list's end decides (data_end)
+			s.wake_listening = false;
 		tx_deny(DMR_TX_ERR_NO_REPEATER);
 	} else if (!s.wake_listening && RFOUNDRY_PACKET_MODEM && wake_listen_fn != NULL) {
 		wake_listen(true);
@@ -2113,13 +2115,18 @@ static void data_end(uint8_t err)
 	s.data_active = false;
 	s.data_staged = false;
 	s.tx = TX_NONE;
-	s.wake_listening = false;
+	// PTT pressed during the list: its over goes on with the board the list keyed, so a board left listening after a
+	// wake-up is keyed again; otherwise the transmitter comes off with the phase (radio_sm)
+	if (s.ptt)
+		wake_listen(false);
+	else
+		s.wake_listening = false;
 	s.dirty = true;
 	TR_TX(d.tag, true, err, s.now - s.tx_since);
 	if (d.done)
 		d.done(err, d.ctx);
 	if (s.ptt)
-		s.ptt_seen = false;	// PTT pressed during the list: handled at this poll's PTT check
+		s.ptt_seen = false;	// handled at this poll's PTT check
 }
 
 static void tx_data_fill(uint32_t now)
