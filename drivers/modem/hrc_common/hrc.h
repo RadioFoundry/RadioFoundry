@@ -94,6 +94,18 @@ struct hrc {
 // Bind a chip driver's description to a bus. Called by hrc6000_attach and hrc5000_attach, not by the boards
 void hrc_attach(hrc_t *dev, const hrc_bus_t *bus, const hrc_chip_t *chip);
 
+// The chip's voice is read at the ticks (rx_voice_read). A build has one chip, so it is a constant there (Makefile,
+// from the driver in BOARD_DIRS) and the other chip's receive code isn't built; host tests run both
+static inline bool hrc_voice_at_ticks(const hrc_t *dev)
+{
+#ifdef RFOUNDRY_HRC_VOICE_AT_TICKS
+	(void)dev;
+	return RFOUNDRY_HRC_VOICE_AT_TICKS;
+#else
+	return dev->chip->rx_voice_read != NULL;
+#endif
+}
+
 // --- Register access (the page is the caller's: HRC_PAGE_SYS is mapped to the chip's configuration page) ---
 bool hrc_write(hrc_t *dev, uint8_t page, uint8_t reg, uint8_t val);
 bool hrc_read(hrc_t *dev, uint8_t page, uint8_t reg, uint8_t *val);

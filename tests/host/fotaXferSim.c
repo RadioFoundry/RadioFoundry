@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The FOTA transfer engine (core/fota/fota_xfer.c) behind debug link frames on stdin / stdout, for fota_push_check.py to
-// drive with tools/fota/fota_push.py: DL_CMD_FOTA, INFO_CHIP (the token) and VERSION (model TEST-1, from the stamp or, FOTA_SIM_KEPT=1, kept). The app region starts with the image named
+// drive with tools/fota/fota_push.py: DL_CMD_FOTA, INFO_CHIP (the token) and VERSION (model TEST-1, from the stamp; a Bluetooth link or, FOTA_SIM_KEPT=1, kept). The app region starts with the image named
 // first; a third argument N drops every Nth DATA request unanswered and loses every (N+1)th reply after taking the
 // chunk; a fourth argument M answers every Mth request of any command as one that arrived damaged (DL_CMD_ERROR, bad
 // CRC), every third of those with a damaged seq. At the end of the input, after an install, the BL2 runs and the app region goes to the file named
 // second. With FOTA_SIM_EXT=1 in the environment the image is staged in an external flash (hal_fota_t.image): 4 KB units
-// programmed whole, in order.
+// programmed whole, in order. With FOTA_SIM_SIGNED=1 the radio takes signed images only, as a build without
+// CONFIG_FOTA_UNSIGNED does.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -199,6 +200,8 @@ int main(int argc, char **argv)
 	if (external) {
 		cfg.hal = &hal_x;
 	}
+	const char *only = getenv("FOTA_SIM_SIGNED");
+	cfg.unsigned_ok = only == NULL || strcmp(only, "1") != 0;
 	FILE *f = fopen(argv[1], "rb");
 	if (f == NULL) {
 		return 2;
@@ -258,8 +261,8 @@ int main(int argc, char **argv)
 		if (h[0] == CMD_VERSION) {
 			// FOTA_SIM_KEPT=1: the model from the board's model word, the image's stamp blank (image-stamp.md)
 			const char *kept = getenv("FOTA_SIM_KEPT");
-			static const char v[] = "\0board=testboard\nmodel=TEST-1\nmodel_from=stamp\n";
-			static const char vk[] = "\0board=testboard\nmodel=TEST-1\nmodel_from=kept\n";
+			static const char v[] = "\0board=testboard\nmodel=TEST-1\nmodel_from=stamp\nfeatures=BT_HOSTLINK,HOSTLINK\n";
+			static const char vk[] = "\0board=testboard\nmodel=TEST-1\nmodel_from=kept\nfeatures=BT_HOSTLINK,HOSTLINK\n";
 			if (kept != NULL && kept[0] == '1') {
 				reply(h[0] | 0x80u, h[1], (const uint8_t *)vk, sizeof vk - 1u);
 			} else {

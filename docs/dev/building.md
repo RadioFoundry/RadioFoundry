@@ -74,6 +74,7 @@ command there.
 | `make BOARD=<b> BAND=vhf` | A build option (`board.toml` `[[build_options]]`) on a board that has one: the VHF image, in `build/<b>-vhf` (one image per band) |
 | `make BOARD=<b> size` | Section sizes and the space left before the codec |
 | `make BOARD=<b> stack-check` | Each task's worst-case stack depth against its stack ([stack-check.md](stack-check.md)) |
+| `make BOARD=<b> ram-report` | Static RAM by directory, object and symbol, from an `LTO=0` build ([ram.md](ram.md)) |
 | `make test` | The host tests (the same as `make -C tests/host`); needs no `BOARD` |
 | `make BOARD=<b> print-config` | The feature switches this board builds with, as `NAME=y/n` |
 | `make BOARD=<b> print-cc` | The compiler the board uses (ci.sh checks it is installed) |
@@ -81,7 +82,7 @@ command there.
 | `make BOARD=<b> clean` | Removes `build/<b>` |
 | `make BOARD=<b> BUILD=dir` | Builds into another directory (ci.sh does this for each configuration) |
 | `make ... OPT=-O0` | Changes the optimization level (default `-Os`) |
-| `make ... LTO=1 [LTO_3P=1]` | Link time optimization, third-party code too with `LTO_3P` (a board's `config.mk` or `board.mk` turns it on; [build-config.md](../build-config.md#board-values-and-variables)) |
+| `make ... LTO=1 [LTO_3P=1]` | Link time optimization, third-party code too with `LTO_3P` (the platform's `config.mk` sets the defaults, and `LTO=0` or `LTO_3P=0` turns one off; [build-config.md](../build-config.md#board-values-and-variables)) |
 
 Every `*.c` and `*.S` file in the directories a build lists is compiled, so a new file needs no Makefile change. The
 directories are the core's (some only with their switch), the platform's (`platform/<p>/platform.mk`) and the

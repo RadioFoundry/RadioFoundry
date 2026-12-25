@@ -69,11 +69,13 @@
 //   charging:on|off     a charger is charging the battery (hal_power_t.charging)
 //   nobattery           the board has no battery (CAP_NO_BATTERY), until the next reset
 //   variant             the board suspects the image is for another hardware version, until the next reset
+//   diaglines           the board has diagnostics lines, each wider than most screens, until the next reset
 //   supply:<mv>         no battery, and the board measures its DC input, which reads mv (hal_power_t.supply_mv)
 //   contacts:full       every contact number holds a talkgroup ("Long 31" ...), but every third: a list past 128
 //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
 //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
+//   large:on|off        Settings > Display > Large text
 //   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night)
 //   splash              draw the boot screen (put it last: nothing redraws over it)
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
@@ -87,6 +89,7 @@
 #include "ui_sim.h"
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
+#include "satellite/tracking.h"
 #endif
 // The board is changed at run time here (display, key map): this file defines it writable, the UI sees it const
 #define board board_as_declared
@@ -471,6 +474,14 @@ static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480
 static const band_t rx_only_bands[] = { { 136000000, 174000000, false }, { 400000000, 480000000, false } };
 // "variant": the board suspects the image is for another hardware version (board_t.variant_mismatch)
 static bool variant_mismatch_yes(void) { return true; }
+// "diaglines": as long as a board's line can be (ui_draw_diag's buffer), "L00" to "L19" last on each
+static bool long_diag_line(uint8_t i, char *buf, uint8_t len)
+{
+	if (i >= SIM_DIAG_LINES)
+		return false;
+	snprintf(buf, len, "%-59s L%02u", "flash EF4018 cal factory rf A and more counters to the end", i);
+	return true;
+}
 static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
 
 static bool afsk_tx_start(const uint8_t *t, uint16_t n, uint16_t baud, uint16_t mark, uint16_t space, uint8_t level)
@@ -1363,6 +1374,10 @@ static radio_satellite_view_t satellite_view;
 static channel_t ch_saved;	// the channel as stored (temporary changes are on view.ch)
 static uint32_t temp_target;	// temporary talk target (0 = channel default)
 static bool temp_private;
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+static uint8_t p25_pattern;
+void ui_svc_p25_pattern(uint8_t id) { p25_pattern = id; }
+#endif
 static uint32_t focus_id;
 static bool focus_private;
 // The VFO's own mode, color code, slot and talk target: kept while on a channel (core/radio/radio_sm.c vfo_ch)
@@ -2150,6 +2165,8 @@ bool ui_svc_vox(bool on)
 	changed();
 	return true;
 }
+static const radio_view_t *save_view;	// ui_svc_selected_view: what a save acts on, NULL the radio's view
+void ui_svc_selected_view(const radio_view_t *v) { save_view = v; }
 bool ui_svc_save_channel(void)
 {
 	if (sim_hold())
@@ -2750,6 +2767,11 @@ bool ui_svc_satellite_track(bool enabled, uint8_t index)
 		return false;
 	if (enabled)
 		sim_satellite_selected = index;
+	if (enabled && view.scan != 0) {	// as the satellite service: refused, and the reason stays until the next request
+		satellite_view.tracking = (radio_satellite_tracking_view_t){ .index = index,
+			.status = view.scan == 3 ? SATELLITE_TRACKING_DUAL_WATCH_ON : SATELLITE_TRACKING_SCAN_ON };
+		return true;
+	}
 	satellite_view.tracking.tracking = enabled;
 	satellite_view.tracking.index = index;
 	satellite_view.tracking.status = enabled ? (sim_satellite_path_pending || sim_satellite_future_pass ? 2u : 3u) : 0u;
@@ -3041,6 +3063,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	board.power_default = 4;
 	power.supply_mv = NULL;
 	board.variant_mismatch = NULL;
+	board.diag_line = NULL;
 	// The MD-9600's panel names its QUICK and CONTEXT keys in the hints
 	board.quick_label = map == SIM_MAP_P ? "P1" : NULL;
 	board.context_label = map == SIM_MAP_P ? "P2" : NULL;
@@ -3098,6 +3121,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 #endif
 	n_edits = 0;
 	n_ct_edits = 0;
+	sim_late[UI_SET_POS_FIXED_ALT - UI_SET_RAM_COUNT] = POSITION_ALT_NONE;	// no altitude, as a radio starts
 	sim_names_reset();
 	sim_cp_serial = 0;
 	sim_cp_insert = false;
@@ -3106,6 +3130,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(sim_zone_size, 0, sizeof sim_zone_size);
 	sim_zones_edited = false;
 	sim_zn = 0;
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	p25_pattern = 0;
+#endif
 	focus_id = 0;
 	check_due = 0;
 	ptt_up_at = 0;
@@ -3209,7 +3236,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	memset(&crash_sim, 0, sizeof crash_sim);
 	memset(&zs_sim, 0, sizeof zs_sim);
 	ptt_blocked = false;
-	ui_app_init();
+	ui_app_init(&view);
 	presses = 0;
 	advance(200);
 }
@@ -3398,6 +3425,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "apos") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].pos + 1u);
 	else if (strcmp(key, "bzone") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].zone);
 	else if (strcmp(key, "bvfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].vfo);
+	else if (strcmp(key, "savepos") == 0) snprintf(got, sizeof got, "%u", save_view != NULL ? save_view->zone_pos + 1u : 0u);
 	else if (strcmp(key, "bpos") == 0) snprintf(got, sizeof got, "%u", sim_dual[1].pos + 1u);
 	else if (strcmp(key, "avfo") == 0) snprintf(got, sizeof got, "%u", sim_dual[0].vfo);
 	else if (strcmp(key, "bfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)ui_st.dual.pane[1].rx_hz);
@@ -3413,6 +3441,9 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "privacy") == 0) snprintf(got, sizeof got, "%u", view.dmr.privacy);
 	else if (strcmp(key, "hearall") == 0) snprintf(got, sizeof got, "%u", view.dmr.hear_all_latch);
 	else if (strcmp(key, "vox") == 0) snprintf(got, sizeof got, "%u", view.vox_on);
+#if CONFIG_BENCH_DIAG && CONFIG_P25
+	else if (strcmp(key, "pattern") == 0) snprintf(got, sizeof got, "%u", p25_pattern);
+#endif
 	else if (strcmp(key, "focusid") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.focus_id);
 #if CONFIG_DMR_TRUNK
 	else if (strcmp(key, "dial") == 0) snprintf(got, sizeof got, "%s", t3_dial_digits);
@@ -3506,6 +3537,7 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "aprs_power") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.power);
 	else if (strcmp(key, "aprs_path") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.path);
 	else if (strcmp(key, "aprs_ssid") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.ssid);
+	else if (strcmp(key, "pos_alt") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_ALT));
 	else if (strcmp(key, "pos_lat") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LAT));
 	else if (strcmp(key, "pos_lon") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_FIXED_LON));
 	else if (strcmp(key, "pos_ysfgps") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_YSF_CALLS));
@@ -4234,7 +4266,7 @@ static bool run_token(char *t, char *err, size_t len)
 	if (strcmp(t, "reboot") == 0) {		// power off and on: the screens start over, the settings stay
 		to_selected();	// the saved position is the selected channel's (radio-features.md 2.1)
 		view.scan = 0;
-		ui_app_init();
+		ui_app_init(&view);
 		advance(200);
 		return true;
 	}
@@ -4301,6 +4333,10 @@ static bool run_token(char *t, char *err, size_t len)
 		board.variant_mismatch = variant_mismatch_yes;
 		return true;
 	}
+	if (strcmp(t, "diaglines") == 0) {
+		board.diag_line = long_diag_line;
+		return true;
+	}
 	if (strcmp(t, "nobattery") == 0) {
 		board.caps |= CAP_NO_BATTERY;
 		advance(1100);
@@ -4313,15 +4349,16 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1100);
 		return true;
 	}
-	if ((strcmp(t, "color") == 0 || strcmp(t, "strip") == 0 || strcmp(t, "theme") == 0) && arg != NULL) {
-		bool color = t[0] == 'c', theme = t[0] == 't';
+	if ((strcmp(t, "color") == 0 || strcmp(t, "strip") == 0 || strcmp(t, "theme") == 0 ||
+			strcmp(t, "large") == 0) && arg != NULL) {
+		bool color = t[0] == 'c', theme = t[0] == 't', large = t[0] == 'l';
 		int v = color ? sim_color_find(arg) : theme ? sim_theme_find(arg) :
 			strcmp(arg, "on") == 0 ? 1 : strcmp(arg, "off") == 0 ? 0 : -1;
 		if (v < 0) {
 			snprintf(err, len, "%s: no %s", t, arg);
 			return false;
 		}
-		uint8_t id = color ? UI_SET_ACCENT : theme ? UI_SET_THEME : UI_SET_STRIP;
+		uint8_t id = color ? UI_SET_ACCENT : theme ? UI_SET_THEME : large ? UI_SET_LARGE_TEXT : UI_SET_STRIP;
 		ui_svc_setting_set(id, v);
 		ui_apply_setting(id, v);
 		advance(200);

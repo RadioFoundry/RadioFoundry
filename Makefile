@@ -5,6 +5,7 @@
 ##   make BOARD=<radio>         -> build/<radio>/rfoundry_<radio>.{elf,bin,map}, plus rfoundry_<radio>_codec.bin when the
 ##                                 radio's stock firmware is in codecs/ (codecs/README.md)
 ##   make BOARD=<radio> size    -> section sizes and the space left before the codec
+##   make BOARD=<radio> ram-report -> static RAM by directory, object and symbol (docs/dev/ram.md)
 ##   make test                  -> host tests (no BOARD needed)
 ##   make                       -> lists the boards
 ##
@@ -104,8 +105,12 @@ MCU_DEFS += $(OPTION_DEFS)
 MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
 # Hardware traits few boards share (hal/hal_traits.h): a board that has one says BOARD_<TRAIT> := y in its board.mk
 # (BOARD_NO_PCM in its config.mk). The others build none of the code for it
-BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM
+BOARD_TRAITS := PACKET_MODEM NO_PCM SLOPE_TAP VOLUME_B KNOB_FILTER TEMP HELD_STAR_QUICK CHARGE NXDN_MODEM POWER_BUTTON AIR_PCM_TX
 MCU_DEFS += $(foreach t,$(BOARD_TRAITS),-DRFOUNDRY_$(t)=$(if $(filter y,$(BOARD_$(t))),1,0))
+# The HR_C5000's voice is read at the timeslot ticks, the HR_C6000's comes with its reports (hrc_voice_at_ticks): each
+# image builds its own chip's half
+MCU_DEFS += $(if $(filter drivers/modem/hrc5000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=1)
+MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VOICE_AT_TICKS=0)
 # APRS receive from the shared PCM stream: a board whose audio tap gives FM receive audio (hal_audio_tap.h
 # AUDIO_TAP_FM_RX) says BOARD_APRS_TAP := y in its board.mk. The others receive through board.afsk and build no stream
 # for APRS (its buffers cost about 6.5 KB of RAM)
@@ -438,8 +443,13 @@ LDSPECS ?= --specs=nano.specs --specs=nosys.specs -Wl,--no-warn-rwx-segments
 # The image address (board.mk APP_BASE) reaches the linker scripts as __app_base, and the application's first byte, after
 # a BL2 when there is one, as __app_start. A board's memory.ld INCLUDEs the platform's common.ld (-L)
 APP_START := $(APP_BASE)$(if $(BOOT_STAGE),+$(BOOT_SIZE))
-LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -Wl,--defsym=__app_base=$(APP_BASE) \
+LDFLAGS := $(CPUFLAGS) -T$(LDSCRIPT) -Lplatform/$(PLATFORM) -Lplatform/cortexm -Lcore/fota -Wl,--defsym=__app_base=$(APP_BASE) \
 	-Wl,--defsym=__app_start=$(APP_START) -Wl,--gc-sections -Wl,-Map=$(TARGET).map -Wl,--print-memory-usage $(LDSPECS)
+# The app header's place (core/fota/fota_app_hdr.ld, fota_format.h FOTA_APP_HDR_OFFSET); 0 places nothing
+LDFLAGS += -Wl,--defsym=__fota_app_hdr=$(if $(filter y,$(CONFIG_FOTA)),0x400,0)
+ifeq ($(CONFIG_FOTA),y)
+LDFLAGS += core/fota/fota_app_hdr_check.ld
+endif
 # The FOTA staging area's start: the image must end below it (the platform's linker script checks), with or without
 # CONFIG_FOTA, since the BL2 starts only an application that does
 ifneq ($(BOARD_FOTA_AREA),)
@@ -451,17 +461,20 @@ ifneq ($(BOOT_KEPT),)
 LDFLAGS += -Wl,--defsym=__boot_kept=$(BOOT_KEPT)
 endif
 # Link time optimization: LTO=1 compiles our sources to GCC's IR and optimizes them together at the link (inlining and
-# dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A board's config.mk may default
-# it (some STM32 radios do: without it their images don't hold their features). LTO_3P=1 takes the
-# third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along: FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the
-# vectors and SystemInit are referenced from the assembly start-up, which the linker sees. Files with file-scope
-# assembly are never in it (LTO_EXCLUDE). The optimization flags go to the link too, where the code is generated
+# dead code across files: about 17 KB smaller on the STM32 radios, 20 KB with LTO_3P). A platform's config.mk may
+# default it, as the STM32F4's does. LTO_3P=1 takes the third-party code (HAL, CMSIS, FreeRTOS, TinyUSB) along:
+# FreeRTOS marks what its port's inline assembly reaches portDONT_DISCARD, and the vectors and SystemInit are
+# referenced from the assembly start-up, which the linker sees. LTO_EXCLUDE keeps files out, ours and third-party ones:
+# those with file-scope assembly, and the C library's hooks (syscalls.c). The link's code generation puts many functions
+# in one .text, where --gc-sections can't drop the hooks nothing calls. The optimization flags go to the link too, where
+# the code is generated, and -fdata-sections with them: each variable gets its own section, which the linker scripts sort
+# by alignment, so no RAM goes to padding
 LTO ?= 0
 LTO_3P ?= 0
-LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c
+LTO_EXCLUDE ?= platform/cortexm/hrc/codec_call.c platform/%/syscalls.c
 ifeq ($(LTO),1)
 CFLAGS_APP += -flto=auto
-LDFLAGS += $(OPT) -flto=auto $(STACK_INFO) $(LTO_LD_EXTRA)
+LDFLAGS += $(OPT) -flto=auto -fdata-sections $(STACK_INFO) $(LTO_LD_EXTRA)
 ifeq ($(LTO_3P),1)
 CFLAGS_3P += -flto=auto
 endif
@@ -480,7 +493,7 @@ TR_USED := $(if $(strip $(foreach f,$(filter LANG_%,$(FEATURES)),$(call feature_
 
 # No built-in suffix rules (the .S -> .s rule deletes sources on case-insensitive file systems, gotchas 13.3)
 .SUFFIXES:
-.PHONY: all codec clean size stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
+.PHONY: all codec clean size ram-report stack-check test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars
 all: $(REGISTRY_JSON) $(TARGET).bin $(if $(BOOT_STAGE),$(TARGET)_install.bin) codec
 
 # The codec: merged into $(TARGET)_codec.bin when the radio's stock firmware is in codecs/ (codecs/README.md)
@@ -511,9 +524,9 @@ VERSION_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(shell grep -lE 'RFOUNDRY_(GIT|RELEA
 VERSION_TR := $(filter $(VERSION_OBJ:.o=.tr),$(TR_USED))
 BUILD_INFO_TR := $(filter $(BUILD)/core/hostlink/build_info.tr,$(TR_USED))
 ifeq ($(filter clean test print-config print-cc print-unsupported print-not-written print-required print-maximal-skip print-maximal-vars \
-	print-vars,$(MAKECMDGOALS)),)
-$(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' | cmp -s - $(BUILD)/flags || \
-	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS)' > $(BUILD)/flags; \
+	print-vars ram-report,$(MAKECMDGOALS)),)
+$(shell mkdir -p $(BUILD); echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' | cmp -s - $(BUILD)/flags || \
+	{ echo '$(CC) $(CFLAGS_APP) $(CFLAGS_3P) $(LDFLAGS) $(LTO_EXCLUDE)' > $(BUILD)/flags; \
 	rm -f $(OBJ) $(TR_USED); })
 VERSION_STAMP := $(RFOUNDRY_VERSION) $(RFOUNDRY_RELEASE) $(RFOUNDRY_GIT_TIME) $(RFOUNDRY_GIT_SOURCE) $(RFOUNDRY_GIT_REPO)
 $(shell echo '$(VERSION_STAMP)' | cmp -s - $(BUILD)/version || { echo '$(VERSION_STAMP)' > $(BUILD)/version; \
@@ -550,6 +563,9 @@ $(shell python3 tools/gen_http_assets.py $(BUILD)/gen/http_assets_gen.h \
 endif
 endif
 $(APP_OBJ) $(TP_OBJ) $(TR_USED): $(BUILD)/flags
+# The RTOS heap is the only file built with dynamic allocation (FreeRTOSConfig.h): everywhere else a dynamic create
+# fails to compile, as every task, queue, lock and timer is static (core/app/rtos_static.h)
+$(filter %/portable/MemMang/heap_4.o %/portable/MemMang/heap_5.o,$(TP_OBJ)): CFLAGS_3P += -DRFOUNDRY_RTOS_HEAP
 $(BUILD)/core/hostlink/build_info.o $(BUILD_INFO_TR): CFLAGS_APP += -DRFOUNDRY_FEATURES_OFF=\"$(RFOUNDRY_OFF)\" -DRFOUNDRY_PRESET=\"$(RFOUNDRY_PRESET)\"
 $(VERSION_OBJ) $(VERSION_TR): $(BUILD)/version
 $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)\" -DRFOUNDRY_GIT_ID=$(RFOUNDRY_GIT_ID) -DRFOUNDRY_GIT_DIRTY=$(RFOUNDRY_GIT_DIRTY) \
@@ -559,6 +575,7 @@ $(VERSION_OBJ) $(VERSION_TR): CFLAGS_APP += -DRFOUNDRY_GIT=\"$(RFOUNDRY_VERSION)
 	-DRFOUNDRY_GIT_REPO=\"$(RFOUNDRY_GIT_REPO)\"
 ifeq ($(LTO),1)
 $(patsubst %.c,$(BUILD)/%.o,$(filter $(LTO_EXCLUDE),$(APP_SRC))): CFLAGS_APP += -fno-lto
+$(filter $(LTO_EXCLUDE:%.c=$(BUILD)/%.o),$(TP_OBJ)): CFLAGS_3P += -fno-lto
 endif
 
 $(TARGET).elf: $(OBJ) $(LDSCRIPT) $(wildcard platform/$(PLATFORM)/*.ld)
@@ -576,7 +593,7 @@ endif
 # Hot code builds $(OPT_HOT) where the rest is $(OPT): DSP and FEC kernels that run per sample or per burst, where
 # unrolling and scheduling pay for their flash. LTO keeps each function's level
 OPT_HOT ?= -O2
-HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c core/air/air_softmodem_tx.c
+HOT_SRC := core/dmr/fec/dmrFec.c core/dmr/fec/dmrSoftBptc.c core/air/air_softmodem_tx.c core/air/air_softmodem.c
 $(filter $(HOT_SRC:%.c=$(BUILD)/%.o),$(APP_OBJ)): CFLAGS_APP += $(OPT_HOT)
 
 $(filter %.o,$(APP_SRC:%.c=$(BUILD)/%.o)): $(BUILD)/%.o: %.c
@@ -614,6 +631,17 @@ size: $(TARGET).elf
 
 test: $(REGISTRY_JSON)
 	$(MAKE) -C tests/host
+
+# Static RAM by owner (docs/dev/ram.md): an LTO=0 build of its own, so each object and symbol keeps its name. The
+# parent builds nothing: the recipe's make does, with the same command line otherwise. Without LTO an image can be too
+# big for its flash; ld still writes the map, with every RAM section placed, so the report goes on from it
+RAM_BUILD ?= build/t-ram
+RAM_TARGET = $(RAM_BUILD)/rfoundry_$(BOARD)$(OPTION_SUFFIX)
+ram-report:
+	@rm -f $(RAM_TARGET).elf $(RAM_TARGET).map
+	@$(MAKE) BOARD=$(BOARD) BUILD=$(RAM_BUILD) LTO=0 $(RAM_TARGET).elf || { [ -f $(RAM_TARGET).map ] && \
+		echo "ram-report: the LTO=0 image didn't link (above); the report is from its map" >&2; }
+	@python3 tools/ram_report.py $(RAM_TARGET).map $(RAM_REPORT_ARGS)
 
 # Static worst-case stack depth of every task against its stack (docs/dev/stack-check.md). The platform gives the bytes
 # its RTOS port saves on a task stack (STACK_OVERHEAD) and, where interrupts have a stack of their own, its size and

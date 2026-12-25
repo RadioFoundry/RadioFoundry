@@ -9,8 +9,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { equal } from "../static/js/flasher/bytes.js";
 import { randomBytes, rng } from "../static/js/flasher/fake.js";
-import { F4Stub, MEM_SPI, OP } from "../static/js/flasher/f4stub.js";
+import { F4Stub, GFX, MEM_SPI, OP, SCREEN_FACTORY } from "../static/js/flasher/f4stub.js";
 import { nandSize } from "../static/js/flasher/nandparts.js";
+import { FrameError, Stub, UncommittedError, keepWriting } from "../static/js/flasher/stub.js";
 import { FakeGd32Stub } from "../static/js/flasher/fakegd32.js";
 import { BackupError, readRadio } from "../static/js/flasher/backup.js";
 
@@ -140,31 +141,73 @@ test("nand: without the loader the backup of the NAND fails, it doesn't save a p
 	await assert.rejects(readRadio(link, board, radio, { what: { internal: false, spi: "none", security: false, nand: true }, readers: [] }), BackupError);
 });
 
-// An install over the radio's own BL2 (f4stub.js keepStage): the application alone is written, from its own
-// sector, its first word last. Cut short, the stage stays whole, the firmware reads as incomplete, and the next run
-// finishes
-test("BL2 kept: the application alone is written, and a cut-short install leaves the stage whole", async () => {
+// An install on a radio that holds RadioFoundry's BL2 (f4stub.js parts): the BL2's own sectors first, only when the
+// image's BL2 differs, then the application from its own sector, with the bar on the BL2's screen. A stop between the
+// two leaves the old application under the new BL2, both committed; cut short in the application, the BL2 stays whole
+// and the next run finishes
+test("BL2 on the radio: the BL2 first and only when it changed, then the application", async () => {
 	const id = NAND[0], b = fb.f4stub.boards[id], base = b.app_base, size = 0x4000, o = base - 0x08000000;
 	const sim = new FakeGd32Stub({ flash: randomBytes(rng(7), 0x100000), nandSize: 0x40000 });
-	const fs = { size, head: "52464232" };	// a made-up BL2 signature, then a reset vector inside the stage
-	sim.flash.set([0x52, 0x46, 0x42, 0x32, ...[0, 8, 16, 24].map((k) => ((base + 0x101) >>> k) & 0xFF)], o);
+	const fs = { size, head: "00c00020" };	// the BL2's signature (its stack pointer), then a reset vector inside the BL2
+	sim.flash.set([0x00, 0xC0, 0x00, 0x20, ...[0, 8, 16, 24].map((k) => ((base + 0x101) >>> k) & 0xFF)], o);
+	sim.flash.set(new TextEncoder().encode("BGF1"), o + 0x40);	// its screen (boot/boot_gfx.h)
 	const stage = sim.flash.slice(o, o + size);
-	const image = (seed) => {
+	const image = (seed, bl2 = stage) => {
 		const img = randomBytes(rng(seed), 0x20000);
-		img.set(stage);
-		img.set([0x00, 0x10, 0x00, 0x20], size);	// the application's stack pointer behind the stage
+		img.set(bl2);
+		img.set([0x00, 0x10, 0x00, 0x20], size);	// the application's stack pointer behind the BL2
 		return img;
 	};
-	const appSector = (base + size - 0x08000000) / 0x1000;	// the simulated stub's 4 KB sectors
+	const sector = (a) => (a - 0x08000000) / 0x1000;	// the simulated stub's 4 KB sectors
+	const appSector = sector(base + size), stageSectors = [0, 1, 2, 3].map((k) => sector(base) + k);
 	const s = await attached(id, sim);
 	const img = image(8);
+	const steps = [];
 	sim.erased = [];
-	await s.writeImage(b.owned, [[base, img]], { bl2: fs });
+	await s.writeImage(b.owned, [[base, img]], { bl2: fs, progress: (d, t) => steps.push(Math.floor((d * 100) / t)) });
 	assert.equal(sim.erased[0], appSector, "the application's sector erased first");
-	assert.equal(Math.min(...sim.erased), appSector, "nothing of the stage erased");
+	assert.ok(!sim.erased.some((i) => stageSectors.includes(i)), "the BL2 the image carries is the radio's: not erased");
 	assert.ok(equal(sim.flash.subarray(o, o + img.length), img));
+	const bars = sim.draws.map((d) => d.at(-1));
+	assert.deepEqual(sim.draws[0].slice(0, 3), [GFX.START, GFX.SCREEN, SCREEN_FACTORY], "the updating screen");
+	assert.deepEqual(bars, [...new Set(bars)].sort((x, y) => x - y), "the bar by the percent, never back");
+	assert.equal(bars.at(-1), 100);
+	assert.deepEqual(steps, [...new Set(steps)].sort((x, y) => x - y), "progress by the percent of the bytes");
+	assert.ok(steps.length > 20 && steps.at(-1) === 100, `progress in small steps (${steps.length})`);
 
-	const img2 = image(9);
+	// a new BL2 and a new application: the BL2's sectors, then the application's
+	const bl2 = stage.slice();
+	bl2.set([1, 2, 3, 4], 0x1100);
+	const img3 = image(10, bl2);
+	sim.erased = [];
+	await s.writeImage(b.owned, [[base, img3]], { bl2: fs });
+	const firstApp = sim.erased.findIndex((i) => !stageSectors.includes(i));
+	assert.ok(firstApp > 0 && sim.erased.slice(0, firstApp).every((i) => stageSectors.includes(i)) &&
+		!sim.erased.slice(firstApp).some((i) => stageSectors.includes(i)), `the BL2's sectors first (${sim.erased})`);
+	assert.ok(equal(sim.flash.subarray(o, o + img3.length), img3) && (await s.committed()), "both in, committed");
+
+	// a stop between the two: the new BL2 committed over the old application, still committed; the rerun writes the
+	// application alone
+	const bl2b = stage.slice();
+	bl2b.set([5, 6, 7, 8], 0x1100);
+	const img4 = image(11, bl2b);
+	const write0 = sim.write.bind(sim);
+	sim.write = async (f) => {
+		if (f[1] === OP.ERASE && !stageSectors.includes(f[6])) throw new Error("cable pulled");
+		return write0(f);
+	};
+	await assert.rejects(s.writeImage(b.owned, [[base, img4]], { bl2: fs }));
+	sim.write = write0;
+	assert.ok(equal(sim.flash.subarray(o, o + size), bl2b) && equal(sim.flash.subarray(o + size, o + img3.length), img3.subarray(size)),
+		"a stop between the parts: the new BL2 over the old application");
+	const between = await attached(id, sim);
+	assert.ok(await between.committed(fs), "both committed: the radio starts the old application under the new BL2");
+	sim.erased = [];
+	await between.writeImage(b.owned, [[base, img4]], { bl2: fs });
+	assert.ok(sim.erased.length && !sim.erased.some((i) => stageSectors.includes(i)) && equal(sim.flash.subarray(o, o + img4.length), img4),
+		`the rerun writes the application alone (${sim.erased})`);
+
+	const img2 = image(9, bl2);
 	const write = sim.write.bind(sim);
 	let programs = 0;
 	sim.write = async (f) => {
@@ -173,10 +216,96 @@ test("BL2 kept: the application alone is written, and a cut-short install leaves
 	};
 	await assert.rejects(s.writeImage(b.owned, [[base, img2]], { bl2: fs }));
 	sim.write = write;
-	assert.ok(equal(sim.flash.subarray(o, o + size), stage), "the stage whole");
+	assert.ok(equal(sim.flash.subarray(o, o + size), bl2), "the BL2 whole");
 	assert.equal(sim.word(base + size), 0xFFFFFFFF, "the application not committed");
-	const again = await attached(id, sim);	// a new page: it knows nothing of the kept stage
-	assert.equal(await again.committed(fs), false, "a new page doesn't take the stage for the firmware");
+	const again = await attached(id, sim);	// a new page: it knows nothing of the install that stopped
+	assert.equal(await again.committed(fs), false, "a new page doesn't take the BL2 for the firmware");
+	// a link check that fails here is no "nothing was erased": the application is missing behind a whole BL2
+	const failing = await attached(id, sim);
+	failing.checkLink = Stub.prototype.checkLink;
+	failing.linkBlocks = async () => { throw new FrameError("frame checksum"); };
+	const err = await keepWriting(failing, () => failing.writeImage(b.owned, [[base, img2]], { bl2: fs })).catch((e) => e);
+	assert.ok(err instanceof UncommittedError && failing.mayBeIncomplete() && !/nothing was erased/.test(err.message), String(err));
 	await again.writeImage(b.owned, [[base, img2]], { bl2: fs });
 	assert.ok(equal(sim.flash.subarray(o, o + img2.length), img2) && (await again.committed()), "the next run commits");
+});
+
+// A progress draw while the application is written swaps the part's record for the board's own and back (f4stub.js
+// draw). A reply lost on the way, to the DRAW or to a CONFIG around it, costs at most that step of the bar; the
+// application's record must be back before the next write
+test("BL2 on the radio: a draw whose reply is lost skips that step of the bar, and the install goes on; a stub gone silent stops it", async () => {
+	const id = NAND[0], b = fb.f4stub.boards[id], base = b.app_base, size = 0x4000, o = base - 0x08000000;
+	// lose: the requests of the first draws whose reply never comes (the stub does each one), counted from the first draw's
+	// CONFIG: 0 that CONFIG, 1 the DRAW, 2 the CONFIG after it
+	for (const [lose, gone] of [[0, false], [1, false], [2, false], [1, true]]) {
+		const sim = new FakeGd32Stub({ flash: randomBytes(rng(7), 0x100000), nandSize: 0x40000 });
+		const fs = { size, head: "00c00020" };
+		sim.flash.set([0x00, 0xC0, 0x00, 0x20, ...[0, 8, 16, 24].map((k) => ((base + 0x101) >>> k) & 0xFF)], o);
+		sim.flash.set(new TextEncoder().encode("BGF1"), o + 0x40);
+		const img = randomBytes(rng(8), 0x20000);
+		img.set(sim.flash.subarray(o, o + size));	// the radio's BL2: the application is the only part
+		img.set([0x00, 0x10, 0x00, 0x20], size);
+		const s = await attached(id, sim);
+		const write = sim.write.bind(sim), draw = s.draw.bind(s);
+		let n = -1, lost = false;
+		s.draw = async (cmds) => {
+			if (n < 0) n = 0;
+			return draw(cmds);
+		};
+		sim.write = async (f) => {
+			if (gone && lost) return;
+			await write(f);
+			if (n >= 0 && n++ === lose) {
+				lost = true;
+				sim.clear();
+			}
+		};
+		sim.erased = [];
+		const run = s.writeImage(b.owned, [[base, img]], { bl2: fs });
+		const what = `reply ${lose} lost`;
+		if (gone) {
+			await assert.rejects(run);
+			assert.deepEqual(sim.erased, [], "stopped before the first erase");
+			continue;
+		}
+		await run;
+		assert.ok(lost && s.screen && s.screenOn, `${what}: the screen is tried again at the next step`);
+		assert.equal(sim.draws.at(-1).at(-1), 100, `${what}: the bar reaches the end`);
+		assert.equal(sim.base(), base + size, `${what}: the application's record back after the last draw`);
+		assert.ok(equal(sim.flash.subarray(o, o + img.length), img) && (await s.committed()), `${what}: the install finished`);
+	}
+});
+
+// The cable gone during a draw leaves the loader with the board's own record, not the part's: the reconnect puts the
+// part's back, so the install carries on through the same loader instead of being refused as not configured
+test("BL2 on the radio: an install stopped in the middle of a draw carries on once the loader answers again", async () => {
+	const id = NAND[0], b = fb.f4stub.boards[id], base = b.app_base, size = 0x4000, o = base - 0x08000000;
+	const sim = new FakeGd32Stub({ flash: randomBytes(rng(7), 0x100000), nandSize: 0x40000 });
+	const fs = { size, head: "00c00020" };
+	sim.flash.set([0x00, 0xC0, 0x00, 0x20, ...[0, 8, 16, 24].map((k) => ((base + 0x101) >>> k) & 0xFF)], o);
+	sim.flash.set(new TextEncoder().encode("BGF1"), o + 0x40);
+	const img = randomBytes(rng(8), 0x20000);
+	img.set(sim.flash.subarray(o, o + size));
+	img.set([0x00, 0x10, 0x00, 0x20], size);
+	const s = await attached(id, sim);
+	const write = sim.write.bind(sim), reconnect = s.reconnect.bind(s);
+	let gone = false, stops = 0;
+	sim.write = async (f) => {
+		if (gone) return;
+		if (f[1] === OP.DRAW && sim.erased.length > 4 && !stops) {	// past the first erase, the board's record in
+			gone = true;
+			stops++;
+			return;
+		}
+		await write(f);
+	};
+	s.reconnect = async () => {
+		gone = false;
+		return reconnect();
+	};
+	sim.erased = [];
+	await keepWriting(s, () => s.writeImage(b.owned, [[base, img]], { bl2: fs }));
+	assert.equal(stops, 1);
+	assert.ok(equal(sim.flash.subarray(o, o + img.length), img) && (await s.committed(fs)), "the install finished");
+	assert.equal(sim.base(), base + size);
 });

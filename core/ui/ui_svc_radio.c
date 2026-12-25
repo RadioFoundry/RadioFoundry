@@ -43,6 +43,10 @@
 #endif
 
 
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+void ui_svc_p25_pattern(uint8_t id) { radio_p25_set_pattern(id); }
+#endif
+
 uint32_t ui_svc_feat_voice(void)
 {
 	uint32_t f = CONFIG_FM ? UI_FEAT_MONITOR_LATCH : 0;

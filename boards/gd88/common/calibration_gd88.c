@@ -292,6 +292,14 @@ uint8_t gd88_cal_squelch_db(uint32_t hz, uint8_t level)
 	return at(hz, OFF_SQUELCH)[1 + 18u * seg + 2u * (level - 1u)];
 }
 
+// The front end's gain ahead of the main chip: measured conducted, 25-27 dB on both bands
+#define FRONT_END_DB		26
+
+int16_t gd88_rssi_antenna_dbm(int16_t chip_dbm)
+{
+	return (int16_t)(chip_dbm - FRONT_END_DB);
+}
+
 // FD6818-family squelch: the noise limit falls as the signal rises (83.5 - 0.38 x 0x67, within 41 or 39 .. 45)
 #define FD_NOISE_TOP		45
 #define FD_NOISE_FLOOR_12K5	41

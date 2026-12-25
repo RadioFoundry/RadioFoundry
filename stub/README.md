@@ -37,6 +37,9 @@ turns it off just before the soft reset, after it writes RadioFoundry's restart-
 embedded with `python3 stub/embed_stub.py stub/stubtool.py UNIV stub_univ.bin`, and the site serves the image from
 `stubtool.py`, never a copy.
 
+CI can't compare this image with its source, as it does for the Cortex-M stubs. Whenever the source changes, rebuild it with
+the compiler `platform/hrc7000/platform.toml` pins and check that the SHA-256 equals `STUB_UNIV_SHA256` in `stubtool.py`.
+
 HELLO v6 also reports the RAM footprint (run address, image length, end of .bss, stack bounds) and the deepest stack use
 so far, measured from a painted stack. `stubtool` prints it as `stub RAM:`.
 
@@ -72,10 +75,19 @@ for one rate. The web flasher stays at 115200.
 The limit was the cable and the radio's jack, not the divisor: 276315 passed full-size reads but damaged long frames
 towards the radio, which is why the proof sends both.
 
-The rates take a measured clock. `timer_hz` times each sample as its request goes out, since the reply can wait up to
-the cable's latency timer (16 ms on an FTDI). Timing to the reply read an 84 MHz clock as about 80 MHz, and every
-divisor but the first came out 5 % off. Both hosts round the measured clock to whole MHz (every APB clock here is:
-24, 36 or 84 MHz), so the same rates come out every run.
+The rates take a measured clock. `timer_hz` (`timerHz` in the web flasher) reads the radio's timer every 30 ms or so
+and notes when each request went out and when its reply was in. Every APB clock here is whole MHz (24, 36 or 84), and
+the samples go on until they leave only one: either because the times of the requests and replies rule out every other,
+or because three quarters of the requests took the same time to reach the radio (within 1.5 ms) at that clock alone.
+Two readings alone are not enough: a request held up 17 ms by a busy computer read 36 MHz as 34, and the reply can wait
+up to the cable's latency timer (16 ms on an FTDI), which read 84 MHz as about 80. After 10 s without an answer both
+hosts stop with an error rather than guess. The clock is measured again for every PASS.
+A browser may step its clock coarsely (Firefox, when set to resist fingerprinting). `clockGrain` finds the step, and the
+page then measures for longer.
+
+The checksum covers the payload, not the header. A length or op damaged on the way comes back as "too long" or "unknown
+op", so both hosts send such a request again, within the limit for damaged frames. A stub that still answers "unknown
+op" has refused it.
 
 The latency timer is most of each request's round trip at 115200: a 64-byte debug link ping took 32 ms at 16 ms and
 17 ms at 1 ms. `stubtool.py` and `f4stub.py` set it to 1 ms on Linux (pyserial's low latency mode); on macOS and
@@ -107,14 +119,14 @@ rule, and that the load lies in IRAM, before it sends the image (`check_univ_loa
 | Boot ROM, power-on (all three radios) | 0x10000 (28 blocks of 256 B) | Nothing: the ROM uses no RAM (registers only) | All IRAM is free |
 | DB25-D BL2, power-on | 0x10000 | The BL2 (accepts blocks below 0x4E000) | It is never returned to |
 | GD-88 A or B BL2 | 0x10000 | As the DB25-D's | As the DB25-D's |
-| Running RadioFoundry, DM-32UV, DM-1801 Pro | 0x17000 (span 96 KB) | RadioFoundry, about to be dropped | RadioFoundry is not returned to; the reset restarts it |
-| Running RadioFoundry, DB25-D without DMR | 0x30000 (span 128 KB) | RadioFoundry | Loaded at the run address, no copy |
-| Running RadioFoundry, DB25-D with DMR | 0x1D000 (span 72 KB, codec window) | RadioFoundry | The copy goes up to 0x30000, which does not overlap the source |
+| Running RadioFoundry, DM-32UV, DM-1801 Pro | 0x44000 (span 80 KB, codec window) | RadioFoundry, about to be dropped | RadioFoundry is not returned to; the reset restarts it |
+| Running RadioFoundry, DB25-D with or without DMR | 0x45000 (span 76 KB, codec window) | RadioFoundry | The copy goes down to 0x30000, which does not overlap the source |
 | Stock DB25-D 018, console | 0x54000 (window 0x54000-0x58000) | Stock: data and .bss to 0x525E0, interrupt stack to 0x535E0, heap to 0x53DE0 | The window is above the heap; the copy target was stock .bss, unused once the stub has masked interrupts |
 | Stock DB25-D 020, console | 0x54000 (same window) | Stock: data and .bss to 0x4F150, interrupt stack to 0x50150, heap to 0x50950 | As for 018 |
 
-Why 0x30000: it is the one address every route can reach without moving anything still in use. Running RadioFoundry
-spans start at 0x17000, 0x1D000 or 0x30000 and all cover 0x30000-0x37978. The ROM and the BL2 leave all IRAM free. A
+Why 0x30000: it is the one address every route can reach without moving anything still in use. RadioFoundry's
+spans start at 0x44000 or 0x45000, above 0x30000-0x37DD0: the copy there overwrites RadioFoundry's own RAM, which is not
+used again after the jump. The ROM and the BL2 leave all IRAM free. A
 DB25-D on its factory firmware keeps nothing the stub needs once interrupts are off, and the only part of the stub that
 must sit in free RAM while the factory firmware still runs is the 7,004-byte image, which fits the 16 KB above 018's
 heap. Placing .bss and stack at the run address and not after the load address means no route has to assume free RAM
@@ -135,7 +147,9 @@ requests don't overflow A's FIFO), sends B to its BL2 and loads the stub into B.
 the same rate. A B image from before that sends 5 % fast, and the tool takes its acks with bit 7 set. When the tool is
 done with B, after `--boot reset` or on an error, it sends the exit sequence `7E E7 81 18` alone with quiet before and
 after ([rx2-link.md](../docs/spec/rx2-link.md) 4.1). A's stub then answers again, and the tool restarts A. `--attach`
-takes a B still in a stub from an earlier run.
+takes a B still in a stub from an earlier run. A load into B that broke off goes on at the next run without a new
+greeting, and nothing is configured or written until the stub's settings show that it runs on B. Before `--boot reset`
+restarts A alone, the tool asks through a short PASS whether B still waits in a loader, and says so if it does.
 
 `--via-bridge` takes the older route, for work on B's firmware: RadioFoundry on A bridges the cable (`DL_CMD_RX2`), and
 A restarts by itself after the exit sequence. That route takes no `--rfoundry-enter` and no `--baud`.

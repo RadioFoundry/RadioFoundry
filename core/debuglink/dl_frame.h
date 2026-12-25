@@ -40,6 +40,11 @@ enum {
 	DL_CMD_CODEPLUG		= 0x1C,	// the fast codeplug protocol (CONFIG_CPS_FAST; core/cps/cps_fast.c, 3.20, cps-fast.md)
 };
 
+// VERSION's optional request byte: which part of the reply (3.1). Without it, or with another value: all of it
+enum {
+	DL_VERSION_BUILD	= 1,	// start=, preset= and off= alone, for an off= too long to go with the rest
+};
+
 // Reply status (the first payload byte)
 enum {
 	DL_ST_OK		= 0,

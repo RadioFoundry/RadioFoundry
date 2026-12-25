@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
-import { decode, encode, empty, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
+import { decode, encode, empty, moveTo, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
 import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putName, getName, nameBytes } from "../static/js/codeplug/fields.js";
 import * as iddb from "../static/js/codeplug/iddb.js";
 import { blankChannel, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
@@ -237,6 +237,20 @@ test("validation finds the problems the radio would refuse", () => {
 	assert.deepEqual(codes, ["bad_freq", "bad_tone", "id_range", "too_many"]);
 });
 
+test("a DMR channel without a TX contact is warned only when its RX group list gives PTT no target (#1934)", () => {
+	const m = empty();
+	const [group, priv, all] = [["group", 91], ["private", 1234567], ["all", 0xFFFFFF]].map(([type, id]) => newContact({ name: type, type, id }));
+	const ch = (name, fields) => newChannel({ name, mode: "dmr", ...fields });
+	const list = (...contacts) => ({ number: null, name: "L", contacts });
+	m.channels.push(ch("contact", { contact: group }), ch("group", { rxList: list(group) }), ch("private first", { rxList: list(priv, group) }),
+		ch("all call", { rxList: list(all) }), ch("missing first", { rxList: list(7, group) }), ch("rx only", { rxOnly: true }), newChannel({ name: "fm" }),
+		ch("no list"), ch("empty list", { rxList: list() }), ch("private", { rxList: list(priv) }), ch("missing", { rxList: list(7) }), ch("missing list", { rxList: 7 }));
+	assert.deepEqual(validate(m).filter((p) => p.code === "no_contact").map((p) => p.item.name), ["no list", "empty list", "private", "missing", "missing list"]);
+	// a TX contact that isn't stored has its own warning
+	m.channels = [ch("missing contact", { contact: 7 })];
+	assert.deepEqual(validate(m).filter((p) => p.table === "channels").map((p) => p.code), ["dangling"]);
+});
+
 test("the air band and broadcast FM are receive only: a DMR channel there is warned", () => {
 	assert.deepEqual([64990000, 65000000, 107990000, 108000000, 136990000, 137000000].map(listenBand), [null, "bcast", "bcast", "air", "air", null]);
 	const m = empty();
@@ -358,7 +372,7 @@ test("font glyph bytes 0x80-0x85 round-trip, a name's 0xFF terminator stops read
 
 // --- Reaching the radio (transport.js) against a simulated radio ---
 
-import { CpsSerial, changes, writeRanges, TransportError, keepIdentity } from "../static/js/codeplug/transport.js";
+import { CpsSerial, changes, writeRanges, TransportError, keepIdentity, identityDiffers } from "../static/js/codeplug/transport.js";
 import { concat } from "../static/js/flasher/bytes.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
@@ -508,6 +522,47 @@ test("a radio swapped on the cable is told apart by its chip UID", async () => {
 	assert.equal(detail(decode(await tr.read({ iddb: false }))), detail(decode(want)));
 });
 
+test("Move To: a block goes to a number in one step, and what refers to the moved records keeps them", () => {
+	const table = (n) => {
+		const m = empty();
+		for (let i = 1; i <= n; i++) m.channels.push(newChannel({ name: `ch${i}`, number: i }));
+		return m;
+	};
+	const names = (m) => m.channels.map((c) => `${c.number}:${c.name}`).join(" ");
+	const pick = (m, ...ns) => ns.map((n) => m.channels.find((c) => c.name === `ch${n}`));
+	let m = table(6);
+	moveTo(m, "channels", pick(m, 5, 3), 2);	// up, picked out of order and apart: a block, in the table's order
+	assert.equal(names(m), "1:ch1 2:ch3 3:ch5 4:ch2 5:ch4 6:ch6");
+	m = table(6);
+	moveTo(m, "channels", pick(m, 1, 2), 4);	// down: the first of them gets the number asked for
+	assert.equal(names(m), "1:ch3 2:ch4 3:ch5 4:ch1 5:ch2 6:ch6");
+	m = table(4);
+	moveTo(m, "channels", pick(m, 1, 2), 4);	// no room for the block after it: the end
+	assert.equal(names(m), "1:ch3 2:ch4 3:ch1 4:ch2");
+	moveTo(m, "channels", pick(m, 2), 1);
+	assert.equal(names(m), "1:ch2 2:ch3 3:ch4 4:ch1");
+	m = table(3);
+	moveTo(m, "channels", m.channels, 2);		// every row: nowhere to go
+	assert.equal(names(m), "1:ch1 2:ch2 3:ch3");
+	// gaps in the numbers stay where they are; a number in a gap is the next one in use
+	m = table(4);
+	[1, 2, 10, 20].forEach((n, i) => (m.channels[i].number = n));
+	moveTo(m, "channels", pick(m, 1), 5);
+	assert.equal(names(m), "1:ch2 2:ch3 10:ch1 20:ch4");
+	// a zone, a contact and a list of the codeplug still name the same records once it is written and read
+	m = rich();
+	const refs = (x) => JSON.stringify([x.zones.map((z) => [z.name, z.channels.map((c) => c.name)]), x.rxLists.map((l) => l.contacts.map((c) => c.name)),
+		x.channels.map((c) => [c.name, c.contact?.name, c.rxList?.name]).sort()]);
+	const before = refs(m);
+	moveTo(m, "channels", [m.channels.at(-1)], 1);
+	moveTo(m, "contacts", [m.contacts[0]], m.contacts.length);
+	assert.equal(refs(decode(encode(m))), before);
+	const zones = m.zones.map((z) => z.name);
+	m.zones.push({ name: "Last", channels: [] });
+	moveTo(m, "zones", [m.zones.at(-1)], 1);
+	assert.deepEqual(m.zones.map((z) => z.name), ["Last", ...zones]);
+});
+
 test("one codeplug into several radios keeps each radio's name, DMR ID and boot text", async () => {
 	const own = rich();
 	Object.assign(own.general, { radioName: "Q1AAA", dmrId: 9991234, bootLine1: "Unit 7", bootLine2: "Fleet" });
@@ -527,6 +582,31 @@ test("one codeplug into several radios keeps each radio's name, DMR ID and boot 
 		["Q1AAA", 9991234, "Unit 7", "Fleet"]);
 	assert.equal(back.channels[0].name, "Fleet ch 1");
 	assert.equal(back.general.groupHang, fleet.general.groupHang);
+});
+
+test("keeping a radio's identity keeps its P25 and NXDN unit IDs, and the file's other settings", () => {
+	const image = (p25, nxdn, change = () => {}) => {
+		const m = rich();
+		m.modeSettings[2].unitId = p25;
+		m.modeSettings[4].unitId = nxdn;
+		change(m);
+		return encode(m);
+	};
+	const units = (img) => [decode(img).modeSettings[2].unitId, decode(img).modeSettings[4].unitId];
+	const file = image(1111, 2222, (m) => (m.general.arsServer = 200));
+	const radio = image(3333, 4444);
+	let kept = keepIdentity(file, radio);
+	assert.deepEqual(units(kept), [3333, 4444]);
+	assert.equal(decode(kept).general.arsServer, 200);
+	assert.deepEqual(units(file), [1111, 2222], "the file itself isn't changed");
+	assert.ok(identityDiffers(file, kept), "only the unit IDs differ: still offered");
+	// a radio without one doesn't get the file's: it would transmit the other radio's ID
+	assert.deepEqual(units(keepIdentity(file, image(3333, 0))), [3333, 0]);
+	assert.deepEqual(units(keepIdentity(file, CodeplugImage.blank())), [0, 0]);
+	// a file without one gets the radio's
+	assert.deepEqual(units(keepIdentity(image(0, 0, (m) => (m.general.arsServer = 200)), radio)), [3333, 4444]);
+	kept = keepIdentity(radio, radio);
+	assert.ok(!identityDiffers(radio, kept));
 });
 
 test("the fast protocol reads what the CPS reads, and writes only the blocks that changed", async () => {

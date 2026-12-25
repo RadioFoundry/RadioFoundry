@@ -87,7 +87,7 @@ def f4_vectors(out):
 	tb = f4.test_board()
 	doc["test_board"] = {"id": f4.TEST_BOARD, "name": tb["name"], "stub_id": tb["id"], "record": f4.record(tb).hex(),
 			     "owned": [list(r) for r in tb["owned"]], "codec": list(tb["codec"]),
-			     "v2_wiring": f4.record(tb)[1:] == f4.V2_WIRING}
+			     "ram_end": tb["ram_end"], "v2_wiring": f4.record(tb)[1:] == f4.V2_WIRING}
 	with open(os.path.join(out, "f4-vectors.json"), "w") as f:
 		json.dump(doc, f, indent=1)
 
@@ -300,7 +300,7 @@ def main(out):
 	fb = repo.flash_boards()
 	fb["codec_maps"].update(test_maps)
 	fb["c7000"]["codec_maps"].update(test_maps)
-	for name, obj in (("c7000-stub.json", repo.c7000_stub()), ("f4-stub.json", repo.f4_stub()), ("flash-boards.json", fb), ("features.json", {"features": feats}),
+	for name, obj in (("c7000-stub.json", repo.c7000_stub()), ("f4-stub.json", repo.f4_stub()), ("flash-boards.json", fb), ("features.json", {"features": feats, "reported": repo.reported_features()}),
 			  ("variants.json", {"variants": variants}), ("radios.json", {"radios": radios})):
 		with open(os.path.join(out, name), "w") as f:
 			json.dump(obj, f)
@@ -429,13 +429,13 @@ def bfloader(out):
 	corrupt = [3, 255, 0]
 	fake = Recorded(model, corrupt=set(corrupt))
 	name = "rfoundry_%s_codec.bin" % model.id
-	sl.Flasher(fake, log=lambda *a: None, step_timeout=0.2, model=model).flash(raw, name)
-	assert not fake.errors and fake.image() == raw and fake.naks == len(corrupt)
+	sl.Flasher(fake, log=lambda *a: None, step_timeout=0.2, quiet=0.02, model=model).flash(raw, name)
+	assert not fake.errors and fake.image() == raw and fake.refused == fake.restarts == len(corrupt)
 	for n, data in (("bfloader_image.bin", raw), ("bfloader_host.bin", bytes(fake.sent))):
 		with open(os.path.join(out, n), "wb") as f:
 			f.write(data)
 	with open(os.path.join(out, "bfloader.json"), "w") as f:
-		json.dump({"board": model.id, "id": model.tag, "name": name, "corrupt": corrupt, "naks": fake.naks,
+		json.dump({"board": model.id, "id": model.tag, "name": name, "corrupt": corrupt, "refused": fake.refused,
 			   "blocks": len(fake.blocks), "header": list(fake.header)}, f, indent=1)
 
 

@@ -34,6 +34,17 @@ uint8_t p25p2_lfsr_next(uint64_t *state)
 	return out;
 }
 
+// The next four bits, the first in bit 3: bit 3 is the lowest tap, so no bit of the four depends on another
+static unsigned lfsr_next4(uint64_t *state)
+{
+	uint64_t s = *state;
+	uint32_t lo = (uint32_t)s, hi = (uint32_t)(s >> 32);
+	unsigned v = ((hi >> 8) ^ (uint32_t)(s >> 30) ^ (lo >> 16) ^ (lo >> 11) ^ (lo >> 5) ^ lo) & 15u;
+
+	*state = ((s << 4) | v) & SEED_MASK;
+	return (hi >> 8) & 15u;
+}
+
 // Bits that are not scrambled (but still use their place in the sequence): the ISCH, the DUID and a FACCH's sync
 static bool clear_bit(uint16_t j, bool sync)
 {
@@ -47,13 +58,18 @@ void p25p2_scramble(uint8_t burst[P25P2_BURST_BYTES], uint64_t seed, uint8_t pos
 {
 	uint64_t s = seed & SEED_MASK;
 
-	for (uint16_t i = 0; i < (uint16_t)(pos % P25P2_SF_BURSTS) * P25P2_BURST_BITS; i++)
-		p25p2_lfsr_next(&s);
-	for (uint16_t j = 0; j < P25P2_BURST_BITS; j++) {
-		uint8_t b = p25p2_lfsr_next(&s);
+	// Four bits a step: up to 4000 are passed over ahead of a superframe's last bursts
+	for (unsigned i = (pos % P25P2_SF_BURSTS) * (P25P2_BURST_BITS / 4u); i; i--)
+		lfsr_next4(&s);
+	for (unsigned j = 0; j < P25P2_BURST_BITS; j += 4) {
+		unsigned b = lfsr_next4(&s);
 
-		if (b && !clear_bit(j, sync))
-			burst[j >> 3] ^= (uint8_t)(0x80u >> (j & 7));
+		// A symbol is two bits
+		if (clear_bit((uint16_t)j, sync))
+			b &= 3u;
+		if (clear_bit((uint16_t)(j + 2u), sync))
+			b &= 12u;
+		burst[j >> 3] ^= (uint8_t)(j & 4u ? b : b << 4);
 	}
 }
 

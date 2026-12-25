@@ -71,7 +71,8 @@ These radios have no 8 KB of RAM to spare. A platform that sets `hal_system_t.en
 `platform/gd32f30x/stub_entry.c`:
 
 1. Check the image fits 8 KB, the entry lies in it, the source lies above the run address (a forward word copy is then
-   safe) and the calling task's stack lies above the copy.
+   safe) and the calling task's stack lies above the copy. The linker script puts every task stack above it and fails
+   the link otherwise (`common.ld`, `.rtos_ram`).
 2. Check the image header (3.4).
 3. `board_rf_safe()`, then stretch the watchdog (3.3).
 4. Mask interrupts, stop SysTick, disable and clear every NVIC source, stop every DMA channel.
@@ -190,7 +191,7 @@ other target before it sends anything that writes.
 | Hand-over | sends the image `f4stub.py` embeds (`make -C stub/gd32f30x check` fails while it differs from a fresh build), enters it at its run address (section 3.2), checks the stack top its entry code loads |
 | Configure | sends the 8-byte record (section 5) and checks the echo in the next HELLO |
 | Install | erases the sector at the application base first, programs the commit sector except its first word, then every other changed sector the firmware owns, verifies all by CRC, then programs the first word |
-| Install over the same BL2 | when the radio already holds the install image's BL2, the stage stays: the tool configures the application's start as the base, so that start is the commit and the stub refuses to touch the stage. An install cut short leaves the stage whole, and the stage then starts its loader. Each progress draw switches the base back to the stage's for that one request, because the screen code lives in the stage |
+| Install on a radio with a BL2 | the BL2 first, only when it changed, then the application, with its start as the base and the commit ([stub-stm32f4.md](stub-stm32f4.md#on-a-radio-with-a-bl2)) |
 | Protect list | every erase and program is checked against the board's `[[flash.protect]]` before it is sent |
 
 The flash after the application (a board's codec slot, if any) is written only from an image merged with it, as on

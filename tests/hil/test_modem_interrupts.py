@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
-"""No modem interrupt was lost since start (docs/spec/debuglink.md 3.7, the dmr section's dmr.modem_* keys).
+"""No modem interrupt was lost since start (docs/spec/debuglink.md 3.7, the dmr_modem section's dmr.modem_* keys).
 
 Where the modem driver keeps them, it counts the transmissions it dropped because no slot interrupt came
 (dmr.modem_stalls) and the requests it found pending with no handler run (dmr.modem_stuck). Either is a lost
@@ -15,7 +15,7 @@ from rfoundry_hil import as_int, skip
 
 @pytest.mark.feature("dmr_voice")
 def test_no_lost_modem_interrupts(radio):
-    kv = radio.view(["dmr"])
+    kv = radio.view(["dmr_modem"])
     if kv.get("dmr.built") == "0":
         skip("not_built", "firmware without DMR")
     if "dmr.modem_stalls" not in kv:

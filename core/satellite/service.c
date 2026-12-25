@@ -4,6 +4,7 @@
 #include <string.h>
 #include "config.h"
 #include "position/position.h"
+#include "radio/scan.h"
 #include "satellite/frequency.h"
 #include "satellite/pass.h"
 #include "satellite/service.h"
@@ -173,16 +174,26 @@ void satellite_service_tracking_request(satellite_service_t *service, bool enabl
 	unlock();
 	satellite_record_summary_t record;
 	satellite_frequency_profile_t profile;
-	if (!satellite_store_summary_get(record_index, &record) ||
-	    !satellite_store_profile_get(record.catalog_id, &profile) ||
-	    !satellite_store_get(record_index, &service->tracking.record_scratch) ||
+	if (!satellite_store_summary_get(record_index, &record))
+		return;
+	uint8_t refused = !satellite_store_profile_get(record.catalog_id, &profile) ?
+		SATELLITE_TRACKING_NO_FREQUENCIES : channel == NULL ? SATELLITE_TRACKING_OFF :
+		channel->hotspot ? SATELLITE_TRACKING_HOTSPOT_ON :
+		channel->scan == SCAN_DUAL ? SATELLITE_TRACKING_DUAL_WATCH_ON :
+		channel->scan != SCAN_OFF ? SATELLITE_TRACKING_SCAN_ON : SATELLITE_TRACKING_OFF;
+	if (refused != SATELLITE_TRACKING_OFF) {
+		update->record_index = record_index;
+		update->status = refused;
+		return;
+	}
+	if (!satellite_store_get(record_index, &service->tracking.record_scratch) ||
 	    satellite_store_generation() != service->store_generation)
 		return;
 	lock();
 	service->record_index = record_index;
 	if (channel != NULL)
 		satellite_capture_channel(service, channel);
-	if (channel == NULL || channel->hotspot || channel->scan != 0u ||
+	if (channel == NULL ||
 	    !satellite_tracking_start_record(&service->tracking, record_index, profile.rx_hz, profile.tx_hz,
 					     &service->tracking.record_scratch)) {
 		satellite_stop(service, update);
