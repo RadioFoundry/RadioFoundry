@@ -12,7 +12,7 @@
 
 import { CodeplugImage, EDITOR_REGIONS, IDDB_HEADER, CODEPLUG_SPAN } from "./image.js";
 import { readHeader, extent, AREA1, AREA1_SIZE, AREA2 } from "./iddb.js";
-import { GENERAL, BOOT_TEXT } from "./records.js";
+import { GENERAL, BOOT_TEXT, decodeGeneral } from "./records.js";
 import { KV_ADDR, KV_SIZE } from "./kv.js";
 import { keepUnitIds } from "./channelmodes.js";
 import { Link, probe, whyNoAnswer } from "../flasher/link.js";
@@ -39,30 +39,33 @@ export const VFOS = [0x7590, 0x7600];
 // Its radio-wide P25 and NXDN unit IDs are records of the settings area (keepUnitIds). A write that
 // keeps them programs one codeplug into many radios
 export const IDENTITY = [[GENERAL, GENERAL + 8], [GENERAL + 8, GENERAL + 12], [BOOT_TEXT, BOOT_TEXT + 16], [BOOT_TEXT + 16, BOOT_TEXT + 32]];
+const IDENTITY_FIELDS = ["radioName", "dmrId", "bootLine1", "bootLine2"];	// what they hold, in the same order
 
-// want with the radio's own identity bytes (have: its bytes as read) in place of the file's. base: the image want was
-// opened from; a field edited since is the user's and stays. units false: the unit IDs stay the file's (no room for
-// the radio's in the file's settings area: keepUnitIds throws a RangeError)
-export function keepIdentity(want, have, { base = null, units = true } = {}) {
+// want with the radio's own identity bytes (own: its bytes as read) in place of the file's. base: the image want was
+// opened from; a field edited since is the user's and stays. held: what earlier writes put on this radio; a field with a
+// value it had then stays too, as after a redo. units false: the unit IDs stay the file's (no room for the radio's in the
+// file's settings area: keepUnitIds throws a RangeError)
+export function keepIdentity(want, own, { base = null, held = [], units = true } = {}) {
 	const out = want.clone();
 	const edited = (a, b) => base && want.bytes.subarray(a, b).some((x, i) => x !== base.bytes[a + i]);
-	for (const [a, b] of IDENTITY) {
-		if (edited(a, b)) continue;
+	const now = decodeGeneral(want.bytes), had = held.map((x) => decodeGeneral(x.bytes));	// the same name can be padded two ways
+	for (const [i, [a, b]] of IDENTITY.entries()) {
+		if (edited(a, b) || had.some((x) => x[IDENTITY_FIELDS[i]] === now[IDENTITY_FIELDS[i]])) continue;
 		out.ensure(b);
-		out.bytes.set(have.bytes.subarray(a, b), a);
+		out.bytes.set(own.bytes.subarray(a, b), a);
 	}
-	if (units) keepUnitIds(out.bytes, have.bytes, base?.bytes);
+	if (units) keepUnitIds(out.bytes, own.bytes, base?.bytes, held.map((x) => x.bytes));
 	return out;
 }
 
 // keepIdentity for a write: {kept, unitsFull}. No room in the file's settings area for the radio's unit IDs: the rest of
 // its identity is still kept (unitsFull true), so the choice stays offered
-export function keepFor(want, have, base = null) {
+export function keepFor(want, own, base = null, held = []) {
 	try {
-		return { kept: keepIdentity(want, have, { base }), unitsFull: false };
+		return { kept: keepIdentity(want, own, { base, held }), unitsFull: false };
 	} catch (e) {
 		if (!(e instanceof RangeError)) throw e;
-		return { kept: keepIdentity(want, have, { base, units: false }), unitsFull: true };
+		return { kept: keepIdentity(want, own, { base, held, units: false }), unitsFull: true };
 	}
 }
 
@@ -72,6 +75,9 @@ const IDENTITY_AREAS = [...IDENTITY, [KV_ADDR, KV_ADDR + KV_SIZE]];
 // Whether keepIdentity changed anything: kept is its result for file
 export const identityDiffers = (file, kept) => IDENTITY_AREAS.some(([a, b]) =>
 	kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
+
+// As much of an image as keepIdentity reads, for its held
+export const identityOnly = (img) => ({ bytes: img.bytes.slice(0, KV_ADDR + KV_SIZE) });
 
 // A keepIdentity base, kept with a draft so a restored draft still knows what the user edited: identityBytes(base),
 // then withIdentity(image, saved) for the base again (anything else saved: image as it is)
@@ -109,6 +115,16 @@ export function iddbRanges(image) {
 	const out = [[AREA1, Math.min(AREA1 + AREA1_SIZE, top)]];
 	if (top > AREA2) out.push([AREA2, top]);
 	return out;
+}
+
+// image with the ID database's areas as the radio has them (radio: its image): after a write that sent no database
+export function radioDb(image, radio) {
+	image.ensure(radio.bytes.length);
+	for (const [a, b] of [[AREA1, AREA1 + AREA1_SIZE], [AREA2, image.bytes.length]]) {
+		image.bytes.fill(0xFF, a, b);
+		image.bytes.set(radio.bytes.subarray(a, b), a);
+	}
+	return image;
 }
 
 export function idDbEnd(b) {

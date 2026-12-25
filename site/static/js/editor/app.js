@@ -8,13 +8,13 @@ import { h, t, ROOT, HOME, API, button, notice, download, progressBar, num as fm
 import { equal } from "../flasher/bytes.js";
 import { SerialStream, serialSupported, choosePort, RFOUNDRY_USB, CABLES, browserErrorKey, noDeviceChosen, knownRadioPort } from "../flasher/link.js";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
-import { decode, encode, empty, remove, moveTo, movePlan, written, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
+import { decode, encode, empty, remove, moveTo, movePlan, written, overRadio, validate, newChannel, newContact, numberAll, assignNumbers, followListen } from "../codeplug/model.js";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js";
-import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
+import { CpsSerial, TransportError, estimate, keepFor, identityDiffers, identityBytes, identityOnly, radioDb, withIdentity, iddbRanges, idDbEnd } from "../codeplug/transport.js";
 import { FastError } from "../codeplug/fastlink.js";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
+import { areaForWrite, areaBase, KEYS, RECORD_KEYS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, SIG_STEPS } from "../codeplug/kv.js";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js";
-import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js";
+import { convert as convertDb, readHeader as dbHeader, unreadable } from "../codeplug/iddb.js";
 import { convertIddb, fitIddb, eraseIddb, iddbEnd } from "../codeplug/sources/output.js";
 import { FakeCpsRadio } from "../codeplug/fakecps.js";
 import { Grid } from "./grid.js";
@@ -43,6 +43,8 @@ const S = {
 	conn: null,		// {transport, radio, image: the radio's bytes as last read or written, cable}
 	lastRadioImage: null,	// the last connection's image, for a bug report after it closed
 	areaSource: null,	// only a read/write on this connection establishes a settings merge baseline
+	areaBase: null,		// that baseline: the codeplug's settings as this radio last held them. Undo doesn't move it
+	held: [],		// this radio's name, IDs and settings on this connection: its own first, then as each write left them
 	iddbChanged: false,
 	sim: location.hash.startsWith("#sim"),		// #sim-foreign: a radio still holding stock data in its settings area
 	filter: {},
@@ -60,6 +62,11 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 function load(model, name, { fromRadio = false } = {}) {
 	S.model = model;
 	S.areaSource = fromRadio ? S.conn : null;
+	S.areaBase = model.base.bytes;
+	S.held = [];
+	// why a codeplug has no ID database: "unknown" (a file without one, or the read skipped the radio's: a write leaves the
+	// radio's as it is), "removed" by the user, or null: the radio it was read from has none
+	model.iddbNone = fromRadio && S.conn.dbKnown ? null : "unknown";
 	S.fileName = name;
 	S.history.reset();
 	S.dirty = false;
@@ -868,18 +875,10 @@ async function onLine(c) {
 }
 
 // The radio's bytes as now known kept for the next session; the ID database's from the cache when this session
-// didn't read it (the fast protocol checks each block anyway)
+// didn't read it (the fast protocol checks each block anyway), or none: a read takes a header there for the whole database
 function keepRadioImage(c) {
 	if (!c.uid || !c.transport.fast || !c.image) return;
-	let img = c.image;
-	if (!c.dbKnown && c.cache) {
-		img = c.image.clone();
-		for (const [a, b] of iddbRanges(c.cache)) {
-			img.ensure(b);
-			img.bytes.set(c.cache.bytes.subarray(a, b), a);
-		}
-	}
-	c.cache = img.clone();
+	c.cache = c.dbKnown ? c.image.clone() : radioDb(c.image.clone(), c.cache ?? CodeplugImage.blank());
 	saveRadioImage(c.uid, c.cache.bytes);
 }
 
@@ -947,13 +946,15 @@ function readSkippedIddb() {
 			// the database's bytes into the codeplug being edited (its other edits kept) and into the radio's as last read
 			if (dbHeader(img.bytes)) {
 				for (const [a, b] of iddbRanges(img)) {
-					for (const dst of [S.model.base, c.image]) {
+					for (const dst of new Set([S.model.base, c.image, ...S.history.snapshots.map((s) => s.base)])) {
 						dst.ensure(b);
 						dst.bytes.set(img.bytes.subarray(a, b), a);
 					}
 				}
-			}
+			} else c.image.bytes.fill(0xFF, IDDB_HEADER[0], IDDB_HEADER[1]);	// gone since the read
 			S.model.iddb = dbHeader(S.model.base.bytes);
+			S.model.iddbNone = null;
+			S.history.setIddb(S.model.iddb, null);	// an undo doesn't take the database away again
 			c.dbKnown = true;
 			keepRadioImage(c);
 			S.iddbSkipped = null;
@@ -1066,6 +1067,12 @@ function writeRadio() {
 	return exclusive(planWrite);
 }
 
+// Whether two images hold the same ID database, or none
+function sameDb(a, b) {
+	const [x, y] = [a, b].map((img) => (dbHeader(img.bytes) ? iddbRanges(img) : []));
+	return x.length === y.length && x.every(([from, to]) => equal(a.bytes.subarray(from, to), b.bytes.subarray(from, to)));
+}
+
 async function planWrite() {
 	const errors = problems().filter((p) => p.level === "error");
 	if (errors.length) {
@@ -1079,7 +1086,7 @@ async function planWrite() {
 		stage = "prepare radio";
 		if (!await ensureStorage(c)) return;
 		stage = "encode codeplug";
-		const file = encode(S.model);
+		let file = encode(S.model);
 		stage = "check radio";
 		await onLine(c);
 		if (!c.image) {
@@ -1087,12 +1094,18 @@ async function planWrite() {
 			c.image = await withProgress(t("editor.comparing", { radio: c.radio.name }), (bar, signal) =>
 				c.transport.read({ iddb: false, signal, progress: (n, total) => bar.set(n, total) }));
 		}
-		// the ID database goes when it was edited, or when this radio's may differ: a file or draft opened since, or
-		// another radio on the cable. The fast protocol then sends only its blocks that differ
-		const iddb = S.iddbChanged || (!!dbHeader(file.bytes) && !c.dbKnown);
 		// a compact database to a radio that reads only format N goes as format N (iddb-compact.md 6)
-		let older = null;
-		if (iddb && dbHeader(file.bytes)?.format === "C" && !c.transport.compact) older = convertDb(file, "N", { end: c.transport.end });
+		let older = null, sent = file;
+		if (dbHeader(file.bytes)?.format === "C" && !c.transport.compact) older = convertDb(sent = file.clone(), "N", { end: c.transport.end });
+		// the ID database goes when it isn't the radio's, or when this radio's may differ: a file or draft opened since, or
+		// another radio on the cable. The fast protocol then sends only its blocks that differ. With none, the radio's is
+		// erased when the user removed it, or when an undo took back one written to this radio, which had none before.
+		// One in a format the editor can't read is never sent: only its header is known
+		const { iddbNone } = S.model, other = !c.dbKnown || !sameDb(sent, c.image);
+		const iddb = dbHeader(file.bytes) ? other : unreadable(file.bytes) ? false : iddbNone === "removed" ? S.iddbChanged || (c.dbKnown && other)
+			: !iddbNone && c.dbKnown && other;
+		if (iddb) file = sent;
+		else older = null;
 		// a database past this radio's room (a file or draft made for a bigger radio, or built with no radio chosen) is
 		// never sent: it is offered cut to fit, or removed
 		if (iddb && !older && idDbEnd(file.bytes) > c.transport.end) return offerFit(c);
@@ -1102,15 +1115,17 @@ async function planWrite() {
 		// is something to keep: each plan is a pass over every block's CRC)
 		// An opened file (including a restored draft) is a replacement, not an edit of this radio's keys.
 		// Using its bytes as a merge baseline silently drops unchanged channel tags and trunking systems.
-		areaForWrite(file.bytes, c.image.bytes, S.areaSource === c ? S.model.base?.bytes : null);
-		// a field edited since the codeplug was opened is written as edited. No room in the file's settings area for the
-		// radio's unit IDs: the rest of its identity is still kept, and the dialog says so
-		const { kept, unitsFull } = keepFor(file, c.image, S.model.opened ?? null);
+		const settings = areaForWrite(file.bytes, c.image.bytes, ...(S.areaSource === c ? [S.areaBase, overRadio(S.model, c.image)] : []));
+		// a field edited since the codeplug was opened is written as edited, and so is a redone one this radio had from a
+		// write. An undone one gives the radio its own back. No room in the file's settings area for the radio's unit IDs:
+		// the rest of its identity is still kept, and the dialog says so
+		const held = S.areaSource === c && S.held.length ? S.held : [identityOnly(c.image)];
+		const { kept, unitsFull } = keepFor(file, held[0], S.model.opened ?? null, held.slice(1));
 		const differs = identityDiffers(file, kept);
 		const plans = { file: await c.transport.plan(file, c.image, { iddb, cache: c.cache }) };
 		plans.kept = differs ? await c.transport.plan(kept, c.image, { iddb, cache: c.cache }) : plans.file;
 		let keep = keepPref() && differs;
-		const choice = () => (keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file });
+		const choice = () => ({ file, settings, held, ...(keep ? { want: kept, ...plans.kept } : { want: file, ...plans.file }) });
 		diag.note("write plan", { bytes: choice().bytes, sectors: choice().plan.length, iddb, keep });
 		const prepared = c.prepared ? `${t("editor.storage.done", { radio: c.radio.name })} ` : "";
 		c.prepared = false;
@@ -1170,6 +1185,12 @@ function upgradeIddb() {
 	say(t("editor.iddb.converted", { n: r.count }), "ok");
 }
 
+// After an edit of the ID database: the next write sends it, or erases the radio's when the user removed it
+function iddbEdited() {
+	S.iddbChanged = true;
+	S.model.iddbNone = S.model.iddb ? null : "removed";
+}
+
 // The ID database cut to the names this radio has room for, or removed when the editor can't read its records, as
 // one undoable change; then the write starts again
 function offerFit(c) {
@@ -1182,7 +1203,7 @@ function offerFit(c) {
 			if (cut) r = fitIddb(S.model, c.transport.end);
 			else eraseIddb(S.model);
 		});
-		S.iddbChanged = true;
+		iddbEdited();
 		if (r) say(t("editor.iddb.fitted", { n: fmtNum(r.count), dropped: fmtNum(r.dropped) }), "warn");
 		writeRadio();
 	});
@@ -1200,7 +1221,9 @@ function keepPref(v) {
 	return !!v;
 }
 
-function writeChosen(c, { want }, iddb, prepared) {
+// file: the codeplug as it would go without the radio's own name and IDs, settings: its entries (areaForWrite), held: S.held
+// for this radio
+function writeChosen(c, { want, file, settings, held }, iddb, prepared) {
 	return exclusive(async () => {
 		let step = "write codeplug";
 		try {
@@ -1214,12 +1237,14 @@ function writeChosen(c, { want }, iddb, prepared) {
 				return r;
 			});
 			diag.note("write done", { bytes: res.bytes, sectors: res.sectors });
-			c.image = want.clone();
+			c.image = iddb ? want.clone() : radioDb(want.clone(), c.image);
 			if (iddb) c.dbKnown = true;
 			keepRadioImage(c);
 			S.iddbChanged = false;
 			written(S.model, want);
 			S.areaSource = c;
+			S.areaBase = areaBase(settings, file.bytes, want.bytes);
+			S.held = [...held, identityOnly(want)];
 			S.model.iddb = dbHeader(want.bytes);	// format N when it went to a radio that reads only that
 			S.dirty = false;
 			draftNow();	// the draft with the baseline the write moved, at once: a reload may follow
@@ -1309,7 +1334,9 @@ function api() {
 		get radios() { return S.radios; },
 		root: ROOT,
 		markIddb() {
-			S.iddbChanged = true;
+			iddbEdited();
+			// a skipped one is removed without an undo step
+			if (S.iddbSkipped && !S.model.iddb) S.history.setIddb(null, "removed");
 			S.iddbSkipped = null;
 		},
 		// the radio's ID database when a read skipped it ({count, bytes, seconds}), and reading it now

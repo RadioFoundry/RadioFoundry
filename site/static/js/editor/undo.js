@@ -4,7 +4,7 @@
 // a shallow copy of every record. Records hold plain values and references to other records (never shared arrays),
 // so restoring the copies into the same objects brings back the codeplug exactly, references included. The image
 // under the model (base, which holds the DMR ID database) is kept by reference: a change to it puts a new image in
-// place, never edits the old one.
+// place, never edits the old one, except when the radio's database is read late (setIddb).
 
 const TABLES = ["channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems"];
 const LIMIT = 100;
@@ -18,7 +18,7 @@ function snapshot(m) {
 	}
 	for (const v of m.vfo) if (v) objects.set(v, copy(v));
 	return { tables, objects, general: { ...m.general }, modeSettings: { ...m.modeSettings }, base: m.base, opened: m.opened,
-		iddb: m.iddb };
+		iddb: m.iddb, iddbNone: m.iddbNone };
 }
 
 function copy(r) {
@@ -38,6 +38,7 @@ function restore(m, s) {
 	m.base = s.base;
 	m.opened = s.opened;	// what the edits were counted from then: an undone edit is no edit
 	m.iddb = s.iddb;
+	m.iddbNone = s.iddbNone;
 }
 
 export class History {
@@ -56,6 +57,16 @@ export class History {
 		this.past.push({ s: snapshot(m), label });
 		if (this.past.length > LIMIT) this.past.shift();
 		this.future = [];
+	}
+
+	get snapshots() {
+		return [...this.past, ...this.future].map((e) => e.s);
+	}
+
+	// A change of the ID database without an undo step: none (why there is none) and its header under every snapshot. The
+	// caller puts its bytes into their images
+	setIddb(iddb, iddbNone) {
+		for (const s of this.snapshots) Object.assign(s, { iddb, iddbNone });
 	}
 
 	// Drop the last record() when the change it guarded didn't happen

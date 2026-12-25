@@ -246,29 +246,52 @@ export function putKeys(bytes, vals) {
 
 const sameBytes = (a, b) => a === b || (a != null && b != null && a.length === b.length && a.every((x, i) => x === b[i]));
 
-// The area a write to a radio sends (6, 7), put into file's bytes. base is the image the editor opened.
+// The keys that belong to systems by number, and the channels' tags that name them (channel-modes.md 4). Changed as one:
+// a part of them left from the radio would attach to another system
+const inSystems = (key) => (key >= 0x0100 && key < 0x0A00) || (key >= 0x1900 && key < 0x1D00);
+const sector = (b) => b.subarray(KV_ADDR, KV_ADDR + KV_SIZE);
+const keysOf = (...lists) => [...new Set(lists.flat().map((e) => e.key))];
+const putValue = (entries, key, v) => (v == null ? deleteValue(entries, key) : setValue(entries, key, v));
+
+// The area a write to a radio sends (6, 7), put into file's bytes. base: the codeplug's keys as last read from or written
+// to this radio (an image's bytes, or areaBase's entries). over: with base, the entries the radio would still have after
+// the codeplug is written over them (model.js overRadio). One that file lacks is the radio's own, not an edit.
 // - The radio's area is of a newer version: the radio's, as it is.
 // - The edit didn't change the area from base, or the file's isn't valid: the radio's. A file without an area
-//   (another tool's, 0xFF there) never erases the keys.
+//   (another tool's, 0xFF there) never erases the keys, unless base has them: an undo took them back.
 // - The edit changed it and the radio has a valid area: the radio's area with only the keys the edit changed, set or
-//   removed. A key the radio's menu or debug link changed since the file was read keeps the radio's value.
+//   removed. A key the radio's menu or debug link changed since the file was read keeps the radio's value. An edit that
+//   sets one of the systems' or channel tags' keys (inSystems) of a file with a system to a value the radio doesn't have
+//   sends all of the file's, and none of the radio's stay.
 // - The radio has no valid area, or no base is given (a file sent as it is): the file's.
-// Throws RangeError when the radio's keys and the edit's don't fit together
-export function areaForWrite(file, radio, base = null) {
-	const sector = (b) => b.subarray(KV_ADDR, KV_ADDR + KV_SIZE);
+// Returns the codeplug's entries, for areaBase. Throws RangeError when the radio's keys and the edit's don't fit together
+export function areaForWrite(file, radio, base = null, over = []) {
 	const f = decodeArea(file), r = decodeArea(radio);
-	const edited = !base || !sector(file).every((x, i) => x === sector(base)[i]);
-	if (r.state === "newer" || !edited || f.state !== "valid") {
+	const was = base && (Array.isArray(base) ? base : decodeArea(base).entries);
+	let now = dedupe([...f.entries, ...over]);
+	const keep = () => {
 		sector(file).set(sector(radio));
-		return;
-	}
-	if (!base || r.state !== "valid") return;
-	const was = decodeArea(base).entries;
-	let entries = dedupe(r.entries);
-	for (const key of new Set([...was, ...f.entries].map((e) => e.key))) {
-		const now = getValue(f.entries, key);
-		if (sameBytes(getValue(was, key), now)) continue;
-		entries = now == null ? deleteValue(entries, key) : setValue(entries, key, now);
-	}
+		return now;
+	};
+	if (r.state === "newer" || f.state === "newer" || (f.state !== "valid" && !(was && r.state === "valid"))) return keep();
+	if (!was) return now;
+	const differs = (a) => (key) => !sameBytes(getValue(a, key), getValue(now, key));
+	const edited = differs(was);
+	if (r.state !== "valid") return keysOf(was, now).some(edited) ? now : keep();
+	const systems = f.entries.some((e) => e.key >= 0x0100 && e.key < 0x0200) && now.some((e) => inSystems(e.key) && edited(e.key) && differs(r.entries)(e.key));
+	if (systems) now = now.filter((e) => !inSystems(e.key) || getValue(f.entries, e.key));
+	const send = keysOf(r.entries, was, now).filter((key) => edited(key) || (systems && inSystems(key)));
+	if (!send.length) return keep();
+	const entries = send.reduce((out, key) => putValue(out, key, getValue(now, key)), dedupe(r.entries));
 	sector(file).set(encodeArea(entries, sector(radio)));
+	return now;
+}
+
+// The base of the next write to this radio: the codeplug's entries (areaForWrite's), with what the write put in place of
+// file's (the radio's own unit IDs, when kept) and every channel tag the radio now holds, so one left there goes when a
+// channel's name would bring it back
+export function areaBase(entries, file, written) {
+	const [f, w] = [decodeArea(file).entries, decodeArea(written).entries];
+	return keysOf(f, w).filter((key) => (key >= 0x0400 && key < 0x0800) || !sameBytes(getValue(f, key), getValue(w, key)))
+		.reduce((out, key) => putValue(out, key, getValue(w, key)), entries);
 }
