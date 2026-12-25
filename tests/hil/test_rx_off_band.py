@@ -17,15 +17,15 @@ def test_off_band_channel_is_silent(radio):
         skip("not_built", "built without DMR")
     radio.hil_channel("dmr")
     radio.wait_for(lambda v: v.get("rx_off_band") == "0" and v.get("dmr.active") == "1", 3.0,
-                   sections=("core", "dmr"), what="DMR running on the DMR channel")
+                   sections=("core", "channel", "dmr"), what="DMR running on the DMR channel")
     radio.hil_channel("off_band")
     v = radio.wait_for(lambda v: v.get("rx_off_band") == "1" and v.get("noise") == "255", 3.0,
-                       sections=("core", "dmr"), what="the DMR channel outside the bands reported")
+                       sections=("core", "channel", "dmr"), what="the DMR channel outside the bands reported")
     assert v.get("dmr.active") == "0", "the DMR stack still runs, on the last channel's frequency"
     assert v.get("state") == "idle"
     radio.hil_channel("off_band_fm")
     radio.wait_for(lambda v: v.get("rx_off_band") == "1" and v.get("noise") == "255" and v.get("state") == "idle", 3.0,
-                   what="the FM channel outside the bands reported")
+                   sections=("core", "channel"), what="the FM channel outside the bands reported")
     radio.hil_channel("dmr")
     radio.wait_for(lambda v: v.get("rx_off_band") == "0" and v.get("dmr.active") == "1", 3.0,
-                   sections=("core", "dmr"), what="DMR running again")
+                   sections=("core", "channel", "dmr"), what="DMR running again")

@@ -233,7 +233,7 @@ def test_emergency_refused_off_band(radio, em_settings):
     while time.time() < end:
         v = radio.view(["core", "dmr_ext"])
         states.add((v["state"], v["em.state"]))
-    after = radio.core()
+    after = radio.view(["core", "channel"])
     print(f"emergency: {sorted(states)}, tx_check {after['tx_check']}, power {after['power_name']}")
     radio.link.emergency("cancel")
     radio.wait_for(lambda x: x.get("em.state") == "idle", sections=("dmr_ext",), what="emergency canceled")

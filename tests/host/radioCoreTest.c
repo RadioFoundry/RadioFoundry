@@ -7635,6 +7635,15 @@ static void test_rx_off_band(void)
 	req(RREQ_ZONE_POS, 2);
 	run(50);
 	CHECK(sm.view.rx_off_band && sm.view.dmr.target_id == 9 && !sm.view.dmr.hear_all_latch);
+	radio_sm_request(&sm, &target, now);
+	req(RREQ_DMR_HEAR_ALL, 1);
+	chans[4].kind = 99;		// a DMR record of a kind the radio doesn't run: no stack there either
+	req(RREQ_ZONE_POS, 3);
+	run(50);
+	CHECK(!sm.view.rx_off_band && !sm.dmr_running && !sm.view.dmr.target_manual && !sm.view.dmr.hear_all_latch);
+	chans[4].kind = CODEPLUG_KIND_NONE;
+	req(RREQ_ZONE_POS, 2);
+	run(50);
 #if CONFIG_DMR_EMERGENCY
 	CHECK(dmr_emergency_start());	// nobody would hear it: failed at once, not shown as sent
 	run(50);

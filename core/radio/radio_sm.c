@@ -1181,8 +1181,8 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 	// No sub-audio squelch in DMR, P25, NXDN or YSF, whatever tone the channel or the VFO still holds from its FM settings
 	static const subtone_t no_tone = { TONE_NONE, 0 };
-	if ((sm->board_mode == RADIO_MODE_DMR && mode != RADIO_MODE_DMR) ||
-	    (was_off && sm->view.ch.mode != RADIO_MODE_DMR)) {
+	bool dmr_off = off && sm->view.ch.mode == RADIO_MODE_DMR;	// a DMR channel shown, with the stack stopped
+	if (mode != RADIO_MODE_DMR && (sm->board_mode == RADIO_MODE_DMR || (was_off && !dmr_off))) {
 		// The call stack (or an air mode) lets go of the modem before the chip leaves DMR. From a DMR channel outside
 		// the bands it is stopped, but what was chosen for now there ends too
 		dmr_end(sm);
@@ -1213,7 +1213,7 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
 	}
 #if CONFIG_DMR
-	if (off && sm->view.ch.mode == RADIO_MODE_DMR) {
+	if (dmr_off) {
 		dmr_load_channel(sm);	// the stack stays stopped: only the view takes the channel's target, slot and color code
 		dmr_configure(sm);
 	}
