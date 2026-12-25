@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // MD-380 receive tap (hal_baseband_t): the FM receiver's discriminator, read by the MCU on two pins
 // (docs/spec/hardware-md380.md 4.11). The audio filters split it: PC3 (2T/5T) carries about 300 Hz to 3 kHz, PA2
-// (QT_DQT_IN) what is below. One filter over both puts them together again, flat from a few Hz to 3 kHz, for the soft
+// (QT_DQT_IN) what is below. One filter over both puts them together again, flat from a few Hz to 3.2 kHz, for the soft
 // modem: the HR_C5000 gives the MCU neither symbols nor samples of its own.
 //
 // TIM2 starts an ADC2 scan of the two pins 24000 times a second into a circular DMA buffer; each half-transfer
@@ -16,6 +16,7 @@
 #include "md380.h"
 #include "pins.h"
 #include "platform.h"
+#include "dsp/flatfill.h"
 #include "dsp/fxp.h"
 #include "hal_time.h"
 #include "hrc/dmr_glue.h"
@@ -29,6 +30,8 @@
 #define PINS		2u
 #define RING		512u				// 64 ms; a power of two
 #define HIST		(DISC_TAPS - 1u)		// scans the filter needs from before a half
+#define LOOK		24u				// scans held back, so a flattened peak ends before the filter sees it
+#define FILL_OVERLAP	(FLATFILL_MAX + 3u)
 #define IRQ_PRIORITY	7				// no RTOS calls in the handler
 #define MID		2048				// the pins idle near half the ADC's range
 #define TIM_HZ		72000000u			// APB1 timer clock (platform/stm32f4/clock.c)
@@ -36,8 +39,11 @@
 // PC3 first, then PA2, as the filter's taps lie
 static volatile uint16_t raw[2u * HALF_SCANS * PINS];
 // Aligned for the filter's word loads
-static int16_t line[(HIST + HALF_SCANS) * PINS] __attribute__((aligned(4)));
+static int16_t line[(HIST + HALF_SCANS + LOOK) * PINS] __attribute__((aligned(4)));
 static int16_t ring[RING];
+// PC3's amplifier runs out of swing on a long run of the outer symbols: its output stops 340 to 470 counts above the
+// ADC's zero. The limit keeps the filter's sum inside 32 bits
+static const flatfill_t pc3_flat = { .lo = 900 - MID, .hi = 4080 - MID, .step = 20, .limit = 4000 };
 static volatile uint32_t head;		// samples made since the start, by the interrupt
 static uint32_t tail;			// ... and read
 static uint32_t t_start;		// the time of sample 0 at the antenna
@@ -51,17 +57,18 @@ void DMA2_Stream2_IRQHandler(void)
 		return;
 	}
 	const volatile uint16_t *p = &raw[(isr & DMA_LISR_TCIF2) ? HALF_SCANS * PINS : 0u];
-	int16_t *in = &line[HIST * PINS];
+	int16_t *in = &line[(HIST + LOOK) * PINS];
 	for (uint32_t i = 0; i < HALF_SCANS * PINS; i++) {
 		in[i] = (int16_t)(p[i] - MID);
 	}
+	(void)flatfill(line, PINS, HIST + LOOK - FILL_OVERLAP, HIST + LOOK + HALF_SCANS, &pc3_flat);
 	uint32_t h = head;
 	for (uint32_t o = 0; o < HALF_OUT; o++) {
 		int32_t y = fxp_dot16(disc_fir, &line[(o * DECIM + DECIM - 1u) * PINS], DISC_TAPS * PINS) >> DISC_SHIFT;
 		ring[h % RING] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
 		h++;
 	}
-	memmove(line, &line[HALF_SCANS * PINS], HIST * PINS * sizeof(line[0]));
+	memmove(line, &line[HALF_SCANS * PINS], (HIST + LOOK) * PINS * sizeof(line[0]));
 	head = h;	// a reader more than the ring behind loses the oldest
 }
 
@@ -118,7 +125,7 @@ static bool rx_start(void)
 	TIM2->CR2 = TIM_CR2_MMS_1;	// TRGO on update
 	TIM2->EGR = TIM_EGR_UG;
 	TIM2->SR = 0;
-	t_start = hrc_glue_air_now_us() - DISC_DELAY_US;
+	t_start = hrc_glue_air_now_us() - DISC_DELAY_US - LOOK * 1000000u / SCAN_HZ;
 	running = true;
 	TIM2->CR1 = TIM_CR1_CEN;
 	return true;
@@ -166,7 +173,7 @@ static uint32_t rx_time_us(void)
 // rx_lo_hz: the coupling capacitors' corners, about 5 Hz. The filter's level is nominal: the radio's own gain sets the
 // counts per kHz, so the soft modem tracks them
 const hal_baseband_t md380_baseband = {
-	.rx_rate_hz = RATE_HZ, .rx_channels = 1, .rx_lo_hz = 5, .rx_hi_hz = 3000, .rx_counts_per_khz = 0,
+	.rx_rate_hz = RATE_HZ, .rx_channels = 1, .rx_lo_hz = 5, .rx_hi_hz = 3200, .rx_counts_per_khz = 0,
 	.rx_start = rx_start, .rx_read = rx_read, .rx_stop = rx_stop, .now_us = hrc_glue_air_now_us,
 	.rx_time_us = rx_time_us,
 };

@@ -27,3 +27,5 @@ MCU_DEFS   += -DSCAN_SETTLE_MS=30 -DRADIO_SCAN_DWELL_MS=120 -DRADIO_SCAN_DMR_PRO
 DISPLAY_INSET := 0
 DISPLAY_INSET_TOP := 1
 DISPLAY_INSET_LEFT := 2
+# In words: the start-up chain with every digital mode on needs more than the default (tools/stack_check.py)
+MCU_DEFS   += -DSTART_TASK_STACK=664

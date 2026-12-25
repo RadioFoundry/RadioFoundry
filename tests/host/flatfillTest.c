@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// Flattened peaks put back (core/dsp/flatfill.h): the error against the uncut wave, a wave that was never cut, a run
+// across two calls, and random input
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "dsp/flatfill.h"
+
+#define N	2400
+
+static int failures, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static const flatfill_t cfg = { .lo = -1100, .hi = 2030, .step = 20, .limit = 4000 };
+
+static double rms(const int16_t *a, const int16_t *b)
+{
+	double s = 0;
+
+	for (int i = 0; i < N; i++) {
+		s += (double)(a[2 * i] - b[2 * i]) * (a[2 * i] - b[2 * i]);
+	}
+	return sqrt(s / N);
+}
+
+int main(void)
+{
+	static int16_t want[2 * N + 8], cut[2 * N + 8], got[2 * N + 8], once[2 * N + 8];
+	const double hz[] = { 400, 700, 1000, 1500 };
+
+	for (unsigned f = 0; f < 4; f++) {
+		for (int i = 0; i < N; i++) {
+			want[2 * i] = (int16_t)lrint(1900 * sin(2 * M_PI * hz[f] * i / 24000 + 0.3));
+			want[2 * i + 1] = cut[2 * i + 1] = (int16_t)(i * 7);
+			cut[2 * i] = want[2 * i] < -1400 ? -1400 : want[2 * i];
+		}
+		memcpy(got, cut, sizeof got);
+		unsigned n = flatfill(got, 2, 2, N, &cfg);
+		CHECK(n >= (unsigned)(hz[f] / 10) - 2 && n <= (unsigned)(hz[f] / 10) + 1, "%g Hz: %u runs", hz[f], n);
+		CHECK(rms(got, want) < rms(cut, want) / 3, "%g Hz: %.0f of %.0f left", hz[f], rms(got, want), rms(cut, want));
+		for (int i = 0; i < N; i++) {
+			CHECK(got[2 * i + 1] == want[2 * i + 1], "the other channel at %d", i);
+			CHECK(got[2 * i] <= cut[2 * i], "short of the cut at %d", i);
+		}
+		// In pieces, as an interrupt gets them: the same
+		memcpy(once, cut, sizeof once);
+		for (unsigned e = 96; e <= N; e += 96) {
+			unsigned s = e < 96 + FLATFILL_MAX + 5 ? 2 : e - 96 - FLATFILL_MAX - 3;
+
+			(void)flatfill(once, 2, s, e, &cfg);
+		}
+		CHECK(rms(once, got) < 3, "%g Hz: in pieces %.1f away", hz[f], rms(once, got));
+		// Never cut: a round peak stays round
+		memcpy(got, want, sizeof got);
+		(void)flatfill(got, 2, 2, N, &cfg);
+		CHECK(rms(got, want) < 25, "%g Hz: an uncut wave moved %.1f", hz[f], rms(got, want));
+	}
+	// Flat longer than a peak lasts, and flat up to the end: left alone
+	for (int i = 0; i < N; i++) {
+		cut[2 * i] = i > 10 && i < 60 ? -1500 : 0;
+	}
+	memcpy(got, cut, sizeof got);
+	CHECK(flatfill(got, 2, 2, N, &cfg) == 0 && !memcmp(got, cut, sizeof got), "a long run");
+	CHECK(flatfill(got, 2, 2, 20, &cfg) == 0 && !memcmp(got, cut, sizeof got), "a run not over yet");
+	// Anything: inside the limit or as it was, and nothing past the end
+	uint32_t r = 0x1234567;
+	for (int t = 0; t < 2000; t++) {
+		int16_t v = 0;
+		for (int i = 0; i < N; i++) {
+			r ^= r << 13, r ^= r >> 17, r ^= r << 5;
+			if (r % 5 == 0) {
+				v = (int16_t)(r >> 20) - 2048;
+			}
+			cut[2 * i] = v;
+		}
+		memcpy(got, cut, sizeof got);
+		(void)flatfill(got, 2, 2, 200, &cfg);
+		CHECK(!memcmp(&got[400], &cut[400], sizeof got - 400 * sizeof got[0]), "wrote past the end");
+		for (int i = 0; i < 200; i++) {
+			CHECK(got[2 * i] <= 4000 && got[2 * i] >= -4000, "%d", got[2 * i]);
+		}
+	}
+	printf("flatfillTest: %d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}

@@ -241,6 +241,11 @@ TESTS   += imbeVoiceTest
 imbeVoiceTest: imbeVoiceTest.c $(CORE)/imbe/imbeVoice.c $(CORE)/imbe/imbeVoice.h $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp/miclimit.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_IMBE=1 -o $@ imbeVoiceTest.c $(CORE)/imbe/imbeVoice.c $(MBE) -lm
 
+# Flattened peaks put back (core/dsp/flatfill.h)
+TESTS   += flatfillTest
+flatfillTest: flatfillTest.c $(CORE)/dsp/flatfill.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ flatfillTest.c -lm
+
 # The fixed-point kernels the signal code shares (core/dsp/fxp.h)
 TESTS   += fxpTest
 fxpTest: fxpTest.c $(CORE)/dsp/fxp.h
@@ -332,6 +337,7 @@ run: $(TESTS)
 	./airFramerTest
 	./p25Test
 	$(PYTHON) -I p25PatternTest.py
+	./flatfillTest
 	./fxpTest
 	./mbeTest > mbeTest.out || { cat mbeTest.out; exit 1; }; tail -1 mbeTest.out
 	./imbeEncTest > imbeEncTest.out || { cat imbeEncTest.out; exit 1; }; tail -1 imbeEncTest.out
