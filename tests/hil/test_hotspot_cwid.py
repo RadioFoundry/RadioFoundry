@@ -91,7 +91,8 @@ def test_hotspot_cwid(radio, sdr_bench, pytestconfig):
                     assert kind == "reply" and not st[5] & 0x01, f"TX flag still set: {st!r}"
             finally:
                 link.s.close()
-        r = sdr_bench.fm_over_result(job) if job is not None else None
+        # Nothing keyed: the checks below say so, not a bench fault (the job ends with the lease)
+        r = sdr_bench.fm_over_result(job) if keyed else None
     x1 = radio.view(["dmr_ext"])
     radio.link.hotspot_exit()
     radio.wait_for(lambda v: v.get("hostlink") == "idle", 5, sections=("hotspot",), what="hotspot left")
