@@ -197,9 +197,9 @@ control ends membership. The first network or RFSS status block after a hunt is 
 heard before it stands. Time on voice does not count. An ordinary grant for the member ends a two-way patch.
 For one-way simulselect that grant still admits the learned supergroup in the header and link control.
 An unrelated group in link control sends the radio back to control. Repeats for that channel and talkgroup
-are ignored for 1.5 seconds from the mismatch, without extending the wait. A mismatch before any voice of the call
-skips only its updates, since a channel granted a moment ago can still carry the last call's address: the next
-grant is followed. The system call address (`0xFFFF`) is never a mismatch.
+are ignored for 1.5 seconds from the mismatch, without extending the wait. A mismatch before the call's own address
+was heard on the channel (its link control, or Phase 2 voice on the granted slot) skips only its updates, since a
+channel granted a moment ago can still carry the last call's address: the next grant is followed. The system call address (`0xFFFF`) is never a mismatch.
 
 Following a grant (group: `talk_group`, the `groups` list, or every group with `P25_FOLLOW_ALL_GROUPS`; unit to unit:
 to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
@@ -212,7 +212,7 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
 | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
 | A unit call, or a call followed under `P25_FOLLOW_ALL_GROUPS` with `hold_ms` 0, left on its terminator | its updates are not followed for 1.5 s; a new grant is |
 | A group grant to `0xFFFF` (a system call) | followed whatever the groups and the hold; it starts no `hold_ms` |
-| `hold_ms` after a followed group call's last voice (after a fade, from the return to the control channel; also when the site gives the channel to another group between overs) | only that group is followed |
+| `hold_ms` after a followed group call's last voice (after a fade, from the return to the control channel; also when the site gives the channel to another group after the call's address was heard) | only that group is followed |
 | Otherwise | `tune(hz, GROUP or UNIT, group or target)`, state VOICE |
 
 On the voice channel the follower watches the call layer's fields (`rx_call`): a group call to another group sends

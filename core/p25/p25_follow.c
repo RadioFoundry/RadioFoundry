@@ -20,7 +20,7 @@ _Static_assert(sizeof(p25_follow_t) <= 480 || sizeof(void *) > 4, "the trunking 
 
 enum { PH_DWELL, PH_IDENT, PH_BACKOFF, PH_LIST };
 // Why a voice channel is left
-// (LEAVE_ENC and LEAVE_WRONG: its grants are skipped too; LEAVE_STALE: a wrong address before any voice of the call)
+// (LEAVE_ENC and LEAVE_WRONG: its grants are skipped too; LEAVE_STALE: a wrong address before the call's own was heard)
 enum { LEAVE_TERM, LEAVE_SILENT, LEAVE_OTHER, LEAVE_ENC, LEAVE_WRONG, LEAVE_STALE };
 
 static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
@@ -375,7 +375,7 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 		why = LEAVE_STALE;
 
 	// (a look that heard no voice holds nothing: repeated, it would keep the other groups waiting for good)
-	// A channel given to another group after our voice (between overs) holds as the over's end would
+	// A channel given to another group after our call's address was heard holds as the over's end would
 	if (!f->view.unit_call && f->cfg->hold_ms && !(f->look && f->t_state == f->t_call) &&
 	    f->view.tg != P25_TGID_EVERYONE && (why < LEAVE_ENC || why == LEAVE_WRONG)) {
 		f->hold_tg = f->view.tg;

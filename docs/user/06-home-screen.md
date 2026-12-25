@@ -115,7 +115,7 @@ The low and critical battery levels also limit transmitting. See [Battery and po
 **Settings > Display > Large text** shows only the status line, the channel name and a second line, each as large as
 it fits. The second line shows what the standard layout's talk line shows: the talk target, or why the radio can't
 transmit (TX refused, a frequency the radio can't tune, an RX-only channel). On a plain analog channel, the second line
-shows the mode and power. While you type a VFO frequency, the large frequency shows the digits typed so far. While you
-transmit, it shows the TX frequency. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
+shows the mode and power. On a VFO, the large frequency shows the digits typed so far while you type, and the TX frequency while you
+transmit. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
 
 <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">
