@@ -1809,7 +1809,7 @@ static void ptt(bool down)
 		to_selected();	// the radio core transmits on the selected channel
 		if (view.ch.rx_only || view.rx_unlocked || view.rx_off_band) {
 			view.state = RS_TX_DENIED;
-			view.tx_deny = view.ch.rx_only ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
+			view.tx_deny = view.ch.rx_only && !view.rx_off_band ? TXDENY_RX_ONLY : TXDENY_UNLOCKED;
 			changed();
 			return;
 		}

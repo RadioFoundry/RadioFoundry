@@ -1011,7 +1011,8 @@ static void dmr_begin(radio_sm_t *sm);
 static void dmr_end(radio_sm_t *sm);
 static void dmr_end_keep(radio_sm_t *sm, bool keep);
 #if CONFIG_DMR
-static void dmr_show_channel(radio_sm_t *sm) __attribute__((noinline));
+static void dmr_load_channel(radio_sm_t *sm);
+static void dmr_configure(radio_sm_t *sm);
 #endif
 #if CONFIG_AIR
 // Not inlined: tune's frame is on the radio task's deepest path
@@ -1210,7 +1211,8 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_DMR
 	if (off && sm->view.ch.mode == RADIO_MODE_DMR) {
-		dmr_show_channel(sm);	// the stack doesn't run to do it
+		dmr_load_channel(sm);	// the stack stays stopped: only the view takes the channel's target, slot and color code
+		dmr_configure(sm);
 	}
 #endif
 #if CONFIG_AIR
@@ -1412,6 +1414,23 @@ static void load_channel(radio_sm_t *sm, const channel_t *ch)
 	apply_tot(sm);
 }
 
+#if CONFIG_DMR_TRUNK
+// A trunked channel while its engine runs: it stays where the engine is (a payload channel, another TSCC), not on the
+// record's frequencies
+static void load_trunked(radio_sm_t *sm, const channel_t *ch)
+{
+	uint32_t rx_hz = sm->view.ch.rx_hz, tx_hz = sm->view.ch.tx_hz;
+	uint8_t cc = sm->view.ch.color_code, ts = sm->view.ch.timeslot;
+	load_channel(sm, ch);
+	sm->view.ch.rx_hz = rx_hz;	// as t3_retune left them
+	sm->view.ch.tx_hz = tx_hz;
+	sm->view.ch.mode = RADIO_MODE_DMR;
+	sm->view.ch.dmo = false;
+	sm->view.ch.color_code = cc;
+	sm->view.ch.timeslot = ts;
+}
+#endif
+
 #if CONFIG_YSF
 // Channel number (0: the VFO) is the one in use: the last one's DG-IDs for now are dropped. Not by dual watch, which
 // only looks at its other channel
@@ -1427,11 +1446,8 @@ static void ysf_channel(const radio_sm_t *sm)
 static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 {
 #if CONFIG_DMR_TRUNK
-	// A trunked channel starts its system; any other leaves it. Another channel of the system running keeps the
-	// engine where it is (a payload channel, another TSCC), not on the record's frequencies
+	// A trunked channel starts its system; any other leaves it. Another channel of the system running keeps the engine
 	bool kept = t3_channel(sm, sm->zone.channels[pos], ch);
-	uint32_t rx_hz = sm->view.ch.rx_hz, tx_hz = sm->view.ch.tx_hz;
-	uint8_t cc = sm->view.ch.color_code, ts = sm->view.ch.timeslot;
 #endif
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
@@ -1439,20 +1455,18 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 #if CONFIG_YSF
 	ysf_channel(sm);
 #endif
-	load_channel(sm, ch);
 #if CONFIG_DMR_TRUNK
 	if (kept) {
-		sm->view.ch.rx_hz = rx_hz;	// as t3_retune left them
-		sm->view.ch.tx_hz = tx_hz;
-		sm->view.ch.mode = RADIO_MODE_DMR;
-		sm->view.ch.dmo = false;
-		sm->view.ch.color_code = cc;
-		sm->view.ch.timeslot = ts;
+		load_trunked(sm, ch);
+	} else {
+		load_channel(sm, ch);
 	}
 	if (sm->t3_tagged && radio_t3v.unavail) {
 		sm->view.ch.rx_only = true;	// a system that can't be used: the tag's transmit bit keys nothing on the
 						// record's frequencies
 	}
+#else
+	load_channel(sm, ch);
 #endif
 }
 
@@ -1793,6 +1807,9 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_BCAST;	// so is the broadcast band
 	}
 #endif
+	if (ch->rx_hz == 0 && !trunk) {
+		return TXDENY_NO_FREQ;	// no channel at all (an empty codeplug)
+	}
 	if (sm->view.rx_off_band) {
 		return TXDENY_UNLOCKED;	// a channel it can't hear isn't worked, though its transmit frequency is in band
 	}
@@ -2102,8 +2119,8 @@ static void modem_codec_set(const radio_sm_t *sm, bool on)
 {
 	const hal_dmr_modem_t *m = board.dmr;
 
-	if (sm->hotspot || !board_modem_voice() || m == NULL || m->voice_frames == NULL)
-		return;
+	if (sm->hotspot || sm->view.rx_off_band || !board_modem_voice() || m == NULL || m->voice_frames == NULL)
+		return;		// (off the bands the modem isn't in DMR mode)
 	modem_codec = on && m->rec_frame != NULL && m->play_frame != NULL;
 	m->voice_frames(modem_codec ? HAL_VF_CODEC : HAL_VF_OFF);
 }
@@ -2287,14 +2304,15 @@ static void dmr_configure(radio_sm_t *sm)
 #endif
 }
 
-// The channel's own timeslot and talk target in the view, with the stack stopped: not the last channel's
-static void dmr_show_channel(radio_sm_t *sm)
+// The stack follows a change of the channel's DMR settings (talk target, temporary color code, timeslot, hear all). On a
+// channel outside the bands it is stopped, and the view alone follows
+static void dmr_reconfigure(radio_sm_t *sm)
 {
-	dmr_load_channel(sm);
-	sm->view.dmr.ts = sm->talk_ts != 0 ? sm->talk_ts : sm->view.ch.timeslot == 2 ? 2 : 1;
-	sm->view.dmr.target_id = sm->talk_id;
-	sm->view.dmr.target_private = sm->talk_private;
-	find_name(sm, sm->talk_id, !sm->talk_private, sm->view.dmr.target_name);
+	if (sm->dmr_running || (sm->view.rx_off_band && sm->view.ch.mode == RADIO_MODE_DMR)) {
+		dmr_configure(sm);
+		sm->dmr_serial = dmr_call_view()->serial - 1u;	// publish at the next tick
+	}
+	changed(sm);
 }
 
 // The VFO's talk target (typed, a contact): a setting of the VFO, kept with it, and in force from now on
@@ -2306,11 +2324,7 @@ static void vfo_set_talk(radio_sm_t *sm, uint32_t id, bool private_call)
 	sm->talk_private = private_call;
 	sm->one_shot = false;		// an explicit choice replaces a one-shot or call back target
 	sm->manual = false;
-	if (sm->dmr_running) {
-		dmr_configure(sm);
-		sm->dmr_serial = dmr_call_view()->serial - 1u;	// publish the new target at the next tick
-	}
-	changed(sm);
+	dmr_reconfigure(sm);
 }
 
 // A talk target (typed, a contact, a call back): reconfigures the stack, which ends the reply window. On a channel
@@ -2337,21 +2351,7 @@ static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8
 	sm->manual_ts = ts;
 	sm->manual_ch = sm->view.channel_number;
 	sm->manual_vfo = sm->view.vfo;
-	if (sm->dmr_running) {
-		dmr_configure(sm);
-		sm->dmr_serial = dmr_call_view()->serial - 1u;	// publish the new target at the next tick
-	}
-	changed(sm);
-}
-
-// The stack follows a change of the channel's DMR settings (temporary color code, timeslot, hear all)
-static void dmr_reconfigure(radio_sm_t *sm)
-{
-	if (sm->dmr_running) {
-		dmr_configure(sm);
-		sm->dmr_serial = dmr_call_view()->serial - 1u;	// publish at the next tick
-	}
-	changed(sm);
+	dmr_reconfigure(sm);
 }
 
 // Digital monitor (the hear all latch: every talkgroup on the slot and color code) on or off, for this channel, and
@@ -4941,10 +4941,10 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 		sm->t3_hunt_ms = now_ms | 1u;
 	}
 	if (sm->t3_fb == 2 && t3m.state == T3_CAMPED && t3m.confirmed) {
-		// Found from the fallback channel: the trunked channel again (the engine tunes the radio)
+		// Found from the fallback channel: the trunked channel again, on the TSCC the engine found
 		channel_t ch;
 		if (codeplug_channel(sm->view.channel_number, &ch)) {
-			load_channel(sm, &ch);
+			load_trunked(sm, &ch);
 		}
 		sm->t3_fb = 0;
 		radio_t3v.fallback = 0;

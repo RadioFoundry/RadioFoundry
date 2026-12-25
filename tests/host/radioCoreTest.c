@@ -7567,6 +7567,12 @@ static void test_rx_off_band(void)
 	run(20);
 	CHECK(sm.view.tx_check == TXDENY_UNLOCKED);	// the frequency is the reason, before receive only
 	sm.view.ch.rx_only = false;
+	uint32_t rx_hz = sm.view.ch.rx_hz;
+	sm.view.ch.rx_hz = 0;		// no channel at all isn't one it can't tune
+	run(20);
+	CHECK(sm.view.tx_check == TXDENY_NO_FREQ);
+	sm.view.ch.rx_hz = rx_hz;
+	run(20);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_UNLOCKED && hw.tx_calls == tx0);
 	req(RREQ_PTT, 0);
@@ -7599,9 +7605,12 @@ static void test_rx_off_band(void)
 #if CONFIG_DMR
 	// DMR: from a DMR channel the call stack stops, so nothing decodes that channel's calls under this one's name
 	chans[3].mode = RADIO_MODE_DMR;
+	chans[3].color_code = 7;
 	req(RREQ_ZONE_POS, 3);
 	run(100);
-	CHECK(sm.dmr_running && sim.started && hw.rx_hz == 438500000);
+	CHECK(sm.dmr_running && sim.started && hw.rx_hz == 438500000 && sm.view.dmr.cc != 7);
+	bool rmo = sm.view.dmr.rmo;
+	chans[3].dmo = rmo;		// the other kind of channel than the last one
 	radio_req_t target = { RREQ_DMR_TARGET, 4321, 0 };
 	radio_sm_request(&sm, &target, now);
 	CHECK(sm.view.dmr.target_id == 4321);
@@ -7611,6 +7620,10 @@ static void test_rx_off_band(void)
 	CHECK(!sm.view.dmr.active && sm.board_mode == RADIO_MODE_FM && hw.rx_hz == 438500000);
 	CHECK(sm.view.data_deny == TXDENY_UNLOCKED);
 	CHECK(sm.view.dmr.target_id == 9 && sm.view.dmr.ts == 1);	// this channel's own, not the last one's
+	CHECK(sm.view.dmr.cc == 7 && sm.view.dmr.rmo == !rmo && !sm.view.dmr.target_manual);
+	radio_sm_request(&sm, &target, now);
+	req(RREQ_DMR_TS, 2);
+	CHECK(sm.view.dmr.target_id == 4321 && sm.view.dmr.target_manual && sm.view.dmr.ts == 2 && !sm.dmr_running);
 #if CONFIG_DMR_EMERGENCY
 	CHECK(dmr_emergency_start());	// nobody would hear it: failed at once, not shown as sent
 	run(50);
@@ -15244,7 +15257,8 @@ static void test_t3_many_control(void)
 // never taken for it. A system with no other control channel is a channel the radio can't tune to
 static void test_t3_off_band(void)
 {
-	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	t3_cp_zone(T3_OPT_PRIVATE, 3, 6, "Other");
+	chans[7].rx_hz = 300000000u;
 	for (uint8_t n = 0; n < 2; n++) {
 		uint8_t c[CODEPLUG_SYS_ENTRY_HDR + 11] = { 0, CODEPLUG_ENTRY_CHANNEL, CODEPLUG_GROUP_NONE, CODEPLUG_ENTRY_CONTROL, n + 1, 0 };
 		uint32_t rx = n == 0 ? 300000000u : T3_RX_HZ;
@@ -15257,13 +15271,22 @@ static void test_t3_off_band(void)
 	}
 	req(RREQ_ZONE, 2);
 	bool off = false;
-	for (unsigned ms = 0; ms < 5000u; ms += 20) {
+	for (unsigned ms = 0; ms < 2000u; ms += 20) {
 		run(20);
 		off = off || sm.view.rx_off_band;
 	}
 	CHECK(!off && radio_t3v.on && radio_t3v.state == T3_HUNT && hw.rx_hz == T3_RX_HZ && sm.dmr_running);
 	t3_site_run(600);
 	CHECK(radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ);
+	// Lost, then found again from the fallback channel: on the TSCC found, not on its record's frequency
+	run(20000);
+	CHECK(radio_t3v.fallback != 0);
+	while (radio_t3v.fallback != 2) {
+		run(20);
+	}
+	t3_site_run(600);
+	CHECK(radio_t3v.fallback == 0 && radio_t3v.state == T3_CAMPED && hw.rx_hz == T3_RX_HZ);
+	CHECK(sm.view.ch.rx_hz == T3_RX_HZ && !sm.view.rx_off_band && sm.view.tx_check == TXDENY_NONE);
 	kv_t3_clear();
 	t3_cp_done();
 }

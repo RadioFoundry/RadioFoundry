@@ -154,15 +154,15 @@ VFO during the watch copies into a VFO the other channel isn't on: the one last 
 dual.sel dual.at`, [debuglink.md 3.7](debuglink.md#37-get_view)); the view's `dual_busy` is `dual.busy`. `radio_get_vfo(index)` returns a VFO's settings while something else is tuned (a VFO pane). Built without `CONFIG_DUAL_WATCH`
 only the debug link's dual watch is left: two channels of the current zone, and PTT ends it as it ends any scan.
 
-A P25, NXDN or YSF channel (a stored one, or the VFO in that mode) can be either side. The scan's rules apply to it (2): it
-is one only where the board receives that mode at the channel's rate, never as a trunked channel, and a look there
+A P25, NXDN or YSF channel (a stored one, or the VFO in that mode) can be either side. The scan's rules apply to it (2):
+it is one only where the board receives that mode at the channel's rate, never as a trunked channel, and a look there
 starts its engine, probes a carrier for up to 700 ms and holds for a call that plays. The air interface runs one engine
-at a time, so with two air modes on the two sides (P25 and NXDN, say) each hop stops one engine and starts the other. The UI
-refuses a trunked channel (P25 or Tier III) at once, and a start from the Dual watch key or tile doesn't use one it
-remembers or finds itself: when the last B (or the last A, taken when the radio is on the last B) is trunked or can't be
-read, B is the next channel that can be watched. A mode the board can't receive is refused by the radio core, and
-the watch doesn't start. The panes name the mode and show no tone or bandwidth for it. They show the caller of a YSF
-call, not of a P25 or NXDN call.
+at a time, so with two air modes on the two sides (P25 and NXDN, say) each hop stops one engine and starts the other.
+The UI refuses a trunked channel (P25 or Tier III) and one outside the bands (6.2.2) at once, and a start from the Dual
+watch key or tile doesn't use one it remembers or finds itself: when the last B (or the last A, taken when the radio is
+on the last B) is trunked, outside the bands or can't be read, B is the next channel that can be watched. A mode the
+board can't receive is refused by the radio core, and the watch doesn't start. The panes name the mode and show no tone
+or bandwidth for it. They show the caller of a YSF call, not of a P25 or NXDN call.
 
 ### 2.2 A second receiver
 
