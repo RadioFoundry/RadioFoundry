@@ -66,9 +66,10 @@ the session selects the filter after the initial tune. Retunes keep it, and clos
 receive bandwidth. FM uses the channel bandwidth. DMR, NXDN and P25 Phase 2 keep 0x3048. The AF level (0x48 = 0xB2F8)
 stays the same.
 
-DMR sets the TX DC filter to 120 Hz (0x7E = 0xB027), as on the DM-32UV ([hardware-dm32.md](hardware-dm32.md) 8.2), not
-measured on a DM-36. A P25 or NXDN session sets it to 15 Hz (0xB03F), with which 10.2 was measured. The AF bias in DMR
-(DAC C) is the start-up level; `make BOARD=dm36 DM32_RF_B_DMR_DAC_C=0x728` tries the DM-32UV's.
+The TX DC filter is at 30 Hz (0x7E = 0xB037) in DMR, the DM-32UV's word
+([hardware-dm32.md](hardware-dm32.md) 8.2), and at 15 Hz (0xB03F) in every P25, NXDN and YSF session, with which 10.2
+was measured. 30 Hz is untested on a DM-36; 120 Hz lowered one handset's DMR modulation error against 15 Hz (user).
+The AF bias in DMR (DAC C) is the start-up level; `make BOARD=dm36 DM32_RF_B_DMR_DAC_C=0x728` tries the DM-32UV's.
 
 ## 9. Audio and power
 

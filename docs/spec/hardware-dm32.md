@@ -704,7 +704,7 @@ like an AGC/gain table).
 **Enter FM**: 30=0000, 13=037E, 47=6042, 7E=302E, 2B=C000, 43=3028, 07=0470, 07=21CE, 51=0000, 3F=0000,
 37=1F0F, 30=0000, 30=BFF1, 47=6042, 48=BBBF.
 
-**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B027, 2B=0700, 43=4048, 78=6968,
+**Enter DMR**: 47=0000, 30=0000, 30=0000, 13=037E, 47=0140, 48=BBB8, 7E=B037, 2B=0700, 43=4048, 78=6968,
 30=0000, 32=0244, 37=1F1F, 30=0000, 30=BFF1, 47=0140, 3F=0000, C7=0140, 47=0140. 48 bits 3:0 (the AF level into the
 modem) are 8 in DMR, not the 0xF of Enter FM (8.10); `make BOARD=dm32 DM32_DMR_AF_LEVEL=N` sets another level.
 
@@ -718,10 +718,47 @@ of 105:
 |---|---|---|---|---|---|---|---|
 | Runs | 85, 83; 80 with bit 7 set | 104, 105 | 104, 103 | 105, 105, 105 | 103, 105 | 104, 105 | 6 |
 
-Errors left between 30 and 480 Hz were single bits, mostly in a burst's first symbol. 120 Hz is the only cutoff with no
-bit error in any run. Bypassed, the modem's DC reached the modulator. These are set-up A's. Set-up B (8.10) takes the same
-7E=B027 in DMR, not measured there. A P25 or NXDN session sets 7E=B03F (15 Hz) on both set-ups: those modes send
-continuously, and their transmit path (8.11) was measured with it.
+Errors left between 30 and 480 Hz were single bits, mostly in a burst's first symbol. Bypassed, the modem's DC reached
+the modulator.
+
+The same word changes what the receiver hears right after one of our own bursts, as a repeater on one frequency does: its
+first outer symbols come out small and are read as inner ones. DM-32UV as the repeater on UHF, three encrypted calls a
+word, with another transmitter near the channel, so the words compare but the counts run high:
+
+| 0x7E | B03F (15 Hz) | B037 (30) | B02F (60) | B027 (120) |
+|---|---|---|---|---|
+| Voice frames lost, of about 600 | 2 | 3 | 20 | 42 |
+| Bit errors in the first voice frame | 131 | 227 | 481 | 490 |
+| Bit errors a call in the repeated copy | 95-103 | 54-73 | 90-93 | 113-161 |
+
+The same test at 15 and 30 Hz on a quiet channel, with a corrected receive level in the repeater, frames lost:
+
+| Signal | B03F (15 Hz) | B037 (30) |
+|---|---|---|
+| Strong, both slots | 1 of 2,466 | 5 of 2,466 |
+| Weak (-92 to -94 dBm), one slot | 26 of 1,188 | 23 of 1,188 |
+
+All of these repeater runs are from builds that also correct how the repeater's receiver settles after its own burst,
+and they hold only with that correction.
+
+Switched with each burst (7E=B027 before the switch to transmit, B03F before the switch to receive), the filter is no
+better than at 30 Hz throughout. DM-32UV as an encrypted repeater on one frequency, 24 strong calls a version on UHF and
+VHF, both slots:
+
+| | B03F / B027 with each burst | B037 (30 Hz) throughout |
+|---|---|---|
+| Voice frames lost, of 4,896 | 28 | 3 |
+| Bit errors, all | 3,629 | 2,587 |
+| Frames lost a weak call (-92 to -95 dBm), median | 30.5 | 24 |
+
+RadioFoundry takes 30 Hz in DMR on both set-ups: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about
+as few frames as at 15 Hz. All of these figures are set-up A's, on a DM-32UV. On set-up B (8.10) DMR transmit had less
+modulation error at 120 Hz than at 15 Hz on one DM-32UV and one DM-36 (user); 30 Hz is untested there, in transmit, in
+receive and as a repeater. A P25, NXDN or YSF session has 7E=B03F (15 Hz) on both set-ups, in transmit too: those modes
+send continuously, and their transmit path (8.11) was measured with it. 0x7E doesn't read back as written: bits 10:6 vary
+from read to read (B037 reads B7F7 or B337), so a session's end writes the DMR word again, not the one read before it.
+
+Any change to these registers needs the repeater runs in [dmr-bench.md](../testing/dmr-bench.md#5-hotspot-and-sfr).
 
 **AFC (set-up A).** RadioFoundry adds 73=4692 (bit 4: AFC off) to Enter FM before the 30=0000, 30=BFF1 restart, and
 73=4682 (AFC on, the power-on value) to Enter DMR. Air-band AM turns the AFC back on while it runs, as before. With the AFC on in FM receive, a carrier with CTCSS comes through
@@ -1245,27 +1282,27 @@ order. A continuous carrier (a BS outbound) decoded clean. The pull on the last 
   across both bands), but with the AFC on the AFC takes the offset back out within a call, and with the AFC off a
   carrier 1 kHz off pulls ±12.
 
-**P25 and NXDN receive, set-up B.** While a P25 or NXDN session is open the receiver takes these words over the DMR
+**P25 receive, set-up B.** While a P25 Phase 1 session is open the receiver takes these words over the DMR
 ones (`fd6818_set_air`), and the DMR ones return when it closes:
 
-| Register | DMR | P25, NXDN |
+| Register | DMR, NXDN, YSF, P25 Phase 2 | P25 Phase 1 |
 |---|---|---|
 | 0x43 (filter) | 0x3048 | 0x3028 |
 | 0x48 (AF level into the modem) | 0xB2FF | 0xB2F2 |
 | 0x13 (receive gain) | 0x03DF | 0x03FF |
 | 0x4F (squelch noise thresholds) | 0x2A28 | 0x3630 |
 | 0x73 (AFC) | 0x6681, on | 0x6691, off |
-| 0x7E (TX DC filter, 8.2) | 0xB027, 120 Hz | 0xB03F, 15 Hz |
 
 They were found on radios with the newer section (user). Scanning P25 for half an hour beside a radio with the classic
 section, one with these words decoded 38 calls to its 42 and 7074 voice frames to its 7209. Not checked on a
-RadioFoundry test radio. The 0x7E word is for transmit, and set-up A takes it too (8.2). A transmission keeps
+RadioFoundry test radio, and not measured in the other modes, which stay on the DMR words. A transmission keeps
 0x43 = 0x3048, and the session's word returns with receive.
 
 **Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
-and NXDN receive from, isn't measured. RadioFoundry takes it as flat: the inverse it applies on set-up A was measured
-there. `make BOARD=dm32 DM32_RF_B_COPY_EQ=1` applies that inverse to set-up B too, for comparing the two. One comparison
-on P25 voice (user, one radio, signal level not controlled): the flat copy did better on a weak signal.
+and NXDN receive from, isn't measured. RadioFoundry applies set-up A's inverse to it. `make BOARD=dm32 DM32_RF_B_COPY_EQ=0`
+takes it as flat, for comparing the two. One comparison on P25 voice (user, one radio, under a minute of voice for each
+setting and level, signal level not controlled) didn't settle it: the flat copy lost fewer frames on a weak signal and
+more on a strong one.
 
 | Signal | Clean frames, flat | Clean frames, inverse |
 |---|---:|---:|
