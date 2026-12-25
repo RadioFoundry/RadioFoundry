@@ -2011,16 +2011,34 @@ static void test_enter_leave(void)
 	CHECK(enters == 1 && leaves == 0);
 	sct_dmr_restarted(true, 3000);			// the chip back in the board's mode: entered again
 	CHECK(enters == 2 && leaves == 0);
+	// The chip boots again but the port refuses enter: nothing is sent and the mode fault is raised, yet DMR still
+	// counts as started. The next boot, with enter working, then starts DMR on the chip
+	sct_health_t h;
+
+	enter_ok = false;
+	nsent = 0;
+	sct_dmr_restarted(true, 4000);
+	sct_dmr_get_health(&h);
+	CHECK(nsent == 0 && h.fault == SCT_FAULT_MODE && h.faults == 1);
+	CHECK(enters == 3 && leaves == 0);		// the refused enter left nothing to leave
+	enter_ok = true;
+	sct_dmr_restarted(true, 5000);
+	CHECK(nsent > 0 && enters == 4);
+	sct_dmr_get_health(&h);
+	CHECK(h.fault == SCT_FAULT_MODE);		// stays until the chip answers the start
+	answer_start(10);
+	sct_dmr_get_health(&h);
+	CHECK(h.fault == SCT_FAULT_NONE);
 	m->stop();
-	CHECK(enters == 2 && leaves == 1);
+	CHECK(enters == 4 && leaves == 1);
 	m->stop();
 	CHECK(leaves == 1);				// nothing left to leave
 	CHECK(m->rec_begin());
-	CHECK(enters == 3 && leaves == 1);
+	CHECK(enters == 5 && leaves == 1);
 	m->rec_end();
 	CHECK(leaves == 2);
 	CHECK(m->play_begin());
-	CHECK(enters == 4);
+	CHECK(enters == 6);
 	memset(f, 0x11, sizeof(f));
 	m->play_frame(f);
 	m->play_end();
@@ -3614,6 +3632,26 @@ static void test_dmr_restart(void)
 	answer_start(2000);
 	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
 	CHECK(d != NULL && d[0] == 2);
+
+	// The port refuses enter at one restart: the next one still locks the slot
+	sct_dmr_port_t ep = port;
+
+	ep.enter = c_enter;
+	enter_ok = true;
+	sct_dmr_init(&ep);
+	CHECK(m->start(&rmo, on_event, NULL));
+	answer_start(10);
+	m->rx_lock_slot(2);
+	enter_ok = false;
+	nsent = 0;
+	sct_dmr_restarted(true, 2000);
+	CHECK(nsent == 0);
+	enter_ok = true;
+	sct_dmr_restarted(true, 3000);
+	answer_start(3000);
+	d = sent_field(nsent - 1, SCT_F_DMR_CALL_SLOT, NULL);
+	CHECK(d != NULL && d[0] == 2);
+	sct_dmr_init(&port);
 
 	// Stopped (FM): the boot ends the fault, no restart every 30 s
 	CHECK(m->start(&rmo, on_event, NULL));
