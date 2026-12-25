@@ -556,27 +556,27 @@ static struct {
 	aprs_cfg_t cfg;
 	uint32_t sent;
 } aprs_sim;
-// The codeplug's APRS record 1 and its comment (Settings > APRS > Comment): aprs:norecord takes the record away
-static char sim_aprs_comment[24];
-static bool sim_aprs_record;
-bool ui_svc_aprs_comment(char out[24])
+// The APRS engine's comment (Tools > APRS > Comment): aprs:busy makes the next write wait for another storage job
+static char sim_aprs_comment[CODEPLUG_APRS_COMMENT + 1];
+static bool sim_aprs_busy;
+void ui_svc_aprs_comment(char out[CODEPLUG_APRS_COMMENT + 1])
 {
 	memcpy(out, sim_aprs_comment, sizeof sim_aprs_comment);
-	return sim_aprs_record;
 }
 bool ui_svc_aprs_set_comment(const char *text)
 {
-	if (!sim_aprs_record)
+	if (sim_aprs_busy) {
+		sim_aprs_busy = false;
 		return false;
-	strncpy(sim_aprs_comment, text, sizeof sim_aprs_comment - 1);
-	sim_aprs_comment[sizeof sim_aprs_comment - 1] = '\0';
+	}
+	str_copy(sim_aprs_comment, sizeof sim_aprs_comment, text);
 	return true;
 }
 static void aprs_sim_reset(void)
 {
 	memset(&aprs_sim, 0, sizeof aprs_sim);
 	sim_aprs_comment[0] = '\0';
-	sim_aprs_record = true;
+	sim_aprs_busy = false;
 	aprs_sim.cfg.region = APRS_REGION_NA;
 	aprs_sim.cfg.ssid = 7;
 	aprs_sim.cfg.sym_table = '/';
@@ -4221,11 +4221,11 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
-	if (strcmp(t, "aprs") == 0 && arg != NULL) {	// aprs:off (not built), aprs:nocall, aprs:nopos, aprs:custom (a custom frequency set)
+	if (strcmp(t, "aprs") == 0 && arg != NULL) {	// aprs:off (not built), aprs:nocall, aprs:nopos, aprs:custom (a custom frequency set), aprs:busy (the next comment write waits)
 		aprs_sim.off = strcmp(arg, "off") == 0;
 		aprs_sim.no_call = strcmp(arg, "nocall") == 0;
-		if (strcmp(arg, "norecord") == 0)
-			sim_aprs_record = false;
+		if (strcmp(arg, "busy") == 0)
+			sim_aprs_busy = true;
 		aprs_sim.message = strcmp(arg, "message") == 0;
 		if (aprs_sim.message)
 			aprs_sim.message_ms = now_ms;

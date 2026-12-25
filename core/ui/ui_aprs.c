@@ -5,7 +5,7 @@
 // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
 // way out (radio / DMR / both), KISS on the host port, and the stations heard (receive builds). Where the position
 // comes from is the position service's (Settings > Location, ui_position.c). Stepping the frequency onto Custom
-// opens a frequency entry on that row. The rest (symbol, comment, digital
+// opens a frequency entry on that row; with the AX.25 backend also our comment and symbol. The rest (digital
 // destination, iGate, digipeater) is set with qdmr, the debug link or tools/rfoundry_debug.py (aprs.md 11).
 #include <string.h>
 #include "ui_nav.h"
@@ -21,8 +21,10 @@ WEAK bool ui_svc_aprs_view(aprs_view_t *v) { memset(v, 0, sizeof(*v)); return fa
 WEAK void ui_svc_aprs_cfg(aprs_cfg_t *c) { memset(c, 0, sizeof(*c)); }
 WEAK void ui_svc_aprs_set_cfg(const aprs_cfg_t *c) { (void)c; }
 WEAK bool ui_svc_aprs_send_now(void) { return false; }
-WEAK bool ui_svc_aprs_comment(char out[24]) { out[0] = '\0'; return false; }
+#if UI_APRS_COMMENT
+WEAK void ui_svc_aprs_comment(char out[CODEPLUG_APRS_COMMENT + 1]) { out[0] = '\0'; }
 WEAK bool ui_svc_aprs_set_comment(const char *text) { (void)text; return false; }
+#endif
 WEAK bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags)
 {
 	(void)to;
@@ -64,14 +66,15 @@ static const uint8_t rows[] = {
 #endif
 #if CONFIG_APRS_AFSK
 	AP_SSID,	// set once
-#endif
-#if CONFIG_APRS_AFSK && CONFIG_CHANNEL_EDIT
+#if UI_APRS_COMMENT
 	AP_COMMENT,	// after SSID, so the rows above keep their places
 #endif
-	AP_SYMBOL,	// last
+	AP_SYMBOL,	// last: only AX.25 positions carry these
+#endif
 };
 
-// Settings > APRS > Symbol: the symbols offered (APRS101 appendix 2, the primary table)
+#if CONFIG_APRS_AFSK
+// Tools > APRS > Symbol: the symbols OK steps through (APRS101 appendix 2, the primary table)
 static const struct {
 	char code;
 	tr_id_t name;
@@ -93,6 +96,7 @@ static uint16_t symbol_index(const aprs_cfg_t *c)
 			return i;
 	return N_SYMBOLS;
 }
+#endif
 #define N_ROWS	((uint16_t)(sizeof(rows) / sizeof(rows[0])))
 
 // Beacons go out on RF only: no DMR backend, or the setting says so
@@ -271,8 +275,11 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 		TRN(APRS_LABEL_INTERVAL, "Interval"),
 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
-		TRN(APRS_LABEL_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_COMMENT, "Comment"),
-		TRN(APRS_LABEL_SYMBOL, "Symbol") };
+		TRN(APRS_LABEL_MUTE, "Mute APRS audio"),
+#if CONFIG_APRS_AFSK
+		TRN(APRS_LABEL_COMMENT, "Comment"), TRN(APRS_LABEL_SYMBOL, "Symbol"),	// the last rows: only with AX.25
+#endif
+	};
 	aprs_view_t v;
 	aprs_cfg_t c;
 	bool built = ui_svc_aprs_view(&v);
@@ -343,13 +350,15 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 	case AP_VIA: sb_str(&b, tr(via_names[c.via < APRS_VIA_COUNT ? c.via : 0])); break;
 	case AP_KISS: sb_str(&b, c.kiss ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
 	case AP_MUTE: sb_str(&b, c.mute ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+#if UI_APRS_COMMENT
 	case AP_COMMENT: {
-		char cm[24];
-		if (!ui_svc_aprs_comment(cm))
-			it->flags |= UI_ITEM_DIM;	// no APRS record in the codeplug to hold it
+		char cm[CODEPLUG_APRS_COMMENT + 1];
+		ui_svc_aprs_comment(cm);
 		sb_str(&b, cm[0] != '\0' ? cm : TR(VALUE_NONE, "None"));
 		break;
 	}
+#endif
+#if CONFIG_APRS_AFSK
 	case AP_SYMBOL: {
 		uint16_t k = symbol_index(&c);
 		if (k < N_SYMBOLS) {
@@ -360,6 +369,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 		}
 		break;
 	}
+#endif
 	case AP_HEARD:
 		if (!CONFIG_APRS_RX) {
 			it->flags |= UI_ITEM_DIM;
@@ -371,14 +381,15 @@ static void aprs_item(uint16_t i, ui_item_t *it)
 	}
 }
 
-#if CONFIG_APRS_AFSK && CONFIG_CHANNEL_EDIT
-// Settings > APRS > Comment: typed as a name is, written to the codeplug's APRS record as a storage job
-static char comment_text[24];
-
+#if UI_APRS_COMMENT
+// Tools > APRS > Comment: typed as a name is; the engine takes it and a storage job writes it to the codeplug. With
+// another job running the entry opens again on the typed text, for another OK
 static void comment_kept(void)
 {
-	ui_toast(ui_svc_aprs_set_comment(comment_text) ? TR(APRS_TOAST_COMMENT_SAVED, "Comment saved") :
-		TR(APRS_TOAST_COMMENT_BUSY, "Busy: try again"));
+	if (!ui_svc_aprs_set_comment(ui_menus_text_kept())) {
+		ui_menus_comment_text(ui_menus_text_kept(), comment_kept);
+		ui_toast(TR(TOAST_CANT_SAVE_NOW, "Couldn't save now: try again"));
+	}
 }
 #endif
 
@@ -446,65 +457,28 @@ static void aprs_select(uint16_t i, bool hold)
 			ui_push(SCR_APRS_HEARD, 0);
 		}
 		return;
-	case AP_SYMBOL:
-		ui_push(SCR_APRS_SYMBOL, 0);
+#if CONFIG_APRS_AFSK
+	case AP_SYMBOL: {	// OK the next, hold the one before, wrapping; from one not offered, the first or the last
+		uint16_t k = symbol_index(&c);
+		k = k < N_SYMBOLS ? (uint16_t)((k + (hold ? N_SYMBOLS - 1u : 1u)) % N_SYMBOLS) : (hold ? N_SYMBOLS - 1u : 0);
+		c.sym_table = '/';
+		c.sym_code = symbols[k].code;
+		break;
+	}
+#endif
+#if UI_APRS_COMMENT
+	case AP_COMMENT: {
+		char cm[CODEPLUG_APRS_COMMENT + 1];
+		ui_svc_aprs_comment(cm);
+		ui_menus_comment_text(cm, comment_kept);
 		return;
-#if CONFIG_APRS_AFSK && CONFIG_CHANNEL_EDIT
-	case AP_COMMENT:
-		if (!ui_svc_aprs_comment(comment_text)) {
-			ui_toast(TR(APRS_TOAST_NO_RECORD, "No APRS record: add one with the CPS"));
-			return;
-		}
-		ui_menus_comment_text(comment_text, 23, comment_kept);
-		return;
+	}
 #endif
 	default: return;
 	}
 	ui_svc_aprs_set_cfg(&c);
 	ui_dirty();
 }
-
-// --- The symbol picker (Settings > APRS > Symbol): OK sends that symbol from the next position on ---
-static uint16_t sym_count(void) { return N_SYMBOLS; }
-
-static void sym_item(uint16_t i, ui_item_t *it)
-{
-	if (i >= N_SYMBOLS)
-		return;
-	str_copy(it->label, sizeof it->label, tr(symbols[i].name));
-	aprs_cfg_t c;
-	ui_svc_aprs_cfg(&c);
-	if (symbol_index(&c) == i)
-		str_copy(it->value, sizeof it->value, TR(APRS_VALUE_IN_USE, "In use"));
-}
-
-static void sym_enter(void)
-{
-	aprs_cfg_t c;
-	ui_svc_aprs_cfg(&c);
-	uint16_t k = symbol_index(&c);
-	ui_frame()->focus = k < N_SYMBOLS ? k : 0;
-}
-
-static void sym_select(uint16_t i, bool hold)
-{
-	(void)hold;
-	if (i >= N_SYMBOLS)
-		return;
-	aprs_cfg_t c;
-	ui_svc_aprs_cfg(&c);
-	c.sym_table = '/';
-	c.sym_code = symbols[i].code;
-	ui_svc_aprs_set_cfg(&c);
-	ui_pop();
-	ui_toast(tr(symbols[i].name));
-}
-
-const ui_scr_def_t ui_aprs_symbol_screen = {
-	.name = "aprs-symbol", .flags = SF_LIST | SF_FIELD, .prefix = TRN(APRS_LABEL_SYMBOL, "Symbol"),
-	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
-	.count = sym_count, .item = sym_item, .select = sym_select, .enter = sym_enter,
-};
 
 const ui_scr_def_t ui_aprs_screen = {
 	.name = "aprs", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRX(WORD_APRS, "APRS"),

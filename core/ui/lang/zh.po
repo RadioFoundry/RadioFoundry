@@ -1104,15 +1104,10 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "按信道"
 
-#: core/ui/ui_aprs.c
-msgctxt "APRS_TOAST_COMMENT_SAVED"
-msgid "Comment saved"
-msgstr "备注已保存"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_TOAST_COMMENT_BUSY"
-msgid "Busy: try again"
-msgstr "忙:请重试"
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "TOAST_CANT_SAVE_NOW"
+msgid "Couldn't save now: try again"
+msgstr "现在无法保存：请重试"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
@@ -1143,21 +1138,6 @@ msgstr "信标关"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "本机无法接收 APRS"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_TOAST_NO_RECORD"
-msgid "No APRS record: add one with the CPS"
-msgstr "无APRS记录:请用CPS添加"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_VALUE_IN_USE"
-msgid "In use"
-msgstr "使用中"
-
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
-msgid "OK choose  Back cancel"
-msgstr "OK 选  返回取消"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
@@ -2398,11 +2378,6 @@ msgstr "无区域"
 msgctxt "TRUNK_WHY_SYSTEM_NOT_SET_UP"
 msgid "System not set up"
 msgstr "系统未设置"
-
-#: core/ui/ui_menus.c
-msgctxt "TOAST_CANT_SAVE_NOW"
-msgid "Couldn't save now: try again"
-msgstr "现在无法保存：请重试"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_ADD_CHANNEL"
@@ -6424,7 +6399,7 @@ msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* 更多  返回"
 
-#: core/ui/ui_svc_storage.c
+#: core/ui/ui_svc_aprs.c core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"
 msgid "Couldn't write the codeplug: not saved"
 msgstr "电台频率写入失败：未保存"

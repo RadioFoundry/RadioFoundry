@@ -1427,15 +1427,20 @@ static const flow_t flows[] = {
 	{ "A SSID: the next one", "ok 6 8 up up up", "ok ok", "aprs_ssid=9 shows=9", 2, false },
 	{ "A SSID: long OK steps back", "ok 6 8 up up up", "long:ok", "aprs_ssid=6", 1, false },
 	{ "A SSID wraps 15 to 0", "ok 6 8 up up up ok ok ok ok ok ok ok ok", "ok", "aprs_ssid=0", 1, false },
-	// Comment (Settings > APRS, above Symbol): typed as a name, written to the codeplug's APRS record
+	// Comment (Tools > APRS, above Symbol): typed as a name; the engine takes it, no toast. With another storage job
+	// running the entry opens again on the typed text, for another OK
 	{ "A comment row", "ok 6 8", "up up", "focus=Comment shows=None", 2, false },
-	{ "A comment typed", "ok 6 8 up up", "ok 8 2 long:1 ok", "aprs_comment=TA1 toast=Comment_saved screen=aprs", 5, false },
-	{ "A comment without an APRS record", "aprs:norecord ok 6 8 up up", "ok", "toast=No_APRS_record screen=aprs", 1, false },
-	// Symbol (the last row): the picker opens on the symbol in use (a person on foot by default), OK sends another
+	{ "A comment typed", "ok 6 8 up up", "ok 4 4 3 3 ok", "aprs_comment=HE toast=none screen=aprs shows=HE", 6, false },
+	{ "A comment opens on the one in use", "ok 6 8 up up ok 4 4 3 3 ok", "ok", "screen=text shows=HE", 1, false },
+	{ "A comment while another job runs", "ok 6 8 up up ok 4 4 3 3 aprs:busy", "ok",
+	  "toast=Couldn't_save_now screen=text shows=HE", 1, false },
+	{ "A comment kept on the next try", "ok 6 8 up up ok 4 4 3 3 aprs:busy ok", "ok", "aprs_comment=HE screen=aprs", 1,
+	  false },
+	// Symbol (the last row): OK the next symbol, a long OK the one before, wrapping; a person on foot by default
 	{ "A symbol row", "ok 6 8", "up", "focus=Symbol shows=Person", 1, false },
-	{ "A symbol picker opens on the one in use", "ok 6 8 up", "ok", "screen=aprs-symbol focus=Person shows=In_use", 1, false },
-	{ "A symbol picked", "ok 6 8 up ok", "down ok", "screen=aprs aprs_symbol=/> toast=Car shows=Car", 2, false },
-	{ "A symbol: Back keeps it", "ok 6 8 up ok", "down back", "screen=aprs aprs_symbol=/[", 2, false },
+	{ "A symbol: the next one", "ok 6 8 up", "ok", "aprs_symbol=/> shows=Car", 1, false },
+	{ "A symbol: long OK steps back and wraps", "ok 6 8 up", "long:ok", "focus=Symbol shows=Weather_station", 1, false },
+	{ "A symbol wraps to the first", "ok 6 8 up long:ok", "ok", "aprs_symbol=/[ shows=Person", 1, false },
 	{ "A stations heard", "", "ok 6 8 up up up up up ok", "screen=aprs-heard count=2", 9, false },
 	{ "A station message survives a newer packet", "ok 6 8 up up up up up ok ok aprs:reorder", "ok",
 	  "screen=compose shows=Q4WABC-15", 1, false },

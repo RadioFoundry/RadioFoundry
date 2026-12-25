@@ -1102,15 +1102,10 @@ msgctxt "APRS_VALUE_AS_CHANNEL"
 msgid "As channel"
 msgstr "Selon canal"
 
-#: core/ui/ui_aprs.c
-msgctxt "APRS_TOAST_COMMENT_SAVED"
-msgid "Comment saved"
-msgstr "Commentaire enregistré"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_TOAST_COMMENT_BUSY"
-msgid "Busy: try again"
-msgstr "Occupé : réessayez"
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "TOAST_CANT_SAVE_NOW"
+msgid "Couldn't save now: try again"
+msgstr "Erreur de sauvegarde"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SENDING_POSITION"
@@ -1141,21 +1136,6 @@ msgstr "Balises désactivées"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "Pas de RX APRS"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_TOAST_NO_RECORD"
-msgid "No APRS record: add one with the CPS"
-msgstr "Pas de fiche APRS : ajoutez-la au CPS"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_VALUE_IN_USE"
-msgid "In use"
-msgstr "Utilisé"
-
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
-msgid "OK choose  Back cancel"
-msgstr "OK choix  Ret annule"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"
@@ -2396,11 +2376,6 @@ msgstr "Aucune zone"
 msgctxt "TRUNK_WHY_SYSTEM_NOT_SET_UP"
 msgid "System not set up"
 msgstr "Système non configuré"
-
-#: core/ui/ui_menus.c
-msgctxt "TOAST_CANT_SAVE_NOW"
-msgid "Couldn't save now: try again"
-msgstr "Erreur de sauvegarde"
 
 #: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_ADD_CHANNEL"
@@ -6422,7 +6397,7 @@ msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* plus  Retour"
 
-#: core/ui/ui_svc_storage.c
+#: core/ui/ui_svc_aprs.c core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"
 msgid "Couldn't write the codeplug: not saved"
 msgstr "Erreur écrit codeplug"

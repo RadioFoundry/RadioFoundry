@@ -8,17 +8,21 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "aprs/aprs.h"
+#if CONFIG_APRS_AFSK
+#include "codeplug/codeplug.h"
+#endif
 
 // False when APRS isn't in this build
 bool ui_svc_aprs_view(aprs_view_t *v);
 void ui_svc_aprs_cfg(aprs_cfg_t *c);
 void ui_svc_aprs_set_cfg(const aprs_cfg_t *c);
-// The comment our positions carry, from the codeplug's APRS configuration 1 (aprs.md 4.1): false when the codeplug has
-// no such record (the CPS makes one; the radio can't make a new one)
-bool ui_svc_aprs_comment(char out[24]);
-// Write it there, as a storage job (the APRS engine takes it when the codeplug changes): false while another write
-// runs, or without the record
+#if CONFIG_APRS_AFSK
+// The comment our positions carry (aprs_comment)
+void ui_svc_aprs_comment(char out[CODEPLUG_APRS_COMMENT + 1]);
+// A new one, in use at once and written to the codeplug's APRS record 1 by a storage job (which makes the record when
+// there is none, and says when the write failed); false, nothing changed, while another job runs
 bool ui_svc_aprs_set_comment(const char *text);
+#endif
 bool ui_svc_aprs_send_now(void);
 bool ui_svc_aprs_send_message(const char *to, const char *text, uint8_t flags);
 uint8_t ui_svc_aprs_msg_count(void);

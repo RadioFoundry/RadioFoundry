@@ -23,12 +23,12 @@ void ui_svc_aprs_cfg(aprs_cfg_t *c)
 	aprs_get_cfg(c);
 }
 
-// The path, the SSID and the frequency also live in the codeplug's APRS record (aprs.md 11): written there by the
-// housekeeping task
+// The path, the SSID, the frequency and the comment also live in the codeplug's APRS record (aprs.md 11): written
+// there by the housekeeping task. ctx non-NULL: a comment typed on the page, whose failed write is said
 static void codeplug_job(void *ctx)
 {
-	(void)ctx;
-	(void)aprs_to_codeplug();
+	if (!aprs_to_codeplug() && ctx != NULL)
+		ui_svc_save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 }
 
 void ui_svc_aprs_set_cfg(const aprs_cfg_t *c)
@@ -42,32 +42,20 @@ void ui_svc_aprs_set_cfg(const aprs_cfg_t *c)
 }
 
 #if CONFIG_APRS_AFSK
-static char comment_buf[CODEPLUG_APRS_COMMENT + 1];
-
-bool ui_svc_aprs_comment(char out[24])
+void ui_svc_aprs_comment(char out[CODEPLUG_APRS_COMMENT + 1])
 {
-	codeplug_aprs_t cp;
-	out[0] = '\0';
-	if (!codeplug_aprs(1, &cp))
-		return false;
-	memcpy(out, cp.comment, sizeof cp.comment);
-	return true;
-}
-
-static void comment_job(void *ctx)
-{
-	(void)ctx;
-	(void)codeplug_set_aprs_comment(1, comment_buf);
+	aprs_comment(out);
 }
 
 bool ui_svc_aprs_set_comment(const char *text)
 {
-	codeplug_aprs_t cp;
-	if (!codeplug_aprs(1, &cp) || storage_job_busy())
-		return false;
-	strncpy(comment_buf, text, CODEPLUG_APRS_COMMENT);
-	comment_buf[CODEPLUG_APRS_COMMENT] = '\0';
-	return storage_job_post(comment_job, NULL);
+	if (storage_job_busy())
+		return false;	// before the engine takes it: a running job may be aprs_to_codeplug, holding it
+	aprs_set_comment(text, true);
+	if (storage_job_post(codeplug_job, (void *)1))
+		return true;
+	aprs_set_comment(text, false);	// the record's own comes back with the next look at the codeplug
+	return false;
 }
 #endif
 

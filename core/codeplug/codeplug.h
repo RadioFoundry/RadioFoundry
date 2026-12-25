@@ -197,15 +197,10 @@ typedef struct {
 } codeplug_aprs_t;
 // Configuration n (1..CODEPLUG_APRS_CONFIGS); false when empty, unknown or no open-firmware codeplug
 bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out);
-// Rewrite configuration n's two path entries ("WIDE1-1", "" for none), the rest of the record kept; false when the
-// record is empty or unknown (a new record isn't made: its other fields' encodings aren't all known)
-bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2);
-// Rewrite configuration n's SSID (0-15), the same way
-bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid);
-// Rewrite configuration n's frequency, the same way
-bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz);
-// Rewrite configuration n's comment (up to CODEPLUG_APRS_COMMENT characters, "" for none), the same way
-bool codeplug_set_aprs_comment(uint8_t n, const char *text);
+// Write configuration n: its SSID, path, comment and frequency (0: the record's kept) from a, the other bytes kept;
+// written once, and only when one of them differs. A codeplug without the record gets a new one (named "APRS", a's
+// symbol, the rest zeros) when a has a comment. False when the write failed, or there is no record and no comment
+bool codeplug_set_aprs(uint8_t n, const codeplug_aprs_t *a);
 #endif
 
 // Re-read everything after the image was written underneath (the CPS); bumps the serial

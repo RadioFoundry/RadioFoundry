@@ -20,6 +20,7 @@
 #include "aprs/afsk.h"
 #include "radio/tx_limit.h"
 #include "codeplug/codeplug_kv.h"	// the settings area fakes
+#include "storage/storage.h"
 #include "fuzz.h"
 #include "ui/ui_svc_aprs.h"
 #include "ui/ui_svc.h"
@@ -57,6 +58,8 @@ static struct {
 
 static uint32_t now;
 uint32_t hal_millis(void) { return now; }	// ui_svc_aprs.c
+static unsigned save_fails;			// ... and what it tells the UI of a failed codeplug write
+void ui_svc_save_failed(tr_id_t why) { (void)why; save_fails++; }
 
 static ui_event_t last_ev;
 static int n_ev;
@@ -319,54 +322,68 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 	return true;
 }
 void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { memcpy(out, cp_name, sizeof(cp_name)); }
+static bool cp_none;			// no record 1: codeplug_set_aprs makes one with a comment
+static char cp_comment[CODEPLUG_APRS_COMMENT + 1];
+static char cp_symbol[2];		// the symbol a new record started with
+static bool cp_fail;			// the next record write fails
 bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
 {
 	memset(out, 0, sizeof(*out));
-	if (n != 1) {
+	if (n != 1 || cp_none) {
 		return false;
 	}
-	strcpy(out->comment, "RadioFoundry test");
+	strcpy(out->comment, cp_comment);
 	strcpy(out->path[0], cp_path[0]);
 	strcpy(out->path[1], cp_path[1]);
 	out->ssid = cp_ssid;
 	out->tx_hz = cp_hz;
 	return true;
 }
-bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
-{
-	if (n != 1) {
-		return false;
-	}
-	strcpy(cp_path[0], path1);
-	strcpy(cp_path[1], path2);
-	cp_serial++;
-	return true;
-}
 static unsigned cp_ssid_writes;
-bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
-{
-	if (n != 1 || ssid > 15) {
-		return false;
-	}
-	cp_ssid = ssid;
-	cp_ssid_writes++;
-	cp_serial++;
-	return true;
-}
-bool codeplug_set_aprs_comment(uint8_t n, const char *text) { (void)n; (void)text; return false; }
 static unsigned cp_hz_writes;
+static unsigned cp_comment_writes;
 static void (*cp_hz_hook)(void);	// once, after a frequency write: what another task does meanwhile
-bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
+bool codeplug_set_aprs(uint8_t n, const codeplug_aprs_t *a)
 {
-	if (n != 1) {
+	if (n != 1 || a->ssid > 15 || (cp_none && a->comment[0] == '\0')) {
 		return false;
 	}
-	cp_hz = hz;
-	cp_hz_writes++;
-	cp_serial++;
-	void (*hook)(void) = cp_hz_hook;
-	cp_hz_hook = NULL;
+	if (cp_fail) {
+		cp_fail = false;
+		return false;
+	}
+	bool change = cp_none, hz = a->tx_hz != 0 && a->tx_hz != cp_hz;
+	if (cp_none) {
+		cp_none = false;
+		cp_symbol[0] = a->sym_table;
+		cp_symbol[1] = a->sym_code;
+	}
+	if (strcmp(cp_path[0], a->path[0]) != 0 || strcmp(cp_path[1], a->path[1]) != 0) {
+		strcpy(cp_path[0], a->path[0]);
+		strcpy(cp_path[1], a->path[1]);
+		change = true;
+	}
+	if (cp_ssid != a->ssid) {
+		cp_ssid = a->ssid;
+		cp_ssid_writes++;
+		change = true;
+	}
+	if (strcmp(cp_comment, a->comment) != 0) {
+		strcpy(cp_comment, a->comment);
+		cp_comment_writes++;
+		change = true;
+	}
+	if (hz) {
+		cp_hz = a->tx_hz;
+		cp_hz_writes++;
+		change = true;
+	}
+	if (change) {
+		cp_serial++;
+	}
+	void (*hook)(void) = hz ? cp_hz_hook : NULL;
 	if (hook != NULL) {
+		cp_hz_hook = NULL;
 		hook();
 	}
 	return true;
@@ -445,6 +462,11 @@ static void reset(void)
 	cp_hz = 0;
 	cp_hz_writes = 0;
 	cp_hz_hook = NULL;
+	cp_none = false;
+	strcpy(cp_comment, "RadioFoundry test");
+	cp_comment_writes = 0;
+	cp_symbol[0] = cp_symbol[1] = 0;
+	cp_fail = false;
 	settings_init();
 	radio_sm_init(&sm, now);
 	aprs_set_test_call("");
@@ -1892,6 +1914,123 @@ static void test_codeplug_path(void)
 	CHECK(c.path == APRS_PATH_WIDE1);
 }
 
+// A beacon's course and speed, moving: a weather station's symbol leaves them out (receivers read them as the wind)
+static bool beacon_has(char sym, const char *ext)
+{
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.sym_table = '/';
+	c.sym_code = sym;
+	c.compressed = false;
+	aprs_set_cfg(&c, now);
+	nframes = 0;
+	CHECK(aprs_send_now());
+	CHECK(wait_start(hw.starts + 1, 8000));
+	wait_idle();
+	char want[12];
+	snprintf(want, sizeof(want), "%c%s", sym, ext);
+	bool seen = false;
+	for (int i = 0; i < nframes; i++) {
+		seen = seen || strstr(frames[i], want) != NULL;
+	}
+	run(3000);
+	return seen;
+}
+
+static void test_weather_symbol(void)
+{
+	reset();
+	aprs_set_test_call("Q1TST");
+	aprs_cfg_t c;
+	aprs_get_cfg(&c);
+	c.kiss = true;
+	c.tx_on = true;
+	aprs_set_cfg(&c, now);
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n";
+	aprs_host_feed((const uint8_t *)rmc, strlen(rmc), now);
+	run(100);
+	CHECK(beacon_has('>', "084/022"));
+	CHECK(!beacon_has('_', "084/") && beacon_has('_', ""));
+}
+
+static void busy_job(void *ctx) { (void)ctx; }
+
+// The comment is the engine's (aprs.md 10): in use at once, written to the record by the storage job, which makes the
+// record when the codeplug has none. Until the job has written it the record's old one isn't taken back
+static void test_codeplug_comment(void)
+{
+	char t[CODEPLUG_APRS_COMMENT + 1];
+	reset();
+	strcpy(cp_name, "Q1TST");
+	run(200);
+	aprs_comment(t);
+	CHECK(strcmp(t, "RadioFoundry test") == 0);
+	aprs_set_comment("On the hill", true);		// typed; the job is posted
+	cp_serial++;					// the codeplug changes meanwhile (another edit)
+	run(200);
+	aprs_comment(t);
+	CHECK(strcmp(t, "On the hill") == 0);		// not taken back
+	uint32_t ser = cp_serial;
+	CHECK(aprs_to_codeplug() && strcmp(cp_comment, "On the hill") == 0 && cp_serial == ser + 1u);
+	CHECK(cp_ssid_writes == 0 && cp_hz_writes == 1u);	// the record had no frequency: the one in use went in too
+	run(200);
+	aprs_comment(t);
+	CHECK(strcmp(t, "On the hill") == 0);
+	CHECK(aprs_to_codeplug() && cp_comment_writes == 1u);	// nothing differs: no write
+	// Cut to the field
+	aprs_set_comment("12345678901234567890123456789", true);
+	aprs_comment(t);
+	CHECK(strlen(t) == CODEPLUG_APRS_COMMENT);
+	CHECK(aprs_to_codeplug() && strcmp(cp_comment, t) == 0);
+	// The job couldn't be posted: unheld, the record's comes back at the next look
+	aprs_set_comment("Not posted", true);
+	aprs_set_comment("Not posted", false);
+	cp_serial++;
+	run(200);
+	aprs_comment(t);
+	CHECK(strcmp(t, cp_comment) == 0);
+	// The write fails: the record's comes back too
+	aprs_set_comment("Lost", true);
+	cp_fail = true;
+	CHECK(!aprs_to_codeplug());
+	run(200);
+	aprs_comment(t);
+	CHECK(strcmp(t, cp_comment) == 0);
+	// No record: a comment makes one, with the symbol in use; without a comment none is made
+	cp_none = true;
+	cp_serial++;
+	run(200);
+	aprs_comment(t);
+	CHECK(t[0] == '\0');
+	ser = cp_serial;
+	CHECK(aprs_to_codeplug() && cp_none && cp_serial == ser);
+	aprs_set_comment("New record", true);
+	CHECK(aprs_to_codeplug() && !cp_none && strcmp(cp_comment, "New record") == 0);
+	CHECK(cp_symbol[0] == '/' && cp_symbol[1] == '[' && cp_ssid == APRS_SSID_DEFAULT && cp_hz == 144390000u);
+	CHECK(strcmp(cp_path[0], "WIDE1-1") == 0 && strcmp(cp_path[1], "WIDE2-1") == 0);
+	run(200);
+	aprs_comment(t);
+	CHECK(strcmp(t, "New record") == 0);
+	// From the page (ui_svc_aprs_set_comment): a storage job writes it, quietly; a failed write is said
+	save_fails = 0;
+	CHECK(ui_svc_aprs_set_comment("From the page"));
+	storage_job_poll();
+	CHECK(strcmp(cp_comment, "From the page") == 0 && save_fails == 0);
+	cp_fail = true;
+	CHECK(ui_svc_aprs_set_comment("Fails"));
+	storage_job_poll();
+	CHECK(save_fails == 1u && strcmp(cp_comment, "From the page") == 0);
+	run(200);
+	aprs_comment(t);
+	CHECK(strcmp(t, "From the page") == 0);
+	// Another job running: refused, the comment unchanged
+	CHECK(storage_job_post(busy_job, NULL));
+	CHECK(!ui_svc_aprs_set_comment("Busy"));
+	aprs_comment(t);
+	CHECK(strcmp(t, "From the page") == 0);
+	storage_job_poll();
+}
+
 // The SSID too: a CPS write of a new SSID is taken (it used to stay at the settings' 7), a change on the radio stays
 // and goes into the codeplug, and a later CPS change wins again
 static void test_codeplug_ssid(void)
@@ -1924,9 +2063,9 @@ static void test_codeplug_ssid(void)
 	aprs_get_view(&v);
 	CHECK(c.ssid == 5 && strcmp(v.call, "Q1TST-5") == 0);
 	// ... and the storage job writes it into the codeplug, leaving the path (unchanged) unwritten. The record had no
-	// frequency: the one in use goes in with it
+	// frequency: the one in use goes in with it, in the same write
 	uint32_t ser = cp_serial;
-	CHECK(aprs_to_codeplug() && cp_ssid == 5 && cp_ssid_writes == 1u && cp_hz == 144390000u && cp_serial == ser + 2u);
+	CHECK(aprs_to_codeplug() && cp_ssid == 5 && cp_ssid_writes == 1u && cp_hz == 144390000u && cp_serial == ser + 1u);
 	run(200);
 	aprs_get_cfg(&c);
 	settings_read(&st);
@@ -2750,6 +2889,8 @@ int main(void)
 	test_dmr_dst();
 	test_codeplug_path();
 	test_codeplug_ssid();
+	test_codeplug_comment();
+	test_weather_symbol();
 	test_codeplug_ssid_first_zero();
 	test_codeplug_freq();
 	test_codeplug_freq_first_take();
