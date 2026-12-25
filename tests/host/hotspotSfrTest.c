@@ -1067,6 +1067,53 @@ static void test_clear_call_delay(void)
 	sim.start_wait = 0;
 }
 
+// A header copy is dropped only for the same call's header, and that one goes out
+static void test_header_kept(void)
+{
+	hotspot_sfr_view_t v;
+
+	// The start fails with the first header in the modem, the copies already dropped
+	for (int done = 0; done < 2; done++) {
+		sfr_on();
+		sim.start_wait = 4;
+		for (int h = 0; h < 3; h++) {
+			rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+			if (h == 2) {
+				CHECK(sim.tx_begins == 1 && sim.air_count == 0);
+				sim.start_wait = 0;
+				sim.tx_active = false;
+				sim.q_count = 0;
+				sim_event(done ? DMR_EV_TX_DONE : DMR_EV_TX_REJECTED, 0);
+			}
+			rx_then_wait();
+		}
+		for (int k = 0; k < 12; k++) {
+			rx_voice((uint8_t)(k % 6), (uint8_t)(0x10 * (k / 6) + k), LC1, 1);
+			rx_then_wait();
+		}
+		rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+		slots(8);
+		CHECK(sim.air[0].kind == DMR_BURST_VOICE_LC_HEADER && memcmp(sim.air[0].payload, LC1, 9) == 0);
+		CHECK(air_count_kind(DMR_BURST_VOICE_LC_HEADER, 0) == 1 && air_count_kind(DMR_BURST_VOICE, 0) == 12);
+		hotspot_sfr_get_view(&v);
+		CHECK(v.stats.rx_repeated == 14 && v.stats.rx_duplicate == 2);
+		slots(100);
+	}
+
+	// The first caller's terminator missed, a second caller's headers behind the first one's
+	sfr_on();
+	sim.start_wait = 4;
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC2, 1, DMR_SYNC_TS1);
+	rx_then_wait();
+	sim.start_wait = 0;
+	slots(8);
+	CHECK(air_count_kind(DMR_BURST_VOICE_LC_HEADER, 0) == 2);
+	CHECK(memcmp(sim.air[0].payload, LC1, 9) == 0 && memcmp(sim.air[1].payload, LC2, 9) == 0);
+	slots(100);
+}
+
 // The task late in the hang time, and the modem out of bursts: it ends the transmission. The repeater keys again for the
 // rest of the hang, and the next call is repeated
 static void test_late_in_the_hang(void)
@@ -1118,6 +1165,7 @@ int main(void)
 	test_beacon();
 	test_held_call();
 	test_clear_call_delay();
+	test_header_kept();
 	test_late_in_the_hang();
 	printf("# " SUITE ": %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

@@ -71,9 +71,9 @@ typedef struct {
 	// word everywhere and fd6818_noise
 	const fd6818_rx_band_t *rx_band;
 	uint8_t rx_band_n;
-	// Receive in a P25 or NXDN session (fd6818_set_air): 0x43 for P25 Phase 1 (C4FM) and for the others, 0 = bw_dmr,
-	// and the words that replace the DMR table's while it lasts (FD6818_AIR_WORDS at most, not 0x30 or 0x43)
-	uint16_t bw_c4fm, bw_air;
+	// Receive in a P25 or NXDN session (fd6818_set_air): 0x43 for P25 Phase 1 (C4FM), 0 = bw_dmr, and the words that
+	// replace the DMR table's while the session lasts (FD6818_AIR_WORDS at most, not 0x30 or 0x43)
+	uint16_t bw_c4fm;
 	const fd6818_regval_t *air;
 	uint8_t air_n;
 	uint16_t dc_air;			// 0x7E in every such session, FD6818_DC_30HZ after it; 0 = the DMR table's stays

@@ -372,7 +372,7 @@ uint16_t fd6818_dmr_bw(const fd6818_t *dev)
 	const fd6818_variant_t *v = dev->variant;
 	uint16_t bw = 0;
 #if CONFIG_AIR
-	bw = dev->air == FD6818_AIR_C4FM ? v->bw_c4fm : dev->air == FD6818_AIR_OTHER ? v->bw_air : 0u;
+	bw = dev->air == FD6818_AIR_C4FM ? v->bw_c4fm : 0u;
 #endif
 	return bw != 0u ? bw : v->bw_dmr;
 }

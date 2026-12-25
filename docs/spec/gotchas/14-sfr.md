@@ -71,7 +71,7 @@ those are placeholders, and a burst heard next queued behind them went out 210 m
 90 ms. Rule: a burst heard while placeholders wait takes the oldest one's place (`tx_fill`). A caller's header run is
 identical copies: the own-echo rule (same kind and payload within 250 ms) dropped 6 of the bench's 8 headers. Rule:
 in an open inbound call, voice headers and terminators are never echo-checked (the SFR glue never did). A header copy
-heard while a header waits to go on air isn't repeated: the HR_C7000's first burst goes out 150 ms after the header, and
+heard while the same one waits to go on air isn't repeated: the HR_C7000's first burst goes out 150 ms after the header, and
 with all three headers queued the whole call ran 150 ms behind the caller, not 90 (measured).
 
 **14.11 HR_C7000 SFR (on the SDR bench).** Four things, each lost the call or part of it:

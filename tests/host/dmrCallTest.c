@@ -3879,6 +3879,8 @@ static void privacy_xor(uint8_t v[27], uint8_t index, bool tx, void *ctx)
 		v[i] ^= (uint8_t)(0x10 + index);
 }
 
+static void check_burst_f(uint32_t want);
+
 static void test_privacy_hook(void)
 {
 	dmr_call_config_t c = base_cfg();
@@ -3906,6 +3908,7 @@ static void test_privacy_hook(void)
 	CHECK(sim.air[0].payload[0] == 0 && sim.air[0].payload[1] == 0x10 && sim.air[0].payload[2] == DMR_SVC_PRIVACY);
 	CHECK(sim.air[3].kind == DMR_BURST_VOICE && sim.air[3].payload[9] == (2 ^ 0x10));
 	CHECK(privacy_calls > 0);
+	check_burst_f(0);	// no late-entry key: a receiver would take the call for one with a PI header
 }
 
 // A call's superframes with the EMB PI bit set on the bursts in pi_mask (bit i: burst i), the embedded LC on F

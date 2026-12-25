@@ -832,7 +832,9 @@ static void privacyCase(const char *what, bool privacy, bool hang, const char *t
 			b = (v != NULL) ? voice((uint8_t)(v - VOICE), (uint8_t)n) :
 				data((c == 'H') ? DMR_TYPE_VOICE_LC_HEADER : (c == 'P') ? DMR_TYPE_PI_HEADER : (c == 'C') ? DMR_TYPE_CSBK :
 				     DMR_TYPE_TERMINATOR_LC, (c == 'P' || c == 'C') ? NULL : lc);
-			CHECK(sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now) == SFR_RX_REPEATED, "%s: burst %u", what, (unsigned)n);
+			sfrRxResult_t res = sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, now);
+
+			CHECK((res == SFR_RX_REPEATED) || ((res == SFR_RX_COPY) && (c == 'H')), "%s: burst %u", what, (unsigned)n);
 		}
 		switch (sfrEngineOutboundSlot(&e, now + 30, &out))
 		{

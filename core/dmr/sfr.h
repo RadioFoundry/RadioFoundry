@@ -173,6 +173,7 @@ typedef enum
 	SFR_RX_REPEATED = 0,		// queued for the outbound slot
 	SFR_RX_IGNORED,				// not for the repeater: other color code, the outbound / a repeater's sync, idle
 	SFR_RX_DUPLICATE,			// a voice burst already queued
+	SFR_RX_COPY,				// a header of the call not sent: the one before it does (it still goes to a host)
 	SFR_RX_TOT,					// the inbound call is longer than the TOT: not repeated until it's over
 	SFR_RX_FULL
 } sfrRxResult_t;
@@ -213,7 +214,7 @@ typedef struct
 	bool        rfPiHold;		// an encrypted call's voice header heard, its PI header not yet: nothing sent until then
 	bool        rfHeld;			// the call was held so
 	bool        rfClean;		// set by the glue: heard as well while the repeater sends (no rfPiHold)
-	bool        rfHdrWaits;		// set by the glue: a voice LC header taken before isn't on air yet
+	bool        rfHdrWaits;		// set by the glue: a copy of the burst taken before isn't on air yet
 	uint8_t     rfTail;			// bursts of the calls before it still in the queue: sent first
 	bool        noDataHold;		// set by the glue: data calls repeated as they're heard, 90 ms later (no rfHold)
 
@@ -236,6 +237,7 @@ typedef struct
 
 void          sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg);
 sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, uint8_t sync, uint32_t nowMs);
+void          sfrEngineRfFirst(sfrEngine_t *e, const sfrBurst_t *b);// b before what is queued of the call heard last
 void          sfrEngineRfLc(sfrEngine_t *e, const uint8_t *lc);
 uint8_t       sfrEngineNetBurst(sfrEngine_t *e, const sfrBurst_t *b, const uint8_t *lc, uint32_t nowMs);
 void          sfrEngineNetAbort(sfrEngine_t *e);

@@ -383,7 +383,7 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	{
 		if (header)
 		{
-			return SFR_RX_REPEATED;// one header goes out: the others would only add to the delay
+			return SFR_RX_COPY;// one header goes out: the others would only add to the delay
 		}
 		e->rfPiHold = false;// the PI header, or the voice of a call that has none or whose PI header wasn't read
 	}
@@ -392,7 +392,7 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	// all of the call
 	if (header && !newCall && !holdStart && e->rfHdrWaits)
 	{
-		return SFR_RX_REPEATED;
+		return SFR_RX_COPY;
 	}
 
 	if (!queuePush(e, b))
@@ -409,6 +409,20 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 	}
 
 	return SFR_RX_REPEATED;
+}
+
+void sfrEngineRfFirst(sfrEngine_t *e, const sfrBurst_t *b)
+{
+	// Not for a call that is over, nor before bursts of an earlier one
+	if ((!e->rfCall && (e->count == 0)) || (e->rfTail != 0) || (e->count >= SFR_QUEUE_SIZE))
+	{
+		return;
+	}
+
+	e->head = (e->head + SFR_QUEUE_SIZE - 1) % SFR_QUEUE_SIZE;
+	e->count++;
+	memcpy(queueAt(e, 0), b, sizeof(sfrBurst_t));
+	queueAt(e, 0)->flags |= e->rfHeld ? SFR_BURST_FLAG_LATE : 0;
 }
 
 // The inbound call's LC from its embedded signaling (late entry: no header heard)

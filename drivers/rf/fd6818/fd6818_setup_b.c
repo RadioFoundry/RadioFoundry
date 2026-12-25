@@ -88,7 +88,7 @@ static bool band_words(uint32_t freq_10hz, uint16_t *r1a, uint16_t *r40)
 	return true;
 }
 
-// P25 and NXDN receive. The DMR filter split an off-frequency P25 call into several, so C4FM takes the 25 kHz FM one
+// P25 Phase 1 receive (the board asks for these words there only). The DMR filter split an off-frequency P25 call into several, so C4FM takes the 25 kHz FM one
 // (hardware-dm36.md 8.5). With dmr_table_6943 the discriminator came out too hot and with the AFC pulling at it:
 // a lower AF level into the modem, full receive gain, the squelch's noise thresholds up and the AFC off
 // (hardware-dm32.md 8.10)
@@ -116,7 +116,7 @@ _Static_assert(sizeof(air_6943) / sizeof(air_6943[0]) <= FD6818_AIR_WORDS, "more
 
 const fd6818_variant_t fd6818_variant_b = { SETUP_B(fm_table, dmr_table) };
 const fd6818_variant_t fd6818_variant_b_dmr6943 = {
-	SETUP_B(fm_table, dmr_table_6943), .bw_c4fm = BW_WIDE, .bw_air = BW_WIDE, .air = air_6943, .air_n = TBL_N(air_6943),
+	SETUP_B(fm_table, dmr_table_6943), .bw_c4fm = BW_WIDE, .air = air_6943, .air_n = TBL_N(air_6943),
 	.dc_air = FD6818_DC_15HZ,
 };
 const fd6818_variant_t fd6818_variant_b_dmr_b2f8 = {

@@ -47,7 +47,7 @@ typedef struct {
 	uint32_t rx_ignored_slot;	// of those, reported on the outbound slot
 	uint32_t rx_ignored_cc;		// of those, with another color code than the inbound one
 	uint32_t rx_bad_crc;		// data bursts whose checksum failed
-	uint32_t rx_duplicate, rx_tot, rx_full;
+	uint32_t rx_duplicate, rx_tot, rx_full;	// rx_duplicate: voice already queued, headers not needed
 	uint32_t rx_echo;		// our own bursts heard back
 	uint32_t rx_late_held;		// a voice A outside a call, waiting for its B
 	uint32_t rx_lc_rebuilt;		// headers / terminators heard while keyed, rebuilt from the call's LC

@@ -883,7 +883,7 @@ static void test_air_words(void)
 	CHECK(fd6818_dmr_bw(&dev) == 0x3028);
 	// Another kind, a retune and a burst's switches keep them; the saved words stay the DMR table's
 	fd6818_set_air(&dev, FD6818_AIR_OTHER);
-	CHECK(fd6818_dmr_bw(&dev) == 0x3028);
+	CHECK(fd6818_dmr_bw(&dev) == 0x3048);
 	fd6818_set_freq(&dev, 438500000u);
 	fd6818_set_state(&dev, FD6818_STATE_RX);
 	fd6818_dmr_burst(&dev, true, fd6818_dmr_bw(&dev));
