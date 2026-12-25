@@ -27,6 +27,9 @@
 #if CONFIG_YSF
 #include "ysf/ysf_codeplug.h"
 #endif
+#if CONFIG_DSTAR
+#include "dstar/dstar_codeplug.h"
+#endif
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -59,7 +62,14 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
 #define UI_FEAT_SPEAKER_SELECT	(1u << 24)	// a speaker besides the radio's own (speaker_out_available): its Sound row
 #define UI_FEAT_YSF		(1u << 25)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
+#define UI_FEAT_DSTAR		(1u << 26)	// D-STAR on this board (CONFIG_DSTAR, radio_dstar_fits): the same
 uint32_t ui_svc_features(void);
+#if CONFIG_DSTAR
+// D-STAR's text, which the radio view does not carry (radio_dstar.h): the transmission heard, and what PTT sends.
+// Fetched where it is drawn, once per draw; the view's heard_gen and tx_gen move when either changes
+void ui_svc_dstar_heard(radio_dstar_heard_t *out);
+void ui_svc_dstar_sends(radio_dstar_sends_t *out);
+#endif
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
 uint32_t ui_svc_feat_voice(void);
@@ -95,7 +105,7 @@ bool ui_svc_mode(uint8_t mode);			// radio_mode_t: the VFO's mode (a channel's g
 static inline const char *ui_mode_name(uint8_t mode)
 {
 	return mode == RADIO_MODE_DMR ? "DMR" : mode == RADIO_MODE_P25 ? "P25" : mode == RADIO_MODE_NXDN ? "NXDN" :
-	       mode == RADIO_MODE_YSF ? "YSF" : "FM";
+	       mode == RADIO_MODE_YSF ? "YSF" : CONFIG_DSTAR && mode == RADIO_MODE_DSTAR ? "DV" : "FM";
 }
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
@@ -129,9 +139,9 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// A P25, NXDN or YSF channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
-// ysf-codeplug.md 2)
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
+// A P25, NXDN, YSF or D-STAR channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
+// ysf-codeplug.md 2, dstar-codeplug.md 2)
 typedef union {
 #if CONFIG_P25
 	p25_conv_t p25;
@@ -142,10 +152,13 @@ typedef union {
 #if CONFIG_YSF
 	ysf_chan_t ysf;
 #endif
+#if CONFIG_DSTAR
+	dstar_chan_t dstar;
+#endif
 } ui_air_conv_t;
-// ui_svc_write_channel for a P25, NXDN or YSF channel (ch's kind, or a plain one in that mode) with conv as its block: the
-// channel editor's NAC, RAN and rate. A plain channel takes its talk target and talkaround from the radio's settings
-// as it does without conv
+// ui_svc_write_channel for a P25, NXDN, YSF or D-STAR channel (ch's kind, or a plain one in that mode) with conv as its
+// block: the channel editor's NAC, RAN and rate, D-STAR's routing. A plain channel takes its talk target and talkaround
+// from the radio's settings as it does without conv
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv);
 #endif
 #if CONFIG_CONTACT_EDIT
@@ -192,8 +205,8 @@ typedef struct {
 	int16_t rssi_dbm;
 	uint32_t src, dst;
 	char src_name[24];
-	bool ysf;		// src_name is a YSF callsign
-	uint8_t ysf_sub;	// ... what the call is (RADIO_YSF_SUB_*)
+	bool ysf;		// src_name is a callsign (YSF, D-STAR)
+	uint8_t ysf_sub;	// ... what a YSF call is (RADIO_YSF_SUB_*; 0 for D-STAR)
 	bool gps_range;
 	uint32_t gps_dist_m;
 	uint16_t gps_bearing;
@@ -584,9 +597,21 @@ typedef struct {
 // The owner's two boot screen lines from the codeplug (storage-cps); empty strings when there are none
 void ui_svc_boot_text(char line1[17], char line2[17]);
 // The codeplug's name fields (Settings > My radio): the radio name (8 characters; APRS takes its first word as the
-// callsign) and the two boot screen lines (16 each). Set is a storage job: false while another one is pending
-enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_COUNT };	// YSF_CALL: CONFIG_YSF
-void ui_svc_name_get(uint8_t which, char out[17]);
+// callsign) and the two boot screen lines (16 each). Set is a storage job: false while another one is pending.
+// D-STAR's station (CONFIG_DSTAR; the codeplug's D-STAR record, dstar-codeplug.md 3): MY (8), its suffix (4) and the
+// message (20), each without its trailing spaces
+enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL,	// YSF_CALL: CONFIG_YSF
+#if CONFIG_DSTAR
+	UI_NAME_DSTAR_MY, UI_NAME_DSTAR_SUFFIX, UI_NAME_DSTAR_MSG,
+#endif
+	UI_NAME_COUNT };
+// The longest of them: out holds UI_NAME_TEXT_MAX + 1
+#if CONFIG_DSTAR
+#define UI_NAME_TEXT_MAX	DSTAR_MSG_LEN
+#else
+#define UI_NAME_TEXT_MAX	CODEPLUG_NAME_LEN
+#endif
+void ui_svc_name_get(uint8_t which, char out[UI_NAME_TEXT_MAX + 1]);
 bool ui_svc_name_set(uint8_t which, const char *text);
 
 // Queue an event for the UI (copies it). False when the queue is full (the event is dropped)

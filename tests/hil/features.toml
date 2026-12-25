@@ -126,6 +126,14 @@ source = ["core/ysf", "core/air", "core/fec", "core/mbe", "core/imbe", "core/rad
           "core/radio/radio_air.h", "core/radio/radio_air_mem.c", "core/radio/radio_air_voice.c",
           "core/debuglink/debuglink_view_ysf.c"]
 
+[feature.dstar]
+switch = "DSTAR"
+spec = "docs/spec/dstar.md"
+source = ["core/dstar", "core/air", "core/fec", "core/mbe", "core/imbe", "core/radio/radio_dstar.c",
+          "core/radio/radio_dstar_ur.c", "core/radio/radio_dstar.h", "core/radio/radio_air.h",
+          "core/radio/radio_air_mem.c", "core/radio/radio_air_voice.c", "core/debuglink/debuglink_view_dstar.c"]
+manual = ["A D-STAR radio of another make hears our transmission (callsign, message and voice) and we hear its, simplex and through a repeater; a gateway answers the echo test and the link, unlink and information commands"]
+
 [feature.mbe2400]
 spec = "docs/spec/mbe-2400.md"
 source = ["core/mbe", "core/fec/golay.c", "core/fec/golay.h"]

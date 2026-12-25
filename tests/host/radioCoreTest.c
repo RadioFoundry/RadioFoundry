@@ -244,7 +244,7 @@ static void v_decode(const uint8_t *bits, int16_t *pcm)
 }
 static uint32_t v_options(void) { return VOCODER_OPT_NOISE_REDUCTION | VOCODER_OPT_TONE_FRAMES | VOCODER_OPT_AGC; }
 static void v_set_options(uint32_t opts) { (void)opts; }
-#if CONFIG_P25 || defined(HAL_VOCODER_LEND_BYTES)
+#if CONFIG_P25 || CONFIG_DSTAR || defined(HAL_VOCODER_LEND_BYTES)
 static bool lend_refuse;		// a vocoder with nothing to lend
 static uint32_t lends;
 #endif
@@ -263,8 +263,8 @@ static void *v_lend(size_t *len)
 #else
 // P25 runs in its own memory, which NXDN shares
 #define LENDS	0u
-#if CONFIG_YSF
-// ... and YSF's VW borrows the codec's
+#if CONFIG_YSF || CONFIG_DSTAR
+// ... and YSF's VW and D-STAR's voice borrow the codec's
 static uint64_t lend_mem[HAL_VOCODER_LEND_MIN / 8];
 static void *v_lend(size_t *len)
 {
@@ -779,8 +779,23 @@ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
 }
 uint8_t codeplug_kv_serial(void) { return kv_serial; }
 // The tag layer's writes (codeplug_tag.c): none in these tests
-bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len) { (void)key; (void)value; (void)len; return false; }
-bool codeplug_kv_remove(uint16_t key) { (void)key; return false; }
+// (nothing is stored; the last write asked for is kept for the tests that look at it)
+static uint16_t kv_asked_key, kv_asked_len;
+static uint8_t kv_asked;	// 1 set, 2 remove
+bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
+{
+	(void)value;
+	kv_asked = 1;
+	kv_asked_key = key;
+	kv_asked_len = len;
+	return false;
+}
+bool codeplug_kv_remove(uint16_t key)
+{
+	kv_asked = 2;
+	kv_asked_key = key;
+	return false;
+}
 // The walk: c->at the next single key to try, up to CODEPLUG_KEY_TX_DENY_TONE, then the Tier III keys in order
 void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
 {
@@ -2833,7 +2848,10 @@ static void test_vfo_dmr(void)
 #if !CONFIG_YSF
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_YSF, 0xFF, 0 }, 3) == DL_ST_UNAVAILABLE);
 #endif
-	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_YSF + 1, 0xFF, 0 }, 3) == DL_ST_BAD_ARG);
+#if !CONFIG_DSTAR
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_DSTAR, 0xFF, 0 }, 3) == DL_ST_UNAVAILABLE);
+#endif
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_DSTAR + 1, 0xFF, 0 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 16, 0 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 0xFF, 3 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 0xFF }, 2) == DL_ST_BAD_ARG);
@@ -5025,6 +5043,15 @@ void radio_req_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
 {
 	if (radio_ysf_wx_arm(cmd, arg, text))
 		req(RREQ_YSF_WX, 0);
+}
+#endif
+#if CONFIG_DSTAR
+// As radio_task.c posts it
+void radio_req_dstar_ur(uint8_t mode, const char *ref)
+{
+	uint64_t bits = radio_dstar_ur_pack(mode, ref);
+
+	req2(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)(bits & 0xFFFFFFu) << 8), (uint32_t)(bits >> 24));
 }
 #endif
 // Not under test here: debuglink_view_radio.c, linked for the volume operation, refers to them
@@ -13272,6 +13299,606 @@ static void test_ysf_vw_modem_pcm(void)
 #endif
 #endif	// CONFIG_YSF
 
+#if CONFIG_DSTAR
+// ---- D-STAR in the radio core (docs/spec/dstar.md 5): the far radio is a D-STAR engine on the other fake provider.
+// The station is the codeplug's D-STAR record and a stored channel's routing its tag, both through the real codec
+// (core/dstar/dstar_codeplug.c) over the fake settings area ----
+#include "dstar/dstar_engine.h"
+#include "dstar/dstar_codeplug.h"
+#include "imbe/imbeVoice.h"
+
+static dstar_engine_t dfar;
+static bool dfar_running, dfar_tx;
+static struct {
+	int starts, ends, voice;
+	dstar_call_t call;
+} dfar_heard;
+
+static void df_start(const dstar_call_t *c, void *ctx) { (void)ctx; dfar_heard.starts++; dfar_heard.call = *c; }
+static void df_update(const dstar_call_t *c, void *ctx) { (void)ctx; dfar_heard.call = *c; }
+static void df_voice(const uint8_t v[DSTAR_VOICE_BYTES], void *ctx) { (void)v; (void)ctx; dfar_heard.voice++; }
+static void df_end(void *ctx) { (void)ctx; dfar_heard.ends++; }
+static bool df_tx(uint8_t v[DSTAR_VOICE_BYTES], void *ctx)
+{
+	(void)ctx;
+	memcpy(v, dstar_voice_silence, DSTAR_VOICE_BYTES);
+	return true;
+}
+static const dstar_engine_hooks_t dfar_hooks = { df_start, df_update, df_voice, df_end, df_tx };
+
+static void dfar_step(void)
+{
+	if (dfar_tx && dstar_engine_tx_state(&dfar) == AIR_TX_DONE) {
+		dstar_engine_tx_clear(&dfar);
+		dfar_tx = false;
+	}
+}
+
+static void dfar_begin(uint8_t flag1, const char *my, const char *msg)
+{
+	dstar_engine_cfg_t c;
+
+	memset(&c, 0, sizeof c);
+	dstar_header_set(&c.tx, flag1, "DIRECT", "DIRECT", "CQCQCQ", my, "FAR");
+	if (msg != NULL) {
+		dstar_msg_set(c.msg, msg);
+		c.has_msg = true;
+	}
+	if (dfar_running)
+		dstar_engine_end(&dfar);
+	memset(&dfar_heard, 0, sizeof dfar_heard);
+	dfar_tx = false;
+	dfar_running = dstar_engine_begin(&dfar, &fake_air1, &c, &dfar_hooks, NULL);
+	CHECK(dfar_running);
+}
+
+static void dfar_stop(void)
+{
+	if (dfar_running) {
+		dstar_engine_end(&dfar);
+		dfar_running = dfar_tx = false;
+	}
+}
+
+// The codeplug's D-STAR record (NULL my: none stored)
+static void dstar_station(const char *my, const char *suffix, const char *msg)
+{
+	dstar_station_t st;
+	uint8_t rec[DSTAR_CP_STATION_LEN];
+
+	dstar_field_set(st.my, sizeof st.my, my);
+	dstar_field_set(st.suffix, sizeof st.suffix, suffix);
+	dstar_msg_set(st.msg, msg);
+	dstar_station_encode(&st, rec);
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_DSTAR), rec, my != NULL ? sizeof rec : 0);
+}
+
+// Channel n as a stored D-STAR channel: the safe base record and a live tag with its routing
+static void dstar_chan_add(uint16_t n, const char *name, uint32_t hz, const char *ur, const char *rpt1, const char *rpt2,
+			   uint8_t flags)
+{
+	dstar_chan_t dc;
+	uint8_t tag[CODEPLUG_TAG_HDR + DSTAR_CP_CHAN_LEN];
+	uint16_t check;
+
+	add(n, name, hz, RADIO_MODE_DMR, true, 2);
+	check = codeplug_name_check(chans[n].name);
+	dstar_field_set(dc.ur, sizeof dc.ur, ur);
+	dstar_field_set(dc.rpt1, sizeof dc.rpt1, rpt1);
+	dstar_field_set(dc.rpt2, sizeof dc.rpt2, rpt2);
+	dc.flags = flags;
+	tag[0] = CODEPLUG_KIND_DSTAR;
+	tag[1] = CODEPLUG_SYSTEM_NONE;
+	tag[2] = (uint8_t)check;
+	tag[3] = (uint8_t)(check >> 8);
+	tag[4] = CODEPLUG_TAG_TX;
+	dstar_chan_encode(&dc, &tag[CODEPLUG_TAG_HDR]);
+	kv_t3_set((uint16_t)(CODEPLUG_KEY_CH_TAG + n - 1), tag, sizeof tag);
+}
+
+// The text the view announces, fetched as its readers do
+static const radio_dstar_heard_t *dheard(void)
+{
+	static radio_dstar_heard_t h;
+
+	radio_dstar_heard(&h);
+	return &h;
+}
+
+static const radio_dstar_sends_t *dsends(void)
+{
+	static radio_dstar_sends_t x;
+
+	radio_dstar_sends(&x);
+	return &x;
+}
+
+static bool dfield(const char *f, const char *want)
+{
+	char w[DSTAR_CALL_LEN];
+
+	dstar_field_set(w, sizeof w, want);
+	return memcmp(f, w, DSTAR_CALL_LEN) == 0;
+}
+
+// One transmission of ours, heard by the far radio
+static void dstar_over(uint32_t ms)
+{
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	run(ms);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 300 && (sm.view.state == RS_TX || hw.keyed); i++)
+		run(10);
+	run(100);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
+}
+
+static void test_dstar(void)
+{
+	const radio_dstar_view_t *v = &sm.view.dstar;
+	radio_dstar_stats_t st;
+	imbe_voice_stats_t vs;
+	int keyed0, ends0;
+
+	setup_codeplug();
+	kv_t3_clear();
+	// 3: a simplex channel left blank; 4: through a repeater, its module typed with one space and the flag left off
+	dstar_chan_add(3, "DV simplex", 446100000, "", "", "", 0);
+	dstar_chan_add(4, "DV rptr", 446200000, "CQCQCQ", "Q1RP B", "Q1RP G", 0);
+	zones[0].channels[zones[0].count++] = 4;
+	air_nofit = false;
+	lend_refuse = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	aud.feed = true;	// the audio blocks run: the voice path decodes and encodes
+	radio_dstar_reset_stats();
+	imbeVoiceResetStats();
+
+	// No D-STAR record in the codeplug: the channel runs and hears, PTT is refused and nothing keys. The radio name
+	// is not sent in its place
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.kind == CODEPLUG_KIND_DSTAR && sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running());
+	CHECK((v->flags & (RADIO_DSTAR_ON | RADIO_DSTAR_NO_CALL | RADIO_DSTAR_NO_VOICE)) ==
+	      (RADIO_DSTAR_ON | RADIO_DSTAR_NO_CALL));
+	CHECK(dsends()->my[0] == '\0' && strcmp(dsends()->ur, "CQCQCQ") == 0 && strcmp(dsends()->rpt1, "DIRECT") == 0 &&
+	      strcmp(dsends()->rpt2, "DIRECT") == 0 && !v->tx_repeater && v->ur_mode == RDSTAR_UR_CHANNEL);
+	keyed0 = hw.tx_calls;
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_CALLSIGN && hw.tx_calls == keyed0);
+	req(RREQ_PTT, 0);
+	run(100);
+	// The record written (a key: no codeplug reload): taken at once
+	dstar_station("n0call", "HT", "RadioFoundry");
+	run(100);
+	CHECK((v->flags & RADIO_DSTAR_NO_CALL) == 0 && strcmp(dsends()->my, "N0CALL") == 0 && strcmp(dsends()->suffix, "HT") == 0);
+
+	// A transmission heard: shown, played through the voice path, and kept as the last one heard
+	dfar_begin(0, "W1FAR", "Hello from far");
+	CHECK(dstar_engine_tx_prepare(&dfar) && dstar_engine_tx_go(&dfar));
+	dfar_tx = true;
+	run(1500);
+	CHECK(sm.view.state == RS_RX && hw.led[LED_GREEN]);
+	CHECK((v->flags & (RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HEARD | RADIO_DSTAR_LATE)) ==
+	      (RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HEARD));
+	CHECK(strcmp(dheard()->my, "W1FAR") == 0 && strcmp(dheard()->suffix, "FAR") == 0 && strcmp(dheard()->ur, "CQCQCQ") == 0 &&
+	      strcmp(dheard()->rpt1, "DIRECT") == 0 && !v->repeater && !v->own);
+	CHECK(strcmp(dheard()->msg, "Hello from far") == 0);
+	dstar_engine_tx_stop(&dfar);
+	run(600);
+	CHECK(!dfar_tx && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
+	CHECK((v->flags & (RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_HEARD)) == RADIO_DSTAR_HEARD &&
+	      strcmp(dheard()->my, "W1FAR") == 0);
+	radio_dstar_stats(&st);
+	imbeVoiceGetStats(&vs);
+	CHECK(st.air.rx_calls == 1 && st.headers == 1 && st.headers_bad == 0 && st.ends == 1 && st.losts == 0 &&
+	      st.gaps == 0 && st.frames >= 50 && st.polarity == 1);
+	CHECK(vs.rx_calls == 1 && vs.rx_in == st.frames && vs.rx_overflows == 0 && vs.rx_frames + vs.rx_concealed >= 40);
+	printf("# D-STAR receive: %u frames, voice path in %u played %u concealed %u underruns %u\n", (unsigned)st.frames,
+	       (unsigned)vs.rx_in, (unsigned)vs.rx_frames, (unsigned)vs.rx_concealed, (unsigned)vs.rx_underruns);
+
+	// A data transmission (flag 1): shown, not played
+	dfar_begin(DSTAR_FLAG1_DATA, "W1DAT", NULL);
+	CHECK(dstar_engine_tx_prepare(&dfar) && dstar_engine_tx_go(&dfar));
+	dfar_tx = true;
+	run(1000);
+	CHECK((v->flags & (RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_DATA)) == (RADIO_DSTAR_RX | RADIO_DSTAR_DATA));
+	CHECK(strcmp(dheard()->my, "W1DAT") == 0 && !hw.led[LED_GREEN]);
+	dstar_engine_tx_stop(&dfar);
+	run(600);
+
+	// PTT: our header as the far radio decodes it, voice frames, the message, the end
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(1500);
+	CHECK(dfar_heard.starts == 1 && dfar_heard.ends == 1 && dfar_heard.voice >= 50);
+	CHECK(dfar_heard.call.has_header && !dfar_heard.call.from_slow && dfield(dfar_heard.call.h.my, "N0CALL") &&
+	      memcmp(dfar_heard.call.h.suffix, "HT  ", 4) == 0 && dfield(dfar_heard.call.h.ur, "CQCQCQ") &&
+	      dfield(dfar_heard.call.h.rpt1, "DIRECT") && dfield(dfar_heard.call.h.rpt2, "DIRECT") &&
+	      dfar_heard.call.h.flag[0] == 0);
+	CHECK(dfar_heard.call.has_msg && memcmp(dfar_heard.call.msg, "RadioFoundry        ", DSTAR_MSG_LEN) == 0);
+	radio_dstar_stats(&st);
+	imbeVoiceGetStats(&vs);
+	CHECK(st.air.tx_calls == 1 && st.air.tx_failed == 0 && vs.tx_encoded >= 50);
+	printf("# D-STAR transmit: far heard %d frames; filler %u, encoded %u, skipped %u, taken %u, dropped %u\n",
+	       dfar_heard.voice, (unsigned)st.air.tx_filler, (unsigned)vs.tx_encoded, (unsigned)(vs.tx_skipped + vs.tx_trimmed),
+	       (unsigned)vs.tx_frames, (unsigned)vs.tx_dropped);
+	// The preamble and the header build no backlog: the voice made while they went out is skipped, so what the
+	// encoder made and the engine did not take at the release is a few frames, not a quarter of a second
+	CHECK(vs.tx_dropped == 0 && vs.tx_trimmed >= 4 &&
+	      vs.tx_encoded - vs.tx_skipped - vs.tx_trimmed - vs.tx_frames <= 4 &&
+	      st.air.tx_filler <= 1);
+
+	// Reply: UR is the last caller for now, shown as a change for now; BACK on Home drops it
+	radio_req_dstar_ur(RDSTAR_UR_REPLY, NULL);
+	CHECK(strcmp(dsends()->ur, "W1DAT") == 0 && v->ur_mode == RDSTAR_UR_REPLY && sm.view.temporary);
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(600);
+	CHECK(dfield(dfar_heard.call.h.ur, "W1DAT") && v->ur_mode == RDSTAR_UR_REPLY);	// stays for the next one
+	// Dropped in the middle of a transmission: that one's header is what went out, the next one's is the channel's
+	dfar_begin(0, "W1FAR", NULL);
+	req(RREQ_PTT, 1);
+	run(300);
+	radio_req_dstar_ur(RDSTAR_UR_CHANNEL, NULL);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 300 && (sm.view.state == RS_TX || hw.keyed); i++)
+		run(10);
+	run(100);
+	CHECK(dfield(dfar_heard.call.h.ur, "W1DAT"));
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(400);
+	CHECK(dfield(dfar_heard.call.h.ur, "CQCQCQ"));
+	radio_req_dstar_ur(RDSTAR_UR_REPLY, NULL);
+	radio_req_clear_temporary();
+	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
+	// A UR for now chosen while a gateway command is on the air: the command went out and is not sent again
+	radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+	dfar_begin(0, "W1FAR", NULL);
+	req(RREQ_PTT, 1);
+	run(300);
+	radio_req_dstar_ur(RDSTAR_UR_REPLY, NULL);
+	req(RREQ_PTT, 0);
+	for (int i = 0; i < 300 && (sm.view.state == RS_TX || hw.keyed); i++)
+		run(10);
+	run(100);
+	CHECK(memcmp(dfar_heard.call.h.ur, "       E", DSTAR_CALL_LEN) == 0);
+	CHECK(strcmp(dsends()->ur, "W1DAT") == 0 && v->ur_mode == RDSTAR_UR_REPLY && sm.view.temporary);
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(400);
+	CHECK(dfield(dfar_heard.call.h.ur, "W1DAT"));
+	radio_req_clear_temporary();
+	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
+
+	// The repeater channel: the module letter moves to the eighth place and naming a repeater sets the flag
+	req(RREQ_ZONE_POS, 3);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running() && v->tx_repeater);
+	CHECK(strcmp(dsends()->rpt1, "Q1RP   B") == 0 && strcmp(dsends()->rpt2, "Q1RP   G") == 0);
+	// Link a reflector, typed short: one transmission with the command, then the channel's UR again
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "ref1c");
+	CHECK(strcmp(dsends()->ur, "REF001CL") == 0 && v->ur_mode == RDSTAR_UR_LINK && sm.view.temporary);
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(400);
+	CHECK(dfield(dfar_heard.call.h.ur, "REF001CL") && dfield(dfar_heard.call.h.rpt1, "Q1RP   B") &&
+	      dfield(dfar_heard.call.h.rpt2, "Q1RP   G") && dfar_heard.call.h.flag[0] == DSTAR_FLAG1_REPEATER);
+	run(100);
+	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
+	// Typed at full length with a space before the module, and with the closing L
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "REF030 C");
+	CHECK(strcmp(dsends()->ur, "REF030CL") == 0);
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "XRF757AL");
+	CHECK(strcmp(dsends()->ur, "XRF757AL") == 0);
+	// A short one with a space and its L; a repeater typed whole, spaces and L (the L is the eighth character's, not
+	// a module); and without the L, where the last letter is the module
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "REF1 CL");
+	CHECK(strcmp(dsends()->ur, "REF001CL") == 0);
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "Q1RP  CL");
+	CHECK(strcmp(dsends()->ur, "Q1RP  CL") == 0);
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "q1rp c");
+	CHECK(strcmp(dsends()->ur, "Q1RP  CL") == 0);
+	// The radio core's own entry takes the space too (the request strips it first)
+	CHECK(radio_dstar_ur(RDSTAR_UR_LINK, "REF1 CL") && strcmp(dsends()->ur, "REF001CL") == 0);
+	// Back to the channel's own: nothing is for now any more
+	radio_req_dstar_ur(RDSTAR_UR_CHANNEL, NULL);
+	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !sm.view.temporary);
+	// The gateway's one-letter commands sit in the eighth place
+	radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+	CHECK(memcmp(dsends()->ur, "       E", 9) == 0);
+	radio_req_dstar_ur(RDSTAR_UR_UNLINK, NULL);
+	CHECK(memcmp(dsends()->ur, "       U", 9) == 0);
+	radio_req_dstar_ur(RDSTAR_UR_INFO, NULL);
+	CHECK(memcmp(dsends()->ur, "       I", 9) == 0);
+	// Not a reflector and a module: refused, UR as it was
+	radio_req_dstar_ur(RDSTAR_UR_LINK, "1234567");
+	CHECK(memcmp(dsends()->ur, "       I", 9) == 0);
+	// The page's question before it announces a link: the same answers as the requests above
+	CHECK(radio_dstar_link_ok("ref1c") && radio_dstar_link_ok("REF030 C") && radio_dstar_link_ok("XRF757AL"));
+	CHECK(radio_dstar_link_ok("Q1RP  CL") && radio_dstar_link_ok("q1rp c"));
+	CHECK(!radio_dstar_link_ok("1234567") && !radio_dstar_link_ok("REF030") && !radio_dstar_link_ok(""));
+	// Too short for a name and a module: the page has no length test of its own
+	CHECK(!radio_dstar_link_ok("C") && !radio_dstar_link_ok(" C") && !radio_dstar_link_ok(NULL));
+	// A PTT the board refuses to key keeps the command: it never went on air
+	tx_fail = true;
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_PTT, 0);
+	run(200);
+	tx_fail = false;
+	CHECK(!hw.keyed && sm.view.state == RS_IDLE);
+	CHECK(memcmp(dsends()->ur, "       I", 9) == 0 && v->ur_mode == RDSTAR_UR_INFO);
+	// Settings > My radio: a field typed over the record; the last one cleared removes the record, as the YSF
+	// callsign's and the editor do
+	{
+		uint16_t key = (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_DSTAR);
+
+		kv_asked = 0;
+		CHECK(ui_svc_name_set(UI_NAME_DSTAR_SUFFIX, "5100") && storage_job_busy());
+		storage_job_poll();
+		CHECK(kv_asked == 1 && kv_asked_key == key && kv_asked_len == DSTAR_CP_STATION_LEN);
+		dstar_station("AB1CDE", "", "");
+		kv_asked = 0;
+		CHECK(ui_svc_name_set(UI_NAME_DSTAR_MY, ""));
+		storage_job_poll();
+		CHECK(kv_asked == 2 && kv_asked_key == key);
+		dstar_station("n0call", "HT", "RadioFoundry");
+		run(100);
+	}
+	// Another channel drops what was chosen
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL && !v->tx_repeater);
+	CHECK(!sm.view.temporary);	// nothing for now is left on the new channel
+	// The routing for now on this simplex channel is what goes on air, with flag 1; BACK on Home: the channel's
+	radio_req_dstar_ur(RDSTAR_RPT1, "Q1RP B");
+	radio_req_dstar_ur(RDSTAR_RPT2, "Q1RP G");
+	CHECK(v->route_temp && v->tx_repeater && sm.view.temporary);
+	dstar_over(600);
+	CHECK(dfield(dfar_heard.call.h.rpt1, "Q1RP   B") && dfield(dfar_heard.call.h.rpt2, "Q1RP   G") &&
+	      dfar_heard.call.h.flag[0] == DSTAR_FLAG1_REPEATER && dfield(dfar_heard.call.h.ur, "CQCQCQ"));
+	CHECK(v->route_temp);	// stays for the next one
+	radio_req_clear_temporary();
+	run(100);
+	CHECK(!v->route_temp && !v->tx_repeater && strcmp(dsends()->rpt1, "DIRECT") == 0 && !sm.view.temporary);
+	// Not on a D-STAR channel: refused
+	req(RREQ_ZONE_POS, 0);
+	run(100);
+	CHECK(sm.view.ch.mode != RADIO_MODE_DSTAR && !radio_dstar_running());
+	radio_req_dstar_ur(RDSTAR_UR_CQ, NULL);
+	CHECK(v->ur_mode == RDSTAR_UR_CHANNEL);
+
+	// That channel in D-STAR for now (the Mode row, a debug link mode change): BACK on Home undoes the mode with the
+	// UR chosen, so the engine stops, what PTT sends is blank and a UR is refused until the mode is D-STAR again
+	{
+		uint8_t mode0 = sm.view.ch.mode;
+
+		req(RREQ_MODE, RADIO_MODE_DSTAR);
+		run(200);
+		CHECK(!sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running() && sm.view.temporary);
+		CHECK(strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL);
+		radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+		CHECK(memcmp(dsends()->ur, "       E", 9) == 0 && v->ur_mode == RDSTAR_UR_ECHO);
+		radio_req_clear_temporary();
+		run(200);
+		CHECK(sm.view.ch.mode == mode0 && !radio_dstar_running() && !sm.view.temporary);
+		CHECK(v->ur_mode == RDSTAR_UR_CHANNEL && dsends()->ur[0] == '\0' && dsends()->my[0] == '\0');
+		radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+		CHECK(v->ur_mode == RDSTAR_UR_CHANNEL);
+		req(RREQ_MODE, RADIO_MODE_DSTAR);
+		run(200);
+		CHECK(radio_dstar_running() && strcmp(dsends()->ur, "CQCQCQ") == 0 && v->ur_mode == RDSTAR_UR_CHANNEL);
+		radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+		CHECK(memcmp(dsends()->ur, "       E", 9) == 0 && v->ur_mode == RDSTAR_UR_ECHO);
+		// The routing for now (a channel with none of its own): the module letter goes to the eighth place, flag 1
+		// follows RPT1, RPT2 alone keeps RPT1; the UR chosen stays
+		CHECK(!v->route_temp && !v->tx_repeater && strcmp(dsends()->rpt1, "DIRECT") == 0);
+		radio_req_dstar_ur(RDSTAR_RPT1, "q1rp b");
+		CHECK(v->route_temp && v->tx_repeater && strcmp(dsends()->rpt1, "Q1RP   B") == 0 &&
+		      strcmp(dsends()->rpt2, "DIRECT") == 0 && v->ur_mode == RDSTAR_UR_ECHO);
+		radio_req_dstar_ur(RDSTAR_RPT2, "Q1RPXX G");
+		CHECK(strcmp(dsends()->rpt1, "Q1RP   B") == 0 && strcmp(dsends()->rpt2, "Q1RPXX G") == 0 && sm.view.temporary);
+		radio_req_dstar_ur(RDSTAR_RPT1, "DIRECT");
+		CHECK(v->route_temp && !v->tx_repeater && strcmp(dsends()->rpt1, "DIRECT") == 0);
+		radio_req_dstar_ur(RDSTAR_RPT1, "Q1RP   B");
+		radio_req_clear_temporary();
+		run(200);
+		CHECK(sm.view.ch.mode == mode0 && !radio_dstar_running() && !v->route_temp);
+		// Off D-STAR: refused; D-STAR again: the channel's own
+		radio_req_dstar_ur(RDSTAR_RPT1, "Q1RP   B");
+		CHECK(!v->route_temp);
+		req(RREQ_MODE, RADIO_MODE_DSTAR);
+		run(200);
+		CHECK(!v->route_temp && !v->tx_repeater && strcmp(dsends()->rpt1, "DIRECT") == 0);
+		// Another channel drops it
+		radio_req_dstar_ur(RDSTAR_RPT1, "Q1RP   B");
+		CHECK(v->route_temp);
+		req(RREQ_ZONE_POS, 2);
+		run(200);
+		CHECK(!v->route_temp);
+		CHECK(!sm.view.temporary);
+		req(RREQ_ZONE_POS, 0);
+		run(100);
+	}
+
+	// Our own transmission coming back (a gateway's echo): marked as ours
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	dfar_begin(0, "N0CALL", NULL);
+	CHECK(dstar_engine_tx_prepare(&dfar) && dstar_engine_tx_go(&dfar));
+	dfar_tx = true;
+	run(800);
+	CHECK((v->flags & RADIO_DSTAR_RX) != 0 && v->own);
+	dstar_engine_tx_stop(&dfar);
+	run(600);
+
+	// The far radio's carrier lost in the middle: the transmission ends as lost, nothing left playing
+	radio_dstar_stats(&st);
+	ends0 = (int)st.losts;
+	dfar_begin(0, "W1FAR", NULL);
+	CHECK(dstar_engine_tx_prepare(&dfar) && dstar_engine_tx_go(&dfar));
+	dfar_tx = true;
+	run(800);
+	CHECK((v->flags & RADIO_DSTAR_RX) != 0);
+	dstar_engine_tx_abort(&dfar);
+	dstar_engine_tx_clear(&dfar);
+	dfar_tx = false;
+	run(3000);
+	radio_dstar_stats(&st);
+	CHECK((v->flags & (RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED)) == 0 && sm.view.state == RS_IDLE && (int)st.losts > ends0);
+
+	// The VFO in D-STAR: CQCQCQ direct, with the station
+	{
+		req(RREQ_VFO, 1);
+		req(RREQ_MODE, RADIO_MODE_DSTAR);
+		run(200);
+		CHECK(sm.view.vfo && sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running() &&
+		      strcmp(dsends()->ur, "CQCQCQ") == 0 && strcmp(dsends()->my, "N0CALL") == 0);
+		// The VFO's mode is its own: BACK on Home drops the UR chosen and D-STAR stays
+		radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+		CHECK(v->ur_mode == RDSTAR_UR_ECHO);
+		radio_req_clear_temporary();
+		run(200);
+		CHECK(sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running() && v->ur_mode == RDSTAR_UR_CHANNEL &&
+		      strcmp(dsends()->ur, "CQCQCQ") == 0);
+		req(RREQ_MODE, RADIO_MODE_FM);
+		run(100);
+		CHECK(!radio_dstar_running());
+		req(RREQ_VFO, 0);
+	}
+
+	dfar_stop();
+	aud.feed = false;
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
+// #1545: D-STAR has no squelch to latch open, as P25 (test_p25_monitor). The key held is the monitor, with no audio
+static void test_dstar_monitor(void)
+{
+	setup_codeplug();
+	kv_t3_clear();
+	dstar_station("N0CALL", "", "");
+	dstar_chan_add(3, "DV simplex", 446100000, "", "", "", 0);
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.ch.mode == RADIO_MODE_DSTAR && radio_dstar_running());
+	CHECK(ui_svc_monitor(true) && !sm.view.monitor && !sm.monitor_latch && !hw.audio);
+	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
+	req(RREQ_MONITOR, 1);
+	CHECK(sm.view.monitor && !hw.audio);
+	req(RREQ_MONITOR, 0);
+	CHECK(!sm.view.monitor);
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+
+#if CONFIG_SCAN
+// A zone scan over a stored D-STAR channel: it stops there and starts the engine, goes on when nothing is heard, and
+// holds on a transmission already on when it comes round (a late entry: no header until the slow data brings it)
+static void test_dstar_scan(void)
+{
+	const radio_dstar_view_t *v = &sm.view.dstar;
+	uint16_t visits;
+
+	setup_codeplug();
+	kv_t3_clear();
+	dstar_station("N0CALL", "", "");
+	dstar_chan_add(3, "DV simplex", 446100000, "", "", "", 0);
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	aud.feed = true;
+	far_hz = 446100000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
+	// #1545: the monitor latch asked for while the scan is on the quiet D-STAR channel doesn't hold it there
+	for (int i = 0; i < 3000 && sm.view.channel_number != 3; i++)
+		run(1);
+	CHECK(sm.view.channel_number == 3 && ui_svc_monitor(true) && !sm.view.monitor);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
+	dfar_begin(0, "W1FAR", "Scanning");
+	CHECK(dstar_engine_tx_prepare(&dfar) && dstar_engine_tx_go(&dfar));
+	dfar_tx = true;
+	CHECK(scan_holds_on(3, 6000, &visits));
+	CHECK(radio_dstar_running() && (v->flags & RADIO_DSTAR_RX) != 0);
+	run(2000);
+	CHECK(sm.view.channel_number == 3 && sm.view.scan_phase == SCAN_PH_HOLD && hw.led[LED_GREEN] &&
+	      (v->flags & RADIO_DSTAR_PLAYED) != 0 && strcmp(dheard()->my, "W1FAR") == 0);
+	dstar_engine_tx_stop(&dfar);
+	run(600);
+	req(RREQ_SCAN, RSCAN_STOP);
+	far_hz = 0;
+	dfar_stop();
+	aud.feed = false;
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+// UR chosen in dual watch while the receiver is on the other channel: the request is the selected channel's, as PTT
+// is. It tunes the D-STAR channel first, so the choice is taken (not refused for the FM channel the receiver happened
+// to be on) and the next transmission sends it
+static void test_dstar_dual(void)
+{
+	const ui_dual_ref_t a = { false, 0, 2 }, b = { false, 0, 0 }, pair[2] = { a, b };
+	const radio_dstar_view_t *v = &sm.view.dstar;
+
+	setup_codeplug();
+	kv_t3_clear();
+	dstar_station("N0CALL", "", "");
+	dstar_chan_add(3, "DV simplex", 446100000, "", "", "", 0);
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	aud.feed = true;
+	CHECK(ui_svc_dual(pair, 0) && sm.view.scan == SCAN_DUAL && sm.dual_sel == 0);
+	for (int i = 0; i < 400 && sm.view.channel_number != 1; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 1 && sm.view.ch.mode == RADIO_MODE_FM);
+	radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
+	CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_DSTAR);
+	CHECK(v->ur_mode == RDSTAR_UR_ECHO && memcmp(dsends()->ur, "       E", 9) == 0 && sm.view.temporary);
+	// The watch goes on: the command is the channel's, kept while the receiver is on the other one and back with it
+	for (int i = 0; i < 400 && sm.view.channel_number != 1; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 1 && v->ur_mode == RDSTAR_UR_CHANNEL);
+	for (int i = 0; i < 400 && sm.view.channel_number != 3; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 3 && v->ur_mode == RDSTAR_UR_ECHO && sm.view.temporary);
+	CHECK(memcmp(dsends()->ur, "       E", 9) == 0);
+	dfar_begin(0, "W1FAR", NULL);
+	dstar_over(400);
+	CHECK(hw.tx_hz == 446100000 && memcmp(dfar_heard.call.h.ur, "       E", DSTAR_CALL_LEN) == 0);
+	CHECK(sm.view.scan == SCAN_DUAL);
+	// It went out once: not again after the next round of the watch
+	for (int i = 0; i < 400 && sm.view.channel_number != 1; i++)
+		run(RADIO_POLL_MS);
+	for (int i = 0; i < 400 && sm.view.channel_number != 3; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 3 && v->ur_mode == RDSTAR_UR_CHANNEL);
+	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
+	dfar_stop();
+	aud.feed = false;
+	kv_t3_clear();
+	setup_codeplug();
+	req(RREQ_RELOAD, 0);
+	run(50);
+}
+#endif
+#endif	// CONFIG_DSTAR
+
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)
 // The air modes with DMR in a watch, without YSF in it: P25 + DMR and NXDN + DMR take turns the same way
 static void test_air_dmr_dual(void)
@@ -13334,6 +13961,9 @@ static void air_step(void)
 #endif
 #if CONFIG_YSF
 	yfar_step();
+#endif
+#if CONFIG_DSTAR
+	dfar_step();
 #endif
 }
 #endif
@@ -15841,6 +16471,9 @@ static bool air_now_running(uint8_t mode)
 #if CONFIG_YSF
 	case RADIO_MODE_YSF: return radio_ysf_running();
 #endif
+#if CONFIG_DSTAR
+	case RADIO_MODE_DSTAR: return radio_dstar_running();
+#endif
 #if CONFIG_NXDN
 	case RADIO_MODE_NXDN: return radio_nxdn_running();
 #endif
@@ -15865,6 +16498,10 @@ static void test_air_retry(uint8_t mode)
 		stored_ysf[3] = (ysf_chan_t){ .tx_dgid = 0, .rx_dgid = 0 };
 		snprintf(stored_ysf_call, sizeof(stored_ysf_call), "N0CALL");
 	}
+#endif
+#if CONFIG_DSTAR
+	if (mode == RADIO_MODE_DSTAR)
+		dstar_station("N0CALL", "", "");
 #endif
 	air_nofit = false;
 	memset(fair, 0, sizeof(fair));
@@ -16126,6 +16763,17 @@ int main(void)
 #endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH
 	test_ysf_dual();
+#endif
+#endif
+#if CONFIG_DSTAR
+	test_dstar();
+	test_dstar_monitor();
+	test_air_retry(RADIO_MODE_DSTAR);
+#if CONFIG_SCAN
+	test_dstar_scan();
+#endif
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	test_dstar_dual();
 #endif
 #endif
 #if CONFIG_SCAN && CONFIG_DUAL_WATCH && CONFIG_DMR && (CONFIG_P25 || CONFIG_NXDN)

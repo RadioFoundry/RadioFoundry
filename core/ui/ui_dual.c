@@ -192,6 +192,10 @@ static uint8_t shown_mode(const channel_t *c)
 		return RADIO_MODE_NXDN;
 	case CODEPLUG_KIND_YSF:
 		return RADIO_MODE_YSF;
+#if CONFIG_DSTAR
+	case CODEPLUG_KIND_DSTAR:
+		return RADIO_MODE_DSTAR;
+#endif
 	default:
 		return c->mode;
 	}
@@ -231,7 +235,8 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
-	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)
+	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF ||
+	    (CONFIG_DSTAR && p->mode == RADIO_MODE_DSTAR))
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
@@ -895,6 +900,10 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_NXDN_CALL, "NXDN call");
 	if (p->mode == RADIO_MODE_YSF)
 		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
+#if CONFIG_DSTAR
+	if (p->mode == RADIO_MODE_DSTAR)
+		return TR(DUAL_VALUE_DSTAR_CALL, "D-STAR call");
+#endif
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 
@@ -928,9 +937,9 @@ static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr
 	sb_str(&b, TEXT_ALT_CLOSE);
 }
 
-#if CONFIG_YSF
+#if CONFIG_YSF || CONFIG_DSTAR
 // "DN: N1ABC 12km", "DN: N1ABC", "N1ABC": the callsign gives way last (caller_buf holds all three of a
-// callsign up to 9 characters)
+// callsign up to 9 characters). A D-STAR caller comes the same way, "N1ABC/5100" with no word before it
 static void caller_ysf(char *out, size_t len, const ui_dual_rx_t *x)
 {
 	sbuf_t b;
@@ -1235,6 +1244,23 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 #endif
 		}
 	}
+#if CONFIG_DSTAR
+	// D-STAR names its caller by callsign, as YSF does: on the pane the radio's receiver is on, from the text the
+	// radio view does not carry. No callsign yet (a late entry before its header): the signal word, as P25 and NXDN
+	if (v->state == RS_RX && shown_mode(&v->ch) == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_HEARD) != 0) {
+		uint8_t t = tuned_pane(v);
+		if (t != UI_DUAL_NONE && r[t].active) {
+			static radio_dstar_heard_t h;	// static: not on the UI task's stack
+			sbuf_t b;
+
+			ui_svc_dstar_heard(&h);
+			sb_init(&b, r[t].src_name, sizeof r[t].src_name);
+			sb_dstar_call(&b, h.my, h.suffix);
+			r[t].ysf = r[t].src_name[0] != '\0';
+			r[t].ysf_sub = 0;	// no word before it
+		}
+	}
+#endif
 	uint8_t sel0 = d->sel, back0 = d->back_to;
 	uint8_t heard = UI_DUAL_NONE;
 	for (uint8_t i = 0; i < 2; i++) {
@@ -1246,7 +1272,7 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				talk_back(d, i, now);
 		}
 		if (x->active) {
-#if CONFIG_YSF
+#if CONFIG_YSF || CONFIG_DSTAR
 			if (x->ysf)
 				caller_ysf(caller_buf, sizeof caller_buf, x);
 			else

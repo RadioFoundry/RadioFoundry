@@ -37,3 +37,6 @@ BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
 # the RF driver reports a synthesizer without lock (fd6818_lock_lost): the lock watch, with RX_EXT
 BOARD_SYNTH_LOCK := y
+# Left out of tools/ci.sh's maximal configuration: Portuguese (about 20 KB), which doesn't fit beside every other
+# feature, D-STAR (about 25 KB) among them
+MAXIMAL_SKIP := LANG_PT LANG_DEFAULT_PT

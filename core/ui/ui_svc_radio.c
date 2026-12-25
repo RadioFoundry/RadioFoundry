@@ -165,6 +165,18 @@ bool ui_svc_vfo_sfr(uint8_t a)
 #endif
 }
 
+#if CONFIG_DSTAR
+void ui_svc_dstar_heard(radio_dstar_heard_t *out)
+{
+	radio_dstar_heard(out);
+}
+
+void ui_svc_dstar_sends(radio_dstar_sends_t *out)
+{
+	radio_dstar_sends(out);
+}
+#endif
+
 #if CONFIG_YSF
 void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
 {
@@ -228,7 +240,8 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
-	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF)) {
+	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF) &&
+	    !(mode == RADIO_MODE_DSTAR && CONFIG_DSTAR)) {
 		return false;
 	}
 	radio_req_mode(mode);
@@ -305,6 +318,9 @@ uint32_t ui_svc_feat_radio(void)
 #endif
 #if CONFIG_YSF
 	       (radio_ysf_fits() ? UI_FEAT_YSF : 0) |
+#endif
+#if CONFIG_DSTAR
+	       (radio_dstar_fits() ? UI_FEAT_DSTAR : 0) |
 #endif
 	       0;
 }

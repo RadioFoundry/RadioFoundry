@@ -54,6 +54,9 @@ typedef enum {
 #if CONFIG_BACKLIGHT_TEST
 	SCR_BL_TEST,			// Settings > Advanced > Backlight tests
 #endif
+#if CONFIG_DSTAR
+	SCR_DSTAR,			// D-STAR: UR and its shortcuts (ui_dstar.c)
+#endif
 #if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
 	SCR_P25_TEST,
 #endif
@@ -86,11 +89,13 @@ typedef struct {
 
 // The Bluetooth pages: only where Settings is built
 #define UI_BT		(CONFIG_BT && CONFIG_UI_SETTINGS)
-#if UI_BT
-// Type a name starting from start (at most max bytes, and the name entry's limit of CODEPLUG_NAME_LEN); done once
+#if UI_BT || (CONFIG_DSTAR && CONFIG_CHANNEL_EDIT)
+// Type a name starting from start (at most max bytes, and the name entry's limit of UI_NAME_TEXT_MAX); done once
 // the text is kept, and reads it with ui_menus_text_kept (ui_menus.c)
 void ui_menus_text_from(const char *start, uint8_t max, void (*done)(void));
 const char *ui_menus_text_kept(void);
+#endif
+#if UI_BT
 // After bt_tick: the pairing question up or down (ui_bt.c); true when it changed the screen
 bool ui_bt_tick(void);
 #endif

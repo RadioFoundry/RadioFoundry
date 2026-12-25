@@ -21,7 +21,13 @@ MAXIMAL_VARS := LTO=1
 # YSF and the soft modem's options (about 20 KB; the HR_C7000 radios' maximal builds keep Italian); Chinese stays out
 # too (its glyph table does not fit beside the rest); SNMP, rig control and split duplex, off by default (above), stay
 # out as well, and so do smooth text and the larger text that needs it, off by default too
-MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT FONT_AA
+MAXIMAL_SKIP := NET_PPP APRS_IGATE LANG_FR LANG_PT LANG_DEFAULT_PT LANG_IT LANG_DEFAULT_IT LANG_ZH LANG_DEFAULT_ZH SNMP NET_RIGCTL HOTSPOT_SPLIT FONT_AA DSTAR
+# D-STAR (CONFIG_DSTAR, off by default everywhere, about 15 KB here) is written for this radio, but the app
+# region has no room for it beside the default features: a build that wants it leaves YSF out,
+#
+#	make BOARD=dm1701 CONFIG_DSTAR=y CONFIG_YSF=n
+#
+# which fits with about 7 KB to spare
 
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 include boards/dm32/config.mk
-# No GPS leaves room for French, which the shared settings leave out
-MAXIMAL_SKIP := $(filter-out LANG_FR LANG_DEFAULT_FR,$(MAXIMAL_SKIP))
+# (no GPS here, but with D-STAR in the maximal configuration that no longer leaves room for one language more than
+# the shared settings keep)
 CONFIG_VIBRATE ?= n
 BOARD_NOT_WRITTEN += VIBRATE # the motor is held off at boot
 CONFIG_GPS ?= n

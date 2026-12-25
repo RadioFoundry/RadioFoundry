@@ -124,6 +124,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
 | `0x29` | LINK_HOLD | on u8, optional watch seconds u16 (3.31) | none |
 | `0x2A` | BT | operation u8 + arguments (3.32); `CONFIG_BT_HOSTLINK` builds, else unavailable | none, or the raw log as `key=value` text (3.32) |
 | `0x2B` | FOTA | operation u8 + arguments (3.33); `CONFIG_FOTA` builds, else unknown command | the transfer engine's reply (3.33) |
+| `0x2C` | DSTAR | operation u8 + arguments (3.34); `CONFIG_DSTAR` builds, else status 1 | none |
 
 ### 3.1 VERSION
 
@@ -164,7 +165,8 @@ local changes (`-dirty`) carries its build time instead, since its code is newer
 `CONFIG_P25` on a board whose air interface receives it, [p25.md](p25.md) 7.1), so the Codeplug Editor offers P25
 channels only for such a radio. `NXDN` likewise: a build with `CONFIG_NXDN` on a board whose air interface carries
 it at either rate ([nxdn.md](nxdn.md) 6). `YSF` too: a build with `CONFIG_YSF` on a board whose air interface
-carries it ([ysf.md](ysf.md) 5). `BT_HOSTLINK` is in it when the debug link runs over Bluetooth (`CONFIG_BT_HOSTLINK`), so
+carries it ([ysf.md](ysf.md) 5). `DSTAR` too: a build with `CONFIG_DSTAR` on a board whose air interface
+carries D-STAR ([dstar.md](dstar.md) 5). `BT_HOSTLINK` is in it when the debug link runs over Bluetooth (`CONFIG_BT_HOSTLINK`), so
 `tools/fota/fota_push.py` can keep that way in ([fota.md](fota.md) 9). `off=` lists every switch in `config/features.mk` `FEATURES`
 that the build left off, except those the board can't have or hasn't written (`BOARD_UNSUPPORTED`,
 `BOARD_NOT_WRITTEN`). With it a host knows the whole build: the web installer's update keeps a custom build's choices
@@ -412,6 +414,8 @@ from `aprs` to `aprs_rx` (47), as `aprs` with a position outgrew a reply. View 1
 | 50 | `radio_set` | the radio settings `set.tot_s set.tot_warn_s set.bcl set.roger_beep set.tx_inhibit set.scan_resume set.scan_hold_s set.scan_delay_ms set.scan_dwell_ms set.scan_priority set.beep_level set.key_beep set.dual_delay_ms set.vox set.vox_level set.vox_tail_ms set.rx_save set.rx_save_idle_s set.battery_off_s set.reply_s` (a number, or `codeplug` for the hang times; `docs/spec/radio-features.md`), `set.mic_gain` (the Mic gain step in effect, 0-10) `set.mic_gain_board` (1: the board sets it in its audio path for FM and DMR, `radio-features.md` 3.6). In `features` until view version 9, where they made it outgrow a reply |
 | 51 | `net_tcp` | the network counters, split from `net` for the reply size: with TCP `tcp.open tcp.segs_in tcp.segs_out tcp.retransmits tcp.rst_out tcp.bad_checksum tcp.accepted tcp.refused tcp.no_slot tcp.timeouts` (`tcp-services.md`), then `netif.rx netif.rx_dropped netif.tx netif.tx_busy netif.reconnects netif.switch_fallbacks netif.tx_stalls`; `net_tcp.built=0` without the network services |
 | 52 | `board_more` | the board's own keys (`board_t.view_line`) past the first 24, which are in `board`; empty on a board with fewer |
+| 53 | `dstar` | D-STAR on the channel ([dstar.md](dstar.md) 5): `dstar.built` (0 without `CONFIG_DSTAR`, and nothing else) `dstar.on` (the engine runs on this channel) `dstar.rx played` (a transmission is being received, and its voice plays) `dstar.no_voice` (1: no memory for the voice codec, so headers and messages only and PTT refused) `dstar.tx` (`air_tx_state_t`) `dstar.deny` (`tx_deny_t` of the last refusal) `dstar.fit` (what the board's provider gives D-STAR, `AIR_FIT_*`: 1 receive, 2 transmit, 4 soft values, 32768 untested; 0 nothing); the transmission heard now or last: `dstar.heard` (1: a header was heard since the engine began) `dstar.late` (its header came from the slow data, a late entry) `dstar.data` (a data transmission: shown, not played) `dstar.my suffix ur rpt1 rpt2 msg` (as on air with the trailing spaces cut, so a leading or inner space stays; "" until heard) `dstar.repeater` (its flag 1 said via a repeater) `dstar.own` (MY is ours: our own transmission coming back); what PTT sends: `dstar.tx_my tx_suffix tx_ur tx_rpt1 tx_rpt2` `dstar.ur_mode` (where `tx_ur` comes from: `channel`, or `cq` / `reply` for now, or `link` / `unlink` / `echo` / `info` for one transmission) `dstar.tx_repeater` `dstar.route_temp` (1: RPT1 and RPT2 are a choice for now, 3.34) `dstar.no_call` (1: no MY callsign, PTT is refused); the engine's counters `dstar.begins begin_fails rx_calls tx_calls tx_filler` (silence frames sent because the encoder had none ready) `dstar.rx_chunks tx_underruns tx_syms tx_failed` |
+| 54 | `dstar_rx` | D-STAR's deframer and voice path, apart from `dstar` for the reply size: `dstar.built`, `dstar.headers headers_bad` (coded headers decoded, and those whose CRC failed) `dstar.slow_headers` (headers rebuilt from the slow data) `dstar.frames` (voice frames) `dstar.syncs sync_misses` (resync patterns found and missed) `dstar.late_entries` `dstar.ends losts gaps` (transmissions ended by the end pattern, by the resync pattern stopping, by a hole in the symbols) `dstar.polarity` (the receive polarity the deframer found last: 1, -1 inverted, 0 none yet) `dstar.hdr_corrected` (the last coded header's corrected bits); the voice path's counters (`imbeVoice.h`, the 2400 bit/s MBE codec) `dstar.voice_in voice_frames voice_bad voice_concealed voice_underruns voice_overflows voice_bit_errors voice_peak voice_tx_frames voice_tx_encoded voice_tx_dropped voice_mic_peak voice_tx_skipped` (`voice_bad` and `voice_bit_errors` are what the codec's FEC finds as each frame plays; `voice_tx_skipped`: frames encoded and not sent by design, the air's settle and those made while the preamble and the header went out, so `voice_tx_encoded - voice_tx_skipped - voice_tx_frames` is what was still queued at the release), `late_held` (resync patterns not taken as a late entry in the time after a transmission of ours, `dstar.md` 3.4), `late_dropped` (late entries given up unconfirmed because a header came) |
 
 With `CONFIG_KEY_ASSIGN` and at least one assignable key, `link` also reports `key.first.bit` (the first
 `board.side_keys` entry, for KEY kind 1) and `key.first.press` (its saved `keyfn_t`, [ui.md](ui.md#31-key-assignment)).
@@ -471,7 +475,7 @@ At most one per 20 ms (busy otherwise; the radio core's queue holds 16).
 | 28 | on u8: 1 start, 0 end | PPP on the serial host port once the reply has gone out (`CONFIG_NET_PPP` builds; status 2 without): 1 starts it actively (our LCP Configure-Request goes out at once; ignored while the USB network adapter is in use), 0 ends it with LCP Terminate (send it over UDP while PPP runs). pppd starts PPP by itself, so 1 is only for peers that wait. While PPP runs this link answers over UDP to the radio's address, port 3334, as in USB network mode (`ppp.md` 4). `rfoundry_debug.py radio ppp on\|off` |
 | 29 | pattern u8 | `radio_req_vibrate`: 1 message, 2 call, 3 emergency, on the board's motor whatever the Vibrate setting (CONFIG_VIBRATE builds; status 4 without; nothing happens on a radio without a motor). `rfoundry_debug.py radio vibrate message\|call\|emergency` |
 | 30 | step u8 | the speaker volume (`radio-features.md` 4.2): step 0 (mute) to `volume.max` (16), or 0xFF = back to the knob (a radio without a knob: back to its default step). A radio without a knob (`volume.src=soft`) stores the step like the UI and applies it; one whose MCU reads the knob (`knob`) holds it in RAM over the knob (`override`) until 0xFF or a restart; one whose volume control works in analog hardware (`none`) answers UNAVAILABLE (4); a step over 16 other than 0xFF answers BAD_ARG. `rfoundry_debug.py volume [N\|knob]` |
-| 31 | mode u8, cc u8, ts u8 | `radio_req_mode`, `radio_req_dmr_color_code`, `radio_req_dmr_timeslot` in one request: mode 0 FM, 1 DMR, 2 P25 ([p25.md](p25.md) 7.1), 3 NXDN ([nxdn.md](nxdn.md) 6.1), 4 YSF ([ysf.md](ysf.md) 5) (refused in the listen-only bands) (0xFF = keep), color code 0 to 15 (0xFF = keep), timeslot 1 or 2 (0 = keep). On a channel these are temporary changes, in the VFO the VFO's own settings (`dmr-voice.md` 2.1); the radio core refuses what it can't do (a mode change in a VFO needs both `FM` and `DMR` built; check the `core` view). UNAVAILABLE without `CONFIG_DMR`, for mode 2 without `CONFIG_P25`, for mode 3 without `CONFIG_NXDN`, for mode 4 without `CONFIG_YSF`. `rfoundry_debug.py radio mode fm\|dmr\|p25\|nxdn\|ysf`, `radio cc N`, `radio ts N` |
+| 31 | mode u8, cc u8, ts u8 | `radio_req_mode`, `radio_req_dmr_color_code`, `radio_req_dmr_timeslot` in one request: mode 0 FM, 1 DMR, 2 P25 ([p25.md](p25.md) 7.1), 3 NXDN ([nxdn.md](nxdn.md) 6.1), 4 YSF ([ysf.md](ysf.md) 5), 5 D-STAR ([dstar.md](dstar.md) 5) (refused in the listen-only bands) (0xFF = keep), color code 0 to 15 (0xFF = keep), timeslot 1 or 2 (0 = keep). On a channel these are temporary changes, in the VFO the VFO's own settings (`dmr-voice.md` 2.1); the radio core refuses what it can't do (a mode change in a VFO needs both `FM` and `DMR` built; check the `core` view). UNAVAILABLE without `CONFIG_DMR`, for mode 2 without `CONFIG_P25`, for mode 3 without `CONFIG_NXDN`, for mode 4 without `CONFIG_YSF`. `rfoundry_debug.py radio mode fm\|dmr\|p25\|nxdn\|ysf`, `radio cc N`, `radio ts N` |
 | 32 | none | `radio_req_vfo_copy`: copy the channel on view to the VFO and open it (`dmr-voice.md` 2.2). The check is the radio core's own, made on the current view: OK when the request went out (read the `core` view for the VFO's values), REFUSED for a mode without a VFO in this build or a frequency outside the bands, UNAVAILABLE without a VFO or when already in the VFO. `rfoundry_debug.py radio copy-vfo` |
 | 33 | on u8 (0 / 1) | the DMR voice test signal (`ambeVoiceSetTestSignal`, RAM only): 1 the encoder gets a generated triangle tone, about -12 dBFS, whose pitch steps through 300, 500, 700, 1100 and 1500 Hz one vocoder frame (20 ms) each, in place of the mic; 0 the mic again. Consecutive frames differ, so an over carries known, varying audio whatever the mic hears (`tests/hil/test_dmr_audio_smoke.py`). BAD_ARG above 1, UNAVAILABLE without DMR. The `dmr` section shows it as `voice.tx_test`. `rfoundry_debug.py radio voice-test on` / `off` |
 | 34 | digit u8, down u8 | `radio_req_dtmf`: a DTMF key's down (1) or up (0) during FM TX (`radio-features.md` 3.7), with the same timing as a key. digit is ASCII `0`-`9`, `*`, `#`, `A`-`D`. A down is REFUSED unless the `features` view's `dtmf_ready` is 1; an up is always taken. A digit that isn't DTMF or a short argument answers BAD_ARG, a build without `CONFIG_DTMF` UNAVAILABLE. `rfoundry_debug.py radio dtmf DIGITS [ms]` |
@@ -1246,6 +1250,27 @@ operation first, and the reply payload is its reply, status first: the operation
 `tools/fota/fota_push.py` is the host side ([fota.md](fota.md) 9). The `fota` view section (46) shows the record and the
 transfer.
 
+### 3.34 DSTAR
+
+`DL_CMD_DSTAR` (`0x2C`) sets what the next D-STAR transmissions send as UR, as the radio's D-STAR page does
+([dstar.md](dstar.md) 6). Built with `CONFIG_DSTAR`; without it the command is unknown (status 1). The request is an
+operation byte and its arguments; the reply is the status alone.
+
+| Op | Name | Arguments | Effect |
+|---|---|---|---|
+| 0 | UR | mode u8, then for mode 3 the reflector and module as text, 8 characters at most | `radio_req_dstar_ur`: 0 the channel's own UR again, 1 `CQCQCQ` for now, 2 the last caller's callsign for now, 3 link to the reflector and module for one transmission, 4 unlink, 5 the gateway's echo test, 6 the gateway's link information (4 to 6 for one transmission). The link text is taken as typed: `REF030C`, `REF030CL`, `ref30c` and `REF1C` all name a reflector and its module, and a short number is filled out to three digits (`REF1C` sends `REF001CL`). Modes 7 and 8 are not a UR: they replace the channel's RPT1 (7) and RPT2 (8) for now with the text, a repeater's callsign and module as typed (`W1ABC B`; the radio core puts the letter in the eighth place); RPT1 `DIRECT` or blank is direct, and flag 1 follows RPT1. The first of them starts from the channel's own two fields. Any other mode or a longer text is status 2 |
+
+The radio core takes the request on a D-STAR channel only, and a text that names no reflector and module changes
+nothing: read `dstar.tx_ur` and `dstar.ur_mode` in the `dstar` view section (53) for what PTT now sends. A choice for
+one transmission goes back to the one before it once that transmission has been sent; RADIO op 12 (clear temporary)
+drops every choice, the routing for now too (`dstar.route_temp`, `dstar.tx_rpt1`, `dstar.tx_rpt2`), as another channel does. On a stored channel put in D-STAR for now (DMR_FIELDS) clear temporary also undoes the mode: the
+engine stops, `dstar.tx_*` are empty and a UR is not taken until the mode is D-STAR again. The VFO keeps its mode. MY, its suffix and the message are the codeplug's D-STAR record
+([dstar-codeplug.md](dstar-codeplug.md) 3), which CPKV (3.27) writes under key `0x0A00` + 6 (the kind's radio-wide record): the radio takes a
+change by itself. RESET_COUNTERS zeroes the D-STAR counters.
+
+`rfoundry_debug.py dstar view|ur|rpt|station` (`dstar rpt "W1ABC B" "W1ABC G"` sends modes 7 and 8, `dstar rpt direct`
+makes the channel direct for now).
+
 ## 4. Safety
 
 - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
@@ -1293,7 +1318,7 @@ transfer.
 RESET_COUNTERS zeroes: the board's diagnostics counters (`board.diag_reset`, whatever the board counts; on a board with an HR_C6000
 the slot engine counters, the RF switch counters and the DMR audio counters), the DMR call stack counters (`dmr_call_reset_stats`),
 the AMBE voice counters (`ambeVoiceResetStats`), the beep counters (`beep_reset_stats`), the DMR data service
-counters (`dmrDataServiceResetStats`) and the P25 counters (`radio_p25_reset_stats`, `imbeVoiceResetStats`). States and "last" values (last CC, last sync, engine TX state) are kept. The
+counters (`dmrDataServiceResetStats`) the P25 counters (`radio_p25_reset_stats`, `imbeVoiceResetStats`) and the D-STAR counters (`radio_dstar_reset_stats`, `imbeVoiceResetStats`). States and "last" values (last CC, last sync, engine TX state) are kept. The
 resets are not atomic with respect to the tasks and interrupts that count: an increment racing the reset may survive
 it; a test that resets, waits a moment and then starts its traffic is not affected.
 

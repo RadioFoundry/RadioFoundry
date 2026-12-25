@@ -314,7 +314,7 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 }
 #endif
 
-// The monitor opens FM's audio only: on P25, NXDN and YSF the held key just pauses a scan or dual watch
+// The monitor opens FM's audio only: on P25, NXDN, YSF and D-STAR the held key just pauses a scan or dual watch
 static bool squelch_held_open(const radio_view_t *v)
 {
 	return v->monitor && v->ch.mode == RADIO_MODE_FM;
@@ -1135,6 +1135,89 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
 
+#if CONFIG_DSTAR
+// What the talk line and the Send to row say UR is: the gateway commands by name, else the callsign; longer adds how
+// long a choice lasts ("once" a command, "for now" a callsign picked)
+void ui_dstar_ur_text(const radio_dstar_view_t *d, const char *ur, sbuf_t *b, bool longer)
+{
+	switch (d->ur_mode) {
+	case RDSTAR_UR_LINK:
+		sb_str(b, TR(DSTAR_UR_LINK, "Link "));
+		// "REF030CL": the reflector, then its module apart
+		for (unsigned i = 0; i < 6 && ur[i] != '\0' && ur[i] != ' '; i++)
+			sb_chr(b, ur[i]);
+		if (strlen(ur) >= 7) {
+			sb_chr(b, ' ');
+			sb_chr(b, ur[6]);
+		}
+		break;
+	case RDSTAR_UR_UNLINK: sb_str(b, TR(DSTAR_ROW_UNLINK, "Unlink")); break;
+	case RDSTAR_UR_ECHO: sb_str(b, TR(DSTAR_ROW_ECHO, "Echo test")); break;
+	case RDSTAR_UR_INFO: sb_str(b, TR(DSTAR_ROW_INFO, "Gateway info")); break;
+	default:
+		sb_str(b, ur[0] != '\0' ? ur : "CQCQCQ");
+		break;
+	}
+	if (longer && d->ur_mode >= RDSTAR_UR_LINK)
+		sb_str(b, TR(DSTAR_UR_ONCE, " once"));
+	else if (longer && d->ur_mode != RDSTAR_UR_CHANNEL)
+		sb_str(b, TR(DSTAR_UR_FOR_NOW, " for now"));
+}
+
+// "M0XYZ/5100": a callsign and its suffix
+void sb_dstar_call(sbuf_t *b, const char *call, const char *suffix)
+{
+	sb_str(b, call);
+	if (suffix[0] != '\0') {
+		sb_chr(b, '/');
+		sb_str(b, suffix);
+	}
+}
+
+// Activity on Home, D-STAR idle: the last caller and when (ui_state_t.dstar_heard_ms), then their message, or where
+// the transmission went; or why no voice plays
+static void draw_last_heard_dstar(const radio_view_t *v, const ui_state_t *s, int y)
+{
+	const font_t *sm = ui_layout.small;
+	radio_dstar_heard_t h;
+	char who[40], line2[32], fit[48];
+	sbuf_t b;
+	bool heard = (v->dstar.flags & RADIO_DSTAR_HEARD) != 0;
+	bool why = (v->dstar.flags & RADIO_DSTAR_NO_VOICE) != 0;
+
+	ui_svc_dstar_heard(&h);
+	sb_init(&b, who, sizeof who);
+	if (heard) {
+		sb_dstar_call(&b, h.my, h.suffix);
+		if (s->dstar_heard_ms != 0) {
+			sb_chr(&b, ' ');
+			sb_age(&b, s->now_ms - s->dstar_heard_ms);
+		}
+	} else {
+		sb_str(&b, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"));
+	}
+	sb_init(&b, line2, sizeof line2);
+	if (why) {
+		sb_str(&b, TR(DSTAR_WHY_NO_VOICE, "No memory for voice"));
+	} else if (heard && h.msg[0] != '\0') {
+		sb_chr(&b, '"');
+		sb_str(&b, h.msg);
+		sb_chr(&b, '"');
+	} else if (heard) {
+		sb_str(&b, "UR ");
+		sb_str(&b, h.ur);
+	}
+	bool two = line2[0] != '\0' && ui_layout.activity_h >= 2 * sm->h;
+	y += (ui_layout.activity_h - (two ? 2 : 1) * sm->h) / 2;
+	gfx_text_fit(sm, who, gfx_width(), fit, sizeof fit);
+	gfx_text(sm, 0, y, fit, heard ? ui_col.fg : ui_col.dim);
+	if (two) {
+		gfx_text_fit(sm, line2, gfx_width(), fit, sizeof fit);
+		gfx_text(sm, 0, y + sm->h, fit, why ? ui_col.warn : ui_col.dim);
+	}
+}
+#endif
+
 static void draw_talk(const radio_view_t *v, bool label_first)
 {
 #if CONFIG_DMR
@@ -1247,6 +1330,24 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 		sb_str(&b, sub);
 		sb_str(&b, TEXT_ALT_CLOSE);
 #endif
+#if CONFIG_DSTAR
+	} else if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_NO_CALL) != 0) {
+		sb_str(&b, TR(HOME_STATE_NO_CALLSIGN, "No callsign"));	// PTT refused until the codeplug has one
+		c = ui_col.warn;
+	} else if (v->ch.mode == RADIO_MODE_DSTAR) {
+		// Where PTT goes: UR. A callsign picked for now or a gateway command for one transmission in the warn
+		// color with how long it lasts, as DMR's reply window; too wide: UR alone
+		radio_dstar_sends_t tx;
+
+		ui_svc_dstar_sends(&tx);
+		sb_str(&b, TEXT_ALT_OPEN);
+		ui_dstar_ur_text(&v->dstar, tx.ur, &b, true);
+		sb_str(&b, TEXT_ALT_NEXT);
+		ui_dstar_ur_text(&v->dstar, tx.ur, &b, false);
+		sb_str(&b, TEXT_ALT_CLOSE);
+		if (v->dstar.ur_mode != RDSTAR_UR_CHANNEL)
+			c = ui_col.warn;
+#endif
 	} else {
 		// A channel shows the frequency it listens on, as dual watch does, and a repeater's offset after it: no
 		// other row has either (#1031). Where PTT goes, with the arrow, only while PTT is held (transmitting, or
@@ -1344,6 +1445,32 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 #endif
 		return;
 	}
+#if CONFIG_DSTAR
+	if (v->ch.mode == RADIO_MODE_DSTAR) {
+		// The same for D-STAR: the power and the route, direct or the repeater the transmission goes through
+		if (pw_temp)
+			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
+		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+		sb_init(&b, buf, sizeof buf);
+		if (v->dstar.tx_repeater) {
+			radio_dstar_sends_t tx;
+
+			ui_svc_dstar_sends(&tx);
+			sb_str(&b, TEXT_ALT_OPEN);
+			sb_str(&b, TR(DSTAR_CHIP_VIA, "via "));
+			sb_str(&b, tx.rpt1);
+			sb_str(&b, TEXT_ALT_NEXT);
+			sb_str(&b, tx.rpt1);
+			sb_str(&b, TEXT_ALT_CLOSE);
+		} else {
+			sb_str(&b, TR(DSTAR_CHIP_DIRECT, "Direct"));
+		}
+		char fit[40];
+		gfx_text_fit(f, buf, w - x, fit, sizeof fit);
+		gfx_text(f, x, y, fit, ui_col.fg);
+		return;
+	}
+#endif
 	if (v->ch.mode == RADIO_MODE_NXDN) {
 		// The same for NXDN: the power, the RAN sent and the rate
 		if (pw_temp)
@@ -1490,7 +1617,15 @@ const char *ui_deny_text(const radio_view_t *v, uint8_t why, char *buf, size_t l
 	case TXDENY_AES_KEY: sb_str(&b, TR(WHY_AES_KEY, "AES key or TX disabled")); break;
 	case TXDENY_AES_WAIT: sb_str(&b, TR(WHY_AES_WAIT, "AES: saving, try again")); break;
 	case TXDENY_MODE: sb_str(&b, TR(WHY_MODE_NOT_IN_BUILD, "Mode: not in this build")); break;
-	case TXDENY_NO_CODEC: sb_str(&b, TR(WHY_NO_CODEC, "No codec: voice off")); break;
+	case TXDENY_NO_CODEC:
+#if CONFIG_DSTAR
+		if (v->ch.mode == RADIO_MODE_DSTAR) {	// its codec is built in: the memory the board lends is what is missing
+			sb_str(&b, TR(DSTAR_WHY_NO_VOICE, "No memory for voice"));
+			break;
+		}
+#endif
+		sb_str(&b, TR(WHY_NO_CODEC, "No codec: voice off"));
+		break;
 	case TXDENY_NO_DMR: sb_str(&b, TR(DENY_WHY_MODEM_NOT_RUNNING, "DMR modem not running")); break;
 	case TXDENY_BUSY: sb_str(&b, TR(DENY_WHY_CHANNEL_BUSY, "Channel busy")); break;
 	case TXDENY_NO_REPEATER: sb_str(&b, TR(DENY_WHY_NO_REPEATER, "No repeater answered")); break;
@@ -1550,7 +1685,12 @@ static const char *deny_action(const radio_view_t *v)
 		TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
 	case TXDENY_TIMEOUT:
 	case TXDENY_CEASED: return TR(DENY_FIX_RELEASE_PTT, "Release PTT to talk again");
-	case TXDENY_NO_CODEC: return TR(DENY_FIX_ADD_CODEC, "Add codec with rfoundry");
+	case TXDENY_NO_CODEC:
+#if CONFIG_DSTAR
+		if (v->ch.mode == RADIO_MODE_DSTAR)
+			return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");	// no setting helps
+#endif
+		return TR(DENY_FIX_ADD_CODEC, "Add codec with rfoundry");
 	case TXDENY_BUSY: return TR(DENY_FIX_WAIT_FOR_CALL_END, "Wait for the call to end");
 	case TXDENY_NO_REPEATER: return TR(DENY_FIX_CHECK_CC_AND_RANGE, "Check CC and range");
 	case TXDENY_REJECTED:
@@ -2086,7 +2226,8 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	row_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, w, who, where, ui_col.fg, ui_col.dim, false);
 }
 
-#if CONFIG_YSF
+#if CONFIG_YSF || CONFIG_DSTAR
+// (a D-STAR caller in dual watch comes through it too, with no word before it)
 void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call)
 {
 	static const char *const pre[] = { "", "DN: ", "VW: ", "DATA: " };	// by RADIO_YSF_SUB_*
@@ -2094,6 +2235,9 @@ void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call)
 	sb_str(b, pre[sub]);
 	sb_str(b, call[0] ? call : "?");
 }
+#endif
+
+#if CONFIG_YSF
 
 // How far and which way at the right end of row y, shorter when room says so, left out when it doesn't fit. Returns the
 // pixels taken
@@ -2312,7 +2456,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 #endif
 
 #if CONFIG_AIR
-// A P25, NXDN or YSF call coming in (air_call): whether one is heard now, and its fields. YSF names its caller by
+// A P25, NXDN, YSF or D-STAR call coming in (air_call): whether one is heard now, and its fields. YSF names its caller by
 // callsign (call, "" until heard) and its target by DG-ID: dgid >= 0
 typedef struct {
 	bool played, enc, unit;
@@ -2325,6 +2469,10 @@ typedef struct {
 	bool range;		// the caller's distance is known
 	uint32_t dist_m;
 	uint16_t bearing;
+#endif
+#if CONFIG_DSTAR
+	uint8_t dstar;		// a D-STAR transmission's RADIO_DSTAR_* (0: not one); it is named by callsigns
+	radio_dstar_heard_t heard;	// ... fetched once here (the radio view does not carry them)
 #endif
 } air_call_t;
 
@@ -2368,6 +2516,14 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		return true;
 	}
 #endif
+#if CONFIG_DSTAR
+	if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_RX) != 0) {
+		c->played = (v->dstar.flags & RADIO_DSTAR_PLAYED) != 0;
+		c->dstar = v->dstar.flags;
+		ui_svc_dstar_heard(&c->heard);
+		return true;
+	}
+#endif
 	(void)v;
 	(void)c;
 	return false;
@@ -2380,6 +2536,31 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 	char buf[64], fit[48];
 	sbuf_t b;
 
+#if CONFIG_DSTAR
+	if (c->dstar != 0) {
+		// D-STAR: why no voice plays (a data transmission, no memory for the codec), else the caller with their
+		// suffix and UR; "Receiving" until a header is in (a late entry takes it from the slow data)
+		color_t col = ui_col.rx;
+
+		sb_init(&b, buf, sizeof buf);
+		if (!c->played && (c->dstar & (RADIO_DSTAR_DATA | RADIO_DSTAR_NO_VOICE)) != 0) {
+			sb_str(&b, (c->dstar & RADIO_DSTAR_DATA) != 0 ? TR(DSTAR_WHY_DATA, "Data: not played") :
+				TR(DSTAR_WHY_NO_VOICE, "No memory for voice"));
+			col = ui_col.warn;
+		} else if ((c->dstar & RADIO_DSTAR_HEARD) == 0 || c->heard.my[0] == '\0') {
+			sb_str(&b, TR(STATE_RECEIVING, "Receiving"));
+		} else {
+			sb_dstar_call(&b, c->heard.my, c->heard.suffix);
+			sb_str(&b, " " GLYPH_ARROW " ");
+			sb_str(&b, c->heard.ur);
+			if ((c->dstar & RADIO_DSTAR_LATE) != 0)
+				sb_str(&b, TR(CALL_CHIP_LATE, " late"));
+		}
+		gfx_text_fit(f, buf, gfx_width(), fit, sizeof fit);
+		gfx_text(f, 0, y, fit, col);
+		return;
+	}
+#endif
 #if CONFIG_YSF
 	if (!c->played && !c->data) {
 		gfx_text_fit(f, c->enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
@@ -2468,6 +2649,18 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
+#if CONFIG_DSTAR
+		if (air_rx && (ac.dstar & RADIO_DSTAR_HEARD) != 0 && ac.heard.msg[0] != '\0') {
+			// D-STAR's own: the caller's message under their callsign, in the meter's place
+			air_call_line(&ac, sm, y + big->h - sm->h);
+			sb_chr(&b, '"');
+			sb_str(&b, ac.heard.msg);
+			sb_chr(&b, '"');
+			gfx_text_fit(sm, buf, w, fit, sizeof fit);
+			gfx_text(sm, 0, y2, fit, ui_col.fg);
+			break;
+		}
+#endif
 		draw_signal_line(big, y, w, v->rssi_dbm);
 		if (!two)
 			break;
@@ -2553,6 +2746,12 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_YSF
 		if (v->ch.mode == RADIO_MODE_YSF) {
 			draw_last_heard_ysf(s, y);
+			break;
+		}
+#endif
+#if CONFIG_DSTAR
+		if (v->ch.mode == RADIO_MODE_DSTAR) {
+			draw_last_heard_dstar(v, s, y);
 			break;
 		}
 #endif
@@ -2667,6 +2866,16 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, s->entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
 	y += room;
 	sb_init(&b, buf, sizeof buf);
+#if CONFIG_DSTAR
+	if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_ON) != 0) {
+		// What PTT sends, where a DMR channel has its target
+		static radio_dstar_sends_t x;	// static: not on the UI task's stack
+
+		ui_svc_dstar_sends(&x);
+		sb_str(&b, GLYPH_ARROW);
+		ui_dstar_ur_text(&v->dstar, x.ur, &b, false);
+	} else
+#endif
 #if CONFIG_DMR
 	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active) {
 		// The target with its name, or its short form when the whole doesn't fit even the medium font

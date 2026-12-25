@@ -63,6 +63,23 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "tx_aprs", "aprstx" },
 	{ "tx_private", "5 6 3 ok wait:5000 pttdown" },
 	{ "tx_dtmf", "down pttdown dtmf:5551234#" },	// DTMF sent on FM (radio-features.md 3.7)
+#if CONFIG_DSTAR
+	// D-STAR (ui.md 2.6): Home on a D-STAR channel, a transmission heard and what it leaves, the page behind #, a
+	// gateway command waiting for PTT, sending, PTT with no callsign, the station in My radio, the channel's routing
+	{ "home_dstar", "dstarch" },
+	{ "home_dstar_repeater", "dstarch:rpt" },
+	{ "rx_dstar", "dstarch:rpt dstarrx:M0XYZ,5100,CQCQCQ,Hello_from_the_park" },
+	{ "home_dstar_lastheard", "dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello_from_the_park dstarend wait:12000" },
+	{ "dstar", "dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello_from_the_park dstarend ctx" },
+	{ "home_dstar_echo", "dstarch ctx 4" },
+	{ "home_dstar_link", "dstarch ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 2 2 2 ok" },
+	{ "dstar_link_entry", "dstarch ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0" },
+	{ "tx_dstar", "dstarch:rpt pttdown" },
+	{ "tx_dstar_nocall", "dstarch:nocall pttdown" },
+	{ "home_dstar_novoice", "dstarch:novoice" },
+	{ "my_radio_dstar", "dstarch ok 7 0 ok up" },
+	{ "channel_dstar", "dstar ok 5 ok down down ok down" },
+#endif
 	{ "banner_message", "msg:9991234,Meet_at_the_north_lot_in_15_minutes._Bring_the_spare_battery." },
 	{ "banner_call_alert", "alert:9995678" },
 	{ "banner_radio_check", "call:9991234,91,g wait:11000 ctx 4 wait:1000" },

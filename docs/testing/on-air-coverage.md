@@ -83,6 +83,13 @@ and 28). The radio ran from the VFO or a stored YSF channel, driven over the deb
 
 Untested: a repeater with a CTCSS tone or DCS code, a commercial repeater, a QSO with another operator.
 
+## D-STAR
+
+Untested on air. `tests/hil/test_dstar.py` (feature `dstar`, [dstar.md](../spec/dstar.md) 5.7) is written and has not
+been run on a radio: the view, the mode switch and UR need only the radio; the station test needs
+`--allow-codeplug-write`; the refusal without a callsign, receive from the bench and transmit off air need `--allow-rf`
+and `--dstar-mhz`. `CONFIG_DSTAR` is off by default, so a run needs a build with the switch on.
+
 ## Before this round
 
 | Feature | Before |

@@ -507,6 +507,11 @@ static void recent_update(const radio_view_t *v)
 		recent_ysf_src[0] = 0;
 	recent_ysf_open = (y->flags & RADIO_YSF_RX) && !y->src[0];
 #endif
+#if CONFIG_DSTAR
+	// A D-STAR transmission heard: Home's last-heard line says how long ago (the view keeps who and what)
+	if (v->ch.mode == RADIO_MODE_DSTAR && (v->dstar.flags & RADIO_DSTAR_RX) != 0)
+		ui_st.dstar_heard_ms = now != 0 ? now : 1;
+#endif
 	bool tx = v->state == RS_TX && d->active;
 	if (tx && !recent_tx && d->target_id != 0) {
 		ui_recent_t r;
@@ -1347,6 +1352,10 @@ bool ui_home_key(const input_event_t *ev)
 		else if (ui_view()->ch.mode == RADIO_MODE_YSF)
 			ui_rooms_open();	// beside * (quick settings): a YSF call has no caller's actions
 #endif
+#if CONFIG_DSTAR
+		else if (ui_view()->ch.mode == RADIO_MODE_DSTAR)
+			ui_push(SCR_DSTAR, 0);	// a D-STAR caller has a callsign, no ID: the actions are UR's (ui_dstar.c)
+#endif
 		else
 			open_caller_actions();
 		return true;
@@ -1526,6 +1535,9 @@ static void quick_unavailable(uint8_t kind)
 			view->ch.mode == RADIO_MODE_P25 ? TR(QUICK_WHY_FM_ONLY_P25_CHANNEL, "FM only: this is a P25 channel") :
 			view->ch.mode == RADIO_MODE_NXDN ? TR(QUICK_WHY_FM_ONLY_NXDN_CHANNEL, "FM only: this is NXDN") :
 			view->ch.mode == RADIO_MODE_YSF ? TR(QUICK_WHY_FM_ONLY_YSF_CHANNEL, "FM only: this is YSF") :
+#if CONFIG_DSTAR
+			view->ch.mode == RADIO_MODE_DSTAR ? TR(QUICK_WHY_FM_ONLY_DSTAR_CHANNEL, "FM only: this is D-STAR") :
+#endif
 			TR(WHY_NOT_IN_BUILD, "Not in this build"));
 		break;
 	case QT_PRIVACY: ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build")); break;
@@ -1619,8 +1631,8 @@ static void quick_activate(int tile)
 		ui_st.quick_edit = true;	// the hint row says what Up / Down and the digits do
 		break;
 	case QT_MODE: {
-		// FM, DMR, P25, NXDN, YSF in turn: the air modes where the board runs them (the view may change at once:
-		// the host simulator)
+		// FM, DMR, P25, NXDN, YSF, D-STAR in turn: the air modes where the board runs them (the view may change at
+		// once: the host simulator)
 		uint32_t feat = ui_svc_features();
 		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0, ysf = (feat & UI_FEAT_YSF) != 0;
 		uint8_t m = view->ch.mode;
@@ -1628,6 +1640,9 @@ static void quick_activate(int tile)
 			m == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
 			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25 || m == RADIO_MODE_NXDN) && ysf ? RADIO_MODE_YSF :
+#if CONFIG_DSTAR
+			m != RADIO_MODE_DSTAR && (feat & UI_FEAT_DSTAR) != 0 ? RADIO_MODE_DSTAR :
+#endif
 			RADIO_MODE_FM;
 		static char msg[12];	// the toast keeps the pointer
 		sbuf_t b;
@@ -2448,6 +2463,13 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_LONG) {
+#if CONFIG_DSTAR
+		if (view->ch.mode == RADIO_MODE_DSTAR) {
+			if (stack[sp].scr != SCR_DSTAR)
+				ui_push(SCR_DSTAR, 0);	// D-STAR's talk target is UR
+			return;
+		}
+#endif
 		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR)
 			ui_toast(TR(TALK_WHY_DMR_CHANNELS_ONLY, "Talk target: DMR channels only"));
 		else if (stack[sp].scr != SCR_PICKER)
@@ -2455,6 +2477,13 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_TALK_TARGET && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+#if CONFIG_DSTAR
+		if (view->ch.mode == RADIO_MODE_DSTAR) {
+			if (stack[sp].scr != SCR_DSTAR)
+				ui_push(SCR_DSTAR, 0);
+			return;
+		}
+#endif
 		if (CONFIG_DMR && view->ch.mode == RADIO_MODE_DMR)
 			ui_push(SCR_PICKER, 0);
 		else

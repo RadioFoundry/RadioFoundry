@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// What NXDN and YSF share on the radio core's side (radio_air.h): the DMR side's voice path, the engine's memory and
-// its counters
+// What NXDN, YSF and D-STAR share on the radio core's side (radio_air.h): the engine's memory and its counters, and
+// for the first two the DMR side's voice path
 #include "config.h"
-#if CONFIG_NXDN || CONFIG_YSF	// the whole file
+#if CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR	// the whole file
 #include <stdint.h>
 #include "board.h"
 #include "radio/radio_air.h"
+#if CONFIG_NXDN || CONFIG_YSF
 #include "radio/voice_play.h"
 #include "dmr/ambe/ambeVoice.h"
 
@@ -72,6 +73,7 @@ bool radio_air_voice_tx(bool on)
 		s->end(s->ctx);
 	return true;
 }
+#endif	// CONFIG_NXDN || CONFIG_YSF
 
 void *radio_air_engine_get(size_t need)
 {
@@ -101,4 +103,4 @@ void radio_air_count(radio_air_counts_t *total, radio_air_counts_t *base, uint32
 	base->tx_syms = a->tx_syms;
 	base->tx_failed = a->tx_failed;
 }
-#endif	// CONFIG_NXDN || CONFIG_YSF
+#endif	// CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR

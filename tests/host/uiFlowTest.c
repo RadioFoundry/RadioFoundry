@@ -1277,6 +1277,82 @@ static const flow_t flows[] = {
 	{ "S USB network off", "ok 6 4 ok", "ok 6 4 ok", "usbnet=0 toast=USB_is_a_serial", 4, false },
 	{ "S message failed text", "", "", "screen=home", 0, false },
 	// APRS (docs/spec/aprs.md 10): Tools 9, one row each
+#if CONFIG_DSTAR
+	// D-STAR (docs/spec/ui.md 2.6, task-flows.md 28): "dstarch" makes the channel a stored D-STAR one. # on Home opens
+	// its page; the shortcuts only set UR and go Home, where the talk line says what the next transmission does
+	{ "D D-STAR page from Home", "dstarch", "ctx", "screen=dstar focus=Send_to shows=CQCQCQ", 1, false },
+	{ "D talk target key opens the page too", "dstarch", "long:ctx", "screen=dstar", 1, false },
+	{ "D echo test in two presses", "dstarch", "ctx 4", "screen=home shows=Echo_test_once toast=Echo:_talk", 2, false },
+	{ "D echo goes out once", "dstarch ctx 4", "ptt", "shows=CQCQCQ hides=Echo_test", 1, false },
+	{ "D unlink in two presses", "dstarch", "ctx 6", "screen=home shows=Unlink_once", 2, false },
+	{ "D link a reflector", "dstarch", "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 2 2 2 ok",
+	  "screen=home shows=Link_REF030_C", 19, false },
+	// Eight characters, a space before the module: the module is the eighth and still goes
+	{ "D link typed with a space", "dstarch", "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 0 2 2 2 ok",
+	  "screen=home shows=Link_REF030_C", 20, false },
+	// No module letter: the radio would refuse it, so the page asks again and announces no command
+	{ "D link typed without its module", "dstarch", "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 ok",
+	  "toast=Type_the_reflector hides=Link:_press_PTT", 16, false },
+	// Too short for a name and a module, and nothing typed: the same rule refuses them, with no length test before it
+	{ "D link typed as one letter", "dstarch", "ctx 5 2 2 2 ok", "screen=dstar toast=Type_the_reflector", 6, false },
+	{ "D link with nothing typed", "dstarch", "ctx 5 ok", "screen=dstar toast=Type_the_reflector hides=Link:_press_PTT",
+	  3, false },
+	// A digit too many: the request carries seven characters, so the module letter is cut and the radio would refuse
+	// "REF0301". The page asks by the radio core's own rule (radio_dstar_link_ok), which a last-letter test would pass
+	{ "D link typed with a digit too many", "dstarch",
+	  "ctx 5 7 7 7 3 3 wait:1200 3 3 3 long:0 long:3 long:0 long:1 2 2 2 ok",
+	  "screen=dstar toast=Type_the_reflector hides=Link:_press_PTT", 20, false },
+	// #1545: no squelch to open on D-STAR either: tile 5 and a Monitor toggle key say so, the held key doesn't show RX
+	{ "D monitor latch is FM only", "dstarch", "quick 5", "monitor=0 toast=FM_only:_this_is_D-STAR", 2, false },
+	{ "D a key set to monitor toggle", "dstarch", "monkey", "monitor=0 toast=FM_only:_this_is_D-STAR", 1, false },
+	{ "D monitor held isn't RX", "dstarch", "mondown", "monitor=1 shows=IDLE hides=Squelch_open hides=dBm", 1, false },
+	{ "D Back on Home: the channel's UR again", "dstarch ctx 4", "back", "screen=home shows=CQCQCQ hides=Echo_test", 1,
+	  false },
+	// The message is under the caller where Home's activity has two rows
+	{ "D caller shown while receiving", "dstarch", "dstarrx:M0XYZ,5100,CQCQCQ,Hello_there",
+	  "screen=home shows=M0XYZ/5100", 0, false },
+	// The last caller's line is on Home where the panel has the rows for it, so only the talk line is checked here
+	{ "D Home again after the transmission", "dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello_there", "dstarend",
+	  "screen=home shows=CQCQCQ hides=Hello_there_late", 0, false },
+	{ "D call the last caller", "dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello dstarend", "ctx 3",
+	  "screen=home shows=M0XYZ_for_now", 2, false },
+	{ "D nobody heard: no caller to call", "dstarch", "ctx 3", "screen=dstar toast=No_calls_heard", 2, false },
+	{ "D through a repeater", "dstarch:rpt", "", "screen=home shows=via_Q1RPT", 0, false },
+	{ "D transmitting", "dstarch:rpt", "pttdown", "screen=home shows=TALKING shows=CQCQCQ shows=Q1RPT", 1, false },
+	{ "D no callsign: Home says so", "dstarch:nocall", "", "screen=home shows=No_callsign", 0, false },
+	{ "D no callsign: PTT says where to set one", "dstarch:nocall", "pttdown",
+	  "screen=home shows=NO_TX shows=No_callsign_set shows=My_radio hides=TALKING tx=0", 1, false },
+	{ "D no memory for the codec: PTT refused", "dstarch:novoice", "pttdown",
+	  "screen=home shows=NO_TX shows=No_memory_for_voice tx=0", 1, false },
+	{ "D the page off a D-STAR channel", "dstar", "3 7 8 2 7 ok", "screen=dstar shows=Not_a_D-STAR_channel", 6, false },
+	{ "D its rows need a D-STAR channel", "dstar 3 7 8 2 7 ok", "4", "screen=dstar toast=D-STAR_channels_only", 1,
+	  false },
+	// The station (Settings > My radio): MY, its suffix and the message, saved in the codeplug's D-STAR record
+	{ "S My radio shows the D-STAR callsign", "dstarch:nocall ok 7 0 ok", "down down down down down down",
+	  "screen=dmr-id focus=D-STAR_callsign shows=None", 6, false },
+	{ "S D-STAR callsign typed and saved", "dstarch:nocall ok 7 0 ok down down down down down down",
+	  "ok 6 long:0 2 wait:1200 2 2 wait:1200 9 9 9 9 ok", "screen=dmr-id toast=Saved writes=1 shows=M0ABZ", 12, true },
+	{ "S with a callsign typed PTT transmits",
+	  "dstarch:nocall ok 7 0 ok down down down down down down ok 6 long:0 2 wait:1200 2 2 wait:1200 9 9 9 9 ok long:back",
+	  "pttdown", "screen=home shows=TALKING hides=No_callsign tx=1", 1, true },
+	{ "S D-STAR message takes 20 characters", "dstarch ok 7 0 ok up",
+	  "ok long:1 long:2 long:3 long:4 long:5 long:6 long:7 long:8 long:9 long:0 long:1 long:2 long:3 long:4 long:5 "
+	  "long:6 long:7 long:8 long:9 long:0 long:1 ok", "screen=dmr-id focus=D-STAR_message shows=12345678901234567890",
+	  23, true },
+	// The VFO's mode tile and the channel editor's Mode row offer D-STAR where the radio runs it
+	{ "S VFO mode: DMR to D-STAR", "dstar ok 4 up ok quick 4 back", "quick 4", "toast=VFO:_DV mode=dstar", 2, false },
+	{ "S VFO mode: D-STAR back to FM", "dstar ok 4 up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_FM mode=fm",
+	  2, false },
+	{ "S VFO mode: no D-STAR where the radio has none", "ok 4 up ok quick 4 back", "quick 4", "toast=VFO:_FM mode=fm", 2,
+	  false },
+	{ "E Mode: DMR to D-STAR", "dstar ok 5 ok down down", "ok", "focus=Mode shows=DV shows=RPT1 hides=Color_code", 1,
+	  false },
+	{ "E Mode: DMR channel saved as D-STAR", "dstar ok 5 ok down down ok", "long:ok",
+	  "screen=channel writes=1 toast=Saved_channel_3 shows=DV shows=CQCQCQ", 1, true },
+	{ "E D-STAR via repeater", "dstar ok 5 ok down down ok", "down down down down ok", "focus=Via_repeater shows=On", 5,
+	  false },
+	{ "E D-STAR RPT1 opens text entry", "dstar ok 5 ok down down ok", "down down ok", "screen=text", 3, false },
+#endif
 	{ "A APRS page", "", "ok 6 8", "screen=aprs", 3, false },
 #if CONFIG_DMR_TRUNK
 	// Trunked channels (dmr-trunking.md 12.4): "t3" makes channel 3 a channel of "County" and 5 one of "Metro", not set up
@@ -2465,6 +2541,73 @@ static void station_checks(void)
 	}
 }
 
+#if CONFIG_DSTAR
+// D-STAR's text heard, at every display class: the caller's message under the callsign while receiving where Home's
+// activity has a second row (printed per panel, and required on the tall ones), and on the D-STAR page the message
+// and RPT1 and RPT2 of a transmission that came through a repeater (the body wraps, so words are checked); a direct
+// one names none
+static void dstar_heard_checks(void)
+{
+	static const char *const tall[] = { "240x320", "320x240", "160x128" };
+	char err[300];
+
+	for (int g = 0; g < sim_geom_count; g++) {
+		bool need = false, msg;
+
+		for (size_t i = 0; i < sizeof tall / sizeof tall[0]; i++)
+			need = need || strcmp(sim_geoms[g].name, tall[i]) == 0;
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		msg = sim_run("dstarch:rpt dstarrx:M0XYZ,5100,CQCQCQ,Hello_there expect:screen=home expect:shows=M0XYZ/5100 "
+			      "expect:shows=\"Hello_there\"", err, sizeof err);
+		if (need && !msg) {
+			printf("FAIL D-STAR message while receiving [%s]: %s\n", sim_geoms[g].name, err);
+			fails++;
+		}
+		printf("# D-STAR message while receiving [%s]: %s\n", sim_geoms[g].name, msg ? "shown" : "one row");
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (!sim_run("dstarch:rpt dstarrx:M0XYZ,5100,CQCQCQ,Hello_there dstarend ctx expect:screen=dstar "
+			     "expect:shows=M0XYZ/5100 expect:shows=Q1RPT__B expect:shows=Q1RPT__G",
+			     err, sizeof err)) {
+			printf("FAIL D-STAR page, heard through a repeater [%s]: %s\n", sim_geoms[g].name, err);
+			fails++;
+		}
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (!sim_run("dstarch dstarrx:M0XYZ,5100,CQCQCQ,Hello_there dstarend ctx expect:screen=dstar "
+			     "expect:shows=M0XYZ/5100 expect:shows=\"Hello expect:shows=there\" expect:hides=via", err, sizeof err)) {
+			printf("FAIL D-STAR page, heard direct [%s]: %s\n", sim_geoms[g].name, err);
+			fails++;
+		}
+		// Large text: Home has the channel and what PTT sends, as a DMR channel its target, while idle, receiving
+		// and sending (no caller there in any mode); the page's heard line with its routing wraps or clips
+		sim_reset(&sim_geoms[g], SIM_MAP_K);
+		if (!sim_run("largetext:on dstarch:rpt expect:screen=home expect:shows=CQCQCQ "
+			     "dstarrx:M0XYZ,5100,CQCQCQ,Hello_there expect:screen=home expect:shows=CQCQCQ dstarend pttdown "
+			     "expect:shows=CQCQCQ pttup wait:500 ctx expect:screen=dstar expect:shows=M0XYZ/5100 "
+			     "expect:shows=Q1RPT__B back ctx 4 expect:screen=home expect:shows=Echo_test", err, sizeof err)) {
+			printf("FAIL D-STAR with large text [%s]: %s\n", sim_geoms[g].name, err);
+			fails++;
+		}
+#if CONFIG_DUAL_WATCH
+		// Dual watch: the caller by callsign on its pane, as a YSF caller; a transmission from it and the other
+		// pane's channel left as it was; then with large text
+		for (int large = 0; large < 2; large++) {
+			sim_reset(&sim_geoms[g], SIM_MAP_K);
+			// (large text: the two channels' names alone, for every mode)
+			if (!sim_run(large ? "largetext:on dstarch quick 7 expect:dual=1 dstarrx:M0XYZ,5100,CQCQCQ,Hello_there "
+					     "expect:screen=home dstarend pttdown wait:500 pttup wait:500 expect:dual=1"
+					   : "dstarch quick 7 expect:dual=1 expect:sel=A dstarrx:M0XYZ,5100,CQCQCQ,Hello_there "
+					     "expect:shows=M0XYZ/5100 expect:hides=D-STAR_call dstarend pttdown wait:500 pttup "
+					     "wait:500 expect:dual=1 expect:sel=A",
+				     err, sizeof err)) {
+				printf("FAIL D-STAR in dual watch%s [%s]: %s\n", large ? ", large text" : "", sim_geoms[g].name, err);
+				fails++;
+			}
+		}
+#endif
+	}
+}
+#endif
+
 // A radio without a battery (CAP_NO_BATTERY), at every display class: no percentage in the status strip, no battery
 // warning, and no Battery saver or Low battery warning in the lists. With a
 // battery they are all there
@@ -2976,6 +3119,9 @@ int main(void)
 #endif
 	heard_checks();
 	station_checks();
+#if CONFIG_DSTAR
+	dstar_heard_checks();
+#endif
 	vfo_split_dmr_checks();
 	fm_duplex_home_checks();
 	no_battery_checks();

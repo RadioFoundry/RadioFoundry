@@ -122,6 +122,9 @@ typedef struct {
 	uint16_t ysf_last_bearing;
 	uint32_t ysf_last_m;
 #endif
+#if CONFIG_DSTAR
+	uint32_t dstar_heard_ms;	// when the last D-STAR transmission was heard (Home's activity when idle); 0: none
+#endif
 	uint8_t diag_first;	// first board line on the diagnostics page
 	bool locked;		// keys locked (long QUICK)
 	bool scanning;
@@ -236,6 +239,12 @@ void ui_draw_bottom(const ui_state_t *s, const char *hint);
 // The banner, if one is up, over the lower part of the screen
 void ui_draw_banner(const ui_state_t *s);
 
+#if CONFIG_DSTAR
+// What UR is, for Home's talk line and D-STAR's Send to row (ui_dstar.c): ur is what PTT sends
+// (radio_dstar_sends_t.ur), longer adds "once" / "for now"
+void ui_dstar_ur_text(const radio_dstar_view_t *d, const char *ur, sbuf_t *b, bool longer);
+#endif
+
 // One row of a list screen
 #define UI_ITEM_DIM	0x01u	// not available here (shown, explained on SELECT)
 #define UI_ITEM_TEMP	0x02u	// a temporary change: dot
@@ -332,10 +341,14 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
 
-#if CONFIG_YSF
+#if CONFIG_YSF || CONFIG_DSTAR
 // A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play
 // has the callsign alone)
 void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call);
+#endif
+#if CONFIG_DSTAR
+// "M0XYZ/5100": a D-STAR callsign and its suffix
+void sb_dstar_call(sbuf_t *b, const char *call, const char *suffix);
 #endif
 
 #endif

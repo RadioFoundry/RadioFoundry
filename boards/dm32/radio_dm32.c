@@ -442,6 +442,8 @@ static fd6818_air_t air_rx;	// the open session's receive words, kept while the 
 
 // P25 and NXDN share the board's digital mode with DMR. The session opens after the first tune and can span more tunes
 // (a trunked call, or the return to receive after transmitting)
+// Every profile that isn't C4FM takes the words measured for NXDN: YSF and D-STAR too, which are continuous like it
+// (the DMR table's own would give them its burst filter)
 static void rx_profile(const air_profile_t *p)
 {
 	air_rx = p == NULL ? FD6818_AIR_OFF : p->shape == AIR_SHAPE_C4FM ? FD6818_AIR_C4FM : FD6818_AIR_OTHER;

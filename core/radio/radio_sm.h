@@ -216,6 +216,7 @@ typedef enum {
 	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 	RREQ_YSF_SET,		// radio_task.c: the same for YSF (radio_ysf_set_settings)
 	RREQ_YSF_WX,		// radio_task.c: a room command was armed (radio_ysf_wx_arm): send it as a short transmission
+	RREQ_DSTAR_UR,		// D-STAR UR (CONFIG_DSTAR): arg = mode | ref[0..2] << 8, arg2 = ref[3..6] (radio_req_dstar_ur)
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -287,6 +288,9 @@ typedef struct {
 	bool manual, manual_private, manual_saving, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
 	uint32_t manual_id;
+#if CONFIG_DSTAR
+	radio_dstar_keep_t dstar;	// D-STAR: UR and the routing chosen for now, a command waiting for PTT
+#endif
 } radio_dual_keep_t;
 #endif
 
@@ -402,7 +406,7 @@ typedef struct {
 	bool led_timed;			// a timed signal was showing at the last outputs(): the tick keeps calling it
 	bool hotspot;			// hotspot mode: the host link owns the modem
 #if CONFIG_AIR
-	// An air-framed mode (P25, NXDN, YSF; radio_air.h)
+	// An air-framed mode (P25, NXDN, YSF, D-STAR; radio_air.h)
 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
 	bool air_keyed;			// board.radio->tx() keyed for it (until tx_off)
 #endif

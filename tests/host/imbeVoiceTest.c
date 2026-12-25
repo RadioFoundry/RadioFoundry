@@ -301,7 +301,23 @@ static void testTransmit(void)
 	imbeVoiceGetStats(&s);
 	CHECK(s.tx_encoded == 30 + TX_DEPTH + 3 && s.tx_dropped == 3, "full queue: %u encoded, %u dropped",
 	      (unsigned)s.tx_encoded, (unsigned)s.tx_dropped);
+	// An engine whose framing sent something else first starts with the newest frames: the older ones are skipped
+	{
+		uint32_t skipped0 = s.tx_trimmed, frames0 = s.tx_frames;
+		int n = 0;
+
+		imbeVoiceTxTrim(2);
+		while (imbeVoiceTxNext(f))
+			n++;
+		imbeVoiceGetStats(&s);
+		CHECK(n == 2 && s.tx_trimmed == skipped0 + TX_DEPTH - 2 && s.tx_frames == frames0 + 2,
+		      "trim to the newest 2: %d taken, %u trimmed", n, (unsigned)(s.tx_trimmed - skipped0));
+		imbeVoiceTxTrim(2);	// nothing queued: nothing to do
+		CHECK(!imbeVoiceTxNext(f), "a frame out of an empty queue after a trim");
+	}
+	uint32_t trimmed = s.tx_skipped;	// the trim is counted apart: none
 	// The end: what is still queued is not sent, in this transmission or the next
+	tx_blocks(3, 6000);
 	imbeVoiceTx(false);
 	CHECK(!imbeVoiceTxNext(f), "a frame after the end");
 	// The air's settle (hal_air_t.tx_settle_ms): its first blocks are encoded and not queued, so the queue holds what
@@ -311,7 +327,7 @@ static void testTransmit(void)
 	CHECK(!imbeVoiceTxNext(f), "a frame of the last transmission in a new one");
 	tx_blocks(11 + TX_DEPTH, 6000);
 	imbeVoiceGetStats(&s);
-	CHECK(s.tx_skipped == 11 && s.tx_dropped == 3, "settle: %u skipped, %u dropped", (unsigned)s.tx_skipped,
+	CHECK(s.tx_skipped == trimmed + 11 && s.tx_dropped == 3, "settle: %u skipped, %u dropped", (unsigned)s.tx_skipped,
 	      (unsigned)s.tx_dropped);
 	for (got = 0; imbeVoiceTxNext(f); got++)
 		;
@@ -320,7 +336,7 @@ static void testTransmit(void)
 	imbeVoiceTx(true);
 	tx_blocks(1, 6000);
 	imbeVoiceGetStats(&s);
-	CHECK(s.tx_skipped == 11 && imbeVoiceTxNext(f), "a skip held over to the next transmission");
+	CHECK(s.tx_skipped == trimmed + 11 && imbeVoiceTxNext(f), "a skip held over to the next transmission");
 	imbeVoiceTx(false);
 	imbeVoiceTx(true);	// a fresh encoder for the checks below
 	// An all-zero mic (the route off) gives silence frames

@@ -14,6 +14,7 @@
 //   aprstx / aprsend    an APRS RF beacon keys the transmitter / returns to the selected channel
 //   dtmf:<digits>       during TX: the radio core has sent these DTMF digits (the TX screen's DTMF line)
 //   wait:<ms>           time passes
+//   largetext:on|off    the Large text setting, as Settings > Display sets it
 //   reboot              power off and on: the screens start over, the settings stay
 //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
 //                       rxaend / rxbend its end
@@ -114,7 +115,7 @@
 #endif
 #if CONFIG_DMR_TRUNK
 #include "dmr/trunk/t3_ms.h"
-static char sim_names[UI_NAME_COUNT][17];	// the codeplug's names (UI_NAME_*), below
+static char sim_names[UI_NAME_COUNT][UI_NAME_TEXT_MAX + 1];	// the codeplug's names (UI_NAME_*), below
 #endif
 
 #define TICK_MS		50
@@ -812,7 +813,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 static struct {
 	uint16_t number;
 	channel_t ch;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
 	bool air_set;		// saved with a block (ui_svc_write_channel_air)
 	ui_air_conv_t air;
 #endif
@@ -838,7 +839,7 @@ static int sim_write(uint16_t number, const channel_t *ch)
 		n_edits++;
 	sim_edits[i].number = number;
 	sim_edits[i].ch = *ch;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
 	sim_edits[i].air_set = false;
 #endif
 	sim_rec.codeplug_writes++;
@@ -853,8 +854,9 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 	return sim_write(number, ch) >= 0;
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// The block goes with the channel: a plain channel in P25, NXDN or YSF becomes one of the kind, as the storage job makes it
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
+// The block goes with the channel: a plain channel in P25, NXDN, YSF or D-STAR becomes one of the kind, as the storage
+// job makes it
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	(void)from;
@@ -863,7 +865,7 @@ bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t fro
 	channel_t c = *ch;
 	if (c.kind == CODEPLUG_KIND_NONE) {
 		c.kind = c.mode == RADIO_MODE_P25 ? CODEPLUG_KIND_P25 : c.mode == RADIO_MODE_YSF ? CODEPLUG_KIND_YSF :
-			 CODEPLUG_KIND_NXDN;
+			 c.mode == RADIO_MODE_DSTAR ? CODEPLUG_KIND_DSTAR : CODEPLUG_KIND_NXDN;
 		c.mode = RADIO_MODE_DMR;	// the stand-in record
 	}
 	int i = sim_write(number, &c);
@@ -999,6 +1001,32 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
 }
 #endif
 
+#if CONFIG_DSTAR
+static bool dstar_radio;	// below: the "dstar" token
+bool radio_dstar_fits(void) { return dstar_radio; }
+// The link rule and the request's packing are the radio core's own (radio_dstar_ur.c, linked)
+// A stored D-STAR channel's routing (dstar_codeplug.c): CQCQCQ direct, unless the editor saved a block
+bool dstar_chan_load(uint16_t number, const channel_t *ch, dstar_chan_t *out)
+{
+	if (ch->kind != CODEPLUG_KIND_DSTAR)
+		return false;
+	memset(out, ' ', sizeof *out);
+	memcpy(out->ur, DSTAR_CP_UR_CQ, sizeof out->ur);
+	out->flags = 0;
+	if (sim_air(number) != NULL)
+		*out = sim_air(number)->dstar;
+	return true;
+}
+// A typed callsign as the field on air: upper case, space padded
+void dstar_field_set(char *dst, size_t len, const char *src)
+{
+	size_t i = 0;
+	for (; src != NULL && i < len && src[i] != '\0'; i++)
+		dst[i] = src[i] >= 'a' && src[i] <= 'z' ? (char)(src[i] - 'a' + 'A') : src[i];
+	for (; i < len; i++)
+		dst[i] = ' ';
+}
+#endif
 #if CONFIG_YSF
 static bool ysf_radio;		// below: the "ysf" token
 bool radio_ysf_fits(void) { return ysf_radio; }
@@ -1528,6 +1556,9 @@ static void t3_view(void)
 }
 #endif
 
+#if CONFIG_DSTAR
+static void sim_dstar_channel(void);
+#endif
 static void load_channel(void)
 {
 	zone_t z;
@@ -1557,6 +1588,9 @@ static void load_channel(void)
 	view.dmr.ts = view.ch.timeslot;
 	view.dmr.reply_active = false;
 	reply_until = 0;
+#if CONFIG_DSTAR
+	sim_dstar_channel();
+#endif
 	default_target();
 	changed();
 }
@@ -1763,6 +1797,9 @@ void radio_req_clear_temporary(void)
 	view.dmr.cc = view.dmr.rx_cc = view.ch.color_code;
 	view.dmr.ts = view.ch.timeslot;
 	temp_target = 0;
+#if CONFIG_DSTAR
+	sim_dstar_channel();	// UR chosen for now is dropped too
+#endif
 	default_target();
 	changed();
 }
@@ -1820,6 +1857,16 @@ static void ptt(bool down)
 			return;
 		}
 #endif
+#if CONFIG_DSTAR
+		if (view.ch.mode == RADIO_MODE_DSTAR &&
+		    (view.dstar.flags & (RADIO_DSTAR_NO_CALL | RADIO_DSTAR_NO_VOICE)) != 0) {
+			// as the radio core: no MY callsign, or no memory for the voice codec (dstar.md 5.2)
+			view.state = RS_TX_DENIED;
+			view.tx_deny = (view.dstar.flags & RADIO_DSTAR_NO_CALL) != 0 ? TXDENY_NO_CALLSIGN : TXDENY_NO_CODEC;
+			changed();
+			return;
+		}
+#endif
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
 		if (view.scan != 3)
@@ -1843,6 +1890,10 @@ static void ptt(bool down)
 	} else {
 		if (view.state == RS_TX && view.dmr.active && view.dmr.reply_active)
 			reply_until = now_ms + REPLY_S * 1000u;
+#if CONFIG_DSTAR
+		if (view.state == RS_TX && view.ch.mode == RADIO_MODE_DSTAR && view.dstar.ur_mode >= RDSTAR_UR_LINK)
+			radio_req_dstar_ur(RDSTAR_UR_CHANNEL, NULL);	// a gateway command goes out once
+#endif
 		view.state = RS_IDLE;
 		view.dmr.state = RDMR_IDLE;
 		view.dtmf_digits[0] = 0;
@@ -1914,6 +1965,9 @@ static bool bcast_rx;
 static bool p25_radio;
 static bool nxdn_radio;
 static bool ysf_radio;
+#if CONFIG_DSTAR
+static bool dstar_radio;	// D-STAR with "dstar", or "dstarch", which also makes the channel a D-STAR one
+#endif
 // Hardware options (Settings > Advanced > Hardware, hal_hwopt.h) only with the "hwopt" token: a revision that starts
 // unset and a plain option
 static int8_t hwopt_val[2];
@@ -1938,30 +1992,185 @@ uint32_t ui_svc_features(void)
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
-	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF);
+	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF)
+#if CONFIG_DSTAR
+	       & ~(dstar_radio ? 0 : UI_FEAT_DSTAR)
+#else
+	       & ~UI_FEAT_DSTAR
+#endif
+	       ;
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
-static char sim_names[UI_NAME_COUNT][17];
+static char sim_names[UI_NAME_COUNT][UI_NAME_TEXT_MAX + 1];
 static void sim_names_reset(void)
 {
+	memset(sim_names, 0, sizeof sim_names);
 	strcpy(sim_names[UI_NAME_RADIO], "Q0TEST");
 	strcpy(sim_names[UI_NAME_BOOT1], "Q0TEST");
 	strcpy(sim_names[UI_NAME_BOOT2], "Jamie Thompson");
 	sim_names[UI_NAME_YSF_CALL][0] = '\0';
 }
-void ui_svc_name_get(uint8_t which, char out[17])
+void ui_svc_name_get(uint8_t which, char out[UI_NAME_TEXT_MAX + 1])
 {
 	strcpy(out, which < UI_NAME_COUNT ? sim_names[which] : "");
 }
+#if CONFIG_DSTAR
+static void sim_dstar_view(void);
+#endif
 bool ui_svc_name_set(uint8_t which, const char *text)
 {
 	if (which >= UI_NAME_COUNT)
 		return false;
-	strncpy(sim_names[which], text, 16);
-	sim_names[which][16] = '\0';
+	// Each field cut to its own length, as the codeplug's is
+	size_t max = 16;
+#if CONFIG_DSTAR
+	if (which >= UI_NAME_DSTAR_MY)
+		max = which == UI_NAME_DSTAR_MY ? 8 : which == UI_NAME_DSTAR_SUFFIX ? 4 : 20;
+#endif
+	snprintf(sim_names[which], sizeof sim_names[which], "%.*s", (int)max, text);
 	sim_rec.codeplug_writes++;
+#if CONFIG_DSTAR
+	if (which >= UI_NAME_DSTAR_MY) {
+		// The radio core takes the codeplug's record again: PTT sends the station typed
+		for (char *p = sim_names[which]; which != UI_NAME_DSTAR_MSG && *p != '\0'; p++)
+			*p = *p >= 'a' && *p <= 'z' ? (char)(*p - 'a' + 'A') : *p;
+		sim_dstar_view();
+		changed();
+	}
+#endif
 	return true;
 }
+#if CONFIG_DSTAR
+// D-STAR (radio_dstar.h): the "dstar" token makes this a radio that runs D-STAR, "dstarch" also makes the channel a
+// stored D-STAR one ("dstarch:rpt" through a repeater, ":nocall" with no MY set, ":novoice" with no memory for the
+// codec); the station is My radio's (sim_names), UR's choices as the radio core keeps them (for now, one
+// transmission), and a transmission heard ("dstarrx", until "dstarend")
+static bool sim_dstar_rpt, sim_no_dstar_call, sim_dstar_no_voice;
+// The text the radio view does not carry (radio_dstar_heard, radio_dstar_sends), as the UI services hand it out
+static radio_dstar_heard_t sim_heard;
+static radio_dstar_sends_t sim_sends;
+
+void ui_svc_dstar_heard(radio_dstar_heard_t *out) { *out = sim_heard; }
+void ui_svc_dstar_sends(radio_dstar_sends_t *out) { *out = sim_sends; }
+
+// What PTT sends and the flags that don't depend on what is heard, for a channel in D-STAR
+static void sim_dstar_view(void)
+{
+	radio_dstar_view_t *d = &view.dstar;
+	const char *my = sim_names[UI_NAME_DSTAR_MY][0] ? sim_names[UI_NAME_DSTAR_MY] :
+			 sim_no_dstar_call ? "" : worst ? "Q1WWWW/P" : "Q1ABC";
+
+	if (view.ch.mode != RADIO_MODE_DSTAR)
+		return;
+	snprintf(sim_sends.my, sizeof sim_sends.my, "%.8s", my);
+	snprintf(sim_sends.suffix, sizeof sim_sends.suffix, "%.4s", sim_names[UI_NAME_DSTAR_SUFFIX]);
+	d->flags = (uint8_t)((d->flags & (RADIO_DSTAR_HEARD | RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED | RADIO_DSTAR_LATE |
+					  RADIO_DSTAR_DATA)) | RADIO_DSTAR_ON | (my[0] == '\0' ? RADIO_DSTAR_NO_CALL : 0) |
+			     (sim_dstar_no_voice ? RADIO_DSTAR_NO_VOICE : 0));
+	d->tx_repeater = sim_dstar_rpt;
+	strcpy(sim_sends.rpt1, sim_dstar_rpt ? "Q1RPT  B" : "DIRECT");
+	strcpy(sim_sends.rpt2, sim_dstar_rpt ? "Q1RPT  G" : "DIRECT");
+	if (d->ur_mode == RDSTAR_UR_CHANNEL)
+		strcpy(sim_sends.ur, "CQCQCQ");
+	d->tx_gen++;
+}
+
+// A channel taken, or its changes for now dropped: a stored D-STAR channel runs in D-STAR where the radio does, and
+// nothing is heard yet
+static void sim_dstar_channel(void)
+{
+	uint8_t heard_gen = view.dstar.heard_gen, tx_gen = view.dstar.tx_gen;
+
+	memset(&view.dstar, 0, sizeof view.dstar);
+	memset(&sim_heard, 0, sizeof sim_heard);
+	view.dstar.heard_gen = (uint8_t)(heard_gen + 1u);
+	view.dstar.tx_gen = tx_gen;
+	if (dstar_radio && view.ch.kind == CODEPLUG_KIND_DSTAR) {
+		view.ch.mode = RADIO_MODE_DSTAR;
+		view.dmr.active = false;
+	}
+	sim_dstar_view();
+}
+
+void radio_req_dstar_ur(uint8_t mode, const char *ref)
+{
+	radio_dstar_view_t *d = &view.dstar;
+	char link[RADIO_DSTAR_CALL + 1];
+
+	if (view.ch.mode != RADIO_MODE_DSTAR || (mode == RDSTAR_UR_REPLY && sim_heard.my[0] == '\0'))
+		return;
+	if (mode == RDSTAR_UR_LINK) {
+		// As the request carries the text and the radio task takes it (radio_task.c, radio_sm.c): refused, nothing
+		// changes
+		char text[RADIO_DSTAR_CALL + 1];
+
+		radio_dstar_ur_unpack(radio_dstar_ur_pack(mode, ref), text);
+		if (!radio_dstar_link_ur(link, text))
+			return;
+		link[RADIO_DSTAR_CALL] = '\0';
+	}
+	d->ur_mode = mode;
+	switch (mode) {
+	case RDSTAR_UR_REPLY: snprintf(sim_sends.ur, sizeof sim_sends.ur, "%s", sim_heard.my); break;
+	case RDSTAR_UR_LINK: snprintf(sim_sends.ur, sizeof sim_sends.ur, "%s", link); break;
+	case RDSTAR_UR_UNLINK: strcpy(sim_sends.ur, "       U"); break;
+	case RDSTAR_UR_ECHO: strcpy(sim_sends.ur, "       E"); break;
+	case RDSTAR_UR_INFO: strcpy(sim_sends.ur, "       I"); break;
+	default: strcpy(sim_sends.ur, "CQCQCQ"); break;
+	}
+	d->tx_gen++;
+	view.temporary = mode != RDSTAR_UR_CHANNEL || view.temp != 0;	// as the radio core: BACK on Home drops it
+	changed();
+}
+
+static void sim_dstar_on(const char *arg)
+{
+	dstar_radio = true;
+	sim_dstar_rpt = arg != NULL && strcmp(arg, "rpt") == 0;
+	sim_no_dstar_call = arg != NULL && strcmp(arg, "nocall") == 0;
+	sim_dstar_no_voice = arg != NULL && strcmp(arg, "novoice") == 0;
+	view.ch.kind = CODEPLUG_KIND_DSTAR;
+	view.ch.rx_tone = view.ch.tx_tone = (subtone_t){ TONE_NONE, 0 };
+	view.dmr.active = false;
+	ch_saved = view.ch;	// the stored channel: BACK on Home leaves it one
+	ch_saved.mode = RADIO_MODE_DMR;	// its record's stand-in
+	sim_dstar_channel();
+	changed();
+}
+
+// "dstarrx:CALL,SUFFIX,UR,MESSAGE" (underscores are spaces): a transmission heard, playing until dstarend
+static void sim_dstar_rx(char *arg)
+{
+	radio_dstar_view_t *d = &view.dstar;
+	char *f[4] = { arg, NULL, NULL, NULL };
+
+	for (int i = 1; i < 4 && f[i - 1] != NULL; i++) {
+		char *c = strchr(f[i - 1], ',');
+		if (c != NULL) {
+			*c = 0;
+			f[i] = c + 1;
+		}
+	}
+	for (int i = 0; i < 4; i++) {
+		for (char *p = f[i]; p != NULL && *p != 0; p++) {
+			if (*p == '_')
+				*p = ' ';
+		}
+	}
+	snprintf(sim_heard.my, sizeof sim_heard.my, "%s", f[0] != NULL ? f[0] : "");
+	snprintf(sim_heard.suffix, sizeof sim_heard.suffix, "%s", f[1] != NULL ? f[1] : "");
+	snprintf(sim_heard.ur, sizeof sim_heard.ur, "%s", f[2] != NULL ? f[2] : "CQCQCQ");
+	snprintf(sim_heard.msg, sizeof sim_heard.msg, "%s", f[3] != NULL ? f[3] : "");
+	strcpy(sim_heard.rpt1, sim_sends.rpt1);
+	strcpy(sim_heard.rpt2, sim_sends.rpt2);
+	d->repeater = d->tx_repeater;
+	d->heard_gen++;
+	d->flags |= RADIO_DSTAR_HEARD | RADIO_DSTAR_RX | (sim_dstar_no_voice ? 0 : RADIO_DSTAR_PLAYED);
+	view.state = RS_RX;
+	view.rssi_dbm = -83;
+	changed();
+}
+#endif
 void ui_svc_boot_text(char line1[17], char line2[17])
 {
 	strcpy(line1, sim_names[UI_NAME_BOOT1]);
@@ -2134,6 +2343,10 @@ bool ui_svc_mode(uint8_t mode)
 	retune();
 	view.ch.mode = mode;
 	view.dmr.active = mode == RADIO_MODE_DMR;
+#if CONFIG_DSTAR
+	memset(&view.dstar, 0, sizeof view.dstar);
+	sim_dstar_view();
+#endif
 	if (view.vfo) {
 		vfo_mode = mode;
 		default_target();
@@ -3147,6 +3360,10 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	p25_radio = false;
 	nxdn_radio = false;
 	ysf_radio = false;
+#if CONFIG_DSTAR
+	dstar_radio = sim_dstar_rpt = sim_no_dstar_call = sim_dstar_no_voice = false;
+	memset(&view.dstar, 0, sizeof view.dstar);
+#endif
 #if CONFIG_YSF
 	sim_no_ysf_call = false;
 #endif
@@ -3380,7 +3597,8 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "mode") == 0) snprintf(got, sizeof got, "%s", view.ch.mode == RADIO_MODE_DMR ? "dmr" :
 								     view.ch.mode == RADIO_MODE_P25 ? "p25" :
 								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" :
-								     view.ch.mode == RADIO_MODE_YSF ? "ysf" : "fm");
+								     view.ch.mode == RADIO_MODE_YSF ? "ysf" :
+								     view.ch.mode == RADIO_MODE_DSTAR ? "dstar" : "fm");
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
 #if CONFIG_YSF
 	else if (strcmp(key, "wxcmd") == 0) snprintf(got, sizeof got, "%d", sim_wx_cmd);
@@ -3597,6 +3815,29 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(1500);
 		return true;
 	}
+#if CONFIG_DSTAR
+	if (strcmp(t, "dstar") == 0) {		// this radio runs D-STAR
+		dstar_radio = true;
+		return true;
+	}
+	if (strcmp(t, "dstarch") == 0) {
+		sim_dstar_on(arg);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "dstarrx") == 0 && arg != NULL) {
+		sim_dstar_rx(arg);
+		advance(1500);
+		return true;
+	}
+	if (strcmp(t, "dstarend") == 0) {
+		view.dstar.flags &= (uint8_t)~(RADIO_DSTAR_RX | RADIO_DSTAR_PLAYED);
+		view.state = RS_IDLE;
+		changed();
+		advance(200);
+		return true;
+	}
+#endif
 	if (strcmp(t, "aprstx") == 0 || strcmp(t, "aprsend") == 0) {
 		bool on = strcmp(t, "aprstx") == 0;
 		view.state = on ? RS_TX : RS_IDLE;
@@ -3905,7 +4146,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {	// the debug link sets the mode (DMR_FIELDS): fm, dmr, p25 or nxdn
 		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
-			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :
+			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF : strcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR :
 			    strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
 		advance(100);
 		return true;
@@ -3963,6 +4204,7 @@ static bool run_token(char *t, char *err, size_t len)
 					*ch = ' ';
 		}
 		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
+			strcmp(k, "dstar") == 0 ? CODEPLUG_KIND_DSTAR :
 			strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN :
 			strcmp(k, "p25tr") == 0 ? CODEPLUG_KIND_P25_TRUNK : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
@@ -4360,6 +4602,14 @@ static bool run_token(char *t, char *err, size_t len)
 		uint8_t id = color ? UI_SET_ACCENT : theme ? UI_SET_THEME : large ? UI_SET_LARGE_TEXT : UI_SET_STRIP;
 		ui_svc_setting_set(id, v);
 		ui_apply_setting(id, v);
+		advance(200);
+		return true;
+	}
+	if (strcmp(t, "largetext") == 0 && arg != NULL) {
+		int v = strcmp(arg, "on") == 0;
+
+		ui_svc_setting_set(UI_SET_LARGE_TEXT, v);
+		ui_apply_setting(UI_SET_LARGE_TEXT, v);
 		advance(200);
 		return true;
 	}

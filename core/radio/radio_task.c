@@ -826,8 +826,18 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
-#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DSTAR
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
+#endif
+#if CONFIG_DSTAR
+// The text rides in the request itself: eight characters of seven bits beside the mode
+void radio_req_dstar_ur(uint8_t mode, const char *ref)
+{
+	uint64_t bits = radio_dstar_ur_pack(mode, ref);
+
+	post_pair(RREQ_DSTAR_UR, (int32_t)(mode | (uint32_t)(bits & 0xFFFFFFu) << 8), (uint32_t)(bits >> 24),
+		  pdMS_TO_TICKS(20));
+}
 #endif
 #if CONFIG_RADIO_DETOUR
 bool radio_req_detour(uint8_t op, uint32_t backstop_ms)
