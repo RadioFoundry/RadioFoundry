@@ -12,7 +12,7 @@ Every feature, the build switch it sits behind (`CONFIG_<switch>` in `config/fea
   figures are approximate.
   - DM-1701: default image 704,632 B of its 720 KB app region (sectors 3-9).
   - MD-380: default image 575,736 B of its 848 KB app region (sectors 3-10), then without P25, NXDN and YSF; the figures
-    for those three and what follows them are from a later build, with them on (689,024 B).
+    for those three and what follows them are from a later build, with them on (689,160 B).
   - A switch's figure includes its text in every language the image carries: the language tables hold only the
     strings of the code a build compiles ([translating.md](dev/translating.md)).
   - `*` = off by default; measured by turning it on in that radio's default build.
@@ -493,10 +493,10 @@ sector 11 ([codec-md380.md](spec/codec-md380.md)). With link time optimization, 
 
 | MD-380 build | Flash | Free |
 |---|---:|---:|
-| Default (UHF) | 689,024 | 179,328 |
+| Default (UHF) | 689,160 | 179,192 |
 | Maximal (every switch it supports, PPP and Italian included) | 765,676 | 102,676 |
 
-The default image uses 115,256 B of the 131,068 B of main RAM. What leaving out P25, NXDN and YSF gives back:
+The default image uses 115,272 B of the 131,068 B of main RAM. What leaving out P25, NXDN and YSF gives back:
 
 | Left out | Flash | RAM |
 |---|---:|---:|

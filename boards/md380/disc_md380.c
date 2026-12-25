@@ -52,7 +52,9 @@ static const flatfill_t pc3_flat = {
 };
 static volatile uint32_t head;		// samples made since the start, by the interrupt
 static uint32_t tail;			// ... and read
-static volatile uint32_t t_start;	// the time of sample 0 at the antenna; the interrupt moves it past a lost half
+static uint32_t t_start;		// the time of sample 0 at the antenna, moved past the halves lost up to lost_seen
+static volatile uint32_t lost, lost_at;	// halves lost, and the first sample after the last of them, by the interrupt
+static uint32_t lost_seen;
 static bool running;
 
 void DMA2_Stream2_IRQHandler(void)
@@ -64,9 +66,10 @@ void DMA2_Stream2_IRQHandler(void)
 	}
 	bool second = (isr & DMA_LISR_TCIF2) != 0;
 	if (second && (isr & DMA_LISR_HTIF2)) {
-		// A half late: only the one the DMA isn't in now is whole. The other is a hole in the samples' times
+		// A half late (nothing holds this interrupt off for two): only the one the DMA isn't in now is whole
 		second = DMA2_Stream2->NDTR > HALF_SCANS * PINS;
-		t_start += HALF_OUT * (1000000u / RATE_HZ);
+		lost_at = head;
+		lost++;
 	}
 	const volatile uint16_t *p = &raw[second ? HALF_SCANS * PINS : 0u];
 	int16_t *in = &line[(HIST + LOOK) * PINS];
@@ -103,6 +106,7 @@ static void scan_start(void)
 			   DMA_SxCR_HTIE | DMA_SxCR_TCIE;
 	memset(line, 0, sizeof line);
 	head = tail = 0;
+	lost = lost_at = lost_seen = 0;
 	HAL_NVIC_SetPriority(DMA2_Stream2_IRQn, IRQ_PRIORITY, 0);
 	HAL_NVIC_EnableIRQ(DMA2_Stream2_IRQn);
 	DMA2_Stream2->CR |= DMA_SxCR_EN;
@@ -165,6 +169,30 @@ static void rx_stop(void)
 	(void)md380_disc_power(false);
 }
 
+// Moves the reader past a hole, so the samples of one read are one stretch of time: past a lost half (what was unread
+// before it goes too), and past what the ring no longer holds. True when it moved
+static bool skip_hole(void)
+{
+	uint32_t l, at, h = head, from = tail;
+
+	do {
+		l = lost;
+		at = lost_at;
+	} while (l != lost);
+	bool moved = l != lost_seen;
+	if (moved) {
+		if ((int32_t)(at - tail) > 0) {
+			tail = at;
+		}
+		t_start += (l - lost_seen) * (HALF_OUT * (1000000u / RATE_HZ));
+		lost_seen = l;
+	}
+	if ((int32_t)(h - tail) > (int32_t)(RING - HALF_OUT)) {
+		tail = h - (RING - 2u * HALF_OUT);
+	}
+	return moved || tail != from;
+}
+
 static uint16_t rx_read(int16_t *buf, uint16_t max)
 {
 	// An overrun stops the ADC's requests, a transfer error the stream, both until a new start
@@ -172,12 +200,10 @@ static uint16_t rx_read(int16_t *buf, uint16_t max)
 		scan_start();
 		return 0;
 	}
-	uint32_t h = head;
-
-	if (h - tail > RING - HALF_OUT) {
-		tail = h - (RING - 2u * HALF_OUT);	// fell behind: the next read starts after the hole (rx_time_us says where)
+	if (skip_hole()) {
+		return 0;	// a hole since the caller asked for the time: the next rx_time_us and read are after it
 	}
-	uint32_t n = h - tail;
+	uint32_t n = head - tail;
 	if (n > max) {
 		n = max;
 	}
@@ -190,6 +216,7 @@ static uint16_t rx_read(int16_t *buf, uint16_t max)
 
 static uint32_t rx_time_us(void)
 {
+	(void)skip_hole();
 	return t_start + tail * (1000000u / RATE_HZ);
 }
 

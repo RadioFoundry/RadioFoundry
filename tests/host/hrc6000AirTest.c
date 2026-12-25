@@ -177,7 +177,7 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 static struct {
 	bool feeds, on, refuse;
 	int starts, stops, have;
-	uint32_t made, t0;
+	uint32_t made, t0, hole_us;	// hole_us: time lost right after the next read
 } own;
 static bool own_start(void) { own.starts++; own.on = !own.refuse; return own.on; }
 static void own_stop(void) { own.stops++; own.on = false; CHECK(lock_depth == 0); }
@@ -189,6 +189,10 @@ static uint16_t own_read(int16_t *buf, uint16_t max)
 		buf[i] = (int16_t)own.made++;
 	}
 	own.have -= n;
+	if (n) {
+		own.t0 += own.hole_us;
+		own.hole_us = 0;
+	}
 	return n;
 }
 static uint32_t own_time(void) { return own.t0 + own.made * 125u; }
@@ -1071,6 +1075,12 @@ static void test_own_tap(void)
 	own.have = 2000;			// more than a poll takes: the rest waits
 	hrc6000_air_poll(AIR);
 	CHECK(own.have == 2000 - 512);
+	own.have = 64;				// samples lost behind a read: that read keeps its time, the next has the hole
+	own.hole_us = 4000;
+	int first = smg.calls;
+	uint32_t made_us = own.t0 + own.made * 125u;
+	hrc6000_air_poll(AIR);
+	CHECK(smg.calls == first + 2 && smg.t[first] == made_us && smg.t[first + 1] == made_us + 32 * 125 + 4000);
 	own.have = 0;
 
 	air_tx_chunk_t c = chunk(0x11, 144, AIR_TX_LAST);

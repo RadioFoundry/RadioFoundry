@@ -178,6 +178,8 @@ Our allocation, following the DM-1701 (`boards/dm1701`), since the same MCU pins
 | TIM7 | 30 ms one-shot after the RF TX interrupt: the burst's PA off (section 5.6) | 5 |
 | DMA1 Stream0 ch0 / Stream5 ch2 | I2S3 receive / I2S3ext transmit (PCM, section 6.2) | 6 |
 | DMA2 Stream4 ch0 | ADC1 continuous scan (circular; with `CONFIG_SUBTONE` half and full transfer interrupts feed the sub-audio detector, section 6.4) | 7 with `CONFIG_SUBTONE`, else none |
+| DMA2 Stream2 ch1 | ADC2 scan of PC3 and PA2, the discriminator tap (circular, half and full transfer), only while P25, NXDN or YSF receives (section 4.11) | 7 |
+| TIM2 | Starts that scan 24,000 times a second (TRGO), only while the tap runs | - |
 | USART3 | GPS NMEA receive (RXNE interrupt into a ring buffer) | 7 |
 | TIM8 | LCD backlight PWM, CH1 on PC6 | - |
 | TIM3 | sub-audio tone PWM, CH2 on PC7, only with `CONFIG_SUBTONE` and only while a tone is sent (section 6.4) | 6 |

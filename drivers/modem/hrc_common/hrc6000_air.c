@@ -862,12 +862,12 @@ static void own_tap_samples(hrc6000_air_t *a)
 		return;
 	}
 	for (uint8_t i = 0; i < OWN_READS && a->open && a->own_run; i++) {
-		uint32_t t0 = now(a);
+		uint32_t t0 = now(a), t = a->tap_desc->rx_time_us();	// before the read: a hole can follow it
 		uint16_t n = a->tap_desc->rx_read(s, OWN_READ);
 		if (n == 0) {
 			return;
 		}
-		air_softmodem_rx(a->sm, s, n, a->tap_desc->rx_time_us() - (uint32_t)n * SAMPLE_US);
+		air_softmodem_rx(a->sm, s, n, t);
 		a->st.halves++;
 		a->st.modem_us += now(a) - t0;
 		a->st.modem_span_us += (uint32_t)n * SAMPLE_US;

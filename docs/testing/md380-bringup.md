@@ -34,7 +34,7 @@ audio path to the speaker, issue 2, and the features the board leaves off. The d
 
 ## P25, NXDN and YSF
 
-In the default image; run on a UHF radio against the SDR bench at the lowest power
+In the default image. Run on a UHF radio, with a build that adds the bench diagnostics, against the SDR bench at the lowest power
 ([hardware-md380.md](../spec/hardware-md380.md) 4.11 has how receive works):
 
 | Test | Result |
@@ -46,7 +46,7 @@ In the default image; run on a UHF radio against the SDR bench at the lowest pow
 | NXDN transmit, 9600 and 4800 bit/s | 156 and 152 voice frames, no CRC failure |
 | YSF transmit, DN and VW | 150 and 147 frames, no error |
 
-Not checked: the VHF image, a live system, and a second radio of another make.
+Not checked: the default image without the diagnostics, the VHF image, a live system, and a second radio of another make.
 
 ## Web installer from stock (2026-10-27)
 
