@@ -65,7 +65,7 @@ async function openPage(radio) {
 		convertDb: iddb.convert, dbHeader: iddb.readHeader, h: () => { const n = {}; S.nodes.push(n); return n; }, t: (k) => k, fmtNum: String, localStorage: {
 			getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
 		diag: { note() {} }, problems: () => [], refresh() {}, setTimeout() {}, clearTimeout() {}, saveDraft() {}, saveBytes: () => null, keepRadioImage() {}, offerFit() { throw new Error("offerFit"); },
-		say: (text) => { S.said = text; }, show() {}, ensureStorage: async () => true, connect: async () => S.conn,
+		say: (text) => { S.said = text; }, show() {}, ensureStorage: async () => true, connect: async () => S.conn, writeRadio() {},
 		withProgress: (_, fn) => fn({ set() {} }), exclusive: (fn) => fn(), fail: (stage, e) => { throw new Error(stage, { cause: e }); },
 		dialog: (title, body, label, ok) => { S.asked = { body, ok }; } });
 	runInContext(PAGE, ctx);
