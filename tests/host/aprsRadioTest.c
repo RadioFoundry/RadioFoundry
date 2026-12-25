@@ -1658,6 +1658,71 @@ static void test_gps_status(void)
 	CHECK(position_gps(&g, now) && !g.fix);		// the old fix was dropped with the setting
 }
 
+// A fix long out of date is forgotten. Its time stamp is not compared for good: half the clock's range later
+// (24.8 days) its age would read as negative, and the old position would count as new
+static void test_stale_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	static const uint32_t later[] = { 0x40000000u, 0x80000000u, 0xC0000000u };
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	uint32_t t0 = now;
+	position_nmea(rmc, strlen(rmc), false, now);	// a host on the port for a while, then gone
+	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST && fx.lat == 481173000);
+	CHECK(position_fix(&fx, now + 61000) == POSITION_SRC_FIXED);	// a look ahead leaves the fix as it is
+	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST);
+	run(61000);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		now = t0 + later[k];
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	}
+	// The board's GPS, silent since: not heard, at a minute and after
+	t0 = now;
+	position_nmea(rmc, strlen(rmc), true, now);
+	CHECK(position_gps(&g, now) && g.fix);
+	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
+		CHECK(!position_gps(&g, t0 + 61000));
+		CHECK(!position_gps(&g, t0 + later[k]));
+	}
+	position_nmea(rmc, strlen(rmc), true, t0 + 0xC0000000u);	// until it speaks again
+	CHECK(position_gps(&g, t0 + 0xC0000000u) && g.fix);
+}
+
+// A stamp nothing reads goes out of date for good too (position_tick, from the radio's poll): a host position taken
+// once is not back as new when the board GPS, in use for 30 days since, loses its fix. The same for the GPS last heard,
+// which only the Position screen asks about
+static void test_unread_fix_uptime(void)
+{
+	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
+	position_fix_t fx;
+	position_gps_t g;
+
+	reset();
+	aprs_set_test_call("Q1TST");
+	configure(0, false);
+	position_nmea(rmc, strlen(rmc), false, now);
+	for (int day = 0; day < 30; day++) {
+		position_nmea(rmc, strlen(rmc), true, now);
+		run(RADIO_POLL_MS);
+		CHECK(position_fix(&fx, now) == POSITION_SRC_GPS);
+		now += 86400000u;
+	}
+	run(RADIO_POLL_MS);
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+	for (int day = 0; day < 30; day++) {
+		now += 86400000u;
+		run(RADIO_POLL_MS);
+	}
+	CHECK(!position_gps(&g, now));
+	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
+}
+
 // DMR destination: EP the default and stored values (a stored 5057 is kept as stored), BVA at the ends of the
 // 24-bit range (0 and above 16777215 load as the default), PBT random IDs survive store and reload
 static uint32_t dst_after_reload(uint32_t id)
@@ -2192,6 +2257,7 @@ static void mute_case(bool hook)
 	hw.noise_on_aprs = 30;	// a carrier on 144.390
 	run(200);
 	CHECK(spk_on && !spk_muted && aprs_rx_listening());	// off by default: plays as before
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));	// and lights the screen
 	aprs_cfg_t c;
 	aprs_get_cfg(&c);
 	c.mute = true;
@@ -2199,8 +2265,10 @@ static void mute_case(bool hook)
 	run(100);
 	CHECK(aprs_rx_listening());
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
+	CHECK(sm.view.state == RS_RX && !radio_view_wakes(&sm.view));	// nothing to hear: the screen stays as it is
 	req(RREQ_MONITOR, 1);
 	CHECK(spk_on && !spk_muted);
+	CHECK(sm.view.state == RS_RX && radio_view_wakes(&sm.view));
 	req(RREQ_MONITOR, 0);
 	run(100);
 	CHECK(hook ? spk_on && spk_muted : !spk_on);
@@ -2224,6 +2292,9 @@ static void mute_case(bool hook)
 	req(RREQ_MONITOR, 1);
 	CHECK(hw.rx_hz == CH2_HZ && spk_on && !spk_muted);
 	req(RREQ_MONITOR, 0);
+	sm.view.state = RS_RX;	// a call there lights the screen
+	CHECK(radio_view_wakes(&sm.view));
+	sm.view.state = RS_IDLE;
 	c.mute = false;
 	aprs_set_cfg(&c, now);
 	fake_tap.caps = 0;
@@ -2672,6 +2743,8 @@ int main(void)
 	test_dmr_position();
 	test_gps_setting();
 	test_gps_status();
+	test_stale_fix_uptime();
+	test_unread_fix_uptime();
 	test_cfg_store();
 	test_dmr_dst();
 	test_codeplug_path();

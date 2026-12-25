@@ -25,6 +25,7 @@
 #if CONFIG_DMR	// the whole file: DMR only
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include "hal_time.h"
 #include "debuglink/dlog.h"
 #if CONFIG_AIR
@@ -579,6 +580,7 @@ static void sys_line_check(void)
 #if CONFIG_DMR
 // The soft combiner (dmr-modem.md 2.2.1), about 2 KB of heap, held only while DMR runs: set and freed by this task,
 // the one that combines
+_Static_assert(sizeof(dmrSoftComb_t) <= RTOS_HEAP_DMR_SOFT, "the heap is sized for one combiner (app/rtos_heap.h)");
 static const dmrSoftHoldOps_t soft_ops = { pvPortMalloc, vPortFree, lock, unlock };
 static dmrSoftHold_t soft_hold = { &eng.soft, &soft_ops, { 0 } };
 #endif
@@ -649,7 +651,7 @@ void hrc_glue_dmr_init(hrc_t *modem, const hrc_glue_dmr_board_t *b)
 	exti_setup();
 	exti_enable(false);
 	if (task == NULL) {
-		xTaskCreate(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
+		RTOS_TASK(dmr_task, "dmr", DMR_TASK_STACK, NULL, DMR_TASK_PRIORITY, &task);
 	}
 }
 
@@ -1466,6 +1468,7 @@ bool hrc_glue_dmr_stats_line(uint8_t i, char *buf, uint8_t len)
 	case 24:	// embedded LCs put together from the tap, voice indexes the EMB corrected; voice bursts with a CRC
 			// error, the last one's voice index and its place in the LC look
 		put_kv(&o, "emb", m->tr_emb_lcs);
+		put_kv(&o, " bd", m->tr_emb_bd);
 		put_kv(&o, " fix", m->tr_index_fix);
 		put_kv(&o, " cv", m->rx_crc_voice);
 		put_kv(&o, " i", m->crc_voice_idx);

@@ -25,7 +25,7 @@ A) beside the channel's (`cc`, `ts`), which PTT always uses.
 
 | Call | Played when |
 |---|---|
-| Group (FLCO 0) | its talkgroup is the talk target's, all call (0xFFFFFF), in the channel's RX group list (listen list), the reply target's during the reply window, the talkgroup a one-shot target stands in for (section 2, item 0), or hear all, "digital monitor" in the UI (the hear-all latch: the MONITOR key's press toggles it on a DMR channel, its release does nothing (#19); Quick 5; `radio_req_dmr_hear_all`; until the channel changes, DMR stops (a mode change), or BACK on Home; the end of a call doesn't end it. A zone or VFO scan started with it on keeps it on at every stop and latches it on the channel the scan ends on; turning it off during the scan ends it for the scan, [radio-features.md](radio-features.md) 2). On a trunked channel it follows every talkgroup's grant instead ([dmr-trunking.md](dmr-trunking.md), Grants): the call plays on its own slot and the system's color code, not any |
+| Group (FLCO 0) | its talkgroup is the talk target's, all call (0xFFFFFF), in the channel's RX group list (listen list), the reply target's during the reply window, the talkgroup a one-shot target stands in for (section 2, item 0), or hear all, "digital monitor" in the UI (the hear-all latch: the MONITOR key's press toggles it on a DMR channel, its release does nothing (#19); Quick 5; `radio_req_dmr_hear_all`; until the channel changes, DMR stops (a mode change), or BACK on Home; the end of a call doesn't end it, nor does a pause that comes back to the channel: an FM APRS beacon or a roam probe (#2112). A zone or VFO scan started with it on keeps it on at every stop and latches it on the channel the scan ends on; turning it off during the scan ends it for the scan, [radio-features.md](radio-features.md) 2). On a trunked channel it follows every talkgroup's grant instead ([dmr-trunking.md](dmr-trunking.md), Grants): the call plays on its own slot and the system's color code, not any |
 | Private (FLCO 3) | addressed to our ID (the channel's DMR ID override, else the radio's), or all call, or hear all |
 | Our own ID as source | not while we transmit. Through a repeater or as an SFR user, also not for `DMR_CALL_OWN_ECHO_MS` (700 ms) after our call ended or was cut short (the repeater's echo of our call), unless the echo has already ended with its terminator. On plain simplex nothing echoes us, so the window does not apply: a hotspot's parrot can answer within 700 ms. Otherwise our ID is judged as any other call, so a parrot's playback of our call plays (#294). A terminator from our ID ends only the call with its LC, never another station's |
 | Encrypted | with the applicable privacy key; AES requires the opening PI header and a matching key (section 5) |
@@ -34,8 +34,24 @@ A call that doesn't pass is shown as busy ("not played") while it lasts, and cou
 
 A voice LC header or terminator whose RS(12,9) check fails is not taken. With the channel's Accept invalid CRC
 (`dmr_listen_filter_t.accept_bad_crc`, [open-firmware-cps.md](open-firmware-cps.md) 7.3.3) it is taken when the same
-9 LC octets failed among the last four failures (`core/fec/rx_seen.h`): a system that sends every LC that way repeats
-it, and a burst damaged on the air rarely decodes the same twice. The call stack counts those (`rx_lc_taken`).
+9 LC octets are among the last 12 different ones that failed (`core/fec/rx_seen.h`): a system that sends every LC that
+way repeats it, and a burst damaged on the air rarely decodes the same twice. A voice burst's embedded LC whose
+checksum failed (`dmr_burst_t.lc_bad`, [dmr-modem.md](dmr-modem.md) 2.4) is taken by the same rule, so a late entry on
+such a system opens at the second superframe's burst F. A modem whose chip gives no voice before it reports the call
+can't do that when the chip reports no such late entry (the modem's or the radio's page says so). The table is shared
+with the headers (the same 9 octets) and holds a call's LC, its talker alias and its position together. The call stack
+counts those (`rx_lc_taken`).
+
+Some of these systems also send a manufacturer's FLCOs, with FID 0x10, in the embedded LC, while their headers and
+terminators carry the standard's (seen on the air). An LC taken by this rule is first rewritten in the standard's
+numbers (`dmr_lc_to_standard`), so both name the same call:
+
+| FID 0x10, FLCO | Taken as |
+|---|---|
+| 0x10 | group voice (FLCO 0, FID 0) |
+| 0x20 | group voice with the privacy option (FLCO 0, the FID kept) |
+| 0x14-0x17 | talker alias header and blocks 1-3 (FLCO 4-7, FID 0) |
+| any other | not taken |
 
 The caller is shown by name when one is known: the channel's talk target and listen list contacts first, then every
 codeplug contact with that ID (group and private IDs are separate name spaces), then, for a private ID, the DMR ID
@@ -131,7 +147,8 @@ chosen target is the VFO's from then on (`dmr.target_manual` stays 0); "call bac
 
 A mode change retunes the same frequency. FM to DMR starts the call stack and sets the board to DMR; DMR to FM stops
 it, and the VFO's FM bandwidth and tones come back. No sub-audio squelch is set while in DMR, whatever tone the VFO
-holds. A build without `CONFIG_FM` has a DMR VFO and no mode change; one without `CONFIG_DMR` has an FM VFO only.
+holds. DMR, P25, NXDN and YSF always receive and transmit with the 12.5 kHz filter, on both receivers. The stored
+bandwidth is FM's: a channel or VFO that holds 25 kHz keeps it for FM, and digital modes don't use it. A build without `CONFIG_FM` has a DMR VFO and no mode change; one without `CONFIG_DMR` has an FM VFO only.
 
 A split VFO's TX frequency is set by `radio_req_vfo_tx` (`RREQ_VFO_TX`, the quick tile TX freq, [information-architecture.md](../ux/information-architecture.md) 5): any frequency in a transmit band, 0 for simplex, in the VFO only, not while transmitting or in hotspot mode. The receiver isn't retuned. It is saved with the VFO's settings (`vfo_tx_hz`).
 
@@ -182,10 +199,13 @@ complete at the first zero character (padding) or once all four parts are in. A 
 starts a new alias; a new talker resets it.
 
 Transmit (`CONFIG_DMR_TALKER_ALIAS`): the radio name (the codeplug callsign, 8 characters) in ISO 8-bit, when the
-channel's talker alias setting asks for text on its timeslot. From the second superframe, every other superframe
-carries one alias LC instead of the voice LC (LC, header, LC, block 1, LC, header, ...), so late entry still finds the
-voice LC within two superframes. The modem takes the new embedded LC at the next burst A it sets up; the stack hands
-it over before queueing that burst A.
+channel's talker alias setting asks for text on its timeslot. The first three superframes (`DMR_CALL_TX_ALIAS_LEAD_SF`)
+carry the voice LC alone; from the fourth, every other superframe carries one alias LC instead (LC, LC, LC, header,
+LC, block 1, LC, header, ...) for the whole over, so late entry still finds the voice LC within two superframes. The
+lead is for receivers that lose the start of an over and take the first embedded LC they decode as the call's,
+whatever its FLCO: one logged a call of ours under a source and talkgroup made of our alias header's text (issue 898).
+The modem takes the new embedded LC at the next burst A it sets up; the stack hands it over before queueing that
+burst A.
 
 ### 3.1 GPS Info
 
@@ -212,8 +232,9 @@ Transmit, when either asks for it:
 At
 PTT the radio core takes the position in use (`position_now`: GPS on boards with one, the host's NMEA, else the fixed
 position; position ambiguity applied) and hands it to the stack (`dmr_call_set_tx_gps`); no position, no GPS Info. The GPS Info
-LC is one more entry at the end of the talker alias rotation in the odd superframes: LC, header, LC, block 1, LC,
-block 2, LC, GPS, ... with an alias, or LC, GPS, LC, GPS without (counter `tx_gps_lcs`). The position error says 20 m
+LC is one more entry at the end of the talker alias rotation, after the same three-superframe lead: LC, LC, LC,
+header, LC, block 1, LC, block 2, LC, GPS, ... with an alias, or LC, LC, LC, GPS, LC, GPS without (counter
+`tx_gps_lcs`). The position error says 20 m
 for GPS and host fixes, 200 m for a typed position, or the ambiguity's blur. It needs no APRS: the setting and the
 position are the position service's, built with `CONFIG_DMR_GPS`. A radio without a GPS sends its fixed position.
 A modem that can't send the LC mid-call sets `hal_dmr_modem_t.tx_no_gps_lc`, and its overs carry no GPS Info
@@ -229,9 +250,21 @@ in two superframes. Playback starts at the burst that completed the LC. A new ta
 passing overs without a header) switches the caller from the embedded LC. The host tests cover joining at burst C,
 the lone burst, the stale LC needing confirmation, a fresh LC taken at once, and a talker change.
 
-A call lost for a moment, with no terminator heard, ends and has to be joined again. Where the modem can prove the
-same call is back, that takes one superframe instead of two, and it counts as one call
-([dmr-modem.md](dmr-modem.md) 2.4).
+On a weak signal the embedded LC can stay unreadable for seconds while the voice is still good enough to follow. Two
+consecutive voice bursts therefore play without an LC when it is known whose they are (`rx_presume`):
+
+| Voice without an LC | Taken for | Until |
+|---|---|---|
+| After a call that faded or lost its sync, no terminator heard, the same frequency, slot and color code (with digital monitor on, both must be known), not when turning digital monitor off ended the call | that call, and it counts as one ([dmr-modem.md](dmr-modem.md) 2.4) | 1.5 s after the call ended |
+| On a channel a trunked system granted (`dmr_call_expect`) | the granted call. The talker is the grant's; in a group call after a terminator nobody until an LC names one, and the screens show the talkgroup. A terminator names the talker of a call that ends without an LC | the next channel |
+
+The first LC read settles it: the same target plays on without a break, another target ends the presumed call and is
+judged by the listen rules. Nothing is presumed in the fade time after a terminator (its call's last bursts can be
+reported behind it), for a burst whose slot is not known through a repeater, or for a granted target that may be
+encrypted, which a grant doesn't say and the LC does: one whose last call was encrypted waits for an LC, and one not
+the last heard waits for the burst F of a superframe heard whole from its burst B, whose LC would have told. An LC to that target whose
+checksum failed is enough to mark the call encrypted. Nor for
+1.5 s after a PI header (the call it begins is encrypted), nor while our own over may be coming back from a repeater.
 
 ## 5. Privacy
 

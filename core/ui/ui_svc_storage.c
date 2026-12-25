@@ -15,6 +15,7 @@
 #include <string.h>
 #include "board.h"
 #include "ui_svc.h"
+#include "fmt.h"	// POS_FMT_*
 #include "i18n.h"
 #include "radio/radio.h"
 #include "settings/settings.h"
@@ -27,6 +28,10 @@
 #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
 #include "hal_time.h"
 #include "config.h"
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+#include "radio/dual_power.h"
+#include "radio/scan.h"
+#endif
 #if CONFIG_BT
 #include "bt/bt.h"
 #endif
@@ -323,7 +328,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 #endif
 	case UI_SET_POS_FORMAT: {
 		uint8_t format = SETTINGS_FIELD(pos_format);
-		return format <= 2 ? format : 0;
+		return format < POS_FMT_COUNT ? format : POS_FMT_DEGREES;
 	}
 	case UI_SET_POS_SEND_S:
 		return SETTINGS_FIELD(pos_send_s);
@@ -428,10 +433,13 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
+	case UI_SET_POS_FIXED_ALT:
 	case UI_SET_POS_DMR_CALLS:
 	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
+		if (id == UI_SET_POS_FIXED_ALT)
+			return pc.fix_alt_m == INT16_MIN ? POSITION_ALT_NONE : pc.fix_alt_m;
 		return id == UI_SET_POS_SOURCE ? pc.pref : id == UI_SET_POS_FIXED_LAT ? pc.fix_lat :
 		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon :
 		       id == UI_SET_POS_DMR_CALLS ? pc.dmr_gps : pc.ysf_gps;
@@ -611,7 +619,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 		} else if (id == UI_SET_GPS) {
 			st->gps = value != 0;
 		} else if (id == UI_SET_POS_FORMAT) {
-			st->pos_format = (uint8_t)clamp16(value, 0, 2);
+			st->pos_format = (uint8_t)clamp16(value, 0, POS_FMT_COUNT - 1);
 		} else {
 			st->pos_send_s = clamp16(value, 0, 0xFFFF);
 		}
@@ -792,11 +800,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_POS_SOURCE:
 	case UI_SET_POS_FIXED_LAT:
 	case UI_SET_POS_FIXED_LON:
+	case UI_SET_POS_FIXED_ALT:
 	case UI_SET_POS_DMR_CALLS:
 	case UI_SET_POS_YSF_CALLS: {
 		position_cfg_t pc;
 		position_get_cfg(&pc);
-		if (id == UI_SET_POS_SOURCE) {
+		if (id == UI_SET_POS_FIXED_ALT) {
+			if (value != POSITION_ALT_NONE && (value < -500 || value > 9999))
+				return false;
+			pc.fix_alt_m = value == POSITION_ALT_NONE ? INT16_MIN : (int16_t)value;
+		} else if (id == UI_SET_POS_SOURCE) {
 			if (value < 0 || value >= POSITION_PREF_COUNT)
 				return false;
 			pc.pref = (uint8_t)value;
@@ -854,6 +867,9 @@ static struct {
 	};
 	uint32_t id;		// the talk target's, or the radio's own DMR ID
 	bool private_call;
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	bool dual_power;
+#endif
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 	bool air_set;		// write_channel_job: air is the channel's block
 	ui_air_conv_t air;
@@ -936,6 +952,11 @@ static bool cp_post(void (*fn)(void *ctx))
 	if (job.held != 0) {
 		return false;
 	}
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (fn == save_channel_job)
+		job.dual_power = ui_svc_view.scan == SCAN_DUAL && job.temp == RADIO_TEMP_POWER &&
+				 ui_svc_view.split == RADIO_SPLIT_OFF;
+#endif
 	if (!codeplug_foreign()) {
 		return storage_job_post(fn, NULL);
 	}
@@ -1298,8 +1319,21 @@ static void save_channel_job(void *ctx)
 	if (job.temp & RADIO_TEMP_TS)
 		job_ch.timeslot = job.now.timeslot;
 	bool ok;
-	if (!air_save_now(job.channel, &job_ch, &ok))
-		ok = codeplug_set_channel(job.channel, &job_ch);
+	if (!air_save_now(job.channel, &job_ch, &ok)) {
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+		// Publish the channel with the write. A clear request here would follow a later A/B selection.
+		if (job.dual_power) {
+			storage_lock();
+			ok = codeplug_set_channel(job.channel, &job_ch);
+			if (ok)
+				radio_dual_power_saved(job.channel);
+			storage_unlock();
+			if (ok)
+				return;
+		} else
+#endif
+			ok = codeplug_set_channel(job.channel, &job_ch);
+	}
 	if (!ok) {
 		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
 		return;
@@ -1332,27 +1366,39 @@ static void selected_view(void)
 #endif
 }
 
-// Whether the radio is on a stored channel (its view in ui_svc_view)
-static bool take_channel(void)
+// A save belongs to the selected pane, even while the receiver is listening to the other one.
+static const radio_view_t *save_view(void)
 {
-	if (job_busy()) {
-		return false;	// the last write is still going on
-	}
 	selected_view();
-	if (ui_svc_view.vfo || ui_svc_view.channel_number == 0 || ui_svc_view.hotspot) {
-		return false;
+#if CONFIG_DUAL_WATCH
+	ui_dual_ref_t ref[2];
+	uint8_t sel;
+	if (ui_svc_dual_get(ref, &sel)) {
+		// ui_dual_view can fall back to the tuned channel until the selected pane has a snapshot.
+		const radio_view_t *v = &ui_svc_view;
+		if (v->vfo != ref[sel].vfo || (!v->vfo && (v->zone_index != ref[sel].zone || v->zone_pos != ref[sel].pos)))
+			return NULL;
 	}
-	job.channel = ui_svc_view.channel_number;
-	job.temp = ui_svc_view.temp;
-	job.power = ui_svc_view.power;
-	job.squelch = ui_svc_view.squelch;
-	job.now = ui_svc_view.ch;
+#endif
+	return &ui_svc_view;
+}
+
+// Take the channel number and the changes for now from the same view before posting the job.
+static bool take_channel(const radio_view_t *v)
+{
+	if (job_busy() || !v || v->vfo || v->channel_number == 0 || v->hotspot)
+		return false;
+	job.channel = v->channel_number;
+	job.temp = v->temp;
+	job.power = v->power;
+	job.squelch = v->squelch;
+	job.now = v->ch;
 	return true;
 }
 
 bool ui_svc_save_channel(void)
 {
-	return take_channel() && cp_post(save_channel_job);
+	return take_channel(save_view()) && cp_post(save_channel_job);
 }
 
 #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
@@ -1581,14 +1627,16 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call)
 {
 	if (id == 0)
 		return false;
-	selected_view();
-	if (ui_svc_view.vfo) {
-		if (!(CONFIG_VFO && CONFIG_DMR) || ui_svc_view.hotspot)
+	const radio_view_t *v = save_view();
+	if (!v)
+		return false;
+	if (v->vfo) {
+		if (!(CONFIG_VFO && CONFIG_DMR) || v->hotspot)
 			return false;
 		radio_req_dmr_target(id, private_call, false);	// the VFO's own target: kept with its settings, nothing to write
 		return true;
 	}
-	if (!take_channel())
+	if (!take_channel(v))
 		return false;
 	job.id = id;
 	job.private_call = private_call;

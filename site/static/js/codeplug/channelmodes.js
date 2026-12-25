@@ -164,6 +164,41 @@ export function decodeModes(m, b) {
 	}
 }
 
+// The radio-wide unit IDs an image holds, by kind name: {P25: 1234, NXDN: 0}, 0 = none
+export function unitIds(b) {
+	const area = decodeArea(b), entries = area.state === "valid" ? area.entries : [];
+	return Object.fromEntries(unitKinds().map((k) => [k.token, k.module.settings.decode(getValue(entries, MODE_KEY.setting + k.id)).unitId]));
+}
+
+const unitKinds = () => KINDS.filter((k) => k.module.settings?.fields.some((f) => f.key === "unitId"));
+
+// The unit IDs a radio (have: its bytes, dmrId: its DMR ID) transmits, by kind name: {id, from: "own" | "dmr" |
+// "default"}. With none set, the kind's fallback: the DMR ID, else a default every such radio shares
+export function unitIdsSent(have, dmrId) {
+	const own = unitIds(have);
+	return Object.fromEntries(unitKinds().map((k) => {
+		if (own[k.token]) return [k.token, { id: own[k.token], from: "own" }];
+		const id = k.module.settings.unitFallback(dmrId);
+		return [k.token, { id, from: dmrId && id === dmrId ? "dmr" : "default" }];
+	}));
+}
+
+// The image's radio-wide unit IDs replaced by those of the radio (have: its bytes). A radio without one gets none:
+// with the file's it would transmit another radio's ID. base: the bytes the image was opened from; an ID edited since
+// stays
+export function keepUnitIds(bytes, have, base = null) {
+	const area = decodeArea(bytes), own = unitIds(have), now = unitIds(bytes), was = base && unitIds(base);
+	if (area.state !== "valid") return;
+	let entries = area.entries;
+	for (const k of unitKinds()) {
+		if (own[k.token] === now[k.token] || (was && was[k.token] !== now[k.token])) continue;
+		const key = MODE_KEY.setting + k.id;
+		const v = k.module.settings.encode({ unitId: own[k.token] }, getValue(entries, key));
+		entries = v ? setValue(entries, key, v) : deleteValue(entries, key);
+	}
+	if (entries !== area.entries) putArea(bytes, entries);
+}
+
 // --- The record a channel of a kind keeps (2.3) ---
 
 // The base record's fields for channel c: the safe stand-in (DMR, receive only) unless the tag says the base stands
@@ -381,8 +416,9 @@ export function modeEntries(m, entries, baseNames = () => new Map(), sizing = fa
 	}
 	for (const [key, c] of tagged) {
 		const prev = getValue(out, key), here = decodeTag(prev), read = decodeTag(c.tagRaw);
-		// the tag the channel came with: the one at its number, else the one it had where it was read
-		const src = here && here.kind === c.kind ? here : read && read.kind === c.kind ? read : null;
+		// the tag the channel came with, else the one at its number: a moved channel's parameters a module doesn't read
+		// (a kind this editor doesn't know) go with it
+		const src = read && read.kind === c.kind ? read : here && here.kind === c.kind ? here : null;
 		const mod = kindRow(c.kind)?.module;
 		let params = src ? src.params : new Uint8Array(0);
 		if (mod && !(src && sameValue(mod.decode(src.params), c.params))) params = mod.encode(c.params, src?.params ?? null);

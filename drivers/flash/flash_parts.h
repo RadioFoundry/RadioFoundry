@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // The flash parts RadioFoundry knows, NOR and NAND, for every radio (docs/spec/flash-parts.md). A NOR family is its
-// JEDEC maker and memory type, with the size from the capacity code; a NAND part is its maker and device. A part
-// found on a radio is added here, never in a board. tools/boards.py checks each board.toml flash_jedec against it
+// JEDEC maker and memory type, with the size from the capacity code; a NAND part is its maker and device. A NOR
+// part that isn't here is still used, without its block protection cleared (spi_nor_probe). A part found on a radio is
+// added here, never in a board. tools/boards.py checks each board.toml flash_jedec against it
 #ifndef FLASH_PARTS_H
 #define FLASH_PARTS_H
 
