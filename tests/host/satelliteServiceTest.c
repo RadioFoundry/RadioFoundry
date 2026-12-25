@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "position/position.h"
+#include "radio/scan.h"
 #include "satellite/service.h"
 
 static int failures, checks;
@@ -208,10 +209,17 @@ static void test_tracking_refusal_reasons(void)
 	satellite_service_tracking_request(&service, true, 0u, 200u, &channel, &update);
 	CHECK(!update.tracking && update.record_index == 0u && update.status == SATELLITE_TRACKING_HOTSPOT_ON);
 	channel.hotspot = false;
-	channel.scan = 1u;
+	channel.scan = SCAN_ZONE;
 	satellite_service_tracking_request(&service, true, 0u, 300u, &channel, &update);
 	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_SCAN_ON);
-	channel.scan = 0u;
+	channel.scan = SCAN_VFO;
+	satellite_service_tracking_request(&service, true, 0u, 310u, &channel, &update);
+	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_SCAN_ON);
+	// Dual watch runs on the scan engine, but the user never started a scan: it has its own reason
+	channel.scan = SCAN_DUAL;
+	satellite_service_tracking_request(&service, true, 0u, 320u, &channel, &update);
+	CHECK(!update.tracking && update.record_index == 0u && update.status == SATELLITE_TRACKING_DUAL_WATCH_ON);
+	channel.scan = SCAN_OFF;
 	satellite_service_tracking_request(&service, true, 0u, 400u, &channel, &update);
 	CHECK(update.tracking && update.status == SATELLITE_TRACKING_UNAVAILABLE);
 	satellite_service_tracking_request(&service, false, 0u, 500u, &channel, &update);
