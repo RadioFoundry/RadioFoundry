@@ -31,7 +31,6 @@ channel on --dmr-freq, another frequency); --dmr-cc is the channel's color code.
 talk group, which the radio always listens to.
 A call to a group the channel doesn't listen to is heard but never played: no voice counted, never the last call."""
 import json
-import math
 import time
 import warnings
 
@@ -548,7 +547,12 @@ def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig):
     doesn't join the call again. The channel takes the next color code (a temporary change) once the radio hears the
     outbound, before the call starts."""
     shown = []
-    lag = []
+    base = {}
+
+    def stats():
+        """(firmware ms, voice bursts the stack has taken): one view read, stamped by the radio"""
+        ms, _, kv = radio.link.view_section("dmr_stats")
+        return ms, int(kv["call.rx_voice_bursts"])
 
     def other_cc(radio):
         radio.link.dmr_fields(cc=(int(radio.view(["dmr"])["dmr.cc"]) + 1) % 16)
@@ -556,13 +560,18 @@ def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig):
     def change(radio, home, mark):
         shown.append(radio.link.view(["dmr_call"]).get("call.src"))
         assert radio.view(["dmr"]).get("dmr.hear_all_latch") == "1", "digital monitor wasn't on for the call"
-        # Only the monitor command after the mark: the bursts played between the two replies are link time
         mark()
-        t_marked = time.monotonic()
+        # The bursts are counted from the radio's own time stamps, not the link's: a baseline read just before the
+        # command, then the first read that shows the latch off. Link time between them is the radio's to play in
+        base["ms"], base["vb"] = stats()
         radio.link.monitor(False)
-        lag.append(time.monotonic() - t_marked)
-        radio.wait_for(lambda x: x.get("dmr.hear_all_latch") == "0", timeout=3, sections=("dmr",),
-                       what="the hear-all latch")
+        t_end = time.monotonic() + 3.0
+        while True:
+            ms, _, kv = radio.link.view_section("dmr")
+            if kv.get("dmr.hear_all_latch") == "0":
+                base["off_ms"] = ms
+                break
+            assert time.monotonic() < t_end, "the hear-all latch stayed on after the monitor command"
         time.sleep(1.0)
 
     d, joined, left, calls, recs = _run_change(radio, sdr_bench, pytestconfig, 1, change, leave=other_cc,
@@ -572,6 +581,11 @@ def test_outbound_voice_monitor_off_other_cc(radio, sdr_bench, pytestconfig):
     ends = d["call.rx_end_term"] + d["call.rx_end_sync"] + d["call.rx_end_fade"]
     assert ends == 0, f"the call ran on after digital monitor went off, then ended by itself: {d}"
     assert d["call.rx_calls"] == 0 and _joins(d) == 0, f"the radio took the call again: {d}"
-    limit = 3 + math.ceil(lag[0] / 0.06)
-    print(f"{lag[0] * 1000:.0f} ms from the mark to the monitor command's reply: up to {limit} bursts")
-    assert d["call.rx_voice_bursts"] <= limit, f"the call played on after digital monitor went off: {d}"
+    played = stats()[1] - base["vb"]
+    window = (base["off_ms"] - base["ms"]) & 0xFFFFFFFF
+    # A window of W ms holds at most W // 60 + 1 burst starts, and a burst already in the stack's event queue when the
+    # latch clears counts too
+    limit = window // 60 + 2
+    print(f"{played} bursts played from the baseline; latch seen off {window} ms after it (radio time): "
+          f"up to {limit} bursts")
+    assert played <= limit, f"the call played on after digital monitor went off: {played} bursts, {d}"
