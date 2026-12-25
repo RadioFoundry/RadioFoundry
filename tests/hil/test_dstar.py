@@ -20,6 +20,10 @@ reflector changes nothing; RPT1 and RPT2 set for now show as what PTT sends (`ds
 channel's own UR and routing back (and, on a stored channel held in D-STAR for now, the channel's own mode: the test
 enters D-STAR again), `channel` the channel's own UR. Nothing is sent.
 
+test_dstar_ur_dual_watch: in a dual watch of that channel and the zone's next one, an echo command chosen through
+the D-STAR command is still what PTT sends each time the watch is back on the channel, two rounds at least. Needs a
+zone of two channels. Nothing is sent.
+
 test_dstar_station (opt-in: --allow-codeplug-write --callsign CALL): MY (--callsign), a suffix and a message written
 to the codeplug's D-STAR record (the CPKV command) show as what PTT sends, without a restart; the record is put back
 as it was. Nothing is sent.
@@ -315,6 +319,62 @@ def test_dstar_ur(radio):
                 f"a caller was heard ({v0.get('dstar.my')!r}) but reply was not taken"
     v = radio.view(["dstar"])
     assert v.get("dstar.ur_mode") == "channel", f"UR {v.get('dstar.ur_mode')} left behind"
+
+
+@pytest.mark.feature("dstar")
+def test_dstar_ur_dual_watch(radio):
+    """A gateway command chosen in dual watch stays with its channel: the watch's hops to the other channel and back
+    don't drop it (the load of a channel drops every change for now; the watch keeps each channel's)."""
+    dstar_view(radio)
+    f = radio.link.view(["features"])
+    if f.get("scan.built") != "1" or f.get("dual.built") != "1":
+        skip("not_built", "built without CONFIG_SCAN or CONFIG_DUAL_WATCH")
+    core = radio.core()
+    if core.get("vfo") == "1":
+        skip("state", "the watch pairs two channels of a zone: the radio is on the VFO")
+    size = as_int(core.get("zone_size")) or 0
+    if size < 2:
+        skip("state", "the zone needs two channels for a watch")
+    a = as_int(core["zone_pos"], 0)
+    b = (a + 1) % size
+    L = radio.link
+    with dstar_for_now(radio):
+        L.scan("dual", b)
+        try:
+            radio.wait_for(lambda v: v.get("scan") == "dual", 2.0, sections=("features",), what="scan=dual")
+            # The UI takes the watch over from the debug link, which starts it again: choose after that
+            if "ui.dual" in L.view(["link"]):
+                radio.wait_for(lambda v: v.get("ui.dual") == "1", 2.0, sections=("link",), what="the UI's watch")
+            else:
+                time.sleep(1.0)
+            L.dstar_ur("echo")
+            radio.wait_for(lambda v: v.get("dstar.ur_mode") == "echo", 3.0, sections=("dstar",),
+                           what="the command taken on the selected channel")
+            # Two rounds of the watch at least: on the other channel, then the command again on this one, twice
+            away = back = 0
+            seen_b, end = False, time.monotonic() + 12.0
+            while time.monotonic() < end and back < 2:
+                v = radio.view(["core", "dstar"])
+                pos = as_int(v.get("zone_pos"), -1)
+                # (the view shows what the engine sends once it runs on the channel again)
+                if pos == a and v.get("mode") == "dstar" and v.get("dstar.on") == "1":
+                    # (dstar.tx_ur is read from another task while the engine's block loads: empty then, never
+                    # another UR)
+                    ur = v.get("dstar.tx_ur") or ""
+                    assert v.get("dstar.ur_mode") == "echo" and ur in ("", " " * 7 + "E"), \
+                        f"the command was dropped after {away} hops away: {v.get('dstar.ur_mode')!r}, UR {ur!r}"
+                    if seen_b and ur:
+                        back += 1
+                        seen_b = False
+                elif pos == b and not seen_b:
+                    seen_b = True
+                    away += 1
+                time.sleep(0.05)
+            assert back >= 2, f"the watch didn't go round twice in 12 s (away {away}, back {back})"
+        finally:
+            if radio.link.view(["features"]).get("scan") != "off":
+                L.scan("cancel")
+                radio.wait_for(lambda v: v.get("scan") == "off", 3.0, sections=("features",), what="scan off")
 
 
 @pytest.mark.feature("dstar")
