@@ -8,7 +8,7 @@ id = "db25d"
 name = "Radioddity DB25-D PRO"
 maker = "Radioddity"
 model = "DB25-D PRO"
-also = ["Kydera CDR-300UV"]
+also = ["Kydera CDR-300UV", "Retevis RT73"]
 kind = "mobile"
 # where the radio appears in the site's lists (the lowest: the home page's radio)
 order = 4
@@ -41,18 +41,26 @@ name = "DB25-D PRO: two BK4819 (2024 on)"
 level = "supported"
 runs = { board = "db25d" }
 
+# the chips of a D64: only the version text differs (hardware-db25d.md 4.8)
+[[hardware.variants]]
+code = "D4"
+name = "FD6818 transceiver, 0x7813 LO (DB25-D and Retevis RT73, 2021)"
+level = "testing"
+notice = "RadioFoundry has not been confirmed on a D4 radio, so FM and DMR may not receive or transmit. To go back, select a firmware file for version D4 in Restore. Nobody has tried this on a D4 radio yet, so going back may not work either."
+runs = { board = "db25d" }
+
 [[hardware.variants]]
 code = "D64"
 name = "FD6818 transceiver, 0x7813 LO (2021-2023)"
 level = "testing"
-notice = "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode."
+notice = "An owner reports that FM and DMR work on a D64 radio, with low audio. The project has not tested this version itself. To go back, write the manufacturer's firmware file through the factory update mode."
 runs = { board = "db25d" }
 
 [[hardware.variants]]
 code = "D66"
 name = "FD6818 transceiver and LO (2021-2023)"
 level = "testing"
-notice = "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode."
+notice = "An owner reports that FM and DMR work on a D66 radio, with low transmit audio. The project has not tested this version itself. To go back, write the manufacturer's firmware file through the factory update mode."
 runs = { board = "db25d" }
 
 [[hardware.variants]]
@@ -66,7 +74,7 @@ runs = { board = "db25d" }
 level = "supported"
 summary = """\
 FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings \
-storage work on the radio. The older FD6818 batches run the same image, untested on a radio. Open: the Retevis RT73."""
+storage work on the radio. The older FD6818 batches run the same image, not yet confirmed on each."""
 release = "stable"
 
 [ci]
@@ -86,6 +94,51 @@ backup = { stock = "full", rfoundry = "full", spi_size = 0 }
 # smaller part, which a recognized chip raises at run time (hardware-db25d.md 6.6); this is the larger, so the
 # protected regions below cover their place on both
 nand_blocks = 2048
+
+# The firmware files from before the 2024-05-09 build, for the web flasher's Restore (docs/dev/board-registry.md): each
+# runs on the versions it names, none on a DBB. chips: the versions RadioFoundry reports for their RF chips
+# (hardware-db25d.md 4.8)
+[[flash.restore_files]]
+name = "Retevis RT73 909E.D4.EARSAB.007"
+sha256 = "4df99694566c05bceb7254f0e45ea384888eefa62c9b71fe714d5c3b8a21fe9d"
+variants = ["D4"]
+chips = ["D64"]
+
+[[flash.restore_files]]
+name = "Retevis RT73 909E.D4.EARSAB.010"
+sha256 = "658e681686483cf5fe61b3d92d4f133f1bf1f9330691061c07e8d0f28f77cb31"
+variants = ["D4"]
+chips = ["D64"]
+
+[[flash.restore_files]]
+name = "Retevis RT73 909E.D4.EARSAB.014"
+sha256 = "6a7d1a254e2e00bde351dc28bb4e250aadc98c813a8d2202b0b966855e27f683"
+variants = ["D4"]
+chips = ["D64"]
+
+[[flash.restore_files]]
+name = "Retevis RT73 909E.D66.EARSAB.014"
+sha256 = "d39827b7764e8efa7f9ac55c4992d9fbfbd17980050eab5d10db27f668bec339"
+variants = ["D66"]
+chips = ["D66"]
+
+[[flash.restore_files]]
+name = "DB25-D 909E.D6x.EARSAB.017 (2022-10-25)"
+sha256 = "c2f550abbf9d96576be908cb0494270f9051b6e8a015adfabc3718924304da55"
+variants = ["D4", "D64", "D66"]
+chips = ["D64", "D66"]
+
+[[flash.restore_files]]
+name = "DB25-D 909E.D6x.EARSAB.018 (2022-11-23)"
+sha256 = "efa6b5dfda36b06f1bc810f04f6da5eb72ece791fde1943b23d91ae74d755f00"
+variants = ["D4", "D64", "D66"]
+chips = ["D64", "D66"]
+
+[[flash.restore_files]]
+name = "DB25-D 909E.Dx.EARSAB.018 (2023-07-06)"
+sha256 = "03f3ddfe1c4117ddf4ed64eaa1f72cd24783d5d0de8933ce53651e02b4fe2e68"
+variants = ["D4", "D64", "D66", "D6T"]
+chips = ["D64", "D66", "D6T"]
 
 # Flash no tool erases or writes (docs/dev/board-registry.md, "Protected regions"): mem, start and end (exclusive)
 # as offsets in that memory, what with the spec section that establishes it

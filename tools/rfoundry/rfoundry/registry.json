@@ -4789,12 +4789,20 @@
      null,
      null
     ],
+    "D4": [
+     "FD6818 transceiver, 0x7813 LO (DB25-D and Retevis RT73, 2021)",
+     "db25d",
+     null,
+     "testing",
+     "RadioFoundry has not been confirmed on a D4 radio, so FM and DMR may not receive or transmit. To go back, select a firmware file for version D4 in Restore. Nobody has tried this on a D4 radio yet, so going back may not work either.",
+     null
+    ],
     "D64": [
      "FD6818 transceiver, 0x7813 LO (2021-2023)",
      "db25d",
      null,
      "testing",
-     "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "An owner reports that FM and DMR work on a D64 radio, with low audio. The project has not tested this version itself. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "D66": [
@@ -4802,7 +4810,7 @@
      "db25d",
      null,
      "testing",
-     "The FD6818 transceiver and LO settings have not been checked on a radio, so FM and DMR may not receive or transmit. To go back, write the manufacturer's firmware file through the factory update mode.",
+     "An owner reports that FM and DMR work on a D66 radio, with low transmit audio. The project has not tested this version itself. To go back, write the manufacturer's firmware file through the factory update mode.",
      null
     ],
     "D6T": [

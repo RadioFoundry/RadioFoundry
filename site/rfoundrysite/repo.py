@@ -387,6 +387,7 @@ def c7000_flash():
 	flash layout and LED pins from stubtool, the codec slot and the codec profiles from tools/hrc7000_codec.py. The stub
 	images themselves go to c7000-stub.json (c7000_stub()), loaded only when a C7000 radio is flashed."""
 	st, dc, fl = _tool("stub", "stubtool.py"), _tool("tools", "hrc7000_codec.py"), _tool("tools", "serial_loader.py")
+	reg = _tool("tools", "boards.py").load()
 	boards = {}
 	for bid, lay in dc.BOARDS.items():
 		# the bootloader's ID string (serial_loader.MODELS): in the first 48 KB of the program flash, it tells the radios apart
@@ -402,6 +403,8 @@ def c7000_flash():
 			       # codec_boards: a second SoC that runs the first SoC's codec, then its own)
 			       "codec_boards": list(lay.get("codec_boards", (bid,))),
 			       "calibration": lay.get("calibration"),
+			       # the firmware files the restore takes by their SHA-256 ([[flash.restore_files]])
+			       "restore_files": reg[bid].data["flash"].get("restore_files", []),
 			       # (with its status LED pins, which also go into the stub's parameter block before it is sent, and
 			       # for a SoC of a radio with two (pair) its UART, and the bridge that reaches a second SoC)
 			       "stub_board": {k: (list(v) if isinstance(v, tuple) else v) for k, v in st.C7_BOARDS[bid].items()

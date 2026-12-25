@@ -248,6 +248,10 @@ BOARD_SCHEMA = {
         # settled; the steps say what the screen shows instead
         "led_hints": _opt(bool),
         "stock_versions": _req(STR_LIST),
+        # firmware files the web flasher's Restore takes by their SHA-256 alone (the HR_C7000 boards): variants, the
+        # [hardware] variants each runs on; chips, the ones the running firmware reports for their chips
+        "restore_files": _opt(("list", {"name": _req(str), "sha256": _req(str), "variants": _req(STR_LIST),
+                                        "chips": _opt(STR_LIST)})),
         "backup": _req({"stock": _req(("none", "full")), "rfoundry": _req(("none", "full")), "spi_size": _req(int)}),
         # the largest SPI NAND the radios are fitted with, in blocks, when they carry more than one size and the
         # spi_nand_t declares the smallest: the NAND is sized by it, so [[flash.protect]] can cover every part
@@ -1365,6 +1369,8 @@ def variant_problems(bid, d, boards, bad):
     hw = d["hardware"]
     vs = hw.get("variants", [])
     if not vs:
+        if d["flash"].get("restore_files"):
+            bad("flash.restore_files go with hardware.variants (what each file runs on)")
         if "variant_pattern" in hw or "variant_check" in hw:
             bad("hardware.variant_pattern and variant_check go with hardware.variants")
         return
@@ -1379,6 +1385,16 @@ def variant_problems(bid, d, boards, bad):
     codes = [v["code"] for v in vs]
     if len(set(codes)) != len(codes):
         bad("hardware.variants names a code twice")
+    seen = set()
+    for f in d["flash"].get("restore_files", []):
+        if not re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) or f["sha256"] in seen:
+            bad("flash.restore_files %s: sha256 is not 64 lower-case hex digits, or is listed twice" % f["name"])
+        seen.add(f["sha256"])
+        for code in f["variants"] + f.get("chips", []):
+            if code not in codes:
+                bad("flash.restore_files %s: %r is not a [hardware] variant" % (f["name"], code))
+        if not f["variants"]:
+            bad("flash.restore_files %s: names no variant" % f["name"])
     ids = [u for v in vs for u in v.get("usb_ids", [])]
     for u in ids:
         if not re.fullmatch(r"[0-9A-F]{4}:[0-9A-F]{4}", u):

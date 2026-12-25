@@ -257,12 +257,13 @@ The Retevis RT73 is reported as the same radio (unverified) ([kydera-ham forum](
   Program flash part: ?. It's larger than 1 MB: the firmware keeps data above 0x0310C000.
 - **RF:** the PRO's RF board has **two Beken BK4819** transceivers with a TCXO (FCC photo). The receiver IF is
   51.550 MHz ([extended manual v3.4](https://radioddity.s3.amazonaws.com/2025-05-01_Extended_manual_for_Radioddity_DB25-D_PRO_-_DB40-D_-_GD-88_-_v3.4.pdf),
-  section 18.2). The release notes' batches D64, D66 and D6T are the FD6818 boards; **the PRO is DBB**. On the PRO, one BK4819 is the LO synthesizer at f_RX +
+  section 18.2). Batches D4, D64, D66 and D6T are the FD6818 boards; **the PRO is DBB**. On the PRO, one BK4819 is the LO synthesizer at f_RX +
   51.55 MHz and the other works at the IF in receive. BK4819 support first
   appears in the 2024-05-09 build, so older vendor images must not be loaded on a PRO. Both chips share one
   3-wire bus with separate enables.
-  The FD6818 batches pair an FD6818 main transceiver with a 0x7813 (D64), FD6818 (D66) or AT1141 (D6T) LO;
-  RadioFoundry drives all four from one image, the FD6818 ones untested ([hardware-db25d.md](hardware-db25d.md) 4.8).
+  The FD6818 batches pair an FD6818 main transceiver with a 0x7813 (D4, D64), FD6818 (D66) or AT1141 (D6T) LO;
+  RadioFoundry drives them all from one image. The project has not tested the FD6818 ones; owners report FM and DMR
+  working on a D64 and a D66 ([hardware-db25d.md](hardware-db25d.md) 4.8).
 - **Bands and power:** 136–174 / 400–480 MHz, 20 W or 5 W, 13.8 V ([radioddity.com](https://radioddity.com/products/radioddity-db25d)).
   The FCC grant lists 19.7 W conducted. The PA is a discrete RF MOSFET on the TX board (photo). PA power is set
   by DAC B with a ramp at each burst, as on the DM-32.

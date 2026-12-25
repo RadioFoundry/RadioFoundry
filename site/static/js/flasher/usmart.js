@@ -18,7 +18,8 @@ export const FLASH_BASE = 0x03000000, FLASH_SIZE = 0x200000;
 const APP_END = 0x0310C000;
 
 // ---------------------------------------------------------------------------------------------------------------
-// The protocol (hardware-db25d.md 7, Stub from stock). A command is one frame: "@AT", one filler byte, the text, CR LF.
+// The protocol (hardware-db25d.md 7). A command is one frame: "@AT=", the text, CR LF. The newer builds
+// take any byte in place of the "="; the older ones drop a frame without it.
 // The console times every byte at 20 ms, so a frame goes out in a single write; anything unframed is ignored. Replies:
 //   read_addr(0x0300c000)        -> "read_addr(0X300C000)=0XC001112C;"
 //   write_addr(0x00054000,0x1)   -> "write_addr(0X54000,0X1);" (the function returns nothing; the echo is the reply)
@@ -28,9 +29,15 @@ const APP_END = 0x0310C000;
 // own window (BUILDS). The console's command table lives in RAM at 0x18000840; its cmd_rec entry (+8) is called
 // through the table for every ordinary frame, so pointing it at the stub makes the next frame start the stub.
 
-const FRAME = "@AT ";
+// The frame starts, the one every known build takes first. The console that answers settles which one is used
+export const FRAMES = ["@AT=", "@AT "];
+const FRAME_ALT_MS = 500;	// how long the second one waits: a console that takes it answers within milliseconds
 export const STUB_WINDOW = [0x54000, 0x4000];		// [load address, size]
 export const HIJACK = 0x18000848;
+// The older builds' command table has no pad word, so cmd_rec is its first entry. HIJACK's next word tells the two
+// layouts apart: a function of the application, or here the table's entry count
+export const HIJACK_OLD = 0x18000840;
+const LAYOUT_WORD = 0x1800084C;
 export const APP_SIG = [0x0300C000, 0xC001112C];		// the application's first word: 2C 11 01 C0
 // Every vendor build known (hardware-db25d.md 7, USMART console): name, its build date, at: the word just below
 // "EARSAB.0NN" in its program flash (four words cover it: how the build is told), ram: the version string's copy in
@@ -52,12 +59,16 @@ export const BUILDS = [
 	{ name: "018", date: "2023-07-06", at: 0x03075AAC, ram: 0x18000A74, stub: false, window: [0x55000, 0x3000], hijack: 0x18000840 },
 	{ name: "018", date: "2022-11-23", at: 0x030759EC, ram: 0x18000A64, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
 	{ name: "017", date: "2022-10-21", at: 0x030759E8, ram: 0x18000A60, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
+	// one RF chip set each: no RAM copy, so ram is the whole version string in the program flash
+	{ series: "909E.D66.EARSAB", name: "014", date: "2022-04-04", at: 0x0307AAFC, ram: 0x0307AAF4, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
+	{ series: "909E.D4.EARSAB", name: "014", date: "2021-12-23", at: 0x0307AA3C, ram: 0x0307AA38, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
+	{ series: "909E.D4.EARSAB", name: "010", date: "2021-09-23", at: 0x0307AA94, ram: 0x0307AA90, stub: false, window: [0x56000, 0x2000], hijack: 0x18000840 },
 	// the GD-88's main SoC: of the B49E series only 021 has the console. Its route is not traced, so
 	// no load is tried; the window is that of a build the page doesn't know, and its version's RAM copy is not known
 	{ series: "B49E.D64.EOPSAB", name: "021", date: "2025-01-19", at: 0x0307E66C, stub: false, traced: false, window: [0x56000, 0x2000] },
 ];
 // A build this page doesn't know: the top 8 KB of SRAM, above the heap of every known build (its highest end:
-// 0x554A0, 2022-11-23), and the newer builds' table layout. The pointer check of an untried load still applies
+// 0x554A0, 2022-11-23). loadStub reads which table layout it has; the pointer check of an untried load still applies
 export const UNKNOWN_BUILD = { name: null, date: null, stub: false, window: [0x56000, 0x2000], hijack: 0x18000848 };
 const VERSION_WORDS = 6;	// "909E.DBB.EARSAB.018" and its terminator
 // Where a build this page doesn't know keeps the version string's RAM copy: around the known builds' (0x18000A60-0x18000B74)
@@ -142,14 +153,15 @@ export class Usmart {
 		this.log = log;
 		this.quiet = quiet;	// after a write's echo, how long the line must stay quiet before the next frame
 		this.target = stubTarget(null);
+		this.frame = null;	// the frame start this console answered (FRAMES), null until then
 	}
 
 	// The only things this class can send: framed read_addr lines, and write_addr lines to the stub window or the
 	// hijack word. Anything else is refused before the port.
-	async send(line) {
+	async send(line, frame = this.frame || FRAMES[0]) {
 		const w = WRITE.exec(line);
 		if (!(READ.test(line) || (w && writable(parseInt(w[1], 16), this.target)))) throw new UsmartError(`refused to send ${JSON.stringify(line)}`);
-		await this.s.write(new TextEncoder().encode(`${FRAME}${line}\r\n`));
+		await this.s.write(new TextEncoder().encode(`${frame}${line}\r\n`));
 	}
 
 	// Wait until a reply matching re with first number `addr` came in; returns its numbers, or null after `timeout`
@@ -167,12 +179,18 @@ export class Usmart {
 		return null;
 	}
 
-	// One read_addr: the 32-bit value, or null when no matching reply came in time
+	// One read_addr: the 32-bit value, or null when no matching reply came in time. Until the console has answered once,
+	// each frame start is tried
 	async readWord(addr, timeout = 1000) {
-		this.s.clear();
-		await this.send(`read_addr(0x${hex8(addr)})`);
-		const r = await this.reply(READ_REPLY, addr, timeout);
-		return r ? r[1] : null;
+		for (const frame of this.frame ? [this.frame] : FRAMES) {
+			this.s.clear();
+			await this.send(`read_addr(0x${hex8(addr)})`, frame);
+			const r = await this.reply(READ_REPLY, addr, frame === FRAMES[0] || this.frame ? timeout : Math.min(timeout, FRAME_ALT_MS));
+			if (!r) continue;
+			this.frame = frame;
+			return r[1];
+		}
+		return null;
 	}
 
 	// One write_addr: true once the radio echoed the address and the value, false when it did not. A write to a fixed
@@ -265,13 +283,18 @@ export class Usmart {
 	// build: the BUILDS entry (its window and hijack word), or null for the proven builds' own
 	async loadStub(image, { onProgress = () => {}, signal, untried = false, build = null } = {}) {
 		this.target = stubTarget(build);
-		const { window: [load, size], hijack } = this.target;
+		const { window: [load, size] } = this.target;
 		univFits(image, load, [load, size]);
 		const pad = new Uint8Array(Math.ceil(image.length / 4) * 4);
 		pad.set(image);
 		const words = Array.from({ length: pad.length / 4 }, (_, i) => new DataView(pad.buffer).getUint32(4 * i, true));
 		const sig = await this.readWordRetry(APP_SIG[0], 6, signal);
 		if (sig !== APP_SIG[1]) throw new UsmartError(`the application does not start as the original firmware does (0x${hex8(sig)})`);
+		if (build === UNKNOWN_BUILD) {
+			const next = await this.readWordRetry(LAYOUT_WORD, 6, signal);
+			this.target.hijack = next >= APP_SIG[0] && next < APP_END ? HIJACK : HIJACK_OLD;
+		}
+		const { hijack } = this.target;
 		if (untried) {
 			// read before anything points it at the stub (a read after that would start the stub)
 			const fn = await this.readWordRetry(hijack, 6, signal);

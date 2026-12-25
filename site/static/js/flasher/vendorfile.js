@@ -68,8 +68,10 @@ const keyedBoards = (fb, first) => Object.values(fb.boards).filter((b) => b.key_
 
 // One file against every radio: {board, kind, how, profile?, known?, key?, codecAt?, codec?} or {board: null, why,
 // problem}. kind "codec": the codec can be taken from it; "key": it gives a radio's bootloader key, not a codec
-// RadioFoundry can place; "codec-unmapped": it holds the codec of a build without a map; "progmem": a C-SKY radio's whole
-// program flash read with no codec known (a restore source, never a codec source); "readout": an STM32 radio's
+// RadioFoundry can place; "firmware": a restore source named by the registry (c7.restoreFile) without a codec
+// profile (one that has a profile is a "codec" and still a file for certain versions); "codec-unmapped": it holds the
+// codec of a build without a map; "progmem": a C-SKY radio's whole program flash read with no codec known (a restore
+// source, never a codec source); "readout": an STM32 radio's
 // flash read, which the page doesn't take. problem (no radio): "damaged", "wrong-key" (a vendor container no known
 // radio's key opens: another model, or a modified build), "unmapped" (a C-SKY codec no profile describes, for one of
 // boards), "internal" (a known file failing its own check) or "not-vendor"
@@ -95,6 +97,8 @@ export async function identifyFile(data, fb, boardId = null) {
 			return { sha, board: null, known: cprof.name, problem: "internal", why: e.message };
 		}
 	}
+	const named = c && c7.restoreFile(c, sha);
+	if (named) return { sha, board: named.board, kind: "firmware", how: "sha256", known: named.name };
 	const known = fb.known_files[sha];
 	if (startsWith(data, fb.magic)) {
 		let segs;
@@ -154,7 +158,7 @@ export async function identifyFile(data, fb, boardId = null) {
 		...(c && boardId && !known && c7.maybeProgmemDump(data, c, boardId) ? { dump: true } : {}) };
 }
 
-const RANK = { codec: 3, key: 2, "codec-unmapped": 1, progmem: 1, readout: 0 };
+const RANK = { codec: 3, key: 2, "codec-unmapped": 1, firmware: 1, progmem: 1, readout: 0 };
 
 // Everything in what the user picked, identified, and the best file for boardId: the one with the codec first, then one
 // that gives the bootloader key, then by name. {files: [{path, size, data, match}], skipped, best}; best is null when
@@ -170,6 +174,14 @@ export async function openVendorFile(name, data, fb, boardId) {
 	return { files, skipped, best: mine[0] || null };
 }
 
+// Whether a pick holds firmware files for different hardware versions of boardId (one zip with a file for each): the
+// restore can't tell which one the user means
+export function mixedVersions(opened, fb, boardId) {
+	const versions = (f) => f.match.board === boardId && fb.c7000 ? c7.restoreFile(fb.c7000, f.match.sha)?.variants.join() : undefined;
+	const made = opened.files.map(versions).filter(Boolean);
+	return !!opened.best && !!versions(opened.best) && new Set(made).size > 1;
+}
+
 // One line per file for the page: what each one is, and why the chosen one was taken
 export function describe(opened, fb, boardId) {
 	const name = (id) => fb.boards[id]?.name || id;
@@ -180,6 +192,7 @@ export function describe(opened, fb, boardId) {
 			: m.kind === "codec" && m.codecFrom ? `${m.known || "known"}: the ${name(m.codecFrom)}'s codec, which this one runs too (never restored as this one's firmware)`
 			: m.kind === "codec" && m.profile?.file_radio ? `${m.known || "known"}: ${m.profile.file_radio} firmware, the codec only (no bootloader key; never restored as this radio's firmware)`
 			: m.kind === "codec" ? `${m.known || "known"}: the codec${fb.boards[m.board]?.key_sha256 ? " and the bootloader key" : ""}`
+			: m.kind === "firmware" ? `${m.known}: a restore puts it back, but RadioFoundry has no recipe for its codec yet`
 			: m.kind === "readout" ? `a flash readout of ${m.known}: the installer takes the manufacturer's firmware file instead`
 			: m.kind === "progmem" ? `${m.why}: a restore puts it back, but it gives no codec`
 			: m.kind === "codec-unmapped" ?`${m.known || "a build"} with the codec, but RadioFoundry has no recipe for this build yet${m.key ? " (the bootloader key works)" : ""}`

@@ -305,6 +305,17 @@ export function isProgmemDump(data, c, boardId) {
 	return app.some((b) => b !== 0xFF) && app.some((b) => b !== 0x00);
 }
 
+// A firmware file a board's registry entry names by its SHA-256 (board.toml [[flash.restore_files]]): {board, name,
+// variants, chips}, or null. It tells the radio and the hardware versions the file runs on, which nothing in the codec
+// can: a restore source, whether or not the codec has a profile
+export function restoreFile(c, sha) {
+	for (const [board, b] of Object.entries(c.boards)) {
+		const f = (b.restore_files || []).find((x) => x.sha256 === sha);
+		if (f) return { board, ...f };
+	}
+	return null;
+}
+
 // Whether a program flash read holds RadioFoundry
 export const isRfoundry = (data) => find(data, RFOUNDRY_MARK) >= 0 || find(data, LEGACY_MARK) >= 0;
 

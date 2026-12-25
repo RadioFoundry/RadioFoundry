@@ -151,6 +151,43 @@ export function makeStockRoutes(host) {
 
 	// ---- the hardware variant (board.toml [hardware] variants)
 
+	// A restore of a firmware file made for certain hardware versions (made: {variants, chips}, c7000ui.js vendorBundle).
+	// refused: a notice when the radio told another version, or null. Else gate(go): what the step shows, the question
+	// for the version while the radio told none; allowed(): whether the write may start. The answer lives as long as the
+	// step does, so another radio is asked for again
+	function restoreGuard(file, made) {
+		const list = made.variants.join(", ");
+		const no = (key, code) => h("div", { class: "notice bad" }, h("p", {}, t(key, { file, versions: list, code })), h("p", {}, t("flash.variant.nothing_written")));
+		const v = S().variant, told = v?.via === "console" || v?.via === "identify" ? v.code : null;
+		const chips = session().chips;
+		const verdictOf = (code) => made.variants.includes(code);
+		const log = (code, via, ok) => diag.note("restore version", { file_for: list, code, via, ok });
+		if (told) {
+			log(told, v.via, verdictOf(told));
+			return verdictOf(told) ? { refused: null, gate: () => null, allowed: () => true } : { refused: no("flash.variant.restore_other", told) };
+		}
+		if (chips && made.chips && !made.chips.includes(chips)) {
+			log(chips, "chips", false);
+			return { refused: no("flash.variant.restore_other", chips) };
+		}
+		let ok = false;
+		const gate = (go) => {
+			const say = h("div");
+			const choices = [...S().radio.variants.map((x) => ({ code: x.code, label: `${x.code}: ${x.name}` })), { code: null, label: t("flash.variant.restore_unsure") }];
+			const buttons = choices.map((ch) => h("button", { class: "choice", type: "button", "aria-pressed": "false", onclick: () => {
+				buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(choices[i] === ch)));
+				ok = verdictOf(ch.code);
+				log(ch.code, "user", ok);
+				go.disabled = !ok;
+				say.replaceChildren(...(ok ? [] : [no(ch.code ? "flash.variant.restore_other" : "flash.variant.restore_unknown", ch.code)]));
+			} }, h("strong", {}, ch.label)));
+			go.disabled = true;
+			return h("div", {}, h("p", {}, h("b", {}, t("flash.variant.pick_title"))), h("p", {}, t("flash.variant.restore_ask", { file, versions: list })),
+				h("div", { class: "choice-grid" }, buttons), say);
+		};
+		return { refused: null, gate, allowed: () => ok };
+	}
+
 	// Remember what the radio reported and judge it. via: "console" (the stock console's RAM copy), "identify" (the
 	// vendor identify reply), "user" (picked from the Version screen). Returns the verdict, or null when the text names
 	// no variant
@@ -712,7 +749,8 @@ export function makeStockRoutes(host) {
 
 	// The restore task through update mode: the backup's application area and codec slot, exactly (c7.restoreTarget).
 	// vendor: the name of the original firmware file the program memory came from (c7000ui.js vendorBundle), or null
-	function iapRestoreView(progmem, vendor, onDone) {
+	// guard: restoreGuard's, for a file made for certain hardware versions, or null
+	function iapRestoreView(progmem, vendor, onDone, guard = null) {
 		let image;
 		try {
 			// the loader's ID tells the radio at the cable; a backup names the radio it came from by its bootloader's
@@ -726,7 +764,8 @@ export function makeStockRoutes(host) {
 		return iapPanel({ title: t("flash.c7.restore.title"), image, restore: true, rows: [],
 			lead: vendor ? t("flash.iap.restore_lead_vendor", { file: vendor }) : null,
 			report: { task: "restore", source: vendor ? "stock" : "c7000-progmem", radio: boardId(), firmware: S().bundle?.meta.firmware_now?.kind || "" },
-			done: t(TEXTS[protocol()].restored), name: vendor || "restore.bin", onDone });
+			done: t(TEXTS[protocol()].restored), name: vendor || "restore.bin", onDone,
+			...(guard ? { gate: guard.gate, allowed: guard.allowed } : {}) });
 	}
 
 	// gate(go): an element that decides when go may be pressed (the variant picker); allowed(): whether the write may
@@ -889,6 +928,6 @@ export function makeStockRoutes(host) {
 			button(t("flash.sim.c7_keys_on"), () => fake.powerOn({ keys: true }), { primary: true }));
 	}
 
-	return { stockFound, stockIdentified, stubSilent, nothing, alreadyUpdateMode, iapWriteView, iapBothView, iapRestoreView, variantStop, variantPicker, howToCheck };
+	return { stockFound, stockIdentified, stubSilent, nothing, alreadyUpdateMode, iapWriteView, iapBothView, iapRestoreView, restoreGuard, variantStop, variantPicker, howToCheck };
 }
 

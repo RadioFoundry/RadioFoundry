@@ -20,7 +20,7 @@
 import { hex, sha256, toHex, fromHex, startsWith, sleep } from "./bytes.js";
 import { unzip } from "./zip.js";
 import * as stockfw from "./stockfw.js";
-import { openVendorFile, describe as describeVendorFile, analysisCandidate, offerFile, logId, whyNot } from "./vendorfile.js";
+import { openVendorFile, mixedVersions, describe as describeVendorFile, analysisCandidate, offerFile, logId, whyNot } from "./vendorfile.js";
 import { pickProblem, errorProblem, vendorContext, supportedFiles, foldSupported, keepNote, nowFor, nowChoice, OFFER } from "./explain.js";
 import { confirmNoCodec } from "./nocodec.js";
 import { confirmStartOver } from "./startover.js";
@@ -3530,6 +3530,7 @@ async function vendorRestoreFile(f, status) {
 	// the restore's file is a pick like the codec's: logged with what the page made of it, or why it was refused
 	diag.note(...crumbs.filePicked(S.vendorPick.picked, opened.best || { problem, why: whyNot(opened) }));
 	if (problem) return status.replaceChildren(problemNotice(problem, { offer: analysisCandidate(opened, fb(), boardId), boardId }));
+	if (mixedVersions(opened, fb(), boardId)) throw new Error(t("flash.restore.err.mixed", { file: f.name }));
 	S.bundle = backend().vendorRestore(S.radio, opened.best, fb());
 	next();
 }

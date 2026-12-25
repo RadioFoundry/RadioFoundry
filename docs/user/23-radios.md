@@ -12,7 +12,7 @@ and what has been checked on it.
 | [Baofeng DM-32UV](#baofeng-dm-32uv) |  | FM and DMR voice both ways, CTCSS/DCS, APRS both ways, GPS, the hotspot and each split duplex half work on air. Open: both slots through a duplex hotspot. |
 | [Baofeng DM-1701](#baofeng-dm-1701) | Retevis RT84 | FM, DMR voice and data, text messages, alerts, emergency, scan, the hotspot, single frequency repeating, each split duplex half and the USB network services work on air. Open: standalone SFR and a two-radio split duplex pair. |
 | [Baofeng DM-1801 Pro](#baofeng-dm-1801-pro) |  | FM with CTCSS/DCS, DMR voice with the radio's own codec, DMR data and text, the hotspot, single frequency repeating, the PPP network services and each split duplex half work on air. Open: VHF transmit and VOX. |
-| [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV | FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings storage work on the radio. The older FD6818 batches run the same image, untested on a radio. Open: the Retevis RT73. |
+| [Radioddity DB25-D PRO](#radioddity-db25-d-pro) | Kydera CDR-300UV, Retevis RT73 | FM and DMR voice both ways, the hotspot, the DMR VFO, the PPP network services, cable programming and settings storage work on the radio. The older FD6818 batches run the same image, not yet confirmed on each. |
 | [TYT MD-380](#tyt-md-380) | TYT MD-390, Retevis RT3 | FM with CTCSS both ways, DMR voice and SMS in simplex and through a repeater or hotspot on either slot, and codeplug and ID database programming work on a UHF radio. Open: DCS, the tone deviation and the untested VHF image. |
 | [TYT MD-UV380](#tyt-md-uv380) | TYT MD-UV390, Retevis RT3S, TYT MD-UV390 Plus 5 W, TYT MD-UV390 Plus 10 W | Built on the UV380 family code, with the MD-UV380's keys, display, power tables and GPS. Run on radios by community testers. |
 | [TYT MD-9600](#tyt-md-9600) | Retevis RT90 | One image serves every board revision. On a V1-V3 radio, FM and DMR on both bands, DMR voice and data, text messages, roaming, scan, dual watch, APRS, the hotspot, each split duplex half and the USB network services work on air, with every power level measured on both bands. V4A/V5 boards are detected; on older boards the radio asks for the revision once. Open: V4 boards have not run on a radio, one V4A/V5 report has DMR transmit dropping out (#750), and SFR loses inbound voice frames. |
@@ -578,12 +578,14 @@ after `909E.` name the hardware.
 | Code | Hardware | RadioFoundry |
 |---|---|---|
 | DBB | DB25-D PRO: two BK4819 (2024 on) | Supported |
-| D64 | FD6818 transceiver, 0x7813 LO (2021 to 2023) | Testing: the same image, untested on this hardware |
-| D66 | FD6818 transceiver and LO (2021 to 2023) | Testing: the same image, untested on this hardware |
+| D4 | FD6818 transceiver, 0x7813 LO (DB25-D and Retevis RT73, 2021) | Testing: the same image, untested on this hardware |
+| D64 | FD6818 transceiver, 0x7813 LO (2021 to 2023) | Testing: an owner reports that FM and DMR work, with low audio. Not tested by the project |
+| D66 | FD6818 transceiver and LO (2021 to 2023) | Testing: an owner reports that FM and DMR work, with low transmit audio. Not tested by the project |
 | D6T | FD6818 transceiver, AT1141 LO (2021 to 2023) | Testing: the same image, untested on this hardware |
 
 One image runs on every batch: it reads which RF chips the radio has when it starts. Tools > Diagnostics shows them
-(`rf` line). If you install it on a D64, D66 or D6T, a report of what works and what doesn't helps the project.
+(`rf` line), where a D4 reads D64 because it has the same chips. If you install it on a D4, D64, D66 or D6T, a report
+of what works and what doesn't helps the project.
 
 The radio programming utility reads the code from the radio before it writes, and asks for it when only the factory
 update mode answers. On vendor firmware older than the 2025-01-21 build a backup is not proven: the utility offers to
@@ -622,6 +624,33 @@ Then install again in the factory update mode ([Troubleshooting](20-troubleshoot
 When nothing answers on the cable, Troubleshooting offers "Reinstall in Factory Update Mode", and Restore puts a backup
 back through the factory update mode the same way. Restore through the console or RadioFoundry is the normal route;
 the factory update mode is the way back when neither answers.
+
+**Going back without a backup.** Restore can write the manufacturer's firmware file. A file from before May 2024 runs only
+on the hardware versions in this table, and none of these files runs on a DBB.
+
+| File | Firmware version | For hardware version |
+|---|---|---|
+| `Retevis_RT73_20210623.bin` | 909E.D4.EARSAB.007 | D4 |
+| `Retevis_RT73_20210923.bin` | 909E.D4.EARSAB.010 | D4 |
+| `RT73_20211223.bin` | 909E.D4.EARSAB.014 | D4 |
+| `C7000_DR300UV_Ham_RT73_6818_20220404.bin` | 909E.D66.EARSAB.014 | D66 |
+| `C7000_DR30UV_Ham_DB25D_20221025.bin` | 909E.D4.EARSAB.017 | D4, D64, D66 |
+| `C7000_DR300UV_Ham_DB25D_2022-11-23.bin` | 909E.D4.EARSAB.018 | D4, D64, D66 |
+| `DB25-D_909E.Dx.EARSAB.018_2023-07-06.bin` | 909E.Dx.EARSAB.018 | D4, D64, D66, D6T |
+
+**Nobody has restored a radio with these files yet, and Restore is untried on a D4.** Install RadioFoundry on a D4 only if
+you accept that you may not be able to go back.
+
+- Before you install RadioFoundry, write down the version from the **Version** screen or take a photo of it. RadioFoundry
+  doesn't show that version, and Restore asks for it.
+- Unpack the download and select the `.bin` file for your version. Restore refuses a .zip that holds files for
+  different versions.
+- Restore refuses the file if the radio reports a different version, or if RadioFoundry finds RF chips that the file
+  isn't made for. If you select "I don't know the version", nothing is written.
+- A D4 and a D64 have the same RF chips, so RadioFoundry can't tell them apart. Your answer decides whether a file
+  that is only for a D4 is written, so select D4 only if the Version screen showed D4.
+- A D4 that runs newer DB25-D firmware reports D64. Restore refuses the files that are only for a D4 while the radio
+  reports D64.
 
 The channels and contacts in the radio's NAND memory are not part of the radio programming utility's
 backup; back them up with the manufacturer's programming software or `tools/cps_client.py` (below).
