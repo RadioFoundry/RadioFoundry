@@ -3,26 +3,18 @@
 // FD6818 in a superheterodyne: the main transceiver (receives at the IF, transmits on the channel) and the local
 // oscillator, an FD6818 or its 0x7813 sibling (docs/spec/hardware-db25d.md 4.8). Independent of the board.
 //
-// The chip's own register map: the state at 0x03 and a page select at 0x7F, not the BK48xx map (bk48xx.h). Frequency
-// in 0x38 / 0x39 (10 Hz units) with a band word in 0x1A, sub-audio 0x07 / 0x08 / 0x51 / 0x52, AF output 0x47, tones
-// 0x70-0x72, RSSI 0x67 (docs/spec/rf-fd6818.md).
-//
-// The board passes the chip's register bus (rf/rfbus/rfbus.h).
+// The family's register map and its access are fd6818_io.h; the transceiver and LO jobs for a board that composes its
+// superhet itself are fd6818_job.h. The board passes the chip's register bus (rf/rfbus/rfbus.h).
 #ifndef FD6818_H
 #define FD6818_H
 
 #include <stdint.h>
 #include <stdbool.h>
 #include "rf/rfbus/rfbus.h"
+#include "rf/fd6818/fd6818_io.h"
 
-#define FD6818_ID		0x6818u
-#define FD6818_ID_7813	0x7813u		// the sibling part: its own LO set; as a main chip, the FD6818 set
-
-#define FD6818_REG_STATE	0x03
-#define FD6818_REG_PAGE	0x7F		// 1 = page 1, for the registers a table marks so
-
+// The 0x7813 part as LO takes its own set; as a main chip, the 0x6818 part's
 typedef enum { FD6818_MAIN, FD6818_LO, FD6818_LO_7813 } fd6818_role_t;
-typedef enum { FD6818_TONE_NONE, FD6818_TONE_CTCSS, FD6818_TONE_DCS, FD6818_TONE_DCS_INV } fd6818_tone_t;
 
 // A board's own set for the main transceiver, where its build of the chip's tables differs (fd6818_set_cfg). Any NULL
 // table, or no set at all, is the driver's own
@@ -56,9 +48,8 @@ typedef struct {
 } fd6818_cfg_t;
 
 typedef struct {
-	rfbus_t *bus;
+	fd6818_io_t io;
 	const fd6818_cfg_t *cfg;	// NULL: the driver's own tables
-	bool page1;			// the last page select was page 1
 	fd6818_role_t role;
 	uint32_t freq_10hz;	// last frequency written (0 = none)
 	uint16_t state;		// last 0x03 value
@@ -79,7 +70,6 @@ typedef struct {
 } fd6818_t;
 
 // 0x03 values. Every change goes through idle
-#define FD6818_STATE_IDLE	0x0000u
 #define FD6818_STATE_RX	0xBFF1u
 #define FD6818_STATE_TX	0xC3FEu
 #define FD6818_STATE_TX_TONE	0xC3FAu		// TX with the microphone ADC off, for a tone
@@ -112,8 +102,8 @@ uint16_t fd6818_volume_word(uint8_t v);
 // CTCSS and tone words: subaudio_ctcss_word() (truncated) and subaudio_tone_word()
 // (truncated for a tone, rounded for DTMF)
 
-// The 0x7813 LO's VCO section (0..8) for an LO frequency
-uint8_t fd6818_7813_section(uint32_t hz);
+// The 0x7813 LO's VCO sub-band (fd6818_subbands, 0 the highest) for an LO frequency
+uint8_t fd6818_7813_subband(uint32_t hz);
 
 // --- Main transceiver ---
 

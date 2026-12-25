@@ -3,7 +3,7 @@
 // WX4818N-class VHF/UHF transceiver: chip driver, independent of the board.
 //
 // No data sheet was found; what a register means is inferred from its use. The chip sits on the same 3-wire bus as
-// the QA4818N class (rf/qa4818) but takes the address as reg << 1 | read (rfbus_3w_attach_lsb), runs from one state
+// the QA4818N class (rf/fd6818/fd6818_job.h) but takes the address as reg << 1 | read (rfbus_3w_attach_lsb), runs from one state
 // register (0x56) and takes its frequency in Hz (0x69:0x68). Spec: docs/spec/rf-wx4818n.md.
 //
 // Like the QA4818N, a radio can use the chip as a transceiver (receives at an IF, transmits on the channel) or as a

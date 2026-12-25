@@ -9,27 +9,6 @@
 #define CAL_MS		50u		// offset calibration: 0x04 = 0x0300, then this long
 #define PAGE_1		0x0001u
 
-#define REG_BAND	0x1A
-#define REG_FREQ_LO	0x38
-#define REG_FREQ_HI	0x39
-#define REG_CTCSS	0x07
-#define REG_DCS		0x08
-#define REG_GPIO_OUT	0x25
-#define REG_GPIO_SEL_LO	0x26		// GPIO 0-3 output select, a nibble each
-#define REG_GPIO_SEL_HI	0x27		// GPIO 4-7
-#define REG_PA		0x28
-#define REG_DEV		0x40
-#define REG_BW		0x43
-#define REG_AF		0x47
-#define REG_SUB		0x51
-#define REG_SUB_DETECT	0x52
-#define REG_AUDIO_GAIN	0x53
-#define REG_TONE_CTRL	0x70
-#define REG_TONE1	0x71
-#define REG_TONE2	0x72
-#define REG_AFC		0x73
-#define REG_DC		0x7E
-
 #define SUB_OFF		0x0000u
 #define SUB_TX_NONE	0x1050u		// the chip's default: sub-audio off
 #define SUB_CTCSS	0x90C5u
@@ -37,9 +16,7 @@
 #define SUB_DCS_INV	0xA0B8u
 #define DETECT_DEF	0x028Fu
 #define DETECT_TAIL	0x8000u
-#define CTCSS_SLOT1	0x2000u		// 0x07 bit 13: the second tone slot
-#define CTCSS_55HZ	0x0470u		// the tail tone after CTCSS
-#define DCS_RATE	0x0AD7u		// 134.4 Hz: the DCS bit rate, also the tail tone after DCS
+#define CTCSS_55HZ	0x0470u		// the tail tone after CTCSS; after DCS, FD6818_DCS_RATE
 #define TONE_ON		0x8000u
 #define DTMF_CTRL	0x8989u		// both generators, gain 9
 #define AFC_ANALOG	0x4E42u
@@ -103,16 +80,9 @@ static const uint16_t band_word[BANDS] = {
 // 0x40 by band: the high byte (0 = none for that band), the low byte by even / odd band and sub-audio
 static const uint8_t dev_high[BANDS] = { 0x34, 0x35, 0x35, 0x36, 0x36, 0x37, 0x37, 0x38, 0x38, 0x39, 0x00, 0x3A };
 
-// 0x7813 VCO sections: thresholds in MHz, then 0x3C, 0x3D, 0x40, 0x1A, 0x2A per section
-static const uint16_t sect_edge[] = { 32, 44, 63, 88, 126, 176, 251, 353 };
-#define SECTIONS	(sizeof(sect_edge) / sizeof(sect_edge[0]) + 1u)
-static const uint16_t sect_word[SECTIONS][5] = {
-	{ 0x1009, 0xD89E, 0x34DA, 0x1F41, 0x62F2 }, { 0x1007, 0x6276, 0x345C, 0x1F22, 0xC2F2 },
-	{ 0x1004, 0xEC4F, 0x35D0, 0x1F42, 0x52F2 }, { 0x1003, 0xB13B, 0x355C, 0x1F24, 0xB2F2 },
-	{ 0x1002, 0x7627, 0x36D0, 0x1F44, 0x42F2 }, { 0x1001, 0xD89E, 0x366C, 0x1F28, 0xA2F2 },
-	{ 0x1001, 0x3B14, 0x37D0, 0x1F48, 0x32F2 }, { 0x1000, 0xEC4F, 0x375C, 0x1F30, 0x92F2 },
-	{ 0x1000, 0x9D8A, 0x38D0, 0x1F50, 0x22F2 },
-};
+// 0x7813 VCO sub-band edges in MHz, lowest first: a frequency above edge i is in a higher sub-band (fd6818_subbands)
+static const uint16_t sub_edge[] = { 32, 44, 63, 88, 126, 176, 251, 353 };
+#define SUB_EDGES	(sizeof(sub_edge) / sizeof(sub_edge[0]))
 
 // 0x53 by volume, quietest first: bits 9:5 the RX gain, the rest the coarse step. The VOL_HIGH coarse step is the
 // quieter one: every gain under it plays below the VOL_LOW gains from 0x03 (#1606), so its gains
@@ -201,14 +171,14 @@ uint16_t fd6818_volume_word(uint8_t v)
 	return vol_word[(unsigned)v * (VOL_STEPS - 1u) / 15u];
 }
 
-uint8_t fd6818_7813_section(uint32_t hz)
+uint8_t fd6818_7813_subband(uint32_t hz)
 {
 	uint32_t m = mhz(hz);
 	uint8_t i = 0;
-	while (i < SECTIONS - 1u && sect_edge[i] < m) {
+	while (i < SUB_EDGES && sub_edge[i] < m) {
 		i++;
 	}
-	return i;
+	return (uint8_t)(SUB_EDGES - i);
 }
 
 // ---- Register access ----
@@ -237,19 +207,12 @@ static uint16_t tx_tone_state(const fd6818_t *dev)
 // A page-1 register goes to its address plus the set's page1_or, after the page select as on every bus
 static void wr(fd6818_t *dev, uint8_t reg, uint16_t val)
 {
-	if (reg == FD6818_REG_PAGE) {
-		dev->page1 = val == PAGE_1;
-	} else if (dev->page1 && dev->cfg != NULL) {
-		reg = (uint8_t)(reg | dev->cfg->page1_or);
-	}
-	rfbus_write(dev->bus, reg, val);
+	fd6818_io_wr(&dev->io, reg, val);
 }
 
 static void table(fd6818_t *dev, const regval_t *t, size_t n)
 {
-	for (size_t i = 0; i < n; i++) {
-		wr(dev, t[i].reg, t[i].val);
-	}
+	fd6818_io_table(&dev->io, t, n);
 }
 
 #define TABLE(dev, t)	table(dev, t, sizeof(t) / sizeof(t[0]))
@@ -267,8 +230,7 @@ static void page1(fd6818_t *dev, uint8_t reg, uint16_t val)
 static void write_freq(fd6818_t *dev, uint32_t hz)
 {
 	uint32_t f = hz / 10u;
-	wr(dev, REG_FREQ_LO, (uint16_t)(f & 0xFFFFu));
-	wr(dev, REG_FREQ_HI, (uint16_t)(f >> 16));
+	fd6818_io_freq(&dev->io, f);
 	dev->freq_10hz = f;
 }
 
@@ -281,9 +243,9 @@ static void mic_gain(fd6818_t *dev, uint8_t v)
 // GPIO output select nibble for pin (0..7)
 static void gpio_select(fd6818_t *dev, uint8_t pin, uint8_t sel)
 {
-	uint8_t reg = pin < 4 ? REG_GPIO_SEL_LO : REG_GPIO_SEL_HI;
+	uint8_t reg = pin < 4 ? FD6818_REG_GPIO_SEL_LO : FD6818_REG_GPIO_SEL_HI;
 	unsigned shift = (pin & 3u) * 4u;
-	uint16_t v = rfbus_read(dev->bus, reg);
+	uint16_t v = fd6818_io_rd(&dev->io, reg);
 	wr(dev, reg, (uint16_t)((v & ~(0xFu << shift)) | ((uint16_t)sel << shift)));
 	dev->gpio_sel |= (uint8_t)(1u << pin);
 }
@@ -303,7 +265,7 @@ void fd6818_gpio(fd6818_t *dev, uint8_t pin, bool high)
 		v |= (uint16_t)(1u << pin);
 	}
 	if (v != dev->r25) {
-		wr(dev, REG_GPIO_OUT, v);
+		wr(dev, FD6818_REG_GPIO_OUT, v);
 		dev->r25 = v;
 	}
 }
@@ -312,9 +274,8 @@ void fd6818_gpio(fd6818_t *dev, uint8_t pin, bool high)
 
 void fd6818_attach(fd6818_t *dev, rfbus_t *bus, fd6818_role_t role)
 {
-	dev->bus = bus;
+	fd6818_io_attach(&dev->io, bus);
 	dev->cfg = NULL;
-	dev->page1 = false;
 	dev->role = role;
 	dev->freq_10hz = 0;
 	dev->state = FD6818_STATE_IDLE;
@@ -337,15 +298,14 @@ void fd6818_attach(fd6818_t *dev, rfbus_t *bus, fd6818_role_t role)
 
 static void reset_and_table(fd6818_t *dev, bool lo)
 {
-	wr(dev, 0x00, 0x8000);
-	wr(dev, 0x00, 0x0000);
+	fd6818_io_reset(&dev->io);
 	dev->gpio_sel = 0;
-	rfbus_delay_ms(dev->bus, RESET_MS);
+	rfbus_delay_ms(dev->io.bus, RESET_MS);
 	TABLE_OR(dev, page0, init_page0);
 	if (lo) {
 		wr(dev, 0x35, 0xF608);
-		wr(dev, REG_DEV, 0x0000);
-		wr(dev, REG_AUDIO_GAIN, 0x77FD);
+		wr(dev, FD6818_REG_DEV, 0x0000);
+		wr(dev, FD6818_REG_AUDIO_GAIN, 0x77FD);
 	}
 	wr(dev, FD6818_REG_PAGE, PAGE_1);
 	TABLE_OR(dev, page1, init_page1);
@@ -355,10 +315,10 @@ static void reset_and_table(fd6818_t *dev, bool lo)
 
 static void offset_cal(fd6818_t *dev)
 {
-	wr(dev, FD6818_REG_STATE, 0xBDF1);
-	wr(dev, 0x04, 0x0000);
-	wr(dev, 0x04, 0x0300);
-	rfbus_delay_ms(dev->bus, CAL_MS);
+	wr(dev, FD6818_REG_STATE, FD6818_STATE_CAL);
+	wr(dev, FD6818_REG_CAL, 0x0000);
+	wr(dev, FD6818_REG_CAL, 0x0300);
+	rfbus_delay_ms(dev->io.bus, CAL_MS);
 	wr(dev, FD6818_REG_STATE, FD6818_STATE_IDLE);
 	dev->state = FD6818_STATE_IDLE;
 }
@@ -372,14 +332,14 @@ void fd6818_init_main(fd6818_t *dev)
 		fd6818_tune(dev, dev->cfg->park_hz);
 	} else {
 		wr(dev, 0x7D, 0x42E2);
-		wr(dev, REG_BAND, 0x2F50);
-		wr(dev, REG_FREQ_LO, 0x1D38);	// parked at 457.516 MHz for the calibration
-		wr(dev, REG_FREQ_HI, 0x02B7);
+		wr(dev, FD6818_REG_BAND, 0x2F50);
+		wr(dev, FD6818_REG_FREQ_LO, 0x1D38);	// parked at 457.516 MHz for the calibration
+		wr(dev, FD6818_REG_FREQ_HI, 0x02B7);
 	}
 	offset_cal(dev);
-	dev->r7e = (uint16_t)((rfbus_read(dev->bus, REG_DC) & 0x0FFFu) | 0xB000u);
-	wr(dev, REG_DC, dev->r7e);
-	dev->r25 = rfbus_read(dev->bus, REG_GPIO_OUT);
+	dev->r7e = (uint16_t)((fd6818_io_rd(&dev->io, FD6818_REG_DC) & 0x0FFFu) | 0xB000u);
+	wr(dev, FD6818_REG_DC, dev->r7e);
+	dev->r25 = fd6818_io_rd(&dev->io, FD6818_REG_GPIO_OUT);
 	// GPIO6 squelch, GPIO0 the sub-audio compare result, GPIO3 and GPIO4 plain outputs
 	gpio_select(dev, FD6818_GPIO_SQ, GPIO_SEL_SQ);
 	gpio_select(dev, FD6818_GPIO_CSS, GPIO_SEL_CSS_CMP);
@@ -405,11 +365,11 @@ void fd6818_set_bandwidth(fd6818_t *dev, bool wide)
 		return;
 	}
 	if (dev->cfg != NULL && dev->cfg->bw_word[wide ? 1 : 0] != 0) {
-		wr(dev, REG_BW, dev->cfg->bw_word[wide ? 1 : 0]);
+		wr(dev, FD6818_REG_BW, dev->cfg->bw_word[wide ? 1 : 0]);
 	} else if (wide) {
-		wr(dev, REG_BW, 0x3028);
+		wr(dev, FD6818_REG_BW, 0x3028);
 	} else {
-		wr(dev, REG_BW, 0x6648);
+		wr(dev, FD6818_REG_BW, 0x6648);
 		wr(dev, 0x4D, 0x348D);
 	}
 }
@@ -418,12 +378,12 @@ void fd6818_analog_mode(fd6818_t *dev)
 {
 	fd6818_set_state(dev, FD6818_STATE_IDLE);
 	dev->digital = false;
-	wr(dev, REG_SUB, SUB_OFF);
+	wr(dev, FD6818_REG_SUB, SUB_OFF);
 	if (dev->cfg != NULL && dev->cfg->analog != NULL) {
-		wr(dev, REG_TONE_CTRL, 0x0000);
+		wr(dev, FD6818_REG_TONE_CTRL, 0x0000);
 		table(dev, dev->cfg->analog, dev->cfg->analog_n);
 	} else {
-		wr(dev, REG_AFC, AFC_ANALOG);
+		wr(dev, FD6818_REG_AFC, AFC_ANALOG);
 		wr(dev, 0x04, 0x0300);
 		wr(dev, FD6818_REG_PAGE, PAGE_1);
 		wr(dev, 0x1C, 0x04D7);
@@ -431,14 +391,14 @@ void fd6818_analog_mode(fd6818_t *dev)
 		wr(dev, 0x27, 0x885B);
 		wr(dev, FD6818_REG_PAGE, 0);
 		wr(dev, 0x50, 0x073C);
-		wr(dev, REG_TONE_CTRL, 0x0000);
-		wr(dev, REG_DC, 0x341E);
+		wr(dev, FD6818_REG_TONE_CTRL, 0x0000);
+		wr(dev, FD6818_REG_DC, 0x341E);
 		wr(dev, 0x44, 0x4ACC);
 		mic_gain(dev, MIC_ANALOG);
 	}
 	fd6818_set_bandwidth(dev, dev->wide);
-	wr(dev, REG_AF, FD6818_AF_MUTE);
-	wr(dev, REG_AUDIO_GAIN, dev->r53);
+	wr(dev, FD6818_REG_AF, FD6818_AF_MUTE);
+	wr(dev, FD6818_REG_AUDIO_GAIN, dev->r53);
 }
 
 // The digital receive AF word: the board's, else the driver's
@@ -451,15 +411,15 @@ void fd6818_dmr_mode(fd6818_t *dev)
 {
 	fd6818_set_state(dev, FD6818_STATE_IDLE);
 	dev->digital = true;
-	wr(dev, REG_SUB, SUB_OFF);
+	wr(dev, FD6818_REG_SUB, SUB_OFF);
 	if (dev->cfg != NULL && dev->cfg->digital != NULL) {
 		table(dev, dev->cfg->digital, dev->cfg->digital_n);
-		wr(dev, REG_AF, af_dmr(dev));
+		wr(dev, FD6818_REG_AF, af_dmr(dev));
 		return;
 	}
-	wr(dev, REG_AFC, AFC_DIGITAL);
+	wr(dev, FD6818_REG_AFC, AFC_DIGITAL);
 	mic_gain(dev, MIC_DIGITAL);
-	wr(dev, REG_SUB, SUB_TX_NONE);
+	wr(dev, FD6818_REG_SUB, SUB_TX_NONE);
 	wr(dev, 0x04, 0x0300);
 	wr(dev, FD6818_REG_PAGE, PAGE_1);
 	wr(dev, 0x1C, 0x04D3);
@@ -467,23 +427,24 @@ void fd6818_dmr_mode(fd6818_t *dev)
 	wr(dev, 0x27, 0x891B);
 	wr(dev, FD6818_REG_PAGE, 0);
 	wr(dev, 0x50, 0x073C);
-	wr(dev, REG_TONE_CTRL, 0x0000);
-	wr(dev, REG_DC, (uint16_t)(dev->r7e | 0x0080u));	// bit 7: the microphone DC filter bypassed
-	wr(dev, REG_BW, 0x7E48);
-	wr(dev, REG_DEV, 0x0000);	// the modem modulates the reference, not the chip
+	wr(dev, FD6818_REG_TONE_CTRL, 0x0000);
+	wr(dev, FD6818_REG_DC, (uint16_t)(dev->r7e | 0x0080u));	// bit 7: the microphone DC filter bypassed
+	wr(dev, FD6818_REG_BW, 0x7E48);
+	wr(dev, FD6818_REG_DEV, 0x0000);	// the modem modulates the reference, not the chip
 	wr(dev, 0x44, 0x52CC);
-	wr(dev, REG_AUDIO_GAIN, VOL_DIGITAL);
-	wr(dev, REG_AF, FD6818_AF_DMR);
+	wr(dev, FD6818_REG_AUDIO_GAIN, VOL_DIGITAL);
+	wr(dev, FD6818_REG_AF, FD6818_AF_DMR);
 }
 
 void fd6818_set_cfg(fd6818_t *dev, const fd6818_cfg_t *c)
 {
 	dev->cfg = c;
+	dev->io.page1_or = c != NULL ? c->page1_or : 0u;
 }
 
 void fd6818_tune(fd6818_t *dev, uint32_t hz)
 {
-	wr(dev, REG_BAND, band_word_of(cfg(dev), hz));
+	wr(dev, FD6818_REG_BAND, band_word_of(cfg(dev), hz));
 	write_freq(dev, hz);
 }
 
@@ -492,7 +453,7 @@ void fd6818_set_af(fd6818_t *dev, uint16_t af)
 	if (dev->digital && af == FD6818_AF_RX) {
 		af = af_dmr(dev);
 	}
-	wr(dev, REG_AF, af);
+	wr(dev, FD6818_REG_AF, af);
 }
 
 void fd6818_set_af_gain(fd6818_t *dev, uint8_t gain)
@@ -503,7 +464,7 @@ void fd6818_set_af_gain(fd6818_t *dev, uint8_t gain)
 		return;
 	}
 	dev->r53 = w;
-	wr(dev, REG_AUDIO_GAIN, w);
+	wr(dev, FD6818_REG_AUDIO_GAIN, w);
 }
 
 // The sub-audio set, the same for both directions: tone words, then 0x51 and the detect thresholds
@@ -511,20 +472,18 @@ static void subaudio(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
 {
 	switch (type) {
 	case FD6818_TONE_CTCSS:
-		wr(dev, REG_CTCSS, subaudio_ctcss_word(value, false));
-		wr(dev, REG_CTCSS, CTCSS_SLOT1 | CTCSS_55HZ);
-		wr(dev, REG_SUB, SUB_CTCSS);
-		wr(dev, REG_SUB_DETECT, DETECT_DEF);
+		wr(dev, FD6818_REG_CTCSS, subaudio_ctcss_word(value, false));
+		wr(dev, FD6818_REG_CTCSS, FD6818_CTCSS_SLOT1 | CTCSS_55HZ);
+		wr(dev, FD6818_REG_SUB, SUB_CTCSS);
+		wr(dev, FD6818_REG_SUB_DETECT, DETECT_DEF);
 		break;
 	case FD6818_TONE_DCS:
 	case FD6818_TONE_DCS_INV: {
-		uint32_t word = subaudio_dcs_word(value);
-		wr(dev, REG_CTCSS, DCS_RATE);
-		wr(dev, REG_CTCSS, CTCSS_SLOT1 | DCS_RATE);
-		wr(dev, REG_DCS, (uint16_t)(word & 0xFFFu));
-		wr(dev, REG_DCS, (uint16_t)(0x8000u | ((word >> 12) & 0x7FFu)));
-		wr(dev, REG_SUB_DETECT, DETECT_DEF);
-		wr(dev, REG_SUB, type == FD6818_TONE_DCS_INV ? SUB_DCS_INV : SUB_DCS);
+		wr(dev, FD6818_REG_CTCSS, FD6818_DCS_RATE);
+		wr(dev, FD6818_REG_CTCSS, FD6818_CTCSS_SLOT1 | FD6818_DCS_RATE);
+		fd6818_io_dcs(&dev->io, subaudio_dcs_word(value));
+		wr(dev, FD6818_REG_SUB_DETECT, DETECT_DEF);
+		wr(dev, FD6818_REG_SUB, type == FD6818_TONE_DCS_INV ? SUB_DCS_INV : SUB_DCS);
 		break;
 	}
 	default:
@@ -536,7 +495,7 @@ void fd6818_set_rx_tone(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
 {
 	dev->rx_type = type;
 	dev->rx_value = value;
-	wr(dev, REG_SUB, SUB_OFF);
+	wr(dev, FD6818_REG_SUB, SUB_OFF);
 	if (dev->rx_inverted && type == FD6818_TONE_DCS) {
 		type = FD6818_TONE_DCS_INV;
 	} else if (dev->rx_inverted && type == FD6818_TONE_DCS_INV) {
@@ -547,20 +506,10 @@ void fd6818_set_rx_tone(fd6818_t *dev, fd6818_tone_t type, uint16_t value)
 
 bool fd6818_chip_reg(fd6818_t *dev, uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write)
 {
-	if (chip != 0 || page > 1 || reg > 0x7Fu || (write && *val > 0xFFFFu) || dev->bus == NULL) {
+	if (chip != 0 || page > 1 || reg > 0x7Fu || (write && *val > 0xFFFFu) || dev->io.bus == NULL) {
 		return false;
 	}
-	uint8_t at = page == 1 ? (uint8_t)(reg | (dev->cfg != NULL ? dev->cfg->page1_or : 0u)) : reg;
-	if (page == 1) {
-		rfbus_write(dev->bus, FD6818_REG_PAGE, 1);
-	}
-	if (write) {
-		rfbus_write(dev->bus, at, (uint16_t)*val);
-	}
-	*val = rfbus_read(dev->bus, at);
-	if (page == 1) {
-		rfbus_write(dev->bus, FD6818_REG_PAGE, 0);
-	}
+	*val = fd6818_io_reg(&dev->io, page, reg, (uint16_t)*val, write);
 	return true;
 }
 
@@ -579,13 +528,13 @@ void fd6818_tx_prepare(fd6818_t *dev, fd6818_tone_t type, uint16_t value, uint32
 {
 	dev->tx_sub = type != FD6818_TONE_NONE;
 	dev->pa_gain = pa_gain;
-	wr(dev, REG_DEV, dev->cfg != NULL && dev->cfg->tx_dev != 0 ? dev->cfg->tx_dev : tx_dev_of(cfg(dev), hz, dev->tx_sub));
+	wr(dev, FD6818_REG_DEV, dev->cfg != NULL && dev->cfg->tx_dev != 0 ? dev->cfg->tx_dev : tx_dev_of(cfg(dev), hz, dev->tx_sub));
 	if (dev->tx_sub) {
 		subaudio(dev, type, value);
 	} else {
-		wr(dev, REG_SUB, SUB_TX_NONE);
+		wr(dev, FD6818_REG_SUB, SUB_TX_NONE);
 	}
-	wr(dev, REG_PA, pa_word(dev, pa_gain));
+	wr(dev, FD6818_REG_PA, pa_word(dev, pa_gain));
 }
 
 void fd6818_tx_tune(fd6818_t *dev, uint32_t hz)
@@ -600,7 +549,7 @@ void fd6818_tx_tune(fd6818_t *dev, uint32_t hz)
 bool fd6818_tx_tail(fd6818_t *dev, bool on)
 {
 	if (!on) {
-		wr(dev, REG_SUB_DETECT, DETECT_DEF);
+		wr(dev, FD6818_REG_SUB_DETECT, DETECT_DEF);
 		if (dev->tail_on) {
 			// the microphone again, unless fd6818_mic_off() holds it off
 			uint16_t st = dev->mic_muted ? FD6818_STATE_TX_TONE : FD6818_STATE_TX;
@@ -613,8 +562,8 @@ bool fd6818_tx_tail(fd6818_t *dev, bool on)
 	if (!dev->tx_sub) {
 		return false;
 	}
-	wr(dev, REG_SUB, SUB_CTCSS);
-	wr(dev, REG_SUB_DETECT, DETECT_TAIL | DETECT_DEF);
+	wr(dev, FD6818_REG_SUB, SUB_CTCSS);
+	wr(dev, FD6818_REG_SUB_DETECT, DETECT_TAIL | DETECT_DEF);
 	wr(dev, FD6818_REG_STATE, FD6818_STATE_TX_TONE);	// PTT is up: the microphone off
 	dev->state = FD6818_STATE_TX_TONE;
 	dev->tail_on = true;
@@ -627,9 +576,9 @@ void fd6818_tx_end(fd6818_t *dev)
 		fd6818_tx_tail(dev, false);
 	}
 	dev->tx_sub = false;
-	wr(dev, REG_TONE_CTRL, 0x0000);
-	wr(dev, REG_AF, FD6818_AF_MUTE);
-	wr(dev, REG_SUB, SUB_OFF);
+	wr(dev, FD6818_REG_TONE_CTRL, 0x0000);
+	wr(dev, FD6818_REG_AF, FD6818_AF_MUTE);
+	wr(dev, FD6818_REG_SUB, SUB_OFF);
 	fd6818_set_state(dev, FD6818_STATE_RX);
 	dev->tone_hz = 0;
 	dev->mic_muted = false;
@@ -644,12 +593,12 @@ void fd6818_tone_start(fd6818_t *dev, uint16_t hz, uint8_t gain)
 	if (gain > 0x7F) {
 		gain = 0x7F;
 	}
-	wr(dev, REG_TONE1, subaudio_tone_word(hz, false));
-	wr(dev, REG_TONE_CTRL, (uint16_t)(TONE_ON | (uint16_t)gain << 8));
+	wr(dev, FD6818_REG_TONE1, subaudio_tone_word(hz, false));
+	wr(dev, FD6818_REG_TONE_CTRL, (uint16_t)(TONE_ON | (uint16_t)gain << 8));
 	if (dev->tone_hz == 0) {
 		wr(dev, FD6818_REG_STATE, tx_tone_state(dev));	// straight from TX
 		dev->state = tx_tone_state(dev);
-		wr(dev, REG_AF, FD6818_AF_SIDETONE);
+		wr(dev, FD6818_REG_AF, FD6818_AF_SIDETONE);
 	}
 	dev->tone_hz = hz;
 	dev->tone_gain = gain;
@@ -661,13 +610,13 @@ void fd6818_dtmf_start(fd6818_t *dev, uint16_t low_hz, uint16_t high_hz)
 		fd6818_tone_stop(dev);
 		return;
 	}
-	wr(dev, REG_TONE_CTRL, DTMF_CTRL);
-	wr(dev, REG_TONE1, subaudio_tone_word(low_hz, true));
-	wr(dev, REG_TONE2, subaudio_tone_word(high_hz, true));
+	wr(dev, FD6818_REG_TONE_CTRL, DTMF_CTRL);
+	wr(dev, FD6818_REG_TONE1, subaudio_tone_word(low_hz, true));
+	wr(dev, FD6818_REG_TONE2, subaudio_tone_word(high_hz, true));
 	if (dev->tone_hz == 0) {
 		wr(dev, FD6818_REG_STATE, tx_tone_state(dev));
 		dev->state = tx_tone_state(dev);
-		wr(dev, REG_AF, FD6818_AF_SIDETONE);
+		wr(dev, FD6818_REG_AF, FD6818_AF_SIDETONE);
 	}
 	dev->tone_hz = low_hz;
 	dev->tone_gain = 0;	// keying is for single tones only
@@ -678,7 +627,7 @@ void fd6818_tone_key(fd6818_t *dev, bool down)
 	if (dev->tone_hz == 0) {
 		return;
 	}
-	wr(dev, REG_TONE_CTRL, down ? (uint16_t)(TONE_ON | (uint16_t)dev->tone_gain << 8) : 0x0000u);
+	wr(dev, FD6818_REG_TONE_CTRL, down ? (uint16_t)(TONE_ON | (uint16_t)dev->tone_gain << 8) : 0x0000u);
 }
 
 void fd6818_tone_stop(fd6818_t *dev)
@@ -686,8 +635,8 @@ void fd6818_tone_stop(fd6818_t *dev)
 	if (dev->tone_hz == 0) {
 		return;
 	}
-	wr(dev, REG_TONE_CTRL, 0x0000);
-	wr(dev, REG_AF, FD6818_AF_MUTE);
+	wr(dev, FD6818_REG_TONE_CTRL, 0x0000);
+	wr(dev, FD6818_REG_AF, FD6818_AF_MUTE);
 	uint16_t st = dev->mic_muted ? tx_tone_state(dev) : tx_state(dev);
 	wr(dev, FD6818_REG_STATE, st);
 	dev->state = st;
@@ -707,7 +656,7 @@ void fd6818_mic_off(fd6818_t *dev, bool off)
 		return;		// the tone stop or the tail end applies it
 	}
 	uint16_t st = off ? tx_tone_state(dev) : tx_state(dev);
-	wr(dev, REG_TONE_CTRL, 0x0000);
+	wr(dev, FD6818_REG_TONE_CTRL, 0x0000);
 	wr(dev, FD6818_REG_STATE, st);	// straight from TX, as a tone's start does
 	dev->state = st;
 }
@@ -723,15 +672,15 @@ void fd6818_burst_tune(fd6818_t *dev, uint32_t hz, bool tx)
 {
 	bool own_af = dev->cfg != NULL && dev->cfg->af_dmr_tx != 0;
 	if (tx && own_af) {
-		wr(dev, REG_AF, dev->cfg->af_dmr_tx);
+		wr(dev, FD6818_REG_AF, dev->cfg->af_dmr_tx);
 	}
-	wr(dev, REG_BAND, band_word_of(cfg(dev), hz));
+	wr(dev, FD6818_REG_BAND, band_word_of(cfg(dev), hz));
 	if (tx) {
-		wr(dev, REG_PA, pa_word(dev, dev->pa_gain));
+		wr(dev, FD6818_REG_PA, pa_word(dev, dev->pa_gain));
 	}
 	write_freq(dev, hz);
 	if (!tx && own_af) {
-		wr(dev, REG_AF, af_dmr(dev));
+		wr(dev, FD6818_REG_AF, af_dmr(dev));
 	}
 	fd6818_set_state(dev, tx ? tx_state(dev) : FD6818_STATE_RX);
 }
@@ -745,16 +694,16 @@ void fd6818_init_lo(fd6818_t *dev)
 	} else {
 		reset_and_table(dev, true);
 		offset_cal(dev);
-		wr(dev, REG_BW, 0x3028);
-		wr(dev, REG_AFC, AFC_DIGITAL);
-		wr(dev, REG_DEV, 0x0000);
+		wr(dev, FD6818_REG_BW, 0x3028);
+		wr(dev, FD6818_REG_AFC, AFC_DIGITAL);
+		wr(dev, FD6818_REG_DEV, 0x0000);
 	}
 	// Both: no modulation, sub-audio off, AFC off, the full output level, GPIO3 and GPIO4 low
-	dev->r25 = rfbus_read(dev->bus, REG_GPIO_OUT);
-	wr(dev, REG_DEV, 0x0000);
-	wr(dev, REG_SUB, SUB_TX_NONE);
-	wr(dev, REG_AFC, AFC_DIGITAL);
-	wr(dev, REG_PA, fd6818_pa_word(LO_PA_LEVEL));
+	dev->r25 = fd6818_io_rd(&dev->io, FD6818_REG_GPIO_OUT);
+	wr(dev, FD6818_REG_DEV, 0x0000);
+	wr(dev, FD6818_REG_SUB, SUB_TX_NONE);
+	wr(dev, FD6818_REG_AFC, AFC_DIGITAL);
+	wr(dev, FD6818_REG_PA, fd6818_pa_word(LO_PA_LEVEL));
 	fd6818_gpio(dev, 3, false);
 	fd6818_gpio(dev, 4, false);
 	fd6818_set_state(dev, FD6818_STATE_IDLE);
@@ -765,15 +714,15 @@ void fd6818_lo_tune(fd6818_t *dev, uint32_t hz)
 {
 	if (dev->freq_10hz != hz / 10u) {
 		if (dev->role == FD6818_LO_7813) {
-			const uint16_t *s = sect_word[fd6818_7813_section(hz)];
+			const fd6818_subband_t *s = &fd6818_subbands[fd6818_7813_subband(hz)];
 			TABLE(dev, tune_7813);
-			wr(dev, 0x3C, s[0]);
-			wr(dev, 0x3D, s[1]);
-			wr(dev, REG_DEV, s[2]);
-			wr(dev, REG_BAND, s[3]);
-			wr(dev, 0x2A, s[4]);
+			wr(dev, FD6818_REG_VCO_3C, s->r3c);
+			wr(dev, FD6818_REG_VCO_3D, s->r3d);
+			wr(dev, FD6818_REG_DEV, s->r40);
+			wr(dev, FD6818_REG_BAND, s->r1a);
+			wr(dev, FD6818_REG_VCO_2A, s->r2a);
 			write_freq(dev, hz);
-			wr(dev, REG_DEV, 0x0000);
+			wr(dev, FD6818_REG_DEV, 0x0000);
 		} else {
 			fd6818_tune(dev, hz);
 		}

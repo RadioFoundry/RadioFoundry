@@ -11,7 +11,7 @@ rt10CalTest: $(HERE)rt10CalTest.c $(HERE)../calibration_rt10.c $(HERE)../rt10.h 
 
 # The RF chip layer: the chip by its ID, the FD6818 path's frames unchanged, the BK4829 path (hardware-rt10.md 7)
 TESTS   += rt10RfchipTest
-RT10_RF := $(ROOT)/drivers/rf/fd6818/fd6818.c $(ROOT)/drivers/rf/bk48xx/bk48xx.c \
+RT10_RF := $(ROOT)/drivers/rf/fd6818/fd6818.c $(ROOT)/drivers/rf/fd6818/fd6818_io.c $(ROOT)/drivers/rf/bk48xx/bk48xx.c \
 	$(ROOT)/drivers/rf/bk4829/bk4829_setup.c $(ROOT)/drivers/rf/bk4829/bk4829_setup_tx.c \
 	$(ROOT)/drivers/rf/rfbus/rfbus.c $(ROOT)/drivers/rf/subaudio/subaudio.c
 rt10RfchipTest: $(HERE)rt10RfchipTest.c $(HERE)../rfchip_rt10.c $(HERE)../rfchip_rt10.h $(HERE)../bk4829_rt10.c $(HERE)../rt10_bk4829.h $(ROOT)/drivers/rf/bk48xx/bk48xx_id.h $(RT10_RF)

@@ -140,11 +140,11 @@ static void test_words(void)
 	CHECK(subaudio_tone_word(1209, true) == 0x30C2);
 	CHECK(subaudio_tone_word(1633, true) == 0x41DC);
 
-	CHECK(fd6818_7813_section(32000000) == 0);
-	CHECK(fd6818_7813_section(33000000) == 1);
-	CHECK(fd6818_7813_section(200000000) == 6);		// a VHF LO
-	CHECK(fd6818_7813_section(353000000) == 7);
-	CHECK(fd6818_7813_section(497550000) == 8);		// a UHF LO
+	CHECK(fd6818_7813_subband(32000000) == 8);
+	CHECK(fd6818_7813_subband(33000000) == 7);
+	CHECK(fd6818_7813_subband(200000000) == 2);		// a VHF LO
+	CHECK(fd6818_7813_subband(353000000) == 1);
+	CHECK(fd6818_7813_subband(497550000) == 0);		// a UHF LO
 }
 
 static void test_init_main(void)
