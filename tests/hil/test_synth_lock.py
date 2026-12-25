@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """The synthesizer lock watch (docs/spec/radio-features.md 6.2.1): the receiver's synthesizer pushed to a frequency it
-can't lock by register writes, then the VFO tuned back. Radio only, receive only: nothing keys. The host tests cover the
+can't lock by register writes, then tuned back. Radio only, receive only: nothing keys. The host tests cover the
 transmit refusal (radioCoreTest) and the recalibration (fd6818Test)."""
 import pytest
 
@@ -10,8 +10,10 @@ from rfoundry_hil import skip
 HOME_HZ = 145500000  # in every FD6818 radio's VHF band, receive only here
 GAP_HZ = 700000000  # in the gap between the synthesizer's two halves on every FD6818 RF section measured
 FD6818_CHIP = 0  # the RF chip's index for CHIP_REG on these radios
-FD6818_STATE, FD6818_FREQ_LO, FD6818_FREQ_HI = 0x30, 0x38, 0x39
-FD6818_IDLE, FD6818_RX = 0x0200, 0xBFF1  # 0x30: a bit 15 edge from idle to RX calibrates the VCO
+FD6818_FREQ_LO, FD6818_FREQ_HI = 0x38, 0x39
+# (state register, idle, RX) in each of the chip's register maps: an edge from idle to RX calibrates the VCO
+FD6818_MAP = (0x30, 0x0200, 0xBFF1)
+FD6818SH_MAP = (0x03, 0x0000, 0xBFF1)  # the map with the state at 0x03 (drivers/rf/fd6818/fd6818sh.h)
 
 
 def tune(radio, hz):
@@ -19,26 +21,40 @@ def tune(radio, hz):
     return radio.wait_for(lambda v: v.get("rx_hz") == str(hz), 3.0, what=f"VFO at {hz}")
 
 
+def force(radio, regs, hz):
+    """The chip on hz by register writes, past the firmware's band check"""
+    state, idle, rx = regs
+    L, f = radio.link, hz // 10
+    L.chip_reg(FD6818_CHIP, state, idle)
+    L.chip_reg(FD6818_CHIP, FD6818_FREQ_LO, f & 0xFFFF)
+    L.chip_reg(FD6818_CHIP, FD6818_FREQ_HI, f >> 16)
+    L.chip_reg(FD6818_CHIP, state, rx)
+
+
 @pytest.mark.feature("synth_lock")
 @pytest.mark.needs_switch("SYNTH_LOCK")
 def test_lock_lost_and_back(radio):
     if radio.core().get("rx_unlocked") is None:
         skip("not_built", "built without the lock watch (CONFIG_SYNTH_LOCK: no rx_unlocked view key)")
-    if not {"VFO", "FM"} <= radio.features():
-        skip("not_built", "built without the FM VFO")
     rf = radio.link.support().get("hw.rf", "")
     if not rf.startswith("FD6818 "):
         skip("no_hw", f"this test forces a lost lock by FD6818 register writes; the RF chip is {rf or 'not named'}")
     radio.go_home()
+    if "VFO" not in radio.features():
+        # The channel the radio is on, and its own frequency written back: nothing here retunes it from the host
+        home = int(radio.core()["rx_hz"])
+        radio.wait_for(lambda v: v.get("rx_unlocked") == "0", 2.0, what="locked at the start")
+        force(radio, FD6818SH_MAP, GAP_HZ)
+        try:
+            radio.wait_for(lambda v: v.get("rx_unlocked") == "1", 2.0, what="lock lost reported")
+        finally:
+            force(radio, FD6818SH_MAP, home)
+        radio.wait_for(lambda v: v.get("rx_unlocked") == "0", 2.0, what="locked again")
+        return
     with radio.vfo_session():
         tune(radio, HOME_HZ)
         radio.wait_for(lambda v: v.get("rx_unlocked") == "0", 2.0, what="locked at the start")
-        f = GAP_HZ // 10
-        L = radio.link
-        L.chip_reg(FD6818_CHIP, FD6818_STATE, FD6818_IDLE)
-        L.chip_reg(FD6818_CHIP, FD6818_FREQ_LO, f & 0xFFFF)
-        L.chip_reg(FD6818_CHIP, FD6818_FREQ_HI, f >> 16)
-        L.chip_reg(FD6818_CHIP, FD6818_STATE, FD6818_RX)
+        force(radio, FD6818_MAP, GAP_HZ)
         try:
             # 8 polls of 25 ms, a recalibration that doesn't help, then lost: well inside 2 s
             radio.wait_for(lambda v: v.get("rx_unlocked") == "1", 2.0, what="lock lost reported")

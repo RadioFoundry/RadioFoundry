@@ -1029,11 +1029,11 @@ A board may list receive-only ranges past its rated bands: the last `board_t.rx_
 
 | Rule | Detail |
 |---|---|
-| Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. |
+| Setting | Settings > Advanced > RX past bands, off by default. Stored in `settings_t.cp_flags`, cleared by a factory reset. Hidden on a board with no range. A radio with no VFO and no menu lists its ranges without `rx_ext_count`: always in force, since only a channel programmed there tunes there. |
 | Table | Everything that reads the bands uses `board_bands()` and `board_band_count()`: the VFO's tuning and wrap, the keypad entry, VFO scan, the channel editor, `rigctld` and the debug link's `board.bands=`. |
 | Variants | A board whose hardware variants lock over different ranges builds with `BOARD_BANDS_ALT` and defines `board_bands()` itself: one table per variant, all of `band_count` entries, picked once start-up knows the variant. |
 | Transmit | Never: `board_in_band(hz, true)` skips the entries, so PTT gives `TXDENY_BAND`. |
-| Modes | FM only, as in any receive-only band: the channel editor refuses DMR there. |
+| Modes | Every mode the radio receives. Only the air and broadcast bands are limited to AM and FM ([airband-and-broadcast.md](airband-and-broadcast.md)). |
 | Turning it off | The radio core reloads. A VFO past the table returns to a band; a channel there stays stored and doesn't tune. |
 
 A board's ranges come from its receiver chip's documents and, where measured, from where its synthesizer locks.

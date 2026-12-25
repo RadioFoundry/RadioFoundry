@@ -19,9 +19,7 @@
 #include "hrc_afsk.h"
 #endif
 
-static const band_t bands[] = {
-	{ 902000000, 928000000, true },
-};
+#include "bands.h"
 
 // Power levels (hardware-rt10.md 5)
 static const char *const power_names[] = { "L", "H" };
