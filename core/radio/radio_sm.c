@@ -1030,6 +1030,9 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 static void dmr_begin(radio_sm_t *sm);
 static void dmr_end(radio_sm_t *sm);
 static void dmr_end_keep(radio_sm_t *sm, bool keep);
+#if CONFIG_DMR
+static void dmr_forget(radio_sm_t *sm);
+#endif
 #if CONFIG_AIR
 // Not inlined: tune's frame is on the radio task's deepest path
 static void air_stop(radio_sm_t *sm) __attribute__((noinline));
@@ -1200,6 +1203,10 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 		// The call stack (or an air mode) lets go of the modem before the chip leaves DMR. A trunking hunt passing
 		// over a control channel off the bands keeps the talk target chosen on the channel
 		dmr_end_keep(sm, off && t3_running(sm));
+#if CONFIG_DMR_TRUNK
+	} else if (mode != RADIO_MODE_DMR && !(off && t3_running(sm))) {
+		dmr_forget(sm);		// kept by such a pass, and the system was left during it
+#endif
 	}
 #if CONFIG_AIR
 	if (!air && air_running()) {
@@ -2569,6 +2576,18 @@ static void dmr_reconfigure_sfr(radio_sm_t *sm)
 	dmr_reconfigure(sm);
 }
 
+// A chosen talk target and the hear all latch end with the channel
+static void dmr_forget(radio_sm_t *sm)
+{
+	sm->manual = false;
+	sm->view.dmr.target_manual = false;
+	sm->one_shot = false;
+	sm->view.dmr.one_shot = false;
+	sm->hear_all_latch = false;
+	sm->view.dmr.hear_all_latch = false;
+	sm->view.dmr.hear_all = sm->view.monitor;
+}
+
 // Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream. A pause that comes
 // back to the same channel (an FM APRS beacon, a roam probe) keeps the channel's talk target and hear all latch (#2112)
 static void dmr_end_keep(radio_sm_t *sm, bool keep)
@@ -2592,13 +2611,7 @@ static void dmr_end_keep(radio_sm_t *sm, bool keep)
 	sm->view.dmr.sfr_inbound = 0;
 #endif
 	if (!keep) {
-		sm->manual = false;		// a chosen talk target ends with the channel
-		sm->view.dmr.target_manual = false;
-		sm->one_shot = false;
-		sm->view.dmr.one_shot = false;
-		sm->hear_all_latch = false;	// and so does the hear all latch
-		sm->view.dmr.hear_all_latch = false;
-		sm->view.dmr.hear_all = sm->view.monitor;
+		dmr_forget(sm);
 	}
 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
 	sm->view.dmr.active = false;
@@ -3174,7 +3187,7 @@ static uint8_t data_deny(const radio_sm_t *sm)
 		return TXDENY_NOT_DMR;
 	}
 	if (sm->view.rx_off_band) {
-		return TXDENY_UNLOCKED;	// the stack is stopped for the frequency: no modem fault
+		return t3_hunts(sm) ? TXDENY_TRUNK : TXDENY_UNLOCKED;	// the stack is stopped for the frequency: no modem fault
 	}
 	if (!sm->dmr_running) {
 		return TXDENY_NO_DMR;

@@ -30,7 +30,7 @@ BANKS = CHANNELS // cps_client.CHANNELS_PER_BANK
 # "HIL" prefix, so a user's own "HIL North" or "HILLTOP" is never taken for the harness's. A test that adds a
 # scratch name declares it here (scratch_zone refuses any other).
 SPEC_NAMES = ("HIL DMR", "HIL FM", "HIL FM tone", "HIL watch", "HIL DMR duplex", "HIL DMR bad CRC",
-              "HIL off band")   # specs()
+              "HIL off band", "HIL off band FM")   # specs()
 # test_cps and test_net_services; test_roaming and the every mode scan; the tone scan
 SCRATCH_CHANNELS = ("HIL renamed", "HIL renamed 2", "HIL TFTP", "HIL TFTP 2", "HIL roam bench", "HIL roam other") \
     + tuple(f"HIL mix {m}" for m in ("FM", "DMR", "P25", "NXDN", "YSF")) + ("HIL scan tone", "HIL scan plain")
@@ -54,7 +54,7 @@ def harness_channel(name):
 def harness_zone(name):
     return name in HARNESS_ZONES
 # In no radio's bands: between the two ranges of the receivers that go furthest
-OFF_BAND_HZ = 650000000
+OFF_BAND_HZ = 700000000
 # What the plan reads and writes: the channel banks (bitmaps and records) and the zone table
 REGIONS = sorted([(cps_client.ZONE_BITMAP, cps_client.ZONE_DATA + ZONE_SLOTS * 0xB0)] +
                  [(b, b + 16 + cps_client.CHANNELS_PER_BANK * cps_client.CHANNEL_SIZE)
@@ -80,8 +80,9 @@ def specs(getoption):
     out["watch"] = (SPEC_NAMES[3], dmr - 100000, dmr - 100000, False, 0, True, 0, False) if dmr else "needs --dmr-freq"
     # The DMR test channel with Accept invalid CRC, receive only and skipped by scan (a scan stop is for the DMR one)
     out["dmr_bad_crc"] = (SPEC_NAMES[5], dmr, dmr, True, cc, True, 0, True) if dmr else "needs --dmr-freq"
-    # DMR outside every radio's bands (radio-features.md 6.2.2), receive only
+    # DMR and FM outside every radio's bands (radio-features.md 6.2.2), receive only
     out["off_band"] = (SPEC_NAMES[6], OFF_BAND_HZ, OFF_BAND_HZ, True, cc, True, 0, False)
+    out["off_band_fm"] = (SPEC_NAMES[7], OFF_BAND_HZ, OFF_BAND_HZ, False, 0, True, 0, False)
     out["dmr_duplex"] = "needs --outbound-mhz and --split-tx-mhz"
     rx, tx = mhz("--outbound-mhz"), mhz("--split-tx-mhz")
     if rx and tx:

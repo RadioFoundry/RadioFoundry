@@ -2451,7 +2451,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 	bool meter = v->state == RS_RX || (v->state == RS_IDLE && squelch_held_open(v));
 	bool cant_tune = v->rx_off_band && v->ch.rx_hz != 0;	// 0: no channel to tune
 #if CONFIG_DMR_TRUNK
-	cant_tune = cant_tune && !v->t3.on;	// a hunt passing over a control channel: still searching
+	cant_tune = cant_tune && !(v->t3.on && v->t3.state == T3_HUNT);	// a hunt passing over a control channel: still searching
 #endif
 #if CONFIG_SYNTH_LOCK
 	cant_tune = cant_tune || v->rx_unlocked;

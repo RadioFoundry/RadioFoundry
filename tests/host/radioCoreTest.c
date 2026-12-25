@@ -7603,6 +7603,13 @@ static void test_rx_off_band(void)
 	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.rx_off_band && !sm.dmr_running && !sim.started);
 	CHECK(!sm.view.dmr.active && sm.board_mode == RADIO_MODE_FM && hw.rx_hz == 438500000);
 	CHECK(sm.view.data_deny == TXDENY_UNLOCKED);
+#if CONFIG_DMR_EMERGENCY
+	CHECK(dmr_emergency_start());	// nobody would hear it: failed at once, not shown as sent
+	run(50);
+	CHECK(dmr_emergency_state() == DMR_EMERGENCY_FAILED && hw.tx_calls == tx0);
+	dmr_emergency_cancel();
+	run(20);
+#endif
 	rx_signal(10, true);
 	poll_for(200);
 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
@@ -15243,7 +15250,8 @@ static void test_t3_off_band(void)
 	req(RREQ_ZONE, 2);
 	run(60);
 	CHECK(sm.view.ch.rx_hz == 300000000 && sm.view.rx_off_band && !sm.dmr_running && radio_t3v.on);
-	// PTT has the trunking reason, as on any control channel of the hunt
+	// PTT and data have the trunking reason, as on any control channel of the hunt
+	CHECK(sm.view.data_deny == TXDENY_TRUNK);
 	req(RREQ_PTT, 1);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_TRUNK);
 	req(RREQ_PTT, 0);
@@ -15263,6 +15271,14 @@ static void test_t3_off_band(void)
 		passed = passed || sm.view.rx_off_band;
 	}
 	CHECK(passed && sm.dmr_running && sm.manual && sm.manual_id == 4321);
+	// The system left while the hunt is on that control channel: the target goes, as from any other
+	for (unsigned ms = 0; ms < 30000u && !sm.view.rx_off_band; ms += 20) {
+		run(20);
+	}
+	CHECK(sm.view.rx_off_band && sm.manual);
+	req(RREQ_ZONE, 0);
+	run(50);
+	CHECK(sm.view.ch.mode == RADIO_MODE_FM && !sm.manual && !sm.view.dmr.target_manual);
 	kv_t3_clear();
 	t3_cp_done();
 }
