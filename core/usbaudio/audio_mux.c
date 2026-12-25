@@ -207,16 +207,20 @@ void audio_mux_host_push(const int16_t *pcm, uint32_t n)
 	st.tx_pushes++;
 }
 
+#if RFOUNDRY_FM_TX_TAP
 // audio_mux_fm_pull_matched's interpolator, started again at each transmission
 static tx_interp_t fm_match;
 static volatile bool fm_match_on;
+#endif
 
 void audio_mux_host_tx(bool on, bool dmr)
 {
 	host_tx_on = on;
 	if (on) {
 		pcm_slip_reset(&slip);
+#if RFOUNDRY_FM_TX_TAP
 		fm_match_on = false;
+#endif
 		host_tx_dmr = dmr;
 	} else {
 		host_tx_dmr = false;
@@ -350,6 +354,7 @@ void audio_mux_fm_pull(int16_t *pcm, uint16_t n)
 	st.fm_pulls += n;
 }
 
+#if RFOUNDRY_FM_TX_TAP
 void audio_mux_fm_pull_steady(int16_t *pcm, uint16_t n)
 {
 	pcm_slip_pull_steady(&slip, pcm, n);
@@ -365,6 +370,7 @@ void audio_mux_fm_pull_matched(int16_t *pcm, uint16_t n)
 	}
 	tx_interp_fill(&fm_match, pcm, n);
 }
+#endif
 
 void audio_mux_stats(audio_mux_stats_t *out)
 {

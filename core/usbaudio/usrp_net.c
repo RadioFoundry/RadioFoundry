@@ -266,7 +266,7 @@ void usrp_net_view(dl_text_t *t)
 		(unsigned)s.pushed, (unsigned)s.underruns, (unsigned)s.drops, (unsigned)s.repeats, (unsigned)s.primes);
 	dl_text(t, "slip.overflow=%u\nmux.fm_in=%u\nmux.fm_in_fails=%u\n", (unsigned)s.overflow, (unsigned)m.fm_in,
 		(unsigned)m.fm_in_fails);
-#if CONFIG_NET_WEBCTL
+#if CONFIG_NET_WEBCTL && WEBCTL_MIC
 	webctl_mic_view(t);
 #endif
 }

@@ -1182,6 +1182,35 @@ static void test_webctl_screen(void)
 // The computer microphone: m1 keys with host audio, 'T' frames carry it, m0, a closed page and the hold limit end it
 static bool fake_inject(audio_tap_pull_t pull, audio_tap_mode_t mode) { (void)pull; (void)mode; return true; }
 
+#if !WEBCTL_MIC
+// A board that takes no audio into its FM transmitter (board.mk BOARD_FM_TX_TAP := n) builds no microphone: not in the
+// hello whatever the tap says, m1 keys nothing, and a 'T' frame closes 1003 as any other binary frame
+static void test_webctl_mic(void)
+{
+	static peer_t a;
+	char m[1024];
+	int at, len;
+	const uint8_t frame[2 + 2 * 160] = { 'T', 0 };
+
+	fake_tap.caps = AUDIO_TAP_FM_TX;
+	fake_tap.fm_tx_inject = fake_inject;
+	CHECK(ws_open(&a, net_test_host_ip(), 53140, ""));
+	at = (int)(strstr((char *)a.rx, "\r\n\r\n") + 4 - (char *)a.rx);
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x1 && strstr(m, "\"audio\":true,\"keys\"") && !strstr(m, "\"mic"));
+	ws_text(&a, "m1");
+	run_for(10);
+	CHECK(!host_ptt && !host_tx_on && host_ptt_downs == 0);
+	at = a.rxn;
+	ws_send(&a, 0x2, frame, sizeof frame);
+	run_for(20);
+	CHECK(ws_next(&a, &at, m, sizeof m, &len) == 0x8 && len == 2 && (uint8_t)m[0] == 0x03);
+	CHECK(host_pushed == 0);
+	peer_close(&a);
+	run_for(3000);
+	fake_tap.caps = 0;
+	fake_tap.fm_tx_inject = NULL;
+}
+#else
 static void test_webctl_mic(void)
 {
 	static peer_t a;
@@ -1283,6 +1312,7 @@ static void test_webctl_mic(void)
 	fake_tap.caps = 0;
 	fake_tap.fm_tx_inject = NULL;
 }
+#endif
 
 #if CONFIG_FOTA
 // The transfer engine's carrier entry, faked: echoes the request's op and length, and arms the restart on INSTALL

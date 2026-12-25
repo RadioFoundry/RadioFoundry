@@ -43,7 +43,7 @@ CRC16_TESTS := airQueueTest sctTest debuglinkDmrDataTest dmrCallTest dmrDataChai
                dmrDataServiceTestNoEmergency dmrDataTest dmrRxChainTest hostlinkNetTest hotspotDataTest hotspotSfrTest hotspotSfrTestSplit hrc5000Test \
                hrc6000AirTest hrc6000BsTest hrc6000DmrTest hrc6000DmrTestSplit hrc6000ToneTest hrc7000RxChainTest \
                ipGatewayTest ipGatewayTest16 ipGatewayTestAir440 ipGatewayTestShared lrrpTest mdnsTest mmdvmTest \
-               mmdvmTestSplit netSvcTest netSvcAdpcmTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
+               mmdvmTestSplit netSvcTest netSvcAdpcmTest netSvcNoMicTest pppPeer pppTest radioCoreTest radioCoreTestAprs radioCoreTestAprsDmr \
                radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestNoVfoDmr radioFeaturesTest radioFeaturesTestNoDual \
                radioListenBandsTest roamTest sfrTest snmpAgentTest splitDuplexTest splitSim t3AccessTest t3MsTest t3PduTest \
                t3ReplayTest t3SiteTest tftpTest zoneShareSvcTest
@@ -2463,12 +2463,18 @@ TESTS   += netSvcAdpcmTest
 netSvcAdpcmTest: $(NETSVC_DEPS)
 	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DUSRP_ADPCM=1 -o $@ $(NETSVC) $(CRC16)
 
+# The same for a board that takes no audio into its FM transmitter (board.mk BOARD_FM_TX_TAP := n): no web microphone
+TESTS   += netSvcNoMicTest
+netSvcNoMicTest: $(NETSVC_DEPS)
+	$(CC) $(CFLAGS) $(NETSVC_FLAGS) -DRFOUNDRY_FM_TX_TAP=0 -o $@ $(NETSVC) $(CRC16)
+
 run: run-netsvc
-run-netsvc: netSvcTest netSvcAdpcmTest
+run-netsvc: netSvcTest netSvcAdpcmTest netSvcNoMicTest
 	./netSvcTest
 	./netSvcAdpcmTest
+	./netSvcNoMicTest
 ifneq ($(TSHARK),)
-	@for t in netSvcTest netSvcAdpcmTest; do \
+	@for t in netSvcTest netSvcAdpcmTest netSvcNoMicTest; do \
 		"$(TSHARK)" -r $$t.pcap -o ip.check_checksum:TRUE -o tcp.check_checksum:TRUE -T fields -e _ws.malformed -e _ws.expert.message 2>&1 \
 			| grep -i -E "malformed|bad checksum|checksum.*incorrect" > $$t.expert || true; \
 		if [ -s $$t.expert ]; then echo "# tshark found problems in $$t.pcap"; cat $$t.expert; exit 1; else echo "# tshark: $$t.pcap has no malformed segments or bad checksums"; fi; \

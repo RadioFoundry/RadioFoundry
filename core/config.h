@@ -383,6 +383,11 @@
 #ifndef RFOUNDRY_APRS_TAP
 #define RFOUNDRY_APRS_TAP		1
 #endif
+// FM transmit audio from the MCU (hal_audio_tap_t.fm_tx_inject): 0 on a board whose board.mk says BOARD_FM_TX_TAP := n.
+// Host builds have it
+#ifndef RFOUNDRY_FM_TX_TAP
+#define RFOUNDRY_FM_TX_TAP		1
+#endif
 // The shared PCM stream (core/usbaudio/audio_mux.c): a host audio session, or APRS receive from the audio tap
 #define AUDIO_MUX_BUILT			(CONFIG_NET_USRP || (CONFIG_APRS_RX && RFOUNDRY_APRS_TAP))
 // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the

@@ -118,6 +118,9 @@ MCU_DEFS += $(if $(filter drivers/modem/hrc6000,$(BOARD_DIRS)),-DRFOUNDRY_HRC_VO
 # board.mk gives the full-rate voice a block of its own beside the YSF engine (radio_air.h), up to about 4.5 KB of RAM
 MCU_DEFS += -DRFOUNDRY_YSF_VW_OWN=$(if $(filter y,$(BOARD_YSF_VW_OWN)),1,0)
 MCU_DEFS += -DRFOUNDRY_APRS_TAP=$(if $(filter y,$(BOARD_APRS_TAP)),1,0)
+# A board whose FM transmitter takes no audio from the MCU (no hal_audio_tap_t.fm_tx_inject) says BOARD_FM_TX_TAP := n in
+# its board.mk and builds no path for it: the web page's microphone costs about 650 B of RAM
+MCU_DEFS += -DRFOUNDRY_FM_TX_TAP=$(if $(filter n,$(BOARD_FM_TX_TAP)),0,1)
 # The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
 # (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
 APRS_TOCALL_ID := $(shell sed -n "s/^aprs_tocall[ 	]*=[ 	]*[\"']\([^\"']*\)[\"'].*/\1/p" boards/$(BOARD)/board.toml 2>/dev/null)

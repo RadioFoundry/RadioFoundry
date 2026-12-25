@@ -19,7 +19,7 @@
 #include "debuglink/dl_fmt.h"
 #include "ui/gfx.h"
 #include "codeplug/codeplug.h"
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 #include "usbaudio/audio_mux.h"
 #include "usbaudio/usrp.h"
 #include "radio/radio.h"
@@ -44,7 +44,7 @@
 
 #define JSON_MAX	640	// the status (http.c's, about 450 bytes on a DMR channel), the hello and a screen frame
 #define TEXT_MAX	WS_CTRL_MAX	// a command
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 #define MIC_FRAME	(2u + 2u * USRP_FRAME_SAMPLES)	// a microphone frame: 'T', 0, 160 samples (5.1)
 #else
 #define MIC_FRAME	0u
@@ -79,10 +79,12 @@ static struct {
 	uint32_t held;		// key bits this client holds down (not PTT)
 	bool ptt;		// this client holds PTT
 	bool ptt_expired;	// held to WEBCTL_PTT_MAX_MS: not again until the page lets go
+#if WEBCTL_MIC
 	bool mic;		// this client transmits its microphone audio (m1)
 	bool mic_expired;	// held to WEBCTL_PTT_MAX_MS, as ptt_expired
 	uint32_t mic_ms;
 	uint32_t mic_last_ms;	// when the last microphone frame came
+#endif
 	uint32_t ptt_ms;
 } w = { .c = -1 };
 
@@ -90,7 +92,7 @@ static char json[JSON_MAX];
 static struct {
 	uint32_t conns, commands, refused, busy, frames_out, audio_out, audio_dropped, screen_out, ptt_downs, errors, fota;
 } st;
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 // What the microphone feed looks like on arrival (view keys webctl.mic_*): the gap between frames in ms (the page sends
 // one every 20), the jitter buffer's fill just before each push, and why keyings ended
 static struct {
@@ -140,7 +142,7 @@ static const keymap_entry_t *key_entry(uint32_t bit)
 
 static bool audio_ok(void);
 
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 // A computer microphone's transmission: only where the board takes host audio into FM and the link carries audio
 static bool mic_ok(void)
 {
@@ -208,7 +210,7 @@ static void mic_audio(const uint8_t *p, uint32_t now)
 
 static void release_all(void)
 {
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 	mic_stop(&mst.end_other);
 	w.mic_expired = false;
 #endif
@@ -300,7 +302,7 @@ static bool audio_ok(void)
 #define MIC_MAX_DEFAULT	360
 static uint16_t mic_max(void)
 {
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 	const hal_audio_tap_t *t = board.audio_tap;
 
 	if (t != NULL && t->fm_tx_nominal_peak > 0) {
@@ -315,7 +317,7 @@ static uint16_t mic_max(void)
 // The hello's "mic": the page may offer its microphone
 static bool mic_cap(void)
 {
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 	return mic_ok();
 #else
 	return false;
@@ -527,7 +529,7 @@ static void command(const uint8_t *p, uint8_t n, uint32_t now)
 			st.errors++;
 		}
 		break;
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 	case 'm':
 		mic_key(v != 0, now);
 		break;
@@ -608,7 +610,7 @@ static void binary(uint32_t now)
 		return;
 	}
 #endif
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 	if ((w.pn == MIC_FRAME) && (w.pay[0] == 'T')) {
 		if (w.mic) {
 			mic_audio(w.pay, now);
@@ -878,7 +880,7 @@ void webctl_poll(uint32_t now_ms)
 		w.c = -1;
 		return;
 	}
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 	if (w.mic && ((now_ms - w.mic_ms) >= WEBCTL_PTT_MAX_MS)) {
 		mic_stop(&mst.end_limit);
 		w.mic_expired = true;
@@ -952,7 +954,7 @@ void webctl_view(dl_text_t *t)
 		(unsigned)st.screen_out, w.ptt, (unsigned)st.ptt_downs, w.gps, w.changes, (unsigned)st.fota);
 }
 
-#if CONFIG_NET_USRP
+#if WEBCTL_MIC
 // The microphone feed's counters, after the USRP view's (the net view's reply is full before them)
 void webctl_mic_view(dl_text_t *t)
 {
