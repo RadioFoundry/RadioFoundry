@@ -157,7 +157,7 @@ from the stock area its check step read, or read through RadioFoundry's CPS at p
 - Whether the channel count at block 0x12 +0x00 is the number of channels or the highest channel number when the
   table has gaps. The converter reads that many records.
 - DCS: the polarity bit (bits 12-14 are not read).
-- Channel byte 0x18, bits 4-5: on a radio in use, a digital channel written as 0x18 read 0x28 later, and an analog
-  one written as 0x08 read 0x18 (O). The field may be a channel type of more than two values that the radio changes
-  itself. The converter reads bit 4 alone.
+- Channel byte 0x18, bits 4-5: after two channels were edited in the radio's menu, a digital one written as 0x18
+  read 0x28 and an analog one written as 0x08 read 0x18 (O). The field looks like a channel type of more than two
+  values. The converter reads bit 4 alone, so the third value comes over as FM.
 - Squelch, TX timeout, RX only, VOX, admit criterion and talkaround.
