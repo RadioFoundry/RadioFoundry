@@ -206,7 +206,7 @@ static bool hunt_candidate(const t3_ms_t *ms, uint8_t i, t3_chan_t *out)
 	i = (uint8_t)(i - ms->nadj);
 	if (i < c->nctrl) {
 		*out = c->ctrl[i];
-		return tunable(ms, out->rx_hz);
+		return out->rx_hz != 0;
 	}
 	i = (uint8_t)(i - c->nctrl);
 	if (i < ms->nadj_old) {
@@ -216,6 +216,18 @@ static bool hunt_candidate(const t3_ms_t *ms, uint8_t i, t3_chan_t *out)
 		return true;
 	}
 	return false;
+}
+
+// Another channel than the TSCC to hunt
+static bool hunt_elsewhere(const t3_ms_t *ms)
+{
+	t3_chan_t c;
+	for (uint8_t i = 0; i < hunt_count(ms); i++) {
+		if (hunt_candidate(ms, i, &c) && tunable(ms, c.rx_hz) && c.rx_hz != ms->tscc.rx_hz) {
+			return true;
+		}
+	}
+	return ms->cfg->next_ctrl != NULL;
 }
 
 // The strict pass over: nothing better was found
@@ -267,7 +279,7 @@ static void hunt_next(t3_ms_t *ms, uint32_t now)
 				strict_end(ms);
 			}
 		}
-		if (hunt_candidate(ms, i, &c)) {
+		if (hunt_candidate(ms, i, &c) && tunable(ms, c.rx_hz)) {
 			tune(ms, now, &c, 0, false);
 			return;
 		}
@@ -316,7 +328,7 @@ static void enter_hunt(t3_ms_t *ms, uint32_t now, bool retry)
 	ms->massreg = false;	// another TSCC cancels it (6.4.5.1)
 	ms->tscc_slots = 0;
 	ms->csc_valid = false;
-	ms->retry_tscc = retry && ms->tscc.rx_hz != 0;
+	ms->retry_tscc = retry && tunable(ms, ms->tscc.rx_hz);
 	ms->hunt_strict = false;
 	ms->weak_failed = false;
 	ms->weak_hold_until = 0;	// the hold was on the TSCC left (lost, or let go once the hold was over); the backoff stays
@@ -2814,7 +2826,7 @@ bool t3_ms_poll(t3_ms_t *ms, uint32_t now, t3_act_t *act)
 		}
 		bool held = ms->weak_hold_until != 0;
 		if (!(ms->cfg->opts & T3_OPT_NO_ROAM) && weak(ms, ms->level_dbm) && ms->ax.state == T3_AX_IDLE &&
-		    (hunt_count(ms) > 1 || ms->cfg->next_ctrl != NULL) && !held) {
+		    hunt_elsewhere(ms) && !held) {
 			// Below the threshold (6.3.3.1 a) for T3_WEAK_MS, with somewhere else to look: hunt, and take only a
 			// stronger TSCC for one pass
 			if (ms->weak_since == 0) {

@@ -7598,11 +7598,15 @@ static void test_rx_off_band(void)
 	req(RREQ_ZONE_POS, 3);
 	run(100);
 	CHECK(sm.dmr_running && sim.started && hw.rx_hz == 438500000);
+	radio_req_t target = { RREQ_DMR_TARGET, 4321, 0 };
+	radio_sm_request(&sm, &target, now);
+	CHECK(sm.view.dmr.target_id == 4321);
 	req(RREQ_ZONE_POS, 2);
 	run(100);
 	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.rx_off_band && !sm.dmr_running && !sim.started);
 	CHECK(!sm.view.dmr.active && sm.board_mode == RADIO_MODE_FM && hw.rx_hz == 438500000);
 	CHECK(sm.view.data_deny == TXDENY_UNLOCKED);
+	CHECK(sm.view.dmr.target_id == 9 && sm.view.dmr.ts == 1);	// this channel's own, not the last one's
 #if CONFIG_DMR_EMERGENCY
 	CHECK(dmr_emergency_start());	// nobody would hear it: failed at once, not shown as sent
 	run(50);

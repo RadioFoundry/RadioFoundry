@@ -1008,6 +1008,9 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
 static void dmr_begin(radio_sm_t *sm);
 static void dmr_end(radio_sm_t *sm);
 static void dmr_end_keep(radio_sm_t *sm, bool keep);
+#if CONFIG_DMR
+static void dmr_show_channel(radio_sm_t *sm) __attribute__((noinline));
+#endif
 #if CONFIG_AIR
 // Not inlined: tune's frame is on the radio task's deepest path
 static void air_stop(radio_sm_t *sm) __attribute__((noinline));
@@ -1202,6 +1205,11 @@ static void tune(radio_sm_t *sm, uint32_t now_ms)
 	if (mode == RADIO_MODE_DMR) {
 		dmr_begin(sm);		// after set_mode(DMR): the modem only starts in DMR mode
 	}
+#if CONFIG_DMR
+	if (off && sm->view.ch.mode == RADIO_MODE_DMR) {
+		dmr_show_channel(sm);	// the stack doesn't run to do it
+	}
+#endif
 #if CONFIG_AIR
 	if (air) {
 		air_begin(sm, now_ms);
@@ -2274,6 +2282,16 @@ static void dmr_configure(radio_sm_t *sm)
 #if CONFIG_DMR_PRIVACY
 	modem_codec_set(sm, privacy);
 #endif
+}
+
+// The channel's own timeslot and talk target in the view, with the stack stopped: not the last channel's
+static void dmr_show_channel(radio_sm_t *sm)
+{
+	dmr_load_channel(sm);
+	sm->view.dmr.ts = sm->talk_ts != 0 ? sm->talk_ts : sm->view.ch.timeslot == 2 ? 2 : 1;
+	sm->view.dmr.target_id = sm->talk_id;
+	sm->view.dmr.target_private = sm->talk_private;
+	find_name(sm, sm->talk_id, !sm->talk_private, sm->view.dmr.target_name);
 }
 
 // The VFO's talk target (typed, a contact): a setting of the VFO, kept with it, and in force from now on
@@ -4326,7 +4344,7 @@ static void t3_monitor(radio_sm_t *sm)
 	}
 }
 
-static bool t3_tunes(uint32_t rx_hz) { return board_in_band(rx_hz, false); }
+static bool t3_tunes(uint32_t rx_hz) { return board_in_band(rx_hz, false) && !radio_listen_band(rx_hz); }
 
 // Start the engine on t3s
 static void t3_begin(radio_sm_t *sm, uint32_t now_ms)

@@ -858,6 +858,19 @@ static void test_tunes(void)
 	t3_csbk_t g = grant(T3_OP_TV_GRANT, 2000, 1, TG_A, 1u);
 	send(&ms, 1, CC, &g);
 	CHECK(ms.state == T3_CAMPED && ms.st.unmapped == 1 && last.chan.rx_hz == RX(154), "a call there isn't followed");
+	// Weak, with nowhere else it can tune: it stays, and a look from a fallback channel goes to no channel outside
+	cfg.leave_dbm = -100;
+	camp_at(&ms, 2 * T3_WEAK_MS, ours, -115);
+	CHECK(ms.state == T3_CAMPED && ms.st.weak_leaves == 0, "no hunt with nothing to hunt");
+	t3_ms_t other;
+	t3_ms_start(&other, &cfg, T);
+	other.tscc = cfg.ctrl[0];
+	last.chan.rx_hz = 0;
+	t3_ms_look(&other, &cfg, T);
+	poll_all(&other);
+	CHECK(last.chan.rx_hz == RX(154), "a look: %u", last.chan.rx_hz);
+	last.chan.rx_hz = 0;
+	cfg.leave_dbm = 0;
 	cfg.tunes = NULL;
 	adv(&ms, T3_REGRANT_MS + 100);
 	aloha(&ms, CC, ours, true);
