@@ -14,6 +14,7 @@
 #include "radio/radio.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_heap.h"
 
 #define RING_BYTES	1280u	// receive records: 18 soft modem chunks of 48 symbols with soft values, 58 without
 #define OPEN_SOFT	0x01u	// OPEN flags: soft values in the receive records (7 kB/s at 4800 symbols/s, 1.8 without)
@@ -26,6 +27,7 @@ typedef struct {
 	volatile uint32_t head, tail;	// free running byte counts
 	uint8_t ring[RING_BYTES];
 } rx_mem_t;
+_Static_assert(sizeof(rx_mem_t) <= RTOS_HEAP_AIR_RAW, "the heap is sized for a session's memory (app/rtos_heap.h)");
 
 static const debuglink_air_core_t *core;
 static rx_mem_t *mem;
@@ -45,6 +47,7 @@ void debuglink_air_set_core(const debuglink_air_core_t *c)
 static inline void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static inline void put32(uint8_t *p, uint32_t v) { put16(p, v); put16(p + 2, v >> 16); }
 static inline uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+static inline uint32_t get32(const uint8_t *p) { return get16(p) | (uint32_t)get16(p + 2) << 16; }
 
 static size_t status(uint8_t *out, uint8_t st)
 {
@@ -429,6 +432,23 @@ static size_t tx_key(const uint8_t *req, uint16_t len, uint8_t *out)
 	return status(out, DL_ST_OK);
 }
 
+// The measuring signal (air_tx_signal_t) in place of symbols, keyed by TX_KEY
+static size_t tx_signal(const uint8_t *req, uint16_t len, uint8_t *out)
+{
+	const hal_air_t *air = board.air;
+	if (!open_on || air->tx_signal == NULL) {
+		return status(out, DL_ST_UNAVAILABLE);
+	}
+	if (len != 28) {
+		return status(out, DL_ST_BAD_ARG);
+	}
+	air_tx_signal_t s = {
+		.step = get32(req) | (uint64_t)get32(req + 4) << 32, .grow = get32(req + 8), .n = get32(req + 12),
+		.lead = get32(req + 16), .tail = get32(req + 20), .fade = get16(req + 24), .dev_hz = get16(req + 26),
+	};
+	return status(out, air->tx_signal(&s) ? DL_ST_OK : DL_ST_REFUSED);
+}
+
 static void status_text(dl_text_t *t)
 {
 	dl_text(t, "air.built=1\nair.provider=%u\nair.tap=%u\nair.core=%u\n", board.air != NULL,
@@ -440,8 +460,13 @@ static void status_text(dl_text_t *t)
 	dl_text(t, "air.tx_done=%u\nair.tx_done_us=%u\nair.tap_gaps=%u\n", (unsigned)ev_done, (unsigned)t_done,
 		(unsigned)tap_gaps);
 	if (board.air != NULL) {
-		dl_text(t, "air.tx_chunk_syms=%u\nair.tx_queue_depth=%u\n", board.air->tx_chunk_syms,
-			board.air->tx_queue_depth);
+		dl_text(t, "air.tx_chunk_syms=%u\nair.tx_queue_depth=%u\nair.tx_signal=%u\n", board.air->tx_chunk_syms,
+			board.air->tx_queue_depth, board.air->tx_signal != NULL);
+	}
+	const hal_baseband_t *bb = board.baseband;
+	if (bb != NULL && bb->tx_start != NULL) {	// what a measuring signal needs: the rate, the scale, the lead
+		dl_text(t, "air.tx_rate_hz=%u\nair.tx_counts_per_khz=%u\nair.tx_settle_ms=%u\n", (unsigned)bb->tx_rate_hz,
+			(unsigned)bb->tx_counts_per_khz, (unsigned)bb->tx_settle_ms);
 	}
 	if (open_on && board.air != NULL && board.air->rx_load != NULL) {
 		uint32_t work, span;
@@ -502,6 +527,8 @@ size_t debuglink_cmd_air(const uint8_t *req, uint16_t len, uint8_t *out, size_t 
 		}
 		board.air->tx_end();
 		return status(out, DL_ST_OK);
+	case DL_AIR_OP_TX_SIGNAL:
+		return tx_signal(a, n, out);
 	case DL_AIR_OP_TX_ABORT:
 		if (!open_on) {
 			return status(out, DL_ST_UNAVAILABLE);

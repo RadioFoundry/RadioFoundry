@@ -6,6 +6,8 @@
 // These are the strong definitions; ui_svc_stub.c keeps the weak ones for what other packages still have to provide.
 #include "ui_svc.h"
 #include "board.h"
+#include "hal_time.h"
+#include "radio/speaker_out.h"
 #include "radio/radio.h"
 #include "radio/beep.h"
 #include "radio/vibe.h"
@@ -18,6 +20,9 @@
 #include "settings/settings.h"
 #include <string.h>
 #include "config.h"
+#if CONFIG_BT
+#include "bt/bt.h"
+#endif
 #if CONFIG_POSITION
 #include "position/position.h"
 #endif
@@ -30,10 +35,17 @@
 #if CONFIG_NXDN
 #include "radio/radio_nxdn.h"
 #endif
+#if CONFIG_YSF
+#include "radio/radio_ysf.h"
+#endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"
 #endif
 
+
+#if CONFIG_BENCH_DIAG && CONFIG_P25 && CONFIG_UI_SETTINGS
+void ui_svc_p25_pattern(uint8_t id) { radio_p25_set_pattern(id); }
+#endif
 
 uint32_t ui_svc_feat_voice(void)
 {
@@ -76,7 +88,7 @@ static void rs_send(const radio_settings_t *was)
 // FM monitor latch: the squelch held open until off (a press of the MONITOR key ends it too)
 bool ui_svc_monitor(bool on)
 {
-	radio_req_monitor(on);
+	radio_req_monitor_latch(on);
 	return true;
 }
 #endif
@@ -153,11 +165,70 @@ bool ui_svc_vfo_sfr(uint8_t a)
 #endif
 }
 
+#if CONFIG_YSF
+void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
+{
+	radio_ysf_rid(out, weak);
+}
+
+bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text)
+{
+	radio_get_view(&ui_svc_view);
+	if (ui_svc_view.ch.mode != RADIO_MODE_YSF)
+		return false;
+	radio_req_ysf_wx(cmd, arg, text);
+	return true;
+}
+
+void ui_svc_ysf_wx_state(radio_ysf_wx_t *out)
+{
+	radio_ysf_wx(out);
+}
+
+bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
+{
+	return radio_ysf_wx_room(i, out);
+}
+
+bool ui_svc_ysf_vw_can(void)
+{
+	return radio_ysf_vw_can();
+}
+
+bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
+{
+	radio_ysf_settings_t s;
+
+	if (tx > RADIO_YSF_DGID_MAX || rx > RADIO_YSF_DGID_MAX)
+		return false;
+	radio_ysf_settings(&s);
+	if (!radio_ysf_vw_can())	// the view's DN is the board's, not a choice: the one set stays
+		vw = chan == 0 ? s.tx_vw : s.temp_chan == chan && s.temp_tx_vw;
+	if (chan == 0) {
+		s.tx_dgid = tx;
+		s.rx_dgid = rx;
+		s.tx_vw = vw;
+	} else {
+		s.temp_chan = chan;
+		s.temp_tx_dgid = tx;
+		s.temp_rx_dgid = rx;
+		s.temp_tx_vw = vw;
+	}
+	radio_req_ysf_settings(&s);
+	return true;
+}
+
+void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
+{
+	radio_ysf_callsign(out);
+}
+#endif
+
 #if CONFIG_FM
 bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
-	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN)) {
+	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF)) {
 		return false;
 	}
 	radio_req_mode(mode);
@@ -180,16 +251,23 @@ bool ui_svc_privacy(bool on)
 		radio_req_dmr_privacy(DMR_PRIVACY_OFF, 0);
 		return true;
 	}
-	static settings_t st;	// too big for the UI task's stack
-	settings_read(&st);
+	// The key slots alone, read in place: a settings_t copy is too big for the UI task's stack, and a static one
+	// cost its RAM for this one read
+	uint32_t keys[SETTINGS_PRIVACY_KEYS];
+	uint8_t types[SETTINGS_PRIVACY_KEYS];
+	const settings_t *st = settings_begin();
+	memcpy(keys, st->privacy_key, sizeof keys);
+	memcpy(types, st->privacy_type, sizeof types);
+	uint8_t active = st->privacy_active;
+	settings_end(hal_millis());	// nothing changed: nothing to save
 	for (int pass = 0; pass < 2; pass++) {
 		for (uint8_t i = 0; i < SETTINGS_PRIVACY_KEYS; i++) {
-			if (pass == 0 && i + 1u != st.privacy_active) {
+			if (pass == 0 && i + 1u != active) {
 				continue;
 			}
-			uint8_t type = st.privacy_type[i];
-			uint16_t key = (uint16_t)st.privacy_key[i];
-			if (type != DMR_PRIVACY_OFF && type < DMR_PRIVACY_NUM_TYPES && st.privacy_key[i] <= 0xFFFFu &&
+			uint8_t type = types[i];
+			uint16_t key = (uint16_t)keys[i];
+			if (type != DMR_PRIVACY_OFF && type < DMR_PRIVACY_NUM_TYPES && keys[i] <= 0xFFFFu &&
 					dmrPrivacyKeyIsValid((dmrPrivacyType_t)type, key)) {
 				radio_req_dmr_privacy(type, key);
 				return true;
@@ -218,11 +296,15 @@ uint32_t ui_svc_feat_radio(void)
 	       (knob ? UI_FEAT_VOLUME_KNOB : 0) |
 	       (radio_bcast_capable() ? UI_FEAT_BCAST : 0) | (CONFIG_POSITION && board_has_gps() ? UI_FEAT_GPS : 0) |
 	       (ref_trim_available() ? UI_FEAT_REF_TRIM : 0) |
+	       (speaker_out_available() != 0 ? UI_FEAT_SPEAKER_SELECT : 0) |
 #if CONFIG_P25
 	       (radio_p25_fits() ? UI_FEAT_P25 : 0) |
 #endif
 #if CONFIG_NXDN
 	       (radio_nxdn_fits() ? UI_FEAT_NXDN : 0) |
+#endif
+#if CONFIG_YSF
+	       (radio_ysf_fits() ? UI_FEAT_YSF : 0) |
 #endif
 	       0;
 }
@@ -232,14 +314,13 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 {
 	switch (life) {
 	case UI_TALK_TEMPORARY:
-		radio_req_dmr_target(id, private_call);
+		radio_req_dmr_target(id, private_call, false);
 		return true;
 	case UI_TALK_DEFAULT:
 		radio_req_dmr_target_clear();
 		return true;
 	case UI_TALK_PERMANENT:
-		// In effect at once as a temporary target; the housekeeping job writes it into the channel and then
-		// clears the temporary one (or tells the UI it stays for now only)
+		// The radio uses this choice until it reads the saved contact or the user picks another target.
 		return ui_svc_save_talk_target(id, private_call);
 	default:
 		return false;
@@ -280,7 +361,7 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 		r[i] = (radio_dual_ref_t){ ref[i].vfo, ref[i].vfo ? 0 : ref[i].zone,
 					   ref[i].vfo ? (uint16_t)(ref[i].pos & 1u) : ref[i].pos };	// a VFO: which
 		if (r[i].vfo) {
-			if (!(CONFIG_VFO_FM || CONFIG_VFO_DMR))
+			if (!CONFIG_VFO)
 				return false;
 		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !codeplug_zone(r[i].zone, &z) || r[i].pos >= z.count ||
 			   !codeplug_channel(z.channels[r[i].pos], &ch) || codeplug_kind_trunked(ch.kind)) {
@@ -327,6 +408,16 @@ bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 		out->active = out->heard = v->state == RS_RX;
 		out->rssi_dbm = v->rssi_dbm;
 		out->dmr = v->ch.mode == RADIO_MODE_DMR;
+#if CONFIG_YSF
+		if (v->ch.mode == RADIO_MODE_YSF && v->state == RS_RX && v->ysf.src[0]) {
+			out->ysf = true;
+			out->ysf_sub = radio_ysf_sub(&v->ysf);
+			strncpy(out->src_name, v->ysf.src, sizeof out->src_name - 1);
+			out->gps_range = v->ysf.gps_range;
+			out->gps_dist_m = v->ysf.gps_dist_m;
+			out->gps_bearing = v->ysf.gps_bearing;
+		}
+#endif
 #if CONFIG_DMR
 		if (out->dmr) {
 			out->active = out->heard = v->state == RS_RX && v->dmr.state == RDMR_RX;
@@ -452,6 +543,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		if (radio_set_ref_trim(value))
 			radio_req_retune();	// a board that applies it when it tunes
 		return;
+#if CONFIG_SPEAKER_SELECT
+	case UI_SET_HANDSET_SPK:	// the hand microphone's speaker beside the radio's own (radio/speaker_out.h)
+		radio_set_speaker_out(value != 0 ? SPK_OUT_HANDSET : 0u);
+		return;
+#endif
 #if CONFIG_DMR
 	case UI_SET_MIC_AGC:
 	case UI_SET_NOISE_REDUCTION: {	// tone frames stay on (no setting)
@@ -499,11 +595,11 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		}
 		break;
 #if CONFIG_SFR
-	case UI_SET_SFR_RX:		// the radio core clamps (dual-path RX only with CONFIG_SFR_DUALPATH_RX)
+	case UI_SET_SFR_RX:		// the radio core clamps (dual-path RX only with CONFIG_SFR)
 		rs.sfr_rx = (uint8_t)(v16 > 2 ? 0 : v16);
 		break;
 #endif
-#if CONFIG_SFR_CWID
+#if CONFIG_SFR
 	case UI_SET_SFR_CWID:		// off, 5, 10, 15 or 30 min (radio_cwid.h)
 		rs.sfr_cwid = (uint8_t)(v16 >= RADIO_CWID_CODES ? 0 : v16);
 		break;
@@ -522,8 +618,15 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		rs.roam_probe = value != 0;
 		break;
 #endif
-	case UI_SET_BLUETOOTH:		// use the Bluetooth module or ignore it, now (not a radio core setting)
-		board_bt_enable(value != 0);
+	case UI_SET_BLUETOOTH:		// the Bluetooth settings, now (not radio core settings)
+	case UI_SET_BT_PTT_TOGGLE:
+	case UI_SET_BT_LOCAL_SPK:
+	case UI_SET_BT_MIC_GAIN:
+	case UI_SET_BT_SPK_GAIN:
+	case UI_SET_BT_HOST_LINK:
+#if CONFIG_BT
+		bt_apply();
+#endif
 		return;
 	case UI_SET_GPS:		// the module's power and the position sources, now (not a radio core setting)
 		board_gps_enable(value != 0);

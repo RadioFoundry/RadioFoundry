@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The BT01 speaker microphone's link (drivers/accessory/bt01.h): the link opens on id 1 and is answered, every request
+// is answered (settings blocks at their lengths, with the radio's channel in them), V frames carry PTT and keys,
+// the radio's pushes wait for the start-up reads and go once each, a gap apart, the timeout lets PTT go,
+// every payload carries its sum; the cable's frames assembled from bytes (CR LF inside a payload, noise, a length of
+// 1 to 3 digits)
+#include <stdio.h>
+#include "accessory/bt01.h"
+
+static int failures;
+
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+
+static const uint8_t open_pl[] = { 0x01, 'A', 'N', 'Y', '-', 'U', 'V', ' ', 'C', 'O', 'M', ' ', 'M', 'O', 'D', 'E' };
+static const uint8_t check_end[] = { 0x64, 'C', 'O', 'M', ' ', 'C', 'H', 'E', 'C', 'K', ' ', 'E', 'N', 'D' };
+
+static hal_bt_mic_view_t view;
+static uint8_t out[BT01_OUT];
+
+static void pl(bt01_t *m, const uint8_t *p, uint16_t n)
+{
+	bt01_payload(m, p, n < BT01_KEEP ? n : BT01_KEEP, n);
+}
+
+static void v_frame(bt01_t *m, uint8_t ptt, uint8_t key, uint8_t state)
+{
+	uint8_t p[23] = { 0x56, ptt, key, state, 0 };
+	pl(m, p, sizeof(p));
+}
+
+// The core's other zones: zone 2 "Two" with 4 channels, none past it
+static bt01_zone_t zc = { .index = BT01_NO_ZONE };	// the core's last answer about another zone
+
+// The microphone asked about zone index: nothing goes out until the core answers (zone 2 "Two" with 4 channels, no
+// others), then the answer does
+static int ask_answered(bt01_t *m, uint8_t index)
+{
+	if (bt01_ask_zone(m, &view, &zc) != index || bt01_next(m, &view, "", &zc, 0, out) != 0) {
+		return 0;
+	}
+	memset(&zc, 0, sizeof(zc));
+	zc.index = index;
+	if (index == 2u) {
+		memcpy(zc.name, "Two", 3);
+		zc.size = 4;
+	}
+	return bt01_ask_zone(m, &view, &zc) == BT01_NO_ZONE;
+}
+
+static uint16_t next(bt01_t *m, uint32_t now)
+{
+	memset(out, 0xEE, sizeof(out));
+	uint16_t n = bt01_next(m, &view, "BT Soft Ver:1.0", &zc, now, out);
+	if (n != 0u) {
+		CHECK(n <= BT01_OUT);
+		CHECK(out[n - 1u] == bt01_sum(out, (uint16_t)(n - 1u)));
+	}
+	return n;
+}
+
+// The next payload is the answer 03 id arg 00 and its sum
+static int is_ack(bt01_t *m, uint8_t id, uint8_t arg)
+{
+	uint16_t n = next(m, 0);
+	return n == 5 && out[0] == 0x03 && out[1] == id && out[2] == arg && out[3] == 0;
+}
+
+static void set_view(void)
+{
+	memset(&view, 0, sizeof(view));
+	strcpy(view.name, "SAE Operations");
+	view.mode = RADIO_MODE_DMR;
+	view.cc = 2;
+	view.ts = 1;
+	view.rx_10hz = 46737500;
+	view.tx_10hz = 46737500;
+	view.pos = 1;
+	view.dst = 201;
+	view.backlight = 2;
+	view.zone = 1;
+	view.zones = 3;
+	view.zone_size = 5;
+	strcpy(view.zone_name, "SAE");
+	view.group = true;
+}
+
+static void test_session(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	set_view();
+	CHECK(next(&m, 0) == 0);
+	v_frame(&m, 1, 0, 1);
+	CHECK(m.linked && m.checked && m.ptt && is_ack(&m, 0x56, 0));	// linked before the radio started; no TX yet
+	CHECK(next(&m, 1000) == 16 && out[0] == 0x5A);	// the PTT change: status
+	uint8_t a5a[3] = { 0x03, 0x5A, 0x00 };
+	pl(&m, a5a, 3);
+	v_frame(&m, 0, 0, 0);
+	CHECK(is_ack(&m, 0x56, 0));
+	CHECK(next(&m, 2000) == 16 && out[0] == 0x5A && out[3] == 0);
+	pl(&m, a5a, 3);
+	{	// a channel step after an idle timeout (Bluetooth is silent when idle): its channel push still goes
+		bt01_t c;
+		bt01_init(&c);
+		const uint8_t up[6] = { 0x04, 0x2C, 0x01, 0x55, 0x01, 0x01 };
+		pl(&c, up, 6);
+		CHECK(c.linked && c.checked && c.acts == 1);
+	}
+	pl(&m, open_pl, sizeof(open_pl));
+	CHECK(m.linked);
+	CHECK(next(&m, 0) == 5 && memcmp(out, "\x03\x01\x00\x00\x04", 5) == 0);
+	CHECK(!bt01_tick(&m, 1000));
+	v_frame(&m, 1, 0, 1);
+	view.call = HAL_BT_MIC_TX;		// PTT down: the answer says whether the radio transmits
+	CHECK(m.ptt);
+	CHECK(next(&m, 0) == 5 && out[1] == 0x56 && out[2] == 1 && out[4] == 0x5A);
+	v_frame(&m, 0, 0, 0);			// a release while still transmitting: 0
+	CHECK(is_ack(&m, 0x56, 0));
+	view.call = HAL_BT_MIC_IDLE;
+	v_frame(&m, 1, 0, 1);			// refused (TX inhibited, out of band): 0
+	CHECK(is_ack(&m, 0x56, 0));
+	v_frame(&m, 0, 0, 0);
+	CHECK(!m.ptt && is_ack(&m, 0x56, 0));
+	v_frame(&m, 0, 0x0E, 1);
+	CHECK(m.key == 0x0E);
+	v_frame(&m, 0, 0x0E, 2);
+	CHECK(m.key == 0x0E);
+	v_frame(&m, 0, 0x0E, 0);
+	CHECK(m.key == 0);
+	m.ack_due = false;
+	uint8_t s8[23] = { 0x08, 0x3F, 0x01 };
+	pl(&m, s8, sizeof(s8));
+	CHECK(is_ack(&m, 0x08, 0));
+	CHECK(m.acts == 1 && m.act.id == 0x08 && m.act.what == 0x3F && m.act.p1 == 1);
+	uint8_t val = 0xFF;
+	CHECK(bt01_setting(&m.act, &val, 5) == HAL_BT_MIC_SET_NONE);
+	// a zone pick as the microphone sends it: selector, value, then bytes the radio ignores
+	const bt01_act_t zone = { 0x08, 0x39, 0x07, 0x88 }, light = { 0x08, 0x0C, 0x03, 0 }, dark = { 0x08, 0x0C, 5, 0 };
+	CHECK(bt01_setting(&zone, &val, 5) == HAL_BT_MIC_SET_ZONE && val == 7);
+	CHECK(bt01_setting(&light, &val, 5) == HAL_BT_MIC_SET_BACKLIGHT && val == 3);
+	CHECK(bt01_setting(&dark, &val, 5) == HAL_BT_MIC_SET_NONE);
+	uint8_t w[145] = { 0x57, 0x3C, 0x01 };
+	pl(&m, w, sizeof(w));
+	CHECK(is_ack(&m, 0x57, 0x3C));		// W comes back with its type
+	CHECK(m.acts == 2 && m.act.id == 0x57 && m.act.what == 0x3C && m.act.p1 == 1);
+	uint8_t ka = 0x61;
+	pl(&m, &ka, 1);
+	CHECK(is_ack(&m, 0x61, 0));
+	bt01_payload(&m, &ka, 0, 0);		// an empty payload is nothing
+	CHECK(next(&m, 0) == 0);
+	CHECK(bt01_keypad(0x01) == 0 && bt01_keypad(0x0A) == 9 && bt01_keypad(0x0C) == 11 && bt01_keypad(0x11) == 15);
+	CHECK(bt01_keypad(0x0D) == -1 && bt01_keypad(0x1B) == 14 && bt01_keypad(0x00) == -1 && bt01_keypad(0x40) == -1);
+}
+
+// The start-up reads: each block at its length, the radio's channel in it; then the pushes, one at a time
+static void test_blocks(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	set_view();
+	pl(&m, open_pl, sizeof(open_pl));
+	CHECK(next(&m, 0) == 5);
+	uint8_t rq[2] = { 0x04, 0x02 };
+	pl(&m, rq, 2);
+	CHECK(next(&m, 0) == 2u + 0x1Eu + 1u && out[0] == 0x04 && out[1] == 0x02 && memcmp(out + 2, "BT Soft", 7) == 0);
+	CHECK(next(&m, 0) == 0);		// no pushes before COM CHECK END
+	rq[1] = 0x09;
+	pl(&m, rq, 2);
+	CHECK(next(&m, 0) == 2u + 0x9Cu + 1u);
+	rq[1] = 0x03;				// only 04 sel
+	pl(&m, rq, 2);
+	CHECK(next(&m, 0) == 3 && out[0] == 0x04 && out[1] == 0x03 && out[2] == 0x07);
+	rq[1] = 0x26;				// the longest
+	pl(&m, rq, 2);
+	CHECK(next(&m, 0) == 2u + 0xA9u + 1u);
+	rq[1] = 0x2C;
+	pl(&m, rq, 2);
+	CHECK(next(&m, 0) == 2u + 0x75u + 1u && out[2 + 0x43] == 0 && out[2 + 0x44] == 1);
+	CHECK(out[2 + 0x45] == 0 && out[2 + 0x46] == 0 && out[2 + 0x47] == 0);	// the tail: its place, its entry
+	CHECK(memcmp(out + 2 + 0x4D, "SAE Operations", 14) == 0);
+	CHECK(memcmp(out + 2, "\x46\x73\x75\x00", 4) == 0);	// 467.375 MHz in BCD of 10 Hz
+	CHECK((out[2 + 8] & 3) == 1 && out[2 + 0x20] == 2 && out[2 + 0x21] == 0);
+	CHECK(memcmp(out + 2 + 0x23, "SAE Operations", 14) == 0);
+	rq[1] = 0x6F;				// beyond the table
+	pl(&m, rq, 2);
+	CHECK(next(&m, 0) == 3);
+	pl(&m, check_end, sizeof(check_end));
+	CHECK(m.checked && is_ack(&m, 0x64, 0));
+	CHECK(next(&m, 1000) == 0);		// the start-up reads gave it all: no push until something changes
+	{	// the zone: its channels numbered by their place in it, which zones exist, its name and index
+		uint8_t r3[3] = { 0x04, 0x26, 0x00 };
+		pl(&m, r3, 3);
+		CHECK(next(&m, 0) == 2u + 0xA9u + 1u && out[2] == 0);
+		CHECK(out[3] == 0 && out[4] == 0 && out[5] == 1 && out[11] == 4 && out[12] == 0 && out[13] == 0xFF);
+		r3[2] = 1;
+		pl(&m, r3, 3);
+		CHECK(next(&m, 0) == 2u + 0xA9u + 1u && out[2] == 1 && out[3] == 0xFF);
+		r3[1] = 0x16;
+		pl(&m, r3, 3);
+		CHECK(next(&m, 0) == 2u + 0x64u + 1u && out[2] == 0x1F && out[3] == 0);
+		r3[1] = 0x17;
+		pl(&m, r3, 3);
+		CHECK(next(&m, 0) == 2u + 0x64u + 1u && out[2] == 0);
+		r3[1] = 0x11;
+		pl(&m, r3, 3);
+		CHECK(next(&m, 0) == 2u + 0x40u + 1u && out[2] == 0x07 && out[3] == 0);
+		r3[1] = 0x29;
+		pl(&m, r3, 3);
+		CHECK(next(&m, 0) == 2u + 0x22u + 1u && memcmp(out + 2, "SAE\0", 4) == 0);
+		CHECK(out[2 + 0x20] == 1 && out[2 + 0x21] == 0);
+		r3[1] = 0x50;
+		pl(&m, r3, 3);
+		CHECK(next(&m, 0) == 2u + 2u + 1u && out[2] == 0 && out[3] == 0);
+		r3[1] = 0x05;
+		pl(&m, r3, 3);
+		CHECK(next(&m, 0) == 2u + 0x60u + 1u && out[2 + 0x17] == 1 && out[2 + 0x18] == 1 && out[2 + 0x1D] == 2);
+	}
+	// the pushes: once each, BT01_PUSH_GAP_MS apart, never sent again (the microphone doesn't acknowledge them)
+	hal_bt_mic_view_t was = view;
+	view.call = HAL_BT_MIC_RX;
+	view.src = 3101276;
+	CHECK(bt01_diff(&was, &view) == BT01_P_CALL);
+	bt01_changed(&m, bt01_diff(&was, &view));
+	CHECK(next(&m, 1000) == 18 && out[0] == 0x5E && out[1 + 5] == 2);
+	CHECK(memcmp(out + 1 + 7, "\x03\x10\x12\x76", 4) == 0 && out[1 + 11] == 0);
+	CHECK(memcmp(out + 1 + 12, "\x00\x00\x02\x01", 4) == 0);
+	CHECK(next(&m, 1000 + BT01_PUSH_GAP_MS - 1) == 0);
+	CHECK(next(&m, 1000 + BT01_PUSH_GAP_MS) == 16 && out[0] == 0x5A);
+	CHECK(next(&m, 1000 + 2 * BT01_PUSH_GAP_MS - 1) == 0);
+	CHECK(next(&m, 1000 + 2 * BT01_PUSH_GAP_MS) == 16 && out[0] == 0x5A);	// once more: a lost one leaves the TX lamp on
+	CHECK(next(&m, 5000) == 0);
+	// a request comes ahead of the gap, and any payload restarts the gap
+	bt01_changed(&m, 0);
+	pl(&m, rq, 2);
+	CHECK(next(&m, 5000) == 3 && out[0] == 0x04);
+	CHECK(next(&m, 5000 + BT01_PUSH_GAP_MS - 1) == 0);
+	CHECK(next(&m, 5000 + BT01_PUSH_GAP_MS) == 16 && out[0] == 0x5A);
+	// a channel step: the channel record and its place
+	was = view;
+	view.pos = 3;
+	view.rx_10hz = 46146250;
+	CHECK(bt01_diff(&was, &view) == BT01_P_CHANNEL);
+	bt01_changed(&m, bt01_diff(&was, &view));
+	uint8_t seq[8], k = 0;
+	for (uint32_t t = 6000; t < 9000; t += BT01_PUSH_GAP_MS) {
+		if (next(&m, t) != 0u && k < sizeof(seq)) {
+			seq[k++] = out[0] == 0x04 ? out[1] : out[0];
+			if (out[0] == 0x04 && out[1] == 0x2C) {
+				CHECK(out[2 + 0x43] == 0 && out[2 + 0x44] == 3 && out[2 + 0x45] == 2);
+			}
+			if (out[0] == 0x04 && out[1] == 0x50) {
+				CHECK(out[2] == 2 && out[3] == 2);
+			}
+		}
+	}
+	CHECK(k == 3 && seq[0] == 0x5A && seq[1] == 0x2C && seq[2] == 0x50);
+	// another zone: its name and channels, then the channel
+	was = view;
+	view.zone = 2;
+	view.zone_size = 2;
+	view.pos = 1;
+	strcpy(view.zone_name, "Ham");
+	CHECK(bt01_diff(&was, &view) == (BT01_P_ZONE | BT01_P_CHANNEL));
+	bt01_changed(&m, bt01_diff(&was, &view));
+	k = 0;
+	unsigned pages = 0;
+	for (uint32_t t = 10000; t < 13000; t += BT01_PUSH_GAP_MS) {
+		if (next(&m, t) != 0u && k < sizeof(seq)) {
+			seq[k++] = out[0] == 0x04 ? out[1] : out[0];
+			if (out[0] == 0x04 && out[1] == 0x29) {
+				CHECK(memcmp(out + 2, "Ham\0", 4) == 0 && out[2 + 0x20] == 2);
+			}
+			if (out[0] == 0x04 && out[1] == 0x26) {
+				CHECK(out[2] == pages++);
+				CHECK(out[2] != 0 || (out[5] == 1 && out[7] == 0xFF));
+			}
+		}
+	}
+	CHECK(k == 7 && seq[0] == 0x5A && seq[1] == 0x29 && seq[2] == 0x26 && seq[5] == 0x2C && seq[6] == 0x50);
+}
+
+// The microphone's zone list (the count, any zone's name and channels), typed entry and channel up or down
+static void test_zone_list(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	set_view();
+	pl(&m, open_pl, sizeof(open_pl));
+	CHECK(next(&m, 0) == 5);
+	uint8_t rq[6] = { 0x04, 0x1B };
+	pl(&m, rq, 2);
+	CHECK(next(&m, 0) == 2u + 0x41u + 1u && out[2 + 0x22] == 3);	// the zone count: the list's rows
+	rq[1] = 0x2B;
+	rq[2] = 1;				// the zone in use: its own name
+	pl(&m, rq, 3);
+	CHECK(next(&m, 0) == 2u + 0x20u + 1u && memcmp(out + 2, "SAE\0", 4) == 0);
+	rq[2] = 2;				// another: from the core
+	pl(&m, rq, 3);
+	CHECK(ask_answered(&m, 2));
+	CHECK(next(&m, 0) == 2u + 0x20u + 1u && memcmp(out + 2, "Two\0", 4) == 0);
+	rq[2] = 7;				// none there: empty, the microphone shows "Zone 8"
+	pl(&m, rq, 3);
+	CHECK(ask_answered(&m, 7));
+	CHECK(next(&m, 0) == 2u + 0x20u + 1u && out[2] == 0);
+	rq[1] = 0x27;				// zone 2's channels, page 0 of 50 entries: 0..3
+	rq[2] = 2;
+	rq[3] = 0;
+	pl(&m, rq, 4);
+	CHECK(ask_answered(&m, 2));
+	CHECK(next(&m, 0) == 2u + 0x65u + 1u && out[2] == 0 && out[3] == 0 && out[4] == 0 && out[9] == 3);
+	CHECK(out[11] == 0xFF && out[12] == 0xFF);
+	rq[3] = 1;				// page 1: empty, its number echoed; the answer kept
+	pl(&m, rq, 4);
+	CHECK(bt01_ask_zone(&m, &view, &zc) == BT01_NO_ZONE);
+	CHECK(next(&m, 0) == 2u + 0x65u + 1u && out[2] == 1 && out[3] == 0xFF);
+	rq[2] = 1;				// the zone in use: 5 channels
+	rq[3] = 0;
+	pl(&m, rq, 4);
+	CHECK(next(&m, 0) == 2u + 0x65u + 1u && out[3 + 8] == 4 && out[3 + 10] == 0xFF);
+	// typed entry: the entry at a position, the position of a channel number
+	const uint8_t at[5] = { 0x04, 0x26, 0x55, 3, 0 }, past[5] = { 0x04, 0x26, 0x55, 5, 0 };
+	const uint8_t find[5] = { 0x04, 0x26, 0x66, 2, 0 };
+	pl(&m, at, 5);
+	CHECK(next(&m, 0) > 5u && out[2] == 0x55 && out[3] == 0 && out[4] == 3);
+	pl(&m, past, 5);
+	CHECK(next(&m, 0) > 5u && out[3] == 0xFF && out[4] == 0xFF);
+	pl(&m, find, 5);
+	CHECK(next(&m, 0) > 5u && out[2] == 0x66 && out[3] == 0 && out[4] == 1);
+	// channel up: no answer until the channel changed; the core gets the position
+	const uint8_t up[6] = { 0x04, 0x2C, 0x01, 0x55, 0x01, 0x01 };
+	pl(&m, up, 6);
+	CHECK(next(&m, 0) == 0 && m.acts == 1);
+	uint8_t val = 0xFF;
+	CHECK(bt01_setting(&m.act, &val, 5) == HAL_BT_MIC_SET_CHANNEL && val == 1);
+	const bt01_act_t wrap_up = { 0x04, 0x2C, 5, 1 }, wrap_down = { 0x04, 0x2D, 0xF9, 0 };
+	CHECK(bt01_setting(&wrap_up, &val, 5) == HAL_BT_MIC_SET_CHANNEL && val == 0);
+	CHECK(bt01_setting(&wrap_down, &val, 5) == HAL_BT_MIC_SET_CHANNEL && val == 4);
+	CHECK(bt01_setting(&wrap_down, &val, 0) == HAL_BT_MIC_SET_NONE);	// the VFO: no zone to step
+	// a plain 0x2C read still answers at once
+	const uint8_t rd[6] = { 0x04, 0x2C, 0x07, 0x00, 0x00, 0x00 };
+	pl(&m, rd, 6);
+	CHECK(next(&m, 0) == 2u + 0x75u + 1u);
+	// a zone pick: its name and channel wait until the radio shows the new zone, not the old one's
+	const uint8_t zname[6] = { 0x04, 0x29, 0, 0, 0, 0 };
+	bt01_zone_picked(&m, 2, &view, 1000);
+	pl(&m, zname, 6);
+	CHECK(next(&m, 1000) == 0);
+	view.zone = 2;
+	memcpy(view.zone_name, "Two", 4);
+	bt01_zone_shown(&m, &view);
+	CHECK(next(&m, 1000) == 2u + 0x22u + 1u && memcmp(out + 2, "Two\0", 4) == 0 && out[2 + 0x20] == 2);
+	// one the radio never shows: answered with what it shows after the wait
+	bt01_zone_picked(&m, 3, &view, 5000);
+	pl(&m, zname, 6);
+	(void)bt01_tick(&m, 5000);
+	CHECK(next(&m, 5000) == 0);
+	(void)bt01_tick(&m, 5000 + BT01_ZONE_WAIT * 16u + 16u);
+	CHECK(next(&m, 5000 + BT01_ZONE_WAIT * 16u + 16u) == 2u + 0x22u + 1u && out[2 + 0x20] == 2);
+	bt01_zone_picked(&m, 2, &view, 9000);	// the zone in use: nothing to wait for
+	CHECK(m.zone_to == BT01_NO_ZONE);
+	set_view();
+}
+
+static void test_timeout(void)
+{
+	bt01_t m;
+	bt01_init(&m);
+	pl(&m, open_pl, sizeof(open_pl));
+	(void)bt01_tick(&m, 100);
+	v_frame(&m, 1, 0x10, 1);
+	(void)bt01_tick(&m, 2000);
+	CHECK(!bt01_tick(&m, 2000 + BT01_TIMEOUT_MS - 1));
+	CHECK(m.ptt && m.linked);
+	CHECK(bt01_tick(&m, 2000 + BT01_TIMEOUT_MS));
+	CHECK(!m.ptt && m.key == 0 && m.linked);	// PTT and the key go; the session stays (silent when idle)
+	CHECK(!bt01_tick(&m, 99999));
+	bt01_changed(&m, BT01_P_CHANNEL);	// a change on the radio still reaches the idle microphone
+	CHECK(next(&m, 99999) > 0);
+	pl(&m, open_pl, sizeof(open_pl));
+	bt01_leave(&m);
+	CHECK(!m.linked && next(&m, 0) == 2 && out[0] == 0x62 && out[1] == 0x62);
+	CHECK(next(&m, 0) == 0);
+	bt01_leave(&m);				// not linked: nothing to tell
+	CHECK(next(&m, 0) == 0);
+}
+
+static unsigned cable_feed(bt01_cable_t *c, bt01_t *m, const uint8_t *b, unsigned n)
+{
+	unsigned frames = 0;
+	for (unsigned i = 0; i < n; i++) {
+		if (bt01_cable_byte(c, b[i])) {
+			bt01_cable_take(c, m);
+			frames++;
+		}
+	}
+	return frames;
+}
+
+// A cable frame: head as given (its length digits), the payload, CR LF
+static unsigned cable_frame(uint8_t *f, const char *head, const uint8_t *p, unsigned n)
+{
+	unsigned k = (unsigned)strlen(head);
+	memcpy(f, head, k);
+	memcpy(f + k, p, n);
+	memcpy(f + k + n, "\r\n", 2);
+	return k + n + 2u;
+}
+
+static void test_cable(void)
+{
+	bt01_cable_t c;
+	bt01_t m;
+	memset(&c, 0, sizeof(c));
+	bt01_init(&m);
+	uint8_t f[96];
+	unsigned n = cable_frame(f, "xx\r\n+ADATA:00,016\r\n", open_pl, sizeof(open_pl));
+	CHECK(cable_feed(&c, &m, f, n) == 1);
+	CHECK(m.linked && is_ack(&m, 0x01, 0));
+	// a V frame whose bytes hold CR LF, and a two-digit length
+	uint8_t v[23] = { 'V', 0x01, '\r', '\n', 0x01 };
+	n = cable_frame(f, "+ADATA:00,23\r\n", v, sizeof(v));
+	CHECK(cable_feed(&c, &m, f, n) == 1);
+	CHECK(m.ptt && m.key == '\r');
+	m.ack_due = false;
+	static const uint8_t ka = 'a';
+	n = cable_frame(f, "+ADATA:00,1\r\n", &ka, 1);
+	CHECK(cable_feed(&c, &m, f, n) == 1 && is_ack(&m, 0x61, 0));
+	static const char bad[] = "+ADATB:00,001\r\na+ADATA:00,\r\n";	// a wrong header, and no length
+	CHECK(cable_feed(&c, &m, (const uint8_t *)bad, sizeof(bad) - 1u) == 0 && next(&m, 0) == 0);
+	n = cable_frame(f, "+ADATA:00,1\r\n", &ka, 1);
+	CHECK(cable_feed(&c, &m, f, n) == 1);
+	// an id 8 write, whole in the kept bytes
+	uint8_t s8[23] = { 0x08, 0x46, 0x01 };
+	n = cable_frame(f, "+ADATA:00,023\r\n", s8, sizeof(s8));
+	CHECK(cable_feed(&c, &m, f, n) == 1 && m.act.id == 0x08 && m.act.what == 0x46 && m.act.p1 == 1);
+	// a W action longer than the kept bytes
+	uint8_t w[60] = { 0x57, 0x3C, 0x02 };
+	n = cable_frame(f, "+ADATA:00,060\r\n", w, sizeof(w));
+	CHECK(cable_feed(&c, &m, f, n) == 1 && m.act.id == 0x57 && m.act.p1 == 2);
+	char h[BT01_HEAD];
+	CHECK(bt01_cable_head(h, 5) == 15 && memcmp(h, "+ADATA:00,005\r\n", 15) == 0);
+	CHECK(bt01_cable_head(h, 172) == 15 && memcmp(h, "+ADATA:00,172\r\n", 15) == 0);
+}
+
+int main(void)
+{
+	test_session();
+	test_blocks();
+	test_zone_list();
+	test_timeout();
+	test_cable();
+	if (failures) {
+		printf("# bt01Test FAILED (%d)\n", failures);
+		return 1;
+	}
+	printf("# bt01Test PASSED\n");
+	return 0;
+}

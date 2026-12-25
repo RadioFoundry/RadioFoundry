@@ -46,6 +46,7 @@ typedef enum
 #define SFR_HANG_NUM				4			// hang time choices, see sfrHangMs()
 #define SFR_TOT_DEFAULT_MS			180000U		// repeater TOT when the channel has none
 #define SFR_RF_LOSS_MS				360U		// an inbound call without its terminator is over after this long without a burst
+#define SFR_RF_REJOIN_MS			2000U		// keyed HRC voice status can stay stale after its RAM resumes (gotchas 14.1)
 #define SFR_NET_LOSS_MS				1000U		// a network stream with nothing for this long is over
 #define SFR_DEDUP_RESET_MS			400U		// voice dedup: a gap this long starts over
 #define SFR_QUEUE_SIZE				16			// bursts waiting for the outbound slot (repeats and network)
@@ -88,9 +89,18 @@ uint16_t    sfrHangMs(uint8_t hangIndex);
 uint8_t     sfrResolveFraming(uint8_t role, uint8_t framing);
 uint8_t     sfrOutboundSync(const sfrConfig_t *cfg);
 bool        sfrInboundSyncAccepted(const sfrConfig_t *cfg, uint8_t sync);
-bool        sfrRoleIsRepeater(uint8_t role);
-bool        sfrRoleIsUser(uint8_t role);
 const char *sfrRoleName(uint8_t role);
+
+// Inline: the UI asks too, without linking the SFR engine
+static inline bool sfrRoleIsRepeater(uint8_t role)
+{
+	return (role == SFR_ROLE_RPT_STANDARD) || (role == SFR_ROLE_RPT_MOTOROLA) || (role == SFR_ROLE_HOTSPOT);
+}
+
+static inline bool sfrRoleIsUser(uint8_t role)
+{
+	return (role == SFR_ROLE_USER_STANDARD) || (role == SFR_ROLE_USER_ERDM);
+}
 const char *sfrFramingName(uint8_t framing);
 
 // The user roles' receiver: both slots' copies of a call (direct and repeated) may be heard. A voice burst is played
@@ -169,7 +179,7 @@ typedef enum
 {
 	SFR_TX_NONE = 0,			// not transmitting: the outbound slot stays off
 	SFR_TX_BURST,				// *out to send
-	SFR_TX_IDLE,				// an idle burst (gaps in a call, hang time)
+	SFR_TX_IDLE,				// idle fill (a call or network gap, or non-voice hang time)
 	SFR_TX_END					// the transmission is over (this slot stays off)
 } sfrTxAction_t;
 
@@ -208,9 +218,10 @@ typedef struct
 
 	// The outbound slot
 	bool        keyed;
-	uint32_t    lastTrafficMs;	// last burst sent that wasn't idle
+	uint32_t    lastTrafficMs;	// start of the current hang: the last queued traffic burst sent
 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
+	bool        hangVoice;		// the last traffic was voice with a known LC: repeat its terminator through the hang
 } sfrEngine_t;
 
 void          sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg);

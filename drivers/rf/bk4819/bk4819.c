@@ -68,6 +68,7 @@ void bk4819_attach(bk4819_t *dev, rfbus_t *bus)
 	dev->saved_48 = 0;
 	dev->tone_hz = 0;
 	dev->tone_gain = 0;
+	dev->mic_muted = false;
 	dev->idle = BK4819_STATE_IDLE;
 	dev->rx_inverted = false;
 }
@@ -346,6 +347,7 @@ void bk4819_tx_prepare(bk4819_t *dev, bk4819_tone_t type, uint16_t value)
 
 void bk4819_tx_tune(bk4819_t *dev, uint32_t hz)
 {
+	dev->mic_muted = false;
 	bk4819_set_freq(dev, hz);
 	bk4819_write(dev, BK4819_REG_POWER, BK4819_POWER_ON);
 	bk4819_set_state(dev, BK4819_STATE_TX_MAIN);
@@ -434,9 +436,23 @@ void bk4819_tone_stop(bk4819_t *dev)
 	bk4819_write(dev, BK4819_REG_TONE_CTRL, 0x0000);
 	bk4819_write(dev, BK4819_REG_POWER, BK4819_POWER_ON);
 	bk4819_write(dev, BK4819_REG_ENABLES, dev->idle);
-	bk4819_write(dev, BK4819_REG_ENABLES, BK4819_STATE_TX_MAIN);
+	bk4819_write(dev, BK4819_REG_ENABLES, dev->mic_muted ? BK4819_STATE_TX_TONE : BK4819_STATE_TX_MAIN);
 	bk4819_write(dev, 0x40, BK4819_TX_DEV_CTCSS);
 	dev->tone_hz = 0;
+}
+
+void bk4819_mic_off(bk4819_t *dev, bool off)
+{
+	// Outside the TX state the state write would key the transmitter
+	if (dev->state != BK4819_STATE_TX_MAIN && dev->state != BK4819_STATE_TX_TONE) {
+		return;
+	}
+	dev->mic_muted = off;
+	if (dev->tone_hz != 0 || dev->tail_on) {
+		return;		// the tone stop or the tail end applies it
+	}
+	bk4819_write(dev, BK4819_REG_TONE_CTRL, 0x0000);
+	bk4819_write(dev, BK4819_REG_ENABLES, off ? BK4819_STATE_TX_TONE : BK4819_STATE_TX_MAIN);
 }
 
 #define CSS_DETECT_DEF	0x028Fu		// the thresholds every channel set writes
@@ -458,6 +474,7 @@ void bk4819_tx_end(bk4819_t *dev)
 	bk4819_write(dev, BK4819_REG_ENABLES, dev->idle);
 	bk4819_write(dev, BK4819_REG_ENABLES, BK4819_STATE_RX);
 	dev->tone_hz = 0;
+	dev->mic_muted = false;
 }
 
 bool bk4819_tx_tail_start(bk4819_t *dev)
@@ -474,7 +491,7 @@ bool bk4819_tx_tail_start(bk4819_t *dev)
 void bk4819_tx_tail_end(bk4819_t *dev)
 {
 	bk4819_write(dev, BK4819_REG_CSS_DETECT, CSS_DETECT_DEF);
-	bk4819_write(dev, BK4819_REG_ENABLES, BK4819_STATE_TX_MAIN);
+	bk4819_write(dev, BK4819_REG_ENABLES, dev->mic_muted ? BK4819_STATE_TX_TONE : BK4819_STATE_TX_MAIN);
 	dev->tail_on = false;
 }
 

@@ -129,6 +129,32 @@ static void test_ctcss_level(void)
 	CHECK(run_tone(&d, 100.0, 16, 2, 3.0, &t) >= 0);
 }
 
+// A scan's probe waits for the first match: it comes with the second window whatever the converter's middle and a
+// retune's offset (decaying within a few ms) are at the start; a weak tone, one window more after such an offset
+static void test_ctcss_start_offset(void)
+{
+	static const double amp[] = { 30, 150, 600, 1200 };
+	for (unsigned i = 0; i < TONES_CTCSS_COUNT; i++) {
+		for (unsigned k = 0; k < 4; k++) {
+			for (int sign = -1; sign <= 1; sign++) {
+				subaudio_rx_t d;
+				subaudio_rx_init(&d, FS, 0);
+				subaudio_rx_set(&d, SUBAUDIO_CTCSS, tones_ctcss[i], false);
+				double first = -1;
+				for (unsigned n = 0; n < FS && first < 0; n++) {
+					double s = (double)n / FS;
+					subaudio_rx_feed(&d, counts(amp[k] * sin(2 * PI * tones_ctcss[i] / 10.0 * s + i) +
+								    sign * 800.0 * exp(-s / 0.005) + amp[k] / 4 * noise()));
+					if (subaudio_rx_match(&d)) {
+						first = s;
+					}
+				}
+				CHECK(first >= 0 && first < (amp[k] < 100 ? 0.45 : 0.35));
+			}
+		}
+	}
+}
+
 // The tone ends: the detector closes within 0.6 s and opens again with the next one
 static void test_ctcss_drop_and_phase_reversal(void)
 {
@@ -324,6 +350,25 @@ static void test_dcs_high_passed(void)
 	dcs_gen_init(&g, 0114, true, 300, 30, 1.0, 0);
 	dcs_gen_high_pass(&g, 18.0);
 	CHECK(run_dcs(&d, &g, 3.0) < 0);
+}
+
+// A retune leaves the coupled input offset at the start, decaying within a few ms: the slicer's DC mean must not keep
+// it, or a scan's probe gives up before the code locks. Every code, both signs of the offset
+static void test_dcs_start_offset(void)
+{
+	for (unsigned i = 0; i < TONES_DCS_COUNT; i++) {
+		for (int sign = -1; sign <= 1; sign += 2) {
+			subaudio_rx_t d;
+			dcs_gen_t g;
+			subaudio_rx_init(&d, FS, 0);
+			subaudio_rx_set(&d, SUBAUDIO_DCS, tones_dcs[i], false);
+			dcs_gen_init(&g, tones_dcs[i], false, 300, 30, 1.0, (double)(i * 11 % 23) + 0.29);
+			dcs_gen_high_pass(&g, 18.0);
+			g.hp_out = sign * 900.0;
+			double first = run_dcs(&d, &g, 2.0);
+			CHECK(first >= 0 && first < 0.7);
+		}
+	}
 }
 
 static void test_dcs_drop(void)
@@ -525,6 +570,7 @@ int main(void)
 	test_ctcss_offset();
 	test_ctcss_noise_only();
 	test_ctcss_level();
+	test_ctcss_start_offset();
 	test_ctcss_drop_and_phase_reversal();
 	test_ctcss_fade();
 	test_dcs_codes();
@@ -532,6 +578,7 @@ int main(void)
 	test_dcs_invert_knob();
 	test_dcs_rate_error_and_noise();
 	test_dcs_high_passed();
+	test_dcs_start_offset();
 	test_dcs_drop();
 	test_none_and_reset();
 	test_tx_ctcss_frequency_and_shape();

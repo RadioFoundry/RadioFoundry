@@ -6,6 +6,10 @@
 
 #include "mcu_io.h"
 
+// The 12 MHz crystal and the core clock, for the application and the BL2
+#define D578UV_CRYSTAL_HZ	12000000u
+#define D578UV_CORE_HZ		120000000u
+
 // LCD, 8080 bus: data on PE7-PE14 (bit 0 on PE7), control on PB10-PB13, RD held high
 #define LCD_DATA_PORT		GPIOE
 #define LCD_DATA_SHIFT		7u
@@ -24,6 +28,15 @@
 #define PIN_NAND_CLK		GPIOB, MCU_PIN(15)
 #define PIN_NAND_MOSI		GPIOB, MCU_PIN(14)
 #define PIN_NAND_MISO		GPIOA, MCU_PIN(15)
+// Its geometry and setup, for the application and the FOTA BL2 alike: 2 KB pages with 64 spare bytes (on-die
+// ECC on, its default), 64 pages a block, 2048 blocks. Feature 0xB0: ECC on (both parts' default), Kioxia's high speed
+// read off (the internal data move needs it off); every block locked (0xA0 = 0x38) except during a program or erase
+#define NAND_PAGE_SIZE		2048u
+#define NAND_PAGES_PER_BLOCK	64u
+#define NAND_SPARE_SIZE		64u
+#define NAND_BLOCKS		2048u
+#define NAND_CONFIG		0x10u
+#define NAND_LOCK_ALL		0x38u
 
 // The four RF chips' 3-wire bus: shared clock and data, one enable each (low = selected)
 #define PIN_RF_SCLK		GPIOB, MCU_PIN(3)

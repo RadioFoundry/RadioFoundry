@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include "cal/baofeng/baofeng_cal.h"
 #include "radio/apc_ramp.h"
+#include "radio/pa_level.h"
 
 #define DM32_POWER_LEVELS	5u
 #define DM32_UHF_FROM_HZ	280000000u	// the PA / LNA band split (8.5): the levels follow it
@@ -31,10 +32,7 @@ static inline uint16_t dm32_row_drive(const bf_cal_power_points_t *rows, uint32_
 // drive set just over one radio's turn-on can be under another's, which leaves its PA dark or creeping
 static inline uint16_t dm32_floor_drive(const bf_cal_power_points_t *rows, uint32_t hz)
 {
-	int32_t one = dm32_row_drive(rows, hz, 0u);
-	int32_t step = (int32_t)dm32_row_drive(rows, hz, 1u) - one;
-	int32_t d = one - (step > 0 ? (step + 1) / 3 : 0);
-	return (uint16_t)(d > 0 ? d : 0);
+	return pa_level_below(dm32_row_drive(rows, hz, 0u), 1000u, dm32_row_drive(rows, hz, 1u), 2500u, 500u);
 }
 
 // The PA ramps' knee and the anchor of the DMR key-up's lift: a part of the lowest level's drive, at the PA's turn-on.

@@ -144,8 +144,10 @@ def test_channels(sim):
 def firmware_power(n, count):
     """The level the firmware reads from power byte n (core/codeplug power_from_byte)"""
     step = n - 1
-    if count == 0 or count >= 9:
-        return count - 1 if count and step >= count else step
+    if count == 0:
+        return step
+    if count >= 7:          # core/codeplug POWER_DIRECT_MIN: the top level at 9, one byte per level down
+        return min(max(step - max(9 - count, 0), 0), count - 1)
     return (min(step, 9) * (count - 1) + 4) // 9
 
 
@@ -161,6 +163,8 @@ def test_power_byte():
     cps_client.set_channel_power(img, 2, 1, 5)
     _, a = cps_client.channel_addr(2)
     check(img[a + 0x19] == 3, f"set_channel_power: byte {img[a + 0x19]}")
+    check(cps_client.power_byte(0, 7) == 3 and cps_client.power_byte(6, 7) == 9 and cps_client.power_byte(7, 8) == 9,
+          "7 and 8 levels: one byte per level, the top at 9")
 
 
 def main():

@@ -50,7 +50,7 @@ static const uint8_t rows[] = {
 	AP_FREQ, AP_POWER, AP_PATH,
 #endif
 	AP_INTERVAL, AP_SMART,
-#if CONFIG_APRS_AFSK && CONFIG_APRS_DMR
+#if CONFIG_APRS_AFSK && CONFIG_DMR
 	AP_VIA,
 #endif
 	AP_KISS,
@@ -69,7 +69,7 @@ static const uint8_t rows[] = {
 // Beacons go out on RF only: no DMR backend, or the setting says so
 static bool rf_only(const aprs_cfg_t *c)
 {
-	return !CONFIG_APRS_DMR || c->via == APRS_VIA_RF;
+	return !(CONFIG_APRS && CONFIG_DMR) || c->via == APRS_VIA_RF;
 }
 
 static const uint16_t intervals[] = { 0, 60, 120, 300, 600, 1800 };
@@ -108,10 +108,9 @@ static const char *why_text(uint8_t block)
 
 static const char *aprs_body(void)
 {
-	static char t[160];
 	sbuf_t b;
+	const char *t = ui_page_text(&b);
 	aprs_view_t v;
-	sb_init(&b, t, sizeof t);
 	if (!ui_svc_aprs_view(&v)) {
 		sb_str(&b, TR(WHY_APRS_NOT_IN_BUILD, "APRS: not in this build"));
 		return t;

@@ -7,7 +7,7 @@ id = "dm1801pro"
 name = "Baofeng DM-1801 Pro"
 maker = "Baofeng"
 model = "DM-1801 Pro"
-also = ["Baofeng DM-1801"]
+also = []
 kind = "handheld"
 # where the radio appears in the site's lists (the lowest: the home page's radio)
 order = 3
@@ -27,7 +27,7 @@ bringup = "docs/testing/dm1801pro-bringup.md"
 # One-line summaries for the site and the generated tables; the facts are in docs.hardware
 [hardware]
 bands = "136-174 / 400-470 MHz"
-power = "L / M / H"
+power = "0.25 / 1 / 2.5 / 4 / 7 W"
 display = "monochrome, 128 × 64"
 gallery = "128x64"
 clock = { rtc = "backed", note = "the SoC RTC on I2C2 with a 32.768 kHz crystal and a 3 V backup cell (docs/spec/hardware-dm1801pro.md 8.2)" }
@@ -38,6 +38,10 @@ summary = """\
 FM with CTCSS/DCS, DMR voice with the radio's own codec, DMR data and text, the hotspot, single frequency repeating, \
 the PPP network services and each split duplex half work on air. Open: VHF transmit and VOX."""
 release = "stable"
+
+[ci]
+# the most static RAM the default build may use (docs/dev/ram.md)
+ram_static = 160768
 
 # The same Baofeng serial updater as the other HR_C7000 boards, with its own ID string; the same flash map, the same codec slot and
 # the same erase of the whole application area

@@ -116,12 +116,14 @@ CPS and settings (`test_cps.py`): the radio-only tests read the codeplug twice o
 compare, and check a channel change is saved. Two opt-in flags change the radio but don't transmit:
 
 ```
-python3 -m pytest tests/hil -v -rs -s -k cps --allow-codeplug-write   # backs up, renames a channel, restores
+python3 -m pytest tests/hil -v -rs -s -k cps --allow-codeplug-write   # renames the HIL channel and back
+python3 -m pytest tests/hil -v -rs -s -k cps --allow-codeplug-write --full-transfer   # also the whole image
 python3 -m pytest tests/hil -v -rs -s -k cps --allow-reboot           # channel position survives a restart
 ```
 
-The write test saves the backup in its tmp directory and prints the path. If the restore fails, the path and the
-`tools/cps_client.py write` command are in the failure message.
+The write tests edit only the HIL zone's entries (tests/hil/README.md, "The HIL zone") and take the edit back
+afterwards, so no codeplug is saved to a file. The HIL zone itself is written by any run without `--keep-codeplug`
+and stays in the codeplug.
 
 The UI controls (`test_ui.py`): the Quick tiles drive the radio core with injected keys and read it back (timeslot,
 color code and mode for now, hear all, monitor latch, VOX), the picker hands its focus row to the radio core, Settings

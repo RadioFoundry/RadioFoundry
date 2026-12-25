@@ -440,10 +440,15 @@ def set_channel_fm(img, number, rx_tone=0):
 CH_POWER = 0x19                 # 0: the radio's master power, else the 10-step scale (open-firmware-cps.md 7.3.3)
 
 
+POWER_DIRECT_MIN = 7            # from this many levels one byte per level, the top at 9 (core/codeplug)
+
+
 def power_byte(level, count):
     """The power byte that reads as power level `level` on a radio with `count` levels (core/codeplug power_to_byte)"""
-    if count < 2 or count >= 9:
+    if count < 2:
         return level + 1
+    if count >= POWER_DIRECT_MIN:
+        return level + 1 + max(9 - count, 0)
     return (level * 9 + (count - 1) // 2) // (count - 1) + 1
 
 

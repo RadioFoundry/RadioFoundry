@@ -59,9 +59,8 @@ plot, with elevation mapped from the horizon at the rim to the zenith at the cen
 replaced by a compact row with the AOS and LOS countdowns. AOS and LOS endpoints are interpolated to the horizon, and
 adjacent projected samples are smoothly connected across azimuth wrap. The live position is marked separately.
 
-The radio task allocates its satellite service workspace from the RTOS heap at startup and retains it while running.
-Allocation failure triggers the normal RTOS assertion. The task-stack hardware test checks the heap's minimum free
-space; this must be measured with the feature enabled as well as disabled.
+The satellite service workspace is a static of the radio task (`core/radio/radio_task.c`), zeroed at start-up, so the
+link fails where RAM can't hold it.
 
 Once the pass path is predicted, retain that arc for the pass. While the satellite is visible, update only its live
 position marker; do not restart the path for observer-position drift. Resume prediction after the pass ends so the next
@@ -145,7 +144,11 @@ Manual channel and VFO operation remain unchanged when tracking is off. Leaving 
 tracking and restores the prior channel or VFO frequencies, mode, bandwidth and tones. A temporary screen above it,
 such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking.
 Restoration waits until an active transmission ends. Starting another satellite replaces the previous tracking session.
-Changing channel/VFO context, entering scan or hotspot mode, or losing required inputs stops the session.
+Changing channel/VFO context, entering scan, dual watch or hotspot mode, or losing required inputs stops the session.
+Tracking does not start for a satellite without a frequency profile, or while scan, dual watch or hotspot mode is on.
+The service then reports the reason (`SATELLITE_TRACKING_NO_FREQUENCIES`, `_SCAN_ON`, `_DUAL_WATCH_ON`, `_HOTSPOT_ON`)
+with tracking off, and the detail screen shows it in the Tracking row in place of `Off`. The screen
+drops a mode's reason when the mode ends; the service keeps it until the next request.
 
 Press **#** on a selected satellite's detail screen to replace its orbital elements on the radio. Enter line 1 and
 line 2 as separate exact 69-character fields with the keypad editor. The catalog ID and name stay unchanged. The radio
@@ -288,7 +291,8 @@ capability as unavailable, and the PC tool must not attempt a raw flash fallback
 
 Satellite support is behind `CONFIG_SATELLITE_TLE` in `config/features.mk` and `core/config.h`. It is enabled by default
 in full and amateur builds on boards with enough program flash and disabled in commercial builds. A board may default
-it off when the feature does not fit. Persistent inventory transfer also needs a dedicated satellite-data flash range
+it off when the feature does not fit. It is unsupported on a board without a display, since tracking is started and
+shown on the Satellite screens. Persistent inventory transfer also needs a dedicated satellite-data flash range
 in the board map. With the switch off, no satellite parser, propagator, pass service or tracking UI is included, and
 the normal build remains clean. The append-only settings record retains a single unused selection byte so its layout
 stays consistent across feature configurations.

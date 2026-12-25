@@ -555,3 +555,48 @@ def test_report_frames_coloring_not_bad():
     m = R.report(rec, FS, ref=(src, FS)).ref["match"]
     assert m["match_pct"] > 95 and not m["bad"], m
     assert m["coloring"][3] < m["coloring"][0] - 4
+
+
+# --- speech: the test voice set's countdown, found and scored in a speaker recording
+
+def _voice(name):
+    return A.load_wav(f"{A.ROOT}/tests/data/voice/ten_second_countdown{name}.wav")[0]
+
+
+def _room(x, lead_s=2.0, level=0.1, seed=3):
+    """x (8 kHz) as a microphone across a room hears it: 16 kHz, an echo, a noise floor, lead_s of room first"""
+    rng = np.random.default_rng(seed)
+    y = np.concatenate([np.zeros(int(lead_s * FS)), level * np.repeat(x, 2), np.zeros(FS)])
+    d = int(0.011 * FS)
+    y[d:] += 0.4 * y[:-d].copy()
+    return y + rng.normal(0, 0.002, len(y))
+
+
+def test_speech_found_through_a_room():
+    ref = _voice("_decoded")
+    for heard in ("_decoded", "_imbe_decoded", ""):   # AMBE+2 and IMBE decodes, the source: all the countdown
+        m = A.match_speech(_room(_voice(heard)), FS, ref, 8000, 0.0, 4.0)
+        print(heard, m)
+        assert m.ok and abs(m.start_s - 2.0) <= 0.1 and m.level_db > 20     # a vocoder delays by a frame or two
+
+
+def test_speech_out_of_order_fails():
+    """Voice frames misordered (200 ms blocks shuffled): speech-like level and spectrum, not the countdown"""
+    x = _voice("_decoded")
+    n = len(x) // 1600 * 1600
+    blocks = x[:n].reshape(-1, 1600)
+    shuffled = blocks[np.random.default_rng(5).permutation(len(blocks))].ravel()
+    m = A.match_speech(_room(shuffled), FS, _voice("_decoded"), 8000, 0.0, 4.0)
+    print(m)
+    assert not m.ok
+
+
+def test_speech_noise_fails():
+    rng = np.random.default_rng(7)
+    m = A.match_speech(_room(rng.normal(0, 0.1, 86400)), FS, _voice("_decoded"), 8000, 0.0, 4.0)
+    print(m)
+    assert not m.ok
+
+
+def test_speech_recording_too_short():
+    assert A.match_speech(np.zeros(FS * 5), FS, _voice("_decoded"), 8000, 0.0, 4.0) is None

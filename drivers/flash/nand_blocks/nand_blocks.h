@@ -13,8 +13,8 @@
 #include <stdbool.h>
 #include "flash/nand_sectors/nand_sectors.h"
 
-#define NAND_BLOCKS_PAGE	2048u
-#define NAND_BLOCKS_SECTOR	4096u		// the erase unit offered to the core: two pages
+#define NAND_BLOCKS_PAGE	2048u		// a 2 KB-page chip's page (nand_dev_t.page_size NAND_SECTORS_PAGE_MIN)
+#define NAND_BLOCKS_SECTOR	4096u		// the erase unit offered to the core: two 2 KB pages or one 4 KB page
 #define NAND_BLOCKS_NONE	0xFFFFu
 
 // What the last mount came to
@@ -44,13 +44,13 @@ typedef struct {
 } nand_blocks_stats_t;
 
 // One instance. The board fills in dev, blocks and the two arrays (RAM it owns: map has blocks entries, flags
-// dev->blocks), and optionally page_buf; the rest is the layer's. The device is blocks x pages_per_block x 2 KB
+// dev->blocks), and optionally page_buf; the rest is the layer's. The device is blocks x pages_per_block x page_size
 typedef struct {
 	const nand_dev_t *dev;
 	uint16_t blocks;		// logical blocks (fewer than dev->blocks: the rest are spares)
 	uint16_t *map;			// per logical block: the physical block of its current copy, NONE if never written
 	uint8_t *flags;			// per physical block
-	// One page (2 KB), optional: the page written last is held here until a write moves on to another page, so
+	// One page (dev->page_size bytes), optional: the page written last is held here until a write moves on to another page, so
 	// writes smaller than a page fill it in place instead of each starting a new copy of the block. A held page that
 	// can't be programmed loses the open copy's writes: every write and erase fails from then on, until a sync
 	// reports it. NULL: every write programs at once
@@ -73,6 +73,9 @@ typedef struct {
 // logical block counts. Programs and erases nothing. False if the geometry is unusable, or if any block holds data
 // the layer didn't write (first or last page programmed, readable, without the layer's tag): the stats say which
 bool nand_blocks_mount(nand_blocks_t *nb);
+// After a mount that found foreign data: erase the blocks it found foreign (our copies and the bad blocks stay as
+// they are) and mount again. False if the last mount found none, an erase didn't complete, or the mount fails again
+bool nand_blocks_claim(nand_blocks_t *nb);
 uint32_t nand_blocks_size(const nand_blocks_t *nb);
 // Reads see every write so far, committed or not
 bool nand_blocks_read(nand_blocks_t *nb, uint32_t addr, void *buf, uint32_t len);

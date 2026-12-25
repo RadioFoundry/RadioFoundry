@@ -161,13 +161,21 @@ static void reset_world(void)
 }
 
 // SFR on: duplex, RX = TX, color code 1
-static void sfr_on(void)
+static void sfr_on_hang(uint8_t hang_index)
 {
+	sfrChannelSettings_t settings = { .hangIndex = hang_index };
+
 	reset_world();
+	hotspot_sfr_set_settings(&settings, 0);
 	host(MMDVM_GET_VERSION, NULL, 0);	// takes the modem
 	configure(false, 1);
 	set_freq(438500000, 438500000);
 	slots(2);
+}
+
+static void sfr_on(void)
+{
+	sfr_on_hang(0);
 }
 
 // ---- Bursts heard ----
@@ -194,7 +202,7 @@ static void rx_lc(uint8_t kind, const uint8_t *lc, int8_t ts, uint8_t sync)
 
 static const uint8_t *voice_payload;	// the voice bursts' payload, NULL = a pattern from the seed
 
-static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts)
+static void rx_voice_cc(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts, uint8_t cc)
 {
 	dmr_burst_t b;
 
@@ -202,7 +210,7 @@ static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = index;
 	b.sync = (index == 0) ? DMR_SYNC_TS1 : DMR_SYNC_NONE;
-	b.cc = 1;
+	b.cc = cc;
 	b.ts = ts;
 	b.crc_ok = true;
 	b.in_step = true;
@@ -216,6 +224,11 @@ static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t
 		memcpy(b.lc, lc_at_f, 9);
 	}
 	sim_rx(&b);
+}
+
+static void rx_voice(uint8_t index, uint8_t seed, const uint8_t *lc_at_f, int8_t ts)
+{
+	rx_voice_cc(index, seed, lc_at_f, ts, 1);
 }
 
 // The burst heard, then the 60 ms until the next one on the inbound slot
@@ -378,13 +391,13 @@ static void test_rf_call(void)
 			if (sf == 1 && i == 4) {
 				rx_e_slot = sim.slot;
 			}
-			rx_voice(i, (uint8_t)(0x10 * sf + i), LC1, 1);
+			rx_voice_cc(i, (uint8_t)(0x10 * sf + i), LC1, 1, sf == 0 && i == 2 ? 9 : 1);
 			rx_then_wait();
 		}
 	}
 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
 	rx_then_wait();
-	unsigned in_call = sim.air_count;
+	unsigned hang_start = sim.air_count;
 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);	// the second terminator: not repeated again
 	slots(6);
 
@@ -427,17 +440,27 @@ static void test_rf_call(void)
 		}
 	}
 	// The gap and the slots before the repeat started stay empty (received), never an idle burst (gotchas 14.4)
-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)in_call);
+	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)hang_start);
 	CHECK(sim.empty_slots >= 1);
 	CHECK(sim.emb_lc_set && memcmp(sim.emb_lc, LC1, 9) == 0);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	bool hang_terminators = sim.cfg.cc == 1 && sim.air_count > hang_start;
+	for (unsigned i = hang_start; i < sim.air_count; i++) {
+		uint8_t lc[DMR_LC_BYTES];
+
+		hang_terminators = hang_terminators && sim.air[i].kind == DMR_BURST_TERMINATOR_LC &&
+			sim.air[i].sync == DMR_SYNC_TS2 && sim.air[i].ts == 2 && sim.air[i].host_crc &&
+			sim.air[i].len == DMR_LC_FULL_BYTES &&
+			dmr_lc_decode_full(sim.air[i].payload, DMR_RS_MASK_TERMINATOR, lc) >= 0 &&
+			memcmp(lc, LC1, DMR_LC_BYTES) == 0;
+	}
+	CHECK(hang_terminators);
 	st = status();
 	CHECK(st && (st[5] & MMDVM_STATUS_INBOUND_BUSY) == 0);	// busy ends with the terminator repeated, not the hang
 	CHECK(st && (st[13 + 11] & 0x01));			// still keyed: the hang
 
-	// The hang (1 s) with idle bursts, then unkeyed
+	// The hang (1 s) carries the ended call's LC, then the repeater unkeys
 	slots(40);
-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) > 10);
+	CHECK(air_count_kind(DMR_BURST_IDLE, hang_start) == 0);
 	CHECK(!sim.tx_active && !hotspot_transmitting());
 	hotspot_sfr_view_t v;
 	hotspot_sfr_get_view(&v);
@@ -462,7 +485,7 @@ static void test_net_stream(void)
 	CHECK(sim.first_timing == DMR_TIMING_OWN && sim.first_ts == 2);	// nothing heard: our own slot clock
 	int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
 	CHECK(h >= 0 && memcmp(sim.air[h].payload, LC2, 9) == 0);
-	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);
 	for (unsigned i = 0; i < sim.air_count; i++) {
 		if (sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].voice_index == 2) {
 			uint8_t frame[33], voice[27];
@@ -553,12 +576,66 @@ static void silent_call(void)
 	slots(6);
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_bad_crc == 0 && v.stats.rx_lc_rebuilt == 1);
-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) >= 1);	// the late second-transmitter copy has no hang terminator yet
 	CHECK(v.stats.rx_echo == 0);
 	CHECK(v.stats.rx_repeated == 20);
 	CHECK(count_out(MMDVM_DMR_DATA1, o) == 20);	// the terminator too
 	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 18);
 	slots(60);
+	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);	// the hang repeats the terminator
+}
+
+static void test_keyed_voice_rejoin(void)
+{
+	hotspot_sfr_view_t v;
+	uint32_t cc0, repeated0;
+
+	// A wrong color code is not accepted without a keyed call.
+	sfr_on();
+	hotspot_sfr_get_view(&v);
+	CHECK(!v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x50, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x51, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0);
+	CHECK(v.stats.rx_ignored_cc == cc0 + 1);
+
+	// The chip can leave voice RAM stale for 600 ms while keyed. Fresh A then B rejoins the known RF call even
+	// when its reported EMB color code is wrong.
+	sfr_on();
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	slots(20);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x60, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x61, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0 + 1);
+	CHECK(v.stats.rx_ignored_cc == cc0);
+
+	// The keyed exception is bounded: a wrong color code more than two seconds after the RF call stays ignored.
+	sfr_on_hang(2);	// four-second hang keeps the runner keyed past the exception window
+	rx_lc(DMR_BURST_VOICE_LC_HEADER, LC1, 1, DMR_SYNC_TS1);
+	slots(67);
+	hotspot_sfr_get_view(&v);
+	CHECK(v.keyed);
+	cc0 = v.stats.rx_ignored_cc;
+	repeated0 = v.stats.rx_repeated;
+	rx_voice_cc(0, 0x70, NULL, 1, 2);
+	rx_then_wait();
+	rx_voice_cc(1, 0x71, NULL, 1, 2);
+	rx_then_wait();
+	hotspot_sfr_get_view(&v);
+	CHECK(v.stats.rx_repeated == repeated0);
+	CHECK(v.stats.rx_ignored_cc == cc0 + 1);
 }
 
 static void test_silent_call(void)
@@ -633,6 +710,7 @@ static void test_split_lost_echo(void)
 static void test_echo_and_late_entry(void)
 {
 	hotspot_sfr_view_t v;
+	dmr_burst_t b;
 	int o;
 
 	sfr_on();
@@ -671,7 +749,6 @@ static void test_echo_and_late_entry(void)
 			last_voice = i;
 		}
 	}
-	dmr_burst_t b;
 	memset(&b, 0, sizeof(b));
 	b.kind = DMR_BURST_VOICE;
 	b.voice_index = sim.air[last_voice].voice_index;
@@ -690,20 +767,6 @@ static void test_echo_and_late_entry(void)
 	slot();
 	hotspot_sfr_get_view(&v);
 	CHECK(v.stats.rx_ignored_slot == slot0 + 1);
-
-	// Another color code (a bad EMB): ignored, counted as such, and the last ignored burst's CC and voice index kept
-	uint32_t cc0 = v.stats.rx_ignored_cc, ign0 = v.stats.rx_ignored;
-	memset(&b, 0, sizeof(b));
-	b.kind = DMR_BURST_VOICE;
-	b.voice_index = 3;
-	b.cc = 9;
-	b.ts = 1;
-	b.len = DMR_VOICE_BYTES;
-	memset(b.payload, 0x5A, DMR_VOICE_BYTES);
-	sim_rx(&b);
-	slot();
-	hotspot_sfr_get_view(&v);
-	CHECK(v.stats.rx_ignored == ign0 + 1 && v.stats.rx_ignored_cc == cc0 + 1 && v.stats.last_ignored == 0x93);
 
 	// Lost without its terminator: DMR_LOST1 after 300 ms
 	o = out_count;
@@ -828,6 +891,7 @@ int main(void)
 	test_net_stream();
 	test_rf_priority();
 	test_silent_call();
+	test_keyed_voice_rejoin();
 	test_silent_call_split();
 	test_split_lost_echo();
 	test_rx_fec();

@@ -5,7 +5,6 @@
 #include "hrc7000.h"
 #include "hal_dtmf.h"
 
-#define RF_MODE_VALUE		0x03269860u	// AF RX with averaging, gain 2.375, RX IQ invert, dynamic sync, dual RX, two-point TX
 #define RF_CONTROL_VALUE	0x0000001Au	// RF RX interrupt 2.6 ms early; b20:16 from tx_pre_on, b13:8 from rf_tx_lead
 #define RF_CONTROL_TX_LEAD	8u
 #define RF_CONTROL_TX_PRE_ON	16u
@@ -105,7 +104,7 @@ uint16_t hrc7000_sample_gain_q15(int db)
 static void rf_control_wr(hrc7000_t *d)
 {
 	uint32_t lead = d->rf_tx_lead != 0 ? d->rf_tx_lead : HRC7000_RF_TX_LEAD_DEF;
-	uint32_t pre_on = d->tx_pre_on != 0 ? d->tx_pre_on : HRC7000_TX_PRE_ON_DEF;
+	uint32_t pre_on = d->tx_pre_on != 0 && !d->air_tx ? d->tx_pre_on : HRC7000_TX_PRE_ON_DEF;
 	hrc7000_wr(d, C7_RF_CONTROL, RF_CONTROL_VALUE | ((pre_on & 0x1Fu) << RF_CONTROL_TX_PRE_ON) |
 					 ((lead & 0x3Fu) << RF_CONTROL_TX_LEAD));
 }
@@ -114,6 +113,14 @@ void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead)
 {
 	d->rf_tx_lead = lead;
 	rf_control_wr(d);
+}
+
+void hrc7000_air_tx_pre_on(hrc7000_t *d, bool on, bool write)
+{
+	d->air_tx = on;
+	if (write) {
+		rf_control_wr(d);
+	}
 }
 
 void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
@@ -142,7 +149,7 @@ void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
 
 	hrc7000_wr(d, C7_SIG_CENTER, hrc7000_sig_center(tx_center));
 	hrc7000_wr(d, C7_RF_MOD_BIAS, hrc7000_mod_bias(tx_center, HRC7000_MODCAL_DEFAULT));
-	hrc7000_wr(d, C7_RF_MODE, RF_MODE_VALUE);
+	hrc7000_wr(d, C7_RF_MODE, HRC7000_RF_MODE_DEFAULT);
 	hrc7000_wr(d, C7_DEV_LIMITER, 0x0000FF00u);
 	hrc7000_wr(d, C7_SYS_SOFT_RSTN, 0x190);
 	hrc7000_wr(d, C7_DAC_CONTROL, 0x8000001Bu);

@@ -46,10 +46,6 @@ Solo il cavo di programmazione della radio. Per collegarlo a un telefono o table
 
 È stato provato con veri ripetitori Tier III RadioFoundryGateway, hotspot duplex e simulatori software, con le implementazioni del protocollo confrontate e convalidate su catture di pacchetti di sistemi Tier III commerciali. Apri una segnalazione con i dettagli: il sistema, i suoi canali di controllo e di traffico, le impostazioni del sistema nel codeplug e cosa mostra la radio, con le informazioni di supporto dalla pagina Supporto. [Altro](../../docs/user/09-dmr.md#trunked-systems)
 
-## RadioFoundry supporterà P25 Fase 2?
-
-No. I componenti del ricetrasmettitore RF di queste radio non possono trasmettere né ricevere la modulazione della Fase 2 (H-CPM e H-DQPSK). Lo stesso vale per TETRA. [Altro](../../docs/user/07-channels-zones-vfo.md#p25-trunked-channels)
-
 ## Una radio solo FM può fare DMR o gli altri modi digitali?
 
 In generale, no. Non ha i chip necessari. [Altro](../../docs/user/23-radios.md)

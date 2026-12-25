@@ -55,7 +55,7 @@ parts: [feature-matrix.md](../feature-matrix.md).
 ## 3. Image hash
 
 The SHA-256 (FIPS 180-4) of the firmware image as it sits in program flash: from the image's first byte to the end of
-its initialized data, the same bytes as the `.bin` a release ships (`_install.bin` for a board with a first stage).
+its initialized data, the same bytes as the `.bin` a release ships (`_install.bin` for a board with a BL2).
 The platform reports the span with `board.system->image` (the linker's `__app_base` and `__image_end`) and reads it
 with `board.system->read`.
 

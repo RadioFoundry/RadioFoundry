@@ -2,11 +2,12 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // NOR-like 4 KB sectors over NAND (nand_sectors.h, docs/spec/nand-sectors.md).
 //
-// A record is the content of one sector at one moment: two pages (half 0, half 1), or one page that says the sector is
-// erased. Every page carries META_LEN bytes in its spare area at META_COL:
+// A record is the content of one sector at one moment: the sector's pages (two 2 KB pages, half 0 and half 1, or one
+// 4 KB page, half 0), or one page that says the sector is erased. Every page carries META_LEN bytes in its spare area
+// at META_SPARE (column page size + META_SPARE):
 //   0  u32 sequence number (one per record, both halves the same; it only grows)
 //   4  u16 logical sector     6  u8 half (0, 1)     7  u8 kind (KIND_DATA, KIND_ERASED)
-//   8  u32 CRC-32 of the page's 2048 data bytes
+//   8  u32 CRC-32 of the page's data bytes (all of the main area)
 //   12 u32 CRC-32 of META_MAGIC and bytes 0-11: a page whose spare area doesn't check isn't ours
 // Pages are written in one stream: one open block at a time, filled in page order, every record numbered after the
 // last. So blocks ordered by their first sequence number, pages in page order, are records oldest first, and a
@@ -15,10 +16,8 @@
 #include <string.h>
 #include "nand_sectors.h"
 
-#define P		NAND_SECTORS_PAGE
 #define META_SPARE	8u		// offset in the spare area: bytes 0-7 stay erased (the factory bad-block mark is
 					// byte 0; a stock firmware keeps its own block marks at bytes 4-5)
-#define META_COL	(P + META_SPARE)
 #define META_LEN	16u
 #define META_MAGIC	0x314C534Eu	// "NSL1"
 #define KIND_DATA	0x5Du
@@ -38,6 +37,7 @@
 #define F_DONE		0x10u	// the mount has scanned it
 #define F_FOREIGN	0x20u	// holds data the layer didn't write: never touched
 
+#define REC_MAX		(NAND_SECTORS_SECTOR / NAND_SECTORS_PAGE_MIN)	// pages in a data record, at most
 #define CHUNK		NAND_SECTORS_CHUNK
 #define ATTEMPTS	3u
 // Static wear leveling: after this many blocks opened, the block holding the oldest data is emptied into the stream,
@@ -121,6 +121,27 @@ static uint32_t ppb(const nand_sectors_t *ns)
 	return ns->dev->pages_per_block;
 }
 
+static uint32_t page_size(const nand_sectors_t *ns)
+{
+	return ns->dev->page_size;
+}
+
+// Pages in a data record: 2 with 2 KB pages, 1 with 4 KB
+static uint32_t rec_pages(const nand_sectors_t *ns)
+{
+	return NAND_SECTORS_SECTOR / page_size(ns);
+}
+
+static uint16_t meta_col(const nand_sectors_t *ns)
+{
+	return (uint16_t)(page_size(ns) + META_SPARE);
+}
+
+static uint32_t usable_pages(const nand_sectors_t *ns)
+{
+	return (uint32_t)ns->dev->pages_per_block - ns->dev->tail_reserved;
+}
+
 static bool excluded(const nand_sectors_t *ns, uint32_t page)
 {
 	for (unsigned i = 0; i < ns->excluded_count; i++) {
@@ -141,7 +162,7 @@ static void busy(const nand_sectors_t *ns)
 static meta_state_t read_meta(nand_sectors_t *ns, uint32_t page, meta_t *m)
 {
 	uint8_t b[META_LEN];
-	if (!ns->dev->read(ns->dev->ctx, page, META_COL, b, sizeof(b))) {
+	if (!ns->dev->read(ns->dev->ctx, page, meta_col(ns), b, sizeof(b))) {
 		return META_INVALID;		// ECC couldn't correct it: torn or worn
 	}
 	bool blank = true;
@@ -167,7 +188,7 @@ static bool page_crc(nand_sectors_t *ns, uint32_t page, uint32_t *out)
 {
 	uint8_t *c = ns->chunk;
 	uint32_t crc = ~0u;
-	for (uint32_t col = 0; col < P; col += CHUNK) {
+	for (uint32_t col = 0; col < page_size(ns); col += CHUNK) {
 		if (!ns->dev->read(ns->dev->ctx, page, (uint16_t)col, c, CHUNK)) {
 			return false;
 		}
@@ -187,9 +208,9 @@ static uint32_t entry_page(uint16_t e)
 	return e & PAGE_MASK;
 }
 
-static uint8_t entry_pages(uint16_t e)
+static uint8_t entry_pages(const nand_sectors_t *ns, uint16_t e)
 {
-	return e == NONE ? 0 : is_data(e) ? 2 : 1;
+	return (uint8_t)(e == NONE ? 0 : is_data(e) ? rec_pages(ns) : 1);
 }
 
 // --- Blocks ---
@@ -241,7 +262,7 @@ static page_kind_t page_kind(nand_sectors_t *ns, uint32_t page)
 	const uint8_t *mark = ns->dev->factory_mark;
 	uint32_t mark_len = mark != NULL ? ns->dev->factory_mark_len : 0u;
 	uint8_t *c = ns->chunk;
-	uint32_t end = P + ns->dev->spare_size;
+	uint32_t end = page_size(ns) + ns->dev->spare_size;
 	for (uint32_t col = 0; col < end; col += CHUNK) {
 		uint32_t n = end - col < CHUNK ? end - col : CHUNK;
 		if (!ns->dev->read(ns->dev->ctx, page, (uint16_t)col, c, n)) {
@@ -268,12 +289,19 @@ static block_kind_t block_kind(nand_sectors_t *ns, uint16_t b)
 	if (k0 == PAGE_OURS || read_meta(ns, first + 1u, &m) == META_VALID) {
 		return BLOCK_OURS;
 	}
-	page_kind_t kl = page_kind(ns, first + ppb(ns) - 1u);
+	uint32_t last_u = first + usable_pages(ns) - 1u;
+	page_kind_t kl = page_kind(ns, last_u);
+	if (kl == PAGE_OURS) {
+		return BLOCK_OURS;
+	}
+	if (ns->dev->claimed) {
+		return BLOCK_TORN;
+	}
 	if (k0 == PAGE_OTHER || kl == PAGE_OTHER) {
 		return BLOCK_FOREIGN;
 	}
-	if (kl == PAGE_OURS) {
-		return BLOCK_OURS;
+	if (ns->dev->tail_reserved != 0 && page_kind(ns, first + ppb(ns) - 1u) == PAGE_OTHER) {
+		return BLOCK_FOREIGN;
 	}
 	return k0 == PAGE_BLANK && kl == PAGE_BLANK ? BLOCK_BLANK : BLOCK_TORN;
 }
@@ -347,10 +375,12 @@ static void commit(nand_sectors_t *ns, uint16_t s, uint16_t entry)
 {
 	uint16_t old = ns->map[s];
 	if (old != NONE) {
-		ns->live[entry_page(old) / ppb(ns)] = (uint8_t)(ns->live[entry_page(old) / ppb(ns)] - entry_pages(old));
+		uint32_t ob = entry_page(old) / ppb(ns);
+		ns->live[ob] = (uint8_t)(ns->live[ob] - entry_pages(ns, old));
 	}
 	ns->map[s] = entry;
-	ns->live[entry_page(entry) / ppb(ns)] = (uint8_t)(ns->live[entry_page(entry) / ppb(ns)] + entry_pages(entry));
+	uint32_t nb = entry_page(entry) / ppb(ns);
+	ns->live[nb] = (uint8_t)(ns->live[nb] + entry_pages(ns, entry));
 }
 
 // Program one page of a record and read it back: the spare area exactly, the data by its CRC (unless it's an erase
@@ -365,7 +395,7 @@ static nand_result_t put_page(nand_sectors_t *ns, uint32_t page, uint32_t src, c
 	if (data != NULL) {
 		c[n++] = *data;
 	}
-	c[n].column = META_COL;
+	c[n].column = meta_col(ns);
 	c[n].len = META_LEN;
 	c[n].data = b;
 	n++;
@@ -375,7 +405,7 @@ static nand_result_t put_page(nand_sectors_t *ns, uint32_t page, uint32_t src, c
 		return r;
 	}
 	uint32_t crc;
-	if (!ns->dev->read(ns->dev->ctx, page, META_COL, back, sizeof(back)) || memcmp(b, back, sizeof(b)) != 0 ||
+	if (!ns->dev->read(ns->dev->ctx, page, meta_col(ns), back, sizeof(back)) || memcmp(b, back, sizeof(b)) != 0 ||
 	    (m->kind == KIND_DATA && (!page_crc(ns, page, &crc) || crc != m->dcrc))) {
 		ns->stats.verify_fails++;
 		ns->stats.errors++;
@@ -408,7 +438,7 @@ static void failed(nand_sectors_t *ns, nand_result_t r)
 // inside the chip
 static bool move_record(nand_sectors_t *ns, uint16_t s, uint32_t src, uint8_t pages)
 {
-	meta_t m[2];
+	meta_t m[REC_MAX];
 	for (uint8_t i = 0; i < pages; i++) {
 		if (read_meta(ns, src + i, &m[i]) != META_VALID) {
 			ns->stats.errors++;
@@ -428,7 +458,8 @@ static bool move_record(nand_sectors_t *ns, uint16_t s, uint32_t src, uint8_t pa
 		}
 		if (r == NAND_OK) {
 			ns->next = (uint16_t)(ns->next + pages);
-			commit(ns, s, (uint16_t)(dst | (pages == 1 ? ERASED_BIT : 0)));
+			// With 4 KB pages a data record is one page too: the kind tells them apart
+			commit(ns, s, (uint16_t)(dst | (m[0].kind == KIND_ERASED ? ERASED_BIT : 0)));
 			ns->stats.gc_copies++;
 			return true;
 		}
@@ -441,7 +472,7 @@ static bool move_record(nand_sectors_t *ns, uint16_t s, uint32_t src, uint8_t pa
 static bool evacuate(nand_sectors_t *ns, uint16_t v)
 {
 	uint32_t first = v * ppb(ns);
-	for (uint32_t p = 0; p < ppb(ns) && ns->live[v] > 0; p++) {
+	for (uint32_t p = 0; p < usable_pages(ns) && ns->live[v] > 0; p++) {
 		busy(ns);
 		meta_t m;
 		meta_state_t st = read_meta(ns, first + p, &m);
@@ -455,7 +486,7 @@ static bool evacuate(nand_sectors_t *ns, uint16_t v)
 		if (e == NONE || entry_page(e) != first + p) {
 			continue;		// superseded
 		}
-		if (!move_record(ns, m.sector, first + p, entry_pages(e))) {
+		if (!move_record(ns, m.sector, first + p, entry_pages(ns, e))) {
 			return false;
 		}
 	}
@@ -492,7 +523,7 @@ static void collect(nand_sectors_t *ns)
 				v = b;
 			}
 		}
-		if (v == NONE || (!(ns->flags[v] & F_RETIRE) && ns->live[v] >= ppb(ns)) || !evacuate(ns, v)) {
+		if (v == NONE || (!(ns->flags[v] & F_RETIRE) && ns->live[v] >= usable_pages(ns)) || !evacuate(ns, v)) {
 			return;			// nothing to gain, or the copy failed: the writes use what is left
 		}
 	}
@@ -519,14 +550,14 @@ static void level(nand_sectors_t *ns)
 // pages free pages in the open block: a new block when it hasn't, after garbage collection if allowed
 static bool room(nand_sectors_t *ns, uint16_t pages, bool may_collect)
 {
-	if (ns->open != NONE && ns->next + pages <= ppb(ns)) {
+	if (ns->open != NONE && ns->next + pages <= usable_pages(ns)) {
 		return true;
 	}
 	close_block(ns);
 	if (may_collect) {
 		collect(ns);
 		level(ns);
-		if (ns->open != NONE && ns->next + pages <= ppb(ns)) {
+		if (ns->open != NONE && ns->next + pages <= usable_pages(ns)) {
 			return true;		// the block the collection's copies went to has room left
 		}
 		close_block(ns);
@@ -554,7 +585,7 @@ static void mount_scan(nand_sectors_t *ns)
 			continue;
 		}
 		busy(ns);
-		for (uint32_t p = 0; p < ppb(ns); p++) {
+		for (uint32_t p = 0; p < usable_pages(ns); p++) {
 			meta_t m;
 			meta_state_t st = read_meta(ns, b * ppb(ns) + p, &m);
 			ns->stats.mount_reads++;
@@ -583,7 +614,7 @@ static void mount_scan(nand_sectors_t *ns)
 		busy(ns);
 		ns->rotor = b;		// the newest block: allocation goes on after it
 		uint32_t first = b * ppb(ns);
-		for (uint32_t p = 0; p < ppb(ns); p++) {
+		for (uint32_t p = 0; p < usable_pages(ns); p++) {
 			meta_t m, m1;
 			meta_state_t st = read_meta(ns, first + p, &m);
 			ns->stats.mount_reads++;
@@ -605,7 +636,12 @@ static void mount_scan(nand_sectors_t *ns)
 				ns->map[m.sector] = ns->map[m.sector] == NONE ? NONE : (uint16_t)((first + p) | ERASED_BIT);
 				continue;
 			}
-			if (p + 1 >= ppb(ns) || excluded(ns, first + p + 1)) {
+			if (rec_pages(ns) == 1) {
+				// One 4 KB page holds the whole sector: the record is complete
+				ns->map[m.sector] = (uint16_t)(first + p);
+				continue;
+			}
+			if (p + 1 >= usable_pages(ns) || excluded(ns, first + p + 1)) {
 				continue;
 			}
 			meta_state_t st1 = read_meta(ns, first + p + 1, &m1);
@@ -624,7 +660,7 @@ static void mount_scan(nand_sectors_t *ns)
 	for (uint16_t s = 0; s < ns->sectors; s++) {
 		uint16_t e = ns->map[s];
 		if (e != NONE) {
-			ns->live[entry_page(e) / ppb(ns)] = (uint8_t)(ns->live[entry_page(e) / ppb(ns)] + entry_pages(e));
+			ns->live[entry_page(e) / ppb(ns)] = (uint8_t)(ns->live[entry_page(e) / ppb(ns)] + entry_pages(ns, e));
 		}
 	}
 }
@@ -640,7 +676,7 @@ static bool mount_verify(nand_sectors_t *ns)
 			continue;
 		}
 		busy(ns);
-		for (uint32_t h = 0; h < 2; h++) {
+		for (uint32_t h = 0; h < rec_pages(ns); h++) {
 			uint32_t page = entry_page(e) + h, crc;
 			meta_t m;
 			if (read_meta(ns, page, &m) != META_VALID || !page_crc(ns, page, &crc) || crc != m.dcrc) {
@@ -676,12 +712,12 @@ static void mount_fixup(nand_sectors_t *ns)
 		// Room first, with garbage collection like any write: the mount left the newest block closed, and the
 		// region may have no block free otherwise. The record may move in the collection, so the map is read after
 		uint16_t e = ns->map[m.sector];
-		if (!room(ns, is_data(e) ? 2 : 1, true)) {
+		if (!room(ns, is_data(e) ? (uint16_t)rec_pages(ns) : 1u, true)) {
 			continue;
 		}
 		e = ns->map[m.sector];
 		if (is_data(e)) {
-			move_record(ns, m.sector, entry_page(e), 2);
+			move_record(ns, m.sector, entry_page(e), (uint8_t)rec_pages(ns));
 		} else {
 			put_erased(ns, m.sector, false);
 		}
@@ -694,8 +730,10 @@ bool nand_sectors_mount(nand_sectors_t *ns)
 	ns->mounted = false;
 	memset(&ns->stats, 0, sizeof(ns->stats));
 	ns->stats.status = NAND_SECTORS_BAD_SETUP;
-	if (d == NULL || d->pages_per_block < 2 || d->pages_per_block > 255 || d->blocks == 0 ||
+	if (d == NULL || d->pages_per_block < 2 || d->pages_per_block > 255 ||
+	    d->tail_reserved >= d->pages_per_block - 1u || d->blocks == 0 ||
 	    (uint32_t)d->blocks * d->pages_per_block > PAGE_MASK || d->spare_size < META_SPARE + META_LEN ||
+	    (d->page_size != NAND_SECTORS_PAGE_MIN && d->page_size != NAND_SECTORS_PAGE_MAX) ||
 	    ns->sectors == 0 || ns->map == NULL || ns->live == NULL || ns->flags == NULL || ns->order == NULL) {
 		return false;
 	}
@@ -760,12 +798,12 @@ bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t le
 	}
 	while (len > 0) {
 		uint16_t e = ns->map[addr / NAND_SECTORS_SECTOR];
-		uint32_t off = addr % P;
-		uint32_t n = P - off < len ? P - off : len;
+		uint32_t off = addr % page_size(ns);
+		uint32_t n = page_size(ns) - off < len ? page_size(ns) - off : len;
 		if (!is_data(e)) {
 			memset(out, 0xFF, n);
 		} else {
-			uint32_t page = entry_page(e) + (addr % NAND_SECTORS_SECTOR) / P;
+			uint32_t page = entry_page(e) + (addr % NAND_SECTORS_SECTOR) / page_size(ns);
 			if (!ns->dev->read(ns->dev->ctx, page, (uint16_t)off, out, n)) {
 				ns->stats.errors++;
 				return false;
@@ -778,11 +816,11 @@ bool nand_sectors_read(nand_sectors_t *ns, uint32_t addr, void *buf, uint32_t le
 	return true;
 }
 
-// The new content of half h of a sector: its CRC, whether it differs from the old, and whether the write is legal
-// (programs only clear bits; not checked for a replace, which may set any bit). Bytes [lo, hi) of the half (offsets in
-// it) come from data
-static bool half_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, uint32_t hi, const uint8_t *data,
-		     uint32_t *crc_out, bool *changed, bool replace)
+// The new content of page h of a sector's record: its CRC, whether it differs from the old, and whether the write is
+// legal (programs only clear bits; not checked for a replace, which may set any bit). Bytes [lo, hi) of the page
+// (offsets in it) come from data
+static bool new_page_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, uint32_t hi, const uint8_t *data,
+			 uint32_t *crc_out, bool *changed, bool replace)
 {
 	if (is_data(e) && lo >= hi) {
 		meta_t m;
@@ -795,7 +833,7 @@ static bool half_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, ui
 	}
 	uint8_t *c = ns->chunk;
 	uint32_t crc = ~0u;
-	for (uint32_t col = 0; col < P; col += CHUNK) {
+	for (uint32_t col = 0; col < page_size(ns); col += CHUNK) {
 		if (is_data(e)) {
 			if (!ns->dev->read(ns->dev->ctx, entry_page(e) + h, (uint16_t)col, c, CHUNK)) {
 				ns->stats.errors++;
@@ -824,14 +862,15 @@ static bool half_crc(nand_sectors_t *ns, uint16_t e, uint32_t h, uint32_t lo, ui
 // Bytes [off, off + n) of sector s
 static bool write_sector(nand_sectors_t *ns, uint16_t s, uint32_t off, const uint8_t *data, uint32_t n, bool replace)
 {
-	uint32_t crc[2], lo[2], hi[2];
+	const uint32_t psize = page_size(ns), pages = rec_pages(ns);
+	uint32_t crc[REC_MAX], lo[REC_MAX], hi[REC_MAX];
 	bool changed = false;
-	for (uint32_t h = 0; h < 2; h++) {
-		uint32_t a = h * P;
-		uint32_t a0 = off > a ? off : a, a1 = off + n < a + P ? off + n : a + P;
+	for (uint32_t h = 0; h < pages; h++) {
+		uint32_t a = h * psize;
+		uint32_t a0 = off > a ? off : a, a1 = off + n < a + psize ? off + n : a + psize;
 		lo[h] = a1 > a0 ? a0 - a : 0;
 		hi[h] = a1 > a0 ? a1 - a : 0;
-		if (!half_crc(ns, ns->map[s], h, lo[h], hi[h], data + (a1 > a0 ? a0 - off : 0), &crc[h], &changed, replace)) {
+		if (!new_page_crc(ns, ns->map[s], h, lo[h], hi[h], data + (a1 > a0 ? a0 - off : 0), &crc[h], &changed, replace)) {
 			return false;
 		}
 	}
@@ -839,24 +878,24 @@ static bool write_sector(nand_sectors_t *ns, uint16_t s, uint32_t off, const uin
 		return true;
 	}
 	for (unsigned attempt = 0; attempt < ATTEMPTS; attempt++) {
-		if (!room(ns, 2, true)) {
+		if (!room(ns, (uint16_t)pages, true)) {
 			return false;
 		}
 		uint16_t e = ns->map[s];	// garbage collection may have moved it (same content)
 		uint32_t dst = ns->open * ppb(ns) + ns->next;
 		meta_t m = { .seq = ns->seq++, .sector = s, .kind = KIND_DATA };
 		nand_result_t r = NAND_OK;
-		for (uint32_t h = 0; h < 2 && r == NAND_OK; h++) {
+		for (uint32_t h = 0; h < pages && r == NAND_OK; h++) {
 			nand_chunk_t c = { (uint16_t)lo[h], (uint16_t)(hi[h] - lo[h]),
-					   data + (hi[h] > lo[h] ? h * P + lo[h] - off : 0) };
-			// From the old page, unless there is none or the write covers the whole half
-			uint32_t src = is_data(e) && !(lo[h] == 0 && hi[h] == P) ? entry_page(e) + h : NAND_SECTORS_NO_PAGE;
+					   data + (hi[h] > lo[h] ? h * psize + lo[h] - off : 0) };
+			// From the old page, unless there is none or the write covers the whole page
+			uint32_t src = is_data(e) && !(lo[h] == 0 && hi[h] == psize) ? entry_page(e) + h : NAND_SECTORS_NO_PAGE;
 			m.half = (uint8_t)h;
 			m.dcrc = crc[h];
 			r = put_page(ns, dst + h, src, hi[h] > lo[h] ? &c : NULL, &m);
 		}
 		if (r == NAND_OK) {
-			ns->next = (uint16_t)(ns->next + 2u);
+			ns->next = (uint16_t)(ns->next + pages);
 			commit(ns, s, (uint16_t)dst);
 			ns->stats.writes++;
 			return true;
@@ -916,7 +955,8 @@ static bool put_erased(nand_sectors_t *ns, uint16_t s, bool may_collect)
 			return false;
 		}
 		uint32_t dst = ns->open * ppb(ns) + ns->next;
-		meta_t m = { .seq = ns->seq++, .sector = s, .half = 0, .kind = KIND_ERASED, .dcrc = ~nand_sectors_crc_ff(~0u, P) };
+		meta_t m = { .seq = ns->seq++, .sector = s, .half = 0, .kind = KIND_ERASED,
+			      .dcrc = ~nand_sectors_crc_ff(~0u, page_size(ns)) };
 		nand_result_t r = put_page(ns, dst, NAND_SECTORS_NO_PAGE, NULL, &m);
 		if (r == NAND_OK) {
 			ns->next++;

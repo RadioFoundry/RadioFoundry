@@ -149,10 +149,42 @@ static void test_run(void)
 	CHECK(pa_sweep_run(&r, 1000, 4095, &io) == 1);
 }
 
+// pa_sweep_gate: a board's write, with the transmission ending between the gate's check and the write
+static volatile uint16_t gate_top;
+static int gate_dac, gate_writes, gate_end_at = -1, gate_refuse;
+
+static bool gate_write(uint16_t d)
+{
+	if (gate_refuse) {
+		return false;
+	}
+	gate_dac = d;
+	if (++gate_writes == gate_end_at) {
+		gate_top = 0u;	// tx_end ran while the write went on: its PA off write came before ours
+	}
+	return true;
+}
+
+static void test_gate(void)
+{
+	gate_top = 1000u;
+	CHECK(pa_sweep_gate(&gate_top, 700u, 4095u, gate_write) && gate_dac == 700);
+	CHECK(!pa_sweep_gate(&gate_top, 4096u, 4095u, gate_write) && gate_dac == 700);	// over the hardware limit
+	gate_refuse = 1;
+	CHECK(!pa_sweep_gate(&gate_top, 800u, 4095u, gate_write));	// the board refuses
+	gate_refuse = 0;
+	gate_writes = 0;
+	gate_end_at = 1;
+	CHECK(!pa_sweep_gate(&gate_top, 900u, 4095u, gate_write));
+	CHECK(gate_dac == 0 && gate_writes == 2);	// the late write undone
+	CHECK(!pa_sweep_gate(&gate_top, 900u, 4095u, gate_write) && gate_writes == 2);	// ended: nothing written
+}
+
 int main(void)
 {
 	test_points();
 	test_run();
+	test_gate();
 	if (failures) {
 		printf("paSweepTest: %d failure(s)\n", failures);
 		return 1;

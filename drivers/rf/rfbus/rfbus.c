@@ -4,9 +4,6 @@
 #include "rfbus.h"
 
 #define READ_BIT	0x80u
-#define BIT_US		1u	// clock low and high time
-#define READ_TURN_US	2u	// after releasing the data line, before clocking the reply in
-#define ADDR_GAP_US	1u	// fast: after the address's last falling edge, before the data's first rising one
 
 void rfbus_write_table(rfbus_t *bus, const rfbus_regval_t *t, size_t n)
 {
@@ -33,11 +30,11 @@ static void send_bits(const rfbus_3w_pins_t *p, uint32_t v, int n)
 		p->clk(false);
 		p->data_out(((v >> i) & 1u) != 0);
 		if (!p->fast) {
-			p->delay_us(BIT_US);
+			p->delay_us(RFBUS_3W_BIT_US);
 		}
 		p->clk(true);	// sampled by the chip on this edge
 		if (!p->fast) {
-			p->delay_us(BIT_US);
+			p->delay_us(RFBUS_3W_BIT_US);
 		}
 	}
 }
@@ -52,7 +49,7 @@ static inline __attribute__((always_inline)) void write_frame(rfbus_t *bus, uint
 	if (p->fast) {
 		send_bits(p, addr, 8);
 		p->clk(false);
-		p->delay_us(ADDR_GAP_US);
+		p->delay_us(RFBUS_3W_ADDR_GAP_US);
 		send_bits(p, val, 16);
 	} else {
 		send_bits(p, addr << 16 | val, 24);
@@ -70,17 +67,17 @@ static inline __attribute__((always_inline)) uint16_t read_frame(rfbus_t *bus, u
 	send_bits(p, addr, 8);
 	p->clk(false);
 	p->data_release();
-	p->delay_us(READ_TURN_US);
+	p->delay_us(RFBUS_3W_READ_TURN_US);
 	uint16_t v = 0;
 	for (int i = 0; i < 16; i++) {
 		p->clk(false);
 		if (!p->fast) {
-			p->delay_us(BIT_US);
+			p->delay_us(RFBUS_3W_READ_BIT_US);
 		}
 		p->clk(true);
 		v = (uint16_t)((v << 1) | (p->data_in() ? 1u : 0u));	// read while the clock is high
 		if (!p->fast) {
-			p->delay_us(BIT_US);
+			p->delay_us(RFBUS_3W_BIT_US);
 		}
 	}
 	p->clk(false);

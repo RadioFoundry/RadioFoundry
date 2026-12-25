@@ -43,10 +43,14 @@
 // level in its register 8 and values written once at start-up. What a shift register bit does is inferred.
 #include "d578uv.h"
 #include "modem/sct/sct_dmr.h"
+#include "modem/sct/sct_key_listen.h"
 #include "config.h"
 #include "pins.h"
 #include "mcu_io.h"
 #include "hal_time.h"
+#if CONFIG_BT
+#include "bluetooth/bt_dev.h"
+#endif
 #if CONFIG_VOX
 #include "audio/miclevel/miclevel.h"
 #endif
@@ -83,15 +87,10 @@
 #define D578UV_LEVEL_IC		1
 #endif
 
-#define IF_A_HZ			38850000u
-#define IF_B_HZ			38550000u
 #define UHF_FROM_HZ		D578UV_UHF_FROM_HZ
-// Chip 0 / 1 register 0x49: 0x26AC on the PRO, 0x29AA on some 578UV units (5). No pin tells the models apart, so
-// the PRO value is used
-#define R49			0x26ACu
 // Chip GPIO (0x25) at init: chip 0, chip 1
 #define GPIO_A_INIT		0x0001u
-#define GPIO_B_INIT		(0x0033u | GPIO_B_RX_TAP)
+#define GPIO_B_INIT		(0x0031u | GPIO_B_RX_TAP)	// side A's audio gate shut: audio_route() opens it
 // Chip 0 GPIO bits: 3/6 side A's complementary band pair (UHF sets 3, VHF 6), 7/4 side B's (UHF sets 7, VHF 4; both
 // clear with side B off); 5 set while transmitting above 300 MHz, cleared at TX end (inferred); 1 the fan, high = on:
 // while transmitting or while the PA is hot (fan_poll), the radio's "Fan Open" menu setting "Both"; 2 the GPS module's
@@ -158,6 +157,18 @@
 #define HZ_200			200000000u	// 200-300 MHz (the 1.25 m band): the VHF path with its own cells
 // Without calibration: the receive gain code (no default known, INF)
 #define GAIN_DEFAULT		0x50u
+
+// The model by the update mode's name (rf_plan.h), read once in init(). The update mode takes the program flash from its
+// start to our image (board.mk APP_BASE)
+#define MCU_FLASH_START		0x08000000u
+extern const uint8_t __app_base[];
+static d578uv_model_t model;
+static char model_name[D578UV_NAME_MAX];
+
+const char *d578uv_model_name(void)
+{
+	return model_name;
+}
 
 static rfbus_3w_t bus_if, bus_lo;
 static qa4818_t chip_if, chip_lo;	// chips 0 and 2
@@ -331,7 +342,6 @@ static uint8_t rx_threshold;		// RSSI below which a signal counts as lost
 // -114 dBm); with no signal the RSSI read 82-87
 #define DMR_CARRIER_BELOW	10u
 static uint8_t dmr_threshold;
-static volatile uint8_t backlight_reg = 0xFFu;	// the PA5 device's register 8 as last asked (full until the UI sets it)
 
 // ---- The RF bus: shared clock and data, one enable per chip ----
 
@@ -405,8 +415,6 @@ static void aux_write(uint8_t addr, uint8_t val)
 	bus_unlock(s);
 }
 
-#define AUX_BACKLIGHT		0x8u
-
 #if D578UV_RF_WX
 #define PROBE_TRIES		101u	// rounds of both classes: an answering chip answers at once, the rest for a slow start
 #define WX_GPIO_OUTPUTS		0x00FFu	// the outputs this board uses (bits 0-7 of the QA4818N's 0x25 have the same index)
@@ -462,10 +470,10 @@ void d578uv_bus_init(void)
 		rfbus_write(&b.bus, QA4818_REG_ENABLE, QA4818_ENABLE_OFF);
 	}
 	// The RF chips' GPIO set before the baseband's boot, in this order; the boot works only with them (tested on a
-	// radio)
+	// radio). Side A's audio gate (GPIO_B_A_AUDIO) stays shut, so the chips' set-up isn't heard
 	static const struct { uint8_t chip, reg; uint16_t v; } boot_gpio[] = {
 		{ 0, 0x26, 0x0000 }, { 0, 0x27, 0x0000 }, { 0, 0x25, 0x0001 },
-		{ 1, 0x26, 0x0000 }, { 1, 0x27, 0x0000 }, { 1, 0x25, 0x0033 }, { 1, 0x25, 0x00B3 },
+		{ 1, 0x26, 0x0000 }, { 1, 0x27, 0x0000 }, { 1, 0x25, 0x0031 }, { 1, 0x25, 0x00B1 },
 		{ 3, 0x26, 0x1111 }, { 3, 0x27, 0x0011 }, { 3, 0x25, 0x0000 },
 	};
 	for (unsigned i = 0; i < sizeof boot_gpio / sizeof boot_gpio[0]; i++) {
@@ -491,9 +499,13 @@ void d578uv_bus_init(void)
 // The radio's five levels (front_io.h); 0 at the core's power-off. The panel stays awake
 void d578uv_backlight(uint8_t percent)
 {
-	uint8_t code = backlight_code(percent);
-	backlight_reg = code;
-	aux_write(AUX_BACKLIGHT, code);
+	aux_write(AUX_BACKLIGHT, backlight_code(percent));
+}
+
+// Once, at the board's start: again later it would turn the lit screen off
+void d578uv_aux_init(void)
+{
+	aux_start(aux_write);
 }
 
 // ---- Shift register: 8 bits LSB first, PE5 held high (no latch pulse) ----
@@ -545,13 +557,23 @@ void d578uv_status_led(uint8_t which, bool on)
 	sr_set(on ? bit : 0, on ? 0 : bit);
 }
 
+// Before the rail comes up: the speaker amplifier muted (its line floats from the reset) and the shift register's
+// outputs off, the receive audio gate among them, but the Bluetooth module's supply on
+void d578uv_audio_off(void)
+{
+	mcu_pin_out(PIN_SPK_MUTE, true, false);
+	mcu_pin_out(PIN_SR_LATCH, true, false);
+	sr = SR_BOOT;
+	sr_shift(sr);
+}
+
 // The standby (power_d578uv.c): every shift register output off
 void d578uv_outputs_off(void)
 {
 	sr_set(0, 0xFFu);
 }
 
-#if CONFIG_BT_PTT
+#if CONFIG_BT
 // No audio path live: not keyed, no receive audio to the speaker. The module loads the microphone line: its supply or
 // state changes only then, so a level never moves under a transmission or a call
 static bool bt_quiet(void)
@@ -566,6 +588,15 @@ static bool bt_quiet(void)
 bool d578uv_bt_quiet(void)
 {
 	return bt_quiet();
+}
+
+uint8_t d578uv_bt_radio_audio(void)
+{
+	bool rx = main_audio;
+#if CONFIG_DUAL_WATCH
+	rx = rx || (b_audio && b_open);
+#endif
+	return transmitting ? BT_RADIO_TX : rx ? BT_RADIO_RX : BT_RADIO_IDLE;
 }
 
 // The Bluetooth module's supply (and the APRS add-on board's), from the input task (bt_d578uv.c); false, not now
@@ -812,13 +843,13 @@ static bool cal_read(uint32_t off, void *buf, uint32_t len)
 {
 	// The factory wrote the calibration's first page with the chip's ECC off: it reads back as an ECC failure
 	// (measured on a radio, both blocks), so the failure is passed on
-	return cal_base != 0 && d578uv_nand_read_any(cal_base + off, buf, len, NULL);
+	return cal_base != 0 && nand_store_read_any(cal_base + off, buf, len, NULL);
 }
 
 static bool cal_current(uint32_t base)
 {
 	uint8_t m[8];
-	if (!d578uv_nand_read(base + CAL_MARKS, m, sizeof(m))) {
+	if (!nand_store_read(base + CAL_MARKS, m, sizeof(m))) {
 		return false;
 	}
 	bool superseded = m[0] == 0xAA && m[1] == 0xAA && m[2] == 0x55 && m[3] == 0x55;
@@ -847,7 +878,7 @@ static uint16_t wx_tx_cal[WX4818N_CAL_WORDS];
 static void cal_load(void)
 {
 	cal_base = 0;
-	if (!d578uv_nand_ready()) {
+	if (!nand_store_ready()) {
 		return;
 	}
 	uint32_t base = cal_current(CAL_A) ? CAL_A : cal_current(CAL_B) ? CAL_B : 0;
@@ -1352,11 +1383,6 @@ void d578uv_pa_counts_reset(void)
 #if D578UV_RF_WX
 // ---- The WX4818N class (rf/wx4818n): this radio's values and set-ups ----
 
-// The IFs with a WX4818N as the side's transceiver; the LO goes as the QA4818N's plan says, except in each IF's spur
-// band (superhet_rx_plan). Side B's IF follows chip 1's revision code
-#define WX_IF_A_HZ		49950000u
-#define WX_IF_B_REV3_HZ		49650000u	// chip 1's 0x51 read 3
-#define WX_IF_B_HZ		46350000u	// ... anything else
 // The analog microphone's level word (0x10) at the default gain; the gain steps are 0x1F, 0x22, 0x25, 0x2C, 0x2F
 #define WX_MIC_WORD		0x25u
 
@@ -1389,11 +1415,10 @@ static const rfbus_regval_t wx_lo_post[] = {
 	{ 0x59, 0x221C }, { 0x29, 0x1090 }, { 0x66, 0xAA84 }, { 0x56, 0x0000 },
 };
 static const rfbus_regval_t wx_band[] = { WX_BAND_53 };
-// A channel's 0x48, then 0x49 = 0x704F and 0x43 = 0x1A40: 0x48 by the analog channel's bandwidth (inferred: the
-// value follows the channel's bandwidth setting), one value digital
+// A channel's 0x48 (inferred: the receive bandwidth), then 0x49 = 0x704F and 0x43 = 0x1A40
 #define WX_48_NARROW		0x082Eu
-#define WX_48_WIDE		0x09EEu
-#define WX_48_DIGITAL		0x9826u
+#define WX_48_WIDE		0x9826u
+#define WX_48_DIGITAL		0x09EEu
 
 #define WX_INIT_HZ		435125000u
 
@@ -1401,6 +1426,11 @@ static const rfbus_regval_t wx_band[] = { WX_BAND_53 };
 static const wx4818n_board_t wx_board = {
 	wx_band, WX_N(wx_band), WX_48_NARROW, WX_48_WIDE, WX_48_DIGITAL, WX_MIC_WORD, wx_tx_cal,
 };
+
+#if D578UV_RF_WX
+// PB9 into side A's modulator: 0x19 bit 2 with it, from the analog transmit word; 0x10 keeps the line word
+static const wx4818n_line_t wx_line = { .digital_bit = true };
+#endif
 
 static void wx_init_lo(uint8_t i)
 {
@@ -1464,30 +1494,39 @@ static const superhet_spur_t wx_spur_b = { 417090000u, 417200000u };
 
 // ---- Each slot's jobs by its chip's class: one switch per job, direct QA4818N calls without D578UV_RF_WX ----
 
-// A side's IF (trx: 0 side A, 1 side B) and the band where its usual LO side lands on a spur (NULL: none)
-// The IF follows the transceiver's class. The spur band is the WX4818N LO's: a QA4818N LO keeps below the signal
-// there, as before the jobs
+// The model a side is set up for (rf_plan.h side_model)
+static d578uv_model_t trx_model(uint8_t trx)
+{
+#if D578UV_RF_WX
+	return side_model(model, IS_WX(trx), IS_WX(trx + 2u));
+#else
+	(void)trx;
+	return side_model(model, false, false);
+#endif
+}
+
+// A side's IF (trx: 0 side A, 1 side B; rx_if_hz) and the band where its usual LO side lands on a spur (NULL: none).
+// The spur bands are the WX4818N LO's
 static uint32_t side_if_hz(uint8_t trx, const superhet_spur_t **spur)
 {
 	*spur = NULL;
 #if D578UV_RF_WX
-	if (IS_WX(trx)) {
-		bool wx_lo = IS_WX(trx + 2u);
-		if (trx == 0) {
-			*spur = wx_lo ? &wx_spur_a : NULL;
-			return WX_IF_A_HZ;
-		}
-		*spur = !wx_lo ? NULL : wx_rev_b == 3u ? &wx_spur_b_rev3 : &wx_spur_b;
-		return wx_rev_b == 3u ? WX_IF_B_REV3_HZ : WX_IF_B_HZ;
+	bool wx_lo = IS_WX(trx + 2u);
+	uint32_t hz = rx_if_hz(trx_model(trx), trx, IS_WX(trx), wx_rev_b == 3u);
+	if (wx_lo) {
+		*spur = hz == IF_A_HIGH_HZ ? &wx_spur_a : hz == IF_B_REV3_HZ ? &wx_spur_b_rev3 :
+			hz == IF_B_HIGH_HZ ? &wx_spur_b : NULL;
 	}
-	if (IS_WX(trx + 2u)) {
-		// A QA4818N transceiver behind a WX4818N LO (diag "rf qa qa wx wx"): the WX IFs, 49.95 / 46.35 MHz; at the
-		// QA4818N's own IF the side hears about 57 dB low
-		*spur = trx == 0 ? &wx_spur_a : &wx_spur_b;
-		return trx == 0 ? WX_IF_A_HZ : WX_IF_B_HZ;
-	}
+	return hz;
+#else
+	return rx_if_hz(trx_model(trx), trx, false, false);
 #endif
-	return trx == 0 ? IF_A_HZ : IF_B_HZ;
+}
+
+uint32_t d578uv_if_hz(uint8_t side)
+{
+	const superhet_spur_t *spur;
+	return side_if_hz(side, &spur);
 }
 
 // A local oscillator at hz; subband: the QA4818N's VCO sub-band for it
@@ -1500,6 +1539,13 @@ static void lo_run(uint8_t i, qa4818_t *qa, uint8_t subband, uint32_t hz)
 	}
 #endif
 	qa4818_lo_run(qa, subband, hz);
+}
+
+// A QA4818N transceiver's values for this model, at the channel's frequency (qa_set)
+static void qa_model_set(qa4818_t *c, uint8_t trx, uint32_t hz)
+{
+	d578uv_qa_set_t s = qa_set(trx_model(trx), trx, hz, D578UV_AT32);
+	qa4818_if_set(c, s.if_subband, s.r13, s.r13_digital);
 }
 
 // A side's receive set-up (trx: 0 side A, 1 side B; its LO is trx + 2): the LO by the plan, then the transceiver.
@@ -1519,6 +1565,7 @@ static bool side_rx(uint8_t trx, qa4818_t *qa_trx, qa4818_t *qa_lo, uint32_t hz,
 		return r.inverted;
 	}
 #endif
+	qa_model_set(qa_trx, trx, hz);
 	qa4818_rx_run(qa_trx, &r);
 	return r.inverted;
 }
@@ -1538,6 +1585,7 @@ static void a_tx_run(const superhet_tx_t *t)
 		return;
 	}
 #endif
+	qa_model_set(&chip_if, 0, t->hz);
 	qa4818_tx_run(&chip_if, t);
 }
 
@@ -2326,12 +2374,10 @@ static void init(void)
 	mcu_pin_out(PIN_TX_ENABLE, false, false);
 	mcu_dac_init(0);
 	mcu_pin_out(PIN_RF_SPLIT, false, false);
-	mcu_pin_out(PIN_SPK_MUTE, true, false);
-	mcu_pin_out(PIN_SR_LATCH, true, false);
-	sr = SR_BOOT;
-	sr_shift(sr);
+	sr_shift(sr);	// again with the rail up: whether the register is on it isn't known
 
 	d578uv_bus_init();
+	model = d578uv_model_find((const uint8_t *)MCU_FLASH_START, (uint32_t)(uintptr_t)__app_base - MCU_FLASH_START, model_name);
 
 	// Chips in this order: the two LOs, then side B's and side A's transceivers. Side B stays off until the core
 	// tunes it (chip 3 kept only with CONFIG_DUAL_WATCH or CONFIG_AM_RX)
@@ -2365,10 +2411,10 @@ static void init(void)
 		qa4818_init_lo(c3);
 	}
 	if (IS_QA(1)) {
-		qa4818_init_trx(c1, GPIO_B_INIT, R49);
+		qa4818_init_trx(c1, GPIO_B_INIT, qa_set(trx_model(1), 1, 0, D578UV_AT32).r49);
 	}
 	if (IS_QA(0)) {
-		qa4818_init_trx(&chip_if, GPIO_A_INIT, R49);
+		qa4818_init_trx(&chip_if, GPIO_A_INIT, qa_set(trx_model(0), 0, 0, D578UV_AT32).r49);
 	}
 #if D578UV_RF_WX
 	wx_init();
@@ -2383,16 +2429,6 @@ static void init(void)
 	bus_unlock(s);
 	chip_off(1, c1);
 	chip_off(3, c3);
-
-	// The PA5 device's start-up writes, in this order. Register 8 (the backlight) keeps the level the start-up
-	// already set, so the screen doesn't go dark while the radio starts
-	static const uint8_t aux_init[][2] = {
-		{ 0x9, 0 }, { 0x3, 0xFF }, { 0xF, 0xFF }, { AUX_BACKLIGHT, 0 }, { 0xC, 0 }, { 0x2, 0 }, { 0xA, 0 },
-		{ 0x6, 0 }, { 0xE, 0 }, { 0x1, 0 },
-	};
-	for (size_t i = 0; i < sizeof(aux_init) / sizeof(aux_init[0]); i++) {
-		aux_write(aux_init[i][0], aux_init[i][0] == AUX_BACKLIGHT ? backlight_reg : aux_init[i][1]);
-	}
 
 #if D578UV_LEVEL_IC
 	mcu_pin_out(PIN_LEVEL_DATA, false, false);
@@ -2461,8 +2497,7 @@ static void rx_sleep(bool sleep)
 // The digital TX-on: chips off, chip 0 to hz with the digital set, keyed, band bits, 10 ms, then the
 // PA is the bursts'. Called before the modem's transmission starts (the core's order), held until tx_off()
 static uint16_t dmr_tx_dac;	// the DAC word of the last dmr_tx, for dmr_wake_listen to key again with
-static bool dmr_listen_first;	// dmr_wake_listen(true) before tx(): the next DMR tx() only arms
-static bool dmr_armed;		// that tx() armed: dmr_wake_listen(false) keys, tx_off() has nothing to undo
+static key_listen_t key_listen;	// when dmr_wake_listen keys and when it receives
 
 static bool dmr_tx(uint32_t hz, uint16_t dac)
 {
@@ -2471,7 +2506,6 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 		return false;
 	}
 	transmitting = true;
-	dmr_armed = false;
 	dmr_tx_dac = dac;
 	tx_hz = hz;	// the modem's set-up for this transmission reads it (d578uv_tx_hz)
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
@@ -2522,9 +2556,7 @@ static void mic_gain(int8_t db)
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
 #if CONFIG_DMR
-	bool listen_first = dmr_listen_first;	// for this tx() only, refused or not
-
-	dmr_listen_first = false;
+	bool listen_first = key_listen_tx(&key_listen);	// for this tx() only, refused or not
 #endif
 	if (!board_in_band(hz, true)) {
 		return false;
@@ -2537,7 +2569,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		dac = drive_next;
 	}
 #if CONFIG_AIR
-	// P25 and NXDN: an air session's transmission, chip 0 on the 4FSK entry as for DMR, the soft modem's samples on it
+	// P25, NXDN, YSF: an air session's transmission, chip 0 on the 4FSK entry as for DMR, the soft modem's samples on it
 	// through the baseband's DAC (rxtap_d578uv.c)
 	bool air = mode == RADIO_MODE_DMR && air_tap_is_open();
 #else
@@ -2565,7 +2597,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 		if (listen_first) {	// still receiving: the first burst keys (dmr_wake_listen)
 			dmr_tx_dac = dac;
 			tx_hz = hz;
-			dmr_armed = true;
+			key_listen_arm(&key_listen);
 			return true;
 		}
 		return dmr_tx(hz, dac);
@@ -2633,7 +2665,7 @@ static void mic_again(void)
 #if D578UV_RF_WX
 	if (IS_WX(0)) {
 		if (mode == RADIO_MODE_FM) {	// an air session keys with no voice set-up
-			wx4818n_line_in(&wx[0], false);
+			wx4818n_line_in(&wx[0], false, &wx_line);
 			wx4818n_mic(&wx[0], false, wx_board.mic_word);	// line_in left 0x10 at the line's gain
 			wx4818n_tx_drive(&wx[0], wx_drive, wx_level);	// the APRS step (d578uv_line_in) undone
 		}
@@ -2744,7 +2776,7 @@ static void line_in(void)
 		}
 #if D578UV_RF_WX
 		if (IS_WX(0)) {
-			wx4818n_line_in(&wx[0], true);
+			wx4818n_line_in(&wx[0], true, &wx_line);
 		} else
 #endif
 		{
@@ -2827,12 +2859,12 @@ static void tx_off(void)
 	fm_top = 0;
 #if CONFIG_DMR
 	burst_disarm();
-	dmr_listen_first = false;
-	if (dmr_armed && !transmitting) {
-		dmr_armed = false;	// never keyed: the receiver is as rx() left it
-		return;
+	bool armed = key_listen.armed;
+
+	key_listen_end(&key_listen);
+	if (armed && !transmitting) {
+		return;		// never keyed, or receiving after a wake-up burst: the receiver is as rx() left it
 	}
-	dmr_armed = false;
 #endif
 	pa_off();
 	if (aux != AUX_NONE) {
@@ -2863,18 +2895,8 @@ static void tx_off(void)
 // radio could not hear the repeater answer
 static void dmr_wake_listen(bool listen)
 {
-	if (!listen && dmr_listen_first) {
-		dmr_listen_first = false;	// the key-up was refused before tx() (dmr_call_key_refused): nothing to key
-		return;
-	}
-	if (listen && !transmitting && !dmr_armed) {
-		dmr_listen_first = true;	// before tx() (dmr_call_key_listening): that tx() only arms
-		return;
-	}
-	if (listen && !transmitting) {
-		return;	// armed, still receiving
-	}
-	if (listen) {
+	switch (key_listen_set(&key_listen, transmitting, listen)) {
+	case KEY_LISTEN_RECEIVE: {
 		// A lone burst's modulation outlasts the burst line by 4.5 ms and PE6 by 5.8 ms (top of this file): off at the
 		// line's fall would cut the end of every wake-up CSBK
 		uint32_t fall_us = burst_fall_us;
@@ -2882,8 +2904,16 @@ static void dmr_wake_listen(bool listen)
 		while (fall_us != 0 && hal_micros() - fall_us < 6500u)
 			;
 		tx_off();
-	} else {
-		(void)dmr_tx(tx_hz, dmr_tx_dac);	// refused: the burst goes without the PA and the wake-up tries again
+		key_listen_arm(&key_listen);	// after tx_off(), which ends a pending key-up
+		break;
+	}
+	case KEY_LISTEN_KEY:
+		if (!dmr_tx(tx_hz, dmr_tx_dac)) {
+			key_listen_arm(&key_listen);	// refused: the burst goes without the PA and the wake-up tries again
+		}
+		break;
+	case KEY_LISTEN_NONE:
+		break;
 	}
 }
 #endif

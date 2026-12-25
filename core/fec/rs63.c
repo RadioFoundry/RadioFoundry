@@ -7,8 +7,16 @@
 // Parity symbols R = n - k per code. The generator is g(x) = (x+a)(x+a^2)...(x+a^R)
 // (TIA-102.BAAA-A 5.9), so the code roots are a^1..a^R. It is rebuilt per call from the
 // roots rather than tabulated: 3 bytes of constants instead of 39, and it cannot drift.
-static const uint8_t code_n[3] = { 24, 24, 36 };
-static const uint8_t code_r[3] = { 12, 8, 16 };
+static const uint8_t code_n[] = { 24, 24, 36,
+#if CONFIG_P25_PHASE2
+	44, 54, 58,
+#endif
+};
+static const uint8_t code_r[] = { 12, 8, 16,
+#if CONFIG_P25_PHASE2
+	28, 28, 28,
+#endif
+};
 
 unsigned fec_rs63_n(fec_rs_code_t code)
 {
@@ -40,7 +48,7 @@ void fec_rs63_encode(fec_rs_code_t code, uint8_t *cw)
 {
 	unsigned r = code_r[code];
 	unsigned k = code_n[code] - r;
-	uint8_t g[17];
+	uint8_t g[FEC_RS_MAX_R + 1];
 	uint8_t *par = cw + k;
 
 	gen_poly(r, g);
@@ -86,11 +94,11 @@ int fec_rs63_decode(fec_rs_code_t code, uint8_t *cw, const uint8_t *erasures, ui
 {
 	unsigned n = code_n[code];
 	unsigned r = code_r[code];
-	uint8_t syn[16];
-	uint8_t lam[17];
-	uint8_t omega[16];
-	uint8_t pos[16];
-	uint8_t val[16];
+	uint8_t syn[FEC_RS_MAX_R];
+	uint8_t lam[FEC_RS_MAX_R + 1];
+	uint8_t omega[FEC_RS_MAX_R];
+	uint8_t pos[FEC_RS_MAX_R];
+	uint8_t val[FEC_RS_MAX_R];
 	unsigned nfound = 0;
 	unsigned nera = 0;
 

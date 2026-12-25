@@ -9,7 +9,8 @@ and display, and what has been checked on each. Each release also carries this m
 
 Start on the web site, [radiofoundry.org](https://radiofoundry.org): the **web installer** installs, updates, backs up
 and restores a radio, and the **Codeplug Editor** edits channels, zones and contacts. Both run in a Chromium browser.
-The chapters below name the command line tools as alternatives.
+Firefox 151 or later on a computer also installs radios without a USB bootloader. The chapters below name the command
+line tools as alternatives.
 
 <img src="../ux/screens/160x120i5/home_dmr.png" width="200" alt="Home screen on a DMR channel">
 <img src="../ux/screens/160x120i5/quick_dmr.png" width="200" alt="Quick settings">
@@ -22,13 +23,13 @@ The chapters below name the command line tools as alternatives.
 1. [Introduction](01-introduction.md): what RadioFoundry is, project status, conventions
 2. [Installing](02-installing.md): the web installer first, then the advanced rfoundry command line; updating, backups, going back
 3. [First boot](03-first-boot.md): built-in channels, the first checks
-4. [Programming the radio](04-programming.md): the Codeplug Editor (P25 and NXDN channels, trunked systems), qdmr, RadioID contacts
+4. [Programming the radio](04-programming.md): the Codeplug Editor (P25, NXDN and YSF channels, trunked systems), qdmr, RadioID contacts
 
 ### Use the radio
 
 5. [Keys and navigation](05-keys-and-navigation.md): the five key rules, Find, temporary changes, key lock
 6. [The Home screen](06-home-screen.md): what each region shows, receiving, transmitting
-7. [Channels, zones and the VFO](07-channels-zones-vfo.md): P25, P25 trunked and NXDN channels too
+7. [Channels, zones and the VFO](07-channels-zones-vfo.md): P25, P25 trunked, NXDN and YSF channels too
 8. [FM](08-fm.md): squelch, monitor, tones, bandwidth, VOX, touch tones
 9. [DMR](09-dmr.md): talk targets, replying, Recent, contacts, timeslot and color code, privacy, roaming, trunked systems
 10. [Messages, call alert and radio check](10-messages-and-signaling.md)

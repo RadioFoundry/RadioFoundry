@@ -9,24 +9,29 @@ import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, zoneLayout, ZONE_BITMAP, ZONE_DATA, CONTACTS,
 	CONTACT_SIZE, decodeContact, LIST_COUNTS, LISTS, LIST_SIZE, GENERAL,
 } from "./records.js";
-import { getBcdId } from "./fields.js";
+import { getBcdId, getName } from "./fields.js";
 import { STOCK, stockBytes, stockEvidence, stockDmrId, RDT_MD380, RDT_UV380 } from "./stock_tyt.js";
 import { DM32_STOCK, stockEvidence as dm32Evidence } from "./stock_baofeng.js";
 
-// A Latin-1 name field: {text, ok}; ok when the text is printable and only 0x00 or 0xFF follow it
+// A single byte of a name: printable ASCII, a font glyph byte (0x80-0x85) or Latin-1
+const nameByteOk = (c) => (c >= 0x20 && c <= 0x7E) || (c >= 0x80 && c <= 0x85) || (c >= 0xA0 && c <= 0xFE);
+
+// A name field: {text, ok}; ok by the firmware's rule (name_field_ok in core/codeplug/codeplug.c): single bytes and
+// three-byte UTF-8 up to the first 0x00 or 0xFF, and only those two after it
 export function latinName(b, off, len) {
-	let text = "", ok = true, end = false;
-	for (let i = 0; i < len; i++) {
-		const c = b[off + i];
-		if (end) {
-			if (c !== 0x00 && c !== 0xFF) ok = false;
-		} else if (c === 0x00 || c === 0xFF) end = true;
-		else {
-			if (c < 0x20 || (c > 0x7E && c < 0xA0)) ok = false;
-			text += String.fromCharCode(c);
-		}
+	const f = b.subarray(off, off + len);
+	const end = f.findIndex((c) => c === 0x00 || c === 0xFF);
+	const n = end < 0 ? f.length : end;
+	let ok = f.subarray(n).every((c) => c === 0x00 || c === 0xFF);
+	for (let i = 0; ok && i < n; ) {
+		const c = f[i];
+		// overlong when a lead 0xE0 has a continuation below 0xA0: then each byte counts on its own
+		const wide = (c & 0xF0) === 0xE0 && i + 2 < n && (f[i + 1] & 0xC0) === 0x80 && (f[i + 2] & 0xC0) === 0x80 &&
+			(c > 0xE0 || f[i + 1] >= 0xA0);
+		ok = wide || nameByteOk(c);
+		i += wide ? 3 : 1;
 	}
-	return { text, ok };
+	return { text: getName(b, off, len), ok };
 }
 
 // Good and bad in-use records of the open-firmware layout (spec section 2, step 1)

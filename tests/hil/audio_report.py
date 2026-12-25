@@ -47,6 +47,8 @@ MATCH_MS = 10.0             # frames compared with the source
 MATCH_SEARCH_MS = 40        # the fine lag search, either side of the coarse one, in 1 ms steps
 MATCH_SCORED_DB = 15.0      # frames within this of the loud ones are scored
 MATCH_BAD_DB = 6.0          # a frame this far from the source (rms over its bands, the steady coloring taken out) is bad
+MATCH_PAUSE_DB = 35.0       # the source's pauses: frames this far under its loud ones
+NOISE_UNDER_DB = 20.0       # the recording's pauses less far than this under its loud speech: noise under the voice
 WORD_ODD_DB = 3.0           # a word whose gain is this far from the median is listed: a bad frame, a click, a dropout
 FRAME_MS = 20.0
 POP_FRAME_MS = 2.0
@@ -351,7 +353,12 @@ def matched(x, fs, ref, rfs, coarse_s):
         for g in np.split(hit, np.nonzero(np.diff(hit) > 3)[0] + 1):
             events.append(((lag + step * g[0]) / 1000, (g[-1] - g[0] + 1) * MATCH_MS, float(resid[g].max()),
                            float(np.median(D[g, -1]) - gain0)))
+    # Noise under the voice (a receiver's hiss mixed into decoded speech) fills the source's pauses
+    pause = tot < np.percentile(tot, 95) - MATCH_PAUSE_DB
+    depth = float(np.median(Y[loud, -1]) - np.median(Y[pause, -1])) if pause.any() else None
+    heard = float(np.median(Y[loud, -1]) - np.percentile(X[:, -1], 5)) > NOISE_UNDER_DB    # silence is no noise
     return {"lag_s": lag / 1000, "corr": float(corr), "frames": int(scored.sum()),
+            "pause_db": depth, "noise": depth is not None and depth < NOISE_UNDER_DB and heard,
             "match_pct": float(100 * (1 - bad.sum() / max(1, scored.sum()))),
             "resid_db": float(np.median(resid[scored])), "coloring": [float(v) for v in color],
             "gain": (power_db(Y[good, -1]) - power_db(R[good, -1])) if good.any() else None,
@@ -462,6 +469,9 @@ def text(r):
             out.append(f"  frame match: lag {m['lag_s']:.3f} s, corr {m['corr']:.3f}, {m['match_pct']:.1f} % of"
                        f" {m['frames']} speech frames within {MATCH_BAD_DB:.0f} dB, median residual {m['resid_db']:.1f} dB,"
                        f" coloring " + "/".join(f"{v:+.1f}" for v in m["coloring"]) + " dB per band")
+            if m["pause_db"] is not None:
+                out.append(f"  pauses {m['pause_db']:.1f} dB under the loud speech"
+                           + (f": NOISE under the voice (under {NOISE_UNDER_DB:.0f} dB)" if m["noise"] else ""))
             if m["gain"] is not None:
                 out.append(f"  GAIN (matched loud frames): {m['gain']:+.1f} dB (median {m['median_gain']:+.1f})")
             out.append("  bad frames: " + (", ".join(f"{t:.3f} s {ms:.0f} ms ({d:.0f} dB off, level {lv:+.0f})"

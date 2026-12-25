@@ -19,7 +19,7 @@
 #define CORTEXM_SCB_LO		0xE000ED00u	// SCB: CPUID to the fault and feature words
 #define CORTEXM_SCB_HI		0xE000ED8Fu
 
-extern uint32_t _estack[];
+extern uint32_t __ram_end[];	// the end of the platform's RAM region (its common.ld)
 
 static inline bool cortexm_mem_window(unsigned i, hal_mem_window_t *w, uint32_t flash_kb)
 {
@@ -28,7 +28,7 @@ static inline bool cortexm_mem_window(unsigned i, hal_mem_window_t *w, uint32_t 
 		*w = (hal_mem_window_t){ CORTEXM_FLASH_BASE, CORTEXM_FLASH_BASE + flash_kb * 1024u - 1u, false };
 		return true;
 	case 1:
-		*w = (hal_mem_window_t){ CORTEXM_SRAM_BASE, (uint32_t)(uintptr_t)_estack - 1u, false };
+		*w = (hal_mem_window_t){ CORTEXM_SRAM_BASE, (uint32_t)(uintptr_t)__ram_end - 1u, false };
 		return true;
 	case 2:
 		*w = (hal_mem_window_t){ CORTEXM_NVIC_LO, CORTEXM_NVIC_HI, true };

@@ -11,11 +11,14 @@ const ERRORS_MAX = 50;
 const events = [];
 const errors = [];
 const recs = new WeakMap();	// each error object's record
+const logged = new WeakSet();	// errors the flash log takes (inFlashLog)
 let current = null;		// the record of the error handled last (recorded now, or again)
 const started = Date.now();
 let info = { tool: "", version: "" };
 let contextFn = () => ({});
 let sink = null;
+let crash = [];			// the radio's last crash record, for a report the user sends (setCrash)
+let crashFrom = null;		// the radio it came from
 
 // tool: "editor" or "flasher"; version: the site's build; context: () => what the tool knows now (radio, task)
 export function configure({ tool, version, context } = {}) {
@@ -52,6 +55,13 @@ export function expected(e) {
 	return e?.name === "NotFoundError" || e?.name === "AbortError" || e?.code === "stopped" || e?.message === "stopped";
 }
 
+// The flash log takes this error, with its reason and the trail: its record says so (rec.logged), and report.js doesn't
+// send it a second time. An error of the script itself is not marked: its stack is only in the error report
+export function inFlashLog(e) {
+	if (e && typeof e === "object" && !scriptError(e)) logged.add(e);
+}
+const scriptError = (e) => e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError || e instanceof SyntaxError;
+
 // Record an error once (the same object reaching two handlers is one error), print it and pass it to the sink.
 // stage: what was being done ("write codeplug", "flash/write"). Returns the record, the first one for an error seen
 // before.
@@ -61,7 +71,10 @@ export function error(stage, e, extra) {
 		return current;
 	}
 	const rec = { t: since(), stage, ...describe(e), ...(extra !== undefined ? { extra: plain(extra) } : {}), expected: expected(e) };
-	if (e && typeof e === "object") recs.set(e, rec);
+	if (e && typeof e === "object") {
+		if (logged.has(e)) rec.logged = true;
+		recs.set(e, rec);
+	}
 	current = rec;
 	errors.push(rec);
 	if (errors.length > ERRORS_MAX) errors.shift();
@@ -130,6 +143,16 @@ export function context() {
 	}
 }
 
+// The last radio's crash record (flasher/crash.js). Not a step of the log, so no automatic report carries it. A radio
+// that has none keeps the one read before from the same radio (who: its board and chip ID): the page restarted it since.
+// who null: a radio not told apart, which keeps no record but its own
+export function setCrash(lines, who = null) {
+	if (who === null || who !== crashFrom) crash = [];
+	crashFrom = who;
+	if (lines?.length) crash = lines.slice();
+}
+export const crashRecord = () => crash.slice();
+
 // The whole report: what the user wrote, the browser, the tool's state, the errors and the log
 export function report(description = "") {
 	return {
@@ -142,10 +165,12 @@ export function report(description = "") {
 		environment: environment(),
 		context: context(),
 		errors: errors.slice(),
+		...(crash.length ? { crash: crash.slice() } : {}),
 		log: events.slice(),
 	};
 }
 
+export const toolName = () => info.tool;
 export const lastError = () => errors.at(-1) || null;
 // The record of the error handled last, for the message that shows it (report.js reportedLine)
 export const currentError = () => current;
@@ -166,6 +191,8 @@ export function reset() {
 	events.length = 0;
 	errors.length = 0;
 	current = null;
+	crash = [];
+	crashFrom = null;
 	contextFn = () => ({});
 	sink = null;
 	info = { tool: "", version: "" };

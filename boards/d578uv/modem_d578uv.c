@@ -22,16 +22,23 @@
 #include "FreeRTOS.h"
 #include "semphr.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #if CONFIG_DMR
 
 // With P25 or NXDN the task also runs the air tap's poll, and the framer and the mode's receive hooks under it: an
-// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1568 bytes at worst (make
-// stack-check, the AT32 build). With the overhead and margin, 478 words, 8 bytes to spare
-#if CONFIG_AIR
-#define MODEM_TASK_STACK	478
+// NXDN call's start looks its scrambler key up in the codeplug, down to a NAND read's lock, 1656 bytes at worst (make
+// stack-check, the AT32 build). With the overhead and margin, 500 words, 8 bytes to spare. With YSF the check finds a
+// deeper chain: a DN voice frame through voice_play_frame's vocoder sink, whose stream start reaches the baseband's PCM
+// path (radio_p25.c modem_pcm_start, sct_dmr.c pcm_setup and pcm_switch), 1820 bytes at worst with VW. This board plays
+// the frames on the baseband instead (voice_play_modem), but the check can't rule the sink out: 542 words, 12 bytes to
+// spare
+#if CONFIG_YSF
+#define MODEM_TASK_STACK	542
+#elif CONFIG_AIR
+#define MODEM_TASK_STACK	500
 #else
-#define MODEM_TASK_STACK	288
+#define MODEM_TASK_STACK	352
 #endif
 // The top one (these platforms run no RTOS timer task): the bus and the modulator's feed can't wait. At the
 // vocoder's priority the two shared the CPU a tick at a time, and the start task's storage jobs ran there too, so a
@@ -137,13 +144,9 @@ __attribute__((hot)) static uint16_t hpi_read(uint8_t *buf, uint16_t max, void *
 	return n;
 }
 
-// The power-up: supply on, strobes idle high, PIO1 driven low (the Intel bus strap), RSTN high 100 ms, low 500 ms (the
-// reset), then high again: the chip runs and latches PIO1 (measured on a radio: left low, it never answered)
-static void hpi_reset(void *ctx)
+// Supply off and every line low: before a power-up, and for the standby (power_d578uv.c)
+void d578uv_modem_off(void)
 {
-	(void)ctx;
-	// Off first: supply low and every line low, so the chip powers up from cold even after a warm reset of the MCU
-	// (the GPIO reset state floats the supply enable and may leave it on)
 	mcu_pin_out(PIN_SCT_ENABLE, false, false);
 	mcu_pin_out(PIN_HPI_CS, false, false);
 	mcu_pin_out(PIN_HPI_WR, false, false);
@@ -154,8 +157,19 @@ static void hpi_reset(void *ctx)
 	mcu_pin_out(PIN_SCT_PIO1, false, false);
 	mcu_pin_out(PIN_SCT_PC7, false, false);
 	mcu_pin_out(PIN_SCT_PC6, false, false);
+	mcu_pin_in(PIN_HPI_HOBI, MCU_PULL_DOWN);
 	data_dir(true);
 	mcu_port_put(HPI_DATA_PORT, 0, (uint16_t)(0xFFu << HPI_DATA_SHIFT));
+}
+
+// The power-up: supply on, strobes idle high, PIO1 driven low (the Intel bus strap), RSTN high 100 ms, low 500 ms (the
+// reset), then high again: the chip runs and latches PIO1 (measured on a radio: left low, it never answered)
+static void hpi_reset(void *ctx)
+{
+	(void)ctx;
+	// Off first: supply low and every line low, so the chip powers up from cold even after a warm reset of the MCU
+	// (the GPIO reset state floats the supply enable and may leave it on)
+	d578uv_modem_off();
 	hal_delay_ms(SUPPLY_OFF_MS);
 	data_dir(false);
 	mcu_pin_out(PIN_SCT_ENABLE, true, false);
@@ -264,7 +278,7 @@ static bool cal_current(uint32_t base)
 {
 	uint8_t m[8];
 
-	if (!d578uv_nand_read(base + CAL_MARKS, m, sizeof(m)))
+	if (!nand_store_read(base + CAL_MARKS, m, sizeof(m)))
 		return false;
 	bool superseded = m[0] == 0xAA && m[1] == 0xAA && m[2] == 0x55 && m[3] == 0x55;
 	bool written = m[4] == 0x55 && m[5] == 0x55 && m[6] == 0xAA && m[7] == 0xAA;
@@ -297,7 +311,7 @@ static sct_codec_write_t dmr_tx_writes[2] = { { 1, 0x10, 0x40 }, { 0, 0x58, MIC_
 // The ADC muted once the call is ending, left and right (TLV320AIC3204 page 0 register 82, bits 7 and 3)
 static const sct_codec_write_t mic_off = { 0, 0x52, 0x88 };
 static const sct_codec_write_t mic_on = { 0, 0x52, 0x00 };
-// The codec's outputs muted while the encoder runs for a P25 or NXDN transmission: its loop-back plays the encoded
+// The codec's outputs muted while the encoder runs for a P25, NXDN or YSF transmission: its loop-back plays the encoded
 // microphone on them, and with the headphone and line drivers on, that audio went out on top of the transmission (off
 // air, about 2 dB more FM audio, most below 2 kHz). With them the microphone's gain. The first CODEC_REC of
 // codec_writes restore them
@@ -306,7 +320,7 @@ static sct_codec_write_t rec_mute[CODEC_REC] = {
 };
 
 #if CONFIG_AIR
-// P25 and NXDN transmit on the record path's speaker feed (d578uv_air_spk_pull): the right DAC takes the left
+// P25, NXDN and YSF transmit on the record path's speaker feed (d578uv_air_spk_pull): the right DAC takes the left
 // channel's data (page 0 register 63: 0xD6 -> 0xDA), the line output LOR carries it to chip 0's 4FSK entry. LOR's
 // level is the calibrated one (cal_values)
 static sct_codec_write_t spk_on[3] = { { 1, 0x13, 0 }, { 0, 0x3F, 0xDA }, { 1, 0x34, 0x80 } };
@@ -317,9 +331,9 @@ static const sct_codec_write_t spk_off[3] = { { 1, 0x13, 0x40 }, { 0, 0x3F, 0xD6
 static void cal_values(void)
 {
 	uint8_t v[sizeof(cal_audio_default)];
-	uint32_t base = !d578uv_nand_ready() ? 0 : cal_current(CAL_A) ? CAL_A : cal_current(CAL_B) ? CAL_B : 0;
+	uint32_t base = !nand_store_ready() ? 0 : cal_current(CAL_A) ? CAL_A : cal_current(CAL_B) ? CAL_B : 0;
 
-	if (base == 0 || !d578uv_nand_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
+	if (base == 0 || !nand_store_read_any(base + CAL_AUDIO, v, sizeof(v), NULL))
 		memcpy(v, cal_audio_default, sizeof(v));
 	static const uint8_t cal_at[4] = { 1, 2, 4, 0 };	// codec_writes' index of each calibrated level
 	for (int i = 0; i < 4; i++)
@@ -329,11 +343,11 @@ static void cal_values(void)
 #endif
 	memcpy(spk_gain, &v[CAL_SPK], sizeof(spk_gain));
 	memcpy(mic_gain, &v[CAL_MIC], sizeof(mic_gain));
-	if (base == 0 || !d578uv_nand_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
+	if (base == 0 || !nand_store_read_any(base + CAL_OFFSET, dmr_offset, sizeof(dmr_offset), NULL))
 		memcpy(dmr_offset, cal_offset_default, sizeof(dmr_offset));
 	for (int b = 0; b < 2; b++) {
 		uint8_t m[CAL_MOD_WORD + 2];
-		bool ok = base != 0 && d578uv_nand_read_any(base + (b ? CAL_MOD_UHF : CAL_MOD_VHF), m, sizeof(m), NULL);
+		bool ok = base != 0 && nand_store_read_any(base + (b ? CAL_MOD_UHF : CAL_MOD_VHF), m, sizeof(m), NULL);
 		mod_word[b] = 0;
 		if (!ok)
 			continue;
@@ -386,8 +400,8 @@ static sct_link_t chip_link = { .host = &host, .rx = &rx };
 // The P25 voice codec on the baseband's PCM stream (sct_dmr_pcm_run): about 8 ms a 20 ms block, too long for the
 // modem task's 2 ms poll, so a task of its own just below the modem's: the poll preempts an encode. At the radio
 // task's priority the two shared the CPU, and an encode once took 138 ms. The codec's chain is 1152 bytes at worst
-// (make stack-check); with the overhead and margin, 372 words, from the RTOS heap at boot (freertos_board.h)
-#define VOCODER_TASK_STACK	372
+// (make stack-check); with the overhead, margin and 32 bytes to spare, 380 words
+#define VOCODER_TASK_STACK	380
 #define VOCODER_TASK_PRIORITY	(MODEM_TASK_PRIORITY - 1)
 static TaskHandle_t vocoder;
 
@@ -463,7 +477,7 @@ void d578uv_modem_unlock(void)
 #endif
 
 #if CONFIG_AIR
-// Each pass, booted or not: the samples of an open P25 or NXDN session (rxtap_d578uv.c)
+// Each pass, booted or not: the samples of an open P25, NXDN or YSF session (rxtap_d578uv.c)
 __attribute__((hot)) static void air_pass(void)
 {
 	(void)air_tap_poll();
@@ -495,8 +509,8 @@ bool d578uv_modem_field(uint8_t type, uint8_t id, uint32_t *val, bool write)
 	return sct_board_field(type, id, val, write);
 }
 
-// hal_radio_t.mic_gain's digital half: P25, NXDN and DMR take the microphone from the codec. A byte store each, taken
-// by the next transmission's codec writes
+// hal_radio_t.mic_gain's digital half: P25, NXDN, YSF and DMR take the microphone from the codec. A byte store each,
+// taken by the next transmission's codec writes
 void d578uv_modem_mic_gain(int8_t db)
 {
 	int g = MIC_GAIN + 2 * db;
@@ -511,10 +525,9 @@ void d578uv_modem_init(void)
 {
 	cal_values();
 	sct_board_init(&sct);
-	xTaskCreate(sct_board_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
+	RTOS_TASK(sct_board_task, "modem", MODEM_TASK_STACK, NULL, MODEM_TASK_PRIORITY, NULL);
 #if CONFIG_IMBE
-	xTaskCreate(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
-	configASSERT(vocoder != NULL);	// the heap is sized for every task (freertos_board.h)
+	RTOS_TASK(vocoder_task, "vocoder", VOCODER_TASK_STACK, NULL, VOCODER_TASK_PRIORITY, &vocoder);
 #endif
 }
 

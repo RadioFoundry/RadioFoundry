@@ -103,7 +103,7 @@ for a 25 kHz station).
 | Audio with the squelch open (`radio monitor`) | FM_SW, FM_MUTE, the amplifier mute, U_V_AF_SW | `speaker_md9600.h`, `rfseq_md9600.c` |
 | The volume knob covers a usable range | the receive audio level | Open: see Status |
 
-A `CONFIG_AUDIO_PROBE` build lets `rfoundry_debug.py aprobe reg|wreg 4 REG [VAL]` read and write HR_C6000 registers
+A `CONFIG_BENCH_DIAG` build lets `rfoundry_debug.py aprobe reg|wreg 4 REG [VAL]` read and write HR_C6000 registers
 live.
 
 ## 5. DMR receive, transmit

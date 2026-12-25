@@ -77,8 +77,9 @@ dmr_data_api.h (UI, debug link)                  sms_inbox_*, sms_send, dmr_sign
   and counts disagreements with the modem's flag (`data.rx_crc_flag_mismatch`); its own check decides.
 - Blocks count only within 400 ms of the previous header, CSBK or block (gotcha 5.4); others are dropped
   (`data.rx_blocks_stale`). Rate 1/2, 3/4 and 1 blocks, confirmed (serial number and CRC-9 skipped) and unconfirmed;
-  the packet's CRC-32 decides.
-- Addressed to us: our ID, or a group that is the channel's talkgroup or in its listen list.
+  the packet's CRC-32 decides. Every block in a packet must use the same rate (TS 102 361-3 5.3.0). Response data
+  blocks are accepted only at Rate 1/2 (TS 102 361-1 8.2.2.3, 9.2.5).
+- Addressed to us: our ID, or a group that is all-call (`0xFFFFFF`), the channel's talkgroup or in its listen list.
 - Confirmed data to us gets an ETSI response (ACK with its N(S)) before anything else (gotcha 5.6); bad or lost
   blocks a selective ACK, a CRC-32 failure with good blocks a NACK, a repeat of the packet we ACKed last (same N(S)
   and data) an ACK only (12.3).
@@ -155,8 +156,8 @@ All three are read whatever the setting.
 
 - Format: IPv4 / UDP port 4007 to 4007, user data SAP 4. Ours is confirmed data where 5.1.1 needs it (below),
   otherwise unconfirmed. TMS header 0xE0 (ACK requested) or 0xA0,
-  sequence number in 5 bits (with bit 7 set), encoding 4, the text as UTF-16LE (Latin-1 characters only on the
-  radio side). Header bits as seen on air: 0x80 a sequence octet follows, 0x40 ACK requested, 0x20 set in every
+  sequence number in 5 bits (with bit 7 set), encoding 4, the text as UTF-16LE (the radio's text as
+  characters, below). Header bits as seen on air: 0x80 a sequence octet follows, 0x40 ACK requested, 0x20 set in every
   TMS packet, the low 5 bits the type (0 text, 0x1F ACK).
 - The TMS ACK: header 0xBF, no address, the sequence number (00 03 BF 00 0A for s/n 10; past 31 a second octet with
   bits 5-6, 00 04 BF 00 9E 60 for s/n 126), as a MOTOTRBO radio and BrandMeister send it. An ACK with header 0x9F
@@ -334,7 +335,7 @@ with N(S) 0 within 20 s.
 - Received to us: into the inbox with format ETSI (`dmrDataMessage_t.format`); with the response bit set the ETSI
   response (ACK: class 0, type 1, SAP 10) goes back. Duplicates: the same source, format and text within the TMS
   window.
-- Ours: ISO 8859-1, response requested when individual (`ack`), 16 preamble CSBKs (12.6.4). Done (`SMS_SENT`) when the
+- Ours: ISO 8859-1, or UTF-16BE (0x14) when a character has no byte in Latin-1, response requested when individual (`ack`), 16 preamble CSBKs (12.6.4). Done (`SMS_SENT`) when the
   response ACK from the destination arrives, waiting 4 s per try, 2 tries, then `SMS_FAILED` (a NACK response is not acted on: the message
   fails when the tries run out).
   To a group: `SMS_SENT` once on air.
@@ -344,11 +345,14 @@ with N(S) 0 within 20 s.
 TS 102 361-3 V1.3.1 5.7.1: text messaging over the IP bearer uses UTF-16BE (plane 0) on the default UDP port 5016.
 The compressed UDP/IPv4 header (5.6, 7.2.4) has a port index for it: SPID / DPID 1 = 5016 (Table 7.17 / 7.18).
 
-- Ours (`dmrDataBuildIPText`, `dmrDataIPTextUDP`): the text as UTF-16BE (Latin-1 on the radio side: one code unit
-  per character, no byte order mark, no terminator), UDP from and to port 5016, the full IPv4 / UDP header with the
+- Ours (`dmrDataBuildIPText`, `dmrDataIPTextUDP`): the text as UTF-16BE (one code unit per character, no
+  byte order mark, no terminator), UDP from and to port 5016, the full IPv4 / UDP header with the
   12.x.y.z / 225.x.y.z addresses of 5.1, SAP 4, rate 1/2, at most 140 characters. Always the full header, not the
   compressed one (SAP 3), whatever the compression setting (11): every receiver of the IP bearer reads SAP 4, the
   compression is an option a receiver may lack.
+- The radio's text, as every sender reads it (`dmrDataTextToUtf16`): Latin-1 bytes, the UI font's glyph bytes as
+  their characters (ellipsis, middle dot, arrows, degree sign; an icon without one as '?'), and, in a build with a
+  CJK catalog (`CONFIG_LANG_ZH`), its three-byte UTF-8 sequences (a translated canned reply) as one character each.
 - 5.7.1 defines no acknowledgment of its own, so an individual message goes as confirmed data (12: C_HEAD with N(S),
   the IP packet machinery's tries and response wait), and the ETSI response ACK from the destination completes it
   (`SMS_SENT`, the UI says "Delivered to", `sms_send_confirmed()` true); no response after the tries, or a NACK that
@@ -619,10 +623,22 @@ the reply queue and its 5 s age limit, and the service's TX list and listen befo
 - Each block's CRC-9 is checked; a good one is placed by its serial number. A bad one is kept in arrival order on a
   first try (the CRC-32 may still pass: then it is counted in `ip.rx_crc9_mismatch`, a sign our CRC-9 disagrees with
   the sender's) and dropped in a selective retry (its serial number can't be trusted).
+- A modem that clears the CRC-9 bits (`hal_dmr_modem_t.clears_crc9`) flags a block that failed its FEC instead,
+  but it flags good blocks too. A flagged block is placed by its serial number, never over a good one, and stays until
+  the next one for its place. The CRC-32 decides once every place is filled. A selective ACK asks for the missing blocks
+  and the flagged ones. The third time the CRC-32 fails, a NACK: a block taken for good may be the bad one.
+  A retry that brought no block doesn't count. A retry's block with a serial number outside the packet is noise and is
+  ignored.
 - The CRC-32 decides once every block has a place. A failure with blocks bad or missing: a selective ACK with their
-  flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP and N(S)).
-  Every block good and the CRC-32 wrong: a NACK (class 1 type 1, `ip.rx_nacks_sent`). Blocks that stop coming before
-  the header's count (lost bursts): the selective ACK 300 ms after the last one.
+  flags 0 (`ip.rx_sacks_sent`); the blocks stay held for the retry (F clear, same source, destination, SAP, N(S) and pad
+  octets). With no good block held, that retry is received as a first try. A privacy header (13) from an earlier try is
+  kept, so the one in a retry can be lost or bad. Every block good and the CRC-32 wrong: a NACK (class 1 type 1,
+  `ip.rx_nacks_sent`). Blocks that stop coming before the header's count (lost bursts): the selective ACK 300 ms after
+  the last one.
+- A block at another rate than the packet's good blocks is noise read as a block (common right after a transmission
+  ends) and is ignored: it doesn't end the packet. A transmission with such blocks and no good one at the held rate: a
+  NACK and the held blocks are dropped (one of them was noise, or this is another packet with the same N(S)). A packet
+  too long for us at its rate is dropped without an answer.
 - A selective retry for a packet we don't hold (another packet came between): a NACK, so the sender sends it whole.
 - The packet again with the N(S) and the data (a 16-bit fold of its CRC-32) we ACKed last from that radio, within
   20 s of the last copy: ACKed, not passed on (`ip.rx_duplicates`). The standard keys on N(S) alone; BrandMeister
@@ -665,7 +681,7 @@ gateway's one-packet mailbox (#154): a host that sent a second datagram while th
 | Property | Value |
 |---|---|
 | Producers | the IP gateway (the host link task), zone sharing (any task); `airqPut`, `airqPutBatch` (all or none) |
-| Buffer | a static byte ring of `CONFIG_DMR_AIR_QUEUE_BYTES` octets (default 2048); no allocation |
+| Buffer | a static byte ring of `DMR_AIR_QUEUE_BYTES` octets (default 2048); no allocation |
 | Record | a 36-octet header, then the packet, rounded up to 4 octets. Each packet takes its own length, not a fixed slot |
 | Count | no limit but the bytes: a put is refused only when the packet doesn't fit |
 | Layout | a record never wraps. When the end of the buffer has no room, the end is left unused and the record goes at the start, so the data service reads the oldest in place while others are added |
@@ -678,7 +694,10 @@ gateway's one-packet mailbox (#154): a host that sent a second datagram while th
 datagrams. The RAM is the buffer only: raw (SAP 10) packets are built in the data service's burst list (12.8). Measured on one
 board's build: RAM use rose from 101,664 to 108,056 bytes of 131,068 with the queue, zone sharing and its screens,
 which leaves about 22 KB. A packet may come in two pieces (`airqItem_t.tail`), copied into the queue one after the
-other, so a zone share fragment needs no buffer of its own before the queue; boards with less headroom set a smaller `CONFIG_DMR_AIR_QUEUE_BYTES` (at least 2 x (36 + 612)).
+other, so a zone share fragment needs no buffer of its own before the queue; boards with less headroom set a smaller `DMR_AIR_QUEUE_BYTES` (at least 2 x (36 + 612)).
+
+Raw SAP 10 packets are sent with R_HEAD (DPF 14), as TS 102 361-3 V1.3.1 clause 6.2.1 requires. The older
+U_HEAD with SAP 10 form is still accepted on receive so radios running older RadioFoundry firmware interoperate.
 
 #### 12.6.2 Chaining
 
@@ -688,7 +707,7 @@ ETSI DMR doesn't need a gap between data packets: each has its own data header, 
   the same destination and call type, with the same IP addresses and TTL (`dmrDataServiceSendIPChain`; the
   gateway's off-net packets carry their own, 11.1). Anything else stops the chain, so the order stays.
 - The service takes the first as usual. If it goes unconfirmed, the service adds the following ones that also go
-  unconfirmed, up to 8 packets and the 64-burst list ([gotchas.md](gotchas.md) 5.5). What doesn't fit goes in the
+  unconfirmed, up to 8 packets and the 64-burst list ([gotchas](gotchas/05-data-bursts.md) 5.5). What doesn't fit goes in the
   next transmission. The list is counted with each packet's own header: a full IPv4 header (SAP 4) takes more blocks
   than a compressed one.
 - Confirmed packets are never chained: a confirmed first goes alone, and a confirmed packet after it ends the chain
@@ -703,13 +722,13 @@ ETSI DMR doesn't need a gap between data packets: each has its own data header, 
   chain, so a scanning or sleeping receiver that trusts the count stays for the whole transmission
   (`dmrDataBuildPreambles`).
 - One transmission, one result: every packet in it ends sent or failed together.
-- A transmission stays within the stack's TX deadline ([gotchas.md](gotchas.md) 3.9), which grows with the list.
+- A transmission stays within the stack's TX deadline ([gotchas](gotchas/03-tx-rx-pa.md) 3.9), which grows with the list.
 - Receive needs nothing new: a data header resets the receiver, also right after the previous packet's last block
   (`dmrDataRxBurst`).
 
 #### 12.6.3 The guard
 
-Between separate transmissions the service waits `CONFIG_DMR_DATA_TX_GUARD_MS` (default 250 ms) after our own
+Between separate transmissions the service waits `DMR_DATA_TX_GUARD_MS` (default 250 ms) after our own
 transmission ended before it starts another that isn't a reply. Replies (ETSI responses, CSBK answers) are not held:
 the sender waits for them. The end is stamped at the first tick after the stack reports it, never before the real end.
 Lists held back are counted (`data.tx_guarded`).
@@ -717,7 +736,7 @@ Lists held back are counted (`data.tx_guarded`).
 The guard is a workaround. On the SDR bench, #154 found receivers lost the second of two packets sent as separate
 transmissions with no gap, with `data.rx_blocks_stale` on the receiver: it never saw the second transmission's
 preamble CSBKs or header. The cause is not known. Candidates: our own re-key (the transmitter's ramp), or the
-receiving modem's end-of-call state (200-400 ms, [gotchas.md](gotchas.md) 3.6). 250 ms was enough in every trial.
+receiving modem's end-of-call state (200-400 ms, [gotchas](gotchas/03-tx-rx-pa.md) 3.6). 250 ms was enough in every trial.
 Chaining avoids the re-key for packets that can share a transmission.
 
 For finding the cause, the debug link's DMR_DATA op 11 TX_SPACING sets the guard and turns chaining off in RAM
@@ -775,7 +794,7 @@ The longest IP datagram we send in one transmission. It is not below the USB lin
   from other radios. A longer packet ends in a receive error (`data.rx_crc_errors`) and nothing is delivered. The
   gateway passes the host what fits its link (586 octets of IPv4); a longer packet, from a radio that sends more than
   we do, is dropped and counted (`net.up_too_big`).
-- Keyed time: the stack's TX deadline grows with the list (10 s + 60 ms a burst, [gotchas.md](gotchas.md) 3.9), so a
+- Keyed time: the stack's TX deadline grows with the list (10 s + 60 ms a burst, [gotchas](gotchas/03-tx-rx-pa.md) 3.9), so a
   64-burst list has about 13.8 s. The guard (12.6.3) is per transmission and doesn't change.
 - RAM: one list of 64 bursts (27 octets each, 1,728) in the data service. The air queue builds raw packets in it
   (`dmrDataServiceSendShortData`) instead of a list of its own; the hotspot keeps its own list (it runs in the host

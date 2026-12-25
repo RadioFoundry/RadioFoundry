@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 """tools/iddb_write.py's encoders against tools/iddb_read.py, no radio: the synthetic database test_iddb.py writes,
-in format N and format C, read back record for record from the blocks alone, and the backup file round trip. These
+in format N and format C, read back record for record from the blocks alone. These
 run anywhere, and tools/ci.sh runs them. The radio's own lookup of both is in tests/host/iddbLookupClientTest.py."""
 import os
 import sys
@@ -80,14 +80,3 @@ def test_clean_and_prepare():
     assert iddb_write.clean("José  O'Neil, Jr.") == "Jose O Neil Jr."
     got = iddb_write.prepare([(5, "b"), (3, "a"), (5, "dup"), (0, "zero"), (1 << 24, "big")], 48)
     assert got == [(3, "a"), (5, "b")]
-
-
-def test_backup_file(tmp_path):
-    blocks = iddb_write.encode_c(iddb_write.synthetic_records())
-
-    class Link:
-        def read_block(self, a):
-            return blocks[a]
-    path = tmp_path / "iddb.bak"
-    assert iddb_write.save(Link(), blocks, path) == blocks
-    assert iddb_write.load(path) == blocks

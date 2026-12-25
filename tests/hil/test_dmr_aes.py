@@ -34,17 +34,14 @@ TRAFFIC_SLOT = 0x1CFF   # the traffic key family's last entry (docs/spec/channel
 
 
 def _dmr_channel(radio, freq):
-    """The simplex DMR channel on freq (MHz), selected: (position, zone size, channel number, channel view)"""
-    pos = radio.find_channel(round(freq * 1e6), "dmr", simplex=True)
-    size = as_int(radio.core().get("zone_size")) or 0
-    if size < 2:
-        skip("state", "the zone has one channel: the test steps off the channel to reload it")
-    c = as_int(radio.core().get("channel_number"))
-    if not c:
-        skip("state", f"the channel on {freq:.5f} MHz has no codeplug number: the AES tag needs one")
-    return pos, size, c, radio.view(["channel"])
+    """The HIL zone's DMR channel on freq (MHz), selected: (position, zone size, channel number, channel view). The
+    test steps off it to the zone's other channel to reload it (marker hil_channels("dmr", "watch"))."""
+    pos = radio.hil_channel("dmr")
+    return pos, as_int(radio.core().get("zone_size")), as_int(radio.core().get("channel_number")), \
+        radio.view(["channel"])
 
 
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("dmr_aes")
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write
@@ -100,6 +97,7 @@ def test_aes_missing_key_refuses_ptt(radio, pytestconfig):
         select()
 
 
+@pytest.mark.hil_channels("dmr", "watch")
 @pytest.mark.feature("dmr_aes")
 @pytest.mark.radio_tx
 @pytest.mark.codeplug_write

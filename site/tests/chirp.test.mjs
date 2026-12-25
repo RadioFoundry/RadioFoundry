@@ -6,7 +6,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { empty } from "../static/js/codeplug/model.js";
+import { decode, empty, encode, newChannel } from "../static/js/codeplug/model.js";
+import { parse } from "../static/js/codeplug/csv.js";
 import { importChirp, exportChirp, isChirp, ChirpError } from "../static/js/codeplug/chirp.js";
 import { importChirpImg, isChirpImg } from "../static/js/codeplug/chirp_img.js";
 
@@ -44,6 +45,46 @@ test("import maps frequencies, offsets, tones, bandwidth and skips, and counts w
 	assert.deepEqual([e.txTone, e.rxTone], ["D047N", "D047I"]);
 	assert.deepEqual([f.txTone, f.rxTone], ["100.0", "D023N"]);
 	assert.deepEqual(m.zones.map((z) => [z.name, z.channels.length]), [["Local", 6]]);
+});
+
+test("air band AM imports as receive only and survives a codeplug round trip", () => {
+	const m = empty();
+	const { counts, notes } = importChirp(m, `${HEAD}
+0,Tower,123.450000,,0,,88.5,88.5,023,NN,023,Tone->Tone,AM,25,S
+1,Ground,121.700000,split,446.1,Tone,100.0,88.5,023,NN,023,Tone->Tone,am,25,
+`, "Airport");
+	assert.deepEqual(counts, { channels: 2, zones: 1 });
+	assert.deepEqual(notes, []);
+	for (const model of [m, decode(encode(m))]) {
+		assert.deepEqual(model.zones[0].channels.map((c) => c.name), ["Tower", "Ground"]);
+		assert.deepEqual(model.channels.map((c) => [c.mode, c.rxHz, c.txHz, c.rxOnly, c.allSkip, c.txTone]), [
+			["fm", 123450000, 123450000, true, true, ""],
+			["fm", 121700000, 121700000, true, false, ""],
+		]);
+	}
+});
+
+test("AM uses the air band limits and other unsupported modes still count as skipped", () => {
+	const m = empty();
+	const rows = ["107.99999", "108", "136.99999", "137", "225"].map((f, i) =>
+		`${i},Test${i},${f},off,0,,88.5,88.5,023,NN,023,Tone->Tone,AM,25,`);
+	rows.push("5,Digital,125.1,,0,,88.5,88.5,023,NN,023,Tone->Tone,DV,5,");
+	rows.push("6,Local,146.5,,0,,88.5,88.5,023,NN,023,Tone->Tone,NFM,5,");
+	const { notes } = importChirp(m, `${HEAD}\n${rows.join("\n")}\n`);
+	assert.deepEqual(notes, [{ code: "mode", n: 4 }]);
+	assert.deepEqual(m.channels.map((c) => [c.rxHz, c.rxOnly]), [[108000000, true], [136999990, true], [146500000, false]]);
+});
+
+test("CHIRP exports existing air band memories as AM with duplex off and no offset", () => {
+	const m = empty();
+	m.channels.push(newChannel({ number: 1, name: "Tower", rxHz: 123450000, txHz: 446100000, txTone: "100.0" }));
+	const { text, notes } = exportChirp(m);
+	assert.deepEqual(notes, []);
+	const [head, row] = parse(text);
+	assert.deepEqual(["Mode", "Duplex", "Offset", "Tone"].map((k) => row[head.indexOf(k)]), ["AM", "off", "0.000000", ""]);
+	const back = empty();
+	importChirp(back, text);
+	assert.deepEqual(back.channels.map((c) => [c.name, c.rxHz, c.txHz, c.rxOnly]), [["Tower", 123450000, 123450000, true]]);
 });
 
 test("import replaces the channels and zones, and splits zones at 80 channels", () => {

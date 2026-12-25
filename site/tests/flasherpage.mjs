@@ -68,11 +68,12 @@ const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const STRINGS = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
 const DATA = {
 	"radios.json": () => readFileSync(join(DIR, "radios.json"), "utf8"),
-	// the fixture has the features alone; the site's file also lists their groups in order
+	// the fixture has no groups; the site's file also lists their groups in order
 	"features.json": () => {
 		const f = JSON.parse(readFileSync(join(DIR, "features.json"), "utf8"));
-		return JSON.stringify({ groups: [...new Set(f.features.map((x) => x.group))], reported: [], ...f });
+		return JSON.stringify({ groups: [...new Set(f.features.map((x) => x.group))], ...f });
 	},
+	"c7000-stub.json": () => readFileSync(join(DIR, "c7000-stub.json"), "utf8"),
 	"variants.json": () => readFileSync(join(DIR, "variants.json"), "utf8"),
 	"flash-boards.json": () => readFileSync(join(DIR, "flash-boards.json"), "utf8"),
 	"releases.json": () => JSON.stringify({ releases: [] }),
@@ -83,14 +84,24 @@ export const fixture = (name) => JSON.parse(DATA[name]());
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let loads = 0;
 
+// a page left open doesn't keep the test process running (the practice radio's screen is redrawn for as long as it shows)
+const pageInterval = globalThis.setInterval;
+globalThis.setInterval = (...args) => pageInterval(...args).unref();
+
 // A serial port as Web Serial gives it, its radio's answer(bytes) giving what comes back on it; without a radio,
-// opening it fails
+// opening it fails. listen(f), if it has one: f(bytes) for what it sends later;
+// usb: the port's USB IDs, a programming cable's
 function grantedPort(radio, count) {
-	const port = { getInfo: () => ({ ...RFOUNDRY_USB }), readable: null, writable: null, async close() { port.readable = port.writable = null; } };
+	const port = { getInfo: () => ({ ...(radio?.usb || RFOUNDRY_USB) }), readable: null, writable: null, async close() {
+		if (port.readable?.locked || port.writable?.locked) throw new TypeError("The port's streams are in use.");	// as a browser does
+		port.readable = port.writable = null;
+	} };
 	port.open = count("port.open", async () => {
 		if (!radio) throw new Error("a real port was opened");
+		if (port.readable) throw Object.assign(new Error("The port is already open."), { name: "InvalidStateError" });
 		let ctl;
 		port.readable = new ReadableStream({ start(c) { ctl = c; } });
+		radio.listen?.((b) => ctl.enqueue(b));
 		port.writable = new WritableStream({ write(chunk) { const r = radio.answer(new Uint8Array(chunk)); if (r.length) ctl.enqueue(r); } });
 	});
 	return port;
@@ -98,8 +109,10 @@ function grantedPort(radio, count) {
 
 // The page at address hash. Returns the page's root and helpers; calls lists every serial and USB call the page made
 // (the APIs stand for a browser where a RadioFoundry radio's port was granted to the site before: radio answers on it,
-// as fake.js FakeVersionRadio does)
-export async function openPage(hash, { radio = null } = {}) {
+// as fake.js FakeVersionRadio does). service(url, init): the build service's answer (JSON) to a request, or undefined to
+// refuse it; search: the page address's query (a version link); radios(data): radios.json as the page gets it, made
+// from the fixture's (board data no board has yet)
+export async function openPage(hash, { radio = null, service = null, search = "", radios = null } = {}) {
 	const calls = [];
 	const count = (name, ret) => (...args) => { calls.push(name); return ret(...args); };
 	const port = grantedPort(radio, count);
@@ -114,18 +127,21 @@ export async function openPage(hash, { radio = null } = {}) {
 	const win = {
 		history: { replaceState() {}, pushState() {}, go() { setTimeout(() => (listeners.popstate || []).forEach((f) => f({ state: null })), 0); } },
 		addEventListener: (ev, f) => (listeners[ev] ||= []).push(f),
+		removeEventListener: (ev, f) => { listeners[ev] = (listeners[ev] || []).filter((x) => x !== f); },
 	};
 	Object.assign(globalThis, {
 		window: win, Node: El, addEventListener() {}, removeEventListener() {},
 		document: { body, head: new El("head"), documentElement: { lang: "en" }, addEventListener() {}, removeEventListener() {}, createElement: (t) => new El(t), createElementNS: (ns, t) => new El(t),
 			querySelector: () => null, getElementById: (id) => (id === "flasher" ? root : id === "i18n" ? { textContent: STRINGS } : null) },
-		location: { hash, search: "", pathname: "/flash/", href: `https://example.org/flash/${hash}`, reload() {} },
+		location: { hash, search, pathname: "/flash/", href: `https://example.org/flash/${search}${hash}`, reload() { calls.push("reload"); } },
 		localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
 		// the site's data; anything else (the build service) is only counted, with what was sent, and refused
 		fetch: async (url, init = {}) => {
 			const name = String(url).replace(/^.*data\//, "");
-			if (DATA[name]) return { ok: true, json: async () => JSON.parse(DATA[name]()) };
+			if (DATA[name]) return { ok: true, json: async () => (name === "radios.json" && radios ? radios : (x) => x)(JSON.parse(DATA[name]())) };
 			calls.push(`fetch ${init.method || "GET"} ${url}${init.body ? ` ${init.body}` : ""}`);
+			const answer = service?.(String(url), init);
+			if (answer !== undefined) return { ok: true, json: async () => answer, arrayBuffer: async () => new ArrayBuffer(answer.size || 0) };
 			return { ok: false, status: 503, json: async () => ({ detail: "not in the tests" }), text: async () => "" };
 		},
 	});

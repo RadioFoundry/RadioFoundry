@@ -174,7 +174,7 @@ export const t3System = {
 		empty: () => ({ key: "", psn: 0 }),
 	},
 	// the records of the type's own family (keys 0x0800 and 0x0900 + n: the poll setting and the supplementary data),
-	// kept as stored and removed with the system
+	// kept as stored, written at the system's number wherever it goes, and removed with the system
 	ownedKeys: (n) => [0x0800 + n, 0x0900 + n],
 	validate(s, f, chans, problem) {
 		if (!(Number.isInteger(f.net) && f.net >= 0 && f.net <= netMax(f.model))) problem.err("net", "t3_net_range", { max: netMax(f.model) });

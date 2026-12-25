@@ -47,6 +47,8 @@ void d578uv_backlight(uint8_t percent);
 // The RF bus lines and every enable on it deselected, and every RF chip off, before anything else uses the bus
 // (board_init: the backlight is set before the radio starts)
 void d578uv_bus_init(void);
+// The backlight's chip, before the first level: after d578uv_bus_init, once
+void d578uv_aux_init(void);
 
 // --- Radio (radio_d578uv.c) ---
 // board_rf_safe's part: PE6 low, the PA DAC at 0. Plain register writes only
@@ -55,6 +57,7 @@ void d578uv_rf_safe(void);
 bool d578uv_chip_reg(uint8_t chip, uint8_t page, uint8_t reg, uint32_t *val, bool write);
 int d578uv_chip_reg_bytes(uint8_t chip, uint8_t page, uint8_t reg, const uint8_t *data, uint8_t n, uint8_t *out,
 			  uint8_t cap);
+void d578uv_audio_off(void);		// the speaker amplifier muted and the audio gates shut, before the rail
 void d578uv_outputs_off(void);		// the shift register all off, for the standby (power_d578uv.c)
 bool d578uv_fan_on(void);		// the fan runs (chip 0's GPIO bit 1: transmitting or the PA hot)
 extern const hal_temp_t d578uv_temp;
@@ -79,7 +82,7 @@ uint32_t d578uv_rxtap_time_us(void);
 void d578uv_rxtap_stop(void);
 #endif
 #if CONFIG_AIR
-// P25 and NXDN receive: the air tap on PC0 (rxtap_d578uv.c), polled by the modem task (modem_d578uv.c)
+// P25, NXDN and YSF receive: the air tap on PC0 (rxtap_d578uv.c), polled by the modem task (modem_d578uv.c)
 extern const hal_baseband_t d578uv_baseband;
 void d578uv_air_init(void);
 uint16_t d578uv_air_spk_pull(int16_t *s, uint16_t n, void *ctx);
@@ -89,7 +92,8 @@ bool d578uv_digital(void);		// the board is in its digital mode (radio_d578uv.c)
 // The modem task's lock (recursive), held around each of its polls
 void d578uv_modem_lock(void);
 void d578uv_modem_unlock(void);
-// The radio keyed for P25 or NXDN transmit: tx() on a digital channel while an air session is open (radio_d578uv.c)
+// The radio keyed for P25, NXDN or YSF transmit: tx() on a digital channel while an air session is open
+// (radio_d578uv.c)
 bool d578uv_air_keyed(void);
 #endif
 #if CONFIG_APRS
@@ -120,6 +124,10 @@ void d578uv_rx_raw(uint16_t *rssi, uint16_t *noise, bool *signal);
 #ifndef D578UV_RF_WX
 #define D578UV_RF_WX		0
 #endif
+// The radio's processor is the AT32F43x (the d578uva board.mk), whatever RF drivers are built
+#ifndef D578UV_AT32
+#define D578UV_AT32		0
+#endif
 #if D578UV_RF_WX
 #define D578UV_CHIP_NONE	0u	// nothing answered
 #define D578UV_CHIP_QA		1u
@@ -131,6 +139,11 @@ uint8_t d578uv_chip_kind(uint8_t chip);	// chip 0..3, as the probe found it (D57
 void d578uv_mic_led(uint8_t which, bool on);
 void d578uv_status_led(uint8_t which, bool on);	// the face's status LED (radio_d578uv.c)
 void d578uv_side_b_state(bool *busy, bool *audio);
+// The model's name as the update mode gives it ("" when none was found) and a side's first IF (radio_d578uv.c), for the
+// diagnostics and the support info; the line both show: "578UV2A IF 49.95/46.35"
+const char *d578uv_model_name(void);
+uint32_t d578uv_if_hz(uint8_t side);
+void d578uv_model_line(char *buf, uint8_t len);
 // Diagnostics page lines (diag_d578uv.c)
 bool d578uv_diag_line(uint8_t i, char *buf, uint8_t len);
 // The band split: the UHF path from here up
@@ -171,41 +184,26 @@ bool d578uv_a_wx(void);		// side A's transceiver is a WX4818N (radio_d578uv.c)
 #define D578UV_NAND_IDDB_FIRST		1792u
 #define D578UV_NAND_IDDB_BLOCKS		224u
 #define D578UV_NAND_IDDB_LOGICAL	192u	// logical blocks: 24 MB
+// The FOTA image's range (CONFIG_FOTA), in 7.75 MB the radio's own data doesn't use at 0x00820000 (blocks 65-126; "Initialize
+// radio" doesn't reach it): 48 logical blocks hold the largest application below the FOTA area (board.mk, 2896 KB)
+// and the running one's copy, with 12 spares
+#define D578UV_NAND_FOTA_FIRST		65u
+#define D578UV_NAND_FOTA_BLOCKS		60u
+#define D578UV_NAND_FOTA_LOGICAL	48u
+// Probe the chip and hand drivers/flash/nand_store its ranges. The reads, the lock and the core's storage
+// (board.flash = nand_store_flash, mounted by core/app after the boot splash) are the shared driver's
+#include "flash/nand_store/nand_store.h"
 bool d578uv_nand_init(void);
-bool d578uv_nand_ready(void);
-uint16_t d578uv_nand_id(void);		// manufacturer << 8 | device, 0 if nothing answered
-bool d578uv_nand_read(uint32_t addr, void *buf, uint32_t len);
-// The same with a page whose ECC failed passed on (spi_nand_read_any): the factory calibration's first page reads so
-bool d578uv_nand_read_any(uint32_t addr, void *buf, uint32_t len, uint32_t *ecc_failed);
-// The NAND's mutex (recursive): taken by every function here, and by the storage around each whole operation
-void d578uv_nand_lock(void);
-void d578uv_nand_unlock(void);
-#if CONFIG_NAND_STORAGE
-#include "flash/nand_sectors/nand_sectors.h"
-#include "hal_flash.h"
-extern const nand_dev_t d578uv_nand_dev;	// the sectors' range
-extern const nand_dev_t d578uv_nand_iddb_dev;	// the ID database's range (drivers/flash/nand_blocks)
-extern hal_flash_t d578uv_flash;		// flash_d578uv.c
-bool d578uv_flash_init(void);
-#include "flash/nand_blocks/nand_blocks.h"
-void d578uv_flash_ext_stats(nand_blocks_stats_t *st);	// the ID database's range
-#endif
 
-// --- Bluetooth PTT and keys (bt_d578uv.c), with CONFIG_BT_PTT. Input task ---
-#if CONFIG_BT_PTT
+// --- Bluetooth (bt_d578uv.c, drivers/bluetooth), with CONFIG_BT. Input task ---
+#if CONFIG_BT
+#include "bluetooth/bt_dev.h"
 void d578uv_bt_init(void);
-uint32_t d578uv_bt_scan(void);		// key bits from the module, the probe while nothing has answered
-void d578uv_bt_stats(hal_bt_stats_t *st);
+uint32_t d578uv_bt_scan(void);		// key bits from the module's linked devices
+int8_t d578uv_mic_key_bit(uint8_t code);	// a speaker microphone's key code as a key bit, -1 none
 bool d578uv_bt_supply(bool on);		// shift register bit 0x02, the module's supply, only while d578uv_bt_quiet
 bool d578uv_bt_quiet(void);		// no audio path live (radio_d578uv.c)
-int8_t d578uv_bt_detents(void);		// the hand mic's channel knob steps (input_d578uv.c encoder)
-void d578uv_bt_enable(bool on);		// the user's Bluetooth setting (hal_input_t.bt_enable)
-// The diagnostics line: the module's state (bt_at_session.h), versions, the APRS board's frames, supply restarts
-typedef struct {
-	const char *state, *module, *board;
-	uint32_t aprs, aprs_bad, restarts;
-} d578uv_bt_diag_t;
-void d578uv_bt_diag(d578uv_bt_diag_t *d);
+uint8_t d578uv_bt_radio_audio(void);	// what the radio's audio does (bt_cmdset.h BT_RADIO_*; radio_d578uv.c)
 #endif
 
 // --- GPS (gps_d578uv.c) ---
@@ -218,6 +216,7 @@ void d578uv_gps_power(bool on);
 // --- DMR baseband (modem_d578uv.c) ---
 // Start the modem task, which boots the SCT3258 with RadioFoundry's boot block (sct3258_boot.c)
 void d578uv_modem_init(void);
+void d578uv_modem_off(void);		// the baseband's supply off, for the standby (power_d578uv.c)
 void d578uv_modem_mic_gain(int8_t db);			// hal_radio_t.mic_gain's digital half
 bool d578uv_modem_booting(void);		// board_t.boot_busy
 uint8_t d578uv_modem_boot_result(void);		// sct_boot_result_t
