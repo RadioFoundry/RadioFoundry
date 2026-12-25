@@ -4665,6 +4665,15 @@ static void test_chip_answers(void)
 	sct_dmr_get_stats(&st);
 	CHECK(st.chip_restarts == restarts && nsent == 0);
 
+	// Also when no poll has run for seconds before the start, as at the first one after the boot
+	CHECK(m->start(&cfg, on_event, NULL));
+	nsent = 0;
+	t += 5000;
+	chip_packet(ready, sizeof(ready), SCT_TYPE_CONTROL, t);
+	sct_dmr_poll(t + 1);
+	sct_dmr_get_stats(&st);
+	CHECK(st.chip_restarts == restarts && nsent == 0);
+
 	// ACK 0x01 later: the chip restarted, the whole start goes again, at most once a second
 	t += 2000;
 	sct_dmr_poll(t);
