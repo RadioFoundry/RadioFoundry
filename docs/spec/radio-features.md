@@ -461,7 +461,9 @@ key scan, so the core sees PTT and keys as from any other key. Which radios have
 | A Bluetooth hand mic | its PTT press line until its release line, sent through the module's data tunnel |
 
 Any one held is PTT. A link that ends, or the module restarting, releases all three: a link lost mid-transmission
-doesn't hold the transmitter on, and the core's TX time-out still applies. A hand mic's knob steps and Monitor key
+doesn't hold the transmitter on, and the core's TX time-out still applies. A module reports a release once, so lost
+bytes may have held one: an error on the module's UART, or a payload that stops short, lets go of a held PTT button and
+of a hand mic's PTT and Monitor. A latched press stays on. A hand mic's knob steps and Monitor key
 are under **Keys** below. The parser also counts the links up (a connection line with an address adds one, a
 disconnection removes one, a restart clears them). A board whose module shares an audio line with a
 transmit path may power the module off for a transmission while no link is up, so the module starts clean after it.
