@@ -141,7 +141,7 @@ static st7735_t panel = {
 };
 
 static bool ready;
-static int16_t factory = -1;	// the factory panel byte (security register 3, 0x1D), -1: not read
+static int16_t factory = -1;	// the factory panel byte (security register 3, 0x1D), -1: not read or erased
 
 // ---- Backlight: TIM1 paces two one-word DMA writes to the backlight port's BSRR (backlight_uvf.h) ----
 // The update (DMA2 Stream5 channel 6) sets the pin, the CC1 match (DMA2 Stream1 channel 6) clears it: duty = CCR1 /
@@ -307,13 +307,10 @@ static void init(void)
 	bl_init();
 
 	factory = -1;
-	if (!stm32_spi_flash_read_security(3, 0x1D, &type, 1)) {
-		type = 0;
-	} else {
+	if (stm32_spi_flash_read_security(3, 0x1D, &type, 1) && type != 0xFF) {
 		factory = type;
-		if (type == 0xFF) {
-			type = 0;	// erased: says nothing, as an unread byte
-		}
+	} else {
+		type = 0;	// not read, or erased: says nothing
 	}
 	// hardware-dm1701.md 9.2: what each factory type means is the radio's (the DM-1701 runs its type 2 as type 3 in RGB
 	// order, the MD-UV380 keeps every type and is always RGB)
@@ -336,7 +333,7 @@ static void panel_info(hal_display_panel_t *p)
 {
 	p->factory = factory;
 	p->type = panel.type;
-	p->source = factory >= 0 && factory != 0xFF ? "factory" : "default";
+	p->source = factory >= 0 ? "factory" : "default";
 }
 
 const hal_display_t uvf_display = {
