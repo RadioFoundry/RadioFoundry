@@ -7,7 +7,8 @@
 import { openBundle, CODEPLUG_SPAN } from "./backup.js";
 import { startsWith } from "./bytes.js";
 import { classify } from "../codeplug/detect.js";
-import { CodeplugImage, TFTP_SIZE } from "../codeplug/image.js";
+import { extent } from "../codeplug/iddb.js";
+import { TFTP_SIZE } from "../codeplug/image.js";
 import { STOCK, RDT_MD380, RDT_UV380 } from "../codeplug/stock_tyt.js";
 import { DM32_STOCK } from "../codeplug/stock_baofeng.js";
 
@@ -26,7 +27,7 @@ export const FORMATS = [
 	{ id: "rfoundry-backup", name: "RadioFoundry backup bundle (.zip)", detect: (b) => startsWith(b, "PK\u0003\u0004") },
 	{ id: "tyt-stock", name: "Stock TYT-family codeplug: DM-1701, RT84, MD-UV380/390, MD-380 (SPI flash dump or memory image)", detect: (b) => b.length > 0x40000 && b.length !== RDT_UV380 && !!stockLayout(b) },
 	{ id: "dm32-stock", name: "Stock Baofeng DM-32UV codeplug (data flash read)", detect: (b) => b.length >= 0xC9000 && classify(b).layout === DM32_STOCK },
-	{ id: "openfw-image", name: "Codeplug image in the open-firmware layout (SPI flash dump)", detect: (b) => b.length === CODEPLUG_SPAN || b.length === 0x1000000 },
+	{ id: "openfw-image", name: "Codeplug image in the open-firmware layout (SPI flash dump)", detect: (b) => b.length === CODEPLUG_SPAN || b.length === 0x1000000 || (b.length > CODEPLUG_SPAN && (classify(b).layout === "openfw" || extent(b) === b.length)) },
 	{ id: "tyt-rdt", name: "TYT MD-380 CPS codeplug (.rdt)", detect: (b) => b.length === RDT_MD380 },
 	{ id: "tyt-uv380-rdt", name: "TYT MD-UV380 family CPS codeplug (.rdt)", detect: (b) => b.length === RDT_UV380 },
 	{ id: "tyt-raw", name: "TYT MD-380 codeplug memory image (256 KB)", detect: (b) => b.length === 262144 },
@@ -38,24 +39,13 @@ export const FORMATS = [
 export const CONVERTERS = [
 	{
 		id: "backup-to-image", from: "rfoundry-backup", to: "openfw-image", status: "ready",
-		name: "Codeplug image from a backup bundle (the open-firmware layout, 1.1 MB)",
-		async convert(bytes) {
-			const { meta, parts } = await openBundle(bytes);
-			const spi = parts.get("spi-flash");
-			// an HR_C7000 radio's backup taken on its stock firmware: its data flash holds the stock codeplug
-			const data = parts.get("c7000-data") || parts.get("c7000-data-start");
-			if (!spi && data && meta.firmware_now?.kind !== "rfoundry" && classify(data.data).layout === DM32_STOCK) {
-				return { name: `codeplug-${meta.radio.board}.bin`, data: await fromDm32(data.data) };
-			}
-			// a radio with a smaller memory chip gives a shorter read: enough when it covers the codeplug's regions
-			if (!spi || spi.data.length < TFTP_SIZE) throw fail("no_spi", "this backup has no SPI flash read covering the codeplug");
-			const name = `codeplug-${meta.radio.board}.bin`;
-			const { layout } = classify(spi.data);
-			// a backup taken right after RadioFoundry replaced the stock firmware still holds the stock codeplug
-			if (STOCK[layout]) return { name, data: await fromStock(spi.data, layout) };
-			if (layout === "unknown") throw fail("unknown_layout", "the codeplug in this backup is in a layout this page cannot read");
-			return { name, data: CodeplugImage.from(spi.data.subarray(0, CODEPLUG_SPAN)).bytes };
-		},
+		name: "Codeplug image from a backup bundle, without encryption keys (the open-firmware layout)",
+		convert: (bytes) => fromBackup(bytes),
+	},
+	{
+		id: "backup-to-image-keys", from: "rfoundry-backup", to: "openfw-image", status: "ready",
+		name: "Codeplug image from a backup bundle, with the codeplug's encryption keys, which anyone with the file can read (the open-firmware layout)",
+		convert: (bytes) => fromBackup(bytes, true),
 	},
 	{
 		id: "stock-to-rfoundry", from: "tyt-stock", to: "openfw-image", status: "ready",
@@ -134,6 +124,38 @@ export const CONVERTERS = [
 		},
 	},
 ];
+
+// The codeplug in a backup bundle. keys: with the codeplug's own keys, as the Codeplug Editor saves it (channel-modes.md
+// 8); the radio's own settings, which can hold privacy keys, never go in
+async function fromBackup(bytes, keys = false) {
+	const { meta, parts } = await openBundle(bytes);
+	const name = `codeplug-${meta.radio.board}.bin`;
+	const spi = parts.get("spi-flash");
+	const noKeys = keys ? "factory_no_keys" : null;	// a factory codeplug's aren't converted
+	// an HR_C7000 radio's backup taken before RadioFoundry was installed: its data flash holds the factory codeplug
+	const data = parts.get("c7000-data") || parts.get("c7000-data-start");
+	if (!spi && data && meta.firmware_now?.kind !== "rfoundry" && classify(data.data).layout === DM32_STOCK) {
+		return { name, data: await fromDm32(data.data), note: noKeys };
+	}
+	// a radio with a smaller memory chip gives a shorter read: enough when it covers the codeplug's regions
+	if (!spi || spi.data.length < TFTP_SIZE) throw fail("no_spi", "this backup has no SPI flash read covering the codeplug");
+	const { layout } = classify(spi.data);
+	// a backup taken right after RadioFoundry was installed still holds the factory codeplug
+	if (STOCK[layout]) return { name, data: await fromStock(spi.data, layout), note: noKeys };
+	// none at address 0, where a radio with its codeplug elsewhere can keep its own settings
+	const { decodeArea } = await import("../codeplug/kv.js");
+	if (layout === "blank" && !extent(spi.data) && !["valid", "newer"].includes(decodeArea(spi.data).state)) throw fail("no_codeplug", "this backup has no codeplug where this page looks for one");
+	if (layout === "unknown") throw fail("unknown_layout", "the codeplug in this backup is in a layout this page cannot read");
+	const { imageFrom, areaUnreadable, dropUnreadable, saveBytes } = await import("../editor/files.js");
+	const { clearUnused } = await import("../codeplug/unused.js");
+	const { withoutSecrets } = await import("../codeplug/channelmodes.js");
+	const image = imageFrom(spi.data);
+	withoutSecrets(image.bytes, keys);
+	const note = !keys && areaUnreadable(image.bytes) ? "area_left_out" : null;
+	if (note) dropUnreadable(image.bytes);
+	clearUnused(image.bytes);	// another firmware's keys can be left there
+	return { name: keys ? name.replace(/\.bin$/, "-keys.bin") : name, data: saveBytes(image).slice(), note };	// with its whole DMR ID database
+}
 
 async function codeplugModules() {
 	const { empty, encode, decode } = await import("../codeplug/model.js");

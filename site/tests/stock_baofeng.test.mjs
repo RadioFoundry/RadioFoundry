@@ -261,6 +261,8 @@ test("Tools page: a data flash read converts to a RadioFoundry codeplug image an
 		[{ file: "original-channels.bin", what: "c7000-data-start", addr: 0, data: b, complete: true }]);
 	const fromBackup = await convertersFor("rfoundry-backup")[0].convert(zipped);
 	assert.equal(fromBackup.name, "codeplug-dm32.bin");
+	assert.equal(fromBackup.note, null);
+	assert.equal((await convertersFor("rfoundry-backup").find((c) => c.id === "backup-to-image-keys").convert(zipped)).note, "factory_no_keys");
 	assert.equal(classify(fromBackup.data).layout, "openfw");
 });
 

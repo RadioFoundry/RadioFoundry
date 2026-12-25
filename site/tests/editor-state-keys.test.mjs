@@ -208,6 +208,44 @@ test("clearUnused keeps a DMR ID database of either format, custom data and ever
 	}
 });
 
+test("the Tools page's backup conversions: no keys, or only the codeplug's own", async () => {
+	const { convertersFor } = await import("../static/js/flasher/codeplug.js");
+	const [without, withKeys] = convertersFor("rfoundry-backup"), spi = radioFlash();
+	assert.deepEqual([without.id, withKeys.id], ["backup-to-image", "backup-to-image-keys"]);
+	spi.set(Buffer.from(KEYS.old, "hex"), 0x5400);	// another firmware's
+	const zip = await backup(spi);
+	assert.deepEqual(found((await without.convert(zip)).data), []);
+	const { data } = await withKeys.convert(zip);
+	assert.deepEqual(found(data, AREA), ["now"]);
+	assert.deepEqual([found(data, [0, AREA[0]]), found(data, [AREA[1], data.length])], [[], []]);
+	assert.notEqual((await withKeys.convert(zip)).name, (await without.convert(zip)).name);
+	spi[KV_ADDR + 8] ^= 1;	// an area that can't be read
+	const damaged = await backup(spi), left = await without.convert(damaged);
+	assert.deepEqual(found(left.data), []);
+	assert.deepEqual([left.note, (await withKeys.convert(damaged)).note], ["area_left_out", null]);
+	const settings = new Uint8Array(0x200000).fill(0xFF);	// systems alone, no channel
+	settings.set(withKey(KEYS.now).bytes.subarray(...AREA), AREA[0]);
+	assert.deepEqual(found((await withKeys.convert(await backup(settings))).data), ["now"]);
+	// a radio with its codeplug elsewhere can keep its own settings in the first megabyte
+	const other = new Uint8Array(0x200000).fill(0xFF);
+	other.set(Buffer.from(KEYS.ring, "hex"), 0x100400);
+	for (const c of [without, withKeys]) await assert.rejects(c.convert(await backup(other)), (e) => e.code === "no_codeplug");
+});
+
+test("the Tools page's backup conversions keep a DMR ID database whole", async () => {
+	const { convertersFor, detect } = await import("../static/js/flasher/codeplug.js");
+	const img = withKey(KEYS.now), users = Array.from({ length: 60000 }, (_, i) => ({ id: 1000001 + i, text: `N${(i * 7919) % 99991}CALL` }));
+	writeIddb(img, users, { format: "N" });
+	const end = extent(img.bytes), spi = new Uint8Array(0x300000).fill(0xFF);
+	assert.ok(end > 0x120000);
+	spi.set(img.bytes.subarray(0, end));
+	for (const c of convertersFor("rfoundry-backup")) {
+		const { name, data } = await c.convert(await backup(spi));
+		sameBytes(data.slice(0x20000), spi.slice(0x20000, end));
+		assert.equal(detect(data, name)?.id, "openfw-image", "the Tools page takes its own file");
+	}
+});
+
 pageTest("a codeplug whose key was removed in the editor: saved without a question, and without the key", async () => {
 	const p = await openEditor();
 	await p.open("dump.bin", radioFlash());
