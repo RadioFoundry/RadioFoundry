@@ -2761,7 +2761,8 @@ void sct_dmr_poll(uint32_t now_ms)
 		s.restart = false;
 		if (s.tx != TX_IDLE)
 			tx_reject();
-		if (start_engine(&c, s.cb, s.cb_ctx, true) && s.running && slot != 0)
+		// Also for a start that stands as a fault, as in sct_dmr_restarted: the next restart locks the slot
+		if (start_engine(&c, s.cb, s.cb_ctx, true) && slot != 0)
 			x_rx_lock_slot(slot);
 		s.start_retried = retried;
 	}
