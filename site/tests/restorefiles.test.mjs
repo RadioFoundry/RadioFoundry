@@ -299,14 +299,18 @@ test("RadioFoundry's own reading of the RF chips refuses a file for other chips,
 	}
 });
 
-test("the version read from the console refuses a file before the loader, whichever frame start the console takes", { timeout: 60000 }, async (t) => {
+test("the version read from the console refuses a file before the loader, whichever frame start it takes and through its log", { timeout: 60000 }, async (t) => {
+	const { limits } = await import("../static/js/flasher/stub.js");
+	const was = limits.drain;
+	limits.drain = 600;	// the log below never lets the line go quiet
 	const { fb, files } = sets[0][1];
 	const f = files[0], other = radio.variants.find((v) => !f.variants.includes(v.code)).code;
-	for (const faults of [{}, { consoleSpaceOnly: true }]) {
+	for (const { log, ...faults } of [{}, { consoleSpaceOnly: true }, { log: true }]) {
 		const sim = await c7000Simulation(fb.c7000, board, 7000, radio);
 		const r = new FakeC7000({ progmem: sim.progmem.slice(), speed: 400, romWindow: 50, bootTime: 50, ...fakeC7000Options(radio, fb),
 			usmart: radio.flash.stock_versions[0].slice(-3), variant: other, faults });
-		t.after(() => r.stop());
+		const chatter = log && setInterval(() => r.send(new TextEncoder().encode("a log line\r\n")), 110);
+		t.after(() => { limits.drain = was; clearInterval(chatter); r.stop(); });
 		r.powerOn();
 		await sleep(300);
 		const s = await restoreStep(fb, f, { c7: { stream: r.stream } });

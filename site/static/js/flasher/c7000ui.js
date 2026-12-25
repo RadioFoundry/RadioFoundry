@@ -755,6 +755,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			// through such a cable only fails later, with less to go on
 			const next = () => (bridged() ? noFirst() : stockRadio() || stuckMode() ? stockOrNothing() : powerCycle());
 			const trouble = cableTrouble(stub);
+			// a radio can print a steady log on the cable: no fault if its console answers
+			if (trouble?.code === "noise" && !bridged() && await consoleAnswers()) return await consoleFound();
 			if (trouble) return await cableFaulty(trouble, trouble.code === "noise" ? next : null);
 			return await next();
 		} catch (e) {
@@ -871,11 +873,13 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 		}
 		return null;
 	};
-	const stockOrNothing = async () => {
+	const consoleAnswers = async () => {
 		const Console = CONSOLES[flash().stock_console];
-		if (Console && await new Console(c.stream, { log: (l) => c.log.add(l) }).probe()) {
-			return routes.stockFound({ show, act, onLoaded: fromStock, onAgain: () => find(), onUpdateMode: toIap, wrongFile });
-		}
+		return !!Console && await new Console(c.stream, { log: (l) => c.log.add(l) }).probe();
+	};
+	const consoleFound = () => routes.stockFound({ show, act, onLoaded: fromStock, onAgain: () => find(), onUpdateMode: toIap, wrongFile });
+	const stockOrNothing = async () => {
+		if (await consoleAnswers()) return consoleFound();
 		// the loader's update mode answers a read-only probe: a radio whose application won't start stays in it
 		c.iapReady = false;
 		// a radio with two SoCs: the read is ended, and the main SoC's NAND pages read through its own application, so the
