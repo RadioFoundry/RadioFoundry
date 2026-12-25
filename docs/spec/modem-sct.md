@@ -329,10 +329,13 @@ the field access (section 8): while one waits, a TYPE 0x40 packet's `ACK_MESSAGE
   entry. Without the restart the rest of the call stayed silent, and a call kept on a slot the channel left played on
   after it ended.
 - CSBK, MBC header, MBC continuation and data header come with the CRC the chip already checked (an MBC continuation
-  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so the stack sees 12 bytes as from a burst-level modem. A PI header comes the same way (10 bytes,
-  mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt inverted
-  so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip drops
-  such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
+  as 12 octets with the CRC zeroed). The engine rebuilds the CRC-CCITT with its mask (none for an MBC continuation), so
+  the stack sees 12 bytes as from a burst-level modem. An MBC's CRC is in its last block (LB set) and covers every
+  continuation: a continuation before the last goes up as its 12 data octets, and the last block's CRC is rebuilt over
+  all of them. This assumes the chip passes a middle continuation as 12 data octets. A PI header comes the same way
+  (10 bytes, mask 0x6969). A frame with PROP bit 6 (or after NEW_EVENT 1) goes up with its CRC failed, the CRC rebuilt
+  inverted so the stack's own check fails too and the same octets give the same 12 bytes. Without byte 3 bit 5 the chip
+  drops such a frame with no report: a trunked control channel whose CSBKs all fail the standard CRC looked silent, so
   Accept invalid CRC had nothing to accept. Of the PROP bit 6 frames only a CSBK or MBC block goes up, and only while
   no call plays (on the frame's own slot, with a CACH); the engine drops the rest, as the chip did. A dropped frame
   still takes its NEW_EVENT 1, so the next frame keeps its own check. Framed with base station sync and no CACH, the empty slot

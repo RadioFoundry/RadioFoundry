@@ -222,6 +222,8 @@ static struct {
 	// The report log (sct_dmr_report_log): the field IDs the bench asked to see, SCT_DMR_LOG_ALL for every one
 	uint8_t log_id[SCT_DMR_LOG_IDS];
 
+	uint16_t mbc_crc[2];	// per slot: CRC register over an MBC's continuations before the last
+
 	sct_dmr_stats_t st;
 } s;
 
@@ -1071,13 +1073,23 @@ static void rx_frame(const uint8_t *f, uint8_t flen)
 		uint16_t mask = crc_mask(b.kind);
 
 		// An MBC continuation comes as 12 octets with the CRC zeroed, and its CRC has no mask: left as it came,
-		// every MBC failed the stack's check
+		// every MBC failed the stack's check. That CRC is the last block's (LB set) and covers every
+		// continuation: one before the last keeps its 12 octets, all data
+		uint16_t *run = &s.mbc_crc[b.ts == 2];
 		bool cont = b.kind == DMR_BURST_MBC_CONT && n == 12;
 
-		if ((mask != 0 && n == 10) || cont) {
+		if (b.kind == DMR_BURST_MBC_HEADER)
+			*run = 0;
+		if (cont && !(b.payload[0] & 0x80u)) {
+			*run = fec_crc_ccitt_run(*run, b.payload, 12);
+		} else if ((mask != 0 && n == 10) || cont) {
 			// The chip checked and stripped the CRC; rebuild it so the burst reads as from any other modem. A
 			// failed one is rebuilt inverted, so the stack's own check fails too (and the same octets repeat)
-			uint16_t crc = (uint16_t)(fec_crc_ccitt(b.payload, 10) ^ mask ^ (b.crc_ok ? 0u : 0xFFFFu));
+			uint16_t crc = (uint16_t)(~fec_crc_ccitt_run(cont ? *run : 0, b.payload, 10) ^ mask ^
+						  (b.crc_ok ? 0u : 0xFFFFu));
+
+			if (cont)
+				*run = 0;
 
 			b.payload[10] = (uint8_t)(crc >> 8);
 			b.payload[11] = (uint8_t)crc;

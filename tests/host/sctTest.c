@@ -2850,6 +2850,33 @@ static void test_dmr_rx_mbc_cont(void)
 	CHECK(ev_bursts[0].payload[10] == (crc >> 8) && ev_bursts[0].payload[11] == (crc & 0xFF));
 }
 
+// An MBC with two continuations (a FID 0x08 packet data grant): the first keeps all 12 octets, and the last's CRC
+// covers both continuations, as the stack checks it
+static void test_dmr_rx_mbc_two_cont(void)
+{
+	start();
+	uint8_t r[48] = { SCT_F_DMR_SLOT_FOUND, 0x02, SCT_F_DMR_CC, 0x02, SCT_F_NEW_EVENT, SCT_EV_DATA_SYNC,
+			  0x43, DMR_BURST_MBC_HEADER, 10, 0xB3, 0x08, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x03 };
+	chip_packet(r, 19, 0x30, 100);
+	uint8_t first[12] = { 0x33, 0x08, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x12, 0x34 };
+	uint8_t last[12] = { 0xB3, 0x08, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0, 0 };
+	uint8_t both[22];
+
+	r[6] = 0x43;
+	r[7] = DMR_BURST_MBC_CONT;
+	r[8] = 12;
+	memcpy(&r[9], first, 12);
+	chip_packet(r, 21, 0x30, 160);
+	memcpy(&r[9], last, 12);
+	chip_packet(r, 21, 0x30, 220);
+	CHECK(nev == 3 && ev_bursts[1].kind == DMR_BURST_MBC_CONT && ev_bursts[2].kind == DMR_BURST_MBC_CONT);
+	CHECK(!memcmp(ev_bursts[1].payload, first, 12));	// octets 10 and 11 are data here
+	memcpy(both, first, 12);
+	memcpy(both + 12, last, 10);
+	uint16_t crc = ref_crc(both, 22);
+	CHECK(ev_bursts[2].payload[10] == (crc >> 8) && ev_bursts[2].payload[11] == (crc & 0xFF));
+}
+
 static void test_dmr_rx(void)
 {
 	start();
@@ -6353,6 +6380,7 @@ int main(void)
 	test_dmr_tx_answer_on_air();
 	test_dmr_rx();
 	test_dmr_rx_mbc_cont();
+	test_dmr_rx_mbc_two_cont();
 	test_dmr_rx_bad_crc();
 	test_dmr_rx_bad_crc_slotted();
 	test_dmr_rx_slot_count();
