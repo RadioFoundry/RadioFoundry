@@ -545,6 +545,11 @@ void hal_crash_stack_probe(void)
 	probes++;
 }
 
+bool hal_crash_stack_guarded(void)
+{
+	return false;
+}
+
 // The stall test waits for good: after a few waits the fake leaves it, as the stall check's restart would
 static jmp_buf stall_jmp;
 static bool stall_escape;
@@ -604,7 +609,7 @@ static void test_debuglink(void)
 	memset(&store, 0, sizeof store);
 	crash_init();
 	view_text(text, sizeof text);
-	CHECK(strcmp(text, "crash.built=1\ncrash.valid=0\n") == 0);
+	CHECK(strcmp(text, "crash.built=1\ncrash.guard=0\ncrash.valid=0\n") == 0);
 
 	// A record: every field; the stack words only with CRASH_F_STACK
 	crash_record_t r = fault();
@@ -735,7 +740,7 @@ static void test_debuglink(void)
 	CHECK(crash_cmd(clear, 1, &st) == 1 && st == DL_ST_OK);
 	CHECK(crash_last() == NULL && !crash_valid(&store));
 	view_text(text, sizeof text);
-	CHECK(strcmp(text, "crash.built=1\ncrash.valid=0\n") == 0);
+	CHECK(strcmp(text, "crash.built=1\ncrash.guard=0\ncrash.valid=0\n") == 0);
 }
 
 // The fault trace line (crash_trace.c): exactly what tools/rfoundry_fault_trace.py's selftest decodes (its GOLDEN)

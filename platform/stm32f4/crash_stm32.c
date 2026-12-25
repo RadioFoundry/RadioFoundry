@@ -123,6 +123,11 @@ void hal_crash_stack_probe(void)
 	stack_guard_probe();
 }
 
+bool hal_crash_stack_guarded(void)
+{
+	return stack_guard_on();
+}
+
 void hal_crash_restart(void)
 {
 	board_rf_safe();

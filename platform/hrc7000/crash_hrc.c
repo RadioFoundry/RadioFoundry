@@ -48,6 +48,11 @@ void hal_crash_stack_probe(void)
 {
 }
 
+bool hal_crash_stack_guarded(void)
+{
+	return false;
+}
+
 void hal_crash_restart(void)
 {
 	hrc_restart();

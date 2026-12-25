@@ -12,6 +12,7 @@
 #ifndef CORTEXM_STACK_GUARD_H
 #define CORTEXM_STACK_GUARD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define SG_MPU_TYPE	(*(volatile uint32_t *)0xE000ED90u)
@@ -58,6 +59,12 @@ static inline void stack_guard_switch(const void *task_lowest)
 		SG_MPU_RASR = SG_RASR;
 		__asm__ volatile ("dsb\n\tisb" ::: "memory");
 	}
+}
+
+// The guards are on: the MPU is there and stack_guard_init turned it on
+static inline bool stack_guard_on(void)
+{
+	return (SG_MPU_CTRL & 1u) != 0;
 }
 
 // The debug link's stack test (hal_crash_stack_probe): a write at the running task's guard, where region 7 points
