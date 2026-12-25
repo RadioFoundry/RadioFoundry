@@ -1036,7 +1036,7 @@ async function reset() {
 // start
 
 function startView() {
-	// one banner: both APIs missing (Safari), or the one that is (Firefox: no WebUSB)
+	// what the browser lacks (both APIs in Safari, WebUSB in Firefox), and the kit that stands in for it
 	const usb = S.sim || usbSupported(), serial = S.sim || serialSupported();
 	const support = supportNotices({ usb, serial }).map(([key, level]) => notice(t(key), level));
 	const choice = (task, icon) => h("button", { class: "choice", type: "button", onclick: () => { S.task = task; S.step = 0; render(); } },
