@@ -144,6 +144,10 @@ test("Baofeng updater: a radio that restarted during the write is reported, neve
 	pausing(3, 500, 60)(s, fake);
 	await assert.rejects(loaderOn(s, { quiet: 100, runs: 2 }).write(img), (e) => e.block === 3 && e.tries === 1 && /Enter update mode again/.test(e.message));
 	assert.ok(fake.done && fake.blocks.length === 2);
+	// more runs after the restart, each unanswered at step 5: still one write that a block ended, not a cable fault
+	const more = bench({ restMs: 20 });
+	pausing(3, 500, 60)(more.s, more.fake);
+	await assert.rejects(loaderOn(more.s, { quiet: 100, runs: 4 }).write(img), (e) => e.block === 3 && e.tries === 1);
 });
 
 test("Baofeng updater: in a background tab, whose timers run once a second, each block still goes out at once", async (t) => {

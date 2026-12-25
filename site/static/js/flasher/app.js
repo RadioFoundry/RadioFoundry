@@ -1210,8 +1210,9 @@ function dropEdits() {
 }
 
 function updateView() {
-	// back from Edit Build without a change: the radio's own build, as before
-	if (S.editBuild && S.editSeen && S.planned?.key === selectionKey(S.selection)) {
+	// back from Edit Build without a change: the radio's own build, as before. Edit Build turned on the features the
+	// preset no longer includes (S.editFrom), so that selection is no change either
+	if (S.editBuild && S.editSeen && [S.planned?.key, S.editFrom?.key].includes(selectionKey(S.selection))) {
 		dropEdits();
 		render.stepper();
 	}
