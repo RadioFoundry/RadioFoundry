@@ -1030,6 +1030,43 @@ static void test_held_call(void)
 	hotspot_sfr_set_beacon(0, 2);
 }
 
+// A clear call's delay is that of a call in progress, however long the key-up takes and whatever of the hang is still
+// queued: a header copy behind one not sent yet isn't repeated, as it would delay all of the call
+static void test_clear_call_delay(void)
+{
+	for (int wait = 0; wait <= 2; wait += 2) {
+		sfr_on();
+		sim.start_wait = (uint8_t)wait;
+		for (int call = 0; call < 2; call++) {	// from idle, then in the hang
+			unsigned from = sim.air_count, v = 0;
+			uint32_t heard[12];
+
+			for (int h = 0; h < 3; h++) {
+				rx_lc(DMR_BURST_VOICE_LC_HEADER, call ? LC2 : LC1, 1, DMR_SYNC_TS1);
+				rx_then_wait();
+			}
+			for (int k = 0; k < 12; k++) {
+				heard[k] = sim.slot;
+				rx_voice((uint8_t)(k % 6), (uint8_t)(0x40 * call + 0x10 * (k / 6) + k), call ? LC2 : LC1, 1);
+				rx_then_wait();
+			}
+			rx_lc(DMR_BURST_TERMINATOR_LC, call ? LC2 : LC1, 1, DMR_SYNC_TS1);
+			slots(6);
+			CHECK(sim.tx_begins == 1);
+			CHECK(air_count_kind(DMR_BURST_VOICE_LC_HEADER, from) >= 2);
+			for (unsigned i = from; i < sim.air_count; i++) {
+				if (sim.air[i].kind == DMR_BURST_VOICE && v < 12) {
+					CHECK(sim.air[i].voice_index == v % 6 && sim.air[i].slot - heard[v] == 2);
+					v++;
+				}
+			}
+			CHECK(v == 12);
+		}
+		slots(100);
+	}
+	sim.start_wait = 0;
+}
+
 // The task late in the hang time, and the modem out of bursts: it ends the transmission. The repeater keys again for the
 // rest of the hang, and the next call is repeated
 static void test_late_in_the_hang(void)
@@ -1080,6 +1117,7 @@ int main(void)
 	test_vendor();
 	test_beacon();
 	test_held_call();
+	test_clear_call_delay();
 	test_late_in_the_hang();
 	printf("# " SUITE ": %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

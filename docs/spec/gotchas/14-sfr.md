@@ -70,7 +70,9 @@ HIL.
 those are placeholders, and a burst heard next queued behind them went out 210 ms after the inbound one instead of
 90 ms. Rule: a burst heard while placeholders wait takes the oldest one's place (`tx_fill`). A caller's header run is
 identical copies: the own-echo rule (same kind and payload within 250 ms) dropped 6 of the bench's 8 headers. Rule:
-in an open inbound call, voice headers and terminators are never echo-checked (the SFR glue never did).
+in an open inbound call, voice headers and terminators are never echo-checked (the SFR glue never did). A header copy
+heard while a header waits to go on air isn't repeated: the HR_C7000's first burst goes out 150 ms after the header, and
+with all three headers queued the whole call ran 150 ms behind the caller, not 90 (measured).
 
 **14.11 HR_C7000 SFR (on the SDR bench).** Four things, each lost the call or part of it:
 - Writing LAYER2_CONTROL to key up (0xC3, or 0xC4 for TX slots that follow the receiver) left the receiver without slot
@@ -138,7 +140,8 @@ as a late entry. Rule: a voice LC header with the privacy bit in its service opt
 the PI header, or at the first voice burst if no PI header was read, or 240 ms after the last header if neither came
 (`SFR_PI_HOLD_MS`). A repeater in its hang time stops sending for it. Three things follow:
 
-- The call goes out later than 90 ms, so a lost burst must keep its slot. Bursts waiting in the queue would close up,
+- The repeater keys 330 ms after the first of three headers, not 150, and the voice runs 210 ms behind the caller, not 90
+  (measured on an HR_C7000). It goes out later than 90 ms, so a lost burst must keep its slot. Bursts waiting in the queue would close up,
   and a receiver counts the superframe on and decrypts with the wrong part of the keystream. A lost burst leaves the
   queue shorter than before. With a longer queue the burst's number is wrong, and no slot is left empty for it.
 - Our copy is up to 210 ms old when the same voice can come again (silence, a keystream that restarts at each

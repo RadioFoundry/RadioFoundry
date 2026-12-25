@@ -388,6 +388,13 @@ sfrRxResult_t sfrEngineRfBurst(sfrEngine_t *e, const sfrBurst_t *b, uint8_t cc, 
 		e->rfPiHold = false;// the PI header, or the voice of a call that has none or whose PI header wasn't read
 	}
 
+	// Behind a header not sent yet (the key-up takes longer than 90 ms, or the hang's bursts go first), a copy would delay
+	// all of the call
+	if (header && !newCall && !holdStart && e->rfHdrWaits)
+	{
+		return SFR_RX_REPEATED;
+	}
+
 	if (!queuePush(e, b))
 	{
 		return SFR_RX_FULL;

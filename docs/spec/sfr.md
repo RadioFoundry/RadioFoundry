@@ -63,7 +63,8 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
     time, so the repeater is off in time for a call it holds; two with a second transmitter), one engine decision per outbound slot; a gap inside an
     inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays empty and is received, never an idle burst, which
     corrupts the inbound burst decoded next to it (gotchas 14.4, `sfr.tx_gaps`); a burst heard while such placeholders
-    wait in the modem takes the oldest one's slot (`tx_fill`), so it still goes out 90 ms later;
+    wait in the modem takes the oldest one's slot (`tx_fill`), so it still goes out 90 ms later; a copy of a voice
+    header still waiting to go on air isn't repeated, as it would delay the whole call (gotchas 14.10);
   - an encrypted call is held from its voice header until its PI header (gotchas 14.17): the repeater hears the PI
     header with its transmitter off, then sends one header, the PI header and the voice. Without a PI header the call
     starts at its first voice burst, or 240 ms after the last header. Such a call goes out later than 90 ms, and the

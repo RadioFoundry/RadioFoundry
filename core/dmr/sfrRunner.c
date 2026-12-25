@@ -473,6 +473,34 @@ static void rx_voice_fec(sfrRunner_t *r, const sfrBurst_t *s)
 	}
 }
 
+static bool is_header(uint8_t kind, uint8_t type)
+{
+	return (kind == SFR_BURST_DATA) && (type == DMR_TYPE_VOICE_LC_HEADER);
+}
+
+// A voice LC header taken for the outbound slot isn't on air yet: here or in the modem
+static bool header_waits(const sfrRunner_t *r)
+{
+	if (r->pending && is_header(r->pending_burst.kind, r->pending_burst.type)) {
+		return true;
+	}
+	for (uint8_t i = 0; (i < r->fifo_count) && (r->state == SFR_RUN_KEYED); i++) {	// stale once a transmission was refused
+		uint8_t idx = r->fifo[(r->fifo_head + i) % sizeof(r->fifo)];
+
+		if ((idx < SFR_RUNNER_ECHO_NUM) && is_header(r->sent[idx].kind, r->sent[idx].type)) {
+			return true;
+		}
+	}
+	for (uint8_t i = 0; i < r->eng.count; i++) {
+		const sfrBurst_t *q = &r->eng.queue[(r->eng.head + i) % SFR_QUEUE_SIZE];
+
+		if (is_header(q->kind, q->type)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 {
 	sfrBurst_t s;
@@ -519,6 +547,7 @@ static void rx_burst(sfrRunner_t *r, const dmr_burst_t *b, uint32_t now_ms)
 		}
 	}
 
+	r->eng.rfHdrWaits = header_waits(r);
 	sfrRxResult_t res = sfrEngineRfBurst(&r->eng, &s, cc, to_sfr_sync(b->sync), now_ms);
 
 	switch (res) {

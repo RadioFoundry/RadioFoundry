@@ -213,6 +213,7 @@ typedef struct
 	bool        rfPiHold;		// an encrypted call's voice header heard, its PI header not yet: nothing sent until then
 	bool        rfHeld;			// the call was held so
 	bool        rfClean;		// set by the glue: heard as well while the repeater sends (no rfPiHold)
+	bool        rfHdrWaits;		// set by the glue: a voice LC header taken before isn't on air yet
 	uint8_t     rfTail;			// bursts of the calls before it still in the queue: sent first
 	bool        noDataHold;		// set by the glue: data calls repeated as they're heard, 90 ms later (no rfHold)
 

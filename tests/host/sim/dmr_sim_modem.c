@@ -49,6 +49,7 @@ static bool tx_begin(dmr_timing_t t, int8_t ts, dmr_access_t a)
 	sim.listening = false;
 	sim.align_found = false;
 	sim.align_wait = 0;
+	sim.start_left = sim.start_wait;
 	sim.q_head = sim.q_count = 0;
 	// Repeater ticks label even slots TS1 and odd slots TS2; aligned TX must honor that clock.
 	sim.tx_parity = t == DMR_TIMING_ALIGNED && sim.repeater && (ts == 1 || ts == 2)
@@ -295,6 +296,10 @@ void sim_slot(void)
 		b.ts = ts;
 		b.crc_ok = true;
 		emit(DMR_EV_BURST_RX, ts, sim.slot, &b);
+	}
+	if (sim.tx_active && sim.start_left != 0) {
+		sim.start_left--;
+		return;
 	}
 	if (!sim.tx_active || (int8_t)(sim.slot & 1) != sim.tx_parity)
 		return;

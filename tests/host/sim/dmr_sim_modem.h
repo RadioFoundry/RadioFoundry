@@ -56,6 +56,7 @@ typedef struct {
 	// Behavior knobs
 	bool refuse_tx;		// tx_begin returns false
 	bool refuse_start;	// start returns false (a board whose modem is not in DMR mode)
+	uint8_t start_wait;	// slots a start takes before the first burst, on top of the wait for our slot
 	bool reject_next;	// send DMR_EV_TX_REJECTED at the next slot
 	bool repeater;		// on air: slot ticks with the slot number alternating (its CACH) and, while we don't
 				// transmit, its idle burst (BS sync, our CC) in every slot: a real repeater's bursts
@@ -90,6 +91,7 @@ typedef struct {
 	bool listening;		// tx_listen since the last tx_begin
 	int8_t tx_parity;	// which slot parity is ours (0 / 1), set at tx_begin
 	bool align_found;	// align_needs_repeater: the repeater's timing seen since tx_begin
+	uint8_t start_left;	// start_wait: slots left
 	unsigned align_wait;	// ... slots waited for it
 	unsigned align_rejects;	// ... starts refused for the lack of it
 	dmr_tx_burst_t q[SIM_QUEUE_DEPTH];
