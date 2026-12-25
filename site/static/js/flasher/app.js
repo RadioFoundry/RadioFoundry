@@ -1036,10 +1036,9 @@ async function reset() {
 // start
 
 function startView() {
-	// one banner: both APIs missing (Safari), or the one that is (Firefox: no WebUSB)
+	// what the browser lacks (both APIs in Safari, WebUSB in Firefox), and the kit that stands in for it
 	const usb = S.sim || usbSupported(), serial = S.sim || serialSupported();
 	const support = supportNotices({ usb, serial }).map(([key, level]) => notice(t(key), level));
-	if (support.length) support.push(notice(t("flash.kit.start"), "info"));
 	const choice = (task, icon) => h("button", { class: "choice", type: "button", onclick: () => { S.task = task; S.step = 0; render(); } },
 		h("strong", {}, `${icon} ${t(`flash.task.${task}`)}`), h("span", { class: "small muted" }, t(`flash.task.${task}.text`)));
 	return h("div", { class: "flasher" },
@@ -1210,8 +1209,9 @@ function dropEdits() {
 }
 
 function updateView() {
-	// back from Edit Build without a change: the radio's own build, as before
-	if (S.editBuild && S.editSeen && S.planned?.key === selectionKey(S.selection)) {
+	// back from Edit Build without a change: the radio's own build, as before. Edit Build turned on the features the
+	// preset no longer includes (S.editFrom), so that selection is no change either
+	if (S.editBuild && S.editSeen && [S.planned?.key, S.editFrom?.key].includes(selectionKey(S.selection))) {
 		dropEdits();
 		render.stepper();
 	}
