@@ -751,12 +751,13 @@ VHF, both slots:
 | Bit errors, all | 3,629 | 2,587 |
 | Frames lost a weak call (-92 to -95 dBm), median | 30.5 | 24 |
 
-RadioFoundry takes 30 Hz in DMR on both set-ups: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about
-as few frames as at 15 Hz. All of these figures are set-up A's, on a DM-32UV. On set-up B (8.10) DMR transmit had less
-modulation error at 120 Hz than at 15 Hz on one DM-32UV and one DM-36 (user); 30 Hz is untested there, in transmit, in
-receive and as a repeater. A P25, NXDN or YSF session has 7E=B03F (15 Hz) on both set-ups, in transmit too: those modes
-send continuously, and their transmit path (8.11) was measured with it. 0x7E doesn't read back as written: bits 10:6 vary
-from read to read (B037 reads B7F7 or B337), so a session's end writes the DMR word again, not the one read before it.
+RadioFoundry takes 30 Hz in DMR on set-up A: transmit bursts nearly as clean as at 120 Hz, and a repeater loses about as
+few frames as at 15 Hz. All of these figures are set-up A's, on a DM-32UV. Set-up B (8.10) takes 120 Hz (7E=B027), with
+which DMR transmit had less modulation error than at 15 Hz on one DM-32UV and one DM-36 (user). 30 Hz is untested there,
+in transmit, in receive and as a repeater. A P25, NXDN or YSF session has 7E=B03F (15 Hz) on both set-ups, in transmit
+too: those modes send continuously, and their transmit path (8.11) was measured with it. 0x7E doesn't read back as
+written: bits 10:6 vary from read to read (B037 reads B7F7 or B337), so on set-up A a session's end writes the DMR word
+again, not the one read before it.
 
 Any change to these registers needs the repeater runs in [dmr-bench.md](../testing/dmr-bench.md#5-hotspot-and-sfr).
 
@@ -1282,27 +1283,27 @@ order. A continuous carrier (a BS outbound) decoded clean. The pull on the last 
   across both bands), but with the AFC on the AFC takes the offset back out within a call, and with the AFC off a
   carrier 1 kHz off pulls ±12.
 
-**P25 receive, set-up B.** While a P25 Phase 1 session is open the receiver takes these words over the DMR
+**P25 and NXDN receive, set-up B.** While a P25 or NXDN session is open the receiver takes these words over the DMR
 ones (`fd6818_set_air`), and the DMR ones return when it closes:
 
-| Register | DMR, NXDN, YSF, P25 Phase 2 | P25 Phase 1 |
+| Register | DMR | P25, NXDN |
 |---|---|---|
 | 0x43 (filter) | 0x3048 | 0x3028 |
 | 0x48 (AF level into the modem) | 0xB2FF | 0xB2F2 |
 | 0x13 (receive gain) | 0x03DF | 0x03FF |
 | 0x4F (squelch noise thresholds) | 0x2A28 | 0x3630 |
 | 0x73 (AFC) | 0x6681, on | 0x6691, off |
+| 0x7E (TX DC filter, 8.2) | 0xB027, 120 Hz | 0xB03F, 15 Hz |
 
 They were found on radios with the newer section (user). Scanning P25 for half an hour beside a radio with the classic
 section, one with these words decoded 38 calls to its 42 and 7074 voice frames to its 7209. Not checked on a
-RadioFoundry test radio, and not measured in the other modes, which stay on the DMR words. A transmission keeps
+RadioFoundry test radio. The 0x7E word is for transmit, and set-up A takes it too (8.2). A transmission keeps
 0x43 = 0x3048, and the session's word returns with receive.
 
 **Receive copy, set-up B.** The response of set-up B's receive copy ([modem-hrc7000.md](modem-hrc7000.md) 10.1), which P25
-and NXDN receive from, isn't measured. RadioFoundry applies set-up A's inverse to it. `make BOARD=dm32 DM32_RF_B_COPY_EQ=0`
-takes it as flat, for comparing the two. One comparison on P25 voice (user, one radio, under a minute of voice for each
-setting and level, signal level not controlled) didn't settle it: the flat copy lost fewer frames on a weak signal and
-more on a strong one.
+and NXDN receive from, isn't measured. RadioFoundry takes it as flat: the inverse it applies on set-up A was measured
+there. `make BOARD=dm32 DM32_RF_B_COPY_EQ=1` applies that inverse to set-up B too, for comparing the two. One comparison
+on P25 voice (user, one radio, signal level not controlled): the flat copy did better on a weak signal.
 
 | Signal | Clean frames, flat | Clean frames, inverse |
 |---|---:|---:|

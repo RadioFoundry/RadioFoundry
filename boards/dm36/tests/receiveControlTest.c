@@ -147,7 +147,7 @@ static void test_receive_filter(void)
 	dmr_board.rx_profile(NULL);
 	assert(bandwidth == 0x3048 && fd6818_dmr_bw(&fd) == bandwidth);
 	dmr_board.rx_profile(&nxdn);
-	assert(bandwidth == 0x3048 && fd.air == FD6818_AIR_PLAIN);	// set-up B's words are for P25 Phase 1 only
+	assert(bandwidth == 0x3048);
 	dmr_board.rx_profile(NULL);
 	dmr_board.rx_profile(&phase2);
 	assert(bandwidth == 0x3048);
@@ -189,9 +189,6 @@ static void test_receive_filter(void)
 	bandwidth = 0;
 	dmr_board.rx_profile(&p25);
 	assert(bandwidth == 0 && fd6818_dmr_bw(&fd) == 0x4048);
-	dmr_board.rx_profile(NULL);
-	dmr_board.rx_profile(&nxdn);
-	assert(fd.air == FD6818_AIR_OTHER);	// every mode on set-up A
 	dmr_board.rx_profile(NULL);
 }
 

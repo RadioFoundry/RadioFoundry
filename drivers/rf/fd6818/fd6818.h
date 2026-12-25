@@ -71,12 +71,14 @@ typedef struct {
 	// word everywhere and fd6818_noise
 	const fd6818_rx_band_t *rx_band;
 	uint8_t rx_band_n;
-	// Receive in a P25 or NXDN session (fd6818_set_air): 0x43 for P25 Phase 1 (C4FM), 0 = bw_dmr, and the words that
-	// replace the DMR table's while the session lasts (FD6818_AIR_WORDS at most, not 0x30 or 0x43)
-	uint16_t bw_c4fm;
+	// Receive in a P25 or NXDN session (fd6818_set_air): 0x43 for P25 Phase 1 (C4FM) and for the others, 0 = bw_dmr,
+	// and the words that replace the DMR table's while it lasts (FD6818_AIR_WORDS at most, not 0x30 or 0x43)
+	uint16_t bw_c4fm, bw_air;
 	const fd6818_regval_t *air;
 	uint8_t air_n;
-	uint16_t dc_air;			// 0x7E in every such session, FD6818_DC_30HZ after it; 0 = the DMR table's stays
+	// 0x7E in such a session and after it, for a variant that hasn't it in those words: it doesn't read back as written,
+	// so the word saved before the session isn't the DMR table's. 0 = left alone
+	uint16_t dc_air, dc_dmr;
 } fd6818_variant_t;
 
 extern const fd6818_variant_t fd6818_variant_default;
@@ -96,8 +98,7 @@ typedef struct {
 } fd6818_agc_t;
 
 // What the modem receives in DMR mode: DMR, or a P25 or NXDN session on the same set-up
-// FD6818_AIR_PLAIN: a session on the DMR table's own words
-typedef enum { FD6818_AIR_OFF, FD6818_AIR_PLAIN, FD6818_AIR_C4FM, FD6818_AIR_OTHER } fd6818_air_t;
+typedef enum { FD6818_AIR_OFF, FD6818_AIR_C4FM, FD6818_AIR_OTHER } fd6818_air_t;
 #define FD6818_AIR_WORDS	5u
 
 typedef struct {
@@ -138,15 +139,9 @@ typedef struct {
 #define FD6818_REG_BANDWIDTH	0x43
 #define FD6818_REG_AF		0x47	// AF output: 0x6042 = muted in FM, FD6818_AF_FM / FD6818_AF_AM below
 #define FD6818_REG_VOLUME	0x48
-#define FD6818_REG_DC_FILTER	0x7E	// the DC filters; bits 10:6 don't read back as written (hardware-dm32.md 8.2)
-// 0x7E in the digital modes, bits 5:3 the TX DC filter. DMR takes 30 Hz: at 15 Hz every burst's key-up step was still
-// settling 4-7 ms in and flipped bits of its first voice frame, and at 60 and 120 Hz a repeater lost symbols early in
-// the burst it heard after each of ours. Switching it with each burst also lost more there than 30 Hz throughout. P25,
-// NXDN and YSF are continuous and take 15 Hz, with which their transmit path was measured (hardware-dm32.md 8.2)
-#define FD6818_DC_30HZ		0xB037u
-#define FD6818_DC_15HZ		0xB03Fu
 #define FD6818_REG_AM_4A	0x4A	// FD6818_AM_4A in AM, else the variant's init word (if any); meaning not known
 #define FD6818_REG_AFC		0x73
+#define FD6818_REG_DC_FILTER	0x7E	// the DC filters; bits 10:6 don't read back as written (hardware-dm32.md 8.2)
 #define FD6818_AFC_OFF		0x0010u	// 0x73 bit 4: the AFC off
 #define FD6818_REG_SQ_NOISE	0x4F	// squelch noise thresholds: noise_sq_th_out 14:8, noise_sq_th_in 6:0 (guide, squelch)
 #define FD6818_REG_TX_AUDIO	0x50	// TX audio: b15 mute, b9:0 the limit (fd6818_tx_audio)

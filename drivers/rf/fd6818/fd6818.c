@@ -53,11 +53,18 @@ static const regval_t fm_table[] = {
 #endif
 _Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
 
+// 0x7E, bits 5:3 the TX DC filter. DMR takes 30 Hz: at 15 Hz every burst's key-up step was still settling 4-7 ms in and
+// flipped bits of its first voice frame, and at 60 and 120 Hz a repeater lost symbols early in the burst it heard after
+// each of ours. Bypassed (000) the modem's DC went on air. P25, NXDN and YSF are continuous and take 15 Hz, with which
+// their transmit path was measured (hardware-dm32.md 8.2)
+#define DMR_7E		0xB037u
+#define AIR_7E		0xB03Fu
+
 static const regval_t dmr_table[] = {
 	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x73, AFC_ON },
 	{ 0x48, 0xBBB0 | FD6818_DMR_AF_LEVEL },
-	{ 0x7E, FD6818_DC_30HZ }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 },
-	{ 0x32, 0x0244 }, { 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
+	{ 0x7E, DMR_7E }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
+	{ 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
 };
 
 // 8.3 band select: first row whose threshold the frequency reaches (10 Hz units)
@@ -113,7 +120,7 @@ const fd6818_variant_t fd6818_variant_default = {
 	.park_10hz = 14400000u,
 	.r40_tx = 0x3400u,
 	.rx_band = rx_band_default, .rx_band_n = (uint8_t)TBL_N(rx_band_default),
-	.dc_air = FD6818_DC_15HZ,
+	.dc_air = AIR_7E, .dc_dmr = DMR_7E,
 };
 
 const fd6818_rx_band_t *fd6818_rx_band(const fd6818_variant_t *v, uint32_t freq_10hz)
@@ -346,14 +353,13 @@ void fd6818_set_air(fd6818_t *dev, fd6818_air_t air)
 {
 #if CONFIG_AIR
 	const fd6818_variant_t *v = dev->variant;
-	bool on = air > FD6818_AIR_PLAIN, was = dev->air > FD6818_AIR_PLAIN;
-	bool open = air != FD6818_AIR_OFF, was_open = dev->air != FD6818_AIR_OFF;
+	bool on = air != FD6818_AIR_OFF, was = dev->air != FD6818_AIR_OFF;
 	dev->air = (uint8_t)air;
-	if (open != was_open && v->dc_air != 0u) {
-		fd6818_write(dev, FD6818_REG_DC_FILTER, open ? v->dc_air : FD6818_DC_30HZ);
-	}
 	if (on == was) {
 		return;
+	}
+	if (v->dc_air != 0u) {
+		fd6818_write(dev, FD6818_REG_DC_FILTER, on ? v->dc_air : v->dc_dmr);
 	}
 	for (uint8_t i = 0; i < v->air_n; i++) {
 		if (on) {
@@ -372,7 +378,7 @@ uint16_t fd6818_dmr_bw(const fd6818_t *dev)
 	const fd6818_variant_t *v = dev->variant;
 	uint16_t bw = 0;
 #if CONFIG_AIR
-	bw = dev->air == FD6818_AIR_C4FM ? v->bw_c4fm : 0u;
+	bw = dev->air == FD6818_AIR_C4FM ? v->bw_c4fm : dev->air == FD6818_AIR_OTHER ? v->bw_air : 0u;
 #endif
 	return bw != 0u ? bw : v->bw_dmr;
 }
