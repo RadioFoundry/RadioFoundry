@@ -1,0 +1,462 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// The AT+ command set's parser (docs/spec/bluetooth.md 2): a module that speaks AT lines on a UART, taken a byte at a
+// time from a UART interrupt into the shared state (bt_state.h: links, scans, PTT, the data link) and this command
+// set's own (bt_at_t: the tunnels, the add-on board, the module's role and restarts). Pure and allocation free, so the
+// host tests run it.
+//
+// The radio asks with BT_AT_PROBE ("AT+VER?"); the module answers lines that start with '+', 'O' (OK) or 'E' (ERR)
+// and end with LF (a CR before it is dropped). A line may be BT_AT_LINE_MAX bytes long; its first BT_AT_LINE_KEEP are
+// kept, which hold every field read here. A longer line is dropped whole (an error). Any line counts as the module
+// answering.
+//
+// An APRS add-on board between the radio and the module relays both ways. It answers AT+BTON (the module on behind
+// it) itself with +BTON, and puts its own version after "+VER:": "+VER:APRSV200ET12_..." is the board (V200) and
+// the module (the rest). It also sends each APRS frame it decodes as "+APRS:" and the frame in binary (flag 0x7E,
+// AX.25 with its FCS, flag 0x7E) without a line end: the parser reads that frame as bytes, checks its FCS and counts
+// it.
+//
+// PTT has three sources, any one held keys the radio:
+//   +PTTKEY=1 / 0          the PTT button (key fob): pressed, released (the separator may also be ':')
+//   +HFREQ:1 / 0           the hands-free button: 1 toggles a latch, 0 clears it
+//   +AGHF=n                the module's role, the answer to AT+AGHF? (the separator may also be ':'); unknown again
+//                          after +READY
+//   +ADATA:nn,len          a data tunnel: the next len bytes are the payload. The hand microphone's are lines of its
+//                          own: +PTT=P (press), +PTT=R (release), +KEY=NN (a key event, two decimal digits), +BT MIC
+//                          (it asks whether a radio is there)
+// A link dropped (+DISC=, or +CONN= with the all-zero address) or the module restarting (+READY) clears every PTT
+// source and the Monitor key, so a link lost mid-transmission doesn't hold the transmitter on.
+//
+// A payload is the data link's (bt_state.h bt_data_byte, bt_data_end): +ADATA a speaker mic's or a classic host's,
+// +DATA a Low Energy host's. An answer goes back in the tunnel the last payload came in (bt_at_reply_header).
+//
+// Links: +CONN (either separator) with an address adds the device to the linked list (a query's answer too: the link
+// is up), +DISC or the all-zero address takes it or them off, +READY clears them. A host's serial data link (+CONN and
+// +DISC with the profile word SPP, also for a Low Energy host writing the module's data characteristic) takes no entry:
+// it marks the data link up and down, and leaves the other links and their PTT alone. A link that prints neither: the
+// first payload in a tunnel (+ADATA or +DATA) marks a data link up, and ERR to a send (bt_at_send_header) marks it
+// down. The board uses both to know the module serves nobody and may be powered off for
+// a while.
+//
+// What each link may do (HAL_BT_USE_*) is the core's to say (bt_allow); a new link may do nothing until then. PTT
+// counts only from a link allowed it: the PTT button's from the Low Energy link, the hands-free button's from a
+// classic one, the hand microphone's from the data link (its named device, else a linked device that carries data).
+//
+// Pairing (docs/spec/bluetooth.md 4): a scan's devices arrive as +SCAN:<address>,<class>,<rssi>,<name>, the all-zero
+// address ends it (a full list keeps the strongest); the module's PIN (+PIN), its name (+LENAME), the PTT button's
+// battery (+PTTBATT) and whether its audio link is open (+AUDIO) are kept for the menus.
+#ifndef BT_AT_H
+#define BT_AT_H
+
+#include "bluetooth/bt_state.h"
+
+#define BT_AT_PROBE		"AT+VER?\r\n"
+#define BT_AT_PAYLOAD_MAX	999u	// a tunnel's length field has 1-3 digits
+#define BT_AT_APRS_MAX		340u	// an AX.25 frame with 8 digipeaters, 256 bytes of text and the FCS; longer: lost sync
+#define BT_AT_NAME_DEFAULT	"ELET_"	// how the name the module came with starts ("ELET_AGHF17E4": its address's end)
+#define BT_AT_BOARD_VER		5u	// "V200" and its terminator
+
+// What the last reply was (bt_t.reply), for the set-up's waits (bt_at_session.h)
+enum {
+	BT_AT_R_READY = BT_R_CMDSET, BT_AT_R_PIN, BT_AT_R_LENAME, BT_AT_R_CONN, BT_AT_R_BTON, BT_AT_R_AGHF,
+};
+
+// Where the next byte goes (bt_t.in)
+enum { BT_AT_IN_MIC = BT_IN_LINE + 1u, BT_AT_IN_DATA, BT_AT_IN_APRS };
+
+// This command set's own state, beside the shared one (bt_t)
+typedef struct {
+	uint16_t crc;			// an APRS frame's FCS so far (BT_AT_IN_APRS)
+	uint8_t aprs_last;		// the byte before (BT_AT_IN_APRS): 0x03 then 0xF0 is the frame's control and PID
+	uint8_t aghf;			// the role +AGHF last reported, plus 1; 0 unknown (bt_at_aghf)
+	uint8_t readies;		// +READY lines (wraps): the module restarted
+	uint8_t tunnel_ch;		// the last payload's tunnel: its channel number
+	bool aprs_body : 1;		// the control and PID seen: the next flag ends the frame
+	bool aprs_board : 1;		// an APRS add-on board relays the module
+	bool tunnel_data : 1;		// the last payload's tunnel is +DATA rather than +ADATA
+	char board_ver[BT_AT_BOARD_VER];	// the APRS board's version, "" without one
+	uint32_t aprs_frames, aprs_bad;	// the board's APRS frames: FCS good, and bad or cut short
+} bt_at_t;
+
+static inline void bt_at_init(bt_at_t *a)
+{
+	memset(a, 0, sizeof(*a));
+}
+
+// The module's role as last reported (0 normal), -1 not known since its last restart
+static inline int8_t bt_at_aghf(const bt_at_t *a)
+{
+	return (int8_t)(a->aghf - 1);
+}
+
+// A UART error (overrun, framing, noise): the line, payload or frame under way is lost
+static inline void bt_at_error(bt_at_t *a, bt_t *b)
+{
+	if (b->in == BT_AT_IN_APRS) {
+		a->aprs_bad++;
+	}
+	bt_error(b);
+}
+
+// The text after "+VER:": with the board in front, "APRS" and its 4-byte version ("V200") come first
+static inline void bt_at_version(bt_at_t *a, bt_t *b, const char *v)
+{
+	a->aprs_board = bt_starts(v, "APRS");
+	if (a->aprs_board) {
+		v += 4;
+		if (*v == 'V' && strlen(v) >= 4u) {
+			bt_copy(a->board_ver, sizeof(a->board_ver), v, 4u);
+			v += 4;
+		} else {
+			a->board_ver[0] = '\0';
+		}
+	}
+	bt_copy(b->module_ver, sizeof(b->module_ver), v, strlen(v));
+}
+
+// A tunnel's header line: "+ADATA:nn,len" or "+DATA:00,len"
+static inline void bt_at_tunnel(bt_at_t *a, bt_t *b, const char *s, uint8_t in)
+{
+	const char *c = strchr(s, ',');
+	int32_t len = c != NULL ? bt_number(c + 1) : -1;
+	if (len > 0 && len <= (int32_t)BT_AT_PAYLOAD_MAX) {
+		int32_t ch = bt_number(strchr(s, ':') + 1);
+		b->payload = (uint16_t)len;
+		b->in = in;
+		a->tunnel_ch = ch >= 0 && ch <= 99 ? (uint8_t)ch : 0u;
+		a->tunnel_data = in == BT_AT_IN_DATA;
+	}
+}
+
+// +CONN with the all-zero address and a role (a query's answer: AG, PTT..., HOST...): that role's links are down,
+// the others stay. With no role: every link
+static inline void bt_at_link_none(bt_t *b, const char *role)
+{
+	uint8_t want = role[0] == '\0' ? 0xFFu : bt_kind_of_link(role);
+	uint8_t k = 0;
+	for (uint8_t i = 0; i < b->links; i++) {
+		uint8_t kind = b->linked[i].kind;
+		bool gone = want == 0xFFu || kind == want ||
+			    (want == HAL_BT_KIND_OTHER && kind != HAL_BT_KIND_PTT && kind != HAL_BT_KIND_PHONE);
+		if (!gone) {
+			b->linked[k++] = b->linked[i];
+		}
+	}
+	if (k != b->links) {
+		b->links = k;
+		b->link_gen++;
+	}
+	if (want == 0xFFu || want == HAL_BT_KIND_PTT) {
+		b->fob_ptt = false;
+	}
+	if (want == 0xFFu || want == HAL_BT_KIND_OTHER) {
+		b->hf_ptt = false;
+		bt_off_list_clear(b);	// the module ends every classic link at once
+	}
+	if (want == 0xFFu || want == HAL_BT_KIND_PHONE) {
+		b->mic_ptt = false;
+		b->monitor = false;
+	}
+}
+
+// +CONN with an address: the device linked (again: the list keeps one entry), the all-zero address that role down
+static inline void bt_at_link(bt_t *b, const char *s)
+{
+	uint8_t a[6];
+	if (!bt_addr(s, a)) {
+		return;		// a query's answer without a link
+	}
+	const char *name = s[12] == ',' ? s + 13 : "";
+	if (bt_addr_zero(a)) {
+		bt_at_link_none(b, name);
+		return;
+	}
+	if (strcmp(name, "SPP") == 0) {
+		b->data_link = true;	// a host: the data link, no entry
+		if (memcmp(b->data_addr, a, 6) != 0) {
+			memcpy(b->data_addr, a, 6);
+			b->data_uses = 0;	// nothing until the core says
+			b->link_gen++;
+		}
+		return;
+	}
+	if (bt_peer_find(b->linked, b->links, a) >= 0) {
+		return;
+	}
+	bool classic = bt_kind_hf(bt_kind_of_link(name));	// may send the hands-free button
+	if (classic) {
+		b->hf_ptt = false;	// a press before counts for nobody now: the button's owner may have changed
+	}
+	if (b->links >= BT_LINKED_MAX) {
+		if (classic) {
+			bt_off_list_add(b, a);	// no entry: nothing allowed it
+		}
+		return;
+	}
+	bt_off_list_drop(b, a);	// off the list before, an entry now
+	bt_peer_t *p = &b->linked[b->links++];
+	memset(p, 0, sizeof(*p));
+	memcpy(p->addr, a, 6);
+	p->kind = bt_kind_of_link(name);
+	int f = bt_peer_find(b->scan, b->scan_n, a);
+	if (f >= 0) {
+		if (p->kind == HAL_BT_KIND_OTHER) {
+			p->kind = b->scan[f].kind;	// the class it was found with
+		}
+		memcpy(p->name, b->scan[f].name, sizeof(p->name));
+	}
+	if (name[0] != '\0' && !bt_is_profile(name)) {
+		bt_name(p->name, name);
+	}
+	if (b->data_kind == HAL_BT_KIND_MIC) {
+		bt_mic_is(b);	// the mic's data came first
+	}
+	b->link_gen++;
+}
+
+// +DISC: the device off the list (the all-zero address or none: every link). PTT from anywhere ends with it
+static inline void bt_at_unlink(bt_t *b, const char *s)
+{
+	uint8_t a[6];
+	bool addr = bt_addr(s, a);
+	if (addr && strcmp(s + 12, ",SPP") == 0) {
+		b->data_link = false;	// the host left: the other links stay, its PTT and Monitor end
+		memset(b->data_addr, 0, 6);
+		b->data_uses = 0;
+		b->mic_ptt = false;
+		b->monitor = false;
+		return;
+	}
+	bt_release(b);
+	if (!addr || bt_addr_zero(a)) {
+		b->links = 0;
+		bt_off_list_clear(b);
+	} else {
+		int i = bt_peer_find(b->linked, b->links, a);
+		if (i >= 0) {
+			b->links--;
+			memmove(&b->linked[i], &b->linked[i + 1], (size_t)(b->links - (uint8_t)i) * sizeof(b->linked[0]));
+		} else {
+			bt_off_list_drop(b, a);
+		}
+	}
+	if (b->links == 0 && bt_addr_zero(b->data_addr)) {
+		b->data_link = false;	// a tunnel with no address rides a link: none is left
+	}
+}
+
+// +SCAN:<address>,<class>,<rssi>,<name>: a device found (once per address), the all-zero address the scan's end
+static inline void bt_at_scan_line(bt_t *b, const char *s)
+{
+	uint8_t a[6];
+	if (!bt_addr(s, a)) {
+		return;
+	}
+	if (bt_addr_zero(a)) {
+		b->scanning = false;
+		return;
+	}
+	const char *f[3] = { NULL, NULL, NULL };
+	unsigned k = 0;
+	for (const char *p = s + 12; *p != '\0' && k < 3u; p++) {
+		if (*p == ',') {
+			f[k++] = p + 1;
+		}
+	}
+	uint32_t cod = 0;
+	bool class_ok = k >= 2u;
+	for (unsigned j = 0; class_ok && j < 6u; j++) {
+		int h = bt_hex(f[0][j]);
+		class_ok = h >= 0;
+		cod = cod << 4 | (uint32_t)(h < 0 ? 0 : h);
+	}
+	bt_scan_add(b, a, class_ok ? bt_kind_of_class(cod) : HAL_BT_KIND_OTHER, k >= 2u ? bt_rssi(f[1]) : 0,
+		    k == 3u ? f[2] : k > 0u ? f[k - 1u] : "");
+}
+
+// A whole line from the module
+static inline void bt_at_line(bt_at_t *a, bt_t *b, const char *s)
+{
+	b->lines++;
+	b->present = true;
+	if (strcmp(s, "OK") == 0) {
+		bt_reply(b, BT_R_OK);
+	} else if (strcmp(s, "ERR") == 0 || bt_starts(s, "+ERROR")) {
+		bt_reply(b, BT_R_ERR);
+	} else if (bt_named(s, "+VER")) {
+		bt_at_version(a, b, s + 5);
+		bt_reply(b, BT_R_VER);
+	} else if (bt_named(s, "+PTTKEY")) {
+		if (s[8] == '1') {
+			b->fob_ptt = b->fob_toggle ? !b->fob_ptt : true;
+		} else if (s[8] == '0' && !b->fob_toggle) {
+			b->fob_ptt = false;
+		}
+	} else if (bt_named(s, "+PTTBATT")) {
+		bt_field(b->ptt_batt, sizeof(b->ptt_batt), s + 9);
+	} else if (strcmp(s, "+HFREQ:1") == 0) {
+		b->hf_ptt = !b->hf_ptt && (bt_hf_uses(b) & HAL_BT_USE_PTT) != 0u;	// a press nobody may make clears it
+	} else if (strcmp(s, "+HFREQ:0") == 0) {
+		b->hf_ptt = false;
+	} else if (bt_starts(s, "+ADATA:")) {
+		bt_at_tunnel(a, b, s, BT_AT_IN_MIC);
+	} else if (bt_starts(s, "+DATA:")) {
+		bt_at_tunnel(a, b, s, BT_AT_IN_DATA);
+	} else if (strcmp(s, "+READY") == 0) {
+		bt_release(b);
+		b->links = 0;
+		bt_off_list_clear(b);
+		b->data_link = false;
+		b->data_kind = HAL_BT_KIND_OTHER;
+		memset(b->data_addr, 0, 6);
+		b->data_uses = 0;
+		b->send_wait = false;
+		b->scanning = false;
+		a->readies++;
+		a->aghf = 0;	// restarted: its role is asked again
+		bt_reply(b, BT_AT_R_READY);
+	} else if (bt_named(s, "+AGHF")) {
+		a->aghf = s[6] >= '0' && s[6] <= '9' && s[7] == '\0' ? (uint8_t)(s[6] - '0' + 1) : 0u;
+		bt_reply(b, BT_AT_R_AGHF);
+	} else if (strcmp(s, "+BTON") == 0) {
+		bt_reply(b, BT_AT_R_BTON);
+	} else if (bt_named(s, "+PIN")) {
+		bt_field(b->pin, sizeof(b->pin), s + 5);
+		bt_reply(b, BT_AT_R_PIN);
+	} else if (bt_named(s, "+LENAME")) {
+		bt_name(b->name, s + 8);
+		bt_reply(b, BT_AT_R_LENAME);
+	} else if (bt_named(s, "+AUDIO")) {
+		b->audio = s[7] == '1';
+	} else if (bt_named(s, "+SCAN")) {
+		bt_at_scan_line(b, s + 6);
+	} else if (bt_named(s, "+DISC")) {
+		bt_at_unlink(b, s + 6);
+		bt_reply(b, BT_AT_R_CONN);
+	} else if (bt_named(s, "+CONN")) {
+		bt_at_link(b, s + 6);
+		bt_reply(b, BT_AT_R_CONN);
+	}
+}
+
+// The FCS of HDLC / AX.25 (reflected 0x1021, from 0xFFFF), a byte at a time: the frame arrives byte by byte in the
+// interrupt and isn't kept. Over the frame and its own FCS it leaves 0xF0B8
+#define BT_AT_FCS_GOOD		0xF0B8u
+static inline uint16_t bt_at_fcs(uint16_t crc, uint8_t c)
+{
+	crc ^= c;
+	for (int i = 0; i < 8; i++) {
+		crc = (crc & 1u) != 0 ? (uint16_t)((crc >> 1) ^ 0x8408u) : (uint16_t)(crc >> 1);
+	}
+	return crc;
+}
+
+// A byte of the board's APRS frame: flags before it are skipped, the flag after its control and PID ends it
+static inline void bt_at_aprs_byte(bt_at_t *a, bt_t *b, uint8_t c)
+{
+	if (c == 0x7Eu) {
+		if (!a->aprs_body) {
+			if (b->n == 0) {
+				return;		// a leading flag
+			}
+			a->aprs_bad++;		// a flag inside the address: not a frame
+		} else if (a->crc == BT_AT_FCS_GOOD) {
+			a->aprs_frames++;
+		} else {
+			a->aprs_bad++;
+		}
+		b->n = 0;
+		b->in = BT_IN_LINE;
+		return;
+	}
+	if (a->aprs_last == 0x03u && c == 0xF0u) {
+		a->aprs_body = true;
+	}
+	a->aprs_last = c;
+	a->crc = bt_at_fcs(a->crc, c);
+	if (++b->n > BT_AT_APRS_MAX) {
+		a->aprs_bad++;		// no end in sight: back to lines
+		b->n = 0;
+		b->in = BT_IN_LINE;
+	}
+}
+
+// One received byte
+static inline void bt_at_byte(bt_at_t *a, bt_t *b, uint8_t c)
+{
+	if (b->in == BT_AT_IN_APRS) {
+		bt_at_aprs_byte(a, b, c);
+		return;
+	}
+	if (b->in != BT_IN_LINE) {
+		bt_data_byte(b, c);
+		if (b->n >= b->payload) {
+			bt_data_end(b, b->in == BT_AT_IN_MIC);
+			b->n = 0;
+			b->in = BT_IN_LINE;
+		}
+		return;
+	}
+	if (b->n == 0 && c != '+' && c != 'O' && c != 'E') {
+		if (c != '\r' && c != '\n' && c != 0x06u) {	// 0x06: the APRS board's ACK before its +READY
+			b->errors++;
+		}
+		return;
+	}
+	if (c == '\n') {
+		if (bt_line_end(b)) {
+			bt_at_line(a, b, b->line);
+		}
+		return;
+	}
+	bt_line_add(b, c);
+	// The board's frame follows "+APRS:" at once, binary and without a line end
+	if (b->n == 6u && memcmp(b->line, "+APRS:", 6u) == 0) {
+		b->present = true;
+		a->aprs_board = true;
+		b->in = BT_AT_IN_APRS;
+		b->n = 0;
+		a->crc = 0xFFFFu;
+		a->aprs_last = 0;
+		a->aprs_body = false;
+	}
+}
+
+// The header of a send into a tunnel, AT+ADATA=<ch>,<len> (or AT+DATA=) and CR LF, then the len payload bytes go out.
+// Returns the header's length (BT_AT_SEND_HEADER at most). The reply (OK, or ERR without a link) settles the data link
+#define BT_AT_SEND_HEADER	17u
+static inline uint8_t bt_at_tunnel_header(bt_t *b, char out[BT_AT_SEND_HEADER], bool data, uint8_t ch, uint16_t len)
+{
+	if (len > BT_AT_PAYLOAD_MAX) {
+		len = BT_AT_PAYLOAD_MAX;
+	}
+	if (ch > 99u) {
+		ch = 0;
+	}
+	uint8_t k = data ? 8u : 9u;
+	memcpy(out, data ? "AT+DATA=" : "AT+ADATA=", k);
+	out[k++] = (char)('0' + ch / 10u);
+	out[k++] = (char)('0' + ch % 10u);
+	out[k++] = ',';
+	out[k++] = (char)('0' + len / 100u);
+	out[k++] = (char)('0' + len / 10u % 10u);
+	out[k++] = (char)('0' + len % 10u);
+	out[k++] = '\r';
+	out[k++] = '\n';
+	b->send_wait = true;
+	return k;
+}
+
+// The speaker mic's answer: tunnel 01 (BT_AT_SEND_HEADER bytes)
+static inline void bt_at_send_header(bt_t *b, char out[BT_AT_SEND_HEADER], uint16_t len)
+{
+	(void)bt_at_tunnel_header(b, out, false, 1u, len);
+}
+
+// An answer in the tunnel the last payload came in
+static inline uint8_t bt_at_reply_header(const bt_at_t *a, bt_t *b, char out[BT_AT_SEND_HEADER], uint16_t len)
+{
+	return bt_at_tunnel_header(b, out, a->tunnel_data, a->tunnel_ch, len);
+}
+
+#endif

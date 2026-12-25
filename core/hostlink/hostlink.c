@@ -3,6 +3,7 @@
 // The host link task (see hostlink.h)
 #include <string.h>
 #include "config.h"
+#include "radio/host_tx.h"
 #include "hostlink/hostlink.h"
 #include "board.h"
 #include "hal_time.h"
@@ -44,13 +45,15 @@
 #include "hostlink/hostlink_ppp.h"
 #include "net/ppp.h"
 #endif
+#if USRP_ADPCM
+#include "usbaudio/usrp_net.h"
+#endif
 #include "debuglink/dlog.h"
 #include "settings/settings.h"
-#if CONFIG_WATCHDOG
 #include "app/watchdog.h"
-#endif
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 
 #define HOSTLINK_TASK_PRIORITY	3	// with input and USB; above the UI (core/app/app.c task table)
 #ifdef HOSTLINK_TASK_STACK
@@ -63,10 +66,10 @@
 // or two from build to build (three words)
 #define HOSTLINK_TASK_STACK	752
 #else
-// words: MMDVM frames are built on the stack. The deepest chain without the debug link is a CPS write through the stub
-// entry's listener into the VFO record, which copies the settings: 1768 bytes on the deepest board with the CI's
-// toolchain, and stack-check.md's overhead and margin come on top
-#define HOSTLINK_TASK_STACK	544
+// words: MMDVM frames are built on the stack. The deepest chain without the debug link is a hotspot start into an SCT
+// baseband (its PCM switch sends a vocoder block): 2176 bytes on the deepest board with the CI's toolchain, and
+// stack-check.md's overhead and margin come on top, with three words for link-time inlining
+#define HOSTLINK_TASK_STACK	640
 #endif
 #define POLL_IDLE_MS		20	// the housekeeping pass while nothing arrives: each costs 150-400 us of cold code
 #define POLL_MS			5	// hotspot, CPS, a codeplug commit and USB network housekeeping while nothing arrives
@@ -85,6 +88,13 @@
 #endif
 
 static volatile hostlink_mode_t mode = HOSTLINK_IDLE;
+#if CONFIG_BT_HOSTLINK
+// The port the current request came from: the host port or the Bluetooth module's serial link (bluetooth.md 6).
+// Replies go there; the other port's bytes wait their turn while a protocol holds this one, and are dropped
+static const hal_stream_t *active;
+static bool bt_up;			// the Bluetooth port started
+static uint32_t port_drops;		// bytes dropped from the port not active
+#endif
 static volatile hostlink_leave_t last_leave = HOSTLINK_STAY;
 static volatile bool hotspot_allowed = true;
 static volatile bool exit_requested;
@@ -201,6 +211,11 @@ static uint32_t __attribute__((noinline)) poll_ms(hostlink_mode_t m)
 			return POLL_MS;	// a TFTP codeplug commit copies one sector a pass too
 		}
 #endif
+#if USRP_ADPCM
+		if (usrp_net_voice()) {
+			return POLL_MS;	// a frame every 20 ms: sent as it comes, not three at a time a pass later
+		}
+#endif
 		return ppp_running() ? POLL_IDLE_MS : POLL_MS;
 #else
 		return POLL_MS;
@@ -261,6 +276,28 @@ void hostlink_set_tnc(const hostlink_tnc_t *t)
 	tnc = t;
 }
 
+// The port the current request came from
+static const hal_stream_t *cur_port(void)
+{
+#if CONFIG_BT_HOSTLINK
+	if (active != NULL) {
+		return active;
+	}
+#endif
+	return board.host_port;
+}
+
+size_t hostlink_port_write(const uint8_t *buf, size_t len)
+{
+	const hal_stream_t *p = cur_port();
+	return p != NULL ? p->write(buf, len) : 0;
+}
+
+bool hostlink_remote(void)
+{
+	return cur_port() != board.host_port;
+}
+
 size_t hostlink_write(const uint8_t *buf, size_t len)
 {
 #if CONFIG_DMR_IP_GATEWAY
@@ -268,10 +305,7 @@ size_t hostlink_write(const uint8_t *buf, size_t len)
 		return hostlink_net_write(buf, len);	// UDP serial: to whoever last sent to the radio's serial port
 	}
 #endif
-	if (board.host_port == NULL) {
-		return 0;
-	}
-	return board.host_port->write(buf, len);
+	return hostlink_port_write(buf, len);
 }
 
 #if CONFIG_HOTSPOT
@@ -391,7 +425,7 @@ static void hotspot_enter(uint32_t now)
 {
 	mode = HOSTLINK_HOTSPOT;
 	mmdvm_framer_reset(&framer);
-	hostlink_session_start(&session, (board.host_port != NULL) && board.host_port->connected());
+	hostlink_session_start(&session, (cur_port() != NULL) && cur_port()->connected());
 	entered_ms = now;
 	mmdvm_trial_begin();
 	dlog("hostlink: 0xE0: hotspot trial");
@@ -595,7 +629,7 @@ static void ppp_end(void)
 	dlog("hostlink: PPP ended");
 }
 
-static void ppp_begin(bool active, uint32_t now)
+static void ppp_begin(bool as_active, uint32_t now)
 {
 #if CONFIG_HOTSPOT
 	if (mode == HOSTLINK_HOTSPOT) {
@@ -604,8 +638,8 @@ static void ppp_begin(bool active, uint32_t now)
 #endif
 	mode = HOSTLINK_IDLE;
 	ppp_on = true;
-	hostlink_ppp_begin(active, now);
-	dlog("hostlink: PPP (%s)", active ? "active" : "passive");
+	hostlink_ppp_begin(as_active, now);
+	dlog("hostlink: PPP (%s)", as_active ? "active" : "passive");
 }
 
 // The port's bytes go to PPP while it runs; in idle mode a request starting with the PPP flag (pppd's first LCP frame)
@@ -683,17 +717,111 @@ void hostlink_settings_changed(void)
 #endif
 }
 
+// The serial protocols' bytes from one port (PPP first, while it runs or a request starts it)
+static void port_in(const uint8_t *buf, size_t n, uint32_t now)
+{
+	sniff.last_rx_ms = now;
+	sniff.rx_seen = true;
+#if CONFIG_NET_PPP
+	size_t p = port_ppp(buf, n, now);
+
+	if (p < n) {
+		dispatch(buf + p, n - p, now);
+	}
+#else
+	dispatch(buf, n, now);
+#endif
+}
+
+#if CONFIG_BT_HOSTLINK
+// A protocol holds the active port: a hotspot, CPS, TNC or PPP session, or a side frame under way
+static bool port_held(uint32_t now)
+{
+	bool held = (mode != HOSTLINK_IDLE) || ((side != NULL) && side->in_frame(now));
+#if CONFIG_NET_PPP
+	held = held || ppp_on;
+#endif
+	return held;
+}
+
+// Bytes from port p: the active port's go in; the other port takes over only between requests with nothing holding the
+// active one, else they are dropped
+static void port_take(const hal_stream_t *p, const uint8_t *buf, size_t n, uint32_t now)
+{
+	if (p != cur_port()) {
+		if (port_held(now)) {
+			port_drops += n;
+			return;
+		}
+		active = p;
+		side_ended = true;	// a new request
+		dlog("hostlink: %s port", p == board.host_port ? "host" : "Bluetooth");
+	}
+	port_in(buf, n, now);
+}
+
+// The Bluetooth port's bytes, every pass (its driver moves them in the key scan's task: never a wait here)
+static void bt_poll(uint8_t *buf, size_t cap, uint32_t now)
+{
+	const hal_stream_t *p = board.bt != NULL ? board.bt->stream : NULL;
+
+	if (p == NULL) {
+		return;
+	}
+	if (!bt_up) {
+		bt_up = p->start();
+		if (!bt_up) {
+			return;
+		}
+	}
+	if (active == p && !p->connected()) {
+		// The Bluetooth link ended: what held its port ends with it, so the host port isn't locked out until a
+		// protocol's own time-out, and output nobody asked for (the TNC's) goes to the host port again. In network
+		// mode the session is UDP serial's, not the port's
+		if (!hostlink_network_mode()) {
+#if CONFIG_NET_PPP
+			if (ppp_on) {
+				ppp_down();
+				ppp_end();
+			}
+#endif
+#if CONFIG_HOTSPOT
+			if (mode == HOSTLINK_HOTSPOT) {
+				leave_hotspot(HOSTLINK_LEAVE_GONE);
+			}
+#endif
+			mode = HOSTLINK_IDLE;
+		}
+		// A side frame half in from the Bluetooth port times out first, so the cable's next bytes don't join it (a
+		// KISS frame starts over at its next FEND)
+		if ((side == NULL) || !side->in_frame(now)) {
+			active = NULL;
+			dlog("hostlink: host port");
+		}
+	}
+	size_t n;
+
+	while ((n = p->read(buf, cap)) > 0) {
+		port_take(p, buf, n, now);
+		now = hal_millis();
+	}
+}
+
+uint32_t hostlink_port_drops(void)
+{
+	return port_drops;
+}
+#endif
+
 // The host can keep this task busy for as long as it likes (a codeplug read), and the idle task feeds the watchdog: with
 // the CPU nearly full (P25 trunking on a soft modem), the hang check restarted the radio in the middle of one
 static void rest_if_idle_starved(void)
 {
-#if CONFIG_WATCHDOG
 	uint32_t ms = watchdog_rest_ms(hal_millis());
 
 	if (ms != 0) {
 		vTaskDelay(pdMS_TO_TICKS(ms));
 	}
-#endif
 }
 
 static void hostlink_task(void *arg)
@@ -743,9 +871,7 @@ static void hostlink_task(void *arg)
 		uint32_t now = hal_millis();
 		bool exit_now = exit_requested;
 
-#if CONFIG_WATCHDOG
 		watchdog_task_pass(now);	// the stall check (watchdog.h): a pass that never comes back keeps a record
-#endif
 
 		exit_requested = false;
 		(void)exit_now;
@@ -756,20 +882,18 @@ static void hostlink_task(void *arg)
 			if (n == 0) {
 				break;
 			}
-			sniff.last_rx_ms = now;
-			sniff.rx_seen = true;
-#if CONFIG_NET_PPP
-			size_t p = port_ppp(buf, n, now);
-
-			if (p < n) {
-				dispatch(buf + p, n - p, now);
-			}
+#if CONFIG_BT_HOSTLINK
+			port_take(port, buf, n, now);
 #else
-			dispatch(buf, n, now);
+			port_in(buf, n, now);
 #endif
 			rest_if_idle_starved();
 			now = hal_millis();
 		}
+#if CONFIG_BT_HOSTLINK
+		bt_poll(buf, sizeof(buf), now);
+		now = hal_millis();
+#endif
 #if CONFIG_DMR_IP_GATEWAY
 		hostlink_net_control_poll();
 		if (hostlink_network_mode()) {
@@ -783,11 +907,16 @@ static void hostlink_task(void *arg)
 #endif
 		}
 #endif
+#if CONFIG_FOTA
+		debuglink_fota_service(now);	// a new app on trial confirms once it ran long enough
+#endif
 #if CONFIG_SNMP
-		snmp_agent_poll(now);		// requests over RF, notifications (in either USB personality)
+		if (!radio_host_tx())	// held while a host transmits (radio/host_tx.h)
+			snmp_agent_poll(now);		// requests over RF, notifications (in either USB personality)
 #endif
 #if CONFIG_DEBUGLINK_DMRIP
-		debuglink_dmrip_poll(now);	// the debug link over the air, and a detour's items and deadline
+		if (!radio_host_tx())
+			debuglink_dmrip_poll(now);	// the debug link over the air, and a detour's items and deadline
 #endif
 #if CONFIG_CPS_FAST
 		cps_fast_tick(now);		// the fast codeplug protocol: session time-out, a commit's next sector
@@ -813,7 +942,7 @@ static void hostlink_task(void *arg)
 			// is noticed by the idle timeout
 			uint32_t last = (mmdvm_last_frame_ms() != 0) ? mmdvm_last_frame_ms() : entered_ms;
 
-			hostlink_leave_t why = hostlink_session_check(&session, port->connected(), true, exit_now,
+			hostlink_leave_t why = hostlink_session_check(&session, cur_port()->connected(), true, exit_now,
 								      now - last);
 
 			if ((why != HOSTLINK_STAY) && mmdvm_in_trial()) {
@@ -867,5 +996,5 @@ void hostlink_start(void)
 #if CONFIG_APRS
 	aprs_host_start();	// registers the KISS TNC
 #endif
-	xTaskCreate(hostlink_task, "host", HOSTLINK_TASK_STACK, NULL, HOSTLINK_TASK_PRIORITY, NULL);
+	RTOS_TASK(hostlink_task, "host", HOSTLINK_TASK_STACK, NULL, HOSTLINK_TASK_PRIORITY, NULL);
 }

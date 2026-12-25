@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // P25 conventional on a channel, the radio core's side (docs/spec/p25.md 7): the engine (core/p25/p25_engine.h) and
-// the voice path (core/p25/p25Voice.h) on the memory they run in, the channel's P25 parameters, and a compact view
+// the voice path (core/imbe/imbeVoice.h) on the memory they run in, the channel's P25 parameters, and a compact view
 // for the radio view. radio_sm.c decides when P25 runs and keys the transmitter; nothing here keys it.
 //
 // The parameters come from radio_p25_params alone: a stored P25 channel's own (core/p25/p25_codeplug.h), else the RAM
@@ -89,6 +89,7 @@ typedef struct {
 	uint8_t treg, treq;	// a trunked channel's registration and voice request (P25_REG_*, P25_REQ_* of p25_follow.h)
 	uint8_t twhy;		// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
 	uint8_t p2;		// RADIO_P25_P2_*: a Phase 2 (TDMA) call skipped lately on the control channel, or followed
+	uint8_t tsys_ok;	// a trunked channel's system identity heard and not blocked (p25_follow_view_t.sys_ok)
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
@@ -120,6 +121,7 @@ typedef struct {
 	uint8_t seq;		// odd while it is written
 	bool on;		// a trunked channel runs
 	bool tx;		// ... with the transmit side on
+	uint8_t cc_list;	// the control channel list v.cc is in: its first entry's number, 0 the first list
 	uint32_t retunes, untuned, skips, bursts, burst_refused;	// radio_p25_stats_t's trunk_*
 	p25_follow_view_t v;
 } radio_p25_trunk_view_t;
@@ -188,6 +190,11 @@ void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
 bool radio_p25_poll(radio_p25_view_t *v);
 
 // Transmit, as p25_engine.h
+#if CONFIG_BENCH_DIAG
+// The UI's focused test pattern, sampled at PTT. Zero on every other screen.
+void radio_p25_set_pattern(uint8_t id);
+uint8_t radio_p25_pattern(void);
+#endif
 bool radio_p25_tx_prepare(void);
 bool radio_p25_tx_go(void);
 void radio_p25_tx_stop(void);

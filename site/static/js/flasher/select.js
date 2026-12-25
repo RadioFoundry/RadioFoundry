@@ -34,7 +34,7 @@ export class Selection {
 
 	// the radio itself can have it, whatever it needs (supported: and the radio can have what it needs too)
 	allowed(name) {
-		return !this.radio.unsupported.includes(name) && !this.notWritten(name) && !this.unconfirmed(name) && name !== "AUDIO_PROBE";
+		return !this.radio.unsupported.includes(name) && !this.notWritten(name) && !this.unconfirmed(name) && name !== "BENCH_DIAG";
 	}
 
 	// what keeps name off on this radio, followed down to the switches the radio itself can't have (a need that is

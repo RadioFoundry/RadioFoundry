@@ -36,6 +36,7 @@ import time
 
 import pytest
 
+from hil_config import rig
 from rfoundry_hil import skip
 
 from mmdvm_cmd import GET_VERSION, GET_STATUS, SET_CONFIG, SET_FREQ, RFOUNDRY_SFR_DEBUG
@@ -114,11 +115,11 @@ def test_sfr_repeats_bench_call(radio, sdr_bench, pytestconfig):
     if "SFR" not in feats or "HOTSPOT" not in feats:
         skip("not_built", "built without the SFR (make CONFIG_SFR=y)")
     import mmdvm_hotspot as M
-    freq, cc, tg = (pytestconfig.getoption(o) for o in ("--dmr-freq", "--dmr-cc", "--dmr-tg"))
+    freq = rig(pytestconfig, "dmr-freq")
     src = 9990301
     hz = round(freq * 1e6)
     radio.go_home()
-    radio.find_channel(hz, "dmr")
+    cc, tg, _ = radio.dmr_vfo(hz)
     rf_level = radio.hotspot_rf_level()
     # A transmission on our own timing first (see the docstring)
     radio.ptt_for(1.0)

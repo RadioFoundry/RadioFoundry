@@ -225,27 +225,31 @@ static void testScrambler(void)
 	}
 	CHECK(p25p2_seed(0xBEE00, 0x123, 0x293) == (0xBEE00ull << 24 | 0x123ull << 12 | 0x293), "seed");
 	CHECK(p25p2_seed(0, 0, 0) == mask, "zero seed");
-	// Burst 5 takes the sequence from bit 1800; ISCH, DUID and a FACCH's sync stay
-	memset(burst, 0, sizeof burst);
-	p25p2_scramble(burst, 0x123456789ABull, 5, true);
-	{
+	// Burst n takes the sequence from bit 360 n; ISCH, DUID and a FACCH's sync stay
+	for (int n = 0; n < 2 * P25P2_SF_BURSTS; n++) {
+		uint8_t pos = (uint8_t)(n / 2);
+		bool sync = n & 1;
 		uint64_t s = 0x123456789ABull;
 		int diff = 0, kept = 0;
 
-		for (int i = 0; i < 1800; i++)
+		memset(burst, 0, sizeof burst);
+		p25p2_scramble(burst, s, pos, sync);
+		for (int i = 0; i < pos * 360; i++)
 			p25p2_lfsr_next(&s);
 		for (uint16_t j = 0; j < 360; j++) {
 			uint8_t b = p25p2_lfsr_next(&s);
 			uint16_t sym = j / 2;
 			bool clear = sym < 10 || sym >= 170 || sym == 10 || sym == 47 || sym == 132 || sym == 169 ||
-				     (sym >= 79 && sym <= 99);
+				     (sync && sym >= 79 && sym <= 99);
 
 			if (clear)
 				kept += air_bit_get(burst, j) == 0;
 			else
 				diff += air_bit_get(burst, j) != b;
 		}
-		CHECK(!diff && kept == 2 * (20 + 4 + 21), "scrambled bits: %d wrong, %d kept clear", diff, kept);
+		CHECK(!diff && kept == 2 * (20 + 4 + (sync ? 21 : 0)),
+		      "burst %d, sync %d: %d scrambled bits wrong, %d kept clear",
+		      pos, sync, diff, kept);
 	}
 	for (int i = 0; i < P25P2_BURST_BYTES; i++)
 		burst[i] = (uint8_t)rng();
@@ -907,6 +911,30 @@ static void testMac(void)
 
 		CHECK(p25p2_msg_len(page, 20) == 11 && p25p2_msg_len(nul, 9) == 9 && p25p2_msg_len(unknown, 9) == 0,
 		      "paging, null, unknown");
+	}
+	{
+		uint8_t short_msg[P25P2_PDU_BYTES] = { P25P2_MAC_ACTIVE << 5, 0x80, 0x90, 0x40, 1, 2, 3, 4, 5 };
+		uint8_t long_msg[P25P2_PDU_BYTES] = { P25P2_MAC_ACTIVE << 5, 0xA0, 0x90, 16, 0, 1, 2, 3, 4, 5 };
+
+		p25p2_pdu_parse(short_msg, true, &in, NULL, NULL);
+		CHECK(in.group && in.have_dst && in.dst == 258 && in.src == 0x030405 && in.svc == 0x40,
+		      "protected abbreviated regroup user");
+		p25p2_pdu_parse(long_msg, false, &in, NULL, NULL);
+		CHECK(in.group && in.have_dst && in.dst == 258 && in.src == 0x030405 && in.have_svc && !in.svc,
+		      "clear extended regroup user");
+		CHECK(!p25p2_msg_len(short_msg + 1, 7) && !p25p2_msg_len(long_msg + 1, 15), "truncated regroup");
+		long_msg[3] = 5;
+		p25p2_pdu_parse(long_msg, false, &in, NULL, NULL);
+		CHECK(!in.have_dst, "invalid extended length");
+		long_msg[3] = 16;
+		long_msg[2] = 0x91;
+		p25p2_pdu_parse(long_msg, false, &in, NULL, NULL);
+		CHECK(!in.have_dst, "other manufacturer");
+		uint8_t pair[P25P2_PDU_BYTES] = { P25P2_MAC_ACTIVE << 5, 0x83, 0x90, 0, 0, 33, 0, 1 };
+
+		memcpy(pair + 8, short_msg + 1, 8);
+		p25p2_pdu_parse(pair, false, &in, NULL, NULL);
+		CHECK(in.group && in.dst == 258, "skip the other channel update before the current user");
 	}
 	pdu_ptt(pdu, 0x80, 0x112233, 0);
 	p25p2_pdu_parse(pdu, true, &in, NULL, NULL);

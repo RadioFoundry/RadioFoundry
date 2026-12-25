@@ -33,6 +33,10 @@
 //  - its security registers (SREAD / SWRITE, a Winbond chip only): a write carries the magic, is refused while the
 //    register's one-time lock bit (status register 2, LB1-LB3) is set, and is read back. Nothing ever writes a status
 //    register, so nothing can set a lock bit.
+//
+// Build switches, for a target short of room: STUBENG_NO_NOR leaves out XERASE, XPROGRAM, SREAD and SWRITE (a target
+// with an SPI NAND and no SPI NOR flash; it answers them as a target with no SPI flash), STUBENG_LZ4 adds READ's LZ4
+// compression (the firmware's encoder, core/cps/cps_lz4.c, which the target builds with the engine)
 #ifndef STUBENG_H
 #define STUBENG_H
 
@@ -68,6 +72,9 @@ enum {
 	STUB_OP_CONFIG		= 0x14,	// the target's board record -> ok once applied (HELLO echoes it)
 	STUB_OP_SREAD		= 0x15,	// reg u8 (0-3) -> status register 2 u8; for reg 1-3 then crc32 u32, the 256 bytes
 	STUB_OP_SWRITE		= 0x16,	// reg u8 (1-3), magic u32, 256 bytes -> ok once erased, programmed and read back
+	STUB_OP_DRAW		= 0x17,	// draw commands (boot/boot_gfx.h) -> ok once drawn, through the BL2's screen
+					// at the app base; REFUSED: none there (or no CONFIG yet), or its CRC differs; BADARG: a
+					// command it refused
 };
 
 // Reply status bytes (the HR_C7000 stub's values where they exist)
@@ -99,7 +106,7 @@ typedef struct {
 	uint32_t size;			// bytes on this chip: sectors that don't fit wholly are not there
 	const stubeng_run_t *runs;	// the sector map in address order
 	uint8_t nruns;
-	uint8_t prog_unit;		// PROGRAM's address and length granularity: 4 or 8 bytes
+	uint8_t prog_unit;		// PROGRAM's address and length granularity: 4, 8 or 16 bytes
 	uint32_t min_app_base;		// no CONFIG opens anything below this for writing
 } stubeng_flash_t;
 

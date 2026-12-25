@@ -12,3 +12,27 @@ dm32PowerTest: $(HERE)dm32PowerTest.c $(HERE)../power_levels.h $(ROOT)/drivers/c
 
 run-boards:: dm32PowerTest
 	./dm32PowerTest
+
+# The speaker source, path pin and FD6818 AF output by radio state, with the shared and the stock-usage options
+TESTS   += audioRouteTest
+audioRouteTest: $(HERE)audioRouteTest.c $(HERE)../audio_route.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $<
+
+run-boards:: audioRouteTest
+	./audioRouteTest
+
+# The receive-only extension past the rated bands, and the synthesizer's gap
+TESTS   += rxExtBandsTest
+rxExtBandsTest: $(HERE)rxExtBandsTest.c $(HERE)../bands.h $(ROOT)/hal/board.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ $<
+
+run-boards:: rxExtBandsTest
+	./rxExtBandsTest
+
+# DAC C, the modem's AF ADC bias, by mode, RF section and band (hardware-dm32.md 8.10)
+TESTS   += afBiasTest
+afBiasTest: $(HERE)afBiasTest.c $(HERE)../af_bias.h
+	$(CC) $(CFLAGS) -I$(dir $<).. -Wshadow -o $@ $<
+
+run-boards:: afBiasTest
+	./afBiasTest

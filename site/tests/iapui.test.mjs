@@ -33,12 +33,14 @@ class El {
 	get textContent() { return this.children.map((c) => (c instanceof El ? c.textContent : c.text)).join(""); }
 	set textContent(v) { this.children = [{ text: String(v) }]; }
 	get firstChild() { return this.children[0]; }
+	get childNodes() { return this.children; }
 }
 const strings = readFileSync(fileURLToPath(new URL("../i18n/en.json", import.meta.url)), "utf8");
 globalThis.Node = El;
 globalThis.document = { createElement: (t) => new El(t), body: new El("body"), getElementById: (id) => (id === "i18n" ? { textContent: strings } : null) };
 
-const { makeStockRoutes } = await import("../static/js/flasher/iapui.js");
+const { makeStockRoutes, variantWarning } = await import("../static/js/flasher/iapui.js");
+const { h } = await import("../static/js/flasher/dom.js");
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
 const json = (n) => JSON.parse(readFileSync(join(DIR, n), "utf8"));
@@ -69,7 +71,7 @@ function route(r = radio, host = {}) {
 				calls.found = () => { l.ready = true; resolve({ id: "x" }); };
 				signal.addEventListener("abort", () => { calls.aborted = true; reject(new Error("stopped")); });
 			}),
-			write: async () => { calls.write++; l.ready = false; },
+			write: async () => { calls.write++; await host.onWrite?.(l); l.ready = false; },
 		};
 		return l;
 	};
@@ -117,6 +119,29 @@ test("factory update mode: leaving the step while the page listens stops the lis
 	assert.ok(r2.calls.aborted && r2.calls.write === 0);
 });
 
+test("factory update mode: a session without its cable, or with a lost or faulty one, opens it again before it listens", async () => {
+	for (const stream of [null, { lost: true }, { lost: false, fault: new Error("stalled") }]) {
+		let opened = 0, refuse = true;
+		const r = route(radio, { reopen: async () => {
+			opened++;
+			if (refuse) throw Object.assign(new Error("no port selected"), { name: "NotFoundError" });
+			return (r.state.c7.stream = { lost: false });
+		} });
+		r.state.c7.stream = stream;
+		const box = r.routes.iapRestoreView(backup(), null, () => {});
+		box.isConnected = true;
+		r.forwards.at(-1).click();
+		await sleep(10);
+		assert.deepEqual([opened, r.calls.made], [1, 0], "no cable chosen: nothing listens");
+		refuse = false;
+		r.forwards.at(-1).click();	// Try Again
+		await sleep(10);
+		assert.deepEqual([opened, r.calls.made, r.calls.listen], [2, 1, 1], "listens on the cable just opened");
+		box.isConnected = false;
+		await sleep(300);
+	}
+});
+
 test("factory update mode: on the page, Cancel stops the listening and offers the step again", async () => {
 	const { forwards, calls, routes } = route();
 	const box = routes.iapRestoreView(backup(), null, () => {});
@@ -159,6 +184,28 @@ test("factory update mode: a loader that identified itself is kept for the next 
 	await sleep(300);
 });
 
+test("factory update mode: while the loader's rate is measured the status says so, then shows what it showed before", async () => {
+	const seen = [];
+	const { forwards, calls, routes } = route(radio, {
+		onWrite: async (l) => {
+			const text = () => box.textContent;
+			const before = text();
+			l.onTune(true);
+			seen.push(text().includes("Finding the radio's connection speed"));
+			l.onTune(false);
+			seen.push(text() === before);
+		},
+	});
+	const box = routes.iapRestoreView(backup(), null, () => {});
+	box.isConnected = true;
+	forwards.at(-1).click();
+	await sleep(10);
+	calls.found();
+	await sleep(1500);
+	assert.equal(calls.write, 1);
+	assert.deepEqual(seen, [true, true]);
+});
+
 test("factory update mode: a second data step failure in a row on one cable says the cable loses data", async () => {
 	const { state, forwards, calls, routes } = route();
 	const fault = { e: null };
@@ -187,6 +234,21 @@ test("factory update mode: a second data step failure in a row on one cable says
 	// another cable (a new stream) starts the count again
 	state.c7.stream = {};
 	assert.doesNotMatch(await tryOnce(blockLost()), /Cable Problem Detected/);
+	// a loader that wrote four times by itself: the cable is named after this one installation
+	state.c7.stream = {};
+	assert.match(await tryOnce(Object.assign(blockLost(), { tries: 4 })), /Cable Problem Detected[^]*4 tries in a row[^]*Use another cable/);
+	// while it writes again, the page says so
+	state.c7.stream = {};
+	forwards.at(-1).click();
+	await sleep(10);
+	const during = [];
+	state.c7.loader.write = async (image, { onPhase }) => {
+		for (const run of [1, 2]) for (const p of ["erase", "write"]) { onPhase(p, { run, runs: 4 }); during.push(/starting the write again\. This is attempt 2 of 4/.test(text(box))); }
+		throw blockLost();
+	};
+	calls.found();
+	await sleep(50);
+	assert.deepEqual(during, [false, false, true, true]);
 	box.isConnected = false;
 	await sleep(300);
 });
@@ -444,4 +506,52 @@ test("update mode: Install without a codec asks once more; Go Back returns to th
 	assert.equal(calls.listen, 1);
 	box.isConnected = false;
 	await sleep(300);
+});
+
+// After an installation that stopped, the page's loader still holds the power of a radio with a power latch, and its
+// switch does nothing: each step that says to turn the radio off also says to take the battery out, or to disconnect a mobile radio's power
+// cable, on those radios only
+test("update mode steps and the silent radio: how to cut the power on every radio whose loader holds the power", () => {
+	const { "flash.restart.battery": hint, "flash.restart.supply": supply } = JSON.parse(strings);
+	const all = json("radios.json").radios.filter((r) => C.boards[r.flash?.board]);
+	const holds = (r) => C.boards[r.flash.board].stub_board.latch !== 255;
+	const mobile = (r) => r.kind === "mobile";
+	assert.ok(all.some((r) => holds(r) && !mobile(r)) && all.some((r) => holds(r) && mobile(r)) && all.some((r) => !holds(r)));
+	const said = (r, el) => {
+		const [battery, cable] = [hint, supply].map((x) => el.textContent.split(x).length - 1);
+		assert.deepEqual([battery, cable], [holds(r) && !mobile(r) ? 1 : 0, holds(r) && mobile(r) ? 1 : 0], r.id);
+	};
+	for (const r of all) {
+		let shown = null;
+		route(r).routes.nothing({ show: (state, ...parts) => { shown = h("div", {}, ...parts); }, act() {}, onAgain() {}, onPowerOn() {} });
+		said(r, shown);
+		if (!r.flash.update_mode) continue;
+		const { state, routes } = route(r, { cableBanner: () => null });
+		said(r, routes.iapRestoreView(backup(), null, () => {}));
+		if (!r.flash.second) continue;
+		// both receivers in one card: the hint once, with the first one's steps
+		const image = Uint8Array.from({ length: 4096 }, (_, i) => (i * 7 + 1) & 0xFF);
+		state.firmware = { image, source: "a build", manifest: {}, second: { image } };
+		state.c7.decision = { mode: "none" };
+		const box = routes.iapBothView();
+		assert.match(box.textContent, /Receiver B/);
+		said(r, box);
+	}
+	// the second receiver on its own: the first one's loader holds the power
+	const two = all.find((r) => r.flash.second && holds(r));
+	let shown = null;
+	const second = { ...two, flash: { ...two.flash, board: two.flash.second.board, via: two.flash.board, second: null } };
+	route(second).routes.nothing({ show: (state, ...parts) => { shown = h("div", {}, ...parts); }, act() {}, onAgain() {}, onPowerOn() {} });
+	assert.ok(shown.textContent.includes(hint));
+});
+
+// A hardware variant in development: the sentence every radio shares, under the name of the radio picked, then what
+// the board lists for that variant
+test("variantWarning: the catalog's sentence names the radio picked, then the variant's notice", () => {
+	const en = JSON.parse(strings);
+	const vd = { kind: "dev", code: "X1", variant: { name: "Example hardware", level: "testing", notice: "FM works." } };
+	const text = variantWarning(vd, "Example XR-1").textContent;
+	const lead = en["flash.variant.dev_text"].replace("{radio}", "Example XR-1").replace("{variant}", "X1 (Example hardware)");
+	assert.equal(text, `${lead} FM works.`);
+	assert.equal(variantWarning({ ...vd, kind: "ok" }, "Example XR-1"), null);
 });

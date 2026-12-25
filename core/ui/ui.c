@@ -10,9 +10,11 @@
 // four times that. When it is off, the first key only wakes the screen (PTT and MONITOR still work: the input layer
 // sends them to the radio directly).
 #include "board.h"
+#include "app/image_stamp.h"
 #include "hal_time.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "app/rtos_static.h"
 #include "ui.h"
 #include "ui_app.h"
 #include "ui_screens.h"
@@ -21,9 +23,8 @@
 #include "radio/radio.h"
 #include "radio/battery.h"
 #include "config.h"
-#if CONFIG_WATCHDOG
+#include "radio/host_tx.h"
 #include "app/watchdog.h"
-#endif
 
 #ifndef RFOUNDRY_RELEASE
 #define RFOUNDRY_RELEASE ""
@@ -43,6 +44,7 @@
 #define SPLASH_MS		1000
 #define SPLASH_POLL_MS		20
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
+#define HOST_TX_FRAME_MS	1000	// while a host transmits
 // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
 // (a full frame of a 240x320 panel on an 8-bit bus costs tens of ms). Not longer than this, so the screen keeps up
 // with a held key
@@ -73,13 +75,9 @@ static void ui_rest(void)
 {
 	if (xTaskGetCurrentTaskHandle() != ui_handle || hal_millis() - rested < BUSY_MAX_MS)
 		return;
-#if CONFIG_WATCHDOG
 	uint32_t feeds = watchdog_state()->feeds;
 	for (uint32_t t0 = hal_millis(); watchdog_state()->feeds == feeds && hal_millis() - t0 < REST_MAX_MS;)
 		vTaskDelay(1);
-#else
-	vTaskDelay(1);
-#endif
 	rested = hal_millis();
 }
 
@@ -173,10 +171,10 @@ static void ui_task(void *arg)
 		ui_svc_boot_text(line1, line2);
 		// the release name when this is one (v26.11), else the commit
 		gfx_frame_begin();
-		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+		ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 		gfx_flush();
 	}
-	ui_app_init();
+	ui_app_init(&view);
 	rested = hal_millis();
 	gfx_set_rest(ui_rest);
 	set_backlight(backlight_wake());
@@ -232,7 +230,9 @@ static void ui_task(void *arg)
 		}
 		if (radio_view_wakes(&view))
 			radio_active_ms = now;
-		if (ui_app_tick(&view, now))
+		// While a host transmits a frame a second at most (radio/host_tx.h): the timer is all that changes, and a redraw
+		// costs the codec 30 ms
+		if (ui_app_tick(&view, now) && (!radio_host_tx() || now - last_draw >= HOST_TX_FRAME_MS))
 			dirty = true;
 		if (ui_app_take_wake())
 			radio_active_ms = now;
@@ -252,17 +252,22 @@ static void ui_task(void *arg)
 	}
 }
 
-void ui_boot_splash(void)
+void ui_boot_message(const char *line1, const char *line2)
 {
 	if (!gfx_init(board.display))
 		return;
 	ui_layout_init();
 	gfx_frame_begin();
-	ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, "", "");
+	ui_draw_splash(image_stamp_display(), RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
 	gfx_flush();
+}
+
+void ui_boot_splash(void)
+{
+	ui_boot_message("", "");
 }
 
 void ui_start(void)
 {
-	xTaskCreate(ui_task, "ui", UI_TASK_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
+	RTOS_TASK(ui_task, "ui", UI_TASK_STACK_WORDS, NULL, UI_TASK_PRIORITY, &ui_handle);
 }

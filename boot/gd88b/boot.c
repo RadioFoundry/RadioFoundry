@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
-// GD-88 SoC B first stage (boot/README.md): drives B's transmitter off, then offers the boot ROM's handshake on UART3,
+// GD-88 SoC B BL2 (boot/README.md): drives B's transmitter off, then offers the boot ROM's handshake on UART3,
 // B's link to A (boot/hrc7000/stage.c). B has no cable of its own: the host reaches this stage through RadioFoundry on A, which
 // bridges the programming cable to the link (docs/spec/rx2-link.md 4). Without a host it goes on to the application.
 //

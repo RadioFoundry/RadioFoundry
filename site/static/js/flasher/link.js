@@ -7,9 +7,10 @@
 // option an install learned (origversion.js).
 
 import { be32, concat, le32, sleep, u16be, u16le, u32le, toHex } from "./bytes.js";
-import { wire, note } from "../diag.js";
+import { wire, note, setCrash } from "../diag.js";
+import { VIEW_CRASH, crashLines } from "./crash.js";
 import { serialApi, usbSerialNeeded, UsbSerialPort } from "./usbserial.js";
-import { usbSerialChip, CABLE_FILTERS } from "./adapter.js";
+import { usbSerialChip, isRadioUsb, CABLE_FILTERS, SHORT_REPLY } from "./adapter.js";
 
 export { serialApi };
 
@@ -22,7 +23,8 @@ export const CABLES = CABLE_FILTERS;
 // it for the serial port (netmode.js)
 export const RFOUNDRY_NET = { vendorId: 0x1FC9, productId: 0x0096 };
 const SOF1 = 0xA5, SOF2 = 0x5A;
-export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+export const CMD = { PING: 0x01, VERSION: 0x02, GET_VIEW: 0x09, INFO_CHIP: 0x0B, READ_MEM: 0x0C, REBOOT: 0x0D, STORAGE: 0x0F, HWOPT: 0x21, SUPPORT: 0x25, SATELLITE: 0x26 };
+const VERSION_BUILD = 1;	// VERSION's request byte: start=, preset= and off= alone (debuglink.md 3.1)
 // The status a command not built in, or with nothing to act on, answers (debuglink.md 2)
 const DL_UNAVAILABLE = 4;
 
@@ -61,6 +63,18 @@ export function browserErrorKey(e) {
 	case "NotSupportedError": return /serial device this page/i.test(raw) ? "flash.err.usb_chip" : null;
 	default: return null;
 	}
+}
+
+// No connection to a radio, for a reason on the user's side: no port, driver or permission, the wrong port, a radio that
+// is off or runs something else, a cable that fails or was pulled out, a browser without the API. Not the port this page
+// left open itself (InvalidStateError), which is a fault of the page
+const CONNECT_KEYS = new Set(["no_device", "disconnected", "usb_busy", "port_busy", "gesture", "not_allowed", "connection_lost", "usb_chip", "no_answer",
+	"not_rfoundry", "openfw", "rfoundry_nodebug", "no_serial", "no_usb", "normal_mode", "not_in_bootloader"].map((k) => `flash.err.${k}`).concat("flash.origbackup.unknown_device"));
+const CONNECT_CODES = new Set(["no_serial", "no_answer", "no_answer_cable", "not_rfoundry", "openfw"]);	// transport.js TransportError
+export function connectFailure(e) {
+	if (e instanceof CableError) return true;
+	if (e?.name === "TransportError") return CONNECT_CODES.has(e.code);
+	return CONNECT_KEYS.has(typeof e?.key === "string" ? e.key : browserErrorKey(e));
 }
 
 // Web Serial, or WebUSB standing in for it where Web Serial reaches no USB device (usbserial.js)
@@ -151,6 +165,11 @@ async function within(p, ms) {
 	}
 }
 
+// Resolves when the stream (SerialStream, or a test's without arrived) gets bytes, or after a moment
+export const moreData = (s) => (s.arrived ? Promise.race([s.arrived(20), sleep(20)]) : sleep(1));
+
+const closing = new Map();	// port -> the close under way (SerialStream.close): an open waits for it
+
 export class SerialStream {
 	constructor(port) {
 		this.port = port;
@@ -188,6 +207,7 @@ export class SerialStream {
 			throw new CableError("stalled", `the port did not open within ${Math.round(limits.open / 1000)} s`);
 		});
 		const openFresh = async (opts) => {
+			if (closing.has(port)) await within(closing.get(port), limits.open);
 			try {
 				await opening(port.open(opts));
 			} catch (e) {
@@ -316,7 +336,13 @@ export class SerialStream {
 	// still locked, and a port left open fails the next connection with "The port is already open"
 	// What was written leaves first (OUT_SETTLE): a port closed with data going out can stop a cable for good. Not after
 	// a stalled write: nothing leaves then
-	async close() {
+	close() {
+		const done = this.closeNow().finally(() => { if (closing.get(this.port) === done) closing.delete(this.port); });
+		closing.set(this.port, done);
+		return done;
+	}
+
+	async closeNow() {
 		this.closed = true;
 		const wait = Math.min(this.outUntil + OUT_SETTLE - Date.now(), OUT_WAIT_MAX);
 		if (!this.fault && wait > 0) await sleep(wait);
@@ -390,7 +416,7 @@ export class Link {
 			const r = test(this.s.buf);
 			if (r !== undefined) return r;
 			if (Date.now() > until) return undefined;
-			await sleep(2);
+			await moreData(this.s);
 		}
 	}
 
@@ -421,7 +447,11 @@ export class Link {
 	}
 
 	async version() {
-		return parseKv(new TextDecoder().decode(await this.request(CMD.VERSION)));
+		const ask = async (...part) => parseKv(new TextDecoder().decode(await this.request(CMD.VERSION, new Uint8Array(part))));
+		const v = await ask();
+		// off= too long for the reply: the build's keys alone. Firmware from before that request sends the first reply again
+		if (v.preset === undefined || v.off !== undefined) return v;
+		return { ...v, ...await ask(VERSION_BUILD).catch(() => ({})) };
 	}
 
 	// HWOPT LIST (debuglink.md 3.25): [{name, value (-1: none stored), restart, choices, state}]; state ok, ask,
@@ -438,6 +468,17 @@ export class Link {
 	// HWOPT SET: store a choice (LinkError status 7 when the radio refuses: transmitting, or the board can't store it)
 	async hwoptSet(option, choice) {
 		await this.request(CMD.HWOPT, new Uint8Array([1, option, choice]));
+	}
+
+	// The crash record from before this start, as a report's lines (crash.js); [] without one, or from a firmware without
+	// the crash log. version: this radio's VERSION answer, which says whether it has one
+	async crash(version) {
+		if (!/\bCRASH_LOG\b/.test(version?.features || "")) return [];
+		try {
+			return crashLines(parseKv(new TextDecoder().decode(await this.request(CMD.GET_VIEW, new Uint8Array([VIEW_CRASH])))), version);
+		} catch (e) {
+			return [];	// a report does without it
+		}
 	}
 
 	// SUPPORT INFO (debuglink.md 3.29): {source, repo, hw.<part>, image.addr, image.size}; null from firmware without
@@ -481,43 +522,51 @@ export class Link {
 	// STORAGE INFO (debuglink.md 3.13): whether the settings and journal region is ours, or still holds another
 	// firmware's data ("foreign": the radio then refuses every settings save and codeplug write). "none": the region
 	// didn't start (unusable flash). "nomap": the radio has no such region (a memory chip too small for the board's flash
-	// map: nothing is stored, no codeplug is there and every write is refused). null from a build without the command
+	// map: nothing is stored, no codeplug is there and every write is refused). rangeForeign: the ID database's range
+	// holds data RadioFoundry didn't write, so the radio offers less room for the database until a claim (false from a
+	// build that doesn't send the flags byte). null from a build without the command
 	async storageInfo() {
 		let r;
 		try {
 			r = await this.request(CMD.STORAGE, new Uint8Array([0]));
 		} catch (e) {
-			if (e instanceof LinkError && e.status === DL_UNAVAILABLE) return { region: "nomap", pending: false, settings: null, journal: null, calibration: null };
+			if (e instanceof LinkError && e.status === DL_UNAVAILABLE) return { region: "nomap", pending: false, rangeForeign: false, settings: null, journal: null, calibration: null };
 			if (e instanceof LinkError && !/no answer/.test(e.message)) return null;
 			throw e;
 		}
 		if (r.length < 2) return null;
 		const region = ["none", "ours", "foreign"][r[0]] || String(r[0]);
 		const range = (o) => (r.length >= o + 8 ? { addr: u32le(r, o), size: u32le(r, o + 4) } : null);
-		return { region, pending: !!r[1], settings: range(2), journal: range(10), calibration: range(18) };
+		return { region, pending: !!r[1], rangeForeign: r.length > 26 && !!(r[26] & 1), settings: range(2), journal: range(10), calibration: range(18) };
 	}
 
-	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), then the poll sees it
-	// ours. The token is the chip UID's low word, so only a client that read INFO_CHIP can ask. True once it is ours
+	// STORAGE CLAIM: the radio erases a foreign region and takes it (some 10 sector erases), or, with the region ours,
+	// the foreign blocks of its ID database range; then the poll sees it ours. The token is the chip UID's low word, so
+	// only a client that read INFO_CHIP can ask. True once it is ours; false when the claim ended without that
 	async storageClaim({ timeout = 20000 } = {}) {
 		const chip = await this.chip();
 		if (!chip) throw new LinkError("no chip info");
+		const before = await this.storageInfo();
+		const range = before?.region === "ours";
 		await this.request(CMD.STORAGE, concat(new Uint8Array([2]), le32(chip.token)));
-		note("storage claim sent");
+		note(range ? "storage range claim sent" : "storage claim sent");
 		const until = Date.now() + timeout;
 		while (Date.now() < until) {
 			await sleep(500);
 			const i = await this.storageInfo().catch(() => null);
-			if (i?.region === "ours") return true;
+			if (!range && i?.region === "ours") return true;
+			if (range && i && !i.pending) return !i.rangeForeign;
 		}
 		return false;
 	}
 
-	// READ_MEM (debuglink.md 3.10) in 1000-byte pieces: internal flash, the stock bootloader included
+	ownUsb() { return isRadioUsb(this.s.port?.getInfo?.()); }
+
+	// READ_MEM (debuglink.md 3.10) in pieces of 1000 bytes, or short ones: internal flash, the bootloader included
 	async readMem(addr, size) {
-		const out = new Uint8Array(size);
+		const out = new Uint8Array(size), piece = this.ownUsb() ? SHORT_REPLY : 1000;
 		for (let done = 0; done < size;) {
-			const n = Math.min(1000, size - done);
+			const n = Math.min(piece, size - done);
 			const r = await this.request(CMD.READ_MEM, concat(le32(addr + done), new Uint8Array([n & 0xFF, n >> 8])));
 			if (r.length !== 4 + n || u32le(r, 0) !== addr + done) throw new LinkError(`READ_MEM answer does not match 0x${(addr + done).toString(16)}`);
 			out.set(r.subarray(4), done);
@@ -531,25 +580,61 @@ export class Link {
 	// R area addr len: the reply is "R" + length (BE) + data, or "-" when refused. A read changes nothing, so one
 	// that went unanswered or came back short is asked again, after the rest of a broken reply has drained. The waits
 	// grow: a radio busy for a few seconds (a memory chip erase) must not end a minute-long backup halfway
+	// On the radio's own USB port one long reply cut short is enough: from then on they are read in short ones. A reply
+	// names no address, so one that may still come for an earlier request has to be over before the next request
 	async cpsRead(area, addr, len, tries = 5) {
+		const long = len > SHORT_REPLY && this.ownUsb();
+		if (long && this.shortReplies) return this.cpsReadShort(area, addr, len, tries);
 		for (let i = 0; i < tries; i++) {
 			if (i) await sleep(CPS_RETRY_WAIT[Math.min(i, CPS_RETRY_WAIT.length) - 1]);
 			this.s.clear();
 			await this.s.write(concat(new Uint8Array([0x52, area]), be32(addr), new Uint8Array([len >> 8, len & 0xFF])));
 			const got = await this.waitFor((buf) => {
 				if (buf.length && buf[0] === 0x2D) return null;
-				if (buf.length >= 3 && buf[0] === 0x52 && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
+				if (buf.length >= 3 && buf[0] === 0x52 && u16be(buf, 1) <= len && buf.length >= 3 + u16be(buf, 1)) return buf.slice(3, 3 + u16be(buf, 1));
 				return undefined;
 			});
+			const part = this.s.buf.length > 0;
 			this.s.clear();
 			wire(`R ${area} 0x${addr.toString(16)} ${len}: ${got === undefined ? "no answer" : got === null ? "refused" : `${got.length} bytes`}`);
 			if (got !== undefined) {
 				// a radio that went quiet and came back: the trail keeps it, for the report of a later failure
-				if (i) note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
+				if (i) {
+					note("codeplug read answered after retries", { addr: `0x${addr.toString(16)}`, tries: i + 1 });
+					await this.quiet();	// the radio may answer the earlier tries too
+				}
 				return got;	// null: refused (out of range, not offered)
+			}
+			if (long && part) {	// no byte at all is a busy radio: asked again as it is
+				this.shortReplies = true;
+				await this.quiet();
+				return this.cpsReadShort(area, addr, len, tries);
 			}
 		}
 		throw new LinkError(`no answer to a codeplug read at 0x${addr.toString(16)}`);
+	}
+
+	// Waits until nothing has come for ms, limit at most
+	async quiet(ms = 300, limit = 10000) {
+		const until = Date.now() + limit;
+		do {
+			this.s.clear();
+			await sleep(ms);
+		} while (this.s.buf.length && Date.now() < until);
+		this.s.clear();
+	}
+
+	// cpsRead in replies of up to SHORT_REPLY bytes: what the radio gives, up to len; null when it refuses the first
+	async cpsReadShort(area, addr, len, tries) {
+		const parts = [];
+		for (let done = 0; done < len;) {
+			const got = await this.cpsRead(area, addr + done, Math.min(SHORT_REPLY, len - done), tries);
+			if (!got && !done) return null;
+			if (!got?.length) break;
+			parts.push(got);
+			done += got.length;
+		}
+		return concat(...parts);
 	}
 
 	// The memory chip's size in bytes from the CPS radio info (flashBytes), null when the radio doesn't say
@@ -623,6 +708,7 @@ export async function probe(link) {
 		const v = await link.version();
 		let chip = null;
 		try { chip = await link.chip(); } catch (e) { /* older firmware */ }
+		setCrash(await link.crash(v));
 		return { board: v.board, git: v.git, codec: v.codec, features: v.features || "", display: v.display, version: v, chip };
 	} catch (e) {
 		link.probeError = e;
@@ -640,12 +726,38 @@ export async function grantedPorts(filters) {
 	});
 }
 
+// The granted ports that can be the one at `last` ({port, info}) after its device went away: that port itself first, then
+// the others with its USB IDs (a second cable of the same kind looks the same, so the caller checks what answers)
+export async function returnedPorts(filters, { port = null, info = {} }) {
+	const same = (await grantedPorts(filters)).filter((p) => {
+		const i = p.getInfo();
+		return i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId;
+	});
+	return same.sort((a, b) => (b === port) - (a === port));
+}
+
+// The chooser came too late for its click (choosePort): the next click goes straight to it, or the same checks would
+// spend that click too
+let straightToChooser = false;
+export async function choosePort(options) {
+	try {
+		return await serialApi().requestPort(options);
+	} catch (e) {
+		if (browserErrorKey(e) === "flash.err.gesture") straightToChooser = true;
+		throw e;
+	}
+}
+
 // A granted port (grantedPorts) whose radio answers, so the page needs no chooser: want(probe) says whether it's the
 // radio expected. {stream, port, probe}, or null (none answered, the page shows the chooser). The probe is short: the
 // chooser opens only within a few seconds of the click that asked for it
 // A cable that fails its send check (SerialStream.open) is the answer when no other port is: its CableError is thrown,
 // so the page says what to do instead of opening it once more
 export async function knownRadioPort(filters, want = () => true) {
+	if (straightToChooser) {
+		straightToChooser = false;
+		return null;
+	}
 	let stuck = null;
 	for (const port of await grantedPorts(filters)) {
 		let stream;
@@ -663,7 +775,8 @@ export async function knownRadioPort(filters, want = () => true) {
 	return null;
 }
 
-// Why a probe got no answer, for the message and the error report: what failed, and what the port gave meanwhile.
+// Why a probe got no answer, for the message and the error report: what failed, and what the port gave meanwhile
+// (first: with 0x, because diag.scrub() takes 6 to 8 bare digits for an ID).
 // kind "silent": nothing at all (the wrong port, a radio that is off, a cable not plugged in fully); "link": debug
 // link frames that weren't the reply (RadioFoundry, but the exchange failed); "other": bytes that aren't the debug
 // link, so something else answers there, most often a radio still on its original firmware
@@ -672,7 +785,7 @@ export function silence(link) {
 	const first = s.first || new Uint8Array(0);
 	const kind = !s.received ? "silent" : first[0] === SOF1 && first[1] === SOF2 ? "link" : "other";
 	return { kind, cause: link.probeError ? String(link.probeError.message || link.probeError) : null,
-		received: s.received ?? null, first: first.length ? toHex(first) : null };
+		received: s.received ?? null, first: first.length ? `0x${toHex(first)}` : null };
 }
 
 // The open-firmware CPS's radio info (open-firmware-cps.md 4: area 9, little endian): {structVersion, radioType, git,

@@ -138,6 +138,39 @@ static void testMotorolaBP(void)
 	}
 }
 
+// RX decrypt keeps the channel's errors: a corrected frame is counted downstream, a failed one stays as received
+static void testRxErrors(void)
+{
+	uint8_t plain[3][49], burst[27], rx[27], bits[49];
+	ambe_fec_result_t r;
+
+	for (int f = 0; f < 3; f++)
+	{
+		randomBits(plain[f]);
+		dmrPrivacyAmbeEncode(plain[f], &burst[f * 9]);
+	}
+	dmrPrivacyApplyBurst(DMR_PRIVACY_MOTOROLA_BP, 3, burst, 2, false);
+	memcpy(rx, burst, 27);
+	const uint8_t one[] = { 2, 28 }, four[] = { 0, 4, 8, 12 };
+	for (unsigned i = 0; i < sizeof(one); i++)
+	{
+		uint8_t a = ambeAirBitOfSeq(one[i]);
+		rx[a >> 3] ^= (uint8_t)(0x80u >> (a & 7));
+	}
+	for (unsigned i = 0; i < sizeof(four); i++)
+	{
+		uint8_t a = ambeAirBitOfSeq(four[i]);
+		rx[9 + (a >> 3)] ^= (uint8_t)(0x80u >> (a & 7));
+	}
+	memcpy(burst, rx, 27);
+	dmrPrivacyApplyBurst(DMR_PRIVACY_MOTOROLA_BP, 3, burst, 2, true);
+	ambeFecDecode(&burst[0], bits, &r);
+	CHECK(!r.c0_failed && r.errors == 2 && memcmp(bits, plain[0], 49) == 0, "corrected frame: 2 errors, clear voice (got %u)", r.errors);
+	CHECK(memcmp(&burst[9], &rx[9], 9) == 0, "failed frame left as received");
+	ambeFecDecode(&burst[18], bits, &r);
+	CHECK(!r.c0_failed && r.errors == 0 && memcmp(bits, plain[2], 49) == 0, "clean frame");
+}
+
 static void testAnytoneBP(void)
 {
 	const uint16_t keys[] = { 0x0000, 0x1234, 0x00F8, 0xFFFF, 0xA5C3 };
@@ -281,6 +314,7 @@ int main(void)
 	testFec();
 	testMotorolaBP();
 	testAnytoneBP();
+	testRxErrors();
 	testSignaling();
 	testData();
 

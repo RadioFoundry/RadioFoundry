@@ -13,5 +13,8 @@ uint32_t hal_micros(void);
 void hal_delay_ms(uint32_t ms);
 // Always a busy wait
 void hal_delay_us(uint32_t us);
+// The idle task's wait for the next interrupt with the core stopped, where the platform's clock keeps time through it;
+// elsewhere it returns at once (core/app/watchdog.c)
+void hal_idle_wait(void);
 
 #endif

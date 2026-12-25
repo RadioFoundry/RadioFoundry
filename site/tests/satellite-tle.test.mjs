@@ -247,8 +247,10 @@ test("accepts bulletin satellites with manually supplied frequency profiles", ()
 		now: new Date("2026-11-14T00:00:00Z"), profiles: [profile],
 	});
 	assert.deepEqual(bundle.profiles, [profile]);
-	assert.throws(() => buildTleBundle(catalog, [99001], { profiles: [] }), /enter valid RX/);
+	// The test's own date: on the clock, the TLE ages past the 30-day limit and that check fires first
+	const now = new Date("2026-11-14T00:00:00Z");
+	assert.throws(() => buildTleBundle(catalog, [99001], { now, profiles: [] }), /enter valid RX/);
 	assert.throws(() => buildTleBundle(catalog, [99001], {
-		profiles: [{ ...profile, tx_hz: 1000000000 }],
+		now, profiles: [{ ...profile, tx_hz: 1000000000 }],
 	}), /enter valid RX/);
 });

@@ -35,6 +35,7 @@ typedef struct {
 	int16_t fix_alt_m;		// INT16_MIN = none
 	uint8_t ambiguity;		// 0-4: the blur DMR reports get (APRS101 ch. 8; APRS encodes its own)
 	bool dmr_gps;			// our position in DMR voice calls (ETSI GPS Info LC, CONFIG_DMR_GPS)
+	bool ysf_gps;			// ... in YSF DN calls (CONFIG_YSF)
 } position_cfg_t;
 
 typedef struct {
@@ -50,6 +51,8 @@ typedef struct {
 void position_set_lock(void (*lock)(void), void (*unlock)(void));
 // Start-up: no fix, the settings as defaults until position_load
 void position_init(void);
+// Every radio poll: forget each fix, date and time long out of date, whether anything reads it or not
+void position_tick(uint32_t now_ms);
 // The stored position settings (start-up, and when the settings were replaced)
 void position_load(const settings_t *s);
 void position_get_cfg(position_cfg_t *c);

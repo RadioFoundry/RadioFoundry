@@ -18,7 +18,7 @@ use it too. Both are plain ES modules that also run in Node. The user's view is 
 | `codeplug/model.js` | The editing model. References are the records themselves, so a delete or renumber can't leave one pointing at the wrong record. `encode()` rewrites only changed records: an unedited codeplug round-trips byte for byte. `validate()` returns the Problems list |
 | `codeplug/iddb.js` | The DMR ID database, format N (7.5): area 1, then area 2 up to the radio's end |
 | `codeplug/csv.js` | Tables as CSV (RFC 4180): fixed English headers, references by name, import matched by number then name |
-| `codeplug/chirp.js` | CHIRP's CSV channel list to the model and back: FM channels only, replacing the channels and zones |
+| `codeplug/chirp.js` | Imports and exports FM, NFM and air band AM in CHIRP CSV files. Import replaces the channels and zones |
 | `codeplug/chirp_img.js` | A CHIRP `.img` of one radio model: the memory layout learned from an image and the CSV CHIRP wrote from it, never from CHIRP's source. Gives rows to the CSV reader. A model is added by learning its layout the same way; the footer names the model, and any other is refused ([layout](../spec/hardware-uv5r-chirp-image.md)) |
 | `codeplug/yaml.js` | The YAML subset qdmr writes: block and flow maps and lists, quoted values, `!default` tags, comments. Anchors are refused |
 | `codeplug/qdmr.js` | qdmr YAML to the model and back ([qdmr-yaml.md](../spec/qdmr-yaml.md)), with notes on what each side can't hold |
@@ -80,7 +80,8 @@ The radio's bytes a write compares with (`S.conn.image`) belong to one radio. A 
 radio on it is swapped, so before every read and write the page asks `who(radios)`: the board again and the chip UID
 (INFO_CHIP). A different UID, or none, drops the image and the write reads the radio first. `keepIdentity(want, have)`
 copies the radio's name, DMR ID and boot text (`IDENTITY`) into the image it writes, for one codeplug written to
-several radios.
+several radios. `keepUnitIds` does the same for the radio-wide P25 and NXDN unit IDs, which are records of the settings
+area: a radio without one gets none, so no radio takes over another's ID.
 
 A browser can't reach the radio's UDP port or its http server (see USB network mode above), so for a radio in USB
 network mode the editor saves `codeplug.bin` for `tftp put` instead.

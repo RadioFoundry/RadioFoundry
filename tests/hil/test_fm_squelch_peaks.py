@@ -68,10 +68,10 @@ def _shut_level(radio):
 @pytest.mark.feature("fm", "vfo_fm")
 @pytest.mark.rf
 @pytest.mark.bench_service
-@pytest.mark.needs_switch("VFO_FM")
+@pytest.mark.needs_switch("VFO", "FM")
 @pytest.mark.parametrize("burst", list(BURSTS))
 def test_fm_squelch_voice_peaks(radio, sdr_bench, pytestconfig, burst):
-    if "VFO_FM" not in radio.features():
+    if not {"VFO", "FM"} <= radio.features():
         skip("not_built", "built without the FM VFO")
     radio.go_home()
     if radio.screen() == "hotspot":

@@ -19,7 +19,6 @@ static const stm32_spi_flash_cfg_t cfg = {
 	.cpol = true, .cpha = true,		// mode 3, as the LCD on the same bus
 	.br = 0,				// APB1 36 MHz / 2 = 18 MHz (hardware-md9600.md 12.1)
 	// No assumption about the maker: any part that answers with a size (hardware-md9600.md 12.1)
-	.device = 0, .device_mask = 0,
 	.map = &md9600_flash_map,
 	.bus_take = md9600_spi2_lock,
 	.bus_give = md9600_spi2_unlock,

@@ -27,8 +27,10 @@ typedef struct {
 	// side's level itself); NULL when the radio has one. The UI's volume bar shows both (radio_view_t.volume_b). Read only
 	// where board.mk says BOARD_VOLUME_B := y (hal_traits.h)
 	int8_t (*volume_b)(void);
-	// False once the user has switched the radio off (the core then saves and calls latch(false))
-	bool (*switch_on)(void);
+	// The power switch's level now, right from init and with no filtering (core/radio/power_switch.h does that for every
+	// radio): true with the volume knob at off, or with the power button pressed (board trait POWER_BUTTON). False while
+	// it can't be read yet
+	bool (*switch_off)(void);
 	void (*led)(uint8_t which, bool on);
 	// Optional: microphone level 0..100, logarithmic (about 0.7 dB per step, 0 = silence), for VOX
 	uint8_t (*mic_level)(void);
@@ -39,6 +41,13 @@ typedef struct {
 	// supply, such as a mobile; NULL otherwise. Shown only: the battery warnings, charge level and
 	// power-off never act on it (board_volts)
 	uint16_t (*supply_mv)(void);
+	// Optional: a charger is charging the battery now (false once it is done, or with no charger); NULL when the
+	// radio can't tell. The status bar marks the battery while true
+	bool (*charging)(void);
+	// External power (a charger, a computer) alone can run the radio with the knob at off: the core restarts when it
+	// keeps the radio running after a switch-off, and the second-stage bootloader shows the charging screen
+	// (docs/spec/radio-features.md 5.5). Board trait CHARGE
+	bool switch_at_start;
 } hal_power_t;
 
 #endif

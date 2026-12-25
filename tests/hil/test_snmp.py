@@ -20,7 +20,6 @@ from rfoundry_hil import DebugLink, DebugLinkError, skip
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 import rfoundry_snmp  # noqa: E402
-from hil_config import rig
 
 INDIVIDUAL_NET = 0x0C000000      # 12.0.0.0/8, IPGW_INDIVIDUAL_NET
 PERIPHERAL_NET = 0x0D000000      # 13.0.0.0/8, IPGW_PERIPHERAL_NET
@@ -53,9 +52,9 @@ def _value(vbs, name):
 def test_snmp_usb(radio, pytestconfig):
     if "SNMP" not in radio.features():
         skip("not_built", "built without CONFIG_SNMP")
-    # On a DMR channel: the DMR objects (talk group, target type) are only in the walk then
+    # In DMR: the DMR objects (talk group, target type) are only in the walk then
     radio.go_home()
-    radio.find_channel(round(rig(pytestconfig, "dmr-freq") * 1e6), "dmr")
+    radio.dmr_vfo()
     own_id = int(radio.view(["dmr"]).get("dmr.own_id", "0"))
     assert 0 < own_id < (1 << 24), "no DMR ID: the gateway can't make an address"
     before = radio.view(["snmp"])

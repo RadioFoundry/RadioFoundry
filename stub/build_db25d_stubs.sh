@@ -2,17 +2,17 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 #
-# Build the DB25-D runtime-entry stubs (the ones stubtool loads with --rfoundry-enter) for both RAM layouts:
-#   stub_db25d_rfoundry.bin      linked for 0x30000, 128 KB window   (a build without CONFIG_DMR: boards/db25d/fm_only.ld)
-#   stub_db25d_rfoundry_dmr.bin  linked for 0x1D000, 72 KB window    (CONFIG_DMR=y: boards/db25d/memory.ld)
-# The base and size must match HRC_STUB_BASE / HRC_STUB_SIZE in boards/db25d/config.mk: the running firmware reports
-# them in STUB INFO and stubtool picks the image by that base. The monitor is position dependent, so a stub linked for
+# Build the DB25-D's position-dependent runtime-entry stubs (stubtool --legacy-stub) for the RAM spans of older builds:
+#   stub_db25d_rfoundry.bin      linked for 0x30000, 128 KB window   (older builds with CONFIG_DMR=n)
+#   stub_db25d_rfoundry_dmr.bin  linked for 0x1D000, 72 KB window    (older builds with CONFIG_DMR=y)
+# The running firmware reports its span in STUB INFO and stubtool picks the image by that base. Current builds report
+# 0x45000 (boards/db25d/config.mk HRC_STUB_BASE), which only the universal stub serves. The monitor is position dependent, so a stub linked for
 # the wrong base would run wild.
 #
 #   STUB_SRC=/path/to/monitor/source STUB_HOST=user@buildhost stub/build_db25d_stubs.sh [OUTDIR]
 #
 # STUB_SRC holds common/ and hrc7000/ of the monitor (kept with the reverse-engineering notes, not in this tree).
-# STUB_HOST is a machine with docker and the csky-elf GCC 14 image (STUB_IMAGE, default rfoundry/csky-gcc14:latest); leave it
+# STUB_HOST is a machine with docker and the csky-elf image (STUB_IMAGE, default platform/hrc7000's pinned image); leave it
 # empty to run docker here. STUB_W is the scratch directory on that machine. Then embed the results:
 #   python3 stub/embed_stub.py stub/stubtool.py DB25D OUTDIR/stub_db25d_rfoundry.bin
 #   python3 stub/embed_stub.py stub/stubtool.py DB25D_DMR OUTDIR/stub_db25d_rfoundry_dmr.bin
@@ -20,7 +20,7 @@ set -e
 SRC=${STUB_SRC:?set STUB_SRC to the monitor source directory (common/ and hrc7000/)}
 HOST=${STUB_HOST-}
 W=${STUB_W:-/tmp/rfoundry-stub-build}
-IMAGE=${STUB_IMAGE:-rfoundry/csky-gcc14:latest}
+IMAGE=${STUB_IMAGE:-$("$(dirname "$0")/../tools/platform_toolchain.sh" hrc7000 image)}
 OUT=${1:-$(pwd)/stub-out}
 mkdir -p "$OUT"
 

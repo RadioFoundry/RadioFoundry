@@ -12,11 +12,9 @@ Skips and failures. Only a missing radio or SDR bench, or a run without --allow-
 (dmr.modem_voice=1: no frame reaches the voice layer; test_dmr_voice counts its bursts), except the deviation, wide
 offset and strong signal tests, which judge such a radio by its voice bursts (below). Once the radio, its DMR and
 the bench are there, anything else that keeps the check from running fails: a speech file that isn't 9-byte frames,
-no vocoder merged (dmr.codec=0), no channel on --dmr-freq, firmware without the view keys or the test signal. The
-deviation and wide offset tests also skip on a bench board that can't do what they need (below). The talkgroup comes
-from the radio: the bench calls the channel's talk target (dmr.target_id, always listened to), or the radio's own ID
-privately when the target is a private ID, on the channel's own color code, so a wrong --dmr-tg / --dmr-cc can't
-filter the call out.
+no vocoder merged (dmr.codec=0), firmware without the view keys or the test signal. The deviation and wide offset
+tests also skip on a bench board that can't do what they need (below). The radio listens in the DMR VFO on --dmr-freq
+(Radio.dmr_vfo), its color code and talk target set to the ones the bench calls, so no codeplug channel is needed.
 
 test_dmr_audio_rx: the bench sends the speech recording as one call. Pass: the call is played (call.rx_calls_played
 +1), at least 90 % of the frames sent reach the voice layer (voice.rx_in; the recording padded to whole superframes;
@@ -105,37 +103,15 @@ def read_frames(path):
     return [data[i:i + 9] for i in range(0, len(data) - len(data) % 9, 9)]
 
 
-def find_dmr_channel(radio, rx_hz):
-    """Select a DMR channel on rx_hz: in the current zone first, then in the others (the radio fixture puts the zone
-    back). Fails when no zone has one."""
-    try:
-        return radio.find_channel(rx_hz, "dmr")
-    except AssertionError:
-        pass
-    core = radio.core()
-    here, count = int(core.get("zone_index") or 0), int(core.get("zone_count") or 0)
-    for z in [i for i in range(count) if i != here]:
-        radio.link.zone(z)
-        radio.wait_for(lambda v: v.get("zone_index") == str(z), what=f"zone {z}")
-        try:
-            pos = radio.find_channel(rx_hz, "dmr")
-            print(f"DMR channel on {rx_hz / 1e6:.5f} MHz in zone {z} ({radio.core().get('zone_name')})")
-            return pos
-        except AssertionError:
-            continue
-    pytest.fail(f"no DMR channel on {rx_hz / 1e6:.5f} MHz in any of the {count} zones: give --dmr-freq a frequency "
-                "the codeplug has a DMR channel on")
-
-
 def dmr_channel(radio, pytestconfig, modem_ok=False):
-    """Put the radio on its DMR channel at --dmr-freq and work out the call that reaches its speaker. Returns
+    """Put the radio in the DMR VFO at --dmr-freq and work out the call that reaches its speaker. Returns
     (freq, cc, dst, private, own_id). Fails (not skips) when the radio has DMR but can't play a call. modem_ok: a
     radio whose modem plays the voice itself goes on (the test counts its bursts) instead of skipping."""
     if "DMR" not in radio.features():
         skip("not_built", "DMR AUDIO NOT CHECKED: firmware built without DMR")
     freq = rig(pytestconfig, "dmr-freq")
     radio.go_home()
-    find_dmr_channel(radio, round(freq * 1e6))
+    cc, dst, private = radio.dmr_vfo(round(freq * 1e6), note="DMR AUDIO NOT CHECKED: ")
     d = radio.view(["dmr"])
     modem = d.get("dmr.modem_voice") == "1"
     if modem and not modem_ok:
@@ -149,7 +125,6 @@ def dmr_channel(radio, pytestconfig, modem_ok=False):
     if missing and not modem:
         pytest.fail(f"firmware without the view keys {missing}: the audio checks can't run (an older build?)")
     own = int(d.get("dmr.own_id", 0))
-    cc, dst, private = radio.dmr_call_target()
     print(f"channel at {freq} MHz: cc {cc}, own ID {own}, talk target {d.get('dmr.target_id')}"
           f"{' (private)' if d.get('dmr.target_private') == '1' else ''} -> the bench calls "
           f"{'private ' if private else 'TG '}{dst}")

@@ -5,13 +5,11 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
-// A board changes a setting in boards/<id>/freertos_board.h, read first; every setting below it is a default
-#if __has_include("freertos_board.h")
-#include "freertos_board.h"
-#endif
-
 #include <stdint.h>
 extern uint32_t SystemCoreClock;
+#ifndef __ASSEMBLER__
+#include "app/rtos_heap.h"	// the heap's least size
+#endif
 
 #define configUSE_PREEMPTION			1
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION	1
@@ -23,7 +21,14 @@ extern uint32_t SystemCoreClock;
 #else
 #define configMINIMAL_STACK_SIZE		128
 #endif
-// No configTOTAL_HEAP_SIZE: the heap (heap_5) is the rest of the CCM, from the linker (ccm.c, common.ld)
+// Task stacks and kernel objects are statics in the CCM (app/rtos_static.h, platform.mk RFOUNDRY_RTOS_RAM_SECTION).
+// The heap (heap_5) is the rest of the CCM, from the linker (ccm.c, common.ld): this is the least it may be, the
+// core's buffers made on demand and the DMR soft combiner (hrc/dmr_glue.c) while DMR runs
+#define RTOS_HEAP_PLATFORM			(CONFIG_DMR ? RTOS_HEAP_BLOCK(RTOS_HEAP_DMR_SOFT) : 0u)
+#define RTOS_HEAP_NEED_COUNT			(RTOS_HEAP_CORE_COUNT + (CONFIG_DMR ? 1u : 0u))
+#define configTOTAL_HEAP_SIZE			RTOS_HEAP_SIZE(RTOS_HEAP_CORE + RTOS_HEAP_PLATFORM,	\
+							       RTOS_HEAP_MAX(RTOS_HEAP_CORE_LARGEST, RTOS_HEAP_PLATFORM),	\
+							       RTOS_HEAP_NEED_COUNT)
 #define configMAX_TASK_NAME_LEN			12
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1
@@ -32,9 +37,17 @@ extern uint32_t SystemCoreClock;
 #define configUSE_COUNTING_SEMAPHORES		1
 #define configQUEUE_REGISTRY_SIZE		0
 #define configUSE_TASK_NOTIFICATIONS		1
-#define configSUPPORT_STATIC_ALLOCATION		0
+#define configSUPPORT_STATIC_ALLOCATION		1
+// Every task, queue, lock and timer has memory of its own (app/rtos_static.h): without dynamic allocation FreeRTOS
+// declares no dynamic create function, so a call to one fails to compile. The heap's own file is built with
+// RFOUNDRY_RTOS_HEAP (the Makefile): pvPortMalloc stays for the buffers in app/rtos_heap.h. No other file's types
+// depend on the switch there
+#ifdef RFOUNDRY_RTOS_HEAP
 #define configSUPPORT_DYNAMIC_ALLOCATION	1
-#define configUSE_IDLE_HOOK			CONFIG_WATCHDOG	// the watchdog feed (core/app/watchdog.c)
+#else
+#define configSUPPORT_DYNAMIC_ALLOCATION	0
+#endif
+#define configUSE_IDLE_HOOK			1	// the watchdog feed (core/app/watchdog.c)
 #define configUSE_TICK_HOOK			1
 #define configCHECK_FOR_STACK_OVERFLOW		2
 #define configUSE_MALLOC_FAILED_HOOK		1
@@ -66,7 +79,7 @@ extern uint32_t SystemCoreClock;
 #define configLIBRARY_LOWEST_INTERRUPT_PRIORITY		15
 // Even, so it survives a part with 3 priority bits: the APM32F405/407 clones keep only the top 3 bits of each priority,
 // and the kernel's start-up check fails on a level they can't hold (an odd one), every boot (gotchas.md 13.11). Only
-// the HR_C5000's voice port read is at 4 (platform/stm32f4/hrc/dmr_glue.c), and every bus transfer must mask it
+// the HR_C5000's voice port read is at 4 (platform/cortexm/hrc/dmr_glue.c), and every bus transfer must mask it
 #define configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY	4
 #define configKERNEL_INTERRUPT_PRIORITY		(configLIBRARY_LOWEST_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY	(configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))

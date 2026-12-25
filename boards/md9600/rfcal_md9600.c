@@ -14,9 +14,6 @@ static const md9600_cal_row_t pa_row[MD9600_FACTORY_PA_ROWS] = {
 	MD9600_CAL_POWER_LOW, MD9600_CAL_POWER_MID_LOW, MD9600_CAL_POWER_MID, MD9600_CAL_POWER_HIGH,
 };
 
-// The ramp's ends: the drive where the PA's output reaches the exciter's leak, from one radio's sweep
-static const uint16_t pa_floor[2] = { [MD9600_UHF] = 440, [MD9600_VHF] = 870 };
-
 // The levels under the lowest row (1, 2.5 and 5 W): a part of that row's drive, per mille, the part closest to the
 // power at every point swept (hardware-md9600.md 5.6). The rows carry each radio's PA, so the parts follow it
 static const uint16_t low_part[2][MD9600_LOW_LEVELS] = {
@@ -27,6 +24,15 @@ static const uint16_t low_part[2][MD9600_LOW_LEVELS] = {
 // so they stay apart and in order on a radio whose lowest row is low. The floor only bounds them from below (the
 // power loop loses control under it); the drives themselves are parts of the radio's own row (radio/pa_level.h)
 #define LOW_FLOOR_STEP	16u
+// The floor is a part of the lowest row, per mille, as the turn-on moves with the PA as the rows do: 5 % over the
+// highest turn-on seen, UHF 0.44 of the row (400-480 MHz), VHF 0.79 (137-174 MHz), for the spread between radios.
+// A fixed drive can't follow it
+static const uint16_t floor_part[2] = { [MD9600_UHF] = 470, [MD9600_VHF] = 830 };
+
+static uint16_t floor_of_row(uint8_t b, uint16_t row0)
+{
+	return pa_level_part(row0, floor_part[b]);
+}
 
 static bool pa_ok(uint8_t band)
 {
@@ -113,7 +119,8 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	}
 	if (power < MD9600_LOW_LEVELS) {
 		uint8_t b = band_of_hz(hz);
-		uint16_t d = pa_level_part(row0, low_part[b][power]), min = (uint16_t)(pa_floor[b] + LOW_FLOOR_STEP * (power + 1u));
+		uint16_t d = pa_level_part(row0, low_part[b][power]);
+		uint16_t min = (uint16_t)(floor_of_row(b, row0) + LOW_FLOOR_STEP * (power + 1u));
 		*dac = apc_clamp(d > min ? d : min);
 		return *dac < apc_clamp(row0);
 	}
@@ -126,9 +133,14 @@ bool md9600_cal_apc(uint32_t hz, uint8_t power, uint16_t *dac)
 	return *dac > apc_clamp(below);
 }
 
-uint16_t md9600_cal_apc_floor(uint8_t band)
+uint16_t md9600_cal_apc_floor(uint32_t hz, uint16_t apc)
 {
-	return band < 2u ? pa_floor[band] : 0u;
+	uint16_t row0;
+	if (!md9600_cal_pa_row(hz, 0, &row0)) {
+		return 0u;			// no lowest row: no level transmits here
+	}
+	uint16_t f = floor_of_row(band_of_hz(hz), row0);
+	return f < apc ? f : 0u;
 }
 
 bool md9600_cal_squelch(uint32_t hz, uint16_t *l1_open, uint16_t *l9_open)

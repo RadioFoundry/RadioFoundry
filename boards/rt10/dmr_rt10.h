@@ -21,9 +21,10 @@
 #endif
 #if CONFIG_DMR
 #include "modem/hrc7000/hrc7000.h"
+#include "hrc_board.h"
 #include "dmr_rfburst.h"
 // Once, from the radio init, with the modem attached and powered on: the shared glue, the PCM audio, the RF task
-void rt10_dmr_init(hrc7000_t *modem);
+void rt10_dmr_init(hrc7000_t *modem, hrc_board_t *hb);	// fills hb's DMR and speaker hooks
 // The modem into DMR with the bias for the receive frequency, and back to FM. The FD6818's set is the radio's
 void rt10_dmr_enter(uint32_t mod_bias);
 void rt10_dmr_leave(void);

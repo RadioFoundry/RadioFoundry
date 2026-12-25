@@ -19,7 +19,7 @@ change.
 
 test_sfr_cwid (rf, radio_tx, bench_service): with the CW ID on (setting sfr_cwid 1, 5 minutes) the first ID follows
 the first repeated call once the channel has been quiet 2 s. Pass: dmr.sfr_cwid_sent or dmr.sfr_cwid_cut (a radio
-name that isn't a callsign: nothing keyed) went up by one. Built without CONFIG_SFR_CWID: skipped.
+name that isn't a callsign: nothing keyed) went up by one. Built without CONFIG_SFR: skipped.
 
 test_sfr_user_modes (rf, bench_service): a user-role channel (User or User ERDM) hears the talker's direct copy only.
 Receive mode 0 (repeater only) drops it (call.rx_sfr_direct counts its voice bursts, nothing plays); mode 1 (first
@@ -177,7 +177,7 @@ def _call(sdr_bench, radio, freq, cc, tg, ts, superframes=4):
 @pytest.fixture
 def tx_allowed(radio):
     """TX inhibit off for the test, put back after."""
-    old = int(radio.view(["features"]).get("set.tx_inhibit", "0"))
+    old = int(radio.view(["radio_set"]).get("set.tx_inhibit", "0"))
     _setting(radio, "tx_inhibit", 0)
     yield
     _setting(radio, "tx_inhibit", old)
@@ -242,8 +242,8 @@ def test_sfr_cwid(radio, sdr_bench, pytestconfig, tx_allowed):
     old = int(d.get("dmr.sfr_cwid", 0))
     try:
         _setting(radio, "sfr_cwid", 1)
-    except Exception as e:  # the setting is refused without CONFIG_SFR_CWID
-        skip("not_built", f"built without the CW ID (CONFIG_SFR_CWID): {e}")
+    except Exception as e:  # the setting is refused without CONFIG_SFR
+        skip("not_built", f"built without the CW ID (CONFIG_SFR): {e}")
     try:
         radio.wait_for(lambda x: x.get("dmr.sfr_rpt") == "1", 5, sections=("dmr",), what="repeater role running")
         d0 = radio.view(["dmr"])
@@ -313,7 +313,7 @@ def _user_radio(port, hz, what):
             skip("not_built", f"the {what} has no vocoder merged (dmr.codec=0)")
         if "voice.rx_repeats" not in d or "voice.tx_test" not in d:
             skip("not_built", f"the {what}'s firmware lacks voice.rx_repeats or the voice test signal (an older build?)")
-        inhibit = int(r.view(["features"]).get("set.tx_inhibit", "0"))
+        inhibit = int(r.view(["radio_set"]).get("set.tx_inhibit", "0"))
         return r, snap, inhibit
     except BaseException:
         r.close()

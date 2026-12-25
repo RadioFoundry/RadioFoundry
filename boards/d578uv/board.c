@@ -4,9 +4,11 @@
 #include "board.h"
 #include "config.h"
 #include "d578uv.h"
+#include "model_line.h"
 #include "pins.h"
 #include "mcu_io.h"
 #include "hal_time.h"
+#include "ui/fmt.h"
 #if CONFIG_DMR
 #include "modem/sct/sct_dmr.h"
 #include "modem/sct/sct_ident.h"
@@ -105,7 +107,7 @@ static const keymap_entry_t keymap[] = {
 	{ KEY_MIC_PB, ACT_ZONE_UP, ACT_ZONE_UP, false, false, 'B' },
 	{ KEY_MIC_PC, ACT_ZONE_DOWN, ACT_ZONE_DOWN, false, false, 'C' },
 	{ KEY_MIC_PD, ACT_BACK, ACT_BACK, false, false, 'D' },
-#if CONFIG_BT_PTT
+#if CONFIG_BT
 	// The Bluetooth hand mic's Monitor key: held from its press to its release, as P3's default
 	{ KEY_BT_MONITOR, ACT_MONITOR, ACT_MONITOR, true, false, 0 },
 #endif
@@ -114,6 +116,36 @@ static const keymap_entry_t keymap[] = {
 // Reassignable in Settings > Keys and the codeplug (core/input/keyassign.h), named as printed
 static const uint8_t side_keys[] = { KEY_P3, KEY_P4, KEY_P5, KEY_P6, KEY_PUSH };
 static const char *const side_key_names[] = { "P3", "P4", "P5", "P6", "PUSH" };
+
+void d578uv_model_line(char *buf, uint8_t len)
+{
+	d578uv_model_text(buf, len, d578uv_model_name(), d578uv_if_hz(0), d578uv_if_hz(1));
+}
+
+// The RF chips, then the model (support-info.md 2's order)
+static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
+{
+#if D578UV_RF_WX
+	if (i == 0) {
+		// The class each RF chip slot's probe found, chips 0 to 3 (the diagnostics' rf line)
+		sbuf_t b;
+		sb_init(&b, buf, len);
+		*role = BOARD_HW_RF;
+		for (uint8_t k = 0; k < 4u; k++) {
+			uint8_t kind = d578uv_chip_kind(k);
+			sb_str(&b, kind == D578UV_CHIP_WX ? "wx" : kind == D578UV_CHIP_QA ? "qa" : "no");
+			sb_str(&b, k < 3u ? " " : "");
+		}
+		return true;
+	}
+#endif
+	if (i == D578UV_RF_WX) {
+		*role = BOARD_HW_BOARD;
+		d578uv_model_line(buf, len);
+		return true;
+	}
+	return false;
+}
 
 const board_t board = {
 	.name = BOARD_T_NAME,	// board.mk: the GD32 and Artery builds report their own
@@ -149,9 +181,9 @@ const board_t board = {
 	.context_label = "P2",
 	.lock_label = "EXIT",
 	.lock_on_back = true,
-	.backlight_dims_only = true,
 	.text_star_space = true,
 	.radio = &d578uv_radio,
+	.hw_line = hw_line,
 	.chip_reg = d578uv_chip_reg,
 	.chip_reg_bytes = d578uv_chip_reg_bytes,
 #if CONFIG_DUAL_WATCH
@@ -167,11 +199,14 @@ const board_t board = {
 	.afsk = &d578uv_afsk,
 #endif
 #if CONFIG_AIR
-	// P25 and NXDN through the soft modem: receive on PC0's samples (rxtap_d578uv.c), transmit as PWM on PB9
+	// P25, NXDN and YSF through the soft modem: receive on PC0's samples (rxtap_d578uv.c), transmit as PWM on PB9
 	.air = &air_tap,
 	.baseband = &d578uv_baseband,
 #endif
 	.power = &d578uv_power,
+#if CONFIG_BT
+	.bt = &bt_dev_hal,	// the Bluetooth module on UART4 (bt_d578uv.c)
+#endif
 #if CONFIG_USB
 	.host_port = &usb_cdc_stream,	// the debug link, CPS and the hotspot's MMDVM on the USB serial port
 #if CONFIG_NET_PPP
@@ -182,17 +217,16 @@ const board_t board = {
 #endif
 	.system = &mcu_system,
 #if CONFIG_NAND_STORAGE
-	.flash = &d578uv_flash,
+	.flash = &nand_store_flash,
+#endif
+#if CONFIG_FOTA
+	.fota = &iflash_fota,		// the record and plan at the top of the program flash, the image in the NAND (board.mk)
 #endif
 #if CONFIG_DIAG
 	.diag_line = d578uv_diag_line,
 	.diag_reset = d578uv_diag_reset,
 #endif
 };
-
-// The 12 MHz crystal to 120 MHz
-#define CRYSTAL_HZ	12000000u
-#define CORE_HZ		120000000u
 
 // Transmitter off: PE6 low, the PA DAC at 0, the shift register's TX bit clear (radio_d578uv.c)
 void board_rf_safe(void)
@@ -202,7 +236,7 @@ void board_rf_safe(void)
 
 void board_early_init(void)
 {
-	mcu_clock_init(CRYSTAL_HZ, CORE_HZ);
+	mcu_clock_init(D578UV_CRYSTAL_HZ, D578UV_CORE_HZ);
 	// PA15, PB3 and PB4 are the NAND's MISO and the RF bus: free them from JTAG, keep SWD
 	mcu_jtag_release();
 	// Normal drive on the lines whose circuits were designed for normal drive (an MCU with one drive strength ignores
@@ -229,12 +263,7 @@ void board_init(void)
 	mcu_pin_out(PIN_RAIL, true, false);
 	hal_delay_ms(150);
 	d578uv_bus_init();	// the backlight (on the RF bus) is set before the radio starts
-	d578uv_nand_init();
-#if CONFIG_NAND_STORAGE
-	// The core's storage: mounted before storage_init reads it. Without it the radio runs on
-	// the default settings
-	d578uv_flash.init();
-#endif
+	d578uv_nand_init();	// the core's storage (board.flash) mounts in core/app once the boot splash is up
 #if CONFIG_AIR
 	d578uv_air_init();	// before the modem task, which polls it
 #endif
