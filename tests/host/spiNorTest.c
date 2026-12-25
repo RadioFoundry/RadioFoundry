@@ -112,10 +112,12 @@ static bool chip_op_survives(void)
 	return true;
 }
 
-// Block protection, simplified: any BP bit or CMP protects the whole array
+// Block protection, simplified: any of BP0-BP2 protects the whole array, CMP the whole array unless all three are set.
+// TB and SEC alone protect nothing
 static bool chip_protected(void)
 {
-	return (chip.sr1 & 0x7C) != 0 || (chip.sr2 & 0x40) != 0;
+	uint8_t bp = chip.sr1 & 0x1C;
+	return (chip.sr2 & 0x40) != 0 ? bp != 0x1C : bp != 0;
 }
 
 static void chip_execute(void)
@@ -370,6 +372,7 @@ static void test_unprotect(void)
 		{ 0x00, 0x50, false, 0x81, true },	// CMP alone: the whole chip
 		{ 0x04, 0x52, false, 0x85, true },	// BP0 and CMP, QE kept
 		{ 0x9C, 0x11, true, 0x1C, false },	// SRP with WP low: not cleared, so the driver refuses writes
+		{ 0xA0, 0x11, true, 0x20, true },	// TB alone with WP low: not cleared, but nothing is protected
 	};
 	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		chip_create(1u << 20, 0xEF, 0x40, 0x14);

@@ -167,10 +167,12 @@ bool spi_nor_probe(spi_nor_t *nor)
 	return true;
 }
 
-// Protection found and not cleared: the chip accepts a program or erase and ignores it
+// Protection found and not cleared: the chip accepts a program or erase and ignores it. With BP0-BP2 clear (all set
+// under CMP) nothing is protected, whatever TB, SEC (W25Q) or BP3-BP4 (GD25Q) say
 static bool writable(const spi_nor_t *nor)
 {
-	return nor->protect == 0 || (nor->protect & 0x01u) != 0;
+	uint8_t bp = nor->protect & STATUS1_BP_ANY;
+	return (nor->protect & 0x01u) != 0 || ((nor->protect & 0x80u) != 0 ? bp == STATUS1_BP_ANY : bp == 0);
 }
 
 bool spi_nor_read(const spi_nor_t *nor, uint32_t addr, void *buf, uint32_t len)
