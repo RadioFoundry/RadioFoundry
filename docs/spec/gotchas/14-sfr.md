@@ -141,9 +141,9 @@ the PI header, or at the first voice burst if no PI header was read, or 240 ms a
 (`SFR_PI_HOLD_MS`). A repeater in its hang time stops sending for it. Three things follow:
 
 - The repeater keys 330 ms after the first of three headers, not 150, and the voice runs 210 ms behind the caller, not 90
-  (measured on an HR_C7000). It goes out later than 90 ms, so a lost burst must keep its slot. Bursts waiting in the queue would close up,
-  and a receiver counts the superframe on and decrypts with the wrong part of the keystream. A lost burst leaves the
-  queue shorter than before. With a longer queue the burst's number is wrong, and no slot is left empty for it.
+  (measured on an HR_C7000). So a lost burst must keep its slot: bursts waiting in the queue would close up, and a
+  receiver counts the superframe on and decrypts with the wrong part of the keystream. A lost burst leaves the queue
+  shorter than before. With a longer queue the burst's number is wrong, and no slot is left empty for it.
 - Our copy is up to 210 ms old when the same voice can come again (silence, a keystream that restarts at each
   superframe), so the echo rule (14.2) looks back 130 ms in such a call, not 250 ms.
 - The call's first burst A comes in the slot before our first burst. An HR_C7000 that misses it gives no voice for
