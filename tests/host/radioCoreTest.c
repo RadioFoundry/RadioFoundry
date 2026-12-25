@@ -13870,10 +13870,24 @@ static void test_dstar_dual(void)
 	radio_req_dstar_ur(RDSTAR_UR_ECHO, NULL);
 	CHECK(sm.view.scan == SCAN_DUAL && sm.view.channel_number == 3 && sm.view.ch.mode == RADIO_MODE_DSTAR);
 	CHECK(v->ur_mode == RDSTAR_UR_ECHO && memcmp(dsends()->ur, "       E", 9) == 0 && sm.view.temporary);
+	// The watch goes on: the command is the channel's, kept while the receiver is on the other one and back with it
+	for (int i = 0; i < 400 && sm.view.channel_number != 1; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 1 && v->ur_mode == RDSTAR_UR_CHANNEL);
+	for (int i = 0; i < 400 && sm.view.channel_number != 3; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 3 && v->ur_mode == RDSTAR_UR_ECHO && sm.view.temporary);
+	CHECK(memcmp(dsends()->ur, "       E", 9) == 0);
 	dfar_begin(0, "W1FAR", NULL);
 	dstar_over(400);
 	CHECK(hw.tx_hz == 446100000 && memcmp(dfar_heard.call.h.ur, "       E", DSTAR_CALL_LEN) == 0);
 	CHECK(sm.view.scan == SCAN_DUAL);
+	// It went out once: not again after the next round of the watch
+	for (int i = 0; i < 400 && sm.view.channel_number != 1; i++)
+		run(RADIO_POLL_MS);
+	for (int i = 0; i < 400 && sm.view.channel_number != 3; i++)
+		run(RADIO_POLL_MS);
+	CHECK(sm.view.channel_number == 3 && v->ur_mode == RDSTAR_UR_CHANNEL);
 	CHECK(ui_svc_dual(NULL, 0) && sm.view.scan == SCAN_OFF);
 	dfar_stop();
 	aud.feed = false;

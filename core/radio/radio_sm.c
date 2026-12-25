@@ -665,6 +665,9 @@ static inline __attribute__((always_inline)) void keep_save(radio_sm_t *sm, radi
 	k->rx_tone = ch->rx_tone;
 	k->tx_tone = ch->tx_tone;
 	k->split = sm->view.split;
+#if CONFIG_DSTAR
+	radio_dstar_keep_save(&k->dstar);
+#endif
 #if CONFIG_DMR
 	k->manual = sm->manual && sm->manual_ch == sm->view.channel_number && sm->manual_vfo == sm->view.vfo;
 	k->manual_id = sm->manual_id;
@@ -705,6 +708,10 @@ static inline __attribute__((always_inline)) void keep_load(radio_sm_t *sm, cons
 		ch->tx_tone = k->tx_tone;
 		sm->temp_ts = k->temp_ts;
 	}
+#if CONFIG_DSTAR
+	radio_dstar_keep_load(&k->dstar);	// the load of the channel dropped them (clear_temporary)
+	radio_dstar_poll(&sm->view.dstar);
+#endif
 	set_temporary(sm);
 #if CONFIG_DMR
 	sm->manual = k->manual;

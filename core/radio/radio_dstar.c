@@ -540,6 +540,26 @@ bool radio_dstar_clear_temporary(void)
 	return true;
 }
 
+void radio_dstar_keep_save(radio_dstar_keep_t *k)
+{
+	memcpy(k->ur_temp, ur_temp, sizeof ur_temp);
+	memcpy(k->ur_once, ur_once, sizeof ur_once);
+	memcpy(k->rpt, rpt_temp, sizeof rpt_temp);
+	k->ur_temp_mode = ur_temp_mode;
+	k->ur_once_mode = ur_once_mode;
+}
+
+void radio_dstar_keep_load(const radio_dstar_keep_t *k)
+{
+	memcpy(ur_temp, k->ur_temp, sizeof ur_temp);
+	memcpy(ur_once, k->ur_once, sizeof ur_once);
+	memcpy(rpt_temp, k->rpt, sizeof rpt_temp);
+	ur_temp_mode = k->ur_temp_mode;
+	ur_once_mode = k->ur_once_mode;
+	once_sent = false;	// a command still kept never went out: one that did was dropped before the save
+	ur_changed();
+}
+
 // ── Transmit (radio_air.h) ──
 
 static bool dstar_no_tx(void)

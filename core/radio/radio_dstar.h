@@ -132,6 +132,15 @@ void radio_dstar_ur_unpack(uint64_t bits, char text[RADIO_DSTAR_CALL + 1]);
 bool radio_dstar_link_ok(const char *text);
 // The UR chosen for now dropped (BACK on Home, radio_req_clear_temporary). True when there was one
 bool radio_dstar_clear_temporary(void);
+// The UR and routing chosen on a channel, for the radio task to keep while the receiver is away from it (a dual watch
+// channel, a detour's home channel) and to put back on it. An empty one (first byte 0) is not set
+typedef struct {
+	char ur_temp[RADIO_DSTAR_CALL], ur_once[RADIO_DSTAR_CALL], rpt[2][RADIO_DSTAR_CALL];
+	uint8_t ur_temp_mode, ur_once_mode;
+} radio_dstar_keep_t;
+void radio_dstar_keep_save(radio_dstar_keep_t *k);
+// On the channel just loaded, before it is tuned: the engine takes them at its next begin, or now if it runs
+void radio_dstar_keep_load(const radio_dstar_keep_t *k);
 // Any task: copies of the radio task's, as the view's heard_gen and tx_gen announce them
 void radio_dstar_heard(radio_dstar_heard_t *out);
 void radio_dstar_sends(radio_dstar_sends_t *out);

@@ -288,6 +288,9 @@ typedef struct {
 	bool manual, manual_private, manual_saving, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
 	uint32_t manual_id;
+#if CONFIG_DSTAR
+	radio_dstar_keep_t dstar;	// D-STAR: UR and the routing chosen for now, a command waiting for PTT
+#endif
 } radio_dual_keep_t;
 #endif
 
