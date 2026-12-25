@@ -96,7 +96,7 @@ is `tools/bringup.py list --radio <id>`.
 | `bt_hostlink` | not written | ✕ | ✕ | not written | ✕ | ✕ | not written | off | off | ✕ | not written |
 | `bt01` | off | ✕ | ✕ | off | ✕ | ✕ | off | off | not recorded | ✕ | off |
 | `gps` | pass (seed) | not recorded | ✕ | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | ✕ | ✕ |
-| `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | not recorded | not recorded |
+| `satellite_tle` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | off | ✕ | not recorded |
 | `gps_icon` | not recorded | not recorded | ✕ | not recorded | not recorded | pass, needs re-run | not recorded | not recorded | pass, needs re-run | ✕ | ✕ |
 | `position` | not recorded | not recorded | not recorded | not recorded | not recorded | partial, needs re-run | not recorded | partial, needs re-run | partial, needs re-run | pass, needs re-run | not recorded |
 | `dmr_data_rx` | not recorded | pass (seed) | pass (seed) | not recorded | not recorded | partial, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | pass, needs re-run | not recorded |
@@ -312,7 +312,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 | `APRS_RX` | ● | ● | ● | ● | … | ● | ● | ● | ○ | ● | ● |
 | `APRS_IGATE` | ● | ○ | ● | ● | … | ○ | ● | ● | ○ | ● | ● |
 | `GPS_SKY` | ● | ● | ✕ | ● | ● | ● | ● | ● | ● | ✕ | ✕ |
-| `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ● | ● |
+| `SATELLITE_TLE` | ● | ● | ● | ● | ● | ● | ● | ● | ○ | ✕ | ● |
 | `KEY_ASSIGN` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● | ● |
 | `CHANNEL_LIST` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
 | `CHANNEL_EDIT` | ● | ● | ● | ● | ● | ● | ● | ● | ● | ✕ | ● |
@@ -445,7 +445,7 @@ clock`; ? = not known yet). No driver reads the clock yet ([radio-features.md](s
 |---|---|---:|---:|---|
 | Settings menu on the radio | `UI_SETTINGS` | 13,984 | 11,000 |  |
 | Diagnostics page | `DIAG` | 4,216 | 4,556 |  |
-| Satellite TLE catalog, pass prediction and Doppler compensation | `SATELLITE_TLE` | 28,184 | 27,724 | Needs `DEBUGLINK`. RAM: about 1,270 B, all static. The DM-1701 and MD-UV380 maximal builds keep it on; the MD-9600 maximal build leaves it off to fit app flash. The AT-D578UV AT32 build leaves it off by default and in its maximal build, for RAM. Other default builds keep it on ([satellite.md](spec/satellite.md)). |
+| Satellite TLE catalog, pass prediction and Doppler compensation | `SATELLITE_TLE` | 28,184 | 27,724 | Needs `DEBUGLINK`. RAM: about 1,270 B, all static. The DM-1701 and MD-UV380 maximal builds keep it on; the MD-9600 maximal build leaves it off to fit app flash. The AT-D578UV AT32 build leaves it off by default and in its maximal build, for RAM. A radio without a display can't have it. Other default builds keep it on ([satellite.md](spec/satellite.md)). |
 | Support info on About and the debug link (build source, chips, image hash) | `SUPPORT_INFO` | 3,016 | 2,572 | About 515 bytes of RAM, most of it About's longer text. Read only when About opens or a host asks ([support-info.md](spec/support-info.md)) |
 | Color screen settings (theme, highlight color, filled status bar) | `UI_COLOR` | 1,088 | 1,040 | Off on the DM-1801 Pro (monochrome screen) |
 | 16x32 font | `FONT_XL` | 6,352* | — | Only useful at 240 px and wider (MD-380 is 160 px). Anti-aliased on the DM-32 (7.4 KB of glyphs) |

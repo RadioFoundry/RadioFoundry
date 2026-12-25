@@ -379,11 +379,6 @@ CONFIG_P25_PHASE2 ?= $(CONFIG_P25_TRUNK)
 # core/ui/ui_gps.c, docs/spec/position.md 3). Needs GPS; off, Tools > Position is a page of text
 CONFIG_GPS_SKY ?= $(CONFIG_GPS)
 
-# Satellite TLE storage and tracking (docs/spec/satellite.md); needs DEBUGLINK. Full and amateur builds use 12 KB of
-# update staging
-CONFIG_SATELLITE_TLE ?= $(if $(filter y,$(CONFIG_DEBUGLINK)),y,n)
-
-
 FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_AES DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR TASK_STACKS \
 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK DEBUGLINK_DMRIP DEBUG_MEM CPS_OPENFW CPS_FAST VFO DIAG BENCH_DIAG FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_PT LANG_ZH CJK_GLYPHS LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_PT LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS SCAN DUAL_WATCH BEEP SIG_TONES FM_TX_TONES DTMF \
 	RX_EXT VOX REF_TRIM SPEAKER_SELECT VIBRATE BT BT_AUDIO BT_HOSTLINK FOTA FOTA_UNSIGNED BT01 GPS STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN SUPPORT_INFO FAULT_TRACE AM_RX BCAST_FM APRS APRS_AFSK APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT P25 P25_TRUNK P25_PHASE2 NXDN NXDN_SCRAMBLER YSF DSTAR AIR_RX_ADAPT
@@ -405,7 +400,8 @@ HW_DISPLAY := $(if $(shell sed -n '/^\[hardware\]/,/^\[/s/^display = "none.*/x/p
 HW_TX := $(if $(shell sed -n '/^\[hardware\]/,/^\[/s/^power = "receive only".*/x/p' boards/$(BOARD)/board.toml 2>/dev/null),n,y)
 HW_SECOND_SOC := $(if $(shell sed -n 's/^part_of = .*/x/p' boards/$(BOARD)/board.toml 2>/dev/null),$(if $(shell sed -n \
 	's/^variant_of = .*/x/p' boards/$(BOARD)/board.toml 2>/dev/null),n,y),n)
-# The parts of other features (below) that the hardware rules out, each with its reason (tools/boards.py reads these)
+# The features, and the parts of other features (below), that the hardware rules out, each with its reason
+# (tools/boards.py reads these)
 ifeq ($(HW_TX),n)
 BOARD_UNSUPPORTED += DMR_SIGNALING	# no transmitter: a call alert can't be sent nor a radio check answered
 endif
@@ -418,10 +414,15 @@ BOARD_UNSUPPORTED += DMR_TALKER_ALIAS	# no display to show the caller's alias an
 endif
 ifeq ($(HW_DISPLAY),n)
 BOARD_UNSUPPORTED += BACKLIGHT_TEST	# no display: no backlight to measure
+BOARD_UNSUPPORTED += SATELLITE_TLE	# no display: a satellite can't be picked and a pass can't be shown
 endif
 ifeq ($(HW_SECOND_SOC),y)
 BOARD_UNSUPPORTED += BATTERY_SAVE	# the radio this is part of powers its receiver up and down
 endif
+
+# Satellite TLE storage and tracking (docs/spec/satellite.md); needs DEBUGLINK and a display. Full and amateur builds
+# use 12 KB of update staging
+CONFIG_SATELLITE_TLE ?= $(if $(and $(filter y,$(CONFIG_DEBUGLINK)),$(filter y,$(HW_DISPLAY))),y,n)
 
 # Dependencies
 feature_on = $(filter y,$(CONFIG_$(1)))
