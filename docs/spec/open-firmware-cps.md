@@ -110,7 +110,8 @@ Reply on success:
 
 On failure the reply is a single `-`. The original firmware clips the length to its reply buffer size minus 3 (2045).
 RadioFoundry streams the reply in small pieces instead of building it in a buffer, so it clips at 32768: a client that reads
-large areas (the web flasher's backup) asks for 32 KB at a time and takes what comes back, which is 2045 bytes from
+large areas (the web flasher's backup) asks for 32 KB at a time, 480 bytes on the radio's own USB port after a reply
+cut short (stub-stm32f4.md, short replies), and takes what comes back, which is 2045 bytes from
 the original firmware and older RadioFoundry builds. qdmr checks that the returned length equals the requested one, and asks
 for 2045 or less. The radio info area always returns its own structure length, whatever length was asked for.
 
@@ -363,7 +364,7 @@ range without letting them corrupt the live settings. It can ignore the range, o
 | 0x7518 | 1 | Boot screen type: 0x01 text, 0x00 picture. This byte is also the start of the 7 byte boot PIN block read from 0x7518 |
 | 0x7519 | 1 | Bit 0: boot password (PIN) enabled |
 | 0x751C | 3 | Boot PIN as BCD digits, high nibble first. A nibble of 0xF ends the PIN. Up to 6 digits |
-| 0x7524 | 10 x 2 | Quick-key slots (LE). The CPS's function ids there aren't documented here. RadioFoundry uses the slots for its key assignment: slot 0 the marker 0x4B02, slots 1-9 one per assignable key, the press's `keyfn_t` (including 17, Tone burst, press only) in the low byte and the long press's in the high byte (`core/input/keyassign.h`, `ui.md` 3.1). Layout 1 (marker 0x4B01, a slot each for the press and long press of three keys) is read and rewritten as layout 2 on the first change |
+| 0x7524 | 10 x 2 | Quick-key slots (LE). The CPS's function ids there aren't documented here. RadioFoundry uses the slots for its key assignment: slot 0 the marker 0x4B02, slots 1-9 one per assignable key, the press's `keyfn_t` (including 18, Tone burst, press only) in the low byte and the long press's in the high byte (`core/input/keyassign.h`, `ui.md` 3.1). Layout 1 (marker 0x4B01, a slot each for the press and long press of three keys) is read and rewritten as layout 2 on the first change |
 | 0x7540 | 16 | Boot text line 1 |
 | 0x7550 | 16 | Boot text line 2 |
 | 0x7590 | 0x38 | VFO A, channel record format (7.3.3) |

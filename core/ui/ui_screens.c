@@ -314,6 +314,12 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 }
 #endif
 
+// The monitor opens FM's audio only: on P25, NXDN and YSF the held key just pauses a scan or dual watch
+static bool squelch_held_open(const radio_view_t *v)
+{
+	return v->monitor && v->ch.mode == RADIO_MODE_FM;
+}
+
 // Status strip (P2): state pill, mode, monitor, lock, unread messages, signal, battery.
 // A titled screen (prefix and / or name) on a display under UI_TALL_PX high merges its title into the strip
 // (wireframes 160x128 and 128x64): the pill shows only while not idle, the signal bars and the battery give way to the
@@ -419,7 +425,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	color_t pbg = ui_col.idle, pfg = ui_col.idle_fg;
 	// FM with the monitor holding the squelch open shows RX, as the green LED does (radio_sm.c outputs()); MON stays
 	// beside the mode
-	if (st == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR)
+	if (st == RS_IDLE && squelch_held_open(v))
 		st = RS_RX;
 #if CONFIG_DUAL_WATCH
 	if (st == RS_IDLE && s->dual.on && s->dual.rx != UI_DUAL_NONE)
@@ -1407,6 +1413,23 @@ static void draw_meter(int x, int y, int w, int h, int16_t dbm)
 	}
 }
 
+// The signal line: the meter, then the reading right-aligned in a fixed field as wide as the widest the meter shows
+// (-120 dBm), so the bar keeps its length when the reading crosses from two digits to three (-99 to -100)
+static void draw_signal_line(const font_t *f, int y, int w, int16_t dbm)
+{
+	char buf[16];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+	sb_i32(&b, dbm);
+	sb_str(&b, " dBm");
+	int tw = gfx_text_width(f, buf);
+	int field = gfx_text_width(f, "-120 dBm");
+	if (field < tw)
+		field = tw;
+	gfx_text(f, w - tw, y, buf, ui_col.fg);
+	draw_meter(0, y + f->h / 4, w - field - f->w, f->h / 2, dbm);
+}
+
 // A hardware option the radio still needs from a person (board_hwopt_pending, hal_hwopt.h): what to do, on the home
 // screen and when PTT is refused
 static void hwopt_needed(sbuf_t *b)
@@ -2024,8 +2047,11 @@ static void draw_t3_other(const radio_view_t *v, int y)
 }
 #endif
 
+static void row_text(const font_t *f, int x, int y, int w, const char *label, const char *value, color_t fg,
+	color_t vfg, bool preview);
+
 // Activity on Home, DMR idle: the last call heard. Two lines where they fit (the caller, then where and when), else
-// one line where the caller's name gives way first: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s ago"
+// one line where the age gives way first, then the name: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s"
 static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 {
 	const font_t *sm = ui_layout.small;
@@ -2056,13 +2082,8 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 		gfx_text(sm, 0, y + sm->h, fit, ui_col.dim);
 		return;
 	}
-	// One line: where and when on the right as the longest form that leaves the name 6 characters, the name before it
-	y += (ui_layout.activity_h - sm->h) / 2;
-	gfx_text_fit(sm, where, w - 7 * sm->w, fit, sizeof fit);
-	int ww = gfx_text_width(sm, fit);
-	gfx_text(sm, w - ww, y, fit, ui_col.dim);
-	gfx_text_fit(sm, who, w - ww - sm->w, fit, sizeof fit);
-	gfx_text(sm, 0, y, fit, ui_col.fg);
+	// One line: the name, then where and when in the longest form that leaves the name whole
+	row_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, w, who, where, ui_col.fg, ui_col.dim, false);
 }
 
 #if CONFIG_YSF
@@ -2244,19 +2265,21 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	if (d->call.emergency)
 		sb_str(&b, TR(CALL_CHIP_EMERGENCY, " EMERGENCY"));
 	y = call_line(L->small, y, buf, d->call.emergency ? ui_col.warn : ui_col.dim);
-	if (d->alias[0] != '\0' && s->alias_show) {
-		// The talker alias in quotes, on two lines when it needs them and they fit above the signal line
+	// The talkgroup and signal lines always stay; the position, then the talker alias, take the lines left
+	int left = (L->hint_y - y) / L->small->h - 2, room = left - (d->call.gps_valid ? 1 : 0);
+	if (d->alias[0] != '\0' && s->alias_show && room >= 1) {
+		// The talker alias in quotes, on two lines when it needs them and they fit
 		char lines[2][64];
 		sb_init(&b, buf, sizeof buf);
 		sb_chr(&b, '"');
 		sb_str(&b, d->alias);
 		sb_chr(&b, '"');
-		int room = (L->hint_y - y) / L->small->h - 2;	// the talkgroup and signal lines stay
 		int n = wrap_lines(L->small, buf, w, room >= 2 ? 2 : 1, lines, false);
 		for (int i = 0; i < n; i++)
 			y = call_line(L->small, y, lines[i], ui_col.fg);
+		left -= n;
 	}
-	if (d->call.gps_valid) {	// the caller's ETSI GPS Info: how far and which way, else where
+	if (d->call.gps_valid && left >= 1) {	// the caller's ETSI GPS Info: how far and which way, else where
 		sb_init(&b, buf, sizeof buf);
 		if (d->call.gps_range) {
 			sb_range(&b, d->call.gps_dist_m, d->call.gps_bearing);
@@ -2281,12 +2304,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	}
 	if (y + L->small->h <= L->hint_y) {
 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
-		sb_init(&b, buf, sizeof buf);
-		sb_i32(&b, dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(L->small, buf);
-		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, dbm);
+		draw_signal_line(L->small, y, w, dbm);
 	}
 	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
 		TR(HINT_PTT_REPLIES, "PTT replies"), false);
@@ -2432,7 +2450,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 	sb_init(&b, buf, sizeof buf);
 
 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
-	bool meter = v->state == RS_RX || (v->state == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR);
+	bool meter = v->state == RS_RX || (v->state == RS_IDLE && squelch_held_open(v));
 #if CONFIG_SYNTH_LOCK
 	if (v->rx_unlocked && v->state != RS_TX && v->state != RS_TX_DENIED) {	// in place of the meter and last call
 		gfx_text_fit(sm, TR(DENY_WHY_CANT_TUNE, "Can't tune this frequency"), w, fit, sizeof fit);
@@ -2450,11 +2468,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		sb_i32(&b, v->rssi_dbm);
-		sb_str(&b, " dBm");
-		int tw = gfx_text_width(big, buf);
-		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+		draw_signal_line(big, y, w, v->rssi_dbm);
 		if (!two)
 			break;
 #if CONFIG_AIR
@@ -2463,7 +2477,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		gfx_text(sm, 0, y2, v->monitor ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
+		gfx_text(sm, 0, y2, squelch_held_open(v) ? TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open") :
 			TR(STATE_RECEIVING, "Receiving"), ui_col.rx);
 		break;
 	}
@@ -2566,7 +2580,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 		}
 #endif
-		bool mon = v->monitor && L->activity_h >= 2 * sm->h;
+		bool mon = squelch_held_open(v) && L->activity_h >= 2 * sm->h;
 		y += (L->activity_h - (mon ? 2 : 1) * sm->h) / 2;	// centered in the activity area
 		gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
 		gfx_text(sm, 0, y, fit, ui_col.dim);
@@ -2642,13 +2656,15 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	char form[48];
 	sb_init(&b, buf, sizeof buf);
 	bool tx = v->state == RS_TX && v->vfo;
-	if (v->vfo)
+	if (s->entry)
+		home_entry_text(s, buf, sizeof buf);	// the digits so far, as the standard layout shows them
+	else if (v->vfo)
 		sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
 	else
 		sb_str(&b, v->ch.name);
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
-	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
+	gfx_text(f, 0, y, fit, s->entry ? ui_col.warn : tx ? ui_col.tx : ui_col.fg);
 	y += room;
 	sb_init(&b, buf, sizeof buf);
 #if CONFIG_DMR
@@ -4033,7 +4049,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		return v->vfo && CONFIG_VFO;
 	case QT_MONITOR:
 		sb_str(&b, v->monitor ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
-		return feat(UI_FEAT_MONITOR_LATCH);
+		return feat(UI_FEAT_MONITOR_LATCH) && v->ch.mode == RADIO_MODE_FM;
 	case QT_VOX:
 		sb_str(&b, v->vox_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return feat(UI_FEAT_VOX) && v->ch.mode == RADIO_MODE_FM;
@@ -4266,7 +4282,7 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 {
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->tiny != NULL ? L->tiny : L->small;	// small print: as many lines as fit
-	char buf[40];
+	char buf[64];	// a board line as long as the debug link gives it (cmd_get_diag)
 	sbuf_t b;
 	int y = 0;
 
@@ -4304,16 +4320,18 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 	sb_str(&b, v->state == RS_RX ? " open" : v->state == RS_TX ? " TX" : " closed");
 	if (v->ch.rx_tone.type != TONE_NONE)
 		sb_str(&b, v->tone_ok ? " tone" : " -tone");
-	gfx_text(f, 0, y, buf, ui_col.fg);
-	y += f->h;
+	y = wrap_text(f, buf, y, y + 2 * f->h, true, ui_col.fg);
 
+	// A line wider than the screen goes on in the next row. One that doesn't fit whole starts the next page
+	const int y_end = gfx_height() - f->h;
 	diag_lines_per_page = 0;
-	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= gfx_height() - f->h; i++) {
-		diag_lines_per_page++;
+	for (uint8_t i = first_line; board.diag_line != NULL && y + f->h <= y_end; i++) {
 		if (!board.diag_line(i, buf, sizeof buf))
 			break;
-		gfx_text(f, 0, y, buf, ui_col.dim);
-		y += f->h;
+		if (diag_lines_per_page > 0 && wrap_text(f, buf, y, INT16_MAX, false, 0) > y_end)
+			break;
+		y = wrap_text(f, buf, y, y_end, true, ui_col.dim);
+		diag_lines_per_page++;
 	}
 	char named[32];
 	gfx_text(f, 0, gfx_height() - f->h, key_names(TR(DIAG_HINT, "* more  Back"), named, sizeof named, true),

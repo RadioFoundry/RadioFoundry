@@ -22,9 +22,21 @@ change when one fails.
 
 ## Status
 
-Runs on radios (community testers). The codec builds were checked on a host: TYT 19.26; TYT 19.74 and
-219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A first DMR test
-should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74, S19.74).
+Runs on radios (community testers). First recorded run: by a community tester on a Retevis RT3S GPS, build a4b7d594
+([the record](results/mduv380/)), with the radio-only tests of stages 1-4 below:
+
+| Result | Tests | Why |
+|---|---|---|
+| Passed | 108 | |
+| Skipped | 275 | 257 need an option this run didn't give (208 of them `--allow-rf`, because the radio transmits), 11 are for another radio, 4 need a part this build or platform lacks, 3 need satellite data on the radio |
+| Failed | 6 | 5 are required tests that couldn't run without their setup: an ID database in format N, a P25 trunked channel, a roaming zone, a Tier III site (2 tests). The sixth, `test_theme_is_kept`, had a fault of its own; fixed, it passed in the second recorded run (66b3a6bc) |
+
+The keys, the encoder, the pot ends and the GPS sentences were checked by hand
+([hardware-mduv380.md](../spec/hardware-mduv380.md) section 14). Nothing has run against the SDR bench or on air yet
+(stages 5-9), so FM and DMR voice stay untested there. The codec builds were checked on a host:
+TYT 19.26; TYT 19.74 and 219.74, 5 W and 10 W; TYT and Retevis 18.11 and 18.16; Retevis RT3S 19.06 and 219.60. A
+first DMR test should use a 19.26 file and one whose code goes to the start of sector 10 (RT3S 219.60, any 219.74,
+S19.74).
 
 ## Chinese image
 
@@ -37,7 +49,7 @@ region. That is a compile check, not a radio check.
 |---|---|
 | `lang_zh`, `lang_default_zh` | off in the default build; no bring-up record. Untested on a radio |
 
-Nothing on this radio has run yet (Status above). A run needs a Chinese image and a check that a list, a menu label,
+No Chinese image has run on this radio yet. A run needs a Chinese image and a check that a list, a menu label,
 the status strip and the About page draw whole glyphs with no cropped rows, and that Home still draws without its zone
 line. Until then nothing claims a pass ([features.toml](../../tests/hil/features.toml)).
 
@@ -124,7 +136,7 @@ failure.
 | Encoder: clockwise is the next channel | `rfoundry_debug.py` encoder counters | unknown 5: the decoder's rest state (`input_uvf.c`) |
 | Battery voltage within 0.1 V of a meter | `diag` "bat raw" | unknown 6: `uvf_variant.bat_mul` / `bat_div` |
 | Volume 0 at the stop, 100 at the top | `diag` "vol raw" at both ends | unknown 7: `vol_min`, `vol_break`, `vol_max` |
-| SPI flash JEDEC 0xEF4018 | `info` | the families in `drivers/flash/flash_parts.h` |
+| SPI flash JEDEC 0xEF4018 | `info` | `docs/spec/flash-parts.md` (parts accepted), `drivers/flash/flash_parts.h` (known families) |
 | Calibration read | `diag` "cal" factory or working | the k factors `uvf_variant.cal_k`, the reader `calibration_uvf.c` |
 
 ## 4. AT1846S, HR_C6000

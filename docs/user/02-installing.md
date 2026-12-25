@@ -7,6 +7,10 @@ project's web site, [radiofoundry.org](https://radiofoundry.org/flash/index.html
 (Chrome, Edge) and needs nothing installed. The files you load into it never leave your computer. Nothing here changes
 the radio's calibration.
 
+Firefox 151 or later on a computer also works for radios without a USB bootloader. Your radio's section of the
+[Radio reference](23-radios.md) says how it installs. Before the page can use a serial port, Firefox asks you to install
+a site permission add-on, which you need to accept.
+
 The command line tool **rfoundry** does the same from a terminal. It is the advanced option: use it for scripts, for a
 browser that can't talk to a radio, or for a local build ([Advanced: rfoundry](#advanced-rfoundry-on-the-command-line)).
 
@@ -19,7 +23,7 @@ firmware and has a migration chapter is covered in [Moving from the stock firmwa
 | Item | Where it comes from |
 |---|---|
 | A computer with Windows, macOS or Linux, or an Android phone or tablet | Android: Chrome, and a USB OTG adapter for the cable ([FAQ](21-faq.md)) |
-| A Chromium-based browser | For the web installer |
+| A Chromium-based browser, or Firefox 151 or later on a computer for a radio without a USB bootloader | For the web installer |
 | Your radio's stock firmware file | The manufacturer's file, in a version the installer recognizes. Your radio's "Installing" section names it and where to find it |
 | The radio's USB or programming cable | The cable that came with the radio |
 
@@ -172,7 +176,8 @@ Start the radio normally with RadioFoundry running and choose **Update** in the 
    Commercial or Custom). The update installs the same build of the new release.
    - If a feature is no longer included in your preset, the installer names the feature. To keep it, select
      **Edit Build**, then **Build Firmware**: your current features are already selected.
-   - To change to another preset or choose features yourself, select **Edit Build**.
+   - To change to another preset or choose features yourself, select **Edit Build**. To return to the radio's own
+     build, go back to the first step and select **Undo Changes**.
    - If the build exceeds the radio's memory in the new version, the installer leaves out languages that you didn't add
      and that the radio doesn't start in, and names them. Select **Update** again to continue, or **Edit Build** to make a
      different choice.
@@ -246,6 +251,23 @@ Only the bootloader needs this. The radio's serial port, once it runs RadioFound
 Vendor tools that use the same USB ID (the manufacturer's upgrade tool or CPS) need their own driver back. In Device
 Manager, uninstall the device with **Delete the driver software for this device** checked, then replug.
 
+## Windows: the latency timer of an FTDI cable
+
+A programming cable with an FTDI chip holds the bytes it receives for its latency timer, 16 ms by default, before it
+passes them to the computer. When the computer reaches the radio through the cable, that wait can come with every answer.
+A browser can't change the timer on Windows. You can, once for each cable, in Device Manager:
+
+1. Plug in the cable and open **Device Manager**.
+2. Under **Ports (COM & LPT)**, right-click the cable's port (**USB Serial Port (COMn)**) and choose **Properties**.
+3. On the **Port Settings** tab, click **Advanced...**.
+4. Set **Latency Timer (msec)** to **1** and click **OK** in both windows.
+5. Unplug the cable and plug it in again.
+
+On one radio, reading the codeplug with `tools/cps_client.py` then took 27 seconds instead of 66.
+
+FTDI's driver notes advise against 1, because a USB frame is as long. If transfers fail with 1, set the timer to 2, or
+back to 16. These steps are for cables with an FTDI chip only. On Linux, RadioFoundry's tools set the timer themselves.
+
 ## Install from the command line with a kit
 
 When the web installer can't install, it offers a **manual install kit**: a zip with everything to install the firmware
@@ -254,7 +276,7 @@ there.
 
 | The installer offers it | Where |
 |---|---|
-| The browser has no WebUSB or Web Serial (Safari), or no WebUSB (Firefox) | The start page says so. The step that needs the radio shows the kit instead, with a picker for the stock firmware file. Without WebUSB alone, radios that update over a programming cable still install in the browser |
+| The browser has no WebUSB or Web Serial (Safari), or no WebUSB (Firefox) | The start page says so. The installation step that needs the radio shows the kit instead, with a picker for the stock firmware file. Without WebUSB alone, radios without a USB bootloader still install in the browser |
 | The bootloader connect or the write fails | A line under the error |
 | The radio doesn't answer the cable within three minutes, or preparing it fails | A line under the error |
 
@@ -358,6 +380,9 @@ Developers build with `make BOARD=<board>` and flash the result with
 build/<board>/rfoundry_<board>_codec.bin` flashes it with no `--board`, and `--stock` is needed only for the
 bootloader key. See [building](../dev/building.md).
 
+If the build also writes `rfoundry_<board>_install.bin`, flash that file instead of `rfoundry_<board>.bin`. The install
+file includes the bootloader that starts RadioFoundry, and the radio would not start without it.
+
 ## No codec ("No codec: voice off")
 
 DMR calls show on the screen but there's no audio: the radio has no usable codec. Run the installer again and give it
@@ -399,12 +424,17 @@ and its last steps. You can add a message, an email address for a reply and the 
 file, a backup, the firmware read from the radio). A backup holds your channels, contacts and the radio's calibration:
 uncheck it to leave it out. Attached files and your email address are deleted within 90 days.
 
+The report also says where the radio's firmware last crashed, if it did. Leave the radio on after a crash, because the
+record is lost when the radio is switched off.
+
 **A radio left in update mode:** a backup or install interrupted by a cable pull, or a page closed in the middle, can leave
 a radio in its loader (update mode), where the power switch may do nothing. Choose **Radio Stuck in Update Mode** on the
 installer's first page and pick the radio. On a radio the installer programs through its cable, pick the cable too, and
 the installer restarts it into normal mode; for the others the page says how to restart it by hand. When you connect
 again and the loader is already running (after a page reload, in a new tab or for another task), the installer finds
 the loader and offers **Continue**, and **Restart Radio** next to it when the radio's firmware is complete.
+On a radio with two chips, the firmware of both must be complete.
+If the page cannot check the second one, it asks you to turn the radio off and on instead.
 If the loader does not answer at all, turn the radio off and on; if the power switch does nothing, take the battery out
 for a few seconds.
 

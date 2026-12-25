@@ -36,7 +36,7 @@ The manual names keys by the job they do. Each radio puts those jobs on its own 
 | **\*** | Quick settings / lock or unlock the keys | **\*** | **\*** | **\*** | **\*** | P1 | **\*** |
 | **#** | Actions / Recent | **#** | **#** | **#** | **#** | P2 | **#** |
 | **0** to **9** | Number keys | Number keys | Number keys | Number keys | Number keys | None | Number keys |
-| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
+| **Monitor** | FM: squelch open while held. DMR: digital monitor on / off. P25, NXDN, YSF: pauses a scan or dual watch while held | SK1 | SK1 | SK1 | SK1 | P3 | SK1 |
 | **Talk target** | Talk target picker | Hold **#** | Hold **#** | Hold **#** | Hold **#** | Hold **P2** | Hold **#** |
 | **A/B** | Dual watch: the other channel / dual watch on or off | SK2 | SK2 | SK2 | SK2 | TONE/T.SEL | A/B key, SK2 |
 | **Power level** | Next power level / emergency (held 1.5 s) | SK3 | None | None | None | None | None |
@@ -359,8 +359,8 @@ hear the radio.
 
 ### MD-380 power switch
 
-The power switch is on the volume knob. It is believed to switch the supply directly, so RadioFoundry doesn't see the knob
-turn off. When RadioFoundry switches itself off (auto power off), it drops its power latch. Unchecked on a radio.
+The power switch is on the volume knob. RadioFoundry detects that the knob is off from the battery voltage. Whether auto
+power off can cut the power while the knob is still on hasn't been checked.
 
 ### MD-380 display
 
@@ -389,7 +389,8 @@ A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 ## TYT MD-UV380
 
 Covers the TYT MD-UV380, the MD-UV390, the Retevis RT3S, the MD-UV390 Plus 5 W and the MD-UV390 Plus 10 W, with or
-without GPS. **In bring-up: nothing has run on a radio yet.** It is the DM-1701's board design, and the image is built from the
+without GPS. **In bring-up: the radio-side tests pass on a Retevis RT3S GPS; FM and DMR on air are not checked yet.** It is
+the DM-1701's board design, and the image is built from the
 DM-1701's code with this radio's keys, display, power tables and GPS ([bring-up checklist](../testing/mduv380-bringup.md)).
 
 Settings > Talk & listen > Mic gain sets the microphone level for FM and DMR on this radio. The radio sets the level
@@ -464,7 +465,8 @@ Everything else in the default image stays, including YSF, P25, NXDN and the IP 
   nothing; then the module is switched off again. Once heard, the module is powered only while **Settings > Location >
   GPS** is on, which takes effect at once.
 - No SNMP, split duplex repeater or rig control over the network in the default image ([MD-UV380 SNMP, split duplex and rig control](#md-uv380-snmp-split-duplex-and-rig-control)).
-- Nothing is checked on a radio yet: treat every function as untested.
+- Keys, display, channel knob, volume knob, GPS sentences and the settings store are checked on a Retevis RT3S GPS;
+  FM and DMR voice on air are not yet: treat those as untested.
 
 ## Baofeng DM-32UV
 
@@ -1014,6 +1016,7 @@ A programming cable can hold the line low by itself. Then the flash starts whene
   The hotspot is off by default in the RT10 build until that is resolved. A custom build can turn it on, at that risk.
 - GPS. The radio has no receiver, so DMR position reports and LRRP location replies are off by default in the RT10
   build.
+- Satellite tracking. The radio has no display to pick a satellite or show a pass.
 - The battery scale.
 
 ## TYT MD-9600
@@ -1152,8 +1155,6 @@ the knob, and tone volume 10 is about 20 dB louder. Tone volume 0 turns beeps of
 ## Baofeng DM-36
 
 The channel knob steps through channels. The separate volume/power knob controls speaker volume and switches the handset off. The programming cable connects to the accessory jack. The battery's USB-C socket is for charging.
-
-On radios with RF set-up B, P25 Phase 1 reception uses a wider filter to reduce dropouts when the signal is slightly off frequency. The radio selects the filter automatically.
 
 This port is in bring-up. The board reference gives the flash layout, how to identify the running build, and the checks that still need the handset. [DM-36 board reference](../spec/hardware-dm36.md)
 

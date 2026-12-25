@@ -16,10 +16,6 @@ CONFIG_APRS_RX ?= n
 # HR_C6000 and HR_C7000 only
 CONFIG_SFR ?= n
 CONFIG_HOTSPOT_SPLIT ?= n
-# Link time optimization takes the third-party code along (FreeRTOS marks what its port's assembly reaches
-# portDONT_DISCARD; the vectors are referenced from the assembly start-up). The image needed it while the application
-# had 275 KB, before the codec moved; it stays on for the smaller image
-LTO_3P ?= 1
 # What the radio's hardware can't do, one switch per line with the reason (tools/boards.py checks there is one;
 # docs/build-config.md, "Unsupported, not written, unconfirmed"): ci's maximal configuration leaves these off
 BOARD_UNSUPPORTED += SFR	# the HR_C5000 lacks CRC_MCU_Control for the idle bursts (docs/spec/sfr.md)

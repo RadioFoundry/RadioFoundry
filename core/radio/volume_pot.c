@@ -45,3 +45,34 @@ int8_t volume_pot_step_percent(volume_pot_t *s, const volume_pot_steps_t *cal, i
 	}
 	return (int8_t)((uint32_t)s->level * 100u / (levels - 1u));
 }
+
+_Static_assert(VOLUME_KNOB_SLACK >= 0 && VOLUME_KNOB_LIMIT > 0 && VOLUME_KNOB_LIMIT <= 1000 && VOLUME_KNOB_END > 0 &&
+	       VOLUME_KNOB_END <= UINT8_MAX, "the knob filter's settings fit volume_knob_t");
+
+int8_t volume_knob_follow(volume_knob_t *k, int seen, int percent)
+{
+	int now = seen < 0 ? percent : seen;
+	bool end = (percent == 0 || percent == 100) && percent != seen;
+	k->end = end ? (uint8_t)(k->end + 1) : 0;
+	if (k->end >= VOLUME_KNOB_END) {
+		now = percent;
+	}
+	for (unsigned i = 0; i < 2 && now == seen; i++) {
+		int sign = i == 0 ? 1 : -1;
+		int sum = k->sum[i] + sign * (percent - seen) - VOLUME_KNOB_SLACK;
+		if (sum <= 0) {
+			k->sum[i] = 0;
+			k->n[i] = 0;
+			continue;
+		}
+		k->sum[i] = (int16_t)sum;
+		k->n[i] = (uint8_t)(k->n[i] < UINT8_MAX ? k->n[i] + 1u : UINT8_MAX);
+		if (sum >= VOLUME_KNOB_LIMIT) {
+			now = seen + sign * (VOLUME_KNOB_SLACK + (sum + k->n[i] / 2) / k->n[i]);
+		}
+	}
+	if (now != seen) {
+		*k = (volume_knob_t){ 0 };
+	}
+	return (int8_t)now;
+}

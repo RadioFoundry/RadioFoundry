@@ -767,6 +767,35 @@ static void test_flush_bands(void)
 	CHECK(flushes > 0 && rests == 0);
 }
 
+// Rows are hashed in groups of 4: a change to any row sends its group, and a panel whose height isn't a multiple of 4
+// ends with a shorter group
+static void test_row_groups(void)
+{
+	static hal_display_t d;
+	d = disp;
+	d.width = 160; d.height = 118; d.bpp = 16;
+	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
+	CHECK(gfx_init(&d) && gfx_height() == 118);
+	gfx_clear(0);
+	gfx_flush();
+	gfx_pixel(3, 5, RGB565(255, 0, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 4);
+	gfx_pixel(3, 8, RGB565(255, 0, 0));
+	gfx_pixel(3, 11, RGB565(0, 255, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 4);
+	gfx_pixel(3, 117, RGB565(255, 0, 0));
+	flushes = flushed_rows = 0;
+	gfx_flush();
+	CHECK(flushes == 1 && flushed_rows == 2);
+	flushes = 0;
+	gfx_flush();
+	CHECK(flushes == 0);
+}
+
 // The UI task's pacing while a capture holds redraws: it waits a frame each pass rather than spinning with a wait of 0,
 // which kept the idle task from feeding the watchdog during a 40-chunk color screenshot (the radio restarted)
 static void test_pass_wait(void)
@@ -902,6 +931,53 @@ static void test_text_cut_round_trip(void)
 	}
 }
 
+// The rightmost pixel of the signal meter (its lit or unlit segments) on the rows of the line at y
+static int meter_right(int y, int h)
+{
+	int right = -1;
+	for (int yy = y; yy < y + h; yy++)
+		for (int x = 0; x < gfx_width(); x++) {
+			color_t c = gfx_get_pixel(x, yy);
+			if ((c == ui_col.rx || c == ui_col.line) && x > right)
+				right = x;
+		}
+	return right;
+}
+
+// The signal meter keeps its length when the reading crosses from two digits to three (-99 to -100 dBm), on the FM
+// activity line and the DMR call screen alike: the reading sits in a fixed field, not one as wide as its digits
+static void test_meter_width(void)
+{
+	CHECK(gfx_init(&disp));
+	ui_layout_init();
+	const ui_layout_t *L = &ui_layout;
+	radio_view_t v;
+	ui_state_t st;
+	memset(&st, 0, sizeof st);
+	st.battery_pct = 84;
+	base_view(&v);
+	v.state = RS_RX;
+	int right[2];
+	for (int i = 0; i < 2; i++) {
+		v.rssi_dbm = i ? -100 : -99;
+		ui_draw_home(&v, &st);
+		right[i] = meter_right(L->activity_y, L->small->h);
+	}
+	CHECK(right[0] > 0 && right[0] == right[1]);
+
+	base_view(&v);
+	v.ch.mode = RADIO_MODE_DMR;
+	v.dmr.active = true; v.dmr.codec = true; v.dmr.cc = v.dmr.rx_cc = 1; v.dmr.ts = 1;
+	v.state = RS_RX; v.dmr.state = RDMR_RX;
+	v.dmr.call.src = 9991234; v.dmr.call.dst = 201; v.dmr.call.group = true;
+	for (int i = 0; i < 2; i++) {
+		v.dmr.rssi_dbm = i ? -100 : -99;
+		ui_draw_home(&v, &st);
+		right[i] = meter_right(L->strip_h + 1, L->hint_y - L->strip_h - 1);	// the call screen lays out from the top
+	}
+	CHECK(right[0] > 0 && right[0] == right[1]);
+}
+
 int main(void)
 {
 	mkdir("out", 0755);
@@ -991,6 +1067,7 @@ int main(void)
 	// 160x120 color
 	ui_layout_init();
 	render_set("160x120");
+	test_meter_width();
 
 	// Flushing sends only rows whose content changed
 	radio_view_t v;
@@ -1019,7 +1096,7 @@ int main(void)
 	CHECK(gfx_row_next(0) < 0);
 	gfx_frame_begin();
 	CHECK(!gfx_frame_idle(&seq));
-	gfx_fill(10, 50, 20, 4, RGB565(255, 0, 255));
+	gfx_fill(10, 48, 20, 4, RGB565(255, 0, 255));	// one group of hashed rows
 	flushed_rows = 0;
 	gfx_flush();
 	CHECK(gfx_frame_idle(&seq2) && seq2 == seq);
@@ -1088,6 +1165,7 @@ int main(void)
 	test_splash_footer();
 	test_pass_wait();
 	test_flush_bands();
+	test_row_groups();
 	test_idle_pill_contrast();
 	test_big_text();
 	test_hc_strip_white();

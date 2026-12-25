@@ -12,10 +12,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { CodeplugImage, CODEPLUG_SPAN } from "../static/js/codeplug/image.js";
-import { decode, encode, empty, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
+import { decode, encode, empty, moveTo, movePlan, written, remove, validate, newChannel, newContact, refNumber, listenBand } from "../static/js/codeplug/model.js";
 import { getTone, putTone, parseTone, parseFreq, mhz, getCoord, coordBytes, putName, getName, nameBytes } from "../static/js/codeplug/fields.js";
 import * as iddb from "../static/js/codeplug/iddb.js";
-import { blankChannel, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
+import { blankChannel, channelAddr, decodeChannel, encodeChannel } from "../static/js/codeplug/records.js";
 import { targets } from "../static/js/flasher/restore.js";
 
 const DIR = process.env.RFOUNDRY_SITE_FIXTURES || "build/site-tests";
@@ -372,14 +372,15 @@ test("font glyph bytes 0x80-0x85 round-trip, a name's 0xFF terminator stops read
 
 // --- Reaching the radio (transport.js) against a simulated radio ---
 
-import { CpsSerial, changes, writeRanges, TransportError, keepIdentity } from "../static/js/codeplug/transport.js";
+import { CpsSerial, changes, writeRanges, TransportError, keepIdentity, keepFor, identityDiffers, identityBytes, withIdentity } from "../static/js/codeplug/transport.js";
+import { decodeArea, putArea } from "../static/js/codeplug/kv.js";
 import { concat } from "../static/js/flasher/bytes.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { makeBundle } from "../static/js/flasher/backup.js";
 import { CONVERTERS } from "../static/js/flasher/codeplug.js";
-import { FastLink, FastError } from "../static/js/codeplug/fastlink.js";
+import { FastLink, FastError, FAST_CMD, FAST_OP } from "../static/js/codeplug/fastlink.js";
 import { encodeBlock, decodeBlock } from "../static/js/flasher/lz4.js";
-import { Link, browserErrorKey } from "../static/js/flasher/link.js";
+import { Link, browserErrorKey, parseFrames } from "../static/js/flasher/link.js";
 import { updateFor } from "../static/js/flasher/version.js";
 
 const RADIOS = [
@@ -390,7 +391,8 @@ const RADIOS = [
 
 // cpsSim as a radio on a serial port: its stdin and stdout as a stream (buf, clear, take, write, close). The flash is
 // dumped to a file when the stream closes. drop(frame bytes) -> true loses that write on the way, as an overrun would
-function simRadio(args = [], { drop = null } = {}) {
+// drop: a request that never reaches the radio; mute: a request the radio takes whose answer is lost
+function simRadio(args = [], { drop = null, mute = null } = {}) {
 	const d = mkdtempSync(join(tmpdir(), "rfoundry-fast-"));
 	const dump = join(d, "flash.bin");
 	const p = spawn(fx.cpssim, [...args, "--dump", dump], { stdio: ["pipe", "pipe", "inherit"] });
@@ -402,8 +404,10 @@ function simRadio(args = [], { drop = null } = {}) {
 			s.buf = s.buf.slice(n);
 			return o;
 		},
+		muted: false,
 		async write(data) {
 			if (drop?.(data)) return;
+			s.muted = !!mute?.(data);
 			p.stdin.write(data);
 		},
 		// the flash as the radio left it
@@ -416,7 +420,7 @@ function simRadio(args = [], { drop = null } = {}) {
 			return flash;
 		},
 	};
-	p.stdout.on("data", (b) => { s.buf = concat(s.buf, new Uint8Array(b)); });
+	p.stdout.on("data", (b) => { if (!s.muted) s.buf = concat(s.buf, new Uint8Array(b)); });
 	return s;
 }
 
@@ -522,6 +526,82 @@ test("a radio swapped on the cable is told apart by its chip UID", async () => {
 	assert.equal(detail(decode(await tr.read({ iddb: false }))), detail(decode(want)));
 });
 
+// The dialog's check before a move: where the block lands, whether anything changes (a move that changes nothing keeps
+// the undo history) and, when the block can't start at the number entered, the nearest one below it that it can
+test("Move To plan: where the block lands, with nothing moved", () => {
+	const m = empty();
+	for (let i = 1; i <= 4; i++) m.channels.push(newChannel({ name: `ch${i}`, number: i }));
+	const [a, b] = m.channels;
+	assert.deepEqual(movePlan(m, "channels", [a, b], 4), { lands: 3, moves: true, last: 3 });
+	assert.deepEqual(movePlan(m, "channels", [a, b], 2), { lands: 2, moves: true });
+	assert.deepEqual(movePlan(m, "channels", [a, b], 1), { lands: 1, moves: false });
+	assert.deepEqual(m.channels.map((c) => c.number), [1, 2, 3, 4], "nothing moved");
+	m.zones.push(...["Z1", "Z2", "Z3"].map((name) => ({ name, channels: [] })));
+	assert.deepEqual(movePlan(m, "zones", [m.zones[0], m.zones[1]], 3), { lands: 2, moves: true, last: 2 });
+	assert.deepEqual(movePlan(m, "zones", [m.zones[2]], 3), { lands: 3, moves: false });
+	assert.deepEqual(m.zones.map((z) => z.name), ["Z1", "Z2", "Z3"]);
+});
+
+test("Move To: a block goes to a number in one step, and what refers to the moved records keeps them", () => {
+	const table = (n) => {
+		const m = empty();
+		for (let i = 1; i <= n; i++) m.channels.push(newChannel({ name: `ch${i}`, number: i }));
+		return m;
+	};
+	const names = (m) => m.channels.map((c) => `${c.number}:${c.name}`).join(" ");
+	const pick = (m, ...ns) => ns.map((n) => m.channels.find((c) => c.name === `ch${n}`));
+	let m = table(6);
+	moveTo(m, "channels", pick(m, 5, 3), 2);	// up, apart: a block, in the order given (the order shown)
+	assert.equal(names(m), "1:ch1 2:ch5 3:ch3 4:ch2 5:ch4 6:ch6");
+	m = table(6);
+	moveTo(m, "channels", pick(m, 1, 2), 4);	// down: the first of them gets the number asked for
+	assert.equal(names(m), "1:ch3 2:ch4 3:ch5 4:ch1 5:ch2 6:ch6");
+	m = table(4);
+	moveTo(m, "channels", pick(m, 1, 2), 4);	// no room for the block after it: the end
+	assert.equal(names(m), "1:ch3 2:ch4 3:ch1 4:ch2");
+	moveTo(m, "channels", pick(m, 2), 1);
+	assert.equal(names(m), "1:ch2 2:ch3 3:ch4 4:ch1");
+	m = table(3);
+	moveTo(m, "channels", m.channels, 2);		// every row: nowhere to go
+	assert.equal(names(m), "1:ch1 2:ch2 3:ch3");
+	// gaps in the numbers stay where they are; a number nobody holds is taken as entered, with the free ones after it,
+	// and nothing else moves
+	m = table(4);
+	[1, 2, 10, 20].forEach((n, i) => (m.channels[i].number = n));
+	moveTo(m, "channels", pick(m, 1), 15);
+	assert.equal(names(m), "2:ch2 10:ch3 15:ch1 20:ch4");
+	m = table(9);
+	[1, 2, 3, 4, 5, 6, 101, 102, 103].forEach((n, i) => (m.channels[i].number = n));
+	moveTo(m, "channels", pick(m, 5), 50);
+	assert.equal(names(m), "1:ch1 2:ch2 3:ch3 4:ch4 6:ch6 50:ch5 101:ch7 102:ch8 103:ch9");
+	moveTo(m, "channels", pick(m, 1, 2, 3), 100);	// 101 and 102 are held: the next free ones
+	assert.equal(names(m), "4:ch4 6:ch6 50:ch5 100:ch1 101:ch7 102:ch8 103:ch9 104:ch2 105:ch3");
+	// a table sorted by name moves its rows in that order
+	m = table(3);
+	m.channels.forEach((c, i) => (c.name = ["C", "B", "A"][i]));
+	moveTo(m, "channels", [...m.channels].sort((a, b) => a.name.localeCompare(b.name)), 1);
+	assert.deepEqual(m.channels.map((c) => `${c.number}:${c.name}`), ["1:A", "2:B", "3:C"]);
+	// records without a number (an import past the table's end) stay last: no numbered record loses its number
+	m = table(1026);
+	m.channels.at(-2).number = m.channels.at(-1).number = null;
+	moveTo(m, "channels", [m.channels.at(-2)], 900);
+	assert.equal(m.channels.find((c) => c.name === "ch1").number, 1);
+	assert.equal(m.channels.find((c) => c.name === "ch1025").number, 900);
+	assert.equal(m.channels.filter((c) => c.number === null).length, 2, "the table is full: the last numbered record has no number left");
+	// a zone, a contact and a list of the codeplug still name the same records once it is written and read
+	m = rich();
+	const refs = (x) => JSON.stringify([x.zones.map((z) => [z.name, z.channels.map((c) => c.name)]), x.rxLists.map((l) => l.contacts.map((c) => c.name)),
+		x.channels.map((c) => [c.name, c.contact?.name, c.rxList?.name]).sort()]);
+	const before = refs(m);
+	moveTo(m, "channels", [m.channels.at(-1)], 1);
+	moveTo(m, "contacts", [m.contacts[0]], m.contacts.length);
+	assert.equal(refs(decode(encode(m))), before);
+	const zones = m.zones.map((z) => z.name);
+	m.zones.push({ name: "Last", channels: [] });
+	moveTo(m, "zones", [m.zones.at(-1)], 1);
+	assert.deepEqual(m.zones.map((z) => z.name), ["Last", ...zones]);
+});
+
 test("one codeplug into several radios keeps each radio's name, DMR ID and boot text", async () => {
 	const own = rich();
 	Object.assign(own.general, { radioName: "Q1AAA", dmrId: 9991234, bootLine1: "Unit 7", bootLine2: "Fleet" });
@@ -541,6 +621,176 @@ test("one codeplug into several radios keeps each radio's name, DMR ID and boot 
 		["Q1AAA", 9991234, "Unit 7", "Fleet"]);
 	assert.equal(back.channels[0].name, "Fleet ch 1");
 	assert.equal(back.general.groupHang, fleet.general.groupHang);
+});
+
+test("keeping a radio's identity keeps its P25 and NXDN unit IDs, and the file's other settings", () => {
+	const image = (p25, nxdn, change = () => {}) => {
+		const m = rich();
+		m.modeSettings[2].unitId = p25;
+		m.modeSettings[4].unitId = nxdn;
+		change(m);
+		return encode(m);
+	};
+	const units = (img) => [decode(img).modeSettings[2].unitId, decode(img).modeSettings[4].unitId];
+	const file = image(1111, 2222, (m) => (m.general.arsServer = 200));
+	const radio = image(3333, 4444);
+	let kept = keepIdentity(file, radio);
+	assert.deepEqual(units(kept), [3333, 4444]);
+	assert.equal(decode(kept).general.arsServer, 200);
+	assert.deepEqual(units(file), [1111, 2222], "the file itself isn't changed");
+	assert.ok(identityDiffers(file, kept), "only the unit IDs differ: still offered");
+	// a radio without one doesn't get the file's: it would transmit the other radio's ID
+	assert.deepEqual(units(keepIdentity(file, image(3333, 0))), [3333, 0]);
+	assert.deepEqual(units(keepIdentity(file, CodeplugImage.blank())), [0, 0]);
+	// a file without one gets the radio's
+	assert.deepEqual(units(keepIdentity(image(0, 0, (m) => (m.general.arsServer = 200)), radio)), [3333, 4444]);
+	kept = keepIdentity(radio, radio);
+	assert.ok(!identityDiffers(radio, kept));
+});
+
+// What the user edited since the codeplug was opened is written as edited, kept or not: a radio read, its own P25 ID and
+// name changed, then written back with the keep choice remembered (the write found nothing to send)
+test("keeping a radio's identity keeps what the user didn't edit", () => {
+	const image = (p25, change = () => {}) => {
+		const m = rich();
+		m.modeSettings[2].unitId = p25;
+		Object.assign(m.general, { radioName: "Q1AAA", dmrId: 9991234 });
+		change(m);
+		return encode(m);
+	};
+	const radio = image(3333);
+	const edited = image(1234, (m) => (m.general.radioName = "Q1BBB"));
+	const kept = keepIdentity(edited, radio, { base: radio });
+	assert.equal(decode(kept).modeSettings[2].unitId, 1234);
+	assert.deepEqual([decode(kept).general.radioName, decode(kept).general.dmrId], ["Q1BBB", 9991234], "the DMR ID wasn't edited");
+	// a file opened for a fleet, unedited: each radio keeps its own
+	const fleet = image(1111, (m) => Object.assign(m.general, { radioName: "BASE", dmrId: 9990001 }));
+	const own = keepIdentity(fleet, radio, { base: fleet });
+	assert.deepEqual([decode(own).modeSettings[2].unitId, decode(own).general.radioName, decode(own).general.dmrId], [3333, "Q1AAA", 9991234]);
+});
+
+// A write moves the baseline: a name or ID edited for one radio is written to that radio, and the next radio written
+// with Keep keeps its own until the user edits again
+test("after a write, the next radio that keeps its identity keeps its own", () => {
+	const image = (name, dmrId, p25) => {
+		const m = rich();
+		m.modeSettings[2].unitId = p25;
+		Object.assign(m.general, { radioName: name, dmrId });
+		return encode(m);
+	};
+	const who = (img) => [decode(img).general.radioName, decode(img).general.dmrId, decode(img).modeSettings[2].unitId];
+	const a = image("Q1AAA", 9991234, 3333), b = image("Q1CCC", 9995555, 5555);
+	const m = decode(a);
+	m.general.radioName = "Q1BBB";
+	m.general.dmrId = 9991235;
+	m.modeSettings[2].unitId = 1234;
+	const toA = keepFor(encode(m), a, m.opened).kept;
+	assert.deepEqual(who(toA), ["Q1BBB", 9991235, 1234], "edited for this radio");
+	written(m, toA);
+	assert.deepEqual(who(keepFor(encode(m), b, m.opened).kept), ["Q1CCC", 9995555, 5555], "the next radio keeps its own");
+	m.general.radioName = "Q1DDD";
+	assert.deepEqual(who(keepFor(encode(m), b, m.opened).kept), ["Q1DDD", 9995555, 5555], "an edit after the write is the user's");
+});
+
+// An edit undone after a write is no edit: the next radio written with Keep keeps its own name
+test("an edit undone after a write leaves the next radio its own name", async () => {
+	const { History } = await import("../static/js/editor/undo.js");
+	const image = (name, dmrId) => {
+		const m = rich();
+		Object.assign(m.general, { radioName: name, dmrId });
+		return encode(m);
+	};
+	const a = image("Q1AAA", 9991234), b = image("Q1CCC", 9995555);
+	const m = decode(image("FILE", 9990001)), h = new History();
+	h.record(m);
+	m.general.radioName = "Q1BBB";
+	written(m, keepFor(encode(m), a, m.opened).kept);
+	h.undo(m);
+	assert.equal(m.general.radioName, "FILE");
+	assert.equal(decode(keepFor(encode(m), b, m.opened).kept).general.radioName, "Q1CCC");
+	h.redo(m);
+	assert.equal(decode(keepFor(encode(m), b, m.opened).kept).general.radioName, "Q1CCC", "redone: as after the write");
+});
+
+// A restored draft is a new decode: the base saved with it still says which name and ID the user edited
+test("a restored draft still writes the name the user edited", () => {
+	const a = (() => {
+		const m = rich();
+		Object.assign(m.general, { radioName: "Q1AAA", dmrId: 9991234 });
+		return encode(m);
+	})();
+	const m = decode(a);
+	m.general.radioName = "Q1BBB";
+	const saved = identityBytes(m.opened), back = decode(encode(m));
+	assert.equal(decode(keepFor(encode(back), a, back.opened).kept).general.radioName, "Q1AAA", "without the saved base");
+	back.opened = withIdentity(back.opened, saved);
+	assert.deepEqual([decode(keepFor(encode(back), a, back.opened).kept).general.radioName, decode(back.opened).general.radioName], ["Q1BBB", "Q1AAA"]);
+	// a draft from before, or one damaged: the decode's own base
+	for (const bad of [undefined, [], saved.slice(1), saved.map((x) => x.slice(1))]) assert.equal(withIdentity(back.base, bad), back.base);
+});
+
+// The bytes of a channel record the editor doesn't show travel with the channel, also across a write and a move back
+test("a channel's own record bytes follow it through a write and a move back", () => {
+	const SPARE = 52;	// a byte of the record no field reads
+	const m0 = empty();
+	m0.channels.push(newChannel({ name: "A", number: 1 }), newChannel({ name: "B", number: 2 }));
+	const img = encode(m0);
+	img.bytes[channelAddr(1) + SPARE] = 0xA1;
+	img.bytes[channelAddr(2) + SPARE] = 0xB2;
+	const m = decode(img);
+	const spare = (out, name) => out.bytes[channelAddr(m.channels.find((c) => c.name === name).number) + SPARE];
+	const [a, b] = m.channels;
+	moveTo(m, "channels", [a], 2);
+	let out = encode(m);
+	assert.deepEqual([spare(out, "A"), spare(out, "B")], [0xA1, 0xB2], "moved");
+	written(m, out);
+	moveTo(m, "channels", [b], 2);
+	out = encode(m);
+	assert.deepEqual([a.number, b.number], [1, 2]);
+	assert.deepEqual([spare(out, "A"), spare(out, "B")], [0xA1, 0xB2], "moved back after the write");
+});
+
+// What the keep dialog says a radio transmits: its own unit ID, else the DMR ID, else the NXDN default every such radio shares
+test("the unit IDs a radio transmits: its own, the DMR ID, or a shared default", async () => {
+	const { unitIdsSent } = await import("../static/js/codeplug/channelmodes.js");
+	const bytes = (p25, nxdn) => {
+		const m = rich();
+		Object.assign(m.modeSettings[2], { unitId: p25 });
+		Object.assign(m.modeSettings[4], { unitId: nxdn });
+		return encode(m).bytes;
+	};
+	assert.deepEqual(unitIdsSent(bytes(3333, 44), 9991234), { P25: { id: 3333, from: "own" }, NXDN: { id: 44, from: "own" } });
+	assert.deepEqual(unitIdsSent(bytes(0, 0), 9991234), { P25: { id: 9991234, from: "dmr" }, NXDN: { id: 1, from: "default" } });
+	assert.deepEqual(unitIdsSent(bytes(0, 0), 4321).NXDN, { id: 4321, from: "dmr" });
+});
+
+// No room in the file's settings area for the radio's unit IDs: name and DMR ID are still kept, and the write goes on
+test("a file with no room for the radio's unit IDs still keeps its name and DMR ID", () => {
+	const radio = (() => {
+		const m = rich();
+		m.modeSettings[2].unitId = 3333;
+		Object.assign(m.general, { radioName: "Q1AAA", dmrId: 9991234 });
+		return encode(m);
+	})();
+	const m = rich();
+	Object.assign(m.general, { radioName: "BASE", dmrId: 9990001 });
+	const file = encode(m), entries = decodeArea(file.bytes).entries;
+	// the largest filler the area takes: no room left for a unit ID
+	let n = 0;
+	for (let k = 4096; k; k >>= 1) {
+		const t = file.clone();
+		try {
+			putArea(t.bytes, [...entries, { key: 0x7003, value: new Uint8Array(n + k) }]);
+			n += k;
+		} catch { /* too big */ }
+	}
+	putArea(file.bytes, [...entries, { key: 0x7003, value: new Uint8Array(n) }]);
+	assert.throws(() => keepIdentity(file, radio), RangeError);
+	const { kept, unitsFull } = keepFor(file, radio);
+	assert.equal(unitsFull, true);
+	assert.deepEqual([decode(kept).general.radioName, decode(kept).general.dmrId], ["Q1AAA", 9991234]);
+	assert.ok(identityDiffers(file, kept), "the keep choice is still offered");
+	assert.equal(keepFor(radio, radio).unitsFull, false);
 });
 
 test("the fast protocol reads what the CPS reads, and writes only the blocks that changed", async () => {
@@ -580,6 +830,30 @@ test("a fast request to a radio that went away is a lost connection, not a radio
 	await assert.rejects(fl.sums(0, 1), (e) => e.name === "NetworkError" && browserErrorKey(e) === "flash.err.connection_lost");
 });
 
+// A fast READ request lost on the way, as a reply cut short would be (a port that keeps 1024 bytes of input)
+const fastRead = (f) => parseFrames(f).some((x) => x.cmd === FAST_CMD && x.payload[0] === FAST_OP.READ);
+
+test("a fast read whose answer is lost once asks again; one never answered goes on through the CPS", async () => {
+	const ref = simRadio(["--populate"]), rt = new CpsSerial(ref);
+	await rt.identify(RADIOS);
+	const want = await rt.read({ iddb: false });
+	await ref.close();
+	let reads = 0;
+	const once = simRadio(["--populate"], { drop: (f) => fastRead(f) && reads++ === 0 });
+	const t1 = new CpsSerial(once);
+	await t1.identify(RADIOS);
+	assert.deepEqual((await t1.read({ iddb: false })).bytes, want.bytes);
+	assert.equal(t1.fastLost, false, "still the fast protocol");
+	await once.close();
+	const never = simRadio(["--populate"], { drop: fastRead });
+	const t2 = new CpsSerial(never);
+	await t2.identify(RADIOS);
+	assert.ok(t2.fast, "the radio speaks the fast protocol");
+	assert.deepEqual((await t2.read({ iddb: false })).bytes, want.bytes);
+	assert.equal(t2.fastLost, true);
+	await never.close();
+});
+
 test("a DATA frame lost in a window sends the block again", async () => {
 	let lost = 0;
 	const s = simRadio(["--populate"], { drop: (f) => f.length > 64 * 3 && lost++ === 0 });	// a window of DATA frames
@@ -595,6 +869,43 @@ test("a DATA frame lost in a window sends the block again", async () => {
 	assert.equal(lost, 1);
 	assert.equal(simDetailFlash(await s.close()), detail(m));
 });
+
+// One fast request lost once (its frame, or its answer): the write still ends with the new codeplug (cps-fast.md 3.4)
+const fastOp = (op) => (f) => parseFrames(f).some((x) => x.cmd === FAST_CMD && x.payload[0] === op);
+async function writeLosingOnce(args, op, how) {
+	let lost = 0;
+	const once = (f) => fastOp(op)(f) && lost++ === 0;
+	const s = simRadio(args, how === "answer" ? { mute: once } : { drop: once });
+	const tr = new CpsSerial(s);
+	await tr.identify(RADIOS);
+	const have = await tr.read({ iddb: false });
+	const m = decode(have);
+	for (const c of m.channels) c.name = `Lost ${c.number}`;
+	const want = encode(m);
+	const res = await tr.write(want, have);
+	await tr.verify(want, res.plan);
+	await tr.finish();
+	assert.equal(lost > 0, true);
+	assert.equal(simDetailFlash(await s.close()), detail(m));
+}
+
+for (const [op, how] of [["BLOCK", "frame"], ["BLOCK", "answer"], ["END", "frame"], ["END", "answer"]]) {
+	test(`a direct fast write whose ${op} ${how} is lost sends the block again`, async () => {
+		await writeLosingOnce(["--populate", "--no-staging"], FAST_OP[op], how);
+	});
+}
+
+for (const [args, mode] of [[["--populate", "--no-staging"], "direct"], [["--populate"], "staged"]]) {
+	test(`a ${mode} fast write whose COMMIT answer is lost asks STATUS and ends well`, async () => {
+		await writeLosingOnce(args, FAST_OP.COMMIT, "answer");
+	});
+	test(`a ${mode} fast write whose COMMIT frame is lost sends COMMIT again`, async () => {
+		await writeLosingOnce(args, FAST_OP.COMMIT, "frame");
+	});
+	test(`a ${mode} fast write whose BEGIN answer is lost opens the session again`, async () => {
+		await writeLosingOnce(args, FAST_OP.BEGIN, "answer");
+	});
+}
 
 test("a format C database written fast is read by the radio; an older radio gets the CPS", async () => {
 	const recs = Array.from({ length: 30000 }, (_, i) => ({ id: 9900000 + 3 * i, text: `K${i} ${["Bob", "Ann", "Joe"][i % 3]} Atlanta GA` }));

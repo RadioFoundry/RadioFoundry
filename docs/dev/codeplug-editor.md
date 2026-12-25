@@ -78,9 +78,13 @@ radio's own settings (0x6000). It verifies, then ends with `C 5` so the radio re
 
 The radio's bytes a write compares with (`S.conn.image`) belong to one radio. A programming cable stays open while the
 radio on it is swapped, so before every read and write the page asks `who(radios)`: the board again and the chip UID
-(INFO_CHIP). A different UID, or none, drops the image and the write reads the radio first. `keepIdentity(want, have)`
+(INFO_CHIP). A different UID, or none, drops the image and the write reads the radio first. `keepFor(want, have, base)`
 copies the radio's name, DMR ID and boot text (`IDENTITY`) into the image it writes, for one codeplug written to
-several radios.
+several radios. `keepUnitIds` does the same for the radio-wide P25 and NXDN unit IDs, which are records of the settings
+area: a radio without one gets none, so no radio takes over another's ID. A field edited since the codeplug was opened,
+read or last written (`model.opened`, which `written` moves after each write and a draft keeps) is written as edited. A settings area with no room for the
+radio's unit IDs keeps the file's (`unitsFull`), and the dialog says so. The dialog shows the unit IDs the radio
+transmits (`unitIdsSent`): its own, else the DMR ID, else the shared NXDN default.
 
 A browser can't reach the radio's UDP port or its http server (see USB network mode above), so for a radio in USB
 network mode the editor saves `codeplug.bin` for `tftp put` instead.

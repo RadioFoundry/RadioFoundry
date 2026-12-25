@@ -20,7 +20,8 @@ static color_t margin, margin_sent;
 static int clip_x0, clip_y0, clip_x1, clip_y1;	// panel coordinates, x1, y1 exclusive
 // The viewport (the board's safe area): every drawing call takes coordinates relative to it
 static int ox, oy, vw, vh;
-static uint32_t row_hash[GFX_MAX_ROWS];
+#define HASH_ROWS	4	// rows per hash; a divisor of GFX_SEND_ROWS
+static uint32_t row_hash[(GFX_MAX_ROWS + HASH_ROWS - 1u) / HASH_ROWS];	// of each group of rows as last sent (hash_rows)
 static bool all_dirty;
 static volatile uint32_t frames_begun, frames_done;
 #if CONFIG_NET_WEBCTL
@@ -990,11 +991,16 @@ int gfx_pill(const font_t *f, int x, int y, int h, const char *s, color_t fg, co
 	return w;
 }
 
-static uint32_t hash_row(int y)
+// One hash for HASH_ROWS rows from y (fewer at the bottom of the panel): a quarter of the table of a hash per row, and
+// still 32 bits, so a change is missed about once in 4 billion. A change to one row of the group sends the whole group
+_Static_assert(GFX_SEND_ROWS % HASH_ROWS == 0, "a send band holds whole groups of hashed rows");
+
+static uint32_t hash_rows(int y)
 {
 	const uint8_t *p = (const uint8_t *)fb_words + y * stride;
+	int n = (y + HASH_ROWS < height ? HASH_ROWS : height - y) * stride;
 	uint32_t h = 2166136261u;	// FNV-1a
-	for (int i = 0; i < stride; i++)
+	for (int i = 0; i < n; i++)
 		h = (h ^ p[i]) * 16777619u;
 	return h;
 }
@@ -1058,9 +1064,14 @@ void gfx_flush(void)
 	}
 	int band = -1;
 	for (int y = 0; y < height; y++) {
-		uint32_t h = hash_row(y);
-		bool changed = all_dirty || h != row_hash[y];
-		row_hash[y] = h;
+		bool changed;
+		if (y % HASH_ROWS == 0) {
+			uint32_t h = hash_rows(y);
+			changed = all_dirty || h != row_hash[y / HASH_ROWS];
+			row_hash[y / HASH_ROWS] = h;
+		} else {
+			changed = band >= 0;	// as the group's first row
+		}
 #if CONFIG_NET_WEBCTL
 		if (changed)
 			row_new[(y + fy) >> 3] |= (uint8_t)(1u << ((y + fy) & 7));

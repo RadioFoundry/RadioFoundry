@@ -37,6 +37,38 @@ test("decodeText: UTF-8, and a spreadsheet's GBK or Windows-1252", () => {
 	assert.equal(read(ascii("Ren"), 0xE9), "René");
 });
 
+test("decodeText: one odd name doesn't change how the rest of the file reads", () => {
+	const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
+	const read = (...parts) => decodeText(Uint8Array.from(parts.flat()));
+	const utf8 = (s) => [...new TextEncoder().encode(s)];
+	const zhongji = [0xD6, 0xD0, 0xBC, 0xCC];	// 中继 in GBK
+	// UTF-8 with a name another program cut in the middle of a character
+	assert.equal(read(utf8("中继台\nCaf\u00e9\n"), utf8("北京").slice(0, 4), utf8("\nZ\u00fcrich\n")), "中继台\nCafé\n北\uFFFD\nZürich\n");
+	// the same in a short file, with one other accented name
+	assert.equal(read(utf8("Jos\u00e9\nMar"), 0xC3, ascii(",1\n")), "José\nMar\uFFFD,1\n");
+	assert.equal(read(utf8("\u00c1rea\nZ\u00fcrich\nCaf"), 0xC3, ascii("\n")), "Área\nZürich\nCaf\uFFFD\n");
+	// a GBK character outside GB2312, whose second byte is an ASCII letter's
+	assert.equal(read(ascii("Name\n"), zhongji, ascii("\n"), [0xE9, 0x46], ascii(",1\n")), "Name\n中继\n镕,1\n");
+	// Western names whose accented letters all come in pairs
+	assert.equal(read(ascii("Esta"), 0xE7, 0xE3, ascii("o\nRepeti"), 0xE7, 0xE3, ascii("o")), "Estação\nRepetição");
+	assert.equal(read(ascii("S"), 0xE4, 0xE4, ascii("\nP"), 0xE4, 0xE4, ascii("kaupunki")), "Sää\nPääkaupunki");
+	// in capitals too, next to names with one accented letter, and a pair that ends in ß
+	assert.equal(read(ascii("ESTA"), 0xC7, 0xC3, ascii("O\nS"), 0xC3, ascii("O PAULO")), "ESTAÇÃO\nSÃO PAULO");
+	assert.equal(read(ascii("GR"), 0xD6, 0xDF, ascii("E\nM"), 0xDC, ascii("NCHEN")), "GRÖßE\nMÜNCHEN");
+	// a Chinese name after a plain letter stays Chinese
+	assert.equal(read(ascii("A"), zhongji, ascii("\nB"), [0xC7, 0xF8]), "A中继\nB区");
+});
+
+test("decodeText: a UTF-8 file stays UTF-8 with a replacement character or a byte order mark", () => {
+	const read = (...parts) => decodeText(Uint8Array.from(parts.flat()));
+	const utf8 = (s) => [...new TextEncoder().encode(s)];
+	// valid UTF-8 that holds U+FFFD, written by a program that met a bad byte earlier
+	assert.equal(read(utf8("Name\nCaf\uFFFD\nR\uFFFD\uFFFD\n")), "Name\nCaf\uFFFD\nR\uFFFD\uFFFD\n");
+	// a byte order mark says UTF-8, even with more damaged names than whole ones
+	assert.equal(read([0xEF, 0xBB, 0xBF], utf8("Name\nZ\u00fcrich\nCaf"), 0xC3, utf8("\nMar"), 0xC3, utf8("\n")),
+		"Name\nZürich\nCaf\uFFFD\nMar\uFFFD\n");
+});
+
 test("stringify quotes what needs it and parses back", () => {
 	const rows = [["a", "b,c", 'q"', " lead", "x\ny", ""]];
 	assert.equal(stringify(rows), 'a,"b,c","q""",\" lead\","x\ny",\r\n');
@@ -64,7 +96,7 @@ test("all tables into a blank codeplug give the same records", () => {
 	const { results, skipped } = importAll(n, files);
 	assert.deepEqual(skipped, []);
 	for (const r of results) assert.deepEqual(r.problems, [], r.name);
-	const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === "base" || k === "slot" || k === "iddb" ? undefined : v)));
+	const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (k === "base" || k === "slot" || k === "iddb" || k === "rec" || k === "recAt" ? undefined : v)));
 	// references compare by what they point at
 	const view = (mm) => ({
 		channels: mm.channels.map((c) => ({ ...c, contact: c.contact?.name ?? null, rxList: c.rxList?.name ?? null, aprs: c.aprs?.name ?? null })),
