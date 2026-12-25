@@ -366,8 +366,15 @@ power off can cut the power while the knob is still on hasn't been checked.
 
 A 160 x 128 color screen, every row visible. The controller type is unconfirmed.
 
+### P25, NXDN and YSF on the MD-380
+
+The MD-380 receives and transmits P25, NXDN and YSF, and follows P25 trunked systems, Phase 2 voice included. The
+default image leaves these modes out. To get them, build your own image with the modes you want
+([build switches](../build-config.md)): `make BOARD=md380 CONFIG_P25=y CONFIG_NXDN=y CONFIG_YSF=y`.
+
 ### What the MD-380 lacks
 
+- P25, NXDN and YSF aren't in the default image (see above). P25 Phase 2 is receive only, as on every radio.
 - CTCSS works on air both ways. DCS isn't checked on a radio yet. A build with `CONFIG_SUBTONE=n` ([build switches](../build-config.md)) opens a channel with a tone on any carrier and sends no tone.
 - No roger beep, 1750 Hz burst or APRS on FM (the transmit tone path isn't written). APRS positions over DMR work.
 - No APRS receive.

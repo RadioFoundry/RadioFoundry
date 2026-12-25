@@ -629,6 +629,7 @@ static const hrc_glue_dmr_board_t dmr_board = {
 	.listen_split = true,
 #if CONFIG_AIR
 	.air_tap = &md380_baseband,
+	.air_verified = true,	// P25, NXDN and YSF checked both ways on air (hardware-md380.md 4.11)
 #endif
 };
 

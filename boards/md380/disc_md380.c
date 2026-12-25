@@ -41,8 +41,8 @@ static volatile uint16_t raw[2u * HALF_SCANS * PINS];
 // Aligned for the filter's word loads
 static int16_t line[(HIST + HALF_SCANS + LOOK) * PINS] __attribute__((aligned(4)));
 static int16_t ring[RING];
-// PC3's amplifier runs out of swing on a long run of the outer symbols: its output stops 340 to 470 counts above the
-// ADC's zero. The limit keeps the filter's sum inside 32 bits
+// PC3 runs out of range on a long run of the outer symbols: at the ADC's own ends on one radio, up to 470 counts above
+// its zero on another. The limit keeps the filter's sum inside 32 bits
 static const flatfill_t pc3_flat = { .lo = 900 - MID, .hi = 4080 - MID, .step = 20, .limit = 4000 };
 static volatile uint32_t head;		// samples made since the start, by the interrupt
 static uint32_t tail;			// ... and read
