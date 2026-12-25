@@ -499,10 +499,13 @@ static bool evacuate(nand_sectors_t *ns, uint16_t v)
 }
 
 // Garbage collection: while too few blocks are free, empty the block with the fewest current pages (a block marked
-// for retirement first)
+// for retirement first). A block without room for one more data record is left alone: a 1-page erase record among
+// 2-page data records can leave the last page of a block over, and the block its records moved to would end the same
+// way. The copies fill their blocks to that point, so a pass empties each block once at most, and ends even when the
+// region is too full to have more free blocks. A copy that fails closes its block part full, so the count is limited too
 static void collect(nand_sectors_t *ns)
 {
-	while (free_blocks(ns) <= NAND_SECTORS_RESERVE) {
+	for (uint16_t n = 0; n < ns->dev->blocks && free_blocks(ns) <= NAND_SECTORS_RESERVE; n++) {
 		busy(ns);
 		uint16_t v = NONE;
 		for (uint16_t b = 0; b < ns->dev->blocks; b++) {
@@ -523,7 +526,8 @@ static void collect(nand_sectors_t *ns)
 				v = b;
 			}
 		}
-		if (v == NONE || (!(ns->flags[v] & F_RETIRE) && ns->live[v] >= usable_pages(ns)) || !evacuate(ns, v)) {
+		if (v == NONE || (!(ns->flags[v] & F_RETIRE) && ns->live[v] + rec_pages(ns) > usable_pages(ns)) ||
+		    !evacuate(ns, v)) {
 			return;			// nothing to gain, or the copy failed: the writes use what is left
 		}
 	}

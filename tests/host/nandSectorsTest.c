@@ -54,6 +54,8 @@ static struct {
 	bool worn_program[MAX_BLOCKS], worn_erase[MAX_BLOCKS];
 	uint32_t erases[MAX_BLOCKS];
 	uint32_t flip_page;				// the next program of this page reads back with a bit flipped
+	uint32_t flip_every;				// 0: never; else every n-th program reads back so
+	uint32_t erase_budget;				// 0: no limit; else the power goes at this many more erases
 	uint32_t violations;				// programs out of order or twice, ops on factory-bad blocks
 	uint32_t ops;					// programs + erases so far
 	uint32_t programs;				// the page programs among them
@@ -179,6 +181,9 @@ static nand_result_t sim_program(void *ctx, uint32_t page, uint32_t src, const n
 		d[100] ^= 0x01;
 		nand.flip_page = NAND_SECTORS_NO_PAGE;
 	}
+	if (nand.flip_every != 0 && nand.programs % nand.flip_every == 0) {
+		d[100] ^= 0x01;
+	}
 	return NAND_OK;
 }
 
@@ -194,6 +199,9 @@ static nand_result_t sim_erase(void *ctx, uint16_t b)
 		return NAND_FAILED;
 	}
 	nand.erases[b]++;
+	if (nand.erase_budget != 0 && --nand.erase_budget == 0) {
+		nand.off = true;		// a call that would go on without end stops here, and its test fails
+	}
 	for (uint32_t p = 0; p < nand.ppb; p++) {
 		uint32_t g = b * nand.ppb + p;
 		// A torn erase: every other page erased, the others left as they were, and one page half erased
@@ -550,6 +558,84 @@ static void test_bad_blocks(void)
 	CHECK(nand.violations == 0);
 }
 
+// One call into the layer that may take at most limit erases: past them the power goes, so a call without end stops
+// here. The erases it took go to *most when they are the most so far
+static bool within(uint32_t limit, uint32_t *most, bool (*call)(uint32_t s, uint32_t seed), uint32_t s, uint32_t seed)
+{
+	nand.erase_budget = limit + 1u;
+	bool ok = call(s, seed);
+	uint32_t took = limit + 1u - nand.erase_budget;
+	*most = took > *most ? took : *most;
+	nand.erase_budget = 0;
+	return ok;
+}
+
+static bool call_erase(uint32_t s, uint32_t seed)
+{
+	(void)seed;
+	return erase_both(s * NAND_SECTORS_SECTOR);
+}
+
+static bool call_fill(uint32_t s, uint32_t seed)
+{
+	static uint8_t b[NAND_SECTORS_SECTOR];
+	fill(b, sizeof(b), seed);
+	return write_both(s * NAND_SECTORS_SECTOR, b, sizeof(b));
+}
+
+// Rewrites and erases with so many bad blocks that the data fills the good ones less the reserve: garbage collection
+// can't free more than the reserve then, and must give up instead of moving the same records round. With 2 KB pages, the
+// 1-page erase records leave blocks a page short of full. Each call may erase every block once, with one more for wear
+// leveling and one for the block it opens (a call that meets chip errors, that for each of its 3 attempts)
+static void nearly_full(uint8_t tail, uint32_t sectors, uint32_t flip_every)
+{
+	const uint16_t blocks = 12, ppb = (uint16_t)(8u * rec() + tail);
+	const uint32_t limit = (blocks + 2u) * (flip_every != 0 ? 3u : 1u);
+	uint32_t most = 0;
+	dev.tail_reserved = tail;
+	for (uint32_t seed = 1; seed <= 10; seed++) {
+		rng = seed;
+		nand_create(blocks, ppb);
+		memset(model, 0xFF, sizeof(model));
+		for (uint16_t i = 0; i < 4; i++) {
+			factory_bad((uint16_t)((i * 5u + 3u) % blocks));
+		}
+		CHECK(mount(blocks, ppb, (uint16_t)sectors));
+		for (uint32_t s = 0; s < sectors; s++) {
+			CHECK(rewrite_both(s, s + seed));
+		}
+		nand.flip_every = flip_every;
+		for (uint32_t i = 0; i < 300 && !nand.off; i++) {
+			uint32_t s = rnd() % sectors;
+			bool ok = within(limit, &most, call_erase, s, 0);
+			if (ok && rnd() % 3 != 0) {
+				ok = within(limit, &most, call_fill, s, i + seed);
+			}
+			// With chip errors on top a write may be refused, but nothing is lost
+			CHECK(ok || nand.off || flip_every != 0);
+		}
+		nand.flip_every = 0;
+		if (nand.off) {
+			printf("  nearly full: seed %u: more than %u erases in one call\n", (unsigned)seed, (unsigned)limit);
+			failures++;
+			continue;
+		}
+		CHECK(matches_model() && remount() && matches_model());
+		CHECK(nand.violations == 0);
+	}
+	dev.tail_reserved = 0;
+	printf("  nearly full: %u sectors, %u pages reserved, %s: at most %u erases in a call\n", (unsigned)sectors,
+	       (unsigned)tail, flip_every != 0 ? "chip errors" : "no chip errors", (unsigned)most);
+}
+
+static void test_nearly_full(void)
+{
+	nearly_full(0, 48, 0);			// exactly the 8 good blocks less 2
+	nearly_full(2, 48, 0);
+	nearly_full(0, 44, 0);			// part of the last block over
+	nearly_full(0, 44, 7);			// blocks closed part full again and again
+}
+
 // --- Foreign data in the region ---
 
 // A page someone else wrote, with the chip's ECC on: reads back clean. how: 0 data and spare garbage, 1 main area only
@@ -883,6 +969,14 @@ static void test_power_cuts(void)
 			gc = cut_everywhere("fill, full region", prep_erased, step_fill, 6, 8, 12, w) || gc;
 			gc = cut_everywhere("erase, full region", prep_none, step_erase, 6, 8, 12, w) || gc;
 		}
+	}
+	CHECK(gc);
+	// And with the data filling all but 2 pages of the blocks outside the reserve
+	gc = false;
+	for (uint32_t w = 30; w < 33; w++) {
+		uint16_t sectors = (uint16_t)(46u / rec());
+		gc = cut_everywhere("fill, only the reserve free", prep_erased, step_fill, 8, 8, sectors, w) || gc;
+		gc = cut_everywhere("erase, only the reserve free", prep_none, step_erase, 8, 8, sectors, w) || gc;
 	}
 	CHECK(gc);
 }
@@ -1663,6 +1757,7 @@ static void run_suites(uint32_t page_size)
 	test_busy_hook();
 	test_gc_and_wear();
 	test_bad_blocks();
+	test_nearly_full();
 	test_foreign();
 	test_factory_mark();
 	test_tail_and_claimed();
