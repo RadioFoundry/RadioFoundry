@@ -1117,9 +1117,11 @@ A radio with no release gets Development in place of Stable: `main`, or on a pre
 
 | Behavior | Detail |
 |---|---|
-| The choice | On the first step of an install, and of an update once the radio is connected, when there is more than the default. Picking one sets its version link without a reload |
+| The choice | On the first step of an install (or the step a radio's own link opens), and of an update once the radio is connected, when there is more than the default or the update needs a pick. Picking one doesn't reload the page |
 | Later steps of an install | A banner names Beta or Nightly, and Development when only other radios have a release. No question before the build: the channel was picked on the page |
-| An update | Starts on the channel of the radio's build. A beta gets the site's beta unless that is older. A build that isn't a release gets the nightly when it was made after the newest release was cut (`git_time` against `cut`), since Stable would take features away. Any other gets the default, so a radio with no release gets Development |
+| A pick | Holds for the task it was made in, so the next radio in the tab starts from its own channel. A `?version=` in the address holds for the tab |
+| An update | Gets, of the channels its build can be from, the one that takes nothing away from the radio (`resolveChannel`). A final release is from Stable. A pre-release is from Beta, which ends in Stable. Any other build is from Nightly or the default: nothing on the radio says which, unless it is the nightly's own commit. Releases compare by name, other builds by `git_time`, against the release's `cut` or the nightly's date |
+| An update with no single answer | Update waits for a pick when both would do, when every version offered is older than the radio's build, and when only the loader of an interrupted install answers and there is a choice |
 | The Codeplug Editor | Offers a newer build on the same channel after a read (`channelOffer`, [codeplug-editor.md](codeplug-editor.md)) |
 
 ## Version links

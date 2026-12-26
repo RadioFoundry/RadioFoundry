@@ -29,41 +29,57 @@ function newestRelease(boardReleases) {
 
 const stableOf = (site, boardReleases) => (boardReleases ? newestRelease(boardReleases)?.version : site.release) || null;
 
-// Whether a build that isn't a release has commits the radio's newest release lacks
-const pastRelease = (gitTime, release) => releaseTime(release) > 0 && Number(gitTime) > releaseTime(release);
+// What the site offers a radio, the default first: [{channel, ref, name, version, has}]. ref: what the build service is
+// asked for; name: what the page calls it (the nightly's is its date); version: the ?version= that picks it.
+// has(running): whether it has everything the radio's build (VERSION release, git_time) has, so that installing it takes
+// nothing away: releases compare by name, any other build by commit time
+function offers(site, boardReleases) {
+	const nightly = nightlyOf(site), stable = stableOf(site, boardReleases), time = releaseTime(newestRelease(boardReleases));
+	const notNewer = (running, name) => !newer(releaseKey(running.release), releaseKey(name));
+	const by = (running, t) => !t || !(Number(running.git_time) > t);
+	const out = [stable
+		? { channel: "stable", ref: stable, name: stable, version: STABLE, has: (r) => (releaseKey(r.release) ? notNewer(r, stable) : by(r, time)) }
+		: { channel: "dev", ref: defaultRef(site.branch), name: defaultRef(site.branch), version: STABLE, has: () => true }];
+	if (releaseKey(site.beta)) out.push({ channel: "beta", ref: site.beta, name: site.beta, version: site.beta, has: (r) => notNewer(r, site.beta) });
+	if (nightly) out.push({ channel: "nightly", ref: nightly.sha, name: (nightly.date || "").slice(0, 10) || refShort(nightly.sha), version: NIGHTLY,
+		has: (r) => by(r, seconds(nightly.date)) });
+	return out;
+}
 
-// The build to make: {channel, ref, name}. ref: what the build service is asked for; name: what the page calls it (the
-// nightly's is its date). versionRef: the page's ?version=, or null; a nightly link gives the default when the site has
-// no nightly. boardReleases: the radio's releases.json entries, null before one is picked (the site's release counts).
-// running: VERSION {release, git_time} of the radio an update starts from, which stays on its channel: a beta gets the
-// beta, a build from main after the release was cut gets the nightly, which has what the radio has and the release lacks
+const sameCommit = (sha, git) => /^[0-9a-f]{7,40}$/.test(git || "") && sha.startsWith(git);
+
+// The build to make: {channel, ref, name}, and ask when the page must have one picked first (ref is then the default's).
+// versionRef: the version picked or linked to, or null; a nightly link counts as none when the site has no nightly.
+// boardReleases: the radio's releases.json entries, null before one is picked (the site's release counts).
+// running: VERSION {release, git, git_time} of the radio an update starts from, or {left: true} when only the loader of
+// an interrupted install answers. The rule for an update: of the channels the build can be from, the one offered that
+// takes nothing away from the radio. A final release is from Stable; a pre-release from Beta, which ends in Stable; any
+// other build from Nightly or the default, and nothing on the radio says which. So the page asks when
+//   either    both would do
+//   older     none would: every one is older than the radio's build
+//   unknown   the radio can't say its build, and there is a choice
 export function resolveChannel({ versionRef = null, site = {}, boardReleases = null, running = null } = {}) {
-	const nightly = nightlyOf(site), release = newestRelease(boardReleases), stable = stableOf(site, boardReleases);
-	const asNightly = () => ({ channel: "nightly", ref: nightly.sha, name: (nightly.date || "").slice(0, 10) || refShort(nightly.sha) });
-	const tag = (channel, name) => ({ channel, ref: name, name });
-	if (versionRef === NIGHTLY && nightly) return asNightly();
-	if (versionRef && versionRef !== STABLE && versionRef !== NIGHTLY) {
-		if (versionRef === site.beta) return tag("beta", versionRef);
-		return tag(versionRef === stable ? "stable" : "link", versionRef);
+	const all = offers(site, boardReleases), base = all[0];
+	const beta = all.find((o) => o.channel === "beta"), nightly = all.find((o) => o.channel === "nightly");
+	const build = ({ channel, ref, name }, ask) => ({ channel, ref, name, ...(ask ? { ask } : {}) });
+	const wanted = versionRef === NIGHTLY && !nightly ? null : versionRef;
+	if (wanted) {
+		const o = all.find((x) => x.version === wanted || (x.channel !== "dev" && x.channel !== "nightly" && x.ref === wanted));
+		return build(o || { channel: "link", ref: wanted, name: wanted });
 	}
-	if (running && !versionRef) {
-		const now = releaseKey(running.release), beta = releaseKey(site.beta);
-		if (now?.[3] === 0 && beta && !newer(now, beta)) return tag("beta", site.beta);
-		if (!now && nightly && pastRelease(running.git_time, release)) return asNightly();
-	}
-	return stable ? tag("stable", stable) : tag("dev", defaultRef(site.branch));
+	if (!running) return build(base);
+	if (running.left) return build(base, all.length > 1 && "unknown");
+	const now = releaseKey(running.release);
+	if (!now && nightly && sameCommit(nightly.ref, running.git)) return build(nightly);
+	const from = now ? [now[3] === 0 && beta, base] : [base, Number(running.git_time) > 0 && nightly];
+	const fit = from.filter((o) => o && o.has(running));
+	if (!fit.length) return build(base, "older");
+	return !now && fit.length > 1 ? build(base, "either") : build(fit[0]);
 }
 
-// The channels to pick from: [{channel, name, version}], version the ?version= that picks it. [] when there is only the
-// default. boardReleases as in resolveChannel
-export function channelChoices(site = {}, boardReleases = null) {
-	const nightly = nightlyOf(site);
-	const stable = stableOf(site, boardReleases);
-	const out = [stable ? { channel: "stable", name: stable, version: STABLE } : { channel: "dev", name: defaultRef(site.branch), version: STABLE }];
-	if (releaseKey(site.beta)) out.push({ channel: "beta", name: site.beta, version: site.beta });
-	if (nightly) out.push({ channel: "nightly", name: (nightly.date || "").slice(0, 10) || refShort(nightly.sha), version: NIGHTLY });
-	return out.length > 1 ? out : [];
-}
+// The channels to pick from: [{channel, name, version}], the default first. boardReleases as in resolveChannel
+export const channelChoices = (site = {}, boardReleases = null) =>
+	offers(site, boardReleases).map(({ channel, name, version }) => ({ channel, name, version }));
 
 // A choice's address: this page with its ?version= (null: without)
 export function channelLink(href, version) {
@@ -73,15 +89,15 @@ export function channelLink(href, version) {
 	return u.pathname + u.search + u.hash;
 }
 
-// What the Codeplug Editor offers a radio after a read, on the channel the installer's update then takes
-// (resolveChannel): {channel, version, ...}, a releases.json entry for a release; null when nothing newer is out
+// What the Codeplug Editor offers a radio after a read, when it is newer than the radio's build, by the rule of the
+// installer's update (resolveChannel): {channel, version, ...}, a releases.json entry for a release; else null. Where the
+// installer asks between two, it names the release if that is newer
 export function channelOffer(site, releases, board, running, gitTime = 0) {
-	const rel = updateFor(releases, board, running, gitTime);
-	const now = releaseKey(running), beta = releaseKey(site?.beta);
-	if (now?.[3] === 0 && beta && newer(beta, now)) return { channel: "beta", version: site.beta };
+	const c = resolveChannel({ site: site || {}, boardReleases: (releases || []).filter((r) => r.board === board), running: { release: running, git_time: gitTime } });
+	if (c.ask === "older") return null;
+	if (c.channel === "beta") return newer(releaseKey(c.ref), releaseKey(running)) ? { channel: "beta", version: c.ref } : null;
+	const rel = c.channel === "nightly" ? null : updateFor(releases, board, running, gitTime);
 	if (rel) return { ...rel, channel: "stable" };
-	const nightly = nightlyOf(site), t = seconds(nightly?.date);
-	const release = newestRelease((releases || []).filter((r) => r.board === board));
-	if (!now && nightly && t > gitTime && pastRelease(gitTime, release)) return { channel: "nightly", version: NIGHTLY, git_time: t };
-	return null;
+	const t = c.channel === "nightly" || c.ask === "either" ? seconds(site.nightly.date) : 0;
+	return t > gitTime ? { channel: "nightly", version: NIGHTLY, git_time: t } : null;
 }

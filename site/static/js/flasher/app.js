@@ -157,6 +157,8 @@ const initialState = () => ({
 	editSeen: false,	// the build step was open since Edit Build was pressed
 	editFrom: null,		// the selection Edit Build started from: {key, names: the features kept that its preset left out}
 	allNames: false,	// the update step lists every feature it names (nameList)
+	pick: null,			// the version picked on the page: {task, version}, for that task only (versionNow)
+	openedAt: 0,		// the step a radio's own link opened the page at
 	openTip: null,		// the feature whose ⓘ bubble is open
 });
 const S = initialState();
@@ -181,10 +183,11 @@ const versionShort = () => refShort(VERSION_REF);
 
 // The channel the build comes from (channel.js). An update starts from the one of the radio's build
 const boardReleases = () => (S.radio ? S.data.releases.filter((x) => x.board === S.radio.id) : null);
-const channelNow = () => resolveChannel({ versionRef: VERSION_REF, site: S.data.site, boardReleases: boardReleases(),
-	running: S.task === "update" ? S.current?.probe?.version : null });
+const versionNow = () => (S.pick?.task === S.task ? S.pick?.version : null) || VERSION_REF;
+const channelNow = () => resolveChannel({ versionRef: versionNow(), site: S.data.site, boardReleases: boardReleases(),
+	running: S.task !== "update" || !S.current ? null : S.current.left ? { left: true } : S.current.probe?.version || {} });
 // Whether the build is a developer's version link: the page warns and asks first. A channel was picked on the page
-const versionLink = () => !!VERSION_REF && channelNow().channel === "link";
+const versionLink = () => channelNow().channel === "link";
 // What the page calls a channel's build: "Stable v26.12", "Nightly Nov 21, 2026"; any other by its ref
 function channelLabel(c) {
 	if (c.channel === "link") return refShort(c.name);
@@ -192,32 +195,33 @@ function channelLabel(c) {
 	return t(`flash.channel.${c.channel}`, { version: isNaN(d) ? c.name : date(d, { dateStyle: "medium" }) });
 }
 
-// The version link in use (null: none), without a reload. The features stay as they are, so the keys an update compares
-// them with take the new version
-function setVersion(version) {
+// Another version, without a reload: change() sets it. The features stay as they are, so the keys an update compares them
+// with take the new version
+function changeVersion(change) {
 	const was = channelNow().ref;
-	VERSION_REF = version;
+	change();
 	const rekey = (key) => (key?.startsWith(`${was}:`) ? channelNow().ref + key.slice(was.length) : key);
 	for (const o of [S.planned, S.editFrom]) if (o) o.key = rekey(o.key);
 	S.unknownKey = rekey(S.unknownKey);
-	try {
-		if (version) sessionStorage.setItem(VERSION_STORE, version);
-		else sessionStorage.removeItem(VERSION_STORE);
-	} catch (e) { /* kept for this page only */ }
-	history.replaceState(history.state, "", channelLink(location.href, version));
 }
 
-// A channel picked on the page. The update's step can have a backup running: ending it asks as Start Over does
+// A channel picked on the page, for the task it is picked in: the next radio starts from its own. The update's step can
+// have a backup running, which only Start Over ends
 function useVersion(version) {
-	if (working()) return startOver(() => setVersion(version));
-	setVersion(version);
+	if (working()) return startOver();
+	changeVersion(() => { S.pick = { task: S.task, version }; });
 	render();
 }
 
-// Back to the release. An update names it: without a version it would take the channel of the radio's build.
+// Back to the release. An update picks it: without a version it would take the channel of the radio's build.
 // redraw = false: the caller keeps its view (a build about to start), only the banner goes
 function dropVersion(redraw = true) {
-	setVersion(S.task === "update" ? STABLE : null);
+	changeVersion(() => {
+		VERSION_REF = null;
+		S.pick = S.task === "update" ? { task: "update", version: STABLE } : null;
+	});
+	try { sessionStorage.removeItem(VERSION_STORE); } catch (e) { /* nothing kept */ }
+	history.replaceState(history.state, "", channelLink(location.href, null));
 	if (S.firmware?.pinned) S.firmware = null;
 	if (redraw) render();
 	else document.querySelector(".version-banner")?.remove();
@@ -990,7 +994,7 @@ function render() {
 	render.stepper = () => { const n = stepper(); shown.replaceWith(n); shown = n; };
 	if (S.sim) app.append(h("p", { class: "small muted sim-line" }, t("flash.sim.banner")), ...[simRadioPanel()].filter(Boolean));
 	// an update's once the radio is connected: its build says the channel
-	const choice = S.step === 0 && (S.task === "install" || (S.task === "update" && S.now?.probe)) ? channelChoice() : null;
+	const choice = (S.step === 0 || S.step === S.openedAt) && (S.task === "install" || (S.task === "update" && S.now?.probe)) ? channelChoice() : null;
 	app.append(...[choice || (S.task === "install" ? versionBanner() : null)].filter(Boolean));
 	if (S.radio && S.radio.status !== "supported" && S.step > 0) app.append(prereleaseNotice());
 	// a choice the radio can't check itself (board.toml [flash] notice), whatever the radio's status
@@ -1035,12 +1039,12 @@ function render() {
 // what it means, the others as links. Not over a developer's version link, whose banner says what gets built
 function channelChoice() {
 	const list = channelChoices(S.data.site, boardReleases()), now = channelNow();
-	if (!list.length || now.channel === "link") return null;
-	const on = list.find((c) => c.channel === now.channel) || list[0];
+	if ((list.length < 2 && !now.ask) || now.channel === "link") return null;
+	const on = now.ask ? null : list.find((c) => c.channel === now.channel);
 	const items = list.flatMap((c, i) => [i ? " · " : " ", c === on ? h("strong", { "aria-current": "true" }, channelLabel(c))
 		: h("a", { href: channelLink(location.href, c.version), onclick: (e) => { e.preventDefault(); useVersion(c.version); } }, channelLabel(c))]);
-	return h("div", { class: "notice info version-banner", role: "group", "aria-label": t("flash.channel.title") },
-		h("p", {}, t("flash.channel.title"), ...items), h("p", { class: "small" }, t(`flash.channel.${on.channel}_text`)));
+	return h("div", { class: `notice ${on ? "info" : "action"} version-banner`, role: "group", "aria-label": t("flash.channel.title") },
+		h("p", {}, t("flash.channel.title"), ...items), h("p", { class: "small" }, t(`flash.channel.${on ? `${on.channel}_text` : `ask_${now.ask}`}`)));
 }
 
 // A radio still in development (board.toml [status] below supported): on every step after it is picked, the same text
@@ -1112,7 +1116,7 @@ const updateVersion = () => channelLabel(channelNow());
 // The update through a loader left running, which can't say the build on the radio: the build step, from the closest
 // variant (as an old firmware's)
 function leftBuild(r) {
-	S.current = { probe: S.now.probe, kind: "unknown", guess: "full", old: [] };
+	S.current = { probe: S.now.probe, kind: "unknown", guess: "full", old: [], left: true };
 	S.decided = {};
 	S.editBuild = true;
 	S.planned = null;
@@ -1134,6 +1138,7 @@ async function openAnyRadioPort() {
 // One port chooser for every radio: RadioFoundry's USB port or a programming cable. Whatever answers names the radio, and
 // the radio's backend takes the connection from there (c7000ui.js adoptCable: no second chooser)
 async function connectForUpdate(status) {
+	Object.assign(S, { pick: null, current: null });	// another radio's
 	let stream = null, link;
 	if (S.fakeRadio) link = await connectSerial();
 	else if (S.fakeC7) link = new Link(stream = S.fakeC7.stream, { timeout: 1200 });
@@ -1356,7 +1361,7 @@ function updateView() {
 		out.replaceChildren(panel(t("flash.update.title"),
 			h("dl", { class: "kv-list" },
 				h("dt", {}, t("flash.update.radio")), h("dd", {}, S.radio.name),
-				h("dt", {}, t("flash.update.version")), h("dd", {}, S.now.left ? updateVersion() : t("flash.update.from_to", { from: firmwareName(p.version), to: updateVersion() })),
+				h("dt", {}, t("flash.update.version")), h("dd", {}, channelNow().ask ? (S.now.left ? "?" : firmwareName(p.version)) : S.now.left ? updateVersion() : t("flash.update.from_to", { from: firmwareName(p.version), to: updateVersion() })),
 				h("dt", {}, t("flash.update.build")), h("dd", {}, buildText, " ", cur.kind === "unknown" ? null : [edit, undo && " ", undo], optional, unsure, dropped)),
 			S.now.left ? leftNotice(status, () => { S.now = null; draw(); })
 				: cur.kind === "unknown" ? notice(t(p.version?.preset === "custom" ? "flash.update.unknown_custom" : "flash.update.unknown_text", { variant: vtitle(cur.guess) }), "info") : null,
@@ -1366,14 +1371,16 @@ function updateView() {
 			if (S.editBuild) return next();
 			if (!S.firmware && S.sim) await ensureFirmware();
 			if (!S.firmware && !S.sim) {
-				await requestBuild(draw, S.build?.error ? S.build.dropped : []);
+				const built = await requestBuild(draw, S.build?.error ? S.build.dropped : []);
 				if (S.build?.error?.fit) return toEdit(S.build);
-				if (mustRead(S.firmware)) return;	// stays on the step until its notice was read (leftOutNotice, droppedNotice)
+				// stays on the step until its notice was read (leftOutNotice, droppedNotice)
+				if (!built || mustRead(S.firmware)) return;
 			}
 			if (S.firmware) next();
 		};
-		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(S.now.left ? "flash.c7.connect.continue" : S.editBuild ? "flash.update.to_build" : "flash.update.go"), go,
-			{ primary: true, disabled: busy || (!S.editBuild && !plan.ready) || (S.updateBackup && !!backupPanel) }),
+		const ask = !!channelNow().ask;
+		S.forward(button(busy ? [spinner(), t("flash.nav.building")] : t(ask ? "flash.channel.pick_first" : S.now.left ? "flash.c7.connect.continue" : S.editBuild ? "flash.update.to_build" : "flash.update.go"), go,
+			{ primary: true, disabled: busy || ask || (!S.editBuild && !plan.ready) || (S.updateBackup && !!backupPanel) }),
 			S.editBuild || plan.ready ? null : t("flash.update.start_first"));
 	};
 	draw();
@@ -1584,8 +1591,7 @@ function buildView() {
 		}
 		if (!S.firmware && S.sim) await ensureFirmware();
 		if (!S.firmware && !S.sim) {
-			await requestBuild(draw);
-			if (mustRead(S.firmware)) return;	// stays on the step until its notice was read (leftOutNotice, droppedNotice)
+			if (!(await requestBuild(draw)) || mustRead(S.firmware)) return;	// stays on the step until its notice was read (leftOutNotice, droppedNotice)
 		}
 		if (S.firmware || S.sim) next();
 	};
@@ -1854,13 +1860,15 @@ async function buildImage({ board, flashBoard, ref, features, options, id }, sai
 // chip (flash.second) gets both images from the one request: the second chip's is its own board's build of the same
 // version (select.js secondSelection), kept with the radio's as S.firmware.second. A build too big for the radio is
 // asked for again without the language packs the radio doesn't start in; dropped: what was left out, told with the image
+// True when this request made the image: a later one, for another version or build, ends it
 async function requestBuild(redraw, dropped = []) {
 	const sel = S.selection, key = selectionKey(sel);
-	const current = () => S.build?.selection === key && selectionKey(S.selection) === key;
-	S.build = { selection: key, text: t("flash.build.sending"), dropped };
+	const mine = S.build = { selection: key, text: t("flash.build.sending"), dropped };
+	const current = () => S.build === mine && selectionKey(S.selection) === key;
+	let built = false;
 	redraw();
 	try {
-		if (VERSION_REF && !validRef(VERSION_REF)) throw new Error(t("flash.version.bad", { ref: VERSION_REF }));
+		if (versionLink() && !validRef(VERSION_REF)) throw new Error(t("flash.version.bad", { ref: VERSION_REF }));
 		const ref = channelNow().ref;
 		const second = S.radio.flash.second;
 		// the build furthest from done speaks for both
@@ -1878,7 +1886,7 @@ async function requestBuild(redraw, dropped = []) {
 		const [first, other] = await Promise.all([
 			buildImage({ board: S.radio.id, flashBoard: S.board.id, ref, features: [...sel.on].sort(), options: S.buildOptions || {}, id: useId() }, said("first")),
 			second ? buildImage({ board: second.board, flashBoard: second.board, ref, features: [...secondSelection(sel, second).on].sort(), options: {} }, said("second")) : null]);
-		if (!first || (second && !other) || !current()) return;
+		if (!first || (second && !other) || !current()) return false;
 		// two images of one radio run together: both from the same commit (a branch that moved between the two requests)
 		if (other && other.manifest.git !== first.manifest.git) throw new Error(t("flash.build.second_differs"));
 		// variant: the prebuilt choice this is, for the flash log (the service names every image it builds "custom")
@@ -1888,16 +1896,19 @@ async function requestBuild(redraw, dropped = []) {
 			second: other ? { ...other, source: t("flash.build.built", { version: other.manifest.version }), origin: "custom", variant } : null,
 			dropped };
 		S.build = null;
+		built = true;
 	} catch (e) {
 		if (e instanceof FitError && current()) {
 			// an update keeps the languages the user added: only the ones the presets came with go
 			const off = S.task === "update" ? dropPresetPacks(sel, "full") : dropOtherPacks(S.data.features, sel);
 			if (off.length) return requestBuild(redraw, [...dropped, ...off]);
 		}
-		if (S.build?.selection === key) S.build.error = e instanceof FitError ? { text: fitText(e.fit), fit: e.fit }
+		if (S.build !== mine) return false;
+		mine.error = e instanceof FitError ? { text: fitText(e.fit), fit: e.fit }
 			: { text: t("flash.build.unavailable", { error: errorText(e) }), rec: diag.currentError() };
 	}
 	redraw();
+	return built;
 }
 
 // The image is here: a radio with a second chip says whether that chip's image came with it (an own image without
@@ -3760,7 +3771,7 @@ function reportContext() {
 	return {
 		adapter: S.adapter ? adapter.describe(S.adapter) : null,
 		task: S.task, step: stepsFor()?.[S.step] ?? S.step, radio: S.radio?.id || null, board: S.board?.id || null, sim: !!S.sim,
-		version: VERSION_REF || null,
+		version: versionNow() || null, build: S.data ? channelNow() : null,
 		firmware: S.firmware ? { source: S.firmware.source, version: S.firmware.manifest?.version, git: S.firmware.manifest?.git } : null,
 		now: S.now ? { kind: S.now.kind, openfw: !!S.now.openfw, version: S.now.version || null, board: p?.board, git: p?.git, features: p?.features, codec: p?.codec } : null,
 		// the vendor file picked and what was found in it (names, sizes, hashes; never its bytes): enough to tell a wrong
@@ -4050,7 +4061,7 @@ async function main() {
 	} else if (r && available(r, "install")) {
 		S.task = "install";
 		selectRadio(r, look);
-		S.step = 1;
+		S.step = S.openedAt = 1;
 	}
 	render();
 }

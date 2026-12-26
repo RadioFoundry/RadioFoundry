@@ -712,7 +712,6 @@ test("an update takes the channel of the radio's build, and another one picked o
 		[{ release: "v26.11" }, "Stable v26.12", "v26.12"],
 		[{ release: "v26.12b2" }, "Beta v27.1b1", "v27.1b1"],
 		[{ time: CUT + 3600 }, "Nightly Dec 20, 2026", NIGHTLY_SHA],	// main after the cut, before the release's last fix
-		[{ time: CUT - 3600 }, "Stable v26.12", "v26.12"],
 	];
 	for (const [build, label, ref] of cases) {
 		const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, build), data: channelData(OWN) });
@@ -773,4 +772,46 @@ test("an update from a developer's link that goes back to the release gets it, n
 	await p.press("Build Version main");
 	await p.press("Install Latest Release Instead", 300);
 	assert.deepEqual(refsFor(p), ["v26.12"]);
+});
+
+test("an update asks for a version when nothing on the radio says which, or all are older", async () => {
+	const cases = [[{ time: CUT - 3600 }, /More than one version here is newer/], [{ release: "v27.2" }, /Every version offered here is older/]];
+	for (const [build, text] of cases) {
+		const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, build), data: channelData(OWN) });
+		await p.press("Connect", 300);
+		await p.until(text);
+		assert.equal(p.find("Select a Version First")[0].disabled, true);
+		await p.press("Nightly");
+		await p.press("Update", 300);
+		assert.deepEqual(refsFor(p), [NIGHTLY_SHA]);
+	}
+});
+
+test("a version picked holds for its task only, and a radio's own link opens on the choice", async () => {
+	const p = await openPage(`#radio=${OWN.id}`, { data: channelData(OWN) });
+	await p.press("Nightly");
+	assert.match(p.text(), /Nightly has the newest features/);
+	await p.press("Start Over");
+	await p.press("Install");
+	assert.match(p.text(), /Stable is the newest release/);
+});
+
+test("another version picked while an image is built: the first build's end doesn't move the page on", async () => {
+	const waiting = [];
+	const p = await openPage("#update", { radio: new FakeVersionRadio(OWN.name, { release: "v26.11" }), data: channelData(OWN) });
+	const inner = globalThis.fetch;
+	globalThis.fetch = (url, init = {}) => (init.method === "POST" && /\/builds$/.test(String(url)) ? new Promise((done) => waiting.push(() => done(inner(url, init)))) : inner(url, init));
+	await p.press("Connect", 300);
+	await p.until(/→ Stable/);
+	await p.press("Update");
+	await p.press("Nightly");
+	await p.until(/→ Nightly/);
+	await p.press("Update");
+	assert.equal(waiting.length, 2);
+	waiting[0]();
+	await new Promise((r) => setTimeout(r, 200));
+	assert.doesNotMatch(p.text(), /not in the tests/, "the first request's end says nothing");
+	assert.match(p.text(), /Building/);
+	waiting[1]();
+	await p.until(/not in the tests/);
 });
